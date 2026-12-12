@@ -72,7 +72,7 @@ theorem block_events_I (hI : RateIdeal I 2) (hPL : Blocks.BlockPL S) (K : ℕ)
       rw [hmom, Blocks.restrictW_extW]
     rw [e]
     exact (Programs.GenX.measurable_momF hψ (b * (D * D))).comp
-      ((Programs.GenX.measurable_gvarsTM (Blocks.eMat S) (Blocks.eTr S) (Blocks.eσ S) hX (n := m)
+      ((Programs.GenX.measurable_gvarsX (Blocks.eMat S) (Blocks.eTr S) hX (n := m)
         (K * (D * D))).comp (Blocks.measurable_extW S))
 
 /-- Block programs with bad events in a rate ideal, and a.s. under any coupling. -/

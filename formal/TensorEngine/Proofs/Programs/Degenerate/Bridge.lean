@@ -1,8 +1,10 @@
-/- Resampling and the rank-free master theorem for row-wise inputs. -/
+/- The rank-free master theorem for row-wise inputs. -/
 import TensorEngine.Proofs.Programs.Degenerate.Rank
 import TensorEngine.Proofs.Programs.General.Instance
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
+
+open TensorEngine.Programs.GenX.NonSmooth (psi0)
 
 noncomputable section
 
@@ -11,12 +13,6 @@ namespace TensorEngine.Programs
 open Limits (PseudoLipschitz)
 
 variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ)
-
-/-- Exact resampling with arbitrary matrix reuse and transposition. -/
-theorem resampleGen_law {n : ℕ} (hφ : ∀ k, Measurable (φ k)) (k : ℕ) :
-    (matsLaw M n).map (gvarsT mat tr σ φ n k) = (Limits.weightLaw n k).map (resGen mat tr σ φ k) := by
-  rw [gvarsT_eq_rowX]
-  exact GenX.resampleGen_law mat tr (rowX σ φ) (meas_rowX hφ) k
 
 lemma momentFree_phiMF : GenX.MomentFree (phiMF φ) := fun _ _ _ _ => rfl
 

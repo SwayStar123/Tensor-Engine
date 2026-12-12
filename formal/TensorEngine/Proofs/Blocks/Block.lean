@@ -40,7 +40,7 @@ theorem block_resample_law (h : BlockMeas S) (m K : ℕ) :
       = (fun G => asmArr (D := D) G K) ∘ (emb S m · K) := by
     funext Ws
     exact (emb_eq_dense S m Ws K).symm
-  rw [e, ← Measure.map_map (measurable_asmArr K) (measurable_gvarsTM (eMat S) (eTr S) (eσ S) hX (n := m) (K * (D * D)))]
+  rw [e, ← Measure.map_map (measurable_asmArr K) (measurable_gvarsX (eMat S) (eTr S) hX (n := m) (K * (D * D)))]
   have h2 := resampleGen_law (eMat S) (eTr S) (xM (eσ S) (eφ S) (eψ S)) (n := m) hX (K * (D * D))
   have h3 : (matsLaw S.Mp m).map (emb S m · K) = (matsLaw S.Mp m).map
       (gvarsT (eMat S) (eTr S) (xM (eσ S) (eφ S) (eψ S)) m (K * (D * D))) := rfl
@@ -135,7 +135,7 @@ theorem block_moments (hPL : BlockPL S) (K : ℕ)
     rw [hmom, restrictW_extW]
   rw [e]
   exact (measurable_momF_of_meas (jointMeas_of_jointPL hψ) (b * (D * D))).comp
-    ((measurable_gvarsTM (eMat S) (eTr S) (eσ S) hX (n := m) (K * (D * D))).comp (measurable_extW S))
+    ((measurable_gvarsX (eMat S) (eTr S) hX (n := m) (K * (D * D))).comp (measurable_extW S))
 
 /-- The block program does not read the moments in its inputs (the moments may still be computed). -/
 def BlockMomentFree : Prop := ∀ k (m m' : Fin k → ℝ) (u : Fin k → Fin D → ℝ) (b : Fin D), S.Φ k m u b = S.Φ k m' u b

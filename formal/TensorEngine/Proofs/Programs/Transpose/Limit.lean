@@ -67,19 +67,6 @@ lemma locPL_partIn_phiT {k : ℕ} (θ₀ : Fin k → ℝ × ℝ)
     exact LocPL.const 0
 
 omit hφ in
-lemma locPL_partOut_phiT {k : ℕ} (θ₀ : Fin k → ℝ × ℝ)
-    (hcoord : ∀ a : Fin k, LocPL (fun θ e => phiT mat σ φ k θ e a) θ₀) :
-    LocPL (fun θ e => partOut mat k (phiT mat σ φ k θ e)) θ₀ := by
-  unfold partOut
-  refine LocPL.finset_sum (F := fun (s : Fin k) θ e => if mat s = mat k then phiT mat σ φ k θ e s else 0)
-    _ fun s _ => ?_
-  by_cases h : mat (s : ℕ) = mat k
-  · simp only [h, ite_true]
-    exact hcoord s
-  · simp only [h, ite_false]
-    exact LocPL.const 0
-
-omit hφ in
 lemma locPL_init {k : ℕ} {F : (Fin k → ℝ × ℝ) → (Fin k → ℝ) → ℝ} {θ₀ : Fin (k + 1) → ℝ × ℝ}
     (hF : LocPL F (fun i => θ₀ (Fin.castSucc i))) :
     LocPL (fun (θ : Fin (k + 1) → ℝ × ℝ) (e : Fin (k + 1) → ℝ) =>
@@ -144,20 +131,5 @@ theorem limit_gia (k : ℕ) (h : ∀ t : Fin k, (thetaStar mat tr σ φ k t).2 =
     ∫ ξ, ψ (phiT mat σ φ k (thetaStar mat tr σ φ k) ξ) ∂(stdPi k)
       = ∫ ξ, ψ (fun t => (thetaStar mat tr σ φ k t).1 * ξ t) ∂(stdPi k) := by
   simp_rw [phiT_of_b_zero mat σ φ k _ _ h]
-
-/-- Non-vacuity of `FwdThenBwd`: backprop through a 2-layer MLP (g0 = W0 x, g1 = W1 φ(g0), g2 = W1ᵀ (·),
-    g3 = W0ᵀ (·)) followed by K instructions on fresh matrices is in the class at horizon K + 4. -/
-theorem fwdThenBwd_example (K : ℕ) :
-    FwdThenBwd (fun k => if k = 0 ∨ k = 3 then (0 : Fin (K + 4)) else if k = 1 ∨ k = 2 then 1
-      else ⟨k % (K + 4), Nat.mod_lt _ (by omega)⟩) (fun k => decide (k = 2 ∨ k = 3)) (K + 4) := by
-  intro s k hs hk hm
-  by_cases hk3 : k ≤ 3
-  · interval_cases k <;> interval_cases s <;> simp_all
-  · have h1 : ¬ (k = 0 ∨ k = 3) := by omega
-    have h2 : ¬ (k = 1 ∨ k = 2) := by omega
-    simp only [h1, h2, if_false] at hm
-    have hkm : k % (K + 4) = k := Nat.mod_eq_of_lt hk
-    have hsm : s % (K + 4) = s := Nat.mod_eq_of_lt (hs.trans hk)
-    split_ifs at hm with h3 h4 <;> simp only [Fin.ext_iff, Fin.val_zero, Fin.val_one, hkm, hsm] at hm <;> omega
 
 end TensorEngine.Programs

@@ -1,7 +1,5 @@
 /- The partner of a transposed use and the forward columns of the resampled program. -/
-import TensorEngine.Proofs.Programs.Transpose.Defs
-import TensorEngine.Proofs.Programs.Plumbing
-import TensorEngine.Proofs.Programs.Resample
+import TensorEngine.Proofs.Programs.General.X.RowWise
 
 open MeasureTheory ProbabilityTheory Finset
 
@@ -56,8 +54,9 @@ lemma fresh_of_false {k : ℕ} (hFB : FwdThenBwd mat tr (k + 1)) (hk : tr k = fa
   exact absurd this (by simp)
 
 lemma aHat_eq {k : ℕ} (G : Fin n → Fin k → ℝ) :
-    aHat σ φ G = Real.sqrt (ip (xin σ φ G k) (xin σ φ G k)) := by
-  unfold aHat ip xin
+    aHat σ φ G = Real.sqrt (ip (GenX.xin (rowX σ φ) G k) (GenX.xin (rowX σ φ) G k)) := by
+  rw [xin_rowX]
+  unfold aHat ip
   congr 2
   exact sum_congr rfl fun i _ => sq _
 
@@ -72,7 +71,7 @@ lemma resT_succ_eq (k : ℕ) (E : Fin n → Fin (k + 1) → ℝ) :
 /-- A forward instruction's resampled column is ‖x̃^s‖_n e^s. -/
 theorem resT_col_fwd : ∀ (k : ℕ) (E : Fin n → Fin k → ℝ) (i : Fin n) (s : Fin k),
     tr s = false → resT mat tr σ φ n k E i s
-      = Real.sqrt (ip (xin σ φ (resT mat tr σ φ n k E) s) (xin σ φ (resT mat tr σ φ n k E) s)) * E i s
+      = Real.sqrt (ip (GenX.xin (rowX σ φ) (resT mat tr σ φ n k E) s) (GenX.xin (rowX σ φ) (resT mat tr σ φ n k E) s)) * E i s
   | 0, _, _, s, _ => s.elim0
   | k + 1, E, i, s, hs => by
       have hG := resT_succ_eq mat tr σ φ k E
@@ -80,11 +79,11 @@ theorem resT_col_fwd : ∀ (k : ℕ) (E : Fin n → Fin k → ℝ) (i : Fin n) (
       · intro hs
         rw [hG]
         simp only [Fin.snoc_last, Fin.val_last] at hs ⊢
-        rw [xin_snoc σ φ _ _ le_rfl, ← aHat_eq, bHat, if_neg (by simp [hs]), zero_mul, zero_add]
+        rw [GenX.xin_snoc (rowX σ φ) _ _ le_rfl, ← aHat_eq, bHat, if_neg (by simp [hs]), zero_mul, zero_add]
       · intro hs
         rw [hG]
         simp only [Fin.snoc_castSucc, Fin.coe_castSucc] at hs ⊢
-        rw [resT_col_fwd k (initCol E) i s' hs, xin_snoc σ φ _ _ s'.isLt.le]
+        rw [resT_col_fwd k (initCol E) i s' hs, GenX.xin_snoc (rowX σ φ) _ _ s'.isLt.le]
         rfl
 
 end TensorEngine.Programs

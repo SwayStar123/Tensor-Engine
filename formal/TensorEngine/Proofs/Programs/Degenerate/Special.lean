@@ -6,10 +6,11 @@
      a pivot hypothesis (`netsor_master_reuse_free`); so are BP-like programs (`Degenerate/BPLike.lean`). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.Degenerate.Bridge
-import TensorEngine.Proofs.Programs.General.Special
 import TensorEngine.Proofs.Programs.General.X.Reuse
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
+
+open TensorEngine.Programs.GenX.NonSmooth (psi0)
 
 noncomputable section
 

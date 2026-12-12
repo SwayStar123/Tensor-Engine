@@ -162,7 +162,7 @@ lemma measurableSet_empPivot (hφ : JointPL φ) (hψ : JointPL ψ) (n u : ℕ) :
     refine (Finset.measurable_sum _ fun i _ => ?_).div_const _
     exact ((measurable_pi_apply i).comp (measurable_xin_of hX measurable_id a)).mul
       ((measurable_pi_apply i).comp (measurable_xin_of hX measurable_id b))
-  exact (measurable_gvarsTM mat tr σ hX u) hSm
+  exact (measurable_gvarsX mat tr hX u) hSm
 
 /-! ### Couplings -/
 
@@ -213,7 +213,7 @@ lemma empGram_cvI {I : (ℕ → ℝ≥0∞) → Prop} (hI : Rate.RateIdeal I 2) 
   beta_reduce
   rw [show {Ws : Idx M n → ℝ | ε ≤ |empGram (xM σ φ ψ) (gvarsT mat tr (xM σ φ ψ) n u Ws) a b - c|}
       = gvarsT mat tr (xM σ φ ψ) n u ⁻¹' {G | ε ≤ |empGram (xM σ φ ψ) G a b - c|} from rfl,
-    ← Measure.map_apply (measurable_gvarsTM mat tr σ hX u) hS, resampleGen_law mat tr _ hX u,
+    ← Measure.map_apply (measurable_gvarsX mat tr hX u) hS, resampleGen_law mat tr _ hX u,
     Measure.map_apply (measurable_resGen mat tr _ hX u) hS]
   congr 1
   ext E

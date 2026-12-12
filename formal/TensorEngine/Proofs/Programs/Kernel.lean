@@ -2,7 +2,7 @@
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.Gauss
 import TensorEngine.Proofs.Programs.PLRows
-import TensorEngine.Proofs.Programs.Resample
+import TensorEngine.Proofs.Programs.Chol
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 
@@ -67,8 +67,9 @@ variable {M : ℕ} (mat : ℕ → Fin M) (σ : ℕ → ℝ) (φ : (k : ℕ) → 
 
 lemma inp_init {k a : ℕ} (ha : a ≤ k) (u : Fin (k + 1) → ℝ) :
     inp σ φ (k + 1) a u = inp σ φ k a (Fin.init u) := by
-  conv_lhs => rw [← Fin.snoc_init_self u]
-  exact inp_snoc σ φ ha _ _
+  unfold inp
+  rw [dite_eq_left (ha.trans (Nat.le_succ k)), dite_eq_left ha]
+  rfl
 
 lemma continuous_inp (hφc : ∀ m, Continuous (φ m)) (k a : ℕ) : Continuous (inp σ φ k a) := by
   by_cases h : a ≤ k

@@ -128,7 +128,7 @@ lemma integral_opp_zero {K k : ℕ}
     (hBP : BPLike mat tr φ rd K) (hk : k < K) {θ : ParG k} (hθ : CFree θ) {t : ℕ} (htk : t < k)
     (hopp : cls mat tr t = oppClass mat tr k) {F : (Fin k → ℝ) → ℝ} (hF : Continuous F)
     (hFodd : ∀ ξ, F (flipB (oddG mat tr rd) ξ) = pm (tr k) * F ξ) :
-    ∫ ξ, aRow mat tr θ (stG mat tr σ φ k θ ξ) (eg ξ) t * F ξ ∂(stdPi k) = 0 := by
+    ∫ ξ, aRow mat tr θ (GenX.stG mat tr σ (phiMF φ) k θ ξ) (eg ξ) t * F ξ ∂(stdPi k) = 0 := by
   simp only [aRow_cfree hθ, eg_of_lt _ ⟨t, htk⟩]
   refine integral_odd_zero (univ.filter fun s : Fin k => oddG mat tr rd s = true)
     ((continuous_apply _).mul hF) fun ξ => ?_
@@ -161,8 +161,12 @@ theorem thetaStarG_cfree (hφ : ∀ m, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz 
           · exfalso
             have := (cls_eq_opp_iff mat tr).1 (h ▸ hopp)
             exact this.2 rfl
-        erw [integral_opp_zero (σ := σ) hBP hkK ih htk hopp (F := fun ξ => inp σ φ k k (zG mat tr σ φ k θ ξ))
-          ((continuous_inp σ φ hφc k k).comp hzc) fun ξ => by rw [hz, inp_flipB mat tr σ φ rd hBP hkK],
+        rw [integral_opp_zero (σ := σ) hBP hkK ih htk hopp
+          (F := fun ξ => GenX.inpM σ (phiMF φ) θ k k (GenX.zG mat tr σ (phiMF φ) k θ ξ))
+          ((continuous_inp σ φ hφc k k).comp hzc) fun ξ => by
+            change inp σ φ k k (zG mat tr σ φ k θ _) = _
+            rw [hz, inp_flipB mat tr σ φ rd hBP hkK]
+            rfl,
           zero_sub, neg_eq_zero]
         refine sum_eq_zero fun u _ => ?_
         split_ifs with hc

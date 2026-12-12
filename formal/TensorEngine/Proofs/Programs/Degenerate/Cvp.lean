@@ -82,7 +82,7 @@ lemma rowPivot_measure (hφ : JointPL φ) (hψ : JointPL ψ) {K k u n : ℕ} (hk
     simp only [Set.mem_setOf_eq, Set.mem_preimage, hS]
     rw [empGramM_eq σ φ ψ _ _ hinv.2.2.2.2.2.2, hinv.1]
   rw [hset, ← Measure.map_apply (measurable_resGen mat tr _ hX k) hSm, ← resampleGen_law mat tr _ hX k,
-    Measure.map_apply (measurable_gvarsTM mat tr σ hX k) hSm]
+    Measure.map_apply (measurable_gvarsX mat tr hX k) hSm]
   congr 1
   ext Ws
   simp only [Set.mem_preimage, hS, Set.mem_setOf_eq]

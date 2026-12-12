@@ -312,7 +312,7 @@ theorem badPW_tendsto {β : ℕ → ℕ → ℝ} {u : ℕ} (huK : u ≤ K) (hOK 
               ext E
               simp [A3, S, h0]
             rw [hA, ← Measure.map_apply (measurable_resGen mat tr _ hX (k + 1)) (hSm n),
-              ← resampleGen_law mat tr _ hX (k + 1), Measure.map_apply (measurable_gvarsTM mat tr σ hX (k + 1)) (hSm n)]
+              ← resampleGen_law mat tr _ hX (k + 1), Measure.map_apply (measurable_gvarsX mat tr hX (k + 1)) (hSm n)]
           simp only [he]
           refine tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds (hB k (Nat.lt_of_succ_le hk) h0)
             (fun _ => zero_le) fun n => measure_mono fun Ws hWs => ?_
@@ -409,7 +409,7 @@ theorem exactInProb_pw (hMF : DegMomentFree mat tr σ (pwFun eφ) (pwFun eψ) K)
           β s * xin (xM σ (pwFun eφ) (pwFun eψ)) (gvarsT mat tr (xM σ (pwFun eφ) (pwFun eψ)) n u Ws) s j else 0}
       = Limits.weightLaw n u (resGen mat tr (xM σ (pwFun eφ) (pwFun eψ)) u ⁻¹' S n) := fun n => by
     rw [← Measure.map_apply (measurable_resGen mat tr _ hX u) (hSm n), ← resampleGen_law mat tr _ hX u,
-      Measure.map_apply (measurable_gvarsTM mat tr σ hX u) (hSm n)]
+      Measure.map_apply (measurable_gvarsX mat tr hX u) (hSm n)]
     rfl
   -- the inputs of u and of its class do not read the moments
   obtain ⟨hMFu, hMFs⟩ := hMF u hu h0

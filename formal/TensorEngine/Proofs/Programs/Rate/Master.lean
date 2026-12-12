@@ -223,7 +223,7 @@ theorem netsorGenM_master_I {K k0 : ℕ} (hk0 : k0 ≤ K) (hOK : PivotsOKI I mat
       _ fun i _ => hf.continuous.measurable.comp (measurable_pi_apply i))).div_const _).sub_const _).abs
   have h1 : matsLaw M n {Ws | ε ≤ |(∑ i, f (gvarsT mat tr (xM σ φ ψ) n k0 Ws i)) / n - c|}
       = (matsLaw M n).map (gvarsT mat tr (xM σ φ ψ) n k0) {G | ε ≤ |(∑ i, f (G i)) / n - c|} :=
-    (Measure.map_apply (measurable_gvarsTM mat tr σ hX k0) hS).symm
+    (Measure.map_apply (measurable_gvarsX mat tr hX k0) hS).symm
   beta_reduce
   rw [h1, resampleGen_law mat tr _ hX k0, Measure.map_apply (measurable_resGen mat tr _ hX k0) hS]
   simp only [Set.preimage_setOf_eq, (rowInv_all mat tr σ φ ψ (n := n) (K := K) k0 hk0 _).1]
@@ -245,7 +245,7 @@ theorem netsorGenM_moments_lt_I (K : ℕ) (hOK : PivotsOKI I mat tr σ φ ψ K K
     measurableSet_le measurable_const (((measurable_momF hψ b).sub_const _).abs)
   have h1 : matsLaw M n {Ws | ε ≤ |momF ψ (gvarsT mat tr (xM σ φ ψ) n K Ws) b - c|}
       = (matsLaw M n).map (gvarsT mat tr (xM σ φ ψ) n K) {G | ε ≤ |momF ψ G b - c|} :=
-    (Measure.map_apply (measurable_gvarsTM mat tr σ hX K) hS).symm
+    (Measure.map_apply (measurable_gvarsX mat tr hX K) hS).symm
   beta_reduce
   rw [h1, resampleGen_law mat tr _ hX K, Measure.map_apply (measurable_resGen mat tr _ hX K) hS]
   simp only [Set.preimage_setOf_eq, momF_resGenM mat tr σ φ ψ K _ hb, hpg]
@@ -270,7 +270,7 @@ theorem netsorGenM_moment_top_I (K : ℕ) (hOK : PivotsOKI I mat tr σ φ ψ K K
     measurableSet_le measurable_const (((measurable_momF hψ K).sub_const _).abs)
   have h1 : matsLaw M n {Ws | ε ≤ |momF ψ (gvarsT mat tr (xM σ φ ψ) n K Ws) K - c|}
       = (matsLaw M n).map (gvarsT mat tr (xM σ φ ψ) n K) {G | ε ≤ |momF ψ G K - c|} :=
-    (Measure.map_apply (measurable_gvarsTM mat tr σ hX K) hS).symm
+    (Measure.map_apply (measurable_gvarsX mat tr hX K) hS).symm
   beta_reduce
   rw [h1, resampleGen_law mat tr _ hX K, Measure.map_apply (measurable_resGen mat tr _ hX K) hS]
   simp only [Set.preimage_setOf_eq, momF_top_resGenM mat tr σ φ ψ K]

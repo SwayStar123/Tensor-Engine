@@ -44,7 +44,7 @@ lemma dense_rows_law (hX : Meas (xM (eσ S) (eφ S) (eψ S))) {m K : ℕ}
   have h1 : matsLaw S.Mp m {Ws | ε ≤ |H (asmArr (emb S m Ws K) K) - c|}
       = (matsLaw S.Mp m).map (gvarsT (eMat S) (eTr S) (xM (eσ S) (eφ S) (eψ S)) m (K * (D * D)))
           {G | ε ≤ |H (asmArr G K) - c|} :=
-    (Measure.map_apply (measurable_gvarsTM (eMat S) (eTr S) (eσ S) hX _) hS).symm
+    (Measure.map_apply (measurable_gvarsX (eMat S) (eTr S) hX _) hS).symm
   rw [h1, resampleGen_law (eMat S) (eTr S) _ hX, Measure.map_apply (measurable_resGen (eMat S) (eTr S) _ hX _) hS]
   congr 1
   ext E

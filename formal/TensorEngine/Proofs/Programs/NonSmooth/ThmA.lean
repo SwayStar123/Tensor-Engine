@@ -41,7 +41,7 @@ theorem netsorA_master_stage {K k : ℕ} (hk : k ≤ K) (hOK : PivotsOK mat tr �
       _ fun i _ => hfm.comp (measurable_pi_apply i))).div_const _).sub_const _).abs
   have h1 : matsLaw M n {Ws | ε ≤ |(∑ i, f (gvarsT mat tr (xM σ φ ψ) n k Ws i)) / n - c|}
       = (matsLaw M n).map (gvarsT mat tr (xM σ φ ψ) n k) {G | ε ≤ |(∑ i, f (G i)) / n - c|} :=
-    (Measure.map_apply (measurable_gvarsTM mat tr σ hX k) hS).symm
+    (Measure.map_apply (measurable_gvarsX mat tr hX k) hS).symm
   beta_reduce
   rw [h1, resampleGen_law mat tr _ hX k, Measure.map_apply (measurable_resGen mat tr _ hX k) hS]
   simp only [Set.preimage_ofPred_eq, (rowInv_all mat tr σ φ ψ (K := K) k hk _).1]
@@ -71,7 +71,7 @@ theorem netsorA_moments_lt {K : ℕ} (hA : ClassA mat tr σ φ ψ K) (hRS : Rank
     measurableSet_le measurable_const (((measurable_momF_A hA.2.1 b).sub_const _).abs)
   have h1 : matsLaw M n {Ws | ε ≤ |momF ψ (gvarsT mat tr (xM σ φ ψ) n K Ws) b - c|}
       = (matsLaw M n).map (gvarsT mat tr (xM σ φ ψ) n K) {G | ε ≤ |momF ψ G b - c|} :=
-    (Measure.map_apply (measurable_gvarsTM mat tr σ hX K) hS).symm
+    (Measure.map_apply (measurable_gvarsX mat tr hX K) hS).symm
   beta_reduce
   rw [h1, resampleGen_law mat tr _ hX K, Measure.map_apply (measurable_resGen mat tr _ hX K) hS]
   simp only [Set.preimage_setOf_eq, momF_resGenM mat tr σ φ ψ K _ hb, hpg]
@@ -96,7 +96,7 @@ theorem netsorA_moment_top {K : ℕ} (hA : ClassA mat tr σ φ ψ K) (hRS : Rank
     measurableSet_le measurable_const (((measurable_momF_A hA.2.1 K).sub_const _).abs)
   have h1 : matsLaw M n {Ws | ε ≤ |momF ψ (gvarsT mat tr (xM σ φ ψ) n K Ws) K - c|}
       = (matsLaw M n).map (gvarsT mat tr (xM σ φ ψ) n K) {G | ε ≤ |momF ψ G K - c|} :=
-    (Measure.map_apply (measurable_gvarsTM mat tr σ hX K) hS).symm
+    (Measure.map_apply (measurable_gvarsX mat tr hX K) hS).symm
   beta_reduce
   rw [h1, resampleGen_law mat tr _ hX K, Measure.map_apply (measurable_resGen mat tr _ hX K) hS]
   simp only [Set.preimage_setOf_eq, momF_top_resGenM mat tr σ φ ψ K]

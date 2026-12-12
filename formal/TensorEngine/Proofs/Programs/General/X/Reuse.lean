@@ -52,4 +52,9 @@ theorem resGen_false {n : ℕ} (k : ℕ) (E : Fin n → Fin k → ℝ) :
     · simp only [GenX.projOut, not_opp_false, ite_false, Finset.sum_const_zero, sub_zero,
         GenX.colOf, dite_eq_left s.isLt, cholRec_false, hΓ, G]
 
+/-- Exact resampling for programs without transposes. -/
+theorem resample_law {n : ℕ} (hφ : ∀ k, Measurable (φ k)) (k : ℕ) :
+    (matsLaw M n).map (gvarsR mat σ φ n k) = (Limits.weightLaw n k).map (resG mat σ φ n k) := by
+  rw [← gvarsT_false, resampleGen_law mat _ σ φ hφ, ← funext (resGen_false mat σ k)]
+
 end TensorEngine.Programs

@@ -2,6 +2,7 @@
    converge in probability to the limit parameters (`thetaHatGM_cvp`, under `NonDegenerateG`); the master theorem
    for NETSOR⊤+ (`netsorGenM_master`) and the convergence of the moments of the executed program
    (`netsorGenM_moments`). -/
+import Mathlib.MeasureTheory.Order.Group.Lattice
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.General.X.LawG
 import TensorEngine.Proofs.Programs.General.X.MRowAlg
@@ -293,15 +294,6 @@ theorem thetaHatGM_cvp {K : ℕ} (hND : NonDegenerateG mat tr σ φ ψ K) :
             growP_oldM _ _ s' t' q]
           exact tr' (X := fun n E' => thetaHatG mat tr σ φ ψ K k E' s' t' q) (ih s' t' q)
 
-omit hφ hψ in
-lemma measurable_gvarsTM (hX : Meas (xM σ φ ψ)) {n : ℕ} (k : ℕ) :
-    Measurable (gvarsT mat tr (xM σ φ ψ) (M := M) n k) := by
-  have e : gvarsT mat tr (xM σ φ ψ) (M := M) n k
-      = Fprog mat tr (xM σ φ ψ) k ∘ ansR mat tr (xM σ φ ψ) (M := M) (n := n) k :=
-    funext fun W => (gvarsT_eq_Fprog mat tr (xM σ φ ψ) W k).1
-  rw [e]
-  exact (measurable_Fprog mat tr _ hX k).comp (measurable_ansR mat tr _ hX k)
-
 /-- **Master theorem for NETSOR⊤+ programs** (scalar moments of earlier G-vars entering later nonlinearities as
     coefficients; any number of forward and transposed uses of each matrix, in any order), in probability, under
     `NonDegenerateG … K`. -/
@@ -322,7 +314,7 @@ theorem netsorGenM_master (K : ℕ) (hND : NonDegenerateG mat tr σ φ ψ K) :
       _ fun i _ => hf.continuous.measurable.comp (measurable_pi_apply i))).div_const _).sub_const _).abs
   have h1 : matsLaw M n {Ws | ε ≤ |(∑ i, f (gvarsT mat tr (xM σ φ ψ) n K Ws i)) / n - c|}
       = (matsLaw M n).map (gvarsT mat tr (xM σ φ ψ) n K) {G | ε ≤ |(∑ i, f (G i)) / n - c|} :=
-    (Measure.map_apply (measurable_gvarsTM mat tr σ hX K) hS).symm
+    (Measure.map_apply (measurable_gvarsX mat tr hX K) hS).symm
   beta_reduce
   rw [h1, resampleGen_law mat tr _ hX K, Measure.map_apply (measurable_resGen mat tr _ hX K) hS]
   simp only [Set.preimage_setOf_eq, resGenM_eq_rowmap]
@@ -343,7 +335,7 @@ theorem netsorGenM_moments_lt (K : ℕ) (hND : NonDegenerateG mat tr σ φ ψ K)
     measurableSet_le measurable_const (((measurable_momF hψ b).sub_const _).abs)
   have h1 : matsLaw M n {Ws | ε ≤ |momF ψ (gvarsT mat tr (xM σ φ ψ) n K Ws) b - c|}
       = (matsLaw M n).map (gvarsT mat tr (xM σ φ ψ) n K) {G | ε ≤ |momF ψ G b - c|} :=
-    (Measure.map_apply (measurable_gvarsTM mat tr σ hX K) hS).symm
+    (Measure.map_apply (measurable_gvarsX mat tr hX K) hS).symm
   beta_reduce
   rw [h1, resampleGen_law mat tr _ hX K, Measure.map_apply (measurable_resGen mat tr _ hX K) hS]
   simp only [Set.preimage_setOf_eq, momF_resGenM mat tr σ φ ψ K _ hb, hpg]
@@ -368,7 +360,7 @@ theorem netsorGenM_moment_top (K : ℕ) (hND : NonDegenerateG mat tr σ φ ψ K)
     measurableSet_le measurable_const (((measurable_momF hψ K).sub_const _).abs)
   have h1 : matsLaw M n {Ws | ε ≤ |momF ψ (gvarsT mat tr (xM σ φ ψ) n K Ws) K - c|}
       = (matsLaw M n).map (gvarsT mat tr (xM σ φ ψ) n K) {G | ε ≤ |momF ψ G K - c|} :=
-    (Measure.map_apply (measurable_gvarsTM mat tr σ hX K) hS).symm
+    (Measure.map_apply (measurable_gvarsX mat tr hX K) hS).symm
   beta_reduce
   rw [h1, resampleGen_law mat tr _ hX K, Measure.map_apply (measurable_resGen mat tr _ hX K) hS]
   simp only [Set.preimage_setOf_eq, momF_top_resGenM mat tr σ φ ψ K]

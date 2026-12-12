@@ -1,6 +1,7 @@
 /- The measurable and pseudo-Lipschitz master theorems identify the same limit by uniqueness
    in probability. Lipschitz approximations of closed sets then identify the row laws. -/
 import Mathlib.MeasureTheory.Measure.HasOuterApproxClosed
+import TensorEngine.Proofs.Programs.Degenerate.Bridge
 import TensorEngine.Proofs.Programs.Measurable.Master
 
 open MeasureTheory Filter Topology

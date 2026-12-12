@@ -168,7 +168,7 @@ lemma rowPivot_measure_A {φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → �
   have hX := meas_xM_A σ hφ hψ
   obtain ⟨hSm, hset⟩ := rowPivot_preimage_A mat tr σ hφ hψ (n := n) (u := u) hk
   rw [hset, ← Measure.map_apply (measurable_resGen mat tr _ hX k) hSm, ← resampleGen_law mat tr _ hX k,
-    Measure.map_apply (measurable_gvarsTM mat tr σ hX k) hSm]
+    Measure.map_apply (measurable_gvarsX mat tr hX k) hSm]
   congr 1
   ext Ws
   simp only [Set.mem_preimage, Set.mem_setOf_eq]

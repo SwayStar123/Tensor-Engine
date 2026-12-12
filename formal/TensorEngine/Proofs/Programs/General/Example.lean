@@ -4,7 +4,6 @@
    * `gia_fails_example`: a program of class FwdThenBwd satisfying `NonDegenerateT` whose limit has a nonzero Ż
      coefficient b*_2 = σ_2 (g0 = W0 1, g1 = W1 g0, g2 = W1ᵀ g1). -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.Programs.General.Algebra
 import TensorEngine.Proofs.Programs.General.Instance
 import TensorEngine.Proofs.Programs.Kernel
 
