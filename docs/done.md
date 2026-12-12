@@ -1,4 +1,9 @@
 # Done
+- **Master reds after #750 (2026-12-12).** `setup_plan` raises a rule's own branch refusal instead of asking for
+  `apply_multipliers` on a build past an underived crossover (from #733; fixes `test_depthmix`). A change's
+  verification short of the whole suite now includes `tests/test_behaviour_dump.py` (the release replicas' goldens).
+  Demos predictions regenerated: no prediction moves; the dense Engine arm states 20 more premises (#714, #670, O1,
+  R0 floor bound).
 - **G5 rank-free feedback, square (2026-12-12).** Every-degree convergence reduces to the moments of the total
   opposite-class correction; bounded for locally Lipschitz gates, and it fails in general (`Proofs/RankFree/`).
 - **G5 Borel programs with moment feedback, square (2026-12-12).** O(n⁻ˢ) and a.s. limits, modes and rank stability for
