@@ -39,7 +39,7 @@ from tensor_engine.sde import Undetermined
 from tensor_engine.tp.series import Series
 from tests.plants import Plant, calls
 from tests.step_constants_cases import predict, test_first_step_runs_through_attention_layer_norm_and_an_activation
-from tests.test_first_step_softmaxes import SINK_BASE, sink_attention
+from tests.first_step_graphs import SINK_BASE, sink_attention
 from tests.test_frontend_reach import _Grid
 from tests.test_frontend_refusals import TOKENS, _scores, _trace as _block_trace
 from tests.test_fused_slices import bottlenecked_halves
@@ -48,7 +48,7 @@ from tests.test_fused_slices import bottlenecked_halves
 # ----- primitives -----------------------------------------------------------------------------------------------------
 
 def _sink(keys="dense", values="dense", zero_init=True):
-    """`tests.test_first_step_softmaxes`' sink attention's first-step constants."""
+    """`tests.first_step_graphs` sink attention's first-step constants."""
     return predict(sink_attention(keys, values, zero_init), ADAM, SINK_BASE, {"width": 1.0}, 2, 4)
 
 
@@ -594,7 +594,7 @@ BUILDER = {
         _a("concat", FEATURE_CAT, _overridden(position_copies=lambda real, n, node, v, roles, suffix: replace(
             v, axes=[Axis("pos"), *v.axes[1:]]) if suffix == "_part1" else real(n, node, v, roles, suffix))))),
     "repeat": (F_ + "test_mean_unsqueeze_repeat_shapes_values_input_gradients[feature_chain-False]",
-               (R_ + "test_tensor_repeats_are_refused",)),
+               (R_ + "test_tensor_repeats_are_refused", _b(lambda m, q, k: q.transpose(0, 2).repeat_interleave(2)))),
     "copies": (_b(COPIES), (
         _b(lambda m, q, k: q.expand(3, 2, 5, m.width).sum(0)),
         _b(lambda m, q, k: q[:, :, None].expand(size=(2, 5, 3, m.width)).flatten(2)),

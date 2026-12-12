@@ -129,13 +129,11 @@ class PairCounts(NamedTuple):
 class KeyRestriction:
     """The (query, key) pairs a pairwise tensor shows, out of its positions: how their counts grow (``pairs``; None:
     not derived, ``why`` says) and how the others are held (``hidden``: `MASKED` logits a softmax drops, or `ZERO`
-    weights an attend skips); ``empty``: a row may show no key. ``key_cap``: a declared upper bound on the number of
-    visible keys per row, propagated with the support."""
+    weights an attend skips); ``empty``: a row may show no key (a blocks or top-k mask's)."""
     pairs: PairCounts | None
     hidden: str
     why: str = ""
     empty: bool = False
-    key_cap: CountExpr = None
 
     @property
     def keys(self) -> Mono | None:
@@ -249,15 +247,6 @@ class UnsupportedFirstStepError(FirstStepRefused):
     def __init__(self, kind: str, op, reason: str | None):
         attrs = "" if op is None else f" with attributes {op.attrs!r}"
         super().__init__(f"first-step coefficients of op kind {kind!r}{attrs}: {reason}")
-
-
-class GatedStatistic(UnsupportedFirstStepError):
-    """A normalisation's statistic carries per-use factors (`Stat.gated`): `step_constants` conditions on their latent
-    (`latent`) upstream of ``op`` instead."""
-
-    def __init__(self, kind: str, op, reason: str | None):
-        super().__init__(kind, op, reason)
-        self.op = op
 
 
 # Transformations of a tensor the loss can be invariant to (`Primitive.invariance`, `onset.invariant_params`)
@@ -1264,24 +1253,18 @@ class Primitive:
     def visible_keys(self, op: Op) -> KeyRestriction | None:
         """The `KeyRestriction` of a pairwise output (read by `Graph.softmax` and `Graph.attend`), None: none. Default:
         the one restricted input's through an op that keeps its hidden entries (one that narrows them: its rows may be
-        empty), dropped when the op releases them. A cap also needs an injective key map. Unknown support
-        (`hidden_after`) or several kept restrictions: underived."""
-        found = [(i, r, self.hidden_after(op, r.hidden)) for i, t in enumerate(op.inputs)
-                 if (r := visible_keys(t)) is not None]
-        lost = [r for _, r, state in found if state is None]
+        empty), dropped when the op releases them; an op that does none of these (`hidden_after`), or several kept
+        restrictions: underived."""
+        found = [(r, self.hidden_after(op, r.hidden)) for r in (visible_keys(t) for t in op.inputs) if r is not None]
+        lost = [r for r, state in found if state is None]
         if lost:      # e.g. masked logits that become finite, NaN or +inf (or stay -inf through an unknown sign)
             r = min(lost, key=lambda r: r.hidden != MASKED)
             return KeyRestriction(None, r.hidden, f"{op.kind} {op.output.name} does not keep {HELD[r.hidden]}")
-        kept = [(i, r, state) for i, r, state in found if state != RELEASED]
+        kept = [replace(r, empty=True) if state == NARROWED else r for r, state in found if state != RELEASED]
         if len(kept) > 1:
-            return KeyRestriction(None, kept[0][1].hidden, f"{op.kind} {op.output.name} combines {len(kept)} key "
-                                                           "restrictions: the keys it leaves visible are not derived")
-        if not kept:
-            return None
-        [(i, r, state)] = kept
-        if r.key_cap is not None and not self.index_map(op).inputs[i].key_injective:
-            r = replace(r, key_cap=None)
-        return replace(r, empty=True) if state == NARROWED else r
+            return KeyRestriction(None, kept[0].hidden, f"{op.kind} {op.output.name} combines {len(kept)} key "
+                                                        "restrictions: the keys it leaves visible are not derived")
+        return kept[0] if kept else None
 
     def own_gains(self, op: Op) -> OwnGains | None:
         """How an own (source-row) component passes the op at init (`OwnGains`). None: no rule; where `provenance` says
@@ -1334,9 +1317,8 @@ class Primitive:
 
     def noncancelling(self, op: Op) -> bool:
         """Whether an axis-sum of the output has the entries' two-sided scale: entries one-signed and nonvanishing (a
-        positive activation, a Sinkhorn matrix), whose decay toward 0 is at most exponential in a Gaussian input (the
-        premise `latent` reads as keeping a conditioned statistic's inverse moments finite; not proved).
-        Top: the premise is not taken; `latent` refuses."""
+        positive activation, a Sinkhorn matrix).
+        Top: not taken."""
         return False
 
     def coherence_sign(self, op: Op, own: bool) -> str | None:
@@ -2127,11 +2109,12 @@ def floor_ratio(eps: float, base: Base | None) -> float | None:
 
 
 def branch_stated(op: Op, d: Derivation) -> Stated | None:
-    """`assumptions.floor_branch` of ``op`` where its moment moves along some axis; None where the branches agree."""
+    """`assumptions.floor_branch` of ``op``: the branch its rules read, wherever they read one (None: no floor). Where
+    the moment moves on no axis at the solution the branches still differ at the LP's other points."""
     from . import of
     bases = {t.name: declared_base(t, d.graph) for t in op.inputs}
     found = of(op).eps_moment(op, [d.forward[t.name] for t in op.inputs], list(bases.values()))
-    if found is None or not found[0].axes:
+    if found is None:
         return None
     read = ", ".join(f"{name}: {'not derived' if base is None else f'{base.side} {base.value:g}'}"
                      for name, base in bases.items())
@@ -2966,12 +2949,12 @@ def loss_key_count(t: Tensor) -> tuple[CountExpr, tuple[Mono, ...]]:
     """The finite key count or cap and the per-row growth of a pairwise loss input (none: not derived)."""
     from . import of
 
+    op = t.producer
+    extent = None if op is None else of(op).visible_key_extent(op)
     restriction = visible_keys(t)
     if restriction is not None and restriction.hidden == MASKED:
-        return restriction.key_cap, () if restriction.keys is None else (restriction.keys,)
+        return extent, () if restriction.keys is None else (restriction.keys,)
     if (pairs := contracted_pairs(t)) is not None:
-        op = t.producer
-        extent = None if op is None else of(op).visible_key_extent(op)
         return extent, (pairs.keys,)
     return None, ()
 

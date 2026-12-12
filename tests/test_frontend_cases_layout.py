@@ -9,10 +9,11 @@ from tensor_engine import ADAM, derive_for, trace
 from tensor_engine.errors import FrontendError
 from tensor_engine.objectives import MSE
 from tests.cached import cache
-from tests.frontend_cases_layout import (AXES, FILM_LAYOUTS, LENGTH, ChannelsFirstNorm, ConvGLU, FiLM, FixedScores,
-                                         FusedHeads, MaskedAttention, MessagePassing, PixelAttention, SegmentSum,
-                                         ShapeReadNorm, attention_example, film_example, image_example, nodes_example,
-                                         sequence_example, signal_example, tied_scores_example, tokens_example)
+from tests.frontend_cases_layout import (AXES, FILM_LAYOUTS, LENGTH, LOWER, LOWEST, ChannelsFirstNorm, ConvGLU, FiLM,
+                                         FixedScores, FusedHeads, MaskedAttention, MessagePassing, PixelAttention,
+                                         SegmentSum, ShapeReadNorm, attention_example, film_example, image_example,
+                                         nodes_example, sequence_example, signal_example, tied_scores_example,
+                                         tokens_example)
 from tests.test_frontend_cases import rendered
 
 CASES = {
@@ -78,6 +79,10 @@ def test_a_fixed_mask_filled_into_the_scores_is_sdpas_mask(form, kind):
     assert rendered(derived("masked", form, kind)) == rendered(derived("masked", "sdpa", kind))
 
 
+def test_sdpas_causal_flag_matches_a_visible_lower_triangle():
+    assert rendered(derived("masked", "is_causal")) == rendered(derived("masked", "sdpa", "causal"))
+
+
 @pytest.mark.parametrize("form", ["masked_fill", "where", "lowest", "lowest_where", "sdpa"])
 def test_a_mask_leaving_a_query_no_key_is_refused_whatever_its_fill(form):
     """A row filled entirely with -inf softmaxes to NaN, one filled with the lowest value to uniform weights: the
@@ -110,8 +115,31 @@ def test_a_finite_or_in_place_score_fill_is_refused(form, reason):
         derived("masked", form, "causal")
 
 
-def test_a_minus_infinity_fill_read_by_exp_is_refused_by_its_reason():
-    """exp(masked_fill(s, ~tril, -inf)) is a decay kernel, not attention scores: no rule reads it."""
-    with pytest.raises(FrontendError, match=r"masked_fill: .* read only by softmaxes over their last \(key\) axis "
-                                            r"\(fills \[-inf\], other readers \['exp'\]\)"):
-        trace(SegmentSum, sequence_example, None, {"u": "BTF"}, axes=AXES)
+@pytest.mark.parametrize("by_batch", [False, True])
+def test_masked_exp_refuses_even_a_table_that_only_looks_causal_at_the_traced_batch(by_batch):
+    """The batch-dependent mask hides the upper triangle at batch 2 and nothing at batch 4."""
+    model = SegmentSum(32, by_batch=by_batch)
+    u, = sequence_example(model)
+    assert torch.equal(~model.hidden(u), LOWER)
+    assert torch.equal(~model.hidden(u.repeat(2, 1, 1)), torch.ones_like(LOWER) if by_batch else LOWER)
+    with pytest.raises(FrontendError, match=r"unnormalized masked exp is unsupported .*fills \[-inf\].*"
+                                            r"for normalized attention .*is_causal=True or a fixed causal "
+                                            r"or causal-window attn_mask \(True means visible\)"):
+        trace(lambda width: SegmentSum(width, by_batch=by_batch), sequence_example, None, {"u": "BTF"}, axes=AXES)
+
+
+@pytest.mark.parametrize("fill", [-1.0, LOWEST])
+def test_a_finite_fill_read_by_exp_is_refused_without_suggesting_a_replacement(fill):
+    reason = f"unnormalized masked exp is unsupported (fills [{fill}])"
+    with pytest.raises(FrontendError, match=re.escape(reason) + "$"):
+        trace(lambda width: SegmentSum(width, fill=fill), sequence_example, None, {"u": "BTF"}, axes=AXES)
+
+
+def test_exp_with_an_input_mask_is_refused():
+    class Masked(torch.nn.Module):
+        def forward(self, h, mask):
+            return h.masked_fill(mask, -torch.inf).exp()
+
+    with pytest.raises(FrontendError, match="unnormalized masked exp is unsupported"):
+        trace(lambda width: Masked(), lambda _: (torch.ones(1, 2), torch.tensor([[False, True]])), None,
+              {"h": "BF", "mask": "BF"}, axes=AXES)

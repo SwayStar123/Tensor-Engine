@@ -480,7 +480,7 @@ ASSUMPTION_DISPOSITIONS = {
     "backward CLT constant": ("conditional modelling assumption, refuted in general — a step constant reads W0^T g's "
                               "mean square as exactly k^2 sigma^2 fan-out ms(g) (`Linear.first_step`); measured, "
                               "not proved: the ordered tanh head exceeds it and the identity head's width limit is "
-                              "1 + rho (tests/test_backward_chronology.py)"),
+                              "1 + rho (docs/findings_log.md 2026-11-10)"),
     "representative selection": ("conditional modelling assumption — a selection's kept entries read at the whole "
                                  "input's scale [x]; Lean proves only m ms(out) = sum_j c_j x_j^2 (claims.SELECT_FORWARD)"),
     "repeated selection": ("conditional modelling assumption — a position table repeating a position accumulates "
@@ -526,6 +526,9 @@ ASSUMPTION_DISPOSITIONS = {
     "limiting member tail": ("conditional modelling assumption — the Chernoff and union bound on the least member's "
                              "count over the run's steps is standard over balanced exposure; delta and eta are "
                              "stated, not derived (`route.SelectionTail`)"),
+    "exposed gradient in the rule's units": ("conditional modelling assumption — a routed parameter's selected terms "
+                                              "sum independently in its static gradient, so a schedule read at its own "
+                                              "data converts by sqrt(E); a sum coherent along E is refused"),
     "routed member selected every step": "conditional modelling assumption — balanced exposure gives the selection probability 1 - (1 - k / N)^P; the crossover reads that law's slope",
     "dense rank-one factor": "conditional modelling assumption — a sparse factor along the last-normalised side or a masked row of the other dilutes the balanced rank-one step by sqrt(n_b / n) or sqrt(kept / m)",
     "balanced_position_sum": "conditional modelling assumption — the balanced step's action on a past input is read with the sign step's exponents (its self term exact, its incoherent part's size a model); measured on a readout and a hidden matrix",
@@ -660,8 +663,6 @@ ASSUMPTION_DISPOSITIONS = {
     "unit loss gradient per entry": ("conditional modelling assumption — a loss over a scaled dim need not have a "
                                      "Theta(1) derivative per entry (cross-entropy with them as classes: RMS "
                                      "classes^-1/2)"),
-    "spread cross-entropy targets": ("conditional modelling assumption — the growing-class seed in `objectives.seed` "
-                                     "reads independent uniform labels; concentrated labels may give a smaller RMS"),
     "grown-map attainment": ("conditional modelling assumption — nothing proves it: `claims.FORCED_RESPONSE_EXACT` "
                              "shows only that some forcing attains a fixed recurrence's Gram bound, not that the "
                              "engine's grown-map depth sum is attained"),
@@ -735,7 +736,8 @@ ASSUMPTION_DISPOSITIONS = {
                                     "block is proved given the K_l Lambda_l average clause (the linked special case), "
                                     "which is open; its retraction, attention bounds, the branch-RMS lower bound and "
                                     "depth-uniform envelopes are open"),
-    "floored divisor base branch": "checked at init on the sampled rows of the base build (`validate.floor_branch`) — the side of its epsilon a floored divisor's moment is read on rests on base constants read at 1",
+    "floored divisor eps-free branch at " + PREFIX_MARK: "checked at init on the sampled rows of the base build (`validate.floor_branch`) — the side of its epsilon a floored divisor's moment is read on rests on base constants read at 1",
+    "floored divisor floor-bound branch at " + PREFIX_MARK: "checked at init on the sampled rows of the base build (`validate.floor_branch`) — the side of its epsilon a floored divisor's moment is read on rests on base constants read at 1",
     "sinkhorn logits within the retention bound": "checked on the executed logits of the base build (`validate.sinkhorn_logit_range`) — it places a downstream crossover location only, never an exponent",
     "pool output at its premised base value": "checked on the executed pooled output of the base build (`validate.pool_output_floor`) — it places a downstream crossover location only, never an exponent",
     "upstream floored rows above eps": "checked on the executed rows of the floored norms it names (`validate.upstream_floor_rows`) — it places a downstream crossover location only, never an exponent",
@@ -1185,8 +1187,6 @@ ASSUMPTION_DISPOSITIONS = {
     "uniform query realised Gram": ("conditional modelling assumption — Isserlis at uniform weights with independent "
         "Gaussian key and value maps of one input and an independent output cotangent with zero between-sequence covariance"),
     "sink rows": "conditional modelling assumption, the backward second moment proved (claim sink_softmax_backward_second_moment) — the sink logit's gradient read Gaussian at the row law; its population part's linearised softmax and isotropic Jacobian are derived, not proved",
-    "latent first-step quadrature": "approximation, not proved — the expectation over the gates' Gaussian sources is randomized quasi-Monte Carlo over groups of per-use draws sharing a common draw; its error a standard-error estimate on scramblings fresh after the doubling stopped (refused above 3%), not a bound; noncancelling factors read as keeping the conditioned statistic's inverse moments finite; the within-sequence excess correlation read as per-use, a value's use correlation m^2 + (1 - m^2) u exact only for exchangeable entries, the uses' energies Gamma-matched given the common draw and the coherence ratios at their variance-weighted mean, none of these errors bounded",
-    "sinkhorn first-step quadrature": "approximation, not proved — moments are scrambled-Sobol quasi-Monte Carlo over i.i.d. Gaussian logits, the cotangent Gaussian and independent of them; the error is measured (relative 0 to 8e-4), not bounded",
     "stream second moments": "approximation, not proved — a weighted sum over correlated values read from second moments (separable along fixed axes, a Gaussian sum, a gradient orthogonal to the read); exact for copies and independent entries",
 }
 
@@ -1199,6 +1199,7 @@ OUTSIDE_THE_DERIVATION = frozenset({
     "unsettled built shares", "constant-key rows unconfirmed", "masked-row effects unconfirmed",
     "query cross-row correlation unconfirmed"})
 
+# Includes proof-only areas whose claims, if any, are registered elsewhere.
 RESEARCH_AREA_REASONS = {
     "AttnBall": "the attention averaging's claims are handed to `Averaging`, which only checks their facts (`named`)",
     "SinkhornSensitivity": "the copy rule only checks the claim's fact; the claim is an upper bound (one-sided)",
@@ -1246,6 +1247,9 @@ RESEARCH_AREA_REASONS = {
     "AttentionAdam": "optimizer limit research, not a shipped rule",
     "MuonLimit": "optimizer limit research, not a shipped rule",
     "NonSmooth": "nonsmooth limit research, not a shipped rule",
+    "ParamControlled": "parameter-controlled Tensor Programs proofs and witnesses for NonSmooth, not a shipped rule",
+    "BorelFeedback": "Borel Tensor Programs with moment feedback, claims in ProgramsMeasurable, not a shipped rule",
+    "RankFree": "rank-free square feedback research, claims in NoRank, not a shipped rule",
     "BatchLimit": "batch-limit research, not a shipped rule",
     "VardimPoincare": "Gaussian Poincare and Lipschitz moment research for the pseudo-Lipschitz VarDim theorem, not a shipped rule",
     "VardimUniform": "research infrastructure for the pseudo-Lipschitz VarDim uniform-moment theorem, not a shipped rule",
@@ -1628,7 +1632,7 @@ def is_generated(module: str) -> bool:
 
 
 def file_areas() -> dict[str, str]:
-    """Lean module -> the area it belongs to: Proofs/<A>.lean and Proofs/<A>/**, else the areas whose proof roots
+    """Lean module -> its named claim or research area under Proofs/, else the areas whose proof roots
     (Proofs/<A>.lean, and Proofs/<A><L>.lean per non-default library L) import it (transitively; "shared" if several),
     Rules/** -> "RuleModel", Ops / OpsReal -> "Ops", Core and Proofs/Core -> "Core"."""
     imports: dict[str, list[str]] = {}
@@ -1637,6 +1641,8 @@ def file_areas() -> dict[str, str]:
         imports[module] = re.findall(r"^import\s+(\S+)", path.read_text(encoding="utf-8"), re.M)
     owner: dict[str, set[str]] = defaultdict(set)
     stems = {proof_stem(area, library): area for area in AREAS for library in libraries(area)}
+    for area in RESEARCH_AREA_REASONS:
+        stems.setdefault(area, area)
     proofs = {proof_module(area, library): area for area in AREAS for library in libraries(area)}
     for module, area in proofs.items():
         todo, seen = [f"TensorEngine.Proofs.{module}"], set()
@@ -1767,7 +1773,8 @@ def report(deps_file: Path | None = None) -> tuple[str, frozenset[str]]:
     def bridge(area, c):
         return credits[c.name][0]
 
-    if dead := {a for a in RESEARCH_AREA_REASONS if any(bridge(a, c) in ENGINE for c in AREAS[a].CLAIMS)}:
+    if dead := {a for a in RESEARCH_AREA_REASONS if a in AREAS
+                and any(bridge(a, c) in ENGINE for c in AREAS[a].CLAIMS)}:
         raise SystemExit(f"research reasons for areas with an engine bridge (remove them): {sorted(dead)}")
     if wrong := [c.name for c in claims if (b := credits[c.name][0]) in ENGINE and _demoted(c, b, by_statement) != b]:
         raise SystemExit(f"engine bridges on claims that are demoted: {wrong}")
@@ -2265,6 +2272,8 @@ def flags(bridge) -> list[str]:
         if not any(c in ENGINE for c in cats):
             summary = ", ".join(f"{c} {cats.count(c)}" for c in ORDER if c in cats)
             out.append(f"- **{area}** ({len(cats)} claims: {summary}) — {uncredited_area_reason(area, cats)}")
+    out.extend(f"- **{area}** (proofs only) — {reason}" for area, reason in RESEARCH_AREA_REASONS.items()
+               if area not in AREAS)
     out.append("")
     return out
 

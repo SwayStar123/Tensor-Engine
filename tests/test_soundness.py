@@ -4,6 +4,7 @@ are calibrated against valid identities and small local violations, and the prob
 from __future__ import annotations
 
 import functools
+import itertools
 from dataclasses import replace
 from fractions import Fraction
 
@@ -15,6 +16,7 @@ from tensor_engine.calculus import ADAM
 from tensor_engine.exponents import Mono, ONE
 from tensor_engine.index_maps import IndexMap, Map, exactly, pulled
 from tensor_engine.primitives import PRIMITIVES, conformance_cases, of
+from tensor_engine.primitives.spatial_pool import covers
 from tensor_engine.primitives.base import (KEPT, NONPOSITIVE, POSITIVE, RELEASED, Primitive, rescaled,
                                           union_restrictions, visible_keys)
 from tensor_engine.torch_model import AxisRatios, GraphModel, Shape
@@ -559,15 +561,53 @@ def _skipped(found) -> bool:
     return isinstance(found, soundness.Skipped)
 
 
-# declared facts the oracle refutes, by (corpus graph, kind, fact): each a finding (docs/findings.md), none silent
-REFUTED = {("sinkhorn eps 1e-6", "sinkhorn", "eps_moment"): "eps added to its Theta(1/n) entries and sums, undeclared"}
+# declared facts the oracle refutes, by (corpus graph, kind, fact), with their refutations: each a finding
+# (docs/findings.md) or a todo, none silent
+REFUTED = {
+    # eps added to its Theta(1/n) entries and sums, undeclared
+    ("sinkhorn eps 1e-6", "sinkhorn", "eps_moment"): {
+        "eps_moment: sinkhorn 'B': its output moves as its eps 1e-06 moves, undeclared"}}
 
 
 def test_no_declared_fact_is_refuted_on_execution_beyond_the_listed_findings():
     graph = {id(site): name for name, group in sites().items() for site in group}
-    refuted = {(graph[id(site)], site.op.kind, fact): facts for site, found in results()
-               for fact, facts in found.items() if not _skipped(facts) and facts}
-    assert set(refuted) == set(REFUTED), "\n".join(r for facts in refuted.values() for r in facts)
+    refuted: dict[tuple, set[str]] = {}
+    for site, found in results():
+        for fact, facts in found.items():
+            if not _skipped(facts) and facts:
+                refuted.setdefault((graph[id(site)], site.op.kind, fact), set()).update(facts)
+    assert refuted == REFUTED, "\n".join(sorted(set().union(*refuted.values()) ^ set().union(*REFUTED.values())))
+
+
+def test_a_window_cover_claim_holds_on_executed_average_pools():
+    """`spatial_pool.covers` (an every-read reaching every input position), at a fixed extent and at any, against the
+    positions an executed 1-D average pool's backward reaches, over kernels, strides, paddings, dilations (a single
+    tap's) and ceil mode; each path (a fixed extent, any extent, ceil mode) claims cover somewhere."""
+    claimed = set()
+    for k, s, p, d, ceil in itertools.product(range(1, 5), range(1, 6), range(3), range(1, 3), (False, True)):
+        if 2 * p > k:
+            continue
+        config = {"kind": "avg", "kernel_size": k, "stride": s, "padding": p, "dilation": d, "ceil_mode": ceil}
+        for n in range(k, 24):
+            fixed, any_extent = covers(config, (n, n)), covers(config, (("input", "x", 2),) * 2)
+            if not (fixed or any_extent):
+                continue
+            x = torch.ones(1, 1, n, requires_grad=True)
+            torch.nn.functional.avg_pool1d(x, k, s, p, ceil).sum().backward()     # covers claims no dilated taps
+            assert bool((x.grad != 0).all()), (config, n)
+            claimed |= {path for path, on in (("fixed", fixed), ("any", any_extent), ("ceil", ceil)) if on}
+    assert claimed == {"fixed", "any", "ceil"}
+
+
+def test_a_max_pool_declares_no_cover():
+    """A max pool's backward reaches each window's argmax only (one channel, a 4x4 input: 4 of 16 positions), so its
+    window claims no cover (an every-read through a covering window is every position, `index_maps.Map`)."""
+    x = torch.randn(1, 1, 4, 4, generator=torch.Generator().manual_seed(0), requires_grad=True)
+    torch.nn.functional.max_pool2d(x, 2).sum().backward()
+    assert int((x.grad != 0).sum()) == 4
+    pools = [op for op in PRIMITIVES["spatial_pool"].conformance_case().graph().ops if op.kind == "spatial_pool"]
+    assert {op.attrs["spatial_pool"]["kind"]: of(op).index_map(op).inputs[0].positions for op in pools} == {
+        "avg": ("window", True), "max": ("window", False)}
 
 
 def test_a_unit_norm_declared_under_its_eps_premise_passes_the_oracle():
@@ -737,6 +777,8 @@ PLANTED = [
     ("index_map", "reshape", "index_map", _plant(lambda op: IndexMap((Map(features=(
         ("take", op.output.dims[0], op.inputs[0].dims[0], Fraction(1, 2), Fraction(1)),)),)))),
     ("index_map", "shortconv", "index_map", _plant(lambda op: IndexMap((Map(),), None))),     # a causal window
+    ("index_map", "unfold", "index_map", _plant(lambda op: IndexMap((Map(("pick", 0), "top"),), None))),  # a grid's
+                                                                                          # windows read at its first
     ("index_map", "delta_rule", "index_map", _plant(lambda op: IndexMap((Map("prefix"),) * len(op.inputs), None))),
     ("index_map", "keymask", "index_map", _plant(lambda op: IndexMap((Map(),) + (Map(detached=True),) * (
         len(op.inputs) - 1), None))),       # a blocks or top-k row read certain: it may show no key

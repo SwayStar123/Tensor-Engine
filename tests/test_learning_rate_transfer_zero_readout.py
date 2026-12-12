@@ -9,6 +9,7 @@ from tensor_engine.model_zoo.models import mlp
 from tensor_engine.torch_optim import EngineOptimizer
 
 
+
 def _rules():
     return parameterize(derive_for(mlp(depth=2, act="tanh", biases=False), SGD,
                                   init={"W_out": "zero"}), SGD)

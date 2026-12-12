@@ -15,7 +15,7 @@ from ..rulelang import DX, G, ONE_, X, claim, present
 from ..index_maps import position_wise
 from .base import (first_order, CARRIES, ConditionalMean, conditional_mean, KEPT, MASKED, POSITIVE, RELEASED, SHIFTS,
                    Dependence, Primitive, Sums, every_entry, fixed_alike, loaded_table_stated, loaded_table_tail,
-                   own_first, passes, same_axes, NONPOSITIVE)
+                   own_first, passes, same_axes, NONPOSITIVE, entry_ceiling, entry_floor)
 
 
 class Offset(ConditionalMean, Primitive):
@@ -43,8 +43,7 @@ class Offset(ConditionalMean, Primitive):
     sums = Sums.NONE  # adds a fixed table elementwise
 
     def index_map(self, op):
-        scalar = "value" in op.attrs
-        return position_wise(op, 1 if scalar else table_rows(op), key_injective=scalar)
+        return position_wise(op, 1 if "value" in op.attrs else table_rows(op))
 
     @staticmethod
     def offset(graph: Graph, x: Tensor, name: str, value: float | None = None, table: str | None = None,
@@ -185,25 +184,60 @@ class Offset(ConditionalMean, Primitive):
 
     def first_step(self, op, xs, y, sc):
         from ..along import Along, elementwise_size, sum_rms, summand_cosines, summed
-        from ..step_constants import Stat, StepRule, mix_uses, raised, summand_gradient
+        from ..step_constants import Stat, StepRule, affine_gaussian_moments, enclosed_midpoint, folded_mean, mix_uses
+        from ..step_constants import raised, summand_gradient
         x, c = xs[0], _constant(op)
         ms = x.rms ** 2
         positions = x.positions
         const = Stat(abs(c), 1.0, abs(c), 1.0, uses=sc.constant_uses(positions), positions=positions)
         uses = mix_uses(sc, [(x, ms), (const, c * c)]) if ms + c * c > 0 else None
-        # y = x + c for a Gaussian x (claim ADD_BACKWARD for the gradient: it passes unchanged): E|y| is the folded normal's,
-        # E y^4 = kurt ms^2 + 6 ms c^2 + c^4 (x symmetric)
-        if ms > 0:
-            abs_mean = (x.rms * math.sqrt(2 / math.pi) * math.exp(-c * c / (2 * ms))
-                        + abs(c) * math.erf(abs(c) / (x.rms * math.sqrt(2))))
-        else:
+        # x's mean (`Along.mean`, per RMS; else +-E|x| for a sign-definite x) shifts its law; a Gaussian Stat
+        # (abs_mean None) without one is N(0, ms) by `Stat`'s convention; else E x is only bounded by E|x|
+        floor, ceiling = entry_floor(op.inputs[0]), entry_ceiling(op.inputs[0])
+        signed = x.along.mean * x.rms if x.along is not None and x.along.mean is not None else \
+            x.abs if floor else -x.abs if ceiling else None
+        derived = signed is not None
+        m = min(max(signed / x.rms, -1.0), 1.0) if derived and x.rms else 0.0
+        mu, sd = m * x.rms, x.rms * math.sqrt((1 - m) * (1 + m))
+        gaussian = x.abs_mean is None and math.isclose(x.kurt, affine_gaussian_moments(m, 1.0, sd / x.rms)[2]
+                                                       if x.rms else 1.0)
+        # y = x + c (claim ADD_BACKWARD for the gradient: it passes unchanged): E|y| exact under x's carried law
+        if c == 0:
+            abs_mean = x.abs
+        elif ms == 0:
             abs_mean = abs(c)
-        kurt = (x.kurt * ms ** 2 + 6 * ms * c * c + c ** 4) / (ms + c * c) ** 2 if ms + c * c > 0 else 3.0
+        elif gaussian:
+            abs_mean = folded_mean(c + mu, sd)
+        elif floor if c > 0 else ceiling:    # x on c's side: |x + c| = |x| + |c|
+            abs_mean = x.abs + abs(c)
+        else:   # ||x| - |c|| <= |x + c| <= |x| + |c| for any law of x; E|x + c| >= |E x + c| (Jensen) where E x is derived
+            low = max(abs(x.abs - abs(c)), abs(mu + c) if derived else 0.0)
+            abs_mean = enclosed_midpoint(f"{op.output.name}: E|x + c| of an input whose law is carried only by its RMS, "
+                                         f"E|x| and kurtosis ({x.kurt:g})", low, x.abs + abs(c))
+        # E y^2 = ms + c^2 + 2 c E x; E y^4 = E x^4 + 4 c E x^3 + 6 c^2 ms + 4 c^3 E x + c^4, E x^3 enclosed by
+        # Cauchy-Schwarz: Cov(x, x^2)^2 <= Var x Var x^2 around E x ms (|E x x^2| <= sqrt(ms E x^4) without E x)
+        fourth = x.kurt * ms ** 2
+        spread = 0.0 if derived or gaussian else 2 * abs(c) * x.abs
+        power = ms + c * c + 2 * c * mu
+        if c == 0:
+            kurt = x.kurt
+        elif power - spread <= 0:
+            raise FirstStepRefused(f"{op.output.name}: x + c may vanish (E y^2 down to {power - spread:g}): its "
+                                   "kurtosis is undefined")
+        elif gaussian:
+            kurt = affine_gaussian_moments(c + mu, 1.0, sd)[2] / power ** 2
+        else:
+            centre = fourth + 4 * c * mu * ms + 6 * c * c * ms + 4 * c ** 3 * mu + c ** 4
+            third = sd * sd * max(fourth - ms * ms, 0.0) if derived else ms * fourth
+            reach = 4 * abs(c) * math.sqrt(third) + 2 * c * c * spread
+            kurt = enclosed_midpoint(f"{op.output.name}: the kurtosis of x + c for an input whose law is carried only "
+                                     f"by its moments to order 4", (centre - reach) / (power + spread) ** 2,
+                                     (centre + reach) / (power - spread) ** 2)
         # x and a deterministic constant (mean sign(c), no fluctuation): second moments along fixed axes add
         parts = [(x.along, x.rms), (Along(math.copysign(1.0, c)), abs(c))]
         along = summed(parts, elementwise_size(op, (x.along,), sc.ctx))
         # a derived mean of x adds its cross term 2 c E x to the mean square
-        rms = None if x.along is None or x.along.mean is None else sum_rms(parts)
+        rms = sum_rms(parts) if x.along is not None and x.along.mean is not None else None
         cosine = summand_cosines(parts)[0]
 
         def backward(g):                    # x is one summand of the output, along which g's radial share is

@@ -18,7 +18,7 @@ theory (an experiment), never an input to a derivation.
 Conventions matching the engine's: the step is the mean loss's (over the batch and the loss's positions,
 `torch_model.loss_fn`; on a user's module, `_ModuleRecorder.loss`), the mean over a parameter's uses the rules assume
 (`rules.param_activation`) wherever a parameter is used once per loss position; tensor gradients are reported on the
-loss summed over the batch and positions (`Derivation.grad`, per output entry its objective's RMS seed, `objectives.seed`);
+loss summed over the batch and positions (`Derivation.grad`, per output entry its objective's seed, `objectives.seed`);
 base_eps is relative to the position-summed loss's gradient at the run's base seq (`BASE_EPS`, held as positions grow),
 so the step runs base_eps / seq; block tensors are averaged over layers.
 A slope and its standard error come from the seeds (`fit`); finite sizes bias slopes from the exponent, which the gate
@@ -76,7 +76,7 @@ from .exponents import ONE, Mono, is_envelope, is_mono, joint, mono_max, mono_mi
 from .graph import Dim, Graph, Op
 from .objectives import Objective
 from .objectives import law as objective_law
-from .objectives import batch_scale, ce_axis, reduction as objective_reduction
+from .objectives import batch_scale, seed as objective_seed
 from .init_law import InitLaw
 from .lipschitz import layout_of
 from .liveness import Liveness, Unexecuted, executed, liveness
@@ -158,7 +158,8 @@ class HeldSelection:
 
 class ModuleConformance(dict):
     """``{axis: [Check]}`` of `module_conformance`, plus the `Unobservable` quantities it listed, the quantities it
-    measured no check of, with why (``unchecked``: {axis: {(quantity, name): reason}}), each stepped class's gradient
+    measured no check of, with why (``unchecked``: {axis: {(quantity, name): reason}}; ("extents", "graph"): no
+    derived extent compared on execution, `executed_extents`), each stepped class's gradient
     over its float rounding (``signal``: {axis: {name: (outputs, loss)}}, `_gradient_signal`: the largest over the
     seeds, the smallest over the sizes), the parameters it checked unchanged (``unstepped``), the loss it read
     (``loss``) and per axis `FIRST_STEP_ALIGNMENT` as its first steps read it (``alignment``, `aligned_rows`)."""
@@ -548,8 +549,7 @@ def stale(runs: Sequence[Sequence[Check]], deviations: Sequence[Deviation], allo
 @dataclass(frozen=True)
 class Miss:
     """A known engine miss along ``axis``: measured exponents there disagree with the derivation's beyond what any
-    `Deviation` records (``why``: the mismatches measured and their stated cause). Its runs do not calibrate the fuzz
-    gate's band (`experiments.fuzz.gate.calibration_runs`); the conformance gate is unchanged."""
+    `Deviation` records (``why``: the mismatches measured and their stated cause)."""
     axis: str
     why: str
 
@@ -813,7 +813,7 @@ def _inputs(graph, shape: Shape, batch: int, T: int) -> dict:
 def _classes(graph, shape: Shape) -> int:
     """The number of classes of the cross-entropy loss: the size of the loss input's (single) feature dim."""
     (logits,) = graph.loss_inputs
-    if len(logits.dims) != 1 or ce_axis(logits) != -1:
+    if len(logits.dims) != 1:
         raise UnsupportedMeasurementError(f"cross-entropy over {logits.name}'s {len(logits.dims)} feature dims")
     return shape.size(graph, logits.dims[0].name)
 
@@ -836,15 +836,13 @@ def _objective(graph, t, y, targets, batch: int) -> torch.Tensor:
             raise ValueError(f"{t.name}: a squared error's targets: shape {None if targets is None else tuple(targets.shape)}, "
                              f"expected its values' {tuple(y.shape)}")
         return (y - targets).square().sum() / batch
-    axis = ce_axis(t)
-    ranks = (3 + len(t.dims),) if axis == 2 else (2, 3)
-    if axis is None or y.dim() not in ranks:
-        raise UnsupportedMeasurementError(f"cross-entropy over {t.name}: unsupported physical class layout")
-    if axis == 2:
+    if y.dim() == 3 + len(t.dims):
         rows, finite = _visible_rows(y)
         return F.cross_entropy(rows, torch.multinomial(finite.double(), 1).squeeze(1), reduction="sum") / batch
+    if len(t.dims) != 1:
+        raise UnsupportedMeasurementError(f"cross-entropy over {t.name}'s {len(t.dims)} feature dims")
     if targets is None:
-        targets = torch.randint(0, y.shape[-1], y.shape[:-1])
+        targets = torch.randint(0, y.shape[-1], y.shape[:2])
     expected = y.shape[:-1]
     if targets.ndim != len(expected) or any(have < want for have, want in zip(targets.shape, expected)):
         raise ValueError(f"targets shape {tuple(targets.shape)} cannot label logits prefix {tuple(expected)}")
@@ -876,8 +874,13 @@ def _mix(z: torch.Tensor) -> torch.Tensor:
 
 
 def _cotangent(shape, roles: tuple[str, ...], index: int) -> torch.Tensor:
-    """A unit Gaussian probe for an undeclared loss. Entries shared across shapes use the same draw, keyed by
-    `torch.initial_seed`, the value's index and entry coordinates. Centre only a single feature axis with >1 entry."""
+    """The derivation's loss seed (`Derivation.grad`) on returned value ``index``: a standard Gaussian per entry, a
+    function of (the measured seed, ``index``, the entry's index on each axis) alone (a counter-based draw: an entry
+    two sizes share reads one value, common random numbers across the ratios), from `torch.initial_seed`, which
+    `_module_measure` sets before the build (a module reseeding the global generator moves it); centred where the
+    cross-entropy ignores a shift (`onset.loss_invariance`: one feature dim of several classes; several feature dims
+    have none, one class is read live, as the derivation's seed). The probe of a boundary declaring no objective law
+    (`_HeldObjective`, `_loss_read`)."""
     # the value's index mixed into the seed's key (value 0's key is the seed's): keys one bit apart, as seed + index
     # gave an even seed's values 0 and 1, read each other's entries with the first index's low bit flipped
     key = _signed(torch.initial_seed() * 1_000_003) ^ int(_mix(torch.tensor(index, dtype=torch.int64)))
@@ -921,7 +924,7 @@ class _HeldObjective:
                                               f"returned with {features} feature axes")
         if not self.drawn:
             self.targets, self.drawn = self._draw(y), True
-        if self.law == "cross_entropy" and ce_axis(self.t) == 2:        # pairwise: its held visible keys
+        if self.law == "cross_entropy" and y.dim() == 3 + len(self.t.dims):        # pairwise: its held visible keys
             loss = F.cross_entropy(_visible_rows(y)[0], self.targets, reduction="sum")
         else:
             loss = _objective(self.graph, self.t, y, self.targets, 1)
@@ -936,9 +939,9 @@ class _HeldObjective:
             return drawn.to(y.dtype) * self.data.gaussian_target_rms
         if self.law != "cross_entropy":
             return None
-        if ce_axis(self.t) == 2:
+        if y.dim() == 3 + len(self.t.dims):
             return torch.multinomial(_visible_rows(y)[1].double(), 1, generator=self.generator).squeeze(1)
-        return torch.randint(0, y.shape[-1], y.shape[:-1], generator=self.generator)
+        return torch.randint(0, y.shape[-1], y.shape[:2], generator=self.generator)
 
 
 def _auxiliary(graph, traced, base_positions: Mapping, ratios, draw: int, data=None) -> dict:
@@ -958,8 +961,8 @@ def _loss_positions(t, y, batch: int) -> int:
 
 def _mean(graph, logits, batch: int, objective, ratios: Mapping[str, float] | None) -> torch.Tensor:
     """The sum of every loss input's ``objective`` over the loss inputs' common position count T (`_loss_positions`),
-    so the step averages each parameter's uses (`rules.param_activation`), each times its objective's reduction
-    (`objectives.reduction`) at axis ``ratios`` and its batch reduction's factor (`objectives.batch_scale`). Loss inputs of
+    so the step averages each parameter's uses (`rules.param_activation`), each times its objective's seed
+    (`objectives.seed`) at axis ``ratios`` and its batch reduction's factor (`objectives.batch_scale`). Loss inputs of
     different position counts raise: the T that rescales tensor gradients to the summed loss's would be ambiguous."""
     counts = {_loss_positions(t, y, batch) for t, y in zip(graph.loss_inputs, logits)}
     if len(counts) != 1:
@@ -971,9 +974,9 @@ def _mean(graph, logits, batch: int, objective, ratios: Mapping[str, float] | No
 
 
 def _seeded(graph, t, ratios: Mapping[str, float] | None) -> float:
-    """Loss input ``t``'s objective reduction (`objectives.reduction`) at ``ratios``, one at the base; a growing one needs the
+    """Loss input ``t``'s objective seed (`objectives.seed`) at ``ratios``, one at the base; a growing one needs the
     ratios."""
-    seed = objective_reduction(graph, t)
+    seed = objective_seed(graph, t)
     if ratios is None:
         if seed.axes:
             raise ValueError(f"{t.name}'s objective seed {seed} grows: pass the run's axis ratios")
@@ -1391,8 +1394,8 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
         T = executed[ratio] = _positions(seq, positions, shape.ratios)
         accs: dict[int, dict[tuple[str, str], list[float]]] = {s: {} for s in steps}
         for seed in range(seed_offset, seed_offset + seeds):
-            single = (len(graph.loss_inputs) == 1 and objective_law(graph, graph.loss_inputs[0]) == "cross_entropy"
-                      and ce_axis(graph.loss_inputs[0]) == -1)
+            single = (len(graph.loss_inputs) == 1 and len(graph.loss_inputs[0].dims) == 1
+                      and objective_law(graph, graph.loss_inputs[0]) == "cross_entropy")
 
             def batch_and_targets(dtype) -> tuple:
                 inputs = {n: x.to(dtype) if x.is_floating_point() else x
@@ -4192,6 +4195,30 @@ def _past_ratios(ratios: Sequence[float], base: float, at: float) -> tuple[float
     return past if all(math.isclose(base * r, round(base * r), rel_tol=1e-12) for r in past) else None
 
 
+def executed_extents(traced) -> tuple[list[str], frozenset[str], str | None]:
+    """The refutations of `soundness.check_extents` at every op the traced graph's executor runs at the trace's base
+    sizes only (one shape; `liveness.executed`, where the frontend's graph check holds it to the module), the tensors
+    whose extents it compared (not `soundness.unchecked_extent`), and why it compared none: the graph loads module
+    buffers the trace does not hold, the executor cannot build it (`Unexecuted`), or no extent is derived."""
+    from . import soundness
+    graph = traced.graph
+    loaded = {op.attrs["buffer"] for op in graph.ops if "buffer" in op.attrs and "buffer_family" not in op.attrs}
+    if unheld := loaded - set(traced.buffers):
+        return [], frozenset(), f"it loads module buffers {sorted(unheld)} the trace does not hold"
+    try:
+        model, inputs = executed(graph, traced.base_sizes, buffers=traced.buffers, layouts=traced.executed_layouts)
+    except Unexecuted as error:
+        return [], frozenset(), str(error)
+    model.tape, found, compared = [], [], set()
+    with torch.no_grad():
+        model(None, inputs=inputs)
+        for site in soundness.sites(model, model.tape):
+            compared |= {t.name for t, _ in soundness.extent_tensors(site, site.run())}
+            result = soundness.check_extents(site)
+            found += [] if isinstance(result, soundness.Skipped) else result
+    return found, frozenset(compared), None if compared else "no tensor's extent is derived at the executed sizes"
+
+
 def module_conformance(build: Callable, example: Callable, traced, derivation: Derivation, rules: Mapping,
                        optimizer, ratios: Sequence[float] | Mapping[str, Sequence[float]] = DEFAULT_RATIOS, *,
                        base_lr: float = 1e-3, base_eps: float = BASE_EPS, base_betas: tuple[float, float] = DEFAULT_BETAS,
@@ -4231,6 +4258,8 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
     `ModuleConformance.sweeps`, read by `coverage` row by row (`_merged_rows`). Its builds decide the branch over
     their span, so its checks are sound for slopes, not absolute lr sizes. ``own_row_budget``:
     the seconds a forked worker may take over one own row (`_own_rows`; default `OWN_ROW_BUDGET`).
+    The derived position extents are first compared with execution at the trace's base sizes (`executed_extents`): a
+    refuted one raises `DerivationError`; where none is compared, ("extents", "graph") is unchecked with the reason.
     """
     if steps < 1:
         raise ValueError("module conformance requires at least one optimizer step")
@@ -4269,6 +4298,9 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
                              f"update upstream of its first block; measure stacks from 2 blocks (ratios of the base "
                              f"size {base_size}, the smallest at least {2 / base_size:g})")
         executed_sizes[axis] = rounded
+    refuted, _, unexecuted = executed_extents(traced)
+    if refuted:
+        raise DerivationError("the derived position extents are refuted on execution: " + "; ".join(refuted))
     stack_sizes = {axis: min(executed_sizes[axis]) for axis in set(traced.stacks.values()) & set(axes)}
     result, executions, beyond = ModuleConformance(), {}, {}
     result.unstepped = dict(derivation.unstepped)
@@ -4314,7 +4346,8 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
             result.sweeps[axis] = sweep         # planned from the crossings its rows were read across
             beyond[axis] = sweep.ratios
         result.unchecked[axis] = {**_unstepped_reasons(derivation, rules), **unchecked, **unchecked_eps,
-                                  **{("eps", name): unchecked[("param", name)] for name in residue | cancelled}}
+                                  **{("eps", name): unchecked[("param", name)] for name in residue | cancelled},
+                                  **({} if unexecuted is None else {("extents", "graph"): unexecuted})}
         got, expected = measured(result[axis]), expected_quantities(derivation.graph, first_step=steps == 1)
         # a first-step row may be unchecked with its reason (a later step, no node recording its uses)
         missing = expected - got - dropped - {key for key in result.unchecked[axis] if key[0] in ("update", "own")}

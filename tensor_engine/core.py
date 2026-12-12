@@ -9,30 +9,35 @@ cached per process, by the scales as written (equal scales written differently a
 call. With ``TE_CORE_LOG`` set to a path, every request appends itself and its reply to that file as a tab-separated
 line; ``python -m tensor_engine.core replay <log>`` re-runs a log in the core and in `exponents`.
 
-Each core function declares a conservative fallback (`verified`), run where the library is not built (decided once,
-at import): it proves less (an order is `UNKNOWN`, an update structure the largest-gain `ALIGNED`, which reads no
+Without the library (decided once at import) a core call refuses or uses its conservative fallback (`verified`).
+A fallback proves less (an order is `UNKNOWN`, an update structure the largest-gain `ALIGNED`, which reads no
 rank), and every derivation run without the core states `UNAVAILABLE`."""
 from __future__ import annotations
 
 import ctypes
+import operator
 import os
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
 from fractions import Fraction
 from functools import lru_cache, wraps
 from pathlib import Path
 
 from .assumptions import Stated, Structure
-from .exponents import Mono, Scale, _exact, normal, representation
+from .errors import DerivationError
+from .exponents import Mono, Scale, _exact, is_mono, normal, representation
 
 LIBRARY = Path(__file__).parent / "_core" / {"win32": "tecore.dll", "darwin": "libtecore.dylib"}.get(
     sys.platform, "libtecore.so")
 
+NOT_BUILT = "in the verified core, which is not built"
 UNAVAILABLE = Stated("verified core unavailable",
-                     "the verified core (tensor_engine.core) is not built here: its answers were replaced by their "
-                     "conservative fallbacks, which prove less (an order between scales reads as unknown) and read "
+                     "the verified core (tensor_engine.core) is not built: product comparisons and nontrivial "
+                     "exposure shifts are refused. Conservative fallbacks leave orders unknown and read "
                      "every update structure as aligned, the largest gain (`rules.update_gains`), which reads no "
                      "update rank, so a flat or sign-like update's coefficients can differ from the core's")
+REQUIRED = f"{UNAVAILABLE.name}: product comparisons and nontrivial exposure shifts require the compiled core"
 
 
 class CoreError(Exception):
@@ -137,8 +142,21 @@ def _unname(token: str) -> str:
     return out.decode()
 
 
+def _integer(n: int) -> str:
+    return f"-0x{-n:X}" if n < 0 else f"0x{n:X}"
+
+
+def _parts(q: Fraction) -> tuple[int, int]:
+    """Normalize before formatting or hashing: Fraction can store non-native integers."""
+    return operator.index(q.numerator), operator.index(q.denominator)
+
+
+def _fraction(q: Fraction) -> str:
+    return " ".join(map(_integer, _parts(q)))
+
+
 def _mono(m: Mono) -> str:
-    return " ".join([str(len(m._powers)), *(f"{_name(a)} {p.numerator} {p.denominator}" for a, p in m._powers)])
+    return " ".join([str(len(m._powers)), *(f"{_name(a)} {_fraction(p)}" for a, p in m._powers)])
 
 
 def encode(groups) -> str:
@@ -147,7 +165,7 @@ def encode(groups) -> str:
 
 
 def read_mono(tokens) -> Mono:
-    return Mono.from_dict({_unname(next(tokens)): Fraction(int(next(tokens)), int(next(tokens)))
+    return Mono.from_dict({_unname(next(tokens)): Fraction(int(next(tokens), 0), int(next(tokens), 0))
                            for _ in range(int(next(tokens)))})
 
 
@@ -176,7 +194,7 @@ _READ = {"le": _truth, "witness": _ray, "max": decode, "add": decode}
 
 @lru_cache(maxsize=1 << 16)
 def _reply(op: str, fx, fy) -> str:
-    """The core's answer text to ``op`` on two scales' groups; a refusal raises and is not cached."""
+    """Scale op reply before normalisation; a refusal raises and is not cached."""
     return ask(f"{op} {encode(fx)} {encode(fy)}")
 
 
@@ -192,6 +210,23 @@ def _answer(op: str, fx, fy):
 def clear_cache() -> None:
     _reply.cache_clear()
     _descriptor_reply.cache_clear()
+    _sign_reply.cache_clear()
+
+
+@lru_cache(maxsize=1 << 12)
+def _sign_reply(numbers: tuple[int, ...]) -> int:
+    return int(ask(f"sign-log {len(numbers) // 4} {' '.join(map(_integer, numbers))}"))
+
+
+def sign_of_product(terms: Iterable[tuple[Fraction, Fraction]]) -> int:
+    """Sign of prod r^q - 1 for positive r (`signLog_sound`); DerivationError without the core.
+    ValueError if undecided, past 256 terms or with a cleared exponent of more than 4097 bits."""
+    if not available():
+        raise DerivationError(REQUIRED)
+    try:
+        return _sign_reply(tuple(n for r, q in terms for x in (r, q) for n in _parts(x)))
+    except CoreError as error:
+        raise ValueError(str(error)) from error
 
 
 def _unknown(x: Scale, y: Scale) -> Unknown:
@@ -229,6 +264,19 @@ def scale_max(x: Scale, y: Scale) -> Scale:
 @verified(_exact_sum)
 def scale_add(x: Scale, y: Scale) -> Scale:
     return _answer("add", representation(x), representation(y))
+
+
+def unit_shift(x: Mono, e: Mono) -> Mono:
+    """A shrinking exposure can revive terms dropped from a normalized envelope. Shift only monomials."""
+    if not is_mono(x) or not is_mono(e):
+        raise TypeError("changing data units requires monomials")
+    if e == Mono():
+        return x
+    if not available():
+        raise DerivationError(REQUIRED)
+    answer = ask(f"unit-shift {_mono(e)} 1 1 {_mono(x)}")
+    ((shifted,),) = read_groups(iter(answer.split()))
+    return shifted
 
 
 @lru_cache(maxsize=None)
@@ -277,6 +325,116 @@ def update_rank(descriptor: str) -> Mono | str | None:
     return None if answer == "_" else EXACT if answer == EXACT else _rank_mono(answer)
 
 
+@dataclass(frozen=True)
+class TimeStep:
+    """One trained copy's step (`Core/TimeStep.lean` `StepDesc`): the inputs of one step's order other than the gradient
+    and history."""
+    degree: Fraction
+    damped: Fraction | None
+    matched: bool
+    mu: Scale
+    sized: Scale
+    eps: Scale | None
+
+
+@dataclass(frozen=True)
+class TimeParam:
+    """A trained parameter: its step and static onsets (`Core/TimeStep.lean` `Param`)."""
+    desc: TimeStep
+    onset: int | None
+    stepping: bool
+    moved: int | None
+
+
+Orders = Mapping[tuple[str, int], Scale]        # a scale per (parameter, copy); an absent key is none
+
+
+Keys = frozenset[tuple[str, int]]
+
+
+@dataclass(frozen=True)
+class TimeState:
+    """The recurrence's state after a step (`Core/TimeStep.lean` `State`; the zero state before the first)."""
+    grown: Orders = field(default_factory=dict)
+    history: Orders = field(default_factory=dict)
+    update: Orders = field(default_factory=dict)
+    attained: Orders = field(default_factory=dict)
+    history_upper: Keys = frozenset()       # keys whose history rests on an upper reading
+    bounded: Keys = frozenset()             # keys whose update this step is an upper reading only
+    inflated: Keys = frozenset()            # keys with a grown order above every attained one (`inflatedKeys`)
+
+
+class TimeOverstep(CoreError):
+    """A round's update above `mu`: ``updates`` are the overstepping keys' orders."""
+
+    def __init__(self, updates: Orders):
+        super().__init__(f"time.round: overstep {dict(updates)}")
+        self.updates = updates
+
+
+def _scale(x: Scale) -> str:
+    return encode(representation(x))
+
+
+def _optional(value, write: Callable) -> str:
+    return "_" if value is None else write(value)
+
+
+def _step(d: TimeStep) -> str:
+    return " ".join([_fraction(d.degree), _optional(d.damped, _fraction), str(int(d.matched)), _scale(d.mu),
+                     _scale(d.sized), _optional(d.eps, _scale)])
+
+
+def _params(params: Mapping[str, TimeParam]) -> str:
+    return " ".join([str(len(params)), *(" ".join([_name(n), _step(p.desc), _optional(p.onset, str),
+                                                    str(int(p.stepping)), _optional(p.moved, str)])
+                                         for n, p in params.items())])
+
+
+def _orders(orders: Orders) -> str:
+    return " ".join([str(len(orders)), *(f"{_name(n)} {copy} {_scale(s)}" for (n, copy), s in orders.items())])
+
+
+def _read_orders(tokens) -> dict[tuple[str, int], Scale]:
+    return {(_unname(next(tokens)), int(next(tokens))): normal(read_groups(tokens)) for _ in range(int(next(tokens)))}
+
+
+@verified(lambda params, K, readings: UNKNOWN)
+def time_class(params: Mapping[str, TimeParam], K: int, readings: Sequence[Orders]) -> bool | Unknown:
+    """Whether the recurrence is in the staircase class (`Core/TimeStep.lean` `staircaseClass`; `staircase_collapse`,
+    `staircase_feedback`, which states unproved that decoding and re-encoding a state between rounds leaves it
+    unchanged): ``readings`` are steps 1 .. K+1's, K bounding every finite onset."""
+    return _truth(ask(f"time.class {K} {_params(params)} {' '.join(map(_orders, readings))}"))
+
+
+def _keys(keys: Keys) -> str:
+    return " ".join([str(len(keys)), *(f"{_name(n)} {copy}" for n, copy in sorted(keys))])
+
+
+def _read_keys(tokens) -> Keys:
+    return frozenset((_unname(next(tokens)), int(next(tokens))) for _ in range(int(next(tokens))))
+
+
+@verified(lambda params, k, readings, upper, state: UNKNOWN)
+def time_round(params: Mapping[str, TimeParam], k: int, readings: Orders, upper: Collection[str],
+               state: TimeState) -> TimeState | Unknown:
+    """The state after step ``k`` read ``readings`` at ``state``, ``upper`` the parameters whose readings are upper
+    ones (`Core/TimeStep.lean` `round`; its refusal, an update above `mu`, raises `TimeOverstep`)."""
+    status, _, answer = request(
+        f"time.round {k} {_params(params)} {_orders(readings)} {len(upper)} {' '.join(map(_name, upper))} "
+        f"{_orders(state.grown)} {_orders(state.history)} {_keys(state.history_upper)} "
+        f"{_orders(state.attained)}").partition(" ")
+    tokens = iter(answer.split())
+    if status != "ok":
+        if next(tokens, None) == "overstep":
+            raise TimeOverstep(_read_orders(tokens))
+        raise CoreError(f"time.round: {answer}")
+    state = TimeState(*(_read_orders(tokens) for _ in range(4)), *(_read_keys(tokens) for _ in range(3)))
+    if next(tokens, None) is not None:
+        raise CoreError(f"time.round: trailing reply {answer!r}")
+    return state
+
+
 def _no_moments(term: str) -> None:
     """The fallback decider: no moments (a caller reads another path and states `UNAVAILABLE`)."""
     return None
@@ -304,8 +462,7 @@ def _parse_request(text: str) -> tuple[str, Scale, Scale]:
 # each op's answer, compared by meaning (a witness by whether there is one: rays can differ), from a reply and from
 # `exponents`
 _MEANING = {"le": lambda a: a == "true", "witness": lambda a: a == "none", "max": decode, "add": decode}
-_EXPONENTS = {"le": lambda x, y: x.le(y), "witness": lambda x, y: x.le(y), "max": lambda x, y: x.max(y),
-              "add": lambda x, y: x + y}
+_EXPONENTS = {"le": lambda x, y: x.le(y), "witness": lambda x, y: x.le(y), "max": lambda x, y: x.max(y), "add": lambda x, y: x + y}
 
 
 def replay(log: Path) -> int:
@@ -316,7 +473,7 @@ def replay(log: Path) -> int:
     differences = 0
     for line in log.read_text(encoding="utf-8").splitlines():
         text, logged = line.split("\t")
-        if text.startswith(("reads.", "structure ", "rank ")):     # its reply as logged (`index_maps`, descriptors)
+        if text.startswith(("reads.", "structure ", "rank ", "time.", "sign-log ", "unit-shift ")):
             if request(text) != logged:
                 differences += 1
                 print(f"{text}\n  logged: {logged}\n  core:   {request(text)}")

@@ -24,7 +24,7 @@ from torch import nn
 
 from tensor_engine import ADAM, MUON, Assumptions, Graph, Mono, derive_for, parameterize, rules, validate
 from tensor_engine.primitives import of
-from tensor_engine.primitives.base import KEPT, MASKED, ZERO, KeyRestriction
+from tensor_engine.primitives.base import KEPT, MASKED, NARROWED, ZERO, KeyRestriction
 from tensor_engine.primitives.keymask import (RESELECTION_UPPER_BOUND, RESELECTION_VALUE_SCALE, SELECTION_FIXED,
                                               TYPICAL_MASK_COUNTS, Visibility, keymask, objective, visible)
 from tensor_engine.primitives.pool import pool
@@ -1105,19 +1105,20 @@ def test_only_a_positive_recorded_scaling_keeps_a_restriction():
     assert not keeps()
 
 
-def test_a_finite_recorded_scaling_keeps_zero_weights():
+def test_a_finite_recorded_scaling_holds_zero_weights_and_a_zero_one_narrows_them():
     g, masked, _, _, _ = _window_graph()
     scale = g.scale(g.softmax(masked, "window", mask="none"), Mono(), "scaled").producer
-    keeps = lambda: of(scale).hidden_after(scale, ZERO) == KEPT      # noqa: E731
+    after = lambda: of(scale).hidden_after(scale, ZERO)      # noqa: E731
     scale.attrs["base_factor"] = -1.0                       # 0 times a finite factor of either sign stays 0
-    assert keeps()
-    scale.attrs["table_value"] = [[0.5, 0.0]]
-    assert keeps()
+    assert after() == KEPT
+    scale.attrs["table_value"] = [[0.5, 0.0]]               # a zero factor holds the zeros and may zero others
+    assert after() == NARROWED
+    del scale.attrs["table_value"]
     scale.attrs["base_factor"] = float("inf")               # 0 inf is NaN
-    assert not keeps()
+    assert after() is None
     scale.attrs["base_factor"] = 1.0
     scale.attrs["table_value"] = [[0.5, float("nan")]]
-    assert not keeps()
+    assert after() is None
 
 
 def test_a_score_bias_refuses_scores_in_a_physical_layout():
@@ -1320,15 +1321,21 @@ def test_the_selector_loss_seed_uses_the_visible_count(window):
 @pytest.mark.parametrize("seq,window,top1", [(T, None, False), (T, 2, False), (T, 1, False), (T, None, True),
                                               (Mono(), None, False)])
 def test_a_key_reading_seed_is_attained_exactly_where_the_selector_premise_holds(seq, window, top1):
-    """The selector premise and seed attainment agree; a singleton stops before any rule is sized."""
+    """`seed_attained` reads a key-reading cross-entropy's classes as its visible keys, as the selector premise does."""
     g, _ = _selector_boundary_graph(seq=seq, window=window, objective_top1=top1)
     (t,) = [t for t in g.loss_inputs if t not in g.return_inputs]
-    if window == 1 or top1:
-        assert not seed_attained(g, t)
-        with pytest.raises(DerivationError, match=rf"{t.name}: one-class cross-entropy has an identically zero cotangent"):
-            derive_for(g, ADAM)
-    else:
-        assert seed_attained(g, t) is (AUXILIARY_SELECTOR_OBJECTIVE in derive_for(g, ADAM).stated)
+    assert seed_attained(g, t) is (AUXILIARY_SELECTOR_OBJECTIVE in derive_for(g, ADAM).stated)
+
+
+@pytest.mark.parametrize("window,top1,name", [(1, False, "index_window"), (None, True, "index_top1")])
+def test_single_visible_key_refuses_the_unit_selector_loss_seed(window, top1, name):
+    g, _ = _selector_boundary_graph(seq=T, window=window, objective_top1=top1)
+    d = derive_for(g, ADAM)
+    assert AUXILIARY_SELECTOR_OBJECTIVE not in d.stated
+    failure, = (item for item in d.decided if item.name == AUXILIARY_SELECTOR_OBJECTIVE.name)
+    assert failure.outcome is Decision.FAILED
+    assert f"{name}: a visible key count capped at one" in failure.reason
+    assert "zero gradient on nonempty rows under the cross-entropy reading" in failure.reason
 
 
 @pytest.mark.parametrize("masked", [False, True], ids=["contraction", "mask"])

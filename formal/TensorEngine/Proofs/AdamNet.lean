@@ -9,20 +9,21 @@ theorem adam_net_exec_eq_identity_holds : adam_net_exec_eq_identity := by
   exact Programs.AdamNet.Net.exec_eq hwf ht Ws i
 
 theorem adam_net_mom_limit_identity_holds : adam_net_mom_limit_identity := by
-  intro Tag Mat Vec _ _ _ net T hreg hwf t ht a
-  exact Programs.AdamNet.Net.mom_limit hreg hwf ht a
+  intro Tag Mat Vec _ _ _ net T hreg hwf hno t ht a
+  exact Programs.AdamNet.Net.mom_limit hreg hwf hno ht a
 
 theorem adam_net_avg_limit_identity_holds : adam_net_avg_limit_identity := by
-  intro Tag Mat Vec _ _ _ net T hreg hwf D sel hsel f L hf
-  exact Programs.AdamNet.Net.avg_limit hreg hwf sel hsel hf
+  intro Tag Mat Vec _ _ _ net T hreg hwf hno D sel hsel f L hf
+  exact Programs.AdamNet.Net.avg_limit hreg hwf hno sel hsel hf
 
 theorem adam_net_own_limit_identity_holds : adam_net_own_limit_identity := by
-  intro Tag Mat Vec _ _ _ net T hreg hwf t ht a k e ha
-  exact Programs.AdamNet.Net.own_limit hreg hwf ht ha
+  intro Tag Mat Vec _ _ _ net T hreg hwf hno t ht a k e ha
+  exact Programs.AdamNet.Net.own_limit hreg hwf hno ht ha
 
 theorem adam_net_vown_limit_identity_holds : adam_net_vown_limit_identity := by
-  intro Tag Mat Vec _ _ _ net T hreg hwf t ht D vs rs hrs
-  exact ⟨Programs.AdamNet.Net.vown_limit hreg hwf ht vs hrs, Programs.AdamNet.Net.vown_mean_limit hreg hwf ht vs hrs⟩
+  intro Tag Mat Vec _ _ _ net T hreg hwf hno t ht D vs rs hrs
+  exact ⟨Programs.AdamNet.Net.vown_limit hreg hwf hno ht vs hrs,
+    Programs.AdamNet.Net.vown_mean_limit hreg hwf hno ht vs hrs⟩
 
 theorem adam_net_step_alignment_identity_holds : adam_net_step_alignment_identity := by
   intro α β _ _ P μ μ' _ _ L R c hc hL hR

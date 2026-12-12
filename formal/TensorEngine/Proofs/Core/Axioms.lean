@@ -10,10 +10,19 @@ import TensorEngine.Proofs.Core.ReadsPull
 import TensorEngine.Proofs.Core.Replay
 import TensorEngine.Proofs.Core.Separable
 import TensorEngine.Proofs.Core.Share
+import TensorEngine.Proofs.Core.SignLog
 import TensorEngine.Proofs.Core.Support
 import TensorEngine.Proofs.Core.Ties
+import TensorEngine.Proofs.Core.TimeStep
+import TensorEngine.Proofs.Core.TimeUnits
 import TensorEngine.Proofs.Core.Vanish
 import TensorEngine.Proofs.Core.Verdict
+
+namespace TensorEngine.Core
+
+#print axioms signLog_sound
+
+end TensorEngine.Core
 
 namespace TensorEngine.Core.Scale
 
@@ -25,8 +34,17 @@ namespace TensorEngine.Core.Scale
 #print axioms le_wf
 #print axioms sval_max
 #print axioms sval_add
+#print axioms sval_min
+#print axioms sval_neg
+#print axioms sval_smul
+#print axioms sval_sub
 #print axioms wf_max
 #print axioms wf_add
+#print axioms wf_min
+#print axioms wf_neg
+#print axioms wf_smul
+#print axioms wf_sub
+#print axioms add_one_of_canonical
 #print axioms AtMost.of_le
 #print axioms AtLeast.of_le
 #print axioms exceeds_of_le_false
@@ -37,6 +55,21 @@ namespace TensorEngine.Core.Scale
 #print axioms AtLeast.mul
 
 end TensorEngine.Core.Scale
+
+namespace TensorEngine.Core.Time
+
+#print axioms sval_unitShift
+#print axioms wf_unitShift
+#print axioms unitShift_ops
+#print axioms unitShift_fixed
+#print axioms unitShift_horizon
+#print axioms unitShift_mono
+#print axioms staircase_collapse
+#print axioms staircase_feedback
+#print axioms Witness.inClass
+#print axioms Witness.collapses
+
+end TensorEngine.Core.Time
 
 namespace TensorEngine.Core.Cert
 
@@ -58,6 +91,7 @@ namespace TensorEngine.Core.Cert
 #print axioms propagationGain_le_whole
 #print axioms lower_share_le
 #print axioms propagationGainPart_share_free
+#print axioms floorPremised_stated
 
 end TensorEngine.Core.Cert
 
@@ -93,6 +127,14 @@ namespace TensorEngine.Core.Structure
 end TensorEngine.Core.Structure
 
 namespace TensorEngine.Rules
+
+#print axioms eval_floor_read
+#print axioms floorExact_below
+#print axioms floor_read_decided
+#print axioms floor_read_overstated
+#print axioms floor_premised_read
+#print axioms eval_saturate_operand
+#print axioms saturate_decided
 
 #print axioms Exp.subst_add
 #print axioms Exp.subst_sub

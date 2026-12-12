@@ -73,7 +73,8 @@ def _supplied_mark(values=None):
 
 
 def _evidence(fields):
-    return Stated("floored divisor base branch", "s", **fields)._validate_evidence()
+    family = "floored divisor eps-free branch"
+    return Stated(f"{family} at h", "s", family=family, **fields)._validate_evidence()
 
 
 def _premised_evidence():
@@ -188,7 +189,7 @@ def _rope_op():
 
 @cache
 def _alibi_op():
-    from tests.test_tp_primitives import _alibi_attention
+    from tests.tp_primitive_cases import _alibi_attention
     return _alibi_attention().tensors["scores_alibi"].producer
 
 
@@ -468,7 +469,7 @@ def _fixed_buffer(name, value=None):
 
 @cache
 def _alibi_model():
-    from tests.test_tp_primitives import ALIBI_BASE, _alibi_attention
+    from tests.tp_primitive_cases import ALIBI_BASE, _alibi_attention
     model = _model(_alibi_attention(), ALIBI_BASE)
     model(torch.zeros(1, 3, dtype=torch.long))
     return model
@@ -808,7 +809,7 @@ def _own_rows():
 
 
 def _coupled_under_muon():
-    from tests.test_first_step_pool import BASE, BATCH, SEQ, pool_graph
+    from tests.first_step_graphs import BASE, BATCH, SEQ, pool_graph
     return predict(pool_graph(zero_logits=True, shared=True), MUON, BASE, {}, BATCH, SEQ)
 
 
@@ -860,19 +861,13 @@ def _clean_result():
 
 @cache
 def _pool_result():
-    from tests.test_first_step_pool import BASE, BATCH, SEQ, pool_graph
+    from tests.first_step_graphs import BASE, BATCH, SEQ, pool_graph
     return predict(pool_graph(), ADAM, BASE, {}, BATCH, SEQ)
 
 
 def _cross(other):
     steps = _pool_result().params
     return steps[("W_v", 0)].cross_factor(steps[(other, 0)], 4.0)
-
-
-def _paired(draws_a, draws_b):
-    step = next(iter(_clean_result().params.values()))
-    a, b = (replace(step, drawn=tuple((w, step) for w in draws)) for draws in (draws_a, draws_b))
-    return a.paired(b, lambda x, y: 1.0)
 
 
 def _sc(**fields):
@@ -965,8 +960,6 @@ STEP = {
         lambda delta, mean=0.0: _law(delta=delta, mean=mean), (Stat(0.1),),
         [(Stat(0.1, profile=np.ones(3)),), (Stat(0.1, profile=np.ones(16)), 1.0)], FirstStepRefused),
     "tensor_engine.step_constants:ParamStep.cross_factor": guards(_cross, ("W_z",), [("W_out",)], FirstStepRefused),
-    "tensor_engine.step_constants:ParamStep.paired": guards(_paired, ((), ()), [((1.0,), ()), ((0.0,), (0.0,))],
-                                                            FirstStepRefused),
     "tensor_engine.step_constants:StepContext.coherence": guards(
         _coherence, (Stat(1.0), Stat(1.0, loss_kernel=KERNEL)),
         [(Stat(1.0, positions=2), Stat(1.0, loss_kernel=KERNEL)), (Stat(1.0), Stat(1.0))],

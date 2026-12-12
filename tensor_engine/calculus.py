@@ -744,7 +744,7 @@ class Transform:
     def matched_memory(self) -> bool:
         """Whether its damped statistic carries every gradient its momentum does at every step, so a falling step stays
         within its cap (P452 onset Thm O10.1 (ii); beta2 = 0 < beta1 is refused by `check_betas`). False where no rule
-        says so: the step then reads its window's largest gradient (Thm O10.1 (i), `onset._step_order`)."""
+        says so: the step then reads its window's largest gradient (Thm O10.1 (i), `TimeStep.lean` `stepOrder`)."""
         return False
 
     def below_damping_degree(self) -> int | None:
@@ -1088,7 +1088,7 @@ FALLING_STEP = Stated(
     " damped quantity per direction there; C_m^2 = sum a_l^2 / b_l over the bias-corrected momentum and statistic "
     "filters (1 iff they match, O(1) at a fixed step for beta2 bounded below). Without matched memory (a root reused "
     "between refreshes, beta2 = 0 < beta1) only |Q| <= max |G| eps^((d - 1) / p) holds (Thm O10.1 (i)): the step is "
-    "read at its window's largest gradient (`onset._step_order`). A cap read is an upper reading unless the gradient "
+    "read at its window's largest gradient (`TimeStep.lean` `stepOrder`). A cap read is an upper reading unless the gradient "
     "sits at eps's size")
 
 HYBRID_FALLING_STEP = Stated(
@@ -1903,8 +1903,8 @@ def _meets(a: BaseCount, b: BaseCount, axis: str) -> list[certified.Term]:
 
 
 def _compare(p: list[certified.Term], q: list[certified.Term]) -> int:
-    """The sign of P - Q for the products ``p`` and ``q``, decided exactly (`certified.sign_of_log`)."""
-    return certified.sign_of_log([*p, *((x, -g) for x, g in q)])
+    """The sign of P - Q for the products ``p`` and ``q``, decided exactly (`core.sign_of_product`)."""
+    return core.sign_of_product([*p, *((x, -g) for x, g in q)])
 
 
 def _meeting(a: BaseCount, b: BaseCount, axis: str, up: bool | None = None) -> float:
@@ -3048,13 +3048,13 @@ class Rotated(Transform):
         state["L"].mul_(b2).add_(g @ g.T, alpha=1 - b2)
         state["R"].mul_(b2).add_(g.T @ g, alpha=1 - b2)
         state["m"].mul_(b1).add_(g, alpha=1 - b1)
-        _bias_correction(state, "stat", b2)
+        stat_correction = _bias_correction(state, "stat", b2)
         m_correction = _bias_correction(state, "m", b1)
         for side, key, gram in zip(("QL", "QR"), ("L", "R"), self.shifted_quantities):
             if (t - 1) % self.every:
                 reused(gram)
                 continue
-            stat = state[key].to(working_dtype(self.eigenbasis_formed, g.dtype))
+            stat = (state[key] / stat_correction).to(working_dtype(self.eigenbasis_formed, g.dtype))
             eye = torch.eye(stat.shape[0], device=g.device, dtype=stat.dtype)
             state[side] = torch.linalg.eigh(stat + consumed(eps, gram, stat, spectrum=True) * eye)[1].to(g.dtype)
         ql, qr = state["QL"], state["QR"]

@@ -34,7 +34,7 @@ def sde_gradient_noise_scaling : Prop :=
 
 /-- Averaging independent, identically scaled centred noise over n observations divides its root second moment by sqrt(n). Exponent reading: candidate = source - axis / 2. The independence premise is the one stated by sde_gradient_noise; this claim records the arithmetic used for both the duration-averaged first moment and batch-averaged root second moment.
     Used by: sde.TrainingScale.moments (noise candidate = sigma / sqrt(axis size)).
-    Read by (generated): sde.TrainingScale.moments, sde.schedule. -/
+    Read by (generated): sde.exposure_unit, sde.TrainingScale.moments, sde.schedule. -/
 def sde_moment_candidate_identity : Prop :=
   ∀ (s n : ℝ), Real.sqrt (s ^ 2 / n) = |s| / Real.sqrt n
 

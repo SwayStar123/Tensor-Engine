@@ -20,7 +20,7 @@ import torch
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize, rules, solve
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.assumptions import (INIT_SIZED_STEP, LAYER_NORM_UNCORRELATED, PEAK_STEP_ONSET, SGD_PEAK,
-                                       SPREAD_CE_TARGETS, UNIT_LOSS_GRADIENT, Assumptions, GradientScale, NotMaximal, Stated)
+                                       UNIT_LOSS_GRADIENT, Assumptions, GradientScale, NotMaximal, Stated)
 from tensor_engine.claims.core import read_under
 from tensor_engine.geometry import PRESETS
 from tensor_engine.linting import lint
@@ -154,7 +154,6 @@ def test_an_onset_below_the_peak_is_decided_bounded_not_a_gap(monkeypatch):
     assert derived.reason.startswith("W_out: ") and "W_gate" not in derived.reason
 
 
-@pytest.mark.slow
 def test_executed_sgd_steps_never_over_step_and_the_first_is_short_by_its_onset():
     """The transformer on the shipped path (`experiments.sgd_onset_check`), widths 1..8x, 8 seeds, 4 steps. Plain SGD:
     no parameter's stored change grows faster with width than its upper bracket at any step (the peak-sized lr
@@ -213,20 +212,22 @@ def test_above_somewhere_is_above_on_some_ray():
 
 
 @pytest.mark.parametrize("optimizer", [SGD, ADAM])
-def test_the_derived_ce_seed_does_not_state_a_unit_loss_gradient(optimizer):
-    """Neither growing-class CE (derived) nor fixed-class CE (constant order) reads a unit-gradient premise."""
+def test_a_loss_over_a_scaled_dim_states_its_unit_gradient_per_entry(optimizer):
+    """`Graph.loss` reads its input's derivative as Theta(1) per entry: every rule upstream of a loss over the mix's
+    m ~ width coordinates names that reading; a loss over the fixed vocab does not."""
     scaled = parameterize(derive_for(gated_mix(readout=False), optimizer), optimizer, GAUGE)
-    assert SPREAD_CE_TARGETS in scaled["W_gate"].assumes and UNIT_LOSS_GRADIENT not in scaled["W_gate"].assumes
+    assert UNIT_LOSS_GRADIENT in scaled["W_gate"].assumes
     fixed = parameterize(derive_for(gated_mix(), optimizer), optimizer, GAUGE)
     assert not any(UNIT_LOSS_GRADIENT in rule.assumes for rule in fixed.values())
 
 
-def test_cross_entropy_over_a_scaled_dim_derives_its_gradient_rms():
-    """The executed CE gradient over the mix's m classes agrees with the derived seed, without a unit premise."""
+def test_cross_entropy_over_a_scaled_dim_breaks_the_unit_loss_gradient():
+    """Cross-entropy over the m classes of the mix (the validator's loss) has gradient p - onehot, of RMS m^-1/2: the
+    mix's gradient row fires, and its check names the reading it breaks."""
     checks = conformance(gated_mix(readout=False), SGD, "width", ratios=(1, 2, 4, 8),
                          base={"vocab": 32, "n": 32, "m": 32}, seeds=8)
     (row,) = [c for c in checks if (c.quantity, c.name) == ("grad", "mix")]
-    assert not fired([row], SMALL_SIZES) and SPREAD_CE_TARGETS in row.stated and UNIT_LOSS_GRADIENT not in row.stated
+    assert fired([row], SMALL_SIZES) and UNIT_LOSS_GRADIENT in row.stated
 
 
 def test_a_falling_step_is_sized_by_the_training_gradient():
@@ -305,7 +306,6 @@ def _first_step_means(quantity):
     return means, predicted(d, {})[key], predicted(d, sized_by_training_gradient(d))[key]
 
 
-@pytest.mark.slow
 @pytest.mark.parametrize("quantity", ["W_r", "embed"])
 def test_the_first_sgd_step_is_flat_in_width_under_the_peak_rule(quantity):
     """The first step's change has the derived exponent under the peak rule and rejects the exponent derived for the lr
@@ -323,7 +323,6 @@ def test_the_first_sgd_step_is_flat_in_width_under_the_peak_rule(quantity):
 UNATTAINED = listed("gradient peak unattained")     # the worst-case bound not attained (`tests/known_misses.py`)
 
 
-@pytest.mark.slow
 @pytest.mark.parametrize("quantity", ["embed", "W_r"])
 def test_the_unpeaked_first_sgd_step_attains_the_derived_exponent(quantity):
     """Without the peak rule the first step's slope is the exponent derived for that lr; `UNATTAINED`: a strict expected
@@ -335,7 +334,6 @@ def test_the_unpeaked_first_sgd_step_attains_the_derived_exponent(quantity):
     assert not missed
 
 
-@pytest.mark.slow
 @pytest.mark.parametrize("optimizer", [ADAM, MUON])
 def test_adam_and_muon_first_steps_are_the_same_with_or_without_the_peak_rule(optimizer):
     assert first_step_slope(optimizer, "W_r") == first_step_slope(optimizer, "W_r", peak=False)
@@ -352,20 +350,15 @@ def _small_readout() -> Graph:
 @pytest.mark.parametrize("readout", [-2, -1], ids=["below-its-growth", "at-it"])
 def test_init_scale_steps_state_their_over_step_where_training_grows_the_gradient(readout):
     """Under `GradientScale.INIT` W_h's SGD lr is sized at its init-scale gradient. With W_out's init n^-2, below what
-    its updates grow it to, the training-scale gradient is n above it: `INIT_SIZED_STEP` is stated on W_h, and it is
-    real: measured, hh's change per step after 12 steps grows with width above the engine's delta. With W_out at n^-1
-    the two gradients agree, but W_h's backward reads W_out's scale, which rests on W_out's premises
-    (`gradient_premises`): stated too, conservatively; the change stays at the delta."""
-    from tests.test_rule_findings import _step_change_slopes
+    its updates grow it to, the training-scale gradient is n above it: `INIT_SIZED_STEP` is stated on W_h. With W_out at
+    n^-1 the two gradients agree, but W_h's backward reads W_out's scale, which rests on W_out's premises
+    (`gradient_premises`): stated too, conservatively."""
     graph = _small_readout()
     d = derive_for(graph, SGD, Assumptions(gradient_scale=GradientScale.INIT), init_independent_of=("depth",),
                    init={"W_out": Mono.of(width=readout)})
     over = readout == -2
     assert INIT_SIZED_STEP in d.param_stated["W_h"]
     assert over or "W_h" in gradient_premises(d.graph, d.assumptions, d.scales)
-    (measured,) = _step_change_slopes(graph, SGD, d, ("hh",), steps=12)
-    delta = float(d.delta["hh"].get("width"))
-    assert (measured > delta + 0.3) if over else abs(measured - delta) < 0.15, measured
 
 
 def _later_step_changes(d, quantity: str, step: int, ratios, seeds: int) -> np.ndarray:

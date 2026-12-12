@@ -29,6 +29,7 @@ from tests import bands
 
 from tensor_engine import SGD, Assumptions, Graph, Mono, derive_for, parameterize, torch_ops
 
+
 D = torch.float64
 ACT = np.tanh
 

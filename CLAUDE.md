@@ -101,8 +101,9 @@ or stated, never filled in empirically. Results resting on an approximation say 
   many at once when the work splits; the main session also runs it locally for read-only reviews. It writes code and
   reviews; its tests and Lean builds run in the lead's sandbox.
   - Model: `gpt-6.3-astra` for everything (its limits match sol's): effort `high` for implementation, fixes and
-    reviews, `xhigh` for formalisation and hard mathematics, with an independent second astra run on important
-    problems. Maths prompts are self-contained and live in `results/pro_prompts/`; answers are unverified until
+    reviews, `xhigh` for formalisation and hard mathematics. Never run two agents on the same question: ask the one
+    worker to critique and improve its answer instead (separate reviewers and referees are a different role and stay).
+    Maths prompts are self-contained and live in `results/pro_prompts/`; answers are unverified until
     refereed, formalised and statement-reviewed.
     - gpt-6-pro (pasted by the user) only when the user offers it.
     - No `ultra`: it launches ~10 subagents per task and eats the plan's limits.
@@ -147,7 +148,7 @@ Builds, tests, Lean, derivations, benchmarks and long jobs run in a Boat sandbox
   the full suite (once per train and at the release) fits 1 h** (~$0.20); never sharded across boxes. Cost comes from
   idle boxes, not runs: never cut coverage to save minutes, remove re-runs of unchanged inputs instead. A user hook (`D:/tools/claude-hooks/boat-guard.js`) enforces it: each session owns one
   box, named `lead-<first 8 chars of its session id>` (the hook says the name); it refuses a second box, another
-  session's box, fork/run/rename, more than 3 boxes up, a $3.50 rolling-24 h budget, extends past 2 h and disabled
+  session's box, fork/run/rename, more than 8 boxes up, a $30 rolling-24 h budget, extends past 2 h and disabled
   auto-stop. Never route around it (scripts calling the CLI included).
 - Docs: https://docs.boat.dev/llms.txt. Prices and limits: run `boat limits`; never quote prices from memory. The CLI is
   `C:\Users\ASUS\.ascii\bin\boat.exe`.
@@ -169,14 +170,28 @@ Builds, tests, Lean, derivations, benchmarks and long jobs run in a Boat sandbox
 - Always pass the sandbox id: `current` does not work in a non-interactive shell.
 - When done: `boat stop "$id"` (keeps the disk for at least 14 days) or `boat delete "$id" --yes` (erases it).
 
-## Experiment protocol
+## Tests and experiment protocol
 
-- Every primitive and optimizer transform has a numerical conformance test (`tests/test_conformance.py`).
-- Every check not proved sound in the verified core registers a planted fault it fires on and a clean case it passes
-  (`tests/plants/`, enforced by `tests/test_plants.py`); a bool verdict names its polarity (`tensor_engine.checks`).
-  A check proved in the core needs no plant: its proof replaces it.
-- Every statistic is calibrated against its null at the operating point; detectors must be shown able to fire at
-  different times.
+- One suite, one command, no tiers, which must fit 1 h on one xlarge box at `-n 14` (`tests/schedule.py`'s projection;
+  the current one is in `docs/todo.md`); `tests/test_file_times.py` fails a scheduling unit above 1,200 s and a
+  projected `-n 14` run above 1 h. Splitting
+  work into scheduling units within that one run (per test, per case, the rulecheck corpus's shards) is not sharding.
+- Every test names the shipped behaviour it protects (coefficients, refusals, stated assumptions, public API, generated
+  Lean/claims currency) and no cheaper test protects it already; otherwise it is deleted. Not tests: tests of test-only
+  code no rule here relies on (the scheduler and caches the suite runs on keep theirs), audits of `experiments/` code,
+  Monte Carlo of a Lean-proved claim no engine rule reads, one rule repeated over sizes, seeds or optimizers it does not
+  read.
+- Experiments that validated a finding are not kept as tests; the finding stays in `docs/findings*`. The release
+  replicas' rules are frozen by the derivation golden (`tests/golden/`); their width gate is an experiment
+  (`experiments/release/replica_gate.py`).
+- Every primitive and optimizer transform has a numerical conformance case (`tests/test_conformance.py`). A
+  primitive's case retires once every claim it declares is Lean-credited and its torch op is primcheck-differentially
+  checked. A case's power to see its rule is the conformance check's plant, not a per-case mutant.
+- A shipped check, and a test-side audit that is a shipped rule's only check, has a planted fault and a clean case
+  (`tests/plants/`); a bool verdict names its polarity (`tensor_engine.checks`). A check in the verified core has its
+  soundness proof instead.
+- A shipped check's statistic is calibrated against its null at the operating point; a closed-form null replaces the
+  simulation. No fuzzers: a bug class worth hunting gets a decision procedure proved in the verified core.
 - Constants are selected on held-out data; baselines are tuned per condition; three seeds before a claim enters
   findings; validate the shipped code path, not a reimplementation.
 - A conformance or first-step miss beyond its calibrated band is a failing test or a listed known miss
@@ -216,7 +231,8 @@ paper's rule from memory.
   `python tools/behaviour_dump.py derivation --update [--only SHARD]` (one file per grid graph), `... execution
   --update` (Windows only). `docs/formalization_map.md` is train-only (`python -m tools.formalization_map --write` on a
   train's verified head); task PRs never edit it.
-- Tests: `python -m pytest -n 4 --dist loadfile --basetemp=<dir>`; markers `lean`, `slow` (README).
+- Tests: `python -m pytest -n 14 --dist loadfile --basetemp=<dir>` (README); `--record-times LOG` refreshes
+  `tests/file_times.json`.
   Lean builds: always `python tools/lean_cache.py build [targets]` (fetches the shared module cache, builds, uploads;
   uses the `R2_*` variables, without them it warns and builds locally), so a fresh VM rebuilds only what changed. `--no-cache` for release verification.
   On Windows set `PYTHONUTF8=1` for scripts that edit docs.
