@@ -1,22 +1,9 @@
-/- The history join prunes only redundant groups. Every successful round preserves the state codec's invariant. -/
+/- Compaction keeps exactly the same order. Every successful round preserves the state codec's invariant. -/
 import TensorEngine.Proofs.Core.TimeCodec
 
 namespace TensorEngine.Core.Time
 
 open TensorEngine.Rules
-
-private theorem prune_bounds (fresh old kept : Scale) :
-    fresh ⊆ prune fresh old kept ∧ prune fresh old kept ⊆ kept ++ old ++ fresh := by
-  induction old generalizing kept with
-  | nil => simp [prune]
-  | cons g gs ih =>
-    rw [prune]
-    split
-    · exact ⟨(ih kept).1, fun a ha => by
-        have := (ih kept).2 ha
-        simp at this ⊢
-        grind⟩
-    · simpa using ih (kept ++ [g])
 
 theorem join_idem (h g : Option Scale) : join (join h g) g = join h g := by
   rcases h with _ | a <;> rcases g with _ | b
@@ -27,48 +14,45 @@ theorem join_idem (h g : Option Scale) : join (join h g) g = join h g := by
     split
     · rename_i h
       rw [join, merge, ite_eq_left h]
-    · have h : b.all (· ∈ prune b a []) = true := List.all_eq_true.mpr fun _ hg =>
-        decide_eq_true ((prune_bounds b a []).1 hg)
-      simp [join, merge, h]
+    · dsimp only
+      split
+      · rename_i h
+        rw [join, merge, ite_eq_left (by simp [h])]
+      · have hb : b.all (· ∈ Scale.max a b) = true := by
+          exact List.all_eq_true.mpr fun _ hg => decide_eq_true (List.mem_append_right _ hg)
+        rw [join, merge, ite_eq_left (by simp [hb])]
 
 variable {A : Finset String} {r : String → ℝ}
 
-private theorem holds_le {x u : Scale} (h : holds (Scale.le x u)) (hr : ∀ a, 0 ≤ r a) :
-    Scale.sval A r x ≤ Scale.sval A r u := by
-  apply Scale.le_true _ hr
+private theorem holds_true {e : Except String Bool} (h : holds e) : e = .ok true := by
   unfold holds at h
   split at h
-  · assumption
+  · rfl
   · contradiction
+
+private theorem compact_spec (s : Scale) : compact s = s ∨
+    Scale.le (compact s) s = .ok true ∧ Scale.le s (compact s) = .ok true ∧ (compact s).flatten ⊆ s.flatten := by
+  unfold compact
+  by_cases h : (s matches [[_]]) = true
+  · erw [ite_eq_left h]
+    exact .inl rfl
+  erw [ite_eq_right h]
+  dsimp only
+  split
+  · rename_i hc
+    simp only [Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at hc
+    exact .inr ⟨holds_true hc.1.2, holds_true hc.2, fun _ hm => hc.1.1.2 _ hm⟩
+  · exact .inl rfl
+
+theorem sval_compact (s : Scale) (hr : ∀ a, 0 ≤ r a) : Scale.sval A r (compact s) = Scale.sval A r s := by
+  rcases compact_spec s with h | ⟨h₁, h₂, _⟩
+  · rw [h]
+  · exact le_antisymm (Scale.le_true h₁ hr) (Scale.le_true h₂ hr)
 
 private theorem sval_sublist {x y : Scale} (hx : x ≠ []) (hs : x ⊆ y) :
     Scale.sval A r x ≤ Scale.sval A r y := by
   obtain ⟨g, hg, he⟩ := Scale.exists_sval_eq (A := A) (r := r) hx
   exact he.trans_le (Scale.le_sval (hs hg))
-
-theorem sval_prune (old kept : Scale) {fresh : Scale} (hf : fresh ≠ []) (hr : ∀ a, 0 ≤ r a) :
-    Scale.sval A r (prune fresh old kept) = Scale.sval A r (kept ++ old ++ fresh) := by
-  induction old generalizing kept with
-  | nil => simp [prune]
-  | cons g gs ih =>
-    rw [prune]
-    split
-    · rename_i h
-      rw [ih]
-      apply le_antisymm
-      · apply sval_sublist (by simp [hf])
-        intro a ha
-        simp at ha ⊢
-        grind
-      · obtain ⟨a, ha, he⟩ := Scale.exists_sval_eq (A := A) (r := r)
-          (s := kept ++ g :: gs ++ fresh) (by simp)
-        rw [he]
-        by_cases hag : a = g
-        · subst a
-          exact (Scale.le_sval (List.mem_singleton_self g)).trans (holds_le h hr)
-        · apply Scale.le_sval
-          simpa [hag] using ha
-    · simpa using ih (kept ++ [g])
 
 /-- The order stored for two present readings is their exact maximum on every nonnegative ray. -/
 theorem sval_merge {x u : Scale} (hx : x.wf) (hu : u.wf) (hr : ∀ a, 0 ≤ r a) :
@@ -83,9 +67,11 @@ theorem sval_merge {x u : Scale} (hx : x.wf) (hu : u.wf) (hr : ∀ a, 0 ≤ r a)
     rw [Bool.or_eq_true] at h
     rcases h with h | h
     · exact sval_sublist hn (fun _ hg => of_decide_eq_true (List.all_eq_true.mp h _ hg))
-    · exact holds_le h hr
-  · rw [sval_prune _ _ hn hr, List.nil_append]
-    exact Scale.sval_max hx hu
+    · exact Scale.le_true (holds_true h) hr
+  · dsimp only
+    split
+    · rw [sval_compact _ hr, Scale.sval_max hx hu]
+    · exact Scale.sval_max hx hu
 
 def ValidOpt (x : Option Scale) : Prop := ∀ s, x = some s → ValidScale s
 
@@ -155,21 +141,27 @@ theorem smul (hx : ValidScale x) (k : Rat) : ValidScale (Scale.smul k x) := by
     · exact h _ _ hx
     · exact h _ _ hx.neg
 
+theorem compact (hx : ValidScale x) : ValidScale (Time.compact x) := by
+  rcases compact_spec x with h | ⟨he, _, sub⟩
+  · rw [h]
+    exact hx
+  · refine ⟨(Scale.le_wf he).1, fun g hg m hm => ?_⟩
+    obtain ⟨g', hg', hm'⟩ := List.mem_flatten.mp (sub (List.mem_flatten.mpr ⟨g, hg, hm⟩))
+    exact hx.2 g' hg' m hm'
+
+theorem maybeCompact (hx : ValidScale x) (b : Bool) : ValidScale (if b then x else Time.compact x) := by
+  split
+  · exact hx
+  · exact hx.compact
+
 theorem merge (hx : ValidScale x) (hy : ValidScale y) : ValidScale (Time.merge x y) := by
   unfold Time.merge
   split
   · exact hx
-  · have hxy := hx.max hy
-    obtain ⟨sub, sup⟩ := prune_bounds y x []
-    refine ⟨?_, fun g hg => hxy.2 g (sup hg)⟩
-    have hw := hxy.1
-    simp [Scale.wf] at hw ⊢
-    constructor
-    · intro he
-      rw [he] at sub
-      have := hy.1
-      simp [Scale.wf, List.subset_nil.mp sub] at this
-    · exact fun g hg => hw.2 g (sup hg)
+  · dsimp only
+    split
+    · exact (hx.max hy).compact
+    · exact hx.max hy
 
 end ValidScale
 
@@ -211,6 +203,7 @@ private theorem valid_order {d : StepDesc} {g h u : Option Scale} (hd : ValidDes
       simp only [heps, ite_self] at he
       cases he
       apply ValidScale.some
+      apply ValidScale.maybeCompact
       apply hm.add
       apply ValidScale.smul
       apply ValidScale.sub _ hs
@@ -221,13 +214,14 @@ private theorem valid_order {d : StepDesc} {g h u : Option Scale} (hd : ValidDes
       split at he
       · have hc := hm.add ((hv'.sub hs).smul d.degree)
         split at he <;> cases he
-        · exact hc.some
-        · exact (hc.add (hh'.sub hv')).some
+        · exact hc.compact.some
+        · exact (hc.add (hh'.sub hv')).compact.some
       · cases hδ : d.damped with
         | none =>
           simp only [hδ] at he
           cases he
           apply ValidScale.some
+          apply ValidScale.maybeCompact
           apply hm.add
           apply ValidScale.smul
           apply ValidScale.sub _ hs
@@ -242,7 +236,9 @@ private theorem valid_order {d : StepDesc} {g h u : Option Scale} (hd : ValidDes
               | apply ValidScale.add
               | apply ValidScale.smul
               | apply ValidScale.neg
-              | apply ValidScale.max
+              | apply ValidScale.merge
+              | apply ValidScale.compact
+              | apply ValidScale.maybeCompact
 
 private theorem valid_key {p : Param} {k : Nat} {r : Key → Option Scale} {x : State}
     {up : Bool} {q : Key} {s : Step} (hp : ValidDesc p.desc) (hr : ValidOpt (r q)) (hx : ValidOpt (x.history q))

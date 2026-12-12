@@ -45,7 +45,7 @@ def proved : List (String × List String) :=
    ("separable", ["TensorEngine.Core.Separable.run_agrees"]),
    ("moment", ["TensorEngine.Core.Moment.sound"]),
    ("time.class", time ["staircase_collapse", "staircase_feedback"]),
-   ("time.round", time ["sval_merge", "round_roundTrip"] ++
+   ("time.round", time ["sval_compact", "sval_merge", "round_roundTrip"] ++
      scale ["sval_neg", "wf_neg", "sval_smul", "wf_smul", "sval_sub", "wf_sub"]),
    ("quad", interval ["expectMany_sound"]), ("vanish", interval ["vanish_none", "vanish_simple"]),
    ("parity", interval ["parity_sound", "parity_odd_expectation"])]

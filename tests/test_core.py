@@ -224,6 +224,22 @@ def test_a_time_round_is_the_hand_computed_recurrence_step():
     assert core.time_class(params, 2, [{}, read(low), {}]) is False         # a read copy with no reading
 
 
+@pytest.mark.parametrize("eps, token_limit", [(Mono.of(w=1), 72), (None, 36)])
+def test_time_round_compacts_adjacent_gradient_pieces(eps, token_limit):
+    """The intervals [(k-1)d, kd] cover [0, kd]: the echoed maximum needs just two monomials, even with damping."""
+    step = core.TimeStep(Fraction(0), Fraction(1), False, Mono(), Mono(), eps)
+    params = {"p": core.TimeParam(step, 1, False, None)}
+    state = core.TimeState()
+    for k in range(1, 13):
+        falling = Mono.of(d=k, w=-1)
+        reading = mono_min([Mono(), Mono.of(w=1, d=1 - k), falling])
+        state = core.time_round(params, k, {("p", 0): reading}, (), state)
+        assert len(state.text.split()) <= token_limit
+        history = mono_min([Mono(), falling])
+        assert state.history == {("p", 0): history}
+        assert state.update == {("p", 0): Mono() if eps is None else history - eps}
+
+
 def test_time_orders_round_trip_through_the_core_and_an_overstep_is_refused():
     """Orders with names the protocol escapes come back from a round that reads nothing unchanged; an update above
     `mu` (a step growing with its gradient, read above its sizing) is the core's refusal, naming the update."""

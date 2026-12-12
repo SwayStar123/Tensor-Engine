@@ -24,17 +24,40 @@ deriving Inhabited
 /-- `holds e`: the decision `e` answered true (an error is not a proof). -/
 def holds (e : Except String Bool) : Bool := e matches .ok true
 
-/-- Remove old groups one at a time, only against the groups still present. Keep the new reading intact
-    so joining it again is structurally idempotent even when a comparison is undecided. -/
-def prune (fresh : Scale) : Scale → Scale → Scale
-  | [], kept => kept ++ fresh
-  | g :: gs, kept =>
-    if holds (Scale.le [g] (kept ++ gs ++ fresh)) then prune fresh gs kept
-    else prune fresh gs (kept ++ [g])
+/-- Try deletions one at a time; a pair of individually redundant terms might not be redundant together. -/
+private def thin {α : Type} (drop : α → List α → Bool) : List α → List α → List α
+  | [], kept => kept
+  | a :: rest, kept =>
+    if drop a (kept ++ rest) then thin drop rest kept
+    else thin drop rest (kept ++ [a])
 
-/-- `x ∨ u`, skipping a reading already covered by the history. -/
+/-- Propose a pure min or max from the pieces above or below the envelope, then remove redundant terms
+    even inside groups. A term can be redundant against the whole envelope but essential to its own group. -/
+def proposeCompact (s : Scale) : Scale := Id.run do
+  let mut t := (s.map List.eraseDups).eraseDups
+  if t.length > 1 && t.any (fun g => g.length > 1) then
+    let ms := t.flatten.eraseDups
+    let above := ms.filter fun m => holds (Scale.le t [[m]])
+    if !above.isEmpty && holds (Scale.le [above] t) then
+      t := [above]
+    else
+      let below := (ms.filter fun m => holds (Scale.le [[m]] t)).map (fun m => [m])
+      if !below.isEmpty && holds (Scale.le t below) then t := below
+  let groups := t.map fun g => thin (fun _ rest => !rest.isEmpty && holds (Scale.le [rest] t)) g []
+  return thin (fun g rest => !rest.isEmpty && holds (Scale.le [g] rest)) groups []
+
+/-- Accept a shorter form only on mutual order certificates, using only existing monomials. -/
+def compact (s : Scale) : Scale :=
+  if s matches [[_]] then s else
+  let t := proposeCompact s
+  if t.flatten.length < s.flatten.length && t.flatten.all (· ∈ s.flatten) &&
+      holds (Scale.le t s) && holds (Scale.le s t) then t else s
+
+/-- Keep the new reading recognisably covered, even when a comparison is undecided (`join_idem`). -/
 def merge (x u : Scale) : Scale :=
-  if u.all (· ∈ x) || holds (Scale.le u x) then x else prune u x []
+  if u.all (· ∈ x) || holds (Scale.le u x) then x else
+  let t := compact (Scale.max x u)
+  if holds (Scale.le u t) then t else Scale.max x u
 
 def join : Option Scale → Option Scale → Option Scale
   | none, u => u
@@ -55,16 +78,17 @@ def stepOrder (d : StepDesc) (g h : Option Scale) : Except String (Option Scale)
   if d.degree < 0 then
     if let some e := d.eps then
       let cap := Scale.add d.mu (Scale.smul d.degree (Scale.sub e d.sized))
-      if d.matched then return some cap
-      return some (Scale.add cap (Scale.sub (h.elim g (merge · g)) e))
+      if d.matched then return some (compact cap)
+      return some (compact (Scale.add cap (Scale.sub (h.elim g (merge · g)) e)))
   let carries := d.degree ≥ 0 && d.damped.all (0 ≤ ·)        -- history is read where the step is monotone in g
   let g' := if carries then h.elim g (merge · g) else g
   if let (some e, some δ) := (d.eps, d.damped) then
     if !(← if carries then leMax e g h else Scale.le e g) then
-      let top := Scale.max g' e
-      return some (Scale.add (Scale.add d.mu (Scale.smul d.degree (Scale.sub top d.sized)))
-        (Scale.smul δ (Scale.sub g' top)))
-  return some (Scale.add d.mu (Scale.smul d.degree (Scale.sub g' d.sized)))
+      let top := merge g' e
+      return some (compact (Scale.add (Scale.add d.mu (Scale.smul d.degree (Scale.sub top d.sized)))
+        (Scale.smul δ (Scale.sub g' top))))
+  let u := Scale.add d.mu (Scale.smul d.degree (Scale.sub g' d.sized))
+  return some (if u == d.mu then u else compact u)
 
 /-- A key: (parameter, copy), copy 0 the representative, 1 the earliest layer. -/
 abbrev Key := String × Fin 2
