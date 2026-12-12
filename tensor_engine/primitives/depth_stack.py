@@ -70,9 +70,6 @@ class DepthStack(Gather, Primitive):
     stream_role = "start"
     keeps_writes = True
 
-    def keeps_entries(self, op):
-        return False
-
     builders = ("depth_stack",)
 
     sums = Sums.NONE  # starts a depth stack; its reads are summed by depth_read

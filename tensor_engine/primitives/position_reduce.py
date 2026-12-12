@@ -13,7 +13,7 @@ from ..graph import count_value
 from ..lipschitz import OpBound, const, no_rule
 from ..defn import term
 from ..defn.layout import physical_labels
-from .base import first_order, POSITION, RELEASED, ZERO, Dependence, Primitive, Sums, own_first, passes, rescaled
+from .base import first_order, POSITION, RELEASED, ZERO, Dependence, Primitive, own_first, passes, rescaled
 from ..rulelang import Attr, Need, linear_reduction
 from .feature_reduce import per_count, reduction_sum
 from .offset import runtime_leaf
@@ -52,8 +52,6 @@ class PositionReduce(Primitive):
     builders = ("position_reduce",)
     output_factor = True
     assumes = (INDEPENDENT_POSITIONS,)
-
-    sums = Sums.DECLARED
 
     def hidden_after(self, op, hidden):
         # a pairwise (batch, queries, keys, *dims) input summed over its keys has no key axis left (a table keeps one)

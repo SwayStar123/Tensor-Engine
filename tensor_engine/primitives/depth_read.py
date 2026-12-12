@@ -51,7 +51,7 @@ from ..rulelang import (DX, G, INIT_COHERENT, NOTHING, ONE_, TRAINING, UPDATE, X
 from ..rulelang import semantics
 from . import linear
 from ..defn import term
-from .base import (first_order, UNIT, Dependence, Primitive, Sums, backward_sum, floor_read,
+from .base import (first_order, UNIT, Dependence, Primitive, backward_sum, floor_read,
                    gradient_formed, product_sum, weight_gradient, use_positions, declared_positions)
 from .base import forward_accumulation
 from .depth_stack import DepthStack, _count_key, appended, stack_depth, stack_start
@@ -196,8 +196,6 @@ class DepthRead(Primitive):
     claims = rule_set.claims()
 
     builders = ("depth_read",)
-
-    sums = Sums.DECLARED
 
     def sum_rule(self, op, d):
         """Per source the key's mean square over the features (aligned) and its logit w . u over them (a trainable
