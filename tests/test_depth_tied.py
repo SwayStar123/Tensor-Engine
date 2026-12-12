@@ -430,8 +430,8 @@ def test_a_mean_zero_write_through_a_per_layer_buffer_states_its_independence():
     assert roles.mean_zero_writes(g) == ["res"] and d.factors["res"] == Mono.of(depth=Fraction(-1, 2))
     assert _scaled_sum_slope(g, d, False) < engine + 0.1
     assert _scaled_sum_slope(g, d, True) > engine + 0.4
-    stated = [s.statement for s in d.stated if s.name == "writes mean zero over depth"]
-    assert len(stated) == 1 and "per-layer buffers w_buf" in stated[0]
+    stated = [s for s in d.stated if s.name == "writes mean zero over depth"]
+    assert len(stated) == 1 and "per-layer buffers w_buf" in "; ".join(stated[0].reasons)
     plain = _buffer_scaled_branch(False)
     assert roles.mean_zero_writes(plain) == ["res"] and roles.unproved_writes(plain) == {}
     assert "writes mean zero over depth" not in [s.name for s in derive_for(plain, ADAM).stated]
