@@ -205,10 +205,10 @@ def test_a_scale_read_twice_wins_an_equal_depth_tie(optimizer, tied, normed):
     naming the premise)."""
     expected = rules(equal_depth(False, normed, tied), optimizer)
     assert rules(equal_depth(True, normed, tied), optimizer) == expected
-    selections = [s.statement for s in derive_for(equal_depth(False, normed, tied), optimizer).stated
+    selections = [s for s in derive_for(equal_depth(False, normed, tied), optimizer).stated
                   if s.name == ORDER_SELECTION]
     assert not expected[2] and len(selections) == normed
-    assert all(s.startswith("U, W: ") and f"one exact only under {NORM_EPS_NEGLIGIBLE.name} does" in s
+    assert all(s.at == ("U", "W") and f"one exact only under {NORM_EPS_NEGLIGIBLE.name} does" in s.statement
                for s in selections)
     init = {name: rule[1] for name, rule in expected[0].items()}
     assert init["W"].get("width") > init["U"].get("width")
