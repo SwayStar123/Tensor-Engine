@@ -3,6 +3,17 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-12 — Adam-moment steps are refused at beta2 at or below beta1 squared
+
+transient_irrelevance B1 C4: Adam at (0.9, 0.5) over-steps by n^0.35 for ~ln n steps inside the staircase class. At a
+fixed step k the step is at most `adam_step_bound`'s B(b1, b2, k), independent of width, so the class (fixed steps) is
+right and excluding the regime in `core.time_class` would be the wrong layer. The engine reads the entry O(1) at every
+step of a run, which needs sup_k B < inf: b1^2 < b2 (`adam_direction_bound` (a)) or b2 = 0 (then b1 = 0, |u| <= 1). At
+0 < b2 <= b1^2 the bound grows with k ((b1/sqrt b2)^k, or ~k at equality) and the excess, (gradient range / eps)^theta
+with theta = ln(b1/sqrt b2) / ln(1/sqrt b2) (0.70 at (0.9, 0.5)), is set by the gradient's dynamic range over the run,
+which no rule derives. So `check_betas` refuses it: `adam_direction_bound` carries the hypothesis and the Adam family,
+Shampoo and SOAP (Adam's moments per slot) read it. Release models (default betas) unchanged.
+
 ## 2026-12-12 — In the staircase class the box's peak is read by the run's upper readers, not by its coefficients
 
 Break-it of time-calculus stage 1b (drop #670's box inside `core.time_class`). Model C (u -> M -> RMSNorm -> V ->

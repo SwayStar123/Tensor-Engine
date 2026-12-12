@@ -54,7 +54,7 @@ from .claims import (ADAM_DAMPING, ADAM_DIRECTION_BOUND, ADAM_FIRST_STEP_PAIRING
                      ORTHOGONAL_DAMPING, ORTHOGONAL_FULL_RANK_RMS, RANK_ONE_FROBENIUS,
                      ROTATED_DAMPING, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE,
                      WEIGHT_DECAY_EQUILIBRIUM)
-from .claims.core import BetaEither, BetaRange, Claim, claims_used
+from .claims.core import BetaHypothesis, Claim, claims_used
 from .damped import consumed, reused
 from .errors import DerivationError, FirstStepRefused, LimitRefusal, UnsupportedMeasurementError, reraise_prefixed
 from .exponents import ONE, Mono, Scale, frac, is_mono, mono_min, ray_label, witness
@@ -717,7 +717,7 @@ class Transform:
     def eps(self, g: Mono, fi: Mono, fo: Mono) -> Mono | None:
         return None
 
-    def beta_domain(self) -> dict[str, tuple[BetaRange | BetaEither, ...]]:
+    def beta_domain(self) -> dict[str, tuple[BetaHypothesis, ...]]:
         """The beta hypotheses (`Claim.betas`) of every claim its entry and eps read at a unit gradient and unit fans,
         and its `also_reads`, by claim name."""
         probe = Mono.of(gradient=1)
@@ -1543,7 +1543,7 @@ class Elementwise(Transform):
     @property
     def also_reads(self):
         # a wrapper (`Relative`) scales this step without reading its entry; the certificates and the equal-betas
-        # record rest on the pairing and the direction bound
+        # record rest on the pairing and the direction bound, whose (a) bounds the entry over the run
         return (ADAM_STEP_BOUND, ADAM_FIRST_STEP_PAIRING, ADAM_DIRECTION_BOUND) if self.damped else ()
 
     def below_damping_degree(self):
@@ -2609,8 +2609,8 @@ class Kronecker(Transform):
     @property
     def also_reads(self):
         # its momentum is Adam's: where the statistics keep only the current gradient (b2 = 0) it holds directions
-        # the roots lack
-        return (SHAMPOO_STEP_BOUND,) if self.e_left + self.e_right > 0 else ()
+        # the roots lack; on diagonal gradients each entry is at most Adam's step at eps 0, bounded over the run by (a)
+        return (SHAMPOO_STEP_BOUND, ADAM_DIRECTION_BOUND) if self.e_left + self.e_right > 0 else ()
 
     def second_moment_statistics(self, geometry):
         return GRAM_STATISTICS
@@ -2896,7 +2896,8 @@ class Rotated(Transform):
 
     @property
     def also_reads(self):
-        return (ROTATED_DAMPING,)       # its step bound, which the flat model does not read
+        # its step bound, which the flat model does not read; each slot is Adam's step, bounded over the run by (a)
+        return (ROTATED_DAMPING, ADAM_DIRECTION_BOUND)
 
     @property
     def name(self):

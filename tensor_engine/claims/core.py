@@ -404,7 +404,25 @@ class BetaEither:
         return " ∨ ".join(f"({a})" for a in self.alternatives)
 
 
-def beta_hypotheses(hypotheses: tuple[BetaRange | BetaEither, ...]) -> str:
+@dataclass(frozen=True)
+class BetaUniformStep:
+    """b1^2 < b2 or b2 = 0: Adam's step is bounded uniformly over the run (at b2 <= b1^2, b2 > 0, its bound grows with
+    the step count: after a spike m/sqrt(v) rises like (b1/sqrt(b2))^k until sqrt(v) meets eps)."""
+
+    def holds(self, betas: tuple[float, float]) -> bool:
+        return betas[0] ** 2 < betas[1] or betas[1] == 0
+
+    def lean(self) -> str:
+        return "(b1 ^ 2 < b2 ∨ b2 = 0)"
+
+    def __str__(self) -> str:
+        return "(b1^2 < b2) ∨ (b2 = 0)"
+
+
+BetaHypothesis = BetaRange | BetaEither | BetaUniformStep
+
+
+def beta_hypotheses(hypotheses: tuple[BetaHypothesis, ...]) -> str:
     return " → ".join(h.lean() for h in hypotheses)
 
 
@@ -414,6 +432,7 @@ B2_RANGE = BetaRange(1, Fraction(0), False, Fraction(1), True)
 B2_UNLESS_B1_ZERO = BetaEither((BetaRange(1, Fraction(0), True, None, False), BetaRange(0, Fraction(0), False, Fraction(0), False)))
 ADAM_BOUND_BETAS = (B1_RANGE, B2_RANGE, B2_UNLESS_B1_ZERO)
 ADAM_BETAS = beta_hypotheses(ADAM_BOUND_BETAS)
+ADAM_UNIFORM_BETAS = (*ADAM_BOUND_BETAS, BetaUniformStep())
 
 
 @cached_hash         # its generated hash reads every field
@@ -454,7 +473,7 @@ class Claim:
     read as exact on one side only); ``conditional_on``: its hypotheses that no use discharges (they fail or are unproved in real
     training) that no `Stated`'s ``consequence`` links to it; ``witness``: the history of its non-vacuity witness (a witness claim's own;
     None: no training history). `tools.formalization_map.conditions` combines them with the `Stated`s it rests on.
-    ``betas``: the hypotheses on the optimizer betas its Lean statements state (`BetaRange`, `BetaEither`: the source of
+    ``betas``: the hypotheses on the optimizer betas its Lean statements state (`BetaHypothesis`: the source of
     that Lean text, `beta_hypotheses`); `calculus.check_betas` refuses a group outside them.
     ``discharges``: names of the `Stated` assumptions the claim declares it proves (`Stated.references`); none of
     its `premises`. ``entails``: (parent, child) names of `Stated` assumptions it proves the first implies the second
@@ -488,7 +507,7 @@ class Claim:
     witness: History | None = None
     discharges: tuple[str, ...] = ()
     entails: tuple[tuple[str, str], ...] = ()
-    betas: tuple[BetaRange | BetaEither, ...] = ()
+    betas: tuple[BetaHypothesis, ...] = ()
 
     def __post_init__(self):
         arguments = {name for term in self.terms for name, _ in term}

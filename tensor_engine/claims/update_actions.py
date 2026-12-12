@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from fractions import Fraction as F
 
-from .core import ADAM_BETAS, ADAM_BOUND_BETAS, BetaRange, Bounds, PROBABILITY, Claim, claim_exports
+from .core import ADAM_BETAS, ADAM_UNIFORM_BETAS, BetaRange, Bounds, PROBABILITY, Claim, claim_exports
 
 AREA = "UpdateActions"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.HasLaw",
@@ -121,7 +121,9 @@ MUON_OPERATOR_NORM = Claim(
 ADAM_DIRECTION_BOUND = Claim(
     name="adam_direction_bound",
     used_by=("`adam_actions`, `lion_actions`, `sgd_actions` (the optimizers' executed step directions as functions of "
-             "an entry's gradient sequence); `adam_clock_bound` sharpens (b) to the exact clock-uniform constants"),
+             "an entry's gradient sequence); `adam_clock_bound` sharpens (b) to the exact clock-uniform constants; "
+             "the beta domain (a) of every step whose slots run Adam's moments (`Elementwise`, `Kronecker`, "
+             "`Rotated` also_reads): the engine reads its entry O(1) at every step of the run"),
     statement=("The executed directions of one matrix entry as functions of its gradient sequence g_0, g_1, ... "
                "(Lean `Rules.Actions.mom1`, `mom2`, `adamDir`, `lionDir`, `sgdBuf`, the recursions of "
                "`calculus.Elementwise.execute`, `_lion` and the SGD momentum buffer, zero-initialised): (a) 0 <= b1, b1^2 < b2 < 1 (or b1 = b2 = 0, where the step is g / (|g| + eps) <= 1 = the bound), "
@@ -140,7 +142,7 @@ ADAM_DIRECTION_BOUND = Claim(
                "exponent-0 reading of claims.ADAM_STEP_BOUND holds; its constant is not duration-independent. Lean "
                "reads x/0 as 0 (torch: nan) so the bounds hold also at zero gradients."),
     terms=(),
-    betas=ADAM_BOUND_BETAS,
+    betas=ADAM_UNIFORM_BETAS,
     lean_identity=f"""
 (∀ (b1 b2 ε : ℝ), {ADAM_BETAS} → (b1 ^ 2 < b2 ∨ b2 = 0) → 0 ≤ ε → ∀ (g : ℕ → ℝ) (t : ℕ),
   |Rules.Actions.adamDir b1 b2 ε g t| ≤ Rules.Actions.adamBound b1 b2) ∧
