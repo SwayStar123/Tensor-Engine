@@ -49,8 +49,7 @@ theorem independent_update_action_identity_holds : independent_update_action_ide
     rw [linear_apply, Finset.sum_mul]
     congr 1; exact Finset.sum_congr rfl fun j _ => by ring
   simp_rw [e]
-  exact Gram.expand_rows (D i) X k s hind hD hX (fun j j' hjj' =>
-    Gram.entry_orth_of_indep_centred (hiid.indepFun hjj') (hD j) (hD j') (hmean j)) hvar
+  exact Gram.expand_rows (D i) X k s hind hD hX (Gram.orth_of_iIndepFun _ hD hiid hmean) hvar
 
 -- helper lemmas of this area (own namespace, so they cannot clash with other areas' helpers)
 namespace Updates
@@ -162,8 +161,8 @@ theorem sign_update_coherence_identity_holds : sign_update_coherence_identity :=
       hmean_y j]
     simp
     ring
-  have hmain := mean_plus_noise_weighted n (fun _ => (1 : ℝ)) μ (Real.sqrt (1 - μ ^ 2))
-    (fun j ω => y j ω - μ) hξ2 hξind hξmean hξvar
+  have hmain := (Gram.mean_noise_moment (fun _ => 1) (fun _ => μ) (fun j ω => y j ω - μ)
+    (Real.sqrt (1 - μ ^ 2)) hξ2 (Gram.orth_of_iIndepFun _ hξ2 hξind hξmean) hξmean hξvar).1
   simp only [linear_apply]
   calc ∫ ω, ((∑ j, Real.sign (c i * X j ω + R i j ω) * X j ω) * k) ^ 2
       = ∫ ω, k ^ 2 * (∑ j, (fun _ => (1 : ℝ)) j * (μ + (fun j ω => y j ω - μ) j ω)) ^ 2 := by
@@ -173,7 +172,7 @@ theorem sign_update_coherence_identity_holds : sign_update_coherence_identity :=
         exact Finset.sum_congr rfl fun j _ => by simp only [hy]; ring
     _ = k ^ 2 * ((n : ℝ) ^ 2 * μ ^ 2 + n * (1 - μ ^ 2)) := by
         rw [integral_const_mul, hmain, Real.sq_sqrt (sub_nonneg.2 hμ1)]
-        simp
+        simp [mul_pow]
 
 /-! ### Flat (orthogonalised, Muon) update -/
 

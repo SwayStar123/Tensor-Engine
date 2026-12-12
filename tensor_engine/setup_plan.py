@@ -15,8 +15,8 @@ from .calculus import Optimizer
 from .errors import DerivationError, FrontendError
 from .exponents import Envelope, Mono, joint, moved
 from .init_law import InitLaw, plan_stated, stated
-from .parameterization import (Rule, qualified_stated, require_branch, require_factor_branch, rule_for, unit_rules,
-                               unit_stated, unreached_stated)
+from .parameterization import (Rule, qualified_stated, require_branch, require_factor_branch, rule_for, setup_graph,
+                               unit_rules, unit_stated, unreached_stated)
 from .primitives import of
 from .primitives.route import Run
 from .setup_runtime import is_applied, parameters
@@ -84,11 +84,13 @@ def setup_plan(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mappi
     ``qualified_by``. ``init_law``, ``confirmed``: as `Traced.init_` takes them. ``markers``: the marker values
     `init` and ``groups`` read (`frontend.multiplier`'s table, of `SetAt` values); required without ``multipliers``."""
     _, ratios = traced._check_built_at(model, scale, frozenset())    # every section is for the traced model at scale
-    reached = traced.reached
-    require_ray_domain(_growth_limits(traced.graph), ratios)
+    derivation = None if multipliers is None else multipliers.derivation
+    graph = setup_graph(traced.graph, rules, derivation)
+    reached = graph.reaching()
+    require_ray_domain(_growth_limits(graph), ratios)
     require_ray_domain(tuple(dict.fromkeys(limit for rule in rules.values() for limit in rule.ray_limits)), ratios)
-    if multipliers is not None and (d := multipliers.derivation) is not None:
-        require_ray_domain(d.ray_limits, ratios, d.outside_domain)
+    if derivation is not None:
+        require_ray_domain(derivation.ray_limits, ratios, derivation.outside_domain)
     constants, written = {}, {}
     for op in reached.ops:
         for attribute, (factor, reason) in of(op).numeric_scales(op, reached).items():
@@ -118,14 +120,23 @@ def setup_plan(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mappi
             raise ValueError(f"the model's multiplier {problem}: call `Traced.set_multipliers` at this scale first")
     told = ()
     if init:
-        plan["init"] = tuple(traced.init_plan(model, rules, scale, init_law, confirmed))
-        told = (stated(init_law, traced.graph) + plan_stated(plan["init"]) + unreached_stated(rules)
+        plan["init"] = tuple(traced._init_plan(graph, model, rules, scale, init_law, confirmed))
+        told = (stated(init_law, graph) + plan_stated(plan["init"]) + unreached_stated(rules)
                 + qualified_stated(rules) + unit_stated(rules))
+    told += graph.declarations().stated if derivation is None else derivation.declaration_premises
     if multipliers is not None:
         plan.update(_multipliers(traced, model, rules, scale, ratios, multipliers, init_law, confirmed))
     if groups is not None:
+        stepped = graph
+        if groups.optimizer is not None:
+            if derivation is None:
+                from .solve import unstepped_graph
+                stepped = unstepped_graph(graph)[0]
+            else:
+                stepped = derivation.graph
+                derivation.require_graph(stepped)
         plan["groups"] = tuple(MappingProxyType({k: v for k, v in group.items() if k != "params"})
-                               for group in traced._groups(model, rules, scale, groups, confirmed))
+                               for group in traced._groups(stepped, model, rules, scale, groups, confirmed))
     if premises is not None:
         owners = _owners(traced, model, rules, plan, premises)
         plan["qualified_by"] = MappingProxyType({

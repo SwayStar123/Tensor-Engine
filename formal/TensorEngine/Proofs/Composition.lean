@@ -16,6 +16,7 @@ import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
+import TensorEngine.Proofs.Elementwise
 import TensorEngine.Proofs.Composition3.GaussianAttn
 import TensorEngine.Proofs.Composition3.GaussianExact
 
@@ -64,7 +65,7 @@ theorem mlp_init_forward_identity_holds : mlp_init_forward_identity := by
     · simp only [Real.norm_eq_abs]; exact abs_relu_le _
   have key := second_moment_indep_uncorrelated
     (fun j ω => Ops.relu (Ops.linear k1 (fun j' l => W1 j' l ω) x j)) (W2 i) ha (hW2 i) hrow.symm
-    (uncorrelated_of_iIndep (W2 i) (hW2 i) (hind2 i) (hmean2 i))
+    (Gram.orth_of_iIndepFun (W2 i) (hW2 i) (hind2 i) (hmean2 i))
   simp only [linear_apply] at key ⊢
   calc ∫ ω, ((∑ j, W2 i j ω * Ops.relu ((∑ l, W1 j l ω * x l) * k1)) * k2) ^ 2
       = ∫ ω, k2 ^ 2 * (∑ j, Ops.relu ((∑ l, W1 j l ω * x l) * k1) * W2 i j ω) ^ 2 := by
@@ -112,24 +113,20 @@ theorem mlp_init_backward_identity_holds : mlp_init_backward_identity := by
       exact (hj.comp_aemeasurable hW1m).aestronglyMeasurable
     · simp only [hAdef]; split_ifs <;> simp
   have hB : ∀ j, MemLp (B j) 2 := fun j => memLp_finsetSum _ fun i _ => (hW2 i j).mul_const _
-  -- cross moments of W2's entries (all independent)
-  have hcross := cross_of_iIndep (fun q : Fin p × Fin m => W2 q.1 q.2) s2 (fun q => hW2 q.1 q.2) hind2
-    (fun q => hmean2 q.1 q.2) (fun q => hvar2 q.1 q.2)
+  have horth := Gram.orth_of_iIndepFun (fun q : Fin p × Fin m => W2 q.1 q.2)
+    (fun q => hW2 q.1 q.2) hind2 (fun q => hmean2 q.1 q.2)
   have hunc : ∀ j j', j ≠ j' → ∫ ω, B j ω * B j' ω = 0 := by
     intro j j' hjj
-    simp only [hBdef]
-    rw [integral_sum_mul_sum (fun i => W2 i j) (fun i => W2 i j') _ _ (fun i => hW2 i j) (fun i => hW2 i j')]
+    simp only [hBdef, mul_comm (W2 _ _ _)]
+    rw [Gram.expand_bilinear _ _ (fun i => W2 i j) (fun i => W2 i j')
+      (fun i i' => (hW2 i j).integrable_mul (hW2 i' j'))]
     refine Finset.sum_eq_zero fun i _ => Finset.sum_eq_zero fun i' _ => ?_
-    have := hcross (i, j) (i', j')
-    simp only at this
-    rw [this]; simp [hjj]
+    rw [horth (i, j) (i', j') (by simp [hjj]), mul_zero]
   have hB2 : ∀ j, ∫ ω, B j ω ^ 2 = k2 ^ 2 * (s2 ^ 2 * ∑ i, dy i ^ 2) := by
     intro j
     simp only [hBdef]
-    rw [second_moment_of_cross (fun i => W2 i j) (fun i => dy i * k2) s2 (fun i => hW2 i j) (fun i i' => by
-      have := hcross (i, j) (i', j)
-      simp only [Prod.mk.injEq, and_true] at this
-      exact this)]
+    rw [Gram.expand_orth_uniform (s2 ^ 2) (fun i => W2 i j) (fun i => dy i * k2) (fun i => hW2 i j)
+      (fun i i' h => horth (i, j) (i', j) (by simp [h])) (fun i => hvar2 i j)]
     simp only [mul_pow, ← Finset.sum_mul]
     ring
   have hA2 : ∀ j, ∫ ω, A j ω ^ 2 = s1 ^ 2 / 2 := fun j =>
@@ -170,7 +167,7 @@ theorem residual_depth_stack_eq {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMea
     ∫ ω, (Ops.residualStack (c * (L : ℝ) ^ (-α)) x0 (fun l => b l ω)) ^ 2
       = x0 ^ 2 + (L : ℝ) ^ (1 - 2 * α) * (c ^ 2 * s ^ 2) := by
   have hLpos : (0 : ℝ) < L := Nat.cast_pos.mpr (by omega)
-  rw [residual_stack_second_moment L (c * (L : ℝ) ^ (-α)) x0 s b hL2 hind hmean hvar, mul_pow,
+  rw [residual_forward_identity_of_indep L (c * (L : ℝ) ^ (-α)) x0 s b hL2 hind hmean hvar, mul_pow,
     rpow_sq_eq hLpos, show (1 : ℝ) - 2 * α = 1 + 2 * (-α) by ring, Real.rpow_add hLpos, Real.rpow_one]
   ring
 
@@ -295,7 +292,7 @@ theorem residual_stream_filtration_identity_holds : residual_stream_filtration_i
     have hψ : Measurable (fun M : Fin n → Fin n → ℝ => M i) := measurable_pi_apply i
     have hI : IndepFun (fun ω j => G (x l ω) j) (fun ω j => W l ω i j) := (hindep l).symm.comp hGm hψ
     have key := second_moment_indep_uncorrelated (fun j ω => G (x l ω) j) (fun j ω => W l ω i j) (hGL2 l)
-      (hL2 l i) hI (uncorrelated_of_iIndep _ (hL2 l i) (hrowi l i) (hmean l i))
+      (hL2 l i) hI (Gram.orth_of_iIndepFun _ (hL2 l i) (hrowi l i) (hmean l i))
     calc ∫ ω, ((∑ j, W l ω i j * G (x l ω) j) * k) ^ 2
         = ∫ ω, k ^ 2 * (∑ j, G (x l ω) j * W l ω i j) ^ 2 := by
           congr 1; ext ω

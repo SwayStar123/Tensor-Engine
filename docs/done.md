@@ -2600,3 +2600,15 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Fixed-trace Gaussian steps (O17b, 2026-12-12).** Laguerre powers, bounded polynomial tails and chi ratios
   for single moments on i.i.d. rectangles (lookups: only fixed, uncorrelated live columns). Draw joint token
   counts and nonlinear composites; the old draw missed position columns’ joint colour and the signal spectrum.
+- **Channels-first index maps (2026-12-12, P0.14).** Pool, crop, roll, nearest resize and spatial unfold read
+  positions over the grid (`counts.position_axes`, one reading with the oracle); window cover proved at every shape
+  (`spatial_pool.covers`, differential test against executed pools). `test_soundness` REFUTED: pool, crop, roll gone.
+- **Absolute Gaussian moments (R10, 2026-12-12).** Native abs replaces sqrt of a square (flat cells across zero).
+  E|act| refuses without a closed form or a sufficiently tight core enclosure; no float fallback.
+- **Moment protocol (2026-12-12, R10).** `MomentApi.run_ok_iff`: exactly the canonical requests succeed, with the
+  printed decider value. One Python encoder check and the torch spot checks remain.
+- **Moment (2026-12-12, R10).** Gram expands both linear forms and squares; one centred-independence rule and
+  one Gaussian second moment replace the local proofs.
+- **Feature softmax (O17a, 2026-12-12).** Log-Gamma quadrature with relative tails, Taylor gaps and shared Chebyshev
+  panels replaces the two-row Mehler series; a leave-one-out expansion resolves E Σ√w. Score RMS > 48 and enclosures
+  exceeding the existing tolerances still refuse.

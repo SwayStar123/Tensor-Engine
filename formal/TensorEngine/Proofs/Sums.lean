@@ -1,14 +1,12 @@
 /- Proofs of the generated claim statements of area Sums (`TensorEngine/Generated/Sums.lean`, generated
    from `tensor_engine/claims/sums.py`). One `<claim>_identity_holds` (and `<claim>_scaling_holds`
    when the claim has an exponent reading) per claim; `TensorEngine/Axioms/Sums.lean` checks they use no
-   `sorry`.
-
-   Also here: `second_moment_weighted_uncorr` and `uncorrelated_of_iIndepFun`, the pairwise-uncorrelated second
-   moment (via `Gram.expand_orth`) and its independent-term corollary, which the Linear and Attention proofs import. -/
+   `sorry`. -/
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
+import TensorEngine.Proofs.Gram
 import TensorEngine.Generated.Sums
 import TensorEngine.OpsReal
 import TensorEngine.Proofs.Common
@@ -19,12 +17,6 @@ open MeasureTheory ProbabilityTheory
 namespace TensorEngine
 
 open Ops
-
-section General
-
-variable {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
-
-end General
 
 /-! ### Claims -/
 
@@ -48,7 +40,7 @@ theorem sum_of_mean_plus_noise_independent {Ω : Type*} [MeasureSpace Ω]
     (hL2 : ∀ j, MemLp (ξ j) 2) (hind : iIndepFun ξ) (hmean : ∀ j, ∫ ω, ξ j ω = 0)
     (hvar : ∀ j, ∫ ω, (ξ j ω) ^ 2 = s ^ 2) :
     ∫ ω, (Ops.sumFin K fun j => m + ξ j ω) ^ 2 = (K : ℝ) ^ 2 * m ^ 2 + (K : ℝ) * s ^ 2 :=
-  sum_of_mean_plus_noise_identity_holds K m s ξ hL2 (uncorrelated_of_iIndepFun ξ hL2 hind hmean) hmean hvar
+  sum_of_mean_plus_noise_identity_holds K m s ξ hL2 (Gram.orth_of_iIndepFun ξ hL2 hind hmean) hmean hvar
 
 theorem equicorrelated_sum_scaling_holds : equicorrelated_sum_scaling := by
   intro N k e hN

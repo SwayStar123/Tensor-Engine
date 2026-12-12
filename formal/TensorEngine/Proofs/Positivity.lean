@@ -342,7 +342,7 @@ theorem rms_norm_backward_lower_init_independent {Ω : Type*} [MeasureSpace Ω]
     (1 - 1 / (n : ℝ)) * (s ^ 2 / (meanSquare n x + eps))
       ≤ ∫ ω, meanSquare n (rmsnormVjp eps (fun j => u j ω) x) :=
   (Positivity.rms_backward_lower_init n eps s x u hn heps hD hL2
-    (uncorrelated_of_iIndepFun u hL2 hind hmean) hvar).2
+    (Gram.orth_of_iIndepFun u hL2 hind hmean) hvar).2
 
 /-- `layer_norm_backward_lower_init` with independent, mean-zero gradient coordinates. -/
 theorem layer_norm_backward_lower_init_independent {Ω : Type*} [MeasureSpace Ω]
@@ -352,7 +352,7 @@ theorem layer_norm_backward_lower_init_independent {Ω : Type*} [MeasureSpace Ω
     (1 - 2 / (n : ℝ)) * (s ^ 2 / (meanSquare n (centre n x) + eps))
       ≤ ∫ ω, meanSquare n (layernormVjp eps (fun j => u j ω) x) :=
   (Positivity.layer_backward_lower_init n eps s x u hn heps hD hL2
-    (uncorrelated_of_iIndepFun u hL2 hind hmean) hvar).2
+    (Gram.orth_of_iIndepFun u hL2 hind hmean) hvar).2
 
 /-- `l2_norm_backward_lower_init` with independent, mean-zero gradient coordinates. -/
 theorem l2_norm_backward_lower_init_independent {Ω : Type*} [MeasureSpace Ω]
@@ -362,7 +362,7 @@ theorem l2_norm_backward_lower_init_independent {Ω : Type*} [MeasureSpace Ω]
     (1 - 1 / (n : ℝ)) * (s ^ 2 / (sumSq n x + eps))
       ≤ ∫ ω, meanSquare n (l2normVjp eps (fun j => u j ω) x) :=
   (Positivity.l2_backward_lower_init n eps s x u hn heps hD hL2
-    (uncorrelated_of_iIndepFun u hL2 hind hmean) hvar).2
+    (Gram.orth_of_iIndepFun u hL2 hind hmean) hvar).2
 
 /-- `softmax_backward_lower_init` with independent, mean-zero values. -/
 theorem softmax_backward_lower_init_independent {Ω : Type*} [MeasureSpace Ω]
@@ -371,7 +371,7 @@ theorem softmax_backward_lower_init_independent {Ω : Type*} [MeasureSpace Ω]
     (hvar : ∀ k, ∫ ω, (v k ω) ^ 2 = s ^ 2) :
     ∫ ω, ∑ k, (causalSoftmaxBackRow q (fun _ => c) (fun j => v j ω) k) ^ 2
       = ((q : ℕ) : ℝ) * s ^ 2 / (((q : ℕ) : ℝ) + 1) ^ 2 :=
-  Positivity.softmax_backward_init T q c s v hL2 (uncorrelated_of_iIndepFun v hL2 hind hmean) hvar
+  Positivity.softmax_backward_init T q c s v hL2 (Gram.orth_of_iIndepFun v hL2 hind hmean) hvar
 
 /-- `attend_noise_lower` with independent, mean-zero value noise. -/
 theorem attend_noise_lower_independent {Ω : Type*} [MeasureSpace Ω]
@@ -379,7 +379,7 @@ theorem attend_noise_lower_independent {Ω : Type*} [MeasureSpace Ω]
     (hL2 : ∀ k, MemLp (ξ k) 2) (hind : iIndepFun ξ) (hmean : ∀ k, ∫ ω, ξ k ω = 0)
     (hvar : ∀ k, ∫ ω, (ξ k ω) ^ 2 = s ^ 2) :
     (∑ k, p k ^ 2) * s ^ 2 ≤ ∫ ω, (attend p fun k => m + ξ k ω) ^ 2 :=
-  Positivity.attend_noise T p m s ξ hL2 (uncorrelated_of_iIndepFun ξ hL2 hind hmean) hmean hvar
+  Positivity.attend_noise T p m s ξ hL2 (Gram.orth_of_iIndepFun ξ hL2 hind hmean) hmean hvar
 
 /-- Gaussian init of a GLU's two projections: W1, W2 with iid N(0, v1) / N(0, v2) entries (indexed by (i, j)),
     independent of each other (product measure). -/

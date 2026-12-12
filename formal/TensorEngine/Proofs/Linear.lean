@@ -39,7 +39,7 @@ theorem linear_init_forward_independent {Ω : Type*} [MeasureSpace Ω] [IsProbab
     (hvar : ∀ j, ∫ ω, (W i j ω) ^ 2 = s ^ 2) :
     ∫ ω, (Ops.linear k (fun i' j => W i' j ω) x i) ^ 2 = k ^ 2 * (s ^ 2 * ∑ j, x j ^ 2) := by
   have h := linear_init_forward_identity_holds m n k s W (fun j _ => x j) i hL2 (fun j => memLp_const (x j))
-    (uncorrelated_of_iIndepFun (W i) hL2 hind hmean) hvar (indepFun_const_right _ x)
+    (Gram.orth_of_iIndepFun (W i) hL2 hind hmean) hvar (indepFun_const_right _ x)
   simpa using h
 
 /-! ### Init coherence: the input carries the weights' own row -/
@@ -240,7 +240,7 @@ theorem linear_backward_random_independent {Ω : Type*} [MeasureSpace Ω]
     (hvar : ∀ i, ∫ ω, (W i j ω) ^ 2 = s ^ 2) :
     ∫ ω, (Ops.linearT k (fun i' j' => W i' j' ω) g j) ^ 2 = k ^ 2 * (s ^ 2 * ∑ i, g i ^ 2) := by
   have h := linear_backward_random_identity_holds m n k s W (fun i _ => g i) j hL2 (fun i => memLp_const (g i))
-    (uncorrelated_of_iIndepFun (fun i => W i j) hL2 hind hmean) hvar
+    (Gram.orth_of_iIndepFun (fun i => W i j) hL2 hind hmean) hvar
     (indepFun_const_right _ g)
   simpa using h
 
