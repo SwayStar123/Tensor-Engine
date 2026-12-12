@@ -41,8 +41,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (< 5% unproved traced extents) before stages 2-4; stage 2's core-less refusals need an owner decision.
   - Limit (`limit_calculus/`): one Master Theorem parametric in kernel class, rank, ideal, entry law and syntax replaces
     its ~10 re-proofs (stage F); every new architecture or optimizer limit is a `Net` instance. Done: B1, G3
-    (Transformer). Open: G1 (transport, on `cl-lc-g1`, held until a caller), G2, X1, the four Adam copies through
-    AdamNet (stage B).
+    (Transformer), X1 (gradient side: kinks). Open: G1 (transport, on `cl-lc-g1`, held until a caller), G2, the four
+    Adam copies through AdamNet (stage B; relu' in the limit chain is the limit-side X1, ≈3k).
     Open per-case bridge: replace `tfNet` by `(tfF c).net` in Spec/ExecEq/Limit/Law, then delete FwdBwd and the hand
     backward (re-adds FwdReg's Reg half from `cl-lc-g3-reg`).
   - Moment, time: research swarms running.
