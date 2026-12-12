@@ -706,7 +706,7 @@ HORIZONS = {("residual", "depth"): (residual_normalized, None, lambda op: op.att
 
 
 def test_every_forward_accumulation_is_a_declared_forward_sum():
-    """A forward sum's term count has one source, `Primitive.forward_sums`, which `feature_softmax.joint_growth` reads.
+    """A forward sum's term count has one source, `Primitive.forward_sums` (a kind's own or its term's), which `feature_softmax.joint_growth` reads.
     In the setups' and hand cases' graphs (every declaring kind, `test_every_primitive_states_its_sums`) a declaring
     op's forward accumulations are its declared forward sums, names unrepeated, each of exactly the declared length but
     where its rule reads an effective horizon (`HORIZONS`: a normalised stream's memory, a scan's; the declaration is
@@ -715,7 +715,8 @@ def test_every_forward_accumulation_is_a_declared_forward_sum():
     undeclared, declares its normalisations; the scan declares its fixed prefix sum. Undeclared sums raise."""
     declaring = {kind for kind, p in PRIMITIVES.items() if p.sums is Sums.DECLARED}
     overriding = {kind for kind, p in PRIMITIVES.items() if type(p).forward_sums is not Primitive.forward_sums}
-    assert declaring <= overriding and overriding - declaring == {"stream", "stream_map", "sinkhorn", "scan"}
+    termed = {kind for kind, p in PRIMITIVES.items() if type(p).defn is not Primitive.defn}
+    assert declaring <= overriding | termed and overriding - declaring == {"stream", "stream_map", "sinkhorn", "scan"}
     graphs = [_setup(name)[:2] for name in SETUPS] + [
         (g, _derived(g, scale)) for g, scale in ((graph(), scale) for _, graph, _, scale, _ in HAND.values())]
     checked, horizons = set(), set()
