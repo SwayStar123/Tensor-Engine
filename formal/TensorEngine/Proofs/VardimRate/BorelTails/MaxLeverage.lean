@@ -7,10 +7,10 @@ noncomputable section
 
 namespace TensorEngine.Programs.Measurable
 
-/-- Max-row leverage from the normalized Gram inverse, without a fourth-moment loss. -/
-lemma leverage_of_max {n : ℕ} (x : ℕ → Fin n → ℝ) (S : Finset ℕ) {L a : ℝ}
+/-- Row leverage from the normalized Gram inverse, without a fourth-moment loss. -/
+lemma leverage_of_row {n : ℕ} (x : ℕ → Fin n → ℝ) (S : Finset ℕ) {L a : ℝ}
     (hL : 0 < L) (hinv : invNormF S (fun i j => ip (x i) (x j)) ≤ 2*L)
-    (hrow : ∀ j ∈ S, ∀ i, x j i ^ 2 ≤ a*n) (i : Fin n) :
+    (i : Fin n) (hrow : ∀ j ∈ S, x j i ^ 2 ≤ a*n) :
     projU x S i i ≤ 2 * L * S.card * a := by
   let U := colMat x S
   let D := (n : ℝ)⁻¹ • (Uᵀ * U)
@@ -25,7 +25,7 @@ lemma leverage_of_max {n : ℕ} (x : ℕ → Fin n → ℝ) (S : Finset ℕ) {L 
   have hu : ‖u‖^2 ≤ S.card * (a*n) := by
     calc
       _ = ∑ j : S, x j i ^ 2 := by simp [u,U,colMat,EuclideanSpace.norm_sq_eq]
-      _ ≤ ∑ _j : S, a*n := sum_le_sum fun j _ => hrow _ j.2 i
+      _ ≤ ∑ _j : S, a*n := sum_le_sum fun j _ => hrow _ j.2
       _ = _ := by simp
   rw [projU,projDiag_eq,inv_mul_le_iff₀ hn]
   have he := inner_toEuclideanCLM D⁻¹ u u

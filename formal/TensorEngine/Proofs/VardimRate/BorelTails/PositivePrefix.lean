@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.VardimRate.BorelTails.SeedTracking
 import TensorEngine.Proofs.VardimRate.BorelTails.MaxLeverage
 import TensorEngine.Proofs.VardimRate.BorelTails.Typical
 import TensorEngine.Proofs.Programs.Measurable.EventSucc
@@ -43,13 +44,7 @@ lemma prepare_positive_prefix (H : TailScale) (_hH : H.Valid)
     exact prob_le_one
   let ν := limLaw mat tr σ φ θ k
   let S := retained mat tr σ φ ν (oppClass mat tr k)
-  have hl₂ (a) : MemLp (inp σ φ k a) 2 ν := by
-    by_cases h : a ≤ k
-    · refine (memLp_two_iff_integrable_sq (measurable_inp hφ k a).aestronglyMeasurable).2 ?_
-      exact hI.integrable hφ ((measurable_inp hφ k a).pow_const 2) (by
-        simpa only [sq] using hΓ a h a h rfl) ((A.adm_inp k a).pow 2) (fun _ => sq_nonneg _) hv
-    · rw [show inp σ φ k a = 0 from funext fun _ => dite_eq_right h]
-      exact MemLp.zero
+  have hl₂ := hI.inputs hφ hΓ hv
   obtain ⟨δ,hδ,L₀,htol⟩ := exists_seed_tol hl₂ hq
   let L := max 1 L₀
   have hL : 0 < L := zero_lt_one.trans_le (le_max_left _ _)
@@ -62,21 +57,10 @@ lemma prepare_positive_prefix (H : TailScale) (_hH : H.Valid)
     apply Typical.all_finset
     rintro ⟨a,b⟩ hp
     obtain ⟨hp,he⟩ := mem_filter.1 hp
-    obtain ⟨ha,hb⟩ := mem_product.1 hp
-    have ha' : a ≤ k := Nat.le_of_lt_succ (mem_range.1 ha)
-    have hb' : b ≤ k := Nat.le_of_lt_succ (mem_range.1 hb)
-    let p := popGram σ φ ν a b
-    let η := min 1 (δ/(|p|+2))
-    have hη : 0 < η := lt_min one_pos (by positivity)
-    have hηδ : η * (1+|p|+1) ≤ δ := by
-      rw [show 1+|p|+1 = |p|+2 by ring, ← le_div_iff₀ (by positivity)]
-      exact min_le_right _ _
-    have ht := hI.test ((measurable_inp hφ k a).mul (measurable_inp hφ k b))
-      (hΓ a ha' b hb' he) ((A.adm_inp k a).mul (A.oIn_eq he ▸ A.adm_inp k b)) hη
-    have hw : Typical A H k fun z _ => |A.κ z a - 1| < η :=
-      Typical.of_eventually ((A.eventually_κ (k+1) hη).mono fun _ hz _ => hz a ha)
-    exact (ht.and hw).mono fun z e h => ip_xin_close (D := A) (a := a) (b := b) (p := p) (prefixRows A k z e) he
-      (le_refl |p|) (min_le_left _ _) hηδ h.2 (by simpa only [Pi.mul_apply,η,popGram,p,ν,prefixRows] using lt_of_not_mem_devEvent h.1)
+    have h := tendsto_pi_nhds.1 (tendsto_pi_nhds.1 (hI.gram hφ hΓ) a) b
+    have hu := typical_iff.1 (Metric.tendsto_nhds.1 h δ hδ)
+    refine hu.mono fun z e hv => ?_
+    simpa only [Real.dist_eq,blockGram,ite_eq_left he,sampleGram,sampleInput,Γ,ν] using hv
   obtain ⟨Ω,_,hΩ,hac,B,hB,hrows⟩ := hI.good
   let Z := (range k).filter fun s => cholRec (cls mat tr) (popGram σ φ ν) s s = 0
   let bad (z : A.ι) := {e : Fin (A.N z) → Fin k → ℝ | ∃ (i : Fin (A.N z)) (s : Z),
@@ -122,14 +106,14 @@ lemma prepare_positive_prefix (H : TailScale) (_hH : H.Valid)
   rw [qF_blockGram] at hq'
   rw [invNormF_blockGram] at hinv
   have hlev (i) : projU x S i i ≤ 1/4 := by
-    refine le_trans (leverage_of_max x S hL (hinv.trans
-      (mul_le_mul_of_nonneg_left (le_max_right 1 L₀) zero_le_two)) ?_ i) hsmall
-    intro j hj l
+    refine le_trans (leverage_of_row x S hL (hinv.trans
+      (mul_le_mul_of_nonneg_left (le_max_right 1 L₀) zero_le_two)) i ?_) hsmall
+    intro j hj
     obtain ⟨hj',he,_⟩ := mem_retained_iff.1 hj
     have hkj := (abs_lt.1 (hK j (mem_range.2 (hj'.trans k.lt_succ_self)))).2
-    exact weighted_row_square u he (by linarith) hB hc l
-      (((hrows z e hE).2 l).2 j hj'.le)
-      (le_of_not_gt fun h => hx ⟨j,hj',he,l,h.le⟩)
+    exact weighted_row_square u he (by linarith) hB hc i
+      (((hrows z e hE).2 i).2 j hj'.le)
+      (le_of_not_gt fun h => hx ⟨j,hj',he,i,h.le⟩)
   refine ⟨goodPrefix_of_seeds (A.rowWeighted z) (fun s hs h₀ i => ?_) hC hD hq'
     (fun i => (hlev i).trans_lt (by norm_num)), hlev⟩
   exact not_not.mp fun h => hN ⟨i,⟨s,mem_filter.2 ⟨mem_range.2 hs,h₀⟩⟩,h⟩
