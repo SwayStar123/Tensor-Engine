@@ -13,6 +13,7 @@ from ..assumptions import (CONTRACT_FORWARD_MOMENTS, CONTRACT_FORWARD_PRODUCT_LA
 from ..checks import Passed
 from ..claims import KEY_POSITION_NULL
 from ..exponents import ONE, Mono
+from ..defn import term
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..lipschitz import OpBound, extent, factor, key_count, least, spread
 from ..overlap import Carry, Role
@@ -89,6 +90,19 @@ class Contract(Primitive):
     contracts_pairs = True
     output_factor = True
     bilinear_score = True
+
+    def defn(self, op):
+        from .. import torch_ops
+        query = term.position(op.attrs["queries"])
+        key = term.Label("k", term.KEY, count=op.attrs["keys"])
+        dims = term.features(op.inputs[0].dims)
+        free = dims[:len(op.output.dims)]
+        q = term.Input((term.B, query, *dims), 0)
+        k = term.Input((term.B, key, *dims), 1)
+        scores = term.ein((term.B, query, key, *free), q, k, name="contraction",
+                          grads=("query gradient", "key gradient"))
+        return term.Defn(term.co("mul", scores, term.Fac()), lambda xs, w, ctx: torch_ops.contract(
+            xs[0], xs[1], len(op.attrs["over"]), ctx.factor(op)))
 
     def keeps_entries(self, op):
         return False
@@ -296,10 +310,6 @@ class Contract(Primitive):
         return torch.where(einsum("bq...d,bk...d->bqk...", q, k), float("nan"), 0.0).to(torch.float64)
 
     # ----- execution -----------------------------------------------------------------------------------------------
-    def run(self, op, xs, w, ctx):
-        from .. import torch_ops
-        return torch_ops.contract(xs[0], xs[1], len(op.attrs["over"]), ctx.factor(op))
-
     def predict(self, op, xs, ctx):
         # the output's positions are operand 0's rows (the layout, `constants`), two of which read one key:
         # E[z_ts z_t's] = rho_0 E z^2 for independent operands, the premise of the RMS's CLT product too
