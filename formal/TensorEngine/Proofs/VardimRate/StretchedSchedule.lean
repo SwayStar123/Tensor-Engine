@@ -1,7 +1,6 @@
 /- P444 Cor 1.4 / Cor T1.9: a stretched rate gives complete convergence, hence a.s. convergence under every coupling,
    on every profile sequence with `Σ exp (-a (min n)^β) < ∞` for every `a > 0`; on a ratio schedule this is
    `Σ exp (-a w^β) < ∞` for every `a > 0`. -/
-import TensorEngine.Proofs.ProgramsAS.Coupling
 import TensorEngine.Proofs.VardimRate.BorelTails.Rate
 
 open MeasureTheory Filter

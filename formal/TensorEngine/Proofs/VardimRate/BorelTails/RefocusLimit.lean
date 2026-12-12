@@ -1,5 +1,4 @@
 import Mathlib.Probability.Distributions.Gaussian.HasGaussianLaw.Independence
-import TensorEngine.Proofs.VardimRate.BorelTails.Model
 import TensorEngine.Proofs.VardimRate.StretchedWitness
 
 open Filter MeasureTheory ProbabilityTheory

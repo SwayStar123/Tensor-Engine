@@ -1,7 +1,5 @@
-import TensorEngine.Proofs.VardimRate.BorelTails.Model
-import TensorEngine.Proofs.VardimRate.StretchedWitness
-import TensorEngine.Proofs.Programs.Measurable.Subquad
 import Mathlib.Analysis.SpecialFunctions.Pow.Asymptotics
+import TensorEngine.Proofs.VardimRate.StretchedWitness
 
 open Filter MeasureTheory ProbabilityTheory
 open scoped ENNReal Topology

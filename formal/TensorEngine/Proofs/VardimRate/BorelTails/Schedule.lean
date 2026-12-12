@@ -1,5 +1,4 @@
 import Mathlib.Analysis.SpecialFunctions.Pow.Asymptotics
-import TensorEngine.Proofs.VardimRate.BorelTails.Rate
 import TensorEngine.Proofs.VardimRate.BorelTails.ScheduleCore
 import TensorEngine.Proofs.VardimRate.BorelTails.Sharp
 

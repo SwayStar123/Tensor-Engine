@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.VardimRate.Forward
+import TensorEngine.Proofs.VardimRate.Defs
 
 open MeasureTheory Filter
 open scoped NNReal ENNReal Topology

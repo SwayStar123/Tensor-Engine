@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.VardimRate.BorelTails.Rate
 import TensorEngine.Proofs.VardimRate.BorelTails.ControlledTranspose
 
 open MeasureTheory

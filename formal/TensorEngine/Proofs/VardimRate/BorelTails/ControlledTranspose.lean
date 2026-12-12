@@ -1,7 +1,5 @@
-import TensorEngine.Proofs.VardimRate.BorelBox
 import TensorEngine.Proofs.VardimRate.BorelTails.RefocusExecute
 import TensorEngine.Proofs.VardimRate.BorelTails.RefocusSelection
-import TensorEngine.Proofs.VardimRate.BorelTails.RowControl
 
 open Filter MeasureTheory ProbabilityTheory
 open scoped ENNReal Topology

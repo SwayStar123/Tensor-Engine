@@ -1,5 +1,6 @@
 import TensorEngine.Proofs.VardimRate.BetaStar.Model
 import TensorEngine.Proofs.VardimRate.BorelTails.TailBounds
+import TensorEngine.Proofs.VardimRate.Resampling
 import TensorEngine.Proofs.VardimRate.Stretched
 
 open MeasureTheory
