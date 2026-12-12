@@ -11,19 +11,17 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine import ADAM, derive_for, parameterize
+from tensor_engine import ADAM, Graph, derive_for, parameterize
 from tensor_engine import topk_dispatch
 from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER
 from tensor_engine.dual import DUAL
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import _Recorder, _check_graph, _record, _symbolic_trace, node_block, trace
-from tensor_engine.graph import Graph
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.route import route
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives import of
 from tensor_engine.primitives.base import SCALE
-from tensor_engine.primitives.reshape import Reshape
 from tensor_engine.topk_dispatch import canonical_routes
 from tensor_engine.torch_optim import EngineOptimizer
 
@@ -874,10 +872,10 @@ def test_slice_locality_along_a_dim():
     merged = g.slice(x, (flat,), "merged", select={1: (0, 0.5)}).producer
     moved = g.slice(x, (half, group), "moved", select={1: (0, 0.5)}).producer
     sliced = g.slice(x, (group, half), "sliced", select={0: (0, 0.5)}).producer
-    assert Reshape.slice_local_along(kept, group) is True
-    assert Reshape.slice_local_along(merged, group) is False
-    assert Reshape.slice_local_along(moved, group) is False           # kept, but a different extent follows it
-    assert Reshape.slice_local_along(sliced, group) is None
+    assert of(kept).local_along(kept, group, 0) is True
+    assert of(merged).local_along(merged, group, 0) is False
+    assert of(moved).local_along(moved, group, 0) is False           # kept, but a different extent follows it
+    assert of(sliced).local_along(sliced, group, 0) is None
 
 
 class _SharedRows(_Stack):

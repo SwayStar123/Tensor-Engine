@@ -176,7 +176,7 @@ def test_norm_backward_radial_share_form():
 
 def test_the_norm_claims_exponents_are_unconditional_upper_bounds():
     """The eps-free exponents hold as upper bounds at every eps: no claim's reading is conditional on a regime (the
-    rules read them through the floor, `norm.through_floor`), and a regime still renders where one is given."""
+    rules read them through the floor, `defn.normalise.through_floor`), and a regime still renders when given."""
     from dataclasses import replace
     from tensor_engine.assumptions import Stated
     from tensor_engine.claims import (GAIN_PARAM_GRADIENT, LAYER_NORM_BACKWARD, NORMALIZED_RESIDUAL_BACKWARD,

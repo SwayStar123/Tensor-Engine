@@ -10,7 +10,7 @@ from ..exponents import Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import const, factor, scaled
 from ..netsor import Combine, Outside
-from ..defn.rules import X, derive
+from ..defn import rules as exponents
 from ..index_maps import position_map
 from ..defn import pointwise, term
 from .base import (first_order, CARRIES, KEPT, KEYS, MASKED, NARROWED, NONNEGATIVE, POSITION, BaseValue, Dependence,
@@ -29,7 +29,7 @@ def _nonzero_finite(c: float) -> bool:
     return c != 0 and math.isfinite(c)
 
 
-def _known_scale(op) -> bool:
+def known_scale(op) -> bool:
     """Whether the multipliers' scale holds by construction: a constant or derived factor times a recorded table of
     nonzero finite entries; not a loaded table or a zero entry. A recorded table is the same at every build
     (`frontend.fixed_table_values` refuses one whose shape or values change with a scaling axis) and a runtime
@@ -50,7 +50,7 @@ def _multiplier_sign(op) -> int | None:
     return None if "buffer" in op.attrs or None in signs else signs[0] * signs[1]
 
 
-def _expression(x=X, table=None, divide=False):
+def _expression(x, table=None, divide=False):
     if table is not None:
         x = term.co("div" if divide else "mul", x, table)
     return term.co("mul", x, term.Fac())
@@ -58,7 +58,7 @@ def _expression(x=X, table=None, divide=False):
 
 class Scale(BaseValue, InitRows, RowMultiple, Primitive):
     kind = "scale"
-    rule_set, assumes, own_stated = derive(kind, _expression())
+    rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(exponents.fixed, 1))
     claims = rule_set.claims()
     sums_operands = False
     unit_constant = False
@@ -114,7 +114,7 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
         return laws[0]
 
     def decided(self, op, assumptions=None):
-        if not _known_scale(op):
+        if not known_scale(op):
             return ()
         return (Decided(MULTIPLIER_SCALE_BOUNDS.name, Decision.DERIVED,
                         f"{op.output.name}: a fixed nonzero finite multiplier per entry"),)
@@ -130,7 +130,7 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
 
     def row_multiple(self, op, over):
         # one nonzero multiplier for every entry (no table)
-        return set(op.attrs) <= {"factor", "free_axes", "base_factor"} and _known_scale(op)
+        return set(op.attrs) <= {"factor", "free_axes", "base_factor"} and known_scale(op)
 
     def init_rows(self, op, over, rows):
         return rows.of(op.inputs[0], over) if self.row_multiple(op, over) else None
@@ -179,9 +179,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
 
     def forward_zero(self, op, z, pz):
         return z[0]
-
-    def backward_zero(self, op, z, pz):
-        return [False], None
 
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d)

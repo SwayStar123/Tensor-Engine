@@ -28,7 +28,6 @@ gradients are the exact vector-Jacobian products of the read and of one step (cl
 from __future__ import annotations
 
 import math
-from dataclasses import replace
 from itertools import combinations
 
 from .. import coordinates, provenance, rules
@@ -37,16 +36,15 @@ from ..assumptions import (ACTIVATION_ALIGNMENT, JOINT_CAPTURE_INDEPENDENCE, TRA
 from .. import claims as claim_registry
 from ..capture import Law, averaged
 from ..exponents import ONE, Mono, Scale, is_envelope, mono_max, mono_min
-from ..graph import DENSE, SUMMED as SUMMED_COUNT, Dim, Graph, Tensor
+from ..graph import AVERAGED, DENSE, Dim, Graph, Tensor
 from ..objectives import CROSS_ENTROPY
 from ..lipschitz import OpBound, const, extent, least
-from ..defn.rules import derive
-from ..rulelang import semantics
+from ..defn import rules as exponents
 from ..defn import term
-from .base import (first_order, Accumulation, Dependence, Primitive, backward_coherence, backward_cuts,
-                   backward_sum, forward_accumulation, gradient_formed, kept_inputs, read_through, rescaled,
+from .base import (Accumulation, Dependence, Primitive, backward_cuts,
+                   forward_accumulation, kept_inputs, read_through, rescaled,
                    upstream_fact)
-from ..errors import DerivationError, FirstStepRefused
+from ..errors import DerivationError
 
 UNCORRELATED_SCORES = Stated(
     "uncorrelated scores",
@@ -173,7 +171,7 @@ WRITE_ERASURE_NONCANCELLATION = Stated(
     "zero (claims.DELTA_RULE_SELF_READ; reported, `DeltaRule.issues`)")
 
 
-def _shared(op, slot: str, law) -> frozenset:
+def shared_gate_sources(op, slot: str, law) -> frozenset:
     """The parameters of ``slot``'s chain upstream of another slot."""
     from ..solve import upstream_params
     return law.params & upstream_params([t for name, t in zip(op.attrs["slots"], op.inputs) if name != slot])
@@ -190,7 +188,7 @@ def gate_laws(op) -> dict:
     for slot in ("decay", "beta") if op.attrs["erase"] else ("decay",):
         if slot in slots:
             law = channel_law(slots[slot])
-            shared = law and _shared(op, slot, law)
+            shared = law and shared_gate_sources(op, slot, law)
             out[slot] = None if law is None or law.directional or shared - law.grown or law.last in shared else law
     return out
 
@@ -210,14 +208,15 @@ def independent_inputs(op) -> bool:
     return wide(laws["k"]) and all(law.fan_ins and wide(law) for law in shared)
 
 
-def _atoms(law, moments, ctx):
+def gate_atoms(law, moments, ctx):
     """A gate's channel atoms: probability and the (low, value, high) rows of their mean and mean square: its law's
-    (`channel_law.ChannelLaw.scales`) act moments at each scale (Gaussian, or the sphere's after a norm, its value in
-    all rows) around its input's pooled RMS (`ctx.moments`), times the executed output's ratio to the pooled act; one
+    (`channel_law.ChannelLaw.scales`) act moments at each scale (Gaussian, or the sphere's after a norm, enclosed by
+    `sphere.enclosed`) around its input's pooled RMS (`ctx.moments`), times the output's ratio to the pooled act; one
     pooled atom without a law. The ends are the certified enclosures' (`constants.act_moment_range`)."""
     import numpy as np
     from ..activations import ACTIVATIONS
     from ..channel_law import sphere_moment
+    from ..sphere import enclosed
     from ..constants import act_moment, act_moment_range
     from ..init_law import InitLaw
     from .act import executed
@@ -237,7 +236,7 @@ def _atoms(law, moments, ctx):
     if ctx.moments is None or pre not in ctx.moments:
         raise DerivationError(f"{law.act.output.name}: a gate's per-channel law reads its act's input moments, "
                               "which only a prediction pass holds (`GraphModel.predicted_rms`)")
-    fn, pooled = executed(law.act), ctx.moments[pre][0]
+    fn, pooled = executed(law.act), ctx.moments[pre].rms
     if rms == 0:
         return weight, rows(np.zeros_like(ratio)), rows(np.zeros_like(ratio))
     low, high = act_moment_range(fn, 2, pooled)
@@ -248,7 +247,8 @@ def _atoms(law, moments, ctx):
     scales = pooled * np.sqrt(ratio)
     if law.sphere is not None:
         f, n = ACTIVATIONS[fn].numpy, ctx.numel(law.sphere)
-        means, squares = rows(sphere_moment(f, scales, n, 1)), rows(sphere_moment(f, scales, n, 2))
+        candidates = zip(sphere_moment(f, scales, n, 1), sphere_moment(f, scales, n, 2))
+        means, squares = np.array([enclosed(fn, r, n, pair) for r, pair in zip(scales, candidates)]).transpose(1, 2, 0)
     else:
         ends = {p: np.array([act_moment_range(fn, p, x) for x in scales]).T for p in (1, 2)}
         means, squares = (np.stack([ends[p][0], [act_moment(fn, p, x) for x in scales], ends[p][1]]) for p in (1, 2))
@@ -258,7 +258,7 @@ def _atoms(law, moments, ctx):
     return weight, mean, factor * squares
 
 
-def _grows(lam, coupling, sa, wa, mean_field: bool) -> bool:
+def energy_grows(lam, coupling, sa, wa, mean_field: bool) -> bool:
     """Whether the energy recursion's step has spectral radius > 1 at some write-strength atom: per decay atom
     sa (lam + coupling) (a scalar decay's channels move together); under the mean-field coupling
     Diag(lam sa) + coupling 1 (wa sa)^T, whose radius exceeds 1 iff max lam sa > 1, or = 1 with a coupling, or (below
@@ -379,36 +379,31 @@ def _scan(op, xs, ctx):
 
 
 def _expression(slots, erase, channel, lead=(), dk=term.Label("k", term.FEATURE), dv=term.Label("v", term.FEATURE),
-                memory=None):
+                memory=None, position=term.P):
     shapes = {"q": (*lead, dk), "k": (*lead, dk), "v": (*lead, dv), "beta": lead}
     if "decay" in slots:      # per channel or per head
         shapes["decay"] = lead + (dk,) * channel
-    args = tuple(term.Input((term.B, term.P, *shapes[slot]), i) for i, slot in enumerate(slots))
+    args = tuple(term.Input((term.B, position, *shapes[slot]), i) for i, slot in enumerate(slots))
     state = (term.B, *lead, dk, dv)
 
     def step(s, *at):
         a = dict(zip(slots, at))
         if "decay" in a:
-            per_head = len(a["decay"].labels) == 1 + len(lead)
-            s = term.co("mul", a["decay"], s, grads=("decay gradient" if per_head else "value-channel gradient",
-                                                     None))
-        write = term.co("mul", a["beta"], a["k"], grads=("key-channel gradient", None)) if "beta" in a else a["k"]
+            s = term.co("mul", a["decay"], s)
+        write = term.co("mul", a["beta"], a["k"]) if "beta" in a else a["k"]
         if erase:
-            erased = term.ein((term.B, *lead, dv), a["k"], s, name="erasure",
-                              grads=("value-channel gradient", None))
-            s = term.co("sub", s, term.co("mul", write, erased,
-                                          grads=("value-channel gradient", "key-channel gradient")))
-        s = term.co("add", s, term.co("mul", write, a["v"], grads=("value-channel gradient", "key-channel gradient")))
-        return s, term.ein((term.B, *lead, dv), a["q"], s, name="read", grads=("value-channel gradient", None))
+            erased = term.ein((term.B, *lead, dv), a["k"], s, name="erasure")
+            s = term.co("sub", s, term.co("mul", write, erased))
+        s = term.co("add", s, term.co("mul", write, a["v"]))
+        return s, term.ein((term.B, *lead, dv), a["q"], s, name="read")
 
-    return term.recurrence(args, state, (term.B, term.P, *lead, dv), memory, step, "memory", "state gradient")
+    return term.recurrence(args, state, (term.B, position, *lead, dv), memory, step, "memory")
 
 
 class DeltaRule(Primitive):
     kind = "delta_rule"
     sums_operands = False
     unit_constant = False
-    gradient_order = first_order
     first_step_excluded = (
         "a causal matrix-state recurrence: its read is a contraction through products of data-dependent "
         "transition matrices (claims.DELTA_RULE_UNROLL), for which the engine has exponents but no Gaussian "
@@ -439,46 +434,66 @@ class DeltaRule(Primitive):
         minus, erasing, beta k (k . S), plus beta k v; the output q . S."""
         slots = op.attrs["slots"]
         ins = dict(zip(slots, op.inputs))
-        lead = tuple(map(term.feature, ins["q"].dims[:-1]))
+        lead = term.leading(ins["q"])[2:] + term.features(ins["q"].dims[:-1])
         dk, dv = term.feature(ins["q"].dims[-1], "/k"), term.feature(ins["v"].dims[-1], "/v")
         memory = op.attrs["memory" if _short_memory(op) else "span"]
         channel = "decay" in ins and len(ins["decay"].dims) > len(lead)
-        out = _expression(slots, op.attrs["erase"], channel, lead, dk, dv, memory)
+        out = _expression(slots, op.attrs["erase"], channel, lead, dk, dv, memory, term.position(op.attrs["span"]))
         return term.Defn(out, lambda xs, w, ctx: _scan(op, xs, ctx))
+
+    def base_counts(self, op, graph):
+        # The effective horizon of the readout claim is not the span of a structural scan.
+        from ..crossover import BaseCount
+        from ..defn.bases import label_count
+        from ..defn.contractions import summed
+        scan = self.defn(op).out
+        return (BaseCount("size", "effective memory", self.dependence(op).averaged, None),
+                label_count(graph, "key", summed(scan.out)))
+
+    def sum_rule(self, op, d):
+        from dataclasses import replace
+        from ..defn import accumulate
+        from ..defn.contractions import summed
+        from .base import backward_coherence, backward_sum, gradient_formed
+
+        definition = self.defn(op)
+        scan = definition.out
+        memory = self.dependence(op).averaged
+        forward, backward = accumulate.sites(self, op, d, definition, gradient_formed)
+        sums = []
+        for t, site in forward:
+            if t is scan:
+                law = rules.average_coherence(op, d.assumptions, Coherence.INDEPENDENT)
+                sums.append(_read_sum(site.what, memory, law, op, d, (TRAINED_MEMORY,)))
+            else:
+                shared = op.inputs[0] is op.inputs[1] or rules.init_coherent(op, d.assumptions)
+                law = Coherence.ALIGNED if shared else Coherence.INDEPENDENT
+                sums.append(_read_sum(site.what, site.length, law, op, d))
+        keys = set(summed(scan.out))
+        values = set(scan.out.labels) - set(scan.out.args[0].labels)
+        seen = set()
+        for site in backward:
+            axes = frozenset(site.over)
+            if axes in seen:
+                continue
+            seen.add(axes)
+            if isinstance(site.target, term.Rec):
+                acc = backward_sum(site.what, memory, d)
+                if backward_coherence(d)[0] == Coherence.ALIGNED and claim_registry.core.growing(memory):
+                    acc = replace(acc, assumes=acc.assumes + (TRAINED_MEMORY,))
+                sums.append(acc)
+            else:
+                if axes == keys or axes == values:
+                    role = "key-channel" if axes == keys else "value-channel"
+                else:
+                    # An operand shared by both axes, e.g. the coefficient of a head's state.
+                    role = op.attrs["slots"][site.port]
+                sums.append(backward_sum(f"{role} gradient", site.length, d))
+        return tuple(sums)
 
     builders = ("delta_rule",)
 
 
-    def sum_rule(self, op, d):
-        """The state's sum over the memory and the read q . S and erasure k . S over dk, at the rule's own readings
-        (`_read_sum`); backward (`backward_sum`, claims.DELTA_RULE_BACKWARD_*), the state gradient's sum over the
-        memory, the query's S do, the key's G v, the write strength's and a per-channel decay's over dv, the value's
-        G^T k, the write strength's and the erasure's k^T G over dk, a per-head decay's (not `CHANNEL_DECAY`) over dk x dv.
-        The shipped executor (`torch_ops.delta_rule`) runs the scan in at least float32: these describe a kernel
-        accumulating in the run's format."""
-        from ..defn import scan
-        key_size, value_size, memory = (semantics.quantity(e, op)
-                                        for e in (scan.KEY_SIZE, scan.VALUE_SIZE, scan.MEMORY))
-        slots = {slot: gradient_formed(op, d, i) for i, slot in enumerate(op.attrs["slots"])}
-        erase = op.attrs["erase"]
-        coherent = op.inputs[0] is op.inputs[1] or rules.init_coherent(op, d.assumptions)
-        keys = Coherence.ALIGNED if coherent else Coherence.INDEPENDENT
-        positions = rules.average_coherence(op, d.assumptions, Coherence.INDEPENDENT)
-        sums = (_read_sum("memory", memory, positions, op, d, (TRAINED_MEMORY,)), _read_sum("read", None, keys, op, d))
-        if erase:
-            sums += (_read_sum("erasure", None, keys, op, d),)
-        if not any(slots.values()):
-            return sums
-        scalar = "decay" in slots and not semantics.condition(scan.CHANNEL_DECAY, op)
-        value_channels = slots["q"] or slots["k"] or slots.get("beta") or (slots.get("decay") and not scalar)
-        key_channels = erase or slots["v"] or slots.get("beta")     # with erasure the state gradient sums k^T G
-        gradients = (("value-channel gradient", value_size, value_channels),
-                     ("key-channel gradient", key_size, key_channels),
-                     ("decay gradient", key_size + value_size, scalar and slots.get("decay")))
-        state = backward_sum("state gradient", memory, d)
-        if backward_coherence(d)[0] == Coherence.ALIGNED and claim_registry.core.growing(memory):
-            state = replace(state, assumes=state.assumes + (TRAINED_MEMORY,))     # as `_read_sum`
-        return sums + (state,) + tuple(backward_sum(what, length, d) for what, length, formed in gradients if formed)
 
     def capture_law(self, op, laws, scales):
         if scales.assumptions.capture_joint_law is JointLaw.UNKNOWN:
@@ -535,18 +550,16 @@ class DeltaRule(Primitive):
                          erase=bool(erase), slots=tuple(slots), **per)
 
     # ----- theory --------------------------------------------------------------------------------------------------
-    rule_set, assumes, own_stated = derive(kind, _expression(("q", "k", "v", "beta", "decay"), True, True))
+    from ..defn import scan
+    rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(scan.unroll, 0))
     claims = rule_set.claims()
 
     def issues(self, op, assumptions):
         return self._self_read_issues(op) + self._decay_issues(op)
 
-    def count_dims(self, op):
-        return (Dim(SUMMED_COUNT, op.attrs["span"]),)
-
     def coherence_count_dims(self, op):
         # The moment rule's effective memory remains a premise even when the executed horizon grows like the span.
-        return super().count_dims(op)
+        return (Dim(AVERAGED, self.dependence(op).averaged),)
 
     def _self_read_issues(self, op):
         # q and k hold one root's coordinates by equal exact maps, erasing, no write strength, and k's last axis holds
@@ -597,11 +610,6 @@ class DeltaRule(Primitive):
     def carried(self, op):
         return (op.inputs[2],)             # mixes the values' coordinates over positions
 
-    def multiplicative_inputs(self, op):
-        # the values' writes and reads are weighted by the keys, queries and gates (as attention's probabilities are)
-        v = op.attrs["slots"].index("v")
-        return tuple((v, i) for i in range(len(op.inputs)) if i != v)
-
     def dependence(self, op):
         # claims.DELTA_RULE_READOUT_MOMENT: values and gates independent of the scores (and, over a fixed memory, the
         # input they share, as attend's), read over its memory; q . k is a contraction whose coherence provenance
@@ -611,22 +619,6 @@ class DeltaRule(Primitive):
         return Dependence(tuple(pair for pair in combinations(range(len(op.inputs)), 2) if pair != (0, 1)),
                           averaged=memory, given_input=not provenance.count_grows(memory),
                           across=((1, 2),) + (((0, 1),) if op.inputs[0] is op.inputs[1] else ()), means=(1, 2))
-
-    # ----- structural zeros: o = sum_s beta_s (q . Phi k_s) v_s (a product in q, k, v, beta; the decay never zeroes it)
-    def forward_zero(self, op, z, pz):
-        s = dict(zip(op.attrs["slots"], z))
-        return s["q"] or s["k"] or s["v"] or s.get("beta", False)
-
-    def backward_zero(self, op, z, pz):
-        s = dict(zip(op.attrs["slots"], z))
-        zq, zk, zv, zb = s["q"], s["k"], s["v"], s.get("beta", False)
-        out = {"q": zk or zv or zb, "k": zq or zv or zb, "v": zq or zk or zb, "beta": zq or zk or zv,
-               "decay": zq or zk or zv or zb}
-        return [out[slot] for slot in op.attrs["slots"]], None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        product = [i for i, slot in enumerate(op.attrs["slots"]) if slot != "decay"]
-        return any(d) and not (any(z0[i] for i in product) and any(z1[i] for i in product))
 
     # ----- parities ------------------------------------------------------------------------------------------------
     def init_parity(self, op, xs, sweep):
@@ -753,71 +745,6 @@ class DeltaRule(Primitive):
             return tape.concat(reads, 1, model.act_axes(op.output), name)
 
         return tape.checkpoint(scan, xs)
-
-    def predict(self, op, xs, ctx):
-        """Init moments, exact for independent q, k, v, beta and decay, keys and gates i.i.d. across positions, key
-        channels exchangeable and sign-symmetric (independence and exchangeability: `INDEPENDENT_INPUTS`), ||k|| = K
-        fixed; source correlations across positions are read as 0 (a lower rho). Per channel c of a gate law atom
-        (`gate_laws`, `channel_law`; else one pooled atom, `POOLED_GATE_ENERGY`), E[S_t S_t^T] is diagonal:
-        sigma_c,t = lam g_c sigma_c,(t-1) + kap sum_j g_j sigma_j,(t-1) + E[beta^2] K^2 v^2 / dk, g_c = E[alpha_c^2];
-        erasure: lam = 1 - 2 E[beta] K^2 / dk + 2 kap,
-        kap = E[beta^2] K^4 / (dk (dk + 2)) (else lam = 1, kap = 0), so one law gives g psi, psi = lam + dk kap, P54's
-        gamma = rho^2 (1 - h / r) at r = dk for fixed gates. The sum over a head's channels is read at the law's mean
-        (`CHANNEL_COUPLING`: exact for one law or a per-head decay). E[S_u | S_t] = (E[alpha_c] phi)^(u - t) S_t per
-        channel, phi = 1 - E[beta] K^2 / dk (else 1); a pooled gate's mean is rho^1/2 rms. The energies average over
-        the atoms. The one-law sigma recursion is verified in Lean for random gates and a fixed key norm
-        (`DeltaMemory.erasure_predict_sigma`, under its hypotheses: isotropic unit-key directions, inputs independent
-        across positions, centred values, one E[A^2] per channel); the iterated mean, the channel laws and the
-        aggregation are not. g psi > 1 (a state growing with T) is refused."""
-        import numpy as np
-        s = dict(zip(op.attrs["slots"], xs))
-        dk = ctx.numel(op.inputs[0].dims[-1:])
-        (q, rho_q), (k, rho_k), (v, rho_v) = s["q"], s["k"], s["v"]
-        beta, rho_beta = s.get("beta", (1.0, 1.0))
-        alpha, rho_alpha = s.get("decay", (1.0, 1.0))
-        T = ctx.seq_len
-        if T == 1:          # o = beta (q . k) v, independent factors (as `mul`): no gate law read
-            return q * k * v * beta * math.sqrt(dk), rho_beta * rho_q * rho_k * rho_v
-        for name, (rms, rho) in (("beta", (beta, rho_beta)), ("decay", (alpha, rho_alpha))):
-            if rho < 0 or (rho == 0 and rms > 0):
-                raise FirstStepRefused(f"{op.output.name}: the {name} gate's rho {rho:g} at RMS {rms:g} is not a "
-                                       "nonnegative gate i.i.d. across positions, which the init moments read")
-        laws = gate_laws(op)
-        wb, mbs, sbs = _atoms(laws.get("beta"), (beta, rho_beta), ctx)
-        wa, mas, sas = _atoms(laws.get("decay"), (alpha, rho_alpha), ctx)
-        key = dk * k ** 2                                           # K^2
-
-        def recursion(mb, sb):
-            """kap, lam and phi at the beta atoms' mean and mean square."""
-            if not op.attrs["erase"]:
-                return np.zeros_like(sb), np.ones_like(sb), np.ones_like(sb)
-            kap = sb * key ** 2 / (dk * (dk + 2))
-            return kap, 1 - 2 * mb * key / dk + 2 * kap, 1 - mb * key / dk
-        from ..defn import scan
-        mean_field = "decay" in s and semantics.condition(scan.CHANNEL_DECAY, op)
-        # the radius rises with lam, kap and E[alpha^2], so the moments' enclosures decide it at their growing ends
-        kap, lam, _ = recursion(mbs[0], sbs[2])
-        if _grows(lam, dk * kap, sas[2], wa, mean_field):
-            raise FirstStepRefused(f"{op.output.name}: the state's energy step has radius > 1 (E[alpha^2] psi > 1 "
-                                   "for one law), a state growing geometrically with the sequence (no "
-                                   "contraction), which the scan's rules do not read")
-        (kap, lam, phi), sb, ma, sa = recursion(mbs[1], sbs[1]), sbs[1], mas[1], sas[1]
-        inject = (sb / beta ** 2 if beta > 0 else np.ones_like(sb))[:, None]
-        carry = phi[:, None] * ma[None, :]
-        weight = wb[:, None] * wa[None, :]
-        sigma, total = [], np.zeros_like(weight)
-        for _ in range(T):
-            coupled = (total * sa) @ wa if mean_field else None
-            total = (lam[:, None] * sa * total + dk * kap[:, None] * (coupled[:, None] if mean_field else sa * total)
-                     + inject)
-            sigma.append(total)
-        across, tail = np.zeros_like(weight), np.zeros_like(weight)      # tail: sum_{u > t} carry^(u - t)
-        for t in reversed(range(T)):
-            across += 2 * sigma[t] * tail
-            tail = carry * (1 + tail)
-        power = float((weight * sum(sigma)).sum()) / T
-        return (q * k * v * beta * math.sqrt(dk * power),
-                rho_q * float((weight * across).sum()) / (T * (T - 1) * power))
 
     # ----- the torch frontend --------------------------------------------------------------------------------------
     def traced(self):

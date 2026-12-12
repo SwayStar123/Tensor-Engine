@@ -5,16 +5,19 @@ from fractions import Fraction
 import torch
 from torch import nn
 
-from tensor_engine import trace
+from tensor_engine import Mono, trace
 from tensor_engine.exponents import ONE
 from tensor_engine.graph import DENSE, Graph
 from tensor_engine.model_zoo import models
 from tensor_engine.objectives import CROSS_ENTROPY, MSE
 from tensor_engine.primitives import conformance_cases
+from tensor_engine.primitives.depth_read import attnres_graph
+from tensor_engine.primitives.keymask import conformance_graph as masked_keys
 from tensor_engine.validate import draw_inputs
 from tests.frontend_cases_layout import AXES, MaskedAttention, attention_example
 from tests.test_batch_norm_statistics import CASES as STATISTICS
 from tests.test_batch_norm_statistics import _images
+from tests.test_streammix import _indexer_graph
 
 ZOO = {"mlp": models.mlp, "transformer": lambda: models.transformer(qk_norm=True, glu=True),
        "attention": models.attention_block, "deep": models.deep_transformer,
@@ -91,6 +94,71 @@ def channels():
     return g
 
 
+def pair_rows(keys, sink=False):
+    """Multi-axis contraction and fixed key counts, with a shared score table or a window and a sink."""
+    g = Graph()
+    d, a, b = g.dim("d", width=1), g.dim("a"), g.dim("b")
+    h = g.linear(g.input("x", g.dim("in"), encoding=DENSE), d, "embed")
+    q, k = (g.linear(h, (a, b), name) for name in ("W_q", "W_k"))
+    scores = g.contract(q, k, over=(a, b), name="scores", key_count=keys)
+    if sink:
+        window = g.keymask(scores, "window", "window", count=g.dim("span", base_size=2))
+        probs = g.sink_softmax(window, "p", zero_init=False)
+    else:
+        index = tuple(tuple((i + j) % 2 for j in range(keys)) for i in range(keys))
+        scores = g.score_bias(scores, "biased", g.dim("rows", base_size=2), index, zero_init=False)
+        probs = g.softmax(scores, "p", mask="none", key_count=keys)
+    g.loss(g.linear(g.attend(probs, h, "attended"), g.dim("out"), "W_out"), CROSS_ENTROPY)
+    return g
+
+
+def empty_pool():
+    g = Graph()
+    d = g.dim("feature")
+    x = g.input("x", d, encoding=DENSE)
+    pooled = g.pool(x, x, g.dim("block", base_size=4), "pooled", bias=False)
+    scores = g.contract(x, pooled, d, "scores")
+    probs = g.sink_softmax(scores, "p")
+    g.loss(g.attend(probs, pooled, "y"), MSE)
+    return g
+
+
+def single_key():
+    g = Graph()
+    d = g.dim("d")
+    x = g.input("x", d, encoding=DENSE)
+    scores = g.contract(x, x, d, "scores", key_count=1)
+    g.loss(g.attend(g.softmax(scores, "p"), x, "y"), MSE)
+    return g
+
+
+def per_head():
+    g = Graph()
+    dims = (g.dim("heads"), g.dim("feature"))
+    x = g.input("x", dims, encoding=DENSE)
+    g.loss(g.feature_softmax(x, dims[-1], "p"), MSE)
+    return g
+
+
+def grouped_rows(axis):
+    g = Graph()
+    d = g.dim("feature")
+    x = g.input("x", d, encoding=DENSE)
+    x.layout = ("batch", g.seq, d) if axis == 1 else (g.seq, "batch", d)
+    g.loss(g.group_softmax(x, axis, (0, 2, 0, 1, 2, 2), "p"), MSE)
+    return g
+
+
+def head_selection():
+    g = Graph()
+    d, heads = g.dim("d"), g.dim("heads")
+    x = g.input("x", (heads, d), encoding=DENSE)
+    scores = g.contract(x, x, over=d, name="scores", key_count=g.dim("keys", base_size=5))
+    shown = g.keymask(scores, "shown", "topk", selector=scores, count=g.dim("n", base_size=2))
+    g.loss(g.softmax(shown, "p", mask="none"), MSE)
+    return g
+
+
 def delta_rule(decay, beta, erase):
     """A delta-rule read (`delta_rule.conformance_graph`'s) with a per-channel, per-head or no decay, with or without a
     write strength, erasing or not."""
@@ -122,6 +190,20 @@ def route(selection_bias, eps):
     return g
 
 
+class Lookup(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.table = nn.Embedding(7, width, padding_idx=0, scale_grad_by_freq=True)
+
+    def forward(self, tokens):
+        return self.table(tokens)
+
+
+def lookup():
+    tokens = torch.tensor([[0, 1, 1, 2], [1, 3, 0, 1]])
+    return trace(Lookup, lambda _: (tokens,), (4, 8), {"tokens": "BT"}, objective=CROSS_ENTROPY).graph
+
+
 class Strided(nn.Module):
     """A stride-2 convolution whose windows need not cover its input, pooled to a readout."""
     def __init__(self, width):
@@ -132,6 +214,64 @@ class Strided(nn.Module):
         return self.fc(torch.relu(self.conv(x)).mean((2, 3)))
 
 
+def pooling():
+    g = Graph()
+    d, doubled = g.dim("d"), g.dim("double")
+    x = g.input("x", g.dim("in"), encoding=DENSE)
+    for i, (block, overlap, bias) in enumerate(((1, False, False), (2, False, True), (2, True, False))):
+        channels = doubled if overlap else d
+        v, z = (g.linear(x, channels, f"{key}{i}") for key in ("v", "z"))
+        y = g.pool(v, z, g.dim(f"block{i}", base_size=block), f"pooled{i}", overlap=overlap,
+                   bias=bias, out=d, zero_init=False)
+        g.loss(y, MSE)
+    return g
+
+
+def reductions():
+    g = Graph()
+    x = g.input("x", g.dim("d"), encoding=DENSE)
+    x.layout = ("batch", g.seq, g.seq, *x.dims)
+    g.loss(g.position_reduce(x, "mean", (1, -2), keepdim=True), MSE)
+    g.loss(g.position_reduce(x, "sum", (-2,), operation="sum"), MSE)
+    g.loss(g.position_reduce(x, "drop_first", (1,), operation="sum"), MSE)
+    table = ((0, 0.5, 1), (2, 0, 0))
+    for axis in (1, 2):
+        g.loss(g.position_reduce(x, f"table{axis}", (axis,), operation="table", table=table), MSE)
+        g.loss(g.scan(x, f"prefix{axis}", "sum", axis), MSE)
+    g.loss(g.scan(x, "product", "prod", -1), MSE)
+    return g
+
+
+def growing():
+    size = Mono.of(seq=1)
+    g = Graph(seq=size, positions=size)
+    g.loss(g.position_reduce(g.input("x", g.dim("d"), encoding=DENSE), "mean"), MSE)
+    return g
+
+
+def scalar_maps():
+    """A fixed gain, a clamped root and the activation shapes not needed by the replicas."""
+    g = Graph()
+    d = g.dim("hidden", width=1)
+    x = g.linear(g.input("x", g.dim("in"), encoding=DENSE), d, "W")
+    x = g.norm(x, "fixed", kind="l2", gain=False, constant_gain=0.5, clamp=True, eps=1e-5)
+    x = g.act(x, "leaky_relu", negative_slope=0.125)
+    for name in ("identity", "gelu_tanh", "sin", "abs", "relu6", "hardswish", "hardsigmoid", "tanh", "exp", "sqrt"):
+        x = g.act(x, name, name)
+    g.loss(g.linear(x, g.dim("out"), "head"), MSE)
+    return g
+
+
+def gains():
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.input("x", d, encoding=DENSE)
+    x = g.norm(x, "a", kind="l2", eps=0.25, clamp=True, constant_gain=-0.7)
+    x = g.norm(x, "b", kind="rms", default_eps=True, gain=False, constant_gain=0.3)
+    g.loss(g.linear(x, g.dim("out"), "W"), MSE)
+    return g
+
+
 def dim_lead():
     """A norm, an activation and a matrix applied across a dim laid out as a lead axis
     (``test_a_dim_lead_axis_counts_its_base_size``'s)."""
@@ -140,6 +280,73 @@ def dim_lead():
     x = g.input("x", d, encoding=DENSE)
     x.layout = ("batch", g.seq, group, d)
     g.loss(g.linear(g.act(g.norm(x, "h"), "relu", "a"), g.dim("out"), "W"), MSE)
+    return g
+
+
+def grouped_conv(stride):
+    from tests.test_frontend import GroupedCNN
+
+    def build(width):
+        model = GroupedCNN(width, 2, 2)
+        model.conv.stride = (stride, stride)
+        return model
+    return traced(build,
+                  lambda m: (torch.randn(2, m.conv.in_channels, 5, 6),), (8, 16), "BCHW", CROSS_ENTROPY)
+
+
+def mix_targets():
+    g = Graph()
+    d, n, m = g.dim("d", width=1), g.dim("n"), g.dim("m")
+    x = g.input("x", d, encoding=DENSE)
+    weights = g.sinkhorn(g.linear(x, (n, m), "logits"), n, m, "weights", iters=1, eps=0.01)
+    mixed = g.mix(weights, g.linear(x, (n, d), "values"), n, "mixed")
+    g.loss(g.linear(mixed, g.dim("out"), "head"), CROSS_ENTROPY)
+    return g
+
+
+def growing_taps():
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.input("x", (g.dim("h"), d), encoding=DENSE)
+    y = g.shortconv(x, g.dim("taps", length=1), "conv")
+    g.loss(g.linear(y, g.dim("out"), "head"), CROSS_ENTROPY)
+    return g
+
+
+def reduced_axes():
+    g = Graph()
+    d, n = g.dim("d", width=1), g.dim("n")
+    x = g.input("x", (d, n, n), encoding=DENSE)
+    x.layout = ("batch", g.seq, n, d, n)
+    y = g.feature_reduce(x, (n, n), d, "sum", "sum", (-1, 2), False)
+    g.loss(g.linear(y, g.dim("out"), "head"), CROSS_ENTROPY)
+    return g
+
+
+def permuted_mix():
+    g = Graph()
+    d, n = g.dim("d", width=1), g.dim("n")
+    values = g.input("v", (n, d), encoding=DENSE)
+    values.layout = ("batch", n, g.seq, d)
+    y = g.mix(g.input("w", n, encoding=DENSE), values, n, "mix")
+    y.producer.attrs["values_order"] = (0, 2, 1, 3)
+    g.loss(g.linear(y, g.dim("out"), "head"), CROSS_ENTROPY)
+    return g
+
+
+def transposed(name, axis):
+    def inputs(model):
+        xs = draw_inputs(model, 2, 5)
+        xs[name] = xs[name].transpose(2, axis)
+        return xs
+    return inputs
+
+
+def grouped_lookup():
+    g = Graph()
+    d, group = g.dim("d", width=1), g.dim("group")
+    x = g.grouped(g.input("tokens", g.dim("vocab")), group, d, "embed")
+    g.loss(g.linear(x, g.dim("out"), "head"), CROSS_ENTROPY)
     return g
 
 
@@ -162,7 +369,103 @@ def traced(build_, example, widths, layout, objective):
                           objective=objective).graph, None, lambda model: {"x": example(module)[0].double()})
 
 
-VARIANTS = {**{f"delta_rule_{decay}_{beta}_{erase}": (lambda decay=decay, beta=beta, erase=erase: delta_rule(
+def feature_moves():
+    g = Graph()
+    d, half, pair = g.dim("d", base_size=6), g.dim("half", base_size=3), g.dim("pair", base_size=2)
+    x = g.input("x", d, encoding=DENSE)
+    x = g.rope(x, "fixed", d, inverse=True, frequencies=(1., .3, .025), position_scale=0.25)
+    x = g.rope(x, "buffered", d, buffer="angles")
+    x = g.rope(x, "identity", d, position_scale=0)
+    x = g.expand(x, (pair, g.dim("double", base_size=12)), "copies", new=(0,))
+    x = g.slice(x, (pair, d), "middle", select={1: (0.25, 0.75)})
+    y = g.reshape(x, (pair, d), "perm", order=(0, 2, 1, 3))
+    y = g.rope(y, "rotated", d, base=16)
+    y = g.reshape(y, (pair, d), "back", order=(0, 2, 1, 3))
+    y = g.slice(y, (d,), "second", physical_index=(2, 1))
+    first = g.slice(y, (half,), "first", select={0: (0, 0.5)}, position_index=(1, slice(None, None, 2)))
+    last = g.slice(y, (half,), "last", select={0: (0.5, 1)}, position_index=(1, [1, 3, 0]))
+    joined = g.concat([first, last], (d,), "joined")
+    z = g.concat([joined, y], (d,), "tokens", along="positions", physical_axis=-2)
+    g.loss(g.linear(g.slice(z, (d,), "pick", position_index=(1, -1)), g.dim("out"), "W"), MSE)
+    return g
+
+
+def rotary_inputs(model):
+    setattr(model, model._fixed_buffer_names["angles", 0], torch.tensor([.1, .2, .4], dtype=torch.float64))
+    return draw_inputs(model, 2, 5)
+
+
+def spatial_moves():
+    g = Graph()
+    c, taps, flat = g.dim("c", base_size=3), g.dim("taps", base_size=4), g.dim("flat", base_size=12)
+    x = g.input("x", c, encoding=DENSE)
+    image = g.reshape(x, (c,), "image")
+    image.producer.attrs.update(physical_shape=("batch", c, 5, 4), source_batch_axis=0)
+    cropped = g.spatial_transform(image, "crop", ("pad", (-1, 0, 0, -1), 0.))
+    resized = g.spatial_transform(cropped, "nearest", ("interpolate", (1.5, 2)))
+    y = g.unfold(resized, (c, taps), "patches", dict(kind="spatial", kernel_size=2, stride=2, padding=1, dilation=2))
+    y = g.reshape(y, (flat,), "packed")
+    y.producer.attrs.update(physical_identity=True)
+    y.layout = ("batch", flat, 9)
+    y = g.reshape(y, (flat,), "rows", order=(0, 2, 1))
+    g.loss(g.linear(y, g.dim("out"), "W"), MSE)
+    y = g.unfold(x, (c, taps), "windows", dict(kind="tensor", dimension=1, size=4, step=3))
+    g.loss(g.linear(y, g.dims["out"], "V"), MSE)
+    for i, config in enumerate((dict(kind="avg", kernel_size=3, padding=1, stride=2, count_include_pad=False),
+                                dict(kind="avg", kernel_size=2, stride=2, ceil_mode=True),
+                                dict(kind="avg", kernel_size=2, divisor_override=3),
+                                dict(kind="max", kernel_size=2, padding=1, dilation=2, stride=2, ceil_mode=True),
+                                dict(kind="adaptive_avg", output_size=(None, 3)),
+                                dict(kind="adaptive_max", output_size=(3, 2)))):
+        pooled = g.spatial_pool(image, f"pool{i}", config)
+        z = g.reshape(pooled, (c,), f"tokens{i}")
+        z.producer.attrs.update(physical_shape=("batch", "infer", c), source_batch_axis=0)
+        g.loss(g.linear(z, g.dims["out"], f"W{i}"), MSE)
+    return g
+
+
+def pair_moves():
+    g = Graph()
+    d, h = g.dim("d"), g.dim("h")
+    x = g.input("x", (h, d), encoding=DENSE)
+    scores = g.contract(x, x, over=d, name="scores")
+    joined = g.concat([scores, scores], scores.dims, "keys", along="positions")
+    rows = g.slice(joined, (h,), "queries", position_index=(1, slice(1, None)))
+    keys = g.slice(rows, (h,), "even", position_index=(2, slice(None, None, 2)))
+    pick = g.slice(keys, (h,), "value", position_index=(2, 0))
+    g.loss(g.linear(pick, g.dim("out"), "W"), MSE)
+    return g
+
+
+def broadcast_join():
+    g = Graph()
+    d = g.dim("d", base_size=3)
+    x = g.input("x", d, encoding=DENSE)
+    first = g.slice(x, (d,), "first", position_index=(1, slice(0, 1)))
+    y = g.concat([x, first], (g.dim("joint", base_size=6),), "broadcast")
+    g.loss(g.linear(y, g.dim("out"), "W"), MSE)
+    return g
+
+
+def grid_moves():
+    g = Graph()
+    d = g.dim("d", base_size=3)
+    x = g.input("x", d, encoding=DENSE)
+    rows = g.reshape(x, (d,), "rows")
+    rows.producer.attrs.update(physical_shape=("batch", 2, 3, d), source_batch_axis=0)
+    joined = g.concat([rows, rows], (d,), "columns", along="positions", physical_axis=2)
+    column = g.slice(joined, (d,), "column", position_index=(2, 1))
+    batches = g.concat([column, column], (d,), "batches", along="positions", physical_axis=0)
+    g.loss(g.linear(g.slice(batches, (d,), "same"), g.dim("out"), "W"), MSE)
+    return g
+
+
+VARIANTS = {"grid_moves": (grid_moves, None, drawn(6)),
+            "feature_moves": (feature_moves, None, rotary_inputs),
+            "spatial_moves": (spatial_moves, None, drawn(20)),
+            "pair_moves": (pair_moves, {}, drawn(5)),
+            "broadcast_join": (broadcast_join, None, drawn(5)),
+            **{f"delta_rule_{decay}_{beta}_{erase}": (lambda decay=decay, beta=beta, erase=erase: delta_rule(
                    decay, beta, erase), {"heads": 2, "dk": 4, "dv": 3, "hv": 6}, drawn(5))
                for decay, beta, erase in (("channel", True, True), ("head", False, True), (None, True, False),
                                           ("channel", False, False))},
@@ -171,7 +474,32 @@ VARIANTS = {**{f"delta_rule_{decay}_{beta}_{erase}": (lambda decay=decay, beta=b
             "normalized": (lambda: models.deep_transformer(stream="normalized"), {"heads": 3, "head_dim": 2}, drawn(5)),
             "loaded_tables": (loaded_tables, {}, with_tables),
             "channels": (channels, None, lambda model: {"x": torch.randn(2, 3, 5, dtype=torch.float64)}),
-            "linear_dim_lead": (dim_lead, {"group": 3, "d": 4, "out": 2}, drawn(5)),
+            "grouped_conv": grouped_conv(1),
+            "grouped_strided": grouped_conv(2),
+            "grouped_lookup": (grouped_lookup, {"group": 3}, drawn(5)),
+            "mix_targets": (mix_targets, {"n": 3, "m": 3}, drawn(5)),
+            "mix_keys": (_indexer_graph, {"heads": 3, "hd": 4}, drawn(5)),
+            "mix_permuted": (permuted_mix, {"n": 3}, transposed("v", 1)),
+            "shortconv_growing": (growing_taps, {"h": 2, "taps": 7}, drawn(5)),
+            "feature_reduce_axes": (reduced_axes, {"n": 3}, transposed("x", 3)),
+            "softmax_one": (single_key, {}, drawn(1)),
+            "softmax_all": (lambda: pair_rows(4), {}, drawn(4)),
+            "sink_empty": (empty_pool, {}, drawn(3)),
+            "sink_window": (lambda: pair_rows(5, sink=True), {}, drawn(5)),
+            "group_rows": (lambda: grouped_rows(1), {}, drawn(6)),
+            "group_columns": (lambda: grouped_rows(0), {}, lambda model: draw_inputs(model, 6, 2)),
+            "per_head": (per_head, {}, drawn(5)),
+            "head_selection": (head_selection, {}, drawn(5)),
+            "partial_group": (masked_keys, {"block": 2}, drawn(5)),
+            "depth_random": (lambda: attnres_graph(zero_init=False), {"heads": 3, "head_dim": 2}, drawn(5)),
+            "pool_slots": (pooling, {"double": 12}, drawn(5)),
+            "reductions": (reductions, {}, lambda model: {"x": torch.randn(2, 3, 3, 6, dtype=torch.float64)}),
+            "growing_mean": (growing, {}, drawn(5)),
+            "scalar_maps": (scalar_maps, {}, drawn(3)),
+            "embedding_options": (lookup, None, drawn(4)),
+            "norm_gains": (gains, {}, drawn(5)),
+            "linear_dim_lead": (dim_lead, {"group": 3, "d": 4, "out": 2},
+                                lambda model: {"x": torch.randn(2, 5, 3, 4, dtype=torch.float64)}),
             "route_bias": (lambda: route(True, 0.0), {}, biased), "route_eps": (lambda: route(False, 1e-6), {}, drawn(5)),
             "attention_window": traced(lambda width: MaskedAttention(width, "sdpa", "window"), attention_example, None,
                                        "BTF", MSE),

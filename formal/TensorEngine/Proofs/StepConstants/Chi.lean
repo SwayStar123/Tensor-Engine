@@ -4,7 +4,7 @@
    fourth moment 3 by Stein's identity, and independence), at c = 1 / (|sigma| sqrt(K + 2)). -/
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
-import Mathlib.Probability.Independence.Basic
+import Mathlib.Probability.Independence.Integration
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Stein

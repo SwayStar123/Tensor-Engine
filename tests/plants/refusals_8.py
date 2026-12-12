@@ -644,8 +644,9 @@ ROUTE = {
                                                        [("r", Mono(), Dim("e", Mono(), 4), 5)]),
     "tensor_engine.primitives.route:carried_selections": _keyed(_selections, [{"fault": "mixed"}, {"fault": "twice"}],
                                                                 DerivationError),
-    "tensor_engine.primitives.route:executed_k": guards(_executed_k, (None,), [
-        ("mono",), ("mono", {"experts": 1.25}), (None, None, 5)]),
+    "tensor_engine.defn.term:ScaledCount.resolve": guards(_executed_k, ("mono", {"experts": 1}), [
+        ("mono",), ("mono", {"experts": 1.25})]),
+    "tensor_engine.primitives.route:executed_k": guards(_executed_k, (None,), [(None, None, 5)]),
     "tensor_engine.primitives.route:refresh_routed_support": _keyed(_routed, [{"fault": "declared"}],
                                                                     DerivationError),
     "tensor_engine.primitives.route:route": guards(
@@ -896,6 +897,13 @@ def _spatial_run(transform, crop=False):
     return PRIMITIVES["spatial_transform"].run(op, [torch.ones(1, 3)], None, context())
 
 
+def _changed_transform(transform):
+    op = _spatial(("pad", (1, 1), 0.0)).producer
+    kernel = PRIMITIVES["spatial_transform"].defn(op).executes_as
+    op.attrs["transform"] = transform
+    return kernel([torch.ones(1, 3)], None, context())
+
+
 def _bias(**how):
     g = Graph()
     d, e = g.dim("d", base_size=4), g.dim("e", base_size=8)
@@ -932,11 +940,11 @@ PRIMITIVE = {
     "tensor_engine.primitives.delta_rule:DeltaRule.delta_rule": (
         *_keyed(_delta, [{"fault": f} for f in ("qk", "v", "beta", "decay", "structural", "longer")]),
         *_keyed(_delta, [{"fault": "grows"}, {"fault": "envelope"}], DerivationError)),
-    "tensor_engine.primitives.delta_rule:DeltaRule.predict": _keyed(
+    "tensor_engine.defn.rec:moments": _keyed(
         _predict, [{"beta": (0.5, -0.1)}, {"erase": False, "gate": (2.0, 0.9)}], FirstStepRefused),
     "tensor_engine.primitives.delta_rule:DeltaRule.trace": guards(_traced_scan, ("BTFF",), [("BFFF",)],
                                                                   FrontendError),
-    "tensor_engine.primitives.delta_rule:_atoms": (
+    "tensor_engine.primitives.delta_rule:gate_atoms": (
         *_keyed(_predict, [{"decay": "bottleneck", "init_law": InitLaw.UNIFORM}, {"decay": "bottleneck"}],
                 DerivationError),
         Plant(lambda: _gate_law_pass(0.0), _gate_law_pass, raises=DerivationError, core=True)),
@@ -955,10 +963,12 @@ PRIMITIVE = {
         *_keyed(_scan, [{"axis": 0}, {"axis": 2, "source": "wide"}, {"source": "long"}], DerivationError)),
     "tensor_engine.primitives.spatial_transform:SpatialTransform.spatial_transform": guards(
         _spatial, (("roll", (1,), (1,)), ("batch", 3, 2)), [(("roll", (1,), (1,)),)]),
-    "tensor_engine.primitives.spatial_transform:SpatialTransform.run": (
+    "tensor_engine.primitives.spatial_transform:SpatialTransform.defn": guards(
+        _spatial_run, (("pad", (1, 1), 0.0),), [(("twist",),)]),
+    "tensor_engine.primitives.spatial_transform:SpatialTransform.defn.<locals>.execute": (
         *guards(_spatial_run, ((("pad", (("add", -1, 0), 0), 0.0)), True), [(("pad", (("add", -5, 0), 0), 0.0),
                                                                               True)], UnsupportedMeasurementError),
-        *guards(_spatial_run, (("pad", (1, 1), 0.0),), [(("twist",),)])),
+        *guards(_changed_transform, (("pad", (1, 1), 0.0),), [(("twist",),)])),
     "tensor_engine.primitives.spatial_transform:_moved_axes": guards(_moved_axes, (("roll", (1,), (1,)), 2),
                                                                       [(("twist",), 2)]),
     "tensor_engine.primitives.bias:Bias.bias": _keyed(lambda **how: _bias(**how), [

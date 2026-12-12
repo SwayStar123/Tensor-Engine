@@ -19,7 +19,7 @@ theorem nexort_deterministic (hf : PseudoLipschitz f L p) {s : ℕ → Fin d →
     (hs : Tendsto s atTop (𝓝 c₀)) :
     CvI InvSqRate (fun n => matsLaw M n) (fun n W => P.avg f (s n) n W) (P.ketAvg f c₀) := by
   intro ε hε
-  obtain ⟨δ, hδ, hbad⟩ := local_avg_invSq P hf c₀ ε hε
+  obtain ⟨δ, hδ, hbad⟩ := local_avg_I P rateIdeal_invSqRate hf c₀ ε hε
   refine rateIdeal_invSqRate.mono_eventually (fun _ => prob_le_one) ?_ hbad
   filter_upwards [Metric.tendsto_nhds.1 hs δ hδ] with n hn
   exact measure_mono fun W hW => ⟨s n, by simpa only [dist_eq_norm] using hn, hW⟩
@@ -35,9 +35,9 @@ theorem nexort_tight_moments (hW : ∀ n, MeasurePreserving (W n) (μ n) (matsLa
     Tight μ (fun n ω => Outer.momA q (P.rows K (θ n ω) n (W n ω))) := by
   intro η hη
   obtain ⟨b, hb⟩ := hθ (η / 2) (ENNReal.half_pos hη.ne')
-  obtain ⟨t, ht⟩ := rowMoment_cube_invSq P K q (le_max_right b 0)
+  obtain ⟨t, ht⟩ := rowMoment_cube_I P rateIdeal_probRate K q (le_max_right b 0)
   refine ⟨t, ?_⟩
-  filter_upwards [hb, (rateIdeal_invSqRate.null ht).eventually
+  filter_upwards [hb, (rateIdeal_probRate.null ht).eventually
     (ge_mem_nhds (ENNReal.half_pos hη.ne'))] with n hn htn
   let A := {V : Idx M n → ℝ | ∃ c : Fin d → ℝ, ‖c‖ ≤ max b 0 ∧ t < Outer.momA q (P.rows K c n V)}
   have hsub : {ω | t < Outer.momA q (P.rows K (θ n ω) n (W n ω))} ⊆
@@ -50,15 +50,14 @@ theorem nexort_tight_moments (hW : ∀ n, MeasurePreserving (W n) (μ n) (matsLa
     ((add_le_add hn (((hW n).measure_preimage_le A).trans htn)).trans_eq (ENNReal.add_halves η)))
 
 /-- A bad readout requires a bad scalar draw or a bad Gaussian array for the entire local cube. -/
-theorem avg_cvI (hf : PseudoLipschitz f L p) {I : (ℕ → ℝ≥0∞) → Prop} (hI : RateIdeal I 2)
+theorem avg_cvI (hf : PseudoLipschitz f L p) {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s)
     (hW : ∀ n, MeasurePreserving (W n) (μ n) (matsLaw M n))
     (hθ : ∀ i, CvI I μ (fun n ω => θ n ω i) (c₀ i)) :
     CvI I μ (fun n ω => P.avg f (θ n ω) n (W n ω)) (P.ketAvg f c₀) := by
   intro ε hε
-  obtain ⟨δ, hδ, C, hC, hbad⟩ := local_avg_invSq P hf c₀ ε hε
+  obtain ⟨δ, hδ, hA⟩ := local_avg_I P hI hf c₀ ε hε
   let A := fun n => {V : Idx M n → ℝ | ∃ c : Fin d → ℝ,
     ‖c - c₀‖ < δ ∧ ε ≤ |P.avg f c n V - P.ketAvg f c₀|}
-  have hA : I (fun n => matsLaw M n (A n)) := hI.of_le_div_pow (fun _ => prob_le_one) hC hbad
   have hs := (CvI.norm_pi hI hθ) δ hδ
   refine hI.mono (fun n => ?_) (hI.add hs hA)
   have hsub : {ω | ε ≤ |P.avg f (θ n ω) n (W n ω) - P.ketAvg f c₀|} ⊆
@@ -86,7 +85,7 @@ variable {M V d K : ℕ} (P : PrimitiveProgram M V d)
     {X : ∀ n, Ω n → PrimitiveDraw M V n} {θ : ∀ n, Ω n → Fin d → ℝ}
 
 /-- Product cylinders have their original outer measure even for nonmeasurable scalar inputs. -/
-private lemma primitive_avg_cvI (hf : PseudoLipschitz f L p) {I : (ℕ → ℝ≥0∞) → Prop} (hI : RateIdeal I 2)
+private lemma primitive_avg_cvI (hf : PseudoLipschitz f L p) {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s)
     (hX : ∀ n, MeasurePreserving (X n) (μ n) (primitiveLaw M V n))
     (hθ : ∀ a, CvI I μ (fun n ω => θ n ω a) (c₀ a)) :
     CvI I μ (fun n ω => P.avg f (θ n ω) (X n ω)) (P.encoded.ketAvg f c₀) := by
@@ -137,11 +136,11 @@ theorem avg_ae_of_ae_scalars (hf : PseudoLipschitz f L p)
     ∀ᵐ ω ∂ν, Tendsto (fun n => P.avg f (θ n ω) n (W n ω)) atTop (𝓝 (P.ketAvg f c₀)) := by
   have htol (k : ℕ) : ∀ᵐ ω ∂ν, ∀ᶠ n in atTop,
       |P.avg f (θ n ω) n (W n ω) - P.ketAvg f c₀| < 1 / ((k : ℝ) + 1) := by
-    obtain ⟨δ, hδ, hbad⟩ := local_avg_invSq P hf c₀ (1 / ((k : ℝ) + 1)) (by positivity)
+    obtain ⟨δ, hδ, hbad⟩ := local_avg_I P rateIdeal_summableRate hf c₀ (1 / ((k : ℝ) + 1)) (by positivity)
     let A := fun n => {V : Idx M n → ℝ | ∃ c : Fin d → ℝ, ‖c - c₀‖ < δ ∧
       1 / ((k : ℝ) + 1) ≤ |P.avg f c n V - P.ketAvg f c₀|}
     have hav := ProgramsAS.ae_eventually_of_summable (A := A)
-      (invSq_summable (fun _ => prob_le_one) hbad) ν W
+      hbad ν W
       (fun n => (hW n).measurable) (fun n => (hW n).map_eq)
     filter_upwards [hθ, hav] with ω hlim havoid
     filter_upwards [Metric.tendsto_nhds.1 hlim δ hδ, havoid] with n hn hnot

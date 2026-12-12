@@ -11,7 +11,6 @@
    activity); y a trained gain gated by the pre-activation of another quantity is the general case. -/
 import TensorEngine.Proofs.Programs.Adam.FrzNull
 import TensorEngine.Proofs.Programs.NonSmooth.NoAtom
-import TensorEngine.Proofs.Programs.NonSmooth.Reg
 
 open MeasureTheory Finset
 

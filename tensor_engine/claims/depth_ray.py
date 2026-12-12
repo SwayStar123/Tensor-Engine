@@ -137,7 +137,7 @@ PRENORM_SGD_T_STEPS_ALPHA_ONE_RHO = Claim(
 # ---------------------------------------------------------------------------------------------------------------------
 
 _LOWER_ARGS = "act dact dl ε γ (c0 / L) η0 (η0 * L) η0 L W u v"
-_ALIGN = f"""(∀ l < L, θ * Programs.ResNet.nrm (Programs.PreNorm.netDk act dact dl ε γ (c0 / L) L W u v 0) ^ 2
+_ALIGN = """(∀ l < L, θ * Programs.ResNet.nrm (Programs.PreNorm.netDk act dact dl ε γ (c0 / L) L W u v 0) ^ 2
       ≤ (∑ i, Programs.PreNorm.netDk act dact dl ε γ (c0 / L) L W u v (L - (l + 1)) i
           * Programs.PreNorm.netDk act dact dl ε γ (c0 / L) L W u v 0 i) / n)"""
 
@@ -564,14 +564,15 @@ BACKWARD_LEAVE_ONE_OUT = Claim(
                "(`trained_limit_one_step_alpha_one`): the backward pass has O(1/L) sensitivity to one block. One input; the "
                "truncation event's probability is bounded in `trained_limit_joint_ray_alpha_one` (`event_compl_le`)."),
     terms=(),
-    lean_identity=f"""∀ (act dact dl : ℝ → ℝ) (A Bd Bl Bd2 Bl2 ε γ c0 R V : ℝ), Programs.ResNet.Bounds act dact dl A Bd Bl →
+    lean_identity=(
+        """∀ (act dact dl : ℝ → ℝ) (A Bd Bl Bd2 Bl2 ε γ c0 R V : ℝ), Programs.ResNet.Bounds act dact dl A Bd Bl →
   (∀ x y, |dact x - dact y| ≤ Bd2 * |x - y|) → (∀ x y, |dl x - dl y| ≤ Bl2 * |x - y|) → 0 < ε → 0 ≤ c0 → 0 ≤ R →
   ∃ C : ℝ, 0 ≤ C ∧ ∀ (L n : ℕ), 0 < L → 0 < n → ∀ (u v : Fin n → ℝ), Programs.ResNet.nrm v ≤ V →
     ∀ (S : Finset ℕ) (m : ℕ), m ∉ S → ∀ k ≤ L,
       ∫ Ws : Programs.Idx L n → ℝ, Programs.Stab.ms (fun i =>
           Programs.PreNorm.netDk act dact dl ε γ (c0 / L) L (DepthRay.tW R S Ws) u v k i
           - Programs.PreNorm.netDk act dact dl ε γ (c0 / L) L (DepthRay.tW R (insert m S) Ws) u v k i)
-        ∂Programs.matsLaw L n ≤ (C / L) ^ 2""",
+        ∂Programs.matsLaw L n ≤ (C / L) ^ 2"""),
 )
 
 _ONE_STEP_E = "{Ws : Programs.Idx L n → ℝ | ∀ k, Programs.Stab.OpNormLe (fun i j => DepthRay.wOf Ws k i j / Real.sqrt n) R}"

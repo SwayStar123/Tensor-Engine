@@ -10,12 +10,15 @@
 import TensorEngine.Proofs.Programs.Training.ExpTail
 import TensorEngine.Proofs.Programs.Training.FlatEdge
 import TensorEngine.Proofs.TrainingNoAtom.HLimit
+import TensorEngine.Proofs.Rates.Gaussian
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 
 noncomputable section
 
 namespace TensorEngine.Programs.Training
+
+open GenX.NonSmooth
 
 variable {d : ℕ}
 
@@ -60,17 +63,7 @@ theorem thetaStarA_zero {φ φ' : ℝ → ℝ} {Lφ : ℝ} (hφ : ∀ x y, |φ x
   rw [thetaStarA, progStar_eq _ _ (fRowA_congr φ φ' η ε β₁ β₂ B ξs)]
   simp only [Nat.zero_mod, fRowA, Nat.zero_div, rsA]
   congr 1
-  have hrow : ∀ j, LPS (k := d + 1) 0 (fun _ r => Fin.init r j) (fun _ => 0) := fun j =>
-    LPS.of_row (measurable_pi_apply _) zero_le_one 1 fun r => by
-      rw [pow_one, one_mul]
-      exact (show |r j.castSucc| ≤ ‖r‖ by simpa [Real.norm_eq_abs] using norm_le_pi_norm r j.castSucc).trans
-        (le_one_add_norm r)
-  obtain ⟨_, _, hm, C, hC, q, hb⟩ := (LPS.of_row (T := 0) (θ0 := fun _ => 0) measurable_vrow zero_le_one 1
-    fun r => by rw [pow_one, one_mul]; exact (abs_vrow_le r).trans (le_one_add_norm r)).mul
-      ((LPS.hu hrow (ξs 0)).comp hφ)
-  have h0 : pd 0 (fun _ => (0 : ℝ)) (fun _ => 0) ≤ 1 := by rw [pd_self]; exact zero_le_one
-  exact integral_vrow_mul (fun u => φ (hu u (ξs 0)))
-    ((memLp_of_pow_bound (hm fun _ => 0).aestronglyMeasurable hC q fun r => (hb _ r h0).1).integrable one_le_two)
+  exact integral_out_row hφ (ξs 0)
 
 /-- **Feature movement of the executed Adam run** (horizon `H`, a rule for φ'): for steps `a ≤ t`, the mean square of
     `φ(h^t(x)) − φ(h^a(x))` over the width converges to its row-program limit at `thetaStarA`. -/
@@ -78,8 +71,8 @@ theorem adamT_featureMove_limit_of_rule_le {φ φ' : ℝ → ℝ} {dloss : ℕ �
     (hφ : ∀ x y, |φ x - φ y| ≤ Lφ * |x - y|) (hℓ : ∀ b, Continuous (dloss b)) {η ε β₁ β₂ : ℝ}
     (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ ≤ 1) (hβ₂ : 0 ≤ β₂) (hβ₂' : β₂ < 1) (hε : 0 < ε) {B : ℕ} (ξs : ℕ → Fin d → ℝ)
     (H : ℕ) (P : ((ℕ → ℝ) → (Fin (d + 1) → ℝ) → ℝ) → Prop)
-    (hrule : ∀ T F, LPS T F (thetaStarA φ φ' dloss η ε β₁ β₂ B ξs) → P F →
-      LPS T (fun θ r => φ' (F θ r)) (thetaStarA φ φ' dloss η ε β₁ β₂ B ξs))
+    (hrule : ∀ T F, LocReg (Θ := ParT T) F (thetaStarA φ φ' dloss η ε β₁ β₂ B ξs) → P F →
+      LocReg (Θ := ParT T) (fun θ r => φ' (F θ r)) (thetaStarA φ φ' dloss η ε β₁ β₂ B ξs))
     (hP : ∀ s b, b < B → (s + 1) * B ≤ H → P (fun θ r => hu (rsA φ φ' η ε β₁ β₂ B ξs s θ r).u (ξs b)))
     {a t : ℕ} (ha : a ≤ t) (x : Fin d → ℝ) (ht : t * B ≤ H) :
     CvP (fun n => Limits.weightLaw n (d + 1))
@@ -89,13 +82,13 @@ theorem adamT_featureMove_limit_of_rule_le {φ φ' : ℝ → ℝ} {dloss : ℕ �
         - φ (hu (rsA φ φ' η ε β₁ β₂ B ξs a (thetaStarA φ φ' dloss η ε β₁ β₂ B ξs) r).u x)) ^ 2
         ∂(stdPi (d + 1))) := by
   set θs := thetaStarA φ φ' dloss η ε β₁ β₂ B ξs
-  have hchi := (TrainNoAtom.adamT_limit_of_rule_le hφ hℓ hβ₁ hβ₁' hβ₂ hβ₂' hε ξs H P hrule hP).1
-  have hrows := TrainNoAtom.rsA_LPS_le hφ hβ₁ hβ₁' hβ₂ hβ₂' hε B ξs (t * B) θs P (hrule _)
+  have hchi := (adamT_limit_of_rule_le hφ hℓ hβ₁ hβ₁' hβ₂ hβ₂' hε ξs H P hrule hP).1
+  have hrows := rsA_reg_le hφ hβ₁ hβ₁' hβ₂ hβ₂' hε B ξs (t * B) θs P (hrule _)
     (fun s b hb hs => hP s b hb (hs.trans ht))
-  have h1 := (LPS.hu (fun j => ((hrows t le_rfl).1 j).1) x).comp hφ
-  have h0 := (LPS.hu (fun j => ((hrows a (Nat.mul_le_mul_right B ha)).1 j).1) x).comp hφ
-  have hL := lln_LPS (((h1.sub h0).mul (h1.sub h0)).congr fun θ r => (sq _).symm)
-    (θ := fun n E => chiHatA φ φ' dloss η ε β₁ β₂ B ξs E) (fun s hs => hchi s (hs.le.trans ht))
+  have h1 := (reg_hu (fun j => ((hrows t le_rfl).1 j).1) x).comp hφ
+  have h0 := (reg_hu (fun j => ((hrows a (Nat.mul_le_mul_right B ha)).1 j).1) x).comp hφ
+  have hL := lln_param_reg (h1.sub h0).sq
+    (θ := fun n E => chiHatA φ φ' dloss η ε β₁ β₂ B ξs E) (ParT.tendsto fun s hs => hchi s (hs.le.trans ht))
   refine CvP.congr (fun n E => ?_) hL
   rw [Ops.meanSquare_eq]
   congr 1
@@ -135,7 +128,7 @@ private lemma feature_diff_le_of_lip {φ φ' : ℝ → ℝ} {Lφ η ε β₁ β�
     ∃ C, ∀ r, |φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) a θ r).u x)
       - φ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) b θ r).u x)| ≤ C := by
   set D := fun s => η * (∑ j, |x j * (1 / Real.sqrt d)|) * ∑ q ∈ range s, adamC β₁ β₂ (q + 1)
-  refine ⟨Lφ * (D a + D b), fun r => (hlip _ _).trans (mul_le_mul_of_nonneg_left ?_ (lip_nonneg hlip))⟩
+  refine ⟨Lφ * (D a + D b), fun r => (hlip _ _).trans (mul_le_mul_of_nonneg_left ?_ (Rates.lip_nonneg hlip))⟩
   refine (abs_sub_le _ (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) 0 θ r).u x) _).trans ?_
   rw [abs_sub_comm (hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) 0 θ r).u x)]
   exact add_le_add (rsA_one_drift φ φ' x hβ₁ hβ₁' hβ₂ hβ₂' hβ₁₂ hε hη a θ r).1
@@ -250,8 +243,8 @@ theorem adam_feature_moves_of_rule {φ φ' : ℝ → ℝ} {dloss : ℕ → ℝ �
     (hφ : TailAct φ φ') (hlip : ∀ a b, |φ a - φ b| ≤ Lφ * |a - b|) (hφ' : Measurable φ')
     (hℓ : ∀ b, Continuous (dloss b)) (hx : x ≠ 0) (hη : 0 < η) (hε : 0 < ε) (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1)
     (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (t : ℕ) (P : ((ℕ → ℝ) → (Fin (d + 1) → ℝ) → ℝ) → Prop)
-    (hrule : ∀ T F, LPS T F (thetaStarA φ φ' dloss η ε β₁ β₂ 1 fun _ => x) → P F →
-      LPS T (fun θ r => φ' (F θ r)) (thetaStarA φ φ' dloss η ε β₁ β₂ 1 fun _ => x))
+    (hrule : ∀ T F, LocReg (Θ := ParT T) F (thetaStarA φ φ' dloss η ε β₁ β₂ 1 fun _ => x) → P F →
+      LocReg (Θ := ParT T) (fun θ r => φ' (F θ r)) (thetaStarA φ φ' dloss η ε β₁ β₂ 1 fun _ => x))
     (hP : ∀ s ≤ t, P (fun θ r => hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) s θ r).u x)) :
     (∃ c ≥ 0, CvP (fun n => Limits.weightLaw n (d + 1))
       (fun n E => Ops.meanSquare n (fun i =>
@@ -297,8 +290,8 @@ theorem adam_feature_moves_pos_of_rule {φ φ' : ℝ → ℝ} {dloss : ℕ → �
     (hφ : TailAct φ φ') (hlip : ∀ a b, |φ a - φ b| ≤ Lφ * |a - b|) (hφ' : Measurable φ')
     (hℓ : ∀ b, Continuous (dloss b)) (h0 : dloss 0 0 ≠ 0) (hx : x ≠ 0) (hη : 0 < η) (hε : 0 < ε) (hβ₁ : 0 ≤ β₁)
     (hβ₁' : β₁ < 1) (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (t : ℕ) (P : ((ℕ → ℝ) → (Fin (d + 1) → ℝ) → ℝ) → Prop)
-    (hrule : ∀ T F, LPS T F (thetaStarA φ φ' dloss η ε β₁ β₂ 1 fun _ => x) → P F →
-      LPS T (fun θ r => φ' (F θ r)) (thetaStarA φ φ' dloss η ε β₁ β₂ 1 fun _ => x))
+    (hrule : ∀ T F, LocReg (Θ := ParT T) F (thetaStarA φ φ' dloss η ε β₁ β₂ 1 fun _ => x) → P F →
+      LocReg (Θ := ParT T) (fun θ r => φ' (F θ r)) (thetaStarA φ φ' dloss η ε β₁ β₂ 1 fun _ => x))
     (hP : ∀ s ≤ t, P (fun θ r => hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) s θ r).u x)) :
     (∃ c > 0, CvP (fun n => Limits.weightLaw n (d + 1))
       (fun n E => Ops.meanSquare n (fun i =>
@@ -321,8 +314,8 @@ theorem adam_feature_moves_of_rule_slow {φ φ' : ℝ → ℝ} {dloss : ℕ → 
     (hφ : SlowTail φ φ') (hlip : ∀ a b, |φ a - φ b| ≤ Lφ * |a - b|) (hφ' : Measurable φ')
     (hℓ : ∀ b, Continuous (dloss b)) (hx : x ≠ 0) (hη : 0 < η) (hε : 0 < ε) (hβ₁ : 0 ≤ β₁) (hβ₁' : β₁ < 1)
     (hβ₂ : 0 ≤ β₂) (hβ₂' : β₂ < 1) (t : ℕ) (P : ((ℕ → ℝ) → (Fin (d + 1) → ℝ) → ℝ) → Prop)
-    (hrule : ∀ T F, LPS T F (thetaStarA φ φ' dloss η ε β₁ β₂ 1 fun _ => x) → P F →
-      LPS T (fun θ r => φ' (F θ r)) (thetaStarA φ φ' dloss η ε β₁ β₂ 1 fun _ => x))
+    (hrule : ∀ T F, LocReg (Θ := ParT T) F (thetaStarA φ φ' dloss η ε β₁ β₂ 1 fun _ => x) → P F →
+      LocReg (Θ := ParT T) (fun θ r => φ' (F θ r)) (thetaStarA φ φ' dloss η ε β₁ β₂ 1 fun _ => x))
     (hP : ∀ s ≤ t, P (fun θ r => hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) s θ r).u x)) :
     ∃ c ≥ 0, CvP (fun n => Limits.weightLaw n (d + 1))
       (fun n E => Ops.meanSquare n (fun i =>
@@ -346,8 +339,8 @@ theorem adam_feature_moves_of_rule_exp {φ φ' : ℝ → ℝ} {dloss : ℕ → �
     (hφ : SlowTail φ φ') (he : ExpTail φ' ν) (hν : ν ≠ 0) (hlip : ∀ a b, |φ a - φ b| ≤ Lφ * |a - b|)
     (hφ' : Measurable φ') (hℓ : ∀ b, Continuous (dloss b)) (hx : x ≠ 0) (hη : 0 < η) (hε : 0 < ε) (hβ₁ : 0 ≤ β₁)
     (hβ₁' : β₁ < 1) (hβ₂ : 0 ≤ β₂) (hβ₂' : β₂ < 1) (t : ℕ) (P : ((ℕ → ℝ) → (Fin (d + 1) → ℝ) → ℝ) → Prop)
-    (hrule : ∀ T F, LPS T F (thetaStarA φ φ' dloss η ε β₁ β₂ 1 fun _ => x) → P F →
-      LPS T (fun θ r => φ' (F θ r)) (thetaStarA φ φ' dloss η ε β₁ β₂ 1 fun _ => x))
+    (hrule : ∀ T F, LocReg (Θ := ParT T) F (thetaStarA φ φ' dloss η ε β₁ β₂ 1 fun _ => x) → P F →
+      LocReg (Θ := ParT T) (fun θ r => φ' (F θ r)) (thetaStarA φ φ' dloss η ε β₁ β₂ 1 fun _ => x))
     (hP : ∀ s ≤ t, P (fun θ r => hu (rsA φ φ' η ε β₁ β₂ 1 (fun _ => x) s θ r).u x)) :
     (∃ c ≥ 0, CvP (fun n => Limits.weightLaw n (d + 1))
       (fun n E => Ops.meanSquare n (fun i =>

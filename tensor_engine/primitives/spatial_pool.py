@@ -2,12 +2,13 @@
 from ..objectives import CROSS_ENTROPY
 import math
 
+from ..defn import movement, term
 from .. import provenance, rulelang
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..lipschitz import OpBound, const, feature_axes, least, no_rule, scaled
-from ..physical_layout import PhysicalLayout, factors, fixed_extent
+from ..physical_layout import PhysicalLayout, factors
 from ..index_maps import IndexMap, Map
-from .base import first_order, Dependence, Primitive, Sums, passes, rescaled, same_axes
+from .base import first_order, Dependence, Primitive, Sums, passes, rescaled
 from .position_reduce import fixed_reduction_dims, reduction_shape
 
 
@@ -79,8 +80,8 @@ def _max_pool_winners(value, physical, shape, config, adaptive):
     def gathered(c):
         return physical(c.expand(shape)).flatten(2).unsqueeze(2).expand(-1, -1, indices.shape[2], -1).gather(-1, indices)
     candidates = Series(floor=value.floor and value.floor.mapped(gathered, [shape]))     # its incomplete orders decide nothing
-    for e, term in value.items():
-        candidates.add_term(e, gathered(term.coef), {})
+    for e, item in value.items():
+        candidates.add_term(e, gathered(item.coef), {})
     if any(not bool(torch.isfinite(t.coef[valid]).all()) for t in candidates.terms.values()):
         raise LimitRefusal("max pooling over a non-finite entry has no limit selection")
     chosen, ties = topk_mask(candidates, 1, -1, indices.shape, valid)
@@ -116,6 +117,18 @@ def _windows(op, shape, out_shape):
                  for i in range(2))
 
 
+def _may_be_empty(op):
+    """A dilated maximum can jump from left padding straight into right padding."""
+    config = op.attrs["spatial_pool"]
+    if config["kind"] != "max":
+        return False
+    pads = _pair(config.get("padding", 0))
+    steps = _pair(config.get("dilation", 1))
+    # Windows start before the end. From a negative start the first nonnegative tap lies in [0, dilation).
+    return any(p and d > 1 and (type(n) is not int or n < d)
+               for n, p, d in zip(op.attrs["input_shape"][2:], pads, steps))
+
+
 def covers(config, sizes) -> bool:
     """Whether every input position lies in some window at every shape (``sizes``: the spatial extents): adaptive
     windows tile the input; fixed ones of contiguous taps leave no gap where the stride is at most the kernel, and reach
@@ -129,6 +142,53 @@ def covers(config, sizes) -> bool:
     ceil = bool(config.get("ceil_mode", False))
     return all((d == 1 or k == 1) and s <= k and (ceil or (n + 2 * p - k if type(n) is int else s - 1) % s <= p)
                for n, k, s, p, d in zip(sizes, kernel, stride, padding, dilation))
+
+
+def _adaptive(x, axis, size, maximum):
+    """The bin [floor(i*n/m), ceil((i+1)*n/m)) along one spatial axis."""
+    src = x.labels[axis]
+    if size is None:
+        return x
+    dst = term.Label(f"bin{axis}", term.POSITION, extent=size)
+    n = ("size", src)
+    mask = term.pred(("and", ("<", ("mul", dst, n), ("mul", ("add", src, 1), size)),
+                      ("<", ("mul", src, size), ("mul", ("add", dst, 1), n))))
+    labels = (*x.labels[:axis], dst, *x.labels[axis + 1:])
+    fill = term.Const((), -math.inf if maximum else 0.)
+    values = term.Co((*labels, src), "where", (mask, x, fill))
+    if maximum:
+        return term.red("max", (src,), values, first=mask)
+    return term.co("div", term.red("sum", (src,), values), term.red("sum", (src,), mask))
+
+
+def _fixed(x, config, maximum):
+    kernel = _pair(config["kernel_size"])
+    stride = _pair(config.get("stride") or kernel)
+    padding = _pair(config.get("padding", 0))
+    dilation = _pair(config.get("dilation", 1))
+    value, divisor = x, term.Const((), 1.)
+    taps = []
+    for i, (src, k, s, p, d) in enumerate(zip(x.labels[2:], kernel, stride, padding, dilation)):
+        extent = ("pool", src, k, s, p, d, bool(config.get("ceil_mode")))
+        window = term.Label(f"window{i}", term.POSITION, extent=extent)
+        tap = term.Label(f"tap{i}", term.FEATURE, extent=k)
+        taps.append(tap)
+        hi = p
+        if config.get("ceil_mode"):
+            hi = ("add", ("mul", s, extent), d * (k - 1) + 1 - s - p, ("mul", -1, src))
+        ix = term.Aff(src, window, tap, lo=p, hi=hi, stride=s, dilation=d, kernel=k, fill=-math.inf if maximum else 0.)
+        labels = tuple(window if lab == src else lab for lab in value.labels)
+        value = term.move((*labels, tap), ix, value)
+        if maximum or config.get("divisor_override") is None:
+            pad = p if not maximum and config.get("count_include_pad", True) else 0
+            offset = ("add", ("mul", window, s), ("mul", tap, d), -p)
+            mask = term.pred(("and", ("<=", -pad, offset), ("<", offset, ("add", ("size", src), pad))))
+            divisor = term.co("mul", divisor, mask if maximum else term.red("sum", (tap,), mask))
+    if maximum:
+        return term.red("max", tuple(taps), value, first=divisor)
+    if config.get("divisor_override") is not None:
+        divisor = term.Const((), config["divisor_override"])
+    return term.co("div", term.red("sum", tuple(taps), value), divisor)
 
 
 class SpatialPool(Primitive):
@@ -148,10 +208,7 @@ class SpatialPool(Primitive):
         # backward reaches only each window's argmax, so only an average's windows cover
         config = op.attrs["spatial_pool"]
         covered = "max" not in config["kind"] and covers(config, op.attrs["input_shape"][2:])
-        return IndexMap((Map(("window", covered), "top"),), None)
-
-    def axis_links(self, op):
-        return same_axes(op, [0])
+        return IndexMap((Map(("window", covered), "top", unsure=_may_be_empty(op)),), None)
 
     def carried(self, op):
         return op.inputs                    # per channel
@@ -166,27 +223,12 @@ class SpatialPool(Primitive):
         return rescaled(op, {0: 1})        # an average or a max: positively homogeneous of degree one
 
     def forward_zero(self, op, z, pz):
-        return z[0]
-
-    def backward_zero(self, op, z, pz):
-        return [False], None
+        return z[0] and not _may_be_empty(op)
 
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d)
 
     sums = Sums.NONE  # a max, or an average over a fixed window of fixed spatial dims: no scaling axis
-
-    def output_layout(self, op):
-        shape, config = op.attrs["input_shape"], op.attrs["spatial_pool"]
-        if config["kind"].startswith("adaptive"):
-            sizes = tuple(old if new is None else new for old, new in zip(shape[2:], _pair(config["output_size"])))
-        else:
-            kernel = _pair(config["kernel_size"])
-            stride = _pair(config.get("stride") or config["kernel_size"])
-            padding, dilation = _pair(config.get("padding", 0)), _pair(config.get("dilation", 1))
-            sizes = tuple(fixed_extent(("pool", shape[i + 2], kernel[i], stride[i], padding[i], dilation[i],
-                                        bool(config.get("ceil_mode", False)))) for i in range(2))
-        return (*shape[:2], *sizes)
 
     @staticmethod
     def spatial_pool(graph, x, name, config, input_shape=None, input_sizes=None):
@@ -208,9 +250,6 @@ class SpatialPool(Primitive):
     def dead_entries(self, op):
         return "max" in op.attrs["spatial_pool"]["kind"]       # an entry below its window's maximum passes none
 
-    def keeps_entries(self, op):
-        return False
-
     def dependence(self, op):
         return Dependence()     # its moments are not predicted (`predict` raises); a mean over a fixed window
 
@@ -230,6 +269,8 @@ class SpatialPool(Primitive):
         return True                    # checks its channel axis
 
     def lipschitz(self, op, xs, weight, ctx):
+        if _may_be_empty(op):
+            return no_rule(op, "max pooling may return -inf on an all-padding window")
         if feature_axes(op.inputs[0]) != (1 - len(op.attrs["input_shape"]),):
             return no_rule(op, "no bound derived: no layout places its input's channels on the axis it pools")
         config, x = op.attrs["spatial_pool"], xs[0]
@@ -246,14 +287,31 @@ class SpatialPool(Primitive):
         return scaled(x, window / override if override else 1.0)
 
     def constants(self, op, step):
-        # an exact zero where every entry of the window is (not a gather: `Reshape.constants`)
+        # An empty maximum is -inf, not a window of zeros.
         from .dependence import einsum, zero_unless
         a, b = _windows(op, step.shapes[0], step.out_shape)
-        return zero_unless(einsum("...ij,pi,qj->...pq", step.nonzero(0), a, b), step.out_shape)
+        result = zero_unless(einsum("...ij,pi,qj->...pq", step.nonzero(0), a, b), step.out_shape)
+        if op.attrs["spatial_pool"]["kind"] == "max":
+            present = a.any(1)[:, None] & b.any(1)[None, :]
+            return result.masked_fill(~present, -math.inf)
+        return result
 
-    def run(self, op, xs, w, ctx):
-        config = dict(op.attrs["spatial_pool"])
-        return _pool(config.pop("kind"), xs[0], config)
+    def defn(self, op):
+        def execute(xs, w, ctx):
+            config = dict(op.attrs["spatial_pool"])
+            return _pool(config.pop("kind"), xs[0], config)
+
+        config = op.attrs["spatial_pool"]
+        maximum = "max" in config["kind"]
+        out = term.Input(movement.axes(op.attrs["input_shape"]), 0)
+        if config["kind"].startswith("adaptive"):
+            # Reduce the innermost axis first so ties choose the first row, then the first column.
+            bins = tuple(enumerate(_pair(config["output_size"]), 2))
+            for i, size in reversed(bins) if maximum else bins:
+                out = _adaptive(out, i, size, maximum)
+        else:
+            out = _fixed(out, config, maximum)
+        return term.Defn(out, execute)
 
     def predict(self, op, xs, ctx):
         raise FirstStepRefused(f"{op.output.name}: spatial pooling moment statistics are not implemented")

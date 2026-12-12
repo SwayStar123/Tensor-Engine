@@ -3,6 +3,29 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-12 — In the staircase class the box's peak is read by the run's upper readers, not by its coefficients
+
+Break-it of time-calculus stage 1b (drop #670's box inside `core.time_class`). Model C (u -> M -> RMSNorm -> V ->
+frozen w, hand scales) under Adam is in the class; the box-free aligned run reads M's step-2 gradient 1, the boxed one
+n^1/2, measured n^0.417 ± 0.049 (8 seeds, widths 2^6..2^11, shipped `EngineOptimizer`). Dropping the box removes the
+range rows' PEAK gradient and second moment and changes `gradient_rests` and `Orders.first`; mu and eps are
+unchanged. So the box stays and only `BOX_CORNER_PEAK` leaves the coefficients (`onset.interval_params`). Its
+lower edge's premises do not: on `h - h + n^-1/2 Z u` into a norm under Adam (in the class) Z's eps is sized at the
+read n^-1 that `NORMALISER_INIT_ROWS`' failing row premise puts at n^-1/2 (review).
+`INIT_KINK_DENSITY` (an under-read change, either direction) and `EPS_DAMPED_ONSET`'s attainment sources (earliest
+layer, placed reads, seeds, structure) are not transient and stay; its upper-mark source is already empty in the class.
+The collapse is about the engine's arithmetic: B1 C4's Adam beta2 < beta1^2 over-step is accepted and unstated (todo).
+## 2026-12-12 — Blind wave P470's losses: one double count, one unlinked permute, and false gradient certificates
+
+Routed ε: the static gradient's sqrt(k/E) was cancelled by reading the schedule's noise at the member's own batch
+(#519). P180's referees (E^0) answered E -> infinity at a fixed batch, under one token per expert and step; P470's
+(E^-1/2) the dense regime its grid is in: both right. In the replica goldens 208 coefficient rows move, all experts
+powers of DeepSeek-V4.1's and Kimi K3's routed and router parameters (their stated lists were stale besides); the demos'
+Llama does not. GQA's ε was wrong at cd51f3cb64's parent and right at it (the case derived at both). The LoRA A rows' ε
+moved with the adapter lr (bisected to #484). Mamba-2's B/C sum over heads was read coherent because an einsum's permute
+could not tell its axes apart: it needs which axis is which, never how long (6f4ec5b8d). Checking certified reads
+against executed gradients then found some with an exactly zero gradient on master (todo, P470).
+
 ## 2026-12-12 — an asserted duration exponent speaks of the gain the step transmits
 
 `TrainingScale.duration_exponent` fixes the tokens power of lr · gain / Δ. The engine used the filter's raw gain

@@ -43,7 +43,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     its ~10 re-proofs (stage F); every new architecture or optimizer limit is a `Net` instance. Done: B1, G3
     (Transformer), the Transformer on the generated net, X1 (limit theorems under `RegPW` + `NoAtom`). Open: G1
     (transport, on `cl-lc-g1`, held until a caller), G2, the four Adam copies through AdamNet (stage B, with the
-    relu' `NoAtom` witnesses).
+    relu' `NoAtom` witnesses). Then split `RowCalc.PrevSites` and `NoAtom` (gradient sites at t < T) to drop r = T
+    from AdamBatch's `KinkFree` / `NullTop`.
     - Consolidate the `BorelFeedback.StagePolicy.Invariant` and `Programs.Measurable.PrefixInvariant` inductions, deriving
       `netsor_measurable_master_rate` and `netsor_measurable_gram_rank_stability` as its corollaries.
     - Derive `Programs.NoRank.close_of_momBdd` and `Programs.Degenerate` frozen transfer from the RankFree prefix driver
@@ -70,9 +71,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   for the decided reads (2026-12-11: share off contractions and in lower-bound rows, parameter-side init coherence and
   update attained are the core's, 9 of 355 strict; 2026-12-12: floor bound and norm's saturate are the core's
   (over-stated reads, per-op floor premises), still 9; later: the nondegenerate desideratum at exact scales and attend's
-  prune over unknowns; next: init coherence on `Core/Dependence.lean` (177), a nondegenerate read without an exact
-  scale (llama's silu: the engine's lowered forward terms), a partial input's attained change (`mul`'s `Ashared`), the premise bugs E1/E2 holding mlp's
-  sigmas, a contraction's share in an upper-bound row; cert-chains: decided premises, frozen reads and pins);
+  prune over unknowns; the rule model's prune is the engine's; route's and feature reduction's upper-only readings rest
+  on no premise; next: init coherence on `Core/Dependence.lean` (178), a partial input's attained change (`mul`'s
+  `Ashared`), a contraction's share in an upper-bound row; cert-chains: decided premises, frozen reads and pins);
   update attained's witnesses (`bound_types.typed_run`) and per-input claim reading are not yet in the core; a flat row reading
   the core's rank cap requires no rank premise in `Rests`, polar Muon states none and a declared cap states no
   `CAPPED_RANK_GRADIENT`: state and require them before such rows count as certified; chained certificates
@@ -81,11 +82,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   call). → `research/derivation_certificates.md`
 - **R3 The complete Tensor Programs Master Theorems in Lean (task 136), queued after O6's credit order.** Contract and done items: `formalization.md`
   "Master Theorem coverage". State 2026-12-12 (lead notes: side-session `R3-lead-136-HANDOVER.md`): every open item is
-  proved on paper and refereed (P445–P454); G10, G5b, G9's β*, and G5's square
+  proved on paper and refereed (P445–P454); G10, G5b, G9 (β* and Borel rates), and G5's square
   forms (Borel feedback, rank-free) are in Lean. In progress:
   - G5 `cl-136-g5-vardim` (P446 §§2–4, P449 T6/T7; 149 sorry): one Scales-parameterised definition set with the square
-    library as its unit instance, one uniform prefix induction. G9 `cl-136-g9-borel` (P453; ~70 sorry).
-  - Each needs the parametric master (R10 limit calculus) to absorb its stage induction before or at merge.
+    library as its unit instance, one uniform prefix induction.
+  - G5 needs the parametric master (R10 limit calculus) to absorb its stage induction before or at merge.
   → `cloud_leads/136.md`
 - **R4 Release readiness (task 135).** Open: the export's 474 blockers (`python tools/release_tree.py <empty dir>`): shipped
   references to todo, done and `docs/research/`, process mentions (pro answers, gpt-*-pro, CTO, `cl-` branches) in
@@ -242,13 +243,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     user's fused SDPA backward leaves a ~u residue).
     Open: phase 3, an op-local probe for the symbolic readers (`backward_zero`, `gradient_support`,
     `forward_zero`, `constants`, `changes`).
-    Primitive calculus (`origin/pro-answers:results/research/primitive_calculus/RESULT.md`): stage 1's six kinds
-    (act, attend, delta_rule, linear, norm, route) define a term (`Primitive.defn`, `tensor_engine/defn/`) that gives
-    `run`, the read hooks (`Core/Term.lean`) and the forward sums. Open: the other 38 kinds; `base_counts` and the
-    `sum_rule` lengths from the term (its names are checked, `tests/test_defn_reads.py`); an uncovered-window mode
-    (a strided conv reads top, its locality undetermined); a `Rec` along a label spanning several axes reads `pfx`
-    as identity (none today: delta_rule's runs along one); the soundness oracle probes no `key_consumed`, `passes`
-    or `axis_links` and skips `tests/defn_corpus.py`, the unproved term rules' only execution check.
+    Primitive calculus: derive the remaining accumulation and finite-count laws, grouped and spatial reads,
+    movement and selection zeros, moment laws, limit programs and symmetry actions. Add an uncovered-window
+    mode and cover multi-axis recurrences. Extend the soundness oracle to key consumption, axis passing,
+    axis links and the definition corpus.
   - **O14 Stream fixed points without caps.** `MAX_STREAM_ITERATIONS` raised 20 → 200; a free-pass budget fitted to
     DeepSeek; the V4 Adam derivation is ~45 CPU-min (built sweeps 1,475 s of it). Parametric policy iteration for
     monotone max-min-plus systems on the certified atlas terminates exactly.
@@ -262,8 +260,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     with a Parseval tail) and E Σ√w (binomial series) are enclosures under `softmax_moments`' float bound, refused
     where wider than their tolerance: E Σ√w at n = 2 for score RMS ≥ 1, n = 4 for RMS ≥ 2, n ≤ 16 for RMS ≥ 3 (the
     series' tail at a peaked row decays like degree^-1/2; a moment-problem sandwich on the exact moments of w is the
-    way past), ρ near 1 at RMS ≥ 2. Refused until derived (astra prompts): pool's shared-Gram stream at logit RMS > 0
-    (P471), Sinkhorn's first step (P472), `depth_read.key_share` past orthogonal keys (P473). Open: score RMS > 48
+    way past), ρ near 1 at RMS ≥ 2. Refused until certified (refereed answers exact, their bounds not usable):
+    pool's shared-Gram stream at logit RMS > 0 (P471's reduction; certificate P475), Sinkhorn's first step (P472's σ²
+    coefficients; a remainder uniform in the iterations, P474). Open: score RMS > 48
     (refused); top-k `Visibility.mask` → hypergeometric weights. `offset`'s E|x + c| off a Gaussian law is a triangle / Jensen enclosure read at its
     midpoint within `ENCLOSURE_TOLERANCE`, refused wider (tanh + 0.05, shifted sigmoid sums).
     (b) `DRAWN_STEP` (one seeded gradient and its SVD for Muon, polar, Shampoo, SOAP, row / column steps, sign
@@ -687,6 +686,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     hand-scaled norm inputs. `solve._corners` enumerates 2^#free corners where the sign split needs 2^#mixed (F8).
   - Labels: `INIT_KINK_DENSITY` narrowed to singular laws, regime (a) / (b), `FALLING_STEP`'s C_m per filter pair;
     fuzz 34's first-block zero.
+  - Staircase class (stage 1b): `BOX_CORNER_PEAK` reaches no coefficient (`onset.interval_params`), resting on
+    `staircase_feedback`'s `hN` (Verification, onset recurrence in the core).
+    DeepSeek-V4.1 is outside the class (H2: 10 eps unsized, e.g. `wgate_c`, `c_norm`, `enc_collapse.fn`): size them.
+    The class reads the engine's arithmetic only: Adam at beta2 < beta1^2 (accepted by `check_betas`, e.g. (0.9, 0.5))
+    over-steps by n^0.35 for ~ln n steps (transient_irrelevance B1 C4), unstated: refuse or state it.
   Next (P450
   §2, §5, refining P448 §8.4 / §8.5): (4) K_S, the set of good steps, in place of "aligned from step 2": the structural-zero pass on each
   sum's support per step and region. Width / position / batch mean sums under sign / Lion / Adam: k_S ≥ 3, never 2;
@@ -831,19 +835,27 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   shared source at a fixed count and add the Stein tilt σ²(1 − S2 − 6 S3 + 6 Q) / r. Tied keys of repeated ids (vocab
   4, T = 32, 6 seeds): ms 0.378 against 0.402 predicted (band 0.019; RMS 3% above); the row law reads the scores'
   rho. → findings 2026-12-11 "Unit scaling divided the delta rule's gates".
-- **Blind wave P470 (2026-12-11, e602eaabb): engine-loses classes left open.** Evidence: `results/blind/P470_summary.md`,
-  `P470_scoreboard.md`, `P470_<case>_verdicts.md` (backed up with the pro answers).
-  - ε at the coherent sum where the init gradient is a CLT sum: Mamba-2 `in_bc`, `conv_bc` (L^-1 vs n^-1/2 L^-1;
-    taps n^-1 L^-1), GQA `wk` / `wv` shared by r heads (r vs r^1/2). Referees: init CLT (high, probes), training undetermined. One fixed
-    ε cannot track both regimes: derive the crossover or state the choice per parameter.
-  - MoE routed / router ε along E: P180 / P310 referees chose E^0 over the engine's E^-1/2; P470's chose E^-1/2 over
-    the engine's (now) E^0, with probes (E slope routed −0.52 ± 0.02, router −0.67). Settle which statistic √v̂ tracks under
-    count-concentrated routing, then fix once.
-  - GQA `attn_norm` ε lacks the r^-1/2 the engine's own thin `wv` init puts on the attention branch (`wo`'s ε has it).
+- **Blind wave P470: open after the fix pass (2026-12-12).** Evidence: `results/blind/P470_*`, `results/blind/astra63/`
+  (a newer model's blind runs on all 14 cases flip no verdict). Fixed: GQA and routed MoE ε;
+  the LoRA and Gated DeltaNet cells were no engine error (findings 2026-12-12).
+  - **A certain read loses its feature restriction (soundness, on master).** `cat([p(x), q(x)], -1)[:, 1:][:, 0, :w].sum()`
+    certifies that q gets a gradient, executed exactly zero; also rolls, negative pads, adaptive average pools,
+    regroups. `cl-p470-reads-core` (unmerged) is incomplete: stacks, position folds and crops of concats still pass.
+    Needs a second certainty level in `Core/Reads.lean`, "some entry is read", which no concat, stack or split hands to
+    one branch, proved against executed dependencies (700-1,200 lines; after `tc-v41fix`, which edits the same files).
+  - Mamba-2 `in_bc`, `conv_bc` ε (L^-1 for n^-1/2 L^-1; taps n^-1 L^-1): the copy sum is decided CLT at init (6f4ec5b8d);
+    ε waits for the causal conv's `[..., :T]` crop to be certified to pass a gradient, on the branch above.
+  - Routed ε in the sparse regime (under one routed token per member and step): E^0 B^-1, stated as a crossover, not
+    emitted. `sde.schedule` refuses a co-scaled ε of gradient degree zero where only the exposure unit is missing.
   - Kimi K3: terminal-projection σ / η / λ, router σ / η, `f_down` / `wkv_a` σ, `f_up` / `wkv_a` ε lose to the local
     order-one init reading; the engine's hold in its coherent small-branch regime (referee: joint rates undetermined).
-  - Regression since P310: `wE-lora-muon` A-row ε r^-1/2 → r^-1, outside the referee's band [r^-1/2, 1] (medium).
-  - Reach: real Mamba-2 code is refused (fused mixed-growth `in_proj`, `-inf` mask then `exp`); dynamic HC newly refused.
+  - Reach, reference Mamba-2: one projection split into blocks of different growth (needs per-slice init, storage and
+    optimizer rules); `masked_fill(mask, -inf).exp()` (needs a primitive carrying the fixed support through its forward,
+    change and backward rules); exp of a causal prefix-sum difference (needs a core decision: for x_i <= 0,
+    S_t = sum_{i<=t} x_i and fixed M_ts >= 0 zero for s > t, M_ts (S_t - S_s) <= 0).
+  - Frontend, wrong on a replay at other lengths: `x + y` of two inputs whose traced lengths coincide; samples coupled
+    through `cat([x[:1], x[:1]], 0)`; a lerp weight of higher rank; an unknown layout's class axis read as trailing; a
+    reduced singleton through a reshape.
 - **An unrecorded routed share refuses all of `parameterize`.** `sde.parameter_exposures` refuses a member whose share
   k / N is unrecorded (a declared support no route carries), and every `Rule` records its exposure, so width-only
   coefficients are refused too: report that parameter's exposure undetermined and keep the rest.

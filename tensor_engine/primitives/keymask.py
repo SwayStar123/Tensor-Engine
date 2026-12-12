@@ -38,14 +38,14 @@ from .. import provenance, rules, rulelang
 from ..assumptions import BALANCED_EXPOSURE, Decided, Decision, Stated
 from ..claims import KEYMASK_ATTENDING_COUNTS, KEYMASK_VISIBLE_COUNTS, ROUTED_EFFECTIVE_POSITIONS
 from ..exponents import ONE, Mono, is_mono, mono_max, mono_min
+from ..defn import term
 from ..graph import DENSE, Dim, Graph, Op, Tensor
 from ..objectives import CROSS_ENTROPY, Objective
 from ..lipschitz import no_rule, scaled
 from ..overlap import Role, contracted, gram, positions, producer, through
 from ..rulelang import DX, G, X, Absent, If, Var, claim, present
-from ..index_maps import IndexMap, Map
-from .base import (first_order, MASKED, Dependence, KeyRestriction, PairCounts, Primitive, Sums, contracted_pairs,
-                   key_position_count, own_first, visible_counts, visible_keys, same_axes)
+from .base import (first_order, MASKED, Dependence, PairCounts, Primitive, Sums, contracted_pairs,
+                   own_first, visible_counts)
 from ..errors import DerivationError
 
 Mode = Literal["window", "blocks", "topk"]
@@ -108,6 +108,23 @@ def _within(count: Mono, bound: Mono, name: str) -> Mono:
     return capped
 
 
+def _selected(op, scores, key, count, block):
+    """A detached selection on a prefix of the scores' features, expanded over complete groups of keys."""
+    query = scores.labels[1]
+    group = key if block is None else term.Label("group", term.KEY, extent=("floordiv", key, block))
+    prefix = scores.labels[3:len(scores.labels) - len(op.inputs[0].dims) + len(op.inputs[1].dims)]
+    labels = (term.B, query, group, *prefix)
+    selector = term.Input(labels, 1)
+    chosen = term.Sel(labels, selector, group, count, finite=True)
+    if block is None:
+        return chosen
+    slot = term.Label("slot", term.KEY, extent=block)
+    complete = term.Label("complete", term.KEY)
+    repeated = term.move((term.B, query, group, slot, *prefix), term.Bc(slot, block), chosen)
+    flat = term.move((term.B, query, complete, *prefix), term.Radix((group, slot), (complete,), ("infer",)), repeated)
+    return term.move((term.B, query, key, *prefix), term.Aff(complete, key, hi=("mod", key, block)), flat)
+
+
 class Keymask(Primitive):
     kind = "keymask"
     sums_operands = False
@@ -116,8 +133,27 @@ class Keymask(Primitive):
     carries_copies = True                   # one mask per position pair for every slice of the dims
     first_step_excluded = None              # not `affine`: a top-k mask moves with its selector
 
-    def keeps_entries(self, op):
-        return False        # a masked score is replaced by -inf, not kept (a fixed mask table)
+    def defn(self, op):
+        query = term.position(op.attrs["queries"])
+        key = term.Label("k", term.KEY, count=op.attrs["keys"])
+        scores = term.Input(term.pair(op.inputs[0], query, key), 0)
+        mode, count, block = (op.attrs[k] for k in ("mode", "count", "block"))
+        if mode == "window":
+            visible = term.Pred((query, key), ("and", ("<=", key, query), ("<", query, ("add", key, count))))
+        elif mode == "blocks":
+            visible = term.Pred((query, key), ("<", key, ("floordiv", query, block)))
+        else:
+            visible = _selected(op, scores, key, count, block)
+        out = term.Co(scores.labels, "where", (visible, scores, term.Const((), float("-inf"))))
+
+        def execute(xs, w, ctx):
+            n = ctx.size(count) if isinstance(count, Dim) else count
+            r = ctx.size(block) if block is not None else None
+            x = xs[0].movedim((1, 2), (-2, -1))
+            selector = xs[1].movedim((1, 2), (-2, -1)) if len(xs) > 1 else None
+            return keymask(x, mode, n, r, selector).movedim((-2, -1), (1, 2))
+
+        return term.Defn(out, execute)
 
     def kinked(self, op):
         return op.attrs["mode"] == "topk"       # the selection jumps where two selector scores cross
@@ -127,19 +163,6 @@ class Keymask(Primitive):
 
     def multiplicative_inputs(self, op):
         return ((0, 1),) if len(op.inputs) > 1 else ()        # the selector's top-k gates the scores
-
-    def index_map(self, op):
-        # masks keys of each query by a position table, a row it may empty read unsure (`shows_every_row`); a selector
-        # sends no gradient (`backward_zero`)
-        scores = Map(unsure=not shows_every_row(op))
-        return IndexMap((scores,) + (Map(detached=True),) * (len(op.inputs) - 1), None)
-
-    def axis_links(self, op):
-        links = same_axes(op, [0])                       # the other inputs' dims prefix the scores'
-        for i, t in enumerate(op.inputs[1:], 1):
-            for k in range(len(t.dims)):
-                links[k].append(("in", i, k))
-        return links
 
     assumes = (SELECTION_FIXED, BALANCED_EXPOSURE)
 
@@ -191,9 +214,6 @@ class Keymask(Primitive):
     builders = ("keymask",)
 
     sums = Sums.NONE  # masks scores
-
-    def local_along(self, op, dim, index):
-        return True                             # passes each visible score or masks it
 
     def capture_law(self, op, laws, scales):
         return laws[0]
@@ -283,20 +303,6 @@ class Keymask(Primitive):
             return False
         return None                     # top-k: the selector decides
 
-    def visible_keys(self, op):
-        return self.pair_restriction(op)
-
-    def pair_restriction(self, op):
-        return KeyRestriction(PairCounts(op.attrs["keys"], op.attrs["queries"], op.attrs.get("given", (False, False))),
-                              MASKED, empty=not shows_every_row(op))
-
-    def visible_key_extent(self, op):
-        count, block = op.attrs["count"], op.attrs["block"]
-        return ("mul", count, block) if op.attrs["mode"] == "topk" and block is not None else count
-
-    def pair_inputs(self, op):
-        return (0,)                         # its scores (a selector is not read through it)
-
     def carried(self, op):
         return op.inputs[:1]                # the scores' coordinates (e.g. heads), entry by entry
 
@@ -306,16 +312,6 @@ class Keymask(Primitive):
 
     def own_gains(self, op):
         return own_first("it replaces the masked entries")
-
-    # ----- structural zeros: visible entries pass, masked ones are -inf (never identically zero) ---------------------
-    def forward_zero(self, op, z, pz):
-        return False
-
-    def backward_zero(self, op, z, pz):
-        return [False] + [True] * (len(op.inputs) - 1), None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)                       # the scores, or the selector (a changed selection)
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(*xs)
@@ -334,15 +330,6 @@ class Keymask(Primitive):
         return c.where(shown, float("-inf"))
 
     # ----- execution -------------------------------------------------------------------------------------------------
-    def run(self, op, xs, w, ctx):
-        count = op.attrs["count"]
-        if isinstance(count, Dim):
-            count = ctx.size(count)
-        block = ctx.size(op.attrs["block"]) if op.attrs["block"] is not None else None
-        scores = xs[0].movedim((1, 2), (-2, -1))
-        selector = xs[1].movedim((1, 2), (-2, -1)) if len(xs) > 1 else None
-        return keymask(scores, op.attrs["mode"], count=count, block=block, selector=selector).movedim((-2, -1), (1, 2))
-
     def predict(self, op, xs, ctx):
         # the visible scores keep their moments; the restriction is noted for the softmax / attend downstream
         count = op.attrs["count"]
@@ -527,28 +514,12 @@ def conformance_graph() -> Graph:
 
 # ----- the torch computation (layout: (batch, *dims, queries, keys)) ---------------------------------------------------
 
+
 def shows_every_row(op) -> bool:
-    """Whether every query row of a keymask shows a key: a window's (`visible`: query t sees keys t - count < k <= t)
-    over unmasked scores whose queries and keys are a contraction's own positions (`Graph.contract` with no key count),
-    reached through ops keeping both (an identity index map), so key t exists; anything else (an empty window, a window
-    over other keys or over masked scores, queries joined or shifted on the way, a blocks or top-k mask) may show a row
-    none."""
-    return (Keymask.own_position(op) is True and visible_keys(op.inputs[0]) is None
-            and _own_pairs(op.inputs[0]))
-
-
-def _own_pairs(t) -> bool:
-    """Whether the (query, key) pairs of ``t`` are its contractions' own: through pair-passing ops whose index maps keep
-    both positions (anything not derived: possibly not)."""
+    """Each position certainly reads a score on its own row."""
     from . import of
-    op = t.producer
-    if op is None:
-        return False
-    if of(op).contracts_pairs:
-        return key_position_count(op) is None
-    maps, passed = of(op).index_map(op).inputs, of(op).pair_pullback_inputs(op)
-    return bool(passed) and all(maps[i].kind == "identity" and maps[i].keys == "identity" and _own_pairs(op.inputs[i])
-                                for i in passed)
+    scores = of(op).index_map(op).inputs[0]
+    return scores.kind == "identity" and not scores.unsure
 
 
 def visible(mode: str, Tq: int, Tk: int, count: int | None = None, block: int | None = None, selector=None,

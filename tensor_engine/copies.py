@@ -624,38 +624,45 @@ class Symmetry:
                           self.invariance.get(op.output.name, frozenset()))
 
 
-def centered(primitive, op: Op, xs: list, grads: list, p, factor, a, sym: OpSymmetry) -> list[dict]:
-    """Return the default centered VJPs for a primitive."""
-    out = [{} for _ in op.inputs]
-    for axis in sym.out_axes:
+def jacobian(op, xs, grads, p, factor, a, sym, variation, carried_only=False):
+    """First-order centred pullback: J dg + dJ[dx] g. The latter terms come from variation."""
+    out = [{} for _ in grads]
+    for axis in frozenset().union(*sym.axes):
         part = sym.centered.get(axis)
-        passed = None if part is None else rules.backward(op, xs, part, p, factor, a)
-        dev = sym.out_dev.get(axis)
-        rho = sym.param_relative.get(axis) if primitive.affine else (None if dev is None else dev - sym.out_scale)
-        if (primitive.affine and rho is None and op.param is not None and op.param.zero_init
-                and op.param.is_matrix and axis in sym.param_relative):
-            raise DerivationError(f"{op.kind} {op.output.name}: centered gradient of zero-initialized per-copy weight "
-                               f"{op.param.name} is undetermined before that weight has grown")
+        passed = (None if part is None or carried_only and axis not in sym.out_axes else
+                  rules.backward(op, xs, part, p, factor, a))
         for i, g in enumerate(grads):
-            if axis in sym.axes[i] and g is not None:
-                terms = ([] if passed is None else [passed[i]]) + ([] if rho is None else [g + rho])
+            if axis not in sym.axes[i]:
+                continue
+            if carried_only and axis not in sym.out_axes:
+                out[i][axis] = g
+            elif g is not None:
+                terms = [] if passed is None else [passed[i]]
+                terms.extend(variation(i, axis))
                 out[i][axis] = mono_max(terms) if terms else None
-    for i, g in enumerate(grads):
-        for axis in sym.axes[i] - sym.out_axes:
-            out[i][axis] = g
     return out
 
 
+def centered(primitive, op: Op, xs: list, grads: list, p, factor, a, sym: OpSymmetry) -> list[dict]:
+    """A relative deviation of the coefficient on a carried axis."""
+    if (primitive.affine and op.param is not None and op.param.zero_init and op.param.is_matrix
+            and any(sym.param_relative[k] is None for k in sym.out_axes & sym.param_relative.keys())):
+        raise DerivationError(f"{op.kind} {op.output.name}: centered gradient of zero-initialized per-copy weight "
+                              f"{op.param.name} is undetermined before that weight has grown")
+
+    def variation(i, axis):
+        dev = sym.out_dev.get(axis)
+        rho = sym.param_relative.get(axis) if primitive.affine else (None if dev is None else dev - sym.out_scale)
+        if rho is not None:
+            yield grads[i] + rho
+    return jacobian(op, xs, grads, p, factor, a, sym, variation, carried_only=True)
+
+
 def bilinear_centered(primitive, op: Op, xs: list, g, p, factor, a, sym: OpSymmetry):
-    """Centered VJPs for a bilinear map: ``d(J_i(other) g) = J_i(other) dg + J_i(dother) g``."""
     grads = rules.backward(op, xs, g, p, factor, a)
-    out = [{}, {}]
-    for i, other in ((0, 1), (1, 0)):
-        for axis in sym.axes[i]:
-            part = sym.centered.get(axis)
-            terms = [] if part is None else [rules.backward(op, xs, part, p, factor, a)[i]]
-            dev = sym.devs[other].get(axis)
-            if dev is not None:
-                terms.append(grads[i] + dev - xs[other])
-            out[i][axis] = mono_max(terms) if terms else None
-    return grads, out
+
+    def variation(i, axis):
+        dev = sym.devs[1 - i].get(axis)
+        if dev is not None:
+            yield grads[i] + dev - xs[1 - i]
+    return grads, jacobian(op, xs, grads, p, factor, a, sym, variation)

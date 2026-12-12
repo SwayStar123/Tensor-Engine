@@ -25,8 +25,8 @@ from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
 from ..rulelang import DX, G, X
-from ..index_maps import position_wise
-from .base import first_order, MOVES_COORDINATES, Dependence, Primitive, Sums, own_first, same_axes
+from ..defn import term
+from .base import first_order, MOVES_COORDINATES, Dependence, Primitive, Sums, own_first
 from .dependence import Gather
 
 
@@ -38,6 +38,24 @@ def stack_start(t: Tensor):
 def stack_depth(t: Tensor) -> Mono:
     """How the number of entries of the depth stack ``t`` grows."""
     return stack_start(t).attrs["depth"]
+
+
+def _entry(x):
+    first = term.Label("new", term.ENTRIES, count=ONE)
+    return term.move((term.B, term.P, first, *x.labels[2:]), term.Bc(first, 1), x)
+
+
+def appended(op):
+    """The stack and the sources after an optional write."""
+    source = stack_start(op.inputs[0]).inputs[0]
+    dims = term.leading(source)[2:] + term.features(op.output.dims)
+    entries = term.Label("entries", term.ENTRIES, count=stack_depth(op.inputs[0]))
+    stack = term.Input((term.B, term.P, entries, *dims), 0)
+    if len(op.inputs) == 1:
+        return stack, stack
+    new = _entry(term.Input((term.B, term.P, *dims), 1))
+    sources = term.Label("sources", term.ENTRIES, count=entries.count)
+    return stack, term.move((term.B, term.P, sources, *dims), term.Cat(sources, (entries, new.labels[2])), stack, new)
 
 
 class DepthStack(Gather, Primitive):
@@ -53,18 +71,9 @@ class DepthStack(Gather, Primitive):
     stream_role = "start"
     keeps_writes = True
 
-    def keeps_entries(self, op):
-        return False
-
-    def axis_links(self, op):
-        return same_axes(op, [0])
-
     builders = ("depth_stack",)
 
     sums = Sums.NONE  # starts a depth stack; its reads are summed by depth_read
-
-    def index_map(self, op):
-        return position_wise(op)  # its entries are one position's block sums
 
     @staticmethod
     def depth_stack(graph: Graph, x: Tensor, name: str, depth: Mono = ONE) -> Tensor:
@@ -104,16 +113,6 @@ class DepthStack(Gather, Primitive):
     def own_gains(self, op):
         return own_first(MOVES_COORDINATES)
 
-    # ----- structural zeros: the first entry is x --------------------------------------------------------------------
-    def forward_zero(self, op, z, pz):
-        return z[0]
-
-    def backward_zero(self, op, z, pz):
-        return [False], None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
-
     def init_parity(self, op, xs, sweep):
         return xs[0]
 
@@ -121,8 +120,11 @@ class DepthStack(Gather, Primitive):
     def lipschitz(self, op, xs, weight, ctx):
         return scaled(xs[0])                        # x as the stack's one entry (a slot per entry)
 
-    def run(self, op, xs, w, ctx):
-        return depth_stack(xs[0])
+    def defn(self, op):
+        x = term.Input((*term.leading(op.inputs[0]), *term.features(op.output.dims)), 0)
+        first = _entry(x)
+        start = term.Fold(first.labels, first, first, op.attrs["depth"], None)
+        return term.Defn(start, lambda xs, w, ctx: depth_stack(xs[0]))
 
     def predict(self, op, xs, ctx):
         ctx.notes[_count_key(op.output)] = 1          # entries written so far, for the reads (one prediction pass)

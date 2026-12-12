@@ -10,31 +10,28 @@ from ..assumptions import TRAINED_GAIN_READING, Stated
 from ..errors import FirstStepRefused, UnlinkedAxes
 from ..exponents import ONE
 from ..graph import DENSE, Dim, Graph, Tensor, as_dims, total_size
+from ..defn import term
 from ..objectives import CROSS_ENTROPY
 from ..lipschitz import OpBound, extent
 from ..rulelang import Var, linear_reduction
-from ..rulelang import semantics
 from ..tp.claim_bridge import sum_power
-from ..index_maps import position_wise
 from .base import (first_order, NONNEGATIVE, NORMALISED, POSITIVE, SUBGAUSSIAN, Accumulation, Dependence, Primitive,
-                   Sums, Tail, bounded, derived_factor, feature_sum_axis, independent_along, passes, rescaled, restricted,
+                   Tail, bounded, derived_factor, feature_sum_axis, independent_along, passes, rescaled, restricted,
                    scaled_tail, NONPOSITIVE)
-from .base import ForwardSum, PhysicalSumAxis, forward_accumulation
+from .base import PhysicalSumAxis, forward_accumulation
 
 
 ALIGNED_CHANGES = Stated(
     "feature-reduction trained-change coherence",
     "a feature reduction reads the trained changes of the coordinates it sums as aligned, adding coherently (an upper "
-    "bound, not derived; `FeatureReduce.init_parity` checks its init sum's source sharing)",
-    consequence=("equicorrelated_sum",))
+    "bound, not derived; `FeatureReduce.init_parity` checks its init sum's source sharing)")
 
 
 INIT_MEAN_READING = Stated(
     "feature-reduction init mean",
     "the coherent init reading (entries that share a source or may share a mean) is a Cauchy-Schwarz upper bound; "
     "attaining it requires the coordinate mean's RMS to remain comparable to an entry's RMS, which neither a shared "
-    "source nor the absence of an odd sign parity proves (a shared b times an independent zero-mean V sums as a CLT)",
-    consequence=("equicorrelated_sum",))
+    "source nor the absence of an odd sign parity proves (a shared b times an independent zero-mean V sums as a CLT)")
 
 
 def reduction_sum(op, d, assumes: tuple[Stated, ...]) -> Accumulation:
@@ -66,9 +63,6 @@ class FeatureReduce(Primitive):
     # `init_parity` reads a sum coherent (an upper bound) along dims its entries may share a source or a mean along
     rule_set = linear_reduction("feature_reduce", SIZE, coherent=True)
 
-    def keeps_entries(self, op):
-        return False
-
     def own_stated(self, op, assumptions=None):
         coherent = assumptions is None or rules.init_coherent(op, assumptions)
         return super().own_stated(op, assumptions) + ((INIT_MEAN_READING,) if coherent else ())
@@ -83,40 +77,12 @@ class FeatureReduce(Primitive):
         slots = self._layout_slots(op)
         if not slots or any(isinstance(slot, PhysicalSumAxis) for slot in slots.values()):
             raise UnlinkedAxes(f"{op.output.name}: feature reduction has no unique logical slots for its layout")
-        reduced = op.attrs["reduce_axes"]
-        kept = ([(i, axis) for i, axis in enumerate(slots) if axis not in reduced] if op.attrs["keepdim"]
-                else list(enumerate(axis for axis in slots if axis not in reduced)))
-        return [[("out", i), slots[axis]] for i, axis in kept] + list(self.reduction_links(op))
+        return super().axis_links(op)
 
     def reduction_links(self, op):
         slots = self._layout_slots(op)
         return tuple((slot, ("attr", "over", i)) for i, axis in enumerate(op.attrs["reduce_axes"])
                      if isinstance(slot := slots.get(axis), tuple))
-
-    sums = Sums.DECLARED
-
-    def index_map(self, op):
-        return position_wise(op)  # sums feature entries of one position
-
-    def local_along(self, op, dim, index):
-        return dim not in op.attrs["over"]
-
-    def output_layout(self, op):
-        layout = op.inputs[0].physical_layout
-        if layout is None:
-            return None
-        reduced = {axis % len(layout) for axis in op.attrs["reduce_axes"]}
-        feature_slots = sum(isinstance(axis, Dim) and (op.attrs["keepdim"] or index not in reduced)
-                            for index, axis in enumerate(layout))
-        if feature_slots != len(op.output.dims):
-            return None
-        outputs = iter(op.output.dims)
-        result = []
-        for index, axis in enumerate(layout):
-            if index in reduced and not op.attrs["keepdim"]:
-                continue
-            result.append(next(outputs) if isinstance(axis, Dim) else axis)
-        return tuple(result)
 
     @staticmethod
     def feature_reduce(graph: Graph, x: Tensor, over, out, name: str, operation: Operation,
@@ -181,11 +147,6 @@ class FeatureReduce(Primitive):
             return kept
         return Tail(SUBGAUSSIAN, kept.along) if independent_along(tails[0], over) else None
 
-    def forward_sums(self, op):
-        slots, reduced = self._layout_slots(op), op.attrs["reduce_axes"]
-        axes = tuple(slots.get(a, PhysicalSumAxis(0, a, d)) for a, d in zip(reduced, op.attrs["over"]))
-        return (ForwardSum("reduction", semantics.quantity(SIZE, op), False, axes),)
-
     def sum_rule(self, op, d):
         return (reduction_sum(op, d, self.assumes),)
 
@@ -227,15 +188,6 @@ class FeatureReduce(Primitive):
     def invariance(self, op, out, copies):
         return [passes(out)]
 
-    def forward_zero(self, op, z, pz):
-        return z[0]
-
-    def backward_zero(self, op, z, pz):
-        return [False], None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
-
     def init_parity(self, op, xs, sweep):
         # per growing summed axis: coherent (an upper bound, `INIT_MEAN_READING`) where its entries may correlate along
         # it (`provenance.correlated`): read one source entry at several coordinates, or a mean not derived zero
@@ -267,10 +219,31 @@ class FeatureReduce(Primitive):
         from .dependence import reduced_constants
         return reduced_constants(step, op.attrs["reduce_axes"], op.attrs["keepdim"])
 
-    def run(self, op, xs, w, ctx):
+    def defn(self, op):
+        """Sum the recorded physical axes, restoring singleton axes in place for keepdim."""
+        x, axes = op.inputs[0], op.attrs["reduce_axes"]
         over = op.attrs["over"]
-        total = xs[0].sum(op.attrs["reduce_axes"], keepdim=op.attrs["keepdim"])
-        return total * ctx.factor(op) * per_count(op, total_size(over).value(ctx.ratios), ctx.numel(over))
+        labels = list(term.laid_out(x, term.features(x.dims)))
+        for j, axis in enumerate(axes):
+            labels[axis] = term.feature(over[j], f"/reduce{j}", attr=("over", j))
+        y = term.red("sum", tuple(labels[a] for a in axes), term.Input(tuple(labels), 0), "reduction", axes=axes)
+        if op.attrs["keepdim"]:
+            slots = [i for i, lab in enumerate(labels) if lab.sort == term.FEATURE]
+            for i in sorted(axes):
+                one = term.feature(op.output.dims[slots.index(i)], f"/singleton{i}")
+                kept = (*y.labels[:i], one, *y.labels[i:])
+                y = term.move(kept, term.Bc(one, 1), y)
+
+        def scale(ctx):
+            return per_count(op, total_size(over).value(ctx.ratios), ctx.numel(over))
+
+        def execute(xs, w, ctx):
+            total = xs[0].sum(axes, keepdim=op.attrs["keepdim"])
+            return total * ctx.factor(op) * scale(ctx)
+        y = term.co("mul", y, term.Fac())
+        if op.attrs["operation"] == "mean":
+            y = term.co("mul", y, term.Const((), scale))
+        return term.Defn(y, execute)
 
     def predict(self, op, xs, ctx):
         # a CLT sum of n entries (a coherent one is `unpredicted`)

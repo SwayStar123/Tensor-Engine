@@ -188,3 +188,26 @@ def test_a_normalised_route_of_zero_scores_has_no_structural_zero():
         step = Step(op, None, [(k, n), (k, n, dm)], (k, dm), None,
                     [torch.zeros(k, n, dtype=torch.float64), torch.full((k, n, dm), float("nan"))], None, (None, None))
         assert bool(of(op).constants(op, step).isnan().all()) is varies
+
+
+@pytest.mark.parametrize("eps", [1e-12, 1e-6])
+def test_a_route_structural_zero_requires_surviving_eps_in_execution(eps):
+    from tensor_engine import torch_ops
+    route = _route("sigmoid", eps=eps)
+    row = torch.zeros(1, 2, dtype=torch.float16)
+    out = torch_ops.route(row, torch.ones_like(row), 2, eps=eps)
+    assert of(route).forward_zero(route, [True, False], None)
+    step = _step(route, [row, torch.ones_like(row)], out.shape, row.dtype)
+    assert bool(of(route).divisor_nonzero(route, [True, False], step).all()) == bool((out == 0).all())
+
+
+def test_a_selection_bias_is_not_part_of_the_score_sum():
+    from tensor_engine import torch_ops
+    from tests.defn_corpus import route
+
+    op = next(op for op in route(True, 0).ops if op.kind == "route")
+    scores = torch.tensor([[0.0] * 4, [1.0] * 4], dtype=torch.float64)
+    values = torch.zeros(2, 4, 3, dtype=torch.float64)
+    y = torch_ops.route(scores, values, 2, bias=torch.arange(4))
+    known = of(op).constants(op, _step(op, [scores, values], (2, 3)))
+    assert (known == 0).all(-1).tolist() == (y == 0).all(-1).tolist() == [False, True]

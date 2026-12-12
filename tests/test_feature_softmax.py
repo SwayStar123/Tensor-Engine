@@ -385,6 +385,15 @@ def test_a_mixed_ray_is_refused_only_where_the_count_and_an_upstream_sum_grow(bu
     assert all(not check_ray_domain(limits, {axis: F(1)}) for axis in rates)
 
 
+def test_missing_core_keeps_the_mixed_ray_guard(monkeypatch):
+    from tensor_engine import core
+    monkeypatch.setattr(core, "_LIB", None)
+    limits = _growth_limits(joint_router(-1))
+    assert not check_ray_domain(limits, {"width": F(1), "experts": F(1)})
+    refused = check_ray_domain(limits, {"width": F(2), "experts": F(1)})
+    assert "p" in {limit.output for limit in refused}
+
+
 def test_bounded_key_scores_keep_their_reading_when_both_counts_grow():
     g = Graph(seq=Mono.of(seq=1))
     hd, heads = g.dim("hd", width=1), g.dim("heads")

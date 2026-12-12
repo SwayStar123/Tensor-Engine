@@ -32,7 +32,7 @@ lemma QPL.abs_integral_le (hF : QPL F θ₀ c) : |∫ ξ, F θ₀ ξ ∂(stdPi m
     simpa using hF.1 θ₀ ξ (by simp)
   calc |∫ ξ, F θ₀ ξ ∂(stdPi m)| = ‖∫ ξ, F θ₀ ξ ∂(stdPi m)‖ := (Real.norm_eq_abs _).symm
     _ ≤ ∫ ξ, c.L * (1 + ‖ξ‖) ^ c.g ∂(stdPi m) :=
-        norm_integral_le_of_norm_le ((integrable_one_add_norm_pow m c.g).const_mul c.L)
+        norm_integral_le_of_norm_le ((Programs.integrable_one_add_norm_pow_stdPi m c.g).const_mul c.L)
           (Filter.Eventually.of_forall hb)
     _ = c.L * ∫ ξ, (1 + ‖ξ‖) ^ c.g ∂(stdPi m) := integral_const_mul _ _
     _ ≤ iBd m c := mul_le_mul_of_nonneg_left (integral_one_add_norm_pow_le m c.g) hF.L_nonneg

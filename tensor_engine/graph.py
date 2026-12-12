@@ -138,6 +138,7 @@ class Reduction:
     extents: tuple[Dim | Count, ...]
     axes: tuple[int, ...] | None = None
     groups: int = 1
+    rank: int | None = None
 
     @staticmethod
     def of(graph: "Graph", extents: tuple[Dim | Count, ...], name: str,
@@ -168,7 +169,7 @@ class Reduction:
         if len(axes) != len(extents) or len(set(axes)) != len(axes) or any(not 0 <= a < rank for a in axes):
             raise ValueError(f"{name}: executed axes {axes} of rank {rank} do not match the {len(extents)} reduced "
                              "axes")
-        return Reduction(tuple(extents), tuple(axes), groups)
+        return Reduction(tuple(extents), tuple(axes), groups, rank)
 
     def executed(self, rank: int) -> tuple[int, ...]:
         """The executed axes of a rank-``rank`` tensor that hold the extents."""
@@ -302,6 +303,7 @@ class Tensor:
     origin: str | None = None       # a graph input's origin (`INPUT_ORIGINS`); None for computed tensors
     ids: IdMap | None = None            # a lookup input's computed ids, enumerated; None: token ids or not enumerated
     source: object = field(default_factory=_TensorSource, init=False, repr=False)
+    placement: tuple | None = field(default=None, init=False, repr=False)  # axis links only, never extents
 
     @property
     def physical_layout(self):
@@ -494,7 +496,7 @@ class Graph:
         """Register a labelled Defn by expansion. Each instruction runs through its ordinary graph rules and kernel.
 
         Input indices address ``inputs``; a Param declares a fresh weight, Fac uses ``factor``. Shared subterms
-        are computed once. The result is ``name``, intermediate outputs are ``name_0``, ``name_1``, ... in operand order.
+        are shared. The result is ``name``, intermediate outputs are ``name_0``, ``name_1``, ... in operand order.
         """
         from .defn.rules import read
         from .defn.program import require
@@ -670,6 +672,9 @@ class Graph:
             param.init_use = op
         op.output = self._tensor(name, dims, op)
         op.output.layout = of(op).output_layout(op)
+        if op.output.layout is None or any(x.placement is not None for x in inputs):
+            from .defn.layout import result_placement
+            op.output.placement = result_placement(op, of(op).defn(op))
         self.ops.append(op)
         read_by(op)
         return op.output

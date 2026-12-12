@@ -11,20 +11,20 @@ from ..errors import FirstStepRefused, LimitRefusal, UnsupportedMeasurementError
 from ..graph import Dim, Graph, Tensor, count_value
 from ..lipschitz import OpBound, const, no_rule
 from ..uniform_value import ZERO_VALUE
-from ..defn.rules import X, derive
+from ..defn import rules as exponents
 from ..defn import pointwise, term
-from .base import (first_order, CARRIES, ConditionalMean, conditional_mean, KEPT, MASKED, POSITIVE, RELEASED, SHIFTS,
+from .base import (first_order, CARRIES, ConditionalMean, conditional_mean, KEPT, MASKED, RELEASED, SHIFTS,
                    Dependence, Primitive, Sums, every_entry, fixed_alike, loaded_table_stated, loaded_table_tail,
-                   own_first, passes, NONPOSITIVE, entry_ceiling, entry_floor)
+                   own_first, passes, entry_ceiling, entry_floor)
 
 
-def _expression(x=X, c=term.Const(())):
+def _expression(x, c):
     return term.co("add", x, c)
 
 
 class Offset(ConditionalMean, Primitive):
     kind = "offset"
-    rule_set, assumes, own_stated = derive(kind, _expression())
+    rule_set, assumes, own_stated = exponents.declare(kind, exponents.offset())
     claims = rule_set.claims()
     sums_operands = False
     unit_constant = False
@@ -73,18 +73,6 @@ class Offset(ConditionalMean, Primitive):
 
     stated = loaded_table_stated
     entry_tail = loaded_table_tail
-
-    def entry_floor(self, op, floors):
-        # x + c >= c > 0 for a nonnegative x and a recorded positive constant c (var + eps)
-        value = op.attrs.get("value")
-        positive = isinstance(value, (int, float)) and value > 0 and not op.has_factor
-        return POSITIVE if positive and floors[0] is not None else None
-
-    def entry_ceiling(self, op, floors, ceilings):
-        # x + c <= 0 for a nonpositive x and a recorded constant c <= 0
-        value = op.attrs.get("value")
-        nonpositive = isinstance(value, (int, float)) and value <= 0 and not op.has_factor
-        return NONPOSITIVE if nonpositive and ceilings[0] is not None else None
 
     def equivariant_at(self, op, axis):
         return fixed_alike(op, axis)
@@ -137,12 +125,6 @@ class Offset(ConditionalMean, Primitive):
         if x is None or c is None or op.has_factor or not math.isfinite(float(c)):
             return None
         return x.through(lambda t: self.run(op, [t], None, None), x.exact + Fraction(float(c)))      # as `_constant`
-
-    def backward_zero(self, op, z, pz):
-        return [False] * len(op.inputs), None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_merge(xs[0], {})
@@ -268,25 +250,6 @@ def fixed_table(op, x):
         return _constant(op, torch.empty((), dtype=ctx.dtype), ctx)
 
     return term.Buf(x.labels, value)
-
-
-def table_rows(op) -> int | None:
-    """The rows of the op's fixed table over its input's slot (batch, position) axes: the frontend's count
-    (``table_rows``) of a table loaded per scale or selected at runtime extents, else the distinct rows of a recorded
-    one laid out like its input; None otherwise."""
-    if "table_rows" in op.attrs:
-        return op.attrs["table_rows"]
-    if "table_value" not in op.attrs or {"buffer", "table_selection"} & set(op.attrs):
-        return None
-    import torch
-    # its recorded entries, on the CPU whatever the default device (a meta one builds models without values)
-    table = torch.as_tensor(op.attrs["table_value"], dtype=torch.float64, device="cpu")
-    layout = op.inputs[0].physical_layout
-    if table.ndim == 0:
-        return 1
-    if layout is None or len(layout) != table.ndim:
-        return None
-    return slot_rows(table.shape, [k for k, axis in enumerate(layout) if isinstance(axis, Dim)], table)
 
 
 def slot_rows(shape, features: list[int], values=None) -> int:

@@ -35,17 +35,11 @@ FIT_TOL = 'todo: calibrated tolerance bands; a band on a slope fitted to planted
 FLOAT_DECISION = '#451: a float comparison choosing an exact branch; decide it exactly'
 FRAMEWORK = "torch calls `add_param_group` (it overrides torch.optim.Optimizer's); the rest are its helpers"
 GRID_TOL = 'todo: calibrated tolerance bands; a band set by a scan grid spacing, not a statistic'
-GUARD462 = ('#462: a divisor guard written before the checker landed (an attrs default, a dtype probe in a rule, a '
-            'constant default): classify')
 PLUMBING = 'todo: an execution or dispatch default on the analysis class: stage 2 moves plumbing off `Primitive`'
 UNSTATED = "todo: claims the op's rules rest on no such premise; one left undeclared is dropped silently (no probe)"
-EPS_MOMENT = 'todo: claims no fixed epsilon; `soundness.check_eps_moment` refutes it for sinkhorn (findings)'
 STREAM_UPDATE = 'todo: a stream update claim (identity stream, objective order), true where relied on today, unprobed'
 COMPOSITION_DEPTH = 'todo: claims a consumer composes no Sinkhorn output over depth; false for mix in a repeated block'
 IMPOSED_SCALE = 'todo: claims no imposed-scale input; read only under `imposed_scale_inputs`, set by residual alone'
-FLOORED = ('todo: claims the op divides by no norm; false for a normalised residual and depth_read, which `roles` reads '
-           'as "not a normaliser" (findings 2026-11-26)')
-PAIR_RESTRICTION = 'todo: claims the op restricts no (query, key) pair; true where relied on today (keymask), unprobed'
 INF = 'an infinity sentinel: compared exactly'
 ITER_TOL = 'todo: calibrated tolerance bands; an iteration convergence band, not a statistic'
 KNOWN_MISS = 'a listed known miss (tests/known_misses.py) xfailed by hand; XPASS fails'
@@ -83,8 +77,6 @@ BENIGN: tuple[Site, ...] = (
          1, OPTIONAL_ATTR),
     Site('attrs-default', 'tensor_engine/primitives/bias.py', 'Bias.invariance',
          "op.attrs.get('bias_dims', op.param.out_dims)", 1, OPTIONAL_ATTR),
-    Site('attrs-default', 'tensor_engine/primitives/norm.py', 'Norm.floored', "op.attrs.get('eps', 1e-12)", 1,
-         OPTIONAL_ATTR),
     Site('attrs-default', 'tensor_engine/primitives/offset.py', 'Offset.recorded',
          "op.attrs.get('table_value', math.nan)", 1, OPTIONAL_ATTR),
     Site('attrs-default', 'tensor_engine/primitives/offset.py', 'Offset.recorded',
@@ -269,14 +261,10 @@ BENIGN: tuple[Site, ...] = (
     Site('float-in-exact', 'tensor_engine/calculus.py', 'Elementwise.action_law', '0.0', 1, EXACT_GUARD),
     Site('attrs-default', 'tensor_engine/primitives/bias.py', 'AddedParameter.entry_tail',
          "op.attrs.get('bias_dims', op.param.shape)", 1, OPTIONAL_ATTR),
-    Site('float-equality', 'tensor_engine/primitives/feature_softmax.py', 'FeatureSoftmax.divisor_nonzero',
-         "step.constants[0] != float('-inf')", 1, INF),
 )
 
 
 DEFECTS: tuple[Site, ...] = (
-    Site('attrs-default', 'tensor_engine/primitives/reshape.py', 'Reshape.axis_links', "op.attrs.get('select')", 1,
-         NEW_ATTR),
     Site('attrs-default', 'tensor_engine/primitives/route.py', 'refresh_routed_support',
          "op.attrs.setdefault('support_spreads', (SPREAD_ROUTING,))", 1, NEW_ATTR),
     Site('attrs-default', 'tensor_engine/provenance.py', 'reread_params', "op.attrs.get('param_slice')", 1, NEW_ATTR),
@@ -364,33 +352,22 @@ DEFECTS: tuple[Site, ...] = (
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.deferred_inputs', 'return ()',
          1, STREAM_UPDATE),
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.derived_extents', 'return {}', 1, PLUMBING),
-    Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.eps_moment', 'return None', 1, EPS_MOMENT),
-    Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.floored', 'return None', 1, FLOORED),
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.input_composition_depth', 'return None',
          1, COMPOSITION_DEPTH),
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.numeric_scales', 'return {}', 1, PLUMBING),
-    Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.pair_restriction', 'return None',
-         1, PAIR_RESTRICTION),
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.param_stated', 'return ()', 1, UNSTATED),
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.parameter_scaled_inputs', 'return ()',
          1, IMPOSED_SCALE),
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.post_solve_premises', 'return ()',
          1, UNSTATED),
-    Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.renormalises_output', 'return False',
-         1, STREAM_UPDATE),
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.upstream_stated', 'return ()', 1, UNSTATED),
     Site('constant-hook', 'tensor_engine/primitives/base.py', 'Primitive.variant', 'return None', 1, PLUMBING),
     Site('dead-code', 'tensor_engine/uniqueness.py', 'undetermined', 'def undetermined', 1, DEAD_TODO),
     Site('duplicate-function', 'tensor_engine/model_zoo/torch_models.py', 'Llama.forward', 'def forward', 1, TEST_DUP),
     Site('duplicate-function', 'tensor_engine/primitives/act.py', 'Act.constants', 'def constants', 1, DUP),
-    Site('duplicate-function', 'tensor_engine/primitives/contract.py', 'Contract.changes', 'def changes', 1, DUP),
     Site('duplicate-function', 'tensor_engine/primitives/mix.py', 'Mix.changes', 'def changes', 1, DUP),
     Site('duplicate-function', 'tensor_engine/primitives/mul.py', 'Mul.changes', 'def changes', 1, DUP),
     Site('duplicate-function', 'tensor_engine/primitives/offset.py', 'Offset.constants', 'def constants', 1, DUP),
-    Site('duplicate-function', 'tensor_engine/primitives/shortconv.py', 'ShortConv.axis_links', 'def axis_links', 1,
-         DUP),
-    Site('duplicate-function', 'tensor_engine/primitives/sink_softmax.py', 'SinkSoftmax.axis_links', 'def axis_links',
-         1, DUP),
     Site('duplicate-function', 'tensor_engine/solve.py', '_same_scales', 'def _same_scales', 1, TEST_DUP),
     Site('duplicate-function', 'tensor_engine/torch_model.py', 'GraphModel._base_residuals', 'def _base_residuals', 1,
          DUP),
@@ -742,12 +719,4 @@ DEFECTS: tuple[Site, ...] = (
          1, NEW_ATTR),
     Site('attrs-default', 'tensor_engine/primitives/linear.py', 'MatrixUse.invariance', "op.attrs.get('spatial')", 1,
          NEW_ATTR),
-    Site('attrs-default', 'tensor_engine/primitives/norm.py', 'Norm.divisor_nonzero', "op.attrs.get('eps', 1e-12)", 1,
-         GUARD462),
-    Site('attrs-default', 'tensor_engine/primitives/norm.py', 'Norm.divisor_nonzero',
-         "op.attrs.get('norm_kind', 'rms')", 1, GUARD462),
-    Site('numeric-in-derivation', 'tensor_engine/primitives/norm.py', 'Norm.divisor_nonzero', 'import torch', 1,
-         GUARD462),
-    Site('numeric-in-derivation', 'tensor_engine/primitives/route.py', 'Route.divisor_nonzero', 'import torch', 1,
-         GUARD462),
 )

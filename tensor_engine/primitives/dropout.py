@@ -26,8 +26,8 @@ from ..errors import FirstStepRefused, LimitRefusal
 from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import factor, scaled
-from ..defn.rules import X, derive
-from ..defn.mask import Inverted, NOISE_CHANNEL
+from ..defn import rules as exponents
+from ..defn.mask import Inverted, NOISE_CHANNEL, masked
 from ..defn import pointwise, term
 from .base import (first_order, CARRIES, NONNEGATIVE, NARROWED, ZERO, Dependence, Primitive, Sums, own_first, rescaled,
                    weights_logits)
@@ -36,7 +36,7 @@ Per = Literal["coordinate", "example"]
 PER = get_args(Per)
 
 
-def _expression(x=X, law=Inverted(), per_example=False):
+def _expression(x, law, per_example):
     draw = term.Draw(x.labels[:1] if per_example else x.labels, law)
     return term.co("mul", x, draw)
 
@@ -54,7 +54,7 @@ class Dropout(Primitive):
     def entry_ceiling(self, op, floors, ceilings):
         return ceilings[0]
 
-    rule_set, assumes, own_stated = derive(kind, _expression())
+    rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(masked, 1))
     claims = rule_set.claims()
 
     builders = ("dropout",)
@@ -63,7 +63,9 @@ class Dropout(Primitive):
         x, = pointwise.inputs(op)
         per_example = op.attrs["per"] == "example"
 
-        law = Inverted(lambda ctx: rate(op, ctx), op.attrs.get("attention_layout"))
+        p = (_probability(op.attrs["p"], 1.) if op.factor == ONE and "base_factor" not in op.attrs
+             else lambda ctx: rate(op, ctx))
+        law = Inverted(p, bool(op.attrs.get("attention_layout")))
         out = _expression(x, law, per_example)
 
         def execute(xs, w, ctx):
@@ -124,9 +126,6 @@ class Dropout(Primitive):
     # ----- structural zeros: m x / q -------------------------------------------------------------------------------
     def forward_zero(self, op, z, pz):
         return z[0]
-
-    def backward_zero(self, op, z, pz):
-        return [False], None
 
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d)
@@ -307,8 +306,11 @@ def drop_path(x, p: float = 0.5, training: bool = True):
 
 def rate(op, ctx) -> float:
     """The executed dropout rate: p = r^2 / (1 + r^2) with r = r0 x the op's factor, r0 from the base rate."""
-    p0 = op.attrs["p"]
-    r = math.sqrt(p0 / (1 - p0)) * ctx.factor(op)
+    return _probability(op.attrs["p"], ctx.factor(op))
+
+
+def _probability(p0, ratio):
+    r = math.sqrt(p0 / (1 - p0)) * ratio
     return r * r / (1 + r * r)
 
 

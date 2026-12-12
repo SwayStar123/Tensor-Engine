@@ -9,12 +9,9 @@ torch = pytest.importorskip("torch")
 
 from tensor_engine.defn.run import interpret
 from tensor_engine.defn.term import Draw, walk
-from tensor_engine.primitives import of
+from tensor_engine.primitives import KINDS, of
 from tests.defn_corpus import corpus, graph
 from tests.lipschitz_harness import build
-
-KINDS = ("act", "add", "attend", "bias", "delta_rule", "dropout", "gain", "lerp", "linear", "mul", "norm", "offset",
-         "residual", "route", "scale", "score_bias", "stop_gradient", "stream", "stream_map", "zero")
 
 
 @pytest.mark.parametrize("make,base,inputs", [pytest.param(*case, id=name) for name, case in corpus(KINDS).items()])
@@ -31,12 +28,13 @@ def test_term_runs_as_its_kernel(make, base, inputs):
     checked = 0
     for op, layer, xs, out in model.tape:
         defn = of(op).defn(op)
-        if defn is None:
-            continue
+        assert defn is not None, op.kind
         w = None if op.param is None else model.used_parameter(op, layer)
         ctx = replace(model.ctx, buffer=lambda n, layer=layer: model.fixed_buffer(n, layer))
         y = interpret(defn, op, xs, w, ctx)
-        torch.testing.assert_close(y, out, rtol=0, atol=1e-12 * max(out.abs().max().item(), 1.0),
+        # Hidden scores are -inf and must match exactly, not set the tolerance for the visible entries.
+        scale = out.masked_fill(out.isneginf(), 0).abs().max().item() if out.numel() else 0.0
+        torch.testing.assert_close(y, out, rtol=0, atol=1e-12 * max(scale, 1.0),
                                    msg=lambda m, op=op: f"{op.kind} {op.output.name}: {m}")
         if any(isinstance(t, Draw) for t in walk(defn.out)):
             evaluation = replace(ctx, training=False)
@@ -44,3 +42,182 @@ def test_term_runs_as_its_kernel(make, base, inputs):
                                        rtol=0, atol=0)
         checked += 1
     assert checked, "the model ran no op of a kind with a term"
+
+
+def test_linearisation_and_pullback():
+    """A repeated gather, detached masks, a reduction and a weighted scan exercise both directions of AD."""
+    from types import SimpleNamespace
+    from tensor_engine.defn import diff, term as t
+
+    b, p = t.B, t.P
+    f = t.Label("f", t.FEATURE)
+    x = t.Input((b, p, f), 0)
+    w = t.Param((f,))
+    y = t.move(x.labels, t.Gat(f, f, (0, 1, 0)), x)
+    mask = t.Sel(x.labels, y, f, 2)
+    a = t.co("mul", t.co("tanh", y), mask)
+    z = t.co("sub", a, t.Stop(t.red("max", (f,), a)))
+    z = t.co("div", z, t.co("add", t.red("mean", (f,), t.co("sq", z)), t.Const((), 1.)))
+
+    def step(state, slot):
+        next_state = t.co("add", t.co("tanh", state), slot)
+        return next_state, t.ein((b,), slot, next_state)
+
+    inp = t.co("mul", z, w)
+    scan = t.recurrence((inp,), (b, f), (b, p), None, step, "memory")
+    d = t.Defn(t.Fold(scan.labels, scan, scan, None), None)
+    ctx = SimpleNamespace(dtype=torch.float64)
+    gen = torch.Generator().manual_seed(23)
+
+    def draw(*shape):
+        return torch.randn(*shape, generator=gen, dtype=ctx.dtype)
+
+    def run(out, u, v, seed=None):
+        return interpret(replace(d, out=out), None, [u], v, ctx, seed=seed)
+
+    args = (draw(2, 4, 3).requires_grad_(), draw(3).requires_grad_())
+    g = draw(2, 4)
+    adj = diff.adjoint(d)
+    expected = torch.autograd.grad(run(d.out, *args), args, g)
+    for i, x0, grad in zip((0, None), args, expected):
+        torch.testing.assert_close(run(adj[i], *args, seed=g), grad, rtol=0, atol=1e-12)
+        seed = draw(*x0.shape)
+        direction = tuple(seed if x0 is v else torch.zeros_like(v) for v in args)
+        _, dy = torch.autograd.functional.jvp(lambda u, v: run(d.out, u, v), args, direction)
+        tangent = diff.tangent(d, i)
+        torch.testing.assert_close(run(tangent, *args, seed=seed), dy, rtol=0, atol=1e-12)
+
+
+def test_table_differential_excludes_padding_and_averages_repeats():
+    from types import SimpleNamespace
+    from tensor_engine.defn import diff
+    from tests.defn_corpus import lookup
+
+    op = next(op for op in lookup().ops if "embedding" in op.attrs)
+    ctx = SimpleNamespace(dtype=torch.float64, factor=lambda op: 1.)
+    xs = [torch.eye(7, dtype=ctx.dtype)[[0, 1, 1]].unsqueeze(0)]
+    w = torch.ones(4, 7, dtype=ctx.dtype, requires_grad=True)
+    d = of(op).defn(op)
+    y = d.executes_as(xs, w, ctx)
+    g = torch.ones_like(y)
+    expected, = torch.autograd.grad(y, w, g)
+    actual = interpret(replace(d, out=diff.adjoint(d)[None]), op, xs, w, ctx, seed=g)
+    torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+    _, dy = torch.autograd.functional.jvp(lambda v: d.executes_as(xs, v, ctx), w, w)
+    torch.testing.assert_close(interpret(replace(d, out=diff.tangent(d, None)), op, xs, w, ctx, seed=w),
+                               dy, rtol=0, atol=0)
+
+
+def test_full_selection_follows_the_executed_count():
+    """Selecting every member keeps its coordinate and has exactly its full sum of squared scores."""
+    from types import SimpleNamespace
+    from tensor_engine import Graph, Mono
+    from tensor_engine.defn.laws import Law, Selected
+    from tensor_engine.defn.term import Sel
+    from tensor_engine.graph import AVERAGED, DENSE
+
+    g = Graph()
+    n, d = g.dim("members", base_size=3), g.dim("features", base_size=2)
+    s, v = g.input("s", n, encoding=DENSE), g.input("v", (n, d), encoding=DENSE)
+    ctx = SimpleNamespace(size=lambda dim: dim.base_size, factor=lambda op: 1., dtype=torch.float64, ratios={},
+                          buffer=None)
+    xs = [torch.ones(1, 1, 3, dtype=ctx.dtype), torch.arange(6, dtype=ctx.dtype).reshape(1, 1, 3, 2)]
+    for k in (3, 2):
+        op = g.route(s, v, n, Mono(), f"y{k}", top_base_size=k, normalize=False).producer
+        op.attrs["selects_all"] = k != 3
+        definition = of(op).defn(op)
+        mask, = (t for t in walk(definition.out) if isinstance(t, Sel))
+        selected = Selected(mask, Law(1., {}), True).contract(Law(1., {}), 1., ctx)
+        total, = of(op).forward_sums(op)
+        actual = interpret(definition, op, xs, None, ctx)
+        torch.testing.assert_close(actual, of(op).run(op, xs, None, ctx))
+        if k == 3:
+            assert actual.tolist() == [[[6., 9.]]]
+            assert total.axes == (("in", 0, 0),) and total.count_alias == AVERAGED
+            assert selected.selected == (3., 3.)
+        else:
+            assert total.axes is None and total.count_alias is None and selected.selected is None
+
+
+@pytest.mark.parametrize("config", [{"kind": "max", "kernel_size": 2}, {"kind": "adaptive_max", "output_size": 1}])
+def test_max_pool_chooses_first_tied_input_in_row_major_order(config):
+    from types import SimpleNamespace
+    from tensor_engine import Graph
+    from tensor_engine.defn import diff
+
+    graph = Graph()
+    d = graph.dim("d", base_size=1)
+    source = graph.input("x", d, encoding="dense")
+    source.layout = ("batch", d, 2, 2)
+    op = graph.spatial_pool(source, "pool", config, input_shape=source.layout).producer
+    ctx = SimpleNamespace(dtype=torch.float64)
+    x = torch.tensor([[[[0., 1.], [1., 0.]]]], dtype=ctx.dtype, requires_grad=True)
+    defn = of(op).defn(op)
+    y = defn.executes_as([x], None, ctx)
+    g = torch.ones_like(y)
+    expected, = torch.autograd.grad(y, x, g)
+    actual = interpret(replace(defn, out=diff.adjoint(defn)[0]), op, [x], None, ctx, seed=g)
+    torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+
+
+@pytest.mark.parametrize("growth", [0, 1])
+def test_a_statistic_needs_no_display_name_to_count_its_coordinates(growth):
+    from tensor_engine import Graph
+    from tensor_engine.defn import counts, term
+    from tensor_engine.graph import DENSE
+
+    g = Graph()
+    d = g.dim("d", base_size=2, width=growth)
+    op = g.norm(g.input("x", d, encoding=DENSE), "n", gain=False, eps=1.).producer
+    definition = of(op).defn(op)
+    square, = (t for t in walk(definition.out) if isinstance(t, term.Red))
+    statistic = replace(op, output=replace(op.output, dims=()))
+    total, = counts.forward_sums(statistic, term.Defn(replace(square, name=None)), ())
+    assert total.axes == (("in", 0, 0),) and total.length == d.size and not total.bounded
+
+
+def test_fixed_spatial_axes_need_no_scaling_accumulation():
+    from tensor_engine import Graph, Mono
+    from tensor_engine.graph import DENSE
+
+    g = Graph()
+    d = g.dim("d", base_size=2)
+    x = g.input("x", d, encoding=DENSE)
+    x.layout = ("batch", d, Mono(), Mono())
+    pooled = g.spatial_pool(x, "avg", {"kind": "adaptive_avg", "output_size": (1, 1)})
+    assert of(pooled.producer).forward_sums(pooled.producer) == ()
+
+
+def test_broadcast_pullback_sums_each_copy_and_does_not_claim_identity():
+    from types import SimpleNamespace
+    from tensor_engine import Assumptions, Graph, Mono
+    from tensor_engine.defn import diff, term as t
+
+    graph = Graph(seq=Mono.of(seq=1))
+    d = graph.dim("d", base_size=1)
+    source = graph.input("x", d, encoding="dense")
+    first = graph.slice(source, (d,), "first", position_index=(1, slice(0, 1)))
+    op = graph.add(source, first, "broadcast").producer
+    ctx = SimpleNamespace(dtype=torch.float64)
+    x = torch.arange(3., dtype=ctx.dtype).reshape(1, 3, 1)
+    y = x[:, :1].clone().requires_grad_()
+    prim = of(op)
+    assert prim.index_map(op).inputs[1].positions != "identity"
+    reading = SimpleNamespace(graph=graph, assumptions=Assumptions(), grad={"first": Mono(), "broadcast": Mono()})
+    total, = prim.accumulations(op, reading)
+    assert not total.forward and total.length == graph.seq
+    dfn = prim.defn(op)
+    u, v = t.Input(dfn.out.labels, 0), t.Input(dfn.out.labels, 1)
+    for definition in (dfn, t.Defn(t.co("add", u, v)), t.Defn(t.ein(u.labels, u, v))):
+        out = interpret(definition, op, [x, y], None, ctx)
+        g = torch.ones_like(out)
+        expected, = torch.autograd.grad(out, y, g)
+        actual = interpret(t.Defn(diff.adjoint(definition)[1]), op, [x, y], None, ctx, seed=g)
+        torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+        tangent = interpret(t.Defn(diff.tangent(definition, 1)), op, [x, y], None, ctx, seed=torch.ones_like(y))
+        torch.testing.assert_close(tangent, interpret(definition, op, [x, y + 1], None, ctx) - out, rtol=0, atol=0)
+    # The kernel can bind the peer at runtime, but an unrecorded extent cannot give a precision count.
+    from tensor_engine.primitives.base import UndeclaredSums
+    source.layout = None
+    with pytest.raises(UndeclaredSums, match="without a bound extent"):
+        prim.accumulations(op, reading)

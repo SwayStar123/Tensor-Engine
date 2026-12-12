@@ -796,7 +796,8 @@ def _product(shared):
 
 
 SMALL = {
-    "tensor_engine.defn.program:require": Plant(lambda: _product(True), lambda: _product(False), raises=DerivationError),
+    "tensor_engine.defn.program:require": Plant(
+        lambda: _product(True), lambda: _product(False), raises=DerivationError),
     "tensor_engine.primitives.act:Act.act": _against(_exp, (lambda: _exp("nonesuch"), ValueError),
                                                      (lambda: _exp(stacked=True), DerivationError)),
     "tensor_engine.primitives.act:input_regime": Plant(

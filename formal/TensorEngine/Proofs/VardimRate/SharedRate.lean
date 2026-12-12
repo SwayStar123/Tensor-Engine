@@ -37,7 +37,7 @@ theorem prefixAverage_sup_tail {k : ℕ} (hk : k ≤ T) {g : (Fin k → ℝ) →
           ⟨measurable_pi_iff.2 fun _ => measurable_pi_apply _, CLT.iid_prefix_law (stdPi T) M⟩
     change sharedLaw T ((fun (E : ℕ → Fin T → ℝ) (i : Fin M) (t : Fin k) => eg (E i) t) ⁻¹' B) ≤ _
     rw [hΦ.measure_preimage hB.nullMeasurableSet]
-    refine (iid_average_tail_even (stdPi k) g (by positivity : 0 < r) hm hL hη hM).trans_eq ?_
+    refine (Rate.iid_average_tail_even (stdPi k) g (by positivity : 0 < r) hL hη hM).trans_eq ?_
     have hM' : 0 < (M : ℝ) := by exact_mod_cast hM
     rw [← div_div, ENNReal.ofReal_div_of_pos (pow_pos hM' r), ENNReal.ofReal_pow hM'.le, ENNReal.ofReal_natCast,
       div_eq_mul_inv, ENNReal.inv_pow]

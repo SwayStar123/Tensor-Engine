@@ -10,11 +10,6 @@ from . import term
 from .rules import Transfer
 
 
-def operands():
-    n, d = term.Label("members", term.FEATURE), term.Label("values", term.FEATURE)
-    return n, term.Input((n,), 0), term.Input((n, d), 1), (d,)
-
-
 def parts(t):
     """A selected sum, optionally divided by the sum of those same scores."""
     match t:
@@ -47,6 +42,17 @@ def parts(t):
 def matches(normalize, parts_):
     return (all(isinstance(a, term.Input) for a in parts_[:2])
             and (normalize is None or normalize == parts_[3]))
+
+
+def applies(op, parts_):
+    from ..primitives.route import _selection_count
+    scores, values, sel, normalized, floor, scale = parts_
+    return (matches(op.attrs["normalize"], parts_) and sel.labels == scores.labels
+            and sel.along.dim == op.inputs[0].dims[0] and sel.along in values.labels
+            and sel.executed_k == _selection_count(op) and sel.k == op.attrs["top"]
+            and sel.every == op.attrs["selects_all"]
+            and (sel.arg is not scores) == op.attrs["selection_bias"]
+            and (not normalized or floor.value == op.attrs["eps"]) and scale.value == op.attrs["base_scale"])
 
 
 VALUES, TOP = Input(1), Need(Attr("top"), "attrs[top]")
@@ -96,23 +102,24 @@ D_VALUES = claim("ROUTE_BACKWARD_VALUES", scale=K, weight=WEIGHT, g=G, top=TOP, 
 
 
 def _stated(self, op, assumptions=None):
-    from ..primitives.route import (_weights_split, _flips, spreads, _product_read, _trained_router, _update_stated,
+    from ..primitives.route import (weights_split, selection_flips, spreads, product_read, trained_router,
+                                    update_stated,
                                     UNCORRELATED_OWN_CHANGES, ALIGNED_ROUTED_PRODUCT, SELECTION_BIAS,
                                     SELECTED_MEAN_CENTERING, NORMALIZER_EPS)
     # the weights' change splits on member-private values at the init reading (`WEIGHTS`)
-    split = _weights_split(op, assumptions)
-    flips = _flips(op, assumptions)         # the flip term (`FLIP`): its upper side rests on these, `decided`
+    split = weights_split(op, assumptions)
+    flips = selection_flips(op, assumptions)         # the flip term (`FLIP`): its upper side rests on these, `decided`
     return (spreads(op) + self.assumes
             + ((UNCORRELATED_OWN_CHANGES,) if op.attrs["member_values"] else ())
-            + ((ALIGNED_ROUTED_PRODUCT,) if _product_read(op) else ())
+            + ((ALIGNED_ROUTED_PRODUCT,) if product_read(op) else ())
             + ((ROUTE_MARGIN,) if flips else ())
             + ((SELECTION_BIAS,) if flips and op.attrs["selection_bias"] else ())
             + ((BOUNDARY_AVOIDANCE, RESONANT_BASE_CONSTANTS) if rules.reselects(op) else ())  # free steps re-select
-            + ((ROUTER_MAXIMALITY,) if _trained_router(op) else ())
+            + ((ROUTER_MAXIMALITY,) if trained_router(op) else ())
             + ((ROUTER_OWN_DESCENT,) if split else ())
             + ((SELECTED_MEAN_CENTERING,) if op.attrs["normalize"] and not op.attrs["eps"] else ())
             + ((NORMALIZER_EPS,) if op.attrs["eps"] else ())
-            + (() if assumptions is None else _update_stated(op, assumptions, split)))
+            + (() if assumptions is None else update_stated(op, assumptions, split)))
 
 
 def selected(s, v):

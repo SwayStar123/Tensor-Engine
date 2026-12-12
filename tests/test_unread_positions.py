@@ -573,14 +573,15 @@ def test_a_feature_concat_records_its_joined_axis_once_even_where_its_dim_repeat
     from tensor_engine import Graph
     from tensor_engine.primitives import of
     from tensor_engine.primitives.base import attr_axes
-    from tensor_engine.primitives.concat import _placed
     g = Graph()
     n, h1, h2 = g.dim("n", width=1, base_size=3), g.dim("h1", width=1, base_size=2), g.dim("h2", width=1, base_size=1)
     parts = [g.input(name, (n, h), encoding="dense") for name, h in (("a", h1), ("b", h2))]
     op = g.concat(parts, (n, n), "joined").producer
     prim = of(op)
     assert op.attrs["joined"] == 1 and attr_axes(prim, op, None, "axis") == (1,)
-    assert [relation[1:3] for relation in _placed(prim, op)] == [(n, h1), (n, h2)]
+    out = prim.defn(op).out
+    assert out.ix.out is out.labels[-1] and out.ix.out.dim == n
+    assert tuple(l.dim for l in out.ix.axes) == (h1, h2)
     xs = [torch.zeros(2, 3, 2), torch.ones(2, 3, 1)]
     assert torch.equal(prim.run(op, xs, None, None), torch.cat(xs, dim=2))
 
@@ -811,3 +812,77 @@ def test_a_floor_bounded_from_a_fitted_ones_rests_on_its_block(read):
     regrouped = ("min", based[pool][0], 1)
     floor = ("max", regrouped, ("min", based[g.tensors["W_h"]][0], 1)) if read == "regrouped" else regrouped
     assert based[g.tensors["W_out"]] == (floor, frozenset({pool}))
+
+
+def test_softmax_over_logits_preserves_the_selected_head():
+    """Selecting the first head after a row softmax cannot make the second head live."""
+    g = Graph()
+    head, pair, logits = (g.dim(name, base_size=n) for name, n in (("head", 1), ("pair", 2), ("logits", 3)))
+    a, b = [g.input(name, (head, logits), encoding="dense") for name in ("left", "right")]
+    both = g.concat([a, b], (pair, logits), "both")
+    weights = g.feature_softmax(both, logits, "weights")
+    result = g.slice(weights, (head, logits), "first", {0: (0., .5)})
+    demand = {result: exactly(frozenset({0}))}
+    for op in reversed(g.ops):
+        demand.update(zip(op.inputs, pulled(g, op, demand[op.output])))
+    assert demand[a].some and demand[b].unread
+
+
+def test_a_fractional_cut_uses_the_executed_cell_boundary():
+    from fractions import Fraction
+
+    g = Graph()
+    d, out = g.dim("d", base_size=3), g.dim("out", base_size=2)
+    x = g.input("x", d, encoding="dense")
+    op = g.slice(x, (out,), "take", {0: (0., .5)}).producer
+    # round(3 / 2) includes both of the first two cells.
+    assert dict(pulled(g, op, ALL)[0].features)[d] == ((0, Fraction(2, 3)),)
+
+
+def test_underflowing_table_entry_is_not_a_certain_position():
+    g = Graph()
+    x = g.input("x", g.dim("d"), encoding="dense")
+    op = g.position_reduce(x, "pool", operation="table", table=((1.e-12, 1.),)).producer
+    value = torch.ones((1, 2, 1), dtype=torch.float16, requires_grad=True)
+    from types import SimpleNamespace
+    from tensor_engine.primitives import of
+    result = of(op).run(op, [value], None, SimpleNamespace(dtype=value.dtype, factor=lambda op: 1.))
+    (dx,) = torch.autograd.grad(result.sum(), value)
+    assert dx[0, 0].item() == 0
+    read, = pulled(g, op, ALL)
+    assert read.must is not None and 0 not in read.must and (read.may is None or 0 in read.may)
+
+
+def test_singleton_normalizers_do_not_require_a_nonzero_adjoint():
+    g = Graph()
+    d = g.dim("one", base_size=1)
+    x = g.input("x", d, encoding="dense")
+    feature = g.feature_softmax(x, d, "feature")
+    groups = g.group_softmax(x, 1, (0, 1), "groups")
+    window = g.keymask(g.contract(x, x, d, "scores"), "window", mode="window", count=1)
+    pair = g.softmax(window, "weights", mask="none")
+    for output in (feature, groups, pair):
+        read, = pulled(g, output.producer, ALL)
+        assert not read.some and read.must == frozenset(), output.name
+
+
+def test_detached_or_unseeded_paths_cannot_certify_a_dense_adjoint():
+    from tensor_engine.defn import term
+    from tensor_engine.defn.reads import reads as term_reads
+    from tensor_engine.exponents import ONE
+    from tensor_engine.graph import Op, Tensor
+
+    op = Op("probe", (Tensor("x", ()),), Tensor("out", ()))
+    x = term.Input((term.B, term.P), 0)
+    q = term.Label("q", term.POSITION, extent=term.P)
+    masked = term.Co((term.B, q, term.P), "where", (term.pred(("<=", term.P, q)), x, term.Stop(x)))
+
+    def step(state, v):
+        following = term.co("mul", state, v)
+        return following, following
+
+    for out in (term.co("add", x, term.Stop(term.red("sum", (term.P,), x))),
+                term.red("sum", (term.P,), masked),
+                term.recurrence((x,), (term.B,), x.labels, ONE, step, "memory")):
+        m, = term_reads(op, term.Defn(out)).index_map.inputs
+        assert m.detached or m.unsure or m.kind == "top"

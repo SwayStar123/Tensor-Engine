@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.Programs.General.X.RowWise
 import TensorEngine.Proofs.Programs.Measurable.Limit
 
 open MeasureTheory
@@ -79,7 +80,7 @@ abbrev Program.rows (k n : ℕ) (W : Draw M n) := GenX.gvarsT P.mat P.tr P.input
 
 /-- Moment-free execution on the same Gaussian matrices. -/
 abbrev Program.frozenRows (k n : ℕ) (W : Draw M n) :=
-  GenX.gvarsT P.mat P.tr (Measurable.rowX 1 (P.frozen K)) n k W
+  GenX.gvarsT P.mat P.tr (rowX 1 (P.frozen K)) n k W
 
 /-- Regression innovation variance of a matrix use. -/
 def Program.pivot (k : ℕ) : ℝ := Measurable.qStar P.mat P.tr 1 (P.frozen K) (P.law k)

@@ -42,7 +42,7 @@ from ..capture import join_scaled, leading_indices
 from ..crossover import BaseCount
 from ..errors import DerivationError
 from ..exponents import ONE, Mono, mono_max
-from ..graph import AVERAGED, Dim, Graph, Tensor
+from ..graph import Graph, Tensor
 from ..objectives import CROSS_ENTROPY
 from ..lipschitz import OpBound, extent, normaliser
 from ..rulelang import (DX, G, INIT_COHERENT, NOTHING, ONE_, TRAINING, UPDATE, X, Absent, Acting, Cat, Do, Each, Expr,
@@ -51,11 +51,12 @@ from ..rulelang import (DX, G, INIT_COHERENT, NOTHING, ONE_, TRAINING, UPDATE, X
 from ..rulelang import semantics
 from . import linear
 from ..defn import matrix
-from ..index_maps import position_wise
-from .base import (first_order, UNIT, Dependence, Primitive, Sums, backward_sum, floor_read,
-                   gradient_formed, product_sum, weight_gradient, same_axes, use_positions, declared_positions)
-from .base import ForwardSum, forward_accumulation
-from .depth_stack import DepthStack, _count_key, stack_depth, stack_start
+from ..defn import term
+from .base import (first_order, UNIT, Dependence, Primitive, backward_sum, floor_read,
+                   gradient_formed, product_sum, weight_gradient, use_positions, declared_positions)
+from .base import forward_accumulation
+from .depth_stack import DepthStack, _count_key, appended, stack_depth, stack_start
+from ..key_share import key_share
 from .stream import stream_updates
 
 RANDOM_QUERY = Stated(
@@ -109,8 +110,8 @@ ORTHOGONAL_KEYS = Stated(
     "part (-(g . B) u_0, `STATE_DIRECTION`): n ~ 2 N. An eps sized at this reading (`solve.eps_readings`) is "
     "sized at a bound where the mean term is one. Depth-tied writes W share one key u_w: the gradient is "
     "(g . W)(u_w - u_0) over n, which the reading bounds (its keys' gain is at least one). The query's share of "
-    "the sources' mean square (`key_share`) reads the keys' cosines as 0; their O(n / N) correction is not derived "
-    "(results/pro_prompts/P473)")
+    "the sources' mean square (`key_share`) is exact for independent uniform keys, a certified enclosure "
+    "(`tensor_engine.key_share`)")
 
 
 KEY_EPS = 1e-12             # the keys' RMS normalisation (`source_keys`)
@@ -191,35 +192,12 @@ class DepthRead(Primitive):
     assumes = (QUERY_UPDATE,)
     normalises = (SOURCES, None)        # logits w . RMSNorm(v_s): the query, its parameter, and every source
 
-    def keeps_entries(self, op):
-        return False
-
-    def axis_links(self, op):
-        links = same_axes(op, list(range(len(op.inputs))))     # the stack (and the partial sum): the stack's dims
-        return links + [[("param", "out_dims", k), ("in", 0, k)] for k in range(len(op.param.out_dims))]
-
     rule_set = rulelang.RuleSet(
         "depth_read", forward=FORWARD, delta=DELTA, backward=Each(Sum(G, WEIGHT)),     # each source: its weight times g
         param_activation=GRADIENT)
     claims = rule_set.claims()
 
     builders = ("depth_read",)
-
-    sums = Sums.DECLARED
-
-    def index_map(self, op):
-        return position_wise(op)  # mixes one position's entries
-
-    def forward_sums(self, op):
-        # each key's RMS norm over its features (unbounded), its logit w . u over them, then over the sources the
-        # softmax's normaliser (convex weights) and the mixture
-        n, features = semantics.quantity(SOURCES, op), semantics.quantity(FEATURES, op)
-        axes = tuple(("param", "out_dims", k) for k in range(len(op.param.out_dims)))
-        return (ForwardSum("key mean square", features, False, axes), ForwardSum("logits", features, False, axes),
-                ForwardSum("denominator", n, True, None), ForwardSum("mixture", n, False, None))
-
-    def count_dims(self, op):
-        return (Dim(AVERAGED, semantics.quantity(SOURCES, op)),)
 
     def sum_rule(self, op, d):
         """Per source the key's mean square over the features (aligned) and its logit w . u over them (a trainable
@@ -345,21 +323,12 @@ class DepthRead(Primitive):
     def dependence(self, op):
         return Dependence()     # the state over n (a random query: within a constant of it), whatever the sources' law
 
-    # ----- structural zeros: the weights are never zero; the query's gradient vanishes with the sources ---------------
-    def forward_zero(self, op, z, pz):
-        return all(z)
-
-    def backward_zero(self, op, z, pz):
-        return [False] * len(op.inputs), all(z)
-
     def flat_at(self, op, values, graph):
         # one source at every block (the start alone: no push on the stack, no partial): its weight is 1 whatever the
         # logits, so the query's gradient is exactly zero
         one = not _partial(op) and not stream_updates(Graph.stream_of(op.inputs[0]), graph)
-        return [False] * len(op.inputs), one and op.param is not None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d) or (dp and not all(z1))
+        safe = one and self.divisor_nonzero(op, [v is not None and v.zero for v in values])
+        return [False] * len(op.inputs), safe and op.param is not None
 
     def init_parity(self, op, xs, sweep):
         # the logits w . u_s over the growing features, CLT: exactly zero at a zero query; a random one is the read's
@@ -375,8 +344,11 @@ class DepthRead(Primitive):
         return provenance.par_generic(*xs)
 
     def constants(self, op, step):
+        import torch
         from .dependence import zero_unless
-        return zero_unless((source_values(*step.constants) != 0).any(2), step.out_shape)     # every source zero there
+        sources = source_values(*step.constants)
+        safe = self.divisor_nonzero(op, [None] * len(op.inputs), step)
+        return zero_unless(((sources != 0) | ~torch.as_tensor(safe)).any(2), step.out_shape)
 
     # ----- execution -------------------------------------------------------------------------------------------------
     def lipschitz(self, op, xs, weight, ctx):
@@ -396,8 +368,20 @@ class DepthRead(Primitive):
         values = xs[0] if not _partial(op) else torch.cat([xs[0], xs[1].unsqueeze(2)], dim=2)
         return values.pow(2).mean(tuple(range(3, values.dim()))).sqrt()
 
-    def run(self, op, xs, w, ctx):
-        return depth_read(xs[0], w, xs[1] if _partial(op) else None, KEY_EPS)
+    def defn(self, op):
+        _, values = appended(op)
+        entries, *over = values.labels[2:]
+        dims = tuple(lab for lab in over if lab.sort == term.FEATURE)
+        query = term.Param(dims, tuple(("out_dims", j) for j in range(len(dims))))
+        query = term.move((term.P, *dims), term.Bc(term.P, term.P), query)
+        query = term.move((term.B, term.P, *dims), term.Bc(term.B, term.B), query)
+        square = term.red("mean", tuple(over), term.co("sq", values), "key mean square")
+        inverse = term.co("rsqrt", term.co("add", square, term.Const((), KEY_EPS)))
+        keys = term.co("mul", values, inverse)
+        logits = term.ein(values.labels[:3], keys, query, name="logits")
+        weights = term.softmax(logits, entries)
+        out = term.ein((term.B, term.P, *over), weights, values, name="mixture")
+        return term.Defn(out, lambda xs, w, ctx: depth_read(xs[0], w, xs[1] if _partial(op) else None, KEY_EPS))
 
     def predict(self, op, xs, ctx):
         count = ctx.notes.get(_count_key(op.inputs[0]), 1)
@@ -580,7 +564,7 @@ _ENTRIES = ("the executor records a depth stack as its entries side by side, not
             "scale stands for: over n uncorrelated entries (`depth_push.UNCORRELATED`) their RMS is the state's over "
             "n^1/2")
 _DEPTH_MISS = ("at 2-8 blocks the attention reads' queries' gradients sit above their finite-depth predictions "
-               "(`state_direction_bends`), `read_attn0` by +0.31 ± 0.06 and `read_attn1` by +0.19 (an attention "
+               "(`state_direction_bends`), `read_attn0` by +0.29 ± 0.06 and `read_attn1` by +0.17 (an attention "
                "branch's backward gain and its positions' dependent gradients are not derived); block 1's attention "
                "gradients 0.24 above (Adam), block 0's read changes 0.3 above (Muon)")
 # finite-width deviations of a pre-norm block's readout, shared by the cases measuring one (and the plain transformer)
@@ -631,24 +615,9 @@ def final_gain_mean(graph, optimizer, kwargs: dict, gain: str = "ln_f") -> tuple
 
 STATE_SHARE = ("at these depths a query's sources are not yet a dominant start beside its writes' sum "
                "(`STATE_DIRECTION`): per block the share of their mean square its gradient sees (`key_share`: the part "
-               "orthogonal to the state at orthogonal keys, `ORTHOGONAL_KEYS`) falls to its depth exponent from "
-               "above, block 1's read of the start alone has no gradient, and the blocks' copies pool by their "
-               "consumers' gradients (`query_moments`), larger at the early blocks than the representative's")
-
-
-def key_share(rms, features: int) -> float:
-    """E|sum_s (g . v_s) u_s|^2 / (N^2 A), A = sum_s r_s^2, per unit of g's isotropic source's variance: the share of
-    the sources' mean square (RMS ``rms``) a query's gradient sees, g isotropic off their sum, at orthogonal keys
-    (`ORTHOGONAL_KEYS`): 1 - sum r^4 / A^2; refused beyond ``features`` sources, which cannot be orthogonal."""
-    import numpy as np
-    r = np.asarray(rms, dtype=float)
-    if len(r) > features:
-        raise DerivationError(f"key_share: {len(r)} sources over {features} features cannot have orthogonal keys "
-                              "(`ORTHOGONAL_KEYS`)")
-    if len(r) == 1:
-        return 0.0          # the projection removes the one source
-    total = float(r @ r)
-    return 1 - float((r ** 4).sum()) / total ** 2
+               "orthogonal to the state over independent uniform keys, `ORTHOGONAL_KEYS`) falls to its depth "
+               "exponent from above, block 1's read of the start alone has no gradient, and the blocks' copies pool by "
+               "their consumers' gradients (`query_moments`), larger at the early blocks than the representative's")
 
 
 def query_moments(model, start, seq: int) -> dict[str, list[tuple[float, float]]]:

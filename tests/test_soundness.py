@@ -740,7 +740,7 @@ PLANTED = [
     ("exchangeable_inputs", "attend", "exchangeable_inputs", _plant((0, 1))),
     ("scalar_function", "norm", "scalar_function", _plant(())),
     ("dead_entries", "act", "dead_entries", Primitive.dead_entries),                 # relu's off piece
-    ("projects_backward", "norm", "projects_backward", Primitive.projects_backward),      # the norm's y <y, g> / n
+    ("projects_backward", "norm", "projects_backward", _plant(False)),      # the norm's y <y, g> / n
     ("kinked", "act", "scalar_function", _plant(())),                                      # relu's kink undeclared
     ("kinked", "add", "scalar_function", _plant((0.0,))),                                  # a kink a sum lacks
     ("noncancelling", "linear", "noncancelling", _plant(True)),
@@ -1110,10 +1110,11 @@ def test_a_one_slot_pool_reads_no_logits_and_its_order_is_undetermined(monkeypat
 def test_a_window_over_queries_joined_past_its_keys_may_show_a_row_none(monkeypatch):
     """Executed, queries 2 and 3 of the joined scores see no key and reach none; a window read as showing every row
     whatever reaches it (the scores' contractions alone, through the concat) is refuted there."""
-    from tensor_engine.primitives import keymask
+    from tensor_engine.primitives import base, keymask
     (masked,) = [site for site in sites()["joined window"] if site.op.kind == "keymask"]
     assert not keymask.shows_every_row(masked.op) and soundness.check_index_map(masked) == []
-    monkeypatch.setattr(keymask, "shows_every_row", lambda op: op.attrs["mode"] == "window")
+    monkeypatch.setattr(base, "own_unmasked_pairs", lambda scores: True)
+    assert keymask.shows_every_row(masked.op)
     assert soundness.check_index_map(masked)
 
 
@@ -1147,15 +1148,14 @@ def test_a_kept_or_narrowed_restriction_whose_op_moves_keys_is_refuted_at_its_he
 
 
 @pytest.mark.parametrize("graph, kind, old", [
-    ("window over blocks", "keymask", lambda m: ("shows_every_row", lambda op: op.attrs["mode"] == "window"
-                                                 and m._own_pairs(op.inputs[0]))),
-    ("queries joined", "concat", lambda m: ("union_restrictions", lambda parts, hidden, along_keys:
-                                            union_restrictions(parts, hidden, True)))])
+    ("window over blocks", "keymask", lambda m, r: (m.Keymask, "pair_restriction", _plant(replace(r, empty=False)))),
+    ("queries joined", "concat", lambda m, r: (m, "union_restrictions", lambda parts, hidden, along_keys:
+                                               union_restrictions(parts, hidden, True)))])
 def test_masked_logits_derived_to_show_every_row_a_key_do(monkeypatch, graph, kind, old):
     """A window over a blocks mask and a queries join inherit empty rows; the old derivations, refuted, did not."""
     import importlib
     module = importlib.import_module(f"tensor_engine.primitives.{kind}")
     (site,) = [site for site in sites()[graph] if site.op.kind == kind and site.op.output.name in ("masked", "joined")]
     assert visible_keys(site.op.output).empty and soundness.check_visible_keys(site) is None
-    monkeypatch.setattr(module, *old(module))
+    monkeypatch.setattr(*old(module, visible_keys(site.op.output)))
     assert not visible_keys(site.op.output).empty and soundness.check_visible_keys(site)

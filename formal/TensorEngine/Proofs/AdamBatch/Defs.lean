@@ -17,8 +17,6 @@
    (a placeholder hosting the moment f_(t,b)), `bI t b = ω + 3p + 2` (W transposed on δh2_(t,b)). The transposed
    uses at step T are not read by the trained quantities (the layout is kept uniform). Matrix 0 is W; every other
    instruction k has its own matrix k + 1 (input 1).
-   * the executed program (`Xexec`): a `GenX` program with an abstract input map whose events are the exact
-     finite-n outer averages (`execZ`);
    * the ideal program (`idealPhi`, `idealPsi`): a NETSOR⊤+ program (`GenX.xM`) whose forward / transposed outer
      terms are deterministic functions Fs_(t,b)(δh2 history) and Gs_(t,b)(x1 history) of the row (the limits of the
      outer averages, `Consistent`), and whose output events are its moments. -/
@@ -140,41 +138,6 @@ def psiRow (k : ℕ) (u z : ℕ → ℝ) : ℝ :=
       (bOf c.B ((k - (d + 1)) / 3)))
   else 0
 
-/-! ### The executed events: exact outer averages over the n rows -/
-
-section Exec
-
-variable {n : ℕ}
-
-/-- The Adam update of entry (i, j) of W at step s + 1 (scaled): adS of the batch-mean products
-    (1/B) Σ_b δh2_(r,b),i x1_(r,b),j, r ≤ s. -/
-def qW (A Z : Fin n → ℕ → ℝ) (i j : Fin n) (s : ℕ) : ℝ :=
-  adS c (fun r : Fin (s + 1) => (∑ b ∈ range c.B, dd c (A i) (Z i) r b * x1 c (A j) (Z j) r b) / c.B)
-
-/-- The value of event e (slot p = e/3 = tB + b) at row i, given the rows A and all events Z:
-    yF_(t,b),i = (1/n) Σ_j Σ_(s<t) qW_ij(s) x1_(t,b),j (e = 3p), f_(t,b) = (1/n) Σ_l v_t,l act(h2_(t,b),l)
-    (e = 3p + 1), yB_(t,b),i = (1/n) Σ_l Σ_(s<t) qW_li(s) δh2_(t,b),l (e = 3p + 2). -/
-def evExec (A Z : Fin n → ℕ → ℝ) (e : ℕ) (i : Fin n) : ℝ :=
-  if e % 3 = 0 then (∑ j, (∑ s : Fin (tOf c.B (e / 3)), qW c A Z i j s)
-      * x1 c (A j) (Z j) (tOf c.B (e / 3)) (bOf c.B (e / 3))) / n
-  else if e % 3 = 1 then (∑ l, vv c (A l) (Z l) (tOf c.B (e / 3))
-      * c.act (h2 c (A l) (Z l) (tOf c.B (e / 3)) (bOf c.B (e / 3)))) / n
-  else (∑ l, (∑ s : Fin (tOf c.B (e / 3)), qW c A Z l i s)
-      * dd c (A l) (Z l) (tOf c.B (e / 3)) (bOf c.B (e / 3))) / n
-
-/-- The executed events (each reads the earlier ones only). -/
-def execZ (A : Fin n → ℕ → ℝ) (e : ℕ) : Fin n → ℝ :=
-  evExec c A (fun i e' => if h : e' < e then execZ A e' i else 0) e
-termination_by e
-decreasing_by exact h
-
-/-- The executed program's input map: instruction a reads the rows of the array of the first a G-vars and the
-    events computed from that array. -/
-def Xexec : InMap := fun {_} a G j =>
-  phiRow c a (eg (G j)) (fun e => execZ c (fun i => eg (G i)) e j)
-
-end Exec
-
 /-! ### The ideal events: outer averages replaced by deterministic functions of the row -/
 
 /-- Limit outer functions: Fs t b (forward, of the δh2 history of steps < t) and Gs t b (transposed, of the x1
@@ -253,21 +216,18 @@ def run (S0 : Net n d) : ℕ → Net n d
 
 variable (T : ℕ)
 
-/-- The executed program's G-vars. -/
-abbrev aG (Ws : Idx (K c.B d T + 1) n → ℝ) : Fin n → Fin (K c.B d T) → ℝ :=
-  GenX.gvarsT (aMat c.B d T) (aTr d) (Xexec c) n (K c.B d T) Ws
-
-/-- Its rows by index. -/
-abbrev aA (Ws : Idx (K c.B d T + 1) n → ℝ) : Fin n → ℕ → ℝ := fun i => eg (aG c T Ws i)
-
-/-- Its events. -/
-abbrev aZ (Ws : Idx (K c.B d T + 1) n → ℝ) : Fin n → ℕ → ℝ := fun i e => execZ c (aA c T Ws) e i
-
-/-- The initial network read from the program's arrays: U = [g_0, ..., g_(d−1)], W = W_0 (matrix 0), v = g_d,
-    moments 0. -/
-def init (Ws : Idx (K c.B d T + 1) n → ℝ) : Net n d :=
-  { U := fun i j => aA c T Ws i j, W := blk Ws 0, v := fun i => aA c T Ws i d,
-    mU := 0, wU := 0, mW := 0, wW := 0, mv := 0, wv := 0 }
+/-- The initial network read from the program's arrays: U's columns and v are the row sums of the matrices
+    1, ..., d + 1 on the constant 1, W is matrix 0, moments 0. -/
+def init (Ws : Idx (K c.B d T + 1) n → ℝ) : Net n d where
+  U := fun i j => Ops.linear (1 / Real.sqrt n) (blk Ws ⟨j + 1, by have := j.isLt; unfold K; omega⟩) (fun _ => 1) i
+  W := blk Ws 0
+  v := fun i => Ops.linear (1 / Real.sqrt n) (blk Ws ⟨d + 1, by unfold K; omega⟩) (fun _ => 1) i
+  mU := 0
+  wU := 0
+  mW := 0
+  wW := 0
+  mv := 0
+  wv := 0
 
 end Run
 

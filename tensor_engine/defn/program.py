@@ -5,14 +5,16 @@ discharge and certificates. A compound definition is not a new trusted kernel or
 """
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from ..errors import DerivationError
 from ..exponents import ONE
-from ..graph import Dim, graph_inputs
+from ..graph import Dim, conv_extent, graph_inputs, parameter_axes
 from . import contractions, term
+from .correspondence import agrees, labelled, placed
 
 if TYPE_CHECKING:
     from .rules import Transfer
@@ -30,8 +32,9 @@ def dims(t):
 
 
 def _sources(graph, x):
-    return ({t.source for t in graph_inputs([x])}
-            | {op.param.name for op in graph.upstream_ops([x]) if op.param is not None})
+    from ..primitives.base import random_sources
+    return (random_sources(x) | {("input", t.source) for t in graph_inputs([x])}
+            | {("param", op.param.name) for op in graph.upstream_ops([x]) if op.param is not None})
 
 
 @dataclass(frozen=True, eq=False)
@@ -42,8 +45,18 @@ class Reading:
     build: Callable | None = None
     transfer: Transfer | None = None
     resource: term.Term | None = None
+    original: term.Term | None = None
+    domain: Callable | None = None
+
+    @property
+    def source(self):
+        return self.node if self.original is None else self.original
 
     def bind(self, graph, inputs, name, factor=ONE):
+        for leaf in term.walk(self.source):
+            require(labelled(leaf), leaf, "the same computation and labelled axes in the expanded definition")
+            if isinstance(leaf, term.Param):
+                require(leaf.differential is None, leaf, "a builder for a weighted parameter differential")
         values = {}
         resources = set()
         number = 0
@@ -57,22 +70,48 @@ class Reading:
                 require(0 <= t.index < len(inputs), t, f"input {t.index}")
                 x = inputs[t.index]
                 require(graph.tensors.get(x.name) is x and x.dims == dims(t), t, "matching graph input dimensions")
-                require(term.laid_out(x, tuple(l for l in t.labels if l.sort == term.FEATURE)) == t.labels,
-                        t, "a proved input layout")
+                require(placed(x, t), t, "one label per recorded physical input axis")
                 values[cell] = x
                 return x
             xs = tuple(apply(a) for a in cell.operands)
             if cell.resource is not None:
                 require(cell.resource not in resources, t, "a joint action law for a repeated parameter or draw")
                 resources.add(cell.resource)
+                product = t.args[0] if isinstance(t, term.Co) and isinstance(t.args[1], term.Fac) else t
+                if isinstance(cell.resource, term.Param) and not isinstance(product, term.Ein):
+                    axes = parameter_axes(xs[0].dims, dims(cell.resource), name)
+                    features = tuple(l for l in cell.operands[0].node.labels if l.sort == term.FEATURE)
+                    labels = cell.operands[0].node.labels
+                    require((not axes or labels[-len(features):] == features)
+                            and tuple(features[i] for i in axes) == cell.resource.labels, t,
+                            "the parameter's exact executed axis occurrences")
             label = name if cell is self else f"{name}_{number}"
             number += 1
+            require(not isinstance(cell.resource, term.Param) or label not in graph.params, t,
+                    "a fresh parameter for this instruction")
             y = cell.build(graph, label, factor, *xs)
-            require(y.dims == dims(t), t, "a labelled output layout theorem")
+            from ..primitives import of
+            op = y.producer
+            definition = of(op).defn(op)
+            require(op.inputs == xs and y.dims == dims(t) and agrees(cell, definition.out, op),
+                    t, "the same computation and labelled axes in the expanded definition")
+            from .rules import instantiate
+            instantiate(op, definition.out, of(op).rule_set, requested=cell)
             values[cell] = y
             return y
 
-        return apply(self)
+        # A refused candidate must not leave new parameters, readers or outputs on the caller's graph.
+        before = len(graph.ops)
+        params, tensors, uses = graph.params.copy(), graph.tensors.copy(), graph.base_uses.copy()
+        readers = [(op, op.attrs.copy(), op.own_pairs) for op in graph.ops]
+        try:
+            return apply(self)
+        except Exception:
+            del graph.ops[before:]
+            graph.params, graph.tensors, graph.base_uses = params, tensors, uses
+            for op, attrs, pairs in readers:
+                op.attrs, op.own_pairs = attrs, pairs
+            raise
 
 
 def product(t):
@@ -109,7 +148,7 @@ def projection(t, parts):
     return build
 
 
-def matmul(product, scaled):
+def matmul(product, scaled, frames):
     a, w = product.args
 
     def build(g, name, factor, x):
@@ -117,24 +156,33 @@ def matmul(product, scaled):
         summed = contractions.summed(product)
         require(w.labels == outputs + summed, product, "a transposed parameter use with a declared source")
         out = tuple(l.dim for l in outputs)
-        if isinstance(a, term.Move) and isinstance(a.ix, term.Aff):
-            ix = a.ix
-            require(ix.axis == ix.window == term.P and ix.tap == summed[-1] and not ix.reverse
-                    and a.args[0].labels == (term.B, *summed[:-1], term.P)
-                    and product.labels == (term.B, *outputs, term.P)
-                    and len(outputs) == 1 and len(summed) == 2 and ix.mode == "zeros"
-                    and ix.lo == ix.hi and ix.fill == 0 and not isinstance(ix.kernel, tuple)
-                    and (not scaled or factor == ONE), product,
-                    "an unscaled channel-first convolution with a symmetric window")
-            tap = ix.tap.dim
-            require(tap.extent is not None and (ix.kernel == tap or ix.kernel == tap.extent), a,
+        if frames:
+            axes = tuple(ix.axis for ix in frames)
+            require(all(ix.axis.sort == term.POSITION and ix.axis == ix.window and not ix.reverse
+                        and ix.mode == "zeros" and ix.lo == ix.hi and ix.fill == 0 for ix in frames)
+                    and a.labels == (term.B, *summed[:-1], *axes, summed[-1])
+                    and product.labels == (term.B, *outputs, *axes)
+                    and len(outputs) == 1 and len(summed) == 2 and (not scaled or factor == ONE),
+                    product, "an unscaled channel-first convolution with symmetric windows")
+            tap = summed[-1].dim
+            sizes = tuple(ix.kernel.extent if isinstance(ix.kernel, Dim) else ix.kernel for ix in frames)
+            require(all(isinstance(n, int) and n > 0 for n in sizes) and tap.extent == math.prod(sizes), a,
                     "a fixed kernel extent matching the tap label")
+            layout = x.physical_layout
+            require(layout is not None and len(layout) == len(frames) + 2 and layout[:2] == ("batch", summed[0].dim),
+                    a, "a recorded channel-first input layout")
             y = g.conv(x, out, tap, name)
-            spatial = {"kernel_size": (tap.extent,)}
-            for key, value, default in (("padding", ix.lo, 0), ("stride", ix.stride, 1), ("dilation", ix.dilation, 1)):
-                if value != default:
-                    spatial[key] = (value,)
+            spatial = {"kernel_size": sizes}
+            for key, field, default in (("padding", "lo", 0), ("stride", "stride", 1), ("dilation", "dilation", 1)):
+                values = tuple(getattr(ix, field) for ix in frames)
+                if any(v != default for v in values):
+                    spatial[key] = values
             y.producer.attrs["spatial"] = spatial
+            positions = []
+            for n, ix, size in zip(layout[2:], frames, sizes):
+                same = ix.stride == 1 and 2 * ix.lo == ix.dilation * (size - 1)
+                positions.append(n if same else conv_extent(n, size, ix.stride, ix.lo, ix.dilation))
+            y.layout = ("batch", out[0], *positions)
             return y
         require(a.labels[-len(summed):] == summed and product.labels == a.labels[:-len(summed)] + outputs,
                 product, "a matrix contraction on trailing coordinates")
@@ -187,19 +235,16 @@ def selected(t, parts):
         require(sel.arg is scores and isinstance(eps, (int, float)) and isinstance(scale, (int, float))
                 and isinstance(k, (int, Dim)) and dims(parts[1]) and dims(parts[1])[0] == sel.along.dim,
                 t, "a supported selection count and a fixed score scale")
-        require(sel.k == (k.size if isinstance(k, Dim) else ONE), sel, "consistent selection extents")
         return g.route(s, v, sel.along.dim, k if isinstance(k, Dim) else ONE, name, normalize=normalize,
                        top_base_size=k if isinstance(k, int) else None, eps=eps, scale=factor, base_scale=scale)
     return build
 
 
-def unroll(t):
-    def build(g, name, factor, q, k, v, *extra):
-        carry, update = t.next.args
-        beta = extra[0] if isinstance(update.args[0], term.Co) else None
-        decay = extra[-1] if len(extra) > int(beta is not None) else None
-        return g.delta_rule(q, k, v, decay, beta, name, memory=t.memory,
-                            erase=isinstance(carry, term.Co) and carry.fn == "sub")
+def unroll(t, transition):
+    def build(g, name, factor, *xs):
+        args = dict(zip(transition.slots, xs))
+        return g.delta_rule(args["q"], args["k"], args["v"], args.get("decay"), args.get("beta"), name,
+                            memory=t.memory, erase=transition.erase)
     return build
 
 

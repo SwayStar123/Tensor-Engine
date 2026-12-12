@@ -8,8 +8,8 @@ from functools import lru_cache
 import numpy as np
 
 from .. import provenance
-from ..assumptions import ALIGNED_HEAD_CHANGE, TRAINED_GAIN_READING
-from ..defn.rules import derive
+from ..assumptions import ALIGNED_HEAD_CHANGE
+from ..defn import key_sum, rules as exponents
 from ..defn.key_sum import grows_apart, score_sizes
 from ..capture import averaged
 from ..claims import ATTENTION_AVERAGE_ENERGY, ATTENTION_VALUE_WEIGHT_GRADIENT
@@ -18,21 +18,18 @@ from ..exponents import Mono
 from ..graph import Graph, Tensor, total_size
 from ..lipschitz import OpBound, extent, least, spread
 from ..overlap import Carry, Role
-from ..rulelang import semantics
-from . import softmax
 from ..defn import term
-from .base import (first_order, MAPS, RELEASED, ZERO, Accumulation, Averaging, ConvexRead, Dependence, Primitive, RegimeRead,
-                   UnsupportedFirstStepError, count_attrs, finite_keys, first_step_keys,
-                   forward_accumulation, rescaled, weights_logits)
+from .base import (MAPS, ZERO, Averaging, Dependence, Primitive, RegimeRead,
+                   UnsupportedFirstStepError, count_attrs, first_step_keys,
+                   rescaled, weights_logits)
 from .softmax import (RowLaw, classified, first_step_visibility, pairs_of, plain_rows, row_law, softmax_of,
                       visible_rows)
 
 
-def _expression(key=term.Label("k", term.KEY), query=term.P, heads=(), tail=()):
+def _expression(key, query, heads, tail):
     values = heads + tail
     return term.ein((term.B, query, *values), term.Input((term.B, query, key, *heads), 0),
-                    term.Input((term.B, key, *values), 1), name="values",
-                    grads=("probability gradient", "value gradient"))
+                    term.Input((term.B, key, *values), 1), name="values")
 
 
 ACROSS_COVARIANCE_ROUNDOFF = 8 * np.finfo(float).eps  # covariances are normalized to unit average variance
@@ -41,10 +38,9 @@ ACROSS_COVARIANCE_ROUNDOFF = 8 * np.finfo(float).eps  # covariances are normaliz
 class Attend(Primitive):
     kind = "attend"
     sums_operands = False
-    gradient_order = first_order
     first_step_profile = MAPS  # `Stat.profile`: the values keep it, the probs sum it
     carries_copies = True                   # the key weights are shared by every slice of the value axes
-    rule_set, assumes, own_stated = derive(kind, _expression())
+    rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(key_sum.key_sum, 2))
     unit_constant = True
 
     def defn(self, op):
@@ -53,20 +49,14 @@ class Attend(Primitive):
         probs, v = op.inputs
         key = term.Label("k", term.KEY, count=op.attrs["keys"])
         query = term.position(op.attrs["queries"])
-        heads = tuple(map(term.feature, probs.dims))
-        out = _expression(key, query, heads, tuple(map(term.feature, v.dims[len(probs.dims):])))
+        secondary = term.leading(v)[2:]
+        values = secondary + term.features(v.dims)
+        split = len(secondary) + len(probs.dims)
+        out = _expression(key, query, values[:split], values[split:])
         return term.Defn(out, lambda xs, w, ctx: attend(*xs))
 
     builders = ("attend",)
 
-    def multiplicative_inputs(self, op):
-        return ((1, 0),)
-
-    def convex_read(self, op, t, weights):
-        probs, values = op.inputs
-        if weights and t is probs and t is not values:
-            return ConvexRead(weights=True, key_counts=(op.attrs["keys"],), values=values)
-        return None
 
     def overlap_carry(self, op, i):
         return Carry((Role.WEIGHTS, Role.VALUES)[i])
@@ -93,10 +83,6 @@ class Attend(Primitive):
                          ATTENTION_AVERAGE_ENERGY, "attended_input_correlation", "attention_conditional_law",
                          "probabilities", "keys")
 
-    def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
-        from ..copies import bilinear_centered
-        return bilinear_centered(self, op, xs, g, p, factor, a, sym)
-
     @staticmethod
     def attend(graph: Graph, probs: Tensor, v: Tensor, name: str, keys: Mono | None = None,
                queries: Mono | None = None, key_count=None) -> Tensor:
@@ -118,29 +104,8 @@ class Attend(Primitive):
     # the averaging's claims (`averaging`)
     claims = rule_set.claims() + ("ATTENTION_VALUE_WEIGHT_GRADIENT", "ATTENTION_AVERAGE_ENERGY")
 
-    def hidden_after(self, op, hidden):
-        return RELEASED if hidden == ZERO else None     # the weights are summed over the keys: no key axis is left
-
     def rescaling(self, op):
         return rescaled(op, {0: 1, 1: 1})  # sum_k p_k v_k: bilinear
-
-    def linear_inputs(self, op):
-        return (0, 1)  # sum_k p_k v_k: bilinear in the probabilities and values
-
-    def sum_rule(self, op, d):
-        """Trained readings: the values weighted over the keys each query sees; backward, a value's gradient over the
-        queries that see it and the weights' gradient over the value dims."""
-        probs, v = op.inputs
-        out, trained = op.output.name, (TRAINED_GAIN_READING,)
-        sums = [forward_accumulation(op, "values", d.trained(out) - d.trained(probs.name) - d.trained(v.name), trained)]
-        g = d.grad.get(out)
-        if g is not None and d.grad.get(v.name) is not None:
-            sums.append(Accumulation("value gradient", semantics.quantity(softmax.ATTENDING, op),
-                                     d.grad[v.name] - d.trained(probs.name) - g, trained, forward=False))
-        if g is not None and d.grad.get(probs.name) is not None:
-            sums.append(Accumulation("probability gradient", v.size - probs.size,
-                                     d.grad[probs.name] - g - d.trained(v.name), trained, forward=False))
-        return tuple(sums)
 
     def carried(self, op):
         return op.inputs[1:]                # mixes the values' coordinates over positions
@@ -153,16 +118,6 @@ class Attend(Primitive):
         keys = op.attrs["keys"]
         return Dependence(((0, 1),), averaged=keys, given_input=not provenance.count_grows(keys), across=((0, 1),),
                           logits=weights_logits(op.inputs[0]) or op.inputs[0], across_moment=True, means=(1,))
-
-    # ----- structural zeros: d probs = g . v, d v = p^T g; P is never zero -----------------------------------------
-    def forward_zero(self, op, z, pz):
-        return z[1]
-
-    def backward_zero(self, op, z, pz):
-        return [z[1], False], None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return (d[0] and not z1[1]) or d[1]                     # dP v1 + P0 dv
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_mul(xs[0], xs[1])
@@ -187,10 +142,6 @@ class Attend(Primitive):
         p, v = _factors(step)
         reached = (p != 0) & (v != 0) | p.isinf() | v.isinf()
         return torch.where(reached.any(2), float("nan"), 0.0).to(torch.float64)
-
-    def predict(self, op, xs, ctx):
-        score_rms, mask = ctx.notes[op.inputs[0]]
-        return attend_out(ctx.seq_len, finite_keys(op, ctx), score_rms, xs[1][0], xs[1][1], mask)
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
@@ -361,13 +312,19 @@ def attend_overlap(law: RowLaw) -> float:
     return mean_cosine(overlap, np.diag(overlap), 0.0)
 
 
+def query_gram(queries, keys, score_rms, value_rho, mask):
+    """Output Gram per unit input power: overlap on the independent part, mass on the common part."""
+    _, overlap, mass = attend_moments(queries, keys, score_rms, mask)
+    return (1 - value_rho) * overlap + value_rho * mass
+
+
+def output_moments(value_rms, cov):
+    power = np.diag(cov)
+    return value_rms * math.sqrt(float(power.mean())), mean_cosine(cov, power, 1.0)
+
+
 def attend_out(queries, keys, score_rms, value_rms, value_rho, mask):
-    # values with a common part of share value_rho: a row's output is its own weights' noise plus the common part times
-    # its row mass (below 1 with a sink)
-    energy, overlap, mass = attend_moments(queries, keys, score_rms, mask)
-    power = (1 - value_rho) * energy + value_rho * np.diag(mass)
-    return value_rms * math.sqrt(float(power.mean())), mean_cosine((1 - value_rho) * overlap + value_rho * mass,
-                                                                     power, 1.0)
+    return output_moments(value_rms, query_gram(queries, keys, score_rms, value_rho, mask))
 
 
 def attend_across(law: RowLaw, value_across, power):

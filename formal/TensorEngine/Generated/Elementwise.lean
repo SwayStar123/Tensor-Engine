@@ -133,7 +133,7 @@ def act_exp_forward_scaling : Prop :=
 /-- exp is e^R-Lipschitz on [-R, R]: |exp a - exp b| <= e^R |a - b| for |a|, |b| <= R (the mean value theorem, exp' = exp <= e^R there), and |exp a - exp b| >= e^-R |a - b| (exp' >= e^-R). Hence for a change d keeping every entry in the range: e^(-2R) ms(d) <= ms(exp(x + d) - exp x) <= e^(2R) ms(d), attained within e^(4R). Deterministic. exp is not Lipschitz on the reals, so the delta rule's [dx] rests on the range (`assumptions.bounded_input_range`).
     Used by: rules.delta (act, exp: the output's change is bounded by the input's on a bounded range).
     Read by (generated): primitives.act.Act.rule_set.delta.
-    Mentioned, not read, by (generated): defn.rules._activation, primitives.act.range_claims, primitives.act._lipschitz_claim. -/
+    Mentioned, not read, by (generated): defn.rules._activation_stated, defn.rules._activation, primitives.act.range_claims, primitives.act.lipschitz_claim, primitives.act.Act.netsor. -/
 def act_exp_lipschitz_identity : Prop :=
   ∀ (n : ℕ) (R : ℝ) (x d : Fin n → ℝ), (∀ i, |x i| ≤ R ∧ |x i + d i| ≤ R) →
     Real.exp (-R) ^ 2 * Ops.meanSquare n d
@@ -271,7 +271,7 @@ def act_sqrt_forward_scaling : Prop :=
 /-- sqrt is 1 / (2 sqrt m)-Lipschitz on [m, inf), m > 0: |sqrt a - sqrt b| = |a - b| / (sqrt a + sqrt b) <= |a - b| / (2 sqrt m). Hence for a change d keeping every entry at least m: ms(sqrt(x + d) - sqrt x) <= ms(d) / (4 m). Deterministic; an upper bound (sqrt' >= 1 / (2 sqrt M) only on a bounded range [m, M]). sqrt is not Lipschitz at 0, so the delta rule's [dx] rests on the floor (`assumptions.positive_input_floor`).
     Used by: rules.delta (act, sqrt: the output's change is bounded by the input's on an input floored at m > 0).
     Read by (generated): primitives.act.Act.rule_set.delta.
-    Mentioned, not read, by (generated): defn.rules._activation, primitives.act.range_claims, primitives.act._lipschitz_claim. -/
+    Mentioned, not read, by (generated): defn.rules._activation_stated, defn.rules._activation, primitives.act.range_claims, primitives.act.lipschitz_claim, primitives.act.Act.netsor. -/
 def act_sqrt_lipschitz_identity : Prop :=
   ∀ (n : ℕ) (m : ℝ) (x d : Fin n → ℝ), 0 < m → (∀ i, m ≤ x i ∧ m ≤ x i + d i) →
     Ops.meanSquare n (fun i => Ops.sqrtAct (x i + d i) - Ops.sqrtAct (x i)) ≤ 1 / (4 * m) * Ops.meanSquare n d

@@ -2572,10 +2572,10 @@ def _order_choices(graph: Graph, segments: list[tuple[Op, list[Var]]], order: li
         for op in lowered:
             earlier = members[:members.index(op)]
 
-            def held(free: Op) -> dict[str, dict[Var, Fraction]]:
+            def held_scales(free: Op) -> dict[str, dict[Var, Fraction]]:
                 return {axis: {**before[axis], **{v: values[v][axis] for m in earlier if m is not free
                                                   for v in of_op[id(m)]}} for axis in axes}
-            for other in [m for m in earlier if rises(op, held(m), False)] or earlier:
+            for other in [m for m in earlier if rises(op, held_scales(m), False)] or earlier:
                 joined = group[id(op)] | group[id(other)]
                 for key in joined:
                     group[key] = joined
@@ -6150,10 +6150,20 @@ def _growth_limits(graph: Graph) -> tuple[RayLimit, ...]:
                 sums = primitives.of(op).forward_sums(op)
             except UndeclaredSums:
                 continue
+            unknown = ()
+            if not core_available():
+                from .defn import term
+                defn = primitives.of(op).defn(op)
+                # No normaliser proof: an exponential may require fixed sums on any of its inputs.
+                if any(isinstance(t, term.Co) and t.fn == "exp" for t in term.walk(defn.out)):
+                    unknown = op.inputs
             for count in sums:
+                logits = unknown if count.axes else ()
                 if count.fixed_sums_of is not None:
+                    logits = (count.fixed_sums_of,)
+                for x in logits:
                     found.extend(limit for limit, _, _ in _sum_ray_limits(
-                        count.fixed_sums_of, count.length, op.output.name, count.what, op.kind))
+                        x, count.length, op.output.name, count.what, op.kind))
         unique = {(limit.output, limit.growth): limit for limit in reversed(found)}
         return tuple(reversed(unique.values()))
     return rule_memo.once(("growth limits", graph), graph, limits)
@@ -9975,8 +9985,8 @@ def _write_means(graph: Graph, op: Op, fwd: dict, algebra: OwnExponents, buffers
 
 def _substituted(xs: list, means: dict):
     """``xs`` with each summed write at one of its identical part's scales, every combination."""
-    for parts in itertools.product(*means.values()):
-        yield [dict(zip(means, parts)).get(i, x) for i, x in enumerate(xs)]
+    for scales in itertools.product(*means.values()):
+        yield [dict(zip(means, scales)).get(i, x) for i, x in enumerate(xs)]
 
 
 def _remainder(op: Op, xs: list, p: ParamScales | None, ctx) -> list:

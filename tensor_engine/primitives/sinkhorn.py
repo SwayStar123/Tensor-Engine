@@ -4,6 +4,7 @@ from __future__ import annotations
 import functools
 import math
 
+from ..defn import term
 from ..objectives import CROSS_ENTROPY
 from .. import provenance, rulelang, rules
 from ..capture import Law
@@ -14,8 +15,7 @@ from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Regime, Require, Var, claim, present
-from ..index_maps import position_wise
-from .base import Dependence, ForwardSum, MixingBound, Primitive, same_axes
+from .base import Dependence, ForwardSum, MixingBound, Primitive
 
 ROWS = Var("rows_size")
 
@@ -91,18 +91,8 @@ class Sinkhorn(Primitive):
     kind = "sinkhorn"
     sums_operands = False
     unit_constant = False
-    layout_preserving = True
     assumes = (BOUNDED_LOGITS,)
     normalises = (ROWS, (0,))           # alternating row and column normalisations of exp(logits), rows = cols
-
-    def keeps_entries(self, op):
-        return False
-
-    def axis_links(self, op):
-        links = same_axes(op, [0])                       # rows and cols: the last two axes
-        links[-2].append(("attr", "rows", 0))
-        links[-1].append(("attr", "cols", 0))
-        return links
 
     builders = ("sinkhorn",)
 
@@ -115,9 +105,6 @@ class Sinkhorn(Primitive):
         # its rows' and columns' normalisations: every entry in (0, 1], its last step normalising the columns (bounded)
         return (ForwardSum("rows", op.attrs["rows"].size, True, (("attr", "rows", 0),)),
                 ForwardSum("columns", op.attrs["cols"].size, True, (("attr", "cols", 0),)))
-
-    def index_map(self, op):
-        return position_wise(op)  # projects one position's (rows, cols) logits
 
     def capture_law(self, op, laws, scales):
         return Law.MEAN
@@ -294,12 +281,6 @@ class Sinkhorn(Primitive):
     def dependence(self, op):
         return Dependence()     # a fixed doubly stochastic value at init (1 / rows), whatever its logits
 
-    def forward_zero(self, op, z, pz):
-        return False                        # positive entries
-
-    def backward_zero(self, op, z, pz):
-        return [False], None
-
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d)
 
@@ -308,8 +289,10 @@ class Sinkhorn(Primitive):
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     first_step_excluded = (
-        "the executed map's moments over the logits' Gaussian law have no closed form or certified enclosure; a "
-        "small-sigma expansion with a bounded remainder is open (results/pro_prompts/P472)")
+        "the executed map's moments over the logits' Gaussian law have no closed form or certified enclosure: their "
+        "sigma^2 coefficients are exact (results/pro_answers/P472, refereed) but the proved remainder grows like "
+        "2^(4 x iterations), vacuous at any logit RMS in use; a remainder uniform in the iterations is open "
+        "(results/pro_prompts/P474)")
 
     def noncancelling(self, op):
         return True                         # positive entries: exp of the logits, then positive normalisations
@@ -325,9 +308,28 @@ class Sinkhorn(Primitive):
         return OpBound(("max",), (4.0 ** op.attrs["iters"] * unit,), unit,
                        also={"max": const(1.0), "l1": extent(ctx, op.output.dims) / rows})
 
-    def run(self, op, xs, w, ctx):
-        from .. import torch_ops
-        return torch_ops.sinkhorn(xs[0], op.attrs["iters"], ctx.numeric(op, "eps"))
+    def defn(self, op):
+        """Start with row softmax plus eps, finish each sweep by normalising the columns."""
+        rows = term.feature(op.attrs["rows"], "/row", attr=("rows", 0))
+        cols = term.feature(op.attrs["cols"], "/column", attr=("cols", 0))
+        lead = term.features(op.inputs[0].dims[:-2])
+        logits = term.Input((*term.leading(op.inputs[0]), *lead, rows, cols), 0)
+        eps = term.Const((), lambda ctx: ctx.numeric(op, "eps"))
+        iters = op.attrs["iters"]
+
+        def normalise(x, axis, name):
+            total = term.red("sum", (axis,), x, name)
+            return term.co("div", x, term.co("add", total, eps))
+
+        x = term.co("add", term.softmax(logits, cols, name="columns"), eps)
+        x = normalise(x, rows, "rows")
+        for _ in range(iters - 1):
+            x = normalise(normalise(x, cols, "columns"), rows, "rows")
+
+        def execute(xs, w, ctx):
+            from .. import torch_ops
+            return torch_ops.sinkhorn(xs[0], iters, ctx.numeric(op, "eps"))
+        return term.Defn(x, execute)
 
     def predict(self, op, xs, ctx):
         return 1.0 / ctx.size(op.attrs["rows"]), 1.0

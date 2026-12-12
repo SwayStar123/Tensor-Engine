@@ -563,7 +563,7 @@ POSITION_REDUCE = {
                           ({"axes": (2,)}, DerivationError),
                           ({"laid": lambda: _laid(lambda g, width: ("batch", g.dim("pos"), width))}, ValueError),
                           ({"laid": lambda: _growing(linear=True)}, DerivationError))),
-    "tensor_engine.primitives.position_reduce:PositionReduce.run": Plant(
+    "tensor_engine.primitives.position_reduce:_reduce": Plant(
         lambda: _table_run(True), lambda: _table_run(False), raises=UnsupportedMeasurementError),
     "tensor_engine.primitives.position_reduce:fixed_reduction_dims": tuple(
         Plant(lambda x=x, a=a: fixed_reduction_dims(x, a, "m"), lambda: fixed_reduction_dims(_laid()[1], (1,), "m"),
@@ -644,7 +644,7 @@ ACTIVATION_PLANTS = {
         Plant(lambda f=f: replace(ACTIVATIONS["tanh"], **f), lambda: replace(ACTIVATIONS["tanh"], lipschitz=2.0),
               raises=raises)
         for f, raises in (({"scale": "planted"}, ValueError), ({"lipschitz": None}, ValueError),
-                          ({"positive_floor": "always"}, ValueError), ({"program": None}, ValueError),
+                          ({"nonnegative": True}, ValueError), ({"program": None}, ValueError),
                           ({"torch": _uncertified_cap}, TypeError))),
     "tensor_engine.activations:Float32Contraction.__post_init__": tuple(
         Plant(lambda g=g: Float32Contraction(g), lambda: Float32Contraction(0.5), raises=ValueError)

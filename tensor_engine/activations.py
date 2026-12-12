@@ -53,9 +53,6 @@ Each `Activation` says, for one activation name (what `Graph.act` records as ``f
   activation has one except a floored one, which is NaN on a Gaussian input's negative half (no moments). Equal to
   the executed function by test, not proof, up to ``program_excess``: sup (program - executed) >= 0, an approximation
   every certified moment states (softplus's program omits torch's threshold: x above 20, log(1 + e^-20) lower).
-* ``positive_floor``: "always" when phi is at least a positive constant (the decay gate), or "bounded_input" when
-  only on a bounded input (sigmoid(-M)), read where a capped activation bounds it at every step
-  (`primitives.act.capped`).
 * ``lipschitz_claim`` / ``backward_claim``: the claims bounding its output's change by its input's and its derivative
   (the act rule's delta and backward); None reads the shared claims ACT_LIPSCHITZ / ACT_BACKWARD, which carry one
   constant and conjunct per activation reading them (a new one adds its own there, or names its own claim).
@@ -395,7 +392,6 @@ class Activation:
     reaches: Callable | None = None          # on_range: magnitude -> the input where |phi| reaches it (exp: log)
     subgaussian_claims: tuple[str, str, str] | None = None   # on_range: forward, change, backward on a sub-Gaussian
     nonpositive: tuple[float, float, tuple[str, str, str]] | None = None   # on_range, x <= 0: sup |phi|, |phi'|, claims
-    positive_floor: str | None = None        # bounded below by a positive constant: "always", or on a "bounded_input"
     reflection: float | None = None          # f(x) + f(-x) for every x, where constant and the function not odd
     program: Callable | None = None          # (b, x) -> slot: phi in `gauss_quad.Program` (None: floored)
     program_excess: float = 0.0              # sup (program - executed) >= 0 (softplus: torch's threshold)
@@ -414,8 +410,8 @@ class Activation:
                              "on a range with where it reaches a magnitude, or that it is floored")
         if (self.program is None) != self.floored:
             raise ValueError("an activation has a Gaussian-expectation program exactly when it is not floored")
-        if self.positive_floor and not self.nonnegative or self.nonnegative and not self.one_signed:
-            raise ValueError("a positive floor makes an activation nonnegative, and a nonnegative one is one-signed")
+        if self.nonnegative and not self.one_signed:
+            raise ValueError("a nonnegative activation is one-signed")
         contraction = getattr(self.torch, "float32_contraction", None)
         if contraction is not None and type(self.torch) is not _CertifiedFloat32Contraction:
             raise TypeError("activation contraction certificates must be created by Float32Contraction.wrap")
@@ -588,7 +584,7 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                           modules=("torch.nn.Sigmoid",), functions=("torch.sigmoid", "torch.nn.functional.sigmoid"),
                           methods=("sigmoid",), monotone=True, strictly_monotone=True, one_signed=True,
                           nonnegative=True, forward_claim="ACT_SIGMOID_FORWARD", zero_at_zero=False,
-                          derivative_at_zero=0.25, positive_floor="bounded_input", strictly_positive=True,
+                          derivative_at_zero=0.25, strictly_positive=True,
                           derivative=_sigmoid_derivative,
                           taylor=(F(1, 2), F(1, 4), F(0), F(-1, 48), F(0), F(1, 480), F(0), F(-17, 80640)),
                           gaussian_mean_nonzero=True, reflection=1.0,
@@ -610,7 +606,7 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                       zero_at_zero=False, taylor=tuple(F(1, math.factorial(k)) for k in range(8)), derivative=np.exp,
                       gaussian=Exp,
                       lipschitz_claim="ACT_EXP_LIPSCHITZ", backward_claim="ACT_EXP_BACKWARD",
-                      positive_floor="bounded_input", strictly_positive=True,
+                      strictly_positive=True,
                       gaussian_mean_nonzero=True, on_range=lambda m: m.exp(),
                       reaches=math.log, subgaussian_claims=("ACT_EXP_SUBGAUSSIAN_FORWARD", "ACT_EXP_SUBGAUSSIAN_CHANGE",
                                                             "ACT_EXP_SUBGAUSSIAN_BACKWARD"),
@@ -631,7 +627,7 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                                 strictly_monotone=True, one_signed=True, nonnegative=True,
                                 forward_claim="BOUNDED_DECAY_FORWARD", zero_at_zero=False,
                                 derivative_at_zero=-1.25 * math.exp(-2.5), derivative=_bounded_decay_derivative,
-                                positive_floor="always", gaussian_mean_nonzero=True, lipschitz=0.30197,
+                                gaussian_mean_nonzero=True, lipschitz=0.30197,
                                 magnitude=(1.0, 0.0, 1.0), program=_bounded_decay_program),
     # router scores: positive, O(1) for an O(1) input (softplus 0 = log 2), Lipschitz 1 and 1/2 up to the executed
     # threshold's jump; for a large input softplus is linear and for a very negative one exponentially small, hence the
@@ -642,7 +638,7 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                            one_signed=True, nonnegative=True, forward_claim="ACT_SOFTPLUS_FORWARD",
                            zero_at_zero=False, derivative_at_zero=0.5, derivative=_softplus_derivative,
                            lipschitz_claim="ACT_SOFTPLUS_LIPSCHITZ",
-                           backward_claim="ACT_SOFTPLUS_BACKWARD", positive_floor="bounded_input",
+                           backward_claim="ACT_SOFTPLUS_BACKWARD",
                            gaussian_mean_nonzero=True,
                            lipschitz=1.0, magnitude=(math.log(2), 1.0, None), program=lambda b, x: b.softplus(x),
                            program_excess=SOFTPLUS_THRESHOLD_GAP),
@@ -652,7 +648,7 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                                 forward_claim="ACT_SOFTPLUS_FORWARD", zero_at_zero=False,
                                 derivative_at_zero=0.25 / math.sqrt(math.log(2)), derivative=_sqrt_softplus_derivative,
                                 lipschitz_claim="ACT_SOFTPLUS_LIPSCHITZ", backward_claim="ACT_SOFTPLUS_BACKWARD",
-                                positive_floor="bounded_input", gaussian_mean_nonzero=True, lipschitz=0.31909,
+                                gaussian_mean_nonzero=True, lipschitz=0.31909,
                                 magnitude=(math.sqrt(math.log(2)), 0.5 / math.sqrt(math.log(2)), None),
                                 program=lambda b, x: b.sqrt(b.softplus(x)),
                                 program_excess=SOFTPLUS_THRESHOLD_GAP / (2 * math.sqrt(SOFTPLUS_THRESHOLD))),

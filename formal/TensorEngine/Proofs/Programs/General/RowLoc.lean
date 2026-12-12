@@ -29,17 +29,6 @@ lemma LocPL.ite_const (p : Prop) [Decidable p] {F : Θ → (Fin m → ℝ) → �
   · simp only [h, if_false]
     exact LocPL.const 0
 
-/-- A pseudo-Lipschitz function of the row at fixed parameter θ₀ (hence continuous). -/
-lemma LocPL.pl_at {F : Θ → (Fin m → ℝ) → ℝ} (hF : LocPL F θ₀) : ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (F θ₀) L p := by
-  obtain ⟨L, p, h⟩ := hF
-  refine ⟨L, p, fun e e' => ?_⟩
-  have := h θ₀ θ₀ e e' (by simp) (by simp)
-  simpa using this
-
-lemma LocPL.continuous_at₀ {F : Θ → (Fin m → ℝ) → ℝ} (hF : LocPL F θ₀) : Continuous (F θ₀) := by
-  obtain ⟨L, p, h⟩ := hF.pl_at
-  exact h.continuous
-
 lemma locPL_eg (s : ℕ) : LocPL (Θ := Θ) (fun _ (e : Fin m → ℝ) => eg e s) θ₀ := by
   by_cases hs : s < m
   · refine LocPL.congr (fun θ e => ?_) (LocPL.of_pl (Θ := Θ) (θ₀ := θ₀) (pseudoLipschitz_coord ⟨s, hs⟩))

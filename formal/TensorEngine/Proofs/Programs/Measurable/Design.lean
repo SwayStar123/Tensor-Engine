@@ -9,6 +9,7 @@
    rows that follow μ. The induction proves window averages of admissible tests at rate m_z⁻ˢ for every s,
    eventually along F (`Design.Rate`); the square design (F = ⊤, unit weights, one window, θ ≡ 1) is P76's setting
    (`squareDesign`). -/
+import TensorEngine.Proofs.Programs.General.X.RowWise
 import TensorEngine.Proofs.Programs.Measurable.Limit
 import TensorEngine.Proofs.Programs.Measurable.RowConcentration
 

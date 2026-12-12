@@ -25,18 +25,17 @@ import numpy as np
 from .. import provenance, rulelang
 from ..assumptions import SPREAD_MEMBERS, Stated
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
-from ..exponents import is_mono
-from ..graph import SUMMED, Dim, Graph, Tensor
+from ..exponents import ONE, is_mono
+from ..defn import term
+from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Require, Var, claim
-from ..rulelang import semantics
-from ..index_maps import IndexMap, Map, position_wise
-from .base import (first_order, ANY, FEATURES, NONNEGATIVE, POSITION, SCALE, Dependence, Primitive, Sums,
-                   attr_axes, coupled_examples, gradient_formed, own_first, passes, same_axes, unmasked)
+from .base import (first_order, ANY, FEATURES, POSITION, SCALE, Dependence, Primitive,
+                   attr_axes, coupled_examples, gradient_formed, own_first, passes)
 from ..constants import correlation_midpoint
 from ..softmax_mehler import BACKWARD, FORWARD, MehlerSeries
 from ..softmax_moments import KEY, expect
-from .softmax import mean_sum_p2, softmax_forward, softmax_sums
+from .softmax import mean_sum_p2, softmax_sums
 
 OVER = Var("over_size")
 PAIR_DEGREES = (4, 8, 12, 16)       # Mehler truncation degrees tried, in order (`pair_correlation`)
@@ -50,7 +49,6 @@ class FeatureSoftmax(Primitive):
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    layout_preserving = True
     equivariant = True                  # equal logits along any dim give equal weights along it
     first_step_excluded = (
         "a softmax over the groups of a position axis mixes positions: the weights' law over each group and their "
@@ -58,24 +56,37 @@ class FeatureSoftmax(Primitive):
     assumes = (SPREAD_MEMBERS,)
     normalises = (OVER, (0,))
 
-    def keeps_entries(self, op):
-        return False
+    def defn(self, op):
+        x, = op.inputs
+        features = term.features(x.dims)
+        if "groups" not in op.attrs:
+            along = term.feature(op.attrs["over"], attr=("over", 0))
+            scores = term.Input(term.laid_out(x, (*features[:-1], along)), 0)
+            out = term.softmax(scores, along)
+        else:
+            axis, ids = op.attrs["axis"], op.attrs["groups"]
+            labels = list(term.laid_out(x, features))
+            pos = labels[axis] = replace(labels[axis], count=ONE)
+            scores = term.Input(tuple(labels), 0)
+            target = term.Label("target", term.POSITION, extent=pos)
+            same = term.pred(("=", ("table", ids, pos), ("table", ids, target)))
+            masked = term.co("where", same, scores, term.Const((), float("-inf")))
+            weights = term.softmax(masked, pos)
+            out = term.ein(scores.labels, weights, term.pred(("=", pos, target)))
 
-    def axis_links(self, op):
-        links = same_axes(op, [0])
-        if "groups" not in op.attrs:                     # a grouped softmax normalises over a position axis
-            links[-1].append(("attr", "over", 0))        # the last axis
-        return links
+        def execute(xs, w, ctx):
+            import torch
+            if "groups" not in op.attrs:
+                return torch.softmax(xs[0], dim=-1)
+            x = xs[0].movedim(axis, -1)
+            same = _same_group(op, x.device)
+            shift = torch.where(same, x[..., None, :], float("-inf")).amax(-1)
+            e = torch.exp(x - shift)
+            return (e / (e @ same.to(e.dtype).T)).movedim(-1, axis)
+
+        return term.Defn(out, execute)
 
     builders = ("feature_softmax", "group_softmax")
-
-    sums = Sums.DECLARED
-
-    def index_map(self, op):
-        # a group softmax normalises over the groups of a position axis, on the position axis or another
-        if "groups" not in op.attrs:
-            return position_wise(op)
-        return IndexMap((Map(("window", True)) if op.attrs["axis"] == 1 else Map(keys="all"),), None)
 
     def own_stated(self, op, assumptions=None):
         # fixed group sizes: 1/N is Theta(1), only `coupled_examples`
@@ -128,24 +139,17 @@ class FeatureSoftmax(Primitive):
     def local_along(self, op, dim, index):
         # dx_e = p_e (g_e - <p, g>): <p, g> is the loss's derivative along a common scale of the row's weights, which
         # is a `SCALE` (one factor along every feature dim) only when ``over`` is the output's one feature dim
-        if dim != op.attrs["over"]:
+        if "groups" in op.attrs:
             return True
-        return SCALE if op.output.dims == (dim,) else False
+        if op.output.dims == (dim,):
+            return SCALE
+        return super().local_along(op, dim, index)
 
     def order_preserving(self, op, dim):
         return dim == op.attrs["over"]          # e^x_e over one normaliser per position
 
     def sum_rule(self, op, d):
         return softmax_sums(op, d, gradient_formed(op, d, 0))
-
-    def forward_sums(self, op):
-        axes = None if "groups" in op.attrs else (("attr", "over", 0),)
-        logits = None if "groups" in op.attrs else op.inputs[0]
-        denominator, = softmax_forward(semantics.quantity(OVER, op), axes)
-        return (replace(denominator, fixed_sums_of=logits),)
-
-    def count_dims(self, op):
-        return (Dim(SUMMED, semantics.quantity(OVER, op)),) if "groups" in op.attrs else ()
 
     rule_set = rulelang.RuleSet(
         "feature_softmax",
@@ -165,27 +169,6 @@ class FeatureSoftmax(Primitive):
         if "groups" in op.attrs:
             return Dependence()
         return Dependence(along=tuple((0, a) for a in attr_axes(self, op, 0, "over")))
-
-    # ----- structural zeros: weights summing to 1 -------------------------------------------------------------------
-    def divisor_nonzero(self, op, z, step=None):
-        """A row's (or group's) sum of exponentials: nonzero unless all its logits are masked (-inf; an unknown one
-        is taken finite)."""
-        if step is None:
-            return unmasked(op.inputs[0])
-        finite = step.constants[0] != float("-inf")
-        return _in_groups(op, finite) >= 1 if "groups" in op.attrs else finite.any(-1, keepdim=True)
-
-    def forward_zero(self, op, z, pz):
-        return False
-
-    def backward_zero(self, op, z, pz):
-        return [False], None
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
-
-    def entry_floor(self, op, floors):
-        return NONNEGATIVE                  # exponentials over their sum (a masked entry exactly 0)
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0])
@@ -212,16 +195,6 @@ class FeatureSoftmax(Primitive):
         else:
             out = softmax_constants(finite, -1)
         return out.where(torch.as_tensor(self.divisor_nonzero(op, [False], step)), float("nan"))
-
-    def run(self, op, xs, w, ctx):
-        import torch
-        if "groups" not in op.attrs:
-            return torch.softmax(xs[0], dim=-1)
-        x = xs[0].movedim(op.attrs["axis"], -1)
-        same = _same_group(op, x.device)
-        shift = torch.where(same, x[..., None, :], float("-inf")).amax(-1)       # each entry's group max
-        e = torch.exp(x - shift)
-        return (e / (e @ same.to(e.dtype).T)).movedim(-1, op.attrs["axis"])
 
     def predict(self, op, xs, ctx):
         if "groups" in op.attrs:

@@ -565,7 +565,8 @@ def test_every_primitive_states_its_sums():
         with pytest.raises(UndeclaredSums, match="not declared"):
             PRIMITIVES[kind].accumulations(None, None)
     assert all(PRIMITIVES[kind].accumulations(None, None) == () for kind in sum_free)
-    assert all(type(PRIMITIVES[kind]).sum_rule is not Primitive.sum_rule for kind in declaring)
+    assert all(type(PRIMITIVES[kind]).sum_rule is not Primitive.sum_rule
+               or type(PRIMITIVES[kind]).defn is not Primitive.defn for kind in declaring)
     assert declaring == {kind for kind, *_ in CASES} | {kind for kind, *_ in HAND.values()}
     for case in TRAINED_GAINS:                       # an unmeasurable gain is one the rule states as a trained reading
         setup, name, *_ = CASES[case]
@@ -616,8 +617,8 @@ def test_every_forward_accumulation_is_a_declared_forward_sum():
     declaring = {kind for kind, p in PRIMITIVES.items() if p.sums is Sums.DECLARED}
     overriding = {kind for kind, p in PRIMITIVES.items() if type(p).forward_sums is not Primitive.forward_sums}
     termed = {kind for kind, p in PRIMITIVES.items() if type(p).defn is not Primitive.defn}
-    assert declaring <= overriding | termed and not overriding & termed
-    assert overriding - declaring == {"sinkhorn", "scan"}
+    assert termed == PRIMITIVES.keys() and not declaring & overriding
+    assert overriding == {kind for kind, p in PRIMITIVES.items() if isinstance(p.sums, str)}
     graphs = [_setup(name)[:2] for name in SETUPS] + [
         (g, _derived(g, scale)) for g, scale in ((graph(), scale) for _, graph, _, scale, _ in HAND.values())]
     checked, horizons = set(), set()
@@ -1010,3 +1011,43 @@ def test_cancellation_beyond_independent_is_rejected(monkeypatch):
                         lambda self, op, d: (Accumulation("mean square", width, width / 4, forward=True),))
     with pytest.raises(ValueError, match="outside"):
         accumulation_errors(d, BF16, "nearest")
+
+
+def test_a_masked_square_sum_uses_its_own_law_not_a_router_premise():
+    """A one-input energy over selected coordinates needs neither a second tensor nor a routing exposure."""
+    from types import SimpleNamespace
+    from tensor_engine.defn import term as t
+    g = Graph()
+    d = g.dim("d", width=1, base_size=8)
+    top = g.dim("k", width=1, base_size=2)
+    from tensor_engine.graph import Op, Tensor
+    op = Op("energy", (g.input("x", d, encoding="dense"),), Tensor("out", ()))
+    f = t.feature(d)
+    x = t.Input((t.B, t.P, f), 0)
+    mask = t.Sel(x.labels, x, f, top)
+    energy = t.red("sum", (f,), t.co("mul", t.co("sq", x), mask), "energy")
+
+    class Energy(Primitive):
+        def defn(self, op):
+            return t.Defn(energy)
+
+        def count_dims(self, op):
+            return ()
+
+    site, = Energy().accumulations(op, SimpleNamespace(grad={}))
+    assert (site.what, site.length, site.gain, site.assumes) == ("energy", top.size, top.size, ())
+
+
+def test_a_scan_cotangent_uses_the_bound_history_and_channel_labels():
+    from tensor_engine.defn import accumulate, term as t
+    g = Graph(seq=Mono.of(seq=1))
+    f = t.feature(g.dim("f", width=1))
+    p = t.position(g.seq)
+    x = t.Input((p, f), 0)
+
+    def step(state, row):
+        return t.co("add", state, row), t.ein((), state, row, name="dot")
+
+    scan = t.recurrence((x,), (f,), (p,), g.seq, step, "history")
+    sites = accumulate.gradients(t.Defn(scan), lambda i: True, False)
+    assert {(s.what, s.length) for s in sites} == {("state gradient", g.seq)}

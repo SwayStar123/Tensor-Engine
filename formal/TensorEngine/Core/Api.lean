@@ -18,6 +18,7 @@ import TensorEngine.Core.Cert
 import TensorEngine.Core.MomentApi
 import TensorEngine.Core.ParityApi
 import TensorEngine.Core.ReadsApi
+import TensorEngine.Core.ScalarKeysApi
 import TensorEngine.Core.ScaleApi
 import TensorEngine.Core.SeparableApi
 import TensorEngine.Core.SignLogApi
@@ -42,6 +43,15 @@ def proved : List (String × List String) :=
    ("reads.join", reads "join_sound"), ("reads.combine", reads "combine_sound"),
    ("reads.seed", reads "seedAt_sound"), ("reads.seedev", reads "seedEventually_sound"),
    ("reads.atleast", reads "atLeastAt_sound"),
+   ("reads.member", ["TensorEngine.Core.Term.Member.covers_all"]),
+   ("scalar", ["TensorEngine.Core.Scalar.denominator_sound", "TensorEngine.Core.Scalar.statistic_sound",
+     "TensorEngine.Core.Scalar.affine_sound", "TensorEngine.Core.Scalar.rowSign_sound",
+     "TensorEngine.Core.Scalar.divide_sound", "TensorEngine.Core.Scalar.rsqrt_sound"]),
+   ("scalar.pass", ["TensorEngine.Core.Scalar.released_sound"]),
+   ("scalar.keys", ["TensorEngine.Core.Scalar.row_witness", "TensorEngine.Core.Scalar.window_cap",
+     "TensorEngine.Core.Scalar.softmax_safe"]),
+   ("scalar.jet", ["TensorEngine.Core.Scalar.Sound.bilinear", "TensorEngine.Core.Scalar.Sound.join",
+     "TensorEngine.Core.Scalar.Sound.map", "TensorEngine.Core.Scalar.feedback_sound", "TensorEngine.Core.Scalar.difference_sound"]),
    ("support", ["TensorEngine.Core.Support.check_sound", "TensorEngine.Core.Support.check_average"]),
    ("ties", ["TensorEngine.Core.Ties.tie_invariant", "TensorEngine.Core.Ties.tied_trajectory"]),
    ("structure", ["TensorEngine.Core.Structure.Desc.decide_sound", "TensorEngine.Core.Structure.Spec.deterministic"]),
@@ -61,8 +71,19 @@ def proved : List (String × List String) :=
      "clock_crossing_moves", "clock_no_average"]),
    ("time.filter", time ["Filter.report_defined", "Filter.report_total", "Filter.report_ratio",
      "Filter.report_nonneg", "Filter.report_negative", "Filter.report_moves", "Filter.report_carried"]),
+   ("quad.cells", interval ["cellsInt_mem"]),
    ("quad", interval ["expectMany_sound"]), ("vanish", interval ["vanish_none", "vanish_simple"]),
    ("parity", interval ["parity_sound", "parity_odd_expectation"])]
+
+/-- The quad format, integrating only between the given endpoints against the standard normal density. -/
+def cells : Protocol.Parser String := do
+  let prog ← GaussApi.program
+  let ks ← GaussApi.slots prog
+  let (g, pts) ← GaussApi.grid
+  if g ≥ Interval.P then throw "grid too fine"
+  let a :: rest := pts | throw "no grid"
+  let sums ← StateT.lift (Interval.cellsInt g [] prog ks (ks.map fun _ => Interval.Ival.zero) a rest)
+  pure (" ".intercalate (sums.map fun i => s!"{GaussApi.showEnd i.lo} {GaussApi.showEnd i.hi}"))
 
 @[export te_core_call]
 def call (request : String) : String :=
@@ -70,12 +91,18 @@ def call (request : String) : String :=
   let other := fun (_ : Unit) => match tokens.head? with
     | some "time.schedule" | some "time.dominant" | some "time.clip" => TimeProgramApi.run.run' tokens
     | some "unit-shift" => ScaleApi.shift.run' tokens.tail
+    | some "scalar" => ScalarApi.run.run' tokens.tail
+    | some "scalar.keys" => ScalarKeysApi.keys.run' tokens.tail
+    | some "scalar.pass" => ScalarKeysApi.restrictions.run' tokens.tail
+    | some "scalar.jet" => ScalarApi.jets.run' tokens.tail
+    | some "scalar.flat" => ScalarApi.uniform.run' tokens.tail
     | some "support" => SupportApi.run.run' tokens
     | some "ties" => TiesApi.run.run' tokens
     | some "separable" => SeparableApi.run.run' tokens
     | some "sign-log" => SignLogApi.run.run' tokens.tail
     | some "structure" => (Structure.Desc.parse tokens.tail).map (·.decide.str)
     | some "rank" => (Structure.Desc.parse tokens.tail).map (·.rank.str)
+    | some "quad.cells" => cells.run' tokens.tail
     | some "quad" => GaussApi.run.run' tokens
     | some "moment" => MomentApi.run.run' tokens
     | some "proved" => if tokens.length == 1

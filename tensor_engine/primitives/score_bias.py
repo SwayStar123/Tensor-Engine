@@ -14,7 +14,7 @@ from ..errors import DerivationError, LimitRefusal
 from ..defn import term
 from ..graph import DENSE, Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
-from .base import (first_order, ZERO, ALL, KEYS, POSITION, SHIFTS, mix, passes, weight_std)
+from .base import (first_order, ALL, KEYS, POSITION, SHIFTS, mix, passes, weight_std)
 from .bias import AddedParameter, shifted_parameter
 
 
@@ -34,23 +34,21 @@ class ScoreBias(AddedParameter):
                            "scores of a query's row dependent, against the i.i.d. score rows the softmax's law assumes")
 
     def defn(self, op):
-        from .. import torch_ops
         index = op.attrs["index_table"]
         query, key = term.P, term.Label("k", term.KEY)
         features = term.features(op.inputs[0].dims)
-        scores = term.Input((term.B, query, key, *features), 0)
+        scores = term.Input(term.pair(op.inputs[0], query, key), 0)
         rows, *dims = op.param.out_dims
         row = term.feature(rows, "#row")
         suffix = features[len(features) - len(dims):]
         table = term.Param((row, *suffix), tuple(("out_dims", k) for k in range(len(op.param.out_dims))))
         selected = term.pred(("=", row, ("table", index, query, key)))
-        bias = term.ein((query, key, *suffix), selected, table, grads=(None, "weight gradient"))
-        return term.Defn(shifted_parameter(scores, bias), lambda xs, w, ctx: torch_ops.indexed_bias(xs[0], w, index))
+        bias = term.ein((query, key, *suffix), selected, table)
 
-    def hidden_after(self, op, hidden):
-        if hidden == ZERO and any(row < 0 for keys in op.attrs["index_table"] for row in keys):
-            return None         # released where a row is added, held at a -1 pair: underived
-        return super().hidden_after(op, hidden)
+        def execute(xs, w, ctx):
+            from .. import torch_ops
+            return torch_ops.indexed_bias(xs[0], w, index)
+        return term.Defn(shifted_parameter(scores, bias), execute)
 
     @staticmethod
     def score_bias(graph: Graph, x: Tensor, name: str, rows: Dim, index: tuple[tuple[int, ...], ...],

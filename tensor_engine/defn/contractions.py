@@ -1,5 +1,33 @@
 """Structural facts about contractions and reductions."""
+from __future__ import annotations
+
+from ..graph import Dim
 from . import term
+
+
+def contracts(t: term.Term) -> bool:
+    return isinstance(t, (term.Red, term.Rec)) or isinstance(t, term.Ein) and bool(summed(t))
+
+
+def fold_sum(fold: term.Fold) -> bool:
+    """A stream contributes its repeated writes; appending a stack entry only concatenates storage."""
+    return not (isinstance(fold.step, term.Move) and isinstance(fold.step.ix, term.Cat)
+                and fold.stream in fold.step.args)
+
+
+def tap_counts(defn: term.Defn):
+    """A window contracted with a tap parameter supplies the taps claim's count."""
+    from ..crossover import BaseCount
+    for t in term.walk(defn.out):
+        if not isinstance(t, term.Ein):
+            continue
+        for a in t.args:
+            if isinstance(a, term.Move) and isinstance(a.ix, term.Aff):
+                tap = a.ix.tap
+                if (tap is not None and tap not in t.labels and isinstance(a.ix.kernel, Dim)
+                        and any(isinstance(w, term.Param) and tap in w.labels for w in t.args)):
+                    k = a.ix.kernel
+                    yield BaseCount("taps", f"taps {k.name}", k.size, k.base_size)
 
 
 def summed(t):
@@ -15,4 +43,23 @@ def centred_source(square):
         case term.Co(fn="sub", args=(x, term.Red(how="mean") as mean)) if (
                 mean.arg is x and mean.over == square.over and mean.groups == square.groups):
             return x
+    return None
+
+
+def mixture_axis(out):
+    """An axis contracted against weights normalised over it."""
+    if isinstance(out, term.Red) and out.how in ("mean", "sum"):
+        args = out.arg.args if isinstance(out.arg, term.Co) and out.arg.fn == "mul" else (out.arg,)
+    elif isinstance(out, term.Ein):
+        args = out.args
+    else:
+        return None
+    over = summed(out)
+    if len(over) == 1 and over[0].sort == term.ENTRIES:
+        for a in args:
+            if isinstance(a, term.Co) and a.fn == "div":
+                numerator, total = a.args
+                if (isinstance(total, term.Red) and total.how == "sum" and total.arg is numerator
+                        and total.over == over):
+                    return over[0]
     return None
