@@ -101,7 +101,7 @@ lemma us0_update_bwd {a b : (tfZ c).GTag} {ka kb : Mat c.L c.H} {ea eb : GRE c}
     (ζ : Fin ((tfZ c).net.K T) → ℝ) (x : ℝ) :
     us0 T b (Function.update ζ (slotIdx T a) x) = us0 T b ζ +
       (if ka = kb ∧ (tfZ c).net.N.idx a ≤ (tfZ c).net.N.idx b then chol0 T a b else 0) * (x - ζ (slotIdx T a)) :=
-  Net.uStar_update_bwd (tfZ_netReg hc) (Net.outerPL_star T (tfZ_netReg hc)) ha hb
+  Net.uStar_update_bwd (tfZ_netReg hc) (Net.outerPL_star T (tfZ_netReg hc).pw) ha hb
     (fun _ _ _ h => FNet.idx_fwd_lt_bwd h ha) ζ x
 
 /-- A transposed use whose input has positive second moment has a nonzero Cholesky entry on a transposed use of its
@@ -109,7 +109,7 @@ lemma us0_update_bwd {a b : (tfZ c).GTag} {ka kb : Mat c.L c.H} {ea eb : GRE c}
 lemma exists_chol0_ne {b : (tfZ c).GTag} {k : Mat c.L c.H} {e : GRE c} (hb : (tfZ c).net.ins b = .bwd k e)
     (hpos : 0 < ∫ ξ, row0 c T e ξ ^ 2 ∂(stdPi ((tfZ c).net.K T))) :
     ∃ a e', (tfZ c).net.ins a = .bwd k e' ∧ (tfZ c).net.N.idx a ≤ (tfZ c).net.N.idx b ∧ chol0 T a b ≠ 0 :=
-  Net.exists_pg_ne_bwd (tfZ_netReg hc) (Net.outerPL_star T (tfZ_netReg hc)) tfZ_netWf hb hpos
+  Net.exists_pg_ne_bwd (tfZ_netReg hc) (Net.outerPL_star T (tfZ_netReg hc).pw) tfZ_netWf hb hpos
 
 /-- A step-0 row correlated with a readout row's init has positive second moment. -/
 lemma sq_pos_of_corr (o : Fin c.O) {e : GRE c} (hre : e.Reg (tfZ c).net.Bdd)
@@ -147,8 +147,8 @@ lemma gramPosP_of_diag {fl fr : Fin c.S → GRE c} (hfl : ∀ p, (fl p).Reg (tfZ
     (hgram : ∀ w : Fin c.S → ℝ, ∑ p, σ p * w p ^ 2 ≤ ∫ ζ, (∑ p, w p * row0 c T (fr p) ζ) ^ 2 ∂(stdPi ((tfZ c).net.K T)))
     {r : Fin c.S} (hr : 0 < ∫ ξ, row0 c T (fl r) ξ ^ 2 ∂(stdPi ((tfZ c).net.K T))) : GramPosP T fl fr := by
   have hreg := tfZ_netReg hc
-  refine lt_of_lt_of_le ?_ (gram_ge_diag (Net.l2Vec_rows hreg (Net.outerPL_star T hreg) 0 hfl)
-    (Net.l2Vec_rows hreg (Net.outerPL_star T hreg) 0 hfr) hgram)
+  refine lt_of_lt_of_le ?_ (gram_ge_diag (Net.l2Vec_rows hreg (Net.outerPL_star T hreg.pw) 0 hfl)
+    (Net.l2Vec_rows hreg (Net.outerPL_star T hreg.pw) 0 hfr) hgram)
   exact lt_of_lt_of_le (mul_pos (hσ r) hr) (single_le_sum (f := fun p => σ p * ∫ ξ, row0 c T (fl p) ξ ^ 2
     ∂(stdPi ((tfZ c).net.K T))) (fun p _ => mul_nonneg (hσ p).le (integral_nonneg fun _ => sq_nonneg _)) (mem_univ r))
 
