@@ -635,7 +635,8 @@ PLANTS = {
               lambda: _premises(add=f"stated {quote(GATE, safe='')} h1"),
               fired=_uncertified("sigma[W_out]", f"{GATE}, not stated for h1 (only for other ops)"),
               silent=lambda r: GATE not in _verdict(r, "sigma[W_out]"), core=True),
-        # E1: a gain helper's claims rest on their premises (mlp's change rows read the propagation split)
+        # E1: a gain helper's claims rest on their premises (mlp's change rows read the propagation split; no step's
+        # LP needs those rows, so only the rows are refused)
         Plant(lambda: _premises(drop=PROPAGATION), _premises, fired=_split_unstated,
               silent=lambda r: not _split_unstated(r), core=True),
         # hole 10: x* satisfies every row, masked ones included
