@@ -4,7 +4,7 @@
    (NETSOR, `netsor_controlled_master_rate`).
 
    The executed program is the row-wise GenX program (`gvarsT_eq_rowX`), whose law at every width is that of the
-   resampled program on the iid array (`GenX.resampleGen_law`); the invariant at every prefix length for the test
+   resampled program on the iid array (`resampleGen_law`); the invariant at every prefix length for the test
    class on the square design (`prefixInvariant_all` with `polyClass` or `ctrlClass`, `squareDesign`) gives the rate
    there (`rate_of_prefixInvariant`). -/
 import TensorEngine.Proofs.Programs.Degenerate.Bridge
@@ -42,9 +42,10 @@ theorem rate_of_prefixInvariant (hφm : ∀ a, Measurable (φ a)) {T : (k : ℕ)
       = gvarsT mat tr σ φ n K ⁻¹' B := by
     ext Ws
     simp only [B, Set.mem_preimage, Set.mem_ofPred_eq, div_eq_inv_mul]
-  rw [e, ← Measure.map_apply (measurable_gvarsT hφm K) hB, gvarsT_eq_rowX,
-    GenX.resampleGen_law mat tr (rowX σ φ) (meas_rowX hφm) K,
-    Measure.map_apply (GenX.measurable_resGen mat tr _ (meas_rowX hφm) K) hB]
+  have hm : Measurable (resGen mat tr σ φ (n := n) K) :=
+    GenX.measurable_resGen mat tr _ (meas_rowX hφm) K
+  rw [e, ← Measure.map_apply (measurable_gvarsT hφm K) hB, resampleGen_law mat tr σ φ hφm K,
+    Measure.map_apply hm hB]
   simp only [devEvent, B, squareDesign, winAvg_self, Set.preimage_ofPred_eq]
 
 /-- **P76 Theorem A**: for Borel polynomially bounded nonlinearities, any transposes and a Borel polynomially bounded

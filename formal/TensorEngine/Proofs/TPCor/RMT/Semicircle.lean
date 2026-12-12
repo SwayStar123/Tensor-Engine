@@ -629,11 +629,6 @@ theorem goe_limit_coefficients :
   let K := 2 * t + 1
   have htK : 2 * t < K := Nat.lt_succ_self _
   have hK : 0 < K := by omega
-  change (∫ ξ, Programs.eg (Programs.zG goeMat goeTr goeScale goePhi K
-    (Programs.thetaStarG goeMat goeTr goeScale goePhi K K) ξ) 0 *
-    powerRead t (Programs.zG goeMat goeTr goeScale goePhi K
-      (Programs.thetaStarG goeMat goeTr goeScale goePhi K K) ξ) ∂(Programs.stdPi K)) = _
-  rw [Programs.zG_eq_genX goeMat goeTr goeScale goePhi K]
   change (∫ ξ, Programs.eg (goeRow K ξ) 0 * powerRead t (goeRow K ξ) ∂(Programs.stdPi K)) = _
   simp_rw [goeRow_seed hK, goeRow_expansion K t htK]
   have hcov (j : Fin K) : (∫ ξ, goeHat K 0 ξ * goeHat K j ξ ∂(Programs.stdPi K)) =
