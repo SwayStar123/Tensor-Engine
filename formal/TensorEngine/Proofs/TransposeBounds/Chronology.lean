@@ -5,7 +5,7 @@
 import TensorEngine.Proofs.Programs.NoRank.ZdotSplit
 
 open MeasureTheory Finset
-open TensorEngine.Programs (dot cls cls_eq_iff cls_eq_opp_iff oppClass ip gsDir gsNrm gsRes gsCoef cholRec Idx matsLaw)
+open TensorEngine.Programs (cls cls_eq_iff cls_eq_opp_iff oppClass ip gsDir gsNrm gsRes gsCoef cholRec Idx matsLaw)
 open TensorEngine.Programs.GenX
 
 noncomputable section
@@ -102,43 +102,43 @@ lemma qd_eq_zero_iff (s : ℕ) : qd (cls mat tr) X G s = 0 ↔ gsNrm (cls mat tr
 
 /-- q_s is a Euclidean unit vector or 0. -/
 theorem dot_qd_self (s : ℕ) :
-    dot (qd (cls mat tr) X G s) (qd (cls mat tr) X G s) = if qd (cls mat tr) X G s = 0 then 0 else 1 := by
+    dotProduct (qd (cls mat tr) X G s) (qd (cls mat tr) X G s) = if qd (cls mat tr) X G s = 0 then 0 else 1 := by
   rw [dot_qd, Programs.ip_dir_self]
   exact if_congr (qd_eq_zero_iff mat tr X G s).symm rfl rfl
 
 /-- Distinct directions of one class are orthogonal. -/
 theorem dot_qd_ne {s t : ℕ} (hst : s ≠ t) (hc : cls mat tr s = cls mat tr t) :
-    dot (qd (cls mat tr) X G s) (qd (cls mat tr) X G t) = 0 := by
+    dotProduct (qd (cls mat tr) X G s) (qd (cls mat tr) X G t) = 0 := by
   rcases lt_or_gt_of_ne hst with h | h
   · exact dot_qd_orth mat tr X G h hc
-  · rw [dot_comm]
+  · rw [dotProduct_comm]
     exact dot_qd_orth mat tr X G h hc.symm
 
 /-- c_s = √N ⟨x, dir_s⟩_n. -/
 lemma sqrt_mul_ip (s : ℕ) (v : Fin N → ℝ) :
-    Real.sqrt N * ip v (gsDir (cls mat tr) (xin X G) s) = dot (qd (cls mat tr) X G s) v := by
-  rw [qd, dot_smul_left, ip, dot_comm, dot, ← Real.sqrt_div_self]
+    Real.sqrt N * ip v (gsDir (cls mat tr) (xin X G) s) = dotProduct (qd (cls mat tr) X G s) v := by
+  rw [qd, smul_dotProduct, smul_eq_mul, ip, dotProduct_comm, dotProduct, ← Real.sqrt_div_self]
   ring
 
 /-- √N ⟨u, v⟩_n dir_s = ⟨u, v⟩ q_s. -/
 lemma sqrt_smul_ip (s : ℕ) (u v : Fin N → ℝ) :
-    Real.sqrt N • ip u v • gsDir (cls mat tr) (xin X G) s = dot u v • qd (cls mat tr) X G s := by
-  rw [qd, smul_smul, smul_smul, ip, dot, ← Real.sqrt_div_self]
+    Real.sqrt N • ip u v • gsDir (cls mat tr) (xin X G) s = dotProduct u v • qd (cls mat tr) X G s := by
+  rw [qd, smul_smul, smul_smul, ip, dotProduct, ← Real.sqrt_div_self]
   congr 1
   ring
 
 /-- ⟨q_s, v⟩ q_s = ⟨v, dir_s⟩_n dir_s. -/
 lemma dot_qd_smul (s : ℕ) (v : Fin N → ℝ) :
-    dot (qd (cls mat tr) X G s) v • qd (cls mat tr) X G s
+    dotProduct (qd (cls mat tr) X G s) v • qd (cls mat tr) X G s
       = ip v (gsDir (cls mat tr) (xin X G) s) • gsDir (cls mat tr) (xin X G) s := by
-  rw [qd, dot_smul_left, smul_smul]
+  rw [qd, smul_dotProduct, smul_eq_mul, smul_smul]
   congr 1
-  rw [mul_comm, ← mul_assoc, Programs.inv_sqrt_mul_self, dot_comm, ip, dot, div_eq_inv_mul]
+  rw [mul_comm, ← mul_assoc, Programs.inv_sqrt_mul_self, dotProduct_comm, ip, dotProduct, div_eq_inv_mul]
 
 /-- The input of k lies in the span of its class's directions: x = Σ_{s ≤ k, class of k} ⟨q_s, x⟩ q_s. -/
 theorem xin_span {w : Fin M} {b : Bool} {k : ℕ} (hmk : mat k = w) (htk : tr k = b) :
     xin X G k = ∑ s : Fin (k + 1), if mat s = w ∧ tr s = b then
-      dot (qd (cls mat tr) X G s) (xin X G k) • qd (cls mat tr) X G s else 0 := by
+      dotProduct (qd (cls mat tr) X G s) (xin X G k) • qd (cls mat tr) X G s else 0 := by
   conv_lhs => rw [gs_span (cls mat tr) (xin X G) k]
   rw [← Fin.sum_univ_eq_sum_range (fun s => (if cls mat tr s = cls mat tr k then
     ip (xin X G k) (gsDir (cls mat tr) (xin X G) s) else 0) • gsDir (cls mat tr) (xin X G) s)]
@@ -150,18 +150,18 @@ theorem xin_span {w : Fin M} {b : Bool} {k : ℕ} (hmk : mat k = w) (htk : tr k 
 
 /-- Σ_{s ≤ k, class of k} c_s² = ‖x‖² for c_s = ⟨q_s, x⟩. -/
 theorem sum_coef_sq {w : Fin M} {b : Bool} {k : ℕ} (hmk : mat k = w) (htk : tr k = b) :
-    ∑ s : Fin (k + 1), (if mat s = w ∧ tr s = b then dot (qd (cls mat tr) X G s) (xin X G k) ^ 2 else 0)
+    ∑ s : Fin (k + 1), (if mat s = w ∧ tr s = b then dotProduct (qd (cls mat tr) X G s) (xin X G k) ^ 2 else 0)
       = ∑ i, xin X G k i ^ 2 := by
-  calc _ = dot (∑ s : Fin (k + 1), if mat s = w ∧ tr s = b then
-        dot (qd (cls mat tr) X G s) (xin X G k) • qd (cls mat tr) X G s else 0) (xin X G k) := by
-        rw [dot_sum_left]
+  calc _ = dotProduct (∑ s : Fin (k + 1), if mat s = w ∧ tr s = b then
+        dotProduct (qd (cls mat tr) X G s) (xin X G k) • qd (cls mat tr) X G s else 0) (xin X G k) := by
+        rw [sum_dotProduct]
         refine sum_congr rfl fun s _ => ?_
         split_ifs
-        · rw [dot_smul_left, sq]
-        · simp [dot]
+        · rw [smul_dotProduct, smul_eq_mul, sq]
+        · simp [dotProduct]
     _ = ∑ i, xin X G k i ^ 2 := by
         rw [← xin_span mat tr X G hmk htk]
-        simp [dot, sq]
+        simp [dotProduct, sq]
 
 /-- If every input of a class (w, b) is supported on coordinates < d, so is every direction of that class. -/
 theorem qd_support {d : ℕ} {w : Fin M} {b : Bool}
@@ -291,9 +291,9 @@ theorem gvar_bwd_eq (hO : Ordered mat tr w K) {k : ℕ} (hk : k < K) (hmk : mat 
     (A : Fin N → Fin K → ℝ) :
     Real.sqrt N • colOf (Fprog mat tr X K A) k
       = (∑ s : Fin (k + 1), if mat s = w ∧ tr s = true then
-          dot (qd (cls mat tr) X (Fprog mat tr X K A) s) (xin X (Fprog mat tr X K A) k) • colOf A s else 0)
+          dotProduct (qd (cls mat tr) X (Fprog mat tr X K A) s) (xin X (Fprog mat tr X K A) k) • colOf A s else 0)
         + ∑ t : Fin K, if mat t = w ∧ tr t = false then
-          dot (colOf A t) (xin X (Fprog mat tr X K A) k) • qd (cls mat tr) X (Fprog mat tr X K A) t else 0 := by
+          dotProduct (colOf A t) (xin X (Fprog mat tr X K A) k) • qd (cls mat tr) X (Fprog mat tr X K A) t else 0 := by
   set G := Fprog mat tr X K A with hG
   have hG' : Fprog mat tr X k (fun i b => A i (Fin.castLE hk.le b))
       = fun i (b : Fin k) => G i (Fin.castLE hk.le b) := (Fprog_restr mat tr X K hk.le A).symm
@@ -318,7 +318,7 @@ theorem gvar_bwd_eq (hO : Ordered mat tr w K) {k : ℕ} (hk : k < K) (hmk : mat 
     · rw [ite_eq_left ((hT s).2 h), ite_eq_left h, smul_smul, sqrt_mul_ip]
     · rw [ite_eq_right (mt (hT s).1 h), ite_eq_right h, zero_smul, smul_zero]
   · rw [Fin.sum_univ_eq_sum_range (fun t => if mat t = w ∧ tr t = false then
-      dot (colOf A t) (xin X G k) • qd (cls mat tr) X G t else 0)]
+      dotProduct (colOf A t) (xin X G k) • qd (cls mat tr) X G t else 0)]
     rw [← sum_subset (range_subset_range.2 hk.le)]
     · refine sum_congr rfl fun t ht => ?_
       have htk' := mem_range.1 ht
@@ -336,10 +336,10 @@ theorem gvar_bwd_eq_exec (hO : Ordered mat tr w K) {k : ℕ} (hk : k < K) (hmk :
     (W : Idx M N → ℝ) :
     Real.sqrt N • colOf (gvarsT mat tr X N K W) k
       = (∑ s : Fin (k + 1), if mat s = w ∧ tr s = true then
-          dot (qd (cls mat tr) X (gvarsT mat tr X N K W) s) (xin X (gvarsT mat tr X N K W) k)
+          dotProduct (qd (cls mat tr) X (gvarsT mat tr X N K W) s) (xin X (gvarsT mat tr X N K W) k)
             • colOf (ansR mat tr X K W) s else 0)
         + ∑ t : Fin K, if mat t = w ∧ tr t = false then
-          dot (colOf (ansR mat tr X K W) t) (xin X (gvarsT mat tr X N K W) k)
+          dotProduct (colOf (ansR mat tr X K W) t) (xin X (gvarsT mat tr X N K W) k)
             • qd (cls mat tr) X (gvarsT mat tr X N K W) t else 0 := by
   rw [(gvarsT_eq_Fprog mat tr X W K).1]
   exact gvar_bwd_eq mat tr X hO hk hmk htk _
@@ -398,7 +398,7 @@ theorem ansS_col_bwd (hO : Ordered mat tr w K) {s : ℕ} (hs : s < K) (hm : mat 
     colOf (ansS mat tr X K E) s
       = if qd (cls mat tr) X (Fprog mat tr X K (ansS mat tr X K E)) s = 0 then 0
         else colOf E s - ∑ t : Fin K, if mat t = w ∧ tr t = false then
-          dot (qd (cls mat tr) X (Fprog mat tr X K (ansS mat tr X K E)) t) (colOf E s)
+          dotProduct (qd (cls mat tr) X (Fprog mat tr X K (ansS mat tr X K E)) t) (colOf E s)
             • qd (cls mat tr) X (Fprog mat tr X K (ansS mat tr X K E)) t else 0 := by
   set q := qd (cls mat tr) X (Fprog mat tr X K (ansS mat tr X K E))
   have hF : ∀ t, cls mat tr t = oppClass mat tr s ↔ mat t = w ∧ tr t = false := fun t => by
@@ -407,8 +407,8 @@ theorem ansS_col_bwd (hO : Ordered mat tr w K) {s : ℕ} (hs : s < K) (hm : mat 
   rw [ansS_col mat tr X hs]
   congr 1
   rw [projOut, Fin.sum_univ_eq_sum_range (fun t => if cls mat tr t = oppClass mat tr s then
-      dot (q t) (colOf E s) • q t else 0),
-    Fin.sum_univ_eq_sum_range (fun t => if mat t = w ∧ tr t = false then dot (q t) (colOf E s) • q t else 0)]
+      dotProduct (q t) (colOf E s) • q t else 0),
+    Fin.sum_univ_eq_sum_range (fun t => if mat t = w ∧ tr t = false then dotProduct (q t) (colOf E s) • q t else 0)]
   congr 1
   rw [← sum_subset (range_subset_range.2 hs.le)]
   · exact sum_congr rfl fun t _ => if_congr (hF t) rfl rfl
@@ -420,19 +420,19 @@ theorem ansS_col_bwd (hO : Ordered mat tr w K) {s : ℕ} (hs : s < K) (hm : mat 
 /-- Resampled answers are orthogonal to the earlier directions of the opposite class: ⟪q_t, a_s⟫ = 0. -/
 theorem dot_qd_ansS {s t : ℕ} (hs : s < K) (hts : t < s) (hm : mat t = mat s) (htr : tr t ≠ tr s)
     (E : Fin N → Fin K → ℝ) :
-    dot (qd (cls mat tr) X (Fprog mat tr X K (ansS mat tr X K E)) t) (colOf (ansS mat tr X K E) s) = 0 := by
+    dotProduct (qd (cls mat tr) X (Fprog mat tr X K (ansS mat tr X K E)) t) (colOf (ansS mat tr X K E) s) = 0 := by
   rw [ansS_col mat tr X hs]
   split_ifs
-  · simp [dot]
-  · rw [dot_comm]
+  · simp [dotProduct]
+  · rw [dotProduct_comm]
     exact dot_projOut_qd mat tr X _ _ hts ((cls_eq_opp_iff mat tr).2 ⟨hm, htr⟩) _
 
 /-- Executed answers are orthogonal to the earlier directions of the opposite class: ⟪q_t, a_s⟫ = 0. -/
 theorem dot_qd_ansR {s t : ℕ} (hs : s < K) (hts : t < s) (hm : mat t = mat s) (htr : tr t ≠ tr s)
     (W : Idx M N → ℝ) :
-    dot (qd (cls mat tr) X (Fprog mat tr X K (ansR mat tr X K W)) t) (colOf (ansR mat tr X K W) s) = 0 := by
+    dotProduct (qd (cls mat tr) X (Fprog mat tr X K (ansR mat tr X K W)) t) (colOf (ansR mat tr X K W) s) = 0 := by
   have h := gvarsT_eq_Fprog mat tr X W K
-  rw [h.2 s hs, h.1, dot_comm]
+  rw [h.2 s hs, h.1, dotProduct_comm]
   exact dot_projOut_qd mat tr X _ _ hts ((cls_eq_opp_iff mat tr).2 ⟨hm, htr⟩) _
 
 end Chron

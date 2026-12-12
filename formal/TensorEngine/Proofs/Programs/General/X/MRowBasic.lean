@@ -122,9 +122,9 @@ end GSExp
 /-! ### The new G-var in terms of the answers -/
 
 lemma dot_qd_mul_qd {k : ℕ} (G : Fin n → Fin k → ℝ) (v : Fin n → ℝ) (s t : ℕ) (i : Fin n) :
-    dot v (qd (cls mat tr) X G s) * qd (cls mat tr) X G t i
+    dotProduct v (qd (cls mat tr) X G s) * qd (cls mat tr) X G t i
       = (∑ j, v j * gsDir (cls mat tr) (xin X G) s j) / n * gsDir (cls mat tr) (xin X G) t i := by
-  simp only [dot, qd, Pi.smul_apply, smul_eq_mul]
+  simp only [dotProduct, qd, Pi.smul_apply, smul_eq_mul]
   rw [div_eq_mul_inv, ← inv_sqrt_mul_self, sum_mul, sum_mul, sum_mul]
   exact sum_congr rfl fun j _ => by ring
 
@@ -151,7 +151,7 @@ lemma projOut_apply {k : ℕ} (G : Fin n → Fin k → ℝ) (c : Fin (2 * M)) (e
   congr 1
   refine sum_congr rfl fun t _ => ?_
   split_ifs
-  · rw [Pi.smul_apply, smul_eq_mul, dot_comm, dot_qd_mul_qd]
+  · rw [Pi.smul_apply, smul_eq_mul, dotProduct_comm, dot_qd_mul_qd]
     simp_rw [mul_comm (e _)]
   · rfl
 

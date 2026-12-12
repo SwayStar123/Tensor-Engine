@@ -1,4 +1,4 @@
-/- Matrix classes, Euclidean dot products and row lookups for NETSOR⊤. -/
+/- Matrix classes and row lookups for NETSOR⊤. -/
 import Mathlib.Probability.Moments.Basic
 
 noncomputable section
@@ -20,9 +20,6 @@ def bClass (w : Fin M) : Fin (2 * M) := ⟨2 * (w : ℕ) + 1, by have := w.isLt;
 /-- The class opposite to instruction s's (same matrix, other orientation). -/
 def oppClass (mat : ℕ → Fin M) (tr : ℕ → Bool) (s : ℕ) : Fin (2 * M) :=
   if tr s then fClass (mat s) else bClass (mat s)
-
-/-- The Euclidean dot product. -/
-def dot {n : ℕ} (u v : Fin n → ℝ) : ℝ := ∑ i, u i * v i
 
 /-- Row-state lookup by a natural index (0 beyond the stage). -/
 def sg {k : ℕ} (S : Fin k → Fin 2 → ℝ) (q : Fin 2) (s : ℕ) : ℝ := if hs : s < k then S ⟨s, hs⟩ q else 0

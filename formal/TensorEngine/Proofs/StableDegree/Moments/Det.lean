@@ -29,13 +29,13 @@ lemma ip_sq_le (a b : Fin n → ℝ) : ip a b ^ 2 ≤ ip a a * ip b b := by
   refine div_le_div_of_nonneg_right ?_ (sq_nonneg _)
   simpa [sq] using h
 
-lemma dot_sq_le {u : Fin n → ℝ} (hu : ∑ i, u i * u i ≤ 1) (a : Fin n → ℝ) : dot a u ^ 2 ≤ n * ip a a := by
+lemma dot_sq_le {u : Fin n → ℝ} (hu : ∑ i, u i * u i ≤ 1) (a : Fin n → ℝ) : dotProduct a u ^ 2 ≤ n * ip a a := by
   have h := Finset.sum_mul_sq_le_sq_mul_sq univ a u
   have h1 : ∑ i, a i ^ 2 = n * ip a a := by
     rw [← sum_mul_self_eq]
     simp [sq]
   have h2 : ∑ i, u i ^ 2 ≤ 1 := by simpa [sq] using hu
-  calc dot a u ^ 2 ≤ (∑ i, a i ^ 2) * ∑ i, u i ^ 2 := h
+  calc dotProduct a u ^ 2 ≤ (∑ i, a i ^ 2) * ∑ i, u i ^ 2 := h
     _ ≤ (∑ i, a i ^ 2) * 1 := mul_le_mul_of_nonneg_left h2 (sum_nonneg fun _ _ => sq_nonneg _)
     _ = n * ip a a := by rw [mul_one, h1]
 
@@ -97,15 +97,15 @@ lemma mom_qd {k : ℕ} (G : Fin n → Fin k → ℝ) (t r : ℕ) :
 
 /-- G0a: one revealed direction contributes at most (coefficient)^(2r) / n. -/
 lemma mom_dot_qd_le {k : ℕ} (G : Fin n → Fin k → ℝ) (e : Fin n → ℝ) (t : ℕ) {r : ℕ} (hr : 1 ≤ r) :
-    mom (2 * r) (dot (GenX.qd (cls mat tr) X G t) e • GenX.qd (cls mat tr) X G t)
-      ≤ dot (GenX.qd (cls mat tr) X G t) e ^ (2 * r) / n :=
+    mom (2 * r) (dotProduct (GenX.qd (cls mat tr) X G t) e • GenX.qd (cls mat tr) X G t)
+      ≤ dotProduct (GenX.qd (cls mat tr) X G t) e ^ (2 * r) / n :=
   mom_smul_le (sum_qd_sq_le mat tr X G t) _ hr
 
 /-- G0b: the resampled answer of use k. -/
 lemma mom_ansStepS_le {k : ℕ} (G : Fin n → Fin k → ℝ) (e : Fin n → ℝ) {r : ℕ} (hr : 1 ≤ r) :
     mom (2 * r) (GenX.ansStepS mat tr X G e) ≤ ((k : ℝ) + 1) ^ (2 * r) *
-      (mom (2 * r) e + ∑ t ∈ range k, dot (GenX.qd (cls mat tr) X G t) e ^ (2 * r) / n) := by
-  have hd : ∀ t : ℕ, 0 ≤ dot (GenX.qd (cls mat tr) X G t) e ^ (2 * r) / n :=
+      (mom (2 * r) e + ∑ t ∈ range k, dotProduct (GenX.qd (cls mat tr) X G t) e ^ (2 * r) / n) := by
+  have hd : ∀ t : ℕ, 0 ≤ dotProduct (GenX.qd (cls mat tr) X G t) e ^ (2 * r) / n :=
     fun t => div_nonneg ((even_two_mul r).pow_nonneg _) (Nat.cast_nonneg n)
   unfold GenX.ansStepS
   split_ifs with h0
@@ -184,14 +184,14 @@ section Prog2
 variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (X : GenX.InMap) {n : ℕ}
 
 lemma mom_dot_smul_qd_le (hn : 0 < n) {k : ℕ} (G : Fin n → Fin k → ℝ) (a : Fin n → ℝ) (s t : ℕ) {r : ℕ} :
-    mom (2 * r) (dot a (GenX.qd (cls mat tr) X G s) • GenX.qd (cls mat tr) X G t)
+    mom (2 * r) (dotProduct a (GenX.qd (cls mat tr) X G s) • GenX.qd (cls mat tr) X G t)
       ≤ ip a a ^ r * mom (2 * r) (gsDir (cls mat tr) (GenX.xin X G) t) := by
   have hn' : (0 : ℝ) < n := Nat.cast_pos.2 hn
   rw [mom_smul, mom_qd]
-  have h1 : |dot a (GenX.qd (cls mat tr) X G s)| ^ (2 * r) ≤ ((n : ℝ) * ip a a) ^ r := by
+  have h1 : |dotProduct a (GenX.qd (cls mat tr) X G s)| ^ (2 * r) ≤ ((n : ℝ) * ip a a) ^ r := by
     rw [pow_mul, sq_abs]
     exact pow_le_pow_left₀ (sq_nonneg _) (dot_sq_le (sum_qd_sq_le mat tr X G s) a) r
-  calc |dot a (GenX.qd (cls mat tr) X G s)| ^ (2 * r) * (((n : ℝ)⁻¹) ^ r *
+  calc |dotProduct a (GenX.qd (cls mat tr) X G s)| ^ (2 * r) * (((n : ℝ)⁻¹) ^ r *
         mom (2 * r) (gsDir (cls mat tr) (GenX.xin X G) t))
       ≤ ((n : ℝ) * ip a a) ^ r * (((n : ℝ)⁻¹) ^ r * mom (2 * r) (gsDir (cls mat tr) (GenX.xin X G) t)) :=
         mul_le_mul_of_nonneg_right h1 (mul_nonneg (by positivity) (mom_nonneg _ _))
@@ -242,7 +242,7 @@ lemma mom_newCoord_le (hn : 0 < n) {k : ℕ} (G : Fin n → Fin k → ℝ) (a : 
         rw [pow_mul, sq_abs]
         exact pow_le_pow_left₀ (sq_nonneg _) (cholRec_sq_le (cls mat tr) (GenX.xin X G) hs) r
       have hg := mom_gam_le mat tr X hn G a s hr
-      rw [GenX.oppClass_eq_of_cls mat tr hc] at hg
+      rw [oppClass_eq_of_cls mat tr hc] at hg
       have hg2 : mom (2 * r) (GenX.gam mat tr X G a s) ≤ K ^ (2 * r) * (mom (2 * r) (a s) + B) := by
         refine hg.trans (mul_le_mul (pow_le_pow_left₀ (by positivity) ?_ _) (add_le_add le_rfl ?_)
           (add_nonneg (mom_nonneg _ _) (sum_nonneg fun t _ => ?_)) (by positivity))

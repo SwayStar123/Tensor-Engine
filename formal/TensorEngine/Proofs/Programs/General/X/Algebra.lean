@@ -15,50 +15,15 @@ namespace TensorEngine.Programs.GenX
 
 variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (X : InMap) {n : ℕ}
 
-/-! ### Classes -/
-
-lemma oppClass_eq_of_cls {s k : ℕ} (h : cls mat tr s = cls mat tr k) : oppClass mat tr s = oppClass mat tr k := by
-  obtain ⟨h1, h2⟩ := (cls_eq_iff mat tr).1 h
-  simp [oppClass, h1, h2]
-
-lemma opp_of_opp {s t : ℕ} (h : cls mat tr t = oppClass mat tr s) : cls mat tr s = oppClass mat tr t := by
-  rw [cls_eq_opp_iff] at h ⊢
-  exact ⟨h.1.symm, Ne.symm h.2⟩
-
-lemma cls_eq_of_opp {s t u : ℕ} (h1 : cls mat tr t = oppClass mat tr s) (h2 : cls mat tr u = oppClass mat tr t) :
-    cls mat tr u = cls mat tr s := by
-  rw [cls_eq_opp_iff] at h1 h2
-  rw [cls_eq_iff]
-  refine ⟨h2.1.trans h1.1, ?_⟩
-  cases hs : tr s <;> cases ht : tr t <;> cases hu : tr u <;> simp_all
-
-/-! ### Dot products and directions -/
-
-lemma dot_comm (u v : Fin n → ℝ) : dot u v = dot v u := by simp only [dot, mul_comm]
-
-lemma dot_sub_right (u v w : Fin n → ℝ) : dot u (v - w) = dot u v - dot u w := by
-  simp only [dot, Pi.sub_apply, mul_sub, sum_sub_distrib]
-
-lemma dot_add_left (u v w : Fin n → ℝ) : dot (u + v) w = dot u w + dot v w := by
-  simp only [dot, Pi.add_apply, add_mul, sum_add_distrib]
-
-lemma dot_smul_left (r : ℝ) (u v : Fin n → ℝ) : dot (r • u) v = r * dot u v := by
-  simp only [dot, Pi.smul_apply, smul_eq_mul, mul_assoc, ← mul_sum]
-
-lemma dot_sum_left {ι : Type*} (S : Finset ι) (f : ι → Fin n → ℝ) (v : Fin n → ℝ) :
-    dot (∑ s ∈ S, f s) v = ∑ s ∈ S, dot (f s) v := by
-  simp only [dot, Finset.sum_apply, sum_mul]
-  rw [sum_comm]
-
 lemma dot_qd {k : ℕ} (G : Fin n → Fin k → ℝ) (s t : ℕ) :
-    dot (qd (cls mat tr) X G s) (qd (cls mat tr) X G t)
+    dotProduct (qd (cls mat tr) X G s) (qd (cls mat tr) X G t)
       = ip (gsDir (cls mat tr) (xin X G) s) (gsDir (cls mat tr) (xin X G) t) := by
-  unfold dot qd
+  unfold dotProduct qd
   exact sum_smul_mul_smul _ _
 
 /-- Directions of one class are orthogonal. -/
 lemma dot_qd_orth {k : ℕ} (G : Fin n → Fin k → ℝ) {s t : ℕ} (hts : t < s) (hc : cls mat tr t = cls mat tr s) :
-    dot (qd (cls mat tr) X G t) (qd (cls mat tr) X G s) = 0 := by
+    dotProduct (qd (cls mat tr) X G t) (qd (cls mat tr) X G s) = 0 := by
   rw [dot_qd, ip_comm]
   exact (gs_orth (cls mat tr) (xin X G) s t hts hc).2
 
@@ -72,11 +37,11 @@ def realCol {k : ℕ} (G : Fin n → Fin k → ℝ) (W : Idx M n → ℝ) (s : �
 /-- ⟨q_t, W q_s⟩ = ⟨Wᵀ q_t, q_s⟩ for uses of the same matrix in opposite orientations. -/
 lemma dot_realCol_adj {k : ℕ} (G : Fin n → Fin k → ℝ) (W : Idx M n → ℝ) {s t : ℕ}
     (h : cls mat tr t = oppClass mat tr s) :
-    dot (qd (cls mat tr) X G t) (realCol mat tr X G W s)
-      = dot (realCol mat tr X G W t) (qd (cls mat tr) X G s) := by
+    dotProduct (qd (cls mat tr) X G t) (realCol mat tr X G W s)
+      = dotProduct (realCol mat tr X G W t) (qd (cls mat tr) X G s) := by
   rw [cls_eq_opp_iff] at h
   obtain ⟨hm, htr⟩ := h
-  unfold realCol dot
+  unfold realCol dotProduct
   cases hs : tr s <;> cases ht : tr t
   · exact absurd (ht.trans hs.symm) htr
   · simp only [hs, ht, Bool.false_eq_true, if_false, if_true, hm]
@@ -93,7 +58,7 @@ lemma dot_realCol_adj {k : ℕ} (G : Fin n → Fin k → ℝ) (W : Idx M n → �
 lemma realCol_eq_projOut_add {k : ℕ} (G : Fin n → Fin k → ℝ) (W : Idx M n → ℝ) (s : ℕ) :
     realCol mat tr X G W s = projOut mat tr X G (oppClass mat tr s) s (realCol mat tr X G W s)
       + ∑ t : Fin s, if cls mat tr t = oppClass mat tr s then
-          dot (qd (cls mat tr) X G t) (realCol mat tr X G W s) • qd (cls mat tr) X G t else 0 := by
+          dotProduct (qd (cls mat tr) X G t) (realCol mat tr X G W s) • qd (cls mat tr) X G t else 0 := by
   rw [projOut, sub_add_cancel]
 
 /-- If the answers are the executed program's (a_s = Π_opp W q_s for s ≤ k), the columns computed from the
@@ -110,15 +75,15 @@ theorem gam_eq_realCol {k : ℕ} (G : Fin n → Fin k → ℝ) (W : Idx M n → 
   refine sum_congr rfl fun t _ => ?_
   by_cases hc : cls mat tr t = oppClass mat tr s
   · rw [if_pos hc, if_pos hc, dot_realCol_adj mat tr X G W hc, ← ih t t.isLt (t.isLt.le.trans hs), gam,
-      dot_add_left, dot_sum_left]
-    have h0 : ∑ u : Fin t, dot (if cls mat tr u = oppClass mat tr t then
-        dot (a u) (qd (cls mat tr) X G t) • qd (cls mat tr) X G u else 0) (qd (cls mat tr) X G s) = 0 := by
+      add_dotProduct, sum_dotProduct]
+    have h0 : ∑ u : Fin t, dotProduct (if cls mat tr u = oppClass mat tr t then
+        dotProduct (a u) (qd (cls mat tr) X G t) • qd (cls mat tr) X G u else 0) (qd (cls mat tr) X G s) = 0 := by
       refine sum_eq_zero fun u _ => ?_
       by_cases hu : cls mat tr u = oppClass mat tr t
-      · rw [if_pos hu, dot_smul_left, dot_qd_orth mat tr X G (u.isLt.trans t.isLt)
+      · rw [if_pos hu, smul_dotProduct, smul_eq_mul, dot_qd_orth mat tr X G (u.isLt.trans t.isLt)
           (cls_eq_of_opp mat tr hc hu), mul_zero]
       · rw [if_neg hu]
-        simp [dot]
+        simp [dotProduct]
     rw [h0, add_zero]
   · rw [if_neg hc, if_neg hc]
 

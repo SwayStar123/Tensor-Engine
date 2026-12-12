@@ -173,7 +173,7 @@ lemma tight_mom_col (m : ℕ) (j : Fin m) (r : ℕ) :
 
 /-- A fixed vector of squared norm ≤ 1 meets an iid N(0, 1) vector in a Gaussian-tailed variable. -/
 lemma stdPi_dot_tail {n : ℕ} (v : Fin n → ℝ) (hv : ∑ i, v i * v i ≤ 1) {R : ℝ} (hR : 0 ≤ R) :
-    stdPi n {e | R ≤ |dot v e|} ≤ 2 * ENNReal.ofReal (Real.exp (-(R ^ 2) / 2)) := by
+    stdPi n {e | R ≤ |dotProduct v e|} ≤ 2 * ENNReal.ofReal (Real.exp (-(R ^ 2) / 2)) := by
   have hside : ∀ w : Fin n → ℝ, ∑ i, w i * w i ≤ 1 →
       stdPi n {e | R ≤ ∑ k, e k * w k} ≤ ENNReal.ofReal (Real.exp (-(R ^ 2) / 2)) := by
     intro w hw
@@ -189,12 +189,12 @@ lemma stdPi_dot_tail {n : ℕ} (v : Fin n → ℝ) (hv : ∑ i, v i * v i ≤ 1)
   have hneg : ∑ i, (-v) i * (-v) i ≤ 1 := by simpa using hv
   refine (measure_mono (t := {e | R ≤ ∑ k, e k * v k} ∪ {e | R ≤ ∑ k, e k * (-v) k}) fun e he => ?_).trans
     ((measure_union_le _ _).trans ?_)
-  · have he' : R ≤ |dot v e| := he
+  · have he' : R ≤ |dotProduct v e| := he
     rcases le_abs.1 he' with h | h
     · left
-      simpa [dot, mul_comm] using h
+      simpa [dotProduct, mul_comm] using h
     · right
-      simpa [dot, mul_comm, Finset.sum_neg_distrib] using h
+      simpa [dotProduct, mul_comm, Finset.sum_neg_distrib] using h
   · rw [two_mul]
     exact add_le_add (hside v hv) (hside (-v) hneg)
 
@@ -202,16 +202,16 @@ lemma stdPi_dot_tail {n : ℕ} (v : Fin n → ℝ) (hv : ∑ i, v i * v i ≤ 1)
     the inner product has a Gaussian tail. -/
 lemma dot_indep_tail {n s : ℕ} {u : (Fin n → Fin s → ℝ) → Fin n → ℝ} (hu : Measurable u)
     (hu1 : ∀ E, ∑ i, u E i * u E i ≤ 1) {R : ℝ} (hR : 0 ≤ R) :
-    Limits.weightLaw n (s + 1) {E | R ≤ |dot (u (initCol E)) (lastCol E)|}
+    Limits.weightLaw n (s + 1) {E | R ≤ |dotProduct (u (initCol E)) (lastCol E)|}
       ≤ 2 * ENNReal.ofReal (Real.exp (-(R ^ 2) / 2)) := by
-  have hS : MeasurableSet {E : Fin n → Fin (s + 1) → ℝ | R ≤ |dot (u (initCol E)) (lastCol E)|} :=
+  have hS : MeasurableSet {E : Fin n → Fin (s + 1) → ℝ | R ≤ |dotProduct (u (initCol E)) (lastCol E)|} :=
     measurableSet_le measurable_const
       (GenX.measurable_dot_of (hu.comp (measurable_initCol n s)) (measurable_lastCol n s)).abs
   rw [weightLaw_eq_snocCol, Measure.map_apply (measurable_snocCol n s) hS,
     Measure.prod_apply ((measurable_snocCol n s) hS)]
   refine le_trans (lintegral_mono (g := fun _ => 2 * ENNReal.ofReal (Real.exp (-(R ^ 2) / 2))) fun E' => ?_) ?_
-  · have e : Prod.mk E' ⁻¹' (snocCol ⁻¹' {E : Fin n → Fin (s + 1) → ℝ | R ≤ |dot (u (initCol E)) (lastCol E)|})
-        = {e | R ≤ |dot (u E') e|} := by
+  · have e : Prod.mk E' ⁻¹' (snocCol ⁻¹' {E : Fin n → Fin (s + 1) → ℝ | R ≤ |dotProduct (u (initCol E)) (lastCol E)|})
+        = {e | R ≤ |dotProduct (u E') e|} := by
       ext e
       simp
     rw [e]
@@ -255,14 +255,14 @@ include hX in
     orthogonal to the fresh column s. -/
 lemma tight_dot_atom (s t : ℕ) :
     Tight (fun n => Limits.weightLaw n (s + 1)) fun _ F =>
-      (dot (GenX.qd (cls mat tr) X (GenX.resGen mat tr X s (initCol F)) t) (lastCol F)) ^ 2 := by
+      (dotProduct (GenX.qd (cls mat tr) X (GenX.resGen mat tr X s (initCol F)) t) (lastCol F)) ^ 2 := by
   refine tight_of_tail fun ε hε => ?_
   obtain ⟨R, hR0, hRε⟩ := exp_tail_le hε
   refine ⟨R ^ 2, Eventually.of_forall fun n => ?_⟩
-  refine (measure_mono fun F (hF : R ^ 2 < (dot (GenX.qd (cls mat tr) X (GenX.resGen mat tr X s (initCol F)) t)
+  refine (measure_mono fun F (hF : R ^ 2 < (dotProduct (GenX.qd (cls mat tr) X (GenX.resGen mat tr X s (initCol F)) t)
       (lastCol F)) ^ 2) => ?_).trans
     ((dot_indep_tail (measurable_qd_resGen mat tr hX s t) (fun G => sum_qd_sq_le mat tr X _ t) hR0).trans ?_)
-  · show R ≤ |dot (GenX.qd (cls mat tr) X (GenX.resGen mat tr X s (initCol F)) t) (lastCol F)|
+  · show R ≤ |dotProduct (GenX.qd (cls mat tr) X (GenX.resGen mat tr X s (initCol F)) t) (lastCol F)|
     exact (lt_of_pow_lt_pow_left₀ 2 (abs_nonneg _) (by rwa [sq_abs])).le
   · rw [← ENNReal.ofReal_ofNat 2, ← ENNReal.ofReal_mul (by norm_num)]
     exact ENNReal.ofReal_le_ofReal hRε
@@ -296,11 +296,11 @@ include hX in
 lemma tight_mom_ans {m s : ℕ} (hs : s < m) {r : ℕ} (hr : 1 ≤ r) :
     Tight (fun n => Limits.weightLaw n m) fun _ E => mom (2 * r) (GenX.colOf (GenX.ansS mat tr X m E) s) := by
   have hatoms : Tight (fun n => Limits.weightLaw n m) fun n E => ((s : ℝ) + 1) ^ (2 * r) *
-      (mom (2 * r) (lastCol (firstCols hs E)) + ∑ t ∈ range s, ((dot (GenX.qd (cls mat tr) X
+      (mom (2 * r) (lastCol (firstCols hs E)) + ∑ t ∈ range s, ((dotProduct (GenX.qd (cls mat tr) X
         (GenX.resGen mat tr X s (initCol (firstCols hs E))) t) (lastCol (firstCols hs E))) ^ 2) ^ r) := by
     refine (tight_const _).mul ((tight_mom_col m ⟨s, hs⟩ r).add (Tight.sum _ fun t _ => ?_))
       (fun n E => add_nonneg (mom_nonneg _ _) (sum_nonneg fun t _ => pow_nonneg (sq_nonneg _) _))
-    refine (tight_firstCols hs (f := fun n F => (dot (GenX.qd (cls mat tr) X
+    refine (tight_firstCols hs (f := fun n F => (dotProduct (GenX.qd (cls mat tr) X
       (GenX.resGen mat tr X s (initCol F)) t) (lastCol F)) ^ 2) (fun n => ?_)
       (tight_dot_atom mat tr hX s t)).pow (fun n E => sq_nonneg _) r
     exact (GenX.measurable_dot_of ((measurable_qd_resGen mat tr hX s t).comp (measurable_initCol n s))

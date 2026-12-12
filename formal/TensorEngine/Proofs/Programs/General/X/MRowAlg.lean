@@ -1,6 +1,6 @@
 /- NETSOR⊤+ (programs with scalar moments), part (II), finite-n algebra: the resampled program is the row map
    applied to the rows of the driving array with the empirical parameters (`resGenM_eq_rowmap`), and the stored
-   moments are the empirical moments of the row map's G-vars (`rowInvM_all`): every width n, every array E, no
+   moments are the empirical moments of the row map's G-vars (`rowInv_all`): every width n, every array E, no
    nondegeneracy. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.General.RowBasic

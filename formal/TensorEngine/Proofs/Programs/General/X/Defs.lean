@@ -19,13 +19,13 @@ def colOf {k : ℕ} (A : Fin n → Fin k → ℝ) (s : ℕ) : Fin n → ℝ := f
 /-- Π_c^(m) v = v − Σ_{t<m, cls t = c} q_t ⟨q_t, v⟩: project out the directions of class c among the first m
     instructions (directions computed from G). -/
 def projOut {k : ℕ} (G : Fin n → Fin k → ℝ) (c : Fin (2 * M)) (m : ℕ) (v : Fin n → ℝ) : Fin n → ℝ :=
-  v - ∑ t : Fin m, if cls mat tr t = c then dot (qd (cls mat tr) X G t) v • qd (cls mat tr) X G t else 0
+  v - ∑ t : Fin m, if cls mat tr t = c then dotProduct (qd (cls mat tr) X G t) v • qd (cls mat tr) X G t else 0
 
 /-- The revealed column of use s (W q_s or Wᵀ q_s) in terms of the answers:
     a_s + Σ_{t<s, opposite class} ⟨a_t, q_s⟩ q_t. -/
 def gam {k : ℕ} (G : Fin n → Fin k → ℝ) (a : ℕ → Fin n → ℝ) (s : ℕ) : Fin n → ℝ :=
   a s + ∑ t : Fin s, if cls mat tr t = oppClass mat tr s then
-    dot (a t) (qd (cls mat tr) X G s) • qd (cls mat tr) X G t else 0
+    dotProduct (a t) (qd (cls mat tr) X G s) • qd (cls mat tr) X G t else 0
 
 /-- The new G-var of instruction k from the answers: Σ_{s ≤ k} L_ks gam_s. -/
 def newCoord {k : ℕ} (G : Fin n → Fin k → ℝ) (a : ℕ → Fin n → ℝ) : Fin n → ℝ :=

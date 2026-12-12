@@ -7,7 +7,7 @@ import TensorEngine.Proofs.TransposeBounds.Event
 import TensorEngine.Proofs.TransposeBounds.ProgramEvent
 
 open Finset
-open TensorEngine.Programs (dot cls cls_eq_iff cls_eq_opp_iff)
+open TensorEngine.Programs (cls cls_eq_iff cls_eq_opp_iff)
 open TensorEngine.Programs.GenX
 
 noncomputable section
@@ -212,11 +212,11 @@ lemma qd_orthon {w : Fin M} {b : Bool} (G : Fin N → Fin K → ℝ) :
   by_cases htt : t = t'
   · subst htt
     have := dot_qd_self mat tr X G t
-    simp only [dot] at this
+    simp only [dotProduct] at this
     rw [this]
     by_cases h0 : qd (cls mat tr) X G t = 0 <;> simp [h0]
   · have := dot_qd_ne mat tr X G (Fin.val_injective.ne htt) ((cls_eq_iff mat tr).2 ⟨hm.trans hm'.symm, hb.trans hb'.symm⟩)
-    simp only [dot] at this
+    simp only [dotProduct] at this
     rw [this]
     simp [htt]
 
@@ -263,12 +263,12 @@ theorem band_resampled {w : Fin M} (hO : Ordered mat tr w K) {m d : ℕ} (hdN : 
     rw [show ∑ l, c' l ^ 2 = ∑ s ∈ Tw, (if (s : ℕ) ≤ k then c s else 0) ^ 2 from
       sum_enum Tw (fun s : Fin K => (if (s : ℕ) ≤ k then c s else 0) ^ 2)]
     have h := sum_coef_sq mat tr X G hmk htk
-    rw [sum_fin_succ_filter hk (fun s => mat s = w ∧ tr s = true) (fun s => dot (q s) x ^ 2)] at h
+    rw [sum_fin_succ_filter hk (fun s => mat s = w ∧ tr s = true) (fun s => dotProduct (q s) x ^ 2)] at h
     rw [← h, sum_filter]
-    exact sum_congr rfl fun s _ => by split_ifs <;> simp [dot, c]
+    exact sum_congr rfl fun s _ => by split_ifs <;> simp [dotProduct, c]
   have hdec := gvar_bwd_eq mat tr X hO hk hmk htk A
   rw [sum_fin_succ_filter hk (fun s => mat s = w ∧ tr s = true)
-    (fun s => dot (qd (cls mat tr) X G s) x • colOf A s), ← sum_filter] at hdec
+    (fun s => dotProduct (qd (cls mat tr) X G s) x • colOf A s), ← sum_filter] at hdec
   have hg : ∀ j, √N * colOf G k j = ∑ s ∈ Tk, c s * colOf A s j + p j := fun j => by
     have h := congrFun hdec j
     simp only [Pi.smul_apply, smul_eq_mul, Pi.add_apply, Finset.sum_apply] at h
@@ -286,7 +286,7 @@ theorem band_resampled {w : Fin M} (hO : Ordered mat tr w K) {m d : ℕ} (hdN : 
       simp only [Pi.sub_apply, hE, Finset.sum_apply, hFw, uses, sum_filter]
       congr 1
       refine sum_congr rfl fun t _ => ?_
-      split_ifs <;> simp [dot, hE, q, G, A, mul_comm]
+      split_ifs <;> simp [dotProduct, hE, q, G, A, mul_comm]
   -- crop_d √N g = v + p
   have hK1 : ∀ j : Fin N, (if (j : ℕ) < d then √N * colOf G k j else 0) = v j + p j := by
     intro j
