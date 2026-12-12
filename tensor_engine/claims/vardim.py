@@ -1971,11 +1971,11 @@ VARDIM_BOREL_WITNESS = Claim(
 
 VARDIM_COMPANION_IDENTIFY = Claim(
     name="vardim_companion_identify",
-    used_by="Positive-scale interpretation of Convention I rectangular feedback limits; no rule consumes it",
+    used_by="No rule reads it: interpreting source-normalized companion laws",
     statement=(
-        "At any positive transpose scales, the companion with selected transposes normalized by input width "
-        "gives the original population law after diagonal rescaling at every prefix. All population scalars "
-        "agree, for regular scalar maps and Borel integrands polynomially bounded at the population parameters."
+        "At positive transpose scales, assume regular scalar maps and Borel integrands polynomially bounded at the "
+        "original population parameters. Diagonal rescaling of the companion recovers the original population law at "
+        "every prefix, and the scalar vectors agree."
     ),
     terms=(),
     lean_identity="""
@@ -1994,12 +1994,13 @@ open BorelFeedback.VarDim in
 
 VARDIM_STEIN_DIRECT_NECESSITY = Claim(
     name="vardim_stein_direct_necessity",
-    used_by="Necessity of controlling direct Stein ratios in rectangular transpose reuse; no rule consumes it",
+    used_by="No rule reads it: a moment-free obstruction to a finite limit",
     statement=(
-        "An opposite-orientation direct read admits linear gates with a scaled chi-square output mean. "
-        "When the input/output ratio and minimum width diverge, this mean diverges in probability. "
-        "Along cosine phase subsequences tending to +1 and -1, the expected cosine averages tend to "
-        "opposite nonzero limits. The phase subsequences are hypotheses, not asserted to exist."
+        "A direct read across opposite orientations admits a moment-free chain whose output mean has the law of the "
+        "square-root input/output width ratio times an average of independent standard Gaussian squares. If the "
+        "ratio and minimum width diverge, this mean diverges in probability, excluding tightness but not tracking a "
+        "moving centre. If the cosine of the square-root ratio tends to +1 and −1 on two subsequences, the expected "
+        "cosine averages have opposite nonzero limits. The phase subsequences are hypotheses."
     ),
     terms=(),
     lean_identity="""
@@ -2021,11 +2022,12 @@ open BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.For
 
 VARDIM_COUNTEREXAMPLE_6A = Claim(
     name="vardim_counterexample_6a",
-    used_by="Failure of moving rank events to imply uniform tracking; no rule consumes it",
+    used_by="No rule reads it: why moving rank events alone do not ensure tracking",
     statement=(
-        "An exact moving rank event can hold for every draw on a balanced rectangular schedule, "
-        "with the restricted hypotheses throughout the box and continuous scalar and zero observable "
-        "centres, yet empirical deviations have probability bounded away from zero."
+        "A source-normalized program satisfies the restricted and test oscillation hypotheses throughout the "
+        "balanced box of factor two. Its scalar centres are continuous and its test centre is zero. On a balanced "
+        "schedule the moving rank event holds for every draw but a fixed test deviation has probability bounded away "
+        "from zero."
     ),
     terms=(),
     lean_identity="""
@@ -2044,12 +2046,11 @@ open BorelFeedback.VarDim Programs VardimReal VardimReal.Forward VardimRate in
 
 VARDIM_COUNTEREXAMPLE_6B = Claim(
     name="vardim_counterexample_6b",
-    used_by="Degree restriction for rectangular rank-free feedback tests; no rule consumes it",
+    used_by="No rule reads it: the quadratic growth restriction on rank-free tests",
     statement=(
-        "For every real q > 2, the two-matrix spike program has linearly bounded gates, "
-        "a degree-q observable and universal rank events along a balanced schedule. The moving "
-        "population test diverges but is zero at the limiting ratio and the finite average "
-        "is exactly zero with probability tending to one."
+        "For every real q > 2, the source-normalized spike program has linearly bounded gates, a degree-q observable "
+        "and universal moving rank events along a balanced schedule. The moving population test diverges but is zero "
+        "at the limiting ratio, while the finite average equals zero with probability tending to one."
     ),
     terms=(),
     lean_identity="""
@@ -2070,11 +2071,12 @@ open BorelFeedback.VarDim Programs VardimReal VardimReal.Forward VardimRate in
 
 VARDIM_COUNTEREXAMPLE_76 = Claim(
     name="vardim_counterexample_76",
-    used_by="Failure of vector-only reuse analysis with scalar feedback; no rule consumes it",
+    used_by="No rule reads it: why vector reads alone do not describe scalar feedback",
     statement=(
-        "An exact rectangular feedback program with no vector-read refocusing derivation has positive "
-        "population pivots and zero predicted final mean at zero edge weights. On the square-versus-linear "
-        "schedule its mean diverges in probability and its average tanh converges in probability to one."
+        "An input-normalized program with no vector-read refocusing derivation satisfies the exact hypotheses at "
+        "zero edge weights, with positive pivots and zero population mean for the final coordinate. On a "
+        "quadratic-versus-linear width schedule, the empirical mean diverges in probability while the empirical "
+        "average of its hyperbolic tangent converges in probability to one."
     ),
     terms=(),
     lean_identity="""
@@ -2099,12 +2101,14 @@ open BorelFeedback.VarDim Programs VardimReal VardimReal.Forward VardimRate in
 
 VARDIM_STEIN_MONOMIAL_NECESSITY = Claim(
     name="vardim_stein_monomial_necessity",
-    used_by="Necessity of the refocusing monomial bounds for rectangular transpose reuse; no rule consumes it",
+    used_by="No rule reads it: a moment-free obstruction to tightness",
     statement=(
-        "Every refocusing tree admits a linear chain witness. Its expected output mean dominates the product "
-        "of closing width ratios' square roots, with a degree-dependent positive lower tail at half that product. "
-        "Divergence rules out tightness. A positive class exponent yields a quadratic-width schedule; divergence "
-        "of the root edge ratio itself requires distinct endpoints."
+        "Every refocusing tree admits a moment-free chain. Its expected output mean dominates the product of the "
+        "square roots of the closing width ratios. The absolute mean exceeds or equals half the product with "
+        "probability bounded below by a positive constant depending on the tree. Product divergence excludes "
+        "tightness and a finite limit, not tracking a moving centre. A positive class exponent gives a "
+        "quadratic-width schedule with divergent product; the root ratio diverges on that schedule if the class is "
+        "its input and the endpoints differ."
     ),
     terms=(),
     lean_identity="""

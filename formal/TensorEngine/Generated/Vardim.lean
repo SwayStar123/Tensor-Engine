@@ -1073,8 +1073,8 @@ def vardim_borel_witness_identity : Prop :=
       VardimReal.law VardimRate.transposeSpec n {W | ε ≤ |VardimRate.executedAverage VardimRate.transposeSpec n false (fun u : Fin 2 → ℝ => u 1) W -
         (n true : ℝ) / n false / Real.sqrt (2 * Real.pi)|} ≤ ENNReal.ofReal (K * (VardimReal.minDim n : ℝ) ^ (-(s : ℤ)))
 
-/-- At any positive transpose scales, the companion with selected transposes normalized by input width gives the original population law after diagonal rescaling at every prefix. All population scalars agree, for regular scalar maps and Borel integrands polynomially bounded at the population parameters.
-    Used by: Positive-scale interpretation of Convention I rectangular feedback limits; no rule consumes it. -/
+/-- At positive transpose scales, assume regular scalar maps and Borel integrands polynomially bounded at the original population parameters. Diagonal rescaling of the companion recovers the original population law at every prefix, and the scalar vectors agree.
+    Used by: No rule reads it: interpreting source-normalized companion laws. -/
 def vardim_companion_identify_identity : Prop :=
   open BorelFeedback.VarDim in
   ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ}
@@ -1087,8 +1087,8 @@ def vardim_companion_identify_identity : Prop :=
         (P.pop (sourceScales P σ) k).law ∧
       ((P.companion σ₀ σ).pop (companionScales P σ₀ σ) k).θ = (P.pop (sourceScales P σ) k).θ
 
-/-- An opposite-orientation direct read admits linear gates with a scaled chi-square output mean. When the input/output ratio and minimum width diverge, this mean diverges in probability. Along cosine phase subsequences tending to +1 and -1, the expected cosine averages tend to opposite nonzero limits. The phase subsequences are hypotheses, not asserted to exist.
-    Used by: Necessity of controlling direct Stein ratios in rectangular transpose reuse; no rule consumes it. -/
+/-- A direct read across opposite orientations admits a moment-free chain whose output mean has the law of the square-root input/output width ratio times an average of independent standard Gaussian squares. If the ratio and minimum width diverge, this mean diverges in probability, excluding tightness but not tracking a moving centre. If the cosine of the square-root ratio tends to +1 and −1 on two subsequences, the expected cosine averages have opposite nonzero limits. The phase subsequences are hypotheses.
+    Used by: No rule reads it: a moment-free obstruction to a finite limit. -/
 def vardim_stein_direct_necessity_identity : Prop :=
   open BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward VardimRate in
   ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M : ℕ}
@@ -1104,8 +1104,8 @@ def vardim_stein_direct_necessity_identity : Prop :=
         (∀ B : ℝ, Tendsto (fun j => matsLaw M (Width (n j)) {W | chainMean U [r,k] k (n j) W ≤ B}) atTop (𝓝 0)) ∧
         CosOscillates U (r := r) (k := k) n)
 
-/-- Every refocusing tree admits a linear chain witness. Its expected output mean dominates the product of closing width ratios' square roots, with a degree-dependent positive lower tail at half that product. Divergence rules out tightness. A positive class exponent yields a quadratic-width schedule; divergence of the root edge ratio itself requires distinct endpoints.
-    Used by: Necessity of the refocusing monomial bounds for rectangular transpose reuse; no rule consumes it. -/
+/-- Every refocusing tree admits a moment-free chain. Its expected output mean dominates the product of the square roots of the closing width ratios. The absolute mean exceeds or equals half the product with probability bounded below by a positive constant depending on the tree. Product divergence excludes tightness and a finite limit, not tracking a moving centre. A positive class exponent gives a quadratic-width schedule with divergent product; the root ratio diverges on that schedule if the class is its input and the endpoints differ.
+    Used by: No rule reads it: a moment-free obstruction to tightness. -/
 def vardim_stein_monomial_necessity_identity : Prop :=
   open BorelFeedback.VarDim Programs VardimReal VardimReal.Forward VardimRate in
   ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M : ℕ}
@@ -1122,8 +1122,8 @@ def vardim_stein_monomial_necessity_identity : Prop :=
         Tendsto (fun j => ((wideClass a j).1 a : ℝ) / (wideClass a j).1 b) atTop atTop ∧
         ¬ ScheduleTight (wideClass a) (fun j => chainMean U T.chain k (wideClass a j)))
 
-/-- An exact moving rank event can hold for every draw on a balanced rectangular schedule, with the restricted hypotheses throughout the box and continuous scalar and zero observable centres, yet empirical deviations have probability bounded away from zero.
-    Used by: Failure of moving rank events to imply uniform tracking; no rule consumes it. -/
+/-- A source-normalized program satisfies the restricted and test oscillation hypotheses throughout the balanced box of factor two. Its scalar centres are continuous and its test centre is zero. On a balanced schedule the moving rank event holds for every draw but a fixed test deviation has probability bounded away from zero.
+    Used by: No rule reads it: why moving rank events alone do not ensure tracking. -/
 def vardim_counterexample_6a_identity : Prop :=
   open BorelFeedback.VarDim Programs VardimReal VardimReal.Forward VardimRate in
       ∃ (P : BorelFeedback.VarDim.Program (Fin 2) 3 4) (f : BorelFeedback.Row 6 × BorelFeedback.Row 4 → ℝ) (ε : ℝ) (η : ℝ≥0∞),
@@ -1136,8 +1136,8 @@ def vardim_counterexample_6a_identity : Prop :=
         (∀ᶠ j in atTop, let n := profile6A j
           η ≤ matsLaw 3 (Width n) {W | ε ≤ |P.average .source n 1 f W|})
 
-/-- For every real q > 2, the two-matrix spike program has linearly bounded gates, a degree-q observable and universal rank events along a balanced schedule. The moving population test diverges but is zero at the limiting ratio and the finite average is exactly zero with probability tending to one.
-    Used by: Degree restriction for rectangular rank-free feedback tests; no rule consumes it. -/
+/-- For every real q > 2, the source-normalized spike program has linearly bounded gates, a degree-q observable and universal moving rank events along a balanced schedule. The moving population test diverges but is zero at the limiting ratio, while the finite average equals zero with probability tending to one.
+    Used by: No rule reads it: the quadratic growth restriction on rank-free tests. -/
 def vardim_counterexample_6b_identity : Prop :=
   open BorelFeedback.VarDim Programs VardimReal VardimReal.Forward VardimRate in
   ∀ q : ℝ, 2 < q →
@@ -1152,8 +1152,8 @@ def vardim_counterexample_6b_identity : Prop :=
       Tendsto (fun j => let n := profile6B j
         matsLaw 2 (Width n) {W | P.average .source n 0 f W = 0}) atTop (𝓝 1)
 
-/-- An exact rectangular feedback program with no vector-read refocusing derivation has positive population pivots and zero predicted final mean at zero edge weights. On the square-versus-linear schedule its mean diverges in probability and its average tanh converges in probability to one.
-    Used by: Failure of vector-only reuse analysis with scalar feedback; no rule consumes it. -/
+/-- An input-normalized program with no vector-read refocusing derivation satisfies the exact hypotheses at zero edge weights, with positive pivots and zero population mean for the final coordinate. On a quadratic-versus-linear width schedule, the empirical mean diverges in probability while the empirical average of its hyperbolic tangent converges in probability to one.
+    Used by: No rule reads it: why vector reads alone do not describe scalar feedback. -/
 def vardim_counterexample_76_identity : Prop :=
   open BorelFeedback.VarDim Programs VardimReal VardimReal.Forward VardimRate in
       ∃ (P : BorelFeedback.VarDim.Program (Fin 2) 2 4) (U : Usage (Fin 2) 2),

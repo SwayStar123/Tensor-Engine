@@ -386,8 +386,8 @@ def borel_feedback_cutoff_identity : Prop :=
           Measurable B → ContinuousAt B θ → B θ = A →
         BorelFeedback.H1 ν θ (fun x => F ((x.1,B x.2 x.1),x.2))
 
-/-- For polynomially bounded Borel gates, changing nonzero class scales and arbitrary cross factors preserves population null sets, retained bases, zero pivots and their coefficients, and null sets of each masked class law (P446 Lemma 2.2).
-    Used by: Rank stability of multi-width Borel programs; no engine rule reads it.. -/
+/-- For fixed polynomially bounded Borel gates, arbitrary cross factors and nonzero scales constant within each matrix orientation, every prefix has the same population null sets, also after masking to a class. Retained sets and zero pivots agree; regression coefficients agree at zero pivots.
+    Used by: No rule reads it: population laws under changes of width. -/
 def vardim_null_ratio_invariance_identity : Prop :=
   open Programs Programs.Measurable BorelFeedback.VarDim in
   ∀ {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {φ : (k : ℕ) → BorelFeedback.Row k → ℝ}
@@ -405,8 +405,8 @@ def vardim_null_ratio_invariance_identity : Prop :=
       let mask : BorelFeedback.Row k → BorelFeedback.Row k := fun u j => if out j = c then u j else 0
       SameNull (μ.map mask) (ν.map mask))
 
-/-- The retained population law splits as a product across width classes. Reconstructing a masked row depends only on the free coordinates of that class (P449 Lemma 6.0).
-    Used by: Localization of Borel feedback envelopes to a single active class; no engine rule reads it.. -/
+/-- At every prefix of a program valid under the restricted or hybrid hypotheses, positive population coordinates factor over width classes. A masked reconstruction uses only its own class at fixed parameters. For product probability laws, null sets have null sections almost everywhere, and integrating a measurable envelope over one factor preserves its integral at each admissible radius.
+    Used by: No rule reads it: localizing feedback tests to one width class. -/
 def vardim_class_factor_identity : Prop :=
   open BorelFeedback.VarDim in
   ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K k : ℕ}
@@ -427,8 +427,8 @@ def vardim_class_factor_identity : Prop :=
             (∀ r u, D' r u = ∫ v, D r (u,v) ∂ν) ∧
             ∀ r, 0 < r → r ≤ r₀ → (∫ u, D' r u ∂μ) = ∫ uv, D r uv ∂(μ.prod ν)
 
-/-- On a balanced width box, moment-free programs with Borel polynomially bounded gates avoid class null sets and preserve almost-sure linear identities uniformly at all inverse-power orders. Every fixed Borel feature vector has stable empirical Gram kernel and rank, without a feature moment hypothesis (P446 Theorem 2.3).
-    Used by: Rank stability of Borel rectangular matrix programs; no engine rule reads it. -/
+/-- For moment-free programs with polynomially bounded Borel gates, normalize by source width and bound the largest width by R ≥ 1 times the minimum m. Relative to the equal-width class law, null-set avoidance, almost-sure linear relations and equality of the empirical Gram kernel and rank to the almost-sure kernel and its codimension fail with probability O(m⁻ˢ) for every s. Fixed Borel features need no moment bound.
+    Used by: No rule reads it: rank stability without feature moments. -/
 def vardim_borel_rank_box_identity : Prop :=
   open Programs.Measurable BorelFeedback.VarDim in
   ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} (c : C)
@@ -439,24 +439,24 @@ def vardim_borel_rank_box_identity : Prop :=
     RelationsStable P₀ .source c K (Filter.principal (widthBox R)) (P₀.classLaw (P₀.balanced 1) K c) ∧
     GramStable P₀ .source c K (Filter.principal (widthBox R)) (P₀.classLaw (P₀.balanced 1) K c)
 
-/-- Exact-composed feedback has local all-order tails and ratio-schedule convergence at one positive ratio.
-    Used by: Variable-width Gaussian matrix programs with feedback; no rule consumes this claim. -/
+/-- At a positive ratio ρ assume regular scalar maps, exact reconstruction at zero pivots and polynomial H1 envelopes after composition for gates, moments and the class test. Near normalized ρ, fixed-tolerance deviations of the class average and scalars from their population values at ρ have probability O(m⁻ˢ) for every s in minimum width m. On ratio schedules the bound is O(w⁻ˢ) in base width w, giving convergence in probability as w grows and almost surely under any coupling if some inverse power is summable.
+    Used by: No rule reads it: source normalization at one positive ratio. -/
 def vardim_feedback_local_identity : Prop :=
   open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
   ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} {P : BorelFeedback.VarDim.Program C M L} {ρ : C → ℝ} {c : C} {f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ}
       (hρ : ∀ b, 0 < ρ b) (h : ExactHyp P (P.balanced ρ) K c f),
       LocalTails P ρ c f (allDraws M) ∧ RatioConclusions.{u} P .source c f ρ (allDraws M)
 
-/-- Hybrid feedback has the same local conclusions under uniform exactness and polynomial dead-coordinate bounds.
-    Used by: Variable-width Gaussian matrix programs with feedback; no rule consumes this claim. -/
+/-- At a positive ratio ρ assume regular scalars, no later reuse of matrices at dead steps, exact reconstruction at other zero pivots and polynomial oscillation envelopes for gates, moments and the class test under dead-coordinate and scalar perturbations. Near normalized ρ the class average and scalars track the fixed population at ρ with O(m⁻ˢ) tails for every s in minimum width m. Ratio schedules give O(w⁻ˢ) tails in base width w, convergence in probability as w grows and almost-sure convergence under any coupling with a summable inverse power.
+    Used by: No rule reads it: source normalization with dead coordinates. -/
 def vardim_hybrid_local_identity : Prop :=
   open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
   ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} {P : BorelFeedback.VarDim.Program C M L} {ρ : C → ℝ} {c : C} {f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ}
       (hρ : ∀ b, 0 < ρ b) (h : HybridHyp P (P.balanced ρ) K c f),
       LocalTails P ρ c f (allDraws M) ∧ RatioConclusions.{u} P .source c f ρ (allDraws M)
 
-/-- Local tails and ratio conclusions hold on the reference rank event, with no lower bound on its probability.
-    Used by: Variable-width Gaussian matrix programs with feedback; no rule consumes this claim. -/
+/-- At positive ratio ρ assume RestrictedHyp and zero-coordinate oscillation control for the class test. With source normalization, the probability of the reference rank event intersected with a fixed deviation of the average or scalars from the population at ρ is O(m⁻ˢ) locally for every s in minimum width m, and O(w⁻ˢ) on ratio schedules of base width w. Summability of some inverse power gives almost-sure tracking if the event eventually holds almost surely. Unrestricted convergence in probability needs w diverging and vanishing failure mass; unrestricted all-order tails follow from all-order failure bounds.
+    Used by: No rule reads it: tracking restricted to a reference rank event. -/
 def vardim_rank_local_identity : Prop :=
   open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
   ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} {P : BorelFeedback.VarDim.Program C M L} {ρ : C → ℝ} {c : C} {f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ}
@@ -465,8 +465,8 @@ def vardim_rank_local_identity : Prop :=
       LocalTails P ρ c f (fun n => P.rankEvent (P.balanced ρ) .source n K) ∧
         RatioConclusions.{u} P .source c f ρ (fun n => P.rankEvent (P.balanced ρ) .source n K)
 
-/-- Exact feedback on the closed ratio box gives continuous centres, uniform tracking and bounded or polynomial mode upgrades.
-    Used by: Variable-width Gaussian matrix programs with feedback; no rule consumes this claim. -/
+/-- Assume regular scalar maps, exact reconstruction and H1 envelopes after composition for gates, moments and the test throughout the closed ratio box (R ≥ 1). Under source normalization the scalar and class-test centres are continuous. At actual ratios, deviations have uniform O(m⁻ˢ) tails for every s in minimum width m and vanish almost surely on schedules with a summable inverse power. Class rows are exchangeable. Bounded tests, or globally polynomial programs and tests, give all finite Lʳ average modes, row means, conditional L¹ and conditional almost-sure tracking on those schedules. The polynomial case also gives envelope moments.
+    Used by: No rule reads it: uniform exact feedback on balanced widths. -/
 def vardim_feedback_box_identity : Prop :=
   open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
   ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} (P : BorelFeedback.VarDim.Program C M L) (c : C) (f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ)
@@ -479,8 +479,8 @@ def vardim_feedback_box_identity : Prop :=
         EnvelopeMoments P .source c (K := K) (fun n : widthBox (C := C) R => n.val) ∧
         BalancedModes.{u} P .source c f R)
 
-/-- Hybrid partitions may vary across the closed ratio box; the moving-centre estimates and mode upgrades are uniform.
-    Used by: Variable-width Gaussian matrix programs with feedback; no rule consumes this claim. -/
+/-- Throughout the closed ratio box (R ≥ 1) assume regular scalars and polynomial oscillation envelopes for gates, moments and test. The dead set may vary: its matrices are not reused later; other zero pivots require exact reconstruction. Source-normalized scalars and class averages track continuous centres at actual ratios with O(m⁻ˢ) tails for every s in minimum width m, almost surely on schedules with a summable inverse power. Class rows are exchangeable. Bounded tests or globally polynomial programs and tests give finite Lʳ average modes, row means, conditional L¹ and conditional almost-sure tracking on those schedules; the polynomial case gives envelope moments.
+    Used by: No rule reads it: uniform hybrid feedback on balanced widths. -/
 def vardim_hybrid_box_identity : Prop :=
   open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
   ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} (P : BorelFeedback.VarDim.Program C M L) (c : C) (f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ)
@@ -493,8 +493,8 @@ def vardim_hybrid_box_identity : Prop :=
         EnvelopeMoments P .source c (K := K) (fun n : widthBox (C := C) R => n.val) ∧
         BalancedModes.{u} P .source c f R)
 
-/-- Constant feedback regressions preserve the zero pattern, Borel relations and Gram rank, including lifted kernels in a scalar tube.
-    Used by: Variable-width Gaussian matrix programs with feedback; no rule consumes this claim. -/
+/-- On the closed balanced ratio box (R ≥ 1), assume regular scalars, full-row H1 integrands and fixed-coefficient zero-pivot identities locally uniform in the scalars off a common null set at each ratio. Population null sets, retained sets, zero pivots and their coefficients are rigid. Under source normalization, relative to the equal-width class law, null-set avoidance, Borel linear relations and Gram kernel and rank stability have failure probability O(m⁻ˢ) for every s in minimum width m. Scalar-dependent relations require simultaneous identities on a common tube. Lifted kernels also require H1 features, constant nullity and measurable lifts independent and continuous at the scalar centres.
+    Used by: No rule reads it: Gram stability with constant feedback regressions. -/
 def vardim_feedback_rank_box_identity : Prop :=
   open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
   ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} (P : BorelFeedback.VarDim.Program C M L) (c : C)
@@ -506,8 +506,8 @@ def vardim_feedback_rank_box_identity : Prop :=
       GramStable P .source c K (Filter.principal (widthBox R)) (P.classLaw (P.balanced 1) K c) ∧
       TubeRelations P c (R := R) K ∧ TubeGram P c (R := R) K
 
-/-- Local domination and nonvanishing mass along floor profiles force a common zero-pivot pattern.
-    Used by: Variable-width Gaussian matrix programs with feedback; no rule consumes this claim. -/
+/-- Assume RestrictedHyp at every balanced ratio and measurable events A on source-normalized draws. If near each reference ratio the probability of A outside its rank event tends to zero as minimum width grows, and A has mass bounded below eventually along each floor approximation, the zero-pivot pattern is constant on the box.
+    Used by: No rule reads it: when a common event forces a fixed zero pattern. -/
 def vardim_dominating_rank_rigidity_identity : Prop :=
   open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
   ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} (P : BorelFeedback.VarDim.Program C M L) {R : ℝ}
@@ -516,8 +516,8 @@ def vardim_dominating_rank_rigidity_identity : Prop :=
       (hd : DominatesLocally P A K R) (hn : FloorNonvanishing A R),
       ConstantZeros P K R
 
-/-- Linear-growth gates and quadratic moment tests with joint oscillation control give balanced-box tracking without rank assumptions.
-    Used by: Variable-width Gaussian matrix programs with feedback; no rule consumes this claim. -/
+/-- Assume regular scalar maps and joint oscillation control with linear growth for gates and quadratic growth for moment integrands and the class test throughout the closed balanced ratio box. With source normalization, scalar and test centres are continuous. Deviations of scalars and the class average from the centres at actual ratios have uniform O(m⁻ˢ) tails for every s in minimum width m and vanish almost surely on schedules with some summable inverse power.
+    Used by: No rule reads it: balanced tracking without rank assumptions. -/
 def vardim_rankfree_box_identity : Prop :=
   open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
   ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} (P : BorelFeedback.VarDim.Program C M L) (c : C) (f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ)
@@ -525,8 +525,8 @@ def vardim_rankfree_box_identity : Prop :=
       CentersContinuous P (ratioBox R) P.balanced c f ∧ BoxTails P R c f (allDraws M) ∧
       BoxAS.{u} P .source c f (widthBox R) (fun n => P.balanced (minimumRatios n.1)) (allDraws M)
 
-/-- With input normalization, moment-free Borel gates have uniform null-set avoidance and Gram stability on directed Stein boxes.
-    Used by: Variable-width Gaussian matrix programs with feedback; no rule consumes this claim. -/
+/-- For moment-free programs with polynomially bounded Borel gates, use input normalization and bound input/output ratios by R ≥ 1 on an edge set containing all Stein edges. Population null sets and zero-pivot data are rigid across edge scales. Each prefix avoids class-null sets locally at the reference edge vector. On the box, null-set avoidance, Borel relations and Gram kernel and rank stability relative to unit edge scales have O(m⁻ˢ) failure bounds for every s in minimum width m.
+    Used by: No rule reads it: input-normalized rank stability on directed width boxes. -/
 def vardim_directed_moment_free_identity : Prop :=
   open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
   ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} (P : BorelFeedback.VarDim.Program C M 0) (c : C)
@@ -539,8 +539,8 @@ def vardim_directed_moment_free_identity : Prop :=
       RelationsStable P .input c K (Filter.principal (directedBox E R)) (P.classLaw (P.edgeScales 1) K c) ∧
       GramStable P .input c K (Filter.principal (directedBox E R)) (P.classLaw (P.edgeScales 1) K c)
 
-/-- For rank-free input normalization, bounds on the used input-to-output ratios suffice for uniform moving-centre tracking.
-    Used by: Variable-width Gaussian matrix programs with feedback; no rule consumes this claim. -/
+/-- Bound input/output width ratios on every used edge. On the entire closed image of these square-root ratios, including boundary points, assume regular scalars and joint oscillation control with linear-growth gates and quadratic-growth moment integrands and class test. The input-normalized scalar and test centres are continuous. Deviations of scalars and the class average from those centres at actual edge ratios have uniform O(m⁻ˢ) tails for every s in minimum width m.
+    Used by: No rule reads it: input normalization without a rank condition. -/
 def vardim_directed_rankfree_identity : Prop :=
   open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
   ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} (P : BorelFeedback.VarDim.Program C M L) (c : C) (f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ)
@@ -548,8 +548,8 @@ def vardim_directed_rankfree_identity : Prop :=
       (h : ∀ g ∈ gammaBox (P.allEdges K) R, RankFreeHyp P (P.edgeScales g) K c f),
       DirectedBoxRate P c f (P.allEdges K) R
 
-/-- Convergent overrides of a fixed set of initial scalar slots preserve all-order tails at the reference population.
-    Used by: Variable-width Gaussian matrix programs with feedback; no rule consumes this claim. -/
+/-- For either normalization and a filter satisfying the active scale, Gram and cross limits, override a fixed set of time-zero scalar slots by deterministic values converging along the filter. Assume exact-composed or hybrid admission of the program and class test at the limiting overrides and reference scales. The average and scalars track that fixed population with eventual O(m⁻ˢ) tails for every s in minimum width m at each positive tolerance.
+    Used by: No rule reads it: converging deterministic initial scalar values. -/
 def vardim_initial_scalars_identity : Prop :=
   open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
   ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} (P : BorelFeedback.VarDim.Program C M L) (c : C) (f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ)
@@ -561,8 +561,8 @@ def vardim_initial_scalars_identity : Prop :=
         ε ≤ |(P.seeded (η n)).average v n c f W - (P.seeded η₀).realLimit p c f| ∨
         ε ≤ ‖(P.seeded (η n)).parameters v n K W - ((P.seeded η₀).pop p K).θ‖}
 
-/-- Under companion admissibility, source normalization has continuous boundary centres, directed-box tails and lattice almost-sure tracking.
-    Used by: Variable-width Gaussian matrix programs with feedback; no rule consumes this claim. -/
+/-- Assume exact-composed or hybrid admission of the seeded companion and transformed test on the entire closed transpose-scale image. Companion scalar and test centres are continuous, including at the boundary, and agree with the source population at positive scales. On the directed box, source-normalized scalars and averages track the actual-scale centres with uniform O(m⁻ˢ) tails for every s in minimum width m and almost surely on each polynomial lattice. The test centre equals the balanced population at the actual width ratios.
+    Used by: No rule reads it: source normalization at vanishing transpose scales. -/
 def vardim_convention_i_directed_identity : Prop :=
   open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
   ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} (P : BorelFeedback.VarDim.Program C M L) (c : C) (f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ)
@@ -576,8 +576,8 @@ def vardim_convention_i_directed_identity : Prop :=
       ∀ n : PosProfile C, P.realLimit (sourceScales P (transposeScales P K n)) c f =
         P.realLimit (P.balanced (VardimRate.minimumRatios n.1)) c f
 
-/-- At one positive limiting ratio, exact feedback gives marginal, conditional and distinct-row modes, with setwise tracking for constant feedback.
-    Used by: Variable-width Gaussian matrix programs with feedback; no rule consumes this claim. -/
+/-- Assume exact-composed admission at positive ratio ρ and a source-normalized ratio schedule with diverging base width. Class rows are exchangeable; fixed arrays of distinct active rows converge weakly with the scalars to independent class laws and the frozen scalar at ρ. Bounded tests or globally polynomial programs and tests give finite Lʳ average convergence, active-row mean convergence and conditional L¹ at the population centre; conditional almost-sure convergence requires a summable inverse power. Program growth alone gives envelope moments. ConstantHyp also gives setwise row convergence.
+    Used by: No rule reads it: row and average limits at a fixed width ratio. -/
 def vardim_feedback_ratio_modes_identity : Prop :=
   open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
   ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} (P : BorelFeedback.VarDim.Program C M L) (c : C) (f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ)
@@ -597,8 +597,8 @@ def vardim_feedback_ratio_modes_identity : Prop :=
           |(matsLaw M (Width (n j)) {W | (Program.observe P .source c (k := K) (n j) W i).1 ∈ N}).toReal -
             (P.classLaw (P.balanced ρ) K c N).toReal| < ε)
 
-/-- A fixed pivot pattern gives continuous population centres and regression data and uniform tracking on the rank event without any lower bound on its probability.
-    Used by: Variable-width Gaussian matrix programs with feedback; no rule consumes this claim. -/
+/-- On a nonempty closed balanced ratio box assume a constant zero pattern, RestrictedHyp and zero-coordinate oscillation control of the class test at every ratio. Centres, regression data and surrogate maps are continuous. Under source normalization, deviations of scalars and averages from actual-ratio centres intersected with the reference rank event have uniform O(m⁻ˢ) probability for every s in minimum width m. A summable inverse power gives almost-sure tracking if the event eventually holds almost surely. Vanishing failure probability gives unrestricted convergence in probability as m grows; all-order failure bounds give unrestricted tails.
+    Used by: No rule reads it: uniform restricted tracking with fixed zero pivots. -/
 def vardim_rank_box_identity : Prop :=
   open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
   ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} (P : BorelFeedback.VarDim.Program C M L) (c : C) (f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ) {R : ℝ}
@@ -611,8 +611,8 @@ def vardim_rank_box_identity : Prop :=
         (fun n => P.rankEvent (P.balanced a) .source n K) ∧
       RankBoxCorollaries P c f (R := R) (fun n => P.rankEvent (P.balanced a) .source n K)
 
-/-- Forward programs with controlled exact feedback have centred Gaussian populations, uniform tails at every minimum-width power and almost-sure tracking on polynomial lattices.
-    Used by: Variable-width Gaussian matrix programs with feedback; no rule consumes this claim. -/
+/-- For forward-only programs with exact zero-pivot reconstruction and controlled subquadratic exponential envelopes after composition for gates, moments and test at unit scales, all prefix populations are centred Gaussian. With source normalization over arbitrary positive widths, scalars and the class average track the unit-scale population with uniform O(m⁻ˢ) tails for every s in minimum width m and almost surely on each polynomial lattice.
+    Used by: No rule reads it: source normalization of forward controlled feedback. -/
 def vardim_controlled_forward_identity : Prop :=
   open ProbabilityTheory Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
   ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} (P : BorelFeedback.VarDim.Program C M L) (c : C) (f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ)
@@ -622,8 +622,8 @@ def vardim_controlled_forward_identity : Prop :=
       P.Tails ⊤ .source K c f (fun _ => unitScales) (allDraws M) ∧
       LatticeAS.{u} P c f .source Set.univ (fun _ => unitScales)
 
-/-- Input normalization permits directed ratio boxes, uniform distinct-row products, mode upgrades, reorderings and controlled one-orientation feedback.
-    Used by: Variable-width Gaussian matrix programs with feedback; no rule consumes this claim. -/
+/-- At nonnegative Stein ratios, exact or hybrid admission gives local tails at that fixed population; RestrictedHyp with test oscillation gives tails on the reference rank event. Exact or hybrid admission throughout the closed Stein-ratio image (R ≥ 1) gives continuous centres and uniform O(m⁻ˢ) tails for every s in minimum width m at actual ratios for scalars and class averages. Tracking holds in probability as m grows and almost surely on schedules with a summable inverse power and on polynomial lattices. Fixed bounded continuous row products and bounded-test marginal modes hold on the box; globally polynomial program and test upgrades are on polynomial lattices. Finite supplied reorderings must preserve every executed average and scalar up to relabelling and satisfy admission on their own boxes; their centres agree on overlaps and give uniform tails on the union. ConstantHyp throughout gives rigidity and rank stability. With one orientation per matrix and controlled exact admission, unit-scale centred Gaussian populations give all-width tails and almost-sure lattice tracking.
+    Used by: No rule reads it: input normalization with transpose reuse. -/
 def vardim_directed_feedback_identity : Prop :=
   open ProbabilityTheory Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
   ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ} (P : BorelFeedback.VarDim.Program C M L) (c : C) (f : BorelFeedback.Row K × BorelFeedback.Row L → ℝ)
