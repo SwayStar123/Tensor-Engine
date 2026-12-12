@@ -74,19 +74,10 @@ theorem hasCondDistrib_adaptive_indep {Ω : Type*} [MeasurableSpace Ω]
     {b : ℝ} (hb : 0 < b) (k : ℕ) :
     HasCondDistrib G (fun ω => (ξ ω, observe q (ξ ω) (m + b • G ω) k))
       (markedPosteriorKernel q m b k) μ := by
-  let E := fun ω => (ξ ω, G ω)
-  let H := fun z : X × (A → ℝ) => (z.1, observe q z.1 (m + b • z.2) k)
-  have hE : Measurable E := hξ.prodMk hG
-  have hH : Measurable H := measurable_fst.prodMk (measurable_observe_affine q m b k)
-  have hlaw : μ.map E = (μ.map ξ).prod (stdG A) := by
-    rw [← hprior]
-    exact hind.map_prod_eq_prod_map_map hξ.aemeasurable hG.aemeasurable
   have : IsProbabilityMeasure (μ.map ξ) :=
     (Measure.isProbabilityMeasure_map_iff hξ.aemeasurable).2 inferInstance
-  have h := (hasCondDistrib_adaptive_marked (μ.map ξ) q m hb k).map_eq
-  change ((μ.map ξ).prod (stdG A)).map (fun z => (H z, z.2)) =
-    ((μ.map ξ).prod (stdG A)).map H ⊗ₘ markedPosteriorKernel q m b k at h
-  rw [← hlaw, Measure.map_map (hH.prodMk measurable_snd) hE, Measure.map_map hH hE] at h
-  exact ⟨((hH.comp hE).prodMk hG).aemeasurable, h⟩
+  exact hasCondDistrib_of_indepFun_prod hξ hG hind hprior
+    (measurable_fst.prodMk (measurable_observe_affine q m b k))
+    (hasCondDistrib_adaptive_marked (μ.map ξ) q m hb k)
 
 end TensorEngine.Gaussian.AdaptiveQueries

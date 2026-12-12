@@ -453,6 +453,20 @@ theorem hasCondDistrib_adaptive_matrix_marked (ν : Measure X) [IsProbabilityMea
   rw [← hT]
   exact h.map_eq
 
+/-- The matrix posterior for independent marks and affine Gaussian matrices on any sample space. -/
+theorem hasCondDistrib_adaptive_matrix_indep {Ω : Type*} [MeasurableSpace Ω]
+    (μ : Measure Ω) [IsProbabilityMeasure μ] {ξ : Ω → X} {W : Ω → Matrix M N ℝ}
+    (hξ : Measurable ξ) (hW : Measurable W) (hind : IndepFun ξ W μ)
+    (q : MatrixQueries M N X) (m : Matrix M N ℝ) {b : ℝ} (hb : 0 < b)
+    (hprior : μ.map W = matrixEntryLaw m (Real.toNNReal (b ^ 2))) (k : ℕ) :
+    HasCondDistrib W (fun ω => (ξ ω, q.transcript (ξ ω) k (W ω)))
+      (markedMatrixPosteriorKernel q m b k) μ := by
+  have : IsProbabilityMeasure (μ.map ξ) :=
+    (Measure.isProbabilityMeasure_map_iff hξ.aemeasurable).2 inferInstance
+  exact hasCondDistrib_of_indepFun_prod hξ hW hind hprior
+    (measurable_fst.prodMk (q.measurable_transcript_joint k))
+    (hasCondDistrib_adaptive_matrix_marked (μ.map ξ) q m hb k)
+
 /-- Adaptive forward and transpose products leave a Gaussian in the two orthogonal complements. -/
 theorem adaptive_matrix_gaussian (q : MatrixQueries M N X) (x : X) (k : ℕ) :
     let s := q.transcript x k

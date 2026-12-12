@@ -14,8 +14,10 @@ namespace TensorEngine
 #print axioms adaptive_gaussian_identity_holds
 #print axioms adaptive_matrix_gaussian_identity_holds
 #print axioms Gaussian.AdaptiveQueries.hasCondDistrib_adaptive_marked
+#print axioms Gaussian.AdaptiveQueries.hasCondDistrib_of_indepFun_prod
 #print axioms Gaussian.AdaptiveQueries.hasCondDistrib_adaptive_indep
 #print axioms Gaussian.AdaptiveQueries.hasCondDistrib_adaptive_matrix_marked
+#print axioms Gaussian.AdaptiveQueries.hasCondDistrib_adaptive_matrix_indep
 #print axioms Gaussian.AdaptiveQueries.markedMatrixPosteriorKernel_apply
 #print axioms Gaussian.AdaptiveQueries.map_affine_ofFlat
 #print axioms Gaussian.AdaptiveQueries.matrixLaw_fin
