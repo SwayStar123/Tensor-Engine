@@ -118,9 +118,10 @@ private theorem expand_eval (add : ∀ x y, v (Exp.add x y) = v x + v y)
     (env analysis : Env) (e : Expr) (ord : OrderedPrunes v env e)
     {s s' : Effects} (run : (eval env e).run s = .ok (xs, s')) :
     ∃ ys, (eval env (e.unpruned analysis)).run s = .ok (ys, s') ∧ Expands v xs ys := by
-  fun_induction Expr.unpruned analysis e generalizing env s s' xs with
+  induction analysis, e using Expr.unpruned.induct generalizing env s s' xs with
   | case1 _ a b ia ib | case2 _ a b ia ib =>
     simp only [OrderedPrunes] at ord
+    simp only [Expr.unpruned]
     simp only [eval] at run ⊢
     obtain ⟨as, s₁, ha, hr⟩ := bind_ok run
     obtain ⟨bs, s₂, hb, hr⟩ := bind_ok hr
@@ -131,18 +132,22 @@ private theorem expand_eval (add : ∀ x y, v (Exp.add x y) = v x + v y)
     first | exact ⟨_, rfl, ea.sum eb add⟩ | exact ⟨_, rfl, ea.cat eb⟩
   | case3 _ a b ib | case4 _ n a b ib =>
     simp only [OrderedPrunes] at ord
+    simp only [Expr.unpruned]
     simp only [eval] at run ⊢
     obtain ⟨as, s₁, ha, hr⟩ := bind_ok run
     rw [bind_run ha]
     first | exact ib env ord hr | exact ib _ (ord _ _ _ ha) hr
-  | case5 => exact ⟨_, run, .refl⟩
-  | case6 =>
+  | case5 _ b ht =>
+    simp only [Expr.unpruned, ht, ite_true]
+    exact ⟨_, run, .refl⟩
+  | case6 _ b ht =>
+    simp only [Expr.unpruned, ht]
     simp only [OrderedPrunes] at ord
     simp only [eval] at run
     obtain ⟨ts, s₁, he, hr⟩ := bind_ok run
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Except.ok.inj hr)
     exact ⟨ts, he, kept_subset _, ord _ _ _ he⟩
-  | case7 => exact ⟨_, run, .refl⟩
+  | case7 _ e => cases e <;> first | exact ⟨_, run, .refl⟩ | grind
 
 theorem unpruned_max (A : Finset String) (r : String → ℝ) (env : Env) (e : Expr)
     (ord : OrderedPrunes (val A r) env e) {s s' : Effects} (run : (eval env e).run s = .ok (xs, s')) :
