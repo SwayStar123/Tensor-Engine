@@ -95,7 +95,9 @@ def activation(fn):
 
 
 def projection(t, parts):
-    _, kind, square, gain, constant, eps, clamp = parts
+    _, kind, square, gain, fixed, floor, clamp = parts
+    constant = fixed.value if fixed is not None else 1.
+    eps = floor if clamp else floor.value
 
     def build(g, name, factor, x):
         over = tuple(l.dim for l in square.over)
@@ -171,7 +173,9 @@ def movement(t):
 
 
 def selected(t, parts):
-    scores, _, sel, normalize, eps, scale = parts
+    scores, _, sel, normalize, floor, multiplier = parts
+    eps = floor.value if normalize else 0.
+    scale = multiplier.value
 
     def build(g, name, factor, s, v):
         k = sel.executed_k

@@ -19,14 +19,14 @@ def parts(t):
     """A selected sum, optionally divided by the sum of those same scores."""
     match t:
         case term.Co(fn="mul", args=(term.Ein(args=(a, v)) as total,
-                                    term.Co(fn="mul", args=(term.Const(labels=(), value=scale), term.Fac())))):
+                                    term.Co(fn="mul", args=(term.Const(labels=()) as scale, term.Fac())))):
             pass
         case _:
             return None
-    axis, eps = None, 0.
+    axis = eps = None
     match a:
         case term.Co(fn="div", args=(w, term.Co(fn="add", args=(
-                term.Red(how="sum", over=(axis,), arg=u), term.Const(labels=(), value=eps))))) if u is w:
+                term.Red(how="sum", over=(axis,), arg=u), term.Const(labels=()) as eps)))) if u is w:
             a = w
     match a:
         case term.Co(fn="mul", args=(s, term.Sel(finite=False) as sel)):
@@ -44,9 +44,8 @@ def parts(t):
     return None
 
 
-def matches(normalize, t):
-    parts_ = parts(t)
-    return (parts_ is not None and all(isinstance(a, term.Input) for a in parts_[:2])
+def matches(normalize, parts_):
+    return (all(isinstance(a, term.Input) for a in parts_[:2])
             and (normalize is None or normalize == parts_[3]))
 
 
