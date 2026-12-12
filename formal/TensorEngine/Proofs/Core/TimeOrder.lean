@@ -53,12 +53,70 @@ theorem Order.below_val {x y : Order} (h : x.below y = true) {ε : ℝ} (hε : 0
   rw [mul_left_comm ε]
   exact mul_le_mul (Real.rpow_le_rpow_of_exponent_le hB (by exact_mod_cast h.1)) hk (by positivity) (by positivity)
 
+private def Sgn.Lower (s : Sgn) (a f : ℝ) : Prop :=
+  match s with
+  | .pos => a ≤ f
+  | .neg => a ≤ -f
+  | .nonneg => 0 ≤ f
+  | .unknown => True
+
+private theorem reads_iff {f : ℝ → ℝ → ℝ} {x : Lead} :
+    Reads f x ↔ ∃ a > 0, ∃ b > 0, Late fun B K =>
+      x.sign.Lower (a * x.order.val B K) (f B K) ∧ |f B K| ≤ b * x.order.val B K := by
+  constructor
+  · intro h
+    cases hs : x.sign <;> simp only [Reads, hs, Sgn.Lower] at h ⊢
+    · obtain ⟨a, ha, b, h⟩ := h
+      refine ⟨a, ha, max 1 b, by positivity, h.mono fun B hB K hK ⟨lo, hi⟩ => ⟨lo, ?_⟩⟩
+      have hv := x.order.val_pos hB hK
+      rw [abs_of_nonneg ((mul_pos ha hv).le.trans lo)]
+      exact hi.trans (mul_le_mul_of_nonneg_right (le_max_right ..) hv.le)
+    · obtain ⟨a, ha, b, h⟩ := h
+      refine ⟨a, ha, max 1 b, by positivity, h.mono fun B hB K hK ⟨lo, hi⟩ => ⟨lo, ?_⟩⟩
+      have hv := x.order.val_pos hB hK
+      rw [← abs_neg, abs_of_nonneg ((mul_pos ha hv).le.trans lo)]
+      exact hi.trans (mul_le_mul_of_nonneg_right (le_max_right ..) hv.le)
+    · obtain ⟨b, h⟩ := h
+      refine ⟨1, one_pos, max 1 b, by positivity, h.mono fun B hB K hK ⟨lo, hi⟩ => ⟨lo, ?_⟩⟩
+      rw [abs_of_nonneg lo]
+      exact hi.trans (mul_le_mul_of_nonneg_right (le_max_right ..) (x.order.val_pos hB hK).le)
+    · obtain ⟨b, h⟩ := h
+      refine ⟨1, one_pos, max 1 b, by positivity, h.mono fun B hB K hK hi => ⟨trivial, ?_⟩⟩
+      exact hi.trans (mul_le_mul_of_nonneg_right (le_max_right ..) (x.order.val_pos hB hK).le)
+  · rintro ⟨a, ha, b, _, h⟩
+    cases hs : x.sign <;> simp only [Reads, hs, Sgn.Lower] at h ⊢
+    · exact ⟨a, ha, b, h.mono fun _ _ _ _ ⟨lo, hi⟩ => ⟨lo, (le_abs_self _).trans hi⟩⟩
+    · exact ⟨a, ha, b, h.mono fun _ _ _ _ ⟨lo, hi⟩ => ⟨lo, (neg_le_abs _).trans hi⟩⟩
+    · exact ⟨b, h.mono fun _ _ _ _ ⟨lo, hi⟩ => ⟨lo, (le_abs_self _).trans hi⟩⟩
+    · exact ⟨b, h.mono fun _ _ _ _ h => h.2⟩
+
 /-- The sum of `fs`, each read by the term at its place, is read by `Lead.sum`. -/
 theorem Lead.sum_reads {fs : List (ℝ → ℝ → ℝ)} {ts : List Lead} (h : List.Forall₂ Reads fs ts) {l : Lead}
     (hl : Lead.sum ts = .ok l) : Reads (fun B K => (fs.map fun f => f B K).sum) l := sorry
 
 theorem Lead.mul_reads {f g : ℝ → ℝ → ℝ} {x y : Lead} (hf : Reads f x) (hg : Reads g y) :
-    Reads (fun B K => f B K * g B K) (x.mul y) := sorry
+    Reads (fun B K => f B K * g B K) (x.mul y) := by
+  obtain ⟨a, ha, b, hb, h⟩ := reads_iff.mp hf
+  obtain ⟨c, hc, d, hd, k⟩ := reads_iff.mp hg
+  refine reads_iff.mpr ⟨a * c, mul_pos ha hc, b * d, mul_pos hb hd, (h.and k).mono ?_⟩
+  rintro B hB K hK ⟨⟨lf, uf⟩, lg, ug⟩
+  have he : (x.order.add y.order).val B K = x.order.val B K * y.order.val B K := by
+    simp only [Order.val, Order.add, Rat.cast_add, Real.rpow_add (zero_lt_one.trans_le hB),
+      Real.rpow_add (zero_lt_one.trans_le hK)]
+    exact mul_mul_mul_comm ..
+  dsimp only [mul]
+  rw [he, mul_mul_mul_comm a, mul_mul_mul_comm b, abs_mul]
+  have hx := (mul_pos ha (x.order.val_pos hB hK)).le
+  have hy := (mul_pos hc (y.order.val_pos hB hK)).le
+  refine ⟨?_, mul_le_mul uf ug (abs_nonneg _) ((abs_nonneg _).trans uf)⟩
+  cases hs : x.sign <;> cases ht : y.sign <;> simp [hs, ht, Sgn.Lower, Sgn.mul] at lf lg ⊢
+  · exact mul_le_mul lf lg hy (hx.trans lf)
+  · simpa using mul_le_mul lf lg hy (hx.trans lf)
+  · exact mul_nonneg (hx.trans lf) lg
+  · simpa using mul_le_mul lf lg hy (hx.trans lf)
+  · simpa using mul_le_mul lf lg hy (hx.trans lf)
+  · exact mul_nonneg lf (hy.trans lg)
+  · exact mul_nonneg lf lg
 
 theorem Lead.square_reads {f : ℝ → ℝ → ℝ} {x : Lead} (hf : Reads f x) :
     Reads (fun B K => f B K ^ 2) x.square := sorry
