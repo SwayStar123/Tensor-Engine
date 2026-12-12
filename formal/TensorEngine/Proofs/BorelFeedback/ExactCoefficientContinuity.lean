@@ -17,7 +17,7 @@ open TensorEngine.Programs.Measurable
 variable {M L K : ℕ} {P : Program M L} {c : Coefficients L}
 
 /-- The continuous local normal-equation solution is the unique exact coefficient. -/
-lemma continuous_exact_coeff_aux (h : HybridHyp P K ∅ c) (k : ℕ) (hk : k < K) (hz : P.pivot k = 0) :
+lemma continuous_exact_coeff (h : HybridHyp P K ∅ c) (k : ℕ) (hk : k < K) (hz : P.pivot k = 0) :
     ∀ a ∈ P.same k, c k (P.pop k).θ a = P.coef k a ∧
       ContinuousAt (fun t => c k t a) (P.pop k).θ := by
   classical
