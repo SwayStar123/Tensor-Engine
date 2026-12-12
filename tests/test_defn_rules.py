@@ -231,3 +231,22 @@ def test_a_flat_tap_keeps_the_storage_order_of_its_spatial_axes():
     with pytest.raises(DerivationError):
         apply(replace(patch, ix=replace(patch.ix, axes=patch.ix.axes[::-1])))
     assert apply(patch).physical_layout == x.layout
+
+
+def test_a_selection_contracts_the_executed_member_axis(monkeypatch):
+    from tensor_engine.primitives import of
+    graph, (values, _), v = _repeated()
+    i, j = v.labels[2:]
+    scores = graph.input("scores", i.dim, encoding="dense")
+
+    def selection(member, other):
+        s = t.Input((t.B, t.P, member), 0)
+        chosen = t.co("mul", s, t.Sel(s.labels, s, member, t.ScaledCount(Mono(), 1)))
+        total = t.ein((t.B, t.P, other), chosen, t.Input(v.labels, 1))
+        return t.Defn(t.co("mul", total, t.co("mul", t.Const((), 1.), t.Fac())))
+
+    op = graph.define(selection(i, j), (scores, values), "routed").producer
+    primitive = of(op)
+    monkeypatch.setattr(primitive, "defn", lambda op: selection(j, i))
+    with pytest.raises(DerivationError):
+        primitive._rules(op)
