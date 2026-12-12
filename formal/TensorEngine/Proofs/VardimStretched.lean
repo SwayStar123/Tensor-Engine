@@ -31,4 +31,13 @@ theorem vardim_beta_star_three_identity_holds : vardim_beta_star_three_identity 
 theorem vardim_beta_star_stretched_iff_identity_holds : vardim_beta_star_stretched_iff_identity :=
   VardimReal.BetaStar.vardim_beta_star_stretched_iff
 
+theorem vardim_borel_power_lower_identity_holds : vardim_borel_power_lower_identity :=
+  VardimReal.BorelTails.vardim_borel_power_lower
+
+theorem vardim_borel_controlled_lower_identity_holds : vardim_borel_controlled_lower_identity :=
+  VardimReal.BorelTails.vardim_borel_controlled_lower
+
+theorem vardim_borel_no_uniform_exponent_identity_holds : vardim_borel_no_uniform_exponent_identity :=
+  VardimReal.BorelTails.vardim_borel_no_uniform_exponent
+
 end TensorEngine

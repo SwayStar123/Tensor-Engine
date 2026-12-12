@@ -7,6 +7,7 @@ from .core import Bounds, Claim, claim_exports
 AREA = "VardimStretched"
 LEAN_IMPORTS = (
     "TensorEngine.Proofs.VardimRate.BetaStar.Schedule",
+    "TensorEngine.Proofs.VardimRate.BorelTails.SingleRow",
 )
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory", "Filter", "Topology", "scoped NNReal ENNReal")
 EXTRA_THEOREMS = ("Poincare.hasSubgaussianMGF_of_euclLip", "VardimReal.Forward.iid_average_stretched_tail")
@@ -223,8 +224,56 @@ VARDIM_BETA_STAR_STRETCHED_IFF = Claim(
 """,
 )
 
+VARDIM_BOREL_POWER_LOWER = Claim(
+    name="vardim_borel_power_lower",
+    used_by="No rule consumes this claim",
+    statement="A Gaussian column with power readout b > 2 has deviation probability at least k exp(-a n^(2/b)).",
+    terms=(),
+    lean_identity="""
+open VardimReal VardimReal.BorelTails in
+∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (c : C) (b : ℝ) (_hb : 2 < b),
+  BorelTails.Polynomial (oneRow c (powerTest b)) 1 b ∧
+  ∃ a > (0 : ℝ), ∃ k > (0 : ℝ), ∃ N : ℕ, ∀ n : C → ℕ, N ≤ n c →
+    ENNReal.ofReal (k * Real.exp (-(a * (n c : ℝ) ^ (2 / b)))) ≤
+      BorelTails.tail (oneRow c (powerTest b)) n (BorelTails.center (oneRow c (powerTest b)) (fun _ => 1)) 1
+""",
+)
+
+VARDIM_BOREL_CONTROLLED_LOWER = Claim(
+    name="vardim_borel_controlled_lower",
+    used_by="No rule consumes this claim",
+    statement="For the controlled readout exp(B |x|^h), one Gaussian column gives a lower tail at log power 2/h.",
+    terms=(),
+    lean_identity="""
+open VardimReal VardimReal.BorelTails in
+∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (c : C) (h B a : ℝ) (_hh : 0 < h) (_hh₂ : h < 2)
+    (_hB : 0 < B) (_ha : 1 / (2 * B ^ (2 / h)) < a),
+  ControlledAt (oneRow c (expPowerTest h B)) h ∧
+  ∃ N : ℕ, ∀ n : C → ℕ, N ≤ n c →
+    ENNReal.ofReal (Real.exp (-(a * logScale (2 / h) (n c)))) ≤
+      BorelTails.tail (oneRow c (expPowerTest h B)) n (BorelTails.center (oneRow c (expPowerTest h B)) (fun _ => 1)) 1
+""",
+)
+
+VARDIM_BOREL_NO_UNIFORM_EXPONENT = Claim(
+    name="vardim_borel_no_uniform_exponent",
+    used_by="No rule consumes this claim",
+    statement="No single positive stretched exponent works across all polynomial Borel degrees, even with one MatMul.",
+    terms=(),
+    lean_identity="""
+open VardimReal VardimReal.BorelTails in
+∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (c : C) (β : ℝ) (_hβ : 0 < β),
+  ∃ b : ℝ, 2 < b ∧ BorelTails.Polynomial (oneRow c (powerTest b)) 1 b ∧
+    ¬ Upper (oneRow c (powerTest b)) (box 1) (fun _ => BorelTails.center (oneRow c (powerTest b)) (fun _ => 1))
+      (fun x => x ^ β) 1
+""",
+)
+
 CLAIMS = (GAUSSIAN_LIPSCHITZ_CONCENTRATION, VARDIM_FORWARD_STRETCHED_RATE, VARDIM_FORWARD_STRETCHED_IFF,
           VARDIM_LIPSCHITZ_BALANCED_RATE, VARDIM_LIPSCHITZ_STRETCHED_IFF,
-          VARDIM_BETA_STAR_RATE, VARDIM_BETA_STAR_SHARP, VARDIM_BETA_STAR_THREE, VARDIM_BETA_STAR_STRETCHED_IFF)
+          VARDIM_BETA_STAR_RATE, VARDIM_BETA_STAR_SHARP, VARDIM_BETA_STAR_THREE, VARDIM_BETA_STAR_STRETCHED_IFF,
+          VARDIM_BOREL_POWER_LOWER,
+          VARDIM_BOREL_CONTROLLED_LOWER,
+          VARDIM_BOREL_NO_UNIFORM_EXPONENT)
 
 __all__ = claim_exports(globals())

@@ -15,6 +15,9 @@ namespace TensorEngine
 #print axioms vardim_beta_star_sharp_identity_holds
 #print axioms vardim_beta_star_three_identity_holds
 #print axioms vardim_beta_star_stretched_iff_identity_holds
+#print axioms vardim_borel_power_lower_identity_holds
+#print axioms vardim_borel_controlled_lower_identity_holds
+#print axioms vardim_borel_no_uniform_exponent_identity_holds
 #print axioms Poincare.hasSubgaussianMGF_of_euclLip
 #print axioms VardimReal.Forward.iid_average_stretched_tail
 
