@@ -1,3 +1,5 @@
+import TensorEngine.Proofs.Programs.Degenerate.Frozen
+import TensorEngine.Proofs.Programs.NoRank.JointStab
 import TensorEngine.Proofs.Programs.Measurable.PLLimit
 import TensorEngine.Proofs.RankFree.Embedding
 import TensorEngine.Proofs.RankFree.PLClamp
@@ -100,7 +102,7 @@ private lemma frozen_rows {k n : ℕ} (hk : k ≤ K) (hm : ∀ b < k, (P).star b
     simp only [read, eg, dite_eq_left hc]
     exact ((P).star_prefix_mixed hmix l.isLt.le haK.le ((P).lt_count_iff.2 ⟨
       Nat.lt_succ_of_lt (hl.trans_le hk), le_rfl⟩)).trans (hm l hl)
-  rw [Measurable.rowX, (P).frozen_gate_eq K a haK, Pi.one_apply, one_mul, GenX.xM,
+  rw [rowX, (P).frozen_gate_eq K a haK, Pi.one_apply, one_mul, GenX.xM,
     GenX.phiFrozen, ite_eq_left haK]
   exact congrArg (fun t => σ a * φ a t (X i)) he
 

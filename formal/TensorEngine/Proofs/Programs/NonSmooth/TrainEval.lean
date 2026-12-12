@@ -4,6 +4,7 @@
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.General.X.MlpT
 import TensorEngine.Proofs.Programs.NonSmooth.MlpInitThm
+import TensorEngine.Proofs.Programs.NonSmooth.Scalar
 import TensorEngine.Proofs.Programs.NonSmooth.TrainDefs
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
@@ -132,11 +133,9 @@ lemma pl_sub2 : PseudoLipschitz (fun v : Fin 2 → ℝ => v 0 - v 1) 2 0 := by
     _ ≤ 2 * ‖u - u'‖ := by linarith
 
 lemma pl_smul (c : ℝ) : PseudoLipschitz (fun v : Fin 1 → ℝ => c * v 0) |c| 0 := by
-  intro u u'
-  simp only [pow_zero, mul_one]
-  rw [← mul_sub, abs_mul]
-  gcongr
-  simpa [Real.norm_eq_abs] using norm_le_pi_norm (u - u') 0
+  apply pl1_fin.1
+  intro x y
+  rw [← mul_sub, abs_mul, pow_zero, mul_one]
 
 lemma pl_sum (n : ℕ) : PseudoLipschitz (fun v : Fin n → ℝ => ∑ i, v i) n 0 := by
   intro u u'
@@ -148,12 +147,8 @@ lemma pl_sum (n : ℕ) : PseudoLipschitz (fun v : Fin n → ℝ => ∑ i, v i) n
     _ = n * ‖u - u'‖ := by simp
 
 lemma pl_fn {g : ℝ → ℝ} (hg : Lip g) : ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (fun v : Fin 1 → ℝ => g (v 0)) L p := by
-  obtain ⟨L, hL, h⟩ := hg
-  refine ⟨L, 0, fun u u' => ?_⟩
-  simp only [pow_zero, mul_one]
-  refine (h _ _).trans ?_
-  gcongr
-  simpa [Real.norm_eq_abs] using norm_le_pi_norm (u - u') 0
+  obtain ⟨L, _, h⟩ := hg
+  exact ⟨L, 0, pl1_fin.1 fun x y => by simpa using h x y⟩
 
 variable {d : ℕ}
 

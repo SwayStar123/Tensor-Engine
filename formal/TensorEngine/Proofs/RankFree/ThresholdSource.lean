@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.RankFree.ThresholdRegular
-import TensorEngine.Proofs.Programs.NonSmooth.Defs
 
 open MeasureTheory
 open TensorEngine.Programs.GenX.NonSmooth

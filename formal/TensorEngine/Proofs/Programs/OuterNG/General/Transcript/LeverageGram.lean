@@ -153,15 +153,8 @@ lemma memLp_ketIn (P : PrimitiveProgram M V d) (c : Fin d → ℝ) (j : Fin K) :
     MemLp (fun ξ => P.encoded.ketIn c ξ j) 2 (stdPi K) := by
   have hφ : Outer.CoordPL (P.encoded.ketRow c K K) :=
     (Outer.frRows_good (kernPL_at P.encoded c) le_rfl).1
-  let f := fun ξ => P.encoded.ketRow c K K ξ (Fin.natAdd K j)
-  have hc : Continuous f := (continuous_apply _).comp hφ.continuous
-  have hl : MemLp f 2 (stdPi K) := by
-    refine (memLp_two_iff_integrable_sq hc.aestronglyMeasurable).2 ((hφ.integrable_pow 2).mono'
-      (hc.pow 2).aestronglyMeasurable (ae_of_all _ fun ξ => ?_))
-    have h := norm_le_pi_norm (P.encoded.ketRow c K K ξ) (Fin.natAdd K j)
-    rw [Real.norm_eq_abs,abs_of_nonneg (sq_nonneg _),←sq_abs]
-    exact pow_le_pow_left₀ (abs_nonneg _) (by simpa [f,Real.norm_eq_abs] using h.trans (by linarith)) _
-  exact hl.const_smul (P.encoded.scale j)
+  obtain ⟨_, _, hf⟩ := hφ (Fin.natAdd K j)
+  exact (memLp_two_of_pl hf).const_smul (P.encoded.scale j)
 
 open scoped Classical in
 lemma restrictedGram_lower (P : PrimitiveProgram M V d) (c : Fin d → ℝ)

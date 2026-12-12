@@ -3,7 +3,6 @@
    (a_i)‖)^r over the product of the block law and the sample law (conditional Markov inequality with the moment bound
    `moment_wsum`). -/
 import TensorEngine.Proofs.Programs.Univ.Layered.Block
-import TensorEngine.Proofs.Programs.Univ.Markov
 
 open MeasureTheory ProbabilityTheory Filter Topology
 

@@ -1,5 +1,5 @@
+import TensorEngine.Proofs.Programs.GaussianGrowth
 import TensorEngine.Proofs.VardimRate.SubWeibull
-import TensorEngine.Proofs.Programs.Stein
 
 open MeasureTheory ProbabilityTheory
 open scoped ENNReal

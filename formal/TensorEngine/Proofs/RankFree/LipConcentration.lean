@@ -1,6 +1,7 @@
 import TensorEngine.Proofs.RankFree.LipExchange
 import TensorEngine.Proofs.RankFree.LipGaussian
 import TensorEngine.Proofs.RankFree.LipMomentNorm
+import TensorEngine.Proofs.RankFree.OpNorm
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 open scoped ENNReal NNReal Classical

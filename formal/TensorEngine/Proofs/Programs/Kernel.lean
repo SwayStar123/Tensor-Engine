@@ -327,12 +327,6 @@ theorem limit_kernel (hφ : ∀ m, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (φ 
   · rw [if_neg hm]
     exact cholRec_inner_ne mat Γs hm
 
-lemma pseudoLipschitz_coord {k : ℕ} (a : Fin k) : PseudoLipschitz (fun u : Fin k → ℝ => u a) 1 0 := by
-  intro u u'
-  simp only [pow_zero, one_mul]
-  have := norm_le_pi_norm (u - u') a
-  rwa [Pi.sub_apply, Real.norm_eq_abs] at this
-
 /-- **Second moments of the G-vars.** (1/n) Σ_i g^a_i g^b_i → [mat a = mat b] E x̃^a(Z) x̃^b(Z) in probability:
     the master theorem with the test function u_a u_b, and `limit_kernel`. -/
 theorem netsor_reuse_second_moments (hφ : ∀ m, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (φ m) L p)
