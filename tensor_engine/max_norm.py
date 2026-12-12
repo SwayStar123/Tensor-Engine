@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 from functools import cache
 
-from .certified import sign_of_log
+from .core import sign_of_product
 from .claims import MAX_NORM_STEP
 from .damped import consumed
 from .errors import DerivationError, UnsupportedMeasurementError
@@ -31,7 +31,7 @@ CHECK = 10
 @dataclass(frozen=True)
 class Log:
     """The log of a product of powers n^q of positive integers (a size's log, scaled and summed by `bound`), kept as
-    its terms so that its sign is decided exactly (`certified.sign_of_log`)."""
+    its terms so that its sign is decided exactly (`core.sign_of_product`)."""
     terms: tuple[tuple[int, Fraction], ...] = ()
 
     @staticmethod
@@ -60,7 +60,7 @@ class Log:
         return Log(tuple((n, q * k) for n, q in self.terms) if k else ())
 
     def sign(self) -> int:
-        return sign_of_log([(Fraction(n), q) for n, q in self.terms])
+        return sign_of_product([(Fraction(n), q) for n, q in self.terms])
 
     def __float__(self) -> float:
         """Its value, for reports (decisions read `sign`)."""

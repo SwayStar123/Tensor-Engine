@@ -17,7 +17,6 @@ import torch.nn.functional as F
 from scipy import stats
 
 from tensor_engine import ADAM, MultiplierFree, derive_for, finite_width, parameterize, trace
-from tensor_engine.checks import Fired
 from tensor_engine.errors import OpenBranchConstants
 from tensor_engine.exponents import ONE
 from tensor_engine.primitives.depth_push import depth_push
@@ -186,36 +185,6 @@ def first_steps(flavour: Flavour, parts, width: int, widths: tuple[int, int], se
     return np.array(out)
 
 
-def null_ratio(width: int, seed: int, uses: int, sources: int, shared_mean: bool = False,
-               weak: float | None = None, active: int | None = None) -> float:
-    """A^2 of the sign step over the own term where the flat premises hold exactly: independent Gaussian sources (a
-    per-source mean shared across uses when ``shared_mean``) through the shipped `depth_read` and an RMSNorm, an
-    isotropic Gaussian cotangent behind it independent across uses; the step is -sign(g) of that loss (the sign limit,
-    not executed). ``weak``: the last use's sources are its first one plus ``weak`` times their own draws
-    (near-collinear: the read acts weakly there); ``active``: the one use carrying the cotangent."""
-    generator = torch.Generator().manual_seed(seed)
-    stack = torch.randn(1, uses, sources, width, generator=generator).double()
-    if shared_mean:
-        stack = stack + torch.randn(1, 1, sources, width, generator=generator).double()
-    if weak is not None:
-        stack[0, -1] = stack[0, -1, :1] + weak * stack[0, -1]
-    stack = F.rms_norm(stack, (width,))
-    cotangent = torch.randn(1, uses, width, generator=generator).double()
-    if active is not None:
-        cotangent[0, [u for u in range(uses) if u != active % uses]] = 0
-
-    def read(q):
-        return F.rms_norm(depth_read(stack, q), (width,))
-    query = torch.zeros(width, dtype=torch.double, requires_grad=True)
-    (read(query) * cotangent).sum().backward()
-    return _ratio(read, query.detach(), -torch.sign(query.grad), seed)
-
-
-def inverse_positions(ratio: np.ndarray, width: int) -> np.ndarray:
-    """Per-seed 1/P_meas(N) from A^2 / own."""
-    return (ratio - 1) / ((2 / math.pi) * (width - 1))
-
-
 @dataclass(frozen=True)
 class Curve:
     """Per-seed 1/P_meas at each width: ``values[width]`` (one entry per seed)."""
@@ -250,31 +219,6 @@ def two_sided(se: float, df: int, checks: int) -> float:
 def one_sided(se: float, df: int, checks: int) -> float:
     """The one-sided t band at LEVEL, Bonferroni over ``checks``."""
     return float(stats.t.ppf(LEVEL ** (1 / checks), df)) * se
-
-
-def rejects_hypothesis(curve: Curve, inverse: float, minimum: int, checks: int) -> Fired:
-    """Fires when the population 1/P_eff (the intercept) is off the hypothesised ``inverse`` (two-sided band)."""
-    value, se, df = intercept(curve, minimum)
-    return abs(value - inverse) > two_sided(se, df, checks)
-
-
-def population_below(curve: Curve, inverse: float, minimum: int, checks: int) -> Fired:
-    """Fires when the population count is below the hypothesised 1/``inverse``: the intercept above it (one-sided)."""
-    value, se, df = intercept(curve, minimum)
-    return value - inverse > one_sided(se, df, checks)
-
-
-def above_upper_end(curve: Curve, inverse_high: float, checks: int) -> Fired:
-    """Fires when some width's P_meas exceeds the upper end P_hi: its 1/P_meas below 1/P_hi beyond a one-sided band."""
-    return any(m < inverse_high - one_sided(se, len(v) - 1, checks)
-               for n, v in curve.values.items() for m, se in [curve.mean(n)])
-
-
-def coherence_missing(ratios: dict[int, np.ndarray], after: list[int], checks: int) -> Fired:
-    """Fires when, at a width the derivation puts after the meeting, the coherent term is not at least the own term
-    (A^2 / own below 2 beyond a one-sided band)."""
-    return any(r.mean() < 2 - one_sided(r.std(ddof=1) / math.sqrt(len(r)), len(r) - 1, checks)
-               for n, r in ratios.items() if n in after)
 
 
 def meeting(ratios: dict[int, np.ndarray]) -> float | None:

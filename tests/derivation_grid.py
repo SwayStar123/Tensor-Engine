@@ -165,16 +165,17 @@ def derived_case(graph: Graph, name: str, optimizer: str) -> DefaultCase:
     return DefaultCase(text, rules[0], frozenset(computed), dominated, bool(d.exchange_certificates), d.stated)
 
 
-def build_default_case(name: str, optimizer: str) -> bytes:
-    """The case on a fresh graph, pickled."""
-    return pickle.dumps(derived_case(GRAPHS[name](), name, optimizer))
+def build_default_cases(name: str) -> bytes:
+    """Graph ``name``'s case under each optimizer, each on a fresh graph, pickled."""
+    return pickle.dumps({optimizer: derived_case(GRAPHS[name](), name, optimizer) for optimizer in OPTIMIZERS})
 
 
 def default_case(name: str, optimizer: str) -> DefaultCase:
-    """A private copy of the case, built once per run, in a fresh interpreter, for the workers that read it."""
+    """A private copy of the case, built once per run with the graph's other optimizers', in a fresh interpreter, for
+    the workers that read it."""
     from tests.disk_cache import payload
-    return pickle.loads(payload("derivation-grid-default", "tests.derivation_grid:build_default_case",
-                                (name, optimizer)))
+    return pickle.loads(payload("derivation-grid-default", "tests.derivation_grid:build_default_cases", (name,)))[
+        optimizer]
 
 
 def derivation_cases():

@@ -41,11 +41,11 @@ from tests.test_frontend_reach import _recorded
 P_EFF = declared(50.0, "a plant's declared P_eff")
 
 
-def _interval(low: int, high: int, is_exactly=None, run: bool = True):
+def _interval(low: int, high: int, compare=None, run: bool = True):
     """`certified.nearest` of the interval [low, high] at every precision (``run``: else the interval itself)."""
     def value(a):
         return Decimal(low), Decimal(high)
-    return nearest(value, is_exactly) if run else value
+    return nearest(value, compare) if run else value
 
 
 SCALARS = {
@@ -54,13 +54,13 @@ SCALARS = {
     "tensor_engine._scalar:full_rank_rms_width": guards(full_rank_rms_width, (2, 3), [(0, 3)]),
     "tensor_engine._scalar:finite_real": guards(finite_real, (1.5,), {("1.5",): TypeError, (math.inf,): ValueError}),
     "tensor_engine.certified:nearest": guards(_interval, (3, 3), [
-        (10 ** 400, 10 ** 400), (int(LARGEST), int(BEYOND), lambda middle: True), (1, 2)], slow=True),
+        (10 ** 400, 10 ** 400), (int(LARGEST), int(BEYOND), lambda middle: 1), (1, 2)]),
     "tensor_engine.certified:directed": guards(lambda low, high: directed(_interval(low, high, run=False), True),
-                                               (3, 3), [(1, 2)], slow=True),
+                                               (3, 3), [(1, 2)]),
     "tensor_engine.certified:sign": guards(lambda low, high: sign(_interval(low, high, run=False)), (1, 2),
-                                           [(-1, 1)], slow=True),
+                                           [(-1, 1)]),
     "tensor_engine.certified:_floor": guards(   # 10^6000.5: no precision up to CAP brings it within a few integers
-        lambda g: certified._floor([(Fraction(10), g)]), (Fraction(5, 2),), [(Fraction(12001, 2),)], slow=True),
+        lambda g: certified._floor([(Fraction(10), g)]), (Fraction(5, 2),), [(Fraction(12001, 2),)]),
     "tensor_engine.calculus:Elementwise.action_law": (
         Plant(lambda: Elementwise().action_law(None, P_EFF),
               lambda: Elementwise().action_law(None, P_EFF, damping=0.5), raises=ValueError),
