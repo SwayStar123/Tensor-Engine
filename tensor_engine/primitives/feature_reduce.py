@@ -10,16 +10,15 @@ from ..assumptions import TRAINED_GAIN_READING, Stated
 from ..errors import FirstStepRefused, UnlinkedAxes
 from ..exponents import ONE
 from ..graph import DENSE, Dim, Graph, Tensor, as_dims, total_size
+from ..defn import term
 from ..objectives import CROSS_ENTROPY
 from ..lipschitz import OpBound, extent
 from ..rulelang import Var, linear_reduction
-from ..rulelang import semantics
 from ..tp.claim_bridge import sum_power
-from ..index_maps import position_wise
 from .base import (first_order, NONNEGATIVE, NORMALISED, POSITIVE, SUBGAUSSIAN, Accumulation, Dependence, Primitive,
                    Sums, Tail, bounded, derived_factor, feature_sum_axis, independent_along, passes, rescaled, restricted,
                    scaled_tail, NONPOSITIVE)
-from .base import ForwardSum, PhysicalSumAxis, forward_accumulation
+from .base import PhysicalSumAxis, forward_accumulation
 
 
 ALIGNED_CHANGES = Stated(
@@ -83,10 +82,7 @@ class FeatureReduce(Primitive):
         slots = self._layout_slots(op)
         if not slots or any(isinstance(slot, PhysicalSumAxis) for slot in slots.values()):
             raise UnlinkedAxes(f"{op.output.name}: feature reduction has no unique logical slots for its layout")
-        reduced = op.attrs["reduce_axes"]
-        kept = ([(i, axis) for i, axis in enumerate(slots) if axis not in reduced] if op.attrs["keepdim"]
-                else list(enumerate(axis for axis in slots if axis not in reduced)))
-        return [[("out", i), slots[axis]] for i, axis in kept] + list(self.reduction_links(op))
+        return super().axis_links(op)
 
     def reduction_links(self, op):
         slots = self._layout_slots(op)
@@ -94,12 +90,6 @@ class FeatureReduce(Primitive):
                      if isinstance(slot := slots.get(axis), tuple))
 
     sums = Sums.DECLARED
-
-    def index_map(self, op):
-        return position_wise(op)  # sums feature entries of one position
-
-    def local_along(self, op, dim, index):
-        return dim not in op.attrs["over"]
 
     def output_layout(self, op):
         layout = op.inputs[0].physical_layout
@@ -180,11 +170,6 @@ class FeatureReduce(Primitive):
         if bounded(kept) and op.factor is not None and op.factor.le(-total_size(over)):
             return kept
         return Tail(SUBGAUSSIAN, kept.along) if independent_along(tails[0], over) else None
-
-    def forward_sums(self, op):
-        slots, reduced = self._layout_slots(op), op.attrs["reduce_axes"]
-        axes = tuple(slots.get(a, PhysicalSumAxis(0, a, d)) for a, d in zip(reduced, op.attrs["over"]))
-        return (ForwardSum("reduction", semantics.quantity(SIZE, op), False, axes),)
 
     def sum_rule(self, op, d):
         return (reduction_sum(op, d, self.assumes),)
@@ -267,10 +252,31 @@ class FeatureReduce(Primitive):
         from .dependence import reduced_constants
         return reduced_constants(step, op.attrs["reduce_axes"], op.attrs["keepdim"])
 
-    def run(self, op, xs, w, ctx):
+    def defn(self, op):
+        """Sum the recorded physical axes, restoring singleton axes in place for keepdim."""
+        x, axes = op.inputs[0], op.attrs["reduce_axes"]
         over = op.attrs["over"]
-        total = xs[0].sum(op.attrs["reduce_axes"], keepdim=op.attrs["keepdim"])
-        return total * ctx.factor(op) * per_count(op, total_size(over).value(ctx.ratios), ctx.numel(over))
+        labels = list(term.laid_out(x, term.features(x.dims), split=True))
+        for j, axis in enumerate(axes):
+            labels[axis] = term.feature(over[j], f"/reduce{j}", attr=("over", j))
+        y = term.red("sum", tuple(labels[a] for a in axes), term.Input(tuple(labels), 0), "reduction", axes=axes)
+        if op.attrs["keepdim"]:
+            slots = [i for i, lab in enumerate(labels) if lab.sort == term.FEATURE]
+            for i in sorted(axes):
+                one = term.feature(op.output.dims[slots.index(i)], f"/singleton{i}")
+                kept = (*y.labels[:i], one, *y.labels[i:])
+                y = term.move(kept, term.Bc(one, 1), y)
+
+        def scale(ctx):
+            return per_count(op, total_size(over).value(ctx.ratios), ctx.numel(over))
+
+        def execute(xs, w, ctx):
+            total = xs[0].sum(axes, keepdim=op.attrs["keepdim"])
+            return total * ctx.factor(op) * scale(ctx)
+        y = term.co("mul", y, term.Fac())
+        if op.attrs["operation"] == "mean":
+            y = term.co("mul", y, term.Const((), scale))
+        return term.Defn(y, execute)
 
     def predict(self, op, xs, ctx):
         # a CLT sum of n entries (a coherent one is `unpredicted`)
