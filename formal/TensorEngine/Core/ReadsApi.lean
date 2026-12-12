@@ -298,6 +298,10 @@ def detail : Parser Equiv.Detail := do
   | "in" => pure {tag := "in", rank := ← nat}
   | "red" => pure {tag := ← token, groups := ← nat, axes := ← bit}
   | "param" => pure {tag := "param", sides := ← repeatP token (← nat)}
+  | "factor" =>
+    let fixedPower ← bit
+    let coefficient ← if ← bit then some <$> rat else pure none
+    pure {tag := "factor", fixedPower, coefficient}
   | "select" =>
     let fixed ← bit
     let k ← nat
@@ -371,9 +375,12 @@ def actions (p : Equiv.Program) : Parser String := do
       | .unknown => "_"
       | .order ks => "order " ++ showList toString ks
       | .regroup a b => s!"regroup {a} {b}"
+    let factor := match Equiv.multiplier p with
+      | none => "_"
+      | some (q,powered) => (if powered then "powered " else "unit ") ++ showRat q
     let sum := z.gather && (z.value.isNone || p.t.nodes.any fun n => n matches .move ..)
     return " ".intercalate [showBit (z.degree ≤ 1), showBit sum, showBit (Equiv.history p),
-      showBit (Equiv.diagonal p), showBit (Equiv.scalarFactor p), (z.value.map toString).getD "_",
+      showBit (Equiv.diagonal p), factor, (z.value.map toString).getD "_",
       showList toString (Equiv.exchange p), showList Prod.fst axes,
       showList Prod.fst (p.y.filter fun (_,l) => Equiv.signAxis p l), showList id (Equiv.blocked p),
       showList toString (Equiv.carriers p), showList toString (Equiv.fixedSums p), showBit p.storage, coordinates]

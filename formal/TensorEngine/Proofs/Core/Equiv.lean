@@ -1,3 +1,4 @@
+import TensorEngine.Core.Initial
 import TensorEngine.Core.Homogeneous
 import TensorEngine.Core.Translation
 import TensorEngine.Core.Equiv
@@ -42,6 +43,65 @@ theorem scan_sound (s : Sign) (step other : ℕ → R → R)
   induction is with
   | nil => exact fun _ _ h => h
   | cons i _ ih => exact fun a b h => ih _ _ (preserves i a b h)
+
+/-- The two evaluations of the support program on a flipped and an
+    unflipped input, with the functional equations of its atoms. -/
+def Represents (c : Code) (i : ℕ) (x y : R) : Prop :=
+  ∃ (I : Interp R) (σ τ : ℕ → ℤ),
+    (∀ k (hk : k < c.ops.reverse.length), I.Parity k c.ops.reverse[k]) ∧
+    Signs σ ∧ Signs τ ∧ τ 0 = -σ 0 ∧
+    (values I σ c.ops.reverse).getD (c.ref i) 0 = x ∧
+    (values I τ c.ops.reverse).getD (c.ref i) 0 = y
+
+lemma Represents.sound {c : Code} {i : ℕ} {x y : R} (h : Represents c i x y) :
+    Holds (c.sign i) x y := by
+  obtain ⟨I, σ, τ, parity, hs, ht, flip, rfl, rfl⟩ := h
+  exact sign_sound c I parity i σ τ hs ht flip
+
+theorem result_sound (p : Program) (inputs : Array Sign) (x y : R)
+    (sem : ∀ w : Witness p inputs, witness p inputs = some w → Represents w.code p.t.root x y) :
+    Holds (result p inputs) x y := by
+  cases h : witness p inputs with
+  | none => simp [result, h, Holds]
+  | some w => simpa [result, h] using (sem w h).sound
+
+theorem oddSlots_sound {p : Program} {j : ℕ} (declared : j ∈ oddSlots p) (x y : R)
+    (sem : ∀ w : Witness p ((Array.replicate p.count .even).set! j .odd),
+      witness p _ = some w → Represents w.code p.t.root x y) : y = -x := by
+  have odd := (List.mem_filter.mp declared).2
+  simp only [beq_iff_eq] at odd
+  have h := result_sound p _ x y sem
+  rw [odd] at h
+  exact h
+
+/-- The closure check on the compiled body proves preservation of the
+    proposed state character. Zero matches both choices of character. -/
+theorem feedback_sound {p : Program} {inputs : Array Sign} (w : Witness p inputs)
+    {ls args slots : List ℕ} {state nx out : ℕ}
+    (loop : Term.Node.recur ls args state slots nx out ∈ p.t.nodes.toList)
+    (left right : ℕ → R → R)
+    (step : ∀ i a b, Holds w.state a b → Represents w.code nx (left i a) (right i b)) (is : List ℕ) :
+    Holds w.state (is.foldl (fun x i => left i x) 0) (is.foldl (fun x i => right i x) 0) := by
+  have closure := w.inductiveStep
+  unfold closed at closure
+  have ok := List.all_eq_true.mp closure _ loop
+  simp only [Bool.or_eq_true, beq_iff_eq] at ok
+  apply scan_sound
+  intro i a b hab
+  have h := (step i a b hab).sound
+  rcases ok with (u | same) | zero
+  · rw [u]
+    trivial
+  · rwa [same] at h
+  · rw [zero] at h
+    obtain ⟨hl,hr⟩ := h
+    rw [hl,hr]
+    cases w.state <;> simp [Holds]
+
+omit [Algebra ℚ R] in
+theorem spread_sound (s : Sign) (x y : R) (h : Holds s x y) :
+    Holds (ownMixed s) x y := by
+  cases s <;> simp_all [Holds, ownMixed]
 
 end TensorEngine.Core.Equiv.Sign
 
@@ -272,3 +332,150 @@ theorem joint {ι X Y : Type*} (P : ι → X → X) (Q : Y → Y) (F : (ι → X
   rw [funext ins, eq]
 
 end TensorEngine.Core.Equiv
+
+namespace TensorEngine.Core.Equiv
+
+/-- A fixed digit of a table can be reindexed arbitrarily along its fibre. -/
+theorem constant_digit (cells : Array Rat) (n step : ℕ)
+    (same : (List.range cells.size).all (fun j =>
+      cells.getD j 0 == cells.getD (j - (j / step % n) * step) 0) = true)
+    (a b : ℕ) (ha : a < cells.size) (hb : b < cells.size)
+    (fibre : a - (a / step % n) * step = b - (b / step % n) * step) :
+    cells.getD a 0 = cells.getD b 0 := by
+  simp only [List.all_eq_true, List.mem_range, beq_iff_eq] at same
+  exact (same a ha).trans ((congrArg (fun i => cells.getD i 0) fibre).trans (same b hb).symm)
+
+theorem contract_translation {ι : Type*} (is : Finset ι) (q k d : ι → ℚ) :
+    ∑ i ∈ is, q i * (k i + d i) = (∑ i ∈ is, q i * k i) + ∑ i ∈ is, q i * d i := by
+  simp [mul_add, Finset.sum_add_distrib]
+
+/-- Every target is the same contraction if the source is copied and the
+    weights sum to one. No independence of the weights is required. -/
+theorem copied_contraction {ι : Type*} (is : Finset ι) (w v : ι → ℚ) (x : ℚ)
+    (copies : ∀ j ∈ is, v j = x) (total : ∑ j ∈ is, w j = 1) :
+    ∑ j ∈ is, w j * v j = x := by
+  calc
+    _ = ∑ j ∈ is, w j * x := Finset.sum_congr rfl fun j hj => by rw [copies j hj]
+    _ = x := by rw [← Finset.sum_mul, total, one_mul]
+
+theorem normalized_copy {ι : Type*} (is : Finset ι) (x : ℚ)
+    (nz : x ≠ 0) (hn : (is.card : ℚ) ≠ 0) :
+    x / (∑ _i ∈ is, x) = 1 / (is.card : ℚ) := by
+  simp only [Finset.sum_const, nsmul_eq_mul]
+  rw [div_eq_div_iff (mul_ne_zero hn nz) hn]
+  ring
+
+/-- The selected indices are held fixed only inside their rank cell. -/
+theorem single_selection {ι : Type*} (is : Finset ι) (s v : ι → ℚ) (i : ι)
+    (one : is = {i}) (nz : s i ≠ 0) :
+    ∑ j ∈ is, s j / (∑ k ∈ is, s k) * v j = v i := by
+  simp [one, div_self nz]
+
+theorem selected_scale {ι : Type*} (is : Finset ι) (s v : ι → ℚ) (c : ℚ) (hc : 0 < c) :
+    ∑ j ∈ is, (c * s j) / (∑ k ∈ is, c * s k) * v j =
+      ∑ j ∈ is, s j / (∑ k ∈ is, s k) * v j := by
+  rw [← Finset.mul_sum]
+  exact Finset.sum_congr rfl fun j _ => by rw [mul_div_mul_left _ _ hc.ne']
+
+/-- The equation used by the even-statistic slice rule. -/
+theorem slice_statistic {ι : Type*} (is : Finset ι) (x s : ι → ℚ)
+    (flip : ∀ i, s i = 1 ∨ s i = -1) (factor : ℚ → ℚ) (j : ι) :
+    (s j * x j) * factor (∑ i ∈ is, (s i * x i)^2) =
+      s j * (x j * factor (∑ i ∈ is, (x i)^2)) := by
+  have same : ∑ i ∈ is, (s i * x i)^2 = ∑ i ∈ is, (x i)^2 := by
+    refine Finset.sum_congr rfl fun i _ => ?_
+    rcases flip i with h | h <;> simp [h]
+  rw [same, mul_assoc]
+
+theorem local_pull {X Y Z : Type*} (f : X → Y) (loss : Y → Z)
+    (a : X → X) (b : Y → Y) (x : X) (passes : f (a x) = b (f x))
+    (invariant : ∀ y, loss (b y) = loss y) : loss (f (a x)) = loss (f x) := by
+  rw [passes, invariant]
+
+end TensorEngine.Core.Equiv
+
+namespace TensorEngine.Core.Equiv.Weight
+
+/-- Each slot not supplied by the call has log-factor zero. -/
+lemma evaluate_filter (u : Logs) (keep : ℕ × ℚ → Bool)
+    (neutral : ∀ j q, keep (j,q) = false → q * u j = 0) (f : Form) :
+    evaluate u (f.filter keep) = evaluate u f := by
+  induction f with
+  | nil => rfl
+  | cons a f ih =>
+    obtain ⟨j,q⟩ := a
+    unfold evaluate at *
+    cases h : keep (j,q) <;> simp [h, ih, neutral]
+
+lemma evaluate_collect (n : ℕ) (u : Logs) (outside : ∀ i, n ≤ i → u i = 0) (f : Form) :
+    evaluate u (collect n f) = evaluate u f := by
+  unfold collect
+  rw [evaluate_filter u _ (by intro j q h; simp at h; simp [h])]
+  have expand : ∀ g : Form, ∑ i ∈ (List.range n).toFinset, coeff g i * u i = evaluate u g := by
+    intro g
+    induction g with
+    | nil => simp [evaluate, coeff]
+    | cons a g ih =>
+      obtain ⟨j,q⟩ := a
+      have head (i : ℕ) : coeff ((j,q) :: g) i = (if i = j then q else 0) + coeff g i := by
+        simp [coeff]
+      simp only [head, add_mul, Finset.sum_add_distrib, ih, ite_mul, zero_mul, Finset.sum_ite_eq']
+      by_cases hj : j < n
+      · simp [hj, evaluate]
+      · simp [hj, outside j (Nat.le_of_not_gt hj), evaluate]
+  simpa [evaluate, List.sum_toFinset _ List.nodup_range, Function.comp_def] using expand f
+
+def Vanishes (u : Logs) (ts : List Form) := ∀ f ∈ ts, evaluate u f = 0
+
+lemma simplify_sound (u : Logs) (ts : List Form) (h : Vanishes u (simplify ts)) :
+    Vanishes u ts := by
+  have kept : ∀ f ∈ ts, evaluate u (substitute (pins ts) f) = 0 := by
+    intro f hf
+    by_cases empty : substitute (pins ts) f = []
+    · simp [empty, evaluate]
+    apply h
+    exact List.mem_eraseDups.mpr (List.mem_filter.mpr ⟨List.mem_map_of_mem hf, by simp [empty]⟩)
+  have fixed : ∀ i ∈ pins ts, u i = 0 := by
+    intro i hi
+    obtain ⟨f, hf, he⟩ := List.mem_filterMap.mp hi
+    obtain _ | ⟨⟨j,q⟩, _ | ⟨a,as'⟩⟩ := f <;> simp at he
+    have eq := kept [(j,q)] hf
+    simp [substitute, evaluate] at eq
+    obtain ⟨nz,rfl⟩ := he
+    exact eq.resolve_left nz
+  intro f hf
+  have eq := kept f hf
+  unfold substitute at eq
+  split at eq
+  · exact eq
+  · rw [evaluate_filter] at eq
+    · exact eq
+    · intro j q dropped
+      simp at dropped
+      rw [fixed j dropped, mul_zero]
+
+/-- Passing the emitted ties implies every equation accumulated on the
+    expression, including the implicit state equation of a recurrence. -/
+theorem equations_sound (n : ℕ) (w : Weight) (u : Logs) (outside : ∀ i, n ≤ i → u i = 0)
+    (h : Vanishes u (equations n w)) : Admits w u := by
+  let ties := (w.ties.map (collect n)).filter (!·.isEmpty)
+  let iterate := fun (ts : List Form) (_ : ℕ) => simplify ts
+  have lift : ∀ is : List ℕ, ∀ ts, Vanishes u (is.foldl iterate ts) → Vanishes u ts := by
+    intro is
+    induction is with
+    | nil => exact fun _ h => h
+    | cons j js ih => exact fun ts hs => simplify_sound u ts (ih _ hs)
+  have ok : Vanishes u ties.reverse := by
+    apply lift (List.range n)
+    intro f hf
+    have eq := h _ (List.mem_eraseDups.mpr (List.mem_map_of_mem hf))
+    split at eq
+    · simpa [evaluate_times] using eq
+    · exact eq
+  intro f hf
+  rw [← evaluate_collect n u outside]
+  by_cases empty : collect n f = []
+  · simp [empty, evaluate]
+  exact ok _ (List.mem_reverse.mpr (List.mem_filter.mpr ⟨List.mem_map_of_mem hf, by simp [empty]⟩))
+
+end TensorEngine.Core.Equiv.Weight

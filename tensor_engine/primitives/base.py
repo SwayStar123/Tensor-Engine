@@ -1204,14 +1204,11 @@ class Primitive(TapeLowering):
     def scalar_multiplier(self, op: Op):
         """The exact finite scalar coefficient and fixed power multiplying input 0.
         Top: no exact scalar multiple is known."""
-        if not equiv.shape(op).factor:
+        factor = equiv.shape(op).factor
+        if factor is None:
             return None
-        coef = op.attrs.get("base_factor", 1.0)
-        if not math.isfinite(coef):
-            return None
-        if not coef:
-            return Fraction(0), Mono()
-        return None if op.factor is None else (Fraction(coef), op.factor)
+        coefficient, powered = factor
+        return coefficient, op.factor if powered else Mono()
 
     def premise_scale_inputs(self, op: Op, zero) -> tuple[Tensor, ...]:
         """Additional inputs whose attained scales a post-solve premise check may read.

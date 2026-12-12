@@ -107,6 +107,14 @@ def scalarFactor (p : Program) : Bool :=
   | .co _ "mul" [a,b] => direct p.t a == some 0 && p.tag b == "factor"
   | _ => false
 
+def multiplier (p : Program) : Option (Rat × Bool) := do
+  guard (scalarFactor p)
+  let .co _ _ [_,j] := node p.t p.t.root | none
+  let d := p.detail.getD j {}
+  let q ← d.coefficient
+  guard (d.fixedPower || q == 0)
+  return (q, q != 0)
+
 def diagonal (p : Program) : Bool :=
   match node p.t p.t.root with
   | .co _ "mul" [a,b] | .co _ "add" [a,b] =>

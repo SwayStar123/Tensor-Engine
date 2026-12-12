@@ -113,14 +113,19 @@ def infer (p : Program) (floor : Bool) : Weight := Id.run do
   let invariant := add (next.getD nx {}) w
   return prod (next.getD out {}) (power invariant 0)
 
+def pins (ts : List Form) : List Nat :=
+  ts.filterMap fun f => match f with
+    | [(j,q)] => if q == 0 then none else some j
+    | _ => none
+
+def substitute (fixed : List Nat) (f : Form) :=
+  if f.length == 1 then f else f.filter fun (j,_) => !fixed.contains j
+
+def simplify (ts : List Form) : List Form :=
+  ((ts.map (substitute (pins ts))).filter (!·.isEmpty)).eraseDups
+
 def equations (n : Nat) (w : Weight) : List Form :=
   let ties := (w.ties.map (collect n)).filter (!·.isEmpty)
-  let simplify := fun (ts : List Form) =>
-    let pins := ts.filterMap fun f => match f with
-      | [(j,_)] => some j
-      | _ => none
-    let drop := fun (f : Form) => if f.length == 1 then f else f.filter fun (j,_) => !pins.contains j
-    ((ts.map drop).filter (!·.isEmpty)).eraseDups
   let ts := (List.range n).foldl (fun ts _ => simplify ts) ties.reverse
   (ts.map fun t => if (t.headD (0,0)).2 < 0 then times (-1) t else t).eraseDups
 

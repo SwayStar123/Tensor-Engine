@@ -17,6 +17,8 @@ structure Detail where
   sides : List String := []
   axes : Bool := false
   rank : Nat := 0
+  coefficient : Option Rat := none
+  fixedPower : Bool := false
   deriving Inhabited
 
 /-- Count laws are interned together, including the two counts seen by a pairwise use. -/
@@ -84,7 +86,7 @@ def varies (p : Program) (i l : Nat) : Bool :=
 
 inductive Sign where
   | zero | even | odd | unknown
-  deriving BEq, DecidableEq, Inhabited
+  deriving DecidableEq, Inhabited
 
 namespace Sign
 
@@ -195,15 +197,28 @@ def compile (p : Program) (inputs : Array Sign) (state : Sign) : Except String C
   return c
 
 def closed (p : Program) (c : Code) (s : Sign) : Bool :=
-  p.t.nodes.all fun x => match x with
+  p.t.nodes.toList.all fun x => match x with
     | .recur _ _ _ _ nx _ => s == .unknown || c.sign nx == s || c.sign nx == .zero
     | _ => true
 
-def result (p : Program) (inputs : Array Sign) : Sign := Id.run do
+structure Witness (p : Program) (inputs : Array Sign) where
+  state : Sign
+  code : Code
+  built : compile p inputs state = .ok code
+  inductiveStep : closed p code state = true
+
+def witness (p : Program) (inputs : Array Sign) : Option (Witness p inputs) := Id.run do
   for s in [Sign.even, .odd, .unknown] do
-    if let .ok c := compile p inputs s then
-      if closed p c s then return c.sign p.t.root
-  return .unknown
+    match h : compile p inputs s with
+    | .error _ => pure ()
+    | .ok c =>
+      if hc : closed p c s then return some ⟨s,c,h,hc⟩
+  return none
+
+def result (p : Program) (inputs : Array Sign) : Sign :=
+  match witness p inputs with
+  | none => .unknown
+  | some w => w.code.sign p.t.root
 
 def oddSlots (p : Program) : List Nat :=
   (List.range p.count).filter fun j =>

@@ -20,7 +20,10 @@ def _detail(op, t):
         sides = (side[0] if side is not None else "_" for side in t.slots)
         return " ".join(["param", str(len(t.slots)), *sides])
     if isinstance(t, term.Fac):
-        return "factor"
+        value = op.attrs.get("base_factor", 1.0)
+        fixed = op.has_factor and op.factor is not None
+        coefficient = "1 " + core._fraction(Fraction(value)) if math.isfinite(value) else "0"
+        return f"factor {int(fixed)} {coefficient}"
     if isinstance(t, term.Const) and isinstance(t.value, Real) and not t.value:
         return "zero"
     if isinstance(t, term.Co) and t.fn == "clamp" and not t.attr:
@@ -147,7 +150,7 @@ class Shape(NamedTuple):
     summed: bool = False
     history: bool = False
     diagonal: bool = False
-    factor: bool = False
+    factor: tuple[Fraction, bool] | None = None
     value: tuple[int, ...] = ()
     exchange: tuple[int, ...] = ()
     order: tuple[str, ...] = ()
@@ -167,9 +170,11 @@ def shape(op):
 @lru_cache(maxsize=4096)
 def _shape(program):
     tokens = iter(_ask(program + " shape").split())
-    flags = [next(tokens) == "1" for _ in range(5)]
+    flags = [next(tokens) == "1" for _ in range(4)]
+    tag = next(tokens)
+    factor = None if tag == "_" else (reads._ratio(tokens), tag == "powered")
     i = next(tokens)
-    return Shape(*flags, () if i == "_" else (int(i),), _items(tokens, int),
+    return Shape(*flags, factor, () if i == "_" else (int(i),), _items(tokens, int),
                  _items(tokens, core._unname), _items(tokens, core._unname), _items(tokens, core._unname),
                  _items(tokens, int), _items(tokens, int), next(tokens) == "1", _view(tokens))
 
