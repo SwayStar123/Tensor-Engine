@@ -35,6 +35,7 @@ def proved : List (String × List String) :=
   [("le", scale ["le_true", "le_false"]), ("witness", scale ["violation_none", "violation_some"]),
    ("max", scale ["sval_max", "wf_max"]), ("add", scale ["sval_add", "wf_add"]),
    ("reads.pull", reads "pullAt_sound"), ("reads.pullev", reads "pullEventually_sound"),
+   ("reads.flow", reads "flow_sound"), ("reads.demand", reads "demand_sound"),
    ("reads.join", reads "join_sound"), ("reads.combine", reads "combine_sound"),
    ("reads.seed", reads "seedAt_sound"), ("reads.seedev", reads "seedEventually_sound"),
    ("reads.atleast", reads "atLeastAt_sound"), ("reads.mask", reads "maskLag_sound"),

@@ -501,6 +501,7 @@ formal/TensorEngine/Core/Protocol.lean
 formal/TensorEngine/Core/Rank.lean
 formal/TensorEngine/Core/Reads.lean
 formal/TensorEngine/Core/ReadsApi.lean
+formal/TensorEngine/Core/ReadsDemand.lean
 formal/TensorEngine/Core/Scale.lean
 formal/TensorEngine/Core/ScaleApi.lean
 formal/TensorEngine/Core/ScaleCodec.lean

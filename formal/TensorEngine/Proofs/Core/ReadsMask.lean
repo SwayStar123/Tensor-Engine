@@ -1,5 +1,6 @@
 /- Keymask's score dependence projected onto queries. This is support, not a lower bound on
    the loss gradient: a singleton class, for instance, gives zero cross-entropy derivative. -/
+import TensorEngine.Core.ReadsDemand
 import TensorEngine.Proofs.Core.ReadsCount
 
 namespace TensorEngine.Core.Reads
@@ -151,5 +152,142 @@ theorem maskLag_sound {queries : Span} {keys count width : CExpr} {ratio : Optio
         | expr e => exact Nat.not_lt_of_ge (Nat.lt_of_le_of_lt hl hq) (short_sound h hn)
         | _ => contradiction
   · simp
+
+
+/- A structural witness is not a noncancellation proof. Active means that no opposite value
+   operand is structurally absent; separate also excludes a forced common direction. -/
+deriving instance ReflBEq, LawfulBEq for Life
+deriving instance ReflBEq, LawfulBEq for Zone
+deriving instance ReflBEq, LawfulBEq for Need
+
+private theorem lineage_sound {values : List Life} (h : lineage values ≠ .unknown) :
+    values ≠ [] ∧ ∀ v ∈ values, v ≠ .unknown ∧ (lineage values = .distinct → v = .distinct) := by
+  unfold lineage at *
+  split at h
+  · contradiction
+  · rename_i valid
+    simp at valid
+    refine ⟨valid.1, ?_⟩
+    intro v hv
+    have hu : v ≠ .unknown := by
+      rintro rfl
+      exact valid.2 hv
+    refine ⟨hu, ?_⟩
+    cases v with
+    | unknown => contradiction
+    | live => simp [hv, valid.1, valid.2]
+    | distinct => simp
+
+/-- A contraction checks both operands, never just the side being read. An
+    entry map or a mask can only inherit a certificate or use its position rule. -/
+theorem flow_sound (form : Form) (xs : List Rows) (values : List Life) (caps : Rows)
+    (h : (flow form xs values caps).life ≠ .unknown) :
+    let l := (flow form xs values caps).life
+    let sources := match form with | .scores => xs.map (·.life) | _ => values
+    (form ≠ .scores ∧ ∃ x ∈ xs, x.life = l) ∨
+      (sources ≠ [] ∧ ∀ v ∈ sources, v ≠ .unknown ∧ (l = .distinct → v = .distinct)) := by
+  dsimp only
+  cases form <;> try exact Or.inr (lineage_sound h)
+  all_goals simp only [flow] at h ⊢
+  all_goals try split_ifs at *
+  all_goals try contradiction
+  all_goals try exact Or.inr (lineage_sound h)
+  all_goals
+    cases xs with
+    | nil => exact False.elim (h rfl)
+    | cons x xs => exact Or.inl ⟨by simp, x, List.mem_cons_self, rfl⟩
+
+private theorem common_sound {ds : List Need} (h : commonNeed ds ≠ .unknown) :
+    ds ≠ [] ∧ ∀ d ∈ ds, d = commonNeed ds := by
+  cases ds with
+  | nil => exact False.elim (h rfl)
+  | cons d ds =>
+    simp only [commonNeed] at *
+    split at h
+    · rename_i same
+      simp only [same, ↓reduceIte]
+      simpa using List.all_eq_true.mp same
+    · contradiction
+
+/-- Concretization at one query. The count clauses come from `maskLag_sound` for
+    masks, the operand clauses from the supplied source and position-map contracts. -/
+structure RealizesRow (x : Rows) (q n : Nat) (active separate : Prop) : Prop where
+  one : ∀ l, x.one = some l → (l ≤ q ↔ 1 ≤ n)
+  two : ∀ l, x.two = some l → (l ≤ q ↔ 2 ≤ n)
+  live : x.life ≠ .unknown → active
+  different : x.life = .distinct → separate
+
+def supported (d : Need) (n : Nat) (separate : Prop) : Prop :=
+  match d with
+  | .unknown => False
+  | .compete | .partTwo => 2 ≤ n ∧ separate
+  | _ => 1 ≤ n
+
+private theorem placed {x : Rows} {q n lag : Nat} {a s : Prop} {d : Need}
+    (hx : RealizesRow x q n a s) (h : x.place d = some lag) :
+    d ≠ .unknown ∧ a ∧ (lag ≤ q ↔ supported d n s) := by
+  cases d <;> simp [Rows.place, supported] at h ⊢
+  all_goals first
+    | exact ⟨hx.live h.1, hx.one lag h.2⟩
+    | exact ⟨hx.live (by simp [h.1]), by simp [hx.different h.1, hx.two lag h.2]⟩
+
+/-- At the mask, every admitted query has a whole-row cotangent, a sink/other
+    competitor, or two competing visible slots. Entry maps preserve the incoming
+    requirement; a joint denominator may supply the other slot from a sibling. -/
+def sends (use : Use) (ds : List Need) (n : Nat) (separate other : Prop) : Prop :=
+  match use with
+  | .stop => False
+  | .whole => 1 ≤ n
+  | _ => ds ≠ [] ∧ ∀ d ∈ ds, match use with
+    | .sink => d = .whole ∧ 1 ≤ n
+    | .normalize => d = .whole ∧ 2 ≤ n ∧ separate
+    | .part => 1 ≤ n ∧ (d = .single ∨ d = .compete ∧ (other ∨ 2 ≤ n ∧ separate))
+    | _ => supported d n separate
+
+private theorem sends_of_need {use : Use} {ds : List Need} {x : Rows} {others : List (Option Nat)}
+    {n : Nat} {s o : Prop} (ho : some 0 ∈ others → o)
+    (h : supported (need use (commonNeed ds) x others) n s) : sends use ds n s o := by
+  cases use with
+  | stop => contradiction
+  | whole => exact h
+  | sink | normalize | pass | mask | seed | part =>
+    have hc : commonNeed ds ≠ .unknown := by
+      intro he
+      simp [need, he, supported] at h
+    obtain ⟨hne, ha⟩ := common_sound hc
+    refine ⟨hne, ?_⟩
+    intro d hd
+    rw [ha d hd]
+    all_goals simp only [need] at h
+    all_goals try split_ifs at h
+    all_goals simp_all [supported] <;> omega
+
+def scoreRow (use : Use) (x y : Rows) := match use with | .mask => y | _ => x
+
+def onScore (use : Use) (x y : Rows) : Prop :=
+  match use with
+  | .mask => True
+  | .part => y.zone = .joint
+  | _ => x.zone = .masked
+
+/-- Per-edge lower certificate, conditional on actual visibility and the primitive
+    contracts. The graph walk supplies the readers and the sibling partitions.
+    An unlocated key reaches only a uniform use unless independently read in full. -/
+theorem demand_sound {use : Use} {x y : Rows} {ds : List Need} {others : List (Option Nat)}
+    {key inherited full uniform : Bool} {lag q n : Nat} {a s o : Prop}
+    (h : (demand use x y ds others key inherited full uniform).2.2 = some lag)
+    (edge : onScore use x y)
+    (hx : RealizesRow (scoreRow use x y) q n a s)
+    (ho : some 0 ∈ others → o) (hq : lag ≤ q) :
+    ((key ∨ inherited ∧ ¬full) → uniform) ∧ a ∧ sends use ds n s o := by
+  simp only [demand] at h
+  split at h
+  · contradiction
+  · rename_i valid
+    have he : Rows.place (scoreRow use x y)
+        (need use (commonNeed ds) x others) = some lag := by
+      cases use <;> simp only [onScore] at edge <;> simp_all [project, scoreRow]
+    obtain ⟨_, ha, hs⟩ := placed hx he
+    exact ⟨by simpa using valid, ha, sends_of_need ho (hs.mp hq)⟩
 
 end TensorEngine.Core.Reads
