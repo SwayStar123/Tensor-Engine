@@ -191,9 +191,6 @@ class MatrixUse(Primitive):
         return semantics.quantity(matrix.FAN_IN, op), semantics.quantity(self.propagation_fan_out, op)
 
     # ----- structure -----------------------------------------------------------------------------------------------
-    def carried(self, op):
-        return ()                           # a new coordinate space
-
     def dependence(self, op):
         # a random matrix on its input, its rows independent of it (a moment of its input: `init_parity`)
         return Dependence()

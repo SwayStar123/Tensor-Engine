@@ -11,7 +11,7 @@ from ..uniform_value import ZERO_VALUE
 from ..defn import rules as exponents
 from ..defn import pointwise, term
 from .base import (ConditionalMean, KEPT, MASKED, RELEASED, SHIFTS,
-                   Dependence, Primitive, Sums, every_entry, fixed_alike, loaded_table_stated,
+                   Dependence, Primitive, Sums, every_entry, loaded_table_stated,
                    own_first, passes)
 
 
@@ -59,9 +59,6 @@ class Offset(ConditionalMean, Primitive):
         return graph._op(Offset.kind, (x,), x.dims, name, **attrs)
 
     stated = loaded_table_stated
-    def equivariant_at(self, op, axis):
-        return fixed_alike(op, axis)
-
     def hidden_after(self, op, hidden):
         value = self.recorded(op)
         if every_entry(value, lambda c: c == 0):

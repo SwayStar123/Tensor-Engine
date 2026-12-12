@@ -456,6 +456,7 @@ formal/TensorEngine/Core/Cell.lean
 formal/TensorEngine/Core/Cert.lean
 formal/TensorEngine/Core/CertData.lean
 formal/TensorEngine/Core/Coherence.lean
+formal/TensorEngine/Core/CopyAction.lean
 formal/TensorEngine/Core/Dyadic.lean
 formal/TensorEngine/Core/Elementary.lean
 formal/TensorEngine/Core/Equiv.lean

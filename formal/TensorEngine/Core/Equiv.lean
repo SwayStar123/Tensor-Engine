@@ -12,6 +12,19 @@ structure Detail where
   tag : String := ""
   groups : Nat := 1
   extents : List Nat := []
+  widths : List Nat := []
+  values : Array Rat := #[]
+  sides : List String := []
+  axes : Bool := false
+  deriving Inhabited
+
+/-- Count laws are interned together, including the two counts seen by a pairwise use. -/
+structure Counts where
+  ids : Array Nat
+  growth : Array Bool
+  queries : Nat
+  keys : Nat
+  explicitKey : Bool
   deriving Inhabited
 
 structure Program where
@@ -20,12 +33,24 @@ structure Program where
   y : Dims
   param : Bool
   detail : Array Detail
+  counts : Counts
+  facts : List String
 
 def Program.tag (p : Program) (i : Nat) := (p.detail.getD i {}).tag
 
 def Program.storage (p : Program) := p.t.labels.any (·.sort == .storage)
 
 def Program.count (p : Program) := p.xs.length + p.param.toNat
+
+def Program.grows (p : Program) (l : Nat) := p.counts.growth.getD l false
+
+def Program.feature (p : Program) (l : Nat) := (labelOf p.t l).sort == .feature
+
+def Program.labels (p : Program) (n : Nat) := (node p.t n).labels
+
+def Program.bound (p : Program) (n : Nat) : List Nat :=
+  let x := node p.t n
+  ((x.operands.flatMap p.labels).filter fun l => !x.labels.contains l).eraseDups
 
 def Program.slot (p : Program) (i : Nat) : Option Nat :=
   match node p.t i with

@@ -315,35 +315,12 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
     def exact_quantities(self, op):
         return ("forward", "grad", "delta") if self.keeps_entries(op) else ()
 
-    def held_coordinates(self, op, held):
-        # the executed index map, positions kept: an axis order moves whole axes (`axis_links`); a regroup is row-major
-        # over the features, keeping its end axes of identical dims (`row_major_kept`); a slice is not mapped
-        x, y = op.inputs[0], op.output
-        if op.attrs.get("slice") or not _keeps_positions(op):
-            return None
-        if "order" in op.attrs:
-            order = self._feature_order(op)
-            return tuple(held[p] for p in order) if order is not None else None
-        try:
-            if "physical_shape" in op.attrs:
-                _check_features(x, x.physical_layout)
-                _check_features(y, op.attrs["physical_shape"])
-        except UnlinkedAxes:
-            return None                     # an executed layout the links cannot read: no exact map
-        pairs = row_major_kept(x.dims, y.dims)
-        lead = next((k for k, pair in enumerate(pairs) if pair != (k, k)), len(pairs))
-        tail = len(pairs) - lead
-        return coordinates.regrouped(held, lead, tail, y.dims[lead:len(y.dims) - tail])
-
     def overlap_carry(self, op, i):
         # only the identity map: every entry kept (not a pool or unfold), at its own position and coordinate
         held = coordinates.source(op.inputs[0].name, op.inputs[0].dims)
         identity = (self.keeps_entries(op) and op.output.dims == op.inputs[0].dims
                     and self.held_coordinates(op, held) == held)
         return Carry(Role.SAME) if identity else None
-
-    def coordinate_scale_input(self, op, dims):
-        return 0 if not op.attrs else None
 
     def hidden_after(self, op, hidden):
         # a regrouping or feature slice moves feature entries only: each (query, key) keeps its entries; a position

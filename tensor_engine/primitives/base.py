@@ -880,7 +880,7 @@ class Primitive(TapeLowering):
         the same positions; None: no exact map (the default). Its backward is the map's transpose unless `backward_zero`
         cuts the input's gradient.
         Top: no exact coordinate map; its readers derive none."""
-        return held if self.value_preserving_inputs(op) else None
+        return equiv.coordinates(op, held)
 
     def logits(self, op: Op) -> Tensor | None:
         """The tensor whose scale sets the output's departure from uniform where an average reads it as weights (a
@@ -2735,26 +2735,6 @@ def weight_std(op: Op, ctx) -> float:
 def every_entry(table, test) -> bool:
     """Whether ``test`` holds for every entry of a recorded constant (a number or a nested-list table)."""
     return all(every_entry(entry, test) for entry in table) if isinstance(table, list) else test(table)
-
-
-def fixed_alike(op: Op, axis: str) -> bool:
-    """Whether ``op``'s fixed table is the same in every slice of each dim named ``axis``: none, one value, or a
-    recorded table (not selected at runtime) broadcast against its input's layout from the trailing axes, constant
-    along each such dim. A named or loaded table records no values."""
-    if {"table", "buffer"} & set(op.attrs):
-        return False
-    if "table_value" not in op.attrs:
-        return True
-    import torch
-    table = torch.as_tensor(op.attrs["table_value"], dtype=torch.float64, device="cpu")
-    if table.unique().numel() <= 1:
-        return True
-    layout = op.inputs[0].physical_layout
-    if "table_selection" in op.attrs or layout is None or table.ndim > len(layout):
-        return False
-    along = [k for k, entry in enumerate(layout[len(layout) - table.ndim:])     # a packed axis carries its factors
-             if any(isinstance(d, Dim) and d.name == axis for d in factors(entry))]
-    return all(bool((table == table.narrow(k, 0, 1)).all()) for k in along)
 
 
 def released_zeros_stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:

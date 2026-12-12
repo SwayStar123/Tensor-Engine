@@ -264,16 +264,6 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
             return super().unattained_inputs(op, claim, graph)
         return frozenset({1})
 
-    def copy_flow(self, op, copies, shared):
-        """out_k = sum_j M_jk X_j + c_k b. The streams (axis 0) are identical when the write is and either the mixing
-        is one along its target axis k (every target the same sum of the sources) or the streams are and the mixing's
-        columns sum to one; a feature axis is a copy where the stream and the branch are."""
-        stream, mixing, write, branch = copies
-        keep = {k for k in range(1, len(op.output.dims)) if k in stream and k - 1 in branch}
-        if 0 in write and (1 in mixing or (0 in stream and op.attrs["defect"] is None)):
-            keep.add(0)
-        return frozenset(keep)
-
     def invariance(self, op, out, copies):
         """For identical streams the mixing's column sums are one whatever it is: the output does not depend on it (the
         mixing's gradient <g_k, x_j> is the same for every source j, which the fixed-sum projection removes)."""
@@ -332,9 +322,6 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
         return grads, cen
 
     # ----- structure -----------------------------------------------------------------------------------------------
-    def carried(self, op):
-        return (op.inputs[0], op.inputs[3])     # the stream's and the branch's feature coordinates
-
     def lineage(self, op, ins, sweep):
         # X'_k = sum_j M_jk X_j: every stream reads every other's entries
         return lineage.merged(lineage.spread(read, op.output.dims) for read in ins)

@@ -3,6 +3,7 @@ the operands and scalar literals erased by the read projection."""
 from __future__ import annotations
 
 import math
+from fractions import Fraction
 from functools import lru_cache
 from numbers import Real
 from typing import NamedTuple
@@ -13,7 +14,8 @@ from . import reads, term
 
 def _detail(t):
     if isinstance(t, term.Param):
-        return "param"
+        sides = (side[0] if side is not None else "_" for side in t.slots)
+        return " ".join(["param", str(len(t.slots)), *sides])
     if isinstance(t, term.Fac):
         return "factor"
     if isinstance(t, term.Const) and isinstance(t.value, Real) and not t.value:
@@ -22,17 +24,58 @@ def _detail(t):
         return "zero"
     if isinstance(t, term.Const) and isinstance(t.value, term.Numeric) and not t.value.op.attrs[t.value.attribute]:
         return "numericZero"
+    if isinstance(t, term.Sel):
+        scale, k = term._extent_law(t.executed_k)
+        return f"select {int(scale is not None and not scale.powers)} {int(k or 0)} {int(t.finite)}"
     if isinstance(t, term.Const) and t.labels and isinstance(t.value, (tuple, list)):
-        data, shape = t.value, []
-        while isinstance(data, (tuple, list)) and data:
-            shape.append(len(data))
-            data = data[0]
-        return " ".join(["literal", str(len(shape)), *map(str, shape)])
+        return _literal(t.value, t.labels)
+    if isinstance(t, term.Pred):
+        match t.pred:
+            case ("=", term.Label(), ("table", ids, term.Label(), term.Label())):
+                return _literal(ids, (), tag="lookup")
     if isinstance(t, term.Red):
-        return f"red {t.how} {t.groups}"
+        return f"red {t.how} {t.groups} {int(bool(t.axes))}"
     if isinstance(t, term.Move) and isinstance(t.ix, term.Aff) and t.ix.fill:
         return "infinity" if math.isinf(t.ix.fill) and t.ix.fill < 0 else "fill"
     return "_"
+
+
+def _seq(xs):
+    xs = list(xs)
+    return " ".join([str(len(xs)), *map(str, xs)])
+
+
+def _literal(value, labels, tag="literal"):
+    """Storage extents, logical digits per storage axis and exact row-major entries."""
+    import torch
+    data = torch.as_tensor(value, dtype=torch.float64, device="cpu")
+    if not data.numel() or not data.isfinite().all():
+        return "_"
+    widths = _seq(len(l.packed) or 1 for l in labels)
+    cells = _seq(core._fraction(Fraction(x)) for x in data.flatten().tolist())
+    return f"{tag} {_seq(data.shape)} {widths} {cells}"
+
+
+def _counts(op, labels):
+    ids = {None: 0}
+
+    def intern(scale):
+        return ids.setdefault(scale, len(ids))
+
+    fields = []
+    for lab in labels:
+        law = lab.terms if lab.dim is not None or lab.count is not None else None
+        fields.extend((intern(law), _seq(core._fraction(x) for _, x in law.powers) if law is not None else "0"))
+    pairs = getattr(op, "own_pairs", None)
+    fields.extend((intern(pairs.queries if pairs else None), intern(pairs.keys if pairs else None),
+                   int("position_count" in op.attrs)))
+    return " ".join(map(str, fields))
+
+
+def _certificates():
+    from ..claims import KEY_POSITION_NULL, NORM_SIGN_EQUIVARIANT, SINKHORN_EXECUTED
+    return _seq(core._name(fact) for claim in (KEY_POSITION_NULL, NORM_SIGN_EQUIVARIANT, SINKHORN_EXECUTED)
+                for fact in claim.facts)
 
 
 def _program(op):
@@ -42,8 +85,10 @@ def _program(op):
     memo = scoped_memo("term actions")
     if op not in memo:
         defn = term_for(of(op), op)
-        wire = reads._encode(op, defn, "reads.action", function=_function, visibility=False)
-        memo[op] = " ".join((wire, str(int(op.param is not None)), *map(_detail, term.walk(defn.out))))
+        labels = {}
+        wire = reads._encode(op, defn, "reads.action", function=_function, visibility=False, label_ids=labels)
+        memo[op] = " ".join((wire, str(int(op.param is not None)), *map(_detail, term.walk(defn.out)),
+                             _counts(op, labels), _certificates()))
     return memo[op]
 
 
@@ -106,6 +151,7 @@ class Shape(NamedTuple):
     carried: tuple[int, ...] = ()
     fixed: tuple[int, ...] = ()
     storage: bool = True
+    coordinates: tuple = ()
 
 
 @core.verified(lambda op: Shape())
@@ -120,7 +166,27 @@ def _shape(program):
     i = next(tokens)
     return Shape(*flags, () if i == "_" else (int(i),), _items(tokens, int),
                  _items(tokens, core._unname), _items(tokens, core._unname), _items(tokens, core._unname),
-                 _items(tokens, int), _items(tokens, int), next(tokens) == "1")
+                 _items(tokens, int), _items(tokens, int), next(tokens) == "1", _view(tokens))
+
+
+def _view(tokens):
+    tag = next(tokens)
+    if tag == "order":
+        return tag, _items(tokens, int)
+    if tag == "regroup":
+        return tag, int(next(tokens)), int(next(tokens))
+    return ()
+
+
+def coordinates(op, held):
+    from ..coordinates import regrouped
+    match shape(op).coordinates:
+        case ("order", slots):
+            return tuple(held[k] for k in slots)
+        case ("regroup", first, last):
+            dims = op.output.dims
+            return regrouped(held, first, last, dims[first:len(dims) - last])
+    return None
 
 
 def _pinned(op):
@@ -163,10 +229,16 @@ def copies(op):
     return _items(tokens, item)
 
 
+def _given(op, given, shared):
+    from ..primitives import of
+    axes = given if given is not None else [()] * len(op.inputs)
+    sums = [of(x.producer).fixed_sums(x.producer) if x.producer and any(axes) else () for x in op.inputs]
+    return " ".join([str(int(shared)), *(_seq(sorted(row)) for row in (*axes, *sums))])
+
+
 @core.verified(lambda op, given, shared: frozenset())
 def identical(op, given, shared):
-    fields = [str(n) for axes in given for n in (len(axes), *sorted(axes))]
-    tokens = iter(_ask(" ".join([_program(op), "identical", str(int(shared)), *fields])).split())
+    tokens = iter(_ask(f"{_program(op)} identical {_given(op, given, shared)}").split())
     return frozenset(_items(tokens, int))
 
 
