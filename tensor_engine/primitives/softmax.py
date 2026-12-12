@@ -15,17 +15,14 @@ from ..claims import KEY_POSITION_NULL
 from ..errors import DerivationError, LimitRefusal
 from ..exponents import ONE, Mono, is_mono, mono_max, mono_min
 from ..defn import term
-from ..graph import Dim, Graph, Tensor, exact_count
+from ..graph import Graph, Tensor, exact_count
 from ..lipschitz import OpBound, const, key_count
 from ..overlap import Carry, Role
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Attr, Do, If, Need, Require, claim
-from ..rulelang import semantics
-from ..index_maps import IndexMap, Map, at_least
 from .base import (first_order, NONNEGATIVE, KEPT, KEYS, MASKED, ZERO, Accumulation, Dependence, KeyRestriction, PairCounts,
                    Primitive, UnsupportedFirstStepError, backward_sum, contracted_pairs, count_attrs, emptied_rows,
                    finite_keys, forward_accumulation, key_position_count,
                    gradient_formed, passes, visible_counts, visible_keys, unmasked)
-from .base import ForwardSum
 from ..softmax_moments import KEY, expect, mobius, set_partitions
 from .keymask import Visibility
 
@@ -87,19 +84,6 @@ class Softmax(Primitive):
     def defn(self, op):
         return term.Defn(row_weights(op), lambda xs, w, ctx: softmax(xs[0], _mask(op)))
 
-    def index_map(self, op):
-        extent = _declared_key_extent(op)
-        keys = exact_count(extent)
-        plain = op.attrs["plain_rows"]
-        if keys == 1 and op.attrs["nonempty_rows"]:
-            return IndexMap((Map(detached=True),), rows=1)    # every row is the same constant 1
-        # Along growth rays from the base, a nonshrinking count Dim never falls below its declared base.
-        nonshrinking = isinstance(extent, Dim) and (extent.base_size or 0) >= 2 and ONE.le(extent.size)
-        many = nonshrinking or (keys >= 2 if keys is not None else extent is not None and at_least(extent, 2))
-        causal = _mask(op) == "causal"
-        support = None if plain and many else (2, TWO_VISIBLE_KEYS)
-        return IndexMap((Map(keys="prefix" if causal else "all", lag=int(causal), key_support=support),), None)
-
     builders = ("softmax",)
 
     @staticmethod
@@ -156,9 +140,6 @@ class Softmax(Primitive):
 
     def sum_rule(self, op, d):
         return softmax_sums(op, d, gradient_formed(op, d, 0))
-
-    def forward_sums(self, op):
-        return softmax_forward(semantics.quantity(VISIBLE, op))
 
     def carried(self, op):
         return ()                           # weights over positions, not the scores' coordinates
@@ -283,12 +264,6 @@ def score_backward(sc, scores, rows: ScoreRows | None):
     return backward
 
 
-
-def softmax_forward(keys: Mono, axes: tuple[tuple, ...] | None = None) -> tuple[ForwardSum, ...]:
-    """A softmax's normaliser over its ``keys`` entries: convex weights, so bounded (`ForwardSum.bounded`)."""
-    return (ForwardSum("denominator", keys, True, axes),)
-
-
 def softmax_sums(op, d, backward: bool) -> tuple[Accumulation, ...]:
     """A softmax's normaliser, a sum of positive exponentials over its declared entries (aligned), and, when its
     backward runs, sum_k p_k g_k over them (`backward_sum`)."""
@@ -309,7 +284,8 @@ def _declared_key_extent(op):
     producer = scores.producer
     if extent is None and producer is not None and of(producer).contracts_pairs:
         extent = key_position_count(producer)
-    return extent
+    fixed = exact_count(extent)
+    return extent if fixed is None else fixed
 
 
 def plain_rows(scores: Tensor) -> bool:

@@ -30,14 +30,13 @@ from ..defn import term
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Require, Var, claim
-from ..rulelang import semantics
 from ..index_maps import IndexMap, Map, position_wise
 from .base import (first_order, ANY, FEATURES, NONNEGATIVE, POSITION, SCALE, Dependence, Primitive,
                    attr_axes, coupled_examples, gradient_formed, own_first, passes, unmasked)
 from ..constants import correlation_midpoint
 from ..softmax_mehler import BACKWARD, FORWARD, MehlerSeries
 from ..softmax_moments import KEY, expect
-from .softmax import mean_sum_p2, softmax_forward, softmax_sums
+from .softmax import mean_sum_p2, softmax_sums
 
 OVER = Var("over_size")
 PAIR_DEGREES = (4, 8, 12, 16)       # Mehler truncation degrees tried, in order (`pair_correlation`)
@@ -89,7 +88,6 @@ class FeatureSoftmax(Primitive):
         return term.Defn(out, execute)
 
     builders = ("feature_softmax", "group_softmax")
-
 
     def index_map(self, op):
         # a group softmax normalises over the groups of a position axis, on the position axis or another
@@ -157,12 +155,6 @@ class FeatureSoftmax(Primitive):
 
     def sum_rule(self, op, d):
         return softmax_sums(op, d, gradient_formed(op, d, 0))
-
-    def forward_sums(self, op):
-        axes = None if "groups" in op.attrs else (("attr", "over", 0),)
-        logits = None if "groups" in op.attrs else op.inputs[0]
-        denominator, = softmax_forward(semantics.quantity(OVER, op), axes)
-        return (replace(denominator, fixed_sums_of=logits),)
 
     rule_set = rulelang.RuleSet(
         "feature_softmax",

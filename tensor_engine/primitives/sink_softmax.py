@@ -36,13 +36,11 @@ from ..graph import DENSE, Graph, Tensor
 from ..lipschitz import OpBound, const, key_count
 from ..rulelang import (BOUNDED_CHANGE, DX, G, ONE_, UPDATE, Cat, Do, Regime, Require, Sum, Term, broadcast_pick, claim,
                         present)
-from ..rulelang import semantics
 from . import softmax
-from ..index_maps import IndexMap, Map
 from .base import (first_order, MASKED, NONNEGATIVE, ZERO, ConvexRead, Dependence, KeyRestriction, PairCounts, Primitive,
                    UnsupportedFirstStepError, emptied_rows, gradient_formed, per_entry_support, visible_counts,
                    visible_keys, weight_gradient, use_positions)
-from .softmax import MASKS, Mask, RowLaw, readable, row_visibility, softmax_forward, softmax_pairs, softmax_sums
+from .softmax import MASKS, Mask, RowLaw, readable, row_visibility, softmax_pairs, softmax_sums
 from .attend import mean_cosine
 
 
@@ -66,15 +64,10 @@ class SinkSoftmax(Primitive):
 
         return term.Defn(softmax.row_weights(op, sink), execute)
 
-    def index_map(self, op):
-        # over the keys of each query, those at or before it under a causal mask
-        return IndexMap((Map(keys="prefix" if op.attrs["mask"] == "causal" else "all"),), None)
-
     assumes = (SPREAD_ATTENTION,)
     normalises = (softmax.VISIBLE, (0,))       # the sink logit, its parameter, is one more trained logit
 
     builders = ("sink_softmax",)
-
 
     @staticmethod
     def sink_softmax(graph: Graph, x: Tensor, name: str, sink: str | None = None, mask: Mask = "none",
@@ -126,9 +119,6 @@ class SinkSoftmax(Primitive):
                 terms.append(grads[0] + relative)
             centered[0][axis] = mono_max(terms) if terms else None
         return grads, centered
-
-    def forward_sums(self, op):
-        return softmax_forward(semantics.quantity(softmax.VISIBLE, op))
 
     def sum_rule(self, op, d):
         """A softmax's (`softmax_sums`, the sink one more positive term) and the sink logit's weight gradient over its
