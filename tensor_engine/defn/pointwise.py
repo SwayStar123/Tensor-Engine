@@ -157,7 +157,7 @@ def broadcast_layout(defn, layouts):
     return tuple(result)
 
 
-def parameter_labels(x, dims, channel_axis=None):
+def parameter_labels(x, dims, channel_axis=None, *, name):
     """Match logical occurrences to the axes the executor will broadcast against, not just to equal sizes."""
     features = term.features(x.dims)
     labels = _labels(x, channel_axis)
@@ -167,18 +167,18 @@ def parameter_labels(x, dims, channel_axis=None):
             before = labels[:channel_axis] if channel_axis >= 0 else labels[channel_axis:]
             if term.UNPLACED not in before and channel.sort == term.FEATURE and channel.dim == dims[0]:
                 return (channel,)
-        raise DerivationError(f"{x.name}: channel axis {channel_axis} does not bind the parameter's feature")
+        raise DerivationError(f"{name}: channel axis {channel_axis} does not bind the parameter's feature")
     # Gain inserts singleton axes among the logical features; bias and lerp only allow a suffix.
-    axes = parameter_axes(x.dims, dims, x.name)
+    axes = parameter_axes(x.dims, dims, name)
     start = len(labels) - len(features)
     if any(start + k < 0 or labels[start + k] != features[k] for k in axes):
-        raise DerivationError(f"{x.name}: parameter broadcast would not read the declared feature axes "
+        raise DerivationError(f"{name}: parameter broadcast would not read the declared feature axes "
                               "in the executed layout")
     return tuple(features[k] for k in axes)
 
 
 def weight(op) -> term.Param:
-    labels = parameter_labels(op.inputs[0], op.param.out_dims, op.attrs.get("channel_axis"))
+    labels = parameter_labels(op.inputs[0], op.param.out_dims, op.attrs.get("channel_axis"), name=op.param.name)
     return term.Param(labels, tuple(("out_dims", j) for j in range(len(labels))))
 
 

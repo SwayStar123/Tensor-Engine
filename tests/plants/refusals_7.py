@@ -792,7 +792,7 @@ SCALE_PLANTS = {
     "tensor_engine.defn.limit:_scale": guards(_scale_limit, (False,), [(True,)], LimitRefusal),
     "tensor_engine.defn.limit:fluctuation": guards(
         _fluctuation, (False,), [(True,), (None,)], LimitRefusal),
-    "tensor_engine.primitives.scale:Scale.predict": guards(
+    "tensor_engine.defn.values:_scale": guards(
         lambda table: SCALE.predict(_scale_op(table), [(1.0, 1.0)], SimpleNamespace(factor=lambda op: 2.0)), (False,),
         [(True,)], FirstStepRefused),
 }

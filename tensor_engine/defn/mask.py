@@ -1,20 +1,41 @@
 """Inverted Bernoulli draws: signal passes, fresh noise enters the channel of the draw's shared axes."""
 import functools
-from collections.abc import Callable
+import math
 from dataclasses import dataclass
 
 from .. import rules
 from ..assumptions import Stated
+from ..exponents import ONE
+from ..graph import Op
 from ..rulelang import K, NOTHING, And, Cat, Do, Flag, If, Or, Require, Str, StrIn, claim, present, str_eq
 
 
 @dataclass(frozen=True)
 class Inverted:
-    rate: Callable | float = 0.
+    """An inverted draw at a given rate or with its noise ratio scaled by a fused multiplier."""
+    rate: float = 0.
     attention_layout: bool = False
+    ratio: Op | None = None
+
+    def _scaled(self, factor):
+        r = math.sqrt(self.rate / (1 - self.rate)) * factor
+        return r * r / (1 + r * r)
+
+    @property
+    def fixed_rate(self):
+        if self.ratio is None:
+            return self.rate
+        if self.ratio.factor == ONE and "base_factor" not in self.ratio.attrs:
+            return self._scaled(1.)
+        return None
+
+    def probability(self, ctx):
+        if not ctx.training:
+            return 0.
+        return self.rate if self.ratio is None else self._scaled(ctx.factor(self.ratio))
 
     def __call__(self, ctx, like):
-        p = (self.rate(ctx) if callable(self.rate) else self.rate) if ctx.training else 0.0
+        p = self.probability(ctx)
         if not p:
             return like.fill_(1)
         if self.attention_layout and like.ndim >= 4:

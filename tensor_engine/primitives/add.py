@@ -5,7 +5,7 @@ from __future__ import annotations
 from ..graph import Graph, Tensor
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import BaseValue, Dependence, InitRows, Primitive, Sums, mix, own_sum
+from .base import BaseValue, Dependence, InitRows, Primitive, own_sum
 
 
 def _expression(a, b):
@@ -21,8 +21,6 @@ class Add(BaseValue, InitRows, Primitive):
     def defn(self, op):
         out = _expression(*pointwise.inputs(op))
         return term.Defn(out, lambda xs, w, ctx: xs[0] + xs[1])
-
-    sums = Sums.NONE  # two operands: an O(1) sum, not an accumulation
 
     @staticmethod
     def add(graph: Graph, a: Tensor, b: Tensor, name: str | None = None) -> Tensor:
@@ -43,6 +41,3 @@ class Add(BaseValue, InitRows, Primitive):
 
     def scalar_function(self, op):
         return ()
-
-    def predict(self, op, xs, ctx):
-        return mix(xs[0], xs[1])

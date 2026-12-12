@@ -7992,15 +7992,18 @@ class _Builder:
                                                            reads=(read,) * len(self.records)))
         if any(v and a.role == "pos" for a, v in variation):
             return Value(self.g.add(x.tensor, self.param_tensor(n, p, p_node, x).tensor, n.name), x.axes)
-        dims = tuple(a.dim for a, v in variation if v and a.role == "feat")
-        if not dims or self.feat_dims(x.axes)[len(self.feat_dims(x.axes)) - len(dims):] != dims:
+        feature_axes = tuple(i for i, axis in enumerate(x.axes) if axis.role == "feat")
+        varied = tuple(i for i, (a, v) in enumerate(variation, len(x.axes) - len(variation)) if v and a.role == "feat")
+        if not varied or feature_axes[-len(varied):] != varied:
             raise FrontendError(f"{n.name}: parameter {p.param} added as a bias must vary along trailing features")
         self.record_param(p.param, self.params[0][p.param])
         if self.dropped(p.param):
             return x                                    # identically zero: adds nothing
-        feature_axes = tuple(i for i, axis in enumerate(x.axes) if axis.role == "feat")
+        dims = tuple(x.axes[i].dim for i in varied)
+        channel = self.executed_axes(n, x)[varied[0]] if x.physical_axes is not None and len(varied) == 1 else None
         output = self.g.bias(x.tensor, self.use_name(p.param, n.name), dims, zero_init=self.is_zero(p.param),
-                             param_name=p.param, uses=self.parameter_uses(n.name, feature_axis=feature_axes))
+                             param_name=p.param, uses=self.parameter_uses(n.name, feature_axis=feature_axes),
+                             channel_axis=channel)
         return replace(x, tensor=self.parameter_use(output, p))
 
     def gathered_lookup(self, n, ids_node, name: str, padding_idx, max_norm, scale_grad_by_freq) -> Value:

@@ -1,15 +1,17 @@
 import re
-from types import SimpleNamespace
 
 import pytest
 
+from tensor_engine import Graph, Mono
 from tensor_engine.errors import DerivationError, LimitRefusal
 from tensor_engine.primitives.scale import Scale
 
 
 # Regression guard for the explicit rejection; not a feature test.
 def test_fixed_table_statistics_reject_on_the_statistics_paths():
-    op = SimpleNamespace(attrs={"table_value": [1.0, 2.0]}, output=SimpleNamespace(name="table scale"))
+    g = Graph()
+    op = g.scale(g.input("x", g.dim("d", base_size=2), encoding="dense"), Mono(), "table scale").producer
+    op.attrs["table_value"] = [1.0, 2.0]
     primitive = Scale()
     message = "scale table scale: fixed table statistics are not implemented"
 

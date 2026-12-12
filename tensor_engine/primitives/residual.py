@@ -11,17 +11,16 @@ import weakref
 from typing import Annotated
 
 from .. import affine_lineage, coordinates, measurable, provenance, rules
-from ..assumptions import NORMALIZED_STREAM_TRANSPORT, Coherence, Stated
+from ..assumptions import NORMALIZED_STREAM_TRANSPORT, Stated
 from ..checks import Record
 from ..errors import UnsupportedMeasurementError
 from ..exponents import ONE, Mono, mono_max, ray_label
 from ..graph import Graph, Tensor
 from ..defn import fold, rules as exponents
 from ..defn import pointwise, term
-from .base import (AT_LEAST, EXACT, Accumulation,
-                   BaseValue, Dependence, FloorRows, InitRows, KeepsStreamMoment, OwnGains,
-                   Primitive, backward_sum, centred_write, constant_start, derived_factor, key_axis, mix, stream_depth_sums, undeclared, use_positions, weight_gradient)
-from .base import forward_accumulation
+from .base import (AT_LEAST, EXACT, Accumulation, BaseValue, Dependence, FloorRows, InitRows, KeepsStreamMoment,
+                   OwnGains, Primitive, centred_write, constant_start, derived_factor, key_axis, stream_depth_sums,
+                   undeclared)
 
 
 _KEY_AXES: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()   # by residual output: its operands' `key_axis`
@@ -149,13 +148,17 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
         x / (c max(x, b)) times its size (the carried gradient alike, under `NORMALIZED_STREAM_TRANSPORT`); its
         renormalisation sums squares over the features (aligned), its backward the radial projection
         (`backward_sum`), and the step's weight gradient its uses."""
+        from ..defn import accumulate
+        from .base import backward_sums, gradient_formed
+        forward, backward = accumulate.sites(self, op, d, self.defn(op), gradient_formed)
+        _, stream = forward[0]
         if not _normalized(op):
-            return stream_depth_sums(op, d, op.inputs[1].name)
+            return stream_depth_sums(op, d, stream, op.inputs[1].name)
         if reason := _write_correlation_failure(op, d):
             why, ray = reason
             where = f" on ray {ray}" if ray else ""
             undeclared(self.kind, f"{UNCORRELATED_WRITES.name}{where}: {why}")
-        depth, size = op.attrs["depth"], op.output.size
+        depth = stream.length
         x, branch = (d.trained(t.name) for t in op.inputs)
         inverse = -(derived_factor(op, d) + d.scales[op.param.name].trained)       # 1 / c
         forgets = inverse * 2
@@ -165,14 +168,13 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
             undeclared(self.kind, f"a normalised stream with interpolation weight {-inverse} over {depth} blocks, "
                                   f"its writes {gain} times smaller than it: no sum of comparable terms")
         stated = (UNCORRELATED_WRITES, NORMALIZED_STREAM_TRANSPORT)
-        sums = (Accumulation("depth", memory, gain, stated, forward=True),     # its memory: at most the depth declared
-                forward_accumulation(op, "mean square", rules.aligned_gain(size, Coherence.ALIGNED)))
+        sums = [Accumulation(stream.what, memory, gain, stated, forward=True)]
+        for t, site in forward[1:]:
+            aligned = rules.aligned_gain(site.length, accumulate.coherence(t))
+            sums.append(Accumulation(site.what, site.length, aligned, (), forward=True))
         if d.grad.get(op.output.name) is not None:
-            sums += (Accumulation("depth gradient", memory, gain, stated, forward=False),
-                     backward_sum("radial gradient", size, d))
-        if op.param.trainable:
-            sums += (weight_gradient(op, d, use_positions(op, d.graph)),)
-        return sums
+            sums.append(Accumulation(f"{stream.what} gradient", memory, gain, stated, forward=False))
+        return (*sums, *backward_sums(op, d, backward))
 
     @staticmethod
     def residual(graph: Graph, stream: Tensor, branch: Tensor, name: str, scale: Mono | None = None,
@@ -240,11 +242,6 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     def own_gains(self, op):
         return OwnGains(lambda xs, y, a: (a.one, a.mul(a.factor(op), a.blocks(op))),
                         "a normalised residual renormalises its sum" if _normalized(op) else None)
-
-    # ----- structural zeros: s + f b, or Norm(s + a (b - s)) -------------------------------------------------------
-    def predict(self, op, xs, ctx):
-        out = mix(xs[0], (ctx.factor(op) * xs[1][0], xs[1][1]))
-        return (1.0, out[1]) if _normalized(op) else out
 
     def init(self, op, shape, scale, ctx):
         """A normalised residual's step (nGPT's alpha, its only parameter). Its base value is a convention for the

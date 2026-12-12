@@ -5,14 +5,14 @@ import math
 from typing import Literal, get_args
 
 from ..assumptions import Stated
-from ..errors import DerivationError, FirstStepRefused, UnsupportedMeasurementError
+from ..errors import DerivationError, UnsupportedMeasurementError
 from ..exponents import ONE, is_mono
 from ..graph import count_value
 from ..defn import rules as exponents, term
 from ..defn.movement import physical_labels
 from .base import (Dependence, Primitive, own_first)
 from ..rulelang import Attr, Need
-from .feature_reduce import per_count, reduction_sum
+from .feature_reduce import per_count
 from .offset import runtime_leaf
 
 SIZE = Need(Attr("size"), "attrs[size]")       # the reduced positions
@@ -80,9 +80,6 @@ class PositionReduce(Primitive):
                          reduced_dims=reduced, size=size, operation=operation, factor=factor,
                          untracked_position_count=size, **extra)
 
-    def sum_rule(self, op, d):
-        return (reduction_sum(op, d, self.assumes),)
-
     # over the reduced positions; entries that may share a mean (`init_parity`) make a law-of-large-numbers sum
     rule_set, assumes = exponents.declare(kind, exponents.reduced(term.POSITION))
 
@@ -114,9 +111,6 @@ class PositionReduce(Primitive):
             if how == "mean":
                 out = term.co("mul", out, term.Const((), term.CountRatio(attrs["size"])))
         return term.Defn(term.co("mul", out, term.Fac()), lambda xs, w, ctx: _reduce(op, xs[0], ctx))
-
-    def predict(self, op, xs, ctx):
-        raise FirstStepRefused(f"{op.output.name}: position reduction moments require position covariance statistics")
 
 
 def _reduce(op, x, ctx):

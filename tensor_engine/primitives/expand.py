@@ -10,24 +10,13 @@ from __future__ import annotations
 from ..defn import index_rules, rules as exponents, term
 from .. import lineage
 from ..graph import Dim, Graph, Tensor
-from .base import MOVES_COORDINATES, Accumulation, BaseValue, Dependence, Primitive, backward_coherence, own_first
+from .base import MOVES_COORDINATES, BaseValue, Dependence, Primitive, own_first
 from .dependence import Gather
 
 
 class Expand(BaseValue, Gather, Primitive):
     kind = "expand"
     builders = ("expand",)
-
-    def sum_rule(self, op, d):
-        """The gradient's sum over the copies, as the backward rule reads it."""
-        g = d.grad.get(op.output.name)
-        if g is None:
-            return ()
-        x = op.inputs[0]
-        copies = op.output.size - x.size        # exponents: the output's size over the input's
-        summed, = self.backward(op, [d.trained(x.name)], g, None, None, d.assumptions)
-        _, stated = backward_coherence(d)
-        return (Accumulation("copies gradient", copies, summed - g, stated, forward=False),)
 
     @staticmethod
     def expand(graph: Graph, x: Tensor, dims: tuple[Dim, ...], name: str, *, new: tuple[int, ...]) -> Tensor:
@@ -88,9 +77,6 @@ class Expand(BaseValue, Gather, Primitive):
                 out = term.move((*left, source, copy, *right[1:]), copies, out)
                 out = term.move((*left, axis, *right[1:]), term.Radix((source, copy), (axis,)), out)
         return term.Defn(out, execute)
-
-    def predict(self, op, xs, ctx):
-        return xs[0]
 
 
 def placed_sources(n_in: int, n_out: int, new: tuple[int, ...]) -> list:

@@ -17,7 +17,7 @@ from ..graph import DENSE, Graph, Tensor
 from ..objectives import CROSS_ENTROPY
 from ..defn import fold, rules as exponents
 from ..defn import pointwise, term
-from .base import (Dependence, OwnGains, Primitive, Sums)
+from .base import (Dependence, OwnGains, Primitive)
 
 TRANSPORT = Stated(
     "stream map transport",
@@ -52,8 +52,6 @@ class StreamMap(Primitive):
         out = _expression(stream, value, op.attrs["depth"])
         return term.Defn(out, lambda xs, w, ctx: xs[1])
 
-    sums = Sums.NONE  # executes no sum: at init it adds nothing
-
     @staticmethod
     def stream_map(graph: Graph, stream: Tensor, value: Tensor, name: str) -> Tensor:
         """Continue ``stream`` at ``value``, a function of it computed in every block (``x = norm(x + f(x))``)."""
@@ -73,10 +71,6 @@ class StreamMap(Primitive):
 
     def own_gains(self, op):
         return OwnGains(lambda xs, y, a: (None, a.one))
-
-    def predict(self, op, xs, ctx):
-        return xs[1]
-
 
     def conformance_case(self):
         from ..validate import SMALL_SIZES, ConformanceCase, powered_seeds

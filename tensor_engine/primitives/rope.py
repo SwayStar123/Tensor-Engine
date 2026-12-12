@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import math
 
-import numpy as np
 
 from ..defn import term
 from .. import lineage, rulelang
@@ -11,7 +10,7 @@ from ..errors import DerivationError
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..rulelang import DX, G, X, claim, present
-from .base import Dependence, Primitive, Sums, own_first
+from .base import Dependence, Primitive, own_first
 
 
 ROPE_BASE = 10000.0       # RoPE's conventional frequency base
@@ -28,8 +27,6 @@ class Rope(Primitive):
     kind = "rope"
     assumes = ()
     builders = ("rope",)
-
-    sums = Sums.NONE  # rotates pairs: two-term sums
 
     @staticmethod
     def rope(graph: Graph, x: Tensor, name: str, over: Dim, inverse: bool = False,
@@ -149,22 +146,6 @@ class Rope(Primitive):
         out = term.co("sub" if attrs.get("inverse") else "add",
                       term.co("mul", x, term.co("cos", angle)), term.co("mul", other, signed))
         return term.Defn(out, execute)
-
-    def predict(self, op, xs, ctx):
-        # a copy two positions share (ids' collisions, a shared mean) keeps each plane's energy and turns by the planes'
-        # angle difference, so rho (a mean over position pairs) is carried times the mean cosine over pairs and planes,
-        # each plane weighted by its energy: equal, as the pass's (rms, rho) gives every feature one mean square.
-        # Exact for a rho equal across pairs; one varying with the lag (causal attention's) is read at its mean
-        rms, rho = xs[0]
-        T = ctx.seq_len
-        if T == 1 or rho == 0:
-            return rms, rho
-        from .. import torch_ops
-        frequencies = _frequencies(op, ctx)
-        angles = torch_ops.rope_angles(T, ctx.size(op.attrs["over"]), op.attrs.get("base", ROPE_BASE),
-                                       op.attrs.get("position_scale", 1), frequencies=frequencies).numpy()
-        turns = np.exp(1j * angles)
-        return rms, rho * float(((np.abs(turns.sum(0)) ** 2 - T) / (T * (T - 1))).mean())
 
     def limit(self, op, model, xs, layer, name):
         frequencies = _frequencies(op, model.context(op))

@@ -33,13 +33,11 @@ import math
 
 
 from .. import provenance, rules
-from ..assumptions import SPREAD_POOLING, TRAINED_GAIN_READING, Coherence
+from ..assumptions import SPREAD_POOLING, TRAINED_GAIN_READING
 from ..graph import DENSE, Dim, Graph, Tensor, as_dims
 from ..rulelang import Term, Var, claim, semantics
 from ..defn import rules as exponents, term, weighted
-from .base import (Accumulation, BaseValue, Dependence, Primitive, backward_coherence, sign_symmetric_draw,
-                   weight_gradient, weight_std, use_positions)
-from .base import forward_accumulation
+from .base import Accumulation, BaseValue, Dependence, Primitive, sign_symmetric_draw, use_positions
 
 
 SIZE = Var("block_size")        # how the entries pooled per output grow (2r with overlap: the same exponent)
@@ -130,25 +128,30 @@ class Pool(BaseValue, Primitive):
         spread weight times a value, their gain the forward and change rules': a trained reading once the values,
         logits or bias change) and, backward, the softmax's sum_j p_j (g v)_j (`backward_coherence`); a positional
         bias's gradient: slot j's over the batch x T / r blocks, 1 / r of the logits' uses."""
-        size, (values, logits), out = semantics.quantity(SIZE, op), op.inputs, op.output.name
-        weight = semantics.quantity(WEIGHT, op)
+        from ..defn import accumulate
+        from .base import backward_sums, gradient_formed
+        defn = self.defn(op)
+        forward, backward = accumulate.sites(self, op, d, defn, gradient_formed)
         changes = [d.delta.get(t.name) for t in op.inputs] + [None if op.param is None else d.params[op.param.name].mu]
         trained = (TRAINED_GAIN_READING,) if any(c is not None for c in changes) else ()
-        sums = (forward_accumulation(op, "denominator", rules.aligned_gain(size, Coherence.ALIGNED)),
-                forward_accumulation(op, "pooled values", d.trained(out) - weight - d.trained(values.name),
-                                     (SPREAD_POOLING,) + trained))
-        if d.grad.get(out) is not None and d.grad.get(logits.name) is not None:
-            how, stated = backward_coherence(d)
-            sums += (Accumulation("weighted gradient", size, rules.aligned_gain(size, how), stated, forward=False),)
-        if op.param is not None and op.param.trainable:
-            # share 1 / r, overlap or not: slot j's entry reads slot j of every block, each in one output (its half)
-            sums += (weight_gradient(op, d, use_positions(op, d.graph), -size),)
-        return sums
+        sums = []
+        for t, site in forward:
+            law = accumulate.coherence(t)
+            if law is not None:
+                gain = rules.aligned_gain(site.length, law)
+                assumes = ()
+            else:
+                gain = d.trained(op.output.name) - semantics.quantity(WEIGHT, op) - d.trained(op.inputs[0].name)
+                assumes = (SPREAD_POOLING,) + trained
+            sums.append(Accumulation(site.what, site.length, gain, assumes, forward=True))
+        # One bias entry contributes to one slot of each block, including with overlap.
+        size = next(t.ix.tap.terms for t in term.walk(defn.out) if isinstance(t, term.Move)
+                    and isinstance(t.ix, term.Aff) and t.ix.tap is not None and t.ix.tap.sort == term.ENTRIES)
+        return (*sums, *backward_sums(op, d, backward, share=-size))
 
     # ----- theory ----------------------------------------------------------------------------------------------------
     rule_set, assumes = exponents.declare(kind, exponents.summary(weighted.pool, 2))
     claims = rule_set.claims()
-
 
     def dependence(self, op):
         # claims.CONVEX_MEAN_PLUS_NOISE: the logits' weights fixed given the values (and, over a fixed block, the input
@@ -182,16 +185,6 @@ class Pool(BaseValue, Primitive):
         weights = term.softmax(z, slot)
         out = term.red("sum", (slot,), term.co("mul", weights, v), "pooled values")
         return term.Defn(out, lambda xs, w, ctx: pool(*xs, ctx.size(block), w, overlap))
-
-    def predict(self, op, xs, ctx):
-        from .softmax import mean_sum_p2
-        (x, rho), (z_rms, _) = xs
-        n = ctx.size(op.attrs["block"]) * (2 if op.attrs["overlap"] else 1)
-        bias = 0.0 if op.param is None else weight_std(op, ctx)
-        # a random bias differs between the slots an output pools (with overlap the two blocks read its two channel halves)
-        # and is independent of the logits: i.i.d. logits of the summed power; E|out|^2 = x^2 ((1 - rho) E[sum w^2] + rho)
-        share = (1 - rho) * mean_sum_p2(n, math.hypot(z_rms, bias)) + rho
-        return x * math.sqrt(share), (rho / share if share > 0 else 0.0)
 
     def conformance_case(self):
         from ..validate import SMALL_SIZES, ConformanceCase, Deviation

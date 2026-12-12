@@ -3,13 +3,12 @@ from __future__ import annotations
 
 import math
 
-from ..errors import FirstStepRefused
 from ..assumptions import MULTIPLIER_SCALE_BOUNDS, Decided, Decision
 from ..exponents import Mono
 from ..graph import Graph, Tensor
 from ..defn import rules as exponents
 from ..defn import pointwise, term
-from .base import (BaseValue, Dependence, InitRows, OwnGains, Primitive, RowMultiple, Sums, every_entry)
+from .base import (BaseValue, Dependence, InitRows, OwnGains, Primitive, RowMultiple, every_entry)
 from .offset import _constant, fixed_table
 
 
@@ -65,8 +64,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
 
         return term.Defn(out, execute)
 
-    sums = Sums.NONE  # a multiplier
-
     @staticmethod
     def scale(graph: Graph, x: Tensor, factor: Mono | None = None, name: str | None = None,
               free_axes: tuple[str, ...] | None = None, base_factor: float | None = None) -> Tensor:
@@ -98,11 +95,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
 
     def scalar_function(self, op):
         return None if "buffer" in op.attrs or "table_value" in op.attrs else ()
-
-    def predict(self, op, xs, ctx):
-        if "table_value" in op.attrs:
-            raise FirstStepRefused(f"scale {op.output.name}: fixed table statistics are not implemented")
-        return xs[0][0] * ctx.factor(op), xs[0][1]
 
 
 def _table(op, like, ctx, whole=False):

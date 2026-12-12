@@ -599,7 +599,7 @@ DROPOUT = {
     "tensor_engine.defn.step_pointwise:draw": guards(_dropout_first_step, (), [("example",),
                                                                                             ("coordinate", True)],
                                                                   FirstStepRefused),
-    "tensor_engine.primitives.dropout:Dropout.predict": guards(_dropout_predict, (False,), [(True,)],
+    "tensor_engine.defn.values:_draw": guards(_dropout_predict, (False,), [(True,)],
                                                                FirstStepRefused),
     "tensor_engine.defn.limit:_draw": guards(_dropout_limit, (0, "coordinate"), [
         (-1, "example"), (Fraction(-1, 4), "coordinate")], LimitRefusal),
@@ -652,6 +652,13 @@ def _reduce_predict(ambiguous: bool):
     return PRIMITIVES["feature_reduce"].predict(y.producer, [(1., 0.)], ctx)
 
 
+def _position_predict():
+    g = Graph()
+    x = g.input("x", g.dim("d"), encoding="dense")
+    op = g.position_reduce(x, "mean").producer
+    return PRIMITIVES["position_reduce"].predict(op, [(1., 0.)], context())
+
+
 def _offset_op(**attrs):
     g = Graph()
     op = g.offset(g.input("x", g.dim("d"), encoding="dense"), "shifted", **({"value": 1.0} if not attrs else
@@ -689,9 +696,11 @@ def _offset_limit(value):
 
 
 OFFSETS = {
+    "tensor_engine.defn.values:moments": Plant(
+        _position_predict, lambda: _reduce_predict(False), raises=FirstStepRefused),
     "tensor_engine.primitives.feature_reduce:FeatureReduce.axis_links": guards(
         _reduce_links, (False,), [(True,)], UnlinkedAxes),
-    "tensor_engine.primitives.feature_reduce:FeatureReduce.predict": guards(
+    "tensor_engine.defn.values:_clt": guards(
         _reduce_predict, (False,), [(True,)], FirstStepRefused),
     "tensor_engine.primitives.feature_reduce:FeatureReduce.feature_reduce": guards(_feature_reduce, (), [
         (fault,) for fault in ("operation", "none", "over", "layout", "rank", "twice", "selects", "out")]),

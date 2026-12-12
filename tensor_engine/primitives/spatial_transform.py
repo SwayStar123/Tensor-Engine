@@ -5,13 +5,13 @@ from ..objectives import CROSS_ENTROPY
 from ..defn import movement, term
 from ..defn.layout import source_layout
 from .. import lineage, rulelang
-from ..errors import FirstStepRefused, UnsupportedMeasurementError
+from ..errors import UnsupportedMeasurementError
 from ..exponents import ONE
 from ..graph import DENSE, Dim, count_value
 from ..physical_layout import factors
 from ..rulelang import DX, G, ONE_, Cat, Flag, If, Input, NOTHING
 from ..index_maps import IndexMap, Map, lead_axes, position_wise, unknown
-from .base import MOVES_COORDINATES, Dependence, Primitive, Sums, own_first
+from .base import MOVES_COORDINATES, Dependence, Primitive, own_first
 from .dependence import Gather
 from .offset import runtime_leaf
 
@@ -70,8 +70,6 @@ class SpatialTransform(Gather, Primitive):
     kind = "spatial_transform"
     assumes = ()
     builders = ("spatial_transform",)
-
-    sums = Sums.NONE  # padding, resizing, a roll: its backward adds a fixed window of copies, not a scaling axis
 
     @staticmethod
     def spatial_transform(graph, x, name, transform, input_shape=None, input_sizes=None):
@@ -166,9 +164,6 @@ class SpatialTransform(Gather, Primitive):
         else:
             raise ValueError(f"{op.output.name}: unknown spatial transform {transform[0]!r}")
         return term.Defn(out, execute)
-
-    def predict(self, op, xs, ctx):
-        raise FirstStepRefused(f"{op.output.name}: spatial-transform moment statistics are not implemented")
 
     def conformance_case(self):
         from ..validate import SMALL_SIZES, ConformanceCase

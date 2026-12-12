@@ -42,7 +42,7 @@ from ..defn import row_rules, rules as exponents, term
 from ..graph import DENSE, Dim, Graph, Op, Tensor
 from ..objectives import CROSS_ENTROPY, Objective
 from ..overlap import Role, contracted, gram, positions, producer, through
-from .base import (MASKED, Dependence, PairCounts, Primitive, Sums, contracted_pairs,
+from .base import (MASKED, Dependence, PairCounts, Primitive, contracted_pairs,
                    own_first, visible_counts)
 from ..errors import DerivationError
 
@@ -115,8 +115,6 @@ class Keymask(Primitive):
         return term.Defn(out, execute)
 
     builders = ("keymask",)
-
-    sums = Sums.NONE  # masks scores
 
     @staticmethod
     def keymask(graph: Graph, scores: Tensor, name: str, mode: Mode, keys: Mono | None = None,
@@ -201,19 +199,6 @@ class Keymask(Primitive):
         return own_first("it replaces the masked entries")
 
     # ----- execution -------------------------------------------------------------------------------------------------
-    def predict(self, op, xs, ctx):
-        # the visible scores keep their moments; the restriction is noted for the softmax / attend downstream
-        count = op.attrs["count"]
-        block = op.attrs["block"]
-        from .softmax import noted_visibility       # cycle: softmax imports this module
-        # through ops keeping masked entries (a positive scale): the restrictions the selector and scores carry
-        ctx.notes[op.output] = Visibility(op.attrs["mode"],
-                                          count=ctx.size(count) if isinstance(count, Dim) else (count or 0),
-                                          block=ctx.size(block) if block is not None else 1,
-                                          within=noted_visibility(op.inputs[1], ctx) if len(op.inputs) > 1 else None,
-                                          extent=noted_visibility(op.inputs[0], ctx))
-        return xs[0]
-
 
     def conformance_case(self):
         from ..validate import SMALL_SIZES, ConformanceCase

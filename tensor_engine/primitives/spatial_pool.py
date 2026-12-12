@@ -4,10 +4,10 @@ import math
 
 from ..defn import movement, term
 from .. import rulelang
-from ..errors import DerivationError, FirstStepRefused, LimitRefusal
+from ..errors import DerivationError, LimitRefusal
 from ..physical_layout import factors
 from ..index_maps import IndexMap, Map
-from .base import Dependence, Primitive, Sums
+from .base import Dependence, Primitive
 from .position_reduce import fixed_reduction_dims, reduction_shape
 
 
@@ -184,8 +184,6 @@ class SpatialPool(Primitive):
     def local_along(self, op, dim, index):
         return dim in op.inputs[0].dims     # a channel's entries pool into that channel, over a fixed window
 
-    sums = Sums.NONE  # a max, or an average over a fixed window of fixed spatial dims: no scaling axis
-
     @staticmethod
     def spatial_pool(graph, x, name, config, input_shape=None, input_sizes=None):
         input_shape = reduction_shape(x, name, input_shape)
@@ -222,9 +220,6 @@ class SpatialPool(Primitive):
         else:
             out = _fixed(out, config, maximum)
         return term.Defn(out, execute)
-
-    def predict(self, op, xs, ctx):
-        raise FirstStepRefused(f"{op.output.name}: spatial pooling moment statistics are not implemented")
 
     def conformance_case(self):
         from ..validate import SMALL_SIZES, ConformanceCase

@@ -9,17 +9,17 @@ from typing import Literal, get_args
 
 import numpy as np
 
-from .. import rules, softmax_moments
-from ..assumptions import Coherence, Stated
+from .. import softmax_moments
+from ..assumptions import Stated
 from ..errors import DerivationError
-from ..exponents import ONE, Mono, is_mono, mono_min
+from ..exponents import Mono, is_mono, mono_min
 from ..defn import rules as exponents, term
 from ..graph import Graph, Tensor, exact_count
 from ..overlap import Carry, Role
 from ..rulelang import Attr, Need
-from .base import (KEPT, MASKED, ZERO, Accumulation, Dependence, PairCounts,
-                   Primitive, UnsupportedFirstStepError, backward_sum, contracted_pairs, count_attrs, forward_accumulation, key_position_count,
-                   gradient_formed, visible_counts, visible_keys)
+from .base import (KEPT, MASKED, ZERO, Dependence, PairCounts,
+                   Primitive, UnsupportedFirstStepError, contracted_pairs, count_attrs, key_position_count,
+                   visible_counts, visible_keys)
 from ..softmax_moments import KEY, expect, mobius, set_partitions
 from .keymask import Visibility
 
@@ -102,21 +102,12 @@ class Softmax(Primitive):
     rule_set, assumes = exponents.declare(kind, exponents.probabilities(term.KEY))
     claims = rule_set.claims() + ("KEY_POSITION_NULL",)       # its invariance reads the shift facts
 
-    def sum_rule(self, op, d):
-        return softmax_sums(op, d, gradient_formed(op, d, 0))
-
     def dependence(self, op):
         return Dependence()     # scores' rows read as independent: covered by its stated assumption
 
     def logits(self, op):
         return op.inputs[0]
 
-
-    def predict(self, op, xs, ctx):
-        # the score RMS and the visibility (the key restriction its input's producer noted, else its mask), for the attend
-        # that reads these probabilities
-        ctx.notes[op.output] = (xs[0][0], row_visibility(op, ctx))
-        return float("nan"), 0.0            # probabilities: not a unit-scale tensor
 
 
 def row_weights(op, sink=None):
@@ -133,13 +124,6 @@ def row_weights(op, sink=None):
 def _mask(op) -> str:
     return op.attrs["mask"]
 
-
-def softmax_sums(op, d, backward: bool) -> tuple[Accumulation, ...]:
-    """A softmax's normaliser, a sum of positive exponentials over its declared entries (aligned), and, when its
-    backward runs, sum_k p_k g_k over them (`backward_sum`)."""
-    keys = forward_accumulation(op, "denominator", ONE).length
-    sums = (forward_accumulation(op, "denominator", rules.aligned_gain(keys, Coherence.ALIGNED)),)
-    return sums + ((backward_sum("weighted gradient", keys, d),) if backward else ())
 
 
 def _declared_key_extent(op):
@@ -198,7 +182,7 @@ def row_visibility(op, ctx) -> Visibility:
 
 
 def noted_visibility(t: Tensor, ctx) -> Visibility | None:
-    """The key visibility noted (`Keymask.predict`, `Concat.predict`) where ``t``'s masked logits come from, through
+    """The key visibility noted where ``t``'s masked logits come from, through
     ops that keep them (`Primitive.hidden_after`); None for plain rows, where none was noted, or where the restriction
     is underived."""
     from . import of

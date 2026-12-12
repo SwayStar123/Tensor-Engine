@@ -2,18 +2,17 @@
 from __future__ import annotations
 
 from collections import Counter
-import math
 from typing import Literal, get_args
 
-from ..assumptions import TRAINED_GAIN_READING, Stated
-from ..errors import FirstStepRefused, UnlinkedAxes
+from ..assumptions import Stated
+from ..errors import UnlinkedAxes
 from ..exponents import ONE
 from ..graph import DENSE, Dim, Graph, Tensor, as_dims, total_size
 from ..defn import rules as exponents, term
 from ..objectives import CROSS_ENTROPY
 from ..rulelang import Var
-from .base import Accumulation, Dependence, Primitive, derived_factor, feature_sum_axis
-from .base import PhysicalSumAxis, forward_accumulation
+from .base import Dependence, Primitive, feature_sum_axis
+from .base import PhysicalSumAxis
 
 
 ALIGNED_CHANGES = Stated(
@@ -28,13 +27,6 @@ INIT_MEAN_READING = Stated(
     "attaining it requires the coordinate mean's RMS to remain comparable to an entry's RMS, which neither a shared "
     "source nor the absence of an odd sign parity proves (a shared b times an independent zero-mean V sums as a CLT)")
 
-
-def reduction_sum(op, d, assumes: tuple[Stated, ...]) -> Accumulation:
-    """A linear reduction's declared sum (its gradient is broadcast: no backward sum), the gain read off the derived
-    scales, resting on the op's readings ``assumes`` and, once its input changes, a trained reading."""
-    x, y = op.inputs[0].name, op.output.name
-    trained = (TRAINED_GAIN_READING,) if d.delta.get(x) is not None else ()
-    return forward_accumulation(op, "reduction", d.trained(y) - derived_factor(op, d) - d.trained(x), assumes + trained)
 
 
 SIZE = Var("over_size")
@@ -112,9 +104,6 @@ class FeatureReduce(Primitive):
         return graph._op(FeatureReduce.kind, (x,), out, name, over=over, factor=factor,
                          operation=operation, reduce_axes=ordered, keepdim=keepdim)
 
-    def sum_rule(self, op, d):
-        return (reduction_sum(op, d, self.assumes),)
-
     def dependence(self, op):
         slots = self._layout_slots(op)
         return Dependence(along=tuple((0, s[2]) for a in op.attrs["reduce_axes"] if isinstance(s := slots.get(a), tuple)))
@@ -144,15 +133,6 @@ class FeatureReduce(Primitive):
         if scale is not None:
             y = term.co("mul", y, term.Const((), scale))
         return term.Defn(y, execute)
-
-    def predict(self, op, xs, ctx):
-        # a CLT sum of n entries (a coherent one is `unpredicted`)
-        over = op.attrs["over"]
-        if len(self.dependence(op).along) != len(over):
-            raise FirstStepRefused(f"{op.output.name}: feature reduction has no logical slots for its CLT sum")
-        n = ctx.numel(over)
-        return xs[0][0] * math.sqrt(n) * ctx.factor(op) * per_count(op, total_size(over).value(ctx.ratios), n), xs[0][1]
-
 
     def conformance_case(self):
         from ..validate import ConformanceCase, Deviation

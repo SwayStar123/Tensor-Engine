@@ -17,7 +17,7 @@ from .. import constants
 from ..assumptions import Stated
 from ..init_law import InitLaw
 from ..exponents import ONE
-from ..primitives.base import finite_keys, fresh_use, mapped_parameter, unknown_value, weight_std
+from ..primitives.base import finite_keys, fresh_use, init_value, unknown_value, weight_std
 from . import contractions, term as t
 
 ENERGY_AT_MEAN = Stated(
@@ -201,16 +201,14 @@ def statistic(y) -> Radial | None:
 def _gain(g, op, ctx):
     if isinstance(g, t.Const):
         return g.resolve(ctx)
-    value = ctx.init_scale(op)
-    if value is not None:
-        value *= ctx.multiplier(op)
-    if "parameter_map" in op.attrs:
-        value, _ = mapped_parameter(op.attrs["parameter_map"], value)
-    return 0.0 if value is None else value
+    return init_value(op, ctx)
 
 
 def _normalised(r, op, x, ctx):
-    from ..primitives.norm import reduction_count
+    from ..errors import DerivationError
+    from ..primitives.norm import not_feature_statistics, reduction_count
+    if not r.summed and (why := not_feature_statistics(op)):
+        raise DerivationError(why)
     n, eps = reduction_count(op, ctx), r.eps(ctx)
     ms = r.energy(x.rms ** 2, n)
     total = n * ms if r.summed else ms
@@ -395,19 +393,17 @@ def _ein(y, op, read, ctx):
 
 
 def evaluate(out, op, xs, ctx) -> Law:
-    from . import selection, scan, structure
+    from . import selection, scan, structure, values
     from .rec import moments
 
     def transfer(y, read):
         if isinstance(y, t.Input):
             x = xs[y.index]
+            if y is out:
+                return opaque(x.moments)
             if any(l.sort == t.KEY for l in y.labels) and not any(l.sort == t.POSITION for l in y.labels):
                 return replace(x, gram={t.KEY: x.gram[t.POSITION]})
             return x
-        if isinstance(y, t.Move) and isinstance(y.ix, (t.Radix, t.Aff)) and len(y.args) == 1:
-            return opaque(read(y.args[0]).moments)
-        if isinstance(y, t.Ein):
-            return _ein(y, op, read, ctx)
         if isinstance(y, t.Co):
             if r := radial(y):
                 return _normalised(r, op, read(r.source), ctx)
@@ -418,8 +414,14 @@ def evaluate(out, op, xs, ctx) -> Law:
                 return Law(rms, gram, image=Image(y.fn, x))
             if (parts := selection.parts(y)) and selection.matches(None, parts):
                 return _selected(parts, op, read, ctx)
-            if y.fn == "mul" and isinstance(y.args[1], t.Fac):
-                return read(y.args[0]).scaled(ctx.factor(op))
+        if y is out and (result := values.moments(out, op, xs, read, ctx)) is not None:
+            return opaque(result)
+        if isinstance(y, t.Move) and isinstance(y.ix, (t.Radix, t.Aff, t.Gat, t.Drop, t.Bc, t.Mod)):
+            return opaque(read(y.args[0]).moments)
+        if isinstance(y, t.Ein):
+            return _ein(y, op, read, ctx)
+        if isinstance(y, t.Co) and y.fn == "mul" and isinstance(y.args[1], t.Fac):
+            return read(y.args[0]).scaled(ctx.factor(op))
         if isinstance(y, t.Rec) and (transition := scan.rank_one(y)):
             return opaque(moments(y, transition, op, [x.moments for x in xs], ctx))
         raise NotImplementedError(f"{op.output.name}: no moment law for {type(y).__name__}")
@@ -428,7 +430,11 @@ def evaluate(out, op, xs, ctx) -> Law:
 
 def predict(out, op, xs, ctx):
     state = getattr(ctx, "moments", None)
-    inputs = [state[x] for x in op.inputs] if state is not None else list(map(opaque, xs))
+    # A caller may supply different marginal moments to two ports sharing a source.
+    inputs = []
+    for i, pair in enumerate(xs or ()):
+        prior = state.get(op.inputs[i]) if state is not None else None
+        inputs.append(prior if prior and prior.moments == pair else opaque(pair))
     law = evaluate(out, op, inputs, ctx)
     if state is not None:
         state[op.output] = law

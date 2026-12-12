@@ -8,7 +8,7 @@ from ..errors import FirstStepRefused, UnsupportedMeasurementError
 from ..graph import Dim, Graph, Tensor, count_value
 from ..defn import rules as exponents
 from ..defn import pointwise, term
-from .base import ConditionalMean, Dependence, Primitive, Sums, own_first
+from .base import ConditionalMean, Dependence, Primitive, own_first
 
 
 def _expression(x, c):
@@ -31,8 +31,6 @@ class Offset(ConditionalMean, Primitive):
             c = term.Const((), lambda ctx: _constant(op, ctx=ctx))    # one scalar, still required to execute
         out = _expression(x, c)
         return term.Defn(out, lambda xs, w, ctx: xs[0] + _constant(op, xs[0], ctx))
-
-    sums = Sums.NONE  # adds a fixed table elementwise
 
     @staticmethod
     def offset(graph: Graph, x: Tensor, name: str, value: float | None = None, table: str | None = None,
@@ -70,12 +68,6 @@ class Offset(ConditionalMean, Primitive):
     def own_gains(self, op):
         return own_first()                  # a fixed table added
 
-
-    def predict(self, op, xs, ctx):
-        """x + c with x of mean zero: the second moment adds c^2, and the constant is shared by every position."""
-        (rms, rho), c = xs[0], _constant(op)
-        power = rms * rms + c * c
-        return math.sqrt(power), (rho * rms * rms + c * c) / power
 
 
 def fixed_table(op, x):

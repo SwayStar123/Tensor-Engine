@@ -18,7 +18,7 @@ from ..lipschitz import UNIT_BOUND, Bound, const, feature_axes, trailing
 from ..overlap import Carry, Role
 from ..physical_layout import expanded
 from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
-from .base import (MOVES_COORDINATES, BaseValue, Dependence, InitRows, Primitive, Sums, laid_out_pairwise, own_first)
+from .base import (MOVES_COORDINATES, BaseValue, Dependence, InitRows, Primitive, laid_out_pairwise, own_first)
 from .dependence import Gather
 
 OUTPUT_SIZE, INPUT_SIZE = Var("output_size"), Var("input_size")
@@ -203,8 +203,6 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
         return reads.axis_links(op, term.Defn(value, None))
 
     builders = ("reshape", "slice")
-
-    sums = Sums.NONE  # regroups entries
 
     def index_map(self, op):
         if _unspecified(op):
@@ -391,9 +389,6 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
 
         out = _reshape(op)
         return term.Defn(out, execute)
-
-    def predict(self, op, xs, ctx):
-        return xs[0]
 
 
 def _feature_axis(x, axis: int) -> int | None:

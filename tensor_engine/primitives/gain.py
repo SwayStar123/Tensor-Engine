@@ -4,8 +4,7 @@ from __future__ import annotations
 from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import (BaseValue, Dependence, OwnGains, Primitive, constant_start, init_value, use_positions,
-                   weight_gradient)
+from .base import BaseValue, Dependence, OwnGains, Primitive, constant_start
 
 
 def aligned(op, w):
@@ -52,25 +51,17 @@ class Gain(BaseValue, Primitive):
         """Multiply by a learned parameter broadcast over x (e.g. a per-head temperature); ``dims``
         are the dims of x the parameter varies along (any subset, possibly empty for a scalar).
         ``channel_axis`` places a vector on an explicit physical axis instead of broadcasting from the right."""
-        pointwise.parameter_labels(x, dims, channel_axis)
+        pointwise.parameter_labels(x, dims, channel_axis, name=param_name or name)
         attrs = {} if channel_axis is None else {"channel_axis": channel_axis}
         p = graph._param(param_name or name, dims, shared=param_name is not None)
         return graph._op(Gain.kind, (x,), x.dims, name, param=p,
                          uses=graph._parameter_uses(x, dims, name=name), **attrs)
-
-    def sum_rule(self, op, d):
-        """The weight gradient over its uses (`weight_gradient`), P_eff the graph's positions."""
-        return (weight_gradient(op, d, use_positions(op, d.graph)),) if op.param.trainable else ()
 
     def dependence(self, op):
         return Dependence()     # its input times a parameter independent of it at init
 
     def own_gains(self, op):
         return OwnGains(lambda xs, y, a: (a.param(op),))
-
-    # ----- structural zeros: x * w ---------------------------------------------------------------------------------
-    def predict(self, op, xs, ctx):
-        return xs[0][0] * abs(init_value(op, ctx)), xs[0][1]
 
     def init(self, op, shape, scale, ctx):
         return constant_start(op, shape, scale, ctx)

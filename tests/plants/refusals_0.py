@@ -58,12 +58,6 @@ from tests.test_forward_check import Side
 from tests.test_min_width import dense_mlp, model_of
 from tests.test_tp_limit import dense_tanh_mlp
 
-NOT_CHECKS = {
-    "tensor_engine.primitives.unfold:Unfold.predict": "unplantable clean case: an unconditional refusal (no unfold "
-                                                      "moment rule), every call raises",
-}
-
-
 def _op(graph: Graph, name: str):
     return graph.tensors[name].producer
 

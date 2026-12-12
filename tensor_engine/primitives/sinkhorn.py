@@ -95,7 +95,8 @@ class Sinkhorn(Primitive):
     # backward, each normalisation sums g x over a row or column; from the second-to-last back the cotangent tends to
     # one the diagonal scalings annihilate: those sums tend to zero, cancelling beyond independent terms,
     # by a per-sweep factor no rule derives (not `BOUNDED_PARTIAL_SUMS`)
-    sums = "its backward normalisation sums (no gain from structure)"
+    def sums(self, op):
+        return "its backward normalisation sums (no gain from structure)"
 
     def forward_sums(self, op):
         # its rows' and columns' normalisations: every entry in (0, 1], its last step normalising the columns (bounded)
@@ -256,9 +257,6 @@ class Sinkhorn(Primitive):
             from .. import torch_ops
             return torch_ops.sinkhorn(xs[0], iters, ctx.numeric(op, "eps"))
         return term.Defn(x, execute)
-
-    def predict(self, op, xs, ctx):
-        return 1.0 / ctx.size(op.attrs["rows"]), 1.0
 
     # ----- the torch frontend --------------------------------------------------------------------------------------
     numeric_args = {"eps": (2, "eps", 1e-6)}
