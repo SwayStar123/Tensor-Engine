@@ -2339,10 +2339,12 @@ formal/TensorEngine/Proofs/RankFree/SpikeWitness.lean
 formal/TensorEngine/Proofs/RankFree/ThresholdRegular.lean
 formal/TensorEngine/Proofs/RankFree/ThresholdReplay.lean
 formal/TensorEngine/Proofs/RankFree/ThresholdSeed.lean
+formal/TensorEngine/Proofs/RankFree/ThresholdSource.lean
 formal/TensorEngine/Proofs/RankFree/ThresholdTails.lean
 formal/TensorEngine/Proofs/RankFree/ThresholdWitness.lean
 formal/TensorEngine/Proofs/RankFree/Transfer.lean
 formal/TensorEngine/Proofs/RankFree/TransferDefs.lean
+formal/TensorEngine/Proofs/RankFree/UnreadPivotWitness.lean
 formal/TensorEngine/Proofs/RankFree/Witness.lean
 formal/TensorEngine/Proofs/RankFree/WitnessRegularity.lean
 formal/TensorEngine/Proofs/Rates.lean

@@ -37,6 +37,8 @@ LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.NoRank.Rewrite",
 AXIOM_IMPORTS = (
     "TensorEngine.Proofs.RankFree.CodedWitness",
     "TensorEngine.Proofs.RankFree.PivotWitness",
+    "TensorEngine.Proofs.RankFree.ThresholdSource",
+    "TensorEngine.Proofs.RankFree.UnreadPivotWitness",
     "TensorEngine.Proofs.RankFree.Witness",
 )
 LEAN_OPENS = ("MeasureTheory", "Filter", "Topology")
@@ -53,6 +55,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Programs.RankFree.all_degree_reduction_instance",
     "Programs.RankFree.mixed_growth_rate_instance",
     "Programs.RankFree.single_pivot_instance",
+    "Programs.RankFree.single_pivot_unread_instance",
     "Programs.RankFree.mixed_term_instance",
     "Programs.RankFree.local_joint_pl_degree_one_instance",
     "Programs.RankFree.ofGenX_rows",
@@ -64,6 +67,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "Programs.RankFree.extra_bounded_test_fails",
     "Programs.RankFree.diagonal_witness",
     "Programs.RankFree.threshold_witness",
+    "Programs.RankFree.threshold_source_witness",
     "Programs.RankFree.coded_witness",
 )
 
