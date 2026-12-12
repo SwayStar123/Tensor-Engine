@@ -176,7 +176,8 @@ def label : Parser Label := do
     let plain ← bit
     let nonempty ← bit
     let many ← bit
-    return {sort, base, scale, extent, plain, nonempty, many}
+    let cap ← optInt
+    return {sort, base, scale, extent, plain, nonempty, many, cap := cap.map Int.toNat}
   pure {sort, base, scale, extent}
 
 def movement : Parser Movement := do
@@ -218,11 +219,15 @@ def node : Parser Node := do
       if op == "1" then return .pred ls (.le (← nat) (← nat))
       if op == "band" then return .pred ls (.band (← nat) (← nat) (← nat) (← nat) (← size))
       if op == "coord" then return .pred ls (.coord (← nat))
-      pure (.pred ls .other)
+      if op == "0" then return .pred ls .other
+      throw "unknown predicate"
   | "table" => do
       let ls ← nats
       let rows ← optInt
-      .table ls (rows.map Int.toNat) <$> repeatP (do repeatP int (← nat)) (← nat)
+      let cell := do
+        let q ← rat
+        pure (if q == 0 then (0 : Int) else if q > -1/16384 && q < 1/16384 then -1 else 1)
+      .table ls (rows.map Int.toNat) <$> repeatP (do repeatP cell (← nat)) (← nat)
   | "stop" => do let ls ← nats; .stop ls <$> nat
   | "draw" => .draw <$> nats
   | "opaque" => do let ls ← nats; .opaque ls <$> nats
@@ -294,6 +299,7 @@ def op : Parser String := do
       let xs ← repeatP dims (← nat)
       let t := (⟨labels.toArray, nodes.toArray, root, masks⟩ : Term)
       let y ← dims
+      unless wellFormed t xs y do throw "malformed term DAG"
       if tag == "reads.norms" then
         return showList (fun (n, i) => toString n ++ " " ++ (i.map toString).getD "_") (normalizers t)
       let (rs, rows) := readings t xs y

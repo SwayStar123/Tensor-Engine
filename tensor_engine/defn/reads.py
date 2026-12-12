@@ -10,7 +10,7 @@ from fractions import Fraction
 
 from .. import core
 from ..errors import DerivationError
-from ..graph import Dim, Op
+from ..graph import Dim, Op, exact_count
 from ..index_maps import IndexMap, Map, ask, unknown
 from . import term
 
@@ -68,7 +68,8 @@ def _encode(op: Op, defn: term.Defn, query="reads.term") -> str:
         if isinstance(e, tuple) and len(e) == 3:
             fn, a, b = e
             if fn == "round" and a in labels:
-                q = Fraction(b)
+                n = a.dim.extent if a.dim is not None else None
+                q = Fraction(round(n * b), n) if n else Fraction(b)
                 return f"r {labels[a]} {q.numerator} {q.denominator}"
             if fn in ("add", "mul", "floordiv"):
                 symbol = {"add": "+", "mul": "*", "floordiv": "/"}[fn]
@@ -107,7 +108,8 @@ def _encode(op: Op, defn: term.Defn, query="reads.term") -> str:
         data = t.value
         matrix = []
         if isinstance(data, (tuple, list)) and data and isinstance(data[0], (tuple, list)) and len(t.labels) == 2:
-            matrix = [" ".join([str(len(row)), *(str(int(bool(x))) for x in row)]) for row in data]
+            if all(isinstance(x, (int, float, Fraction)) and math.isfinite(x) for row in data for x in row):
+                matrix = [" ".join([str(len(row)), *(core._fraction(Fraction(x)) for x in row)]) for row in data]
         if isinstance(t, term.Const) and not callable(data) and t.labels:
             from ..primitives.offset import table_rows
             if "table_value" in op.attrs:
@@ -180,7 +182,7 @@ def _encode(op: Op, defn: term.Defn, query="reads.term") -> str:
     def label(lab):
         base = lab.dim.base_size or 0 if lab.dim is not None else 0
         scale = 0 if lab.dim is None else 1 if not lab.dim.size.powers else scales.setdefault(lab.dim.size, len(scales) + 2)
-        extent = lab.extent
+        extent = lab.dim if lab.extent == "infer" and lab.dim is not None else lab.extent
         if isinstance(extent, Dim) and extent.extent is not None:
             extent = extent.extent
         if lab.sort == term.KEY and lab in bands:
@@ -189,7 +191,7 @@ def _encode(op: Op, defn: term.Defn, query="reads.term") -> str:
             if len(sources) == 1 and own_unmasked_pairs(op.inputs[sources[0].index]):
                 q = next((l for l in sources[0].labels if l.sort == term.POSITION), None)
                 if q is not None:
-                    return f"pair {base} {scale} {size(q)} 1 1 0"
+                    return f"pair {base} {scale} {size(q)} 1 1 0 _"
         attrs = op.attrs
         if lab.sort == term.KEY and "plain_rows" in attrs:
             from ..exponents import ONE
@@ -198,8 +200,11 @@ def _encode(op: Op, defn: term.Defn, query="reads.term") -> str:
                 many = (extent.base_size or 0) >= 2 and ONE.le(extent.size)
             else:
                 many = extent not in (None, "infer") and not isinstance(extent, term.Label) and at_least(extent, 2)
+            from ..primitives.base import loss_key_count
+            cap = None if attrs["plain_rows"] else exact_count(loss_key_count(op.inputs[0])[0])
             facts = (attrs["plain_rows"], attrs["nonempty_rows"], many)
-            return f"pair {base} {scale} {size(extent)} " + " ".join(str(int(v)) for v in facts)
+            return " ".join([f"pair {base} {scale} {size(extent)}", *(str(int(v)) for v in facts),
+                             "_" if cap is None else str(cap)])
         return f"{SORTS[lab.sort]} {base} {scale} {size(extent)}"
 
     masks = []

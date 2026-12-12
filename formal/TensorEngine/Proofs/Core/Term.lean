@@ -134,7 +134,7 @@ theorem reach_spec {t : Term} {hits : List Hit} {i : Nat} {r : Reach} (hr : reac
     subst hr
     refine ⟨h, hs, hm, rfl, rfl, fun hz => ?_, fun hf x hx hx' => ?_⟩
     · obtain ⟨x, hx, hr⟩ := List.any_eq_true.1 hz
-      exact ⟨x, hx, Bool.and_eq_true_iff.1 hr⟩
+      exact ⟨x, hx, Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 hr).1⟩
     · simpa using List.any_eq_false.1 hf x ((hm x).2 ⟨hx, hx'⟩)
 
 /-- Every path's reading of each label is below the joined one. -/
@@ -523,7 +523,7 @@ theorem merge_witness {t : Term} {b : Build} {o : Coord} {h : Hit} {hs : List Hi
   intro hr x hx
   obtain ⟨a, ha, he⟩ := List.any_eq_true.1 hr
   obtain ⟨hm, eq⟩ := hw a ha
-  obtain ⟨hz, hc⟩ := Bool.and_eq_true_iff.1 he
+  obtain ⟨hz, hc⟩ := Bool.and_eq_true_iff.1 (Bool.and_eq_true_iff.1 he).1
   change Depends _ h.node _ _ _
   rw [← eq]
   exact hm hz x (box_same hc hx)
