@@ -678,9 +678,7 @@ class Linear(BaseValue, InitRows, MatrixUse):
                                                       for j in range(len(labels))))
         read, other = (sides["out_dims"], sides["in_dims"]) if transpose else (sides["in_dims"], sides["out_dims"])
         if kernel is not None:          # (batch, channels, *space): each position's window of the kernel's taps
-            patches = term.Window((term.B, *read[:-1], term.P, read[-1]),
-                                  term.Input((term.B, *read[:-1], term.P), 0), read[-1], lambda ctx: spatial(op, ctx),
-                                  covers(op))
+            patches = term.patches(term.Input((term.B, *read[:-1], term.P), 0), read[-1], op.attrs.get("spatial"))
             y = term.ein((term.B, *other, term.P), patches, w, name="forward",
                          grads=("input gradient", "weight gradient"))
             return term.Defn(term.co("mul", y, term.Fac()),
