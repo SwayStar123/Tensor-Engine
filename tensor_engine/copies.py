@@ -8,7 +8,7 @@ from dataclasses import dataclass, replace
 
 from . import core, provenance, rules
 from .assumptions import EXACT_COPIES, Propagation, Stated
-from .exponents import Mono, message, mono_max
+from .exponents import Mono, mono_max
 from .errors import DerivationError
 from .graph import Graph, Op, Tensor
 from .primitives import differs_at_init, of
@@ -546,21 +546,18 @@ def total(parts: tuple):
 
 def deviations(graph: Graph, flow: Flow, fwd: dict, change: dict, scales: dict, updates: dict, ctx,
                sweeps: int | None = None) -> dict:
-    """Every flow tensor's deviation parts (`deviation_pass`), iterated to their fixed point (a stream's deviation feeds
-    its own blocks) within ``sweeps`` (default `solve.MAX_STREAM_ITERATIONS`); one that does not settle unsettles
-    ``ctx``."""
-    from .solve import MAX_STREAM_ITERATIONS
-    sweeps = MAX_STREAM_ITERATIONS if sweeps is None else sweeps
-    parts: dict[Tensor, tuple] = {}
-    for _ in range(sweeps):
-        previous = parts
-        parts = deviation_pass(graph, flow, fwd, change, scales, updates, ctx, previous)
-        if parts == previous:
-            return parts
-    with message():
-        ctx.unsettle(f"copy deviations along {flow.axis} did not reach a fixed point within {sweeps} sweeps; last "
-                     f"state: {parts}")
-    return parts
+    """Solve both deviation parts, including the init-only reading. Only update outputs feed back."""
+    from .solve import _feedback, _feedback_context
+    updates_in_flow = [r for rs in stream_updates(graph).values() for r in rs if r.name in flow.tensors]
+
+    def sweep(state, checking):
+        target = _feedback_context(ctx, checking)
+        previous = {t: (pair[0], pair[1]) for t, pair in state.items()}
+        parts = deviation_pass(graph, flow, fwd, change, scales, updates, target, previous)
+        feedback = {r: dict(enumerate(parts[r])) for r in updates_in_flow}
+        return target, parts, feedback
+
+    return _feedback(sweep, {}, f"copy deviations along {flow.axis}", sweeps)[1]
 
 
 def deviation_pass(graph: Graph, flow: Flow, fwd: dict, change: dict, scales: dict, updates: dict, ctx,
