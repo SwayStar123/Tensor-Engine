@@ -1,7 +1,6 @@
-import TensorEngine.Proofs.BorelFeedback.LiftedInputH1
-import TensorEngine.Proofs.BorelFeedback.HybridCenter
 import TensorEngine.Proofs.BorelFeedback.EnvelopeAlgebra
-import TensorEngine.Proofs.Programs.Measurable.ParamError
+import TensorEngine.Proofs.BorelFeedback.HybridCenter
+import TensorEngine.Proofs.BorelFeedback.LiftedInputH1
 
 open Filter Finset MeasureTheory
 open scoped Topology Matrix

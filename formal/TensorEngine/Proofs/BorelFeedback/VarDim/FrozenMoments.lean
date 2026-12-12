@@ -1,6 +1,5 @@
 import TensorEngine.Proofs.BorelFeedback.ReducedRowGeometry
 import TensorEngine.Proofs.BorelFeedback.VarDim.PrefixTransport
-import TensorEngine.Proofs.Programs.Measurable.ACZero
 
 open Set Filter Finset MeasureTheory ProbabilityTheory
 open scoped ENNReal Topology Classical

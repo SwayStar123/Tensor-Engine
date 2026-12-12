@@ -1,6 +1,5 @@
-import TensorEngine.Proofs.BorelFeedback.ModeGeometry
-import TensorEngine.Proofs.BorelFeedback.ScalarInstructions
 import TensorEngine.Proofs.BorelFeedback.FirstColumn
+import TensorEngine.Proofs.BorelFeedback.ModeGeometry
 
 open Finset Filter MeasureTheory ProbabilityTheory
 open scoped Topology ENNReal

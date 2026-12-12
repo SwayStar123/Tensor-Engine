@@ -1,5 +1,6 @@
+import TensorEngine.Proofs.BorelFeedback.VarDim.ConstantBoxRigidity
 import TensorEngine.Proofs.BorelFeedback.VarDim.DirectedRates
-import TensorEngine.Proofs.BorelFeedback.VarDim.RankBox
+import TensorEngine.Proofs.BorelFeedback.VarDim.RankGeometry
 
 open Set Filter Finset MeasureTheory
 open scoped ENNReal Topology

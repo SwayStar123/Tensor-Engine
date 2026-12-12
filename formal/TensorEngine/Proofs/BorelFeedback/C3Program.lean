@@ -3,7 +3,6 @@ import TensorEngine.Proofs.BorelFeedback.BaireSelector
 import TensorEngine.Proofs.BorelFeedback.C3Population
 import TensorEngine.Proofs.BorelFeedback.FirstColumn
 import TensorEngine.Proofs.BorelFeedback.ModeGeometry
-import TensorEngine.Proofs.BorelFeedback.ScalarInstructions
 
 open Filter MeasureTheory ProbabilityTheory
 open scoped Topology ENNReal Classical
