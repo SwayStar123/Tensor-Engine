@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.VardimRate.BorelTails.JointTests
+import TensorEngine.Proofs.VardimRate.BorelTails.KernelBall
 
 open Filter MeasureTheory
 open scoped ENNReal Topology
@@ -58,5 +58,22 @@ lemma Design.Adm.off_snoc {o : A.O} {f : (Fin (k+1) → ℝ) → ℝ}
   | cast j =>
     rw [Fin.snoc_castSucc,Fin.snoc_castSucc]
     exact hu j hi
+
+lemma Design.Adm.off_average {o : A.O} {f : (Fin (k+1) → ℝ) → ℝ}
+    (h : A.Adm o f) (ho : A.oOut k ≠ o) (ν : Measure (Fin k → ℝ))
+    (a : EuclideanSpace ℝ (RegIdx mat tr σ φ ν)) (s : ℝ) (u : Fin k → ℝ) (y : ℝ) :
+    averagedStep mat tr σ φ ν a s f u = f (Fin.snoc (α := fun _ => ℝ) u y) := by
+  simp [averagedStep,rowSmooth,h.off_snoc ho u u _ y fun _ _ => rfl]
+
+lemma Design.Adm.step_average {o : A.O} {f : (Fin (k+1) → ℝ) → ℝ}
+    (h : A.Adm o f) (ν : Measure (Fin k → ℝ))
+    (a : EuclideanSpace ℝ (RegIdx mat tr σ φ ν)) (s : ℝ) :
+    A.Adm o (averagedStep mat tr σ φ ν a s f) := by
+  by_cases ho : A.oOut k = o
+  · subst o
+    exact h.averaged a s
+  intro u v huv
+  rw [h.off_average ho ν a s u 0,h.off_average ho ν a s v 0]
+  exact h.off_snoc ho _ _ _ _ huv
 
 end TensorEngine.Programs.Measurable

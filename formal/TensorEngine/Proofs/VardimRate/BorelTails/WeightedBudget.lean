@@ -125,7 +125,7 @@ structure DegreePlan (mat : ℕ → Fin M) (tr : ℕ → Bool) (φ : (k : ℕ) �
 lemma DegreePlan.budget (hp : DegreePlan mat tr φ D d x B)
     (A : Design mat tr σ φ θ) (hm : ∀ a, Measurable (φ a))
     (hf : ∀ a, PolyBounded (φ a)) (hβ : (TailScale.power β).Valid) (hB : B*β ≤ 2) :
-    SeedEnvelope A (powerBox x) ∧
+    SeedEnvelope σ φ (powerBox x) ∧
     ∀ k < D, StageBudget A (.power β) (WeightedTest d B) (powerBox d) (powerBox x) k := by
   have hc := polyClass (mat := mat) (tr := tr) (σ := σ) (θ := θ) hm hf
   constructor
@@ -137,7 +137,7 @@ lemma DegreePlan.budget (hp : DegreePlan mat tr φ D d x B)
   intro k hk
   refine ⟨powerBox_mono (fun j => zero_le_one.trans (hp.row j)),powerBox_mono hp.input,
     fun _ h hG => hc.integrable h (hG.poly hp.row),hc.integrable_resStar_sq hm,
-    ?_,?_,?_,?_,?_,fun _ h => weighted_zero h hp.row _ (hp.same k hk),
+    ?_,?_,?_,?_,?_,
     power_max_leverage A hβ hB x (fun j hj => hp.gram j (hj.trans hk))⟩
   · refine ⟨1,one_pos,fun r hr => ?_⟩
     simp only [powerBox,max_eq_right hr,one_mul]

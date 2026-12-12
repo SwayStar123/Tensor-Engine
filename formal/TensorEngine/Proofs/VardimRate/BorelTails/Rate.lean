@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.VardimRate.BorelTails.ForwardBudget
-import TensorEngine.Proofs.VardimRate.BorelTails.ForwardIdentification
 import TensorEngine.Proofs.VardimRate.BorelTails.Tolerance
 import TensorEngine.Proofs.VardimRate.BorelWitness
 
@@ -42,8 +41,9 @@ lemma polynomial_forward_budget (P : Observable C) (q b : ℝ) (hq : 1 ≤ q) (h
     (hP : Polynomial P q b) (hD : 1 ≤ P.D) (hf : P.spec.Forward P.D) :
     let A := allPositiveDesign P hP.1 hf
     let H := TailScale.power (forwardExponent P.D q b)
-    H.Valid ∧ ∃ (G : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop) (R X : ℕ → ℝ → ℝ),
-      SeedEnvelope A X ∧ (∀ k < P.D, StageBudget A H G R X k) ∧ G P.D (classTest P.spec P.cls P.test) := by
+    H.Valid ∧ TestClass P.spec.mat (fun _ => false) (fun _ => 1) (rowGate P.spec P.D) 1 (fun _ => Controlled) ∧
+      ∃ R X : ℕ → ℝ → ℝ, SeedEnvelope (fun _ => 1) (rowGate P.spec P.D) X ∧
+        (∀ k < P.D, StageBudget A H (LinearTest H) R X k) ∧ LinearTest H P.D (classTest P.spec P.cls P.test) := by
   let β := forwardExponent P.D q b
   let d := if P.D ≤ 1 then 1 else q
   have hd : 0 < d := by
@@ -90,11 +90,11 @@ lemma polynomial_forward_budget (P : Observable C) (q b : ℝ) (hq : 1 ≤ q) (h
       rw [abs_zero]
       positivity⟩) hcomp hg
   have hi {k j} (hj : j ≤ k) := unit_inp_mem (T := fun _ => Growth d) hcomp hr hj
-  obtain ⟨R,X,hs,hbgt⟩ := one_orientation_budget (allPositiveDesign P hP.1 hf) hβ
+  obtain ⟨hpop,R,X,hs,hbgt⟩ := one_orientation_budget (allPositiveDesign P hP.1 hf) hβ
     (fun _ _ _ => rfl) (measurable_rowGate P.spec hP.1)
     (fun i => ((hr i).control hd.le one_pos).controlled one_pos one_lt_two) P.D
     (fun _ _ _ hj _ hl => ((hi hj).mul (hi hl)).linearTest (by positivity) hβ.1 hd')
-  exact ⟨hβ, LinearTest (.power β), R, X, hs, hbgt,
+  exact ⟨hβ, hpop, R, X, hs, hbgt,
     (hP.2.2.2.comp hb _ (norm_classTest_arg_le P.spec P.cls)).linearTest hb hβ.1 hb'⟩
 
 /-- Controlled forward seed budget: finite products preserve the control power on linear row envelopes. -/
@@ -102,8 +102,9 @@ lemma controlled_forward_budget (P : Observable C) (h : ℝ) (hh : 0 < h) (hh₂
     (hP : ControlledAt P h) (hf : P.spec.Forward P.D) :
     let A := allPositiveDesign P hP.1 hf
     let H := TailScale.logarithmic (2 / h)
-    H.Valid ∧ ∃ (G : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop) (R X : ℕ → ℝ → ℝ),
-      SeedEnvelope A X ∧ (∀ k < P.D, StageBudget A H G R X k) ∧ G P.D (classTest P.spec P.cls P.test) := by
+    H.Valid ∧ TestClass P.spec.mat (fun _ => false) (fun _ => 1) (rowGate P.spec P.D) 1 (fun _ => Controlled) ∧
+      ∃ R X : ℕ → ℝ → ℝ, SeedEnvelope (fun _ => 1) (rowGate P.spec P.D) X ∧
+        (∀ k < P.D, StageBudget A H (LinearTest H) R X k) ∧ LinearTest H P.D (classTest P.spec P.cls P.test) := by
   have hH : (TailScale.logarithmic (2/h)).Valid := (one_lt_div hh).2 hh₂
   have hcomp : ∀ {i j} {f : (Fin j → ℝ) → ℝ}, Control h f →
       ∀ r : (Fin i → ℝ) → Fin j → ℝ, (∀ u, ‖r u‖ ≤ ‖u‖) → Control h (fun u => f (r u)) :=
@@ -113,29 +114,22 @@ lemma controlled_forward_budget (P : Observable C) (h : ℝ) (hh : 0 < h) (hh₂
       rw [abs_zero]
       positivity⟩) hcomp hP.2.1
   have hi {k j} (hj : j ≤ k) := unit_inp_mem (T := fun _ => Control h) hcomp hr hj
-  obtain ⟨R,X,hs,hbgt⟩ := one_orientation_budget (allPositiveDesign P hP.1 hf) hH
+  obtain ⟨hpop,R,X,hs,hbgt⟩ := one_orientation_budget (allPositiveDesign P hP.1 hf) hH
     (fun _ _ _ => rfl) (measurable_rowGate P.spec hP.1) (fun i => (hr i).controlled hh hh₂)
     P.D (fun _ _ _ hj _ hl => ((hi hj).mul (hi hl)).linearTest hh hh₂)
-  exact ⟨hH, LinearTest (.logarithmic (2/h)), R, X, hs, hbgt,
+  exact ⟨hH, hpop, R, X, hs, hbgt,
     (hP.2.2.2.comp hh _ (norm_classTest_arg_le P.spec P.cls)).linearTest hh hh₂⟩
 
 /-- Turn the forward design's resampled invariant into the native all-profile tail. -/
 lemma forward_transfer (P : Observable C) (hp : MeasProgram P.spec P.D) (hf : P.spec.Forward P.D)
+    {Tc : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop}
+    (hpop : TestClass P.spec.mat (fun _ => false) (fun _ => 1) (rowGate P.spec P.D) 1 Tc)
     (hm : Measurable P.test) (H : TailScale) (G : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop)
     (R X : ℕ → ℝ → ℝ) (hI : LocalControl (allPositiveDesign P hp hf) H G R X P.D)
     (hT : G P.D (classTest P.spec P.cls P.test)) (ε : ℝ) (hε : 0 < ε) :
     Upper P {n | ∀ c, 0 < n c} (fun _ => center P (fun _ => 1)) H.eval ε := by
-  let A := allPositiveDesign P hp hf
-  by_cases hv : Cheap A H (fun _ => 1)
-  · obtain ⟨K,hK,a,ha,hu⟩ := hv
-    refine ⟨K,hK,a,ha,fun n hn => ?_⟩
-    exact prob_le_one.trans (eventually_top.1 hu ⟨n,hn⟩)
-  have hzero : rowGate P.spec P.D P.D = 0 := by
-    funext u
-    simp [rowGate]
-  have hi (j : ℕ) (hj : j ≤ P.D) := hI.prior_inputs (measurable_rowGate P.spec hp) hv hzero hj
-  have hc := forward_integral P.spec hp hf hi P.cls hm
   have htr : ∀ k < P.D, false = P.spec.tr k := fun k hk => (hf k hk).symm
+  have hc := integral_limLaw_one_eq_realLimit P.spec htr hp hpop P.cls hm
   have had := adm_classTest (S := P.spec) (tr := fun _ => false) htr hp
     (fun _ => one_ne_zero) (allPositiveLimits P) P.cls P.test
   obtain ⟨K,hK,a,ha,hu⟩ := hI.tests.growth _ (measurable_classTest P.spec P.cls hm) hT P.cls had ε hε
@@ -149,17 +143,17 @@ theorem vardim_borel_stretched_forward (P : Observable C) (q b : ℝ) (hq : 1 �
     (hP : Polynomial P q b) (hD : 1 ≤ P.D) (hf : P.spec.Forward P.D) (ε : ℝ) (hε : 0 < ε) :
     Upper P {n | ∀ c, 0 < n c} (fun _ => center P (fun _ => 1))
       (fun x => x ^ forwardExponent P.D q b) ε := by
-  obtain ⟨hH, G, R, X, hbase, hB, hT⟩ := polynomial_forward_budget P q b hq hb hP hD hf
-  exact forward_transfer P hP.1 hf hP.2.2.1 _ G R X
-    (forward_prefix _ _ G R X hH (measurable_rowGate P.spec hP.1) P.D hbase hB) hT ε hε
+  obtain ⟨hH, hpop, R, X, hbase, hB, hT⟩ := polynomial_forward_budget P q b hq hb hP hD hf
+  exact forward_transfer P hP.1 hf hpop hP.2.2.1 _ (LinearTest _) R X
+    (forward_prefix _ _ (LinearTest _) R X hH (measurable_rowGate P.spec hP.1) hpop P.D hbase hB) hT ε hε
 
 /-- Controlled forward upper bound at every positive profile. -/
 theorem vardim_borel_controlled_log_rate (P : Observable C) (h : ℝ) (hh : 0 < h) (hh₂ : h < 2)
     (hP : ControlledAt P h) (hf : P.spec.Forward P.D) (ε : ℝ) (hε : 0 < ε) :
     Upper P {n | ∀ c, 0 < n c} (fun _ => center P (fun _ => 1)) (logScale (2 / h)) ε := by
-  obtain ⟨hH, G, R, X, hbase, hB, hT⟩ := controlled_forward_budget P h hh hh₂ hP hf
-  exact forward_transfer P hP.1 hf hP.2.2.1 _ G R X
-    (forward_prefix _ _ G R X hH (measurable_rowGate P.spec hP.1) P.D hbase hB) hT ε hε
+  obtain ⟨hH, hpop, R, X, hbase, hB, hT⟩ := controlled_forward_budget P h hh hh₂ hP hf
+  exact forward_transfer P hP.1 hf hpop hP.2.2.1 _ (LinearTest _) R X
+    (forward_prefix _ _ (LinearTest _) R X hH (measurable_rowGate P.spec hP.1) hpop P.D hbase hB) hT ε hε
 
 /-- Bounded polynomial gates and bounded readout give the exponential scale at every depth. -/
 theorem vardim_borel_bounded_rate (P : Observable C) (hP : Polynomial P 0 0)

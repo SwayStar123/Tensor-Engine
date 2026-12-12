@@ -53,16 +53,6 @@ variable (hφ : ∀ a, Measurable (φ a)) (hI : LocalControl A H G R X k)
       G k (fun u => eg u t * inp σ φ k j u))
 
 include hφ hI hΓ in
-lemma LocalControl.inputs (hv : ¬Cheap A H (fun _ => 1)) (a : ℕ) :
-    MemLp (inp σ φ k a) 2 (limLaw mat tr σ φ θ k) := by
-  by_cases h : a ≤ k
-  · refine (memLp_two_iff_integrable_sq (measurable_inp hφ k a).aestronglyMeasurable).2 ?_
-    exact hI.integrable hφ ((measurable_inp hφ k a).pow_const 2) (by
-      simpa only [sq] using hΓ a h a h rfl) ((A.adm_inp k a).pow 2) (fun _ => sq_nonneg _) hv
-  · rw [show inp σ φ k a = 0 from funext fun _ => dite_eq_right h]
-    exact MemLp.zero
-
-include hφ hI hΓ in
 lemma LocalControl.gram :
     let ν := limLaw mat tr σ φ θ k
     Tendsto (fun p : Samples A k => blockGram mat tr σ φ ν (sampleGram p))

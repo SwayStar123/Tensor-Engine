@@ -63,8 +63,7 @@ lemma weighted_of_growth {q r₀ : ℝ} (hf : Growth q f) (hq : 0 ≤ q) (hr₀ 
   exact mul_le_mul_of_nonneg_left (Real.rpow_le_rpow (by positivity)
     (by linarith [hg r hr u hu, Real.one_le_rpow hr hr₀]) hq) hA.le
 
-variable {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool}
-  {φ : (j : ℕ) → (Fin j → ℝ) → ℝ} {σ : ℕ → ℝ}
+variable {φ : (j : ℕ) → (Fin j → ℝ) → ℝ}
 
 lemma weighted_input (σ : ℕ → ℝ) {j : ℕ} (hj : j ≤ k) (hf : WeightedTest d a j (φ j)) :
     WeightedTest d a k (inp σ φ k j) := by
@@ -79,34 +78,5 @@ lemma weighted_coordinate {j : ℕ} (hj : j < k) : WeightedTest d (d j) k (fun u
   dsimp only
   rw [eg, dite_eq_left hj, one_mul]
   exact hu ⟨j,hj⟩
-
-lemma weighted_zero {f : (Fin (k+1) → ℝ) → ℝ} (hf : WeightedTest d B (k+1) f)
-    (hd : ∀ j, 1 ≤ d j) (ν : Measure (Fin k → ℝ))
-    (hs : ∀ j < k, cls mat tr j = cls mat tr k → d j ≤ d k) :
-    WeightedTest d B k (fun u => f (zeroRow (mat := mat) (tr := tr) (σ := σ) (φ := φ) ν u)) := by
-  let S := retained mat tr σ φ ν (cls mat tr k)
-  let c := cStar mat tr σ φ ν
-  let K := 1 + ∑ j ∈ S, |c j|
-  have hK : 1 ≤ K := le_add_of_nonneg_right (sum_nonneg fun _ _ => abs_nonneg _)
-  obtain ⟨L,hL,hf⟩ := hf.scale hd K
-  refine ⟨L,hL,fun r hr u hu => hf r hr _ ?_⟩
-  intro i
-  induction i using Fin.lastCases with
-  | cast j =>
-    rw [zeroRow, Fin.snoc_castSucc]
-    exact (hu j).trans (le_mul_of_one_le_left (Real.rpow_nonneg (zero_le_one.trans hr) _) hK)
-  | last =>
-    rw [zeroRow, Fin.snoc_last, Fin.val_last]
-    refine (abs_sum_le_sum_abs _ _).trans ?_
-    have hle : (∑ j ∈ S, |c j|) ≤ K := le_add_of_nonneg_left zero_le_one
-    refine le_trans ?_ (mul_le_mul_of_nonneg_right hle (Real.rpow_nonneg (zero_le_one.trans hr) _))
-    rw [sum_mul]
-    refine sum_le_sum fun j hj => ?_
-    obtain ⟨hj', he, _⟩ := mem_retained_iff.1 hj
-    rw [abs_mul]
-    exact mul_le_mul_of_nonneg_left
-      (by
-        rw [eg, dite_eq_left hj']
-        exact (hu ⟨j,hj'⟩).trans (Real.rpow_le_rpow_of_exponent_le hr (hs j hj' he))) (abs_nonneg _)
 
 end TensorEngine.Programs.Measurable

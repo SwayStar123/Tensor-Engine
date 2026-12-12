@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.VardimRate.BorelTails.PositivePrefix
 import TensorEngine.Proofs.VardimRate.BorelTails.RegressionEnvelope
 import TensorEngine.Proofs.VardimRate.BorelTails.StructuralStops
 
@@ -15,12 +16,11 @@ variable {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {σ : ℕ → ℝ}
     (H : TailScale) (G : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop) (R X : ℕ → ℝ → ℝ)
 
 /-- Structural step: exact zero propagation or positive regression, AC, and bounded coefficients/envelopes. -/
-lemma borel_tail_structural_succ (hH : H.Valid) (hφ : ∀ a, Measurable (φ a)) {k : ℕ}
+lemma borel_tail_structural_succ (hH : H.Valid) (hφ : ∀ a, Measurable (φ a))
+    {Tc : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop}
+    (hT : TestClass mat tr σ φ θ Tc) {k : ℕ}
     (hI : LocalControl A H G R X k) (hB : StageBudget A H G R X k)
-    (hp : 0 < qStar mat tr σ φ (limLaw mat tr σ φ θ k) →
-      ∃ S : ∀ z, Set (Fin (A.N z) → Fin k → ℝ), (∀ z, MeasurableSet (S z)) ∧
-        Cheap A H (fun z => Limits.weightLaw (A.N z) k (S z)ᶜ) ∧
-        ∀ z E, E ∈ S z → PositivePrefix A k z E) :
+    (hp : PositiveStop A H k) :
     PrefixGood A H R X (k+1) := by
   classical
   let ν := limLaw mat tr σ φ θ k
@@ -31,9 +31,7 @@ lemma borel_tail_structural_succ (hH : H.Valid) (hφ : ∀ a, Measurable (φ a))
   have hΩ : Typical A H k (fun z e => e ∈ Ω z) := hc
   have hpos : Typical A H k (fun z e => 0 < q → PositivePrefix A k z e) := by
     by_cases h : 0 < q
-    · obtain ⟨S,_,hs,hgood⟩ := hp h
-      have ht : Typical A H k (fun z e => e ∈ S z) := hs
-      exact ht.mono fun z e he _ => hgood z e he
+    · exact (hp h).mono fun _ _ he _ => he
     exact Typical.of_eventually (Eventually.of_forall fun _ _ h' => (h h').elim)
   obtain ⟨S,hs,hcheap,hS⟩ := (hΩ.and hpos).measurable
   have hinit : Typical A H (k+1) (fun z E => initCol E ∈ S z) :=
@@ -82,7 +80,7 @@ lemma borel_tail_structural_succ (hH : H.Valid) (hφ : ∀ a, Measurable (φ a))
         rw [← Finset.sum_mul]
         unfold K
         linarith [mul_pos hB₀ hpos]
-  obtain ⟨C,hC,hc'⟩ := positive_stop hφ hI hB
+  obtain ⟨C,hC,hc'⟩ := positive_stop hφ hT hI hB
   obtain ⟨D,hD,hen⟩ := innovation_energy A hH k
   let F := ((SX.card + (SU.card:ℝ))*C*B + C*(1 + Real.sqrt (2*C*SU.card*D)*C*B))*L
   let K := max C F
@@ -93,9 +91,7 @@ lemma borel_tail_structural_succ (hH : H.Valid) (hφ : ∀ a, Measurable (φ a))
   have hgood := hg hq
   obtain ⟨ha,hgs,hi,hw⟩ := he.1 hgood
   refine ⟨⟨fun h => (hq.ne' h).elim,fun _ => ⟨hgood.2,ha.trans hck,?_⟩⟩,fun i => ?_⟩
-  · have hn : (1:ℝ) ≤ A.N z := by exact_mod_cast A.N_pos z
-    have hs' : 1 ≤ Real.sqrt (A.N z) := by simpa only [Real.sqrt_one] using Real.sqrt_le_sqrt hn
-    exact (div_le_self (Real.sqrt_nonneg _) hs').trans (hgs.trans hck)
+  · exact hgs.trans hck
   · let r := 1 + ‖E i‖
     have hr : 1 ≤ r := le_add_of_nonneg_right (norm_nonneg _)
     have hs' := (hsL r hr).1

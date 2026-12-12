@@ -57,10 +57,15 @@ lemma JointTests.track (h : JointTests A β d B k Z) (hβ : 0 ≤ β)
   intro e hne
   exact (mul_le_mul_of_nonneg_right (min_le_left δ 1) ht.le).trans (not_lt.1 hne)
 
+lemma empty_average (A : Design mat tr σ φ θ) (z : A.ι) (o : A.O)
+    (f : (Fin 0 → ℝ) → ℝ) (e : Fin (A.N z) → Fin 0 → ℝ) :
+    winAvg (A.r z o) (fun i => f (prefixRows A 0 z e i)) = f Fin.elim0 := by
+  have he (i) : prefixRows A 0 z e i = Fin.elim0 := Subsingleton.elim _ _
+  simp only [he,winAvg_const (A.r_pos z o) (A.r_le z o)]
+
 lemma joint_zero (A : Design mat tr σ φ θ) (β : ℝ) (d : ℕ → ℝ) (B : ℝ) :
     JointTests A β d B 0 (fun _ f => f Fin.elim0) := by
   refine fun _ _ => ⟨_,JointRate.zero,Eventually.of_forall fun z t ht _ o f _ _ _ => ?_⟩
-  have he (e) (i) : prefixRows A 0 z e i = Fin.elim0 := Subsingleton.elim _ _
-  simp [movingEvent,he,winAvg_const (A.r_pos z o) (A.r_le z o),ht.not_ge]
+  simp [movingEvent,empty_average,ht.not_ge]
 
 end TensorEngine.Programs.Measurable

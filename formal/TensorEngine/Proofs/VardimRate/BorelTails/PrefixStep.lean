@@ -19,7 +19,7 @@ variable {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {σ : ℕ → ℝ}
     (H : TailScale) (G : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop) (R X : ℕ → ℝ → ℝ)
 
 /-- The empty program's output rows are deterministic. -/
-lemma borel_tail_prefix_zero (hbase : SeedEnvelope A X) : LocalControl A H G R X 0 := by
+lemma borel_tail_prefix_zero (hbase : SeedEnvelope σ φ X) : LocalControl A H G R X 0 := by
   obtain ⟨B, hB, hseed⟩ := hbase
   have hrow (z : A.ι) (E : Fin (A.N z) → Fin 0 → ℝ) (i : Fin (A.N z)) :
       prefixRows A 0 z E i = Fin.elim0 := Subsingleton.elim _ _
@@ -28,9 +28,9 @@ lemma borel_tail_prefix_zero (hbase : SeedEnvelope A X) : LocalControl A H G R X
     refine ⟨1, one_pos, 1, one_pos, Filter.Eventually.of_forall fun z => ?_⟩
     have he : devEvent A 0 z o f ε = ∅ := by
       ext E
-      simp only [devEvent, hrow, winAvg_const (A.r_pos z o) (A.r_le z o), limLaw,
-        integral_dirac, sub_self, abs_zero, Set.mem_ofPred_eq, Set.mem_empty_iff_false, iff_false, not_le]
-      exact hε
+      change (ε ≤ |winAvg (A.r z o) (fun i => f (prefixRows A 0 z E i)) -
+        ∫ u, f u ∂limLaw mat tr σ φ θ 0|) ↔ False
+      simp [empty_average,limLaw,hε.not_ge]
     change Limits.weightLaw (A.N z) 0 (devEvent A 0 z o f ε) ≤ _
     rw [he, measure_empty]
     exact zero_le
@@ -51,8 +51,11 @@ lemma borel_tail_prefix_zero (hbase : SeedEnvelope A X) : LocalControl A H G R X
     simpa only [hrow, hnorm, add_zero] using hseed
 
 /-- Bounded test step: condition on the old event, use projected Borel concentration and kernel L¹. -/
-lemma borel_tail_bounded_succ (hH : H.Valid) (hφ : ∀ a, Measurable (φ a)) {k : ℕ}
+lemma borel_tail_bounded_succ (hH : H.Valid) (hφ : ∀ a, Measurable (φ a))
+    {Tc : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop}
+    (hT : TestClass mat tr σ φ θ Tc) {k : ℕ}
     (hI : LocalControl A H G R X k) (hB : StageBudget A H G R X k)
+    (hpast : PositiveStop A H k) (hgood : PrefixGood A H R X (k+1))
     (hint : Integrable (fun u => resStar mat tr σ φ (limLaw mat tr σ φ θ k) u ^ 2)
       (limLaw mat tr σ φ θ k))
     (f : (Fin (k+1) → ℝ) → ℝ) (hf : Measurable f) (hb : ∃ L : ℝ, ∀ u, |f u| ≤ L)
@@ -66,7 +69,10 @@ lemma borel_tail_bounded_succ (hH : H.Valid) (hφ : ∀ a, Measurable (φ a)) {k
   let q := qStar mat tr σ φ ν
   let F := smoothStar mat tr σ φ θ ν f
   obtain ⟨hF,hFL,hμ⟩ := bounded_smoothing (mat := mat) (tr := tr) (σ := σ) (θ := θ) hφ hf hfb
-  have hdet (ha : A.Adm o F) (hr : Typical A H (k+1) fun z e => ∀ i,
+  let a := regCoef mat tr σ φ ν (cStar mat tr σ φ ν) (dStar mat tr σ φ θ ν)
+  let s := Real.sqrt q
+  have ha : A.Adm o F := hadm.step_average ν a s
+  have hdet (hr : Typical A H (k+1) fun z e => ∀ i,
       f (prefixRows A (k+1) z e i) = F (prefixRows A k z (initCol e) i)) :
       Cheap A H fun z => Limits.weightLaw (A.N z) (k+1) (devEvent A (k+1) z o f ε) := by
     have hh := (hI.bounded_test hF ⟨B,hFL⟩ ha hε).init
@@ -78,44 +84,25 @@ lemma borel_tail_bounded_succ (hH : H.Valid) (hφ : ∀ a, Measurable (φ a)) {k
     exact he
   by_cases ho : A.oOut k = o
   case neg =>
-    have hsnoc := hadm.off_snoc ho
-    have he (u) (y : ℝ) : F u = f (Fin.snoc (α := fun _ => ℝ) u y) := by
-      simp [F, smoothStar_apply, stepRow, hsnoc u u _ y fun _ _ => rfl]
-    apply hdet
-    · intro u v huv
-      rw [he u 0,he v 0]
-      exact hsnoc _ _ _ _ huv
-    · refine Typical.of_eventually (Eventually.of_forall fun z e i => ?_)
-      unfold prefixRows
-      rw [resGen_succ_row]
-      exact (he _ _).symm
+    refine hdet (Typical.of_eventually (Eventually.of_forall fun z e i => ?_))
+    unfold prefixRows
+    rw [resGen_succ_row]
+    exact (hadm.off_average ho ν a s _ _).symm
   subst o
   have hq : 0 ≤ q := integral_nonneg fun _ => sq_nonneg _
   rcases hq.eq_or_lt with hz | hp
-  · obtain ⟨Ω,hm,hc,hac,_⟩ := hI.good
-    have hν : IsProbabilityMeasure ν := isProbabilityMeasure_limLaw hφ k
-    have he (u) : F u = f (zeroRow (mat := mat) (tr := tr) (σ := σ) (φ := φ) ν u) := by
-      unfold q at hz
-      simp [F,smoothStar_apply,stepRow,zeroRow,hz.symm,meanStar_of_qStar_eq_zero hint hz.symm,ν]
-    refine hdet (hadm.smoothStar _) ((exact_zero_stop hφ hB hz.symm hm hc hac 1).mono ?_)
-    intro z e h i
-    unfold prefixRows
-    rw [resGen_succ_row_of_col (h.1 hz.symm).2]
-    exact (he _).symm
+  · exact hdet ((hgood.zero_rows hφ hint hz.symm).mono fun _ _ h => h f)
   let η := ε/6
   have ht : 0 < η := by
     unfold η
     positivity
   let SU := retained mat tr σ φ ν (oppClass mat tr k)
-  obtain ⟨S,_,hs,hgood⟩ := prepare_positive_prefix A H hH G R X hφ hI hB.grammar
-    hB.cross hint hp hB.max_leverage
-  have htS : Typical A H k (fun z e => e ∈ S z) := hs
-  have hc := bounded_center hφ hI hB hp hf hb hfb hadm ht
+  have hc := bounded_center hφ hT hI hB hp hf hb hfb hadm ht
   have hw := Typical.large A k hH (4*B*SU.card/η)
   refine cheap_sections hH (by positivity : 0 < η^2/(4*B^2)) _
-    (fun z => measurableSet_devEvent z _ hf _) (((htS.and hc).and hw).mono ?_)
+    (fun z => measurableSet_devEvent z _ hf _) ((((hpast hp).and hc).and hw).mono ?_)
   intro z e h
-  have hg := hgood z e h.1.1
+  have hg := h.1.1
   simpa only [η,show 6*(ε/6) = ε by ring] using bounded_section hg hf hb hfb ht h.2 (h.1.2 hg)
 
 /-- Unbounded tests reduce to bounded tests and an unconditional i.i.d. clipping cost. -/
@@ -207,11 +194,14 @@ lemma borel_tail_remove_clip (hH : H.Valid) {k : ℕ}
 
 /-- The sole prefix induction. Structural stops use the fixed-reference consequence of the
 tracking clause; only the update of test errors depends on the scale. -/
-theorem borel_tail_prefix_all (hH : H.Valid) (hφ : ∀ a, Measurable (φ a)) (D : ℕ)
-    (hbase : SeedEnvelope A X) (hB : ∀ k < D, StageBudget A H G R X k)
+theorem borel_tail_prefix_all (hH : H.Valid) (hφ : ∀ a, Measurable (φ a))
+    {Tc : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop}
+    (hT : TestClass mat tr σ φ θ Tc) (D : ℕ)
+    (hbase : SeedEnvelope σ φ X) (hB : ∀ k < D, StageBudget A H G R X k)
     (T : ℕ → Prop) (hz : T 0)
     (fixed : ∀ k, T k → FixedTracking A H G k)
-    (step : ∀ k < D, T k → LocalControl A H G R X k → PrefixGood A H R X (k+1) → T (k+1)) :
+    (step : ∀ k < D, T k → LocalControl A H G R X k → PositiveStop A H k →
+      PrefixGood A H R X (k+1) → T (k+1)) :
     ∀ k ≤ D, BorelTailInvariant A H R X T k := by
   intro k
   induction k with
@@ -221,19 +211,21 @@ theorem borel_tail_prefix_all (hH : H.Valid) (hφ : ∀ a, Measurable (φ a)) (D
     have hb := hB k (Nat.lt_of_succ_le hk)
     have hi := ih (Nat.le_of_succ_le hk)
     have hI : LocalControl A H G R X k := ⟨hi.good,fixed k hi.tests⟩
-    have hp := fun hq => prepare_positive_prefix A H hH G R X hφ hI hb.grammar hb.cross hb.residual hq hb.max_leverage
-    have he := borel_tail_structural_succ A H G R X hH hφ hI hb hp
-    exact ⟨he,step k (Nat.lt_of_succ_le hk) hi.tests hI he⟩
+    have hp := prepare_positive_prefix A H G R X hφ hT hI hb.gramTests hb.max_leverage
+    have he := borel_tail_structural_succ A H G R X hH hφ hT hI hb hp
+    exact ⟨he,step k (Nat.lt_of_succ_le hk) hi.tests hI hp he⟩
 
 /-- On unrestricted forward profiles the budget can also be logarithmic; only fixed tolerances are needed. -/
-theorem forward_prefix (hH : H.Valid) (hφ : ∀ a, Measurable (φ a)) (D : ℕ)
-    (hbase : SeedEnvelope A X) (hB : ∀ k < D, StageBudget A H G R X k) :
+theorem forward_prefix (hH : H.Valid) (hφ : ∀ a, Measurable (φ a))
+    {Tc : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop}
+    (hT : TestClass mat tr σ φ θ Tc) (D : ℕ)
+    (hbase : SeedEnvelope σ φ X) (hB : ∀ k < D, StageBudget A H G R X k) :
     LocalControl A H G R X D := by
-  refine borel_tail_prefix_all A H G R X hH hφ D hbase hB (FixedTracking A H G)
+  refine borel_tail_prefix_all A H G R X hH hφ hT D hbase hB (FixedTracking A H G)
     (borel_tail_prefix_zero A H G R X hbase).tests (fun _ h => h) ?_ D le_rfl
-  intro k hk _ hI he
+  intro k hk _ hI hp he
   have hb := hB k hk
-  have ht := borel_tail_bounded_succ A H G R X hH hφ hI hb hb.residual
+  have ht := borel_tail_bounded_succ A H G R X hH hφ hT hI hb hp he hb.residual
   exact ⟨ht,borel_tail_remove_clip A H G R X hH hb he ht⟩
 
 end TensorEngine.Programs.Measurable

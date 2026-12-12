@@ -41,8 +41,11 @@ set_option maxHeartbeats 650000 in
 lemma JointTests.positive (h : JointTests A β d B k Z) (hwide : Wide A)
     (hβ : (TailScale.power β).Valid) (hB : 0 ≤ B) (hbudget : B * β ≤ 2)
     (plan : DegreePlan mat tr φ D d x B) (hk : k < D) (hφ : ∀ a, Measurable (φ a))
+    {Tc : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop}
+    (hT : TestClass mat tr σ φ θ Tc)
     (hI : LocalControl A (.power β) (WeightedTest d B) (powerBox d) (powerBox x) k)
     (hs : StageBudget A (.power β) (WeightedTest d B) (powerBox d) (powerBox x) k)
+    (hp : Typical A (.power β) k (PositivePrefix A k))
     (hq : 0 < qStar mat tr σ φ (limLaw mat tr σ φ θ k)) :
     ∃ Z' : Predictor (k+1), JointTests A β d B (k+1) Z' := by
   let ν := limLaw mat tr σ φ θ k
@@ -50,14 +53,11 @@ lemma JointTests.positive (h : JointTests A β d B k Z) (hwide : Wide A)
   let G : StepTest k := fun p => averagedStep mat tr σ φ ν (predictedCoef mat tr σ φ ν Z p)
     (predictedScale mat tr σ φ ν Z p)
   obtain ⟨V,hV,hv⟩ := plan.regressors hk σ ν
-  obtain ⟨ρ,hρ,S,hS,hpar⟩ := h.parameters hβ.1.le hφ hI hs hq
+  obtain ⟨ρ,hρ,S,hS,hpar⟩ := h.parameters hβ.1.le hφ hT hI hs hq
   let W := max 1 S
   have hw : 1 ≤ W := le_max_left _ _
   have hw' : S ≤ W := le_max_right _ _
   obtain ⟨K,hK,hr⟩ := prefix_radii hI.good plan.row
-  obtain ⟨Ω,_,hΩ,hpos⟩ := prepare_positive_prefix A _ hβ _ _ _ hφ hI
-    hs.grammar hs.cross hs.residual hq hs.max_leverage
-  have hp : Typical A (.power β) k (fun z e => e ∈ Ω z) := hΩ
   obtain ⟨η,hη,hwid⟩ := hwide (A.oOut k)
   have he : Typical A (.power β) k (fun z _ => A.N z*η ≤ (A.r z (A.oOut k):ℝ)/4) :=
     Typical.of_eventually (hwid.mono fun _ h _ => h)
@@ -71,8 +71,7 @@ lemma JointTests.positive (h : JointTests A β d B k Z) (hwide : Wide A)
   refine ⟨C,hC,H,hmH,hH,hint,SU.card,η,hη,?_⟩
   have hj := JointEvent.coarse hβ.1.le ((hp.and hr).and he)
   refine ((hj.and (hpar (γ/(V+1)) (by positivity))).and hcost).mono ?_
-  rintro z t ht _ e ⟨⟨⟨⟨hΩe,hrows⟩,hwidth⟩,ha⟩,hsum⟩ o f hf had hb
-  have hgood := hpos z e hΩe
+  rintro z t ht _ e ⟨⟨⟨⟨hgood,hrows⟩,hwidth⟩,ha⟩,hsum⟩ o f hf had hb
   obtain ⟨ha,hb',hs₁,hs₂,hab,hss⟩ := ha hgood
   let b := predictedCoef mat tr σ φ ν Z (A.factors z)
   let s' := predictedScale mat tr σ φ ν Z (A.factors z)
@@ -80,15 +79,7 @@ lemma JointTests.positive (h : JointTests A β d B k Z) (hwide : Wide A)
   have hgb : RowBound d B C g := hc b s' (hb'.trans hw') (by
     rw [abs_of_pos (hρ.trans_le hs₂.1)]
     exact hs₂.2.trans hw') f hb
-  refine ⟨measurable_averagedStep hφ b s' hf,?_,hgb,?_⟩
-  · by_cases ho : A.oOut k = o
-    · subst o
-      exact had.averaged b s'
-    intro u v huv
-    have he (y y' : ℝ) := had.off_snoc ho u v y y' huv
-    unfold G averagedStep rowSmooth
-    apply integral_congr_ae
-    exact ae_of_all _ fun _ => he _ _
+  refine ⟨measurable_averagedStep hφ b s' hf,had.step_average ν b s',hgb,?_⟩
   intro hn U hU
   have hg : |winAvg (A.r z o) (fun i => g (prefixRows A k z e i)) -
       advance Z G (A.factors z) f| < 1/2*t := lt_of_not_ge hn
@@ -99,9 +90,7 @@ lemma JointTests.positive (h : JointTests A β d B k Z) (hwide : Wide A)
     have heq (i) : f (prefixRows A (k+1) z (snocCol (e,w)) i) =
         g (prefixRows A k z e i) := by
       rw [projected_response hgood]
-      have he (u : Fin k → ℝ) (y : ℝ) := had.off_snoc ho u u y 0 (fun _ _ => rfl)
-      simp only [g,G,averagedStep,rowSmooth,he]
-      simp
+      exact (had.off_average ho ν b s' _ _).symm
     change t ≤ |winAvg (A.r z o) (fun i => f (prefixRows A (k+1) z (snocCol (e,w)) i)) -
       advance Z G (A.factors z) f| at hw
     simp_rw [heq] at hw
