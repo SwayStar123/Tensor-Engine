@@ -298,4 +298,9 @@ lemma CvP.nonneg {X : ∀ n, Ω n → ℝ} {a : ℝ} (h : CvP μ X a) (hX : ∀ 
 
 end CvP
 
+lemma prod_map_left {α α' β : Type*} [MeasurableSpace α] [MeasurableSpace α'] [MeasurableSpace β]
+    (μ : Measure α) (ν : Measure β) [SFinite μ] [SFinite ν] {f : α → α'} (hf : Measurable f) :
+    (μ.map f).prod ν = (μ.prod ν).map (Prod.map f id) := by
+  rw [← Measure.map_prod_map μ ν hf measurable_id, Measure.map_id]
+
 end TensorEngine.Programs

@@ -2,6 +2,7 @@
    onto the partner's direction x̃^s / (√n ‖x̃^s‖_n), which turns the answers into â_k e^k + b̂_k x̃^s. -/
 import TensorEngine.Proofs.Programs.General.X.Step
 import TensorEngine.Proofs.Programs.General.X.RowWise
+import TensorEngine.Proofs.Programs.Transpose.AlgebraT
 
 open Finset
 

@@ -51,6 +51,8 @@ import TensorEngine.Proofs.Programs.General.Example
 import TensorEngine.Proofs.Programs.General.X.MYang
 import TensorEngine.Proofs.Programs.General.X.MZdotId
 import TensorEngine.Proofs.Programs.K4
+import TensorEngine.Proofs.Programs.ResampleLaw
+import TensorEngine.Proofs.Programs.Transpose.ResampleTLaw
 import TensorEngine.Proofs.Programs.Training.AdamMoveLimit
 import TensorEngine.Proofs.Programs.Training.AdamStep
 import TensorEngine.Proofs.Programs.Training.Claims

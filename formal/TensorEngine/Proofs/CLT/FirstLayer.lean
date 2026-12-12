@@ -1,5 +1,6 @@
 import TensorEngine.Proofs.CLT.IidVector
 import TensorEngine.Proofs.Programs.General.X.MlpDefs
+import TensorEngine.Proofs.Programs.Gauss
 import TensorEngine.Proofs.Programs.Master
 
 open MeasureTheory ProbabilityTheory Filter Matrix

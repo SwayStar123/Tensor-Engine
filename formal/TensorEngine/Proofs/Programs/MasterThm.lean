@@ -7,6 +7,7 @@
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.Master
 import TensorEngine.Proofs.Programs.Rate.Param
+import TensorEngine.Proofs.Programs.ResampleLaw
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

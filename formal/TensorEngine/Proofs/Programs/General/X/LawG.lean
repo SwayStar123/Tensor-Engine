@@ -8,8 +8,9 @@
    W q (independent of W (I − q qᵀ), `rank_one`), a transposed use reveals Wᵀ q (independent of (I − q qᵀ) W,
    `col_rest`). -/
 import Mathlib.Probability.Moments.Basic
+import TensorEngine.Proofs.Limits.Gaussian
 import TensorEngine.Proofs.Programs.General.X.Umat
-import TensorEngine.Proofs.Programs.Transpose.ResampleTLaw
+import TensorEngine.Proofs.Programs.Plumbing
 
 open MeasureTheory ProbabilityTheory Finset
 

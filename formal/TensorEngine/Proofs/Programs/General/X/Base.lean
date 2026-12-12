@@ -5,7 +5,7 @@
    (`Meas`) is the only assumption. This file: the input map, the Gram-Schmidt directions, the projections, the
    executed program. -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.Programs.ResampleLaw
+import TensorEngine.Proofs.Programs.GSMeas
 
 open MeasureTheory ProbabilityTheory Finset
 

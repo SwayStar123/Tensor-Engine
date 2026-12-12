@@ -4,6 +4,8 @@
    (`measurable_gvarsV`). -/
 import Mathlib.Probability.ProductMeasure
 import TensorEngine.Proofs.Limits.PseudoLipschitz
+import TensorEngine.OpsReal
+import TensorEngine.Proofs.Programs.Gauss
 import TensorEngine.Proofs.Programs.Initial.Defs
 
 open MeasureTheory ProbabilityTheory Finset Matrix

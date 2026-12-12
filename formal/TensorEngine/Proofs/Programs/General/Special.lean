@@ -54,19 +54,6 @@ lemma limStage_classmap {N N' : ℕ} (c : ℕ → Fin N) (c' : ℕ → Fin N') (
       funext a t
       simp only [limStage, limStage_classmap c c' hc k, cholRec_classmap c c' hc]
 
-lemma gvarsT_false (n : ℕ) : ∀ k, gvarsT mat (fun _ => false) σ φ n k = gvarsR mat σ φ n k
-  | 0 => rfl
-  | k + 1 => by
-      have ih := gvarsT_false n k
-      funext Ws i
-      show Fin.snoc (α := fun _ => ℝ) (gvarsT mat (fun _ => false) σ φ n k Ws i)
-        ((if false = true then Ops.linearT (σ k / Real.sqrt n) (blk Ws (mat k))
-            (fun j => φ k (gvarsT mat (fun _ => false) σ φ n k Ws j))
-          else Ops.linear (σ k / Real.sqrt n) (blk Ws (mat k))
-            (fun j => φ k (gvarsT mat (fun _ => false) σ φ n k Ws j))) i) = _
-      rw [ih]
-      rfl
-
 /-- The stored rows of the limit parameters are the rows computed at their own stage. -/
 lemma pg_thetaStarG (K : ℕ) : ∀ k, ∀ s < k, ∀ t (ht : t ≤ s) (q : Fin 4),
     pg (thetaStarG mat tr σ φ K k) q s t

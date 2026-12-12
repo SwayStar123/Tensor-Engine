@@ -7,8 +7,10 @@
    W q (independent of W (I − q qᵀ), `rank_one`), a transposed use reveals Wᵀ q (independent of (I − q qᵀ) W,
    `col_rest`). -/
 import Mathlib.Probability.Moments.Basic
+import TensorEngine.Proofs.Limits.Gaussian
 import TensorEngine.Proofs.Programs.General.Umat
-import TensorEngine.Proofs.Programs.Transpose.ResampleTLaw
+import TensorEngine.Proofs.Programs.Plumbing
+import TensorEngine.Proofs.Programs.GSMeas
 
 open MeasureTheory ProbabilityTheory Finset
 
@@ -132,8 +134,13 @@ variable (hφ : ∀ k, Measurable (φ k))
 include hφ
 
 lemma measurable_qdG {Ω : Type*} [MeasurableSpace Ω] {k : ℕ} {G : Ω → Fin n → Fin k → ℝ}
-    (hG : Measurable G) (s : ℕ) : Measurable fun ω => qd (cls mat tr) σ φ (G ω) s :=
-  measurable_qd_of (mat := cls mat tr) (σ := σ) hφ hG s
+    (hG : Measurable G) (s : ℕ) : Measurable fun ω => qd (cls mat tr) σ φ (G ω) s := by
+  unfold qd
+  refine measurable_vec_smul measurable_const ?_
+  refine measurable_gsDir (cls mat tr) (x := fun ω => xin σ φ (G ω)) (fun a => ?_) s
+  rw [measurable_pi_iff]
+  intro j
+  exact (measurable_inp σ hφ k a).comp ((measurable_pi_apply j).comp hG)
 
 lemma measurable_empGram_of {Ω : Type*} [MeasurableSpace Ω] {k : ℕ} {G : Ω → Fin n → Fin k → ℝ}
     (hG : Measurable G) (a b : ℕ) : Measurable fun ω => empGram σ φ (G ω) a b := by
