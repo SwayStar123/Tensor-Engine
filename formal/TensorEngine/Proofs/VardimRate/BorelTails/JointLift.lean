@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.VardimRate.BorelTails.JointResponse
 import TensorEngine.Proofs.VardimRate.BorelTails.JointSection
 import TensorEngine.Proofs.VardimRate.BorelTails.KernelCost
 import TensorEngine.Proofs.VardimRate.BorelTails.TrialRate

@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.Programs.Measurable.PolyClass
 import TensorEngine.Proofs.VardimRate.BorelTails.LinearTest
 import TensorEngine.Proofs.VardimRate.BorelTails.StageBudget
 import TensorEngine.Proofs.VardimRate.BorelTails.WeightedTests

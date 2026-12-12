@@ -3,7 +3,6 @@ import TensorEngine.Proofs.VardimRate.BorelTails.BoundedCenter
 import TensorEngine.Proofs.VardimRate.BorelTails.BoundedSection
 import TensorEngine.Proofs.VardimRate.BorelTails.ConditionalCost
 import TensorEngine.Proofs.VardimRate.BorelTails.JointSection
-import TensorEngine.Proofs.VardimRate.BorelTails.PositivePrefix
 import TensorEngine.Proofs.VardimRate.BorelTails.Structural
 
 open Filter MeasureTheory

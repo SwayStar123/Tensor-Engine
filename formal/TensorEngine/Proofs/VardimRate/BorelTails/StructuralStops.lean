@@ -15,13 +15,6 @@ variable {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {σ : ℕ → ℝ}
     {φ : (k : ℕ) → (Fin k → ℝ) → ℝ} {θ : ℕ → ℝ} {A : Design mat tr σ φ θ}
     {H : TailScale} {k : ℕ} {G : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop} {R X : ℕ → ℝ → ℝ}
 
-lemma Typical.init {P : ∀ z, (Fin (A.N z) → Fin k → ℝ) → Prop} (hp : Typical A H k P) :
-    Typical A H (k+1) fun z e => P z (initCol e) := by
-  obtain ⟨S,hm,hc,hs⟩ := hp.measurable
-  refine hc.mono fun z => ?_
-  rw [← weightLaw_initCol_compl (hm z)]
-  exact measure_mono fun e => mt (hs z (initCol e))
-
 /-- At zero innovation, both the input and the executed column satisfy the population relation. -/
 lemma exact_zero_stop (hφ : ∀ a, Measurable (φ a))
     (hint : Integrable (fun u => resStar mat tr σ φ (limLaw mat tr σ φ θ k) u ^ 2)
