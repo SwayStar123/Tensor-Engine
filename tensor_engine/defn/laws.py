@@ -19,7 +19,7 @@ from ..assumptions import Stated
 from ..init_law import InitLaw
 from ..exponents import ONE
 from ..primitives.base import finite_keys, fresh_use, mapped_parameter, unknown_value, weight_std
-from . import term as t
+from . import contractions, term as t
 
 ENERGY_AT_MEAN = Stated(
     "row energy at its mean",
@@ -260,7 +260,7 @@ def matrix(op, definition):
             while isinstance(product, t.Move) and isinstance(product.ix, t.Radix):
                 product, = product.args
             a, w = product.args
-            return _projection(op, a, w, set(w.labels) - set(product.labels))
+            return _projection(op, a, w, contractions.summed(product))
     raise NotImplementedError(f"{op.output.name}: not a projection")
 
 
@@ -322,8 +322,7 @@ def _average(queries, keys, score, mask, values):
 def _ein(y, op, read, ctx):
     from .key_sum import over_keys
     a, b = y.args
-    from .contractions import summed as bound
-    summed = set(bound(y))
+    summed = set(contractions.summed(y))
     if isinstance(b, t.Param) and summed <= set(b.labels):
         return _projection(op, a, b, summed).apply(op, read(a), ctx)
     if over_keys(y, a, b) and isinstance(a, t.Input):

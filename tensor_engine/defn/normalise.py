@@ -7,7 +7,7 @@ from ..assumptions import BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, LAYER_NOR
 from ..primitives.base import Primitive
 from ..rulelang import (NOTHING, ONE_, UPDATE, Absent, Cat, Do, Flag, If, Input, Let, Need, Ref, Regime, Saturate,
                         Str, Sub, Sum, Term, Var, claim, str_eq)
-from . import term
+from . import contractions, term
 from .rules import Transfer, broadcast
 from .structure import projection
 
@@ -34,10 +34,8 @@ def parts(t):
         return None
     x = square.arg.args[0]
     kind = "l2" if square.how == "sum" else "rms"
-    match x:
-        case term.Co(fn="sub", args=(a, term.Red(how="mean") as mean)) if (
-                mean.arg is a and mean.over == square.over and mean.groups == square.groups and kind == "rms"):
-            x, kind = a, "layer"
+    if kind == "rms" and (source := contractions.centred_source(square)) is not None:
+        x, kind = source, "layer"
     return x, kind, square, gain, constant, eps, clamp
 
 

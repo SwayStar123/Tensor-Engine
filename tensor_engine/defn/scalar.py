@@ -10,7 +10,7 @@ from functools import lru_cache
 
 from .. import core
 from ..activations import ACTIVATIONS
-from . import term
+from . import contractions, term
 
 
 # A replacement executor under an old registry key does not inherit the original function's guarantees.
@@ -223,13 +223,10 @@ def _measure(request, nodes, step):
         if not (isinstance(t, term.Red) and isinstance(t.arg, term.Co) and t.arg.fn == "sq"):
             continue
         x = t.arg.args[0]
-        centre = isinstance(x, term.Co) and x.fn == "sub"
-        source = x.args[0] if centre else x
-        if centre:
-            mean = x.args[1]
-            if not (isinstance(mean, term.Red) and mean.how == "mean" and mean.arg is source
-                    and mean.over == t.over and mean.groups == t.groups):
-                return False
+        source = contractions.centred_source(t)
+        centre = source is not None
+        if not centre:
+            source = x
         if not isinstance(source, term.Input):
             return False
         row = step.constants[source.index].to(step.ctx.dtype)
