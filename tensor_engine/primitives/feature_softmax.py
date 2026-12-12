@@ -411,4 +411,5 @@ def correlation_map(n: int, logit_rms: float, backward: bool = False):
     """Vectorised correlation of two uses' weights (or their Jacobians), normalised by the one-row moment."""
     i = int(backward)
     unit = pair_moments(n, logit_rms, 1.0)[i] if backward else mean_sum_p2(n, logit_rms)
-    return np.vectorize(lambda rho: pair_moments(n, logit_rms, float(rho))[i] / unit, otypes=[float])
+    # Cauchy-Schwarz: project quadrature overshoot at nearly identical rows back into the next map's domain.
+    return np.vectorize(lambda rho: min(pair_moments(n, logit_rms, float(rho))[i] / unit, 1.0), otypes=[float])
