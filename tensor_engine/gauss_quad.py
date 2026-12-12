@@ -165,8 +165,13 @@ def _points(width: float, level: int, shift: int) -> tuple[int, ...]:
 def _request(instructions: tuple[str, ...], slots: tuple[int, ...], level: int, shift: int,
              width: float) -> tuple[tuple[Fraction, Fraction], ...]:
     points = _points(width, level, shift)
+    grid = level + shift
+    if any(op.startswith("abs ") for op in instructions):
+        # A zero at the origin costs O(h²) on each adjacent flat cell. Quarter just those widths.
+        grid += 2
+        points = tuple(m for n in points for m in ((4 * n,) if n else (-1, 0, 1)))
     text = " ".join(["quad", str(len(instructions)), *instructions, str(len(slots)), *map(str, slots),
-                     str(level + shift), str(len(points)), *map(str, points)])
+                     str(grid), str(len(points)), *map(str, points)])
     numbers = core.ask(text).split()
     if len(numbers) != 4 * len(slots):
         raise core.CoreError(f"quad: {len(numbers)} numbers for {len(slots)} slots")
