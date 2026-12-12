@@ -55,6 +55,7 @@ from .base import (first_order, UNIT, Dependence, Primitive, Sums, backward_sum,
                    gradient_formed, product_sum, weight_gradient, same_axes, use_positions, declared_positions)
 from .base import ForwardSum, forward_accumulation
 from .depth_stack import DepthStack, _count_key, stack_depth, stack_start
+from ..key_share import key_share
 from .stream import stream_updates
 
 RANDOM_QUERY = Stated(
@@ -108,8 +109,8 @@ ORTHOGONAL_KEYS = Stated(
     "part (-(g . B) u_0, `STATE_DIRECTION`): n ~ 2 N. An eps sized at this reading (`solve.eps_readings`) is "
     "sized at a bound where the mean term is one. Depth-tied writes W share one key u_w: the gradient is "
     "(g . W)(u_w - u_0) over n, which the reading bounds (its keys' gain is at least one). The query's share of "
-    "the sources' mean square (`key_share`) reads the keys' cosines as 0; their O(n / N) correction is not derived "
-    "(results/pro_prompts/P473)")
+    "the sources' mean square (`key_share`) is exact for independent uniform keys, a certified enclosure "
+    "(`tensor_engine.key_share`)")
 
 
 KEY_EPS = 1e-12             # the keys' RMS normalisation (`source_keys`)
@@ -630,24 +631,9 @@ def final_gain_mean(graph, optimizer, kwargs: dict, gain: str = "ln_f") -> tuple
 
 STATE_SHARE = ("at these depths a query's sources are not yet a dominant start beside its writes' sum "
                "(`STATE_DIRECTION`): per block the share of their mean square its gradient sees (`key_share`: the part "
-               "orthogonal to the state at orthogonal keys, `ORTHOGONAL_KEYS`) falls to its depth exponent from "
+               "orthogonal to the state over independent uniform keys, `ORTHOGONAL_KEYS`) falls to its depth exponent from "
                "above, block 1's read of the start alone has no gradient, and the blocks' copies pool by their "
                "consumers' gradients (`query_moments`), larger at the early blocks than the representative's")
-
-
-def key_share(rms, features: int) -> float:
-    """E|sum_s (g . v_s) u_s|^2 / (N^2 A), A = sum_s r_s^2, per unit of g's isotropic source's variance: the share of
-    the sources' mean square (RMS ``rms``) a query's gradient sees, g isotropic off their sum, at orthogonal keys
-    (`ORTHOGONAL_KEYS`): 1 - sum r^4 / A^2; refused beyond ``features`` sources, which cannot be orthogonal."""
-    import numpy as np
-    r = np.asarray(rms, dtype=float)
-    if len(r) > features:
-        raise DerivationError(f"key_share: {len(r)} sources over {features} features cannot have orthogonal keys "
-                              "(`ORTHOGONAL_KEYS`)")
-    if len(r) == 1:
-        return 0.0          # the projection removes the one source
-    total = float(r @ r)
-    return 1 - float((r ** 4).sum()) / total ** 2
 
 
 def query_moments(model, start, seq: int) -> dict[str, list[tuple[float, float]]]:
