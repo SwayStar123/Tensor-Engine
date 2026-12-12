@@ -2,7 +2,6 @@
 with its scale: these are what the depth join uses, not necessarily every input to the computation."""
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass, replace
 
 from ..assumptions import JOINT_CAPTURE_INDEPENDENCE, JointLaw, Stated
@@ -90,14 +89,10 @@ def _fold(node, read, op, scales):
     step = node.step
     if step is node.stream:
         return read(step)
-    if isinstance(step, t.Move) and isinstance(step.ix, t.Bc) and step.args == (node.stream,):
-        return read(node.stream)
     if isinstance(step, t.Input):
         return replace(read(step), inputs=tuple(range(len(op.inputs))))
-    if (isinstance(step, t.Move) and isinstance(step.ix, t.Cat) and step.ix.out.sort == t.ENTRIES
-            and node.stream in step.args and len(step.args) == 2):
-        value = read(step)
-        added = next((read(a) for a in step.args if a is not node.stream), None)
+    if (append := fold.appended(step)) and append[0] is node.stream:
+        value, added = read(step), read(append[1])
         if value and added:
             return replace(value, write=replace(added, law=value.law))
         return None
@@ -160,8 +155,8 @@ def capture(op, out, laws, scales) -> Population:
                 if None not in xs:
                     sizes = None if y.ix.out.sort == t.ENTRIES else [op.inputs[x.inputs[0]].size for x in xs]
                     return _sum(xs, sizes)
-            if isinstance(y.ix, t.Bc) and y.ix.axis.sort == t.ENTRIES:
-                return read(y.args[0])
+            if source := fold.singleton(y):
+                return read(source)
             if isinstance(y.ix, t.Bc) and y.ix.extent == 1 and isinstance(y.args[0], (t.Move, t.Red)):
                 return read(y.args[0])
         if isinstance(y, t.Ein):
@@ -191,7 +186,7 @@ def capture(op, out, laws, scales) -> Population:
                 x = read(parts[0])
                 return replace(x, law=renormalized(x.law)) if x and parts[1] == "layer" else x
             if (y.fn == "where" and isinstance(y.args[1], t.Input) and isinstance(y.args[2], t.Const)
-                    and isinstance(y.args[2].value, float) and math.isinf(y.args[2].value) and y.args[2].value < 0):
+                    and contractions.masked(y.args[2].value)):
                 return read(y.args[1])
             if args := pointwise.binary_inputs(y):
                 xs = [read(a) for a in args]

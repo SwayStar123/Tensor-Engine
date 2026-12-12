@@ -306,7 +306,7 @@ def fan_product(y):
         return False
     if not isinstance(x, t.Input) and not movement.window(x):
         return False
-    roles = structure.roles(y)
+    roles = structure.contraction_roles(y, w)
     return "in" in roles and all(role != "diag" or slot[0] == "group_dims" for role, slot in zip(roles, w.slots))
 
 
