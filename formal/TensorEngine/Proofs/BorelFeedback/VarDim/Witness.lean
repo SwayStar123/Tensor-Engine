@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.BorelFeedback.VarDim.ReorderingWitness
 import TensorEngine.Proofs.BorelFeedback.VarDim.Companion
 import TensorEngine.Proofs.BorelFeedback.VarDim.ClassFactor
 import TensorEngine.Proofs.BorelFeedback.VarDim.Counterexamples
@@ -294,16 +295,6 @@ theorem refocusing_self_loop_erratum :
     field_simp [Real.sqrt_ne_zero'.2 hx]
   · intro j
     exact div_self (by exact_mod_cast ((wideClass (0 : Fin 2) j).2 0).ne')
-
-/-- Two topological orders of the disconnected A1 and Aᵀ1 uses exercise different directed boxes. -/
-lemma instance_reordering_boxes :
-    ∃ (P : Program (Fin 2) 1 0) (f : Row 2 × Row 0 → ℝ) (Q : Reordered P 0 f),
-      Q.program.steinEdges 2 ≠ P.steinEdges 2 ∧
-      directedBox (Q.program.steinEdges 2) 1 ≠ directedBox (P.steinEdges 2) 1 ∧
-      (∀ r ∈ gammaBox (P.steinEdges 2) 1, ExactHyp P (P.edgeScales r) 2 0 f) ∧
-      (∀ r ∈ gammaBox (Q.program.steinEdges 2) 1,
-        ExactHyp Q.program (Q.program.edgeScales r) 2 0 Q.test) := by
-  sorry
 
 /-- A positive-probability but nonuniversal rank event on an actual feedback program. -/
 lemma instance_nontrivial_rank_event :
