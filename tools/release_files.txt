@@ -1854,7 +1854,6 @@ formal/TensorEngine/Proofs/Programs/General/X/Answers.lean
 formal/TensorEngine/Proofs/Programs/General/X/Base.lean
 formal/TensorEngine/Proofs/Programs/General/X/Congr.lean
 formal/TensorEngine/Proofs/Programs/General/X/Defs.lean
-formal/TensorEngine/Proofs/Programs/General/X/FwdThenBwd.lean
 formal/TensorEngine/Proofs/Programs/General/X/LawG.lean
 formal/TensorEngine/Proofs/Programs/General/X/MCalc.lean
 formal/TensorEngine/Proofs/Programs/General/X/MDefs.lean
@@ -1877,7 +1876,6 @@ formal/TensorEngine/Proofs/Programs/General/X/MlpT.lean
 formal/TensorEngine/Proofs/Programs/General/X/MlpTDefs.lean
 formal/TensorEngine/Proofs/Programs/General/X/MlpTExec.lean
 formal/TensorEngine/Proofs/Programs/General/X/MlpTanh.lean
-formal/TensorEngine/Proofs/Programs/General/X/Reuse.lean
 formal/TensorEngine/Proofs/Programs/General/X/RowWise.lean
 formal/TensorEngine/Proofs/Programs/General/X/Umat.lean
 formal/TensorEngine/Proofs/Programs/General/X/YLogistic.lean
