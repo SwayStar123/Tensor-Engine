@@ -13,9 +13,9 @@ from ..lipschitz import OpBound, const, no_rule
 from ..uniform_value import ZERO_VALUE
 from ..defn import rules as exponents
 from ..defn import pointwise, term
-from .base import (first_order, CARRIES, ConditionalMean, conditional_mean, KEPT, MASKED, POSITIVE, RELEASED, SHIFTS,
+from .base import (first_order, CARRIES, ConditionalMean, conditional_mean, KEPT, MASKED, RELEASED, SHIFTS,
                    Dependence, Primitive, Sums, every_entry, fixed_alike, loaded_table_stated, loaded_table_tail,
-                   own_first, passes, NONPOSITIVE, entry_ceiling, entry_floor)
+                   own_first, passes, entry_ceiling, entry_floor)
 
 
 def _expression(x, c):
@@ -73,18 +73,6 @@ class Offset(ConditionalMean, Primitive):
 
     stated = loaded_table_stated
     entry_tail = loaded_table_tail
-
-    def entry_floor(self, op, floors):
-        # x + c >= c > 0 for a nonnegative x and a recorded positive constant c (var + eps)
-        value = op.attrs.get("value")
-        positive = isinstance(value, (int, float)) and value > 0 and not op.has_factor
-        return POSITIVE if positive and floors[0] is not None else None
-
-    def entry_ceiling(self, op, floors, ceilings):
-        # x + c <= 0 for a nonpositive x and a recorded constant c <= 0
-        value = op.attrs.get("value")
-        nonpositive = isinstance(value, (int, float)) and value <= 0 and not op.has_factor
-        return NONPOSITIVE if nonpositive and ceilings[0] is not None else None
 
     def equivariant_at(self, op, axis):
         return fixed_alike(op, axis)

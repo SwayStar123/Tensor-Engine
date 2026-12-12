@@ -11,8 +11,8 @@ from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, least
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import (first_order, CARRIES, NARROWED, NONNEGATIVE, ZERO, Dependence, OwnGains, Primitive, Sums, heavier,
-                   rescaled, scaled_tail, subgaussian, weaker, NONPOSITIVE)
+from .base import (first_order, CARRIES, NARROWED, ZERO, Dependence, OwnGains, Primitive, Sums, heavier,
+                   rescaled, scaled_tail, subgaussian)
 
 
 def _expression(a, b):
@@ -53,21 +53,6 @@ class Mul(Primitive):
         # a bounded factor keeps the other's tail (`heavier`: independent where both are, if their random sources are
         # disjoint); two sub-Gaussian ones make a sub-exponential (h * h)
         return scaled_tail(op, heavier(op, *tails)) if sum(map(subgaussian, tails)) <= 1 else None
-
-    def entry_floor(self, op, floors):
-        # a product of even powers of shared factors is nonnegative (h * h); of floored factors, at least their floors'
-        if op.has_factor:
-            return None
-        if all(k % 2 == 0 for k in _powers(op.output).values()):
-            return weaker(*floors) if None not in floors else NONNEGATIVE
-        return weaker(*floors)
-
-    def entry_ceiling(self, op, floors, ceilings):
-        # a product of one-signed factors, an odd number of them nonpositive
-        signs = [1 if f is not None else -1 if c is not None else None for f, c in zip(floors, ceilings)]
-        if op.has_factor or None in signs:
-            return None
-        return NONPOSITIVE if signs.count(-1) % 2 else None
 
     def capture_law(self, op, laws, scales):
         if Law.UNKNOWN in laws:
