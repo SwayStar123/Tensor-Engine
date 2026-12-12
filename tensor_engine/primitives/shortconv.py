@@ -30,7 +30,8 @@ from ..rulelang import (DX, G, NOTHING, X, Acting, And, Cat, Expr, If, Let, OnTe
                         Var, claim, present_, str_eq)
 from ..rulelang import semantics
 from ..defn import matrix
-from .base import (first_order, PARAM, Dependence, OwnGains, Primitive, backward_sum, gradient_formed, product_sum, rescaled,
+from .base import (first_order, PARAM, Dependence, OwnGains, Primitive, backward_sum, gradient_formed, product_sum,
+                   rescaled,
                    weight_gradient, weight_std, use_positions)
 
 TAP_INDEPENDENCE = Stated(
@@ -77,7 +78,8 @@ DELTA = with_taps(Acting(
 # the transposed convolution with the random taps: CLT (tap independence); `matrix.GROWN_ACTS` (a grown part acts on
 # the gradient in training or when it is the only part, backward alignment) is shared by linear, grouped and this rule
 BACKWARD = with_taps(Cat(If(present_(SIGMA), Under((TAP_INDEPENDENCE,), window(SIGMA, G, 1), Ref("taps")), NOTHING),
-                         If(matrix.GROWN_ACTS, Under((BACKWARD_ALIGNMENT,), window(GROWN, G, 0), Ref("taps")), NOTHING)))
+                         If(matrix.GROWN_ACTS, Under((BACKWARD_ALIGNMENT,),
+                                 window(GROWN, G, 0), Ref("taps")), NOTHING)))
 
 
 class ShortConv(Primitive):

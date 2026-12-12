@@ -25,7 +25,8 @@ class Inverted:
         return like.bernoulli_(1 - p).div_(1 - p)
 
 
-NOISE_CHANNEL = {"coordinate": rules.Channel.NOISE, "example": rules.Channel.EXAMPLE_NOISE}   # mask granularity -> channel
+# mask granularity -> channel
+NOISE_CHANNEL = {"coordinate": rules.Channel.NOISE, "example": rules.Channel.EXAMPLE_NOISE}
 NOISE = StrIn(Str("channel"), tuple(c.value for c in rules.NOISE_CHANNELS))
 # the context's channel is the one the op's own mask injects its noise into (`Dropout.noise_channel`)
 OWN_CHANNEL = functools.reduce(Or, (And(str_eq(Str("per"), per), str_eq(Str("channel"), channel.value))

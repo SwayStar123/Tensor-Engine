@@ -54,8 +54,8 @@ def _number(x):
 
 def program(op, defn, floors=None, ceilings=None, precision="exact"):
     """Reuse the wire DAG while the graph is immutable, never across derivations."""
-    from ..primitives.base import _scoped
-    memo = _scoped("scalar programs")
+    from ..primitives.base import scoped_memo
+    memo = scoped_memo("scalar programs")
     key = op, defn.out, tuple(floors or ()), tuple(ceilings or ()), precision
     if key not in memo:
         nodes = term.walk(defn.out)

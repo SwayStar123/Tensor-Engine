@@ -76,7 +76,8 @@ def _direction(reverse):
     op = g.act(g.input("x", d, encoding=DENSE), "relu").producer
     x = term.Input((term.B, term.P, term.feature(d)), 0)
     r = term.recurrence((x,), (term.B, term.feature(d)), x.labels, ONE, lambda s, v: (v, s), "memory")
-    return reads._encode(op, term.Defn(replace(r, reverse=reverse)))
+    out = term.Term(x.labels) if reverse is None else replace(r, reverse=reverse)
+    return reads._encode(op, term.Defn(out))
 
 
 def _undeclared(growing, contraction, name=None):
@@ -123,8 +124,8 @@ NOT_CHECKS = {"tensor_engine.defn.bases:_extent.<locals>.leaf":
 
 # a layout placing a dim twice or not at all has no labelling (an unplaced feature would go unread)
 PLANTS = {"tensor_engine.defn.term:walk": guards(_cycle, (False,), [(True,)], raises=DerivationError),
-          "tensor_engine.defn.reads:_encode.<locals>.node": guards(_direction, (False,), [(True,)],
-                                                                   raises=DerivationError),
+          "tensor_engine.defn.reads:_encode.<locals>.node": guards(
+              _direction, (False,), [(True,), (None,)], raises=(DerivationError, TypeError)),
           "tensor_engine.defn.run:_Interpreter._shape": guards(_extent, (True,), [(False,)]),
           "tensor_engine.defn.run:_Interpreter._move": guards(
               _movement, (term.Aff(term.P, term.P),),
@@ -143,7 +144,8 @@ PLANTS = {"tensor_engine.defn.term:walk": guards(_cycle, (False,), [(True,)], ra
           # a summed feature label naming no input or parameter slot has no coordinate to anchor
           "tensor_engine.defn.counts:inventory.<locals>.total": guards(_forward_sums, ("d",), [("g",)]),
           "tensor_engine.defn.counts:_display": guards(
-              _undeclared, (False, False), [(True, True), (True, False), (True, False, "named")], raises=DerivationError),
+              _undeclared, (False, False), [(True, True), (True, False), (True, False, "named")],
+              raises=DerivationError),
           "tensor_engine.defn.counts:_terms": guards(_unknown, (True,), [(False,)], raises=DerivationError),
           # an input with fewer dims than the parameter side it reads has no labelling of that side
           "tensor_engine.primitives.linear:MatrixUse.defn": guards(_linear, (2,), [(1,)])}

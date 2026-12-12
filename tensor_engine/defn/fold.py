@@ -51,7 +51,7 @@ def grown_response(per_block: Expr, depth: Expr) -> Expr:
 
 
 def summed_forward(summed: dict) -> Expr:
-    """At init the L writes are independent, so they add like a random sum (CLT: claims.RESIDUAL_FORWARD); the stream at a
+    """At init L writes are independent, so they add like a random sum (CLT: claims.RESIDUAL_FORWARD); the stream at a
     typical layer must not be dominated by them (claims.RESIDUAL_DEPTH_BOUND: factor + depth/2 + branch - stream <= 0).
     The writes of blocks sharing their weights (near-identical inputs), or built from nothing that differs across
     blocks, are the same vector (`roles.depth_tied_residuals`): a coherent sum (L), not the random one; a write's part

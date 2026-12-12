@@ -2,17 +2,18 @@
 derived (`defn.reads`, `defn.counts`), with the kernel it executes as.
 
 A label names one coordinate space; equal labels in one term are the same coordinates. Its sort: `BATCH` (the
-examples), `POSITION` (the op's own position axis), `KEY` (a pairwise tensor's key axis), `ENTRIES` (depth stack), `FEATURE` (a graph `Dim`),
-`STORAGE` (an executed axis of unknown role).
+examples), `POSITION` (the op's own position axis), `KEY` (a pairwise tensor's key axis), `ENTRIES` (depth stack),
+`FEATURE` (a graph `Dim`), `STORAGE` (an executed axis of unknown role).
 ``count``: the terms a sum over it adds (a feature label's dim's size unless bound otherwise: a key's visible keys, a
 recurrence's memory, a routed group's selected members). A value's labels are its axes, in order.
 
 Instructions: `Ein` (product of its operands over the union of their labels, summed over those not in its own),
 `Co` (a coordinatewise function, operands broadcast over the union), `Red` (sum, mean, max or prod over labels), `Sel`
 (a detached top-k indicator along a label), `Move` (an index map: Aff, Mod, Gat, Cat, Radix, Bc or Drop),
-`Pred` (an index predicate), `Stop` (no gradient), `Draw` (fresh noise), `Fold` (one step along a stream), `Rec` (a recurrence along the
-position). Leaves: `Input` (an op input; ``one_hot``: a lookup's ids), `Param` (the op's parameter, each axis its
-slot), `Fac` (the engine's multiplier), `Const`, `Buf`, and inside a `Rec` its `Slot`s. ``name``: what a sum is called
+`Pred` (an index predicate), `Stop` (no gradient), `Draw` (fresh noise), `Fold` (one step along a stream),
+`Rec` (a recurrence along the position). Leaves: `Input` (an op input; ``one_hot``: a lookup's ids),
+`Param` (the op's parameter, each axis its slot), `Fac` (the engine's multiplier), `Const`, `Buf`, and inside a `Rec`
+its `Slot`s. ``name``: what a sum is called
 (`counts`). ``executes_as``: the kernel `Primitive.run` calls; the term interpreted (`defn.run`) gives the same output
 (`tests/test_defn.py`)."""
 from __future__ import annotations
@@ -475,7 +476,8 @@ def red(how: str, over: tuple[Label, ...], arg: Term, name: str | None = None, g
         axes: tuple = (), *, first: Term | None = None) -> Red:
     """Grouped (``groups`` > 1), the first reduced feature label stays: each entry holds its group's statistic."""
     kept = next(lab for lab in over if lab.dim is not None) if groups != 1 else None
-    return Red(tuple(lab for lab in arg.labels if lab not in over or lab is kept), how, over, arg, name, groups, axes, first)
+    return Red(tuple(lab for lab in arg.labels if lab not in over or lab is kept),
+               how, over, arg, name, groups, axes, first)
 
 
 def walk(t: Term, *, bodies: bool = True):

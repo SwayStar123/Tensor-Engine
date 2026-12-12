@@ -124,16 +124,16 @@ def _by_fn(table: tuple, read, body, which: int) -> r.Case:
 
 
 def _activation_stated(self, op, assumptions=None):
-    from ..primitives.act import _lipschitz_claim, _range_premises, _ranged, _unranged
+    from ..primitives.act import lipschitz_claim, range_premises, ranged, unranged
     from ..primitives.base import Primitive
     fn = op.attrs["fn"]
-    regime = _lipschitz_claim(fn).regime
+    regime = lipschitz_claim(fn).regime
     own = Primitive.own_stated(self, op, assumptions) + (() if regime is None else (regime,))
-    if not _ranged(fn):
+    if not ranged(fn):
         return own
-    premises = _range_premises(op.output.name, fn, op.inputs[0])
+    premises = range_premises(op.output.name, fn, op.inputs[0])
     if premises is None:
-        raise DerivationError(_unranged(op.output.name, fn, op.inputs[0]))
+        raise DerivationError(unranged(op.output.name, fn, op.inputs[0]))
     return own + premises
 
 
@@ -154,8 +154,8 @@ def _activation(table):
 
 def _fixed_stated(self, op, assumptions=None):
     from ..primitives.base import loaded_table_stated
-    from ..primitives.scale import _known_scale
-    return loaded_table_stated(self, op, assumptions) + (() if _known_scale(op) else (MULTIPLIER_SCALE_BOUNDS,))
+    from ..primitives.scale import known_scale
+    return loaded_table_stated(self, op, assumptions) + (() if known_scale(op) else (MULTIPLIER_SCALE_BOUNDS,))
 
 
 def fixed(a):

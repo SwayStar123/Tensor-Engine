@@ -1027,7 +1027,8 @@ ALIGNED_MEMBERS = Stated(
 PER_BLOCK_ACTION = Stated(
     "per-block grown action",
     "a grown part's backward on a gradient supported on k of its N row blocks is read block by block: each active "
-    "block's grown rows act on its own gradient as an update with the fans swapped (`linear.routed_grown`). For a flat "
+    "block's grown rows act on its own gradient as an update with the fans swapped "
+    "(`defn.matrix.routed_grown`). For a flat "
     "(Muon) update this is (N / k)^1/2 below the whole matrix's spectral bound: its top singular directions are taken "
     "to spread over every block, so a gradient on k of them overlaps them by (k / N)^1/2. A later step's gradient on "
     "the same rows can exceed this spread reading, an open under-read (`polar router rows`).")
@@ -1162,7 +1163,8 @@ ZERO_PRODUCTS = Stated(
     "saddle `DegenerateInit`, and the steps before a zero-init's dependents first move) stays exactly 0 under any "
     "rounding, summation order or stochastic rounding, but only while every value is finite (inf * 0 = NaN) and no "
     "eps vanishes in the dtype it is added in, an optimizer state's or a normaliser's input (0 / 0 = NaN, "
-    "`compounding.vanishes`; the graph analysis uses exact positive eps; the kernel must preserve it); otherwise the executed "
+    "`compounding.vanishes`; the graph analysis uses exact positive eps; the kernel must preserve "
+    "it); otherwise the executed "
     "state is NaN, not the saddle. A damped step on it is then exactly 0 / (0 + eps) = 0: no rounding noise for the damping to "
     "suppress. With L2 coupled into a normalised step, lambda W alone reaches the normaliser: a full step from step 1 "
     "(`Optimizer.steps_at_zero_gradient`, where lambda is declared), finite only while eps or (lambda W)^2 does not "

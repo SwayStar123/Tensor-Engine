@@ -211,7 +211,8 @@ class Projection:
         rms = weight_std(op, ctx) * (1.0 if self.lookup else x.rms * math.sqrt(ctx.numel(self.fan)))
         rows = {}
         if (self.out and rms and getattr(ctx, "init_law", None) == InitLaw.GAUSSIAN and not self.window
-                and unknown_value(op) == "random draw" and fresh_use(op) and not op.value_mapped and op.param.ball is None):
+                and unknown_value(op) == "random draw" and fresh_use(op)
+                and not op.value_mapped and op.param.ball is None):
             fixed = self.lookup or self.fan in x.rows and x.rows[self.fan].fixed
             for i in range(len(self.out)):
                 dims = self.out[i:]

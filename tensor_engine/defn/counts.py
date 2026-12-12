@@ -1,4 +1,4 @@
-"""What a primitive's term says of its sums (D2): each contraction, additive reduction and recurrence adds its summed
+"""What a primitive's term says of its sums: each contraction, additive reduction and recurrence adds its summed
 labels' terms per output entry (`Primitive.forward_sums`). A label a `Sel` masks counts its selected entries; a
 one-hot operand's label selects one term, no sum. A summed feature label anchors its coordinate at the first input or
 parameter slot it names (`ForwardSum.axes`; its physical axis where an executed axis names it and the layout leaves

@@ -25,7 +25,9 @@ from ..defn.scalar import machine_epsilon
 from ..defn import accumulate, normalise as radial, term
 from ..defn import rules as exponents
 from .base import (ANY, FEATURES, MAPS, NORMALISED, PARAM, POSITION, SCALE,
-                   BaseValue, Dependence, FloorRows, InitRows, Primitive, RowMultiple, Tail, UnsupportedFirstStepError, constant_start, couples_slots, floor_bound, floor_read, mapped_parameter, passes, refuse_unknown_gain, rescaled, unknown_value)
+                   BaseValue, Dependence, FloorRows, InitRows, Primitive, RowMultiple, Tail,
+                   UnsupportedFirstStepError, constant_start, couples_slots, floor_bound, floor_read,
+                   mapped_parameter, passes, refuse_unknown_gain, rescaled, unknown_value)
 
 NORM_PROFILE_FLOOR = Stated(
     "normalisation's profile floor",
@@ -268,7 +270,8 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
                 raise DerivationError(f"{op.output.name}: the executed gain axes do not match its weight")
             gain = term.Param(dims, tuple(("out_dims", j) for j in range(len(dims))))
         y = _expression(kind, term.Input(labels, 0), over, reduction.groups, axes, gain,
-                        term.Const((), machine_epsilon if op.attrs.get("default_eps") else _eps(op)), _eps(op) if op.attrs.get("clamp") else None)
+                        term.Const((), machine_epsilon if op.attrs.get("default_eps") else _eps(op)),
+                        _eps(op) if op.attrs.get("clamp") else None)
         if (constant := op.attrs.get("constant_gain")) is not None:
             y = term.co("mul", y, term.Const((), constant))
         return term.Defn(y, lambda xs_, w, ctx: _normalise(op, xs_[0], w, ctx))
@@ -297,7 +300,8 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
                     law, assumes = Coherence.ALIGNED, (SHARED_BATCH_MEAN,)
                 else:
                     law, assumes = Coherence.INDEPENDENT, (LAYER_NORM_UNCORRELATED,)
-            sums.append(Accumulation(site.what, site.length, rules.aligned_gain(site.length, law), assumes, forward=True))
+            sums.append(Accumulation(site.what, site.length, rules.aligned_gain(site.length, law), assumes,
+                                     forward=True))
         for site in backward:
             if site.port is None:
                 spans = next(accumulate.slot_count(t) for t, _ in forward if isinstance(t, term.Red))
@@ -552,7 +556,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
 
     def predict(self, op, xs, ctx):
         kind = op.attrs["norm_kind"]
-        if kind != "l2" and (why := _not_feature_statistics(op)):
+        if kind != "l2" and (why := not_feature_statistics(op)):
             raise DerivationError(why)
         return super().predict(op, xs, ctx)
 
@@ -569,7 +573,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         kind = op.attrs["norm_kind"]
         if kind == "l2":
             raise FirstStepRefused(f"first-step coefficients of {op.output.name}: an L2 norm")
-        if why := _not_feature_statistics(op):
+        if why := not_feature_statistics(op):
             raise FirstStepRefused(why)
         ctx, x = sc.ctx, xs[0]
         n, eps = reduction_count(op, ctx), _eps(op, ctx)
@@ -1047,7 +1051,7 @@ def radial_share(op, x, eps):
     return per_group(x, dims, reduction.split(x.dim()), share)
 
 
-def _not_feature_statistics(op) -> str | None:
+def not_feature_statistics(op) -> str | None:
     """Why the statistic is not one over the trailing feature dims (which prediction and first-step rules read), or
     None."""
     over = op.attrs["over"]

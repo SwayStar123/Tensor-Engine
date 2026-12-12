@@ -1,4 +1,4 @@
-"""What a primitive's term says of its reads (D1): per input its `index_maps.Map`, the dims it stays local along
+"""What a primitive's term says of its reads: per input its `index_maps.Map`, the dims it stays local along
 (`Primitive.local_along`), whether it sums its key axis away (`Primitive.key_consumed`), all composed in the verified
 core (`Core/Term.lean`, `reads.term`); and which axes index one coordinate space (`Primitive.axis_links`: the slots
 one label names). Without the core every read is the top: `index_maps.unknown`, no locality, no key consumed."""
@@ -188,7 +188,8 @@ def _encode(op: Op, defn: term.Defn, query="reads.term") -> str:
 
     def dims(t, labs) -> str:
         pairs = zip(t.dims, feature_labels(t, labs))
-        return " ".join([str(len(t.dims)), *(f"{core._name(d.name)} {labels.setdefault(lab, len(labels))}" for d, lab in pairs)])
+        slots = (f"{core._name(d.name)} {labels.setdefault(lab, len(labels))}" for d, lab in pairs)
+        return " ".join([str(len(t.dims)), *slots])
     xs = [dims(x, leaves[i].labels) if i in leaves else "0" for i, x in enumerate(op.inputs)]
     y = dims(op.output, defn.out.labels)
 
@@ -196,7 +197,8 @@ def _encode(op: Op, defn: term.Defn, query="reads.term") -> str:
 
     def label(lab):
         base = lab.dim.base_size or 0 if lab.dim is not None else 0
-        scale = 0 if lab.dim is None else 1 if not lab.dim.size.powers else scales.setdefault(lab.dim.size, len(scales) + 2)
+        scale = 0 if lab.dim is None else 1 if not lab.dim.size.powers else scales.setdefault(
+            lab.dim.size, len(scales) + 2)
         extent = lab.dim if lab.extent == "infer" and lab.dim is not None else lab.extent
         if isinstance(extent, Dim) and extent.extent is not None:
             extent = extent.extent

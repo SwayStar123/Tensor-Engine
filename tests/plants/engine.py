@@ -36,7 +36,7 @@ from tensor_engine.primitives import (PRIMITIVES, check_forward_homogeneity, che
                                       forward_homogeneity_theorem)
 from tensor_engine.primitives.base import per_entry_support
 from tensor_engine.primitives.depth_read import _whole
-from tensor_engine.primitives.norm import _not_feature_statistics
+from tensor_engine.primitives.norm import not_feature_statistics
 from tensor_engine.primitives.position_reduce import _checked_table
 from tensor_engine.primitives.route import moe_block
 from tensor_engine.provenance import _routed_members, broadcast_parameter_means
@@ -779,7 +779,7 @@ def _norm_over(**options):
     d = g.dim("d", width=1)
     y = g.norm(g.input("x", (d,), encoding="dense"), "ln", over=Reduction.of(g, (d,), "ln", **options))
     g.loss(y)
-    return _not_feature_statistics(y.producer)
+    return not_feature_statistics(y.producer)
 
 
 def _executed_axes():
@@ -787,7 +787,7 @@ def _executed_axes():
     d = g.dim("d", width=1)
     y = g.norm(g.input("x", (d,), encoding="dense"), "ln", over=Reduction.of(g, (d,), "ln", executed=((0,), 1)))
     g.loss(y)
-    return _not_feature_statistics(y.producer)
+    return not_feature_statistics(y.producer)
 
 
 def _support(edit=lambda op: None):
@@ -823,7 +823,7 @@ PRIMITIVE_CHECKS = {
     "tensor_engine.primitives:check_forward_homogeneity": Plant(
         lambda: check_forward_homogeneity(_stream_op(), [ONE], [ONE, Mono.of(width=1)]),
         lambda: check_forward_homogeneity(_stream_op(), [ONE], [ONE]), raises=RuntimeError),
-    "tensor_engine.primitives.norm:_not_feature_statistics": (
+    "tensor_engine.primitives.norm:not_feature_statistics": (
         Plant(lambda: _norm_over(groups=2), lambda: _norm_over()),
         Plant(_executed_axes, lambda: _norm_over())),
     "tensor_engine.primitives.position_reduce:_checked_table": tuple(

@@ -343,7 +343,7 @@ def test_shared_act_claims_bound_every_activation_routed_to_them(claim, prefix, 
 def act_arms(direction: str) -> list[tuple[str | None, tuple[str, ...]]]:
     """(a claim it cites, None: none; its activations) per claim of each arm of the generated act rule's
     ``direction``, read through the arm's `If`s (an on-range activation's sub-Gaussian arm cites its sub-Gaussian
-    claim, `act._by_fn`)."""
+    claim, `defn.rules._by_fn`)."""
     case = getattr(Act().rule_set, direction)
     case = case[0] if isinstance(case, tuple) else case.then
     out = []

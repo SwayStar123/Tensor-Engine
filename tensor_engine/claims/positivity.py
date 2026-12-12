@@ -1109,7 +1109,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
         ('backward', 'in0: factor+g+gain+grown'), ('delta', 'dx0+factor+gain+grown'),
         ('delta', 'dx0+factor+gain+sigma'), ('delta', 'emit local: dx0+factor+gain+sigma'),
         ('delta', 'emit prop: dx0+factor+gain+sigma'), ('delta', 'emit prop_grown: dx0+factor+gain+grown'))},
-    # a flat update on a routed output read on its selected members (`linear._forward_gains`)
+    # a flat update on a routed output read on its selected members (`defn.matrix._forward_gains`)
     **{('linear', direction, 'selected_rms', 0, role):
        ("upper_only: selected_rms bounds the selected rows' RMS by sqrt(N / k) times the whole update's, equal only if "
         "the update vanishes off those rows, which polar router rows states and nothing derives")
@@ -1235,7 +1235,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     # ----- norm -----
     ('norm', 'forward', 'l2_norm_output', 0, '1'): 'lower: l2_norm_output_lower',
     ('norm', 'forward', 'l2_norm_output', 0, 'sigma'): 'lower: l2_norm_output_lower',
-    # the floor-bound branch (`defn.normalise.through_floor`): rms_norm_output_lower's min(1, ms / eps) row by row; the l2
+    # floor branch (`defn.normalise.through_floor`): rms_norm_output_lower's min(1, ms / eps) row by row; the l2
     # claim stops at eps
     **{('norm', direction, 'l2_norm_output', 0, role): 'upper_only: l2_norm_output_lower covers S >= eps only'
        for direction, role in (('forward', 'x0'), ('forward', 'sigma+x0'), ('param_activation', 'x0'))},

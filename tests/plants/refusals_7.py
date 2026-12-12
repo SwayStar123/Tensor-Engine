@@ -20,6 +20,7 @@ from tensor_engine.assumptions import DENSE_GRADIENT_SUPPORT
 from tensor_engine import _parametric_affine as PA, crossover, fx_rewrites, grades, param_geometry as PG, rulelang
 from tensor_engine import validate as V
 from tensor_engine.crossover import Crossover, Reach
+from tensor_engine.graph import Op, Tensor
 from tensor_engine.claims import ATTENTION_AVERAGE_ENERGY, ATTENTION_VALUE_WEIGHT_GRADIENT, CLAIMS
 from tensor_engine.claims.core import PROBABILITY_WEIGHTS
 from tensor_engine.errors import (DerivationError, FirstStepRefused, FrontendError, LimitRefusal,
@@ -395,9 +396,9 @@ RESHAPE = Reshape()
 
 
 def reshape_op(attrs, before=(A, B), after=(A, B), layout=None, placement=None):
-    x = SimpleNamespace(name="x", dims=before, physical_layout=layout, placement=placement)
-    return SimpleNamespace(kind="reshape", attrs=attrs, inputs=(x,),
-                           output=SimpleNamespace(name="y", dims=after, physical_layout=None, placement=None))
+    x = Tensor("x", before, layout=layout)
+    x.placement = placement
+    return Op("reshape", (x,), Tensor("y", after), attrs=attrs)
 
 
 def _reshaped(width: int):
@@ -444,7 +445,8 @@ RESHAPE_PLANTS = {
     "tensor_engine.primitives.reshape:Reshape.defn.<locals>.execute.<locals>.runtime_extent": guards(
         lambda leaf: _run({"physical_shape": (2, 2, leaf)}), (("input", "x", 1),), [("seq",)]),
     "tensor_engine.primitives.reshape:_check_features": guards(
-        lambda layout: reshape_module._check_features(SimpleNamespace(name="t", dims=(A, B)), layout), (("batch", A, B),),
+        lambda layout: reshape_module._check_features(SimpleNamespace(name="t", dims=(A, B)), layout),
+        (("batch", A, B),),
         [(("batch", B, A),)], DerivationError),
 }
 

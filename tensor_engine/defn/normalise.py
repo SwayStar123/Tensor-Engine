@@ -66,7 +66,8 @@ def through_floor(nominal):
 
 def _stated(self, op, assumptions=None):
     centred = op.attrs["norm_kind"] in CENTRED.values     # its backward also annihilates the constant exactly
-    return (tuple(a for a in Primitive.own_stated(self, op, assumptions) if not centred or a is not BOUNDED_RADIAL_SHARE)
+    stated = Primitive.own_stated(self, op, assumptions)
+    return (tuple(a for a in stated if not centred or a is not BOUNDED_RADIAL_SHARE)
             + ((LAYER_NORM_UNCORRELATED, BOUNDED_CENTRED_SHARE) if centred else ()))
 
 

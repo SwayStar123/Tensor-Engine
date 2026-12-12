@@ -174,7 +174,8 @@ class Rope(Primitive):
             from .. import torch_ops
             position_axis = op.attrs.get("position_axis", 1)
             value = xs[0].movedim(position_axis, 1)
-            value = torch_ops.rope(value, value.dim() - 3, op.attrs.get("base", ROPE_BASE), op.attrs.get("inverse", False),
+            value = torch_ops.rope(value, value.dim() - 3, op.attrs.get("base", ROPE_BASE),
+                                   op.attrs.get("inverse", False),
                                    op.attrs.get("position_scale", 1), _frequencies(op, ctx))
             return value.movedim(1, position_axis)
 

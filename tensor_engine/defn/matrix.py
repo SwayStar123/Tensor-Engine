@@ -25,7 +25,8 @@ def contracts(product):
 
 SIGMA, GROWN = Var("sigma"), Var("grown")        # the weight parts (absent: zero init, no grown part)
 STRUCTURE, RANK, ROUTED = Str("structure"), Var("rank"), Var("routed_output")
-_USED_FAN_IN = If(Flag("transpose"), Var("param_fan_out"), Var("param_fan_in"))   # the fans as used (a tied head transposed)
+# the fans as used (a tied head transposed)
+_USED_FAN_IN = If(Flag("transpose"), Var("param_fan_out"), Var("param_fan_in"))
 FAN_OUT = If(Flag("transpose"), Var("param_fan_in"), Var("param_fan_out"))
 # a one-hot input selects one weight entry per output (claims.LINEAR_LOOKUP): the rules read the layer as a sum over
 # fan-in 1 of an O(1) input, whether or not the one-hot dim grows
@@ -149,16 +150,16 @@ PARAM_ACTIVATION = Sum(If(Flag("selects"), Sum(X, K, Var("read_share")), Sum(X, 
 
 def stated(self, op, assumptions=None):
     """Conditions behind the random-matrix readings and sign-update gains."""
-    from ..primitives.linear import _row_law, _selects, drawn, read_fans
+    from ..primitives.linear import lookup_law, selects_rows, drawn, read_fans
     update = () if assumptions is None else rules.tested_use_stated(
         rules.param_structure(op, assumptions), semantics.quantity(POSITIONS, op), read_fans(op)[0],
         semantics.condition(READS_M, op))
-    rows = _row_law(op).stated(lookup_ids(op.inputs[0])) if _selects(op) else ()      # `read_share`'s law
+    rows = lookup_law(op).stated(lookup_ids(op.inputs[0])) if selects_rows(op) else ()      # `read_share`'s law
     rows += (COMMON_PART_POSITIONS,) if op.attrs.get("common_part") else ()
     rows += (SPAN_RANK_POSITIONS,) if op.attrs.get("span_rank") else ()
     if provenance.zero_at_init(op.param):
         return self.assumes + update + rows
-    forward = () if _selects(op) else (VANISHING_Z_DOT, RANDOM_FORWARD_INDEPENDENCE)
+    forward = () if selects_rows(op) else (VANISHING_Z_DOT, RANDOM_FORWARD_INDEPENDENCE)
     undrawn = () if drawn(op.param) else (UNDRAWN_INIT_READING,)
     return self.assumes + forward + undrawn + update + rows
 

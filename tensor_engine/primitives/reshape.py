@@ -533,7 +533,7 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
                 known_size = math.prod(value for value in shape if value != -1)
                 if -1 not in shape and known_size != xs[0].numel():
                     raise ValueError(
-                        f"{op.output.name}: input has {xs[0].numel()} elements, but traced reshape requires {known_size}")
+                        f"{op.output.name}: input has {xs[0].numel()} entries, shape needs {known_size}")
                 return xs[0].reshape(*shape)
             value = xs[0]
             if "physical_index" in op.attrs:

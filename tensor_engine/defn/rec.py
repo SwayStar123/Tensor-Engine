@@ -11,7 +11,7 @@ def moments(rec: term.Rec, op, xs, ctx):
     """Track diagonal state energy per gate-law atom under independent, isotropic keys.
     See DeltaMemory.erasure_predict_sigma for the one-law recursion; channel pooling is an assumption."""
     import numpy as np
-    from ..primitives.delta_rule import _atoms, _grows, gate_laws
+    from ..primitives.delta_rule import gate_atoms, energy_grows, gate_laws
     # scan.rank_one has established the read, key and write slots and the shared erasure path.
     carry, update = rec.next.args
     erase = isinstance(carry, term.Co) and carry.fn == "sub"
@@ -32,8 +32,8 @@ def moments(rec: term.Rec, op, xs, ctx):
             raise FirstStepRefused(f"{op.output.name}: the {name} gate's rho {rho:g} at RMS {rms:g} is not a "
                                    "nonnegative gate i.i.d. across positions, which the init moments read")
     laws = gate_laws(op)
-    wb, mbs, sbs = _atoms(laws.get("beta"), (beta, rho_beta), ctx)
-    wa, mas, sas = _atoms(laws.get("decay"), (alpha, rho_alpha), ctx)
+    wb, mbs, sbs = gate_atoms(laws.get("beta"), (beta, rho_beta), ctx)
+    wa, mas, sas = gate_atoms(laws.get("decay"), (alpha, rho_alpha), ctx)
     key = dk * k ** 2                                           # K^2
 
     def recursion(mb, sb):
@@ -45,7 +45,7 @@ def moments(rec: term.Rec, op, xs, ctx):
     mean_field = channel
     # the radius rises with lam, kap and E[alpha^2], so the moments' enclosures decide it at their growing ends
     kap, lam, _ = recursion(mbs[0], sbs[2])
-    if _grows(lam, dk * kap, sas[2], wa, mean_field):
+    if energy_grows(lam, dk * kap, sas[2], wa, mean_field):
         raise FirstStepRefused(f"{op.output.name}: the state's energy step has radius > 1 (E[alpha^2] psi > 1 "
                                "for one law), a state growing geometrically with the sequence (no "
                                "contraction), which the scan's rules do not read")

@@ -1279,7 +1279,7 @@ def test_aligned_members_rest_on_the_parameters_upstream_of_the_grown_blocks(cut
     ({"top": 1}, {"top": 1}, set(), {"A", "B"}),
 ], ids=["growing_top", "fixed_top", "fixed_experts_and_top", "fixed_experts_per_top"])
 def test_routed_grown_block_statements(experts_axes, top_axes, per_block, aligned):
-    """W's grown part acts on a gradient on top of the experts' blocks (`linear.routed_grown`): read block by block
+    """W's grown part acts on a gradient on top of the experts' blocks (`defn.matrix.routed_grown`): read block by block
     (`PER_BLOCK_ACTION`, (N / k)^1/2 below Muon's whole-matrix spectral bound) where N / k grows, not where N and k grow
     together; the blocks' coherent sum (`ALIGNED_MEMBERS`) is about the active blocks, so a fixed top states nothing."""
     from tensor_engine import MUON, Graph

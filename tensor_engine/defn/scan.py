@@ -166,14 +166,14 @@ GRADIENT = Let("key", If(COHERENT, aligned_gain(KEY_SIZE, "aligned"),
 
 
 def _stated(self, op, assumptions=None):
-    from ..primitives.delta_rule import (gate_laws, independent_inputs, _shared, POOLED_GATE_ENERGY,
+    from ..primitives.delta_rule import (gate_laws, independent_inputs, shared_gate_sources, POOLED_GATE_ENERGY,
                                           WRITE_ERASURE_NONCANCELLATION, INDEPENDENT_INPUTS, CHANNEL_COUPLING)
     from ..channel_law import ISOTROPIC_SOURCE, NORM_LIMIT
     decay = "decay" in op.attrs["slots"]
     laws = gate_laws(op)
     pooled = None in laws.values()
     chained = not pooled and any(law.fan_ins or law.sphere for law in laws.values())
-    limit = chained and any(law.sphere or _shared(op, slot, law) for slot, law in laws.items())
+    limit = chained and any(law.sphere or shared_gate_sources(op, slot, law) for slot, law in laws.items())
     coupled = (chained and op.attrs["erase"] and decay and semantics.condition(CHANNEL_DECAY, op)
                and bool(laws["decay"].fan_ins))
     return (tuple(a for a in self.assumes if op.attrs["erase"] or decay or a is not EFFECTIVE_MEMORY)

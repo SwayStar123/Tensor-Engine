@@ -70,7 +70,7 @@ from tensor_engine.primitives.route import (MOE_BASE, SELECTED_MEAN_CENTERING, S
                                             router_use_splits, selection_crossovers, support_stated)
 from tensor_engine.torch_routing import AuxFreeBias, HashRouting, QuantileBalancing
 from tensor_engine import nondegeneracy, torch_ops
-from tensor_engine.primitives.act import _lipschitz_claim
+from tensor_engine.primitives.act import lipschitz_claim
 from experiments import route_flips
 from tensor_engine.primitives.linear import read_fans
 from tensor_engine.rulelang import semantics
@@ -173,7 +173,8 @@ def test_router_rule_is_derived_from_fans_and_records_paper_comparisons():
     for d, params in ((fixed_derivation, fixed_adam), (fixed_topk_derivation, fixed_topk_adam),
                       (regime_iii_derivation, regime_iii_adam)):
         at_init = init_grad(d)
-        assert params["gate"].eps == params["gate"].multiplier + at_init and at_init.strictly_below(d.params["gate"].grad)
+        assert (params["gate"].eps == params["gate"].multiplier + at_init
+                and at_init.strictly_below(d.params["gate"].grad))
     assert fixed_adam["gate"].lr == minus_one and fixed_adam["gate"].eps == minus_half
     assert fixed_sgd["gate"].lr == minus_one
     assert fixed_topk_adam["gate"].init_std == minus_half
@@ -1480,7 +1481,7 @@ def test_moe_block_derives_and_states_its_assumptions(opt):
 
 @pytest.mark.parametrize("every", [False, True], ids=["k<N", "k=N"])
 def test_a_route_selecting_every_member_has_no_flip_term(every):
-    """k = N at every size has no selection boundary: the change has no flip term (`route.FLIP`, the held reading's
+    """k = N at every size has no selection boundary: there is no flip term (`defn.selection.FLIP`, the held reading's
     terms) and states none of what it rests on; k < N adds both."""
     graph = route_graph(every=every)
     op = next(op for op in graph.ops if op.kind == "route")
@@ -2292,7 +2293,7 @@ def test_a_softplus_delta_states_the_hypothesis_its_lipschitz_claim_needs():
     only while threshold straddles are rare (its `Claim.regime`): every act op whose delta claim has a regime states
     it, and no other graph does."""
     def regime(fn):
-        return _lipschitz_claim(fn).regime
+        return lipschitz_claim(fn).regime
 
     d, _ = _moe_derived("sqrt_softplus", ADAM)
     needed = {regime(op.attrs["fn"]) for op in d.graph.ops if op.kind == "act"} - {None}
@@ -2879,7 +2880,8 @@ def test_routed_sum_coherence_moves_no_coefficient_along_granularity(monkeypatch
 
     def uncorrelated(weight, value):
         return rulelang.present("ROUTE_FORWARD", scale=rulelang.ONE_, weight=weight, top=selection.TOP, value=value)
-    reading = rulelang.Cat(uncorrelated(selection.DWEIGHT, selection.VALUES), uncorrelated(selection.WEIGHT, selection.DVALUES),
+    reading = rulelang.Cat(uncorrelated(selection.DWEIGHT, selection.VALUES),
+                           uncorrelated(selection.WEIGHT, selection.DVALUES),
                            uncorrelated(selection.DWEIGHT, selection.DVALUES))
 
     def derived(ray: str, optimizer, gradient: str):
