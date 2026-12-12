@@ -1,5 +1,6 @@
 /- `PolySmooth` functions are pseudo-Lipschitz (task 41): the first-derivative bound and the mean value inequality
    on the ball of radius ‖u‖ + ‖u'‖. -/
+import TensorEngine.Proofs.Limits.Defs
 import TensorEngine.Proofs.Programs.Univ.Defs
 
 open MeasureTheory ProbabilityTheory Filter Topology
