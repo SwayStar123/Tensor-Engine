@@ -757,6 +757,11 @@ def test_adam_soap_and_shampoo_refuse_b2_at_or_below_b1_squared_naming_the_unifo
             check_betas(transform, betas, "W")
 
 
+def test_shampoo_reads_the_uniform_bound_only_at_total_exponent_one_half():
+    assert "adam_direction_bound" in SHAMPOO.transform.beta_domain()
+    assert "adam_direction_bound" not in SHAMPOO2.transform.beta_domain()
+
+
 def _lean_hypotheses_hold(claim, b1, b2):
     """The claim's Lean beta hypotheses (the text its proof assumes), evaluated at (b1, b2): an oracle independent of
     `BetaRange.holds`, which `check_betas` calls. A claim's own variable (`b`) is read as b2."""

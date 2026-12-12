@@ -406,8 +406,7 @@ class BetaEither:
 
 @dataclass(frozen=True)
 class BetaUniformStep:
-    """b1^2 < b2 or b2 = 0: Adam's step is bounded uniformly over the run (at b2 <= b1^2, b2 > 0, its bound grows with
-    the step count: after a spike m/sqrt(v) rises like (b1/sqrt(b2))^k until sqrt(v) meets eps)."""
+    """b1^2 < b2 or b2 = 0: Adam's step bounded uniformly in the step count (`adam_direction_bound` (a))."""
 
     def holds(self, betas: tuple[float, float]) -> bool:
         return betas[0] ** 2 < betas[1] or betas[1] == 0

@@ -2609,8 +2609,10 @@ class Kronecker(Transform):
     @property
     def also_reads(self):
         # its momentum is Adam's: where the statistics keep only the current gradient (b2 = 0) it holds directions
-        # the roots lack; on diagonal gradients each entry is at most Adam's step at eps 0, bounded over the run by (a)
-        return (SHAMPOO_STEP_BOUND, ADAM_DIRECTION_BOUND) if self.e_left + self.e_right > 0 else ()
+        # the roots lack; at total exponent 1/2 a diagonal gradient's entry is at most Adam's at eps 0, bounded over the
+        # run by (a) (other totals: todo)
+        total = self.e_left + self.e_right
+        return (SHAMPOO_STEP_BOUND, *((ADAM_DIRECTION_BOUND,) if total == Fraction(1, 2) else ())) if total > 0 else ()
 
     def second_moment_statistics(self, geometry):
         return GRAM_STATISTICS

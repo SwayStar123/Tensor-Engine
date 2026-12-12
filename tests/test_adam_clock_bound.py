@@ -245,8 +245,8 @@ def test_the_horizon_bound_fails_outside_each_hypothesis():
 
 def test_the_run_clock_decides_the_bound_only_inside_its_hypotheses():
     """`schedule` decides the moving-beta step bound by `adam_horizon_bound` where `adam_clock_bound` (e) does not
-    reach (b1 > b2), exactly when both betas run on the step clock B/D from base betas in [1/2, 1) at eps > 0 on
-    Adam's own step; every edge of `test_the_horizon_bound_fails_outside_each_hypothesis` stays stated."""
+    reach (b1 > b2), exactly when both betas run on the step clock B/D from base betas in [1/2, 1) with b1^2 < b2 at
+    eps > 0 on Adam's own step; every edge of `test_the_horizon_bound_fails_outside_each_hypothesis` stays stated."""
     scale = TrainingScale(Mono.of(tokens=-1))
 
     def clock(transform=Elementwise(), betas=(0.9, 0.85), eps=1e-8):
@@ -256,7 +256,7 @@ def test_the_run_clock_decides_the_bound_only_inside_its_hypotheses():
         return transform_rule_data(Elementwise(), memory_clocks=MemoryClocks(first, second))
 
     step, fast = Mono.of(batch=1, tokens=-1), Mono.of(batch="1/2", tokens="-1/2")
-    assert clock() == clock(betas=(0.9, 0.8)) == clock(betas=(0.75, 0.5)) == clock(clocked(step, step)) == "horizon"
+    assert clock() == clock(betas=(0.9, 0.82)) == clock(betas=(0.75, 0.6)) == clock(clocked(step, step)) == "horizon"
     found = schedule(Elementwise(), scale, betas=(0.9, 0.85), eps=1e-8)
     assert REPRESENTABLE_SECOND_MOMENT in found.assumes and RUN_WITHIN_STEPS in found.assumes
     assert RUN_WITHIN_STEPS not in schedule(Elementwise(), scale, betas=(0.9, 0.95), eps=1e-8).assumes
@@ -266,6 +266,7 @@ def test_the_run_clock_decides_the_bound_only_inside_its_hypotheses():
     assert _clock(schedule(Elementwise(), routed, betas=(0.9, 0.85), eps=1e-8, exposure=expert)) == "horizon"
     assert clock(betas=(0.9, 0.95)) == "decided"                     # (e) keeps its sharper kappa^-1/2
     assert clock(betas=(0.9, 0.4)) == clock(betas=(0.4, 0.3)) == "stated"        # a base beta below 1/2
+    assert clock(betas=(0.9, 0.81)) == clock(betas=(0.75, 0.5)) == "stated"      # b2 <= b1^2 (`check_betas` refuses)
     assert clock(betas=(1.0, 0.9)) == "stated"                       # b1 = 1: c1 = 0
     assert clock(eps=None) == clock(eps=0.0) == "stated"             # 0/0 at a zero state
     assert clock(clocked(fast, fast)) == "stated"                    # a clock faster than the run's

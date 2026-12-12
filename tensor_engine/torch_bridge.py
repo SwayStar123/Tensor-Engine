@@ -13,7 +13,7 @@ from typing import Callable, Collection, Mapping
 import torch
 
 from . import certified, core
-from .calculus import H, STOCK_CLASSES, STOCK_UPDATES, check_betas, stock_class, stock_of
+from .calculus import H, STOCK_CLASSES, STOCK_TRANSFORMS, STOCK_UPDATES, check_betas, stock_class, stock_of
 from .contract import mismatch, stock_mismatch
 from .exponents import Envelope, Mono, Scale, is_envelope, joint
 from .graph import Graph, Param
@@ -63,8 +63,8 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
     (`route.SelectionTail`: a `route.Run` gives each build's executed steps by the trainer's rule, a pair (base run's,
     this build's) gives them as run).
     ``base_betas`` (required: every trainable group has beta clock rules) are rendered by scaling each complement,
-    ``1 - beta``, by its rule; with an ``optimizer`` the rendered betas are checked against the claims its
-    transform reads (`calculus.check_betas`), without one they are not. ``ratios``: each axis's size over the one the base values hold at; each coefficient the
+    ``1 - beta``, by its rule; the rendered betas are checked against the claims the executed transform
+    reads (`calculus.check_betas`: the ``optimizer``'s, else its stock class's). ``ratios``: each axis's size over the one the base values hold at; each coefficient the
     groups read is rendered from ``moving``'s scale (`exponents.joint`: one branch, refused where an envelope's
     branches move apart). ``confirmed``: as `parameterization.require_branch` reads it at ``branch_ratios``, the
     build's sizes over the derivation's base build where each branch is selected (default ``ratios``);
@@ -144,9 +144,11 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
         if invalid:
             index, beta = invalid[0]
             raise DerivationError(f"{name}: rendered beta{index}={beta} is outside [0, 1)")
-        if executed is not None:
+        transform = (executed.transform_for(graph.params[name], geometry[name]) if executed is not None
+                     else next((t for t in STOCK_TRANSFORMS if t.stock == rule.stock), None))
+        if transform is not None:
             try:
-                check_betas(executed.transform_for(graph.params[name], geometry[name]), betas, name)
+                check_betas(transform, betas, name)
             except ValueError as refusal:
                 raise DerivationError(str(refusal)) from refusal
         if on_run_clock and not rule.one_minus_beta1 == rule.one_minus_beta2 == H:     # c_i fixed only on B/D

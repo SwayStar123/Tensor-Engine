@@ -6,13 +6,15 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 ## 2026-12-12 — Adam-moment steps are refused at beta2 at or below beta1 squared
 
 transient_irrelevance B1 C4: Adam at (0.9, 0.5) over-steps by n^0.35 for ~ln n steps inside the staircase class. At a
-fixed step k the step is at most `adam_step_bound`'s B(b1, b2, k), independent of width, so the class (fixed steps) is
-right and excluding the regime in `core.time_class` would be the wrong layer. The engine reads the entry O(1) at every
-step of a run, which needs sup_k B < inf: b1^2 < b2 (`adam_direction_bound` (a)) or b2 = 0 (then b1 = 0, |u| <= 1). At
-0 < b2 <= b1^2 the bound grows with k ((b1/sqrt b2)^k, or ~k at equality) and the excess, (gradient range / eps)^theta
-with theta = ln(b1/sqrt b2) / ln(1/sqrt b2) (0.70 at (0.9, 0.5)), is set by the gradient's dynamic range over the run,
-which no rule derives. So `check_betas` refuses it: `adam_direction_bound` carries the hypothesis and the Adam family,
-Shampoo and SOAP (Adam's moments per slot) read it. Release models (default betas) unchanged.
+fixed step k the step is at most `adam_step_bound`'s B(b1, b2, k), free of width, so the class (fixed steps) is right
+and excluding the regime in `core.time_class` would be the wrong layer. The engine reads the entry O(1) at every step
+of a run. Uniformly in the step count that needs b1^2 < b2 (`adam_direction_bound` (a)) or b2 = 0 (then b1 = 0,
+|u| <= 1); at 0 < b2 <= b1^2 the bound grows like (b1/sqrt b2)^k (~k at equality). Bounds that do derive the regime
+(B(b1, b2, T) for T steps; `adam_horizon_bound` on the step clock, worst case e^((c2 - 2 c1)/2)) are width-free but
+exponential in the run's steps, above n^theta (theta = ln(b1/sqrt b2) / ln(1/sqrt b2), 0.70 at (0.9, 0.5)) at every
+practical width: an O(1) whose constant hides the width dependence. So `check_betas` refuses it on rendered betas
+(the Adam family, Shampoo at total exponent 1/2, SOAP; stock groups by their class's transform) and the horizon route decides
+only at b1^2 < b2. Release models (default betas) unchanged.
 
 ## 2026-12-12 — In the staircase class the box's peak is read by the run's upper readers, not by its coefficients
 
