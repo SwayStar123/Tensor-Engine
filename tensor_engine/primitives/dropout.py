@@ -199,7 +199,7 @@ class Dropout(Primitive):
 
         x = xs[0]
         if not sc.ctx.training:
-            return StepRule(lambda g: (g,), abs_mean=x.abs, kurt=x.kurt, inherit=True)
+            return StepRule(lambda g: (g,), **x.entry_moments(), inherit=True)
         if op.attrs["per"] != "coordinate":
             raise FirstStepRefused("first-step coefficients of dropout with one mask per example: the mask scales a whole "
                                    "example's gradient at once, so the gradient entries are not independent given the mask")
@@ -217,9 +217,9 @@ class Dropout(Primitive):
             across = q * u.across_matrix
             return replace(stat, rms=stat.rms / math.sqrt(q), abs_mean=stat.abs, kurt=stat.kurt / q, rho=q * stat.rho,
                            rho_across=q * (stat.rho if stat.rho_across is None else stat.rho_across),
-                           uses=Uses(within, across), score_rows=None)
+                           uses=Uses(within, across), score_rows=None, activation=stat.activation if q == 1 else None)
         out = masked(x)
-        return StepRule(lambda g: (masked(g),), abs_mean=out.abs_mean, kurt=out.kurt, uses=out.uses,
+        return StepRule(lambda g: (masked(g),), **out.entry_moments(), uses=out.uses,
                         **({} if q == 1 else _dropped(xs[0], q)))
 
     def limit(self, op, model, xs, layer, name):

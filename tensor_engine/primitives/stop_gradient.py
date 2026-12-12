@@ -89,7 +89,7 @@ class StopGradient(BaseValue, Primitive):
     def first_step(self, op, xs, y, sc):
         from ..step_constants import StepRule
         return StepRule(lambda g: (replace(g, rms=0.0, abs_mean=0.0, kurt=0.0),),
-                        abs_mean=xs[0].abs, kurt=xs[0].kurt)     # nothing flows back
+                        **xs[0].entry_moments())     # nothing flows back
 
     # ----- structural zeros ------------------------------------------------------------------------------------------
     def forward_zero(self, op, z, pz):

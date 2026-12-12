@@ -579,7 +579,7 @@ class Act(BaseValue, ConditionalMean, Primitive):
             atom = PointMass(held + (1.0 - held) * share, zero=atom is None or atom.zero)
         return StepRule(backward, abs_mean=act_abs(fn, r), kurt=act_kurtosis(fn, r), uses=mapped_uses(z, h),
                         structured=True, along=_forward_along(xs[0].along, correlation, h, mean), atom=atom,
-                        row_atom=row_atom)
+                        row_atom=row_atom, activation=(fn, r))
 
     def limit(self, op, model, xs, layer, name):
         """The map expanded in r."""

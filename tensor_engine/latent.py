@@ -459,7 +459,7 @@ def mixed_law(laws: Sequence[GradientLaw]) -> GradientLaw:
     x, root = None, None
     if first.x is not None:
         x_ms = mean(lambda law: law.x.rms ** 2)
-        x = replace(first.x, rms=math.sqrt(x_ms), abs_mean=mean(lambda law: law.x.abs),
+        x = replace(first.x, activation=None, rms=math.sqrt(x_ms), abs_mean=mean(lambda law: law.x.abs),
                     kurt=mean(lambda law: law.x.rms ** 4 * law.x.kurt) / x_ms ** 2 if x_ms else 3.0,
                     along=_common(xs))
     if x is not None and first.uses > 1:
@@ -600,11 +600,11 @@ def mixed_stat(stats: Sequence[Stat]) -> Stat:
     first = stats[0]
     ms = float(np.mean([s.rms ** 2 for s in stats]))
     if ms == 0.0:
-        return replace(first, value=None)
+        return replace(first, value=None, activation=None)
     along = None
     if all(s.along is not None and s.along.mean is not None for s in stats):
         size = max(1 if s.along.cov is None else len(s.along.cov) for s in stats)
         second = np.mean([s.rms ** 2 * s.along.second(size) for s in stats], axis=0)
         along = of_second(second, float(np.mean([s.rms * s.along.mean for s in stats])))[1]
     return replace(first, rms=math.sqrt(ms), abs_mean=float(np.mean([s.abs for s in stats])),
-                   kurt=float(np.mean([s.rms ** 4 * s.kurt for s in stats])) / ms ** 2, along=along, value=None)
+                   kurt=float(np.mean([s.rms ** 4 * s.kurt for s in stats])) / ms ** 2, along=along, value=None, activation=None)

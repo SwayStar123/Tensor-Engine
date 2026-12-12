@@ -353,6 +353,8 @@ ASSUMPTION_DISPOSITIONS = {
                                  "not seen",
     "structural depth …": "conditional modelling assumption — depth is read from one block repeated with identical "
                           "operations; a dependence on depth past the traced blocks is not seen",
+    "first-step energy law": "conditional modelling assumption — independent entries and Gaussian signal scale "
+                             "mixtures; Gamma moment matching where the summed energy law is missing",
     "first-step betas": "user input, stated — the betas the first steps were rendered at",
     "unit base ratios": "transfer policy, stated — executing the unit gauge as unit scaling fixes the k - 1 per-group "
                         "base ratios (lr proportional to the base gain a, eps to 1 / a): a choice of O(1) constants, "

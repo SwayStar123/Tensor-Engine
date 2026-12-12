@@ -234,6 +234,12 @@ class Stat:
     # forward tensors only: deterministic given the per-use latent the step is conditioned on (`latent`): its entries
     # over its fixed axes (flattened), the same at every use; None: not conditioned
     value: np.ndarray | None = field(default=None, compare=False, repr=False)
+    # Forward entry law up to scale: f(r Z) for Z standard normal. None: only the moments are carried.
+    activation: tuple[str, float] | None = None
+
+    def entry_moments(self, scale: float = 1.0) -> dict:
+        """Moments and law for a StepRule preserving entries up to scale."""
+        return dict(abs_mean=abs(scale) * self.abs, kurt=self.kurt, activation=self.activation)
 
     def __post_init__(self, key_source):
         if key_source is not None and self.key_uses is not None:
@@ -530,11 +536,19 @@ def union_mass(atoms: Sequence[PointMass]) -> float:
     return 1.0 - math.prod(1.0 - a.mass for a in atoms)
 
 
-def gamma_root(k: float, rms: float, kurt: float) -> float:
-    """E sqrt(Sum_{u <= k} z_u^2) for k i.i.d. entries z of RMS ``rms`` and kurtosis ``kurt``: the energy's mean k ms and variance
-    k (kurt - 1) ms^2 are matched by a Gamma law (shape k / (kurt - 1), scale (kurt - 1) ms), whose root mean is
-    sqrt(scale) Gamma(shape + 1/2) / Gamma(shape). For a Gaussian (kurt 3) this IS the chi mean of claim `step_norm_mean`; a
-    heavier-tailed entry (a gelu output: kurtosis 7) has a smaller root mean (measured: within 0.5% at k = 8, Gaussian 7% high)."""
+ENERGY_LAW = Stated(
+    "first-step energy law",
+    "Root means of sums of squares read independent entries. An activation of a Gaussian with a carried entry "
+    "law uses Laplace quadrature for integer counts. The sign gain reads a Gaussian scale mixture for the "
+    "signal (constant scale at kurtosis three). With only moments, an unknown scale mixture, a profile or "
+    "fractional effective count, the energy is approximated by a Gamma matching its mean and variance.")
+
+
+def gamma_root(k: float, rms: float, kurt: float, activation: tuple[str, float] | None = None) -> float:
+    """E norm of k i.i.d. entries: integrate a known law, otherwise match energy moments (`ENERGY_LAW`)."""
+    if activation is not None and rms and k > 0 and float(k).is_integer():
+        fn, r = activation
+        return rms * (constants.activation_norm(fn, r, int(k)) / constants.act_rms(fn, r))
     return rms * gamma_root_var(k, kurt - 1.0)
 
 
@@ -579,8 +593,8 @@ class Column:
 
 def dense_columns(n: int, uses: float, x: Stat) -> tuple[Column, ...]:
     """The columns of a dense input (n entries of RMS x.rms, each used at ``uses`` positions): E X = K ms, and E sqrt(X) = E|x| for
-    one use, the Gamma-matched root mean for K >= 2 (`gamma_root`; the chi mean of claim `step_norm_mean` for a Gaussian)."""
-    root = x.abs if uses == 1 else gamma_root(uses, x.rms, x.kurt)
+    one use, otherwise the root mean under `ENERGY_LAW` (claim `step_norm_mean` for a Gaussian)."""
+    root = x.abs if uses == 1 else gamma_root(uses, x.rms, x.kurt, x.activation)
     return (Column(n, uses * x.rms ** 2, root),)
 
 
@@ -669,7 +683,7 @@ class GradientLaw:
     mean: float = 0.0
     mean_sd: float = 0.0
     # E sqrt(Sum_u w_u) / sqrt(E w) of the uses' energies where integrated over a per-use latent (`latent.mixed_law`;
-    # None: Gamma-matched from the kurtoses)
+    # None: read by `ENERGY_LAW`)
     root: float | None = None
     # the step context a first step read on the law's draw states `DRAWN_STEP` in (`_gradient_draw`; None: none)
     context: StepContext | None = field(default=None, compare=False, repr=False)
@@ -770,7 +784,7 @@ def expected_l1(law: GradientLaw) -> float:
     `step_first_order_gain`: <G, sign G> = |k| ||delta||_1 ||x||_1). K >= 2 uses of a random input: the entries are
     Gaussian scale mixtures given the energies, E|G_ij| = sqrt(2/pi) sqrt(ms_delta ms_x) E sqrt(Sum_u w_u) with w_u the unit-mean
     energy of use u (delta = s g with g Gaussian: w = s^2 x^2 / (ms_delta ms_x), variance kurt_delta kurt_x / 3 - 1),
-    whose Gamma-matched root mean (`gamma_root_var`) is the chi mean of claim `step_norm_mean` for Gaussian delta and x
+    whose root mean (`ENERGY_LAW`) is the chi mean of claim `step_norm_mean` for Gaussian delta and x
     and sqrt(K) for a constant input, or the law's own root over a latent (`GradientLaw.root`); a lookup's inputs are
     the given counts and the roots carry the signals' law (`sum_root`; claim `step_gain_gaussian`)."""
     if law.mean or law.mean_sd:
@@ -785,7 +799,13 @@ def expected_l1(law: GradientLaw) -> float:
         return rows * k * c * d.rms * columns
     if law.uses == 1:
         return rows * k * d.abs * columns
-    root = gamma_root_var(law.effective_uses, max(d.kurt * x.kurt / 3.0 - 1.0, 0.0)) if law.root is None else law.root
+    root = law.root
+    if root is None:
+        # In the signal scale-mixture model Var(s²)/E[s²]² = kurt_delta/3 - 1.
+        if d.kurt == 3.0 and x.activation is not None and x.rms:
+            root = gamma_root(law.effective_uses, 1.0, x.kurt, x.activation)
+        else:
+            root = gamma_root_var(law.effective_uses, max(d.kurt * x.kurt / 3.0 - 1.0, 0.0))
     return rows * law.cols * k * c * d.rms * x.rms * root
 
 
@@ -855,6 +875,7 @@ class StepRule:
     atom: PointMass | None | object = INHERITED      # its output's `Stat.atom` (`INHERITED`: `inherited_atoms`)
     row_atom: PointMass | None | object = INHERITED  # its output's `Stat.row_atom` (likewise)
     row: object = None                  # its output's row law (`Stat.row`)
+    activation: tuple[str, float] | None = None    # its output's entry law (`Stat.activation`)
 
 
 @dataclass
@@ -1245,7 +1266,7 @@ def block_rank_one_step(law: GradientLaw, rows: bool) -> StepResponse:
     """Row (``rows``) or column blocks' step on one use's gradient G = k delta x^T (m x n, at eps = 0): row i is
     sign(delta_i) x sqrt(n) / ||x||, so <G, Q(G)> = |k| ||delta||_1 sqrt(n) ||x||_2 exactly (columns: |k| ||x||_1
     sqrt(m) ||delta||_2), each nonzero row (column) of norm sqrt(n) (sqrt(m)). Its expectation takes delta and x
-    independent, as `expected_l1`, with the norms' Gamma-matched root means (`gamma_root`; a signal profile's rows add
+    independent, as `expected_l1`, with the norms' root means (`gamma_root`; a signal profile's rows add
     its spread to the energy's variance). A row is nonzero unless the signal's profile zeroes it (the law has no other
     atom at zero), as `GradientLaw.nonzero` reads it; columns count the inputs' zero columns (`active_cols`). The draw
     would read ||delta||_1 / ||delta||_2 on one Gaussian draw of m entries, neither the signal's law nor its
@@ -1257,7 +1278,7 @@ def block_rank_one_step(law: GradientLaw, rows: bool) -> StepResponse:
         x_l1 = sum(c.count * c.energy for c in law.columns)
         x_l2 = math.sqrt(x_l1)
     else:
-        x_l1, x_l2 = n * x.abs, gamma_root(n, x.rms, x.kurt)
+        x_l1, x_l2 = n * x.abs, gamma_root(n, x.rms, x.kurt, x.activation)
     if rows:
         return StepResponse(k * m * profile_root(d) * d.abs * math.sqrt(n) * x_l2,
                             math.sqrt(m * profile_active(d) * n))
@@ -1474,7 +1495,7 @@ class StepConstants:
         betas = Stated("first-step betas",
                        f"base betas={self.betas}, rendered per group by its clock rules; a momentum filter's first "
                        "step reads them")
-        return self.data.statements() + self.rules_stated + ratios + inputs + probes + self.init_stated + (betas,)
+        return self.data.statements() + self.rules_stated + ratios + inputs + probes + self.init_stated + (betas, ENERGY_LAW)
 
     @property
     def uses(self) -> float:
@@ -1843,7 +1864,7 @@ def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, l
                             gated=any(x.gated for x in xs) if rule.gated is None else rule.gated,
                             random_gram=(rule.random_gram if rule.random_gram is not None
                                          else fixed_draw(op, y[0]) or any(x.random_gram for x in xs)),
-                            row=rule.row, **atoms))
+                            row=rule.row, activation=rule.activation, **atoms))
     return rule, stat
 
 

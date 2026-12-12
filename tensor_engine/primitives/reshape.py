@@ -635,7 +635,7 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
             # of i.i.d. Gaussian entries keeps them so, a fixed statistic's groups are not kept
             def backward(g):
                 return (replace(features(g), along=None if structured(g.along) else INDEPENDENT),)
-            return StepRule(backward, abs_mean=source.abs, kurt=source.kurt, inherit=True, structured=True,
+            return StepRule(backward, **source.entry_moments(), inherit=True, structured=True,
                             along=None if structured(source.along) else source.along,
                             row=GAUSSIAN_ROWS if source.row == GAUSSIAN_ROWS else None)
         axis, index = op.attrs["position_index"]
@@ -658,7 +658,7 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
         def backward(g):
             # a scatter of the selected positions' signals onto the source axis (repeated indices accumulate)
             return (restrict_gradient(sc, features(g), lambda m: selection.T @ m @ selection, source.positions),)
-        return StepRule(backward, abs_mean=source.abs * math.sqrt(scale), kurt=source.kurt, uses=out_uses,
+        return StepRule(backward, **source.entry_moments(math.sqrt(scale)), uses=out_uses,
                         positions=len(selected), rms=source.rms * math.sqrt(scale))
 
     def _kept_features(self, op, sc) -> np.ndarray | None:

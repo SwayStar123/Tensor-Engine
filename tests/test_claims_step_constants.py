@@ -210,6 +210,15 @@ def test_the_gamma_matched_root_mean():
     z = torch.randn(400_000, 8, generator=g, dtype=D)
     x = torch.as_tensor(constants.ACTIVATIONS["gelu"](z.numpy()))
     assert float(x.pow(2).sum(1).sqrt().mean()) == pytest.approx(sc.gamma_root(8, math.sqrt(ms), kurt), rel=0.01)
+    # Given j positive inputs a ReLU norm is chi_j; matching only the first two energy moments misses it.
+    for k in (2, 8, 128):
+        ref = sum(math.comb(k, j) * sc.chi_mean(j) for j in range(1, k + 1)) / 2 ** k
+        relu = sc.Stat(1 / math.sqrt(2), kurt=6.0, activation=("relu", 1.0))
+        columns = sc.dense_columns(1, k, relu)
+        assert columns[0].root == pytest.approx(ref, rel=1e-13)
+        law = sc.GradientLaw(1, columns, 1.0, sc.Stat(1.0), k, x=relu)
+        assert sc.expected_l1(law) == pytest.approx(SIGN_MEAN.value * ref, rel=1e-13)
+        assert sc.dense_columns(1, k, replace(relu, activation=None))[0].root != pytest.approx(ref)
     assert sc.gamma_root(8, 1.0, 3.0) == pytest.approx(sc.chi_mean(8), rel=1e-12)
     assert sc.gamma_root_var(7, 0.0) == pytest.approx(math.sqrt(7), rel=1e-12)
 
@@ -593,6 +602,8 @@ def test_coherence_ratios_are_stated_only_when_a_factor_reads_them():
         assert FIRST_STEP_COHERENCE_RATIOS.name in stated(mlp(depth=2), optimizer)
     assert FIRST_STEP_COHERENCE_RATIOS.name not in stated(mlp(depth=0, biases=False), ADAM)
     readout = next(p for key, p in constants(mlp(depth=1, biases=False), MUON).params.items() if key[0] == "W_out")
+    assert readout.law.x.activation[0] == "relu"
+    assert sc.ENERGY_LAW.name in stated(mlp(depth=1), ADAM)
     assert readout.spectral and not readout.mixed and readout.ratio_closure   # the divided-difference branch alone
 
 

@@ -2585,3 +2585,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Floor bound and saturate in the core (2026-12-12, R0).** Over-stated reads (share at bound 1, a floored divisor's
   branch, an inexact saturation) bound no lower-bound row; per-op floor premises (`Generated.readingsAt`);
   `Proofs/Core/Floor.lean`. Strict 9 of 355; floor bound 205 → 0.
+- **Scalar moments (O17c).** Isserlis for lerp and Gram contractions, Gaussian binade masses for MX,
+  Laplace root means for carried activation laws; remaining Gamma matching stated.

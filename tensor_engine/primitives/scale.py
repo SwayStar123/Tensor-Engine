@@ -237,7 +237,7 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
         along = xs[0].along
         if f < 0 and along is not None and along.mean:
             along = replace(along, mean=-along.mean)
-        return StepRule(lambda g: (scaled(g, abs(f)),), abs_mean=abs(f) * xs[0].abs, kurt=xs[0].kurt, inherit=True,
+        return StepRule(lambda g: (scaled(g, abs(f)),), **xs[0].entry_moments(f), inherit=True,
                         structured=True, along=along)
 
     limit_masked = True

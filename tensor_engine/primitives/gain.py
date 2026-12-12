@@ -204,7 +204,8 @@ class Gain(BaseValue, Primitive):
             return GradientLaw(rows, dense_columns(1, uses, x), ctx.multiplier(op) * derivative, g, uses, False, x,
                                corr=sc.pair_correlation(x), coherence=sc.coherence(op, x, g))
         # one init value for every entry: second moments along fixed axes per unit mean square are x's
-        return StepRule(lambda g: (scaled(g, abs(w)),), gradient=gradient, kurt=x.kurt, inherit=True,     # claims.GAIN_BACKWARD
+        moments = x.entry_moments(w) if x.activation else dict(kurt=x.kurt)
+        return StepRule(lambda g: (scaled(g, abs(w)),), gradient=gradient, **moments, inherit=True,  # claims.GAIN_BACKWARD
                         structured=True, along=x.along)
 
     def limit(self, op, model, xs, layer, name):

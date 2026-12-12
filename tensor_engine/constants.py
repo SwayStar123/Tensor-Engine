@@ -90,6 +90,52 @@ def gaussian_mean(f, feature: float = 1.0, breaks=(), error: bool = False):
     return value, abs(value - _panel_mean(f, _panel_edges(feature / 2, breaks)))
 
 
+@functools.lru_cache(maxsize=512)
+def activation_norm(fn: str, r: float, k: int) -> float:
+    """E ||(f(r Z_i))|| for k independent normals. Integrate 1-L(t)^k with t=exp(u)/(k ms),
+    L(t)=E exp(-t f²). For the discrete Gaussian rule, after dividing by sqrt(k ms), the integrand
+    before 1/(2 sqrt(pi)) is bounded by min(exp(u/2), 2 exp(-u/2)) on |Im u| <= pi/2. Thus the
+    log trapezoid error is <= 12/expm1(pi²/h) (strip bound as in softmax_moments), tails <= 4 exp(-40).
+
+    Gaussian discretisation bound (absolute, before roundoff): couple each Z to the node z_i of
+    mass w_i on its quantile interval I_i. By reverse triangle and Jensen the norm error is at most
+    sqrt(k sum_i int_{I_i} (f(r z)-f(r z_i))² dPhi). For Lipschitz f this costs <= sqrt(k) times
+    [program_excess + Lip r sqrt(1 + sum_i(w_i z_i² - 2 z_i (phi(left_i)-phi(right_i))))].
+    For exp, integrate each exponential by shifting Phi (exp(c z) phi(z)=exp(c²/2) phi(z-c)).
+    """
+    r = abs(r)
+    if not r:
+        return math.sqrt(k) * act_abs(fn, r)
+    if k == 1:
+        return act_abs(fn, r)
+    f = _numpy(fn)
+    # Large t resolves zeros on arbitrarily small scales. Add geometric panels at zeros and kinks.
+    breaks = _abs_breaks(f, r, tuple(x / r for x in _gaussian(fn).breakpoints))
+    width = min(0.125, 1 / r)
+    cuts = [x + sign * width * 2.0 ** -j for x in (0.0, *breaks) if abs(x) <= TAIL
+            for sign in (-1, 1) for j in range(24)]
+    edges = _panel_edges(width, (*breaks, *cuts))
+    if _gaussian(fn).on_range is not None:
+        # exp(r z)² tilts the density by 2r; cover that peak too.
+        edges = np.append(edges, np.linspace(TAIL, TAIL + 2 * r, 1 + math.ceil(2 * r / width))[1:])
+    z, w = _panel_nodes(edges)
+    w /= w.sum()
+    energy = f(r * z) ** 2
+    total = k * float(w @ energy)
+    h = 0.25
+    u = np.arange(-80, 80 + h, h)
+    t = np.exp(u)
+    energy /= total
+    # Compute 1-L directly, then 1-L^k; neither subtraction is accurate near t=0.
+    loss = np.zeros_like(u)
+    for start in range(0, len(z), 1024):
+        part = slice(start, start + 1024)
+        loss -= np.einsum("ij,j->i", np.expm1(-t[:, None] * energy[part]), w[part])
+    with np.errstate(divide="ignore"):
+        integrand = -np.expm1(k * np.log1p(-np.minimum(loss, 1.0)))
+    return math.sqrt(total / math.pi) * h / 2 * float(integrand @ np.exp(-u / 2))
+
+
 def gaussian_mean_vector(f, covariance) -> float:
     """E[f(U)] for U ~ N(0, covariance) in dimension k: the `gaussian_mean` rule on each coordinate of a standard
     vector Z, U = L Z with L Lᵀ = covariance an eigen-factor (singular covariances allowed). Tensor product, cost
