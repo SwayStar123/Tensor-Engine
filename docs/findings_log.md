@@ -11,6 +11,13 @@ and `spatial_transform` (`_window`: "the position axis (1)", the channels; a spa
 physical axis 1, so their pulled read of output position 0 is {0}: an avg or max pool's reaches its whole window
 [0..3], a crop's input position 7, a roll's 19 (`tests/test_soundness.py` `REFUTED`). The conv's map reads windows of
 grid positions, so the two conventions disagree. Open: which consumer of `reads` meets a channels-first tensor.
+## 2026-12-11 — First strict certifications: 9 of 355 (mlp's six mu, lookup_mlp's three)
+
+The core now decides the propagation share off contractions and in lower-bound rows (`Proofs/Core/Share.lean`),
+parameter-side init coherence (`Core/Coherence.lean`) and update attainment (`Core/Gradient.lean`). Strict first
+blockers (`cert_whatif` models): floor bound 205, frozen 58, pinned 43, decided premise 18, unstated premise 16,
+update attained 3, symbolic branch 2, union piece 1. mlp's sigmas wait on premise scoping (unbuilt change
+independence, attained gate change: lead 6cad247e's E1/E2).
 ## 2026-12-11 — Unit scaling divided the delta rule's gates off their facts; rope and contract carry rho; attend misses two dependences
 
 K3's KDA head-norm input read 1e24 to 1e34 (predicted 0.93) under the unit gauge at T = 64, every seed and width; μP

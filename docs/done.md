@@ -1,4 +1,10 @@
 # Done
+- **Half-line Gaussian moment decider in the core (PR 2 of the moment calculus; 2026-12-12).** `Core/Moment.lean` decides
+  E t(Z) for terms built from relu, abs, leaky relu, sign and the step by sums, products, powers (op `moment`,
+  `Moment.sound`; bridges `relu_second`, `abs_second`, `leaky_second`). The engine reads the relu / abs / leaky second
+  moments from it (`constants.exact_second_moment`); their Python constants, `Activation.second_moment_claim`, and the
+  Gaussian conjuncts of `ACT_{RELU,ABS,LEAKY_RELU}_FORWARD` are gone (about 20 Lean users of `gaussian_relu_sq`
+  rerouted). silu / gelu E|act| is read from the core's certified quadrature (`gauss_quad.act_abs_bound`, ~1e-7).
 - **C2 certificate checker (P450 follow-up 5b, 2026-12-10).** The verified core checks P450's character-support
   certificate over a program (op `support`, `Core/Support.lean`), proved sound at every size (`check_sound`,
   `check_average`, `check_expectation`, claim `c2_character_support`). No engine caller yet (task 5a).
@@ -2527,6 +2533,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `Unfold` kernel: torch refuses it). A9: `recorded_index` skips a merged channel x tap entry. A10: `graph.conv_extent`
   the one formula. A3: `module_conformance` checks the derived extents on execution (`validate.executed_extents`). A4:
   `check_index_map` probes channels-first grids (pool, crop, roll refuted: findings_log).
+- **O17(g):** Removed the unused frontend position diagnostic, step-correlation hooks and Monte Carlo tables.
+  Experiments own the correlation diagnostics and sample Muon at the operating shape.
 - **Centred norms and correlated writes (O27).** Exact affine lineage refutes a dominant uniform input to LayerNorm
   and a normalised residual write dominated by a signed copy of its stream. The affected rules are not derived.
 
@@ -2541,6 +2549,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   stated): the last block's W_o, W_up, W_down of a decoder at Q = 2^18, width 4096. Query budgets read the
   per-step count (`step_count`). Scope: only where nothing downstream mixes tokens, in a stream model the head, in
   an unrolled model the last block's attention output, its MLP and the head.
+- **R0 first strict certifications (2026-12-11).** The core decides the propagation share off contractions and in
+  lower-bound rows, parameter-side init coherence and update attainment, each proved sound
+  (`Proofs/Core/{Share,Coherence,Gradient}.lean`): 9 of 355 coefficients certify strictly.
 - **Generated executed run (2026-12-11, R10 G3).** `AdamNet/Fwd*.lean`: a forward IR `FNet` (maps with their
   derivatives) generates its AdamNet net by reverse mode; `FNet.hasDerivAt_lossW` proves its gradients are the loss
   derivative where the maps are differentiable. Transformer: `tfF` (Fwd), `tfNet`'s gradients are the generated ones
@@ -2556,3 +2567,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   queries, and of a Gaussian matrix (entries N(m, b²)) given forward and transposed adaptive products in any order:
   known part + b (I − P_V) Z (I − P_U), Borel in the transcript, also with an independent random mark. One proof for
   the G10 transcript chain, VarDim β* conditioning and the Borel-feedback induction.
+- **Transformer on the generated net (2026-12-12, R10).** Every Transformer limit theorem and claim runs on
+  `(tfF c).net`; `tfNet`, `FwdBwd`, `Spec`, `FwdAgree`, `FwdEval`, the hand backward tags and rows are deleted
+  (`FwdReg` gives the generated net's regularity, `FwdTags` / `FwdParity` its tag and parity structure); backward
+  fields are `Fld.adj`.
