@@ -3,7 +3,8 @@ of the explicit form the frontend already traced; the forms it still refuses are
 import pytest
 
 from tensor_engine import ADAM, derive_for, frontend, trace
-from tensor_engine.errors import FrontendError
+from tensor_engine.defn import pointwise
+from tensor_engine.errors import DerivationError, FrontendError
 from tensor_engine.objectives import MSE
 from tensor_engine.primitives import reshape
 from tests.cached import cache
@@ -54,28 +55,28 @@ def _unskipped_single_axes(monkeypatch):
     monkeypatch.setattr(reshape, "row_major_kept", unskipped)
 
 
-def _first_operands_axes(monkeypatch):
-    """Plants #676's earlier broadcast result: an implicit broadcast's axes its first operand's, not the operand's torch
-    does not broadcast (`_Builder.broadcast_result`)."""
+def test_modulation_recovers_the_peer_extent_or_refuses_the_unbound_sum(monkeypatch):
+    """A reversed product's first operand has one token. The next add needs the product's full token count."""
+    expected = rendered(_derive("modulate", "batch_first"))
+    # Lose the frontend's lineage: the product still binds its physical axes from the non-singleton peer.
     monkeypatch.setattr(frontend._Builder, "broadcast_result", lambda self, n, a, b: list(a.axes))
+    assert rendered(_derive("modulate", "tokens_first_reversed")) == expected
+
+    # Lose the independent physical binding too. The batch-first form still has the full first operand.
+    monkeypatch.setattr(pointwise, "broadcast_layout", lambda defn, layouts: None)
+    assert rendered(_derive("modulate", "batch_first")) == expected
+    with pytest.raises(DerivationError, match="a bound extent for the peer broadcast"):
+        _derive("modulate", "tokens_first_reversed")
 
 
-@pytest.mark.parametrize("plant, case, form, explicit, moved", [
-    (_unskipped_single_axes, "outer", "three", "three_expand", {"B.weight"}),
-    (_unskipped_single_axes, "outer", "three_reversed", "three_expand", {"B.weight"}),
-    (_first_operands_axes, "modulate", "tokens_first_reversed", "batch_first",
-     {"attn.in_proj_weight", "attn.in_proj_bias"})],
-    ids=["single-axes-three", "single-axes-three-reversed", "result-axes-modulate"])
-def test_a_planted_broadcast_link_fault_makes_a_form_derive_other_rules(plant, case, form, explicit, moved,
-                                                                        monkeypatch):
-    """Planted faults of the equivalences above: a broadcast's size-1 axis losing its lineage (a reshape link ended at
-    it; the result on the first operand's axes) changes how the copies it makes are read: the parameters ``moved``,
-    and only they, get another eps than the expansion's."""
-    plant(monkeypatch)
-    (implicit, factors), (expanded, expanded_factors) = (rendered(_derive(case, f)) for f in (form, explicit))
+@pytest.mark.parametrize("form", ["three", "three_reversed"], ids=["single-axes-three", "single-axes-three-reversed"])
+def test_a_planted_broadcast_link_fault_makes_a_form_derive_other_rules(form, monkeypatch):
+    """Ending a reshape link at a unit axis changes the copy reading of B alone."""
+    _unskipped_single_axes(monkeypatch)
+    (implicit, factors), (expanded, expanded_factors) = (rendered(_derive("outer", f)) for f in (form, "three_expand"))
     assert factors == expanded_factors
     assert {name: [c for c in rule if rule[c] != expanded[name][c]] for name, rule in implicit.items()
-            if rule != expanded[name]} == dict.fromkeys(moved, ["eps"])
+            if rule != expanded[name]} == {"B.weight": ["eps"]}
 
 
 @pytest.mark.parametrize("form", ["broadcast", "reversed"])
