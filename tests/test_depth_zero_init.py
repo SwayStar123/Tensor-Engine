@@ -475,7 +475,6 @@ def _propagation_coherence(depth, seed, zero_init):
         return coherence.item(), (coefficients, relative.item(), ratio_bound.item())
 
 
-@pytest.mark.slow
 def test_zero_init_grown_propagation_is_coherent_but_random_init_map_is_not():
     import math
 

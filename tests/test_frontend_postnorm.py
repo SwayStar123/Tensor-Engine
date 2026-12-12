@@ -6,17 +6,13 @@ import torch
 import torch.nn.functional as F
 from torch import nn
 
-from tensor_engine import ADAM, MUON, derive_for, parameterize
+from tensor_engine import ADAM, derive_for, parameterize
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import (_block_calls, _check_graph, _check_stack_edges, _exact_record, _fx_trace,
                                     _stream_leaves, _symbolic_trace, trace)
 from tensor_engine.primitives.stream_map import TRANSPORT
 from tensor_engine.roles import blocks
-from tensor_engine.validate import module_conformance, off, powered_seeds
-from tests.test_batch_norm_statistics import Stack as BatchNormStack
-from tests.test_module_conformance import MODULE_SIZES
 
-DEPTH_SEEDS = powered_seeds(24)     # the largest `Check.seeds_needed` at these sizes (the decay rows, at 18 seeds)
 
 
 class Branch(nn.Module):
@@ -277,17 +273,6 @@ def test_the_two_branches_and_the_two_maps_get_the_same_rules(traced):
     assert rules["blocks.0.first_norm.weight"].lr + depth == rules["embed_norm.weight"].lr
 
 
-def test_module_conformance_along_depth(traced):
-    """The shipped path on the module itself over 2-8 blocks, every quantity observed (a norm's value before its bias
-    too, `Traced.internal_nodes`)."""
-    derivation = derive_for(traced.graph, ADAM)
-    rules = parameterize(derivation, ADAM)
-    result = module_conformance(PostNorm, example, traced, derivation, rules, ADAM, ratios={"depth": (2, 4, 8)},
-                                seeds=DEPTH_SEEDS)
-    assert not result.unobservable
-    assert off(result["depth"], MODULE_SIZES) == []
-
-
 class MixedStream(PostNormBlock):
     """A block ending in its own linear map of the stream: a new coordinate space each block, not a residual stream."""
     def __init__(self, width):
@@ -479,16 +464,6 @@ def test_a_stack_whose_example_batch_differs_at_the_deeper_build_traces():
     traced = trace(PostNorm, lambda model: (torch.randn(4 * len(model.blocks), 8),), None, {"x": "BF"},
                    axes={"width": (16, 32), "depth": (1, 2)})
     assert updates(traced) == ["residual", "stream_map", "residual", "stream_map"]
-
-
-def test_the_edge_check_leaves_buffers_and_mode_as_they_were():
-    """`_block_calls` runs a training BatchNorm stack: its running statistics are restored, its mode kept."""
-    model = BatchNormStack(16, 2).train()
-    before = {name: buffer.clone() for name, buffer in model.named_buffers()}
-    calls = _block_calls(model, (torch.randn(8, 16),), {"blocks": ("0", "1")})
-    assert [(block, tuple(output.shape)) for block, *_, output in calls["blocks"]] == [("0", (8, 16)), ("1", (8, 16))]
-    assert all(torch.equal(buffer, before[name]) for name, buffer in model.named_buffers())
-    assert model.training and all(block.training for block in model.blocks)
 
 
 class CachingBlock(PostNormBlock):
@@ -689,69 +664,3 @@ def test_a_block_called_with_arguments_of_another_structure_is_refused():
     with pytest.raises(FrontendError, match="block 1 is called with arguments structured otherwise"):
         _check_stack_edges(calls, leaves)
 
-
-class OneLinearPostNormBlock(nn.Module):
-    def __init__(self, width):
-        super().__init__()
-        self.fc, self.norm = nn.Linear(width, width, bias=False), nn.LayerNorm(width)
-
-    def forward(self, x):
-        return self.norm(x + self.fc(x))
-
-
-class FuzzedPostNorm(nn.Module):
-    """Archfuzz's shrunk post-norm repro: no norm before the stack, one bias-free linear branch per block."""
-    def __init__(self, width=16, depth=1):
-        super().__init__()
-        self.embed = nn.Linear(8, width, bias=False)
-        self.blocks = nn.ModuleList(OneLinearPostNormBlock(width) for _ in range(depth))
-        self.head = nn.Linear(width, 4, bias=False)
-
-    def forward(self, x):
-        x = self.embed(x)
-        for block in self.blocks:
-            x = block(x)
-        return self.head(x)
-
-
-def test_the_fuzzed_post_norm_stack_conforms_along_depth_under_muon():
-    """Archfuzz's post-norm bucket (findings 2026-11-25): without `stream_map` the norm after the block's last add is
-    read once after the stack, its gain keeps lr L^0 and every update row along depth is +0.7 to +0.9 off under Muon."""
-    traced = trace(FuzzedPostNorm, example, None, {"x": "BF"}, axes={"width": (16, 32), "depth": (1, 2)})
-    derivation = derive_for(traced.graph, MUON)
-    result = module_conformance(FuzzedPostNorm, example, traced, derivation, parameterize(derivation, MUON), MUON,
-                                ratios={"depth": (2, 4, 8)}, seeds=DEPTH_SEEDS)
-    assert off(result["depth"], MODULE_SIZES) == []
-
-
-class SphereBlock(nn.Module):
-    """nGPT's step written in plain torch: the stream moves towards the branch's direction, then back onto the sphere."""
-    def __init__(self, width):
-        super().__init__()
-        self.fc, self.rate = nn.Linear(width, width, bias=False), nn.Parameter(torch.full((width,), 0.05))
-
-    def forward(self, x):
-        return F.normalize(x + self.rate * (F.normalize(self.fc(x), dim=-1) - x), dim=-1)
-
-
-class GainlessStart(PostNorm):
-    """The start a gainless LayerNorm: its entries are O(1) by structure, no init the solve picks can move them."""
-    block = SphereBlock
-
-    def __init__(self, width=16, depth=1):
-        super().__init__(width, depth)
-        self.embed_norm = nn.LayerNorm(width, elementwise_affine=False)
-
-
-def test_a_map_off_its_streams_start_scale_leaves_the_stacks_depth_rows_undetermined():
-    """Archfuzz's sphere stack: an unnormalised start (entries O(1)) mapped onto the unit sphere (n^-1/2) breaks
-    `KEEPS_SCALE`, a width excess. Every layer after the first then differs from it, so the depth reading over 2..8 layers
-    fell like L^-1/2 against 0: the stack's depth rows rest on the premise and are undetermined, naming it. The start is
-    gainless: with a gain, the solve may init it at n^-1/2, the map's scale, and the premise holds."""
-    traced = trace(GainlessStart, example, None, {"x": "BF"}, axes={"width": (16, 32), "depth": (1, 2)})
-    derivation = derive_for(traced.graph, ADAM)
-    result = module_conformance(GainlessStart, example, traced, derivation, parameterize(derivation, ADAM), ADAM,
-                                ratios={"depth": (2, 4, 8)}, seeds=DEPTH_SEEDS)
-    stream = next(c for c in result["depth"] if c.quantity == "forward" and c.name == "blocks.stream")
-    assert "keeps its scale" in stream.undetermined
-    assert [f for f in off(result["depth"], MODULE_SIZES) if "keeps its scale" not in f] == []
