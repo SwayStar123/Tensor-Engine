@@ -3,7 +3,6 @@ import TensorEngine.Proofs.BorelFeedback.ProgramResampling
 import TensorEngine.Proofs.BorelFeedback.RankEventMeasurability
 import TensorEngine.Proofs.BorelFeedback.ScalarPrefixCausality
 import TensorEngine.Proofs.BorelFeedback.Seeds
-import TensorEngine.Proofs.Programs.General.Algebra
 import TensorEngine.Proofs.Programs.Measurable.SeedGood
 
 open Finset MeasureTheory ProbabilityTheory
