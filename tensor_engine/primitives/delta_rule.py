@@ -511,9 +511,6 @@ class DeltaRule(Primitive):
         "second moments of the gradient")
     assumes = (UNCORRELATED_SCORES, EFFECTIVE_MEMORY, FIRST_ORDER_CHANGE, INTEGRABLE_READ)
 
-    def keeps_entries(self, op):
-        return False
-
     def vanishing_order(self, op, orders, n):
         return 1    # o_0 = beta_0 (q_0 . k_0) v_0 from the zero state: zero on the hyperplane q_0 . k_0 = 0
 

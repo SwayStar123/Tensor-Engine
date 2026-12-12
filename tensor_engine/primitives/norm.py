@@ -285,9 +285,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
     constant_param = True                   # starts at ones
     assumes = (BOUNDED_RADIAL_SHARE,)
 
-    def keeps_entries(self, op):
-        return False
-
     def vanishing_order(self, op, orders, n):
         """Over its whole statistic at eps 0 the output's norm is its root count: infinite; with eps (|y| ~ |x| /
         sqrt(eps) near 0) or over fewer entries, scaled by a bounded factor: the input's order there."""
@@ -479,7 +476,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         """Whether the output is exactly degree 0 in the input: the divisor has no floor. An added eps passes the
         share rho = eps / (m + eps) of a rescaling (x . dF/dx = rho F(x)), the dtype's machine eps included; a clamp is
         degree 0 only on rows strictly above it, which no certificate bounds in training."""
-        return not self.floored(op)
+        return self.floored(op) is False
 
     def parameter_multiplied_inputs(self, op):
         return (0,) if op.param is not None else ()      # the learned weight multiplies the normalised output
@@ -564,28 +561,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
                                            "its trailing features)")
 
     # ----- structural zeros: over a provably nonzero divisor a zero input gives a zero output and a finite Jacobian -
-    def divisor_nonzero(self, op, z, step=None):
-        """A floor (eps, clamp; per entry, an eps the executed dtype holds above zero), or per entry a known statistic
-        in the executed dtype above its rounding, eps times the row's mean square (assuming a two-pass or Welford
-        kernel, torch's; the executed centring may leave 0 where this one leaves a residue). Zero flags never prove an
-        unfloored one nonzero."""
-        import torch
-        if step is None:
-            return self.floored(op)
-        if self.floored(op) and (op.attrs.get("clamp") or op.attrs.get("default_eps")
-                                 or torch.tensor(op.attrs.get("eps", 1e-12), dtype=step.ctx.dtype) > 0):
-            return True
-
-        def mean(t, axes):
-            return t.mean(axes, keepdim=True)
-        x = step.constants[0].to(step.ctx.dtype)
-        scale = _per_statistic(op, x.pow(2), mean)
-        if op.attrs.get("norm_kind", "rms") == "layer":
-            x = x - _per_statistic(op, x, mean)
-        statistic = _per_statistic(op, x.pow(2), mean)
-        rounding = torch.finfo(step.ctx.dtype).eps * torch.nan_to_num(scale, nan=0.0)
-        return torch.nan_to_num(statistic, nan=0.0) > rounding
-
     def forward_zero(self, op, z, pz):
         if not self.divisor_nonzero(op, z):
             return False
@@ -617,9 +592,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
             return None
         return Tail(NORMALISED, over=frozenset(over))
 
-    def eps_dominated(self, op, z):
-        return z[0] and self.floored(op)            # 0 / sqrt(eps); without a floor 0 / 0, set by no eps
-
     def unit_l2_over(self, op):
         over = op.attrs["over"]
         unit = (op.attrs["norm_kind"] == "l2" and op.param is None and over.groups == 1
@@ -630,11 +602,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
 
     def projects_backward(self, op):
         return True         # dx = (g - [mean g] - y <y, g> / n) / rho over its group, a slot's or across slots
-
-    def renormalises_output(self, op):
-        constant = op.param is None or (not op.param.zero_init and unknown_value(op) is None)
-        return (op.attrs["norm_kind"] == "rms" and op.attrs.get("constant_gain", 1.0) != 0 and constant
-                and not couples_slots(op))      # its statistic over positions or batch leaves each slot's ms free
 
     def overlap_carry(self, op, i):
         over = op.attrs["over"]
@@ -647,14 +614,9 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
             return None     # one statistic per position over exactly its named axes (a repeated dim leaves one open)
         return Carry(Role.NORM, tuple(map(dims.index, over.extents)))
 
-    def floored(self, op):
-        """Whether the divisor is bounded below by a positive constant: an added epsilon or a clamp (`clamp=True`).
-        The builder refuses eps < 0, so not floored is exactly eps = 0 (`exactly_scale_free`)."""
-        return bool(op.attrs.get("default_eps") or op.attrs.get("eps", 1e-12) != 0)
-
     def eps_moment(self, op, ins, bases):
         # a clamp at eps binds where ||x||^2 ~ eps^2: the same exponent test as an added eps (both are constants)
-        if not self.floored(op):
+        if self.floored(op) is False:
             return None
         kind, entries = op.attrs["norm_kind"], _summed_entries(op)
         moment = ins[0] * 2 + (op.attrs["over"].size if kind == "l2" else ONE)      # an L2 norm sums it over its dims
@@ -683,7 +645,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         if entries is None or op.attrs["norm_kind"] == "layer" or not (op.param is None or unit_start(op)):
             return None
         gain = abs(op.attrs.get("constant_gain", 1.0)) / math.sqrt(entries)
-        if not self.floored(op):
+        if self.floored(op) is False:
             return Base(gain, EXACT)
         if not provenance.count_grows(op.attrs["over"].size) or bases[0] is None or bases[0].side == UNIT:
             return None

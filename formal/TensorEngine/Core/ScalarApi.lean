@@ -1,0 +1,72 @@
+/- Wire format of the scalar projection. Node numbers are postorder offsets. -/
+import TensorEngine.Core.Protocol
+import TensorEngine.Core.ScalarTerm
+
+namespace TensorEngine.Core.ScalarApi
+
+open Protocol Scalar
+
+def precision : Parser Precision := do
+  match ← token with
+  | "exact" => pure .exact
+  | "float16" => pure .half
+  | "bfloat16" => pure .brain
+  | "float32" => pure .single
+  | "float64" => pure .double
+  | t => throw s!"unsupported precision {t}"
+
+def range : Parser Scalar.Range := do
+  let s ← match ← token with
+    | "positive" => pure positive
+    | "nonnegative" => pure { nn := true }
+    | "_" => pure {}
+    | t => throw s!"unknown floor {t}"
+  let np ← flag
+  let bounds ← if ← flag then some <$> (Prod.mk <$> int <*> int) else pure none
+  return { sign := { s with np }, bounds }
+
+def instruction : Parser Op := do
+  match ← token with
+  | "in" => .input <$> nat <*> range
+  | "param" => .param <$> nat <*> flag
+  | "const" => .const <$> rat
+  | "mask" => pure .mask
+  | "leaf" => pure .leaf
+  | "sel" => .sel <$> nat
+  | "co" => .co <$> token
+  | "clamp" => .clamp <$> rat
+  | "red" => .red <$> token <*> ids <*> flag <*> flag
+  | "ein" => pure .ein
+  | "patch" => pure .patch
+  | "alias" => pure .alias
+  | "state" => pure .state
+  | "loop" => pure .loop
+  | "?" => pure .unsupported
+  | t => throw s!"unknown scalar instruction {t}"
+
+def bit (b : Bool) : String := if b then "1" else "0"
+
+def answer (v : Fact) : String :=
+  let floor := if v.sign.pos then "positive" else if v.sign.nn then "nonnegative" else "_"
+  let bounds := v.range.bounds.elim "_" fun (a, b) => s!"{a} {b}"
+  let rms := match v.form with
+    | .normalized => true
+    | _ => false
+  " ".intercalate [bit v.safe, v.floor.elim "_" bit, bit v.dominated, bit rms, bit v.keeps, floor,
+    bit v.sign.np, bounds]
+
+def evidence (f : Rat → Rat → Sign) : Parser (Option Sign) := do
+  if ← flag then return some (f (← rat) (← rat))
+  return none
+
+def run : Parser String := do
+  let p ← precision
+  let z ← boundedList flag
+  let prog ← repeatP (Node.mk <$> instruction <*> ids) (← nat)
+  let rows ← repeatP (Prod.mk <$> evidence rowSign <*> evidence statisticSign) (← nat)
+  if !(← get).isEmpty then throw "trailing input"
+  let eval := fun (r, s) => (facts ⟨p, z, r, s⟩ prog).back?.getD top
+  if rows.isEmpty then return answer (eval (none, none))
+  return String.join (rows.map fun row => bit (eval row).safe)
+
+end TensorEngine.Core.ScalarApi

@@ -25,7 +25,7 @@ from ..rulelang import Case, Input, Str, Var, claim, present
 from ..uniform_value import ZERO_VALUE
 from ..vanish import NONE, UNDECIDED, act_zero_set
 from ..defn import term
-from .base import (first_order, ALL, BOUNDED, CARRIES, NARROWED, NONNEGATIVE, POSITIVE, ZERO, BaseValue,
+from .base import (first_order, ALL, BOUNDED, CARRIES, NARROWED, POSITIVE, ZERO, BaseValue,
                    ConditionalMean, Dependence, centred_write,
                    Primitive, Sums, Tail, bounded, data_premises, entry_floor, entry_tail, own_first, passes, rescaled,
                    sign_symmetric_draw, subgaussian, NONPOSITIVE, entry_ceiling)
@@ -236,8 +236,6 @@ class Act(BaseValue, ConditionalMean, Primitive):
     equivariant = True
     unit_constant = True
 
-    def keeps_entries(self, op):
-        return False
     def base_value(self, op, bases, graph):
         """Its decided second moment (`constants.exact_second_moment`: E phi(y)^2 = c E y^2, ReLU's c = 1/2, leaky
         ReLU's (1 + s^2) / 2) at an input a fresh sign-symmetric draw makes symmetric; else not derived. The core
@@ -356,16 +354,6 @@ class Act(BaseValue, ConditionalMean, Primitive):
             raise DerivationError(_unranged(op.output.name, fn, op.inputs[0]))
         return own + premises
 
-    def entry_floor(self, op, floors):
-        # at least a positive constant as its `Activation.positive_floor` says (sigmoid(-M), e^-M on an input a capped
-        # activation bounds by M at every step, `capped`), else nonnegative as declared; sqrt keeps its input's floor
-        a = ACTIVATIONS[op.attrs["fn"]]
-        if a.floored:
-            return floors[0]
-        if a.positive_floor == "always" or a.positive_floor == "bounded_input" and capped(op.inputs[0]):
-            return POSITIVE
-        return NONNEGATIVE if a.nonnegative else None
-
     def entry_tail(self, op, tails):
         # |phi(x)| <= cap is bounded, independent as the input is (one scalar function per entry), as is an on-range phi
         # of a nonpositive input (exp x <= 1); |phi(x)| <= a + b |x| keeps the input's tail; an on-range phi keeps only
@@ -388,12 +376,6 @@ class Act(BaseValue, ConditionalMean, Primitive):
 
     def contraction_certificate(self, op):
         return ACTIVATIONS[op.attrs["fn"]].float32_contraction
-
-    def value_bounds(self, op):
-        # a nonnegative activation capped in magnitude (its table's (a, b, cap), grid-checked in tests/test_lipschitz.py)
-        fn = ACTIVATIONS[op.attrs["fn"]]
-        cap = None if fn.magnitude is None else fn.magnitude[2]
-        return (0.0, cap) if fn.nonnegative and cap is not None else None
 
     def value_preserving_inputs(self, op):
         return (0,) if ACTIVATIONS[op.attrs["fn"]].preserves_values else ()

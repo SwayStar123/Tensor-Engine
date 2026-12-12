@@ -61,8 +61,8 @@ def activation (fn : String) (x : Range) : Range :=
   | "exp" | "softplus" | "sqrt_softplus" => { sign := gate }
   | "hardsigmoid" => { sign := nn, bounds := some (0, 1) }
   | "relu6" => { sign := nn, bounds := some (0, 6) }
-  | "relu" | "abs" | "sq" => { sign := nn }
-  | "sqrt" => { sign := if x.sign.pos then positive else nn, finite := x.sign.nn }
+  | "relu" | "abs" | "sq" => { sign := { nn with np := x.sign.nn && x.sign.np } }
+  | "sqrt" => { sign := { nn := x.sign.nn, np := x.sign.nn && x.sign.np, pos := x.sign.pos }, finite := x.sign.nn }
   | "sin" | "tanh" => { bounds := some (-1, 1) }
   | "neg" => { sign := x.sign.flip }
   | "identity" => x
@@ -116,8 +116,8 @@ def product (i j : Nat) (x y : Fact) : Fact :=
   let form := match x.form, y.form with
     | .selector a, _ => Form.selected ⟨a, y.sign⟩
     | _, .selector a => .selected ⟨a, x.sign⟩
-    | _, .inverse k true => if k == i then .normalized else .other
-    | .inverse k true, _ => if k == j then .normalized else .other
+    | _, .inverse k true => if k == i && x.keeps then .normalized else .other
+    | .inverse k true, _ => if k == j && y.keeps then .normalized else .other
     | .normalized, .fixed | .fixed, .normalized => .normalized
     | _, _ => .other
   { combine x y with form, range := ⟨x.sign.mul y.sign, x.range.finite && y.range.finite, false, none⟩ }

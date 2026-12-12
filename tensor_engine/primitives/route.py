@@ -64,7 +64,7 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, K, NOTHING, ONE_, TRAINING, X, 
 from ..rulelang import semantics
 from ..sde import Exposure
 from ..defn import term
-from .base import (first_order, ALL, LOCAL, NONNEGATIVE, PARAM, POSITIVE, SCALE, Dependence, Primitive, Sums,
+from .base import (first_order, ALL, LOCAL, PARAM, POSITIVE, SCALE, Dependence, Primitive, Sums,
                    backward_sum, derived_factor, entry_floor, gradient_formed, passes, product_sum, rescaled)
 from .base import forward_accumulation
 
@@ -415,9 +415,6 @@ class Route(Primitive):
     output_factor = True
     assumes = (UNCORRELATED_MEMBERS, BALANCED_EXPOSURE, PRODUCT_CHANGE_MOMENTS)
 
-    def keeps_entries(self, op):
-        return False
-
     def kinked(self, op):
         return not op.attrs["selects_all"]      # the selection jumps where two members' scores cross
 
@@ -659,23 +656,6 @@ class Route(Primitive):
 
     # ----- structural zeros: c sum w v; s / S is never zero, s and s / (S + eps) are where the scores are ----------
     # normalised weights at a zero divisor (S, or S + eps) are 0 / 0, NaN when executed: no zero is claimed there
-    def divisor_nonzero(self, op, z, step=None):
-        """S (+ eps) of the selected scores (normalised): per position, eps = 0: known scores all of one sign (a known
-        row's values win), else scores certified positive (`entry_floor`); eps > 0 (held by the executed dtype): known
-        scores all nonnegative, else scores zero or certified nonnegative."""
-        import torch
-        if not op.attrs["normalize"]:
-            return True
-        floor = entry_floor(op.inputs[0])
-        certified = (z[0] or floor in (POSITIVE, NONNEGATIVE)) if op.attrs["eps"] else not z[0] and floor == POSITIVE
-        if step is None:
-            return certified
-        if op.attrs["eps"] and not torch.tensor(op.attrs["eps"], dtype=step.ctx.dtype) > 0:     # eps underflows
-            return torch.zeros(step.constants[0].shape[:-1], dtype=torch.bool, device=step.constants[0].device)
-        s = step.constants[0]                   # every member's scores: a sufficient test for the selected ones
-        known = (s >= 0).all(-1) if op.attrs["eps"] else (s > 0).all(-1) | (s < 0).all(-1)
-        return torch.where(s.isnan().any(-1), certified, known)
-
     def forward_zero(self, op, z, pz):
         return self.divisor_nonzero(op, z) and (z[1] or (zero_weights(op) and z[0]))
 

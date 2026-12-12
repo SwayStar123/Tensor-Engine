@@ -77,15 +77,19 @@ from ..netsor import Outside
 from ..overlap import Carry
 from ..graph import AVERAGED, DENSE, Dim
 from ..index_maps import POSITION_WISE, IndexMap, Map, position_map, unknown
+from ..defn.scalar import divisor, scalar
 from ..defn.reads import axis_links as derived_axis_links, reads as derived_reads
 from ..uniform_value import ZERO_VALUE
 from ..param_geometry import is_lookup_input
 from ..physical_layout import factors
 
 if TYPE_CHECKING:
+    import torch
+    from ..assumptions import NotDerived
+    from ..crossover import BaseCount
     from ..defn.term import Defn
     from ..effective_positions import EffectivePositions
-    from ..graph import CountExpr, Dim, Graph, Op, Tensor
+    from ..graph import CountExpr, Graph, Op, Tensor
     from ..provenance import Parity
     from ..solve import Derivation
 
@@ -693,8 +697,9 @@ class Primitive:
         return None
 
     def floored(self, op: Op) -> bool | None:
-        """Whether the norm this op divides by is bounded below by a positive constant (None: it divides by none)."""
-        return None
+        """A positive floor in the scale equations (None: no norm). For execution use `divisor_nonzero`,
+        which also requires that the floor survive rounding."""
+        return scalar(op, self.defn(op), None, None, (), "exact").floor
 
     def renormalises_output(self, op: Op) -> bool:
         """Whether its output at init is c x / sqrt(m + eps) for a fixed c != 0, m the mean square of the x it divides
@@ -702,7 +707,7 @@ class Primitive:
         primitive with this property answers (the RMS norm, a residual that renormalises its sum);
         `attainment.InitStructure` also requires m not identically zero; that m >= eps holds on the eps-free
         branch is `assumptions.floor_attained`."""
-        return False
+        return scalar(op, self.defn(op), None, None, (), "exact").rms
 
     def overlap_carry(self, op: Op, i: int) -> Carry | None:
         """How the output carries input i's values and positions exactly, for P36's overlap read (`overlap.Role`);
@@ -759,7 +764,7 @@ class Primitive:
     def value_bounds(self, op: Op) -> tuple[float, float] | None:
         """(low, high) containing every executed output entry, or None.
         Top: unbounded."""
-        return None
+        return scalar(op, self.defn(op)).bounds
 
     def capture_write_scale(self, op: Op, scales: dict[str, Mono]) -> Mono:
         """Scale of this stream op's contribution to its stream fixed point."""
@@ -1060,7 +1065,7 @@ class Primitive:
         """Whether each output entry is the input entry at the same place, up to constants (the frontend's walk to
         a fixed table added upstream); None: not declared.
         Top: undeclared, no entry tail is derived, `parts` stops and the frontend's table walk refuses."""
-        return None
+        return scalar(op, self.defn(op)).keeps
 
     def entry_tail(self, op: Op, tails: list[Tail | None]) -> Tail | None:
         """The tail of every output entry at init at every size given its inputs' (`Tail`; None: none derived). Its
@@ -1074,12 +1079,15 @@ class Primitive:
         """The floor of every output entry at every size and step given its inputs' (`entry_floor`): POSITIVE (at
         least a positive constant the graph fixes, almost surely), NONNEGATIVE, or None (none derived, the default).
         Top: no floor derived."""
-        return None
+        return scalar(op, self.defn(op), floors).lower
 
     def entry_ceiling(self, op: Op, floors: list[str | None], ceilings: list[str | None]) -> str | None:
         """NONPOSITIVE when every output entry is at most 0 at every size and step given its inputs' floors and
         ceilings (`entry_floor`, `entry_ceiling`), else None. Default: the input's where the output holds its entries
         (`exact_quantities`: a copy or a regroup)."""
+        defn = self.defn(op)
+        if defn is not None:
+            return scalar(op, defn, floors, ceilings).upper
         return ceilings[0] if "forward" in self.exact_quantities(op) else None
 
     def exact_quantities(self, op: Op) -> tuple[str, ...]:
@@ -1463,11 +1471,14 @@ class Primitive:
         or per entry from a `dependence.Step` (known values, executed dtype). Every zero, constant and change rule of
         a dividing op reads it (`tests/test_soundness.py` finds the dividing ops).
         Top: not proven, so no zero, constant or change rule reading it claims anything."""
-        return False
+        return divisor(op, self.defn(op), z, step)
 
     def eps_dominated(self, op: Op, z: list[bool]) -> bool:
         """Whether a zero input may leave the output set by a normaliser's eps (`onset.Onset.eps_dominated`). Default:
         wherever an input is zero and the op adds an epsilon (`eps_moment`); one adding none has none to be set by."""
+        defn = self.defn(op)
+        if defn is not None:
+            return scalar(op, defn, None, None, z, "exact").dominated
         return any(z) and self.eps_moment(op, [ONE] * len(op.inputs), [None] * len(op.inputs)) is not None
 
     # ----- sign-flip parity at every width (`measurable`) ---------------------------------------------------------
