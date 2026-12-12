@@ -97,7 +97,7 @@ def test_certified_exchange_golden_keeps_the_execution_arithmetic_premise(defaul
 def test_frozen_rules_round_trip(monkeypatch, tmp_path, stock):
     from types import SimpleNamespace
     from tensor_engine import Mono
-    from tensor_engine.assumptions import Decided
+    from tensor_engine.assumptions import Decided, Stated
     from tensor_engine.parameterization import Rule, Status
     from tensor_engine.sde import Undetermined
     from tensor_engine.solve import RayLimit
@@ -111,6 +111,7 @@ def test_frozen_rules_round_trip(monkeypatch, tmp_path, stock):
     limits = (RayLimit("o", Mono.of(width=1, depth=-1), "grows"),)
     rule = Rule("w", "n", Mono(), Mono(), Mono(), None, role=role, stock=stock, status=Status.STEPPED,
                 ray_limits=limits, refused=("why",), decided=(Decided("obligation", "bounded", "a bound", "n"),),
+                memory_class="hybrid", assumes=(Stated("premise", ""),),
                 verification={"lr": Verification(Level.STATED, stated=("unrecorded",))})
     monkeypatch.setattr(behaviour_dump, "GOLDEN", tmp_path)
     monkeypatch.setattr(behaviour_dump, "FROZEN_RULES", tmp_path / "rules.json")
