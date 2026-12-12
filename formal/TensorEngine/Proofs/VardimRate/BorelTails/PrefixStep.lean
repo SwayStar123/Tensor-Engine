@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.VardimRate.BorelTails.Prefix
+import TensorEngine.Proofs.VardimRate.BorelTails.ClipTail
 
 open Filter MeasureTheory
 open scoped ENNReal
@@ -107,7 +107,81 @@ lemma borel_tail_remove_clip (hH : H.Valid) {k : ℕ}
     (f : (Fin (k+1) → ℝ) → ℝ) (hf : Measurable f) (hfG : G (k+1) f)
     (o : A.O) (hadm : A.Adm o f) (ε : ℝ) (hε : 0 < ε) :
     Cheap A H fun z => Limits.weightLaw (A.N z) (k+1) (devEvent A (k+1) z o f ε) := by
-  sorry
+  let δ := min (ε/5) 1
+  have hδ : 0 < δ := lt_min (by positivity) one_pos
+  have hδε : δ ≤ ε/5 := min_le_left _ _
+  obtain ⟨S, _, hS, _, K, hK, hrows⟩ := hgood
+  obtain ⟨Y, hY, hY₀, hiY, ht, hdom⟩ := hB.clip f hfG K hK
+  let μ := limLaw mat tr σ φ θ (k+1)
+  have hi : Integrable f μ := hB.integrable f hf hfG
+  obtain ⟨n, hnY, hnf⟩ := ((cutoff_mean hY hiY hδ).and (cutoff_mean hf hi hδ)).exists
+  let U := {u | (n:ℝ) < |f u|}
+  let V := {e | (n:ℝ) < |Y e|}
+  let g := Uᶜ.indicator f
+  let W := V.indicator Y
+  have hU : MeasurableSet U := measurableSet_lt measurable_const hf.abs
+  have hV : MeasurableSet V := measurableSet_lt measurable_const hY.abs
+  have hW (e) : 0 ≤ W e ∧ W e ≤ Y e := by
+    by_cases he : e ∈ V
+    · rw [show W e = Y e from Set.indicator_of_mem he Y]
+      exact ⟨hY₀ _, le_rfl⟩
+    · rw [show W e = 0 from Set.indicator_of_notMem he Y]
+      exact ⟨le_rfl, hY₀ _⟩
+  have hw := cheap_window_tail hH o Y hY hY₀ ht W (hY.indicator hV) hW δ hδ (min_le_right _ _)
+  have hb : ∃ L : ℝ, ∀ u, |g u| ≤ L := by
+    refine ⟨n, fun u => ?_⟩
+    by_cases hu : u ∈ U
+    · rw [show g u = 0 from Set.indicator_of_notMem (not_not.mpr hu) f, abs_zero]
+      exact Nat.cast_nonneg _
+    · rw [show g u = f u from Set.indicator_of_mem hu f]
+      exact le_of_not_gt hu
+  have ha : A.Adm o g := by
+    intro u v huv
+    have he := hadm u v huv
+    simp only [g, Set.indicator, Set.mem_compl_iff, U, Set.mem_ofPred, he]
+  have hg := hbounded g (hf.indicator hU.compl) hb o ha δ hδ
+  have hμ : |(∫ u, f u ∂μ) - ∫ u, g u ∂μ| < δ := by
+    rw [← integral_sub hi (hi.indicator hU.compl)]
+    have he : f - g = U.indicator f := by
+      ext u
+      by_cases hu : u ∈ U <;> simp [g, hu]
+    change |∫ a, (f - g) a ∂μ| < δ
+    rw [he]
+    exact hnf
+  refine ((hS.add hg).add hw).mono fun z => ?_
+  let D := devEvent A (k+1) z o g δ
+  let T := {E : Fin (A.N z) → Fin (k+1) → ℝ | (∫ e, W e ∂stdPi (k+1)) + δ <
+    winAvg (A.r z o) (fun i => W (E i))}
+  refine le_trans (measure_mono (t := ((S z)ᶜ ∪ D) ∪ T) ?_)
+    ((measure_union_le _ _).trans (add_le_add (measure_union_le _ _) le_rfl))
+  intro E he
+  by_contra hbad
+  have hSE : E ∈ S z := not_not.mp fun h => hbad (Or.inl (Or.inl h))
+  let G := prefixRows A (k+1) z E
+  let r := A.r z o
+  have h₁ : |winAvg r (fun i => g (G i)) - ∫ u, g u ∂μ| < δ :=
+    lt_of_not_ge fun h => hbad (Or.inl (Or.inr h))
+  have h₂ : winAvg r (fun i => W (E i)) ≤ (∫ e, W e ∂stdPi (k+1)) + δ :=
+    le_of_not_gt fun h => hbad (Or.inr h)
+  have h₃ : |winAvg r (fun i => f (G i)) - winAvg r (fun i => g (G i))| ≤
+      winAvg r (fun i => W (E i)) := by
+    rw [← winAvg_sub]
+    refine (abs_winAvg_le _ _).trans (winAvg_mono r fun i _ => ?_)
+    by_cases hu : G i ∈ U
+    · have hle := hdom (E i) (G i) (((hrows z E hSE).2 i).1)
+      have hv : E i ∈ V := (show (n:ℝ) < |f (G i)| from hu).trans_le (hle.trans (le_abs_self _))
+      rw [show g (G i) = 0 from Set.indicator_of_notMem (not_not.mpr hu) f, sub_zero,
+        show W (E i) = Y (E i) from Set.indicator_of_mem hv Y]
+      exact hle
+    · rw [show g (G i) = f (G i) from Set.indicator_of_mem hu f, sub_self, abs_zero]
+      exact (hW _).1
+  have h₄ : (∫ e, W e ∂stdPi (k+1)) < δ := (le_abs_self _).trans_lt hnY
+  change ε ≤ |winAvg r (fun i => f (G i)) - ∫ u, f u ∂μ| at he
+  exact he.not_gt (abs_lt.2 (by
+    obtain ⟨_,_⟩ := abs_lt.1 h₁
+    obtain ⟨_,_⟩ := abs_lt.1 hμ
+    obtain ⟨_,_⟩ := abs_le.1 h₃
+    constructor <;> linarith))
 
 /-- The single fixed-reference invariant, assembled once for both scales; scalars are absent in the moment-free case. -/
 theorem borel_tail_prefix_all (hH : H.Valid) (hφ : ∀ a, Measurable (φ a)) (D : ℕ)

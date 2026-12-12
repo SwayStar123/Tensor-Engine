@@ -25,25 +25,7 @@ lemma box_cost_sum (R : ℝ) (H : TailScale) (hH : H.Valid) (a : ℝ) (ha : 0 < 
     exact (hasSum_fintype _).summable
   let s := Fintype.card C + 1
   have hs : 0 < (s : ℝ) := Nat.cast_pos.2 (Nat.succ_pos _)
-  have hlog : ∀ᶠ x : ℝ in atTop, (s : ℝ) * Real.log x ≤ a * H.eval x := by
-    cases H with
-    | power β =>
-      filter_upwards [(isLittleO_log_rpow_atTop hH.1).def (div_pos ha hs),
-        eventually_gt_atTop 0] with x h hx
-      simp only [Real.norm_eq_abs, abs_of_nonneg (Real.rpow_nonneg hx.le β)] at h
-      apply le_trans (mul_le_mul_of_nonneg_left ((le_abs_self _).trans h) hs.le)
-      rw [← mul_assoc, mul_div_cancel₀ _ hs.ne']
-      exact le_rfl
-    | logarithmic γ =>
-      have ht : Tendsto (fun x : ℝ => Real.log (2+x)) atTop atTop :=
-        Real.tendsto_log_atTop.comp (tendsto_atTop_mono (fun x : ℝ => show x ≤ 2+x by linarith) tendsto_id)
-      filter_upwards [((tendsto_rpow_atTop (sub_pos.2 hH)).comp ht).eventually_ge_atTop
-        ((s : ℝ)/a), eventually_gt_atTop 0] with x h hx
-      have hx' : 0 < Real.log (2+x) := Real.log_pos (by linarith)
-      have hm := mul_le_mul_of_nonneg_right ((div_le_iff₀' ha).1 h) hx'.le
-      change _ ≤ a * Real.log (2+x) ^ (γ-1) * Real.log (2+x) at hm
-      rw [mul_assoc, ← Real.rpow_add_one hx'.ne', sub_add_cancel] at hm
-      exact (mul_le_mul_of_nonneg_left (Real.log_le_log hx (show x ≤ 2 + x by linarith)) hs.le).trans hm
+  have hlog := H.eventually_log hH s a hs ha
   obtain ⟨N, hN⟩ := eventually_atTop.1 hlog
   have hsum := ENNReal.summable_toReal (balanced_profile_sum (C := C) R hR s (Nat.lt_succ_self _))
   let K := (max 1 N)^s
