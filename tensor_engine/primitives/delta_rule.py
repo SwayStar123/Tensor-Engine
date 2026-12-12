@@ -46,7 +46,8 @@ from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Cla
 from ..rulelang import semantics
 from ..index_maps import IndexMap, Map
 from .base import (first_order, Accumulation, Dependence, ForwardSum, Primitive, Sums, backward_coherence,
-                   backward_cuts, backward_sum, forward_accumulation, gradient_formed, rescaled)
+                   backward_cuts, backward_sum, forward_accumulation, gradient_formed, kept_inputs, read_through,
+                   rescaled, upstream_fact)
 from ..errors import DerivationError, FirstStepRefused
 
 UNCORRELATED_SCORES = Stated(
@@ -394,26 +395,13 @@ def _grows(lam, coupling, sa, wa, mean_field: bool) -> bool:
     return bool(((top > 1) | ((top == 1) & (coupling > 0)) | ((top < 1) & (secular > 1))).any())
 
 
-def _upstream(tensor: Tensor, fact):
-    """Follow value-preserving primitive rules to the first producer whose ``fact(primitive, op)`` is not None."""
-    from . import of
-    producer = tensor.producer
-    if producer is None:
-        return None
-    primitive = of(producer)
-    found = fact(primitive, producer)
-    if found is not None:
-        return found
-    return next((found for index in _kept(producer)
-                 if (found := _upstream(producer.inputs[index], fact)) is not None), None)
-
-
-def _kept(op) -> tuple[int, ...]:
-    """The inputs whose values ``op`` holds at every layer: none for a stream op, which holds its input only at the
-    first (each block replaces the stream with its output, `GraphModel._walk`)."""
-    from . import of
-    primitive = of(op)
-    return () if primitive.stream_role is not None else primitive.value_preserving_inputs(op)
+def _kept_path(tensor: Tensor) -> tuple[list[tuple], Tensor]:
+    """The (producer, held input) pairs from ``tensor`` up its first held inputs (`kept_inputs`), and the tensor held."""
+    path = []
+    while tensor.producer is not None and (kept := kept_inputs(tensor.producer)):
+        path.append((tensor.producer, kept[0]))
+        tensor = tensor.producer.inputs[kept[0]]
+    return path, tensor
 
 
 def _held(tensor: Tensor) -> tuple[Tensor, tuple, bool] | None:
@@ -422,10 +410,7 @@ def _held(tensor: Tensor) -> tuple[Tensor, tuple, bool] | None:
     gradient passes back along the path (each op's `backward_zero`: an exact map's transpose, or cut); None where a rule
     on the path has no exact map (not guessed)."""
     from . import of
-    path = []
-    while tensor.producer is not None and (kept := _kept(tensor.producer)):
-        path.append((tensor.producer, kept[0]))
-        tensor = tensor.producer.inputs[kept[0]]
+    path, tensor = _kept_path(tensor)
     held, passes = coordinates.source(tensor.name, tensor.dims), True
     for op, index in reversed(path):
         if (held := of(op).held_coordinates(op, held)) is None:
@@ -447,7 +432,10 @@ def _unit_key(k: Tensor) -> tuple[Stated, ...] | None:
     if unit is None:
         return None
     axes = range(len(root.dims) - len(unit[0]), len(root.dims))
-    return unit[1] if coordinates.covers(coords[-1], tuple(coordinates.Root(root.name, a) for a in axes)) else None
+    if not coordinates.covers(coords[-1], tuple(coordinates.Root(root.name, a) for a in axes)):
+        return None
+    read_through((*(producer for producer, _ in _kept_path(k)[0]), root.producer))
+    return unit[1]
 
 
 def _erasure_contracts(op) -> bool:
@@ -459,15 +447,15 @@ def _erasure_contracts(op) -> bool:
         return False
     if "beta" not in slots:
         return True
-    bounds = _upstream(op.inputs[slots.index("beta")], lambda primitive, producer: primitive.value_bounds(producer))
+    bounds = upstream_fact(op.inputs[slots.index("beta")], lambda primitive, producer: primitive.value_bounds(producer))
     return bounds is not None and bounds[0] >= 0 and bounds[1] <= 1
 
 
 def _short_memory(op) -> bool:
     """Whether the whole transition contracts: a gate with a contraction gap and, erasing, an erasure of norm <= 1."""
     slots = op.attrs["slots"]
-    return ("decay" in slots and _contraction_certificate(op.inputs[slots.index("decay")]) is not None
-            and (not op.attrs["erase"] or _erasure_contracts(op)))
+    erasure = not op.attrs["erase"] or _erasure_contracts(op)     # read either way: the span's norm-1 transition too
+    return "decay" in slots and _contraction_certificate(op.inputs[slots.index("decay")]) is not None and erasure
 
 
 def _rounds_to_unit(norm, n: int, dtype, eps: float) -> bool:
@@ -483,7 +471,7 @@ def _rounds_to_unit(norm, n: int, dtype, eps: float) -> bool:
 
 def _contraction_certificate(tensor: Tensor):
     """A rule upstream that establishes a uniform executed gap."""
-    return _upstream(tensor, lambda primitive, op: primitive.contraction_certificate(op))
+    return upstream_fact(tensor, lambda primitive, op: primitive.contraction_certificate(op))
 
 
 def _state(op, step):
@@ -689,6 +677,7 @@ class DeltaRule(Primitive):
         stated = _unit_key(k)
         if stated is None:
             return ()
+        read_through(producer for producer, _ in _kept_path(op.inputs[0])[0])       # q holds k's values
         rests = "".join(f" under `{s.name}`" for s in stated)
         return (f"{op.output.name}: delta_rule reads its unit key {k.name} as its query with no write strength: "
                 f"theta = ||k||^2 = 1{rests}, so o_t = v_t and the read does not depend on the keys "

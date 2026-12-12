@@ -422,6 +422,8 @@ def model_section(frozen) -> list[str]:
     from tensor_engine.contract import update_contract
     from tensor_engine.param_geometry import param_geometry
     from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
+    from tensor_engine import Assumptions
+    from tensor_engine.solve import resolve_assumptions
     from tensor_engine.torch_optim import EngineOptimizer
     out = []
     cases = _model_cases()
@@ -435,6 +437,7 @@ def model_section(frozen) -> list[str]:
                 entry = frozen[key]
                 out.append(f"--- {key}")
                 d, rules = entry
+                d.assumptions = resolve_assumptions(graph, Assumptions())     # the defaults it was frozen under
                 geometry = param_geometry(graph)     # frozen rules record no contract: the optimizer they were derived for
                 rules = {n: replace(r, contract=update_contract(opt, graph.params[n], geometry[n]))
                          for n, r in rules.items()}
