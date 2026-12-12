@@ -259,8 +259,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (P471), Sinkhorn's first step (P472), `depth_read.key_share` past orthogonal keys (P473). Open: score RMS > 48
     (refused); top-k `Visibility.mask` → hypergeometric weights. `offset`'s E|x + c| off a Gaussian law is a triangle / Jensen enclosure read at its
     midpoint within `ENCLOSURE_TOLERANCE`, refused wider (tanh + 0.05, shifted sigmoid sums).
-    (b) `DRAWN_STEP`: coloured and finite-product laws (including joint Stein projections), remaining
-    matrix reads (balance, factored, sign, post-moment, action), #235's routed draw.
+    (b) `DRAWN_STEP`: coloured matrices and dense products (even independent uses with matching kernels):
+    two separable covariance solves plus shared spikes; joint Stein projections need inputs, not just singular
+    values. Random lookup counts, balance, factoring, signs, post-moments, action, #235's routed draw.
     (c) Scalar constants: the derivative maps of activations without a closed kernel read `act_corr_bound` through
     `Program.derivative` (certified; a kink in a derivative program refuses); `gamma_root` 7 % high (exact via the
     Laplace transform); `block_fractions` (powers of Φ).

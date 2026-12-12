@@ -68,6 +68,8 @@ def test_fixed_trace_spectral_integral_without_a_draw(monkeypatch):
     response = sc.muon_spectrum_response(law)
     assert response.gain == pytest.approx(integral(lambda t: t * newton_schulz_polynomial(t)), rel=1e-12)
     assert response.fro ** 2 == pytest.approx(integral(lambda t: newton_schulz_polynomial(t) ** 2), rel=1e-12)
+    assert 0 < response.energy_error < sc.ENCLOSURE_TOLERANCE * response.fro ** 2
+    assert 0 < response.gain_error < sc.ENCLOSURE_TOLERANCE * response.gain
     polar = sc.spectral_response(law, 0)
     assert polar.gain == pytest.approx((4 * math.sqrt(2) - 2) / 3)
     assert polar.fro == pytest.approx(math.sqrt(2))
@@ -81,7 +83,8 @@ def test_fixed_trace_moments_and_active_block_lengths():
     include dead coordinates for block RMS, not for the Gram moments or the chi ratios."""
     import math
     import numpy as np
-    from scipy.stats import chi
+    from scipy.integrate import quad
+    from scipy.stats import beta
     from tensor_engine import step_constants as sc
     from tensor_engine.calculus import Elementwise
     from tensor_engine.torch_optim import DEFAULT_BETAS
@@ -94,13 +97,94 @@ def test_fixed_trace_moments_and_active_block_lengths():
         spectrum = sc.spectral_law(law)
         energy = law.grad_f2()
         assert spectrum.rank == n
-        gain, fro = spectrum.response(lambda t: t, normalised=True)
-        assert (gain, fro) == pytest.approx((math.sqrt(energy), 1))
-        fourth, _ = spectrum.response(lambda t: t ** 3, normalised=True)
-        assert fourth == pytest.approx(math.sqrt(energy) * (m + n + 1) / (m * n + 2))
+        assert spectrum.moment(1) == pytest.approx(energy)
+        fourth, error = spectrum.polynomial(lambda t: t ** 4, 2)
+        assert error == 0
+        assert fourth == pytest.approx((m + n + 1) / (m * n + 2))
         assert sc.spectral_response(law, -1).fro ** 2 == pytest.approx(n * (m * n - 2) / (m - n - 1) / energy)
         for moment, count, live, stored in (("rows", m, n, law.cols), ("columns", n, m, law.rows)):
             step = Elementwise(moment=moment).first_step(law, DEFAULT_BETAS)
-            expected = count * math.sqrt(stored * energy) * chi.mean(live) / chi.mean(m * n)
+            fraction = beta(live / 2, (m * n - live) / 2)
+            expected = count * quad(lambda u: math.sqrt(stored * energy * u) * fraction.pdf(u), 0, 1)[0]
             assert step.gain == pytest.approx(expected)
             assert step.fro == pytest.approx(math.sqrt(count * stored))
+
+
+@pytest.mark.parametrize("gap,power", [(0, -0.25), (1, -0.75), (2, -0.5)])
+def test_fractional_inverse_at_the_hard_edge(gap, power):
+    """Rank two: y = sin(2a) has density (gap+1)y^gap by the real SVD Jacobian."""
+    import math
+    from scipy.integrate import quad
+    from tensor_engine import step_constants as sc
+    from tests.step_constants_cases import _law
+
+    law = _law(64, 2, 2 + gap)
+    response = sc.spectral_response(law, power)
+
+    def integral(q):
+        def density(a):
+            radius = math.sqrt(law.grad_f2())
+            return (2 * (gap + 1) * math.cos(2 * a) * math.sin(2 * a) ** gap
+                    * ((radius * math.sin(a)) ** q + (radius * math.cos(a)) ** q))
+        return quad(density, 0, math.pi / 4)[0]
+
+    assert response.gain == pytest.approx(integral(1 + power))
+    assert response.fro ** 2 == pytest.approx(integral(2 * power))
+
+
+def test_lookup_colour_and_population_are_not_iid():
+    import numpy as np
+    from dataclasses import replace
+    from tensor_engine import step_constants as sc
+    from tensor_engine.use_kernels import Uses, coherence, equicorrelated
+    from tests.step_constants_cases import _law
+
+    u = Uses(np.eye(4), 0)
+    signal = Uses(equicorrelated(4, 0.5), 0)
+    context = sc.StepContext(None, 1, 1, tracked=frozenset())
+    lookup = sc.GradientLaw(8, (sc.Column(4, 1, 1),), 1, sc.Stat(1), 4, context=context)
+    for law in (replace(lookup, coherence=coherence(u, signal, 1)),
+                replace(lookup, delta=sc.Stat(1, spectrum=np.arange(1, 9))),
+                replace(lookup, mean=1), replace(_law(256, 8, 4), context=context, coherence=coherence(u, u, 64))):
+        context.stated.clear()
+        sc.spectral_response(law, 0)
+        assert sc.DRAWN_STEP in context.stated and sc.GAUSSIAN_STEP not in context.stated
+    coloured = sc._lookup_colour(replace(lookup, coherence=coherence(u, signal, 1)))
+    np.testing.assert_array_equal(coloured, signal.within)
+
+
+def test_lookup_active_counts_and_assumption_scope():
+    from dataclasses import replace
+    from tensor_engine import step_constants as sc
+    from tensor_engine.errors import FirstStepRefused
+
+    context = sc.StepContext(None, 1, 1, tracked=frozenset())
+    d = sc.Stat(1)
+    for k, active in ((8, 7), (32, 20)):
+        law = sc.GradientLaw(32, sc.uniform_token_columns(32, k, d), 1, d, k, context=context)
+        explicit = replace(law, columns=sc.token_columns([1 / 32] * 32, k, d))
+        assert sc.spectral_law(explicit).rank == active
+        assert sc.spectral_response(explicit, 0) == sc.spectral_response(law, 0)
+    context.stated.clear()
+    sc.spectral_response(replace(law, columns=(sc.Column(1, 1, 1),)), 0)
+    with pytest.raises(FirstStepRefused, match="negative spectral power"):
+        sc.spectral_response(replace(law, columns=(sc.Column(32, 1, 1),)), -0.5)
+    assert not context.stated
+
+
+def test_wide_spectral_integral_refuses_without_stating_the_approximation(monkeypatch):
+    """A high cosine just outside the retained range has a tail larger than the integral."""
+    import numpy as np
+    from tensor_engine import step_constants as sc
+    from tensor_engine.errors import FirstStepRefused
+    from tensor_engine.step_spectrum import ORDER
+
+    def oscillating(steps, t):
+        return t * np.cos(2 * ORDER * np.arccos(t))
+
+    monkeypatch.setattr(sc, "ns_iterate", oscillating)
+    context = sc.StepContext(None, 1, 1, tracked=frozenset())
+    law = sc.GradientLaw(2, (sc.Column(2, 1, 1),), 1, sc.Stat(1), 2, context=context)
+    with pytest.raises(FirstStepRefused, match="spectral gain"):
+        sc.muon_spectrum_response(law)
+    assert not context.stated
