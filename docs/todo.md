@@ -77,8 +77,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   proved on paper and refereed (P445–P454); in Lean, branches below are sorry-free unless noted, none merged yet:
   - G5 `cl-136-g5-rankfree` (P446 Thm 4.2 square, P449 T2): review CHANGES (T2.1 at the certified constant, one
     frozen-feedback driver over the rate ideal, shared iid-moment lemmas, witness strength).
-  - G5 `cl-136-g5-feedback` (P446 Thms 1.1B–1.5, 2.4, square) and G9 `cl-136-betastar` (P445 β*, sharpness, schedule
-    iff): sorry-free, not yet code-reviewed or verified.
+  - G5 `cl-136-g5-feedback` (P446 Thms 1.1B–1.5, 2.4, square): sorry-free, not yet code-reviewed or verified.
   - G5 `cl-136-g5-vardim` (P446 §§2–4, P449 T6/T7; 149 sorry): one Scales-parameterised definition set with the square
     library as its unit instance, one uniform prefix induction. G9 `cl-136-g9-borel` (P453; ~70 sorry).
   - Each needs the parametric master (R10 limit calculus) to absorb its stage induction before or at merge.

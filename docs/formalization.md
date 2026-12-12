@@ -1212,7 +1212,10 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
   - **Sharp stretched rates (P444 §4 items 4–5).** Forward moment-free PL: tail K exp(−a(ε) (min n)^β), β =
     min(1, 2/(pψ+1)) at one MatMul, min(1, 1/(p+1), 2/(pψ+1)) from two; a.s. for the class under every coupling ⇔
     Σ exp(−a w^β) < ∞ ∀ a > 0 (`vardim_forward_stretched_*`; W1, W2). Degree-0 Lipschitz with transposes: β = 1
-    (`vardim_lipschitz_*`, Maurey–Pisier). Not covered: forward moment feedback, p_out = 1, a's ε-dependence, item 6.
+    (`vardim_lipschitz_*`, Maurey–Pisier). Any transposes and reuse, D MatMuls, PL(p) gates: β* =
+    min(1, (p+1)^(−⌊D/2⌋), 2/((p_out+1)(p+1)^⌊(D−1)/2⌋)) uniformly on balanced boxes (`vardim_beta_star_rate`), attained by
+    the class (`vardim_beta_star_sharp`), with the a.s. schedule iff (`vardim_beta_star_stretched_iff`). Not covered:
+    moment feedback, a's ε-dependence.
   - **Rank-free a.s. feedback.** Proportional schedules (`classAverage_complete`, `vardim_modes`: complete, the w = m
     case of `feedback_ratio_tail`, so P72 Thm 15's pivot hypothesis is not needed there); balanced boxes at every order,
     summable schedules, one draw per profile and ratio schedules with summable w⁻ˢ (`vardim_feedback_*`; the moment-free

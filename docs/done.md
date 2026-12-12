@@ -1,4 +1,6 @@
 # Done
+- **G9 sharp VarDim concentration exponent (2026-12-12).** β* for every moment-free pseudo-Lipschitz program with
+  transposes and reuse, attained in each class, with the exact a.s. schedule criterion (`vardim_beta_star_*`).
 - **G5b parameter-controlled NETSOR⊤⁺ (2026-12-12).** The corrected theorem needs growth only near the limit moments and
   gains a.s. and complete modes, external parameters, and rank-free forms under linear / quadratic and mixed growth.
 - **G10 non-Gaussian vector rate (2026-12-12).** The stopped transcript likelihood, marked transport, and replay give the unrestricted Setup 2.6.4 tensor W_q rate and a checked matrix-reuse witness.
