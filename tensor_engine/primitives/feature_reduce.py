@@ -25,16 +25,14 @@ from .base import ForwardSum, PhysicalSumAxis, forward_accumulation
 ALIGNED_CHANGES = Stated(
     "feature-reduction trained-change coherence",
     "a feature reduction reads the trained changes of the coordinates it sums as aligned, adding coherently (an upper "
-    "bound, not derived; `FeatureReduce.init_parity` checks its init sum's source sharing); its delta row is upper_only, "
-    "so no certified row rests on it")
+    "bound, not derived; `FeatureReduce.init_parity` checks its init sum's source sharing)")
 
 
 INIT_MEAN_READING = Stated(
     "feature-reduction init mean",
     "the coherent init reading (entries that share a source or may share a mean) is a Cauchy-Schwarz upper bound; "
     "attaining it requires the coordinate mean's RMS to remain comparable to an entry's RMS, which neither a shared "
-    "source nor the absence of an odd sign parity proves (a shared b times an independent zero-mean V sums as a CLT). "
-    "Its rows are upper_only, so no certified row rests on it")
+    "source nor the absence of an odd sign parity proves (a shared b times an independent zero-mean V sums as a CLT)")
 
 
 def reduction_sum(op, d, assumes: tuple[Stated, ...]) -> Accumulation:

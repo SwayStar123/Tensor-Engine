@@ -267,8 +267,8 @@ def test_the_nondegenerate_reads_are_rebuilt_at_exact_scales():
 
 @needs_core
 def test_attends_prune_over_unknowns_replays():
-    """`pruneKept`: attend's prune over its values' unknowns replays at its forward and exact scales (it drops only
-    on a difference reading no unknown, as the engine's does)."""
+    """`pruneKept`: no replay of attend's prune over its values' unknowns, at its forward or exact scales, is refused
+    for comparing an unknown."""
     report = certificate.check(plants._attention(), accept=certificate.DECIDED)
     unknown = [v for v in _rejections(report) if "compares an unknown" in v or "prune over effects" in v]
     assert not unknown

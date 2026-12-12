@@ -331,8 +331,7 @@ ALIGNED_ROUTED_PRODUCT = Stated(
     "normalised scores: two experts give rho < 0 exactly (D = P = 1, V = 2, N = 2, frozen; P117 (69)); "
     "sign updates and a trained stream give rho_inf > 0; with fixed-eps Adam rho -> 0 once k eps >> 1, no rate; "
     "finite eta is not controlled (under muP a trained embedding gives the router a sqrt(D) tangent, P117 9.1). "
-    "No rule reads rho; where the gain is not attained the coefficients that read the product are conservative. The gain "
-    "is read through equicorrelated_sum, whose route rows are upper_only: mul_delta's bound needs no premise")
+    "No rule reads rho; where the gain is not attained the coefficients that read the product are conservative")
 
 NORMALIZER_EPS = Stated(
     "normaliser eps",

@@ -69,7 +69,8 @@ A replay rejects: a call key the op fixes, `$` outside unknown slots, unknowns n
 channels, a read the engine decided, an `orElse` whose first operand compares an unknown, and any claim (untaken `ite`
 conditions and an empty `orElse` first operand included) whose premise is unstated or decided. The rule model's `prune`
 compares as `rules._prune` does (`pruneBelow`: below on every axis by a difference reading no unknown), and a `prune`
-over unknowns replays as the terms it keeps (`pruneKept_terms`).
+over unknowns replays as the terms it keeps (`pruneKept_terms`); that `pruneBelow` is `rules._prune`'s comparison is
+trusted (the rule differential tests).
 
 ## Proved (`Proofs/Core/Cert.lean`, `Proofs/Core/Verdict.lean`, `Proofs/Core/Replay.lean`)
 
