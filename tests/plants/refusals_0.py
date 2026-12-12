@@ -127,6 +127,15 @@ def _unfold():
     return _op(unfold_graph(), "unfold")
 
 
+def _tensor_window(axis):
+    g = Graph()
+    d = g.dim("d", base_size=3)
+    x = g.input("x", d, encoding="dense")
+    x.layout = ("batch", 4, d)
+    return g.unfold(x, (d, g.dim("taps", base_size=2)), "u",
+                    {"kind": "tensor", "dimension": axis, "size": 2, "step": 1})
+
+
 def _unfolded(**config):
     op = _unfold()
     return replace(op, attrs={**op.attrs, "unfold": {**op.attrs["unfold"], **config}})
@@ -914,6 +923,7 @@ PLANTS = {
         [({"ghost": [1.0]},), ({"x": [-1.0]},), ({"x": []},)]),
     "tensor_engine.min_width:min_widths": guards(
         lambda factor, delta: min_widths(_dense_model(), factor, delta), (2.0, 0.25), [(1.0, 0.25), (2.0, 1.0)]),
+    "tensor_engine.primitives.unfold:Unfold.unfold": guards(_tensor_window, (1,), [(0,), (2,)], DerivationError),
     "tensor_engine.primitives.unfold:Unfold.defn.<locals>.execute": Plant(
         lambda: Unfold().run(_unfolded(kind="strided"), [torch.randn(1, 3, 2, 2)], None, None),
         lambda: Unfold().run(_unfold(), [torch.randn(1, 3, 2, 2)], None, None), raises=ValueError),
