@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.ActiveWindow
 import TensorEngine.Proofs.BorelFeedback.VarDim.FrozenMoments
 import TensorEngine.Proofs.BorelFeedback.VarDim.RatioNull
 

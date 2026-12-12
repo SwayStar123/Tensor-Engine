@@ -1,4 +1,5 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.FrozenReconstruction
+import TensorEngine.Proofs.BorelFeedback.PositiveReindexMaps
+import TensorEngine.Proofs.BorelFeedback.VarDim.FrozenMoments
 
 open Set Finset Filter MeasureTheory
 open scoped ENNReal Topology Classical

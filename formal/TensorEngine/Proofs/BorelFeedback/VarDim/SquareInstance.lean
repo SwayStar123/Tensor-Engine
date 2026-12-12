@@ -1,6 +1,5 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.SquareSemantics
-import TensorEngine.Proofs.BorelFeedback.VarDim.WindowStep
 import TensorEngine.Proofs.BorelFeedback.RankUpgrades
+import TensorEngine.Proofs.BorelFeedback.VarDim.WindowStep
 
 open Set Finset Filter MeasureTheory
 open scoped ENNReal Topology Classical
@@ -57,7 +56,8 @@ lemma square_run (n : {n : ℕ // 0 < n}) (k : ℕ) (W : Idx M n.val → ℝ) :
 
 private lemma square_e_rankRows (n : PosProfile Unit) (G : Fin (Width n) → Row k) :
     rankRows (squareInstance P) .source unitScales n G ↔ G ∈ P.rankEvent := by
-  simp only [rankRows, Program.rowRankWith, rowRank, BorelFeedback.Program.rankEvent, Set.mem_ofPred_eq,
+  simp only [rankRows, familyRankRows, WindowFamily.fixed, id_eq, Program.rowRankWith, rowRank,
+    BorelFeedback.Program.rankEvent, Set.mem_ofPred_eq,
     square_pivot, square_xin,
     square_keep, BorelFeedback.Program.inSpan, square_mat, square_tr]
 

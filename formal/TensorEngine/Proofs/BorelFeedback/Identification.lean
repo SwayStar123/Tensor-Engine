@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.BorelFeedback.Population
-import TensorEngine.Proofs.BorelFeedback.ScalarInstructions
 import TensorEngine.Proofs.Programs.Measurable.IdentifyRow
 
 open Finset Filter MeasureTheory
