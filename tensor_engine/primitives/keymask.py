@@ -115,8 +115,7 @@ def _selected(op, scores, key, count, block):
     prefix = scores.labels[3:3 + len(op.inputs[1].dims)]
     labels = (term.B, query, group, *prefix)
     selector = term.Input(labels, 1)
-    k = count.size if isinstance(count, Dim) else ONE
-    chosen = term.Sel(labels, selector, group, k, count, finite=True)
+    chosen = term.Sel(labels, selector, group, count, finite=True)
     if block is None:
         return chosen
     slot = term.Label("slot", term.KEY, extent=block)

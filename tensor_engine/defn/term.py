@@ -17,9 +17,9 @@ slot), `Fac` (the engine's multiplier), `Const`, `Buf`, and inside a `Rec` its `
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
-from ..exponents import Mono
+from ..exponents import ONE, Mono
 from ..graph import Dim
 
 BATCH, POSITION, KEY, FEATURE, ENTRIES = "b", "p", "k", "f", "e"
@@ -164,15 +164,60 @@ class Red(Term):
         return (self.arg,)
 
 
+@dataclass(frozen=True)
+class ScaledCount:
+    """A count specified by a reference value and a scaling monomial rather than a graph dimension."""
+    size: Mono
+    base_size: int
+
+    def resolve(self, ctx, where="selection"):
+        import math
+        import sys
+        try:
+            v = self.base_size * self.size.value(ctx.ratios)
+            # Each power contributes the errors of pow and of rounding the ratio and exponent.
+            tolerance = sys.float_info.epsilon * abs(v) * sum(
+                2 + abs(float(p)) * (0.5 + abs(math.log(ctx.ratios[a]))) for a, p in self.size.powers)
+        except KeyError as e:
+            raise ValueError(f"{where}: the top count's axis {e} has no ratio at this shape") from e
+        if abs(v - round(v)) > tolerance:
+            raise ValueError(f"{where}: the top count is {v}, not an integer, at this shape")
+        return round(v)
+
+
+def _extent_law(count):
+    if isinstance(count, int):
+        return ONE, count
+    if isinstance(count, (Dim, ScaledCount)):
+        return count.size, count.base_size
+    return None, None
+
+
 @dataclass(frozen=True, eq=False)
 class Sel(Term):
-    """The 0 / 1 indicator of the ``k`` largest entries of ``arg`` along ``along`` (detached; its gradient is none)."""
-    arg: Term = None
-    along: Label = None
-    k: Mono = None
-    executed_k: object = None       # count expression or ctx -> k
-    every: bool = False             # k is every entry at every size (not just in exponent)
-    finite: bool = False            # choose at most k among finite entries
+    """The detached indicator of the largest entries along one axis."""
+    arg: Term
+    along: Label
+    executed_k: Dim | ScaledCount | int
+    finite: bool = field(default=False, kw_only=True)
+
+    @property
+    def k(self):
+        return _extent_law(self.executed_k)[0]
+
+    @property
+    def every(self):
+        """Selecting the whole axis at every size requires equal reference counts as well as equal growth."""
+        extent = self.along.dim if self.along.extent == "infer" else self.along.extent
+        scale, base = _extent_law(extent)
+        return not self.finite and extent is not None and (
+            self.executed_k == extent or base is not None and _extent_law(self.executed_k) == (scale, base))
+
+    def resolve(self, ctx):
+        count = self.executed_k
+        if isinstance(count, ScaledCount):
+            return count.resolve(ctx)
+        return ctx.size(count) if isinstance(count, Dim) else count
 
     @property
     def operands(self):

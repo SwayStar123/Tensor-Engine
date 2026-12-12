@@ -95,7 +95,7 @@ class _Interpreter:
             x = self.value(t.arg)
             axis = _axis(x, t.along)
             scores = x.tensor.detach()
-            k = t.executed_k(self.ctx) if callable(t.executed_k) else self._count(t.executed_k)
+            k = t.resolve(self.ctx)
             if t.finite:
                 scores = scores.masked_fill(~scores.isfinite(), -torch.inf)
                 k = min(scores.shape[axis], k)

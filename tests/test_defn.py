@@ -55,7 +55,7 @@ def test_linearisation_and_pullback():
     x = t.Input((b, p, f), 0)
     w = t.Param((f,))
     y = t.move(x.labels, t.Gat(f, f, (0, 1, 0)), x)
-    mask = t.Sel(x.labels, y, f, None, lambda ctx: 2)
+    mask = t.Sel(x.labels, y, f, 2)
     a = t.co("mul", t.co("tanh", y), mask)
     z = t.co("sub", a, t.Stop(t.red("max", (f,), a)))
     z = t.co("div", z, t.co("add", t.red("mean", (f,), t.co("sq", z)), t.Const((), 1.)))
@@ -128,3 +128,46 @@ def test_max_pool_chooses_first_tied_input_in_row_major_order(config):
     expected, = torch.autograd.grad(y, x, g)
     actual = interpret(replace(defn, out=diff.adjoint(defn)[0]), op, [x], None, ctx, seed=g)
     torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+
+def test_full_selection_follows_the_executed_count():
+    """Selecting every member keeps its coordinate and has exactly its full sum of squared scores."""
+    from types import SimpleNamespace
+    from tensor_engine import Graph, Mono
+    from tensor_engine.defn.laws import Law, Selected
+    from tensor_engine.defn.term import Sel, walk
+    from tensor_engine.graph import AVERAGED, DENSE
+
+    g = Graph()
+    n, d = g.dim("members", base_size=3), g.dim("features", base_size=2)
+    s, v = g.input("s", n, encoding=DENSE), g.input("v", (n, d), encoding=DENSE)
+    ctx = SimpleNamespace(size=lambda dim: dim.base_size, factor=lambda op: 1., dtype=torch.float64, ratios={})
+    xs = [torch.ones(1, 1, 3), torch.arange(6.).reshape(1, 1, 3, 2)]
+    for k in (3, 2):
+        op = g.route(s, v, n, Mono(), f"y{k}", top_base_size=k, normalize=False).producer
+        op.attrs["selects_all"] = k != 3
+        definition = of(op).defn(op)
+        mask, = (t for t in walk(definition.out) if isinstance(t, Sel))
+        selected = Selected(mask, Law(1., {}), True).contract(Law(1., {}), 1., ctx)
+        total, = of(op).forward_sums(op)
+        actual = interpret(definition, op, xs, None, ctx)
+        torch.testing.assert_close(actual, of(op).run(op, xs, None, ctx))
+        if k == 3:
+            assert actual.tolist() == [[[6., 9.]]]
+            assert total.axes == (("in", 0, 0),) and total.count_alias == AVERAGED
+            assert selected.selected == (3., 3.)
+        else:
+            assert total.axes is None and total.count_alias is None and selected.selected is None
+
+
+def test_a_statistic_needs_no_display_name_to_count_its_coordinates():
+    from tensor_engine import Graph
+    from tensor_engine.defn import counts, term
+    from tensor_engine.graph import DENSE
+
+    g = Graph()
+    d = g.dim("d", base_size=2)
+    op = g.norm(g.input("x", d, encoding=DENSE), "n", gain=False, eps=1.).producer
+    definition = of(op).defn(op)
+    square, = (t for t in walk(definition.out) if isinstance(t, term.Red))
+    total, = counts.forward_sums(op, term.Defn(replace(square, name=None)), ())
+    assert total.axes == (("in", 0, 0),) and total.length == d.size and not total.bounded

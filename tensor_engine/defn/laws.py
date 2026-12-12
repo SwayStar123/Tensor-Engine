@@ -273,7 +273,7 @@ class Selected:
 
     def contract(self, v, scale, ctx):
         from ..selected import admissible, energy
-        k, s = self.mask.executed_k(ctx), self.score.rms
+        k, s = self.mask.resolve(ctx), self.score.rms
         image = self.score.image
         if self.eps is None and self.mask.every:
             return Law(abs(scale) * (math.sqrt(k) * s) * v.rms, v.gram, selected=(k * s ** 2, k * s ** 2))
