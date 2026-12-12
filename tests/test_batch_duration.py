@@ -1121,7 +1121,7 @@ def test_step_rms_undetermined():
     # 1/sqrt(D) crosses 1/steps at B = steps: there is no uniform order for the normalising sum.
     other = transform_rule_data(Elementwise(), memory_clocks=MemoryClocks(Mono.of(tokens="-1/2"), DRIFT))
     exps = schedule(other, slow_scale)
-    reason = ("transform adam: readout filter: sum over the run: orders D^(-1/2) and B D^-1 cross at batch K^1 "
+    reason = ("transform adam: step-scale filter: sum over the run: orders D^(-1/2) and B D^-1 cross at batch K^1 "
               "(K = steps)")
     assert exps.lr == exps.update == Undetermined(reason)
     assert FILTERED_RMS not in exps.assumes
@@ -1877,3 +1877,36 @@ def test_a_non_executed_variant_derives_its_executed_siblings_schedule(variant, 
     assert not isinstance(derived.lr, Undetermined)
     assert derived.lr == executed.lr
     assert DECLARED_MOMENTUM_FILTER in derived.assumes and DECLARED_MOMENTUM_FILTER not in executed.assumes
+
+
+def test_clock_domains_and_memory_are_checked_on_the_wire():
+    from tensor_engine.sde import B, D, CUSTOM_LIMIT, OWN_BATCH
+
+    def scaled(first):
+        return schedule(transform_rule_data(Identity(), memory_clocks=MemoryClocks(first, DRIFT)), WEAK)
+
+    assert "batch-only" in scaled(-B).lr.reason
+    assert "moves with batch alone" in _memory_refusal(_split, MemoryClocks(-D, DRIFT), (0.9, 0.99))
+    result = scaled(-D)
+    assert {OWN_BATCH, CUSTOM_LIMIT} <= set(result.assumes)
+    assert result.gain == D - B and result.weight_decay == -B + D / 2
+    assert result.augmented_state is None
+
+
+def test_offset_outside_the_product_comparators_domain_is_not_a_pass():
+    scale = replace(ROUTED, innovations=None, rho3=1, eps_bias=1, stationary_response="centred")
+    result = schedule(FIXED_ADAM, scale, betas=(0.9, 0.99), exposure=Exposure(Mono.of(experts=1 << 4099)))
+    assert result.offset_certificate_status.value == "unchecked"
+    (stated,) = assumption(result, "fixed-memory offset condition")
+    assert "product comparison is undecided" in stated.statement
+
+
+def test_declared_response_reads_the_step_size_but_not_an_unused_sum():
+    with mock.patch.object(Elementwise, "momentum_filter", return_value=Filter((1, -1))):
+        sign = Elementwise(damped=False)
+        declared = replace(WEAK, duration_exponent=None, **DECLARED)
+        assert schedule(sign, declared).lr == HALF
+        incomplete = replace(declared, integrated_covariance=None)
+        assert schedule(sign, incomplete).lr == Undetermined(
+            "fixed-memory stationary response and integrated covariance are underived")
+        assert "vanishes identically" in schedule(FIXED_ADAM, declared).lr.reason

@@ -18,7 +18,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, Sphere, derive_for, parameterize
-from tensor_engine import assumptions as A, calculus, rules
+from tensor_engine import assumptions as A, calculus, core, rules
 from tensor_engine.assumptions import Assumptions, Beta, BroadcastMean, DataLaw, Decided, Stated, Structure
 from tensor_engine.backward_scale import band
 from tensor_engine.buffers import AlibiSlopes, BufferFamily, RotaryFrequencies
@@ -173,7 +173,10 @@ SDE = {
         {"transform": transform_rule_data(Elementwise(damped=False), memory_class="hybrid")},
         {"scale": replace(WEAK, displacement=Mono.of(width=1))},
         {"transform": Elementwise(memory_class="fixed"),
-         "scale": replace(WEAK, stationary_response="skewed", innovations=None)})),
+         "scale": replace(WEAK, stationary_response="skewed", innovations=None)})) + (
+             Plant(mock.patch.object(core, "schedule", mock.Mock(side_effect=core.CoreError("protocol")))(
+                       _schedule),
+                   _schedule, raises=core.CoreError),),
 }
 
 
