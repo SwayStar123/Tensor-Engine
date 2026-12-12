@@ -9,7 +9,7 @@ from tensor_engine.errors import FirstStepRefused
 from tensor_engine.graph import Graph
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives.lerp import _root_mean
-from tensor_engine.step_constants import (Stat, StepContext, affine_gaussian_moments, folded_mean, gaussian_moment)
+from tensor_engine.step_constants import Stat, StepContext, affine_gaussian_moments, folded_mean, gaussian_moment
 
 C2PI = math.sqrt(2 / math.pi)
 
@@ -89,16 +89,19 @@ def test_offset_shifts_a_gaussian_input_by_its_derived_mean(mean):
 
 
 def test_offset_encloses_the_fourth_moment_of_a_non_gaussian_input_with_a_derived_mean():
-    """A three-point law of mean near 1 per RMS: E y^4 / (E y^2)^2 within the gate of the exact one."""
-    import numpy as np
-    values, probs, c = np.array([0.8, 1.0, 1.3]), np.array([0.3, 0.4, 0.3]), 0.05
-    ms = float(probs @ values ** 2)
-    rms = math.sqrt(ms)
-    mean = float(probs @ values) / rms
-    stat = Stat(rms, kurt=float(probs @ values ** 4) / ms ** 2, along=Along(mean), abs_mean=float(probs @ values))
-    y = values + c
-    exact = float(probs @ y ** 4) / float(probs @ y ** 2) ** 2
-    assert _offset_rule(stat, c).kurt == pytest.approx(exact, rel=0.05)
+    """A three-point law of mean near 1 per RMS: E y^4 is read at the midpoint of the Cauchy-Schwarz range of E x^3
+    (Cov(x, x^2)^2 <= Var x Var x^2), which holds the law's own value."""
+    law, c = [(0.8, 0.3), (1.0, 0.4), (1.3, 0.3)], 0.05
+
+    def moment(k, shift=0.0):
+        return sum(p * (v + shift) ** k for v, p in law)
+    ms, mean = moment(2), moment(1)
+    stat = Stat(math.sqrt(ms), kurt=moment(4) / ms ** 2, along=Along(mean / math.sqrt(ms)), abs_mean=mean)
+    reach = math.sqrt((ms - mean ** 2) * (moment(4) - ms ** 2))
+    fourth = [moment(4) + 4 * c * third + 6 * c * c * ms + 4 * c ** 3 * mean + c ** 4
+              for third in (mean * ms - reach, mean * ms + reach)]
+    assert fourth[0] <= moment(4, c) <= fourth[1]
+    assert _offset_rule(stat, c).kurt == pytest.approx(sum(fourth) / 2 / moment(2, c) ** 2, rel=1e-12)
 
 
 def test_offset_refuses_a_fourth_moment_too_loosely_enclosed():

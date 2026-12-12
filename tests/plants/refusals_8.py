@@ -53,7 +53,7 @@ from tensor_engine.primitives.rope import rotary
 from tensor_engine.primitives.route import _exposure, executed_k, route
 from tensor_engine.primitives.spatial_transform import _moved_axes
 from tensor_engine.sde import Undetermined
-from tensor_engine.softmax_mehler import BACKWARD, FORWARD, MehlerSeries
+from tensor_engine.softmax_mehler import BACKWARD, MehlerSeries
 from tensor_engine.step_constants import Stat, StepContext, enclosed_midpoint
 from tensor_engine.torch_bridge import _stored_update_config
 from tensor_engine.torch_model import GraphModel, Shape

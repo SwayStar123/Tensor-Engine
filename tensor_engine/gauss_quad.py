@@ -320,7 +320,8 @@ def act_corr_bound(fn: str, input_rms, rho, degree: int = DEGREE,
         raise ValueError(f"{fn}: rho must be in [-1, 1], got {rho}")
     unit, slope, coefficients = hermite_coefficients(fn, Fraction(abs(input_rms)), degree, derivative)
     if unit[0] <= 0:
-        raise DerivationError(f"{fn + "'" * derivative}: E g(x)^2 is not certified positive at input RMS {input_rms}")
+        name = fn + "'" * derivative
+        raise DerivationError(f"{name}: E g(x)^2 is not certified positive at input RMS {input_rms}")
     weights = [square(c) for c in coefficients]
     return correlation([(lo / math.factorial(k), hi / math.factorial(k)) for k, (lo, hi) in enumerate(weights)],
                        unit, slope, rho)
