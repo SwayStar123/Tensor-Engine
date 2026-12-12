@@ -18,7 +18,7 @@ from .claims import (ADAM_CLOCK_BOUND, ADAM_DIRECTION_BOUND, ADAM_HORIZON_BOUND,
                      SDE_DECAY_DISPLACEMENT, SDE_FILTER_PARTIAL_SUM, SDE_FILTERED_NOISE,
                      SDE_FIXED_INTEGRATED_COVARIANCE, SDE_FIXED_MATCHING, SDE_FIXED_MEAN_RESPONSE, SDE_HORIZON_RESPONSE,
                      SDE_MOMENT_CANDIDATE, SDE_STEP_DIFFUSION, SDE_STEP_RMS, SDE_STEPS, SDE_TRANSFORM_RESPONSE)
-from . import certified
+from . import certified, core
 from .errors import DerivationError, UnsupportedMeasurementError, reraise_prefixed
 from .exponents import Mono, is_mono
 from .grades import MARK
@@ -504,7 +504,7 @@ class TrainingScale:
         signs = []
         for point in itertools.product(*(ranges[a] for a in axes)):
             at = dict(zip(axes, point))
-            signs.append(certified.sign_of_log([(Fraction(self.mean_noise_ratio), Fraction(1)),
+            signs.append(core.sign_of_product([(Fraction(self.mean_noise_ratio), Fraction(1)),
                                                 *((Fraction(at[axis]), power) for axis, power in ratio.powers)]))
         if 0 in signs:
             return None, f"{label}: A and noise meet at a boundary of the stated axis ranges"
@@ -754,7 +754,7 @@ def _fixed_offset_assumption(data: TransformRuleData, scale: TrainingScale,
                 lhs, passed = 0.0, True  # boundary: float — the reported left side
             else:
                 lhs = max(certified.product(terms) for terms in corners)
-                passed = eps > 0 and all(certified.sign_of_log([*terms, (eps, Fraction(-1))]) <= 0 for terms in corners)
+                passed = eps > 0 and all(core.sign_of_product([*terms, (eps, Fraction(-1))]) <= 0 for terms in corners)
             certificate = CertificateStatus.PASSED if passed else CertificateStatus.FAILED
             status = (f"{'passes' if passed else 'fails'} over the stated ranges "
                       f"({lhs:.6g} <= {scale.eps_bias:g})")

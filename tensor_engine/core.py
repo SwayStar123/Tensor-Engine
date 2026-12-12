@@ -9,26 +9,28 @@ cached per process, by the scales as written (equal scales written differently a
 call. With ``TE_CORE_LOG`` set to a path, every request appends itself and its reply to that file as a tab-separated
 line; ``python -m tensor_engine.core replay <log>`` re-runs a log in the core and in `exponents`.
 
-Each core function declares a conservative fallback (`verified`), run where the library is not built (decided once,
-at import): it proves less (an order is `UNKNOWN`, an update structure the largest-gain `ALIGNED`, which reads no
+Without the library (decided once at import) a core call refuses or uses its conservative fallback (`verified`).
+A fallback proves less (an order is `UNKNOWN`, an update structure the largest-gain `ALIGNED`, which reads no
 rank), and every derivation run without the core states `UNAVAILABLE`."""
 from __future__ import annotations
 
 import ctypes
 import os
 import sys
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from fractions import Fraction
 from functools import lru_cache, wraps
 from pathlib import Path
 
 from .assumptions import Stated, Structure
+from .errors import DerivationError
 from .exponents import Mono, Scale, _exact, normal, representation
 
 LIBRARY = Path(__file__).parent / "_core" / {"win32": "tecore.dll", "darwin": "libtecore.dylib"}.get(
     sys.platform, "libtecore.so")
 
+NOT_BUILT = "in the verified core, which is not built"
 UNAVAILABLE = Stated("verified core unavailable",
                      "the verified core (tensor_engine.core) is not built here: its answers were replaced by their "
                      "conservative fallbacks, which prove less (an order between scales reads as unknown) and read "
@@ -193,6 +195,30 @@ def _answer(op: str, fx, fy):
 def clear_cache() -> None:
     _reply.cache_clear()
     _descriptor_reply.cache_clear()
+    _sign_reply.cache_clear()
+
+
+def _sign_integer(n: int) -> str:
+    """Hex for large operands, independent of Python's decimal digit limit."""
+    if n.bit_length() <= 2048:
+        return str(n)
+    return f"-0x{-n:X}" if n < 0 else f"0x{n:X}"
+
+
+@lru_cache(maxsize=1 << 12)
+def _sign_reply(terms: tuple[tuple[Fraction, Fraction], ...]) -> int:
+    numbers = (_sign_integer(n) for term in terms for q in term for n in (q.numerator, q.denominator))
+    return int(ask(f"sign-log {len(terms)} {' '.join(numbers)}"))
+
+
+def sign_of_product(terms: Iterable[tuple[Fraction, Fraction]]) -> int:
+    """Sign of prod r^q - 1 for positive r (`Core/SignLog.lean`, `signLog_sound`); ValueError if undecided."""
+    if not available():
+        raise DerivationError(f"product comparisons are decided {NOT_BUILT}")
+    try:
+        return _sign_reply(tuple(terms))
+    except CoreError as error:
+        raise ValueError(str(error)) from error
 
 
 def _unknown(x: Scale, y: Scale) -> Unknown:
@@ -430,7 +456,7 @@ def replay(log: Path) -> int:
     differences = 0
     for line in log.read_text(encoding="utf-8").splitlines():
         text, logged = line.split("\t")
-        if text.startswith(("reads.", "structure ", "rank ", "time.")):     # its reply as logged (`index_maps`, descriptors)
+        if text.startswith(("reads.", "structure ", "rank ", "time.", "sign-log ")):
             if request(text) != logged:
                 differences += 1
                 print(f"{text}\n  logged: {logged}\n  core:   {request(text)}")

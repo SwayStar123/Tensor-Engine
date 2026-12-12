@@ -22,7 +22,8 @@ from dataclasses import dataclass, replace
 from fractions import Fraction
 
 from .assumptions import ASSERTED_DEPTH_COHERENCE, Beta, Coherence, NotDerived, Stated
-from .certified import Arithmetic, Interval, exact_power, product, product_is_one, rounded, sign_of_log
+from .certified import Arithmetic, Interval, exact_power, product, rounded
+from .core import sign_of_product
 from .decay_reading import step_shares
 from .errors import DerivationError
 from .exponents import Envelope, Mono
@@ -87,8 +88,8 @@ class RunCoherence:
 
     def admit(self, depth: float, base_depth: int) -> None:
         """ValueError where rho_T > 1 at ``depth`` (a positive drift below the base depth, a negative one above it),
-        decided without rounding rho_T (`certified.sign_of_log`)."""
-        if (operands := self._operands(depth, base_depth)) and sign_of_log(_terms(*operands)) > 0:
+        decided without rounding rho_T (`core.sign_of_product`)."""
+        if (operands := self._operands(depth, base_depth)) and sign_of_product(_terms(*operands)) > 0:
             raise ValueError("rho_T > 1 at the target depth under the asserted rho_0 and drift g")
 
     def at(self, depth: float, base_depth: int) -> float:
@@ -181,7 +182,7 @@ def _transfer(coherence: RunCoherence, base_depth: int, target_depth: int, e_ind
                                     / (1 + (base_depth - 1) * coherence.rho))
 
     def tie(m: Fraction) -> bool | None:
-        return None if s is None else product_is_one([(r, e_ind), (s, e_coh - e_ind), (m, Fraction(-1))])
+        return None if s is None else sign_of_product([(r, e_ind), (s, e_coh - e_ind), (m, Fraction(-1))]) == 0
 
     def log_sum(a: Arithmetic, depth: int, drift: Fraction) -> Interval:
         if depth == 1:
