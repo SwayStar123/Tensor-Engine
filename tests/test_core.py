@@ -19,10 +19,13 @@ from tensor_engine import (ADAM, MUON, CoreUnavailableWarning, copies, core, der
 from tensor_engine.assumptions import ExactRank, Structure
 from tensor_engine.calculus import SHAMPOO, SOAP, Chain, Identity
 from tensor_engine.claims import BALANCED_RANK_ONE_SIGN
+from tensor_engine.defn import reads as defn_reads
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono, mono_max, mono_min
+from tensor_engine.graph import DENSE, Graph
 from tensor_engine.model_zoo.models import transformer
 from tensor_engine.param_geometry import param_geometry
+from tensor_engine.primitives import of
 from tensor_engine.sde import Exposure, TrainingScale, Undetermined, schedule
 from tensor_engine.update_norms import Balanced
 from tests import copy_deviation_audit as audit
@@ -205,7 +208,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert set(core.FALLBACKS) == {
         "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "at_least", "_combined", "ties",
         "zero_set", "parities", "separable", "structure", "update_rank", "time_class", "time_round",
-        "half_line_moments", "clock_reading", "filter_report",
+        "half_line_moments", "clock_reading", "filter_report", "reads",
     }
     pairs = list(product(_scales()[4:], repeat=2))
     built = [(core.scale_max(x, y), core.scale_add(x, y)) for x, y in pairs]
@@ -249,6 +252,11 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert core.half_line_moments("pow relu 2") is None
     assert {core.structure(d) for d in ("elementwise", "spectral _", "balanced 1 1")} == {Structure.ALIGNED}
     assert {core.update_rank(d) for d in ("spectral 1:1", "spectral exact", "balanced 1 2")} == {None}
+    g = Graph()
+    op = g.act(g.input("x", g.dim("d"), encoding=DENSE), "relu", "y").producer
+    term_reads = defn_reads.reads(op, of(op).defn(op))
+    assert term_reads.index_map == im.unknown(op) and term_reads.key_consumed == ()
+    assert term_reads.local_along(op, op.inputs[0].dims[0], 0) is None
     params, readings = _time_params(), {("a", 0): Mono.of(width=1)}
     assert core.time_class(params, 1, [readings, readings]) is core.UNKNOWN
     assert core.time_round(params, 1, readings, (), core.TimeState()) is core.UNKNOWN
@@ -356,7 +364,7 @@ def test_without_the_core_reads_only_over_state(name, monkeypatch):
         with rule_memo.scope(fresh=True):
             verified = index_maps.reads(graph, cut)
             start = index_maps.certified_from(graph, cut)
-        index_maps._ask.cache_clear()
+        index_maps.ask.cache_clear()
         with monkeypatch.context() as patch, rule_memo.scope(fresh=True):
             patch.setattr(core, "_LIB", None)
             fallback = index_maps.reads(graph, cut)
@@ -383,7 +391,7 @@ def test_a_derivation_without_the_core_refuses_the_recurrence_and_states_fewer_a
         m.setattr(core, "structure", lambda _: Structure.ALIGNED)
         aligned = derive_for(graph, ADAM)
     core.clear_cache()
-    index_maps._ask.cache_clear()
+    index_maps.ask.cache_clear()
     monkeypatch.setattr(core, "_LIB", None)
     with warnings.catch_warnings(record=True) as caught, rule_memo.scope(fresh=True):
         fallback = derive_for(graph, ADAM)
@@ -416,7 +424,7 @@ def test_without_the_core_a_flat_update_reads_aligned_and_says_so(monkeypatch):
     with rule_memo.scope(fresh=True):
         verified = derive_for(graph, MUON)
     core.clear_cache()
-    index_maps._ask.cache_clear()
+    index_maps.ask.cache_clear()
     monkeypatch.setattr(core, "_LIB", None)
     with warnings.catch_warnings(), rule_memo.scope(fresh=True):
         warnings.simplefilter("ignore", CoreUnavailableWarning)

@@ -108,8 +108,9 @@ arms of its minimum must meet the bound and both rows enter the rebuild. Unresol
 | `desideratum non_lazy` | enabled and stated, a covered op's `f - budget - o ≤ 0` with a single own term |
 | `none tag reason` | masked |
 
-A `prune` over unknowns replays only where no unknown decides a comparison. `pruneKept_drops` shows each dropped
-term is below another by a difference free of unknowns. Agreement with `rules._prune` is trusted.
+The rule model's `prune` compares as `rules._prune` does (`pruneBelow`: below on every axis by a difference reading no
+unknown), and a `prune` over unknowns replays as the terms it keeps (`pruneKept_terms`); that `pruneBelow` is
+`rules._prune`'s comparison is trusted (the rule differential tests).
 
 ## Proved (`Proofs/Core`)
 
