@@ -744,7 +744,7 @@ class Transform:
     def matched_memory(self) -> bool:
         """Whether its damped statistic carries every gradient its momentum does at every step, so a falling step stays
         within its cap (P452 onset Thm O10.1 (ii); beta2 = 0 < beta1 is refused by `check_betas`). False where no rule
-        says so: the step then reads its window's largest gradient (Thm O10.1 (i), `onset._step_order`)."""
+        says so: the step then reads its window's largest gradient (Thm O10.1 (i), `TimeStep.lean` `stepOrder`)."""
         return False
 
     def below_damping_degree(self) -> int | None:
@@ -1088,8 +1088,8 @@ FALLING_STEP = Stated(
     "eps over the damped quantity per direction there; C_m^2 = sum a_l^2 / b_l over the bias-corrected momentum and "
     "statistic filters (1 iff they match, O(1) at a fixed step for beta2 bounded below). Without matched memory (a "
     "root reused between refreshes, beta2 = 0 < beta1) only |Q| <= max |G| eps^((d - 1) / p) holds (the same theorem): "
-    "the step is read at its window's largest gradient. A cap read is an upper reading unless the gradient sits at "
-    "eps's size.")
+    "the step is read at its window's largest gradient (`TimeStep.lean` `stepOrder`). A cap read is an upper reading "
+    "unless the gradient sits at eps's size.")
 
 HYBRID_FALLING_STEP = Stated(
     "falling step's memory constant under hybrid memory",

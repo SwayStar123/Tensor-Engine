@@ -121,6 +121,15 @@ def run_check(check: str, model: str, executed) -> CheckRun:
     return run
 
 
+def reading_of(item: Stated, reading: validate.CheckReading) -> validate.CheckReading:
+    """``item``'s part of its check's reading: a per-op premise's (`assumptions.per_op`) its op's site alone."""
+    if not item.family:
+        return reading
+    site = item.name.removeprefix(f"{item.family} at ")
+    return validate.CheckReading(*({k: v for k, v in getattr(reading, f).items() if k == site}
+                                   for f in ("margins", "unmeasured", "partial", "failures")))
+
+
 def describe(found: dict[str, tuple[Stated, list[str]]], model: str, runs: dict[str, CheckRun]) -> dict[str, dict]:
     """Per assumption: its rung, status, family and parameters. ``runs``: name -> its check's run on ``model``; a
     checkable assumption's status is that run's (`CheckRun.status`; unmeasured without one), with the run's refuted
@@ -137,6 +146,8 @@ def describe(found: dict[str, tuple[Stated, list[str]]], model: str, runs: dict[
                              "params": params}
         if item.rung is Rung.CHECKABLE:
             run = runs.get(name)
+            if run is not None:
+                run = replace(run, verdict=reading_of(item, run.verdict))
             entry["status"] = "unmeasured" if run is None else run.status
             if run is not None:
                 v = run.verdict
@@ -200,9 +211,10 @@ def _derive(model: str):
 
 
 def runs_on(derivation, rules_list, model: str, executed) -> dict[str, CheckRun]:
-    """Each checkable assumption's check run on ``executed``, ``model``'s executable form."""
-    return {name: run_check(item.check, model, executed) for name, (item, _) in rests_on(derivation, rules_list).items()
-            if item.check}
+    """Each checkable assumption's check run on ``executed``, ``model``'s executable form, each check once."""
+    found = {name: item.check for name, (item, _) in rests_on(derivation, rules_list).items() if item.check}
+    ran = {check: run_check(check, model, executed) for check in set(found.values())}
+    return {name: ran[check] for name, check in found.items()}
 
 
 def analyse(model: str) -> tuple[str, dict]:

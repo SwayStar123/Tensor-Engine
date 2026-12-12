@@ -3,6 +3,17 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-12 — Floor bound and norm's saturate are the core's; the next blocker is init coherence at attention scores
+
+A floored divisor's branch and an inexact `saturate` are over-statements: covered in monotone positions, never in a
+lower-bound row (`Expr.overstated`, `boundRead`; a `lower` replay drops an over-stated `cat` part, `Expr.dropOver`).
+A branch is read anywhere on its per-op premise (`floored divisor <eps-free|floor-bound> branch at <op>`). Proofs:
+`Proofs/Core/Floor.lean`. Strict count unchanged at 9 of 355; first blockers: init coherence 177 (the scores
+`contract`: core coherence covers parameter-side sums only), decided premise 54 (`measurable.independent_where_read`),
+frozen 44, pinned 36, unstated premise 20, desideratum coverage 9, update attained 3, union piece, symbolic branch,
+other 1 each. llama-dense: init coherence 35, frozen 22, decided premise 20, union piece 1; its what-if reaches
+nothing (every coefficient stacks init coherence, coverage, a symbolic branch and a decided premise). A prototype that
+let over-stated saturate terms bound non-lazy rows read the same table: the drop is what makes it sound.
 ## 2026-12-11 — First strict certifications: 9 of 355 (mlp's six mu, lookup_mlp's three)
 
 The core now decides the propagation share off contractions and in lower-bound rows (`Proofs/Core/Share.lean`),

@@ -6,9 +6,10 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import Graph, Mono, rules
+from tensor_engine import Graph, Mono, rules, solve
 from tensor_engine.assumptions import GradientScale
 from tensor_engine.claims.positivity import attains
+from tensor_engine.graph import SUMMED, Dim
 from tensor_engine.errors import DerivationError
 from tensor_engine.primitives import of
 from tensor_engine.primitives.scan import PREFIX_PRODUCT_ROWS
@@ -72,6 +73,7 @@ def _entries(n, e=E, seed_set=0):
 def test_fixed_prefix_sum_rules():
     """Over a fixed extent the forward, change and gradient of a prefix sum follow their inputs' exponents."""
     op = _prefix("sum")
+    assert rules.summed_dims(op) == (Dim(SUMMED, Mono()),)
     x = Mono.of(seq=E)
     assert rules.forward(op, [x], None, _Context()) == [x]
     assert rules.delta(op, [Mono()], [x], None, _Context()) == [x]
@@ -115,6 +117,16 @@ def test_prefix_sum_map_is_well_conditioned():
         assert singular.min() >= 0.5 and singular.max() <= extent
     for direction, role in (("forward", "sum: x0"), ("delta", "sum: dx0"), ("backward", "sum: in0: g")):
         assert attains("scan", direction, "passthrough", 0, role)[0] == "exact"
+
+    graph = Graph()
+    d, a = graph.dim("repeated", base_size=3), graph.dim("unique", base_size=2)
+    x = graph.input("x", (d, d, a), encoding="dense")
+    x.layout = ("batch", graph.seq, d, a, d)
+    y = graph.scan(x, "repeated_prefix", "sum", 2)
+    got = _run(y.producer, torch.ones(1, 1, 3, 2, 3))
+    torch.testing.assert_close(got[0, 0, :, 0, 0], torch.tensor([1., 2., 3.]))
+    assert rules.summed_links(y.producer) == () and rules.summed_dims(y.producer) == (d,)
+    solve.resolve_assumptions(graph, Assumptions(init_coherent=((y, (d.name,)),)))
 
 
 def _graph(seq=Mono()):

@@ -26,7 +26,7 @@ from tensor_engine.activations import (ACTIVATIONS, DECAY_FLOAT32_GAP, DECAY_LOG
                                        bounded_decay)
 from tensor_engine.errors import DerivationError, FrontendError
 from tensor_engine.exponents import ONE, mono_min
-from tensor_engine.graph import AVERAGED
+from tensor_engine.graph import AVERAGED, SUMMED, Dim
 from tensor_engine.solve import ORDER_SELECTION, evaluate_resolved
 from tensor_engine.frontend import trace
 from tensor_engine.geometry import HYPERP
@@ -34,7 +34,7 @@ from tensor_engine.lipschitz import layout_of
 from tensor_engine.torch_ops import delta_rule
 from tensor_engine.primitives.shortconv import _depthwise_conv1d, short_conv
 from tensor_engine.primitives import of
-from tensor_engine.primitives.delta_rule import TRAINED_MEMORY, DeltaRule, conformance_graph, effective_memory
+from tensor_engine.primitives.delta_rule import TRAINED_MEMORY, conformance_graph, effective_memory
 from tensor_engine.rules import aligned_gain, coherent_average_names
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.bounds import LOWER, UPPER, Bound
@@ -336,6 +336,23 @@ def test_a_fixed_memory_next_to_an_uncertified_decay_is_reported(erase):
     assert derive_for(_kda_graph(erase=erase), ADAM).issues == []
 
 
+def test_uncertified_decay_keeps_span_and_coherence_memory_distinct():
+    """The executed scan can sum the full sequence even when its moment rule reads a fixed memory."""
+    graph = Graph(seq=Mono.of(seq=1))
+    dk = graph.dim("dk", base_size=1)
+    q, k, v, decay = (graph.input(name, dk, encoding="dense") for name in ("q", "k", "v", "decay"))
+    y = graph.delta_rule(q, k, v, decay, None, "scan", erase=False)
+    op, prim = y.producer, of(y.producer)
+    for length in (4, 8):
+        values = torch.ones(1, length, 1)
+        assert prim.run(op, [values] * 4, None, None)[0, -1, 0].item() == length
+    span = next(f.length for f in prim.forward_sums(op) if f.what == "memory")
+    assert span == graph.seq and prim.count_dims(op) == (Dim(SUMMED, span),)
+    assert prim.coherence_count_dims(op) == (Dim(AVERAGED, ONE),)
+    resolve_assumptions(graph, Assumptions(init_coherent=((y, (AVERAGED,)),)))
+    with pytest.raises(DerivationError, match="name dims it does not sum or average over"):
+        resolve_assumptions(graph, Assumptions(init_coherent=((y, (SUMMED,)),)))
+
 
 @pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16, torch.float32, torch.float64])
 @pytest.mark.parametrize("value", [-math.inf, -10_000.0, -20.0, -16.0, 0.0, math.inf])
@@ -603,7 +620,7 @@ def _sequence_graph(memory, erase, decay=True, own_inputs=False, seq=Mono.of(seq
     """``own_inputs``: the values and gates read inputs of their own, not the scores' (a growing memory of maps of one
     fixed-size input is read coherent: `test_a_growing_memory_over_maps_of_the_scores_input_is_coherent`). ``width``:
     d and the head dims grow with width. An erasing scan's growing memory, which the builder refuses, is built past the
-    refusal (`Graph._op` at its derived memory), to measure what the refusal rests on."""
+    refusal (the builder's non-erasing op, made erasing at its derived memory), to measure what the refusal rests on."""
     g = Graph(seq=seq)
     grows = {"width": 1} if width else {}
     d_in, d, heads, dk, dv, hv, out = (g.dim(s, **(grows if s in ("d", "dk", "dv", "hv") else {}))
@@ -618,9 +635,9 @@ def _sequence_graph(memory, erase, decay=True, own_inputs=False, seq=Mono.of(seq
     beta = g.act(g.linear(own("x_beta"), (heads,), "W_beta"), "sigmoid", "beta")
     a = g.act(g.linear(own("x_decay"), (heads, dk), "W_decay"), "bounded_decay", "decay") if decay else None
     derived = effective_memory(seq, dk.size, decay, erase)
-    if erase and memory is None and not derived.le(ONE):     # mirrors the builder's attrs (memory, erase, slots)
-        o = g._op(DeltaRule.kind, (q, k, v, beta), v.dims, "o", memory=derived, erase=True,
-                  slots=("q", "k", "v", "beta"))
+    if erase and memory is None and not derived.le(ONE):     # the builder's op, then only what its refusal reads
+        o = g.delta_rule(q, k, v, None, beta, "o", erase=False)
+        o.producer.attrs.update(erase=True, memory=derived)
     else:
         o = g.delta_rule(q, k, v, a, beta, "o", memory=memory, erase=erase)
     g.loss(g.linear(g.reshape(o, (hv,), "merge"), out, "W_out"), CROSS_ENTROPY)
@@ -1121,7 +1138,7 @@ def _use_broadcast_sum(fixed_first, seq=Mono.of(seq=1)):
     a, b = g.input("a", d, encoding="dense"), g.input("b", d, encoding="dense")
     (a if fixed_first else b).layout = ("batch", 1, d)
     (b if fixed_first else a).layout = ("batch", g.seq, d)
-    g.loss(g.linear(g.add(a, b), g.dim("out"), "W"))
+    g.loss(g.linear(g.add(a, b), g.dim("out"), "W"), CROSS_ENTROPY)
     return g
 
 
