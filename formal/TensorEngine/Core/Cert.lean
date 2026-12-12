@@ -79,7 +79,7 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
   -- an op whose init coherence the core decides reads its sums CLT: an empty entry ahead of the engine's
   let a := if own.coherent then { a with initCoherent := a.initCoherent.map ((op.outputName, []) :: ·) } else a
   let ctx := { ctx with assumptions := a }
-  let own := { own with averaged := averagedPremised a op.outputName !g.sums.isEmpty }
+  let own := { own with averaged := c.averagePremised g a }
   let xs ← (Protocol.list f "xs").mapError .other
   let p ← (Protocol.params f).mapError .other
   let missing := s!"no {call.fn} rule for {op.kind}"

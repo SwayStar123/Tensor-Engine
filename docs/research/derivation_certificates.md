@@ -159,8 +159,15 @@ Forward independence (`Proofs/Core/Dependence.lean`): varying a shared draw leav
 trace (`independent_shared`); varying a block-local copy does so before its layer's carry (`independent_own`).
 Independence and init coherence follow feedback except across a change of copy. Ill-formed streams (including
 overlapping blocks) disable both decisions for the entire graph.
-An op read CLT sums only over parameter-paired coordinates of a fresh draw (`Proofs/Core/Coherence.lean`,
-`decide_sound`). `Report.indep` lists uses with a fresh draw where every use of the weight has `draw`, none is
+An op read CLT sums only over parameter-paired coordinates of a fresh draw, or over coordinates an input is sliced
+along by a draw its other inputs do not read (`Proofs/Core/Coherence.lean`, `decide_sound`; `Proofs/Core/Slices.lean`:
+a slice fact is a parameter use's own axis or an odd input slot's carried one, `facts_sound`, `sumAt_sound`; the odd
+slots, carries and summed coordinates are trusted). llama's scores stay refused: a reshape's index map carries no
+slice, and a rope pair keeps its entries uncorrelated only at equal second moments (`rope_pair_zero_cross_moment`),
+a law of the draw, not invariance to it. A decided choice between branches that evaluate to the same terms, with no
+effects, is no read; the untaken branch's reads and claims stay (`branchesAgree_eval`: transformer's attend, a count
+the axis does not grow). An averaged count the engine reads coherent rests on `coherent averages` stated
+(`Cert.averagePremised`, `averagePremised_stated`). `Report.indep` lists uses with a fresh draw where every use of the weight has `draw`, none is
 zero and no zero reaches the inputs, even through carries (`independent_draw`). These calls discharge only
 `random forward independence` and `vanishing Z-dot` (`restsOn_iff`). A zero is an exactly zero output
 (`zero`, `onset.zero_at_init`) or a parameter without a sigma variable. Trusted: the lines, including `draw`, `psum`

@@ -2666,3 +2666,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   difference reading no unknown (`pruneBelow`), as `rules._prune`; the replay of a prune over unknowns keeps exactly its
   terms (`pruneKept_terms`). Route's aligned product and feature reduction's init mean and trained coherence rest no
   claim: their rows are upper-only.
+- **Init coherence on slices and agreeing branches (2026-12-13, R0).** The core reads a sum CLT where an input is
+  sliced along each summed coordinate by a draw no other input reads (`Core/Slices.lean`: attention scores); a decided
+  choice between branches with the same terms reads nothing (attend over a count its axis does not grow); a coherent
+  average rests on `coherent averages` stated. Init coherence first-blocks 61 rows (llama's rope scores), was 208.

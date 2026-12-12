@@ -217,7 +217,7 @@ structure Own where
   coherent : Bool := false
   /-- The op's floored-divisor branch rests on its stated per-op premise (`Cert.floorPremised`). -/
   floorPremised : Bool := false
-  /-- The engine reads only the op's averaged count coherent, a reading resting on its premise (`averagedPremised`). -/
+  /-- The engine reads only the op's averaged count coherent, on its stated premise (`Cert.averagePremised`). -/
   averaged : Bool := false
 
 /-- Init coherence read where the engine derived it (`Assumptions.init_coherent` set, the op's entry not the core's;
@@ -506,7 +506,9 @@ def floorExact (env : Env) (a b : Expr) : Bool :=
 
 /-- Both branches evaluate in `env` to the same terms, with no effects: which one a condition takes changes nothing. -/
 def branchesAgree (env : Env) (a b : Expr) : Bool :=
-  let effects := fun (e : Expr) => e.has fun | .emit .. | .require .. | .regime .. => true | _ => false
+  let effects := fun (e : Expr) => e.has fun
+    | .emit .. | .require .. | .regime .. | .acting .. | .actingClaim .. => true
+    | _ => false
   !effects a && !effects b && match (eval env a).run' {}, (eval env b).run' {} with
     | .ok xs, .ok ys => xs == ys
     | _, _ => false

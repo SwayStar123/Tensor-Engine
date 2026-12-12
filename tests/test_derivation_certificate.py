@@ -387,6 +387,40 @@ def test_accepting_coverage_does_not_waive_a_nondegenerate_inputs_replay_error()
 
 
 @needs_core
+def test_attention_scores_read_clt_by_a_projections_slice():
+    """`Slices.sumAt`: attention_block's scores sum head_dim coordinates that W_q's and W_k's slices index, draws the
+    other operand does not read, so the core reads the sum CLT; without those carries it is the engine's reading."""
+    lines = plants._attention().text.split("\n")
+    def refused(lines, rebound):
+        report = plants._checked(lines, frozenset(), rebound=rebound, of=plants._attention)
+        return any("contract reads init coherence" in v for v in _rejections(report))
+    assert not refused(lines, False)
+    assert refused([line.replace(" carry=0.p;1.p ", " carry=0.p ") for line in lines], True)
+
+
+@needs_core
+def test_a_coherent_average_rests_on_its_stated_premise():
+    """`Cert.averagePremised`: attention_block's attend average, read coherent by the engine, is no decided read while
+    `coherent averages` is stated, and is one without it."""
+    lines = plants._attention().text.split("\n")
+    def refused(lines, rebound):
+        report = plants._checked(lines, frozenset(), rebound=rebound, of=plants._attention)
+        return any("attend reads init coherence" in v for v in _rejections(report))
+    assert not refused(lines, False)
+    assert refused([line for line in lines if line != "stated coherent%20averages"], True)
+
+
+@needs_core
+def test_a_choice_between_agreeing_branches_reads_nothing():
+    """`branchesAgree`: transformer's attend averages a count its width axis does not grow, so the coherent and
+    incoherent readings give the same terms and its init coherence is no read; the coherent branch's reads stay."""
+    _, emitted = certificate.emit(lambda: derive_for(M.transformer(), ADAM))
+    verdicts = _rejections(certificate.check(emitted)[0])
+    assert not any("attend reads init coherence" in v for v in verdicts)
+    assert any("attend reads across overlap" in v for v in verdicts)
+
+
+@needs_core
 def test_attends_prune_over_unknowns_replays():
     """`pruneKept`: no replay of attend's prune over its values' unknowns, at its forward or exact scales, is refused
     for comparing an unknown."""

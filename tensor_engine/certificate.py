@@ -109,7 +109,10 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zeros: dict[
     own-change budget (`solve._own_budget`), whether its output is exactly zero or unit, whether its parameter is mapped
     (`Graph.fixed_inits`), whether its forward reads are split (`solve.reads_own_row`, `solve._mean_parts`), whether
     its parameter is a sign-symmetric draw and every coordinate it sums over has a parameter axis (`_param_sums`: the
-    core's init-coherence decision, `Core/Coherence.lean`), and what the core's update-attainment decision reads
+    core's init-coherence decision, `Core/Coherence.lean`), the slots it is odd in at init, the input axes or parameter
+    each output axis carries a slice of and its summed coordinates' input slots (`measurable.init_odd_slots`,
+    `measurable.slice_carries`, `rules.summed_slots`: the core's slice facts, `Core/Slices.lean`), and what the core's
+    update-attainment decision reads
     (`Core/Gradient.lean`): whether its output is a loss input, per input whether it sends a gradient there
     (`backward_cuts`, `onset.gradient_reach`), whether a bounded copy sum cuts its inputs' gradients or its parameter's
     own (`solve.copy_cut_sites`) and whether it passes its parameter a gradient (`gradient_reach`'s live uses); then
