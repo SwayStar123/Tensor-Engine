@@ -1,3 +1,5 @@
+import TensorEngine.Proofs.BorelFeedback.VarDim.PositiveOutput
+import TensorEngine.Proofs.BorelFeedback.VarDim.PositiveEventGeometry
 import TensorEngine.Proofs.BorelFeedback.VarDim.FamilyGeometry
 import TensorEngine.Proofs.BorelFeedback.VarDim.WindowTransfer
 import TensorEngine.Proofs.BorelFeedback.VarDim.ConditionalWindowKernel
@@ -65,39 +67,7 @@ variable {P v p F} {q : StagePolicy L}
 lemma positive_window_event (h : Valid P p q K) (hl : ActiveLimits P v p F K)
     (hk : k < K) (hp : 0 < P.pivot p k) (S : WindowSupport P v p F q k)
     (hS : Reconstruction P v p F q S) (hb : SeedRates P v p F q k) :
-    ∃ T : PositiveWindow P v p F q k, ∀ n, T.event n ⊆ S.good n := by
-  sorry
-
-/-- Moment cutoff for projected innovation concentration on an active window. -/
-lemma positive_window_moments (h : Valid P p q K) (hl : ActiveLimits P v p F K) (hk : k < K) (hp : 0 < P.pivot p k)
-    (hs : Invariant P v p F q k) (hb : SeedRates P v p F q k) (T : PositiveWindow P v p F q k)
-    {g : Row (Fintype.card ↑(classPos P p (k+1) (P.outputClass k))) → ℝ}
-    (hm : Measurable g) (hg : PolyBounded g) (s : ℕ) :
-    ∃ H : ℝ, ∃ B : ∀ n : PosProfile C, Set (Fin (Width n) → Row k),
-      (∀ n, MeasurableSet (B n) ∧ B n ⊆ T.event n) ∧ resRate F (fun n => T.event n \ B n) ∧
-      ∀ n E, E ∈ B n →
-        (∀ i, MemLp (windowConditionalTest (D := WindowFamily.fixed (L := L) F) (P := P) (p := p) (v := v) (P.outputClass k) g n E i)
-          (4*s+4 : ℕ) (gaussianReal 0 1)) ∧
-        winAvg (n.1 (P.outputClass k)) (fun i => ∫ z,
-          |windowConditionalTest (D := WindowFamily.fixed (L := L) F) (P := P) (p := p) (v := v) (P.outputClass k) g n E i z| ^ (4*s+4)
-          ∂gaussianReal 0 1) ≤ H := by
-  sorry
-
-/-- Six-term smoothing transfer of the conditional mean, using the class-masked oscillation bounds. -/
-lemma positive_window_bias (h : Valid P p q K) (hl : ActiveLimits P v p F K)
-    (hk : k < K) (hp : 0 < P.pivot p k) (hs : Invariant P v p F q k) (hb : SeedRates P v p F q k)
-    (T : PositiveWindow P v p F q k)
-    {g : Row (Fintype.card ↑(classPos P p (k+1) (P.outputClass k))) → ℝ}
-    (hm : Measurable g) (hg : PolyBounded g) :
-    ∀ ε > (0 : ℝ), resRate F fun n => T.event n ∩ {E |
-      ε ≤ |windowConditionalMean (D := WindowFamily.fixed (L := L) F) (P := P) (p := p) (v := v) (P.outputClass k) g n E -
-          ∫ u, g u ∂classPosLaw P p (k+1) (P.outputClass k)|} := by
-  sorry
-
-/-- Tail assembly for the projected innovation and the off-output class, which ignores the new coordinate. -/
-lemma positive_window_reduced (h : Valid P p q K) (hl : ActiveLimits P v p F K)
-    (hk : k < K) (hp : 0 < P.pivot p k) (hs : Invariant P v p F q k) (hb : SeedRates P v p F q k)
-    (T : PositiveWindow P v p F q k) : ReducedRates P v p F q (k+1) := by
-  sorry
+    ∃ T : PositiveWindow P v p F q k, ∀ n, T.event n ⊆ S.good n :=
+  family_positive_window_event_of_seeds fixed_window_rate_algebra fixed_lifts_profile_rates h hl hk hp S hS hb
 
 end TensorEngine.BorelFeedback.VarDim

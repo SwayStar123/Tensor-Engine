@@ -1,3 +1,7 @@
+import TensorEngine.Proofs.BorelFeedback.VarDim.Controlled
+import TensorEngine.Proofs.BorelFeedback.VarDim.RankContinuity
+import TensorEngine.Proofs.BorelFeedback.VarDim.RatioModes
+import TensorEngine.Proofs.BorelFeedback.VarDim.Directed
 import TensorEngine.Proofs.BorelFeedback.VarDim.Witness
 
 namespace TensorEngine.BorelFeedback.VarDim

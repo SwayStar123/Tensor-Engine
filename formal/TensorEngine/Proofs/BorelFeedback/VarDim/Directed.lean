@@ -1,3 +1,5 @@
+import TensorEngine.Proofs.BorelFeedback.VarDim.DirectedPolynomial
+import TensorEngine.Proofs.BorelFeedback.VarDim.Controlled
 import TensorEngine.Proofs.BorelFeedback.VarDim.RankGeometry
 import TensorEngine.Proofs.BorelFeedback.VarDim.ClassSupport
 import TensorEngine.Proofs.BorelFeedback.VarDim.ConstantBoxRigidity
@@ -17,74 +19,6 @@ universe u
 open Programs Programs.Measurable VardimReal VardimReal.Forward
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ}
 variable (P : Program C M L) (c : C) (f : Row K × Row L → ℝ)
-
-/-- The three local conclusions share a population at an arbitrary nonnegative ratio vector. -/
-def DirectedLocal (E : Set (Edge C)) (g : Edge C → ℝ) : Prop :=
-  let p := P.edgeScales g
-  let F := comap (edgeRatios E) (𝓝 g)
-  ((ExactHyp P p K c f ∨ HybridHyp P p K c f) →
-    P.Tails F .input K c f (fun _ => p) (allDraws M)) ∧
-  (RestrictedHyp P p K → P.zeroOsc p (P.classTest c f) →
-    P.Tails F .input K c f (fun _ => p) (fun n => P.rankEvent p .input n K))
-
-/-- Active-window normalization for Convention II; even a zero Stein factor is allowed. -/
-lemma directed_active_limits {E : Set (Edge C)} (hE : P.steinEdges K ⊆ E) (g : Edge C → ℝ) :
-    ActiveLimits P .input (P.edgeScales g) (comap (edgeRatios E) (𝓝 g)) K := by
-  refine ⟨fun _ _ => one_pos, fun _ _ _ _ _ => rfl, ?_, ?_⟩
-  · intro k _
-    refine tendsto_const_nhds.congr fun n => ?_
-    simp only [gramScale, Program.edgeScales, Program.normalizer, Pi.one_apply, one_pow, mul_one]
-    exact (div_self (Nat.cast_ne_zero.mpr (n.2 _).ne')).symm
-  · intro k hk j hj h
-    have hin : P.inputClass j = P.outputClass k := by
-      obtain ⟨hm, ht⟩ := (cls_eq_opp_iff P.mat P.tr).1 h
-      cases hj' : P.tr j <;> cases hk' : P.tr k <;>
-        simp_all [Program.inputClass, Program.outputClass]
-    have he : P.edge k ∈ E := hE ⟨k, hk, ⟨j, hj, h⟩, rfl⟩
-    have ht := (tendsto_pi_nhds.1 (tendsto_comap :
-      Tendsto (edgeRatios E) (comap (edgeRatios E) (𝓝 g)) (𝓝 g))) (P.edge k)
-    refine ht.congr fun n => ?_
-    unfold edgeRatios
-    rw [if_pos he]
-    simp only [Program.edge, crossWeight,
-      Program.normalizer, Program.edgeScales, Pi.one_apply, mul_one, hin]
-    have ha : (0 : ℝ) < n.1 (P.inputClass k) := Nat.cast_pos.2 (n.2 _)
-    have hb : (0 : ℝ) < n.1 (P.outputClass k) := Nat.cast_pos.2 (n.2 _)
-    rw [Real.sqrt_div ha.le]
-    symm
-    calc
-      _ = (√(n.1 (P.inputClass k) : ℝ) * √(n.1 (P.inputClass k) : ℝ)) /
-          (√(n.1 (P.inputClass k) : ℝ) * √(n.1 (P.outputClass k) : ℝ)) := by
-        rw [Real.mul_self_sqrt ha.le]
-      _ = _ := by
-        field_simp [(Real.sqrt_pos.2 ha).ne', (Real.sqrt_pos.2 hb).ne']
-
-/-- The localized Convention-II theorem, with no restriction on the fan-out ratio at other edges. -/
-lemma directed_local {E : Set (Edge C)} (hE : P.steinEdges K ⊆ E) (g : Edge C → ℝ) :
-    DirectedLocal P c f E g := by
-  have hl := directed_active_limits P hE g
-  constructor
-  · intro h
-    have hh := h.elim comp_to_hybrid id
-    obtain ⟨dead,b,he,hi,hf⟩ := hh
-    exact active_master (q := .hybrid dead b) ⟨he,hi⟩ hl c hf
-  · intro h hf
-    exact active_master (q := .restricted) h hl c hf
-
-/-- T7(2a) population continuity and moving-centre tails. -/
-def DirectedBoxRate (E : Set (Edge C)) (R : ℝ) : Prop :=
-  CentersContinuous P (gammaBox E R) P.edgeScales c f ∧
-    P.Tails (Filter.principal (directedBox E R)) .input K c f
-      (P.edgeScales ∘ edgeRatios E) (allDraws M)
-
-/-- Box assembly for the directed ratios from the localized theorem. -/
-lemma directed_box {E : Set (Edge C)} {R : ℝ} (hE : P.steinEdges K ⊆ E)
-    (h : ∀ g ∈ gammaBox E R, ExactHyp P (P.edgeScales g) K c f ∨ HybridHyp P (P.edgeScales g) K c f) :
-    DirectedBoxRate P c f E R := by
-  obtain ⟨hG, _, hmap, hdense⟩ := directed_geometry E R
-  have hl := fun g hg => (directed_local P c f hE g).1 (h g hg)
-  have hc := centers_of_local P .input c f hdense hl
-  exact ⟨hc, moving_of_local P .input c f (r := edgeRatios E) (p := P.edgeScales) hG hmap hc hl⟩
 
 /-- A reordered execution uses the same samples and observables after unpermuting G and scalar indices. -/
 structure Reordered where
@@ -220,56 +154,8 @@ lemma directed_schedule_modes {E : Set (Edge C)} {R : ℝ} (h : DirectedBoxRate 
     (∀ n : ℕ → PosProfile C, (∀ j, n j ∈ directedBox E R) → Tendsto (fun j => minDim (n j).1) atTop atTop →
       InProbability P .input c f n (fun j => P.edgeScales (edgeRatios E (n j)))) := by
   refine ⟨box_as_of_tails.{u} P .input c f h.2, lattice_as_of_tails.{u} P c f h.2, ?_⟩
-  intro n hn hm ε hε
-  obtain ⟨D,hD,hd⟩ := h.2 ε hε 1
-  have ht := ENNReal.Tendsto.const_div (ENNReal.tendsto_nat_nhds_top.comp hm) (Or.inr hD)
-  apply tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds
-    (show Tendsto (fun j => D / (minDim (n j).1 : ℝ≥0∞)) atTop (𝓝 0) by
-      simpa only [Function.comp_apply, ENNReal.div_top] using ht) (fun _ => bot_le)
-  intro j
-  simpa only [allDraws, Set.univ_inter, Function.comp_apply, pow_one] using Filter.eventually_principal.1 hd (n j) (hn j)
-
-/-- Distinct-row product tests track the independent moving law, uniformly over distinct index selections. -/
-def DirectedProductTracking (E : Set (Edge C)) (R : ℝ) (K : ℕ) : Prop :=
-  ∀ (d : C → ℕ) (g₀ : Row L → ℝ) (g : ∀ b, Fin (d b) → Row K → ℝ),
-    Continuous g₀ → (∃ B : ℝ, ∀ t, |g₀ t| ≤ B) →
-    (∀ b i, Continuous (g b i)) → (∃ B : ℝ, ∀ b i u, |g b i u| ≤ B) →
-    ∀ ε > (0 : ℝ),
-    ∀ᶠ n : PosProfile C in comap (fun n : PosProfile C => minDim n.1) atTop ⊓
-        Filter.principal (directedBox E R),
-      ∀ idx : ∀ b, Fin (d b) → Fin (n.1 b), (∀ b, Function.Injective (idx b)) →
-        let p := P.edgeScales (edgeRatios E n)
-        |(∫ W, let z := jointRows P .input (K := K) n W
-          g₀ z.2 * ∏ b, ∏ i, g b i (z.1 b (idx b i)) ∂matsLaw M (Width n)) -
-          g₀ (P.pop p K).θ * ∏ b, ∏ i, ∫ u, g b i u ∂P.classLaw p K b| < ε
-
-/-- Conditional tracking with one draw and one sub-sigma algebra per profile. -/
-def LatticeConditional (E : Set (Edge C)) (R D : ℝ) : Prop :=
-  ∀ {Ω : Type u} [m : MeasurableSpace Ω] (μ : Measure Ω) [IsProbabilityMeasure μ]
-    (W : ∀ n : PosProfile C, Ω → Draw M n) (A : PosProfile C → MeasurableSpace Ω),
-    (∀ n, Measurable (W n)) → (∀ n, μ.map (W n) = matsLaw M (Width n)) → (∀ n, A n ≤ m) →
-    ∀ᵐ ω ∂μ, ∀ ε > (0 : ℝ), ∃ b : ℕ,
-      ∀ n ∈ directedBox E R ∩ lattice D, b ≤ minDim n.1 →
-      |(μ[(fun w => P.average .input n c f (W n w)) | A n]) ω -
-        P.realLimit (P.edgeScales (edgeRatios E n)) c f| < ε
-
-/-- Bounded and globally polynomial mode conclusions with their separate directed domains. -/
-def DirectedModes (E : Set (Edge C)) (R : ℝ) : Prop :=
-    DirectedProductTracking P E R K ∧
-    (TestBounded f → MarginalModes P .input c f
-      (comap (fun n : PosProfile C => minDim n.1) atTop ⊓ Filter.principal (directedBox E R)) id
-      (P.edgeScales ∘ edgeRatios E)) ∧
-    (P.globalPoly K → GlobalPoly f → ∀ D ≥ (1 : ℝ),
-      EnvelopeMoments P .input c (K := K) (fun n : ↥(directedBox E R ∩ lattice D) => n.val) ∧
-      MarginalModes P .input c f (comap (fun n : PosProfile C => minDim n.1) atTop ⊓
-        Filter.principal (directedBox E R ∩ lattice D)) id (P.edgeScales ∘ edgeRatios E) ∧
-      LatticeConditional.{u} P c f E R D)
-
-/-- Directed-box bounded modes hold on the full box, unbounded moments only on polynomial lattices. -/
-lemma directed_bounded_polynomial_modes {E : Set (Edge C)} {R : ℝ}
-    (h : ∀ g ∈ gammaBox E R, ExactHyp P (P.edgeScales g) K c f ∨ HybridHyp P (P.edgeScales g) K c f)
-    (ht : DirectedBoxRate P c f E R) : DirectedModes.{u} P c f E R := by
-  sorry
+  intro n hn hm
+  exact inProbability_of_tails P c f h.2 n (tendsto_principal.2 (Eventually.of_forall hn)) hm
 
 /-- The constant branch's common null sets, exact relations and Gram kernels. -/
 def DirectedRigidity (R : ℝ) : Prop :=
@@ -331,27 +217,12 @@ theorem vardim_directed_feedback {R : ℝ} (hR : 1 ≤ R) :
     have hn := (directed_geometry (P.steinEdges K) R).2.2.1 n (unit_profile_directed _ hR)
     have hj := hybrid_joint_borel P c f ((h _ hn).elim comp_to_hybrid id)
     exact ⟨ht, hm.1, hm.2.1, hm.2.2, class_exchangeable P .input K hj,
-      directed_bounded_polynomial_modes P c f h ht⟩
+      directed_bounded_polynomial_modes P c f hR Subset.rfl h ht⟩
   · intro ι _ A h
     exact reordering_overlap P c f A R
       (fun i => directed_box (A i).program c (A i).test (Subset.rfl) (h i))
   · exact directed_constant_rigidity P c hR
   · intro ho hc
     exact (controlled_window_rate P c f (v := .input) hc ho (fun _ _ => rfl)).2
-
-/-- Local frozen coupling uses RMS-to-RMS operator bounds, allowing arbitrary fan-out expansion. -/
-lemma directed_frozen_coupling {R : ℝ} {g : Edge C → ℝ}
-    (hg : g ∈ gammaBox (P.allEdges K) R) (h : RankFreeHyp P (P.edgeScales g) K c f) :
-    P.Tails (comap (edgeRatios (P.allEdges K)) (𝓝 g)) .input K c f (fun _ => P.edgeScales g) (allDraws M) := by
-  sorry
-
-/-- P449 7.2: on all used edges only n_in / n_out is bounded (RMS-to-RMS transfer). -/
-theorem vardim_directed_rankfree {R : ℝ}
-    (h : ∀ g ∈ gammaBox (P.allEdges K) R, RankFreeHyp P (P.edgeScales g) K c f) :
-    DirectedBoxRate P c f (P.allEdges K) R := by
-  obtain ⟨hG, _, hmap, hdense⟩ := directed_geometry (P.allEdges K) R
-  have hl := fun g hg => directed_frozen_coupling P c f hg (h g hg)
-  have hc := centers_of_local P .input c f hdense hl
-  exact ⟨hc, moving_of_local P .input c f (r := edgeRatios (P.allEdges K)) (p := P.edgeScales) hG hmap hc hl⟩
 
 end TensorEngine.BorelFeedback.VarDim
