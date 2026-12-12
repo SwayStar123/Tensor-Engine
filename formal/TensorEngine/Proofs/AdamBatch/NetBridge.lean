@@ -2,6 +2,7 @@
    3b + 2; h1 and δh2 are inlined as row expressions), and its vector parameters as the batch rows `hh` / `vv`. -/
 import TensorEngine.Proofs.AdamNet.IdealProg
 import TensorEngine.Proofs.AdamBatch.ReluLimit
+import TensorEngine.Proofs.AdamNet.MatVal
 
 open Finset
 
@@ -363,5 +364,46 @@ lemma idealPsi_ab (Fs Gs : OuterFns c.B) (k : ℕ) :
   simp only [AdamNet.Net.idealPsi, idealPsi, psiR_eq]
   congr 1
   exact funext (idealZ_ab he _ _ _ _)
+
+
+/-! ### The ideal program's matrices -/
+
+omit he in
+lemma K_eq (T : ℕ) : (net c e).K T = K c.B d T := by
+  simp only [AdamNet.Net.K, K, Fintype.card_fin]; ring
+
+omit he in
+lemma pTr_eq : (net c e).pTr = aTr d := by
+  funext j
+  by_cases hj : j < d + 1
+  · have hd : ¬ d < j := by omega
+    simp [AdamNet.Net.pTr, aTr, AdamNet.Net.lab, hd]
+  obtain ⟨x, rfl⟩ : ∃ x, j = d + 1 + x := ⟨j - (d + 1), by omega⟩
+  have h3 : x % 3 = 0 ∨ x % 3 = 1 ∨ x % 3 = 2 := by omega
+  simp only [AdamNet.Net.pTr, lab_eq, aTr, Nat.add_sub_cancel_left]
+  rcases h3 with h | h | h
+  · rw [ins_0 h]; simp [h]
+  · rw [ins_1 h]; simp [h]
+  · rw [ins_2 h]; simp [h]
+
+omit he in
+lemma pMat_val (T : ℕ) {j : ℕ} (hj : j < K c.B d T) : ((net c e).pMat T j : ℕ) = (aMat c.B d T j : ℕ) := by
+  have hK := K_eq (c := c) (e := e) T
+  by_cases hd : j < d + 1
+  · have hn : ¬ d < j := by omega
+    have hw : ¬ IsW d j := by unfold IsW; omega
+    simp [AdamNet.Net.pMat, AdamNet.Net.lab, AdamNet.Net.freshIdx, aMat, hw, hn, hK, min_eq_left hj.le, min_eq_left (Nat.succ_le_of_lt hj)]
+    omega
+  obtain ⟨x, rfl⟩ : ∃ x, j = d + 1 + x := ⟨j - (d + 1), by omega⟩
+  have h3 : x % 3 = 0 ∨ x % 3 = 1 ∨ x % 3 = 2 := by omega
+  simp only [AdamNet.Net.pMat, lab_eq]
+  rcases h3 with h | h | h
+  · rw [ins_0 h]
+    simp [aMat, IsW, AdamNet.Net.matIdx, h]
+  · rw [ins_1 h]
+    simp [AdamNet.Net.freshIdx, aMat, IsW, h, hK, min_eq_left hj.le, min_eq_left (Nat.succ_le_of_lt hj)]
+    omega
+  · rw [ins_2 h]
+    simp [aMat, IsW, AdamNet.Net.matIdx, h]
 
 end TensorEngine.Programs.AdamBatch.AsNet
