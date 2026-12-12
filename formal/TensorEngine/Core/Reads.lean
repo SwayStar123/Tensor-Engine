@@ -755,12 +755,27 @@ def rowFloors (queries : Span) (lag : Nat) : Floors :=
   | .expr (.leaf i) => fun j => if i = j then lag + 1 else 1
   | _ => fun _ => 1
 
-/-- Earlier blocks at a fixed ratio, or an own-position window (no ratio). `count` is the top-k
-    count, 1 for the mask alone. Unknown support gives no lag. -/
-def maskLag (queries : Span) (keys count : CExpr) (ratio : Option Int) : Option Nat :=
-  let lag := (ratio.getD 0).toNat
-  if ratio.all (0 < ·) && atLeastAt 1 count 1 &&
-      (floorCmp false (rowFloors queries lag)).atLeast keys 1 then some lag else none
+/-- A proved upper bound, including a slice with a fixed stop. -/
+def short (e : CExpr) (need : Nat) : Bool :=
+  e.inClass && e.limit.le ((need : Int) - 1)
+
+/-- Earlier blocks or an own-position window. The caps are the key, top-k and window counts
+    in groups (a missing cap is the key count). Returns the first row with c visible members,
+    or no placement. The second answer rules out such a row altogether. -/
+def maskLag (queries : Span) (keys count width : CExpr) (ratio : Option Int) (b c : Nat) :
+    Option Nat × Bool :=
+  let need := (c - 1) / b + 1
+  let lag := match ratio with
+    | some r => need * r.toNat
+    | none => need - 1
+  let enough := fun e => (floorCmp false (rowFloors queries lag)).atLeast e need
+  if b > 0 && c > 0 && ratio.all (0 < ·) then
+    (if enough keys && enough count && enough width then some lag else none,
+     short keys need || short count need || short width need ||
+       match queries with
+       | .expr e => short e (lag + 1)
+       | _ => false)
+  else (none, false)
 
 /-- Whether every point of `p`'s parts lies in `c`'s, dim by dim. -/
 def within (p c : Flat) : Bool :=
