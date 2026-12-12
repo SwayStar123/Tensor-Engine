@@ -517,6 +517,9 @@ ASSUMPTION_DISPOSITIONS = {
     "limiting member tail": ("conditional modelling assumption — the Chernoff and union bound on the least member's "
                              "count over the run's steps is standard over balanced exposure; delta and eta are "
                              "stated, not derived (`route.SelectionTail`)"),
+    "exposed gradient in the rule's units": ("conditional modelling assumption — a routed parameter's selected terms "
+                                              "sum independently in its static gradient, so a schedule read at its own "
+                                              "data converts by sqrt(E); a sum coherent along E is refused"),
     "routed member selected every step": "conditional modelling assumption — balanced exposure gives the selection probability 1 - (1 - k / N)^P; the crossover reads that law's slope",
     "dense rank-one factor": "conditional modelling assumption — a sparse factor along the last-normalised side or a masked row of the other dilutes the balanced rank-one step by sqrt(n_b / n) or sqrt(kept / m)",
     "balanced_position_sum": "conditional modelling assumption — the balanced step's action on a past input is read with the sign step's exponents (its self term exact, its incoherent part's size a model); measured on a readout and a hidden matrix",

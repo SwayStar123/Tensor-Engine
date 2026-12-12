@@ -21,7 +21,7 @@ from .formats import Format
 from .grades import Formed, Grade
 from .onset import gradient_rests
 from .parameterization import Gauge, MultiplierFree, parameterize
-from .sde import B, TrainingScale, Undetermined, entrywise_batch_law, parameter_moments, parameter_schedules
+from .sde import B, TrainingScale, Undetermined, entrywise_batch_law, parameter_schedules, step_root_moment
 from .solve import Derivation
 
 
@@ -334,10 +334,10 @@ def exponents(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierFree
         gain = schedules[name].gain if name in schedules else Mono()
         if training is not None:
             scale = training[name] if isinstance(training, Mapping) else training
-            _, b, dominance, error = parameter_moments(d.graph, scale, rule.exposure, require_first=False)
+            b, read, error = step_root_moment(d.graph, scale, schedules[name])
             law, rows = entrywise_batch_law(d, name, b, error)
             gradient = _sum(gradient, law)
-            assumes += [dominance, *rows]     # per group, as every premise here: freeze and accumulate do not read it
+            assumes += [*read, *rows]     # per group, as every premise here: freeze and accumulate do not read it
         moments = (None, None, None, None)
         statistics = optimizer.second_moment_statistics_for(r.param, r.geometry)
         why = entry_root_law(optimizer.transform_for(r.param, r.geometry))

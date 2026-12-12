@@ -748,12 +748,16 @@ formal/TensorEngine/Proofs/AdamNet/FwdParity.lean
 formal/TensorEngine/Proofs/AdamNet/FwdReg.lean
 formal/TensorEngine/Proofs/AdamNet/FwdTags.lean
 formal/TensorEngine/Proofs/AdamNet/Ideal.lean
+formal/TensorEngine/Proofs/AdamNet/IdealPW.lean
+formal/TensorEngine/Proofs/AdamNet/IdealProg.lean
 formal/TensorEngine/Proofs/AdamNet/Limit.lean
 formal/TensorEngine/Proofs/AdamNet/Meas.lean
 formal/TensorEngine/Proofs/AdamNet/Own.lean
 formal/TensorEngine/Proofs/AdamNet/Parity.lean
 formal/TensorEngine/Proofs/AdamNet/Prog.lean
 formal/TensorEngine/Proofs/AdamNet/RowCalc.lean
+formal/TensorEngine/Proofs/AdamNet/RowClass.lean
+formal/TensorEngine/Proofs/AdamNet/StepFree.lean
 formal/TensorEngine/Proofs/AdamNet/Support.lean
 formal/TensorEngine/Proofs/AdamNet/SupportGram.lean
 formal/TensorEngine/Proofs/AdamNet/SupportTr.lean
