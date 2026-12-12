@@ -134,7 +134,7 @@ def _act(fn):
 # ----- the readings the claims carry ------------------------------------------------------------------------------
 
 def test_elementwise_claims_exponent_readings():
-    assert ACT_RELU_FORWARD.terms == ((("x", F(1)),),) and ACT_RELU_FORWARD.value("second_moment") == F(1, 2)
+    assert ACT_RELU_FORWARD.terms == ((("x", F(1)),),)
     assert ACT_BOUNDED_FORWARD.terms == ((("x", F(1)),),) and ACT_SIGMOID_FORWARD.terms == ((),)
     assert ACT_LIPSCHITZ.terms == ((("dx", F(1)),),) and ACT_BACKWARD.terms == ((("g", F(1)),),)
     assert ACT_BACKWARD_ADJOINT.terms == () and MUL_BACKWARD_ADJOINT.terms == () and BROADCAST_BACKWARD_ADJOINT.terms == ()
@@ -560,8 +560,7 @@ def test_reshape_backward_rejects_an_output_that_outgrows_its_input():
 
 # needs rule integration
 def test_act_relu_constant_is_exact():
-    """constants.act_rms('relu') is claims.ACT_RELU_FORWARD's exact sqrt(1/2) (it is Gauss-Hermite quadrature
-    today, equal to ~1e-16: relu^2 = z^2 on z > 0 integrates exactly against the symmetric nodes)."""
+    """constants.act_rms('relu') is the sqrt(1/2) the core decides."""
     from tensor_engine import constants
     assert constants.act_rms("relu") == math.sqrt(0.5)
     assert constants.act_rms("relu", 3.0) == 3.0 * math.sqrt(0.5)
@@ -580,9 +579,10 @@ def test_act_constants_satisfy_the_provable_brackets():
         assert sigmoid_ms == pytest.approx(0.25 + constants.act_rms("tanh", rms / 2) ** 2 / 4, abs=1e-12)
 
 
-def test_act_relu_constant_agrees_with_quadrature():
+def test_act_relu_constant_is_the_cores_decision():
     from tensor_engine import constants
-    assert abs(constants.act_rms("relu") - math.sqrt(float(ACT_RELU_FORWARD.value("second_moment")))) < 1e-14
+    assert constants.exact_second_moment("relu") == F(1, 2)
+    assert abs(constants.act_rms("relu") - math.sqrt(0.5)) < 1e-14
 
 
 # ----- findings ---------------------------------------------------------------------------------------------------------

@@ -1,4 +1,10 @@
 # Done
+- **Half-line Gaussian moment decider in the core (PR 2 of the moment calculus; 2026-12-12).** `Core/Moment.lean` decides
+  E t(Z) for terms built from relu, abs, leaky relu, sign and the step by sums, products, powers (op `moment`,
+  `Moment.sound`; bridges `relu_second`, `abs_second`, `leaky_second`). The engine reads the relu / abs / leaky second
+  moments from it (`constants.exact_second_moment`); their Python constants, `Activation.second_moment_claim`, and the
+  Gaussian conjuncts of `ACT_{RELU,ABS,LEAKY_RELU}_FORWARD` are gone (about 20 Lean users of `gaussian_relu_sq`
+  rerouted). silu / gelu E|act| is read from the core's certified quadrature (`gauss_quad.act_abs_bound`, ~1e-7).
 - **C2 certificate checker (P450 follow-up 5b, 2026-12-10).** The verified core checks P450's character-support
   certificate over a program (op `support`, `Core/Support.lean`), proved sound at every size (`check_sound`,
   `check_average`, `check_expectation`, claim `c2_character_support`). No engine caller yet (task 5a).
@@ -2527,8 +2533,13 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   them the gate that held the derived hooks equal to them on every op of the six kinds in the grid and
   `tests/defn_corpus.py` (finer in `passes` / `local_along`, coarser for a strided conv, without the conv's claimed
   read of every further position axis), and the hand-written locality expectations for norm and linear.
+- **O17(g):** Removed the unused frontend position diagnostic, step-correlation hooks and Monte Carlo tables.
+  Experiments own the correlation diagnostics and sample Muon at the operating shape.
 - **Centred norms and correlated writes (O27).** Exact affine lineage refutes a dominant uniform input to LayerNorm
   and a normalised residual write dominated by a signed copy of its stream. The affected rules are not derived.
+
+- **Feature softmax ray domain (O29).** Mixed-only exclusions export restricted rules, retaining per-axis coefficients.
+  The graph is undetermined on excluded rays; a projection to such a ray leaves every rule undetermined.
 - **Per-token backward certificate at init (2026-12-11, many_tokens_limit 3b).** Verified-core decider
   `Core/Separable.lean` (`separable.separable`; soundness `Proofs/Core/Separable.lean`, `run_agrees`): every op
   downstream of a tensor reads each reached input at its own token (index maps, `couples_slots`, stream feedback edges).
@@ -2538,6 +2549,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   stated): the last block's W_o, W_up, W_down of a decoder at Q = 2^18, width 4096. Query budgets read the
   per-step count (`step_count`). Scope: only where nothing downstream mixes tokens, in a stream model the head, in
   an unrolled model the last block's attention output, its MLP and the head.
+- **R0 first strict certifications (2026-12-11).** The core decides the propagation share off contractions and in
+  lower-bound rows, parameter-side init coherence and update attainment, each proved sound
+  (`Proofs/Core/{Share,Coherence,Gradient}.lean`): 9 of 355 coefficients certify strictly.
 - **Generated executed run (2026-12-11, R10 G3).** `AdamNet/Fwd*.lean`: a forward IR `FNet` (maps with their
   derivatives) generates its AdamNet net by reverse mode; `FNet.hasDerivAt_lossW` proves its gradients are the loss
   derivative where the maps are differentiable. Transformer: `tfF` (Fwd), `tfNet`'s gradients are the generated ones
@@ -2548,3 +2562,12 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   times on a line where the loss derivative is not the generated gradient lie where an activation input is in K, and
   are countable when K is (`FNet.badTimes_subset_hit`). `transformer_adam_gradient` drops `NormPos`: relu-type act and
   zero RMS mean squares are covered again.
+- **Shared adaptive Gaussian conditioning (2026-12-12, task 136).** `Proofs/Gaussian/AdaptiveQueries/`, claims
+  `adaptive_gaussian`, `adaptive_matrix_gaussian`: the conditional law of a Gaussian vector given adaptive linear
+  queries, and of a Gaussian matrix (entries N(m, b²)) given forward and transposed adaptive products in any order:
+  known part + b (I − P_V) Z (I − P_U), Borel in the transcript, also with an independent random mark. One proof for
+  the G10 transcript chain, VarDim β* conditioning and the Borel-feedback induction.
+- **Transformer on the generated net (2026-12-12, R10).** Every Transformer limit theorem and claim runs on
+  `(tfF c).net`; `tfNet`, `FwdBwd`, `Spec`, `FwdAgree`, `FwdEval`, the hand backward tags and rows are deleted
+  (`FwdReg` gives the generated net's regularity, `FwdTags` / `FwdParity` its tag and parity structure); backward
+  fields are `Fld.adj`.
