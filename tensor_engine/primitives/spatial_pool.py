@@ -1,5 +1,5 @@
 """Fixed-count spatial pooling: scale-preserving, with nonlinear max provenance."""
-from ..objectives import CROSS_ENTROPY
+from ..defn.probe import width_probe
 import math
 
 from ..defn import movement, term
@@ -272,19 +272,11 @@ class SpatialPool(Primitive):
                                        ("seq", 4), ("batch", 2), ("seeds", 20)))
 
 
-def conformance_graph():
-    from ..graph import DENSE, Graph
-
-    g = Graph()
-    width = g.dim("width", width=1)
-    h = g.linear(g.input("x", g.dim("in"), encoding=DENSE), width, "W_in")
-    spatial = g.reshape(h, h.dims, "spatial")
-    spatial.producer.attrs.update(physical_shape=("batch", width, 2, 2), source_batch_axis=0)
-    out = g.dim("out")
+@width_probe(side=2)
+def conformance_graph(g, h, width):
     for kind in ("avg", "max"):
-        pooled = g.spatial_pool(spatial, kind + "_pool", {"kind": kind, "kernel_size": 2},
+        pooled = g.spatial_pool(h, kind + "_pool", {"kind": kind, "kernel_size": 2},
                                 input_sizes=(2, 16, 2, 2))
         tokens = g.reshape(pooled, pooled.dims, kind + "_tokens")
         tokens.producer.attrs.update(physical_shape=("batch", 1, width), source_batch_axis=0)
-        g.loss(g.linear(tokens, out, "W_" + kind), CROSS_ENTROPY)
-    return g
+        yield tokens, "W_" + kind

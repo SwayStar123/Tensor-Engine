@@ -1017,6 +1017,17 @@ def test_spread_ratio_reads_the_layout_dim_order():
         L.spread_ratio(scores.producer, [value, value], None)
 
 
+def test_head_spread_averages_a_repeated_inner_dimension():
+    g = Graph()
+    d = g.dim("d", width=1)
+    q, k = (g.input(name, (d, d), encoding="dense") for name in "qk")
+    scores = g.contract(q, k, over=d, name="scores")
+    value = torch.zeros(1, 1, 2, 2, dtype=torch.float64)
+    value[..., 0, 0] = 1.
+    # All energy is in one of two heads, not one of four scalar entries.
+    assert L.spread_ratio(scores.producer, [value, value], None) == pytest.approx(math.sqrt(2))
+
+
 def test_the_blocks_product_by_its_constant_part():
     """One block's factor c + R along depth: c = 1 with R ~ 1/L stays Theta(1) and R ~ L^(-1/2) grows faster than
     every power; c > 1 grows faster; c < 1, c = 0 (no identity path) and an undetermined Theta(1) constant (a weight

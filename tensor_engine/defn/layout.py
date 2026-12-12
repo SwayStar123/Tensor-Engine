@@ -234,3 +234,40 @@ def _move(op, defn):
         else:
             return None
     return tuple(layout)
+
+
+def propagate(op, out, layout):
+    """Carry feature placement through an unrecorded layout, not its concrete extents."""
+    from ..graph import Dim
+    from ..index_maps import position_map
+    from ..lipschitz import layout_of
+    from . import movement, structure
+
+    match out:
+        case term.Co(fn="mul", args=(product, term.Fac())) if (mat := structure.matrix(product)):
+            # A patch contraction substitutes channels, a plain matrix substitutes trailing features.
+            before, after = op.inputs[0].dims, op.output.dims
+            if len(before) != len(after) or any(layout.count(d) != 1 for d in before):
+                return None
+            if layout[len(layout) - len(before):] != before and not movement.window(mat.args[0]):
+                return None
+            swap = dict(zip(before, after))
+            return tuple(swap.get(d, d) if isinstance(d, Dim) else d for d in layout)
+        case term.Move(ix=term.Radix(axes=(), outs=()), args=(term.Input() as x,)) if out.labels != x.labels:
+            if len(layout) != len(x.labels):
+                return None
+            return tuple(layout[x.labels.index(l)] for l in out.labels)
+    if movement.physical(op, out) and not movement.window(out) and not movement.pooling(out):
+        # A fixed resize or offset preserves axis roles. A runtime pad can change their growth.
+        for t in term.walk(out):
+            if isinstance(t, term.Move) and isinstance(t.ix, term.Aff):
+                if not all(isinstance(n, int) for n in (t.ix.lo, t.ix.hi)):
+                    return None
+        return layout
+    if movement.view(op, out) and any(isinstance(t, term.Move) and isinstance(t.ix, term.Gat)
+                                      and isinstance(t.ix.ids, slice) and t.ix.ids.step not in (None, 1)
+                                      for t in term.walk(out)):
+        return None
+    positions = position_map(op)
+    return layout if (positions.gathers or positions.keeps) and all(
+        layout_of(x) == layout for x in op.inputs[1:]) else None

@@ -1,7 +1,7 @@
 """Fixed sliding-window gathers over physical position axes."""
 from __future__ import annotations
 
-from ..objectives import CROSS_ENTROPY
+from ..defn.probe import width_probe
 from ..defn import movement, term
 from .. import rulelang
 from ..errors import DerivationError, FirstStepRefused, UnlinkedAxes
@@ -120,21 +120,14 @@ class Unfold(Gather, Primitive):
                                                           ("seq", 16), ("batch", 2), ("seeds", 12)))
 
 
-def conformance_graph():
+@width_probe(side=4)
+def conformance_graph(g, h, width):
     from ..exponents import ONE
-    from ..graph import DENSE, Graph
-
-    g = Graph()
-    width = g.dim("width", width=1)
     taps = g.dim("taps")
-    h = g.linear(g.input("x", g.dim("in"), encoding=DENSE), width, "W_in")
-    spatial = g.reshape(h, h.dims, "spatial")
-    spatial.producer.attrs.update(physical_shape=("batch", width, 4, 4), source_batch_axis=0)
-    windows = g.unfold(spatial, (width, taps), "unfold", {
+    windows = g.unfold(h, (width, taps), "unfold", {
         "kind": "spatial", "kernel_size": (2, 2), "dilation": (1, 1),
         "padding": (0, 0), "stride": (1, 1), "split_taps": True})
     tokens = g.reshape(windows, windows.dims, "tokens", order=(0, 3, 1, 2))
     tokens.layout = ("batch", ONE, width, taps)
     averaged = g.position_reduce(tokens, "mean", keepdim=True)
-    g.loss(g.linear(averaged, g.dim("out"), "W_out"), CROSS_ENTROPY)
-    return g
+    yield averaged, "W_out"

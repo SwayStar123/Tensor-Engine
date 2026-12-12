@@ -4207,6 +4207,7 @@ tensor_engine/defn/movement.py
 tensor_engine/defn/normalise.py
 tensor_engine/defn/pointwise.py
 tensor_engine/defn/population.py
+tensor_engine/defn/probe.py
 tensor_engine/defn/program.py
 tensor_engine/defn/queries.py
 tensor_engine/defn/reads.py

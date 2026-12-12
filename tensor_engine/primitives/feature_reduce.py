@@ -9,9 +9,9 @@ from .. import provenance
 from ..assumptions import TRAINED_GAIN_READING, Stated
 from ..errors import FirstStepRefused, UnlinkedAxes
 from ..exponents import ONE
-from ..graph import DENSE, Dim, Graph, Tensor, as_dims, total_size
+from ..graph import Dim, Graph, Tensor, as_dims, total_size
 from ..defn import rules as exponents, term
-from ..objectives import CROSS_ENTROPY
+from ..defn.probe import width_probe
 from ..rulelang import Var
 from .base import (NONNEGATIVE, POSITIVE, Accumulation, Dependence, Primitive,
                    derived_factor, feature_sum_axis, NONPOSITIVE)
@@ -214,14 +214,9 @@ def per_count(op, scale: float, count: int) -> float:
 REDUCED_SIZES = 0.3
 
 
-def conformance_graph():
-    g = Graph()
-    width = g.dim("width", width=1)
+@width_probe()
+def conformance_graph(g, h, width):
     one = g.dim("one", base_size=1)
-    h = g.linear(g.input("x", g.dim("in"), encoding=DENSE), width, "W_in")
-    mean = g.feature_reduce(h, width, one, "mean", "mean", (2,), True)
-    total = g.feature_reduce(h, width, one, "sum", "sum", (2,), True)
-    out = g.dim("out")
-    g.loss(g.linear(mean, out, "W_mean"), CROSS_ENTROPY)
-    g.loss(g.linear(total, out, "W_sum"), CROSS_ENTROPY)
-    return g
+    mean, total = (g.feature_reduce(h, width, one, how, how, (2,), True) for how in ("mean", "sum"))
+    yield mean, "W_mean"
+    yield total, "W_sum"

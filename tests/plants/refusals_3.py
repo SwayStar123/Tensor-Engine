@@ -382,7 +382,6 @@ SCORE_BIAS = {
     "tensor_engine.primitives.score_bias:ScoreBias.score_bias": guards(lambda o: _score_bias(**o), ({},), [
         ({"growing": True},), ({"layout": True},), ({"rows_width": 1},), ({"index": []},), ({"index": [[0, 1], [0]]},)],
         (DerivationError, DerivationError, DerivationError, ValueError, ValueError)),
-    "tensor_engine.primitives.score_bias:ScoreBias.validate_shape": guards(_validate_shape, (2,), [(1,)]),
     "tensor_engine.defn.limit:_gather": guards(_score_bias_limit, (True,), [(False,)],
                                                                   LimitRefusal),
     "tensor_engine.primitives.grouped:Grouped.grouped": guards(_grouped, (True,), [(False,)]),

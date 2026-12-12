@@ -1,13 +1,13 @@
 """Fixed padding and nearest-neighbour resizing of physical spatial axes, and cyclic rolls of physical axes."""
 from __future__ import annotations
 
-from ..objectives import CROSS_ENTROPY
+from ..defn.probe import width_probe
 from ..defn import movement, term
 from ..defn.layout import source_layout
 from .. import lineage, rulelang
 from ..errors import FirstStepRefused, UnsupportedMeasurementError
 from ..exponents import ONE
-from ..graph import DENSE, Dim, count_value
+from ..graph import Dim, count_value
 from ..physical_layout import factors
 from ..rulelang import DX, G, ONE_, Cat, Flag, If, Input, NOTHING
 from ..index_maps import IndexMap, Map, lead_axes, position_wise, unknown
@@ -95,13 +95,6 @@ class SpatialTransform(Gather, Primitive):
         return IndexMap((Map("permute" if rolled & set(positions) else "identity",
                              "permute" if rolled & set(keys) else "identity"),), None)
 
-    def layout_map(self, op, layout):
-        # a constant resize, or a pad or crop by fixed amounts, shifts an extent by a constant factor or offset: the
-        # axes (and which grow with the input) stay; runtime amounts (`count_value`) leave the extent unknown
-        transform = op.attrs["transform"]
-        fixed = transform[0] != "pad" or all(isinstance(amount, int) for amount in transform[1])
-        return layout if fixed else None
-
     rule_set = rulelang.RuleSet("spatial_transform", forward=Cat(Input(0), If(Flag("inserts_constant"), ONE_, NOTHING)),
                                delta=DX, backward=(G,))
 
@@ -185,15 +178,9 @@ class SpatialTransform(Gather, Primitive):
                                                           ("seq", 4), ("batch", 2), ("seeds", 16)))
 
 
-def conformance_graph():
-    from ..graph import Graph
-
-    g = Graph()
-    width = g.dim("width", width=1)
-    h = g.linear(g.input("x", g.dim("in"), encoding=DENSE), width, "W_in")
-    spatial = g.reshape(h, h.dims, "spatial")
-    spatial.producer.attrs.update(physical_shape=("batch", width, 2, 2), source_batch_axis=0)
-    transformed = g.spatial_transform(spatial, "nearest", ("interpolate", (2, 3)),
+@width_probe(side=2)
+def conformance_graph(g, h, width):
+    transformed = g.spatial_transform(h, "nearest", ("interpolate", (2, 3)),
                                       input_shape=("batch", width, 2, 2), input_sizes=(2, 32, 2, 2))
     transformed = g.spatial_transform(transformed, "crop_pad", ("pad", (-1, 1, -1, 2), 0.25),
                                       input_shape=("batch", width, 4, 6), input_sizes=(2, 32, 4, 6))
@@ -203,5 +190,4 @@ def conformance_graph():
     tokens.producer.attrs.update(physical_shape=("batch", 30, width), source_batch_axis=0)
     tokens.layout = ("batch", ONE, width)
     averaged = g.position_reduce(tokens, "mean", keepdim=True)
-    g.loss(g.linear(averaged, g.dim("out"), "W_out"), CROSS_ENTROPY)
-    return g
+    yield averaged, "W_out"
