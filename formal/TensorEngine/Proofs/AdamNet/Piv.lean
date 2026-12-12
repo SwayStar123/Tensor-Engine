@@ -1,0 +1,203 @@
+/- Pivots of an AdamNet's limit program at their own stage, and the collapse of a use whose input repeats an earlier one.
+
+   GenX (any NETSOR⊤+ program): the limit G-var row Z_k = Σ_j L_kj ξ_j + Σ_(t, opposite class) E[ξ_t x̃^k] dir_t
+   (`zG_row`; no coordinate at or after k correlates with x̃^k, `cxU_ge`). If the input of j is γ times the input of
+   i, the Cholesky rows satisfy L_j = γ L_i (the Gram matrix of L² functions, `cholRec_gram_sum`), so Z_j = γ Z_i
+   (`zG_prop`).
+   AdamNet (`Net.piv`): the pivot of slot u at stage u; the limit input of a slot at a later stage is the net's input
+   on that stage's row (`inpM_stage`); a use of a frozen row expression repeats at every step (`pRow_repeat`). -/
+import TensorEngine.Proofs.AdamNet.Consistent
+import TensorEngine.Proofs.AdamNet.SupportGram
+import TensorEngine.Proofs.Programs.Degenerate.Kernel
+
+open MeasureTheory Finset
+
+noncomputable section
+
+namespace TensorEngine.Programs.GenX
+
+open Limits (PseudoLipschitz)
+
+variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ)
+  {φ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ} (ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ)
+
+/-- **No coordinate at or after k correlates with the input of k.** -/
+lemma cxU_ge (hφ : JointPL φ) {K u k t : ℕ} (hk : k < u) (hkt : k ≤ t) (ht : t < u) :
+    cxU mat tr σ φ ψ K u k t = 0 := by
+  unfold cxU
+  simp only [eg, ht, ↓reduceDIte]
+  obtain ⟨L, p, hpl⟩ := (locPL_inp_zGM mat tr σ φ hφ (thetaStarG mat tr σ φ ψ K u) k).pl_at
+  refine integral_coord_mul_eq_zero (⟨t, ht⟩ : Fin u) hpl fun ξ x => ?_
+  unfold inpM
+  split_ifs with h
+  · congr 3
+    funext c
+    exact stG_update_lt mat tr σ φ _ ξ ⟨t, ht⟩ x (Fin.castLE h c) (show ((Fin.castLE h c : Fin u) : ℕ) < t from lt_of_lt_of_le c.isLt hkt) 0
+  · rfl
+
+/-- **The limit G-var row**: Z_k = Σ_j L_kj ξ_j + Σ_(t, opposite class) E[ξ_t x̃^k] dir_t. -/
+lemma zG_row (hφ : JointPL φ) {K u k : ℕ} (hu : u ≤ K) (hk : k < u) (ξ : Fin u → ℝ) :
+    zG mat tr σ φ u (thetaStarG mat tr σ φ ψ K u) ξ ⟨k, hk⟩
+      = ∑ j : Fin u, cholRec (cls mat tr) (gramG mat tr σ φ u (thetaStarG mat tr σ φ ψ K u)) k j * ξ j
+        + ∑ t : Fin u, if cls mat tr t = oppClass mat tr k then
+            cxU mat tr σ φ ψ K u k t * sg (stG mat tr σ φ u (thetaStarG mat tr σ φ ψ K u) ξ) 1 t else 0 := by
+  set θ := thetaStarG mat tr σ φ ψ K u with hθ
+  have hpg : ∀ s ≤ k, pg θ 0 k s = cholRec (cls mat tr) (gramG mat tr σ φ u θ) k s := fun s hs =>
+    pg_star_chol mat tr σ ψ hφ hk hs
+  rw [zG_decomp mat tr σ φ ψ hφ hu hk ξ]
+  congr 1
+  · rw [sum_fin_lt hk.le (fun s => if cls mat tr s = cls mat tr k then pg θ 0 k s * eg ξ s else 0), hpg k le_rfl]
+    have hdiag : cholRec (cls mat tr) (gramG mat tr σ φ u θ) k k * eg ξ k
+        = ∑ j : Fin u, if (j : ℕ) = k then cholRec (cls mat tr) (gramG mat tr σ φ u θ) k j * ξ j else 0 := by
+      rw [sum_eq_single ⟨k, hk⟩ (fun j _ hj => ite_eq_right fun h => hj (Fin.ext h)) (by simp)]
+      simp [eg, hk]
+    rw [hdiag, ← sum_add_distrib]
+    refine sum_congr rfl fun j _ => ?_
+    rcases lt_trichotomy (j : ℕ) k with h | h | h
+    · simp only [h, ↓reduceIte, h.ne, add_zero, eg, j.isLt, ↓reduceDIte, Fin.eta]
+      split_ifs with hcl
+      · rw [hpg j h.le]
+      · rw [show cholRec (cls mat tr) (gramG mat tr σ φ u θ) k j = 0 from cholRec_lt_ne _ _ h hcl, zero_mul]
+    · simp only [h, lt_irrefl, ↓reduceIte, zero_add]
+    · simp only [not_lt.2 h.le, h.ne', ↓reduceIte, add_zero,
+        show cholRec (cls mat tr) (gramG mat tr σ φ u θ) k j = 0 from cholRec_gt _ _ h, zero_mul]
+  · rw [sum_fin_lt hk.le (fun t => if cls mat tr t = oppClass mat tr k then
+      cxU mat tr σ φ ψ K u k t * sg (stG mat tr σ φ u θ ξ) 1 t else 0)]
+    refine sum_congr rfl fun j _ => ?_
+    by_cases hj : (j : ℕ) < k
+    · simp only [hj, ↓reduceIte]
+    · simp only [hj, ↓reduceIte, cxU_ge mat tr σ ψ hφ hk (not_lt.1 hj) j.isLt, zero_mul, ite_self]
+
+/-- **A use whose input is γ times the input of another use of its class has γ times its G-var.** -/
+theorem zG_prop (hφ : JointPL φ) {K u i j : ℕ} (hu : u ≤ K) (hi : i < u) (hj : j < u)
+    (hcl : cls mat tr i = cls mat tr j) (γ : ℝ)
+    (hinp : ∀ ξ : Fin u → ℝ, inpM σ φ (thetaStarG mat tr σ φ ψ K u) u j (zG mat tr σ φ u (thetaStarG mat tr σ φ ψ K u) ξ)
+      = γ * inpM σ φ (thetaStarG mat tr σ φ ψ K u) u i (zG mat tr σ φ u (thetaStarG mat tr σ φ ψ K u) ξ))
+    (ξ : Fin u → ℝ) :
+    zG mat tr σ φ u (thetaStarG mat tr σ φ ψ K u) ξ ⟨j, hj⟩
+      = γ * zG mat tr σ φ u (thetaStarG mat tr σ φ ψ K u) ξ ⟨i, hi⟩ := by
+  set θ := thetaStarG mat tr σ φ ψ K u with hθ
+  set Γ := gramG mat tr σ φ u θ with hΓ
+  have hXpl : ∀ a, Plx fun ξ => inpM σ φ θ u a (zG mat tr σ φ u θ ξ) := fun a => by
+    obtain ⟨L, p, h⟩ := (locPL_inp_zGM mat tr σ φ hφ θ a).pl_at
+    exact LocPL.of_pl h
+  let X : ℕ → plSub u := fun a => ⟨fun ξ => inpM σ φ θ u a (zG mat tr σ φ u θ ξ), hXpl a⟩
+  have hgram : gramB (l2Form u) X = Γ := rfl
+  have hsymm : ∀ f g, l2Form u f g = l2Form u g f := l2Form_symm u
+  have hpos : ∀ f, 0 ≤ l2Form u f f := l2Form_self_nonneg u
+  have hG : ∀ b, Γ j b = γ * Γ i b := fun b => by
+    simp only [hΓ, gramG, hinp, mul_assoc]
+    exact integral_const_mul _ _
+  have hs := fun a b (ha : a < u) (hb : b < u) => cholRec_gram_sum (cls mat tr) (l2Form u) X hsymm hpos ha hb
+  rw [hgram] at hs
+  have hjj := hs j i hj hi
+  have hjj' := hs j j hj hj
+  have hii := hs i i hi hi
+  rw [if_pos hcl.symm] at hjj
+  rw [if_pos rfl] at hjj' hii
+  have hsy : Γ i j = Γ j i := hsymm (X i) (X j)
+  have hsq : ∑ t : Fin u, (cholRec (cls mat tr) Γ j t - γ * cholRec (cls mat tr) Γ i t) ^ 2 = 0 := by
+    have : ∑ t : Fin u, (cholRec (cls mat tr) Γ j t - γ * cholRec (cls mat tr) Γ i t) ^ 2
+        = ∑ t : Fin u, cholRec (cls mat tr) Γ j t * cholRec (cls mat tr) Γ j t
+          - 2 * γ * ∑ t : Fin u, cholRec (cls mat tr) Γ j t * cholRec (cls mat tr) Γ i t
+          + γ ^ 2 * ∑ t : Fin u, cholRec (cls mat tr) Γ i t * cholRec (cls mat tr) Γ i t := by
+      simp only [mul_sum, ← sum_sub_distrib, ← sum_add_distrib]
+      exact sum_congr rfl fun t _ => by ring
+    rw [this, hjj, hjj', hii, hG j, hsy, hG i]
+    ring
+  have hL : ∀ t : Fin u, cholRec (cls mat tr) Γ j t = γ * cholRec (cls mat tr) Γ i t := fun t => by
+    have := (sum_eq_zero_iff_of_nonneg fun t _ => sq_nonneg _).1 hsq t (mem_univ _)
+    linarith [pow_eq_zero_iff (two_ne_zero) |>.1 this]
+  rw [zG_row mat tr σ ψ hφ hu hj, zG_row mat tr σ ψ hφ hu hi, mul_add, mul_sum, mul_sum]
+  congr 1
+  · refine sum_congr rfl fun t _ => ?_
+    rw [hL t]
+    ring
+  · refine sum_congr rfl fun t _ => ?_
+    rw [oppClass_congr mat tr hcl.symm]
+    split_ifs with hc
+    · have : cxU mat tr σ φ ψ K u j t = γ * cxU mat tr σ φ ψ K u i t := by
+        unfold cxU
+        rw [← integral_const_mul]
+        refine integral_congr_ae (Filter.Eventually.of_forall fun ξ => ?_)
+        exact (congrArg (fun y => eg ξ t * y) (hinp ξ)).trans (by ring)
+      rw [this]
+      ring
+    · simp
+
+lemma eg_castLE {k K : ℕ} (h : k ≤ K) (w : Fin K → ℝ) {i : ℕ} (hi : i < k) :
+    eg (fun c : Fin k => w (Fin.castLE h c)) i = eg w i := by
+  simp only [eg, hi, lt_of_lt_of_le hi h, ↓reduceDIte]
+  rfl
+
+end TensorEngine.Programs.GenX
+
+namespace TensorEngine.Programs.AdamNet
+
+open GenX
+
+variable {Tag Mat Vec : Type} [Fintype Tag] [Fintype Vec] [Fintype Mat] (net : Net Tag Mat Vec) (T : ℕ)
+
+namespace Net
+
+/-- The limit parameters of the ideal program of the constructed outer functions at stage u. -/
+abbrev pTh (u : ℕ) : GenX.ParG u :=
+  GenX.thetaStarG (net.pMat T) net.pTr (fun _ => 1) (net.idealPhi (net.Ostar T)) (net.idealPsi (net.Ostar T))
+    (net.K T) u
+
+/-- The limit G-var row at stage u, by index. -/
+abbrev pRow (u : ℕ) (ξ : Fin u → ℝ) : ℕ → ℝ :=
+  eg (GenX.zG (net.pMat T) net.pTr (fun _ => 1) (net.idealPhi (net.Ostar T)) u (net.pTh T u) ξ)
+
+/-- The stored limit moments at stage u, by index. -/
+abbrev pMom (u : ℕ) : ℕ → ℝ := eg fun b : Fin u => GenX.pg (net.pTh T u) 4 b b
+
+/-- **The limit pivot of slot u at its own stage**: the Cholesky pivot of its limit input within its class (matrix and
+    orientation) among the inputs of the earlier slots, nonzero iff the input is not in their L² span. -/
+def piv (u : ℕ) : Prop :=
+  cholRec (cls (net.pMat T) net.pTr)
+    (GenX.gramG (net.pMat T) net.pTr (fun _ => 1) (net.idealPhi (net.Ostar T)) u (net.pTh T u)) u u ≠ 0
+
+variable {net T}
+
+/-- The limit input of a slot at a later stage is the net's input on the stage's row. -/
+lemma inpM_stage (hwf : net.WF) {u s : ℕ} (hs : s ≤ u) (ξ : Fin u → ℝ) :
+    GenX.inpM (fun _ => 1) (net.idealPhi (net.Ostar T)) (net.pTh T u) u s
+        (GenX.zG (net.pMat T) net.pTr (fun _ => 1) (net.idealPhi (net.Ostar T)) u (net.pTh T u) ξ)
+      = net.phiR (net.pRow T u ξ) (net.idealZ (net.Ostar T) (net.pRow T u ξ) (net.pMom T u)) s := by
+  unfold GenX.inpM
+  rw [dif_pos hs, one_mul]
+  refine phiR_congr hwf (fun i hi => eg_castLE hs _ hi) fun i hi => idealZ_congr i (fun i' hi' => ?_) fun i' hi' => ?_
+  · exact eg_castLE hs _ (hi'.trans hi)
+  · have hi'' : i' < s := lt_of_le_of_lt hi' hi
+    simp only [eg, hi'', hi''.trans_le hs, ↓reduceDIte]
+
+/-- The pivot of an earlier slot at a later stage is its pivot at its own stage. -/
+lemma stage_piv (hφ : JointPL (net.idealPhi (net.Ostar T))) {s u : ℕ} (hsu : s < u) :
+    cholRec (cls (net.pMat T) net.pTr)
+        (GenX.gramG (net.pMat T) net.pTr (fun _ => 1) (net.idealPhi (net.Ostar T)) u (net.pTh T u)) s s
+      = cholRec (cls (net.pMat T) net.pTr)
+        (GenX.gramG (net.pMat T) net.pTr (fun _ => 1) (net.idealPhi (net.Ostar T)) s (net.pTh T s)) s s :=
+  cholRec_congr _ s (fun _ _ ha hb => gramGM_stage _ _ _ hφ hsu.le ha hb) s
+
+/-- **A use of a frozen row expression repeats at every step**: the use of a at step t of an expression that is the
+    same at steps t and 0 has the limit G-var of its step-0 use (zero pivot, same input). -/
+lemma pRow_repeat (hwf : net.WF) (hφ : JointPL (net.idealPhi (net.Ostar T))) {a : Tag} {k : Mat} {e : RE Tag Vec}
+    (ha : net.ins a = .fwd k e) {t u : ℕ} (hfr : ∀ u z, net.reR u z t e = net.reR u z 0 e)
+    (hu : net.slot a t < u) (huK : u ≤ net.K T) (ξ : Fin u → ℝ) :
+    net.pRow T u ξ (net.slot a t) = net.pRow T u ξ (net.slot a 0) := by
+  rcases Nat.eq_zero_or_pos t with rfl | ht
+  · rfl
+  have hi : net.slot a 0 < u := lt_of_le_of_lt (by unfold slot; omega) hu
+  have hcl : cls (net.pMat T) net.pTr (net.slot a 0) = cls (net.pMat T) net.pTr (net.slot a t) :=
+    (cls_eq_iff _ _).2 ⟨by rw [pMat_fwd T ha, pMat_fwd T ha], by rw [pTr_fwd ha, pTr_fwd ha]⟩
+  have hz := zG_prop (net.pMat T) net.pTr (fun _ => 1) (net.idealPsi (net.Ostar T)) hφ huK hi hu hcl 1 (fun ξ => by
+    rw [inpM_stage hwf hu.le, inpM_stage hwf hi.le, one_mul]
+    simp only [phiR, lab_slot, ha]
+    exact hfr _ _) ξ
+  simp only [eg, hu, hi, ↓reduceDIte]
+  rw [hz, one_mul]
+
+end Net
+
+end TensorEngine.Programs.AdamNet

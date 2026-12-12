@@ -77,13 +77,20 @@ lemma reW_bY (p : Fin S) (i : Fin n) : ℛ (.row (.bY p)) i = n * bY c.dl nw tk 
   show _ = n * (c.dl p (nF nw tk p) / n * w rdV i)
   field_simp
 
-lemma reW_bA (p : Fin S) (j : Fin n) : ℛ (.row (.bA p)) j = n * bA c.dl nw tk p j := by
-  rw [AdamNet.Net.reW_row_bwd W w net_wf (a := .bA p) (k := 3) (e := .row (.bY p)) rfl, bA_apply,
-    funext (reW_bY W w p)]
-  have := linearT_smul (1 / Real.sqrt n) (n : ℝ) (W 3) (bY c.dl nw tk p) j
-  simp only [linearT_apply] at this ⊢
-  rw [this]
+lemma reW_bO : ℛ (.row .bO) = linearT (1 / Real.sqrt n) (W 3) (w rdV) := by
+  rw [AdamNet.Net.reW_row_bwd W w net_wf (a := .bO) (k := 3) (e := .vpar rdV) rfl]
   rfl
+
+lemma reW_bA (p : Fin S) (j : Fin n) : ℛ (.row (.bA p)) j = n * bA c.dl nw tk p j := by
+  rw [AdamNet.Net.reW_row_row W w net_wf (a := .bA p)
+    (e := .scl (fun u : Fin 1 → ℝ => c.dl p (u 0)) (fun _ => .f p) (.row .bO)) rfl]
+  show c.dl p (ℳ (.f p)) * ℛ (.row .bO) j = _
+  rw [momW_f, reW_bO]
+  have hn : (n : ℝ) ≠ 0 := Nat.cast_ne_zero.2 (Fin.pos j).ne'
+  have h := linearT_smul (1 / Real.sqrt n) (c.dl p (nF nw tk p) / n) (W 3) (w rdV) j
+  show _ = n * linearT (1 / Real.sqrt n) (W 3) (fun i => c.dl p (nF nw tk p) / n * w rdV i) j
+  rw [h]
+  field_simp
 
 lemma momW_dp (p q : Fin S) : ℳ (.dp p q) = bPm c.dl nw tk p q := by
   rw [AdamNet.Net.momW_mom W w net_wf (a := .dp p q) (e := .row (.bA p)) (e' := .row (.v q)) rfl, bPm_apply,

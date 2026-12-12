@@ -3,7 +3,7 @@
 
    Matrices: W_Q, W_K, W_V, W_O = 0, 1, 2, 3. Vector parameters: the embedding columns u_c (zero gradient: frozen) and
    the readout v. Tags: forward q, k, v (matrix uses on H_p), s (score moment ⟨Q_p, K_q⟩_n), A (attention output), Y
-   (W_O use), f (output moment ⟨v, Y_p⟩_n); backward bY, bA (W_Oᵀ use), dp (attendBackP moment), bV, bQ, bK. The
+   (W_O use), f (output moment ⟨v, Y_p⟩_n); backward bY, bO (the W_Oᵀ use on the readout v, once per step), bA (ℓ_p'(f_p) bO), dp (attendBackP moment), bV, bQ, bK. The
    backward rows are n times the executed backward maps (`AttnNet.bY` ...), so every row is Θ(1). -/
 import TensorEngine.Proofs.AdamNet.Defs
 import TensorEngine.Proofs.AttentionLimit.Classes
@@ -42,6 +42,7 @@ inductive Tg (S : ℕ) : Type
   | Y (p : Fin S)
   | f (p : Fin S)
   | bY (p : Fin S)
+  | bO
   | bA (p : Fin S)
   | dp (p q : Fin S)
   | bV (p : Fin S)
@@ -60,7 +61,7 @@ def rk : Tg S → ℕ
   | A _ => 2
   | Y _ => 3
   | f _ => 4
-  | bY _ => 5
+  | bY _ | bO => 5
   | bA _ => 6
   | dp _ _ | bV _ => 7
   | bQ _ | bK _ => 8
@@ -106,7 +107,8 @@ def ins : Tg S → Ins (Tg S) Mt (Vc d)
   | .Y p => .fwd 3 (.row (.A p))
   | .f p => .mom (.vpar rdV) (.row (.Y p))
   | .bY p => .row (.scl (fun u : Fin 1 → ℝ => c.dl p (u 0)) (fun _ => .f p) (.vpar rdV))
-  | .bA p => .bwd 3 (.row (.bY p))
+  | .bO => .bwd 3 (.vpar rdV)
+  | .bA p => .row (.scl (fun u : Fin 1 → ℝ => c.dl p (u 0)) (fun _ => .f p) (.row .bO))
   | .dp p q => .mom (.row (.bA p)) (.row (.v q))
   | .bV q => .row (.sum fun p => wP p q (.row (.bA p)))
   | .bQ p => .row (.sum fun k => wB p k (.row (.k k)))
