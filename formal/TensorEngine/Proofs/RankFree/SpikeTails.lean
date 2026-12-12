@@ -241,7 +241,8 @@ lemma gaussian_max_power {δ : ℝ} (hδ : 0 < δ) :
       exact gaussianAbsTail_up (Real.rpow_nonneg (Nat.cast_nonneg n) _)
     _ = _ := by simp [nsmul_eq_mul]
 
-private lemma stdPi_normalized_mean {n : ℕ} (hn : 0 < n) :
+/-- The empirical mean of iid standard Gaussians, scaled by sqrt(n), is standard Gaussian. -/
+lemma stdPi_normalized_mean {n : ℕ} (hn : 0 < n) :
     MeasurePreserving (fun z : Row n => √(n : ℝ) * avg z) (stdPi n) (gaussianReal 0 1) := by
   have hn' : 0 < (n : ℝ) := Nat.cast_pos.mpr hn
   let f (z : Row n) := ∑ i, z i * (√(n : ℝ))⁻¹
