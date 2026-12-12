@@ -47,7 +47,7 @@ lemma query_error {x y : Queries A k → ℝ}
 variable {B : ℝ} {d : ℕ → ℝ} {Z : Predictor k} {R X : ℕ → ℝ → ℝ}
 
 lemma JointTests.pair (h : JointTests A β d B k Z) (hβ : 0 ≤ β)
-    (hI : BorelTailInvariant A (.power β) (WeightedTest d B) R X k)
+    (hI : LocalControl A (.power β) (WeightedTest d B) R X k)
     {f : (Fin k → ℝ) → ℝ} (hf : Measurable f) (hg : WeightedTest d B k f)
     {o : A.O} (ha : A.Adm o f) :
     ScaledPair (jointFilter A β k) Prod.snd

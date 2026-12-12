@@ -36,7 +36,7 @@ lemma prefix_restriction (A : Design mat tr σ φ θ) (hj : j ≤ T) (z : A.ι)
 /-- An exact zero-pivot relation on the stopped arrays is a population identity:
 the bounded discrepancy indicator reads just the input window. -/
 private lemma prior_residual_ae (hφ : ∀ a, Measurable (φ a))
-    (hI : BorelTailInvariant A H G R X T) (hn : ¬Cheap A H (fun _ => 1))
+    (hI : LocalControl A H G R X T) (hn : ¬Cheap A H (fun _ => 1))
     (hj : j < T) (hq : qStar mat tr σ φ (limLaw mat tr σ φ θ j) = 0) :
     resStar mat tr σ φ (limLaw mat tr σ φ θ j) =ᵐ[limLaw mat tr σ φ θ j] 0 := by
   let μ := limLaw mat tr σ φ θ j
@@ -107,8 +107,8 @@ private lemma prior_residual_ae (hφ : ∀ a, Measurable (φ a))
 
 /-- All input second moments follow from the final stopped certificate. Nonzero pivots
 are genuine integrals; zero pivots are exact by the preceding indicator test. -/
-lemma BorelTailInvariant.prior_inputs (hφ : ∀ a, Measurable (φ a))
-    (hI : BorelTailInvariant A H G R X T) (hn : ¬Cheap A H (fun _ => 1)) (hT : φ T = 0)
+lemma LocalControl.prior_inputs (hφ : ∀ a, Measurable (φ a))
+    (hI : LocalControl A H G R X T) (hn : ¬Cheap A H (fun _ => 1)) (hT : φ T = 0)
     (hj : j ≤ T) (a : ℕ) :
     MemLp (inp σ φ j a) 2 (limLaw mat tr σ φ θ j) := by
   have lift {b l : ℕ} (h : b ≤ l)

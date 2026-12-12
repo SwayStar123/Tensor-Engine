@@ -55,7 +55,7 @@ private lemma scaled_parameters {E : Type} [NormedAddCommGroup E] [NormedSpace �
 set_option maxHeartbeats 550000 in
 /-- A fixed local basis and a moving right-hand side; no hypothesis on pivots at other ratios. -/
 lemma JointTests.parameters (h : JointTests A β d B k Z) (hβ : 0 ≤ β) (hφ : ∀ a, Measurable (φ a))
-    (hI : BorelTailInvariant A (.power β) (WeightedTest d B) R X k)
+    (hI : LocalControl A (.power β) (WeightedTest d B) R X k)
     (hB : StageBudget A (.power β) (WeightedTest d B) R X k)
     (hq : 0 < qStar mat tr σ φ (limLaw mat tr σ φ θ k)) :
     let ν := limLaw mat tr σ φ θ k

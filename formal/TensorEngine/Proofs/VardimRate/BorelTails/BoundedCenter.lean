@@ -17,13 +17,13 @@ variable {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {σ : ℕ → ℝ}
     {φ : (k : ℕ) → (Fin k → ℝ) → ℝ} {θ : ℕ → ℝ} {A : Design mat tr σ φ θ}
     {H : TailScale} {k : ℕ} {G : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop} {R X : ℕ → ℝ → ℝ}
 
-lemma BorelTailInvariant.bounded_test (hI : BorelTailInvariant A H G R X k)
+lemma LocalControl.bounded_test (hI : LocalControl A H G R X k)
     {f : (Fin k → ℝ) → ℝ} (hf : Measurable f) (hb : ∃ L, ∀ u, |f u| ≤ L)
     {o : A.O} (ha : A.Adm o f) {δ : ℝ} (hδ : 0 < δ) :
     Typical A H k fun z e => e ∉ devEvent A k z o f δ := by
   unfold Typical
   simp only [not_not, Set.ofPred_mem_eq]
-  exact hI.bounded _ hf hb o ha δ hδ
+  exact hI.tests.bounded _ hf hb o ha δ hδ
 
 lemma bounded_smoothing (hφ : ∀ a, Measurable (φ a))
     {f : (Fin (k+1) → ℝ) → ℝ} (hf : Measurable f) {L : ℝ} (hb : ∀ u, |f u| ≤ L) :
@@ -50,7 +50,7 @@ private lemma average_compare {n r : ℕ} (hr : 0 < r) (hrn : r ≤ n)
   linarith [(abs_lt.1 hg).2,abs_sub_le (winAvg r K) (winAvg r F) a]
 
 /-- At the active window, compare to the unprojected centre, leaving the trace bias to the tail bound. -/
-lemma bounded_center (hφ : ∀ a, Measurable (φ a)) (hI : BorelTailInvariant A H G R X k)
+lemma bounded_center (hφ : ∀ a, Measurable (φ a)) (hI : LocalControl A H G R X k)
     (hB : StageBudget A H G R X k)
     (hq : 0 < qStar mat tr σ φ (limLaw mat tr σ φ θ k))
     {f : (Fin (k+1) → ℝ) → ℝ} (hf : Measurable f) {L η : ℝ} (hL : 0 < L)

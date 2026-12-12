@@ -68,18 +68,18 @@ lemma exists_good (hp : Typical A H k P) (h : ¬ Cheap A H (fun _ => 1)) :
 end Typical
 
 variable {G : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop} {R X : ℕ → ℝ → ℝ}
-    (hI : BorelTailInvariant A H G R X k)
+    (hI : LocalControl A H G R X k)
 include hI
 
-lemma BorelTailInvariant.test {f : (Fin k → ℝ) → ℝ} (hf : Measurable f) (hg : G k f)
+lemma LocalControl.test {f : (Fin k → ℝ) → ℝ} (hf : Measurable f) (hg : G k f)
     {o : A.O} (ha : A.Adm o f) {δ : ℝ} (hδ : 0 < δ) :
     Typical A H k fun z e => e ∉ devEvent A k z o f δ := by
   unfold Typical
   simp only [not_not, Set.ofPred_mem_eq]
-  exact hI.growth _ hf hg o ha δ hδ
+  exact hI.tests.growth _ hf hg o ha δ hδ
 
 /-- Tracking a nonnegative test and its bounded truncation rules out a spurious zero Bochner mean. -/
-lemma BorelTailInvariant.integrable (hφ : ∀ a, Measurable (φ a)) {f : (Fin k → ℝ) → ℝ} (hf : Measurable f) (hg : G k f)
+lemma LocalControl.integrable (hφ : ∀ a, Measurable (φ a)) {f : (Fin k → ℝ) → ℝ} (hf : Measurable f) (hg : G k f)
     {o : A.O} (ha : A.Adm o f) (hn : ∀ u, 0 ≤ f u) (h : ¬ Cheap A H (fun _ => 1)) :
     Integrable f (limLaw mat tr σ φ θ k) := by
   let μ := limLaw mat tr σ φ θ k
@@ -107,7 +107,7 @@ lemma BorelTailInvariant.integrable (hφ : ∀ a, Measurable (φ a)) {f : (Fin k
   have ht : Typical A H k fun z e => e ∉ devEvent A k z o g δ := by
     unfold Typical
     simp only [not_not, Set.ofPred_mem_eq]
-    exact hI.bounded _ hm ⟨1,hb⟩ o had δ hδ
+    exact hI.tests.bounded _ hm ⟨1,hb⟩ o had δ hδ
   obtain ⟨z,e,h₁,h₂⟩ := ((hI.test hf hg ha hδ).and ht).exists_good h
   have hl := (abs_lt.1 (lt_of_not_mem_devEvent h₁)).2
   rw [integral_undef hfi] at hl

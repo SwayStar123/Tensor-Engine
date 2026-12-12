@@ -14,8 +14,8 @@ variable {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {σ : ℕ → ℝ}
     {H : TailScale} {k : ℕ} {G : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop} {R X : ℕ → ℝ → ℝ}
 
 /-- Simultaneous fixed-tolerance control of the two regressions and normalized innovation. -/
-lemma BorelTailInvariant.parameters (hφ : ∀ a, Measurable (φ a))
-    (hI : BorelTailInvariant A H G R X k)
+lemma LocalControl.parameters (hφ : ∀ a, Measurable (φ a))
+    (hI : LocalControl A H G R X k)
     (hΓ : ∀ j ≤ k, ∀ l ≤ k, cls mat tr j = cls mat tr l →
       G k (fun u => inp σ φ k j u * inp σ φ k l u))
     (hΞ : ∀ t < k, cls mat tr t = oppClass mat tr k → ∀ j ≤ k, cls mat tr j = cls mat tr k →

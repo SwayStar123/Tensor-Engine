@@ -1,6 +1,7 @@
 import TensorEngine.Proofs.VardimRate.BorelTails.BoundedCenter
 import TensorEngine.Proofs.VardimRate.BorelTails.BoundedSection
 import TensorEngine.Proofs.VardimRate.BorelTails.ConditionalCost
+import TensorEngine.Proofs.VardimRate.BorelTails.JointSection
 import TensorEngine.Proofs.VardimRate.BorelTails.PositivePrefix
 import TensorEngine.Proofs.VardimRate.BorelTails.Structural
 
@@ -18,7 +19,7 @@ variable {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {σ : ℕ → ℝ}
     (H : TailScale) (G : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop) (R X : ℕ → ℝ → ℝ)
 
 /-- The empty program's output rows are deterministic. -/
-lemma borel_tail_prefix_zero (hbase : SeedEnvelope A X) : BorelTailInvariant A H G R X 0 := by
+lemma borel_tail_prefix_zero (hbase : SeedEnvelope A X) : LocalControl A H G R X 0 := by
   obtain ⟨B, hB, hseed⟩ := hbase
   have hrow (z : A.ι) (E : Fin (A.N z) → Fin 0 → ℝ) (i : Fin (A.N z)) :
       prefixRows A 0 z E i = Fin.elim0 := Subsingleton.elim _ _
@@ -34,7 +35,7 @@ lemma borel_tail_prefix_zero (hbase : SeedEnvelope A X) : BorelTailInvariant A H
     rw [he, measure_empty]
     exact zero_le
   refine ⟨⟨fun _ => Set.univ, fun _ => MeasurableSet.univ, ?_, ?_, B, hB, ?_⟩,
-    fun f _ _ o _ ε hε => ht f o ε hε, fun f _ _ o _ ε hε => ht f o ε hε⟩
+    ⟨fun f _ _ o _ ε hε => ht f o ε hε, fun f _ _ o _ ε hε => ht f o ε hε⟩⟩
   · refine ⟨1, one_pos, 1, one_pos, Filter.Eventually.of_forall fun z => ?_⟩
     simp
   · intro z S hS hnull i
@@ -51,7 +52,7 @@ lemma borel_tail_prefix_zero (hbase : SeedEnvelope A X) : BorelTailInvariant A H
 
 /-- Bounded test step: condition on the old event, use projected Borel concentration and kernel L¹. -/
 lemma borel_tail_bounded_succ (hH : H.Valid) (hφ : ∀ a, Measurable (φ a)) {k : ℕ}
-    (hI : BorelTailInvariant A H G R X k) (hB : StageBudget A H G R X k)
+    (hI : LocalControl A H G R X k) (hB : StageBudget A H G R X k)
     (hint : Integrable (fun u => resStar mat tr σ φ (limLaw mat tr σ φ θ k) u ^ 2)
       (limLaw mat tr σ φ θ k))
     (f : (Fin (k+1) → ℝ) → ℝ) (hf : Measurable f) (hb : ∃ L : ℝ, ∀ u, |f u| ≤ L)
@@ -77,15 +78,7 @@ lemma borel_tail_bounded_succ (hH : H.Valid) (hφ : ∀ a, Measurable (φ a)) {k
     exact he
   by_cases ho : A.oOut k = o
   case neg =>
-    have hsnoc (u v : Fin k → ℝ) (x y : ℝ)
-        (hu : ∀ i : Fin k, A.oOut i = o → u i = v i) :
-        f (Fin.snoc (α := fun _ => ℝ) u x) = f (Fin.snoc (α := fun _ => ℝ) v y) := by
-      refine hadm _ _ fun i hi => ?_
-      cases i using Fin.lastCases with
-      | last => exact (ho hi).elim
-      | cast j =>
-        rw [Fin.snoc_castSucc,Fin.snoc_castSucc]
-        exact hu j hi
+    have hsnoc := hadm.off_snoc ho
     have he (u) (y : ℝ) : F u = f (Fin.snoc (α := fun _ => ℝ) u y) := by
       simp [F, smoothStar_apply, stepRow, hsnoc u u _ y fun _ _ => rfl]
     apply hdet
@@ -212,22 +205,35 @@ lemma borel_tail_remove_clip (hH : H.Valid) {k : ℕ}
     obtain ⟨_,_⟩ := abs_le.1 h₃
     constructor <;> linarith))
 
-/-- The single fixed-reference invariant, assembled once for both scales; scalars are absent in the moment-free case. -/
+/-- The sole prefix induction. Structural stops use the fixed-reference consequence of the
+tracking clause; only the update of test errors depends on the scale. -/
 theorem borel_tail_prefix_all (hH : H.Valid) (hφ : ∀ a, Measurable (φ a)) (D : ℕ)
+    (hbase : SeedEnvelope A X) (hB : ∀ k < D, StageBudget A H G R X k)
+    (T : ℕ → Prop) (hz : T 0)
+    (fixed : ∀ k, T k → FixedTracking A H G k)
+    (step : ∀ k < D, T k → LocalControl A H G R X k → PrefixGood A H R X (k+1) → T (k+1)) :
+    ∀ k ≤ D, BorelTailInvariant A H R X T k := by
+  intro k
+  induction k with
+  | zero => exact fun _ => ⟨(borel_tail_prefix_zero A H G R X hbase).good,hz⟩
+  | succ k ih =>
+    intro hk
+    have hb := hB k (Nat.lt_of_succ_le hk)
+    have hi := ih (Nat.le_of_succ_le hk)
+    have hI : LocalControl A H G R X k := ⟨hi.good,fixed k hi.tests⟩
+    have hp := fun hq => prepare_positive_prefix A H hH G R X hφ hI hb.grammar hb.cross hb.residual hq hb.max_leverage
+    have he := borel_tail_structural_succ A H G R X hH hφ hI hb hp
+    exact ⟨he,step k (Nat.lt_of_succ_le hk) hi.tests hI he⟩
+
+/-- On unrestricted forward profiles the budget can also be logarithmic; only fixed tolerances are needed. -/
+theorem forward_prefix (hH : H.Valid) (hφ : ∀ a, Measurable (φ a)) (D : ℕ)
     (hbase : SeedEnvelope A X) (hB : ∀ k < D, StageBudget A H G R X k) :
-    BorelTailInvariant A H G R X D := by
-  have aux : ∀ k ≤ D, BorelTailInvariant A H G R X k := by
-    intro k
-    induction k with
-    | zero => exact fun _ => borel_tail_prefix_zero A H G R X hbase
-    | succ k ih =>
-      intro hk
-      have hb := hB k (Nat.lt_of_succ_le hk)
-      have hi := ih (Nat.le_of_succ_le hk)
-      have hp := fun hq => prepare_positive_prefix A H hH G R X hφ hi hb.grammar hb.cross hb.residual hq hb.max_leverage
-      have he := borel_tail_structural_succ A H G R X hH hφ hi hb hp
-      have ht := borel_tail_bounded_succ A H G R X hH hφ hi hb hb.residual
-      exact ⟨he, ht, borel_tail_remove_clip A H G R X hH hb he ht⟩
-  exact aux D le_rfl
+    LocalControl A H G R X D := by
+  refine borel_tail_prefix_all A H G R X hH hφ D hbase hB (FixedTracking A H G)
+    (borel_tail_prefix_zero A H G R X hbase).tests (fun _ h => h) ?_ D le_rfl
+  intro k hk _ hI he
+  have hb := hB k hk
+  have ht := borel_tail_bounded_succ A H G R X hH hφ hI hb hb.residual
+  exact ⟨ht,borel_tail_remove_clip A H G R X hH hb he ht⟩
 
 end TensorEngine.Programs.Measurable
