@@ -13,7 +13,7 @@ from ..errors import DerivationError
 from ..exponents import ONE
 from ..graph import Dim, conv_extent, graph_inputs, parameter_axes
 from . import contractions, term
-from .correspondence import agrees
+from .correspondence import agrees, labelled
 
 if TYPE_CHECKING:
     from .rules import Transfer
@@ -31,8 +31,9 @@ def dims(t):
 
 
 def _sources(graph, x):
-    return ({t.source for t in graph_inputs([x])}
-            | {op.param.name for op in graph.upstream_ops([x]) if op.param is not None})
+    from ..primitives.base import random_sources
+    return (random_sources(x) | {("input", t.source) for t in graph_inputs([x])}
+            | {("param", op.param.name) for op in graph.upstream_ops([x]) if op.param is not None})
 
 
 @dataclass(frozen=True, eq=False)
@@ -44,13 +45,15 @@ class Reading:
     transfer: Transfer | None = None
     resource: term.Term | None = None
     original: term.Term | None = None
+    domain: Callable | None = None
 
     @property
     def source(self):
         return self.node if self.original is None else self.original
 
     def bind(self, graph, inputs, name, factor=ONE):
-        for leaf in term.walk(self.node):
+        for leaf in term.walk(self.source):
+            require(labelled(leaf), leaf, "the same computation and labelled axes in the expanded definition")
             if isinstance(leaf, term.Param):
                 require(leaf.differential is None, leaf, "a builder for a weighted parameter differential")
         values = {}
@@ -77,19 +80,23 @@ class Reading:
             if cell.resource is not None:
                 require(cell.resource not in resources, t, "a joint action law for a repeated parameter or draw")
                 resources.add(cell.resource)
-                if isinstance(cell.resource, term.Param) and not isinstance(t, term.Ein) and not (
-                        isinstance(t, term.Co) and isinstance(t.args[0], term.Ein)):
+                product = t.args[0] if isinstance(t, term.Co) and isinstance(t.args[1], term.Fac) else t
+                if isinstance(cell.resource, term.Param) and not isinstance(product, term.Ein):
                     axes = parameter_axes(xs[0].dims, dims(cell.resource), name)
                     features = tuple(l for l in cell.operands[0].node.labels if l.sort == term.FEATURE)
-                    require(tuple(features[i] for i in axes) == cell.resource.labels, t,
+                    labels = cell.operands[0].node.labels
+                    require((not axes or labels[-len(features):] == features)
+                            and tuple(features[i] for i in axes) == cell.resource.labels, t,
                             "the parameter's exact executed axis occurrences")
             label = name if cell is self else f"{name}_{number}"
             number += 1
+            require(not isinstance(cell.resource, term.Param) or label not in graph.params, t,
+                    "a fresh parameter for this instruction")
             y = cell.build(graph, label, factor, *xs)
             from ..primitives import of
             op = y.producer
             definition = of(op).defn(op)
-            require(op.inputs == xs and y.dims == dims(t) and definition is not None and agrees(cell, definition.out, op),
+            require(op.inputs == xs and y.dims == dims(t) and agrees(cell, definition.out, op),
                     t, "the same computation and labelled axes in the expanded definition")
             from .rules import instantiate
             instantiate(op, definition.out, of(op).rule_set, requested=cell)
@@ -233,13 +240,11 @@ def selected(t, parts):
     return build
 
 
-def unroll(t):
-    def build(g, name, factor, q, k, v, *extra):
-        carry, update = t.next.args
-        beta = extra[0] if isinstance(update.args[0], term.Co) else None
-        decay = extra[-1] if len(extra) > int(beta is not None) else None
-        return g.delta_rule(q, k, v, decay, beta, name, memory=t.memory,
-                            erase=isinstance(carry, term.Co) and carry.fn == "sub")
+def unroll(t, transition):
+    def build(g, name, factor, *xs):
+        args = dict(zip(transition.slots, xs))
+        return g.delta_rule(args["q"], args["k"], args["v"], args.get("decay"), args.get("beta"), name,
+                            memory=t.memory, erase=transition.erase)
     return build
 
 

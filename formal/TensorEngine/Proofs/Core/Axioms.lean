@@ -4,13 +4,15 @@ import TensorEngine.Proofs.Core.Coherence
 import TensorEngine.Proofs.Core.Gradient
 import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.Meaning
+import TensorEngine.Proofs.Core.Member
 import TensorEngine.Proofs.Core.MomentActs
 import TensorEngine.Proofs.Core.Parity
 import TensorEngine.Proofs.Core.Prune
 import TensorEngine.Proofs.Core.ReadsPull
-import TensorEngine.Proofs.Core.Scalar
+import TensorEngine.Proofs.Core.ScalarTerm
 import TensorEngine.Proofs.Core.ScalarEntry
-import TensorEngine.Proofs.Core.ScalarJet
+import TensorEngine.Proofs.Core.ScalarFlat
+import TensorEngine.Proofs.Core.ScalarSweep
 import TensorEngine.Proofs.Core.ScalarKeys
 import TensorEngine.Proofs.Core.Separable
 import TensorEngine.Proofs.Core.Share
@@ -41,6 +43,10 @@ namespace TensorEngine.Core
 #print axioms Scalar.window_cap
 #print axioms Scalar.released_sound
 #print axioms Scalar.softmax_safe
+#print axioms Scalar.facts_sound
+#print axioms Scalar.Sample.jet_sound
+#print axioms Scalar.uniform_sound
+#print axioms Scalar.resolve_sound
 
 end TensorEngine.Core
 
@@ -321,8 +327,10 @@ namespace TensorEngine.Core.Term
 #print axioms settle_sound
 #print axioms passes_shared
 #print axioms localAlong_true
+#print axioms TensorEngine.Core.Term.Member.covers_all
 #print axioms Test.coversPair_sound
 #print axioms analyse_upper
+#print axioms readings_sound
 #print axioms analyse_certain
 #print axioms analyse_position
 #print axioms certain_projection

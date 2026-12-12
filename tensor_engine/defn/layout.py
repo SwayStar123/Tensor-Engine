@@ -4,6 +4,21 @@ from ..physical_layout import factors, fixed_extent
 from . import contractions, pointwise, term
 
 
+def result_placement(op, defn):
+    """The axes known even when their extents are not, for the next operation to bind."""
+    if defn is None or term.UNPLACED in defn.out.labels:
+        return None
+    axes = []
+    for i, lab in enumerate(defn.out.labels):
+        if lab.sort == term.BATCH:
+            axes.append("batch")
+        elif lab.sort == term.FEATURE:
+            axes.append(("mul", *(l.dim for l in lab.packed)) if lab.packed else lab.dim)
+        else:
+            axes.append(("position", op.output.name, i))
+    return tuple(axes)
+
+
 def output_layout(op, defn):
     layouts = [tensor.physical_layout for tensor in op.inputs]
     if layouts and layouts[0] is not None and all(layout == layouts[0] for layout in layouts[1:]):
@@ -81,26 +96,35 @@ def _contract(op, defn: term.Defn):
 
 
 def _source(labels, layout):
-    if layout is None:
+    if layout is None or len(labels) != len(layout):
         return None
-    positions = [l for l in labels if l.sort == term.POSITION]
-    axes, start = {}, 0
-    for lab in labels:
-        n = len(layout) - len(labels) + 1 if positions == [lab] else 1
-        if n < 0 or start + n > len(layout):
+    axes = {}
+    for lab, value in zip(labels, layout):
+        if lab.sort == term.FEATURE and factors(value) != tuple(l.dim for l in lab.packed or (lab,)):
             return None
-        values = tuple(layout[start:start + n])
-        if lab.sort == term.FEATURE and factors(values[0]) != tuple(l.dim for l in lab.packed or (lab,)):
-            return None
-        axes[lab] = values
-        start += n
-    return axes if start == len(layout) else None
+        axes[lab] = (value,)
+    return axes
+
+
+def _common_size(sizes):
+    """The common broadcast extent if determined: a nonsingleton operand fixes it."""
+    if all(n == sizes[0] for n in sizes):
+        return sizes[0]
+    fixed = {n for n in sizes if isinstance(n, int) and n != 1}
+    return fixed.pop() if len(fixed) == 1 else None
 
 
 def _join(op, t):
     ix = t.ix
     if ix.out.sort == term.FEATURE:
-        return None
+        if any(l.dim is None for l in ix.axes):
+            return None
+        n = len(t.labels) - len(op.output.dims)
+        layouts = [x.physical_layout for x in op.inputs]
+        if any(shape is None or shape[n:] != x.dims for x, shape in zip(op.inputs, layouts)):
+            return None
+        lead = tuple(_common_size(sizes) for sizes in zip(*(shape[:n] for shape in layouts)))
+        return None if None in lead else (*lead, *op.output.dims)
     parts = ix.axes or (ix.out,) * len(t.args)
     axes = {}
     sizes = []
@@ -167,8 +191,14 @@ def _move(op, defn):
         if not isinstance(t, term.Move):
             continue
         ix = t.ix
-        if isinstance(ix, term.Gat):
-            return None
+        if isinstance(ix, term.Gat) and ix.out is not None:
+            if ix.axis not in axes:
+                return None
+            n, = axes[ix.axis]
+            if isinstance(ix.ids, slice):
+                axes[ix.out] = (fixed_extent(("slice", n, ix.ids.start, ix.ids.stop, ix.ids.step)),)
+            else:
+                axes[ix.out] = (len(ix.ids),)
         if isinstance(ix, term.Radix):
             for lab, size in zip(ix.outs, ix.extents):
                 if lab.sort == term.POSITION:

@@ -370,16 +370,17 @@ class DepthRead(Primitive):
 
     def defn(self, op):
         _, values = appended(op)
-        entries, *dims = values.labels[2:]
-        query = term.Param(tuple(dims), tuple(("out_dims", j) for j in range(len(dims))))
+        entries, *over = values.labels[2:]
+        dims = tuple(lab for lab in over if lab.sort == term.FEATURE)
+        query = term.Param(dims, tuple(("out_dims", j) for j in range(len(dims))))
         query = term.move((term.P, *dims), term.Bc(term.P, term.P), query)
         query = term.move((term.B, term.P, *dims), term.Bc(term.B, term.B), query)
-        square = term.red("mean", tuple(dims), term.co("sq", values), "key mean square")
+        square = term.red("mean", tuple(over), term.co("sq", values), "key mean square")
         inverse = term.co("rsqrt", term.co("add", square, term.Const((), KEY_EPS)))
         keys = term.co("mul", values, inverse)
         logits = term.ein(values.labels[:3], keys, query, name="logits")
         weights = term.softmax(logits, entries)
-        out = term.ein((term.B, term.P, *dims), weights, values, name="mixture")
+        out = term.ein((term.B, term.P, *over), weights, values, name="mixture")
         return term.Defn(out, lambda xs, w, ctx: depth_read(xs[0], w, xs[1] if _partial(op) else None, KEY_EPS))
 
     def predict(self, op, xs, ctx):

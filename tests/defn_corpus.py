@@ -381,8 +381,7 @@ def feature_moves():
     y = g.reshape(x, (pair, d), "perm", order=(0, 2, 1, 3))
     y = g.rope(y, "rotated", d, base=16)
     y = g.reshape(y, (pair, d), "back", order=(0, 2, 1, 3))
-    y = g.slice(y, (d,), "second")
-    y.producer.attrs["physical_index"] = (2, 1)
+    y = g.slice(y, (d,), "second", physical_index=(2, 1))
     first = g.slice(y, (half,), "first", select={0: (0, 0.5)}, position_index=(1, slice(None, None, 2)))
     last = g.slice(y, (half,), "last", select={0: (0.5, 1)}, position_index=(1, [1, 3, 0]))
     joined = g.concat([first, last], (d,), "joined")
@@ -499,7 +498,8 @@ VARIANTS = {"grid_moves": (grid_moves, None, drawn(6)),
             "scalar_maps": (scalar_maps, {}, drawn(3)),
             "embedding_options": (lookup, None, drawn(4)),
             "norm_gains": (gains, {}, drawn(5)),
-            "linear_dim_lead": (dim_lead, {"group": 3, "d": 4, "out": 2}, drawn(5)),
+            "linear_dim_lead": (dim_lead, {"group": 3, "d": 4, "out": 2},
+                                lambda model: {"x": torch.randn(2, 5, 3, 4, dtype=torch.float64)}),
             "route_bias": (lambda: route(True, 0.0), {}, biased), "route_eps": (lambda: route(False, 1e-6), {}, drawn(5)),
             "attention_window": traced(lambda width: MaskedAttention(width, "sdpa", "window"), attention_example, None,
                                        "BTF", MSE),

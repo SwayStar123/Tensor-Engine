@@ -63,7 +63,9 @@ class Dropout(Primitive):
         x, = pointwise.inputs(op)
         per_example = op.attrs["per"] == "example"
 
-        law = Inverted(lambda ctx: rate(op, ctx), op.attrs.get("attention_layout"))
+        p = (_probability(op.attrs["p"], 1.) if op.factor == ONE and "base_factor" not in op.attrs
+             else lambda ctx: rate(op, ctx))
+        law = Inverted(p, bool(op.attrs.get("attention_layout")))
         out = _expression(x, law, per_example)
 
         def execute(xs, w, ctx):
@@ -304,8 +306,11 @@ def drop_path(x, p: float = 0.5, training: bool = True):
 
 def rate(op, ctx) -> float:
     """The executed dropout rate: p = r^2 / (1 + r^2) with r = r0 x the op's factor, r0 from the base rate."""
-    p0 = op.attrs["p"]
-    r = math.sqrt(p0 / (1 - p0)) * ctx.factor(op)
+    return _probability(op.attrs["p"], ctx.factor(op))
+
+
+def _probability(p0, ratio):
+    r = math.sqrt(p0 / (1 - p0)) * ratio
     return r * r / (1 + r * r)
 
 

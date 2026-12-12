@@ -1,16 +1,89 @@
 """Coordinates and fixed affine maps of individual entries."""
-from ..graph import parameter_axes
+from ..graph import exact_count, parameter_axes
 from . import term
 
 
-def inputs(op) -> tuple[term.Input, ...]:
-    x = op.inputs[0]
+def _singleton(tensor, axis):
+    """A recorded singleton or a unit slice along this physical axis, checked by Drop at execution."""
+    layout = tensor.physical_layout
+    if layout is not None and axis < len(layout) and exact_count(layout[axis]) == 1:
+        return True
+    if tensor.producer is None:
+        return False
+    attrs = tensor.producer.attrs
+    pick = attrs.get("position_index")
+    if pick is None:
+        pick = attrs.get("physical_index")
+    if pick is None or not isinstance(pick[0], int):
+        return False
+    parent = tensor.producer.inputs[0].physical_layout
+    pos = pick[0] if pick[0] >= 0 or parent is None else len(parent) + pick[0]
+    if pos != axis:
+        return False
+    index = pick[1]
+    if isinstance(index, slice):
+        start = 0 if index.start is None else index.start
+        return index.step in (None, 1) and isinstance(start, int) and start >= 0 and index.stop == start + 1
+    return isinstance(index, (tuple, list)) and len(index) == 1
+
+
+def inputs(op) -> tuple[term.Term, ...]:
+    x = next((t for t in op.inputs if t.physical_layout is not None), op.inputs[0])
     features = term.features(x.dims)
     channel = op.attrs.get("channel_axis")
     labels = term.laid_out(x, features)
-    if x.physical_layout is None and channel == 1:
-        labels = (term.B, *features, term.P)
-    return tuple(term.Input(labels, i) for i in range(len(op.inputs)))
+    if x.physical_layout is None and x.placement is None and channel == 1:
+        labels = (term.B, *features, term.UNPLACED)
+    if len(op.inputs) == 1:
+        return (term.Input(labels, 0),)
+    singles = [{k for k, lab in enumerate(labels) if lab.sort in (term.BATCH, term.POSITION)
+                and _singleton(tensor, k)} for tensor in op.inputs]
+    common = set.intersection(*singles)
+    args = []
+    for i, axes in enumerate(singles):
+        copy = axes - common
+        source = tuple(term.Label(f"singleton{k}:{i}", lab.sort, extent=1) if k in copy else lab
+                       for k, lab in enumerate(labels))
+        value = term.Input(source, i)
+        for k in sorted(copy):
+            slot, lab = source[k], labels[k]
+            kept = tuple(l for l in value.labels if l != slot)
+            value = term.move(kept, term.Drop(slot), value)
+            value = term.move((*labels[:k + 1], *source[k + 1:]), term.Bc(lab, lab), value)
+        args.append(value)
+    return tuple(args)
+
+
+def broadcasts(defn):
+    """The axes expanded to a peer's extent, per input."""
+    axes = {}
+    for value in term.walk(defn.out):
+        if not isinstance(value, term.Move) or not isinstance(value.ix, term.Bc):
+            continue
+        if value.ix.axis != value.ix.extent:
+            continue
+        source = value
+        while isinstance(source, term.Move) and isinstance(source.ix, (term.Drop, term.Bc)):
+            source, = source.args
+        if isinstance(source, term.Input):
+            axes.setdefault(source.index, set()).add(value.labels.index(value.ix.axis))
+    return axes
+
+
+def copies(op, graph, axes):
+    from ..counts import count_scale
+    from ..exponents import ONE
+    count = ONE
+    for axis in axes:
+        peers = [x.physical_layout for x in op.inputs if not _singleton(x, axis)]
+        layout = next((p for p in peers if p is not None and axis < len(p)), None)
+        if layout is None:
+            return None
+        scales = count_scale(graph, layout[axis])
+        if not scales or len(scales) != 1:
+            return None
+        count += scales[0]
+    return count
 
 
 def weight(op) -> term.Param:
@@ -19,7 +92,8 @@ def weight(op) -> term.Param:
     features = term.features(x.dims)
     channel = op.attrs.get("channel_axis")
     # A logical singleton position need not have an executed axis (a batch of vectors).
-    if channel is not None and x.physical_layout is not None and (x.physical_layout[channel],) == op.param.out_dims:
+    layout = x.placement or x.physical_layout
+    if channel is not None and layout is not None and (layout[channel],) == op.param.out_dims:
         labels = (term.laid_out(x, features)[channel],)
     else:
         axes = parameter_axes(x.dims, op.param.out_dims, op.output.name)

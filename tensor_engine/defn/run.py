@@ -1,6 +1,5 @@
 """A definition's term interpreted (`term`): what its kernel (``executes_as``) must compute. A value's tensor holds
-its labels' axes in order; a position label may hold several (a convolution's spatial axes), as many as its input
-has left after its other labels."""
+its labels' axes in order; only an explicitly unplaced run can stand for several axes."""
 from __future__ import annotations
 
 import math
@@ -29,7 +28,9 @@ def interpret(defn: Defn, op, xs: list, w, ctx, *, seed=None):
     """A derivative reads its free Slot from seed, not from a broadcast buffer."""
     interp = _Interpreter(op, xs, w, ctx, seed=seed)
     nodes = walk(defn.out)
-    for t in nodes:
+    # Shape witnesses may be the only reference to an inactive sibling of a broadcast.
+    witnesses = tuple(t.like for t in nodes if isinstance(t, Differential))
+    for t in walk(Ein((), (defn.out, *witnesses))) if witnesses else nodes:
         if isinstance(t, (Input, Param)):
             interp.value(t)
     # A sibling index expression can depend on the directional input's shape.
@@ -365,7 +366,7 @@ class _Interpreter:
         outs = []
         for i in reversed(range(steps)) if t.reverse else range(steps):
             env = {id(slot): _Value(v.tensor.select(axes[id(a)], i), [(lab, n) for lab, n in v.axes
-                                                                      if lab.sort != POSITION])
+                                                                      if lab in slot.labels])
                    for slot, a, v in zip(t.at, t.args, args)}
             env[id(t.state)] = _Value(state, [(lab, 1) for lab in t.state.labels])
             body = _Interpreter(self.op, self.xs, self.w, self.ctx, env, self.seed)
@@ -384,11 +385,12 @@ class _Interpreter:
 
 
 def _spread(tensor, labels) -> _Value:
-    """``tensor`` read with ``labels``: one axis each but a run of positions (a position label with no dim), which
-    holds what the others leave."""
-    run = [lab.sort == POSITION and lab.dim is None for lab in labels]
-    rest = tensor.dim() - (len(labels) - 1) if sum(run) == 1 else 1
-    return _Value(tensor, [(lab, rest if r else 1) for lab, r in zip(labels, run)])
+    """Bind each label to one axis. Only an unplaced run takes its rank from the value."""
+    dynamic = [lab.extent == "unplaced" for lab in labels]
+    extra = tensor.ndim - len(labels)
+    if len(set(labels)) != len(labels) or (extra and (extra < -1 or sum(dynamic) != 1)):
+        raise ValueError(f"cannot bind {tuple(tensor.shape)} to axes {[l.name for l in labels]}")
+    return _Value(tensor, [(lab, 1 + extra if run else 1) for lab, run in zip(labels, dynamic)])
 
 
 def _flat(x: _Value) -> list:

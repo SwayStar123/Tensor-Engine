@@ -464,6 +464,7 @@ formal/TensorEngine/Core/Gradient.lean
 formal/TensorEngine/Core/Linear.lean
 formal/TensorEngine/Core/Lookup.lean
 formal/TensorEngine/Core/Lp.lean
+formal/TensorEngine/Core/Member.lean
 formal/TensorEngine/Core/Moment.lean
 formal/TensorEngine/Core/MomentApi.lean
 formal/TensorEngine/Core/Parity.lean
@@ -1369,6 +1370,7 @@ formal/TensorEngine/Proofs/Core/Gauss.lean
 formal/TensorEngine/Proofs/Core/Gradient.lean
 formal/TensorEngine/Proofs/Core/Lookup.lean
 formal/TensorEngine/Proofs/Core/Meaning.lean
+formal/TensorEngine/Proofs/Core/Member.lean
 formal/TensorEngine/Proofs/Core/Midpoint.lean
 formal/TensorEngine/Proofs/Core/Moment.lean
 formal/TensorEngine/Proofs/Core/MomentActs.lean
@@ -1383,8 +1385,11 @@ formal/TensorEngine/Proofs/Core/ReadsPull.lean
 formal/TensorEngine/Proofs/Core/Replay.lean
 formal/TensorEngine/Proofs/Core/Scalar.lean
 formal/TensorEngine/Proofs/Core/ScalarEntry.lean
+formal/TensorEngine/Proofs/Core/ScalarFlat.lean
 formal/TensorEngine/Proofs/Core/ScalarJet.lean
 formal/TensorEngine/Proofs/Core/ScalarKeys.lean
+formal/TensorEngine/Proofs/Core/ScalarSweep.lean
+formal/TensorEngine/Proofs/Core/ScalarTerm.lean
 formal/TensorEngine/Proofs/Core/Scale.lean
 formal/TensorEngine/Proofs/Core/Separable.lean
 formal/TensorEngine/Proofs/Core/Share.lean
@@ -4953,6 +4958,7 @@ tests/test_rulecheck_differential_model.py
 tests/test_rulelang.py
 tests/test_rules_data.py
 tests/test_runtime_certificates.py
+tests/test_scalar_domain.py
 tests/test_scalar_temperature.py
 tests/test_scale.py
 tests/test_scan.py

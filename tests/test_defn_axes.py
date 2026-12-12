@@ -12,7 +12,7 @@ from tests.test_divisor_zeros import _step
 
 
 def _context(dtype):
-    return SimpleNamespace(dtype=dtype, factor=lambda op: 1., size=lambda d: d.base_size, ratios={})
+    return SimpleNamespace(dtype=dtype, factor=lambda op: 1., size=lambda d: d.base_size, ratios={}, buffer=None)
 
 
 def _compare(op, xs, weight=None):
@@ -79,7 +79,7 @@ def test_equal_head_and_channel_sizes_do_not_collapse_attention_route_or_scan():
     _compare(op, [seq, seq, seq])
 
 
-def test_stream_zero_certificates_require_an_executable_divisor():
+def test_stream_zero_certificates_require_an_executable_divisor(monkeypatch):
     g = Graph()
     x = g.input("x", g.dim("d", base_size=2), encoding=DENSE)
     s = g.stream(x, "s", Mono.of(depth=1))
@@ -92,8 +92,43 @@ def test_stream_zero_certificates_require_an_executable_divisor():
         assert _compare(op, xs, weight).isnan().all()
         assert _compare(op, [x.double() for x in xs], weight.double()).eq(0).all()
         z = [True] * len(xs)
-        assert not primitive.forward_zero(op, z, False)
-        assert primitive.backward_zero(op, z, False) == ([False] * len(z), False)
-        assert primitive.changes(op, [False] * len(z), z, z, False, False)
-        constants = primitive.constants(op, _step(op, xs, zero.shape, zero.dtype))
+        step = _step(op, xs, zero.shape, zero.dtype)
+        safe = primitive.divisor_nonzero(op, z, step)
+        assert not torch.as_tensor(safe).any()
+        with monkeypatch.context() as patch:
+            patch.setattr(primitive, "divisor_nonzero", lambda op, z: False)
+            assert not primitive.forward_zero(op, z, False)
+            assert primitive.backward_zero(op, z, False) == ([False] * len(z), False)
+            assert primitive.changes(op, [False] * len(z), z, z, False, False)
+        constants = primitive.constants(op, step)
         assert constants is None or constants.isnan().all()
+
+
+def test_a_scan_and_a_depth_mixture_keep_secondary_position_axes():
+    g = Graph()
+    d = g.dim("d", base_size=2)
+    x = g.input("x", (d, d), encoding=DENSE)
+    x.layout = ("batch", g.seq, g.seq, d, d)
+    data = torch.arange(24, dtype=torch.float64).reshape(1, 2, 3, 2, 2) / 10
+    scan = g.delta_rule(x, x, x, None, None, "scan", erase=False)
+    _compare(scan.producer, [data, data, data])
+    stack = g.depth_stack(x, "stack")
+    entry = _compare(stack.producer, [data])
+    push = g.depth_push(stack, x, "push")
+    combined = _compare(push.producer, [entry, data.flip(2)])
+    read = g.depth_read(push, "read")
+    _compare(read.producer, [combined], data[0, 0, 0])
+
+
+def test_pairwise_contractions_keep_the_axes_after_the_keys():
+    g = Graph()
+    d = g.dim("d", base_size=2)
+    x = g.input("x", (d, d), encoding=DENSE)
+    x.layout = ("batch", g.seq, g.seq, d, d)
+    data = torch.arange(24, dtype=torch.float64).reshape(1, 2, 3, 2, 2) / 10
+    scores = g.contract(x, x, d, "scores")
+    logits = _compare(scores.producer, [data, data])
+    sink = g.sink_softmax(scores, "sink", queries=Mono())
+    probs = _compare(sink.producer, [logits], torch.tensor([.1, .2], dtype=data.dtype))
+    result = g.attend(sink, x, "result", queries=Mono())
+    _compare(result.producer, [probs, data])

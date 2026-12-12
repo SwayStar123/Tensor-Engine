@@ -2183,7 +2183,7 @@ def held_reading(d: Derivation, scales: Mapping | None = None) -> Derivation:
     streams, own part) and statements; its forward, gradient and parameter rows stay ``d``'s, since the steps before
     the measured one re-select freely. ``scales``: the change rows evaluated at them (`reading`'s re-derived
     propagation and grown starts), as a first step's are (`first_step_reading`), and carried as its scales."""
-    # the flag is read only by a ranking rule's flip term (`route.FLIP`): without a route that can re-select, d is held
+    # only a ranking flip reads this flag (`defn.selection.FLIP`): without a route that can re-select, d is held
     holds = d.assumptions.held_selection or any(map(reselects, d.graph.ops))
     if scales is None and (d.assumptions.held_selection or not holds):
         return d

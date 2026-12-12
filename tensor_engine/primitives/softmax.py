@@ -20,7 +20,8 @@ from ..lipschitz import OpBound, const, key_count
 from ..overlap import Carry, Role
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Attr, Do, If, Need, Require, claim
 from .base import (first_order, KEPT, KEYS, MASKED, ZERO, Accumulation, Dependence, PairCounts,
-                   Primitive, UnsupportedFirstStepError, backward_sum, contracted_pairs, count_attrs, finite_keys, forward_accumulation, key_position_count,
+                   Primitive, UnsupportedFirstStepError, backward_sum, contracted_pairs, count_attrs, finite_keys,
+                   forward_accumulation, key_position_count,
                    gradient_formed, passes, visible_counts, visible_keys)
 from ..softmax_moments import KEY, expect, mobius, set_partitions
 from .keymask import Visibility
@@ -204,7 +205,7 @@ def row_weights(op, sink=None):
     """Weights over the visible keys, optionally sharing the denominator with one more logit."""
     query = term.position(op.attrs["queries"])
     key = term.Label("k", term.KEY, count=op.attrs["keys"], extent=_declared_key_extent(op))
-    scores = term.Input((term.B, query, key, *term.features(op.inputs[0].dims)), 0)
+    scores = term.Input(term.pair(op.inputs[0], query, key), 0)
     if _mask(op) == "causal":
         shown = term.Pred((query, key), ("<=", key, query))
         scores = term.Co(scores.labels, "where", (shown, scores, term.Const((), float("-inf"))))

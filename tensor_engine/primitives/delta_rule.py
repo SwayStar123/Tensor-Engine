@@ -171,7 +171,7 @@ WRITE_ERASURE_NONCANCELLATION = Stated(
     "zero (claims.DELTA_RULE_SELF_READ; reported, `DeltaRule.issues`)")
 
 
-def _shared(op, slot: str, law) -> frozenset:
+def shared_gate_sources(op, slot: str, law) -> frozenset:
     """The parameters of ``slot``'s chain upstream of another slot."""
     from ..solve import upstream_params
     return law.params & upstream_params([t for name, t in zip(op.attrs["slots"], op.inputs) if name != slot])
@@ -188,7 +188,7 @@ def gate_laws(op) -> dict:
     for slot in ("decay", "beta") if op.attrs["erase"] else ("decay",):
         if slot in slots:
             law = channel_law(slots[slot])
-            shared = law and _shared(op, slot, law)
+            shared = law and shared_gate_sources(op, slot, law)
             out[slot] = None if law is None or law.directional or shared - law.grown or law.last in shared else law
     return out
 
@@ -208,10 +208,10 @@ def independent_inputs(op) -> bool:
     return wide(laws["k"]) and all(law.fan_ins and wide(law) for law in shared)
 
 
-def _atoms(law, moments, ctx):
+def gate_atoms(law, moments, ctx):
     """A gate's channel atoms: probability and the (low, value, high) rows of their mean and mean square: its law's
     (`channel_law.ChannelLaw.scales`) act moments at each scale (Gaussian, or the sphere's after a norm, enclosed by
-    `sphere.enclosed`) around its input's pooled RMS (`ctx.moments`), times the executed output's ratio to the pooled act; one
+    `sphere.enclosed`) around its input's pooled RMS (`ctx.moments`), times the output's ratio to the pooled act; one
     pooled atom without a law. The ends are the certified enclosures' (`constants.act_moment_range`)."""
     import numpy as np
     from ..activations import ACTIVATIONS
@@ -258,7 +258,7 @@ def _atoms(law, moments, ctx):
     return weight, mean, factor * squares
 
 
-def _grows(lam, coupling, sa, wa, mean_field: bool) -> bool:
+def energy_grows(lam, coupling, sa, wa, mean_field: bool) -> bool:
     """Whether the energy recursion's step has spectral radius > 1 at some write-strength atom: per decay atom
     sa (lam + coupling) (a scalar decay's channels move together); under the mean-field coupling
     Diag(lam sa) + coupling 1 (wa sa)^T, whose radius exceeds 1 iff max lam sa > 1, or = 1 with a coupling, or (below
@@ -434,7 +434,7 @@ class DeltaRule(Primitive):
         minus, erasing, beta k (k . S), plus beta k v; the output q . S."""
         slots = op.attrs["slots"]
         ins = dict(zip(slots, op.inputs))
-        lead = term.features(ins["q"].dims[:-1])
+        lead = term.leading(ins["q"])[2:] + term.features(ins["q"].dims[:-1])
         dk, dv = term.feature(ins["q"].dims[-1], "/k"), term.feature(ins["v"].dims[-1], "/v")
         memory = op.attrs["memory" if _short_memory(op) else "span"]
         channel = "decay" in ins and len(ins["decay"].dims) > len(lead)

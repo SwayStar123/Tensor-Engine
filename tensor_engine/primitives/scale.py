@@ -29,7 +29,7 @@ def _nonzero_finite(c: float) -> bool:
     return c != 0 and math.isfinite(c)
 
 
-def _known_scale(op) -> bool:
+def known_scale(op) -> bool:
     """Whether the multipliers' scale holds by construction: a constant or derived factor times a recorded table of
     nonzero finite entries; not a loaded table or a zero entry. A recorded table is the same at every build
     (`frontend.fixed_table_values` refuses one whose shape or values change with a scaling axis) and a runtime
@@ -114,7 +114,7 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
         return laws[0]
 
     def decided(self, op, assumptions=None):
-        if not _known_scale(op):
+        if not known_scale(op):
             return ()
         return (Decided(MULTIPLIER_SCALE_BOUNDS.name, Decision.DERIVED,
                         f"{op.output.name}: a fixed nonzero finite multiplier per entry"),)
@@ -130,7 +130,7 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
 
     def row_multiple(self, op, over):
         # one nonzero multiplier for every entry (no table)
-        return set(op.attrs) <= {"factor", "free_axes", "base_factor"} and _known_scale(op)
+        return set(op.attrs) <= {"factor", "free_axes", "base_factor"} and known_scale(op)
 
     def init_rows(self, op, over, rows):
         return rows.of(op.inputs[0], over) if self.row_multiple(op, over) else None

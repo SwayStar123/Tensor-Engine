@@ -304,7 +304,7 @@ def test_push_sums_the_blocks_changes_by_channel_into_the_stacks_state(monkeypat
 
 @pytest.mark.parametrize("tied", [False, True])
 def test_push_requires_the_entries_summed_over_depth_within_the_start(tied):
-    """At init the entries are a residual's branches (`residual.summed_forward`): a CLT sum (uncorrelated entries,
+    """At init the entries are a residual's branches (`defn.fold.summed_forward`): a CLT sum (uncorrelated entries,
     `depth_push.UNCORRELATED`), or coherent where the writes are depth-tied, within the stack's start. A read's
     re-weighting of them is its own change rule's (`depth_read.DELTA`), not a bound here. The stack keeps the start's
     scale."""

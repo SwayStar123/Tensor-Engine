@@ -30,7 +30,8 @@ from ..rulelang import (DX, G, NOTHING, X, Acting, And, Cat, Expr, If, Let, OnTe
                         Var, claim, present_, str_eq)
 from ..rulelang import semantics
 from ..defn import matrix
-from .base import (first_order, PARAM, Dependence, OwnGains, Primitive, backward_sum, gradient_formed, product_sum, rescaled,
+from .base import (first_order, PARAM, Dependence, OwnGains, Primitive, backward_sum, gradient_formed, product_sum,
+                   rescaled,
                    weight_gradient, weight_std, use_positions)
 
 TAP_INDEPENDENCE = Stated(
@@ -77,7 +78,8 @@ DELTA = with_taps(Acting(
 # the transposed convolution with the random taps: CLT (tap independence); `matrix.GROWN_ACTS` (a grown part acts on
 # the gradient in training or when it is the only part, backward alignment) is shared by linear, grouped and this rule
 BACKWARD = with_taps(Cat(If(present_(SIGMA), Under((TAP_INDEPENDENCE,), window(SIGMA, G, 1), Ref("taps")), NOTHING),
-                         If(matrix.GROWN_ACTS, Under((BACKWARD_ALIGNMENT,), window(GROWN, G, 0), Ref("taps")), NOTHING)))
+                         If(matrix.GROWN_ACTS, Under((BACKWARD_ALIGNMENT,),
+                                 window(GROWN, G, 0), Ref("taps")), NOTHING)))
 
 
 class ShortConv(Primitive):
@@ -166,7 +168,7 @@ class ShortConv(Primitive):
         kernel = op.attrs["kernel"]
         tap = term.feature(kernel, "/tap")
         channels = term.features(op.inputs[0].dims)
-        x = term.Input((term.B, term.P, *channels), 0)
+        x = term.Input((*term.leading(op.inputs[0]), *channels), 0)
         w = term.Param((*channels, tap), tuple(("out_dims", j) for j in range(len(channels) + 1)))
         window = term.Aff(term.P, term.P, tap, lo=("add", kernel, -1), kernel=kernel, reverse=True)
         patches = term.move((*x.labels, tap), window, x)

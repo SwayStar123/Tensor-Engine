@@ -75,7 +75,8 @@ def _reply(request):
         return tuple(int(next(fields)) for _ in range(int(next(fields))))
 
     kind, empty, mask, zero = next(fields), next(fields), next(fields), next(fields)
-    return kind, empty == "1", None if mask == "_" else mask, None if zero == "_" else zero, indices(), indices(), indices(), indices(), indices()
+    return (kind, empty == "1", None if mask == "_" else mask, None if zero == "_" else zero,
+            indices(), indices(), indices(), indices(), indices())
 
 
 def keys(op, defn, own=False, restriction=None):

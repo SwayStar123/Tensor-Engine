@@ -4,6 +4,7 @@ The numerator reappears in the derivative: the input VJP subtracts the radial co
 centring, the constant. Treating the two factors as independent would lose the projection.
 """
 from ..assumptions import BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, LAYER_NORM_UNCORRELATED
+from ..exponents import ONE
 from ..primitives.base import Primitive
 from ..rulelang import (NOTHING, ONE_, UPDATE, Absent, Cat, Do, Flag, If, Input, Let, Need, Ref, Regime, Saturate,
                         Str, Sub, Sum, Term, Var, claim, str_eq)
@@ -45,6 +46,20 @@ def matches(variant, parts_):
             and (variant is None or variant == parts_[1]))
 
 
+def applies(op, parts_):
+    from .scalar import machine_epsilon
+    x, _, square, gain, constant, floor, clamp = parts_
+    reduction = op.attrs["over"]
+    axes = tuple(x.labels.index(l) for l in square.over if l in x.labels)
+    return (matches(op.attrs["norm_kind"], parts_) and (gain is not None) == (op.param is not None)
+            and square.groups == reduction.groups and axes == reduction.executed(len(x.labels))
+            and len(axes) == len(square.over) and sum((l.terms for l in square.over), ONE) == reduction.size
+            and bool(op.attrs.get("clamp")) == clamp
+            and (floor if clamp else floor.value) == (
+                machine_epsilon if op.attrs.get("default_eps") else op.attrs["eps"])
+            and (None if constant is None else constant.value) == op.attrs.get("constant_gain"))
+
+
 HAS_GAIN, ZERO_GAIN, FLOOR_BOUND = Flag("has_param"), Flag("zero_gain"), Flag("floor_bound")
 L2, CENTRED = str_eq(Str("norm_kind"), "l2"), str_eq(Str("norm_kind"), "layer")
 GAIN = If(HAS_GAIN, Need(Var("sigma"), "the norm gain's sigma"), ONE_)
@@ -66,7 +81,8 @@ def through_floor(nominal):
 
 def _stated(self, op, assumptions=None):
     centred = op.attrs["norm_kind"] in CENTRED.values     # its backward also annihilates the constant exactly
-    return (tuple(a for a in Primitive.own_stated(self, op, assumptions) if not centred or a is not BOUNDED_RADIAL_SHARE)
+    stated = Primitive.own_stated(self, op, assumptions)
+    return (tuple(a for a in stated if not centred or a is not BOUNDED_RADIAL_SHARE)
             + ((LAYER_NORM_UNCORRELATED, BOUNDED_CENTRED_SHARE) if centred else ()))
 
 

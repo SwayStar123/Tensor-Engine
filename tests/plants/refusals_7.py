@@ -20,6 +20,7 @@ from tensor_engine.assumptions import DENSE_GRADIENT_SUPPORT
 from tensor_engine import _parametric_affine as PA, crossover, fx_rewrites, grades, param_geometry as PG, rulelang
 from tensor_engine import validate as V
 from tensor_engine.crossover import Crossover, Reach
+from tensor_engine.graph import Op, Tensor
 from tensor_engine.claims import ATTENTION_AVERAGE_ENERGY, ATTENTION_VALUE_WEIGHT_GRADIENT, CLAIMS
 from tensor_engine.claims.core import PROBABILITY_WEIGHTS
 from tensor_engine.errors import (DerivationError, FirstStepRefused, FrontendError, LimitRefusal,
@@ -395,9 +396,9 @@ RESHAPE = Reshape()
 
 
 def reshape_op(attrs, before=(A, B), after=(A, B), layout=None, placement=None):
-    x = SimpleNamespace(name="x", dims=before, physical_layout=layout, placement=placement)
-    return SimpleNamespace(kind="reshape", attrs=attrs, inputs=(x,),
-                           output=SimpleNamespace(name="y", dims=after, physical_layout=None, placement=None))
+    x = Tensor("x", before, layout=layout)
+    x.placement = placement
+    return Op("reshape", (x,), Tensor("y", after), attrs=attrs)
 
 
 def _reshaped(width: int):
@@ -411,7 +412,7 @@ RUN_CTX = SimpleNamespace(size=lambda dim: dim.base_size, runtime_size=lambda na
 
 
 def _run(attrs, before=(A, B), after=(A, B), shape=(2, 2, 3)):
-    return RESHAPE.run(reshape_op(attrs, before, after), [torch.ones(shape)], None, RUN_CTX)
+    return RESHAPE.defn(reshape_op(attrs, before, after)).executes_as([torch.ones(shape)], None, RUN_CTX)
 
 
 def _limit(attrs, layout=None, mask=None, kept=True):
@@ -438,18 +439,15 @@ RESHAPE_PLANTS = {
         [({}, ("batch", ("mul", A, B)), 1.0), ({"physical_index": (0, 0)},), ({"order": (0, 2, 1, 3)},),
          ({}, None, None, False)], LimitRefusal),
     "tensor_engine.primitives.reshape:Reshape.reshape": guards(_reshaped, (0,), [(1,)]),
-    "tensor_engine.primitives.reshape:Reshape.run": guards(_run, ({"physical_shape": (2, 2, 3)},), [
+    "tensor_engine.primitives.reshape:Reshape.defn.<locals>.execute": guards(_run, ({"physical_shape": (2, 2, 3)},), [
         ({"physical_shape": (2, 5)},), ({"position_index": (1, 0)}, (A,), (B,), (2, 4, 2)),
         ({"slice": True}, (A,), (B,), (2, 4, 2))], (ValueError, ValueError, UnsupportedMeasurementError)),
-    "tensor_engine.primitives.reshape:Reshape.run.<locals>.runtime_extent": guards(
+    "tensor_engine.primitives.reshape:Reshape.defn.<locals>.execute.<locals>.runtime_extent": guards(
         lambda leaf: _run({"physical_shape": (2, 2, leaf)}), (("input", "x", 1),), [("seq",)]),
-    "tensor_engine.primitives.reshape:_features": guards(
-        lambda layout: reshape_module._features(SimpleNamespace(name="t", dims=(A, B)), layout), (("batch", A, B),),
+    "tensor_engine.primitives.reshape:_check_features": guards(
+        lambda layout: reshape_module._check_features(SimpleNamespace(name="t", dims=(A, B)), layout),
+        (("batch", A, B),),
         [(("batch", B, A),)], DerivationError),
-    "tensor_engine.primitives.reshape:_linked": guards(
-        lambda before, pairs: reshape_module._linked(reshape_op({}), before, ("batch", A, B), pairs),
-        (("batch", A, B), [(0, 0), (1, 1), (2, 2)]),
-        [(("batch", ("mul", A, B)), [(1, 1)]), (("batch", A, B), [(0, 0), (1, 2)])], DerivationError),
 }
 
 

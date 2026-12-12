@@ -21,7 +21,8 @@ def _probe(out, *inputs):
     from tensor_engine.defn.reads import reads
     from tensor_engine.defn.term import Defn
     dims = lambda t: tuple(lab.dim for lab in t.labels if lab.dim is not None)
-    op = SimpleNamespace(kind="probe", attrs={}, inputs=[SimpleNamespace(dims=dims(x), producer=None, physical_layout=None) for x in inputs],
+    op = SimpleNamespace(kind="probe", attrs={},
+                         inputs=[SimpleNamespace(dims=dims(x), producer=None, physical_layout=None) for x in inputs],
                          output=SimpleNamespace(dims=dims(out), physical_layout=None))
     return reads(op, Defn(out, None))
 
@@ -88,7 +89,7 @@ def test_a_second_position_label_read_whole_is_no_identity():
 def test_a_constant_over_positions_is_a_fixed_table():
     term, f = _labels()
     x = term.Input((term.B, term.P, f), 0)
-    assert _probe(term.co("add", x, term.Const((term.P, f))), x).index_map.rows is None
+    assert _probe(term.co("add", x, term.Const((term.P, f), lambda ctx: [[1.], [2.]])), x).index_map.rows is None
 
 
 def test_a_key_read_whole_and_kept_is_not_consumed():

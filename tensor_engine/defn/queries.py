@@ -22,10 +22,10 @@ def channel(y, op, inner):
         law = inner()
         return law if law is None or ACTIVATIONS[y.fn].preserves_values else law.mapped(op)
     if r := radial(y):
-        from ..primitives.norm import _not_feature_statistics
+        from ..primitives.norm import not_feature_statistics
         p = op.param
         ones = p is None or not p.zero_init and p.init_law is None and unknown_value(op) is None
-        if ones and None not in r.dims and not _not_feature_statistics(op):
+        if ones and None not in r.dims and not not_feature_statistics(op):
             law = inner()
             return None if law is None else law.normed(r.dims)
     return None

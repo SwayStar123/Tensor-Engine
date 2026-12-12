@@ -338,7 +338,7 @@ def sink_softmax(scores, sink, causal: bool = False):
         Tq, Tk = scores.shape[-2:]
         allowed = torch.ones(Tq, Tk, dtype=torch.bool, device=scores.device).tril()
         scores = scores.masked_fill(~allowed, float("-inf"))
-    lead = scores.shape[1:-2]
-    slot = sink.reshape((1,) + tuple(lead) + (1, 1)).expand(scores.shape[:-1] + (1,))
+    lead = (1,) * (scores.dim() - sink.dim() - 3) + tuple(sink.shape)
+    slot = sink.reshape((1,) + lead + (1, 1)).expand(scores.shape[:-1] + (1,))
     return torch.softmax(torch.cat([scores, slot], dim=-1), dim=-1)[..., :-1]
 

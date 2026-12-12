@@ -6235,6 +6235,8 @@ class _Builder:
             grouped = self.g.grouped_conv(members, groups, out_per_group, inp, kernel, self.use_name(name, n.name),
                                           zero_init=self.is_zero(name), uses=self.factor(*counts),
                                           base_uses=counts[0], param_name=name)
+            grouped.placement = ("batch", ("mul", groups, out_per_group),
+                                 *(("position", grouped.name, k) for k in range(rank)))
             self.traced.storage_member_dims[name] = (groups, out_per_group)
             # The module exposes the merged channel layout, but both engine tensors are the same FX value:
             # RMS measurements are invariant to this reshape and must cover the parameter-producing tensor too.
@@ -8280,8 +8282,10 @@ class _Builder:
             self.traced.executed_layouts[x.tensor.name] = tuple(self.executed_axes(None, x))
             self.traced.axis_dims[x.tensor.name] = tuple(axis.dim if axis.role == "feat" else None for axis in x.axes)
             # A permutation needs only where the features sit: each position axis is its own identity, never a length
-            if (x.tensor.physical_layout is None and x.physical_axes == roles
-                    and x.tensor.dims == self.feat_dims(x.axes) and x.tensor.placement is None):
+            if roles == ["batch"] + ["feat"] * len(x.tensor.dims) and x.tensor.dims == self.feat_dims(x.axes):
+                x.tensor.placement = ("batch", *x.tensor.dims)
+            elif (x.tensor.physical_layout is None and x.physical_axes == roles
+                  and x.tensor.dims == self.feat_dims(x.axes) and x.tensor.placement is None):
                 x.tensor.placement = tuple(a.dim if a.role == "feat" else "batch" if a.role == "batch"
                                            else ("position", x.tensor.name, k) for k, a in enumerate(x.axes))
 
@@ -9799,8 +9803,7 @@ class _Builder:
         if src.axes[dim].role != "feat":
             raise FrontendError(f"{n.name}: splitting along positions is not supported")
         axes = src.axes[:dim] + src.axes[dim + 1:]
-        output = self.g.slice(src.tensor, self.feat_dims(axes), n.name)
-        output.producer.attrs["physical_index"] = (dim, selectors[0])
+        output = self.g.slice(src.tensor, self.feat_dims(axes), n.name, physical_index=(dim, selectors[0]))
         result = replace(src, tensor=output, axes=axes, storage_axes=tuple(axis.role for axis in axes))
         if result.physical_axes is not None:
             result.physical_axes = result.physical_axes[:dim] + result.physical_axes[dim + 1:]

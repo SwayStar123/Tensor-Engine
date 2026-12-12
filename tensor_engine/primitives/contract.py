@@ -19,7 +19,8 @@ from ..lipschitz import OpBound, extent, factor, key_count, least, spread
 from ..overlap import Carry, Role
 from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, X, Change, Expr, Flag, If, Input, Str, Sub, Sum,
                         SumGains, Var, activation_gain, claim, present, semantics, trained_common)
-from .base import (first_order, KEYS, POSITION, Accumulation, Dependence, Primitive, UnsupportedFirstStepError, attr_axes,
+from .base import (first_order, KEYS, POSITION, Accumulation, Dependence, Primitive, UnsupportedFirstStepError,
+                   attr_axes,
                    count_attrs, derived_factor, first_step_keys, grown_attr_axes, passes, rescaled, key_position_count,
                    forward_accumulation, unknown_value)
 from .base import coherent_sum
@@ -92,8 +93,8 @@ class Contract(Primitive):
     def defn(self, op):
         query = term.position(op.attrs["queries"])
         key = term.Label("k", term.KEY, count=op.attrs["keys"], extent=key_position_count(op))
-        free = term.features(op.output.dims)
-        dims = free + tuple(term.feature(d, attr=("over", i)) for i, d in enumerate(op.attrs["over"]))
+        free = term.leading(op.inputs[0])[2:] + term.features(op.output.dims)
+        dims = free + tuple(term.feature(d, f"/over{i}", attr=("over", i)) for i, d in enumerate(op.attrs["over"]))
         q = term.Input((term.B, query, *dims), 0)
         k = term.Input((term.B, key, *dims), 1)
         scores = term.ein((term.B, query, key, *free), q, k, name="contraction")

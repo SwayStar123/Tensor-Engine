@@ -47,7 +47,8 @@ def _entry(x):
 
 def appended(op):
     """The stack and the sources after an optional write."""
-    dims = term.features(op.output.dims)
+    source = stack_start(op.inputs[0]).inputs[0]
+    dims = term.leading(source)[2:] + term.features(op.output.dims)
     entries = term.Label("entries", term.ENTRIES, count=stack_depth(op.inputs[0]))
     stack = term.Input((term.B, term.P, entries, *dims), 0)
     if len(op.inputs) == 1:
@@ -120,7 +121,7 @@ class DepthStack(Gather, Primitive):
         return scaled(xs[0])                        # x as the stack's one entry (a slot per entry)
 
     def defn(self, op):
-        x = term.Input((term.B, term.P, *term.features(op.output.dims)), 0)
+        x = term.Input((*term.leading(op.inputs[0]), *term.features(op.output.dims)), 0)
         first = _entry(x)
         start = term.Fold(first.labels, first, first, op.attrs["depth"], None)
         return term.Defn(start, lambda xs, w, ctx: depth_stack(xs[0]))

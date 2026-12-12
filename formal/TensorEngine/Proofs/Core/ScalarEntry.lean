@@ -34,21 +34,18 @@ theorem affine_sound (labels : Array (List Nat)) (st : Array Entry) (i j : Nat)
     simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at h
     obtain ⟨names, sides⟩ := h
     simp at names
-    rcases sides with ⟨r,l,p⟩ | ⟨⟨ne,l⟩,r,p⟩
+    rcases sides with ⟨r,l,p⟩ | ⟨l,r,p⟩
     · obtain ⟨c,hc⟩ := fixed j (eqFixed _ r)
       obtain ⟨a,b,ha⟩ := affine i (by simpa using l) p
-      rcases names with rfl | rfl | rfl | rfl
+      rcases names with rfl | rfl | rfl
       · exact ⟨a,b+c,fun x => by simp [applyBinary, ha, hc, add_assoc]⟩
       · exact ⟨a,b-c,fun x => by simp [applyBinary, ha, hc, sub_eq_add_neg, add_assoc]⟩
       · exact ⟨a*c,b*c,fun x => by
           simp [applyBinary, ha, hc]
           ring⟩
-      · exact ⟨a/c,b/c,fun x => by
-          simp [applyBinary, ha, hc, div_eq_mul_inv]
-          ring⟩
     · obtain ⟨c,hc⟩ := fixed i (eqFixed _ l)
       obtain ⟨a,b,ha⟩ := affine j (by simpa using r) p
-      rcases names with rfl | rfl | rfl | rfl
+      rcases names with rfl | rfl | rfl
       · exact ⟨a,c+b,fun x => by
           simp [applyBinary, ha, hc]
           ring⟩
@@ -58,7 +55,6 @@ theorem affine_sound (labels : Array (List Nat)) (st : Array Entry) (i j : Nat)
       · exact ⟨c*a,c*b,fun x => by
           simp [applyBinary, ha, hc]
           ring⟩
-      · contradiction
   · contradiction
 
 end TensorEngine.Core.Scalar

@@ -14,7 +14,6 @@ from tests.defn_corpus import corpus, graph
 from tests.lipschitz_harness import build
 
 
-
 @pytest.mark.parametrize("make,base,inputs", [pytest.param(*case, id=name) for name, case in corpus(KINDS).items()])
 def test_term_runs_as_its_kernel(make, base, inputs):
     g = graph(make)
@@ -161,17 +160,19 @@ def test_max_pool_chooses_first_tied_input_in_row_major_order(config):
     torch.testing.assert_close(actual, expected, rtol=0, atol=0)
 
 
-def test_a_statistic_needs_no_display_name_to_count_its_coordinates():
+@pytest.mark.parametrize("growth", [0, 1])
+def test_a_statistic_needs_no_display_name_to_count_its_coordinates(growth):
     from tensor_engine import Graph
     from tensor_engine.defn import counts, term
     from tensor_engine.graph import DENSE
 
     g = Graph()
-    d = g.dim("d", base_size=2)
+    d = g.dim("d", base_size=2, width=growth)
     op = g.norm(g.input("x", d, encoding=DENSE), "n", gain=False, eps=1.).producer
     definition = of(op).defn(op)
     square, = (t for t in walk(definition.out) if isinstance(t, term.Red))
-    total, = counts.forward_sums(op, term.Defn(replace(square, name=None)), ())
+    statistic = replace(op, output=replace(op.output, dims=()))
+    total, = counts.forward_sums(statistic, term.Defn(replace(square, name=None)), ())
     assert total.axes == (("in", 0, 0),) and total.length == d.size and not total.bounded
 
 
@@ -185,3 +186,38 @@ def test_fixed_spatial_axes_need_no_scaling_accumulation():
     x.layout = ("batch", d, Mono(), Mono())
     pooled = g.spatial_pool(x, "avg", {"kind": "adaptive_avg", "output_size": (1, 1)})
     assert of(pooled.producer).forward_sums(pooled.producer) == ()
+
+
+def test_broadcast_pullback_sums_each_copy_and_does_not_claim_identity():
+    from types import SimpleNamespace
+    from tensor_engine import Assumptions, Graph, Mono
+    from tensor_engine.defn import diff, term as t
+
+    graph = Graph(seq=Mono.of(seq=1))
+    d = graph.dim("d", base_size=1)
+    source = graph.input("x", d, encoding="dense")
+    first = graph.slice(source, (d,), "first", position_index=(1, slice(0, 1)))
+    op = graph.add(source, first, "broadcast").producer
+    ctx = SimpleNamespace(dtype=torch.float64)
+    x = torch.arange(3., dtype=ctx.dtype).reshape(1, 3, 1)
+    y = x[:, :1].clone().requires_grad_()
+    prim = of(op)
+    assert prim.index_map(op).inputs[1].positions != "identity"
+    reading = SimpleNamespace(graph=graph, assumptions=Assumptions(), grad={"first": Mono(), "broadcast": Mono()})
+    total, = prim.accumulations(op, reading)
+    assert not total.forward and total.length == graph.seq
+    dfn = prim.defn(op)
+    u, v = t.Input(dfn.out.labels, 0), t.Input(dfn.out.labels, 1)
+    for definition in (dfn, t.Defn(t.co("add", u, v)), t.Defn(t.ein(u.labels, u, v))):
+        out = interpret(definition, op, [x, y], None, ctx)
+        g = torch.ones_like(out)
+        expected, = torch.autograd.grad(out, y, g)
+        actual = interpret(t.Defn(diff.adjoint(definition)[1]), op, [x, y], None, ctx, seed=g)
+        torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+        tangent = interpret(t.Defn(diff.tangent(definition, 1)), op, [x, y], None, ctx, seed=torch.ones_like(y))
+        torch.testing.assert_close(tangent, interpret(definition, op, [x, y + 1], None, ctx) - out, rtol=0, atol=0)
+    # The kernel can bind the peer at runtime, but an unrecorded extent cannot give a precision count.
+    from tensor_engine.primitives.base import UndeclaredSums
+    source.layout = None
+    with pytest.raises(UndeclaredSums, match="without a bound extent"):
+        prim.accumulations(op, reading)

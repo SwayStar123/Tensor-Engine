@@ -214,7 +214,7 @@ _REGISTRY_CACHE = ("the corpus never changes the activation registry; tests/test
                    "test_an_activation_registered_at_run_time_has_its_own_rules does")
 
 _GUARDED_BUILT = ("an error path: a part built through W^T needs a share; the linear rule reads its built part only "
-                  "when the share is present (`primitives.linear.BUILT`), so no query reaches it")
+                  "when the share is present (`defn.matrix.BUILT`), so no query reaches it")
 
 _VALIDATED_PART = ("an error path: the shipped rules' parts are literals (`primitives.linear`), so no query reaches "
                    "it; tests/test_claims_linear.py::test_gain_parts_are_validated does")
@@ -272,7 +272,7 @@ UNEXERCISED_BRANCHES = {
 # The rule sets' branches (`rulelang`) no differential query reaches, each for a reviewed reason; the gate
 # (`test_every_rule_set_branch_is_exercised`) fails on an unlisted one and on a stale entry.
 _PRIVATE = ("a plain linear holding the route's group sums over it, so its input is common to its output members; "
-            "only grouped's copy of `linear.delta` has a member-private use (`route.refresh_routed_support` still "
+            "only grouped's copy of `defn.matrix.delta` has a member-private use (`route.refresh_routed_support` still "
             "marks a member-mixing linear private: it checks the input alone, an open engine gap)")
 UNEXERCISED_RULE_ARMS: dict = {
     ("dropout", "forward", "(.flag .factorUnknown)", "true"): _LP,

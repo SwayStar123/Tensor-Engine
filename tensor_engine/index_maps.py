@@ -168,7 +168,7 @@ def _gathers(op: Op, m: IndexMap) -> bool:
     """A functional read per input need not be a read from just one input at each position."""
     from .defn import term
     from .primitives import of
-    from .primitives.base import _definition
+    from .primitives.base import term_for
 
     if not all(x.kind in FUNCTIONAL and x.keys in KEY_FUNCTIONAL for x in m.inputs):
         return False
@@ -178,8 +178,8 @@ def _gathers(op: Op, m: IndexMap) -> bool:
     if m.inputs[0].kind != "regroup":
         return True
     # Permuting intact axes moves whole slots. Splitting a position radix can pack several slots into a row.
-    defn = _definition(of(op), op)
-    if defn is None or op.inputs[0].physical_layout is None:
+    defn = term_for(of(op), op)
+    if op.inputs[0].physical_layout is None:
         return False
     out = defn.out
     return isinstance(out, term.Move) and isinstance(out.ix, term.Radix) and not out.ix.axes and not out.ix.outs

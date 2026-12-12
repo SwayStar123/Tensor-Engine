@@ -1,4 +1,6 @@
 """Rank-one writes and a bilinear read of a recurrent state, with optional decay and erasure."""
+from dataclasses import dataclass
+
 from .. import claims as claim_registry
 from ..assumptions import ACTIVATION_ALIGNMENT
 from ..primitives.delta_rule import (UNCORRELATED_SCORES, EFFECTIVE_MEMORY, FIRST_ORDER_CHANGE, INTEGRABLE_READ,
@@ -11,38 +13,60 @@ from . import term
 from .rules import Transfer
 
 
-def rank_one(t):
+@dataclass(frozen=True)
+class Transition:
+    slots: tuple[str, ...]
+    erase: bool
+    per: str | None = None
+
+    def matches(self, op, rec):
+        return (op.attrs.get("slots") == self.slots and op.attrs.get("erase") == self.erase
+                and op.attrs.get("per") == self.per and rec.labels[1].count == op.attrs.get("span")
+                and rec.memory in (op.attrs.get("span"), op.attrs.get("memory")))
+
+
+def rank_one(t) -> Transition | None:
     """S' = A S + w vᵀ, y = qᵀ S'. An erasure uses the same write w and the same decayed state."""
     if t.reverse or len(t.at) < 3 or len(t.args) != len(t.at):
-        return False
+        return None
     q, k, v, *gates = t.at
-    if (q.labels != k.labels or q.labels[:-1] != v.labels[:-1] or t.state.labels != (*k.labels, v.labels[-1])
-            or t.labels != t.args[2].labels):
-        return False
+    if (len(t.labels) < 3 or t.labels[1].sort != term.POSITION
+            or len(set((t.state, *t.at))) != len(t.at) + 1
+            or any(a.labels != (term.B, t.labels[1], *at.labels[1:]) for a, at in zip(t.args, t.at))
+            or not q.labels or not v.labels or q.labels[0] != term.B or q.labels[-1].sort != term.FEATURE
+            or v.labels[-1].sort != term.FEATURE or t.next.labels != t.state.labels
+            or q.labels[-1] == v.labels[-1] or q.labels != k.labels or q.labels[:-1] != v.labels[:-1]
+            or t.state.labels != (*k.labels, v.labels[-1]) or t.labels != t.args[2].labels):
+        return None
     match t.out, t.next:
         case (term.Ein(args=(probe, state)), term.Co(fn="add", args=(
                 carried, term.Co(fn="mul", args=(write, value))))):
             if probe is not q or state is not t.next or value is not v or t.out.labels != v.labels:
-                return False
+                return None
         case _:
-            return False
+            return None
+    slots = ("q", "k", "v")
     match write:
         case term.Co(fn="mul", args=(strength, key)):
+            slots += ("beta",)
             if not gates or gates.pop(0) is not strength or key is not k or strength.labels != q.labels[:-1]:
-                return False
+                return None
         case _ if write is not k:
-            return False
+            return None
+    erase = False
     match carried:
         case term.Co(fn="sub", args=(base, term.Co(fn="mul", args=(w, term.Ein(args=(key, prev)) as erased)))):
             if w is not write or prev is not base or key is not k or erased.labels != v.labels:
-                return False
+                return None
+            erase = True
             carried = base
     if not gates:
-        return carried is t.state
+        return Transition(slots, erase) if carried is t.state else None
     match carried:
         case term.Co(fn="mul", args=(decay, old)):
-            return gates == [decay] and old is t.state and decay.labels in (q.labels, q.labels[:-1])
-    return False
+            if gates == [decay] and old is t.state and decay.labels in (q.labels, q.labels[:-1]):
+                return Transition((*slots, "decay"), erase, "channel" if decay.labels == q.labels else "head")
+    return None
 
 
 def _slot(name: str) -> Need:
@@ -166,14 +190,14 @@ GRADIENT = Let("key", If(COHERENT, aligned_gain(KEY_SIZE, "aligned"),
 
 
 def _stated(self, op, assumptions=None):
-    from ..primitives.delta_rule import (gate_laws, independent_inputs, _shared, POOLED_GATE_ENERGY,
+    from ..primitives.delta_rule import (gate_laws, independent_inputs, shared_gate_sources, POOLED_GATE_ENERGY,
                                           WRITE_ERASURE_NONCANCELLATION, INDEPENDENT_INPUTS, CHANNEL_COUPLING)
     from ..channel_law import ISOTROPIC_SOURCE, NORM_LIMIT
     decay = "decay" in op.attrs["slots"]
     laws = gate_laws(op)
     pooled = None in laws.values()
     chained = not pooled and any(law.fan_ins or law.sphere for law in laws.values())
-    limit = chained and any(law.sphere or _shared(op, slot, law) for slot, law in laws.items())
+    limit = chained and any(law.sphere or shared_gate_sources(op, slot, law) for slot, law in laws.items())
     coupled = (chained and op.attrs["erase"] and decay and semantics.condition(CHANNEL_DECAY, op)
                and bool(laws["decay"].fan_ins))
     return (tuple(a for a in self.assumes if op.attrs["erase"] or decay or a is not EFFECTIVE_MEMORY)

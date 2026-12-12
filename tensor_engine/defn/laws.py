@@ -211,7 +211,8 @@ class Projection:
         rms = weight_std(op, ctx) * (1.0 if self.lookup else x.rms * math.sqrt(ctx.numel(self.fan)))
         rows = {}
         if (self.out and rms and getattr(ctx, "init_law", None) == InitLaw.GAUSSIAN and not self.window
-                and unknown_value(op) == "random draw" and fresh_use(op) and not op.value_mapped and op.param.ball is None):
+                and unknown_value(op) == "random draw" and fresh_use(op)
+                and not op.value_mapped and op.param.ball is None):
             fixed = self.lookup or self.fan in x.rows and x.rows[self.fan].fixed
             for i in range(len(self.out)):
                 dims = self.out[i:]
@@ -354,8 +355,8 @@ def evaluate(out, op, xs, ctx) -> Law:
                 return _selected(parts, op, read, ctx)
             if y.fn == "mul" and isinstance(y.args[1], t.Fac):
                 return read(y.args[0]).scaled(ctx.factor(op))
-        if isinstance(y, t.Rec) and scan.rank_one(y):
-            return opaque(moments(y, op, [x.moments for x in xs], ctx))
+        if isinstance(y, t.Rec) and (transition := scan.rank_one(y)):
+            return opaque(moments(y, transition, op, [x.moments for x in xs], ctx))
         raise NotImplementedError(f"{op.output.name}: no moment law for {type(y).__name__}")
     return read(out)
 

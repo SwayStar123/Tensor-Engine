@@ -57,11 +57,10 @@ from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, extent, factor, no_rule
 from ..param_geometry import UNRECORDED, op_share, routed_share, step_uses
-from ..defn import selection
+from ..defn import reads, selection, term
 from ..defn import rules as exponents
 from ..rulelang import semantics
 from ..sde import Exposure
-from ..defn import term
 from .base import (ALL, LOCAL, PARAM, POSITIVE, SCALE, Dependence, Primitive,
                    entry_floor, passes, rescaled)
 
@@ -122,12 +121,12 @@ def _trained_upstream(op: Op, index: int) -> bool:
     return any(o.param is not None and o.param.trainable for o in upstream_ops([op.inputs[index]]))
 
 
-def _trained_router(op: Op) -> bool:
+def trained_router(op: Op) -> bool:
     """Whether a trained parameter is upstream of the route's scores."""
     return _trained_upstream(op, 0)
 
 
-def _product_read(op: Op) -> bool:
+def product_read(op: Op) -> bool:
     """Whether the rules read the weights' and values' changes' product (`PRODUCT`) on unnormalised weights: both
     inputs are trained, and the weights are the scores themselves (normalised ones carry the sum-to-one constraint,
     which the measured counts do not cover)."""
@@ -154,7 +153,7 @@ def _score_uses(route: Op) -> set[int]:
 def router_use_splits(route: Op, use: Op, structure: Structure | str) -> bool:
     """Whether the use supports the route's split reading of its scores' change: a flat one only where it is not
     the router's (it reaches the scores through the router's rows) or it carries the route's selection on its rows
-    (`linear.ROUTED`: read on the selected rows)."""
+    (`defn.matrix.ROUTED`: read on the selected rows)."""
     if structure != Structure.FLAT:
         return structure in SPLIT_STRUCTURES
     if id(use) not in _score_uses(route):
@@ -164,7 +163,7 @@ def router_use_splits(route: Op, use: Op, structure: Structure | str) -> bool:
     return use.attrs.get("support_over") == over and over in rows
 
 
-def _weights_split(op: Op, assumptions) -> bool:
+def weights_split(op: Op, assumptions) -> bool:
     """Whether the route reads its weights' change split on member-private values at the init reading (`WEIGHTS`)."""
     return op.attrs["member_values"] and (assumptions is None or assumptions.gradient_scale != GradientScale.TRAINING)
 
@@ -218,7 +217,7 @@ def row_keeping_use(op: Op, graph: Graph) -> Op | None:
     return p if kept else None
 
 
-def _update_stated(op: Op, assumptions, split: bool) -> tuple[Stated, ...]:
+def update_stated(op: Op, assumptions, split: bool) -> tuple[Stated, ...]:
     """State the members' aligned sum and the router's split or fixed-count reading where supported."""
     refused = _rescaled_members(op, assumptions)
     members = {how for use, how in _trained_uses(op, 1, assumptions, True) if use.param.name not in refused}
@@ -312,7 +311,8 @@ UNCORRELATED_OWN_CHANGES = Stated(
 ALIGNED_ROUTED_PRODUCT = Stated(
     "aligned routed product",
     "the k selected members' products (weights' change x values' change) are read as adding aligned (gain k, "
-    "`route.PRODUCT`), an upper bound: their count 1 + rho (k - 1) lies in [0, k] exactly, k iff they are equal. "
+    "`defn.selection.PRODUCT`), an upper bound: their count 1 + rho (k - 1) lies in [0, k] "
+    "exactly, k iff they are equal. "
     "Under SGD or any other update only this bound is derived. After one sign step (first Adam step as eps -> 0; "
     "fixed-eps Adam on raw scores is not derived) from Gaussian init, selection held, eta -> 0, i.i.d. tokens and "
     "labels (D the stream width, F the members' hidden width): "
@@ -343,7 +343,7 @@ SELECTION_BIAS = Stated(
     "the graph",
     consequence=("route_flip",))
 
-def _flips(op, assumptions) -> bool:
+def selection_flips(op, assumptions) -> bool:
     """Whether ``op``'s rules read a flip term (`FLIP`): it re-selects, and the selection is not held."""
     return not op.attrs["selects_all"] and (assumptions is None or not assumptions.held_selection)
 
@@ -429,7 +429,7 @@ class Route(Primitive):
             spread += (Decided(UNSPLIT_ROUTER_UPDATE.name, Decision.FAILED, _unsplit_reason(op, unsplit)),)
         if rescaled := _rescaled_members(op, assumptions):       # refused (`_rescaled_refused`)
             spread += (Decided(RESCALED_ROUTED_UPDATE.name, Decision.FAILED, _rescaled_reason(op, rescaled)),)
-        if not _flips(op, assumptions):
+        if not selection_flips(op, assumptions):
             return spread
         # the flip term's lower sides: route_flip is unattained (`Claim.unattained`), so no rule reads them
         unread = f"{op.output.name}: route_flip reads only its upper side (`Claim.unattained`)"
@@ -1024,7 +1024,7 @@ def carried_selections(graph: Graph, over: Dim) -> dict[int, Op | str]:
     or DENSE (by tensor id). A route gives its scores and values its selection (whatever reaches its output); an op
     local along the group (`Primitive.local_along`), or mixing it only through a change of its output the loss is
     invariant to (`onset.invariances`), passes on its output's; a loss, a tensor without the group, or a member- or
-    position-mixing op makes it dense; dense joined with a selection is dense, two routes' selections (a union) are
+    position-mixing op with a full additive path makes it dense; dense dominates, two routes' selections are
     rejected; an op that passes no gradient (`Primitive.backward_zero`) contributes nothing."""
     from . import of
     from ..onset import invariances
@@ -1049,9 +1049,15 @@ def carried_selections(graph: Graph, over: Dim) -> dict[int, Op | str]:
                     continue
                 if out is None:
                     continue
-                local = out is not DENSE and of(user).local_along(user, over, index)
+                if out is DENSE or over not in t.dims:
+                    reaching.add(DENSE)
+                    continue
+                prim = of(user)
+                local = prim.local_along(user, over, index)
                 if isinstance(local, str):
                     local = local in unseen[user.output.name]
+                if local is False and not reads.covers_members(user, prim.defn(user), index, over):
+                    local = None
                 if local is None:
                     raise DerivationError(f"{user.output.name}: {user.kind} does not determine whether its input {index} "
                                           f"keeps route {out.output.name}'s selection along {over} (`Primitive.local_along`)")

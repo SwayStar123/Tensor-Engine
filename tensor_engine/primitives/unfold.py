@@ -115,7 +115,8 @@ class Unfold(Gather, Primitive):
         x = op.inputs[0]
         tap = term.feature(op.output.dims[-1], ":tap")
         if config["kind"] == "tensor":
-            labels = movement.axes(x.physical_layout or ("batch", "position", *x.dims))
+            layout = term.placement(x)
+            labels = movement.axes(layout) if layout is not None else movement.at(config["dimension"])
             axis = labels[config["dimension"]]
             window = term.Label("window", term.POSITION)
             ix = term.Aff(axis, window, tap, stride=config["step"], kernel=config["size"])
@@ -123,14 +124,25 @@ class Unfold(Gather, Primitive):
             out = term.move((*kept, tap), ix, term.Input(labels, 0))
         else:
             channel, = term.features(x.dims)
-            value = term.Input((term.B, channel, term.P), 0)
-            windows = term.Label("windows", term.POSITION)
-            pad = _pair(config.get("padding", 0))
-            ix = term.Aff(term.P, windows, tap, lo=pad, hi=pad, stride=_pair(config.get("stride", 1)),
-                          dilation=_pair(config.get("dilation", 1)), kernel=_pair(config["kernel_size"]))
-            patches = term.move((term.B, channel, tap, windows), ix, value)
+            positions = term.positions(2)
+            value = term.Input((term.B, channel, *positions), 0)
+            windows, taps = [], []
+            kernel = _pair(config["kernel_size"])
+            pad, stride, dilation = (_pair(config.get(k, default)) for k, default in
+                                     (("padding", 0), ("stride", 1), ("dilation", 1)))
+            for i, src in enumerate(positions):
+                window = term.Label(f"window{i}", term.POSITION)
+                offset = term.Label(f"offset{i}", term.FEATURE, extent=kernel[i])
+                ix = term.Aff(src, window, offset, lo=pad[i], hi=pad[i], stride=stride[i], dilation=dilation[i],
+                              kernel=kernel[i])
+                labels = tuple(window if l == src else l for l in value.labels)
+                value = term.move((*labels, offset), ix, value)
+                windows.append(window)
+                taps.append(offset)
+            patches = term.move((term.B, channel, tap, *windows), term.Radix(tuple(taps), (tap,), ("infer",)), value)
             flat = term.Label("flat", term.POSITION)
-            out = term.move((term.B, channel, tap, flat), term.Radix((windows,), (flat,), ("infer",)), patches)
+            ix = term.Radix(tuple(windows), (flat,), (("mul", *windows),))
+            out = term.move((term.B, channel, tap, flat), ix, patches)
             if not config.get("split_taps"):
                 packed = term.Label("packed", term.FEATURE, packed=(channel, tap))
                 out = term.move((term.B, packed, flat), term.Radix((channel, tap), (packed,), ("infer",)), out)

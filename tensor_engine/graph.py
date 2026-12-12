@@ -496,7 +496,7 @@ class Graph:
         """Register a labelled Defn by expansion. Each instruction runs through its ordinary graph rules and kernel.
 
         Input indices address ``inputs``; a Param declares a fresh weight, Fac uses ``factor``. Shared subterms
-        are computed once. The result is ``name``, intermediate outputs are ``name_0``, ``name_1``, ... in operand order.
+        are shared. The result is ``name``, intermediate outputs are ``name_0``, ``name_1``, ... in operand order.
         """
         from .defn.rules import read
         from .defn.program import require
@@ -672,6 +672,9 @@ class Graph:
             param.init_use = op
         op.output = self._tensor(name, dims, op)
         op.output.layout = of(op).output_layout(op)
+        if op.output.layout is None or any(x.placement is not None for x in inputs):
+            from .defn.layout import result_placement
+            op.output.placement = result_placement(op, of(op).defn(op))
         self.ops.append(op)
         read_by(op)
         return op.output

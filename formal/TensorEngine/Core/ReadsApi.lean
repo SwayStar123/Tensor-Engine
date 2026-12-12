@@ -15,12 +15,14 @@
    (`pullEventually`); `reads.join <read> <read>`; `reads.seed <F> <floor>` (`seedAt`); `reads.seedev <floor>`;
    `reads.atleast <F> <e> <c>` answers `true` / `false`; `reads.combine <read> <read>` (`combine`).
 
-   `reads.term` and `reads.norms`: label dictionary, upstream pair masks, topological nodes, root, input and
+   `reads.term`, `reads.norms`, `reads.member`: label dictionary, upstream pair masks, topological nodes, root, input and
    output dim lists (`defn/reads.py`). The first returns per-input maps, key and locality readings, then the
-   row count. The second returns normalization sum nodes with their direct feature inputs, if any. -/
+   row count. The second returns normalization sum nodes with their direct feature inputs, if any.
+   The last takes an input and a feature slot and returns its structural coverage bit. -/
 import TensorEngine.Core.TermIndex
 import TensorEngine.Core.Protocol
 import TensorEngine.Core.Term
+import TensorEngine.Core.Member
 
 namespace TensorEngine.Core.ReadsApi
 
@@ -199,6 +201,10 @@ def movement : Parser Movement := do
     | t => throw s!"expected an index instruction, got '{t}'"
   pure (a, axes, ix)
 
+/-- Structural support is an upper bound. Only use normal half-range literals as lower witnesses. -/
+def cellSupport (q : Rat) : Int :=
+  if q == 0 then 0 else if q > -1/16384 && q < 1/16384 then -1 else 1
+
 def node : Parser Node := do
   match ← token with
   | "in" => do let i ← nat; .input i <$> nats
@@ -221,13 +227,19 @@ def node : Parser Node := do
       if op == "coord" then return .pred ls (.coord (← nat))
       if op == "0" then return .pred ls .other
       throw "unknown predicate"
-  | "table" => do
+  | "buffer" => do
       let ls ← nats
       let rows ← optInt
-      let cell := do
-        let q ← rat
-        pure (if q == 0 then (0 : Int) else if q > -1/16384 && q < 1/16384 then -1 else 1)
-      .table ls (rows.map Int.toNat) <$> repeatP (do repeatP cell (← nat)) (← nat)
+      if rows.any (· ≤ 0) then throw "invalid buffer row count"
+      return .table ls (rows.map Int.toNat) []
+  | tag@"matrix" | tag@"fixed" => do
+      let ls ← nats
+      let rows ← repeatP (do repeatP rat (← nat)) (← nat)
+      let width := (rows.head?.getD []).length
+      unless width > 0 && rows.all (fun r => r.length == width) do throw "invalid table"
+      if tag == "fixed" then return .table ls (some rows.eraseDups.length) []
+      unless ls.length == 2 do throw "invalid matrix rank"
+      return .table ls (some rows.length) (rows.map fun row => row.map cellSupport)
   | "stop" => do let ls ← nats; .stop ls <$> nat
   | "draw" => .draw <$> nats
   | "opaque" => do let ls ← nats; .opaque ls <$> nats
@@ -291,7 +303,7 @@ def op : Parser String := do
       let F ← nat
       let e ← cexpr
       pure (toString (atLeastAt F e (← int)))
-  | tag@"reads.term" | tag@"reads.norms" => do
+  | tag@"reads.term" | tag@"reads.norms" | tag@"reads.member" => do
       let labels ← repeatP label (← nat)
       let masks ← repeatP (do let k ← nat; pure (k, Shows.window (← bit))) (← nat)
       let nodes ← repeatP node (← nat)
@@ -300,6 +312,11 @@ def op : Parser String := do
       let t := (⟨labels.toArray, nodes.toArray, root, masks⟩ : Term)
       let y ← dims
       unless wellFormed t xs y do throw "malformed term DAG"
+      if tag == "reads.member" then
+        let i ← nat
+        let k ← nat
+        let some (_, l) := xs[i]?.bind (·[k]?) | return "0"
+        return showBit (Member.covers t i l)
       if tag == "reads.norms" then
         return showList (fun (n, i) => toString n ++ " " ++ (i.map toString).getD "_") (normalizers t)
       let (rs, rows) := readings t xs y
