@@ -912,8 +912,8 @@ ASSUMPTION_DISPOSITIONS = {
     "vanishing Z-dot": "conditional modelling assumption — the relevant Tensor Programs derivative coefficient need not vanish",
     "undrawn init read as a draw": ("conditional modelling approximation — a constant or kept init is read with the "
                                     "random-matrix readings of an i.i.d. zero-mean draw, which it does not satisfy"),
-    "attained divisors": ("conditional modelling assumption — a rule dividing by a forward scale whose claim is an "
-                          "unattained upper bound reads it as attained (`solve._unattained_divisors`)"),
+    "attained divisors at " + PREFIX_MARK: ("conditional modelling assumption — a divisor's upper bound is read as "
+                                             "attained (`solve._unattained_divisors`)"),
     "attained change not cancelled": ("conditional modelling assumption — a read met through the attained part of a "
                                       "change reads it as a lower bound of the whole, whose unattained part is not "
                                       "shown strictly below it, assuming it does not cancel it "
@@ -1167,8 +1167,6 @@ ASSUMPTION_DISPOSITIONS = {
     "uniform query realised Gram": ("conditional modelling assumption — Isserlis at uniform weights with independent "
         "Gaussian key and value maps of one input and an independent output cotangent with zero between-sequence covariance"),
     "sink rows": "conditional modelling assumption, the backward second moment proved (claim sink_softmax_backward_second_moment) — the sink logit's gradient read Gaussian at the row law; its population part's linearised softmax and isotropic Jacobian are derived, not proved",
-    "latent first-step quadrature": "approximation, not proved — the expectation over the gates' Gaussian sources is randomized quasi-Monte Carlo over groups of per-use draws sharing a common draw; its error a standard-error estimate on scramblings fresh after the doubling stopped (refused above 3%), not a bound; noncancelling factors read as keeping the conditioned statistic's inverse moments finite; the within-sequence excess correlation read as per-use, a value's use correlation m^2 + (1 - m^2) u exact only for exchangeable entries, the uses' energies Gamma-matched given the common draw and the coherence ratios at their variance-weighted mean, none of these errors bounded",
-    "sinkhorn first-step quadrature": "approximation, not proved — moments are scrambled-Sobol quasi-Monte Carlo over i.i.d. Gaussian logits, the cotangent Gaussian and independent of them; the error is measured (relative 0 to 8e-4), not bounded",
     "stream second moments": "approximation, not proved — a weighted sum over correlated values read from second moments (separable along fixed axes, a Gaussian sum, a gradient orthogonal to the read); exact for copies and independent entries",
 }
 

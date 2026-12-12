@@ -3,9 +3,9 @@
 Python emits one certificate per final LP solve (`tensor_engine/certificate.py`); the verified core checks it
 (`Core/Cert.lean`, `cert` request) and reports each solved exponent `certified <x*> fragment|syntactic <claims>
 <premises>` or `uncertified: <first rejected row and reason>`, each pinned one uncertified, and each rejected row's
-reason, and each uncertified one's blocker family (`familyOf`). Without the core every exponent is `uncertified (core
-unavailable)`. `check(..., accept=families)` (`cert-whatif`) accepts those blocker families (`all`: every one but the
-verdict families and unstated premises): a what-if, never a verdict; its report names them (`Report.accepted`) and
+reason, and each uncertified one's blocker family (`Rejection.family`). Without the core every exponent is
+`uncertified (core unavailable)`. `check(..., accept=families)` (`cert-whatif`) accepts those blocker families.
+This is a what-if, not a verdict; its report names them (`Report.accepted`) and
 `check` refuses a report of another mode. Report and coverage: `tools/derivation_certificate.py`; each coefficient's
 blocker stack and the smallest family sets that certify given counts: `tools/cert_whatif.py`.
 
@@ -68,17 +68,25 @@ lowers them (a weaker disjunction, met by `x*` or refused).
 
 ## Rows
 
-A replayed term is a minimum of two affine forms, equal for an ordinary term (`Core/Divisor.lean`). At the result,
-through `cat` and `let` bodies, replay projects `saturate` each way and pairs the terms. Thus a norm can contribute
-`min(g + dx - x, g)` even in a lower replay. A non-lazy row never takes one arm as a lower bound: it drops the whole
-minimum from the own change and refuses coverage. Its other negative forward reads remain refused.
+**Replay** binds calls to ops and checks the unknown slots, channels, symbolic branches and decided reads. It
+collects claims; it does not discharge their premises. For a saturation at the result, through `cat`, `let` bodies
+and taken `ite` branches, `projectMin` runs both operands in model order. `pairedTerms` fuses the left and right
+projections, preserving effects. Ordinary terms give equal operands. A norm thus contributes `min(g + dx - x, g)`
+even in a lower replay.
 
-For a listed rule or require, only a recipe call counts. `relax` reads negative forward coefficients (except the
-variable bounded) at the cap 0: a forward variable can exceed the exact scale. Only the relaxation of an operand
-below both at all capped points justifies a row (`belowOther`). At `x*` the recipe instead substitutes exact divisors
-in both and checks the smaller. `scales` takes each output's greatest forward term, recursively reading inputs at
-their scales; missing or over-stated readings fail where needed. A call not shown attained, an exactly zero output
-or a parameter without a `sigma` variable needs `attained divisors`, reported for every coefficient when stated.
+**Justification** checks a listed rule or require against a recipe call and checks that its claims' premises are
+stated, not engine-decided. Negative forward coefficients (except the variable bounded) read the cap 0: a forward
+variable can exceed the exact scale. Only the relaxation of an operand below both at all capped points justifies a
+row (`belowOther`). Rejections carry their family separately from the text; names cannot change what a what-if accepts.
+
+**Feasibility** instead checks the smaller operand at `x*` after substituting exact divisors in both. `scales` takes
+each output's greatest forward term, recursively reading inputs at their scales. Missing or over-stated readings and
+unstated or decided claim premises fail where needed. Direct returns without a claim need an attained `passthrough`
+row for the op, forward variant and role taken (`Core/Attained.lean`); a crop or unfold need not attain its input's
+scale. A call not shown attained, an exactly zero output or a parameter
+without a `sigma` variable needs `attained divisors at <output>`. Premises behind divisor reads are reported for every
+certified coefficient in the solve. For a non-lazy lower bound (`Core/Lazy.lean`) one own term must suffice: both
+arms of its minimum must meet the bound and both rows enter the rebuild. Unresolved divisor inputs are refused.
 
 | `why` | checked |
 |---|---|
@@ -87,15 +95,16 @@ or a parameter without a `sigma` variable needs `attained divisors`, reported fo
 | `require calls` | a relaxed recipe require, not one rerun at substituted input scales |
 | `bound var` | `var`'s kind is one the recipe caps; the row is `var ≤ 0` |
 | `desideratum non_lazy` | enabled and stated, a covered op's `f - budget - o ≤ 0` with a single own term |
-| `none reason` | masked |
-
-A replay rejects: a call key the op fixes, `$` outside unknown slots, unknowns not of the op's own tensors, noise
-channels, a read the engine decided, an `orElse` whose first operand compares an unknown, and any claim (untaken `ite`
-conditions and an empty `orElse` first operand included) whose premise is unstated or decided.
+| `none tag reason` | masked |
 
 ## Proved (`Proofs/Core`)
 
-`certified_maximal`: `x*` meets the recipe (`Holds`) at its own capped divisor scales (`scales_capped`). No point
+`Replay.lean`: `projectMin_eval` recovers the model's symbolic `Exp.le` choice. With comparison at a real point
+instead, `pairedTerms_min` proves that both projections align and give the pointwise minimum. Substitution **after**
+a symbolic comparison need not give that minimum: a negative unknown can reverse the order (`eval_min_iff`).
+
+In the strict check, `certified_maximal` shows `x*` meets the recipe (`Holds`) at its own capped divisor scales
+(`scales_capped`). Unavailable scales default to 0; `entry_scales` shows those read are available. No point
 meeting it at **any** capped divisor scales improves the target while agreeing on earlier closure targets.
 `justified_holds` shows why no additional listed rows are needed. Relative to replayed terms, `Divisor.lean` proves
 the cap relaxation (`relax_implied`), recursive maximum (`scales_sound`) and minimum test (`entry_spec`).
@@ -124,7 +133,7 @@ flat and sign ones resting on stated premises; a replay reads it wherever an `xf
 (`rank_unread`), the balanced rank-one step's one fact-premised, the other flat caps resting on stated rank premises; a
 replay reads it on the axis line's ray wherever an `xf` rank is not exact (`rankOf_withRanks`, `fieldsOf_rank`).
 `Proofs/Core/Share.lean`: a replay reads the stated shares and `prd` (`shareOf_replay`). The one share read not decided
-is a whole gain's at share 1 where its terms reach the rule's summed or unchanged (`decided_whole_share`): the gain there
+is a whole gain's at share 1 where its terms reach the rule summed or unchanged (`decided_whole_share`): the gain
 is at least at any share at most 1 or none (`propagationGain_le_whole`), so such a replay is marked bound
 (`Expr.overstated`, `whole_share_bound`) and bounds no lower-bound row (`boundRead`): a `lower` replay drops an over-stated `cat` part
 (`Expr.dropOver`, trusted to keep a sublist of terms); attainment reads every branch of a covered read (`attainedRun`).

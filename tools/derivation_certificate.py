@@ -1,5 +1,5 @@
 """Certify a model's derivation under Adam (`tensor_engine.certificate`) and report: rows justified, the solved
-exponents certified, the first blockers by class, and a what-if (never a verdict): the coverage with blocker families
+exponents certified, the first blockers by family, and a what-if (never a verdict): the coverage with blocker families
 accepted (the core's `cert-whatif`; `decided`: the engine's decisions; `tools/cert_whatif.py` searches them).
 
     python tools/derivation_certificate.py <model> [--save <dir>] [--accept <family>|...]
@@ -9,7 +9,6 @@ Models: `llama-dense` (the dense Llama release proxy, as `experiments.release.ar
 from __future__ import annotations
 
 import argparse
-import re
 import time
 from collections import Counter
 from pathlib import Path
@@ -17,25 +16,6 @@ from pathlib import Path
 from tensor_engine import ADAM, certificate, derive_for
 from tensor_engine.model_zoo import models as M
 
-# blocker classes: (name, pattern of a first-rejection reason)
-CLASSES = [
-    ("recipe row left out", r"violates a row the recipe imposes"),
-    ("recipe rows not rebuilt", r"the recipe's rows are not rebuilt"),
-    ("decided read", r"decided by the engine: no core fact checker"),
-    ("attained update", r"update as attained"),
-    ("decided premise", r"decided by the engine \("),
-    ("premise not stated", r"not stated"),
-    ("pinned variable", r"reads pinned variable"),
-    ("pinned exponent", r"pinned to a previous solve"),
-    ("union piece", r"union piece"),
-    ("desideratum not rebuilt", r"desideratum"),
-    ("unbound unknown", r"not read at its forward variable|not its change variable|the parameter's|reads another|"
-                        r"parameter scales"),
-    ("symbolic branch", r"compares an unknown"),
-    ("replay mismatch", r"no replayed term"),
-    ("x* infeasible", r"x\* violates"),
-    ("LP", r"LP certificate does not check"),
-]
 ZOO = ("mlp", "lookup_mlp", "prenorm_mlp_stack", "transformer", "gpt", "deep_transformer", "attention_block")
 
 
@@ -46,10 +26,6 @@ def plain(name: str):
         from experiments.release import arms
         return arms.derived(proxy_config("dense", seq=TRACE_SEQ))[1]
     return derive_for(getattr(M, name)(), ADAM)
-
-
-def classify(verdict: str) -> str:
-    return next((name for name, pattern in CLASSES if re.search(pattern, verdict)), "other")
 
 
 def checked(e: certificate.Emitted, accept: frozenset) -> certificate.Report:
@@ -87,7 +63,7 @@ def main() -> None:
                 if v in report.reads else ""
             print(f"  {v}: {verdict[:200]}{reads}")
         print("first blockers:")
-        for name, n in Counter(classify(v) for v in verdicts.values() if v != "certified").most_common():
+        for name, n in Counter(family for family, _ in report.blockers.values()).most_common():
             print(f"  {n:3d}  {name}")
         if report.rows:
             accept = frozenset(args.accept.split("|"))

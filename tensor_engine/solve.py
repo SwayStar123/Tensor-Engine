@@ -6565,10 +6565,13 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
     derivation.refusal_only_attainment = built.refusal_only_attainment
     if unattained_divided:
         from .findings import nearest_params
-        statement = attained_divisors([t for t in graph.tensors if t in unattained_divided])     # in graph order
-        derivation.stated += (statement,)
-        for name in sorted({p for t in unattained_divided for p in nearest_params(graph, t)}):
-            derivation.param_stated[name] = derivation.param_stated.get(name, ()) + (statement,)
+        for t in graph.tensors:
+            if t not in unattained_divided:
+                continue
+            statement = attained_divisors(t)
+            derivation.stated += (statement,)
+            for name in nearest_params(graph, t):
+                derivation.param_stated[name] = derivation.param_stated.get(name, ()) + (statement,)
     derivation.stated += _buffers_attained(derivation, divided)
     derivation.stated += tuple(reading for reading in structure.charged() if reading not in derivation.stated)
     derivation.proof_forms_capped = tuple(sorted(str(v) for v in built.capped))

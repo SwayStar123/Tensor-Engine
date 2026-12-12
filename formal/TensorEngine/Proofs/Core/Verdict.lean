@@ -9,7 +9,7 @@ namespace TensorEngine.Core.Cert
 open TensorEngine.Solver
 
 /-- Each row of a masked LP is `0 ≤ 0` or the row at its index, whose rejection is `none`. -/
-theorem masked_row (rows : List Row) (errs : List (Option String)) (i : Nat) (r : Row)
+theorem masked_row (rows : List Row) (errs : List (Option Rejection)) (i : Nat) (r : Row)
     (h : (masked rows errs)[i]? = some r) : r = ⟨[], 0⟩ ∨ (rows[i]? = some r ∧ errs[i]? = some none) := by
   simp only [masked, List.getElem?_map, List.getElem?_zip_eq_some, Option.map_eq_some_iff] at h
   obtain ⟨⟨r', e⟩, ⟨hr, he⟩, rfl⟩ := h
@@ -18,7 +18,7 @@ theorem masked_row (rows : List Row) (errs : List (Option String)) (i : Nat) (r 
   | some _ => exact Or.inl rfl
 
 /-- A point satisfying every row satisfies the masked rows. -/
-theorem feasible_masked (rows : List Row) (errs : List (Option String)) (x : Nat → ℝ) (hx : Feasible rows x) :
+theorem feasible_masked (rows : List Row) (errs : List (Option Rejection)) (x : Nat → ℝ) (hx : Feasible rows x) :
     Feasible (masked rows errs) x := by
   intro r hr
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hr
@@ -36,7 +36,7 @@ theorem violated_none (lp : Certificate) (h : violated lp = none) :
 
 /-- A certified coefficient: `x*` is lexicographically maximal, in its closure's order and without pins, over the whole
     certificate LP and over its masked LP, and `recipe` is none. -/
-theorem verdict_none_lexMax (c : Cert) (errs : List (Option String)) (recipe : Option String) (k : Nat)
+theorem verdict_none_lexMax (c : Cert) (errs : List (Option Rejection)) (recipe : Option Rejection) (k : Nat)
     (h : verdict c errs recipe k = none) :
     let lp := sub c (masked c.lp.rows errs) k
     LexMax c.lp.rows [] lp.order (fun i => ((c.lp.at i : ℚ) : ℝ)) ∧

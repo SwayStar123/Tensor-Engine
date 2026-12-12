@@ -67,7 +67,7 @@ def test_the_report_echoes_the_premises_and_what_each_certified_exponent_read():
 
 @needs_core
 def test_accepting_a_blockers_family_moves_it_on_and_no_what_if_accepts_a_refutation():
-    """`cert-whatif`: accepting the family (`Cert.familyOf`) of an exponent's strict blocker gives it another blocker or
+    """`cert-whatif`: accepting the family of an exponent's strict blocker gives it another blocker or
     certifies it; the core refuses a what-if naming a refuted row's family (`Cert.refusedFamilies`)."""
     _, emitted = _emitted()
     strict = certificate.check(emitted)
@@ -159,12 +159,10 @@ def test_the_emitted_norm_rows_replay():
     assert frozen.isdisjoint(certificate.check(emitted).rejected)
 
 
-def test_the_cores_attainment_premises_are_the_engines():
-    source = (Path(__file__).parents[1] / "formal/TensorEngine/Core/Divisor.lean").read_text(encoding="utf-8")
-    assert f'def divisorPremise : String := "{attained_divisors(["x"]).name}"' in source
-    source = (Path(__file__).parents[1] / "formal/TensorEngine/Core/Change.lean").read_text(encoding="utf-8")
-    assert f'def grownPremise : String := "{assumptions.GROWN_MAP_ATTAINMENT.name}"' in source
-    assert f'def cancellationPremise : String := "{assumptions.attained_change_uncancelled(["x"]).name}"' in source
+def test_the_cores_divisor_premise_is_the_engines():
+    premise = attained_divisors("x")
+    assert premise.name == f"{premise.family} at x"
+    assert ("divisor", premise.family) in rests.by_reading()
 
 
 def test_the_cores_noise_channels_are_the_engines():

@@ -178,12 +178,36 @@ def saturateExact (env : Env) (a b : Expr) : Bool :=
   | .ok xs, .ok ys => termsBelow xs ys || termsBelow ys xs
   | _, _ => false
 
-/-- Project minima whose terms reach the result unchanged. For read analysis keep both operands. -/
-def Expr.projectMin (pick : Expr → Expr → Expr) : Expr → Expr
-  | .letE n a b => .letE n a (b.projectMin pick)
-  | .cat a b => .cat (a.projectMin pick) (b.projectMin pick)
-  | .saturate a b => pick a b
+/-- For read analysis, keep both operands of every minimum reaching the result unchanged. -/
+def Expr.minimumReads : Expr → Expr
+  | .letE n a b => .letE n a b.minimumReads
+  | .cat a b => .cat a.minimumReads b.minimumReads
+  | .ite c a b => .ite c a.minimumReads b.minimumReads
+  | .saturate a b => .cat a b
   | e => e
+
+/-- `eval` with the comparison at result-position minima left to `pick`. Both operands run,
+    in model order and with the model's effects. All other computations use `eval` unchanged. -/
+def projectMin {α : Type} (pick : Exp → Exp → α) (env : Env) : Expr → RuleM (List α)
+  | .letE n a b => do
+    let v ← eval env a
+    projectMin pick { env with bound := (n, v) :: env.bound } b
+  | .cat a b => do
+    let xs ← projectMin pick env a
+    let ys ← projectMin pick env b
+    pure (xs ++ ys)
+  | .ite c a b => do
+    if ← holds env c then projectMin pick env a else projectMin pick env b
+  | .saturate a b => do
+    let x ← oneTerm (← eval env.atExact a)
+    let y ← oneTerm (← eval env b)
+    pure [pick x y]
+  | e => do
+    let xs ← eval env e
+    pure (xs.map fun x => pick x x)
+
+/-- Fuse the two projections into one run (`Proofs/Core/Replay.lean`). -/
+def pairedTerms := projectMin Prod.mk
 
 /-! ### Decided reads
 
@@ -388,8 +412,8 @@ def Expr.overstated (env : Env) (own : Own) (e : Expr) : List String :=
   ((e.decided env own false).filter (!covered.contains ·)).map label |>.eraseDups
 
 mutual
-/-- The fragment `eval_commutes` (`Proofs/Core/Replay.lean`) covers: no comparison anywhere (`maxOf`, `prune`, `effectiveCount`, `saturate`, the
-    gains and `Cond.le` are out, whatever they read). -/
+/-- The fragment `eval_commutes` (`Proofs/Core/Replay.lean`) covers: no comparison anywhere
+    (`maxOf`, `prune`, `effectiveCount`, `saturate`, gains and `Cond.le` are out, whatever they read). -/
 def Expr.substFrag : Expr → Bool
   | .maxOf _ | .prune _ | .effectiveCount _ _ | .saturate _ _ | .updateGains .. | .sumGains _ _
   | .propagationGain .. => false

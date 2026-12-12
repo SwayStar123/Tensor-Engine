@@ -110,7 +110,7 @@ def _param_sums(op) -> bool:
 def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zeros: dict[str, bool]) -> list[str]:
     """Bound graph IR (`Core/CertData.lean`'s `op`, `stream` and `var` lines): each op's fields (`op_fields`
     under the derivation's assumptions), inputs, the operands its rules read past them (`rules.operands`), the inputs'
-    absorption marks and encodings, output, stream (`-`: none), factor (`_` none, `free` the engine derives it),
+    declared encodings, output, stream (`-`: none), factor (`_` none, `free` the engine derives it),
     own-change budget (`solve._own_budget`), whether its output is exactly zero or unit, whether its parameter is mapped
     (`Graph.fixed_inits`), whether its forward reads are split (`solve.reads_own_row`, `solve._mean_parts`), whether
     its parameter is a sign-symmetric draw and every coordinate it sums over has a parameter axis (`_param_sums`: the
@@ -129,8 +129,6 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zeros: dict[
         factor = "_" if not op.has_factor else "free" if op.factor is None else enc(op.factor)
         reads = rules.operands(op)[len(op.inputs):]
         head = {"in": ";".join(token(t.name) for t in op.inputs) or "-",
-                "trainable": "1" if op.param is not None and op.param.trainable else "0",
-                "absorbed": ";".join("1" if t.name in op.attrs.get("absorbed", {}) else "0" for t in op.inputs) or "-",
                 "reads": ";".join(token(t.name) for t in reads) or "-",
                 "enc": ";".join(token(t.encoding or "_") for t in op.inputs) or "-", "out": token(op.output.name),
                 "stream": "-" if stream is None else token(stream), "factor": factor,
@@ -175,7 +173,7 @@ class Report:
     """The core's report of one certificate: the blocker families a what-if accepted (empty: the strict check; else
     not a verdict), rows justified of all, the assumptions and premises it echoes, why each rejected row is (by
     index), each solved or pinned exponent's verdict (``certified`` or ``uncertified: <first rejection>``) and the
-    family of that rejection (`Cert.familyOf`) with whether a what-if may accept it and, for a certified one, the
+    family of that rejection (`Cert.Rejection`) with whether a what-if may accept it and, for a certified one, the
     claims its rows read, the premises they rest on and whether every replay it read stays in the proved fragment
     (`Expr.substFrag`), and the outputs it shows covered or whose forward independence it proves."""
     accepted: frozenset
@@ -208,13 +206,13 @@ def _whys(lex: sc.LexSolve, cert, build, calls: dict[Call, int]) -> list[str]:
         elif op is not None:
             whys.append(f"require {candidates}")
         else:
-            whys.append("none " + _token(f"no rule emitted it: {reason}"))
+            whys.append("none unemitted " + _token(f"no rule emitted it: {reason}"))
     plain = [(d, level) for d, level in zip(lex.desiderata, cert.levels) if len(d.alternatives) == 1]
     for k, reason in enumerate(cert.whys[len(rows):]):
         if k >= len(plain):
-            whys.append("none " + _token(f"{reason}: a union piece, its uniqueness not in the certificate"))
+            whys.append("none union " + _token(f"{reason}: a union piece, its uniqueness not in the certificate"))
         elif plain[k][1] != 0:
-            whys.append("none " + _token(f"desideratum relaxed by {plain[k][1]}: {reason}"))
+            whys.append("none relaxed " + _token(f"desideratum relaxed by {plain[k][1]}: {reason}"))
         else:
             whys.append(f"desideratum {plain[k][0].family}")
     return whys
