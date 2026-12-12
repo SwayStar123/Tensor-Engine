@@ -15,7 +15,7 @@ from ..rulelang import DX, G, ONE_, X, claim, present
 from ..index_maps import position_wise
 from .base import (first_order, CARRIES, ConditionalMean, conditional_mean, KEPT, MASKED, POSITIVE, RELEASED, SHIFTS,
                    Dependence, Primitive, Sums, every_entry, fixed_alike, loaded_table_stated, loaded_table_tail,
-                   own_first, passes, same_axes, NONPOSITIVE)
+                   own_first, passes, same_axes, NONPOSITIVE, entry_ceiling, entry_floor)
 
 
 class Offset(ConditionalMean, Primitive):
@@ -198,6 +198,8 @@ class Offset(ConditionalMean, Primitive):
             abs_mean = abs(c)
         elif x.abs_mean is None and math.isclose(x.kurt, 3.0):
             abs_mean = folded_mean(c, x.rms)
+        elif entry_floor(op.inputs[0]) if c > 0 else entry_ceiling(op.inputs[0]):    # x on c's side: |x + c| = |x| + |c|
+            abs_mean = x.abs + abs(c)
         else:
             raise FirstStepRefused(f"{op.output.name}: E|x + c| of an input whose law is carried only by its RMS, E|x| and "
                                    f"kurtosis ({x.kurt:g}) is not determined")
