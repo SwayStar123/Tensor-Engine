@@ -17,7 +17,7 @@ from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule, traili
 from ..rulelang import COPIES, DX, G, ONE_, UPDATE, X, Else, Need, Var, broadcast_pick, claim, present
 from ..index_maps import position_wise
 from .base import (first_order, ALL, CARRIES, KEPT, KEYS, MASKED, PARAM, POSITION, RELEASED, SHIFTS, SUBGAUSSIAN, Dependence,
-                   Primitive, Sums, Tail, equal, heavier, mix, own_first, pairwise_contractions, param_along,
+                   Primitive, Tail, equal, heavier, mix, own_first, pairwise_contractions, param_along,
                    param_axes, passes, per_entry_support, released_zeros_stated, rescaled, same_axes, scaled_tail,
                    sign_symmetric_draw, stored_std, suffix_axes, weight_gradient, weight_std, use_positions)
 from ..netsor import Identity, Outside
@@ -48,7 +48,6 @@ class AddedParameter(Primitive):
     """x + b, b read at each output entry (broadcast or gathered): the rules `Bias` and `ScoreBias` share."""
     flip_sum = True             # x + b
     adds_param = True
-    sums = Sums.DECLARED
     elementwise = True
     layout_preserving = True
     equivariant = True
@@ -56,9 +55,6 @@ class AddedParameter(Primitive):
 
     def output_layout(self, op):
         return op.inputs[0].physical_layout
-
-    def forward_sums(self, op):
-        return ()                           # its parameter's gradient sums; the forward adds one term
 
     def sum_rule(self, op, d):
         """The weight gradient over its uses (`weight_gradient`), P_eff the graph's positions."""
@@ -195,6 +191,9 @@ class Bias(AddedParameter):
 
     def keeps_entries(self, op):
         return False
+
+    def forward_sums(self, op):
+        return ()                           # its parameter's gradient sums; the forward adds one term
 
     def gradient_support(self, op):
         # an unsliced bias receives the backward signal at every stored coordinate
