@@ -618,6 +618,13 @@ def time_round(params: Mapping[str, TimeParam], k: int, readings: Orders, upper:
     return state
 
 
+@verified(lambda gate, init, change: init)
+def box_corner(gate: bool, init: Scale, change: Scale | None) -> Scale:
+    """A boxed input's lower corner at a state (`Core/Box.lean` `corner`, `corner_sound`): its init order, raised to
+    its ``change`` attained there where ``gate`` (`onset.rows_recur`) holds; without the core, its init order."""
+    return decode(ask(f"box.corner {int(gate)} {_scale(init)} {_optional(change, _scale)}"))
+
+
 def _no_moments(term: str) -> None:
     """The fallback decider: no moments (a caller reads another path and states `UNAVAILABLE`)."""
     return None

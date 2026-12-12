@@ -8691,8 +8691,8 @@ def _param_grads(graph: Graph, grad: dict, acts: dict, ctx: _EvalContext, seen: 
 
 def state(d: Derivation, scales: dict[str, ParamScales], a: Assumptions, forward: dict[str, Mono] | None = None,
           layers: bool = True, forward_at=None, earliest: dict[str, ParamScales] | None = None,
-          low: dict[str, Scale] | None = None,
-          fell: dict[str, set[bool]] | None = None) -> tuple[dict, dict, dict, dict]:
+          low: dict[str, Scale] | None = None, fell: dict[str, set[bool]] | None = None,
+          attained: dict[str, Scale | None] | None = None) -> tuple[dict, dict, dict, dict]:
     """(change, tensor gradient, parameter gradient, layer readings) scales by name of a training state of ``d``'s
     parameterization under ``a``: a gradient the largest over its stream blocks' layers, with ``layers`` each
     parameter's that read differently (`_read_earliest`, whose violations the derivation reports; refused where a
@@ -8702,14 +8702,16 @@ def state(d: Derivation, scales: dict[str, ParamScales], a: Assumptions, forward
     ``forward_at`` the same at the earliest layer (`earliest_layer`), whose copies' parameters are at ``earliest``
     (default ``scales``: grown as the representative's). ``low``: by tensor name, a lower bound on its forward the
     rules read it at too (`_corners`; at the earliest layer only where held at the representative's); ``fell`` collects
-    the inputs a rule falls in (`_EvalContext.fell`). Refused with `BoxDiverges` where every issue rests on boxes
-    (`_refused`)."""
+    the inputs a rule falls in (`_EvalContext.fell`), ``attained`` each tensor's attained change
+    (`_EvalContext.attained_change`). Refused with `BoxDiverges` where every issue rests on boxes (`_refused`)."""
     forward = d.forward if forward is None else forward
     seed = _EvalContext(d.graph, a, d.evaluated_factors)
     seed.low = {t: low[t.name] for t in d.graph.tensors.values() if (low or {}).get(t.name) is not None}
     seed.fell = fell
     # open (todo O6): an onset state's regimes reach no derivation's stated list, as `Orders.stated` does not
     ctx, fwd, change, _ = _sweep(d.graph, scales, a, d.evaluated_factors, forward=forward, like=seed)
+    if attained is not None:
+        attained.update(ctx.attained_change)
     acts = _activations(a, fwd, change)
     grad, _ = _backward(d.graph, acts, scales, ctx)
     seen = read_states(d.graph, DepthScales(a, {t.name: v for t, v in fwd.items()}, _changes(change), scales,

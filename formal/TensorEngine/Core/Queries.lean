@@ -6,10 +6,11 @@
    `Core/TiesApi.lean`; the product comparison (`sign-log`): `Core/SignLogApi.lean`; separability (`separable`):
    `Core/SeparableApi.lean`; the onset recurrence's step and class (`time.round`, `time.class`): `Core/TimeApi.lean`;
    `time.clock` and `time.filter`: `Core/TimeFilterApi.lean`; `time.schedule`, `time.dominant` and `time.clip`:
-   `Core/TimeProgramApi.lean`.
+   `Core/TimeProgramApi.lean`; the interval read's lower corner (`box.corner`): `Core/Box.lean`.
    `structure <descriptor>` answers the update structure (`Core/Structure.lean`: `aligned`, `flat` or `sign`),
    `rank <descriptor>` its update rank (`Core/Rank.lean`: `_`, `exact` or a mono); `proved` answers the table
    `proved`. -/
+import TensorEngine.Core.Box
 import TensorEngine.Core.MomentApi
 import TensorEngine.Core.ParityApi
 import TensorEngine.Core.Rank
@@ -52,6 +53,7 @@ def proved : List (String × List String) :=
      "Program.schedule_size", "Program.schedule_readout", "Program.schedule_decay", "Program.schedule_per_step",
      "Program.schedule_coupled", "Program.schedule_update", "Program.schedule_diffusion", "Program.schedule_eps",
      "Program.schedule_damping", "Program.schedule_premises", "Program.schedule_offset", "Program.offset_sound"]),
+   ("box.corner", ["TensorEngine.Core.Box.corner_sound", "TensorEngine.Core.Box.corner_init"]),
    ("time.class", time ["staircase_collapse", "staircase_feedback"]),
    ("time.round", scale ["sval_neg", "wf_neg", "sval_smul", "wf_smul", "sval_sub", "wf_sub"]),
    ("time.clock", time ["clock_average", "clock_class", "clock_growing", "clock_batch", "clock_crossing",
@@ -65,6 +67,7 @@ def query (request : String) : Except String String :=
   let tokens : List String := (request.splitOn " ").filter (!·.isEmpty)
   match tokens.head? with
     | some "time.schedule" | some "time.dominant" | some "time.clip" => TimeProgramApi.run.run' tokens
+    | some "box.corner" => Box.run.run' tokens
     | some "unit-shift" => ScaleApi.shift.run' tokens.tail
     | some "support" => SupportApi.run.run' tokens
     | some "ties" => TiesApi.run.run' tokens

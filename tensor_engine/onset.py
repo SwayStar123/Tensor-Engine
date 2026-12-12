@@ -27,12 +27,14 @@ from typing import Callable, Collection, Iterable, NamedTuple
 
 from . import copies as copy_sets, core, provenance, roles, rule_memo, rules
 from .assumptions import (BOX_CORNER_PEAK, CROSS_ENTROPY_SHIFT, EXACT_COPIES, INIT_KINK_DENSITY,
-                          NESTED_BUILT_SHARE, NORMALISER_ATTAINED, NORMALISER_INIT_ATTAINED, NORMALISER_INIT_ROWS,
-                          NORMALISER_NO_CANCELLATION, ZERO_PRODUCTS,
+                          FIXED_ID_LAW, NESTED_BUILT_SHARE, NORMALISER_ATTAINED, NORMALISER_INIT_ATTAINED,
+                          NORMALISER_INIT_ROWS, NORMALISER_NO_CANCELLATION, ROW_MEMORY, UPDATE_INPUT_ALIGNMENT,
+                          ZERO_PRODUCTS,
                           Assumptions, Checked, GradientScale, Propagation, Stated, floor_attained, joint_rule)
 from .errors import ScaleTooComplex
 from .exponents import ONE, Mono, Scale, is_envelope, mono_max, normal, ray_label, witness
-from .graph import Graph, Op
+from .checks import Passed
+from .graph import DENSE, Graph, Op
 from .param_geometry import param_geometry
 from .primitives import of
 from .primitives.base import (ANY, FEATURES, KEYS, LOCAL, PARAM, SCALE, backward_cuts, gets_gradient,
@@ -1327,19 +1329,22 @@ def _singular_kinks(graph) -> list[str]:
 
 
 def _falls_reads(derivation, t: str, boxed: set[bool], x0: Scale | None, change: Scale | None,
-                 dropped: dict[str, Stated]) -> tuple[Stated, ...]:
+                 dropped: dict[str, Stated], raised: bool) -> tuple[Stated, ...]:
     """What the reads of input ``t`` that a rule falls in rest on at a state whose accumulated change of it is
     ``change`` (nothing where none: the init forward the derivation reads). Read at its upper order alone (``boxed``
     holds False): Cor 3b (N3), `NORMALISER_ATTAINED`, or why its box was dropped (``dropped``). Read through its box
     (True): `BOX_CORNER_PEAK`; where it is pinned (N2: a renormalised output), its floor's attainment in training;
     where its init order ``x0`` is attained by its rows (`Derivation.attained_forward`) and the change strictly below
     it (N1), `NORMALISER_INIT_ROWS` and those rows' premises (`solve.forward_premises`); else what is missing of N1:
-    `NORMALISER_INIT_ATTAINED`, `NORMALISER_NO_CANCELLATION`."""
+    `NORMALISER_INIT_ATTAINED`, `NORMALISER_NO_CANCELLATION`. A corner ``raised`` to the attained change
+    (`_lower_corners`) rests on the gate's premises too (`rows_recur`) and on no step cancelling it."""
     if change is None:
         return ()
     found = [dropped.get(t, NORMALISER_ATTAINED)] if False in boxed else []
     if True in boxed:
         found.append(BOX_CORNER_PEAK)
+        if raised:
+            found.extend([UPDATE_INPUT_ALIGNMENT, FIXED_ID_LAW, ROW_MEMORY, NORMALISER_NO_CANCELLATION])
         producer = derivation.graph.tensors[t].producer
         if producer is not None and of(producer).renormalises_output(producer):
             found.append(floor_attained("output", t).remainder)
@@ -1350,6 +1355,38 @@ def _falls_reads(derivation, t: str, boxed: set[bool], x0: Scale | None, change:
                          [s for s, missing in ((NORMALISER_INIT_ATTAINED, not rows),
                                                (NORMALISER_NO_CANCELLATION, not strict)) if missing])
     return tuple(found)
+
+
+def rows_recur(graph: Graph, name: str) -> Passed:
+    """The structural gate of update-input alignment (`UPDATE_INPUT_ALIGNMENT`) for every update reaching tensor
+    ``name``: it reads (through the forward) only parameters and id inputs over fixed dims, whose rows recur across
+    steps (`FIXED_ID_LAW`, `ROW_MEMORY`), so a step's update acts on a later step's rows as on its own (LLN). A dense
+    input, or ids over a growing dim, fails it: a fresh draw overlaps the last at CLT order (Model C)."""
+    stack, seen = [graph.tensors[name]], set()
+    while stack:
+        t = stack.pop()
+        if id(t) in seen:
+            continue
+        seen.add(id(t))
+        if t.producer is not None:
+            stack.extend(t.producer.inputs)
+        elif t.encoding == DENSE or any(d.size.powers for d in t.dims):
+            return False
+    return True
+
+
+def _lower_corners(derivation, kept: dict[str, Scale], recur: set[str], at: core.TimeState, trained: list[str], a,
+             forward) -> dict[str, Scale]:
+    """Each kept box's lower corner at the state after ``at``'s steps (`core.box_corner`): its init order, raised where
+    its rows recur (`rows_recur`) to its change attained there, every parameter's grown part read at its core-attained
+    order (an inflated one, grown above every attained update, left out), from init."""
+    if not recur & kept.keys():
+        return dict(kept)
+    grown = {p: None if (p, 0) in at.inflated else at.attained.get((p, 0)) for p in trained}
+    scales = {p: replace(s, mu=grown[p], grown=None) if p in grown else s for p, s in derivation.scales.items()}
+    attained: dict[str, Scale | None] = {}
+    state(derivation, scales, a, forward, layers=False, attained=attained)
+    return {t: core.box_corner(t in recur, x, attained.get(t)) for t, x in kept.items()}
 
 
 def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple], peak: dict[str, Scale],
@@ -1367,10 +1404,13 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
     dormant = zero - set(trained)       # frozen zero-init: zero for good, never read at its stand-in growth
     stepping = [p for p in trained if optimizer.steps_at_zero_gradient(graph.params[p], geometry[p])]
     on = onset(graph, zero, strict=False, stepping=stepping)
-    # the interval read (aligned only): each rule also read at its falling inputs' init orders (none where exactly zero
-    # there); a box through which a stream diverges is dropped, its input read at its upper order (`_falls_reads`)
+    # the interval read (aligned only): each rule also read at its falling inputs' lower corners (`_lower_corners`:
+    # init orders, none where exactly zero there, raised where rows recur); a box through which a stream diverges is
+    # dropped, its input read at its upper order (`_falls_reads`)
     init = {t: v for t, v in init_forward(derivation).items() if v is not None} if aligned else {}
+    kept = dict(init) if aligned else None
     low = dict(init) if aligned else None
+    recur = {t for t in init if rows_recur(graph, t)}
     fell: dict[str, set[bool]] | None = {} if aligned else None
     dropped: dict[str, Stated] = {}
     scales = derivation.scales
@@ -1389,10 +1429,11 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
                     raise
                 for t in error.tensors:
                     low.pop(t, None)
+                    kept.pop(t, None)
                     dropped[t] = NORMALISER_ATTAINED.refused_by(error)
         for t, boxed in (fell or {}).items():
             rests = _falls_reads(derivation, t, boxed, init.get(t), out.delta[-1].get(t) if out.delta else None,
-                                 dropped)
+                                 dropped, t in low and low[t] != init[t])
             if rests:
                 out.interval_inputs[t] = tuple(dict.fromkeys((*out.interval_inputs.get(t, ()), *rests)))
                 out.stated = tuple(dict.fromkeys((*out.stated, *rests)))
@@ -1446,6 +1487,11 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
         nonzero = {t for t in graph.tensors if on.nonzero[t] is not None and on.nonzero[t] < k}
         plain = not dormant and all(grown[p] == scales[p].grown for p in zero_init)
         forward = derivation.forward if plain else _forward_at(derivation, now, before, still_zero | dormant, nonzero)
+
+        if aligned and k > 1:
+            low.clear()
+            low.update(_lower_corners(derivation, kept, recur, prev, trained,
+                                      built_by(k - 1, GradientScale.TRAINING), forward))
 
         def forward_at(a, held):        # the same state's forward at a block's earliest layer (`solve.earliest_layer`)
             return _forward_at(derivation, now_early, a, still_zero | dormant, nonzero, held, checked=False)
