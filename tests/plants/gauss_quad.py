@@ -9,7 +9,7 @@ import numpy as np
 
 from tensor_engine import constants, gauss_quad
 from tensor_engine.errors import DerivationError
-from tensor_engine.gauss_quad import Program, act_corr_bound, act_moment_bound, expectation
+from tensor_engine.gauss_quad import Program, act_abs_bound, act_corr_bound, act_moment_bound, expectation
 from tests.plants import Plant
 
 
@@ -50,6 +50,9 @@ PLANTS = {
     "tensor_engine.gauss_quad:act_moment_bound": Plant(lambda: act_moment_bound("tanh", 2, 2.0 ** -40),
                                                        lambda: act_moment_bound("tanh", 2, 2.0 ** -20),
                                                        raises=DerivationError, core=True),
+    "tensor_engine.gauss_quad:act_abs_bound": Plant(lambda: act_abs_bound("silu", 2.0 ** -40),
+                                                    lambda: act_abs_bound("silu", 1.0, 2.0 ** -10),
+                                                    raises=DerivationError, core=True),
     "tensor_engine.gauss_quad:_activation": Plant(lambda: gauss_quad._activation("sqrt", Program(), 0),
                                                   lambda: gauss_quad._activation("tanh", Program(), 0),
                                                   raises=DerivationError),
