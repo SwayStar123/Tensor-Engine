@@ -1181,6 +1181,7 @@ OUTSIDE_THE_DERIVATION = frozenset({
     "unsettled built shares", "constant-key rows unconfirmed", "masked-row effects unconfirmed",
     "query cross-row correlation unconfirmed"})
 
+# Includes proof-only areas whose claims, if any, are registered elsewhere.
 RESEARCH_AREA_REASONS = {
     "AttnBall": "the attention averaging's claims are handed to `Averaging`, which only checks their facts (`named`)",
     "SinkhornSensitivity": "the copy rule only checks the claim's fact; the claim is an upper bound (one-sided)",
@@ -1228,6 +1229,7 @@ RESEARCH_AREA_REASONS = {
     "AttentionAdam": "optimizer limit research, not a shipped rule",
     "MuonLimit": "optimizer limit research, not a shipped rule",
     "NonSmooth": "nonsmooth limit research, not a shipped rule",
+    "ParamControlled": "parameter-controlled Tensor Programs proofs and witnesses for NonSmooth, not a shipped rule",
     "BatchLimit": "batch-limit research, not a shipped rule",
     "VardimPoincare": "Gaussian Poincare and Lipschitz moment research for the pseudo-Lipschitz VarDim theorem, not a shipped rule",
     "VardimUniform": "research infrastructure for the pseudo-Lipschitz VarDim uniform-moment theorem, not a shipped rule",
@@ -1610,7 +1612,7 @@ def is_generated(module: str) -> bool:
 
 
 def file_areas() -> dict[str, str]:
-    """Lean module -> the area it belongs to: Proofs/<A>.lean and Proofs/<A>/**, else the areas whose proof roots
+    """Lean module -> its named claim or research area under Proofs/, else the areas whose proof roots
     (Proofs/<A>.lean, and Proofs/<A><L>.lean per non-default library L) import it (transitively; "shared" if several),
     Rules/** -> "RuleModel", Ops / OpsReal -> "Ops", Core and Proofs/Core -> "Core"."""
     imports: dict[str, list[str]] = {}
@@ -1619,6 +1621,8 @@ def file_areas() -> dict[str, str]:
         imports[module] = re.findall(r"^import\s+(\S+)", path.read_text(encoding="utf-8"), re.M)
     owner: dict[str, set[str]] = defaultdict(set)
     stems = {proof_stem(area, library): area for area in AREAS for library in libraries(area)}
+    for area in RESEARCH_AREA_REASONS:
+        stems.setdefault(area, area)
     proofs = {proof_module(area, library): area for area in AREAS for library in libraries(area)}
     for module, area in proofs.items():
         todo, seen = [f"TensorEngine.Proofs.{module}"], set()
@@ -1749,7 +1753,8 @@ def report(deps_file: Path | None = None) -> tuple[str, frozenset[str]]:
     def bridge(area, c):
         return credits[c.name][0]
 
-    if dead := {a for a in RESEARCH_AREA_REASONS if any(bridge(a, c) in ENGINE for c in AREAS[a].CLAIMS)}:
+    if dead := {a for a in RESEARCH_AREA_REASONS if a in AREAS
+                and any(bridge(a, c) in ENGINE for c in AREAS[a].CLAIMS)}:
         raise SystemExit(f"research reasons for areas with an engine bridge (remove them): {sorted(dead)}")
     if wrong := [c.name for c in claims if (b := credits[c.name][0]) in ENGINE and _demoted(c, b, by_statement) != b]:
         raise SystemExit(f"engine bridges on claims that are demoted: {wrong}")
@@ -2247,6 +2252,8 @@ def flags(bridge) -> list[str]:
         if not any(c in ENGINE for c in cats):
             summary = ", ".join(f"{c} {cats.count(c)}" for c in ORDER if c in cats)
             out.append(f"- **{area}** ({len(cats)} claims: {summary}) — {uncredited_area_reason(area, cats)}")
+    out.extend(f"- **{area}** (proofs only) — {reason}" for area, reason in RESEARCH_AREA_REASONS.items()
+               if area not in AREAS)
     out.append("")
     return out
 
