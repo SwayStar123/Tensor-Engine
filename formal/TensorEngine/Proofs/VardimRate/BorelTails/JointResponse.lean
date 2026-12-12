@@ -1,6 +1,7 @@
 import TensorEngine.Proofs.VardimRate.BorelTails.BoundedSection
 import TensorEngine.Proofs.VardimRate.BorelTails.JointTests
 import TensorEngine.Proofs.VardimRate.BorelTails.WindowError
+import TensorEngine.Proofs.VardimRate.BorelTails.ProjectedCost
 
 open Filter MeasureTheory
 open scoped ENNReal Topology
@@ -18,22 +19,13 @@ variable {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {σ : ℕ → ℝ}
 open ProbabilityTheory Matrix
 open scoped RealInnerProductSpace
 
-/-- Uniform conditional bound for a single past. -/
-def TrialBound {n : ℕ} (H : (Fin k → ℝ) × ℝ → ℝ) (D δ : ℝ)
-    (e : Fin n → Fin k → ℝ) (U : ℝ≥0∞) : Prop :=
-  ∀ P : Matrix (Fin n) (Fin n) ℝ, P.transpose = P → P * P = P →
-    (∀ i, P i i ≤ 1/4) → P.trace ≤ D →
-    ∀ F : Fin n → ℝ → ℝ, (∀ i, Measurable (F i)) → (∀ i y, |F i y| ≤ H (e i,y)) →
-      stdPi n {w | δ ≤ |(∑ i, (F i (w i - (P *ᵥ w) i) -
-        ∫ y, F i y ∂gaussianReal 0 1)) / n|} ≤ U
-
 variable {z : A.ι} {e : Fin (A.N z) → Fin k → ℝ}
 
 /-- The trial functions are evaluated on every fresh normal, without imposing the next stopping event. -/
 lemma active_response (hp : PositivePrefix A k z e) {f : (Fin (k+1) → ℝ) → ℝ} (hf : Measurable f)
-    {t η : ℝ} (ht : 0 < t) (hη : A.N z*η ≤ (A.r z (A.oOut k):ℝ)/4)
-    {H : (Fin k → ℝ) × ℝ → ℝ} (hH : ∀ x, 0 ≤ H x) {U : ℝ≥0∞}
-    {J : Fin (A.N z) → ℝ} (hj : ∀ i, 0 ≤ J i) (hs : ∑ i, J i ≤ A.N z*(η*t))
+    {t : ℝ} (ht : 0 < t)
+    {H : (Fin k → ℝ) × ℝ → ℝ} {U : ℝ≥0∞}
+    {J : Fin (A.N z) → ℝ} (hs : winAvg (A.r z (A.oOut k)) J ≤ t/4)
     (G : (Fin k → ℝ) → ℝ) (Z : Predictor (k+1)) :
     let ν := limLaw mat tr σ φ θ k
     let SU := retained mat tr σ φ ν (oppClass mat tr k)
@@ -41,7 +33,7 @@ lemma active_response (hp : PositivePrefix A k z e) {f : (Fin (k+1) → ℝ) →
     let a := regCoefN mat tr σ φ ν (A.X z) (A.ω z (oppClass mat tr k)) e
     let m := fun i => ⟪a,regVec mat tr σ φ ν (u i)⟫
     let s := gsNrm (cls mat tr) (GenX.xin (A.X z) u) k
-    TrialBound H SU.card (η*t) e U →
+    TrialBound (A.r z (A.oOut k)) H SU.card (1/4*t) e U →
     (∀ i y, |f (Fin.snoc (α := fun _ => ℝ) (u i) (m i + s*y))| ≤ H (e i,y)) →
     (∀ i, |rowSmooth f (u i) (m i) s - G (u i)| ≤ J i) →
     |winAvg (A.r z (A.oOut k)) (fun i => G (u i)) - Z (A.factors z) f| < 1/2*t →
@@ -58,12 +50,11 @@ lemma active_response (hp : PositivePrefix A k z e) {f : (Fin (k+1) → ℝ) →
     split
     · exact (measurable_section hf _).comp (measurable_const.add (measurable_const.mul measurable_id))
     exact measurable_const
-  have hd (i y) : |T i y| ≤ H (e i,y) := by
+  have hd (i y) : |T i y| ≤ if i.val < r then H (e i,y) else 0 := by
     unfold T
     split
     · exact hdom _ _
-    rw [abs_zero]
-    exact hH _
+    exact (abs_zero).le
   obtain ⟨_,_,_,hu,_,_⟩ := hp.1
   refine le_trans (measure_mono ?_) (hb P (projU_transpose x SU)
     (projU_mul_self x SU hu) hp.2 (projU_trace x SU hu).le T hm hd)
@@ -83,8 +74,8 @@ lemma active_response (hp : PositivePrefix A k z e) {f : (Fin (k+1) → ℝ) →
       rw [hmean]
       rfl
     simp [T,hi]
-  change η*t ≤ |(∑ i, (T i (w i - (P *ᵥ w) i) - ∫ y, T i y ∂gaussianReal 0 1)) / A.N z|
+  change 1/4*t ≤ |(∑ i, (T i (w i - (P *ᵥ w) i) - ∫ y, T i y ∂gaussianReal 0 1)) / r|
   simp_rw [he]
-  exact window_error (A.N_pos z) (A.r_pos z _) ht hη Y K _ J hj hs (fun i _ => hc i) hg hY
+  exact window_error ht Y K _ J hs (fun i _ => hc i) hg hY
 
 end TensorEngine.Programs.Measurable
