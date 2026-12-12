@@ -111,7 +111,7 @@ def vardim_beta_star_stretched_iff_identity : Prop :=
         ∀ P : VardimReal.BetaStar.Program C, P.Valid p q → P.depth = D → P.outDegree p q = out →
           VardimReal.BetaStar.AllCouplings P n)
 
-/-- A Gaussian column with power readout b > 2 has deviation probability at least k exp(-a n^(2/b)).
+/-- For a Gaussian column with readout |x|^b, b > 2, the probability of absolute deviation at least one from the unit-ratio centre is eventually at least k exp(-a n^(2/b)) for some k,a > 0 in the tested width n.
     Used by: No rule consumes this claim. -/
 def vardim_borel_power_lower_identity : Prop :=
   open VardimReal VardimReal.BorelTails in
@@ -121,7 +121,7 @@ def vardim_borel_power_lower_identity : Prop :=
       ENNReal.ofReal (k * Real.exp (-(a * (n c : ℝ) ^ (2 / b)))) ≤
         BorelTails.tail (oneRow c (powerTest b)) n (BorelTails.center (oneRow c (powerTest b)) (fun _ => 1)) 1
 
-/-- For the controlled readout exp(B |x|^h), one Gaussian column gives a lower tail at log power 2/h.
+/-- For exp(B |x|^h), B > 0 and 0 < h < 2, a Gaussian column has probability of absolute deviation at least one from the unit-ratio centre eventually ≥ exp(-a log(2+n)^(2/h)) in tested width n for every a > 1/(2B^(2/h)).
     Used by: No rule consumes this claim. -/
 def vardim_borel_controlled_lower_identity : Prop :=
   open VardimReal VardimReal.BorelTails in
@@ -141,9 +141,9 @@ def vardim_borel_no_uniform_exponent_identity : Prop :=
       ¬ Upper (oneRow c (powerTest b)) (box 1) (fun _ => BorelTails.center (oneRow c (powerTest b)) (fun _ => 1))
         (fun x => x ^ β) 1
 
-/-- With shared innovations on the full unbalanced lattice, both clipped and tanh gates admit a fixed Borel test for which almost-sure convergence fails.
+/-- With shared innovations on the full width lattice, for each gate min(|x|,1) and 1 + tanh(x)/2 some fixed Borel indicator almost surely fails to track its population centre.
     Used by: No rule consumes this claim. -/
-def vardim_borel_g6_identity : Prop :=
+def vardim_borel_shared_lattice_failure_identity : Prop :=
   open VardimReal VardimReal.BorelTails in
   ∀ (f : ℝ → ℝ) (_hf : f = clippedGate ∨ f = tanhGate),
     ∃ A : Set ℝ, MeasurableSet A ∧ gaussianReal 0 (sharedVariance f) A ≤ 1 / 4 ∧
@@ -152,7 +152,7 @@ def vardim_borel_g6_identity : Prop :=
           false (indicatorTest A)) (profileAtTop Bool)
           (𝓝 ((sharedSpec f).realLimit (fun _ => 1) false (indicatorTest A)))
 
-/-- Both with and without transposes, a moment-free square witness attains the depth exponent at any prescribed positive cost constant.
+/-- Moment-free Borel programs with constant initial vectors (no Gaussian initial rows or moment feedback). Growth labels q ≥ 1 for gates and b ≥ 0 for the test bound polynomial growth; D ≥ 1 counts MatMuls. For integer labels only, take D as an upper budget (1 to D MatMuls). With transposes allowed, β = min(1, q^(-⌊D/2⌋), 2/(b q^⌊(D-1)/2⌋)). Omit the test term if b = 0. Forward only: β = min(1, 2/b) for D = 1 and min(1, 1/q, 2/b) for D ≥ 2. Omit 2/b if b = 0. In each class, for every a > 0 some program and ε,k > 0 give probability ≥ k exp(-a n^β) of absolute deviation ≥ ε from the unit-ratio centre for all sufficiently large tested widths n.
     Used by: No rule consumes this claim. -/
 def vardim_borel_depth_sharp_identity : Prop :=
   open VardimReal VardimReal.BorelTails in
@@ -161,7 +161,7 @@ def vardim_borel_depth_sharp_identity : Prop :=
     ∃ P : BorelTails.Observable C, DepthClass forward D q b P ∧ ∃ ε > (0 : ℝ),
       LocalLower P (fun _ => 1) (fun x => x ^ orientedExponent forward D q b) a ε
 
-/-- At every positive cost constant a square witness attains the polynomial Borel depth exponent on the balanced box, for integer labels.
+/-- Moment-free Borel programs with constant initial vectors (no Gaussian initial rows or moment feedback). Growth labels q ≥ 1 for gates and b ≥ 0 for the test bound polynomial growth; D ≥ 1 counts MatMuls. For integer labels only, take D as an upper budget (1 to D MatMuls). With transposes allowed, β = min(1, q^(-⌊D/2⌋), 2/(b q^⌊(D-1)/2⌋)). Omit the test term if b = 0. For each R ≥ 1 and a > 0 some program and ε,k > 0 give probability ≥ k exp(-a ν^β) of absolute deviation ≥ ε from the moving population centre throughout the box max n ≤ Rν for all sufficiently large minimum widths ν.
     Used by: No rule consumes this claim. -/
 def vardim_borel_box_sharp_identity : Prop :=
   open VardimReal VardimReal.BorelTails in
@@ -172,7 +172,7 @@ def vardim_borel_box_sharp_identity : Prop :=
         ENNReal.ofReal (k * Real.exp (-(a * (minDim n : ℝ) ^ BorelTails.exponent D q b))) ≤
           BorelTails.tail P n (BorelTails.center P (VardimRate.minimumRatios n)) ε
 
-/-- Two concrete controlled programs with transposes have infinite readout moment and averages diverging in probability.
+/-- At equal widths, form g = A1, y = Bᵀ(g^k), z = By with independent Gaussian matrices A and B. For (k,h) = (4,1) or (2,3/2), the controlled readout exp(|z|^h) has infinite population mean under the limit law. Its average tends to +∞ in probability.
     Used by: No rule consumes this claim. -/
 def vardim_controlled_transpose_diverges_identity : Prop :=
   open VardimReal VardimReal.BorelTails in
@@ -184,7 +184,7 @@ def vardim_controlled_transpose_diverges_identity : Prop :=
     ∀ L : ℝ, Tendsto (fun n : ℕ => law (refocusSpec k) (fun _ => n)
       {W | L ≤ BorelTails.average (refocus k (expPowerTest h 1)) (fun _ => n) W}) atTop (𝓝 1)
 
-/-- A controlled program with transposes and an integrable limit readout has a polynomial lower deviation tail.
+/-- At equal widths, form g = A1, y = Bᵀ(g^k), z = By with independent Gaussian matrices A and B. Take k = 2 and read out exp(2|z|/5). The limit readout is integrable. At width n the probability of absolute deviation at least one from its population mean is eventually ≥ c n^(-7/18)/√log(2+n) for some c > 0.
     Used by: No rule consumes this claim. -/
 def vardim_controlled_transpose_finite_lower_identity : Prop :=
   open VardimReal VardimReal.BorelTails in
@@ -194,17 +194,17 @@ def vardim_controlled_transpose_finite_lower_identity : Prop :=
       ENNReal.ofReal (c * (n : ℝ)^(-(7/18 : ℝ)) / Real.sqrt (Real.log (2+n))) ≤
         BorelTails.tail finiteCenterWitness (fun _ => n) (BorelTails.center finiteCenterWitness (fun _ => 1)) 1
 
-/-- With a fresh draw at each successive square width, a controlled program with transposes fails to converge almost surely even at finite expectation.
+/-- At equal widths, form g = A1, y = Bᵀ(g^k), z = By with independent Gaussian matrices A and B. Take k = 2 and read out exp(2|z|/5). For fresh independent draws at square widths n+1 the average almost surely does not converge to its finite population mean under the limit law.
     Used by: No rule consumes this claim. -/
 def vardim_controlled_transpose_finite_as_failure_identity : Prop :=
   open VardimReal VardimReal.BorelTails in
     ControlledAt finiteCenterWitness 1 ∧ ¬ finiteCenterWitness.spec.Forward finiteCenterWitness.D ∧
-    RefocusLimitLaw 2 ∧
+    RefocusLimitLaw 2 ∧ Integrable (expPowerTest 1 (2/5)) (refocusRowLaw 2) ∧
     ∀ᵐ W ∂Measure.infinitePi (fun n : ℕ => law (refocusSpec 2) (fun _ => n + 1)),
       ¬ Tendsto (fun n : ℕ => BorelTails.average finiteCenterWitness (fun _ => n+1) (W n))
         atTop (𝓝 (BorelTails.center finiteCenterWitness (fun _ => 1)))
 
-/-- Complete convergence of the actual marginal deviations is equivalent both to almost-sure convergence for every coupling and to almost-sure convergence for fresh independent occurrences.
+/-- For a fixed program with measurable averages and fixed target center P r, summability of the marginal deviation probabilities at every positive tolerance is equivalent both to almost-sure convergence to that target under every coupling and to almost-sure convergence under fresh independent draws.
     Used by: No rule consumes this claim. -/
 def vardim_borel_actual_tail_iff_identity : Prop :=
   open VardimReal VardimReal.BorelTails in
@@ -213,38 +213,37 @@ def vardim_borel_actual_tail_iff_identity : Prop :=
       (_hX : ∀ m, Measurable (BorelTails.average P (n m))),
     (AllAS P n r ↔ CompleteOn P n r) ∧ (ProductAS P n r ↔ CompleteOn P n r)
 
-/-- Summable scale envelopes imply almost-sure convergence to a moving centre on balanced boxes, with a single draw per profile.
+/-- For every constant-seed moment-free Borel program with polynomial growth (at least one MatMul, transposes allowed) or forward control at some power 0 < h < 2, any coupling with one draw per profile almost surely tracks the population centre at n/min n uniformly as min n grows in each fixed balanced box.
     Used by: No rule consumes this claim. -/
 def vardim_borel_distinct_profiles_box_identity : Prop :=
   open VardimReal VardimReal.BorelTails in
   ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C]
-      (P : BorelTails.Observable C) (R : ℝ)
-      (H : TailScale) (_hH : H.Valid) (z : (C → ℕ) → ℝ)
-      (_hU : ∀ ε > (0 : ℝ), Upper P (box R) z H.eval ε)
+      (P : BorelTails.Observable C)
+      (_hP : (∃ q b : ℝ, 1 ≤ q ∧ 0 ≤ b ∧ BorelTails.Polynomial P q b ∧ 1 ≤ P.D) ∨ FullControlled P)
+
+      (R : ℝ) (_hR : 1 ≤ R)
       {Ω : Type} [MeasurableSpace Ω] (μ : Measure Ω)
       (X : (C → ℕ) → Ω → ℝ)
       (_hX : ∀ n ∈ box R, Measurable (X n))
-      (_hlaw : ∀ n ∈ box R, μ.map (X n) = (law P.spec n).map (BorelTails.average P n))
-      (_hm : ∀ n ∈ box R, Measurable (BorelTails.average P n)),
-    ∀ᵐ ω ∂μ, Tendsto (fun n => X n ω - z n)
+      (_hlaw : ∀ n ∈ box R, μ.map (X n) = (law P.spec n).map (BorelTails.average P n)),
+    ∀ᵐ ω ∂μ, Tendsto (fun n => X n ω - BorelTails.center P (VardimRate.minimumRatios n))
       (profileAtTop C ⊓ 𝓟 (box R)) (𝓝 0)
 
-/-- With one draw per distinct profile, a box bound at either scale and convergence of the centres suffice along any ratio schedule.
+/-- For every constant-seed moment-free Borel program with polynomial growth (at least one MatMul, transposes allowed) or forward control at some power 0 < h < 2, any coupling with the correct average marginals and one draw per profile gives almost-sure convergence to the population centre at r along n_c/w → r_c > 0 with w → ∞. Repeats reuse the same draw; no summability is required.
     Used by: No rule consumes this claim. -/
 def vardim_borel_distinct_ratio_as_identity : Prop :=
   open VardimReal VardimReal.BorelTails in
   ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C]
       (P : BorelTails.Observable C)
+      (_hP : (∃ q b : ℝ, 1 ≤ q ∧ 0 ≤ b ∧ BorelTails.Polynomial P q b ∧ 1 ≤ P.D) ∨ FullControlled P)
+
       {n : ℕ → C → ℕ} {w : ℕ → ℝ} {r : C → ℝ} (_hn : RatioSchedule n w r)
-      (H : TailScale) (_hH : H.Valid) (z : (C → ℕ) → ℝ)
-      (_hU : ∀ R ≥ (1 : ℝ), ∀ ε > (0 : ℝ), Upper P (box R) z H.eval ε)
-      (_hz : Tendsto (fun m => z (n m)) atTop (𝓝 (BorelTails.center P r)))
       {Ω : Type} [MeasurableSpace Ω] (μ : Measure Ω) (X : (C → ℕ) → Ω → ℝ)
-      (_hm : ∀ n, Measurable (BorelTails.average P n)) (_hX : ∀ n, Measurable (X n))
+      (_hX : ∀ n, Measurable (X n))
       (_hlaw : ∀ n, μ.map (X n) = (law P.spec n).map (BorelTails.average P n)),
     ∀ᵐ ω ∂μ, Tendsto (fun m => X (n m) ω) atTop (𝓝 (BorelTails.center P r))
 
-/-- For polynomially bounded Borel gates and tests at fixed positive tolerance, the moving-centre deviation on balanced boxes has a stretched exponential tail with the beta-star depth exponent. Transposes are allowed; moment feedback is not.
+/-- Moment-free Borel programs with constant initial vectors (no Gaussian initial rows or moment feedback). Growth labels q ≥ 1 for gates and b ≥ 0 for the test bound polynomial growth; D ≥ 1 counts MatMuls. With transposes allowed, β = min(1, q^(-⌊D/2⌋), 2/(b q^⌊(D-1)/2⌋)). Omit the test term if b = 0. For each ε > 0 and R ≥ 1 the probability of absolute deviation ≥ ε from the population centre at n/ν is at most K exp(-a ν^β), K,a > 0, uniformly for minimum width ν > 0 and max n ≤ Rν.
     Used by: No rule consumes this claim. -/
 def vardim_borel_stretched_balanced_identity : Prop :=
   open VardimReal VardimReal.BorelTails in
@@ -253,7 +252,7 @@ def vardim_borel_stretched_balanced_identity : Prop :=
       (_hP : BorelTails.Polynomial P q b) (_hD : 1 ≤ P.D) (R ε : ℝ) (_hR : 1 ≤ R) (_hε : 0 < ε),
     Upper P (box R) (fun n => BorelTails.center P (VardimRate.minimumRatios n)) (fun x => x ^ BorelTails.exponent P.D q b) ε
 
-/-- Without transposes the polynomial Borel rate holds on every positive profile, with a single ratio-free centre and no depth loss past two MatMuls.
+/-- Moment-free Borel programs with constant initial vectors (no Gaussian initial rows or moment feedback). Growth labels q ≥ 1 for gates and b ≥ 0 for the test bound polynomial growth; D ≥ 1 counts MatMuls. Forward only: β = min(1, 2/b) for D = 1 and min(1, 1/q, 2/b) for D ≥ 2. Omit 2/b if b = 0. At fixed ε > 0 the probability of absolute deviation ≥ ε from the ratio-free centre is at most K exp(-a (min n)^β), K,a > 0, on every positive profile.
     Used by: No rule consumes this claim. -/
 def vardim_borel_stretched_forward_identity : Prop :=
   open VardimReal VardimReal.BorelTails in
@@ -263,7 +262,7 @@ def vardim_borel_stretched_forward_identity : Prop :=
     Upper P {n | ∀ c, 0 < n c} (fun _ => BorelTails.center P (fun _ => 1))
       (fun x => x ^ BorelTails.forwardExponent P.D q b) ε
 
-/-- For moment-free forward programs controlled at power 0 < h < 2, the exponent in the tail bound grows as log(2 + minimum width) to the power 2/h.
+/-- For moment-free forward programs with Borel gates and test controlled at power 0 < h < 2, absolute deviations from the ratio-free centre at fixed positive tolerance have probability ≤ K exp(-a log(2+min n)^(2/h)), K,a > 0, on all positive profiles.
     Used by: No rule consumes this claim. -/
 def vardim_borel_controlled_log_rate_identity : Prop :=
   open VardimReal VardimReal.BorelTails in
@@ -272,7 +271,7 @@ def vardim_borel_controlled_log_rate_identity : Prop :=
       (_hP : ControlledAt P h) (_hf : P.spec.Forward P.D) (ε : ℝ) (_hε : 0 < ε),
     Upper P {n | ∀ c, 0 < n c} (fun _ => BorelTails.center P (fun _ => 1)) (logScale (2 / h)) ε
 
-/-- Bounded Borel gates and readout give exponential concentration at fixed positive tolerance on every balanced box.
+/-- Bounded moment-free Borel gates and test with at least one MatMul give exponential concentration in minimum width around the moving population centre at fixed positive tolerance on every balanced box.
     Used by: No rule consumes this claim. -/
 def vardim_borel_bounded_rate_identity : Prop :=
   open VardimReal VardimReal.BorelTails in
@@ -281,7 +280,7 @@ def vardim_borel_bounded_rate_identity : Prop :=
       (_hD : 1 ≤ P.D) (R ε : ℝ) (_hR : 1 ≤ R) (_hε : 0 < ε),
     Upper P (box R) (fun n => BorelTails.center P (VardimRate.minimumRatios n)) id ε
 
-/-- The moving-centre polynomial Borel bound specializes to one square width with constant population centre.
+/-- Moment-free Borel programs with constant initial vectors (no Gaussian initial rows or moment feedback). Growth labels q ≥ 1 for gates and b ≥ 0 for the test bound polynomial growth; D ≥ 1 counts MatMuls. With transposes allowed, β = min(1, q^(-⌊D/2⌋), 2/(b q^⌊(D-1)/2⌋)). Omit the test term if b = 0. At every positive square width n, the probability of absolute deviation from the unit-ratio centre at fixed positive tolerance is at most K exp(-a n^β) for some K,a > 0 independent of n.
     Used by: No rule consumes this claim. -/
 def vardim_borel_square_rate_identity : Prop :=
   open VardimReal VardimReal.BorelTails in
@@ -291,17 +290,17 @@ def vardim_borel_square_rate_identity : Prop :=
       BorelTails.tail P (fun _ => m) (BorelTails.center P (fun _ => 1)) ε ≤
         ENNReal.ofReal (K * Real.exp (-(a * (m : ℝ) ^ BorelTails.exponent P.D q b)))
 
-/-- Masked read sets and heterogeneous polynomial growth degrees give a graph-dependent balanced-box exponent; optimality is not asserted.
+/-- With gate and terminal read masks and heterogeneous polynomial growth degrees, moment-free Borel programs have moving-centre deviation probability ≤ K exp(-a (min n)^(2/budget)) on balanced boxes at fixed positive tolerance. The budget maximises 2, Gram square degrees, opposite-orientation cross degrees and the terminal test degree times the largest row degree it reads. No optimality is asserted.
     Used by: No rule consumes this claim. -/
 def vardim_borel_graph_rate_identity : Prop :=
   open VardimReal VardimReal.BorelTails in
   ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C]
-      (P : BorelTails.Observable C) (L : GraphLabels P) (_hL : GraphLabels.Valid P L)
+      (P : BorelTails.Observable C) (L : GraphLabels) (_hL : GraphLabels.Valid P L)
       (R ε : ℝ) (_hR : 1 ≤ R) (_hε : 0 < ε),
     Upper P (box R) (fun n => BorelTails.center P (VardimRate.minimumRatios n))
       (fun x => x ^ (2 / GraphLabels.budget P L)) ε
 
-/-- For fixed integer polynomial labels and depth budget, class-wide almost sure convergence on ratio schedules is equivalent to summability at every positive constant in the oriented depth cost.
+/-- Moment-free Borel programs with constant initial vectors (no Gaussian initial rows or moment feedback). Growth labels q ≥ 1 for gates and b ≥ 0 for the test bound polynomial growth; D ≥ 1 counts MatMuls. For integer labels only, take D as an upper budget (1 to D MatMuls). With transposes allowed, β = min(1, q^(-⌊D/2⌋), 2/(b q^⌊(D-1)/2⌋)). Omit the test term if b = 0. Forward only: β = min(1, 2/b) for D = 1 and min(1, 1/q, 2/b) for D ≥ 2. Omit 2/b if b = 0. On schedules n_c/w → r_c > 0 with w → ∞, almost-sure convergence to the population centre at r under every coupling or, equivalently, under fresh independent draws at each occurrence, holds for every program in the chosen class iff Σ exp(-a w^β) converges for every a > 0.
     Used by: No rule consumes this claim. -/
 def vardim_borel_depth_schedule_iff_identity : Prop :=
   open VardimReal VardimReal.BorelTails in
@@ -309,7 +308,7 @@ def vardim_borel_depth_schedule_iff_identity : Prop :=
       {n : ℕ → C → ℕ} {w : ℕ → ℝ} {r : C → ℝ} (_hn : RatioSchedule n w r),
     ScheduleIffs (DepthClass f D q b) n r (CostSum (fun x => x ^ orientedExponent f D q b) w)
 
-/-- The fixed-power forward controlled class has an exact log-power summability criterion for every coupling and for fresh independent occurrences.
+/-- On schedules n_c/w → r_c > 0 with w → ∞, almost-sure convergence to the population centre at r under every coupling or, equivalently, under fresh independent draws at each occurrence, holds for every moment-free forward Borel program controlled at fixed 0 < h < 2 iff Σ exp(-a log(2+w)^(2/h)) converges for every a > 0.
     Used by: No rule consumes this claim. -/
 def vardim_borel_controlled_schedule_iff_identity : Prop :=
   open VardimReal VardimReal.BorelTails in
@@ -317,7 +316,7 @@ def vardim_borel_controlled_schedule_iff_identity : Prop :=
       {n : ℕ → C → ℕ} {w : ℕ → ℝ} {r : C → ℝ} (_hn : RatioSchedule n w r),
     ScheduleIffs (ForwardControl h) n r (CostSum (logScale (2/h)) w)
 
-/-- For all polynomial degrees and depths on ratio schedules, class-wide almost sure convergence is equivalent to summability at all positive power costs.
+/-- On schedules n_c/w → r_c > 0 with w → ∞, almost-sure convergence to the population centre at r under every coupling or, equivalently, under fresh independent draws at each occurrence, holds for all moment-free Borel programs of polynomial growth with one or more MatMuls iff Σ exp(-a w^β) converges for every β > 0 and a > 0, both forward only and with transposes allowed.
     Used by: No rule consumes this claim. -/
 def vardim_borel_full_polynomial_schedule_iff_identity : Prop :=
   open VardimReal VardimReal.BorelTails in
@@ -325,7 +324,7 @@ def vardim_borel_full_polynomial_schedule_iff_identity : Prop :=
       {n : ℕ → C → ℕ} {w : ℕ → ℝ} {r : C → ℝ} (_hn : RatioSchedule n w r),
     ScheduleIffs (FullPolynomial f) n r (∀ β > (0 : ℝ), CostSum (fun x => x ^ β) w)
 
-/-- For all subquadratic forward control powers on ratio schedules, the corresponding log-power costs must be summable for every exponent above one.
+/-- On schedules n_c/w → r_c > 0 with w → ∞, almost-sure convergence to the population centre at r under every coupling or, equivalently, under fresh independent draws at each occurrence, holds for all moment-free forward Borel programs controlled at any power 0 < h < 2 iff Σ exp(-a log(2+w)^γ) converges for every γ > 1 and a > 0.
     Used by: No rule consumes this claim. -/
 def vardim_borel_full_controlled_schedule_iff_identity : Prop :=
   open VardimReal VardimReal.BorelTails in

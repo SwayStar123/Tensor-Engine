@@ -281,7 +281,7 @@ lemma clipped_saturation_lt_one : gaussianReal 0 1 {x | 1 ≤ |x|} < 1 := by
   exact lt_of_le_of_ne prob_le_one (fun h => hp.ne' ((prob_compl_eq_one_iff measurableSet_Ioo).1 h))
 
 /-- Both shared-innovation counterexamples give failure on the entire unbalanced profile lattice. -/
-theorem vardim_borel_g6 (f : ℝ → ℝ) (hf : f = clippedGate ∨ f = tanhGate) :
+theorem vardim_borel_shared_lattice_failure (f : ℝ → ℝ) (hf : f = clippedGate ∨ f = tanhGate) :
     ∃ A : Set ℝ, MeasurableSet A ∧ gaussianReal 0 (sharedVariance f) A ≤ 1 / 4 ∧
       ∀ᵐ E ∂Forward.sharedLaw 2,
         ¬ Tendsto (fun n => empiricalAverage (sharedSpec f) n (Forward.sharedHistory (sharedSpec f) n E)
@@ -301,6 +301,6 @@ theorem vardim_borel_g6 (f : ℝ → ℝ) (hf : f = clippedGate ∨ f = tanhGate
   filter_upwards [hgood] with E hE
   exact block_failures_not_tendsto f A E (perfect_blocks_deviate f hm hb A hA hmass E hE)
 
-#print axioms vardim_borel_g6
+#print axioms vardim_borel_shared_lattice_failure
 
 end TensorEngine.VardimReal.BorelTails

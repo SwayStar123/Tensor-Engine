@@ -18,7 +18,7 @@ namespace TensorEngine
 #print axioms vardim_borel_power_lower_identity_holds
 #print axioms vardim_borel_controlled_lower_identity_holds
 #print axioms vardim_borel_no_uniform_exponent_identity_holds
-#print axioms vardim_borel_g6_identity_holds
+#print axioms vardim_borel_shared_lattice_failure_identity_holds
 #print axioms vardim_borel_depth_sharp_identity_holds
 #print axioms vardim_borel_box_sharp_identity_holds
 #print axioms vardim_controlled_transpose_diverges_identity_holds
@@ -40,5 +40,11 @@ namespace TensorEngine
 #print axioms Poincare.hasSubgaussianMGF_of_euclLip
 #print axioms VardimReal.Forward.iid_average_stretched_tail
 #print axioms VardimReal.BorelTails.conditional_trials_two_scale
+#print axioms VardimReal.BorelTails.step_tail_instances
+#print axioms VardimReal.BorelTails.transpose_tail_instance
+#print axioms VardimReal.BorelTails.square_transpose_instance
+#print axioms VardimReal.BorelTails.repeating_ratio_instance
+#print axioms VardimReal.BorelTails.distinct_gaussian_instance
+#print axioms VardimReal.BorelTails.transpose_graph_instance
 
 end TensorEngine

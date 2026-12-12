@@ -110,7 +110,7 @@ lemma refocus_bad_moment (k : ℕ) (h : ℝ) (_hk : 1 ≤ k) (hh : 0 < h) (hhk :
           exact ENNReal.ofReal_le_ofReal (le_mul_of_one_le_right hc.le
             (Real.one_le_exp (by linarith [sq_nonneg x])))
 
-/-- Borel G1 on bounded clips and monotone convergence give divergence of the actual statistic. -/
+/-- Convergence in probability of bounded clips and monotone convergence give divergence of the actual statistic. -/
 lemma refocus_diverges_of_clips (k : ℕ) (h : ℝ) (_hh : 0 < h)
     (hi : (∫⁻ x, ENNReal.ofReal (expPowerTest h 1 x) ∂refocusRowLaw k) = ∞) :
     ∀ L : ℝ, Tendsto (fun n : ℕ => law (refocusSpec k) (fun _ => n)
@@ -334,11 +334,13 @@ lemma refocus_occurrence_failure
 theorem vardim_controlled_transpose_finite_as_failure :
     ControlledAt finiteCenterWitness 1 ∧ ¬ finiteCenterWitness.spec.Forward finiteCenterWitness.D ∧
     RefocusLimitLaw 2 ∧
+    Integrable (expPowerTest 1 (2/5)) (refocusRowLaw 2) ∧
     ∀ᵐ W ∂Measure.infinitePi (fun n : ℕ => law (refocusSpec 2) (fun _ => n + 1)),
       ¬ Tendsto (fun n : ℕ => average finiteCenterWitness (fun _ => n+1) (W n))
         atTop (𝓝 (center finiteCenterWitness (fun _ => 1))) :=
   ⟨vardim_controlled_transpose_finite_lower.1, vardim_controlled_transpose_finite_lower.2.1,
     vardim_controlled_transpose_finite_lower.2.2.1,
+    refocus_finite_moment,
     refocus_occurrence_failure vardim_controlled_transpose_finite_lower.2.2.2.2⟩
 
 #print axioms vardim_controlled_transpose_diverges
