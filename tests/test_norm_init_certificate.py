@@ -355,7 +355,6 @@ def _wide(op) -> bool:
     return any(extent.size != ONE for extent in op.attrs["over"].extents)
 
 
-@pytest.mark.slow
 @pytest.mark.parametrize("mixers", [("attention",), ("gdn",), ("kda",), ("attention", "gdn")],
                          ids=["dense", "gdn", "kda", "hybrid"])
 def test_llama_stream_norms_are_certified_every_row_at_a_fixed_depth(mixers):
@@ -370,7 +369,6 @@ def test_llama_stream_norms_are_certified_every_row_at_a_fixed_depth(mixers):
         assert _level(d, op.output.name) == (EVERY if _wide(op) else None), op.output.name
 
 
-@pytest.mark.slow
 def test_llama_stream_norms_stay_stated_along_a_depth_axis():
     """The release sweep traces depth as an axis: the stream is a depth-growing stack, which the certificate refuses."""
     d = _llama(("attention",), {"width": (32, 64), "depth": (1, 2)})
@@ -378,7 +376,6 @@ def test_llama_stream_norms_stay_stated_along_a_depth_axis():
     assert norms and all(_level(d, op.output.name) is None for op in norms)
 
 
-@pytest.mark.slow
 def test_the_gdn_output_norm_keeps_its_statement():
     """The delta mixer's output norm (fixed group, behind the scan): no every-row floor (a width-free share of
     position-0 heads sits below eps, `test_norm_eps_dominance`'s control C), and no expectation-level certificate
