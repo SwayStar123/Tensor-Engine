@@ -21,10 +21,10 @@ variable {k : Clocks} {c : ℝ × ℝ} {f : Filter} {r : Report}
 private structure Sound (k : Clocks) (c : ℝ × ℝ) (f : Filter) (r : Report) (hs : List Lead)
     (ts : List Tail) : Prop where
   heads : Checked k id f.heads
-  tails : Checked k Prod.fst f.tails
-  ratios : Checked k Prod.snd f.tails
+  positive : 0 < f.heads.length
+  tails : ∀ x ∈ f.tails, TailChecked k c x
   read : List.Forall₂ (fun x l => Reads (fun B K => x.eval (k.gaps c B K)) l) (f.heads.filter (live k)) hs
-  valid : List.Forall₂ (Valid k c) (f.tails.filter fun x => live k x.1) ts
+  valid : List.Forall₂ (Valid k c) (f.tails.filter (liveTail k)) ts
   sum : r.total = total f.heads k ts
   signs : r.nonneg = nonneg hs ts
   memory : r.moves = ts.map moves
@@ -34,18 +34,22 @@ private structure Sound (k : Clocks) (c : ℝ × ℝ) (f : Filter) (r : Report) 
 
 private theorem report_spec (hc : k.Base c) (h : report k f = .ok r) : ∃ hs ts, Sound k c f r hs ts := by
   unfold report at h
-  obtain ⟨_, _, h⟩ := bind_ok.mp h
-  obtain ⟨hs, hh, h⟩ := bind_ok.mp h
-  obtain ⟨ts, ht, he⟩ := bind_ok.mp h
+  obtain ⟨_, _, hnext⟩ := bind_ok.mp h
+  dsimp only at hnext
+  split at hnext
+  · contradiction
+  rename_i hne
+  have hp : 0 < f.heads.length := List.length_pos_iff.mpr (by simpa using hne)
+  obtain ⟨hs, hh, hheads⟩ := bind_ok.mp hnext
+  obtain ⟨ts, ht, he⟩ := bind_ok.mp hheads
   cases he
   obtain ⟨ch,rh⟩ := heads_spec hc hh
-  obtain ⟨ct,cr,rt⟩ := tails_spec hc ht
-  refine ⟨hs, ts, ch, ct, cr, rh, rt, rfl, rfl, rfl, rfl, ?_⟩
+  obtain ⟨ct,rt⟩ := tails_spec hc ht
+  refine ⟨hs, ts, ch, hp, ct, rh, rt, rfl, rfl, rfl, rfl, ?_⟩
   intro o ho
   obtain ⟨s, es, he⟩ := bind_ok.mp ho
   obtain ⟨q, eq, he'⟩ := bind_ok.mp he
   refine ⟨s, q, es, eq, ?_⟩
-  dsimp only at he'
   split at he'
   · contradiction
   rename_i e
@@ -69,11 +73,11 @@ private theorem head_sum (f : Filter) (g : ℝ × ℝ) (p : ℕ) :
     congr 1
     exact sum_congr rfl fun i hi => by rw [List.getElem?_eq_getElem (mem_range.mp hi)]
 
-private theorem split_run (hc : k.Base c) (ht : Checked k Prod.fst f.tails)
+private theorem split_run (hf : 0 < f.heads.length) (ht : ∀ x ∈ f.tails, TailChecked k c x)
     {B : ℝ} (hb : 1 ≤ B) {n : ℕ} (hn : f.heads.length ≤ n) (hp : 0 < n) (p : ℕ) :
     f.run (k.gaps c B n) p n = (f.heads.map fun x => x.eval (k.gaps c B n) ^ p).sum +
       ∑ i ∈ range (n - f.heads.length),
-        (((f.tails.filter fun x => live k x.1).map fun x =>
+        (((f.tails.filter (liveTail k)).map fun x =>
           x.1.eval (k.gaps c B n) * x.2.eval (k.gaps c B n) ^ (f.heads.length+i)).sum) ^ p := by
   unfold run
   rw [← sum_range_add_sum_Ico _ hn, head_sum]
@@ -81,8 +85,8 @@ private theorem split_run (hc : k.Base c) (ht : Checked k Prod.fst f.tails)
   rw [sum_Ico_eq_sum_range]
   refine sum_congr rfl fun i _ => ?_
   rw [weight, List.getElem?_eq_none (by omega)]
-  exact congrArg (· ^ p) (sum_live hc ht (zero_lt_one.trans_le hb) (by positivity : 0 < (n : ℝ)) _
-    fun _ h => by simp [h])
+  exact congrArg (· ^ p) (sum_tails ht (zero_lt_one.trans_le hb) (by positivity : 0 < (n : ℝ))
+    (by omega : 0 < f.heads.length + i))
 
 private theorem commute {α : Type} (xs : List α) (m : ℕ) (u : α → ℕ → ℝ) :
     ∑ i ∈ range m, (xs.map fun x => u x i).sum =
@@ -116,7 +120,7 @@ theorem report_total (hc : k.Base c) (h : report k f = .ok r) {l : Lead} (hl : r
   have ha := total_spec hc (s.heads.defined hc) s.valid (s.sum.symm.trans hl)
   refine ha.replace ⟨f.heads.length + 1, fun B hb n hn => ?_⟩
   dsimp only
-  rw [split_run hc s.tails hb (by omega : f.heads.length ≤ n) (by omega)]
+  rw [split_run s.positive s.tails hb (by omega : f.heads.length ≤ n) (by omega)]
   simp only [pow_one, contribution, geometric, Finset.mul_sum]
   rw [commute]
 
@@ -132,15 +136,14 @@ theorem report_ratio (hc : k.Base c) (h : report k f = .ok r) {o : Order} (ho : 
   refine ((len.and hb).and (eS.and eQ)).mono ?_
   rintro B n ⟨⟨hn,hb⟩,es,eq⟩
   dsimp only at es eq ⊢
-  rw [es, ← eq, split_run hc s.tails hb (by omega : f.heads.length ≤ n) (by omega), cross_sum]
+  rw [es, ← eq, split_run s.positive s.tails hb (by omega : f.heads.length ≤ n) (by omega), cross_sum]
 
 /-- Every gap function in the input, even a dropped coefficient, has a nonzero denominator. -/
 theorem report_defined (hc : k.Base c) (h : report k f = .ok r) :
     Late fun B K => (∀ x ∈ f.heads, x.den.eval (k.gaps c B K) ≠ 0) ∧
       ∀ t ∈ f.tails, t.1.den.eval (k.gaps c B K) ≠ 0 ∧ t.2.den.eval (k.gaps c B K) ≠ 0 := by
   obtain ⟨_,_,s⟩ := report_spec hc h
-  refine ((s.heads.defined hc).and ((s.tails.defined hc).and (s.ratios.defined hc))).mono ?_
-  exact fun _ _ _ _ e => ⟨e.1, fun t ht => ⟨e.2.1 t ht, e.2.2 t ht⟩⟩
+  exact (s.heads.defined hc).and (late_all fun t ht => (s.tails t ht).defined)
 
 private def Good (s : Sgn) := s ≠ .neg ∧ s ≠ .unknown
 
@@ -185,19 +188,20 @@ theorem report_nonneg (hc : k.Base c) (h : report k f = .ok r) (hn : r.nonneg = 
     · exact (Clocks.lead_zero hc hl B (by linarith) K (by linarith)).ge
     · change k.lead x = _ at hl
       exact e.1 x (List.mem_filter.mpr ⟨hm, by simp [live, hl]⟩)
-  · rw [sum_live hc s.tails (zero_lt_one.trans_le hb) (zero_lt_one.trans_le hk)
-        (fun x => x.1.eval (k.gaps c B K) * x.2.eval (k.gaps c B K) ^ n) (fun _ hz => by simp [hz])]
+  · rename_i hnone
+    have hp := s.positive.trans_le (List.getElem?_eq_none_iff.mp hnone)
+    rw [sum_tails s.tails (zero_lt_one.trans_le hb) (zero_lt_one.trans_le hk) hp]
     apply List.sum_nonneg
     intro a ha
     obtain ⟨x, hx, rfl⟩ := List.mem_map.mp ha
     exact mul_nonneg (e.2 x hx).1 (pow_nonneg (e.2 x hx).2.le _)
 
-/-- Tails whose coefficient is not zero: each flagged moving has its gap vanish as the steps grow, each flagged not has
-    it bounded below. -/
+/-- Only tails with live coefficients and ratios receive memory flags. A moving gap vanishes as the steps
+    grow, a fixed one is bounded below. -/
 theorem report_moves (hc : k.Base c) (h : report k f = .ok r) :
     List.Forall₂ (fun t m => (m = some true → ∀ ε : ℝ, ε > 0 → Late fun B K => |1 - t.2.eval (k.gaps c B K)| ≤ ε) ∧
         (m = some false → ∃ a : ℝ, a > 0 ∧ Late fun B K => a ≤ 1 - t.2.eval (k.gaps c B K)))
-      (f.tails.filter fun t => k.lead t.1 matches .ok (some _)) r.moves := by
+      (f.tails.filter (liveTail k)) r.moves := by
   obtain ⟨_,_,s⟩ := report_spec hc h
   rw [s.memory, List.forall₂_map_right_iff]
   apply s.valid.imp
@@ -319,14 +323,18 @@ theorem report_carried (hc : k.Base c) (h : report k f = .ok r) (he : r.carried 
   obtain ⟨s, hs, hno⟩ := bind_ok.mp he
   obtain ⟨exactS, clear⟩ := carrier_false hno
   intro x hx
-  obtain ⟨_ | l, hl⟩ := spec.tails x hx
+  cases hl : liveTail k x
   · right
     intro ε hε
     refine ⟨1, fun B hb n hn => ?_⟩
-    have hz := Clocks.lead_zero hc hl B (zero_lt_one.trans_le hb) n (by exact_mod_cast (show 0 < n by omega))
-    simp only [contribution, hz, zero_mul, abs_zero]
+    have hz : contribution k c f.heads.length x B n = 0 := by
+      rw [contribution, geometric, Finset.mul_sum]
+      apply Finset.sum_eq_zero
+      exact fun i _ => (spec.tails x hx).zero hl B (zero_lt_one.trans_le hb) n
+        (by exact_mod_cast (show 0 < n by omega)) _ (Nat.add_pos_left spec.positive i)
+    simp only [hz, abs_zero]
     positivity
-  have hm : x ∈ f.tails.filter (fun t => live k t.1) := List.mem_filter.mpr ⟨hx, by simp [live, hl]⟩
+  have hm := List.mem_filter.mpr ⟨hx, hl⟩
   obtain ⟨t, ht, hv⟩ := matched spec.valid hm
   rcases clear t ht with fast | ⟨a,ha,small⟩
   · left

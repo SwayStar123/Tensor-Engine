@@ -45,15 +45,27 @@ structure Valid (k : Clocks) (c : ℝ × ℝ) (x : Raw) (t : Tail) : Prop where
   defined : Late fun B K =>
     x.1.den.eval (k.gaps c B K) ≠ 0 ∧ x.2.den.eval (k.gaps c B K) ≠ 0
 
+def liveTail (k : Clocks) (x : Raw) : Bool := live k x.1 && live k x.2
+
+structure TailChecked (k : Clocks) (c : ℝ × ℝ) (x : Raw) : Prop where
+  defined : Late fun B K =>
+    x.1.den.eval (k.gaps c B K) ≠ 0 ∧ x.2.den.eval (k.gaps c B K) ≠ 0
+  zero : liveTail k x = false → ∀ B > 0, ∀ K > 0, ∀ n : ℕ, 0 < n →
+    x.1.eval (k.gaps c B K) * x.2.eval (k.gaps c B K) ^ n = 0
+
 private theorem tail_spec (hc : k.Base c) {j : ℕ} {x : Raw} {u : Option Tail} (h : tail k j x = .ok u) :
-    k.lead x.2 = .ok (some ⟨.zero,.pos⟩) ∧ match u with
-    | none => k.lead x.1 = .ok none
-    | some t => k.lead x.1 = .ok (some t.coefficient) ∧ Valid k c x t := by
+    TailChecked k c x ∧ match u with
+    | none => liveTail k x = false
+    | some t => liveTail k x = true ∧ Valid k c x t := by
   unfold tail at h
   obtain ⟨_ | ⟨o,s⟩, hg, h⟩ := bind_ok.mp h
   · contradiction
   obtain ⟨_ | r, hr, hnext⟩ := bind_ok.mp h
-  · contradiction
+  · obtain ⟨_, hd, he⟩ := bind_ok.mp hnext
+    cases he
+    refine ⟨⟨(Clocks.denominator_ne hc hd).and (Clocks.den_ne hc hr), ?_⟩, by simp [liveTail, live, hr]⟩
+    intro _ B hb K hk n hn
+    rw [Clocks.lead_zero hc hr B hb K hk, zero_pow hn.ne', mul_zero]
   dsimp only at hnext
   split at hnext
   · contradiction
@@ -63,40 +75,55 @@ private theorem tail_spec (hc : k.Base c) {j : ℕ} {x : Raw} {u : Option Tail} 
   subst s r
   obtain ⟨l, hl, he⟩ := bind_ok.mp hnext
   cases he
-  refine ⟨hr, ?_⟩
+  have hd := (Clocks.den_ne hc hl).and (Clocks.den_ne hc hr)
   cases l with
-  | none => exact hl
+  | none =>
+    refine ⟨⟨hd, ?_⟩, by simp [liveTail, live, hl]⟩
+    intro _ B hb K hk _ _
+    rw [Clocks.lead_zero hc hl B hb K hk, zero_mul]
   | some l =>
-    refine ⟨hl, Clocks.lead_reads hc hl, ⟨Clocks.lead_reads hc hr, ?_⟩, ho, rfl,
-      (Clocks.den_ne hc hl).and (Clocks.den_ne hc hr)⟩
+    have live : liveTail k x = true := by simp [liveTail, live, hl, hr]
+    refine ⟨⟨hd, by simp [live]⟩, live, Clocks.lead_reads hc hl,
+      ⟨Clocks.lead_reads hc hr, ?_⟩, ho, rfl, hd⟩
     exact (Clocks.lead_reads hc hg).replace ((Clocks.den_ne hc hr).mono
       fun _ _ _ _ hn => (Gaps.eval_complement hn).symm)
 
 theorem tails_spec (hc : k.Base c) {xs : List Raw} {ts : List Tail} {i : ℕ}
     (h : (xs.zipIdx i).filterMapM (fun (t,j) => tail k j t) = .ok ts) :
-    Checked k Prod.fst xs ∧ Checked k Prod.snd xs ∧ List.Forall₂ (Valid k c) (xs.filter fun x => live k x.1) ts := by
+    (∀ x ∈ xs, TailChecked k c x) ∧ List.Forall₂ (Valid k c) (xs.filter (liveTail k)) ts := by
   induction xs generalizing i ts with
   | nil =>
-    simp [Checked] at *
+    simp at *
     cases h
     rfl
   | cons x xs ih =>
     rw [List.zipIdx_cons, List.filterMapM_cons] at h
-    unfold Checked
-    simp only [List.forall_mem_cons, List.filter_cons]
+    rw [List.forall_mem_cons, List.filter_cons]
     obtain ⟨l, hl, h⟩ := bind_ok.mp h
-    obtain ⟨hr,e⟩ := tail_spec hc hl
+    obtain ⟨hx,e⟩ := tail_spec hc hl
     cases l with
     | none =>
-      change k.lead x.1 = .ok none at e
-      rw [show live k x.1 = false by simp [live, e]]
-      exact ⟨⟨⟨_,e⟩, (ih h).1⟩, ⟨⟨_,hr⟩, (ih h).2.1⟩, (ih h).2.2⟩
+      change liveTail k x = false at e
+      rw [e]
+      exact ⟨⟨hx, (ih h).1⟩, (ih h).2⟩
     | some l =>
       obtain ⟨ts, ht, he⟩ := bind_ok.mp h
       cases he
-      obtain ⟨he, hv⟩ := e
-      rw [show live k x.1 = true by simp [live, he]]
-      exact ⟨⟨⟨_,he⟩, (ih ht).1⟩, ⟨⟨_,hr⟩, (ih ht).2.1⟩, .cons hv (ih ht).2.2⟩
+      obtain ⟨he,hv⟩ := e
+      rw [he]
+      exact ⟨⟨hx, (ih ht).1⟩, .cons hv (ih ht).2⟩
+
+theorem sum_tails {xs : List Raw} (ht : ∀ x ∈ xs, TailChecked k c x)
+    {B K : ℝ} (hb : 0 < B) (hk : 0 < K) {n : ℕ} (hn : 0 < n) :
+    (xs.map fun x => x.1.eval (k.gaps c B K) * x.2.eval (k.gaps c B K) ^ n).sum =
+      ((xs.filter (liveTail k)).map fun x => x.1.eval (k.gaps c B K) * x.2.eval (k.gaps c B K) ^ n).sum := by
+  induction xs with
+  | nil => rfl
+  | cons x xs ih =>
+    rw [List.forall_mem_cons] at ht
+    cases he : liveTail k x
+    · simp [he, ht.1.zero he B hb K hk n hn, ih ht.2]
+    · simp [he, ih ht.2]
 
 theorem sum_live {α : Type} {p : α → Gaps} {xs : List α} (hc : k.Base c) (h : Checked k p xs)
     {B K : ℝ} (hb : 0 < B) (hk : 0 < K) (f : α → ℝ)
