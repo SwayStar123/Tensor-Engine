@@ -427,21 +427,6 @@ MISSES: tuple[Miss, ...] = (
          "none in docs/todo.md; findings 2026-11-12 'A sink's first-step gradient is mostly its population part'"),
     # tests/first_step_mhc_cases.py `_assert_listed_misses`: (case, optimizer, batch, seq, seeds, parameter) -> its
     # predicted / measured gain, pinned at 1e-3 (hashed seeds: 48 unless stated)
-    *(Miss("first-step misses", ("gated_mix", "adam", 2, 4, 48, p),
-           f"{r} predicted / measured (se {se}) against 0.15",
-           "undiagnosed (possibly the sign step reading copies along the head's fan-in as independent)",
-           "todo 'First-step predictions' 'Diagnose `_gated_mix`'s Adam miss'; findings 2026-11-18 'A product of two "
-           "copied streams misses the executed Adam step'", r)
-      for p, r, se in (("E_gate", 1.23, 0.015), ("embed", 1.224, 0.0169))),
-    *(Miss("first-step misses", ("written_shared", "adam", 8, 16, seeds, "head"),
-           f"{r} predicted / measured (se {se}) against 0.15 (SGD within its budget)",
-           "read at the mean: a normalised input of nonzero mean",
-           "todo 'First-step predictions' 'and `written_shared`'s head under Adam'", r)
-      for seeds, r, se in ((48, 1.64, 0.0182), (1024, 1.658, 0.0038))),
-    *(Miss("first-step misses", ("mixed_biased_written_vocab2", "adam", 2, 4, 48, p),
-           f"{r} predicted / measured (se {se}) against 0.15", "token collisions at a vocabulary of 2",
-           "todo 'First-step predictions' 'Engine-wide, not mHC's ... vocab 4 and 2'; findings 2026-11-20", r)
-      for p, r, se in (("W_up", 1.396, 0.0795), ("W_down", 1.544, 0.0833))),
     *(Miss("first-step misses", ("norm_stack", name, b, q, 48, "ln_f"),
            f"{r} predicted / measured (se {se}) against {budget}",
            "the final norm's gain reads the stream sum's row statistic at the mean (`NORM_STATISTIC_AT_MEAN`)",
@@ -627,11 +612,6 @@ MISSES: tuple[Miss, ...] = (
          "todo P0.10.3 'Frontend reach'; "
          "findings 2026-11-02 'Attention-mask signals at 10,000 seeds'",
          0.2189),
-    # test_first_step_pool: SGD's first-step gains at random logits on an overlapping biased pool (shared input)
-    *(Miss("pool shared input gain gaps", ("sgd", "overlap bias", (name, 0)), f"predicted / measured {ratio}",
-           "the group keeps the independent reading of values and logits (`pool.POOLED_SHARED_INPUT`: no error bound)",
-           "findings 2026-11-19 'Pool's shared input at random logits'")
-      for name, ratio in (("W_out", "0.831 ± 0.022"), ("W_v", "0.804 ± 0.023"), ("W_in", "0.802 ± 0.021"))),
     # tests/test_conformance_coverage_replica.py: the replica's failed coverage cells along width (8 seeds, widths
     # 64 .. 256); measured: the use's one-step change's slope, derived: the engine's exponent
     *(Miss(replica_group("deepseek_v41"), (name, "lr"), f"{measured} (derived 0)", cause, _REPLICA_TODO,
