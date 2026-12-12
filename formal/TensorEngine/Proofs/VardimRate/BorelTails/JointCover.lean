@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.VardimRate.BetaStar.Anchor
 import TensorEngine.Proofs.VardimRate.BorelTails.RayCalibration
 
 open Filter MeasureTheory
@@ -28,15 +29,13 @@ lemma joint_cover (hp : MeasProgram P.spec P.D)
     ∃ K > (0:ℝ), ∃ a > (0:ℝ), ∀ z : PosProfile C, z.1 ∈ box R →
       ProfileEstimate P hp β d B L k K a z := by
   classical
-  let F (b : C) : Set (C → ℝ) := {v | v b = 1}
-  let S : Set (C → ℝ) := Set.Icc (fun _ => 1) (fun _ => R) ∩ ⋃ b, F b
-  have hS : IsCompact S := isCompact_Icc.inter_right
-    (isClosed_iUnion_of_finite fun b => isClosed_eq (continuous_apply b) continuous_const)
+  let S := {r : C → ℝ | BetaStar.Program.RatioBox R r}
+  have hS : IsCompact S := BetaStar.Program.ratioBox_compact R
   have hlocal (r : S) :
       ∃ O : Set (C → ℝ), IsOpen O ∧ r.val ∈ O ∧
       ∃ K > (0 : ℝ), ∃ a > (0 : ℝ), ∀ z : PosProfile C, minimumRatios z.1 ∈ O →
         ProfileEstimate P hp β d B L k K a z := by
-    have hr (c) := zero_lt_one.trans_le (r.property.1.1 c)
+    have hr (c) := zero_lt_one.trans_le (r.property.1 c).1
     obtain ⟨Z,hZ⟩ := hl r hr
     obtain ⟨K,hK,a,ha,hev⟩ := local_joint hp hr hφ hβ hd hZ hL
     obtain ⟨U,hU,hbound⟩ := mem_comap.1 hev
@@ -51,10 +50,7 @@ lemma joint_cover (hp : MeasProgram P.spec P.D)
   have hb : 0 < b := add_pos_of_pos_of_nonneg one_pos (Finset.sum_nonneg fun r _ => (inv_pos.2 (ha r)).le)
   refine ⟨K',hK',b⁻¹,inv_pos.2 hb,fun z hz => ?_⟩
   have hn : Balanced z.1 R (minDim z.1) := hz
-  have hm : minimumRatios z.1 ∈ S := by
-    obtain ⟨h1,h2⟩ := minimumRatios_normal z.2
-    have hv : (0 : ℝ) < minDim z.1 := zero_lt_one.trans_le hn.one_le
-    exact ⟨⟨h1,fun c => (div_le_iff₀ hv).2 (hn.upper c)⟩,Set.mem_iUnion (s := F).2 h2⟩
+  have hm : minimumRatios z.1 ∈ S := BetaStar.Program.profile_ratios _ R hn
   obtain ⟨r,hr,hnr⟩ := Set.mem_iUnion₂.1 (ht hm)
   have hKle : K r ≤ K' := (Finset.single_le_sum (fun r _ => (hK r).le) hr).trans
     (le_add_of_nonneg_left zero_le_one)

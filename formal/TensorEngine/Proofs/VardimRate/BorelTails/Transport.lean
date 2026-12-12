@@ -12,27 +12,6 @@ open Programs Programs.Measurable Forward VardimRate
 
 variable {C : Type} [Fintype C] [Nonempty C] [DecidableEq C]
 
-/-- Finite-width law transport, with an arbitrary deterministic centre. -/
-lemma executed_tail_eq_resampled (P : Observable C) (hp : MeasProgram P.spec P.D)
-    (hm : Measurable P.test) (tr : ℕ → Bool) (htr : ∀ k < P.D, tr k = P.spec.tr k)
-    (n : C → ℕ) (hn : ∀ c, 0 < n c) (a ε : ℝ) :
-    tail P n a ε = Limits.weightLaw (outerWidth n) P.D
-      {E | ε ≤ |winAvg (n P.cls) (fun j =>
-        classTest P.spec P.cls P.test (GenX.resGen P.spec.mat tr (paddedInput P.spec P.D n) P.D E j)) - a|} := by
-  let S := P.spec
-  let B : Set (Fin P.D → ℕ → ℝ) := {U | ε ≤ |empiricalAverage S n U P.cls P.test - a|}
-  have hB : MeasurableSet B := measurableSet_le measurable_const
-    ((measurable_empiricalAverage_history S n P.cls hm).sub_const a).abs
-  have hX := hp.measurable_paddedInput n
-  change law S n ((fun W => execute S n W P.D) ⁻¹' B) = _
-  rw [← Measure.map_apply (measurable_execute S hX hn le_rfl) hB, resampled_law S hX htr le_rfl hn,
-    Measure.map_apply (measurable_cropped_resampled S hX tr) hB]
-  congr 1
-  ext E
-  simp only [B, Set.mem_preimage, Set.mem_ofPred_eq, empiricalAverage_crop, resampled,
-    Forward.prefixRows_self]
-  rfl
-
 /-- The local law only needs polynomial bounds on the actual masked row inputs. -/
 lemma masked_dev_transfer (P : Observable C) (hp : MeasProgram P.spec P.D)
     (hg : ∀ k, PolyBounded (rowGate P.spec P.D k)) (hm : Measurable P.test)
@@ -45,7 +24,8 @@ lemma masked_dev_transfer (P : Observable C) (hp : MeasProgram P.spec P.D)
     (σ := fun a => localScale P.spec r (cls P.spec.mat P.spec.tr a)) (θ := localTheta P.spec P.spec.tr r)
     (measurable_rowGate P.spec hp) hg
   have hc := integral_limLaw_eq_realLimit P.spec htr hp hr hT P.cls hm
-  rw [executed_tail_eq_resampled P hp hm _ htr z.1 z.2, center, ← hc]
+  unfold tail average executedAverage
+  rw [executed_tail_eq_resampled hp P.cls hm htr z.1 z.2, center, ← hc]
   rfl
 
 /-- Polynomially bounded gates give the population-law identification at a positive reference ratio. -/

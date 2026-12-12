@@ -20,21 +20,10 @@ theorem vardim_borel_stretched_balanced (P : Observable C) (q b : ℝ) (hq : 1 �
   exact fixed_box_rate (polynomial_exponent_valid P.D hq hb) hε
     (vardim_borel_two_scale P q b hq hb hP hD R hR)
 
-omit [Nonempty C] in
-/-- In forward mode all Gram width factors are one and no opposite block is active. -/
-lemma allPositiveLimits (P : Observable C) :
-    WeightLimits P.spec (fun _ => false) (fun _ => 1) (fun _ => 1) ⊤ := by
-  exact ⟨fun a => tendsto_const_nhds.congr fun z => by
-    rw [sq, padScale_mul_div (fun _ => one_ne_zero) z.2 rfl, classWin_cls, classMat_cls,
-      ite_eq_right Bool.false_ne_true]
-    field_simp [(Nat.cast_pos.2 (z.2 (P.spec.source (P.spec.mat a)))).ne'],
-    fun k ⟨j, _, h⟩ => absurd h (not_opp_false P.spec.mat k j),
-    fun k ⟨j, _, h⟩ => absurd h (not_opp_false P.spec.mat k j)⟩
-
 /-- Forward design with no ratio constraints, using each original matrix's source normalization. -/
 abbrev allPositiveDesign (P : Observable C) (hp : MeasProgram P.spec P.D) (hf : P.spec.Forward P.D) :=
   vardimDesign (S := P.spec) (tr := fun _ => false) (fun k hk => (hf k hk).symm) hp
-    (fun _ => one_ne_zero) (allPositiveLimits P)
+    (fun _ => one_ne_zero) (allPositiveLimits P.spec)
 
 omit [Fintype C] [Nonempty C] in
 /-- Polynomial forward seed degree budget: the first input is constant and all output degrees are one. -/
@@ -139,11 +128,12 @@ lemma forward_transfer (P : Observable C) (hp : MeasProgram P.spec P.D) (hf : P.
   have htr : ∀ k < P.D, false = P.spec.tr k := fun k hk => (hf k hk).symm
   have hc := integral_limLaw_one_eq_realLimit P.spec htr hp hpop P.cls hm
   have had := adm_classTest (S := P.spec) (tr := fun _ => false) htr hp
-    (fun _ => one_ne_zero) (allPositiveLimits P) P.cls P.test
+    (fun _ => one_ne_zero) (allPositiveLimits P.spec) P.cls P.test
   obtain ⟨K,hK,a,ha,hu⟩ := hI.tests.growth _ (measurable_classTest P.spec P.cls hm) hT P.cls had ε hε
   refine ⟨K,hK,a,ha,fun n hn => ?_⟩
   dsimp only
-  rw [executed_tail_eq_resampled P hp hm _ htr n hn,center,← hc]
+  unfold tail average executedAverage
+  rw [executed_tail_eq_resampled hp P.cls hm htr n hn,center,← hc]
   exact eventually_top.1 hu ⟨n,hn⟩
 
 /-- Polynomial Borel forward upper bound at every positive profile. -/
