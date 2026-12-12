@@ -246,8 +246,9 @@ def _spacing(n, scale, degree, residual=0.0):
     """Trapezoid step in logit units. Moving one logit by i theta multiplies the absolute value of any
     softmax weight by at most sec(theta/2) (rotate the denominator by -theta/2). Hence the strip theorem
     above gives relative error <= 2 exp(b^2/2) sec(theta/2)^degree / expm1(2 pi b scale / step),
-    b = theta/scale in standard normals. For a common normal one can instead shift both residual normals'
-    contours to cancel its shift: replace b^2 by b^2 (1 + 2 scale^2/residual^2), theta by zero.
+    b = theta/scale in standard normals. For a common normal one can instead write the conditional
+    expectation with both residual densities centred at the shifted means (entire continuation):
+    replace b^2 by b^2 (1 + 2 scale^2/residual^2), theta by zero.
     Both steps give < 3 exp(-38)/n. Integrate common normals first, while residuals are still Gaussian."""
     theta = 2.45 if degree <= 4 else 1.6
     shift = min(theta, 8 * scale)
@@ -306,7 +307,9 @@ def _pair_factors(n, sigma, rho, v, h):
     alpha, beta = sigma * math.sqrt(abs(rho)), sigma * math.sqrt(1 - abs(rho))
     step = _spacing(n, alpha, 4, beta)
     stride = math.floor(step / h)
-    w = _normal(n, alpha, stride * h if stride else step)
+    step = stride * h if stride else step
+    w = _normal(n, alpha, step)
+    shifts = (np.arange(len(w)) - len(w) // 2) * step
 
     def factors(grid):
         x, mean = _tilts(n, beta, grid, h, 2)
@@ -314,11 +317,12 @@ def _pair_factors(n, sigma, rho, v, h):
         return mean(np.exp(-t)), mean(np.exp(x - t)), mean(-np.expm1(-t))
 
     if not stride:
-        return w, np.stack([factors(v + (j - len(w) // 2) * step) for j in range(len(w))], axis=2)
+        return w, shifts, np.stack([factors(v + shift) for shift in shifts], axis=2)
     pad = stride * (len(w) // 2)
     grid = v[0] + np.arange(-pad, len(v) + pad) * h
     table = np.array(factors(grid))
-    return w, np.lib.stride_tricks.sliding_window_view(table, len(v), axis=1)[:, ::stride].transpose(0, 2, 1)
+    windows = np.lib.stride_tricks.sliding_window_view(table, len(v), axis=1)
+    return w, shifts, windows[:, ::stride].transpose(0, 2, 1)
 
 
 def _log_phi(phi, psi):
@@ -334,31 +338,41 @@ def pair_overlap(n: int, sigma: float, rho: float) -> tuple[float, float]:
     into equal or distinct; off-diagonal adds another equal pair. Both shapes are 2, no subtraction.
     Discretisation and truncation (above): < 1e-13 relative + 1e-15/n absolute, before float roundoff."""
     v, h = _gamma_grid(n, sigma, 2)
-    w, (zero, one, loss) = _pair_factors(n, sigma, rho, v, h)
+    w, shifts, (zero, one, loss) = _pair_factors(n, sigma, rho, v, h)
     direction = 1 if rho > 0 else -1
     # A_11 is negligible away from the diagonal (anti-diagonal at negative rho): g1(x)g1(y)
     # <= exp(-|x +/- y|). Allow both residuals their full range and bound all discarded terms
-    # by 3 n^3 (h len(v))^2 exp(-cut) <= exp(-36)/n.
-    cut = 36 + math.log(3 * (h * len(v)) ** 2) + 4 * math.log(n)
-    beta = sigma * math.sqrt(1 - abs(rho))
-    band = cut + 2 * beta * (math.sqrt(80 + 4 * math.log(n)) + 1)
+    # by 3 n^3 (h len(v))^2 exp(-cut) <= exp(-40)/n.
+    cut = 40 + math.log(3 * (h * len(v)) ** 2) + 4 * math.log(n)
+    if rho < 0:  # retain even tiny overlaps on the scale exp(-2 max score)
+        cut += 2 * sigma * math.sqrt(2 * math.log(n))
+    radius = sigma * math.sqrt(1 - abs(rho)) * (math.sqrt(80 + 4 * math.log(n)) + 1)
+    band = cut + 2 * radius
+    # phi^(n-3) <= exp(-(n-3) E[1-g0]) in either coordinate: the same cutoff applies.
+    if n > 3:
+        v = v[:np.searchsorted((loss @ w) * (n - 3), cut)]
     forward = backward = 0.0
     # Block the outer product to bound workspace at high score RMS.
     for i in range(0, len(v), 128):
-        block = slice(i, i + 128)
+        block = slice(i, min(i + 128, len(v)))
         low, high = sorted((direction * v[i], direction * v[block][-1]))
         start, stop = v.searchsorted([low - band, high + band], side="left")
         if stop <= start:
             continue
-        cols = slice(start, stop)
-        q0 = np.ascontiguousarray(zero[cols, ::direction]).T
-        q1 = np.ascontiguousarray(one[cols, ::direction]).T
-        loss_q = np.ascontiguousarray(loss[cols, ::direction]).T
-        weighted = np.ascontiguousarray(zero[block] * w)
-        phi = weighted @ q0
-        psi = (loss[block] @ w)[:, None] + weighted @ loss_q
+        # Skip common shifts saturating the whole tile. If either argument >= 10 the factors
+        # underflow; if both <= -c each differs from its limit by <= exp(-c). Products have
+        # <= 2n factors, so c = cut + log(2n) gives the same integrated error bound.
+        high_x = shifts + v[block][-1] + radius
+        high_y = direction * shifts + v[stop - 1] + radius
+        unit = np.maximum(high_x, high_y) < -cut - math.log(2 * n)
+        extinct = np.maximum(shifts + v[i], direction * shifts + v[start]) > 10 + radius
+        keep = ~(unit | extinct)
+        q0, q1, loss_q = (f[start:stop, ::direction][:, keep].T for f in (zero, one, loss))
+        weighted = zero[block, keep] * w[keep]
+        phi = weighted @ q0 + w[unit].sum()
+        psi = (loss[block, keep] @ w[keep])[:, None] + weighted @ loss_q + w[extinct].sum()
         log_phi = _log_phi(phi, psi)
-        a = np.ascontiguousarray(one[block] * w)
+        a = one[block, keep] * w[keep]
         both = a @ q1
         forward += (both * np.exp((n - 1) * log_phi)).sum()
         if n == 2:
