@@ -16,7 +16,8 @@ inductive Limit where | fixed | declared | fast | slow | hybrid deriving Decidab
 inductive Moment where | first | second | rms
 inductive Source where | dominance | transform | stated | derived | transform_declared | underived
 inductive Premise where
-  | iso | dominance | sameOrders | memory | forgetting | displacement | kept | moving | clock | equal | run | within | representable
+  | iso | dominance | sameOrders | memory | forgetting | displacement | kept | moving
+  | clock | equal | run | within | representable
   | filter | fixed | declared | slow | hybrid | fast | exponents | degree | centred | gaussian | law | susceptibility
   | monotonicity | sign | norm | innovations | mehler | negative | unknown
   | exactOffset | cumulants | noBetas | noInputs | noRanges (axes : List String) | noSums | openOffset
@@ -24,17 +25,16 @@ inductive Premise where
   | balance | rms | diffusion | clip | dominant | coscaled | shared | duration (matched : Rat)
   | statedInputs | statedCentred | symmetric | fixedEps | outside | noJoint
 
-
 inductive Reason where
   | missingRatio | missing (axes : List String) | boundary | crossing | undecided
   | moment (which : Moment) (why : Reason)
   | off | uncertain | beyond | custom | stationary | skew | heterogeneous
-  | unavailable (step : Bool) | filter (why : Refusal) | movement | mismatch | ignored | gain | cancel (o : Order) | growing (v : Order) | carrier
+  | unavailable (step : Bool) | filter (why : Refusal) | movement | mismatch | ignored
+  | gain | cancel (o : Order) | growing (v : Order) | carrier
   | scale (why : Reason) | readout (why : Reason) | average (why : Refusal)
   | underived | law | unbounded | ball | weight (negative : Bool)
   | incomplete | rows | unread | relative | unasserted (effective : Exp)
   | damping (scales : List Exp) | init | trained | coupled | nonlinear | clipUnknown (why : Reason) | clip (rms : Exp)
-
 
 abbrev Grade := Rat × Rat
 abbrev Result := Except Reason Exp
@@ -85,10 +85,10 @@ structure Input extends Demand where
 structure Output where
   lr : Result
   gain : Result
-  eps : Result
+  eps : Option Result
   decay : Result
   decoupled : Result
-  coupled : Result
+  coupled : Option Result
   update : Result
   diffusion : Result
   source : Source
@@ -135,7 +135,7 @@ def offset (i : Input) : Premise := Id.run do
     let q := i.tokens.get a / 2 - i.batch.get a
     let (lo, hi) := (i.ranges.lookup a).getD (1, 1)
     (if q ≤ 0 then lo else hi, q)
-  let lhs := [(2*rho, 1), (s3, 1), (s2, -3/2), (i.constant, -1/2)] ++ corner
+  let lhs := [(2 * rho, 1), (s3, 1), (s2, -3/2), (i.constant, -1/2)] ++ corner
   if eps == 0 then return .offset false lhs
   let .ok sign := signLog ((eps, -1) :: lhs) | return .openOffset
   return .offset (sign ≤ 0) lhs
@@ -154,7 +154,7 @@ def clockPremises (i : Input) : List Premise :=
     whenP (i.delta != []) .displacement ++ whenP (x != [] || y != []) .kept
   if !i.sized || y == [] then base else
   base ++ match i.clocks.base with
-  | some (a,b) =>
+  | some (a, b) =>
     if !i.positiveEps || !i.adamForm || x != y || !(0 < a && a ≤ 1 && 0 < b && b ≤ 1) then [.moving]
     else if a > b then [.clock, .representable]
     else if a == b then [.equal, .representable]
@@ -245,8 +245,13 @@ def stepRms (i : Input) (g : Grade) (b gain lr : Exp) : Result := do
   let f ← (dominant i.toDemand (filtered_noise i.stepNoise (i.seen avg))).mapError (.moment .rms)
   return step_rms lr (Exp.smul g.1 (f + gain)) second
 
-def refuse (r : Reason) (source : Source) (ps : List Premise) : Output :=
-  ⟨.error r, .error r, .error r, .error r, .error r, .error r, .error r, .error r, source, ps⟩
+def output (i : Input) (lr gain eps wd perStep l2 update diffusion : Result) (src : Source) (ps : List Premise) :
+    Output :=
+  ⟨lr, gain, i.damping.head?.map (fun _ => eps), wd, perStep, i.parameter.map (fun _ => l2), update, diffusion, src, ps⟩
+
+def refuse (i : Input) (r : Reason) (source : Source) (ps : List Premise) : Output :=
+  let e := Except.error r
+  output i e e e e e e e e source ps
 
 /-- The gate and row instructions share one reading of the filter and of the two states. -/
 structure Reading where
@@ -257,6 +262,7 @@ structure Reading where
   nonneg : Option Bool
   f : Exp
   fault : Option Reason
+  meanResponse : Exp
   baseline : Result
   cov : Option Exp
   rests : List Premise
@@ -269,17 +275,18 @@ def Reading.check (r : Reading) (i : Input) :=
   gate i r.g r.v r.nonneg (i.fixed && gaussian i && regime i r.b == .weak)
 
 def finish (i : Input) (r : Reading) (source : Source) (ps : List Premise) : Output := Id.run do
-  if let some e := r.fault then return refuse e source ps
+  if let some e := r.fault then return refuse i e source ps
   let x ← match r.baseline with
     | .ok x => pure x
-    | .error e => return refuse e source ps
+    | .error e => return refuse i e source ps
   let weak := regime i r.b == .weak
-  if !weak && i.duration.isSome then return refuse .unread source ps
-  if i.relative && !i.delta.le [] then return refuse .relative source ps
+  if !weak && i.duration.isSome then return refuse i .unread source ps
+  if i.relative && !i.delta.le [] then return refuse i .relative source ps
   let effective := x + r.gain - i.delta
   let matched := effective.get "tokens"
   let shift := Exp.smul (i.duration.getD matched - matched) i.tokens
-  let lr : Result := if weak && i.duration.isNone then .error (.unasserted effective) else .ok (x + shift)
+  let lr : Result := if weak && i.duration.isNone then .error (.unasserted effective)
+    else .ok (horizon_response H r.meanResponse i.delta shift)
   let joint := [Limit.fixed, .fast, .declared].contains (r.limitOf i)
   let scales := (i.damping.map (read r.f r.b)).eraseDups
   let eps := if i.dominant == some true then Except.ok [] else least scales
@@ -298,13 +305,13 @@ def finish (i : Input) (r : Reading) (source : Source) (ps : List Premise) : Out
   if i.boundedClip == some false then
     if let .ok l := lr then
       match update with
-      | .error e => return refuse (.clipUnknown e) source ps
-      | .ok u => if !(u - l).le [] then return refuse (.clip (u - l)) source ps
+      | .error e => return refuse i (.clipUnknown e) source ps
+      | .ok u => if !(u - l).le [] then return refuse i (.clip (u - l)) source ps
   let ps := ps ++ whenP (i.boundedClip.isSome && lr.isOk) .clip ++
     whenP (!scales.isEmpty && eps.isOk) (if i.dominant == some true then .dominant else .coscaled) ++
     whenP (i.dominant != some true && eps.isOk && scales.length > 1) .shared ++
     whenP (weak && lr.isOk) (.duration matched)
-  return ⟨lr, .ok r.gain, eps, wd, perStep, l2, update, diffusion, source, ps⟩
+  return output i lr (.ok r.gain) eps wd perStep l2 update diffusion source ps
 
 def issue (i : Input) (r : Reading) : Output :=
   let l := r.limitOf i
@@ -317,7 +324,7 @@ def issue (i : Input) (r : Reading) : Output :=
     let (answer, proof) := r.check i
     let ps := ps ++ whenP r.v.isSome .fast ++ proof
     match answer with
-    | .refuse e => refuse (r.fault.getD e) .underived ps
+    | .refuse e => refuse i (r.fault.getD e) .underived ps
     | _ =>
       let src := if i.stationary == .centred then Source.stated else
         match answer with | .derived => .derived | _ => .transform_declared
@@ -330,11 +337,11 @@ def failure {α : Type} : Except Reason α → Option Reason
   | .ok _ => none
 
 def prepare (i : Input) : Except (Reason × Source × List Premise) Reading := do
-  let a := dominant i.toDemand (moment_candidate i.noise i.tokens)
+  let a := if i.fixed then .ok i.mean else dominant i.toDemand (moment_candidate i.noise i.tokens)
   let b := dominant i.toDemand i.stepNoise
   let root := b.toOption.getD []
   let mode := regime i root
-  let err := (if i.fixed then none else (failure a).map (.moment .first)) <|> (failure b).map (.moment .second)
+  let err := (failure a).map (.moment .first) <|> (failure b).map (.moment .second)
   let custom := [i.clocks.first, i.clocks.second].any fun x => x != .zero && x != .horizon
   let beyond := [i.clocks.first, i.clocks.second].any fun x => x.le .horizon && x != .horizon
   let ps := clockPremises i
@@ -375,11 +382,11 @@ def prepare (i : Input) : Except (Reason × Source × List Premise) Reading := d
     if mode == .off then throw .off
     if i.declared && (i.meanResponse.isNone || cov.isNone) then throw .incomplete
     rows m cov i.delta
-  return ⟨g, root, k, v, measured.bind (·.2), f, fault, baseline, cov, ps⟩
+  return ⟨g, root, k, v, measured.bind (·.2), f, fault, m, baseline, cov, ps⟩
 
 def schedule (i : Input) : Output :=
   match prepare i with
-  | .error (e, src, ps) => refuse e src ps
+  | .error (e, src, ps) => refuse i e src ps
   | .ok r =>
     let o := issue i r
     let tail := if !i.fixed then [] else unused i ++

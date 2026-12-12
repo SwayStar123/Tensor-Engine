@@ -8,7 +8,7 @@
    monomials already in the parameter's units. Clocks and filters as in TimeFilterApi. Lists start with
    their length, flags are 0/1, ? allows _, grades are pairs of rationals. Answers: steps, rendered clocks,
    response source, results for lr, gain, eps, wd, per-step decay, coupled L2, RMS and diffusion, then premises
-   in order. A result is 'ok' and a monomial or the refusal with its data. -/
+   in order. A result is 'ok' and a monomial, the refusal with its data, or _ for absent eps or L2. -/
 import TensorEngine.Core.TimeApi
 import TensorEngine.Core.TimeProgram
 
@@ -173,9 +173,10 @@ def result : Result → String
 
 def answer (i : Input) : String :=
   let o := schedule i
+  let opt := fun x : Option Result => (x.map result).getD "_"
   " ".intercalate ([showMono (Forms.steps i.tokens i.batch), showMono (i.seen i.clocks.first),
-    showMono (i.seen i.clocks.second), source o.source] ++
-    [o.lr, o.gain, o.eps, o.decay, o.decoupled, o.coupled, o.update, o.diffusion].map result ++ o.rests.map premise)
+    showMono (i.seen i.clocks.second), source o.source, result o.lr, result o.gain, opt o.eps, result o.decay,
+    result o.decoupled, opt o.coupled, result o.update, result o.diffusion] ++ o.rests.map premise)
 
 def run : Parser String := do
   let reply ← match ← token with

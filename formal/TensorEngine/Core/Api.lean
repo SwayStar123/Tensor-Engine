@@ -22,7 +22,6 @@ import TensorEngine.Core.SeparableApi
 import TensorEngine.Core.SignLogApi
 import TensorEngine.Core.SupportApi
 import TensorEngine.Core.TiesApi
-import TensorEngine.Core.TimeApi
 import TensorEngine.Core.TimeProgramApi
 import TensorEngine.Core.VanishApi
 
@@ -52,7 +51,8 @@ def proved : List (String × List String) :=
    ("sign-log", ["TensorEngine.Core.signLog_sound"]),
    ("moment", ["TensorEngine.Core.Moment.sound"]),
    ("time.schedule", time ["Program.rows_iff", "Program.rows_feasible", "Program.readout_matching",
-     "Program.eps_least", "Program.decay_rows", "Program.limit_total", "Program.class_is_pattern"]),
+     "Program.duration_shift", "Program.eps_least", "Program.decay_rows", "Program.limit_total",
+     "Program.class_is_pattern"]),
    ("time.class", time ["staircase_collapse", "staircase_feedback"]), ("time.round", scale ["sval_neg", "wf_neg", "sval_smul", "wf_smul", "sval_sub", "wf_sub"]),
    ("time.filter", time ["Filter.report_total", "Filter.report_ratio", "Filter.report_nonneg", "Filter.report_moves"]),
    ("quad", interval ["expectMany_sound"]), ("vanish", interval ["vanish_none", "vanish_simple"]),

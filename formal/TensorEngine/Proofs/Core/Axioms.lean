@@ -7,7 +7,6 @@ import TensorEngine.Proofs.Core.Meaning
 import TensorEngine.Proofs.Core.MomentActs
 import TensorEngine.Proofs.Core.Parity
 import TensorEngine.Proofs.Core.ReadsPull
-import TensorEngine.Proofs.Core.Replay
 import TensorEngine.Proofs.Core.Separable
 import TensorEngine.Proofs.Core.Share
 import TensorEngine.Proofs.Core.SignLog
@@ -66,6 +65,7 @@ namespace TensorEngine.Core.Time
 #print axioms unitShift_fixed
 #print axioms unitShift_horizon
 #print axioms unitShift_mono
+#print axioms Program.duration_shift
 #print axioms Program.rows_iff
 #print axioms Program.rows_feasible
 #print axioms Program.readout_matching

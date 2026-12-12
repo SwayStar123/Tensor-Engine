@@ -968,6 +968,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         tag = next(reply)
         if tag == "ok":
             return core.read_mono(reply)
+        if tag == "_":
+            return None
         if tag == "unasserted":
             return _unasserted_duration(core.read_mono(reply), tokens)
         return Undetermined(text.reason(tag, reply))
@@ -984,9 +986,8 @@ def schedule(transform: Transform | TransformRuleData, scale: TrainingScale, *,
         else:
             assumptions.append(text.premise(tag, reply))
     return ScheduleExponents(steps=steps, lr=lr, update=update, gain=gain,
-                             eps=None if data.damping is None else damping, weight_decay=decay,
-                             weight_decay_decoupled=per_step,
-                             weight_decay_gradient_coupled=None if parameter_scale is None else coupled,
+                             eps=damping, weight_decay=decay, weight_decay_decoupled=per_step,
+                             weight_decay_gradient_coupled=coupled,
                              one_minus_beta1=beta1, one_minus_beta2=beta2, exposure=exposure,
                              step_diffusion=diffusion, assumes=tuple(assumptions), decided=tuple(decided),
                              response_source="moment dominance" if source == "dominance" else source,

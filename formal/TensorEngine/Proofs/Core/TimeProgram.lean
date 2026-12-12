@@ -100,9 +100,15 @@ theorem readout_matching (mean b k v u : Exp) (q : Rat) :
     f, filtered_noise, get_smul, get_plus, get_minus]
   constructor <;> ring
 
+/-- The asserted shift acts on the baseline, without changing its other powers. -/
+theorem duration_shift (m d shift : Exp) (A : Finset String) (w : String → ℝ) :
+    val A w (horizon_response H m d shift) = val A w (horizon_response H m d []) + val A w shift := by
+  change val A w (Exp.add (H - m + d) shift) = val A w (Exp.add (H - m + d) one) + val A w shift
+  rw [val_add, val_add, val_one, add_zero]
+
 /-- Every duration shift cancels out of the product lr · wd. -/
 theorem decay_rows (d t m shift : Exp) (A : Finset String) (w : String → ℝ) (N : ℝ) (hN : 0 < N) :
-    let lr := horizon_response H m d [] + shift
+    let lr := horizon_response H m d shift
     N ^ val A w lr * N ^ val A w (decay d t lr) = N ^ val A w H * (N ^ val A w d / N ^ val A w t) := by
   intro lr
   rw [← Real.rpow_sub hN, ← Real.rpow_add hN, ← Real.rpow_add hN]
@@ -178,13 +184,13 @@ theorem limit_total (i : Input) :
     cases hp : prepare i with
     | error e =>
       obtain ⟨_, _, _⟩ := e
-      simp [schedule, hp, refuse, Except.isOk, Except.toBool] at h
+      simp [schedule, hp, refuse, output, Except.isOk, Except.toBool] at h
     | ok r =>
       refine ⟨r, rfl, (applies ..).mpr rfl, ?_⟩
       intro hg
       cases he : r.check i with
       | mk answer ps =>
         cases answer <;> simp
-        simp [schedule, hp, issue, hg, he, refuse, Except.isOk, Except.toBool] at h
+        simp [schedule, hp, issue, hg, he, refuse, output, Except.isOk, Except.toBool] at h
 
 end TensorEngine.Core.Time.Program
