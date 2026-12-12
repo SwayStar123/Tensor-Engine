@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import math
 from fractions import Fraction
+from unittest import mock
 
 import mpmath
 import numpy as np
@@ -147,7 +148,7 @@ def test_parity_verdicts_tie_the_registry_odd_flag_and_hold_at_floats(fn):
 def test_hermite_coefficients_of_an_activation_nonzero_at_zero_are_read_unscaled():
     """sigmoid(0) = 1/2: fn(rZ) is O(1) at any input RMS (`moment_unit` 1), so r = 2^-40 is certified, not refused:
     E sigmoid(rZ)^2 = 1/4 + r^2/16 + O(r^4) and c_0 = 1/2."""
-    energy, (c0, c1) = gauss_quad.hermite_coefficients("sigmoid", Fraction(1, 2 ** 40), 1)
+    energy, _, (c0, c1) = gauss_quad.hermite_coefficients("sigmoid", Fraction(1, 2 ** 40), 1)
     assert energy[0] <= Fraction(1, 4) + Fraction(1, 2 ** 84) <= energy[1] and energy[1] - energy[0] < 1e-6
     assert c0[0] <= Fraction(1, 2) <= c0[1]
 
@@ -170,7 +171,7 @@ def _mp(q):
 def test_hermite_coefficients_contain_their_references(fn, r):
     """Every certified c_k (k <= `DEGREE`) and E fn(rZ)^2 contain 30-digit references; an odd activation's even c_k are
     exactly 0."""
-    energy, coefficients = gauss_quad.hermite_coefficients(fn, Fraction(r))
+    energy, _, coefficients = gauss_quad.hermite_coefficients(fn, Fraction(r))
     with mpmath.workdps(30):
         assert _mp(energy[0]) <= _reference(fn, 2, r) <= _mp(energy[1])
         for k, (lo, hi) in enumerate(coefficients):
@@ -192,18 +193,30 @@ def test_uncorrelated_entries_keep_exactly_zero_covariance_through_an_activation
     np.testing.assert_allclose(np.diag(out.second(3)), 1.0, rtol=1e-15)
 
 
-def _corr_reference(fn, r, rho):
-    """E fn(rX) fn(rY) / E fn(rX)^2 at correlation rho to 30 digits (nested mpmath quadrature)."""
-    b, out = _program(fn)
-    second = _reference(fn, 2, r)
+def _corr_reference(f, r, rho):
+    """E f(rX) f(rY) / E f(rX)^2 at correlation rho to 30 digits (nested mpmath quadrature), f on mpmath numbers."""
     with mpmath.workdps(30):
         scale, rho = mpmath.mpf(r), mpmath.mpf(rho)
         c = mpmath.sqrt(1 - rho ** 2)
-        f = lambda x: _run(b.instructions, scale * x, MP)[out]    # noqa: E731
         edges = [-14, -3, 0, 3, 14]
-        inner = lambda x: mpmath.quad(lambda w: f(rho * x + c * w) * mpmath.exp(-w * w / 2), edges)    # noqa: E731
-        cross = mpmath.quad(lambda x: f(x) * mpmath.exp(-x * x / 2) * inner(x), edges) / (2 * mpmath.pi)
+        inner = lambda x: mpmath.quad(lambda w: f(scale * (rho * x + c * w)) * mpmath.exp(-w * w / 2), edges)    # noqa: E731
+        cross = mpmath.quad(lambda x: f(scale * x) * mpmath.exp(-x * x / 2) * inner(x), edges) / (2 * mpmath.pi)
+        second = mpmath.quad(lambda x: f(scale * x) ** 2 * mpmath.exp(-x * x / 2), edges) / mpmath.sqrt(2 * mpmath.pi)
         return cross / second
+
+
+def _program_function(fn):
+    b, out = _program(fn)
+    return lambda x: _run(b.instructions, x, MP)[out]
+
+
+def _sigmoid(x):
+    return 1 / (1 + mpmath.exp(-x))
+
+
+# fn' by hand (mpmath), independent of `Program.derivative`
+DERIVATIVES = {"tanh": lambda x: 1 - mpmath.tanh(x) ** 2,
+               "silu": lambda x: _sigmoid(x) * (1 + x * (1 - _sigmoid(x)))}
 
 
 @pytest.mark.parametrize(("fn", "rho", "width"), [("tanh", 0.9, 2e-6), ("silu", -0.7, 1e-7)])
@@ -211,8 +224,78 @@ def test_mehler_enclosure_contains_the_reference(fn, rho, width):
     """`act_corr_bound` contains a 30-digit reference, within its stated width at r = 1, and `constants.act_corr` reads
     its midpoint."""
     lo, hi = act_corr_bound(fn, 1.0, rho)
-    reference = _corr_reference(fn, 1.0, rho)
+    reference = _corr_reference(_program_function(fn), 1.0, rho)
     with mpmath.workdps(30):
         assert _mp(lo) <= reference <= _mp(hi), (fn, rho, float(lo), float(hi))
     assert hi - lo < width, float(hi - lo)
     assert constants.act_corr(fn, 1.0, rho) == float((lo + hi) / 2)
+
+
+@pytest.mark.parametrize(("fn", "rho", "width"), [("tanh", 0.5, 1e-7), ("silu", -0.7, 1e-6)])
+def test_derivative_mehler_enclosure_contains_the_reference(fn, rho, width):
+    """The derivative's `act_corr_bound` (`derivative=True`) contains a 30-digit reference computed from fn' written
+    by hand, within its stated width at r = 1, and `constants.act_corr_map` reads its midpoint."""
+    lo, hi = act_corr_bound(fn, 1.0, rho, derivative=True)
+    reference = _corr_reference(DERIVATIVES[fn], 1.0, rho)
+    with mpmath.workdps(30):
+        assert _mp(lo) <= reference <= _mp(hi), (fn, rho, float(lo), float(hi))
+    assert hi - lo < width, float(hi - lo)
+    assert constants.act_corr_map(fn, 1.0, derivative=True)(rho) == float((lo + hi) / 2)
+
+
+@pytest.mark.parametrize(("fn", "master"), [("sqrt_softplus", 0.94984), ("bounded_decay", 0.71169)])
+def test_an_activation_whose_slope_is_refused_keeps_its_correlation_without_the_slope_tail(fn, master):
+    """The slope's program (inv of a vanishing sqrt) is refused, the request without its instructions is not: the
+    value map stands on the Parseval upper tail alone (0.94984 / 0.71169 before the slope slot existed)."""
+    energy, slope, coefficients = gauss_quad.hermite_coefficients(fn, Fraction(1))
+    assert slope is None
+    lo, hi = act_corr_bound(fn, 1.0, 0.5)
+    assert lo <= Fraction(master) + Fraction(5, 10 ** 6) and Fraction(master) - Fraction(5, 10 ** 6) <= hi
+    assert constants.act_corr(fn, 1.0, 0.5) == pytest.approx(master, abs=5e-6)
+
+
+def test_the_parseval_lower_tail_tightens_a_near_one_rho_and_keeps_the_reference():
+    """At rho = 0.99 the Mehler tail's lower bound R0 - (1 - rho) R1 (derivative Parseval) narrows the enclosure below the
+    bare Parseval one (no slope: rho^(d+1) R0 above, 0 below) and still contains the 30-digit reference."""
+    rho = 0.99
+    lo, hi = act_corr_bound("tanh", 1.0, rho)
+    energy, slope, coefficients = gauss_quad.hermite_coefficients("tanh", Fraction(1))
+    assert slope is not None
+    with mock.patch.object(gauss_quad, "hermite_coefficients", lambda *a: (energy, None, coefficients)):
+        bare_lo, bare_hi = act_corr_bound("tanh", 1.0, rho)
+    reference = _corr_reference(_program_function("tanh"), 1.0, rho)
+    with mpmath.workdps(30):
+        assert _mp(lo) <= reference <= _mp(hi)
+    assert hi - lo < bare_hi - bare_lo and lo >= bare_lo and hi <= bare_hi
+
+
+@pytest.mark.parametrize("fn", [*PROGRAMS, "leaky_relu@0.2"])
+def test_derivative_programs_match_the_declared_derivatives(fn):
+    """`Program.derivative` of each activation's program, at 241 points of [-6, 6] off every kink, equals the
+    activation's declared numpy derivative (`Activation.derivative`) to float rounding."""
+    b, out = _program(fn)
+    slope = b.derivative(out, 0)
+    declared = constants._derivative(fn)
+    xs = np.linspace(-6.0137, 5.9871, 241)
+    computed = np.array([_run(b.instructions, float(x), FLOAT)[slope] for x in xs])
+    np.testing.assert_allclose(computed, declared(xs), rtol=1e-9, atol=1e-9)
+
+
+def test_derivative_rules_of_every_instruction_kind_match_a_numerical_derivative():
+    """Each rule of `Program.derivative` against mpmath's numerical derivative of the program, on a program using
+    neg, inv, -, * and sq besides the activations' kinds; a slot other than var as the variable holds var fixed."""
+    b = Program()
+    x = b.var()
+    t = b.add(x, b.rat(2))
+    out = b.sub(b.mul(b.neg(b.inv(t)), b.sq(x)), b.sqrt(t))
+    slope = b.derivative(out, x)
+    y = b.scaled(3, x)
+    inner = b.derivative(b.sin(y), y)
+    fixed = b.derivative(b.mul(x, y), y)
+    with mpmath.workdps(30):
+        for point in (mpmath.mpf("0.7"), mpmath.mpf("-1.3")):
+            slots = _run(b.instructions, point, MP)
+            numerical = mpmath.diff(lambda v: _run(b.instructions, v, MP)[out], point)
+            assert float(slots[slope]) == pytest.approx(float(numerical), rel=1e-15)
+            assert float(slots[inner]) == pytest.approx(float(mpmath.cos(3 * point)), rel=1e-15)
+            assert float(slots[fixed]) == pytest.approx(float(point), rel=1e-15)

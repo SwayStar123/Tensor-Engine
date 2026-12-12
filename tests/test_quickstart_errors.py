@@ -70,7 +70,8 @@ def test_a_library_loss_names_the_objective_route():
 
 
 def test_an_additive_score_mask_names_the_attention_mask_route():
-    with pytest.raises(FrontendError, match="attn_mask or is_causal"):
+    with pytest.raises(FrontendError, match=r"F\.scaled_dot_product_attention with is_causal=True .*"
+                                            r"causal-window attn_mask \(True means visible\)"):
         trace(MaskedScores, lambda model: (torch.randn(2, 4, model.q.in_features),), (4, 8), {"x": "BTF"},
               objective=MSE)
 
