@@ -41,7 +41,7 @@ from tensor_engine.rulelang import MaxOf, Str, UpdateGains, Var, lean
 from tensor_engine.sde import Exposure, TrainingScale, parameter_exposures, parameter_schedules, schedule
 from tensor_engine import step_constants as sc_module
 from tensor_engine.along import Along
-from tensor_engine.step_constants import (Coupling, Stat, StepContext, StepRule, chi2_mean, drawn_action,
+from tensor_engine.step_constants import (Coupling, Stat, StepContext, StepRule, drawn_action,
                                           gradient_matrix, mix_uses, spectral_divergence, step_constants)
 from tensor_engine.symbolic_betas import Gaps, NotEvaluated, NotRational, ZeroGap, _pow
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn
@@ -973,8 +973,6 @@ STEP = {
     "tensor_engine.step_constants:mix_uses": guards(
         lambda parts: mix_uses(_sc(), parts), (((Stat(1.0), 1.0), (Stat(1.0), 1.0)),),
         [(((Stat(1.0, positions=2), 1.0), (Stat(1.0, positions=3), 1.0)),)]),
-    "tensor_engine.step_constants:chi2_mean": guards(lambda dof: chi2_mean(lambda m: 1.0 / m, 1.0, dof, 0.0), (8.0,),
-                                                     [(2.0,)], FirstStepRefused),
     "tensor_engine.step_constants:_row_scale": guards(
         lambda spectrum: sc_module._row_scale(_law(delta=Stat(0.1, profile=np.ones(16), spectrum=spectrum))),
         (None,), [(np.arange(16.0, 0.0, -1.0),)], FirstStepRefused),

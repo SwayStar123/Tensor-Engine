@@ -26,10 +26,10 @@ def test_every_primitive_defines_the_required_rules(kind):
     primitive = primitives.PRIMITIVES[kind]
     assert primitive.kind == kind
     for name in REQUIRED:
-        if name in {"run", "forward_zero", "backward_zero", "changes"} and type(primitive).defn is not Primitive.defn:
-            continue
-        assert primitive.defines(name) if name in DIRECTIONS else getattr(type(primitive), name) is not \
-            getattr(Primitive, name), f"{kind} does not define {name}"
+        derived = name in ("run", "predict", "forward_zero", "backward_zero", "changes") and type(primitive).defn is not Primitive.defn
+        defines = primitive.defines(name) if name in DIRECTIONS else getattr(type(primitive), name) is not getattr(
+            Primitive, name)
+        assert derived or defines, f"{kind} does not define {name}"
     assert primitive.stream_role in (None, "start", "update")
 
 
@@ -1318,11 +1318,16 @@ def test_per_op_keys_and_positions_override_the_graph_defaults():
     d = g.dim("d", width=1)
     x = g.stream(g.linear(g.input("x", g.dim("in")), d, "embed"), "s", depth=Mono.of(depth=1))
     q = g.linear(x, d, "W_q", positions=Mono.of(batch=1))
-    g.softmax(g.contract(q, q, over=d, name="scores", keys=Mono.of(window=1)), "probs")
+    scores = g.contract(q, q, over=d, name="scores", keys=Mono.of(window=1))
+    with pytest.raises(DerivationError, match="causal key count grows differently"):
+        g.softmax(scores, "probs")
+    g.softmax(scores, "window_probs", mask="none")
+    g.softmax(g.contract(q, q, over=d, name="full"), "probs")
     g.linear(x, d, "W_v")
     ops = {op.output.name: op for op in g.ops}
     assert ops["W_q"].attrs["positions"] == Mono.of(batch=1) and ops["W_v"].attrs["positions"] == g.positions
-    assert ops["scores"].attrs["keys"] == Mono.of(window=1) and ops["probs"].attrs["keys"] == g.seq
+    assert ops["scores"].attrs["keys"] == ops["window_probs"].attrs["keys"] == Mono.of(window=1)
+    assert ops["full"].attrs["keys"] == ops["probs"].attrs["keys"] == g.seq
     assert ops["embed"].attrs["positions"] == g.positions
 
 

@@ -580,15 +580,6 @@ class Route(Primitive):
         return zero_unless(reached, step.out_shape)
 
     # ----- execution -----------------------------------------------------------------------------------------------
-    def predict(self, op, xs, ctx):
-        (s, _), (v, rho) = xs
-        k = executed_k(op, ctx)
-        # spread weights: normalised ~1/k each (uniform: the stated assumption; s / (k s + eps) over an eps),
-        # unnormalised ~ the scores' RMS
-        eps = op.attrs["eps"]
-        weights = math.sqrt(k) * (s / (k * s + eps) if eps else 1 / k) if op.attrs["normalize"] else math.sqrt(k) * s
-        return executed_scale(op, ctx) * weights * v, rho
-
     # ----- the infinite-width limit ----------------------------------------------------------------------------------
     def limit(self, op, model, xs, layer, name):
         """The executed routing as a composition of series operations: the selection (the k largest scores per position,

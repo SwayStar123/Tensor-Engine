@@ -24,7 +24,7 @@ from ..defn import matrix, term
 from ..defn.rules import derive
 from .base import (EXACT, MAPS, PARAM, POSITION, SUBGAUSSIAN, Accumulation, Base, BaseValue, Dependence,
                    InitRows, Primitive, Tail, UnsupportedFirstStepError, declared_positions, derived_factor,
-                   fresh_use, gradient_formed, linked_slots, normalised_over, param_along, passes, rescaled, sign_symmetric_draw, stored_std, unknown_value, use_positions, weight_gradient, weight_std)
+                   fresh_use, gradient_formed, linked_slots, normalised_over, param_along, passes, rescaled, sign_symmetric_draw, stored_std, use_positions, weight_gradient, weight_std)
 from .base import forward_accumulation
 from .route import support_stated
 from ..errors import DerivationError, FirstStepRefused, UnlinkedAxes, UnsupportedMeasurementError
@@ -192,15 +192,8 @@ class MatrixUse(Primitive):
     output_factor = True
 
     def vanishing_order(self, op, orders, n):
-        """A Gaussian matrix's image: given its input x, its rows are independent N(0, |x|^2 sigma^2), so over n of them
-        P(|y_S| <= rho) = E P(|g| <= rho / |x|): min(n, x's order over the fan-in). Not where x may read the weight."""
-        from ..claims.core import growing
-        if op.param is None or op.param.zero_init or op.param.tied:
-            return None
-        fan_in = op.param.out_dims if op.attrs.get("transpose") else op.param.in_dims
-        count = math.inf if any(growing(d.size) for d in fan_in) else orders.numel(fan_in)
-        x = orders.of(op.inputs[0], count)
-        return None if x is None else min(n, x)
+        from ..defn.laws import matrix
+        return None if op.param is None else matrix(op, self.defn(op)).order(op, orders, n)
 
     def layout_map(self, op, layout):
         """The input's feature dims become the output's where the layout places them: anywhere for a convolution's
@@ -286,16 +279,8 @@ class MatrixUse(Primitive):
         return lineage.merged(read)
 
     def law(self, op, ins, sweep):
-        # Gaussian: a random matrix's product over a growing side of a steady input (one variance at every position: no
-        # position mixture, no fixed-size input's norm), not through its own transpose (the Z-dot term), and not a
-        # moment of its input; or a one-hot lookup of its Gaussian entries (per entry: two positions holding one token
-        # read one row)
-        p, out = op.param, sweep.out
-        if p.name in out.zero | out.pretrained or op.output.name in out.zdot:
-            return None
-        moment = any(c.op == op.output.name and c.coherent for c in out.contractions)     # coherent along some dim
-        steady = ins[0] is not None and provenance.grows(summed_side(op)) and not moment
-        return "gaussian" if _selects(op) or steady else None
+        from ..defn.laws import matrix
+        return matrix(op, self.defn(op)).limit(op, ins[0], sweep.out)
 
     def coherence_sign(self, op, own):
         # W0 W0^T is PSD; the own update dW (`Transform.keeps_sign`) reads x . x', its input's producer's rule
@@ -417,19 +402,15 @@ class MatrixUse(Primitive):
 
     # ----- init prediction ------------------------------------------------------------------------------------------
     def predict(self, op, xs, ctx):
-        x, rho = xs[0]
-        fan_in = ctx.numel(summed_side(op))
-        return weight_std(op, ctx) * (1.0 if _selects(op) else x * math.sqrt(fan_in)) * ctx.factor(op), rho
+        from ..defn import laws
+        if definition := self.defn(op):
+            return laws.predict(definition.out, op, xs, ctx)
+        y = laws.matrix(op, definition).apply(op, laws.opaque(xs[0]), ctx)
+        return y.scaled(ctx.factor(op)).moments
 
     def channel_law(self, op, inner):
-        """A randomly drawn map of a dense input's chain adds its fan-in's chi^2 factor; a lookup, a convolution (it
-        mixes positions) or a known or pretrained weight is not derived."""
-        if (_selects(op) or "embedding" in op.attrs or op.attrs.get("kernel") is not None
-                or unknown_value(op) != "random draw"):
-            return None
-        law = inner()
-        out = op.param.in_dims if op.attrs.get("transpose") else op.param.out_dims
-        return None if law is None else law.through(op, summed_side(op), out)
+        from ..defn.laws import matrix
+        return matrix(op, self.defn(op)).channel(op, inner)
 
     def base_gain(self, op, ctx):
         """1/sqrt(base fan-in of this use) for dense inputs (CLT), 1 for one-hot graph inputs (token / position ids

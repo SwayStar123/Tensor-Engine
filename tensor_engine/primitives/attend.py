@@ -20,7 +20,7 @@ from ..lipschitz import OpBound, extent, least, spread
 from ..overlap import Carry, Role
 from ..defn import term
 from .base import (MAPS, ZERO, Averaging, Dependence, Primitive, RegimeRead,
-                   UnsupportedFirstStepError, count_attrs, finite_keys, first_step_keys,
+                   UnsupportedFirstStepError, count_attrs, first_step_keys,
                    rescaled, weights_logits)
 from .softmax import (RowLaw, classified, first_step_visibility, pairs_of, plain_rows, row_law, softmax_of,
                       visible_rows)
@@ -140,10 +140,6 @@ class Attend(Primitive):
         p, v = _factors(step)
         reached = (p != 0) & (v != 0) | p.isinf() | v.isinf()
         return torch.where(reached.any(2), float("nan"), 0.0).to(torch.float64)
-
-    def predict(self, op, xs, ctx):
-        score_rms, mask = ctx.notes[op.inputs[0]]
-        return attend_out(ctx.seq_len, finite_keys(op, ctx), score_rms, xs[1][0], xs[1][1], mask)
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
@@ -314,13 +310,19 @@ def attend_overlap(law: RowLaw) -> float:
     return mean_cosine(overlap, np.diag(overlap), 0.0)
 
 
+def query_gram(queries, keys, score_rms, value_rho, mask):
+    """Output Gram per unit input power: overlap on the independent part, mass on the common part."""
+    _, overlap, mass = attend_moments(queries, keys, score_rms, mask)
+    return (1 - value_rho) * overlap + value_rho * mass
+
+
+def output_moments(value_rms, cov):
+    power = np.diag(cov)
+    return value_rms * math.sqrt(float(power.mean())), mean_cosine(cov, power, 1.0)
+
+
 def attend_out(queries, keys, score_rms, value_rms, value_rho, mask):
-    # values with a common part of share value_rho: a row's output is its own weights' noise plus the common part times
-    # its row mass (below 1 with a sink)
-    energy, overlap, mass = attend_moments(queries, keys, score_rms, mask)
-    power = (1 - value_rho) * energy + value_rho * np.diag(mass)
-    return value_rms * math.sqrt(float(power.mean())), mean_cosine((1 - value_rho) * overlap + value_rho * mass,
-                                                                     power, 1.0)
+    return output_moments(value_rms, query_gram(queries, keys, score_rms, value_rho, mask))
 
 
 def attend_across(law: RowLaw, value_across, power):

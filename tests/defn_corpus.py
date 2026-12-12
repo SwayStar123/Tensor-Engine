@@ -262,6 +262,16 @@ def scalar_maps():
     return g
 
 
+def gains():
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.input("x", d, encoding=DENSE)
+    x = g.norm(x, "a", kind="l2", eps=0.25, clamp=True, constant_gain=-0.7)
+    x = g.norm(x, "b", kind="rms", default_eps=True, gain=False, constant_gain=0.3)
+    g.loss(g.linear(x, g.dim("out"), "W"), MSE)
+    return g
+
+
 def dim_lead():
     """A norm, an activation and a matrix applied across a dim laid out as a lead axis
     (``test_a_dim_lead_axis_counts_its_base_size``'s)."""
@@ -488,6 +498,7 @@ VARIANTS = {"grid_moves": (grid_moves, None, drawn(6)),
             "growing_mean": (growing, {}, drawn(5)),
             "scalar_maps": (scalar_maps, {}, drawn(3)),
             "embedding_options": (lookup, None, drawn(4)),
+            "norm_gains": (gains, {}, drawn(5)),
             "linear_dim_lead": (dim_lead, {"group": 3, "d": 4, "out": 2}, drawn(5)),
             "route_bias": (lambda: route(True, 0.0), {}, biased), "route_eps": (lambda: route(False, 1e-6), {}, drawn(5)),
             "attention_window": traced(lambda width: MaskedAttention(width, "sdpa", "window"), attention_example, None,

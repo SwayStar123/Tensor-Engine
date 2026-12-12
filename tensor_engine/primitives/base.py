@@ -703,6 +703,9 @@ class Primitive:
         """(the scale of the quantity this op adds a fixed epsilon to, from its inputs' scales ``ins``; that epsilon
         over a base value of the quantity from ``bases`` (`declared_base`); how that value bounds the quantity's:
         `EXACT`, `AT_MOST`, `AT_LEAST`, or `UNIT` where it is not derived), None: no epsilon."""
+        from ..defn import laws, queries
+        if (definition := self.defn(op)) and (r := laws.radial(definition.out)) and self.floored(op):
+            return queries.eps_moment(r, ins, bases)
         return None
 
     def eps_statistic(self, op: Op, xs: list, w, ctx) -> tuple | None:
@@ -838,7 +841,9 @@ class Primitive:
         passing ``inner()`` claims the output is that input's entries at every instance of the op (a stream start is
         its input only at its first layer).
         Top: no law derived."""
-        return None
+        from ..defn import queries
+        definition = self.defn(op)
+        return None if definition is None else queries.channel(definition.out, op, inner)
 
     def held_coordinates(self, op: Op, held: tuple) -> tuple | None:
         """The output's feature coordinates (`coordinates`) given those of its value-preserving input, ``held``, at
@@ -1034,7 +1039,9 @@ class Primitive:
         feature entries (`norm._tail_guard`; math.inf: a growing one), given ``orders`` (`norm.Orders`: an input's
         order, entry counts); None: not derived (the normaliser's backward is refused).
         Top: the normaliser's backward is refused."""
-        return None
+        from ..defn import queries
+        definition = self.defn(op)
+        return None if definition is None else queries.order(definition.out, op, orders, n)
 
     def radial_inputs(self, op: Op, orders, threshold: float) -> tuple[int, ...]:
         """Input slots along which a change moves the output by O(|output|) on every position where the output's
@@ -1276,6 +1283,9 @@ class Primitive:
         on their law at each position); a gather (`dependence.Gather`: its entries copied, at most rearranged) has the
         law its inputs share, if they are parts of one tensor (read the same sources). Read by `scalar_maps`."""
         from .dependence import Gather              # cycle: dependence's rules read base's
+        from ..defn import laws, queries
+        if (definition := self.defn(op)) and (r := laws.radial(definition.out)):
+            return queries.limit(r, op, ins)
         if self.scalar_function(op) is not None:
             return "steady" if all(law == "gaussian" for law in ins) else None
         parts = {frozenset(sweep.out.lineage[t.name]) for t in op.inputs}
@@ -1657,6 +1667,9 @@ class Primitive:
         """The output's `Moments` at init from the inputs'. An op may leave what a consumer needs beyond the
         consumer's inputs' moments in ``ctx.notes`` (keyed by its output tensor; one prediction pass), e.g. softmax
         records its scores' RMS and mask for the attend that averages with its probabilities."""
+        from ..defn import laws
+        if definition := self.defn(op):
+            return laws.predict(definition.out, op, xs, ctx)
         raise NotImplementedError(self.kind)
 
     def init(self, op: Op, shape: list[int], scale: float, ctx):
@@ -1983,6 +1996,9 @@ class BaseValue:
         """Its output's RMS at the base build per unit of the base constants the rules leave open, before its fused
         multiplier's base value, and how it bounds the executed one, from its inputs' (``bases``, `declared_base`, in
         ``graph`` where given); None: its rule does not give it."""
+        from ..defn import queries
+        if definition := self.defn(op):
+            return queries.base_value(definition.out, op, bases, self.floored)
         raise NotImplementedError(f"{type(self).__name__} inherits base_value without its rule")
 
 
