@@ -1172,6 +1172,7 @@ ASSUMPTION_DISPOSITIONS = {
     "axis extents not derived": "shadow-mode report, not a derivation premise: without the verified core AX checks no traced extent (`tensor_engine.axes.compare`)",
     "reshapes run": "exact premise of the AX shadow check, certified at every traced build (Lean Ix.premises, theorem premises_hold); the eqv proof assumes it beyond those builds",
     "counts are positive": "exact premise of the AX shadow check: every extent is a size, at least 1 (hypothesis of eqv_sound); no coefficient rests on it",
+    "constant counts stay constant": "premise of the AX shadow check, checked at every traced build only: a count equal at those builds (read as a literal, theorem inferredOut_builds for a reshape's inferred size) is assumed constant beyond them; no coefficient rests on it",
 }
 
 # Group (d) of the stated assumptions: not an assumption a derivation rule rests on (review decisions).
@@ -1181,7 +1182,8 @@ OUTSIDE_THE_DERIVATION = frozenset({
     "joint buffer law", "normaliser input tail", "fixed-eps particles", "clamp branch particles",
     "delta-rule output rows",
     "unsettled built shares", "constant-key rows unconfirmed", "masked-row effects unconfirmed",
-    "query cross-row correlation unconfirmed", "axis extents not derived", "reshapes run", "counts are positive"})
+    "query cross-row correlation unconfirmed", "axis extents not derived", "reshapes run", "counts are positive",
+    "constant counts stay constant"})
 
 RESEARCH_AREA_REASONS = {
     "AttnBall": "the attention averaging's claims are handed to `Averaging`, which only checks their facts (`named`)",
