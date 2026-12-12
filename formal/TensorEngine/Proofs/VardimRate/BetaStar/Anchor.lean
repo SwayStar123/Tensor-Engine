@@ -25,7 +25,7 @@ theorem profile_ratios (n : C → ℕ) (R : ℝ) (hn : Balanced n R (minDim n)) 
     change minDim n = n c at hc
     exact ⟨c, by rw [VardimRate.minimumRatios, ← hc, div_self hν.ne']⟩
 
-/-- Lemma 6a: the exact equations recover the complete Gaussian stage and the frozen scalars. -/
+/-- The exact equations recover the complete Gaussian stage and the frozen scalars. -/
 theorem exact_stage (p q : ℕ) (hp : P.Valid p q) (ρ : C → ℝ) (hρ : ∀ c, 0 < ρ c)
     (θ : P.Params) (hs : P.Stein ρ θ) (hg : P.ApproxEquations ρ θ 0) :
     let S := P.spec.freeze (P.spec.alpha ρ)
@@ -59,7 +59,8 @@ theorem exact_stage (p q : ℕ) (hp : P.Valid p q) (ρ : C → ℝ) (hρ : ∀ c
   have hpad (z : Fin P.T → ℝ) : padHats (WithLp.toLp 2 (P.hats θ z) : Vec (Fin P.T)) = P.hatAt θ z := by
     funext i
     by_cases hi : i < P.T
-    · rw [← hH]; exact P.pad_prefixHats θ le_rfl z hi
+    · rw [← hH]
+      exact P.pad_prefixHats θ le_rfl z hi
     · simp [padHats,hatAt,hi]
   have hmap' : μ.map (fun z => (WithLp.toLp 2 (P.hats θ z) : Vec (Fin P.T))) =
       multivariateGaussian 0 ((S.stage ρ P.T).hatCov P.T) := by
@@ -146,14 +147,16 @@ private theorem observable_continuous_box {K : ℝ} {r : ℕ}
   rw [Real.dist_eq,dist_eq_norm,Real.coe_toNNReal L hL]
   exact P.observable_mean_lip H (P.readParams x) (P.readParams y) hx hy
 
-/-- Compactness at the moving center (2.20), after exact solutions have been identified. -/
+/-- Compactness at the moving center, after exact solutions have been identified. -/
 theorem anchor (p q : ℕ) (hp : P.Valid p q) (R K ε : ℝ) (hR : 1 ≤ R) (hK : 0 < K) (hε : 0 < ε) :
     ∃ η > (0 : ℝ), ∀ ρ, RatioBox R ρ → ∀ θ : P.Params, θ.Bounded K → P.Stein ρ θ →
       P.ApproxEquations ρ θ η → |P.rowMean P.testClass (P.rowTest θ) - P.center ρ| ≤ ε/2 := by
   classical
   by_contra! he
   let δ (n : ℕ) : ℝ := 1/((n:ℝ)+1)
-  have hδ (n : ℕ) : 0 < δ n := by unfold δ; positivity
+  have hδ (n : ℕ) : 0 < δ n := by
+    unfold δ
+    positivity
   choose ρ hρ θ hθ hs hg hb using fun n => he (δ n) (hδ n)
   let X := (C → ℝ) × P.ParameterCoordinates
   let S0 : Set (C → ℝ) := {ρ | RatioBox R ρ}
@@ -167,7 +170,6 @@ theorem anchor (p q : ℕ) (hp : P.Valid p q) (R K ε : ℝ) (hR : 1 ≤ R) (hK 
     exact isCompact_closedBall _ _)
   obtain ⟨y,hy,φ,hφ,ht⟩ := hSc.tendsto_subseq hx
   let θ' := P.readParams y.2
-  have hyρ : RatioBox R y.1 := hy.1
   have hS1 : ∀ x ∈ S, x.2 ∈ S1 := fun _ h => h.2
   have ht' : Tendsto (x ∘ φ) atTop (𝓝[S] y) :=
     tendsto_nhdsWithin_of_tendsto_nhds_of_eventually_within _ ht
