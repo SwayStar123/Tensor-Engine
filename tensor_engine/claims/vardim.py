@@ -1365,7 +1365,7 @@ VARDIM_SHARED_INNOVATIONS_AS = Claim(
     name="vardim_shared_innovations_as",
     used_by="No rule consumes this claim",
     statement=(
-        "P72's shared-innovation coupling (answer not in the repository): for moment-free forward programs with "
+        "P72's shared-innovation coupling: for moment-free forward programs with "
         "constant initial vectors and Borel controlled gates (TP1's class [L:479]), each continuous at almost every "
         "point of the limit law of the rows it reads (L_k ξ, ξ ~ N(0, I), L_k = `refFactor`), every profile n reads "
         "the first max_c n_c rows of one shared i.i.d. Gaussian innovation sequence through a Cholesky resampling "
@@ -1374,7 +1374,7 @@ VARDIM_SHARED_INNOVATIONS_AS = Claim(
         "every Borel controlled test continuous a.e. under the class limit row, the class average converges as the "
         "minimum width grows (∀ᵐ before ∀ψ, with conjunct 1, excludes the per-test quantile coupling). Rank-free: only ΛΛᵀ of the sample Cholesky factors converges. Versus TP1 [L:3771, "
         "L:3811]: (+) the whole width lattice, no ratio or summability condition; (−) maps and tests continuous a.e. "
-        "under the limit law (some bounded Borel test can fail even here: tp1 §9a#13, sketch, unproved); "
+        "under the limit law (some bounded Borel test can fail even here: vardim_borel_shared_lattice_failure); "
         "(≠) coupling: TP1's product space [L:4102-4113] makes it false (vardim_slow_min_not_as)."
     ),
     terms=(),
@@ -1644,7 +1644,7 @@ VARDIM_CONTROLLED_AS_POLY_PROFILES = Claim(
         "order-((D + 1)(|C| − 1) + 2) tail, polynomially many profiles per minimum width). Versus TP1 [L:3771, "
         "L:3811]: the a.s. mode holds on this polynomial-ratio sub-lattice, not on the whole lattice: there it fails "
         "under TP1's product coupling (vardim_slow_min_not_as, proved) and, for a bounded Borel test, even under "
-        "shared innovations at profiles with max n ≈ e^{Θ(min n log min n)} (tp1 §9a#13, sketch, unproved)."
+        "shared innovations at profiles with max n ≈ e^{Θ(min n log min n)} (vardim_borel_shared_lattice_failure)."
     ),
     terms=(),
     lean_identity=_BOREL_PROGRAM.format(cls=_BOREL_CLASSES[1]) + f"""
