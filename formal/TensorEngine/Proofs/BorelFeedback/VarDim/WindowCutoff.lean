@@ -45,7 +45,8 @@ lemma resRate_small_min (m : ℕ) :
         have htop : (minDim n.1 : ℝ≥0∞)^s ≠ ⊤ := ENNReal.pow_ne_top (by simp)
         apply (ENNReal.le_div_iff_mul_le (Or.inl h₀) (Or.inl htop)).2
         simpa only [one_mul] using pow_le_pow_left' (by exact_mod_cast hn.le) s
-  · simp [hn]
+  · change Limits.weightLaw (Width n) k {E | minDim n.1 < m} ≤ _
+    simp [hn]
 
 lemma measurable_family_resampled (D : WindowFamily C L) (hB : P.jointBorel K) (hk : k ≤ K)
     (z : D.Index) : Measurable (familyResampled (P := P) (v := v) D z (k := k)) := by
@@ -63,10 +64,8 @@ lemma measurableSet_family_restrict (D : WindowFamily C L) (hB : P.jointBorel K)
 
 /-- The width-dependent innovation sampler is Borel on the finite program horizon. -/
 lemma measurable_window_resampled (hB : P.jointBorel K) (hk : k ≤ K) (n : PosProfile C) :
-    Measurable (P.resampled v n (k := k)) := by
-  unfold Program.resampled
-  rw [← clip_resampling P.mat P.tr (P.paddedWith v n (fun _ => none)) K (Width n) k hk]
-  exact GenX.measurable_resGen P.mat P.tr _ (measurable_clip_padded (v := v) hB n) k
+    Measurable (P.resampled v n (k := k)) :=
+  measurable_family_resampled (WindowFamily.fixed (L := L) (⊤ : Filter (PosProfile C))) hB hk n
 
 /-- Intersect finitely many active Gram, cross and moment tolerances before the rank update. -/
 lemma exists_family_seed_cutoff {D : WindowFamily C L} (hD : WindowRateAlgebra D)

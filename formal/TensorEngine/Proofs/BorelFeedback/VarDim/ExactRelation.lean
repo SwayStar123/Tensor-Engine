@@ -86,7 +86,7 @@ lemma exact_relation_rate (h : Valid P p (.hybrid ∅ b) K) (hl : ActiveLimits P
     exact hbad (ho _ (fun h' => hn (Or.inr (Set.mem_iUnion.2 ⟨⟨i,hi⟩,hg,h'⟩))) _ ht.le
       ((hS.1 n E hg).1 i))
   refine (measure_mono hsub).trans ((measure_union_le _ _).trans ?_)
-  rw [hz,add_zero]
+  erw [hz,add_zero]
   exact measure_union_le _ _
 
 end TensorEngine.BorelFeedback.VarDim

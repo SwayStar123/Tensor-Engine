@@ -41,20 +41,6 @@ def Admitted (q : StagePolicy L) {k : ℕ} (f : Row k × Row L → ℝ) : Prop :
   | .restricted => P.zeroOsc p f
   | .hybrid dead b => P.osc p dead b f
 
-/-- The resampled prefix, with the same input map as the matrix-space execution. -/
-def Program.resampled (n : PosProfile C) {k : ℕ} (E : Fin (Width n) → Row k) :=
-  GenX.resGen P.mat P.tr (P.paddedWith v n (fun _ => none)) k E
-
-/-- The restriction used in the resampling space. -/
-def rankRows (n : PosProfile C) {k : ℕ} (G : Fin (Width n) → Row k) : Prop :=
-  P.rowRankWith p v n (fun _ => none) G
-
-/-- The resampled prefix event to which all tails are restricted. -/
-def restrict (q : StagePolicy L) (n : PosProfile C) (k : ℕ) : Set (Fin (Width n) → Row k) :=
-  match q with
-  | .restricted => {E | rankRows P v p n (P.resampled v n E)}
-  | .hybrid _ _ => Set.univ
-
 /-- The same policy restriction in matrix space. -/
 def restrictDraw (q : StagePolicy L) (k : ℕ) (n : PosProfile C) : Set (Draw M n) :=
   match q with
@@ -66,10 +52,6 @@ def classPos (k : ℕ) (c : C) : Finset (Fin k) := (P.pos p k).filter fun j => P
 
 /-- The class-wise marginal in retained coordinates. -/
 def classPosLaw (k : ℕ) (c : C) := (P.pop p k).law.map (pick (classPos P p k c))
-
-/-- Every-order tails over the resampling space. -/
-def resRate {k : ℕ} (A : ∀ n : PosProfile C, Set (Fin (Width n) → Row k)) : Prop :=
-  Rate F (fun n => Limits.weightLaw (Width n) k (A n))
 
 /-- Index the empirical side independently of the frozen program and population. -/
 structure WindowFamily (C : Type) (L : ℕ) [Fintype C] [Nonempty C] where
@@ -85,7 +67,7 @@ structure WindowRateAlgebra (D : WindowFamily C L) : Prop where
   zero : D.rate (fun _ => 0)
 
 /-- Fixed-program execution is the family with no injected seeds. -/
-def WindowFamily.fixed : WindowFamily C L :=
+abbrev WindowFamily.fixed : WindowFamily C L :=
   ⟨PosProfile C, id, fun _ _ => none, Rate F⟩
 
 /-- The same constant works for every seed in the compact set within the tolerance radius. -/
@@ -130,6 +112,20 @@ def familyResRate {k : ℕ} (A : ∀ z : D.Index, Set (Fin (Width (D.profile z))
   D.rate fun z => Limits.weightLaw (Width (D.profile z)) k (A z)
 
 variable (P v p)
+
+/-- The unseeded resampling objects are the fixed family, with no second execution rule. -/
+abbrev Program.resampled (n : PosProfile C) {k : ℕ} (E : Fin (Width n) → Row k) :=
+  familyResampled (P := P) (v := v) (WindowFamily.fixed ⊤) n E
+
+abbrev rankRows (n : PosProfile C) {k : ℕ} (G : Fin (Width n) → Row k) :=
+  familyRankRows (P := P) (p := p) (v := v) (WindowFamily.fixed ⊤) n G
+
+abbrev restrict (q : StagePolicy L) (n : PosProfile C) (k : ℕ) :=
+  familyRestrict (P := P) (p := p) (v := v) (WindowFamily.fixed ⊤) q n k
+
+/-- Only the width and filter matter for a fixed family's resampling rate. -/
+abbrev resRate (F : Filter (PosProfile C)) {k : ℕ} (A : ∀ n : PosProfile C, Set (Fin (Width n) → Row k)) :=
+  familyResRate (WindowFamily.fixed (L := 0) F) A
 
 /-- Good prefix support and class-wise Borel null-set avoidance for one empirical family. -/
 structure WindowSupportFor (q : StagePolicy L) (k : ℕ) where
