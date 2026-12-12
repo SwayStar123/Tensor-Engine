@@ -198,6 +198,46 @@ lemma pRow_repeat (hwf : net.WF) (hφ : JointPL (net.idealPhi (net.Ostar T))) {a
   simp only [eg, hu, hi, ↓reduceDIte]
   rw [hz, one_mul]
 
+/-- The row of a forward use is its G-var minus lr times its event. -/
+lemma reR_row_fwd (u z : ℕ → ℝ) (t : ℕ) {b : Tag} {k : Mat} {e : RE Tag Vec} (h : net.ins b = .fwd k e) :
+    net.reR u z t (.row b) = u (net.slot b t) - net.mlr k * z (net.slot b t) := by
+  show net.rowVal _ _ _ b = _
+  rw [rowVal_of_fwd h]
+  simp only [fbR, h]
+
+/-- The row of a transposed use is its G-var minus lr times its event. -/
+lemma reR_row_bwd (u z : ℕ → ℝ) (t : ℕ) {b : Tag} {k : Mat} {e : RE Tag Vec} (h : net.ins b = .bwd k e) :
+    net.reR u z t (.row b) = u (net.slot b t) - net.mlr k * z (net.slot b t) := by
+  show net.rowVal _ _ _ b = _
+  rw [rowVal_of_bwd h]
+  simp only [fbR, h]
+
+/-- The ideal event of a forward use is the outer function of its own factors. -/
+lemma idealZ_fwd (Of : net.OuterFns) (u m : ℕ → ℝ) (t : ℕ) {b : Tag} {k : Mat} {e : RE Tag Vec}
+    (h : net.ins b = .fwd k e) :
+    net.idealZ Of u m (net.slot b t) = Of b k t (net.ownRow k false e t u (net.idealZ Of u m)) := by
+  rw [idealZ_eq]
+  simp only [evIdeal, lab_slot, h]
+
+/-- The ideal event of a transposed use is the outer function of its own factors. -/
+lemma idealZ_bwd (Of : net.OuterFns) (u m : ℕ → ℝ) (t : ℕ) {b : Tag} {k : Mat} {e : RE Tag Vec}
+    (h : net.ins b = .bwd k e) :
+    net.idealZ Of u m (net.slot b t) = Of b k t (net.ownRow k true e t u (net.idealZ Of u m)) := by
+  rw [idealZ_eq]
+  simp only [evIdeal, lab_slot, h]
+
+/-- The ideal event of a moment is the stored moment. -/
+lemma idealZ_mom (Of : net.OuterFns) (u m : ℕ → ℝ) (t : ℕ) {b : Tag} {e e' : RE Tag Vec} (h : net.ins b = .mom e e') :
+    net.idealZ Of u m (net.slot b t) = m (net.slot b t) := by
+  rw [idealZ_eq]
+  simp only [evIdeal, lab_slot, h]
+
+/-- The moment of a moment instruction at the ideal events is the stored moment. -/
+lemma momR_ideal (Of : net.OuterFns) (u m : ℕ → ℝ) (t : ℕ) {b : Tag} {e e' : RE Tag Vec}
+    (h : net.ins b = .mom e e') : net.momR (net.idealZ Of u m) t b = m (net.slot b t) := by
+  simp only [momR, h]
+  exact idealZ_mom Of u m t h
+
 end Net
 
 end TensorEngine.Programs.AdamNet
