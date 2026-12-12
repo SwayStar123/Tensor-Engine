@@ -8,8 +8,8 @@ from __future__ import annotations
 
 from ..errors import DerivationError
 from ..exponents import ONE, Mono
-from ..param_geometry import is_lookup_input
 from ..graph import Dim, Op
+from ..param_geometry import is_lookup_input
 from ..primitives.base import ForwardSum, feature_sum_axis
 from . import contractions, reads, term
 
@@ -48,18 +48,38 @@ def _pick(mask, lab):
     return False
 
 
-def _lookup(op, operand, lab):
+def _lookup(op, t, operand, lab):
     if isinstance(operand, term.Input):
         features = [l for l in operand.labels if l.sort == term.FEATURE]
-        return features == [lab] and is_lookup_input(op.inputs[operand.index])
+        return (isinstance(t, term.Ein) and len(t.args) > 1 and features == [lab]
+                and is_lookup_input(op.inputs[operand.index]))
     if isinstance(operand, term.Co) and operand.fn == "where":
         mask, _, fill = operand.args
-        return isinstance(fill, term.Const) and not fill.labels and fill.value == 0 and _pick(mask, lab)
+        return (isinstance(fill, term.Const) and not fill.labels and isinstance(fill.value, (int, float))
+                and fill.value == 0 and _pick(mask, lab))
     return _pick(operand, lab)
 
 
+def _fixed_coordinate(op, nodes, lab):
+    """Literal window taps, or a spatial coordinate fixed by its recorded physical placement."""
+    if lab.dim is not None or lab.count is not None:
+        return False
+    if lab.sort != term.POSITION:
+        return any(isinstance(a, term.Move) and isinstance(a.ix, term.Aff) and a.ix.tap == lab
+                   and isinstance(a.ix.kernel, int) for a in nodes)
+    sources = [a for a in nodes if isinstance(a, term.Input) and lab in a.labels]
+    for a in sources:
+        layout = op.inputs[a.index].physical_layout
+        if layout is None or len(layout) != len(a.labels):
+            return False
+        axis = layout[a.labels.index(lab)]
+        if not isinstance(axis, int) and axis != ONE:
+            return False
+    return bool(sources)
+
+
 def _terms(lab, masks):
-    if lab in masks:
+    if lab in masks and masks[lab].k is not None:
         return masks[lab].k
     if lab.count is not None or lab.dim is not None:
         return lab.terms
@@ -126,10 +146,9 @@ def inventory(op: Op, defn: term.Defn, counts: tuple[Dim, ...]):
                 yield t, ForwardSum(_display(t, "depth", [t.count]), t.count, False, None)
         elif isinstance(t, term.Ein) or isinstance(t, term.Red) and t.how in ("mean", "sum"):
             labels = contractions.summed(t)
-            if not labels or len(labels) == 1 and any(_lookup(op, a, labels[0]) for a in t.operands):
+            if not labels or len(labels) == 1 and any(_lookup(op, t, a, labels[0]) for a in t.operands):
                 continue
-            # Fixed window coordinates have no scaling count or graph slot.
-            if all(l.dim is None and l.count is None and isinstance(l.extent, int) for l in labels):
+            if all(_fixed_coordinate(op, nodes, lab) for lab in labels):
                 continue
             yield t, total(t, labels)
 
