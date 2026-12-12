@@ -2164,14 +2164,17 @@ def test_linear_through_a_layout_view_traces_as_the_stored_transposed_weight(vie
     assert [(dim.size, dim.base_size) for dim in traced.graph.params["weight"].shape] == \
         [(dim.size, dim.base_size) for dim in direct.graph.params["weight"].shape]
 
-    # the traced derivations agree; under Adam's reads only the direct one states dense gradient support (open,
-    # findings 2026-11-28): the executed rules agree but for those two statements
-    assert parameterize(derive(traced.graph), ADAM)["weight"] == parameterize(derive(direct.graph), ADAM)["weight"]
+    # Only the layout view carries a callable. Adam additionally leaves dense gradient support open on the
+    # direct use (findings 2026-11-28).
+    from tensor_engine.graph import CALLABLE_DECLARATIONS
+    plain = parameterize(derive(direct.graph), ADAM)["weight"]
+    assert parameterize(derive(traced.graph), ADAM)["weight"] == replace(
+        plain, assumes=(CALLABLE_DECLARATIONS, *plain.assumes))
     rules, direct_rules = (parameterize(derive_for(t.graph, ADAM), ADAM) for t in (traced, direct))
     assert replace(rules["weight"], assumes=()) == replace(direct_rules["weight"], assumes=())
     assert {s.name for s in set(direct_rules["weight"].assumes) - set(rules["weight"].assumes)} == {
         DENSE_GRADIENT_SUPPORT.name, DENSE_GRADIENT_SUPPORT_BEYOND_SAMPLE.name}
-    assert set(rules["weight"].assumes) <= set(direct_rules["weight"].assumes)
+    assert set(rules["weight"].assumes) - set(direct_rules["weight"].assumes) == {CALLABLE_DECLARATIONS}
     scale = {"width": 16}
     group = traced.param_groups(LayoutViewNet(16, view), rules, scale, 0.1, 1e-8, optimizer=ADAM,
                                 base_betas=(0.9, 0.99), reference=traced.bases)[0]

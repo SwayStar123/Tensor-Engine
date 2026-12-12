@@ -243,7 +243,10 @@ def test_lint_demo(name):
         model, derivation = _llama_case()
         found = lint(model, derivation=derivation)
     else:
-        found = lint(traced(name), **CASES[name].lint)
+        model = traced(name)
+        found = lint(model, **CASES[name].lint)
+    if name not in FOCUS:
+        expected = [*expected, *(("premise", (), "callable declarations") for _ in model.graph.declarations().stated)]
     found = [f for f in found if name not in FOCUS or f.kind in FOCUS[name]]
     assert [(f.kind, f.params) for f in found] == [e[:2] for e in expected]
     if name == "hf_llama_target":

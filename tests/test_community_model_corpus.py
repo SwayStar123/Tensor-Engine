@@ -473,7 +473,9 @@ def test_community_model_corpus(case, record_property):
     assert set(rules) == set(traced.graph.params)
     if case.lint is not None:
         findings = lint(traced, derivation=derivation)
-        assert [finding.kind for finding in findings] == list(case.lint)
+        premises = traced.graph.declarations().stated
+        assert [finding.kind for finding in findings] == [*case.lint, *("premise" for _ in premises)]
+        assert [f.assumes for f in findings if f.kind == "premise"] == [(s,) for s in premises]
         assert [finding.params for finding in findings
                 if finding.reason.startswith("fixed multipliers")] == [tuple(sorted(p)) for p in case.placed]
         whole = dead_whole(traced, derivation) if "dead" in case.lint else ()      # as lint: not moved, not named
