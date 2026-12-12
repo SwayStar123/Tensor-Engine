@@ -63,7 +63,7 @@ def test_registered_claims_and_generated_statements_are_current():
         "vardim_borel_ratio_tendsto", "vardim_borel_reallimit_continuous", "vardim_borel_witness",
         "vardim_borel_gaussian_as_of_summable", "vardim_controlled_as_poly_profiles", "vardim_feedback_forward_rate",
         "vardim_companion_identify", "vardim_stein_direct_necessity",
-        "vardim_transpose_spike_degree", "vardim_transpose_refocus",
+        "vardim_counterexample_6b", "vardim_transpose_spike_degree", "vardim_transpose_refocus",
     }
 
 
