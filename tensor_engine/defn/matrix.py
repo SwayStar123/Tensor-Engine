@@ -14,13 +14,15 @@ from .rules import Transfer
 
 
 def contracts(product):
-    """One complete stored side contracted and the other introduced. Prefix labels must pass through."""
+    """Contract one complete side and introduce the other, possibly empty (one output)."""
     x, w = product.args
     if len(w.slots) != len(w.labels) or None in w.slots:
         return False
     sides = {(role, slot[0]) for role, slot in zip(structure.contraction_roles(product, w), w.slots)}
-    return (sides in ({("in", "in_dims"), ("out", "out_dims")}, {("in", "out_dims"), ("out", "in_dims")})
-            and len(set(w.labels)) == len(w.labels) and set(x.labels) ^ set(product.labels) == set(w.labels))
+    for read, write in (("in_dims", "out_dims"), ("out_dims", "in_dims")):
+        if ("in", read) in sides and sides <= {("in", read), ("out", write)}:
+            return len(set(w.labels)) == len(w.labels) and set(x.labels) ^ set(product.labels) == set(w.labels)
+    return False
 
 
 def window(x, tap):
