@@ -31,16 +31,16 @@ from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOM
 from ..capture import averaged
 from ..claims import COEFFICIENT_GRADIENT
 from ..exponents import ONE, Mono, mono_max
-from ..graph import Dim, Graph, Tensor, as_dims
+from ..graph import Dim, Graph, Tensor, as_dims, exact_count
 from ..lipschitz import OpBound, extent, factor, least
 from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, NOTHING, X, Absent, Attr, Cat, Change, DeviatingAlong,
                         Deviation, FixedSums, If, Input, Item, Let, OnCopies, Ref, Str, Sub, Sum, SumGains, Under, Var,
                         activation_gain, aligned_gain, claim, common_part, present, semantics, str_eq)
 from ..rulelang.vocabulary import fixes_sums
-from ..index_maps import IndexMap, Map, position_wise
+from ..index_maps import FREE, IndexMap, Map, at_least, broadcast_extent, extents, position_wise
 from .base import (first_order, ALL, AT_LEAST, EXACT, SCALE, Base, BaseValue, Dependence, OwnGains, Primitive, Sums,
                    UnsupportedFirstStepError, attr_axes, backward_sum, derived_factor, gradient_formed, grown_attr_axes,
-                   passes, product_sum, rescaled, conditional_mean, shown_values, weights_logits)
+                   passes, product_sum, rescaled, conditional_mean, weights_logits)
 from .base import ForwardSum, coherent_sum
 
 ORTHOGONAL_TERMS = Stated(
@@ -273,10 +273,21 @@ class Mix(BaseValue, Primitive):
         return super().key_inputs(op) if op.attrs.get("keys") is None else (1,)
 
     def index_map(self, op):
-        # with `keys`, the values at the key positions a weights' row shows are read (all, unrestricted)
         if op.attrs.get("keys") is None:
             return position_wise(op)
-        return IndexMap((Map(keys="all"), shown_values(op.inputs[0])), None)
+        # Weights broadcast over keys; values keep their query, key and unsummed feature coordinates.
+        return IndexMap((Map(), Map(passes=True)), None)
+
+    def pair_inputs(self, op):
+        if op.attrs.get("keys") is None:
+            return super().pair_inputs(op)
+        return (1,)
+
+    def pair_pullback_inputs(self, op):
+        if op.attrs.get("keys") is None:
+            return super().pair_pullback_inputs(op)
+        values = self.index_map(op).inputs[1]
+        return (1,) if op.attrs["preserves_value_pairs"] and values.kind == values.keys == "identity" else ()
 
     def forward_sums(self, op):
         return (ForwardSum("forward", semantics.quantity(OVER, op), False),)
@@ -319,9 +330,22 @@ class Mix(BaseValue, Primitive):
         if targets and keys is not None:
             raise DerivationError(f"mix {name}: target dims and pair values together are not supported")
         copies = {"copy_axis": over[0]} if len(over) == 1 else {}
+        pair_map = {}
+        if keys is not None:
+            from ..counts import absolute
+            # preserves_value_pairs and pair_query_scale use extents(building=True) at build time.
+            spans = extents(graph, building=True)
+            leading = [spans[weights], spans[values]]
+            wq, vq = (s.axis for s in leading)
+            # The weight's key axis is inserted at size 1; only its query extent can expand the value's pairs.
+            pair_map["preserves_value_pairs"] = vq not in (None, FREE) and (
+                vq == wq or wq not in (None, FREE) and exact_count(wq) == 1 or at_least(vq, 2))
+            if not pair_map["preserves_value_pairs"]:
+                out = absolute(broadcast_extent(leading).count)
+                pair_map["pair_query_scale"] = out.scale if out is not None and out.source is None else None
         return graph._op(Mix.kind, (weights, values), targets + values.dims[len(over):], name, over=over,
                          targets=targets, factor=scale, free_axes=free_axes, keys=keys, slots=("weights", "values"),
-                         **copies)
+                         **copies, **pair_map)
 
     def base_value(self, op, bases, graph):
         """One sum y = sum_i w_i x_i over n terms whose weights have a constant mean c given the values at init
