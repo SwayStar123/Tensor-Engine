@@ -14,7 +14,8 @@ private theorem parseNat (n : Nat) (rest : List String) :
 
 private theorem parseRat (q : Rat) (rest : List String) :
     rat.run (toString q.num :: toString q.den :: rest) = pure (q, rest) := by
-  simp [rat, int, nat, token_cons, q.den_nz, Rat.mkRat_self]
+  have h : ¬ (q.den : Int) < 0 := by omega
+  simp [rat, int, token_cons, Nat.toInt?_repr, h, q.den_nz, Rat.mkRat_self]
 
 private theorem rest_le (t : Term) (rest : List String) : rest.length ≤ (emit t rest).length := by
   induction t generalizing rest with
