@@ -150,6 +150,7 @@ def test_memo_does_not_leak_between_derive_calls_or_failures():
     graph = mlp()
     first, second = derive(graph), derive(graph)
     assert first is not second and first.params == second.params
+    assert first.graph is second.graph is graph
     assert solve._solve_memo.get() is None
     with pytest.raises(solve.DerivationError):
         derive(Graph())                   # no loss

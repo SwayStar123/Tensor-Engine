@@ -44,11 +44,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (Transformer), the Transformer on the generated net, X1 (limit theorems under `RegPW` + `NoAtom`). Open: G1
     (transport, on `cl-lc-g1`, held until a caller), G2, the four Adam copies through AdamNet (stage B, with the
     relu' `NoAtom` witnesses).
-  - Moment (`moment_calculus/`): Gram library and half-line decider landed (done.md). Open: the normal-form copies in
-    `Common` (`second_moment_weighted`, `mean_plus_noise_weighted`), `Composition/Lemmas` (`integral_sum_mul_sum`,
-    `second_moment_of_cross`) and `Compression` (`sum_sq_integral`); three `uncorrelated_of_iIndepFun` copies; E z^2 in
-    `UniformInTime`, `AttnBall/Query/Assembly`, `Soundness/Blocks`; `Moment.run` (the parser) has only differential
-    tests, no `run_agrees`; an `abs` instruction in `Core/Gauss` would make silu / gelu E|act| exact again.
+  - Moment (`moment_calculus/`): the Gram library, the half-line decider with its proved parser and native `abs`
+    landed (done.md). Open: `IV.integral_sum_mul_sum` (the limit library's bilinear expansion) stays a separate copy.
   - Time: research swarm running.
 - **R0 Certified derivations (owner, 2026-12-09).** Phase 1 audit (`cl-verified-coverage`): 0% of DeepSeek-V4.1 / Kimi
   K3 coefficients are free of unverified Python and the verified core has no caller. Route: a per-derivation certificate
@@ -252,14 +249,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     of 5), residual_forward's base scales, the floored divisors' base moments (`floor_branch`).
   - **O17 Exact, not sampled (owner, 2026-11-17).** "No closed form" often meant "none derived". Exact means a closed
     form or a quadrature with a certified bound; fixed-seed Monte Carlo on the coefficient path goes.
-    (a) One softmax row is exact (`softmax_moments`, bounded); two rows' correlations (`softmax_mehler`, Mehler series
-    with a Parseval tail) and E Σ√w (binomial series) are enclosures under `softmax_moments`' float bound, refused
-    where wider than their tolerance: E Σ√w at n = 2 for score RMS ≥ 1, n = 4 for RMS ≥ 2, n ≤ 16 for RMS ≥ 3 (the
-    series' tail at a peaked row decays like degree^-1/2; a moment-problem sandwich on the exact moments of w is the
-    way past), ρ near 1 at RMS ≥ 2. Refused until derived (astra prompts): pool's shared-Gram stream at logit RMS > 0
-    (P471), Sinkhorn's first step (P472), `depth_read.key_share` past orthogonal keys (P473). Open: score RMS > 48
-    (refused); top-k `Visibility.mask` → hypergeometric weights. `offset`'s E|x + c| off a Gaussian law is a triangle / Jensen enclosure read at its
-    midpoint within `ENCLOSURE_TOLERANCE`, refused wider (tanh + 0.05, shifted sigmoid sums).
+    (a) Refused until derived (astra prompts): pool's shared-Gram stream at logit RMS > 0
+    (P471), Sinkhorn's first step (P472), `depth_read.key_share` past orthogonal keys (P473). Open: score RMS > 48,
+    softmax correlations outside the enclosure tolerance (refused); top-k `Visibility.mask` → hypergeometric weights.
+    `offset`'s E|x + c| off a Gaussian law is a triangle / Jensen enclosure read at its midpoint within
+    `ENCLOSURE_TOLERANCE`, refused wider (tanh + 0.05, shifted sigmoid sums).
     (b) `DRAWN_STEP` (one seeded gradient and its SVD for Muon, polar, Shampoo, SOAP, row / column steps, sign
     agreement; also #235's routed draw): free-probability deterministic equivalents (Marchenko–Pastur, Silverstein).
     (c) Scalar constants: the derivative maps of activations without a closed kernel read `act_corr_bound` through
@@ -276,6 +270,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     r = 1, rho = 0.99: 8e-6; r = 10, rho = 0.9: 6e-3; degree 20 is the core's limit); the derivative-Parseval lower
     tail is in, the upper tail rho^(d+1) R0 now binds near rho = 1 (next: R2 = Σ k(k-1) a_k from the second
     derivative program).
+    `Program.derivative` is Python: the core encloses the submitted program, not its identity as the derivative.
     Cost (2026-12-12): the derivation grid makes no core quadrature request; tests pay ~35 s per (fn, r) Hermite
     request (`_energies`, degree 20), ~9.5 s per `act_abs_bound`, per process, and float-noise r (1 ± ulps) repeats
     them (gate set: 3.1 ks of 16.3 ks). Next: certified enclosures on a fixed r grid, generated once and checked by
@@ -351,9 +346,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     before the runs needing them: no premise is shown past those windows or init.
     Open: (b) a norm's lower side from an input bounded below (Cauchy-Schwarz: E m / (m + eps) >= 1 / (kappa + eps / E
     m), kappa >= E m^2 / (E m)^2 propagated per producer: a fresh Gaussian layer multiplies it by 1 + 2 / n), which
-    retires `upstream floored rows above eps`; (c) an `init="zero"` override of `derive_for` zeroes a parameter at
-    execution without `Param.zero_init`, so `sign_symmetric_draw` and `Linear.base_value` read it as a draw (break-it on
-    #548: base 1.0 EXACT, executed 0); the pool's premise check catches it there, nothing does elsewhere; (d) base
+    retires `upstream floored rows above eps`; (d) base
     values read init constants at their CLT or unit value (`Linear`, `Norm`, `Gain`), while a traced module executes its
     own and a unit gauge the CLT gain: make `GraphModel` and the base values read one recorded init per parameter before
     placing locations from them (findings 2026-12-01).

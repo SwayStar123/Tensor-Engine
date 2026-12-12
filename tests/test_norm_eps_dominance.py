@@ -2,6 +2,7 @@
 the base build: it confirms the default epsilons, it refutes exactly where an epsilon passes the smallest row moment
 the null runs measure (eps <= ms), on every kind of op with an eps moment, and it leaves unmeasured what it cannot
 read. It is no premise of a coefficient."""
+from copy import deepcopy
 from dataclasses import dataclass
 from fractions import Fraction
 import math
@@ -18,7 +19,7 @@ from tensor_engine.codegen import generate
 from tensor_engine.parameterization import coefficient_premises, factor_branches
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import ADAM, derive, derive_for, parameterize, roles, torch_ops
-from tensor_engine.assumptions import CHECKS, FLOOR_SIDES, PREMISE_CHECKS, Rung, floor_attained
+from tensor_engine.assumptions import CHECKS, FLOOR_SIDES, PREMISE_CHECKS, RANK_STABLE_LIMIT, Rung, floor_attained
 from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.frontend import canonical_graph, trace
@@ -855,7 +856,7 @@ def _release_gdn():
                             objective=CROSS_ENTROPY).graph, ADAM)
 
 
-def test_p402_c_the_release_gdn_output_norm_refutes_the_diagnostic_and_keeps_its_derived_slopes(monkeypatch):
+def test_p402_c_the_release_gdn_output_norm_refutes_the_diagnostic_and_keeps_its_derived_slopes():
     """C: the mixer's output RMS norm (eps `OUTPUT_NORM_EPS`), read on the declared drawn ids: at every width a share
     of position-0 heads sits below eps, the diagnostic refutes at the base build, confirmed with eps below its
     smallest row moment, while over widths 32-256 its output-RMS and VJP-gain slopes are the derived exponents."""
@@ -876,9 +877,13 @@ def test_p402_c_the_release_gdn_output_norm_refutes_the_diagnostic_and_keeps_its
     failures = _slope_failures(op, _passes(d, op, batch=GDN_BATCH, seq=8), _derived(d, op))
     assert not failures, failures
 
-    def read(eps):      # the statistic and the executor read the op's eps; its moment lies upstream of it
-        monkeypatch.setitem(op.attrs, "eps", eps)
-        return norm_eps_dominance(ShippedModel(d, ADAM, batch=GDN_BATCH, seq=8, inputs_are_data=True), seeds=SEEDS)
+    def read(eps):
+        derived = d
+        if eps != OUTPUT_NORM_EPS:
+            graph = deepcopy(d.source)
+            graph.tensors[name].producer.attrs["eps"] = eps
+            derived = derive_for(graph, ADAM)
+        return norm_eps_dominance(ShippedModel(derived, ADAM, batch=GDN_BATCH, seq=8, inputs_are_data=True), seeds=SEEDS)
     null, below, above = _bracket(read, OUTPUT_NORM_EPS, [name])
     assert null.refuted == (name,) and all(r < 1 for r in null.margins[name]) and not null.unmeasured
     assert below.confirmed and above.refuted == (name,)
@@ -1079,7 +1084,8 @@ def test_a_tied_weight_is_drawn_and_derived_at_its_first_built_use(code, variant
     if variant == "reordered":
         g.ops[:2] = g.ops[1::-1]
     d = derive_for(g, ADAM)
-    assert (d.graph is g) is (variant == "reordered") and d.graph.params["W"].init_use.output.name == "W"
+    assert ("W" in d.graph.tensors) is (variant == "reordered")
+    assert d.graph.params["W"].init_use.output.name == "W"
     t = next(op for op in d.graph.ops if op.output.name == "Wt")
     base = declared_base(t.output, d.graph)
     assert base == (Base(1.0, EXACT, centred=frozenset(t.output.dims)) if code == 64 else None)
@@ -1330,13 +1336,15 @@ def test_a_relu_of_a_fresh_draw_keeps_its_declared_base_value_and_the_branch_it_
     """Break-it A2. A ReLU of a sign-symmetric draw has E relu(y)^2 = E y^2 / 2 (claims.ACT_RELU_FORWARD): the base
     value passes through it (7.07e-5, the executed RMS), so the norm reads the floor-bound branch its moment (~5e-9)
     is on, as without the ReLU, and the measured slopes are the derived ones (not the eps-free reading's -1). The rules
-    are those without the ReLU but for its own premises their rows read (`assert_only_inserted_premises_added`)."""
+    are those without the ReLU but for its own premises and the rank-stable limit of the hidden matrix."""
     d = derive_for(_relu_feed(True), ADAM)
     op = _norm(d, "norm")
     base = declared_base(op.inputs[0])
     assert base[:2] == (pytest.approx(1e-4 * 0.5 ** 0.5), EXACT) and floor_bound(op)
-    assert_only_inserted_premises_added(d, "act", parameterize(d, ADAM),
-                                        parameterize(derive_for(_relu_feed(False), ADAM), ADAM))
+    rules = parameterize(d, ADAM)
+    assert {name for name, rule in rules.items() if RANK_STABLE_LIMIT in rule.assumes} == {"W_mid"}
+    assert_only_inserted_premises_added(d, "act", rules, parameterize(derive_for(_relu_feed(False), ADAM), ADAM),
+                                       also=(RANK_STABLE_LIMIT.name,))
     assert _within(base, _executed_squares(d, op.inputs[0].name))
     assert not _slope_failures(op, _passes(d, op, batch=4, seq=4), _derived(d, op))
 

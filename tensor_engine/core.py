@@ -1,7 +1,7 @@
 """The verified core: the scale order and arithmetic computed by Lean code (`formal/TensorEngine/Core`), compiled
 into a shared library (`tools/build_core.py`) and called through ctypes. The ops `Proofs/Core` proves sound, on parsed
-requests, are `proved`'s (the certificate checker's LP layer is proved too, its rule replay not); the text protocol, its
-parser and the decoding here (through `exponents.normal`) are not.
+requests, are `proved`'s (the certificate checker's LP layer is proved too, its rule replay not). For `moment` alone,
+`MomentApi.run_ok_iff` also covers token parsing and the reply. Text dispatch and Python decoding remain unproved.
 
 ctypes, not an extension module: the library has no Python ABI, so one build serves every Python version on its
 platform. A request is text (`Core/Api.lean` dispatches it; scales as `Core/ScaleApi.lean` encodes them); replies are
@@ -443,9 +443,9 @@ def _no_moments(term: str) -> None:
 @verified(_no_moments)
 @lru_cache(maxsize=None)
 def half_line_moments(term: str) -> tuple[bool, tuple[Fraction, ...]] | None:
-    """The Gaussian moments of a half-line term (`Core/MomentApi.lean`'s prefix syntax, e.g. `pow relu 2`): E t(Z) =
-    sum_j m_j tau^j kappa_j for Z ~ N(0, tau^2), kappa_j = 1 (j even), 1 / sqrt(2 pi) (j odd); returns (whether the
-    moments hold at tau = 0 too, m). `Core/Moment.lean`, `Proofs/Core/Moment.lean`: `sound`."""
+    """Gaussian moments of a half-line term (prefix syntax, canonical decimals and reduced fractions, e.g.
+    `pow leaky 1 5 2`). For Z ~ N(0, tau^2), E t(Z) = sum_j m_j tau^j kappa_j, with kappa_j = 1 for even j and
+    1 / sqrt(2 pi) for odd j. Returns (whether the moments also hold at tau = 0, m). See `Moment.sound`."""
     first, count, *numbers = map(int, ask(f"moment {term}").split())
     if len(numbers) != 2 * count:
         raise CoreError(f"moment answered {len(numbers)} integers for {count} moments")

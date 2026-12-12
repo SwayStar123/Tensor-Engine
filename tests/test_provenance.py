@@ -309,7 +309,7 @@ def test_every_name_carrying_field_is_handled_on_a_dead_name(monkeypatch):
             payload = {"structures": "flat", "transforms": "plain", "broadcast_means": BroadcastMean(Mono()),
                        "activation_alignments": Coherence.INDEPENDENT}.get(named.path[-1], Mono())
             value = ((name, payload),) if pair else (name,)
-        _, issues = _without_pruned(graph, unstepped_graph(graph, None)[0], _supplying(named.path, value))
+        _, issues = _without_pruned(graph, unstepped_graph(graph)[0], _supplying(named.path, value))
         assert [issue for issue in issues if f"assumption {'.'.join(named.path)} names " in issue
                 and issue.endswith("dropped")], named
 
@@ -413,7 +413,7 @@ def test_constant_parameters_on_a_deterministic_input_stay_deterministic():
 
 def test_a_bias_derive_zeroes_is_deterministic():
     graph = _biased_zero_map(bias_zero=False)
-    assert init_provenance(graph, {"b": "zero"}).deterministic == {"W_in", "b", "g", "t", "W_out"}
+    assert init_provenance(graph.with_zero_init(("b",))).deterministic == {"W_in", "b", "g", "t", "W_out"}
 
 
 def test_a_pretrained_bias_is_not_deterministic():
@@ -1027,8 +1027,7 @@ def test_orders_reach_the_derivation_without_a_deficit(build, opt, damping):
 
 
 def test_orders_read_zero_inits_from_the_derivation():
-    """A readout zeroed by ``init`` (not by the graph) delays the hidden updates to step 2, as a graph's zero init
-    does."""
+    """A readout zeroed by ``init`` delays the hidden updates to step 2, as a declared zero init does."""
     d = derive_for(mlp(depth=2, biases=False), ADAM, init={"W_out": "zero"})
     o = orders(d, ADAM, damping=False)
     assert (o.first("update", "W_out"), o.first("update", "W_h1"), o.at("update", "W_h1", 1)) == (1, 2, None)
@@ -2114,11 +2113,11 @@ def test_a_scope_is_reused_only_at_its_own_zero_set():
         with provenance.scoped({"W": "zero"}):
             assert provenance.memoized_state() is outer
         with provenance.scoped({}):
-            assert provenance.memoized_state()["init"] == {}
+            assert not provenance.hypothetical_zeros()
         with solve._scoped({}):
             assert provenance.memoized_state() is outer
     with solve._scoped({"V": "zero"}):
-        assert provenance.memoized_state()["init"] == {"V": "zero"}
+        assert provenance.hypothetical_zeros() == {"V"}
 
 
 @pytest.mark.parametrize("zero", [True, False])

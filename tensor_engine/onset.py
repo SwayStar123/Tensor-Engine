@@ -685,13 +685,13 @@ class Onset:
 
 
 def zero_params(graph: Graph, zero: Iterable[str] = ()) -> frozenset[str]:
-    """The parameters zero at init: the graph's ``zero_init`` ones plus ``zero`` (as ``derive(init={name: "zero"})``),
+    """The parameters zero at init: the graph's ``zero_init`` ones plus the hypothetical ``zero``,
     but no pretrained one (`Param.pretrained`: it carries what training added)."""
     zero = set(zero)
     unknown = zero - set(graph.params)
     if unknown:
         raise ValueError(f"unknown parameters {sorted(unknown)}")
-    return provenance.zero_params(graph, dict.fromkeys(zero, "zero"))
+    return provenance.zero_params(graph, zero)
 
 
 def zero_at_init(graph: Graph, zero: Iterable[str] = ()) -> tuple[frozenset[str], dict[str, bool]]:
@@ -1120,7 +1120,7 @@ def init_reading(derivation, gradient_scale=GradientScale.INIT):
     def limit(v):
         return None if v is None else _vanishing(v, axes)[0]
 
-    with provenance.scoped(provenance.zero_set(derivation)):
+    with provenance.scoped():
         e = evaluate_resolved(derivation.graph, at, a, derivation.evaluated_factors, limit=limit)
     return replace(e, forward={t: limit(v) for t, v in e.forward.items()},
                    grad={t: limit(v) for t, v in e.grad.items()},
@@ -1214,7 +1214,7 @@ def _eps_key(derivation, optimizer, damping: bool) -> tuple:
 
 
 def _scoped(derivation, optimizer, damping: bool, reading, peak: dict[str, Scale]) -> Orders:
-    with rule_memo.scope(), provenance.scoped(provenance.zero_set(derivation)):
+    with rule_memo.scope(), provenance.scoped():
         return _orders(derivation, optimizer, damping, reading, peak)
 
 

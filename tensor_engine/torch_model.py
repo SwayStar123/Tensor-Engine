@@ -34,14 +34,14 @@ from .exponents import Mono, moved
 from .graph import DENSE, Graph, Op, Tensor
 from .init_law import ENTRY_KURTOSIS, InitLaw
 from .norm_ball import applies_ball, renorm
-from .parameterization import Rule, rule_for
+from .parameterization import Rule, Status, require_rule_init, rule_for
 from . import roles
 from . import torch_ops as ops
 from .own_rows import OwnNumbers, OwnRow, own_rows
 from .primitives import of
 from .primitives.base import Moments, weight_std
 from .primitives.route import Run
-from .provenance import copy_sum_sites, correlated_operands, init_provenance, scoped
+from .provenance import copy_sum_sites, correlated_operands, init_provenance
 from .scalar_maps import ScalarMap, scalar_maps
 from .solve import Derivation, _growth_limits, forward_scales, require_ray_domain, resolve_assumptions
 from .torch_bridge import param_groups as bridge_param_groups
@@ -130,11 +130,20 @@ class GraphModel(torch.nn.Module):
         trial coefficients, not an engine prediction."""
         super().__init__()
         self.register_buffer("_dtype_anchor", torch.empty(0), persistent=False)
+        if isinstance(derivation, Derivation):
+            derivation.require_graph(graph)
+            self.stated = derivation.declaration_premises
+        else:
+            self.stated = graph.declarations().stated
         refused = None if derivation is None else derivation.outside_domain
         if not product_trial or refused is not None:
             limits = _growth_limits(graph) if derivation is None else derivation.ray_limits
             limits = tuple(dict.fromkeys((*limits, *(limit for rule in rules.values() for limit in rule.ray_limits))))
             require_ray_domain(limits, shape.ratios, refused)
+        if unreached := sorted(name for name, rule in rules.items()
+                               if name in graph.params and rule.status is Status.UNREACHED):
+            raise ValueError(f"{unreached}: no derived init for unreached parameters; use the reached graph")
+        require_rule_init(graph, rules)
         self.graph, self.derivation, self.shape, self.rules, self.unit = graph, derivation, shape, rules, unit
         shape.validate(graph)
         self.init_law = InitLaw(init_law)
@@ -175,24 +184,20 @@ class GraphModel(torch.nn.Module):
         }
         self.factor_scales = {} if derivation is None else dict(derivation.factors)
         self.numeric_scales = {} if derivation is None else derivation.numeric_scales
-        self.derivation_init = {} if derivation is None or not derivation.derived_with else derivation.derived_with[1]
         # the sums over copies read coherent at init (a derivation's: on its stepped graph, the uses it pruned pass no
         # gradient; unsupplied: the graph's defaults): the first step's backward reads them so
         if derivation is None:
-            with scoped({}):
-                self.coherent_copies, self.bounded_copies = copy_sum_sites(
-                    graph, resolve_assumptions(graph, Assumptions()), {})
+            self.coherent_copies, self.bounded_copies = copy_sum_sites(graph, resolve_assumptions(graph, Assumptions()))
         else:
             self.coherent_copies, self.bounded_copies = derivation.copy_sites
         # unit scaling: each use's base gain, the base of its forward multiplier. Per use, not per parameter: the
         # uses of a shared (tied) weight differ (an embedding of one-hot ids: 1; a head reading the stream: CLT)
+        self.first_use = {name: graph.init_use(p) for name, p in graph.params.items() if p.init_use is not None}
         self.base_multiplier: dict[Op, float] = {}
         if unit:        # an initialising use `Graph.reaching` pruned included (`Param.init_use`)
             uses = [*(op for op in graph.ops if op.param is not None),
-                    *(p.init_use for p in graph.params.values() if p.init_use is not None)]
+                    *self.first_use.values()]
             self.base_multiplier = {op: of(op).base_gain(op, self.ctx) for op in uses}
-        # parameter name -> the use it is created (and initialised) at
-        self.first_use = {name: p.init_use for name, p in graph.params.items() if p.init_use is not None}
         self.params = _Params()
         for key, value in self.initial_params().items():
             self.params[key] = value
@@ -262,10 +267,11 @@ class GraphModel(torch.nn.Module):
         return self.shape.base[d.name]
 
     def _init_scale(self, op: Op) -> float | None:
-        if op.param.name not in self.rules and not op.param.trainable:
-            return 1.0
-        rule = rule_for(self.rules, op.param.name, op.param.trainable)
-        return None if rule.init_std is None else rule.init_std.value(self.shape.ratios)
+        p = op.param
+        if p.name not in self.rules and not p.trainable:
+            return None if p.zero_init else 1.0
+        rule = rule_for(self.rules, p.name, p.trainable)
+        return None if p.zero_init else rule.init_std.value(self.shape.ratios)
 
     def _base_residuals(self, op: Op) -> int:
         stream = self.in_block[op]
@@ -277,7 +283,7 @@ class GraphModel(torch.nn.Module):
         """The ops reading correlated operands as independent (`provenance.correlated_operands`) by output name, with
         their records: every constant read from their independence rejects."""
         out = {}
-        for c in correlated_operands(self.graph, self.derivation_init)[0]:
+        for c in correlated_operands(self.graph)[0]:
             out.setdefault(c.op, []).append(c)
         return out
 
@@ -285,7 +291,7 @@ class GraphModel(torch.nn.Module):
     def scalar_maps(self) -> dict[str, ScalarMap]:
         """The ops of `correlated` whose output is a scalar function of one zero-mean Gaussian tensor in their own block
         (`scalar_maps.scalar_maps`), by output name: their init moments are computed under its Gaussian law."""
-        return scalar_maps(self.graph, init_provenance(self.graph, self.derivation_init), self.correlated)
+        return scalar_maps(self.graph, init_provenance(self.graph), self.correlated)
 
     def _dependent(self, op: Op) -> list:
         """The records of `correlated` that ``op``'s init moment reads (a sum needs only E[a b] = 0; a meeting only
@@ -300,7 +306,7 @@ class GraphModel(torch.nn.Module):
     def own_rows(self) -> dict[str, OwnRow]:
         """The linear uses reading their weight's own rows (`own_rows.own_rows`), by output name; their moment reads the
         init law's fourth moment, of independent entries only."""
-        rows = own_rows(self.graph, init_provenance(self.graph, self.derivation_init))
+        rows = own_rows(self.graph, init_provenance(self.graph))
         law = f"its rows are drawn by the {self.init_law.value} law, whose entries are not independent"
         return {name: row if row.missing or self.init_law in ENTRY_KURTOSIS else replace(row, missing=law)
                 for name, row in rows.items()}
@@ -518,8 +524,7 @@ class GraphModel(torch.nn.Module):
     @cached_property
     def _grown_reads(self) -> frozenset[str]:
         """The tensors downstream of a zero-init parameter."""
-        zero = {name for name, p in self.graph.params.items()
-                if p.zero_init or (name in self.rules and self.rules[name].init_std is None)}
+        zero = {name for name, p in self.graph.params.items() if p.zero_init}
         reads = set()
         for op in self.graph.ops:
             if (op.param is not None and op.param.name in zero) or any(t.name in reads for t in op.inputs):
@@ -633,6 +638,17 @@ class GraphModel(torch.nn.Module):
             recorded.setdefault(op.output.name, []).append(out if self._retain else out.detach())
 
 
+def _group_graph(model: GraphModel) -> Graph:
+    """Check the executed graph and the graph whose geometry selected the optimizer's contract."""
+    d = model.derivation
+    if isinstance(d, Derivation):
+        d.require_graph(model.graph)
+        if d.graph is not model.graph:
+            d.require_graph(d.graph)
+        return d.graph
+    return model.graph
+
+
 def param_groups(model: GraphModel, base_lr: float, base_eps: float | None = None, optimizer=None,
                  base_weight_decay: float | None = None, *, base_betas: tuple[float, float],
                  base_steps: float | Run | None = None, confirmed: frozenset[str] = frozenset(),
@@ -643,7 +659,7 @@ def param_groups(model: GraphModel, base_lr: float, base_eps: float | None = Non
     coefficient is normalised at the model's base build, as the rest of the engine model (`Scale.value`). Refused at
     sizes past a crossover (`Rule.past_crossover`, ``confirmed`` as `torch_bridge.param_groups` reads it)."""
     return bridge_param_groups(model.params, model.rules, model.shape.ratios, base_lr, base_eps, optimizer=optimizer,
-                               graph=model.graph, engine_name=lambda key: key.rsplit("__", 1)[0],
+                               graph=_group_graph(model), engine_name=lambda key: key.rsplit("__", 1)[0],
                                base_weight_decay=base_weight_decay, base_betas=base_betas, base_steps=base_steps,
                                moving=lambda value, ratios, what: value, confirmed=confirmed, stock=stock)
 
@@ -655,7 +671,7 @@ def _measuring_param_groups(model: GraphModel, base_lr: float, base_eps: float |
     there (its rows are then undetermined, not compared), so the application guard is bypassed, never for training."""
     rules = {name: replace(rule, past_crossover=()) for name, rule in model.rules.items()}
     return bridge_param_groups(model.params, rules, model.shape.ratios, base_lr, base_eps, optimizer=optimizer,
-                               graph=model.graph, engine_name=lambda key: key.rsplit("__", 1)[0],
+                               graph=_group_graph(model), engine_name=lambda key: key.rsplit("__", 1)[0],
                                base_weight_decay=base_weight_decay, base_betas=base_betas, base_steps=base_steps,
                                moving=lambda value, ratios, what: value, stock=stock)
 

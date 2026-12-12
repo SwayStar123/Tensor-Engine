@@ -56,6 +56,11 @@ def _without_core():
         return expectations(_tanh_program(), [1])
 
 
+def _wide_absolute():
+    with mock.patch.object(gauss_quad, "act_abs_bound", lambda *a: (Fraction(1), Fraction("1.00010001"))):
+        return constants.act_abs("silu")
+
+
 def _wide_range():
     with mock.patch.object(gauss_quad, "act_moment_bound", lambda *a, **k: (Fraction(0), Fraction(1))):
         return constants.act_moment_range("tanh", 2, 1.0)
@@ -67,6 +72,8 @@ def _doubled_quadrature():
 
 
 PLANTS = {
+    "tensor_engine.constants:act_abs": Plant(_wide_absolute, lambda: constants.act_abs("silu"),
+                                            raises=DerivationError, core=True),
     "tensor_engine.constants:act_moment_range": Plant(_wide_range, lambda: constants.act_moment_range("tanh", 2, 1.0),
                                                       raises=DerivationError, core=True),
     "tensor_engine.constants:act_moment": Plant(_doubled_quadrature, lambda: constants.act_moment("tanh", 2, 1.0),
