@@ -2590,8 +2590,15 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `(tfF c).net`; `tfNet`, `FwdBwd`, `Spec`, `FwdAgree`, `FwdEval`, the hand backward tags and rows are deleted
   (`FwdReg` gives the generated net's regularity, `FwdTags` / `FwdParity` its tag and parity structure); backward
   fields are `Fld.adj`.
+- **Limit-side X1 (2026-12-12, R10).** `Net.mom_limit`, `avg_limit`, `own_limit`, `vown_limit` take piecewise kernels
+  (`RegPW`) under `Net.NoAtom T (Ostar T)` (no atom at the kinks along the limit rows, steps ≤ T): the closeness
+  calculus (`RowCalc`, `ContRows`) is generic over a `RowClass`, the frozen side runs on `frozen_rows_lln_pw`, and the
+  PL copies of the chain are deleted. Stepped witnesses come with the routing PRs.
 - **Floor bound and saturate in the core (2026-12-12, R0).** Over-stated reads (share at bound 1, a floored divisor's
   branch, an inexact saturation) bound no lower-bound row; per-op floor premises (`Generated.readingsAt`);
   `Proofs/Core/Floor.lean`. Strict 9 of 355; floor bound 205 → 0.
 - **Init lineage (2026-12-12, O8).** `Lineage.refute_sound` covers leading copies, dominant offsets through
   homogeneous maps and shifted rows. A failed mean law alone withholds constants, not exponents.
+- **Channels-first index maps (2026-12-12, P0.14).** Pool, crop, roll, nearest resize and spatial unfold read
+  positions over the grid (`counts.position_axes`, one reading with the oracle); window cover proved at every shape
+  (`spatial_pool.covers`, differential test against executed pools). `test_soundness` REFUTED: pool, crop, roll gone.
