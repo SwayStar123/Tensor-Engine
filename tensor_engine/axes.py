@@ -52,8 +52,7 @@ SAME_AS_FIRST = IDENTITY_METHODS | {"neg", "abs", "exp", "log", "sqrt", "rsqrt",
                                     "leaky_relu", "elu", "hardtanh", "batch_norm", "group_norm", "instance_norm",
                                     "floor", "ceil", "round", "mish", "hardswish", "logical_not", "invert", "sign",
                                     "triu", "tril", "cumsum", "cumprod", "zeros_like", "ones_like", "full_like",
-                                    "empty_like",
-                                    "rand_like", "randn_like", "index_add", "index_add_", "scatter",
+                                    "empty_like", "rand_like", "randn_like", "index_add", "index_add_", "scatter",
                                     "scatter_", "scatter_add", "scatter_add_", "index_copy", "index_put",
                                     "index_put_", "masked_scatter", "nan_to_num", "long", "int", "half",
                                     "double", "bool", "bfloat16", "copy_", "add_", "mul_", "sub_", "div_",
@@ -890,7 +889,7 @@ def _reshape(prog: AxisProg, n, values):
     elif key in ("view_as", "reshape_as"):
         outs = [("s", n.args[1].name, k) for k in range(prog.rank(n.args[1]))]
     else:
-        outs = prog.extents(n, keyword="shape")
+        outs = prog.extents(n, keyword="size" if key == "view" else "shape")
     prog.ix(n.name, source.name, [_radix(outs)], values)
 
 
