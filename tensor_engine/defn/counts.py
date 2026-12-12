@@ -137,10 +137,31 @@ def length(t):
     return sum((_terms(l, masks) for l in contractions.summed(t)), ONE)
 
 
+def has_sums(op, defn):
+    """Accumulations in the forward, or in a transpose: shared weights, copies and repeated stream reads."""
+    nodes = term.walk(defn.out)
+    for t in nodes:
+        if isinstance(t, (term.Param, term.Rec)):
+            return True
+        if isinstance(t, term.Fold) and t.step is not t.stream and t.stream in term.walk(t.step):
+            return True
+        if isinstance(t, term.Move) and isinstance(t.ix, term.Bc):
+            if t.ix.axis.sort == term.FEATURE and t.ix.extent != 1 or t.ix.axis == t.ix.extent:
+                return True
+        if axes := additive_axes(op, nodes, t):
+            # A fixed-length prefix: the target enumerates exactly the source coordinates.
+            if (isinstance(t, term.Red) and isinstance(t.arg, term.Co) and t.arg.fn == "where"
+                    and isinstance(t.arg.args[0], term.Pred) and t.arg.args[0].pred[0] == "<="
+                    and all(any(l.extent == a for l in t.labels) and _terms(a, {}) == ONE for a in axes)):
+                continue
+            return True
+    return False
+
+
 def _display(op, t, fallback, sizes, bounded=False):
     """A display name neither declares nor discharges an accumulation law."""
     from ..primitives import of
-    if not bounded and any(not n.le(ONE) for n in sizes) and of(op).sums is Sums.NONE:
+    if not bounded and any(not n.le(ONE) for n in sizes) and of(op).sums(op) is Sums.NONE:
         raise DerivationError(f"{op.kind}: a growing {fallback} needs an accumulation law")
     return t.name or fallback
 

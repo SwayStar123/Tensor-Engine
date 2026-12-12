@@ -12,7 +12,7 @@ from ..errors import DerivationError
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..rulelang import DX, G, X, claim, present
-from .base import Dependence, Primitive, Sums, own_first
+from .base import Dependence, Primitive, own_first
 
 
 ROPE_BASE = 10000.0       # RoPE's conventional frequency base
@@ -33,8 +33,6 @@ class Rope(Primitive):
 
     def vanishing_order(self, op, orders, n):
         return orders.of(op.inputs[0], n)     # rotates pairs: |y_S| over whole pairs is |x_S|, a split pair is stated
-
-    sums = Sums.NONE  # rotates pairs: two-term sums
 
     @staticmethod
     def rope(graph: Graph, x: Tensor, name: str, over: Dim, inverse: bool = False,

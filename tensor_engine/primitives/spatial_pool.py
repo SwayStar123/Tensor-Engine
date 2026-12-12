@@ -7,7 +7,7 @@ from .. import rulelang
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..physical_layout import factors
 from ..index_maps import IndexMap, Map
-from .base import Dependence, Primitive, Sums, passes
+from .base import Dependence, Primitive, passes
 from .position_reduce import fixed_reduction_dims, reduction_shape
 
 
@@ -211,8 +211,6 @@ class SpatialPool(Primitive):
 
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d)
-
-    sums = Sums.NONE  # a max, or an average over a fixed window of fixed spatial dims: no scaling axis
 
     @staticmethod
     def spatial_pool(graph, x, name, config, input_shape=None, input_sizes=None):

@@ -16,7 +16,7 @@ from ..graph import DENSE, Graph, Tensor
 from ..overlap import Carry, Role
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import KEPT, BaseValue, Dependence, Primitive, Sums, own_first
+from .base import KEPT, BaseValue, Dependence, Primitive, own_first
 
 
 def _expression(x):
@@ -38,8 +38,6 @@ class StopGradient(BaseValue, Primitive):
         x, = pointwise.inputs(op)
         out = _expression(x)
         return term.Defn(out, lambda xs, w, ctx: xs[0].detach())
-
-    sums = Sums.NONE  # the identity forward, no backward
 
     @staticmethod
     def stop_gradient(graph: Graph, x: Tensor, name: str | None = None) -> Tensor:

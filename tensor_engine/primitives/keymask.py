@@ -43,7 +43,7 @@ from ..graph import DENSE, Dim, Graph, Op, Tensor
 from ..objectives import CROSS_ENTROPY, Objective
 from ..overlap import Role, contracted, gram, positions, producer, through
 from ..rulelang import DX, G, X, Absent, If, Var, claim, present
-from .base import (MASKED, Dependence, PairCounts, Primitive, Sums, contracted_pairs,
+from .base import (MASKED, Dependence, PairCounts, Primitive, contracted_pairs,
                    own_first, visible_counts)
 from ..errors import DerivationError
 
@@ -197,8 +197,6 @@ class Keymask(Primitive):
         return (decision, RESELECTION_VALUE_SCALE) if dependent else (decision,)
 
     builders = ("keymask",)
-
-    sums = Sums.NONE  # masks scores
 
     def capture_law(self, op, laws, scales):
         return laws[0]

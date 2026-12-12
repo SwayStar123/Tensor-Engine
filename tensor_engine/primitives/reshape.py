@@ -20,7 +20,7 @@ from ..overlap import Carry, Role
 from ..physical_layout import expanded
 from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
 from .base import (KEPT, MOVES_COORDINATES, NORMALISED, POSITION, BaseValue, Dependence, InitRows,
-                   Primitive, Sums, Tail, laid_out_pairwise, own_first, passes)
+                   Primitive, Tail, laid_out_pairwise, own_first, passes)
 from .dependence import Gather
 
 OUTPUT_SIZE, INPUT_SIZE = Var("output_size"), Var("input_size")
@@ -262,8 +262,6 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
         return reads.axis_links(op, term.Defn(value, None))
 
     builders = ("reshape", "slice")
-
-    sums = Sums.NONE  # regroups entries
 
     def index_map(self, op):
         if _unspecified(op):

@@ -8,7 +8,7 @@ from ..graph import Graph, Tensor
 from ..defn import pointwise, term
 from ..defn import rules as exponents
 from .base import (AT_LEAST, EXACT, KEPT, MASKED, NONNEGATIVE, POSITIVE, RELEASED,
-                   ZERO, BaseValue, Dependence, InitRows, Primitive, Sums, centred_write, heavier,
+                   ZERO, BaseValue, Dependence, InitRows, Primitive, centred_write, heavier,
                    mix, own_sum, released_zeros_stated, scaled_tail, union_restrictions,
                    visible_keys, zero_write, NONPOSITIVE, entry_ceiling, entry_floor)
 
@@ -43,8 +43,6 @@ class Add(BaseValue, InitRows, Primitive):
     def defn(self, op):
         out = _expression(*pointwise.inputs(op))
         return term.Defn(out, lambda xs, w, ctx: xs[0] + xs[1])
-
-    sums = Sums.NONE  # two operands: an O(1) sum, not an accumulation
 
     @staticmethod
     def add(graph: Graph, a: Tensor, b: Tensor, name: str | None = None) -> Tensor:

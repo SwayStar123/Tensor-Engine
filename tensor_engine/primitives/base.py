@@ -555,13 +555,13 @@ class Primitive(TapeLowering):
     # its output is its input plus its parameter (x + b): a zero-initialised one passes x at init (`_passes_at_init`)
     adds_param: bool = False    # Top: no pass-through is derived
 
-    @property
-    def sums(self) -> Sums | str | None:
-        """A sum rule declares its accumulations. Undeclared sums or their absence must be explicit.
+    def sums(self, op: Op) -> Sums | str | None:
+        """Whether the term or its transpose has accumulations.
         Top: missing declarations raise at accumulation."""
-        if type(self).sum_rule is not Primitive.sum_rule or type(self).defn is not Primitive.defn:
-            return Sums.DECLARED
-        return None
+        from ..defn.counts import has_sums
+        if type(self).defn is Primitive.defn:
+            return Sums.DECLARED if type(self).sum_rule is not Primitive.sum_rule else None
+        return Sums.DECLARED if has_sums(op, term_for(self, op)) else Sums.NONE
 
     def gradient_order(self, op: Op, i: int | None) -> int | None:
         """The order of the output's dependence on a change of input ``i`` (None: the op's own parameter) at the generic
@@ -1600,11 +1600,12 @@ class Primitive(TapeLowering):
     def accumulations(self, op: Op, d: Derivation) -> tuple[Accumulation, ...]:
         """The sums the op computes (forward, backward, weight gradient), their gains read off the derivation ``d``
         (`precision.accumulation`)."""
-        if isinstance(self.sums, str):
-            undeclared(self.kind, self.sums)
-        if self.sums not in (Sums.NONE, Sums.DECLARED):
+        status = self.sums(op)
+        if isinstance(status, str):
+            undeclared(self.kind, status)
+        if status not in (Sums.NONE, Sums.DECLARED):
             raise TypeError(f"accumulation: op kind {self.kind!r} states no `Sums` (an engine bug)")
-        sums = self.sum_rule(op, d) if self.sums is Sums.DECLARED else ()
+        sums = self.sum_rule(op, d) if status is Sums.DECLARED else ()
         if op is not None and len(op.inputs) > 1 and (defn := term_for(self, op)):
             from ..defn import pointwise
             for i, axes in pointwise.broadcasts(defn).items():

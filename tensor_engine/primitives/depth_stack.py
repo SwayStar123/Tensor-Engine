@@ -25,7 +25,7 @@ from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
 from ..rulelang import DX, G, X
 from ..defn import term
-from .base import MOVES_COORDINATES, Dependence, Primitive, Sums, own_first
+from .base import MOVES_COORDINATES, Dependence, Primitive, own_first
 from .dependence import Gather
 
 
@@ -64,8 +64,6 @@ class DepthStack(Gather, Primitive):
     stream_role = "start"
 
     builders = ("depth_stack",)
-
-    sums = Sums.NONE  # starts a depth stack; its reads are summed by depth_read
 
     @staticmethod
     def depth_stack(graph: Graph, x: Tensor, name: str, depth: Mono = ONE) -> Tensor:

@@ -711,7 +711,7 @@ def summed_reads(op, ins: list[dict]) -> list[dict]:
     from . import rules
     from .primitives import of
     from .primitives.base import Sums
-    if of(op).sums is Sums.NONE or grows(op.output.dims):
+    if of(op).sums(op) is Sums.NONE or grows(op.output.dims):
         return ins
     links = [ends for ends in rules.summed_links(op) if grows((rules.slot_dim(op, ends[0]),))]
     if not links or grows(rules.unanchored_summed_dims(op)):
@@ -2536,7 +2536,7 @@ def separated(graph: Graph, t: Tensor, axis: int, apart: frozenset = frozenset()
                 group = linked.get(("in", i, k), [("in", i, k)])
                 read = carried.union(*(sources(op, slot) for slot in group))
                 outs = [slot[1] for slot in group if slot[0] == "out"] or list(of(op).repeats(op, i, k))
-                if not outs and of(op).sums is Sums.NONE:      # regrouped, not summed: kept apart along its output
+                if not outs and of(op).sums(op) is Sums.NONE:      # regrouped, not summed: kept apart along its output
                     outs = list(range(len(op.output.dims)))
                 todo += [(op.output, m, read, fresh) for m in outs]
                 if not outs:

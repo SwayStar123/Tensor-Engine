@@ -9,7 +9,7 @@ from ..graph import Graph, Tensor
 from ..defn import pointwise, term
 from ..defn import rules as exponents
 from .base import (AT_LEAST, EXACT, PREMISED, Base, BaseValue, Dependence, InitRows,
-                   KeepsStreamMoment, Premise, Primitive, Sums, own_first)
+                   KeepsStreamMoment, Premise, Primitive, own_first)
 
 
 KEPT_SHARE = 0.5        # the share of its start's mean square a premised stream keeps (`Stream.base_value`)
@@ -74,8 +74,6 @@ class Stream(InitRows, BaseValue, Primitive):
         x, = pointwise.inputs(op)
         out = _expression(x, op.attrs["depth"])
         return term.Defn(out, lambda xs, w, ctx: xs[0])
-
-    sums = Sums.NONE  # starts a stream; its blocks' writes are summed by the stream's update ops
 
     @staticmethod
     def stream(graph: Graph, x: Tensor, name: str, depth: Mono) -> Tensor:

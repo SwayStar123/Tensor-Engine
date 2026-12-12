@@ -12,7 +12,7 @@ from ..uniform_value import ZERO_VALUE
 from ..defn import rules as exponents
 from ..defn import pointwise, term
 from .base import (ConditionalMean, conditional_mean, KEPT, MASKED, RELEASED, SHIFTS,
-                   Dependence, Primitive, Sums, every_entry, fixed_alike, loaded_table_stated, loaded_table_tail,
+                   Dependence, Primitive, every_entry, fixed_alike, loaded_table_stated, loaded_table_tail,
                    own_first, passes)
 
 
@@ -42,8 +42,6 @@ class Offset(ConditionalMean, Primitive):
         """Its input's plus its constant (a table's entries differ: none)."""
         found = conditional_mean(op.inputs[0], *given) if "value" in op.attrs else None
         return None if found is None else found + op.attrs["value"]
-
-    sums = Sums.NONE  # adds a fixed table elementwise
 
     @staticmethod
     def offset(graph: Graph, x: Tensor, name: str, value: float | None = None, table: str | None = None,

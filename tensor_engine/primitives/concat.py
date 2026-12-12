@@ -15,7 +15,7 @@ from ..exponents import leading
 from ..graph import Dim, Graph, Op, Tensor
 from ..rulelang import G, NOTHING, TRAINING, Absent, Cat, Each, If, Item, MaxOf, Sub, Sum, Var, claim, present
 from .base import (HELD, MASKED, MOVES_COORDINATES, ZERO, ConvexRead, Dependence, KeyRestriction,
-                   Primitive, Sums, attr_axes, contracted_pairs, own_sum,
+                   Primitive, attr_axes, contracted_pairs, own_sum,
                    pairwise_contractions, union_restrictions, visible_keys)
 from .dependence import Gather
 from .keymask import Visibility
@@ -138,8 +138,6 @@ class Concat(Gather, Primitive):
         return () if contracts_joined_axis(op, readers) else (CONTRACTED_CONCAT_AXIS,)
 
     builders = ("concat",)
-
-    sums = Sums.NONE  # joins operands
 
     @staticmethod
     def concat(graph: Graph, xs: list[Tensor], dims: tuple[Dim, ...], name: str, along: Along = "features",

@@ -9,7 +9,7 @@ from ..graph import Dim
 from ..rulelang import BOUNDED_CHANGE, DX, NOTHING, G, If, Do, Regime, Require, Str, StrIn, X
 from ..defn import term
 from ..defn.movement import physical_labels
-from .base import (NORMALISED, Dependence, Primitive, Sums, bounded, coupled_examples,
+from .base import (NORMALISED, Dependence, Primitive, bounded, coupled_examples,
                    own_first, restricted)
 from ..errors import DerivationError, FirstStepRefused
 
@@ -47,8 +47,6 @@ class Scan(Primitive):
 
     assumes = (PREFIX_PRODUCT_ROWS,)
     rule_set = RULE_SET
-
-    sums = Sums.NONE    # a fixed extent: its sums are over no scaling axis
 
     @staticmethod
     def scan(graph, x, name, fn, axis):

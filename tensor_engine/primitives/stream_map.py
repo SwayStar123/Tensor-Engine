@@ -17,7 +17,7 @@ from ..graph import DENSE, Graph, Tensor
 from ..objectives import CROSS_ENTROPY
 from ..defn import fold, rules as exponents
 from ..defn import pointwise, term
-from .base import (Dependence, DepthShare, OwnGains, Primitive, Sums)
+from .base import (Dependence, DepthShare, OwnGains, Primitive)
 from .residual import SUMMED_BOUND
 
 TRANSPORT = Stated(
@@ -53,8 +53,6 @@ class StreamMap(Primitive):
         stream, value = pointwise.inputs(op)
         out = _expression(stream, value, op.attrs["depth"])
         return term.Defn(out, lambda xs, w, ctx: xs[1])
-
-    sums = Sums.NONE  # executes no sum: at init it adds nothing
 
     @staticmethod
     def stream_map(graph: Graph, stream: Tensor, value: Tensor, name: str) -> Tensor:

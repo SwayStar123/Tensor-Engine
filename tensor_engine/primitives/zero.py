@@ -6,7 +6,7 @@ from ..objectives import CROSS_ENTROPY
 from ..graph import DENSE, Graph, Tensor
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import Dependence, OwnGains, Primitive, Sums
+from .base import Dependence, OwnGains, Primitive
 
 
 def _expression(x):
@@ -23,8 +23,6 @@ class Zero(Primitive):
         x, = pointwise.inputs(op)
         out = _expression(x)
         return term.Defn(out, lambda xs, w, ctx: xs[0].new_zeros(xs[0].shape))
-
-    sums = Sums.NONE  # a constant
 
     @staticmethod
     def zero(graph: Graph, x: Tensor, name: str | None = None) -> Tensor:
