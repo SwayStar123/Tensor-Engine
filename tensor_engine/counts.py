@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import NamedTuple
 
 from .exponents import ONE, Mono, is_mono
-from .graph import Dim, Graph
+from .graph import CountContext, Dim, Graph
 from .lipschitz import layout_of
 from .physical_layout import holds_features
 
@@ -13,7 +13,7 @@ from .physical_layout import holds_features
 class CountAnalysis:
     """Share upper-bound and attainment work for one graph snapshot, without hashing nested expressions."""
 
-    def __init__(self, graph: Graph):
+    def __init__(self, graph: Graph | CountContext):
         self.graph = graph
         self.memo = {}
 
@@ -32,7 +32,7 @@ class CountAnalysis:
         return self.memo[key][1]
 
 
-def count_scale(graph: Graph, count, analysis: CountAnalysis | None = None) -> tuple[Mono, ...] | None:
+def count_scale(graph: Graph | CountContext, count, analysis: CountAnalysis | None = None) -> tuple[Mono, ...] | None:
     """`raw_scale` with each term's negative powers dropped (a count read as growing or not)."""
     scale = (analysis or CountAnalysis(graph)).raw(count)
     return None if scale is None else tuple(dict.fromkeys(
@@ -172,6 +172,13 @@ def _dominates(a: Mono, b: Mono) -> bool:
     return all(power >= 0 for _, power in (a - b).powers)
 
 
+def largest_scale(scale: tuple[Mono, ...] | None) -> Mono | None:
+    """The count's single largest power on every ray, if there is one."""
+    if scale is None:
+        return None
+    return next((term for term in scale if all(_dominates(term, other) for other in scale)), None)
+
+
 def _is_int(value) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
 
@@ -282,6 +289,5 @@ def layout_positions(t, analysis: CountAnalysis) -> Positions | None:
     lead = layout_lead(t)
     if lead == ("mul",):
         return POSITION_FREE
-    scale = None if lead is None else analysis.positive(lead)
-    top = [] if scale is None else [term for term in scale if all(_dominates(term, other) for other in scale)]
-    return Positions(None, top[0]) if top else None
+    top = None if lead is None else largest_scale(analysis.positive(lead))
+    return Positions(None, top) if top is not None else None

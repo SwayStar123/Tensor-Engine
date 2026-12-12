@@ -549,10 +549,10 @@ def _instruction(t, visit):
 
 
 def _operand(t):
-    """Only a bounded number of copies can use the unscaled pointwise pullback."""
+    """Peel singleton copies here; the pullback sums them after the local derivative."""
     from .pointwise import peer_source
     while source := peer_source(t):
-        require(t.ix.axis.count == ONE, t, "a copy-gradient law for a growing or unplaced peer broadcast")
+        require(t.ix.axis.count is not None, t, "a bound extent for the peer broadcast")
         t = source
     return t
 
@@ -598,8 +598,8 @@ def instantiate(op, out, declared, *, requested=None):
     require(all(map(labelled, nodes)), out, "a claim for these labelled axes")
     if any(isinstance(t, term.Move) and isinstance(t.ix, (term.Bc, term.Mod)) for t in nodes):
         for axes in pointwise.broadcasts(term.Defn(out)).values():
-            require(pointwise.copies(op, None, axes) == ONE, out,
-                    "a copy-gradient law for a growing or unplaced peer broadcast")
+            require(pointwise.copies(op, op.counts, axes) is not None, out,
+                    "a bound extent for the peer broadcast")
     cell = read(out)
     require(cell.transfer is not None and len(cell.operands) == len(op.inputs)
             and all(isinstance(a.node, term.Input) and a.node.index == i for i, a in enumerate(cell.operands)),
