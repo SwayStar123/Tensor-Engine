@@ -171,7 +171,7 @@ class Rung(Choice):
 
 
 # `validate` function name -> the assumptions it checks (its ``checks``), held here so a rung reads without torch
-CHECKS = {"floor_branch": ("floored divisor base branch",), "dense_gradient_support": ("dense gradient support",),
+CHECKS = {"floor_branch": ("floored divisor eps-free branch", "floored divisor floor-bound branch"), "dense_gradient_support": ("dense gradient support",),
           "bounded_radial_share": ("bounded radial share",), "fixed_id_law": ("fixed id law",),
           "row_memory": ("row memory",), "row_step_hits": ("row step hits",),
           "spread_attention": ("spread attention",), "use_sum_noncancellation": ("use-sum noncancellation",),
@@ -283,7 +283,7 @@ class Stated:
                 raise ValueError(f"{self.name}: references names {name!r}, not a registered claim")
             if self.name not in CLAIMS[name].discharges:
                 raise ValueError(f"{self.name}: claim {name!r} does not declare that it discharges this assumption")
-        if self.check and self.name not in CHECKS.get(self.check, ()):
+        if self.check and (self.family or self.name) not in CHECKS.get(self.check, ()):
             raise ValueError(f"{self.name}: check {self.check!r} is not a validate function that checks this "
                              "assumption")
         if self.irreducible and (readers := sorted(n for n, c in CLAIMS.items() if self.name in c.premises)):
@@ -1329,10 +1329,10 @@ PRODUCT_CHANGE_MOMENTS = Stated(
     "operands typically share kept axes (batch), and the mean over them is this assumption.",
 )
 
-def per_op(family: str, op: str, statement: str, consequence: tuple[str, ...]) -> Stated:
+def per_op(family: str, op: str, statement: str, consequence: tuple[str, ...], check: str = "") -> Stated:
     """A premise stated at op ``op`` (named `<family> at <op>`): the core keys its claims by ``family``
     (`claims.rests.by_family`)."""
-    return Stated(f"{family} at {op}", statement, consequence=consequence, family=family)
+    return Stated(f"{family} at {op}", statement, consequence=consequence, family=family, check=check)
 
 
 def bounded_input_range(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
@@ -2112,15 +2112,17 @@ def floor_rows_above_eps(name: str, sources: list[str]) -> Stated:
 
 
 def floor_branch(name: str, bound: bool, bases: str) -> Stated:
-    """The side of its floor ``name``'s mean base moment is read on (`primitives.base.floor_bound`), stated where the
-    branches' exponents differ (`floor_read`); ``bases``: what it is read from."""
+    """The side of its floor op ``name``'s mean base moment is read on (`primitives.base.floor_bound`), wherever its
+    rules read the floor (`floor_read`); ``bases``: what it is read from. Its consequence is the rules' reading
+    `floor_bound=<0|1>`, which the core keys it by (`Core/Linear.lean`, `floorReading`)."""
     side, branch = ("at most", "floor-bound") if bound else ("above", "eps-free")
-    return Stated("floored divisor base branch",
-                  f"{name}: at the base build the mean of its rows' normalising second moment is {side} its epsilon: "
-                  f"the rules read the {branch} branch, whose exponents differ from the other's along the axes the "
-                  f"moment moves on, up to its recorded crossover (past it undetermined). Read from {bases}, with the "
-                  "data's scale, the init constants and every other base constant the rules leave open at 1.",
-                  check="floor_branch")
+    statement = (f"{name}: at the base build the mean of its rows' normalising second moment is {side} its epsilon: "
+                 f"the rules read the {branch} branch, along the axes the moment moves on up to its recorded crossover "
+                 f"(past it undetermined). Read from {bases}, with the data's scale, the init constants and every "
+                 "other base constant the rules leave open at 1.")
+    if bound:
+        return per_op("floored divisor floor-bound branch", name, statement, ("floor_bound=1",), check="floor_branch")
+    return per_op("floored divisor eps-free branch", name, statement, ("floor_bound=0",), check="floor_branch")
 
 
 # What reading a floored normaliser as a scale symmetry rests on (`primitives.norm.Norm.exactly_scale_free`).

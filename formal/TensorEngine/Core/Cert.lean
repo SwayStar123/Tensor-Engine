@@ -43,11 +43,11 @@ def regime : Expr → Bool
   | _ => false
 
 /-- Why a replay's terms bound no lower-bound row (an attained change, a non-lazy row, an exact scale): they read a
-    propagation share at its bound 1, which `Proofs/Core/Share.lean` covers in upper-bound rows only. -/
+    propagation share at its bound 1 or a floored divisor's branch above its limit, which the core covers in
+    upper-bound rows only (`Proofs/Core/Share.lean`, `Proofs/Core/Floor.lean`). -/
 def boundRead (c : Cert) (rp : Replayed) : Option String :=
-  if rp.bound && !c.acceptsDecided "propagation share" then
-    some "reads propagation share (at its bound 1, in a lower-bound row), decided by the engine: no core fact checker"
-  else Option.none
+  (rp.over.find? (!c.acceptsDecided ·)).map fun l =>
+    s!"reads {l} (over-stated, in a lower-bound row), decided by the engine: no core fact checker"
 
 /-- Call `k`'s replay; with `exact`, rerun at those input scales (its inputs' exact forms) in place of its own; with
     `lower`, at the op's share none (`Own.lower`): its terms then bound a lower-bound row (`Proofs/Core/Share.lean`,
@@ -93,7 +93,9 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
   let reads := chosen ++ (runs.zip taken).flatMap fun ((env, _), e) => e.decided env own true
   if let some item := reads.find? fun item => !c.acceptsDecided (label item) then
     throw s!"the {call.fn} rule of {op.kind} reads {item}, decided by the engine: no core fact checker"
-  let claims := taken.flatMap Expr.claims ++ condClaims
+  -- a branch read above its limit on its stated premise rests on it (`Cert.floorPremised`)
+  let floor := if own.floorPremised && taken.any (·.has Expr.isFloorRead) then [floorReading op.floorBound] else []
+  let claims := taken.flatMap Expr.claims ++ condClaims ++ floor
   let used := (runs.zip taken).mapM fun ((env, _), e) => (usedExpr env [] e).all
   match run.run {} with
   | .ok (ts, eff) =>
@@ -101,7 +103,7 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
            effects := eff, claims, frag := runs.all (·.2.substFrag),
            attained := used.any fun cs => (condClaims ++ cs.flatten).all (attainedAt c g call.fn),
            regimes := taken.any (·.has regime),
-           bound := (runs.zip taken).any fun ((env, _), e) => e.coversShare env own }
+           over := ((runs.zip taken).flatMap fun ((env, _), e) => e.overstated env own).eraseDups }
   | .error e => throw s!"the rule model refused the call: {e}"
 
 /-! ### Desideratum coverage

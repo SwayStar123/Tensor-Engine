@@ -84,9 +84,6 @@ def has (s part : String) : Bool := (s.splitOn part).length > 1
 def between (s pre post : String) : Option String :=
   ((s.splitOn pre)[1]?).bind fun rest => (rest.splitOn post).head?
 
-/-- A decided item's decider label (`Linear.decided`: the text before its parenthesis). -/
-def label (item : String) : String := ((item.splitOn " (").head?).getD item
-
 /-- The blocker family of a rejection, as a what-if names it: a decided read or call field by its decider label or
     key, a kind the rebuild refuses by its kind, else by what the checker refuses. -/
 def familyOf (why : String) : String :=
@@ -218,9 +215,17 @@ def GOp.node (g : GOp) : Coherence.Node :=
 /-- Whether the core decides op `j`'s init coherence: its sums CLT (`Core/Coherence.lean`). -/
 def Cert.coreCoherent (c : Cert) (j : Nat) : Bool := c.clt.getD j false
 
+/-- Whether op `g`'s floored-divisor branch (`floorReading` of its `floor_bound` field) rests on its per-op premise
+    (`Generated.restsAt`'s family for the reading, `<family> at <op>`), stated and not decided by the engine. -/
+def Cert.floorPremised (c : Cert) (g : GOp) (f : Protocol.Fields) : Bool :=
+  let reading := floorReading (Protocol.str f "floor_bound" "0" == "1")
+  Generated.restsAt.any fun (key, family) => key == reading &&
+    let premise := s!"{family} at {g.out}"
+    c.stated.contains premise && (c.decided.lookup premise).isNone
+
 /-- The call's op and fields (`callFields`: its factor the graph's, its activation alignment the op's own entry, else
-    the global setting); and whether the op has an own entry, and its parameter an `xf` line and a rank the core
-    decides. -/
+    the global setting); and whether the op has an own entry, its parameter an `xf` line and a rank the core decides,
+    and its floored-divisor branch a stated premise. -/
 def fieldsOf (c : Cert) (k : Nat) (call : Call) : Except String (GOp × Protocol.Fields × Own) := do
   let g ← (c.ops[call.op]?).elim (throw s!"no op {call.op}") pure
   if let some (key, _) := call.fields.find? fun (key, _) => !callKeys.contains key then
@@ -244,12 +249,12 @@ def fieldsOf (c : Cert) (k : Nat) (call : Call) : Except String (GOp × Protocol
   let f := callFields c g call factor (own.getD global)
   let n := Protocol.str f "pname" "_"
   pure (g, f, { aa := own.isSome, xf := c.xfs.any (·.1 == n), rank := c.coreRank n,
-                coherent := c.coreCoherent call.op })
+                coherent := c.coreCoherent call.op, floorPremised := c.floorPremised g f })
 
 /-- A replayed call: its op, the channel of its terms (`forward` for a forward call), its terms and effects, the
     claims its taken branches read, whether every replay it ran stays in `Expr.substFrag`, whether every claim its
-    results rest on (`usedExpr`) is shown attained (`attainedAt`), whether it reads a regime, and whether it reads a
-    covered propagation share (`bound`, `Expr.coversShare`). -/
+    results rest on (`usedExpr`) is shown attained (`attainedAt`), whether it reads a regime, and the decided reads it
+    over-states (`over`, `Expr.overstated`). -/
 structure Replayed where
   op : Nat
   channel : String
@@ -259,7 +264,7 @@ structure Replayed where
   frag : Bool
   attained : Bool
   regimes : Bool
-  bound : Bool
+  over : List String
 
 abbrev Replay := Except String Replayed
 

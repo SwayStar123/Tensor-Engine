@@ -2098,11 +2098,12 @@ def floor_ratio(eps: float, base: Base | None) -> float | None:
 
 
 def branch_stated(op: Op, d: Derivation) -> Stated | None:
-    """`assumptions.floor_branch` of ``op`` where its moment moves along some axis; None where the branches agree."""
+    """`assumptions.floor_branch` of ``op``: the branch its rules read, wherever they read one (None: no floor). Where
+    the moment moves on no axis at the solution the branches still differ at the LP's other points."""
     from . import of
     bases = {t.name: declared_base(t, d.graph) for t in op.inputs}
     found = of(op).eps_moment(op, [d.forward[t.name] for t in op.inputs], list(bases.values()))
-    if found is None or not found[0].axes:
+    if found is None:
         return None
     read = ", ".join(f"{name}: {'not derived' if base is None else f'{base.side} {base.value:g}'}"
                      for name, base in bases.items())

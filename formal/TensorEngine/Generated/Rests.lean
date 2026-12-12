@@ -124,7 +124,9 @@ def restsAt : List (String × String) := [
   ("act_exp_subgaussian_forward", "sub-Gaussian input"),
   ("act_sqrt_backward", "positive input floor"),
   ("act_sqrt_forward", "positive input floor"),
-  ("act_sqrt_lipschitz", "positive input floor")
+  ("act_sqrt_lipschitz", "positive input floor"),
+  ("floor_bound=0", "floored divisor eps-free branch"),
+  ("floor_bound=1", "floored divisor floor-bound branch")
 ]
 
 end TensorEngine.Generated

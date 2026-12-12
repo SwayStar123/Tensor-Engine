@@ -3,8 +3,9 @@
 `Stated(name, ..., consequence=...)` call in the engine's sources whose name and consequence are literals, read
 statically (so the table does not depend on what a run imported or called); and, keyed by family, every premise stated
 per op (`assumptions.per_op`: `<family> at <op>`), from every one an activation's rules can state
-(`primitives.act.per_op_premises`). A `Stated` call with a computed name or consequence, or a `per_op` call of a
-family the table lacks, is `computed`: no entry, a gap (`tests/test_derivation_certificate.py`)."""
+(`primitives.act.per_op_premises`) and a floored divisor's branch (`assumptions.floor_branch`). A `Stated` call with a
+computed name or consequence, or a `per_op` call of a family the table lacks, is `computed`: no entry, a gap
+(`tests/test_derivation_certificate.py`)."""
 from __future__ import annotations
 
 import ast
@@ -47,8 +48,10 @@ def pairs() -> tuple[tuple[str, str], ...]:
 @cache
 def by_family() -> tuple[tuple[str, str], ...]:
     """(claim, family): the claim's reading at an op rests on `<family> at <op>`, sorted."""
+    from ..assumptions import floor_branch
     from ..primitives.act import per_op_premises
-    return tuple(sorted({(claim, s.family) for s in per_op_premises("op") for claim in s.consequence}))
+    premises = (*per_op_premises("op"), *(floor_branch("op", bound, "") for bound in (False, True)))
+    return tuple(sorted({(claim, s.family) for s in premises for claim in s.consequence}))
 
 
 def computed() -> list[tuple[str, int]]:
