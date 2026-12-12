@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.BorelFeedback.VarDim.Generalizations
 import TensorEngine.Proofs.BorelFeedback.VarDim.RectangularFeedback
 
 open Set Finset Filter MeasureTheory

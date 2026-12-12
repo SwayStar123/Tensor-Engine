@@ -1,12 +1,10 @@
 import Mathlib.Probability.ProductMeasure
-import TensorEngine.Proofs.Programs.Measurable.RowConcentration
-import TensorEngine.Proofs.Programs.Measurable.Design
-import TensorEngine.Proofs.Programs.K4
-import TensorEngine.Proofs.Programs.Stability.Tail
+import TensorEngine.Proofs.BorelFeedback.Envelope
 import TensorEngine.Proofs.DepthRay.Flip
 import TensorEngine.Proofs.Elementwise
-import TensorEngine.Proofs.GaussMoments
-import TensorEngine.Proofs.BorelFeedback.Envelope
+import TensorEngine.Proofs.Programs.K4
+import TensorEngine.Proofs.Programs.Measurable.Design
+import TensorEngine.Proofs.Programs.Stability.Tail
 
 open Set Filter MeasureTheory ProbabilityTheory
 open scoped ENNReal Topology Classical

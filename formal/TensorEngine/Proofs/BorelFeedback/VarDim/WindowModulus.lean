@@ -1,5 +1,5 @@
 import Mathlib.Topology.Order.Compact
-import TensorEngine.Proofs.BorelFeedback.VarDim.WindowContinuity
+import TensorEngine.Proofs.BorelFeedback.VarDim.Hypotheses
 
 open Set Filter MeasureTheory
 open scoped Topology Classical

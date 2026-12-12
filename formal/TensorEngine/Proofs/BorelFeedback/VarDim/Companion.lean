@@ -1,4 +1,5 @@
 import TensorEngine.Proofs.BorelFeedback.VarDim.SeedTransfer
+import TensorEngine.Proofs.BorelFeedback.VarDim.Generalizations
 import TensorEngine.Proofs.BorelFeedback.VarDim.CompanionIdentification
 import TensorEngine.Proofs.BorelFeedback.VarDim.CompanionExecution
 

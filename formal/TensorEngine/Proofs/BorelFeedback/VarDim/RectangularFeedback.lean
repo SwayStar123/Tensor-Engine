@@ -1,6 +1,7 @@
+import TensorEngine.Proofs.BorelFeedback.VarDim.DirectedGeometry
+import TensorEngine.Proofs.BorelFeedback.VarDim.MomentFreeBasic
 import TensorEngine.Proofs.BorelFeedback.VarDim.RectangularRepeat
 import TensorEngine.Proofs.BorelFeedback.VarDim.WindowContinuity
-import TensorEngine.Proofs.BorelFeedback.VarDim.Directed
 
 open Set Finset Filter MeasureTheory
 open scoped ENNReal Topology Classical

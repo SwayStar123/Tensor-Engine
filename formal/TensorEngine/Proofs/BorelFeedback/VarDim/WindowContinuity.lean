@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.BorelFeedback.EnvelopeAlgebra
 import TensorEngine.Proofs.BorelFeedback.VarDim.PopulationWindowEvidence
 import TensorEngine.Proofs.BorelFeedback.VarDim.WindowEnvelope
 

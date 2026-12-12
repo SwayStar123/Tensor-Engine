@@ -1,8 +1,6 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.FirstColumn
-import TensorEngine.Proofs.BorelFeedback.VarDim.FrozenReconstruction
-import TensorEngine.Proofs.BorelFeedback.VarDim.ScalarEvaluation
-import TensorEngine.Proofs.BorelFeedback.VarDim.RankRestricted
 import TensorEngine.Proofs.BorelFeedback.Counterexamples
+import TensorEngine.Proofs.BorelFeedback.VarDim.FirstColumn
+import TensorEngine.Proofs.BorelFeedback.VarDim.RankRestricted
 
 open Set Finset Filter MeasureTheory
 open scoped ENNReal Topology Classical

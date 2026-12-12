@@ -1,4 +1,5 @@
 import TensorEngine.Proofs.BorelFeedback.VarDim.Hypotheses
+import TensorEngine.Proofs.VardimRate.BorelBox
 
 open Set Filter MeasureTheory
 open scoped ENNReal Topology

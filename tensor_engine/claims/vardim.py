@@ -12,7 +12,6 @@ LEAN_IMPORTS = (
     "TensorEngine.Proofs.BorelFeedback.VarDim.SpikeMoments",
     "TensorEngine.Proofs.BorelFeedback.VarDim.DirectCore",
     "TensorEngine.Proofs.BorelFeedback.VarDim.CompanionCore",
-    "TensorEngine.Proofs.Blocks.RectangularTranspose",
     "TensorEngine.Proofs.Blocks.CDCIID",
     "TensorEngine.Proofs.Blocks.CDCWitness",
     "TensorEngine.Proofs.Blocks.CDCRecursionWitness",

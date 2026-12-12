@@ -4,7 +4,6 @@ import TensorEngine.Proofs.BorelFeedback.VarDim.SpikeAdmission
 import TensorEngine.Proofs.BorelFeedback.VarDim.SpikeMoments
 import TensorEngine.Proofs.BorelFeedback.VarDim.DirectCore
 import TensorEngine.Proofs.BorelFeedback.VarDim.CompanionCore
-import TensorEngine.Proofs.Blocks.RectangularTranspose
 import TensorEngine.Proofs.Blocks.CDCIID
 import TensorEngine.Proofs.Blocks.CDCWitness
 import TensorEngine.Proofs.Blocks.CDCRecursionWitness

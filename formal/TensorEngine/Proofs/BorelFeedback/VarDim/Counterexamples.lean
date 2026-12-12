@@ -1,9 +1,7 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.SpikePopulation
-import TensorEngine.Proofs.BorelFeedback.VarDim.FrozenReconstruction
-import TensorEngine.Proofs.BorelFeedback.VarDim.ScalarEvaluation
+import TensorEngine.Proofs.BorelFeedback.BaireSelector
 import TensorEngine.Proofs.BorelFeedback.VarDim.Necessity
-import TensorEngine.Proofs.BorelFeedback.VarDim.RankRestricted
-import TensorEngine.Proofs.BorelFeedback.Counterexamples
+import TensorEngine.Proofs.BorelFeedback.VarDim.SineDecoder
+import TensorEngine.Proofs.BorelFeedback.VarDim.SpikePopulation
 
 open Set Filter MeasureTheory ProbabilityTheory
 open scoped ENNReal Topology Classical
@@ -92,12 +90,6 @@ theorem vardim_counterexample_6A :
 /-- CE 7.6 square-vs-linear profile (classes c=0 and d=1). -/
 def profile76 (j : ℕ) := twoWidths ((j+1)^2-1) j
 
-/-- The paired encoder, amplitude and frequency are the only nonexplicit kernels in CE 7.6. -/
-structure Decoder76 where
-  paired : ℝ → ℝ → ℝ
-  amplitude : Row 2 → ℝ
-  frequency : Row 2 → ℝ
-
 /-- The last G-input reads only the independent noise G-var directly, and reads the reused matrix via scalars. -/
 def program76 (D : Decoder76) : Program (Fin 2) 2 4 where
   mat k := if k = 0 then 1 else 0
@@ -117,28 +109,6 @@ def program76 (D : Decoder76) : Program (Fin 2) 2 4 where
     let b := x.2 ⟨3, h.ge⟩
     1 + (if b = 0 then 0 else a * Real.sin (eg x.1 0 / b))
     else 1
-
-/-- Moments of the paired encoder and the independent noise mean at a finite Gaussian sample. -/
-def decoderInput76 (D : Decoder76) {n : ℕ} (u v : Row n) : Row 2 :=
-  ![winAvg n (fun i => D.paired (u i) (v i)), winAvg n u]
-
-/-- The scalar gate is locally continuous at its frozen pair, but can align sines with every sample sign. -/
-def GoodDecoder76 (D : Decoder76) : Prop :=
-  Measurable (fun uv : ℝ × ℝ => D.paired uv.1 uv.2) ∧
-  (∀ u v, 0 ≤ D.paired u v ∧ D.paired u v ≤ 1) ∧
-  Measurable D.amplitude ∧ Measurable D.frequency ∧
-  (∀ t, 0 ≤ D.amplitude t ∧ D.amplitude t ≤ 1 ∧ 0 ≤ D.frequency t ∧ D.frequency t ≤ 1) ∧
-  let t₀ : Row 2 := ![∫ u, ∫ v, D.paired u v ∂gaussianReal 0 1 ∂gaussianReal 0 1, 0]
-  D.amplitude t₀ = 0 ∧ D.frequency t₀ = 0 ∧ ContinuousAt D.amplitude t₀ ∧ ContinuousAt D.frequency t₀ ∧
-    ∀ n : ℕ, 1 ≤ n → ∀ᵐ uv ∂(stdPi n).prod (stdPi n),
-      |(decoderInput76 D uv.1 uv.2) 1| > (2 : ℝ)⁻¹ ^ n →
-      let t := decoderInput76 D uv.1 uv.2
-      D.amplitude t = (Real.log (n+2))⁻¹ ∧ 0 < D.frequency t ∧
-        ∀ i, Real.sin (uv.1 i / D.frequency t) * Real.sign (uv.2 i) > 1/2
-
-/-- Multiset decoding of interleaved binary pairs and Kronecker density give the sign alignment. -/
-lemma decoder76_exists : ∃ D : Decoder76, GoodDecoder76 D := by
-  sorry
 
 /-- The G-only graph has no refocusing trees despite feedback through the scalar DAG. -/
 lemma decoder76_usage (D : Decoder76) :
