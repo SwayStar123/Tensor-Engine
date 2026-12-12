@@ -56,7 +56,7 @@ lemma JointTests.positive (h : JointTests A β d B k Z) (hwide : Wide A)
   have hw' : S ≤ W := le_max_right _ _
   obtain ⟨K,hK,hr⟩ := prefix_radii hI.good plan.row
   obtain ⟨Ω,_,hΩ,hpos⟩ := prepare_positive_prefix A _ hβ _ _ _ hφ hI
-    hs.grammar hs.cross hs.residual hq hs.max_leverage
+    hs.gramTests hs.cross hs.residual hq hs.max_leverage
   have hp : Typical A (.power β) k (fun z e => e ∈ Ω z) := hΩ
   obtain ⟨η,hη,hwid⟩ := hwide (A.oOut k)
   have he : Typical A (.power β) k (fun z _ => A.N z*η ≤ (A.r z (A.oOut k):ℝ)/4) :=

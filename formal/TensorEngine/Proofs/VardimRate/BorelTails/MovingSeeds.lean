@@ -54,7 +54,7 @@ lemma JointTests.gram :
     (A.gram a).comp query_profile
   have ht := h.pair hβ hI (f := fun u => inp σ φ k a u * inp σ φ k b u)
     ((measurable_inp hφ k a).mul (measurable_inp hφ k b))
-    (hB.grammar a ha b hb he) ((A.adm_inp k a).mul (A.oIn_eq he ▸ A.adm_inp k b))
+    (hB.gramTests a ha b hb he) ((A.adm_inp k a).mul (A.oIn_eq he ▸ A.adm_inp k b))
   simp only [ite_eq_left (And.intro ha hb)]
   simpa only [one_mul,popGram,ν,Design.factors] using (ScaledPair.same Prod.snd hw).mul ht
 

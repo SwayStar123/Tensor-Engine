@@ -74,7 +74,7 @@ lemma JointTests.parameters (h : JointTests A β d B k Z) (hβ : 0 ≤ β) (hφ 
       unfold Limits.weightLaw
       infer_instance
     exact prob_le_one
-  have hl₂ := hI.inputs hφ hB.grammar hv
+  have hl₂ := hI.inputs hφ hB.gramTests hv
   have hdet (w) : detF (retained mat tr σ φ ν w) (popGram σ φ ν) ≠ 0 :=
     (isUnit_det_gramMat_retained hl₂ subset_rfl).ne_zero
   have hg := h.gram hβ hφ hI hB

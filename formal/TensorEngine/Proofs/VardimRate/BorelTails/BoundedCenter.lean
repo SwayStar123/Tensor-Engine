@@ -82,8 +82,8 @@ lemma bounded_center (hφ : ∀ a, Measurable (φ a)) (hI : LocalControl A H G R
   obtain ⟨hF,hFL,hμ⟩ := bounded_smoothing (mat := mat) (tr := tr) (σ := σ) (θ := θ) hφ hf hb
   have ht := hI.bounded_test hF ⟨L,hFL⟩ (ha.smoothStar ν) hη
   have ht' := hI.bounded_test hg ⟨_,hgL⟩ had hη
-  have he := coefF_of_inputs hφ (hI.inputs hφ hB.grammar hv)
-  refine ((ht.and ht').and (hI.parameters hφ hB.grammar hB.cross hd)).mono ?_
+  have he := coefF_of_inputs hφ (hI.inputs hφ hB.gramTests hv)
+  refine ((ht.and ht').and (hI.parameters hφ hB.gramTests hB.cross hd)).mono ?_
   intro z e h hp
   obtain ⟨hcoef,hscale,_⟩ := h.2 hp
   rw [he] at hcoef

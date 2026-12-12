@@ -14,28 +14,17 @@ open VardimReal.BorelTails
 variable {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {σ : ℕ → ℝ}
     {φ : (k : ℕ) → (Fin k → ℝ) → ℝ} {θ : ℕ → ℝ} {H : TailScale}
 
-/-- A zero pivot appends just a linear combination of retained coordinates. -/
-lemma zeroRow_bound {k : ℕ} (ν : Measure (Fin k → ℝ)) :
-    ∃ B > (0:ℝ), ∀ u, ‖zeroRow (mat := mat) (tr := tr) (σ := σ) (φ := φ) ν u‖ ≤ B * ‖u‖ := by
-  let S := retained mat tr σ φ ν (cls mat tr k)
-  let c := cStar mat tr σ φ ν
-  refine ⟨1 + ∑ j ∈ S, |c j|, by positivity, fun u => ?_⟩
-  refine (norm_snoc_le u _).trans ?_
-  rw [add_mul, one_mul, sum_mul]
-  exact add_le_add le_rfl ((abs_sum_le_sum_abs _ _).trans (sum_le_sum fun j _ => by
-    rw [abs_mul]
-    exact mul_le_mul_of_nonneg_left (abs_eg_le u j) (abs_nonneg _)))
-
 /-- In a one-orientation program all Gram tests suffice; cross seeds and leverage are absent. -/
 lemma one_orientation_budget (A : Design mat tr σ φ θ)
     (hH : H.Valid) (h1 : OneOrientation mat tr) (hm : ∀ a, Measurable (φ a))
     (hf : ∀ a, Controlled (φ a)) (D : ℕ)
     (hgram : ∀ k < D, ∀ j ≤ k, ∀ l ≤ k, LinearTest H k
       (fun u => inp σ φ k j u * inp σ φ k l u)) :
-    ∃ R X : ℕ → ℝ → ℝ, SeedEnvelope A X ∧ ∀ k < D, StageBudget A H (LinearTest H) R X k := by
+    TestClass mat tr σ φ θ (fun _ => Controlled) ∧
+      ∃ R X : ℕ → ℝ → ℝ, SeedEnvelope σ φ X ∧ ∀ k < D, StageBudget A H (LinearTest H) R X k := by
   let X := fun (_ : ℕ) (r : ℝ) => Real.exp ((max 0 r)^2/4)
   have hc := ctrlClass (σ := σ) (θ := θ) h1 hm hf
-  refine ⟨fun _ => id, X, ?_, fun k hk => ?_⟩
+  refine ⟨hc,fun _ => id, X, ?_, fun k hk => ?_⟩
   · let a := |inp σ φ 0 0 Fin.elim0|
     have h : 0 ≤ a := abs_nonneg _
     refine ⟨a+1,by positivity,(le_add_of_nonneg_right zero_le_one).trans ?_⟩
@@ -43,7 +32,7 @@ lemma one_orientation_budget (A : Design mat tr σ φ θ)
       (Real.one_le_exp_iff.2 (div_nonneg (sq_nonneg _) (by norm_num)))
   refine ⟨fun _ => monotone_id, ?_, fun _ h hG => hc.integrable h hG.1,
     hc.integrable_resStar_sq hm, ?_, ?_, fun j hj l hl _ => hgram k hk j hj l hl,
-    fun t _ he => (cls_ne_oppClass h1 t k he).elim, ?_, ?_, ?_⟩
+    fun t _ he => (cls_ne_oppClass h1 t k he).elim, ?_, ?_⟩
   · intro j x y hxy
     unfold X
     gcongr
@@ -69,10 +58,6 @@ lemma one_orientation_budget (A : Design mat tr σ φ θ)
     exact (pi_norm_le_iff_of_nonneg (by positivity : 0 ≤ K*(1+‖e‖))).2 fun j => by
       rw [Real.norm_eq_abs]
       exact hu j
-  · intro f hG
-    obtain ⟨L,hL,hl⟩ := zeroRow_bound (mat := mat) (tr := tr) (σ := σ) (φ := φ)
-      (limLaw mat tr σ φ θ k)
-    exact hG.precomp hL _ hl
   · intro c _
     refine ⟨1,one_pos,1,one_pos,Eventually.of_forall fun z => ?_⟩
     simp [cls_ne_oppClass h1]

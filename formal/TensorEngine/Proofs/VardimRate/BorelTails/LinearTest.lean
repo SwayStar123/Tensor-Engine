@@ -10,29 +10,13 @@ namespace TensorEngine.VardimReal.BorelTails
 
 open Programs Programs.Measurable
 
-variable {k m : ℕ} {f : (Fin k → ℝ) → ℝ} {H : TailScale}
+variable {k : ℕ} {f : (Fin k → ℝ) → ℝ} {H : TailScale}
 
 /-- A test with quadratic cost on linearly bounded rows of any fixed radius. -/
 def LinearTest (H : TailScale) (k : ℕ) (f : (Fin k → ℝ) → ℝ) : Prop :=
   Controlled f ∧ ∀ K > (0:ℝ), ∃ Y : ℝ → ℝ, Measurable Y ∧
     (∀ r ≥ 1, 0 ≤ Y r) ∧ (∃ L > (0:ℝ), ∀ r ≥ 1, H.eval (Y r) ≤ L*r^2) ∧
     ∀ r ≥ 1, ∀ u, ‖u‖ ≤ K*r → |f u| ≤ Y r
-
-lemma LinearTest.precomp (hf : LinearTest H k f) {L : ℝ} (hl : 0 < L)
-    (g : (Fin m → ℝ) → Fin k → ℝ) (hg : ∀ u, ‖g u‖ ≤ L*‖u‖) :
-    LinearTest H m (fun u => f (g u)) := by
-  constructor
-  · obtain ⟨β,hβ,hβ₂,hf⟩ := hf.1.exists_bound
-    obtain ⟨A,B,hA,hB,hf⟩ := hf β le_rfl
-    refine ⟨A,B*L^β,β,hβ,hβ₂,fun u => (hf _).trans ?_⟩
-    rw [mul_assoc B, ← Real.mul_rpow hl.le (norm_nonneg _)]
-    gcongr
-    exact hg _
-  · intro K hK
-    obtain ⟨Y,hm,hn,hc,hy⟩ := hf.2 (L*K) (by positivity)
-    refine ⟨Y,hm,hn,hc,fun r hr u hu => hy r hr _ ((hg u).trans ?_)⟩
-    rw [mul_assoc]
-    exact mul_le_mul_of_nonneg_left hu hl.le
 
 lemma Growth.linearTest {q β : ℝ} (hf : Growth q f) (hq : 0 ≤ q) (_hβ : 0 < β)
     (hbudget : q * β ≤ 2) : LinearTest (.power β) k f := by

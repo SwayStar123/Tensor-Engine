@@ -88,7 +88,7 @@ lemma positive_stop (hφ : ∀ a, Measurable (φ a)) (hI : LocalControl A H G R 
     positivity
   have hwt : Typical A H k (fun z _ => ∀ j ∈ SU, |A.ω z (oppClass mat tr k)| ≤ W) :=
     Typical.of_eventually (hw.mono fun _ h _ => h)
-  refine ⟨C,hc,((hI.parameters hφ hB.grammar hB.cross one_pos).and hwt).mono ?_⟩
+  refine ⟨C,hc,((hI.parameters hφ hB.gramTests hB.cross one_pos).and hwt).mono ?_⟩
   intro z e he hp
   obtain ⟨ha,hq,hi⟩ := he.1 hp
   let x := GenX.xin (A.X z) (prefixRows A k z e)
