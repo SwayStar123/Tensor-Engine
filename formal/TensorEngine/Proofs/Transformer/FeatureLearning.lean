@@ -72,7 +72,8 @@ theorem transformer_adam_feature_learning : FeatureLearningStatement := by
       0 < ∑ q, ownLimOf c ((tfF c).net.scaleLr η) T t .embed q ∧
       (0 < c.H → ∀ l, 0 < ∑ q, ownLimOf c ((tfF c).net.scaleLr η) T t (.gainA l) q) ∧
       (∀ l, 0 < ∑ q, ownLimOf c ((tfF c).net.scaleLr η) T t (.gainM l) q) ∧
-      0 < ∑ q, ownLimOf c ((tfF c).net.scaleLr η) T t .gainF q ∧ 0 < ∑ q, ownLimOf c ((tfF c).net.scaleLr η) T t .readout q := by
+      0 < ∑ q, ownLimOf c ((tfF c).net.scaleLr η) T t .gainF q ∧ 0 < ∑ q, ownLimOf c ((tfF c).net.scaleLr η) T t
+        .readout q := by
     refine eventually_all.2 fun t => ?_
     have ht : (t : ℕ) + 1 ≤ T := t.2
     have hA : ∀ᶠ η in 𝓝[>] (0 : ℝ), 0 < c.H → ∀ l, 0 < ∑ q, ownLimOf c ((tfF c).net.scaleLr η) T t (.gainA l) q := by
@@ -80,18 +81,24 @@ theorem transformer_adam_feature_learning : FeatureLearningStatement := by
       · filter_upwards [eventually_all.2 fun l => eventually_gainA_pos hw hH ht l] with η hη
         exact fun _ => hη
       · exact Eventually.of_forall fun _ h => absurd h hH
-    exact (eventually_all.2 fun l => eventually_all.2 fun h => eventually_mat_pos_of_gram hw ht (sum_gm_o · l h) (fun _ => rfl) (fun _ => trivial) (fun _ => trivial) (hg.1 l h)).and
-      ((eventually_all.2 fun l => eventually_all.2 fun h => eventually_mat_pos_of_gram hw ht (sum_gm_v · l h) (fun _ => rfl) (fun _ => trivial) (fun _ => trivial) (hb.1 l h)).and
-      ((eventually_all.2 fun l => eventually_mat_pos_of_gram hw ht (sum_gm_down · l) (fun _ => rfl) (fun _ => trivial) (fun _ => ⟨hw.reg.act, trivial⟩) (hg.2.1 l)).and
-      ((eventually_all.2 fun l => eventually_mat_pos_of_gram hw ht (sum_gm_up · l) (fun _ => rfl) (fun _ => trivial) (fun _ => trivial) (hb.2.1 l)).and
+    exact (eventually_all.2 fun l => eventually_all.2 fun h => eventually_mat_pos_of_gram hw ht (sum_gm_o · l h) (fun _
+      => rfl) (fun _ => trivial) (fun _ => trivial) (hg.1 l h)).and
+      ((eventually_all.2 fun l => eventually_all.2 fun h => eventually_mat_pos_of_gram hw ht (sum_gm_v · l h) (fun _ =>
+        rfl) (fun _ => trivial) (fun _ => trivial) (hb.1 l h)).and
+      ((eventually_all.2 fun l => eventually_mat_pos_of_gram hw ht (sum_gm_down · l) (fun _ => rfl) (fun _ => trivial)
+        (fun _ => ⟨hw.reg.act, trivial⟩) (hg.2.1 l)).and
+      ((eventually_all.2 fun l => eventually_mat_pos_of_gram hw ht (sum_gm_up · l) (fun _ => rfl) (fun _ => trivial)
+        (fun _ => trivial) (hb.2.1 l)).and
       ((eventually_embed_pos hw ht).and (hA.and ((eventually_all.2 fun l => eventually_gainM_pos hw ht l).and
       ((eventually_gainF_pos hw ht).and (eventually_readout_pos hw ht))))))))
   obtain ⟨η₀, hη₀, hsub⟩ := mem_nhdsGT_iff_exists_Ioo_subset.1 h
   refine ⟨η₀, hη₀, fun η h0 h1 t ht => ?_⟩
   obtain ⟨ho, hv, hd, hu, he, hA, hM, hg, hr⟩ := hsub (Set.mem_Ioo.2 ⟨h0, h1⟩) ⟨t, ht⟩
   have hT := Nat.succ_le_of_lt ht
-  have cp : ∀ g, 0 < ∑ q, ownLimOf c ((tfF c).net.scaleLr η) T t g q → ConvergesPos (c.scaleLr η) (ownMs (c.scaleLr η) g t) :=
-    fun g hpos => convergesPos_of_ownLim (hw.reg.scaleLr η) hT g (hpos.trans_eq (sum_congr rfl fun q _ => (ownLim_scaleLr η T t g q).symm))
+  have cp : ∀ g, 0 < ∑ q, ownLimOf c ((tfF c).net.scaleLr η) T t g q → ConvergesPos (c.scaleLr η) (ownMs (c.scaleLr η)
+    g t) :=
+    fun g hpos => convergesPos_of_ownLim (hw.reg.scaleLr η) hT g (hpos.trans_eq (sum_congr rfl fun q _ =>
+      (ownLim_scaleLr η T t g q).symm))
   exact ⟨fun l h => cp _ (ho l h), fun l h => cp _ (hv l h), fun l => cp _ (hd l), fun l => cp _ (hu l), cp _ he,
     fun hH l => cp _ (hA hH l), fun l => cp _ (hM l), cp _ hg, cp _ hr⟩
 

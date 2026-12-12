@@ -1,6 +1,7 @@
 /- The forward half of the executed identity (`ExecEq.lean`): at any matrices W and vector parameters w that agree
-   with the network's weights V (`Agree`), every forward row, moment and field of the AdamNet `tfNet c` read at width
-   n is the `Net.lean` quantity (`fwdBlock` by rank order inside a block, `fwd` by induction on the stream). -/
+   with the network's weights V (`Agree`), every forward row, moment and field of the generated AdamNet `(tfF c).net`
+   read at width n is the `Net.lean` quantity (`fwdBlock` by rank order inside a block, `fwd` by induction on the
+   stream). -/
 import TensorEngine.Proofs.AdamNet.FwdGrad
 import TensorEngine.Proofs.Transformer.Net
 
@@ -162,7 +163,7 @@ lemma fwdBlock (l : Fin c.L) (hx : ∀ p i, ℛ (.row (φ (.x l.castSucc p))) i 
     simp only [hs]
   have hy : ∀ p i, ℛ (.row (φ (.y l p))) i = (V.fwd l).y p i := fun p i => by
     rw [Net.reW_row_row W w hwf (FNet.ins_fw_row rfl)]
-    rw [toRE_sum_vec2]
+    rw [FE.toRE_sum_vec2]
     simp only [FE.toRE, fsmul]
     rw [Net.reW_sum2, hx p i, Weights.fwd_y]
     show _ + c.res * ℛ (.sum fun h => .row (φ (.o l h p))) i = _
@@ -178,7 +179,7 @@ lemma fwdBlock (l : Fin c.L) (hx : ∀ p i, ℛ (.row (φ (.x l.castSucc p))) i 
     rw [reW_fwd_eq W w rfl (hb p) i, Weights.fwd_hid, hV.W]
   refine ⟨ha, hq, hk, hv, hs, hA, hy, hmy, hb, hh, fun p i => ?_⟩
   rw [Net.reW_row_row W w hwf (FNet.ins_fw_row rfl)]
-  rw [toRE_sum_vec2]
+  rw [FE.toRE_sum_vec2]
   simp only [FE.toRE, fsmul]
   rw [Net.reW_sum2, hy p i, Weights.x_succ, Weights.fwd_out]
   show _ + c.res * ℛ (.row (φ (.dn l p))) i = _

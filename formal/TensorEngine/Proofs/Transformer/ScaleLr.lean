@@ -1,6 +1,6 @@
 /- The base lr scale η of `Cfg.scaleLr` in the executed transformer: the forward network of the scaled config is the
-   scaled forward network (`tfF_scaleLr`, `FNet.net_scaleLr`), the limit own-update constants `ownLim` are nonnegative, and a positive summed constant
-   gives `ConvergesPos` under the network's own law. -/
+   scaled forward network (`tfF_scaleLr`, `FNet.net_scaleLr`), the limit own-update constants `ownLim` are
+   nonnegative, and a positive summed constant gives `ConvergesPos` under the network's own law. -/
 import TensorEngine.Proofs.Transformer.Limit
 
 open MeasureTheory Finset

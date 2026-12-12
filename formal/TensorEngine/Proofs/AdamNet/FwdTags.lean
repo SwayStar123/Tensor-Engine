@@ -95,20 +95,21 @@ lemma ins_bwd_eq {b : F.GTag} {k : Mat} {e : RE F.GTag Vec} (h : F.net.ins b = .
     exact ⟨a, e₀, rfl, ha, rfl⟩
   · cases h
 
-/-- Forward tags come before every other tag. -/
-lemma idx_fw_lt (a : Tag) {b : F.GTag} (hb : ∀ a', b ≠ F.fw a') : F.net.N.idx (F.fw a) < F.net.N.idx b := by
-  refine F.net.N.mono _ _ ?_
+omit [DecidableEq Tag] [DecidableEq Vec] [DecidableEq Mat] in
+/-- Forward ranks are below every non-forward rank. -/
+lemma rk_lt_grk {b : F.GTag} (hb : ∀ a', b ≠ F.fw a') (a : Tag) : F.N.rk a < F.grk b := by
   have : F.N.rk a < F.R := Nat.lt_succ_of_le (le_sup (f := F.N.rk) (mem_univ a))
   rcases b with (a' | a' | a') | ⟨a', j⟩
   · exact absurd rfl (hb a')
-  all_goals simp only [net, AttnNet.Numbering.ofKey, grk, fw]; omega
+  all_goals simp only [grk]; omega
+
+/-- Forward tags come before every other tag. -/
+lemma idx_fw_lt (a : Tag) {b : F.GTag} (hb : ∀ a', b ≠ F.fw a') : F.net.N.idx (F.fw a) < F.net.N.idx b :=
+  F.net.N.mono _ _ (rk_lt_grk hb a)
 
 /-- Forward tags rank below every other tag. -/
-lemma rk_fw_lt (a : Tag) {b : F.GTag} (hb : ∀ a', b ≠ F.fw a') : F.net.N.rk (F.fw a) < F.net.N.rk b := by
-  have : F.N.rk a < F.R := Nat.lt_succ_of_le (le_sup (f := F.N.rk) (mem_univ a))
-  rcases b with (a' | a' | a') | ⟨a', j⟩
-  · exact absurd rfl (hb a')
-  all_goals simp only [net, AttnNet.Numbering.ofKey, grk, fw]; omega
+lemma rk_fw_lt (a : Tag) {b : F.GTag} (hb : ∀ a', b ≠ F.fw a') : F.net.N.rk (F.fw a) < F.net.N.rk b :=
+  rk_lt_grk hb a
 
 /-- The rows of the generated network by kind. -/
 lemma ins_row_eq {b : F.GTag} {e : RE F.GTag Vec} (h : F.net.ins b = .row e) :

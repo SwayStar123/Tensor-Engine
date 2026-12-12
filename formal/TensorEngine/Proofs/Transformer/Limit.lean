@@ -34,7 +34,8 @@ def useTag : Mat c.L c.H → Fin c.S → FTag c.L c.H c.S c.O
   | .up l, p => .hid l p
   | .down l, p => .dn l p
 
-lemma ins_useTag (m : Mat c.L c.H) (p : Fin c.S) : (tfF c).net.ins ((tfF c).fw (useTag m p)) = .fwd m (matInRE m p) := by
+lemma ins_useTag (m : Mat c.L c.H) (p : Fin c.S) : (tfF c).net.ins ((tfF c).fw (useTag m p)) = .fwd m (matInRE m p) :=
+  by
   cases m <;> rfl
 
 variable (c)
@@ -45,7 +46,8 @@ def momLim (T t : ℕ) (a : FTag c.L c.H c.S c.O) : ℝ :=
 
 /-- The IR's limit of a field average: the expectation of f over the limit rows. -/
 def fldLim (T : ℕ) {D : ℕ} (sel : Fin D → Fld c.L c.H c.S c.O × ℕ) (f : (Fin D → ℝ) → ℝ) : ℝ :=
-  ∫ ξ, f (fun d => (tfF c).net.reR ((tfF c).net.uStar T ((tfF c).net.Ostar T) ξ) ((tfF c).net.zStar T ((tfF c).net.Ostar T) ξ)
+  ∫ ξ, f (fun d => (tfF c).net.reR ((tfF c).net.uStar T ((tfF c).net.Ostar T) ξ) ((tfF c).net.zStar T ((tfF
+    c).net.Ostar T) ξ)
     (sel d).2 (fldRE (sel d).1)) ∂(stdPi ((tfF c).net.K T))
 
 /-- The IR's limit of ms of group g's own update at step t + 1, position p, on the network N: `ownStar` for a matrix,
@@ -79,7 +81,8 @@ include hc
 lemma obs_mom (a : FTag c.L c.H c.S c.O) {Y : RV ((tfF c).net.nMat T)} (hY : ∀ n Ws, Y n Ws = exMom c T Ws t a) :
     (∀ n, Measurable (Y n)) ∧ (t ≤ T → ToConst Y (momLim c T t a)) := by
   rw [show Y = fun _ Ws => exMom c T Ws t a from funext fun n => funext (hY n)]
-  exact ⟨fun _ => Net.measurable_exMom (FNet.net_reg (tfF_reg hc)) T t ((tfF c).fw a), fun ht => Net.mom_limit (FNet.net_reg (tfF_reg hc)) (FNet.net_wf tfF_wf) ht ((tfF c).fw a)⟩
+  exact ⟨fun _ => Net.measurable_exMom (FNet.net_reg (tfF_reg hc)) T t ((tfF c).fw a), fun ht => Net.mom_limit
+    (FNet.net_reg (tfF_reg hc)) (FNet.net_wf tfF_wf) ht ((tfF c).fw a)⟩
 
 lemma obs_f (p : Fin c.S) (o : Fin c.O) :
     (∀ n, Measurable fun Ws : Idx ((tfF c).net.nMat T) n → ℝ => (runW c T Ws t).f p o) ∧
@@ -124,7 +127,8 @@ lemma fld_program {D : ℕ} (sel : Fin D → Fld c.L c.H c.S c.O × ℕ) (hsel :
       (fun n Ws => (∑ i, f fun d => (runW c T Ws (sel d).2).fld (sel d).1 i) / n) (fldLim c T sel f) :=
   toConst_congr (fun n _ Ws => congrArg (· / (n : ℝ)) (sum_congr rfl fun i _ => congrArg f (funext fun d =>
     (transformer_adam_executed c (sel d).2 Ws).1 _ i)))
-    (Net.avg_limit (net := (tfF c).net) (FNet.net_reg (tfF_reg hc)) (FNet.net_wf tfF_wf) (sel := fun d => (fldRE (sel d).1, (sel d).2))
+    (Net.avg_limit (net := (tfF c).net) (FNet.net_reg (tfF_reg hc)) (FNet.net_wf tfF_wf) (sel := fun d => (fldRE (sel
+      d).1, (sel d).2))
       (fun d => ⟨fldRE_reg _, hsel d⟩) hf)
 
 lemma measurable_fld {D : ℕ} (sel : Fin D → Fld c.L c.H c.S c.O × ℕ) {f : (Fin D → ℝ) → ℝ} (hf : Continuous f)
@@ -205,7 +209,8 @@ lemma own_gainF_eq (p : Fin c.S) :
 lemma own_readout_eq (p : Fin c.S) (o : Fin c.O) :
     (runW c T Ws t).own (runW c T Ws (t + 1)) .readout p o =
       (∑ i, ∑ _d : Fin 1, (((tfF c).net.exRun T Ws (t + 1)).w (.rd o) i - ((tfF c).net.exRun T Ws t).w (.rd o) i) *
-        (tfF c).net.reW ((tfF c).net.exRun T Ws (t + 1)).W ((tfF c).net.exRun T Ws (t + 1)).w (.row (φ (.z p))) i) / n := by
+        (tfF c).net.reW ((tfF c).net.exRun T Ws (t + 1)).W ((tfF c).net.exRun T Ws (t + 1)).w (.row (φ (.z p))) i) / n
+          := by
   rw [(transformer_own_executed c t Ws).2.2.2.2.2 p o, mul_one_div]
   refine congrArg (· / (n : ℝ)) (sum_congr rfl fun i _ => ?_)
   rw [Fin.sum_univ_one]
@@ -228,7 +233,8 @@ theorem own_program (ht : t + 1 ≤ T) (g : Group c.L c.H) (p : Fin c.S) :
     exact toConst_congr (fun _ _ Ws => own_embed_eq Ws t p) (Net.vown_limit hreg (FNet.net_wf tfF_wf) ht
       (fun d : Fin c.d => Vec.emb d) (rs := fun d => RE.cst (c.x p d)) fun _ => trivial)
   | mat m =>
-    exact toConst_congr (fun _ _ Ws => own_mat_eq Ws t m p) (Net.own_limit hreg (FNet.net_wf tfF_wf) ht (ins_useTag m p))
+    exact toConst_congr (fun _ _ Ws => own_mat_eq Ws t m p) (Net.own_limit hreg (FNet.net_wf tfF_wf) ht (ins_useTag m
+      p))
   | gainA l =>
     exact toConst_congr (fun _ _ Ws => own_gainA_eq Ws t l p) (Net.vown_limit hreg (FNet.net_wf tfF_wf) ht
       (fun _ : Fin 1 => Vec.gA l) (rs := fun _ => nrm c.εN (φ (.msx l.castSucc p)) (.row (φ (.x l.castSucc p))))
@@ -270,7 +276,8 @@ theorem measurable_own (g : Group c.L c.H) (p : Fin c.S) (n : ℕ) :
       fun Ws => own_mat_eq Ws t m p
   | gainA l =>
     exact measurable_meanSq (fun i => Net.measurable_exVown hreg T t (fun _ : Fin 1 => Vec.gA l)
-      (rs := fun _ => nrm c.εN (φ (.msx l.castSucc p)) (.row (φ (.x l.castSucc p)))) (fun _ => ⟨pl_sN hc.εN, trivial⟩) i)
+      (rs := fun _ => nrm c.εN (φ (.msx l.castSucc p)) (.row (φ (.x l.castSucc p)))) (fun _ => ⟨pl_sN hc.εN, trivial⟩)
+        i)
       fun Ws => own_gainA_eq Ws t l p
   | gainM l =>
     exact measurable_meanSq (fun i => Net.measurable_exVown hreg T t (fun _ : Fin 1 => Vec.gM l)

@@ -70,7 +70,8 @@ lemma reads_free {a : FTag c.L c.H c.S c.O} (ha : a.Free) (b : FTag c.L c.H c.S 
   cases a <;> try exact ha.elim
   all_goals
     cases b
-    case x l p => cases l using Fin.cases <;> refine ⟨fun e h => ?_, fun e e' h => ?_⟩ <;> simp [tfZ_ins_eq, tfFins] at h <;>
+    case x l p => cases l using Fin.cases <;> refine ⟨fun e h => ?_, fun e e' h => ?_⟩ <;> simp [tfZ_ins_eq, tfFins] at
+      h <;>
       (try obtain ⟨rfl, rfl⟩ := h) <;> ins_tac
     all_goals refine ⟨fun e h => ?_, fun e e' h => ?_⟩ <;> simp [tfZ_ins_eq, tfFins] at h <;>
       (try obtain ⟨rfl, rfl⟩ := h) <;> ins_tac
@@ -173,7 +174,8 @@ lemma row0_ad_z (p : Fin c.S) (ξ : Fin ((tfZ c).net.K T) → ℝ) :
     row0 c T (.row (.inl (.ad (.z p)))) ξ = ∑ o, ms0 c T (.inl (.ad (.f p o))) * xiV c T (.rd o) ξ := by
   rw [row0, FNet.reR_ad tfZ_wf (ne_mom (a := .z p) (Or.inl trivial)), FTag.sum_univ_succ]
   adj_simp
-  exact sum_congr rfl fun o _ => by rw [Net.momR_zStar (FNet.ins_ad_mom (F := tfZ c) (a := .f p o) rfl), vpar0_free T rfl]
+  exact sum_congr rfl fun o _ => by rw [Net.momR_zStar (FNet.ins_ad_mom (F := tfZ c) (a := .f p o) rfl), vpar0_free T
+    rfl]
 
 /-- **The limit adjoint of an output is the loss partial**: ms(ad f_po) = ℓ_p'(f_p)_o. -/
 lemma ms0_ad_f (p : Fin c.S) (o : Fin c.O) :

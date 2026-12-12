@@ -4,8 +4,8 @@
    (`AdamNet.Net.exists_ownVec_sq_pos`).
 
    Route (`AdamNet.gram_pos_of_corr`): the left factors (the generated adjoints `ad a`) correlate with a readout row's
-   init, E[L_p ξ_(R_o)] = b_p ≠ 0 (`integral_rd_mul_dx`), so the Gram is at least E[(Σ_p b_p R_p)²]; this is positive since
-   Σ_p b_p R_p moves with the coordinate of its last use: W_O: Σ_p b_p A_p = Σ_r d_r V_r with d = Pᵀ b ≠ 0 (causal
+   init, E[L_p ξ_(R_o)] = b_p ≠ 0 (`integral_rd_mul_dx`), so the Gram is at least E[(Σ_p b_p R_p)²]; this is positive
+   since Σ_p b_p R_p moves with the coordinate of its last use: W_O: Σ_p b_p A_p = Σ_r d_r V_r with d = Pᵀ b ≠ 0 (causal
    softmax, lower triangular with a positive diagonal) and the W_V pivots nonzero (`pivot_v`); W_down:
    Σ_p b_p act(h_p) with the W_up pivots nonzero (`pivot_up`) and act nonconstant; the vector parameters through
    Gram(x_L) ⪰ I and the orthonormal tokens. -/
@@ -336,7 +336,8 @@ theorem gramPos_gF (hdl : ∃ p, c.dl p (fun j => ms0 c T (φ (.f p j))) o ≠ 0
   simp_rw [integral_dz_mul_rd T hc o]
   obtain ⟨p, hp⟩ := hdl
   have := pos_of_gram T (fun w => gram_x T hc htok (Fin.last c.L) w)
-    (fun p => sN_pos hc.εN (ms0 c T (φ (.msx (Fin.last c.L) p)))) p (w := fun p => c.dl p (fun j => ms0 c T (φ (.f p j))) o) hp
+    (fun p => sN_pos hc.εN (ms0 c T (φ (.msx (Fin.last c.L) p)))) p (w := fun p => c.dl p (fun j => ms0 c T (φ (.f p
+      j))) o) hp
   refine this.trans_eq (integral_congr_ae (Filter.Eventually.of_forall fun ξ => ?_))
   simp only [row0, Net.reR_scl, Net.momR_zStar (FNet.ins_fw_mom (F := tfZ c) (a := .msx (Fin.last c.L) _) rfl)]
 
@@ -359,7 +360,8 @@ theorem gramPos_rd_vec (hdl : ∃ p, c.dl p (fun j => ms0 c T (φ (.f p j))) o �
     simp [row0, Net.reR_cst]
   simp_rw [hrow]
   have := pos_of_gram T (fun w => gram_x T hc htok (Fin.last c.L) w)
-    (fun p => sN_pos hc.εN (ms0 c T (φ (.msx (Fin.last c.L) p)))) p (w := fun p => c.dl p (fun j => ms0 c T (φ (.f p j))) o) hp
+    (fun p => sN_pos hc.εN (ms0 c T (φ (.msx (Fin.last c.L) p)))) p (w := fun p => c.dl p (fun j => ms0 c T (φ (.f p
+      j))) o) hp
   refine this.trans_eq (integral_congr_ae (Filter.Eventually.of_forall fun ξ => ?_))
   exact congrArg (· ^ 2) (sum_congr rfl fun q _ => by ring)
 

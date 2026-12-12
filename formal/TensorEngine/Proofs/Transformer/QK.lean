@@ -50,8 +50,10 @@ variable {c}
 
 lemma imp_not_imp (P Q R : Prop) : ((¬P → Q) → R) ↔ (P → R) ∧ (Q → R) := by tauto
 
-local macro "cots_tac " "[" ts:Lean.Parser.Tactic.simpLemma,* "]" : tactic => `(tactic| simp [FNet.cots, tfF_ins_eq, tfFins, fgnorm, fnrm, fsmul, FE.Tame, FE.toRE,
-  FE.Avoids, FE.NoScl, RE.HasPar, Refines, Fin.forall_fin_succ, GPar.one, Function.comp_def, RE.map, FNet.fw, imp_not_imp, forall_and, forall_eq, forall_eq', $ts,*])
+local macro "cots_tac " "[" ts:Lean.Parser.Tactic.simpLemma,* "]" : tactic => `(tactic| simp [FNet.cots, tfF_ins_eq,
+  tfFins, fgnorm, fnrm, fsmul, FE.Tame, FE.toRE,
+  FE.Avoids, FE.NoScl, RE.HasPar, Refines, Fin.forall_fin_succ, GPar.one, Function.comp_def, RE.map, FNet.fw,
+    imp_not_imp, forall_and, forall_eq, forall_eq', $ts,*])
 
 theorem tame_R : (tfF c).Tame (rhoR c) (rhoRv c) := fun c' => by
   cases c'
@@ -219,7 +221,8 @@ theorem parityQ (hc : Reg c) {T : ℕ} (hT : 1 ≤ T) (p₀ r₀ : Fin c.S) :
         by_contra h
         push Not at h
         have := Net.slot_lt_slot_rk (net := (tfF c).net) (a := a) (b := (tfF c).fw (.s l₀ h₀ p₀ r₀))
-          (show (tfF c).net.N.rk ((tfF c).fw (.s l₀ h₀ p₀ r₀)) < (tfF c).net.N.rk a from (tfF c).rk_lt_grk h (.s l₀ h₀ p₀ r₀)) 1
+          (show (tfF c).net.N.rk ((tfF c).fw (.s l₀ h₀ p₀ r₀)) < (tfF c).net.N.rk a from (tfF c).rk_lt_grk h (.s l₀ h₀
+            p₀ r₀)) 1
         unfold JQ at ha
         omega
       have hrk : FTag.rk a ≤ 12 * l₀ + 4 := by
@@ -232,7 +235,7 @@ theorem parityQ (hc : Reg c) {T : ℕ} (hT : 1 ≤ T) (p₀ r₀ : Fin c.S) :
       cases a
       case x l p => cases l using Fin.cases <;> fwq_tac
       all_goals first
-        | (simp only [FTag.rk, FTag.toTag, Tag.rk] at hrk; omega)
+        | (simp only [FTag.rk] at hrk; omega)
         | fwq_tac
   · have hv : ∀ t, t ≤ 1 → (tfF c).net.VecPar (fun _ => false) (rhoQ c l₀ h₀) (fun _ _ => 1) t v := fun t ht => by
       refine ⟨?_, ?_⟩
@@ -287,8 +290,10 @@ theorem transformer_adam_qk_step1 (hc : Reg c) {T : ℕ} (hT : 1 ≤ T) (l : Fin
   have hsc : ∀ p q, ToConst (M := (tfF c).net.nMat T) (fun _ Ws => (tfF c).net.momW ((tfF c).net.exRun T Ws 1).W
       ((tfF c).net.exRun T Ws 1).w ((tfF c).fw (.s l h p q))) 0 := fun p q =>
     Net.mom_limit_odd (tfF_netReg hc) tfF_netWf (parityQ hc hT p q) (Nat.lt_succ_self _) (by simp [rhoQ])
-  refine ⟨hown (.q l h) (fun p => .q l h p) (fun _ => rfl) (fun p => FNet.ins_fw_fwd (a := FTag.q l h p) (e := .row (.a l p)) rfl) (ownQ0_q l h),
-    hown (.k l h) (fun p => .k l h p) (fun _ => rfl) (fun p => FNet.ins_fw_fwd (a := FTag.k l h p) (e := .row (.a l p)) rfl) (ownQ0_k l h), fun p q => ⟨hsc p q, ?_⟩⟩
+  refine ⟨hown (.q l h) (fun p => .q l h p) (fun _ => rfl) (fun p => FNet.ins_fw_fwd (a := FTag.q l h p) (e := .row (.a
+    l p)) rfl) (ownQ0_q l h),
+    hown (.k l h) (fun p => .k l h p) (fun _ => rfl) (fun p => FNet.ins_fw_fwd (a := FTag.k l h p) (e := .row (.a l p))
+      rfl) (ownQ0_k l h), fun p q => ⟨hsc p q, ?_⟩⟩
   have h1 := GenX.cvp_comp_vec (fun r => hsc p r) (c := fun s => Ops.causalSoftmaxRow p s q)
     (AttnNet.softmaxRow_continuous p q).continuousAt
   rw [causalSoftmaxRow_const] at h1

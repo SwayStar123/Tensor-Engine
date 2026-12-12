@@ -1,8 +1,9 @@
-/- The executed transformer of `Net.lean` is the AdamNet network `tfNet c` run by `Net.run`: from the program's arrays
-   (`readOff`) its weights after t steps are the IR's state (`agree_runW`). Training is the IR run (`netState`). At the
-   run's weights every forward field of the executed network, its outputs, scores, attention weights and stream ms are
-   the IR's row expressions and moments (proved, `ExecFwd`); the backward fields are by definition the IR's backward
-   rows (`transformer_adam_executed`); the own updates are the IR's parameter changes (`transformer_own_executed`). -/
+/- The executed transformer of `Net.lean` is the generated AdamNet network `(tfF c).net` run by `Net.run`: from the
+   program's arrays (`readOff`) its weights after t steps are the IR's state (`agree_runW`). Training is the IR run
+   (`netState`). At the run's weights every forward field of the executed network, its outputs, scores, attention
+   weights and stream ms are the IR's row expressions and moments (proved, `ExecFwd`); the backward fields (`Fld.adj`)
+   are the generated adjoint rows (`transformer_adam_executed`); the own updates are the IR's parameter changes
+   (`transformer_own_executed`). -/
 import TensorEngine.Proofs.AdamNet.Exec
 import TensorEngine.Proofs.Transformer.ExecFwd
 
@@ -188,10 +189,12 @@ theorem transformer_own_executed (c : Cfg) {T : ℕ} (t : ℕ) {n : ℕ} (Ws : I
       (S'.w (.gA l) i - S.w (.gA l) i) *
         exRow c T Ws (t + 1) (nrm c.εN ((tfF c).fw (.msx l.castSucc p)) (.row ((tfF c).fw (.x l.castSucc p)))) i) ∧
     (∀ l p (i : Fin n), (runW c T Ws t).own (runW c T Ws (t + 1)) (.gainM l) p i =
-      (S'.w (.gM l) i - S.w (.gM l) i) * exRow c T Ws (t + 1) (nrm c.εN ((tfF c).fw (.msy l p)) (.row ((tfF c).fw (.y l p)))) i) ∧
+      (S'.w (.gM l) i - S.w (.gM l) i) * exRow c T Ws (t + 1) (nrm c.εN ((tfF c).fw (.msy l p)) (.row ((tfF c).fw (.y l
+        p)))) i) ∧
     (∀ p (i : Fin n), (runW c T Ws t).own (runW c T Ws (t + 1)) .gainF p i =
       (S'.w .gF i - S.w .gF i) *
-        exRow c T Ws (t + 1) (nrm c.εN ((tfF c).fw (.msx (Fin.last c.L) p)) (.row ((tfF c).fw (.x (Fin.last c.L) p)))) i) ∧
+        exRow c T Ws (t + 1) (nrm c.εN ((tfF c).fw (.msx (Fin.last c.L) p)) (.row ((tfF c).fw (.x (Fin.last c.L) p))))
+          i) ∧
     ∀ p (o : Fin c.O), (runW c T Ws t).own (runW c T Ws (t + 1)) .readout p o =
       (∑ i, (S'.w (.rd o) i - S.w (.rd o) i) * exRow c T Ws (t + 1) (.row ((tfF c).fw (.z p))) i) * (1 / (n : ℝ)) :=
   own_ir (agree_runW c T t Ws) (agree_runW c T (t + 1) Ws) (fwd (agree_runW c T (t + 1) Ws))

@@ -48,14 +48,14 @@ lemma row0_x0 (p : Fin c.S) (ξ : Fin ((tfZ c).net.K T) → ℝ) :
 
 lemma row0_xs (l : Fin c.L) (p : Fin c.S) (ξ : Fin ((tfZ c).net.K T) → ℝ) :
     row0 c T (.row (φ (.x l.succ p))) ξ = row0 c T (.row (φ (.y l p))) ξ + c.res * us0 T (φ (.dn l p)) ξ := by
-  rw [row0, Net.reR_row_row _ _ _ tfZ_netWf (FNet.ins_fw_row rfl), toRE_sum_vec2]
+  rw [row0, Net.reR_row_row _ _ _ tfZ_netWf (FNet.ins_fw_row rfl), FE.toRE_sum_vec2]
   simp only [FE.toRE, fsmul, Net.reR_sum, Fin.sum_univ_two, Matrix.cons_val_zero, Matrix.cons_val_one, Net.reR_lip]
   rw [← row0, ← row0, row0_use T (b := φ (.dn l p)) (Or.inl (FNet.ins_fw_fwd rfl))]
 
 lemma row0_y (l : Fin c.L) (p : Fin c.S) (ξ : Fin ((tfZ c).net.K T) → ℝ) :
     row0 c T (.row (φ (.y l p))) ξ = row0 c T (.row (φ (.x l.castSucc p))) ξ +
       c.res * ∑ h, us0 T (φ (.o l h p)) ξ := by
-  rw [row0, Net.reR_row_row _ _ _ tfZ_netWf (FNet.ins_fw_row rfl), toRE_sum_vec2]
+  rw [row0, Net.reR_row_row _ _ _ tfZ_netWf (FNet.ins_fw_row rfl), FE.toRE_sum_vec2]
   simp only [FE.toRE, fsmul, Net.reR_sum, Fin.sum_univ_two, Matrix.cons_val_zero, Matrix.cons_val_one, Net.reR_lip]
   rw [← row0]
   congr 2
@@ -199,7 +199,7 @@ lemma gram_y_ge (l : Fin c.L) (w : Fin c.S → ℝ) :
     refine integral_mul_fwd0 T hc (b := φ (.o l ph.2 ph.1)) (k := .o l ph.2) (e := _) (FNet.ins_fw_fwd rfl) w _
       fun i a e' h' => ?_
     obtain ⟨p', rfl⟩ := fwd_o h'
-    simp [FTag.rk, FTag.toTag, Tag.rk]
+    simp [FTag.rk]
   exact integral_sq_le_add hX hD h0 _
 
 /-- The MLP branch only adds: E[(Σ w y_l)²] ≤ E[(Σ w x_(l+1))²]. -/
@@ -222,7 +222,7 @@ lemma gram_xs_ge (l : Fin c.L) (w : Fin c.S → ℝ) :
     refine integral_mul_fwd0 T hc (b := φ (.dn l p)) (k := .down l) (e := _) (FNet.ins_fw_fwd rfl) w _
       fun i a e' h' => ?_
     obtain ⟨p', rfl⟩ := fwd_down h'
-    simp [FTag.rk, FTag.toTag, Tag.rk]
+    simp [FTag.rk]
   exact integral_sq_le_add hX hD h0 _
 
 /-- **Gram(x_l) ⪰ I**: E[(Σ_p w_p x_lp)²] ≥ Σ_p w_p² at every layer. -/
@@ -273,7 +273,8 @@ theorem pivot_v (htok : ∀ p q, ∑ a, c.x p a * c.x q a = if p = q then 1 else
   have hreg := tfZ_netReg hc
   refine Net.pivot_use0_ne hreg (Net.outerPL_star T hreg) tfZ_netWf (k := .v l h) (F := fun r => φ (.v l h r))
     (G := fun r => .row (φ (.a l r)))
-    (fun r => FNet.ins_fw_fwd (F := tfZ c) (a := .v l h r) (e := .row (.a l r)) rfl) (fun b e hb => ?_) (fun i w hw => ?_) r
+    (fun r => FNet.ins_fw_fwd (F := tfZ c) (a := .v l h r) (e := .row (.a l r)) rfl) (fun b e hb => ?_) (fun i w hw =>
+      ?_) r
   · obtain ⟨a, e₀, rfl, h⟩ := fwd_fw hb
     obtain ⟨p, rfl⟩ := fwd_v h
     exact ⟨p, rfl⟩
@@ -288,7 +289,8 @@ theorem pivot_up (htok : ∀ p q, ∑ a, c.x p a * c.x q a = if p = q then 1 els
   have hreg := tfZ_netReg hc
   refine Net.pivot_use0_ne hreg (Net.outerPL_star T hreg) tfZ_netWf (k := .up l) (F := fun r => φ (.hid l r))
     (G := fun r => .row (φ (.b l r)))
-    (fun r => FNet.ins_fw_fwd (F := tfZ c) (a := .hid l r) (e := .row (.b l r)) rfl) (fun b e hb => ?_) (fun i w hw => ?_) r
+    (fun r => FNet.ins_fw_fwd (F := tfZ c) (a := .hid l r) (e := .row (.b l r)) rfl) (fun b e hb => ?_) (fun i w hw =>
+      ?_) r
   · obtain ⟨a, e₀, rfl, h⟩ := fwd_fw hb
     obtain ⟨p, rfl⟩ := fwd_up h
     exact ⟨p, rfl⟩

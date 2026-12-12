@@ -19,10 +19,10 @@ lemma RE.hasPar_map {ρ : G → SignType} {ρv : Vec → SignType} (g : Tag → 
   | .row _, _ | .vpar _, _ | .cst _, _ => Iff.rfl
   | .sum es, s => forall_congr' fun i => hasPar_map g (es i) s
   | .scl _ _ e, s => or_congr (hasPar_map g e s) Iff.rfl
-  | .lip _ e, s => exists_congr fun q => and_congr (hasPar_map g e q) Iff.rfl
-  | .bmul _ e e', s => exists_congr fun q => exists_congr fun q' => exists_congr fun r =>
+  | .lip _ e, _ => exists_congr fun q => and_congr (hasPar_map g e q) Iff.rfl
+  | .bmul _ e e', _ => exists_congr fun q => exists_congr fun q' => exists_congr fun _ =>
       and_congr (hasPar_map g e q) (and_congr (hasPar_map g e' q') Iff.rfl)
-  | .vmul _ e, s => exists_congr fun q => and_congr (hasPar_map g e q) Iff.rfl
+  | .vmul _ e, _ => exists_congr fun q => and_congr (hasPar_map g e q) Iff.rfl
 
 lemma RE.HasPar.scl {ρ : G → SignType} {ρv : Vec → SignType} {k : ℕ} {σ : (Fin k → ℝ) → ℝ} {ms : Fin k → G}
     {e : RE G Vec} {s : SignType} (h : e.HasPar ρ ρv s) : (RE.scl σ ms e).HasPar ρ ρv s := Or.inl h
@@ -31,13 +31,14 @@ namespace FE
 
 variable [DecidableEq Tag] [DecidableEq Vec] {ρ : G → SignType} {ρv : Vec → SignType} {f : Tag → G}
 
+omit [DecidableEq Tag] [DecidableEq Vec] in
 /-- The row expression through f has class s iff the one through the identity does under ρ ∘ f. -/
 lemma toRE_hasPar : ∀ (e : FE Tag Vec) (s : SignType), (e.toRE f).HasPar ρ ρv s ↔ (e.toRE id).HasPar (ρ ∘ f) ρv s
   | .row _, _ | .vpar _, _ | .cst _, _ => Iff.rfl
   | .sum es, s => forall_congr' fun i => toRE_hasPar (es i) s
   | .scl _ _ _ e, s => or_congr (toRE_hasPar e s) Iff.rfl
-  | .lip _ _ e, s => exists_congr fun q => and_congr (toRE_hasPar e q) Iff.rfl
-  | .vmul _ e, s => exists_congr fun q => and_congr (toRE_hasPar e q) Iff.rfl
+  | .lip _ _ e, _ => exists_congr fun q => and_congr (toRE_hasPar e q) Iff.rfl
+  | .vmul _ e, _ => exists_congr fun q => and_congr (toRE_hasPar e q) Iff.rfl
 
 variable (ρf : Tag → SignType) (ρv : Vec → SignType)
 
@@ -57,14 +58,17 @@ def Avoids (a : Tag) : FE Tag Vec → Prop
 
 variable {ρv}
 
+omit [DecidableEq Tag] [DecidableEq Vec] in
 lemma hasPar_bmul {g' : ℝ → ℝ} {e : FE Tag Vec} {ē : RE G Vec} {s : SignType}
     (he : (e.toRE id).HasPar (ρ ∘ f) ρv 1) (h : ē.HasPar ρ ρv s) : (RE.bmul g' (e.toRE f) ē).HasPar ρ ρv s :=
   ⟨1, s, 1, (toRE_hasPar e 1).2 he, h, GPar.one _, Or.inr (one_mul s)⟩
 
+omit [DecidableEq Vec] in
 lemma hasPar_vmul {v : Vec} {ē : RE G Vec} {s : SignType} (hv : ρv v = 1) (h : ē.HasPar ρ ρv s) :
     (RE.vmul v ē).HasPar ρ ρv s :=
   ⟨s, h, Or.inr (hv ▸ one_mul s)⟩
 
+omit [DecidableEq Vec] in
 /-- The push of a cotangent of class s through a tame expression to the row a has class s (or is zero). -/
 lemma vjpRow_par (a : Tag) :
     ∀ (e : FE Tag Vec) (ē : RE G Vec) {s : SignType}, e.Tame (ρ ∘ f) ρv → (e.Avoids a ∨ ē.HasPar ρ ρv s) →
@@ -80,6 +84,7 @@ lemma vjpRow_par (a : Tag) :
   | .lip _ g' e, ē, s, hT, h => vjpRow_par a e _ hT.2 (h.imp id (hasPar_bmul hT.1))
   | .vmul v e, ē, s, hT, h => vjpRow_par a e _ hT.2.2 (h.imp id (hasPar_vmul hT.1))
 
+omit [DecidableEq Tag] in
 /-- The pairs pushed to the vector parameter v have class s on the left and are even on the right. -/
 lemma vjpVec_par (v : Vec) :
     ∀ (e : FE Tag Vec) (ē : RE G Vec) {s : SignType}, e.Tame (ρ ∘ f) ρv → ē.HasPar ρ ρv s →
@@ -106,6 +111,7 @@ lemma vjpVec_par (v : Vec) :
       · simp at hq
     · exact vjpVec_par v e _ hT.2.2 (hasPar_vmul hT.1 h) q hq
 
+omit [DecidableEq Tag] [DecidableEq Vec] in
 /-- The moment terms pushed from a cotangent of class s have an even left factor and a right factor of class s. -/
 lemma vjpMom_par :
     ∀ (e : FE Tag Vec) (ē : RE G Vec) {s : SignType}, e.Tame (ρ ∘ f) ρv → ē.HasPar ρ ρv s →
@@ -137,6 +143,8 @@ variable {ρ : F.GTag → SignType} {ρv : Vec → SignType}
 def Tame (ρ : F.GTag → SignType) (ρv : Vec → SignType) : Prop :=
   ∀ c, ∀ p ∈ F.cots c, p.1.Tame (ρ ∘ F.fw) ρv
 
+omit [DecidableEq Mat] in
+omit [DecidableEq Vec] in
 /-- **The adjoint row of a tame network has class κ a**, if every cotangent pushed to a has it. -/
 lemma adRow_par (hT : F.Tame ρ ρv) (κ : Tag → SignType)
     (h : ∀ c, ∀ p ∈ F.cots c, ∀ a, ¬ p.1.Avoids a → p.2.HasPar (ρ ∘ Sum.inl) ρv (κ a)) (a : Tag) :
@@ -144,6 +152,8 @@ lemma adRow_par (hT : F.Tame ρ ρv) (κ : Tag → SignType)
   have hp := List.get_mem (F.cots ((Fintype.equivFin Tag).symm c)) i
   exact FE.vjpRow_par a _ _ (hT _ _ hp) ((em _).imp_right fun ha => (RE.hasPar_map _ _ _).2 (h _ _ hp a ha))
 
+omit [DecidableEq Mat] in
+omit [DecidableEq Tag] [DecidableEq Vec] in
 /-- The pair moment j of c has class s' if the cotangents of c with moment maps have a class s refining to it. -/
 lemma pm_par (hT : F.Tame ρ ρv) {c : Tag} {s s' : SignType}
     (h : ∀ p ∈ F.cots c, p.1.NoScl ∨ p.2.HasPar (ρ ∘ Sum.inl) ρv s) (hs : Refines s s') (j : Fin (F.nmt c)) :
@@ -157,21 +167,17 @@ lemma pm_par (hT : F.Tame ρ ρv) {c : Tag} {s s' : SignType}
 
 end Classes
 
-/-- Forward ranks are below every non-forward rank. -/
-lemma rk_lt_grk {b : F.GTag} (hb : ∀ a', b ≠ F.fw a') (a : Tag) : F.N.rk a < F.grk b := by
-  have : F.N.rk a < F.R := Nat.lt_succ_of_le (le_sup (f := F.N.rk) (mem_univ a))
-  rcases b with (a' | a' | a') | ⟨a', j⟩
-  · exact absurd rfl (hb a')
-  all_goals simp only [grk]; omega
-
 section Steps
 
 variable [Fintype Vec] [Fintype Mat] {ρ : ℕ → F.GTag → SignType} {ρv : ℕ → Vec → SignType}
 
+omit [Fintype Vec] [Fintype Mat] in
 @[simp] lemma net_ins : F.net.ins = F.gins := rfl
 
+omit [Fintype Vec] [Fintype Mat] in
 /-- The own factors of matrix k's uses have class s at every step before t if the adjoints of those uses do. -/
-lemma ownPar_l {k : Mat} {t : ℕ} {s : SignType} (h : ∀ r < t, ∀ a e, F.ins a = .fwd k e → Refines (ρ r (.inl (.ad a))) s)
+lemma ownPar_l {k : Mat} {t : ℕ} {s : SignType} (h : ∀ r < t, ∀ a e, F.ins a = .fwd k e → Refines (ρ r (.inl (.ad a)))
+  s)
  : F.net.OwnPar ρ ρv k false t s := fun r hr p => by
   show ((F.gmgrad k).l p).HasPar (ρ r) (ρv r) s
   simp only [gmgrad]
@@ -199,6 +205,7 @@ lemma insPar_ad_mom {T : ℕ} {fm : Mat → Bool} {t : ℕ} {a : Tag} {e e' : FE
   rw [Net.InsPar, ins_ad_mom h]
   exact Or.inl ⟨1, _, Or.inr rfl, hq, Or.inr (one_mul _)⟩
 
+omit [DecidableEq Vec] [DecidableEq Mat] [Fintype Vec] [Fintype Mat] in
 /-- The adjoint of a moment is even when its class is, whatever the terms. -/
 lemma adMom_par_one {ρ : F.GTag → SignType} {ρv : Vec → SignType} (b : Tag) : (F.adMom b).HasPar ρ ρv 1 := by
   intro i
@@ -210,6 +217,7 @@ lemma adMom_par_one {ρ : F.GTag → SignType} {ρv : Vec → SignType} (b : Tag
     · exact RE.HasPar.scl (Or.inr rfl)
     · exact Or.inl rfl
 
+omit [DecidableEq Vec] [DecidableEq Mat] [Fintype Vec] [Fintype Mat] in
 /-- The adjoint of a moment that is no loss argument has every class if the pair moments of its terms are not even. -/
 lemma adMom_par {ρ : F.GTag → SignType} {ρv : Vec → SignType} {b : Tag} (s : SignType) (hl : ∀ i, F.loss i ≠ b)
     (hp : ∀ c j, (F.term c j).b = b → ρ (.inr ⟨c, j⟩) ≠ 1) : (F.adMom b).HasPar ρ ρv s := by
@@ -240,7 +248,8 @@ lemma insPar_tu {T : ℕ} {fm : Mat → Bool}
     exact ⟨_, Or.inr rfl, h k e h', Or.inl fun r hr => absurd hr (Nat.not_lt_zero r)⟩
   all_goals simp [Net.InsPar, net, gins, h', RE.HasPar]
 
-/-- The gradient factors of vector parameter v at steps before t have the class of v at t, given the tame cotangents'. -/
+omit [Fintype Vec] [Fintype Mat] in
+/-- The gradient factors of vector parameter v at steps before t have the class of v at t, given tame cotangents. -/
 lemma vecPar_grad {t : ℕ} (v : Vec)
     (hT : ∀ r < t, F.Tame (ρ r) (ρv r))
     (h : ∀ r < t, ∀ c, ∀ p ∈ F.cots c, p.1.NoVpar v ∨ p.2.HasPar (ρ r ∘ Sum.inl) (ρv r) (ρv t v)) :

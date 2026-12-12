@@ -73,7 +73,8 @@ lemma eventually_embed_pos (hw : Witness c) {T t : ℕ} (ht : t + 1 ≤ T) :
   have hP := (GramPos.iff_pairs (fun f _ => sum_gv_emb f a)).1 hgp
   have hLp : L2Vec (stdPi ((tfZ c).net.K T)) fun ξ (q : Fin c.S) =>
       row0 c T (.bmul (fun _ => c.x q a) (.vpar (.emb a)) (.row (.inl (.ad (.x 0 q)))) : GRE c) ξ :=
-    Net.l2Vec_rows (T := T) hr0 hO 0 (f := fun q => (.bmul (fun _ => c.x q a) (.vpar (.emb a)) (.row (.inl (.ad (.x 0 q)))) : GRE c))
+    Net.l2Vec_rows (T := T) hr0 hO 0 (f := fun q => (.bmul (fun _ => c.x q a) (.vpar (.emb a)) (.row (.inl (.ad (.x 0
+      q)))) : GRE c))
       fun q => ⟨⟨|c.x q a|, fun _ => le_rfl⟩, ⟨0, le_rfl, fun x y => by simp⟩, trivial, trivial⟩
   have hL : L2Vec (stdPi ((tfZ c).net.K T)) fun ξ (q : Fin c.S) => row0 c T (.row (.inl (.ad (.x 0 q)))) ξ :=
     Net.l2Vec_rows (T := T) hr0 hO 0 (fun _ => trivial)
@@ -158,7 +159,8 @@ abbrev nrmRE (c : Cfg) (ms x : FTag c.L c.H c.S c.O) : GRE c :=
     limit own update for all small η > 0 (`exists_sq_pos_diag`, `AdamNet/VecPos.lean`). -/
 lemma exists_eventually_gain_pos (hw : Witness c) {T t : ℕ} (ht : t + 1 ≤ T) (v : Vec c.L c.d c.O)
     {Lr Rr : Fin c.S → GRE c}
-    (hs : ∀ f : GRE c → GRE c → ℝ, ∑ i, f (((tfZ c).net.vgrad v).l i) (((tfZ c).net.vgrad v).r i) = ∑ p, f (Lr p) (Rr p))
+    (hs : ∀ f : GRE c → GRE c → ℝ, ∑ i, f (((tfZ c).net.vgrad v).l i) (((tfZ c).net.vgrad v).r i) = ∑ p, f (Lr p) (Rr
+      p))
     (hLr : ∀ p, (Lr p).Reg (tfZ c).net.Bdd) (hRr : ∀ p, (Rr p).Reg (tfZ c).net.Bdd)
     (hG : ¬ ∀ᵐ ξ ∂(stdPi ((tfZ c).net.K T)), ∑ q, row0 c T (Lr q) ξ * row0 c T (Rr q) ξ = 0) :
     ∃ p, ∀ᶠ η in 𝓝[>] (0 : ℝ), 0 < ((tfF c).net.scaleLr η).vownStar T (fun _ : Fin 1 => v) (fun _ => Rr p) t := by
@@ -217,7 +219,8 @@ lemma gF_not_ae_zero (T : ℕ) (hw : Witness c) :
 
 lemma eventually_gainF_pos (hw : Witness c) {T t : ℕ} (ht : t + 1 ≤ T) :
     ∀ᶠ η in 𝓝[>] (0 : ℝ), 0 < ∑ q, ownLimOf c ((tfF c).net.scaleLr η) T t .gainF q := by
-  obtain ⟨p, hp⟩ := exists_eventually_gain_pos hw ht .gF (Lr := fun q => .row (.inl (.ad (.z q)))) (Rr := fun q => nrmRE c (.msx (Fin.last c.L) q) (.x (Fin.last c.L) q))
+  obtain ⟨p, hp⟩ := exists_eventually_gain_pos hw ht .gF (Lr := fun q => .row (.inl (.ad (.z q)))) (Rr := fun q =>
+    nrmRE c (.msx (Fin.last c.L) q) (.x (Fin.last c.L) q))
     sum_gv_gF (fun _ => trivial)
     (fun _ => ⟨pl_sN hw.reg.εN, trivial⟩) (gF_not_ae_zero T hw)
   filter_upwards [hp] with η hη
@@ -225,7 +228,8 @@ lemma eventually_gainF_pos (hw : Witness c) {T t : ℕ} (ht : t + 1 ≤ T) :
 
 lemma eventually_gainA_pos (hw : Witness c) (hH : 0 < c.H) {T t : ℕ} (ht : t + 1 ≤ T) (l : Fin c.L) :
     ∀ᶠ η in 𝓝[>] (0 : ℝ), 0 < ∑ q, ownLimOf c ((tfF c).net.scaleLr η) T t (.gainA l) q := by
-  obtain ⟨p, hp⟩ := exists_eventually_gain_pos hw ht (.gA l) (Lr := fun q => .row (.inl (.ad (.a l q)))) (Rr := fun q => nrmRE c (.msx l.castSucc q) (.x l.castSucc q))
+  obtain ⟨p, hp⟩ := exists_eventually_gain_pos hw ht (.gA l) (Lr := fun q => .row (.inl (.ad (.a l q)))) (Rr := fun q
+    => nrmRE c (.msx l.castSucc q) (.x l.castSucc q))
     (sum_gv_gA · l) (fun _ => trivial)
     (fun _ => ⟨pl_sN hw.reg.εN, trivial⟩) (fun h => (witness_initPos_bwd T hw).2.2.1 hH l
       (h.mono fun ξ hξ => (sum_gv_gA (fun L R => row0 c T L ξ * row0 c T R ξ) l).trans hξ))
@@ -234,7 +238,8 @@ lemma eventually_gainA_pos (hw : Witness c) (hH : 0 < c.H) {T t : ℕ} (ht : t +
 
 lemma eventually_gainM_pos (hw : Witness c) {T t : ℕ} (ht : t + 1 ≤ T) (l : Fin c.L) :
     ∀ᶠ η in 𝓝[>] (0 : ℝ), 0 < ∑ q, ownLimOf c ((tfF c).net.scaleLr η) T t (.gainM l) q := by
-  obtain ⟨p, hp⟩ := exists_eventually_gain_pos hw ht (.gM l) (Lr := fun q => .row (.inl (.ad (.b l q)))) (Rr := fun q => nrmRE c (.msy l q) (.y l q))
+  obtain ⟨p, hp⟩ := exists_eventually_gain_pos hw ht (.gM l) (Lr := fun q => .row (.inl (.ad (.b l q)))) (Rr := fun q
+    => nrmRE c (.msy l q) (.y l q))
     (sum_gv_gM · l) (fun _ => trivial)
     (fun _ => ⟨pl_sN hw.reg.εN, trivial⟩) (fun h => (witness_initPos_bwd T hw).2.2.2 l
       (h.mono fun ξ hξ => (sum_gv_gM (fun L R => row0 c T L ξ * row0 c T R ξ) l).trans hξ))

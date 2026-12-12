@@ -80,6 +80,13 @@ def toRE (f : Tag → G) : FE Tag Vec → RE G Vec
   | lip g _ e => .lip g (e.toRE f)
   | vmul v e => .vmul v (e.toRE f)
 
+lemma toRE_sum_vec2 (f : Tag → G) (a b : FE Tag Vec) :
+    (sum ![a, b]).toRE f = RE.sum ![a.toRE f, b.toRE f] := by
+  simp only [toRE]
+  congr 1
+  funext i
+  fin_cases i <;> rfl
+
 variable [DecidableEq Tag] [DecidableEq Vec] (f : Tag → G)
 
 /-- The cotangent ē of e pushed to the row a: the contribution (∂e/∂u_a) ē to a's adjoint. -/

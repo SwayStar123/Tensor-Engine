@@ -201,7 +201,8 @@ theorem exists_dv_sq_pos (l : Fin c.L) (h : Fin c.H) :
 /-- **W_V^{lh}: the step-0 gradient Gram is positive.** -/
 theorem gramPos_v (l : Fin c.L) (h : Fin c.H) : GramPos T ((tfZ c).net.mgrad (.v l h)) := by
   obtain ⟨r, hr⟩ := exists_dv_sq_pos T hc hb hres l h
-  exact (GramPos.iff_pairs (fun f hf => sum_gm_v f l h hf)).2 (gramPosP_of_diag T hc (fun _ => trivial) (fun _ => trivial)
+  exact (GramPos.iff_pairs (fun f hf => sum_gm_v f l h hf)).2 (gramPosP_of_diag T hc (fun _ => trivial) (fun _ =>
+    trivial)
     (fun p => pow_pos (sN_pos hc.εN (ms0 c T (φ (.msx l.castSucc p)))) 2)
     (gram_scaled T (fun w => gram_x T hc htok l.castSucc w) fun p ζ => row0_a T l p ζ) hr)
 
@@ -244,7 +245,8 @@ theorem exists_dh_sq_pos (hdact : c.dact 0 ≠ 0) (l : Fin c.L) :
 /-- **W_up^l: the step-0 gradient Gram is positive** (act'(0) ≠ 0). -/
 theorem gramPos_up (hdact : c.dact 0 ≠ 0) (l : Fin c.L) : GramPos T ((tfZ c).net.mgrad (.up l)) := by
   obtain ⟨r, hr⟩ := exists_dh_sq_pos T hc htok hb hres hdact l
-  exact (GramPos.iff_pairs (fun f hf => sum_gm_up f l hf)).2 (gramPosP_of_diag T hc (fun _ => trivial) (fun _ => trivial)
+  exact (GramPos.iff_pairs (fun f hf => sum_gm_up f l hf)).2 (gramPosP_of_diag T hc (fun _ => trivial) (fun _ =>
+    trivial)
     (fun p => pow_pos (sN_pos hc.εN (ms0 c T (φ (.msy l p)))) 2)
     (gram_scaled T (fun w => gram_y T hc htok l w) fun p ζ => row0_b T l p ζ) hr)
 
