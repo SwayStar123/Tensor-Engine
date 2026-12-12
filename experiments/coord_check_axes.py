@@ -39,7 +39,7 @@ import re
 import sys
 import time
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from fractions import Fraction
 from pathlib import Path
 from typing import NamedTuple
@@ -50,7 +50,7 @@ from torch.nn.utils import parametrize
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, not the editable install
 
-from tensor_engine import ADAM, DerivationError, factor_branches, validate
+from tensor_engine import ADAM, DerivationError, Undetermined, factor_branches, validate
 from experiments.hdit_diffusion import (BASES, TRACE_CHECK, build_hdit, eval_batch, example, hdit_engine,
                                         load_cifar, loss_fn, train_batch)
 from experiments.hf_transfer import code_version, tree_hash, write_atomic
@@ -308,21 +308,23 @@ class Prediction:
     parameter reaches it}} and {quantity: modules whose output the engine predicts exactly zero}."""
     exponent: dict
     zero: dict
+    undetermined: dict = field(default_factory=dict)
 
 
 def predict(derivation, tensors, expected, condition):
-    """The engine's exponents of change (``delta``) and init RMS (``forward``) along the condition's joint ray;
-    ``expected``: ``validate.expected_quantities`` of the graph (what the engine does not list it predicts zero)."""
+    """Read each row on the condition's joint ray, keeping domain refusals separate from absent signals."""
     ray = {axis: Fraction(1) for axis in condition}
-
-    def exponent(scale):
-        return None if scale is None else float(scale.at(ray))
-
-    return Prediction(
-        {"delta": {m: exponent(derivation.delta[t]) for m, t in tensors.items()},
-         "init_rms": {m: exponent(derivation.forward[t]) for m, t in tensors.items()}},
-        {"delta": {m for m, t in tensors.items() if ("delta", t) not in expected},
-         "init_rms": {m for m, t in tensors.items() if ("forward", t) not in expected}})
+    exponents, zeros, refusals = {}, {}, {}
+    for quantity, row in (("delta", "delta"), ("init_rms", "forward")):
+        exponents[quantity], zeros[quantity], refusals[quantity] = {}, set(), {}
+        for module, tensor in tensors.items():
+            value = derivation.exponent_at(row, tensor, ray)
+            if isinstance(value, Undetermined):
+                refusals[quantity][module] = value.reason
+            elif (row, tensor) not in expected:
+                zeros[quantity].add(module)
+            exponents[quantity][module] = None if value is None or isinstance(value, Undetermined) else float(value)
+    return Prediction(exponents, zeros, refusals)
 
 
 # ------------------------------------------------------------------------------------------------ analysis
@@ -544,6 +546,10 @@ def condition_lines(arm, condition, records, prediction, standard=None):
         unknown = sorted(set(fits) - set(exponents))
         if unknown:
             raise ValueError(f"no engine prediction for modules {unknown}")
+        for name, why in prediction.undetermined.get(quantity, {}).items():
+            if name in fits:
+                lines.append(f"    {label} {name}: undetermined ({why})")
+                del fits[name]
         block, zero_fail = quantity_lines(arm, label, fits, exponents, prediction.zero[quantity],
                                           standard_zero[quantity])
         lines += block

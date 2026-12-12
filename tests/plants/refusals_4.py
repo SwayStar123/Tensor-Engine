@@ -19,10 +19,10 @@ from tensor_engine import calculus
 from tensor_engine import liveness as live
 from tensor_engine.activations import ACTIVATIONS, Float32Contraction, _parameter, at_zero, member
 from tensor_engine.along import Along, summand_cosines
-from tensor_engine.calculus import (Assignment, Chain, Elementwise, Grafted, Identity, Kronecker, Manifold, Orthogonal,
-                                    Rotated, _composed_memory_class, _outer_products, _rank_cap, _rank_terms,
-                                    falling_step_cap, full_rank_reading, gap_order, group_transform,
-                                    transform_named)
+from tensor_engine.calculus import (Assignment, Chain, Elementwise, Grafted, H, Identity, Kronecker, Manifold,
+                                    MemoryClocks, Orthogonal, Rotated, _composed_memory_class, _outer_products,
+                                    _rank_cap, _rank_terms, checked_memory_class, falling_step_cap,
+                                    full_rank_reading, gap_order, group_transform, transform_named)
 from tensor_engine.capture import Law
 from tensor_engine.claims import CLAIMS, coefficient_certificates as cc
 from tensor_engine.claims.coefficient_certificates import Q, lit, theta
@@ -100,6 +100,13 @@ def _assigned(applies, optimizer=SGD, manifold=None, settings=False):
             else assignment._update(param, geometry))
 
 
+def _normalised_clocks(clocks):
+    """Declared ``clocks`` on a normalising manifold's step (fixed memory)."""
+    param, geometry, _ = hidden()
+    return Assignment([(lambda p, g: True, Chain(Elementwise(), memory_clocks=clocks), Manifold())],
+                      "planted").memory_clocks_for(param, geometry)
+
+
 @cache
 def _user_transforms() -> tuple[type, type]:
     """A user's transform whose rule needs a shared-mean input law, and a user's Shampoo without damping (its step
@@ -166,8 +173,7 @@ CALCULUS = {
     "tensor_engine.calculus:Elementwise.__post_init__": tuple(
         Plant(lambda f=f: Elementwise(**f), lambda: Elementwise(memory_class="fixed", moment="factored", power=2),
               raises=ValueError)
-        for f in ({"memory_class": "planted"}, {"damped": False, "memory_class": "hybrid"}, {"moment": "planted"},
-                  {"power": 3}, {"damped": False, "power": 2})),
+        for f in ({"moment": "planted"}, {"power": 3}, {"damped": False, "power": 2})),
     "tensor_engine.calculus:Elementwise._resolved": Plant(lambda: Elementwise(moment="block").transposed(),
                                                           lambda: Elementwise().transposed(), raises=ValueError),
     "tensor_engine.calculus:Elementwise.limit_rule": Plant(lambda: Elementwise(damped=False).limit_rule(),
@@ -180,12 +186,6 @@ CALCULUS = {
     "tensor_engine.calculus:Grafted.input_law": Plant(
         lambda: Grafted(Orthogonal(branch="linear"), _user_transforms()[0]()).input_law,
         lambda: Grafted(Orthogonal(branch="linear"), Identity()).input_law, raises=DerivationError),
-    "tensor_engine.calculus:Identity.__post_init__": tuple(
-        Plant(lambda m=m: Identity(memory_class=m), lambda: Identity(memory_class="fixed"), raises=ValueError)
-        for m in ("planted", "hybrid")),
-    "tensor_engine.calculus:Kronecker.__post_init__": (
-        Plant(lambda: Kronecker(memory_class="planted"), lambda: Kronecker(memory_class="fixed"), raises=ValueError),
-        Plant(lambda: Kronecker(e_left=0.25), lambda: Kronecker(e_left="1/4"), raises=TypeError)),
     "tensor_engine.calculus:Kronecker.first_step": Plant(lambda: _first_step(Kronecker(block=(W, W))),
                                                          lambda: _first_step(Kronecker()), raises=FirstStepRefused),
     "tensor_engine.calculus:Manifold.__post_init__": Plant(lambda: Manifold(per="planted"),
@@ -198,16 +198,14 @@ CALCULUS = {
         raises=DerivationError),
     "tensor_engine.calculus:Orthogonal.__post_init__": tuple(
         Plant(lambda f=f: Orthogonal(**f), lambda: Orthogonal(branch="linear", memory_class="slow"), raises=ValueError)
-        for f in ({"memory_class": "planted"}, {"memory_class": "hybrid"},
-                  {"memory_class": "slow", "momentum": 0.5}, {"form": "planted"}, {"orthogonaliser": "planted"},
+        for f in ({"memory_class": "slow", "momentum": 0.5}, {"form": "planted"}, {"orthogonaliser": "planted"},
                   {"branch": "planted"}, {"branch": "linear", "orthogonaliser": "exact_polar"},
                   {"branch": "linear", "rank": "one"})),
     "tensor_engine.calculus:Orthogonal.first_step": Plant(lambda: _first_step(Orthogonal(), matrix=False),
                                                           lambda: _first_step(Orthogonal()), raises=FirstStepRefused),
     "tensor_engine.calculus:Rotated.__post_init__": tuple(
         Plant(lambda f=f: Rotated(**f), lambda: Rotated(rank="one", spread=Fraction(1, 2)), raises=raises)
-        for f, raises in (({"memory_class": "planted"}, ValueError),
-                          ({"decay": Fraction(1), "spread": Fraction(1, 2)}, ValueError),
+        for f, raises in (({"decay": Fraction(1), "spread": Fraction(1, 2)}, ValueError),
                           ({"spread": Fraction(2)}, ValueError),
                           ({"spread": Fraction(1, 2)}, DerivationError),
                           ({"right": False}, DerivationError))),
@@ -218,6 +216,11 @@ CALCULUS = {
                                                      raises=DerivationError),
     "tensor_engine.calculus:Transform._executed": Plant(lambda: _blocked_shampoo(False), lambda: _blocked_shampoo(True),
                                                         raises=UnsupportedMeasurementError),
+    "tensor_engine.calculus:Assignment.memory_clocks_for": Plant(
+        lambda: _normalised_clocks(MemoryClocks(H, H)), lambda: _normalised_clocks(MemoryClocks(ONE, ONE)),
+        raises=ValueError),
+    "tensor_engine.calculus:checked_memory_class": guards(
+        checked_memory_class, ("planted", "fixed"), (("planted", "planted"), ("planted", "hybrid", False))),
     "tensor_engine.calculus:_composed_memory_class": guards(
         _composed_memory_class, ("planted", Identity(), Kronecker()),
         (("planted",), ("planted", Identity(), Kronecker(memory_class="fixed")))),
@@ -346,6 +349,24 @@ def _keymasked(**args):
     return g.keymask(pairwise_scores(g, g.dim("feature")), "masked", **args)
 
 
+def _causal_key_count(explicit: bool):
+    g = Graph(seq=Mono.of(seq=1))
+    d = g.dim("d")
+    q, k = (g.input(name, d) for name in ("q", "k"))
+    scores = g.contract(q, k, d, "scores", keys=Mono.of(width=1))
+    return softmax_pairs(g, scores, "causal", ONE if explicit else None, None)
+
+
+def _mix_query_count(mask: bool, explicit: bool):
+    from tests.test_soundness import keyed_mix_with_unresolved_queries
+
+    g, mixed = keyed_mix_with_unresolved_queries()
+    queries = g.seq if explicit else None
+    if mask:
+        return g.keymask(mixed, "masked", "window", count=2, queries=queries)
+    return pairs_of(g, mixed, None, queries, MASKED)
+
+
 def _stray():
     """A tensor of another graph over a dim no scores have."""
     g = Graph()
@@ -427,9 +448,11 @@ ATTENTION = {
     "tensor_engine.primitives.softmax:first_step_visibility": guards(
         _first_step_visibility, (Visibility("causal"),),
         ((Visibility.join((Visibility("causal"),)),), (Visibility("causal"), 3), (BLOCKS,)), FirstStepRefused),
-    "tensor_engine.primitives.softmax:pairs_of": Plant(
-        lambda: pairs_of(_masked()[0], _masked()[1], None, None, ZERO),
-        lambda: pairs_of(_masked()[0], _masked()[1], None, None, MASKED), raises=DerivationError),
+    "tensor_engine.primitives.softmax:pairs_of": (
+        Plant(lambda: pairs_of(_masked()[0], _masked()[1], None, None, ZERO),
+              lambda: pairs_of(_masked()[0], _masked()[1], None, None, MASKED), raises=DerivationError),
+        Plant(lambda: _mix_query_count(False, False), lambda: _mix_query_count(False, True), raises=DerivationError),
+    ),
     "tensor_engine.primitives.softmax:readable": Plant(lambda: readable("planted", torch.zeros(1, 2, 2)),
                                                        lambda: readable("causal", torch.zeros(1, 2, 2)),
                                                        raises=ValueError),
@@ -440,9 +463,11 @@ ATTENTION = {
         lambda: row_visibility(_attention()[2].producer, SimpleNamespace(notes={})), raises=ValueError),
     "tensor_engine.primitives.softmax:softmax": Plant(lambda: softmax(torch.zeros(1, 2, 2), "planted"),
                                                       lambda: softmax(torch.zeros(1, 2, 2), "none"), raises=ValueError),
-    "tensor_engine.primitives.softmax:softmax_pairs": Plant(
-        lambda: softmax_pairs(_masked()[0], _masked()[1], "causal", None, None),
-        lambda: softmax_pairs(_masked()[0], _masked()[1], "none", None, None), raises=ValueError),
+    "tensor_engine.primitives.softmax:softmax_pairs": (
+        Plant(lambda: softmax_pairs(_masked()[0], _masked()[1], "causal", None, None),
+              lambda: softmax_pairs(_masked()[0], _masked()[1], "none", None, None), raises=ValueError),
+        Plant(lambda: _causal_key_count(False), lambda: _causal_key_count(True), raises=DerivationError),
+    ),
     "tensor_engine.primitives.softmax:visible_rows": Plant(lambda: visible_rows(BLOCKS, 4, 2),
                                                            lambda: visible_rows(BLOCKS.with_sink(0.0), 4, 2),
                                                            raises=DerivationError),
@@ -457,7 +482,9 @@ ATTENTION = {
                           ({"mode": "window", "count": 2, "block": Graph().dim("planted")}, ValueError),
                           ({"mode": "blocks"}, ValueError), ({"mode": "window"}, ValueError),
                           ({"mode": "window", "count": 2, "keys": mono_max([Mono.of(width=1), Mono.of(seq=1)])},
-                           DerivationError))),
+                           DerivationError))) + (
+        Plant(lambda: _mix_query_count(True, False), lambda: _mix_query_count(True, True), raises=DerivationError),
+    ),
     "tensor_engine.primitives.keymask:Keymask.trace": Plant(lambda: _traced_keymask(True),
                                                             lambda: _traced_keymask(False), raises=FrontendError),
     "tensor_engine.primitives.keymask:members": Plant(lambda: members(torch.ones(1, 4, dtype=torch.bool), 3, 11),

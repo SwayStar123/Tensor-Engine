@@ -866,6 +866,7 @@ ASSUMPTION_DISPOSITIONS = {
     "Gaussian score moment regime": "conditional regime — lambda <= s_0 and head_dim > 32 s_0 eventually; "
                                     "not checked from exponents or base constants, and not proved by the "
                                     "bounded-score Lean theorem",
+    "at least two visible keys": "conditional read premise — used for epsilon sizing when a softmax row's nonzero logit read is not proved by its declared key extent",
     "spread attention": "checked at init on the base build (`validate.spread_attention`) — the scores' within-row variance need not stay at the derived score mean square",
     "spread attention beyond the sample": "conditional modelling assumption — sharp heads and attention sinks violate effective-key growth; `claims.SOFTMAX_DERIVATIVE`'s two-sided bound needs every weight Theta(1/keys), more than K_eff = Theta(keys), at every size and through training, and a noncancelling output gradient (`claims.SOFTMAX_DERIVATIVE_NONCANCELLATION`)",
     "key-count score rate": "conditional modelling assumption — the logit lr along a growing count depends on the input Gram and the loss (P42)",
@@ -873,9 +874,9 @@ ASSUMPTION_DISPOSITIONS = {
                               "the largest weights; sharp logits violate the 1/N weights",
     "spread feature softmax derivative": "conditional modelling assumption — a signal concentrated on its mean over "
                                          "the members has J v ~ 0; not derived from the graph",
-    "feature softmax joint-ray reading": "conditional modelling assumption, not validated and partly contradicted — on "
-                                         "a ray mixing an axis N grows on with one a sum computing the logits grows on, "
-                                         "the rules read as each axis's added; the one-axis case departs under Muon",
+    "excluded rule directions": (
+        "domain restriction — the derivation and rule application are refused where a feature softmax's member count "
+        "and a sum computing its logits both grow; the per-axis rules do not extend to those directions"),
     "spread pooling": "conditional modelling assumption — pooled inputs may remain correlated instead of averaging down",
     "spread pooling derivative": "conditional modelling assumption — a signal concentrated on its mean over the live "
                                  "slots has J v ~ 0; not derived from the graph",

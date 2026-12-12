@@ -744,7 +744,8 @@ class Graph:
                 op.attrs["free_axes"] = (axis,) if set(rates) <= set(op.free_axes) else ()
             if op.own_pairs is not None:
                 own = op.own_pairs
-                op.own_pairs = own._replace(keys=mapped(own.keys), queries=mapped(own.queries))
+                op.own_pairs = own._replace(keys=mapped(own.keys),
+                                            queries=None if own.queries is None else mapped(own.queries))
         rederive_positions(g)
         return g
 

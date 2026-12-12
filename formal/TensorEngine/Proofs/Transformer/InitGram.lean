@@ -20,126 +20,98 @@ open Limits (PseudoLipschitz)
 
 variable {c : Cfg} (T : ℕ)
 
-/-- Unfold an instruction of the table. -/
-local macro "ins_tac" : tactic => `(tactic| (
-  simp [tfNet, tfIns, RE.Reads, gnorm, nrm, smul, Tag.rk, Tag.bw] at *))
+local notation "φ" => FNet.fw (tfZ c)
 
 /-- The step-0 limit G-var of instruction b. -/
-abbrev us0 (b : Tag c.L c.H c.S c.O) (ξ : Fin ((tfNet c).K T) → ℝ) : ℝ :=
-  (tfNet c).uStar T ((tfNet c).Ostar T) ξ ((tfNet c).slot b 0)
+abbrev us0 (b : (tfZ c).GTag) (ξ : Fin ((tfZ c).net.K T) → ℝ) : ℝ :=
+  (tfZ c).net.uStar T ((tfZ c).net.Ostar T) ξ ((tfZ c).net.slot b 0)
+
+/-- Unfold the forward row of a tag. -/
+scoped macro "row_tac" : tactic => `(tactic| (
+  rw [row0, Net.reR_row_row _ _ _ tfZ_netWf (FNet.ins_fw_row rfl)]
+  simp only [FE.toRE, fsmul, fgnorm, fnrm]))
 
 /-! ### The forward rows at step 0 -/
 
 section Rows
 
-variable (hz : ∀ g, c.lr g = 0)
-include hz
-
-lemma row0_use {b : Tag c.L c.H c.S c.O} {k : Mat c.L c.H} {e : RE (Tag c.L c.H c.S c.O) (Vec c.L c.d c.O)}
-    (h : (tfNet c).ins b = .fwd k e ∨ (tfNet c).ins b = .bwd k e) (ξ : Fin ((tfNet c).K T) → ℝ) :
+lemma row0_use {b : (tfZ c).GTag} {k : Mat c.L c.H} {e : RE (tfZ c).GTag (Vec c.L c.d c.O)}
+    (h : (tfZ c).net.ins b = .fwd k e ∨ (tfZ c).net.ins b = .bwd k e) (ξ : Fin ((tfZ c).net.K T) → ℝ) :
     row0 c T (.row b) ξ = us0 T b ξ :=
-  Net.reR_row_use (zeroLr c hz) h
+  Net.reR_row_use tfZ_zeroLr h
 
-omit hz in
-lemma row0_x0 (p : Fin c.S) (ξ : Fin ((tfNet c).K T) → ℝ) :
-    row0 c T (.row (.x 0 p)) ξ = ∑ a, c.x p a * xiV c T (.emb a) ξ := by
-  have h : (tfNet c).ins (.x 0 p) = .row (.sum fun a => smul (c.x p a) (.vpar (.emb a))) := by
-    simp [tfNet, tfIns]
-  rw [row0, Net.reR_row_row _ _ _ tfNet_wf h, Net.reR_sum]
-  refine sum_congr rfl fun a _ => ?_
-  rw [smul, Net.reR_lip, ← row0, vpar0_free T rfl]
+lemma row0_x0 (p : Fin c.S) (ξ : Fin ((tfZ c).net.K T) → ℝ) :
+    row0 c T (.row (φ (.x 0 p))) ξ = ∑ a, c.x p a * xiV c T (.emb a) ξ := by
+  row_tac
+  simp only [Net.reR_sum, Net.reR_lip, Net.reR_vpar]
+  exact sum_congr rfl fun a _ => by rw [vpar0_free T (v := .emb a) rfl]
 
-lemma row0_xs (l : Fin c.L) (p : Fin c.S) (ξ : Fin ((tfNet c).K T) → ℝ) :
-    row0 c T (.row (.x l.succ p)) ξ = row0 c T (.row (.y l p)) ξ + c.res * us0 T (.dn l p) ξ := by
-  have h : (tfNet c).ins (.x l.succ p) = .row (.sum ![.row (.y l p), smul c.res (.row (.dn l p))]) := by
-    simp [tfNet, tfIns]
-  rw [row0, Net.reR_row_row _ _ _ tfNet_wf h, Net.reR_sum, Fin.sum_univ_two]
-  simp only [Matrix.cons_val_zero, Matrix.cons_val_one, smul, Net.reR_lip]
-  rw [← row0, ← row0, row0_use T hz (b := .dn l p) (Or.inl rfl)]
+lemma row0_xs (l : Fin c.L) (p : Fin c.S) (ξ : Fin ((tfZ c).net.K T) → ℝ) :
+    row0 c T (.row (φ (.x l.succ p))) ξ = row0 c T (.row (φ (.y l p))) ξ + c.res * us0 T (φ (.dn l p)) ξ := by
+  rw [row0, Net.reR_row_row _ _ _ tfZ_netWf (FNet.ins_fw_row rfl), FE.toRE_sum_vec2]
+  simp only [FE.toRE, fsmul, Net.reR_sum, Fin.sum_univ_two, Matrix.cons_val_zero, Matrix.cons_val_one, Net.reR_lip]
+  rw [← row0, ← row0, row0_use T (b := φ (.dn l p)) (Or.inl (FNet.ins_fw_fwd rfl))]
 
-lemma row0_y (l : Fin c.L) (p : Fin c.S) (ξ : Fin ((tfNet c).K T) → ℝ) :
-    row0 c T (.row (.y l p)) ξ = row0 c T (.row (.x l.castSucc p)) ξ + c.res * ∑ h, us0 T (.o l h p) ξ := by
-  have h : (tfNet c).ins (.y l p) = .row (.sum ![.row (.x l.castSucc p),
-      smul c.res (.sum fun h => .row (.o l h p))]) := rfl
-  rw [row0, Net.reR_row_row _ _ _ tfNet_wf h, Net.reR_sum, Fin.sum_univ_two]
-  simp only [Matrix.cons_val_zero, Matrix.cons_val_one, smul, Net.reR_lip, Net.reR_sum]
+lemma row0_y (l : Fin c.L) (p : Fin c.S) (ξ : Fin ((tfZ c).net.K T) → ℝ) :
+    row0 c T (.row (φ (.y l p))) ξ = row0 c T (.row (φ (.x l.castSucc p))) ξ +
+      c.res * ∑ h, us0 T (φ (.o l h p)) ξ := by
+  rw [row0, Net.reR_row_row _ _ _ tfZ_netWf (FNet.ins_fw_row rfl), FE.toRE_sum_vec2]
+  simp only [FE.toRE, fsmul, Net.reR_sum, Fin.sum_univ_two, Matrix.cons_val_zero, Matrix.cons_val_one, Net.reR_lip]
   rw [← row0]
   congr 2
-  exact sum_congr rfl fun h _ => row0_use T hz (b := .o l h p) (Or.inl rfl) ξ
+  exact sum_congr rfl fun h _ => row0_use T (b := φ (.o l h p)) (Or.inl (FNet.ins_fw_fwd rfl)) ξ
 
-omit hz in
-lemma row0_a (l : Fin c.L) (p : Fin c.S) (ξ : Fin ((tfNet c).K T) → ℝ) :
-    row0 c T (.row (.a l p)) ξ =
-      NormNet.sN c.εN (ms0 c T (.msx l.castSucc p)) * row0 c T (.row (.x l.castSucc p)) ξ := by
-  have h : (tfNet c).ins (.a l p) = .row (gnorm c.εN (.gA l) (.msx l.castSucc p) (.row (.x l.castSucc p))) := rfl
-  rw [row0, Net.reR_row_row _ _ _ tfNet_wf h, gnorm, nrm, Net.reR_vmul, Net.reR_scl, vpar0_gain T (v := .gA l) rfl,
-    one_mul, momR_zStar0 T rfl]
+lemma row0_a (l : Fin c.L) (p : Fin c.S) (ξ : Fin ((tfZ c).net.K T) → ℝ) :
+    row0 c T (.row (φ (.a l p))) ξ =
+      NormNet.sN c.εN (ms0 c T (φ (.msx l.castSucc p))) * row0 c T (.row (φ (.x l.castSucc p))) ξ := by
+  row_tac
+  rw [Net.reR_vmul, Net.reR_scl, vpar0_gain T (v := .gA l) rfl, one_mul]
+  simp only [Function.comp_apply, Net.momR_zStar (FNet.ins_fw_mom (F := tfZ c) (a := .msx l.castSucc p) rfl)]
 
-omit hz in
-lemma row0_b (l : Fin c.L) (p : Fin c.S) (ξ : Fin ((tfNet c).K T) → ℝ) :
-    row0 c T (.row (.b l p)) ξ = NormNet.sN c.εN (ms0 c T (.msy l p)) * row0 c T (.row (.y l p)) ξ := by
-  have h : (tfNet c).ins (.b l p) = .row (gnorm c.εN (.gM l) (.msy l p) (.row (.y l p))) := rfl
-  rw [row0, Net.reR_row_row _ _ _ tfNet_wf h, gnorm, nrm, Net.reR_vmul, Net.reR_scl, vpar0_gain T (v := .gM l) rfl,
-    one_mul, momR_zStar0 T rfl]
+lemma row0_b (l : Fin c.L) (p : Fin c.S) (ξ : Fin ((tfZ c).net.K T) → ℝ) :
+    row0 c T (.row (φ (.b l p))) ξ = NormNet.sN c.εN (ms0 c T (φ (.msy l p))) * row0 c T (.row (φ (.y l p))) ξ := by
+  row_tac
+  rw [Net.reR_vmul, Net.reR_scl, vpar0_gain T (v := .gM l) rfl, one_mul]
+  simp only [Function.comp_apply, Net.momR_zStar (FNet.ins_fw_mom (F := tfZ c) (a := .msy l p) rfl)]
 
-lemma row0_A (l : Fin c.L) (h : Fin c.H) (p : Fin c.S) (ξ : Fin ((tfNet c).K T) → ℝ) :
-    row0 c T (.row (.A l h p)) ξ = ∑ r, causalSoftmaxRow p (fun j => ms0 c T (.s l h p j)) r * us0 T (.v l h r) ξ := by
-  have hA : (tfNet c).ins (.A l h p) = .row (.sum fun r => .scl (fun u => causalSoftmaxRow p u r) (Tag.s l h p)
-      (.row (.v l h r))) := rfl
-  rw [row0, Net.reR_row_row _ _ _ tfNet_wf hA, Net.reR_sum]
+lemma row0_A (l : Fin c.L) (h : Fin c.H) (p : Fin c.S) (ξ : Fin ((tfZ c).net.K T) → ℝ) :
+    row0 c T (.row (φ (.A l h p))) ξ =
+      ∑ r, causalSoftmaxRow p (fun j => ms0 c T (φ (.s l h p j))) r * us0 T (φ (.v l h r)) ξ := by
+  row_tac
+  rw [Net.reR_sum]
   refine sum_congr rfl fun r _ => ?_
-  rw [Net.reR_scl, ← row0, row0_use T hz (b := .v l h r) (Or.inl rfl)]
-  simp only [momR_zStar0 T (b := .s l h p _) rfl]
+  rw [Net.reR_scl, ← row0, row0_use T (b := φ (.v l h r)) (Or.inl (FNet.ins_fw_fwd rfl))]
+  simp only [Function.comp_apply, Net.momR_zStar (FNet.ins_fw_mom (F := tfZ c) (a := .s l h p _) rfl)]
 
 end Rows
-
 
 /-! ### The uses of one matrix -/
 
 section Uses
 
-variable {b : Tag c.L c.H c.S c.O} {e : RE (Tag c.L c.H c.S c.O) (Vec c.L c.d c.O)}
+variable {a : FTag c.L c.H c.S c.O} {e : FE (FTag c.L c.H c.S c.O) (Vec c.L c.d c.O)}
 
-lemma fwd_down {l : Fin c.L} (h : (tfNet c).ins b = .fwd (.down l) e) : ∃ p, b = .dn l p := by
-  cases b
-  case x l p => cases l using Fin.cases <;> ins_tac
-  case dx l p => cases l using Fin.lastCases <;> ins_tac
-  case dn l' p => exact ⟨p, by simp_all [tfNet, tfIns]⟩
-  all_goals ins_tac
+/-- The forward uses of a matrix are the tags of its forward instructions. -/
+local macro "fwd_tac " a:ident h:ident : tactic => `(tactic| (
+  ftag_cases $a => (simp [tfZ_ins_eq, tfFins] at $h:ident <;> first
+    | (obtain ⟨⟨h₁, h₂⟩, -⟩ := $h; subst h₁ h₂; exact ⟨_, rfl⟩)
+    | (obtain ⟨h₁, -⟩ := $h; subst h₁; exact ⟨_, rfl⟩))))
 
-lemma fwd_o {l : Fin c.L} {h : Fin c.H} (hb : (tfNet c).ins b = .fwd (.o l h) e) : ∃ p, b = .o l h p := by
-  cases b
-  case x l p => cases l using Fin.cases <;> ins_tac
-  case dx l p => cases l using Fin.lastCases <;> ins_tac
-  case o l' h' p => exact ⟨p, by simp_all [tfNet, tfIns]⟩
-  all_goals ins_tac
+lemma fwd_down {l : Fin c.L} (h : (tfZ c).ins a = .fwd (.down l) e) : ∃ p, a = .dn l p := by fwd_tac a h
 
-lemma fwd_v {l : Fin c.L} {h : Fin c.H} (hb : (tfNet c).ins b = .fwd (.v l h) e) : ∃ p, b = .v l h p := by
-  cases b
-  case x l p => cases l using Fin.cases <;> ins_tac
-  case dx l p => cases l using Fin.lastCases <;> ins_tac
-  case v l' h' p => exact ⟨p, by simp_all [tfNet, tfIns]⟩
-  all_goals ins_tac
+lemma fwd_o {l : Fin c.L} {h' : Fin c.H} (h : (tfZ c).ins a = .fwd (.o l h') e) : ∃ p, a = .o l h' p := by fwd_tac a h
 
-lemma fwd_up {l : Fin c.L} (h : (tfNet c).ins b = .fwd (.up l) e) : ∃ p, b = .hid l p := by
-  cases b
-  case x l p => cases l using Fin.cases <;> ins_tac
-  case dx l p => cases l using Fin.lastCases <;> ins_tac
-  case hid l' p => exact ⟨p, by simp_all [tfNet, tfIns]⟩
-  all_goals ins_tac
+lemma fwd_v {l : Fin c.L} {h' : Fin c.H} (h : (tfZ c).ins a = .fwd (.v l h') e) : ∃ p, a = .v l h' p := by fwd_tac a h
 
-/-- Every forward use comes before every transposed use. -/
-lemma idx_fwd_lt_bwd {b' : Tag c.L c.H c.S c.O} {k k' : Mat c.L c.H} {e' : RE (Tag c.L c.H c.S c.O) (Vec c.L c.d c.O)}
-    (h : (tfNet c).ins b = .fwd k e) (h' : (tfNet c).ins b' = .bwd k' e') :
-    (tfNet c).N.idx b < (tfNet c).N.idx b' :=
-  (tfNet c).N.mono b b' (by
-    have h1 := rk_fwd h
-    have h2 := rk_bwd h'
-    simp only [tfNet, numbering_rk]
-    omega)
+lemma fwd_up {l : Fin c.L} (h : (tfZ c).ins a = .fwd (.up l) e) : ∃ p, a = .hid l p := by fwd_tac a h
+
+/-- A forward use of the generated network is a forward tag's. -/
+lemma fwd_fw {b : (tfZ c).GTag} {k : Mat c.L c.H} {e : RE (tfZ c).GTag (Vec c.L c.d c.O)}
+    (h : (tfZ c).net.ins b = .fwd k e) : ∃ a e₀, b = φ a ∧ (tfZ c).ins a = .fwd k e₀ :=
+  let ⟨a, e₀, h1, h2, _⟩ := FNet.ins_fwd_eq h
+  ⟨a, e₀, h1, h2⟩
 
 end Uses
-
 
 /-! ### The forward Gram matrices -/
 
@@ -148,46 +120,47 @@ section Gram
 variable (hc : Reg c)
 include hc
 
-lemma plx_row0 {e : RE (Tag c.L c.H c.S c.O) (Vec c.L c.d c.O)} (hre : e.Reg (tfNet c).Bdd) : Plx (row0 c T e) :=
-  (tfNet c).genPL_reR (tfNet_reg hc) 0 hre _ _ _ (Net.plx_uStar (tfNet_reg hc) T (Net.outerPL_star T (tfNet_reg hc)))
-    (Net.plx_zStar (tfNet_reg hc) T (Net.outerPL_star T (tfNet_reg hc)))
+lemma plx_row0 {e : GRE c} (hre : e.Reg (tfZ c).net.Bdd) : Plx (row0 c T e) :=
+  (tfZ c).net.genPL_reR (tfZ_netReg hc) 0 hre _ _ _ (Net.plx_uStar (tfZ_netReg hc) T
+    (Net.outerPL_star T (tfZ_netReg hc))) (Net.plx_zStar (tfZ_netReg hc) T (Net.outerPL_star T (tfZ_netReg hc)))
 
-lemma plx_us0 (b : Tag c.L c.H c.S c.O) : Plx (us0 T b) :=
-  Net.plx_uStar (tfNet_reg hc) T (Net.outerPL_star T (tfNet_reg hc)) _
+lemma plx_us0 (b : (tfZ c).GTag) : Plx (us0 T b) :=
+  Net.plx_uStar (tfZ_netReg hc) T (Net.outerPL_star T (tfZ_netReg hc)) _
 
-lemma plx_wsum_row {ι : Type*} [Fintype ι] (w : ι → ℝ) (f : ι → Tag c.L c.H c.S c.O) :
-    Plx fun ξ => ∑ i, w i * row0 c T (.row (f i)) ξ :=
-  AdamMlp.Plx.sum _ fun i _ => (plx_const _).mul (plx_row0 T hc (e := .row (f i)) trivial)
+lemma plx_wsum_row {ι : Type*} [Fintype ι] (w : ι → ℝ) (f : ι → FTag c.L c.H c.S c.O) :
+    Plx fun ξ => ∑ i, w i * row0 c T (.row (φ (f i))) ξ :=
+  AdamMlp.Plx.sum _ fun i _ => (plx_const _).mul (plx_row0 T hc (e := .row (φ (f i))) trivial)
 
 omit hc in
 /-- A step-0 row reading ranks below a does not move with the coordinate of a's step-0 slot. -/
-lemma row0_update {a : Tag c.L c.H c.S c.O} {e : RE (Tag c.L c.H c.S c.O) (Vec c.L c.d c.O)}
-    (he : e.Reads fun b => b.rk < a.rk) (ζ : Fin ((tfNet c).K T) → ℝ) (x : ℝ) :
-    row0 c T e (Function.update ζ ⟨(tfNet c).slot a 0, Net.slot_lt_K (Nat.zero_le T) a⟩ x) = row0 c T e ζ :=
-  Net.reR0_prefix tfNet_wf he fun _ hj => Function.update_of_ne (Fin.ne_of_val_ne hj.ne) _ _
+lemma row0_update {a : (tfZ c).GTag} {e : GRE c} (he : e.Reads fun b => (tfZ c).net.N.rk b < (tfZ c).net.N.rk a)
+    (ζ : Fin ((tfZ c).net.K T) → ℝ) (x : ℝ) :
+    row0 c T e (Function.update ζ ⟨(tfZ c).net.slot a 0, Net.slot_lt_K (Nat.zero_le T) a⟩ x) = row0 c T e ζ :=
+  Net.reR0_prefix tfZ_netWf he fun _ hj => Function.update_of_ne (Fin.ne_of_val_ne hj.ne) _ _
 
 /-- **A first-in-time forward use is uncorrelated with every function of the rows below it** (rank < r ≤ the
     rank of every forward use of its matrix). -/
-lemma integral_mul_fwd0 {b : Tag c.L c.H c.S c.O} {k : Mat c.L c.H} {e : RE (Tag c.L c.H c.S c.O) (Vec c.L c.d c.O)}
-    (hb : (tfNet c).ins b = .fwd k e) {ι : Type*} [Fintype ι] (w : ι → ℝ) (f : ι → Tag c.L c.H c.S c.O)
-    (hf : ∀ i b' e', (tfNet c).ins b' = .fwd k e' → (f i).rk < b'.rk) :
-    ∫ ζ, (∑ i, w i * row0 c T (.row (f i)) ζ) * us0 T b ζ ∂(stdPi ((tfNet c).K T)) = 0 := by
-  have hreg := tfNet_reg hc
+lemma integral_mul_fwd0 {b : (tfZ c).GTag} {k : Mat c.L c.H} {e : RE (tfZ c).GTag (Vec c.L c.d c.O)}
+    (hb : (tfZ c).net.ins b = .fwd k e) {ι : Type*} [Fintype ι] (w : ι → ℝ) (f : ι → FTag c.L c.H c.S c.O)
+    (hf : ∀ i a e', (tfZ c).ins a = .fwd k e' → (f i).rk < a.rk) :
+    ∫ ζ, (∑ i, w i * row0 c T (.row (φ (f i))) ζ) * us0 T b ζ ∂(stdPi ((tfZ c).net.K T)) = 0 := by
+  have hreg := tfZ_netReg hc
   obtain ⟨L, p, hpl⟩ := (plx_wsum_row T hc w f).pl
-  refine Net.integral_mul_use0 hreg (Net.outerPL_star T hreg) hb (fun b' e' h' => idx_fwd_lt_bwd hb h') hpl
+  refine Net.integral_mul_use0 hreg (Net.outerPL_star T hreg) hb (fun b' e' h' => FNet.idx_fwd_lt_bwd hb h') hpl
     fun b' e' h' ζ x => sum_congr rfl fun i _ => ?_
-  rw [row0_update T (a := b') (by simpa [RE.Reads] using hf i b' e' h')]
+  obtain ⟨a, e₀, rfl, h2⟩ := fwd_fw h'
+  rw [row0_update T (a := φ a) (e := .row (φ (f i))) (hf i a e₀ h2)]
 
 omit hc in
 /-- The token Gram: E[(Σ_p w_p x_0p)²] = Σ_p w_p² (orthonormal tokens). -/
 lemma gram_x0 (htok : ∀ p q, ∑ a, c.x p a * c.x q a = if p = q then 1 else 0) (w : Fin c.S → ℝ) :
-    ∫ ζ, (∑ p, w p * row0 c T (.row (.x 0 p)) ζ) ^ 2 ∂(stdPi ((tfNet c).K T)) = ∑ p, w p ^ 2 := by
-  have hinj : Function.Injective fun a : Fin c.d => (⟨(tfNet c).vslot (.emb a), Net.vslot_lt_K T _⟩ :
-      Fin ((tfNet c).K T)) := fun a a' h => by
+    ∫ ζ, (∑ p, w p * row0 c T (.row (φ (.x 0 p))) ζ) ^ 2 ∂(stdPi ((tfZ c).net.K T)) = ∑ p, w p ^ 2 := by
+  have hinj : Function.Injective fun a : Fin c.d => (⟨(tfZ c).net.vslot (.emb a), Net.vslot_lt_K T _⟩ :
+      Fin ((tfZ c).net.K T)) := fun a a' h => by
     have := (Fintype.equivFin _).injective (Fin.ext (Fin.mk.inj_iff.1 h))
     exact Vec.emb.inj this
-  have e : ∀ ζ, ∑ p, w p * row0 c T (.row (.x 0 p)) ζ
-      = ∑ a, (∑ p, w p * c.x p a) * ζ ⟨(tfNet c).vslot (.emb a), Net.vslot_lt_K T _⟩ := fun ζ => by
+  have e : ∀ ζ, ∑ p, w p * row0 c T (.row (φ (.x 0 p))) ζ
+      = ∑ a, (∑ p, w p * c.x p a) * ζ ⟨(tfZ c).net.vslot (.emb a), Net.vslot_lt_K T _⟩ := fun ζ => by
     simp_rw [row0_x0 T, mul_sum, sum_mul]
     rw [sum_comm]
     exact sum_congr rfl fun _ _ => sum_congr rfl fun _ _ => by ring
@@ -203,88 +176,86 @@ lemma gram_x0 (htok : ∀ p q, ∑ a, c.x p a * c.x q a = if p = q then 1 else 0
   simp_rw [this]
   simp
 
-variable (hz : ∀ g, c.lr g = 0)
-include hz
-
 /-- The attention branch only adds: E[(Σ w x_l)²] ≤ E[(Σ w y_l)²]. -/
 lemma gram_y_ge (l : Fin c.L) (w : Fin c.S → ℝ) :
-    ∫ ζ, (∑ p, w p * row0 c T (.row (.x l.castSucc p)) ζ) ^ 2 ∂(stdPi ((tfNet c).K T)) ≤
-      ∫ ζ, (∑ p, w p * row0 c T (.row (.y l p)) ζ) ^ 2 ∂(stdPi ((tfNet c).K T)) := by
-  set D : (Fin ((tfNet c).K T) → ℝ) → ℝ := fun ζ => ∑ ph : Fin c.S × Fin c.H, w ph.1 * us0 T (.o l ph.2 ph.1) ζ
-  have e : ∀ ζ, ∑ p, w p * row0 c T (.row (.y l p)) ζ
-      = ∑ p, w p * row0 c T (.row (.x l.castSucc p)) ζ + c.res * D ζ := fun ζ => by
-    simp only [row0_y T hz, D, Fintype.sum_prod_type, mul_add, sum_add_distrib, mul_sum]
+    ∫ ζ, (∑ p, w p * row0 c T (.row (φ (.x l.castSucc p))) ζ) ^ 2 ∂(stdPi ((tfZ c).net.K T)) ≤
+      ∫ ζ, (∑ p, w p * row0 c T (.row (φ (.y l p))) ζ) ^ 2 ∂(stdPi ((tfZ c).net.K T)) := by
+  set D : (Fin ((tfZ c).net.K T) → ℝ) → ℝ := fun ζ => ∑ ph : Fin c.S × Fin c.H, w ph.1 * us0 T (φ (.o l ph.2 ph.1)) ζ
+  have e : ∀ ζ, ∑ p, w p * row0 c T (.row (φ (.y l p))) ζ
+      = ∑ p, w p * row0 c T (.row (φ (.x l.castSucc p))) ζ + c.res * D ζ := fun ζ => by
+    simp only [row0_y T, D, Fintype.sum_prod_type, mul_add, sum_add_distrib, mul_sum]
     congr 1
     exact sum_congr rfl fun _ _ => sum_congr rfl fun _ _ => by ring
   simp_rw [e]
   have hX := plx_wsum_row T hc w fun p => .x l.castSucc p
   have hD : Plx D := AdamMlp.Plx.sum _ fun _ _ => (plx_const _).mul (plx_us0 T hc _)
-  have h0 : ∫ ζ, (∑ p, w p * row0 c T (.row (.x l.castSucc p)) ζ) * D ζ ∂(stdPi ((tfNet c).K T)) = 0 := by
-    refine integral_mul_wsum_eq_zero (f := fun ph : Fin c.S × Fin c.H => us0 T (.o l ph.2 ph.1))
+  have h0 : ∫ ζ, (∑ p, w p * row0 c T (.row (φ (.x l.castSucc p))) ζ) * D ζ ∂(stdPi ((tfZ c).net.K T)) = 0 := by
+    refine integral_mul_wsum_eq_zero (f := fun ph : Fin c.S × Fin c.H => us0 T (φ (.o l ph.2 ph.1)))
       (fun _ => integrable_mul_plx hX (plx_us0 T hc _)) (fun ph => ?_) (fun ph => w ph.1)
-    refine integral_mul_fwd0 T hc (b := .o l ph.2 ph.1) (k := .o l ph.2) (e := .row (.A l ph.2 ph.1)) rfl w _
-      fun i b' e' h' => ?_
+    refine integral_mul_fwd0 T hc (b := φ (.o l ph.2 ph.1)) (k := .o l ph.2) (e := _) (FNet.ins_fw_fwd rfl) w _
+      fun i a e' h' => ?_
     obtain ⟨p', rfl⟩ := fwd_o h'
-    simp [Tag.rk]
+    simp [FTag.rk]
   exact integral_sq_le_add hX hD h0 _
 
 /-- The MLP branch only adds: E[(Σ w y_l)²] ≤ E[(Σ w x_(l+1))²]. -/
 lemma gram_xs_ge (l : Fin c.L) (w : Fin c.S → ℝ) :
-    ∫ ζ, (∑ p, w p * row0 c T (.row (.y l p)) ζ) ^ 2 ∂(stdPi ((tfNet c).K T)) ≤
-      ∫ ζ, (∑ p, w p * row0 c T (.row (.x l.succ p)) ζ) ^ 2 ∂(stdPi ((tfNet c).K T)) := by
-  have e : ∀ ζ, ∑ p, w p * row0 c T (.row (.x l.succ p)) ζ
-      = ∑ p, w p * row0 c T (.row (.y l p)) ζ + c.res * ∑ p, w p * us0 T (.dn l p) ζ := fun ζ => by
-    simp only [row0_xs T hz, mul_add, sum_add_distrib, mul_sum]
+    ∫ ζ, (∑ p, w p * row0 c T (.row (φ (.y l p))) ζ) ^ 2 ∂(stdPi ((tfZ c).net.K T)) ≤
+      ∫ ζ, (∑ p, w p * row0 c T (.row (φ (.x l.succ p))) ζ) ^ 2 ∂(stdPi ((tfZ c).net.K T)) := by
+  have e : ∀ ζ, ∑ p, w p * row0 c T (.row (φ (.x l.succ p))) ζ
+      = ∑ p, w p * row0 c T (.row (φ (.y l p))) ζ + c.res * ∑ p, w p * us0 T (φ (.dn l p)) ζ := fun ζ => by
+    simp only [row0_xs T, mul_add, sum_add_distrib, mul_sum]
     congr 1
     exact sum_congr rfl fun _ _ => by ring
   simp_rw [e]
   have hX := plx_wsum_row T hc w fun p => .y l p
-  have hD : Plx fun ζ => ∑ p, w p * us0 T (.dn l p) ζ := AdamMlp.Plx.sum _ fun _ _ => (plx_const _).mul (plx_us0 T hc _)
-  have h0 : ∫ ζ, (∑ p, w p * row0 c T (.row (.y l p)) ζ) * ∑ p, w p * us0 T (.dn l p) ζ
-      ∂(stdPi ((tfNet c).K T)) = 0 := by
-    refine integral_mul_wsum_eq_zero (f := fun p => us0 T (.dn l p))
+  have hD : Plx fun ζ => ∑ p, w p * us0 T (φ (.dn l p)) ζ :=
+    AdamMlp.Plx.sum _ fun _ _ => (plx_const _).mul (plx_us0 T hc _)
+  have h0 : ∫ ζ, (∑ p, w p * row0 c T (.row (φ (.y l p))) ζ) * ∑ p, w p * us0 T (φ (.dn l p)) ζ
+      ∂(stdPi ((tfZ c).net.K T)) = 0 := by
+    refine integral_mul_wsum_eq_zero (f := fun p => us0 T (φ (.dn l p)))
       (fun _ => integrable_mul_plx hX (plx_us0 T hc _)) (fun p => ?_) w
-    refine integral_mul_fwd0 T hc (b := .dn l p) (k := .down l) (e := .lip c.act (.row (.hid l p))) rfl w _
-      fun i b' e' h' => ?_
+    refine integral_mul_fwd0 T hc (b := φ (.dn l p)) (k := .down l) (e := _) (FNet.ins_fw_fwd rfl) w _
+      fun i a e' h' => ?_
     obtain ⟨p', rfl⟩ := fwd_down h'
-    simp [Tag.rk]
+    simp [FTag.rk]
   exact integral_sq_le_add hX hD h0 _
 
 /-- **Gram(x_l) ⪰ I**: E[(Σ_p w_p x_lp)²] ≥ Σ_p w_p² at every layer. -/
 theorem gram_x (htok : ∀ p q, ∑ a, c.x p a * c.x q a = if p = q then 1 else 0) (l : Fin (c.L + 1))
-    (w : Fin c.S → ℝ) : ∑ p, w p ^ 2 ≤ ∫ ζ, (∑ p, w p * row0 c T (.row (.x l p)) ζ) ^ 2 ∂(stdPi ((tfNet c).K T)) := by
+    (w : Fin c.S → ℝ) :
+    ∑ p, w p ^ 2 ≤ ∫ ζ, (∑ p, w p * row0 c T (.row (φ (.x l p))) ζ) ^ 2 ∂(stdPi ((tfZ c).net.K T)) := by
   induction l using Fin.induction with
   | zero => exact (gram_x0 T htok w).ge
-  | succ l ih => exact (ih.trans (gram_y_ge T hc hz l w)).trans (gram_xs_ge T hc hz l w)
+  | succ l ih => exact (ih.trans (gram_y_ge T hc l w)).trans (gram_xs_ge T hc l w)
 
 /-- **Gram(y_l) ⪰ I.** -/
 theorem gram_y (htok : ∀ p q, ∑ a, c.x p a * c.x q a = if p = q then 1 else 0) (l : Fin c.L) (w : Fin c.S → ℝ) :
-    ∑ p, w p ^ 2 ≤ ∫ ζ, (∑ p, w p * row0 c T (.row (.y l p)) ζ) ^ 2 ∂(stdPi ((tfNet c).K T)) :=
-  (gram_x T hc hz htok l.castSucc w).trans (gram_y_ge T hc hz l w)
+    ∑ p, w p ^ 2 ≤ ∫ ζ, (∑ p, w p * row0 c T (.row (φ (.y l p))) ζ) ^ 2 ∂(stdPi ((tfZ c).net.K T)) :=
+  (gram_x T hc htok l.castSucc w).trans (gram_y_ge T hc l w)
 
-
-omit hc hz in
+omit hc in
 lemma sN_pos (hε : 0 < c.εN) (m : ℝ) : 0 < NormNet.sN c.εN m :=
   one_div_pos.2 (Real.sqrt_pos.2 (add_pos_of_nonneg_of_pos (le_max_right _ _) hε))
 
-omit hc hz in
+omit hc in
 /-- Scaling the positions of a family with Gram ⪰ I by σ gives Gram ⪰ diag(σ²). -/
-lemma gram_scaled {X Y : Fin c.S → (Fin ((tfNet c).K T) → ℝ) → ℝ}
-    (hgram : ∀ w : Fin c.S → ℝ, ∑ p, w p ^ 2 ≤ ∫ ζ, (∑ p, w p * X p ζ) ^ 2 ∂(stdPi ((tfNet c).K T)))
+lemma gram_scaled {X Y : Fin c.S → (Fin ((tfZ c).net.K T) → ℝ) → ℝ}
+    (hgram : ∀ w : Fin c.S → ℝ, ∑ p, w p ^ 2 ≤ ∫ ζ, (∑ p, w p * X p ζ) ^ 2 ∂(stdPi ((tfZ c).net.K T)))
     {σ : Fin c.S → ℝ} (hY : ∀ p ζ, Y p ζ = σ p * X p ζ) (w : Fin c.S → ℝ) :
-    ∑ p, σ p ^ 2 * w p ^ 2 ≤ ∫ ζ, (∑ p, w p * Y p ζ) ^ 2 ∂(stdPi ((tfNet c).K T)) := by
+    ∑ p, σ p ^ 2 * w p ^ 2 ≤ ∫ ζ, (∑ p, w p * Y p ζ) ^ 2 ∂(stdPi ((tfZ c).net.K T)) := by
   refine ((hgram fun p => w p * σ p).trans_eq' (sum_congr rfl fun p _ => by ring)).trans_eq
     (integral_congr_ae (Filter.Eventually.of_forall fun ζ => ?_))
   simp only [hY]
   exact congrArg (· ^ 2) (sum_congr rfl fun p _ => by ring)
 
-omit hc hz in
+omit hc in
 /-- Scaling the positions of a family with Gram ⪰ I by positive factors keeps every nonzero combination of
     positive second moment. -/
-lemma pos_of_gram {X : Fin c.S → (Fin ((tfNet c).K T) → ℝ) → ℝ}
-    (hgram : ∀ w : Fin c.S → ℝ, ∑ p, w p ^ 2 ≤ ∫ ζ, (∑ p, w p * X p ζ) ^ 2 ∂(stdPi ((tfNet c).K T)))
+lemma pos_of_gram {X : Fin c.S → (Fin ((tfZ c).net.K T) → ℝ) → ℝ}
+    (hgram : ∀ w : Fin c.S → ℝ, ∑ p, w p ^ 2 ≤ ∫ ζ, (∑ p, w p * X p ζ) ^ 2 ∂(stdPi ((tfZ c).net.K T)))
     {σ : Fin c.S → ℝ} (hσ : ∀ p, 0 < σ p) {w : Fin c.S → ℝ} (i : Fin c.S) (hw : w i ≠ 0) :
-    0 < ∫ ζ, (∑ p, w p * (σ p * X p ζ)) ^ 2 ∂(stdPi ((tfNet c).K T)) := by
+    0 < ∫ ζ, (∑ p, w p * (σ p * X p ζ)) ^ 2 ∂(stdPi ((tfZ c).net.K T)) := by
   refine lt_of_lt_of_le ?_ (gram_scaled T hgram (fun _ _ => rfl) w)
   refine lt_of_lt_of_le ?_ (single_le_sum (fun p _ => by positivity) (mem_univ i))
   have := hσ i
@@ -292,25 +263,35 @@ lemma pos_of_gram {X : Fin c.S → (Fin ((tfNet c).K T) → ℝ) → ℝ}
 
 /-- **The pivots of the W_V uses are nonzero** (their inputs a_l are L²-independent). -/
 theorem pivot_v (htok : ∀ p q, ∑ a, c.x p a * c.x q a = if p = q then 1 else 0) (l : Fin c.L) (h : Fin c.H)
-    (r : Fin c.S) : GenX.pg ((tfNet c).thStar T ((tfNet c).Ostar T)) 0 ((tfNet c).slot (.v l h r) 0)
-      ((tfNet c).slot (.v l h r) 0) ≠ 0 := by
-  have hreg := tfNet_reg hc
-  refine Net.pivot_use0_ne hreg (Net.outerPL_star T hreg) tfNet_wf (k := .v l h) (F := fun r => .v l h r)
-    (G := fun r => .row (.a l r)) (fun _ => rfl) (fun b e hb => fwd_v hb) (fun i w hw => ?_) r
-  have := pos_of_gram T (fun w => gram_x T hc hz htok l.castSucc w) (fun p => sN_pos hc.εN
-    (ms0 c T (.msx l.castSucc p))) i (w := w) (by simp [hw])
-  simpa only [← row0_a] using this
+    (r : Fin c.S) : GenX.pg ((tfZ c).net.thStar T ((tfZ c).net.Ostar T)) 0 ((tfZ c).net.slot (φ (.v l h r)) 0)
+      ((tfZ c).net.slot (φ (.v l h r)) 0) ≠ 0 := by
+  have hreg := tfZ_netReg hc
+  refine Net.pivot_use0_ne hreg (Net.outerPL_star T hreg) tfZ_netWf (k := .v l h) (F := fun r => φ (.v l h r))
+    (G := fun r => .row (φ (.a l r)))
+    (fun r => FNet.ins_fw_fwd (F := tfZ c) (a := .v l h r) (e := .row (.a l r)) rfl) (fun b e hb => ?_) (fun i w hw =>
+      ?_) r
+  · obtain ⟨a, e₀, rfl, h⟩ := fwd_fw hb
+    obtain ⟨p, rfl⟩ := fwd_v h
+    exact ⟨p, rfl⟩
+  · have := pos_of_gram T (fun w => gram_x T hc htok l.castSucc w) (fun p => sN_pos hc.εN
+      (ms0 c T (φ (.msx l.castSucc p)))) i (w := w) (by simp [hw])
+    simpa only [← row0_a T] using this
 
 /-- **The pivots of the W_up uses are nonzero** (their inputs b_l are L²-independent). -/
 theorem pivot_up (htok : ∀ p q, ∑ a, c.x p a * c.x q a = if p = q then 1 else 0) (l : Fin c.L) (r : Fin c.S) :
-    GenX.pg ((tfNet c).thStar T ((tfNet c).Ostar T)) 0 ((tfNet c).slot (.hid l r) 0)
-      ((tfNet c).slot (.hid l r) 0) ≠ 0 := by
-  have hreg := tfNet_reg hc
-  refine Net.pivot_use0_ne hreg (Net.outerPL_star T hreg) tfNet_wf (k := .up l) (F := fun r => .hid l r)
-    (G := fun r => .row (.b l r)) (fun _ => rfl) (fun b e hb => fwd_up hb) (fun i w hw => ?_) r
-  have := pos_of_gram T (fun w => gram_y T hc hz htok l w) (fun p => sN_pos hc.εN (ms0 c T (.msy l p))) i (w := w)
-    (by simp [hw])
-  simpa only [← row0_b] using this
+    GenX.pg ((tfZ c).net.thStar T ((tfZ c).net.Ostar T)) 0 ((tfZ c).net.slot (φ (.hid l r)) 0)
+      ((tfZ c).net.slot (φ (.hid l r)) 0) ≠ 0 := by
+  have hreg := tfZ_netReg hc
+  refine Net.pivot_use0_ne hreg (Net.outerPL_star T hreg) tfZ_netWf (k := .up l) (F := fun r => φ (.hid l r))
+    (G := fun r => .row (φ (.b l r)))
+    (fun r => FNet.ins_fw_fwd (F := tfZ c) (a := .hid l r) (e := .row (.b l r)) rfl) (fun b e hb => ?_) (fun i w hw =>
+      ?_) r
+  · obtain ⟨a, e₀, rfl, h⟩ := fwd_fw hb
+    obtain ⟨p, rfl⟩ := fwd_up h
+    exact ⟨p, rfl⟩
+  · have := pos_of_gram T (fun w => gram_y T hc htok l w) (fun p => sN_pos hc.εN (ms0 c T (φ (.msy l p)))) i
+      (w := w) (by simp [hw])
+    simpa only [← row0_b T] using this
 
 end Gram
 
