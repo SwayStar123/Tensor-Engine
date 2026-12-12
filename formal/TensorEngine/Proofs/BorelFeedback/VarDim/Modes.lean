@@ -1,3 +1,5 @@
+import TensorEngine.Proofs.BorelFeedback.VarDim.PolynomialModeTransfer
+import TensorEngine.Proofs.BorelFeedback.VarDim.ModeEnvelope
 import TensorEngine.Proofs.BorelFeedback.VarDim.BoundedModeTransfer
 import TensorEngine.Proofs.BorelFeedback.VarDim.ModeState
 import TensorEngine.Proofs.BorelFeedback.VarDim.BalancedLocal
@@ -17,14 +19,6 @@ open Programs Programs.Measurable VardimReal VardimReal.Forward VardimRate
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ}
 variable (P : Program C M L) (v : Convention) (c : C) (f : Row K × Row L → ℝ)
 
-/-- Polynomial bounds plus every-order envelope tails upgrade the balanced-box modes. -/
-lemma polynomial_box_modes {R : ℝ} (hg : P.globalPoly K) (hf : GlobalPoly f)
-    (ht : ∀ p : ℕ, BoxTails P R c (fun x : Row K × Row L => (1 + ‖x.1‖ + ‖x.2‖) ^ p) (allDraws M))
-    (h : BoxTails P R c f (allDraws M)) :
-    EnvelopeMoments P .source c (K := K) (fun n : widthBox (C := C) R => n.val) ∧
-      BalancedModes.{u} P .source c f R := by
-  sorry
-
 /-- P446 3.2(4b): all upgrades along one ratio schedule, without box hypotheses. -/
 lemma ratio_modes {ρ : C → ℝ} (hρ : ∀ b, 0 < ρ b) (h : ExactHyp P (P.balanced ρ) K c f)
     (n : ℕ → PosProfile C) (w : ℕ → ℝ) (hn : RatioSchedule n w ρ) (hw : Tendsto w atTop atTop) :
@@ -35,11 +29,6 @@ lemma ratio_modes {ρ : C → ℝ} (hρ : ∀ b, 0 < ρ b) (h : ExactHyp P (P.ba
       (∃ s : ℕ, Summable (fun j => (w j)⁻¹ ^ s)) →
       ConditionalAS.{u} P .source c f n (fun _ => P.balanced ρ)) ∧
     DistinctRows (K := K) P .source n (P.balanced ρ) := by
-  sorry
-
-/-- The smooth envelope is admitted under either exact-composed or repaired hybrid hypotheses. -/
-lemma envelope_hybrid {p : Scales} (h : HybridHyp P p K c f) (q : ℕ) :
-    HybridHyp P p K c (fun x => (1 + ‖x.1‖ + ‖x.2‖) ^ q) := by
   sorry
 
 /-- The all-one reference in a nonempty box supplies effective Borel measurability. -/
@@ -143,9 +132,11 @@ theorem vardim_hybrid_box {R : ℝ} (hR : 1 ≤ R) (h : ∀ r ∈ ratioBox R, Hy
   refine ⟨hc, ht, ha, class_exchangeable P .source K hp,
     bounded_box_modes P c f hp hm ht, ?_⟩
   intro hg hf
-  apply polynomial_box_modes P c f hg hf _ ht
+  apply balanced_polynomial_modes hR hp hm hg hf hc ht
   intro q
-  exact (unconditional_box.{u} P c _ (hlocal _ fun r hr => envelope_hybrid P c f (h r hr) q)).2.1
+  obtain ⟨hC,hT,_⟩ := unconditional_box.{u} P c _ (R := R)
+    (hlocal _ fun r hr => hybrid_envelope_power P c f (h r hr) q)
+  exact ⟨hC,hT⟩
 
 /-- P446 3.2: moving centres and box modes use box hypotheses, ratio-schedule modes use only the local ratio. -/
 theorem vardim_feedback_box {R : ℝ} (hR : 1 ≤ R) (h : ∀ r ∈ ratioBox R, ExactHyp P (P.balanced r) K c f) :
