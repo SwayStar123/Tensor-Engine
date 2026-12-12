@@ -22,14 +22,10 @@ from tensor_engine.errors import REFUSALS as TYPED_REFUSALS
 from tensor_engine.exponents import ONE
 from tensor_engine.geometry import HYPERP
 from tensor_engine.primitives import PRIMITIVES
-from tensor_engine.solve import derive_for
 
 # Graph methods a step may call: every primitive builder and the graph-level declarations
 BUILDERS = frozenset(b for p in PRIMITIVES.values() for b in p.builders) | {"input", "loss", "tie_depth"}
 OPTIMIZERS = {o.name: o for o in (SGD, ADAM, MUON, LION, HYPERP)}     # the one name -> optimizer table
-SWEEP_OPTIMIZERS = tuple(OPTIMIZERS[n] for n in ("sgd", "adam", "muon", "lion"))    # what a recipe sweep derives under
-# derived as `validate.measure` derives (init held independent of depth), so a recipe that derives is one it measures
-INIT_INDEPENDENT_OF = ("depth",)
 # What a refusal is: a typed one (`errors.REFUSALS`) or a plain ValueError (the message says which); anything else
 # escaping `build` or a derivation is a crash, not a rejection.
 REFUSALS = (ValueError, *TYPED_REFUSALS)
@@ -241,15 +237,6 @@ def build(recipe: Recipe) -> Graph:
 
 # ----- validity ----------------------------------------------------------------------------------------------------
 
-@dataclass(frozen=True)
-class Outcome:
-    """What the engine did with a recipe under one optimizer: "derived", "rejected" (a loud refusal, with its
-    message) or "crashed" (any other exception: an engine-bug candidate)."""
-    optimizer: str
-    status: str
-    message: str = ""
-
-
 def failure(e: Exception) -> tuple[str, str]:
     """(status, message) of a failed derivation or build: "rejected" for an engine refusal, else "crashed"."""
     status = "rejected" if isinstance(e, REFUSALS) else "crashed"
@@ -261,40 +248,6 @@ def refusal_family(message: str) -> str:
     message = re.sub(r"(['\"]).*?\1", "'_'", message)
     message = re.sub(r"\b\w*\d\w*\b", "N", message)
     return re.sub(r"\s+", " ", message).strip()
-
-
-def check(recipe: Recipe, optimizers=SWEEP_OPTIMIZERS) -> tuple[Outcome, ...]:
-    """Build, then derive under each optimizer (a recipe that does not build is rejected under every one)."""
-    try:
-        graph = build(recipe)
-    except RecipeError as e:
-        return tuple(Outcome(o.name, "rejected", f"build: {e}") for o in optimizers)
-    except Exception as e:     # a builder crashing on a valid-looking step: an engine-bug candidate, recorded as such
-        return tuple(Outcome(o.name, "crashed", f"build: {type(e).__name__}: {e}") for o in optimizers)
-    out = []
-    for o in optimizers:
-        try:
-            derive_for(graph, o, init_independent_of=INIT_INDEPENDENT_OF)
-            out.append(Outcome(o.name, "derived"))
-        except Exception as e:     # recorded, never dropped: a refusal or a crash, told apart by `failure`
-            out.append(Outcome(o.name, *failure(e)))
-    return tuple(out)
-
-
-def smoke(recipe: Recipe, optimizer=ADAM) -> Outcome:
-    """A one-seed `validate.measure` along width at ratios (1, 2): whether the executor accepts the graph."""
-    from tensor_engine import validate
-    try:
-        graph = build(recipe)
-    except RecipeError as e:
-        return Outcome(optimizer.name, "rejected", f"build: {e}")
-    except Exception as e:     # recorded with its reason, like `check`
-        return Outcome(optimizer.name, "crashed", f"build: {type(e).__name__}: {e}")
-    try:
-        validate.measure(graph, optimizer, "width", (1, 2), seeds=1, **measure_kwargs(recipe))
-        return Outcome(optimizer.name, "measured")
-    except Exception as e:
-        return Outcome(optimizer.name, *failure(e))
 
 
 # ----- the generator -------------------------------------------------------------------------------------------------

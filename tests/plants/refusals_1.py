@@ -39,7 +39,7 @@ from tests.test_dual_overdrive import _tied_head
 from tests.test_embedding_max_norm import TOKENS as VIEWED_TOKENS, ViewedTable
 from tests.test_frontend_reach import _PositionTable, _trace_positions
 from tests.test_tp_rank_regime import BASE, TOKENS, _compare, _derive
-from tests.test_tp_primitives import _mhc_compare
+from tests.tp_primitive_cases import _mhc_compare
 
 ONE = Mono()
 SCALES = ("sigma", "mu", "grown")       # a parameter's symbolic scales (`solve._symbolic_forward`)
@@ -106,7 +106,7 @@ def _rank_compare(optimizer, measured: bool):
 
 @functools.cache
 def _deviation_call() -> tuple:
-    """`copy_deviation_rows`' arguments in the mHC graph's comparison (`tests.test_tp_primitives`)."""
+    """`copy_deviation_rows`' arguments in the mHC graph's comparison (`tests.tp_primitive_cases`)."""
     return calls(tp_compare, "copy_deviation_rows", _mhc_compare.__wrapped__)[0][0]
 
 
@@ -197,7 +197,7 @@ PLANTS = {
         LimitRefusal),
     "tensor_engine.tp.compare:copy_deviation_rows": guards(
         lambda fault: fault(), (_deviation,), [(lambda: _deviation(_deviating("tokens")),), (_off_axis,),
-                                                (lambda: _deviation(_absent),)], slow=True),
+                                                (lambda: _deviation(_absent),)]),
     "tensor_engine.tp.compare:particle_noise": guards(_noise, ({("delta", "real", 1)},), [({("delta", "zero", 1)},)]),
     "tensor_engine.tp.updates:leading_common": guards(
         _gradient, ((Series.of(_D) + Series.of(_E, HALF), _X), (-_D, _X)), [
@@ -304,6 +304,34 @@ def _window(size: int) -> torch.Tensor:
 def _masked(mask):
     """Attention under the fixed ``mask(width)``."""
     return _net(_attend(lambda m, x: m.mask), lambda w: _projections(w, mask=mask(w)))
+
+
+class _Windowed(nn.Module):
+    """Attention under a sliding window of 64 keys over ``length`` positions."""
+    def __init__(self, width, length):
+        super().__init__()
+        self.length, self.q, self.k, self.v = length, *(nn.Linear(width, width) for _ in range(3))
+        i = torch.arange(length)
+        self.register_buffer("mask", (i[None, :] <= i[:, None]) & (i[:, None] - i[None, :] < 64))
+
+    def forward(self, x):
+        return F.scaled_dot_product_attention(self.q(x), self.k(x), self.v(x), attn_mask=self.mask)
+
+
+@functools.cache
+def _windowed():
+    """`_Windowed` traced along a length whose builds (4, 8, 16) its window covers: its mask reads as causal."""
+    return trace(_Windowed, lambda m: (torch.randn(2, m.length, m.q.in_features),), None, {"x": "BTF"},
+                 axes={"width": (8, 16), "length": (4, 8)})
+
+
+def _past_window():
+    """`_windowed` set up at a length past its window, where its mask is no longer causal (the refusal as the folds
+    raised it: `Traced.check_forward` restates it)."""
+    try:
+        return _windowed().check_forward(_Windowed(16, 128), {"width": 16, "length": 128})
+    except FrontendError as refusal:
+        raise refusal.__context__ from None
 
 
 def _mha(call=lambda m, x: m.mha(x, x, x, need_weights=False)[0], layout="BTF", **options):
@@ -506,6 +534,7 @@ FRONTEND = {
         _masked(lambda w: torch.ones(5, 5, dtype=torch.bool).index_fill_(0, torch.tensor(0), False)),
         _masked(lambda w: CAUSAL.index_put((torch.tensor(3), torch.tensor(1)), torch.tensor(False))),
         _masked(_by_width(CAUSAL, torch.ones(5, 5, dtype=torch.bool))),
+        _past_window,
         *(functools.partial(_corrupt, "attention_mask", _masks(table), _masked(lambda w: CAUSAL)) for table in (
                 torch.ones(5, dtype=torch.bool), torch.ones(3, 3, dtype=torch.bool),
             torch.ones(5, 5, dtype=torch.long)))]),

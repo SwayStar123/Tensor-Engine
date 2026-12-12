@@ -36,7 +36,7 @@ from tensor_engine.parametric import (InfeasibleCertificate, ParameterRegion, Pa
                                       RegionalCertificate)
 from tensor_engine.parametric_verify import atlas_envelope
 from tensor_engine.precision.accumulation import Rounding, _error
-from tensor_engine.primitives.base import Accumulation, GatedStatistic, UnsupportedFirstStepError
+from tensor_engine.primitives.base import Accumulation, UnsupportedFirstStepError
 from tensor_engine.primitives.dependence import copies
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.shortconv import short_conv
@@ -53,7 +53,7 @@ from tests.test_dual_max_norm import _packed, _tied
 from tests.test_frontend_cases_heads import along_derivation
 from tests.test_imposed_scale import _additive_branch_graph
 from tests.test_scalar_temperature import clip
-from tests.test_tp_primitives import pairwise_scores
+from tests.tp_primitive_cases import pairwise_scores
 from tests.test_tp_reference import _keys_joined_from_a_zero_part
 from tests.tp_checks import norm_on_tape
 from tests.witnessed_rows import witnessed
@@ -103,12 +103,14 @@ TORCH_OPS = {
 # ---- the Lipschitz certificate ----------------------------------------------------------------------------------
 def _heads(layout: str):
     """Pairwise scores of two dense head inputs laid (batch, positions, head_dim, heads), or ``layout`` "partial":
-    (batch, positions, head_dim) only, or "other": naming a dim not theirs; the scores' op and the query."""
+    (batch, positions, head_dim) only, "packed": both in one axis, or "other": naming a dim not theirs; the scores' op
+    and the query."""
     g = Graph()
     heads, head_dim = g.dim("heads", width=1), g.dim("head_dim")
     q, k = (g.input(name, (heads, head_dim), encoding="dense") for name in "qk")
     scores = g.contract(q, k, over=head_dim, name="scores")
     q.layout = k.layout = {"full": ("batch", g.seq, head_dim, heads), "partial": ("batch", g.seq, head_dim),
+                           "packed": ("batch", g.seq, ("mul", head_dim, heads)),
                            "other": ("batch", g.seq, head_dim, g.dim("other"))}[layout]
     return scores.producer, q
 
@@ -175,8 +177,10 @@ LIPSCHITZ = {
     "tensor_engine.lipschitz:projected_norms": guards(_projected, (False,), [(True,)]),
     "tensor_engine.lipschitz:certify.<locals>.entry": guards(_entry, ("dense",), [("bogus",)]),
     "tensor_engine.lipschitz:factor": guards(_factor, (True,), [(False,)]),
+    "tensor_engine.lipschitz:feature_entries": guards(lambda layout: L.feature_entries(_heads(layout)[1]), ("packed",),
+                                                      [("partial",)]),
     "tensor_engine.lipschitz:feature_axes": guards(lambda layout: L.feature_axes(_heads(layout)[1]), ("full",),
-                                                   [("partial",)]),
+                                                   [("packed",)]),
     "tensor_engine.lipschitz:spread": guards(lambda op: L.spread(op), (_heads("full")[0],),
                                              [(M.mlp().ops[0],)]),
     "tensor_engine.lipschitz:spread_ratio": guards(_spread_ratio, ("full",), [("other",)]),
@@ -318,7 +322,7 @@ NORM = {
         ("l2",), ("rms", 3), ("rms", 1, True)], (FirstStepRefused, FirstStepRefused, UnsupportedFirstStepError)),
     "tensor_engine.primitives.norm:Norm._concentrates": guards(_concentrates, (), [
         (False, {"gated": True}), (False, {"atom": _atom()}), (False, {"row_atom": _atom()}), (True, {})],
-        (GatedStatistic, UnsupportedFirstStepError, UnsupportedFirstStepError, UnsupportedFirstStepError)),
+        UnsupportedFirstStepError),
     "tensor_engine.primitives.norm:Norm._radial_share": guards(_radial_share, (False,), [
         (True,), (True, True, None)], UnsupportedFirstStepError),
     "tensor_engine.primitives.norm:Norm._profile_floor": guards(_profile_floor, (1,), [(3,)],
@@ -430,7 +434,7 @@ TRACES = {
         ("grouped_buffer",), ("grouped_rank4",), ("grouped_batched",), ("grouped_fan_in",), ("grouped_extra",)],
         FrontendError),
     "tensor_engine.primitives.shortconv:ShortConv.trace": guards(_traced, ("conv",), [
-        ("conv_buffer",), ("conv_layout",), ("conv_split",)], FrontendError, slow=True),
+        ("conv_buffer",), ("conv_layout",), ("conv_split",)], FrontendError),
 }
 
 

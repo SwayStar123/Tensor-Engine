@@ -619,7 +619,8 @@ def traced_power_law(axis: str, values: tuple) -> Stated:
                   f"{axis} = {', '.join(map(str, values))} (integers and scalars exact over the pair; at the "
                   "third build integers within one rounding, scalars exact or an exact power of such a traced "
                   "integer extent, else refused even if rounded; loaded tables within their sampling noise): a clamp "
-                  "outside these builds is not seen by the derivation. Setup on a target refuses one in its parameter "
+                  "outside these builds is not seen by the derivation (e.g. a sliding attention window wider than every "
+                  "traced key count reads as causal). Setup on a target refuses one in its parameter "
                   "shapes, FX operations or a value the trace reads in every build, at the target's example input "
                   "(`Traced.check_forward`); not one in a branch taken only for other input shapes.")
 
@@ -757,7 +758,7 @@ RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "batch x seq at least), so at least 64 ln 9 (1 + rho) cap / eps^2, unsatisfiable at realistic widths; reading the "
     "engine's pass as such a program is not formalised. A fan ratio growing with width has only the operator-norm "
     "upper bound (claims.PROPAGATION_SPLIT). Out of order a square W0 can cancel it or exceed 1 + rho (P51 6.1; "
-    "measured: tests/test_transpose_bounds.py, tests/test_backward_chronology.py). Stated where `backward_scale` does "
+    "measured: tests/test_transpose_bounds.py, docs/findings_log.md 2026-11-10). Stated where `backward_scale` does "
     "not certify its source at one snapshot (Q = its per-step uses), in any order; where it does, only the coefficient "
     "(`product scale coefficient`). At training gradient scale: `trained random backward independence`.",
     special_cases=("netsor_transpose_master_theorem", "netsor_transpose_zdot", "propagation_zdot",
@@ -769,7 +770,7 @@ RANDOM_BACKWARD_INDEPENDENCE = Stated(
 BACKWARD_CLT_CONSTANT = Stated(
     "backward CLT constant",
     "At init a random linear map's transposed read has mean square exactly k^2 sigma^2 fan-out ms(g), "
-    "not merely within a constant (`Linear.first_step`). Measured, not proved (`tests/test_backward_chronology.py`): "
+    "not merely within a constant (`Linear.first_step`). Measured, not proved (docs/findings_log.md 2026-11-10): "
     "the ratio to this CLT value exceeds 1 for the ordered tanh head, and the identity head's chi^2_{m + n - 1} law "
     "puts it at 1 + rho in the width limit; the exponent-level init reading does not imply equality.",
 )

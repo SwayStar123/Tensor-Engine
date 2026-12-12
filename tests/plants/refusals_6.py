@@ -18,11 +18,11 @@ import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, Sphere, derive_for, parameterize
-from tensor_engine import assumptions as A, calculus, rules, sde
+from tensor_engine import assumptions as A, calculus, core, rules
 from tensor_engine.assumptions import Assumptions, Beta, BroadcastMean, DataLaw, Decided, Stated, Structure
 from tensor_engine.backward_scale import band
 from tensor_engine.buffers import AlibiSlopes, BufferFamily, RotaryFrequencies
-from tensor_engine.calculus import (Chain, Elementwise, Kronecker, MemoryClocks, Orthogonal, transform_rule_data,
+from tensor_engine.calculus import (H, Chain, Elementwise, Kronecker, MemoryClocks, Orthogonal, transform_rule_data,
                                     with_settings)
 from tensor_engine.contract import update_contract
 from tensor_engine.claims import CLAIMS
@@ -43,7 +43,7 @@ from tensor_engine import step_constants as sc_module
 from tensor_engine.along import Along
 from tensor_engine.step_constants import (Coupling, Stat, StepContext, StepRule, chi2_mean, drawn_action,
                                           gradient_matrix, mix_uses, spectral_divergence, step_constants)
-from tensor_engine.symbolic_betas import Gaps, NotEvaluated, NotRational, VanishingLead, ZeroGap, _pow, lead
+from tensor_engine.symbolic_betas import Gaps, NotEvaluated, NotRational, ZeroGap, _pow
 from tensor_engine.torch_model import GraphModel, Shape, loss_fn
 from tensor_engine import torch_optim
 from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer, layout_item, update_config
@@ -59,8 +59,6 @@ NOT_CHECKS = {
     for name in ("__array_function__", "__bool__", "__float__", "__getattr__.<locals>.refused")} | {
     "tensor_engine.primitives.feature_reduce:FeatureReduce.first_step": "unplantable: the primitive refuses "
                                                                          "unconditionally, so no clean case returns"}
-
-H = sde.H
 
 
 # ----- assumptions ----------------------------------------------------------------------------------------------------
@@ -169,13 +167,16 @@ SDE = {
         Plant(lambda: parameter_schedules(mlp_derivation(SLOW_RANK_ONE), SLOW_RANK_ONE, TrainingScale()),
               lambda: parameter_schedules(mlp_derivation(), ADAM, TrainingScale()), raises=DerivationError)),
     "tensor_engine.sde:schedule": tuple(Plant(lambda a=a: _schedule(**a), _schedule, raises=ValueError) for a in (
-        {"exposure": 1},
+        {"exposure": 1}, {"betas": (0.5,)},
         {"transform": transform_rule_data(Elementwise(), memory_clocks=MemoryClocks(Mono.of(width=1), H))},
         {"transform": transform_rule_data(Elementwise(), memory_clocks=MemoryClocks(Mono(), H))},
         {"transform": transform_rule_data(Elementwise(damped=False), memory_class="hybrid")},
         {"scale": replace(WEAK, displacement=Mono.of(width=1))},
         {"transform": Elementwise(memory_class="fixed"),
-         "scale": replace(WEAK, stationary_response="skewed", innovations=None)})),
+         "scale": replace(WEAK, stationary_response="skewed", innovations=None)})) + (
+             Plant(mock.patch.object(core, "schedule", mock.Mock(side_effect=core.CoreError("protocol")))(
+                       _schedule),
+                   _schedule, raises=core.CoreError),),
 }
 
 
@@ -189,7 +190,7 @@ def _rope_op():
 
 @cache
 def _alibi_op():
-    from tests.test_tp_primitives import _alibi_attention
+    from tests.tp_primitive_cases import _alibi_attention
     return _alibi_attention().tensors["scores_alibi"].producer
 
 
@@ -222,9 +223,7 @@ SYMBOLIC = {
     "tensor_engine.symbolic_betas:Gaps.__pow__": guards(lambda x, n: x ** n, (GAP1, 2), [(GAP1, 0.5), (ZERO_GAP, -1)],
                                                         (NotRational, ZeroGap)),
     "tensor_engine.symbolic_betas:Gaps.__truediv__": guards(lambda x: GAP1 / x, (GAP2,), [(ZERO_GAP,)], ZeroGap),
-    "tensor_engine.symbolic_betas:_pow": guards(lambda n: _pow(GAP1.num, n), (2,), [(1000,)], NotEvaluated),
-    "tensor_engine.symbolic_betas:lead": guards(lambda c: lead(GAP1 - GAP2, (1, 1), c), ((1, 2),), [((1, 1),)],
-                                                VanishingLead),
+    "tensor_engine.symbolic_betas:_pow": guards(lambda n: _pow(GAP1.num, n, GAP1.size), (2,), [(1000,)], NotEvaluated),
 }
 
 
@@ -469,7 +468,7 @@ def _fixed_buffer(name, value=None):
 
 @cache
 def _alibi_model():
-    from tests.test_tp_primitives import ALIBI_BASE, _alibi_attention
+    from tests.tp_primitive_cases import ALIBI_BASE, _alibi_attention
     model = _model(_alibi_attention(), ALIBI_BASE)
     model(torch.zeros(1, 3, dtype=torch.long))
     return model
@@ -809,7 +808,7 @@ def _own_rows():
 
 
 def _coupled_under_muon():
-    from tests.test_first_step_pool import BASE, BATCH, SEQ, pool_graph
+    from tests.first_step_graphs import BASE, BATCH, SEQ, pool_graph
     return predict(pool_graph(zero_logits=True, shared=True), MUON, BASE, {}, BATCH, SEQ)
 
 
@@ -861,19 +860,13 @@ def _clean_result():
 
 @cache
 def _pool_result():
-    from tests.test_first_step_pool import BASE, BATCH, SEQ, pool_graph
+    from tests.first_step_graphs import BASE, BATCH, SEQ, pool_graph
     return predict(pool_graph(), ADAM, BASE, {}, BATCH, SEQ)
 
 
 def _cross(other):
     steps = _pool_result().params
     return steps[("W_v", 0)].cross_factor(steps[(other, 0)], 4.0)
-
-
-def _paired(draws_a, draws_b):
-    step = next(iter(_clean_result().params.values()))
-    a, b = (replace(step, drawn=tuple((w, step) for w in draws)) for draws in (draws_a, draws_b))
-    return a.paired(b, lambda x, y: 1.0)
 
 
 def _sc(**fields):
@@ -966,8 +959,6 @@ STEP = {
         lambda delta, mean=0.0: _law(delta=delta, mean=mean), (Stat(0.1),),
         [(Stat(0.1, profile=np.ones(3)),), (Stat(0.1, profile=np.ones(16)), 1.0)], FirstStepRefused),
     "tensor_engine.step_constants:ParamStep.cross_factor": guards(_cross, ("W_z",), [("W_out",)], FirstStepRefused),
-    "tensor_engine.step_constants:ParamStep.paired": guards(_paired, ((), ()), [((1.0,), ()), ((0.0,), (0.0,))],
-                                                            FirstStepRefused),
     "tensor_engine.step_constants:StepContext.coherence": guards(
         _coherence, (Stat(1.0), Stat(1.0, loss_kernel=KERNEL)),
         [(Stat(1.0, positions=2), Stat(1.0, loss_kernel=KERNEL)), (Stat(1.0), Stat(1.0))],

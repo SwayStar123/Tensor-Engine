@@ -21,7 +21,8 @@ from typing import TYPE_CHECKING, NamedTuple
 
 from . import core, dataflow
 from .checks import Fired
-from .graph import Dim, Graph, Op, Tensor, exact_count
+from .graph import Dim, Graph, Op, Tensor, conv_extent, exact_count
+from .physical_layout import holds_features
 
 if TYPE_CHECKING:
     from .assumptions import Stated
@@ -123,6 +124,15 @@ class IndexMap:
     rows of a fixed table it also reads by position (1: none; None: uncounted, or fresh randomness)."""
     inputs: tuple[Map, ...]
     rows: int | None = 1
+
+
+def lead_axes(t: Tensor, layout) -> tuple[tuple[int, ...], tuple[int, ...]]:
+    """The axes of ``t``'s physical ``layout`` holding its positions (`counts.position_axes`) and its keys: on a
+    pairwise tensor (`primitives.base.laid_out_pairwise`) the first is its queries', the rest its keys'."""
+    from .counts import position_axes
+    from .primitives.base import laid_out_pairwise
+    axes = position_axes(layout)
+    return (axes[:1], axes[1:]) if laid_out_pairwise(t) else (axes, ())
 
 
 def unknown(op: Op) -> IndexMap:
@@ -266,13 +276,15 @@ def _shared(graph: Graph, expr):
 def recorded_index(t: Tensor) -> int | None:
     """The index of the position axis ``t``'s recorded layout states as a count expression (`graph.count_value`'s; a
     bare number or scale there may be a size the trace saw, not an extent at every shape): the entry after the batch,
-    else (a channels-first layout) its one entry besides the batch and its dims; None where it states none."""
+    else (a channels-first layout) its one entry besides the batch and its features (`physical_layout.holds_features`);
+    None where it states none."""
     layout = t.physical_layout
     if layout is None or len(layout) < 2 or layout[0] != "batch":
         return None
-    rest = [i for i in range(1, len(layout)) if not any(layout[i] is d for d in t.dims)]
-    i = 1 if isinstance(layout[1], tuple) or len(rest) != 1 else rest[0]
-    return i if isinstance(layout[i], tuple) else None
+    rest = [i for i in range(1, len(layout)) if not holds_features(layout[i])]
+    if len(rest) != 1 and rest[:1] != [1]:
+        return None
+    return rest[0] if isinstance(layout[rest[0]], tuple) else None
 
 
 def _recorded_axis(t: Tensor):
@@ -397,9 +409,7 @@ class _Encoder:
         if kind == "floordiv" and len(args) == 2:
             return f"/ {self.expr(args[0])} {self.expr(args[1])}"
         if kind == "conv" and all(type(v) is int for v in args[1:]):     # its `count_value`, in the core's arithmetic
-            source, kernel, stride, padding, dilation = args
-            shift = 2 * padding - dilation * (kernel - 1) - 1
-            return self.expr(("add", ("floordiv", ("add", source, shift), stride), 1))
+            return self.expr(conv_extent(*args))
         if kind == "slice" and len(args) == 4 and all(b is None or type(b) is int for b in args[1:]):
             return " ".join(["s", self.expr(args[0]), *("_" if b is None else str(b) for b in args[1:])])
         if kind == "slice":     # its kind names the bounds present, so different slices stay apart

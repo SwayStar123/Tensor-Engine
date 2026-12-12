@@ -188,7 +188,6 @@ def test_held_inits_name_only_the_inits_not_solved_jointly():
     assert stated(d, "inits held on joint rays").statement.startswith("W_a, W_b, W_in, W_out: ")
 
 
-@pytest.mark.slow
 def test_a_joint_rule_left_at_its_product_is_stated():
     """readout_into_stack under SGD: the steps coupled over (depth, inner, outer) have no identified pieces."""
     d = derive_for(readout_into_stack(), SGD)

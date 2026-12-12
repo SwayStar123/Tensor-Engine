@@ -3,6 +3,8 @@ against `exponents` on scales of every form, and the call log's replay."""
 from __future__ import annotations
 
 import re
+import subprocess
+import sys
 import warnings
 from fractions import Fraction
 from itertools import product
@@ -15,14 +17,16 @@ from scipy.integrate import quad
 from tensor_engine import (ADAM, MUON, CoreUnavailableWarning, copies, core, derive_for, gauss_quad, index_maps, lint,
                            rule_memo, separable, solve, vanish)
 from tensor_engine.assumptions import ExactRank, Structure
-from tensor_engine.calculus import SHAMPOO, SOAP, Chain
+from tensor_engine.calculus import SHAMPOO, SOAP, Chain, Identity
 from tensor_engine.claims import BALANCED_RANK_ONE_SIGN
 from tensor_engine.defn import reads as defn_reads
+from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono, mono_max, mono_min
 from tensor_engine.graph import DENSE, Graph
 from tensor_engine.model_zoo.models import transformer
 from tensor_engine.param_geometry import param_geometry
 from tensor_engine.primitives import of
+from tensor_engine.sde import Exposure, TrainingScale, Undetermined, schedule
 from tensor_engine.update_norms import Balanced
 from tests import copy_deviation_audit as audit
 from tests.derivation_grid import GRAPHS
@@ -68,6 +72,17 @@ def test_answers_agree_with_exponents(x, y):
     assert total.le(x + y) and (x + y).le(total)
 
 
+def test_product_comparisons_at_large_exact_endpoints():
+    n = 4 * 10 ** 6
+    delta = Fraction(1, 10 ** 55)
+    for k in (-1, 0, 1):
+        assert core.sign_of_product([(Fraction(1, 1 << n), Fraction(1)),
+                                     (Fraction(np.int64(2)), n + k * delta)]) == k
+    assert core.sign_of_product([(Fraction(3 ** 2001), Fraction(1, 2001)), (Fraction(3), Fraction(-1))]) == 0
+    assert core.sign_of_product([(Fraction(3 ** 2003), Fraction(2001, 2003)),
+                                 (Fraction(3 ** 2001), Fraction(-1))]) == 0
+
+
 def test_axis_names_round_trip():
     odd = Mono.of(**{"a b%c\tä": 1})
     assert core.witness(odd, Mono()) == {"a b%c\tä": 1}
@@ -76,6 +91,8 @@ def test_axis_names_round_trip():
 
 
 def test_malformed_requests_are_refused():
+    for text in ("sign-log 200000", "unit-shift 200000", "unit-shift 0 200000", "unit-shift 0 1 200000"):
+        assert core.request(text) == "error count exceeds 256"
     assert core.request("le 1 0 1 0").startswith("error ")
     assert core.request("le 1 1 2 w 1 1 w 1 1 1 1 0").startswith("error ")      # a repeated axis
     assert core.request("le 1 1 1 w 1 0 1 1 0").startswith("error ")            # a zero denominator
@@ -86,6 +103,29 @@ def test_malformed_requests_are_refused():
     for op, descriptor in product(("structure", "rank"), ("spectral", "rotated 1 1 0 0 0", "balanced 2 3",
                                                           "balanced 1 -1", "spectral width", "sign")):
         assert core.request(f"{op} {descriptor}").startswith("error "), (op, descriptor)
+
+
+HEAP_PROBE = """
+import ctypes, threading
+from tensor_engine import core
+for _ in range(8):
+    thread = threading.Thread(target=core.request, args=("proved",))
+    thread.start()
+    thread.join()
+kernel32 = ctypes.WinDLL("kernel32")
+kernel32.GetProcessHeap.restype = ctypes.c_void_p
+kernel32.HeapValidate.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_void_p]
+print("intact" if kernel32.HeapValidate(kernel32.GetProcessHeap(), 0, None) else "corrupted")
+"""
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="a Windows failure: only there does a runtime with "
+                                                    "local-exec TLS link into a shared library")
+def test_the_cores_thread_state_leaves_the_process_heap_intact():
+    """Threads that call the core and exit, in a fresh process: the runtime's thread-locals stay in the core's own TLS
+    block (`tools/build_core.py`)."""
+    done = subprocess.run([sys.executable, "-c", HEAP_PROBE], cwd=FORMAL.parent, capture_output=True, text=True)
+    assert (done.returncode, done.stdout.strip()) == (0, "intact"), done.stderr
 
 
 def test_every_transforms_rank_is_its_cap_when_flat():
@@ -140,6 +180,18 @@ def test_replay_reruns_a_log_and_flags_a_tampered_reply(tmp_path, monkeypatch):
         core.le(x, y)
         core.witness(y, x)
         core.scale_max(x, y)
+    core.unit_shift(Mono.of(batch=1), scales[1])
+    # Compare (a^3 + k)^(2/3) with a^2, including a hex operand past the decimal digit limit.
+    a = (1 << 5633) + 1
+    for k in (0, -1):
+        left, right = (a ** 3 + k) ** 2, a ** 6
+        assert core.sign_of_product([(Fraction(a ** 3 + k), Fraction(2, 3)),
+                                     (Fraction(a ** 2), Fraction(-1))]) == (left > right) - (left < right)
+    b, d, u, v = (Fraction(1, 2 ** k - 1) for k in (4095, 4094, 4093, 4091))
+    original = Mono.of(batch=b, tokens=d, experts=u)
+    shifted = core.unit_shift(original, Mono.of(experts=-v))
+    assert shifted.get("experts").denominator.bit_length() > 16000
+    assert core.unit_shift(shifted, Mono.of(experts=v)) == original
     monkeypatch.delenv("TE_CORE_LOG")
     assert core.replay(log) == 0
     lines = log.read_text(encoding="utf-8").splitlines()
@@ -156,12 +208,24 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert set(core.FALLBACKS) == {
         "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "at_least", "_combined", "ties",
         "zero_set", "parities", "separable", "structure", "update_rank", "time_class", "time_round",
-        "half_line_moments", "reads",
+        "half_line_moments", "clock_reading", "filter_report", "reads",
     }
     pairs = list(product(_scales()[4:], repeat=2))
     built = [(core.scale_max(x, y), core.scale_add(x, y)) for x, y in pairs]
     core.clear_cache()
     monkeypatch.setattr(core, "_LIB", None)
+    batch = Mono.of(batch=1)
+    assert Exposure().seen(batch) is batch
+    with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
+        Exposure(Mono.of(experts=-1)).seen(batch)
+    assert core.clock_reading(Mono()) == ("unavailable", core.UNAVAILABLE.name)
+    assert core.filter_report((Mono(), Mono()), None, None) == core.UNAVAILABLE.name
+    refused = schedule(Identity(), TrainingScale.noise_dominated(duration_exponent=None))
+    assert refused.assumes == (core.UNAVAILABLE,)
+    assert all(getattr(refused, field) == Undetermined(core.UNAVAILABLE.statement)
+               for field in ("lr", "steps", "gain", "update", "eps", "weight_decay", "weight_decay_decoupled",
+                             "weight_decay_gradient_coupled", "one_minus_beta1", "one_minus_beta2", "step_diffusion",
+                             "unit"))
     for x, y in pairs:
         assert core.le(x, y) is core.UNKNOWN and core.witness(x, y) is core.UNKNOWN
         with pytest.raises(TypeError):

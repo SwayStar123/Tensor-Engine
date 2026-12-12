@@ -14,11 +14,13 @@ from torch import nn
 from tensor_engine import ADAM, SGD, derive_for, parameterize
 from tensor_engine import validate as V
 from tensor_engine.assumptions import DataLaw
-from tensor_engine.errors import UnsupportedMeasurementError
+from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
 from tensor_engine.exponents import Mono
 from tensor_engine.frontend import _symbolic_trace, node_block, stack_stream, stream_positions, trace
 from tensor_engine.graph import Graph
+from tensor_engine.index_maps import IndexMap, Map
 from tensor_engine.objectives import CROSS_ENTROPY, MSE, Objective
+from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives.keymask import objective
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import compare, expected_quantities, gate, measured, module_conformance
@@ -213,7 +215,7 @@ def _stream_start(moved: bool):
 def _slices_lost(lost: bool):
     """`_module_measure` of `_FusedMHC` along depth, its row slices' gradients recorded at the first pass; with
     ``lost``, missing at the second (forced), so null blocks would be left out at one pass and pooled at the other."""
-    from tests.test_mhc_depth import _FusedMHC
+    from tests.mhc_depth_cases import _FusedMHC
     traced = trace(lambda **kw: _FusedMHC(**kw), lambda m: (torch.randint(0, 64, (2, 8)),), None, {"idx": "BT"},
                    axes={"width": (32, 64), "depth": (1, 2)})
     d = derive_for(traced.graph, ADAM)
@@ -300,6 +302,28 @@ def _stack_example(model):
     return (torch.randn(2, 4, model.blocks[0].proj.in_features),)
 
 
+class _Joined(nn.Module):
+    """Its first two positions joined back after its own (`torch.cat`): a concat whose extent sums its parts'."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.proj = nn.Linear(3, width, bias=False)
+        self.out = nn.Linear(width, 5, bias=False)
+
+    def forward(self, x):
+        y = self.proj(x)
+        return self.out(torch.cat([y, y[:, :2]], 1))
+
+
+def _wrong_extents():
+    """`module_conformance` of `_Joined`, its concat's index map planted to read the first part at every position: its
+    derived extent the second part's, which execution refutes (`validate.executed_extents`)."""
+    def joined(self, op):
+        return IndexMap((Map("all"),) + (Map(),) * (len(op.inputs) - 1), None)
+    with mock.patch.object(type(PRIMITIVES["concat"]), "index_map", joined):
+        return _misused(_Joined, lambda model: (torch.randn(2, 6, 3),), "BTF", law=CROSS_ENTROPY)
+
+
 # each misuse a guard of `module_conformance` refuses before (or, unobservable, after) measuring
 MISUSES = ((ValueError, lambda: _misused(steps=0)), (ValueError, lambda: _misused(seeds=0)),
            (ValueError, lambda: _misused(lambda: BiaslessMLP(16), axes={})),
@@ -309,7 +333,8 @@ MISUSES = ((ValueError, lambda: _misused(steps=0)), (ValueError, lambda: _misuse
            (ValueError, lambda: _misused(ReluStack, _stack_example, "BTF", {"width": (8, 16), "depth": (1, 2)},
                                          law=CROSS_ENTROPY, ratios={"depth": (1, 2, 4)})),
            (ValueError, lambda: module_conformance(BiaslessMLP, EXAMPLE, *_biasless(), ADAM, seeds=1, axes=["bogus"])),
-           (U, lambda: _hidden(False)), (ValueError, lambda: _hidden(True)), (U, _dropped))
+           (U, lambda: _hidden(False)), (ValueError, lambda: _hidden(True)), (U, _dropped),
+           (DerivationError, _wrong_extents))
 
 
 def _compared(edit=lambda data: data, measured=_mlp_measured, rules: bool = True) -> list:

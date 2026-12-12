@@ -1,17 +1,17 @@
 """`experiments.release.premises`: a run's premise evidence bound to its builds, its gate decided once for every
 rank, its record published whole; the sweep's premise runs, the engine key's traced expert axis; old checkpoints."""
+
 import json
 from pathlib import Path
 from dataclasses import replace
-
 import pytest
 import torch
-
 from experiments.release import arms, gates, premises, sweep
 from experiments.release.config import RunConfig
 from experiments.release.train import _load, _save
 from tensor_engine.errors import DerivationError
 from tensor_engine.validate import CheckReading
+
 
 SOURCE = {"engine": "e", "commit": "c", "edits": "d", "seed": 1}
 BUILDS = {"target": {"width": 512}, "base": {"width": 256}, "reference": {"width": 256}}
