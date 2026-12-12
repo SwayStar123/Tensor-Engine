@@ -24,6 +24,7 @@ from functools import lru_cache, wraps
 from pathlib import Path
 
 from .assumptions import Stated, Structure
+from .errors import DerivationError
 from .exponents import Mono, Scale, _exact, normal, representation
 
 LIBRARY = Path(__file__).parent / "_core" / {"win32": "tecore.dll", "darwin": "libtecore.dylib"}.get(
@@ -172,13 +173,14 @@ def _ray(answer: str) -> tuple | None:
     return None if answer == "none" else read_mono(iter(answer.split()))._powers
 
 
-_READ = {"le": _truth, "witness": _ray, "max": decode, "add": decode}
+_READ = {"le": _truth, "witness": _ray, "max": decode, "add": decode, "unit-shift": decode}
 
 
 @lru_cache(maxsize=1 << 16)
 def _reply(op: str, fx, fy) -> str:
-    """The core's answer text to ``op`` on two scales' groups; a refusal raises and is not cached."""
-    return ask(f"{op} {encode(fx)} {encode(fy)}")
+    """Scale op reply before normalisation; a refusal raises and is not cached."""
+    first = _mono(fx) if op == "unit-shift" else encode(fx)
+    return ask(f"{op} {first} {encode(fy)}")
 
 
 _cached = _exact(_reply)        # representations hashed as raw values, also inside swept blocks
@@ -230,6 +232,16 @@ def scale_max(x: Scale, y: Scale) -> Scale:
 @verified(_exact_sum)
 def scale_add(x: Scale, y: Scale) -> Scale:
     return _answer("add", representation(x), representation(y))
+
+
+def _no_unit_shift(x: Scale, e: Mono):
+    raise DerivationError(f"cannot change data units: {UNAVAILABLE.name}")
+
+
+@verified(_no_unit_shift)
+def unit_shift(x: Scale, e: Mono) -> Scale:
+    """Read batch and tokens in units of ``e`` (`Proofs/Core/TimeUnits.lean`: `sval_unitShift`)."""
+    return _answer("unit-shift", e, representation(x))
 
 
 @lru_cache(maxsize=None)
@@ -430,7 +442,7 @@ def replay(log: Path) -> int:
     differences = 0
     for line in log.read_text(encoding="utf-8").splitlines():
         text, logged = line.split("\t")
-        if text.startswith(("reads.", "structure ", "rank ", "time.")):     # its reply as logged (`index_maps`, descriptors)
+        if text.startswith(("reads.", "structure ", "rank ", "time.", "unit-shift ")):
             if request(text) != logged:
                 differences += 1
                 print(f"{text}\n  logged: {logged}\n  core:   {request(text)}")
