@@ -109,6 +109,24 @@ lemma profile_average_tendsto {B : Set (PosProfile C)} {p : PosProfile C → Sca
   filter_upwards [hB] with n hn
   simpa only [pow_one] using hRate n hn
 
+/-- Summability on the minimum widths controls the class-average error along a schedule. -/
+lemma profile_average_complete {B : Set (PosProfile C)} {p : PosProfile C → Scales}
+    (ht : P.Tails (Filter.principal B) v K c f p (allDraws M))
+    (n : ℕ → PosProfile C) (hn : ∀ j, n j ∈ B) {s : ℕ}
+    (hs : Summable (fun j => ((minDim (n j).1 : ℝ)⁻¹)^s)) :
+    ∀ ε > (0 : ℝ), (∑' j, matsLaw M (Width (n j))
+      {W | ε ≤ |P.average v (n j) c f W - P.realLimit (p (n j)) c f|}) ≠ ⊤ := by
+  intro ε hε
+  obtain ⟨A,hA,hRate⟩ := profile_average_tail P v c f ht ε hε s
+  refine ne_top_of_le_ne_top ?_ (ENNReal.tsum_le_tsum fun j => hRate (n j) (hn j))
+  simp only [div_eq_mul_inv,ENNReal.inv_pow,ENNReal.tsum_mul_left]
+  apply ENNReal.mul_ne_top hA
+  have he (j : ℕ) : ENNReal.ofReal (((minDim (n j).1 : ℝ)⁻¹)^s) =
+      ((minDim (n j).1 : ℝ≥0∞)⁻¹)^s := by
+    have hp : (0 : ℝ) < minDim (n j).1 := Nat.cast_pos.2 (minDim_pos (n j).2)
+    rw [ENNReal.ofReal_pow (inv_nonneg.2 hp.le), ENNReal.ofReal_inv_of_pos hp, ENNReal.ofReal_natCast]
+  simp_rw [← he]
+  exact hs.tsum_ofReal_ne_top
 /-- Bounded-test modes follow by exchangeability and the all-order moving-centre tails. -/
 lemma bounded_box_modes {R : ℝ} (hp : P.jointBorel K) (hm : Measurable (P.classTest c f)) (ht : BoxTails P R c f (allDraws M))
     (hb : TestBounded f) : BalancedModes.{u} P .source c f R := by
@@ -118,17 +136,7 @@ lemma bounded_box_modes {R : ℝ} (hp : P.jointBorel K) (hm : Measurable (P.clas
       (profile_average_tendsto P .source c f ht)
   · intro n hn hsum
     obtain ⟨s,hs⟩ := hsum
-    apply bounded_conditional_of_summable P .source c f hp hm hb n (p ∘ n)
-    intro ε hε
-    obtain ⟨A,hA,hRate⟩ := profile_average_tail P .source c f ht ε hε s
-    refine ne_top_of_le_ne_top ?_ (ENNReal.tsum_le_tsum fun j => hRate (n j) (hn j))
-    simp only [div_eq_mul_inv,ENNReal.inv_pow,ENNReal.tsum_mul_left]
-    apply ENNReal.mul_ne_top hA
-    have he (j : ℕ) : ENNReal.ofReal (((minDim (n j).1 : ℝ)⁻¹)^s) =
-        ((minDim (n j).1 : ℝ≥0∞)⁻¹)^s := by
-      have hp : (0 : ℝ) < minDim (n j).1 := Nat.cast_pos.2 (minDim_pos (n j).2)
-      rw [ENNReal.ofReal_pow (inv_nonneg.2 hp.le), ENNReal.ofReal_inv_of_pos hp, ENNReal.ofReal_natCast]
-    simp_rw [← he]
-    exact hs.tsum_ofReal_ne_top
+    exact bounded_conditional_of_summable P .source c f hp hm hb n (p ∘ n)
+      (profile_average_complete P .source c f ht n hn hs)
 
 end TensorEngine.BorelFeedback.VarDim
