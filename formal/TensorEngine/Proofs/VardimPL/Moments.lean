@@ -5,7 +5,6 @@
    no rank hypothesis. ClipMom supplies the vector table for the whole family. Jensen's bound (4.23) gives
    the scalar table, and dropping the unread moment maps gives the moment-free theorem. -/
 import TensorEngine.Proofs.Programs.ClipMom.FeedbackMoments
-import TensorEngine.Proofs.Programs.Univ.Markov
 import TensorEngine.Proofs.VardimPL.Witness
 
 open MeasureTheory Finset

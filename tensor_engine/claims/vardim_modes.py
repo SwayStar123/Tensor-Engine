@@ -1,4 +1,4 @@
-"""TP3's VarDim modes beyond proportional schedules (G9; P444 T1(c), T2)."""
+"""TP3's VarDim modes beyond proportional schedules."""
 from __future__ import annotations
 
 from .core import Claim, claim_exports
@@ -21,7 +21,7 @@ VARDIM_RATIO_MODES = Claim(
         "hypothesis, class rows with broadcast moments are exchangeable, PL averages converge to the limit at ρ in "
         "every real L^r, r ≥ 1, single-row means converge uniformly in the row, conditional means given any B_m "
         "converge in L¹ under any coupling, and distinct rows converge jointly in law to iid limit rows uniformly "
-        "over the selected indices (P444 T2(i), from `vardim_feedback_balanced_rate` and "
+        "over the selected indices (from `vardim_feedback_balanced_rate` and "
         "`uniform_moments_feedback`). No almost-sure clause."
     ),
     terms=(),
@@ -60,7 +60,7 @@ VARDIM_BOX_MODES = Claim(
     statement=(
         "TP3's modes uniformly over the balanced box (class widths in [ν, Rν], empty unless R ≥ 1) as ν = min n → ∞, "
         "each profile centred at `classRowLimit` at its own ratios n/ν: the modes of `vardim_ratio_modes`, and "
-        "conditional means a.s. uniformly in ν with one draw per profile (P444 T2(ii))."
+        "conditional means a.s. uniformly in ν with one draw per profile."
     ),
     terms=(),
     lean_identity="""
@@ -77,8 +77,8 @@ EVERY_COUPLING_EQUIVALENCE = Claim(
         "For fixed marginals μ_m, measurable X_m and moving centres ℓ_m, three conditions are equivalent: "
         "X_m − ℓ_m → 0 almost surely under every coupling (on a space in the marginals' universe), under the "
         "independent product coupling "
-        "(`Measure.infinitePi`), and complete convergence Σ_m μ_m(|X_m − ℓ_m| ≥ ε) < ∞ for every ε > 0 (P444 "
-        "T1(c), first and second Borel–Cantelli). So a.s. convergence for every coupling is complete convergence."
+        "(`Measure.infinitePi`), and complete convergence Σ_m μ_m(|X_m − ℓ_m| ≥ ε) < ∞ for every ε > 0 "
+        "(first and second Borel–Cantelli). So a.s. convergence for every coupling is complete convergence."
     ),
     terms=(),
     lean_identity="""
@@ -96,8 +96,8 @@ VARDIM_SHARED_ADVERSARIAL_FIELDS = Claim(
     statement=(
         "The summability in `vardim_ratio_modes_as` cannot be dropped: on the schedule ⌊log(k + 3)⌋ (ρ = 1, "
         "Σ w⁻ˢ = ∞) the encoded two-layer witness of `vardim_shared_vs_product` fails `RowModel.Modes` (product "
-        "coupling, second Borel–Cantelli). Under P72's shared innovations it converges a.s. to 1/2, yet one-set "
-        "fields keep its conditional means δ away infinitely often, a.s. (P444 Prop T2.CE, B's typewriter)."
+        "coupling, second Borel–Cantelli). Under shared innovations it converges a.s. to 1/2, yet one-set "
+        "fields keep its conditional means δ away infinitely often, a.s. (typewriter construction)."
     ),
     terms=(),
     lean_identity="""

@@ -14,13 +14,15 @@ import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Programs.Kernel
-import TensorEngine.Proofs.Programs.Training.Multi
+import TensorEngine.Proofs.Programs.Training.Limit
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 
 noncomputable section
 
 namespace TensorEngine.Programs.Training
+
+open GenX.NonSmooth
 
 variable {d : ℕ}
 
@@ -102,44 +104,13 @@ theorem adam_out_eq {n : ℕ} (φ φ' dloss : ℝ → ℝ) {β₁ β₂ : ℝ} (
 
 /-! ### The limit -/
 
-theorem adamFeat_locPoly {φ' : ℝ → ℝ} {M : ℝ} (hφ'm : Measurable φ')
-    (hM : ∀ x, |φ' x| ≤ M) {ε : ℝ} (hε : 0 < ε) (η : ℝ) (ξ ξ' : Fin d → ℝ)
-    (θ0 : ℕ → ℝ) : LocPoly 1 (fun θ r => adamFeat φ' η ε (θ 0) ξ ξ' r ^ 2) θ0 := by
-  have hM0 : 0 ≤ M := (abs_nonneg _).trans (hM 0)
-  have hc : LocPoly (k := d + 1) 1 (fun θ _ => θ 0) θ0 := LocPoly.coord zero_lt_one
-  have hG : LocPoly (k := d + 1) 1 (fun _ r => vrow r * φ' (hrow ξ r)) θ0 :=
-    LocPoly.of_row (measurable_vrow.mul (hφ'm.comp (measurable_hrow ξ))) hM0 1 fun r => by
-      rw [abs_mul, pow_one, mul_comm M]
-      exact mul_le_mul ((abs_vrow_le r).trans (le_one_add_norm r)) (hM _) (abs_nonneg _) (by positivity)
-  have hS : LocPoly (k := d + 1) 1 (fun θ r => (∑ j, adamDir ε (θ 0 * (vrow r * φ' (hrow ξ r))
-      * (ξ j * (1 / Real.sqrt d))) * ξ' j) * (1 / Real.sqrt d)) θ0 :=
-    (LocPoly.sum Finset.univ fun j _ =>
-      (((hc.mul hG).mul (LocPoly.const (ξ j * (1 / Real.sqrt d)))).comp (adamDir_lip hε)).mul
-        (LocPoly.const (ξ' j))).mul (LocPoly.const _)
-  exact ((hS.const_mul η).neg.mul (hS.const_mul η).neg).congr fun θ r => by
-    simp only [adamFeat]
-    ring
-
-theorem adamMap_locPoly {φ φ' : ℝ → ℝ} {Lφ M : ℝ} (hφ : ∀ x y, |φ x - φ y| ≤ Lφ * |x - y|)
-    (hφ'm : Measurable φ') (hM : ∀ x, |φ' x| ≤ M) {ε : ℝ} (hε : 0 < ε) (η : ℝ) (ξ ξ' : Fin d → ℝ)
-    (θ0 : ℕ → ℝ) :
-    LocPoly 1 (fun θ r => adamMap φ φ' η ε (θ 0) ξ ξ' r) θ0 ∧
-      LocPoly 1 (fun θ r => adamFeat φ' η ε (θ 0) ξ ξ' r ^ 2) θ0 := by
-  have hc : LocPoly (k := d + 1) 1 (fun θ _ => θ 0) θ0 := LocPoly.coord zero_lt_one
-  have hA1 := ((hc.mul ((locPoly_hrow 1 θ0 ξ).comp hφ)).comp (adamDir_lip hε)).const_mul η
-  have hS := adamFeat_locPoly hφ'm hM hε η ξ ξ' θ0
-  refine ⟨?_, hS⟩
-  have hG : LocPoly (k := d + 1) 1 (fun _ r => vrow r * φ' (hrow ξ r)) θ0 := by
-    have hM0 : 0 ≤ M := (abs_nonneg _).trans (hM 0)
-    exact LocPoly.of_row (measurable_vrow.mul (hφ'm.comp (measurable_hrow ξ))) hM0 1 fun r => by
-      rw [abs_mul, pow_one, mul_comm M]
-      exact mul_le_mul ((abs_vrow_le r).trans (le_one_add_norm r)) (hM _) (abs_nonneg _) (by positivity)
-  have hSum : LocPoly (k := d + 1) 1 (fun θ r => (∑ j, adamDir ε (θ 0 * (vrow r * φ' (hrow ξ r))
-      * (ξ j * (1 / Real.sqrt d))) * ξ' j) * (1 / Real.sqrt d)) θ0 :=
-    (LocPoly.sum Finset.univ fun j _ =>
-      (((hc.mul hG).mul (LocPoly.const (ξ j * (1 / Real.sqrt d)))).comp (adamDir_lip hε)).mul
-        (LocPoly.const (ξ' j))).mul (LocPoly.const _)
-  exact ((locPoly_vrow 1 θ0).sub hA1).mul (((locPoly_hrow 1 θ0 ξ').sub (hSum.const_mul η)).comp hφ)
+lemma reg_adamFeat {φ' : ℝ → ℝ} {M : ℝ} (hm : Measurable φ') (hM : ∀ x, |φ' x| ≤ M)
+    {ε : ℝ} (hε : 0 < ε) (η : ℝ) (ξ ξ' : Fin d → ℝ) (c : ℝ) :
+    LocReg (fun θ r => adamFeat φ' η ε θ ξ ξ' r) c := by
+  have hg := (reg_scalar c).mul (reg_feat hm hM ξ)
+  have hs := LocReg.finset_sum univ fun j _ =>
+    ((hg.mul (LocReg.const (ξ j * (1 / Real.sqrt d)))).comp (adamDir_lip hε)).mul (LocReg.const (ξ' j))
+  exact ((hs.mul (LocReg.const (1 / Real.sqrt d))).const_mul (-η)).congr fun _ _ => neg_mul _ _
 
 /-- **One μP Adam step: the output converges** to E adamMap(χ̊, Z), χ̊ = ℓ'(0). -/
 theorem adam_out_limit {φ φ' dloss : ℝ → ℝ} {Lφ M : ℝ} (hφ : ∀ x y, |φ x - φ y| ≤ Lφ * |x - y|)
@@ -149,11 +120,13 @@ theorem adam_out_limit {φ φ' dloss : ℝ → ℝ} {Lφ M : ℝ} (hφ : ∀ x y
       (fun n E => out φ (1 / n) (adamU φ φ' dloss (1 / n) η (ε / n) β₁ β₂ (Ue E) (ve E) ξ)
         (adamV φ dloss (1 / n) η (ε / n) β₁ β₂ (Ue E) (ve E) ξ) ξ')
       (∫ r, adamMap φ φ' η ε (dloss 0) ξ ξ' r ∂(stdPi (d + 1))) := by
-  have hL := lln_locPoly (adamMap_locPoly hφ hφ'm hM hε η ξ ξ' (fun _ => dloss 0)).1
-    (θ := fun n E _ => chi φ dloss (1 / n) (Ue E) (ve E) ξ)
-    (fun s hs => by
-      obtain rfl : s = 0 := by omega
-      exact chi_limit hφ hℓ ξ)
+  have hv := ((reg_scalar (dloss 0)).mul ((reg_hrow ξ).comp hφ)).comp (adamDir_lip hε)
+  have hu := (reg_hrow ξ').add (reg_adamFeat hφ'm hM hε η ξ ξ' (dloss 0))
+  have hr : LocReg (fun θ r => adamMap φ φ' η ε θ ξ ξ' r) (dloss 0) :=
+    ((reg_vrow.sub (hv.const_mul η)).mul (hu.comp hφ)).congr fun θ r => by
+      simp only [adamFeat, adamMap, sub_eq_add_neg]
+  have hL := lln_param_reg hr (fun n E => chi φ dloss (1 / n) (Ue E) (ve E) ξ)
+    (by simpa only [CvP, Real.norm_eq_abs] using chi_limit hφ hℓ ξ)
   exact CvP.congr (fun n E => (adam_out_eq φ φ' dloss hβ₁ hβ₂ η ε E ξ ξ').symm) hL
 
 /-- **One μP Adam step: feature-change limit**: ms(h̄' − h̄) → E adamFeat(χ̊, Z)². -/
@@ -164,11 +137,9 @@ theorem adam_feature_limit {φ φ' dloss : ℝ → ℝ} {Lφ M : ℝ} (hφ : ∀
       (fun n E => Ops.meanSquare n
         (fun i => hid (adamU φ φ' dloss (1 / n) η (ε / n) β₁ β₂ (Ue E) (ve E) ξ) ξ' i - hid (Ue E) ξ' i))
       (∫ r, adamFeat φ' η ε (dloss 0) ξ ξ' r ^ 2 ∂(stdPi (d + 1))) := by
-  have hL := lln_locPoly (adamMap_locPoly hφ hφ'm hM hε η ξ ξ' (fun _ => dloss 0)).2
-    (θ := fun n E _ => chi φ dloss (1 / n) (Ue E) (ve E) ξ)
-    (fun s hs => by
-      obtain rfl : s = 0 := by omega
-      exact chi_limit hφ hℓ ξ)
+  have hL := lln_param_reg (reg_adamFeat hφ'm hM hε η ξ ξ' (dloss 0)).sq
+    (fun n E => chi φ dloss (1 / n) (Ue E) (ve E) ξ)
+    (by simpa only [CvP, Real.norm_eq_abs] using chi_limit hφ hℓ ξ)
   refine CvP.congr (fun n E => ?_) hL
   rw [Ops.meanSquare_eq]
   congr 1
@@ -226,14 +197,7 @@ theorem adam_feature_integral_pos {φ' : ℝ → ℝ} {M : ℝ} (hφ'm : Measura
     {ξ : Fin d → ℝ} (hξ : ξ ≠ 0)
     (hsupp : 0 < (stdPi (d + 1)) {r | vrow r ≠ 0 ∧ φ' (hrow ξ r) ≠ 0}) :
     0 < ∫ r, adamFeat φ' η ε χ ξ ξ r ^ 2 ∂(stdPi (d + 1)) := by
-  have hLP := adamFeat_locPoly hφ'm hM hε η ξ ξ (fun _ => χ)
-  obtain ⟨hm, C, hC, q, hb⟩ := hLP
-  have h0 : pd 1 (fun _ => χ) (fun _ => χ) ≤ 1 := by
-    rw [pd_self]
-    exact zero_le_one
-  have hint : Integrable (fun r => adamFeat φ' η ε χ ξ ξ r ^ 2) (stdPi (d + 1)) :=
-    (memLp_of_pow_bound (hm (fun _ => χ)).aestronglyMeasurable hC q
-      fun r => (hb _ _ r h0 h0).1).integrable one_le_two
+  have hint := (reg_adamFeat hφ'm hM hε η ξ ξ χ).sq.memLp.integrable one_le_two
   rw [integral_pos_iff_support_of_nonneg (fun r => sq_nonneg _) hint]
   refine lt_of_lt_of_le hsupp (measure_mono ?_)
   intro r hr

@@ -54,7 +54,7 @@ from .claims import (ADAM_DAMPING, ADAM_DIRECTION_BOUND, ADAM_FIRST_STEP_PAIRING
                      ORTHOGONAL_DAMPING, ORTHOGONAL_FULL_RANK_RMS, RANK_ONE_FROBENIUS,
                      ROTATED_DAMPING, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE,
                      WEIGHT_DECAY_EQUILIBRIUM)
-from .claims.core import BetaEither, BetaRange, Claim, claims_used
+from .claims.core import BetaHypothesis, Claim, claims_used
 from .damped import consumed, reused
 from .errors import DerivationError, FirstStepRefused, LimitRefusal, UnsupportedMeasurementError, reraise_prefixed
 from .exponents import ONE, Mono, Scale, frac, is_mono, mono_min, ray_label, witness
@@ -370,13 +370,13 @@ class MemoryClass(Choice):
 
 
 class GapOrder(Choice):
-    """A beta's gap order a in the horizon K = D/B, 1 - beta ~ K^-a: how long its state remembers relative to the run
-    (pro answer p15 §4.1, unverified). It classifies a declared clock; the memory class stays the declared choice."""
-    FIXED = "fixed"                             # a = 0: O(1) steps
-    FAST = "fast relative to the horizon"       # 0 < a < 1: K^a steps
-    SLOW = "slow"                               # a = 1: K steps, retained in the t = k/K limit
-    BEYOND = "beyond the horizon"               # a > 1: longer than the run; init and bias correction set its state
-    OFF_HORIZON = "off the horizon"             # not a power of D/B (e.g. memory kept in examples, B^p)
+    """The gap against 1/K, uniformly in the parameter's batch. The memory class stays declared."""
+    FIXED = "fixed"
+    FAST = "fast relative to the horizon"
+    SLOW = "slow"
+    BEYOND = "beyond the horizon"
+    CROSSING = "crosses the horizon"
+    BATCH = "moves with batch alone"
 
 
 def scaled_l2(u, dim=None, *, mean: bool = False):
@@ -391,25 +391,17 @@ def scaled_l2(u, dim=None, *, mean: bool = False):
     return (scaled / size.masked_fill(size == 0, 1)).to(u.dtype), (top * size).to(u.dtype)
 
 
-def horizon_power(clock: Mono) -> Fraction | None:
-    """a in clock = (B/D)^a; None where the clock is not a power of B/D."""
-    a = clock.get("batch")
-    return a if clock == Mono.of(batch=1, tokens=-1) * a else None
-
-
 def gap_order(clock: Mono) -> GapOrder:
-    a = horizon_power(clock)
-    if a is None:
-        return GapOrder.OFF_HORIZON
-    if a < 0:
-        raise ValueError(f"memory_clocks: clock {clock} grows its gap 1 - beta along the run's path D/B, so the gap "
-                         "saturates at O(1) instead of following its power (a gap must not grow along the run's path)")
-    return GapOrder.FIXED if a == 0 else GapOrder.FAST if a < 1 else GapOrder.SLOW if a == 1 else GapOrder.BEYOND
+    kind, reading = core.clock_reading(clock)
+    if kind in ("growing", "unavailable"):
+        raise ValueError(f"memory_clocks: {reading}")
+    return GapOrder[kind.upper()]
 
 
 @dataclass(frozen=True)
 class MemoryClocks:
-    """Exponents of the first- and second-moment update rates."""
+    """Gaps in the parameter's units: B^b K^s with b,s ≤ 0, effective batch B ≥ 1 and K = D/B growing.
+    A moving gap must shrink with K, not with batch alone. Horizon powers do not depend on B."""
     first: Mono
     second: Mono
 
@@ -612,6 +604,7 @@ class Transform:
     # the quantities its one eps is added to, nodes of its output (`grades`), each with where it and its eps are formed
     # in its execution (`grades.Formed`); None: undamped
     damped_quantities: tuple[tuple[Expression, Formed], ...] | None = None
+    separate_damping = False    # a first-grade damping site may read another filter than step_scale_filter
     # claims its executed step rests on beyond those its entry and eps read (`beta_domain`): SOAP's flat model reads
     # none of its own, yet its step is Adam in the rotated slots (`rotated_damping`'s bound)
     also_reads: tuple[Claim, ...] = ()
@@ -724,7 +717,7 @@ class Transform:
     def eps(self, g: Mono, fi: Mono, fo: Mono) -> Mono | None:
         return None
 
-    def beta_domain(self) -> dict[str, tuple[BetaRange | BetaEither, ...]]:
+    def beta_domain(self) -> dict[str, tuple[BetaHypothesis, ...]]:
         """The beta hypotheses (`Claim.betas`) of every claim its entry and eps read at a unit gradient and unit fans,
         and its `also_reads`, by claim name."""
         probe = Mono.of(gradient=1)
@@ -864,7 +857,7 @@ class Transform:
             "optimizer containing it")
 
     def step_scale_filter(self, betas) -> Filter:
-        """The filter of the first moment that sets the step's scale (`sde._filter_gain`): its own by default."""
+        """The filter of the first moment that sets the step's scale (`core.schedule`): its own by default."""
         return self.momentum_filter(betas)
 
     def momentum_filter(self, betas) -> Filter:
@@ -966,6 +959,7 @@ class Wrapper(Transform):
     second_moment_sized = _inner("second_moment_sized")
     output = _inner("output")
     damped_quantities = _inner("damped_quantities")
+    separate_damping = _inner("separate_damping")
     shifted_quantities = _inner("shifted_quantities")
     centred_response = _inner("centred_response")
     descriptor = _inner("descriptor")
@@ -1549,7 +1543,7 @@ class Elementwise(Transform):
     @property
     def also_reads(self):
         # a wrapper (`Relative`) scales this step without reading its entry; the certificates and the equal-betas
-        # record rest on the pairing and the direction bound
+        # record rest on the pairing and the direction bound, whose (a) bounds the entry over the run
         return (ADAM_STEP_BOUND, ADAM_FIRST_STEP_PAIRING, ADAM_DIRECTION_BOUND) if self.damped else ()
 
     def below_damping_degree(self):
@@ -2615,8 +2609,10 @@ class Kronecker(Transform):
     @property
     def also_reads(self):
         # its momentum is Adam's: where the statistics keep only the current gradient (b2 = 0) it holds directions
-        # the roots lack
-        return (SHAMPOO_STEP_BOUND,) if self.e_left + self.e_right > 0 else ()
+        # the roots lack; at total exponent 1/2 a diagonal gradient's entry is at most Adam's at eps 0, bounded over the
+        # run by (a) (other totals: todo)
+        total = self.e_left + self.e_right
+        return (SHAMPOO_STEP_BOUND, *((ADAM_DIRECTION_BOUND,) if total == Fraction(1, 2) else ())) if total > 0 else ()
 
     def second_moment_statistics(self, geometry):
         return GRAM_STATISTICS
@@ -2902,7 +2898,8 @@ class Rotated(Transform):
 
     @property
     def also_reads(self):
-        return (ROTATED_DAMPING,)       # its step bound, which the flat model does not read
+        # its step bound, which the flat model does not read; each slot is Adam's step, bounded over the run by (a)
+        return (ROTATED_DAMPING, ADAM_DIRECTION_BOUND)
 
     @property
     def name(self):
@@ -3132,6 +3129,12 @@ class Grafted(Transform):
         reason = next((found for found in parts.values() if isinstance(found, str)), None)
         return reason or tuple(dataclasses.replace(statistic, label=f"{key} {statistic.label}")
                                for key, found in parts.items() for statistic in found)
+
+    @property
+    def separate_damping(self):
+        # The norm supplies the step scale. The direction's first moment need not have that filter or correction.
+        direction_first = any(g.first for q in self.direction.damping or () for g in q.grades)
+        return self.norm.separate_damping or (direction_first and not self.fixed_multiple)
 
     @property
     def damped_quantities(self):
@@ -3377,14 +3380,15 @@ def clip_binds(transform: Transform, rms) -> str | None:
     uncapped rules hold: no clip, a gradient-free step (bounded: the clip meets its constant or not, stated) or an RMS
     growing along no axis."""
     premise = transform.clip_premise
-    if premise is None or transform.gradient_free_step:
+    if premise is None:
+        return None
+    if not core.clip_binds(transform.gradient_free_step, rms if is_mono(rms) else None):
         return None
     if not is_mono(rms):
         why = f"its step RMS is not derived ({rms.reason})"
-    elif grows := [axis for axis in sorted(rms.axes) if rms.get(axis) > 0]:
-        why = f"its step RMS grows like {rms} along {', '.join(grows)}"
     else:
-        return None
+        grows = [axis for axis, power in rms.powers if power > 0]
+        why = f"its step RMS grows like {rms} along {', '.join(grows)}"
     return f"transform {transform.name}: {why}, so its clip may bind (`{premise.name}`)"
 
 

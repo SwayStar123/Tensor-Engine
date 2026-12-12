@@ -1,11 +1,17 @@
 /- Proofs of the generated claim statements of area ProgramsMeasurable (`Generated/ProgramsMeasurable.lean`, from
-   `tensor_engine/claims/programs_measurable.py`): P76 Theorems A and B (`Programs/Measurable/Master.lean`), a.s.
-   under any coupling by first Borel–Cantelli (`ProgramsAS.ae_tendsto_of_summable`), the PL identification of the
+   `tensor_engine/claims/programs_measurable.py`): polynomial and controlled limits (`Programs/Measurable/Master.lean`),
+   a.s. under any coupling by first Borel–Cantelli (`ProgramsAS.ae_tendsto_of_summable`), the PL identification of the
    limit (`PLLimit.lean`), zero, rank and Gram stability (`RankStability.lean`, `GramStability.lean`), the witnesses
    (`Witness.lean`, `WitnessCtrl.lean`, `WitnessLimit.lean`), TP3's Z (`Identify.lean`), with initial vectors
-   (`TPCor/BorelZInit.lean`) and TP1's / TP2's Gaussian forms with input G-vars (`TPCor/BorelMaster.lean`). -/
+   (`TPCor/BorelZInit.lean`) and TP1's / TP2's Gaussian forms with input G-vars (`TPCor/BorelMaster.lean`).
+   `BorelFeedback/` treats square programs with empirical moment and scalar feedback. -/
 import TensorEngine.Generated.ProgramsMeasurable
-import TensorEngine.Proofs.Programs.Measurable.PLLimit
+import TensorEngine.Proofs.BorelFeedback.Modes
+import TensorEngine.Proofs.BorelFeedback.Rank
+import TensorEngine.Proofs.BorelFeedback.Selector
+import TensorEngine.Proofs.BorelFeedback.VarDim.Companion
+import TensorEngine.Proofs.BorelFeedback.VarDim.MomentFreeRank
+import TensorEngine.Proofs.BorelFeedback.VarDim.RankContinuity
 import TensorEngine.Proofs.Programs.Measurable.GramStability
 import TensorEngine.Proofs.TPCor.BorelMaster
 import TensorEngine.Proofs.TPCor.BorelZInit
@@ -97,5 +103,107 @@ theorem netsor_bplike_gaussian_limit_identity_holds : netsor_bplike_gaussian_lim
   let P := TPCor.RowProgram.ofIV mat tr σ φ hm μ S hS
   rw [← P.regressionMean_eq hψm (P.backprop_row_law hφ ⟨hμ, hro, hBP⟩)]
   exact P.polynomial_test_rate hφ hψm hψ
+
+theorem borel_feedback_identification_identity_holds : borel_feedback_identification_identity :=
+  @BorelFeedback.borel_feedback_identification
+
+theorem borel_feedback_selector_identity_holds : borel_feedback_selector_identity :=
+  BorelFeedback.borel_feedback_selector
+
+theorem borel_feedback_master_identity_holds : borel_feedback_master_identity :=
+  @BorelFeedback.borel_feedback_master
+
+theorem borel_feedback_constant_identity_holds : borel_feedback_constant_identity :=
+  @BorelFeedback.borel_feedback_constant
+
+theorem borel_feedback_relation_identity_holds : borel_feedback_relation_identity :=
+  @BorelFeedback.borel_feedback_relation
+
+theorem borel_feedback_prefix_rank_identity_holds : borel_feedback_prefix_rank_identity :=
+  @BorelFeedback.borel_feedback_prefix_rank
+
+theorem borel_feedback_hybrid_identity_holds : borel_feedback_hybrid_identity :=
+  @BorelFeedback.borel_feedback_hybrid
+
+theorem borel_feedback_smoothing_identity_holds : borel_feedback_smoothing_identity :=
+  @BorelFeedback.borel_feedback_smoothing
+
+theorem borel_feedback_transfer_identity_holds : borel_feedback_transfer_identity :=
+  @BorelFeedback.borel_feedback_transfer
+
+theorem borel_feedback_rank_stability_identity_holds : borel_feedback_rank_stability_identity :=
+  @BorelFeedback.borel_feedback_rank_stability
+
+theorem borel_feedback_modes_identity_holds : borel_feedback_modes_identity :=
+  @BorelFeedback.borel_feedback_modes
+
+theorem borel_feedback_modes_constant_identity_holds : borel_feedback_modes_constant_identity :=
+  @BorelFeedback.borel_feedback_modes_constant
+
+theorem borel_feedback_interpolation_identity_holds : borel_feedback_interpolation_identity :=
+  @BorelFeedback.borel_feedback_interpolation
+
+theorem borel_feedback_cutoff_identity_holds : borel_feedback_cutoff_identity :=
+  @BorelFeedback.borel_feedback_cutoff
+
+theorem vardim_null_ratio_invariance_identity_holds : vardim_null_ratio_invariance_identity :=
+  @BorelFeedback.VarDim.vardim_null_ratio_invariance
+
+theorem vardim_class_factor_identity_holds : vardim_class_factor_identity :=
+  @BorelFeedback.VarDim.vardim_class_factor
+
+theorem vardim_borel_rank_box_identity_holds : vardim_borel_rank_box_identity :=
+  @BorelFeedback.VarDim.vardim_borel_rank_box
+
+theorem vardim_feedback_local_identity_holds : vardim_feedback_local_identity :=
+  @BorelFeedback.VarDim.vardim_feedback_local
+
+theorem vardim_hybrid_local_identity_holds : vardim_hybrid_local_identity :=
+  @BorelFeedback.VarDim.vardim_hybrid_local
+
+theorem vardim_rank_local_identity_holds : vardim_rank_local_identity :=
+  @BorelFeedback.VarDim.vardim_rank_local
+
+theorem vardim_feedback_box_identity_holds : vardim_feedback_box_identity :=
+  @BorelFeedback.VarDim.vardim_feedback_box
+
+theorem vardim_hybrid_box_identity_holds : vardim_hybrid_box_identity :=
+  @BorelFeedback.VarDim.vardim_hybrid_box
+
+theorem vardim_exact_rank_identity_holds : vardim_exact_rank_identity :=
+  @BorelFeedback.VarDim.vardim_exact_rank
+
+theorem vardim_feedback_rank_box_identity_holds : vardim_feedback_rank_box_identity :=
+  @BorelFeedback.VarDim.vardim_feedback_rank_box
+
+theorem vardim_dominating_rank_rigidity_identity_holds : vardim_dominating_rank_rigidity_identity :=
+  @BorelFeedback.VarDim.vardim_dominating_rank_rigidity
+
+theorem vardim_rankfree_box_identity_holds : vardim_rankfree_box_identity :=
+  @BorelFeedback.VarDim.vardim_rankfree_box
+
+theorem vardim_directed_moment_free_identity_holds : vardim_directed_moment_free_identity :=
+  @BorelFeedback.VarDim.vardim_directed_moment_free
+
+theorem vardim_directed_rankfree_identity_holds : vardim_directed_rankfree_identity :=
+  @BorelFeedback.VarDim.vardim_directed_rankfree
+
+theorem vardim_initial_scalars_identity_holds : vardim_initial_scalars_identity :=
+  @BorelFeedback.VarDim.vardim_initial_scalars
+
+theorem vardim_convention_i_directed_identity_holds : vardim_convention_i_directed_identity :=
+  @BorelFeedback.VarDim.vardim_conventionI_directed
+
+theorem vardim_feedback_ratio_modes_identity_holds : vardim_feedback_ratio_modes_identity :=
+  @BorelFeedback.VarDim.vardim_feedback_ratio_modes
+
+theorem vardim_rank_box_identity_holds : vardim_rank_box_identity :=
+  @BorelFeedback.VarDim.vardim_rank_box
+
+theorem vardim_controlled_forward_identity_holds : vardim_controlled_forward_identity :=
+  @BorelFeedback.VarDim.vardim_controlled_forward
+
+theorem vardim_directed_feedback_identity_holds : vardim_directed_feedback_identity :=
+  @BorelFeedback.VarDim.vardim_directed_feedback
 
 end TensorEngine

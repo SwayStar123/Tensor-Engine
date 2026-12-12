@@ -1,7 +1,7 @@
 /- Gaussian moment bounds `gm` and the rate law of large numbers with a random parameter (`lln_rate`):
    the probabilistic half of the non-asymptotic master theorem (verifies the constants `gm`, `rLLN`). -/
 import Mathlib.Algebra.Order.Chebyshev
-import TensorEngine.Proofs.Limits.Netsor
+import TensorEngine.Proofs.Programs.GaussianGrowth
 import TensorEngine.Proofs.Programs.Plumbing
 import TensorEngine.Proofs.RatesGeneral.Defs
 
@@ -93,12 +93,6 @@ private lemma one_add_norm_pow_le (m n : ℕ) (ξ : Fin m → ℝ) :
   calc (1 + ‖ξ‖) ^ (n + 1) ≤ (1 + ∑ i, |ξ i|) ^ (n + 1) := by gcongr
     _ ≤ _ := hpow
 
-lemma integrable_one_add_norm_pow (m q : ℕ) :
-    Integrable (fun ξ : Fin m → ℝ => (1 + ‖ξ‖) ^ q) (stdPi m) := by
-  rcases q with _ | n
-  · simp
-  · exact Limits.integrable_pi_gaussian (Limits.pseudoLipschitz_one_add_norm_pow n) (fun _ => 1)
-
 /-- E (1 + ‖ξ‖)^q ≤ gm m q for ξ ~ N(0, I_m) (sup norm). -/
 lemma integral_one_add_norm_pow_le (m q : ℕ) : ∫ ξ, (1 + ‖ξ‖) ^ q ∂(stdPi m) ≤ gm m q := by
   have hm : (0 : ℝ) ≤ m := Nat.cast_nonneg m
@@ -109,7 +103,7 @@ lemma integral_one_add_norm_pow_le (m q : ℕ) : ∫ ξ, (1 + ‖ξ‖) ^ q ∂(
   · have hint := fun i => (abs_pow_coord_integral m (n + 1) i).1
     have hrhs : Integrable (fun ξ : Fin m → ℝ => ((m : ℝ) + 1) ^ n * (1 + ∑ i, |ξ i| ^ (n + 1))) (stdPi m) :=
       (integrable_const_iff.2 (Or.inr inferInstance) |>.add (integrable_finsetSum _ fun i _ => hint i)).const_mul _
-    refine (integral_mono (integrable_one_add_norm_pow m _) hrhs fun ξ => one_add_norm_pow_le m n ξ).trans ?_
+    refine (integral_mono (Programs.integrable_one_add_norm_pow_stdPi m _) hrhs fun ξ => one_add_norm_pow_le m n ξ).trans ?_
     rw [integral_const_mul, integral_add (integrable_const_iff.2 (Or.inr inferInstance))
       (integrable_finsetSum _ fun i _ => hint i), integral_finsetSum _ fun i _ => hint i]
     simp only [(abs_pow_coord_integral m (n + 1) _).2, integral_const, probReal_univ, smul_eq_mul, one_mul,
@@ -173,15 +167,10 @@ section Rate
 
 variable {m : ℕ}
 
-lemma integrable_of_bound {f : (Fin m → ℝ) → ℝ} (hf : Continuous f) {C : ℝ} {g : ℕ}
-    (h : ∀ e, |f e| ≤ C * (1 + ‖e‖) ^ g) : Integrable f (stdPi m) :=
-  Integrable.mono' ((integrable_one_add_norm_pow m g).const_mul C) hf.aestronglyMeasurable
-    (Filter.Eventually.of_forall fun e => by rw [Real.norm_eq_abs]; exact h e)
-
 lemma integral_le_of_bound {f : (Fin m → ℝ) → ℝ} (hf : Continuous f) {C : ℝ} (hC : 0 ≤ C) {g : ℕ}
     (h : ∀ e, |f e| ≤ C * (1 + ‖e‖) ^ g) : ∫ e, f e ∂(stdPi m) ≤ C * gm m g :=
   calc ∫ e, f e ∂(stdPi m) ≤ ∫ e, C * (1 + ‖e‖) ^ g ∂(stdPi m) :=
-        integral_mono (integrable_of_bound hf h) ((integrable_one_add_norm_pow m g).const_mul C)
+        integral_mono (Programs.integrable_stdPi_of_growth hf.aestronglyMeasurable h) ((Programs.integrable_one_add_norm_pow_stdPi m g).const_mul C)
           fun e => (le_abs_self _).trans (h e)
     _ = C * ∫ e, (1 + ‖e‖) ^ g ∂(stdPi m) := integral_const_mul _ _
     _ ≤ C * gm m g := mul_le_mul_of_nonneg_left (integral_one_add_norm_pow_le m g) hC
@@ -195,7 +184,7 @@ lemma cheb_tail {f : (Fin m → ℝ) → ℝ} (hf : Continuous f) {C : ℝ} {g :
     rw [abs_pow, mul_comm 2 g, pow_mul, ← mul_pow]
     exact pow_le_pow_left₀ (abs_nonneg _) (h e) 2
   have hmem : MemLp f 2 (stdPi m) :=
-    (memLp_two_iff_integrable_sq hf.aestronglyMeasurable).2 (integrable_of_bound (hf.pow 2) hsq)
+    (memLp_two_iff_integrable_sq hf.aestronglyMeasurable).2 (Programs.integrable_stdPi_of_growth (hf.pow 2).aestronglyMeasurable hsq)
   refine (Programs.lln_pi_gen (stdPi m) hmem hn hε).trans (ENNReal.ofReal_le_ofReal ?_)
   gcongr
   exact (variance_le_expectation_sq hf.aestronglyMeasurable).trans

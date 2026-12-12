@@ -455,8 +455,9 @@ def test_transforms_state_their_assumptions_and_derive_for_reports_them():
         crossover = {s for found in d.crossovers.values() for c in found for s in c.stated}
         assert crossover <= set(d.stated)       # a recorded crossover's premises reach `stated` (tests/test_crossovers.py)
         # the solver's, stated with their members (an attained part read beside an unattained rest: `bound_types`)
-        desiderata = {"non-lazy tensors", "nondegenerate reads", "attained change not cancelled"}
-        return tuple(s for s in d.stated if s not in primitive | capture | crossover and s.name not in desiderata
+        desiderata = {"non-lazy tensor", "nondegenerate read", "attained change not cancelled"}
+        return tuple(s for s in d.stated if s not in primitive | capture | crossover
+                     and (s.family or s.name) not in desiderata
                      and not s.name.startswith((BROADCAST_MEAN_PREFIX, READOUT_COHERENCE)))
 
     # Muon's scale-free capture does not imply attainment: its matrices state it too (`attained_damping_floor`)
@@ -736,8 +737,9 @@ def test_each_claim_states_its_declared_beta_hypotheses_jointly_in_the_statement
         assert beta_hypotheses(claim.betas) in reading, claim.name
 
 
-BETAS_IN = [(0.9, 0.99), (0.0, 0.0), (0.0, 0.5), (0.9, 0.5), (0.0, 0.99)]
+BETAS_IN = [(0.9, 0.99), (0.0, 0.0), (0.0, 0.5), (0.7, 0.5), (0.0, 0.99)]
 BETAS_OUT = [(0.9, 0.0), (1.0, 0.5), (-0.1, 0.5), (0.5, 1.0), (0.5, -0.1)]
+BETAS_GROWING = [(0.9, 0.5), (0.75, 0.5625), (0.5, 0.2)]     # b2 <= b1^2: the step's bound grows over the run
 
 
 @pytest.mark.parametrize("transform, claim", [(Elementwise(), "adam_step_bound"), (SOAP.transform, "rotated_damping")])
@@ -749,15 +751,30 @@ def test_adam_and_soap_take_b2_zero_only_at_b1_zero_and_name_the_claim(transform
             check_betas(transform, betas, "W")
 
 
+@pytest.mark.parametrize("transform", [Elementwise(), SOAP.transform, SHAMPOO.transform])
+def test_adam_soap_and_shampoo_refuse_b2_at_or_below_b1_squared_naming_the_uniform_bound(transform):
+    for betas in BETAS_GROWING:
+        with pytest.raises(ValueError, match=r"claim adam_direction_bound's hypothesis \(b1\^2 < b2\) ∨ \(b2 = 0\)"):
+            check_betas(transform, betas, "W")
+    check_betas(transform, (0.9, 0.81), "W")       # 0.9^2 < 0.81 exactly in binary: inside the domain
+
+
+def test_shampoo_reads_the_uniform_bound_only_at_total_exponent_one_half():
+    assert "adam_direction_bound" in SHAMPOO.transform.beta_domain()
+    assert "adam_direction_bound" not in SHAMPOO2.transform.beta_domain()
+
+
 def _lean_hypotheses_hold(claim, b1, b2):
     """The claim's Lean beta hypotheses (the text its proof assumes), evaluated at (b1, b2): an oracle independent of
     `BetaRange.holds`, which `check_betas` calls. A claim's own variable (`b`) is read as b2."""
-    text = beta_hypotheses(CLAIMS[claim].betas).replace("≤", "<=").replace("∨", " or ").replace("∧", " and ")
+    text = (beta_hypotheses(CLAIMS[claim].betas).replace("≤", "<=").replace("∨", " or ").replace("∧", " and ")
+            .replace("^", "**"))
     text = re.sub(r"(?<![<>=])=(?!=)", "==", text)
+    b1, b2 = Fraction(b1), Fraction(b2)     # exact, as the core compares
     return all(eval(part, {"b1": b1, "b2": b2, "b": b2}) for part in text.split(" → "))
 
 
-BETA_GRID = [-1e-3, 0.0, 1e-3, 0.5, 0.9, 0.99, 0.999, 1.0]
+BETA_GRID = [-1e-3, 0.0, 1e-3, 0.5, 0.5625, 0.75, 0.81, 0.9, 0.99, 0.999, 1.0]
 
 
 def test_a_group_is_refused_exactly_where_the_lean_hypotheses_fail():
