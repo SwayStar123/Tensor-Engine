@@ -2643,5 +2643,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   (`spatial_pool.covers`, differential test against executed pools). `test_soundness` REFUTED: pool, crop, roll gone.
 - **Adam's betas refused at b2 <= b1^2 (2026-12-12, transient_irrelevance B1 C4).** `check_betas` refuses
   0 < b2 <= b1^2 for the Adam family, Shampoo (total exponent 1/2) and SOAP (`adam_direction_bound` (a),
-  `BetaUniformStep`), also on stock groups (their class's transform); the horizon route decides only at b1^2 < b2. There the step's
-  bound grows with the run's steps. Plant on (0.9, 0.5); release rules unchanged.
+  `BetaUniformStep`), also on stock groups (their class's transform): there the step's bound grows with the run's steps.
+  The horizon route decides only at b1^2 < b2. Plant on (0.9, 0.5); release rules unchanged.
