@@ -50,7 +50,7 @@ def _mlp_findings(precision, training=None):
 
 def test_without_precision_nothing_changes():
     """``precision=None`` is today's lint; with formats the other findings are unchanged and only appended, and the
-    precision notes rank below every other kind but the informational exposure."""
+    precision notes rank below every other kind but the informational exposure and declaration premise."""
     graph, d = _mlp_adam()
     plain = lint(graph, ADAM, derivation=d)
     assert lint(graph, ADAM, derivation=d, precision=None) == plain
@@ -59,7 +59,8 @@ def test_without_precision_nothing_changes():
     assert [f for f in found if f.kind not in PRECISION_KINDS] == plain
     assert {f.kind for f in found if f.kind in PRECISION_KINDS} == {"stagnation", "range", "accumulation",
                                                                      "precision unchecked"}
-    assert KINDS[-2:] == ("precision unchecked", "exposure") and KINDS.index("unchecked") < KINDS.index("dead")
+    assert KINDS[-3:] == ("precision unchecked", "exposure", "premise")
+    assert KINDS.index("unchecked") < KINDS.index("dead")
 
 
 def test_stagnation_of_the_hidden_weight_only():
