@@ -1,4 +1,4 @@
-"""Certified enclosures of E <F(s), F(t)> for two softmax rows of n i.i.d. N(0, sigma^2) logits correlated by rho.
+"""Enclosures (under `softmax_moments`' float bound) of E <F(s), F(t)> for two softmax rows of n i.i.d. N(0, sigma^2) logits correlated by rho.
 
 With p = softmax(s), F a vector or matrix of polynomials in p (`Component`s), Mehler's formula and Stein's lemma give
 h(rho) = sum_k a_k rho^k, a_k >= 0 (Hermite basis of L2(N(0, 1)); classical, cited, not formalised), with
@@ -8,10 +8,9 @@ polynomial in p, whose expectation is an exact row moment (`softmax_moments.row_
 The sum over the n^k index tuples is grouped by exchangeability: which derivative letters equal a component's letters, and
 the integer partition of the others, counted in closed form.
 
-Parseval gives sum_k a_k = h(1) = E |F|^2 and sum_k k a_k = sigma^2 E sum_j |d_j F|^2 (cited), so the truncation after
-degree d leaves R0 = h(1) - sum_(k <= d) a_k >= 0 and R1 = sum_k k a_k - sum_(k <= d) k a_k >= 0, and the tail T of
-h(rho) lies, for rho in [0, 1], between max(0, R0 - (1 - rho) R1) (rho^k >= 1 - k (1 - rho)) and rho^(d+1) R0, and for
-rho < 0 within |rho|^(d+1) R0 of 0.
+Parseval gives sum_k a_k = h(1) = E |F|^2 and sum_k k a_k = sigma^2 E sum_j |d_j F|^2 (cited), which bound the tail
+(`mehler_tail`). Enclosures hold under `softmax_moments`' float bound on the row moments (a Python error analysis
+assuming libm within one ulp), not the verified core.
 """
 from __future__ import annotations
 
@@ -20,6 +19,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 
 from .errors import DerivationError
+from .mehler_tail import correlation, square
 from .softmax_moments import integer_partitions, row_moments
 
 Interval = tuple[Fraction, Fraction]
@@ -94,11 +94,6 @@ def _expectation(poly: dict, moments) -> Interval:
     return value - error, value + error
 
 
-def _square(x: Interval) -> Interval:
-    lo, hi = x
-    return (min(lo * lo, hi * hi) if lo * hi > 0 else Fraction(0)), max(lo * lo, hi * hi)
-
-
 def _energy(n: int, components, order: int, moments, squared: bool) -> Interval:
     """sum over the components' keys and the ``order``-tuples of keys of (d^order F_comp's expectation)^2 / order!
     (``squared`` False: the expectation of its square)."""
@@ -110,7 +105,7 @@ def _energy(n: int, components, order: int, moments, squared: bool) -> Interval:
             for letter, count in enumerate(counts):
                 for _ in range(count):
                     poly = _derivative(poly, letter)
-            lo, hi = _square(_expectation(poly, moments)) if squared else _expectation(_product(poly, poly), moments)
+            lo, hi = square(_expectation(poly, moments)) if squared else _expectation(_product(poly, poly), moments)
             scale = weight * _falling(n, component.letters)
             low, high = low + scale * lo, high + scale * hi
     return low, high
@@ -142,29 +137,7 @@ class MehlerSeries:
             lo, hi = _energy(self.n, self.components, k, moments, squared=True)
             self.coefficients.append((self.variance ** k * lo, self.variance ** k * hi))
 
-    def enclose(self, rho: Fraction, degree: int) -> Interval:
-        """An interval holding h(rho): the tightest over every truncation degree up to ``degree``."""
-        self.extend(degree)
-        lowest, highest = -self.unit[1], self.unit[1]                      # Cauchy-Schwarz
-        low = high = captured_lo = captured_hi = slope_lo = Fraction(0)
-        for k, (lo, hi) in enumerate(self.coefficients[:degree + 1]):
-            weight = rho ** k
-            low, high = low + min(lo * weight, hi * weight), high + max(lo * weight, hi * weight)
-            captured_lo, captured_hi, slope_lo = captured_lo + lo, captured_hi + hi, slope_lo + k * lo
-            remainder = max(self.unit[1] - captured_lo, Fraction(0))
-            if rho >= 0:
-                first = max(self.unit[0] - captured_hi, Fraction(0))
-                tail_low = max(first - (1 - rho) * (self.slope[1] - slope_lo), Fraction(0))
-                lowest, highest = max(lowest, low + tail_low), min(highest, high + rho ** (k + 1) * remainder)
-            else:
-                tail = abs(rho) ** (k + 1) * remainder
-                lowest, highest = max(lowest, low - tail), min(highest, high + tail)
-        return lowest, highest
-
     def correlation(self, rho: Fraction, degree: int) -> Interval:
-        """`enclose` over h(1)'s interval, within [-1, 1]; exactly 1 at rho = 1."""
-        if rho == 1:
-            return Fraction(1), Fraction(1)
-        low, high = self.enclose(rho, degree)
-        corners = [x / y for x in (low, high) for y in self.unit]
-        return max(min(corners), Fraction(-1)), min(max(corners), Fraction(1))
+        """E <F(s), F(t)> / E |F|^2 (`mehler_tail.correlation`) at the leading ``degree`` + 1 coefficients."""
+        self.extend(degree)
+        return correlation(self.coefficients[:degree + 1], self.unit, self.slope, rho)

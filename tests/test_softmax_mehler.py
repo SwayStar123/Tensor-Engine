@@ -6,6 +6,7 @@ from fractions import Fraction
 import numpy as np
 import pytest
 
+from tensor_engine.constants import MOMENT_TOLERANCE
 from tensor_engine.errors import DerivationError
 from tensor_engine.primitives import feature_softmax
 from tensor_engine.softmax_mehler import BACKWARD, FORWARD, MehlerSeries
@@ -29,8 +30,8 @@ def _two_key_value(sigma: float, rho: float, backward: bool) -> float:
 @pytest.mark.parametrize("rho", [-0.7, 0.0, 0.5, 0.9])
 def test_the_enclosure_holds_the_two_key_quadrature(backward, rho):
     series = MehlerSeries(2, 1.0, BACKWARD if backward else FORWARD)
-    low, high = series.enclose(Fraction(rho), 16)
-    value = _two_key_value(1.0, rho, backward)
+    low, high = series.correlation(Fraction(rho), 16)
+    value = _two_key_value(1.0, rho, backward) / _two_key_value(1.0, 1.0, backward)
     assert low - Fraction(1e-11) <= Fraction(value) <= high + Fraction(1e-11)
     assert high - low < 1e-4
 
@@ -48,6 +49,22 @@ def test_uncorrelated_rows_overlap_by_the_mean_weights_and_equal_ones_by_one():
         assert MehlerSeries(n, sigma, FORWARD).correlation(Fraction(1, 3), 4) == (1, 1)
 
 
+@pytest.mark.parametrize("backward", [False, True])
+@pytest.mark.parametrize("n", [3, 5])
+def test_the_coefficients_sum_to_the_parseval_totals_from_below(n, backward):
+    """The exchangeability weights of three or more distinct keys (two or more blocks) enter a_k for k >= 2 only:
+    sum_(k <= d) a_k must rise to h(1) and sum_(k <= d) k a_k to the slope (each total read from the orders 0 and 1,
+    no blocks), never above, closing the gap to 1e-8 (1e-6 for the slope) of them by degree 12."""
+    series = MehlerSeries(n, 0.5, BACKWARD if backward else FORWARD)
+    series.extend(12)
+    total = slope = Fraction(0)
+    for k, (low, high) in enumerate(series.coefficients):
+        before = (total, slope)
+        total, slope = total + low, slope + k * low
+        assert before[0] <= total <= series.unit[1] and before[1] <= slope <= series.slope[1]
+    assert total + series.unit[0] * Fraction(1e-8) >= series.unit[0] and slope + series.slope[0] * Fraction(1e-6) >= series.slope[0]
+
+
 def test_one_key_has_no_backward_map():
     with pytest.raises(DerivationError, match="not certified positive"):
         MehlerSeries(1, 1.0, BACKWARD)
@@ -57,7 +74,8 @@ def test_a_correlation_the_series_cannot_resolve_is_refused():
     """Near rho = 1 at a large logit RMS the tail bound stalls above the tolerance at the largest degree."""
     with pytest.raises(DerivationError, match="certified only to"):
         feature_softmax.pair_correlation(8, 2.0, 0.99)
-    assert 0.5 < feature_softmax.pair_correlation(8, 2.0, 0.5) < 0.6
+    reference = _two_key_value(2.0, 0.5, False) / _two_key_value(2.0, 1.0, False)
+    assert feature_softmax.pair_correlation(2, 2.0, 0.5) == pytest.approx(reference, abs=MOMENT_TOLERANCE * min(reference, 1 - reference))
 
 
 def test_the_root_enclosure_holds_equal_weights_exactly():

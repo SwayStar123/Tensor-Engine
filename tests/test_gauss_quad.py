@@ -242,6 +242,17 @@ def test_derivative_mehler_enclosure_contains_the_reference(fn, rho, width):
     assert constants.act_corr_map(fn, 1.0, derivative=True)(rho) == float((lo + hi) / 2)
 
 
+@pytest.mark.parametrize(("fn", "master"), [("sqrt_softplus", 0.94984), ("bounded_decay", 0.71169)])
+def test_a_kinked_activation_keeps_its_correlation_without_the_slope_tail(fn, master):
+    """The slope's program (inv of a vanishing sqrt) is refused, the request without its instructions is not: the
+    value map stands on the Parseval upper tail alone (0.94984 / 0.71169 before the slope slot existed)."""
+    energy, slope, coefficients = gauss_quad.hermite_coefficients(fn, Fraction(1))
+    assert slope is None
+    lo, hi = act_corr_bound(fn, 1.0, 0.5)
+    assert lo <= Fraction(master) + Fraction(5, 10 ** 6) and Fraction(master) - Fraction(5, 10 ** 6) <= hi
+    assert constants.act_corr(fn, 1.0, 0.5) == pytest.approx(master, abs=5e-6)
+
+
 def test_the_parseval_lower_tail_tightens_a_near_one_rho_and_keeps_the_reference():
     """At rho = 0.99 the Mehler tail's lower bound R0 - (1 - rho) R1 (derivative Parseval) narrows the enclosure below the
     bare Parseval one (no slope: rho^(d+1) R0 above, 0 below) and still contains the 30-digit reference."""
