@@ -135,7 +135,7 @@ lemma square_poly_moments (h : BorelFeedback.HybridHyp P K ∅ c) (hg : GlobalPr
       rw [square_balanced]
       exact square_exact_hyp P h measurable_const (h1_const _ _ 0)
     exact (vardim_feedback_ratio_modes.{0} Q () F (ρ := 1) (fun _ => one_pos) he
-      sequence sequenceWidth sequence_ratio sequence_tendsto).2.2.1 hG
+      sequence sequenceWidth sequence_ratio sequence_tendsto).2.2.1 hG ()
   let g (x : Row (K+L)) := (1+‖x‖)^p
   let f (x : Row K × Row L) := g (Fin.append x.1 x.2)
   have hm : Measurable g := by unfold g; fun_prop
