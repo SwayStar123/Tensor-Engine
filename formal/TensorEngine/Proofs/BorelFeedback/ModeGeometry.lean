@@ -1,4 +1,3 @@
--- owner: F2-S-G5sq
 import TensorEngine.Proofs.BorelFeedback.ModeModel
 import TensorEngine.Proofs.BorelFeedback.ExactReduction
 import TensorEngine.Proofs.BorelFeedback.ReducedRowGeometry

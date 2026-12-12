@@ -1,4 +1,3 @@
--- owner: S-G5sq
 import TensorEngine.Proofs.BorelFeedback.Seeds
 import TensorEngine.Proofs.BorelFeedback.ZeroGramCutoff
 import TensorEngine.Proofs.BorelFeedback.ReducedProjection

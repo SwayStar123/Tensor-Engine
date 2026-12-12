@@ -1,4 +1,3 @@
--- owner: S-G5sq
 import Mathlib.Analysis.SpecialFunctions.Log.Base
 import Mathlib.Probability.Distributions.Gaussian.Basic
 import Mathlib.Topology.Baire.CompleteMetrizable

@@ -1,4 +1,3 @@
--- owner: S-G5sq
 import TensorEngine.Proofs.BorelFeedback.Envelope
 import TensorEngine.Proofs.Programs.General.X.MCalc
 import TensorEngine.Proofs.Programs.Measurable.Moments

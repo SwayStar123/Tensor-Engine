@@ -1,4 +1,3 @@
--- owner: S-G5sq
 import TensorEngine.Proofs.BorelFeedback.FiniteSpanBorel
 import TensorEngine.Proofs.BorelFeedback.ProgramMeasurability
 import TensorEngine.Proofs.BorelFeedback.Pivots

@@ -1,4 +1,3 @@
--- owner: S-G5sq
 import TensorEngine.Proofs.BorelFeedback.ScalarBlock
 import TensorEngine.Proofs.BorelFeedback.ScalarInstructions
 import TensorEngine.Proofs.BorelFeedback.ScalarPrefixCausality

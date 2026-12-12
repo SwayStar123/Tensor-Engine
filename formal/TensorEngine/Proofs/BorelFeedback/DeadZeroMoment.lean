@@ -1,4 +1,3 @@
--- owner: S-G5sq
 import TensorEngine.Proofs.BorelFeedback.DeadZeroError
 import TensorEngine.Proofs.BorelFeedback.FreshColumnMoments
 import TensorEngine.Proofs.BorelFeedback.FeedbackBudget

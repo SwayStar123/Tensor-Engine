@@ -1,4 +1,3 @@
--- owner: S-G5sq
 import TensorEngine.Proofs.BorelFeedback.ZeroLiveReconstruction
 import TensorEngine.Proofs.BorelFeedback.RestrictedZeroReconstruction
 import TensorEngine.Proofs.BorelFeedback.DeadZeroMoment

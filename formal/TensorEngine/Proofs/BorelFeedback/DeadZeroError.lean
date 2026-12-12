@@ -1,4 +1,3 @@
--- owner: S-G5sq
 import TensorEngine.Proofs.BorelFeedback.ZeroStep
 import Mathlib.Analysis.Matrix.Normed
 import TensorEngine.Proofs.Programs.Measurable.BasisEvent

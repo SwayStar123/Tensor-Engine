@@ -1,4 +1,3 @@
--- owner: S-G5sq
 import TensorEngine.Proofs.BorelFeedback.PopulationRetained
 import TensorEngine.Proofs.BorelFeedback.RetainedUniqueness
 import TensorEngine.Proofs.Programs.Measurable.ACZero

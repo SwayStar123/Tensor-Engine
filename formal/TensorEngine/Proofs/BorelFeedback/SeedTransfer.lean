@@ -1,4 +1,3 @@
--- owner: S-G5sq
 import TensorEngine.Proofs.BorelFeedback.Seeds
 import TensorEngine.Proofs.BorelFeedback.LiftedInputOscillation
 import TensorEngine.Proofs.BorelFeedback.RegressionCutoff
