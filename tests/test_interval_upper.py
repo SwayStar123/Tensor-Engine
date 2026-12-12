@@ -20,9 +20,9 @@ import torch
 from tensor_engine import ADAM, SGD, SHAMPOO2, Graph, Mono, derive_for, parameterize
 from tensor_engine import onset as onset_module
 from tensor_engine import solve as solve_module
-from tensor_engine.assumptions import (BOX_CORNER_PEAK, EPS_DAMPED_ONSET, INIT_KINK_DENSITY,
-                                      NORMALISER_ATTAINED, NORMALISER_INIT_ATTAINED, NORMALISER_INIT_ROWS,
-                                      NORMALISER_NO_CANCELLATION, SYMMETRIC_ACT_INPUT, UNIT_LOSS_GRADIENT, Assumptions, GradientScale)
+from tensor_engine.assumptions import (BOX_CORNER_PEAK, EPS_DAMPED_ONSET, INIT_KINK_DENSITY, NORMALISER_ATTAINED,
+                                      NORMALISER_INIT_ATTAINED, NORMALISER_INIT_ROWS, NORMALISER_NO_CANCELLATION,
+                                      SYMMETRIC_ACT_INPUT, UNIT_LOSS_GRADIENT, Assumptions, GradientScale)
 from tensor_engine.calculus import Kronecker, check_betas
 from tensor_engine.geometry import PRESETS
 from tensor_engine.model_zoo.models import deep_transformer, transformer
@@ -156,20 +156,21 @@ def test_model_c_the_sgd_peak_bounds_the_executed_step_two_gradient(monkeypatch)
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, SGD])
-def test_box_premises_reach_coefficients_only_outside_the_staircase_class(optimizer):
+def test_the_box_peak_reaches_coefficients_only_outside_the_staircase_class(optimizer):
     """Model C's norm input is boxed in both runs, and the run states the box's premises for its upper readers (range
-    rows, `gradient_rests`: the step-2 gradient of M is n^1/2, above the box-free reading, break-it 2026-12-12). Under
-    Adam (degree 0: the staircase class, `onset._staircase`) no coefficient reads that enclosure, so none of them
-    reaches a parameter; under SGD (degree 1, its peak is the box's max) every one does."""
+    rows: the step-2 gradient of M is n^1/2, above the box-free reading, break-it 2026-12-12). Under Adam (degree 0:
+    the staircase class, `onset._staircase`) no coefficient reads the box's largest value, so `BOX_CORNER_PEAK` reaches
+    no parameter; its lower edge's premises size eps and do. Under SGD (degree 1, its peak is the box's max) all do."""
     e = model_c(gain=True, optimizer=optimizer)
     if optimizer is ADAM:
         e = solve_module.eps_sized_for(e, ADAM)
     run = orders(e, optimizer)
-    box = {BOX_CORNER_PEAK.name, NORMALISER_INIT_ATTAINED.name, NORMALISER_NO_CANCELLATION.name}
-    assert box <= {s.name for s in run.stated}
+    edge = {NORMALISER_INIT_ATTAINED.name, NORMALISER_NO_CANCELLATION.name}
+    assert edge | {BOX_CORNER_PEAK.name} <= {s.name for s in run.stated}
     assert run.at("grad", "M", 2) == n("1/2")
     found = {p: {s.name for s in stated} for p, stated in interval_params(e, optimizer).items()}
-    assert found == ({} if optimizer is ADAM else {"M": box, "V": box})
+    expected = edge if optimizer is ADAM else edge | {BOX_CORNER_PEAK.name}
+    assert found == {"M": expected, "V": expected}
 
 
 def test_a_box_a_stream_diverges_through_is_dropped_alone_and_states_why(monkeypatch):
@@ -288,13 +289,14 @@ def _cancelled_norm_input(dead_relu: bool) -> Graph:
     return g
 
 
+@pytest.mark.parametrize("optimizer", [SGD, ADAM])
 @pytest.mark.parametrize("dead_relu, row_premise", [(False, NONCANCELLING), (True, SYMMETRIC_ACT_INPUT)])
-def test_a_change_below_an_unattained_init_order_states_the_premise(dead_relu, row_premise):
+def test_a_change_below_an_unattained_init_order_states_the_premise(dead_relu, row_premise, optimizer):
     """The break-it pass measured Z's gradient n^-1/2 (slopes -0.475 +- 0.035, -0.416 +- 0.095) where it is read n^-1:
     the read rests on x's init order, which the init attainment rows show attained only on a premise this graph
     breaks (h - h cancels; relu(-relu(h)) has no symmetric input). Cor 3b (N1) is read off those rows, so Z states
-    `NORMALISER_INIT_ROWS` and the row premise that fails."""
-    d = derive_for(_cancelled_norm_input(dead_relu), SGD)
+    `NORMALISER_INIT_ROWS` and the row premise that fails, in the staircase class too (Adam): eps is sized there."""
+    d = derive_for(_cancelled_norm_input(dead_relu), optimizer)
     assert NORMALISER_INIT_ROWS in d.param_stated["Z"]
     assert row_premise.name in {s.name for s in d.param_stated["Z"]}      # stated in a variant naming its reads
 

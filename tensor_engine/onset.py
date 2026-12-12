@@ -989,9 +989,9 @@ def _copy_readings(grads: dict[str, Scale | None], layers: dict[str, tuple]) -> 
 
 def _staircase(run: Orders, time: dict[str, core.TimeParam] | None = None) -> bool:
     """Whether ``run``'s bracket, stepped at ``time`` (default its own steps), is in the staircase class on its own
-    readings (`core.time_class`): every update is then `mu` whatever the readings (`staircase_feedback`, on `hN`: the
-    engine's decode of a state between rounds leaves it unchanged, not proved). Undecided without the core, or refused
-    by it: not."""
+    readings (`core.time_class`): every update is then `mu` at any readings at or above eps (`staircase_feedback`, on
+    `hN`: the engine's decode of a state between rounds leaves it unchanged, not proved). Undecided without the core,
+    or refused by it: not. On the undamped run (no eps read) the damped one's class is `_damps_nothing`'s."""
     try:
         return core.time_class(run.time if time is None else time, len(run.grad) - 1,
                                [_copy_readings(g, l) for g, l in zip(run.grad, run.layer_grad)]) is True
@@ -1271,9 +1271,9 @@ def interval_params(derivation, optimizer) -> dict[str, tuple[Stated, ...]]:
     """By trained parameter, what its readings rest on: where some step passed a rule falling in an input or a kink
     (`Orders.interval_inputs`), the parameters upstream of each such input, then every parameter whose later gradient
     reads a tensor one of those moves (`_moved_by`). Nothing where the recurrence refuses (`alignment_params` states
-    that). In the staircase class (both brackets, `_staircase`) a box's premises are the upper enclosure no coefficient
-    reads there (every update is `mu` whatever the readings, eps sizes at lower bounds), so only `INIT_KINK_DENSITY`
-    (an under-read change, either direction) is kept; the run's other readers keep them all (`Orders.stated`)."""
+    that). In the staircase class (both brackets, `_staircase`) without `BOX_CORNER_PEAK`: the box's largest value is
+    an upper enclosure, which no coefficient reads there (every update is `mu` at readings at or above eps); its
+    lower edge's premises size eps too and stay. The run still states it (`Orders.stated`)."""
     try:
         out = orders(derivation, optimizer)
     except DerivationError:
@@ -1281,7 +1281,7 @@ def interval_params(derivation, optimizer) -> dict[str, tuple[Stated, ...]]:
     staircase = out.bracketed and _staircase(out) and _staircase(out.lower)
     found: dict[str, tuple[Stated, ...]] = {}
     for t, stated in out.interval_inputs.items():
-        kept = tuple(s for s in stated if s is INIT_KINK_DENSITY) if staircase else stated
+        kept = tuple(s for s in stated if not (staircase and s is BOX_CORNER_PEAK))
         for p in _moved_by(derivation.graph, upstream_params([derivation.graph.tensors[t]])) & derivation.stepped:
             found[p] = tuple(dict.fromkeys((*found.get(p, ()), *kept)))
     return {p: stated for p, stated in found.items() if stated}
