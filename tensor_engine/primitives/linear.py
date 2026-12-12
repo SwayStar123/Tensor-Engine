@@ -667,8 +667,10 @@ class Linear(BaseValue, InitRows, MatrixUse):
         transpose = bool(op.attrs.get("transpose"))
         kernel = op.attrs.get("kernel")
         dims = {side: getattr(p, side) for side in ("group_dims", "out_dims", "in_dims")}
-        if kernel is None:      # its sides span its input's and output's dims (a raw view uses a block of the parameter)
+        if kernel is None:      # its sides: its input's / output's trailing dims (a raw view reads a parameter block)
             for side, t in zip(("out_dims", "in_dims") if transpose else ("in_dims", "out_dims"), (x, op.output)):
+                if len(t.dims) < len(dims[side]):
+                    raise ValueError(f"{op.output.name}: {t.name} has fewer dims than the parameter's {side}")
                 dims[side] = t.dims[len(t.dims) - len(dims[side]):]
         sides = {side: tuple(term.feature(d, f"/{side}{j}", op.attrs["support"] if d == over else None)
                              for j, d in enumerate(ds)) for side, ds in dims.items()}
