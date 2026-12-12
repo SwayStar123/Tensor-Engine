@@ -1,5 +1,5 @@
 import TensorEngine.Proofs.VardimRate.BorelTails.TailScale
-import TensorEngine.Proofs.VardimRate.BetaStar.Truncation
+import TensorEngine.Proofs.VardimRate.SubWeibull
 
 open MeasureTheory Filter
 open scoped ENNReal
@@ -92,7 +92,7 @@ private lemma tilt_bound {X Y V : Ω → ℝ} (hX : Measurable X) (hi : Integrab
         exact ⟨(hXY x).1, le_rfl, hcut x hx⟩
       · rw [show U x = 0 from Set.indicator_of_notMem (show x ∉ {y | X y ≤ m} from hx) X]
         exact ⟨le_rfl, (hXY x).1, by simpa using (sq_nonneg _).trans (hV x)⟩
-    refine (BetaStar.exp_quadratic _).trans ?_
+    refine (Forward.exp_le_one_add_add_sq_mul_exp_abs _).trans ?_
     rw [abs_of_nonneg (mul_nonneg hlam hu.1)]
     unfold F
     exact add_le_add (add_le_add_right (mul_le_mul_of_nonneg_left hu.2.1 hlam) _)

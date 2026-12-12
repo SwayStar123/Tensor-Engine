@@ -9,7 +9,7 @@ namespace TensorEngine.VardimReal.BorelTails
 
 open Programs Programs.Measurable Forward
 
-/-- Real power labels embed into the existing polynomial-bounded class by rounding up. -/
+/-- Real power labels embed into the polynomial-bounded class by rounding up. -/
 lemma Growth.polyBounded {k : ℕ} {b : ℝ} {f : (Fin k → ℝ) → ℝ} (_hb : 0 ≤ b)
     (h : Growth b f) : PolyBounded f := by
   obtain ⟨K, hK, hKf⟩ := h

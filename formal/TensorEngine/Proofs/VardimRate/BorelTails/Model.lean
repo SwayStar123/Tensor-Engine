@@ -48,12 +48,12 @@ def exponent (D : ℕ) (q b : ℝ) : ℝ :=
 def forwardExponent (D : ℕ) (q b : ℝ) : ℝ :=
   min (if D ≤ 1 then 1 else min 1 (1 / q)) (if b = 0 then 1 else 2 / b)
 
-/-- At positive integer labels the real formula is exactly the existing beta-star exponent. -/
+/-- At positive integer labels the real formula is exactly the beta-star exponent. -/
 theorem exponent_eq_betaStar (D p b : ℕ) :
     exponent D ((p : ℝ) + 1) ((b : ℝ) + 1) = BetaStar.exponent D p b := by
   simp [exponent, BetaStar.exponent, show (b : ℝ) + 1 ≠ 0 by positivity]
 
-/-- The real-label forward formula agrees with the existing integer-label exponent. -/
+/-- The real-label forward formula agrees with the integer-label exponent. -/
 theorem forwardExponent_eq (D p b : ℕ) :
     forwardExponent D ((p : ℝ) + 1) ((b : ℝ) + 1) = VardimReal.forwardExponent D p b := by
   have hb : (b : ℝ) + 1 ≠ 0 := by positivity
@@ -83,19 +83,3 @@ abbrev Upper (P : Observable C) (dom : Set (C → ℕ)) (z : (C → ℕ) → ℝ
 def box (R : ℝ) : Set (C → ℕ) := {n | Balanced n R (minDim n)}
 
 end TensorEngine.VardimReal.BorelTails
-
-namespace TensorEngine.VardimReal.BetaStar
-
-/-- BetaStar's power-scale box bound is the common scale envelope after its cutoff. -/
-theorem upper_iff_scaleUpper {C : Type} [Fintype C] [Nonempty C] [DecidableEq C]
-    (P : Program C) (R β ε : ℝ) :
-    Upper P R β ε ↔ ∃ N : ℕ,
-      VardimRate.ScaleUpper {n | Balanced n R (minDim n) ∧ N ≤ minDim n}
-        (fun n => minDim n) (fun x => x ^ β) (P.tail ε) := by
-  constructor
-  · rintro ⟨K, hK, a, ha, N, h⟩
-    exact ⟨N, K, hK, a, ha, fun n hn => h n hn.1 hn.2⟩
-  · rintro ⟨N, K, hK, a, ha, h⟩
-    exact ⟨K, hK, a, ha, N, fun n hb hn => h n ⟨hb, hn⟩⟩
-
-end TensorEngine.VardimReal.BetaStar

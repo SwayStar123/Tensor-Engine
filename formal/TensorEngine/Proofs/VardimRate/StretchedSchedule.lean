@@ -2,7 +2,7 @@
    on every profile sequence with `Σ exp (-a (min n)^β) < ∞` for every `a > 0`; on a ratio schedule this is
    `Σ exp (-a w^β) < ∞` for every `a > 0`. -/
 import TensorEngine.Proofs.ProgramsAS.Coupling
-import TensorEngine.Proofs.VardimRate.Stretched
+import TensorEngine.Proofs.VardimRate.BorelTails.Rate
 
 open MeasureTheory Filter
 open scoped NNReal ENNReal Topology
@@ -45,6 +45,37 @@ theorem summable_minDim_of_ratio {β : ℝ} (hβ : 0 < β) {ρ : C → ℝ} (hρ
       mul_le_mul_of_nonneg_left (Real.rpow_le_rpow (mul_nonneg hκ.le hwm.le) hmin hβ.le) ha.le
 
 variable [DecidableEq C] (S : Spec C) {T : ℕ} {L Lψ : ℝ} {p pψ : ℕ}
+
+private lemma pl_growth {k d : ℕ} {f : (Fin k → ℝ) → ℝ} {M : ℝ}
+    (h : Limits.PseudoLipschitz f M d) : BorelTails.Growth (d + 1 : ℝ) f := by
+  refine ⟨|f 0| + |M| + 1, by positivity, fun u => (h.growth u).trans ?_⟩
+  rw [← Nat.cast_one (R := ℝ), ← Nat.cast_add, Real.rpow_natCast]
+  exact mul_le_mul_of_nonneg_right (by simp) (by positivity)
+
+/-- The forward PL rate is the Borel rate with growth degrees one above the PL labels. -/
+theorem vardim_forward_stretched_rate (P : PLProgram S T L p) (hf : S.Forward T) (c : C)
+    (ψ : (Fin T → ℝ) → ℝ) (hψ : Limits.PseudoLipschitz ψ Lψ pψ) (ε : ℝ) (hε : 0 < ε) :
+    StretchedBound (forwardExponent T p pψ) fun n =>
+      law S n {W | ε ≤ |empiricalAverage S n (execute S n W T) c ψ - S.realLimit (fun _ => 1) c ψ|} := by
+  by_cases hT : T = 0
+  · subst T
+    refine ⟨1, one_pos, 0, fun n hn => ?_⟩
+    have hc : ψ = fun _ => ψ 0 := funext fun u => congrArg ψ (Subsingleton.elim u 0)
+    rw [hc]
+    simp [empiricalAverage, Spec.realLimit, integral_const, probReal_univ,
+      mul_div_cancel_left₀ _ (show (n c : ℝ) ≠ 0 from Nat.cast_ne_zero.mpr (hn c).ne'), hε.not_ge]
+  let Q : BorelTails.Observable C := ⟨S, T, c, ψ⟩
+  have hp : BorelTails.Polynomial Q (p + 1) (pψ + 1) :=
+    ⟨P.toMeas, fun k hk => pl_growth (P.pl k hk), hψ.continuous.measurable, pl_growth hψ⟩
+  have hu := BorelTails.vardim_borel_stretched_forward Q _ _ (by simp) (by positivity)
+    hp (Nat.one_le_iff_ne_zero.mpr hT) hf ε hε
+  dsimp only [Q] at hu
+  rw [BorelTails.forwardExponent_eq] at hu
+  obtain ⟨K, hK, a, ha, h⟩ := hu
+  refine ⟨a, ha, K.toNNReal, fun n hn => ?_⟩
+  have ht := h n hn
+  rw [ENNReal.ofReal_mul hK.le] at ht
+  exact ht
 
 /-- P444 §4 item 4, sufficiency on any profile sequence: forward moment-free programs converge a.s. under every
     coupling when `Σ exp (-a (min n)^β) < ∞` for every `a > 0`, `β` the class-sharp forward exponent. -/

@@ -2,6 +2,7 @@
    keeps): truncation at the sample size and a Chernoff bound at λ = b n^(α-1); the Gaussian moment it needs. -/
 import Mathlib.Algebra.Order.Star.Real
 import Mathlib.MeasureTheory.Order.Group.Lattice
+import TensorEngine.Proofs.VardimRate.BetaStar.Truncation
 import TensorEngine.Proofs.GaussPi
 import TensorEngine.Proofs.Programs.Univ.Markov
 
@@ -51,16 +52,11 @@ private lemma pow_le_const_mul_exp_rpow {α c : ℝ} (hα : 0 < α) (hc : 0 < c)
         mul_le_mul_of_nonneg_right (le_add_of_nonneg_left zero_le_one) (Real.exp_pos _).le
 
 /-- Global quadratic remainder bound for the real exponential. -/
-private lemma exp_le_one_add_add_sq_mul_exp_abs (x : ℝ) :
+lemma exp_le_one_add_add_sq_mul_exp_abs (x : ℝ) :
     Real.exp x ≤ 1 + x + x ^ 2 * Real.exp |x| := by
-  have h := Complex.norm_exp_sub_sum_le_norm_mul_exp (x : ℂ) 2
-  have hsum : (∑ m ∈ Finset.range 2, (x : ℂ) ^ m / (m.factorial : ℂ)) = ((1 + x : ℝ) : ℂ) := by
-    rw [show (2 : ℕ) = 1 + 1 from rfl, Finset.sum_range_succ, Finset.sum_range_one]
-    simp only [pow_zero, pow_one, Nat.factorial_zero, Nat.factorial_one, Nat.cast_one, div_one,
-      Complex.ofReal_add, Complex.ofReal_one]
-  rw [hsum, ← Complex.ofReal_exp, ← Complex.ofReal_sub] at h
-  simp only [Complex.norm_real, Real.norm_eq_abs, sq_abs] at h
-  linarith [(abs_le.1 h).2]
+  refine (BetaStar.exp_quadratic x).trans ?_
+  gcongr
+  exact mul_le_of_le_one_left (sq_nonneg _) (by norm_num)
 
 /-- Single-variable MGF bound for the truncated variable `f · 1_{|f| ≤ n}` at scale `b n^(α-1)`. -/
 private lemma truncated_mgf_le {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω} [IsProbabilityMeasure μ]
