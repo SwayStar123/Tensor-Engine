@@ -81,6 +81,14 @@ namespace TensorEngine.Core.Cert
 
 end TensorEngine.Core.Cert
 
+namespace TensorEngine.Core.Dependence
+
+#print axioms independent_own
+#print axioms independent_shared
+#print axioms independent_draw
+
+end TensorEngine.Core.Dependence
+
 namespace TensorEngine.Core.Coherence
 
 #print axioms decide_sound

@@ -1,10 +1,9 @@
 """Derivation certificates (`tensor_engine.certificate`, checked by `formal/TensorEngine/Core/Cert.lean`): a clean
-certificate's what-if (the engine's decisions accepted: the strict check certifies none of mlp's exponents, each
-first rejection a decided read) certifies exponents equal to the derivation's, accepting a blocker's family moves it
-on, no what-if accepts a refutation, its report echoes the premises and names what each certified exponent read,
-emission changes no exponent, and a call is snapshot as it ran; a hand-built strict step reading no decided fact is
-held back only by the recipe's rows; the core's desideratum coverage is within the engine's; a certificate leaving rows out is not certified (the core rebuilds the recipe's
-rows); every premise's claims are in the core's table. The planted holes are in `tests/plants/certificate.py`."""
+certificate certifies exponents equal to the derivation's, accepting a blocker's family moves it on, no what-if
+accepts a refutation, its report echoes the premises and names what each certified exponent read, emission changes
+no exponent, and a call is snapshot as it ran. The core's coverage and independence decisions are within the
+engine's; the core rebuilds the recipe's rows; every premise's claims are in its table. The planted holes are in
+`tests/plants/certificate.py`."""
 from __future__ import annotations
 
 import re
@@ -17,7 +16,8 @@ from unittest import mock
 
 import pytest
 
-from tensor_engine import ADAM, MUON, certificate, core, derive_for, param_geometry, rules
+from tensor_engine import (ADAM, MUON, Graph, Mono, assumptions, certificate, core, derive_for, measurable,
+                           param_geometry, provenance, rules)
 from tensor_engine.assumptions import Assumptions, Structure
 from tensor_engine.calculus import SHAMPOO
 from tensor_engine.claims import rests
@@ -155,6 +155,13 @@ def test_the_cores_noise_channels_are_the_engines():
     assert re.findall(r'"([^"]+)"', listed) == [str(c) for c in rules.NOISE_CHANNELS]
 
 
+def test_the_cores_forward_independence_premises_are_the_engines():
+    source = (Path(__file__).parents[1] / "formal/TensorEngine/Core/CertData.lean").read_text(encoding="utf-8")
+    listed = re.search(r"def independentPremises : List String := \[(.*?)\]", source).group(1)
+    assert set(re.findall(r'"([^"]+)"', listed)) == {
+        assumptions.RANDOM_FORWARD_INDEPENDENCE.name, assumptions.VANISHING_Z_DOT.name}
+
+
 def test_the_cores_lookup_encodings_are_the_engines():
     """`Core/Lookup.lean`'s `encodings` are `param_geometry.LOOKUP_ENCODINGS`."""
     source = (Path(__file__).parents[1] / "formal/TensorEngine/Core/Lookup.lean").read_text(encoding="utf-8")
@@ -220,18 +227,42 @@ def test_a_flat_steps_rank_premises_reach_the_stated_lines(optimizer):
 
 
 @needs_core
+def test_depth_tied_draw_feeds_its_own_input_through_the_stream():
+    g = Graph()
+    vocab, k, d = g.dim("vocab"), g.dim("k"), g.dim("d", width=1)
+    h = g.stream(g.linear(g.input("tokens", vocab), d, "embed"), "stream", depth=Mono.of(depth=1))
+    a = g.linear(h, k, "W")
+    y = g.linear(a, d, "W_up", shared="W", scale=None)
+    h = g.residual(h, y, "res", scale=Mono.of(depth=-1))
+    g.loss(g.linear(h, vocab, "head"))
+    g.tie_depth("W")
+    _, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
+    report = certificate.check(e, accept=frozenset({"split reads"}))
+    assert set(report.indep) == {"embed", "head"}
+    i = next(i for i, v in enumerate(e.variables) if str(v) == "F[W]")
+    row = next(r for r, why in enumerate(plants._of(e.text.splitlines(), "why ")) if why.startswith(f"why rule {i} "))
+    assert "reads init coherence" in report.rejected[row]
+
+
+@needs_core
 @pytest.mark.parametrize("model", ZOO)
-def test_the_cores_desideratum_coverage_is_within_the_engines(model):
-    """Each zoo solve's ops the core shows the non-laziness desideratum covers (`Cert.covered`, the engine's decided
-    reads accepted) are among those the engine imposes it on, and on mlp they are the same."""
+def test_the_cores_coverage_and_forward_independence_are_within_the_engines(model):
+    """Compare each solve's decided ops and non-lazy coverage with the engine's under the same init."""
     graph = getattr(M, model)()
     lexes = sc.capture(lambda: derive_for(graph, ADAM))
-    _, emitted = certificate.emit(lambda: derive_for(graph, ADAM))
+    derivation, emitted = certificate.emit(lambda: derive_for(graph, ADAM))
+    facts = measurable.analyse(derivation.graph, provenance.zero_set(derivation))
+    independent = {op.output.name for op in derivation.graph.ops
+                   if op.param is not None and measurable.independent_where_read(facts, op)}
     assert len(lexes) == len(emitted)
     for lex, e in zip(lexes, emitted):
         engine = {d.why.removesuffix("'s own change is not below its init scale") for d in lex.desiderata
                   if d.family == "non_lazy"}
-        core_ = set(certificate.check(e, accept=certificate.DECIDED).covered)
+        report = certificate.check(e, accept=certificate.DECIDED)
+        assert set(report.indep) <= independent
+        if model in {"mlp", "transformer", "deep_transformer"}:
+            assert set(report.indep) == independent
+        core_ = set(report.covered)
         assert core_ <= engine, core_ - engine
         if model == "mlp":
             assert core_ == engine == {"W_in", "b_in", "b_h1", "b_out"}

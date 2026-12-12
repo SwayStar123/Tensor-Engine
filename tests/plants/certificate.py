@@ -33,9 +33,9 @@ def _stand_in(reply: str, accept: frozenset = frozenset(), solution: dict | None
         return certificate.check(emitted, accept)
 
 
-OK = "ok rows 1 1 graph g\nassume -\ncovered -\n0 0 certified 0 fragment - -"
+OK = "ok rows 1 1 graph g\nassume -\nindep -\ncovered -\n0 0 certified 0 fragment - -"
 FROZEN = frozenset({"frozen"})
-BLOCKED = "ok rows 1 1 graph g\nassume -\ncovered -\n0 0 uncertified: planted\nblocker 0 frozen open"
+BLOCKED = "ok rows 1 1 graph g\nassume -\nindep -\ncovered -\n0 0 uncertified: planted\nblocker 0 frozen open"
 
 
 def _head(accept: frozenset) -> str:

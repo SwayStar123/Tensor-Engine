@@ -2,10 +2,10 @@
    `Core/Attained.lean` reads its claims' attainment, `Core/Verdict.lean` decides each coefficient;
    `docs/research/derivation_certificates.md`).
 
-   A certificate is one lexicographic LP solve over the derivation's bound lines: the graph IR (`op`, `var`), the axis,
+   One lexicographic LP solve over the derivation's bound lines: the graph IR (`op`, `stream`, `var`), the axis,
    the assumptions (`assume`), each parameter's transform descriptor (`xf`), the lex order (`order`), the pins, the
    stated and decided premises. The core reports their SHA-256; that they are the traced model's and the derivation's
-   is trusted (the op lines' `reads`, `budget`, `unit`, `mapped` and `split` are Python analyses; an `xf` descriptor is
+   is trusted (`reads`, `zero`, `budget`, `unit`, `mapped` and `split` are Python analyses; an `xf` descriptor is
    trusted to be the parameter's transform, only descriptor to structure and rank is verified, `Core/Structure.lean`,
    `Core/Rank.lean`; the `axis` line's ray rates, which a rank cap is read along, are the solve's; for a propagation
    share, `Proofs/Core/Share.lean`: its true value at most 1 and claims.PROPAGATION_SPLIT, and on a contraction's covered
@@ -546,7 +546,8 @@ def blocker (target : Nat) (family : String) : String :=
   s!"blocker {target} {Protocol.pctEncode family} {if refusedFamilies.contains family then "refused" else "open"}"
 
 /-- `rows <justified> <total> graph <sha256 of the bound lines>` (after `what-if (accepted <families>) ` in a what-if),
-    the assumptions, the stated premises, `covered <the ops shown covered by the non-laziness desideratum>`, a line per
+    the assumptions, the stated premises, `indep <the ops shown independent>`,
+    `covered <the ops shown covered by the non-laziness desideratum>`, a line per
     rejected row: `rejected <row> <why>`, a line per step: `<step> <target> certified <x*> fragment|syntactic <claims>
     <premises>` or `uncertified: <verdict>`, and one per pin: `pin <target> uncertified: ...`; each uncertified one
     followed by its `blocker` line. -/
@@ -559,9 +560,10 @@ def report (c : Cert) : List String :=
     s!"{rows} graph {Sha256.digest ("\n".intercalate c.graph)}"
   let assume := " ".intercalate (c.assume.map fun (k, v) => s!"{k}={v}")
   let steps := List.range c.lp.steps.length
+  let indep := (c.ops.zip c.indep).filterMap fun (g, b) => if b then some g.out else none
   let rejected := (List.range errs.length).filterMap fun i => (errs.getD i none).map (s!"rejected {i} {·}")
   head :: s!"assume {assume}" :: c.stated.map (s!"stated {Protocol.pctEncode ·}") ++
-    s!"covered {encode (covered c rs)}" :: rejected ++ (steps.flatMap fun k =>
+    s!"indep {encode indep}" :: s!"covered {encode (covered c rs)}" :: rejected ++ (steps.flatMap fun k =>
     let target := (c.lp.steps[k]?.map (·.target)).getD 0
     match verdict c errs recipe k with
     | Option.none => let (claims, premises, frag) := readsOf c rs k

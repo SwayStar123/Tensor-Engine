@@ -32,6 +32,7 @@ structure GOp where
   unit : Bool                             -- its output is exactly unit at init (`Graph.unit_tensors`)
   mapped : Bool                           -- its parameter is read through a value-changing map (`Graph.fixed_inits`)
   split : Bool                            -- its forward reads are split (`solve.reads_own_row`, `solve._mean_parts`)
+  zero : Bool                             -- its output is exactly zero at init (onset.zero_at_init)
   draw : Bool                             -- its parameter is a sign-symmetric zero-mean draw (`sign_symmetric_draw`)
   psum : Bool                             -- every coordinate it sums over has a parameter axis (`rules.summed_links`)
   loss : Bool                             -- its output is a loss input (`Graph.loss_inputs`)
@@ -61,6 +62,8 @@ structure Cert where
   decided : List (String × String)        -- (premise, how): decided by the engine's Python, not stated
   xfs : List (String × Structure.Desc) := []  -- each parameter's transform descriptor (`xf`), by its `st` token
   whatIf : List String := []              -- the blocker families a what-if accepts (`accepts`, `acceptsDecided`)
+  streams : List Dependence.Carry := []    -- the repeated blocks and their local parameters
+  indep : List Bool := []                 -- per op, whether the core discharges the forward independence premises
   clt : List Bool := []                   -- per op, whether the core reads its sums CLT (`Coherence.decide`, `parse`)
   updated : List String := []             -- the parameters whose update the core shows attained (`attainedUpdates`)
 
@@ -205,12 +208,13 @@ def Cert.xfOf (c : Cert) (n : String) : Option Structure.Desc := (c.xfs.reverse.
     value is the `ur` entry's). -/
 def Cert.coreRank (c : Cert) (n : String) : Bool := (c.xfOf n).any (·.rank != .exact)
 
-/-- What the init-coherence decision reads of op `g` (`Coherence.Node`). -/
-def GOp.node (g : GOp) : Coherence.Node :=
-  { ins := g.ins, out := g.out, draw := g.draw, psum := g.psum,
-    param := match Protocol.str g.fields "pname" "_" with
-      | "_" => none
-      | n => (Protocol.pctDecode n).toOption }
+/-- The op as read by both forward decisions. A zero-init parameter can grow even at a nonzero output. -/
+def GOp.node (g : GOp) (c : Cert) : Dependence.Node :=
+  let param := match Protocol.str g.fields "pname" "_" with
+    | "_" => none
+    | n => (Protocol.pctDecode n).toOption
+  { ins := g.ins, out := g.out, draw := g.draw, psum := g.psum, stream := g.stream, param,
+    zero := g.zero || param.any fun p => !c.vars.contains ("sigma", p) }
 
 /-- Whether the core decides op `j`'s init coherence: its sums CLT (`Core/Coherence.lean`). -/
 def Cert.coreCoherent (c : Cert) (j : Nat) : Bool := c.clt.getD j false
@@ -299,12 +303,16 @@ def termRow (axis : String) (t : Exp) (sub : Form) : Option Row :=
 def sameRow (r s : Row) : Bool :=
   r.bound == s.bound && (clean (r.form ++ s.form.map fun e => (e.1, -e.2))).isEmpty
 
+/-- The premises discharged at a use with a fresh draw and no zero upstream. -/
+def independentPremises : List String := ["random forward independence", "vanishing Z-dot"]
+
 /-- The (claim, premise) pairs `claims`, read by a call of op `op`, rest on: the table's (`Generated.rests`), and each
     per-op family's premise at the op (`Generated.restsAt`, and `Generated.readingsAt` for a rule reading no claim
     carries: `<family> at <op's output>`). -/
 def restsOn (c : Cert) (op : Nat) (claims : List String) : List (String × String) :=
   let out := ((c.ops[op]?).map (·.out)).getD ""
-  (Generated.rests.filter (claims.contains ·.1)) ++
+  (Generated.rests.filter fun (claim, premise) =>
+    claims.contains claim && !(c.indep.getD op false && independentPremises.contains premise)) ++
     (Generated.restsAt ++ Generated.readingsAt).filterMap fun (claim, family) =>
       if claims.contains claim then some (claim, s!"{family} at {out}") else Option.none
 
@@ -447,14 +455,15 @@ def why : List String → Except String Why
   | ["none", n] => do pure (.none (← Protocol.pctDecode n))
   | ts => throw s!"bad justification {ts}"
 
+def names (s : String) : Except String (List String) :=
+  if s == "-" then pure [] else (s.splitOn ";").mapM Protocol.pctDecode
+
 /-- An `op` line's tokens: `in=a;b reads=c|- enc=e;_ out=t stream=s|- factor=_|free|<mono> budget=<mono>
-    unit=0|1 mapped=0|1 split=0|1 draw=0|1 psum=0|1 loss=0|1 sends=0;1|- csum=0|1 osum=0|1 live=0|1` and its op
+    unit=0|1 mapped=0|1 split=0|1 zero=0|1 draw=0|1 psum=0|1 loss=0|1 sends=0;1|- csum=0|1 osum=0|1 live=0|1` and its op
     fields, all free of unknowns; a `selects` field is dropped (`fieldsOf` decides it). -/
 def gop (tokens : List String) : Except String GOp := do
   let f := Protocol.parseFields tokens
   if let some (key, _) := f.find? (hasDollar ·.2) then throw s!"an unknown in the graph's field {key}"
-  let names (s : String) : Except String (List String) :=
-    if s == "-" then pure [] else (s.splitOn ";").mapM Protocol.pctDecode
   let budget ← Protocol.parseMono (Protocol.str f "budget" "1")
   let factor ← match Protocol.str f "factor" "_" with
     | "_" => pure Option.none
@@ -468,11 +477,12 @@ def gop (tokens : List String) : Except String GOp := do
            | s => Protocol.pctDecode s,
          factor, budget, unit := Protocol.str f "unit" "0" == "1", mapped := Protocol.str f "mapped" "0" == "1",
          split := Protocol.str f "split" "0" == "1", draw := Protocol.str f "draw" "0" == "1",
+         zero := Protocol.str f "zero" "1" != "0",
          psum := Protocol.str f "psum" "0" == "1", loss := Protocol.str f "loss" "0" == "1",
          sends := (← names (Protocol.str f "sends" "-")).map (· == "1"), csum := Protocol.str f "csum" "0" == "1",
          osum := Protocol.str f "osum" "0" == "1", live := Protocol.str f "live" "0" == "1",
          fields := f.filter fun (k, _) => !["in", "reads", "enc", "out", "stream", "factor", "budget", "unit", "mapped",
-           "split", "draw", "psum", "loss", "sends", "csum", "osum", "live", "selects"].contains k }
+           "split", "zero", "draw", "psum", "loss", "sends", "csum", "osum", "live", "selects"].contains k }
 
 def line (c : Cert) (l : String) : Except String Cert := do
   match (l.splitOn " ").filter (!·.isEmpty) with
@@ -480,6 +490,10 @@ def line (c : Cert) (l : String) : Except String Cert := do
   | "op" :: i :: fs => do
     if (← nat i) != c.ops.length then throw s!"op {i} out of order"
     pure { c with graph := c.graph ++ [l], ops := c.ops ++ [← gop fs] }
+  | ["stream", start, output, own, block] => do
+    let carry : Dependence.Carry :=
+      ⟨← Protocol.pctDecode start, ← Protocol.pctDecode output, ← names own, ← names block⟩
+    pure { c with graph := c.graph ++ [l], streams := c.streams ++ [carry] }
   | ["var", i, k, o] => do
     if (← nat i) != c.vars.length then throw s!"variable {i} out of order"
     pure { c with graph := c.graph ++ [l], vars := c.vars ++ [(k, ← Protocol.pctDecode o)] }
@@ -516,6 +530,8 @@ def parse (text : String) : Except String Cert := do
   let targets := c.lp.steps.map (·.target)
   if targets != c.order then throw "the steps are not the bound lex order"
   if let some t := (targets ++ c.lp.pins).find? (· ≥ c.vars.length) then throw s!"no variable {t}"
-  pure { c with lp.baseRowCount := c.lp.rows.length, clt := Coherence.decide (c.ops.map GOp.node) }
+  let ns := c.ops.map (·.node c)
+  pure { c with lp.baseRowCount := c.lp.rows.length, clt := Coherence.decide ns c.streams,
+                indep := (List.range ns.length).map (Dependence.independentAt ns c.streams) }
 
 end TensorEngine.Core.Cert
