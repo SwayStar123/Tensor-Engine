@@ -184,6 +184,14 @@ MISSES: tuple[Miss, ...] = (
           ("sgd", 2, 32, "ln_in", 0.418, 0.0882), ("sgd", 2, 32, "W_up", 0.371, 0.0778),
           ("sgd", 2, 32, "W_down", 0.463, 0.0727), ("sgd", 2, 32, "ln_f", 0.324, 0.0931),
           ("sgd", 2, 32, "head", 0.454, 0.0676))),
+    # tests/test_pool_shared_gram.py: SGD's first-step gains at random logits of one shared input (480 seeds)
+    *(Miss("pool shared gram gain gaps", ("sgd", rms, (name, 0)), f"predicted / measured {ratio}",
+           "the pooled output's and value map's E p^T C p read at independent logits, E p^T p "
+           "(`pool.POOLED_SHARED_INPUT`: no derived error bound; 0.91-0.93 at zero logits)",
+           "todo O17(a) 'pool's shared-Gram stream'")
+      for rms, name, ratio in ((1.0, "W_out", "0.860 ± 0.012"), (1.0, "W_v", "0.858 ± 0.012"),
+                               (1.0, "W_in", "0.870 ± 0.012"), (2.0, "W_out", "0.853 ± 0.012"),
+                               (2.0, "W_v", "0.849 ± 0.012"))),
     # experiments/release/replica_gate.py: the replica's failed coverage cells along width (8 seeds, widths
     # 64 .. 256); measured: the use's one-step change's slope, derived: the engine's exponent
     *(Miss(replica_group("deepseek_v41"), (name, "lr"), f"{measured} (derived 0)", cause, _REPLICA_TODO,

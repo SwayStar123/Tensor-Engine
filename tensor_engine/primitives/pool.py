@@ -31,13 +31,14 @@ from ..objectives import CROSS_ENTROPY
 import collections
 import dataclasses
 from dataclasses import replace
+from fractions import Fraction
 import functools
 import math
 import sys
 
 import numpy as np
 
-from .. import provenance, rulelang, rules
+from .. import gram_softmax, provenance, rulelang, rules
 from ..assumptions import (JOINT_CAPTURE_INDEPENDENCE, POOL_OUTPUT_CHECK, PRODUCT_CHANGE_MOMENTS, SPREAD_POOLING,
                            TRAINED_GAIN_READING,
                            Coherence, JointLaw, Stated)
@@ -64,9 +65,11 @@ POOLED_SHARED_INPUT = Stated(
     "pooled values and logits of one input",
     "Conditional on the realised h from a dense Gaussian input through Gaussian maps, fresh value and logit maps "
     "are independent Gaussian (zero logits are allowed). With independent equal-variance output gradients independent "
-    "of the forward draw, the logit map's energy factor is exact at zero logits; random logits are refused. The "
-    "independent readings for output moments, raw logit and bias gradients, and value-map gradients have no derived "
-    "error bound. A sign step reads the factor as a uniform variance scale, high by the Jensen gap.")
+    "of the forward draw, the logit map's energy factor is exact at zero logits and, at random logits over one block "
+    "of slots per output, the midpoint of a certified enclosure (`gram_softmax`: binary64 round-to-nearest, its exp "
+    "kernel and pairwise sums), its score-row baseline at the logits' RMS. The independent readings for output "
+    "moments, raw logit and bias gradients, and value-map gradients have no derived error bound. A sign step reads "
+    "the factor as a uniform variance scale, high by the Jensen gap.")
 
 USE_ROUNDOFF = 8 * np.finfo(np.float64).eps  # float64 covariance normalisation and transport
 
@@ -655,8 +658,12 @@ def _slot_kurtoses(law, variances: np.ndarray, kappa: float) -> tuple[float, flo
 
 
 def _shared_input(op, sc, keys: _SlotKeys, logit_rms: float):
-    """Ratio of the logit map's gradient energy to the independent score-row baseline's (exact at zero logits)."""
-    from ..step_constants import Coupling
+    """Ratio of the logit map's gradient energy to the independent score-row baseline's: E tr(J C J C) over E tr(J^2)
+    at i.i.d. logits of that RMS, C the slots' normalised Gram; at zero logits exact, at random logits a certified
+    enclosure's midpoint (`gram_softmax`, logit scale sigma = the logits' RMS)."""
+    from ..claims import SOFTMAX_BACKWARD_SECOND_MOMENT
+    from ..softmax_moments import KEY, expect
+    from ..step_constants import Coupling, enclosed_midpoint
 
     def refuse(why):
         raise UnsupportedFirstStepError("pool", op, f"values and logits of one input: {why}")
@@ -666,14 +673,19 @@ def _shared_input(op, sc, keys: _SlotKeys, logit_rms: float):
         refuse(f"requires a fresh Gaussian value map and {logits} of one tensor "
                "(their joint law through a shared input or weight is not derived)")
     widths = gaussian_widths(h, sc, refuse)
+    if logit_rms != 0:
+        if keys.halves != 1:
+            raise UnsupportedFirstStepError("pool", op, "values and logits of one input at random logits: the "
+                                            "overlap pools two channel halves, slot groups of their own random Gram "
+                                            "scales; the certified energy covers one block of slots per output "
+                                            "(results/pro_answers/P475, C4)")
+        low, high = gram_softmax.energy(keys.ratio, widths, logit_rms)
+        base, error = expect(SOFTMAX_BACKWARD_SECOND_MOMENT.formula(KEY), keys.ratio, 0, logit_rms)
+        return Coupling(h, enclosed_midpoint(
+            f"the shared-Gram energy factor of {keys.ratio} slots over widths {widths} at logit RMS {logit_rms:g}",
+            Fraction(low) / (Fraction(base) + Fraction(error)), Fraction(high) / (Fraction(base) - Fraction(error))))
     counts = keys.visible.reshape(keys.rows, keys.halves, keys.positions).sum(axis=-1)
     layouts = collections.Counter(tuple(int(n) for n in row if n) for row in counts)
-    if logit_rms != 0:
-        refuse("the joint law of the normalised Gram and the softmax of logits read through it has no closed form or "
-               "certified enclosure derived: its exact reduction to softmax moments under a chi-product scale "
-               "(results/pro_answers/P471, refereed) lacks a certified evaluation at these sizes "
-               "(results/pro_prompts/P475)")
-
     a, b = covariance_moments(widths)
     energy = paired = 0.0
     for layout, count in layouts.items():
