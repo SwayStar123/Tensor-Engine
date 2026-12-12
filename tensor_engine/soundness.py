@@ -265,6 +265,8 @@ def check_index_map(site: Site):
         return _key_reads(site, w, g, out) or None
     found, through = [], False
     cut, _ = backward_cuts(op)
+    # A detached row map can depend on the actual mask (a single visible class).
+    fixed = [stop or m.detached for stop, m in zip(cut, of(op).index_map(op).inputs)]
     dims = op.output.dims
     halves = [(dims[-1], ((lo, lo + Fraction(1, 2)),)) for lo in (Fraction(0), Fraction(1, 2))] if dims and \
         dims.count(dims[-1]) == 1 and out.shape[-1] >= 2 and lead(op.output, out) is not None else []
@@ -274,7 +276,7 @@ def check_index_map(site: Site):
         expected = pulled(site.model.graph, op, query, whole_row=True)
         with torch.enable_grad():
             xs = tuple((x.clone() if stopped else torch.where(x.isfinite(), x, noise_like(x, g))).requires_grad_()
-                       if x.is_floating_point() else x.clone() for x, stopped in zip(site.xs, cut))
+                       if x.is_floating_point() else x.clone() for x, stopped in zip(site.xs, fixed))
             y = site.run(xs, w)
             read_at = torch.zeros_like(flat(y, out_axes))
             at, where = (slice(None), "every") if k is None else (k, k)

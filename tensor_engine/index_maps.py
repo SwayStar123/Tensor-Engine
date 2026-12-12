@@ -761,7 +761,13 @@ def _backward(graph: Graph, cut, spans: dict, floors: dict, at, thresholds: list
             masked.add(y)
 
     def seed(t):
-        found, recorded = _seed(floors[t][0], at)
+        floor = floors[t][0]
+        if t in declarations and (mask := declarations[t].mask) is not None:
+            demand, = demands[t]
+            x = Input(mask.covered(Map(), demand), spans[t], floor, t.dims)
+            (found,), recorded = transfer([x], spans[t], t.dims, ALL, at)
+        else:
+            found, recorded = _seed(floor, at)
         thresholds.extend(recorded)
         return found
 

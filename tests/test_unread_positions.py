@@ -521,8 +521,9 @@ def _pooled_selection():
 
 def test_a_selection_reads_scores_only_after_the_first_complete_block():
     g, mask, selection = _pooled_selection()
-    _, edges = solve.position_reads(g)
+    tensors, edges = solve.position_reads(g)
     for op in (mask, selection):
+        assert tensors[op.output] == replace(ALL, missing=frozenset(range(4)))
         assert edges[id(op), 0] == replace(ALL, missing=frozenset(range(4)))
         assert pulled(g, op, exactly(frozenset({1})), whole_row=True)[0].unread
         assert edges[id(op.inputs[0].producer), 1] == SOME    # the last complete block may never be visible
@@ -600,7 +601,8 @@ def _masked_path(case):
     if case in ("window", "broadcast"):
         m = g.attend(g.sink_softmax(m, "p"), k, "attended")
     if case in ("top1", "constant"):
-        m = g.keymask(dot, "top", "topk", count=1, selector=m)
+        selector = g.keymask(dot, "eligible", "window", count=2) if case == "constant" else m
+        m = g.keymask(dot, "top", "topk", count=1, selector=selector)
     if case in ("softmax", "constant"):
         m = g.attend(g.softmax(m, "p", mask="none"), x, "attended")
     if case in ("pick", "slice", "permute", "stride", "last_query", "reshape", "raw_slice"):
@@ -652,6 +654,9 @@ def test_a_visible_row_does_not_certify_an_unreached_use(case):
         _objective(g, out, y, None, 2).backward()
     elif case == "cotangent":
         y[..., -1].sum().backward()
+    elif case == "softmax":
+        assert y[:, 2:].isfinite().all()
+        y[:, 2:].backward(torch.randn_like(y[:, 2:]))
     else:
         y.backward(torch.randn_like(y))
     param = model.params[model.key(name, 0)]
@@ -697,6 +702,22 @@ def test_masked_reads_size_the_pooled_selection_and_follow_stream_writes():
     g.return_inputs.append(head)
     assert "write" in copy_sum_readers(g, "scores")
     assert AUXILIARY_SELECTOR_OBJECTIVE in derive_for(g, ADAM).param_stated["write"]
+
+
+def test_only_a_matching_window_selector_carries_its_support():
+    g = Graph()
+    d = g.dim("d")
+    x, other = (g.input(n, d, encoding="dense") for n in ("x", "other"))
+    other.layout = ("batch", ("input", other.name, 1), d)
+    index = g.keymask(g.contract(x, x, d, "index"), "window", "window", count=2)
+    g.loss(index, CROSS_ENTROPY)
+    for name, keys in (("matching", x), ("different", other)):
+        dot = g.contract(x, keys, d, name)
+        g.loss(g.keymask(dot, name + "_selection", "topk", selector=index, count=3), CROSS_ENTROPY)
+    tensors, edges = solve.position_reads(g)
+    assert tensors[g.tensors["matching"]] == replace(ALL, missing=frozenset({0}))
+    assert tensors[g.tensors["different"]] == TOP
+    assert edges[id(g.tensors["index"].producer), 1] == replace(ALL, missing=frozenset({0}))
 
 
 class PickJoined(nn.Module):
