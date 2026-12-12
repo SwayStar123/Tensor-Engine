@@ -123,7 +123,7 @@ lemma step_h1 {t : ℕ} (ht : t ≤ T) (hS : StepsClose c T Fs Gs t) (hcol : Col
           have := r.isLt
           omega
         refine rowClose_mul_const ((rowsLLN H).rowClose_mul_bdd (hr.2.2.2.2.2.2.1 b hbB)
-          (CQ_dact H (hr.2.1 b hbB) (genPW_h1 H hrT.le b) ((H.hk b hbB).1 r hrT)) (genPW_d1 H hrT.le hbB) hBd0
+          (CQ_dact H (hr.2.1 b hbB) (genPW_h1 H hrT.le b) ((H.hk b hbB).1 r hrT.le)) (genPW_d1 H hrT.le hbB) hBd0
           fun u z => hBd _) _
   have hh1q : ∀ b < c.B, CQ c T Fs Gs fun u z => h1 c u z t b := by
     intro b _

@@ -1,5 +1,5 @@
 /- The infinite-width limit of T executed μP Adam steps of the relu MLP on a batch of B inputs: the no-atom hypothesis
-   `NullTop` (the relu form of `KinkFree`: h1*_(r,b), r < T, and h2*_(t,b), t ≤ T have no atom at 0) and its discharge
+   `NullTop` (the relu form of `KinkFree`: h1*_(r,b), r ≤ T, and h2*_(t,b), t ≤ T have no atom at 0) and its discharge
    under disjoint input supports.
 
    * `adam_batch_relu_limit` (B1): act = relu, act' = relu' = step(var 0), ℓ'_b Lipschitz, 0 < β₂ < 1, ε > 0 and
@@ -45,10 +45,10 @@ def LimitConcl (c : Cfg d) (T : ℕ) : Prop :=
       (∫ ξ, f (fun e => trainQ c (sel e).1 (sel e).2.1 (sel e).2.2 (uStar c T (Fstar c T) (Gstar c T) ξ)
         (zStar c T (Fstar c T) (Gstar c T) ξ)) ∂(stdPi (K c.B d T))))
 
-/-- **The no-atom hypothesis, relu form** (a sufficient device): no atom at 0 of h1*_(r,b), r < T, and h2*_(t,b),
+/-- **The no-atom hypothesis, relu form** (a sufficient device): no atom at 0 of h1*_(r,b), r ≤ T, and h2*_(t,b),
     t ≤ T. -/
 def NullTop (c : Cfg d) (T : ℕ) : Prop := ∀ b < c.B,
-  (∀ r < T, stdPi (K c.B d T)
+  (∀ r ≤ T, stdPi (K c.B d T)
       {ξ | h1 c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) r b = 0} = 0) ∧
   ∀ t ≤ T, stdPi (K c.B d T)
       {ξ | h2 c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t b = 0} = 0

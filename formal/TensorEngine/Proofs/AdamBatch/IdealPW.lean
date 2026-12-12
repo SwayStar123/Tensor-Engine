@@ -1,6 +1,6 @@
 /- The frozen ideal batch Adam program with act' a Lipschitz piecewise expression e (batch copy of
    `Programs/Adam/IdealPW.lean`): the hypotheses (`KinkFree`: e has no atom along the limit pre-activations h1*_(r,b),
-   r < T, and h2*_(t,b), t ≤ T), the program is piecewise up to the horizon (`PwHyp.prog`: every kink of a
+   r ≤ T, and h2*_(t,b), t ≤ T), the program is piecewise up to the horizon (`PwHyp.prog`: every kink of a
    nonlinearity is a kink of e along h1*_(r,b) or h2*_(r,b), read off the top-stage limit row, `kinksBelow_top`), so
    its rows obey the LLN for piecewise row functionals with no pivot hypothesis (`rowsLLN`, from
    `NonSmooth.frozen_rows_lln_pw`); the row functions are such functionals (`genPW_*`); and the stored limit output
@@ -19,11 +19,11 @@ open GenX GenX.NonSmooth
 
 variable {d : ℕ}
 
-/-- **The no-atom hypothesis**: e has no atom along the limit pre-activations h1*_(r,b) (r < T, read by hh_(r+1)) and
+/-- **The no-atom hypothesis**: e has no atom along the limit pre-activations h1*_(r,b) (r ≤ T) and
     h2*_(t,b) (t ≤ T, read by δh2_(t,b)) of the ideal program of (Fs, Gs). -/
 def KinkFree (c : Cfg d) (T : ℕ) (e : PExpr 1) (Fs Gs : OuterFns c.B) : Prop :=
   ∀ b < c.B,
-    (∀ r < T, e.NoKinkAtom (stdPi (K c.B d T)) fun ξ => ![h1 c (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) r b]) ∧
+    (∀ r ≤ T, e.NoKinkAtom (stdPi (K c.B d T)) fun ξ => ![h1 c (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) r b]) ∧
     ∀ t ≤ T, e.NoKinkAtom (stdPi (K c.B d T)) fun ξ => ![h2 c (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) t b]
 
 /-- The hypotheses of the act-generic closeness for a pair (Fs, Gs): `RegA c`, act' bounded and equal to e, a
@@ -61,7 +61,7 @@ lemma kinksBelow_top (hk : KinkFree c T e Fs Gs) {a N : ℕ} (ha : a ≤ K c.B d
       have := Nat.lt_of_mul_lt_mul_right this
       omega
     have hs := sI_mono (B := c.B) (d := d) (show r ≤ r + 1 by omega)
-    refine noKinkAlong_of_eq (fun ξ => ?_) ((hk b hb).1 r hrT)
+    refine noKinkAlong_of_eq (fun ξ => ?_) ((hk b hb).1 r hrT.le)
     exact h1_congr _ _ _ _ r b (fun i hi => rowV_topPt_lt _ _ _ _ _ _ ha (by omega) ξ)
       fun e' he' => zV_ptT ha ξ (by unfold sI at *; omega)
   · have hrT : r ≤ T := by

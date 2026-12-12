@@ -559,10 +559,9 @@ theorem ofPair_star (T : ℕ) : ofPair (e := e) (Fstar c T) (Gstar c T) = (net c
 
 /-! ### No atom -/
 
-/-- The net's kernel sites are the pre-activations h1 (r ≤ T) and h2 (t ≤ T) of AdamBatch having no atom at the kink. -/
+/-- No atom at AdamBatch's limit pre-activations is no atom at the net's kernel sites. -/
 theorem noAtom_ab (T : ℕ) (Fs Gs : OuterFns c.B)
-    (hk : ∀ b < c.B, (∀ r ≤ T, e.NoKinkAtom (stdPi (K c.B d T)) fun ξ => ![h1 c (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) r b]) ∧
-      ∀ t ≤ T, e.NoKinkAtom (stdPi (K c.B d T)) fun ξ => ![h2 c (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) t b]) :
+    (hk : KinkFree c T e Fs Gs) :
     (net c e).NoAtom T (ofPair Fs Gs) := by
   have h2s (t : ℕ) (ht : t ≤ T) (b : Fin c.B) : (net c e).SiteNA T (ofPair Fs Gs) t e (.row (h2T c b)) := by
     refine (noKinkAtom_cast (K_eq (e := e) T) _ _ (fun ξ ξ' hξ => ?_) e).2 ((hk b b.isLt).2 t ht)
