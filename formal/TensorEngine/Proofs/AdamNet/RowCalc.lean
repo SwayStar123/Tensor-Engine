@@ -1,13 +1,16 @@
-/- The row calculus of the AdamNet IR: every row expression of the program is a pseudo-Lipschitz row functional
-   (`GenPL`, `Net.genPL_reR`) and is close on two programs (`RowClose`) once the rows, moments and vector parameters
-   it reads are (`close_eval`, `Net.close_rowVal`). A moment-dependent scale σ is only pseudo-Lipschitz, so closeness
-   of σ(moments) needs `SCl.vec_pl`.
+/- The row calculus of the AdamNet IR: every row expression, outer row, input and moment of the program is a row
+   functional of any class closed under the calculus (`RowClass`: `RowClass.eval`, `Net.reR_c`, `Net.soRow_c`), given
+   the kernel sites of the net (`Net.RowSites`, `Net.PrevSites`). Instances: pseudo-Lipschitz functionals
+   (`GenPL`, `Net.genPL_reR`, ...; kernels Lipschitz) and the piecewise ones (`IdealPW.lean`). Rows are also close on
+   two programs (`RowClose`) once the rows, moments and vector parameters they read are (`close_eval`,
+   `Net.close_rowVal`); a moment-dependent scale σ is only pseudo-Lipschitz, so closeness of σ(moments) needs
+   `SCl.vec_pl`.
 
    The row functionals of `net.scaleLr η` (every learning rate scaled by η) depend on η only through the matrix-use
-   outputs and the vector parameters; with η = lr z a pseudo-Lipschitz functional of the events they are
-   pseudo-Lipschitz (`genPL_sreR`, ...), and the unscaled net's are the case η = 1. The instances for closeness:
-   `ContRows.lean`. -/
+   outputs and the vector parameters; with η = lr z a functional of the class they are in the class
+   (`genPL_sreR`, ...), and the unscaled net's are the case η = 1. The instances for closeness: `ContRows.lean`. -/
 import TensorEngine.Proofs.AdamNet.Exec
+import TensorEngine.Proofs.AdamNet.RowClass
 import TensorEngine.Proofs.Programs.Adam.IdealPL
 import TensorEngine.Proofs.Programs.Degenerate.FrozenClose
 
@@ -17,50 +20,63 @@ noncomputable section
 
 namespace TensorEngine.Programs.AdamNet
 
-open GenX AttentionAdam InProb
+open GenX GenX.NonSmooth AttentionAdam InProb
 open Limits (PseudoLipschitz)
 
 variable {Tag Mat Vec : Type}
 
-/-! ### Pseudo-Lipschitz row functionals -/
+/-! ### Row functionals of a row class -/
 
-section PL
+section Calc
 
-/-- A row expression of pseudo-Lipschitz rows, moments and vector parameters is pseudo-Lipschitz. -/
-lemma genPL_eval {bdd : Vec → Prop} {ρ : (ℕ → ℝ) → (ℕ → ℝ) → Tag → ℝ} {μ : (ℕ → ℝ) → Tag → ℝ}
-    {ω : (ℕ → ℝ) → (ℕ → ℝ) → Vec → ℝ} (hρ : ∀ b, GenPL fun u z => ρ u z b) (hμ : ∀ b, GenPL fun _ z => μ z b)
-    (hω : ∀ v, GenPL fun u z => ω u z v) :
-    ∀ e : RE Tag Vec, e.Reg bdd → GenPL fun u z => e.eval (ρ u z) (μ z) (ω u z) := by
+variable {C : RowFn → Prop} {Kk : PExpr 1 → RowFn → Prop}
+
+/-- A row expression of row functionals of the class is in the class: the rows it reads (those of P), the moments and
+    the vector parameters are, and every kernel site is fine along its argument. -/
+lemma RowClass.eval (hC : RowClass C Kk) {bdd : Vec → Prop} {P : Tag → Prop} {ρ : (ℕ → ℝ) → (ℕ → ℝ) → Tag → ℝ}
+    {μ : (ℕ → ℝ) → Tag → ℝ} {ω : (ℕ → ℝ) → (ℕ → ℝ) → Vec → ℝ} (hρ : ∀ b, P b → C fun u z => ρ u z b)
+    (hμ : ∀ b, C fun _ z => μ z b) (hω : ∀ v, C fun u z => ω u z v) :
+    ∀ e : RE Tag Vec, e.RegPW bdd → e.Reads P →
+      e.Sites (fun p e' => Kk p fun u z => e'.eval (ρ u z) (μ z) (ω u z)) → C fun u z => e.eval (ρ u z) (μ z) (ω u z) := by
   intro e
   induction e with
-  | row a => exact fun _ => hρ a
-  | vpar v => exact fun _ => hω v
-  | cst c => exact fun _ => genPL_const c
-  | sum es ih => exact fun he => GenPL.fsum univ fun i _ => ih i (he i)
+  | row a => exact fun _ hr _ => hρ a hr
+  | vpar v => exact fun _ _ _ => hω v
+  | cst c => exact fun _ _ _ => hC.const c
+  | sum es ih => exact fun he hr hs => hC.fsum fun i => ih i (he i) (hr i) (hs i)
   | scl σ ms e ih =>
-      intro he
+      intro he hr hs
       obtain ⟨L, p, hσ⟩ := he.1
-      exact genPL_mul (GenPL.vec (Q := fun j _ z => μ z (ms j)) (fun j => hμ (ms j)) hσ) (ih he.2)
-  | lip g e ih => exact fun he => genPL_comp (ih he.2) he.1
+      exact hC.mul (hC.vec (Q := fun j _ z => μ z (ms j)) (fun j => hμ (ms j)) hσ) (ih he.2 hr.2 hs)
+  | lip g e ih => exact fun he hr hs => hC.fn (ih he.2 hr hs) he.1
   | bmul p e e' ih ih' =>
-      exact fun he => genPL_mul (genPL_comp (g := fun x => p.eval ![x]) (ih he.2.2.2.1) (RE.ker_lip he.2.1 he.2.2.1)) (ih' he.2.2.2.2)
-  | vmul v e ih => exact fun he => genPL_mul (hω v) (ih he.2)
+      exact fun he hr hs => hC.mul (hC.expr (ih he.2.2.1 hr.1 hs.2.1) he.2.1.wf hs.1) (ih' he.2.2.2 hr.2 hs.2.2)
+  | vmul v e ih => exact fun he hr hs => hC.mul (hω v) (ih he.2 hr hs)
 
-/-- The accumulated Adam update of pseudo-Lipschitz gradient histories is pseudo-Lipschitz. -/
-lemma genPL_accUpd {c : AdamMlp.Cfg} (hc : ∀ t, ∃ L, PseudoLipschitz (fun g : Fin t → ℝ => AdamMlp.adS c g) L 0)
-    {t : ℕ} {g : ℕ → RowFn} (hg : ∀ r < t, GenPL (g r)) : GenPL fun u z => accUpd c t fun r => g r u z := by
+/-- The accumulated Adam update of gradient histories in the class is. -/
+lemma RowClass.accUpdC (hC : RowClass C Kk) {c : AdamMlp.Cfg}
+    (hc : ∀ t, ∃ L, PseudoLipschitz (fun g : Fin t → ℝ => AdamMlp.adS c g) L 0) {t : ℕ} {g : ℕ → RowFn}
+    (hg : ∀ r < t, C (g r)) : C fun u z => accUpd c t fun r => g r u z := by
   unfold accUpd
-  refine GenPL.fsum univ fun s _ => ?_
+  refine hC.fsum fun s => ?_
   obtain ⟨L, hL⟩ := hc (s + 1)
-  exact GenPL.vec (Q := fun (r : Fin (s + 1)) => g r) (fun r => hg r (r.isLt.trans_le s.isLt)) hL
+  exact hC.vec (Q := fun (r : Fin (s + 1)) => g r) (fun r => hg r (r.isLt.trans_le s.isLt)) hL
+
+lemma RE.reads_true : ∀ e : RE Tag Vec, e.Reads fun _ => True
+  | .row _ | .vpar _ | .cst _ => trivial
+  | .sum es => fun i => reads_true (es i)
+  | .scl _ _ e => ⟨fun _ => trivial, reads_true e⟩
+  | .lip _ e => reads_true e
+  | .bmul _ e e' => ⟨reads_true e, reads_true e'⟩
+  | .vmul _ e => reads_true e
 
 variable [Fintype Tag] {net : Net Tag Mat Vec}
 
-lemma Net.Reg.adS_lip (hreg : net.Reg) {ε : ℝ} (hε : 0 < ε) (t : ℕ) :
+lemma Net.RegPW.adS_lip (hreg : net.RegPW) {ε : ℝ} (hε : 0 < ε) (t : ℕ) :
     ∃ L, 0 ≤ L ∧ ∀ g g' : Fin t → ℝ, |AdamMlp.adS (net.acfg ε) g - AdamMlp.adS (net.acfg ε) g'| ≤ L * ‖g - g'‖ :=
   AdamMlp.adS_lip (c := net.acfg ε) hreg.β₂pos hreg.β₂lt hε t
 
-lemma Net.Reg.adS_pl (hreg : net.Reg) {ε : ℝ} (hε : 0 < ε) (t : ℕ) :
+lemma Net.RegPW.adS_pl (hreg : net.RegPW) {ε : ℝ} (hε : 0 < ε) (t : ℕ) :
     ∃ L, PseudoLipschitz (fun g : Fin t → ℝ => AdamMlp.adS (net.acfg ε) g) L 0 :=
   AdamMlp.adS_plip hreg.β₂pos hreg.β₂lt hε t
 
@@ -102,42 +118,6 @@ lemma scaleLr_one : net.scaleLr 1 = net := by
   simp [scaleLr]
 
 variable [Fintype Vec]
-
-lemma genPL_momR (t : ℕ) (b : Tag) : GenPL fun _ z => net.momR z t b := by
-  unfold momR
-  split
-  · exact genPL_ev _
-  · exact genPL_const 0
-
-lemma genPL_initR (v : Vec) : GenPL fun u _ => net.initR u v := by
-  unfold initR
-  split
-  · exact genPL_const _
-  · exact genPL_col _
-
-/-- The rows of a coordinate are pseudo-Lipschitz once the matrix-use outputs and vector parameters are. -/
-lemma genPL_rowVal {fb : (ℕ → ℝ) → (ℕ → ℝ) → Tag → ℝ} {w : (ℕ → ℝ) → (ℕ → ℝ) → Vec → ℝ} (hreg : net.Reg) (t : ℕ)
-    (hfb : ∀ b, GenPL fun u z => fb u z b) (hw : ∀ v, GenPL fun u z => w u z v) :
-    ∀ a, GenPL fun u z => net.rowVal (fb u z) (net.momR z t) (w u z) a := by
-  intro a
-  induction h : net.N.rk a using Nat.strong_induction_on generalizing a with
-  | _ k ih =>
-  rcases hI : net.ins a with ⟨k', e⟩ | ⟨k', e⟩ | e | ⟨e, e'⟩
-  · simp only [rowVal_of_fwd hI]
-    exact hfb a
-  · simp only [rowVal_of_bwd hI]
-    exact hfb a
-  · simp only [rowVal_of_row hI]
-    have he := hreg.ins a
-    rw [hI] at he
-    refine genPL_eval (bdd := net.Bdd) (fun b => ?_) (fun b => genPL_momR t b) hw e he
-    by_cases hb : net.N.rk b < net.N.rk a
-    · simp only [hb, ↓reduceDIte]
-      exact ih _ (h ▸ hb) b rfl
-    · simp only [hb, ↓reduceDIte]
-      exact genPL_const 0
-  · simp only [rowVal_of_mom hI]
-    exact genPL_const 0
 
 /-! ### The row functions of the scaled net -/
 
@@ -184,52 +164,145 @@ lemma psiR_scaleLr (j : ℕ) : (net.scaleLr η).psiR u z j =
 
 end Scaled
 
-section GenPL
+/-! ### The kernel sites of the net, read through the rows of the scaled net -/
 
-variable (hreg : net.Reg) {lr : (ℕ → ℝ) → ℝ} (hlr : GenPL fun _ z => lr z)
-include hlr
+section Sites
 
-lemma genPL_sfbR (t : ℕ) (b : Tag) : GenPL fun u z => (net.scaleLr (lr z)).fbR u z t b := by
+variable (net) (Kk : PExpr 1 → RowFn → Prop) (lr : (ℕ → ℝ) → ℝ)
+
+/-- The kernel sites of the expression `e'` of a row instruction `a` (read through its rows below `a`) at step t. -/
+def RowSites (t : ℕ) (P : Tag → Prop) : Prop := ∀ a e, P a → net.ins a = .row e →
+  e.Sites fun p e' => Kk p fun u z => e'.eval
+    (fun c => if net.N.rk c < net.N.rk a then net.rowVal ((net.scaleLr (lr z)).fbR u z t) (net.momR z t)
+      (fun v => (net.scaleLr (lr z)).vparR u z v t) c else 0) (net.momR z t) fun v => (net.scaleLr (lr z)).vparR u z v t
+
+/-- The kernel sites of an expression at step r, read as the scaled net's row expression. -/
+def SiteAt (r : ℕ) (p : PExpr 1) (e' : RE Tag Vec) : Prop := Kk p fun u z => (net.scaleLr (lr z)).reR u z r e'
+
+/-- The kernel sites of the net at the steps before t. -/
+def PrevSites (t : ℕ) : Prop := ∀ r < t, net.RowSites Kk lr r (fun _ => True) ∧
+  (∀ k, (net.mgrad k).Sites (net.SiteAt Kk lr r)) ∧ ∀ v, (net.vgrad v).Sites (net.SiteAt Kk lr r)
+
+variable {net Kk lr}
+
+lemma PrevSites.mono {t t' : ℕ} (h : net.PrevSites Kk lr t) (ht : t' ≤ t) : net.PrevSites Kk lr t' :=
+  fun r hr => h r (hr.trans_le ht)
+
+lemma RowSites.of_all (hall : ∀ p q, Kk p q) (t : ℕ) (P : Tag → Prop) : net.RowSites Kk lr t P :=
+  fun _ e _ _ => RE.sites_of_all (fun p _ => hall p _) e
+
+lemma PrevSites.of_all (hall : ∀ p q, Kk p q) (t : ℕ) : net.PrevSites Kk lr t := fun r _ =>
+  ⟨RowSites.of_all hall r _, fun _ _ => ⟨RE.sites_of_all (fun p _ => hall p _) _, RE.sites_of_all (fun p _ => hall p _) _⟩,
+    fun _ _ => ⟨RE.sites_of_all (fun p _ => hall p _) _, RE.sites_of_all (fun p _ => hall p _) _⟩⟩
+
+end Sites
+
+lemma reR_scaleLr_one : (net.scaleLr 1).reR = net.reR := by rw [scaleLr_one]
+
+section Generic
+
+variable (hC : RowClass C Kk) (hev : ∀ e, C fun _ z => z e) {lr : (ℕ → ℝ) → ℝ}
+include hC hev
+
+lemma mom_c (t : ℕ) (b : Tag) : C fun _ z => net.momR z t b := by
+  unfold momR
+  split
+  · exact hev _
+  · exact hC.const 0
+
+omit hev in
+lemma init_c (v : Vec) : C fun u _ => net.initR u v := by
+  unfold initR
+  split
+  · exact hC.const _
+  · exact hC.col _
+
+lemma fb_c (hlr : C fun _ z => lr z) (t : ℕ) (b : Tag) : C fun u z => (net.scaleLr (lr z)).fbR u z t b := by
   simp only [fbR_scaleLr]
   unfold fbR
   split
-  · exact (genPL_col _).sub (genPL_mul (genPL_const _) (genPL_mul hlr (genPL_ev _)))
-  · exact (genPL_col _).sub (genPL_mul (genPL_const _) (genPL_mul hlr (genPL_ev _)))
-  · exact genPL_const 0
+  · exact hC.sub (hC.col _) (hC.mul (hC.const _) (hC.mul hlr (hev _)))
+  · exact hC.sub (hC.col _) (hC.mul (hC.const _) (hC.mul hlr (hev _)))
+  · exact hC.const 0
 
-include hreg
+omit [Fintype Vec] hev in
+/-- The rows of a coordinate of the instructions in P are in the class once the matrix-use outputs and vector
+    parameters are and the kernel sites of their row expressions are fine. -/
+lemma rowVal_c (hreg : net.RegPW) {P : Tag → Prop} (hP : ∀ a b, P a → net.N.rk b < net.N.rk a → P b)
+    {fb : (ℕ → ℝ) → (ℕ → ℝ) → Tag → ℝ} {μ : (ℕ → ℝ) → Tag → ℝ} {w : (ℕ → ℝ) → (ℕ → ℝ) → Vec → ℝ}
+    (hfb : ∀ b, C fun u z => fb u z b) (hμ : ∀ b, C fun _ z => μ z b) (hw : ∀ v, C fun u z => w u z v)
+    (hs : ∀ a e, P a → net.ins a = .row e → e.Sites fun p e' => Kk p fun u z => e'.eval
+      (fun c => if net.N.rk c < net.N.rk a then net.rowVal (fb u z) (μ z) (w u z) c else 0) (μ z) (w u z)) :
+    ∀ a, P a → C fun u z => net.rowVal (fb u z) (μ z) (w u z) a := by
+  intro a
+  induction h : net.N.rk a using Nat.strong_induction_on generalizing a with
+  | _ k ih =>
+  intro ha
+  rcases hI : net.ins a with ⟨k', e⟩ | ⟨k', e⟩ | e | ⟨e, e'⟩
+  · simp only [rowVal_of_fwd hI]
+    exact hfb a
+  · simp only [rowVal_of_bwd hI]
+    exact hfb a
+  · simp only [rowVal_of_row hI]
+    have he := hreg.ins a
+    rw [hI] at he
+    refine hC.eval (bdd := net.Bdd) (P := fun _ => True) (fun b _ => ?_) hμ hw e he (RE.reads_true e) (hs a e ha hI)
+    by_cases hb : net.N.rk b < net.N.rk a
+    · simp only [hb, ↓reduceDIte]
+      exact ih _ (h ▸ hb) b rfl (hP a b ha hb)
+    · simp only [hb, ↓reduceDIte]
+      exact hC.const 0
+  · simp only [rowVal_of_mom hI]
+    exact hC.const 0
 
-lemma genPL_sreR_of (t : ℕ) (hw : ∀ v, GenPL fun u z => (net.scaleLr (lr z)).vparR u z v t) {e : RE Tag Vec}
-    (he : e.Reg net.Bdd) : GenPL fun u z => (net.scaleLr (lr z)).reR u z t e := by
+/-- A row expression of instructions in P at step t is in the class, given its vector parameters. -/
+lemma reR_c (hlr : C fun _ z => lr z) (hreg : net.RegPW) (t : ℕ) {P : Tag → Prop}
+    (hP : ∀ a b, P a → net.N.rk b < net.N.rk a → P b) (hw : ∀ v, C fun u z => (net.scaleLr (lr z)).vparR u z v t)
+    (hS : net.RowSites Kk lr t P) {e : RE Tag Vec} (he : e.RegPW net.Bdd) (hr : e.Reads P)
+    (hse : e.Sites (net.SiteAt Kk lr t)) : C fun u z => (net.scaleLr (lr z)).reR u z t e := by
   simp only [reR_scaleLr]
-  exact genPL_eval (bdd := net.Bdd) (genPL_rowVal hreg t (genPL_sfbR hlr t) hw) (genPL_momR t) hw e he
+  have hrow := rowVal_c hC hreg hP (fb := fun u z => (net.scaleLr (lr z)).fbR u z t) (μ := fun z => net.momR z t)
+    (w := fun u z v => (net.scaleLr (lr z)).vparR u z v t) (fb_c hC hev hlr t) (mom_c hC hev t) hw hS
+  refine hC.eval (bdd := net.Bdd) (P := P) (fun b hb => hrow b hb) (mom_c hC hev t) hw e he hr ?_
+  refine RE.Sites.mono ?_ e hse
+  intro p e' h
+  unfold SiteAt at h
+  simpa only [reR_scaleLr] using h
 
-theorem genPL_svparR (v : Vec) (t : ℕ) : GenPL fun u z => (net.scaleLr (lr z)).vparR u z v t := by
-  induction t using Nat.strong_induction_on generalizing v with
+/-- The vector parameters at step t are in the class, given the kernel sites of the earlier steps. -/
+theorem vpar_c (hlr : C fun _ z => lr z) (hreg : net.RegPW) :
+    ∀ t, net.PrevSites Kk lr t → ∀ v, C fun u z => (net.scaleLr (lr z)).vparR u z v t := by
+  intro t
+  induction t using Nat.strong_induction_on with
   | _ t ih =>
+  intro hS v
   simp only [vparR_scaleLr]
-  refine (genPL_initR v).sub (genPL_mul (genPL_mul hlr (genPL_const _))
-    (genPL_accUpd (g := fun r u z => (net.scaleLr (lr z)).vOuterR u z v r) (hreg.adS_pl (hreg.veps v))
-      fun r hr => ?_))
-  show GenPL fun u z => (net.scaleLr (lr z)).vOuterR u z v r
+  refine hC.sub (init_c hC v) (hC.mul (hC.mul hlr (hC.const _))
+    (hC.accUpdC (g := fun r u z => (net.scaleLr (lr z)).vOuterR u z v r) (hreg.adS_pl (hreg.veps v)) fun r hr => ?_))
+  show C fun u z => (net.scaleLr (lr z)).vOuterR u z v r
   simp only [vOuterR_scaleLr]
-  refine GenPL.fsum univ fun p _ => genPL_mul ?_ ?_
-  · exact genPL_sreR_of hreg hlr r (fun v' => ih r hr v') (hreg.vgrad v p).1
-  · exact genPL_sreR_of hreg hlr r (fun v' => ih r hr v') (hreg.vgrad v p).2
+  have hw := ih r hr (hS.mono hr.le)
+  refine hC.fsum fun p => hC.mul ?_ ?_
+  · exact reR_c hC hev hlr hreg r (P := fun _ => True) (fun _ _ _ _ => trivial) hw (hS r hr).1 (hreg.vgrad v p).1
+      (RE.reads_true _) ((hS r hr).2.2 v p).1
+  · exact reR_c hC hev hlr hreg r (P := fun _ => True) (fun _ _ _ _ => trivial) hw (hS r hr).1 (hreg.vgrad v p).2
+      (RE.reads_true _) ((hS r hr).2.2 v p).2
 
-theorem genPL_sreR (t : ℕ) {e : RE Tag Vec} (he : e.Reg net.Bdd) :
-    GenPL fun u z => (net.scaleLr (lr z)).reR u z t e :=
-  genPL_sreR_of hreg hlr t (genPL_svparR hreg hlr · t) he
-
-theorem genPL_soRow (k : Mat) (tr : Bool) {e : RE Tag Vec} (he : e.Reg net.Bdd) (t : ℕ)
-    (c : Fin (t * net.oP k + t * net.oP k + 1)) : GenPL fun u z => (net.scaleLr (lr z)).oRow k tr e t u z c := by
-  have hfac : ∀ (left : Bool) (c : Fin (t * net.oP k)), GenPL fun u z => (net.scaleLr (lr z)).reR u z
+/-- The outer row of a use at step t is in the class, given its input row. -/
+theorem soRow_c (hlr : C fun _ z => lr z) (hreg : net.RegPW) (k : Mat) (tr : Bool) {e : RE Tag Vec} (t : ℕ)
+    (hS : net.PrevSites Kk lr t) (hin : C fun u z => (net.scaleLr (lr z)).reR u z t e)
+    (c : Fin (t * net.oP k + t * net.oP k + 1)) : C fun u z => (net.scaleLr (lr z)).oRow k tr e t u z c := by
+  have hfac : ∀ (left : Bool) (c : Fin (t * net.oP k)), C fun u z => (net.scaleLr (lr z)).reR u z
       (finProdFinEquiv.symm c).1 (if left then (net.mgrad k).l (finProdFinEquiv.symm c).2
         else (net.mgrad k).r (finProdFinEquiv.symm c).2) := by
     intro left c
+    have hr : ((finProdFinEquiv.symm c).1 : ℕ) < t := (finProdFinEquiv.symm c).1.isLt
+    have hw := vpar_c hC hev hlr hreg _ (hS.mono hr.le)
     cases left
-    · exact genPL_sreR hreg hlr _ (hreg.mgrad k _).2
-    · exact genPL_sreR hreg hlr _ (hreg.mgrad k _).1
+    · exact reR_c hC hev hlr hreg _ (P := fun _ => True) (fun _ _ _ _ => trivial) hw (hS _ hr).1
+        (hreg.mgrad k _).2 (RE.reads_true _) (((hS _ hr).2.1 k) _).2
+    · exact reR_c hC hev hlr hreg _ (P := fun _ => True) (fun _ _ _ _ => trivial) hw (hS _ hr).1
+        (hreg.mgrad k _).1 (RE.reads_true _) (((hS _ hr).2.1 k) _).1
   induction c using Fin.addCases with
   | left c =>
       induction c using Fin.addCases with
@@ -241,48 +314,137 @@ theorem genPL_soRow (k : Mat) (tr : Bool) {e : RE Tag Vec} (he : e.Reg net.Bdd) 
           exact hfac _ c
   | right c =>
       simp only [oRow_in]
-      exact genPL_sreR hreg hlr t he
+      exact hin
 
-end GenPL
+/-- A row expression of the plain net (learning rates as they are). -/
+lemma reR_c1 (hreg : net.RegPW) (t : ℕ) {P : Tag → Prop} (hP : ∀ a b, P a → net.N.rk b < net.N.rk a → P b)
+    (hS : net.PrevSites Kk (fun _ => 1) t) (hSrow : net.RowSites Kk (fun _ => 1) t P) {e : RE Tag Vec}
+    (he : e.RegPW net.Bdd) (hr : e.Reads P) (hse : e.Sites (net.SiteAt Kk (fun _ => 1) t)) :
+    C fun u z => net.reR u z t e := by
+  simpa only [reR_scaleLr_one] using
+    reR_c hC hev (hC.const 1) hreg t hP (vpar_c hC hev (hC.const 1) hreg t hS) hSrow he hr hse
 
-lemma reR_scaleLr_one : (net.scaleLr 1).reR = net.reR := by rw [scaleLr_one]
+/-- The outer row of a use of the plain net, given its input row. -/
+lemma oRow_c1 (hreg : net.RegPW) (k : Mat) (tr : Bool) {e : RE Tag Vec} (t : ℕ) (hS : net.PrevSites Kk (fun _ => 1) t)
+    (hin : C fun u z => net.reR u z t e) (c : Fin (t * net.oP k + t * net.oP k + 1)) :
+    C fun u z => net.oRow k tr e t u z c := by
+  simpa only [oRow, reR_scaleLr_one] using
+    soRow_c hC hev (hC.const 1) hreg k tr t hS (by simpa only [reR_scaleLr_one] using hin) c
+
+omit hev in
+/-- The input of slot j is in the class when the row expression of its use is. -/
+lemma phiR_c (j : ℕ) (hre : ∀ a t k e, net.lab j = some (a, t) → (net.ins a = .fwd k e ∨ net.ins a = .bwd k e) →
+    C fun u z => net.reR u z t e) : C fun u z => net.phiR u z j := by
+  unfold phiR
+  rcases hl : net.lab j with _ | ⟨a, t⟩
+  · exact hC.const 1
+  · rcases hI : net.ins a with ⟨k, e⟩ | ⟨k, e⟩ | e | ⟨e, e'⟩
+    · simp only [hI]
+      exact hre a t k e hl (Or.inl hI)
+    · simp only [hI]
+      exact hre a t k e hl (Or.inr hI)
+    · simp only [hI]
+      exact hC.const 1
+    · simp only [hI]
+      exact hC.const 1
+
+omit hev in
+/-- The moment summand of slot j is in the class when the row expressions of its use are. -/
+lemma psiR_c (j : ℕ) (hre : ∀ a t e e', net.lab j = some (a, t) → net.ins a = .mom e e' →
+    (C fun u z => net.reR u z t e) ∧ C fun u z => net.reR u z t e') : C fun u z => net.psiR u z j := by
+  unfold psiR
+  rcases hl : net.lab j with _ | ⟨a, t⟩
+  · exact hC.const 0
+  · rcases hI : net.ins a with ⟨k, e⟩ | ⟨k, e⟩ | e | ⟨e, e'⟩
+    · simp only [hI]
+      exact hC.const 0
+    · simp only [hI]
+      exact hC.const 0
+    · simp only [hI]
+      exact hC.const 0
+    · simp only [hI]
+      exact hC.mul (hre a t e e' hl hI).1 (hre a t e e' hl hI).2
+
+end Generic
+
+end Net
+
+end Calc
+
+/-! ### Pseudo-Lipschitz row functionals -/
+
+section PL
+
+/-- A row expression of pseudo-Lipschitz rows, moments and vector parameters is pseudo-Lipschitz. -/
+lemma genPL_eval {bdd : Vec → Prop} {ρ : (ℕ → ℝ) → (ℕ → ℝ) → Tag → ℝ} {μ : (ℕ → ℝ) → Tag → ℝ}
+    {ω : (ℕ → ℝ) → (ℕ → ℝ) → Vec → ℝ} (hρ : ∀ b, GenPL fun u z => ρ u z b) (hμ : ∀ b, GenPL fun _ z => μ z b)
+    (hω : ∀ v, GenPL fun u z => ω u z v) (e : RE Tag Vec) (he : e.Reg bdd) :
+    GenPL fun u z => e.eval (ρ u z) (μ z) (ω u z) :=
+  genPLClass.eval (P := fun _ => True) (fun b _ => hρ b) hμ hω e he.pw (RE.reads_true e)
+    (RE.Reg.sites (fun _ _ h => h) e he)
+
+variable [Fintype Tag] [Fintype Vec] {net : Net Tag Mat Vec}
+
+lemma Net.Reg.pl_rowSites (hreg : net.Reg) (lr : (ℕ → ℝ) → ℝ) (t : ℕ) (P : Tag → Prop) :
+    net.RowSites (fun p _ => Lip fun x => p.eval ![x]) lr t P := fun a e _ hI =>
+  RE.Reg.sites (fun _ _ h => h) e (by
+    have h := hreg.ins a
+    rw [hI] at h
+    exact h)
+
+lemma Net.Reg.pl_sites (hreg : net.Reg) (lr : (ℕ → ℝ) → ℝ) (t : ℕ) :
+    net.PrevSites (fun p _ => Lip fun x => p.eval ![x]) lr t := fun r _ =>
+  ⟨hreg.pl_rowSites lr r _, fun k p => ⟨RE.Reg.sites (fun _ _ h => h) _ (hreg.mgrad k p).1,
+      RE.Reg.sites (fun _ _ h => h) _ (hreg.mgrad k p).2⟩,
+    fun v p => ⟨RE.Reg.sites (fun _ _ h => h) _ (hreg.vgrad v p).1,
+      RE.Reg.sites (fun _ _ h => h) _ (hreg.vgrad v p).2⟩⟩
+
+lemma Net.genPL_momR (t : ℕ) (b : Tag) : GenPL fun _ z => net.momR z t b := Net.mom_c genPLClass genPL_ev t b
+
+/-- The rows of a coordinate are pseudo-Lipschitz once the matrix-use outputs and vector parameters are. -/
+lemma Net.genPL_rowVal (hreg : net.Reg) (t : ℕ) {fb : (ℕ → ℝ) → (ℕ → ℝ) → Tag → ℝ}
+    {w : (ℕ → ℝ) → (ℕ → ℝ) → Vec → ℝ} (hfb : ∀ b, GenPL fun u z => fb u z b) (hw : ∀ v, GenPL fun u z => w u z v) :
+    ∀ a, GenPL fun u z => net.rowVal (fb u z) (net.momR z t) (w u z) a := fun a =>
+  Net.rowVal_c genPLClass hreg.pw (P := fun _ => True) (fun _ _ _ _ => trivial) hfb (Net.genPL_momR t) hw
+    (fun a e _ hI => RE.Reg.sites (fun _ _ h => h) e (by
+      have h := hreg.ins a
+      rw [hI] at h
+      exact h)) a trivial
+
+lemma Net.genPL_sfbR {lr : (ℕ → ℝ) → ℝ} (hlr : GenPL fun _ z => lr z) (t : ℕ) (b : Tag) :
+    GenPL fun u z => (net.scaleLr (lr z)).fbR u z t b :=
+  Net.fb_c genPLClass genPL_ev hlr t b
+
+theorem Net.genPL_svparR (hreg : net.Reg) {lr : (ℕ → ℝ) → ℝ} (hlr : GenPL fun _ z => lr z) (v : Vec) (t : ℕ) :
+    GenPL fun u z => (net.scaleLr (lr z)).vparR u z v t :=
+  Net.vpar_c genPLClass genPL_ev hlr hreg.pw t (hreg.pl_sites lr t) v
+
+theorem Net.genPL_sreR (hreg : net.Reg) {lr : (ℕ → ℝ) → ℝ} (hlr : GenPL fun _ z => lr z) (t : ℕ) {e : RE Tag Vec}
+    (he : e.Reg net.Bdd) : GenPL fun u z => (net.scaleLr (lr z)).reR u z t e :=
+  Net.reR_c genPLClass genPL_ev hlr hreg.pw t (P := fun _ => True) (fun _ _ _ _ => trivial)
+    (Net.genPL_svparR hreg hlr · t) (hreg.pl_rowSites lr t _) he.pw (RE.reads_true e) (RE.Reg.sites (fun _ _ h => h) e he)
+
+theorem Net.genPL_soRow (hreg : net.Reg) {lr : (ℕ → ℝ) → ℝ} (hlr : GenPL fun _ z => lr z) (k : Mat) (tr : Bool)
+    {e : RE Tag Vec} (he : e.Reg net.Bdd) (t : ℕ) (c : Fin (t * net.oP k + t * net.oP k + 1)) :
+    GenPL fun u z => (net.scaleLr (lr z)).oRow k tr e t u z c :=
+  Net.soRow_c genPLClass genPL_ev hlr hreg.pw k tr t (hreg.pl_sites lr t) (Net.genPL_sreR hreg hlr t he) c
+
+namespace Net
 
 theorem genPL_reR (hreg : net.Reg) (t : ℕ) {e : RE Tag Vec} (he : e.Reg net.Bdd) :
     GenPL fun u z => net.reR u z t e := by
   simpa only [reR_scaleLr_one] using genPL_sreR hreg (lr := fun _ => 1) (genPL_const 1) t he
 
-theorem genPL_phiR (hreg : net.Reg) (j : ℕ) : GenPL fun u z => net.phiR u z j := by
-  unfold phiR
-  rcases hl : net.lab j with _ | ⟨a, t⟩
-  · exact genPL_const 1
-  · have he := hreg.ins a
-    rcases hI : net.ins a with ⟨k, e⟩ | ⟨k, e⟩ | e | ⟨e, e'⟩
-    · rw [hI] at he
-      simp only [hI]
-      exact genPL_reR hreg t he
-    · rw [hI] at he
-      simp only [hI]
-      exact genPL_reR hreg t he
-    · simp only [hI]
-      exact genPL_const 1
-    · simp only [hI]
-      exact genPL_const 1
+theorem genPL_phiR (hreg : net.Reg) (j : ℕ) : GenPL fun u z => net.phiR u z j :=
+  phiR_c genPLClass j fun a t _ e _ hI => genPL_reR hreg t (by
+    have h := hreg.ins a
+    rcases hI with hI | hI <;> rw [hI] at h <;> exact h)
 
-theorem genPL_psiR (hreg : net.Reg) (j : ℕ) : GenPL fun u z => net.psiR u z j := by
-  unfold psiR
-  rcases hl : net.lab j with _ | ⟨a, t⟩
-  · exact genPL_const 0
-  · have he := hreg.ins a
-    rcases hI : net.ins a with ⟨k, e⟩ | ⟨k, e⟩ | e | ⟨e, e'⟩
-    · simp only [hI]
-      exact genPL_const 0
-    · simp only [hI]
-      exact genPL_const 0
-    · simp only [hI]
-      exact genPL_const 0
-    · rw [hI] at he
-      simp only [hI]
-      exact genPL_mul (genPL_reR hreg t he.1) (genPL_reR hreg t he.2)
+theorem genPL_psiR (hreg : net.Reg) (j : ℕ) : GenPL fun u z => net.psiR u z j :=
+  psiR_c genPLClass j fun a t e e' _ hI => by
+    have h := hreg.ins a
+    rw [hI] at h
+    exact ⟨genPL_reR hreg t h.1, genPL_reR hreg t h.2⟩
 
 theorem genPL_oRow (hreg : net.Reg) (k : Mat) (tr : Bool) {e : RE Tag Vec} (he : e.Reg net.Bdd) (t : ℕ)
     (c : Fin (t * net.oP k + t * net.oP k + 1)) : GenPL fun u z => net.oRow k tr e t u z c := by

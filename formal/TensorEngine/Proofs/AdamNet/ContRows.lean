@@ -34,7 +34,7 @@ include hlr hreg
 /-- The adS step of a vector parameter's gradient history is pseudo-Lipschitz. -/
 lemma genPL_sadS (v : Vec) (t : ℕ) : GenPL fun u z => AdamMlp.adS (net.acfg (net.veps v))
     (fun r : Fin (t + 1) => (net.scaleLr (lr z)).vOuterR u z v r) := by
-  obtain ⟨L, hL⟩ := hreg.adS_pl (hreg.veps v) (t + 1)
+  obtain ⟨L, hL⟩ := hreg.pw.adS_pl (hreg.veps v) (t + 1)
   refine GenPL.vec (Q := fun (r : Fin (t + 1)) u z => (net.scaleLr (lr z)).vOuterR u z v r) (fun r => ?_) hL
   simp only [vOuterR_scaleLr]
   exact GenPL.fsum univ fun p _ =>
@@ -117,7 +117,7 @@ theorem close_svparR (v : Vec) (t : ℕ) (hinit : RowClose A Z A' Z' fun u _ => 
   simp only [vparR_scaleLr, accUpd, vOuterR_scaleLr]
   refine rowClose_sub hinit (hL.rowClose_mul_scl (rowClose_sum fun s : Fin t => ?_) ?_ hα
     (σ := fun z => lr z * net.vlr v) hE hI)
-  · obtain ⟨L, -, hL'⟩ := hreg.adS_lip (hreg.veps v) (s + 1)
+  · obtain ⟨L, -, hL'⟩ := hreg.pw.adS_lip (hreg.veps v) (s + 1)
     obtain ⟨B, -, hB⟩ := AdamMlp.adS_bound (c := net.acfg (net.veps v)) hreg.β₂pos hreg.β₂lt (hreg.veps v) (s + 1)
     have hr : ∀ (r : Fin (s + 1)), r.val < t := fun r => by
       have := r.isLt
@@ -129,7 +129,7 @@ theorem close_svparR (v : Vec) (t : ℕ) (hinit : RowClose A Z A' Z' fun u _ => 
       (fun r p => (hfac r (hr r) p).1) (fun r p => (hfac r (hr r) p).2) (fun r p => (hP r p).1)
       (fun r p => (hP r p).2) hB hL'
   · refine GenPL.fsum univ fun s _ => ?_
-    obtain ⟨L, hL'⟩ := hreg.adS_pl (hreg.veps v) (s + 1)
+    obtain ⟨L, hL'⟩ := hreg.pw.adS_pl (hreg.veps v) (s + 1)
     exact GenPL.vec (fun r => GenPL.fsum univ fun p _ => genPL_mul (hP r p).1 (hP r p).2) hL'
 
 omit hS in
@@ -162,7 +162,7 @@ theorem close_svdirQ {D : ℕ} (vs : Fin D → Vec) {rs : Fin D → RE Tag Vec} 
     (hin : ∀ d, RowClose A Z A' Z' fun u z => (net.scaleLr (lr z)).reR u z (t + 1) (rs d)) :
     RowClose A Z A' Z' fun u z => net.vdirQ vs rs t (lr z) u z := by
   refine rowClose_sum fun d => ?_
-  obtain ⟨L, -, hL'⟩ := hreg.adS_lip (hreg.veps (vs d)) (t + 1)
+  obtain ⟨L, -, hL'⟩ := hreg.pw.adS_lip (hreg.veps (vs d)) (t + 1)
   obtain ⟨B, hB0, hB⟩ :=
     AdamMlp.adS_bound (c := net.acfg (net.veps (vs d))) hreg.β₂pos hreg.β₂lt (hreg.veps (vs d)) (t + 1)
   have hadS : RowClose A Z A' Z' fun u z => AdamMlp.adS (net.acfg (net.veps (vs d)))

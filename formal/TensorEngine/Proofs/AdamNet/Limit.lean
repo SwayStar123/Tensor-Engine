@@ -93,7 +93,7 @@ theorem avg_limit {D : ℕ} (sel : Fin D → RE Tag Vec × ℕ) (hsel : ∀ d, (
         net.reW (net.exRun T Ws (sel d).2).W (net.exRun T Ws (sel d).2).w (sel d).1 i) / n)
       (∫ ξ, f (fun d => net.reR (net.uStar T (net.Ostar T) ξ) (net.zStar T (net.Ostar T) ξ) (sel d).2 (sel d).1)
         ∂(stdPi (net.K T))) := by
-  have h := (rowsLLN hreg (outerPL_star T hreg)).avg_transfer (q := fun d u z => net.reR u z (sel d).2 (sel d).1)
+  have h := (rowsLLN hreg (outerPL_star T hreg.pw)).avg_transfer (q := fun d u z => net.reR u z (sel d).2 (sel d).1)
     (fun d => genPL_reR hreg _ (hsel d).1) (fun d => CQ_reR hreg hwf (hsel d).2 (hsel d).1) hf
   refine toConst_congr (fun n _ Ws => ?_) h
   simp only [reW_exRun hwf (hsel _).2]

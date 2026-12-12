@@ -634,7 +634,7 @@ lemma claim_step {t : ℕ} (hprev : ∀ r < t, StepOK net T fm fv ρ ρv r) (hV 
       exact PRel.zero _
     simp only [momR, hi]
     rcases hins with ⟨q, q', hq, hq', hs⟩ | ⟨-, hm⟩
-    · refine toConst_odd (net.flipBlk T fm fv) (toConst_avgI hreg hwf (outerPL_star T hreg) hK) fun n Ws => ?_
+    · refine toConst_odd (net.flipBlk T fm fv) (toConst_avgI hreg hwf (outerPL_star T hreg.pw) hK) fun n Ws => ?_
       have h : PRel (ρ t a) (net.avgI T (net.Ostar T) (net.slot a t) n Ws)
           (net.avgI T (net.Ostar T) (net.slot a t) n (net.flipWs T fm fv Ws)) := by
         unfold avgI

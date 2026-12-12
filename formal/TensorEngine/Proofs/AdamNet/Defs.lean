@@ -209,9 +209,24 @@ def Reg (bdd : Vec → Prop) : Ins Tag Mat Vec → Prop
   | row e => e.Reg bdd
   | mom e e' => e.Reg bdd ∧ e'.Reg bdd
 
+def RegPW (bdd : Vec → Prop) : Ins Tag Mat Vec → Prop
+  | fwd _ e => e.RegPW bdd
+  | bwd _ e => e.RegPW bdd
+  | row e => e.RegPW bdd
+  | mom e e' => e.RegPW bdd ∧ e'.RegPW bdd
+
+lemma Reg.pw {bdd : Vec → Prop} : ∀ {i : Ins Tag Mat Vec}, i.Reg bdd → i.RegPW bdd
+  | fwd _ _, h | bwd _ _, h | row _, h => RE.Reg.pw h
+  | mom _ _, h => ⟨RE.Reg.pw h.1, RE.Reg.pw h.2⟩
+
 end Ins
 
 def Outer.Reg (bdd : Vec → Prop) (g : Outer Tag Vec) : Prop := ∀ p, (g.l p).Reg bdd ∧ (g.r p).Reg bdd
+
+def Outer.RegPW (bdd : Vec → Prop) (g : Outer Tag Vec) : Prop := ∀ p, (g.l p).RegPW bdd ∧ (g.r p).RegPW bdd
+
+lemma Outer.Reg.pw {bdd : Vec → Prop} {g : Outer Tag Vec} (h : g.Reg bdd) : g.RegPW bdd :=
+  fun p => ⟨RE.Reg.pw (h p).1, RE.Reg.pw (h p).2⟩
 
 variable [Fintype Tag] (net : Net Tag Mat Vec)
 
@@ -232,6 +247,19 @@ structure Reg : Prop where
   ins : ∀ a, (net.ins a).Reg net.Bdd
   mgrad : ∀ k, (net.mgrad k).Reg net.Bdd
   vgrad : ∀ v, (net.vgrad v).Reg net.Bdd
+
+/-- The regularity hypotheses with piecewise (relu') kernels allowed in `bmul`. -/
+structure RegPW : Prop where
+  β₂pos : 0 < net.β₂
+  β₂lt : net.β₂ < 1
+  meps : ∀ k, 0 < net.meps k
+  veps : ∀ v, 0 < net.veps v
+  ins : ∀ a, (net.ins a).RegPW net.Bdd
+  mgrad : ∀ k, (net.mgrad k).RegPW net.Bdd
+  vgrad : ∀ v, (net.vgrad v).RegPW net.Bdd
+
+lemma Reg.pw {net : Net Tag Mat Vec} (h : net.Reg) : net.RegPW :=
+  ⟨h.β₂pos, h.β₂lt, h.meps, h.veps, fun a => (h.ins a).pw, fun k => (h.mgrad k).pw, fun v => (h.vgrad v).pw⟩
 
 /-! ### The rows at one coordinate -/
 

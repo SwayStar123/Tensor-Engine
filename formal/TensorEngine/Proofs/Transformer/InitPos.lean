@@ -147,8 +147,8 @@ lemma gramPos_of {g : Outer (tfZ c).GTag (Vec c.L c.d c.O)} (hg : g.Reg (tfZ c).
     (hpos : 0 < ∫ ξ, (∑ p, (∫ ξ', row0 c T (g.l p) ξ' * gf ξ' ∂(stdPi ((tfZ c).net.K T))) * row0 c T (g.r p) ξ) ^ 2
       ∂(stdPi ((tfZ c).net.K T))) : GramPos T g := by
   have hreg := tfZ_netReg hc
-  exact gram_pos_of_corr (Net.l2Vec_rows hreg (Net.outerPL_star T hreg) 0 fun p => (hg p).1)
-    (Net.l2Vec_rows hreg (Net.outerPL_star T hreg) 0 fun p => (hg p).2) hgm hgL hg1 hpos
+  exact gram_pos_of_corr (Net.l2Vec_rows hreg (Net.outerPL_star T hreg.pw) 0 fun p => (hg p).1)
+    (Net.l2Vec_rows hreg (Net.outerPL_star T hreg.pw) 0 fun p => (hg p).2) hgm hgL hg1 hpos
 
 omit hc in
 lemma row0_cst_zero (r : GRE c) (gf : (Fin ((tfZ c).net.K T) → ℝ) → ℝ) (ξ : Fin ((tfZ c).net.K T) → ℝ) :

@@ -141,7 +141,7 @@ variable {net T}
 
 lemma ownLim_pl (hreg : net.Reg) (k : Mat) {e : RE Tag Vec} (he : e.Reg net.Bdd) (t : ℕ) :
     ∃ L, PseudoLipschitz (net.ownLim T k e t) L 0 := by
-  have hO := outerPL_star T hreg
+  have hO := outerPL_star T hreg.pw
   obtain ⟨hcont, hmom⟩ := Outer.gauss_row_regular
     (fun ξ => net.oRow k false e (t + 1) (net.uStar T (net.Ostar T) ξ) (net.zStar T (net.Ostar T) ξ))
     fun c => (net.genPL_oRow hreg k false he (t + 1) c _ _ _ (plx_uStar hreg T hO) (plx_zStar hreg T hO)).pl

@@ -172,7 +172,7 @@ lemma le_of_slot_lt_K {a : Tag} {t : ℕ} (h : net.slot a t < net.K T) : t ≤ T
 /-- The frozen program at η₀ obeys the LLN for row functionals. -/
 lemma rowsLLN_frz (hreg : net.Reg) :
     RowsLLN GenPL (net.frzA T η₀) (net.frzZ T η₀) ((net.scaleLr η₀).uStar T (net.Of0 T η₀)) (net.frzZs T η₀) :=
-  (rowsLLN (scaleLr_reg hreg η₀) (outerPL_star T (scaleLr_reg hreg η₀))).update (net.K T) η₀
+  (rowsLLN (scaleLr_reg hreg η₀) (outerPL_star T (scaleLr_reg hreg η₀).pw)).update (net.K T) η₀
 
 /-! ### The closeness induction -/
 
@@ -304,7 +304,7 @@ lemma mom_close_s {j : ℕ} (hj : j < net.K T) {q q' : RowFn}
       (net.scaleLr (η n)).mE T j n Ws - (net.scaleLr η₀).mStar T (net.Of0 T η₀) j := by
   have h := (rowsLLN_frz hreg).avg_mul_close hq hq' hqPL hqPL'
   have h2 := toConst_avgI (net := net.scaleLr η₀) (scaleLr_reg hreg η₀) (scaleLr_wf hwf η₀)
-    (outerPL_star T (scaleLr_reg hreg η₀)) hj
+    (outerPL_star T (scaleLr_reg hreg η₀).pw) hj
   have hE : ∀ n (Ws : Idx (net.nMat T) n → ℝ), (net.scaleLr (η n)).mE T j n Ws =
       rowAvg (net.seqA T η) (net.seqZ T η) (fun u z => q u z * q' u z) n Ws := fun n Ws => by
     simp only [mE, rowAvg, ← he]
@@ -363,7 +363,7 @@ lemma ev_use_s {a : Tag} {t : ℕ} {k : Mat} {e : RE Tag Vec} {tr : Bool}
     (R := fun (d : Fin (t * net.oP k + t * net.oP k + 1)) u z => (net.scaleLr (net.rdLr T Λ z)).oRow k tr e t u z d)
     (fun d => genPL_soRow hreg genPL_rdLr k tr he.1 t d)
     (fun d => SC_soRow hreg hwf hη hΛ hΛ₀ h le_rfl hB.le k tr he.1 he.2 d)
-    (net.oQ_regular hreg k t).1 (net.oQ_regular hreg k t).2 (fun n Ws i => ?_) (fun n Ws i => ?_)
+    (net.oQ_regular hreg.pw k t).1 (net.oQ_regular hreg.pw k t).2 (fun n Ws i => ?_) (fun n Ws i => ?_)
   · simp only [hr _ (hΛ n), putLr_lt hB]
     rcases hu with ⟨hi, rfl⟩ | ⟨hi, rfl⟩
     · exact aZ_fwd (net := net.scaleLr (η n)) T Ws (scaleLr_wf hwf _) hi i

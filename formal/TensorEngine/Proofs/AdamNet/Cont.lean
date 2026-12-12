@@ -169,7 +169,7 @@ theorem ownDir_zero (hβ₁ : 0 ≤ net.β₁ ∧ net.β₁ < 1) {t : ℕ} (ht :
   have hreg0 := scaleLr_reg hreg 0
   have hwf0 := scaleLr_wf hwf 0
   have hz : (net.scaleLr 0).ZeroLr := ⟨fun k => zero_mul _, fun v => zero_mul _⟩
-  have hst := static_ae hreg0 (outerPL_star T hreg0) hz fun sel hsel _ _ hf => avg_limit hreg0 hwf0 sel hsel hf
+  have hst := static_ae hreg0 (outerPL_star T hreg0.pw) hz fun sel hsel _ _ hf => avg_limit hreg0 hwf0 sel hsel hf
   have hc := stepReg_acfg hreg0 hβ₁ (hreg0.meps k)
   unfold ownDir
   refine integral_congr_ae (hst.mono fun ξ hξ => ?_)
@@ -202,7 +202,7 @@ theorem vdirQ_zero_ae (hβ₁ : 0 ≤ net.β₁ ∧ net.β₁ < 1) {t : ℕ} (ht
           ((net.scaleLr 0).zStar T ((net.scaleLr 0).Ostar T) ξ) 0 (rs d) := by
   have hreg0 := scaleLr_reg hreg 0
   have hz : (net.scaleLr 0).ZeroLr := ⟨fun k => zero_mul _, fun v => zero_mul _⟩
-  have hst := static_ae hreg0 (outerPL_star T hreg0) hz fun sel hsel _ _ hf =>
+  have hst := static_ae hreg0 (outerPL_star T hreg0.pw) hz fun sel hsel _ _ hf =>
     avg_limit hreg0 (scaleLr_wf hwf 0) sel hsel hf
   filter_upwards [hst] with ξ hξ
   unfold vdirQ

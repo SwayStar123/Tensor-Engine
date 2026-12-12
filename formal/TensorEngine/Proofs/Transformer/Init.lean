@@ -107,7 +107,7 @@ include hc
 
 /-- A step-0 limit row is pseudo-Lipschitz in ξ. -/
 lemma pl_row0 {e : GRE c} (hre : e.Reg (tfZ c).net.Bdd) : ∃ L p, PseudoLipschitz (row0 c T e) L p :=
-  Net.pl_reR0 (tfZ_netReg hc) (Net.outerPL_star T (tfZ_netReg hc)) hre
+  Net.pl_reR0 (tfZ_netReg hc) (Net.outerPL_star T (tfZ_netReg hc).pw) hre
 
 omit hc in
 /-- A step-0 row outside `GBack` that reads no readout row does not move with a readout row's init ξ_(R_o) (zero
@@ -326,7 +326,7 @@ theorem integral_rd_mul_ad_y (o : Fin c.O) (l : Fin c.L) (p : Fin c.S) :
 theorem fStar_zero (p : Fin c.S) (o : Fin c.O) : ms0 c T ((tfZ c).fw (.f p o)) = 0 := by
   have h : (tfZ c).net.ins ((tfZ c).fw (.f p o)) = .mom (.vpar (.rd o)) (.row ((tfZ c).fw (.z p))) :=
     FNet.ins_fw_mom (F := tfZ c) (a := .f p o) rfl
-  rw [ms0, Net.mStar_int _ (tfZ_netReg hc) tfZ_netWf T (Net.outerPL_star T (tfZ_netReg hc))
+  rw [ms0, Net.mStar_int _ (tfZ_netReg hc) tfZ_netWf T (Net.outerPL_star T (tfZ_netReg hc).pw)
     (Net.slot_lt_K (Nat.zero_le T) _)]
   simp_rw [Net.psiR_mom h]
   rw [← integral_rd_mul_row0 T hc o (e := .row ((tfZ c).fw (.z p))) (by simp [RE.Reads, GBack]) trivial trivial]
