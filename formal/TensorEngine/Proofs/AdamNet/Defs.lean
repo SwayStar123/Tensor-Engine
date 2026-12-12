@@ -15,6 +15,38 @@ open Finset
 
 noncomputable section
 
+namespace TensorEngine.Programs.GenX.NonSmooth.PExpr
+
+open Limits (PseudoLipschitz)
+
+/-- No step node: the expression is continuous. -/
+def StepFree {d : ℕ} : PExpr d → Prop
+  | var _ => True
+  | comp _ args => ∀ i, StepFree (args i)
+  | step _ => False
+
+/-- A well-formed step-free Lipschitz expression is Lipschitz. -/
+lemma lip_of_stepFree {d : ℕ} : ∀ {e : PExpr d}, e.LipWF → e.StepFree → ∃ L, 0 ≤ L ∧ ∀ x y : Fin d → ℝ,
+    |e.eval x - e.eval y| ≤ L * ‖x - y‖
+  | .var j, _, _ => ⟨1, zero_le_one, fun x y => by
+      simpa [PExpr.eval] using (norm_le_pi_norm (x - y) j : ‖(x - y) j‖ ≤ ‖x - y‖)⟩
+  | .comp g args, h, hs => by
+      obtain ⟨L, hL⟩ := h.1
+      choose M hM0 hM using fun i => lip_of_stepFree (h.2 i) (hs i)
+      refine ⟨|L| * ∑ i, M i, mul_nonneg (abs_nonneg _) (Finset.sum_nonneg fun i _ => hM0 i), fun x y => ?_⟩
+      have hv : ‖(fun i => (args i).eval x) - fun i => (args i).eval y‖ ≤ (∑ i, M i) * ‖x - y‖ := by
+        refine (pi_norm_le_iff_of_nonneg (mul_nonneg (Finset.sum_nonneg fun i _ => hM0 i) (norm_nonneg _))).2 fun i => ?_
+        simpa [Real.norm_eq_abs] using (hM i x y).trans (mul_le_mul_of_nonneg_right
+          (Finset.single_le_sum (fun j _ => hM0 j) (Finset.mem_univ i)) (norm_nonneg _))
+      have := hL (fun i => (args i).eval x) fun i => (args i).eval y
+      simp only [pow_zero, mul_one] at this
+      calc |(comp g args).eval x - (comp g args).eval y| ≤ L * ‖_‖ := this
+        _ ≤ |L| * ((∑ i, M i) * ‖x - y‖) := mul_le_mul (le_abs_self L) hv (norm_nonneg _) (abs_nonneg _)
+        _ = _ := by ring
+  | .step _, _, hs => hs.elim
+
+end TensorEngine.Programs.GenX.NonSmooth.PExpr
+
 namespace TensorEngine.Programs.AdamNet
 
 open GenX AttentionAdam
@@ -37,11 +69,22 @@ inductive RE (Tag Vec : Type) : Type
   /-- A bounded (constant-init) vector parameter times e (norm gains). -/
   | vmul (v : Vec) (e : RE Tag Vec)
 
+
 /-- A smooth kernel g as a kernel expression. -/
 abbrev kerFn (g : ℝ → ℝ) : NonSmooth.PExpr 1 := NonSmooth.fnE g (.var 0)
 
 @[simp] lemma eval_kerFn (g : ℝ → ℝ) (x : ℝ) : (kerFn g).eval ![x] = g x := by
   simp [kerFn, NonSmooth.eval_fnE, NonSmooth.PExpr.eval]
+
+@[simp] lemma kerFn_stepFree (g : ℝ → ℝ) : (kerFn g).StepFree := fun i => by fin_cases i; trivial
+
+@[simp] lemma kerFn_lipWF {g : ℝ → ℝ} (h : Lip g) : (kerFn g).LipWF := by
+  obtain ⟨L, hL, hg⟩ := h
+  refine ⟨⟨L, fun u u' => ?_⟩, fun i => by fin_cases i; trivial⟩
+  simp only [pow_zero, mul_one]
+  refine (hg _ _).trans ?_
+  gcongr
+  simpa [Real.norm_eq_abs] using norm_le_pi_norm (u - u') 0
 
 /-- Instructions: a matrix use on the row e, forward (W e/√n) or transposed (Wᵀ e/√n); a named row; a moment. -/
 inductive Ins (Tag Mat Vec : Type) : Type
@@ -97,7 +140,8 @@ def Reads (P : Tag → Prop) : RE Tag Vec → Prop
   | bmul _ e e' => e.Reads P ∧ e'.Reads P
   | vmul _ e => e.Reads P
 
-/-- The maps are regular: σ pseudo-Lipschitz, g Lipschitz (and bounded in `bmul`), `vmul` of a bounded parameter. -/
+/-- The maps are regular: σ pseudo-Lipschitz, g Lipschitz, a `bmul` kernel bounded, Lipschitz-well-formed and step
+    free, `vmul` of a bounded parameter. -/
 def Reg (bdd : Vec → Prop) : RE Tag Vec → Prop
   | row _ => True
   | vpar _ => True
@@ -105,8 +149,37 @@ def Reg (bdd : Vec → Prop) : RE Tag Vec → Prop
   | sum es => ∀ i, (es i).Reg bdd
   | scl σ _ e => (∃ L p, PseudoLipschitz σ L p) ∧ e.Reg bdd
   | lip g e => Lip g ∧ e.Reg bdd
-  | bmul p e e' => (∃ B, ∀ x, |p.eval ![x]| ≤ B) ∧ Lip (fun x => p.eval ![x]) ∧ e.Reg bdd ∧ e'.Reg bdd
+  | bmul p e e' => (∃ B, ∀ x, |p.eval ![x]| ≤ B) ∧ p.LipWF ∧ p.StepFree ∧ e.Reg bdd ∧ e'.Reg bdd
   | vmul v e => bdd v ∧ e.Reg bdd
+
+/-- Regular, a `bmul` kernel may have steps (relu'). -/
+def RegPW (bdd : Vec → Prop) : RE Tag Vec → Prop
+  | row _ => True
+  | vpar _ => True
+  | cst _ => True
+  | sum es => ∀ i, (es i).RegPW bdd
+  | scl σ _ e => (∃ L p, PseudoLipschitz σ L p) ∧ e.RegPW bdd
+  | lip g e => Lip g ∧ e.RegPW bdd
+  | bmul p e e' => (∃ B, ∀ x, |p.eval ![x]| ≤ B) ∧ p.LipWF ∧ e.RegPW bdd ∧ e'.RegPW bdd
+  | vmul v e => bdd v ∧ e.RegPW bdd
+
+lemma Reg.pw {bdd : Vec → Prop} : ∀ {e : RE Tag Vec}, e.Reg bdd → e.RegPW bdd
+  | row _, _ | vpar _, _ | cst _, _ => trivial
+  | sum es, h => fun i => Reg.pw (h i)
+  | scl _ _ _, h => ⟨h.1, Reg.pw h.2⟩
+  | lip _ _, h => ⟨h.1, Reg.pw h.2⟩
+  | bmul _ _ _, h => ⟨h.1, h.2.1, Reg.pw h.2.2.2.1, Reg.pw h.2.2.2.2⟩
+  | vmul _ _, h => ⟨h.1, Reg.pw h.2⟩
+
+/-- The kernel of a regular `bmul` is Lipschitz. -/
+lemma ker_lip {p : NonSmooth.PExpr 1} (h : p.LipWF) (hs : p.StepFree) : Lip fun x => p.eval ![x] := by
+  obtain ⟨L, hL0, hL⟩ := NonSmooth.PExpr.lip_of_stepFree h hs
+  refine ⟨L, hL0, fun x y => ?_⟩
+  have h : ‖(![x] - ![y] : Fin 1 → ℝ)‖ = |x - y| := by
+    rw [show (![x] - ![y] : Fin 1 → ℝ) = fun _ => x - y from by ext i; fin_cases i; rfl]
+    simp [pi_norm_const]
+  have := hL ![x] ![y]
+  rwa [h] at this
 
 lemma eval_congr {P : Tag → Prop} {u u' m m' : Tag → ℝ} (w : Vec → ℝ) (hu : ∀ b, P b → u b = u' b)
     (hm : ∀ b, P b → m b = m' b) : ∀ e : RE Tag Vec, e.Reads P → e.eval u m w = e.eval u' m' w

@@ -43,7 +43,7 @@ lemma genPL_eval {bdd : Vec → Prop} {ρ : (ℕ → ℝ) → (ℕ → ℝ) → 
       exact genPL_mul (GenPL.vec (Q := fun j _ z => μ z (ms j)) (fun j => hμ (ms j)) hσ) (ih he.2)
   | lip g e ih => exact fun he => genPL_comp (ih he.2) he.1
   | bmul p e e' ih ih' =>
-      exact fun he => genPL_mul (genPL_comp (g := fun x => p.eval ![x]) (ih he.2.2.1) he.2.1) (ih' he.2.2.2)
+      exact fun he => genPL_mul (genPL_comp (g := fun x => p.eval ![x]) (ih he.2.2.2.1) (RE.ker_lip he.2.1 he.2.2.1)) (ih' he.2.2.2.2)
   | vmul v e ih => exact fun he => genPL_mul (hω v) (ih he.2)
 
 /-- The accumulated Adam update of pseudo-Lipschitz gradient histories is pseudo-Lipschitz. -/
@@ -329,9 +329,9 @@ lemma close_eval (hL : RowsLLN GenPL A' Z' U Zs) {bdd : Vec → Prop} {P : Tag �
   | bmul p e e' ih ih' =>
       intro he hr
       obtain ⟨B, hB⟩ := he.1
-      exact rowClose_mul_comm (hL.rowClose_mul_bdd (ih' he.2.2.2 hr.2)
-        (rowClose_comp (g := fun x => p.eval ![x]) (ih he.2.2.1 hr.1) he.2.1)
-        (genPL_eval hρP hμP hωP e' he.2.2.2) ((abs_nonneg _).trans (hB 0)) fun u z => hB _)
+      exact rowClose_mul_comm (hL.rowClose_mul_bdd (ih' he.2.2.2.2 hr.2)
+        (rowClose_comp (g := fun x => p.eval ![x]) (ih he.2.2.2.1 hr.1) (RE.ker_lip he.2.1 he.2.2.1))
+        (genPL_eval hρP hμP hωP e' he.2.2.2.2) ((abs_nonneg _).trans (hB 0)) fun u z => hB _)
   | vmul v e ih =>
       intro he hr
       obtain ⟨B, hB⟩ := hωB v he.1

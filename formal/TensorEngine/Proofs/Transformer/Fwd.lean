@@ -176,7 +176,7 @@ lemma reg_const (r : ℝ) : (∃ B, |r| ≤ B) ∧ Lip fun _ : ℝ => r :=
 
 /-- Unfold the regularity of a forward instruction; every map is regular under `Reg`. -/
 local macro "freg_tac" hc:term : tactic => `(tactic| (
-  simp [tfF, tf_ins, FNet.Bdd, FIns.Reg, FE.Reg, Fin.forall_fin_succ, lip_const_mul, reg_const, eval_kerFn,
+  simp [tfF, tf_ins, FNet.Bdd, FIns.Reg, FE.Reg, Fin.forall_fin_succ, kerFn_stepFree, kerFn_lipWF, lip_const_mul, reg_const, eval_kerFn,
     pl_sN ($hc).εN, pl_sNd ($hc).εN, pl_softmax, pl_smPartial, ($hc).act, ($hc).dact, ($hc).dactB]))
 
 theorem tfF_reg (hc : Reg c) : (tfF c).Reg where
