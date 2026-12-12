@@ -211,6 +211,7 @@ def test_stream_memo_accounts_for_solver_context():
         "fixpoint._BOUNDED": "`_memo_key` keys bounded mode. `_stream_solve` replays the appended notes.",
         "fixpoint._SOLVES": "`_stream_solve` selects the memo or bypasses it when the scope is absent.",
         "parametric_explore._work_budget": "Alias of the LP work budget checked by `mutable_lp_state_active`.",
+        "primitives.base._FACT_READS": "The solver uses formed equations and does not walk producers for value facts.",
         "primitives.base._VISIBLE": "The solver walks no producer graph to compute visible keys.",
         "provenance._CEILINGS": "The solver reads no built shares or their ratio ceilings.",
         "provenance._memo": "The solver reads no graph provenance or initialization zero set.",
