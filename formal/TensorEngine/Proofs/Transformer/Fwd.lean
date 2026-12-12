@@ -251,6 +251,17 @@ theorem tfF_reg (hc : Reg c) : (tfF c).Reg where
 
 theorem tfF_netWf : (tfF c).net.WF := FNet.net_wf tfF_wf
 
+/-- The forward network at zero lr: step-0 limit rows are those of this network. -/
+abbrev tfZ (c : Cfg) := (tfF c).scaleLr 0
+
+lemma tfZ_ins_eq : (tfZ c).ins = tfFins c := rfl
+
+theorem tfZ_wf : (tfZ c).WF := tfF_wf
+
+theorem tfZ_netWf : (tfZ c).net.WF := FNet.net_wf tfZ_wf
+
+theorem tfZ_netReg (hc : Reg c) : (tfZ c).net.Reg := FNet.net_reg (F := tfZ c) (let h := tfF_reg hc; ⟨h.β₂pos, h.β₂lt, h.meps, h.veps, h.ins, h.dℓ⟩)
+
 theorem tfF_netReg (hc : Reg c) : (tfF c).net.Reg := FNet.net_reg (tfF_reg hc)
 
 /-! ### Agreement with `tfNet` -/
