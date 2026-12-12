@@ -950,7 +950,7 @@ PRIMITIVE = {
                                                          FrontendError)),
     "tensor_engine.primitives.rope:Rope.limit": guards(
         lambda *frequencies: _limit(_rope_graph(frequencies)).forward(TOKENS, inputs=DENSE), (1.0, 0.5), [(1.0,)]),
-    "tensor_engine.primitives.rope:Rope.first_step.<locals>.backward": guards(
+    "tensor_engine.defn.step_moves:rotation.<locals>.backward": guards(
         _rope_backward, ((1, 1, 1, 1),), [((1, 1, 2, 2),)], UnsupportedFirstStepError),
     "tensor_engine.primitives.scan:Scan.scan": (
         *_keyed(_scan, [{"fn": "max"}, {"source": "unverified"}, {"axis": 5}]),

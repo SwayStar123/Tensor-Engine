@@ -102,6 +102,15 @@ def rule(definition, op, xs, y, sc):
         return step_projection.causal_window(op, xs[0], sc, out.args[0].ix)
     if isinstance(out, t.Fold):
         return step_pointwise.residual(d)
+    from . import step_moves
+    if axis := step_moves.rotated_axis(out):
+        return step_moves.rotation(op, sc, axis)
+    if isinstance(out, t.Move) and isinstance(out.ix, t.Cat):
+        return step_moves.concatenate(op, xs, sc, out)
+    if isinstance(out, (t.Move, t.Input)):
+        if any(isinstance(m, t.Move) and isinstance(m.ix, t.Bc) for m in t.walk(out)):
+            return step_moves.broadcast(d)
+        return step_moves.gather(d)
     if result := step_pointwise.coordinate(d):
         return result
     raise NotImplementedError(f"{op.kind}: no first-step rule and no stated exclusion")

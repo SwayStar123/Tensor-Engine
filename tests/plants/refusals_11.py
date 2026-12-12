@@ -534,7 +534,9 @@ SELECT_A = {"select": {0: (0, 0.5)}}
 
 
 def _kept(attrs, after=(DA, DB), layout=None):
-    return RESHAPE._kept_features(reshape_op(attrs, (DA, DB), after, layout), SELECTION)
+    from tensor_engine.defn import step_moves, term
+    op = reshape_op(attrs, (DA, DB), after, layout)
+    return step_moves._kept_features(op, SELECTION, term.walk(RESHAPE.defn(op).out))
 
 
 def _first_step(attrs, after=(DA, DB), positions=4, uses=SELECTION):
@@ -546,15 +548,15 @@ def _backward(attrs, after, gradient):
 
 
 RESHAPE_PLANTS = {
-    "tensor_engine.primitives.reshape:Reshape._kept_features": guards(_kept, (SELECT_A, (DB,)), [
+    "tensor_engine.defn.step_moves:_kept_features": guards(_kept, (SELECT_A, (DB,)), [
         ({"physical_index": (0, 0)},), (SELECT_A, (DB,), ("batch", DB, DA)), ({}, (DA,)), (SELECT_A,)],
         UnsupportedFirstStepError),
-    "tensor_engine.primitives.reshape:Reshape.first_step": guards(_first_step, ({"position_index": (1, [0, 2])},), [
+    "tensor_engine.defn.step_moves:gather": guards(_first_step, ({"position_index": (1, [0, 2])},), [
         ({"position_index": (2, 0)},), ({"position_index": (1, np.array([True, False, True, False]))},),
         ({"position_index": (1, 0)}, (DA, DB), None),
         ({"position_index": (1, 0)}, (DA, DB), 4, _selection(Uses(np.zeros((4, 4)), np.zeros((4, 4)))))],
         UnsupportedFirstStepError),
-    "tensor_engine.primitives.reshape:Reshape.first_step.<locals>.features": guards(
+    "tensor_engine.defn.step_moves:gather.<locals>.features": guards(
         _backward, (SELECT_A, (DB,), Stat(1.0)), [
             ({"order": (0, 1, 2, 3)}, (DA, DB), Stat(1.0, profile=np.ones(6))),
             (SELECT_A, (DB,), Stat(1.0, score_rows=SimpleNamespace()))], UnsupportedFirstStepError),

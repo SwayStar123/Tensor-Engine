@@ -395,7 +395,7 @@ RESHAPE = Reshape()
 
 
 def reshape_op(attrs, before=(A, B), after=(A, B), layout=None, placement=None):
-    x = SimpleNamespace(name="x", dims=before, physical_layout=layout, placement=placement)
+    x = SimpleNamespace(name="x", dims=before, physical_layout=layout, placement=placement, producer=None)
     return SimpleNamespace(kind="reshape", attrs=attrs, inputs=(x,),
                            output=SimpleNamespace(name="y", dims=after, physical_layout=None, placement=None))
 

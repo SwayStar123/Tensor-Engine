@@ -1682,6 +1682,10 @@ class Primitive:
     def first_step_rows(self, op: Op, x, size) -> object:
         """The rows a windowed use's first update is built from (`validate.FIRST_STEP_ALIGNMENT`): its executed input
         ``x`` (``size``: dim -> its executed size) as (rows, members, slots) in float64, or why there are none."""
+        from ..defn import step_moves, structure
+        defn = self.defn(op)
+        if structure.matrix(defn.out):
+            return step_moves.window_rows(defn, op, x, size)
         return f"{op.kind} reads no first-step rows of its window (`Primitive.first_step_rows`)"
 
     # ----- the infinite-width limit (`tp.program.LimitModel`) ----------------------------------------------------
