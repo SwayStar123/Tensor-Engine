@@ -3,6 +3,7 @@
 import TensorEngine.Proofs.AdamNet.IdealProg
 import TensorEngine.Proofs.AdamBatch.ReluLimit
 import TensorEngine.Proofs.AdamNet.MatVal
+import TensorEngine.Proofs.AdamNet.Unique
 
 open Finset
 
@@ -541,5 +542,19 @@ theorem consistent_ofPair (T : ℕ) (Fs Gs : OuterFns c.B) (hcons : Consistent c
     refine (oQ_bwd _ _ _ he b x).trans ?_
     rw [zStar_ab he T Fs Gs ξ ξ' hξ, hu]
     rfl
+
+/-- **AdamBatch's limit outer functions are the net's.** -/
+theorem ofPair_star (T : ℕ) : ofPair (e := e) (Fstar c T) (Gstar c T) = (net c e).Ostar T := by
+  refine AdamNet.Net.consistent_unique net_wf (consistent_ofPair he T _ _ (consistent_star c T))
+    (AdamNet.Net.consistent_star T net_wf) fun a k t hf hb => ?_
+  have h3 : a.val % 3 = 0 ∨ a.val % 3 = 1 ∨ a.val % 3 = 2 := by omega
+  rcases h3 with h3 | h3 | h3
+  · obtain ⟨b, rfl⟩ : ∃ b, a = h2T c b := ⟨bT c a, Fin.ext (by simp [h2T, bT]; omega)⟩
+    exact absurd (ins_h2 (e := e) b) (hf _)
+  · funext x
+    rw [AdamNet.Net.Ostar_nonuse net_wf k t (fun _ e' => hf e') fun _ e' => hb e']
+    simp [ofPair, h3]
+  · obtain ⟨b, rfl⟩ : ∃ b, a = d1T c b := ⟨bT c a, Fin.ext (by simp [d1T, bT]; omega)⟩
+    exact absurd (ins_d1 (e := e) b) (hb _)
 
 end TensorEngine.Programs.AdamBatch.AsNet
