@@ -357,13 +357,6 @@ lemma meanSquare_add_le {n : ℕ} (x y : Fin n → ℝ) :
   rw [← Finset.sum_add_distrib, Finset.mul_sum]
   exact Finset.sum_le_sum fun i _ => by nlinarith [sq_nonneg (x i - y i)]
 
-/-- Independence with one factor mean zero gives orthogonality, E[XY] = E[X] E[Y] = 0 (the hypothesis of the
-    weakened `add_forward` / `lerp_forward`). -/
-lemma Elementwise.orth_of_indepFun {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
-    {X Y : Ω → ℝ} (hX : MemLp X 2) (hY : MemLp Y 2) (hind : IndepFun X Y) (hmean : ∫ ω, X ω = 0) :
-    ∫ ω, X ω * Y ω = 0 := by
-  rw [hind.integral_fun_mul_eq_mul_integral hX.aestronglyMeasurable hY.aestronglyMeasurable, hmean, zero_mul]
-
 /-! ### Gain, scale -/
 
 lemma meanSquare_mul_right {n : ℕ} (a w : Fin n → ℝ) :
@@ -395,15 +388,6 @@ lemma hasDerivAt_affine_sum2 {K n : ℕ} (f : Fin K → Fin n → ℝ → ℝ) (
     (hf : ∀ c j t, f c j t = c0 c j + c1 c j * t) :
     HasDerivAt (fun t : ℝ => ∑ c, ∑ j, f c j t) (∑ c, ∑ j, c1 c j) 0 :=
   HasDerivAt.fun_sum (u := Finset.univ) fun c _ => hasDerivAt_affine_sum (f c) (c0 c) (c1 c) (hf c)
-
-/-! #### Independent mean-zero terms are pairwise orthogonal (the `Gram` entry rule, `iIndepFun` form) -/
-
-/-- Independent mean-zero terms are pairwise orthogonal: E[W_i W_j] = E[W_i] E[W_j] = 0 for i ≠ j. -/
-lemma Elementwise.orth_of_iIndepFun {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
-    {n : ℕ} (W : Fin n → Ω → ℝ) (hL2 : ∀ j, MemLp (W j) 2) (hind : iIndepFun W)
-    (hmean : ∀ j, ∫ ω, W j ω = 0) : ∀ i j, i ≠ j → ∫ ω, W i ω * W j ω = 0 := fun i j h => by
-  rw [(hind.indepFun h).integral_fun_mul_eq_mul_integral (hL2 i).aestronglyMeasurable
-    (hL2 j).aestronglyMeasurable, hmean i, zero_mul]
 
 /-! ### lerp -/
 

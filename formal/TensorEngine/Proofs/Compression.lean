@@ -395,29 +395,6 @@ theorem keymask_restriction_scaling_holds : keymask_restriction_scaling := by
 
 /-! ### keymask_hidden_diagonal -/
 
-/-- E[(sum_c P_c)^2] for products P_c with E[P_c P_c'] = m on the diagonal and ρ² off it. -/
-lemma sum_sq_integral {Ω : Type*} [MeasureSpace Ω] {d : ℕ} (P : Fin d → Ω → ℝ) (m ρ : ℝ)
-    (hint : ∀ c c', Integrable (fun ω => P c ω * P c' ω))
-    (hdiag : ∀ c, ∫ ω, P c ω * P c ω = m) (hoff : ∀ c c', c ≠ c' → ∫ ω, P c ω * P c' ω = ρ ^ 2) :
-    ∫ ω, (∑ c, P c ω) ^ 2 = (d : ℝ) * m + (d : ℝ) * ((d : ℝ) - 1) * ρ ^ 2 := by
-  have e : ∀ ω, (∑ c, P c ω) ^ 2 = ∑ c, ∑ c', P c ω * P c' ω := fun ω => by
-    rw [sq, Finset.sum_mul_sum]
-  simp_rw [e]
-  rw [integral_finsetSum _ fun c _ => integrable_finsetSum _ fun c' _ => hint c c']
-  have h : ∀ c, ∫ ω, ∑ c', P c ω * P c' ω = ρ ^ 2 * d + (m - ρ ^ 2) := fun c => by
-    rw [integral_finsetSum _ fun c' _ => hint c c']
-    have hc : ∀ c', ∫ ω, P c ω * P c' ω = ρ ^ 2 + (if c = c' then m - ρ ^ 2 else 0) := fun c' => by
-      by_cases hcc : c = c'
-      · subst hcc
-        simp only [↓reduceIte, hdiag]
-        ring
-      · simp only [hcc, ↓reduceIte, hoff c c' hcc, add_zero]
-    simp only [hc, Finset.sum_add_distrib, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul,
-      Finset.sum_ite_eq, Finset.mem_univ, ↓reduceIte]
-    ring
-  simp only [h, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
-  ring
-
 /-- Two distinct rows of an i.i.d. table (all `2d` entries independent, mean 0, second moment σ²): the products
     `u c * v c` have E[P_c P_c] = σ⁴ and E[P_c P_c'] = 0 for c ≠ c', so E[(Σ_c u_c v_c)²] = d σ⁴. -/
 lemma independent_rows_sq {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] {d : ℕ}
@@ -425,44 +402,32 @@ lemma independent_rows_sq {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (
     (hmeas : ∀ i, Measurable (Sum.elim u v i)) (hL2 : ∀ i, MemLp (Sum.elim u v i) 2)
     (hmean : ∀ i, ∫ ω, Sum.elim u v i ω = 0) (hvar : ∀ i, ∫ ω, Sum.elim u v i ω ^ 2 = σ ^ 2) :
     ∫ ω, (∑ c, u c ω * v c ω) ^ 2 = (d : ℝ) * σ ^ 4 := by
-  set f := Sum.elim u v with hf
-  have hP : ∀ c, (fun ω => u c ω * v c ω) = f (.inl c) * f (.inr c) := fun c => rfl
+  let f := Sum.elim u v
   have hpair : ∀ c, IndepFun (f (.inl c)) (f (.inr c)) := fun c => hind.indepFun Sum.inl_ne_inr
   have hint1 : ∀ c, Integrable (f (.inl c) * f (.inr c)) := fun c =>
     (hpair c).integrable_mul ((hL2 _).integrable one_le_two) ((hL2 _).integrable one_le_two)
-  have hmean1 : ∀ c, ∫ ω, (f (.inl c) * f (.inr c)) ω = 0 := fun c => by
-    rw [(hpair c).integral_mul_eq_mul_integral (hmeas _).aestronglyMeasurable (hmeas _).aestronglyMeasurable]
-    simp [hmean]
+  have hmean1 (c : Fin d) : ∫ ω, (f (.inl c) * f (.inr c)) ω = 0 :=
+    Gram.orth_of_iIndepFun f hL2 hind hmean _ _ Sum.inl_ne_inr
   have hsq : ∀ c, IndepFun (fun ω => f (.inl c) ω ^ 2) (fun ω => f (.inr c) ω ^ 2) := fun c =>
     (hpair c).comp (measurable_id.pow_const 2) (measurable_id.pow_const 2)
   have hcross : ∀ c c', c ≠ c' → IndepFun (f (.inl c) * f (.inr c)) (f (.inl c') * f (.inr c')) :=
     fun c c' h => hind.indepFun_mul_mul hmeas _ _ _ _ (by simp [h]) Sum.inl_ne_inr Sum.inr_ne_inl (by simp [h])
-  have e4 : ∀ c ω, u c ω * v c ω * (u c ω * v c ω) = f (.inl c) ω ^ 2 * f (.inr c) ω ^ 2 := fun c ω => by
-    simp only [hf, Sum.elim_inl, Sum.elim_inr]
-    ring
-  have h := sum_sq_integral (fun c ω => u c ω * v c ω) (σ ^ 4) 0 (fun c c' => ?_) (fun c => ?_)
-    (fun c c' hcc => ?_)
-  · rw [h]
-    ring
-  · by_cases hcc : c = c'
-    · subst hcc
-      simp only [e4]
+  have hint : Gram.PairInt (fun c ω => u c ω * v c ω) := by
+    intro c c'
+    by_cases h : c = c'
+    · subst c'
+      simp only [← sq, mul_pow]
       exact (hsq c).integrable_mul (hL2 _).integrable_sq (hL2 _).integrable_sq
-    · exact (hcross c c' hcc).integrable_mul (hint1 c) (hint1 c')
-  · simp only [e4]
-    rw [(hsq c).integral_fun_mul_eq_mul_integral ((hmeas _).pow_const 2).aestronglyMeasurable
-      ((hmeas _).pow_const 2).aestronglyMeasurable]
-    have h1 := hvar (.inl c)
-    have h2 := hvar (.inr c)
-    simp only [hf] at h1 h2 ⊢
-    rw [h1, h2]
-    ring
-  · have hi := (hcross c c' hcc).integral_mul_eq_mul_integral (hint1 c).aestronglyMeasurable
-      (hint1 c').aestronglyMeasurable
-    simp only [Pi.mul_apply] at hi hmean1
-    refine hi.trans ?_
-    rw [hmean1 c, hmean1 c']
-    ring
+    · exact (hcross c c' h).integrable_mul (hint1 c) (hint1 c')
+  have hoff (c c' : Fin d) (h : c ≠ c') : ∫ ω, u c ω * v c ω * (u c' ω * v c' ω) = 0 :=
+    (Gram.entry_indep (hcross c c' h) (hint1 c).aestronglyMeasurable (hint1 c').aestronglyMeasurable).trans
+      (by rw [hmean1 c, zero_mul])
+  have hdiag (c : Fin d) : ∫ ω, (u c ω * v c ω) ^ 2 = σ ^ 4 := by
+    have h := Gram.entry_indep_sq (hpair c) (hL2 _) (hL2 _)
+    rw [hvar, hvar] at h
+    exact h.trans (by ring)
+  rw [Gram.expand_const_offdiag _ 0 hint hoff]
+  simp [hdiag]
 
 /-- One fresh-map row's covariance: E[(Σ_i W_i x_i)(Σ_j W_j y_j)] = σ² ⟨x, y⟩ for E[W_i W_j] = σ² δ_ij. -/
 lemma row_cov {Ω : Type*} [MeasureSpace Ω] {n : ℕ} (σ : ℝ) (W : Fin n → Ω → ℝ) (x y : Fin n → ℝ)
@@ -470,17 +435,12 @@ lemma row_cov {Ω : Type*} [MeasureSpace Ω] {n : ℕ} (σ : ℝ) (W : Fin n →
     (hcov : ∀ i j, ∫ ω, W i ω * W j ω = if i = j then σ ^ 2 else 0) :
     Integrable (fun ω => (∑ i, W i ω * x i) * (∑ j, W j ω * y j)) ∧
       ∫ ω, (∑ i, W i ω * x i) * (∑ j, W j ω * y j) = σ ^ 2 * ∑ i, x i * y i := by
-  have e : ∀ ω, (∑ i, W i ω * x i) * (∑ j, W j ω * y j) = ∑ i, ∑ j, W i ω * W j ω * (x i * y j) :=
-    fun ω => by
-      rw [Finset.sum_mul_sum]
-      exact Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun j _ => by ring
-  simp_rw [e]
-  refine ⟨integrable_finsetSum _ fun i _ => integrable_finsetSum _ fun j _ => (hint i j).mul_const _, ?_⟩
-  rw [integral_finsetSum _ fun i _ => integrable_finsetSum _ fun j _ => (hint i j).mul_const _]
-  have h : ∀ i, ∫ ω, ∑ j, W i ω * W j ω * (x i * y j) = σ ^ 2 * (x i * y i) := fun i => by
-    rw [integral_finsetSum _ fun j _ => (hint i j).mul_const _]
-    simp only [integral_mul_const, hcov, ite_mul, zero_mul, Finset.sum_ite_eq, Finset.mem_univ, ↓reduceIte]
-  simp only [h, Finset.mul_sum]
+  simp only [mul_comm (W _ _)]
+  refine ⟨Gram.integrable_bilinear x y W W hint, ?_⟩
+  rw [Gram.expand_bilinear x y W W hint, Finset.mul_sum]
+  refine Finset.sum_congr rfl fun i _ => ?_
+  simp only [hcov, mul_ite, mul_zero, Finset.sum_ite_eq, Finset.mem_univ, ↓reduceIte]
+  exact mul_comm _ _
 
 /-- The executed score of a self-contraction of a map's output, as a sum over the map's rows. -/
 lemma mapped_score {d n T : ℕ} (factor m : ℝ) (W : Fin d → Fin n → ℝ) (x : Fin T → Fin n → ℝ) (q k : Fin T) :
@@ -493,7 +453,7 @@ lemma mapped_score {d n T : ℕ} (factor m : ℝ) (W : Fin d → Fin n → ℝ) 
 /-- One row's squared self-product summed over d i.i.d. entries (second moment σ², fourth μ4):
     E[(Σ_c w_c²)²] = d μ4 + d (d - 1) σ⁴. -/
 lemma sum_sq_sq_integral {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] {d : ℕ}
-    (σ μ4 : ℝ) (w : Fin d → Ω → ℝ) (hind : iIndepFun w) (hmeas : ∀ c, Measurable (w c))
+    (σ μ4 : ℝ) (w : Fin d → Ω → ℝ) (hind : iIndepFun w)
     (hL4 : ∀ c, MemLp (w c) 4) (hvar : ∀ c, ∫ ω, w c ω ^ 2 = σ ^ 2) (h4 : ∀ c, ∫ ω, w c ω ^ 4 = μ4) :
     ∫ ω, (∑ c, w c ω * w c ω) ^ 2 = (d : ℝ) * μ4 + (d : ℝ) * ((d : ℝ) - 1) * σ ^ 4 := by
   have hsq : ∀ c c', c ≠ c' → IndepFun (fun ω => w c ω ^ 2) (fun ω => w c' ω ^ 2) := fun c c' h =>
@@ -505,21 +465,20 @@ lemma sum_sq_sq_integral {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (v
   have hint4 : ∀ c, Integrable (fun ω => w c ω ^ 4) := fun c => by
     have h := MemLp.integrable_norm_pow' (p := 4) (hL4 c)
     simpa only [Real.norm_eq_abs, Even.pow_abs ⟨2, rfl⟩] using h
-  have h := sum_sq_integral (fun c ω => w c ω * w c ω) μ4 (σ ^ 2) (fun c c' => ?_) (fun c => ?_)
-    (fun c c' hcc => ?_)
-  · rw [h]
-    ring
-  · by_cases hcc : c = c'
-    · subst hcc
+  have hint : Gram.PairInt (fun c ω => w c ω * w c ω) := by
+    intro c c'
+    by_cases h : c = c'
+    · subst c'
       simp only [e4]
       exact hint4 c
     · simp only [e22]
-      exact (hsq c c' hcc).integrable_mul (hL2 c) (hL2 c')
-  · simp only [e4, h4]
-  · simp only [e22]
-    rw [(hsq c c' hcc).integral_fun_mul_eq_mul_integral ((hmeas c).pow_const 2).aestronglyMeasurable
-      ((hmeas c').pow_const 2).aestronglyMeasurable, hvar, hvar]
+      exact (hsq c c' h).integrable_mul (hL2 c) (hL2 c')
+  have hoff (c c' : Fin d) (h : c ≠ c') : ∫ ω, w c ω * w c ω * (w c' ω * w c' ω) = σ ^ 4 := by
+    simp only [e22]
+    rw [Gram.entry_indep (hsq c c' h) (hL2 c).aestronglyMeasurable (hL2 c').aestronglyMeasurable, hvar, hvar]
     ring
+  rw [Gram.expand_const_offdiag _ _ hint hoff]
+  simp only [sq (w _ _ * w _ _), e4, h4, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
 
 theorem keymask_hidden_diagonal_identity_holds : keymask_hidden_diagonal_identity := by
   refine ⟨?_, ?_, ?_⟩
@@ -588,7 +547,7 @@ theorem keymask_hidden_diagonal_identity_holds : keymask_hidden_diagonal_identit
     rw [integral_const_mul, independent_rows_sq σ _ _ hind' (hcase (fun f => Measurable f) hmeas)
       (hcase (fun f => MemLp f 2) hL2)
       (hcase (fun f => ∫ ω, f ω = 0) hmean) (hcase (fun f => ∫ ω, f ω ^ 2 = σ ^ 2) hvar)]
-  · intro Ω _ _ T n d factor m σ μ4 ids W hind hmeas hL4 hvar h4 q k heq x
+  · intro Ω _ _ T n d factor m σ μ4 ids W hind _ hL4 hvar h4 q k heq x
     have hx : ∀ (c : Fin d) (t : Fin T) ω, ∑ i, W c i ω * x t i = W c (ids t) ω := fun c t ω => by
       simp [x, mul_ite, mul_one, mul_zero, Finset.sum_ite_eq']
     have e : ∀ ω, (Ops.contract factor (fun t => Ops.linear m (fun c i => W c i ω) (x t))
@@ -600,7 +559,7 @@ theorem keymask_hidden_diagonal_identity_holds : keymask_hidden_diagonal_identit
     simp_rw [e]
     have hcol : iIndepFun (fun c => W c (ids q)) :=
       hind.precomp (g := fun c : Fin d => (c, ids q)) fun a b h => by simpa using h
-    rw [integral_const_mul, sum_sq_sq_integral σ μ4 _ hcol (fun c => hmeas _ _) (fun c => hL4 _ _)
+    rw [integral_const_mul, sum_sq_sq_integral σ μ4 _ hcol (fun c => hL4 _ _)
       (fun c => hvar _ _) (fun c => h4 _ _)]
 
 theorem keymask_hidden_diagonal_scaling_holds : keymask_hidden_diagonal_scaling := by

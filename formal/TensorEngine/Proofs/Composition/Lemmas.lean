@@ -15,9 +15,8 @@ import Mathlib.Tactic.Ring
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.FunProp
 import Mathlib.Tactic.NormNum
-import Mathlib.Tactic.NormNum
 import TensorEngine.OpsReal.Elementwise
-import TensorEngine.Proofs.Common
+import TensorEngine.Proofs.Gram
 
 open MeasureTheory ProbabilityTheory
 
@@ -29,49 +28,6 @@ variable {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure 
 
 /-! ### Bilinear expansions -/
 
-/-- E[(Σ_i W_i c_i)(Σ_i' W'_i' c'_i')] = Σ_i Σ_i' c_i c'_i' E[W_i W'_i'] for square-integrable terms. -/
-theorem integral_sum_mul_sum {ι κ : Type*} [Fintype ι] [Fintype κ] (W : ι → Ω → ℝ) (W' : κ → Ω → ℝ)
-    (c : ι → ℝ) (c' : κ → ℝ) (hW : ∀ i, MemLp (W i) 2) (hW' : ∀ i, MemLp (W' i) 2) :
-    ∫ ω, (∑ i, W i ω * c i) * (∑ i', W' i' ω * c' i')
-      = ∑ i, ∑ i', c i * c' i' * ∫ ω, W i ω * W' i' ω := by
-  have hint : ∀ i i', Integrable (fun ω => W i ω * W' i' ω) := fun i i' => (hW i).integrable_mul (hW' i')
-  calc ∫ ω, (∑ i, W i ω * c i) * (∑ i', W' i' ω * c' i')
-      = ∫ ω, ∑ i, ∑ i', c i * c' i' * (W i ω * W' i' ω) := by
-        congr 1; ext ω
-        rw [Finset.sum_mul_sum]
-        exact Finset.sum_congr rfl fun i _ => Finset.sum_congr rfl fun i' _ => by ring
-    _ = ∑ i, ∑ i', c i * c' i' * ∫ ω, W i ω * W' i' ω := by
-        rw [integral_finsetSum _ fun i _ => integrable_finsetSum _ fun i' _ => (hint i i').const_mul _]
-        refine Finset.sum_congr rfl fun i _ => ?_
-        rw [integral_finsetSum _ fun i' _ => (hint i i').const_mul _]
-        exact Finset.sum_congr rfl fun i' _ => integral_const_mul _ _
-
-/-- E[(Σ_i W_i c_i)²] = s² Σ c_i² from the cross moments E[W_i W_i'] = s² δ_ii'. -/
-theorem second_moment_of_cross {ι : Type*} [Fintype ι] [DecidableEq ι] (W : ι → Ω → ℝ) (c : ι → ℝ) (s : ℝ)
-    (hW : ∀ i, MemLp (W i) 2) (hcross : ∀ i i', ∫ ω, W i ω * W i' ω = if i = i' then s ^ 2 else 0) :
-    ∫ ω, (∑ i, W i ω * c i) ^ 2 = s ^ 2 * ∑ i, c i ^ 2 := by
-  simp_rw [sq (∑ i, W _ _ * c i)]
-  rw [integral_sum_mul_sum W W c c hW hW, Finset.mul_sum]
-  refine Finset.sum_congr rfl fun i _ => ?_
-  simp only [hcross, mul_ite, mul_zero, Finset.sum_ite_eq, Finset.mem_univ, ite_true]
-  ring
-
-/-- Independent, mean-zero coordinates are uncorrelated. -/
-theorem uncorrelated_of_iIndep {ι : Type*} (B : ι → Ω → ℝ) (hB : ∀ j, MemLp (B j) 2) (hind : iIndepFun B)
-    (hmean : ∀ j, ∫ ω, B j ω = 0) : ∀ j j', j ≠ j' → ∫ ω, B j ω * B j' ω = 0 := by
-  intro j j' h
-  rw [(hind.indepFun h).integral_fun_mul_eq_mul_integral (hB j).aestronglyMeasurable
-    (hB j').aestronglyMeasurable, hmean j, zero_mul]
-
-/-- Cross moments of independent, mean-zero coordinates of second moment s². -/
-theorem cross_of_iIndep {ι : Type*} [DecidableEq ι] (B : ι → Ω → ℝ) (s : ℝ) (hB : ∀ j, MemLp (B j) 2)
-    (hind : iIndepFun B) (hmean : ∀ j, ∫ ω, B j ω = 0) (hvar : ∀ j, ∫ ω, (B j ω) ^ 2 = s ^ 2) :
-    ∀ j j', ∫ ω, B j ω * B j' ω = if j = j' then s ^ 2 else 0 := by
-  intro j j'
-  split_ifs with h
-  · subst h; simpa [sq] using hvar j
-  · exact uncorrelated_of_iIndep B hB hind hmean j j' h
-
 /-- E[(Σ_j A_j B_j)²] = Σ_j E[A_j²] E[B_j²] when the random vector A is independent of the random vector B
     and B's coordinates are uncorrelated. This is the per-op CLT lemma with a random input: A plays the input,
     B a row of the weights (forward) or the incoming gradient (backward). -/
@@ -79,32 +35,11 @@ theorem second_moment_indep_uncorrelated {n : ℕ} (A B : Fin n → Ω → ℝ) 
     (hB : ∀ j, MemLp (B j) 2) (hAB : IndepFun (fun ω j => A j ω) (fun ω j => B j ω))
     (hunc : ∀ j j', j ≠ j' → ∫ ω, B j ω * B j' ω = 0) :
     ∫ ω, (∑ j, A j ω * B j ω) ^ 2 = ∑ j, (∫ ω, A j ω ^ 2) * ∫ ω, B j ω ^ 2 := by
-  have hAm : AEMeasurable (fun ω j => A j ω) := AEMeasurable.of_eval fun j => (hA j).aemeasurable
-  have hBm : AEMeasurable (fun ω j => B j ω) := AEMeasurable.of_eval fun j => (hB j).aemeasurable
-  have hprod : ∀ a b, ∫ ω, (A a ω * A b ω) * (B a ω * B b ω)
-      = (∫ ω, A a ω * A b ω) * ∫ ω, B a ω * B b ω := by
-    intro a b
-    exact hAB.integral_fun_comp_mul_comp (f := fun v : Fin n → ℝ => v a * v b)
-      (g := fun v : Fin n → ℝ => v a * v b) hAm hBm (by fun_prop) (by fun_prop)
-  have hint : ∀ a b, Integrable (fun ω => (A a ω * A b ω) * (B a ω * B b ω)) := by
-    intro a b
-    have h := hAB.comp (φ := fun v : Fin n → ℝ => v a * v b) (ψ := fun v : Fin n → ℝ => v a * v b)
-      (by fun_prop) (by fun_prop)
-    exact h.integrable_mul ((hA a).integrable_mul (hA b)) ((hB a).integrable_mul (hB b))
-  calc ∫ ω, (∑ j, A j ω * B j ω) ^ 2
-      = ∫ ω, ∑ a, ∑ b, (A a ω * A b ω) * (B a ω * B b ω) := by
-        congr 1; ext ω
-        rw [sq, Finset.sum_mul_sum]
-        exact Finset.sum_congr rfl fun a _ => Finset.sum_congr rfl fun b _ => by ring
-    _ = ∑ a, ∑ b, (∫ ω, A a ω * A b ω) * ∫ ω, B a ω * B b ω := by
-        rw [integral_finsetSum _ fun a _ => integrable_finsetSum _ fun b _ => hint a b]
-        refine Finset.sum_congr rfl fun a _ => ?_
-        rw [integral_finsetSum _ fun b _ => hint a b]
-        exact Finset.sum_congr rfl fun b _ => hprod a b
-    _ = ∑ j, (∫ ω, A j ω ^ 2) * ∫ ω, B j ω ^ 2 := by
-        refine Finset.sum_congr rfl fun a _ => ?_
-        rw [Finset.sum_eq_single a (fun b _ hb => by rw [hunc a b (Ne.symm hb), mul_zero]) (by simp)]
-        simp [sq]
+  rw [Gram.expand_sum _ (Gram.pairInt_vec_indep A B hAB hA hB)]
+  refine Finset.sum_congr rfl fun a _ => ?_
+  simp_rw [Gram.entry_vec_indep A B hAB hA hB]
+  rw [Finset.sum_eq_single a (fun b _ hb => by rw [hunc a b (Ne.symm hb), mul_zero]) (by simp)]
+  simp only [sq]
 
 /-! ### Symmetric laws -/
 
@@ -213,7 +148,7 @@ theorem relu_second_moment_of_symmetric {n : ℕ} (k s : ℝ) (V : Fin n → Ω 
   have hL2 : MemLp (fun ω => (∑ l, V l ω * x l) * k) 2 :=
     (memLp_finsetSum _ fun l _ => (hV l).mul_const (x l)).mul_const k
   have hh2 : ∫ ω, ((∑ l, V l ω * x l) * k) ^ 2 = k ^ 2 * (s ^ 2 * ∑ l, x l ^ 2) := by
-    rw [← second_moment_weighted n s V x hV hind hmean hvar, ← integral_const_mul]
+    rw [← Gram.expand_orth_uniform (s ^ 2) V x hV (Gram.orth_of_iIndepFun V hV hind hmean) hvar, ← integral_const_mul]
     congr 1; ext ω; ring
   have key := relu_half_of_flip (fun ω => (∑ l, V l ω * x l) * k) hL2 hneg
   rw [key, hh2]
@@ -245,29 +180,6 @@ theorem abs_relu_le (z : ℝ) : |Ops.relu z| ≤ |z| := by
   · rw [max_eq_left h]
 
 /-! ### Residual stacks -/
-
-/-- `residual_forward` (proved again here, as a lemma): E[(residualStack a x0 b)²] = x0² + L a² s² for independent,
-    mean-zero branches of second moment s². -/
-theorem residual_stack_second_moment (L : ℕ) (a x0 s : ℝ) (b : Fin L → Ω → ℝ) (hL2 : ∀ l, MemLp (b l) 2)
-    (hind : iIndepFun b) (hmean : ∀ l, ∫ ω, b l ω = 0) (hvar : ∀ l, ∫ ω, (b l ω) ^ 2 = s ^ 2) :
-    ∫ ω, (Ops.residualStack a x0 (fun l => b l ω)) ^ 2 = x0 ^ 2 + (L : ℝ) * (a ^ 2 * s ^ 2) := by
-  simp only [Ops.residualStack_eq]
-  have hT : MemLp (fun ω => ∑ l, b l ω * a) 2 := memLp_finsetSum _ fun l _ => (hL2 l).mul_const a
-  have hT2 : ∫ ω, (∑ l, b l ω * a) ^ 2 = s ^ 2 * ∑ _l : Fin L, a ^ 2 :=
-    second_moment_weighted L s b (fun _ => a) hL2 hind hmean hvar
-  have hT1 : ∫ ω, ∑ l, b l ω * a = 0 := by
-    rw [integral_finsetSum _ fun l _ => ((hL2 l).integrable one_le_two).mul_const a]
-    simp [integral_mul_const, hmean]
-  have hTi : Integrable (fun ω => ∑ l, b l ω * a) := hT.integrable one_le_two
-  have hexp : ∀ ω, (x0 + ∑ l, b l ω * a) ^ 2 = (x0 ^ 2 + (2 * x0) * ∑ l, b l ω * a) + (∑ l, b l ω * a) ^ 2 := by
-    intro ω; ring
-  simp_rw [hexp]
-  have hlin : Integrable (fun ω => x0 ^ 2 + (2 * x0) * ∑ l, b l ω * a) :=
-    (integrable_const _).add (hTi.const_mul _)
-  rw [integral_add hlin hT.integrable_sq,
-    integral_add (integrable_const _) (hTi.const_mul _), integral_const, integral_const_mul, hT1, hT2]
-  simp
-  ring
 
 /-- Filtration: if y is measurable w.r.t. the σ-algebra generated by W_0, ..., W_{l-1} and the W_j are mutually
     independent, then W_l is independent of y. -/

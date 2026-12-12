@@ -156,11 +156,7 @@ private lemma integral_resp_sq (x : Fin d → ℝ) : ∫ w, resp x w ^ 2 ∂(std
     fun_prop
   have h : ∫ w, resp x w ^ 2 ∂(stdPi d) = ∫ y, y ^ 2 ∂(gaussianReal 0 (∑ a, x a ^ 2).toNNReal) := by
     rw [← map_resp x, integral_map hmeas.aemeasurable (by fun_prop)]
-  have hv := variance_eq_integral (μ := gaussianReal 0 (∑ a, x a ^ 2).toNNReal) (X := fun y : ℝ => y)
-    measurable_id.aemeasurable
-  rw [variance_fun_id_gaussianReal, integral_id_gaussianReal] at hv
-  rw [h]
-  simpa [Real.coe_toNNReal _ (Finset.sum_nonneg fun a _ => sq_nonneg (x a))] using hv.symm
+  rw [h, integral_sq_gaussianReal_zero, Real.coe_toNNReal _ (Finset.sum_nonneg fun a _ => sq_nonneg (x a))]
 
 lemma cvP_rms_in (x : Fin d → ℝ) :
     CvP (law k d) (fun _ z => rms fun i => ∑ a, z (.inl (i, a)) * x a) (Real.sqrt (∑ a, x a ^ 2)) := by

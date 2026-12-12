@@ -7,6 +7,7 @@ import Mathlib.Basic.Real.Sign
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
+import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.Composition3.ReuseRound3
 import TensorEngine.Proofs.LinearAdjoint
 
@@ -136,7 +137,7 @@ theorem transpose_reuse_action_identity_holds : transpose_reuse_action_identity 
     ?_, transpose_reuse_second_moment W k s μ4 dy hW hind hmean hvar h4, ?_, ?_⟩
   · -- the backward CLT
     intro j
-    have h := second_moment_weighted_uncorr s (fun a => W a j) dy (fun a => hW2 a j)
+    have h := Gram.expand_orth_uniform (s ^ 2) (fun a => W a j) dy (fun a => hW2 a j)
       (fun a a' h => by simp [m2 a a' j, Ne.symm h]) (fun a => hvar a j)
     simp only [linearT_apply]
     calc ∫ ω, ((∑ a, dy a * W a j ω) * k) ^ 2 = ∫ ω, k ^ 2 * (∑ a, W a j ω * dy a) ^ 2 := by
