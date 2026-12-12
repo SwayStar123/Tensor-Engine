@@ -226,6 +226,49 @@ def identity():
     return _port(0)
 
 
+def _sum_stated(self, op, assumptions=None):
+    from .. import rules
+    from ..primitives.base import Primitive
+    from ..primitives.feature_reduce import INIT_MEAN_READING
+    coherent = assumptions is None or rules.init_coherent(op, assumptions)
+    return Primitive.own_stated(self, op, assumptions) + ((INIT_MEAN_READING,) if coherent else ())
+
+
+@cache
+def reduced(axis):
+    """EQUICORRELATED_SUM: init splits into coherent and independent axes, changes align, VJP broadcasts."""
+    if axis == term.FEATURE:
+        from ..primitives.feature_reduce import ALIGNED_CHANGES, SIZE
+        assumes, stated = (ALIGNED_CHANGES,), _sum_stated
+    else:
+        from ..primitives.position_reduce import INDEPENDENT_POSITIONS, SIZE
+        assumes, stated = (INDEPENDENT_POSITIONS,), None
+    x = _port(0)
+    value = r.If(r.INIT_COHERENT, r.Sum(x.value, r.coherent_split(SIZE), r.K),
+                 r.Sum(x.value, r.SumGains(SIZE, "independent"), r.K))
+    change = r.If(r.Absent(x.change), r.NOTHING, r.Sum(x.change, r.SumGains(SIZE, "aligned"), r.K))
+    return Transfer(value, change, lambda g: x.pull(r.Sum(g, r.K)), assumes, stated=stated)
+
+
+def _reduce(t, x, over, how, visit, kept=False, table=None):
+    axis = over[0].sort
+    require(axis in (term.FEATURE, term.POSITION) and all(l.sort == axis and l in x.labels for l in over),
+            t, "a homogeneous sum over named operand axes")
+    axes = tuple(x.labels.index(l) for l in over)
+
+    def applies(op):
+        attrs = op.attrs
+        if (attrs["operation"] != how or attrs["keepdim"] != kept
+                or tuple(i % len(x.labels) for i in attrs["reduce_axes"]) != axes):
+            return False
+        if axis == term.FEATURE:
+            return tuple(l.dim for l in over) == attrs["over"]
+        return (all(l.count is not None for l in over) and sum((l.count for l in over), ONE) == attrs["size"]
+                and attrs.get("table") == table)
+
+    return Reading(t, (visit(x),), program.reduction(t, axes, over, how, kept, table), reduced(axis), domain=applies)
+
+
 def _spread_stated(self, op, assumptions=None):
     from ..primitives.base import Primitive, coupled_examples
     if "groups" in op.attrs:
@@ -270,26 +313,6 @@ def _row(t, x, axis, visit):
                                       and op.attrs["queries"] == query.count))
 
 
-def _blocks(t, weights, restriction, visit):
-    """A fixed equivalence relation partitions a position axis into nonempty rows; retain each diagonal."""
-    row = contractions.normalized(weights)
-    if row is None or row[2] is not None:
-        return None
-    x, axis, _ = row
-    match x, restriction:
-        case (term.Co(fn="where", args=(term.Pred(pred=("=", ("table", ids, src), ("table", ids_, dst))),
-                                        scores, term.Const(labels=()) as fill)), term.Pred(pred=("=", row, col))) if (
-                src == row == axis and dst == col and dst.extent == axis and ids == ids_
-                and axis.count == ONE and axis.extent == len(ids)
-                and axis.sort == term.POSITION and fill.value == float("-inf") and t.labels == scores.labels
-                and axis in t.labels and dst not in t.labels):
-            pos = scores.labels.index(axis)
-            return Reading(t, (visit(scores),), lambda g, n, k, a: g.group_softmax(a, pos, ids, n),
-                           probabilities(term.FEATURE), domain=lambda op: (
-                               op.attrs["over"] == () and op.attrs["groups"] == ids and op.attrs["axis"] == pos))
-    return None
-
-
 def _contraction(t, product, visit):
     from . import key_sum, matrix
     a, b = product.args
@@ -311,8 +334,14 @@ def _contraction(t, product, visit):
         source, frames = matrix.window(a, b.labels[-1])
         return Reading(t, (visit(source),), program.matmul(product, scaled, frames), summary(matrix.contraction, 1), b,
                        domain=lambda op: matrix.applies(op, product, source))
-    if isinstance(b, term.Pred) and (block := _blocks(t, a, b, visit)):
-        return block
+    if group := contractions.grouped_row(t):
+        axis, masked, ids = group
+        require(axis.count == ONE and axis.extent == len(ids), t, "a fixed partition with a known axis extent")
+        scores = masked.args[1]
+        pos = scores.labels.index(axis)
+        return Reading(t, (visit(scores),), lambda g, n, k, a: g.group_softmax(a, pos, ids, n),
+                       probabilities(term.FEATURE), domain=lambda op: (
+                           op.attrs["over"] == () and op.attrs["groups"] == ids and op.attrs["axis"] == pos))
     if a.labels == b.labels:
         multiplied = term.co("mul", a, b)
         if product.labels == multiplied.labels:
@@ -355,6 +384,16 @@ def _fold(t, visit):
 
 def _coordinate(t, visit):
     from . import normalise, selection
+    if parts := contractions.scaled_sum(t):
+        red, kept, mean = parts
+        if red.groups == 1 and red.over and (red.how == "sum" or mean and red.how == "mean"):
+            return _reduce(t, red.arg, red.over, "mean" if mean else "sum", visit, kept)
+    match t:
+        case term.Co(fn="mul", args=(term.Ein(args=(term.Const(labels=(row, l), value=tuple() as table), x)) as e,
+                                     term.Fac())) if (
+                l.sort == row.sort == term.POSITION and l in x.labels and l.count == ONE and row.extent == len(table)
+                and e.labels == tuple(row if lab == l else lab for lab in x.labels)):
+            return _reduce(t, x, (l,), "table", visit, table=table)
     if parts := normalise.parts(t):
         x, _, _, gain, *_ = parts
         return Reading(t, (visit(x),), program.projection(t, parts), summary(normalise.normalise, 1), gain,
@@ -429,7 +468,7 @@ def _instruction(t, visit):
                     "an exact sum of the labelled product")
             return visit(term.ein(t.labels, a, b))
         case term.Red(how="sum" | "mean", groups=1) if t.over:
-            return Reading(t, (visit(t.arg),), program.reduction(t))
+            return _reduce(t, t.arg, t.over, t.how, visit)
         case term.Move():
             return Reading(t, tuple(map(visit, t.args)), program.movement(t))
         case term.Red():
@@ -445,19 +484,12 @@ def _instruction(t, visit):
     require(False, t, "a value and finite-change bound outside a supported arithmetic instruction")
 
 
-def _peer_source(t):
+def _operand(t):
     """Only a bounded number of copies can use the unscaled pointwise pullback."""
-    while isinstance(t, term.Move) and isinstance(t.ix, term.Bc) and t.ix.axis == t.ix.extent:
-        axis = t.ix.axis
-        require(axis.count == ONE, t, "a copy-gradient law for a growing or unplaced peer broadcast")
-        match t.args:
-            case (term.Move(ix=term.Drop(axis=slot), args=(source,)) as dropped,) if (
-                    slot.extent == 1 and slot.sort == axis.sort and slot.sort in (term.BATCH, term.POSITION)
-                    and axis in t.labels and dropped.labels == tuple(l for l in t.labels if l != axis)
-                    and source.labels == tuple(slot if l == axis else l for l in t.labels)):
-                t = source
-            case _:
-                break
+    from .pointwise import peer_source
+    while source := peer_source(t):
+        require(t.ix.axis.count == ONE, t, "a copy-gradient law for a growing or unplaced peer broadcast")
+        t = source
     return t
 
 
@@ -467,7 +499,7 @@ def read(t: term.Term) -> Reading:
 
     def visit(node):
         if node not in known:
-            cell = _instruction(node, lambda x: visit(_peer_source(x)))
+            cell = _instruction(node, lambda x: visit(_operand(x)))
             known[node] = cell if cell.node is node else replace(cell, original=node)
         return known[node]
     return visit(t)
