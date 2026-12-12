@@ -511,7 +511,8 @@ def test_capture_reads_the_solve_that_returned_the_derivation(monkeypatch):
     monkeypatch.setattr(solve, "_solve_axis_unlogged",
                         lambda rows, variables, order, axis, pinned, desiderata=(): dict.fromkeys(variables, F(0)))
 
-    def fake_solve(*args):
+    def fake_solve(*args, limits):
+        assert limits == ()
         variable = next(solved)
         solve._solve_axis([], [variable], [variable], "width", {})
         return SimpleNamespace(desiderata=(), pruning=solve.Pruning((), (), ()), graph=SimpleNamespace(loss_inputs=()),
