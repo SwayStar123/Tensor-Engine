@@ -11,7 +11,6 @@ import TensorEngine.Proofs.Programs.Degenerate.Bridge
 import TensorEngine.Proofs.Programs.Measurable.CtrlClass
 import TensorEngine.Proofs.Programs.Measurable.PolyClass
 import TensorEngine.Proofs.Programs.Measurable.RateSucc
-import TensorEngine.Proofs.Programs.Rate.Fast
 
 open MeasureTheory
 

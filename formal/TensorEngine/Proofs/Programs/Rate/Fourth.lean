@@ -24,6 +24,8 @@ theorem lln_pi_fourth_le {X : Type*} [MeasurableSpace X] (ν : Measure X) [IsPro
   · have : 0 ≤ ∫ y, |ψ y| ^ (2 * 2) ∂ν := integral_nonneg fun y => by positivity
     positivity
   · rw [div_div]
-    exact iid_average_tail_even ν ψ (s := 2) (by decide) (by convert hψ using 1 <;> norm_num) hε hm
+    refine iid_average_tail_even ν ψ (s := 2) (by decide) ?_ hε hm
+    norm_num
+    exact hψ
 
 end TensorEngine.Rate

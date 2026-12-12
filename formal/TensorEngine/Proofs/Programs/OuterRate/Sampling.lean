@@ -2,7 +2,6 @@ import Mathlib.Analysis.MeanInequalities
 import Mathlib.MeasureTheory.Integral.Pi
 import TensorEngine.Proofs.Programs.OuterRate.Complete
 import TensorEngine.Proofs.Programs.OuterRate.Program
-import TensorEngine.Proofs.Programs.Univ.Apriori.Count
 import TensorEngine.Proofs.StableDegree.Moments.Det
 
 open MeasureTheory

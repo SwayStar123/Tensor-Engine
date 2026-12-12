@@ -51,21 +51,6 @@ section Tuple
 
 variable {n t : ℕ}
 
-/-- How often the tuple f takes the value β. -/
-def mult (f : Fin t → Fin n) (β : Fin n) : ℕ := (Finset.univ.filter (f · = β)).card
-
-lemma mult_le (f : Fin t → Fin n) (β : Fin n) : mult f β ≤ t := by
-  simpa [mult] using Finset.card_le_univ (Finset.univ.filter (f · = β))
-
-/-- Grouping the factors of a product over the tuple by value. -/
-lemma prod_comp_mult (f : Fin t → Fin n) (F : Fin n → ℝ) : ∏ l, F (f l) = ∏ β, F β ^ mult f β := by
-  rw [Finset.prod_comp F f]
-  refine Finset.prod_subset (Finset.subset_univ _) fun β _ hβ => ?_
-  have : mult f β = 0 := by
-    simpa [mult, Finset.card_eq_zero, Finset.eq_empty_iff_forall_notMem] using hβ
-  change F β ^ mult f β = 1
-  rw [this, pow_zero]
-
 variable {ν : Fin n → Measure ℝ} {m : ℕ → ℝ}
 
 lemma integrable_pow_of_class {κ : Measure ℝ} (h : InClass m κ) (k : ℕ) : Integrable (fun x : ℝ => x ^ k) κ := by

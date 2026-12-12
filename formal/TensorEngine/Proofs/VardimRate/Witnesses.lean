@@ -1,6 +1,5 @@
 import TensorEngine.Proofs.Blocks.MqaG
 import TensorEngine.Proofs.Programs.Outer.Vstat
-import TensorEngine.Proofs.Programs.Rate.MomentLLN
 import TensorEngine.Proofs.VardimRate.Defs
 import TensorEngine.Proofs.VardimRate.Resampling
 

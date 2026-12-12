@@ -18,7 +18,7 @@
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.Programs.GaussianGrowth
+import TensorEngine.Proofs.Programs.Kernel
 import TensorEngine.Proofs.Programs.Transpose.MasterT
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology

@@ -1,6 +1,6 @@
 import Mathlib.MeasureTheory.Function.LpSeminorm.LpNorm
 import Mathlib.MeasureTheory.Integral.Pi
-import TensorEngine.Proofs.Programs.Univ.Lindeberg.Moment
+import TensorEngine.Proofs.Programs.Univ.Apriori.Count
 import TensorEngine.Proofs.Programs.Univ.Markov
 
 open MeasureTheory Finset
