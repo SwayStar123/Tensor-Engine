@@ -88,11 +88,8 @@ lemma oneRow_controlled (c : C) {h B : ℝ} (hh : 0 < h) (hh₂ : h < 2) (hB : 0
         ((Real.norm_eq_abs (u 0) ▸ norm_le_pi_norm u 0).trans (by linarith)) hh.le) hB.le)
 
 omit [Fintype C] [Nonempty C] in
-/-- For a nonnegative integrable test, one exceptionally large row suffices for the whole average. -/
-lemma oneRow_large (c : C) (f : ℝ → ℝ) (hf : Measurable f) (_hi : Integrable f (gaussianReal 0 1))
-    (hf₀ : ∀ x, 0 ≤ f x) (n : C → ℕ) (hn : 0 < n c) (ε : ℝ) (_hε : 0 < ε) :
-    gaussianReal 0 1 {x | (n c : ℝ) * ((∫ z, f z ∂gaussianReal 0 1) + ε) ≤ f x} ≤
-      tail (oneRow c f) n (center (oneRow c f) (fun _ => 1)) ε := by
+lemma oneRow_center (c : C) (f : ℝ → ℝ) (hf : Measurable f) :
+    center (oneRow c f) (fun _ => 1) = ∫ z, f z ∂gaussianReal 0 1 := by
   let S := onesSpec c
   let ρ : C → ℝ := fun _ => 1
   have hv : (S.stage ρ 1).hatCov 1 0 0 = 1 := by
@@ -117,6 +114,16 @@ lemma oneRow_large (c : C) (f : ℝ → ℝ) (hf : Measurable f) (_hi : Integrab
     change (∫ z, f (S.realRow ρ 1 c z 0) ∂multivariateGaussian 0 ((S.stage ρ 1).hatCov 1)) = _
     simp_rw [he]
     rw [← integral_map hm.measurable.aemeasurable hf.aestronglyMeasurable, hm.map_eq]
+  exact hlim
+
+omit [Fintype C] [Nonempty C] in
+/-- For a nonnegative integrable test, one exceptionally large row suffices for the whole average. -/
+lemma oneRow_large (c : C) (f : ℝ → ℝ) (hf : Measurable f) (_hi : Integrable f (gaussianReal 0 1))
+    (hf₀ : ∀ x, 0 ≤ f x) (n : C → ℕ) (hn : 0 < n c) (ε : ℝ) (_hε : 0 < ε) :
+    gaussianReal 0 1 {x | (n c : ℝ) * ((∫ z, f z ∂gaussianReal 0 1) + ε) ≤ f x} ≤
+      tail (oneRow c f) n (center (oneRow c f) (fun _ => 1)) ε := by
+  let S := onesSpec c
+  have hlim := oneRow_center c f hf
   let i : Fin (n c) := ⟨0, hn⟩
   let g (W : WIdx S n → ℝ) (j : Fin (n c)) := f (history S c (execute S n W 1) j 0)
   have hl := (measurePreserving_eval (fun _ : Fin (n c) => gaussianReal 0 1) i).comp

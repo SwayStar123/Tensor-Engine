@@ -59,7 +59,7 @@ lemma measurable_collisions {Ω ι X : Type} [MeasurableSpace Ω] [Countable ι]
   have he : {x | ¬ Function.Injective (g x)} =
       ⋃ i, ⋃ j, ⋃ (_ : i ≠ j), {x | g x i = g x j} := by
     ext x
-    simp only [Function.Injective, Set.mem_setOf, Set.mem_iUnion]
+    simp only [Function.Injective, Set.mem_ofPred, Set.mem_iUnion]
     grind
   rw [he]
   exact MeasurableSet.iUnion fun i => MeasurableSet.iUnion fun j =>
