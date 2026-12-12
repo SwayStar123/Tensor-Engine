@@ -13,6 +13,8 @@ import TensorEngine.Proofs.Programs.Outer.Moments
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset
 
+open TensorEngine.Programs.GenX (psi0)
+
 noncomputable section
 
 namespace TensorEngine.Programs.Outer
@@ -173,7 +175,7 @@ theorem master_of_momBdd (hψ : KernPL r ψ) {K : ℕ} (hB : NoRank.MomBdd fun n
       congr 1
       funext j
       rw [Pi.sub_apply, GenX.xin_xM σ _ psi0 _ le_rfl j]
-      simp only [phiFz, phiH, trunc, if_pos hk]
+      simp only [phiFz, phiMF, trunc, if_pos hk]
       rfl
   have hregK := hregs K le_rfl hcol
   exact ⟨hcol, fun c hc => hregK c hc.le, (frRows_good hψ le_rfl).1, lawConv_exRows hψ le_rfl hB

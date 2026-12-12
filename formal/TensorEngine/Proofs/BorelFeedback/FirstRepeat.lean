@@ -99,14 +99,14 @@ lemma first_repeat_geometry (hs : Standing P K) (hK : 2 ≤ K)
       simp [hS, hC, inp, h₀, h₁]
     simp only [Program.pivot, qStar, hr, zero_pow (by decide : (2 : ℕ) ≠ 0), integral_zero]
   refine ⟨hS,hC,hq,?_⟩
-  have hm₀ : (0 : Fin 2) ∈ P.pos 2 := by simp [Program.pos, hpos]
-  have hm₁ : (1 : Fin 2) ∉ P.pos 2 := by simp [Program.pos, hq]
-  have hd : (1 : Fin 2) ∉ P.deadAt ∅ 2 := by simp [Program.deadAt]
+  have hm₀ : (0 : Fin 2) ∈ P.pos 2 := by simp [Program.pos, positiveSlots, hpos]
+  have hm₁ : (1 : Fin 2) ∉ P.pos 2 := by simp [Program.pos, positiveSlots, hq]
+  have hd : (1 : Fin 2) ∉ P.deadAt ∅ 2 := by simp [Program.deadAt, zeroSlots]
   filter_upwards [population_row_frozen_ae hs 2 hK] with u hu
   change P.frozenEmbed 2 (pick (P.pos 2) u) = u at hu
   have hu₁ := congrFun hu (1 : Fin 2)
   have he : P.frozenEmbed 2 (pick (P.pos 2) u) 1 = u 0 := by
-    simp only [Program.frozenEmbed, Program.embed, hm₁, hd, if_false, hS, sum_singleton, hC, one_mul,
+    simp only [Program.frozenEmbed, Program.embed, rebuildRow, hm₁, hd, if_false, hS, sum_singleton, hC, one_mul,
       Fin.val_one]
     exact picked_pick_of_mem _ _ _ hm₀
   exact hu₁.symm.trans he
@@ -145,7 +145,7 @@ lemma no_exact_first_affine {j : Fin L} (hj : (P.pop 1).θ j = 0)
     rw [show t - (P.pop 1).θ = Pi.single j r by simp [t]]
     exact (pi_norm_le_iff_of_nonneg hr.le).2 fun a => by
       by_cases ha : a = j <;> simp [Pi.single_apply, ha, abs_of_pos hr, hr.le]
-  have hp : (0 : Fin 1) ∈ P.pos 1 := by simp [Program.pos, hpos]
+  have hp : (0 : Fin 1) ∈ P.pos 1 := by simp [Program.pos, positiveSlots, hpos]
   let b := (c 1 t 0 - 1) / r
   apply hnc b
   have hμ : (P.pop 1).law (pick (P.pos 1) ⁻¹' N) = 0 := by
@@ -163,7 +163,7 @@ lemma no_exact_first_affine {j : Fin L} (hj : (P.pop 1).θ j = 0)
     simp [Program.inputAt, h₀]
   rw [h₀', mul_one] at hw
   have hEmb : P.embed ∅ c 1 t (pick (P.pos 1) u) 0 0 = u 0 := by
-    simp only [Program.embed, hp, if_true]
+    simp only [Program.embed, rebuildRow, hp, if_true]
     exact picked_pick_of_mem _ _ _ hp
   rw [hEmb] at hw
   apply (eq_div_iff hr.ne').2

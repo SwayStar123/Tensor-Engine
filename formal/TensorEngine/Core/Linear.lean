@@ -25,7 +25,7 @@ def Expr.tainted (bound : List String) : Expr → Bool
   | .input _ | .change _ | .deviation _ _ _ => true
   | .var v => v.unknown
   | .item r _ => r.unknown
-  | .attr _ | .unit | .none | .fail _ | .require _ _ | .regime _ _ _ | .emit _ _ => false
+  | .attr _ | .unit | .none | .fail _ | .require _ _ | .regime .. | .emit _ _ => false
   | .each _ b | .scale _ _ _ b | .times b _ | .maxOf b | .prune b | .term b _ _ | .need b _ | .seq _ b =>
     b.tainted bound
   | .effectiveCount s _ | .sumGains s _ => s.tainted bound
@@ -60,7 +60,7 @@ def Expr.linear (bound : List String) : Expr → Bool
   | .maxOf b | .prune b => !b.tainted bound && b.linear bound
   | .effectiveCount s _ | .sumGains s _ => !s.tainted bound && s.linear bound
   | .saturate a b => a.linear bound && b.linear bound
-  | .sum a b | .sub a b | .cat a b | .orElse a b | .require a b | .seq a b | .regime a b _ =>
+  | .sum a b | .sub a b | .cat a b | .orElse a b | .require a b | .seq a b | .regime a b _ _ =>
     a.linear bound && b.linear bound
   | .ite c a b => c.linear bound && a.linear bound && b.linear bound
   | .claim _ args _ | .actingClaim _ args _ _ _ => args.linear bound
@@ -94,35 +94,46 @@ def Cond.linear (bound : List String) : Cond → Bool
   | .and a b | .or a b => a.linear bound && b.linear bound
 end
 
+/-- A gain's claim depends on the environment in which the rule evaluates it. -/
+inductive ClaimRead
+  | named (name : String)
+  | helper (gain : Expr)
+
+/-- Only explicit claims in discarded conditions contribute to result attainment. -/
+def branchClaims (reads : List (Env × ClaimRead)) : List String :=
+  reads.filterMap fun
+    | (_, .named name) => some name
+    | (_, .helper _) => Option.none
+
 mutual
 /-- The claims `e` reads (any branch): the readings whose stated premises a replay of it rests on. -/
-def Expr.claims : Expr → List String
+def Expr.claims : Expr → List ClaimRead
   | .input _ | .change _ | .var _ | .item _ _ | .attr _ | .unit | .none | .fail _ | .ref _ => []
-  | .deviation _ _ b | .each _ b | .times b _ | .term b _ _ | .need b _ | .emit _ b | .maxOf b | .prune b
-  | .effectiveCount b _ | .sumGains b _ => b.claims
-  | .scale c _ _ b => c.name :: b.claims
-  | .sum a b | .sub a b | .cat a b | .orElse a b | .require a b | .seq a b | .saturate a b | .regime a b _
+  | .deviation _ _ b | .each _ b | .times b _ | .term b _ _ | .need b _ | .emit _ b | .maxOf b | .prune b => b.claims
+  | e@(.effectiveCount b _) | e@(.sumGains b _) => .helper e :: b.claims
+  | .scale c _ _ b => .named c.name :: b.claims
+  | .sum a b | .sub a b | .cat a b | .orElse a b | .require a b | .seq a b | .saturate a b | .regime a b _ _
   | .letE _ a b => a.claims ++ b.claims
   | .ite c a b => c.claims ++ a.claims ++ b.claims
-  | .claim c args _ | .actingClaim c args _ _ _ => c.name :: args.claims
+  | .claim c args _ | .actingClaim c args _ _ _ => .named c.name :: args.claims
   | .case _ cs => cs.claims
   | .acting parts _ _ _ => parts.claims
-  | .updateGains fi fo _ pos rank _ => fi.claims ++ fo.claims ++ pos.claims ++ rank.claims
-  | .propagationGain fi fo share _ => fi.claims ++ fo.claims ++ share.claims
+  | e@(.updateGains fi fo _ pos rank _) => .helper e :: (fi.claims ++ fo.claims ++ pos.claims ++ rank.claims)
+  | e@(.propagationGain fi fo share _) => .helper e :: (fi.claims ++ fo.claims ++ share.claims)
 
-def Args.claims : Args → List String
+def Args.claims : Args → List ClaimRead
   | .nil => []
   | .cons _ e rest => e.claims ++ rest.claims
 
-def Parts.claims : Parts → List String
+def Parts.claims : Parts → List ClaimRead
   | .nil => []
   | .cons e rest => e.claims ++ rest.claims
 
-def Cases.claims : Cases → List String
+def Cases.claims : Cases → List ClaimRead
   | .nil => []
   | .cons _ e rest => e.claims ++ rest.claims
 
-def Cond.claims : Cond → List String
+def Cond.claims : Cond → List ClaimRead
   | .flag _ | .strIn _ _ | .deviatingAlong _ | .onCopies _ _ | .fixedSums _ _ => []
   | .absent e => e.claims
   | .le a b => a.claims ++ b.claims
@@ -146,6 +157,37 @@ def saturateExact (env : Env) (a b : Expr) : Bool :=
   match (eval env.atExact a).run' {}, (eval env b).run' {} with
   | .ok xs, .ok ys => termsBelow xs ys || termsBelow ys xs
   | _, _ => false
+
+/-- For read analysis, keep both operands of every minimum reaching the result unchanged. -/
+def Expr.minimumReads : Expr → Expr
+  | .letE n a b => .letE n a b.minimumReads
+  | .cat a b => .cat a.minimumReads b.minimumReads
+  | .ite c a b => .ite c a.minimumReads b.minimumReads
+  | .saturate a b => .cat a b
+  | e => e
+
+/-- `eval` with the comparison at result-position minima left to `pick`. Both operands run,
+    in model order and with the model's effects. All other computations use `eval` unchanged. -/
+def projectMin {α : Type} (pick : Exp → Exp → α) (env : Env) : Expr → RuleM (List α)
+  | .letE n a b => do
+    let v ← eval env a
+    projectMin pick { env with bound := (n, v) :: env.bound } b
+  | .cat a b => do
+    let xs ← projectMin pick env a
+    let ys ← projectMin pick env b
+    pure (xs ++ ys)
+  | .ite c a b => do
+    if ← holds env c then projectMin pick env a else projectMin pick env b
+  | .saturate a b => do
+    let x ← oneTerm (← eval env.atExact a)
+    let y ← oneTerm (← eval env b)
+    pure [pick x y]
+  | e => do
+    let xs ← eval env e
+    pure (xs.map fun x => pick x x)
+
+/-- Fuse the two projections into one run (`Proofs/Core/Replay.lean`). -/
+def pairedTerms := projectMin Prod.mk
 
 /-! ### Decided reads
 
@@ -255,7 +297,7 @@ def Expr.refMono (n : String) (mono : Bool) : Expr → Bool
   | .acting parts _ _ _ => parts.refMono n mono
   | .deviation _ _ b | .each _ b | .term b _ _ | .maxOf b | .prune b | .scale _ _ _ b | .times b _
   | .effectiveCount b _ | .sumGains b _ => b.refMono n false
-  | .sub a b | .orElse a b | .saturate a b | .regime a b _ => a.refMono n false && b.refMono n false
+  | .sub a b | .orElse a b | .saturate a b | .regime a b _ _ => a.refMono n false && b.refMono n false
   | .case _ cs => cs.refMono n mono
   | .claim _ args _ | .actingClaim _ args _ _ _ => args.refMono n
   | .updateGains fi fo _ pos rank _ =>
@@ -307,7 +349,7 @@ def Expr.decided (env : Env) (own : Own) (mono : Bool := false) : Expr → List 
   | .saturate a b =>
     (if mono || saturateExact env a b then [] else ["saturate (a minimum over unknowns)"]) ++
       a.decided env own ++ b.decided env own
-  | .sub a b | .orElse a b | .regime a b _ => a.decided env own ++ b.decided env own
+  | .sub a b | .orElse a b | .regime a b _ _ => a.decided env own ++ b.decided env own
   | .claim _ args _ | .actingClaim _ args _ _ _ => args.decided env own
   | .updateGains fi fo how pos rank _ =>
     fi.decided env own ++ fo.decided env own ++ how.decided env own ++ pos.decided env own ++ rank.decided env own
@@ -350,14 +392,14 @@ def Expr.overstated (env : Env) (own : Own) (e : Expr) : List String :=
   ((e.decided env own false).filter (!covered.contains ·)).map label |>.eraseDups
 
 mutual
-/-- The fragment `eval_commutes` (`Proofs/Core/Replay.lean`) covers: no comparison anywhere (`maxOf`, `prune`, `effectiveCount`, `saturate`, the
-    gains and `Cond.le` are out, whatever they read). -/
+/-- The fragment `eval_commutes` (`Proofs/Core/Replay.lean`) covers: no comparison anywhere
+    (`maxOf`, `prune`, `effectiveCount`, `saturate`, gains and `Cond.le` are out, whatever they read). -/
 def Expr.substFrag : Expr → Bool
   | .maxOf _ | .prune _ | .effectiveCount _ _ | .saturate _ _ | .updateGains .. | .sumGains _ _
   | .propagationGain .. => false
   | .input _ | .change _ | .var _ | .item _ _ | .attr _ | .unit | .none | .fail _ | .ref _ => true
   | .each _ b | .scale _ _ _ b | .times b _ | .term b _ _ | .need b _ | .emit _ b | .deviation _ _ b => b.substFrag
-  | .sum a b | .sub a b | .cat a b | .orElse a b | .require a b | .seq a b | .regime a b _ | .letE _ a b =>
+  | .sum a b | .sub a b | .cat a b | .orElse a b | .require a b | .seq a b | .regime a b _ _ | .letE _ a b =>
     a.substFrag && b.substFrag
   | .ite c a b => c.substFrag && a.substFrag && b.substFrag
   | .claim _ args _ | .actingClaim _ args _ _ _ => args.substFrag
@@ -390,7 +432,7 @@ def Expr.has (p : Expr → Bool) (e : Expr) : Bool :=
   p e || match e with
   | .each _ b | .scale _ _ _ b | .times b _ | .maxOf b | .prune b | .term b _ _ | .need b _ | .emit _ b
   | .deviation _ _ b | .effectiveCount b _ | .sumGains b _ => b.has p
-  | .sum a b | .sub a b | .cat a b | .saturate a b | .orElse a b | .letE _ a b | .require a b | .regime a b _
+  | .sum a b | .sub a b | .cat a b | .saturate a b | .orElse a b | .letE _ a b | .require a b | .regime a b _ _
   | .seq a b => a.has p || b.has p
   | .ite c a b => c.has p || a.has p || b.has p
   | .claim _ args _ | .actingClaim _ args _ _ _ => args.has p
@@ -420,28 +462,28 @@ def Cond.has (p : Expr → Bool) : Cond → Bool
   | _ => false
 end
 
-/-- `a ≤ b` componentwise (`prune`'s comparison). -/
-def Exp.below (a b : Exp) : Bool := Exp.one.le (b.sub a)
+/-- Nodes that can route terms to a different channel. -/
+def Expr.routes : Expr → Bool
+  | .emit .. | .acting .. | .actingClaim .. => true
+  | _ => false
 
-/-- `b - a` reads no unknown: on every ray `b - a` is that exponent, whatever the unknowns' values. -/
-def Exp.knownGap (a b : Exp) : Bool := (b.sub a).all fun (k, q) => q == 0 || !k.startsWith "$"
+def Expr.effect : Expr → Bool
+  | .require .. | .regime .. => true
+  | e => e.routes
 
-/-- The indices `prune` keeps of `ts` where no unknown decides a comparison: each pair's difference reads no unknown,
-    or neither is below the other (none: an unknown decides one). There `prune` keeps what `rules._prune` keeps: a
-    dropped term is below another by a difference reading no unknown (`pruneKept_drops`). -/
-def pruneKept (ts : List Exp) : Option (List Nat) :=
-  let idx := ts.zipIdx
-  if idx.all fun (t, i) => idx.all fun (u, j) => i == j || t.knownGap u || (!t.below u && !u.below t) then
-    some (idx.filterMap fun (t, i) =>
-      if idx.any fun (u, j) => j != i && t.below u && (decide (j < i) || !u.below t) then none else some i)
-  else none
+/-- The indices `prune` keeps of `ts`, by the same `pruneBelow` (`pruneKept_terms`). -/
+def pruneKept (ts : List Exp) : List Nat :=
+  let idx := (List.range ts.length).zip ts
+  idx.filterMap fun (i, t) =>
+    if idx.any (fun (j, u) => j != i && pruneBelow t u && (decide (j < i) || !pruneBelow u t)) then none else some i
 
 /-- A specialization's state: the decided items the branch choices read, and the claims they read (a condition's, an
-    `orElse`'s empty first operand's). -/
-abbrev SpecM := StateT (List String × List String) RuleM
+    `orElse`'s empty first operand's). Only the comparison guards throw in `ExceptT`; model errors stay in `RuleM`. -/
+abbrev SpecM := StateT (List String × List (Env × ClaimRead)) (ExceptT String RuleM)
 
 def noteDecided (items : List String) : SpecM Unit := modify fun (d, k) => (d ++ items, k)
-def noteClaims (claims : List String) : SpecM Unit := modify fun (d, k) => (d, k ++ claims)
+def noteClaims (env : Env) (claims : List ClaimRead) : SpecM Unit :=
+  modify fun (d, k) => (d, k ++ claims.map (env, ·))
 
 /-- The reading a floored divisor's branch premise is keyed by (`assumptions.floor_branch`'s consequence). -/
 def floorReading (bound : Bool) : String := s!"floor_bound={if bound then 1 else 0}"
@@ -472,9 +514,10 @@ partial def Expr.specialize (env : Env) (own : Own) (tainted : List String) : Ex
     -- at its limit the branch is no read; above it the read stays, for `Expr.decided` to cover or name
     if floorExact env a b then pure chosen else pure (.ite (.flag .floorBound) chosen chosen)
   | .ite c a b => do
+    if c.has Expr.effect then liftM (throw "an effect in a branch condition" : RuleM Unit)
     if !c.linear tainted then throw "a branch condition compares an unknown"
     noteDecided (c.decided env own)
-    noteClaims c.claims
+    noteClaims env c.claims
     if ← holds env c then a.specialize env own tainted else b.specialize env own tainted
   | .case s cs => do
     noteDecided (s.decided env own)
@@ -483,7 +526,8 @@ partial def Expr.specialize (env : Env) (own : Own) (tainted : List String) : Ex
     if !a.linear tainted then throw "an orElse's first operand compares an unknown"
     noteDecided (a.decided env own)
     if (← eval env a).isEmpty then
-      noteClaims a.claims
+      if a.has Expr.effect then liftM (throw "an effect in an empty orElse arm" : RuleM Unit)
+      noteClaims env a.claims
       b.specialize env own tainted
     else a.specialize env own tainted
   | .letE n v b => do
@@ -496,18 +540,17 @@ partial def Expr.specialize (env : Env) (own : Own) (tainted : List String) : Ex
   | .saturate a b => return .saturate (← a.specialize env.atExact own tainted) (← b.specialize env own tainted)
   | .require a b => return .require (← a.specialize env own tainted) (← b.specialize env own tainted)
   | .seq a b => return .seq (← a.specialize env own tainted) (← b.specialize env own tainted)
-  | .regime a b s => return .regime (← a.specialize env own tainted) (← b.specialize env own tainted) s
+  | .regime a b s w => return .regime (← a.specialize env own tainted) (← b.specialize env own tainted) s w
   | .scale c n t b => return .scale c n t (← b.specialize env own tainted)
   | .times b r => return .times (← b.specialize env own tainted) r
   | .maxOf b => return .maxOf (← b.specialize env own tainted)
   | .prune b => do
+    -- Selecting only kept terms can erase a run that emitted all its results to another channel.
+    if b.has Expr.effect then liftM (throw "a prune over effects" : RuleM Unit)
     let b ← b.specialize env own tainted
     if !b.tainted tainted then return .prune b
-    -- over unknowns: the terms `prune` keeps, selected (`pruneKept`), each evaluating `b` once more
-    if b.has fun | .emit .. | .require .. | .regime .. => true | _ => false then throw "a prune over effects"
     let ts ← eval env b
-    let some kept := pruneKept ts | throw "a prune compares an unknown"
-    return kept.foldr (fun i e => .cat (.term b i (some ts.length)) e) .none
+    return (pruneKept ts).foldr (fun i e => .cat (.term b i (some ts.length)) e) .none
   | .term b i n => return .term (← b.specialize env own tainted) i n
   | .need b w => return .need (← b.specialize env own tainted) w
   | .emit ch b => return .emit ch (← b.specialize env own tainted)

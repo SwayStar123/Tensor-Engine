@@ -1,6 +1,5 @@
 import TensorEngine.Proofs.BorelFeedback.ExactReduction
 import TensorEngine.Proofs.BorelFeedback.FirstColumn
-import TensorEngine.Proofs.BorelFeedback.ScalarInstructions
 
 open Filter MeasureTheory ProbabilityTheory
 open scoped Topology ENNReal Classical
@@ -40,7 +39,7 @@ private lemma c1_eval_mean {n : ℕ} (G : Fin n → Row 1) (j : Fin 1) :
     c1.evalScalars G j = avg fun i => G i 0 := by
   have hj : j = 0 := Subsingleton.elim _ _
   subst j
-  simp [Program.evalScalars, Fin.foldl_succ, c1, GenX.restrRow]
+  simp [Program.evalScalars, Program.sampleFold, Fin.foldl_succ, c1, GenX.restrRow]
 
 private lemma c1_mean_ne_zero {n : ℕ} (hn : 0 < n) :
     ∀ᵐ W ∂matsLaw 1 n, c1.evalScalars (c1.run n 1 W) 0 ≠ 0 :=

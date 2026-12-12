@@ -79,7 +79,7 @@ inductive Expr
   | ref (name : String)
   | require (e bound : Expr)                      -- `require_le(t, bound)` for every term t of e (bound: one term)
   | fail (what : String)
-  | regime (operand gain : Expr) (saturates : Bool)
+  | regime (operand gain : Expr) (saturates : Bool) (what : String)
   | emit (channel : String) (e : Expr)
   | deviation (input : Nat) (axis : String) (otherwise : Expr)   -- the context's copy deviation, else `otherwise`
   -- `rulelang.Acting` over a `Cat`'s parts or a present claim's terms: the components listed in `init` / `grown` are
@@ -394,7 +394,7 @@ def eval (env : Env) : Expr → RuleM (List Exp)
     if !ts.isEmpty then requireAll (← oneTerm (← eval env bound)) ts
     return []
   | .fail what => throw what
-  | .regime operand gain saturates => do
+  | .regime operand gain saturates _ => do
     let x ← oneTerm (← eval env operand)
     let g ← oneTerm (← eval env gain)
     if saturates then requireLe (x.add g) Exp.one

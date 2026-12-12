@@ -189,7 +189,7 @@ theorem gaussianLoss_uniform_limit (rateU rateW : ℕ → ℝ → ℝ) {B : ℝ}
   nlinarith [abs_nonneg (gaussianMoment n Ws - limitMoment)]
 
 lemma measurable_gaussianMoment (n : ℕ) : Measurable (gaussianMoment n) := by
-  have hm := measurable_gvarsTM mlpMat mlpTr (fun _ => 1) (n := n)
+  have hm := measurable_gvarsX mlpMat mlpTr (n := n)
     (meas_xM (fun _ => 1)
       (jointPL_mlpPhi 1 0 1 lip_tanh lip_dtanh (squared_loss_hyps 1 one_ne_zero).2.1)
       (jointPL_mlpPsi 1 0 1 lip_tanh lip_dtanh (squared_loss_hyps 1 one_ne_zero).2.1)) 7

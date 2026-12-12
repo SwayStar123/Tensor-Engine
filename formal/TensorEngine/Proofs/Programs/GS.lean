@@ -73,6 +73,15 @@ lemma eq_zero_of_ip_self (a : Fin n → ℝ) (h : ip a a = 0) : a = 0 := by
   have := (sum_eq_zero_iff_of_nonneg fun j _ => mul_self_nonneg (a j)).1 hs i (mem_univ i)
   simpa using mul_self_eq_zero.1 this
 
+lemma inv_sqrt_mul_self (n : ℕ) : (Real.sqrt n)⁻¹ * (Real.sqrt n)⁻¹ = (n : ℝ)⁻¹ := by
+  rw [← mul_inv, Real.mul_self_sqrt (Nat.cast_nonneg n)]
+
+lemma sum_smul_mul_smul (a b : Fin n → ℝ) :
+    ∑ l, ((Real.sqrt n)⁻¹ • a) l * ((Real.sqrt n)⁻¹ • b) l = ip a b := by
+  simp only [Pi.smul_apply, smul_eq_mul, ip]
+  rw [div_eq_inv_mul, ← inv_sqrt_mul_self, mul_sum]
+  exact sum_congr rfl fun l _ => by ring
+
 end ip
 
 section GS
@@ -269,6 +278,22 @@ theorem gs_congr {x' : ℕ → Fin n → ℝ} :
     rw [hres]
   refine ⟨?_, hres, hnrm, hcoef⟩
   rw [gsDir_eq, gsDir_eq, hres, hnrm]
+
+lemma gsRes_fresh (x : ℕ → Fin n → ℝ) {s : ℕ} (hfresh : ∀ t < s, mat t ≠ mat s) : gsRes mat x s = x s := by
+  unfold gsRes
+  rw [Finset.sum_eq_zero fun t ht => by rw [gsCoef_of_ne mat x (hfresh t (mem_range.1 ht)), zero_smul], sub_zero]
+
+lemma gsDir_fresh (x : ℕ → Fin n → ℝ) {s : ℕ} (hfresh : ∀ t < s, mat t ≠ mat s) :
+    gsDir mat x s = (Real.sqrt (ip (x s) (x s)))⁻¹ • x s := by
+  rw [gsDir_eq, gsNrm, gsRes_fresh mat x hfresh]
+
+variable {mat} in
+lemma sum_sq_qd_of_ne (x : ℕ → Fin n → ℝ) {k : ℕ} (h0 : gsNrm mat x k ≠ 0) :
+    ∑ j, ((Real.sqrt n)⁻¹ • gsDir mat x k) j ^ 2 = 1 := by
+  have h1 := sum_smul_mul_smul (gsDir mat x k) (gsDir mat x k)
+  rw [ip_dir_self, ite_eq_right h0] at h1
+  rw [← h1]
+  exact sum_congr rfl fun j _ => sq _
 
 end GS
 

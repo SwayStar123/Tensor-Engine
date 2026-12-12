@@ -14,22 +14,26 @@ structure Node where
   out : String
   param : Option String
   loss : Bool
-  pass : List Bool
-  attains : Bool
+  pass : List (Option (List String))
+  attains : Option (List String)
 
-/-- The inputs an attained gradient at `n`'s output reaches. -/
-def Node.passed (n : Node) : List String :=
-  (n.ins.zip n.pass).filterMap fun (t, b) => if b then some t else none
+/-- The path to an input extends the selected path to this output. -/
+def Node.passed (n : Node) (via : List String) : List (String × List String) :=
+  (n.ins.zip n.pass).filterMap fun (t, edge) => edge.map fun ps => (t, via ++ ps)
 
-/-- The tensors whose gradient is attained: the loss inputs, then, over the ops in reverse, each attained output's
-    passed inputs. -/
-def attained (ns : List Node) : List String :=
-  ns.reverse.foldl (fun ts n => if ts.contains n.out then ts ++ n.passed else ts)
-    (ns.filterMap fun n => if n.loss then some n.out else none)
+/-- Keep one complete witness at each read, preferring the first attained path. -/
+def attained (ns : List Node) : List (String × List String) :=
+  ns.reverse.foldl (fun ts n => match ts.lookup n.out with
+    | some via => ts ++ n.passed via
+    | none => ts) (ns.filterMap fun n => if n.loss then some (n.out, []) else none)
 
-/-- Parameter `p`'s update is attained: some use of it attains it from an attained output gradient. -/
-def updateAttained (ns : List Node) (p : String) : Bool :=
+/-- Witness premises from a loss to one use of `p`, including that use's own reading. -/
+def updateAttained (ns : List Node) (p : String) : Option (List String) :=
   let ts := attained ns
-  ns.any fun n => n.param == some p && n.attains && ts.contains n.out
+  ns.findSome? fun n => do
+    guard (n.param == some p)
+    let use ← n.attains
+    let via ← ts.lookup n.out
+    pure (via ++ use)
 
 end TensorEngine.Core.Gradient

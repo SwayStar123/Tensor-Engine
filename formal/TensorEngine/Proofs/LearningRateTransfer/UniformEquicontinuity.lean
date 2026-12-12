@@ -1,6 +1,7 @@
 /- Global stochastic equicontinuity upgrades pointwise limits on compact parameter sets. -/
 import TensorEngine.Proofs.LearningRateTransfer.Equicontinuity
 import TensorEngine.Proofs.LearningRateTransfer.EquicontinuityProductBound
+import TensorEngine.Proofs.Programs.Gauss
 
 open MeasureTheory Set Filter Topology
 

@@ -1,4 +1,5 @@
 /- Layer averages at random parameters, with a possible random function close to its limit in weighted sup norm. -/
+import TensorEngine.Proofs.Programs.PLRows
 import TensorEngine.Soundness.LawK
 import TensorEngine.Soundness.RatesRows
 

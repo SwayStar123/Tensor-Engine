@@ -220,16 +220,21 @@ lemma siteAt_frz (hΛ₀ : |η₀| ≤ Λ) {r : ℕ} (hr : r ≤ T) {p : PExpr 1
   rw [rdLr_putLr hΛ₀]
   exact reR_putLr' _ _ hr e'
 
-/-- **The kernel sites of the steps up to T are fine in the frozen class.** -/
+/-- **The kernel sites of the steps before T are fine in the frozen class.** -/
 lemma prevSites_frz (hwf : net.WF) (hΛ₀ : |η₀| ≤ Λ) (hno : (net.scaleLr η₀).NoAtom T (net.Of0 T η₀)) :
-    net.PrevSites (net.FrzK T η₀) (net.rdLr T Λ) (T + 1) :=
-  PrevSites.of_lift hwf (S := (net.scaleLr η₀).SiteNA T (net.Of0 T η₀)) (fun r hr => hno r (by omega))
-    fun r hr _ _ h => siteAt_frz hΛ₀ (by omega) h
+    net.PrevSites (net.FrzK T η₀) (net.rdLr T Λ) T :=
+  PrevSites.of_lift hwf (S := (net.scaleLr η₀).SiteNA T (net.Of0 T η₀)) (fun r hr => hno.1 r hr.le) hno.2
+    fun r hr _ _ h => siteAt_frz hΛ₀ hr.le h
+
+/-- The kernel sites of the row instructions at step t ≤ T are fine in the frozen class. -/
+lemma rowSites_frz (hwf : net.WF) (hΛ₀ : |η₀| ≤ Λ) (hno : (net.scaleLr η₀).NoAtom T (net.Of0 T η₀)) {t : ℕ}
+    (ht : t ≤ T) : net.RowSites (net.FrzK T η₀) (net.rdLr T Λ) t fun _ => True :=
+  RowSites.of_lift hwf (S := (net.scaleLr η₀).SiteNA T (net.Of0 T η₀) t) (hno.1 t ht) fun _ _ _ _ _ h => siteAt_frz hΛ₀ ht h
 
 /-- The kernel sites of the expressions of an instruction at step t ≤ T. -/
 lemma ins_sites_frz (hΛ₀ : |η₀| ≤ Λ) (hno : (net.scaleLr η₀).NoAtom T (net.Of0 T η₀)) {t : ℕ} (ht : t ≤ T) (a : Tag) :
     (net.ins a).Sites (net.SiteAt (net.FrzK T η₀) (net.rdLr T Λ) t) :=
-  Ins.Sites.mono (fun _ _ h => siteAt_frz hΛ₀ ht h) _ ((hno t ht).1 a)
+  Ins.Sites.mono (fun _ _ h => siteAt_frz hΛ₀ ht h) _ (hno.1 t ht a)
 
 /-- The kernel sites of a regular expression (kernels without steps), at any step. -/
 lemma reg_sites_frz {t : ℕ} {e : RE Tag Vec} (he : e.Reg net.Bdd) :
@@ -245,7 +250,7 @@ lemma frz_reR (hwf : net.WF) (hreg : net.RegPW) (hno : (net.scaleLr η₀).NoAto
     (hse : e.Sites (net.SiteAt (net.FrzK T η₀) (net.rdLr T Λ) t)) :
     net.FrzC T η₀ fun u z => (net.scaleLr (net.rdLr T Λ z)).reR u z t e :=
   reR_all (pwClass _ _ _) (frz_ev hwf hreg hno) (rdLr_c hwf hreg hno) hreg
-    ((prevSites_frz hwf hΛ₀ hno).mono (by omega)) he hse
+    ((prevSites_frz hwf hΛ₀ hno).mono ht) (rowSites_frz hwf hΛ₀ hno ht) he hse
 
 end Frz
 
@@ -308,7 +313,7 @@ lemma SC_sreR_of {B : ℕ} (h : net.SGood T η η₀ B) (hB : B ≤ net.K T) {t 
     (hse : e.Sites (net.SiteAt (net.FrzK T η₀) (net.rdLr T Λ) t)) :
     net.SC T η η₀ fun u z => (net.scaleLr (net.rdLr T Λ z)).reR u z t e :=
   close_sreR (frzCls hwf hreg hno) hreg (rdLr_c hwf hreg hno) hwf (abs_rdLr ((abs_nonneg _).trans hΛ₀)) t
-    ((prevSites_frz hwf hΛ₀ hno).mono (Nat.succ_le_succ htT))
+    ((prevSites_frz hwf hΛ₀ hno).mono htT) (rowSites_frz hwf hΛ₀ hno htT)
     (fun b hb => SC_sfbR hreg hwf hno hη hΛ hΛ₀ h (hfb b hb)) (fun b hb => h.scl_momR hwf hB (hfb b hb)) hw he hr hse
 
 /-- The vector parameters at step t ≤ T are close, given the slots of the steps below t and the inits. -/
@@ -322,7 +327,7 @@ lemma SC_svparR {B : ℕ} (h : net.SGood T η η₀ B) (hB : B ≤ net.K T) {t :
     fun r hr v' => ih r hr (hr.le.trans htT) (fun b r' hr' => ht b r' (hr'.trans hr)) v'
   have hs := fun r (hr : r < t) => prevSites_frz hwf hΛ₀ hno r (by omega)
   exact close_svparR (frzCls hwf hreg hno) hreg (rdLr_c hwf hreg hno) (lrScl hη hΛ hΛ₀) v t
-    ((prevSites_frz hwf hΛ₀ hno).mono (Nat.le_succ_of_le htT)) (SC_initR h (hv v))
+    ((prevSites_frz hwf hΛ₀ hno).mono htT) (SC_initR h (hv v))
     fun r hr p => ⟨SC_sreR_of hreg hwf hno hη hΛ hΛ₀ h hB (hr.le.trans htT) (fun b _ => ht b r hr) (hw r hr)
       (hreg.vgrad v p).1 (RE.reads_of_all hρ _) ((hs r hr).2.2 v p).1,
       SC_sreR_of hreg hwf hno hη hΛ hΛ₀ h hB (hr.le.trans htT) (fun b _ => ht b r hr) (hw r hr)
@@ -454,7 +459,7 @@ lemma ev_use_s {a : Tag} {t : ℕ} {k : Mat} {e : RE Tag Vec} {tr : Bool}
   refine (rowsLLN_frz hwf hreg hno).outer_close
     (R := fun (d : Fin (t * net.oP k + t * net.oP k + 1)) u z => (net.scaleLr (net.rdLr T Λ z)).oRow k tr e t u z d)
     (fun d => soRow_c (pwClass _ _ _) (frz_ev hwf hreg hno) (rdLr_c hwf hreg hno) hreg k tr t
-      ((prevSites_frz hwf hΛ₀ hno).mono (Nat.le_succ_of_le ht)) (frz_reR hwf hreg hno hΛ₀ ht he.1 he.2.2) d)
+      ((prevSites_frz hwf hΛ₀ hno).mono ht) (frz_reR hwf hreg hno hΛ₀ ht he.1 he.2.2) d)
     (fun d => SC_soRow hreg hwf hno hη hΛ hΛ₀ h le_rfl hB.le ht k tr he.1 he.2.1 he.2.2 d)
     (net.oQ_regular hreg k t).1 (net.oQ_regular hreg k t).2 (fun n Ws i => ?_) (fun n Ws i => ?_)
   · simp only [hr _ (hΛ n), putLr_lt hB]
@@ -596,8 +601,9 @@ theorem mE_seq {j : ℕ} (hj : j < net.K T) :
   ToConst.of_toZero (toConst_const _) ((sgood_all hreg hwf hno hη hΛ hΛ₀).mom j hj)
 
 /-- **Every degree-1 pseudo-Lipschitz average of the row expressions at steps ≤ T along η converges** to its
-    expectation over the limit rows at η₀ (the expressions regular: kernels without steps). -/
-theorem avg_seq {D : ℕ} (sel : Fin D → RE Tag Vec × ℕ) (hsel : ∀ d, (sel d).1.Reg net.Bdd ∧ (sel d).2 ≤ T)
+    expectation over the limit rows at η₀ (the expressions regular, their kernel sites without atoms). -/
+theorem avg_seq {D : ℕ} (sel : Fin D → RE Tag Vec × ℕ) (hsel : ∀ d, (sel d).1.RegPW net.Bdd ∧ (sel d).2 ≤ T)
+    (hsite : ∀ d, (sel d).1.Sites ((net.scaleLr η₀).SiteNA T (net.Of0 T η₀) (sel d).2))
     {f : (Fin D → ℝ) → ℝ} {L : ℝ} (hf : PseudoLipschitz f L 1) :
     ToConst (M := net.nMat T)
       (fun n Ws => (∑ i, f fun d => (net.scaleLr (η n)).reR ((net.scaleLr (η n)).aA T Ws i)
@@ -606,14 +612,16 @@ theorem avg_seq {D : ℕ} (sel : Fin D → RE Tag Vec × ℕ) (hsel : ∀ d, (se
         ((net.scaleLr η₀).zStar T ((net.scaleLr η₀).Ostar T) ξ) (sel d).2 (sel d).1) ∂(stdPi ((net.scaleLr η₀).K
             T))) := by
   have hG := sgood_all hreg hwf hno hη hΛ hΛ₀
+  have hsite' : ∀ d, (sel d).1.Sites (net.SiteAt (net.FrzK T η₀) (net.rdLr T Λ) (sel d).2) := fun d =>
+    RE.Sites.mono (fun _ _ h => siteAt_frz hΛ₀ (hsel d).2 h) _ (hsite d)
   have hbr : ∀ c, |c| ≤ Λ → ∀ u z (d : Fin D), (net.scaleLr (net.rdLr T Λ (net.putLr T c z))).reR u
       (net.putLr T c z) (sel d).2 (sel d).1 = (net.scaleLr c).reR u z (sel d).2 (sel d).1 := fun c hc u z d => by
     rw [rdLr_putLr hc, reR_putLr' u z (hsel d).2]
   have h := (rowsLLN_frz hwf hreg hno).avg_transfer
     (q := fun d u z => (net.scaleLr (net.rdLr T Λ z)).reR u z (sel d).2 (sel d).1)
-    (fun d => frz_reR hwf hreg hno hΛ₀ (hsel d).2 (hsel d).1.pw (reg_sites_frz (hsel d).1))
+    (fun d => frz_reR hwf hreg hno hΛ₀ (hsel d).2 (hsel d).1 (hsite' d))
     (fun d => SC_sreR_all hreg hwf hno hη hΛ hΛ₀ hG le_rfl (hsel d).2 (fun b => slot_lt_K ((hsel d).2) b)
-      (fun v => vslot_lt_K T v) (hsel d).1.pw (reg_sites_frz (hsel d).1)) hf
+      (fun v => vslot_lt_K T v) (hsel d).1 (hsite' d)) hf
   simpa only [hbr _ (hΛ _), hbr _ hΛ₀] using h
 
 /-- **The mean square of the own-update direction at learning rates η n converges** to its limit at η₀: matrix k at
@@ -683,9 +691,9 @@ theorem vdir_seq {t : ℕ} (ht : t + 1 ≤ T) {D : ℕ} (vs : Fin D → Vec) {rs
   have h := (rowsLLN_frz hwf hreg hno).avg_transfer
     (q := fun _ u z => net.vdirQ vs rs t (net.rdLr T Λ z) u z)
     (fun _ => svdirQ_c (pwClass _ _ _) (frz_ev hwf hreg hno) (rdLr_c hwf hreg hno) hreg vs (fun d => (hrs d).pw) t
-      (hS.mono (by omega)) fun d => reg_sites_frz (hrs d))
+      (hS.mono (by omega)) (rowSites_frz hwf hΛ₀ hno (by omega)) fun d => reg_sites_frz (hrs d))
     (fun _ => close_svdirQ (frzCls hwf hreg hno) hreg (rdLr_c hwf hreg hno) vs (fun d => (hrs d).pw) t
-      (hS.mono (by omega)) (fun d => reg_sites_frz (hrs d))
+      (hS.mono (by omega)) (rowSites_frz hwf hΛ₀ hno (by omega)) (fun d => reg_sites_frz (hrs d))
       (fun r hr d p => ⟨hre r (by omega) (hreg.vgrad _ p).1 ((hS r (by omega)).2.2 _ p).1,
         hre r (by omega) (hreg.vgrad _ p).2 ((hS r (by omega)).2.2 _ p).2⟩)
       fun d => hre (t + 1) le_rfl (hrs d).pw (reg_sites_frz (hrs d))) hf

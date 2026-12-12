@@ -97,9 +97,13 @@ lemma Ins.Sites.mono_reads {S S' : PExpr 1 → RE Tag Vec → Prop} {P : Tag →
 def Outer.Sites (S : PExpr 1 → RE Tag Vec → Prop) (g : Outer Tag Vec) : Prop :=
   ∀ p, (g.l p).Sites S ∧ (g.r p).Sites S
 
-/-- Every kernel site of the instructions and gradients of the net satisfies `S`. -/
-def Net.Sites [Fintype Tag] (net : Net Tag Mat Vec) (S : PExpr 1 → RE Tag Vec → Prop) : Prop :=
-  (∀ a, (net.ins a).Sites S) ∧ (∀ k, (net.mgrad k).Sites S) ∧ ∀ v, (net.vgrad v).Sites S
+/-- Every kernel site of the instructions of the net satisfies `S`. -/
+def Net.InsSites [Fintype Tag] (net : Net Tag Mat Vec) (S : PExpr 1 → RE Tag Vec → Prop) : Prop :=
+  ∀ a, (net.ins a).Sites S
+
+/-- Every kernel site of the gradients of the net satisfies `S`. -/
+def Net.GradSites [Fintype Tag] (net : Net Tag Mat Vec) (S : PExpr 1 → RE Tag Vec → Prop) : Prop :=
+  (∀ k, (net.mgrad k).Sites S) ∧ ∀ v, (net.vgrad v).Sites S
 
 namespace Ins
 
@@ -110,11 +114,10 @@ lemma RegWith.sites {S : PExpr 1 → RE Tag Vec → Prop} {ker : PExpr 1 → Pro
 
 end Ins
 
-lemma Net.RegWith.sites [Fintype Tag] {net : Net Tag Mat Vec} {S : PExpr 1 → RE Tag Vec → Prop}
-    {ker : PExpr 1 → Prop} (hS : ∀ p e, p.LipWF → ker p → S p e) (hreg : net.RegWith ker) : net.Sites S :=
-  ⟨fun a => Ins.RegWith.sites hS _ (hreg.ins a), fun k p => ⟨RE.RegWith.sites hS _ (hreg.mgrad k p).1,
-    RE.RegWith.sites hS _ (hreg.mgrad k p).2⟩, fun v p => ⟨RE.RegWith.sites hS _ (hreg.vgrad v p).1,
-    RE.RegWith.sites hS _ (hreg.vgrad v p).2⟩⟩
+lemma Net.RegWith.gradSites [Fintype Tag] {net : Net Tag Mat Vec} {S : PExpr 1 → RE Tag Vec → Prop}
+    {ker : PExpr 1 → Prop} (hS : ∀ p e, p.LipWF → ker p → S p e) (hreg : net.RegWith ker) : net.GradSites S :=
+  ⟨fun k p => ⟨RE.RegWith.sites hS _ (hreg.mgrad k p).1, RE.RegWith.sites hS _ (hreg.mgrad k p).2⟩,
+    fun v p => ⟨RE.RegWith.sites hS _ (hreg.vgrad v p).1, RE.RegWith.sites hS _ (hreg.vgrad v p).2⟩⟩
 
 /-! ### The row class -/
 

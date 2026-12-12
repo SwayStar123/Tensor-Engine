@@ -641,7 +641,7 @@ def _router_build(width: int, experts: int, projected: bool = False):
 
 
 FEATURE_SOFTMAX = {
-    "tensor_engine.primitives.delta_rule:DeltaRule.run": Plant(lambda: _run_scan(torch.float16, 128),
+    "tensor_engine.primitives.delta_rule:_scan": Plant(lambda: _run_scan(torch.float16, 128),
                                                                lambda: _run_scan(torch.float32, 128),
                                                                raises=DerivationError),
     "tensor_engine.primitives.feature_softmax:FeatureSoftmax.feature_softmax": _against(
@@ -857,14 +857,14 @@ SMALL = {
 
 
 # ---- the solver certificates ------------------------------------------------------------------------------------
-def _captured(change=lambda d: d, returned=lambda d: d):
+def _captured(change=lambda d: d, returned=lambda d: d, returned_only=False):
     """`capture` of the MLP's SGD derivation, its logged solve's derivation changed by ``change``; ``run`` returns
     ``returned`` of it."""
     def run():
         made = solve._solve_log.get().of(derive_for(mlp(), SGD))
         made.derivation = change(made.derivation)
         return returned(made.derivation)
-    return SC.capture(run)
+    return SC.capture(run, returned_only=returned_only)
 
 
 ABSENT = solve.Desideratum("stability", (Affine.var(Var("mu", "absent")),), "a variable no solve has")
@@ -1024,7 +1024,8 @@ SOLVER_CERTIFICATES = {
         (lambda: _captured(returned=lambda d: dataclasses.replace(d, pruning=copy.copy(d.pruning))), ValueError),
         (lambda: _captured(lambda d: dataclasses.replace(
             d, pruning=dataclasses.replace(d.pruning, after=d.pruning.after + (ABSENT,)))), ValueError),
-        (lambda: _captured(_absent), ValueError)),
+        (lambda: _captured(_absent), ValueError),
+        (lambda: _captured(returned=lambda d: dataclasses.replace(d, params={}), returned_only=True), ValueError)),
     "tensor_engine.claims.solver_certificates:pruning_witnesses": _against(
         lambda: SC.pruning_witnesses(FIRST_CALL()),
         (lambda: SC.pruning_witnesses(dataclasses.replace(FIRST_CALL(), pruning=None)), ValueError),

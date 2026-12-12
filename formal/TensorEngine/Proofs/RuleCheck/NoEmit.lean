@@ -161,7 +161,7 @@ mutual
 /-- The expression has no `emit` and no `acting` (its evaluation emits nothing, `ke_eval`). -/
 def Expr.emitFree : Expr → Bool
   | .emit _ _ | .acting _ _ _ _ | .actingClaim _ _ _ _ _ => false
-  | .sum a b | .sub a b | .cat a b | .saturate a b | .orElse a b | .seq a b | .letE _ a b | .regime a b _ =>
+  | .sum a b | .sub a b | .cat a b | .saturate a b | .orElse a b | .seq a b | .letE _ a b | .regime a b _ _ =>
     a.emitFree && b.emitFree
   | .require e bound => e.emitFree && bound.emitFree
   | .scale _ _ _ e | .times e _ | .deviation _ _ e | .maxOf e | .prune e | .effectiveCount e _ | .each _ e | .term e _ _
@@ -345,7 +345,7 @@ theorem ke_eval (env : Env) : ∀ e : Expr, e.emitFree = true → KE (eval env e
     have := ke_eval env bound h.2
     simp only [eval]; ke_tac
   | .fail what, _ => by simp only [eval]; ke_tac
-  | .regime operand gain saturates, h => by
+  | .regime operand gain saturates _, h => by
     simp only [Expr.emitFree, Bool.and_eq_true] at h
     have := ke_eval env operand h.1
     have := ke_eval env gain h.2

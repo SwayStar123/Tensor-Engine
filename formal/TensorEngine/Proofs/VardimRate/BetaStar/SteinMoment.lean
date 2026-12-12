@@ -1,5 +1,5 @@
 import TensorEngine.Proofs.VardimPL.PLCovariance
-import TensorEngine.Proofs.Programs.Master
+import TensorEngine.Proofs.Programs.PLRows
 
 open MeasureTheory ProbabilityTheory Finset
 open scoped Matrix InnerProductSpace
