@@ -1,7 +1,7 @@
 /- The five new resampling slots under Gaussian average and pivot control. -/
 import TensorEngine.Proofs.Programs.General.X.MRowAlg
 import TensorEngine.Proofs.Programs.Rate.Param
-import TensorEngine.Proofs.Programs.Resampling.StageLaws
+import TensorEngine.Proofs.Programs.Resampling.RowRegularity
 
 open MeasureTheory
 open scoped ENNReal

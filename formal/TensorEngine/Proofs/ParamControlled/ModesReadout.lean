@@ -1,4 +1,5 @@
 import TensorEngine.Proofs.ParamControlled.DrivenSplit
+import TensorEngine.Proofs.ParamControlled.ModesDefs
 import TensorEngine.Proofs.Programs.Resampling.OffRank
 import TensorEngine.Proofs.Programs.Resampling.Readouts
 import TensorEngine.Proofs.ProgramsAS.Coupling

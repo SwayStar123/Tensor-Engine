@@ -3,6 +3,7 @@ import TensorEngine.Proofs.Programs.Resampling.Coordinates
 import TensorEngine.Proofs.Programs.Resampling.Localization
 import TensorEngine.Proofs.Programs.Resampling.PrefixLaw
 import TensorEngine.Proofs.Programs.Resampling.StageKernel
+import TensorEngine.Proofs.Programs.Resampling.StageLaws
 import TensorEngine.Proofs.Programs.Resampling.UniformOff
 
 open Filter MeasureTheory ProbabilityTheory Topology
