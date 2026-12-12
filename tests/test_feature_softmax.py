@@ -27,7 +27,6 @@ from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.objectives import CROSS_ENTROPY, MSE
 from tensor_engine.rules_data import export_rules, load_rules
 from tensor_engine.sde import Undetermined
-from tensor_engine.solve import _growth_limits, check_ray_domain
 from tensor_engine.validate import (SMALL_SIZES, Deviation, _checks, compare, conformance, expect, fired, gate,
                                     measure, off, seed_mean)
 from tensor_engine.assumptions import GradientScale
@@ -523,39 +522,6 @@ def test_a_growing_sum_is_refused_where_it_computes_the_logits(build, refused, d
         build(*refused)
     assert str(error.value) == "feature_softmax p: " + JOINT.format(*sum_of)
     build(*derived)
-
-
-def fixed_router(axis: str) -> Graph:
-    """A router reading a fixed-size input (no axis grows its sums), its softmax over members growing along ``axis``."""
-    g = Graph()
-    x = g.norm(g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d"), "W_e"), "ln")
-    members = g.dim("members", **{axis: 1})
-    g.loss(g.linear(g.feature_softmax(g.linear(x, members, "W_logits"), members, "p"), g.dim("out"), "W_out"))
-    return g
-
-
-def stacked_routers() -> Graph:
-    return moe_block("softmax", shared_act="softplus", normalize=False, layers=2, fixed_top=True)
-
-
-@pytest.mark.parametrize(("build", "output", "rates"), [
-    (stacked_routers, "scores", {"width": F(1), "experts": F(1)}),
-    (lambda: coupled_logits(False), "p", {"width": F(1), "heads": F(1)}),
-    (lambda: fixed_router("experts"), None, {"width": F(1), "experts": F(1)}),
-    (lambda: joint_router(-1), None, {"width": F(1), "experts": F(1)}),
-    (lambda: joint_router(-1), "p", {"width": F(2), "experts": F(1)}),
-], ids=["stacked", "separate", "fixed", "cancels", "grows"])
-def test_a_mixed_ray_is_refused_only_where_the_count_and_an_upstream_sum_grow(build, output, rates):
-    graph = build()
-    limits = _growth_limits(graph)
-    refused = check_ray_domain(limits, rates)
-    projected = check_ray_domain(_growth_limits(graph.along(rates)), {"t": F(1)})
-    assert {limit.output for limit in refused} == {limit.output for limit in projected}
-    if output is not None:
-        assert output in {limit.output for limit in refused}
-    else:
-        assert not refused
-    assert all(not check_ray_domain(limits, {axis: F(1)}) for axis in rates)
 
 
 def test_bounded_key_scores_keep_their_reading_when_both_counts_grow():

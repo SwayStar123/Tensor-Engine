@@ -363,7 +363,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     682091aa05): two independent derivations agree a normaliser's local rule holds on any ray (one inverse count of
     the centred logit change); what can fail is summing whole-step powers across axes. Decide attention, sink, pool,
     depth_read and sinkhorn from their premises; recover an exact reading on admitted oblique rays through a skipped
-    diagonal (now refused); the ray-domain check and its closure are Python: port to the core.
+    diagonal (now refused).
   - **O32 Exact premise export (#571, 2026-12-03).** `Rule.assumes` carries the premises of the rows its rule reads
     (`solve._premises_by_rule`: `rests_on` at the training gradient scale over its uses' rows and gradient row, plus
     the premises on the change rows it crosses; a premise sits on the rows whose rules log it,

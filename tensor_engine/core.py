@@ -33,7 +33,8 @@ UNAVAILABLE = Stated("verified core unavailable",
                      "the verified core (tensor_engine.core) is not built here: its answers were replaced by their "
                      "conservative fallbacks, which prove less (an order between scales reads as unknown) and read "
                      "every update structure as aligned, the largest gain (`rules.update_gains`), which reads no "
-                     "update rank, so a flat or sign-like update's coefficients can differ from the core's")
+                     "update rank, so a flat or sign-like update's coefficients can differ from the core's; ray restrictions "
+                     "ignore cancellation and potentially excluded cones get no atlas")
 
 
 class CoreError(Exception):
@@ -430,7 +431,7 @@ def replay(log: Path) -> int:
     differences = 0
     for line in log.read_text(encoding="utf-8").splitlines():
         text, logged = line.split("\t")
-        if text.startswith(("reads.", "structure ", "rank ", "time.")):     # its reply as logged (`index_maps`, descriptors)
+        if text.startswith(("reads.", "structure ", "rank ", "time.", "exclusion ")):     # its reply as logged (`index_maps`, descriptors)
             if request(text) != logged:
                 differences += 1
                 print(f"{text}\n  logged: {logged}\n  core:   {request(text)}")

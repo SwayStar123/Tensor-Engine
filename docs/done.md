@@ -2585,3 +2585,5 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Floor bound and saturate in the core (2026-12-12, R0).** Over-stated reads (share at bound 1, a floored divisor's
   branch, an inexact saturation) bound no lower-bound row; per-op floor premises (`Generated.readingsAt`);
   `Proofs/Core/Floor.lean`. Strict 9 of 355; floor bound 205 → 0.
+- **Ray domains (O30).** `Core.Exclusion` checks rational witnesses or Gordan duals on projected cones,
+  signed rays and skipped-diagonal scope; without the core, growth ignores cancellation.

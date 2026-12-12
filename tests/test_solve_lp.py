@@ -1529,7 +1529,6 @@ def test_the_coupling_certificate_requires_the_whole_cone_to_be_admitted(admitte
     var = Var("mu", "unrelated")
     target = Mono.min(*(Mono.of(**{axis: 1}) for axis in axes))
     limits = solve._growth_limits(graph)
-    assert not solve.check_ray_domain(limits, dict.fromkeys(axes, F(1)))
     envelopes, certificates, _, _, _ = solve._couplings(
         graph, [(Affine.var(var) - target, "upper")], (), lambda w: (), [var], [var], axes, {var: {}},
         lambda w, hold=False: {}, lambda point, w: SimpleNamespace(params={}), limits=limits)
@@ -1558,7 +1557,6 @@ def test_coupled_admitted_faces_survive_an_excluded_enclosing_cone():
     d = solve.Derivation(graph, solve.Assumptions(), {var.owner: SimpleNamespace(mu=Mono(), sigma=None)},
                          {}, {}, {}, {}, ray_limits=limits, face_readings=faces)
     for atlas in faces.atlases:
-        assert not solve._excluded_cone(limits, atlas.axes)
         assert d.rules_along(dict.fromkeys(atlas.axes, F(1)))[str(var)] == 1
         assert atlas.at(dict.fromkeys(axes, F(1))) is None
     assert all(d.exponent_at("mu", var.owner, {axis: F(1)}) == 0 for axis in axes)
@@ -1579,7 +1577,6 @@ def test_an_admitted_noncoordinate_ray_is_solved_without_extending_the_face_maps
     required = ((witnessed("non_lazy", [bound - Affine.var(v) for bound in bounds], "attain one bound"),)
                 if with_split else ())
     limits = solve._growth_limits(graph)
-    assert limits and not solve.check_ray_domain(limits, rates)
     expected = solve._solve_axis(rows, [v], [v], rates, {}, required)[v]
     maps, verified, _, _, faces = solve._couplings(
         graph, rows, (), lambda w: required, [v], [v], axes, {v: dict.fromkeys(axes, F(0))},
@@ -1630,8 +1627,6 @@ def test_an_excluded_diagonal_does_not_certify_the_product_on_an_admitted_obliqu
     oblique = {"width": F(1), "experts": F(2)}
     v = Var("mu", "W_logits")
     rows = [(Affine.var(v) - Mono.of(**{axis: 1}), "upper") for axis in axes]
-    assert solve.check_ray_domain(limits, diagonal)
-    assert not solve.check_ray_domain(limits, oblique)
     assert solve._solve_axis(rows, [v], [v], oblique, {})[v] == 1
 
     def unexpected(point, rates):

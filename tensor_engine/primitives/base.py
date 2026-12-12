@@ -403,9 +403,8 @@ def unbounded_forward_sums(x: Tensor):
 
 def sum_growth_limits(x: Tensor, count: Mono):
     """The count's growing directions shared with each upstream sum (including undeclared sums)."""
-    if not count.le(ONE):
-        for op, source in unbounded_forward_sums(x):
-            yield op, source, count if source is None else mono_min((count, source.length))
+    for op, source in unbounded_forward_sums(x):
+        yield op, source, count if source is None else mono_min((count, source.length))
 
 
 class Sums(Enum):
