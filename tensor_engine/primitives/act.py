@@ -236,12 +236,4 @@ class Act(BaseValue, ConditionalMean, Primitive):
         # a function of its one input at each coordinate (the input's law: the activation rules' Gaussian reading)
         return Dependence()
 
-    def flat_at(self, op, values, graph):
-        # phi'(c) == 0 exactly and as executed in every dtype
-        c, act = values[0], ACTIVATIONS[executed(op)]
-        return [c is not None and all(act.derivative_vanishes(x, dtype) for x, dtype in c.points())], False
-
     # ----- execution -----------------------------------------------------------------------------------------------
-    def constants(self, op, step):
-        c = step.constants[0]
-        return self.run(op, [c.nan_to_num(0.0)], None, step.ctx).where(c.isfinite(), float("nan"))

@@ -333,14 +333,6 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
         return OwnGains(lambda xs, y, a: (a.one, None, None, a.mul(a.factor(op), xs[2], a.blocks(op))),
                         "its streams mix through learned weights, whose coefficient is not derived")
 
-    def constants(self, op, step):
-        from .dependence import zero_unless
-        stream, mixing, write, branch = (step.nonzero(i) for i in range(4))
-        lead = mixing.dim() - 2
-        mixed = (mixing.reshape(*mixing.shape, *[1] * (stream.dim() - lead - 1)) & stream.unsqueeze(lead + 1)).any(lead)
-        written = write.reshape(*write.shape, *[1] * (branch.dim() - lead)) & branch.unsqueeze(lead)
-        return zero_unless(mixed | written, step.out_shape)
-
     def defn(self, op):
         """One stream step: transport the old streams and add the scaled branch write."""
         n, *dims = op.output.dims

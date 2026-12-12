@@ -2,16 +2,13 @@
 from __future__ import annotations
 
 import math
-from fractions import Fraction
 
 from ..buffers import BufferFamily
 from ..errors import FirstStepRefused, UnsupportedMeasurementError
 from ..graph import Dim, Graph, Tensor, count_value
-from ..uniform_value import ZERO_VALUE
 from ..defn import rules as exponents
 from ..defn import pointwise, term
-from .base import (ConditionalMean, KEPT, MASKED, RELEASED, Dependence, Primitive, Sums, every_entry, loaded_table_stated,
-                   own_first)
+from .base import (ConditionalMean, Dependence, Primitive, Sums, loaded_table_stated, own_first)
 
 
 def _expression(x, c):
@@ -58,18 +55,6 @@ class Offset(ConditionalMean, Primitive):
         return graph._op(Offset.kind, (x,), x.dims, name, **attrs)
 
     stated = loaded_table_stated
-    def hidden_after(self, op, hidden):
-        value = self.recorded(op)
-        if every_entry(value, lambda c: c == 0):
-            return KEPT                     # the identity
-        if hidden == MASKED:
-            return KEPT if every_entry(value, math.isfinite) else None      # -inf + c = -inf (an infinite c: NaN)
-        return RELEASED if every_entry(value, lambda c: math.isfinite(c) and c != 0) else None   # 0 + c = c
-
-    @staticmethod
-    def recorded(op):
-        """The offset's recorded constant (NaN when it is a buffer's: its entries are not recorded)."""
-        return op.attrs.get("value", op.attrs.get("table_value", math.nan))
 
     def exact_quantities(self, op):
         return ("grad", "delta")        # x + c: the same change and gradient, not the same value
@@ -86,20 +71,6 @@ class Offset(ConditionalMean, Primitive):
     def own_gains(self, op):
         return own_first()                  # a fixed table added
 
-    def forward_zero(self, op, z, pz):
-        return z[0] and every_entry(self.recorded(op), lambda c: c == 0)        # 0 + 0
-
-    def forward_value(self, op, values, pz):
-        x, c = values[0], op.attrs.get("value")
-        if self.forward_zero(op, [x is not None and x.zero], pz):
-            return ZERO_VALUE
-        if x is None or c is None or op.has_factor or not math.isfinite(float(c)):
-            return None
-        return x.through(lambda t: self.run(op, [t], None, None), x.exact + Fraction(float(c)))      # as `_constant`
-
-    def constants(self, op, step):
-        c = step.constants[0]
-        return self.run(op, [c.nan_to_num(0.0)], None, step.ctx).where(c.isfinite(), float("nan"))
 
     def predict(self, op, xs, ctx):
         """x + c with x of mean zero: the second moment adds c^2, and the constant is shared by every position."""

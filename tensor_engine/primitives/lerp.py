@@ -48,10 +48,6 @@ class Lerp(Primitive):
     def own_gains(self, op):
         return own_sum("its interpolation weights' coefficients are not derived")
 
-    def constants(self, op, step):
-        a, b = step.constants
-        return a.where((a == 0) & (b == 0), float("nan"))
-
     def predict(self, op, xs, ctx):
         """(1 - w) a + w b with a random weight of std s independent of a and b, and a and b uncorrelated at a position
         (an approximation): E[out^2] = (1 + s^2) a^2 + s^2 b^2."""

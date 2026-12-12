@@ -12,8 +12,7 @@ from .. import lineage, rulelang
 from ..assumptions import UNCORRELATED_COPY_GRADIENTS
 from ..graph import Dim, Graph, Tensor
 from ..rulelang import DX, G, X, Flag, Sub, Var, claim, pick, present
-from .base import (KEPT, MOVES_COORDINATES, Accumulation, BaseValue, Dependence,
-                   Primitive, backward_coherence, own_first)
+from .base import (MOVES_COORDINATES, Accumulation, BaseValue, Dependence, Primitive, backward_coherence, own_first)
 from .dependence import Gather
 
 
@@ -61,8 +60,6 @@ class Expand(BaseValue, Gather, Primitive):
                        Sub(Var("output_size"), Var("input_size"))),))
     claims = rule_set.claims()
 
-    def hidden_after(self, op, hidden):
-        return KEPT                         # copies feature entries only: each (query, key) keeps its entries
 
     def dependence(self, op):
         return Dependence()     # its input's entries copied

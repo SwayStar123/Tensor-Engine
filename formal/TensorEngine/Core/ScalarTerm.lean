@@ -6,11 +6,11 @@ namespace TensorEngine.Core.Scalar
 
 inductive Op
   | input (slot : Nat) (r : Range)
-  | param (slot : Nat) (fixed : Bool)
+  | param (slot : Nat) (fixed : Bool) (domain : Sign)
   | const (q : Rat)
   | mask
   | epsilon
-  | leaf
+  | leaf (r : Range)
   | sel (axis : Nat)
   | partialSel (axis : Nat)
   | relation (op : String) (i j left right : Nat)
@@ -20,6 +20,8 @@ inductive Op
   | red (how : String) (axes : List Nat) (localOnly singleton : Bool) (groups : Nat) (nonempty : Bool)
   | ein
   | patch
+  | fill
+  | row
   | copy
   | cat
   | radix
@@ -55,12 +57,12 @@ def Program.valid (p : Program) (count : Nat) : Bool :=
     args.all (· < i) && ls.all (· < count) && ls.eraseDups.length == ls.length &&
     match n.op with
     | .input k _ => size == 0 && k < p.arity
-    | .param k _ => size == 0 && k == p.arity
+    | .param k _ _ => size == 0 && k == p.arity
     | .co "where" => size == 3
     | .co "add" | .co "sub" | .co "mul" | .co "div" | .co "min" | .co "max"
-    | .sharedMul | .fold | .loop => size == 2
+    | .co "pow" | .sharedMul | .fold | .loop => size == 2
     | .co _ => size > 0
-    | .clamp _ | .patch | .copy | .radix | .stop | .alias => size == 1
+    | .clamp _ | .patch | .fill | .row | .copy | .radix | .stop | .alias => size == 1
     | .sel a | .partialSel a => size == 1 && src.contains a
     | .relation _ a b .. => size == 0 && ls.contains a && ls.contains b
     | .red _ axes _ _ groups _ => size == 1 && 0 < groups &&
@@ -104,14 +106,15 @@ def transfer (env : Env) (st : Array Fact) (node : Node) : Fact :=
   | .input k r =>
     let sign := if env.zeros.getD k false then zero else if env.measured == some st.size then env.row.getD r.sign else r.sign
     { range := { r with sign }, raw := true }
-  | .param k fixed =>
+  | .param k fixed domain =>
     { form := if fixed then .fixed else .other
-      range := { sign := if env.zeros.getD k false then zero else {} } }
+      range := { sign := if env.zeros.getD k false then zero else domain } }
   | .const q =>
     { form := .literal (q != 0) (decide (0 ≤ q)), range := { sign := literal env.precision q } }
   | .epsilon => { form := .literal true true, range := { sign := positive } }
   | .mask => { range := { finite := false, masked := true } }
-  | .leaf | .state => {}
+  | .leaf r => { range := r }
+  | .state => {}
   | .partialSel _ => { safe := x.safe, range := { sign := { nn := true } } }
   | .relation .. => { range := { sign := { nn := true }, bounds := some (0,1) } }
   | .sel axis => { safe := x.safe, form := .selector axis, range := { sign := { nn := true } } }
@@ -124,6 +127,7 @@ def transfer (env : Env) (st : Array Fact) (node : Node) : Fact :=
   | .co "mul" => product i j x y
   | .sharedMul => { combine x y with range := { sign := { nn := true } } }
   | .co "div" => divide x y
+  | .co "pow" => { combine x y with safe := x.safe && y.safe && x.sign.pos }
   | .co "rsqrt" =>
     let statZero := match x.form with
       | .shifted k _ _ => (get k).hasZeroSlice
@@ -139,14 +143,20 @@ def transfer (env : Env) (st : Array Fact) (node : Node) : Fact :=
       -- A missing support witness costs the sign and divisor guard, not the statistic or its epsilon.
       let form := if how == "mean" || how == "sum" then
         (reduce get i axes false false groups none).form else .other
-      { top with form, floor := x.floor, dominated := x.dominated }
+      { top with form, floor := x.floor, dominated := x.dominated
+                 safe := x.safe && (how == "sum" || how == "prod" || (how == "max" && nonempty)) }
   | .ein =>
     let acc := node.args.foldl (fun a b => product st.size b a (get b)) { range := { sign := positive } }
     { acc with form := .other }
   | .alias | .stop => x
-  | .fold => if i == j then { safe := x.safe } else x
+  | .fold =>
+    if i == j then { safe := x.safe } else
+      -- A write can start with zero coefficient, leaving just the incoming stream at its floor.
+      { x with dominated := x.dominated || (x.floor == some true && y.hasZeroSlice) }
   | .cat => node.args.drop 1 |>.foldl (fun acc k => cat acc (get k)) x
   | .copy | .radix => { x with raw := false, form := .other }
+  | .row => { safe := x.safe, range := { sign := { nn := true } } }
+  | .fill => { top with safe := x.safe }
   | .patch => { safe := x.safe, range := { sign := x.sign.join zero, finite := x.range.finite } }
   | .loop => { safe := x.safe && y.safe }
   | .unsupported => top
@@ -169,7 +179,7 @@ def entry (labels : Array (List Nat)) (st : Array Entry) (n : Node) : Entry :=
   let same := fun (k : Nat) => labels[k]? == labels[st.size]? && (get k).inPlace
   match n.op with
   | .input .. => .input
-  | .const _ | .epsilon | .mask | .leaf | .relation .. => .fixed
+  | .const _ | .epsilon | .mask | .leaf _ | .relation .. => .fixed
   | .fold => if i != j && (get i).inPlace then .affine else .other
   | .stop => if (get i).inPlace then .affine else .other
   | .radix => if get i == .input || get i == .view then .view else .other

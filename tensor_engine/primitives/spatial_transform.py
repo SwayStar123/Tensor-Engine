@@ -119,11 +119,6 @@ class SpatialTransform(Gather, Primitive):
     def own_gains(self, op):
         return own_first(MOVES_COORDINATES)
 
-    def forward_zero(self, op, z, pz):
-        return z[0] and not inserts_constant(op.attrs["transform"])
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
 
     def defn(self, op):
         def execute(xs, w, ctx):

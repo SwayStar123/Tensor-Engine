@@ -38,10 +38,6 @@ class Zero(Primitive):
     def own_gains(self, op):
         return OwnGains(lambda xs, y, a: (None,) * len(xs))
 
-    def constants(self, op, step):
-        import torch
-        return torch.zeros(step.out_shape, dtype=torch.float64)
-
     def predict(self, op, xs, ctx):
         return 0.0, 0.0
 

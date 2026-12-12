@@ -167,10 +167,6 @@ class MatrixUse(Primitive):
     """y = k W x per matrix or member: the rules `Linear` and `Grouped` share."""
     output_factor = True
 
-    def vanishing_order(self, op, orders, n):
-        from ..defn.laws import matrix
-        return None if op.param is None else matrix(op, self.defn(op)).order(op, orders, n)
-
     def layout_map(self, op, layout):
         """The input's feature dims become the output's where the layout places them: anywhere for a convolution's
         channels, else on the trailing axes (`output_layout`, the executor's reading); None elsewhere."""
@@ -441,16 +437,6 @@ class Linear(BaseValue, InitRows, MatrixUse):
             return Carry(Role.LOOKUP) if x.dims == p.in_dims else None
         prefix = len(x.dims) - len(p.in_dims)
         return Carry(Role.MAP, tuple(range(prefix, len(x.dims))), tuple(range(prefix)) + (None,) * len(p.out_dims))
-
-    def constants(self, op, step):
-        if op.attrs.get("kernel") is not None:
-            from .dependence import convolution_constants
-            return convolution_constants(step, **spatial(op, step.ctx))
-        import torch
-        cols = len(op.param.out_dims) if op.attrs.get("transpose") else len(op.param.in_dims)
-        silent = (step.constants[0] == 0).flatten(-cols).all(-1)       # every input feature an exact zero
-        silent = silent.reshape(*silent.shape, *[1] * (len(step.out_shape) - silent.dim()))
-        return torch.where(silent, 0.0, float("nan")).expand(step.out_shape).to(torch.float64)
 
     def reads_rows(self, op):
         """A plain, unbatched linear map of a one-hot input over one summed dim: `torch_ops.lookup`'s gather."""

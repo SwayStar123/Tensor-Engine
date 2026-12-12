@@ -521,17 +521,6 @@ class Route(Primitive):
         # attend's), averaged over the top k
         return Dependence(((0, 1),), averaged=op.attrs["top"], given_input=True)
 
-    def constants(self, op, step):
-        import torch
-        from .dependence import zero_unless
-        scores, values = step.nonzero(0), step.nonzero(1)
-        lead = scores.dim() - 1
-        rest = [1] * (values.dim() - lead - 1)
-        reached = (scores.reshape(*scores.shape, *rest) & values).any(lead)
-        nonzero = torch.as_tensor(self.divisor_nonzero(op, [False, False], step)).expand(scores.shape[:lead])
-        reached = reached | ~nonzero.reshape(*scores.shape[:lead], *rest)       # s / sum(s) at a zero sum: 0 / 0
-        return zero_unless(reached, step.out_shape)
-
     # ----- execution -----------------------------------------------------------------------------------------------
     # ----- frontend ------------------------------------------------------------------------------------------------
     def traced(self):

@@ -358,15 +358,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         fraction = torch.where(norm_x > 0, fraction, 1.0)
         return torch.where(norm_u > 0, fraction, torch.nan), int(total(torch.ones_like(x)).flatten()[0])
 
-    def constants(self, op, step):
-        import torch
-        # a statistic identically zero (eps-set) or a zero gain, over a divisor provably nonzero there
-        statistic = _per_statistic(op, step.constants[0] == 0, lambda t, axes: t.all(axes, keepdim=True)) \
-            | _centred_single(op, step.shapes[0])
-        nonzero = torch.as_tensor(self.divisor_nonzero(op, [None], step))
-        zero = nonzero & (statistic | (op.attrs.get("constant_gain", 1.0) == 0))
-        return torch.where(zero, 0.0, float("nan")).expand(step.out_shape).to(torch.float64)
-
     def predict(self, op, xs, ctx):
         kind = op.attrs["norm_kind"]
         if kind != "l2" and (why := not_feature_statistics(op)):
