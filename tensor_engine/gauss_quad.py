@@ -265,8 +265,8 @@ def act_abs_bound(fn: str, input_rms, tolerance: float = TOLERANCE) -> tuple[Fra
 @lru_cache(maxsize=256)
 def hermite_coefficients(fn: str, input_rms: Fraction, degree: int = DEGREE, derivative: bool = False) -> tuple:
     """Certified enclosures (energy, slope, coefficients) of E g(rZ)^2, of E (r g'(rZ))^2 (None where the core refuses
-    the slope's program, e.g. inv of a vanishing sqrt: the rest stands, the lower tail is then unused) and of c_k = E g(rZ) He_k(Z), k = 0..degree
-    (probabilists' Hermite polynomials), g = fn (``derivative``: fn', `Program.derivative`), one core request per
+    the slope's program, e.g. inv of a vanishing sqrt: the rest stands, the lower tail is then unused) and of
+    c_k = E g(rZ) He_k(Z), k = 0..degree (probabilists' Hermite polynomials), g = fn (``derivative``: fn', `Program.derivative`), one core request per
     refinement, each c_k refined to `TOLERANCE` of sqrt(k! E g(rZ)^2); c_k = 0 exactly where the core certifies
     g(rZ) He_k(Z) odd (`parities`). fn(rZ) is read as fn(rZ) / `moment_unit`, scaled back exactly (fn' is not scaled)."""
     r = Fraction(abs(input_rms))

@@ -105,5 +105,32 @@ def test_offset_encloses_the_fourth_moment_of_a_non_gaussian_input_with_a_derive
 
 
 def test_offset_refuses_a_fourth_moment_too_loosely_enclosed():
-    with pytest.raises(FirstStepRefused, match=r"E \(x \+ c\)\^4"):
+    with pytest.raises(FirstStepRefused, match="the kurtosis of x \\+ c"):
         _offset_rule(Stat(1.0, abs_mean=1.0, kurt=1.5, along=Along(0.5)), 0.045)
+
+
+def test_offset_tolerates_a_mean_an_ulp_past_one():
+    assert _offset_rule(Stat(1.0, kurt=1.0, along=Along(math.nextafter(1.0, 2.0))), 0.0).kurt == 1.0
+
+
+def test_offset_keeps_jensens_bound_at_a_derived_zero_mean():
+    """E|x + c| >= |E x + c| = |c| at a derived mean 0: [10, 10.8], read at its midpoint."""
+    assert _offset_rule(Stat(1.0, abs_mean=0.8, kurt=9.0, along=Along(0.0)), 10.0).abs_mean == pytest.approx(10.4,
+                                                                                                         rel=1e-15)
+
+
+def test_offset_encloses_a_skewed_input_whose_mean_is_not_derived():
+    """A two-point law of mean 0.4 per RMS carried without its mean: its kurtosis after a small shift lies in the range
+    over |E x| <= E|x| and |E x^3| <= sqrt(E x^2 E x^4) that the rule reads the midpoint of."""
+    law, c = [(-0.5, 0.4), (1.0, 0.6)], 0.002
+
+    def moment(k, shift=0.0, absolute=False):
+        return sum(p * (abs(v + shift) if absolute else v + shift) ** k for v, p in law)
+    ms = moment(2)
+    stat = Stat(math.sqrt(ms), kurt=moment(4) / ms ** 2, abs_mean=moment(1, absolute=True))
+    a, b3 = moment(1, absolute=True), math.sqrt(ms * moment(4))
+    fourth = [moment(4) + 6 * c * c * ms + c ** 4 + sign * (4 * c * b3 + 4 * c ** 3 * a) for sign in (-1, 1)]
+    second = [ms + c * c + sign * 2 * c * a for sign in (-1, 1)]
+    low, high = fourth[0] / second[1] ** 2, fourth[1] / second[0] ** 2
+    assert low <= moment(4, c) / moment(2, c) ** 2 <= high
+    assert _offset_rule(stat, c).kurt == pytest.approx((low + high) / 2, rel=1e-12)
