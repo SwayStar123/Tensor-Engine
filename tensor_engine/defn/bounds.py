@@ -15,7 +15,8 @@ def layouts(op, out):
     if movement.physical(op, out) or movement.view(op, out):
         return True
     if isinstance(out, Fold):
-        return isinstance(out.step, Input) or fold.matches(False, out)
+        write = fold.write(out)
+        return isinstance(out.step, Input) or (write is not None and write[1] is None)
     match out:
         case Stop() | Const() | Move(ix=Cat()):
             return True
@@ -74,8 +75,8 @@ def bound(out, op, xs, weight, ctx):
         return _projection(radial, op, weight, ctx)
     if isinstance(out, Rec) and scan.rank_one(out):
         return _memory(out, xs, ctx)
-    if selection.matches(None, out):
-        return _selected(out, op, xs, ctx)
+    if (parts := selection.parts(out)) and selection.matches(None, parts):
+        return _selected(parts, op, xs, ctx)
     if row := contractions.row(out):
         axis, _, sink = row
         if axis.sort == KEY:
@@ -100,7 +101,7 @@ def bound(out, op, xs, weight, ctx):
         if all(l.sort == FEATURE for l in red.over):
             return _reduce(red, mean, op, xs, ctx)
         return _positions(red, op, xs)
-    if fold.matches(None, out):
+    if isinstance(out, Fold) and fold.write(out):
         square = structure.projection(out.step)
         if not square:
             return _combination(out.step, xs, weight, factor(ctx, op), "rms")
@@ -452,16 +453,16 @@ def _pool(op, xs, weight, ctx):
                    weight=None if weight is None else slots * top, also={"max": top})
 
 
-def _selected(out, op, xs, ctx):
-    sel = next(t for t in walk(out) if isinstance(t, Sel))
+def _selected(parts, op, xs, ctx):
+    _, _, sel, normalize, _, scale = parts
     members = extent(ctx, (sel.along.dim,))
     if sel.executed_k(ctx) < members.value:
         return no_rule(op, "no finite bound: the top-k selection jumps where the biased scores tie")
-    if out.args[0].args[0].fn == "div":
+    if normalize:
         return no_rule(op, "no finite bound: s / sum(s) is unbounded where the scores sum to 0")
     # every member selected: out = c sum_e s_e v_e, and ||sum_e s_e v_e|| <= ||s|| ||v||_F (Cauchy-Schwarz over the
     # N members): RMS at most |c| N RMS(s) RMS(v); bilinear, so each factor's change times the other's bound
-    c = abs(out.args[1].args[0].resolve(ctx)) * factor(ctx, op) * members          # |`executed_scale`| N
+    c = abs(scale.resolve(ctx)) * factor(ctx, op) * members          # |`executed_scale`| N
     s, v = (x.size_in("rms") for x in xs)
     return OpBound(("rms", "rms"), (c * v, c * s), c * s * v)
 

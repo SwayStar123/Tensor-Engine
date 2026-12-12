@@ -77,7 +77,7 @@ def fluctuation(out, op, model, layer, exponent, coef):
 def lower(out, op, model, xs, layer, name):
     if movement.physical(op, out):
         return _physical(out, op, model, xs[0], name)
-    if fold.matches(True, out):
+    if isinstance(out, Fold) and (write := fold.write(out)) and write[1] is not None:
         # Apply the fused projection to the unnormalised write.
         h = _expression(out.step.args[0], op, model, xs, layer)
         zero, n = torch.zeros((), dtype=model.dtype), len(op.output.dims)
@@ -100,8 +100,8 @@ def lower(out, op, model, xs, layer, name):
         return _softmax(row, op, model, xs[0], layer, name)
     if isinstance(out, Rec) and scan.rank_one(out):
         return _memory(out, op, model, xs, name)
-    if selection.matches(None, out):
-        return _selected(out, op, model, xs, name)
+    if (parts := selection.parts(out)) and selection.matches(None, parts):
+        return _selected(parts, op, model, xs, name)
     if isinstance(out, (Red, Ein)) and contractions.mixture_axis(out):
         if isinstance(out, Red):
             return _pool(out, op, model, xs, layer, name)
@@ -422,11 +422,10 @@ def _mask(shown, op, model, xs, name):
     return out
 
 
-def _selected(out, op, model, xs, name):
+def _selected(parts, op, model, xs, name):
     from ..primitives.route import members_sum
-    weights, _ = out.args[0].args
-    base = out.args[1].args[0].resolve(model.ctx)
-    sel = next(t for t in walk(weights) if isinstance(t, Sel))
+    _, _, sel, normalize, floor, scale = parts
+    base = scale.resolve(model.ctx)
     scores, values = xs
     tape = model.tape
     if op.attrs["top_dim"] is None and sel.k.get("width") != 0:
@@ -437,8 +436,8 @@ def _selected(out, op, model, xs, name):
                            "ranking")
     keep = _top(sel, scores, model, op)
     selected = model.fixed_map(scores, lambda a: a * keep, scores.axes, data=(scores,))
-    if weights.fn == "div":
-        eps = weights.args[1].args[1].resolve(model.ctx)
+    if normalize:
+        eps = floor.resolve(model.ctx)
         weights = tape.smooth(lambda a: a / (a.sum(-1, keepdim=True) + eps), [selected], [0], scores.axes)
     else:
         weights = selected
