@@ -118,7 +118,7 @@ namespace TensorEngine.Rules.Gen
 
 open TensorEngine.Rules
 
-/-- `primitives.attend.SUMMED` -/
+/-- `defn.key_sum.SUMMED` -/
 def attendSummed : Expr :=
   (.sub (.var .outputSize) (.var .inputSize))
 
@@ -126,11 +126,11 @@ def attendSummed : Expr :=
 def softmaxVisible : Expr :=
   (.need (.attr .keys) "attrs[keys]")
 
-/-- `primitives.attend.VALUES_COMMON` -/
+/-- `defn.key_sum.VALUES_COMMON` -/
 def attendValuesCommon : Expr :=
   (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.effectiveCount softmaxVisible (.var .valueIndependence)))
 
-/-- `primitives.attend.OVERLAP_COMMON` -/
+/-- `defn.key_sum.OVERLAP_COMMON` -/
 def attendOverlapCommon : Expr :=
   (.scale Claims.EQUICORRELATED_SUM "effective" (some 0) (.var .acrossEffectiveCount))
 

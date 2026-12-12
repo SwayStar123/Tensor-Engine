@@ -28,6 +28,7 @@ class Reading:
     assumes: tuple = ()
     parameter: r.Expr | None = None
     stated: Callable | None = None
+    reads_logits: bool = False
 
 
 def _backward(paths) -> tuple:
@@ -167,6 +168,10 @@ def _point(t):
 
 def read(t: term.Term) -> Reading:
     match t:
+        case term.Ein(args=(term.Input(index=0) as p, term.Input(index=1) as v)):
+            from .key_sum import key_sum, over_keys
+            if over_keys(t, p, v):
+                return key_sum(_point(p), _point(v))
         case term.Co(fn="add", args=(term.Input() as a, term.Const() | term.Buf())):
             return _binary("add", _point(a), Reading(ONE_, r.NOTHING, lambda g: ()))
         case term.Co(fn="mul", args=(term.Input() as a, term.Fac())):
@@ -188,5 +193,6 @@ def read(t: term.Term) -> Reading:
 def derive(name: str, t: term.Term):
     from ..primitives.base import Primitive
     result = read(t)
-    rules = r.RuleSet(name, result.value, result.change, _backward(result.pull(G)), result.parameter)
+    rules = r.RuleSet(name, result.value, result.change, _backward(result.pull(G)), result.parameter,
+                      reads_logits=result.reads_logits, source=result.pull.__module__)
     return rules, result.assumes, result.stated or Primitive.own_stated
