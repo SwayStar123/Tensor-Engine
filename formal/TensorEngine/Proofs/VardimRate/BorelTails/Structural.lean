@@ -39,7 +39,7 @@ lemma borel_tail_structural_succ (hH : H.Valid) (hφ : ∀ a, Measurable (φ a))
   have hAC (z) : RestrictedAC (Limits.weightLaw (A.N z) (k+1))
       (limLaw mat tr σ φ θ (k+1)) (initCol ⁻¹' S z) (fun i E => prefixRows A (k+1) z E i) :=
     restrictedAC_succ hφ (A.meas z) (A.rowWeighted z) (hs z)
-      (fun e he => (hS z e he).1) (hac z) hB.residual
+      (fun e he => (hS z e he).1) (hac z) (hT.integrable_resStar_sq hφ)
       (fun h e he => ((hS z e he).2 h).1)
   have extend (K : ℝ) (hk : 0 < K)
       (h : Typical A H (k+1) fun z E => initCol E ∈ S z →
@@ -61,7 +61,7 @@ lemma borel_tail_structural_succ (hH : H.Valid) (hφ : ∀ a, Measurable (φ a))
     have hk : 0 < K := by
       unfold K
       positivity
-    refine extend K hk ((exact_zero_stop hφ hB hz.symm hm hc hac K).mono ?_)
+    refine extend K hk ((exact_zero_stop hφ (hT.integrable_resStar_sq hφ) hz.symm hm hc hac K).mono ?_)
     intro z E he hE
     refine ⟨he,fun i => ?_⟩
     let r := 1 + ‖E i‖

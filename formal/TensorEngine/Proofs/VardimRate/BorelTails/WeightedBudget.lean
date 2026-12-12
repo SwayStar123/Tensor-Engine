@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.Programs.Measurable.PolyClass
 import TensorEngine.Proofs.VardimRate.BorelTails.LinearTest
 import TensorEngine.Proofs.VardimRate.BorelTails.StageBudget
 import TensorEngine.Proofs.VardimRate.BorelTails.WeightedTests
@@ -123,11 +122,9 @@ structure DegreePlan (mat : ℕ → Fin M) (tr : ℕ → Bool) (φ : (k : ℕ) �
     ∀ l ≤ k, cls mat tr l = cls mat tr k → d j + x l ≤ B
 
 lemma DegreePlan.budget (hp : DegreePlan mat tr φ D d x B)
-    (A : Design mat tr σ φ θ) (hm : ∀ a, Measurable (φ a))
-    (hf : ∀ a, PolyBounded (φ a)) (hβ : (TailScale.power β).Valid) (hB : B*β ≤ 2) :
+    (A : Design mat tr σ φ θ) (hβ : (TailScale.power β).Valid) (hB : B*β ≤ 2) :
     SeedEnvelope σ φ (powerBox x) ∧
     ∀ k < D, StageBudget A (.power β) (WeightedTest d B) (powerBox d) (powerBox x) k := by
-  have hc := polyClass (mat := mat) (tr := tr) (σ := σ) (θ := θ) hm hf
   constructor
   · let t := |inp σ φ 0 0 Fin.elim0|
     have ht : 0 ≤ t := abs_nonneg _
@@ -136,8 +133,7 @@ lemma DegreePlan.budget (hp : DegreePlan mat tr φ D d x B)
       (a := t) zero_le_one
   intro k hk
   refine ⟨powerBox_mono (fun j => zero_le_one.trans (hp.row j)),powerBox_mono hp.input,
-    fun _ h hG => hc.integrable h (hG.poly hp.row),hc.integrable_resStar_sq hm,
-    ?_,?_,?_,?_,?_,
+    ?_,?_,?_,?_,
     power_max_leverage A hβ hB x (fun j hj => hp.gram j (hj.trans hk))⟩
   · refine ⟨1,one_pos,fun r hr => ?_⟩
     simp only [powerBox,max_eq_right hr,one_mul]
@@ -158,11 +154,4 @@ lemma DegreePlan.budget (hp : DegreePlan mat tr φ D d x B)
   · intro j hj he l hl hl'
     exact (weighted_coordinate hj).mul (weighted_input σ hl (hp.gate l (hl.trans hk.le)))
       (hp.cross k hk j hj he l hl hl')
-  · intro f h K _
-    obtain ⟨L,hL,hg⟩ := h.scale hp.row K
-    obtain ⟨hi,ht⟩ := gaussian_power_cost hβ hB (k+1) L hL
-    refine ⟨fun z => L*(1+‖z‖)^B, by fun_prop, fun _ => by positivity, hi, ht,
-      fun e u hu => hg _ (le_add_of_nonneg_right (norm_nonneg _)) _ ?_⟩
-    simpa only [powerBox,max_eq_right (le_add_of_nonneg_right (a := (1:ℝ)) (norm_nonneg e))] using hu
-
 end TensorEngine.Programs.Measurable

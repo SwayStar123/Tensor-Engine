@@ -1,7 +1,7 @@
 import TensorEngine.Proofs.VardimRate.BorelTails.JointCenter
 import TensorEngine.Proofs.VardimRate.BorelTails.JointLift
 import TensorEngine.Proofs.VardimRate.BorelTails.JointParameters
-import TensorEngine.Proofs.VardimRate.BorelTails.PositivePrefix
+import TensorEngine.Proofs.VardimRate.BorelTails.JointResponse
 
 open Filter MeasureTheory
 open scoped ENNReal Topology

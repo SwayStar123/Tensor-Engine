@@ -3,7 +3,6 @@ import TensorEngine.Proofs.VardimRate.BorelTails.BoundedCenter
 import TensorEngine.Proofs.VardimRate.BorelTails.BoundedSection
 import TensorEngine.Proofs.VardimRate.BorelTails.ConditionalCost
 import TensorEngine.Proofs.VardimRate.BorelTails.JointSection
-import TensorEngine.Proofs.VardimRate.BorelTails.PositivePrefix
 import TensorEngine.Proofs.VardimRate.BorelTails.Structural
 
 open Filter MeasureTheory
@@ -97,7 +96,7 @@ lemma borel_tail_bounded_succ (hall : A.F = ⊤) (hH : H.Valid) (hφ : ∀ a, Me
   subst o
   have hq : 0 < q := by
     refine lt_of_le_of_ne (integral_nonneg fun _ => sq_nonneg _) fun hz => hd ?_
-    exact (hgood.zero_rows hφ hB.residual hz.symm).mono fun _ _ h f _ => h f
+    exact (hgood.zero_rows hφ (hT.integrable_resStar_sq hφ) hz.symm).mono fun _ _ h f _ => h f
   let SU := retained mat tr σ φ ν (oppClass mat tr k)
   have hc := bounded_center hφ hT hI hB hq hb ht
   have hw := Typical.large A k hH (4*B*SU.card/η)
@@ -122,10 +121,10 @@ lemma borel_tail_bounded_succ (hall : A.F = ⊤) (hH : H.Valid) (hφ : ∀ a, Me
 
 /-- Unbounded tests reduce to bounded tests and an unconditional i.i.d. clipping cost. -/
 lemma borel_tail_remove_clip (hall : A.F = ⊤) (hH : H.Valid) {k : ℕ}
-    (hB : StageBudget A H G R X k)
-    (hgood : PrefixGood A H R X (k+1))
+    (hT : TestClass mat tr σ φ θ (fun _ => Controlled))
+    (hgood : PrefixGood A H (fun _ => id) X (k+1))
     (hbounded : ∀ L, EnvelopeRate A H (k+1) (fun _ => L))
-    (Z : (Fin (k+1) → ℝ) → ℝ) (hz : Measurable Z) (hzG : G (k+1) Z) :
+    (Z : (Fin (k+1) → ℝ) → ℝ) (hz : Measurable Z) (hzG : LinearTest H (k+1) Z) :
     EnvelopeRate A H (k+1) (fun u => |Z u|) := by
   refine envelope_rate hall ?_
   intro o ε hε
@@ -133,9 +132,9 @@ lemma borel_tail_remove_clip (hall : A.F = ⊤) (hH : H.Valid) {k : ℕ}
   have hδ : 0 < δ := lt_min (by positivity) one_pos
   have hδε : δ ≤ ε/5 := min_le_left _ _
   obtain ⟨S, _, hS, _, K, hK, hrows⟩ := hgood
-  obtain ⟨Y, hY, hY₀, hiY, ht, hdom⟩ := hB.clip Z hzG K hK
+  obtain ⟨Y, hY, hY₀, hiY, ht, hdom⟩ := hzG.cutoff hH hK
   let μ := limLaw mat tr σ φ θ (k+1)
-  have hiZ : Integrable Z μ := hB.integrable Z hz hzG
+  have hiZ : Integrable Z μ := hT.integrable hz hzG.1
   obtain ⟨n, hnY, hnZ⟩ := ((cutoff_mean hY hiY hδ).and (cutoff_mean hz.abs hiZ.abs hδ)).exists
   let V := {e | (n:ℝ) < |Y e|}
   let W := V.indicator Y
@@ -245,10 +244,9 @@ theorem borel_tail_prefix_all (hH : H.Valid) (hφ : ∀ a, Measurable (φ a))
 
 /-- The logarithmic instance keeps the whole envelope ball and all positive tolerances in the invariant. -/
 theorem forward_prefix (hall : A.F = ⊤) (hH : H.Valid) (hφ : ∀ a, Measurable (φ a))
-    {Tc : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop}
-    (hT : TestClass mat tr σ φ θ Tc) (D : ℕ)
-    (hbase : SeedEnvelope σ φ X) (hB : ∀ k < D, StageBudget A H G R X k) :
-    BorelTailInvariant A H R X (EnvelopeTracking A H G) D := by
+    (hT : TestClass mat tr σ φ θ (fun _ => Controlled)) (D : ℕ)
+    (hbase : SeedEnvelope σ φ X) (hB : ∀ k < D, StageBudget A H (LinearTest H) (fun _ => id) X k) :
+    BorelTailInvariant A H (fun _ => id) X (EnvelopeTracking A H (LinearTest H)) D := by
   have he (Y : (Fin 0 → ℝ) → ℝ) : EnvelopeRate A H 0 Y := by
     refine fun o => ⟨fun _ => 1,fun t ht => ⟨one_pos,fun z f _ _ _ => ?_⟩⟩
     have hh : devEvent A 0 z o f t = ∅ := by
@@ -258,11 +256,11 @@ theorem forward_prefix (hall : A.F = ⊤) (hH : H.Valid) (hφ : ∀ a, Measurabl
       simp [empty_average,limLaw,ht.not_ge]
     rw [hh,measure_empty]
     exact zero_le
-  refine borel_tail_prefix_all A H G R X hH hφ hT D hbase hB (EnvelopeTracking A H G)
+  refine borel_tail_prefix_all A H (LinearTest H) (fun _ => id) X hH hφ hT D hbase hB (EnvelopeTracking A H (LinearTest H))
     ⟨fun _ => he _,fun _ _ _ => he _⟩ (fun _ h => h.fixed) ?_ D le_rfl
   intro k hk hprev hI hp hgood
   have hb := hB k hk
-  have ht := borel_tail_bounded_succ A H G R X hall hH hφ hT hI hb hp hgood hprev.bounded
-  exact ⟨ht,borel_tail_remove_clip A H G R X hall hH hb hgood ht⟩
+  have ht := borel_tail_bounded_succ A H (LinearTest H) (fun _ => id) X hall hH hφ hT hI hb hp hgood hprev.bounded
+  exact ⟨ht,borel_tail_remove_clip A H X hall hH hT hgood ht⟩
 
 end TensorEngine.Programs.Measurable

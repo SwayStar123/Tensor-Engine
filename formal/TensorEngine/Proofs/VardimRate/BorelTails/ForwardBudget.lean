@@ -16,23 +16,22 @@ variable {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {σ : ℕ → ℝ}
 
 /-- In a one-orientation program all Gram tests suffice; cross seeds and leverage are absent. -/
 lemma one_orientation_budget (A : Design mat tr σ φ θ)
-    (hH : H.Valid) (h1 : OneOrientation mat tr) (hm : ∀ a, Measurable (φ a))
+    (h1 : OneOrientation mat tr) (hm : ∀ a, Measurable (φ a))
     (hf : ∀ a, Controlled (φ a)) (D : ℕ)
     (hgram : ∀ k < D, ∀ j ≤ k, ∀ l ≤ k, LinearTest H k
       (fun u => inp σ φ k j u * inp σ φ k l u)) :
     TestClass mat tr σ φ θ (fun _ => Controlled) ∧
-      ∃ R X : ℕ → ℝ → ℝ, SeedEnvelope σ φ X ∧ ∀ k < D, StageBudget A H (LinearTest H) R X k := by
+      ∃ X, SeedEnvelope σ φ X ∧ ∀ k < D, StageBudget A H (LinearTest H) (fun _ => id) X k := by
   let X := fun (_ : ℕ) (r : ℝ) => Real.exp ((max 0 r)^2/4)
   have hc := ctrlClass (σ := σ) (θ := θ) h1 hm hf
-  refine ⟨hc,fun _ => id, X, ?_, fun k hk => ?_⟩
+  refine ⟨hc,X, ?_, fun k hk => ?_⟩
   · let a := |inp σ φ 0 0 Fin.elim0|
     have h : 0 ≤ a := abs_nonneg _
     refine ⟨a+1,by positivity,(le_add_of_nonneg_right zero_le_one).trans ?_⟩
     exact le_mul_of_one_le_right (by positivity)
       (Real.one_le_exp_iff.2 (div_nonneg (sq_nonneg _) (by norm_num)))
-  refine ⟨fun _ => monotone_id, ?_, fun _ h hG => hc.integrable h hG.1,
-    hc.integrable_resStar_sq hm, ?_, ?_, fun j hj l hl _ => hgram k hk j hj l hl,
-    fun t _ he => (cls_ne_oppClass h1 t k he).elim, ?_, ?_⟩
+  refine ⟨fun _ => monotone_id, ?_, ?_, ?_, fun j hj l hl _ => hgram k hk j hj l hl,
+    fun t _ he => (cls_ne_oppClass h1 t k he).elim, ?_⟩
   · intro j x y hxy
     unfold X
     gcongr
@@ -47,17 +46,6 @@ lemma one_orientation_budget (A : Design mat tr σ φ θ)
     exact hb r hr₀ u ((pi_norm_le_iff_of_nonneg (mul_nonneg hK.le hr₀)).2 fun j => by
       rw [Real.norm_eq_abs]
       exact hu j)
-  · intro f hG K hK
-    obtain ⟨Y,hy,hn,⟨L,hL,hc⟩,hb⟩ := hG.2 K hK
-    let Z := fun e : Fin (k+1) → ℝ => Y (1+‖e‖)
-    have hz : Measurable Z := hy.comp (by fun_prop : Measurable (fun e : Fin (k+1) → ℝ => 1+‖e‖))
-    have hr (e : Fin (k+1) → ℝ) : 1 ≤ 1+‖e‖ := le_add_of_nonneg_right (norm_nonneg _)
-    have hn' (e) : 0 ≤ Z e := hn _ (hr e)
-    obtain ⟨hi, ht⟩ := gaussian_cost hH hz hn' hL (fun e => hc _ (hr e))
-    refine ⟨Z,hz,hn',hi,ht,fun e u hu => hb _ (hr e) u ?_⟩
-    exact (pi_norm_le_iff_of_nonneg (by positivity : 0 ≤ K*(1+‖e‖))).2 fun j => by
-      rw [Real.norm_eq_abs]
-      exact hu j
   · intro c _
     refine ⟨1,one_pos,1,one_pos,Eventually.of_forall fun z => ?_⟩
     simp [cls_ne_oppClass h1]

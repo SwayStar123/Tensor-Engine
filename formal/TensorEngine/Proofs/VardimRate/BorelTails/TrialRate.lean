@@ -60,11 +60,18 @@ lemma conditional_trials_two_scale (k : ℕ) {β a D : ℝ} (hβ : 0 < β) (hβ�
     have hco : twoScale β r δ ≤ 1 := (min_le_left _ _).trans (not_le.1 hlarge).le
     nlinarith
   obtain ⟨t,ht,ht',hopt⟩ := trial_optimize r hr δ hδ hc v hv' hlarge β
-  let C := fun w : Fin m → Fin k → ℝ => trialCost M c β t (fun i => if i.val < r then V (w i) else 0)
-  have hn (w) : 0 ≤ C w := trialCost_nonneg _ _ _ _ _ fun i => by split <;> first | exact hv₀ _ | exact le_rfl
+  let row := fun (w : Fin m → Fin k → ℝ) (i : Fin m) => if i.val < r then V (w i) else 0
+  have hnrow (w i) : 0 ≤ row w i := by
+    unfold row
+    split
+    · exact hv₀ _
+    exact le_rfl
+  let C := fun w => trialCost M c β t (row w)
+  have hn (w) : 0 ≤ C w := trialCost_nonneg _ _ _ _ _ (hnrow w)
   obtain ⟨hint,hval⟩ := window_cost μ V hv M c β t hrm
   refine ⟨fun w => ENNReal.ofReal (A*C w),?_,?_⟩
-  · change (∫⁻ w, ENNReal.ofReal (A * trialCost M c β t (fun i => if i.val < r then V (w i) else 0)) ∂Measure.pi (fun _ : Fin m => μ)) ≤ _
+  · change (∫⁻ w, ENNReal.ofReal (A * trialCost M c β t
+        (fun i => if i.val < r then V (w i) else 0)) ∂Measure.pi (fun _ : Fin m => μ)) ≤ _
     rw [← ofReal_integral_eq_lintegral_ofReal (hint.const_mul A)
       (ae_of_all _ fun w => mul_nonneg ha'.le (hn w)), integral_const_mul,hval]
     apply ENNReal.ofReal_le_ofReal
@@ -79,13 +86,15 @@ lemma conditional_trials_two_scale (k : ℕ) {β a D : ℝ} (hβ : 0 < β) (hβ�
   let S := fun (G : Fin m → ℝ → ℝ) (e : Fin m → ℝ) =>
     ∑ i, (G i (e i - (P *ᵥ e) i) - ∫ y, G i y ∂ν)
   let L := Real.exp D * C w
-  have htail (G : Fin m → ℝ → ℝ) (hg : ∀ i, Measurable (G i)) (hd' : ∀ i y, |G i y| ≤ if i.val < r then H (w i,y) else 0) :
+  have htail (G : Fin m → ℝ → ℝ) (hg : ∀ i, Measurable (G i))
+      (hd' : ∀ i y, |G i y| ≤ if i.val < r then H (w i,y) else 0) :
       stdPi m {e | M ≤ S G e} ≤ ENNReal.ofReal L := by
     refine le_trans (projected_trial P hs hP hd hc hβ hβ₁ hM ht.le ht'
-      (fun i => if i.val < r then V (w i) else 0) (fun i => by split <;> first | exact hv₀ _ | exact le_rfl) (fun i y => G i y - ∫ x, G i x ∂ν)
+      (row w) (hnrow w) (fun i y => G i y - ∫ x, G i x ∂ν)
       (fun i => (hg i).sub_const _) ?_) (ENNReal.ofReal_le_ofReal
         (mul_le_mul_of_nonneg_right (Real.exp_le_exp.2 htr) (hn w)))
     intro i
+    unfold row
     rw [show 2*c = a/2/4^β by
       unfold c
       ring]

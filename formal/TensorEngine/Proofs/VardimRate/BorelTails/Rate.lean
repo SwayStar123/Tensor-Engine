@@ -111,8 +111,8 @@ lemma controlled_forward_budget (P : Observable C) (h : ℝ) (hh : 0 < h) (hh₂
     let A := allPositiveDesign P hP.1 hf
     let H := TailScale.logarithmic (2 / h)
     H.Valid ∧ TestClass P.spec.mat (fun _ => false) (fun _ => 1) (rowGate P.spec P.D) 1 (fun _ => Controlled) ∧
-      ∃ R X : ℕ → ℝ → ℝ, SeedEnvelope (fun _ => 1) (rowGate P.spec P.D) X ∧
-        (∀ k < P.D, StageBudget A H (LinearTest H) R X k) ∧ LinearTest H P.D (classTest P.spec P.cls P.test) := by
+      ∃ X : ℕ → ℝ → ℝ, SeedEnvelope (fun _ => 1) (rowGate P.spec P.D) X ∧
+        (∀ k < P.D, StageBudget A H (LinearTest H) (fun _ => id) X k) ∧ LinearTest H P.D (classTest P.spec P.cls P.test) := by
   have hH : (TailScale.logarithmic (2/h)).Valid := (one_lt_div hh).2 hh₂
   have hcomp : ∀ {i j} {f : (Fin j → ℝ) → ℝ}, Control h f →
       ∀ r : (Fin i → ℝ) → Fin j → ℝ, (∀ u, ‖r u‖ ≤ ‖u‖) → Control h (fun u => f (r u)) :=
@@ -122,10 +122,10 @@ lemma controlled_forward_budget (P : Observable C) (h : ℝ) (hh : 0 < h) (hh₂
       rw [abs_zero]
       positivity⟩) hcomp hP.2.1
   have hi {k j} (hj : j ≤ k) := unit_inp_mem (T := fun _ => Control h) hcomp hr hj
-  obtain ⟨hpop,R,X,hs,hbgt⟩ := one_orientation_budget (allPositiveDesign P hP.1 hf) hH
+  obtain ⟨hpop,X,hs,hbgt⟩ := one_orientation_budget (allPositiveDesign P hP.1 hf)
     (fun _ _ _ => rfl) (measurable_rowGate P.spec hP.1) (fun i => (hr i).controlled hh hh₂)
     P.D (fun _ _ _ hj _ hl => ((hi hj).mul (hi hl)).linearTest hh hh₂)
-  exact ⟨hH, hpop, R, X, hs, hbgt,
+  exact ⟨hH, hpop, X, hs, hbgt,
     (hP.2.2.2.comp hh _ (norm_classTest_arg_le P.spec P.cls)).linearTest hh hh₂⟩
 
 /-- Turn the forward design's resampled invariant into the native all-profile tail. -/
@@ -164,10 +164,10 @@ theorem vardim_borel_stretched_forward (P : Observable C) (q b : ℝ) (hq : 1 �
 theorem vardim_borel_controlled_log_rate (P : Observable C) (h : ℝ) (hh : 0 < h) (hh₂ : h < 2)
     (hP : ControlledAt P h) (hf : P.spec.Forward P.D) (ε : ℝ) (hε : 0 < ε) :
     Upper P {n | ∀ c, 0 < n c} (fun _ => center P (fun _ => 1)) (logScale (2 / h)) ε := by
-  obtain ⟨hH, hpop, R, X, hbase, hB, hT⟩ := controlled_forward_budget P h hh hh₂ hP hf
-  have hi := forward_prefix (allPositiveDesign P hP.1 hf) _ (LinearTest _) R X rfl hH
+  obtain ⟨hH, hpop, X, hbase, hB, hT⟩ := controlled_forward_budget P h hh hh₂ hP hf
+  have hi := forward_prefix (allPositiveDesign P hP.1 hf) _ X rfl hH
     (measurable_rowGate P.spec hP.1) hpop P.D hbase hB
-  exact forward_transfer P hP.1 hf hpop hP.2.2.1 _ (LinearTest _) R X
+  exact forward_transfer P hP.1 hf hpop hP.2.2.1 _ (LinearTest _) (fun _ => id) X
     ⟨hi.good,hi.tests.fixed⟩ hT ε hε
 
 /-- Bounded polynomial gates and bounded readout give the exponential scale at every depth. -/

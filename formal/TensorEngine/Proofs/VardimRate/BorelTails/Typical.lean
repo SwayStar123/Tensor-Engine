@@ -57,6 +57,13 @@ lemma measurable (hp : Typical A H k P) :
 
 end Typical
 
+lemma Typical.init {P : ∀ z, (Fin (A.N z) → Fin k → ℝ) → Prop} (hp : Typical A H k P) :
+    Typical A H (k+1) fun z e => P z (initCol e) := by
+  obtain ⟨S,hm,hc,hs⟩ := hp.measurable
+  refine hc.mono fun z => ?_
+  rw [← weightLaw_initCol_compl (hm z)]
+  exact measure_mono fun e => mt (hs z (initCol e))
+
 variable {G : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop} {R X : ℕ → ℝ → ℝ}
     (hI : LocalControl A H G R X k)
 include hI

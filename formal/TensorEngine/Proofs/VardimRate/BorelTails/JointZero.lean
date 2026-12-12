@@ -1,6 +1,5 @@
 import TensorEngine.Proofs.Programs.Measurable.RateSucc
 import TensorEngine.Proofs.VardimRate.BorelTails.JointSection
-import TensorEngine.Proofs.VardimRate.BorelTails.KernelBall
 import TensorEngine.Proofs.VardimRate.BorelTails.StructuralStops
 
 open Filter MeasureTheory
@@ -23,7 +22,8 @@ lemma JointTests.zero_step (h : JointTests A β d B k Z)
     (hβ : 0 ≤ β) (hB : 0 ≤ B)
     (plan : DegreePlan mat tr φ D d x B) (hk : k < D) (hφ : ∀ a, Measurable (φ a))
     (hgood : PrefixGood A (.power β) (powerBox d) (powerBox x) (k+1))
-    (hs : StageBudget A (.power β) (WeightedTest d B) (powerBox d) (powerBox x) k)
+    {Tc : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop}
+    (hT : TestClass mat tr σ φ θ Tc)
     (hq : qStar mat tr σ φ (limLaw mat tr σ φ θ k) = 0) :
     ∃ Z' : Predictor (k+1), JointTests A β d B (k+1) Z' := by
   let ν := limLaw mat tr σ φ θ k
@@ -32,7 +32,7 @@ lemma JointTests.zero_step (h : JointTests A β d B k Z)
   let W := max 1 ‖a‖
   have hw : 1 ≤ W := le_max_left _ _
   obtain ⟨V,hV,hv⟩ := plan.regressors hk σ ν
-  have hstop := hgood.zero_rows hφ hs.residual hq
+  have hstop := hgood.zero_rows hφ (hT.integrable_resStar_sq hφ) hq
   refine ⟨fun p f => Z p (G f),fun L hL => ?_⟩
   obtain ⟨C,hC,hc'⟩ := averaged_ball plan.row hB hL hV hw hv
   obtain ⟨b,hb,hb'⟩ := h C hC
