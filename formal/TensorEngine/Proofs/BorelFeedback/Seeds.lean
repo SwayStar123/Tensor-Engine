@@ -16,7 +16,7 @@ variable {M L K k : ℕ} {P : Program M L} {q : StagePolicy L}
 def Program.opposite (P : Program M L) (k : ℕ) : Finset ℕ :=
   retained P.mat P.tr 1 P.freeze (P.pop k).law (oppClass P.mat P.tr k)
 
-/-- The seven P446 seed blocks: same/opposite Grams, input correlations, and opposite-row fourth-moment. -/
+/-- Seed tests for same- and opposite-class Grams, input correlations, and opposite-row fourth moments. -/
 def SeedTest (P : Program M L) (k : ℕ) : Set (Row k × Row L → ℝ) :=
   let X := P.same k
   let U := retained P.mat P.tr 1 P.freeze (P.pop k).law (oppClass P.mat P.tr k)

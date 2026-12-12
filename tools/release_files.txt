@@ -1132,6 +1132,7 @@ formal/TensorEngine/Proofs/Blocks/UniversalRegularity.lean
 formal/TensorEngine/Proofs/Blocks/UniversalWitness.lean
 formal/TensorEngine/Proofs/Blocks/Witness.lean
 formal/TensorEngine/Proofs/BorelFeedback/BaireSelector.lean
+formal/TensorEngine/Proofs/BorelFeedback/C3Decoder.lean
 formal/TensorEngine/Proofs/BorelFeedback/CodeDecode.lean
 formal/TensorEngine/Proofs/BorelFeedback/ConditionalGaussianMoment.lean
 formal/TensorEngine/Proofs/BorelFeedback/ConditionalParameterBound.lean
@@ -1151,6 +1152,7 @@ formal/TensorEngine/Proofs/BorelFeedback/FeedbackInputGrowth.lean
 formal/TensorEngine/Proofs/BorelFeedback/FeedbackRegression.lean
 formal/TensorEngine/Proofs/BorelFeedback/FiniteLocalGrowth.lean
 formal/TensorEngine/Proofs/BorelFeedback/FiniteSpanBorel.lean
+formal/TensorEngine/Proofs/BorelFeedback/FirstRepeat.lean
 formal/TensorEngine/Proofs/BorelFeedback/FreshColumnMoments.lean
 formal/TensorEngine/Proofs/BorelFeedback/FrozenPopulation.lean
 formal/TensorEngine/Proofs/BorelFeedback/FrozenSmoothing.lean
