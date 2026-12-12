@@ -860,27 +860,34 @@ class Primitive:
     def forward(self, op: Op, xs: list, p, ctx) -> list:
         """Terms (their max) of the output's scale at init, from the inputs' scales ``xs`` and the parameter's
         `rules.ParamScales` ``p`` (None without one); constraints and assumptions go through ``ctx``."""
-        return semantics.forward(self._rules(), op, xs, p, ctx)
+        return semantics.forward(self._rules(op), op, xs, p, ctx)
 
     def delta(self, op: Op, xs: list, dxs: list, p, ctx) -> list:
         """Terms of the output's change per step in the channel ``ctx.channel`` (`rules.delta`), from the inputs'
         scales and changes (``dxs[i]`` None: no change in this channel)."""
-        return semantics.delta(self._rules(), op, xs, dxs, p, ctx)
+        return semantics.delta(self._rules(op), op, xs, dxs, p, ctx)
 
     def backward(self, op: Op, xs: list, g, p, factor, a) -> list:
         """The gradient scale of each input, given the output's ``g``, the op's fused multiplier ``factor`` (None
         without one) and the `Assumptions` ``a``."""
-        return semantics.backward(self._rules(), op, xs, g, p, factor, a)
+        return semantics.backward(self._rules(op), op, xs, g, p, factor, a)
 
     def param_activation(self, op: Op, xs: list, a, factor=ONE):
         """The parameter's gradient entries are the output gradient's times this (`rules.param_activation`); only
         ops with a parameter define it."""
-        return semantics.param_activation(self._rules(), op, xs, a, factor)
+        return semantics.param_activation(self._rules(op), op, xs, a, factor)
 
-    def _rules(self):
-        if self.rule_set is None:
+    def _rules(self, op):
+        declared = self.rule_set
+        if declared is None:
             raise NotImplementedError(self.kind)
-        return self.rule_set
+        if declared.source is None:
+            return declared
+        from ..defn.rules import instantiate
+        memo = _scoped("term exponent rules", declared)
+        if op not in memo:
+            memo[op] = instantiate(op, _definition(self, op).out, declared)
+        return memo[op]
 
     def runs_rule_set(self, direction: str) -> bool:
         """Whether its rule for ``direction`` (one of `rulelang.DIRECTIONS`) is its rule set's (not a method of its own)."""

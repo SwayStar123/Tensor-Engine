@@ -9,20 +9,20 @@ from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..netsor import Combine
 from ..defn import pointwise, term
-from ..defn.rules import X, Y, derive
+from ..defn import rules as exponents
 from .base import (first_order, AT_LEAST, CARRIES, EXACT, FEATURES, KEPT, MASKED, NONNEGATIVE, POSITIVE, RELEASED,
                    SHIFTS, ZERO, BaseValue, Dependence, InitRows, Primitive, Sums, centred_write, equal, heavier,
                    mix, own_sum, passes, released_zeros_stated, rescaled, scaled_tail, union_restrictions,
                    visible_keys, zero_write, NONPOSITIVE, entry_ceiling, entry_floor)
 
 
-def _expression(a=X, b=Y):
+def _expression(a, b):
     return term.co("add", a, b)
 
 
 class Add(BaseValue, InitRows, Primitive):
     kind = "add"
-    rule_set, assumes, own_stated = derive(kind, _expression())
+    rule_set, assumes, own_stated = exponents.declare(kind, exponents.binary("add"))
     claims = rule_set.claims()
     unit_constant = False
     gradient_order = first_order

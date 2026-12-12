@@ -22,8 +22,8 @@ from ..tp import MOVED_TOL
 from ..lipschitz import UNIT_BOUND, OpBound, const, extent, feature_axes, no_rule, normaliser, trailing
 from ..overlap import Carry, Role
 from ..defn.scalar import machine_epsilon
-from ..defn import term
-from ..defn.rules import W, X, derive
+from ..defn import normalise as radial, term
+from ..defn import rules as exponents
 from .base import (ANY, FEATURES, MAPS, NORMALISED, PARAM, POSITION, SCALE,
                    BaseValue, Dependence, FloorRows, InitRows, Primitive, RowMultiple, Tail, UnsupportedFirstStepError, constant_start, couples_slots, floor_bound, floor_read, mapped_parameter, passes, refuse_unknown_gain, rescaled, unknown_value)
 
@@ -242,7 +242,7 @@ def _occurrence(labels, d, k: int, dims) -> "term.Label":
     return [lab for lab in labels if lab.dim == d][dims[:k].count(d)]
 
 
-def _expression(kind, x=X, over=(), groups=1, axes=(), gain=W, eps=term.Const(()), clamp=None):
+def _expression(kind, x, over, groups, axes, gain, eps, clamp):
     if kind == "layer":
         mean = term.red("mean", over, x, "mean", groups, axes)
         x = term.co("sub", x, mean)
@@ -277,7 +277,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
             y = term.co("mul", y, term.Const((), constant))
         return term.Defn(y, lambda xs_, w, ctx: _normalise(op, xs_[0], w, ctx))
 
-    rule_set, assumes, own_stated = derive(kind, {k: _expression(k) for k in KINDS})
+    rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(radial.normalise, 1))
     # LayerNorm's centring (predict, first_step); the slice flips an uncentred norm passes (sign_equivariant)
     claims = rule_set.claims() + ("CENTRED_MEAN_SQUARE", "NORM_SIGN_EQUIVARIANT")
 

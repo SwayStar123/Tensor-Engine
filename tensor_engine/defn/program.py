@@ -11,8 +11,9 @@ from typing import TYPE_CHECKING
 
 from ..errors import DerivationError
 from ..exponents import ONE
-from ..graph import Dim, graph_inputs
+from ..graph import Dim, conv_extent, graph_inputs, parameter_axes
 from . import contractions, term
+from .correspondence import agrees
 
 if TYPE_CHECKING:
     from .rules import Transfer
@@ -42,6 +43,11 @@ class Reading:
     build: Callable | None = None
     transfer: Transfer | None = None
     resource: term.Term | None = None
+    original: term.Term | None = None
+
+    @property
+    def source(self):
+        return self.node if self.original is None else self.original
 
     def bind(self, graph, inputs, name, factor=ONE):
         values = {}
@@ -57,22 +63,48 @@ class Reading:
                 require(0 <= t.index < len(inputs), t, f"input {t.index}")
                 x = inputs[t.index]
                 require(graph.tensors.get(x.name) is x and x.dims == dims(t), t, "matching graph input dimensions")
-                require(term.laid_out(x, tuple(l for l in t.labels if l.sort == term.FEATURE)) == t.labels,
-                        t, "a proved input layout")
+                layout = x.physical_layout
+                require(layout is not None and len(layout) == len(t.labels)
+                        and len(set(t.labels)) == len(t.labels)
+                        and term.laid_out(x, tuple(l for l in t.labels if l.sort == term.FEATURE), split=True) == t.labels,
+                        t, "one label per recorded physical input axis")
                 values[cell] = x
                 return x
             xs = tuple(apply(a) for a in cell.operands)
             if cell.resource is not None:
                 require(cell.resource not in resources, t, "a joint action law for a repeated parameter or draw")
                 resources.add(cell.resource)
+                if isinstance(cell.resource, term.Param) and not isinstance(t, term.Ein) and not (
+                        isinstance(t, term.Co) and isinstance(t.args[0], term.Ein)):
+                    axes = parameter_axes(xs[0].dims, dims(cell.resource), name)
+                    features = tuple(l for l in cell.operands[0].node.labels if l.sort == term.FEATURE)
+                    require(tuple(features[i] for i in axes) == cell.resource.labels, t,
+                            "the parameter's exact executed axis occurrences")
             label = name if cell is self else f"{name}_{number}"
             number += 1
             y = cell.build(graph, label, factor, *xs)
-            require(y.dims == dims(t), t, "a labelled output layout theorem")
+            from ..primitives import of
+            op = y.producer
+            definition = of(op).defn(op)
+            require(op.inputs == xs and y.dims == dims(t) and definition is not None and agrees(cell, definition.out, op),
+                    t, "the same computation and labelled axes in the expanded definition")
+            from .rules import instantiate
+            instantiate(op, definition.out, of(op).rule_set, requested=cell)
             values[cell] = y
             return y
 
-        return apply(self)
+        # A refused candidate must not leave new parameters, readers or outputs on the caller's graph.
+        before = len(graph.ops)
+        params, tensors, uses = graph.params.copy(), graph.tensors.copy(), graph.base_uses.copy()
+        readers = [(op, op.attrs.copy(), op.own_pairs) for op in graph.ops]
+        try:
+            return apply(self)
+        except Exception:
+            del graph.ops[before:]
+            graph.params, graph.tensors, graph.base_uses = params, tensors, uses
+            for op, attrs, pairs in readers:
+                op.attrs, op.own_pairs = attrs, pairs
+            raise
 
 
 def product(t):
@@ -135,6 +167,12 @@ def matmul(product, scaled):
                 if value != default:
                     spatial[key] = (value,)
             y.producer.attrs["spatial"] = spatial
+            layout = x.physical_layout
+            require(layout is not None and len(layout) == 3 and layout[:2] == ("batch", summed[0].dim),
+                    a, "a recorded channel-first input layout")
+            same = ix.stride == 1 and 2 * ix.lo == ix.dilation * (tap.extent - 1)
+            size = layout[2] if same else conv_extent(layout[2], tap.extent, ix.stride, ix.lo, ix.dilation)
+            y.layout = ("batch", out[0], size)
             return y
         require(a.labels[-len(summed):] == summed and product.labels == a.labels[:-len(summed)] + outputs,
                 product, "a matrix contraction on trailing coordinates")

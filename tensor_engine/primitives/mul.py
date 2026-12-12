@@ -10,18 +10,18 @@ from ..exponents import mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, least
 from ..defn import pointwise, term
-from ..defn.rules import X, Y, derive
+from ..defn import rules as exponents
 from .base import (first_order, CARRIES, NARROWED, NONNEGATIVE, ZERO, Dependence, OwnGains, Primitive, Sums, heavier,
                    rescaled, scaled_tail, subgaussian, weaker, NONPOSITIVE)
 
 
-def _expression(a=X, b=Y):
+def _expression(a, b):
     return term.co("mul", a, b)
 
 
 class Mul(Primitive):
     kind = "mul"
-    rule_set, assumes, own_stated = derive(kind, _expression())
+    rule_set, assumes, own_stated = exponents.declare(kind, exponents.binary("mul"))
     claims = rule_set.claims()
     sums_operands = False
     unit_constant = False

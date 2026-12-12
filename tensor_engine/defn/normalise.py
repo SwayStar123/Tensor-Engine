@@ -25,7 +25,8 @@ def parts(t):
         case term.Co(fn="mul", args=(_, term.Co(fn="rsqrt", args=(
                 term.Co(fn="add", args=(_, term.Const(labels=()) as eps)),)))):
             clamp = False
-        case term.Co(fn="div", args=(_, term.Co(fn="clamp", attr=eps))):
+        case term.Co(fn="div", args=(_, term.Co(fn="clamp", attr=eps, args=(
+                term.Co(fn="sqrt" | "sqrt0", args=(term.Red(),)),)))):
             clamp = True
         case _:
             return None

@@ -21,7 +21,7 @@ from ..netsor import MatMul, Outside
 from ..overlap import Carry, Role
 from ..rulelang import semantics
 from ..defn import matrix, term
-from ..defn.rules import derive
+from ..defn import rules as exponents
 from .base import (EXACT, MAPS, PARAM, POSITION, SUBGAUSSIAN, Accumulation, Base, BaseValue, Dependence,
                    InitRows, Primitive, Tail, UnsupportedFirstStepError, declared_positions, derived_factor,
                    fresh_use, linked_slots, normalised_over, param_along, passes, rescaled, sign_symmetric_draw, stored_std, use_positions, weight_gradient, weight_std)
@@ -535,7 +535,7 @@ class Linear(BaseValue, InitRows, MatrixUse):
 
     propagation_fan_out = matrix.FAN_OUT       # the rows of the matrix whose init action on a change `DELTA` reads
 
-    rule_set, assumes, own_stated = derive(kind, _expression(*matrix.operands()))
+    rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(matrix.contraction, 1))
     claims = rule_set.claims()
 
     def overlap_carry(self, op, i):

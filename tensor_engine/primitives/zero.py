@@ -7,17 +7,17 @@ from ..objectives import CROSS_ENTROPY
 from ..graph import DENSE, Graph, Tensor
 from ..lipschitz import scaled
 from ..defn import pointwise, term
-from ..defn.rules import X, derive
+from ..defn import rules as exponents
 from .base import Dependence, OwnGains, Primitive, Sums, rescaled
 
 
-def _expression(x=X):
+def _expression(x):
     return term.Const(x.labels, 0.0, like=x)
 
 
 class Zero(Primitive):
     kind = "zero"
-    rule_set, assumes, own_stated = derive(kind, _expression())
+    rule_set, assumes, own_stated = exponents.declare(kind, exponents.zero())
     sums_operands = False
     unit_constant = False
     affine = True

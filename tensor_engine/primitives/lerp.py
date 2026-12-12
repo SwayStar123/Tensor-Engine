@@ -13,7 +13,7 @@ from ..exponents import mono_max
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound
 from ..defn import pointwise, term
-from ..defn.rules import W, X, Y, derive
+from ..defn import rules as exponents
 from .base import (first_order, CARRIES, Dependence, Primitive, equal, own_sum, rescaled, weight_gradient, weight_std,
                    per_entry_support, use_positions)
 
@@ -45,13 +45,13 @@ def _root_mean(ma: float, mb: float, s: float) -> float:
     return math.sqrt(top) * enclosed_midpoint(f"a lerp's E|out| at ma {ma:g}, mb {mb:g}, s {s:g}", low, high)
 
 
-def _expression(a=X, b=Y, w=W):
+def _expression(a, b, w):
     return term.co("add", a, term.co("mul", w, term.co("sub", b, a)))
 
 
 class Lerp(Primitive):
     kind = "lerp"
-    rule_set, assumes, own_stated = derive(kind, _expression())
+    rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(exponents.interpolate, 2))
     claims = rule_set.claims()
     unit_constant = False
     gradient_order = first_order
