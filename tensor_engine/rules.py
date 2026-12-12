@@ -150,7 +150,22 @@ def init_gain(size: Mono) -> Mono:
 def coherent_dims(op: Op, assumptions: Assumptions) -> tuple[str, ...]:
     """The names of the dims ``Assumptions.init_coherent`` reads this op coherent along at init: summed dims, a
     summed count, and its averaged count (`graph.AVERAGED`, an independent verdict: `average_coherence`)."""
-    return next((dims for output, dims in assumptions.init_coherent or () if output.source is op.output.source), ())
+    dims = next((dims for output, dims in assumptions.init_coherent or () if output.source is op.output.source), ())
+    return canonical_coherence_dims(op, dims)
+
+
+def coherence_aliases(op: Op) -> dict[str, str]:
+    """Feature spellings of a declared count over exactly the same coordinate, not additional sums."""
+    return {slot_dim(op, total.axes[0]).name: total.count_alias for total in primitives.of(op).forward_sums(op)
+            if total.count_alias is not None}
+
+
+def canonical_coherence_dims(op: Op, dims: tuple[str, ...]) -> tuple[str, ...]:
+    """Read each spelled coordinate as its count where the primitive declares an alias."""
+    if not any(not name.startswith(COUNT) for name in dims):
+        return dims
+    aliases = coherence_aliases(op)
+    return tuple(aliases.get(name, name) for name in dims)
 
 
 @functools.cache
@@ -177,17 +192,15 @@ def coherent_average_names(assumptions: Assumptions) -> tuple[str, ...]:
 
 
 def summed_links(op: Op) -> tuple[tuple, ...]:
-    """The input and parameter axes (``("in", input, axis)``, ``("param", side, axis)``) of each coordinate ``op`` sums
-    over: each axis link (`Primitive.axis_links`) of them that joins no output axis, and each such axis no link names
-    (a convolution's kernel window) alone."""
-    sides = ("out_dims", "in_dims") if op.param else ()
-    slots = ([("in", i, k) for i, t in enumerate(op.inputs) for k in range(len(t.dims))]
-             + [("param", side, k) for side in sides for k in range(len(getattr(op.param, side)))])
-    links = primitives.of(op).axis_links(op)
-    inner = [tuple(end for end in link if end[0] in ("in", "param")) for link in links]
-    linked = {end for ends in inner for end in ends}
-    summed = tuple(ends for ends, link in zip(inner, links) if ends and all(end[0] != "out" for end in link))
-    return summed + tuple((slot,) for slot in slots if slot not in linked)
+    """The input and parameter slots of each coordinate a primitive declares summed in `ForwardSum.axes`."""
+    prim = primitives.of(op)
+    axes = tuple(axis for total in prim.forward_sums(op) for axis in total.axes or () if isinstance(axis, tuple))
+    if not axes:
+        return ()
+    linked = primitives.base.linked_slots(op, prim.reduction_links(op))
+    components = dict.fromkeys(tuple(linked.get(axis, (axis,))) for axis in axes)
+    return tuple(ends for component in components
+                 if (ends := tuple(end for end in component if end[0] in ("in", "param"))))
 
 
 def slot_dim(op: Op, end: tuple):
@@ -195,17 +208,28 @@ def slot_dim(op: Op, end: tuple):
     return op.inputs[end[1]].dims[end[2]] if end[0] == "in" else getattr(op.param, end[1])[end[2]]
 
 
+def unanchored_summed_dims(op: Op) -> tuple:
+    """Dims reduced at known physical axes without evidence of their logical slots."""
+    physical = dict.fromkeys(axis for total in primitives.of(op).forward_sums(op) for axis in total.axes or ()
+                             if isinstance(axis, primitives.base.PhysicalSumAxis))
+    return tuple(axis.dim for axis in physical)
+
+
+def _summed_feature_dims(op: Op) -> tuple:
+    return tuple(slot_dim(op, ends[0]) for ends in summed_links(op)) + unanchored_summed_dims(op)
+
+
 def summed_dims(op: Op) -> tuple:
     """The dims ``op`` sums over, one per summed coordinate (`summed_links`), and the counts it sums over
     (`Primitive.count_dims`, its averaged count aside)."""
     counts = tuple(d for d in primitives.of(op).count_dims(op) if d.name != AVERAGED)
-    return tuple(slot_dim(op, ends[0]) for ends in summed_links(op)) + counts
+    return _summed_feature_dims(op) + counts
 
 
 def coherence_dims(op: Op) -> tuple:
     """The dims an ``Assumptions.init_coherent`` entry of ``op`` may name: its summed dims and its averaged count (and
     a sum over copies' dims, `solve._check_coherent_tensors`)."""
-    return summed_dims(op) + tuple(d for d in primitives.of(op).count_dims(op) if d.name == AVERAGED)
+    return _summed_feature_dims(op) + primitives.of(op).coherence_count_dims(op)
 
 
 def coherent_entry(op: Op, assumptions: Assumptions) -> tuple:
@@ -215,7 +239,7 @@ def coherent_entry(op: Op, assumptions: Assumptions) -> tuple:
     where the entry names one (`graph.COUNT`: `count_dims` builds the op's dependence), no layout attribute."""
     sides = op.param.out_dims + op.param.in_dims if op.param else ()
     names = coherent_dims(op, assumptions)
-    counts = primitives.of(op).count_dims(op) if any(name.startswith(COUNT) for name in names) else ()
+    counts = primitives.of(op).coherence_count_dims(op) if any(name.startswith(COUNT) for name in names) else ()
     dims = {d.name: d for d in (*(d for t in op.inputs for d in t.dims), *sides, *op.output.dims, *counts)}
     unknown = sorted(set(names) - dims.keys())
     if unknown:
