@@ -4,6 +4,7 @@ core (`Core/Term.lean`, `reads.term`); and which axes index one coordinate space
 one label names). Without the core every read is the top: `index_maps.unknown`, no locality, no key consumed."""
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from fractions import Fraction
 
@@ -124,7 +125,8 @@ def _encode(op: Op, defn: term.Defn, query="reads.term") -> str:
             return f"stop {own} {ids[id(t.arg)]}"
         if isinstance(t, term.Fold):
             return f"fold {own} {ids[id(t.step)]} {ids[id(t.stream)]}"
-        if isinstance(t, term.Const) and not t.labels and isinstance(t.value, float) and t.value == float("-inf"):
+        if (isinstance(t, term.Const) and not t.labels and isinstance(t.value, float)
+                and math.isinf(t.value) and t.value < 0):
             return "masked"
         if isinstance(t, term.Const) and t.like is not None:
             return f"shape {own} {ids[id(t.like)]}"
