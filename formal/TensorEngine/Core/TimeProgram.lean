@@ -1,0 +1,357 @@
+/- Schedule instructions. Orders of filters live on batch and step count; the rows, damping and decay read
+   monomials after exposure. The linear forms are generated from the claims in claims/schedules.py. -/
+import TensorEngine.Core.SignLog
+import TensorEngine.Core.TimeFilter
+import TensorEngine.Core.TimeForms
+import TensorEngine.Core.TimeUnits
+
+namespace TensorEngine.Core.Time.Program
+
+open TensorEngine.Rules Forms
+
+inductive Memory where | fixed | hybrid | slow deriving DecidableEq
+inductive Response where | auto | centred | undetermined | critical | below deriving DecidableEq
+inductive Regime where | declared | weak | drift | off deriving DecidableEq
+inductive Limit where | fixed | declared | fast | slow | hybrid deriving DecidableEq
+inductive Moment where | first | second | rms deriving Repr
+inductive Source where | dominance | transform | stated | derived | transform_declared | underived deriving Repr
+inductive Premise where
+  | iso | dominance | memory | forgetting | displacement | kept | moving | clock | equal | run | within | representable
+  | filter | fixed | declared | slow | hybrid | fast | exponents | degree | centred | gaussian | law | susceptibility
+  | monotonicity | sign | norm | innovations | mehler | negative | unknown | offset
+  | balance | rms | diffusion | clip | dominant | coscaled | shared | duration (matched : Rat)
+  | statedInputs | statedCentred | symmetric | fixedEps | outside | noJoint
+deriving Repr
+
+inductive Reason where
+  | missingRatio | missing (axes : List String) | boundary | crossing | undecided
+  | moment (which : Moment) (why : Reason)
+  | off | uncertain | beyond | custom | stationary | skew | heterogeneous
+  | unavailable (step : Bool) | filter (why : Refusal) | movement | mismatch | ignored | gain | growing | carrier
+  | scale (why : Reason) | readout (why : Reason) | average (why : Refusal)
+  | underived | law | unbounded | ball | weight (negative : Bool)
+  | incomplete | rows | unread | relative | unasserted (effective : Exp)
+  | damping (scales : List Exp) | init | trained | coupled | nonlinear | clipUnknown (why : Reason) | clip (rms : Exp)
+deriving Repr
+
+abbrev Grade := Rat × Rat
+abbrev Result := Except Reason Exp
+structure Demand where
+  mean : Exp
+  ratio : Option Rat
+  ranges : List (String × Rat × Rat)
+
+structure Input extends Demand where
+  noise : Exp
+  delta : Exp
+  batch : Exp
+  tokens : Exp
+  exposure : Exp
+  clocks : Clocks
+  momentum : Option Filter
+  step : Option Filter
+  follows : Bool
+  corrected : Bool
+  executable : Bool
+  sized : Bool
+  adamForm : Bool
+  positiveEps : Bool
+  uncorrected : Bool
+  grade : Option Grade
+  damping : List Grade
+  dominant : Option Bool
+  stationary : Response
+  meanResponse : Option Exp
+  covariance : Option Exp
+  centred : Bool
+  monotone : Option Bool
+  entryBall : Option Bool
+  gaussian : Option Bool
+  window : Option Bool
+  change : Bool
+  relative : Bool
+  boundedClip : Option Bool
+  duration : Option Rat
+  parameter : Option Exp
+  zeroInit : Option Bool
+
+structure Output where
+  lr : Result
+  gain : Result
+  eps : Result
+  decay : Result
+  decoupled : Result
+  coupled : Result
+  update : Result
+  diffusion : Result
+  source : Source
+  rests : List Premise
+
+def valid (m : Memory) (c : Clocks) : Bool :=
+  (c.first == .zero) == (m != .slow) && (c.second == .zero) == (m == .fixed)
+
+def ofOrder (o : Order) : Exp := Exp.normalize [("batch", o.batch - o.steps), ("tokens", o.steps)]
+def H := ofOrder .horizon
+def Input.fixed (i : Input) := i.clocks.second == .zero
+def Input.hybrid (i : Input) := !i.fixed && i.clocks.first == .zero
+def Input.declared (i : Input) := i.meanResponse.isSome || i.covariance.isSome
+def Input.seen (i : Input) (o : Order) := shiftMono i.exposure (ofOrder o)
+def Input.stepNoise (i : Input) := moment_candidate i.noise i.batch
+
+def dominant (d : Demand) (noise : Exp) : Result := do
+  if d.mean == noise then return noise
+  let some r := d.ratio | throw .missingRatio
+  let powers := d.mean - noise
+  let missing := powers.axes.filter fun a => (d.ranges.lookup a).isNone
+  if !missing.isEmpty then throw (.missing missing)
+  let corners := powers.foldr (fun (a, q) xs =>
+    let (lo, hi) := (d.ranges.lookup a).getD (1, 1)
+    if lo == hi then xs.map ((lo, q) :: ·) else xs.flatMap fun x => [(lo, q) :: x, (hi, q) :: x]) [[(r, 1)]]
+  let signs ← (corners.mapM signLog).mapError fun _ => .undecided
+  if signs.contains 0 then throw .boundary
+  if signs.contains 1 && signs.contains (-1) then throw .crossing
+  return if signs.contains 1 then d.mean else noise
+
+def regime (i : Input) (b : Exp) : Regime :=
+  if i.declared then .declared else if i.mean != moment_candidate i.noise i.tokens then .off
+  else if b == i.stepNoise then .weak else .drift
+
+private def whenP (b : Bool) (p : Premise) : List Premise := if b then [p] else []
+
+def clockPremises (i : Input) : List Premise :=
+  let x := i.seen i.clocks.first
+  let y := i.seen i.clocks.second
+  let base : List Premise := [.iso, .dominance, .memory] ++ whenP i.change .forgetting ++
+    whenP (i.delta != []) .displacement ++ whenP (x != [] || y != []) .kept
+  if !i.sized || y == [] then base else
+  base ++ match i.clocks.base with
+  | some (a,b) =>
+    if !i.positiveEps || !i.adamForm || x != y then [.moving]
+    else if a > b then [.clock, .representable]
+    else if a == b then [.equal, .representable]
+    else if x == H && b ≤ 1/2 then [.run, .within, .representable] else [.moving]
+  | none => [.moving]
+
+def report (i : Input) (step : Bool) : Except Reason Filter.Report := do
+  let some f := if step then i.step else i.momentum | throw (.unavailable step)
+  (Filter.report i.clocks f).mapError .filter
+
+def checkMemory (i : Input) (r : Filter.Report) : Except Reason Unit := do
+  for moves in (if r.moves.isEmpty then [some false] else r.moves) do
+    let some moves := moves | throw .movement
+    if moves == (i.clocks.first == .zero) then throw .mismatch
+
+def gain (i : Input) (g : Grade) (r : Except Reason Filter.Report) : Result := do
+  if i.corrected || i.fixed || (g.1 == 0 && i.damping.all (·.1 == 0)) then return []
+  let s ← (← r).total.mapError .filter
+  if s.sign != .pos then throw .gain
+  return i.seen s.order
+
+def ratio (i : Input) (g : Grade) (r : Except Reason Filter.Report) : Except Reason (Exp × Option Bool) := do
+  if i.hybrid && g.1 == 1 && i.damping.all (·.1 == 0) then return ([], none)
+  if i.clocks.first != .zero && !i.follows then throw .ignored
+  let f ← r
+  let v ← f.ratio.mapError .filter
+  if !v.le .zero then throw .growing
+  return (i.seen v, f.nonneg)
+
+def limit (i : Input) (v : Option Exp) (p : Rat) : Limit :=
+  if i.fixed then .fixed else if i.declared then .declared
+  else if v.any (· != H) && !(p == 1 && i.clocks.first == .zero) then .fast
+  else if i.clocks.first != .zero then .slow else .hybrid
+
+def gated (i : Input) (l : Limit) := l == .fast || (l == .fixed && !i.declared)
+
+def unused (i : Input) : List Premise :=
+  if i.window.isNone || i.gaussian.isNone then []
+  else if i.declared then [.statedInputs]
+  else if i.fixed && i.stationary == .centred then [.statedCentred]
+  else if i.gaussian == some false then [.symmetric]
+  else if i.dominant == some true then [.fixedEps]
+  else whenP (i.window == some false) .outside
+
+inductive Answer where
+  | derived | declared | refuse (why : Reason)
+
+def gate (i : Input) (g : Grade) (v : Option Exp) (nonneg : Option Bool) (proved : Bool) :
+    Answer × List Premise :=
+  if i.centred || i.stationary == .centred then
+    let ps := whenP (!i.centred) .degree ++ whenP (i.stationary == .centred) .centred
+    if proved then (.derived, ps ++ [.gaussian]) else (.declared, ps ++ [.law, .susceptibility])
+  else if g.1 == 1 || v.isNone || i.monotone != some true then
+    (.refuse .underived, whenP (i.monotone == some false) .monotonicity)
+  else if i.gaussian != some true then (.refuse .law, [])
+  else if g.1 != 0 || g.2 != 0 then (.refuse .unbounded, [])
+  else match i.entryBall with
+  | none => (.refuse .ball, [.monotonicity])
+  | some entries =>
+    let ps : List Premise := [.monotonicity, if entries then .sign else .norm, .innovations]
+    if nonneg == some true then (.declared, ps ++ [.mehler])
+    else if v != some [] then (.refuse (.weight nonneg.isSome), ps)
+    else (.declared, ps ++ [if nonneg.isSome then .negative else .unknown])
+
+def rows (m : Exp) (cov : Option Exp) (delta : Exp) : Result :=
+  if cov.all fun c => (fixed_matching m c).le H && H.le (fixed_matching m c) then
+    .ok (horizon_response H m delta []) else .error .rows
+
+def least (xs : List Exp) : Result :=
+  match xs.find? (fun x => xs.all (x.le ·)) with
+  | some x => .ok x
+  | none => .error (.damping xs)
+
+def trained (i : Input) : Result :=
+  if i.zeroInit == some true || i.delta == [] then .ok i.delta
+  else if i.zeroInit.isNone then .error .init
+  else if i.delta.le [] then .ok []
+  else if Exp.le [] i.delta then .ok i.delta else .error .trained
+
+def decay (delta trained lr : Exp) := decay_displacement H delta trained - lr
+
+def read (f b : Exp) (g : Grade) := transform_response (Exp.smul g.1 f) (Exp.smul g.2 b)
+
+def stepRms (i : Input) (g : Grade) (b gain lr : Exp) : Result := do
+  let second := Exp.smul g.2 b
+  if g.1 == 0 then return step_rms lr [] second
+  let avg ← (top i.clocks.first .horizon).mapError .average
+  let f ← (dominant i.toDemand (filtered_noise i.stepNoise (i.seen avg))).mapError (.moment .rms)
+  return step_rms lr (Exp.smul g.1 (f + gain)) second
+
+def refuse (r : Reason) (source : Source) (ps : List Premise) : Output :=
+  ⟨.error r, .error r, .error r, .error r, .error r, .error r, .error r, .error r, source, ps⟩
+
+/-- The gate and row instructions share one reading of the filter and of the two states. -/
+structure Reading where
+  g : Grade
+  b : Exp
+  gain : Exp
+  v : Option Exp
+  nonneg : Option Bool
+  f : Exp
+  baseline : Result
+  cov : Option Exp
+  rests : List Premise
+
+def Reading.limitOf (r : Reading) (i : Input) := limit i r.v r.g.1
+
+def gaussian (i : Input) := i.gaussian.isSome && i.window.isSome && (unused i).isEmpty
+
+def Reading.check (r : Reading) (i : Input) :=
+  gate i r.g r.v r.nonneg (i.fixed && gaussian i && regime i r.b == .weak)
+
+def finish (i : Input) (r : Reading) (source : Source) (ps : List Premise) : Output := Id.run do
+  let x ← match r.baseline with
+    | .ok x => pure x
+    | .error e => return refuse e source ps
+  let weak := regime i r.b == .weak
+  if !weak && i.duration.isSome then return refuse .unread source ps
+  if i.relative && !i.delta.le [] then return refuse .relative source ps
+  let effective := x + r.gain - i.delta
+  let matched := effective.get "tokens"
+  let shift := Exp.smul (i.duration.getD matched - matched) i.tokens
+  let lr : Result := if weak && i.duration.isNone then .error (.unasserted effective) else .ok (x + shift)
+  let joint := [Limit.fixed, .fast, .declared].contains (r.limitOf i)
+  let scales := (i.damping.map (read r.f r.b)).eraseDups
+  let eps := if i.dominant == some true then Except.ok [] else least scales
+  let size := trained i
+  let perStep := size.map (decay_displacement H i.delta)
+  let wd := size.bind fun t => lr.map (decay i.delta t)
+  let l2 := if joint then Except.error Reason.coupled else
+    lr.bind fun _ => size.map fun t => i.mean - i.parameter.getD [] - t - shift
+  let update := lr.bind (stepRms i r.g r.b r.gain)
+  let diffusion := lr.bind fun l =>
+    if joint then .ok (step_diffusion l (Exp.smul (1/2) (r.cov.getD [])) [])
+    else if r.g.1 == 1 then .ok (step_diffusion l (Exp.smul r.g.2 r.b + i.stepNoise) r.gain)
+    else .error Reason.nonlinear
+  let ps := ps ++ whenP (i.parameter.isSome && !joint && lr.isOk) .balance ++
+    whenP (update.isOk && r.g.1 != 0) .rms ++ whenP diffusion.isOk .diffusion
+  if i.boundedClip == some false then
+    if let .ok l := lr then
+      match update with
+      | .error e => return refuse (.clipUnknown e) source ps
+      | .ok u => if !(u - l).le [] then return refuse (.clip (u - l)) source ps
+  let ps := ps ++ whenP (i.boundedClip.isSome && lr.isOk) .clip ++
+    whenP (!scales.isEmpty && eps.isOk) (if i.dominant == some true then .dominant else .coscaled) ++
+    whenP (i.dominant != some true && eps.isOk && scales.length > 1) .shared ++
+    whenP (weak && lr.isOk) (.duration matched)
+  return ⟨lr, .ok r.gain, eps, wd, perStep, l2, update, diffusion, source, ps⟩
+
+def issue (i : Input) (r : Reading) : Output :=
+  let l := r.limitOf i
+  let ps := r.rests ++ match l with
+    | .fixed => [.fixed]
+    | .declared => [.declared]
+    | .fast => []
+    | _ => [if l == .slow then .slow else .hybrid] ++ whenP (gaussian i) .gaussian
+  if gated i l then
+    let (answer, proof) := r.check i
+    let ps := ps ++ whenP r.v.isSome .fast ++ proof
+    match answer with
+    | .refuse e => refuse e .underived ps
+    | _ =>
+      let src := if i.stationary == .centred then Source.stated else
+        match answer with | .derived => .derived | _ => .transform_declared
+      finish i r src (ps ++ whenP i.fixed .offset)
+  else if i.declared then finish i r .stated (ps ++ [.exponents])
+  else finish i r .transform ps
+
+def failure {α : Type} : Except Reason α → Option Reason
+  | .error e => some e
+  | .ok _ => none
+
+def prepare (i : Input) : Except (Reason × Source × List Premise) Reading := do
+  let a := dominant i.toDemand (moment_candidate i.noise i.tokens)
+  let b := dominant i.toDemand i.stepNoise
+  let root := b.toOption.getD []
+  let mode := regime i root
+  let err := (if i.fixed then none else (failure a).map (.moment .first)) <|> (failure b).map (.moment .second)
+  let custom := [i.clocks.first, i.clocks.second].any fun x => x != .zero && x != .horizon
+  let beyond := [i.clocks.first, i.clocks.second].any fun x => x.le .horizon && x != .horizon
+  let ps := clockPremises i
+  let src := if i.fixed && i.stationary == .undetermined then Source.underived else .dominance
+  if i.dominant.isNone then throw (.uncertain, src, ps)
+  if let some e := err then throw ((if mode == .off then .off else e), src, ps)
+  if i.uncorrected && beyond then throw (.beyond, src, ps)
+  if custom && mode != .weak && !i.declared then throw (.custom, src, ps)
+  let ps := ps ++ whenP (!i.fixed && !i.executable) .filter
+  let mom := report i false
+  let step := report i true
+  if !i.fixed then
+    for report in [mom, step] do
+      if let .error e := report.bind (checkMemory i) then throw (e, src, ps)
+  if i.fixed && i.stationary == .undetermined then throw (.stationary, src, ps)
+  if i.fixed && i.stationary == .below then throw (.skew, src, ps)
+  let some g := i.grade | throw (.heterogeneous, src, ps)
+  let ps := ps ++ whenP (mode == .weak && i.fixed && !i.executable) .filter
+  let gainResult := (gain i g step).mapError .scale
+  let k := gainResult.toOption.getD []
+  let ratioResult := if mode == .weak then (ratio i g mom).map some else .ok none
+  let measured := ratioResult.toOption.join
+  let v := measured.map (·.1)
+  let carrier : Except Reason Unit := do
+    if v.any (· != H) then
+      if ← (← mom).carried.mapError .filter then throw .carrier
+  let f := (v.elim (if i.fixed then root else a.toOption.getD []) (filtered_noise root)) + k
+  let u := read f root g
+  let joint := v.isSome || i.fixed
+  let m := if i.declared then i.meanResponse.getD [] else if joint then fixed_mean_response i.mean k f u else u
+  let cov := if i.declared then i.covariance else
+    if joint then some (fixed_integrated_covariance u (v.getD [])) else none
+  let baseline : Result := do
+    let _ ← gainResult
+    let _ ← ratioResult.mapError .readout
+    let _ ← carrier.mapError .readout
+    if mode == .off then throw .off
+    if i.declared && (i.meanResponse.isNone || cov.isNone) then throw .incomplete
+    rows m cov i.delta
+  return ⟨g, root, k, v, measured.bind (·.2), f, baseline, cov, ps⟩
+
+def schedule (i : Input) : Output :=
+  match prepare i with
+  | .error (e, src, ps) => refuse e src ps
+  | .ok r =>
+    let o := issue i r
+    let tail := if !i.fixed then [] else unused i ++
+      whenP (!i.declared && gaussian i && i.centred && regime i r.b != .weak) .noJoint
+    {o with rests := o.rests ++ tail}
+
+end TensorEngine.Core.Time.Program
