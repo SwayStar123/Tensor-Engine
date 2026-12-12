@@ -125,15 +125,6 @@ class StopGradient(BaseValue, Primitive):
     def limit(self, op, model, xs, layer, name):
         return model.tape.detach(xs[0], name)       # the same series; nothing is recorded, so no gradient reaches xs[0]
 
-    # ----- frontend --------------------------------------------------------------------------------------------------
-    def traced(self):
-        return (stop_gradient,)
-
-    def trace(self, builder, node, args):
-        from ..frontend import Value
-        x = args[0]
-        return Value(builder.g.stop_gradient(x.tensor, node.name), list(x.axes))
-
     # ----- validation ------------------------------------------------------------------------------------------------
     def conformance_case(self):
         from ..validate import SMALL_SIZES, ConformanceCase, powered_seeds

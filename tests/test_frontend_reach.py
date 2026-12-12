@@ -2420,3 +2420,52 @@ def test_a_position_concat_layout_reads_its_physical_axis(axis, layout):
     op = SimpleNamespace(attrs={"along": "positions", "physical_axis": axis}, inputs=[part(4), part(3)],
                          output=SimpleNamespace(dims=("f",)))
     assert Concat().output_layout(op) == layout
+
+
+def _custom_gate(x, *, shift=1.):
+    return torch.special.expit(x + shift)
+
+
+def test_registered_function_binds_keywords_and_checks_the_graph():
+    from tensor_engine import register_definition
+    from tensor_engine.defn import term as t
+
+    def definition(x, *, shift):
+        return t.Defn(t.co("sigmoid", t.co("add", x, t.Const((), shift))))
+    remove = register_definition(_custom_gate, definition)
+    try:
+        traced = _trace(lambda m, x: _custom_gate(x, shift=2.), check=True)
+        assert _kinds(traced) == ["linear", "offset", "act", "linear"]
+        assert traced.graph.ops[1].attrs["value"] == 2.
+        assert derive_for(traced.graph, ADAM).scales["out.weight"].trained
+    finally:
+        remove()
+
+
+def test_registered_module_cannot_hide_a_wrong_definition():
+    from tensor_engine import register_definition
+    from tensor_engine.defn import term as t
+
+    class Gate(nn.Module):
+        def forward(self, x):
+            return torch.sigmoid(x)
+
+    class Model(_Block):
+        def __init__(self, width):
+            super().__init__(width, lambda m, x: m.gate(x))
+            self.gate = Gate()
+
+    remove = register_definition(Gate, lambda x: t.Defn(t.co("tanh", x)))
+    try:
+        with pytest.raises(FrontendError, match="disagree|differ|mismatch"):
+            trace(Model, TOKENS, (8, 16), {"x": "BTF"}, check=True)
+    finally:
+        remove()
+    # Removing a registration returns to tracing through the module.
+    assert trace(Model, TOKENS, (8, 16), {"x": "BTF"}).graph.ops[1].attrs["fn"] == "sigmoid"
+
+
+def test_compound_torch_binding_has_no_special_primitive():
+    traced = _trace(lambda m, x: F.tanhshrink(x), check=True)
+    assert _kinds(traced) == ["linear", "act", "scale", "add", "linear"]
+    assert traced.graph.ops[1].attrs["fn"] == "tanh"
