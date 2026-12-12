@@ -245,11 +245,15 @@ def spatial(op, ctx) -> dict:
 
 
 def _matmul(op, x, w, ctx):
-    """A position-wise use's kernel: `torch_ops.embedding` (its recorded options), else `torch_ops.linear`."""
+    """A matrix use over the trailing features."""
     from .. import torch_ops
     transpose = bool(op.attrs.get("execution_transpose", op.attrs.get("transpose")))
     if "embedding" in op.attrs:
         return torch_ops.embedding(x, w, ctx.factor(op), transpose=transpose, **op.attrs["embedding"])
+    if "batched" in op.attrs:
+        p = op.param
+        return torch_ops.grouped(x, w, len(p.group_dims), len(p.out_dims), len(p.in_dims),
+                                 op.attrs["batched"], ctx.factor(op))
     assert executes_plain_linear(op)
     return torch_ops.linear(x, w, len(op.param.out_dims), len(op.param.in_dims), ctx.factor(op), transpose=transpose)
 
@@ -607,6 +611,61 @@ class MatrixUse(Primitive):
         return model.tape.scale(_product(op, model, xs[0], layer, name, f), f, name)
 
 
+    def defn(self, op):
+        """factor W x over the side it reads (a transposed use: its out dims), a convolution's over each output
+        position's window; a routed member's group label counts its selected members."""
+        p, x = op.param, op.inputs[0]
+        over = op.attrs.get("support_over")
+        transpose = bool(op.attrs.get("transpose"))
+        kernel = op.attrs.get("kernel")
+        dims = {side: getattr(p, side) for side in ("group_dims", "out_dims", "in_dims")}
+        if kernel is None:      # its sides: its input's / output's trailing dims (a raw view reads a parameter block)
+            for side, t in zip(("out_dims", "in_dims") if transpose else ("in_dims", "out_dims"), (x, op.output)):
+                if len(t.dims) < len(dims[side]):
+                    raise ValueError(f"{op.output.name}: {t.name} has fewer dims than the parameter's {side}")
+                dims[side] = t.dims[len(t.dims) - len(dims[side]):]
+        # A routed group can share a dim name with an independent feature axis of each member.
+        sides = {}
+        for side, ds in dims.items():
+            routed = not p.group_dims or side == "group_dims"
+            sides[side] = tuple(term.feature(d, f"/{side}{j}", op.attrs["support"] if routed and d == over else None)
+                                for j, d in enumerate(ds))
+        w = term.Param(sum(sides.values(), ()), tuple((side, j) for side, labels in sides.items()
+                                                      for j in range(len(labels))))
+        read, other = (sides["out_dims"], sides["in_dims"]) if transpose else (sides["in_dims"], sides["out_dims"])
+        group = sides["group_dims"] if "batched" in op.attrs else ()
+        if kernel is not None:          # (batch, channels, *space): each position's window of the kernel's taps
+            channels = group + read[:-1]
+            labels = (term.B, *channels, term.P)
+            if group:
+                packed = term.Label("channels_in", term.FEATURE, extent=("mul", *x.dims), packed=channels)
+                xs = term.move(labels, term.Radix((packed,), channels), term.Input((term.B, packed, term.P), 0))
+            else:
+                xs = term.Input(labels, 0)
+            patches = term.patches(xs, read[-1], op.attrs.get("spatial"))
+            y = term.ein((term.B, *group, *other, term.P), patches, w, name="forward",
+                         grads=("input gradient", "weight gradient"))
+            if group:
+                packed = term.Label("channels_out", term.FEATURE, extent=("mul", *op.output.dims),
+                                    packed=group + other)
+                y = term.move((term.B, packed, term.P), term.Radix(group + other, (packed,)), y)
+
+            def execute(xs, w, ctx):
+                from .. import torch_ops
+                return torch_ops.convolution(xs[0], w, ctx.factor(op), **spatial(op, ctx))
+            return term.Defn(term.co("mul", y, term.Fac()), execute)
+        operands = group + read if op.attrs.get("batched") else read
+        prefix = tuple(term.feature(d, f"@{k}") for k, d in enumerate(x.dims[:len(x.dims) - len(operands)]))
+        lookup = is_lookup_input(x)
+        ins = term.laid_out(x, prefix + operands)
+        if ins[-len(operands):] != operands:
+            ins = (term.B, term.P, *prefix, *operands)
+        outs = ins[:-len(operands)] + group + other
+        y = term.ein(outs, term.Input(ins, 0, lookup), w, name="forward",
+                     grads=(None, "row gradient") if lookup else ("input gradient", "weight gradient"))
+        return term.Defn(term.co("mul", y, term.Fac()), lambda xs, w_, ctx: _matmul(op, xs[0], w_, ctx))
+
+
 class Linear(BaseValue, InitRows, MatrixUse):
     kind = "linear"
     assumes = ()
@@ -644,41 +703,6 @@ class Linear(BaseValue, InitRows, MatrixUse):
 
     def gradient_outer_product(self, op):
         return self.gradient_support(op) in ("full", "columns")
-
-    def defn(self, op):
-        """factor W x over the side it reads (a transposed use: its out dims), a convolution's over each output
-        position's window; a routed member's group label counts its selected members."""
-        from .. import torch_ops
-        p, x = op.param, op.inputs[0]
-        over = op.attrs.get("support_over")
-        transpose = bool(op.attrs.get("transpose"))
-        kernel = op.attrs.get("kernel")
-        dims = {side: getattr(p, side) for side in ("group_dims", "out_dims", "in_dims")}
-        if kernel is None:      # its sides: its input's / output's trailing dims (a raw view reads a parameter block)
-            for side, t in zip(("out_dims", "in_dims") if transpose else ("in_dims", "out_dims"), (x, op.output)):
-                if len(t.dims) < len(dims[side]):
-                    raise ValueError(f"{op.output.name}: {t.name} has fewer dims than the parameter's {side}")
-                dims[side] = t.dims[len(t.dims) - len(dims[side]):]
-        sides = {side: tuple(term.feature(d, f"/{side}{j}", op.attrs["support"] if d == over else None)
-                             for j, d in enumerate(ds)) for side, ds in dims.items()}
-        w = term.Param(sum(sides.values(), ()), tuple((side, j) for side, labels in sides.items()
-                                                      for j in range(len(labels))))
-        read, other = (sides["out_dims"], sides["in_dims"]) if transpose else (sides["in_dims"], sides["out_dims"])
-        if kernel is not None:          # (batch, channels, *space): each position's window of the kernel's taps
-            patches = term.patches(term.Input((term.B, *read[:-1], term.P), 0), read[-1], op.attrs.get("spatial"))
-            y = term.ein((term.B, *other, term.P), patches, w, name="forward",
-                         grads=("input gradient", "weight gradient"))
-            return term.Defn(term.co("mul", y, term.Fac()),
-                             lambda xs, w_, ctx: torch_ops.convolution(xs[0], w_, ctx.factor(op), **spatial(op, ctx)))
-        prefix = tuple(term.feature(d, f"@{k}") for k, d in enumerate(x.dims[:len(x.dims) - len(read)]))
-        lookup = is_lookup_input(x)
-        ins, outs = term.laid_out(x, prefix + read), term.laid_out(op.output, prefix + other)
-        if [lab for lab in ins if lab.sort != term.FEATURE] != [lab for lab in outs if lab.sort != term.FEATURE]:
-            ins, outs = (term.B, term.P, *prefix, *read), (term.B, term.P, *prefix, *other)   # position-wise all the same
-        xs_ = term.Input(ins, 0, lookup)
-        y = term.ein(outs, xs_, w, name="forward",
-                     grads=(None, "row gradient") if lookup else ("input gradient", "weight gradient"))
-        return term.Defn(term.co("mul", y, term.Fac()), lambda xs, w_, ctx: _matmul(op, xs[0], w_, ctx))
 
     builders = ("linear", "conv")
 

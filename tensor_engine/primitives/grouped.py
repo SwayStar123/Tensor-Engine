@@ -76,9 +76,6 @@ class Grouped(MatrixUse):
 
     builders = ("grouped", "grouped_conv")
 
-    def keeps_entries(self, op):
-        return False
-
     def axis_links(self, op):
         # output (group, *out); weight (group | out | in); a conv's kernel window is no axis of x
         out = [[("out", 1 + j), ("param", "out_dims", j)] for j in range(len(op.output.dims) - 1)]
@@ -148,16 +145,6 @@ class Grouped(MatrixUse):
         return zero_unless(reached.reshape(*lead, *step.w_shape[:n_group], *[1] * n_out), step.out_shape)
 
     # ----- execution -----------------------------------------------------------------------------------------------
-    def run(self, op, xs, w, ctx):
-        if "kernel" in op.attrs:
-            from .. import torch_ops
-            attrs = spatial(op, ctx)
-            return torch_ops.convolution(xs[0], w, ctx.factor(op), **attrs)
-        from .. import torch_ops
-        p = op.param
-        return torch_ops.grouped(xs[0], w, len(p.group_dims), len(p.out_dims), len(p.in_dims),
-                                 op.attrs["batched"], ctx.factor(op))
-
     # ----- frontend ------------------------------------------------------------------------------------------------
     def traced(self):
         return (grouped_linear,)

@@ -91,7 +91,6 @@ class Contract(Primitive):
     bilinear_score = True
 
     def defn(self, op):
-        from .. import torch_ops
         query = term.position(op.attrs["queries"])
         key = term.Label("k", term.KEY, count=op.attrs["keys"], extent=key_position_count(op))
         free = term.features(op.output.dims)
@@ -100,8 +99,12 @@ class Contract(Primitive):
         k = term.Input((term.B, key, *dims), 1)
         scores = term.ein((term.B, query, key, *free), q, k, name="contraction",
                           grads=("query gradient", "key gradient"))
-        return term.Defn(term.co("mul", scores, term.Fac()), lambda xs, w, ctx: torch_ops.contract(
-            xs[0], xs[1], len(op.attrs["over"]), ctx.factor(op)))
+
+        def execute(xs, w, ctx):
+            from .. import torch_ops
+            return torch_ops.contract(
+                xs[0], xs[1], len(op.attrs["over"]), ctx.factor(op))
+        return term.Defn(term.co("mul", scores, term.Fac()), execute)
 
     def index_map(self, op):
         # at the queries, every key's position read

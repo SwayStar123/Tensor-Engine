@@ -12,7 +12,7 @@ from tensor_engine.primitives import of
 from tests.defn_corpus import corpus, graph
 from tests.lipschitz_harness import build
 
-KINDS = ("act", "attend", "contract", "delta_rule", "feature_softmax", "keymask", "linear", "norm", "route",
+KINDS = ("act", "attend", "contract", "delta_rule", "feature_softmax", "grouped", "keymask", "linear", "norm", "route",
          "score_bias", "sink_softmax", "softmax")
 
 

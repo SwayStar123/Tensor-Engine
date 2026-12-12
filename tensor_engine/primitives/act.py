@@ -267,10 +267,13 @@ class Act(BaseValue, ConditionalMean, Primitive):
         return math.inf if verdict == NONE else orders.of(op.inputs[0], n)
 
     def defn(self, op):
-        from .. import torch_ops
         x = op.inputs[0]
         out = term.co(executed(op), term.Input(term.laid_out(x, term.features(x.dims)), 0))
-        return term.Defn(out, lambda xs, w, ctx: torch_ops.act(xs[0], executed(op)))
+
+        def execute(xs, w, ctx):
+            from .. import torch_ops
+            return torch_ops.act(xs[0], executed(op))
+        return term.Defn(out, execute)
 
     @property
     def rule_set(self):
