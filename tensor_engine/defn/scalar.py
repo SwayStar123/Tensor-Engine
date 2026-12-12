@@ -51,6 +51,17 @@ def _number(x):
     return core._fraction(Fraction(x))
 
 
+def program(op, defn, floors=None, ceilings=None):
+    """Reuse the wire DAG while the graph is immutable, never across derivations."""
+    from ..primitives.base import _scoped
+    memo = _scoped("scalar programs")
+    key = op, defn.out, tuple(floors or ()), tuple(ceilings or ())
+    if key not in memo:
+        nodes = term.walk(defn.out)
+        memo[key] = nodes, _encode(op, nodes, floors, ceilings)
+    return memo[key]
+
+
 def _encode(op, nodes, floors, ceilings):
     from ..primitives import of
     from ..primitives.base import unknown_value
@@ -131,9 +142,8 @@ def _top(*args):
 def scalar(op, defn, floors=None, ceilings=None, zeros=(), precision="float16"):
     if defn is None:
         return Facts()
-    nodes = term.walk(defn.out)
-    program = _encode(op, nodes, floors, ceilings)
-    return _reply(f"scalar {precision} {_list(map(int, zeros))} {program} {_visibility(op, nodes)} 0")
+    nodes, wire = program(op, defn, floors, ceilings)
+    return _reply(f"scalar {precision} {_list(map(int, zeros))} {wire} {_visibility(op, nodes)} 0")
 
 
 def _visibility(op, nodes):
@@ -211,13 +221,14 @@ def divisor(op, defn, z, step):
     from ..primitives.base import entry_floor
     if defn is None or not core.available():
         return False
-    nodes = term.walk(defn.out)
+    nodes, wire = program(op, defn)
     signs = any(isinstance(t, term.Sel) or isinstance(t, term.Co) and t.fn == "sqrt" and
                 isinstance(t.args[0], term.Input) for t in nodes)
-    floors = [entry_floor(t) for t in op.inputs] if signs else None
+    if signs:
+        _, wire = program(op, defn, [entry_floor(t) for t in op.inputs])
     ctx = step.ctx if step else None
     precision = str(getattr(ctx, "dtype", "float16")).split(".")[-1]
-    request = f"scalar {precision} {_list(map(lambda v: int(bool(v)), z))} {_encode(op, nodes, floors, None)} "
+    request = f"scalar {precision} {_list(map(lambda v: int(bool(v)), z))} {wire} "
     request += _visibility(op, nodes) + " "
     global_facts = _reply(request + "0")
     if step is None or global_facts.floor:
@@ -247,9 +258,9 @@ def jet(op, defn, z, pz, d=(), z1=(), dp=False):
         return Jet(False, True, (False,) * len(start))
     finish = [*z1, *([bool(pz) and not dp] if op.param else [])] if z1 else start
     moved = [*d, *([dp] if op.param else [])] if d else [False] * len(start)
-    program = _encode(op, term.walk(defn.out), None, None)
+    _, wire = program(op, defn)
     flags = " ".join(_list(map(int, row)) for row in (start, finish, moved))
-    return _jet(f"scalar.jet {flags} {program}")
+    return _jet(f"scalar.jet {flags} {wire}")
 
 
 def uniform(defn, values):
