@@ -16,7 +16,7 @@ variable {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {σ : ℕ → ℝ}
     {φ : (k : ℕ) → (Fin k → ℝ) → ℝ} {θ : ℕ → ℝ} {A : Design mat tr σ φ θ}
     {k : ℕ} {z : A.ι} {e : Fin (A.N z) → Fin k → ℝ}
 
-private lemma projected_response (hp : PositivePrefix A k z e) (w : Fin (A.N z) → ℝ)
+lemma projected_response (hp : PositivePrefix A k z e) (w : Fin (A.N z) → ℝ)
     (i : Fin (A.N z)) :
     let ν := limLaw mat tr σ φ θ k
     let SX := retained mat tr σ φ ν (cls mat tr k)
