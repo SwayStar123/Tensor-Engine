@@ -32,7 +32,7 @@ from ..lipschitz import OpBound, const, extent
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Require, Var, claim
 from ..rulelang import semantics
 from ..index_maps import IndexMap, Map, position_wise
-from .base import (first_order, ANY, FEATURES, NONNEGATIVE, POSITION, SCALE, Dependence, Primitive, Sums,
+from .base import (first_order, ANY, FEATURES, NONNEGATIVE, POSITION, SCALE, Dependence, Primitive,
                    attr_axes, coupled_examples, gradient_formed, own_first, passes, unmasked)
 from ..constants import correlation_midpoint
 from ..softmax_mehler import BACKWARD, FORWARD, MehlerSeries
@@ -51,7 +51,6 @@ class FeatureSoftmax(Primitive):
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    layout_preserving = True
     equivariant = True                  # equal logits along any dim give equal weights along it
     first_step_excluded = (
         "a softmax over the groups of a position axis mixes positions: the weights' law over each group and their "
@@ -89,12 +88,8 @@ class FeatureSoftmax(Primitive):
 
         return term.Defn(out, execute)
 
-    def keeps_entries(self, op):
-        return False
-
     builders = ("feature_softmax", "group_softmax")
 
-    sums = Sums.DECLARED
 
     def index_map(self, op):
         # a group softmax normalises over the groups of a position axis, on the position axis or another

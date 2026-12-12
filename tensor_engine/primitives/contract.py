@@ -20,7 +20,7 @@ from ..overlap import Carry, Role
 from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, X, Change, Expr, Flag, If, Input, Str, Sub, Sum,
                         SumGains, Var, activation_gain, claim, present, semantics, trained_common)
 from ..index_maps import IndexMap, Map
-from .base import (first_order, KEYS, POSITION, Accumulation, Dependence, Primitive, Sums, UnsupportedFirstStepError, attr_axes,
+from .base import (first_order, KEYS, POSITION, Accumulation, Dependence, Primitive, UnsupportedFirstStepError, attr_axes,
                    count_attrs, derived_factor, first_step_keys, grown_attr_axes, passes, rescaled, key_position_count,
                    forward_accumulation, unknown_value)
 from .base import coherent_sum
@@ -85,7 +85,6 @@ class Contract(Primitive):
     unit_constant = False
     gradient_order = first_order
     carries_copies = True                   # every free axis's slices take the same inner products over ``over``
-    sums = Sums.DECLARED
     assumes = (PRODUCT_CHANGE_MOMENTS,)
     contracts_pairs = True
     output_factor = True
@@ -103,9 +102,6 @@ class Contract(Primitive):
                           grads=("query gradient", "key gradient"))
         return term.Defn(term.co("mul", scores, term.Fac()), lambda xs, w, ctx: torch_ops.contract(
             xs[0], xs[1], len(op.attrs["over"]), ctx.factor(op)))
-
-    def keeps_entries(self, op):
-        return False
 
     def index_map(self, op):
         # at the queries, every key's position read

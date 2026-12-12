@@ -49,9 +49,6 @@ class ScoreBias(AddedParameter):
         bias = term.ein((query, key, *suffix), selected, table, grads=(None, "weight gradient"))
         return term.Defn(term.co("add", scores, bias), lambda xs, w, ctx: torch_ops.indexed_bias(xs[0], w, index))
 
-    def keeps_entries(self, op):
-        return False
-
     def index_map(self, op):
         return IndexMap((Map(),), None)          # a (query, key) table row by relative position
 

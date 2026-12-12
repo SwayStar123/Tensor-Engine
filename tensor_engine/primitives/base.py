@@ -519,6 +519,11 @@ def first_order(self, op: Op, i: int | None) -> int:
     return 1
 
 
+def _contracts(t: term.Term) -> bool:
+    return isinstance(t, (term.Red, term.Rec)) or (
+        isinstance(t, term.Ein) and any(l not in t.labels for a in t.args for l in a.labels))
+
+
 class Primitive:
     kind: str                               # the `Op.kind` it handles (every primitive declares these four)
     # names of the claims its module holds or its rules name (`CLAIMS_USED`)
@@ -532,11 +537,15 @@ class Primitive:
     tp_layout_transform: bool = False   # Top: `tp.program` refuses a noncanonical layout the op does not convert
     # each output entry reads only the inputs' entries at the same place
     elementwise: bool = False   # Top: no entrywise read is derived (`local_along`, `parts`, `pair_inputs`)
-    sums: Sums | str | None               # stated by every primitive; a str names undeclared sums (they raise)
     # a normalisation of exp-logits: (its count's expression, the inputs its logits read; None: every input)
     normalises: tuple[Any, tuple[int, ...] | None] | None = None    # Probed: `soundness.check_normalises`
     # its output is its input plus its parameter (x + b): a zero-initialised one passes x at init (`_passes_at_init`)
     adds_param: bool = False    # Top: no pass-through is derived
+
+    @property
+    def sums(self) -> Sums | str | None:
+        """A sum rule declares its accumulations. Undeclared sums or their absence must be explicit."""
+        return Sums.DECLARED if type(self).sum_rule is not Primitive.sum_rule else None
 
     def gradient_order(self, op: Op, i: int | None) -> int | None:
         """The order of the output's dependence on a change of input ``i`` (None: the op's own parameter) at the generic
@@ -546,9 +555,15 @@ class Primitive:
 
     def output_layout(self, op):
         """Verified physical output axes, or None when this primitive has not established them."""
+        layouts = [tensor.physical_layout for tensor in op.inputs]
+        if not layouts or layouts[0] is None or any(layout != layouts[0] for layout in layouts[1:]):
+            return None
         if self.layout_preserving:
-            layouts = [tensor.physical_layout for tensor in op.inputs]
-            if layouts and layouts[0] is not None and all(layout == layouts[0] for layout in layouts[1:]):
+            return layouts[0]
+        if len(layouts) == 1 and (defn := self.defn(op)) is not None:
+            nodes = term.walk(defn.out)
+            if any(map(_contracts, nodes)) and any(isinstance(t, term.Input) and t.labels == defn.out.labels
+                                                   for t in nodes):
                 return layouts[0]
         return None
 

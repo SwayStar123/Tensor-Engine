@@ -157,9 +157,6 @@ class Keymask(Primitive):
 
         return term.Defn(out, execute)
 
-    def keeps_entries(self, op):
-        return False        # a masked score is replaced by -inf, not kept (a fixed mask table)
-
     def kinked(self, op):
         return op.attrs["mode"] == "topk"       # the selection jumps where two selector scores cross
 
