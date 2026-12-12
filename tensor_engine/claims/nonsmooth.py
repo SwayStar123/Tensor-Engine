@@ -497,8 +497,9 @@ NETSOR_PC_LOCAL_MASTER_PROB = Claim(
 NETSOR_PC_LOCAL_MASTER_RATE = Claim(
     name="netsor_pc_local_master_rate",
     used_by="P447b Thm 2.2b: transfers the global fixed-tolerance rates through the local clamp.",
-    statement=("Under rate-ideal rank stability, fixed-tolerance deviation probabilities for local class A moments "
-               "and for tests reading the realised terminal moment belong to the same rate ideal."),
+    statement=("Under rate-ideal rank stability, fixed-tolerance deviation probabilities of local class A "
+               "moments and test averages from their Gaussian limits belong to the same rate ideal. "
+               "Tests can read the realised terminal moment."),
     terms=(),
     lean_identity=r"""
 ∀ {M : ℕ} (p : Spec M) {I : (ℕ → ENNReal) → Prop}

@@ -252,7 +252,7 @@ def netsor_pc_local_master_prob_identity : Prop :=
   (_h : ClassALoc p) (_hR : RankStableG p.mat p.tr p.σ p.φ p.ψ p.K),
     LocalConclusion p ProbRate
 
-/-- Under rate-ideal rank stability, fixed-tolerance deviation probabilities for local class A moments and for tests reading the realised terminal moment belong to the same rate ideal.
+/-- Under rate-ideal rank stability, fixed-tolerance deviation probabilities of local class A moments and test averages from their Gaussian limits belong to the same rate ideal. Tests can read the realised terminal moment.
     Used by: P447b Thm 2.2b: transfers the global fixed-tolerance rates through the local clamp.. -/
 def netsor_pc_local_master_rate_identity : Prop :=
   ∀ {M : ℕ} (p : Spec M) {I : (ℕ → ENNReal) → Prop}

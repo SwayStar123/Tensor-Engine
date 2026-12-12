@@ -15,7 +15,7 @@ def externalExample : ExtSpec 1 1 :=
     fun a x u => if a = 2 then x.2 0 * eg u 0 else 1,
     fun b x => transposeExample.ψ b x.1, transposeExample.K, fun _ => 1⟩
 
-/-- Nonconstant parameter sequence selected from the current Gaussian matrix entry. -/
+/-- Nonconstant parameter sequence selected from the sum of the current Gaussian matrix entries. -/
 def anticipatingExample (n : ℕ) (ω : ∀ n, Idx 1 n → ℝ) : Fin 1 → ℝ :=
   fun _ => 1 + Real.sin (∑ j, ω n j) / (n + 1)
 
