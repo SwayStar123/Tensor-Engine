@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.DirectedProducts
+import TensorEngine.Proofs.BorelFeedback.VarDim.DirectedPolynomial
 import TensorEngine.Proofs.BorelFeedback.VarDim.Controlled
 import TensorEngine.Proofs.BorelFeedback.VarDim.RankGeometry
 import TensorEngine.Proofs.BorelFeedback.VarDim.ClassSupport
@@ -157,34 +157,6 @@ lemma directed_schedule_modes {E : Set (Edge C)} {R : ℝ} (h : DirectedBoxRate 
   intro n hn hm
   exact inProbability_of_tails P c f h.2 n (tendsto_principal.2 (Eventually.of_forall hn)) hm
 
-/-- Conditional tracking with one draw and one sub-sigma algebra per profile. -/
-def LatticeConditional (E : Set (Edge C)) (R D : ℝ) : Prop :=
-  ∀ {Ω : Type u} [m : MeasurableSpace Ω] (μ : Measure Ω) [IsProbabilityMeasure μ]
-    (W : ∀ n : PosProfile C, Ω → Draw M n) (A : PosProfile C → MeasurableSpace Ω),
-    (∀ n, Measurable (W n)) → (∀ n, μ.map (W n) = matsLaw M (Width n)) → (∀ n, A n ≤ m) →
-    ∀ᵐ ω ∂μ, ∀ ε > (0 : ℝ), ∃ b : ℕ,
-      ∀ n ∈ directedBox E R ∩ lattice D, b ≤ minDim n.1 →
-      |(μ[(fun w => P.average .input n c f (W n w)) | A n]) ω -
-        P.realLimit (P.edgeScales (edgeRatios E n)) c f| < ε
-
-/-- Bounded and globally polynomial mode conclusions with their separate directed domains. -/
-def DirectedModes (E : Set (Edge C)) (R : ℝ) : Prop :=
-    DirectedProductTracking P E R K ∧
-    (TestBounded f → MarginalModes P .input c f
-      (comap (fun n : PosProfile C => minDim n.1) atTop ⊓ Filter.principal (directedBox E R)) id
-      (P.edgeScales ∘ edgeRatios E)) ∧
-    (P.globalPoly K → GlobalPoly f → ∀ D ≥ (1 : ℝ),
-      EnvelopeMoments P .input c (K := K) (fun n : ↥(directedBox E R ∩ lattice D) => n.val) ∧
-      MarginalModes P .input c f (comap (fun n : PosProfile C => minDim n.1) atTop ⊓
-        Filter.principal (directedBox E R ∩ lattice D)) id (P.edgeScales ∘ edgeRatios E) ∧
-      LatticeConditional.{u} P c f E R D)
-
-/-- Directed-box bounded modes hold on the full box, unbounded moments only on polynomial lattices. -/
-lemma directed_bounded_polynomial_modes {E : Set (Edge C)} {R : ℝ}
-    (h : ∀ g ∈ gammaBox E R, ExactHyp P (P.edgeScales g) K c f ∨ HybridHyp P (P.edgeScales g) K c f)
-    (ht : DirectedBoxRate P c f E R) : DirectedModes.{u} P c f E R := by
-  sorry
-
 /-- The constant branch's common null sets, exact relations and Gram kernels. -/
 def DirectedRigidity (R : ℝ) : Prop :=
   let E := P.steinEdges K
@@ -245,7 +217,7 @@ theorem vardim_directed_feedback {R : ℝ} (hR : 1 ≤ R) :
     have hn := (directed_geometry (P.steinEdges K) R).2.2.1 n (unit_profile_directed _ hR)
     have hj := hybrid_joint_borel P c f ((h _ hn).elim comp_to_hybrid id)
     exact ⟨ht, hm.1, hm.2.1, hm.2.2, class_exchangeable P .input K hj,
-      directed_bounded_polynomial_modes P c f h ht⟩
+      directed_bounded_polynomial_modes P c f hR Subset.rfl h ht⟩
   · intro ι _ A h
     exact reordering_overlap P c f A R
       (fun i => directed_box (A i).program c (A i).test (Subset.rfl) (h i))
