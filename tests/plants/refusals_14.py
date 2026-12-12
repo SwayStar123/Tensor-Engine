@@ -24,7 +24,7 @@ from tensor_engine.effective_positions import declared
 from tensor_engine.errors import DerivationError, FrontendError
 from tensor_engine.frontend import canonical_graph, stream_inputs, stream_positions
 from tensor_engine.fx_rewrites import narrows_as_slices, stacks_as_cat, summed_stacks_promote_nothing
-from tensor_engine.primitives.depth_read import query_moments
+from tensor_engine.primitives.depth_read import key_share, query_moments
 from tensor_engine.primitives.expand import check_repeat
 from tensor_engine.rules_data import _load_conformance
 from tensor_engine.sde import Undetermined
@@ -181,6 +181,8 @@ def _range(reading=DecayReading.HORIZON, ratios=None, lr=1e-2):
 
 
 DEPTH_READS = {
+    "tensor_engine.primitives.depth_read:key_share": guards(key_share, ([1.0, 1.0], 4), [([1.0] * 5, 4)],
+                                                                    DerivationError),
     "tensor_engine.primitives.depth_read:query_moments": guards(_moments, (), [(2,), (1, 2.0, 1.0)]),
     "tensor_engine.solve:state_reads": Plant(
         lambda: state_reads(_unwritten_read(), SimpleNamespace(assumptions=Assumptions())),

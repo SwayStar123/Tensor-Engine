@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from tensor_engine.along import Along
 from tensor_engine.errors import FirstStepRefused
 from tensor_engine.graph import Graph
 from tensor_engine.primitives import PRIMITIVES
@@ -65,3 +66,41 @@ def test_offset_is_exact_for_zero_constant_or_zero_input():
 def test_offset_refuses_an_input_whose_law_is_not_carried(x):
     with pytest.raises(FirstStepRefused, match=r"E\|x \+ c\|"):
         _offset_rule(x, 0.7)
+
+
+def test_the_root_mean_is_continuous_as_one_second_moment_vanishes():
+    """Scaled by the larger moment, a tiny ma is not refused where ma = 0 is closed."""
+    assert _root_mean(1e-12, 1.0, 1.0) == pytest.approx(_root_mean(0.0, 1.0, 1.0), rel=2e-4)
+
+
+@pytest.mark.parametrize("mean", [0.6, -0.4])
+def test_offset_shifts_a_gaussian_input_by_its_derived_mean(mean):
+    """x ~ N(mean rms, (1 - mean^2) rms^2): E|x + c| and E y^4 / (E y^2)^2 against numerical integration of its density."""
+    import numpy as np
+    rms, c = 1.5, 0.7
+    z = np.linspace(-14, 14, 400001)
+    y = rms * mean + rms * math.sqrt(1 - mean ** 2) * z + c
+    density = np.exp(-z * z / 2)
+    expect = lambda f: float(np.trapezoid(f(y) * density, z) / np.trapezoid(density, z))
+    gaussian_kurt = affine_gaussian_moments(mean, 1.0, math.sqrt(1 - mean ** 2))[2]
+    rule = _offset_rule(Stat(rms, kurt=gaussian_kurt, along=Along(mean)), c)
+    assert rule.abs_mean == pytest.approx(expect(np.abs), rel=1e-9)
+    assert rule.kurt == pytest.approx(expect(lambda v: v ** 4) / expect(lambda v: v ** 2) ** 2, rel=1e-9)
+
+
+def test_offset_encloses_the_fourth_moment_of_a_non_gaussian_input_with_a_derived_mean():
+    """A three-point law of mean near 1 per RMS: E y^4 / (E y^2)^2 within the gate of the exact one."""
+    import numpy as np
+    values, probs, c = np.array([0.8, 1.0, 1.3]), np.array([0.3, 0.4, 0.3]), 0.05
+    ms = float(probs @ values ** 2)
+    rms = math.sqrt(ms)
+    mean = float(probs @ values) / rms
+    stat = Stat(rms, kurt=float(probs @ values ** 4) / ms ** 2, along=Along(mean), abs_mean=float(probs @ values))
+    y = values + c
+    exact = float(probs @ y ** 4) / float(probs @ y ** 2) ** 2
+    assert _offset_rule(stat, c).kurt == pytest.approx(exact, rel=0.05)
+
+
+def test_offset_refuses_a_fourth_moment_too_loosely_enclosed():
+    with pytest.raises(FirstStepRefused, match=r"E \(x \+ c\)\^4"):
+        _offset_rule(Stat(1.0, abs_mean=1.0, kurt=1.5, along=Along(0.5)), 0.045)

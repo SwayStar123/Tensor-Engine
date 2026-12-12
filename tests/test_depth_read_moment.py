@@ -2,6 +2,7 @@
 import numpy as np
 import pytest
 
+from tensor_engine.errors import DerivationError
 from tensor_engine.primitives.depth_read import key_share
 
 
@@ -38,10 +39,17 @@ def test_two_equal_sources_see_one_half_at_orthogonal_keys():
     `key_share`'s."""
     for c in (-0.4, 0.0, 0.3):
         assert gram_share([2.0, 2.0], [[1, c], [c, 1]]) == pytest.approx((1 - c) ** 2 / 2)
-    assert key_share([2.0, 2.0]) == pytest.approx(0.5)
+    assert key_share([2.0, 2.0], 4) == pytest.approx(0.5)
 
 
 @pytest.mark.parametrize("rms", [[1.0, 0.6, 0.3, 0.3], [1.0] + [0.1] * 16, [1.0] * 9, [3.0]])
 def test_the_share_is_the_gram_share_at_the_identity(rms):
     """`key_share` is `gram_share` at orthogonal keys (the identity's cosines); one source has none."""
-    assert key_share(rms) == pytest.approx(gram_share(rms, np.eye(len(rms))), abs=1e-15)
+    assert key_share(rms, 32) == pytest.approx(gram_share(rms, np.eye(len(rms))), abs=1e-15)
+
+
+def test_more_sources_than_features_are_refused_orthogonal():
+    """Orthogonal keys need sources <= features: 17 sources over 16 features cannot have them."""
+    assert key_share([1.0] * 16, 16) == pytest.approx(1 - 1 / 16)
+    with pytest.raises(DerivationError, match="orthogonal keys"):
+        key_share([1.0] * 17, 16)

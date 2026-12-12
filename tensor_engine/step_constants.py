@@ -749,9 +749,18 @@ def population_gradient(sc: "StepContext", g: Stat, energy_derivative: float, mu
     return multiplier * sigma2 * energy_derivative / rows
 
 
-# the widest certified enclosure (relative: (high - low) / (high + low)) a first-step constant is read at the midpoint
-# of: its error at most 2.5%, a policy at a sixth of the 15% model error sign gains are judged by; wider ones refuse
+# the widest enclosure (relative: (high - low) / (high + low)) a first-step constant is read at the midpoint of: its
+# error at most 5%, a policy at a third of the 15% model error sign gains are judged by; wider ones refuse
 ENCLOSURE_TOLERANCE = 0.05
+
+
+def enclosed_midpoint(what: str, low, high) -> float:
+    """The midpoint of an enclosure [``low``, ``high``] of the constant ``what``, refused where it is wider than
+    `ENCLOSURE_TOLERANCE` (one straddling zero or below it always is)."""
+    if high - low > ENCLOSURE_TOLERANCE * (high + low):
+        raise FirstStepRefused(f"{what} is only enclosed in [{float(low):.9g}, {float(high):.9g}], wider than "
+                               f"{ENCLOSURE_TOLERANCE:g} relative")
+    return float((low + high) / 2)
 
 
 def folded_mean(mean: float, sd: float) -> float:

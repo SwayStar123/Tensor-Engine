@@ -631,12 +631,15 @@ STATE_SHARE = ("at these depths a query's sources are not yet a dominant start b
                "consumers' gradients (`query_moments`), larger at the early blocks than the representative's")
 
 
-def key_share(rms) -> float:
+def key_share(rms, features: int) -> float:
     """E|sum_s (g . v_s) u_s|^2 / (N^2 A), A = sum_s r_s^2, per unit of g's isotropic source's variance: the share of
     the sources' mean square (RMS ``rms``) a query's gradient sees, g isotropic off their sum, at orthogonal keys
-    (`ORTHOGONAL_KEYS`): 1 - sum r^4 / A^2."""
+    (`ORTHOGONAL_KEYS`): 1 - sum r^4 / A^2; refused beyond ``features`` sources, which cannot be orthogonal."""
     import numpy as np
     r = np.asarray(rms, dtype=float)
+    if len(r) > features:
+        raise DerivationError(f"key_share: {len(r)} sources over {features} features cannot have orthogonal keys "
+                              "(`ORTHOGONAL_KEYS`)")
     if len(r) == 1:
         return 0.0          # the projection removes the one source
     total = float(r @ r)
@@ -671,7 +674,7 @@ def query_moments(model, start, seq: int) -> dict[str, list[tuple[float, float]]
     after = [op for op in reads if op not in block.ops]
     if len(after) != 1:
         raise ValueError(f"{start.output.name}: query_moments models one read after the blocks, not {len(after)}")
-    moments = {op.param.name: [(1.0, key_share(sources(op, len(written))))] for op in after}
+    moments = {op.param.name: [(1.0, key_share(sources(op, len(written)), features))] for op in after}
     entry = sum(sends(1.0, op, len(written)) for op in after)       # what each entry of a block gets from later reads
     for op in inside:
         moments[op.param.name] = []
@@ -683,7 +686,7 @@ def query_moments(model, start, seq: int) -> dict[str, list[tuple[float, float]]
         branch, sent = entry, 0.0       # the gradient at the branch's write: the pushed sum's and the later partials'
         for k, op in reversed(list(enumerate(inside))):
             gradient = (partials[k + 1] - partials[k]) * branch
-            moments[op.param.name].insert(0, (gradient, key_share(sources(op, layer))))
+            moments[op.param.name].insert(0, (gradient, key_share(sources(op, layer), features)))
             sent += sends(gradient, op, layer)
             if len(op.inputs) > 1:
                 branch += sends(gradient, op, layer)

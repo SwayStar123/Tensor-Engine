@@ -26,11 +26,11 @@ TO_END = Term(claim("LERP_BACKWARD", g=G, sigma=SIGMA), 0, 1)
 
 def _root_mean(ma: float, mb: float, s: float) -> float:
     """E sqrt(m(w)), m(w) = (1 - w)^2 ma + w^2 mb, w ~ N(0, s^2): closed where one of ma, mb, s is 0, else the midpoint of the
-    core's certified enclosure (`gauss_quad.expectations`), refused beyond `MOMENT_TOLERANCE`."""
+    core's enclosure (`gauss_quad.expectations`) accepted by `step_constants.enclosed_midpoint`."""
     from ..constants import MOMENT_TOLERANCE
     from ..errors import FirstStepRefused
     from ..gauss_quad import Program, expectations
-    from ..step_constants import folded_mean
+    from ..step_constants import enclosed_midpoint, folded_mean
     if ma + mb == 0:
         return 0.0
     if s == 0:
@@ -39,18 +39,16 @@ def _root_mean(ma: float, mb: float, s: float) -> float:
         return math.sqrt(ma) * folded_mean(1.0, s)
     if ma == 0:
         return math.sqrt(mb) * folded_mean(0.0, s)
-    q = Fraction(mb) / Fraction(ma)         # sqrt(ma) E sqrt((1 - s Z)^2 + q s^2 Z^2): positive, scaled to O(1)
+    top = max(ma, mb)       # sqrt(top) E sqrt(((1 - s Z)^2 pa + (s Z)^2 pb)): positive, scaled to O(1), continuous at 0
+    pa, pb = Fraction(ma) / Fraction(top), Fraction(mb) / Fraction(top)
     b = Program()
     z = b.scaled(Fraction(s), b.var())
-    out = b.sqrt(b.add(b.sq(b.sub(b.rat(1), z)), b.scaled(q, b.sq(z))))
+    out = b.sqrt(b.add(b.scaled(pa, b.sq(b.sub(b.rat(1), z))), b.scaled(pb, b.sq(z))))
     try:
-        (low, high), = expectations(b, [out], s * math.sqrt(1 + float(q)), tolerance=MOMENT_TOLERANCE)
+        (low, high), = expectations(b, [out], s * math.sqrt(float(pa + pb)), tolerance=MOMENT_TOLERANCE)
     except DerivationError as error:
         raise FirstStepRefused(f"a lerp's E|out| at ma {ma:g}, mb {mb:g}, s {s:g}: {error}") from error
-    if high - low > MOMENT_TOLERANCE * max(abs(low), abs(high)):
-        raise FirstStepRefused(f"a lerp's E|out| at ma {ma:g}, mb {mb:g}, s {s:g} is certified only to "
-                               f"[{float(low):.9g}, {float(high):.9g}], wider than {MOMENT_TOLERANCE:g} relative")
-    return math.sqrt(ma) * float((low + high) / 2)
+    return math.sqrt(top) * enclosed_midpoint(f"a lerp's E|out| at ma {ma:g}, mb {mb:g}, s {s:g}", low, high)
 
 
 class Lerp(Primitive):

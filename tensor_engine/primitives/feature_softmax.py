@@ -11,7 +11,7 @@ a sum whose terms grow with it is refused (`joint_growth`). Unlike `softmax` (at
 positions), the normalised entries are a tensor dim, so the op mixes that dim's coordinates and keeps the positions.
 
 First step (`first_step`, feature dim only): the weights' and the backward map's moments over Gaussian logits of the
-predicted RMS (`LOGIT_LAW`), as certified enclosures.
+predicted RMS (`LOGIT_LAW`), as enclosures under `softmax_moments`' float bound.
 """
 from __future__ import annotations
 
@@ -389,8 +389,8 @@ LOGIT_LAW = Stated(
     "correlated entry by entry as their predicted correlation; the weights' gradient independent of the weights, its "
     "entries uncorrelated at one variance (claim `softmax_backward_second_moment`) and read Gaussian given the weights. "
     "Moments of one row exact over that law (`member_moments`); E Sum sqrt(w) and two rows' correlations "
-    "(`pair_correlation`) certified enclosures from exact row moments (binomial series, Mehler series with a Parseval "
-    "tail; classical facts, cited, not formalised), refused (undetermined) where their width exceeds "
+    "(`pair_correlation`) enclosures under `softmax_moments`' float bound on the row moments (binomial series, Mehler "
+    "series with a Parseval tail; classical facts, cited, not formalised), refused (undetermined) where their width exceeds "
     "its tolerance at the maximum degree")
 
 
@@ -422,36 +422,37 @@ def _root_enclosure(n: int, logit_rms: float, degree: int) -> tuple[Fraction, Fr
     tail has the sign of its first term (negative, ``degree`` odd) and magnitude at most |binom(1/2, degree + 1)|
     u^(degree + 1); for u <= 0 every term past the first is negative and |u|^k <= |u|^(degree + 1) (k > degree): so
     T - c u^(degree + 1) <= sqrt(1 + u) <= T. The bounds are exact `softmax_moments.expect`s, their row-moment bounds
-    added (the float coefficients' rounding is not)."""
+    added (the unbounded part is `expect`'s float accumulation of the polynomial, not the dyadic coefficients)."""
     p = KEY
     u = (p ** 2).sum() - 2 * p
     taylor, power, coefficient = 0.0 * p, 1.0 + 0.0 * p, Fraction(1)
     for k in range(degree + 1):
         taylor = taylor + float(coefficient) * power
         power = power * u
-        coefficient *= Fraction(3 - 2 * (k + 1), 2 * (k + 1)) if k else Fraction(1, 2)
+        coefficient *= Fraction(3 - 2 * (k + 1), 2 * (k + 1))
     (upper, upper_error), (b, b_error) = (expect((p * poly).sum(), n, 0, logit_rms) for poly in (taylor, power))
     tail = _sqrt_series_tail(degree) * (Fraction(b) + Fraction(b_error))
     return Fraction(upper) - Fraction(upper_error) - tail, Fraction(upper) + Fraction(upper_error)
 
 
 def _root(n: int, logit_rms: float) -> float:
-    """E Sum_e sqrt(w_e): the midpoint of `_root_enclosure`, its degree raised through `ROOT_DEGREES` until the width is
-    within `step_constants.ENCLOSURE_TOLERANCE`, else refused."""
-    from ..step_constants import ENCLOSURE_TOLERANCE
+    """E Sum_e sqrt(w_e): the midpoint of `_root_enclosure`, its degree raised through `ROOT_DEGREES` until
+    `step_constants.enclosed_midpoint` accepts it, else refused."""
+    from ..step_constants import enclosed_midpoint
     for degree in ROOT_DEGREES:
         low, high = _root_enclosure(n, logit_rms, degree)
-        if high - low <= ENCLOSURE_TOLERANCE * (high + low):
-            return float((low + high) / 2)
-    raise DerivationError(f"E Sum sqrt(w) of {n} softmax weights over logits at RMS {logit_rms:g}: the binomial-series "
-                          f"enclosure [{float(low):.9g}, {float(high):.9g}] at degree {ROOT_DEGREES[-1]} is wider than "
-                          f"{ENCLOSURE_TOLERANCE:g} relative")
+        try:
+            return enclosed_midpoint(f"E Sum sqrt(w) of {n} softmax weights over logits at RMS {logit_rms:g} "
+                                     f"(degree {degree})", low, high)
+        except FirstStepRefused as error:
+            refused = error
+    raise refused
 
 
 @lru_cache(maxsize=None)
 def member_moments(n: int, logit_rms: float) -> MemberMoments:
     """`MemberMoments` of n i.i.d. N(0, logit_rms^2) logits: exact (`softmax_moments.expect`) but E Sum sqrt(w), the
-    midpoint of a certified binomial-series enclosure (`_root`)."""
+    midpoint of a binomial-series enclosure (`_root`)."""
     from ..claims import SOFTMAX_BACKWARD_SECOND_MOMENT
     from ..claims.step_constants import softmax_backward_energies
 

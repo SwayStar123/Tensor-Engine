@@ -1225,8 +1225,7 @@ class Primitive:
 
     def noncancelling(self, op: Op) -> bool:
         """Whether an axis-sum of the output has the entries' two-sided scale: entries one-signed and nonvanishing (a
-        positive activation, a Sinkhorn matrix), whose decay toward 0 is at most exponential in a Gaussian input (the
-        decay toward 0 at most exponential in a Gaussian input).
+        positive activation, a Sinkhorn matrix).
         Top: not taken."""
         return False
 
