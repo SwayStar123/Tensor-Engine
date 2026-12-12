@@ -59,9 +59,6 @@ class Attend(Primitive):
     assumes = (SPREAD_ATTENTION, PRODUCT_CHANGE_MOMENTS)    # keys averaged at init; the change (claims.MUL_DELTA)
     unit_constant = True
 
-    def keeps_entries(self, op):
-        return False
-
     def defn(self, op):
         """sum over the keys a query's row shows of its weight times the value there (probs broadcast over the values'
         trailing dims)."""

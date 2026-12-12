@@ -264,7 +264,7 @@ def _op_mean(op: Op, xs: list[_Mean], graph: Graph, odd: bool, draws: set[str], 
     bounds = tuple(dict.fromkeys(b for x in passed for b in x.bounds))
     centred = tuple(dict.fromkeys(c for x in passed for c in x.centred))
     # a non-entrywise op (a norm) may centre a coordinate-constant mean, and parts meeting may cancel it
-    if centred and (not of(op).elementwise or sum(x.carries for x in passed) > 1):
+    if centred and (not of(op).elementwise(op) or sum(x.carries for x in passed) > 1):
         bounds += tuple(f"{op.kind} {op.output.name} carries {c}'s mean as unchanged, an upper bound" for c in centred)
         centred = ()
     if adds:

@@ -415,9 +415,6 @@ class Route(Primitive):
     output_factor = True
     assumes = (UNCORRELATED_MEMBERS, BALANCED_EXPOSURE, PRODUCT_CHANGE_MOMENTS)
 
-    def keeps_entries(self, op):
-        return False
-
     def kinked(self, op):
         return not op.attrs["selects_all"]      # the selection jumps where two members' scores cross
 

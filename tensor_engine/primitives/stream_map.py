@@ -15,13 +15,12 @@ from .. import rulelang
 from ..assumptions import Stated
 from ..exponents import Mono, mono_max
 from ..graph import DENSE, Graph, Tensor
-from ..index_maps import IndexMap, Map
 from ..lipschitz import OpBound, const
 from ..objectives import CROSS_ENTROPY
 from ..rulelang import NOTHING, Attr, Cat, Change, Do, G, If, Input, Require, Str, StrIn, Sum, SumGains
-from .base import (first_order, CARRIES, Dependence, DepthShare, ForwardSum, OwnGains, Primitive, Sums, rescaled,
-                   same_axes)
-from .residual import SUMMED_BOUND, stream_blocks
+from ..defn import pointwise, term
+from .base import (first_order, CARRIES, Dependence, DepthShare, OwnGains, Primitive, Sums, rescaled)
+from .residual import SUMMED_BOUND
 
 STREAM, VALUE, DEPTH = Input(0), Input(1), Attr("depth")
 KEEPS_SCALE = "the map {name} of a stream keeps its scale (the stream at a typical layer is at its start's)"
@@ -51,28 +50,18 @@ class StreamMap(Primitive):
     unit_constant = False
     gradient_order = first_order
     first_step_profile = CARRIES  # `Stat.profile`: the identity on the map's value
-    layout_preserving = True
     equivariant = True
     affine = True
-    elementwise = True
     stream_role = "update"
-
-    def keeps_entries(self, op):
-        return False
-
-    def axis_links(self, op):
-        return same_axes(op, [0, 1])
 
     builders = ("stream_map",)
 
+    def defn(self, op):
+        stream, value = pointwise.inputs(op)
+        out = term.Fold(value.labels, value, stream, op.attrs["depth"], "depth")
+        return term.Defn(out, lambda xs, w, ctx: xs[1])
+
     sums = Sums.NONE  # executes no sum: at init it adds nothing
-
-    def forward_sums(self, op):
-        return (ForwardSum("depth", op.attrs["depth"], False, None),)      # its own writes' changes add over the blocks
-
-    def index_map(self, op):
-        # the stream read at each position through its value's ops (the residual reading's transport, `TRANSPORT`)
-        return IndexMap((Map(passes=True, through=True), Map(passes=True)), None)
 
     @staticmethod
     def stream_map(graph: Graph, stream: Tensor, value: Tensor, name: str) -> Tensor:
@@ -116,8 +105,6 @@ class StreamMap(Primitive):
                           mono_max(one_changes) if one_changes else None, None,
                           mono_max(changes) if changes else None,
                           "not derived: the map's write x -> T(x) - x is a difference of equal scales", SUMMED_BOUND)
-
-    base_counts = stream_blocks
 
     def capture_law(self, op, laws, scales):
         return laws[1]
@@ -166,9 +153,6 @@ class StreamMap(Primitive):
 
     def constants(self, op, step):
         return step.constants[1]
-
-    def run(self, op, xs, w, ctx):
-        return xs[1]
 
     def predict(self, op, xs, ctx):
         return xs[1]

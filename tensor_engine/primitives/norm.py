@@ -280,13 +280,9 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
     gradient_order = first_order
     first_step_profile = MAPS  # `Stat.profile`: its projection adds a floor to every coordinate
     sums = Sums.DECLARED
-    layout_preserving = True
     equivariant = True
     constant_param = True                   # starts at ones
     assumes = (BOUNDED_RADIAL_SHARE,)
-
-    def keeps_entries(self, op):
-        return False
 
     def vanishing_order(self, op, orders, n):
         """Over its whole statistic at eps 0 the output's norm is its root count: infinite; with eps (|y| ~ |x| /

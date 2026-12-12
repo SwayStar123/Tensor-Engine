@@ -23,14 +23,10 @@ class Add(BaseValue, InitRows, Primitive):
     gradient_order = first_order
     first_step_profile = CARRIES  # `Stat.profile`: both inputs get the output's gradient
     flip_sum = True
-    elementwise = True
-    layout_preserving = True
     equivariant = True
     affine = True
     sums_operands = True
 
-    def keeps_entries(self, op):
-        return False
     def base_value(self, op, bases, graph):
         """A term's own beside a zero write (`zero_write`); at least an exact or lower-bounded term's beside a centred
         write (`centred_write`: E |a + b|^2 = E |a|^2 + E |b|^2); else not derived."""

@@ -8,11 +8,13 @@ import pytest
 torch = pytest.importorskip("torch")
 
 from tensor_engine.defn.run import interpret
+from tensor_engine.defn.term import Draw, walk
 from tensor_engine.primitives import of
 from tests.defn_corpus import corpus, graph
 from tests.lipschitz_harness import build
 
-KINDS = ("act", "add", "attend", "delta_rule", "gain", "lerp", "linear", "mul", "norm", "offset", "route", "scale")
+KINDS = ("act", "add", "attend", "bias", "delta_rule", "dropout", "gain", "lerp", "linear", "mul", "norm", "offset",
+         "residual", "route", "scale", "stop_gradient", "stream", "stream_map", "zero")
 
 
 @pytest.mark.parametrize("make,base,inputs", [pytest.param(*case, id=name) for name, case in corpus(KINDS).items()])
@@ -36,5 +38,9 @@ def test_term_runs_as_its_kernel(make, base, inputs):
         y = interpret(defn, op, xs, w, ctx)
         torch.testing.assert_close(y, out, rtol=0, atol=1e-12 * max(out.abs().max().item(), 1.0),
                                    msg=lambda m, op=op: f"{op.kind} {op.output.name}: {m}")
+        if any(isinstance(t, Draw) for t in walk(defn.out)):
+            evaluation = replace(ctx, training=False)
+            torch.testing.assert_close(interpret(defn, op, xs, w, evaluation), defn.executes_as(xs, w, evaluation),
+                                       rtol=0, atol=0)
         checked += 1
     assert checked, "the model ran no op of a kind with a term"

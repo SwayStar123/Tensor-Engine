@@ -143,7 +143,7 @@ def unknown(op: Op) -> IndexMap:
 def position_wise(op: Op, rows: int | None = 1) -> IndexMap:
     """Every input read at the output's position, each entry its own coordinate where the op is elementwise."""
     from .primitives import of
-    return IndexMap((Map(passes=of(op).elementwise),) * len(op.inputs), rows)
+    return IndexMap((Map(passes=of(op).elementwise(op)),) * len(op.inputs), rows)
 
 
 @dataclass(frozen=True)

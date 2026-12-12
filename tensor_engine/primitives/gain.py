@@ -42,14 +42,9 @@ class Gain(BaseValue, Primitive):
     first_step_profile = CARRIES  # `Stat.profile`: elementwise
     sums = Sums.DECLARED
     assumes = (PRODUCT_CHANGE_MOMENTS, MULTIPLIER_SCALE_BOUNDS)
-    elementwise = True
-    layout_preserving = True
     equivariant = True
     affine = True
     constant_param = True                   # starts at ones
-
-    def keeps_entries(self, op):
-        return False
 
     builders = ("gain",)
 

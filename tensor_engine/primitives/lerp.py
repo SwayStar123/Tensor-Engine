@@ -58,13 +58,8 @@ class Lerp(Primitive):
     first_step_profile = CARRIES  # `Stat.profile`: elementwise
     sums = Sums.DECLARED
     assumes = (PRODUCT_CHANGE_MOMENTS,)     # its change w (b - a): claims.LERP_DELTA
-    elementwise = True
-    layout_preserving = True
     affine = True
     sums_operands = True
-
-    def keeps_entries(self, op):
-        return False
 
     builders = ("lerp",)
 

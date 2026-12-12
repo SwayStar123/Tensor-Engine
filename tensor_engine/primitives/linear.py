@@ -625,9 +625,6 @@ class Linear(BaseValue, InitRows, MatrixUse):
     gradient_order = first_order
     first_step_profile = MAPS  # `Stat.profile`: its random map flattens it; the gradient law reads it per row
 
-    def keeps_entries(self, op):
-        return False
-
     def refreshed_positions(self, op, coherent):
         """Its builder counts its prefix into P_eff: each coherent growing prefix axis one position (``common_part``),
         capped by `span_rank` (``span_rank``; ``incomparable``, `solve._check_sign_positions`)."""

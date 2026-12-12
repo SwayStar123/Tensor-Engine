@@ -76,6 +76,21 @@ def with_tables(model):
     return draw_inputs(model, 2, 3)
 
 
+def channels():
+    """A physical channel before the positions, including a shift from a slice of storage."""
+    g = Graph()
+    d = g.dim("channels", base_size=3)
+    x = g.input("x", d, encoding=DENSE)
+    x.layout = ("batch", d, g.seq)
+    h = g.gain(x, "gain", (d,))
+    h.producer.attrs["channel_axis"] = 1
+    y = g.bias(h, "bias", zero_init=False, param_slice=(Fraction(0), Fraction(1, 2)),
+               param_dims=(g.dim("packed", base_size=6),))
+    y.producer.attrs["channel_axis"] = 1
+    g.loss(y, MSE)
+    return g
+
+
 def delta_rule(decay, beta, erase):
     """A delta-rule read (`delta_rule.conformance_graph`'s) with a per-channel, per-head or no decay, with or without a
     write strength, erasing or not."""
@@ -155,6 +170,7 @@ VARIANTS = {**{f"delta_rule_{decay}_{beta}_{erase}": (lambda decay=decay, beta=b
             "tables": (tables, {}, drawn(3)),
             "normalized": (lambda: models.deep_transformer(stream="normalized"), {"heads": 3, "head_dim": 2}, drawn(5)),
             "loaded_tables": (loaded_tables, {}, with_tables),
+            "channels": (channels, None, lambda model: {"x": torch.randn(2, 3, 5, dtype=torch.float64)}),
             "linear_dim_lead": (dim_lead, {"group": 3, "d": 4, "out": 2}, drawn(5)),
             "route_bias": (lambda: route(True, 0.0), {}, biased), "route_eps": (lambda: route(False, 1e-6), {}, drawn(5)),
             "attention_window": traced(lambda width: MaskedAttention(width, "sdpa", "window"), attention_example, None,

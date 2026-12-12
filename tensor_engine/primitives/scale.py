@@ -58,8 +58,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
     unit_constant = False
     gradient_order = first_order
     first_step_profile = CARRIES  # `Stat.profile`: a constant factor
-    elementwise = True
-    layout_preserving = True
     equivariant = True
     affine = True
     output_factor = True
@@ -74,6 +72,12 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
                 shift = term.Const((), op.attrs["buffer_rsqrt_shift"])
                 table = term.co("rsqrt", term.co("add", table, shift))
             x = term.co("div" if op.attrs.get("table_divide") else "mul", x, table)
+        elif {"table_selection", "table_dtype", "table_divide"} & op.attrs.keys():
+            # A table awaiting its source executes at unit gain.
+            def unit(ctx):
+                import torch
+                return torch.ones((), dtype=ctx.dtype)
+            x = term.co("mul", x, term.Buf(x.labels, unit))
         out = term.co("mul", x, term.Fac())
 
         def execute(xs, w, ctx):
@@ -120,9 +124,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
         "scale", forward=claim("GAIN_FORWARD", sigma=K, x=X), delta=present("GAIN_FORWARD", sigma=K, x=DX),
         backward=(claim("GAIN_BACKWARD", g=G, sigma=K),))
     claims = rule_set.claims()
-
-    def keeps_entries(self, op):
-        return True
 
     def entry_floor(self, op, floors):
         # c x >= 0 for a nonnegative multiplier of a nonnegative x (a positive floor may shrink with a derived c)
