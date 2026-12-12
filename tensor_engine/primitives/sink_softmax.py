@@ -24,12 +24,10 @@ shrinks every weight, `sink_shrink`). Refused: a drawn sink, keys or values corr
 from __future__ import annotations
 
 from ..objectives import CROSS_ENTROPY
-from dataclasses import replace
 
-import numpy as np
 
 from .. import provenance, rulelang, rules
-from ..assumptions import SPREAD_ATTENTION, UNCORRELATED_COPY_GRADIENTS, Stated
+from ..assumptions import SPREAD_ATTENTION, UNCORRELATED_COPY_GRADIENTS
 from ..exponents import ONE, Mono, mono_max
 from ..defn import term
 from ..graph import DENSE, Graph, Tensor
@@ -38,10 +36,9 @@ from ..rulelang import (BOUNDED_CHANGE, DX, G, ONE_, UPDATE, Cat, Do, Regime, Re
                         present)
 from . import softmax
 from .base import (first_order, MASKED, Dependence, Primitive,
-                   UnsupportedFirstStepError, gradient_formed, per_entry_support, visible_counts,
+                   gradient_formed, per_entry_support, visible_counts,
                    weight_gradient, use_positions)
-from .softmax import MASKS, Mask, RowLaw, readable, row_visibility, softmax_pairs, softmax_sums
-from .attend import mean_cosine
+from .softmax import MASKS, Mask, readable, row_visibility, softmax_pairs, softmax_sums
 
 
 WEIGHT = Term(claim("SINK_SOFTMAX_NORMALISATION", keys=softmax.VISIBLE), 0, 1)
@@ -163,40 +160,6 @@ class SinkSoftmax(Primitive):
         ctx.notes[op.output] = (xs[0][0], row_visibility(op, ctx).with_sink(0.0))
         return float("nan"), 0.0            # probabilities: not a unit-scale tensor
 
-    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
-    def first_step(self, op, xs, y, sc):
-        from ..step_constants import Column, GradientLaw, Stat, StepRule, population_gradient
-        from ..claims import SINK_SOFTMAX_BACKWARD_SECOND_MOMENT
-        if not op.param.zero_init:
-            raise UnsupportedFirstStepError(op.kind, op, "a drawn sink logit enters every row's normaliser at its own "
-                                                         "value per head; the row law reads one sink logit, 0")
-        classes = xs[0].score_classes
-        if classes is not None and _correlated(classes.keys):
-            raise UnsupportedFirstStepError(op.kind, op, CORRELATED_KEYS)
-        sc.state(SINK_ROWS)
-        rows = softmax.first_step_rows(op, xs, sc, SINK_SOFTMAX_BACKWARD_SECOND_MOMENT.formula)
-        scores = softmax.score_backward(sc, op.inputs[0], rows)
-
-        def backward(gp):
-            _uncorrelated_values(op, gp)
-            return scores(gp)
-
-        def gradient(g):
-            # db = -Sum_t p_sink,t <p_t, dP_t> per head over the batch and the queries: a bias on the uses' signals u_t
-            _uncorrelated_values(op, g)
-            positions = xs[0].positions
-            ones = Stat(1.0, 1.0, 1.0, 1.0, 1.0, sc.constant_uses(positions), positions=positions)
-            heads = sc.ctx.numel(op.param.shape)
-            uses = sc.uses(op, xs[0]) * sc.ctx.numel(op.output.dims) / heads
-            u = sink_signal(sc, op.output, g, rows.law)
-            # the population gradient (`step_constants.population_gradient`): the sink shrinks every weight,
-            # d Sum_k p_k^2 / db / 2 = -p_sink Sum_k p_k^2 per use, coherently over the uses
-            energy = -sc.batch * float(sink_shrink(rows.law, _values(g, rows.law)).sum())
-            mean = population_gradient(sc, g, energy, sc.ctx.multiplier(op))
-            return GradientLaw(heads, (Column(1, uses, uses ** 0.5),), sc.ctx.multiplier(op), u, uses, False, ones,
-                               coherence=sc.coherence(op, ones, u), mean=mean)
-        return StepRule(backward, gradient=gradient, classes=classes)
-
     def init(self, op, shape, scale, ctx):
         import torch
         return torch.zeros(shape) if op.param.zero_init else super().init(op, shape, scale, ctx)
@@ -247,76 +210,6 @@ class SinkSoftmax(Primitive):
         return Value(out, list(scores.axes))
 
 
-SINK_ROWS = Stated(
-    "sink rows",
-    "first-step sink attention: `SCORE_ROWS` with a sink slot at the sink's init logit 0 in every row's normaliser, "
-    "keys and values uncorrelated across positions (checked); the sink logit's gradient -p_sink <p, dP> per use read "
-    "Gaussian at the row law's second moments (claim `sink_softmax_backward_second_moment`), plus its population part "
-    "(`sink_shrink` through `step_constants.population_gradient`: derived, its linearised softmax and isotropic "
-    "Jacobian not proved; no claim), its spread over the init not read")
-CORRELATED_KEYS = ("keys correlated across positions: their common score part shifts every key against the sink logit, "
-                   "which the row law (key-centred scores) does not carry")
-
-
-def _correlated(cov: np.ndarray) -> bool:
-    return bool((np.abs(cov - np.diag(np.diag(cov))) > 1e-12).any())
-
-
-def _uncorrelated_values(op, g) -> None:
-    """A sink row passes the values' common part (A_t 1 = p_sink,t p_t != 0), which `ScoreRows.query` reads at the
-    values' variances: refuse correlated values."""
-    if g.key_uses is not None and _correlated(g.key_uses):
-        raise UnsupportedFirstStepError(op.kind, op, "values correlated across positions: a sink row passes their "
-                                                     "common part, which the query side's row moments drop")
-
-
-def _with_sink(expect, left: str, right: str) -> np.ndarray:
-    """``expect`` of row t's weights at ``left`` and row u's at ``right``, each times its sink weight 1 - Sum_a p_a."""
-    return sum(a * b * expect(l, r) for a, l in ((1, left), (-1, "a" + left)) for b, r in ((1, right), (-1, "b" + right)))
-
-
-def sink_moments(law: RowLaw, values: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """(M, M_x): M_tu = E[p_sink,t p_sink,u p_t^T V p_u] over row pairs of one sequence (V the values' key covariance;
-    rows t != u independent) and M_x the same over two sequences' independently drawn rows at V = I: the sink logit's
-    per-use signals u_t = -p_sink,t <p_t, dP_t> have covariance Lambda_tu M_tu for dP_ts = dO_t . v_s at row
-    correlation Lambda (claim `sink_softmax_backward_second_moment`, part 2, on its diagonal)."""
-    within = _with_sink(lambda l, r: law.pairs(l, r, [(values, "kl")], "tu"), "k", "l")
-    eye = np.eye(law.visible.shape[1])
-    across = _with_sink(lambda l, r: law.expect((("t", l), ("u", r)), [(eye, "kl")], "tu"), "k", "l")
-    return within, across
-
-
-def sink_shrink(law: RowLaw, values: np.ndarray) -> np.ndarray:
-    """E[p_sink,t Sum_k V_kk p_tk^2] per row t: minus the derivative in the sink logit of half the row's weight energy
-    at the values' variances, the energy derivative `step_constants.population_gradient` reads (derived, not proved:
-    no claim covers it; stated in `SINK_ROWS`)."""
-    diagonal = np.diag(np.diag(values))
-    return sum(sign * law.within(left, "l", [(diagonal, "kl")], "t") for sign, left in ((1, "k"), (-1, "ak")))
-
-
-def _values(g, law: RowLaw) -> np.ndarray:
-    """The values' key covariance the weights' gradient carries (`Stat.key_uses`; none: independent unit values)."""
-    return np.eye(law.visible.shape[1]) if g.key_uses is None else g.key_uses
-
-
-def sink_signal(sc, to, g, law: RowLaw):
-    """The sink logit's per-use signal, formed for ``to``, from its weights' gradient ``g`` (`sink_moments`): a sum over
-    the keys (Gaussian, `mixed_gaussian`) whose covariance and loss kernel over the queries are g's times M at the
-    signals' mean variance, its Jacobian Gram (`Stat.gram`) the same at its own (every `Uses` at unit mean diagonal)."""
-    from ..use_kernels import Uses
-    from ..step_constants import mixed_gaussian
-    within, across = sink_moments(law, _values(g, law))
-
-    def carried(u, scale=None):
-        scale = float(np.diag(u.within * within).mean()) if scale is None else scale
-        return Uses(u.within * within / scale, u.across_matrix * across / scale)
-    gu = sc.uses_of(g)
-    scale = float(np.diag(gu.within * within).mean())
-    uses = carried(gu, scale)
-    return replace(mixed_gaussian(sc, to, g, scale * g.rms ** 2), uses=uses, rho=uses.mean, rho_across=uses.across_mean,
-                   loss_kernel=None if g.loss_kernel is None else carried(g.loss_kernel, scale),
-                   gram=None if g.gram is None else carried(g.gram),
-                   share=g.share * mean_cosine(within, np.diag(within), 0.0))
 
 
 def conformance_graph() -> Graph:
@@ -341,4 +234,3 @@ def sink_softmax(scores, sink, causal: bool = False):
     lead = scores.shape[1:-2]
     slot = sink.reshape((1,) + tuple(lead) + (1, 1)).expand(scores.shape[:-1] + (1,))
     return torch.softmax(torch.cat([scores, slot], dim=-1), dim=-1)[..., :-1]
-

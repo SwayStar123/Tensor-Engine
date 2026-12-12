@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import math
-from dataclasses import replace
 from functools import lru_cache
 
 import numpy as np
@@ -15,14 +14,13 @@ from ..capture import averaged
 from ..claims import ATTENTION_AVERAGE_ENERGY, ATTENTION_VALUE_WEIGHT_GRADIENT
 from ..errors import DerivationError
 from ..exponents import Mono
-from ..graph import Graph, Tensor, total_size
+from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, extent, least, spread
 from ..overlap import Carry, Role
 from ..defn import term
 from .base import (MAPS, ZERO, Averaging, Dependence, Primitive, RegimeRead,
-                   UnsupportedFirstStepError, count_attrs, first_step_keys,
-                   rescaled, weights_logits)
-from .softmax import (RowLaw, classified, first_step_visibility, pairs_of, plain_rows, row_law, softmax_of,
+                   count_attrs, rescaled, weights_logits)
+from .softmax import (RowLaw, pairs_of, plain_rows, row_law, softmax_of,
                       visible_rows)
 
 
@@ -142,86 +140,8 @@ class Attend(Primitive):
         reached = (p != 0) & (v != 0) | p.isinf() | v.isinf()
         return torch.where(reached.any(2), float("nan"), 0.0).to(torch.float64)
 
-    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
-    def first_step(self, op, xs, y, sc):
-        from ..step_constants import StepRule, mixed_gaussian
-        from ..use_kernels import Uses
-        score_rms, mask = sc.ctx.notes[op.inputs[0]]
-        t = sc.extent(xs[0])                                            # the queries
-        keys = first_step_keys(op, sc, xs[1])
-        visible = first_step_visibility(op, mask, t, keys, sc.seq_len)
-        # the rows' classes the softmax read (`softmax.ScoreClasses`); the values' zero positions enter through their
-        # covariance; the output's rms and uses follow this key-centred law, `predict` the uncentred score RMS
-        score_rms, constant = classified(op, xs[0].score_classes, score_rms, visible)
-        law = row_law(visible, score_rms, ATTEND_DEGREE, constant, mask.sink)
-        probs, v = op.inputs
-        d = sc.ctx.numel(v.dims[len(probs.dims):])                   # the value dims dp sums over
-        ms_v = xs[1].rms ** 2
-        value_uses = sc.uses_of(xs[1])
-        overlap = attend_overlap(law)
-        dead = np.flatnonzero(~(visible & (np.diag(value_uses.within) > 0)).any(axis=1))
-        if dead.size:
-            raise UnsupportedFirstStepError(op.kind, op, f"query row {dead[0]} sees only zero-value positions: its output "
-                                                         "is exactly zero, so its correlations are undefined")
-        # a correlation: the positions' unequal powers are dropped (`SCORE_ROWS` reads them at their mean)
-        correlation, power = attend_output_correlation(law, value_uses.within)
-        out = Uses(correlation, attend_across(law, value_uses.across_matrix, power))
-        value_across = float(np.diag(value_uses.across_matrix).mean())
-
-        def backward(g):
-            # dv_s = Sum_t p_ts g_t: its covariance is P^T G P on the source axis, and so is that of the loss kernel;
-            # dprobs_ts = g_t . v_s has g's correlation over the query rows (times the values' between sequences) and the
-            # values' over the keys (`softmax.ScoreRows` reads both)
-            if g.loss_kernel is None:
-                raise UnsupportedFirstStepError(op.kind, op, "its gradient carries no loss kernel to transport")
-            gu = sc.uses_of(g)
-            across = gu.across_matrix
-            correlated_across = not np.all(np.abs(across) <= ACROSS_COVARIANCE_ROUNDOFF)
-            rows = Uses(gu.within, across * value_across)
-            # the map V's input per query is its probs row: the keys (per head)
-            dprobs = replace(
-                mixed_gaussian(sc, probs, g, d * g.rms ** 2 * ms_v, keys * sc.ctx.numel(probs.dims)),
-                uses=rows, rho=rows.mean, rho_across=rows.across_mean, share=g.share * overlap,
-                key_uses=value_uses.within, key_source=(v, correlated_across))
-            raw = attend_value_covariance(law, gu.within)
-            scale = float(np.diag(raw).mean())
-            if scale <= 0:
-                raise UnsupportedFirstStepError(op.kind, op, "a value gradient with no energy carries no covariance")
-            between = attend_between_sequence_covariance(law, across)
-            values = Uses(raw / scale, between / scale)
-            # the values' features are the output's: a mix over positions keeps their profile
-            return (dprobs, replace(
-                mixed_gaussian(sc, v, g, scale * g.rms ** 2), rho=values.mean, rho_across=values.across_mean,
-                uses=values, positions=keys, loss_kernel=_transport_uses(g.loss_kernel, law, scale),
-                profile=g.profile))
-        noisy = xs[1].random_gram or _shared_weight_noise(op, sc.ctx, score_rms, xs[0].random_gram)
-        return StepRule(backward, uses=out, positions=t, rms=xs[1].rms * math.sqrt(power.mean()),
-                        gated=True if noisy else None,
-                        random_gram=xs[1].random_gram)     # the weights' noise is the gate's, not a Gram's
-
     def limit(self, op, model, xs, layer, name):
         return model.tape.bilinear(model.fn(op), xs[0], xs[1], model.act_axes(op.output), name=name)
-
-
-def _shared_weight_noise(op, ctx, score_rms, shared_draw: bool) -> bool:
-    """Whether the output's per-head factor p^T G p keeps weight noise shared along a growing value axis (a random
-    Gram G, `Stat.random_gram`, gates in the caller whatever p). Zero logits at init (the executed ``score_rms``) are
-    read first and stay ungated. Heads are independent (a copied q / k / v gates upstream) unless the logits read a
-    fixed-size draw (``shared_draw``): then gated unless the logits' init scale (`GraphModel.forward_scale`; none read:
-    gated) vanishes; otherwise gated unless it vanishes along each growing value axis. The logits' RMS stands for their
-    noise: Theta(1) deterministic logits (ALiBi, positional) gate too, conservatively. A growing key count never
-    reaches here: correlated p and v over growing keys are refused earlier. The logits are read through the weights'
-    chain (`weights_logits`) without mix's direct-input test: dropout on attention weights is refused earlier."""
-    from ..step_constants import vanishes
-    probs, values = op.inputs
-    grows = [axis for axis, power in total_size(values.dims[len(probs.dims):]).powers if power > 0]
-    if not (grows or shared_draw) or not np.any(np.asarray(score_rms) > 0):
-        return False
-    logits = weights_logits(probs)
-    scale = None if logits is None or ctx.forward_scale is None else ctx.forward_scale(logits.name)
-    if scale is None:
-        return True
-    return not vanishes(ctx, scale) if shared_draw else any(scale.get(axis) >= 0 for axis in grows)
 
 
 def _factors(step):
@@ -283,14 +203,6 @@ def attend_value_covariance(law: RowLaw, query_corr):
 def attend_between_sequence_covariance(law: RowLaw, query_corr):
     """Covariance on source positions for two sequences, whose independently drawn weights have their row means."""
     return law.expect((("t", "a"), ("u", "b")), [(np.asarray(query_corr), "tu")], "ab")
-
-
-def _transport_uses(uses, law: RowLaw, scale):
-    """Push a query-axis covariance through the attention Jacobian, over the signals' mean source variance ``scale``."""
-    from ..use_kernels import Uses
-    within = attend_value_covariance(law, uses.within)
-    across = attend_between_sequence_covariance(law, uses.across_matrix)
-    return Uses(within / scale, across / scale)
 
 
 def mean_cosine(cov: np.ndarray, power: np.ndarray, single: float) -> float:

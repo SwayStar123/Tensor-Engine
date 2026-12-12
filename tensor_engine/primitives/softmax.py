@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import itertools
 import string
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from functools import cached_property, lru_cache
 from typing import Literal, get_args
 
@@ -20,7 +20,7 @@ from ..lipschitz import OpBound, const, key_count
 from ..overlap import Carry, Role
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Attr, Do, If, Need, Require, claim
 from .base import (first_order, KEPT, KEYS, MASKED, ZERO, Accumulation, Dependence, PairCounts,
-                   Primitive, UnsupportedFirstStepError, backward_sum, contracted_pairs, count_attrs, finite_keys, forward_accumulation, key_position_count,
+                   Primitive, UnsupportedFirstStepError, backward_sum, contracted_pairs, count_attrs, forward_accumulation, key_position_count,
                    gradient_formed, passes, visible_counts, visible_keys)
 from ..softmax_moments import KEY, expect, mobius, set_partitions
 from .keymask import Visibility
@@ -173,14 +173,6 @@ class Softmax(Primitive):
         ctx.notes[op.output] = (xs[0][0], row_visibility(op, ctx))
         return float("nan"), 0.0            # probabilities: not a unit-scale tensor
 
-    # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
-    def first_step(self, op, xs, y, sc):
-        from ..step_constants import StepRule
-        from ..claims import SOFTMAX_BACKWARD_SECOND_MOMENT        # a first-step claim: not a rule claim of `claims`
-        rows = first_step_rows(op, xs, sc, SOFTMAX_BACKWARD_SECOND_MOMENT.formula)
-        # the attend reads its weights at these classes
-        return StepRule(score_backward(sc, op.inputs[0], rows), classes=xs[0].score_classes)
-
     limit_masked = True
 
     def limit(self, op, model, xs, layer, name):
@@ -213,31 +205,6 @@ def row_weights(op, sink=None):
 
 def _mask(op) -> str:
     return op.attrs["mask"]
-
-
-def first_step_rows(op, xs, sc, row_energy) -> ScoreRows | None:
-    """The `ScoreRows` of a softmax-like op's first step at its scores' classes and the visibility it noted (with its
-    sink, if any); ``row_energy``: the claim's row energy of fixed weights."""
-    score_rms, mask = sc.ctx.notes[op.output]
-    visible = first_step_visibility(op, mask, sc.extent(xs[0]), finite_keys(op, sc.ctx), sc.seq_len)
-    classes = xs[0].score_classes
-    row_rms, constant = classified(op, classes, score_rms, visible)
-    rows = build_score_rows(visible, row_rms, row_energy, constant, mask.sink)
-    return None if rows is None else replace(rows, classes=classes)
-
-
-def score_backward(sc, scores, rows: ScoreRows | None):
-    """The weights' gradient -> the gradient formed for ``scores``: its mean square per entry -> the score gradient's
-    row-summed mean square (the claim's row energy averaged over the row law, at the values' covariance), carrying
-    ``rows``."""
-    from ..step_constants import mixed_gaussian
-
-    def backward(gp):
-        if rows is None:
-            return (replace(mixed_gaussian(sc, scores, gp, 0.0), score_rows=None),)
-        valued = replace(rows, values=gp.key_uses)
-        return (replace(mixed_gaussian(sc, scores, gp, gp.rms ** 2 * valued.energy), score_rows=valued),)
-    return backward
 
 
 def softmax_sums(op, d, backward: bool) -> tuple[Accumulation, ...]:

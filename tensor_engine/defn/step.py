@@ -7,13 +7,14 @@ same input in two summands) must be combined before taking moments.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, replace
 from functools import cached_property
 
 from ..errors import FirstStepRefused
 from ..primitives.base import UnsupportedFirstStepError
 from ..step_constants import StepRule
-from . import diff, laws, structure, term as t
+from . import contractions, diff, laws, structure, term as t
 
 
 @dataclass
@@ -80,42 +81,102 @@ def mask(op, condition):
     return StepRule(lambda g: (g,), inherit=True)
 
 
-def rule(definition, op, xs, y, sc):
-    """Read the derivative on the same labels as the value, with no numerical probe of the kernel."""
-    d = Direction(definition, op, xs, y, sc)
+def _source(node):
+    """The operand before a row's visibility predicate."""
+    match node:
+        case t.Co(fn="where", args=(t.Pred(), source, t.Const(value=value))) if value == -math.inf:
+            return source
+    return node
+
+
+def _window(d, weights, values):
+    from .step_window import weighted_window
+    from .contractions import normalized
+    parts = normalized(weights)
+    if parts is None or parts[1].sort != t.ENTRIES or parts[2] is not None:
+        return None
+    logits, axis, _ = parts
+    if isinstance(values, t.Move) and isinstance(values.ix, t.Cat):
+        if not isinstance(logits, t.Move) or logits.ix != values.ix:
+            return None
+        overlap = True
+    else:
+        overlap = False
+    windows = [m for x in (values, logits) for m in t.walk(x) if isinstance(m, t.Move)
+               and isinstance(m.ix, t.Aff) and m.ix.tap is not None]
+    if len(windows) == 2 and windows[0].ix == windows[1].ix:
+        frame = windows[0].ix
+        if frame.stride == frame.kernel and (overlap or axis == frame.tap):
+            return weighted_window(d, frame, overlap)
+    return None
+
+
+def _ein(d, product):
+    from . import step_projection, step_rows, step_weighted
+    from .key_sum import over_keys
+    a, b = product.args
+    if isinstance(b, t.Param):
+        if any(slot and slot[0] == "group_dims" for slot in b.slots):
+            return None
+        if isinstance(a, t.Move) and isinstance(a.ix, t.Aff) and a.ix.reverse:
+            return step_projection.causal_window(d.op, d.xs[0], d.sc, a.ix)
+        return step_projection.projection(d)
+    if isinstance(a, t.Input) and isinstance(b, t.Input):
+        if over_keys(product, a, b):
+            return step_rows.average(d)
+        if any(l.sort == t.KEY and l not in a.labels for l in b.labels) and not any(
+                l.sort == t.POSITION for l in b.labels):
+            return step_rows.pairs(d)
+        return step_weighted.weighted(d, product)
+    return None
+
+
+def _read(d):
+    from . import step_moves, step_pointwise, step_projection, step_rows, step_weighted
     out = d.out
+    if projection := laws.radial(out):
+        return step_projection.radial(d, projection)
+    if row := contractions.normalized(out):
+        logits, axis, extra = row
+        if isinstance(_source(logits), t.Input):
+            if axis.sort == t.KEY and (extra is None or isinstance(extra, t.Param)):
+                return step_rows.key_rows(d, extra)
+            if axis.sort == t.FEATURE and extra is None:
+                return step_rows.members(axis, d.xs[logits.index], d.sc)
+    if axis := step_moves.rotated_axis(out):
+        return step_moves.rotation(d.op, d.sc, axis)
     match out:
         case t.Fold(step=t.Input(index=i)):
-            return transport(d, xs[i], inherit=True)
+            return transport(d, d.xs[i], inherit=True)
+        case t.Fold(step=t.Co(fn="add", args=(t.Ein() as left,
+                t.Co(fn="mul", args=(t.Fac(), t.Co(fn="mul") as right))))):
+            return step_weighted.write(d, left, right)
+        case t.Fold(step=t.Co()):
+            return step_pointwise.residual(d)
         case t.Stop(arg=t.Input(index=i)):
-            return transport(d, xs[i])
+            return transport(d, d.xs[i])
         case t.Const(like=t.Input(), value=0):
             return StepRule(lambda g: (_zero(g),), abs_mean=0., kurt=0.)
         case t.Co(fn="where", args=(condition, t.Input(), t.Const())):
-            return mask(op, condition)
-    from . import step_pointwise, step_projection
-    if projection := laws.radial(out):
-        return step_projection.radial(d, projection)
-    if structure.matrix(out):
-        return step_projection.projection(d)
-    if isinstance(out, t.Ein) and isinstance(out.args[1], t.Param):
-        return step_projection.causal_window(op, xs[0], sc, out.args[0].ix)
-    from . import step_weighted
-    if isinstance(out, t.Fold):
-        if isinstance(out.step.args[0], t.Ein):
-            return step_weighted.write(d, out.step.args[0], out.step.args[1].args[1])
-        return step_pointwise.residual(d)
-    if isinstance(out, t.Co) and isinstance(out.args[0], t.Ein):
-        return step_weighted.weighted(d, out.args[0])
-    from . import step_moves
-    if axis := step_moves.rotated_axis(out):
-        return step_moves.rotation(op, sc, axis)
-    if isinstance(out, t.Move) and isinstance(out.ix, t.Cat):
-        return step_moves.concatenate(op, xs, sc, out)
-    if isinstance(out, (t.Move, t.Input)):
-        if any(isinstance(m, t.Move) and isinstance(m.ix, t.Bc) for m in t.walk(out)):
-            return step_moves.broadcast(d)
-        return step_moves.gather(d)
-    if result := step_pointwise.coordinate(d):
-        return result
-    raise NotImplementedError(f"{op.kind}: no first-step rule and no stated exclusion")
+            return mask(d.op, condition)
+        case t.Red(how="sum", arg=t.Co(fn="mul", args=(weights, values))):
+            return _window(d, weights, values)
+        case t.Co(fn="mul", args=(t.Ein() as product, t.Fac())) | (t.Ein() as product):
+            return _ein(d, product)
+        case t.Move(ix=t.Cat()):
+            return step_moves.concatenate(d.op, d.xs, d.sc, out)
+        case t.Input() | t.Move():
+            path = t.walk(out)
+            if any(isinstance(m, t.Move) and isinstance(m.ix, t.Bc) for m in path):
+                return step_moves.broadcast(d)
+            return step_moves.gather(d)
+        case t.Co():
+            return step_pointwise.coordinate(d)
+    return None
+
+
+def rule(definition, op, xs, y, sc):
+    result = _read(Direction(definition, op, xs, y, sc))
+    if result is None:
+        raise NotImplementedError(f"{op.kind}: no first-step rule and no stated exclusion")
+    return result
