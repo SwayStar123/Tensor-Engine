@@ -10,11 +10,19 @@ import TensorEngine.Proofs.Core.ReadsPull
 import TensorEngine.Proofs.Core.Replay
 import TensorEngine.Proofs.Core.Separable
 import TensorEngine.Proofs.Core.Share
+import TensorEngine.Proofs.Core.SignLog
 import TensorEngine.Proofs.Core.Support
 import TensorEngine.Proofs.Core.Ties
 import TensorEngine.Proofs.Core.TimeStep
+import TensorEngine.Proofs.Core.TimeUnits
 import TensorEngine.Proofs.Core.Vanish
 import TensorEngine.Proofs.Core.Verdict
+
+namespace TensorEngine.Core
+
+#print axioms signLog_sound
+
+end TensorEngine.Core
 
 namespace TensorEngine.Core.Scale
 
@@ -50,6 +58,12 @@ end TensorEngine.Core.Scale
 
 namespace TensorEngine.Core.Time
 
+#print axioms sval_unitShift
+#print axioms wf_unitShift
+#print axioms unitShift_ops
+#print axioms unitShift_fixed
+#print axioms unitShift_horizon
+#print axioms unitShift_mono
 #print axioms staircase_collapse
 #print axioms staircase_feedback
 #print axioms Witness.inClass

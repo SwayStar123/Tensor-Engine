@@ -74,7 +74,7 @@ import numpy as np
 from . import (absorption, backward_scale, certified, coordinates, copies, crossover, entrywise_cones, fixpoint,
                index_maps, kernel_regularity, measurable, parts,
                primitives, rule_memo, rules)
-from .core import UNAVAILABLE, available as core_available
+from .core import UNAVAILABLE, available as core_available, sign_of_product
 from .crossover import BaseCount, Crossover, Rise
 from .primitives.base import (AT_LEAST, AT_MOST, EXACT, DepthScales, declared_base, floor_bound, lower_premises,
                               premised_base, backward_cuts, loss_key_count, pairwise_contractions,
@@ -3738,8 +3738,8 @@ def _warning_without_core(entry):
             while caller.f_back is not None and caller.f_globals.get("__name__", "").split(".")[0] == __package__:
                 caller = caller.f_back
             warnings.warn_explicit(     # no registry: every derivation warns, not once per call site
-                "the verified core is not built: coefficients resting on orders its fallbacks cannot prove may differ "
-                "(see Derivation.stated); build it from a clone with `python tools/build_core.py` (README, Install)",
+                f"{UNAVAILABLE.name}: product comparisons and nontrivial exposure shifts are refused; "
+                "fallback coefficients may differ (see Derivation.stated). Build with `python tools/build_core.py`.",
                 CoreUnavailableWarning,
                 caller.f_code.co_filename, caller.f_lineno, caller.f_globals.get("__name__"))
         token = _deriving.set(True)
@@ -6158,7 +6158,7 @@ def check_ray_domain(limits: tuple[RayLimit, ...], rates: Mapping[str, Fraction]
 
     def grows(m: Mono) -> bool:
         terms = [(Fraction(rates[a]), power) for a, power in m.powers if a in rates and rates[a] != 1]
-        return bool(terms) and certified.sign_of_log(terms) > 0
+        return bool(terms) and sign_of_product(terms) > 0
 
     return tuple(limit for limit in limits if any(all(grows(m) for m in g) for g in _monomial_groups(limit.growth)))
 
