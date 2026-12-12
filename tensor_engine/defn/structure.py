@@ -165,7 +165,7 @@ def projection(out):
     x, divisor = out.args
     if out.fn == "div" and _is(divisor, "clamp"):
         divisor = divisor.args[0]
-    if not _is(divisor, "sqrt" if out.fn == "div" else "rsqrt"):
+    if not (_is(divisor, "sqrt", "sqrt0") if out.fn == "div" else _is(divisor, "rsqrt")):
         return None
     square = divisor.args[0]
     if _is(square, "add") and isinstance(square.args[1], Const):

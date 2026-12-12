@@ -133,6 +133,10 @@ class _Interpreter:
               "max": torch.maximum, "min": torch.minimum, "neg": torch.neg, "abs": torch.abs,
               "reciprocal": torch.reciprocal, "sin": torch.sin, "cos": torch.cos, "pow": torch.pow,
               "zeros_like": torch.zeros_like, "ones_like": torch.ones_like, "isfinite": torch.isfinite}.get(t.fn)
+        if t.fn == "sqrt0":
+            # The root in a Euclidean length chooses a finite zero pullback at zero.
+            zero = xs[0] == 0
+            return _Value(torch.where(zero, 0., torch.where(zero, 1., xs[0]).sqrt()), out)
         if t.fn == "slope":
             return _Value(_slope(xs[0], *t.attr), out)
         if t.fn == "equal":
@@ -411,7 +415,7 @@ def _slope(x, fn, attr):
     import torch
     from ..activations import ACTIVATIONS, DECAY_LOG_FLOOR, DECAY_CONTRACTION
     if fn == "clamp":
-        return (x >= attr).to(x)
+        return (x > attr).to(x)
     if fn == "relu":
         return (x > 0).to(x)
     if fn == "relu6":

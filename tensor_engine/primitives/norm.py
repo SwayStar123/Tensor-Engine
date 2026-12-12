@@ -302,7 +302,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         square = term.red("sum" if kind == "l2" else "mean", over, term.co("sq", y), "mean square",
                           reduction.groups, axes)
         if op.attrs.get("clamp"):
-            y = term.co("div", y, term.co("clamp", term.co("sqrt", square), attr=_eps(op)))
+            y = term.co("div", y, term.co("clamp", term.co("sqrt0", square), attr=_eps(op)))
         else:
             y = term.co("mul", y, term.co("rsqrt", term.co("add", square, eps)))
         if op.param is not None:

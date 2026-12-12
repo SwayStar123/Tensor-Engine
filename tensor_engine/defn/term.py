@@ -137,7 +137,7 @@ class Ein(Term):
 
 @dataclass(frozen=True, eq=False)
 class Co(Term):
-    fn: str = ""                # "mul", "add", "sub", "div", "rsqrt", "sq", "sqrt", "clamp", or an activation's key
+    fn: str = ""                # scalar instruction or activation key; sqrt0 selects zero slope at zero
     args: tuple[Term, ...] = ()
     attr: object = None         # the function's constant (clamp's floor)
 

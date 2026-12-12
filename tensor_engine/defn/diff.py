@@ -34,6 +34,8 @@ def _partial(t: Co, i: int):
         return _literal(-1 if fn == "neg" or fn == "sub" and i else 1)
     if fn == "sq":
         return co("mul", _literal(2), x)
+    if fn == "sqrt0":
+        return co("where", co("equal", x, _literal(0)), _literal(0), co("div", _literal(0.5), t))
     if fn == "sqrt":
         return co("div", _literal(0.5), t)
     if fn == "rsqrt":
