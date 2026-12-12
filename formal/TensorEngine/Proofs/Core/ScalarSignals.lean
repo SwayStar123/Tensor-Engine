@@ -118,7 +118,11 @@ theorem transfer_backed {env st n}
     · refine ⟨⟨a.floor, a.dominated⟩,?_⟩
       simp only [reduce]
       split <;> simp
-    · exact ⟨⟨by simp [top],a.dominated⟩, by simp [top]⟩
+    · refine ⟨⟨a.floor, a.dominated⟩,?_⟩
+      split
+      · simp only [reduce]
+        split <;> simp
+      · simp
   | sharedMul => exact ⟨⟨(a.combine b).floor, (a.combine b).dominated⟩,by simp [transfer,combine]⟩
   | co fn =>
     simp only [transfer]
