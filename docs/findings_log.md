@@ -3,6 +3,19 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-12 — Eight smaller Adam eps in V4.1
+
+Earlier-block queries first see a key at q = r, not necessarily at q = 0. Positive top-k preserves that row
+support on matching keys. The old unknown read lost both score paths, leaving 15 of 83 eps unsized in reduced
+DeepSeek-V4.1. The lag read places both. It witnesses some key, not which one: at T = 6, r = 2, the last of
+three pooled keys is never visible. A selector loss still assumes two competing classes and live branches.
+
+All 15 now size at the init reading. Against the trained-gradient fallback, with width n and depth L,
+the factors are 1/√n for encoder pool-logit weights and norm gain, 1/√L for global KV and encoder norm,
+1/√(Ln) for global KV norm, and 1/(n√L) for encoder collapse matrix and base (alpha another 1/√n).
+The six selector weights and encoder pooled value projection keep their orders. Both staircase brackets
+pass. Gradient attainment remains a premise.
+
 ## 2026-12-12 — Floor bound and norm's saturate are the core's; the next blocker is init coherence at attention scores
 
 A floored divisor's branch and an inexact `saturate` are over-statements: covered in monotone positions, never in a
