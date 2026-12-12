@@ -402,8 +402,8 @@ def rowCheck (c : Cert) (replays : List Replay) (r : Row) : Why → Except Strin
     pure (claims, (restsOn c j claims).map (·.2), read.all (·.frag))
   | .none reason => throw reason
 where
-  /-- The first of `calls` (none refused by `refuse`) whose replay (`lower`: at its op's share none) has a term making
-      `r`, and what it read. -/
+  /-- The first of `calls` (none refused by `refuse`) whose replay (`lower`: at its op's share none, its claim
+      readings shown attained) has a term making `r`, and what it read. -/
   matching (calls : List Nat) (refuse : Nat → Option String)
       (rows : Replayed → List (Option Row)) (lower : Bool := false) : Except String Read :=
     let tried : List (Nat × Replay) := calls.map fun k => (k, match refuse k, c.calls[k]? with
@@ -415,7 +415,10 @@ where
         | .error _ => false with
     | some (k, .ok rp) => match unstated c rp.op (restsOn c rp.op rp.claims) with
       | some e => .error s!"call {k}: {e}"
-      | Option.none => .ok (rp.claims, (restsOn c rp.op rp.claims).map (·.2), rp.frag)
+      | Option.none =>
+        -- a lower replay bounds an attained change only where its claim readings are shown attained
+        if lower && !rp.attained then .error s!"call {k}: its claim readings are not shown attained"
+        else .ok (rp.claims, (restsOn c rp.op rp.claims).map (·.2), rp.frag)
     | _ => .error (match tried.findSome? fun (k, out) => match out with
         | .error e => some s!"call {k}: {e}"
         | .ok _ => Option.none with

@@ -303,7 +303,7 @@ def _infeasible():
 
 
 FORWARD = "random forward independence"     # stated for W_h1 and W_out; `sigma[W_in]`'s row 0 rests on it at W_in
-# premises mlp's rows rest on, unstated (the forward reading's two: for W_in, whose input is data)
+# premises mlp's rows rest on, unstated (the forward reading's two: for W_in, a one-hot lookup of a graph input)
 UNSTATED = ("unbuilt change independence", FORWARD, "vanishing Z-dot")
 PROPAGATION = "propagation split's draw law"      # the premise of the propagation split a gain helper reads
 
@@ -312,6 +312,28 @@ def _forward(decided: bool):
     """The certificate with `FORWARD` stated, and also listed decided when ``decided``."""
     token = quote(FORWARD, safe="")
     return _checked(_lines() + [f"stated {token}"] + [f"decided {token} planted"] * decided, rebound=True)
+
+
+GATE = "attained gate change"      # a decay gate's attained change: its READINGS row's premise
+
+
+@cache
+def _gate_emitted() -> certificate.Emitted:
+    return certificate.emit(lambda: derive_for(M.mlp(2, "bounded_decay"), ADAM))[1][0]
+
+
+def _gate_checked(stated: bool):
+    """The decay-gate mlp's certificate with `GATE`'s stated line, or without it."""
+    e, token = _gate_emitted(), quote(GATE, safe="")
+    lines = [line for line in e.text.split("\n") if stated or line != f"stated {token}"]
+    bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
+    return certificate.check(certificate.Emitted("\n".join(lines), e.variables, bound, e.solution), certificate.DECIDED)
+
+
+def _gate_change_refused(report) -> bool:
+    """A rule row (the gate's attained change) refused for a replay not shown attained."""
+    return any(why.startswith("call ") and why.endswith("its claim readings are not shown attained")
+               for why in report.rejected.values())
 
 
 def _premises(drop: str = "", add: str = ""):
@@ -634,6 +656,9 @@ PLANTS = {
         Plant(_premises, lambda: _premises(add=f"stated {quote(FORWARD, safe='')} W_in"),
               fired=_uncertified("sigma[W_in]", f"{FORWARD}, not stated for W_in (only for other ops)"),
               silent=lambda r: FORWARD not in _verdict(r, "sigma[W_in]"), core=True),
+        # an attained change's lower replay is shown attained on its READINGS rows' premises (the gate's)
+        Plant(lambda: _gate_checked(False), lambda: _gate_checked(True), fired=_gate_change_refused,
+              silent=lambda r: not _gate_change_refused(r), core=True),
         # E1: a gain helper's claims rest on their premises (mlp's change rows read the propagation split; no step's
         # LP needs those rows, so only the rows are refused)
         Plant(lambda: _premises(drop=PROPAGATION), _premises, fired=_split_unstated,

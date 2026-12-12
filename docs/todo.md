@@ -40,7 +40,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     Open from stage 0: `decided` premises are matched across ops (not scoped like `stated`); the core's `rests`
     charges `random forward independence` on every `linear_init_forward` read, lookups of a graph input included,
     where it holds by construction (Python states none): needs a core checker (graph input, drawn weight) and scoped
-    `decided` lines; blocks mlp's `sigma[W_in]`;
+    `decided` lines; blocks mlp's `sigma[W_in]`; linear's `FORWARD` `Flag("selects")` coherent disjunct is unreachable
+    since cd51f3c (a lookup takes no `init_coherent`): delete it with its `Rules/Gen.lean` counterpart;
     hyper_residual's rule drops `FIXED_MIXING` when depth-tied while its hook keeps it (review: still needed).
     A premise in `d.stated` that some op's own hooks also state is emitted for those ops only, even when it came
     from a graph-wide source (conservative: other ops' rows refused).

@@ -6,9 +6,11 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 ## 2026-12-12 — mlp's sigma[W_out] certifies: the gate change premise was charged on every activation
 
 `attained gate change` listed `act_lipschitz` as its consequence, so the core charged a decay gate's attainment premise
-on every activation's Lipschitz read. That read is a premise-free upper bound; only the gate's own change row needs
-the premise (`claims.recurrence.READINGS`; dropping it from a decay-gate mlp's certificate refuses that row's
-attainment). Removed: mlp strict 7 -> 8 of 9, `act_lipschitz` credit conditional -> one-sided, no golden moved.
+on every activation's Lipschitz read. That read is a premise-free upper bound; only the gate's attained change needs
+the premise (`claims.recurrence.READINGS`). Review found that link was the only guard: the core's attained-change
+rows never read attainment (`Cert.rowCheck`), so they now must be shown attained (`attainedAt`); a decay-gate mlp's
+change row is refused without the premise (plant). Removed: mlp strict 7 -> 8 of 9, `act_lipschitz` credit
+conditional -> one-sided, no golden moved.
 `sigma[W_in]` stays blocked: `W_in` is a lookup of a graph input, where Python states no forward independence (it
 holds by construction), but the core's `rests` charges it on every `linear_init_forward` read; stating it would
 over-state, and a `decided` line (matched across ops) would refuse `W_h1`'s and `W_out`'s reads. Needs a core checker.
