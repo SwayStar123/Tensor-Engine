@@ -755,6 +755,7 @@ def test_adam_soap_and_shampoo_refuse_b2_at_or_below_b1_squared_naming_the_unifo
     for betas in BETAS_GROWING:
         with pytest.raises(ValueError, match=r"claim adam_direction_bound's hypothesis \(b1\^2 < b2\) ∨ \(b2 = 0\)"):
             check_betas(transform, betas, "W")
+    check_betas(transform, (0.9, 0.81), "W")       # 0.9^2 < 0.81 exactly in binary: inside the domain
 
 
 def test_shampoo_reads_the_uniform_bound_only_at_total_exponent_one_half():
@@ -772,7 +773,7 @@ def _lean_hypotheses_hold(claim, b1, b2):
     return all(eval(part, {"b1": b1, "b2": b2, "b": b2}) for part in text.split(" → "))
 
 
-BETA_GRID = [-1e-3, 0.0, 1e-3, 0.5, 0.9, 0.99, 0.999, 1.0]
+BETA_GRID = [-1e-3, 0.0, 1e-3, 0.5, 0.5625, 0.75, 0.81, 0.9, 0.99, 0.999, 1.0]
 
 
 def test_a_group_is_refused_exactly_where_the_lean_hypotheses_fail():

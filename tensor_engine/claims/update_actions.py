@@ -218,8 +218,8 @@ ADAM_HORIZON_BOUND = Claim(
     discharges=("moving-beta step bound",),
     used_by=("`sde.schedule`: decides `moving-beta step bound` at the use for Adam's step when both betas run on the "
              "run's own step clock (1 - beta ~ B/D) from base betas in [1/2, 1) and base eps > 0, where "
-             "`adam_clock_bound` (e) does not apply (b1 > b2), and b1^2 < b2: at b2 <= b1^2 the worst case itself grows like e^((c2 - 2 c1)/2) and "
-             "`check_betas` refuses the group"),
+             "`adam_clock_bound` (e) does not apply (b1 > b2), and b1^2 < b2: at b2 <= b1^2 the worst case itself "
+             "grows like e^((c2 - 2 c1)/2) and `check_betas` refuses the group"),
     statement=("Adam's executed step (`Ops.adamUpdate`, Lean `Rules.Actions.adamDir`) at betas 1 - c1 h, 1 - c2 h "
                "constant over the run, one entry, every gradient sequence, eps >= 0, with c1, c2 > 0, c1 h <= 1/2, "
                "c2 h <= 1/2 and count t >= 1 inside the horizon t h <= 1: the finite-horizon envelope (10), (11) "

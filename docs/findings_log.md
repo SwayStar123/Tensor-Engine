@@ -5,7 +5,7 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-12-12 — Adam-moment steps are refused at beta2 at or below beta1 squared
 
-transient_irrelevance B1 C4: Adam at (0.9, 0.5) was observed to over-step by n^0.35 for ~ln n steps inside the staircase class. At a
+todo B1 C4 (transient_irrelevance): Adam at (0.9, 0.5) was observed to over-step by n^0.35 for ~ln n steps inside the staircase class. At a
 fixed step k the step is at most `adam_step_bound`'s B(b1, b2, k), free of width, so the class (fixed steps) is right
 and excluding the regime in `core.time_class` would be the wrong layer. The engine reads the entry O(1) at every step
 of a run. Uniformly in the step count that needs b1^2 < b2 (`adam_direction_bound` (a)) or b2 = 0 (then b1 = 0,

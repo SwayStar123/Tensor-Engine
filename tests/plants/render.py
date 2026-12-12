@@ -103,8 +103,9 @@ GROUP_FAULTS = {
     "filter at another base": ({"decided": (filter_record((0.5, 0.9)),)}, {}, ValueError),
     "no beta1 clock": ({"one_minus_beta1": None}, {}, DerivationError),
     "a rendered beta below 0": ({}, {"ratios": {"width": 2, "batch": 20, "tokens": 1}}, DerivationError),
-    "a fixed beta1 under the horizon bound": ({"one_minus_beta1": Mono()}, {"ratios": {"width": 2, "batch": 1, "tokens": 1}},
-                                               DerivationError),     # at batch 2 b2 = 0.7 <= b1^2: `check_betas` first
+    # at batch 1 (b2 = 0.85): at batch 2, b2 = 0.7 <= b1^2 and `check_betas` refuses first
+    "a fixed beta1 under the horizon bound": ({"one_minus_beta1": Mono()},
+                                              {"ratios": {"width": 2, "batch": 1, "tokens": 1}}, DerivationError),
     "a rendered beta below 1/2": ({}, {"ratios": {"width": 2, "batch": 4, "tokens": 1}}, DerivationError),
 }
 

@@ -266,6 +266,7 @@ def test_the_run_clock_decides_the_bound_only_inside_its_hypotheses():
     assert _clock(schedule(Elementwise(), routed, betas=(0.9, 0.85), eps=1e-8, exposure=expert)) == "horizon"
     assert clock(betas=(0.9, 0.95)) == "decided"                     # (e) keeps its sharper kappa^-1/2
     assert clock(betas=(0.9, 0.4)) == clock(betas=(0.4, 0.3)) == "stated"        # a base beta below 1/2
+    assert clock(betas=(0.9, 0.81)) == "horizon"                   # 0.9^2 < 0.81 exactly in binary, as the core reads
     assert clock(betas=(0.75, 0.5625)) == clock(betas=(0.75, 0.5)) == "stated"      # b2 <= b1^2 (`check_betas` refuses)
     assert clock(betas=(1.0, 0.9)) == "stated"                       # b1 = 1: c1 = 0
     assert clock(eps=None) == clock(eps=0.0) == "stated"             # 0/0 at a zero state
