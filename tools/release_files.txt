@@ -484,6 +484,7 @@ formal/TensorEngine/Core/SignLogApi.lean
 formal/TensorEngine/Core/Structure.lean
 formal/TensorEngine/Core/Support.lean
 formal/TensorEngine/Core/SupportApi.lean
+formal/TensorEngine/Core/Term.lean
 formal/TensorEngine/Core/Ties.lean
 formal/TensorEngine/Core/TiesApi.lean
 formal/TensorEngine/Core/TimeApi.lean
@@ -1381,6 +1382,7 @@ formal/TensorEngine/Proofs/Core/Share.lean
 formal/TensorEngine/Proofs/Core/SignLog.lean
 formal/TensorEngine/Proofs/Core/Structure.lean
 formal/TensorEngine/Proofs/Core/Support.lean
+formal/TensorEngine/Proofs/Core/Term.lean
 formal/TensorEngine/Proofs/Core/Ties.lean
 formal/TensorEngine/Proofs/Core/TimeBernstein.lean
 formal/TensorEngine/Proofs/Core/TimeFilter.lean
