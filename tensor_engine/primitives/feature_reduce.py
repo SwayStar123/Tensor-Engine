@@ -5,14 +5,14 @@ from collections import Counter
 import math
 from typing import Literal, get_args
 
-from .. import provenance, rules
+from .. import provenance
 from ..assumptions import TRAINED_GAIN_READING, Stated
 from ..errors import FirstStepRefused, UnlinkedAxes
 from ..exponents import ONE
 from ..graph import DENSE, Dim, Graph, Tensor, as_dims, total_size
-from ..defn import term
+from ..defn import rules as exponents, term
 from ..objectives import CROSS_ENTROPY
-from ..rulelang import Var, linear_reduction
+from ..rulelang import Var
 from .base import (first_order, NONNEGATIVE, NORMALISED, POSITIVE, SUBGAUSSIAN, Accumulation, Dependence, Primitive,
                    Tail, bounded, derived_factor, feature_sum_axis, independent_along, passes, rescaled, restricted,
                    scaled_tail, NONPOSITIVE)
@@ -57,13 +57,7 @@ class FeatureReduce(Primitive):
     equivariant = True                      # a fixed sum over its reduced dims, alike for every slice of the rest
     builders = ("feature_reduce",)
     output_factor = True
-    assumes = (ALIGNED_CHANGES,)
-    # `init_parity` reads a sum coherent (an upper bound) along dims its entries may share a source or a mean along
-    rule_set = linear_reduction("feature_reduce", SIZE, coherent=True)
-
-    def own_stated(self, op, assumptions=None):
-        coherent = assumptions is None or rules.init_coherent(op, assumptions)
-        return super().own_stated(op, assumptions) + ((INIT_MEAN_READING,) if coherent else ())
+    rule_set, assumes, own_stated = exponents.declare(kind, exponents.reduced(term.FEATURE))
 
     def _layout_slots(self, op):
         x = op.inputs[0]

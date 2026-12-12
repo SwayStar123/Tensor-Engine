@@ -226,6 +226,49 @@ def identity():
     return _port(0)
 
 
+def _sum_stated(self, op, assumptions=None):
+    from .. import rules
+    from ..primitives.base import Primitive
+    from ..primitives.feature_reduce import INIT_MEAN_READING
+    coherent = assumptions is None or rules.init_coherent(op, assumptions)
+    return Primitive.own_stated(self, op, assumptions) + ((INIT_MEAN_READING,) if coherent else ())
+
+
+@cache
+def reduced(axis):
+    """EQUICORRELATED_SUM: init splits into coherent and independent axes, changes align, VJP broadcasts."""
+    if axis == term.FEATURE:
+        from ..primitives.feature_reduce import ALIGNED_CHANGES, SIZE
+        assumes, stated = (ALIGNED_CHANGES,), _sum_stated
+    else:
+        from ..primitives.position_reduce import INDEPENDENT_POSITIONS, SIZE
+        assumes, stated = (INDEPENDENT_POSITIONS,), None
+    x = _port(0)
+    value = r.If(r.INIT_COHERENT, r.Sum(x.value, r.coherent_split(SIZE), r.K),
+                 r.Sum(x.value, r.SumGains(SIZE, "independent"), r.K))
+    change = r.If(r.Absent(x.change), r.NOTHING, r.Sum(x.change, r.SumGains(SIZE, "aligned"), r.K))
+    return Transfer(value, change, lambda g: x.pull(r.Sum(g, r.K)), assumes, stated=stated)
+
+
+def _reduce(t, x, over, how, visit, kept=False, table=None):
+    axis = over[0].sort
+    require(axis in (term.FEATURE, term.POSITION) and all(l.sort == axis and l in x.labels for l in over),
+            t, "a homogeneous sum over named operand axes")
+    axes = tuple(x.labels.index(l) for l in over)
+
+    def applies(op):
+        attrs = op.attrs
+        if (attrs["operation"] != how or attrs["keepdim"] != kept
+                or tuple(i % len(x.labels) for i in attrs["reduce_axes"]) != axes):
+            return False
+        if axis == term.FEATURE:
+            return tuple(l.dim for l in over) == attrs["over"]
+        return (all(l.count is not None for l in over) and sum((l.count for l in over), ONE) == attrs["size"]
+                and attrs.get("table") == table)
+
+    return Reading(t, (visit(x),), program.reduction(t, axes, over, how, kept, table), reduced(axis), domain=applies)
+
+
 def _spread_stated(self, op, assumptions=None):
     from ..primitives.base import Primitive, coupled_examples
     if "groups" in op.attrs:
@@ -341,6 +384,16 @@ def _fold(t, visit):
 
 def _coordinate(t, visit):
     from . import normalise, selection
+    if parts := contractions.scaled_sum(t):
+        red, kept, mean = parts
+        if red.groups == 1 and red.over and (red.how == "sum" or mean and red.how == "mean"):
+            return _reduce(t, red.arg, red.over, "mean" if mean else "sum", visit, kept)
+    match t:
+        case term.Co(fn="mul", args=(term.Ein(args=(term.Const(labels=(row, l), value=tuple() as table), x)) as e,
+                                     term.Fac())) if (
+                l.sort == row.sort == term.POSITION and l in x.labels and l.count == ONE and row.extent == len(table)
+                and e.labels == tuple(row if lab == l else lab for lab in x.labels)):
+            return _reduce(t, x, (l,), "table", visit, table=table)
     if parts := normalise.parts(t):
         x, _, _, gain, *_ = parts
         return Reading(t, (visit(x),), program.projection(t, parts), summary(normalise.normalise, 1), gain,
@@ -415,7 +468,7 @@ def _instruction(t, visit):
                     "an exact sum of the labelled product")
             return visit(term.ein(t.labels, a, b))
         case term.Red(how="sum" | "mean", groups=1) if t.over:
-            return Reading(t, (visit(t.arg),), program.reduction(t))
+            return _reduce(t, t.arg, t.over, t.how, visit)
         case term.Move():
             return Reading(t, tuple(map(visit, t.args)), program.movement(t))
         case term.Red():

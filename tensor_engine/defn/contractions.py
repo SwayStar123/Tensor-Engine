@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import math
 
+from ..exponents import ONE
 from ..graph import Dim
 from . import term
 
@@ -102,19 +103,27 @@ def normalized(t):
 def scaled_sum(out):
     """A sum with the fused multiplier and optional base-count conversion, restoring singleton axes."""
     match out:
-        case term.Co(fn="mul", args=(term.Co(fn="mul", args=(x, term.Fac())), term.Const(labels=()))):
-            mean = True
-        case term.Co(fn="mul", args=(term.Co(fn="mul", args=(x, term.Const(labels=()))), term.Fac())):
-            mean = True
+        case term.Co(fn="mul", args=(term.Co(fn="mul", args=(x, term.Fac())),
+                                    term.Const(labels=(), value=term.CountRatio() as ratio))):
+            pass
+        case term.Co(fn="mul", args=(term.Co(fn="mul", args=(
+                x, term.Const(labels=(), value=term.CountRatio() as ratio))), term.Fac())):
+            pass
         case term.Co(fn="mul", args=(x, term.Fac())):
-            mean = False
+            ratio = None
         case _:
             return None
     kept = isinstance(x, term.Move)
     while isinstance(x, term.Move) and isinstance(x.ix, term.Bc) and x.ix.extent == 1:
         x = x.args[0]
     if isinstance(x, term.Red) and isinstance(x.arg, term.Input):
-        return x, kept, mean
+        if ratio is not None:
+            axes = tuple(l.dim for l in x.over) if x.how == "sum" else ()
+            if (x.how not in ("sum", "mean") or ratio.axes != axes
+                    or any(l.dim is None and l.count is None for l in x.over)
+                    or sum((l.terms for l in x.over), ONE) != ratio.growth):
+                return None
+        return x, kept, ratio is not None
     return None
 
 

@@ -546,14 +546,6 @@ def coherent_split(size: Expr) -> Expr:
     return Sum(SumGains(COHERENT_SIZE, "aligned"), SumGains(Sub(size, COHERENT_SIZE), "independent"))
 
 
-def linear_reduction(name: str, size, coherent: bool = False) -> RuleSet:
-    """The rules of a fixed sum over ``size`` coordinates times the multiplier (claims.EQUICORRELATED_SUM): independent at
-    init (``coherent``: aligned along the dims `INIT_COHERENT` reads), aligned in a change."""
-    init = Sum(X, SumGains(size, "independent"), K)
-    return RuleSet(name, forward=If(INIT_COHERENT, Sum(X, coherent_split(size), K), init) if coherent else init,
-                   delta=If(Absent(DX), NOTHING, Sum(DX, SumGains(size, "aligned"), K)), backward=(Sum(G, K),))
-
-
 def walk(node, lean: bool = False):
     """The node and everything under it (expressions, conditions, strings), in pre-order; ``lean``: only what Lean
     reads (not a node's `python_only` fields)."""
