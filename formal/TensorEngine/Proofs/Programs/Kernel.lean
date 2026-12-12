@@ -1,8 +1,8 @@
 /- Gaussian second moments and the Cholesky identities for the limit kernel. -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.Programs.Gauss
-import TensorEngine.Proofs.Programs.PLRows
 import TensorEngine.Proofs.Programs.Chol
+import TensorEngine.Proofs.Programs.Gauss
+import TensorEngine.Proofs.Programs.Plumbing
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

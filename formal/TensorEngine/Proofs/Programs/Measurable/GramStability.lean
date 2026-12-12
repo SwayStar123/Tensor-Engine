@@ -3,6 +3,7 @@
    (P446 Theorem 2.1(3); gap G5). ker K* ⊆ ker K_n by
    zero stability of vᵀψ (`netsor_measurable_zero_stability`); ker K_n ⊆ ker K* once K_n is entrywise close to K*
    (`netsor_measurable_master_rate`) and K* is positive definite on (ker K*)^⊥. -/
+import TensorEngine.Proofs.Programs.Measurable.Master
 import TensorEngine.Proofs.Programs.Measurable.RankStability
 
 open MeasureTheory Matrix

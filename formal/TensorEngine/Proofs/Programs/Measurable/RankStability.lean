@@ -2,7 +2,8 @@
    nonlinearities and any transposes (P446 Theorem 2.1; gap G5). On the prefix event Ω, whose failure is O(n⁻ˢ) for
    every s (`PrefixEvent` of `prefixInvariant_all` on the square design), P76's restricted absolute continuity (5.2)
    keeps every row out of a fixed μ_K-null Borel set, a.s., so the bound does not depend on the test. -/
-import TensorEngine.Proofs.Programs.Measurable.Master
+import TensorEngine.Proofs.Programs.Measurable.PolyClass
+import TensorEngine.Proofs.Programs.Measurable.RateSucc
 import TensorEngine.Proofs.ProgramsAS.Coupling
 
 open MeasureTheory

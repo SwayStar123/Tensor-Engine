@@ -5,7 +5,7 @@
    with the input bound of `ms_input_le`). `avg_diff_lt`: the degree-1 test averages then differ by less than ε
    whenever the mean squared norm is bounded; `msNorm_le`: the mean squared norm moves by at most twice the
    mean-square difference. -/
-import TensorEngine.Proofs.Programs.Degenerate.Bridge
+import TensorEngine.Proofs.Programs.General.Instance
 import TensorEngine.Proofs.Programs.InProb.Vec
 import TensorEngine.Proofs.Programs.Stability.Inputs
 

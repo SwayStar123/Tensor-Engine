@@ -4,7 +4,7 @@
    independent of act(h1_0). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.NormLimit.Idx
-import TensorEngine.Proofs.Programs.General.X.Algebra
+import TensorEngine.Proofs.Programs.General.Algebra
 
 open MeasureTheory ProbabilityTheory Finset
 

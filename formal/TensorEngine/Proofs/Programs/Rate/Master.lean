@@ -5,6 +5,7 @@
    (`thetaHatGM_cvp_deg`, `netsorGenM_master_deg`, `netsorGenM_moments_deg`) are the instances I = `ProbRate`, at the
    end. -/
 import TensorEngine.Proofs.Programs.Degenerate.Cvp
+import TensorEngine.Proofs.Programs.General.X.MRowCvp
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 open scoped ENNReal

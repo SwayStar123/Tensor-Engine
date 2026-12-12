@@ -1,6 +1,6 @@
 /- Local pseudo-Lipschitz bounds for the transpose limit and gradient independence. -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.Programs.Kernel
+import TensorEngine.Proofs.Programs.PLRows
 import TensorEngine.Proofs.Programs.Transpose.Defs
 import TensorEngine.Proofs.Programs.Transpose.LocPL
 

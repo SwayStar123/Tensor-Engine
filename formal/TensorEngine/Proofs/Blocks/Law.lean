@@ -2,7 +2,7 @@
    Gaussian family), the executed dense program is a measurable function of the dense weights. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Blocks.Meas
-import TensorEngine.Proofs.Programs.General.X.MRowCvp
+import TensorEngine.Proofs.Programs.General.X.Measurable
 
 open MeasureTheory ProbabilityTheory
 
