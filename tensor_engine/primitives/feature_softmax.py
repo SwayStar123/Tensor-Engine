@@ -22,15 +22,14 @@ from functools import cache, lru_cache
 
 import numpy as np
 
-from .. import rulelang
 from ..assumptions import SPREAD_MEMBERS, Stated
 from ..errors import DerivationError, FirstStepRefused
 from ..exponents import ONE, is_mono
-from ..defn import term
+from ..defn import rules as exponents, term
 from ..graph import Dim, Graph, Tensor
-from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Require, Var, claim
+from ..rulelang import Var
 from .base import (ANY, SCALE, Dependence, Primitive,
-                   attr_axes, coupled_examples, gradient_formed, own_first)
+                   attr_axes, gradient_formed, own_first)
 from ..constants import correlation_midpoint
 from ..softmax_mehler import BACKWARD, FORWARD, MehlerSeries
 from ..softmax_moments import KEY, expect
@@ -46,7 +45,6 @@ ROOT_DEGREES = (1, 3, 5)            # odd binomial-series degrees tried (`_root`
 class FeatureSoftmax(Primitive):
     kind = "feature_softmax"
     unit_constant = False
-    assumes = (SPREAD_MEMBERS,)
     normalises = (OVER, (0,))
 
     def defn(self, op):
@@ -80,12 +78,6 @@ class FeatureSoftmax(Primitive):
         return term.Defn(out, execute)
 
     builders = ("feature_softmax", "group_softmax")
-
-    def own_stated(self, op, assumptions=None):
-        # fixed group sizes: 1/N is Theta(1), only `coupled_examples`
-        if "groups" in op.attrs:
-            return coupled_examples(op)
-        return super().own_stated(op, assumptions)
 
     def own_gains(self, op):
         return own_first("it mixes positions, which hold other rows") if "groups" in op.attrs else None
@@ -140,14 +132,7 @@ class FeatureSoftmax(Primitive):
     def sum_rule(self, op, d):
         return softmax_sums(op, d, gradient_formed(op, d, 0))
 
-    rule_set = rulelang.RuleSet(
-        "feature_softmax",
-        # N weights summing to 1, each within e^{+-2M}/N for a logit range <= 2M (spread: assumed)
-        forward=Do(rulelang.Regime(0, "input"), claim("BLOCK_SOFTMAX_WEIGHTS", size=OVER)),
-        # dp = p (ds - <p, ds>), and the logits' gradient the same map of the weights' gradient
-        delta=If(Absent(DX), NOTHING, Do(Require(DX, BOUNDED_CHANGE), claim("BLOCK_SOFTMAX_DERIVATIVE", v=DX,
-                                                                              size=OVER))),
-        backward=(claim("BLOCK_SOFTMAX_DERIVATIVE", v=G, size=OVER),))
+    rule_set, assumes, own_stated = exponents.declare(kind, exponents.probabilities(term.FEATURE))
     claims = rule_set.claims()
 
     def dependence(self, op):

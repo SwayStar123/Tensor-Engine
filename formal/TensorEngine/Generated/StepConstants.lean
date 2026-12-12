@@ -83,7 +83,7 @@ def step_norm_mean_identity : Prop :=
 
 /-- The softmax backward map as executed (`Ops.causalSoftmaxBackRow`: dS_k = P_k (dP_k - Sum_j P_j dP_j) on the q + 1 unmasked keys of row q, for any scores s) applied to weight gradients dP_k that are pairwise uncorrelated with second moment sigma^2 (attention's dP_qk = <dO_q, v_k> at init: independent values): exactly E dS_k^2 = sigma^2 P_k^2 (1 - 2 P_k + Sum_j P_j^2) (the masked keys have P = 0, so the sum runs over the unmasked ones and a masked key's gradient is 0). Summed over the row: Sum_k E dS_k^2 = sigma^2 Sum_k P_k^2 (1 - 2 P_k + S) with S = Sum_j P_j^2; at uniform weights P = 1/K it is sigma^2 (K - 1) / K^2, matching `softmax_derivative` (Sum_k dS_k^2 = (Sum dP^2 - (Sum dP)^2 / K) / K^2) in expectation. The identity takes P as fixed (deterministic): the weights' dependence on the scores, which the engine averages over the assumed score law by quadrature, is not part of it.
     Used by: tensor_engine.step_constants (the first-step gains and function-space step of every transform): the backward constant of softmax attention (the score gradient of uncorrelated weight gradients).
-    Read by (generated): primitives.feature_softmax.member_moments, primitives.pool.Pool.first_step, primitives.softmax.Softmax.first_step. -/
+    Read by (generated): defn.step_rows.key_rows, defn.step_window.weighted_window, primitives.feature_softmax.member_moments. -/
 def softmax_backward_second_moment_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (σ : ℝ) (dP : Fin T → Ω → ℝ),
@@ -96,7 +96,7 @@ def softmax_backward_second_moment_identity : Prop :=
 
 /-- The sink softmax backward map as executed (`Ops.causalSinkBackRow` / `Ops.causalSinkBackSink`, row q of `sink_softmax`: softmax over the q + 1 unmasked keys and a sink slot of logit b, the slot's weight dropped, so its incoming gradient is 0; P = `Ops.causalSinkRow`, P_sink = `Ops.causalSinkWeight`) applied to weight gradients dP_k that are pairwise uncorrelated with second moment sigma^2. (1) The scores' gradient dS_k = P_k (dP_k - Sum_j P_j dP_j) has E dS_k^2 = sigma^2 P_k^2 (1 - 2 P_k + Sum_j P_j^2), `softmax_backward_second_moment`'s form at weights summing to 1 - P_sink. (2) The sink logit's gradient db = -P_sink Sum_j P_j dP_j has E db^2 = sigma^2 P_sink^2 Sum_j P_j^2. The weights are fixed (deterministic): the engine averages them over the assumed score law by quadrature. No mean-zero hypothesis: the identities are second moments of linear maps of the gradients.
     Used by: tensor_engine.step_constants (the first-step gains and function-space step of every transform): the backward constant of sink attention (part 1: the score gradient of uncorrelated weight gradients; part 2, the sink logit's, is generalised to correlated values by `sink_moments`, checked against it in tests).
-    Read by (generated): primitives.sink_softmax.SinkSoftmax.first_step. -/
+    Read by (generated): defn.step_rows.key_rows. -/
 def sink_softmax_backward_second_moment_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (T : ℕ) (q : Fin T) (s : Fin T → ℝ) (b σ : ℝ) (dP : Fin T → Ω → ℝ),
@@ -111,7 +111,7 @@ def sink_softmax_backward_second_moment_identity : Prop :=
 
 /-- For independent zero-mean v_k of second moment 1 and fourth moment kappa and fixed weights c (a pool's softmax weights p for its output, p_s (e_s - p) for its logits' gradient): E (Sum_k c_k v_k)^4 = 3 (Sum_k c_k^2)^2 + (kappa - 3) Sum_k c_k^4, the fourth moment of an independent sum (`SignStein.sum_fourth`). The weights' law, which the engine averages over exactly (`softmax_moments`), is not part of it.
     Used by: tensor_engine.step_constants (the first-step gains and function-space step of every transform): the kurtoses of a pool's output and gradients (`pool._slot_kurtoses`).
-    Mentioned, not read, by (generated): primitives.pool._slot_kurtoses. -/
+    Mentioned, not read, by (generated): defn.step_window._slot_kurtoses. -/
 def weighted_sum_fourth_moment_identity : Prop :=
   ∀ {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
     (n : ℕ) (v : Fin n → Ω → ℝ) (c : Fin n → ℝ) (κ : ℝ),
