@@ -68,6 +68,10 @@ concentrated states at scale b (Adam's sqrt(v): p_a = 1, p_b = −1) has
 
   m = A + γ + (p_a − 1)(b + γ + v/2) + p_b·b,  Γ = 2[p_a(b + γ + v/2) + p_b·b] − v,  2m − Γ = 2(A − b) = h.
 
+Thus the DC gain contributes p_a γ to m and Γ/2. The asserted duration power applies to
+lr × gain^p_a / Δ, not the raw first-moment amplitude. Co-scaling a norm damping leaves p_a = 0 for
+a normalised step, just as for its undamped counterpart.
+
 Adam: m = A − b, α drops out; sign: lr = h^((1+α)/2). Γ is exact for p_a = 1 (DC gain, any taps). For nonlinear T,
 Mehler (Gaussian R, one temporal filter, ρ_j ∈ [0, 1]): ρ_j^{k0}‖J_{k0}T‖² ≤ Cov(T(R_0), T(R_j)) ≤ ρ_j Var T, k0 the
 lowest nonzero chaos; with geometric ρ_j, Σρ_j^k ≍ Σρ_j/k, so any non-constant T has the filter's α. J_1T ≠ 0 is the
@@ -152,20 +156,22 @@ no held-out FPR or coverage of its own, and Lion's own finite-size term is argue
 0.557]; exact-polar Muon −0.482 [−0.531, −0.434] / +0.520 [0.467, 0.572], all consistent with (B/D)^1/2 to about ±0.04 (B cancels exactly, so the B columns repeat the K path over K0/4..K0, not an independent check); quintic Muon
 (Undetermined) −0.478 / +0.549. A10's K^−0.56..−0.57 was within 16-seed noise (CI ±0.10).
 
-**Shipped (task 79).** `sde.schedule` at the weak force (A = σ D^-1/2 with the per-step noise dominant): the law
-above for every class. v is read off the executed filter at symbolic betas (`symbolic_betas`): every weight and tail
-coefficient is an exact rational function of the gaps 1 − β_i, whose order on the clocks is the least k·p over its
-monomials and whose leading sign is certified on (0, 1)^n (Bernstein) or read at the given base betas; Σf and Σf²
-sum the heads exactly and each tail over the run (min(K, 1/(1 − r)), claim `sde_filter_partial_sum`, so a clock
-slower than the run is truncated, not capped), refusing ties of mixed or open sign. `_filter_gain` reads the same sum.
+**Shipped.** At the weak force (A = σ D^-1/2, noise dominant per step), `sde.schedule` reads v from the
+executed filter at symbolic betas. Each head and tail coefficient is an exact rational function of the gaps.
+`time.filter` groups polynomial terms by order B^b K^s in the parameter's units (K = D/B), dropping zero
+groups at given base betas and otherwise certifying signs on the open unit square by Bernstein coefficients.
+It sums the heads and each tail over the run (effective length min(K, 1/(1 − r))), and pairs tails for Σf².
+The current `report_total` guarantee is eventual, not the all-k factor-two sandwich in the historical log.
+It refuses crossing orders and possible cancellations. Even on fixed clocks the sum must be nonzero to read v.
 A nonlinear readout of a filter faster than the run, in every class (hybrid too), derives only under the certificate
 (degree 0, declared monotone, a unit ball's LMO, nonnegative weights at leading order, or on a fixed filter a stated
 nonzero long-run covariance). Derived now: fixed Lion / sign / `Dual(sign / rows / columns)` (one ball, no max of
-uses) / exact-polar Muon / MARS-Lion, intermediate clocks. Refused: quintic NS (its refutation stated; the
-isotropic-law option is not built), hybrid NorMuon / AdaMuon (no monotone map declared), MARS-Lion where its second
-weight (1 + g) β1 (1 − β2) − g (1 − β1) leads negative (a1 < a2) or with a sign set by the base betas (a1 = a2 < 1,
-unless they are given and make it positive). On the iso-horizon family with the mean dominant the per-class rules
-stand (p15 (4.7)); off it (A below σ D^-1/2, or a fixed force) every class is refused (`NO_ISO_HORIZON_FAMILY`).
+uses) / exact-polar Muon / fixed MARS-Lion, intermediate clocks. Refused: quintic NS (its refutation
+stated; the isotropic-law option is not built), hybrid NorMuon / AdaMuon (no monotone map declared), MARS-Lion where
+its second weight (1 + g) β1 (1 − β2) − g (1 − β1) leads negative (a1 < a2) or with a sign set by the base betas
+(a1 = a2 < 1, unless they are given and make it positive). On the iso-horizon family with the mean dominant the
+moving default clocks allow drift alone (p15 (4.7)); off it only a declared response can supply the match.
+The core prefers open-box readings; an exact-base reading binds the rendered rule to those betas.
 
 ## Open (task 79)
 
@@ -173,7 +179,7 @@ stand (p15 (4.7)); off it (A below σ D^-1/2, or a fixed force) every class is r
 - Quintic Muon under a stated isotropic innovation law (χ > 0 by equivariance and Stein; not built).
 - A declarable mixed clock (Lion β1 fixed, β2 slow): measured (B/D)^1/2, no memory class expresses it.
 - Leading filter signs set by base betas that are not given (MARS-Lion at a1 = a2 < 1): refused between fixed and the
-  run; a fixed filter states a nonzero long-run covariance instead.
+  run; a fixed filter with known ratio states a nonzero long-run covariance instead.
 - The regime below the weak force (A < σ D^-1/2): no nondegenerate joint limit (p16 (A)); per-class conventions stand.
 - Derive `below_damping_degree` / `noise_powers` from the grade records (still per-transform hooks).
 - SOAP's degenerate eigenbasis: stated (`DEGENERATE_EIGENBASIS`), not derived.
