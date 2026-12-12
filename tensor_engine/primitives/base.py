@@ -3126,11 +3126,6 @@ def same_axes(op: Op, inputs) -> list[list]:
     return [[("out", k), *(("in", i, k) for i in inputs)] for k in range(len(op.output.dims))]
 
 
-def suffix_axes(rank: int, slots: list) -> list[list]:
-    """``slots`` (one per axis of a suffix) with the last ``len(slots)`` axes of input 0 (``rank`` axes)."""
-    return [[slot, ("in", 0, rank - len(slots) + j)] for j, slot in enumerate(slots)]
-
-
 def param_axes(op: Op, side: str) -> list:
     return [("param", side, k) for k in range(len(getattr(op.param, side)))]
 
