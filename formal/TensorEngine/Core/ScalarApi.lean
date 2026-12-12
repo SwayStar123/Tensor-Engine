@@ -45,6 +45,7 @@ def instruction : Parser Op := do
   | "red" => .red <$> token <*> ids <*> flag <*> flag <*> nat <*> flag
   | "ein" => pure .ein
   | "patch" => pure .patch
+  | "copy" => pure .copy
   | "cat" => pure .cat
   | "radix" => pure .radix
   | "stop" => pure .stop
@@ -108,6 +109,12 @@ def jets : Parser String := do
   let j := jet s p.nodes
   let dead := (List.range n).map fun i => bit (!j.live.contains i)
   return String.join (bit j.now :: bit (!j.same) :: dead)
+
+def powers : Parser String := do
+  let ns ← ids
+  if !(← get).isEmpty then throw "trailing input"
+  let (repeated, even) := multiplicities ns
+  return bit repeated ++ bit even
 
 def uniform : Parser String := do
   let fn ← token

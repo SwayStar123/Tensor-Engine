@@ -1,8 +1,6 @@
 """mul: the elementwise product a * b of two activations (e.g. a GLU gate)."""
 from __future__ import annotations
 
-from collections import Counter
-
 from .. import provenance, rules
 from ..assumptions import JOINT_CAPTURE_INDEPENDENCE, JointLaw
 from ..capture import Law
@@ -10,6 +8,7 @@ from ..exponents import mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, least
 from ..defn import pointwise, term
+from ..defn.scalar import powers
 from ..defn import rules as exponents
 from .base import (first_order, CARRIES, NARROWED, ZERO, Dependence, OwnGains, Primitive, Sums, heavier,
                    rescaled, scaled_tail, subgaussian)
@@ -57,11 +56,13 @@ class Mul(Primitive):
     def capture_law(self, op, laws, scales):
         if Law.UNKNOWN in laws:
             return Law.UNKNOWN
-        powers = sum((_powers(x) for x in op.inputs), Counter())
-        if Law.DIFFUSE in laws and max(powers.values()) > 1:
+        counts = powers(op.inputs)
+        if Law.DIFFUSE in laws and counts is None:
+            return Law.UNKNOWN
+        if Law.DIFFUSE in laws and counts[0]:
             # a product of powers of shared factors: of even powers it is >= 0 with a Theta(1) mean share (x * x has
             # mean E x^2); else its law is not derived (x^3 of a symmetric x is centred, of a skewed one not)
-            return Law.MEAN if all(k % 2 == 0 for k in powers.values()) else Law.UNKNOWN
+            return Law.MEAN if counts[1] else Law.UNKNOWN
         if Law.DIFFUSE not in laws:
             return Law.FRAME if laws == [Law.FRAME, Law.FRAME] else Law.MEAN
         return Law.DIFFUSE if scales.assumptions.capture_joint_law is JointLaw.INDEPENDENT else Law.UNKNOWN
@@ -159,13 +160,3 @@ class Mul(Primitive):
     def limit(self, op, model, xs, layer, name):
         a, b = xs       # the broadcast operand's axes, as `Tape.add`'s (a pairwise score tensor's keep "K")
         return model.tape.bilinear(model.fn(op), a, b, a.axes if len(a.axes) >= len(b.axes) else b.axes, name=name)
-
-
-def _powers(t, seen=None) -> Counter:
-    """The factors of a chain of `mul` ops ending at ``t`` (each a tensor no `mul` produced) with their powers."""
-    seen = {} if seen is None else seen
-    if t.producer is None or t.producer.kind != Mul.kind:
-        return Counter({t.name: 1})
-    if t.name not in seen:
-        seen[t.name] = sum((_powers(x, seen) for x in t.producer.inputs), Counter())
-    return seen[t.name]
