@@ -1,4 +1,3 @@
--- owner: S-G5b
 import TensorEngine.Proofs.ParamControlled.Global
 import TensorEngine.Proofs.RatesGeneral.MasterClamp
 

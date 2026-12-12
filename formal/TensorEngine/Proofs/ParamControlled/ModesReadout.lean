@@ -1,4 +1,3 @@
--- owner: S-G5b
 import TensorEngine.Proofs.ParamControlled.DrivenSplit
 import TensorEngine.Proofs.ParamControlled.OffRank
 import TensorEngine.Proofs.ParamControlled.External

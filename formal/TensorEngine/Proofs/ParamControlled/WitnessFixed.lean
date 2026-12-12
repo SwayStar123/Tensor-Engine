@@ -1,4 +1,3 @@
--- owner: S-G5b
 import Mathlib.Probability.Independence.InfinitePi
 import TensorEngine.Proofs.ParamControlled.Anticipative
 import TensorEngine.Proofs.ParamControlled.Bridge

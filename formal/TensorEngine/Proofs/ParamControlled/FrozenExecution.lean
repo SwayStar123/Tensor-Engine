@@ -1,4 +1,3 @@
--- owner: S-G5b
 import TensorEngine.Proofs.ParamControlled.Mixed
 import TensorEngine.Proofs.ParamControlled.Bridge
 import TensorEngine.Proofs.Programs.Measurable.Master

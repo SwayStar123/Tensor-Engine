@@ -1,4 +1,3 @@
--- owner: S-G5b
 import TensorEngine.Proofs.ParamControlled.Defs
 import TensorEngine.Proofs.TPCor.RMT.Moments
 import Mathlib.Probability.Independence.Basic

@@ -1,4 +1,3 @@
--- owner: S-G5b
 import TensorEngine.Proofs.ParamControlled.Clamp
 import TensorEngine.Proofs.ParamControlled.Regularity
 import TensorEngine.Proofs.Programs.Measurable.PopGS

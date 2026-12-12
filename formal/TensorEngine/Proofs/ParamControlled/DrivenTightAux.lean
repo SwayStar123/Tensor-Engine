@@ -1,4 +1,3 @@
--- owner: S-G5b
 import TensorEngine.Proofs.ParamControlled.DrivenSplit
 import TensorEngine.Proofs.Programs.Stability.OpNorm
 import TensorEngine.Proofs.Programs.Stability.Perturb

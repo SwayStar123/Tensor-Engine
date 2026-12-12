@@ -1,4 +1,3 @@
--- owner: S-G5b
 import Mathlib.Analysis.Matrix.Spectrum
 import Mathlib.MeasureTheory.Function.LocallyIntegrable
 import Mathlib.MeasureTheory.Measure.WithDensity

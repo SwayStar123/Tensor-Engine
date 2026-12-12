@@ -1,4 +1,3 @@
--- owner: S-G5b
 import TensorEngine.Proofs.ParamControlled.OffRankUniform
 import TensorEngine.Proofs.ParamControlled.OffRankPrefix
 import TensorEngine.Proofs.ParamControlled.ExtStageRegularity

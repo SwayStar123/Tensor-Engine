@@ -1,4 +1,3 @@
--- owner: S-G5b
 import TensorEngine.Proofs.ParamControlled.RankChart
 import TensorEngine.Proofs.ParamControlled.RankRelations
 import TensorEngine.Proofs.ParamControlled.Global

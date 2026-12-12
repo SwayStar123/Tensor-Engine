@@ -1,4 +1,3 @@
--- owner: S-G5b
 import TensorEngine.Proofs.ParamControlled.DrivenDefs
 import TensorEngine.Proofs.ParamControlled.Modes
 

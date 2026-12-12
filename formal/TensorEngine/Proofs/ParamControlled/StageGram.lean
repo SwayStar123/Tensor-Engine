@@ -1,4 +1,3 @@
--- owner: S-G5b
 import TensorEngine.Proofs.ParamControlled.StageCoordinates
 import TensorEngine.Proofs.ParamControlled.LLNRate
 import TensorEngine.Proofs.Programs.NonSmooth.Master

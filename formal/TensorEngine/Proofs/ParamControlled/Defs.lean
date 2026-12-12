@@ -1,4 +1,3 @@
--- owner: S-G5b
 import TensorEngine.Proofs.Programs.Degenerate.FrozenDefs
 import TensorEngine.Proofs.Programs.NonSmooth.ClassADefs
 import TensorEngine.Proofs.Programs.Rate.Master

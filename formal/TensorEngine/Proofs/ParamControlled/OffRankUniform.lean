@@ -1,4 +1,3 @@
--- owner: S-G5b
 import TensorEngine.Proofs.ParamControlled.OffRankEvents
 import TensorEngine.Proofs.ParamControlled.LLNRate
 

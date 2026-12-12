@@ -1,4 +1,3 @@
--- owner: S-G5b
 import TensorEngine.Proofs.ParamControlled.Defs
 import TensorEngine.Proofs.Programs.NonSmooth.ClassA
 import TensorEngine.Proofs.Programs.NonSmooth.RowReg

@@ -1,4 +1,3 @@
--- owner: S-G5b
 import TensorEngine.Proofs.ParamControlled.RankPreimages
 import TensorEngine.Proofs.ParamControlled.RankLocal
 import TensorEngine.Proofs.ParamControlled.Clamp

@@ -1,4 +1,3 @@
--- owner: S-G5b
 import TensorEngine.Proofs.ParamControlled.Defs
 import TensorEngine.Proofs.Programs.General.RowCvp
 import TensorEngine.Proofs.Programs.Degenerate.Bridge

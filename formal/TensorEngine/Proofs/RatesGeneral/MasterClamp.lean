@@ -1,4 +1,3 @@
--- owner: S-G5b
 /- The executed program under `PhiReg` alone. `PhiReg` constrains φ_a, ψ_a only at moments within Θ + 1 of the
    origin, so the executed program (φ_a, ψ_a arbitrary elsewhere) need not be measurable. `clampF` reads f at the
    clamped moments (a continuous, hence measurable, function that is again `PhiReg` with the same constants); the

@@ -1,4 +1,3 @@
--- owner: S-G5b
 import Mathlib.MeasureTheory.Measure.Lebesgue.EqHaar
 import TensorEngine.Proofs.ParamControlled.Clamp
 import TensorEngine.Proofs.ParamControlled.OffRank

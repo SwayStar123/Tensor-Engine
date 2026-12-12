@@ -1,4 +1,3 @@
--- owner: S-G5b
 import TensorEngine.Proofs.ParamControlled.ExternalDefs
 import TensorEngine.Proofs.Programs.Degenerate.Cvp
 

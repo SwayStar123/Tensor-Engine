@@ -1,4 +1,3 @@
--- owner: S-G5b
 /- Yang's rank stability (`YangRankStable`) gives the rank hypotheses of the NETSOR⊤+ theorems: a zero limit pivot
    makes the limit Gram matrix of the class keep its rank when the use is added (`rank_insert_of_rel`), so a.s. for
    large n the executed input is in the span of the earlier ones and its empirical pivot is 0

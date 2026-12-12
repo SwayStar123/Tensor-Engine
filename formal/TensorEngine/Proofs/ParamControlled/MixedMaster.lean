@@ -1,4 +1,3 @@
--- owner: S-G5b
 import TensorEngine.Proofs.ParamControlled.MixedSpecialization
 import TensorEngine.Proofs.ParamControlled.Anticipative
 import TensorEngine.Proofs.Programs.Degenerate.FrozenLimit

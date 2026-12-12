@@ -1,4 +1,3 @@
--- owner: S-G5b
 import Mathlib.Analysis.Convex.Integral
 import Mathlib.Analysis.Convex.Mul
 import TensorEngine.Proofs.Programs.NonSmooth.RegLLN

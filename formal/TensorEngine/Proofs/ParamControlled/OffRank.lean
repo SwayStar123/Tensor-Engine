@@ -1,4 +1,3 @@
--- owner: S-G5b
 import TensorEngine.Proofs.ParamControlled.OffRankReadout
 import TensorEngine.Proofs.ParamControlled.CovariateMeas
 import TensorEngine.Proofs.ProgramsAS.ExecArrays
