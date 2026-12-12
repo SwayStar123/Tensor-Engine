@@ -11,7 +11,6 @@ import numpy as np
 
 from .. import softmax_moments
 from ..assumptions import Stated
-from ..claims import KEY_POSITION_NULL
 from ..errors import DerivationError
 from ..exponents import Mono, is_mono, mono_min
 from ..defn import rules as exponents, term
@@ -20,13 +19,12 @@ from ..overlap import Carry, Role
 from ..rulelang import Attr, Need
 from .base import (KEPT, MASKED, ZERO, Dependence, PairCounts,
                    Primitive, UnsupportedFirstStepError, contracted_pairs, count_attrs, key_position_count,
-                   passes, visible_counts, visible_keys)
+                   visible_counts, visible_keys)
 from ..softmax_moments import KEY, expect, mobius, set_partitions
 from .keymask import Visibility
 
 Mask = Literal["causal", "none"]      # which keys a query sees (`Graph.softmax`)
 MASKS = get_args(Mask)
-_SHIFT_FACTS = {"causal": "causal_softmax_shift_invariant", "none": "softmax_shift_invariant"}  # KEY_POSITION_NULL's
 VISIBLE = Need(Attr("keys"), "attrs[keys]")              # the keys each query sees
 ATTENDING = Need(Attr("queries"), "attrs[queries]")      # the queries that see each key
 
@@ -109,12 +107,6 @@ class Softmax(Primitive):
 
     def logits(self, op):
         return op.inputs[0]
-
-    def invariance(self, op, out, copies):
-        # softmax(s + c) = softmax(s) for any c constant along the keys (claims.KEY_POSITION_NULL, per mask; a mask
-        # without a proved fact gets none)
-        shifts = _SHIFT_FACTS.get(_mask(op)) in KEY_POSITION_NULL.facts
-        return super().invariance(op, out, copies) if shifts else [passes(out)]
 
     def constants(self, op, step):
         import torch

@@ -360,6 +360,9 @@ class _Flow:
             if parent.attr == "restricted" and isinstance(parent.parent, ast.Call):
                 return [(parent.parent, "claim")]
             test = parent.parent
+            if parent.attr == "facts" and isinstance(test, ast.Attribute) and test.attr == "keys":
+                call = test.parent
+                return [(call, "value")] if isinstance(call, ast.Call) and call.func is test else []
             if parent.attr == "facts" and isinstance(test, ast.Compare) and parent in test.comparators:
                 return [(test, "value")]        # a fact's membership: a value, used or only guarded
             return []

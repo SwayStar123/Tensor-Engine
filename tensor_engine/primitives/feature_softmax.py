@@ -28,7 +28,7 @@ from ..exponents import ONE, is_mono
 from ..defn import rules as exponents, term
 from ..graph import Dim, Graph, Tensor
 from ..rulelang import Var
-from .base import (ANY, SCALE, Dependence, Primitive,
+from .base import (SCALE, Dependence, Primitive,
                    attr_axes, own_first)
 from ..constants import correlation_midpoint
 from ..softmax_mehler import BACKWARD, FORWARD, MehlerSeries
@@ -113,12 +113,6 @@ class FeatureSoftmax(Primitive):
                          groups=tuple(groups))
 
     # ----- theory --------------------------------------------------------------------------------------------------
-    def invariance(self, op, out, copies):
-        result = super().invariance(op, out, copies)
-        if "groups" not in op.attrs and op.attrs["over"].extent == 1:
-            result[0] |= {ANY}
-        return result
-
     def local_along(self, op, dim, index):
         # dx_e = p_e (g_e - <p, g>): <p, g> is the loss's derivative along a common scale of the row's weights, which
         # is a `SCALE` (one factor along every feature dim) only when ``over`` is the output's one feature dim

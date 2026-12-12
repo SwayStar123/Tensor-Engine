@@ -75,8 +75,6 @@ BENIGN: tuple[Site, ...] = (
          OPTIONAL_ATTR),
     Site('attrs-default', 'tensor_engine/graph.py', 'Op.has_copies', "self.attrs.get('bias_dims', self.param.out_dims)",
          1, OPTIONAL_ATTR),
-    Site('attrs-default', 'tensor_engine/primitives/bias.py', 'Bias.invariance',
-         "op.attrs.get('bias_dims', op.param.out_dims)", 1, OPTIONAL_ATTR),
     Site('attrs-default', 'tensor_engine/primitives/offset.py', 'Offset.recorded',
          "op.attrs.get('table_value', math.nan)", 1, OPTIONAL_ATTR),
     Site('attrs-default', 'tensor_engine/primitives/offset.py', 'Offset.recorded',

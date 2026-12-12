@@ -576,25 +576,6 @@ class DeltaRule(Primitive):
                           across=((1, 2),) + (((0, 1),) if op.inputs[0] is op.inputs[1] else ()), means=(1, 2))
 
     # ----- parities ------------------------------------------------------------------------------------------------
-    def init_parity(self, op, xs, sweep):
-        s = dict(zip(op.attrs["slots"], xs))
-        q, k = op.inputs[0], op.inputs[1]
-        out = super().init_parity(op, xs, sweep)
-        if not provenance.grows(q.dims[-1:]):
-            return out
-        pq, pk = (provenance.summed_parity(s[slot], sweep.out) for slot in ("q", "k"))
-        coherent = q is k or not provenance.odd_product(pq, pk)
-        if q is k:
-            reason = "an operand with itself"
-        elif coherent:
-            reason = provenance.coherent_reason("q and k", s["q"], s["k"], sweep.out.pretrained)
-        else:
-            reason = "odd under " + ", ".join(provenance.odd_sources(pq, pk))
-        over = q.dims[-1:]
-        sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, over, over * coherent,
-                                                             over * coherent, reason, q is k, of_output=False))
-        return provenance.own_mixed(out)
-
     def change_coherence(self, op, trained, assumptions, zero):
         q, k = op.inputs[0], op.inputs[1]
         if not provenance.grows(q.dims[-1:]):

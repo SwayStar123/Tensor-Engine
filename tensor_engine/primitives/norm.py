@@ -12,7 +12,7 @@ from ..assumptions import (BOUNDED_CENTRED_SHARE, CLAMP_BRANCH_PARTICLES, DELTA_
                            FIXED_EPS_PARTICLES, FIXED_NORM_GROUP_ENTRIES, NORMALISER_TAIL,
                            Stated)
 from ..checks import Record
-from ..claims import NORM_SIGN_EQUIVARIANT
+
 from ..errors import DerivationError
 from ..exponents import ONE
 from ..graph import Count, Dim, Graph, Reduction, Tensor, count_value
@@ -21,12 +21,9 @@ from ..overlap import Carry, Role
 from ..defn.scalar import machine_epsilon
 from ..defn import accumulate, normalise as radial, term
 from ..defn import rules as exponents
-from .base import (ANY, SCALE,
-                   BaseValue, Dependence, FloorRows, InitRows, Primitive, RowMultiple, constant_start, couples_slots, floor_bound, floor_read)
+from .base import (BaseValue, Dependence, FloorRows, InitRows, Primitive, RowMultiple, constant_start, couples_slots, floor_read)
 
 
-# the norm kinds `NORM_SIGN_EQUIVARIANT` proves, and their facts
-_SIGN_EQUIVARIANT = {"rms": "rms_sign_equivariant", "l2": "l2_sign_equivariant"}
 
 
 def _per_statistic(op, t, reduce):
@@ -311,22 +308,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         if p is not None:
             attrs["uses"] = graph._parameter_uses(x, p.out_dims, name=name)
         return graph._op(Norm.kind, (x,), x.dims, name, param=p, over=over, norm_kind=kind, eps=eps, **attrs)
-
-    def sign_equivariant(self, op):
-        # g x / r(x), r a sum of squares over one group (`NORM_SIGN_EQUIVARIANT`; permutations with a constant gain);
-        # not centring (it moves every entry), a clamp, split groups, or a batch / position statistic
-        reduction = op.attrs["over"]
-        plain = reduction.axes is None and reduction.groups == 1 and not op.attrs.get("clamp") and not couples_slots(op)
-        proved = _SIGN_EQUIVARIANT.get(op.attrs["norm_kind"]) in NORM_SIGN_EQUIVARIANT.facts
-        return super().sign_equivariant(op) if plain and proved else frozenset()
-
-    def invariance(self, op, out, copies):
-        result = super().invariance(op, out, copies)
-        if not couples_slots(op) and not floor_bound(op):
-            result[0] |= {SCALE}
-        if _centred_single(op):
-            result[0] |= {ANY}
-        return result
 
     def exactly_scale_free(self, op):
         """Whether the output is exactly degree 0 in the input: the divisor has no floor. An added eps passes the

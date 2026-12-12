@@ -312,3 +312,49 @@ def test_a_reduction_factor_is_not_an_arbitrary_count_callback(monkeypatch):
     monkeypatch.setattr(primitive, "defn", lambda op: t.Defn(changed))
     with pytest.raises(DerivationError):
         primitive._rules(op)
+
+
+def test_a_scaled_reduction_binds_the_requested_factor(monkeypatch):
+    graph = Graph()
+    d = graph.dim("n", width=1, base_size=3)
+    x = graph.input("x", d, encoding="dense")
+    i = t.feature(d)
+    a = t.Input((t.B, t.P, i), 0)
+    total = t.red("sum", (i,), t.co("relu", a))
+    ratio = t.Const((), t.CountRatio(d.size, (d,)))
+    out = t.Defn(t.co("mul", t.co("mul", total, t.Fac()), ratio))
+    assert graph.define(out, [x], "mean", factor=-d.size).producer.factor == -d.size
+
+    scale = graph.scale
+    monkeypatch.setattr(graph, "scale", lambda x, k, name: scale(x, Mono(), name))
+    with pytest.raises(DerivationError, match="labelled axes"):
+        graph.define(t.Defn(t.co("mul", a, t.Fac())), [x], "fixed", factor=-d.size)
+
+
+def test_a_ray_does_not_discharge_the_global_selection_boundary():
+    from fractions import Fraction
+    from tensor_engine.primitives import of
+    graph = Graph()
+    d = graph.dim("d", width=1)
+    n = graph.dim("n", base_size=2, members=1)
+    s = graph.input("scores", n, encoding="dense")
+    v = graph.input("values", (n, d), encoding="dense")
+    graph.route(s, v, n, Mono(), "mix", top_base_size=2)
+    op = graph.along({"width": Fraction(1)}).tensors["mix"].producer
+    assert "route margin" in {item.name for item in of(op).stated(op)}
+    op = graph.tensors["mix"].producer
+    op.attrs["selects_all"] = True
+    with pytest.raises(DerivationError, match="theorem's actual labelled arguments"):
+        of(op)._rules(op)
+
+
+def test_an_id_window_must_not_erase_a_growing_fan():
+    from tensor_engine.primitives import of
+    graph = Graph()
+    x = graph.input("tokens", graph.dim("vocab", base_size=4))
+    hidden = graph.dim("hidden", width=1)
+    fixed = graph.conv(x, hidden, graph.dim("k", base_size=3), "fixed").producer
+    assert of(fixed)._rules(fixed) is of(fixed).rule_set
+    growing = graph.conv(x, hidden, graph.dim("taps", length=1), "growing").producer
+    with pytest.raises(DerivationError, match="theorem's actual labelled arguments"):
+        of(growing)._rules(growing)

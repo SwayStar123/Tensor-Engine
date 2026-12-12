@@ -26,6 +26,10 @@ def output_layout(op, defn):
             return layouts[0]
     nodes = term.walk(defn.out)
     if any(isinstance(t, term.Move) for t in nodes):
+        if len(layouts) > 1:
+            peer = pointwise.broadcast_layout(defn, layouts)
+            if peer is not None:
+                return peer
         layout = _move(op, defn)
         if layout is not None:
             return layout
@@ -208,7 +212,7 @@ def _move(op, defn):
             else:
                 axes[ix.out] = (len(ix.ids),)
         if isinstance(ix, term.Radix):
-            for lab, size in zip(ix.outs, ix.extents):
+            for lab, size in zip(ix.outs, ix.extents or ()):
                 if lab.sort == term.POSITION:
                     if size == "infer" and len(ix.axes) == 1 and len(ix.outs) == 1 and ix.axes[0] in axes:
                         size = ("mul", *axes[ix.axes[0]])

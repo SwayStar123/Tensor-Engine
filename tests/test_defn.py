@@ -257,23 +257,83 @@ def test_stacking_entries_never_adds_a_depth_accumulation():
 
 
 @pytest.mark.parametrize("growing", [False, True])
-def test_broadcast_gradient_requires_a_copy_law_when_the_peer_grows(growing):
+@pytest.mark.parametrize("traced", [False, True])
+def test_broadcast_gradient_charges_the_copies_in_the_backward_and_in_precision(growing, traced):
     from tensor_engine import Graph, Mono, derive
-    from tensor_engine.errors import DerivationError
     from tensor_engine.graph import DENSE
     from tensor_engine.objectives import MSE
 
     length = Mono.of(seq=1) if growing else Mono()
     g = Graph(seq=length, positions=length)
     d = g.dim("d", width=1)
-    x = g.linear(g.input("data", g.dim("in"), encoding=DENSE), d, "x")
+    data = g.input("data", g.dim("in"), encoding=DENSE)
+    if traced:
+        g.position_extents["data", 1] = (2, length)
+        data.layout = ("batch", ("input", "data", 1), *data.dims)
+    x = g.linear(data, d, "x")
     first = g.slice(x, (d,), "first", position_index=(1, slice(0, 1)))
     y = g.add(x, g.act(first, "identity", "alias"), "sum")
     g.loss(g.linear(y, g.dim("out"), "readout"), MSE)
-    if growing:
-        with pytest.raises(DerivationError, match="a copy-gradient law for a growing or unplaced peer broadcast"):
-            derive(g)
-    else:
-        reading = derive(g)
-        total, = of(y.producer).accumulations(y.producer, reading)
-        assert not total.forward and total.length == total.gain == length
+    reading = derive(g)
+    p = of(y.producer)
+    total, = p.accumulations(y.producer, reading)
+    assert not total.forward and total.length == total.gain == length
+    assert reading.grad["alias"] == reading.grad["sum"] + length
+    for ratio in (1, 2, 4):
+        size = 2 * ratio if growing else 2
+        h = torch.ones(1, size, 2, requires_grad=True)
+        peer = h[:, :1]
+        result = p.run(y.producer, [h, peer], None, None)
+        gradient, = torch.autograd.grad(result.sum(), peer)
+        change = reading.grad["alias"] - reading.grad["sum"]
+        torch.testing.assert_close(gradient, torch.full_like(peer, 2 * change.value({"seq": ratio})), rtol=0, atol=0)
+
+
+def test_a_peer_with_an_unproved_extent_still_refuses_its_gradient():
+    from tensor_engine import Assumptions, Graph, Mono
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.graph import DENSE
+
+    g = Graph()
+    d = g.dim("d", base_size=3)
+    x, condition = (g.input(name, d, encoding=DENSE) for name in ("x", "condition"))
+    g.position_extents["x", 1] = (2, None)
+    x.layout = ("batch", ("input", "x", 1), d)
+    condition.layout = ("batch", 1, d)
+    op = g.mul(x, condition).producer
+    with pytest.raises(DerivationError, match="a bound extent for the peer broadcast"):
+        of(op).backward(op, [Mono(), Mono()], Mono(), None, None, Assumptions())
+
+
+def test_conditioner_adam_epsilon_tracks_the_gradient_after_averaging_positions():
+    """The condition is used once per example, but its gradient adds every position before loss averaging."""
+    from types import SimpleNamespace
+    from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize
+    from tensor_engine.graph import DENSE
+    from tensor_engine.objectives import MSE
+
+    length = Mono.of(seq=1)
+    graph = Graph(seq=length, positions=length, uses=length)
+    features, width = graph.dim("in", base_size=2), graph.dim("d", base_size=2, width=1)
+    x = graph.linear(graph.input("data", features, encoding=DENSE), width, "x")
+    condition = graph.input("condition", features, encoding=DENSE)
+    condition.layout = ("batch", 1, features)
+    gate = graph.linear(condition, width, "gate", positions=Mono(), uses=Mono())
+    y = graph.mul(x, gate, "product")
+    graph.loss(graph.linear(y, graph.dim("out", base_size=2), "head"), MSE)
+    reading = derive_for(graph, ADAM)
+    eps = parameterize(reading, ADAM)["gate"].eps
+    ctx = SimpleNamespace(factor=lambda op: 1.)
+
+    def gradient(ratios):
+        size = int(2 * ratios["width"])
+        count = int(2 * ratios["seq"])
+        weight = torch.ones(size, 2, dtype=torch.float64, requires_grad=True)
+        c = of(gate.producer).run(gate.producer, [weight.new_ones((1, 1, 2))], weight, ctx)
+        out = of(y.producer).run(y.producer, [weight.new_ones((1, count, size)), c], None, ctx)
+        seed = torch.full_like(out, reading.grad[y.name].value(ratios) / count)
+        grad, = torch.autograd.grad(out, weight, seed)
+        return grad[0, 0].item()
+
+    ratios = {"width": 4, "seq": 4}
+    assert gradient(ratios) / gradient({"width": 1, "seq": 1}) == eps.value(ratios)

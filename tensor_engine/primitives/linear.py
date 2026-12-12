@@ -4,7 +4,6 @@ from __future__ import annotations
 import math
 from dataclasses import replace
 from fractions import Fraction
-from functools import reduce
 
 
 from .. import certified, lineage, measurable, provenance, rules
@@ -153,9 +152,6 @@ class MatrixUse(Primitive):
         return semantics.quantity(matrix.FAN_IN, op), semantics.quantity(self.propagation_fan_out, op)
 
     # ----- structure -----------------------------------------------------------------------------------------------
-    def carried(self, op):
-        return ()                           # a new coordinate space
-
     def dependence(self, op):
         # a random matrix on its input, its rows independent of it (a moment of its input: `init_parity`)
         return Dependence()
@@ -198,69 +194,6 @@ class MatrixUse(Primitive):
         return None
 
     # ----- parities ------------------------------------------------------------------------------------------------
-    def init_parity(self, op, xs, sweep):
-        p, x = op.param, xs[0]
-        src = provenance.source(p.name)
-        if p.name in sweep.out.zero:
-            return {}
-        transpose = bool(op.attrs.get("transpose"))
-        after = (p.name, not transpose) in sweep.hist          # x passed through the other side
-        key = (p.name, transpose)
-        sweep.fed.setdefault(key, []).append(op.inputs[0])     # every use: `lineage` reads what fed the other side
-        sweep.hist = sweep.hist | {key}
-        if provenance.kind_of(p) == "nn":
-            # Flipping a source flips W x with x (exact). In the limit Z-hat^{Wx} is a leaf of W's Gaussian family,
-            # whose law depends on its inputs only through deterministic Gram entries: the own-values flip (key~)
-            # of another source fixes every W-leaf and W's own negates them all, so x's ~ keys are reset (`source`)
-            y = self.flip_parity(op, [provenance.without_own(x)], src)
-            if after:                                          # the Z-dot term, a combination of the vectors fed
-                sweep.out.zdot.append(op.output.name)          # to the other side
-                fed = reduce(provenance.par_merge,
-                             (sweep.out.parity[t.name] for t in sweep.fed[(p.name, not transpose)]))
-                leaf = provenance.par_mul(provenance.without_own(fed), src)
-                y = provenance.par_merge(y, provenance.zdot_parity(fed, x, leaf))
-                # its mean (W^T W h ∋ f s^2 h) is a coherent sum over the summed side, beside the CLT rest: it leads
-                # where the summed side outgrows the other (fan ratios growing along different axes)
-                self._contraction(op, src, x, sweep)
-            return y
-        if provenance.grows(summed_side(op)):                  # a moment of the weight's vectors with x
-            self._contraction(op, src, x, sweep)
-            # its input's parity kept (a sum keeps its terms', `own_mixed`); W's flip, exact but read mixed: parities
-            # see a shared mean, not the diagonal W W^T leaves, so a later read through W^T must not see W odd
-            y = provenance.own_mixed(self.flip_parity(op, xs, provenance.par_generic(src)))
-        else:
-            y = self.flip_parity(op, xs, src)                     # columns times fixed-size inputs
-        if not after:
-            return y
-        # after the other side: correlated with the vectors fed there (W^T tanh(W h) with h, at O(fixed side / n)^1/2),
-        # through a fixed-size sum whose sign the parities do not follow: mixed
-        return provenance.par_generic(y, *(sweep.out.parity[t.name] for t in sweep.fed[(p.name, not transpose)]))
-
-    def _contraction(self, op, src, x, sweep):
-        """Records the sum over the growing summed side, coherent along a summed axis where the input is not odd in the
-        weight and the sources each term reads apart along it (`lineage.bounded_along`), the rest (and pretrained
-        sources, which have no sign symmetry) conditioned on: x = W h has the mean f s^2 h, x = (W h)(V h) a CLT sum
-        over V's rows."""
-        t = op.inputs[0]
-        read = sweep.out.lineage[t.name]
-        x = provenance.without_sources(x, sweep.out.pretrained - {op.param.name})
-        grown, coherent, odd = [], [], set()
-        for k in (end[2] for link in rules.summed_links(op) for end in link if end[0] == "in"):
-            if not provenance.grows((t.dims[k],)):
-                continue
-            kept = {op.param.name} | lineage.bounded_along(read, k)
-            names = provenance.odd_sources(src, {key: v for key, v in x.items()
-                                                 if key.removesuffix(provenance.OWN) in kept})
-            grown.append(t.dims[k])
-            coherent += [t.dims[k]] * (not names)
-            odd.update(name.removesuffix(provenance.OWN) for name in names)
-        if not grown:
-            return
-        reason = "; ".join([f"input odd under {', '.join(sorted(odd))} apart"] * bool(odd)
-                           + [f"input shares source {op.param.name}"] * bool(coherent))
-        sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, tuple(grown), tuple(coherent),
-                                                             tuple(coherent), reason))
-
     def change_coherence(self, op, trained, assumptions, zero):
         if provenance.kind_of(op.param) == "nn" or not provenance.grows(summed_side(op)) or op.param.name in zero:
             return None

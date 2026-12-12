@@ -12,8 +12,8 @@ from .. import lineage, rulelang
 from ..assumptions import UNCORRELATED_COPY_GRADIENTS
 from ..graph import Dim, Graph, Tensor
 from ..rulelang import DX, G, X, Flag, Sub, Var, claim, pick, present
-from .base import (ANY, FEATURES, KEPT, MOVES_COORDINATES, SHIFTS, BaseValue, Dependence,
-                   Primitive, own_first, passes)
+from .base import (KEPT, MOVES_COORDINATES, BaseValue, Dependence,
+                   Primitive, own_first)
 from .dependence import Gather
 
 
@@ -49,12 +49,6 @@ class Expand(BaseValue, Gather, Primitive):
                              noise=G), Flag("copy_common"), (UNCORRELATED_COPY_GRADIENTS,),
                        Sub(Var("output_size"), Var("input_size"))),))
     claims = rule_set.claims()
-
-    def invariance(self, op, out, copies):
-        # copies within a position: a shift the same at every feature, or at every position (along the keys), stays
-        # one; with one input entry per position every change is one
-        single = FEATURES in out and all(d.extent == 1 for d in op.inputs[0].dims)
-        return [passes(out, SHIFTS | {FEATURES}) | ({ANY} if single else set())]
 
     def hidden_after(self, op, hidden):
         return KEPT                         # copies feature entries only: each (query, key) keeps its entries

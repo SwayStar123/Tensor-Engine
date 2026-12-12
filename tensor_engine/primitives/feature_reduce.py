@@ -5,7 +5,6 @@ from collections import Counter
 import math
 from typing import Literal, get_args
 
-from .. import provenance
 from ..assumptions import Stated
 from ..errors import FirstStepRefused, UnlinkedAxes
 from ..exponents import ONE
@@ -21,7 +20,7 @@ from .base import PhysicalSumAxis
 ALIGNED_CHANGES = Stated(
     "feature-reduction trained-change coherence",
     "a feature reduction reads the trained changes of the coordinates it sums as aligned, adding coherently (an upper "
-    "bound, not derived; `FeatureReduce.init_parity` checks its init sum's source sharing)")
+    "bound, not derived; `provenance` checks its init sum's source sharing)")
 
 
 INIT_MEAN_READING = Stated(
@@ -124,25 +123,6 @@ class FeatureReduce(Primitive):
     def dependence(self, op):
         slots = self._layout_slots(op)
         return Dependence(along=tuple((0, s[2]) for a in op.attrs["reduce_axes"] if isinstance(s := slots.get(a), tuple)))
-
-    def init_parity(self, op, xs, sweep):
-        # per growing summed axis: coherent (an upper bound, `INIT_MEAN_READING`) where its entries may correlate along
-        # it (`provenance.correlated`): read one source entry at several coordinates, or a mean not derived zero
-        # (`provenance.feature_mean`); independent odd entries are a CLT sum
-        x = op.inputs[0]
-        reduced = tuple(a for a, d in zip(op.attrs["reduce_axes"], op.attrs["over"]) if provenance.grows((d,)))
-        if reduced:
-            slots = self._layout_slots(op)
-            if any(not isinstance(slots.get(a), tuple) for a in reduced):
-                return provenance.own_mixed(super().init_parity(op, xs, sweep))  # no positional evidence to decide this sum (UNDECIDED_SUMS)
-            axes = tuple(slots[a][2] for a in reduced)
-            repeated = provenance.repeated_axes(sweep.out.lineage[x.name], x, axes)
-            parity = provenance.summed_parity(xs[0], sweep.out)
-            along = tuple(provenance.correlated(x, parity, shared, sweep.out) for shared in repeated)
-            provenance.record_sum(op, sweep.out, tuple(x.dims[k] for k in axes), along, repeated,
-                                  provenance.feature_mean(x, sweep.out))
-            return provenance.own_mixed(super().init_parity(op, xs, sweep))
-        return super().init_parity(op, xs, sweep)
 
     def constants(self, op, step):
         from .dependence import reduced_constants
