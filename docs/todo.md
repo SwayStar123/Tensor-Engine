@@ -136,10 +136,17 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     rows (it reproduces them only at the replica's measured logit RMS: the engine predicts none there).
     Muon's router change sits ~0.12 below its
     derived range: a positions crossover for Muon's tested-use action (findings 2026-11-24). Engine defects open:
-    an `add` (or another elementwise op) of a pairwise and a non-pairwise operand is not refused as the residual is
-    (`GraphModel` aligns them by trailing axes). A readout whose output grows along depth makes a broadcast
-    gain's copy-sum mean init-time (`broadcast_parameter_means`): w's init gradient reads min(L^1/2 n^1/2, L), O(1)
-    along width, where the same graph at fixed depth reads n^-1/2 (#516 review): settle in theory.
+    an elementwise join of a pairwise and a non-pairwise operand is not refused as the residual is (`GraphModel`
+    aligns trailing axes). #718 (parked after 5 review rounds) tried a Python pair-free lineage fact plus positive
+    admission; every round found holes (keepdim key slots, transposed attention, raw (batch, q, k) grids, depth-stack
+    picks, residual query broadcasts, head mixes): it is positional axis typing, for the axis-calculus track (R10),
+    with #718's probes as regressions. Broadcast gain's init mean (settled 2026-12-11, two derivations + torch): for a
+    fresh Gaussian readout into the loss, Stein gives E[G|x] = s^2 (h.v) E tr d2loss/dz2; under CE the init mean never
+    exceeds the fluctuation (RMS Theta(min(sqrt(L/n), 1))): the engine's min(L^1/2 n^1/2, L) is an unattained
+    over-reading. The derived CE seed (classes^-1/2 under SPREAD_CE_TARGETS) merged as d4656082d1 and was reverted
+    (bb58d78160: six tests outside its verified set; fix-forward on o/o1-broadcast-mean-impl incl. a routed-eps
+    t^-3/2 change to referee). Open: the Stein reading needs a verified-core decider (a Python one gave wrong
+    first-step constants at a tie); SPREAD_CE_TARGETS needs a legend line in the printed report.
   - **O2 Derive, don't refuse.** mHC sigmoid-gated norm statistics (quadrature over the gate law); attention gating
     (the TP route); MoE at depth 4 (the share iteration's jump at its envelope limit, bounded on #251; the cap
     guards non-termination until O14); coupled atlases past `PARAMETRIC_REGION_BUDGET` (14 on master); the TP
@@ -147,9 +154,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     3 min, 2.0 GB).
   - **O3 GPU seed cost.** Gate 1a.1's pilots (46 Llama, 55 920 DeepSeek seeds) and the demos' 40 per arm: paired
     seeds across arms, control variates from the engine's predictions, sequential looks; never by loosening a level.
-  - **O4 Unexplained.** The execution
-    golden fails on Linux run alone (rope-table hash, order dependent); the two stage1 `cycle-*` cases time out at
-    1200 s on master. Executed (`experiments/eps_onset_check.py`, `sgd_onset_check.py`): the transformers' `ln_f` gain
+  - **O4 Unexplained.** Executed (`experiments/eps_onset_check.py`, `sgd_onset_check.py`): the transformers' `ln_f` gain
     gradient falls ~n^-1.5 (engine n^-1) at widths to 256, under any ε sizing; at 32–1024 it reads n^-1.01.
     Shampoo's ε/Q on KDA's matrices reads −0.47..+0.82 against tr(L)/rank(L) (findings 2026-11-16).
   - **O5 Deferred root causes.** An embedding, constant bias table or traced constant gain on a gate's chain leaves its
@@ -193,6 +198,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O7c Lookup rows' crossover.** `linear_lookup_rows` (share against the one-use floor) has no base count, so a
     token table's executed gradient row is undetermined: needs the share's base and the uses per example at the base.
   - **O8 Unowned soundness backlog.** Unattributed failed requirements.
+    - Structure-visible premise violations (O27 done, c2c6387ba3) still open: a uniform shift of same-scale centred
+      rows refutes `LAYER_NORM_UNCORRELATED`; non-affine mean-carrying maps (ReLU of a dominant offset) are not read;
+      the lineage and ray checks are Python (refusal-only): port to the core.
     - A linear sum coherent along every growing summed dim reads `linear_init_coherent` as a lower bound, but a
       fixed summed dim its slices vary along (the slices' coefficients c_r) is outside the claim's single c: the
       slice means' sum is not shown non-cancelling.
@@ -251,7 +259,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (c) Scalar constants: the derivative maps of the smooth activations without a closed kernel (tanh, silu, ...) still
     take a 2-D correlation quadrature (their value maps read `act_corr_bound`); `gamma_root` 7 % high (exact via the
     Laplace transform); `lerp.first_step` (Isserlis); `block_fractions` (powers of Φ).
-    (d) Lag lift: unresolved tangencies refuse; a tied exponent can leave the meeting's constant undetermined.
+    (d) Lag lift: unresolved tangencies refuse; a tied exponent can leave the meeting's constant undetermined; the
+    lifted-crossing rank decision (`lag_enclosure`, read by `RankReading.crossovers_at`) is Python: port to the core.
     (e) Exact nulls in `validate.py` (occupancy, sign-flip); gate laws (Imhof, Fieller) with the #241 demo lead.
     (f) #280's RQMC: exact conditional expectation given the common draw. (h) Certified activation
     moments (`gauss_quad`, `Core/Gauss.lean`) cover activations with an `Activation.program`; open: programs for sin,
@@ -340,12 +349,21 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     deviation is capped: an over-stated deviation row (the change rule's aligned sums on an init part, a shared update's
     whole action on a non-linear op) can exceed its tensor's scale and make a derivation falsely infeasible. Route: the
     LP's exact minimum (`_LPContext.minimum`, one stability case split per deviation tensor, most proved away by
-    `saturate`'s rows), then the evaluation's `mono_min`, together.
+    `saturate`'s rows), then the evaluation's `mono_min`, together. Witness (2026-12-11): two copies of a dense
+    width-N input, a zero-init copy-indexed bias B, a shared linear W (sigma[W] = -1/2) under Adam with independent
+    changes: the copy row's transpose-coherent gain forces mu[B] <= -1/2; capping W's total deviation admits
+    mu[B] = 0. Blocker: the cap bounds the total centred value, not its separately propagated init and trained parts
+    (`copies.py` reads them by different rules; a feature softmax consumer re-reads the raw change), and `saturate`
+    substitutes prior forward scales without a dominance proof: needs a transport rule for a capped total.
   - **O30 A sharp softmax's change factor (2026-12-01).** Under the logits' own step it agrees along the width and the mixed ray
     with a conditional model (`tests/softmax_change_audit.py`) whose cotangent is independent of p; a cross-entropy readout
     R p breaks that (a `value` objective linear in R p would not). Derive the cotangent's dependence on p and the
     propagated part (the logits' input changing); until then `joint_router`'s width-alone change keeps its bound, the mixed ray
-    is undetermined, and Adam's whole-step gap (-0.49 against -0.33) is unexplained.
+    is undetermined, and Adam's whole-step gap (-0.49 against -0.33) is unexplained. Joint rays elsewhere (O29 done,
+    682091aa05): two independent derivations agree a normaliser's local rule holds on any ray (one inverse count of
+    the centred logit change); what can fail is summing whole-step powers across axes. Decide attention, sink, pool,
+    depth_read and sinkhorn from their premises; recover an exact reading on admitted oblique rays through a skipped
+    diagonal (now refused); the ray-domain check and its closure are Python: port to the core.
   - **O32 Exact premise export (#571, 2026-12-03).** `Rule.assumes` carries the premises of the rows its rule reads
     (`solve._premises_by_rule`: `rests_on` at the training gradient scale over its uses' rows and gradient row, plus
     the premises on the change rows it crosses; a premise sits on the rows whose rules log it,
@@ -925,6 +943,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   defaults left in `tools/code_check_allow.py`, sinkhorn's undeclared eps (findings 2026-11-26), the lint's
   constant computed from a default argument (a strict xfail). Stage 3: results carry provenance. Open defaults:
   `research/primitive_defaults.md`.
+  - `spatial_pool` and `spatial_transform` (crop, roll) declare index maps of physical axis 1 (the channels), while
+    counts read channels-first positions over the grid: declare them over the grid (`tests/test_soundness.py` REFUTED).
+  - A concat of a parameter (`param_tensor`, torch order) with float parts stored otherwise (laid out channels-first,
+    an unstored inserted axis, the batch off dim 0) crashes in the graph check: lay the parameter out too or refuse.
 - Kinked simple zeros (leaky_relu, abs): an `abs` core instruction with one-sided jets would certify c|x| <= |f x|
   (`vanish`); their vanishing order is not derived now.
 - **Decay readings (2026-11-24, `decay_reading`).** An undeclared run keeps the horizon reading with `decay horizon`
