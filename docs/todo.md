@@ -752,7 +752,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   accepting an envelope whose one piece moves would be. The V4 damping case (one 3-core cloud thread, profiled): its
   Adam derivation ~2,600 s, now shared with the replica's own tests; `step_damping.damping` 586 s (98 exact solves
   over 33 distinct states: a memo would cut them).
-- **P0.12 Engine and test speed.** The full suite at `-n 14` on one xlarge projects 9,591 s, 6,947 s without the
+- **P0.12 Engine and test speed.** The full suite at `-n 14` on one xlarge projects 8,987 s, 6,880 s without the
   memory budget (the 2026-12-12 run stopped at 1 h with 13 % of items done). Most of the gap: workers keep their units'
   retained memory, so the high-increase units (formalization_map 11.3 GiB, typed_refusals, tp_primitives, core) only
   fit once others shut down and run last on one worker; a memory-first order helps only at a hand-picked threshold.
