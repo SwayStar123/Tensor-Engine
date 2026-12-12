@@ -1,5 +1,5 @@
 import TensorEngine.Proofs.BorelFeedback.PopulationRetained
-import TensorEngine.Proofs.BorelFeedback.RetainedUniqueness
+import TensorEngine.Proofs.BorelFeedback.ReducedRowGeometry
 import TensorEngine.Proofs.Programs.Measurable.ACZero
 
 open Finset MeasureTheory ProbabilityTheory
@@ -50,10 +50,10 @@ private lemma population_succ_witness (h : Standing P K) {j : ℕ} (hj : j < K) 
   have hM : Measurable F := by
     rw [show F = stepRow P.mat P.tr 1 (clipFrozen P K) 1 μ from
       (stepRow_congr_prefix _ _ _ (fun a ha => if_pos (ha.trans_lt hj))).symm]
-    exact Programs.Measurable.measurable_stepRow (measurable_clipFrozen h) μ
+    exact Programs.Measurable.measurable_stepRow h.measurable_clip μ
   have hEq : (P.pop (j+1)).law = (μ.prod (gaussianReal 0 1)).map F := by
     unfold F μ
-    rw [pop_eq_frozen h (j+1) hj, pop_eq_frozen h j hj.le]
+    rw [pop_eq_frozen _ (j+1), pop_eq_frozen _ j]
     rfl
   let E := {u : Row (j+1) | eg u j = ∑ a ∈ P.same j, P.coef j a * eg u a}
   have hE : MeasurableSet E :=
@@ -95,11 +95,7 @@ private lemma population_zero_coordinate (h : Standing P K) {j k : ℕ} (hjk : j
   refine hu.trans (Finset.sum_congr rfl fun a ham => ?_)
   rw [hei a ((Programs.Measurable.mem_retained_iff.1 ham).1.trans (Nat.lt_succ_self j))]
 
-private lemma picked_pick {k : ℕ} (S : Finset (Fin k)) (u : Row k) (i : Fin k) (hi : i ∈ S) :
-    picked S (pick S u) i = u i := by
-  simp [picked,pick,i.isLt,hi]
-
-lemma measurable_frozenEmbed_aux (P : Program M L) (k : ℕ) :
+lemma measurable_frozen_embed (P : Program M L) (k : ℕ) :
     Measurable (P.frozenEmbed k) := by
   have hm (j : ℕ) : Measurable (fun u => picked (P.pos k) u j) := by
     unfold picked
@@ -129,7 +125,7 @@ lemma population_row_frozen_ae (h : Standing P K) (k : ℕ) (hk : k ≤ K) :
   funext i
   by_cases hi : i ∈ P.pos k
   · simp only [Function.comp_apply,Program.frozenEmbed,Program.embed,hi,if_true,id_eq]
-    exact picked_pick _ u i hi
+    exact picked_pick_of_mem _ u i hi
   · have hzero : P.pivot i.val = 0 := le_antisymm
       (le_of_not_gt fun hp => hi (Finset.mem_filter.2 ⟨mem_univ _,hp⟩)) (integral_nonneg fun _ => sq_nonneg _)
     have hE : P.deadAt (∅ : Set ℕ) k = ∅ := by simp [Program.deadAt]
@@ -141,13 +137,13 @@ lemma population_row_frozen_ae (h : Standing P K) (k : ℕ) (hk : k ≤ K) :
     have hpos : 0 < P.pivot a :=
       ((mem_retained_population h (i.isLt.trans_le hk)).1 ha).2.2
     have hmem : (⟨a,ak⟩ : Fin k) ∈ P.pos k := Finset.mem_filter.2 ⟨mem_univ _,hpos⟩
-    rw [show picked (P.pos k) (pick (P.pos k) u) a = u ⟨a,ak⟩ from picked_pick _ u ⟨a,ak⟩ hmem,
+    rw [show picked (P.pos k) (pick (P.pos k) u) a = u ⟨a,ak⟩ from picked_pick_of_mem _ u ⟨a,ak⟩ hmem,
       show eg u a = u ⟨a,ak⟩ by simp [eg,ak]]
 
 /-- At each population zero pivot the fixed-coefficient regression reconstructs its row. -/
 lemma reduced_frozen_pushforward (h : Standing P K) (k : ℕ) (hk : k ≤ K) :
     (P.reducedLaw k).map (P.frozenEmbed k) = (P.pop k).law := by
-  rw [Program.reducedLaw, Measure.map_map (measurable_frozenEmbed_aux P k) (measurable_pick _),
+  rw [Program.reducedLaw, Measure.map_map (measurable_frozen_embed P k) (measurable_pick _),
     Measure.map_congr (population_row_frozen_ae h k hk), Measure.map_id]
 
 end TensorEngine.BorelFeedback

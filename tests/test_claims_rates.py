@@ -29,7 +29,6 @@ from tensor_engine.claims.rates import (EMBED_LAW, FIRST_LAYER_RATE, MLP_INIT_RA
 from tests import bands
 from tests.quadrature import gauss_avg, gauss_pair_avg
 
-
 # (activation, Lipschitz constant L, sigma)
 _ACTS = (("relu", 1.0, math.sqrt(2.0)), ("tanh", 1.0, 1.5), ("sigmoid", 0.25, 2.0))
 _NUMPY_ACT = {"relu": lambda z: np.maximum(z, 0.0), "tanh": np.tanh, "sigmoid": lambda z: 1 / (1 + np.exp(-z)),
@@ -405,6 +404,7 @@ def _uo_inputs(sigma, act, lip, forms, nodes=301):
     return dict(sigma=sigma, lipschitz=[0] + [lip] * (len(sigma) - 1), weights=[{}] + forms[1:], moments=moments)
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("act, lip, sigma", _UO_ACTS)
 @pytest.mark.parametrize("shape", _UO_SHAPES)
 def test_used_once_rate_numeric(act, lip, sigma, shape, used_once_rms):

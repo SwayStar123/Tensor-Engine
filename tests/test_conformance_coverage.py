@@ -34,7 +34,6 @@ from tensor_engine.validate import measured as quantities
 from tensor_engine.verification import Level, Outcome, conformed, summary
 from tests import bands
 
-
 UNRUN = Executed((), None, True)     # no runs: no divisor evidence
 
 # finite-size allowance of these tiny stacks (2 .. 8 blocks of width 32): as tests/test_module_conformance.py's

@@ -1,7 +1,7 @@
-import TensorEngine.Proofs.ProgramsModes.Measurable
-import TensorEngine.Proofs.Programs.ClipMom.Seed
 import TensorEngine.Proofs.BorelFeedback.Population
 import TensorEngine.Proofs.BorelFeedback.ProgramResampling
+import TensorEngine.Proofs.Programs.ClipMom.Seed
+import TensorEngine.Proofs.ProgramsModes.RowModel
 
 open Finset Filter MeasureTheory
 open scoped Topology ENNReal
@@ -33,7 +33,7 @@ def BoundedTest {α : Type*} (F : α → ℝ) : Prop := ∃ B : ℝ, ∀ x, |F x
 def Program.augmented (P : Program M L) (n k : ℕ) (W : Idx M n → ℝ) (i : Fin n) : Row k × Row L :=
   (P.run n k W i, P.evalScalars (P.run n k W))
 
-/-- Exchangeability is the repository's permutation-invariance predicate for a row law. -/
+/-- Permutation invariance of the augmented row law. -/
 def AugmentedExchangeable (P : Program M L) (K : ℕ) : Prop :=
   ∀ n, Blocks.Exchangeable ((matsLaw M n).map (P.augmented n K))
 
@@ -57,7 +57,7 @@ def ModeTests (P : Program M L) (c : Coefficients L) (k : ℕ) (bounded : Bool) 
   {f | Measurable f ∧ (if bounded then BoundedTest f else Programs.Measurable.PolyBounded f) ∧
     H1 (P.reducedLaw k) (P.pop k).θ (P.comp c (fun x => f (Fin.append x.1 x.2)))}
 
-/-- With the constant reduction, admit all full-row H1 observables without requiring user composition. -/
+/-- The constant reduction allows full-row H1 observables without composition. -/
 def ConstantModeTests (P : Program M L) (k : ℕ) (bounded : Bool) : Set (Row (k+L) → ℝ) :=
   {f | (if bounded then BoundedTest f else Programs.Measurable.PolyBounded f) ∧
     H1 (P.pop k).law (P.pop k).θ (fun x => f (Fin.append x.1 x.2))}

@@ -1,17 +1,14 @@
 """Plants of the coverage gates: the rule model's branch coverage and the primcheck witnesses and certificates."""
 from __future__ import annotations
 
-import sys
-from pathlib import Path
-
+from tests import test_branch_coverage as known
 from tests.branch_coverage import BranchRecorder, unreviewed, window
 from tests.lean_runner import ALLOWED_AXIOMS
 from tests.plants import Plant
 from tests.primcheck_audit import certificate_refusal, checked_witnesses, coverage_failure
 from tests.primcheck_replay import OPS
 
-FILE = Path(__file__).resolve().relative_to(Path(__file__).resolve().parents[2]).as_posix()
-RULE = {(FILE, "last_statement_if")}
+RULE = {(known.FILE, "last_statement_if")}
 
 NOT_CHECKS = {
     "tests.branch_coverage:_inside": "whether an instruction's position lies in a source span: a geometry helper",
@@ -20,17 +17,13 @@ NOT_CHECKS = {
 }
 
 
-def last_statement_if(x):
-    if x:
-        return 1
-
-
 def _branches(*arguments, reviewed: bool = False) -> str | None:
-    """`unreviewed` after `last_statement_if` ran on each of ``arguments``, every arm not taken reviewed or none."""
-    with BranchRecorder([sys.modules[__name__]], RULE) as recorder:
+    """`unreviewed` after `known.last_statement_if` ran on each of ``arguments``, every arm not taken reviewed or
+    none."""
+    with BranchRecorder([known], RULE) as recorder:
         for x in arguments:
             with window():
-                last_statement_if(x)
+                known.last_statement_if(x)
     arms = recorder.arms()
     return unreviewed(arms, {arm.key for arm, taken in arms if not taken} if reviewed else set())
 

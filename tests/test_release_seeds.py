@@ -1,13 +1,14 @@
 import json
 import math
+
 from mpmath import mp
 import numpy as np
 import pytest
 from scipy import stats
+
 from experiments.release import coord, seeds
 from tensor_engine.bounds import UPPER, Bound
 from tensor_engine.validate import Check
-
 
 RATIOS = (1.0, 2.0, 4.0, 8.0)    # wide ratios, so the decay shows; drop 1: RMS^2 = a + b / r, p = 2
 WIDTHS = [round(100 * r) for r in RATIOS]

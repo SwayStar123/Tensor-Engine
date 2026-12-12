@@ -28,7 +28,6 @@ from tensor_engine import SGD, Assumptions, Graph, Mono, derive_for, format_tabl
 from . import bands
 from .quadrature import normal_nodes
 
-
 D = torch.float64
 ACT = np.tanh
 

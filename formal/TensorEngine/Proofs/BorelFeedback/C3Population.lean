@@ -1,7 +1,5 @@
-import TensorEngine.Proofs.BorelFeedback.FirstRepeat
-import TensorEngine.Proofs.BorelFeedback.DyadicCode
+import TensorEngine.Proofs.BorelFeedback.DyadicGaussian
 import TensorEngine.Proofs.BorelFeedback.ExactReduction
-import TensorEngine.Proofs.Programs.Measurable.RestrictedStep
 
 open Filter MeasureTheory ProbabilityTheory
 open scoped Topology Classical
@@ -152,10 +150,10 @@ lemma population_last_avoids_null (hs : Standing P K) (hk : k < K) (hp : 0 < P.p
   have hf : Measurable f := by
     rw [show f = Programs.Measurable.stepRow P.mat P.tr 1 (clipFrozen P K) 1 μ from
       (stepRow_congr_prefix _ _ _ (fun a ha => if_pos (ha.trans_lt hk))).symm]
-    exact Programs.Measurable.measurable_stepRow (measurable_clipFrozen hs) μ
+    exact Programs.Measurable.measurable_stepRow hs.measurable_clip μ
   have he : (P.pop (k+1)).law = (μ.prod (gaussianReal 0 1)).map f := by
     dsimp only [f, μ]
-    rw [pop_eq_frozen hs (k+1) hk, pop_eq_frozen hs k hk.le]
+    rw [pop_eq_frozen _ (k+1), pop_eq_frozen _ k]
     rfl
   have hM : MeasurableSet {u : Row (k+1) | u (Fin.last k) ∉ T} :=
     (hT.preimage (measurable_pi_apply _)).compl

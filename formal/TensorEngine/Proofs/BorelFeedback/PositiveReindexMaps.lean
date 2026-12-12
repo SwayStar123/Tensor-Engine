@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.BorelFeedback.ReducedRowGeometry
-import TensorEngine.Proofs.BorelFeedback.ReducedPositive
 
 open Finset MeasureTheory
 open scoped Matrix
@@ -64,7 +63,7 @@ private lemma deadAt_earlier_of_last_not_mem {dead : Set ℕ}
   have he : j.val = Fin.last k := Fin.ext (by rw [Fin.val_last]; have := j.val.isLt; omega)
   exact hLast (he ▸ j.property)
 
-private lemma positive_last_not_dead {dead : Set ℕ} (hp : 0 < P.pivot k) :
+lemma positive_last_not_dead {dead : Set ℕ} (hp : 0 < P.pivot k) :
     Fin.last k ∉ P.deadAt dead (k+1) := by
   classical
   simp [Program.deadAt,Program.zeros,hp.ne']
@@ -106,29 +105,6 @@ lemma deadReplayCLM_pick (hp : 0 < P.pivot k) (dead : Set ℕ) (u : Row (k+1)) :
     P.deadReplayCLM dead k (pick (P.deadAt dead k) (Fin.init u)) =
       pick (P.deadAt dead (k+1)) u :=
   deadReplayCLM_pick_of_last_not_mem (positive_last_not_dead hp) u
-
-lemma norm_deadReplayCLM (hp : 0 < P.pivot k) (dead : Set ℕ)
-    (v : Row (Fintype.card ↑(P.deadAt dead k))) :
-    ‖P.deadReplayCLM dead k v‖ = ‖v‖ :=
-  norm_deadReplayCLM_of_last_not_mem (positive_last_not_dead hp) v
-
-private lemma sum_picked_coords {d : ℕ} (S : Finset (Fin d)) (u : Row (Fintype.card ↑S))
-    (f : Fin d → ℝ) :
-    (∑ a : Fin d, f a * picked S u a.val) =
-      ∑ j : Fin (Fintype.card ↑S), f ((Fintype.equivFin ↑S).symm j).val * u j := by
-  classical
-  calc
-    (∑ a : Fin d, f a * picked S u a.val) = ∑ a ∈ S, f a * picked S u a.val := by
-      symm
-      apply Finset.sum_subset (Finset.subset_univ S)
-      intro a _ ha
-      simp [picked, a.isLt, ha]
-    _ = ∑ a : ↑S, f a.val * u (Fintype.equivFin ↑S a) := by
-      rw [← Finset.sum_attach]
-      apply Finset.sum_congr rfl
-      intro a _
-      simp [picked, a.val.isLt, a.property]
-    _ = _ := Fintype.sum_equiv (Fintype.equivFin ↑S) _ _ (fun a => by simp)
 
 /-- One coordinate of the frozen surrogate is the retained regression sum. -/
 lemma surrogate_picked_eq_sum (P : Program M L) (dead : Set ℕ) (k : ℕ)

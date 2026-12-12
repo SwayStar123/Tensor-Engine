@@ -19,7 +19,6 @@ from tests import bands
 from tests.derivation_grid import BASE
 from tools.behaviour_dump import UNIT_GAUGE_OPTIMIZERS, _optimizers
 
-
 BLOCKS = {"plain": lambda: M.attention_block(), "scaled": lambda: M.attention_block("scaled"),
           "norm_unit": lambda: M.attention_block("norm", unit=True)}
 GRID = [pytest.param(case, gauge, id=f"{case[1]}-{gauge}-{case[0]}")
@@ -98,6 +97,7 @@ def test_a_pool_whose_values_and_logits_meet_only_across_positions_predicts_its_
     assert math.isfinite(rms) and rms > 0 and 0 <= rho <= 1
 
 
+@pytest.mark.slow
 def test_the_unit_constant_carries_the_ids_gram_across_positions():
     """attend's unit constant at width x4 (vocab 32, T = 8): executed RMS 1 within the band of the mean square over 300 seeds; the
     same constants predicted without the across term (input rho 0) sit outside it."""

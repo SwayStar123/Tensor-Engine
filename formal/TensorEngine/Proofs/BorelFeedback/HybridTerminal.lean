@@ -1,7 +1,8 @@
-import TensorEngine.Proofs.BorelFeedback.ExactReduction
+import TensorEngine.Proofs.BorelFeedback.Cutoff
 import TensorEngine.Proofs.BorelFeedback.HybridCenter
 import TensorEngine.Proofs.BorelFeedback.HybridTailEstimate
-import TensorEngine.Proofs.Programs.Measurable.Design
+import TensorEngine.Proofs.BorelFeedback.Stage
+import TensorEngine.Proofs.BorelFeedback.Transfer
 
 open Finset Filter MeasureTheory
 open scoped Topology ENNReal
@@ -14,14 +15,6 @@ open TensorEngine.Programs
 open TensorEngine.Programs.Measurable (PolyBounded winAvg_self winAvg_mono abs_winAvg_le winAvg_sub)
 
 variable {M L K k : ℕ} {P : Program M L}
-
-private lemma resRate_union {A B : ∀ n, Set (Fin n → Row K)} (hA : resRate A) (hB : resRate B) :
-    resRate (fun n => A n ∪ B n) :=
-  Rate.FastRate.mono (fun n _ => measure_union_le _ _) (hA.add hB)
-
-private lemma resRate_subset {A B : ∀ n, Set (Fin n → Row K)} (h : ∀ n, 1 ≤ n → A n ⊆ B n)
-    (hB : resRate B) : resRate A :=
-  Rate.FastRate.mono (fun n hn => measure_mono (h n hn)) hB
 
 private lemma resRate_null {A : ∀ n, Set (Fin n → Row K)} (h : ∀ n, Limits.weightLaw n K (A n) = 0) :
     resRate A :=
@@ -84,17 +77,7 @@ lemma hybrid_transfer_at {dead : Set ℕ} {c : Coefficients L} (h : HybridHyp P 
   intro ε hε
   have h₈ : 0 < ε/8 := by positivity
   have h₂ : 0 < ε/2 := by positivity
-  have hpos : ∀ᶠ r : ℝ in 𝓝[Set.Ioi 0] 0, 0 < r := self_mem_nhdsWithin
-  have hle : ∀ᶠ r : ℝ in 𝓝[Set.Ioi 0] 0, r ≤ r₀ :=
-    nhdsWithin_le_nhds (Iic_mem_nhds hD.envelope.positive)
-  have hsmall : ∀ᶠ r : ℝ in 𝓝[Set.Ioi 0] 0, (∫ u, D r u ∂ν) < ε/8 :=
-    (tendsto_order.1 hD.envelope.vanishes).2 _ h₈
-  obtain ⟨r, ⟨hr,hr₀⟩,hMean⟩ := ((hpos.and hle).and hsmall).exists
-  obtain ⟨C₀,p₀,hDb⟩ := hD.envelope.bound
-  obtain ⟨hDm,hDb'⟩ := hDb r hr hr₀
-  have hDp : PolyBounded (D r) := ⟨C₀,p₀,fun u => by
-    rw [abs_of_nonneg (hDb' u).1]
-    exact (hDb' u).2⟩
+  obtain ⟨r, hr, hr₀, hMean, hDm, hDp⟩ := hD.envelope.small_slice h₈
   let η := ε/(8*(B+1)*(Mf+1))
   have hη : 0 < η := by dsimp [η]; positivity
   let C₁ := B*(1+(r^(2*m))⁻¹+(r^(2*m)*η)⁻¹)

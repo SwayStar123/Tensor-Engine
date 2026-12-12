@@ -1,12 +1,14 @@
 """A softmax over an explicit feature dim (`primitives.feature_softmax`): its rules are the n-slot softmax claims read
-with n the dim's size, the executed op, the order-statistic deviation of a top-k selection of
+with n the dim's size, the executed op and its predicted moments, the order-statistic deviation of a top-k selection of
 its weights (the conformance case's expected entries), and the frontend's rejection of an axis it cannot execute."""
 import math
 import re
 from collections.abc import Callable
+from dataclasses import replace
 from fractions import Fraction as F
 from typing import NamedTuple
 
+import numpy as np
 import pytest
 import torch
 from torch import nn
@@ -19,17 +21,23 @@ from tensor_engine.frontend import trace
 from tensor_engine.primitives import of
 from tensor_engine.parameterization import COEFFICIENTS, factor_branches, require_branch, require_factor_branch
 from tensor_engine.primitives.delta_rule import _rounds_to_unit
-from tensor_engine.primitives.feature_softmax import (sharpness_deviation)
+from tensor_engine.primitives.feature_softmax import (WEIGHTS_CHANGE, FeatureSoftmax, sharpness_deviation)
 from tensor_engine.primitives.route import MOE_BASE, moe_block
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.objectives import CROSS_ENTROPY, MSE
 from tensor_engine.rules_data import export_rules, load_rules
 from tensor_engine.sde import Undetermined
 from tensor_engine.solve import _growth_limits, check_ray_domain
-from tensor_engine.validate import (SMALL_SIZES, compare, conformance, fired, gate)
+from tensor_engine.validate import (SMALL_SIZES, Deviation, _checks, compare, conformance, expect, fired, gate,
+                                    measure, off, seed_mean)
+from tensor_engine.assumptions import GradientScale
+from tensor_engine.bounds import LOWER, UPPER
+from tests import bands
 from tests import softmax_change_audit as audit
+from tests.cached import cache
 from tests.softmax_change_audit import SETTINGS, frozen_input_router, joint_router, tied_router, with_independent_linear
 
+from .slope_checks import slope_check
 
 N = Mono.of(experts=1)       # a growing member count
 
@@ -75,6 +83,108 @@ def test_the_executed_map_is_the_claims_softmax():
     v = torch.randn_like(p)
     (dx,) = torch.autograd.grad(p, x, v)
     assert torch.allclose(dx, p * (v - (p * v).sum(-1, keepdim=True)))
+
+
+def test_predicted_moments_match_the_executed_probabilities():
+    """The weights' RMS and cross-position correlation at init from the logits' (independent positions: the shared
+    1/N mean makes the correlation 1 / (N E sum p^2))."""
+    g = Graph()
+    d, members = g.dim("d", width=1), g.dim("members")
+    probs = g.feature_softmax(g.linear(g.input("x", d, encoding="dense"), members, "W_router"), members, "probs")
+    g.loss(g.linear(probs, g.dim("out"), "W_out"))
+    derivation = derive_for(g, ADAM)
+    measured = []
+    for seed in range(32):          # the weights' moments average over the router's draws: one independent draw per seed
+        torch.manual_seed(seed)
+        model = GraphModel(g, derivation, parameterize(derivation, ADAM),
+                           Shape({"d": 64, "members": 8, "out": 4}, {"width": 1.0}, {}))
+        with torch.no_grad():
+            _, rec = model(None, record=True, inputs={"x": torch.randn(64, 32, 64)})
+        p = rec["probs"][0].double()
+        gram = torch.einsum("bte,bse->ts", p, p) / p.shape[0]
+        measured.append((p.pow(2).mean().item(), gram[~torch.eye(32, dtype=torch.bool)].mean().item(),
+                         gram.diagonal().mean().item()))
+    ms, cross, same = np.mean(measured, axis=0)
+    seeds_ms, seeds_cross, seeds_same = np.array(measured).T
+    rms, rho = model.predicted_rms(32, with_rho=True)["probs"][0]
+    assert ms ** 0.5 == pytest.approx(rms, rel=bands.mean_rel(seeds_ms, rms ** 2, tests=2) / 2)      # the square root halves it
+    assert cross / same == pytest.approx(rho, rel=bands.ratio_rel(seeds_cross, seeds_same, rho, tests=2))
+    assert rho < 0.9                     # the logits' spread is resolved (uniform weights would give 1)
+
+
+RATIOS = (1, 2, 4)
+COUNTS = [MOE_BASE["experts"] * r for r in RATIOS]
+
+
+# Finite-size allowances (`validate.off`) on the slopes over the experts 8..32: the order-statistic law's gap to a
+# quantity, and the stated deviation's, which must lie beyond it. 12 seeds give every check k se within them
+LAW_SIZES, DEVIATION_SIZES = 0.1, 0.3
+RAW_SEEDS = 12
+ORDER_STATISTIC = ("at O(1) logits the rules omit e^{sigma sqrt(2 ln N)} on the largest weights (`SPREAD_MEMBERS`, "
+                   "docs/research/feature_softmax_joint_growth.md): the selected weights' slope is above the engine's")
+
+
+@pytest.fixture(scope="module")
+def raw_router():
+    """The conformance case's MoE block (softmax router read raw, logit RMS ~1) measured along the experts at 256
+    positions (the case's 32 give the same slopes within 0.1: routed output -0.54 there, -0.52 here): {(quantity,
+    name): its `Check`}, the measured logit RMS, and the router's parameter gradient over its logit gradient per seed
+    with its reading (`validate.seed_slopes`)."""
+    graph = moe_block("softmax", shared_act="softplus", normalize=False)
+    d, rules_, data, executed = measure(graph, ADAM, "experts", RATIOS, MOE_BASE, {}, seq=64, batch=4, seeds=RAW_SEEDS)
+    checks = {(c.quantity, c.name): c for c in _checks(d.graph, d, rules_, "experts", RATIOS, data,
+                                                       GradientScale.TRAINING, executed, step=1)}
+    sigma = seed_mean("forward", data[1][("forward", "W_router")])
+    over = [[param ** 0.5 / grad for param, grad in zip(data[r][("param", "W_router")], data[r][("grad", "W_router")])]
+            for r in RATIOS]
+    return checks, sigma, (over, bool({("param", "W_router"), ("grad", "W_router")} & executed.varying))
+
+
+def _predicted(sigma: float) -> dict[str, float]:
+    """Slopes over N of fixed-seed draws of the stated Gaussian logit law at RMS ``sigma``, with the top-k selection:
+    the selected weights' RMS (the routed output), their RMS over all N members (the values' gradient c p_e g) and the
+    logits' gradient p (dp - <p, dp>) for a gradient dp i.i.d. on the selected members (its (1 - p_max) factor
+    included)."""
+    rng, k = np.random.default_rng(0), MOE_BASE["topk"]
+    out = {"selected": [], "values": [], "logits": []}
+    for n in COUNTS:
+        s = rng.standard_normal((100000, n)) * sigma
+        p = np.exp(s - s.max(1, keepdims=True))
+        p /= p.sum(1, keepdims=True)
+        chosen = np.zeros_like(p, dtype=bool)
+        np.put_along_axis(chosen, np.argsort(-p, 1)[:, :k], True, 1)
+        dp = rng.standard_normal(p.shape) * chosen
+        out["selected"].append(np.sqrt((p ** 2 * chosen).sum(1).mean()))
+        out["values"].append(np.sqrt((p ** 2 * chosen).mean()))
+        out["logits"].append(np.sqrt(((p * (dp - (p * dp).sum(1, keepdims=True))) ** 2).mean()))
+    return {key: np.polyfit(np.log(COUNTS), np.log(v), 1)[0] for key, v in out.items()}
+
+
+@pytest.mark.parametrize(("quantity", "law"), [
+    (("forward", "routed"), "selected"),
+    *(((q, name), "values") for q in ("grad", "param") for name in ("W_gate", "W_up", "W_down")),
+    (("grad", "gate"), "values"), (("grad", "glu"), "values"),
+    (("grad", "W_router"), "logits")], ids=str)
+def test_a_raw_top_k_of_the_weights_carries_the_order_statistic_factor(raw_router, quantity, law):
+    """A stated deviation, not a tolerance (`ORDER_STATISTIC`; the conformance case's expected entries cite this
+    test): read without renormalising, each quantity carrying the selected weights follows its slope under the stated
+    Gaussian logit law at the measured logit RMS, not the engine's exponent."""
+    checks, sigma, _ = raw_router
+    check = checks[quantity]
+    assert off([replace(check, engine=_predicted(round(sigma, 2))[law], bound=None)], LAW_SIZES) == []
+    deviation = Deviation(*quantity, LOWER, ORDER_STATISTIC)
+    assert str(check) in fired(list(checks.values()), DEVIATION_SIZES)
+    assert off([replace(check, expected=deviation)], DEVIATION_SIZES) == []
+
+
+def test_the_routers_parameter_gradient_sums_its_logit_gradient_over_independent_positions(raw_router):
+    """The router's parameter gradient at init is its logit gradient summed over independent positions (CLT, the
+    gradient scale the conformance case reads), so it carries the logit gradient's stated deviation (tested above): its
+    slope is the logit gradient's, to the engine's difference of the two exponents. Measured: 0.06 above the logit
+    gradient's slope, 0.13 above the law's (not separately explained)."""
+    checks, _, (over, varying) = raw_router
+    engine = checks[("param", "W_router")].engine - checks[("grad", "W_router")].engine
+    assert off([slope_check("param / grad", "W_router", engine, RATIOS, over, varying=varying)], LAW_SIZES) == []
 
 
 def test_a_softmax_over_a_feature_axis_not_executed_last_is_rejected():
@@ -199,6 +309,69 @@ def test_a_logit_source_growing_with_n_two_maps_up_is_refused():
         g.feature_softmax(g.linear(hidden, members, "W_logits"), members, "p")
     assert str(error.value) == "feature_softmax p: " + JOINT.format(members, "width_outer", outer.size,
                                                                     "linear W_hidden", "forward")
+
+
+# ----- stacked routers: a dim present upstream is no joint growth (docs/research/feature_softmax_joint_growth.md) ------
+STACKED_SEEDS = 24
+STACKED_ROWS = {(q, name) for name in ("scores", "scores1") for q in ("forward", "grad", "delta")}
+# the rows the engine leaves undetermined, by optimizer: under Muon the second router's change rests on W_up1's use
+# count, which a routed member's step does not verify
+STACKED_UNDETERMINED = {"adam": set(), "muon": {("delta", "scores1")}}
+
+
+@cache
+def _stacked_rows(optimizer):
+    """The two softmax routers' forward, backward and weights' change rows of two MoE blocks (k fixed) along the experts
+    at the conformance case's settings, but the ones left undetermined, against their derived exponents: the first's
+    change carries the case's deviation (`WEIGHTS_CHANGE`) above its derived upper bound, the second's is its derived
+    upper bound, closed above."""
+    case = FeatureSoftmax().conformance_case()
+    graph = moe_block("softmax", shared_act="softplus", normalize=False, layers=2, fixed_top=True)
+    checks = conformance(graph, optimizer, "experts", allowance=case.allowance,
+                         **{**dict(case.kwargs), "seeds": STACKED_SEEDS})
+    rows = {(c.quantity, c.name): c for c in expect(checks, [Deviation("delta", "scores", LOWER, WEIGHTS_CHANGE,
+                                                                       axis="experts")], "experts")
+            if (c.quantity, c.name) in STACKED_ROWS}
+    undetermined = {key for key, c in rows.items() if c.undetermined is not None}
+    assert undetermined == STACKED_UNDETERMINED[optimizer.name], undetermined
+    return [c for key, c in rows.items() if key not in undetermined]
+
+
+def _closed_below(check) -> bool:
+    """Whether the gate tests ``check`` from below: unless its one-sided reading (`Check.side`, a deviation's before a
+    bound's) is upper. The first router's change is gated on its deviation, not its bound."""
+    return check.side != UPPER
+
+
+def _closed_above(check) -> bool:
+    return check.side != LOWER
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
+def test_a_second_softmax_router_conforms_along_the_experts_as_the_first(optimizer):
+    """The second router reads the first block's route (k of the members), experts and softmax over the growing
+    members, none a sum whose terms grow with them, so it derives (`joint_growth`), and every determined row of both
+    routers passes the gate against its derived exponent. Each router's change rests on an unattained claim (an upper
+    bound); the first's is gated on the case's deviation above it (measured above the bound: `WEIGHTS_CHANGE`)."""
+    rows = {(c.quantity, c.name): c for c in _stacked_rows(optimizer)}
+    assert set(rows) == STACKED_ROWS - STACKED_UNDETERMINED[optimizer.name]
+    first, second = rows["delta", "scores"], rows.get(("delta", "scores1"))
+    assert first.bound.side == UPPER and first.expected.side == first.side == LOWER, first
+    assert second is None or second.bound.side == second.side == UPPER and second.expected is None, second
+    assert gate(list(rows.values()), FeatureSoftmax().conformance_case().allowance) == ([], [])
+
+
+@pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
+def test_the_second_routers_gate_fires_on_a_derived_exponent_half_off_its_measured_slope(optimizer):
+    """Planted fault: each row's derived exponent moved to 1/2 beyond its measured slope on each closed side (the
+    second router's change: its upper bound below the slope) fails the gate. An upper bound too loose (the second's
+    change derived above its slope) passes by construction: only its closed side is checkable. Its pass rests on
+    0.20 +- 0.05 against the 0.25 allowance (research note)."""
+    allowance = FeatureSoftmax().conformance_case().allowance
+    for check in _stacked_rows(optimizer):
+        for closed, shift in ((_closed_below, 0.5), (_closed_above, -0.5)):
+            if closed(check):
+                assert gate([replace(check, engine=check.measured + shift)], allowance)[0], (check, shift)
 
 
 def test_a_second_router_reading_a_route_whose_k_grows_with_the_members_is_refused():
@@ -532,6 +705,42 @@ def test_unrelated_coefficients_and_certificates_remain_on_an_admitted_axis():
     ratios = (1, 2, 4)
     data = {r: {("forward", "unrelated"): [float(r)] * 4} for r in ratios}
     assert fired(compare(d.graph, d, "depth", ratios, data), SMALL_SIZES)
+
+
+JOINT_RAY_SEEDS = 24
+JOINT_ROWS = (("forward", "p"), ("delta", "p"))
+
+
+@cache
+def _joint_router_rows(optimizer, ratios: tuple) -> dict:
+    """Width-only router readings, with the derived forward offset."""
+    graph = joint_router()
+    kwargs = {"ratios": ratios, **SETTINGS}
+    checks = [c for c in conformance(graph, optimizer, "width", seeds=JOINT_RAY_SEEDS, gradient_scale="init", **kwargs)
+              if (c.quantity, c.name) in JOINT_ROWS]
+    checks = expect(checks, sharpness_deviation(graph, optimizer, "p", "width", **kwargs), "width")
+    return {(c.quantity, c.name): c for c in checks}
+
+
+@pytest.mark.parametrize("ratios", [(1, 2, 4), (16, 32, 64)], ids=["near", "far"])
+@pytest.mark.parametrize("optimizer", [ADAM, MUON], ids=["adam", "muon"])
+def test_the_routers_sharp_base_moves_its_weights_along_the_width(optimizer, ratios):
+    """The logits' RMS is 1 over 32 members at the base (`SPREAD_MEMBERS` reads them spread; 1 / sqrt(ln 32) = 0.54
+    for scale) and falls as width^-1/2, so the factors the rules read at 1 move: over (1, 2, 4) the forward's derived
+    offset is -0.22. Both rows conform, the forward at its derived offset two-sided, the change (no offset: its step
+    includes the input's) at its upper bound; an exponent 1/2 off fires on either toward a row's closed side (the
+    bound's: 1/2 below its measured slope)."""
+    rows = _joint_router_rows(optimizer, ratios)
+    assert rows["forward", "p"].engine == rows["delta", "p"].engine == 0, rows
+    checks = [rows["forward", "p"], rows["delta", "p"]]
+    if ratios == (1, 2, 4):
+        assert checks[0].expected.offset == pytest.approx(-0.22, abs=0.005), checks
+    assert checks[0].expected.derived and checks[0].side is None, checks
+    assert checks[1].expected is None and checks[1].side == UPPER, checks
+    assert gate(checks, SMALL_SIZES) == ([], []), checks
+    for c in checks:     # the upper bound's exponent 1/2 below its measured slope
+        for shift in (0.5, -0.5) if c.side is None else (c.error - 0.5,):
+            assert fired([replace(c, engine=c.engine + shift)], SMALL_SIZES), (c, shift)
 
 
 @pytest.mark.parametrize("axis", ["width", "ray"])

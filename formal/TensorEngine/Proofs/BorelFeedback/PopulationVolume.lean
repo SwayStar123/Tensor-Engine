@@ -1,6 +1,6 @@
-import TensorEngine.Proofs.BorelFeedback.FrozenPopulation
-import TensorEngine.Proofs.BorelFeedback.ReducedProjection
+import TensorEngine.Proofs.BorelFeedback.ReducedAppendLaw
 import TensorEngine.Proofs.BorelFeedback.ReducedPositive
+import TensorEngine.Proofs.BorelFeedback.ReducedProjection
 
 open Finset MeasureTheory ProbabilityTheory
 
@@ -23,14 +23,14 @@ private lemma map_ac {Ω Ω' : Type*} [MeasurableSpace Ω] [MeasurableSpace Ω']
 private lemma population_successor_push (h : Standing P K) (hk : k < K) :
     (P.pop (k+1)).law = ((P.pop k).law.prod (gaussianReal 0 1)).map
       (stepRow P.mat P.tr 1 P.freeze 1 (P.pop k).law) := by
-  rw [pop_eq_frozen h (k+1) hk, pop_eq_frozen h k hk.le]
+  rw [pop_eq_frozen _ (k+1), pop_eq_frozen _ k]
   rfl
 
 private lemma measurable_population_stepRow (h : Standing P K) (hk : k < K) :
     Measurable (stepRow P.mat P.tr 1 P.freeze 1 (P.pop k).law) := by
   rw [← stepRow_congr_prefix _ _ _ (f := clipFrozen P K) (g := P.freeze)
     (fun a ha => if_pos (ha.trans_lt hk))]
-  exact Programs.Measurable.measurable_stepRow (measurable_clipFrozen h) _
+  exact Programs.Measurable.measurable_stepRow h.measurable_clip _
 
 private lemma reduced_pos_split_law (h : Standing P K) (hk : k < K) (hp : 0 < P.pivot k) :
     let μ := (P.pop k).law
@@ -93,13 +93,5 @@ lemma reduced_law_equiv_volume (h : Standing P K) (k : ℕ) (hk : k ≤ K) :
         rw [Measure.map_map e.symm.measurable e.measurable, MeasurableEquiv.symm_comp_self, Measure.map_id]
       rw [← heq (P.reducedLaw (k+1)), ← heq (volume : Measure (Row _)), hV.map_eq]
       exact ⟨map_ac hleft e.symm.measurable, map_ac hright e.symm.measurable⟩
-
-lemma population_reduction (h : Standing P K) (k : ℕ) (hk : k ≤ K) :
-    IsProbabilityMeasure (P.reducedLaw k) ∧ PolyMoments (P.reducedLaw k) ∧
-    P.reducedLaw k ≪ volume ∧ volume ≪ P.reducedLaw k ∧
-    (P.reducedLaw k).map (P.frozenEmbed k) = (P.pop k).law :=
-  ⟨(reduced_probability_moments h k hk).1, (reduced_probability_moments h k hk).2,
-    (reduced_law_equiv_volume h k hk).1, (reduced_law_equiv_volume h k hk).2,
-    reduced_frozen_pushforward h k hk⟩
 
 end TensorEngine.BorelFeedback

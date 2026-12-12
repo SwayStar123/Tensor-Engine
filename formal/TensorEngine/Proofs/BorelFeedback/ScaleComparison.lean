@@ -1,5 +1,5 @@
-import TensorEngine.Proofs.BorelFeedback.ConditionalParameterBound
-import TensorEngine.Proofs.Programs.Rate.Fast
+import TensorEngine.Proofs.BorelFeedback.PositiveEvent
+import TensorEngine.Proofs.BorelFeedback.RegressionCutoff
 import TensorEngine.Proofs.Programs.Measurable.ParamEvent
 
 open Finset MeasureTheory
@@ -142,10 +142,7 @@ lemma positive_scale_accuracy (h : q.Valid P K) (hk : k < K) (hp : 0 < P.pivot k
       ∀ n E, E ∈ U n → ∀ i : Fin n,
         |condScale P.mat P.tr P.X (P.opposite k) E i-Real.sqrt (P.pivot k)| ≤ ε := by
   classical
-  have hP : Standing P K := by
-    cases q with
-    | restricted => exact h.1
-    | hybrid dead c => exact h.standing
+  have hP := h.standing
   let b := Real.sqrt (P.pivot k)
   have hb : 0 < b := Real.sqrt_pos.2 hp
   let B := scaleErrorCoefficient P k

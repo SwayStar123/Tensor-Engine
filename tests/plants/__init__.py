@@ -18,6 +18,8 @@ class Plant:
     fired: Callable[[Any], bool] | None = None
     silent: Callable[[Any], bool] | None = None
     raises: type[BaseException] | None = None
+    slow: bool = False
+    corpus: bool = False      # needs `tests/requirements-corpus.txt` (the `corpus` mark)
     core: bool = False        # needs the built verified core (`tools/build_core.py`; `test_core` requires it with Lean)
 
 
@@ -30,14 +32,14 @@ def merged(*areas: dict[str, Plant | tuple[Plant, ...]]) -> dict[str, tuple[Plan
     return plants
 
 
-def guards(check, clean: tuple, faults, raises=ValueError) -> tuple[Plant, ...]:
+def guards(check, clean: tuple, faults, raises=ValueError, slow: bool = False) -> tuple[Plant, ...]:
     """One plant per argument tuple of ``faults`` against ``check(*clean)``; ``raises``: every fault's refusal or a
     tuple of each one's (a dict ``faults`` maps each to its own)."""
     if isinstance(faults, dict):
         faults, raises = tuple(faults), tuple(faults.values())
     faults = tuple(faults)
     each = raises if isinstance(raises, tuple) else (raises,) * len(faults)
-    return tuple(Plant(lambda a=a: check(*a), lambda: check(*clean), raises=e)
+    return tuple(Plant(lambda a=a: check(*a), lambda: check(*clean), raises=e, slow=slow)
                  for a, e in zip(faults, each, strict=True))
 
 

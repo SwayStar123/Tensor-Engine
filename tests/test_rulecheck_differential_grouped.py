@@ -7,4 +7,3 @@ from tests.rulecheck_differential_shared import (
     test_sweep_comparison_sees_a_loop_change,
     test_comparison_sees_a_lookup_wiring_bug,
 )
-

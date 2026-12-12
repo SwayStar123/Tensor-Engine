@@ -1,7 +1,6 @@
 import TensorEngine.Proofs.BorelFeedback.PositiveStep
-import TensorEngine.Proofs.BorelFeedback.ZeroReconstruction
 import TensorEngine.Proofs.BorelFeedback.ScalarInstructionStep
-import TensorEngine.Proofs.BorelFeedback.SeedTransfer
+import TensorEngine.Proofs.BorelFeedback.ZeroReconstruction
 
 open Finset MeasureTheory
 open scoped ENNReal
@@ -29,7 +28,7 @@ lemma feedback_stage_succ (h : q.Valid P K) (hk : k < K) (hs : q.Invariant P k)
   · obtain ⟨s, hs', hr⟩ := feedback_positive_rows h hk hp hs hseed
     exact ⟨⟨s, hs'⟩, hr, feedback_scalar_block h hk hs s hs' hr⟩
 
-/-- Shared induction interface: the feedback envelopes are not a JointPL or row-weighted instantiation. -/
+/-- One induction for exact, restricted and hybrid feedback, with inputs depending on the whole sample. -/
 lemma feedback_prefix_induction (q : StagePolicy L) (h : q.Valid P K) :
     ∀ k ≤ K, q.Invariant P k := by
   intro k

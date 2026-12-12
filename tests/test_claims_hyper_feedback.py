@@ -21,7 +21,6 @@ from torch.autograd.functional import jacobian
 
 from tensor_engine import torch_ops
 
-
 DT = torch.float64
 N, D, SIGMA = 3, 4, 0.7
 def _quadrature(nodes):

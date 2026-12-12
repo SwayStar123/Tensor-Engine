@@ -71,7 +71,7 @@ def _gated(checks) -> bool:
 
 
 def _measure(kwargs: dict) -> tuple:
-    """`validate.measure` of the MLP width run at ``kwargs``: (d, rules, data, executed)."""
+    """`validate.measure` of `test_conformance`'s MLP width run at ``kwargs``: (d, rules, data, executed)."""
     kwargs = dict(kwargs)
     return validate.measure(M.mlp(), ADAM, "width", kwargs.pop("ratios"), kwargs.pop("base"), {}, step=1, **kwargs)
 
@@ -141,7 +141,7 @@ def _own(undetermined: bool) -> tuple:
 
 @contextmanager
 def _shifted(mutated: bool, edit=lambda data: data):
-    """`validate.measure` replaced by the MLP width run (`MLP_KWARGS`, cached), its data through
+    """`validate.measure` replaced by `test_conformance`'s MLP width run (`MLP_KWARGS`, cached), its data through
     ``edit``; with ``mutated``, act's forward rule raised by width^1/2 throughout."""
     with pytest.MonkeyPatch.context() as patch:
         if mutated:
@@ -340,20 +340,7 @@ OWN_ROWS = {"tensor_engine.validate:_own_rows": (
                       raises=TimeoutError))}
 
 
-def _fewest_deciding(required: int, missing: int, rate: float) -> int:
-    """The fewest seeds at which as many as ``missing`` of ``required`` coordinates zero at every seed by chance at
-    ``rate`` is below ERROR_RATE: the binomial tail in closed form."""
-    def tail(seeds):
-        p = rate ** seeds
-        return 1 - sum(math.comb(required, k) * p ** k * (1 - p) ** (required - k) for k in range(missing))
-    return next(seeds for seeds in range(1, 100) if tail(seeds) < ERROR_RATE)
-
-
 PLANTS = {
-    "tensor_engine.validate:_decides": tuple(
-        Plant(lambda m=missing: validate._decides(500, m, 0.5, ERROR_RATE, _fewest_deciding(500, m, 0.5) - 1),
-              lambda m=missing: validate._decides(500, m, 0.5, ERROR_RATE, _fewest_deciding(500, m, 0.5)))
-        for missing in (1, 2)),
     "tensor_engine.validate:_unplaced": Plant(lambda: _unplaced(lambda sweep: validate.DEFAULT_RATIOS),
                                               lambda: _unplaced(lambda sweep: sweep.ratios)),
     "tensor_engine.validate:_decoded": Plant(

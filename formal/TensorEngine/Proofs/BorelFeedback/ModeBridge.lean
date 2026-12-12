@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.BorelFeedback.ModeGeometry
 import TensorEngine.Proofs.BorelFeedback.Master
 
 open Finset Filter MeasureTheory

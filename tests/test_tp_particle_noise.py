@@ -1,13 +1,18 @@
 """The particle-noise test of the Tensor Programs limit (`tp.compare.particle_noise`, `tp.nulltest`): its power on a
 known residue (the dropout logits' fresh-mask noise) and its false alarms. Its level at the null's boundary is
 anti-conservative and not established (findings 2026-11-11, 2026-11-12), so no test asserts one."""
-
 from fractions import Fraction
+
 import pytest
 import torch
+
+from tensor_engine import parameterize
 from tensor_engine.tp.compare import compare
 from tensor_engine.tp.nulltest import PARTICLE_UNCALIBRATED
+
 from .tp_checks import dropout_case
+
+PARTICLES = 128     # measured operating point, not a supported-domain boundary
 
 
 def _dropout_compare(robust: int, seed: int = 0, virtual: int = 64):
@@ -28,6 +33,31 @@ def test_dropout_noise_orders_agree_with_the_engine():
     assert noise["W_out"].engine == Fraction(-1, 2) and noise["W_out"].tp == 0 and noise["W_out"].coef < 0.1
     differing = [r for r in rows if r.quantity != "noise" and r.verdict != "agree" and r.kind != "convention"]
     assert differing == []     # mean field: no change differs
+
+
+@pytest.mark.slow
+def test_the_particle_noise_test_fires_on_the_dropout_residue():
+    """`compare(robust=16)` (16 full-count and 32 quarter-count replica seeds) on the logits' known residue (above),
+    the only row read larger than the engine's order, so its family is that row (threshold t_15 at ALPHA). Measured on
+    held-out draws (inputs and seeds 200-259): called in 56 of 60 (mean t -3.94, sd 1.16). The bound is the count a
+    detector of that power falls below with probability at most 0.01; one at the null's boundary reaches it with
+    probability below 1e-4 at the 99.9% Clopper-Pearson upper limit of the level (14 of 120 on one draw). The unbounded remainder leaves all calls "unresolved" (`nulltest`);
+    detector firings are still counted."""
+    from scipy.stats import beta, binom
+    draws, power, level = 16, 56 / 60, beta.ppf(0.999, 14 + 1, 120 - 14)
+    bound = int(binom.ppf(0.01, draws, power))
+    assert binom.sf(bound - 1, draws, level) < 1e-4, bound
+    calls = 0
+    for seed in range(draws):
+        rows = _dropout_compare(16, seed)
+        assert not [str(r) for r in rows if r.verdict.startswith(("noise", "unresolved")) and r.name != "W_out"], seed
+        (summary,) = [r for r in rows if r.name == "particle noise"]
+        assert summary.tested == summary.family == 1, (seed, summary.note)
+        assert PARTICLE_UNCALIBRATED in summary.note
+        (logits,) = [r for r in rows if (r.quantity, r.name) == ("noise", "W_out")]
+        assert logits.t is not None and logits.verdict.endswith("TP LARGER"), (seed, logits.verdict)
+        calls += PARTICLE_UNCALIBRATED in logits.verdict     # the diagnostic fires, but remains unresolved
+    assert calls >= bound, (calls, bound)
 
 
 def test_particle_noise_summary_states_unestablished_calibration():
@@ -68,6 +98,37 @@ def test_compare_keeps_uncalibrated_detector_calls_unresolved(monkeypatch):
     (logits,) = [r for r in _dropout_compare(2, virtual=128) if (r.quantity, r.name) == ("noise", "W_out")]
     assert logits.kind == "unresolved"
     assert logits.verdict == f"unresolved ({PARTICLE_UNCALIBRATED}): TP LARGER"
+
+
+@pytest.mark.slow
+def test_the_particle_noise_test_raises_no_false_alarm_on_real_seed_random_terms():
+    """A false-alarm smoke check, not a calibration: at the recorded operating point (`propagation_cases.tp_rows`: LoRA
+    under SGD, `PARTICLES` per unit, a 512-coordinate sample, 16 full-count seeds as `tools/propagation_prereg.py`)
+    the adapters' changes are real terms whose law is random over seeds (A x's kept CLT fluctuation, `tp.program`),
+    which the old single-pair 1.4x cutoff called noise. They agree with the engine, so `compare` does not test them;
+    here every row with an order is a family (`particle_noise`), each row at the one-row threshold, stricter than
+    the family's. They lie far inside the null (theta >> w / N), so no run of disjoint seeds flags any row."""
+    from tensor_engine import Assumptions
+    from experiments.tp_engine_check import LR, data
+    from tensor_engine.tp.compare import FEWER_SEEDS, limit_rows, particle_noise
+    from tensor_engine.tp.nulltest import particle_threshold
+    from tests import propagation_cases as P
+    case = {c.name: c for c in P.CASES}["lora"]
+    g, opt = case.build(), P.OPTIMIZERS["sgd"]
+    d = P.derive_for(g, opt, Assumptions(**case.assumptions), init_independent_of=("depth",))
+    tokens, targets = data(g, case.base)
+    limit = (g, d, parameterize(d, opt), opt, case.base, case.base_depth, None)
+    seeds = 16
+    threshold = particle_threshold(seeds, FEWER_SEEDS * seeds, 1)
+
+    def run(seed: int, fewer: int) -> list:
+        return limit_rows(*limit, tokens=tokens, targets=targets, steps=3, inputs=None, noise=False, base_lr=LR["sgd"],
+                          virtual=PARTICLES // fewer, sample=512 // fewer, seed=seed)[2]
+    for seed in range(3):
+        own = run(seed, 1)
+        noise = particle_noise(own, run, seed, seeds, {row[:3] for row in own if row[3] is not None})
+        assert len(noise.t) >= 50, len(noise.t)          # not vacuous: the family covers the run's rows
+        assert not [(k, t) for k, t in noise.t.items() if t < -threshold], seed
 
 
 def test_particle_noise_fixes_its_family_and_judges_a_full_count_replicas_larger_order(monkeypatch):

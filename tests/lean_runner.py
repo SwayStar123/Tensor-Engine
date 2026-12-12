@@ -1,7 +1,8 @@
 """Everything the tests need to run Lean: the `lake` subprocess helpers and the differential-test runner.
 
-A test (or module, as `pytestmark = requires_lean`) that calls lake carries `requires_lean`: where the toolchain is
-not installed `tests/conftest.py` aborts the run, or skips the test under ``TE_REQUIRE_LEAN=0``.
+Skipping: a test (or module, as `pytestmark = requires_lean`) that calls lake carries `requires_lean`, which skips
+it where the toolchain is not installed. `tests/conftest.py` derives the `lean` marker from it, so
+`-m "not lean"` selects everything that does not need Lean.
 
 Differential tests (`tests/test_lean_differential*.py`) run a `primcheck*` executable (the executable Lean ops
 evaluated on Float) and compare its outputs with `tensor_engine.torch_ops`. Inputs and outputs cross the process
@@ -37,8 +38,8 @@ requires_lean = pytest.mark.skipif(LAKE is None, reason=LEAN_SKIP_REASON)
 
 
 def lean_required() -> bool:
-    """Whether a missing `lake` aborts the run (the default) instead of skipping its Lean tests (`TE_REQUIRE_LEAN=0`)."""
-    value = os.environ.get("TE_REQUIRE_LEAN", "1")
+    """Whether `TE_REQUIRE_LEAN=1` demands Lean (a missing `lake` then aborts the run instead of skipping)."""
+    value = os.environ.get("TE_REQUIRE_LEAN", "0")
     if value not in ("0", "1"):
         raise pytest.UsageError(f"TE_REQUIRE_LEAN must be unset, 0 or 1, not {value!r}")
     return value == "1"

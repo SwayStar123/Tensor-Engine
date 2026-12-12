@@ -9,7 +9,6 @@ from tensor_engine import SGD, Mono, derive_for, parameterize, torch_ops
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.torch_optim import EngineOptimizer
 
-
 TARGET = 1 / 512
 D = torch.float64
 FAN_IN = Mono.of(width=Fraction(-1, 2))

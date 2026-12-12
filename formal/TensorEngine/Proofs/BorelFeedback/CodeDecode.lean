@@ -1,5 +1,5 @@
-import Mathlib.MeasureTheory.Constructions.Polish.Basic
-import TensorEngine.Proofs.BorelFeedback.DyadicCode
+import TensorEngine.Proofs.BorelFeedback.DyadicIndependence
+import TensorEngine.Proofs.BorelFeedback.Envelope
 
 open Filter MeasureTheory ProbabilityTheory
 open scoped Topology ENNReal Classical

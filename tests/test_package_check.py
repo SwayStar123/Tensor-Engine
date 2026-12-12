@@ -11,7 +11,6 @@ import pytest
 from tools.package_check import (NO_TORCH_BLOCKS, PackageCheckError, check_contents, check_reproducible,
                                  readme_blocks)
 
-
 README = b"first\nsecond\n"
 
 

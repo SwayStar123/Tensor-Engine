@@ -58,7 +58,6 @@ from tensor_engine.tp.program import LimitModel
 from tests.vardim_stats import (D, DISCRIMINATION, INVERTED, PARTICLES, SEEDS, SQUARE, Statistic,
                                 bonferroni_quantile, covariance)
 
-
 NODES = 80
 
 

@@ -1,11 +1,10 @@
-import TensorEngine.Proofs.BorelFeedback.Seeds
+import TensorEngine.Proofs.BorelFeedback.PopulationRetained
 import TensorEngine.Proofs.BorelFeedback.ProgramResampling
 import TensorEngine.Proofs.BorelFeedback.RankEventMeasurability
 import TensorEngine.Proofs.BorelFeedback.ScalarPrefixCausality
-import TensorEngine.Proofs.BorelFeedback.PopulationRetained
-import TensorEngine.Proofs.Programs.Measurable.CondFluct
-import TensorEngine.Proofs.Programs.Measurable.SeedGood
+import TensorEngine.Proofs.BorelFeedback.Seeds
 import TensorEngine.Proofs.Programs.General.Algebra
+import TensorEngine.Proofs.Programs.Measurable.SeedGood
 
 open Finset MeasureTheory ProbabilityTheory
 open scoped ENNReal
@@ -19,7 +18,7 @@ open TensorEngine.Programs.Measurable (PolyBounded RestrictedAC retained)
 
 variable {M L K k : ℕ} {P : Program M L} {q : StagePolicy L}
 
-open TensorEngine.Programs.Measurable (GoodPrefix projU condF condK popGram gramMat gramOn qF invNormF
+open TensorEngine.Programs.Measurable (GoodPrefix projU popGram gramMat gramOn qF invNormF
   exists_seed_tol gsNrm_sq_eq_qF solveMat solveMat_of_not_mem)
 
 /-- A Borel structural prefix event with the right retained bases and small leverage. -/
@@ -54,10 +53,7 @@ lemma feedback_earlier_spans (h : q.Valid P K) (hk : k < K) {s : RowSupport P q 
     (∀ j < k, cls P.mat P.tr j = oppClass P.mat P.tr k → j ∉ P.opposite k →
       ∃ a : ℕ → ℝ, x j = ∑ i ∈ P.opposite k with i < j, a i • x i) := by
   classical
-  have hP : Standing P K := by
-    cases q with
-    | restricted => exact h.1
-    | hybrid dead c => exact h.standing
+  have hP := h.standing
   let x := GenX.xin P.X (P.resampled E)
   refine ⟨?_, ?_⟩
   · intro j hj hcl
@@ -141,7 +137,7 @@ lemma feedback_seed_tol (h : Standing P K) (hk : k < K) (hp : 0 < P.pivot k) :
   rw [hInv] at h₄
   exact ⟨h₁,h₂,h₃,h₄⟩
 
-/-- The existing Gram regression estimate applies once the exact spans and leverage are supplied. -/
+/-- Exact spans and leverage control the Gram regression step. -/
 lemma goodPrefix_of_feedback_grams (h : q.Valid P K) (hk : k < K) {s : RowSupport P q k}
     (hc : q.Reconstruction P k s) {n : ℕ} {E : Fin n → Row k} (hE : E ∈ s.good n)
     (hC : IsUnit (gramOn (GenX.xin P.X (P.resampled E)) (P.same k)).det)
@@ -163,10 +159,7 @@ lemma positive_prefix_event (h : q.Valid P K) (hk : k < K) (hp : 0 < P.pivot k)
     (s : RowSupport P q k) (hc : q.Reconstruction P k s) (hseed : SeedRates P q k) :
     ∃ T : PositivePrefix P q k, ∀ n, T.event n ⊆ s.good n := by
   classical
-  have hP : Standing P K := by
-    cases q with
-    | restricted => exact h.1
-    | hybrid dead c => exact h.standing
+  have hP := h.standing
   let X := insert k (P.same k)
   let U := P.opposite k
   let J := X ×ˢ X ∪ U ×ˢ U

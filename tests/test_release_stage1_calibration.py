@@ -1,13 +1,36 @@
+from collections import Counter
 from fractions import Fraction
+from itertools import product
 import math
+
 from mpmath import iv
 import numpy as np
 import pytest
 from scipy import stats
+
 from experiments.release import coord
 from tensor_engine import crossover
 from tests import bands
-from tests.release_coord import EACH_MODEL, FAMILIES, MIXES, NOISE, REGISTERED_LEVEL, _boundary, _cov, _drops, _family, _fit_on, _gram_mix, _in_cones, _mix_coordinates, _mix_reaches, _paths, _ratios, _slope_holds
+from tests.release_coord import (
+    EACH_MODEL,
+    FAMILIES,
+    MIXES,
+    MIX_CROSSOVER,
+    NOISE,
+    REGISTERED_LEVEL,
+    _boundary,
+    _cov,
+    _drops,
+    _family,
+    _fit_on,
+    _gram_mix,
+    _in_cones,
+    _mix_coordinates,
+    _mix_reaches,
+    _paths,
+    _ratios,
+    _slope_holds,
+)
 
 
 def _mixed_fit(arch, rms, paths=2, lead=0):
@@ -375,3 +398,62 @@ def test_a_lowered_row_at_its_familys_corner_moved_up_by_the_decay_passes_only_a
     assert held / draws > 0.5
     assert passed / draws <= level + 4 * math.sqrt(level * (1 - level) / draws)
     assert derived / draws > 0.5
+
+
+SEQUENTIAL_LOOKS = coord.look_schedule(8, 32)    # 8, 12, 16, 23, 32 seeds: the synthetic sequential controls' looks
+
+
+def _sequential(mean_square, mix, rng):
+    """One run of the sequential rule on a low-side row RMS^2 = ``mean_square`` at Llama's widths (0.5 % noise, the
+    seeds nested across SEQUENTIAL_LOOKS, each look's levels for one fit beside its slope check): "FAIL" at the first
+    certified lack-of-fit rejection, "PASS" at the first look whose fit passes (`coord.fit_passes`) with both its decay
+    bounds rejecting (`coord.decay_bound_rejects`) and its decay excluded (`coord.decay_exclusion`), else "continue"
+    (underpowered at the cap). The row's one-sided slope check is not read: it is open on the side these laws
+    fall. K: the tie's mix, or the exact law's one term of crossover ratio MIX_CROSSOVER."""
+    ratios = _ratios("llama")
+    drops = [0.5] if mix is None else [float(x) for x in _drops("llama")]
+    reach = () if mix else (_unmixed_reach(MIX_CROSSOVER, crossover.LOWERS, 1, Fraction(1, 2)),)
+    end = coord.family_end_ratio(2, Fraction(0), reach, mix, ratios, True)
+    scale = np.sqrt(mean_square(np.asarray(ratios)))
+    rms = scale * (1 + NOISE * rng.standard_normal((SEQUENTIAL_LOOKS[-1], len(ratios))))
+    for look, n in enumerate(SEQUENTIAL_LOOKS):
+        fit, decayed = (coord.low_side(e, 2, drops, ratios, rms[:n], mix) for e in (0, -coord.DECAY))
+        if "unidentifiable" in fit or "unidentifiable" in decayed:      # seed-limited: no decision at this look
+            continue
+        passed = coord.fit_passes(fit, coord.test_level(2, look), coord.pass_level(look))
+        if fit["D2_rejects"]:
+            return "FAIL"
+        if (passed and all(coord.decay_bound_rejects(coord.decay_contrast(crossover.LOWERS, 2, Fraction(0), ratios,
+                                                                          rms[:n], side, end), coord.pass_level(look))
+                               for side in coord.SIDES)
+                and coord.decay_exclusion({**fit, "decayed": decayed}, coord.pass_level(look))["D2_rejects"]):
+            return "PASS"
+    return "continue"
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("mix", [None, TIE_MIX], ids=["exact law", "tie"])
+def test_the_looks_pass_a_law_that_holds_and_none_vanishing_at_least_like_the_decay(mix):
+    """The sequential rule's controls on synthetic rows through the shipped tests (`_sequential`), rates within four
+    binomial standard errors. Positive (100 runs): the law 0.05 + 0.15 / r is failed by a certified lack-of-fit
+    rejection at most at the looks' summed fail levels, and every other run passes by the cap. Negative (50 runs
+    each): a lowering law times n^-δ, δ ≥ DECAY, lies in the decay bound's null H_slow whatever its constants
+    (`claims.DECAY_CONTRAST_NULL`), so it passes at most at the looks' summed pass levels: laws in K at a large and a
+    small crossover weight (0.05 + 0.15 / r, 1 + 0.1 / r) and laws outside K's box (1 + 64 / r and its root), at δ =
+    DECAY, between DECAY and the law's gap ½ (0.4, 0.45: nearly inside K, where the fitted a is positive and the
+    decay exclusion alone passed them), 0.6, 0.9 and 1.05."""
+    draws = 100
+    rng = np.random.default_rng(11)
+    fail = sum(coord.test_level(2, look) for look in range(len(SEQUENTIAL_LOOKS)))
+    passing = sum(coord.pass_level(look) for look in range(len(SEQUENTIAL_LOOKS)))
+
+    def allowed(level):
+        return level + 4 * math.sqrt(level * (1 - level) / draws)
+
+    held = Counter(_sequential(lambda r: 0.05 + 0.15 / r, mix, rng) for _ in range(draws))
+    assert held["FAIL"] / draws <= allowed(fail) and held["continue"] == 0, held
+    draws = 50
+    laws = (lambda r: 0.05 + 0.15 / r, lambda r: 1 + 0.1 / r, lambda r: 1 + 64 / r, lambda r: np.sqrt(1 + 64 / r))
+    for law, decay in product(laws, (float(coord.DECAY), 0.4, 0.45, 0.6, 0.9, 1.05)):
+        found = Counter(_sequential(lambda r: law(r) * r ** (-2 * decay), mix, rng) for _ in range(draws))
+        assert found["PASS"] / draws <= allowed(passing), (law(1.0), decay, found)

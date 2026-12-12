@@ -14,9 +14,7 @@ open TensorEngine.Programs
 
 variable {M L K : ℕ} {P : Program M L} {c : Coefficients L}
 
-lemma constant_setwise (h : ConstantHyp P K) (he : AugmentedExchangeable P K)
-    (hm : ∀ g : Row K → ℝ, Measurable g → Programs.Measurable.PolyBounded g →
-      TestRate P (fun _ => Set.univ) (fun x => g x.1)) : SetwiseRows P K := by
+lemma constant_setwise (h : ConstantHyp P K) (he : AugmentedExchangeable P K) : SetwiseRows P K := by
   intro B hB ε hε
   let hp := mode_limit_prob h.standing
   let D := P.modeModel K hp
@@ -55,7 +53,7 @@ lemma joint_growth_moments (h : HybridHyp P K ∅ c) (hg : GlobalProgram P K)
   fun p => joint_growth_upgrade h.standing hp p (joint_growth_coarse h hg hp p)
     (borel_feedback_master.{0} h (packed_norm_test_measurable p) (joint_growth_envelope_admitted h p)).1
 
-/-- Thm 1.4: apply the existing modes calculus to the augmented rows; the limit repeats the deterministic scalar. -/
+/-- Augmented-row modes with the deterministic population scalar repeated in each limit row. -/
 theorem borel_feedback_modes (h : HybridHyp P K ∅ c) :
     AugmentedExchangeable P K ∧
     ∃ hp : IsProbabilityMeasure (P.pop K).law,
@@ -73,7 +71,7 @@ theorem borel_feedback_modes (h : HybridHyp P K ∅ c) :
     have hm := joint_growth_moments h hg hp
     exact ⟨hm, polynomial_row_modes h hp he hm⟩
 
-/-- Thm 1.4 under 1.1A: additionally the row law converges setwise. -/
+/-- Frozen coefficients additionally give setwise convergence of the G-row law. -/
 theorem borel_feedback_modes_constant (h : ConstantHyp P K) :
     AugmentedExchangeable P K ∧ SetwiseRows P K ∧
     ∃ hp : IsProbabilityMeasure (P.pop K).law,
@@ -82,7 +80,7 @@ theorem borel_feedback_modes_constant (h : ConstantHyp P K) :
       (GlobalProgram P K → (∀ p, (P.modeModel K hp).PolyRowMoments p) ∧
         (P.modeModel K hp).Modes.{u} (ConstantModeTests P K false)) := by
   obtain ⟨he, hp, hb, ha, hg⟩ := borel_feedback_modes.{u} (constant_hyp_to_hyp h)
-  refine ⟨he, constant_setwise h he (fun g hm hg => ((borel_feedback_constant.{u} h).2 g hm hg).1), hp,
+  refine ⟨he, constant_setwise h he, hp,
     constant_modes_restrict h hp true hb, ?_, ?_⟩
   · intro F hF
     exact ha F (fixed_h1_comp h.standing le_rfl hF) hF.1.1

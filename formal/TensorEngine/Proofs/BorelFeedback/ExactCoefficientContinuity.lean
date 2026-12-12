@@ -58,7 +58,7 @@ lemma continuous_exact_coeff (h : HybridHyp P K ∅ c) (k : ℕ) (hk : k < K) (h
     let G (w : Row k) := inp 1 P.freeze k a w * inp 1 P.freeze k b w
     have hM (j : ℕ) : Measurable (inp 1 P.freeze k j) := by
       rw [← inp_clipFrozen_eq hk j]
-      exact measurable_inp (measurable_clipFrozen h.standing) k j
+      exact measurable_inp h.standing.measurable_clip k j
     have hG : Measurable G := (hM a).mul (hM b)
     change (∫ u, P.inputAt a (P.embed ∅ c k θ u 0) θ *
       P.inputAt b (P.embed ∅ c k θ u 0) θ ∂ν) = _
@@ -72,7 +72,7 @@ lemma continuous_exact_coeff (h : HybridHyp P K ∅ c) (k : ℕ) (hk : k < K) (h
       exact inputAt_population P hb _
     simp_rw [hA, hB]
     change (∫ u, G (P.frozenEmbed k u) ∂ν) = ∫ w, G w ∂(P.pop k).law
-    rw [← integral_map (measurable_frozenEmbed_aux P k).aemeasurable hG.aestronglyMeasurable,
+    rw [← integral_map (measurable_frozen_embed P k).aemeasurable hG.aestronglyMeasurable,
       reduced_frozen_pushforward h.standing k hk.le]
   have hdet : IsUnit (gramMat (Γ θ) S).det := by
     have he : gramMat (Γ θ) S = gramMat (popGram 1 P.freeze (P.pop k).law) S :=

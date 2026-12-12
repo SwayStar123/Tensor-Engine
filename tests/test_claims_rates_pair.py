@@ -26,7 +26,6 @@ from tensor_engine.claims.rates_pair import MLP_KERNEL_RATE, MLP_PAIR_RATE_UNBOU
 from tests import bands
 from tests.quadrature import gauss_pair_avg, normal_grid
 
-
 _NUMPY_ACT = {"relu": lambda z: np.maximum(z, 0.0), "tanh": np.tanh, "sigmoid": lambda z: 1 / (1 + np.exp(-z)),
               "gelu": lambda z: z * 0.5 * (1 + np.vectorize(math.erf)(z / math.sqrt(2))),
               "silu": lambda z: z / (1 + np.exp(-z))}

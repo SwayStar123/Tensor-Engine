@@ -1,8 +1,6 @@
 import TensorEngine.Proofs.BorelFeedback.ExactReduction
-import TensorEngine.Proofs.BorelFeedback.ReducedRowGeometry
-import TensorEngine.Proofs.BorelFeedback.ReducedPositive
 import TensorEngine.Proofs.BorelFeedback.Gaussian
-import TensorEngine.Proofs.Programs.Measurable.PolyClass
+import TensorEngine.Proofs.BorelFeedback.ReducedPositive
 
 open MeasureTheory
 
@@ -30,7 +28,7 @@ lemma frozenReducedSmooth_admitted (h : Standing P K) (hk : k < K)
         ∫ w, g w ∂(P.reducedLaw (k+1)) := by
   let F := g ∘ pick (P.pos (k+1))
   let f := smoothStar P.mat P.tr 1 (clipFrozen P K) 1 (P.pop k).law F
-  have hφ := measurable_clipFrozen h
+  have hφ := h.measurable_clip
   have hFm : Measurable F := hm.comp (measurable_pick _)
   have hFg : PolyBounded F := hg.comp _ (norm_pick_le_reduced _)
   have hfm : Measurable f := measurable_smoothStar hφ hFm
@@ -47,7 +45,7 @@ lemma frozenReducedSmooth_admitted (h : Standing P K) (hk : k < K)
       _ = _ := by rw [mul_pow]; ring
   · have hPop (j : ℕ) (hj : j ≤ K) :
         (P.pop j).law = limLaw P.mat P.tr 1 (clipFrozen P K) 1 j :=
-      (pop_eq_frozen h j hj).trans (limLaw_clipFrozen P K j hj).symm
+      (pop_eq_frozen _ j).trans (limLaw_clipFrozen P K j hj).symm
     have hi : Integrable F (P.pop (k+1)).law :=
       (probability_moments_pop h (k+1) hk).2.integrable hFm.aestronglyMeasurable hFg
     rw [hPop (k+1) hk] at hi
@@ -73,7 +71,7 @@ lemma frozenReducedMean_admitted (h : Standing P K) (hk : k < K) :
     have hh := congrFun (congrFun hStep (P.frozenEmbed k u,0)) (Fin.last k)
     simpa [stepRow,m,Program.frozenReducedMean] using hh.symm
   rw [heq]
-  have hM : Measurable m := measurable_meanStar (measurable_clipFrozen h) _
+  have hM : Measurable m := measurable_meanStar h.measurable_clip _
   have hG : PolyBounded m := polyBounded_meanStar (polyBounded_clipFrozen h) _
   refine ⟨hM.comp (measurable_frozen_embed P k), ?_⟩
   obtain ⟨D,hD,hW⟩ := frozen_embed_bound P k

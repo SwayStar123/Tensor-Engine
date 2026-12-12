@@ -1,18 +1,22 @@
 """The trained reader's first step in the limit when the loss derivative vanishes at the LLN logits (balanced targets:
 one token twice with opposite targets), so the step is driven by the logits' r^-1/2 fluctuation."""
-
 from tensor_engine.objectives import CROSS_ENTROPY
 import dataclasses
+import math
 from fractions import Fraction
+
+import numpy as np
 import pytest
 import torch
+from scipy import stats
+
 from tensor_engine import ADAM, MUON, SGD, Graph, derive_for, parameterize
 from tensor_engine.torch_model import AxisRatios, GraphModel, Shape, param_groups
 from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.tp.program import LimitModel
 from tensor_engine.validate import mean_loss
 from tests import bands
-
+from tests.slope_null import LEVEL
 
 BASE = {"vocab": 4, "d": 1, "classes": 2}
 TOKENS, TARGETS = torch.tensor([[0], [0]]), torch.tensor([[0], [1]])
@@ -108,7 +112,34 @@ def test_sgd_balanced_step_has_the_transcript_coefficient_on_the_init_fluctuatio
     assert abs(ratios.mean().item() - expected) < band, (ratios.mean().item(), expected, band)
 
 
-@pytest.mark.parametrize("optimizer, grown, width, seeds", [(ADAM, False, 16384, 40)])
+def _null_ratios(reps: int, seed: int = 0) -> tuple[np.ndarray, float]:
+    """(reps x SGD_SEEDS ratios, their mean) drawn from the limit's per-seed law: 1 - c2 (lr_E (m_a + m_b) / 2 +
+    lr_head m_E), m the mean squares of VIRTUAL particles (chi^2_V / V): the E step meets the mean of the head's two
+    rows (a regression of the limit's ratios on the particles' m_a, m_b, m_E fits these weights to rounding)."""
+    g = _graph()
+    terms, _ = _transcript_terms(g, derive_for(g, SGD), SGD_LR, 1.0)
+    c2 = _curvature(g)
+    rng = np.random.default_rng(seed)
+
+    def m():
+        return rng.chisquare(VIRTUAL, (reps, SGD_SEEDS)) / VIRTUAL
+    return 1 - c2 * (terms["E"] * (m() + m()) / 2 + terms["head"] * m()), 1 - c2 * sum(terms.values())
+
+
+def test_sgd_balanced_step_band_holds_its_level_on_the_limit_particle_law():
+    """The band above at its operating point (SGD_SEEDS seeds, V particles, its share of the test's three bands):
+    on 10^6 replicates of the ratios' law it rejects at the allotted rate, inside the exact binomial interval."""
+    reps, tests = 10 ** 6, 3
+    ratios, mean = _null_ratios(reps)
+    half = bands.t(SGD_SEEDS - 1, tests) * ratios.std(1, ddof=1) / math.sqrt(SGD_SEEDS)
+    rejected = int((np.abs(ratios.mean(1) - mean) >= half).sum())
+    interval = stats.binomtest(rejected, reps).proportion_ci(1 - 1e-4, "exact")
+    assert interval.low <= (1 - LEVEL) / tests <= interval.high, (rejected / reps, interval)
+
+
+@pytest.mark.parametrize("optimizer, grown, width, seeds", [
+    (ADAM, False, 16384, 40), pytest.param(ADAM, True, 4096, 30, marks=pytest.mark.slow),
+    pytest.param(MUON, True, 2048, 30, marks=pytest.mark.slow)])
 def test_a_scale_invariant_balanced_step_moves_the_logits_at_order_one_as_executed(optimizer, grown, width, seeds):
     """Damping-free Adam or Muon normalises the fluctuation-driven gradient: the step moves the logits by an r^0
     two-point law (the sign of the init fluctuation), as the executed network does at large width. Through a grown
@@ -182,6 +213,45 @@ def _cubic_permutation_p(left, right, *, permutations=999, seed=0):
 
 def _upper_tail_p(reference, observed):
     return (reference >= observed).double().mean()
+
+
+def test_cubic_hc3_covariance_matches_leave_one_out_influences():
+    x = torch.tensor([-2.1, -1.4, -0.9, -0.3, 0.2, 0.7, 1.3, 1.8], dtype=torch.float64)
+    y = torch.tanh(x) + 0.2 * x ** 5
+    beta, covariance = _cubic_fit(x, y)
+    changes = []
+    for i in range(len(x)):
+        keep = torch.arange(len(x)) != i
+        design = torch.stack([x[keep], x[keep] ** 3], 1)
+        omitted = torch.linalg.lstsq(design, y[keep, None]).solution[:, 0]
+        changes.append(omitted - beta)
+    changes = torch.stack(changes)
+    torch.testing.assert_close(covariance, changes.T @ changes, rtol=1e-12, atol=1e-14)
+
+
+def test_cubic_comparison_is_calibrated_on_its_conditional_nonlinear_null():
+    """Enumerate the actual random-label null on a nonlinear, heteroskedastic pool: level <= .05 exactly."""
+    from itertools import combinations
+    x = torch.tensor([-2.1, -1.4, -0.9, -0.3, 0.2, 0.7, 1.3, 1.8], dtype=torch.float64)
+    y = torch.tanh(x) + torch.tensor([0.3, -0.2, 0.1, -0.1, 0.2, -0.3, 0.1, -0.2]) * (0.1 + x.square())
+    pool = torch.stack([x, y], 1)
+    distances = []
+    for chosen in combinations(range(len(x)), len(x) // 2):
+        mask = torch.zeros(len(x), dtype=torch.bool)
+        mask[list(chosen)] = True
+        distances.append(_cubic_distance(pool[mask], pool[~mask]))
+    distances = torch.stack(distances)
+    p = torch.stack([_upper_tail_p(distances, observed) for observed in distances])
+    assert torch.isfinite(distances).all()
+    assert int((p <= 0.05).sum()) <= int(0.05 * len(p))
+    assert float(p.min()) <= 0.05
+    # A change in the cubic response must be detected with this same statistic and randomization rule.
+    gen = torch.Generator().manual_seed(7)
+    x = torch.randn(150, generator=gen, dtype=torch.float64)
+    left = torch.stack([x, torch.tanh(x) + 0.01 * x.square() * torch.randn(150, generator=gen)], 1)
+    right = left.clone()
+    right[:, 1] += x ** 3
+    assert _cubic_permutation_p(left, right) <= 0.001
 
 
 def test_adam_with_eps_at_the_gradient_order_carries_the_nonlinear_response_as_executed():

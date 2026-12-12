@@ -1,4 +1,3 @@
-import Mathlib.LinearAlgebra.Matrix.Rank
 import TensorEngine.Proofs.BorelFeedback.Stage
 
 open Finset Filter MeasureTheory

@@ -30,7 +30,6 @@ from tensor_engine.claims import (ADAM_RELU_NULL_H2, ADAM_RELU_OUTER_PAIR, ADAM_
 from .adam_programs import BETAS, D, EPS0, ETA, T, SingleInputMlp, adam_hist, o_instr
 from .tp_helpers import _limit_m
 
-
 PROGRAM = SingleInputMlp("relu")
 _prog, _run_exec, _steps = PROGRAM.prog, PROGRAM.run_exec, PROGRAM.steps
 

@@ -1,13 +1,13 @@
 """Preset validation for TP replicas."""
-
 import pytest
+
 from tensor_engine import ADAM, Sphere, derive_for, parameterize
 from tensor_engine.geometry import PRESETS
 from tensor_engine.tp.program import LimitModel
+
 from tensor_engine.model_zoo.models import mlp
 from .tp_models import lora_block
 from tensor_engine.errors import LimitRefusal
-
 
 MLP_BASE = {"in": 8, "hidden": 16, "out": 8}
 LORA_BASE = {"in": 8, "hidden": 16, "rank": 8, "out": 8}

@@ -33,7 +33,6 @@ from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine.model_zoo.models import mlp
 from .tp_helpers import _limit_m, _moment
 
-
 D = torch.float64
 ETA = 0.5
 

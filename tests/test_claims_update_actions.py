@@ -33,7 +33,6 @@ from tensor_engine.torch_optim import EngineOptimizer
 from tests import bands
 from tensor_engine.calculus import Elementwise, Identity
 
-
 D = torch.float64
 ROUNDOFF = np.finfo(np.float64).eps
 

@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.BorelFeedback.Pivots
+import TensorEngine.Proofs.BorelFeedback.Program
 
 noncomputable section
 

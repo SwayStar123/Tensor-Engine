@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.BorelFeedback.Seeds
-import TensorEngine.Proofs.BorelFeedback.PopulationRetained
 import TensorEngine.Proofs.BorelFeedback.FrozenPopulation
 import TensorEngine.Proofs.Programs.Measurable.ParamError
 

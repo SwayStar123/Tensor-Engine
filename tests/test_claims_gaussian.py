@@ -22,7 +22,6 @@ from tensor_engine.claims import (ADAPTIVE_GAUSSIAN, ADAPTIVE_MATRIX_GAUSSIAN,
                                   GAUSSIAN_CONDITIONING_RANK_ONE, GAUSSIAN_CONDITIONING_TWO_SIDED)
 from tests import bands
 
-
 D = torch.float64
 MONTE_CARLO_FALSE_FAILURE_RATE = 1e-6
 

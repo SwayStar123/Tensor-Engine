@@ -1,5 +1,7 @@
+import TensorEngine.Proofs.BorelFeedback.FrozenSmoothing
+import TensorEngine.Proofs.BorelFeedback.MeanComparison
 import TensorEngine.Proofs.BorelFeedback.PositiveMomentCutoff
-import TensorEngine.Proofs.BorelFeedback.HybridTailEstimate
+import TensorEngine.Proofs.BorelFeedback.ScaleComparison
 
 open Finset MeasureTheory ProbabilityTheory
 open scoped ENNReal
@@ -12,14 +14,6 @@ open TensorEngine.Programs
 open TensorEngine.Programs.Measurable
 
 variable {M L K k : ℕ} {P : Program M L} {q : StagePolicy L}
-
-private lemma bias_union {A B : ∀ n, Set (Fin n → Row k)} (hA : resRate A) (hB : resRate B) :
-    resRate (fun n => A n ∪ B n) :=
-  Rate.FastRate.mono (fun n _ => measure_union_le _ _) (hA.add hB)
-
-private lemma bias_subset {A B : ∀ n, Set (Fin n → Row k)} (h : ∀ n, 1 ≤ n → A n ⊆ B n)
-    (hB : resRate B) : resRate A :=
-  Rate.FastRate.mono (fun n hn => measure_mono (h n hn)) hB
 
 private lemma condK_positiveAffine (hp : 0 < P.pivot k)
     (g : Row (Fintype.card ↑(P.pos (k+1))) → ℝ) {n : ℕ} (E : Fin n → Row k) (i : Fin n) :
@@ -49,10 +43,7 @@ lemma positive_conditional_bias (h : q.Valid P K) (hk : k < K) (hp : 0 < P.pivot
         - ∫ u, g u ∂(P.reducedLaw (k+1))|} := by
   classical
   intro ε hε
-  have hP : Standing P K := by
-    cases q with
-    | restricted => exact h.1
-    | hybrid dead c => exact h.standing
+  have hP := h.standing
   let g₀ := P.frozenReducedSmooth K k g
   obtain ⟨hGm,hGg,hGmean⟩ := frozenReducedSmooth_admitted hP hk hm hg
   let f := P.positiveAffineTest k hp g
@@ -112,7 +103,7 @@ lemma positive_conditional_bias (h : q.Valid P K) (hk : k < K) (hp : 0 < P.pivot
   have hBf : resRate Bf := hs.2.1 f₀ hf₀m hf₀p 1 one_pos
   have hBm : resRate Bm := conditional_mean_error_rate h hk hs hseed τ hτ
   have hBg : resRate Bg := hs.2.1 g₀ hGm hGg (ε/2) (half_pos hε)
-  apply bias_subset _ (bias_union (bias_union (bias_union (bias_union hUr hVr) hBf) hBm) hBg)
+  apply resRate_subset _ (resRate_union (resRate_union (resRate_union (resRate_union hUr hVr) hBf) hBm) hBg)
   intro n hn E hE
   by_contra H
   have hQ : E ∈ Q n := hT n hE.1

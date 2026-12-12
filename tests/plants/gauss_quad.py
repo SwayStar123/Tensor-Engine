@@ -106,7 +106,7 @@ PLANTS = {
         lambda: hermite_coefficients("tanh", Fraction(1, 2 ** 20), 1), raises=DerivationError, core=True),
     "tensor_engine.gauss_quad:act_corr_bound": (
         Plant(lambda: act_corr_bound("tanh", 1.0, 1.5), lambda: act_corr_bound("tanh", 1.0, 0.5), raises=ValueError,
-              core=True),
+              slow=True, core=True),
         Plant(lambda: act_corr_bound("identity", 0, 0.5), lambda: act_corr_bound("tanh", 1.0, 0.5),
-              raises=DerivationError, core=True)),
+              raises=DerivationError, slow=True, core=True)),
 }

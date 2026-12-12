@@ -1,6 +1,5 @@
 import Mathlib.Analysis.SpecialFunctions.Log.Base
-import Mathlib.Probability.Distributions.Gaussian.Basic
-import Mathlib.Topology.Baire.CompleteMetrizable
+import Mathlib.MeasureTheory.Measure.Lebesgue.Basic
 import TensorEngine.Proofs.BorelFeedback.Envelope
 
 open Filter MeasureTheory ProbabilityTheory

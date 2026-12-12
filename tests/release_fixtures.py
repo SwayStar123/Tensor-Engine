@@ -4,16 +4,13 @@ import functools
 import json
 import math
 import random
+
 from experiments import verdicts
 from experiments.release import sweep
 
 
 LANDSCAPES = ("W", "L", "D")
-
-
 QUIET = 0.1    # the noise scale of the other stages: P's spread sets the seed count and X's paired gaps meet Δ
-
-
 CURVATURE = 0.4    # the planted κ of every landscape, in nats per octave²
 
 

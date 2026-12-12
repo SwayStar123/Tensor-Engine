@@ -1,6 +1,7 @@
 """The login-node preflight, the node-topology probe and the install files it guards."""
 
 from __future__ import annotations
+
 import json
 import os
 import platform
@@ -8,10 +9,11 @@ import shutil
 import sys
 from pathlib import Path
 from types import SimpleNamespace
+
 import pytest
 import torch
-from experiments.release import check_env, preprocess, sweep
 
+from experiments.release import check_env, preprocess, sweep
 
 SLURM = Path(__file__).parents[1] / "experiments" / "release" / "slurm"
 GIB = 2**30

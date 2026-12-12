@@ -1,7 +1,8 @@
 import TensorEngine.Proofs.BorelFeedback.DeadZeroError
-import TensorEngine.Proofs.BorelFeedback.FreshColumnMoments
 import TensorEngine.Proofs.BorelFeedback.FeedbackBudget
+import TensorEngine.Proofs.BorelFeedback.FreshColumnMoments
 import TensorEngine.Proofs.BorelFeedback.ScaleComparison
+import TensorEngine.Proofs.BorelFeedback.ZeroStep
 
 open Finset MeasureTheory
 open scoped ENNReal Matrix Matrix.Norms.Elementwise

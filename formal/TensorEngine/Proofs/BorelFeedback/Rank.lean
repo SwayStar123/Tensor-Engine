@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.BorelFeedback.GramRank
-import TensorEngine.Proofs.BorelFeedback.ExactReduction
 import TensorEngine.Proofs.BorelFeedback.Step
 
 open Finset Filter MeasureTheory
@@ -13,8 +12,7 @@ open TensorEngine.Programs
 
 variable {M L K d : ℕ} {P : Program M L} {c : Coefficients L}
 
-/-- Thm 2.4: the reconstruction uses prefix-projected scalars, lifts are extended Borel, and (2) only transfers
-    assumed relations; arbitrary Borel Gram tests in the constant branch use a truncated population kernel. -/
+/-- Prefix rank stability, transfer of uniform relations and recovery of lifted Gram kernels. -/
 theorem borel_feedback_rank_stability (h : HybridHyp P K ∅ c) :
     PrefixRankStable P K ∧
     (∀ (d : ℕ) (y : Row K × Row L → ℝ) (Y : Row K × Row L → Row d) (b : Row L → Row d),

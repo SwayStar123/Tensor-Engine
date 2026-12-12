@@ -32,7 +32,6 @@ from tests.fake_leantar import archive, fake_executable, install_leantar
 from tests.lean_runner import requires_lean
 from tools import lean_artifact, lean_cache, lean_identity
 
-
 DAY = 86400
 REAL_LAKE = lean_cache.lake
 PLANTED = "7700000000000000"        # a valid-looking hash that this build never made

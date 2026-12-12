@@ -1,6 +1,6 @@
 import TensorEngine.Proofs.BorelFeedback.Population
-import TensorEngine.Proofs.Programs.Measurable.IdentifyRow
 import TensorEngine.Proofs.Programs.Measurable.IdentifyChol
+import TensorEngine.Proofs.Programs.Measurable.IdentifyRow
 
 open Finset MeasureTheory
 
@@ -24,7 +24,7 @@ lemma inp_clipFrozen_eq (hk : k < K) (a : ℕ) :
 lemma memLp_population_inp (h : Standing P K) (k : ℕ) (hk : k < K) (a : ℕ) :
     MemLp (inp 1 P.freeze k a) 2 (P.pop k).law := by
   rw [← inp_clipFrozen_eq hk a]
-  have hm := Programs.Measurable.measurable_inp (σ := 1) (measurable_clipFrozen h) k a
+  have hm := Programs.Measurable.measurable_inp (σ := 1) h.measurable_clip k a
   have hp := Programs.Measurable.polyBounded_inp (k := k) (σ := 1) (polyBounded_clipFrozen h) a
   exact (memLp_two_iff_integrable_sq hm.aestronglyMeasurable).2
     ((probability_moments_pop h k hk.le).2.integrable (hm.pow_const 2).aestronglyMeasurable
@@ -47,9 +47,9 @@ lemma population_gram_stage (h : Standing P K) {j k a b : ℕ} (hj : j ≤ k) (h
     simp only [popGram, inp_clipFrozen_eq_for_input (ha.trans_lt hjK),
       inp_clipFrozen_eq_for_input (hb.trans_lt hjK)]
   rw [he j, he k,
-    pop_eq_frozen h j (hj.trans hk), ← limLaw_clipFrozen P K j (hj.trans hk),
-    pop_eq_frozen h k hk, ← limLaw_clipFrozen P K k hk]
-  exact Programs.Measurable.popGram_stage (measurable_clipFrozen h) hj ha hb
+    pop_eq_frozen _ j, ← limLaw_clipFrozen P K j (hj.trans hk),
+    pop_eq_frozen _ k, ← limLaw_clipFrozen P K k hk]
+  exact Programs.Measurable.popGram_stage h.measurable_clip hj ha hb
 
 /-- The retained input indices are exactly those with positive innovation in the selected class. -/
 lemma mem_retained_population (h : Standing P K) {k j : ℕ} (hk : k < K) {w : Fin (2*M)} :

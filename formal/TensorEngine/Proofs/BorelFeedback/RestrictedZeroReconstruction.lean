@@ -1,6 +1,5 @@
 import TensorEngine.Proofs.BorelFeedback.ZeroStep
 import TensorEngine.Proofs.BorelFeedback.ZeroAppendMap
-import TensorEngine.Proofs.BorelFeedback.RegressionCutoff
 
 open Finset MeasureTheory
 open scoped ENNReal Matrix

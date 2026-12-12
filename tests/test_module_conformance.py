@@ -37,7 +37,6 @@ from tensor_engine.model_zoo.torch_models import GPT
 from tensor_engine.primitives.keymask import keymask, objective
 
 
-
 # Finite-size allowance (`validate.off`) of these tiny modules: widths 16-128, a few channels or two blocks, where
 # subleading 1/sqrt(n) terms bend the fitted slope.
 MODULE_SIZES = 0.4
@@ -130,6 +129,7 @@ def test_graph_measurement_steps_at_the_given_betas(monkeypatch):
     assert seen and set(seen) == {(0.5, 0.75)}
 
 
+@pytest.mark.slow
 def test_user_module_conformance_small_frontend_model(mlp_case):
     traced, derivation, rules = mlp_case
     checks = module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, rules, ADAM, seeds=MODULE_SEEDS)
@@ -138,6 +138,7 @@ def test_user_module_conformance_small_frontend_model(mlp_case):
     assert off(checks["width"], MODULE_SIZES) == []
 
 
+@pytest.mark.slow
 def test_user_module_conformance_measures_the_attention_intermediates_of_a_fused_sdpa(gpt_case):
     build, traced, derivation, rules = gpt_case
     result = module_conformance(build, GPT_EXAMPLE, traced, derivation, rules, ADAM, ratios=(4, 8, 16), seeds=1)
@@ -1277,6 +1278,7 @@ def test_masked_scores_do_not_move_and_do_not_make_the_change_nan():
     assert _rms([_change(after, before)]) == pytest.approx(((0.25 + 0.25 + 1.0) / 3) ** 0.5)
 
 
+@pytest.mark.slow
 def test_user_module_conformance_never_hides_missing_checks_behind_wrong_rules(gpt_case):
     build, traced, derivation, wrong = gpt_case
     wrong = {name: replace(rule, multiplier=rule.multiplier + Mono.of(depth=-0.5))
@@ -1343,6 +1345,7 @@ def test_set_multipliers_ignores_axes_used_only_by_free_module_factors():
     _MULTIPLIERS.clear()
 
 
+@pytest.mark.slow
 def test_user_module_conformance_detects_wrong_initialization(mlp_case):
     traced, derivation, rules = mlp_case
     wrong = dict(rules)
@@ -1351,6 +1354,7 @@ def test_user_module_conformance_detects_wrong_initialization(mlp_case):
     assert fired(checks["width"], MODULE_SIZES)
 
 
+@pytest.mark.slow
 def test_user_module_conformance_detects_wrong_width_update_exponent(mlp_case):
     traced, derivation, wrong = mlp_case
     wrong = {name: replace(rule, lr=rule.lr + Mono.of(width=1))
@@ -1360,6 +1364,7 @@ def test_user_module_conformance_detects_wrong_width_update_exponent(mlp_case):
     assert any(f.startswith("delta ") for f in fired(checks["width"], MODULE_SIZES))
 
 
+@pytest.mark.slow
 def test_user_module_conformance_multiple_steps_and_explicit_cpu(mlp_case):
     traced, derivation, rules = mlp_case
     checks = module_conformance(BiaslessMLP, EXAMPLE, traced, derivation, rules, ADAM,
@@ -1482,6 +1487,7 @@ def test_user_module_conformance_rejects_unequal_stack_blocks():
               axes={"width": (8, 16), "depth": (1, 2)})
 
 
+@pytest.mark.slow
 def test_user_module_conformance_measures_depth_stream_and_detects_wrong_multiplier():
     example = lambda model: (torch.randn(2, 4, model.blocks[0].proj.in_features),)  # noqa: E731
     traced = trace(ReluStack, example, None, {"x": "BTF"}, axes={"width": (8, 16), "depth": (1, 2)},
@@ -1502,6 +1508,7 @@ def test_user_module_conformance_measures_depth_stream_and_detects_wrong_multipl
     assert any(f.startswith("forward blocks.stream") for f in fired(run(sqrt_init, ADAM)["depth"], DEPTH_SIZES))
 
 
+@pytest.mark.slow
 def test_a_marker_in_a_depth_stack_derives_and_executes_its_depth_exponent():
     """A `multiplier` marker repeated in every block may depend on depth: with inits held along depth it carries the
     depth scaling the unmarked stack puts on the branch weight (abc symmetry), and the module executes it."""
@@ -1593,6 +1600,7 @@ def _prenorm_case():
     return traced, derivation, parameterize(derivation, ADAM)
 
 
+@pytest.mark.slow
 def test_module_conformance_measures_a_pre_norm_stack_along_depth_from_two_blocks():
     traced, derivation, rules = _prenorm_case()
     checks = module_conformance(PreNormStack, PRENORM_EXAMPLE, traced, derivation, rules, ADAM,
@@ -1620,6 +1628,7 @@ class RootPreNormStack(nn.Module):
         return self.norm(x)
 
 
+@pytest.mark.slow
 def test_module_conformance_measures_a_stack_at_the_model_root_along_depth():
     example = lambda model: (torch.randn(2, 4, model.inp.in_features),)  # noqa: E731
     traced = trace(RootPreNormStack, example, None, {"x": "BTF"}, axes={"width": (8, 16), "depth": (1, 2)},

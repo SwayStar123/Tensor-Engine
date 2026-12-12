@@ -1,6 +1,5 @@
-import TensorEngine.Proofs.BorelFeedback.RankModel
-import TensorEngine.Proofs.BorelFeedback.PrefixProjection
 import TensorEngine.Proofs.BorelFeedback.PopulationRetained
+import TensorEngine.Proofs.BorelFeedback.RankModel
 
 open Finset MeasureTheory
 

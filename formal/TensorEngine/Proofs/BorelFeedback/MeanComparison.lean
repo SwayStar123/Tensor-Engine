@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.BorelFeedback.FeedbackRegression
 import TensorEngine.Proofs.BorelFeedback.InputApproximation
 
 open Finset MeasureTheory
@@ -168,10 +167,7 @@ lemma conditional_mean_error_rate {q : StagePolicy L} (h : q.Valid P K) (hk : k 
           (P.frozenEmbed k (pick (P.pos k) (P.resampled E i)))|^2)} := by
   classical
   intro ε hε
-  have hP : Standing P K := by
-    cases q with
-    | restricted => exact h.1
-    | hybrid dead c => exact h.standing
+  have hP := h.standing
   let ν := (P.pop k).law
   let a₀ := coefF P.mat P.tr 1 P.freeze ν (popGram 1 P.freeze ν) (crossGram 1 P.freeze ν)
   let f (u : Row (Fintype.card ↑(P.pos k))) := ‖regVec P.mat P.tr 1 P.freeze ν (P.frozenEmbed k u)‖^2

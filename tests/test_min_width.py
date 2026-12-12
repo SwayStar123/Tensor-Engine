@@ -907,7 +907,7 @@ def test_arguments_are_checked():
         model_of(mlp(depth=1)).predicted_rms(1, inputs={"x": 1.0})
 
 
-# ----- executed networks: the shipped GraphModel with the engine's init, float64 ---------------------------------
+# ----- executed networks (slow): the shipped GraphModel with the engine's init, float64 ------------------------------
 
 
 @cache
@@ -941,6 +941,7 @@ def certificate(name, act, factor, delta):
     return min_width.min_widths(model_of(mlp(depth=2, act=act), width=16), factor, delta)[name]["init"]
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("act", ["relu", "tanh", "sigmoid"])
 @pytest.mark.parametrize("name, factor, delta", [("W_in", 2.0, 0.25), ("W_h1", 2.0, 0.25), ("W_in", 1.5, 0.1)])
 def test_reported_width_holds_on_executed_networks(act, name, factor, delta):
@@ -954,6 +955,7 @@ def test_reported_width_holds_on_executed_networks(act, name, factor, delta):
         assert not_rejected(fails, seeds, delta), (act, name, width, fails, seeds)
 
 
+@pytest.mark.slow
 def test_failure_statistic_is_calibrated_and_can_fire(monkeypatch):
     """Depth 0: X / q ~ chi2_n / n exactly (one position), so the measured failure rate must match the exact chi2
     probability (two-sided binomial, n = 4 and 16), the detector of the test above must reject a width whose exact
@@ -983,6 +985,7 @@ def test_failure_statistic_is_calibrated_and_can_fire(monkeypatch):
                             delta)
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("act", ["relu", "tanh", "sigmoid"])
 def test_engine_path_mean_square_bound_smoke(act):
     """Smoke check, not validation: at widths 64-1024, where the reported width is out of CPU reach, the sample mean of
@@ -1005,6 +1008,7 @@ def test_engine_path_mean_square_bound_smoke(act):
                 assert mse <= bound / n, (act, name, n, certificate.claim.name, mse, bound / n)
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("name", ["W_h1", "W_h2"])
 def test_homogeneous_width_holds_on_executed_chains(name):
     """relu, depth 3 (width ~50-90, well below the generic constant's): the failure rate at the reported width and at

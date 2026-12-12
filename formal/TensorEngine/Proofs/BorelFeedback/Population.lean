@@ -42,7 +42,7 @@ lemma stepRow_congr_prefix {k : ℕ} (ν : Measure (Row k)) (mat : ℕ → Fin M
   simp only [stepRow, meanStar, hB, hc, hd, hq, hi]
 
 /-- The population successor uses the same frozen inputs as the frozen regression law. -/
-lemma pop_eq_frozen_succ (h : Standing P K) (k : ℕ) (hk : k < K)
+lemma pop_eq_frozen_succ (P : Program M L) (k : ℕ)
     (hprev : (P.pop k).law = limLaw P.mat P.tr 1 P.freeze 1 k) :
     (P.pop (k+1)).law = limLaw P.mat P.tr 1 P.freeze 1 (k+1) := by
   change (((P.pop k).law.prod (gaussianReal 0 1)).map
@@ -50,21 +50,24 @@ lemma pop_eq_frozen_succ (h : Standing P K) (k : ℕ) (hk : k < K)
   rw [stepRow_congr_prefix (P.pop k).law P.mat P.tr (fun a ha =>
     population_frozen_before P (Nat.lt_succ_of_le ha)), hprev] <;> rfl
 
-lemma pop_eq_frozen (h : Standing P K) (k : ℕ) (hk : k ≤ K) :
+lemma pop_eq_frozen (P : Program M L) (k : ℕ) :
     (P.pop k).law = limLaw P.mat P.tr 1 P.freeze 1 k := by
   induction k with
   | zero => rfl
   | succ k ih =>
-    exact pop_eq_frozen_succ h k hk (ih (Nat.le_of_lt hk))
+    exact pop_eq_frozen_succ P k ih
 
 def clipFrozen (P : Program M L) (K : ℕ) (a : ℕ) : Row a → ℝ :=
   if a < K then P.freeze a else fun _ => 0
 
-lemma measurable_clipFrozen (h : Standing P K) (a : ℕ) : Measurable (clipFrozen P K a) := by
+lemma measurable_clipFrozen (h : ∀ k < K, Measurable (P.freeze k)) (a : ℕ) : Measurable (clipFrozen P K a) := by
   unfold clipFrozen
   split_ifs with ha
-  · exact (h.input a ha).comp (measurable_id.prodMk measurable_const)
+  · exact h a ha
   · exact measurable_const
+
+lemma Standing.measurable_clip (h : Standing P K) : ∀ a, Measurable (clipFrozen P K a) :=
+  measurable_clipFrozen fun a ha => (h.input a ha).comp (measurable_id.prodMk measurable_const)
 
 lemma polyBounded_clipFrozen (h : Standing P K) (a : ℕ) : PolyBounded (clipFrozen P K a) := by
   unfold clipFrozen
@@ -84,11 +87,11 @@ lemma limLaw_clipFrozen (P : Program M L) (K k : ℕ) (hk : k ≤ K) :
 /-- Marginalizing the newest population output recovers the previous population law. -/
 lemma population_law_init (h : Standing P K) (hk : k < K) :
     ((P.pop (k+1)).law).map (Fin.init (α := fun _ : Fin (k+1) => ℝ)) = (P.pop k).law := by
-  rw [pop_eq_frozen h (k+1) hk, ← limLaw_clipFrozen P K (k+1) hk,
-    pop_eq_frozen h k hk.le, ← limLaw_clipFrozen P K k hk.le]
+  rw [pop_eq_frozen _ (k+1), ← limLaw_clipFrozen P K (k+1) hk,
+    pop_eq_frozen _ k, ← limLaw_clipFrozen P K k hk.le]
   set μ := limLaw P.mat P.tr 1 (clipFrozen P K) 1 k
   let F := stepRow P.mat P.tr 1 (clipFrozen P K) 1 μ
-  have hF : Measurable F := Programs.Measurable.measurable_stepRow (measurable_clipFrozen h) μ
+  have hF : Measurable F := Programs.Measurable.measurable_stepRow h.measurable_clip μ
   have hI : Measurable (Fin.init (α := fun _ : Fin (k+1) => ℝ)) :=
     measurable_pi_iff.2 fun _ => measurable_pi_apply _
   change ((μ.prod (gaussianReal 0 1)).map F).map Fin.init = μ
@@ -98,9 +101,9 @@ lemma population_law_init (h : Standing P K) (hk : k < K) :
 
 lemma probability_moments_pop (h : Standing P K) (k : ℕ) (hk : k ≤ K) :
     IsProbabilityMeasure (P.pop k).law ∧ PolyMoments (P.pop k).law := by
-  rw [pop_eq_frozen h k hk, ← limLaw_clipFrozen P K k hk]
-  exact ⟨Programs.Measurable.isProbabilityMeasure_limLaw (measurable_clipFrozen h) k,
-    Programs.Measurable.polyMoments_limLaw (measurable_clipFrozen h) (polyBounded_clipFrozen h) k⟩
+  rw [pop_eq_frozen _ k, ← limLaw_clipFrozen P K k hk]
+  exact ⟨Programs.Measurable.isProbabilityMeasure_limLaw h.measurable_clip k,
+    Programs.Measurable.polyMoments_limLaw h.measurable_clip (polyBounded_clipFrozen h) k⟩
 
 lemma measurable_pick {k : ℕ} (S : Finset (Fin k)) : Measurable (pick S) :=
   measurable_pi_iff.2 fun i => measurable_pi_apply _

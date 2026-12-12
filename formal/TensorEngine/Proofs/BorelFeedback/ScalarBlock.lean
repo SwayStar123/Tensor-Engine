@@ -1,4 +1,5 @@
-import TensorEngine.Proofs.BorelFeedback.Seeds
+import TensorEngine.Proofs.BorelFeedback.Population
+import TensorEngine.Proofs.BorelFeedback.Stage
 import TensorEngine.Proofs.Programs.Measurable.Design
 
 open Finset MeasureTheory

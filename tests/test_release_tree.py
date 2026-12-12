@@ -1,8 +1,8 @@
 """The public release tree (`tools/release_tree.py`): the allowlist, the generic detectors, the citation rewrite and
 the refusal. Holds in this repository and in the exported one (where the private list is absent, nothing is excluded
 and nothing is left to cite)."""
-
 import ast
+import os
 import re
 import subprocess
 from pathlib import Path
@@ -11,7 +11,6 @@ import pytest
 
 from tests import known_misses
 from tools import release_tree
-
 
 ROOT = Path(__file__).resolve().parents[1]
 RULES = release_tree.private()
@@ -81,6 +80,34 @@ def test_repository_paths_reads_literals_and_joins():
     source = 'A = ROOT / "notes" / "plan.md"\nB = Path("notes/a/b.md").read_text()\nC = tmp / name / "x"\n'
     assert {"notes/plan.md", "notes/a/b.md"} <= _repository_paths(source)
     assert "name/x" not in _repository_paths(source)
+
+
+def test_repository_paths_follow_names_bound_to_joins():
+    planted = ('notes = Path(__file__).parents[1] / "notes"\nsub = notes / "old"\n'
+               'text = (sub / "log.md").read_text()\n')
+    clean = 'notes = tmp_path\nsub = notes / "old"\ntext = (sub / "log.md").read_text()\n'
+    assert "notes/old/log.md" in _repository_paths(planted)
+    assert "notes/old/log.md" not in _repository_paths(clean)
+
+
+def _dirs(paths) -> set[str]:
+    return {"/".join(path.split("/")[:depth]) for path in paths for depth in range(1, path.count("/") + 1)}
+
+
+def test_shipped_tests_open_only_shipped_files(head, export):
+    """A path a shipped test names (a literal or a `/`-join of literals) that is a file of HEAD, or a dir of HEAD below
+    the root (a bare name such as `"results"` is as often a scratch dir), ships."""
+    unshipped = set(head) - set(export) | {path for path in _dirs(head) - _dirs(export) if "/" in path}
+    missing = sorted(f"{test}: {path}" for test, data in export.items() if test.startswith("tests/") and
+                     test.endswith(".py") for path in _repository_paths(data.decode("utf-8"))
+                     if path.rstrip("/") in unshipped)
+    assert not missing, "\n".join(missing)
+
+
+def test_the_export_has_no_secret_or_local_path(export):
+    found = release_tree.problems(release_tree.readable({path: (0, data) for path, data in export.items()}),
+                                  release_tree.GENERIC)
+    assert not found, "\n".join(found)
 
 
 @pytest.mark.parametrize("kind, text", [
@@ -202,6 +229,49 @@ class Rules:
     @staticmethod
     def citations(head):
         return CITATIONS
+
+
+@pytest.mark.parametrize("readme, code", [
+    (b"readme, after `lib/a.md`\n", 0), (b"the hidden word\n", 1), (b"see internal/x.md\n", 1),
+    (b"see lib/b.md\n", 1), (b"see `b.md`\n", 1),  # a reference with no citation, by path or by its unique name
+])
+def test_main_writes_the_cited_tree_only_without_blockers(readme, code, tmp_path, monkeypatch):
+    files = {"README.md": (0o644, readme), ".gitignore": (0o644, b"build/"), "tools/run.sh": (0o755, b"#!/bin/sh\n"),
+             "internal/x.md": (0o644, b"private\n"), "lib/a.md": (0o644, b"# a\n"), "lib/b.md": (0o644, b"# b\n"),
+             **_manifest(".gitignore", "README.md", "tools/run.sh")}
+    monkeypatch.setattr(release_tree, "private", lambda: Rules)
+    monkeypatch.setattr(release_tree, "head_files", lambda: files)
+    monkeypatch.setattr(known_misses, "MISSES", ())     # the tree's own blockers only
+    assert release_tree.main(tmp_path) == code
+    written = {path.relative_to(tmp_path).as_posix() for path in tmp_path.rglob("*") if path.is_file()}
+    assert written == ({"README.md", ".gitignore", "tools/run.sh", release_tree.MANIFEST} if code == 0 else set())
+    if code == 0:
+        assert (tmp_path / "README.md").read_bytes() == b"readme, after A Paper (arXiv:2001.00001)\n"
+        assert (tmp_path / ".gitignore").read_bytes() == b"build/\nlib/\n"
+    if code == 0 and os.name == "posix":  # Windows keeps no executable bit
+        assert (tmp_path / "tools/run.sh").stat().st_mode & 0o777 == 0o755
+
+
+def test_an_unlisted_file_is_refused_by_default_wherever_it_lies(tmp_path, monkeypatch, capsys):
+    planted = ("experiments/demos/TE-alpha.json", "tensor_engine/handoff_notes.py", "tools/HANDOFF.py")
+    reviewed = ("README.md", ".gitignore", "tools/run.py", "experiments/demos/designs.json", "tensor_engine/graph.py")
+    files = {path: (0o644, b"x = 1\n") for path in planted + reviewed} | _manifest(*reviewed)
+    monkeypatch.setattr(release_tree, "private", lambda: Rules)
+    monkeypatch.setattr(release_tree, "head_files", lambda: files)
+    monkeypatch.setattr(known_misses, "MISSES", ())
+    assert set(release_tree.export(files, Rules)) == {*reviewed, release_tree.MANIFEST}
+    assert release_tree.main(tmp_path) == 0
+    written = {path.relative_to(tmp_path).as_posix() for path in tmp_path.rglob("*") if path.is_file()}
+    assert written == {*reviewed, release_tree.MANIFEST}
+    assert capsys.readouterr().out.splitlines()[:4] == [
+        *(f"{path}: refused (neither listed nor excluded)" for path in planted),
+        f"3 files refused by default; list ({release_tree.MANIFEST}) or exclude each"]
+
+
+def test_the_exported_gitignore_drops_the_local_blocks():
+    assert release_tree.ignores(b"# local\nnotes/\n\nbuild/\n", ("# local\nnotes/\n\n",)) == b"build/\n"
+    with pytest.raises(ValueError, match="does not hold"):
+        release_tree.ignores(b"build/\n", ("# local\nnotes/\n\n",))
 
 
 def test_main_refuses_while_a_release_model_has_a_known_miss(tmp_path, monkeypatch):

@@ -1,9 +1,5 @@
-import TensorEngine.Proofs.BorelFeedback.FrozenPopulation
-import TensorEngine.Proofs.BorelFeedback.ExactCoefficientContinuity
 import TensorEngine.Proofs.BorelFeedback.Cutoff
-import TensorEngine.Proofs.BorelFeedback.EnvelopeAlgebra
-import TensorEngine.Proofs.BorelFeedback.PopulationScalars
-import TensorEngine.Proofs.BorelFeedback.Stage
+import TensorEngine.Proofs.BorelFeedback.ExactCoefficientContinuity
 
 open Finset Filter MeasureTheory
 open scoped Topology ENNReal Matrix
@@ -28,30 +24,6 @@ lemma h1_parameterFree {k : ℕ} {F : Row k → ℝ} (hF : Measurable F) (hg : P
   intro r hr hrs u hu t ht
   simp
 
-private lemma measurable_picked {k : ℕ} (S : Finset (Fin k)) (j : ℕ) :
-    Measurable (fun v => picked S v j) := by
-  unfold picked
-  split_ifs
-  · exact measurable_pi_apply _
-  · exact measurable_const
-  · exact measurable_const
-
-lemma measurable_frozen_embed (P : Program M L) (k : ℕ) : Measurable (P.frozenEmbed k) := by
-  refine measurable_pi_iff.2 fun i => ?_
-  unfold Program.frozenEmbed Program.embed
-  split_ifs
-  · exact measurable_picked _ _
-  · exact measurable_const
-  · exact Finset.measurable_sum _ fun a _ => (measurable_picked _ a).const_mul _
-
-private lemma norm_picked_le {k : ℕ} (S : Finset (Fin k)) (u : Row (Fintype.card ↑S)) (j : ℕ) :
-    ‖picked S u j‖ ≤ ‖u‖ := by
-  unfold picked
-  split_ifs
-  · exact norm_le_pi_norm u _
-  · simpa using norm_nonneg u
-  · simpa using norm_nonneg u
-
 lemma frozen_embed_bound (P : Program M L) (k : ℕ) :
     ∃ C : ℝ, 1 ≤ C ∧ ∀ u, ‖P.frozenEmbed k u‖ ≤ C * ‖u‖ := by
   let C := 1 + ∑ i : Fin k, ∑ a ∈ P.same i.val, |P.coef i.val a|
@@ -61,8 +33,8 @@ lemma frozen_embed_bound (P : Program M L) (k : ℕ) :
     (norm_nonneg u))).2 fun i => ?_⟩
   unfold Program.frozenEmbed Program.embed
   split_ifs
-  · exact (norm_picked_le _ _ _).trans (le_mul_of_one_le_left (norm_nonneg u) hC)
-  · exact (norm_picked_le (P.deadAt ∅ k) 0 i.val).trans (by
+  · exact (norm_picked_le_reduced _ _ _).trans (le_mul_of_one_le_left (norm_nonneg u) hC)
+  · exact (norm_picked_le_reduced (P.deadAt ∅ k) 0 i.val).trans (by
       simpa using mul_nonneg (zero_le_one.trans hC) (norm_nonneg u))
   · rw [Real.norm_eq_abs]
     calc
@@ -72,7 +44,7 @@ lemma frozen_embed_bound (P : Program M L) (k : ℕ) :
         intro a _
         rw [abs_mul]
         exact mul_le_mul_of_nonneg_left
-          (by simpa only [Real.norm_eq_abs] using norm_picked_le (P.pos k) u a) (abs_nonneg _)
+          (by simpa only [Real.norm_eq_abs] using norm_picked_le_reduced (P.pos k) u a) (abs_nonneg _)
       _ = (∑ a ∈ P.same i.val, |P.coef i.val a|) * ‖u‖ := by rw [Finset.sum_mul]
       _ ≤ C * ‖u‖ := by
         apply mul_le_mul_of_nonneg_right _ (norm_nonneg u)
@@ -197,24 +169,6 @@ lemma exact_zero_map_measurable (h : HybridHyp P K ∅ c) (k : ℕ) (hk : k ≤ 
   · exact h.borel m.val (m.isLt.trans_le hk) a.val
   · exact measurable_const
 
-private lemma sum_picked {k : ℕ} (S : Finset (Fin k)) (u : Row (Fintype.card ↑S))
-    (f : Fin k → ℝ) :
-    (∑ a : Fin k, f a * picked S u a.val) =
-      ∑ j : Fin (Fintype.card ↑S), f ((Fintype.equivFin ↑S).symm j).val * u j := by
-  classical
-  calc
-    (∑ a : Fin k, f a * picked S u a.val) = ∑ a ∈ S, f a * picked S u a.val := by
-      symm
-      apply Finset.sum_subset (Finset.subset_univ S)
-      intro a _ ha
-      simp [picked, a.isLt, ha]
-    _ = ∑ a : ↑S, f a.val * u (Fintype.equivFin ↑S a) := by
-      rw [← Finset.sum_attach]
-      apply Finset.sum_congr rfl
-      intro a _
-      simp [picked, a.val.isLt, a.property]
-    _ = _ := Fintype.sum_equiv (Fintype.equivFin ↑S) _ _ (fun a => by simp)
-
 lemma exact_zero_map_merge (k : ℕ) :
     ∀ t u, P.embed ∅ c k t u 0 = P.merge k u (exactZeroMap P c k t u) := by
   classical
@@ -241,7 +195,7 @@ lemma exact_zero_map_merge (k : ℕ) :
     change (∑ a ∈ P.same i.val, c i.val t a * picked (P.pos k) u a) =
       ∑ j, exactZeroEntries P c k t ρ j * u j
     simp_rw [hentry]
-    rw [← sum_picked]
+    rw [← sum_picked_coords]
     change (∑ a ∈ P.same i.val, c i.val t a * picked (P.pos k) u a) =
       ∑ a : Fin k, (if a.val ∈ P.same i.val then c i.val t a.val else 0) * picked (P.pos k) u a.val
     rw [Fin.sum_univ_eq_sum_range (fun a =>
@@ -307,7 +261,7 @@ lemma borel_exact_zero_map (h : HybridHyp P K ∅ c) (k : ℕ) (hk : k ≤ K)
   ⟨exactZeroMap P c k, exact_zero_map_measurable h k hk, exact_zero_map_merge k,
     exact_zero_map_center h k hk hc⟩
 
-/-- Apply the corrected cutoff to the Borel, continuous-at-center exact zero-coordinate map. -/
+/-- Apply the moving cutoff to the Borel, continuous-at-center exact zero-coordinate map. -/
 lemma exact_osc_comp (h : HybridHyp P K ∅ c) {k : ℕ} (hk : k ≤ K) {F : Row k × Row L → ℝ}
     (hF : P.osc F) : H1 (P.reducedLaw k) (P.pop k).θ (P.comp c F) := by
   obtain ⟨A, hmA, heA, hcA, hvA⟩ := borel_exact_zero_map h k hk

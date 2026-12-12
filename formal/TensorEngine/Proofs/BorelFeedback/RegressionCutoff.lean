@@ -2,7 +2,6 @@ import TensorEngine.Proofs.BorelFeedback.FeedbackRegression
 import TensorEngine.Proofs.BorelFeedback.SeedCutoffs
 import TensorEngine.Proofs.BorelFeedback.ScalarPrefixCausality
 import TensorEngine.Proofs.Programs.Measurable.Design
-import Mathlib.Data.Finset.Sum
 
 open Finset MeasureTheory
 

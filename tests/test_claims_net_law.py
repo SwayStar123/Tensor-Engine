@@ -23,7 +23,6 @@ from tensor_engine.newton_schulz import orthogonalise
 from tensor_engine import ADAM
 from tests.tp_helpers import MUON_HIDDEN_SGD_EDGES
 
-
 D = torch.float64
 X0 = torch.tensor([1.0, 0.0], dtype=D)
 T = 3

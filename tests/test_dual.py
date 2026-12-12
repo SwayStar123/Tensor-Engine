@@ -313,6 +313,7 @@ def _clean_shape(graph, kwargs: dict, axis: str, ratios) -> dict:
     raise AssertionError(f"no batch and sequence below the run's reads no exempt row along {axis}")
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("kind", ["depth_read", "shortconv", "pool", "sink_softmax", "grouped"])
 def test_dual_conformance_on_the_vector_and_stacked_parameter_cases(kind, monkeypatch):
     """The rows, sign, columns and stacked kinds measured across widths on the shipped path (`Primitive.conformance_case`):
@@ -357,6 +358,7 @@ def test_dual_conformance_on_the_vector_and_stacked_parameter_cases(kind, monkey
     assert stale(runs, own, case.allowance) == []
 
 
+@pytest.mark.slow
 def test_grouped_heads_crossover_settles_to_the_engines_exponent():
     """The grouped crossover settles: from 64 to 256 heads W_o's output change has the engine's exponent
     (0) within SETTLED_SIZES."""

@@ -17,7 +17,6 @@ from tensor_engine.torch_optim import EngineOptimizer
 from tensor_engine import ADAM
 from tests.tp_helpers import MUON_HIDDEN_SGD_EDGES
 
-
 D = torch.float64
 ETA, EPS0, BETAS, T = 0.5, 0.3, (0.9, 0.99), 4
 DIM = 3

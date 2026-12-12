@@ -11,17 +11,19 @@ extrapolated means over independent seeds / draws, Z the two-sided normal quanti
 statistic (Bonferroni over the five). The wrong-ratio limit (F, T swapped to 3, 2) must exceed the same tolerance on
 z2, z3 and z4, the statistics read after the transposes (z0, z1 depend on the ratio only through the ratio-free A x0).
 """
-
 from __future__ import annotations
+
 from statistics import NormalDist
+
 import pytest
 import torch
+
 from tensor_engine import Graph, SGD, derive_for, parameterize
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.tp.program import LimitModel
 
-
 pytestmark = pytest.mark.usefixtures("one_thread")
+
 N, DRAWS, SEEDS, VIRTUAL = 128, 600, 64, 200
 Z = NormalDist().inv_cdf(1 - 1e-4 / 2)
 BASE = {"F": 2, "T": 3, "H": 1, "scalar": 1, "classes": 2}

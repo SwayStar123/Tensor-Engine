@@ -1,7 +1,6 @@
 import TensorEngine.Proofs.BorelFeedback.FrozenPopulation
-import TensorEngine.Proofs.BorelFeedback.RetainedUniqueness
 import TensorEngine.Proofs.BorelFeedback.PositiveReindexMaps
-import TensorEngine.Proofs.Programs.Measurable.ACZero
+import TensorEngine.Proofs.BorelFeedback.RetainedUniqueness
 
 open Finset MeasureTheory
 
@@ -14,8 +13,7 @@ open TensorEngine.Programs.Measurable (resStar resStar_ae_zero measurable_inp me
 
 variable {M L K k : ℕ} {P : Program M L} {dead : Set ℕ} {c : Coefficients L}
 
-/-- Existing live coefficients, frozen at their own prefixes, reconstruct the entire
-    population row together with the dead-coordinate surrogate. -/
+/-- Frozen live coefficients and the dead-coordinate surrogate recover the population row. -/
 lemma hybrid_embed_center_of_coefficients (h : P.Causal c K) (hk : k ≤ K)
     (hc : ∀ j < k, P.pivot j = 0 → j ∉ dead → ∀ a ∈ P.same j,
       c j (P.pop j).θ a = P.coef j a)
@@ -59,14 +57,14 @@ lemma hybrid_exact_coeff_center (h : HybridHyp P K dead c) :
     have hFm (a : ℕ) : Measurable (f a) := by
       dsimp [f]
       rw [← inp_clipFrozen_eq hk a]
-      exact measurable_inp (measurable_clipFrozen h.standing) k a
+      exact measurable_inp h.standing.measurable_clip k a
     have hEq :
         ∀ᵐ w ∂(P.pop k).law, f k w = ∑ a ∈ P.same k, c k t a * f a w := by
       rw [← reduced_frozen_pushforward h.standing k hk.le]
       have hB : MeasurableSet {w | f k w = ∑ a ∈ P.same k, c k t a * f a w} :=
         measurableSet_eq_fun (hFm k) (Finset.measurable_sum _ fun a _ => (hFm a).const_mul _)
       apply (ae_map_iff (p := fun w => f k w = ∑ a ∈ P.same k, c k t a * f a w)
-        (measurable_frozenEmbed_aux P k).aemeasurable hB).2
+        (measurable_frozen_embed P k).aemeasurable hB).2
       have hAE : ∀ᵐ u ∂(P.reducedLaw k), u ∉ N := by
         rw [ae_iff]
         have hSet : {u | ¬ u ∉ N} = N := Set.ext fun u => by simp

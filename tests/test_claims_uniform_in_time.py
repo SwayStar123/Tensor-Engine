@@ -19,7 +19,6 @@ from tensor_engine.torch_optim import EngineOptimizer
 from .adam_programs import BETAS, EPS0, ETA, groups
 from tensor_engine import ADAM
 
-
 D = torch.float64
 X = torch.tensor([1.0, 0.0], dtype=D)
 

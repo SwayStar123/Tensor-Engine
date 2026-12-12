@@ -394,7 +394,6 @@ def test_transpose_reuse_upper_any_dependence():
 from tensor_engine.claims import TRANSPOSE_REUSE_SPECTRAL  # noqa: E402
 from tensor_engine.primitives.linear import read_fans
 
-
 # (fan_in, fan_out) width exponents: fan_out = 0 (readout), fan_in >= fan_out, fan_in < fan_out
 UPPER_CASES = [(1, 0), (2, 0), (2, 1), (1, 1), (1, 2), (0, 1)]
 

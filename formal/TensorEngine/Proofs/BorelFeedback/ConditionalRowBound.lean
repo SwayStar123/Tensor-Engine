@@ -1,6 +1,5 @@
 import TensorEngine.Proofs.BorelFeedback.Seeds
 import TensorEngine.Proofs.BorelFeedback.ConditionalGaussianMoment
-import TensorEngine.Proofs.Programs.Measurable.ACStep
 
 open Finset MeasureTheory
 
@@ -73,4 +72,3 @@ lemma positiveConditionalMagnitude_le (E : Fin n → Row k) (i : Fin n)
     mul_le_mul_of_nonneg_left hone hD]
 
 end TensorEngine.BorelFeedback
-

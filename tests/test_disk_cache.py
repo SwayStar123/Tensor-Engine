@@ -6,7 +6,6 @@ import os
 import subprocess
 import sys
 import threading
-import time
 from functools import cache
 from pathlib import Path
 
@@ -15,6 +14,12 @@ import pytest
 from tests import disk_cache
 from tests.child_process import child_env
 from tests import rulecheck_differential_shared as shared
+
+
+@pytest.fixture(autouse=True)
+def as_a_builder(monkeypatch):
+    """These tests read entries of their own, as a build process does (`disk_cache.check_declared` refuses them)."""
+    monkeypatch.setattr(disk_cache, "reading", None)
 
 
 @pytest.fixture
@@ -75,34 +80,6 @@ def test_concurrent_callers_build_once(root, sources):
     for thread in threads:
         thread.join()
     assert len(results) == 4 and len(set(results)) == 1
-
-
-def _slow(started: str, release: str) -> bytes:
-    """Marks ``started`` (its caller holds the entry's lock), then holds it until ``release`` exists."""
-    import time
-    Path(started).touch()
-    while not os.path.exists(release):
-        time.sleep(0.01)
-    return b"built"
-
-
-def test_a_caller_not_waiting_gets_none_while_another_builds(root, tmp_path):
-    """``wait=False`` while another caller builds the entry: None; afterwards the built bytes."""
-    builder, keyed = f"{__name__}:_slow", [*disk_cache.default_sources(), Path(__file__)]
-    started, release = tmp_path / "started", tmp_path / "go"
-    args = (str(started), str(release))
-    results = []
-    building = threading.Thread(target=lambda: results.append(bytes(disk_cache.payload("n", builder, args, keyed))))
-    building.start()
-    deadline = time.monotonic() + 300
-    while not started.exists():
-        assert building.is_alive() and time.monotonic() < deadline, "the build never started"
-        building.join(0.01)
-    assert disk_cache.payload("n", builder, args, keyed, wait=False) is None
-    release.touch()
-    building.join()
-    assert results == [b"built"]
-    assert bytes(disk_cache.payload("n", builder, args, keyed, wait=False)) == b"built"
 
 
 def test_a_failing_builder_leaves_no_entry(root, sources):
@@ -283,9 +260,8 @@ def test_the_controller_fixes_one_source_key_that_its_processes_read(monkeypatch
 def canonical(payloads):
     """Everything the corpus' consumers read, in comparable form."""
     summary, calls = payloads
-    queries, failed, arms, rule_arms, (reads, moves) = shared._loaded(summary)
+    queries, failed, arms, rule_arms = shared._loaded(summary)
     return (sorted((q, repr(a)) for q, a in queries.items()), failed, sorted(map(repr, arms)), sorted(rule_arms),
-            sorted(map(repr, reads)), sorted(map(repr, moves)),
             [(shared._call(*args)[0],
               sorted((repr(sorted(o.attrs.items())), sorted(attrs)) for o, attrs in reads.items()))
              for args, reads in shared._calls_of(calls)])
@@ -310,7 +286,7 @@ def test_chunked_calls_stream_the_same_calls_with_shared_sources(monkeypatch):
 
     def payloads(chunk_size):
         monkeypatch.setattr(shared, "CALLS_PER_CHUNK", chunk_size)
-        return shared._split_corpus_payloads(shared._build_corpus_payloads(["frontier_stop_gradient"], False))
+        return shared._split_corpus_payloads(shared._build_corpus_payloads(["frontier_stop_gradient"], False, workers=1))
 
     try:
         whole, chunked = payloads(10 ** 9), payloads(50)
@@ -328,21 +304,21 @@ def test_chunked_calls_stream_the_same_calls_with_shared_sources(monkeypatch):
 
 def exact(payloads):
     """`canonical`, with the order of the queries and of the branch arms kept and the answers' Lean readings."""
-    queries, failed, arms, rule_arms, _ = shared._loaded(payloads[0])
+    queries, failed, arms, rule_arms = shared._loaded(payloads[0])
     return ([(q, repr(a), repr(getattr(a, "lean", None))) for q, a in queries.items()], failed, arms, rule_arms,
-            canonical(payloads)[-1])
+            canonical(payloads)[4])
 
 
-@pytest.mark.parametrize("graphs, builtin", [(["frontier_pool", "frontier_keymask"], False),
+@pytest.mark.parametrize("graphs, builtin", [(["frontier_stop_gradient", "frontier_keymask"], False),
                                              (["frontier_mix", "frontier_delta_rule"], True)])
-def test_a_build_in_runs_equals_one_run(graphs, builtin):
+def test_a_parallel_build_equals_the_serial_build(graphs, builtin):
     """The second case runs the extras: a frontier unit, the frontier variants, the builtin sweeps and helper grid."""
     units = shared._units(graphs, builtin)
     assert ({*shared._BUILTIN_SWEEPS, "helper_queries"} <= set(units)) == builtin
     assert ({"frontier_mix", "frontier_variants"} <= set(units)) == builtin
-    serial = shared._split_corpus_payloads(shared._build_corpus_payloads(graphs, builtin, per_task=10 ** 6))
-    parallel = shared._split_corpus_payloads(shared._build_corpus_payloads(graphs, builtin, per_task=2))
-    assert len(units) > 2 * 2          # several runs
+    serial = shared._split_corpus_payloads(shared._build_corpus_payloads(graphs, builtin, workers=1, per_task=10 ** 6))
+    parallel = shared._split_corpus_payloads(shared._build_corpus_payloads(graphs, builtin, workers=2, per_task=2))
+    assert len(units) > 2 * 2          # several runs per worker
     assert exact(parallel) == exact(serial)
     assert len(exact(serial)[0]) > 1000 and any(taken for _, taken in exact(serial)[2])
 

@@ -46,6 +46,6 @@ def _patched_step():
 
 PLANTS = {
     "tests.softmax_change_audit:own_change_misses": (
-        Plant(_without_self_term, lambda: audit.own_change_misses(ADAM)),
-        Plant(_patched_step, lambda: audit.own_change_misses(ADAM))),
+        Plant(_without_self_term, lambda: audit.own_change_misses(ADAM), slow=True),
+        Plant(_patched_step, lambda: audit.own_change_misses(ADAM), slow=True)),
 }

@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.BorelFeedback.ZeroLiveReconstruction
+import TensorEngine.Proofs.BorelFeedback.HybridReconstruction
 import TensorEngine.Proofs.BorelFeedback.RestrictedZeroReconstruction
 import TensorEngine.Proofs.BorelFeedback.DeadZeroMoment
 
@@ -77,7 +77,8 @@ lemma hybrid_dead_zero_reconstruction (h : HybridHyp P K dead c) (hk : k < K)
     {s' : RowSupport P (.hybrid dead c) (k+1)}
     (he : ∀ n, s'.good n = initCol ⁻¹' T.event n ∩ P.resampled ⁻¹' (StagePolicy.hybrid dead c).event P) :
     s'.Hybrid := by
-  refine ⟨hybrid_zero_rows_on_support h hk hz hc T hsub he,?_⟩
+  refine ⟨hybrid_rows_on_support h hk hc
+    (fun n E hE => hsub n (((he n) ▸ hE).1)) (fun _ hl => (hl hDead).elim), ?_⟩
   intro p hp ε hε
   have h₁ := resRate_initCol (hc.2 p hp (ε/2) (half_pos hε))
   have h₂ := new_dead_zero_moment_rate h hk hz hs hseed hc T hsub p hp (ε/2) (half_pos hε)
@@ -123,7 +124,10 @@ lemma zero_reconstruction_step (h : q.Valid P K) (hk : k < K) (hz : P.pivot k = 
   | hybrid dead c =>
     by_cases hd : k ∈ dead
     · exact hybrid_dead_zero_reconstruction h hk hz hd hs hseed hc T hsub he
-    · exact hybrid_live_zero_reconstruction h hk hz hd hc T hsub he
+    · exact hybrid_reconstruction_of_last_not_mem h hk
+        (by simpa [Program.deadAt, Program.zeros, hz] using hd) hc
+        (fun n E hE => hsub n (((he n) ▸ hE).1))
+        (fun _ hl n E hE => T.exactInput hl n (initCol E) (((he n) ▸ hE).1))
 
 lemma feedback_zero_rows (h : q.Valid P K) (hk : k < K) (hz : P.pivot k = 0)
     (hs : q.Invariant P k) (hseed : SeedRates P q k) :

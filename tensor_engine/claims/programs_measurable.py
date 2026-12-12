@@ -19,16 +19,16 @@ from .core import Claim, claim_exports
 
 AREA = "ProgramsMeasurable"
 LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.Initial.ZDefs",
-                                 "Mathlib.Probability.Distributions.Gaussian.Basic", "Mathlib.Analysis.Matrix.Order",
-                                 "TensorEngine.Proofs.BorelFeedback.Identification",
-                                 "TensorEngine.Proofs.BorelFeedback.Selector",
-                                 "TensorEngine.Proofs.BorelFeedback.Master",
-                                 "TensorEngine.Proofs.BorelFeedback.Gaussian",
-                                 "TensorEngine.Proofs.BorelFeedback.Transfer",
-                                 "TensorEngine.Proofs.BorelFeedback.Rank",
-                                 "TensorEngine.Proofs.BorelFeedback.Modes",
-                                 "TensorEngine.Proofs.BorelFeedback.EnvelopeAlgebra",
+                                 "TensorEngine.Proofs.ProgramsModes.Measurable",
+                                 "TensorEngine.Proofs.BorelFeedback.BaireSelector",
+                                 "TensorEngine.Proofs.BorelFeedback.CodeDecode",
                                  "TensorEngine.Proofs.BorelFeedback.Cutoff",
+                                 "TensorEngine.Proofs.BorelFeedback.DyadicGaussian",
+                                 "TensorEngine.Proofs.BorelFeedback.Gaussian",
+                                 "TensorEngine.Proofs.BorelFeedback.Identification",
+                                 "TensorEngine.Proofs.BorelFeedback.ModeModel",
+                                 "TensorEngine.Proofs.BorelFeedback.RankModel",
+                                 "TensorEngine.Proofs.BorelFeedback.Transfer",
                                  "TensorEngine.Proofs.BorelFeedback.VarDim.RatioNull",
                                  "TensorEngine.Proofs.BorelFeedback.VarDim.ClassFactor",
                                  "TensorEngine.Proofs.BorelFeedback.VarDim.MomentFreeRank",
@@ -46,7 +46,9 @@ LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.Initial.ZDefs",
                                  "TensorEngine.Proofs.BorelFeedback.VarDim.Directed")
 LEAN_OPENS = ("MeasureTheory", "Filter", "scoped Topology", "scoped MatrixOrder", "scoped Matrix")
 LEAN_UNIVERSES = ("u",)
-AXIOM_IMPORTS = ("TensorEngine.Proofs.BorelFeedback.Witness",)
+AXIOM_IMPORTS = ("TensorEngine.Proofs.BorelFeedback.C1Feedback",
+                 "TensorEngine.Proofs.BorelFeedback.DeadWitness",
+                 "TensorEngine.Proofs.BorelFeedback.Witness")
 EXTRA_THEOREMS: tuple[str, ...] = (
     "Programs.IV.zdot_witness",
     "BorelFeedback.counterexample_c1",
@@ -224,7 +226,9 @@ NETSOR_MEASURABLE_GRAM_RANK_STABILITY = Claim(
              "matrix; image and rank follow) for the Borel polynomially bounded φ of `netsor_measurable_master_rate`"),
     statement=("K_n = (1/n) Σ_i ψ(g_i) ψ(g_i)ᵀ, K* = E_μ_K ψψᵀ. Not in Lean: equal kernels give equal ranks and "
                "images; TP3's part (2) is `netsor_measurable_rank_stability` with f = ψ_i − Σ_j F_ij ψ_j "
-               "(E f² = 0); the result also covers ψ without growth bound. The inclusion ker K* ⊆ ker K_n follows by "
+               "(E f² = 0). For Borel ψ without growth bounds, the constant branch of "
+               "`borel_feedback_rank_stability` uses the a.e. relation kernel instead: K* need not be finite. "
+               "The inclusion ker K* ⊆ ker K_n follows by "
                "zero stability of Σ_a (v_aᵀψ)² over a basis v_a of ker K*; ker K_n ⊆ ker K* once K_n is entrywise "
                "close to K* (`netsor_measurable_master_rate` on ψ_aψ_b)."),
     terms=(),
@@ -491,17 +495,41 @@ NETSOR_BPLIKE_GAUSSIAN_LIMIT = Claim(
 """,
 )
 
+_SQUARE = ("Square Gaussian NETSOR⊤⁺: n×n matrices with arbitrary reuse and transposes; Borel inputs read "
+           "earlier G-vars and earlier moment/map scalars. ")
+_STANDING = ("Standing requires scheduled scalars, joint Borel data, polynomial growth on frozen input and "
+             "moment slices, and scalar maps continuous at their population values. ")
+_EXACT = ("With Standing, causal Borel coefficients give locally uniform exact relations at all zero pivots "
+          "on reduced rows; inputs and moments satisfy H1 after reconstruction. ")
+_CONSTANT = ("With Standing, frozen regression coefficients give locally uniform exact relations at every "
+             "zero pivot on full rows; inputs and moments satisfy full-law H1. ")
+_LIMIT = ("The limit is the frozen population recursion: G-row law μ_K = limLaw (TP3’s Z) and scalar "
+          "vector θ* as in `borel_feedback_identification`. ")
+_RATE = ("For each ε > 0 and s ∈ ℕ, the empirical test average and entire scalar vector deviate from "
+         "E_{μ_K} F(·,θ*) and θ* by ≥ ε with probabilities O(n⁻ˢ). Both converge almost surely under "
+         "every coupling of widths.")
+_MODES = ("Augmented rows are exchangeable. Distinct rows converge jointly in law to independent limit "
+          "rows. For bounded admissible tests the single-row means converge uniformly in the row index, "
+          "empirical averages converge in every finite Lᵖ (p ≥ 1) and almost surely under every coupling, "
+          "and their moving conditional expectations converge in L¹ and almost surely to the limit mean. "
+          "Global polynomial growth gives all row moments uniformly and extends these modes to admissible "
+          "polynomially bounded tests.")
+
+
 BOREL_FEEDBACK_IDENTIFICATION = Claim(
     name="borel_feedback_identification",
-    used_by="Identification of the population recursion for square Borel programs with moment feedback",
-    statement=("For every prefix of the square Borel feedback program the population row law equals the law "
-               "with input functions frozen at their causal population scalars. "
-               "The terminal law is the image of a standard Gaussian row under the existing TP3 limit-row "
-               "map. Each population scalar is its map of earlier scalars or its moment under the "
-               "corresponding frozen prefix law."),
+    used_by="No rule reads it: population recursion for Borel programs with moment feedback",
+    statement=("For square n×n Gaussian programs with arbitrary transposes, inputs read earlier G-vars and "
+               "moment/map scalars. Schedule every scalar by K and require Borel frozen inputs. "
+               "Each prefix law equals limLaw with inputs frozen at their causal population scalars. The terminal "
+               "law is the pushforward of a standard Gaussian row by the frozen zRow. Scalars follow their maps "
+               "or integrate their moment slices against the frozen law at instruction time. These recursions use "
+               "Lean’s total integrals. With Borel, polynomially bounded frozen inputs and moment slices (in "
+               "particular under Standing), zRow represents TP3’s Z and the moment integrals are ordinary moments."),
     terms=(),
     lean_identity="""
-∀ {M L K : ℕ} {P : BorelFeedback.Program M L} (h : BorelFeedback.Standing P K),
+∀ {M L K : ℕ} {P : BorelFeedback.Program M L}
+    (htime : ∀ j, P.time j ≤ K) (hm : ∀ k < K, Measurable (P.freeze k)),
   (∀ k ≤ K, (P.pop k).law = Programs.Measurable.limLaw P.mat P.tr 1 P.freeze 1 k) ∧
   (P.pop K).law = (Programs.stdPi K).map (Programs.Measurable.zRow P.mat P.tr 1 P.freeze 1 K) ∧
   BorelFeedback.FrozenScalarRecursion P K
@@ -510,11 +538,11 @@ BOREL_FEEDBACK_IDENTIFICATION = Claim(
 
 BOREL_FEEDBACK_SELECTOR = Claim(
     name="borel_feedback_selector",
-    used_by="Decoding Gaussian sample statistics in the Borel feedback counterexamples",
+    used_by="No rule reads it: decoding Gaussian samples in feedback counterexamples",
     statement=("The factorial-spaced dyadic code is Borel, has a Gaussian oscillation envelope, and is linearly "
-               "independent over the rationals on the open unit interval. Sorted finite samples can be recovered "
-               "from their code averages by a Borel inverse. A Borel selector produces an arbitrarily small "
-               "common dilation into the fixed dense null set."),
+               "independent over the rationals on the open unit interval. Strictly increasing nonempty finite "
+               "samples in (0,1) can be recovered from their code averages by a Borel inverse. A Borel selector "
+               "produces an arbitrarily small common dilation into the fixed dense null set."),
     terms=(),
     lean_identity="""
 ∀ (q : ℕ ≃ ℚ),
@@ -525,25 +553,34 @@ BOREL_FEEDBACK_SELECTOR = Claim(
 
 BOREL_FEEDBACK_MASTER = Claim(
     name="borel_feedback_master",
-    used_by="Feedback concentration for square Gaussian tensor programs",
-    statement="For an exact Borel reconstruction, the empirical test and scalar prefix concentrate at every polynomial rate. The row test converges almost surely under any coupling of widths.",
+    used_by="No rule reads it: feedback concentration for square Gaussian tensor programs",
+    statement=(_SQUARE + _STANDING + _EXACT +
+               "For each Borel test F satisfying composed H1: " + _LIMIT + _RATE),
     terms=(),
     lean_identity="""
-∀ {M L K : ℕ} {P : BorelFeedback.Program M L} {c : BorelFeedback.Coefficients L} (h : BorelFeedback.HybridHyp P K ∅ c) {F : BorelFeedback.Row K × BorelFeedback.Row L → ℝ} (hFm : Measurable F)
+∀ {M L K : ℕ} {P : BorelFeedback.Program M L} {c : BorelFeedback.Coefficients L}
+    (h : BorelFeedback.HybridHyp P K ∅ c)
+    {F : BorelFeedback.Row K × BorelFeedback.Row L → ℝ} (hFm : Measurable F)
     (hF : BorelFeedback.H1 (P.reducedLaw K) (P.pop K).θ (P.comp c F)),
-    BorelFeedback.TestRate P (fun _ => Set.univ) F ∧ BorelFeedback.ScalarRate (k := K) P (fun _ => Set.univ) ∧ BorelFeedback.ASLimit.{u} P F
+    BorelFeedback.TestRate P (fun _ => Set.univ) F ∧
+        BorelFeedback.ScalarRate (k := K) P (fun _ => Set.univ) ∧
+        BorelFeedback.ASLimit.{u} P F
 """,
 )
 
 BOREL_FEEDBACK_CONSTANT = Claim(
     name="borel_feedback_constant",
-    used_by="The constant-coefficient branch of square feedback concentration",
-    statement="Exact frozen coefficients allow all parameter-free Borel polynomially bounded tests, as well as tests with the prescribed parameter envelope. The scalar prefix and empirical means concentrate, and the means converge almost surely.",
+    used_by="No rule reads it: concentration with frozen coefficients",
+    statement=(_SQUARE + _STANDING + _CONSTANT +
+               "Take any full-law H1 test F, including any parameter-free polynomially bounded Borel test. " +
+               _LIMIT + _RATE),
     terms=(),
     lean_identity="""
 ∀ {M L K : ℕ} {P : BorelFeedback.Program M L} (h : BorelFeedback.ConstantHyp P K),
     (∀ F : BorelFeedback.Row K × BorelFeedback.Row L → ℝ, BorelFeedback.H1 (P.pop K).law (P.pop K).θ F →
-      BorelFeedback.TestRate P (fun _ => Set.univ) F ∧ BorelFeedback.ScalarRate (k := K) P (fun _ => Set.univ) ∧ BorelFeedback.ASLimit.{u} P F) ∧
+      BorelFeedback.TestRate P (fun _ => Set.univ) F ∧
+        BorelFeedback.ScalarRate (k := K) P (fun _ => Set.univ) ∧
+        BorelFeedback.ASLimit.{u} P F) ∧
     ∀ g : BorelFeedback.Row K → ℝ, Measurable g → Programs.Measurable.PolyBounded g →
       BorelFeedback.TestRate P (fun _ => Set.univ) (fun x => g x.1) ∧
       BorelFeedback.ScalarRate (k := K) P (fun _ => Set.univ) ∧ BorelFeedback.ASLimit.{u} P (fun x => g x.1)
@@ -552,27 +589,39 @@ BOREL_FEEDBACK_CONSTANT = Claim(
 
 BOREL_FEEDBACK_RELATION = Claim(
     name="borel_feedback_relation",
-    used_by="Comparison of exactness and oscillation assumptions for feedback programs",
-    statement="Constant exactness implies hybrid exactness. Full oscillation implies the composed parameter envelope under hybrid exactness. Explicit programs show both strictness of the constant branch and failure of exactness from oscillation alone.",
+    used_by="No rule reads it: comparison of exactness and oscillation assumptions for feedback programs",
+    statement=(_SQUARE + _STANDING +
+               "Full-law H1 and constant exactness imply the empty-dead hybrid hypotheses with frozen "
+               "coefficients, not conversely: a repeated input scaled by one plus the empirical mean needs "
+               "varying coefficients. Under the empty-dead hypotheses joint oscillation implies composed H1. "
+               "With coded feedback, Standing and input and moment oscillation hold but pivot 1 is zero and no "
+               "coefficients give reduced exactness there."),
     terms=(),
     lean_identity="""
 ∀ {M L K : ℕ} {P : BorelFeedback.Program M L},
     (BorelFeedback.ConstantHyp P K → BorelFeedback.HybridHyp P K ∅ (fun j _ => P.coef j)) ∧
     (∀ c, BorelFeedback.HybridHyp P K ∅ c → ∀ k ≤ K, ∀ F : BorelFeedback.Row k × BorelFeedback.Row L → ℝ, P.osc F →
       BorelFeedback.H1 (P.reducedLaw k) (P.pop k).θ (P.comp c F)) ∧
-    (∃ (Q : BorelFeedback.Program 1 1) (c : BorelFeedback.Coefficients 1), BorelFeedback.HybridHyp Q 2 ∅ c ∧ ¬ BorelFeedback.ConstantHyp Q 2) ∧
+    (∃ (Q : BorelFeedback.Program 1 1) (c : BorelFeedback.Coefficients 1),
+        BorelFeedback.HybridHyp Q 2 ∅ c ∧ ¬ BorelFeedback.ConstantHyp Q 2) ∧
     (∃ Q : BorelFeedback.Program 1 4, BorelFeedback.Standing Q 3 ∧ Q.integrands 3 (fun _ F => Q.osc F) ∧
-      ¬ ∃ c : BorelFeedback.Coefficients 4, BorelFeedback.HybridHyp Q 3 ∅ c)
+      Q.pivot 1 = 0 ∧ ∀ c : BorelFeedback.Coefficients 4, ¬ Q.exact ∅ c 1)
 """,
 )
 
 BOREL_FEEDBACK_PREFIX_RANK = Claim(
     name="borel_feedback_prefix_rank",
-    used_by="Concentration on the cumulative prefix rank event",
-    statement="When only the oscillation conditions are assumed, the test and scalar deviation bounds apply on the event that every population-zero input has the required finite-width retained-span relation.",
+    used_by="No rule reads it: concentration on the cumulative prefix rank event",
+    statement=(_SQUARE + _STANDING + _LIMIT +
+               "Require joint oscillation (H2b) for inputs, moments and the Borel test F. For every ε > 0 and s "
+               "∈ ℕ, the probability of the intersection of the cumulative prefix rank event with a deviation ≥ "
+               "ε of the empirical average from E_{μ_K} F(·,θ*) or of the whole scalar vector from θ* is O(n⁻ˢ), "
+               "not a conditional probability. Eventual rank success almost surely yields almost-sure "
+               "convergence of the average under that coupling."),
     terms=(),
     lean_identity="""
-∀ {M L K : ℕ} {P : BorelFeedback.Program M L} (h : BorelFeedback.Standing P K) (hi : P.integrands K (fun _ F => P.osc F))
+∀ {M L K : ℕ} {P : BorelFeedback.Program M L} (h : BorelFeedback.Standing P K)
+    (hi : P.integrands K (fun _ F => P.osc F))
     {F : BorelFeedback.Row K × BorelFeedback.Row L → ℝ} (hmF : Measurable F) (hF : P.osc F),
     BorelFeedback.TestRate P (fun _ => P.rankEvent) F ∧ BorelFeedback.ScalarRate (k := K) P (fun _ => P.rankEvent) ∧
       BorelFeedback.RankUpgrades.{u} P F
@@ -581,20 +630,29 @@ BOREL_FEEDBACK_PREFIX_RANK = Claim(
 
 BOREL_FEEDBACK_HYBRID = Claim(
     name="borel_feedback_hybrid",
-    used_by="Hybrid concentration in the presence of dead coordinates",
-    statement="A dead instruction is a population-zero pivot whose matrix is not reused. With uniform exact relations at the other zero pivots and the hybrid oscillation envelopes, the test and scalar rates are unconditional and the test converges almost surely.",
+    used_by="No rule reads it: hybrid concentration in the presence of dead coordinates",
+    statement=(_SQUARE + _STANDING +
+               "Dead pivots are zero and their matrices are never reused later. Use causal Borel coefficients "
+               "and locally uniform exactness at all other zero pivots for every dead-coordinate vector. Require "
+               "joint oscillation (H2b) in dead values and parameters after reconstruction for inputs, moments "
+               "and the Borel test F. " + _LIMIT + _RATE),
     terms=(),
     lean_identity="""
-∀ {M L K : ℕ} {P : BorelFeedback.Program M L} {c : BorelFeedback.Coefficients L} {dead : Set ℕ} (h : BorelFeedback.HybridHyp P K dead c)
+∀ {M L K : ℕ} {P : BorelFeedback.Program M L} {c : BorelFeedback.Coefficients L} {dead : Set ℕ}
+    (h : BorelFeedback.HybridHyp P K dead c)
     {F : BorelFeedback.Row K × BorelFeedback.Row L → ℝ} (hFm : Measurable F) (hF : P.deadOsc dead c F),
-    BorelFeedback.TestRate P (fun _ => Set.univ) F ∧ BorelFeedback.ScalarRate (k := K) P (fun _ => Set.univ) ∧ BorelFeedback.ASLimit.{u} P F
+    BorelFeedback.TestRate P (fun _ => Set.univ) F ∧
+        BorelFeedback.ScalarRate (k := K) P (fun _ => Set.univ) ∧
+        BorelFeedback.ASLimit.{u} P F
 """,
 )
 
 BOREL_FEEDBACK_SMOOTHING = Claim(
     name="borel_feedback_smoothing",
-    used_by="Continuity control for a Gaussian conditional average of a Borel test",
-    statement="For a Borel test of polynomial growth, its Gaussian average has a quantitative bound in changes of mean and scale, uniformly on a fixed strictly positive scale interval.",
+    used_by="No rule reads it: continuity control for a Gaussian conditional average of a Borel test",
+    statement=("For Borel f bounded by A(1+‖u‖+|y|)ᵖ and scales in [lo,hi] with lo > 0, the change in E "
+               "f(u,a+σZ) for standard Gaussian Z is bounded by a constant times the sum of the absolute mean "
+               "and scale changes, weighted polynomially in u, the initial mean and the mean change."),
     terms=(),
     lean_identity="""
 ∀ {d : ℕ} {f : BorelFeedback.Row d × ℝ → ℝ} (hf : Measurable f) {A : ℝ} (p : ℕ)
@@ -608,13 +666,19 @@ BOREL_FEEDBACK_SMOOTHING = Claim(
 
 BOREL_FEEDBACK_TRANSFER = Claim(
     name="borel_feedback_transfer",
-    used_by="Transfer of estimates from frozen Borel tests to parameter-dependent tests",
-    statement="Restricted absolute continuity, frozen-test rates and scalar concentration transfer every-order bounds to a test with a uniform vanishing oscillation envelope.",
+    used_by="No rule reads it: transfer from frozen to parameter-dependent Borel tests",
+    statement=("For a row law ν with all polynomial moments and an H1 test F at θ, require measurable samples "
+               "and parameters, restricted row absolute continuity on a good subset of R, and every-order bounds "
+               "for its complement in R, frozen polynomially bounded Borel tests and parameter deviations. Along "
+               "the given filter the probability of R intersected with an empirical-average deviation ≥ ε from "
+               "E_ν F(·,θ) is O(m⁻ˢ) for every ε > 0 and s ∈ ℕ, with 1 ≤ m ≤ sample size."),
     terms=(),
     lean_identity="""
 ∀ {ι : Type} {d l : ℕ} {ν : Measure (BorelFeedback.Row d)} {θ : BorelFeedback.Row l} {f : Filter ι}
-{m : ι → ℕ} {S : BorelFeedback.Sample.{u} ι d l} {R good : ∀ z, Set (S.Ω z)} (h : BorelFeedback.TransferReady S ν θ f m R good)
-    (hm : Programs.Measurable.PolyMoments ν) {F : BorelFeedback.Row d × BorelFeedback.Row l → ℝ} (hF : BorelFeedback.H1 ν θ F),
+{m : ι → ℕ} {S : BorelFeedback.Sample.{u} ι d l} {R good : ∀ z, Set (S.Ω z)}
+    (h : BorelFeedback.TransferReady S ν θ f m R good)
+    (hm : Programs.Measurable.PolyMoments ν) {F : BorelFeedback.Row d × BorelFeedback.Row l → ℝ}
+    (hF : BorelFeedback.H1 ν θ F),
     ∀ ε > 0, BorelFeedback.FilterRate f m fun z => S.P z (R z ∩
       {w | ε ≤ |BorelFeedback.avg (fun i => F (S.row z i w, S.param z w)) - ∫ u, F (u,θ) ∂ν|})
 """,
@@ -622,16 +686,25 @@ BOREL_FEEDBACK_TRANSFER = Claim(
 
 BOREL_FEEDBACK_RANK_STABILITY = Claim(
     name="borel_feedback_rank_stability",
-    used_by="Prefix rank, reconstructed relations, and empirical Gram kernels",
-    statement="The retained ranks stabilize, local uniform relations transfer to the executed rows, and continuous lifts of population Gram-kernel bases give the empirical Gram rank and kernel. For the constant branch the truncated Borel kernel also determines the empirical Gram rank.",
+    used_by="No rule reads it: prefix rank, reconstructed relations, and empirical Gram kernels",
+    statement=(_SQUARE + _EXACT + _LIMIT +
+               "At every prefix, matrix-orientation class ranks match population ranks and the rank event holds "
+               "eventually almost surely under every coupling. Locally uniform Borel relations transfer to "
+               "executed rows. For Borel features with composed H1, locally exact Borel lifts of a population "
+               "Gram-kernel basis continuous at the center determine empirical rank and kernel. Under the "
+               "constant hypotheses the a.e. relation kernel suffices for arbitrary parameter-free Borel "
+               "features. All failure probabilities are O(n⁻ˢ) for every s ∈ ℕ."),
     terms=(),
     lean_identity="""
 ∀ {M L K : ℕ} {P : BorelFeedback.Program M L} {c : BorelFeedback.Coefficients L} (h : BorelFeedback.HybridHyp P K ∅ c),
     BorelFeedback.PrefixRankStable.{u} P K ∧
-    (∀ (d : ℕ) (y : BorelFeedback.Row K × BorelFeedback.Row L → ℝ) (Y : BorelFeedback.Row K × BorelFeedback.Row L → BorelFeedback.Row d) (b : BorelFeedback.Row L → BorelFeedback.Row d),
+    (∀ (d : ℕ) (y : BorelFeedback.Row K × BorelFeedback.Row L → ℝ)
+        (Y : BorelFeedback.Row K × BorelFeedback.Row L → BorelFeedback.Row d)
+        (b : BorelFeedback.Row L → BorelFeedback.Row d),
       BorelFeedback.UniformRelation P c y Y b → BorelFeedback.RelationRate P y Y b) ∧
     (∀ (d r : ℕ) (Y : BorelFeedback.Row K × BorelFeedback.Row L → BorelFeedback.Row d), Measurable Y →
-      (∀ j, (BorelFeedback.StagePolicy.hybrid ∅ c).Test P (fun x => Y x j)) → ∀ v : Fin r → BorelFeedback.Row L → BorelFeedback.Row d,
+      (∀ j, (BorelFeedback.StagePolicy.hybrid ∅ c).Test P (fun x => Y x j)) →
+        ∀ v : Fin r → BorelFeedback.Row L → BorelFeedback.Row d,
       BorelFeedback.KernelLifts P c Y v → BorelFeedback.LiftedGramRate P Y v) ∧
     (BorelFeedback.ConstantHyp P K → ∀ (d : ℕ) (Y : BorelFeedback.Row K → BorelFeedback.Row d), Measurable Y →
       P.badRate K fun _ => {G |
@@ -642,8 +715,9 @@ BOREL_FEEDBACK_RANK_STABILITY = Claim(
 
 BOREL_FEEDBACK_MODES = Claim(
     name="borel_feedback_modes",
-    used_by="Modes of convergence for augmented square feedback rows",
-    statement="The augmented rows are exchangeable, and bounded admissible tests satisfy the row-model convergence modes. Global polynomial growth additionally gives uniform row moments and the polynomial-test modes.",
+    used_by="No rule reads it: modes of convergence for augmented square feedback rows",
+    statement=(_SQUARE + _EXACT + _LIMIT +
+               "Admissible tests are Borel with composed H1. " + _MODES),
     terms=(),
     lean_identity="""
 ∀ {M L K : ℕ} {P : BorelFeedback.Program M L} {c : BorelFeedback.Coefficients L} (h : BorelFeedback.HybridHyp P K ∅ c),
@@ -659,15 +733,19 @@ BOREL_FEEDBACK_MODES = Claim(
 
 BOREL_FEEDBACK_MODES_CONSTANT = Claim(
     name="borel_feedback_modes_constant",
-    used_by="Setwise convergence for the constant-coefficient branch",
-    statement="The augmented rows are exchangeable with setwise row-law convergence in the constant branch. The row-model convergence modes include bounded tests and extend to polynomial tests under global polynomial growth.",
+    used_by="No rule reads it: setwise convergence for the constant-coefficient branch",
+    statement=(_SQUARE + _CONSTANT + _LIMIT +
+               "Admissible tests satisfy full-law H1. " + _MODES +
+               " Setwise convergence holds for the G-row alone, uniformly over row indices."),
     terms=(),
     lean_identity="""
 ∀ {M L K : ℕ} {P : BorelFeedback.Program M L} (h : BorelFeedback.ConstantHyp P K),
     BorelFeedback.AugmentedExchangeable P K ∧ BorelFeedback.SetwiseRows P K ∧
     ∃ hp : IsProbabilityMeasure (P.pop K).law,
       (P.modeModel K hp).Modes.{u} (BorelFeedback.ConstantModeTests P K true) ∧
-      (∀ F : BorelFeedback.Row K × BorelFeedback.Row L → ℝ, BorelFeedback.H1 (P.pop K).law (P.pop K).θ F → BorelFeedback.BoundedTest F → BorelFeedback.ASLimit.{u} P F) ∧
+      (∀ F : BorelFeedback.Row K × BorelFeedback.Row L → ℝ,
+        BorelFeedback.H1 (P.pop K).law (P.pop K).θ F →
+        BorelFeedback.BoundedTest F → BorelFeedback.ASLimit.{u} P F) ∧
       (BorelFeedback.GlobalProgram P K → (∀ p, (P.modeModel K hp).PolyRowMoments p) ∧
         (P.modeModel K hp).Modes.{u} (BorelFeedback.ConstantModeTests P K false))
 """,
@@ -675,11 +753,15 @@ BOREL_FEEDBACK_MODES_CONSTANT = Claim(
 
 BOREL_FEEDBACK_INTERPOLATION = Claim(
     name="borel_feedback_interpolation",
-    used_by="Oscillation envelope interpolation and closure under products",
-    statement="Polynomial domination and vanishing mean imply vanishing higher real moments. The parameter and joint oscillation classes are closed under linear combinations and products.",
+    used_by="No rule reads it: oscillation envelope interpolation and closure under products",
+    statement=("For a row law with all polynomial moments, nonnegative Borel envelopes uniformly dominated by a "
+               "polynomial and vanishing in mean as the radius decreases to zero also vanish in every real power "
+               "mean q ≥ 1. Both the parameter (H1) and joint (H2b) oscillation classes form algebras."),
     terms=(),
     lean_identity="""
-∀ {d e l : ℕ} {ν : Measure (BorelFeedback.Row d)} {θ : BorelFeedback.Row l} (hm : Programs.Measurable.PolyMoments ν) (A : BorelFeedback.Row d →L[ℝ] BorelFeedback.Row e),
+∀ {d e l : ℕ} {ν : Measure (BorelFeedback.Row d)} {θ : BorelFeedback.Row l}
+    (hm : Programs.Measurable.PolyMoments ν)
+    (A : BorelFeedback.Row d →L[ℝ] BorelFeedback.Row e),
     (∀ r₀ D, BorelFeedback.Envelope ν r₀ D → ∀ q : ℝ, 1 ≤ q →
       Tendsto (fun r => ∫ u, (D r u) ^ q ∂ν) (𝓝[Set.Ioi 0] 0) (𝓝 0)) ∧
     BorelFeedback.ObservableAlgebra (BorelFeedback.H1 ν θ) ∧ BorelFeedback.ObservableAlgebra (BorelFeedback.H2b ν A θ)
@@ -688,17 +770,23 @@ BOREL_FEEDBACK_INTERPOLATION = Claim(
 
 BOREL_FEEDBACK_CUTOFF = Claim(
     name="borel_feedback_cutoff",
-    used_by="A cutoff envelope for perturbations of singular-coordinate reconstructions",
-    statement="A moving polynomial tail cutoff turns a joint oscillation bound into an explicit integrable envelope after small linear-map changes. Composing with a Borel reconstruction continuous at the population parameter gives the parameter envelope.",
+    used_by="No rule reads it: a cutoff envelope for perturbations of singular-coordinate reconstructions",
+    statement=("For a row law with all polynomial moments and joint oscillation (H2b) at (A,θ), a moving tail "
+               "cutoff bounds the change in F for perturbations of both the linear map and parameter by δ ≤ "
+               "min(r₀²,1), outside one null set. The envelope vanishes in mean as δ decreases to zero. "
+               "Composition with a Borel family B continuous at θ with B(θ) = A gives H1."),
     terms=(),
     lean_identity="""
-∀ {d e l : ℕ} {ν : Measure (BorelFeedback.Row d)} {θ : BorelFeedback.Row l} {A : BorelFeedback.Row d →L[ℝ] BorelFeedback.Row e} {F : (BorelFeedback.Row d × BorelFeedback.Row e) × BorelFeedback.Row l → ℝ}
+∀ {d e l : ℕ} {ν : Measure (BorelFeedback.Row d)} {θ : BorelFeedback.Row l}
+    {A : BorelFeedback.Row d →L[ℝ] BorelFeedback.Row e}
+    {F : (BorelFeedback.Row d × BorelFeedback.Row e) × BorelFeedback.Row l → ℝ}
     {r₀ C : ℝ} {p : ℕ} {N : Set (BorelFeedback.Row d)} {D : ℝ → BorelFeedback.Row d → ℝ}
     (hm : Programs.Measurable.PolyMoments ν) (h : BorelFeedback.Oscillation ν A θ F r₀ C p N D),
     (BorelFeedback.Envelope ν (min (r₀ ^ 2) 1) (BorelFeedback.cutoff A C p D) ∧
     ∀ δ, 0 < δ → δ ≤ min (r₀ ^ 2) 1 → ∀ u ∉ N, ∀ B : BorelFeedback.Row d →L[ℝ] BorelFeedback.Row e,
       ‖B - A‖ ≤ δ → ∀ t, ‖t - θ‖ ≤ δ → |F ((u,B u),t) - F ((u,A u),θ)| ≤ BorelFeedback.cutoff A C p D δ u) ∧
-    ∀ B : BorelFeedback.Row l → (BorelFeedback.Row d →L[ℝ] BorelFeedback.Row e), Measurable B → ContinuousAt B θ → B θ = A →
+    ∀ B : BorelFeedback.Row l → (BorelFeedback.Row d →L[ℝ] BorelFeedback.Row e),
+        Measurable B → ContinuousAt B θ → B θ = A →
       BorelFeedback.H1 ν θ (fun x => F ((x.1,B x.2 x.1),x.2))
 """,
 )

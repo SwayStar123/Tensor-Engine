@@ -1,8 +1,5 @@
-import Mathlib.Algebra.Polynomial.Roots
 import TensorEngine.Proofs.BorelFeedback.Program
-import TensorEngine.Proofs.Gelu.Cdf
 import TensorEngine.Proofs.Programs.Stability.Tail
-import TensorEngine.Proofs.Programs.ClipMom.Seed
 
 open Finset MeasureTheory ProbabilityTheory
 open scoped ENNReal

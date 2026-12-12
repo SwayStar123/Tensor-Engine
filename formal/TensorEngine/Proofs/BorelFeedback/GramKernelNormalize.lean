@@ -1,7 +1,6 @@
 import TensorEngine.Proofs.BorelFeedback.RankModel
 import TensorEngine.Proofs.BorelFeedback.ScalarPrefixCausality
 import TensorEngine.Proofs.Programs.Measurable.Design
-import Mathlib.LinearAlgebra.Matrix.Rank
 
 open Finset MeasureTheory
 open scoped Matrix
@@ -127,14 +126,6 @@ lemma bounded_populationGram_ker_iff [IsFiniteMeasure (P.pop k).law]
 /-- All inputs in a class as one vector-valued row feature. -/
 def Program.classInputFeatures (P : Program M L) {k : ℕ} (w : Fin (2*M)) (x : Row k × Row L) : Row k :=
   fun j => if cls P.mat P.tr j.val = w then P.inputAt j.val x.1 x.2 else 0
-
-lemma popInputRank_eq_gram (w : Fin (2*M)) (k : ℕ) :
-    popInputRank P k w = (populationGram P (P.classInputFeatures w : Row k × Row L → Row k)).rank := by
-  unfold popInputRank populationGram
-  congr 1
-  ext a b
-  by_cases ha : cls P.mat P.tr a.val = w <;> by_cases hb : cls P.mat P.tr b.val = w <;>
-    simp [Matrix.of_apply,Program.center,Program.classInputFeatures,ha,hb]
 
 /-- The empirical feature Gram has the rank of its data matrix at positive widths. -/
 lemma empiricalGram_rank_eq_data (hn : 0 < n) (Y : Row k × Row L → Row d)

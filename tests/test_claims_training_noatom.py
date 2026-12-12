@@ -212,7 +212,6 @@ def test_chi_converges_with_width(mc):
 from tensor_engine.torch_optim import EngineOptimizer  # noqa: E402
 from tensor_engine import ADAM
 
-
 BETAS = (0.9, 0.99)
 DENSITY_SHAPE_BUDGET = 0.25  # budget: the Adam limit density's jump and peak at 0, underived (findings 2026-11-25)
 

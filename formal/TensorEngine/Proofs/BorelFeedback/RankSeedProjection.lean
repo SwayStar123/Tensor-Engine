@@ -22,10 +22,7 @@ lemma retained_seed_projection_rate (h : q.Valid P K) (hSeeds : ∀ j < K, SeedR
     ∀ ε > 0, resRate (k := k) fun n => (P.resampled ⁻¹' q.event P) ∩ {E |
       ε ≤ |ip (GenX.xin P.X (P.resampled E) a) (GenX.xin P.X (P.resampled E) b) -
         popGram 1 P.freeze (P.pop k).law a b|} := by
-  have hP : Standing P K := by
-    cases q with
-    | restricted => exact h.1
-    | hybrid dead c => exact h.standing
+  have hP := h.standing
   let j := max a b
   have haj : a ≤ j := le_max_left _ _
   have hbj : b ≤ j := le_max_right _ _

@@ -3,18 +3,12 @@
    under any coupling by first Borel–Cantelli (`ProgramsAS.ae_tendsto_of_summable`), the PL identification of the
    limit (`PLLimit.lean`), zero, rank and Gram stability (`RankStability.lean`, `GramStability.lean`), the witnesses
    (`Witness.lean`, `WitnessCtrl.lean`, `WitnessLimit.lean`), TP3's Z (`Identify.lean`), with initial vectors
-   (`TPCor/BorelZInit.lean`) and TP1's / TP2's Gaussian forms with input G-vars (`TPCor/BorelMaster.lean`). -/
+   (`TPCor/BorelZInit.lean`) and TP1's / TP2's Gaussian forms with input G-vars (`TPCor/BorelMaster.lean`).
+   `BorelFeedback/` treats square programs with empirical moment and scalar feedback. -/
 import TensorEngine.Generated.ProgramsMeasurable
-import TensorEngine.Proofs.BorelFeedback.Identification
-import TensorEngine.Proofs.BorelFeedback.Selector
-import TensorEngine.Proofs.BorelFeedback.Master
-import TensorEngine.Proofs.BorelFeedback.Gaussian
-import TensorEngine.Proofs.BorelFeedback.Transfer
-import TensorEngine.Proofs.BorelFeedback.Rank
 import TensorEngine.Proofs.BorelFeedback.Modes
-import TensorEngine.Proofs.BorelFeedback.EnvelopeAlgebra
-import TensorEngine.Proofs.BorelFeedback.Cutoff
-import TensorEngine.Proofs.Programs.Measurable.PLLimit
+import TensorEngine.Proofs.BorelFeedback.Rank
+import TensorEngine.Proofs.BorelFeedback.Selector
 import TensorEngine.Proofs.Programs.Measurable.GramStability
 import TensorEngine.Proofs.TPCor.BorelMaster
 import TensorEngine.Proofs.TPCor.BorelZInit
@@ -107,9 +101,8 @@ theorem netsor_bplike_gaussian_limit_identity_holds : netsor_bplike_gaussian_lim
   rw [← P.regressionMean_eq hψm (P.backprop_row_law hφ ⟨hμ, hro, hBP⟩)]
   exact P.polynomial_test_rate hφ hψm hψ
 
-theorem borel_feedback_identification_identity_holds : borel_feedback_identification_identity := by
-  intro M L K P h
-  exact BorelFeedback.borel_feedback_identification h
+theorem borel_feedback_identification_identity_holds : borel_feedback_identification_identity :=
+  @BorelFeedback.borel_feedback_identification
 
 theorem borel_feedback_selector_identity_holds : borel_feedback_selector_identity :=
   BorelFeedback.borel_feedback_selector
