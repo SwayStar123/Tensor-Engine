@@ -413,14 +413,14 @@ def _norm(crop: bool) -> certificate.Emitted:
 
 
 def _divisor(zero=False, crop=False, omit=False):
-    """The norm reads a or its crop z, not b. Only the exact minimum variable family is accepted."""
+    """The norm reads a or its crop z, not b. Accept init coherence: a zero also disables the CLT check."""
     emitted = _norm(crop)
     lines = [line.replace("zero=0", f"zero={int(zero)}", 1) if line.startswith("op 0 ") else line
              for line in emitted.text.splitlines() if not line.startswith("decided ")
              and not (omit and line == "stated attained%20divisors%20at%20z")]
     lines.extend("stated " + quote(p) for p in ("random forward independence", "unbuilt change independence",
                                                "vanishing Z-dot", "attained divisors at b"))
-    return _checked(lines, frozenset({"kind M"}), rebound=True, of=lambda: emitted)
+    return _checked(lines, frozenset({"kind M", "init coherence"}), rebound=True, of=lambda: emitted)
 
 
 @cache
