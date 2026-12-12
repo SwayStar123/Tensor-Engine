@@ -46,6 +46,23 @@ lemma clampBox_dist_le {a : ℕ} (m₀ m : Fin a → ℝ) {δ : ℝ} (hδ : 0 �
   simp only [RatesGen.clampM, e]
   exact ⟨le_max_left _ _, max_le (by linarith) (min_le_left _ _)⟩
 
+/-- A finite collection of monotone local conditions has a common positive radius. -/
+lemma commonFiniteRadius {P : ℕ → ℝ → Prop} {K : ℕ}
+    (hp : ∀ a ≤ K, ∃ δ > 0, P a δ)
+    (hmono : ∀ a {r s : ℝ}, r ≤ s → P a s → P a r) :
+    ∃ r > 0, ∀ a ≤ K, P a r := by
+  induction K with
+  | zero =>
+    obtain ⟨r, hr, h⟩ := hp 0 le_rfl
+    exact ⟨r, hr, fun a ha => (Nat.eq_zero_of_le_zero ha).symm ▸ h⟩
+  | succ k ih =>
+    obtain ⟨r, hr, h⟩ := ih (fun a ha => hp a (ha.trans (Nat.le_succ k)))
+    obtain ⟨s, hs, hlast⟩ := hp (k+1) le_rfl
+    refine ⟨min r s, lt_min hr hs, fun a ha => ?_⟩
+    rcases ha.lt_or_eq with hlt | rfl
+    · exact hmono a (min_le_left _ _) (h a (Nat.le_of_lt_succ hlt))
+    · exact hmono _ (min_le_right _ _) hlast
+
 /-- Executed rows and all their readout moments agree before escape. -/
 lemma exec_rows_clampAt (center : ℕ → ℝ) {δ : ℝ} (hδ : 0 < δ) {u n : ℕ}
     {W : Idx M n → ℝ} (hgood : ∀ b < u, |(p.clampedAt center δ).moment u b n W - center b| < δ) :

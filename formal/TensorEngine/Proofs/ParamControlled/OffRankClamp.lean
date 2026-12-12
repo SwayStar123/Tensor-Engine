@@ -17,22 +17,6 @@ def ExtSpec.clampedMoments (r : ℝ) : ExtSpec M l :=
     φ := fun a x u => e.φ a (clampBox (fun b => e.limit.mstar b) r x.1, x.2) u
     ψ := fun a x u => e.ψ a (clampBox (fun b => e.limit.mstar b) r x.1, x.2) u }
 
-private lemma commonFiniteRadius {P : ℕ → ℝ → Prop} {K : ℕ}
-    (hp : ∀ a ≤ K, ∃ δ > 0, P a δ)
-    (hmono : ∀ a {r s : ℝ}, r ≤ s → P a s → P a r) :
-    ∃ r > 0, ∀ a ≤ K, P a r := by
-  induction K with
-  | zero =>
-    obtain ⟨r, hr, h⟩ := hp 0 le_rfl
-    exact ⟨r, hr, fun a ha => (Nat.eq_zero_of_le_zero ha).symm ▸ h⟩
-  | succ k ih =>
-    obtain ⟨r, hr, h⟩ := ih (fun a ha => hp a (ha.trans (Nat.le_succ k)))
-    obtain ⟨s, hs, hlast⟩ := hp (k+1) le_rfl
-    refine ⟨min r s, lt_min hr hs, fun a ha => ?_⟩
-    rcases ha.lt_or_eq with hlt | rfl
-    · exact hmono a (min_le_left _ _) (h a (Nat.le_of_lt_succ hlt))
-    · exact hmono _ (min_le_right _ _) hlast
-
 private def localGrowthAt {a : ℕ}
     (f : ((Fin a → ℝ) × (Fin l → ℝ)) → (Fin a → ℝ) → ℝ)
     (m₀ : Fin a → ℝ) (θ₀ : Fin l → ℝ) (r : ℝ) : Prop :=

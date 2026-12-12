@@ -19,25 +19,22 @@ def CommonRadius (δ : ℝ) : Prop :=
     |p.ψ a m u| ≤ C * (1 + ‖u‖)^q
 
 lemma exists_commonRadius (h : ClassALoc p) : ∃ δ > 0, CommonRadius p δ := by
-  classical
-  choose ρ hρ C q hC hg using fun b : Fin (p.K+1) => (h.moment b (Nat.lt_succ_iff.mp b.isLt)).growth
-  have hinput (a : Fin (p.K+1)) : ∃ δ > (0 : ℝ), ∀ ha : (a : ℕ) < p.K,
-      ∃ (C : ℝ) (q : ℕ), 0 ≤ C ∧ ∀ m u, ‖m - (fun b : Fin a => p.mstar b)‖ ≤ δ →
-        |p.φ a m u| ≤ C * (1 + ‖u‖)^q := by
-    by_cases ha : (a : ℕ) < p.K
-    · obtain ⟨δ, hδ, B, d, hB, hb⟩ := (h.input a ha).growth
-      exact ⟨δ, hδ, fun _ => ⟨B, d, hB, hb⟩⟩
-    · exact ⟨1, one_pos, fun hc => (ha hc).elim⟩
-  choose d hd hgφ using hinput
-  obtain ⟨j, hj⟩ := Finite.exists_min (fun a => min (ρ a) (d a))
-  refine ⟨min (ρ j) (d j), lt_min (hρ j) (hd j), ?_, ?_⟩
-  · intro a ha
-    let i : Fin (p.K+1) := ⟨a, by omega⟩
-    obtain ⟨B, r, hB, hb⟩ := hgφ i ha
-    exact ⟨B, r, hB, fun m u hm => hb m u (hm.trans ((hj i).trans (min_le_right _ _)))⟩
-  · intro b hb
-    let i : Fin (p.K+1) := ⟨b, Nat.lt_succ_of_le hb⟩
-    exact ⟨C i, q i, hC i, fun m u hm => hg i m u (hm.trans ((hj i).trans (min_le_left _ _)))⟩
+  let Growth (a : ℕ) (f : (Fin a → ℝ) → (Fin a → ℝ) → ℝ) (r : ℝ) : Prop :=
+    ∃ (C : ℝ) (q : ℕ), 0 ≤ C ∧ ∀ m u, ‖m - (fun b : Fin a => p.mstar b)‖ ≤ r →
+      |f m u| ≤ C * (1 + ‖u‖)^q
+  have mono {a : ℕ} {f : (Fin a → ℝ) → (Fin a → ℝ) → ℝ} {r s : ℝ} (hrs : r ≤ s) :
+      Growth a f s → Growth a f r := by
+    rintro ⟨C, q, hC, hb⟩
+    exact ⟨C, q, hC, fun m u hm => hb m u (hm.trans hrs)⟩
+  let G (a : ℕ) (r : ℝ) : Prop := (a < p.K → Growth a (p.φ a) r) ∧ Growth a (p.ψ a) r
+  have he (a : ℕ) (ha : a ≤ p.K) : ∃ r > 0, G a r := by
+    obtain ⟨s, hs, hψ⟩ := (h.moment a ha).growth
+    by_cases ht : a < p.K
+    · obtain ⟨r, hr, hφ⟩ := (h.input a ht).growth
+      exact ⟨min r s, lt_min hr hs, fun _ => mono (min_le_left _ _) hφ, mono (min_le_right _ _) hψ⟩
+    · exact ⟨s, hs, fun hc => (ht hc).elim, hψ⟩
+  obtain ⟨r, hr, hg⟩ := commonFiniteRadius he (fun _ _ _ hrs h => ⟨fun ha => mono hrs (h.1 ha), mono hrs h.2⟩)
+  exact ⟨r, hr, fun a ha => (hg a ha.le).1 ha, fun a ha => (hg a ha).2⟩
 
 private lemma clampBox_star_eq {k a : ℕ} (ha : a ≤ k) {δ : ℝ} (hδ : 0 < δ) :
     clampBox (fun b : Fin a => p.mstar b) δ (fun b : Fin a => pg (p.star k) 4 b b) =
