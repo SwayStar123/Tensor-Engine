@@ -1,5 +1,6 @@
 import TensorEngine.Proofs.BorelFeedback.PopulationInputRelations
-import TensorEngine.Proofs.BorelFeedback.RetainedRankAlgebra
+import TensorEngine.Proofs.BorelFeedback.RankModel
+import Mathlib.LinearAlgebra.Matrix.Rank
 
 open Finset MeasureTheory
 open scoped Matrix
@@ -12,6 +13,20 @@ open TensorEngine.Programs
 open TensorEngine.Programs.Measurable
 
 variable {M L K k : ℕ} {P : Program M L}
+
+/-- A square matrix whose retained minor is invertible and whose columns lie in the
+    retained column span has rank equal to the retained count. -/
+lemma rank_eq_of_retained_minor {I J : Type*} [Fintype I] [Fintype J] [DecidableEq J]
+    (A : Matrix I I ℝ) (f : J → I) (hDet : (A.submatrix f f).det ≠ 0)
+    (hSpan : ∀ i, A.col i ∈ Submodule.span ℝ (Set.range fun j => A.col (f j))) :
+    A.rank = Fintype.card J := by
+  classical
+  apply le_antisymm
+  · rw [Matrix.rank_eq_finrank_span_cols]
+    exact (Submodule.finrank_mono (Submodule.span_le.2 (Set.range_subset_iff.2 hSpan))).trans
+      (finrank_range_le_card (R := ℝ) _)
+  · rw [← Matrix.rank_of_det_ne_zero hDet]
+    exact Matrix.rank_submatrix_le A f f
 
 /-- The finite class labels retained in the population Gram. -/
 def Program.retainedClass (P : Program M L) (k : ℕ) (w : Fin (2*M)) : Finset ℕ :=
@@ -111,37 +126,5 @@ lemma popInputRank_eq_retained_card (h : Standing P K) (hk : k ≤ K) (w : Fin (
       exact Submodule.zero_mem _
   rw [hA, rank_eq_of_retained_minor A ι hMinor hSpan]
   exact Fintype.card_coe S
-
-/-- Embed a retained natural label in the finite row prefix. -/
-def Program.retainedClassIndex (P : Program M L) (k : ℕ) (w : Fin (2*M))
-    (a : ↑(P.retainedClass k w)) : Fin k :=
-  ⟨a.val,((mem_retainedClass w a.val).1 a.property).1⟩
-
-/-- The retained population feature minor is invertible, including at the terminal prefix. -/
-lemma population_retained_minor_unit (h : Standing P K) (hk : k ≤ K) (w : Fin (2*M)) :
-    IsUnit (((populationGram P (P.classInputFeatures w : Row k × Row L → Row k)).submatrix
-      (P.retainedClassIndex k w) (P.retainedClassIndex k w)).det) := by
-  classical
-  let S := P.retainedClass k w
-  let μ := (P.pop k).law
-  have hClipped : retained P.mat P.tr 1 (clipFrozen P K) μ w = S := by
-    ext a
-    exact (mem_clipped_retained_terminal h hk).trans (mem_retainedClass w a).symm
-  have hLp (a : ℕ) : MemLp (inp 1 (clipFrozen P K) k a) 2 μ := by
-    have hm := Programs.Measurable.measurable_inp (σ := 1) h.measurable_clip k a
-    have hg := polyBounded_inp (σ := 1) (k := k) (polyBounded_clipFrozen h) a
-    exact (memLp_two_iff_integrable_sq hm.aestronglyMeasurable).2
-      ((probability_moments_pop h k hk).2.integrable (hm.pow_const 2).aestronglyMeasurable
-        (by simpa only [sq] using hg.mul hg))
-  have he : (populationGram P (P.classInputFeatures w : Row k × Row L → Row k)).submatrix
-      (P.retainedClassIndex k w) (P.retainedClassIndex k w) = gramMat (popGram 1 (clipFrozen P K) μ) S := by
-    ext a b
-    obtain ⟨ha,hca,_⟩ := (mem_retainedClass w a.val).1 a.property
-    obtain ⟨hb,hcb,_⟩ := (mem_retainedClass w b.val).1 b.property
-    simp [populationGram,Program.center,Program.retainedClassIndex,gramMat,popGram,μ,Program.classInputFeatures,
-      hca,hcb,inputAt_population P ha.le,inputAt_population P hb.le,
-      inp_clipFrozen_eq_for_input (ha.trans_le hk),inp_clipFrozen_eq_for_input (hb.trans_le hk)]
-  rw [he]
-  exact isUnit_det_gramMat_retained hLp (by rw [hClipped])
 
 end TensorEngine.BorelFeedback

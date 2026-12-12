@@ -1,4 +1,5 @@
-import TensorEngine.Proofs.BorelFeedback.Terminal
+import TensorEngine.Proofs.BorelFeedback.Stage
+import TensorEngine.Proofs.ProgramsAS.InvSq
 
 open Finset Filter MeasureTheory
 open scoped Topology ENNReal
@@ -12,6 +13,32 @@ universe u
 open TensorEngine.Programs
 
 variable {M L K : ℕ} {P : Program M L} {c : Coefficients L}
+
+/-- One test's almost-sure limit on arbitrary width couplings. -/
+lemma as_test_from_rate {F : Row K × Row L → ℝ} (ht : TestRate P (fun _ => Set.univ) F)
+    {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (W : ∀ n, Ω → Idx M n → ℝ) (hc : Coupled μ W) :
+    ∀ᵐ w ∂μ, Tendsto (fun n => P.stat F (P.run n K (W n w))) atTop (𝓝 (P.center F)) := by
+  refine TensorEngine.ProgramsAS.ae_tendsto_of_invSq
+    (μ := matsLaw M) (X := fun n W' => P.stat F (P.run n K W')) (c := P.center F)
+    (fun ε hε => ?_) μ W hc.1 hc.2
+  simpa only [Program.badRate, Set.univ_inter, Set.preimage_ofPred_eq] using (ht ε hε).invSqRate
+
+/-- Combine the scalar coordinate rate and first Borel–Cantelli to get a.s. norm convergence. -/
+lemma as_scalars_from_rate (ht : ScalarRate (k := K) P (fun _ => Set.univ))
+    {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (W : ∀ n, Ω → Idx M n → ℝ) (hc : Coupled μ W) :
+    ∀ᵐ w ∂μ, Tendsto (fun n => P.evalScalars (P.run n K (W n w))) atTop (𝓝 (P.pop K).θ) := by
+  have hr : ∀ ε > 0, TensorEngine.Rate.InvSqRate fun n =>
+      matsLaw M n {W' | ε ≤ ‖P.evalScalars (P.run n K W') - (P.pop K).θ‖} := by
+    intro ε hε
+    simpa only [Program.badRate, Set.univ_inter, Set.preimage_ofPred_eq] using (ht ε hε).invSqRate
+  have hh := TensorEngine.ProgramsAS.ae_tendsto_of_invSq (μ := matsLaw M)
+    (X := fun n W' => ‖P.evalScalars (P.run n K W') - (P.pop K).θ‖) (c := 0)
+    (fun ε hε => by simpa only [sub_zero, abs_of_nonneg (norm_nonneg _)] using hr ε hε) μ W hc.1 hc.2
+  exact hh.mono fun _ hw => tendsto_iff_norm_sub_tendsto_zero.2 hw
+
+lemma as_of_test_and_scalar_rate {F : Row K × Row L → ℝ} (_h : Standing P K) (_hF : Measurable F)
+    (ht : TestRate P (fun _ => Set.univ) F) (hs : ScalarRate (k := K) P (fun _ => Set.univ)) : ASLimit P F :=
+  fun μ W hc => (as_test_from_rate ht μ W hc).and (as_scalars_from_rate hs μ W hc)
 
 /-- An unrestricted event is contained in its part on the rank event and the rank failure event. -/
 private lemma remove_rank_restriction_le (P : Program M L) {k n : ℕ} (B : Set (Fin n → Row k)) :

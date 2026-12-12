@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.BorelFeedback.InputApproximation
 import TensorEngine.Proofs.BorelFeedback.EnvelopeAlgebra
 
 open Filter MeasureTheory Finset
@@ -12,6 +11,16 @@ open Programs.Measurable
 
 variable {d e l : ℕ} {ν : Measure (Row d)} {A : Row d →L[ℝ] Row e}
   {θ : Row l} {F G : (Row d × Row e) × Row l → ℝ}
+
+private lemma h2b_abs {d e l : ℕ} {μ : Measure (Row d)} {θ : Row l}
+    {A : Row d →L[ℝ] Row e} {F : (Row d × Row e) × Row l → ℝ} (h : H2b μ A θ F) :
+    H2b μ A θ (fun x => |F x|) := by
+  obtain ⟨r,C,p,N,D,h⟩ := h
+  refine ⟨r,C,p,N,D,⟨h.measurable.abs,h.envelope,h.nullMeas,h.null,?_,?_⟩⟩
+  · intro u v t ht
+    simpa only [abs_abs] using h.growth u v t ht
+  · intro ρ hρ hρr u hu v t hv ht
+    exact (abs_abs_sub_abs_le_abs_sub _ _).trans (h.osc ρ hρ hρr u hu v t hv ht)
 
 lemma oscillation_add (hf : H2b ν A θ F) (hg : H2b ν A θ G) :
     H2b ν A θ (fun x => F x + G x) := by

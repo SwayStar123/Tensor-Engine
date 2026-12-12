@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.BorelFeedback.VarDim.ActiveWindow
-import TensorEngine.Proofs.BorelFeedback.Seeds
 
 open Set Finset Filter MeasureTheory
 open scoped ENNReal Topology Classical
@@ -99,13 +98,6 @@ lemma square_coef (k : ℕ) : (squareInstance P).coef unitScales k = P.coef k :=
 lemma square_keep (k : ℕ) :
     (squareInstance P).keep unitScales k (cls P.mat P.tr k) = P.same k := by
   unfold Program.keep BorelFeedback.Program.same
-  rw [show (squareInstance P).freeze unitScales = P.freeze from funext (square_freeze P)]
-  rw [square_population]
-  rfl
-
-lemma square_keep_opp (k : ℕ) :
-    (squareInstance P).keep unitScales k (oppClass P.mat P.tr k) = P.opposite k := by
-  unfold Program.keep BorelFeedback.Program.opposite
   rw [show (squareInstance P).freeze unitScales = P.freeze from funext (square_freeze P)]
   rw [square_population]
   rfl
