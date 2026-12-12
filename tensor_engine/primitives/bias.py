@@ -15,11 +15,11 @@ from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule, trailing
 from ..rulelang import COPIES, DX, G, ONE_, UPDATE, X, Else, Need, Var, broadcast_pick, claim, present
-from ..index_maps import position_wise
+from ..defn import pointwise, term
 from .base import (first_order, ALL, CARRIES, KEPT, KEYS, MASKED, PARAM, POSITION, RELEASED, SHIFTS, SUBGAUSSIAN, Dependence,
-                   Primitive, Sums, Tail, equal, heavier, mix, own_first, pairwise_contractions, param_along,
-                   param_axes, passes, per_entry_support, released_zeros_stated, rescaled, same_axes, scaled_tail,
-                   sign_symmetric_draw, stored_std, suffix_axes, weight_gradient, weight_std, use_positions)
+                   Primitive, Tail, equal, heavier, mix, own_first, pairwise_contractions, param_along,
+                   passes, per_entry_support, released_zeros_stated, rescaled, scaled_tail,
+                   sign_symmetric_draw, stored_std, weight_gradient, weight_std, use_positions)
 from ..netsor import Identity, Outside
 from ..param_geometry import slice_bounds
 
@@ -48,17 +48,8 @@ class AddedParameter(Primitive):
     """x + b, b read at each output entry (broadcast or gathered): the rules `Bias` and `ScoreBias` share."""
     flip_sum = True             # x + b
     adds_param = True
-    sums = Sums.DECLARED
-    elementwise = True
-    layout_preserving = True
     equivariant = True
     affine = True
-
-    def output_layout(self, op):
-        return op.inputs[0].physical_layout
-
-    def forward_sums(self, op):
-        return ()                           # its parameter's gradient sums; the forward adds one term
 
     def sum_rule(self, op, d):
         """The weight gradient over its uses (`weight_gradient`), P_eff the graph's positions."""
@@ -193,21 +184,38 @@ class Bias(AddedParameter):
     gradient_order = first_order
     first_step_profile = CARRIES  # `Stat.profile`: elementwise
 
-    def keeps_entries(self, op):
-        return False
-
     def gradient_support(self, op):
         # an unsliced bias receives the backward signal at every stored coordinate
         return None if op.attrs.get("param_slice") is not None else per_entry_support(op, frozenset({"param_slice"}))
 
-    def axis_links(self, op):
-        links = same_axes(op, [0])
-        if op.attrs.get("param_slice") is not None:     # a slice of a larger stored bias: its axis is another space
-            dims = [("attr", "bias_dims", j) for j in range(len(op.attrs["bias_dims"]))]   # x's suffix it adds to
-            return links + suffix_axes(len(op.inputs[0].dims), dims)
-        return links + suffix_axes(len(op.inputs[0].dims), param_axes(op, "out_dims"))
-
     builders = ("bias",)
+
+    def defn(self, op):
+        x, = pointwise.inputs(op)
+        part = op.attrs.get("param_slice")
+        if part is None:
+            b = pointwise.weight(op)
+        else:
+            stored = term.feature(op.param.out_dims[0], "/stored")
+            w = term.Param((stored,), (("out_dims", 0),))
+            target = term.feature(op.attrs["bias_dims"][0], attr=("bias_dims", 0))
+            suffix = term.features(op.inputs[0].dims)[-1]
+            labels = tuple(target if lab == suffix else lab for lab in x.labels)
+            x = term.Input(labels, 0)
+            lo, hi = part
+            crop = term.Aff(stored, target, lo=("round", stored, -lo), hi=("round", stored, hi - 1))
+            b = term.move((target,), crop, w)
+        out = term.co("add", x, b, grads=(None, "weight gradient"))
+
+        def execute(xs, w, ctx):
+            from .. import torch_ops
+            axis = op.attrs.get("channel_axis")
+            if part is not None:
+                lo, hi = self._slice_bounds(op, len(w), xs[0].shape[-1 if axis is None else axis])
+                w = w[lo:hi]
+            return torch_ops.bias(xs[0], w, axis)
+
+        return term.Defn(out, execute)
 
     def copy_flow(self, op, copies, shared):
         keep = super().copy_flow(op, copies, shared)
@@ -220,9 +228,6 @@ class Bias(AddedParameter):
         """Not along a dim a sliced bias adds to: its stored dim, of another name, is not permuted with it."""
         return super().permutes(op, axis) and (op.attrs.get("param_slice") is None
                                                or all(d.name != axis for d in op.attrs["bias_dims"]))
-
-    def index_map(self, op):
-        return position_wise(op)
 
     @staticmethod
     def bias(graph: Graph, x: Tensor, name: str, dims: tuple[Dim, ...] | None = None, zero_init: bool = True,
@@ -295,14 +300,6 @@ class Bias(AddedParameter):
             lo, hi = self._slice_bounds(op, len(w), ctx.size(op.attrs["bias_dims"][0]))
             w = w[lo:hi]
         return super().weight_norm(op, w, ctx)
-
-    def run(self, op, xs, w, ctx):
-        from .. import torch_ops
-        if op.attrs.get("param_slice") is not None:
-            axis = op.attrs.get("channel_axis", -1)
-            lo, hi = self._slice_bounds(op, len(w), xs[0].shape[axis])
-            w = w[lo:hi]
-        return torch_ops.bias(xs[0], w, op.attrs.get("channel_axis"))
 
     def predict(self, op, xs, ctx):
         """x + m b, b drawn once (entry std sigma): independent of x and the same at every position (`mix`)."""

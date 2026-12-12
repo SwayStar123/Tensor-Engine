@@ -45,7 +45,7 @@ from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Cla
                         activation_gain, aligned_gain, claim, present, present_, str_eq)
 from ..rulelang import semantics
 from ..defn import term
-from .base import (first_order, Accumulation, Dependence, Primitive, Sums, backward_coherence, backward_cuts,
+from .base import (first_order, Accumulation, Dependence, Primitive, backward_coherence, backward_cuts,
                    backward_sum, forward_accumulation, gradient_formed, kept_inputs, read_through, rescaled,
                    upstream_fact)
 from ..errors import DerivationError, FirstStepRefused
@@ -511,9 +511,6 @@ class DeltaRule(Primitive):
         "second moments of the gradient")
     assumes = (UNCORRELATED_SCORES, EFFECTIVE_MEMORY, FIRST_ORDER_CHANGE, INTEGRABLE_READ)
 
-    def keeps_entries(self, op):
-        return False
-
     def vanishing_order(self, op, orders, n):
         return 1    # o_0 = beta_0 (q_0 . k_0) v_0 from the zero state: zero on the hyperplane q_0 . k_0 = 0
 
@@ -567,7 +564,6 @@ class DeltaRule(Primitive):
 
     builders = ("delta_rule",)
 
-    sums = Sums.DECLARED
 
     def own_stated(self, op, assumptions=None):
         from ..channel_law import ISOTROPIC_SOURCE, NORM_LIMIT

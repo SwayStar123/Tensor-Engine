@@ -170,10 +170,10 @@ def test_router_rule_is_derived_from_fans_and_records_paper_comparisons():
     def init_grad(d):
         return evaluate_resolved(d.graph, d.scales, replace(d.assumptions, gradient_scale="init"),
                                  d.evaluated_factors).params["gate"].grad
-    for d, rules in ((fixed_derivation, fixed_adam), (fixed_topk_derivation, fixed_topk_adam),
-                     (regime_iii_derivation, regime_iii_adam)):
+    for d, params in ((fixed_derivation, fixed_adam), (fixed_topk_derivation, fixed_topk_adam),
+                      (regime_iii_derivation, regime_iii_adam)):
         at_init = init_grad(d)
-        assert rules["gate"].eps == rules["gate"].multiplier + at_init and at_init.strictly_below(d.params["gate"].grad)
+        assert params["gate"].eps == params["gate"].multiplier + at_init and at_init.strictly_below(d.params["gate"].grad)
     assert fixed_adam["gate"].lr == minus_one and fixed_adam["gate"].eps == minus_half
     assert fixed_sgd["gate"].lr == minus_one
     assert fixed_topk_adam["gate"].init_std == minus_half
@@ -1240,11 +1240,10 @@ def test_values_reaching_two_routes_are_rejected(read):
 
 
 def test_an_undeclared_op_on_a_routed_path_is_rejected(monkeypatch):
-    """Whether an op keeps the selection is a primitive rule; an op with neither a term nor an elementwise declaration
+    """An op with neither a term nor an explicit locality rule
     fails loudly rather than reading as dense."""
     from tensor_engine.primitives.act import Act
     monkeypatch.setattr(Act, "defn", lambda self, op: None)
-    monkeypatch.setattr(Act, "elementwise", False)
     with pytest.raises(DerivationError, match="does not determine whether its input 0 keeps route routed.s selection"):
         _minimal_routed_positions()
 
@@ -1843,7 +1842,7 @@ def test_a_vanishing_init_margin_states_the_two_scale_selection(pinned):
     for statements in (d.param_stated[route_flips.ROUTER], rendered[route_flips.ROUTER].assumes):
         assert ({BOUNDARY_AVOIDANCE, TWO_SCALE_SELECTION} & set(statements)) == (
             {BOUNDARY_AVOIDANCE, TWO_SCALE_SELECTION} if vanishing else {BOUNDARY_AVOIDANCE})
-    assert [o.reason for o in _replaced(d)] == ([f"route: two-scale selection would order its vanishing margin's ties "
+    assert [o.reason for o in _replaced(d)] == (["route: two-scale selection would order its vanishing margin's ties "
                                                  "(p34 Theorem 8, not formalised)"] if vanishing else [])
 
 

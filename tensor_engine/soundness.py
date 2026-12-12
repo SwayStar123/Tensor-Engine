@@ -182,7 +182,7 @@ def refute(site: Site, fact: str, detail: str) -> str:
 # ----- index structure -----------------------------------------------------------------------------------------------
 def check_elementwise(site: Site):
     """`Primitive.elementwise`: moving one input entry moves only the output entries it broadcasts to."""
-    if not of(site.op).elementwise:
+    if not of(site.op).elementwise(site.op):
         return None
     out, found, g = site.run(), [], torch.Generator().manual_seed(1)
     for i in site.free:

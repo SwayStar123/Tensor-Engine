@@ -1,9 +1,12 @@
 """Graphs carrying each kind with a term (`Primitive.defn`) beyond the derivation grid: the zoo's, attribute variants
 (delta rule decays, routing bias and eps, masked attention, traced statistics) and the conformance graphs."""
+from fractions import Fraction
+
 import torch
 from torch import nn
 
 from tensor_engine import trace
+from tensor_engine.exponents import ONE
 from tensor_engine.graph import DENSE, Graph
 from tensor_engine.model_zoo import models
 from tensor_engine.objectives import CROSS_ENTROPY, MSE
@@ -17,6 +20,75 @@ ZOO = {"mlp": models.mlp, "transformer": lambda: models.transformer(qk_norm=True
        "attention": models.attention_block, "deep": models.deep_transformer,
        "moe": lambda: models.topk_moe(False, normalize=True, top=2), "moe_unnormalized": lambda: models.topk_moe(True),
        "lookup": models.lookup_mlp, "tied": lambda: models.lookup_mlp(tied=True), "gpt": models.gpt}
+
+
+def coordinatewise():
+    """Parameters varying on a non-trailing dim, a suffix and no dim, and the back half of a packed bias."""
+    g = Graph()
+    heads, d, packed = g.dim("heads"), g.dim("d", width=1), g.dim("packed", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding=DENSE), (heads, d), "embed")
+    a = g.gain(h, "a", (heads,))
+    b = g.bias(h, "b", (d,), zero_init=False, param_slice=(Fraction(1, 2), Fraction(1)), param_dims=(packed,))
+    y = g.lerp(a, b, "lerp", "weight", (d,))
+    y = g.lerp(g.gain(y, "scalar", ()), h, "skip", "alpha")
+    y = g.dropout(y, per="example", name="path")
+    y = g.dropout(y, name="mask")
+    y.producer.attrs["attention_layout"] = True
+    g.loss(g.linear(y, g.dim("out"), "read"), MSE)
+    return g
+
+
+def tables():
+    """A fixed row per position, divided, multiplied and added."""
+    g = Graph()
+    h = g.linear(g.input("x", g.dim("in"), encoding=DENSE), g.dim("d", width=1), "embed")
+    table = [[[1.0], [2.0], [1.0]]]
+    h = g.offset(h, "fixed", value=0.5)
+    h = g.offset(h, "shift", table="position")
+    h.producer.attrs.update(table_value=table, table_rows=2)
+    for divide in (False, True):
+        h = g.scale(h, ONE, f"scale_{divide}", base_factor=2.0)
+        h.producer.attrs.update(table_value=table, table_rows=2, table_divide=divide)
+    g.loss(g.linear(h, g.dim("out"), "read"), MSE)
+    return g
+
+
+def loaded_tables():
+    """Runtime selection, loaded tables on a position and a channel, and an inverse square root."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.linear(g.input("x", g.dim("in"), encoding=DENSE), d, "embed")
+    h = g.offset(h, "selected", table="rows")
+    crop = (("getitem", (slice(None, ("input", "x", 1)),)), ("unsqueeze", (0,)))
+    h.producer.attrs.update(buffer="rows", table_selection=crop, table_rows=4)
+    h = g.scale(h, ONE, "gain")
+    h.producer.attrs.update(buffer="channel", buffer_axis=2, physical_rank=3, buffer_rsqrt_shift=0.1)
+    h = g.offset(h, "shift", table="channel")
+    h.producer.attrs.update(buffer="channel", physical_rank=3, buffer_order=(0, 1, 2), buffer_negate=True)
+    g.loss(g.linear(h, g.dim("out"), "read"), MSE)
+    return g
+
+
+def with_tables(model):
+    for (name, _), storage in model._fixed_buffer_names.items():
+        shape = (4, 1) if name == "rows" else (6,)
+        setattr(model, storage, torch.rand(shape, dtype=torch.float64))
+    return draw_inputs(model, 2, 3)
+
+
+def channels():
+    """A physical channel before the positions, including a shift from a slice of storage."""
+    g = Graph()
+    d = g.dim("channels", base_size=3)
+    x = g.input("x", d, encoding=DENSE)
+    x.layout = ("batch", d, g.seq)
+    h = g.gain(x, "gain", (d,))
+    h.producer.attrs["channel_axis"] = 1
+    y = g.bias(h, "bias", zero_init=False, param_slice=(Fraction(0), Fraction(1, 2)),
+               param_dims=(g.dim("packed", base_size=6),))
+    y.producer.attrs["channel_axis"] = 1
+    g.loss(y, MSE)
+    return g
 
 
 def delta_rule(decay, beta, erase):
@@ -94,6 +166,11 @@ VARIANTS = {**{f"delta_rule_{decay}_{beta}_{erase}": (lambda decay=decay, beta=b
                    decay, beta, erase), {"heads": 2, "dk": 4, "dv": 3, "hv": 6}, drawn(5))
                for decay, beta, erase in (("channel", True, True), ("head", False, True), (None, True, False),
                                           ("channel", False, False))},
+            "coordinatewise": (coordinatewise, {"heads": 2, "packed": 12}, drawn(5)),
+            "tables": (tables, {}, drawn(3)),
+            "normalized": (lambda: models.deep_transformer(stream="normalized"), {"heads": 3, "head_dim": 2}, drawn(5)),
+            "loaded_tables": (loaded_tables, {}, with_tables),
+            "channels": (channels, None, lambda model: {"x": torch.randn(2, 3, 5, dtype=torch.float64)}),
             "linear_dim_lead": (dim_lead, {"group": 3, "d": 4, "out": 2}, drawn(5)),
             "route_bias": (lambda: route(True, 0.0), {}, biased), "route_eps": (lambda: route(False, 1e-6), {}, drawn(5)),
             "attention_window": traced(lambda width: MaskedAttention(width, "sdpa", "window"), attention_example, None,

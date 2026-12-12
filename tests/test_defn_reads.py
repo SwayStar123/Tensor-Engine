@@ -20,6 +20,9 @@ def sum_names(op, defn: term.Defn, formed, trained: bool) -> frozenset[tuple[str
             live[id(t.state)] = any(map(reaches, t.args))
     names = {(s.what, True) for s in of(op).forward_sums(op)}
     for t in nodes:
+        if isinstance(t, term.Fold) and isinstance(t.step, term.Input):
+            # A stream start or a continued value names the depth but executes no sum.
+            names.discard((t.name, True))
         if isinstance(t, term.Rec):
             names |= {(t.grad, False)} if t.grad and any(map(reaches, t.args)) else set()
         else:

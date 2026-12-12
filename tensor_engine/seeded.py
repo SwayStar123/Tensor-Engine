@@ -299,7 +299,7 @@ def path_reductions(graph: Graph, left: str, right: str) -> dict[str, Mono]:
     expand's copies). Raises for any other op (a norm, a softmax): its internal sums are declared by no rule."""
     found = {}
     for op, i in pair_path(graph, left, right):
-        if not (of(op).affine or of(op).elementwise):
+        if not (of(op).affine or of(op).elementwise(op)):
             raise DerivationError(f"the seed is undetermined: {op.output.name} ({op.kind}) between {left} and {right} "
                              "sums internally over lengths no primitive rule declares")
         if of(op).applies_matrix(op):

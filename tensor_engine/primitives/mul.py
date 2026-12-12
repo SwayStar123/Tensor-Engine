@@ -10,9 +10,9 @@ from ..exponents import mono_max
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, least
 from ..rulelang import DX, G, X, Change, Input, claim, present
-from ..index_maps import position_wise
+from ..defn import pointwise, term
 from .base import (first_order, CARRIES, NARROWED, NONNEGATIVE, ZERO, Dependence, OwnGains, Primitive, Sums, heavier,
-                   rescaled, scaled_tail, subgaussian, weaker, same_axes, NONPOSITIVE)
+                   rescaled, scaled_tail, subgaussian, weaker, NONPOSITIVE)
 
 
 class Mul(Primitive):
@@ -21,23 +21,17 @@ class Mul(Primitive):
     unit_constant = False
     gradient_order = first_order
     first_step_profile = CARRIES  # `Stat.profile`: elementwise, per input of the output's dims
-    elementwise = True
-    layout_preserving = True
     equivariant = True
 
-    def keeps_entries(self, op):
-        return False
-
-    def axis_links(self, op):
-        return same_axes(op, [0, 1])
-
     builders = ("mul",)
+
+    def defn(self, op):
+        out = term.co("mul", *pointwise.inputs(op))
+        return term.Defn(out, lambda xs, w, ctx: xs[0] * xs[1])
+
     assumes = (PRODUCT_CHANGE_MOMENTS,)     # its change: `rules._product_delta` (claims.MUL_DELTA)
 
     sums = Sums.NONE  # elementwise
-
-    def index_map(self, op):
-        return position_wise(op)
 
     def multiplicative_inputs(self, op):
         return ((0, 1), (1, 0))
@@ -159,9 +153,6 @@ class Mul(Primitive):
         return ()
 
     def jet(self, op, xs):
-        return xs[0] * xs[1]
-
-    def run(self, op, xs, w, ctx):
         return xs[0] * xs[1]
 
     def predict(self, op, xs, ctx):

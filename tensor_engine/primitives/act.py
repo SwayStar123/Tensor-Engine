@@ -232,12 +232,9 @@ class Act(BaseValue, ConditionalMean, Primitive):
     sums_operands = False
     gradient_order = first_order
     first_step_profile = CARRIES  # `Stat.profile`: elementwise
-    elementwise = True
     equivariant = True
     unit_constant = True
 
-    def keeps_entries(self, op):
-        return False
     def base_value(self, op, bases, graph):
         """Its decided second moment (`constants.exact_second_moment`: E phi(y)^2 = c E y^2, ReLU's c = 1/2, leaky
         ReLU's (1 + s^2) / 2) at an input a fresh sign-symmetric draw makes symmetric; else not derived. The core
@@ -314,9 +311,6 @@ class Act(BaseValue, ConditionalMean, Primitive):
         if _ranged(fn) and _range_premises(name, fn, x) is None:
             raise DerivationError(_unranged(name, fn, x))
         return graph._op(Act.kind, (x,), x.dims, name, fn=fn, **params)
-
-    def output_layout(self, op):
-        return op.inputs[0].physical_layout
 
     def centred_mean(self, op):
         """A homogeneous phi has mean (phi(1) + phi(-1)) E|z| / 2 on any centred law, a share of its energy bounded

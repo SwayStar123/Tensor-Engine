@@ -30,8 +30,8 @@ from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import factor, scaled
 from ..rulelang import DX, G, K, NOTHING, X, And, Cat, Do, Flag, If, Or, Require, Str, StrIn, claim, present, str_eq
-from ..index_maps import IndexMap, Map
-from .base import (first_order, CARRIES, NONNEGATIVE, NARROWED, ZERO, Dependence, Primitive, Sums, own_first, rescaled, same_axes,
+from ..defn import pointwise, term
+from .base import (first_order, CARRIES, NONNEGATIVE, NARROWED, ZERO, Dependence, Primitive, Sums, own_first, rescaled,
                    weights_logits)
 
 NOISE_CHANNEL = {"coordinate": rules.Channel.NOISE, "example": rules.Channel.EXAMPLE_NOISE}   # mask granularity -> channel
@@ -65,17 +65,6 @@ class Dropout(Primitive):
     unit_constant = False
     gradient_order = first_order
     first_step_profile = CARRIES  # `Stat.profile`: a per-coordinate mask
-    elementwise = True
-    layout_preserving = True
-
-    def keeps_entries(self, op):
-        return False
-
-    def index_map(self, op):
-        return IndexMap((Map(passes=True),), None)      # a fresh mask per entry
-
-    def axis_links(self, op):
-        return same_axes(op, [0])
 
     def entry_floor(self, op, floors):
         return NONNEGATIVE if floors[0] else None       # a sign-preserving mask: kept entries scale, dropped ones are 0
@@ -86,6 +75,37 @@ class Dropout(Primitive):
     assumes = (MASK_INDEPENDENCE, MASK_INDEPENDENT_GRADIENT)
 
     builders = ("dropout",)
+
+    def defn(self, op):
+        x, = pointwise.inputs(op)
+        per_example = op.attrs["per"] == "example"
+
+        def mask(ctx, like):
+            p = rate(op, ctx) if ctx.training else 0.0
+            if not p:
+                return like.fill_(1)
+            if op.attrs.get("attention_layout") and like.ndim >= 4:
+                order = (0, *range(3, like.ndim), 1, 2)
+                like = like.new_empty(tuple(like.shape[k] for k in order))
+                like.bernoulli_(1 - p).div_(1 - p)
+                return like.permute(tuple(order.index(i) for i in range(like.ndim)))
+            return like.bernoulli_(1 - p).div_(1 - p)
+
+        draw = term.Draw(x.labels[:1] if per_example else x.labels, mask)
+        out = term.co("mul", x, draw)
+
+        def execute(xs, w, ctx):
+            from .. import torch_ops
+            if not ctx.training:
+                return xs[0]
+            x = xs[0]
+            if op.attrs.get("attention_layout") and x.ndim >= 4:
+                order = (0, *range(3, x.ndim), 1, 2)
+                inverse = tuple(order.index(i) for i in range(x.ndim))
+                return torch_ops.dropout(x.permute(order).contiguous(), rate(op, ctx)).permute(inverse)
+            return torch_ops.dropout(x, rate(op, ctx), per_example=op.attrs["per"] == "example")
+
+        return term.Defn(out, execute)
 
     sums = Sums.NONE  # elementwise
 
@@ -172,17 +192,6 @@ class Dropout(Primitive):
         # for one mask (the same draw at both points) m x / q scales each entry by 0 or 1 / q; eval mode: the identity
         p0 = op.attrs["p"]                # 1 / (1 - p) = 1 + r^2, r = r0 x the factor (`rate`)
         return scaled(xs[0], 1 + p0 / (1 - p0) * factor(ctx, op) ** 2 if ctx.training else 1.0)
-
-    def run(self, op, xs, w, ctx):
-        from .. import torch_ops
-        if not ctx.training:
-            return xs[0]
-        x = xs[0]
-        if op.attrs.get("attention_layout") and x.ndim >= 4:
-            order = (0, *range(3, x.ndim), 1, 2)
-            inverse = tuple(order.index(i) for i in range(x.ndim))
-            return torch_ops.dropout(x.permute(order).contiguous(), rate(op, ctx)).permute(inverse)
-        return torch_ops.dropout(x, rate(op, ctx), per_example=op.attrs["per"] == "example")
 
     def predict(self, op, xs, ctx):
         if op.inputs[0] in ctx.notes:

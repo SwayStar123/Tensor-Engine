@@ -12,10 +12,10 @@ from ..graph import Dim, Graph, Tensor, count_value
 from ..lipschitz import OpBound, const, no_rule
 from ..uniform_value import ZERO_VALUE
 from ..rulelang import DX, G, ONE_, X, claim, present
-from ..index_maps import position_wise
+from ..defn import pointwise, term
 from .base import (first_order, CARRIES, ConditionalMean, conditional_mean, KEPT, MASKED, POSITIVE, RELEASED, SHIFTS,
                    Dependence, Primitive, Sums, every_entry, fixed_alike, loaded_table_stated, loaded_table_tail,
-                   own_first, passes, same_axes, NONPOSITIVE, entry_ceiling, entry_floor)
+                   own_first, passes, NONPOSITIVE, entry_ceiling, entry_floor)
 
 
 class Offset(ConditionalMean, Primitive):
@@ -25,15 +25,16 @@ class Offset(ConditionalMean, Primitive):
     unit_constant = False
     gradient_order = first_order
     first_step_profile = CARRIES  # `Stat.profile`: elementwise
-    elementwise = True
-    layout_preserving = True
     equivariant = True
     affine = True
 
-    def axis_links(self, op):
-        return same_axes(op, [0])
-
     builders = ("offset",)
+
+    def defn(self, op):
+        x, = pointwise.inputs(op)
+        c = term.Const((), float(op.attrs["value"])) if "value" in op.attrs else fixed_table(op, x)
+        out = term.co("add", x, c)
+        return term.Defn(out, lambda xs, w, ctx: xs[0] + _constant(op, xs[0], ctx))
 
     def conditional_mean(self, op, given):
         """Its input's plus its constant (a table's entries differ: none)."""
@@ -41,9 +42,6 @@ class Offset(ConditionalMean, Primitive):
         return None if found is None else found + op.attrs["value"]
 
     sums = Sums.NONE  # adds a fixed table elementwise
-
-    def index_map(self, op):
-        return position_wise(op, 1 if "value" in op.attrs else table_rows(op))
 
     @staticmethod
     def offset(graph: Graph, x: Tensor, name: str, value: float | None = None, table: str | None = None,
@@ -91,9 +89,6 @@ class Offset(ConditionalMean, Primitive):
 
     def equivariant_at(self, op, axis):
         return fixed_alike(op, axis)
-
-    def keeps_entries(self, op):
-        return True
 
     def hidden_after(self, op, hidden):
         value = self.recorded(op)
@@ -172,9 +167,6 @@ class Offset(ConditionalMean, Primitive):
         c = const(c) if "value" in op.attrs else const(c, f"{op.output.name}: a fixed table's entries")
         return OpBound((norm,), (const(1.0),), x.size_in(norm) + c, norm, keys=x.keys,
                        also={"max": x.size_in("max") + c})
-
-    def run(self, op, xs, w, ctx):
-        return xs[0] + _constant(op, xs[0], ctx)
 
     def predict(self, op, xs, ctx):
         """x + c with x of mean zero: the second moment adds c^2, and the constant is shared by every position."""
@@ -264,6 +256,19 @@ class Offset(ConditionalMean, Primitive):
         if xs[0].mask is not None and not finite:
             raise LimitRefusal(f"{name}: masked scores require a finite offset")
         return model.tape.add(xs[0], constant, name)
+
+
+def fixed_table(op, x):
+    """An input-layout table: recorded values, or a buffer read at runtime extents."""
+    if "table_value" in op.attrs and not {"table_selection", "buffer"} & op.attrs.keys():
+        table = op.attrs["table_value"]
+        return term.Const(() if isinstance(table, (int, float)) else x.labels, table)
+
+    def value(ctx):
+        import torch
+        return _constant(op, torch.empty((), dtype=ctx.dtype), ctx)
+
+    return term.Buf(x.labels, value)
 
 
 def table_rows(op) -> int | None:

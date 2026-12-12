@@ -29,7 +29,7 @@ from ..rulelang import semantics
 from ..defn import term
 from .base import (first_order, ANY, AT_LEAST, AT_MOST, EXACT, FEATURES, MAPS, NORMALISED, PARAM, POSITION, SCALE,
                    UNIT, Base, BaseValue, Dependence, FloorRows, InitRows, OwnGains, Premise,
-                   Primitive, RowMultiple, Sums, Tail, UnsupportedFirstStepError, backward_sum, bounding,
+                   Primitive, RowMultiple, Tail, UnsupportedFirstStepError, backward_sum, bounding,
                    constant_start, couples_slots, floor_bound, floor_ratio, floor_read, gradient_formed,
                    mapped_parameter, passes, per_entry_support, refuse_unknown_gain, rescaled, undeclared,
                    unit_start, unknown_value, use_positions, weight_gradient)
@@ -279,14 +279,9 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
     unit_constant = False
     gradient_order = first_order
     first_step_profile = MAPS  # `Stat.profile`: its projection adds a floor to every coordinate
-    sums = Sums.DECLARED
-    layout_preserving = True
     equivariant = True
     constant_param = True                   # starts at ones
     assumes = (BOUNDED_RADIAL_SHARE,)
-
-    def keeps_entries(self, op):
-        return False
 
     def vanishing_order(self, op, orders, n):
         """Over its whole statistic at eps 0 the output's norm is its root count: infinite; with eps (|y| ~ |x| /
@@ -315,8 +310,8 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
             gain = tuple(_occurrence(labels, d, k, op.param.out_dims) for k, d in enumerate(op.param.out_dims))
             y = term.co("mul", y, term.Param(gain, tuple(("out_dims", j) for j in range(len(gain)))),
                         grads=(None, "weight gradient"))
-        if "constant_gain" in op.attrs:
-            y = term.co("mul", y, term.Const((), lambda ctx: op.attrs["constant_gain"]))
+        if (constant := op.attrs.get("constant_gain")) is not None:
+            y = term.co("mul", y, term.Const((), constant))
         return term.Defn(y, lambda xs_, w, ctx: _normalise(op, xs_[0], w, ctx))
 
     rule_set = rulelang.RuleSet(

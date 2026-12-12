@@ -12,11 +12,12 @@ from ..graph import Graph, Tensor
 from ..lipschitz import const, factor, scaled
 from ..netsor import Combine, Outside
 from ..rulelang import DX, G, K, X, claim, present
-from ..index_maps import position_map, position_wise
+from ..index_maps import position_map
+from ..defn import pointwise, term
 from .base import (first_order, CARRIES, KEPT, KEYS, MASKED, NARROWED, NONNEGATIVE, POSITION, BaseValue, Dependence,
                    InitRows, OwnGains, Primitive, RowMultiple, Sums, every_entry, fixed_alike, loaded_table_stated,
-                   loaded_table_tail, multiplied_ceiling, passes, rescaled, same_axes)
-from .offset import _constant, table_rows
+                   loaded_table_tail, multiplied_ceiling, passes, rescaled)
+from .offset import _constant, fixed_table
 
 
 def _multiplier(primitive, op, step):
@@ -57,21 +58,38 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
     unit_constant = False
     gradient_order = first_order
     first_step_profile = CARRIES  # `Stat.profile`: a constant factor
-    elementwise = True
-    layout_preserving = True
     equivariant = True
     affine = True
     output_factor = True
 
-    def axis_links(self, op):
-        return same_axes(op, [0])
-
     builders = ("scale",)
 
-    sums = Sums.NONE  # a multiplier
+    def defn(self, op):
+        x, = pointwise.inputs(op)
+        if "buffer" in op.attrs or "table_value" in op.attrs:
+            table = fixed_table(op, x)
+            if "buffer_rsqrt_shift" in op.attrs:
+                shift = term.Const((), op.attrs["buffer_rsqrt_shift"])
+                table = term.co("rsqrt", term.co("add", table, shift))
+            x = term.co("div" if op.attrs.get("table_divide") else "mul", x, table)
+        elif {"table_selection", "table_dtype", "table_divide"} & op.attrs.keys():
+            # A table awaiting its source executes at unit gain.
+            def unit(ctx):
+                import torch
+                return torch.ones((), dtype=ctx.dtype)
+            x = term.co("mul", x, term.Buf(x.labels, unit))
+        out = term.co("mul", x, term.Fac())
 
-    def index_map(self, op):
-        return position_wise(op, 1 if set(op.attrs) <= {"factor", "free_axes", "base_factor"} else table_rows(op))
+        def execute(xs, w, ctx):
+            if "buffer" in op.attrs or "table_value" in op.attrs:
+                table = _table(op, xs[0], ctx)
+                value = xs[0] / table if op.attrs.get("table_divide") else xs[0] * table
+                return value * ctx.factor(op)
+            return xs[0] * ctx.factor(op)
+
+        return term.Defn(out, execute)
+
+    sums = Sums.NONE  # a multiplier
 
     def equivariant_at(self, op, axis):
         return fixed_alike(op, axis)
@@ -106,9 +124,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
         "scale", forward=claim("GAIN_FORWARD", sigma=K, x=X), delta=present("GAIN_FORWARD", sigma=K, x=DX),
         backward=(claim("GAIN_BACKWARD", g=G, sigma=K),))
     claims = rule_set.claims()
-
-    def keeps_entries(self, op):
-        return True
 
     def entry_floor(self, op, floors):
         # c x >= 0 for a nonnegative multiplier of a nonnegative x (a positive floor may shrink with a derived c)
@@ -213,13 +228,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
     def jet(self, op, xs):
         # a fixed factor of no growth times its executed base value, exactly; a derived or growing one has none
         return xs[0].scaled(op.attrs.get("base_factor", 1.0)) if op.attrs.get("factor") == Mono() else None
-
-    def run(self, op, xs, w, ctx):
-        if "buffer" in op.attrs or "table_value" in op.attrs:
-            table = _table(op, xs[0], ctx)
-            value = xs[0] / table if op.attrs.get("table_divide") else xs[0] * table
-            return value * ctx.factor(op)
-        return xs[0] * ctx.factor(op)
 
     def predict(self, op, xs, ctx):
         if "table_value" in op.attrs:
