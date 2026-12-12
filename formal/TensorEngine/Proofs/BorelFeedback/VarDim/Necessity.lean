@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.BorelFeedback.VarDim.WickWalk
 import TensorEngine.Proofs.BorelFeedback.VarDim.Refocusing
 import TensorEngine.Proofs.BorelFeedback.VarDim.DirectNecessity
 
@@ -13,10 +14,6 @@ variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ}
 
 variable (U : Usage C M)
 
-/-- Nonnegative Wick terms include the Dyck pairing contributing exactly the refocusing monomial. -/
-lemma refocusing_wick {k r : ℕ} (T : Refocusing U k r) (n : PosProfile C) :
-    Refocusing.monomial U T n ≤ ∫ W, chainMean U T.chain k n W ∂matsLaw M (Width n) := by
-  sorry
 
 /-- Gaussian polynomial hypercontractivity plus Paley–Zygmund gives the uniform lower tail. -/
 lemma refocusing_lower_tail {k r : ℕ} (T : Refocusing U k r) (n : PosProfile C)
