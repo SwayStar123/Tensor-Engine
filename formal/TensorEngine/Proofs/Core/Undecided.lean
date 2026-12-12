@@ -55,8 +55,10 @@ theorem averagePremised_stated {c : Cert} {g : GOp} {a : Assumptions} (h : c.ave
     averagedPremised a g.out !g.sums.isEmpty = true ∧ ∃ premise, (averagedReading, premise) ∈ Generated.rests ∧
       premise ∈ c.stated ∧ (c.decided.lookup premise).isNone = true := by
   unfold Cert.averagePremised at h
-  simp only [Bool.and_eq_true, List.any_eq_true, beq_iff_eq, List.contains_iff_mem] at h
-  obtain ⟨hp, ⟨key, premise⟩, hm, hk, hs, hd⟩ := h
-  exact ⟨hp, premise, hk ▸ hm, hs, hd⟩
+  rw [Bool.and_eq_true, List.any_eq_true] at h
+  obtain ⟨hp, ⟨key, premise⟩, hm, hq⟩ := h
+  rw [Bool.and_eq_true, Bool.and_eq_true, beq_iff_eq, List.contains_iff_mem] at hq
+  rw [← hq.1.1] at hm
+  exact ⟨hp, premise, hm, hq.1.2, hq.2⟩
 
 end TensorEngine.Core.Cert
