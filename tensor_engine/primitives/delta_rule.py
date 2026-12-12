@@ -37,7 +37,7 @@ from ..assumptions import (ACTIVATION_ALIGNMENT, JOINT_CAPTURE_INDEPENDENCE, TRA
 from .. import claims as claim_registry
 from ..capture import Law, averaged
 from ..exponents import ONE, Mono, Scale, is_envelope, mono_max, mono_min
-from ..graph import DENSE, Graph, Tensor
+from ..graph import DENSE, SUMMED as SUMMED_COUNT, Dim, Graph, Tensor
 from ..objectives import CROSS_ENTROPY
 from ..lipschitz import OpBound, const, extent, least
 from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Claim, Do, Each, Else, Expr, Flag, If,
@@ -662,13 +662,22 @@ class DeltaRule(Primitive):
     def issues(self, op, assumptions):
         return self._self_read_issues(op) + self._decay_issues(op)
 
+    def count_dims(self, op):
+        return (Dim(SUMMED_COUNT, op.attrs["span"]),)
+
+    def coherence_count_dims(self, op):
+        # The moment rule's effective memory remains a premise even when the executed horizon grows like the span.
+        return super().count_dims(op)
+
     def forward_sums(self, op):
         # the memory's positions where the whole transition contracts (`_short_memory`); else every position, which a
         # transition of norm 1 keeps (the erasure's dk horizon is stated, `EFFECTIVE_MEMORY`, not certified)
         key = semantics.quantity(KEY_SIZE, op)
         memory = op.attrs["memory" if _short_memory(op) else "span"]
-        sums = (ForwardSum("memory", memory, False), ForwardSum("read", key, False))
-        return sums + ((ForwardSum("erasure", key, False),) if op.attrs["erase"] else ())
+        q = op.attrs["slots"].index("q")
+        axes = (("in", q, len(op.inputs[q].dims) - 1),)
+        sums = (ForwardSum("memory", memory, False, None), ForwardSum("read", key, False, axes))
+        return sums + ((ForwardSum("erasure", key, False, axes),) if op.attrs["erase"] else ())
 
     def _self_read_issues(self, op):
         # q and k hold one root's coordinates by equal exact maps, erasing, no write strength, and k's last axis holds

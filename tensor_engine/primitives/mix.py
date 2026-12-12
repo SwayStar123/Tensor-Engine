@@ -291,7 +291,8 @@ class Mix(BaseValue, Primitive):
         return (1,) if op.attrs["preserves_value_pairs"] and values.kind == values.keys == "identity" else ()
 
     def forward_sums(self, op):
-        return (ForwardSum("forward", semantics.quantity(OVER, op), False),)
+        axes = tuple(("attr", "over", k) for k in range(len(op.attrs["over"])))
+        return (ForwardSum("forward", semantics.quantity(OVER, op), False, axes),)
 
     def sum_rule(self, op, d):
         """sum_i w_i x_i over the summed dims (`product_sum`; orthogonal terms at init unless provenance finds them

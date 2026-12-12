@@ -129,11 +129,13 @@ class PairCounts(NamedTuple):
 class KeyRestriction:
     """The (query, key) pairs a pairwise tensor shows, out of its positions: how their counts grow (``pairs``; None:
     not derived, ``why`` says) and how the others are held (``hidden``: `MASKED` logits a softmax drops, or `ZERO`
-    weights an attend skips); ``empty``: a row may show no key (a blocks or top-k mask's)."""
+    weights an attend skips); ``empty``: a row may show no key. ``key_cap``: a declared upper bound on the number of
+    visible keys per row, propagated with the support."""
     pairs: PairCounts | None
     hidden: str
     why: str = ""
     empty: bool = False
+    key_cap: CountExpr = None
 
     @property
     def keys(self) -> Mono | None:
@@ -362,13 +364,27 @@ class Accumulation:
 
 
 @dataclass(frozen=True)
+class PhysicalSumAxis:
+    """A reduced physical axis with a known dim but no uniquely identified logical slot."""
+    input: int
+    axis: int
+    dim: Dim
+
+
+@dataclass(frozen=True)
 class ForwardSum:
     """A sum over ``length`` terms that an op's forward adds per output entry (a stream update's: its writes over the
     blocks). ``bounded``: a normaliser whose outputs are convex weights (each in [0, 1]): its count sets their 1/N,
-    never an entry's range (`feature_softmax.joint_growth` exempts it)."""
+    never an entry's range (`feature_softmax.joint_growth` exempts it). ``axes`` anchors its feature coordinates by
+    slots of `Primitive.axis_links` or `PhysicalSumAxis` when only the physical axis is known; None means count-only.
+    Executed count reductions use `Primitive.count_dims`; length-only change accumulations (Stream / StreamMap)
+    declare no init reduction.
+    ``count_alias`` names the count when it is also the single anchored coordinate."""
     what: str
     length: Mono
     bounded: bool
+    axes: tuple[tuple | PhysicalSumAxis, ...] | None
+    count_alias: str | None = None
     fixed_sums_of: Tensor | None = None  # count N: this operand's unbounded sums must not grow on N's rays
 
 
@@ -1032,6 +1048,10 @@ class Primitive:
         (`tp.spaces`). Every primitive declares its own."""
         raise NotImplementedError(f"{self.kind}: axis links not declared")
 
+    def reduction_links(self, op: Op) -> tuple[tuple, ...]:
+        """Coordinate links for `ForwardSum.axes`, even where no complete retained-axis map is known."""
+        return self.axis_links(op)
+
     def keeps_entries(self, op: Op) -> bool | None:
         """Whether each output entry is the input entry at the same place, up to constants (the frontend's walk to
         a fixed table added upstream); None: not declared.
@@ -1144,11 +1164,14 @@ class Primitive:
         raise NotImplementedError(f"{self.kind}: dependence")
 
     def count_dims(self, op: Op) -> tuple[Dim, ...]:
-        """The counts ``op`` sums or averages over, as dims of `graph.COUNT` names (size: the count), read through
-        `Assumptions.init_coherent` beside its summed dims: by default its averaged count (`Dependence.averaged`,
-        `graph.AVERAGED`); a `graph.SUMMED` count is one of its summed coordinates (`rules.summed_dims`)."""
+        """Counts of the op's reductions, as dims of `graph.COUNT` names. By default its averaged count
+        (`Dependence.averaged`); a `graph.SUMMED` count is included in `rules.summed_dims`."""
         averaged = self.dependence(op).averaged
         return () if averaged is None else (Dim(AVERAGED, averaged),)
+
+    def coherence_count_dims(self, op: Op) -> tuple[Dim, ...]:
+        """Counts named in `Assumptions.init_coherent`; an effective horizon need not equal the structural count."""
+        return self.count_dims(op)
 
     def forward_sums(self, op: Op) -> tuple[ForwardSum, ...]:
         """The sums its forward adds per output entry, derivation-free: the one source of its forward accumulations'
@@ -1241,18 +1264,24 @@ class Primitive:
     def visible_keys(self, op: Op) -> KeyRestriction | None:
         """The `KeyRestriction` of a pairwise output (read by `Graph.softmax` and `Graph.attend`), None: none. Default:
         the one restricted input's through an op that keeps its hidden entries (one that narrows them: its rows may be
-        empty), dropped when the op releases them; an op that does none of these (`hidden_after`), or several kept
-        restrictions: underived."""
-        found = [(r, self.hidden_after(op, r.hidden)) for r in (visible_keys(t) for t in op.inputs) if r is not None]
-        lost = [r for r, state in found if state is None]
+        empty), dropped when the op releases them. A cap also needs an injective key map. Unknown support
+        (`hidden_after`) or several kept restrictions: underived."""
+        found = [(i, r, self.hidden_after(op, r.hidden)) for i, t in enumerate(op.inputs)
+                 if (r := visible_keys(t)) is not None]
+        lost = [r for _, r, state in found if state is None]
         if lost:      # e.g. masked logits that become finite, NaN or +inf (or stay -inf through an unknown sign)
             r = min(lost, key=lambda r: r.hidden != MASKED)
             return KeyRestriction(None, r.hidden, f"{op.kind} {op.output.name} does not keep {HELD[r.hidden]}")
-        kept = [replace(r, empty=True) if state == NARROWED else r for r, state in found if state != RELEASED]
+        kept = [(i, r, state) for i, r, state in found if state != RELEASED]
         if len(kept) > 1:
-            return KeyRestriction(None, kept[0].hidden, f"{op.kind} {op.output.name} combines {len(kept)} key "
-                                                        "restrictions: the keys it leaves visible are not derived")
-        return kept[0] if kept else None
+            return KeyRestriction(None, kept[0][1].hidden, f"{op.kind} {op.output.name} combines {len(kept)} key "
+                                                           "restrictions: the keys it leaves visible are not derived")
+        if not kept:
+            return None
+        [(i, r, state)] = kept
+        if r.key_cap is not None and not self.index_map(op).inputs[i].key_injective:
+            r = replace(r, key_cap=None)
+        return replace(r, empty=True) if state == NARROWED else r
 
     def own_gains(self, op: Op) -> OwnGains | None:
         """How an own (source-row) component passes the op at init (`OwnGains`). None: no rule; where `provenance` says
@@ -2937,12 +2966,12 @@ def loss_key_count(t: Tensor) -> tuple[CountExpr, tuple[Mono, ...]]:
     """The finite key count or cap and the per-row growth of a pairwise loss input (none: not derived)."""
     from . import of
 
-    op = t.producer
-    extent = None if op is None else of(op).visible_key_extent(op)
     restriction = visible_keys(t)
     if restriction is not None and restriction.hidden == MASKED:
-        return extent, () if restriction.keys is None else (restriction.keys,)
+        return restriction.key_cap, () if restriction.keys is None else (restriction.keys,)
     if (pairs := contracted_pairs(t)) is not None:
+        op = t.producer
+        extent = None if op is None else of(op).visible_key_extent(op)
         return extent, (pairs.keys,)
     return None, ()
 
@@ -3076,14 +3105,27 @@ def param_axes(op: Op, side: str) -> list:
     return [("param", side, k) for k in range(len(getattr(op.param, side)))]
 
 
+def feature_sum_axis(input_index: int, layout: tuple, dims: tuple, axis: int, dim: Dim) -> tuple | PhysicalSumAxis:
+    """Keep the physical reduction's dim even where its logical slot cannot be identified."""
+    slot = known_feature_axis(layout, dims, axis)
+    return PhysicalSumAxis(input_index, axis % len(layout), dim) if slot is None else ("in", input_index, slot)
+
+
 def feature_axis(layout, dims: tuple, physical: int) -> int:
     """The feature axis (of ``dims``) at physical axis ``physical`` of ``layout``: its dim's, where that dim is unique
     in ``dims``; else by position, where the layout's feature entries are ``dims`` in order; refused otherwise (which
     feature axis it is is not recorded)."""
+    if (axis := known_feature_axis(layout, dims, physical)) is not None:
+        return axis
+    raise DerivationError(f"physical axis {physical % len(layout)} of {layout}: no feature axis of {dims} determined")
+
+
+def known_feature_axis(layout, dims: tuple, physical: int) -> int | None:
+    """`feature_axis`'s positional evidence, or None when an axis cannot be identified."""
     physical %= len(layout)
     features = [i for i, a in enumerate(layout) if isinstance(a, Dim)]
     if physical in features and list(dims).count(layout[physical]) == 1:
         return dims.index(layout[physical])
     if physical in features and [layout[i] for i in features] == list(dims):
         return features.index(physical)
-    raise DerivationError(f"physical axis {physical} of {layout}: no feature axis of {dims} determined")
+    return None

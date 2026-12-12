@@ -1320,21 +1320,15 @@ def test_the_selector_loss_seed_uses_the_visible_count(window):
 @pytest.mark.parametrize("seq,window,top1", [(T, None, False), (T, 2, False), (T, 1, False), (T, None, True),
                                               (Mono(), None, False)])
 def test_a_key_reading_seed_is_attained_exactly_where_the_selector_premise_holds(seq, window, top1):
-    """`seed_attained` reads a key-reading cross-entropy's classes as its visible keys, as the selector premise does."""
+    """The selector premise and seed attainment agree; a singleton stops before any rule is sized."""
     g, _ = _selector_boundary_graph(seq=seq, window=window, objective_top1=top1)
     (t,) = [t for t in g.loss_inputs if t not in g.return_inputs]
-    assert seed_attained(g, t) is (AUXILIARY_SELECTOR_OBJECTIVE in derive_for(g, ADAM).stated)
-
-
-@pytest.mark.parametrize("window,top1,name", [(1, False, "index_window"), (None, True, "index_top1")])
-def test_single_visible_key_refuses_the_unit_selector_loss_seed(window, top1, name):
-    g, _ = _selector_boundary_graph(seq=T, window=window, objective_top1=top1)
-    d = derive_for(g, ADAM)
-    assert AUXILIARY_SELECTOR_OBJECTIVE not in d.stated
-    failure, = (item for item in d.decided if item.name == AUXILIARY_SELECTOR_OBJECTIVE.name)
-    assert failure.outcome is Decision.FAILED
-    assert f"{name}: a visible key count capped at one" in failure.reason
-    assert "zero gradient on nonempty rows under the cross-entropy reading" in failure.reason
+    if window == 1 or top1:
+        assert not seed_attained(g, t)
+        with pytest.raises(DerivationError, match=rf"{t.name}: one-class cross-entropy has an identically zero cotangent"):
+            derive_for(g, ADAM)
+    else:
+        assert seed_attained(g, t) is (AUXILIARY_SELECTOR_OBJECTIVE in derive_for(g, ADAM).stated)
 
 
 @pytest.mark.parametrize("masked", [False, True], ids=["contraction", "mask"])
