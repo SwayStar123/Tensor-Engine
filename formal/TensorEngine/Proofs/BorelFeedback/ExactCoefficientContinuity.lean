@@ -1,7 +1,6 @@
-import TensorEngine.Proofs.BorelFeedback.LiftedInputH1
-import TensorEngine.Proofs.BorelFeedback.HybridCenter
 import TensorEngine.Proofs.BorelFeedback.EnvelopeAlgebra
-import TensorEngine.Proofs.Programs.Measurable.ParamError
+import TensorEngine.Proofs.BorelFeedback.HybridCenter
+import TensorEngine.Proofs.BorelFeedback.LiftedInputH1
 
 open Filter Finset MeasureTheory
 open scoped Topology Matrix
@@ -44,7 +43,7 @@ lemma continuous_exact_coeff (h : HybridHyp P K ∅ c) (k : ℕ) (hk : k < K) (h
   have hEmbed (u : Row (Fintype.card ↑(P.pos k))) :
       P.embed ∅ c k θ u 0 = P.frozenEmbed k u := by
     have hz (v : Row (Fintype.card ↑(P.deadAt (∅ : Set ℕ) k))) : v = 0 := by
-      have hd : Fintype.card ↑(P.deadAt (∅ : Set ℕ) k) = 0 := by simp [Program.deadAt]
+      have hd : Fintype.card ↑(P.deadAt (∅ : Set ℕ) k) = 0 := by simp [Program.deadAt, zeroSlots]
       letI : Subsingleton (Row (Fintype.card ↑(P.deadAt (∅ : Set ℕ) k))) := by
         rw [hd]
         infer_instance

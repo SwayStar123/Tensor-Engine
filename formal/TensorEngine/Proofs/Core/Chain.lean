@@ -1,0 +1,65 @@
+/- Soundness of the derivation's chain of solves (`Core/Chain.lean`). -/
+import TensorEngine.Core.Chain
+import TensorEngine.Proofs.Core.Cert
+import TensorEngine.Proofs.Core.Pins
+
+namespace TensorEngine.Core.Cert
+
+private theorem chain_length (cs : List Cert) : (chain cs).length = cs.length := by
+  induction cs using List.reverseRec with
+  | nil => rfl
+  | append_singleton cs c ih =>
+    have step : chain (cs ++ [c]) = chain cs ++ [settle (chain cs) c] := by simp [chain]
+    simp [step, ih]
+
+/-- Each solve sees just its strict prefix, never its own or a later verdict. -/
+private theorem chain_at {cs : List Cert} {k : Nat} {s : Solved} (hs : (chain cs)[k]? = some s) :
+    ∃ c, cs[k]? = some c ∧ s = settle ((chain cs).take k) c := by
+  induction cs using List.reverseRec with
+  | nil => simp [chain] at hs
+  | append_singleton cs c ih =>
+    have step : chain (cs ++ [c]) = chain cs ++ [settle (chain cs) c] := by simp [chain]
+    rw [step] at hs ⊢
+    by_cases hk : k < (chain cs).length
+    · rw [List.take_append_of_le_length hk.le]
+      rw [List.getElem?_append_left (by simpa [chain_length] using hk)]
+      exact ih (by rwa [List.getElem?_append_left hk] at hs)
+    · have hlt := (List.getElem?_eq_some_iff.mp hs).1
+      simp only [List.length_append, List.length_singleton] at hlt
+      have he : k = (chain cs).length := by omega
+      rw [he, List.getElem?_append_right le_rfl, Nat.sub_self] at hs
+      rw [he, List.take_append_length]
+      refine ⟨c, ?_, (Option.some.inj hs).symm⟩
+      simp [chain_length]
+
+/-- Every settled coefficient has a justification in the derivation up to this solve. For a step, both
+    lexicographic maxima include the target, with precisely the pins read by the closure fixed.
+    In a what-if, settled means conditional on the accepted families, not a strict verdict. -/
+theorem chain_sound {cs : List Cert} {k i : Nat} {s : Solved}
+    (hs : (chain cs)[k]? = some s) (hi : i ∈ s.settled) :
+    cs[k]? = some s.cert ∧ (Given s.cert i ∨ Product ((chain cs).take k) s.cert i ∨
+      ∃ n pins, (∃ t, s.cert.lp.steps[n]? = some t ∧ t.target = i ∧
+        i ∈ (sub s.cert (masked s.cert.lp.rows (errors s.cert)) n).order) ∧
+        pins = pinReads s.cert n ∧ pins ⊆ s.cert.lp.pins ∧
+        (∀ p ∈ pins, Given s.cert p ∨ Product ((chain cs).take k) s.cert p) ∧ Certified s.cert n pins) := by
+  obtain ⟨c, hc, rfl⟩ := chain_at hs
+  refine ⟨hc, ?_⟩
+  rcases List.mem_append.mp hi with step | pin
+  · obtain ⟨_, hm, rfl⟩ := List.mem_map.mp step
+    obtain ⟨hm, hok⟩ := List.mem_filter.mp hm
+    obtain ⟨⟨t, n⟩, ht, rfl⟩ := List.mem_map.mp hm
+    have hv : verdict c (errors c) (unmet c) (pinWhy ((chain cs).take k) c) n = none := by simpa using hok
+    obtain ⟨hp, hcert⟩ := certified c n hv
+    have hn : c.lp.steps[n]? = some t := List.mem_zipIdx_iff_getElem?.mp ht
+    obtain ⟨u, hu, hm⟩ := hcert.1
+    have hu' : u = t := Option.some.inj (hu.symm.trans hn)
+    refine Or.inr (Or.inr ⟨n, pinReads c n, ⟨t, hn, rfl, hu' ▸ hm⟩, rfl,
+      fun p h => (List.mem_filter.mp h).1, fun p h => pinWhy_none (hp p h), hcert⟩)
+  · obtain ⟨_, hm, rfl⟩ := List.mem_map.mp pin
+    obtain ⟨hm, hok⟩ := List.mem_filter.mp hm
+    obtain ⟨p, _, rfl⟩ := List.mem_map.mp hm
+    cases hj : justify ((chain cs).take k) c p with
+    | error _ => simp [hj, Except.toOption] at hok
+    | ok _ => exact (justify_ok hj).imp_right Or.inl
+
+end TensorEngine.Core.Cert
