@@ -239,6 +239,61 @@ def test_read_scale_with_a_growing_head_dim():
     assert d.forward["o"] == n(Fraction(-1, 2)) and d.delta["o"] == Mono()
 
 
+@pytest.mark.parametrize("derived", [True, False])
+@pytest.mark.parametrize("width", [1.0, 2.0])
+def test_unit_scaling_leaves_the_gates_the_scan_reads_by_value_in_their_range(width, derived):
+    """The unit gauge divides activations by their init RMS, but not the gates the scan's short memory reads by value
+    (`Primitive.fact_producers`; an identity on the way, which has a unit constant, is followed): a unit decay would
+    exceed 1 and its scan grow geometrically (K3's head norm read 1e24 to 1e34 at T = 64). Execution meets the ranges
+    and the scan stays O(1) at three seeds, with or without the derivation (its assumptions resolved from the graph)."""
+    from tensor_engine.parameterization import UnitInit
+    graph = _kda_graph(head_dim_grows=False, decay_transforms=("identity",))
+    d = derive_for(graph, ADAM)
+    rules = parameterize(d, ADAM, UnitInit())
+    base = {"in": 16, "d": 16, "heads": 2, "dk": 8, "dv": 8, "hv": 16, "out": 4}
+    gates = {"beta", "decay", "decay_identity"}
+    for seed in range(3):
+        torch.manual_seed(seed)
+        model = GraphModel(graph, d if derived else None, rules, Shape(base, {"width": width}, {}), unit=True,
+                           seq_len=32).double()
+        scaled = {op.output.name for op, _ in model.op_scale}
+        assert not scaled & gates, scaled
+        inputs = validate.draw_inputs(model, 4, 32)
+        with torch.no_grad():
+            _, record = model(None, record=True, inputs=inputs)
+        assert float(record["decay_identity"][0].max()) <= 1 and float(record["beta"][0].max()) <= 1
+        assert float(record["o"][0].pow(2).mean().sqrt()) < 10
+
+
+def test_the_fact_producers_hold_the_path_of_a_unit_key_read_as_its_query():
+    """Erasing, no write strength or decay, no short memory: the self-read issue still reads k's unit norm
+    (claims.DELTA_RULE_SELF_READ) through an identity, which has a unit constant; the rule records that path, so unit
+    scaling would leave it (`Primitive.fact_producers`; this graph's unit model is refused: q is k)."""
+    g = Graph(seq=Mono())
+    heads, dk, dv = g.dim("heads"), g.dim("dk", width=1), g.dim("dv", width=1)
+    h = g.norm(g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "W_x"), "h")
+    k = g.act(g.norm(g.linear(h, (heads, dk), "W_k"), "k", gain=False, over=(dk,), kind="l2"), "identity", "k_id")
+    o = g.delta_rule(k, k, g.linear(h, (heads, dv), "W_v"), None, None, "o", erase=True)
+    g.loss(g.linear(g.reshape(o, (g.dim("hv", width=1),), "merge"), g.dim("out"), "W_out"))
+    d = derive_for(g, ADAM)
+    assert {p.output.name for p in of(o.producer).fact_producers(o.producer, d.assumptions)} == {"k", "k_id"}
+
+
+def test_an_erasure_without_a_decay_records_its_unit_key_and_write_strength():
+    """Erasing with no decay: the span's norm-1 transition rests on unit keys and beta in [0, 1] (`_erasure_contracts`),
+    read though no decay certificate makes the memory short, so their paths are fact producers."""
+    g = Graph(seq=Mono())
+    heads, dk, dv = g.dim("heads"), g.dim("dk", width=1), g.dim("dv", width=1)
+    h = g.norm(g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "W_x"), "h")
+    q = g.norm(g.linear(h, (heads, dk), "W_q"), "q", gain=False, over=(dk,), kind="l2")
+    k = g.act(g.norm(g.linear(h, (heads, dk), "W_k"), "k", gain=False, over=(dk,), kind="l2"), "identity", "k_id")
+    beta = g.act(g.linear(h, (heads,), "W_beta"), "sigmoid", "beta")
+    o = g.delta_rule(q, k, g.linear(h, (heads, dv), "W_v"), None, beta, "o", erase=True)
+    g.loss(g.linear(g.reshape(o, (g.dim("hv", width=1),), "merge"), g.dim("out"), "W_out"))
+    d = derive_for(g, ADAM)
+    assert {p.output.name for p in of(o.producer).fact_producers(o.producer, d.assumptions)} == {"k", "k_id", "beta"}
+
+
 def test_heads_scaling_gives_the_attention_projection_rules():
     """Head dim fixed, heads grow (Kimi K3): the read is O(1) and the projections are hidden matrices."""
     d = derive_for(_kda_graph(head_dim_grows=False), ADAM)
@@ -2534,13 +2589,13 @@ PREMISE_CASES = {
     "no write strength": ({}, True),
     "detached key": (dict(key_map=lambda g, k: g.stop_gradient(k, "kc")), True),
     "aliased key": (dict(key_map=lambda g, k: g.reshape(k, k.dims, "alias")), True),
-    "identity-act key": (dict(key_map=lambda g, k: g.act(k, "identity", "kid")), False),   # rescaled by unit scaling
-    "sigmoid": (dict(beta=SIGMOID), False), "1.2 sigmoid": (dict(beta=_times(1.2, "b2")), False),
+    "identity-act key": (dict(key_map=lambda g, k: g.act(k, "identity", "kid")), True),
+    "sigmoid": (dict(beta=SIGMOID), True), "1.2 sigmoid": (dict(beta=_times(1.2, "b2")), False),
     "shifted-mean sigmoid": (dict(beta=lambda g, b: g.act(g.bias(b.producer.inputs[0], "bb", zero_init=False),
-                                                         "sigmoid", "bs")), False),
+                                                         "sigmoid", "bs")), True),
     "2.5 sigmoid": (dict(beta=_times(2.5, "b2")), False),
     "softplus": (dict(beta=lambda g, b: g.act(b.producer.inputs[0], "softplus", "sp")), False),
-    "sigmoid then identity act": (dict(beta=lambda g, b: g.act(b, "identity", "bid")), False),
+    "sigmoid then identity act": (dict(beta=lambda g, b: g.act(b, "identity", "bid")), True),
     "sigmoid + sigmoid": (dict(beta=lambda g, b: g.add(b, b, "bb")), False),
     "raw": (dict(beta=lambda g, b: b.producer.inputs[0]), False),
     "gained key": (dict(key="l2 gain"), False), "rms key": (dict(key="rms"), False),
@@ -2554,29 +2609,13 @@ PREMISE_CASES = {
 @pytest.mark.parametrize("case", PREMISE_CASES)
 def test_the_erasure_contraction_premise_is_derived_or_stated(case):
     """claims.DELTA_RULE_CONTRACTION needs 0 <= beta and beta ||k||^2 <= 2 at every step: derived (`Decided`) for a
-    unit-L2 key through exact maps that are neither stream starts (a stream's value is its input plus the blocks'
-    writes) nor unit-scaled ops, and no write strength; else stated."""
+    unit-L2 key through exact maps that are not stream starts (a stream's value is its input plus the blocks' writes)
+    and a write strength a rule bounds in [0, 2] along held values, or none; else stated."""
     kwargs, derived = PREMISE_CASES[case]
     _, op = _premise_graph(**kwargs)
     primitive = of(op)
     assert (PREMISE in [s.name for s in primitive.stated(op)]) is not derived
     assert [d.name for d in primitive.decided(op)] == ([PREMISE] if derived else [])
-
-
-def test_a_capped_write_strength_is_stated_since_its_unit_gauge_constant_follows_the_input_law():
-    """Every nonnegative capped activation as the write strength states the premise: at a shifted-mean input z ~ N(+-4, 1)
-    its unit-gauge constant 1 / rms(phi(z)) times its executed max passes 2 at one of the shifts (shipped
-    `torch_ops.act`), so no input-law-free bound exists."""
-    from tensor_engine import torch_ops
-    z = torch.randn(1_000_000, dtype=DT, generator=torch.Generator().manual_seed(0))
-    capped = [fn for fn, a in ACTIVATIONS.items()
-              if a.nonnegative and a.magnitude is not None and a.magnitude[2] is not None]
-    assert {"sigmoid", "hardsigmoid", "relu6", "bounded_decay"} <= set(capped)
-    for fn in capped:
-        _, op = _premise_graph(beta=lambda g, b: g.act(b.producer.inputs[0], fn, "bf"))
-        assert PREMISE in [s.name for s in of(op).stated(op)], fn
-        outs = [torch_ops.act(z + shift, fn) for shift in (-4, 4)]
-        assert max(float(out.max() / out.pow(2).mean().sqrt()) for out in outs) > 2, fn
 
 
 @pytest.mark.parametrize("c, grows", [(2.5, True), (2.0, False)])

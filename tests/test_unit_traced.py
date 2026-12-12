@@ -71,8 +71,8 @@ def _module(traced, d, rules, case):
     build, example, _, _, scale, seq_len = CASES[case]
     model = build(scale)
     torch.manual_seed(0)
-    stated = traced.init_(model, rules, scale)
     traced.apply_multipliers(model, rules, scale, d.factors, branches=factor_branches(d), derivation=d, seq_len=seq_len)
+    stated = traced.init_(model, rules, scale)
     model.double()
     groups = traced.param_groups(model, rules, scale, LR, EPS, base_betas=BETAS, base_weight_decay=DECAY,
                                  reference=traced.bases, stock=True)

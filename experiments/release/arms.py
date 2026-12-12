@@ -109,15 +109,14 @@ def _draw(cfg, model, confirmed):
     with torch.random.fork_rng(devices=[]):    # tracing draws random inputs: the init must not depend on the cache state
         traced, derivation, rules = engine(cfg)
     scale = target_scale(cfg)
-    with reference_executors(model):
-        traced.init_(model, rules, scale, confirmed=confirmed)
     info = {"traced": traced, "derivation": derivation, "rules": rules,
             "stated": [str(item) for item in derivation.stated], "confirmed": confirmed}
     with reference_executors(model):    # the nested plan checks the build against the traced forward
-        if cfg.nested_init:
-            nest_(cfg, model, info)
         traced.apply_multipliers(model, rules, scale, factors=derivation.factors, branches=factor_branches(derivation),
                                  derivation=derivation, seq_len=cfg.seq, confirmed=confirmed)
+        traced.init_(model, rules, scale, confirmed=confirmed)
+        if cfg.nested_init:
+            nest_(cfg, model, info)
     return info
 
 

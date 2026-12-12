@@ -3,9 +3,9 @@
    a negation-invariant law (the standard Gaussian init law) is conditionally centred against everything else, which
    gives the two hypotheses of `centred_sum_noncancel`; several such contributions, one weight each, by induction. -/
 import Mathlib.Probability.Distributions.Gaussian.Real
-import TensorEngine.Proofs.ElementwiseBasic
-import TensorEngine.Proofs.Limits.Gaussian
+import TensorEngine.Proofs.GaussMoments
 import TensorEngine.Proofs.L2Basics
+import TensorEngine.Proofs.Limits.Gaussian
 
 open MeasureTheory ProbabilityTheory
 

@@ -288,8 +288,9 @@ class Pool(BaseValue, Primitive):
             return ()
         return ((0, 1),) + (((0, PARAM),) if op.param is not None else ())
 
-    def flat_at(self, op, values):
-        return [False, one_slot(op)]       # one slot a block: the output reads no logit
+    def flat_at(self, op, values, graph):
+        # one slot a block: the output reads no logit, nor the bias added to them
+        return [False, one_slot(op)], one_slot(op) and op.param is not None
 
     def carried(self, op):
         return () if op.attrs["overlap"] else op.inputs[:1]    # per channel (overlap: two halves into one)

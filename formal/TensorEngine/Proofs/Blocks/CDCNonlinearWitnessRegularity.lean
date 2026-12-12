@@ -43,7 +43,7 @@ theorem integral_silu_mul_gaussian :
     funext x
     simp only [Ops.silu_real, Real.sigmoid_neg]
     ring
-  rw [he, ActLower.integral_sq_gauss]
+  rw [he, integral_sq_gaussianReal_zero]
   norm_num
 
 /-- The activation is not an affine map, so the universality witness is genuinely nonlinear. -/

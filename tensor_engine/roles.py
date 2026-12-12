@@ -13,6 +13,7 @@ from .graph import Graph, Op, Tensor
 from .param_geometry import LOOKUP_ENCODINGS, param_geometry
 from .exponents import ONE, Mono
 from .primitives import differs_at_init, of
+from .primitives.stream import stream_updates
 from .primitives.base import MOVES_COORDINATES, PARAM, Passes, couples_slots, sign_symmetric_draw, unknown_value
 from .rulelang import Flag, walk
 
@@ -64,8 +65,7 @@ def blocks(graph: Graph) -> dict[str, Block]:
     out = {}
     for start in [op for op in graph.ops if of(op).stream_role == "start"]:
         name = start.output.name
-        residuals = [op for op in graph.ops
-                     if of(op).stream_role == "update" and graph.stream_of(op.output) is start.output]
+        residuals = stream_updates(start.output, graph)
         if not residuals:
             continue                    # a stream nothing updates has no repeated block
         own = {id(op) for op in residuals}

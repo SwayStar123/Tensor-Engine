@@ -3,6 +3,7 @@
    coordinate sign flips preserve ⊗ μ_k, so odd terms vanish (for a common μ: E[x_k β(x²)] = 0 and
    E[(Σ_k x_k β_k(x²)) (Σ_l x_l β'_l(x²))] = Σ_k E[x_k² β_k β'_k]); for μ = N(0, 1) (γ n), the moments E y^p,
    p ≤ 4 and E|y| = √(2/π). -/
+import TensorEngine.Proofs.GaussMoments
 import Mathlib.Probability.Distributions.Gaussian.Real
 import Mathlib.Probability.HasLaw
 import Mathlib.Probability.Independence.Integration
@@ -200,10 +201,7 @@ lemma integrable_pow_gauss (p : ℕ) : Integrable (fun y : ℝ => y ^ p) N1 :=
 
 lemma moment1 : ∫ y, y ∂N1 = 0 := integral_id_gaussianReal
 
-lemma moment2 : ∫ y, y ^ 2 ∂N1 = 1 := by
-  have h := variance_eq_integral (μ := N1) (X := fun x : ℝ => x) measurable_id.aemeasurable
-  rw [variance_fun_id_gaussianReal, integral_id_gaussianReal] at h
-  simpa using h.symm
+lemma moment2 : ∫ y, y ^ 2 ∂N1 = 1 := integral_sq_std
 
 lemma moment3 : ∫ y, y ^ 3 ∂N1 = 0 := by
   have := integral_map (μ := N1) (φ := fun z : ℝ => -z) (f := fun y => y ^ 3) measurable_neg.aemeasurable

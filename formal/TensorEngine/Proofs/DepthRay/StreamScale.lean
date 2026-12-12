@@ -8,6 +8,8 @@
    and a stream norm's eps-free branch at init (for the single-matrix pre-norm network: `StreamNet`). -/
 import Mathlib.Probability.Independence.Integration
 import Mathlib.Probability.Moments.Variance
+import TensorEngine.Ops.Elementwise
+import TensorEngine.OpsReal
 import TensorEngine.Proofs.Programs.Gauss
 import TensorEngine.Proofs.Programs.Stability.Defs
 import TensorEngine.Proofs.TrainedRules.WitnessSpace

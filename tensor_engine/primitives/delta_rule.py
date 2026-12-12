@@ -46,7 +46,8 @@ from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Cla
 from ..rulelang import semantics
 from ..index_maps import IndexMap, Map
 from .base import (first_order, Accumulation, Dependence, ForwardSum, Primitive, Sums, backward_coherence,
-                   backward_cuts, backward_sum, forward_accumulation, gradient_formed, rescaled)
+                   backward_cuts, backward_sum, forward_accumulation, gradient_formed, kept_inputs, read_through,
+                   rescaled, upstream_fact)
 from ..errors import DerivationError, FirstStepRefused
 
 UNCORRELATED_SCORES = Stated(
@@ -158,9 +159,8 @@ INTEGRABLE_READ = Stated(
 CONTRACTION_PREMISE = Stated(
     "erasure within its contraction",
     "an erasing delta rule's 0 <= beta and beta ||k||^2 <= 2 at every step (claims.DELTA_RULE_CONTRACTION's premise; "
-    "the rule's beta ||k||^2 = O(1) alone does not give it; a capped write strength's short memory rests on it), "
-    "taken without proof: derived only for a unit-L2 key, not read through a stream start or a unit-scaled op, and "
-    "no write strength (`_erasure_contracts`)",
+    "the rule's beta ||k||^2 = O(1) alone does not give it), taken without proof: derived only for a unit-L2 key and "
+    "a write strength a rule bounds in [0, 2] (or none), each read along held values (`_erasure_contracts`)",
     consequence=("delta_rule_contraction",))
 
 
@@ -403,41 +403,22 @@ def _grows(lam, coupling, sa, wa, mean_field: bool) -> bool:
     return bool(((top > 1) | ((top == 1) & (coupling > 0)) | ((top < 1) & (secular > 1))).any())
 
 
-def _upstream(tensor: Tensor, fact, unit_scaled: bool = False):
-    """Follow value-preserving rules (`_kept`) to the first producer whose ``fact(primitive, op)`` is not None."""
-    from . import of
-    producer = tensor.producer
-    if producer is None:
-        return None
-    primitive = of(producer)
-    found = fact(primitive, producer)
-    if found is not None:
-        return found
-    return next((found for index in _kept(producer, unit_scaled)
-                 if (found := _upstream(producer.inputs[index], fact, unit_scaled)) is not None), None)
-
-
-def _kept(op, unit_scaled: bool = False) -> tuple[int, ...]:
-    """The inputs whose values ``op`` holds at every layer: none for a stream op, which holds its input only at the
-    first (each block replaces the stream with its output, `GraphModel._walk`); ``unit_scaled``: none either for an op
-    unit scaling may rescale (`unit_constant`, a class flag: a mup-gauge graph is read conservatively), for a value
-    read at its exact size."""
-    from . import of
-    primitive = of(op)
-    stops = primitive.stream_role is not None or (unit_scaled and primitive.unit_constant)
-    return () if stops else primitive.value_preserving_inputs(op)
+def _kept_path(tensor: Tensor) -> tuple[list[tuple], Tensor]:
+    """The (producer, held input) pairs from ``tensor`` up its first held inputs (`kept_inputs`), and the tensor held."""
+    path = []
+    while tensor.producer is not None and (kept := kept_inputs(tensor.producer)):
+        path.append((tensor.producer, kept[0]))
+        tensor = tensor.producer.inputs[kept[0]]
+    return path, tensor
 
 
 def _held(tensor: Tensor) -> tuple[Tensor, tuple, bool] | None:
-    """The tensor whose values ``tensor`` holds at their exact size up value-preserving rules (`_kept`, not through a
-    unit-scaled op), the root coordinate each feature coordinate holds (`coordinates`, from the rules' exact index
-    maps), and whether the loss gradient passes back along the path (each op's `backward_zero`); None where a rule on
-    the path has no exact map (not guessed)."""
+    """The tensor whose values ``tensor`` holds, followed up value-preserving primitive rules, the root coordinate each
+    of its feature coordinates holds (`coordinates`, composed from the rules' exact index maps), and whether the loss
+    gradient passes back along the path (each op's `backward_zero`: an exact map's transpose, or cut); None where a rule
+    on the path has no exact map (not guessed)."""
     from . import of
-    path = []
-    while tensor.producer is not None and (kept := _kept(tensor.producer, unit_scaled=True)):
-        path.append((tensor.producer, kept[0]))
-        tensor = tensor.producer.inputs[kept[0]]
+    path, tensor = _kept_path(tensor)
     held, passes = coordinates.source(tensor.name, tensor.dims), True
     for op, index in reversed(path):
         if (held := of(op).held_coordinates(op, held)) is None:
@@ -459,33 +440,31 @@ def _unit_key(k: Tensor) -> tuple[Stated, ...] | None:
     if unit is None:
         return None
     axes = range(len(root.dims) - len(unit[0]), len(root.dims))
-    return unit[1] if coordinates.covers(coords[-1], tuple(coordinates.Root(root.name, a) for a in axes)) else None
+    if not coordinates.covers(coords[-1], tuple(coordinates.Root(root.name, a) for a in axes)):
+        return None
+    read_through((*(producer for producer, _ in _kept_path(k)[0]), root.producer))
+    return unit[1]
 
 
 def _erasure_contracts(op) -> bool:
-    """Whether every erasure step's I - beta k k^T has norm <= 1 (0 <= beta ||k||^2 <= 2): a unit-L2 key (`_unit_key`;
-    rounding checked at execution, `_rounds_to_unit`) and no write strength. A write strength is never derived in
-    range: a capped activation's unit-gauge constant 1 / rms(phi(z)) is unbounded over its input law."""
+    """Whether every erasure step's I - beta k k^T has norm at most 1, 0 <= beta ||k||^2 <= 2: unit-L2 keys
+    (`_unit_key`; in exact arithmetic both executed l2 forms give ||k|| <= 1 at any eps, their rounding is checked at
+    execution, `_rounds_to_unit`) and a write strength within [0, 2] (`Primitive.value_bounds` along held values;
+    none: 1)."""
     slots = op.attrs["slots"]
-    return "beta" not in slots and _unit_key(op.inputs[slots.index("k")]) is not None
-
-
-def _capped_write(op) -> bool:
-    """No write strength, or one a capped activation bounds in [0, 2] as executed before any unit-scaled op (the unit
-    gauge's constant on it is the stated `CONTRACTION_PREMISE`'s)."""
-    slots = op.attrs["slots"]
+    if _unit_key(op.inputs[slots.index("k")]) is None:
+        return False
     if "beta" not in slots:
         return True
-    bounds = _upstream(op.inputs[slots.index("beta")], lambda primitive, p: primitive.value_bounds(p), unit_scaled=True)
+    bounds = upstream_fact(op.inputs[slots.index("beta")], lambda primitive, producer: primitive.value_bounds(producer))
     return bounds is not None and bounds[0] >= 0 and bounds[1] <= 2
 
 
 def _short_memory(op) -> bool:
-    """Whether the whole transition contracts: a gate with a contraction gap and, erasing, a unit-L2 key and a capped
-    write strength (`_capped_write`): derived without one (`_erasure_contracts`), else on `CONTRACTION_PREMISE`."""
+    """Whether the whole transition contracts: a gate with a contraction gap and, erasing, an erasure of norm <= 1."""
     slots = op.attrs["slots"]
-    return ("decay" in slots and _contraction_certificate(op.inputs[slots.index("decay")]) is not None
-            and (not op.attrs["erase"] or (_unit_key(op.inputs[slots.index("k")]) is not None and _capped_write(op))))
+    erasure = not op.attrs["erase"] or _erasure_contracts(op)     # read either way: the span's norm-1 transition too
+    return "decay" in slots and _contraction_certificate(op.inputs[slots.index("decay")]) is not None and erasure
 
 
 def _rounds_to_unit(norm, n: int, dtype, eps: float) -> bool:
@@ -501,7 +480,7 @@ def _rounds_to_unit(norm, n: int, dtype, eps: float) -> bool:
 
 def _contraction_certificate(tensor: Tensor):
     """A rule upstream that establishes a uniform executed gap."""
-    return _upstream(tensor, lambda primitive, op: primitive.contraction_certificate(op))
+    return upstream_fact(tensor, lambda primitive, op: primitive.contraction_certificate(op))
 
 
 def _state(op, step):
@@ -705,6 +684,7 @@ class DeltaRule(Primitive):
         stated = _unit_key(k)
         if stated is None:
             return ()
+        read_through(producer for producer, _ in _kept_path(op.inputs[0])[0])       # q holds k's values
         rests = "".join(f" under `{s.name}`" for s in stated)
         return (f"{op.output.name}: delta_rule reads its unit key {k.name} as its query with no write strength: "
                 f"theta = ||k||^2 = 1{rests}, so o_t = v_t and the read does not depend on the keys "

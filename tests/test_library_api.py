@@ -98,7 +98,7 @@ def test_readme_decoder_quickstart_runs_alone_and_its_premises_gate_setup():
     premised = {site.output.name for found in located.values() for site in found}
     assert premised == {"blocks.0.attn_norm.weight"} <= namespace["confirmed"], "resting on the pre-norm's weight"
     with pytest.raises(DerivationError, match="located under the premises"):
-        traced.init_(namespace["Decoder"](**scale), rules, scale)
+        traced.init_(namespace["model"], rules, scale)
     with pytest.raises(DerivationError, match="located under the premises"):
         traced.param_groups(namespace["model"], rules, scale, base_lr=3e-3, base_eps=1e-8, base_betas=(0.9, 0.99),
                             optimizer=ADAM, reference=namespace["reference"], confirmed=namespace["confirmed"])

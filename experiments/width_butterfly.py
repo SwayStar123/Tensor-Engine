@@ -52,8 +52,8 @@ def build(arm: str, width: int, lr: float, seed: int, traced, rules):
     model = MLP(width, D_IN, CLASSES)
     if arm == "engine":
         scale = {"width": width}
-        traced.init_(model, rules, scale)
         traced.apply_multipliers(model, rules, scale)
+        traced.init_(model, rules, scale)
         groups = traced.param_groups(model, rules, scale, lr, base_eps=1e-12, base_betas=(0.9, 0.99),
                                      reference=traced.bases, stock=True)
         return model, torch.optim.Adam(groups, betas=(0.9, 0.99))

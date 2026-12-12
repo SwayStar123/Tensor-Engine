@@ -6,16 +6,14 @@ import dataclasses
 import math
 from fractions import Fraction
 
-import numpy as np
 import pytest
 import torch
 
 from tensor_engine.calculus import (Chain, ATTAINED_STEP_MAGNITUDE, MUON, ORTHOGONAL_INPUT_CAPTURE, UNCERTIFIED_INPUT_CAPTURE,
                                     Orthogonal, executed_transforms, with_settings)
 from tensor_engine.newton_schulz import (EXACT_POLAR_SPECTRUM, NEWTON_SCHULZ, POLAR_MONOTONICITY, NEWTON_SCHULZ_STEPS, QUINTIC_DECREASING_AT,
-                                         QUINTIC_WITNESS, Orthogonaliser, correlation_map, orthogonal_map, polar)
+                                         QUINTIC_WITNESS, Orthogonaliser, polar)
 from tensor_engine.torch_optim import EngineOptimizer
-from tests import bands
 from tensor_engine.unit_ball import UnitBall
 from tensor_engine.dual import DUAL, Dual
 from tensor_engine.update_norms import SignOrthogonal
@@ -56,9 +54,10 @@ def _declaring():
 def test_declared_monotonicity_matches_the_executed_stateless_step(transform):
     """A declared monotone step keeps <T(A) - T(B), A - B> >= -(its declared violation: the rank cut's, else 0) on
     every random pair and on the quintic's witness; a declared refutation is seen on those pairs. The step is its
-    stateless form, or (where it declares none: the sign, whose stated map is exact) its executed first step with no
-    momentum, betas (0, 0)."""
-    step = transform.stateless_step() or (lambda g: transform.execute(g, {}, 1, (0.0, 0.0), 0.0))
+    executed first step with no damping and zero initial filter state."""
+    def step(g):
+        return transform.execute(g, {}, 1, (0.0, 0.0), 0.0)
+
     violation = transform.monotonicity.violation or (lambda a, b: 0.0)
     pairs = [*_pairs(), _witness_pair(torch.float64)]
     margins = [((step(a) - step(b)) * (a - b)).sum().item() + violation(a, b) for a, b in pairs]
@@ -72,8 +71,9 @@ def test_every_orthogonaliser_is_declared_and_adamuon_s_direction_is_not():
     assert all(SignOrthogonal(orthogonaliser=o).monotonicity is None for o in Orthogonaliser)
     a = torch.tensor([[-1.04, -0.02, -0.93], [0.66, 3.69, 1.67]], dtype=torch.float64)
     b = torch.tensor([[-0.98, 0.20, -0.30], [0.13, 0.45, 0.63]], dtype=torch.float64)
-    step = SignOrthogonal(orthogonaliser="exact_polar").stateless_step()
-    assert ((step(a) - step(b)) * (a - b)).sum().item() < -0.5
+    transform = SignOrthogonal(orthogonaliser="exact_polar")
+    first, second = (transform.execute(g, {}, 1, (0.0, 0.0), 0.0) for g in (a, b))
+    assert ((first - second) * (a - b)).sum().item() < -0.5
 
 
 @pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
@@ -167,12 +167,13 @@ def test_engine_optimizer_runs_the_chosen_orthogonaliser():
 
 
 def test_orthogonal_hooks_read_the_chosen_orthogonaliser():
-    """The exact polar factor maps every nonzero singular value to 1: its lag responses are 1, its first step is its
+    """The exact polar factor maps every nonzero singular value to 1: past one lag it has no lag lift (each lag adds a
+    whole count, L_t = t, unbounded), with none it lifts by exactly 1; its first step is its
     executed step on the gradient's draw; it states its own spectrum and an uncertified capture (with attainment) in
     place of the claims about `Ops.orthogonalise`, has no first-step coefficient form, and refuses the linear branch."""
     from tensor_engine.step_constants import GradientLaw, Stat, dense_columns, drawn_step
     exact, shipped = Orthogonal(orthogonaliser="exact_polar"), Orthogonal()
-    assert np.array_equal(exact.lag_response(6, 2.0), np.ones(6))
+    assert exact.lag_lift is None and Orthogonal(orthogonaliser="exact_polar", momentum=0).lag_lift.constant
     law = GradientLaw(16, dense_columns(16, 8, Stat(1.0)), 1.0, Stat(0.1), 8.0, True, Stat(1.0))
     step, drawn = exact.first_step(law, (0.9, 0.99)), drawn_step(law, exact, (0.9, 0.99))
     assert (step.gain, step.fro) == (pytest.approx(drawn.gain, rel=1e-9), pytest.approx(drawn.fro, rel=1e-9))
@@ -213,27 +214,6 @@ def test_exact_polar_cites_no_newton_schulz_certificate():
     assert "W_h1" in derive_for(graph, MUON, init_independent_of=("depth",)).capture
     assert isinstance(_transform(exact, op, graph), Unavailable)
     assert not isinstance(_transform(MUON, op, graph), Unavailable)
-
-
-def test_exact_polar_correlation_map_is_its_simulated_map():
-    """The exact polar factor's stated correlation map (its derived c1 and tabulated h) against a simulation of the
-    executed op at the table's shape."""
-    rhos, samples, table_samples, table_digits = (0.5, 0.9), 25, 1500, 5e-5     # newton_schulz.py: POLAR_HIGHER
-    runs = [orthogonal_map((128, 128), rhos, samples=samples, seed=seed, orthogonaliser=POLAR) for seed in range(3, 11)]
-    stated = correlation_map(128, 128, POLAR)
-    for i, rho in enumerate(rhos):
-        f = np.array([run[i][1] for run in runs])
-        # the table's own noise: a replicate's spread at the table's sample count; its digits round h by <= 5e-5
-        table = bands.t(len(f) - 1, tests=len(rhos)) * f.std(ddof=1) * math.sqrt(samples / table_samples)
-        assert abs(f.mean() - stated(rho)) < math.hypot(bands.mean(f, tests=len(rhos)), table) + table_digits, rho
-
-
-def test_polar_runs_under_vmap():
-    """`step_correlation.MeasuredMap` vmaps the stateless step: the batched polar factor is the per-sample one."""
-    gen = torch.Generator().manual_seed(4)
-    batch = torch.randn(3, 4, 6, generator=gen, dtype=torch.float64)
-    batched = torch.func.vmap(Orthogonal(orthogonaliser="exact_polar").stateless_step())(batch)
-    assert torch.allclose(batched, torch.stack([polar(g) for g in batch]), atol=1e-12)
 
 
 def test_the_limit_core_is_the_polar_factor_on_the_span():

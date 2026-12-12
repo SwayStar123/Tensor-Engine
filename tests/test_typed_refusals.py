@@ -225,9 +225,9 @@ def test_a_stacked_optimizer_state_has_no_adam_metric():
     (lambda c, f: c.scalar_moments("f", f, 1.0, 0.5), "f: the correlation is undefined: second moment zero"),
     (lambda c, f: c.act_corr_map("relu", 0.0, derivative=True)(0.5),
      "act_corr_map is undefined for relu at zero input RMS"),
-    (lambda c, f: c.act_corr_map("abs", 1e-200, derivative=True)(0.5),     # |x|' = x / h underflows to 0
-     "act_corr_map is undefined for abs: activation second moment is zero"),
-], ids=["zero-rms", "zero-moment", "derivative-zero-rms", "derivative-zero-moment"])
+    (lambda c, f: c.act_corr_map("abs", 1e-200, derivative=True)(0.5),
+     "abs: the correlation input variance underflows"),
+], ids=["zero-rms", "zero-moment", "derivative-zero-rms", "derivative-variance-underflow"])
 def test_an_activation_correlation_with_no_scale_is_a_derivation_error(call, message):
     import numpy as np
     from tensor_engine import constants
@@ -432,12 +432,6 @@ def test_a_tangent_step_with_a_zero_vector_on_a_per_row_sphere_is_an_unsupported
     w.grad = torch.randn_like(w)
     with pytest.raises(UnsupportedMeasurementError, match="per-vector sphere needs every vector nonzero"):
         optimizer.step()
-
-
-def test_a_linear_probe_of_a_zero_gradient_is_an_unsupported_measurement():
-    from tensor_engine.probes import linear_effective_positions
-    with pytest.raises(UnsupportedMeasurementError, match="linear probe has zero gradient diagonal energy"):
-        linear_effective_positions([[(torch.zeros(3, 4), torch.randn(3, 5))]])
 
 
 def test_a_seeded_factor_used_twice_is_refused_and_an_unused_name_is_bad_input():

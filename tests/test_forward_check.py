@@ -312,8 +312,9 @@ def test_a_forward_changed_after_passing_setup_steps_is_refused_by_the_next():
     traced, derivation, _ = _denoiser(capped=False)
     rules = parameterize(derivation, ADAM, UnitInit())      # multipliers on the weights
     model, scale = Denoiser(256, capped=False), {"width": 256}
+    traced.apply_multipliers(model, rules, scale, factors=derivation.factors, branches=factor_branches(derivation),
+                             derivation=derivation, seq_len=64)
     traced.init_(model, rules, scale)
-    traced.apply_multipliers(model, rules, scale, factors=derivation.factors, branches=factor_branches(derivation), derivation=derivation, seq_len=64)
     x = torch.randn(2, 3, 8, 8)
     model.output_gain = 0.5
     before, scaled = model(x), [path for path, module in model.named_modules() if parametrize.is_parametrized(module)]

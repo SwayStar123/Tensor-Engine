@@ -59,13 +59,6 @@ theorem integral_abs_cube_gaussianReal (τ : NNReal) (hτ : τ ≠ 0) :
   field_simp
   nlinarith
 
-/-- `E U² = τ²` for `U ~ N(0, τ²)`. -/
-theorem integral_sq_gaussianReal_scale (τ : NNReal) :
-    ∫ u, u ^ 2 ∂(gaussianReal 0 (τ ^ 2)) = (τ : ℝ) ^ 2 := by
-  have h := variance_id_gaussianReal (μ := 0) (v := τ ^ 2)
-  rw [variance_eq_integral aemeasurable_id] at h
-  simpa [integral_id_gaussianReal] using h
-
 /-- All absolute polynomial moments of a centred Gaussian are integrable. -/
 lemma integrable_abs_pow_gaussianReal (p : ℕ) (v : NNReal) :
     Integrable (fun u : ℝ => |u| ^ p) (gaussianReal 0 v) :=
