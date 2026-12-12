@@ -51,7 +51,7 @@ def boundRead (c : Cert) (rp : Replayed) : Option String :=
 
 /-- Call `k`'s replay; with `exact`, rerun at those input scales (its inputs' exact forms) in place of its own; with
     `lower`, at the op's share none (`Own.lower`): its terms then bound a lower-bound row (`Proofs/Core/Share.lean`,
-    `lower_share_le`). -/
+    `lower_share_le`), so it refuses an over-stated read (`boundRead`). -/
 def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Option.none) (lower : Bool := false) :
     Replay := do
   let (g, f, own) ← fieldsOf c k call
@@ -99,11 +99,16 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
   let used := (runs.zip taken).mapM fun ((env, _), e) => (usedExpr env [] e).all
   match run.run {} with
   | .ok (ts, eff) =>
-    pure { op := call.op, channel := if call.fn == "forward" then "forward" else ctx.channel, terms := ts,
-           effects := eff, claims, frag := runs.all (·.2.substFrag),
-           attained := used.any fun cs => (condClaims ++ cs.flatten).all (attainedAt c g call.fn),
-           regimes := taken.any (·.has regime),
-           over := ((runs.zip taken).flatMap fun ((env, _), e) => e.overstated env own).eraseDups }
+    let rp : Replayed :=
+      { op := call.op, channel := if call.fn == "forward" then "forward" else ctx.channel, terms := ts,
+        effects := eff, claims, frag := runs.all (·.2.substFrag),
+        attained := used.any fun cs => (condClaims ++ cs.flatten).all (attainedAt c g call.fn),
+        regimes := taken.any (·.has regime),
+        -- the lower reading (share none) under-states: not an over-statement
+        over := ((runs.zip taken).flatMap fun ((env, _), e) => e.overstated env { own with lower := false }).eraseDups }
+    -- a `lower` replay's terms bound a lower-bound row: none may over-state
+    if let some why := if lower then boundRead c rp else Option.none then throw s!"call {k} {why}"
+    pure rp
   | .error e => throw s!"the rule model refused the call: {e}"
 
 /-! ### Desideratum coverage
