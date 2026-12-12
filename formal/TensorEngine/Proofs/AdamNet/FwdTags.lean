@@ -236,6 +236,44 @@ lemma idx_fwd_lt_bwd {b b' : F.GTag} {k k' : Mat} {e e' : RE F.GTag Vec} (h : F.
   obtain ⟨-, -, rfl, -⟩ := ins_bwd_eq h'
   exact idx_fw_lt a (by simp)
 
+section Grads
+
+variable {M : Type} [AddCommMonoid M]
+
+omit [DecidableEq Tag] [DecidableEq Vec] in
+/-- A sum over the pairs of matrix k's gradient is a sum over the tags: forward uses of k carry (ad a, input), every
+    other tag the zero pair. -/
+lemma sum_gmgrad (k : Mat) (f : RE F.GTag Vec → RE F.GTag Vec → M) (hf : ∀ r, f (.cst 0) r = 0) :
+    ∑ c : Fin (Fintype.card Tag), f ((F.gmgrad k).l c) ((F.gmgrad k).r c) = ∑ a : Tag, match F.ins a with
+      | .fwd k' e => if k' = k then f (.row (.inl (.ad a))) (e.toRE F.fw) else 0
+      | _ => 0 := by
+  refine Eq.trans ?_ ((Fintype.equivFin Tag).symm.sum_comp (fun a : Tag => match F.ins a with
+      | .fwd k' e => if k' = k then f (.row (.inl (.ad a))) (e.toRE F.fw) else 0
+      | _ => 0))
+  refine sum_congr rfl fun c _ => ?_
+  simp only [gmgrad]
+  rcases F.ins ((Fintype.equivFin Tag).symm c) with ⟨k', e⟩ | _ | _
+  · by_cases h : k' = k <;> simp [h, hf]
+  all_goals simp [hf]
+
+omit [DecidableEq Tag] [DecidableEq Mat] in
+/-- A sum over the pairs of vector parameter v's gradient is a sum over the tags and the cotangents of their
+    instructions. -/
+lemma sum_gvgrad (v : Vec) (f : RE F.GTag Vec → RE F.GTag Vec → M) :
+    ∑ i : Fin (F.vpairs v).length, f ((F.vpairs v).get i).1 ((F.vpairs v).get i).2 =
+      ∑ a : Tag, ((F.cots a).map fun p => ((p.1.vjpVec F.fw v (p.2.map Sum.inl)).map fun q => f q.1 q.2).sum).sum := by
+  simp only [List.get_eq_getElem]
+  rw [Fin.sum_univ_fun_getElem (F.vpairs v) fun q => f q.1 q.2, vpairs]
+  simp only [List.map_flatten, List.sum_flatten, List.map_map]
+  refine Eq.trans ?_ ((Fintype.equivFin Tag).symm.sum_comp (fun a : Tag => ((F.cots a).map fun p =>
+    ((p.1.vjpVec F.fw v (p.2.map Sum.inl)).map fun q => f q.1 q.2).sum).sum))
+  rw [Fin.sum_univ_def]
+  refine congrArg List.sum (List.map_congr_left fun c _ => ?_)
+  simp only [Function.comp_apply, List.map_flatten, List.sum_flatten, List.map_map]
+  rfl
+
+end Grads
+
 end FNet
 
 end TensorEngine.Programs.AdamNet

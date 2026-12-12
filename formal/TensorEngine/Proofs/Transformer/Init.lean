@@ -232,6 +232,20 @@ lemma row0_ad_y (l : Fin c.L) (p : Fin c.S) (ξ : Fin ((tfF c).net.K T) → ℝ)
     Net.momR_zStar (FNet.ins_fw_mom (F := tfF c) (a := .msy l p) rfl), vpar0_gain T (v := .gM l) rfl]
   ring
 
+omit hc hz in
+lemma row0_ad_o (l : Fin c.L) (h : Fin c.H) (p : Fin c.S) (ξ : Fin ((tfF c).net.K T) → ℝ) :
+    row0 c T (.row (.inl (.ad (.o l h p)))) ξ = c.res * row0 c T (.row (.inl (.ad (.y l p)))) ξ := by
+  rw [row0, FNet.reR_ad tfF_wf (ne_mom (a := .o l h p) (Or.inl trivial))]
+  rw [FTag.sum_univ_succ]
+  adj_simp
+
+omit hc hz in
+lemma row0_ad_dn (l : Fin c.L) (p : Fin c.S) (ξ : Fin ((tfF c).net.K T) → ℝ) :
+    row0 c T (.row (.inl (.ad (.dn l p)))) ξ = c.res * row0 c T (.row (.inl (.ad (.x l.succ p)))) ξ := by
+  rw [row0, FNet.reR_ad tfF_wf (ne_mom (a := .dn l p) (Or.inl trivial))]
+  rw [FTag.sum_univ_succ]
+  adj_simp
+
 /-! ### The stream adjoint's correlation with a readout row -/
 
 lemma integral_rd_mul_aux (o : Fin c.O) (e f g : (tfF c).GTag) (hf : ¬ GBack c f) (hg : ¬ GBack c g) (a b : ℝ) :
@@ -251,16 +265,20 @@ lemma integral_rd_mul_aux (o : Fin c.O) (e f g : (tfF c).GTag) (hf : ¬ GBack c 
   rw [integral_add ie ifg, integral_add if' ig, integral_const_mul, integral_const_mul, h0, h1]
   ring
 
+/-- The residual-branch adjoint dy correlates with R_o as the stream adjoint above it. -/
+lemma integral_rd_mul_dy_step (o : Fin c.O) (l : Fin c.L) (p : Fin c.S) :
+    ∫ ξ, xiV c T (.rd o) ξ * row0 c T (.row (.inl (.ad (.y l p)))) ξ ∂(stdPi ((tfF c).net.K T)) =
+      ∫ ξ, xiV c T (.rd o) ξ * row0 c T (.row (.inl (.ad (.x l.succ p)))) ξ ∂(stdPi ((tfF c).net.K T)) := by
+  simp_rw [row0_ad_y T l p]
+  exact integral_rd_mul_aux T hc hz o _ _ _ (by simp [GBack, FTag.Back]) (by simp [GBack]) _ _
+
 /-- **One block does not change the correlation**: the norm backward terms of a block are outside `GBack`. -/
 lemma integral_rd_mul_dx_step (o : Fin c.O) (l : Fin c.L) (p : Fin c.S) :
     ∫ ξ, xiV c T (.rd o) ξ * row0 c T (.row (.inl (.ad (.x l.castSucc p)))) ξ ∂(stdPi ((tfF c).net.K T)) =
       ∫ ξ, xiV c T (.rd o) ξ * row0 c T (.row (.inl (.ad (.x l.succ p)))) ξ ∂(stdPi ((tfF c).net.K T)) := by
-  calc _ = ∫ ξ, xiV c T (.rd o) ξ * row0 c T (.row (.inl (.ad (.y l p)))) ξ ∂(stdPi ((tfF c).net.K T)) := by
-        simp_rw [row0_ad_xs T l p]
-        exact integral_rd_mul_aux T hc hz o _ _ _ (by simp [GBack, FTag.Back]) (by simp [GBack]) _ _
-    _ = _ := by
-        simp_rw [row0_ad_y T l p]
-        exact integral_rd_mul_aux T hc hz o _ _ _ (by simp [GBack, FTag.Back]) (by simp [GBack]) _ _
+  simp_rw [row0_ad_xs T l p]
+  rw [integral_rd_mul_aux T hc hz o _ _ _ (by simp [GBack, FTag.Back]) (by simp [GBack]) _ _,
+    integral_rd_mul_dy_step T hc hz]
 
 omit hc hz in
 lemma integral_xiV_mul_xiV (v v' : Vec c.L c.d c.O) :
@@ -307,6 +325,13 @@ theorem integral_rd_mul_dx (o : Fin c.O) (l : Fin (c.L + 1)) (p : Fin c.S) :
   induction l using Fin.reverseInduction with
   | last => exact integral_rd_mul_dxL T hc hz o p
   | cast i ih => rw [integral_rd_mul_dx_step T hc hz o i p, ih]
+
+/-- The residual-branch adjoint at every layer correlates with R_o as at the top. -/
+theorem integral_rd_mul_dy (o : Fin c.O) (l : Fin c.L) (p : Fin c.S) :
+    ∫ ξ, xiV c T (.rd o) ξ * row0 c T (.row (.inl (.ad (.y l p)))) ξ ∂(stdPi ((tfF c).net.K T)) =
+      NormNet.sN c.εN (ms0 c T ((tfF c).fw (.msx (Fin.last c.L) p))) *
+        c.dl p (fun j => ms0 c T ((tfF c).fw (.f p j))) o := by
+  rw [integral_rd_mul_dy_step T hc hz, integral_rd_mul_dx T hc hz]
 
 /-- **The limit outputs vanish at init**: f_po = E[R_o z_p] = 0 (z_p does not read the readout). -/
 theorem fStar_zero (p : Fin c.S) (o : Fin c.O) : ms0 c T ((tfF c).fw (.f p o)) = 0 := by

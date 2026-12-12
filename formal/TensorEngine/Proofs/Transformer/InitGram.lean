@@ -27,7 +27,7 @@ abbrev us0 (b : (tfF c).GTag) (ξ : Fin ((tfF c).net.K T) → ℝ) : ℝ :=
   (tfF c).net.uStar T ((tfF c).net.Ostar T) ξ ((tfF c).net.slot b 0)
 
 /-- Unfold the forward row of a tag. -/
-local macro "row_tac" : tactic => `(tactic| (
+macro "row_tac" : tactic => `(tactic| (
   rw [row0, Net.reR_row_row _ _ _ tfF_netWf (FNet.ins_fw_row rfl)]
   simp only [FE.toRE, fsmul, fgnorm, fnrm]))
 

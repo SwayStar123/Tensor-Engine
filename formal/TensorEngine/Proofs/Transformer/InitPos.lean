@@ -3,8 +3,8 @@
    (some column), the readout and the final gain. This is Align's criterion for a nonzero step-1 own update
    (`AdamNet.Net.exists_ownVec_sq_pos`).
 
-   Route (`AdamNet.gram_pos_of_corr`): the left factors (stream gradients, dz) correlate with a readout row's init,
-   E[L_p ξ_(R_o)] = b_p ≠ 0 (`integral_rd_mul_dx`), so the Gram is at least E[(Σ_p b_p R_p)²]; this is positive since
+   Route (`AdamNet.gram_pos_of_corr`): the left factors (the generated adjoints `ad a`) correlate with a readout row's
+   init, E[L_p ξ_(R_o)] = b_p ≠ 0 (`integral_rd_mul_dx`), so the Gram is at least E[(Σ_p b_p R_p)²]; this is positive since
    Σ_p b_p R_p moves with the coordinate of its last use: W_O: Σ_p b_p A_p = Σ_r d_r V_r with d = Pᵀ b ≠ 0 (causal
    softmax, lower triangular with a positive diagonal) and the W_V pivots nonzero (`pivot_v`); W_down:
    Σ_p b_p act(h_p) with the W_up pivots nonzero (`pivot_up`) and act nonconstant; the vector parameters through
@@ -24,55 +24,134 @@ open Limits (PseudoLipschitz)
 
 variable {c : Cfg} (T : ℕ) (hc : Reg c) (hz : ∀ g, c.lr g = 0)
 
-/-- The Gram criterion of the step-0 gradient factors fl, fr. -/
-abbrev GramPos (fl fr : Fin c.S → RE (Tag c.L c.H c.S c.O) (Vec c.L c.d c.O)) : Prop :=
-  0 < ∑ p, ∑ q, (∫ ξ, (tfNet c).rowsAt T ((tfNet c).Ostar T) 0 fl ξ p * (tfNet c).rowsAt T ((tfNet c).Ostar T) 0 fl ξ q
-      ∂(stdPi ((tfNet c).K T))) *
-    ∫ ξ, (tfNet c).rowsAt T ((tfNet c).Ostar T) 0 fr ξ p * (tfNet c).rowsAt T ((tfNet c).Ostar T) 0 fr ξ q
-      ∂(stdPi ((tfNet c).K T))
+local notation "φ" => FNet.fw (tfF c)
+
+/-- The Gram criterion of a step-0 gradient (factors l, r). -/
+abbrev GramPos (g : Outer (tfF c).GTag (Vec c.L c.d c.O)) : Prop :=
+  0 < ∑ p, ∑ q, (∫ ξ, (tfF c).net.rowsAt T ((tfF c).net.Ostar T) 0 g.l ξ p *
+      (tfF c).net.rowsAt T ((tfF c).net.Ostar T) 0 g.l ξ q ∂(stdPi ((tfF c).net.K T))) *
+    ∫ ξ, (tfF c).net.rowsAt T ((tfF c).net.Ostar T) 0 g.r ξ p * (tfF c).net.rowsAt T ((tfF c).net.Ostar T) 0 g.r ξ q
+      ∂(stdPi ((tfF c).net.K T))
+
+omit c in
+lemma GramPos.swap {c : Cfg} {T : ℕ} {g : Outer (tfF c).GTag (Vec c.L c.d c.O)}
+    (h : GramPos T (⟨g.P, g.r, g.l⟩ : Outer (tfF c).GTag (Vec c.L c.d c.O))) : GramPos T g := by
+  exact h.trans_eq (sum_congr rfl fun p _ => sum_congr rfl fun q _ => mul_comm _ _)
+
+/-! ### The sums over the gradient pairs of one parameter -/
+
+set_option hygiene false in
+local macro "gm_tac" : tactic => `(tactic| (
+  change ∑ i : Fin (Fintype.card (FTag c.L c.H c.S c.O)), f (((tfF c).gmgrad _).l i) (((tfF c).gmgrad _).r i) = _
+  rw [FNet.sum_gmgrad _ _ hf, FTag.sum_univ_succ]
+  simp [tfF_ins_eq, tfFins, FE.toRE, ite_and]))
+
+set_option hygiene false in
+local macro "gv_tac" : tactic => `(tactic| (
+  change ∑ i : Fin (((tfF c).vpairs _).length), f (((tfF c).vpairs _).get i).1 (((tfF c).vpairs _).get i).2 = _
+  rw [FNet.sum_gvgrad, FTag.sum_univ_succ]
+  simp [FNet.cots, tfF_ins_eq, tfFins, FE.vjpVec, FE.toRE, fgnorm, fnrm, fsmul, RE.map, Function.comp_def,
+    List.sum_ofFn]))
+
+section Sums
+
+variable {M : Type} [AddCommMonoid M] (f : GRE c → GRE c → M)
+
+lemma sum_gm_o (l : Fin c.L) (h : Fin c.H) (hf : ∀ r, f (.cst 0) r = 0) :
+    ∑ i, f (((tfF c).net.mgrad (.o l h)).l i) (((tfF c).net.mgrad (.o l h)).r i) =
+      ∑ p, f (.row (.inl (.ad (.o l h p)))) (.row (φ (.A l h p))) := by
+  gm_tac
+
+lemma sum_gm_down (l : Fin c.L) (hf : ∀ r, f (.cst 0) r = 0) :
+    ∑ i, f (((tfF c).net.mgrad (.down l)).l i) (((tfF c).net.mgrad (.down l)).r i) =
+      ∑ p, f (.row (.inl (.ad (.dn l p)))) (.lip c.act (.row (φ (.hid l p)))) := by
+  gm_tac
+
+lemma sum_gm_v (l : Fin c.L) (h : Fin c.H) (hf : ∀ r, f (.cst 0) r = 0) :
+    ∑ i, f (((tfF c).net.mgrad (.v l h)).l i) (((tfF c).net.mgrad (.v l h)).r i) =
+      ∑ p, f (.row (.inl (.ad (.v l h p)))) (.row (φ (.a l p))) := by
+  gm_tac
+
+lemma sum_gm_up (l : Fin c.L) (hf : ∀ r, f (.cst 0) r = 0) :
+    ∑ i, f (((tfF c).net.mgrad (.up l)).l i) (((tfF c).net.mgrad (.up l)).r i) =
+      ∑ p, f (.row (.inl (.ad (.hid l p)))) (.row (φ (.b l p))) := by
+  gm_tac
+
+lemma sum_gv_emb (a : Fin c.d) :
+    ∑ i, f (((tfF c).net.vgrad (.emb a)).l i) (((tfF c).net.vgrad (.emb a)).r i) =
+      ∑ p, f (.bmul (fun _ => c.x p a) (.vpar (.emb a)) (.row (.inl (.ad (.x 0 p))))) (.cst 1) := by
+  gv_tac
+  refine sum_congr rfl fun p _ => ?_
+  rw [Finset.sum_eq_single a] <;> simp (config := {contextual := true})
+
+lemma sum_gv_gF :
+    ∑ i, f (((tfF c).net.vgrad .gF).l i) (((tfF c).net.vgrad .gF).r i) =
+      ∑ p, f (.row (.inl (.ad (.z p))))
+        (.scl (fun u : Fin 1 → ℝ => NormNet.sN c.εN (u 0)) (fun _ => φ (.msx (Fin.last c.L) p))
+          (.row (φ (.x (Fin.last c.L) p)))) := by
+  gv_tac
+
+lemma sum_gv_rd (o : Fin c.O) :
+    ∑ i, f (((tfF c).net.vgrad (.rd o)).l i) (((tfF c).net.vgrad (.rd o)).r i) =
+      ∑ p, f (.scl (fun u : Fin 1 → ℝ => u 0) (fun _ => .inl (.ad (.f p o))) (.row (φ (.z p)))) (.cst 1) := by
+  gv_tac
+  refine sum_congr rfl fun p _ => ?_
+  rw [Finset.sum_eq_single o] <;> simp (config := {contextual := true})
+
+end Sums
 
 include hc
 
 /-- **Gram positivity from a correlation with g** (g a readout init or 1): with b_p = E[L_p g], it suffices that
     E[(Σ_p b_p R_p)²] > 0. -/
-lemma gramPos_of {fl fr : Fin c.S → RE (Tag c.L c.H c.S c.O) (Vec c.L c.d c.O)}
-    (hfl : ∀ p, (fl p).Reg (tfNet c).Bdd) (hfr : ∀ p, (fr p).Reg (tfNet c).Bdd)
-    {gf : (Fin ((tfNet c).K T) → ℝ) → ℝ} (hgm : Measurable gf)
-    (hgL : MemLp gf 2 (stdPi ((tfNet c).K T))) (hg1 : ∫ ξ, gf ξ * gf ξ ∂(stdPi ((tfNet c).K T)) = 1)
-    (hpos : 0 < ∫ ξ, (∑ p, (∫ ξ', row0 c T (fl p) ξ' * gf ξ' ∂(stdPi ((tfNet c).K T))) * row0 c T (fr p) ξ) ^ 2
-      ∂(stdPi ((tfNet c).K T))) : GramPos T fl fr := by
-  have hreg := tfNet_reg hc
-  exact gram_pos_of_corr (Net.l2Vec_rows hreg (Net.outerPL_star T hreg) 0 hfl)
-    (Net.l2Vec_rows hreg (Net.outerPL_star T hreg) 0 hfr) hgm hgL hg1 hpos
+lemma gramPos_of {g : Outer (tfF c).GTag (Vec c.L c.d c.O)} (hg : g.Reg (tfF c).net.Bdd)
+    {gf : (Fin ((tfF c).net.K T) → ℝ) → ℝ} (hgm : Measurable gf)
+    (hgL : MemLp gf 2 (stdPi ((tfF c).net.K T))) (hg1 : ∫ ξ, gf ξ * gf ξ ∂(stdPi ((tfF c).net.K T)) = 1)
+    (hpos : 0 < ∫ ξ, (∑ p, (∫ ξ', row0 c T (g.l p) ξ' * gf ξ' ∂(stdPi ((tfF c).net.K T))) * row0 c T (g.r p) ξ) ^ 2
+      ∂(stdPi ((tfF c).net.K T))) : GramPos T g := by
+  have hreg := tfF_netReg hc
+  exact gram_pos_of_corr (Net.l2Vec_rows hreg (Net.outerPL_star T hreg) 0 fun p => (hg p).1)
+    (Net.l2Vec_rows hreg (Net.outerPL_star T hreg) 0 fun p => (hg p).2) hgm hgL hg1 hpos
 
+omit hc hz in
+lemma row0_cst_zero (r : GRE c) (gf : (Fin ((tfF c).net.K T) → ℝ) → ℝ) (ξ : Fin ((tfF c).net.K T) → ℝ) :
+    (∫ ξ', row0 c T (.cst 0) ξ' * gf ξ' ∂(stdPi ((tfF c).net.K T))) * row0 c T r ξ = 0 := by
+  simp [row0, Net.reR_cst]
 
-/-- Gram positivity from the correlation with a readout row's init. -/
-lemma gramPos_rd (o : Fin c.O) {fl fr : Fin c.S → RE (Tag c.L c.H c.S c.O) (Vec c.L c.d c.O)}
-    (hfl : ∀ p, (fl p).Reg (tfNet c).Bdd) (hfr : ∀ p, (fr p).Reg (tfNet c).Bdd)
-    (hpos : 0 < ∫ ξ, (∑ p, (∫ ξ', row0 c T (fl p) ξ' * xiV c T (.rd o) ξ' ∂(stdPi ((tfNet c).K T)))
-      * row0 c T (fr p) ξ) ^ 2 ∂(stdPi ((tfNet c).K T))) : GramPos T fl fr :=
-  gramPos_of T hc hfl hfr (measurable_pi_apply _) (memLp_coord (A := Fin ((tfNet c).K T)) _)
-    (by simp [integral_xiV_mul_xiV]) hpos
+/-- The pairs of g are (Lr p, Rr p) up to zero left factors. -/
+abbrev PairsAre (g : Outer (tfF c).GTag (Vec c.L c.d c.O)) (Lr Rr : Fin c.S → GRE c) : Prop :=
+  ∀ (f : GRE c → GRE c → ℝ), (∀ r, f (.cst 0) r = 0) → ∑ i, f (g.l i) (g.r i) = ∑ p, f (Lr p) (Rr p)
+
+/-- **Gram positivity from a correlation with a readout row's init**, for gradient pairs (Lr p, Rr p). -/
+lemma gramPos_rd (o : Fin c.O) {g : Outer (tfF c).GTag (Vec c.L c.d c.O)} (hg : g.Reg (tfF c).net.Bdd)
+    {Lr Rr : Fin c.S → GRE c} (hs : PairsAre g Lr Rr)
+    (hpos : 0 < ∫ ξ, (∑ p, (∫ ξ', row0 c T (Lr p) ξ' * xiV c T (.rd o) ξ' ∂(stdPi ((tfF c).net.K T)))
+      * row0 c T (Rr p) ξ) ^ 2 ∂(stdPi ((tfF c).net.K T))) : GramPos T g :=
+  gramPos_of T hc hg (measurable_pi_apply _) (memLp_coord (A := Fin ((tfF c).net.K T)) _)
+    (by simp [integral_xiV_mul_xiV]) (hpos.trans_eq (integral_congr_ae (Filter.Eventually.of_forall fun ξ =>
+      congrArg (· ^ 2) (hs (fun L R => (∫ ξ', row0 c T L ξ' * xiV c T (.rd o) ξ' ∂(stdPi ((tfF c).net.K T))) *
+        row0 c T R ξ) fun r => row0_cst_zero T r _ ξ).symm)))
 
 /-- Gram positivity from the means (g = 1). -/
-lemma gramPos_one {fl fr : Fin c.S → RE (Tag c.L c.H c.S c.O) (Vec c.L c.d c.O)}
-    (hfl : ∀ p, (fl p).Reg (tfNet c).Bdd) (hfr : ∀ p, (fr p).Reg (tfNet c).Bdd)
-    (hpos : 0 < ∫ ξ, (∑ p, (∫ ξ', row0 c T (fl p) ξ' * 1 ∂(stdPi ((tfNet c).K T)))
-      * row0 c T (fr p) ξ) ^ 2 ∂(stdPi ((tfNet c).K T))) : GramPos T fl fr :=
-  gramPos_of T hc hfl hfr measurable_const (memLp_const 1) (by simp) hpos
+lemma gramPos_one {g : Outer (tfF c).GTag (Vec c.L c.d c.O)} (hg : g.Reg (tfF c).net.Bdd)
+    {Lr Rr : Fin c.S → GRE c} (hs : PairsAre g Lr Rr)
+    (hpos : 0 < ∫ ξ, (∑ p, (∫ ξ', row0 c T (Lr p) ξ' * 1 ∂(stdPi ((tfF c).net.K T)))
+      * row0 c T (Rr p) ξ) ^ 2 ∂(stdPi ((tfF c).net.K T))) : GramPos T g :=
+  gramPos_of T hc hg measurable_const (memLp_const 1) (by simp) (hpos.trans_eq (integral_congr_ae
+    (Filter.Eventually.of_forall fun ξ => congrArg (· ^ 2) (hs (fun L R => (∫ ξ', row0 c T L ξ' * 1
+      ∂(stdPi ((tfF c).net.K T))) * row0 c T R ξ) fun r => row0_cst_zero T r _ ξ).symm)))
 
 omit hc in
 /-- A pseudo-Lipschitz function taking two values has a positive Gaussian second moment. -/
-lemma pos_of_moves {F : (Fin ((tfNet c).K T) → ℝ) → ℝ} (hF : Plx F) (h : ∃ ζ ζ', F ζ ≠ F ζ') :
-    0 < ∫ ζ, F ζ ^ 2 ∂(stdPi ((tfNet c).K T)) := by
+lemma pos_of_moves {F : (Fin ((tfF c).net.K T) → ℝ) → ℝ} (hF : Plx F) (h : ∃ ζ ζ', F ζ ≠ F ζ') :
+    0 < ∫ ζ, F ζ ^ 2 ∂(stdPi ((tfF c).net.K T)) := by
   obtain ⟨L, p, hpl⟩ := hF.pl
   obtain ⟨ζ, ζ', hne⟩ := h
   exact integral_sq_pos_of_ne_pair hpl hne
 
 omit hc in
-lemma slot0_inj {a b : Tag c.L c.H c.S c.O} (h : (tfNet c).slot a 0 = (tfNet c).slot b 0) : a = b :=
-  (tfNet c).N.inj (by simpa [Net.slot] using h)
-
+lemma slot0_inj {a b : (tfF c).GTag} (h : (tfF c).net.slot a 0 = (tfF c).net.slot b 0) : a = b :=
+  (tfF c).net.N.inj (by simpa [Net.slot] using h)
 
 omit hc in
 /-- The causal softmax mixes a nonzero b into a nonzero d = Pᵀ b (P is lower triangular with a positive
@@ -97,30 +176,19 @@ lemma exists_causal_ne {S : ℕ} {b : Fin S → ℝ} (hb : ∃ p, b p ≠ 0) (s 
     · have hle : p ≤ p₀ := hmax p (Finset.mem_filter.2 ⟨mem_univ _, h⟩)
       rw [causalSoftmaxRow_masked p (s p) p₀ (fun h' => hne (le_antisymm hle h')), mul_zero]
 
-/-- The top correlation vector: b_p = E[dx_Lp ξ_(R_o)] = sN(ms_Lp) ℓ_p'(f_p)_o. -/
+/-- The top correlation vector: b_p = E[ad x_Lp ξ_(R_o)] = sN(ms_Lp) ℓ_p'(f_p)_o. -/
 abbrev bTop (o : Fin c.O) (p : Fin c.S) : ℝ :=
-  NormNet.sN c.εN (ms0 c T (.msx (Fin.last c.L) p)) * c.dl p (fun j => ms0 c T (.f p j)) o
+  NormNet.sN c.εN (ms0 c T (φ (.msx (Fin.last c.L) p))) * c.dl p (fun j => ms0 c T (φ (.f p j))) o
 
 include hz
 
 lemma integral_dy_mul_rd (o : Fin c.O) (l : Fin c.L) (p : Fin c.S) :
-    ∫ ξ, row0 c T (.row (.dy l p)) ξ * xiV c T (.rd o) ξ ∂(stdPi ((tfNet c).K T)) = bTop T o p := by
-  set eB : RE (Tag c.L c.H c.S c.O) (Vec c.L c.d c.O) :=
-    normBack c.εN (.msy l p) (.rM l p) (.gM l) (.row (.db l p)) (.row (.y l p))
-  have hB : eB.Reg (tfNet c).Bdd := reg_normBack (c := c) hc.εN (γ := .gM l) rfl trivial trivial
-  have hB0 := integral_rd_mul_row0 T hc hz o (e := eB)
-    (by simp [eB, normBack, nrm, RE.Reads, Tag.Back, Fin.forall_fin_two])
-    (by simp [eB, normBack, nrm, RE.ReadsV, Fin.forall_fin_two]) hB
-  have e : ∀ ξ, row0 c T (.row (.dy l p)) ξ * xiV c T (.rd o) ξ =
-      xiV c T (.rd o) ξ * row0 c T (.row (.dx l.succ p)) ξ + xiV c T (.rd o) ξ * row0 c T eB ξ := fun ξ => by
-    rw [row0_dy T l p]
-    ring
-  simp_rw [e]
-  rw [integral_add (integrable_xi_mul_row T hc _ _) (integrable_xi_mul_row0 T hc _ hB), hB0, add_zero,
-    integral_rd_mul_dx T hc hz]
+    ∫ ξ, row0 c T (.row (.inl (.ad (.y l p)))) ξ * xiV c T (.rd o) ξ ∂(stdPi ((tfF c).net.K T)) = bTop T o p := by
+  simp_rw [mul_comm (row0 c T _ _)]
+  exact integral_rd_mul_dy T hc hz o l p
 
 lemma integral_dx_mul_rd (o : Fin c.O) (l : Fin (c.L + 1)) (p : Fin c.S) :
-    ∫ ξ, row0 c T (.row (.dx l p)) ξ * xiV c T (.rd o) ξ ∂(stdPi ((tfNet c).K T)) = bTop T o p := by
+    ∫ ξ, row0 c T (.row (.inl (.ad (.x l p)))) ξ * xiV c T (.rd o) ξ ∂(stdPi ((tfF c).net.K T)) = bTop T o p := by
   simp_rw [mul_comm (row0 c T _ _)]
   exact integral_rd_mul_dx T hc hz o l p
 
@@ -131,81 +199,63 @@ variable (htok : ∀ p q, ∑ a, c.x p a * c.x q a = if p = q then 1 else 0) {o 
 include htok hb hres
 
 /-- **W_O^{lh}: the step-0 gradient Gram is positive.** -/
-theorem gramPos_o (l : Fin c.L) (h : Fin c.H) :
-    GramPos T ((tfNet c).mgrad (.o l h)).l ((tfNet c).mgrad (.o l h)).r := by
-  have hreg := tfNet_reg hc
-  show GramPos T (fun p => smul c.res (.row (.dy l p))) (fun p => .row (.A l h p))
-  refine gramPos_rd T hc o (fun p => ⟨lip_const_mul _, trivial⟩) (fun _ => trivial) ?_
-  have hL : ∀ p, ∫ ξ', row0 c T (smul c.res (.row (.dy l p))) ξ' * xiV c T (.rd o) ξ' ∂(stdPi ((tfNet c).K T))
-      = c.res * bTop T o p := fun p => by
-    simp only [row0, smul, Net.reR_lip]
-    simp_rw [mul_assoc]
-    rw [integral_const_mul]
-    exact congrArg _ (integral_dy_mul_rd T hc hz o l p)
+theorem gramPos_o (l : Fin c.L) (h : Fin c.H) : GramPos T ((tfF c).net.mgrad (.o l h)) := by
+  refine gramPos_rd T hc o ((tfF_netReg hc).mgrad _) (fun f hf => sum_gm_o f l h hf) ?_
+  have hL : ∀ p, ∫ ξ', row0 c T (.row (.inl (.ad (.o l h p)))) ξ' * xiV c T (.rd o) ξ'
+      ∂(stdPi ((tfF c).net.K T)) = c.res * bTop T o p := fun p => by
+    simp_rw [row0_ad_o T, mul_assoc]
+    rw [integral_const_mul, integral_dy_mul_rd T hc hz o l p]
   simp_rw [hL]
   obtain ⟨r₀, hr₀⟩ := exists_causal_ne (b := fun p => c.res * bTop T o p)
-    (hb.imp fun _ hp => mul_ne_zero hres hp) fun p j => ms0 c T (.s l h p j)
-  refine pos_of_moves T (plx_wsum_row T hc _ _) ?_
-  have hrow : ∀ ζ, ∑ p, c.res * bTop T o p * row0 c T (.row (.A l h p)) ζ = ∑ r, (∑ p, c.res * bTop T o p
-      * causalSoftmaxRow p (fun j => ms0 c T (.s l h p j)) r) * id (us0 T (.v l h r) ζ) := fun ζ => by
+    (hb.imp fun _ hp => mul_ne_zero hres hp) fun p j => ms0 c T (φ (.s l h p j))
+  refine pos_of_moves T (plx_wsum_row T hc _ fun p => .A l h p) ?_
+  have hrow : ∀ ζ, ∑ p, c.res * bTop T o p * row0 c T (.row (φ (.A l h p))) ζ = ∑ r, (∑ p, c.res * bTop T o p
+      * causalSoftmaxRow p (fun j => ms0 c T (φ (.s l h p j))) r) * id (us0 T (φ (.v l h r)) ζ) := fun ζ => by
     simp_rw [row0_A T hz, mul_sum, sum_mul]
     rw [sum_comm]
     refine sum_congr rfl fun _ _ => sum_congr rfl fun _ _ => ?_
     simp only [id]
     ring
   simp_rw [hrow]
-  exact Net.exists_ne_sum_uStar (s := fun r => (tfNet c).slot (.v l h r) 0)
+  exact Net.exists_ne_sum_uStar (s := fun r => (tfF c).net.slot (φ (.v l h r)) 0)
     (fun r r' e => by simpa using slot0_inj e) (fun r => Net.slot_lt_K (Nat.zero_le T) _)
     (fun r => pivot_v T hc hz htok l h r) ⟨r₀, hr₀⟩ fun y => ⟨y + 1, by simp⟩
 
 /-- **W_down^l: the step-0 gradient Gram is positive** (act nonconstant). -/
 theorem gramPos_down (hact : ∀ y, ∃ y', c.act y' ≠ c.act y) (l : Fin c.L) :
-    GramPos T ((tfNet c).mgrad (.down l)).l ((tfNet c).mgrad (.down l)).r := by
-  show GramPos T (fun p => smul c.res (.row (.dx l.succ p))) (fun p => .lip c.act (.row (.hid l p)))
-  refine gramPos_rd T hc o (fun p => ⟨lip_const_mul _, trivial⟩) (fun _ => ⟨hc.act, trivial⟩) ?_
-  have hL : ∀ p, ∫ ξ', row0 c T (smul c.res (.row (.dx l.succ p))) ξ' * xiV c T (.rd o) ξ'
-      ∂(stdPi ((tfNet c).K T)) = c.res * bTop T o p := fun p => by
-    simp only [row0, smul, Net.reR_lip]
-    simp_rw [mul_assoc]
-    rw [integral_const_mul]
-    exact congrArg _ (integral_dx_mul_rd T hc hz o l.succ p)
+    GramPos T ((tfF c).net.mgrad (.down l)) := by
+  refine gramPos_rd T hc o ((tfF_netReg hc).mgrad _) (fun f hf => sum_gm_down f l hf) ?_
+  have hL : ∀ p, ∫ ξ', row0 c T (.row (.inl (.ad (.dn l p)))) ξ' * xiV c T (.rd o) ξ'
+      ∂(stdPi ((tfF c).net.K T)) = c.res * bTop T o p := fun p => by
+    simp_rw [row0_ad_dn T, mul_assoc]
+    rw [integral_const_mul, integral_dx_mul_rd T hc hz o l.succ p]
   simp_rw [hL]
   refine pos_of_moves T (AdamMlp.Plx.sum _ fun p _ => (plx_const _).mul
-    (plx_row0 T hc (e := .lip c.act (.row (.hid l p))) ⟨hc.act, trivial⟩)) ?_
-  have hrow : ∀ ζ, ∑ p, c.res * bTop T o p * row0 c T (.lip c.act (.row (.hid l p))) ζ
-      = ∑ p, c.res * bTop T o p * c.act (us0 T (.hid l p) ζ) := fun ζ =>
-    sum_congr rfl fun p _ => by rw [row0, Net.reR_lip, ← row0, row0_use T hz (Or.inl rfl)]
+    (plx_row0 T hc (e := .lip c.act (.row (φ (.hid l p)))) ⟨hc.act, trivial⟩)) ?_
+  have hrow : ∀ ζ, ∑ p, c.res * bTop T o p * row0 c T (.lip c.act (.row (φ (.hid l p)))) ζ
+      = ∑ p, c.res * bTop T o p * c.act (us0 T (φ (.hid l p)) ζ) := fun ζ =>
+    sum_congr rfl fun p _ => by
+      rw [row0, Net.reR_lip, ← row0, row0_use T hz (b := φ (.hid l p)) (Or.inl (FNet.ins_fw_fwd rfl))]
   simp_rw [hrow]
   obtain ⟨p, hp⟩ := hb
-  exact Net.exists_ne_sum_uStar (s := fun p => (tfNet c).slot (.hid l p) 0)
+  exact Net.exists_ne_sum_uStar (s := fun p => (tfF c).net.slot (φ (.hid l p)) 0)
     (fun r r' e => by simpa using slot0_inj e) (fun r => Net.slot_lt_K (Nat.zero_le T) _)
     (fun r => pivot_up T hc hz htok l r) ⟨p, mul_ne_zero hres hp⟩ hact
 
-
-omit hc hz htok hb hres in
-lemma momR_msx (l : Fin (c.L + 1)) (p : Fin c.S) (ξ : Fin ((tfNet c).K T) → ℝ) :
-    (tfNet c).momR ((tfNet c).zStar T ((tfNet c).Ostar T) ξ) 0 (.msx l p) = ms0 c T (.msx l p) :=
-  momR_zStar0 T rfl ξ
-
-omit hc hz htok hb hres in
-lemma momR_f (p : Fin c.S) (o' : Fin c.O) (ξ : Fin ((tfNet c).K T) → ℝ) :
-    (tfNet c).momR ((tfNet c).zStar T ((tfNet c).Ostar T) ξ) 0 (.f p o') = ms0 c T (.f p o') :=
-  momR_zStar0 T rfl ξ
-
 omit hc hz htok hb hres in
 /-- The final norm output: z_p = sN(ms_Lp) x_Lp (the final gain is 1). -/
-lemma row0_z (p : Fin c.S) (ξ : Fin ((tfNet c).K T) → ℝ) :
-    row0 c T (.row (.z p)) ξ = NormNet.sN c.εN (ms0 c T (.msx (Fin.last c.L) p))
-      * row0 c T (.row (.x (Fin.last c.L) p)) ξ := by
-  have h : (tfNet c).ins (.z p) = .row (gnorm c.εN .gF (.msx (Fin.last c.L) p) (.row (.x (Fin.last c.L) p))) := rfl
-  rw [row0, Net.reR_row_row _ _ _ tfNet_wf h, gnorm, nrm, Net.reR_vmul, Net.reR_scl, vpar0_gain T (v := .gF) rfl,
-    one_mul, momR_zStar0 T rfl]
+lemma row0_z (p : Fin c.S) (ξ : Fin ((tfF c).net.K T) → ℝ) :
+    row0 c T (.row (φ (.z p))) ξ = NormNet.sN c.εN (ms0 c T (φ (.msx (Fin.last c.L) p)))
+      * row0 c T (.row (φ (.x (Fin.last c.L) p))) ξ := by
+  row_tac
+  rw [Net.reR_vmul, Net.reR_scl, vpar0_gain T (v := .gF) rfl, one_mul]
+  simp only [Function.comp_apply, Net.momR_zStar (FNet.ins_fw_mom (F := tfF c) (a := .msx (Fin.last c.L) p) rfl)]
 
 /-! ### The vector parameters -/
 
 omit hres in
 /-- **The embedding: some column's step-0 gradient Gram is positive** (the tokens are orthonormal). -/
-theorem gramPos_emb : ∃ a, GramPos T ((tfNet c).vgrad (.emb a)).l ((tfNet c).vgrad (.emb a)).r := by
+theorem gramPos_emb : ∃ a, GramPos T ((tfF c).net.vgrad (.emb a)) := by
   have hne : ∃ a, ∑ p, bTop T o p * c.x p a ≠ 0 := by
     by_contra h0
     simp only [not_exists, not_not] at h0
@@ -217,52 +267,63 @@ theorem gramPos_emb : ∃ a, GramPos T ((tfNet c).vgrad (.emb a)).l ((tfNet c).v
       exact sum_congr rfl fun _ _ => sum_congr rfl fun _ _ => by ring
     simpa [h0] using this
   obtain ⟨a, ha⟩ := hne
-  refine ⟨a, ?_⟩
-  show GramPos T (fun p => .row (.dx 0 p)) (fun p => .cst (c.x p a))
-  refine gramPos_rd T hc o (fun _ => trivial) (fun _ => trivial) ?_
-  simp_rw [integral_dx_mul_rd T hc hz o 0, row0, Net.reR_cst]
-  simp only [integral_const, probReal_univ, one_smul]
+  refine ⟨a, gramPos_rd T hc o ((tfF_netReg hc).vgrad _) (fun f _ => sum_gv_emb f a) ?_⟩
+  have hL : ∀ p, ∫ ξ', row0 c T (.bmul (fun _ => c.x p a) (.vpar (.emb a)) (.row (.inl (.ad (.x 0 p))))) ξ' *
+      xiV c T (.rd o) ξ' ∂(stdPi ((tfF c).net.K T)) = c.x p a * bTop T o p := fun p => by
+    simp only [row0, Net.reR_bmul]
+    simp_rw [mul_assoc]
+    rw [integral_const_mul]
+    exact congrArg _ (integral_dx_mul_rd T hc hz o 0 p)
+  simp_rw [hL, row0, Net.reR_cst]
+  simp only [integral_const, probReal_univ, one_smul, mul_one]
+  rw [show (∑ p, c.x p a * bTop T o p) = ∑ p, bTop T o p * c.x p a from sum_congr rfl fun _ _ => mul_comm _ _]
   positivity
 
-omit hc hz htok hb hres in
+omit hz htok hb hres in
 lemma integral_dz_mul_rd (o' : Fin c.O) (p : Fin c.S) :
-    ∫ ξ, row0 c T (.row (.dz p)) ξ * xiV c T (.rd o') ξ ∂(stdPi ((tfNet c).K T)) =
-      c.dl p (fun j => ms0 c T (.f p j)) o' := by
+    ∫ ξ, row0 c T (.row (.inl (.ad (.z p)))) ξ * xiV c T (.rd o') ξ ∂(stdPi ((tfF c).net.K T)) =
+      c.dl p (fun j => ms0 c T (φ (.f p j))) o' := by
   have hint : ∀ o'' : Fin c.O, Integrable (fun ξ => xiV c T (.rd o'') ξ * xiV c T (.rd o') ξ)
-      (stdPi ((tfNet c).K T)) := fun _ => integrable_mul_plx (plx_coord _) (plx_coord _)
-  simp_rw [row0_dz T, sum_mul, mul_assoc]
+      (stdPi ((tfF c).net.K T)) := fun _ => integrable_mul_plx (plx_coord _) (plx_coord _)
+  simp_rw [row0_ad_z T, sum_mul, mul_assoc]
   rw [integral_finsetSum _ fun o'' _ => (hint o'').const_mul _]
-  simp_rw [integral_const_mul, integral_xiV_mul_xiV T]
+  simp_rw [integral_const_mul, integral_xiV_mul_xiV T, ms0_ad_f T hc]
   simp
 
 omit hb hres in
 /-- **The final gain: the step-0 gradient Gram is positive** when some ℓ_p'(f_p)_o ≠ 0. -/
-theorem gramPos_gF (hdl : ∃ p, c.dl p (fun j => ms0 c T (.f p j)) o ≠ 0) :
-    GramPos T ((tfNet c).vgrad .gF).l ((tfNet c).vgrad .gF).r := by
-  show GramPos T (fun p => .row (.dz p)) (fun p => nrm c.εN (.msx (Fin.last c.L) p) (.row (.x (Fin.last c.L) p)))
-  refine gramPos_rd T hc o (fun _ => trivial) (fun _ => ⟨pl_sN hc.εN, trivial⟩) ?_
-  simp_rw [integral_dz_mul_rd T o]
+theorem gramPos_gF (hdl : ∃ p, c.dl p (fun j => ms0 c T (φ (.f p j))) o ≠ 0) :
+    GramPos T ((tfF c).net.vgrad .gF) := by
+  refine gramPos_rd T hc o ((tfF_netReg hc).vgrad _) (fun f _ => sum_gv_gF f) ?_
+  simp_rw [integral_dz_mul_rd T hc o]
   obtain ⟨p, hp⟩ := hdl
   have := pos_of_gram T (fun w => gram_x T hc hz htok (Fin.last c.L) w)
-    (fun p => sN_pos hc.εN (ms0 c T (.msx (Fin.last c.L) p))) p (w := fun p => c.dl p (fun j => ms0 c T (.f p j)) o) hp
+    (fun p => sN_pos hc.εN (ms0 c T (φ (.msx (Fin.last c.L) p)))) p (w := fun p => c.dl p (fun j => ms0 c T (φ (.f p j))) o) hp
   refine this.trans_eq (integral_congr_ae (Filter.Eventually.of_forall fun ξ => ?_))
-  simp only [nrm, row0, Net.reR_scl, momR_msx]
+  simp only [row0, Net.reR_scl, Net.momR_zStar (FNet.ins_fw_mom (F := tfF c) (a := .msx (Fin.last c.L) _) rfl)]
 
 omit hb hres in
 /-- **The readout row o: the step-0 gradient Gram is positive** when some ℓ_p'(f_p)_o ≠ 0. -/
-theorem gramPos_rd_vec (hdl : ∃ p, c.dl p (fun j => ms0 c T (.f p j)) o ≠ 0) :
-    GramPos T ((tfNet c).vgrad (.rd o)).l ((tfNet c).vgrad (.rd o)).r := by
-  show GramPos T (fun p => .scl (fun u => c.dl p u o) (Tag.f p) (.cst 1)) (fun p => .row (.z p))
-  refine gramPos_one T hc (fun p => ⟨pl_dl hc p o, trivial⟩) (fun _ => trivial) ?_
-  have hL : ∀ p, ∫ ξ', row0 c T (.scl (fun u => c.dl p u o) (Tag.f p) (.cst 1)) ξ' * 1 ∂(stdPi ((tfNet c).K T))
-      = c.dl p (fun j => ms0 c T (.f p j)) o := fun p => by
-    simp only [row0, Net.reR_scl, Net.reR_cst, momR_f, mul_one]
-    simp
-  simp_rw [hL, row0_z T]
+theorem gramPos_rd_vec (hdl : ∃ p, c.dl p (fun j => ms0 c T (φ (.f p j))) o ≠ 0) :
+    GramPos T ((tfF c).net.vgrad (.rd o)) := by
+  refine GramPos.swap (gramPos_one T hc (g := ⟨_, ((tfF c).net.vgrad (.rd o)).r, ((tfF c).net.vgrad (.rd o)).l⟩)
+    (fun p => ((tfF_netReg hc).vgrad _ p).symm) (fun f _ => sum_gv_rd (fun L R => f R L) o) ?_)
   obtain ⟨p, hp⟩ := hdl
-  exact pos_of_gram T (fun w => gram_x T hc hz htok (Fin.last c.L) w)
-    (fun p => sN_pos hc.εN (ms0 c T (.msx (Fin.last c.L) p))) p hp
-
+  have hrow : ∀ ζ, ∑ q, (∫ ξ', row0 c T (.cst 1) ξ' * 1 ∂(stdPi ((tfF c).net.K T))) *
+      row0 c T (.scl (fun u : Fin 1 → ℝ => u 0) (fun _ => .inl (.ad (.f q o))) (.row (φ (.z q)))) ζ =
+      ∑ q, c.dl q (fun j => ms0 c T (φ (.f q j))) o * (NormNet.sN c.εN (ms0 c T (φ (.msx (Fin.last c.L) q))) *
+        row0 c T (.row (φ (.x (Fin.last c.L) q))) ζ) := fun ζ => sum_congr rfl fun q _ => by
+    have e1 : row0 c T (.scl (fun u : Fin 1 → ℝ => u 0) (fun _ => .inl (.ad (.f q o))) (.row (φ (.z q)))) ζ =
+        ms0 c T (.inl (.ad (.f q o))) * row0 c T (.row (φ (.z q))) ζ := by
+      rw [row0, Net.reR_scl, ← row0]
+      simp only [Net.momR_zStar (FNet.ins_ad_mom (F := tfF c) (a := .f q o) rfl)]
+    rw [e1, ms0_ad_f T hc, row0_z T]
+    simp [row0, Net.reR_cst]
+  simp_rw [hrow]
+  have := pos_of_gram T (fun w => gram_x T hc hz htok (Fin.last c.L) w)
+    (fun p => sN_pos hc.εN (ms0 c T (φ (.msx (Fin.last c.L) p)))) p (w := fun p => c.dl p (fun j => ms0 c T (φ (.f p j))) o) hp
+  refine this.trans_eq (integral_congr_ae (Filter.Eventually.of_forall fun ξ => ?_))
+  exact congrArg (· ^ 2) (sum_congr rfl fun q _ => by ring)
 
 /-! ### The witness -/
 
@@ -283,14 +344,16 @@ omit hc hz htok hb hres in
 /-- The witness at zero lr: regular, every lr zero, and some readout row has a nonzero loss derivative, hence a nonzero
     top correlation, at some position. -/
 lemma Witness.zeroLr {c : Cfg} (hw : Witness c) (T : ℕ) : Reg (c.scaleLr 0) ∧ (∀ g, (c.scaleLr 0).lr g = 0) ∧
-    ∃ o p, (c.scaleLr 0).dl p (fun j => ms0 (c.scaleLr 0) T (.f p j)) o ≠ 0 ∧ bTop (c := c.scaleLr 0) T o p ≠ 0 := by
+    ∃ o p, (c.scaleLr 0).dl p (fun j => ms0 (c.scaleLr 0) T ((tfF (c.scaleLr 0)).fw (.f p j))) o ≠ 0 ∧
+      bTop (c := c.scaleLr 0) T o p ≠ 0 := by
   have hr := hw.reg
   have hc' : Reg (c.scaleLr 0) :=
     ⟨hr.dl, hr.act, hr.dact, hr.dactB, hr.εN, hr.β₂pos, hr.β₂lt, hr.eps⟩
   have hz' : ∀ g, (c.scaleLr 0).lr g = 0 := fun _ => zero_mul _
   obtain ⟨p, o, hdl⟩ := hw.loss.ne
-  have hdl' : (c.scaleLr 0).dl p (fun j => ms0 (c.scaleLr 0) T (.f p j)) o ≠ 0 := by
-    have h0 : (fun j => ms0 (c.scaleLr 0) T (.f p j)) = fun _ => 0 := funext fun j => fStar_zero T hc' hz' p j
+  have hdl' : (c.scaleLr 0).dl p (fun j => ms0 (c.scaleLr 0) T ((tfF (c.scaleLr 0)).fw (.f p j))) o ≠ 0 := by
+    have h0 : (fun j => ms0 (c.scaleLr 0) T ((tfF (c.scaleLr 0)).fw (.f p j))) = fun _ => 0 :=
+      funext fun j => fStar_zero T hc' hz' p j
     rw [h0]
     exact hdl
   exact ⟨hc', hz', o, p, hdl', mul_ne_zero (sN_pos hr.εN _).ne' hdl'⟩
@@ -299,15 +362,11 @@ omit hc hz htok hb hres in
 /-- **Init positivity at the witness** (zero lr, any horizon T): the step-0 gradient Grams of W_O and W_down in every
     layer and head, of some embedding column, of the final gain and of some readout row are positive. -/
 theorem witness_gramPos {c : Cfg} (hw : Witness c) (T : ℕ) :
-    (∀ l h, GramPos (c := c.scaleLr 0) T ((tfNet (c.scaleLr 0)).mgrad (.o l h)).l
-      ((tfNet (c.scaleLr 0)).mgrad (.o l h)).r) ∧
-    (∀ l, GramPos (c := c.scaleLr 0) T ((tfNet (c.scaleLr 0)).mgrad (.down l)).l
-      ((tfNet (c.scaleLr 0)).mgrad (.down l)).r) ∧
-    (∃ a, GramPos (c := c.scaleLr 0) T ((tfNet (c.scaleLr 0)).vgrad (.emb a)).l
-      ((tfNet (c.scaleLr 0)).vgrad (.emb a)).r) ∧
-    GramPos (c := c.scaleLr 0) T ((tfNet (c.scaleLr 0)).vgrad .gF).l ((tfNet (c.scaleLr 0)).vgrad .gF).r ∧
-    ∃ o, GramPos (c := c.scaleLr 0) T ((tfNet (c.scaleLr 0)).vgrad (.rd o)).l
-      ((tfNet (c.scaleLr 0)).vgrad (.rd o)).r := by
+    (∀ l h, GramPos (c := c.scaleLr 0) T ((tfF (c.scaleLr 0)).net.mgrad (.o l h))) ∧
+    (∀ l, GramPos (c := c.scaleLr 0) T ((tfF (c.scaleLr 0)).net.mgrad (.down l))) ∧
+    (∃ a, GramPos (c := c.scaleLr 0) T ((tfF (c.scaleLr 0)).net.vgrad (.emb a))) ∧
+    GramPos (c := c.scaleLr 0) T ((tfF (c.scaleLr 0)).net.vgrad .gF) ∧
+    ∃ o, GramPos (c := c.scaleLr 0) T ((tfF (c.scaleLr 0)).net.vgrad (.rd o)) := by
   obtain ⟨hc', hz', o, p, hdl', hb⟩ := hw.zeroLr T
   have hres : ∀ l : Fin c.L, (c.scaleLr 0).res ≠ 0 := fun l =>
     div_ne_zero hw.c₀ (Nat.cast_ne_zero.2 l.pos.ne')
