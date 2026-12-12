@@ -1,4 +1,5 @@
-import TensorEngine.Proofs.VardimRate.BorelTails.Schedule
+import TensorEngine.Proofs.VardimRate.BorelTails.ScheduleCore
+import TensorEngine.Proofs.VardimRate.BorelTails.TailScale
 import TensorEngine.Proofs.VardimRate.BorelTails.SingleRow
 import TensorEngine.Proofs.VardimRate.Shared
 
