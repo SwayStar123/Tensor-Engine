@@ -15,6 +15,17 @@ read n^-1 that `NORMALISER_INIT_ROWS`' failing row premise puts at n^-1/2 (revie
 `INIT_KINK_DENSITY` (an under-read change, either direction) and `EPS_DAMPED_ONSET`'s attainment sources (earliest
 layer, placed reads, seeds, structure) are not transient and stay; its upper-mark source is already empty in the class.
 The collapse is about the engine's arithmetic: B1 C4's Adam beta2 < beta1^2 over-step is accepted and unstated (todo).
+## 2026-12-12 — Blind wave P470's losses: one double count, one unlinked permute, and false gradient certificates
+
+Routed ε: the static gradient's sqrt(k/E) was cancelled by reading the schedule's noise at the member's own batch
+(#519). P180's referees (E^0) answered E -> infinity at a fixed batch, under one token per expert and step; P470's
+(E^-1/2) the dense regime its grid is in: both right. In the replica goldens 208 coefficient rows move, all experts
+powers of DeepSeek-V4.1's and Kimi K3's routed and router parameters (their stated lists were stale besides); the demos'
+Llama does not. GQA's ε was wrong at cd51f3cb64's parent and right at it (the case derived at both). The LoRA A rows' ε
+moved with the adapter lr (bisected to #484). Mamba-2's B/C sum over heads was read coherent because an einsum's permute
+could not tell its axes apart: it needs which axis is which, never how long (6f4ec5b8d). Checking certified reads
+against executed gradients then found some with an exactly zero gradient on master (todo, P470).
+
 ## 2026-12-12 — an asserted duration exponent speaks of the gain the step transmits
 
 `TrainingScale.duration_exponent` fixes the tokens power of lr · gain / Δ. The engine used the filter's raw gain
