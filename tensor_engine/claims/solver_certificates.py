@@ -71,7 +71,7 @@ def capture(run, *, returned_only: bool = False) -> list[LexSolve]:
                    for v in call.variables if v.kind in solve.RULE_KINDS):
                 continue
             key = axis
-        seen.pop(key, None)
+            seen.pop(key, None)
         seen[key] = call
     if missing_axes := axes - seen.keys():
         raise ValueError(f"no solve matches the returned rules on {sorted(missing_axes)}")

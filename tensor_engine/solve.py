@@ -6334,8 +6334,8 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
             pinned.update({Var("alpha", name): m.at(axis)
                            for name, m in (pinned_factors or {}).items()})
             return pinned
-        pinned = _given_pins(graph, axis, order, init_independent_of, fixed)
-        pinned.update({Var("sigma", name): m.get(axis) for name, m in fixed.items() if graph.params[name].pretrained})
+        pinned = {Var("sigma", n): m.get(axis) for n, m in fixed.items() if graph.params[n].pretrained}
+        pinned.update(_given_pins(graph, axis, order, init_independent_of, fixed))
         pinned.update({Var("alpha", name): m.get(axis) for name, m in (pinned_factors or {}).items()})   # pretrained
         pinned.update({v: x[axis] for v, x in attained.items() if axis in x})
         return pinned
