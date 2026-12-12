@@ -36,7 +36,8 @@ NON_GAUSSIAN_ACT = Stated(
     "A non-Gaussian input passes moments, not a Gaussian activation law. Integrate a carried activation up to "
     "scale; otherwise read homogeneous maps with sign independent of magnitude "
     "and other maps with a Gaussian matching mean and energy outside a known zero atom (unknown mean read zero). "
-    "Marginal quadrature is checked excluding roundoff; use correlations and backward factors retain the Gaussian closure.")
+    "Without a carried law the output atom is unknown. Marginal quadrature is checked excluding roundoff; "
+    "use correlations and backward factors retain the Gaussian closure.")
 
 
 SUBGAUSSIAN_INPUT = rulelang.Flag("subgaussian_input")     # `subgaussian_read`
@@ -545,7 +546,7 @@ class Act(BaseValue, ConditionalMean, Primitive):
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op, xs, y, sc):
         from ..constants import act_corr_map, act_derivative_abs, act_derivative_kurtosis, act_derivative_rms
-        from ..step_constants import PointMass, StepRule, mapped_signal, mapped_uses
+        from ..step_constants import StepRule, mapped_signal, mapped_uses
         fn, r = executed(op), xs[0].rms
         if ACTIVATIONS[fn].preserves_values:
             return xs[0].pass_entries()
@@ -590,20 +591,10 @@ class Act(BaseValue, ConditionalMean, Primitive):
             uses = replace(uses, within=uses.within * weights, across=uses.across_matrix * weights,
                            spread_within=None if uses.spread_within is None else uses.spread_within * weights ** 2,
                            spread_across=uses.spread_across_matrix * weights ** 2)
-        # each input atom moves to f(its value): an RMS floor f(0)^2 from an atom at 0, else 0; a zero piece
-        # adds its Gaussian mass under the input law to the entries' (`Stat.atom`); a gated statistic keeps its
-        # per-use factors
-        at_zero = float(activation.numpy(np.zeros(()))) ** 2
-        atom, row_atom = (None if a is None else replace(a, floor=at_zero if a.zero else 0.0,
-                                                         zero=a.zero and at_zero == 0.0)
-                          for a in (xs[0].atom, xs[0].row_atom))
-        if activation.zero_pieces and r > 0:
-            share = sum(0.5 * (math.erf(hi / (r * math.sqrt(2))) - math.erf(lo / (r * math.sqrt(2))))
-                        for lo, hi in activation.zero_pieces)
-            held = 0.0 if atom is None else atom.mass
-            atom = PointMass(held + (1.0 - held) * share, zero=atom is None or atom.zero)
+        # Only a carried law supplies atoms. A Gaussian zero-piece probability is not a transition
+        # probability for an already transformed entry.
         return StepRule(backward, **moments, uses=uses, structured=True,
-                        along=_forward_along(x.along, correlation, h, mean), atom=atom, row_atom=row_atom)
+                        along=_forward_along(x.along, correlation, h, mean), row_atom=None)
 
     def limit(self, op, model, xs, layer, name):
         """The map expanded in r."""
@@ -611,8 +602,21 @@ class Act(BaseValue, ConditionalMean, Primitive):
 
 
 def _mapped_moments(fn, x):
+    """The composable marginal owns all entry facts; a moment-only result has no known atom."""
+    from ..constants import ActivationLaw
+
+    law = ActivationLaw(fn, x.rms) if x.gaussian_entry and x.rms else (
+        x.activation.through(fn) if x.activation else None)
+    if law is not None:
+        mean, facts = law.facts
+        return mean, dict(activation=law, **facts)
+    mean, facts = _pooled_moments(fn, x)
+    return mean, dict(atom=None, **facts)
+
+
+def _pooled_moments(fn, x):
     """Apply the activation separately to distinct position laws before pooling their raw moments."""
-    from ..constants import ActivationLaw, act_abs, act_moment, act_rms, mapped_moments
+    from ..constants import act_abs, act_moment, act_rms, mapped_moments
     from ..closed_forms import Exp
     from ..step_constants import Stat, position_moments
 
@@ -628,15 +632,10 @@ def _mapped_moments(fn, x):
     if not x.rms:
         y = float(f.numpy(np.zeros(())))
         return float(np.sign(y)), dict(rms=abs(y), abs_mean=abs(y), kurt=1.0 if y else 3.0)
-    if x.gaussian_entry:
-        rms = act_rms(fn, x.rms)
-        mean = 0.0 if f.odd or not rms else act_moment(fn, 1, x.rms) / rms
-        return mean, dict(rms=rms, **ActivationLaw(fn, x.rms).moments())
-
     mu = x.rms * (x.along.mean or 0.0) if x.along else 0.0
     if x.activation:
         inner, r = x.activation.fn, x.activation.unit_input
-        scale = x.activation.sign * x.rms / act_rms(inner, r)
+        scale = math.copysign(x.rms / act_rms(inner, r), x.activation.gain)
         m1, absolute, ms, fourth = mapped_moments(fn, 0.0, scale, inner, r)
     elif f.scale == "homogeneous":
         # f(X) = |X| f(sign X). The sign bias is E X / E|X| under independence.
@@ -679,13 +678,12 @@ def _input_correlation(along):
 
 
 def _forward_along(along, correlation, h, mean):
-    """The output's along: independent entries stay independent (their mean the activation's of a zero-mean input, not
-    derived for a nonzero one); correlated ones take the Mehler map of their correlation, less its value at 0 (the
+    """Independent entries keep their integrated mean. Correlated ones take the Mehler map minus its value at 0 (the
     squared mean, read from the same map: uncorrelated entries keep covariance exactly 0)."""
     if along is None:
         return None
     if along.cov is None:
-        return Along() if along.mean else Along(mean)
+        return Along(mean)
     if correlation is _UNDERIVED:
         return None
     second, squared = h(correlation), h(0.0)

@@ -321,7 +321,7 @@ def test_position_concat_keeps_the_live_moments_and_zeros_through_a_map():
     def apply(t, *xs):
         return sc_module._rule(t.producer, xs, 1., step, ctx, None, 0)[1]
 
-    z = Stat(1., positions=1)
+    z = Stat(1., positions=1, row=sc_module.GAUSSIAN_ROWS)
     empty = Stat(0., positions=1)
     mixed = apply(padded, z, empty)
     assert not Stat(mixed.rms, uses=mixed.uses).gaussian_entry
@@ -338,6 +338,48 @@ def test_position_concat_keeps_the_live_moments_and_zeros_through_a_map():
     joined = apply(padded, transformed, empty)
     assert (joined.abs, joined.kurt) == pytest.approx((transformed.abs / 2, 2 * transformed.kurt))
     assert joined.norm(2) == pytest.approx(transformed.abs)
+
+
+@pytest.mark.parametrize("case", ["select", "prefix", "atoms"])
+def test_entry_law_through_position_reads_and_repeated_relu(case):
+    graph = Graph()
+    w = graph.dim("w", width=1)
+    a = graph.input("a", w, encoding="dense")
+    padded = graph.concat([a, a], (w,), "padded", along="positions")
+    relu = graph.act(padded, "relu")
+    ctx = SimpleNamespace(notes={}, size=lambda d: 2 if d.name == "kernel" else 1, numel=lambda dims: 1,
+                          init_scale=lambda op: 1.,
+                          multiplier=lambda op: 1., init_op=None, base_std={}, unit=True)
+    step = sc_module.StepContext(ctx, 1, 2, frozenset())
+
+    def apply(t, *xs):
+        return sc_module._rule(t.producer, xs, 1., step, ctx, None, 0)[1]
+
+    z = Stat(1., positions=1, row=sc_module.GAUSSIAN_ROWS)
+    zero = Stat(0., positions=1)
+    positive = apply(relu, apply(padded, z, zero))
+    if case == "select":
+        selected = graph.slice(relu, (w,), "selected", position_index=(1, [0]))
+        live = apply(selected, positive)
+        assert live.activation.fn == "relu"
+        assert (live.abs, live.kurt, live.norm(2)) == pytest.approx(
+            (1 / math.sqrt(2 * math.pi), 6., (2 * z.abs + math.sqrt(math.pi / 2)) / 4))
+    elif case == "prefix":
+        op = graph.shortconv(relu, graph.dim("kernel"), "taps").producer
+        for x, second in [(positive, 0.5), (apply(relu, apply(padded, zero, z)), 0.)]:
+            law = PRIMITIVES["shortconv"].first_step(op, [x], None, step).gradient(Stat(1.))
+            assert [col.energy for col in law.columns] == pytest.approx([0.5, second])
+            assert law.grad_l1() == pytest.approx((1 + 2 * second) / math.pi)
+    else:
+        folded = apply(relu, apply(graph.act(a, "abs"), z))
+        assert folded.atom is None
+        assert folded.abs == pytest.approx(z.abs)
+        x = z
+        for _ in range(3):
+            x = apply(relu, x)
+            assert x.atom.zero and x.atom.mass == 0.5
+            assert (x.rms, x.abs, x.kurt, x.along.mean) == pytest.approx(
+                (math.sqrt(0.5), z.abs / 2, 6., 1 / math.sqrt(math.pi)))
 
 
 def test_a_concat_of_parts_of_different_scale_or_several_signal_positions_is_refused():

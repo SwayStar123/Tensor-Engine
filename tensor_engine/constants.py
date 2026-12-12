@@ -94,10 +94,10 @@ def gaussian_mean(f, feature: float = 1.0, breaks=(), error: bool = False):
 
 @dataclass(frozen=True)
 class ActivationLaw:
-    """An entry proportional to f(rZ), Z standard normal. The Stat holds its current RMS."""
+    """The marginal gain * f(rZ), Z standard normal, including its sign and atom at zero."""
     fn: str
     r: float
-    sign: int = 1
+    gain: float = 1.0
 
     @property
     def unit_input(self) -> float:
@@ -105,10 +105,28 @@ class ActivationLaw:
         return 1.0 if self.r and _gaussian(self.fn).scale == "homogeneous" else self.r
 
     def scaled(self, factor: float):
-        return replace(self, sign=-self.sign) if factor < 0 else self
+        return replace(self, gain=self.gain * factor) if factor else None
 
-    def moments(self):
-        return dict(abs_mean=act_abs(self.fn, self.r), kurt=act_kurtosis(self.fn, self.r), activation=self)
+    def through(self, fn):
+        """On one half-line a degree-one map is just a scalar, including ReLU after ReLU or abs."""
+        outer = _gaussian(fn)
+        if outer.scale == "homogeneous" and _gaussian(self.fn).nonnegative:
+            return self.scaled(float(outer.numpy(self.gain)) / self.gain)
+        return None
+
+    @functools.cached_property
+    def facts(self):
+        from .step_constants import PointMass
+
+        f, r, gain = _gaussian(self.fn), self.r, self.gain
+        rms = abs(gain) * act_rms(self.fn, r)
+        mean = gain * act_moment(self.fn, 1, r) / rms if rms and not f.odd else 0.0
+        atom = None
+        if f.zero_pieces and r:
+            mass = sum((math.erf(hi / (r * math.sqrt(2))) - math.erf(lo / (r * math.sqrt(2)))) / 2
+                       for lo, hi in f.zero_pieces)
+            atom = PointMass(mass, zero=True)
+        return mean, dict(rms=rms, abs_mean=abs(gain) * act_abs(self.fn, r), kurt=act_kurtosis(self.fn, r), atom=atom)
 
     def norm(self, rms: float, k: float) -> float:
         r = self.unit_input

@@ -273,7 +273,7 @@ def test_composed_moments_refine_and_recognize_dead_ranges():
 
 def test_gaussian_read_compares_zero_row_perturbation_not_atom_presence():
     def signal(n):
-        return sc.Stat(1., row_atom=sc.PointMass(0.5 ** n, zero=True))
+        return sc.Stat(1., gaussian_source=True, row_atom=sc.PointMass(0.5 ** n, zero=True))
     assert signal(64).gaussian_entry
     assert not signal(4).gaussian_entry
     assert not replace(signal(64), atom=sc.PointMass(0.5, zero=True)).gaussian_entry
@@ -329,7 +329,7 @@ def test_shortconv_sign_gain_uses_each_taps_count():
     ctx = SimpleNamespace(size=lambda dim: 2, numel=lambda dims: 1, init_scale=lambda op: 1.,
                           multiplier=lambda op: 1., init_op=None, base_std={}, unit=True)
     context = sc.StepContext(ctx, 1, 2, frozenset())
-    _, x = sc._rule(relu.producer, [sc.Stat(1., positions=2)], 1., context, ctx, None, 0)
+    _, x = sc._rule(relu.producer, [sc.Stat(1., positions=2, row=sc.GAUSSIAN_ROWS)], 1., context, ctx, None, 0)
     law = PRIMITIVES["shortconv"].first_step(conv.producer, [x], None, context).gradient(sc.Stat(1.))
     root2 = (2 * sc.chi_mean(1) + sc.chi_mean(2)) / 4
     root1 = sc.chi_mean(1) / 2

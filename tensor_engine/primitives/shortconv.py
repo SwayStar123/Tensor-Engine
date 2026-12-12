@@ -213,7 +213,7 @@ class ShortConv(Primitive):
         from ..step_constants import GradientLaw, StepRule, chi_mean, dense_columns, gaussian_read, sign_mean
         from .base import weight_std
         ctx, x = sc.ctx, xs[0]
-        taps_max, T, batch = ctx.size(op.attrs["kernel"]), sc.seq_len, sc.batch
+        taps_max, T, batch = ctx.size(op.attrs["kernel"]), sc.extent(x), sc.batch
         # the window of position t holds min(t + 1, K) taps (zero padding): the mean count over positions; the input gradient's
         # window (the next K output gradients) holds the same counts mirrored
         taps = sum(min(t + 1, taps_max) for t in range(T)) / T
@@ -230,7 +230,8 @@ class ShortConv(Primitive):
 
         def gradient(g):
             # G[c, j] = Sum_{b, t >= j} delta_{t,c} x_{t-j,c}: tap j sums B (T - j) uses of the channel
-            columns = tuple(dense_columns(1, batch * (T - j), x)[0] for j in range(taps_max) if T - j > 0)
+            columns = tuple(dense_columns(1, batch * n, x.select_entries(range(n)))[0]
+                            for n in range(T, max(0, T - taps_max), -1))
             return GradientLaw(ctx.numel(op.output.dims), columns, ctx.multiplier(op), g, float(batch * T), False, x,
                                corr=sc.pair_correlation(x))
         return StepRule(backward, abs_mean=abs_factor * x.rms, gradient=gradient, kurt=kurt, inherit=True)

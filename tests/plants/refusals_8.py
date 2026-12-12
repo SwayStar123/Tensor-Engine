@@ -54,6 +54,7 @@ from tensor_engine.primitives.route import _exposure, executed_k, route
 from tensor_engine.primitives.spatial_transform import _moved_axes
 from tensor_engine.sde import Undetermined
 from tensor_engine.step_constants import Stat, StepContext, enclosed_midpoint
+from tensor_engine.use_kernels import Uses
 from tensor_engine.torch_bridge import _stored_update_config
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_ops import _map, delta_rule, id_reads, input_ids, shared_range
@@ -931,6 +932,9 @@ PRIMITIVE = {
               core=True),),
     "tensor_engine.primitives.offset:Offset.first_step": guards(_offset_first_step, (0.5,), [(-1.0,)],
                                                                 FirstStepRefused),
+    "tensor_engine.step_constants:Stat.select_entries": guards(
+        lambda diagonal: Stat(1., positions=2, uses=Uses(np.diag(diagonal), 0.)).select_entries([0]),
+        ([1., 1.],), [([2., 0.],)], FirstStepRefused),
     "tensor_engine.step_constants:enclosed_midpoint": guards(
         enclosed_midpoint, ("E x", 1.0, 1.04), [("E x", 1.0, 2.0), ("E x", -1.0, 1.0), ("E x", -2.0, -1.0)],
         FirstStepRefused),

@@ -234,23 +234,33 @@ class Stat:
     activation: constants.ActivationLaw | None = None
     # Position groups with different marginal laws, e.g. a signal with zero padding.
     position_parts: tuple[Stat, ...] = field(default=(), compare=False, repr=False)
+    gaussian_source: bool = False   # a Gaussian map over a concentrating row (in addition to GAUSSIAN_ROWS)
+
+    @property
+    def uniform_positions(self) -> bool:
+        return not self.position_parts and (
+            self.uses is None or np.allclose(np.diag(self.uses.within), 1, atol=1e-12, rtol=0))
 
     @property
     def gaussian_entry(self) -> bool:
+        """A forward law needs a positive source, not just the absence of contrary moments."""
+        return (self.gaussian_source or self.row == GAUSSIAN_ROWS) and self.gaussian_read
+
+    @property
+    def gaussian_read(self) -> bool:
         """The centred Gaussian reading (abs_mean absent) with no contrary row, atom, mean or moment facts."""
         # Coupling a zero-row mask of mass p to the unmasked Gaussian at equal RMS costs
         # sqrt(2 - 2 sqrt(1-p)) in relative L2. Compare in p to avoid cancellation.
         tol = constants.NORM_TOLERANCE
         row = self.row_atom
-        return (self.abs_mean is None and self.activation is None and self.atom is None and not self.position_parts
+        return (self.abs_mean is None and self.activation is None and self.atom is None and self.uniform_positions
                 and (row is None or (row.zero and row.mass <= tol ** 2 * (1 - tol ** 2 / 4)))
                 and self.row in (None, GAUSSIAN_ROWS) and not self.gated and not (self.along and self.along.mean)
-                and (self.uses is None or np.allclose(np.diag(self.uses.within), 1, atol=1e-12, rtol=0))
                 and math.isclose(self.kurt, 3.0, rel_tol=math.ulp(1.0)))
 
     def entry_moments(self, scale: float = 1.0) -> dict:
         """Moments and law for a StepRule preserving entries up to scale."""
-        return dict(abs_mean=None if self.gaussian_entry else abs(scale) * self.abs,
+        return dict(abs_mean=None if self.gaussian_read else abs(scale) * self.abs,
                     kurt=self.kurt, activation=self.activation.scaled(scale) if self.activation else None)
 
     def pass_entries(self, factor=1.0, gradient=None):
@@ -261,7 +271,24 @@ class Stat:
             along = replace(along, mean=-along.mean)
         return StepRule(lambda g: (g if factor == 1 else scaled(g, abs(factor)),), gradient=gradient,
                         abs_mean=out.abs_mean, kurt=out.kurt, activation=out.activation, inherit=True, structured=True,
-                        along=along, row=out.row, atom=out.atom, row_atom=out.row_atom, position_parts=out.position_parts)
+                        along=along, row=out.row, atom=out.atom, row_atom=out.row_atom,
+                        gaussian_source=out.gaussian_source, position_parts=out.position_parts)
+
+    def select_entries(self, indices):
+        """Restrict the marginal laws in selection order, including repeated positions. The caller maps Uses."""
+        if self.uniform_positions:
+            return replace(self, uses=None, positions=len(indices))
+        if not self.position_parts:
+            raise FirstStepRefused("nonuniform position variances: a subset needs the parts' entry laws")
+        indices = np.asarray(indices)
+        ends = np.cumsum([p.positions for p in self.position_parts])
+        groups = np.searchsorted(ends, indices, side="right")
+        parts = []
+        for run in np.split(np.arange(len(groups)), np.flatnonzero(np.diff(groups)) + 1):
+            i = groups[run[0]]
+            start = ends[i] - self.position_parts[i].positions
+            parts.append(self.position_parts[i].select_entries(indices[run] - start))
+        return parts[0] if len(parts) == 1 else Stat(**position_moments(parts), positions=len(indices))
 
     def norm(self, count, context=None):
         """An independent-entry norm; state its reading only for an actual step using it."""
@@ -275,6 +302,15 @@ class Stat:
         return gamma_root(count, self.rms, self.kurt, self.activation)
 
     def __post_init__(self, key_source):
+        if self.activation is not None:
+            if self.uniform_positions:
+                mean, facts = self.activation.facts
+                for key, value in facts.items():
+                    object.__setattr__(self, key, value)
+                if self.along is not None:
+                    object.__setattr__(self, "along", replace(self.along, mean=mean))
+            else:
+                object.__setattr__(self, "activation", None)
         if key_source is not None and self.key_uses is not None:
             uses = np.asarray(self.key_uses).view(_KeyUses)
             uses.source = key_source
@@ -436,12 +472,13 @@ def product_stat(sc: "StepContext", to, g: Stat, x: Stat, count: float = 1.0) ->
 
 def position_moments(parts: Sequence[Stat]) -> dict:
     """Position mixture: average raw moments, not kurtoses. Keep parts for subsequent pointwise maps."""
+    parts = tuple(p for x in parts for p in (x.position_parts or (x,)))
     total = sum(x.positions for x in parts)
     ms = sum(x.positions * x.rms ** 2 for x in parts) / total
     rms = math.sqrt(ms)
     kurt = sum(x.positions * x.kurt * (x.rms / rms) ** 4 for x in parts) / total if rms else 3.0
     return dict(rms=rms, abs_mean=sum(x.positions * x.abs for x in parts) / total,
-                kurt=kurt, position_parts=tuple(parts))
+                kurt=kurt, position_parts=parts)
 
 
 def _unit_diagonal(m) -> np.ndarray:
@@ -889,7 +926,7 @@ def expected_l1(law: GradientLaw) -> float:
         count = n if law.coherence is None else law.effective_uses * (n / law.uses)
         if n == 1 and count == 1:
             return d.abs * col.root
-        if d.gaussian_entry:
+        if d.gaussian_read:
             return c * d.rms * source.norm(count, law.context)
         if law.context is not None:
             law.context.state(MATCHED_ENERGY)
@@ -967,6 +1004,7 @@ class StepRule:
     row: object = None                  # its output's row law (`Stat.row`)
     activation: constants.ActivationLaw | None = None    # its output's entry law (`Stat.activation`)
     position_parts: tuple[Stat, ...] = ()
+    gaussian_source: bool = False
 
 
 @dataclass
@@ -1909,7 +1947,8 @@ def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, l
                             gated=any(x.gated for x in xs) if rule.gated is None else rule.gated,
                             random_gram=(rule.random_gram if rule.random_gram is not None
                                          else fixed_draw(op, y[0]) or any(x.random_gram for x in xs)),
-                            row=rule.row, activation=rule.activation, position_parts=rule.position_parts, **atoms))
+                            row=rule.row, activation=rule.activation, position_parts=rule.position_parts,
+                            gaussian_source=rule.gaussian_source, **atoms))
     return rule, stat
 
 
