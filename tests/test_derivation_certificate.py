@@ -48,7 +48,7 @@ def test_clean_certifies_the_derivations_exponents():
         assert getattr(derivation.scales[v.owner], v.kind).get("width") == Fraction(point[emitted.variables.index(v)])
     strict = certificate.check(emitted)
     assert {str(v) for v, verdict in strict.verdicts.items() if verdict == "certified"} == {
-        f"mu[{p}]" for p in ("W_in", "b_in", "W_h1", "b_h1", "W_out", "b_out")}, strict.verdicts
+        f"mu[{p}]" for p in ("W_in", "b_in", "W_h1", "b_h1", "W_out", "b_out")} | {"sigma[W_h1]"}, strict.verdicts
 
 
 @needs_core

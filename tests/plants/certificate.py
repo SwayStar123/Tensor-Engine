@@ -321,6 +321,11 @@ def _premises(drop: str = "", add: str = ""):
                     rebound=True)
 
 
+def _split_unstated(report) -> bool:
+    """Some row rejected for reading the propagation split without its premise stated."""
+    return any(f"propagation_split rests on {PROPAGATION}, not stated" in why for why in report.rejected.values())
+
+
 def _graph_edited():
     lines = _lines()
     return _checked([line.replace("outsize=width:1", "outsize=width:2", 1) if line.startswith("op 1 ") else line
@@ -630,10 +635,9 @@ PLANTS = {
               lambda: _premises(add=f"stated {quote(GATE, safe='')} h1"),
               fired=_uncertified("sigma[W_out]", f"{GATE}, not stated for h1 (only for other ops)"),
               silent=lambda r: GATE not in _verdict(r, "sigma[W_out]"), core=True),
-        # E1: a gain helper's claims rest on their premises (`W_out`'s change reads the propagation split)
-        Plant(lambda: _premises(drop=PROPAGATION), _premises,
-              fired=_uncertified("mu[W_out]", f"propagation_split rests on {PROPAGATION}, not stated"),
-              silent=lambda r: "propagation_split" not in _verdict(r, "mu[W_out]"), core=True),
+        # E1: a gain helper's claims rest on their premises (mlp's change rows read the propagation split)
+        Plant(lambda: _premises(drop=PROPAGATION), _premises, fired=_split_unstated,
+              silent=lambda r: not _split_unstated(r), core=True),
         # hole 10: x* satisfies every row, masked ones included
         Plant(_infeasible, _clean, fired=_uncertified(CLEAN, "x* violates"), silent=_certified(CLEAN), core=True),
         # M2: a call leaves out no change its input has; what the engine decides is no call field in the strict check
