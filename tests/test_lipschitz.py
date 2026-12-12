@@ -2,6 +2,7 @@
 certified modules, and the constants' derived growth along the scaling axes."""
 from __future__ import annotations
 
+import copy
 import dataclasses
 import functools
 import math
@@ -829,8 +830,12 @@ def test_weight_scales_read_zero_exactly_where_the_rules_init_a_dropped_paramete
     graph.linear(graph.input("y", graph.dim("in2"), encoding="dense"), graph.dim("out2", width=1), "W_unused")
     d = derive(graph)
     assert d.unreached == {"W_unused"} and not d.dropped
-    assert G.weight_scales(L.certify(build(graph, derivation=d), SEQ), d).scales["W_unused__0|W_unused"] == \
-        "W_unused: no derived rule"
+    with pytest.raises(ValueError, match="no derived init for unreached parameters"):
+        build(graph, derivation=d)
+    # Certify both paths with both reached, then read the scales from the original single-loss solve.
+    both = copy.deepcopy(graph)
+    both.loss(both.tensors["W_unused"], CROSS_ENTROPY)
+    assert G.weight_scales(L.certify(build(both), SEQ), d).scales["W_unused__0|W_unused"] == "W_unused: no derived rule"
 
 
 def test_growth_carries_the_assumptions_for_dropped_zero_weights():

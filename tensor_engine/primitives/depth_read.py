@@ -603,6 +603,7 @@ def final_gain_bend(graph, optimizer, gain: str, base: dict, base_depth: dict, b
     from ..solve import derive_for
     from ..torch_model import AxisRatios, GraphModel, Shape
     d = derive_for(graph, optimizer, init_independent_of=init_independent_of)
+    graph = d.graph
     rules = _unrefused(parameterize(d, optimizer))
     (logits,) = graph.loss_inputs
     (op,) = (op for op in graph.ops if op.param is not None and op.param.name == gain)
@@ -719,6 +720,7 @@ def state_direction_bends(graph, optimizer, kwargs: dict) -> dict[str, float]:
     from ..torch_model import AxisRatios, GraphModel, Shape
     from ..validate import DEFAULT_RATIOS
     d = derive_for(graph, optimizer, init_independent_of=kwargs.get("init_independent_of", ("depth",)))
+    graph = d.graph
     init = evaluate_resolved(d.graph, d.scales, replace(d.assumptions, gradient_scale=GradientScale.INIT),
                              d.evaluated_factors)
     rules_, ratios = _unrefused(parameterize(d, optimizer)), kwargs.get("ratios", DEFAULT_RATIOS)
