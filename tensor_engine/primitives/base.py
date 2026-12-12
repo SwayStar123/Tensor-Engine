@@ -543,7 +543,8 @@ class Primitive:
 
     @property
     def sums(self) -> Sums | str | None:
-        """A sum rule declares its accumulations. Undeclared sums or their absence must be explicit."""
+        """A sum rule declares its accumulations. Undeclared sums or their absence must be explicit.
+        Top: missing declarations raise at accumulation."""
         return Sums.DECLARED if type(self).sum_rule is not Primitive.sum_rule else None
 
     def gradient_order(self, op: Op, i: int | None) -> int | None:
@@ -1085,7 +1086,8 @@ class Primitive:
             if any(_contracts(t) for t in term.walk(out)):
                 return False
             if isinstance(out, term.Co) and out.fn == "where":
-                if any(isinstance(a, term.Const) and a.value == -math.inf for a in out.args[1:]):
+                if any(isinstance(a, term.Const) and isinstance(a.value, float) and not math.isfinite(a.value)
+                       for a in out.args[1:]):
                     return False
         return None
 
