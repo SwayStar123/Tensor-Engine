@@ -7,11 +7,14 @@
    program is that moment-free program; its limit row (Z, H(Z)) is the ket of the NE⊗OR⊤ program. Main fact here:
    every frozen register is pseudo-Lipschitz (`frz_pl`), so the frozen program is a jointly pseudo-Lipschitz NETSOR⊤
    program. -/
+import TensorEngine.Proofs.Programs.Degenerate.Bridge
 import TensorEngine.Proofs.Programs.General.X.Congr
 import TensorEngine.Proofs.Programs.Outer.Kernel
 import TensorEngine.Proofs.Programs.Outer.Lang
 
 open MeasureTheory ProbabilityTheory Filter
+
+open TensorEngine.Programs.GenX.NonSmooth (psi0)
 
 noncomputable section
 
@@ -23,17 +26,11 @@ open Limits (PLn PseudoLipschitz)
 def KernPL (r : ℕ → ℕ) (ψ : Kern r) : Prop :=
   ∀ b, ∃ (L : ℝ) (p : ℕ), PLn (fun q : (Fin (b + b) → ℝ) × (Fin (r b) → Fin (b + b) → ℝ) => ψ b q.1 q.2) L p
 
-/-- Frozen programs read no moments. -/
-def psi0 : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ := fun _ _ _ => 0
-
-/-- The moment-free NETSOR⊤⁺ input map of frozen registers H. -/
-def phiH (H : (a : ℕ) → (Fin a → ℝ) → ℝ) : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ := fun a _ v => H a v
-
 variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (r : ℕ → ℕ) (ψ : Kern r)
 
 /-- The limit G-var row map of the first b lines with frozen registers H (horizon K). -/
 def zRow (K b : ℕ) (H : (a : ℕ) → (Fin a → ℝ) → ℝ) : (Fin b → ℝ) → Fin b → ℝ :=
-  GenX.zG mat tr σ (phiH H) b (GenX.thetaStarG mat tr σ (phiH H) psi0 K b)
+  GenX.zG mat tr σ (phiMF H) b (GenX.thetaStarG mat tr σ (phiMF H) psi0 K b)
 
 /-- The frozen row (u, H_c(u^(<c)))_(c<b) of a G-var row u. -/
 def rowF (H : (a : ℕ) → (Fin a → ℝ) → ℝ) (b : ℕ) (u : Fin b → ℝ) : Fin (b + b) → ℝ :=
@@ -58,7 +55,7 @@ lemma rowF_congr {H H' : (a : ℕ) → (Fin a → ℝ) → ℝ} {b : ℕ} (h : �
 lemma zRow_congr {H H' : (a : ℕ) → (Fin a → ℝ) → ℝ} (K : ℕ) {b : ℕ} (h : ∀ a < b, H a = H' a) :
     zRow mat tr σ K b H = zRow mat tr σ K b H' := by
   unfold zRow
-  rw [← GenX.thetaStarG_congr_at (φ := phiH H) (φ' := phiH H') (ψ := psi0) (ψ' := psi0) mat tr σ K b
+  rw [← GenX.thetaStarG_congr_at (φ := phiMF H) (φ' := phiMF H') (ψ := psi0) (ψ' := psi0) mat tr σ K b
     fun a ha u => ⟨congrFun (h a ha) u, rfl⟩]
   exact GenX.zG_congr_phi mat tr σ _ fun a ha u => congrFun (h a ha) u
 
@@ -92,13 +89,6 @@ lemma coordPL_rowF {H : (a : ℕ) → (Fin a → ℝ) → ℝ} {b : ℕ}
     exact StableDeg.pl_comp_Z (Z := fun (u : Fin b → ℝ) (d : Fin c) => u (Fin.castLE c.isLt.le d))
       (fun d => ⟨1, 0, pl_coord _⟩) h
 
-/-- Registers that are each pseudo-Lipschitz give a jointly pseudo-Lipschitz (moment-free) input map. -/
-lemma jointPL_phiH {H : (a : ℕ) → (Fin a → ℝ) → ℝ} (hH : ∀ a, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (H a) L p) :
-    GenX.JointPL (phiH H) := fun a => by
-  obtain ⟨L, p, h⟩ := hH a
-  exact StableDeg.pl_comp_Z (Z := fun (v : Fin (a + a) → ℝ) (d : Fin a) => v (Fin.natAdd a d))
-    (fun d => ⟨1, 0, pl_coord _⟩) h
-
 /-- Registers truncated to the lines below b. -/
 def trunc (H : (a : ℕ) → (Fin a → ℝ) → ℝ) (b : ℕ) : (a : ℕ) → (Fin a → ℝ) → ℝ := fun a v => if a < b then H a v else 0
 
@@ -117,7 +107,7 @@ lemma pl_trunc {H : (a : ℕ) → (Fin a → ℝ) → ℝ} {b : ℕ}
 lemma coordPL_zRow {H : (a : ℕ) → (Fin a → ℝ) → ℝ} (K : ℕ) {b : ℕ}
     (hH : ∀ a < b, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (H a) L p) : CoordPL (zRow mat tr σ K b H) := fun c => by
   rw [zRow_congr K (H' := trunc H b) fun a ha => (trunc_eq ha).symm]
-  exact (GenX.locPL_stGM mat tr σ _ (jointPL_phiH (pl_trunc hH)) b _ c 0).pl_at
+  exact (GenX.locPL_stGM mat tr σ _ (jointPL_phiMF _ (pl_trunc hH)) b _ c 0).pl_at
 
 /-- **Every frozen register is pseudo-Lipschitz** (P73 §2.1 (2) along the recursion). -/
 theorem frz_pl (hψ : KernPL r ψ) (K : ℕ) : ∀ b, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (frz mat tr σ r ψ K b) L p := by

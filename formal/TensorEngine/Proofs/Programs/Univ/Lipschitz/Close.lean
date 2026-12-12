@@ -11,6 +11,8 @@ import TensorEngine.Proofs.Programs.Stability.Inputs
 
 open MeasureTheory Filter Topology Finset
 
+open TensorEngine.Programs.GenX.NonSmooth (psi0)
+
 noncomputable section
 
 namespace TensorEngine.Programs.Univ

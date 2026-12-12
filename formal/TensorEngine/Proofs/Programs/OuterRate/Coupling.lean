@@ -5,6 +5,8 @@ import TensorEngine.Proofs.StableDegree.Moments.GVar
 
 open MeasureTheory
 
+open TensorEngine.Programs.GenX.NonSmooth (psi0)
+
 noncomputable section
 
 namespace TensorEngine.Programs.OuterRate
@@ -17,7 +19,7 @@ variable {M d : ℕ} (P : ScalarProgram M d) {μ : ∀ n, Measure (Input M d n)}
 /-- The simulated G-vars of the integrated program depend only on the Gaussian driver. -/
 abbrev resampledShadow (K : ℕ) {n : ℕ} (E : Rows n K) :=
   GenX.resGen P.mat P.tr
-    (GenX.xM P.scale (Outer.phiFz P.mat P.tr P.scale P.order (P.kernel 0) K) Outer.psi0) K E
+    (GenX.xM P.scale (Outer.phiFz P.mat P.tr P.scale P.order (P.kernel 0) K) psi0) K E
 
 /-- P74 §4, glue the driver over the full frozen G-var array while retaining the original joint inputs. -/
 theorem glue_shadow_driver (hμ : GaussianInputs μ) (K : ℕ) :
@@ -26,13 +28,13 @@ theorem glue_shadow_driver (hμ : GaussianInputs μ) (K : ℕ) :
         resampledShadow P K v.2 := by
   let φ := Outer.phiFz P.mat P.tr P.scale P.order (P.kernel 0) K
   have hφ : GenX.JointPL φ :=
-    Outer.jointPL_phiH (Outer.pl_trunc fun a _ => Outer.frz_pl _ _ (kernPL_at P 0) K a)
-  have h0 : GenX.JointPL Outer.psi0 := fun a => ⟨0, 0, fun x y => by simp [Outer.psi0]⟩
+    jointPL_phiMF _ (Outer.pl_trunc fun a _ => Outer.frz_pl _ _ (kernPL_at P 0) K a)
+  have h0 : GenX.JointPL psi0 := jointPL_psi0
   have hX := GenX.meas_xM P.scale hφ h0
   have oneWidth (n : ℕ) :=
-    let F := GenX.gvarsT P.mat P.tr (GenX.xM P.scale φ Outer.psi0) n K
-    let G := GenX.resGen P.mat P.tr (GenX.xM P.scale φ Outer.psi0) (n := n) K
-    have hF : Measurable F := GenX.measurable_gvarsTM P.mat P.tr P.scale hX K
+    let F := GenX.gvarsT P.mat P.tr (GenX.xM P.scale φ psi0) n K
+    let G := GenX.resGen P.mat P.tr (GenX.xM P.scale φ psi0) (n := n) K
+    have hF : Measurable F := GenX.measurable_gvarsX P.mat P.tr hX K
     have hG : Measurable G := GenX.measurable_resGen P.mat P.tr _ hX K
     have he : (μ n).map (F ∘ Prod.fst) = (Limits.weightLaw n K).map G := by
       rw [← Measure.map_map hF measurable_fst, hμ n]
@@ -94,12 +96,12 @@ theorem shadow_prefix_rate (hc : DriverCoupling μ γ)
     exact Measure.isProbabilityMeasure_of_map (f := Prod.snd) measurable_snd.aemeasurable
   let H := Outer.frz P.mat P.tr P.scale P.order (P.kernel 0) K
   let φ := Outer.phiFz P.mat P.tr P.scale P.order (P.kernel 0) K
-  let Z := GenX.zG P.mat P.tr P.scale φ K (GenX.thetaStarG P.mat P.tr P.scale φ Outer.psi0 K K)
+  let Z := GenX.zG P.mat P.tr P.scale φ K (GenX.thetaStarG P.mat P.tr P.scale φ psi0 K K)
   let A (n : ℕ) (v : CoupledInput M d K n) :=
     Outer.frG P.mat P.tr P.scale P.order (P.kernel 0) K n K v.1.1
   let B (n : ℕ) (v : CoupledInput M d K n) : Rows n K := fun i => Z (v.2 i)
   have hφ : GenX.JointPL φ :=
-    Outer.jointPL_phiH (Outer.pl_trunc fun a _ => Outer.frz_pl _ _ (kernPL_at P 0) K a)
+    jointPL_phiMF _ (Outer.pl_trunc fun a _ => Outer.frz_pl _ _ (kernPL_at P 0) K a)
   have hZ : Outer.CoordPL Z := fun c =>
     (GenX.locPL_stGM P.mat P.tr P.scale φ hφ K _ c 0).pl_at
   -- Pull the full trace estimate back along the driver marginal using the matched shadow.
@@ -138,7 +140,7 @@ theorem shadow_prefix_rate (hc : DriverCoupling μ γ)
       (fun n v => shadowRows P K k n v.1) := by
     funext n v i
     exact congrArg (Outer.rowF H k)
-      (congrFun (Stab.gvars_restrict P.mat P.tr (GenX.xM P.scale φ Outer.psi0) v.1.1 hk) i)
+      (congrFun (Stab.gvars_restrict P.mat P.tr (GenX.xM P.scale φ psi0) v.1.1 hk) i)
   -- The population parameters restrict at the same fixed horizon K.
   have hright : (fun n (v : CoupledInput M d K n) i => F (B n v i)) =
       (fun _ v => ketPrefix P hk v.2) := by
@@ -147,7 +149,7 @@ theorem shadow_prefix_rate (hc : DriverCoupling μ γ)
     change (fun a => Z (v.2 i) (Fin.castLE hk a)) =
       Outer.zRow P.mat P.tr P.scale K k H (fun a => v.2 i (Fin.castLE hk a))
     rw [← Outer.zG_phiFz (r := P.order) (ψ := P.kernel 0) hk]
-    exact funext (GenX.zG_stage P.mat P.tr P.scale φ Outer.psi0 (K := K) hk (v.2 i))
+    exact funext (GenX.zG_stage P.mat P.tr P.scale φ psi0 (K := K) hk (v.2 i))
   rwa [hleft, hright] at hrate
 
 /-- P74 §5 (11), the new executed register versus the integrated register on the iid prefix. -/
@@ -216,7 +218,7 @@ private lemma executed_trace_step_lt {n k : ℕ} (hk : k < K) (v : CoupledInput 
   -- Both input maps take an implicit width supplied by each G-var array.
   let xe : GenX.InMap := Outer.xO P.order ψ P.scale
   let φ := Outer.phiFz P.mat P.tr P.scale P.order (P.kernel 0) K
-  let xf : GenX.InMap := GenX.xM P.scale φ Outer.psi0
+  let xf : GenX.InMap := GenX.xM P.scale φ psi0
   let X (a : ℕ) := Outer.exG P.mat P.tr P.scale P.order ψ n a v.1.1
   let Y (a : ℕ) := Outer.frG P.mat P.tr P.scale P.order (P.kernel 0) K n a v.1.1
   let Z (i : Fin n) := Outer.zRow P.mat P.tr P.scale K K F (v.2 i)
@@ -230,7 +232,7 @@ private lemma executed_trace_step_lt {n k : ℕ} (hk : k < K) (v : CoupledInput 
   have ket {a : ℕ} (ha : a ≤ K) (i : Fin n) :
       ketPrefix P ha v.2 i = Outer.rowF F a (pre a ha i) := by
     exact congrArg (Outer.rowF F a) (funext fun j =>
-      (GenX.zG_stage P.mat P.tr P.scale (Outer.phiH F) Outer.psi0 (K := K) ha (v.2 i) j).symm)
+      (GenX.zG_stage P.mat P.tr P.scale (phiMF F) psi0 (K := K) ha (v.2 i) j).symm)
   -- Restriction identifies the old registers even though the two halves of the trace move apart.
   have energy {a : ℕ} (ha : a ≤ K) :
       traceDistance (inputRows P a n v.1) (ketPrefix P ha v.2) ^ 2 =

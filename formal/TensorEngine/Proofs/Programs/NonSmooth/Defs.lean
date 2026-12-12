@@ -86,7 +86,4 @@ def KinksOK {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → �
     when ξ ~ N(0, I_k). -/
 def diagRow (ℓ : ℕ → ℝ) {k : ℕ} (ξ : Fin k → ℝ) : Fin k → ℝ := fun c => ℓ c * ξ c
 
-/-- No moments: ψ ≡ 0. -/
-abbrev psi0 : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ := fun _ _ _ => 0
-
 end TensorEngine.Programs.GenX.NonSmooth

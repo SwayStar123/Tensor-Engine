@@ -6,6 +6,8 @@ import TensorEngine.Proofs.Programs.Outer.Limit
 
 open MeasureTheory ProbabilityTheory Filter Topology
 
+open TensorEngine.Programs.GenX.NonSmooth (psi0)
+
 noncomputable section
 
 namespace TensorEngine.Programs.Outer
@@ -15,13 +17,13 @@ open Limits (PseudoLipschitz)
 variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (r : ℕ → ℕ) (ψ : Kern r)
 
 /-- The input map of the frozen program (horizon K): x̃^a = σ_a H_a(g^(<a)) for a < K. -/
-def phiFz (K : ℕ) : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ := phiH (trunc (frz mat tr σ r ψ K) K)
+def phiFz (K : ℕ) : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ := phiMF (trunc (frz mat tr σ r ψ K) K)
 
 variable {mat tr σ r ψ}
 
 lemma phiFrozen_phiFz (K : ℕ) : GenX.phiFrozen mat tr σ (phiFz mat tr σ r ψ K) psi0 K = phiFz mat tr σ r ψ K := by
   funext a m u
-  unfold GenX.phiFrozen phiFz phiH trunc
+  unfold GenX.phiFrozen phiFz phiMF trunc
   split_ifs <;> rfl
 
 lemma zG_phiFz {K k : ℕ} (hk : k ≤ K) :
@@ -34,8 +36,8 @@ theorem frozen_good (hψ : KernPL r ψ) {K k : ℕ} (hk : k ≤ K) :
     GenX.Good (fun n Ws => GenX.gvarsT mat tr (GenX.xM σ (phiFz mat tr σ r ψ K) psi0) n k Ws)
       (zRow mat tr σ K k (frz mat tr σ r ψ K)) := by
   have hJ : GenX.JointPL (phiFz mat tr σ r ψ K) :=
-    jointPL_phiH (pl_trunc fun a _ => frz_pl r ψ hψ K a)
-  have h0 : GenX.JointPL psi0 := fun a => ⟨0, 0, fun u u' => by simp [psi0]⟩
+    jointPL_phiMF _ (pl_trunc fun a _ => frz_pl r ψ hψ K a)
+  have h0 : GenX.JointPL psi0 := jointPL_psi0
   rw [← phiFrozen_phiFz] at hJ
   have h := GenX.good_frozen_of_jointPL mat tr σ (φ := phiFz mat tr σ r ψ K) (ψ := psi0) h0 hJ hk
   rw [phiFrozen_phiFz, zG_phiFz hk] at h

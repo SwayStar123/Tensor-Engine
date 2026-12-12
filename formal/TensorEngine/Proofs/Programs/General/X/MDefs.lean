@@ -16,6 +16,9 @@ namespace TensorEngine.Programs.GenX
 
 variable {M : ℕ} {n : ℕ}
 
+/-- No moments: ψ ≡ 0. -/
+abbrev NonSmooth.psi0 : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ := fun _ _ _ => 0
+
 /-- The empirical moments of a stage-a array: m_b = (1/n) Σ_i ψ_b(m_(<b); g_i^(<b)) for b ≤ a (0 beyond). -/
 def momF (ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) {a : ℕ} (G : Fin n → Fin a → ℝ) (b : ℕ) : ℝ :=
   if h : b ≤ a then (∑ i, ψ b (fun c : Fin b => momF ψ G c) (fun c => G i (Fin.castLE h c))) / n else 0

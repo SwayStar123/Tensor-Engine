@@ -8,6 +8,8 @@ import TensorEngine.Proofs.VardimReal.RealRowLip
 
 open MeasureTheory
 
+open TensorEngine.Programs.GenX.NonSmooth (psi0)
+
 noncomputable section
 
 namespace TensorEngine.VardimReal.Forward

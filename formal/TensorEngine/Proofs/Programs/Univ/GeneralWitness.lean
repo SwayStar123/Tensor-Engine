@@ -11,6 +11,8 @@ import TensorEngine.Proofs.Programs.Univ.Witnesses
 open scoped ContDiff
 open MeasureTheory ProbabilityTheory Filter Topology
 
+open TensorEngine.Programs.GenX.NonSmooth (psi0)
+
 noncomputable section
 
 namespace TensorEngine.Programs.Univ

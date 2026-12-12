@@ -1,11 +1,13 @@
 /- TP4b Def 2.6.5 [TP4b:1097-1130] for Lean's NE⊗OR⊤ ket (`ScalarProgram.ketRow`, `ketZ`, `ketIn`). Z is the GenX
-   limit of the frozen program (`Outer.zRow`), so `GenX.zdot_identification` with φ = `Outer.phiH` of the frozen
-   registers and ψ = `Outer.psi0` gives Hat, Dot (Rem 2.6.6) and Init; OuterNonlin is `Outer.frz_eq`. -/
+   limit of the frozen program (`Outer.zRow`), so `GenX.zdot_identification` with φ = `phiMF` of the frozen
+   registers and ψ = `psi0` gives Hat, Dot (Rem 2.6.6) and Init; OuterNonlin is `Outer.frz_eq`. -/
 import TensorEngine.Proofs.Programs.General.X.MZdotId
 import TensorEngine.Proofs.Programs.OuterAS.Primitive
 
 open MeasureTheory ProbabilityTheory
 open scoped Classical
+
+open TensorEngine.Programs.GenX.NonSmooth (psi0)
 
 noncomputable section
 
@@ -107,10 +109,10 @@ lemma ketZ_eq_zRow (ξ : Fin K → ℝ) (j : Fin K) :
   simp only [ScalarProgram.ketZ, ScalarProgram.ketRow, Outer.ket, Outer.rowF, Fin.append_left]
 
 lemma ketIn_eq_xStar (ξ : Fin K → ℝ) (j : Fin K) :
-    Q.ketIn c ξ j = GenX.xStar Q.mat Q.tr Q.scale Outer.psi0
-      (φ := Outer.phiH (Outer.frz Q.mat Q.tr Q.scale Q.order (Q.kernel c) K)) K j ξ := by
+    Q.ketIn c ξ j = GenX.xStar Q.mat Q.tr Q.scale psi0
+      (φ := phiMF (Outer.frz Q.mat Q.tr Q.scale Q.order (Q.kernel c) K)) K j ξ := by
   simp only [ScalarProgram.ketIn, ScalarProgram.ketRow, Outer.ket, Outer.rowF, Fin.append_right, GenX.xStar,
-    GenX.inpM, dite_eq_left j.isLt.le, Outer.phiH]
+    GenX.inpM, dite_eq_left j.isLt.le, phiMF]
   rfl
 
 /-- Order-0 kernels differentiable in the row give differentiable frozen registers up to line k. -/
@@ -152,18 +154,18 @@ theorem nexort_ket_clauses (P : PrimitiveProgram M V d) (c : Fin d → ℝ) (K :
   set Fz := Outer.frz P.encoded.mat P.encoded.tr P.encoded.scale P.encoded.order (P.encoded.kernel c) K
   have hFz : ∀ a, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (Fz a) L p :=
     Outer.frz_pl _ _ (kernPL_at P.encoded c) K
-  have hφ : GenX.JointPL (Outer.phiH Fz) := Outer.jointPL_phiH hFz
-  obtain ⟨hcov, hind, hk⟩ := GenX.zdot_identification P.encoded.mat P.encoded.tr P.encoded.scale Outer.psi0 hφ K
-  set zHat := GenX.zHatL P.encoded.mat P.encoded.tr P.encoded.scale (Outer.phiH Fz) Outer.psi0 K K
+  have hφ : GenX.JointPL (phiMF Fz) := jointPL_phiMF _ hFz
+  obtain ⟨hcov, hind, hk⟩ := GenX.zdot_identification P.encoded.mat P.encoded.tr P.encoded.scale psi0 hφ K
+  set zHat := GenX.zHatL P.encoded.mat P.encoded.tr P.encoded.scale (phiMF Fz) psi0 K K
   have hZh : ∀ ξ (j : Fin K),
-      zHat ξ j = GenX.zHat P.encoded.mat P.encoded.tr P.encoded.scale (Outer.phiH Fz) Outer.psi0 K j ξ :=
-    fun ξ j => congrFun (GenX.zHatL_apply _ _ _ Outer.psi0 K K ξ) j
+      zHat ξ j = GenX.zHat P.encoded.mat P.encoded.tr P.encoded.scale (phiMF Fz) psi0 K j ξ :=
+    fun ξ j => congrFun (GenX.zHatL_apply _ _ _ psi0 K K ξ) j
   have hZ := ketZ_eq_zRow c P.encoded (K := K)
   have hX := ketIn_eq_xStar c P.encoded (K := K)
   have hst : ∀ (k : Fin K) (ξ : Fin K → ℝ) (j : Fin k),
       Outer.zRow P.encoded.mat P.encoded.tr P.encoded.scale K k Fz (fun i => ξ (i.castLE k.isLt.le)) j
         = Outer.zRow P.encoded.mat P.encoded.tr P.encoded.scale K K Fz ξ (j.castLE k.isLt.le) := fun k ξ j =>
-    (GenX.zG_stage _ _ _ _ Outer.psi0 k.isLt.le ξ j).symm
+    (GenX.zG_stage _ _ _ _ psi0 k.isLt.le ξ j).symm
   have hmean : ∀ k, ∫ ξ, zHat ξ k ∂stdPi K = 0 := fun k => by
     simp only [hZh, GenX.zHat]
     rw [integral_finsetSum _ fun s _ =>
@@ -188,9 +190,9 @@ theorem nexort_ket_clauses (P : PrimitiveProgram M V d) (c : Fin d → ℝ) (K :
       exact if_congr (cls_encoded P j k).symm rfl (hZh ξ j)
   · obtain ⟨hspan, -, huniq, -, -⟩ := hk k k.isLt
     refine ⟨⟨?_, fun a ha ξ => ?_⟩, fun h0 => ?_, fun v hv => ?_⟩
-    · obtain ⟨b, hb⟩ := GenX.zdot_span P.encoded.mat P.encoded.tr P.encoded.scale Outer.psi0 hφ k.isLt
+    · obtain ⟨b, hb⟩ := GenX.zdot_span P.encoded.mat P.encoded.tr P.encoded.scale psi0 hφ k.isLt
       refine ⟨fun j => b j, fun t ht => ?_⟩
-      have h := GenX.zdot_adjoint P.encoded.mat P.encoded.tr P.encoded.scale Outer.psi0 hφ k.isLt t.isLt
+      have h := GenX.zdot_adjoint P.encoded.mat P.encoded.tr P.encoded.scale psi0 hφ k.isLt t.isLt
         ((opp_encoded P t k).2 ht)
       rw [hb, map_sum] at h
       simp only [map_smul, smul_eq_mul, ite_mul, zero_mul] at h
@@ -214,23 +216,23 @@ theorem nexort_ket_clauses (P : PrimitiveProgram M V d) (c : Fin d → ℝ) (K :
           rfl
     · -- Unwind the program truncated after line k: up to line k it is P.
       have hagree : ∀ a < (k : ℕ), Fz a = Outer.trunc Fz (k + 1) a := fun a ha => (Outer.trunc_eq (by omega)).symm
-      have hφ' : GenX.JointPL (Outer.phiH (Outer.trunc Fz (k + 1))) :=
-        Outer.jointPL_phiH (Outer.pl_trunc fun a _ => hFz a)
-      have hd : ∀ a (v : Fin a → ℝ), Differentiable ℝ (Outer.phiH (Outer.trunc Fz (k + 1)) a v) := fun a v => by
+      have hφ' : GenX.JointPL (phiMF (Outer.trunc Fz (k + 1))) :=
+        jointPL_phiMF _ (Outer.pl_trunc fun a _ => hFz a)
+      have hd : ∀ a (v : Fin a → ℝ), Differentiable ℝ (phiMF (Outer.trunc Fz (k + 1)) a v) := fun a v => by
         by_cases ha : a < k + 1
-        · rw [show Outer.phiH (Outer.trunc Fz (k + 1)) a v = Fz a from Outer.trunc_eq ha]
+        · rw [show phiMF (Outer.trunc Fz (k + 1)) a v = Fz a from Outer.trunc_eq ha]
           exact frz_differentiable c P.encoded K h0 a (by omega)
         · show Differentiable ℝ fun u => if a < k + 1 then Fz a u else 0
           simp only [ha, ite_false]
           exact differentiable_const 0
       obtain ⟨Φ, hΦd, hΦpl, hΦ⟩ :=
-        GenX.unwinding_exists P.encoded.mat P.encoded.tr P.encoded.scale Outer.psi0 hφ' hd k.isLt
-      have hθ := GenX.thetaStarG_congr_at (φ := Outer.phiH Fz) (φ' := Outer.phiH (Outer.trunc Fz (k + 1)))
-        (ψ := Outer.psi0) (ψ' := Outer.psi0) P.encoded.mat P.encoded.tr P.encoded.scale K k
+        GenX.unwinding_exists P.encoded.mat P.encoded.tr P.encoded.scale psi0 hφ' hd k.isLt
+      have hθ := GenX.thetaStarG_congr_at (φ := phiMF Fz) (φ' := phiMF (Outer.trunc Fz (k + 1)))
+        (ψ := psi0) (ψ' := psi0) P.encoded.mat P.encoded.tr P.encoded.scale K k
         fun a ha u => ⟨congrFun (hagree a ha) u, rfl⟩
       have hchol : ∀ j < (k : ℕ), ∀ s, GenX.cholK P.encoded.mat P.encoded.tr P.encoded.scale
-          (Outer.phiH (Outer.trunc Fz (k + 1))) Outer.psi0 K K j s
-          = GenX.cholK P.encoded.mat P.encoded.tr P.encoded.scale (Outer.phiH Fz) Outer.psi0 K K j s := by
+          (phiMF (Outer.trunc Fz (k + 1))) psi0 K K j s
+          = GenX.cholK P.encoded.mat P.encoded.tr P.encoded.scale (phiMF Fz) psi0 K K j s := by
         intro j hj s
         by_cases hs : s ≤ j
         · rw [GenX.cholK, GenX.cholK, ← GenX.pg_star_chol _ _ _ _ hφ' (hj.trans k.isLt) hs,
@@ -239,13 +241,13 @@ theorem nexort_ket_clauses (P : PrimitiveProgram M V d) (c : Fin d → ℝ) (K :
             GenX.restrP_thetaStarG, GenX.restrP_thetaStarG, hθ]
         · rw [GenX.cholK, GenX.cholK, cholRec_gt _ _ (by omega), cholRec_gt _ _ (by omega)]
       refine ⟨Φ, hΦd, hΦpl, fun ξ => ?_⟩
-      have hin : P.encoded.ketIn c ξ k = GenX.xStar P.encoded.mat P.encoded.tr P.encoded.scale Outer.psi0
-          (φ := Outer.phiH (Outer.trunc Fz (k + 1))) K k ξ := by
+      have hin : P.encoded.ketIn c ξ k = GenX.xStar P.encoded.mat P.encoded.tr P.encoded.scale psi0
+          (φ := phiMF (Outer.trunc Fz (k + 1))) K k ξ := by
         simp only [ScalarProgram.ketIn, ScalarProgram.ketRow, Outer.ket, Outer.rowF, Fin.append_right,
-          GenX.xStar, GenX.inpM, dite_eq_left k.isLt.le, Outer.phiH, Outer.trunc_eq (Nat.lt_succ_self k)]
+          GenX.xStar, GenX.inpM, dite_eq_left k.isLt.le, phiMF, Outer.trunc_eq (Nat.lt_succ_self k)]
         congr 2
         funext j
-        rw [← hst k ξ j, GenX.zG_stage _ _ _ _ Outer.psi0 k.isLt.le ξ j,
+        rw [← hst k ξ j, GenX.zG_stage _ _ _ _ psi0 k.isLt.le ξ j,
           Outer.zRow_congr K fun a ha => hagree a ha]
         rfl
       rw [hin, hΦ ξ]
