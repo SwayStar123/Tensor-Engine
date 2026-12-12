@@ -316,7 +316,8 @@ class MatrixUse(Primitive):
 
             def execute(xs, w, ctx):
                 from .. import torch_ops
-                return torch_ops.convolution(xs[0], w, ctx.factor(op), **spatial(op, ctx))
+                window = spatial(op, ctx)
+                return torch_ops.convolution(xs[0], w, ctx.factor(op), **window)
             return term.Defn(term.co("mul", y, term.Fac()), execute)
         operands = group + read if op.attrs.get("batched") else read
         prefix = tuple(term.feature(d, f"@{k}") for k, d in enumerate(x.dims[:len(x.dims) - len(operands)]))

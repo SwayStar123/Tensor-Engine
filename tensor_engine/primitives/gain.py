@@ -52,7 +52,7 @@ class Gain(BaseValue, Primitive):
         """Multiply by a learned parameter broadcast over x (e.g. a per-head temperature); ``dims``
         are the dims of x the parameter varies along (any subset, possibly empty for a scalar).
         ``channel_axis`` places a vector on an explicit physical axis instead of broadcasting from the right."""
-        pointwise.parameter_labels(x, dims, channel_axis)
+        pointwise.parameter_labels(x, dims, channel_axis, name=param_name or name)
         attrs = {} if channel_axis is None else {"channel_axis": channel_axis}
         p = graph._param(param_name or name, dims, shared=param_name is not None)
         return graph._op(Gain.kind, (x,), x.dims, name, param=p,

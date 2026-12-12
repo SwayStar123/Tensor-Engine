@@ -83,7 +83,8 @@ class Bias(AddedParameter):
             stored = term.feature(op.param.out_dims[0], "/stored")
             w = term.Param((stored,), (("out_dims", 0),))
             target = term.feature(op.attrs["bias_dims"][0], attr=("bias_dims", 0))
-            axis, = pointwise.parameter_labels(op.inputs[0], op.attrs["bias_dims"], op.attrs.get("channel_axis"))
+            axis, = pointwise.parameter_labels(op.inputs[0], op.attrs["bias_dims"],
+                                                op.attrs.get("channel_axis"), name=op.param.name)
             labels = tuple(target if lab == axis else lab for lab in x.labels)
             x = term.Input(labels, 0)
             lo, hi = part
@@ -110,7 +111,7 @@ class Bias(AddedParameter):
         ``x`` outside the broadcast feature dims (a trace's batch x positions; `Graph._parameter_uses` adds those).
         ``channel_axis`` places a vector on an explicit physical axis instead of broadcasting from the right."""
         expected = graph._suffix(x, dims)
-        pointwise.parameter_labels(x, expected, channel_axis)
+        pointwise.parameter_labels(x, expected, channel_axis, name=param_name or name)
         stored = expected if param_dims is None else param_dims
         if (param_dims is None) != (param_slice is None):
             raise ValueError(f"bias {name}: param_dims and param_slice must be specified together")

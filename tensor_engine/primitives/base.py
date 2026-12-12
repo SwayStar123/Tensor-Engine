@@ -2818,6 +2818,7 @@ def loaded_table_stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
 
 
 _VISIBLE: contextvars.ContextVar = contextvars.ContextVar("visible_keys", default=None)
+_PAIR_LAYOUT: contextvars.ContextVar = contextvars.ContextVar("pair_layout", default=None)
 
 
 def own_pairs(t) -> bool:
@@ -2850,23 +2851,27 @@ def own_pairs(t) -> bool:
     return aligned(records)
 
 
-def visible_keys(t) -> KeyRestriction | None:
-    """A pairwise tensor's key restriction from its producer (`Primitive.visible_keys`), or None. The outermost call
-    evaluates every upstream producer once, inputs first, so the restrictions' walk is linear and not recursive."""
-    from . import of
+def _upstream_fact(t, active, empty, read):
+    """Terms can ask for their inputs' facts while the walk is reading those terms. Visit inputs first, once."""
     if t.producer is None:
-        return None
-    memo = _VISIBLE.get()
+        return empty
+    memo = active.get()
     if memo is not None:
         return memo[t.producer]
-    memo = scoped_memo("visible keys")
-    token = _VISIBLE.set(memo)
+    memo = scoped_memo(active.name)
+    token = active.set(memo)
     try:
         for op in _upstream(t, memo):
-            memo[op] = of(op).visible_keys(op)
+            memo[op] = read(op, memo)
     finally:
-        _VISIBLE.reset(token)
+        active.reset(token)
     return memo[t.producer]
+
+
+def visible_keys(t) -> KeyRestriction | None:
+    """A pairwise tensor's key restriction from its producer (`Primitive.visible_keys`), or None."""
+    from . import of
+    return _upstream_fact(t, _VISIBLE, None, lambda op, _: of(op).visible_keys(op))
 
 
 def heavier(op: Op, *tails: Tail | None) -> Tail | None:
@@ -3205,18 +3210,20 @@ def laid_out_pairwise(t) -> bool:
     where so laid out (`Primitive.pairwise_key_inputs`), each reading it at its own positions or a selection or part
     of them, however it reads the keys (`index_map`; an integer pick or a permute changes which axis is which)."""
     from . import of
-    seen, stack = set(), [t]
-    while stack:
-        op = stack.pop().producer
-        if op is None or id(op) in seen:
-            continue
-        seen.add(id(op))
-        if of(op).contracts_pairs:
+
+    def pair(op, known):
+        primitive = of(op)
+        if primitive.contracts_pairs:
             return True
-        if kept := of(op).pairwise_key_inputs(op):
-            maps = of(op).index_map(op).inputs
-            stack.extend(op.inputs[i] for i in kept if maps[i].kind in ("identity", "slice", "part"))
-    return False
+        if not any(known.get(x.producer) for x in op.inputs):
+            return False
+        kept = [i for i in primitive.pairwise_key_inputs(op) if known.get(op.inputs[i].producer)]
+        if not kept:
+            return False
+        maps = primitive.index_map(op).inputs
+        return any(maps[i].kind in ("identity", "slice", "part") for i in kept)
+
+    return _upstream_fact(t, _PAIR_LAYOUT, False, pair)
 
 
 def contracted_pairs(t) -> PairCounts | None:
