@@ -3,8 +3,10 @@
 (`Core/Parity.lean`, `parity_sound`, `parity_odd_expectation`: E g(Z) = 0). Python only chooses the cells; the
 core computes every enclosure (midpoint and flat rules per cell, the Gaussian tails from a growth bound).
 Enclosures are memoised by request (`quad_cache`). Around 1, use one interval parameter across the whole program:
-`expectMany_sound` holds for every parameter in the box. Else use the exact rational RMS. An
-activation's program equals the executed function by test, up to `Activation.program_excess` (softplus: torch's
+`expectMany_sound` holds for every parameter in the box. Else use the exact rational RMS. The E|act| and
+correlation midpoints can differ between cell and point. Each request tries the cell first when eligible,
+then the point if its budget or sign is unresolved, independently of previous readings or cache hits.
+An activation's program equals the executed function by test, up to `Activation.program_excess` (softplus: torch's
 threshold), which the enclosures of its moments do not include; its derivative program (`Program.derivative`) is the
 program's exact derivative, which differs from the executed backward where the program differs from the executed
 function (softplus above its threshold: torch's backward is exactly 1 there)."""
@@ -188,10 +190,14 @@ def _request(instructions: tuple[str, ...], slots: tuple[int, ...], level: int, 
     points = _points(width, level, shift)
     text = " ".join(["quad", str(len(instructions)), *instructions, str(len(slots)), *map(str, slots),
                      *params, str(level + shift + 2), str(len(points)), *map(str, points)])
-    numbers = quad_cache.quad(text).split()
+    path, key, cached = quad_cache.lookup(text)
+    answer = core.ask(text) if cached is None else cached
+    numbers = answer.split()
     if len(numbers) != 4 * len(slots):
         raise core.CoreError(f"quad: {len(numbers)} numbers for {len(slots)} slots")
     ends = [Fraction(int(num), int(den)) for num, den in zip(*[iter(numbers)] * 2)]
+    if path is not None and cached is None:
+        quad_cache.store(path, key, answer)
     return tuple(zip(ends[::2], ends[1::2]))
 
 
@@ -228,7 +234,7 @@ def expectations(program: Program, slots, scale: float = 1.0, sizes=None,
                               "core's exact elementary functions are too costly")
     instructions, slots = tuple(program.instructions), tuple(slots)
     # Even on the coarsest grid, the 1/16 maximum step must span at least one grid unit.
-    start = max(4, GRID - max(0, int(math.log(tolerance / TOLERANCE, 4))))
+    start = max(0, 4 - shift, GRID - max(0, int(math.log(tolerance / TOLERANCE, 4))))
     for level in range(start, GRID + REFINEMENTS):
         try:
             bounds = _request(instructions, slots, level, shift, 12.0 + 4 * max(0, level - GRID), tuple(program.box))
@@ -286,20 +292,23 @@ def act_abs_bound(fn: str, input_rms, tolerance: float = TOLERANCE) -> tuple[Fra
 def _power_bound(fn: str, r: Fraction, unit: Fraction, power: int | None, size: float,
                  tolerance: float) -> tuple[Fraction, Fraction]:
     """power=None for the absolute moment. Retry the original point request if the box did not meet its budget."""
+    floor = size * unit ** power if power is not None else 0
+
     def bound(cell):
         b = Program()
         factor = b.param(*UNIT_CELL) if cell else b.rat(r)
         scale = Fraction(1) if cell else unit
         g = b.scaled(1 / scale, _activation(fn, b, b.mul(factor, b.var())))
         out = b.abs(g) if power is None else b.power(g, power)
-        (low, high), = expectations(b, [out], 1.0 if cell else float(r), lambda bounds: [size], tolerance)
         restore = scale if power is None else scale ** power
+        (low, high), = expectations(b, [out], 1.0 if cell else float(r), lambda bounds: [floor if cell else size],
+                                    tolerance)
         return low * restore, high * restore
 
     if unit_cell(r):
         try:
             lo, hi = bound(True)
-            budget = lo if power is None else max(abs(lo), abs(hi), size * unit ** power)
+            budget = lo if power is None else max(abs(lo), abs(hi), floor)
             if hi - lo <= tolerance * budget:
                 return lo, hi
         except DerivationError:

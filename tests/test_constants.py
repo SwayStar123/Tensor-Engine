@@ -63,6 +63,16 @@ def test_hardsigmoid_zero_and_piecewise_activation_moments():
         assert act_rms(fn, r) == pytest.approx(math.sqrt(moment), abs=2e-14)
 
 
+@pytest.mark.parametrize("r", [1254946.461459083, 1e100, 1e155])
+def test_short_polynomial_piece_keeps_the_hardsigmoid_fourth_moment(r):
+    """Integrate the transition in x, not z: the Gaussian window is only 6/r wide in z."""
+    from scipy.integrate import quad
+    middle = quad(lambda x: (0.5 + x / 6) ** 4 * math.exp(-0.5 * (x / r) ** 2), -3, 3)[0]
+    saturated = 0.5 * math.erfc(3 / r / math.sqrt(2))
+    expected = saturated + middle / r / math.sqrt(2 * math.pi)
+    assert constants.act_moment("hardsigmoid", 4, r) == pytest.approx(expected, rel=1e-14)
+
+
 @pytest.mark.parametrize("fn", ACTIVATIONS)
 def test_zero_input_derivative_constants_match_executed_autograd(fn):
     if ACTIVATIONS[fn].floored:         # sqrt: no Gaussian-input constant (its input is floored, not Gaussian)

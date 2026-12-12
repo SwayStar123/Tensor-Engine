@@ -14,7 +14,7 @@ from dataclasses import dataclass
 
 import numpy as np
 from numpy.polynomial import Polynomial as P
-from scipy.special import ndtr, owens_t
+from scipy.special import hyp1f1, ndtr, owens_t
 
 INV_SQRT_2PI = 1.0 / math.sqrt(2.0 * math.pi)
 NEAR_ONE = 1e-9
@@ -54,18 +54,31 @@ def bivariate_cdf(h: float, k: float, rho: float, c: float | None = None) -> flo
 def _truncated(n: int, a: float, b: float) -> list[float]:
     """[int_a^b z^j phi(z) dz for j = 0..n]: M_j = a^(j-1) phi(a) - b^(j-1) phi(b) + (j-1) M_(j-2)."""
     pa, pb = _pdf(a), _pdf(b)
-    # Near zero use the centred CDF: subtracting two rounded halves loses short intervals at large RMS.
-    mass = ((math.erf(b / math.sqrt(2)) - math.erf(a / math.sqrt(2))) / 2
-            if max(abs(a), abs(b)) < 1 else _cdf(b) - _cdf(a))
-    out = [mass, pa - pb]
+    out = [_cdf(b) - _cdf(a), pa - pb]
     for j in range(2, n + 1):
         out.append((a ** (j - 1) * pa if pa else 0.0) - (b ** (j - 1) * pb if pb else 0.0) + (j - 1) * out[j - 2])
     return out[:n + 1]
 
 
-def _poly_mean(poly: P, a: float, b: float) -> float:
-    """int_a^b poly(z) phi(z) dz."""
-    return float(np.dot(poly.coef, _truncated(len(poly.coef) - 1, a, b))) if a < b else 0.0
+def _poly_mean(poly: P, a: float, b: float, r: float = 1.0) -> float:
+    """Integral of poly(x) on (a,b] against N(0,r²). Keep coefficients in x to avoid large powers of r."""
+    if not a < b:
+        return 0.0
+    if max(abs(a), abs(b)) <= r:
+        # The recurrence subtracts O(z) terms for an O(z^(j+1)) answer near zero. Instead integrate
+        # exp(-x²/(2r²)) termwise: the k-th term of the normalised primitive gets (j+1)/(j+1+2k).
+        def primitive(x):
+            z = x / r
+            return z * INV_SQRT_2PI * math.fsum(
+                c * x ** j * hyp1f1((j + 1) / 2, (j + 3) / 2, -z * z / 2) / (j + 1)
+                for j, c in enumerate(poly.coef))
+
+        return primitive(b) - primitive(a)
+    moments = _truncated(len(poly.coef) - 1, a / r, b / r)
+    integral = 0.0
+    for c, moment in zip(reversed(poly.coef), reversed(moments)):
+        integral = integral * r + float(c) * moment
+    return integral
 
 
 def _shifted_mean(poly: P, a: float, b: float, s: float, mu: float) -> float:
@@ -146,19 +159,19 @@ class Piecewise:
         return sum((np.where((lo < x) & (x <= hi), P(coef)(x), 0.0) for lo, hi, coef in self.pieces), np.zeros_like(x))
 
     def moment(self, p: int, v: float) -> float:
-        return sum(_poly_mean(poly ** p, lo, hi) for lo, hi, poly in self._scaled(math.sqrt(v)))
+        return self.moment_at_rms(p, math.sqrt(v))
+
+    def moment_at_rms(self, p: int, r: float) -> float:
+        return sum(_poly_mean(P(coef) ** p, lo, hi, r) for lo, hi, coef in self.pieces)
 
     def abs_mean(self, r: float) -> float:
-        """Split at roots in the original coordinates. Each piece has one sign; Horner avoids forming powers of r."""
+        """Split at roots in the original coordinates. Each resulting piece has one sign."""
         total = 0.0
         for lo, hi, coef in self.pieces:
-            roots = sorted(float(z.real) for z in P(coef).roots() if abs(z.imag) < 1e-12 and lo < z.real < hi)
+            poly = P(coef)
+            roots = sorted(float(z.real) for z in poly.roots() if abs(z.imag) < 1e-12 and lo < z.real < hi)
             for a, b in zip([lo, *roots], [*roots, hi]):
-                moments = _truncated(len(coef) - 1, a / r, b / r)
-                integral = 0.0
-                for c, moment in zip(reversed(coef), reversed(moments)):
-                    integral = integral * r + c * moment
-                total += abs(integral)
+                total += abs(_poly_mean(poly, a, b, r))
         return total
 
     @property

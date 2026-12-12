@@ -276,8 +276,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     tail is in, the upper tail rho^(d+1) R0 now binds near rho = 1 (next: R2 = Σ k(k-1) a_k from the second
     derivative program).
     `Program.derivative` is Python: the core encloses the submitted program, not its identity as the derivative.
-    Cost: first quadrature per program and new RMS outside the unit cell (degree-20 Hermite ~35 s). Wider
-    reusable cells need a model in r: even E|rZ| varies linearly across a box.
+    Cost: open beyond the lazy unit cell and point cache: a build-checked RMS grid per program. Wider cells
+    need a model in r: even E|rZ| varies linearly across a box.
   - **O19 Duration law off the matched horizon.** √B holds inside its regime; the lr's D power is an asserted γ_D
     (P135, findings 2026-11-19), undetermined without it. Measured local γ_D drifts (−0.37 → −0.11), so an assertion
     holds over a short range only. Next: B's §6 measurable (G^T H G / |G|² along tuned runs) to separate the two
