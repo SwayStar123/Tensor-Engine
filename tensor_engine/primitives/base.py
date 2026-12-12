@@ -76,7 +76,7 @@ from ..exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
 from ..netsor import Outside
 from ..overlap import Carry
 from ..graph import AVERAGED, DENSE, Dim
-from ..index_maps import POSITION_WISE, IndexMap, Map, position_map, unknown
+from ..index_maps import POSITION_WISE, IndexMap, position_map, unknown
 from ..defn.reads import axis_links as derived_axis_links, reads as derived_reads
 from ..uniform_value import ZERO_VALUE
 from ..param_geometry import is_lookup_input
@@ -560,7 +560,8 @@ class Primitive:
 
     def defn(self, op: Op) -> "Defn | None":
         """The op as one term (`defn.term`), from which its execution and reads derive (`run`, `index_map`,
-        `local_along`, `key_consumed`, `axis_links`, `forward_sums`). Top: none, each of those at its own top."""
+        `local_along`, `key_consumed`, `axis_links`, `forward_sums`).
+        Top: no term, so no derived facts; each undeclared reading stays at its own top."""
         return None
 
     def index_map(self, op: Op) -> IndexMap:
@@ -2570,13 +2571,6 @@ def loaded_table_tail(self, op: Op, tails) -> Tail | None:
 
 
 _VISIBLE: contextvars.ContextVar = contextvars.ContextVar("visible_keys", default=None)
-
-
-def shown_values(weights) -> Map:
-    """How a sum over keys weighted by ``weights`` reads its values (`index_map`): at every key position where each row
-    shows every key, else at those a row shows (some, none certain where a row may show none)."""
-    shown = visible_keys(weights)
-    return Map("all") if shown is None else Map(("window", False), unsure=shown.empty or shown.pairs is None)
 
 
 def emptied_rows(op: Op) -> bool:

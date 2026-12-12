@@ -248,8 +248,8 @@ def _matmul(op, x, w, ctx):
     """A position-wise use's kernel: `torch_ops.embedding` (its recorded options), else `torch_ops.linear`."""
     from .. import torch_ops
     transpose = bool(op.attrs.get("execution_transpose", op.attrs.get("transpose")))
-    if "embedding" in op.attrs:
-        return torch_ops.embedding(x, w, ctx.factor(op), transpose=transpose, **op.attrs["embedding"])
+    if (embedding := op.attrs.get("embedding")) is not None:
+        return torch_ops.embedding(x, w, ctx.factor(op), transpose=transpose, **embedding)
     assert executes_plain_linear(op)
     return torch_ops.linear(x, w, len(op.param.out_dims), len(op.param.in_dims), ctx.factor(op), transpose=transpose)
 
