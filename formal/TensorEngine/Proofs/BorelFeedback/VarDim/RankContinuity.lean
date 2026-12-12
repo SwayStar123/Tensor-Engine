@@ -1,4 +1,5 @@
 import TensorEngine.Proofs.BorelFeedback.VarDim.RankRestricted
+import TensorEngine.Proofs.BorelFeedback.VarDim.RankScalars
 
 open Set Filter MeasureTheory
 open scoped ENNReal Topology Classical
@@ -13,12 +14,46 @@ open Programs Programs.Measurable VardimReal VardimReal.Forward VardimRate
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ}
 variable (P : Program C M L) (c : C) (f : Row K × Row L → ℝ) {R : ℝ}
 
-/-- Weighted L¹ continuity of innovation densities and H2(b) cutoffs give population continuity even on null events. -/
+/-- Weighted setwise continuity of retained rows and H2(b) cutoffs give population continuity even on null events. -/
 lemma restricted_population_continuity (hz : ConstantZeros P K R)
     (h : ∀ r ∈ ratioBox R, RestrictedHyp P (P.balanced r) K)
     (hf : ∀ r ∈ ratioBox R, P.zeroOsc (P.balanced r) (P.classTest c f)) :
     CentersContinuous P (ratioBox R) P.balanced c f ∧ SeedContinuity P K R ∧ SurrogateContinuity P K R := by
-  sorry
+  let X := ↥(ratioBox (C := C) R)
+  have he (i j : C) : Continuous (fun r : X => √(r.val i / r.val j)) := by
+    have hc (b : C) : Continuous (fun r : X => r.val b) :=
+      (continuous_apply b).comp continuous_subtype_val
+    exact ((hc i).div (hc j) (fun r => (zero_lt_one.trans_le (r.property.1 j).1).ne')).sqrt
+  let T : RankPath P K X := {
+    scale := fun r => P.balanced r.val
+    hyp := fun r => h r.val r.property
+    sigma := fun j => he _ _
+    gamma := fun j => he _ _
+    zeros := fun a b => hz _ a.property _ b.property
+    keep := fun a b k hk => keep_eq_of_earlier_zeros P hk (h _ a.property) (h _ b.property)
+      (fun j hj => hz _ a.property _ b.property j (hj.trans hk)) }
+  have hc : SeedContinuity P K R := by
+    intro k hk
+    refine ⟨continuousOn_iff_continuous_restrict.2 (continuous_iff_continuousAt.2 fun a => ?_),
+      continuousOn_iff_continuous_restrict.2 (continuous_iff_continuousAt.2 fun a => ?_),
+      continuousOn_iff_continuous_restrict.2 (continuous_iff_continuousAt.2 fun a => ?_)⟩
+    · exact (T.ready a hk.le).coef hk
+    · exact (T.ready a hk.le).stein hk
+    · exact (T.ready a hk.le).pivot hk
+  refine ⟨⟨continuousOn_iff_continuous_restrict.2 (continuous_iff_continuousAt.2 fun a =>
+      (T.ready a le_rfl).theta),continuousOn_iff_continuous_restrict.2
+        (continuous_iff_continuousAt.2 fun a => T.limit a c f (hf _ a.property))⟩,hc,?_⟩
+  intro k hk
+  refine continuousOn_iff_continuous_restrict.2 (continuous_iff_continuousAt.2 fun a =>
+    continuousAt_pi.2 fun j => continuousAt_pi.2 fun i => ?_)
+  have hj := j.isLt.trans_le hk
+  change ContinuousAt (fun b : X =>
+    if P.pivot (T.scale b) j = 0 ∧ i.val ∈ P.keep (T.scale b) j (cls P.mat P.tr j)
+    then P.coef (T.scale b) j i else 0) a
+  simp_rw [fun b => T.zeros b a j hj,fun b => T.keep b a j hj]
+  split_ifs
+  · exact continuousAt_pi.1 ((T.ready a hj.le).coef hj) i
+  · exact continuousAt_const
 
 /-- P449 6.4: fixed-pattern continuity independent of the probability of the fixed rank event. -/
 theorem vardim_rank_box {a : C → ℝ} (ha : a ∈ ratioBox R) (hz : ConstantZeros P K R)
