@@ -86,8 +86,8 @@ replay reads it on the axis line's ray wherever an `xf` rank is not exact (`rank
 `Proofs/Core/Share.lean`: a replay reads the stated shares and `prd` (`shareOf_replay`). The one share read not decided
 is a whole gain's at share 1 where its terms reach the rule's summed or unchanged (`decided_whole_share`): the gain there
 is at least at any share at most 1 or none (`propagationGain_le_whole`), so such a replay is marked bound
-(`Expr.coversShare`, `whole_share_bound`) and its terms bound no attained, non-lazy or exact-scale row (`boundRead`).
-A gain whose fan-in is at most its fan-out with share at most 1 is free (`propagationGainPart_share_free`: its value is
+(`Expr.overstated`, `whole_share_bound`) and its terms bound no attained, non-lazy or exact-scale row (`boundRead`).
+A floored divisor's branch (`Core/Linear.lean`, `floorExact`; `Proofs/Core/Floor.lean`): the divisor is at least √m and √eps, so each branch over-states the divisor's reading and the smaller is its limit (trusted, `primitives.norm.through_floor`). A branch termwise below the other by a constant is that limit, not read (`floorExact_below`); another is covered in a monotone position and marked bound like the share (`floor_read_decided`, `floor_read_overstated`), and is read anywhere on its stated per-op premise (`floored divisor <eps-free|floor-bound> branch at <op>`, keyed by the reading `floor_bound=<0|1>` in `Generated.readingsAt`; `floorPremised_stated`); the premise text matching the op line's `floor_bound` is trusted. A gain whose fan-in is at most its fan-out with share at most 1 is free (`propagationGainPart_share_free`: its value is
 the CLT half, whatever the share). A lower-bound row replays at share none, a lower bound on the gain at any share
 (`lower_share_le`), read attained as `linear_init_forward` (trusted: the true gain reaches the CLT half at any share). `Proofs/Core/Coherence.lean`: an op the core reads CLT sums only over parameter-paired coordinates
 of a sign-symmetric draw no read tensor depends on (`decide_sound`); `draw` and `psum` are trusted.
@@ -95,7 +95,7 @@ of a sign-symmetric draw no read tensor depends on (`decide_sound`); `draw` and 
 each attained (`updateAttained_sound`); an edge or use is attained where its backward or `param_activation` rule
 replays at unit scales on attained readings (`Attained.gradNode`, every branch's claims where a decided fact picks the
 branch); the readings, `sends`, `csum`, `osum`, `live` and `loss` are trusted. Other decided facts have no core
-checker yet (floor bound, a contraction's share in an upper-bound row, `measurable.independent_where_read`);
+checker yet (a contraction's share in an upper-bound row, `measurable.independent_where_read`);
 `parameterize` is not certified; credit does not follow certification yet.
 
 Duals: each step's are re-solved over the rows the strict check accepts, with only earlier steps so certified fixed

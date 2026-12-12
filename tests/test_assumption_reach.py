@@ -503,7 +503,12 @@ def test_a_decided_concat_is_counted_derived_and_its_gap_bounded():
 
 # ----- checks run on the model (#168): only a confirming run discharges an assumption -----
 
-BRANCH = "floored divisor base branch"      # the shipped checked statement (`assumptions.floor_branch`)
+BRANCH = "floored divisor eps-free branch at norm"      # the shipped checked statement (`assumptions.floor_branch`)
+
+
+def _branches(dump: dict) -> list[dict]:
+    """``dump``'s branch statements, one per floored op (`assumptions.floor_branch`'s families)."""
+    return [a for name, a in dump["stated"].items() if name.startswith(validate.floor_branch.checks)]
 
 
 def _assess(d, rules_list, executed, model: str = MODEL) -> dict:
@@ -637,9 +642,9 @@ def test_a_grid_model_is_checked_at_its_declared_base_build():
     after attention, which its drawn ids' joint law decides, stay unmeasured, so the assumption unchecked."""
     d, rules_list = derived("attnres", "adam")
     run = validate.ShippedModel(d, OPTIMIZERS["adam"], *BASE_BUILDS["attnres"])
-    found = _assess(d, rules_list, run)["stated"][BRANCH]
-    assert found["status"] == "unmeasured" and found["unmeasured"] and not found["partial"]
-    assert all("joint law is not declared" in why for why in found["unmeasured"].values())
+    found = _branches(_assess(d, rules_list, run))
+    assert found and all(a["status"] == "unmeasured" and a["unmeasured"] and not a["partial"] for a in found)
+    assert all("joint law is not declared" in why for a in found for why in a["unmeasured"].values())
 
 
 class _SoftmaxNormMLP(nn.Module):
@@ -687,8 +692,9 @@ def _assert_counted_unchecked(control: dict, confirmed: dict, status: str):
     """``control``'s branch check reads ``status``: unchecked in its report row and the totals, one more than the
     confirmed model's per checkable assumption it confirms and the control does not (the branch one among them); a
     tool counting availability would see none of the control's unconfirmed checkable ones."""
-    assert confirmed["stated"][BRANCH]["status"] == "checked" and control["stated"][BRANCH]["status"] == status
-    assert control["stated"][BRANCH]["rung"] == Rung.CHECKABLE.value
+    (confirmed_branch,), (control_branch,) = _branches(confirmed), _branches(control)
+    assert confirmed_branch["status"] == "checked" and control_branch["status"] == status
+    assert control_branch["rung"] == Rung.CHECKABLE.value
     lost = sum(a["rung"] == Rung.CHECKABLE.value and a["status"] != "checked"
                and confirmed["stated"][name]["status"] == "checked" for name, a in control["stated"].items()
                if name in confirmed["stated"])

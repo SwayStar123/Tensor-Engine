@@ -2113,16 +2113,22 @@ def floor_rows_above_eps(name: str, sources: list[str]) -> Stated:
 
 def floor_branch(name: str, bound: bool, bases: str) -> Stated:
     """The side of its floor op ``name``'s mean base moment is read on (`primitives.base.floor_bound`), wherever its
-    rules read the floor (`floor_read`); ``bases``: what it is read from. Its consequence is the rules' reading
-    `floor_bound=<0|1>`, which the core keys it by (`Core/Linear.lean`, `floorReading`)."""
+    rules read the floor (`floor_read`); ``bases``: what it is read from. The core keys it by the rules' reading
+    (`floor_reading`, `claims.rests.by_reading`)."""
     side, branch = ("at most", "floor-bound") if bound else ("above", "eps-free")
     statement = (f"{name}: at the base build the mean of its rows' normalising second moment is {side} its epsilon: "
                  f"the rules read the {branch} branch, along the axes the moment moves on up to its recorded crossover "
                  f"(past it undetermined). Read from {bases}, with the data's scale, the init constants and every "
                  "other base constant the rules leave open at 1.")
     if bound:
-        return per_op("floored divisor floor-bound branch", name, statement, ("floor_bound=1",), check="floor_branch")
-    return per_op("floored divisor eps-free branch", name, statement, ("floor_bound=0",), check="floor_branch")
+        return per_op("floored divisor floor-bound branch", name, statement, (), check="floor_branch")
+    return per_op("floored divisor eps-free branch", name, statement, (), check="floor_branch")
+
+
+def floor_reading(bound: bool) -> str:
+    """The rules' reading of a floored divisor's branch, as the core keys its premise (`Core/Linear.lean`'s
+    `floorReading`)."""
+    return f"floor_bound={int(bound)}"
 
 
 # What reading a floored normaliser as a scale symmetry rests on (`primitives.norm.Norm.exactly_scale_free`).

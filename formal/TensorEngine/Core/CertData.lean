@@ -216,10 +216,10 @@ def GOp.node (g : GOp) : Coherence.Node :=
 def Cert.coreCoherent (c : Cert) (j : Nat) : Bool := c.clt.getD j false
 
 /-- Whether op `g`'s floored-divisor branch (`floorReading` of its `floor_bound` field) rests on its per-op premise
-    (`Generated.restsAt`'s family for the reading, `<family> at <op>`), stated and not decided by the engine. -/
+    (`Generated.readingsAt`'s family for the reading, `<family> at <op>`), stated and not decided by the engine. -/
 def Cert.floorPremised (c : Cert) (g : GOp) (f : Protocol.Fields) : Bool :=
   let reading := floorReading (Protocol.str f "floor_bound" "0" == "1")
-  Generated.restsAt.any fun (key, family) => key == reading &&
+  Generated.readingsAt.any fun (key, family) => key == reading &&
     let premise := s!"{family} at {g.out}"
     c.stated.contains premise && (c.decided.lookup premise).isNone
 
@@ -298,11 +298,12 @@ def sameRow (r s : Row) : Bool :=
   r.bound == s.bound && (clean (r.form ++ s.form.map fun e => (e.1, -e.2))).isEmpty
 
 /-- The (claim, premise) pairs `claims`, read by a call of op `op`, rest on: the table's (`Generated.rests`), and each
-    per-op family's premise at the op (`Generated.restsAt`: `<family> at <op's output>`). -/
+    per-op family's premise at the op (`Generated.restsAt`, and `Generated.readingsAt` for a rule reading no claim
+    carries: `<family> at <op's output>`). -/
 def restsOn (c : Cert) (op : Nat) (claims : List String) : List (String × String) :=
   let out := ((c.ops[op]?).map (·.out)).getD ""
   (Generated.rests.filter (claims.contains ·.1)) ++
-    Generated.restsAt.filterMap fun (claim, family) =>
+    (Generated.restsAt ++ Generated.readingsAt).filterMap fun (claim, family) =>
       if claims.contains claim then some (claim, s!"{family} at {out}") else Option.none
 
 /-- Why the (claim, premise) pairs a replay rests on are not all stated (`none`: they are). A premise the engine's
