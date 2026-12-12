@@ -189,13 +189,17 @@ lemma box_as_of_tails {B : Set (PosProfile C)} {p : PosProfile C → Scales} {A 
   simp_rw [← he]
   exact hs.tsum_ofReal_ne_top
 
+/-- A centre can come from a different program on a boundary face. -/
+def centerTails (F : Filter (PosProfile C)) (θ : PosProfile C → Row L) (l : PosProfile C → ℝ)
+    (A : ∀ n : PosProfile C, Set (Draw M n)) : Prop :=
+  ∀ ε > (0 : ℝ), Rate F fun n => matsLaw M (Width n) (A n ∩
+    {W | ε ≤ |P.average v n c f W - l n| ∨ ε ≤ ‖P.parameters v n K W - θ n‖})
+
 /-- Pointwise local bounds give continuous centres whenever arbitrarily large common profiles exist. -/
-lemma centers_of_local {α : Type*} [TopologicalSpace α] {G : Set α} {r : PosProfile C → α} {p : α → Scales}
+lemma centers_of_local_at {α : Type*} [TopologicalSpace α] {G : Set α} {r : PosProfile C → α} (θ : α → Row L) (l : α → ℝ)
     (hdense : ∀ a ∈ G, ∀ U ∈ 𝓝 a, ∀ m : ℕ, ∃ n : PosProfile C, r n ∈ U ∧ m ≤ minDim n.1)
-    (h : ∀ a ∈ G, P.Tails (comap r (𝓝 a)) v K c f (fun _ => p a) (allDraws M)) :
-    CentersContinuous P G p c f := by
-  let θ := fun x => (P.pop (p x) K).θ
-  let l := fun x => P.realLimit (p x) c f
+    (h : ∀ a ∈ G, centerTails P v c f (comap r (𝓝 a)) (fun _ => θ a) (fun _ => l a) (allDraws M)) :
+    ContinuousOn θ G ∧ ContinuousOn l G := by
   let bad (δ : ℝ) (x : α) (n : PosProfile C) :=
     {W : Draw M n | δ ≤ |P.average v n c f W - l x| ∨
       δ ≤ ‖P.parameters v n K W - θ x‖}
@@ -248,15 +252,13 @@ lemma centers_of_local {α : Type*} [TopologicalSpace α] {G : Set α} {r : PosP
       simpa only [Real.dist_eq] using hb.2
 
 /-- The finite subcover step works also on a common rank event. -/
-lemma moving_of_local {α : Type*} [TopologicalSpace α] {G : Set α} {r : PosProfile C → α} {p : α → Scales}
+lemma moving_of_local_at {α : Type*} [TopologicalSpace α] {G : Set α} {r : PosProfile C → α} (θ : α → Row L) (l : α → ℝ)
     {B : Set (PosProfile C)} {A : ∀ n : PosProfile C, Set (Draw M n)}
-    (hG : IsCompact G) (hr : ∀ n ∈ B, r n ∈ G) (hc : CentersContinuous P G p c f)
-    (h : ∀ a ∈ G, P.Tails (comap r (𝓝 a)) v K c f (fun _ => p a) A) :
-    P.Tails (Filter.principal B) v K c f (fun n => p (r n)) A := by
+    (hG : IsCompact G) (hr : ∀ n ∈ B, r n ∈ G) (hc : ContinuousOn θ G ∧ ContinuousOn l G)
+    (h : ∀ a ∈ G, centerTails P v c f (comap r (𝓝 a)) (fun _ => θ a) (fun _ => l a) A) :
+    centerTails P v c f (Filter.principal B) (θ ∘ r) (l ∘ r) A := by
   classical
   intro ε hε s
-  let θ := fun x => (P.pop (p x) K).θ
-  let l := fun x => P.realLimit (p x) c f
   let bad (δ : ℝ) (x : α) (n : PosProfile C) :=
     A n ∩ {W | δ ≤ |P.average v n c f W - l x| ∨ δ ≤ ‖P.parameters v n K W - θ x‖}
   have hloc (a : G) : ∃ U : Set α, IsOpen U ∧ a.val ∈ U ∧ ∃ D : ℝ≥0∞, D ≠ ⊤ ∧
@@ -304,6 +306,21 @@ lemma moving_of_local {α : Type*} [TopologicalSpace α] {G : Set α} {r : PosPr
   obtain ⟨a,ha,hnU⟩ := Set.mem_iUnion₂.1 (ht (hr n hn))
   exact (hrate a n hn hnU).trans (ENNReal.div_le_div_right
     (Finset.single_le_sum (fun a _ => bot_le) ha) _)
+
+lemma centers_of_local {α : Type*} [TopologicalSpace α] {G : Set α} {r : PosProfile C → α} {p : α → Scales}
+    (hdense : ∀ a ∈ G, ∀ U ∈ 𝓝 a, ∀ m : ℕ, ∃ n : PosProfile C, r n ∈ U ∧ m ≤ minDim n.1)
+    (h : ∀ a ∈ G, P.Tails (comap r (𝓝 a)) v K c f (fun _ => p a) (allDraws M)) :
+    CentersContinuous P G p c f :=
+  centers_of_local_at P v c f (fun x => (P.pop (p x) K).θ) (fun x => P.realLimit (p x) c f)
+    hdense h
+
+lemma moving_of_local {α : Type*} [TopologicalSpace α] {G : Set α} {r : PosProfile C → α} {p : α → Scales}
+    {B : Set (PosProfile C)} {A : ∀ n : PosProfile C, Set (Draw M n)}
+    (hG : IsCompact G) (hr : ∀ n ∈ B, r n ∈ G) (hc : CentersContinuous P G p c f)
+    (h : ∀ a ∈ G, P.Tails (comap r (𝓝 a)) v K c f (fun _ => p a) A) :
+    P.Tails (Filter.principal B) v K c f (fun n => p (r n)) A :=
+  moving_of_local_at P v c f (r := r) (fun x => (P.pop (p x) K).θ) (fun x => P.realLimit (p x) c f)
+    hG hr hc h
 
 omit [DecidableEq C] in
 /-- Balanced ratio boxes are compact and approximated by integer profiles of arbitrarily large minimum width. -/
