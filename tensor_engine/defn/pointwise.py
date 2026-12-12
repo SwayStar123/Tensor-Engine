@@ -186,3 +186,15 @@ def implicit(out):
             case term.Fold() if t.step in rewritten or t.stream in rewritten:
                 rewritten[t] = replace(t, step=rewritten.get(t.step, t.step), stream=rewritten.get(t.stream, t.stream))
     return rewritten.get(out, out)
+
+
+def binary_inputs(out):
+    """Two operands aligned coordinatewise, including a peer's repetitions of a singleton slot."""
+    if (isinstance(out, term.Co) and out.fn in ("add", "mul") and len(out.args) == 2
+            and all(a.labels == out.labels for a in out.args)):
+        if all(isinstance(a, term.Input) for a in out.args):
+            return out.args
+        args = implicit(out).args
+        if all(isinstance(a, term.Input) for a in args):
+            return args
+    return None

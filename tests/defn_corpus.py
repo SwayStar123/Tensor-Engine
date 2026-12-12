@@ -445,6 +445,17 @@ def broadcast_join():
     return g
 
 
+def scalar_read():
+    """A sum with a copied position and a contraction with no free output feature."""
+    g = Graph()
+    d = g.dim("d", base_size=3)
+    x = g.input("x", d, encoding=DENSE)
+    first = g.slice(x, (d,), "first", position_index=(1, slice(0, 1)))
+    score = g.linear(g.add(x, first), (), "score")
+    g.loss(g.expand(score, (d,), "copies", new=(0,)), MSE)
+    return g
+
+
 def grid_moves():
     g = Graph()
     d = g.dim("d", base_size=3)
@@ -463,6 +474,7 @@ VARIANTS = {"grid_moves": (grid_moves, None, drawn(6)),
             "spatial_moves": (spatial_moves, None, drawn(20)),
             "pair_moves": (pair_moves, {}, drawn(5)),
             "broadcast_join": (broadcast_join, None, drawn(5)),
+            "scalar_read": (scalar_read, None, drawn(5)),
             **{f"delta_rule_{decay}_{beta}_{erase}": (lambda decay=decay, beta=beta, erase=erase: delta_rule(
                    decay, beta, erase), {"heads": 2, "dk": 4, "dv": 3, "hv": 6}, drawn(5))
                for decay, beta, erase in (("channel", True, True), ("head", False, True), (None, True, False),

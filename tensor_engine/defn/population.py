@@ -5,22 +5,22 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass, replace
 
-from ..assumptions import JOINT_CAPTURE_INDEPENDENCE, JointLaw
+from ..assumptions import JOINT_CAPTURE_INDEPENDENCE, JointLaw, Stated
 from ..capture import (BOUNDED_LOGITS, Law, averaged, factor_scale, join, join_scaled, leading_indices,
                        renormalized, shifted)
-from ..exponents import ONE, mono_max
+from ..exponents import ONE, Scale, mono_max
 from ..primitives.base import term_for
-from . import contractions, fold, movement, normalise, scan, selection, structure, term as t
+from . import contractions, fold, movement, normalise, pointwise, scan, selection, structure, term as t
 from .key_sum import over_keys
-from .laws import Law as TensorLaw
+from .laws import Law as TensorLaw, fan_product
 
 
 @dataclass(frozen=True)
 class Population:
     law: Law
     inputs: tuple[int, ...]
-    scale: object = None
-    stated: tuple = ()
+    scale: Scale | None = None
+    stated: tuple[Stated, ...] = ()
     write: Population | None = None
 
     def average(self, joint=None):
@@ -37,7 +37,7 @@ def _sum(terms, sizes=None):
     """For concatenation compare total energies. For a sum compare entry scales."""
     powers = [x.scale for x in terms]
     if any(p is None for p in powers):
-        return None
+        return Population(Law.UNKNOWN, tuple(i for x in terms for i in x.inputs))
     if sizes is not None:
         powers = [size + p * 2 for size, p in zip(sizes, powers)]
     leading = [terms[i] for i in leading_indices(powers)]
@@ -54,9 +54,8 @@ def _powers(x, seen):
         seen[x] = Counter({x: 1})
         if (op := x.producer) is not None:
             out = term_for(of(op), op).out
-            if (isinstance(out, t.Co) and out.fn == "mul"
-                    and all(isinstance(a, t.Input) and a.labels == out.labels for a in out.args)):
-                seen[x] = sum((_powers(op.inputs[a.index], seen) for a in out.args), Counter())
+            if (args := pointwise.binary_inputs(out)) and out.fn == "mul":
+                seen[x] = sum((_powers(op.inputs[a.index], seen) for a in args), Counter())
     return seen[x]
 
 
@@ -109,8 +108,10 @@ def _fold(node, read, op, scales):
     if (isinstance(step, t.Move) and isinstance(step.ix, t.Cat) and step.ix.out.sort == t.ENTRIES
             and node.stream in step.args and len(step.args) == 2):
         value = read(step)
-        added, = [read(a) for a in step.args if a is not node.stream]
-        return replace(value, write=replace(added, law=value.law))
+        added = next((read(a) for a in step.args if a is not node.stream), None)
+        if value and added:
+            return replace(value, write=replace(added, law=value.law))
+        return None
     if write := fold.write(node):
         branch, weight = write
         x, y = read(node.stream), read(branch)
@@ -131,16 +132,16 @@ def _fold(node, read, op, scales):
         carrier, update = step.args
         if isinstance(carrier, t.Ein) and carrier.args[0] is node.stream:
             x, y = read(node.stream), read(update)
-            if y is not None and x.scale is not None and y.scale is not None:
+            if x and y:
                 value = _sum((x, y))
                 return replace(value, write=replace(y, law=value.law))
     return None
 
 
-def capture(op, out, laws, scales):
+def capture(op, out, laws, scales) -> Population:
     """The trained population law. A missing transfer cannot establish a mean, frame or diffuse law."""
     def leaf(i):
-        power = scales.get(op.inputs[i].name) if scales is not None else ONE
+        power = scales.get(op.inputs[i].name) if scales is not None else None
         return Population(laws[i] if laws is not None else Law.UNKNOWN, (i,), power)
 
     def transfer(y, read):
@@ -151,7 +152,7 @@ def capture(op, out, laws, scales):
         if isinstance(y, t.Stop):
             return read(y.arg)
         if isinstance(y, t.Fold):
-            return _fold(y, read, op, scales)
+            return _fold(pointwise.implicit(y), read, op, scales)
         if isinstance(y, t.Rec):
             transition = scan.rank_one(y)
             if transition:
@@ -161,7 +162,7 @@ def capture(op, out, laws, scales):
                 return None if movement.selects_positions(y) else read(y.args[0])
             if isinstance(y.ix, t.Mod) and isinstance(y.ix.extent, tuple) and y.ix.extent[0] == "broadcast":
                 return read(y.args[0])
-            if isinstance(y.ix, t.Radix) and structure.matrix(y):
+            if isinstance(y.ix, t.Radix) and fan_product(y.args[0]):
                 return read(y.args[0])
             if movement.copies(y) is not None:
                 return read(y.args[0])
@@ -203,9 +204,12 @@ def capture(op, out, laws, scales):
             if (y.fn == "where" and isinstance(y.args[1], t.Input) and isinstance(y.args[2], t.Const)
                     and y.args[2].value == -float("inf")):
                 return read(y.args[1])
+            if args := pointwise.binary_inputs(y):
+                xs = [read(a) for a in args]
+                return _sum(xs) if y.fn == "add" else _product(op, xs, scales)
             if y.fn == "add":
-                a, b = y.args
-                if isinstance(b, (t.Const, t.Buf, t.Param)) or isinstance(b, t.Move) and isinstance(b.args[0], t.Param):
+                a, b = pointwise.implicit(y).args
+                if isinstance(b, (t.Const, t.Buf)) or structure.shift(y) and not isinstance(b, t.Ein):
                     x = read(a)
                     return replace(x, law=shifted(x.law)) if x else None
                 if isinstance(b, t.Co) and b.fn == "mul" and isinstance(b.args[0], t.Param):
@@ -222,16 +226,15 @@ def capture(op, out, laws, scales):
                     return read(a)
                 if isinstance(b, (t.Fac, t.Param, t.Const, t.Buf)):
                     return read(a)
-                if isinstance(a, t.Fac) and (x := read(b)) and x.scale is not None:
-                    return replace(x, scale=x.scale + factor_scale(scales, op))
+                if isinstance(a, t.Fac) and (x := read(b)):
+                    return x if x.scale is None else replace(x, scale=x.scale + factor_scale(scales, op))
                 if isinstance(b, t.Draw) and isinstance(a, t.Input):
                     return read(a).average()
                 if y.fn == "mul" and isinstance(a, t.Input) and isinstance(b, t.Input):
-                    if a.labels == b.labels:
-                        return _product(op, [read(a), read(b)], scales)
-                    x, w = read(b), read(a)
                     if not any(l.sort == t.FEATURE and l in b.labels for l in a.labels):
-                        return replace(x, scale=w.scale + x.scale)
+                        x, w = read(b), read(a)
+                        power = None if w.scale is None or x.scale is None else w.scale + x.scale
+                        return replace(x, scale=power)
         return None
 
     value = TensorLaw.project(out, transfer)
@@ -243,13 +246,12 @@ def _contract(y, read):
         return None
     a, b = y.args
     if isinstance(b, t.Param):
-        if isinstance(a, t.Input):
-            return read(a)
-        if isinstance(a, t.Move) and movement.window(a):
+        fan = fan_product(y)
+        if fan or movement.window(a):
             sources = [x for x in t.walk(a) if isinstance(x, t.Input)]
             if len(sources) == 1:
                 x = read(sources[0])
-                return x if structure.matrix(y) else x.average()
+                return x if fan else x.average()
     if isinstance(a, t.Input) and isinstance(b, t.Input):
         if over_keys(y, a, b):
             return read(b).average()
