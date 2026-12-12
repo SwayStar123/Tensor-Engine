@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.Programs.Measurable.Master
 import TensorEngine.Proofs.RankFree.PrefixLaw
 import TensorEngine.Proofs.Programs.Measurable.RankStability
 
@@ -95,7 +96,7 @@ lemma frozen_stats {k : ℕ} (hk : k ≤ K)
   · rw [← hlaw]
     exact Measurable.polyMoments_limLaw hm hp k
   · intro f hf hfp ε hε
-    simpa only [Measurable.gvarsT_eq_rowX, hlaw, avg] using
+    simpa only [gvarsT_eq_rowX, hlaw, avg] using
       (Measurable.netsor_measurable_master_rate hm hp hf hfp hε :
         Rate.FastRate fun n => matsLaw M n {W | ε ≤
           |((∑ i, f (Programs.gvarsT P.mat P.tr 1 (P.frozen K) n k W i)) / n) -
@@ -112,6 +113,6 @@ lemma frozen_stats {k : ℕ} (hk : k ≤ K)
       exact h0
     obtain ⟨C, hC, h⟩ := Measurable.netsor_measurable_zero_stability
       (mat := P.mat) (tr := P.tr) (σ := 1) hm hp k s
-    exact ⟨C, hC, fun n hn => by simpa only [Measurable.gvarsT_eq_rowX, hIff] using h f hf n hn⟩
+    exact ⟨C, hC, fun n hn => by simpa only [gvarsT_eq_rowX, hIff] using h f hf n hn⟩
 
 end TensorEngine.Programs.RankFree

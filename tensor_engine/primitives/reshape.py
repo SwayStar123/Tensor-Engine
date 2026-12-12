@@ -237,7 +237,9 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
                 raise UnlinkedAxes(f"{y.name}: {x.name}'s features are not its trailing axes in {layout}")
             return super().axis_links(op)
         if x.physical_layout is not None:
-            return self._executed_links(op, x.physical_layout)
+            return self._executed_links(op, tuple(x.physical_layout))
+        if "order" in op.attrs and x.placement is not None:
+            return self._executed_links(op, x.placement)
         why = f"{y.name}: {x.name}'s executed layout is not recorded, and the canonical one "
         if len(set(x.dims)) < len(x.dims):
             raise UnlinkedAxes(f"{why}cannot tell its repeated dims apart")
@@ -291,7 +293,10 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
         if total_size(dims) != x.size:
             raise ValueError(f"reshape of {x.name}: size {total_size(dims)} != {x.size}")
         attrs = {} if order is None else {"order": tuple(order)}
-        return graph._op(Reshape.kind, (x,), dims, name, **attrs)
+        output = graph._op(Reshape.kind, (x,), dims, name, **attrs)
+        if x.placement is not None and "order" in attrs and len(attrs["order"]) == len(x.placement):
+            output.placement = tuple(x.placement[k] for k in attrs["order"])
+        return output
 
     @staticmethod
     def slice(graph: Graph, x: Tensor, dims: tuple[Dim, ...], name: str, select: dict | None = None,

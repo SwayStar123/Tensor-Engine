@@ -565,3 +565,77 @@ def test_feature_axes_permuted_in_a_physical_layout_derive_the_unpermuted_rules(
         _rules(lambda w: FeaturePermute(w, mode, "plain"), IMAGES, {"x": "BCHW"})
     for size in (10, 12):
         _check_at(FeaturePermute(8, mode, spelling), (torch.randn(2, 3, size, size),), traced)
+
+
+class Pairwise(nn.Module):
+    def __init__(self, width):
+        super().__init__()
+        self.query = nn.Conv1d(6, 3, 2, padding=1, bias=False)
+        self.key = nn.Linear(6, 3, bias=False)
+        self.left = nn.Linear(6, width, bias=False)
+        self.right = nn.Linear(6, width, bias=False)
+        self.values = nn.Linear(6, 2 * width, bias=False)
+        self.readout = nn.Linear(2 * width, 3, bias=False)
+
+    def forward(self, x):
+        grid = self.left(x)[:, :, None, :] - self.right(x)[:, None, :, :]
+        query = self.query(x.transpose(1, 2))[..., :x.shape[1]].transpose(1, 2)
+        weights = grid * (query @ self.key(x).transpose(1, 2))[..., None]
+        values = self.values(x).reshape(x.shape[0], x.shape[1], -1, 2)
+        return self.readout(torch.einsum("bijc,bjcd->bicd", weights, values).flatten(2))
+
+
+def test_pairwise_permutations_link_the_copied_feature_without_recording_lengths():
+    from tensor_engine.assumptions import Assumptions, GradientScale
+    from tensor_engine.primitives import of
+    from tensor_engine.provenance import copy_sums
+
+    graph = trace(Pairwise, lambda m: (torch.randn(2, 5, 6),), (8, 16), {"x": "BTF"}).graph
+    attend, = (op for op in graph.ops if op.kind == "attend")
+    restore = attend.inputs[0].producer
+    move = restore.inputs[0].producer
+    weights = move.inputs[0]
+    for op in (move, restore):
+        assert op.inputs[0].physical_layout is op.output.physical_layout is None
+        assert of(op).axis_links(op) == [[("out", 0), ("in", 0, 0)]]
+    batch, query, key, feature = weights.placement
+    assert batch == "batch" and query != key and (feature,) == weights.dims
+    assert move.output.placement == (batch, feature, query, key)
+    assert restore.output.placement == weights.placement
+    copies, = copy_sums(graph)
+    assert copies.over == weights.dims and not copies.identical and copies.bound is None
+    expanded = graph.tensors[copies.site]
+    source, = expanded.producer.inputs
+    init = derive_for(graph, ADAM, Assumptions(gradient_scale=GradientScale.INIT))
+    assert init.grad[source.name] == init.grad[expanded.name] + copies.count * Fraction(1, 2)
+
+
+def test_permutation_links_occurrences_of_a_repeated_feature_by_placement():
+    from tensor_engine import Graph
+    from tensor_engine.primitives import of
+
+    graph = Graph()
+    feature = graph.dim("feature", width=1)
+    source = graph.input("source", (feature, feature))
+    source.layout = None
+    source.placement = ("batch", feature, object(), feature)
+    move = graph.reshape(source, source.dims, "move", order=iter((0, 3, 1, 2))).producer
+    assert move.output.placement == ("batch", feature, feature, source.placement[2])
+    assert of(move).axis_links(move) == [[("out", 0), ("in", 0, 1)], [("out", 1), ("in", 0, 0)]]
+
+
+def test_permutation_refuses_a_placement_of_the_wrong_rank():
+    from tensor_engine import Graph
+    from tensor_engine.errors import UnlinkedAxes
+    from tensor_engine.primitives import of
+
+    graph = Graph()
+    feature = graph.dim("feature", width=1)
+    source = graph.input("source", feature)
+    source.layout = None
+    source.placement = ("batch", object(), object(), feature)
+    # This order would fit the canonical fallback, but contradicts the recorded placement.
+    move = graph.reshape(source, (feature,), "move", order=(0, 2, 1)).producer
+    assert move.output.placement is None
+    with pytest.raises(UnlinkedAxes, match="does not permute"):
+        of(move).axis_links(move)
