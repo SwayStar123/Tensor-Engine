@@ -3287,12 +3287,6 @@ def attr_axes(prim: "Primitive", op: Op, i: int | None, key: str) -> tuple[int, 
     return tuple(a[0] for a in axes)
 
 
-def grown_attr_axes(prim: "Primitive", op: Op, i: int, key: str) -> tuple[int, ...]:
-    """`attr_axes` of input ``i`` whose dims grow."""
-    t = op.inputs[i]
-    return tuple(k for k in attr_axes(prim, op, i, key) if provenance.grows((t.dims[k],)))
-
-
 def same_axes(op: Op, inputs) -> list[list]:
     """Output axis k with axis k of each of ``inputs``."""
     return [[("out", k), *(("in", i, k) for i in inputs)] for k in range(len(op.output.dims))]

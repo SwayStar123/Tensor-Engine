@@ -74,7 +74,7 @@ def _counts(op, labels):
     for lab in labels:
         law = lab.terms if lab.dim is not None or lab.count is not None else None
         fields.extend((intern(law), _seq(core._fraction(x) for _, x in law.powers) if law is not None else "0"))
-    pairs = getattr(op, "own_pairs", None)
+    pairs = op.own_pairs
     fields.extend((intern(pairs.queries if pairs else None), intern(pairs.keys if pairs else None),
                    int("position_count" in op.attrs)))
     return " ".join(map(str, fields))
