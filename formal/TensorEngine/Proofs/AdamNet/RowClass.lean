@@ -54,6 +54,15 @@ lemma Sites.mono_reads {P : Tag → Prop} (h : ∀ p e, e.Reads P → S p e → 
       ⟨h p e hr.1 hs.1, Sites.mono_reads h e hr.1 hs.2.1, Sites.mono_reads h e' hr.2 hs.2.2⟩
   | vmul _ e, hr, hs => Sites.mono_reads h e hr hs
 
+lemma Reads.mono {P P' : Tag → Prop} (h : ∀ b, P b → P' b) : ∀ e : RE Tag Vec, e.Reads P → e.Reads P'
+  | row _, hr => h _ hr
+  | vpar _, _ | cst _, _ => trivial
+  | sum es, hr => fun i => Reads.mono h (es i) (hr i)
+  | scl _ _ e, hr => ⟨fun j => h _ (hr.1 j), Reads.mono h e hr.2⟩
+  | lip _ e, hr => Reads.mono h e hr
+  | bmul _ e e', hr => ⟨Reads.mono h e hr.1, Reads.mono h e' hr.2⟩
+  | vmul _ e, hr => Reads.mono h e hr
+
 lemma sites_of_all (h : ∀ p e, S p e) : ∀ e : RE Tag Vec, e.Sites S
   | row _ | vpar _ | cst _ => trivial
   | sum es => fun i => sites_of_all h (es i)
@@ -62,22 +71,33 @@ lemma sites_of_all (h : ∀ p e, S p e) : ∀ e : RE Tag Vec, e.Sites S
   | bmul p e e' => ⟨h p e, sites_of_all h e, sites_of_all h e'⟩
   | vmul _ e => sites_of_all h e
 
-/-- The kernel sites of a regular expression (kernels without steps) satisfy any `S` holding for Lipschitz
-    kernels. -/
-lemma Reg.sites {bdd : Vec → Prop} (hS : ∀ p e, (Lip fun x => p.eval ![x]) → S p e) :
+/-- The kernel sites of a regular expression (kernels without steps) satisfy any `S` holding for step-free
+    Lipschitz-well-formed kernels. -/
+lemma Reg.sites {bdd : Vec → Prop} (hS : ∀ p e, p.LipWF → p.StepFree → S p e) :
     ∀ e : RE Tag Vec, e.Reg bdd → e.Sites S
   | row _, _ | vpar _, _ | cst _, _ => trivial
   | sum es, h => fun i => Reg.sites hS (es i) (h i)
   | scl _ _ e, h => Reg.sites hS e h.2
   | lip _ e, h => Reg.sites hS e h.2
-  | bmul p e e', h => ⟨hS p e (ker_lip h.2.1 h.2.2.1), Reg.sites hS e h.2.2.2.1, Reg.sites hS e' h.2.2.2.2⟩
+  | bmul p e e', h => ⟨hS p e h.2.1 h.2.2.1, Reg.sites hS e h.2.2.2.1, Reg.sites hS e' h.2.2.2.2⟩
   | vmul _ e, h => Reg.sites hS e h.2
 
 end RE
 
+/-- The kernel sites of the expressions of an instruction. -/
+def Ins.Sites (S : PExpr 1 → RE Tag Vec → Prop) : Ins Tag Mat Vec → Prop
+  | fwd _ e => e.Sites S
+  | bwd _ e => e.Sites S
+  | row e => e.Sites S
+  | mom e e' => e.Sites S ∧ e'.Sites S
+
 /-- The kernel sites of the factors of a gradient. -/
 def Outer.Sites (S : PExpr 1 → RE Tag Vec → Prop) (g : Outer Tag Vec) : Prop :=
   ∀ p, (g.l p).Sites S ∧ (g.r p).Sites S
+
+/-- Every kernel site of the instructions and gradients of the net satisfies `S`. -/
+def Net.Sites [Fintype Tag] (net : Net Tag Mat Vec) (S : PExpr 1 → RE Tag Vec → Prop) : Prop :=
+  (∀ a, (net.ins a).Sites S) ∧ (∀ k, (net.mgrad k).Sites S) ∧ ∀ v, (net.vgrad v).Sites S
 
 /-! ### The row class -/
 

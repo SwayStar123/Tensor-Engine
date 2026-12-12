@@ -381,23 +381,23 @@ lemma genPL_eval {bdd : Vec → Prop} {ρ : (ℕ → ℝ) → (ℕ → ℝ) → 
     (hω : ∀ v, GenPL fun u z => ω u z v) (e : RE Tag Vec) (he : e.Reg bdd) :
     GenPL fun u z => e.eval (ρ u z) (μ z) (ω u z) :=
   genPLClass.eval (P := fun _ => True) (fun b _ => hρ b) hμ hω e he.pw (RE.reads_true e)
-    (RE.Reg.sites (fun _ _ h => h) e he)
+    (RE.Reg.sites (fun _ _ h h' => RE.ker_lip h h') e he)
 
 variable [Fintype Tag] [Fintype Vec] {net : Net Tag Mat Vec}
 
 lemma Net.Reg.pl_rowSites (hreg : net.Reg) (lr : (ℕ → ℝ) → ℝ) (t : ℕ) (P : Tag → Prop) :
     net.RowSites (fun p _ => Lip fun x => p.eval ![x]) lr t P := fun a e _ hI =>
-  RE.Reg.sites (fun _ _ h => h) e (by
+  RE.Reg.sites (fun _ _ h h' => RE.ker_lip h h') e (by
     have h := hreg.ins a
     rw [hI] at h
     exact h)
 
 lemma Net.Reg.pl_sites (hreg : net.Reg) (lr : (ℕ → ℝ) → ℝ) (t : ℕ) :
     net.PrevSites (fun p _ => Lip fun x => p.eval ![x]) lr t := fun r _ =>
-  ⟨hreg.pl_rowSites lr r _, fun k p => ⟨RE.Reg.sites (fun _ _ h => h) _ (hreg.mgrad k p).1,
-      RE.Reg.sites (fun _ _ h => h) _ (hreg.mgrad k p).2⟩,
-    fun v p => ⟨RE.Reg.sites (fun _ _ h => h) _ (hreg.vgrad v p).1,
-      RE.Reg.sites (fun _ _ h => h) _ (hreg.vgrad v p).2⟩⟩
+  ⟨hreg.pl_rowSites lr r _, fun k p => ⟨RE.Reg.sites (fun _ _ h h' => RE.ker_lip h h') _ (hreg.mgrad k p).1,
+      RE.Reg.sites (fun _ _ h h' => RE.ker_lip h h') _ (hreg.mgrad k p).2⟩,
+    fun v p => ⟨RE.Reg.sites (fun _ _ h h' => RE.ker_lip h h') _ (hreg.vgrad v p).1,
+      RE.Reg.sites (fun _ _ h h' => RE.ker_lip h h') _ (hreg.vgrad v p).2⟩⟩
 
 lemma Net.genPL_momR (t : ℕ) (b : Tag) : GenPL fun _ z => net.momR z t b := Net.mom_c genPLClass genPL_ev t b
 
@@ -406,7 +406,7 @@ lemma Net.genPL_rowVal (hreg : net.Reg) (t : ℕ) {fb : (ℕ → ℝ) → (ℕ �
     {w : (ℕ → ℝ) → (ℕ → ℝ) → Vec → ℝ} (hfb : ∀ b, GenPL fun u z => fb u z b) (hw : ∀ v, GenPL fun u z => w u z v) :
     ∀ a, GenPL fun u z => net.rowVal (fb u z) (net.momR z t) (w u z) a := fun a =>
   Net.rowVal_c genPLClass hreg.pw (P := fun _ => True) (fun _ _ _ _ => trivial) hfb (Net.genPL_momR t) hw
-    (fun a e _ hI => RE.Reg.sites (fun _ _ h => h) e (by
+    (fun a e _ hI => RE.Reg.sites (fun _ _ h h' => RE.ker_lip h h') e (by
       have h := hreg.ins a
       rw [hI] at h
       exact h)) a trivial
@@ -422,7 +422,7 @@ theorem Net.genPL_svparR (hreg : net.Reg) {lr : (ℕ → ℝ) → ℝ} (hlr : Ge
 theorem Net.genPL_sreR (hreg : net.Reg) {lr : (ℕ → ℝ) → ℝ} (hlr : GenPL fun _ z => lr z) (t : ℕ) {e : RE Tag Vec}
     (he : e.Reg net.Bdd) : GenPL fun u z => (net.scaleLr (lr z)).reR u z t e :=
   Net.reR_c genPLClass genPL_ev hlr hreg.pw t (P := fun _ => True) (fun _ _ _ _ => trivial)
-    (Net.genPL_svparR hreg hlr · t) (hreg.pl_rowSites lr t _) he.pw (RE.reads_true e) (RE.Reg.sites (fun _ _ h => h) e he)
+    (Net.genPL_svparR hreg hlr · t) (hreg.pl_rowSites lr t _) he.pw (RE.reads_true e) (RE.Reg.sites (fun _ _ h h' => RE.ker_lip h h') e he)
 
 theorem Net.genPL_soRow (hreg : net.Reg) {lr : (ℕ → ℝ) → ℝ} (hlr : GenPL fun _ z => lr z) (k : Mat) (tr : Bool)
     {e : RE Tag Vec} (he : e.Reg net.Bdd) (t : ℕ) (c : Fin (t * net.oP k + t * net.oP k + 1)) :

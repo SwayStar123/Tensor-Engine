@@ -25,6 +25,13 @@ def StepFree {d : ℕ} : PExpr d → Prop
   | comp _ args => ∀ i, StepFree (args i)
   | step _ => False
 
+/-- A step-free expression has no kink atom, whatever the measure. -/
+lemma noKinkAtom_of_stepFree {d : ℕ} {Ω : Type*} [MeasurableSpace Ω] (μ : MeasureTheory.Measure Ω) (u : Ω → Fin d → ℝ) :
+    ∀ e : PExpr d, e.StepFree → e.NoKinkAtom μ u
+  | var _, _ => trivial
+  | comp _ args, h => fun i => noKinkAtom_of_stepFree μ u (args i) (h i)
+  | step _, h => h.elim
+
 /-- A well-formed step-free Lipschitz expression is Lipschitz. -/
 lemma lip_of_stepFree {d : ℕ} : ∀ {e : PExpr d}, e.LipWF → e.StepFree → ∃ L, 0 ≤ L ∧ ∀ x y : Fin d → ℝ,
     |e.eval x - e.eval y| ≤ L * ‖x - y‖

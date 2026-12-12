@@ -6,7 +6,7 @@
    consistent Lipschitz family `Ostar`. `CQ q`: the row functional q is close on the executed and the ideal rows.
    An executed moment event is the average of its summand (`mE`, `aZ_mom`), the ideal one the limit moment m*
    (`idealZ_mom`); the limit moment is the summand's expectation over the limit rows (`mStar_int`). -/
-import TensorEngine.Proofs.AdamNet.Consistent
+import TensorEngine.Proofs.AdamNet.IdealProg
 
 open MeasureTheory Finset
 
@@ -152,6 +152,13 @@ lemma rowsLLN (hreg : net.Reg) (hO : net.OuterPL Of) :
     RowsLLN GenPL (fun _ Ws => net.idA T Of Ws) (fun _ Ws => net.idZ T Of Ws) (net.uStar T Of) (net.zStar T Of) :=
   ⟨fun q hq _ _ _ hf => net.ideal_rows_lln hreg T hO q (fun x => hq x) _ hf,
     genPL_pb (plx_uStar hreg T hO) (plx_zStar hreg T hO)⟩
+
+/-- **The ideal rows obey the LLN for the row functionals piecewise at the top-stage limit point**, no kink atom
+    along the limit rows (`Net.NoAtom`), no pivot hypothesis. -/
+lemma rowsLLN_pw (hwf : net.WF) (hreg : net.RegPW) (hO : net.OuterPL Of) (hno : net.NoAtom T Of) :
+    RowsLLN (NonSmooth.GenPWAt (net.pMat T) net.pTr (fun _ => 1) (net.idealPhi Of) (net.idealPsi Of) (net.K T) (net.idealZ Of))
+      (fun _ Ws => net.idA T Of Ws) (fun _ Ws => net.idZ T Of Ws) (net.uStar T Of) (net.zStar T Of) :=
+  NonSmooth.frozen_rows_lln_pw (progPW hwf hreg hO hno) (net.idealZ Of)
 
 /-- The average of a moment's summand over the ideal rows converges to the limit moment. -/
 lemma toConst_avgI (hreg : net.Reg) (hwf : net.WF) (hO : net.OuterPL Of) {j : ℕ} (hj : j < net.K T) :
