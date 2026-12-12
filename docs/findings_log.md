@@ -39,6 +39,18 @@ Residual variance of order 1/L on top of the initial stream makes inverse RMS ga
 Scaling residual outputs by 0.1 flattened that RMS (2.01 → 2.00) and brought all five intervals over the
 predictions. This supports a finite-depth effect, not a change of power. The readings assume negligible
 norm floors.
+## 2026-12-12 — In the staircase class the box's peak is read by the run's upper readers, not by its coefficients
+
+Break-it of time-calculus stage 1b (drop #670's box inside `core.time_class`). Model C (u -> M -> RMSNorm -> V ->
+frozen w, hand scales) under Adam is in the class; the box-free aligned run reads M's step-2 gradient 1, the boxed one
+n^1/2, measured n^0.417 ± 0.049 (8 seeds, widths 2^6..2^11, shipped `EngineOptimizer`). Dropping the box removes the
+range rows' PEAK gradient and second moment and changes `gradient_rests` and `Orders.first`; mu and eps are
+unchanged. So the box stays and only `BOX_CORNER_PEAK` leaves the coefficients (`onset.interval_params`). Its
+lower edge's premises do not: on `h - h + n^-1/2 Z u` into a norm under Adam (in the class) Z's eps is sized at the
+read n^-1 that `NORMALISER_INIT_ROWS`' failing row premise puts at n^-1/2 (review).
+`INIT_KINK_DENSITY` (an under-read change, either direction) and `EPS_DAMPED_ONSET`'s attainment sources (earliest
+layer, placed reads, seeds, structure) are not transient and stay; its upper-mark source is already empty in the class.
+The collapse is about the engine's arithmetic: B1 C4's Adam beta2 < beta1^2 over-step is accepted and unstated (todo).
 ## 2026-12-12 — Blind wave P470's losses: one double count, one unlinked permute, and false gradient certificates
 
 Routed ε: the static gradient's sqrt(k/E) was cancelled by reading the schedule's noise at the member's own batch

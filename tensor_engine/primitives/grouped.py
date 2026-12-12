@@ -26,11 +26,12 @@ from .. import rulelang
 from ..assumptions import UNCORRELATED_COPY_GRADIENTS
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
+from ..index_maps import IndexMap, Map, position_wise
 from ..objectives import CROSS_ENTROPY
 from ..rulelang import NOTHING, G, K, Absent, Cat, Do, Flag, If, Need, Sum, Term, Under, Var, claim
 from . import linear
-from .base import first_order, declared_positions
-from .linear import MatrixUse, spatial
+from .base import ForwardSum, first_order, declared_positions, param_axes
+from .linear import MatrixUse, _selects, covers, read_fans, spatial, summed_side
 
 MEMBERS = Need(Var("group"), "the parameter's group")
 ACTIVE = Need(Var("active_members"), "the members a routed group's gradient reaches")
@@ -57,6 +58,23 @@ class Grouped(MatrixUse):
     unit_constant = False
     gradient_order = first_order
     first_step_excluded = "a stack of member matrices: its first-step law is not derived"
+
+    def index_map(self, op):
+        # a convolution reads windows (covering its input at stride 1), some of an image's further position axes;
+        # contracted dims are features (positions are not in `Tensor.dims`)
+        if "kernel" in op.attrs:
+            return IndexMap((Map(("window", covers(op)), "top"),), None)
+        return position_wise(op, origins=() if op.param.zero_init else (0,))
+
+    def local_along(self, op, dim, index):
+        return dim not in summed_side(op)
+
+    def forward_sums(self, op):
+        # W x over the fan-in a use reads (a grouped use's per member); a one-hot input selects a column: none
+        if _selects(op):
+            return ()
+        side = "out_dims" if self.param_transposed(op) else "in_dims"
+        return (ForwardSum("forward", read_fans(op)[0], False, tuple(param_axes(op, side))),)
 
     builders = ("grouped", "grouped_conv")
 

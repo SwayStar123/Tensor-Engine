@@ -515,7 +515,7 @@ class _Decoder:
 
 
 @functools.lru_cache(maxsize=1 << 16)
-def _ask(text: str) -> str:
+def ask(text: str) -> str:
     """The core's answer to a read request; a refusal raises and is not cached."""
     return core.ask(text)
 
@@ -542,7 +542,7 @@ def transfer(inputs: list[Input], out_span, out_dims: tuple, out: Reads, at) -> 
                          str(len(x.dims)), *map(e.id, x.dims)]) for x in inputs]
     rest = " ".join([str(len(encoded)), *encoded, e.span(out_span), str(len(out_dims)), *map(e.id, out_dims),
                      e.reads(out)])
-    d = _Decoder(_ask(f"reads.pullev {rest}" if at is EVENTUALLY else f"reads.pull 0 {at} {rest}"), e.named)
+    d = _Decoder(ask(f"reads.pullev {rest}" if at is EVENTUALLY else f"reads.pull 0 {at} {rest}"), e.named)
     found = [d.reads() for _ in range(d.int())]
     return found, d.thresholds() if at is EVENTUALLY else ()
 
@@ -561,7 +561,7 @@ def _union_unproven(a: Reads, b: Reads) -> Reads:
 def join(a: Reads, b: Reads) -> Reads:
     """Two readers' reads of one tensor: the union of their product blocks (`Core.Reads.join`, `join_sound`)."""
     e = _Encoder()
-    text = _ask(f"reads.join {e.reads(a)} {e.reads(b)}")
+    text = ask(f"reads.join {e.reads(a)} {e.reads(b)}")
     return _Decoder(text, e.named).reads()
 
 
@@ -574,7 +574,7 @@ def _seed(least, at) -> tuple[Reads, tuple]:
     """A loss input's read, some position claimed only where proven (`seedAt_sound`), and the thresholds recorded."""
     e = _Encoder()
     floor = "_" if least is None else e.expr(least)
-    d = _Decoder(_ask(f"reads.seedev {floor}" if at is EVENTUALLY else f"reads.seed {at} {floor}"), e.named)
+    d = _Decoder(ask(f"reads.seedev {floor}" if at is EVENTUALLY else f"reads.seed {at} {floor}"), e.named)
     return d.flat(), d.thresholds() if at is EVENTUALLY else ()
 
 
@@ -585,7 +585,7 @@ def _never(extent, c: int) -> bool:
 @core.verified(_never)
 def at_least(extent, c: int) -> bool:
     """Whether ``extent`` is at least ``c`` at every shape (`atLeastAt_sound`)."""
-    return _ask(f"reads.atleast 1 {_Encoder().expr(extent)} {c}") == "true"
+    return ask(f"reads.atleast 1 {_Encoder().expr(extent)} {c}") == "true"
 
 
 @core.verified(lambda queries, keys, count, width, ratio, group, need: (None, False))
@@ -593,7 +593,7 @@ def mask_lag(queries, keys, count, width, ratio, group, need) -> tuple[int | Non
     """First row with `need` visible members, and whether no row can have that many (`maskLag_sound`)."""
     e = _Encoder()
     axes = f"{e.span(queries)} {e.expr(keys)} {e.expr(count)} {e.expr(width)}"
-    lag, short = _ask(f"reads.mask {axes} {_token(ratio)} {group} {need}").split()
+    lag, short = ask(f"reads.mask {axes} {_token(ratio)} {group} {need}").split()
     return (None if lag == "_" else int(lag)), short == "1"
 
 
@@ -670,7 +670,7 @@ def _flows(graph, declarations, spans, varied):
         if decl.centres is not None and decl.centres <= copies.get(op.inputs[0].name, frozenset()):
             origins = []       # centring exact copies gives zero
         limits = _Rows(one=_token(caps.one), two=_token(caps.two), short=str(int(caps.singleton)))
-        result = _ask(f"reads.flow {form} {_list(inputs)} {_list(origins)} {limits.text()}")
+        result = ask(f"reads.flow {form} {_list(inputs)} {_list(origins)} {limits.text()}")
         rows[op.output] = _Rows(*result.split())
         uses[op] = "pass" if form.startswith("entry") else "mask" if decl.mask is not None else "stop"
     return rows, uses
@@ -723,7 +723,7 @@ def _siblings(op, i, declarations, rows):
 def _demand(m, use, x, y, needs, others=(), inherited=False, full=False, uniform=True):
     flags = " ".join(str(int(b)) for b in (m.unlocated, inherited, full, uniform))
     req = f"{use} {x.text()} {y.text()} {_list(needs)} {_list(others)} {flags}"
-    need, key, lag = _ask(f"reads.demand {req}").split()
+    need, key, lag = ask(f"reads.demand {req}").split()
     if lag == "_":
         m = replace(m, unsure=True)
     elif use == "mask" or lag != "0":
@@ -816,7 +816,7 @@ def _possible(p: Reads, c: Reads) -> Reads:
 def _combined(p: Reads, c: Reads) -> Reads:
     """``p``'s possible reads with ``c``'s certain ones where ``c``'s parts hold ``p``'s (`Core.Reads.combine`)."""
     e = _Encoder()
-    return _Decoder(_ask(f"reads.combine {e.reads(p)} {e.reads(c)}"), e.named).reads()
+    return _Decoder(ask(f"reads.combine {e.reads(p)} {e.reads(c)}"), e.named).reads()
 
 
 def certified_from(graph: Graph, cut=frozenset()) -> int:
