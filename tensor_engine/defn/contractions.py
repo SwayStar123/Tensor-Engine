@@ -9,47 +9,6 @@ def contracts(t: term.Term) -> bool:
     return isinstance(t, (term.Red, term.Rec)) or isinstance(t, term.Ein) and bool(summed(t))
 
 
-def output_layout(op, defn: term.Defn):
-    """Carry one input's physical axes through a contraction, replacing features by their output dims."""
-    x, = op.inputs
-    layout = x.physical_layout
-    if layout is None:
-        return None
-    nodes = term.walk(defn.out)
-    if not any(map(contracts, nodes)) or any(isinstance(t, term.Move) and not isinstance(t.ix, term.Bc)
-                                             for t in nodes):
-        return None
-    inputs = [t for t in nodes if isinstance(t, term.Input)]
-    if len(inputs) != 1:
-        return None
-    source, result = inputs[0].labels, defn.out.labels
-    if source == result and x.dims == op.output.dims:
-        return layout
-    # Trailing features may follow a whole run of positions under one label.
-    start = len(layout) - len(x.dims)
-    leading = source[:len(source) - len(x.dims)]
-    if (start >= 0 and layout[start:] == x.dims and all(l.sort != term.FEATURE for l in leading)
-            and result[:len(leading)] == leading and tuple(l.dim for l in result[len(leading):]) == op.output.dims):
-        return (*layout[:start], *op.output.dims)
-    if len(source) != len(layout) or any(l.dim != d for l, d in zip(source, layout) if l.sort == term.FEATURE):
-        return None
-    axes = dict(zip(source, layout))
-    axes.update((t.ix.axis, t.ix.extent) for t in nodes if isinstance(t, term.Move))
-    out = []
-    for lab in result:
-        if lab.sort == term.FEATURE:
-            out.append(lab.dim)
-        elif lab in axes:
-            out.append(axes[lab])
-        elif isinstance(lab.extent, term.Label) and lab.extent in axes:
-            out.append(axes[lab.extent])
-        elif isinstance(lab.extent, int):
-            out.append(lab.extent)
-        else:
-            return None
-    return tuple(out)
-
-
 def tap_counts(defn: term.Defn):
     """A window contracted with a tap parameter supplies the taps claim's count."""
     from ..crossover import BaseCount
@@ -70,3 +29,22 @@ def summed(t):
     if isinstance(t, term.Red):
         return t.over
     return tuple(dict.fromkeys(lab for a in t.args for lab in a.labels if lab not in t.labels))
+
+
+def mixture_axis(out):
+    """An axis contracted against weights normalised over it."""
+    if isinstance(out, term.Red) and out.how in ("mean", "sum"):
+        args = out.arg.args if isinstance(out.arg, term.Co) and out.arg.fn == "mul" else (out.arg,)
+    elif isinstance(out, term.Ein):
+        args = out.args
+    else:
+        return None
+    over = summed(out)
+    if len(over) == 1 and over[0].sort == term.ENTRIES:
+        for a in args:
+            if isinstance(a, term.Co) and a.fn == "div":
+                numerator, total = a.args
+                if (isinstance(total, term.Red) and total.how == "sum" and total.arg is numerator
+                        and total.over == over):
+                    return over[0]
+    return None

@@ -12,7 +12,7 @@ from ..exponents import ONE, is_mono
 from ..graph import count_value
 from ..lipschitz import OpBound, const, no_rule
 from ..defn import term
-from ..defn.layout import physical_labels
+from ..defn.movement import physical_labels
 from .base import first_order, POSITION, RELEASED, ZERO, Dependence, Primitive, own_first, passes, rescaled
 from ..rulelang import Attr, Need, linear_reduction
 from .feature_reduce import per_count, reduction_sum

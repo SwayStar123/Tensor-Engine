@@ -76,9 +76,9 @@ from ..exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
 from ..netsor import Outside
 from ..overlap import Carry
 from ..graph import AVERAGED, DENSE, SUMMED, Dim
-from ..defn import contractions, movement, pointwise, term
+from ..defn import contractions, pointwise, term
 from ..index_maps import POSITION_WISE, IndexMap, position_map, unknown
-from ..defn.keys import keys as derived_keys, propagate as propagate_keys
+from ..defn.keys import keys as derived_keys, propagate as propagate_keys, retained_keys
 from ..defn.scalar import divisor, jet, scalar, uniform
 from ..defn.reads import axis_links as derived_axis_links, reads as derived_reads
 from ..uniform_value import ZERO_VALUE
@@ -528,7 +528,6 @@ class Primitive:
     builders: tuple[str, ...]               # its static methods installed as `Graph` methods (`install`)
     rule_set: Any                           # its theory rules written in the rule language (`rulelang.RuleSet`), if any
     # output has exactly the physical axes shared by every activation input
-    layout_preserving: bool = False     # Top: `output_layout` establishes none
     # TP rule validates and converts a physical layout to its tape layout
     tp_layout_transform: bool = False   # Top: `tp.program` refuses a noncanonical layout the op does not convert
     # a normalisation of exp-logits: (its count's expression, the inputs its logits read; None: every input)
@@ -540,7 +539,9 @@ class Primitive:
     def sums(self) -> Sums | str | None:
         """A sum rule declares its accumulations. Undeclared sums or their absence must be explicit.
         Top: missing declarations raise at accumulation."""
-        return Sums.DECLARED if self.defines("sum_rule") or self.defines("defn") else None
+        if type(self).sum_rule is not Primitive.sum_rule or type(self).defn is not Primitive.defn:
+            return Sums.DECLARED
+        return None
 
     def gradient_order(self, op: Op, i: int | None) -> int | None:
         """The order of the output's dependence on a change of input ``i`` (None: the op's own parameter) at the generic
@@ -558,19 +559,8 @@ class Primitive:
 
     def output_layout(self, op):
         """Verified physical output axes, or None when this primitive has not established them."""
-        defn = self.defn(op)
-        if defn is not None and (layout := movement.output_layout(op, defn)) is not None:
-            return layout
-        layouts = [tensor.physical_layout for tensor in op.inputs]
-        if not layouts or layouts[0] is None:
-            return None
-        if all(layout == layouts[0] for layout in layouts[1:]) and (
-                self.layout_preserving or defn is not None and pointwise.same_coordinates(defn.out, layout=True)):
-            return layouts[0]
-        if defn is not None:
-            from ..defn.layout import block_layout
-            return contractions.output_layout(op, defn) if len(op.inputs) == 1 else block_layout(op, defn.out)
-        return None
+        from ..defn.layout import output_layout
+        return output_layout(op, _definition(self, op))
 
     def layout_map(self, op: Op, layout: tuple) -> tuple | None:
         """The output's physical layout from its first input's, ``layout`` (the default: the same where every input
@@ -1242,8 +1232,7 @@ class Primitive:
             if fold.name and fold.step is not fold.stream and fold.stream in term.walk(fold.step):
                 return (Dim(SUMMED, fold.count),)
         if defn is not None:
-            from ..defn.layout import mixture_axis
-            if (axis := mixture_axis(defn.out)) is not None:
+            if (axis := contractions.mixture_axis(defn.out)) is not None:
                 return (Dim(AVERAGED, axis.terms),)
         if defn is not None and isinstance(defn.out, term.Rec):
             span = next(l.terms for l in defn.out.labels if l.sort == term.POSITION)
@@ -1328,7 +1317,7 @@ class Primitive:
         those passing pairs (`pair_inputs`) and those read at their own position and key (`index_map`)."""
         defn = _definition(self, op)
         if defn is not None:
-            keys = movement.retained_keys(defn.out)
+            keys = retained_keys(defn.out)
             if keys:
                 return tuple(sorted(t.index for t in term.walk(defn.out) if isinstance(t, term.Input)
                                     and any(lab.sort == term.POSITION for lab in t.labels)

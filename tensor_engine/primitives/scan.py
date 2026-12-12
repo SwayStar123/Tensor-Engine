@@ -8,7 +8,7 @@ from ..exponents import ONE, is_mono
 from ..graph import Dim
 from ..rulelang import BOUNDED_CHANGE, DX, NOTHING, G, If, Do, Regime, Require, Str, StrIn, X
 from ..defn import term
-from ..defn.layout import physical_labels
+from ..defn.movement import physical_labels
 from .base import (first_order, NORMALISED, Dependence, Primitive, Sums, bounded, coupled_examples,
                    feature_axis, own_first, passes, rescaled, restricted)
 from ..errors import DerivationError, FirstStepRefused

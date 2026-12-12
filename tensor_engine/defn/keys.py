@@ -107,3 +107,18 @@ def propagate(op, held):
         return KeyRestriction(None, r.hidden, f"{op.kind} {op.output.name} does not keep {HELD[r.hidden]}")
     return KeyRestriction(None, r.hidden, f"{op.kind} {op.output.name} combines {args[1]} key restrictions: "
                                           "the keys it leaves visible are not derived")
+
+
+def retained_keys(out):
+    """Trace a surviving key axis back through joins and selections that keep a key per column."""
+    keys = {lab for lab in out.labels if lab.sort == term.KEY}
+    if keys:
+        for t in reversed(term.walk(out)):
+            if not isinstance(t, term.Move):
+                continue
+            ix = t.ix
+            if isinstance(ix, term.Cat) and ix.out in keys:
+                keys.update(l for l in ix.axes if l.sort == term.KEY)
+            if isinstance(ix, (term.Gat, term.Mod)) and ix.out in keys and ix.axis.sort == term.KEY:
+                keys.add(ix.axis)
+    return keys
