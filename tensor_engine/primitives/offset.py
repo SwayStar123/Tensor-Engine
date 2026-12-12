@@ -34,7 +34,12 @@ class Offset(ConditionalMean, Primitive):
 
     def defn(self, op):
         x, = pointwise.inputs(op)
-        c = term.Const((), float(op.attrs["value"])) if "value" in op.attrs else fixed_table(op, x)
+        if "value" in op.attrs:
+            c = term.Const((), float(op.attrs["value"]))
+        elif {"table", "table_value", "buffer"} & op.attrs.keys():
+            c = fixed_table(op, x)
+        else:
+            c = term.Const((), lambda ctx: _constant(op, ctx=ctx))    # one scalar, still required to execute
         out = _expression(x, c)
         return term.Defn(out, lambda xs, w, ctx: xs[0] + _constant(op, xs[0], ctx))
 
