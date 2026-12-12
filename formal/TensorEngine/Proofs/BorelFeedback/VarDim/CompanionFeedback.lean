@@ -100,7 +100,7 @@ private lemma companion_admission {σ : Fin 1 → ℝ} (hs : σ ∈ sigmaBox rec
       have hh := ((cls_eq_iff Q.mat Q.tr).1 hcls).2
       interval_cases j <;> exact Bool.false_ne_true hh
   have hconst : ConstantHyp Q p 3 := by
-    refine ⟨hc,⟨?_,?_⟩,⟨?_,?_⟩,?_⟩
+    refine ⟨hc.prefix _,⟨?_,?_⟩,⟨?_,?_⟩,?_⟩
     · intro j
       fin_cases j
       · exact Nat.zero_le _

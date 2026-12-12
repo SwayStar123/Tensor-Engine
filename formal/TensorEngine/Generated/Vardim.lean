@@ -1152,7 +1152,7 @@ def vardim_counterexample_6b_identity : Prop :=
       Tendsto (fun j => let n := profile6B j
         matsLaw 2 (Width n) {W | P.average .source n 0 f W = 0}) atTop (𝓝 1)
 
-/-- An input-normalized program with no vector-read refocusing derivation satisfies the exact hypotheses at zero edge weights, with positive pivots and zero population mean for the final coordinate. On a quadratic-versus-linear width schedule, the empirical mean diverges in probability while the empirical average of its hyperbolic tangent converges in probability to one.
+/-- An input-normalized program with no vector-read refocusing derivation satisfies the exact hypotheses at zero edge weights for the last coordinate and its bounded hyperbolic tangent. All pivots are positive and both predicted means are zero. On a quadratic-versus-linear width schedule, the empirical mean diverges in probability while the empirical average of its hyperbolic tangent converges in probability to one.
     Used by: No rule reads it: why vector reads alone do not describe scalar feedback. -/
 def vardim_counterexample_76_identity : Prop :=
   open BorelFeedback.VarDim Programs VardimReal VardimReal.Forward VardimRate in
@@ -1166,6 +1166,9 @@ def vardim_counterexample_76_identity : Prop :=
         ExactHyp P (P.edgeScales 0) 3 1 (fun x => x.1 2) ∧
         (∀ k < 3, 0 < P.pivot (P.edgeScales 0) k) ∧
         P.realLimit (P.edgeScales 0) 1 (fun x : BorelFeedback.Row 3 × BorelFeedback.Row 4 => x.1 2) = 0 ∧
+        ExactHyp P (P.edgeScales 0) 3 1 (fun x => Real.tanh (x.1 2)) ∧
+        (∀ x : BorelFeedback.Row 3 × BorelFeedback.Row 4, |Real.tanh (x.1 2)| ≤ 1) ∧
+        P.realLimit (P.edgeScales 0) 1 (fun x : BorelFeedback.Row 3 × BorelFeedback.Row 4 => Real.tanh (x.1 2)) = 0 ∧
         (∀ B : ℝ, Tendsto (fun j => let n := profile76 j
           matsLaw 2 (Width n) {W | P.average .input n 1 (fun x : BorelFeedback.Row 3 × BorelFeedback.Row 4 => x.1 2) W ≤ B}) atTop (𝓝 0)) ∧
         (∀ ε > (0 : ℝ), Tendsto (fun j => let n := profile76 j

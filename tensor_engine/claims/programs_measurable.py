@@ -942,8 +942,8 @@ VARDIM_FEEDBACK_BOX = Claim(
         "centres are continuous. At actual ratios, deviations have uniform O(m⁻ˢ) tails for every s in minimum width "
         "m and vanish almost surely on schedules with a summable inverse power. Class rows are exchangeable. Bounded "
         "tests, or globally polynomial programs and tests, give all finite Lʳ average modes, row means, conditional "
-        "L¹ and conditional almost-sure tracking on those schedules. The polynomial case also gives envelope "
-        "moments."
+        "L¹ and conditional almost-sure tracking on those schedules. Global program growth alone gives "
+        "envelope moments in every class."
     ),
     terms=(),
     lean_identity="""
@@ -954,9 +954,9 @@ open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
     BoxAS.{u} P .source c f (widthBox R) (fun n => P.balanced (minimumRatios n.1)) (allDraws M) ∧
     ClassExchangeable P .source K ∧
     (TestBounded f → BalancedModes.{u} P .source c f R) ∧
-    (P.globalPoly K → GlobalPoly f →
-      EnvelopeMoments P .source c (K := K) (fun n : widthBox (C := C) R => n.val) ∧
-      BalancedModes.{u} P .source c f R)
+    (P.globalPoly K →
+      (∀ b, EnvelopeMoments P .source b (K := K) (fun n : widthBox (C := C) R => n.val)) ∧
+      (GlobalPoly f → BalancedModes.{u} P .source c f R))
 """,
 )
 
@@ -970,7 +970,7 @@ VARDIM_HYBRID_BOX = Claim(
         "actual ratios with O(m⁻ˢ) tails for every s in minimum width m, almost surely on schedules with a summable "
         "inverse power. Class rows are exchangeable. Bounded tests or globally polynomial programs and tests give "
         "finite Lʳ average modes, row means, conditional L¹ and conditional almost-sure tracking on those schedules; "
-        "the polynomial case gives envelope moments."
+        "global program growth alone gives envelope moments in every class."
     ),
     terms=(),
     lean_identity="""
@@ -981,9 +981,9 @@ open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
     BoxAS.{u} P .source c f (widthBox R) (fun n => P.balanced (minimumRatios n.1)) (allDraws M) ∧
     ClassExchangeable P .source K ∧
     (TestBounded f → BalancedModes.{u} P .source c f R) ∧
-    (P.globalPoly K → GlobalPoly f →
-      EnvelopeMoments P .source c (K := K) (fun n : widthBox (C := C) R => n.val) ∧
-      BalancedModes.{u} P .source c f R)
+    (P.globalPoly K →
+      (∀ b, EnvelopeMoments P .source b (K := K) (fun n : widthBox (C := C) R => n.val)) ∧
+      (GlobalPoly f → BalancedModes.{u} P .source c f R))
 """,
 )
 
@@ -1057,7 +1057,7 @@ VARDIM_DIRECTED_MOMENT_FREE = Claim(
     name="vardim_directed_moment_free",
     used_by="No rule reads it: input-normalized rank stability on directed width boxes",
     statement=(
-        "For moment-free programs with polynomially bounded Borel gates, use input normalization and bound "
+        "For polynomially bounded Borel gates on a moment-free prefix, use input normalization and bound "
         "input/output ratios by R ≥ 1 on an edge set containing all Stein edges. Population null sets and zero-pivot "
         "data are rigid across edge scales. Each prefix avoids class-null sets locally at the reference edge vector. "
         "On the box, null-set avoidance, Borel relations and Gram kernel and rank stability relative to unit edge "
@@ -1068,7 +1068,7 @@ VARDIM_DIRECTED_MOMENT_FREE = Claim(
 open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
 ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} (P : BorelFeedback.VarDim.Program C M 0) (c : C)
     {E : Set (Edge C)} {R : ℝ} (hR : 1 ≤ R) (hE : P.steinEdges K ⊆ E)
-    (h : MomentFreeRegular P),
+    (h : MomentFreeRegular P K),
     Rigid P Set.univ P.edgeScales K ∧
     (∀ g : Edge C → ℝ, ∀ k ≤ K, ZeroStable P .input c k (comap (edgeRatios E) (𝓝 g))
       (P.classLaw (P.edgeScales g) k c)) ∧
@@ -1158,7 +1158,7 @@ VARDIM_FEEDBACK_RATIO_MODES = Claim(
         "scalars to independent class laws and the frozen scalar at ρ. Bounded tests or globally polynomial programs "
         "and tests give finite Lʳ average convergence, active-row mean convergence and conditional L¹ at the "
         "population centre; conditional almost-sure convergence requires a summable inverse power. Program growth "
-        "alone gives envelope moments. ConstantHyp also gives setwise row convergence."
+        "alone gives envelope moments in every class. ConstantHyp also gives setwise row convergence."
     ),
     terms=(),
     lean_identity="""
@@ -1168,7 +1168,7 @@ open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
     (n : ℕ → PosProfile C) (w : ℕ → ℝ) (hn : RatioSchedule n w ρ) (hw : Tendsto w atTop atTop),
     ClassExchangeable P .source K ∧
     (TestBounded f → MarginalModes P .source c f atTop n (fun _ => P.balanced ρ)) ∧
-    (P.globalPoly K → EnvelopeMoments P .source c (K := K) n) ∧
+    (P.globalPoly K → ∀ b, EnvelopeMoments P .source b (K := K) n) ∧
     (P.globalPoly K → GlobalPoly f → MarginalModes P .source c f atTop n (fun _ => P.balanced ρ)) ∧
     ((TestBounded f ∨ (P.globalPoly K ∧ GlobalPoly f)) →
       (∃ s : ℕ, Summable (fun j => (w j)⁻¹ ^ s)) →

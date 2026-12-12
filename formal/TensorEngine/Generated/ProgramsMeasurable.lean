@@ -465,7 +465,7 @@ def vardim_rank_local_identity : Prop :=
       LocalTails P ρ c f (fun n => P.rankEvent (P.balanced ρ) .source n K) ∧
         RatioConclusions.{u} P .source c f ρ (fun n => P.rankEvent (P.balanced ρ) .source n K)
 
-/-- Assume regular scalar maps, exact reconstruction and H1 envelopes after composition for gates, moments and the test throughout the closed ratio box (R ≥ 1). Under source normalization the scalar and class-test centres are continuous. At actual ratios, deviations have uniform O(m⁻ˢ) tails for every s in minimum width m and vanish almost surely on schedules with a summable inverse power. Class rows are exchangeable. Bounded tests, or globally polynomial programs and tests, give all finite Lʳ average modes, row means, conditional L¹ and conditional almost-sure tracking on those schedules. The polynomial case also gives envelope moments.
+/-- Assume regular scalar maps, exact reconstruction and H1 envelopes after composition for gates, moments and the test throughout the closed ratio box (R ≥ 1). Under source normalization the scalar and class-test centres are continuous. At actual ratios, deviations have uniform O(m⁻ˢ) tails for every s in minimum width m and vanish almost surely on schedules with a summable inverse power. Class rows are exchangeable. Bounded tests, or globally polynomial programs and tests, give all finite Lʳ average modes, row means, conditional L¹ and conditional almost-sure tracking on those schedules. Global program growth alone gives envelope moments in every class.
     Used by: No rule reads it: uniform exact feedback on balanced widths. -/
 def vardim_feedback_box_identity : Prop :=
   open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
@@ -475,11 +475,11 @@ def vardim_feedback_box_identity : Prop :=
       BoxAS.{u} P .source c f (widthBox R) (fun n => P.balanced (minimumRatios n.1)) (allDraws M) ∧
       ClassExchangeable P .source K ∧
       (TestBounded f → BalancedModes.{u} P .source c f R) ∧
-      (P.globalPoly K → GlobalPoly f →
-        EnvelopeMoments P .source c (K := K) (fun n : widthBox (C := C) R => n.val) ∧
-        BalancedModes.{u} P .source c f R)
+      (P.globalPoly K →
+        (∀ b, EnvelopeMoments P .source b (K := K) (fun n : widthBox (C := C) R => n.val)) ∧
+        (GlobalPoly f → BalancedModes.{u} P .source c f R))
 
-/-- Throughout the closed ratio box (R ≥ 1) assume regular scalars and polynomial oscillation envelopes for gates, moments and test. The dead set may vary: its matrices are not reused later; other zero pivots require exact reconstruction. Source-normalized scalars and class averages track continuous centres at actual ratios with O(m⁻ˢ) tails for every s in minimum width m, almost surely on schedules with a summable inverse power. Class rows are exchangeable. Bounded tests or globally polynomial programs and tests give finite Lʳ average modes, row means, conditional L¹ and conditional almost-sure tracking on those schedules; the polynomial case gives envelope moments.
+/-- Throughout the closed ratio box (R ≥ 1) assume regular scalars and polynomial oscillation envelopes for gates, moments and test. The dead set may vary: its matrices are not reused later; other zero pivots require exact reconstruction. Source-normalized scalars and class averages track continuous centres at actual ratios with O(m⁻ˢ) tails for every s in minimum width m, almost surely on schedules with a summable inverse power. Class rows are exchangeable. Bounded tests or globally polynomial programs and tests give finite Lʳ average modes, row means, conditional L¹ and conditional almost-sure tracking on those schedules; global program growth alone gives envelope moments in every class.
     Used by: No rule reads it: uniform hybrid feedback on balanced widths. -/
 def vardim_hybrid_box_identity : Prop :=
   open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
@@ -489,9 +489,9 @@ def vardim_hybrid_box_identity : Prop :=
       BoxAS.{u} P .source c f (widthBox R) (fun n => P.balanced (minimumRatios n.1)) (allDraws M) ∧
       ClassExchangeable P .source K ∧
       (TestBounded f → BalancedModes.{u} P .source c f R) ∧
-      (P.globalPoly K → GlobalPoly f →
-        EnvelopeMoments P .source c (K := K) (fun n : widthBox (C := C) R => n.val) ∧
-        BalancedModes.{u} P .source c f R)
+      (P.globalPoly K →
+        (∀ b, EnvelopeMoments P .source b (K := K) (fun n : widthBox (C := C) R => n.val)) ∧
+        (GlobalPoly f → BalancedModes.{u} P .source c f R))
 
 /-- On the closed balanced ratio box (R ≥ 1), assume regular scalars, full-row H1 integrands and fixed-coefficient zero-pivot identities locally uniform in the scalars off a common null set at each ratio. Population null sets, retained sets, zero pivots and their coefficients are rigid. Under source normalization, relative to the equal-width class law, null-set avoidance, Borel linear relations and Gram kernel and rank stability have failure probability O(m⁻ˢ) for every s in minimum width m. Scalar-dependent relations require simultaneous identities on a common tube. Lifted kernels also require H1 features, constant nullity and measurable lifts independent and continuous at the scalar centres.
     Used by: No rule reads it: Gram stability with constant feedback regressions. -/
@@ -525,13 +525,13 @@ def vardim_rankfree_box_identity : Prop :=
       CentersContinuous P (ratioBox R) P.balanced c f ∧ BoxTails P R c f (allDraws M) ∧
       BoxAS.{u} P .source c f (widthBox R) (fun n => P.balanced (minimumRatios n.1)) (allDraws M)
 
-/-- For moment-free programs with polynomially bounded Borel gates, use input normalization and bound input/output ratios by R ≥ 1 on an edge set containing all Stein edges. Population null sets and zero-pivot data are rigid across edge scales. Each prefix avoids class-null sets locally at the reference edge vector. On the box, null-set avoidance, Borel relations and Gram kernel and rank stability relative to unit edge scales have O(m⁻ˢ) failure bounds for every s in minimum width m.
+/-- For polynomially bounded Borel gates on a moment-free prefix, use input normalization and bound input/output ratios by R ≥ 1 on an edge set containing all Stein edges. Population null sets and zero-pivot data are rigid across edge scales. Each prefix avoids class-null sets locally at the reference edge vector. On the box, null-set avoidance, Borel relations and Gram kernel and rank stability relative to unit edge scales have O(m⁻ˢ) failure bounds for every s in minimum width m.
     Used by: No rule reads it: input-normalized rank stability on directed width boxes. -/
 def vardim_directed_moment_free_identity : Prop :=
   open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
   ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} (P : BorelFeedback.VarDim.Program C M 0) (c : C)
       {E : Set (Edge C)} {R : ℝ} (hR : 1 ≤ R) (hE : P.steinEdges K ⊆ E)
-      (h : MomentFreeRegular P),
+      (h : MomentFreeRegular P K),
       Rigid P Set.univ P.edgeScales K ∧
       (∀ g : Edge C → ℝ, ∀ k ≤ K, ZeroStable P .input c k (comap (edgeRatios E) (𝓝 g))
         (P.classLaw (P.edgeScales g) k c)) ∧
@@ -576,7 +576,7 @@ def vardim_convention_i_directed_identity : Prop :=
       ∀ n : PosProfile C, P.realLimit (sourceScales P (transposeScales P K n)) c f =
         P.realLimit (P.balanced (VardimRate.minimumRatios n.1)) c f
 
-/-- Assume exact-composed admission at positive ratio ρ and a source-normalized ratio schedule with diverging base width. Class rows are exchangeable; fixed arrays of distinct active rows converge weakly with the scalars to independent class laws and the frozen scalar at ρ. Bounded tests or globally polynomial programs and tests give finite Lʳ average convergence, active-row mean convergence and conditional L¹ at the population centre; conditional almost-sure convergence requires a summable inverse power. Program growth alone gives envelope moments. ConstantHyp also gives setwise row convergence.
+/-- Assume exact-composed admission at positive ratio ρ and a source-normalized ratio schedule with diverging base width. Class rows are exchangeable; fixed arrays of distinct active rows converge weakly with the scalars to independent class laws and the frozen scalar at ρ. Bounded tests or globally polynomial programs and tests give finite Lʳ average convergence, active-row mean convergence and conditional L¹ at the population centre; conditional almost-sure convergence requires a summable inverse power. Program growth alone gives envelope moments in every class. ConstantHyp also gives setwise row convergence.
     Used by: No rule reads it: row and average limits at a fixed width ratio. -/
 def vardim_feedback_ratio_modes_identity : Prop :=
   open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
@@ -585,7 +585,7 @@ def vardim_feedback_ratio_modes_identity : Prop :=
       (n : ℕ → PosProfile C) (w : ℕ → ℝ) (hn : RatioSchedule n w ρ) (hw : Tendsto w atTop atTop),
       ClassExchangeable P .source K ∧
       (TestBounded f → MarginalModes P .source c f atTop n (fun _ => P.balanced ρ)) ∧
-      (P.globalPoly K → EnvelopeMoments P .source c (K := K) n) ∧
+      (P.globalPoly K → ∀ b, EnvelopeMoments P .source b (K := K) n) ∧
       (P.globalPoly K → GlobalPoly f → MarginalModes P .source c f atTop n (fun _ => P.balanced ρ)) ∧
       ((TestBounded f ∨ (P.globalPoly K ∧ GlobalPoly f)) →
         (∃ s : ℕ, Summable (fun j => (w j)⁻¹ ^ s)) →

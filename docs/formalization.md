@@ -1145,8 +1145,9 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
     - **Modes.** The two box theorems and `vardim_feedback_ratio_modes` (exact, fixed limiting ratio) give
       convergence of every finite absolute error moment of order ≥ 1, active-row means and conditional L¹ on
       the draws for bounded tests or globally polynomial programs and tests. Conditional a.s. tracking on
-      couplings requires a summable inverse power. The fixed-ratio theorem also gives joint weak convergence of
-      distinct rows, envelope moments under program growth alone and setwise row convergence under ConstantHyp.
+      couplings requires a summable inverse power. Global program growth alone gives envelope moments in every
+      class. The fixed-ratio theorem also gives joint weak convergence of distinct rows and setwise row
+      convergence under ConstantHyp.
     - **Feedback rank (§3.3).** Under full-row H1 and constant local zero-pivot identities throughout the box,
       `vardim_feedback_rank_box` gives rigidity, null-set, relation and Gram stability, including relations valid
       on a common scalar tube. The lifted kernel result needs H1 features, constant nullity and measurable lifts

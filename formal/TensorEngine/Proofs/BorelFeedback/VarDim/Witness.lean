@@ -19,7 +19,7 @@ abbrev momentFreeWitness := rectWitness.frozen (rectWitness.balanced 1)
 
 /-- The same frozen gates certify the positive and zero pivots in the two-scale null theorem. -/
 lemma instance_momentfree :
-    MomentFreeRegular momentFreeWitness ∧
+    MomentFreeRegular momentFreeWitness 3 ∧
     0 < momentFreeWitness.pivot unitScales 0 ∧ momentFreeWitness.pivot unitScales 1 = 0 := by
   let P := momentFreeWitness
   let f := P.freeze unitScales
@@ -92,7 +92,7 @@ lemma instance_momentfree :
     rw [hν]
     exact isProbabilityMeasure_limLaw hf_meas 1
   obtain ⟨hp0,hp1,_,_⟩ := repeat_unit P unitScales rfl rfl rfl h0 h1
-  exact ⟨⟨hm, hb⟩, hp0, hp1⟩
+  exact ⟨⟨fun i _ => hm i, fun i _ => hb i⟩, hp0, hp1⟩
 
 /-- A seeded Gaussian column whose scale actually uses the deterministic initial scalar. -/
 def seededWitness : Program (Fin 2) 1 1 :=

@@ -30,6 +30,7 @@ lemma energy_growth (i : Fin K) : PolyBounded (fun u : Row K => 1 + u i ^ 2) := 
     simpa [eg] using (polyBounded_eg (k := K) i.val)
   simpa only [sq] using (PolyBounded.const 1).add (h.mul h)
 
+omit [Fintype C] [Nonempty C] in
 lemma energy_h1 (hi : P.outputClass i = c) :
     H1 (P.pop p K).law (P.pop p K).θ (P.classTest c (energyRead i)) := by
   have he : P.classTest c (energyRead i) = (fun x : Row K × Row L => 1 + x.1 i ^ 2) := by
@@ -108,7 +109,7 @@ private lemma rect_admission (p : Scales) (hs : ClassScales rectWitness p)
     exact hcont_coord _ _ (2 : Fin 3) (by decide : 1 ≤ 2)
   obtain ⟨hp0,hp1,hp2,hkeep,hcoef⟩ := rect_pivots p h0 h1 h2
   have hc : ConstantHyp P p 3 := by
-    refine ⟨hs,hreg,⟨fun k hk => (hi k hk).h1,fun _ => hm.h1⟩,?_⟩
+    refine ⟨hs.prefix _,hreg,⟨fun k hk => (hi k hk).h1,fun _ => hm.h1⟩,?_⟩
     intro k hk hz
     have he : k = 1 := by
       interval_cases k

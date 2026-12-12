@@ -1,7 +1,5 @@
 import TensorEngine.Proofs.BorelFeedback.VarDim.ControlledPopulation
-import TensorEngine.Proofs.Programs.Measurable.WitnessCtrl
 import TensorEngine.Proofs.BorelFeedback.G4
-import TensorEngine.Proofs.BorelFeedback.VarDim.Generalizations
 import TensorEngine.Proofs.BorelFeedback.VarDim.RectangularFeedback
 
 open Set Finset Filter MeasureTheory
