@@ -1338,6 +1338,15 @@ formal/TensorEngine/Proofs/GateLevel/TwoCone.lean
 formal/TensorEngine/Proofs/GaussMoments.lean
 formal/TensorEngine/Proofs/GaussPi.lean
 formal/TensorEngine/Proofs/Gaussian.lean
+formal/TensorEngine/Proofs/Gaussian/AdaptiveQueries/Adaptive.lean
+formal/TensorEngine/Proofs/Gaussian/AdaptiveQueries/AdaptiveKernel.lean
+formal/TensorEngine/Proofs/Gaussian/AdaptiveQueries/Blocks.lean
+formal/TensorEngine/Proofs/Gaussian/AdaptiveQueries/GaussianSlice.lean
+formal/TensorEngine/Proofs/Gaussian/AdaptiveQueries/Innovations.lean
+formal/TensorEngine/Proofs/Gaussian/AdaptiveQueries/Marked.lean
+formal/TensorEngine/Proofs/Gaussian/AdaptiveQueries/Matrix.lean
+formal/TensorEngine/Proofs/Gaussian/AdaptiveQueries/Sandwich.lean
+formal/TensorEngine/Proofs/Gaussian/AdaptiveQueries/Witness.lean
 formal/TensorEngine/Proofs/Gaussian/Basic.lean
 formal/TensorEngine/Proofs/Gaussian/Defs.lean
 formal/TensorEngine/Proofs/Gelu/Cdf.lean
@@ -3984,6 +3993,7 @@ tests/slope_checks.py
 tests/slope_null.py
 tests/softmax_change_audit.py
 tests/step_constants_cases.py
+tests/summed_objective.py
 tests/sweep_context.py
 tests/synthetic_worker.py
 tests/test_absint_deps.py

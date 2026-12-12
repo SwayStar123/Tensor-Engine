@@ -369,6 +369,29 @@ class ForwardSum:
     what: str
     length: Mono
     bounded: bool
+    fixed_sums_of: Tensor | None = None  # count N: this operand's unbounded sums must not grow on N's rays
+
+
+def unbounded_forward_sums(x: Tensor):
+    """The unbounded sums upstream of ``x``, with None for an op that has not declared its sums."""
+    from ..graph import Graph
+    from . import of
+    for op in Graph.upstream_ops((x,)):
+        try:
+            sums = of(op).forward_sums(op)
+        except UndeclaredSums:
+            yield op, None
+        else:
+            for s in sums:
+                if not s.bounded:
+                    yield op, s
+
+
+def sum_growth_limits(x: Tensor, count: Mono):
+    """The count's growing directions shared with each upstream sum (including undeclared sums)."""
+    if not count.le(ONE):
+        for op, source in unbounded_forward_sums(x):
+            yield op, source, count if source is None else mono_min((count, source.length))
 
 
 class Sums(Enum):
@@ -1083,8 +1106,8 @@ class Primitive:
 
     def forward_sums(self, op: Op) -> tuple[ForwardSum, ...]:
         """The sums its forward adds per output entry, derivation-free: the one source of its forward accumulations'
-        lengths (`forward_accumulation`) and of `feature_softmax.joint_growth`'s refusals. Under ``Sums.NONE``, none
-        unless the op's change adds over a stream's blocks; undeclared sums raise; a declaring primitive states its own."""
+        lengths (`forward_accumulation`) and its count's ray domain (`solve._growth_limits`).
+        ``Sums.NONE`` has none unless the op adds over a stream's blocks; undeclared sums raise."""
         if isinstance(self.sums, str):
             undeclared(self.kind, self.sums)
         if self.sums is Sums.NONE:
