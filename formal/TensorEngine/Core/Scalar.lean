@@ -102,7 +102,7 @@ structure Fact where
   safe : Bool := true
   floor : Option Bool := none
   dominated : Bool := false
-  keeps : Bool := false
+  raw : Bool := false
   deriving Inhabited
 
 def top : Fact := { range := unknown, safe := false }
@@ -116,8 +116,8 @@ def product (i j : Nat) (x y : Fact) : Fact :=
   let form := match x.form, y.form with
     | .selector a, _ => Form.selected ⟨a, y.sign⟩
     | _, .selector a => .selected ⟨a, x.sign⟩
-    | _, .inverse k true => if k == i && x.keeps then .normalized else .other
-    | .inverse k true, _ => if k == j && y.keeps then .normalized else .other
+    | _, .inverse k true => if k == i && x.raw then .normalized else .other
+    | .inverse k true, _ => if k == j && y.raw then .normalized else .other
     | .normalized, .fixed | .fixed, .normalized => .normalized
     | _, _ => .other
   { combine x y with form, range := ⟨x.sign.mul y.sign, x.range.finite && y.range.finite, false, none⟩ }
@@ -137,7 +137,7 @@ def reduce (x : Fact) (axes : List Nat) (mean localOnly : Bool) (row : Option Si
     | .selected sel => if axes == [sel.axis] then sel.chosen else x.sign
     | .square _ => row.getD x.sign
     | _ => x.sign
-  { x with form, keeps := false, range := { sign := s, finite := x.range.finite } }
+  { x with form, raw := false, range := { sign := s, finite := x.range.finite } }
 
 def reciprocalRoot (x : Fact) (statZero : Bool) : Fact :=
   let (form, floor) := match x.form with
@@ -145,7 +145,7 @@ def reciprocalRoot (x : Fact) (statZero : Bool) : Fact :=
     | _ => (.other, none)
   { x with
     form, floor, safe := x.safe && x.sign.pos, dominated := statZero && floor == some true,
-    keeps := false, range := { sign := positive, finite := x.range.finite && x.sign.pos } }
+    raw := false, range := { sign := positive, finite := x.range.finite && x.sign.pos } }
 
 def divide (x y : Fact) : Fact :=
   let safe := x.safe && y.safe && y.sign.nonzero

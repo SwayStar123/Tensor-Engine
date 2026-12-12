@@ -1259,8 +1259,8 @@ class Primitive:
     def pair_inputs(self, op: Op) -> tuple[int, ...]:
         """The inputs whose (query, key) pairs the output carries, including pairs it broadcasts."""
         defn = _definition(self, op)
-        if defn is not None:
-            return derived_keys(op, defn).inputs
+        if defn is not None and (inputs := derived_keys(op, defn).inputs):
+            return inputs
         passes = self.elementwise or self.hidden_after(op, ZERO) in (KEPT, NARROWED)
         return tuple(range(len(op.inputs))) if passes else ()
 

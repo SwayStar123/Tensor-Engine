@@ -58,7 +58,7 @@ def program(op, defn, floors=None, ceilings=None):
     key = op, defn.out, tuple(floors or ()), tuple(ceilings or ())
     if key not in memo:
         nodes = term.walk(defn.out)
-        memo[key] = nodes, _encode(op, nodes, floors, ceilings)
+        memo[key] = _encode(op, nodes, floors, ceilings)
     return memo[key]
 
 
@@ -111,7 +111,13 @@ def _encode(op, nodes, floors, ceilings):
             return "loop"
         if isinstance(t, term.Slot):
             return "alias" if t in slots else "state"
-        if isinstance(t, term.Move) and (isinstance(t.ix, (term.Bc, term.Radix)) or
+        if isinstance(t, term.Stop):
+            return "stop"
+        if isinstance(t, term.Fold):
+            return "fold"
+        if isinstance(t, term.Move) and isinstance(t.ix, term.Radix):
+            return "radix"
+        if isinstance(t, term.Move) and (isinstance(t.ix, term.Bc) or
                                          isinstance(t.ix, term.Aff) and not t.ix.fill):
             return "patch"
         return "?"
@@ -123,7 +129,9 @@ def _encode(op, nodes, floors, ceilings):
             return t.next, t.out
         return t.operands
 
-    return _list(f"{instruction(t)} {_list(index[a] for a in args(t))}" for t in nodes)
+    wire = _list(f"{instruction(t)} {_list(index[a] for a in args(t))}" for t in nodes)
+    axes = " ".join(_list(map(axis, t.labels)) for t in nodes)
+    return nodes, wire, f"{len(op.inputs)} {axes}"
 
 
 @lru_cache(maxsize=16384)
@@ -142,8 +150,8 @@ def _top(*args):
 def scalar(op, defn, floors=None, ceilings=None, zeros=(), precision="float16"):
     if defn is None:
         return Facts()
-    nodes, wire = program(op, defn, floors, ceilings)
-    return _reply(f"scalar {precision} {_list(map(int, zeros))} {wire} {_visibility(op, nodes)} 0")
+    nodes, wire, axes = program(op, defn, floors, ceilings)
+    return _reply(f"scalar {precision} {_list(map(int, zeros))} {wire} {axes} {_visibility(op, nodes)} 0")
 
 
 def _visibility(op, nodes):
@@ -221,14 +229,14 @@ def divisor(op, defn, z, step):
     from ..primitives.base import entry_floor
     if defn is None or not core.available():
         return False
-    nodes, wire = program(op, defn)
+    nodes, wire, axes = program(op, defn)
     signs = any(isinstance(t, term.Sel) or isinstance(t, term.Co) and t.fn == "sqrt" and
                 isinstance(t.args[0], term.Input) for t in nodes)
     if signs:
-        _, wire = program(op, defn, [entry_floor(t) for t in op.inputs])
+        _, wire, axes = program(op, defn, [entry_floor(t) for t in op.inputs])
     ctx = step.ctx if step else None
     precision = str(getattr(ctx, "dtype", "float16")).split(".")[-1]
-    request = f"scalar {precision} {_list(map(lambda v: int(bool(v)), z))} {wire} "
+    request = f"scalar {precision} {_list(map(lambda v: int(bool(v)), z))} {wire} {axes} "
     request += _visibility(op, nodes) + " "
     global_facts = _reply(request + "0")
     if step is None or global_facts.floor:
@@ -258,7 +266,7 @@ def jet(op, defn, z, pz, d=(), z1=(), dp=False):
         return Jet(False, True, (False,) * len(start))
     finish = [*z1, *([bool(pz) and not dp] if op.param else [])] if z1 else start
     moved = [*d, *([dp] if op.param else [])] if d else [False] * len(start)
-    _, wire = program(op, defn)
+    _, wire, _ = program(op, defn)
     flags = " ".join(_list(map(int, row)) for row in (start, finish, moved))
     return _jet(f"scalar.jet {flags} {wire}")
 
