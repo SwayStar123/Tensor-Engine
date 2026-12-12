@@ -2022,6 +2022,8 @@ class _Along:
 def along_ray(d, rates: dict[str, Fraction]) -> _Along:
     from . import solve
     from .rules import ParamScales
+    if refusal := d.ray_refusal(rates):
+        raise DerivationError(refusal.reason)
     with scoped(zero_set(d)):
         graph = solve.along_graph(d.graph, rates)
         assumptions = solve._along_assumptions(d.assumptions, rates, d.graph, graph)
