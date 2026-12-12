@@ -302,11 +302,9 @@ def test_two_input_mlp_kernel_numeric():
 
 
 def test_degenerate_program_limit_numeric():
-    """A program VIOLATING NonDegenerate where the stated limit still holds: W1 is applied to tanh(g0), then to
-    -tanh(g0) (so the limit pivot of the second use is 0), then to relu(g0) (this third use divides by that
-    pivot). With the convention 0/0 = 0, L* = cholRec of the limit Gram matrix is still the right limit:
-    averages of (1/n) sum psi(g) approach E psi(L* xi) (errors shrink like n^-1/2). Only the proof needs
-    NonDegenerate (continuity of the Cholesky coefficients at the limit Gram matrix)."""
+    """The theorem covers a zero limit pivot. W1 acts on tanh(g0), then -tanh(g0), then relu(g0).
+    The second pivot is zero, so the third use reads 0/0 = 0. Check that the averages approach
+    E psi(L* xi), where L* is the Cholesky factor of the limit Gram matrix."""
     mat = (0, 1, 1, 1)
     z, w = normal_nodes(40)
     q = float(np.sum(w * np.tanh(z) ** 2))

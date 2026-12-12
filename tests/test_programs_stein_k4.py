@@ -1,4 +1,4 @@
-"""Numeric checks for Proofs/Programs/Stein.lean and Proofs/Programs/K4.lean (area Programs).
+"""Numeric checks for Proofs/Programs/Stein.lean and Proofs/Programs/UsedOnceMaster.lean (area Programs).
 
   * `stein_gaussianReal`: E[Z f(Z)] = v E[f'(Z)] for Z ~ N(0, v) (Monte Carlo, several f and v).
   * `stein_stdPi`: E[xi_j f(xi)] = E[d_j f(xi)] for xi ~ N(0, I_k).
