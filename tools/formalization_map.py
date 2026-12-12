@@ -651,6 +651,8 @@ ASSUMPTION_DISPOSITIONS = {
     "unit loss gradient per entry": ("conditional modelling assumption — a loss over a scaled dim need not have a "
                                      "Theta(1) derivative per entry (cross-entropy with them as classes: RMS "
                                      "classes^-1/2)"),
+    "class peak bound": "conditional modelling assumption — a concentrated step is sized below its RMS update "
+                        "by its direction's peak/RMS bound (`calculus.Optimizer.step_peak_excess`)",
     "spread cross-entropy targets": ("conditional modelling assumption — the growing-class seed in `objectives.seed` "
                                      "reads independent uniform labels; concentrated labels may give a smaller RMS"),
     "grown-map attainment": ("conditional modelling assumption — nothing proves it: `claims.FORCED_RESPONSE_EXACT` "

@@ -261,9 +261,7 @@ class MatrixUse(Primitive):
     def index_map(self, op):
         # a convolution reads windows covering its input; contracted dims are features (positions are not in
         # `Tensor.dims`)
-        if "kernel" in op.attrs:
-            return IndexMap((Map(("window", True), "all"),), None)
-        return position_wise(op, key_injective=True)
+        return position_wise(op) if "kernel" not in op.attrs else IndexMap((Map(("window", True), "all"),), None)
 
     def output_layout(self, op):
         x = op.inputs[0]

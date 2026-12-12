@@ -107,7 +107,6 @@ class Map:
     unsure: bool = False
     through: bool = False       # read through other ops of the graph (a marker's: its `run` takes only their result)
     key_support: tuple[int, Stated] | None = None    # a MUST read conditional on this minimum visible key count
-    key_injective: bool = False  # an output row reads distinct keys of one input row; identity alone allows broadcast
 
     @property
     def kind(self) -> str:
@@ -132,10 +131,10 @@ def unknown(op: Op) -> IndexMap:
     return IndexMap((Map("top", "top"),) * len(op.inputs), None)
 
 
-def position_wise(op: Op, rows: int | None = 1, *, key_injective: bool = False) -> IndexMap:
+def position_wise(op: Op, rows: int | None = 1) -> IndexMap:
     """Every input read at the output's position, each entry its own coordinate where the op is elementwise."""
     from .primitives import of
-    return IndexMap((Map(passes=of(op).elementwise, key_injective=key_injective),) * len(op.inputs), rows)
+    return IndexMap((Map(passes=of(op).elementwise),) * len(op.inputs), rows)
 
 
 @dataclass(frozen=True)

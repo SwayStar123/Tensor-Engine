@@ -1004,10 +1004,17 @@ UNIT_LOSS_GRADIENT = Stated(
 
 SPREAD_CE_TARGETS = Stated(
     "spread cross-entropy targets",
-    "labels uniform and independent of logits on d visible classes: expected squared cotangent norm between "
+    "labels uniform and independent of logits on d visible classes, nondegenerate on a nonvanishing fraction "
+    "of rows: expected squared cotangent norm between "
     "1 - 1/d and 2 - 2/d, but label entry order one. With spread probabilities a typical nonlabel entry is "
     "order 1/d: Adam eps at RMS order 1/sqrt(d) can damp rows without a label. Class-indexed updates are "
-    "bounded at their peak, not necessarily attained in RMS; a contraction reads the spread RMS.")
+    "bounded at their peak, not necessarily attained in RMS; a contraction reads the spread RMS. An unplaced axis keeps "
+    "the peak bound without an axis-specific cap. Directional peak/RMS orders assume spread background support "
+    "and undamped normalization; renormalizing a damped direction can amplify residual peaks.")
+
+CLASS_PEAK_BOUND = Stated(
+    "class peak bound",
+    "step sized to bound a concentrated coordinate, not shown maximal in RMS")
 
 AUXILIARY_SELECTOR_OBJECTIVE = Stated(
     "auxiliary selector objective",

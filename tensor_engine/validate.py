@@ -972,8 +972,7 @@ def _mean(graph, logits, batch: int, objective, ratios: Mapping[str, float] | No
 
 
 def _seeded(graph, t, ratios: Mapping[str, float] | None) -> float:
-    """Loss input ``t``'s objective reduction (`objectives.reduction`) at ``ratios``, one at the base; a growing one needs the
-    ratios."""
+    """Loss input ``t``'s objective reduction at ``ratios``, one at the base; a growing one needs the ratios."""
     seed = objective_reduction(graph, t)
     if ratios is None:
         if seed.axes:

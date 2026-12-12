@@ -19,8 +19,8 @@ from fractions import Fraction
 from . import certified, finite_width
 from .assumptions import (DECAY_EQUILIBRIUM, DECAY_EQUILIBRIUM_TANGENT, DECAY_STEP_STATIONARITY,
                           EXCHANGE_EXECUTION_ARITHMETIC, MAXIMALITY_UNCHECKED, ONSET_EPS_SCHEDULE, PER_TOKEN_POSITIONS,
-                          SPREAD_CE_TARGETS, UNIT_BASE_RATIOS, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER, Decided, Decision,
-                          Deduplicated, NotDerived, Stated)
+                          CLASS_PEAK_BOUND, SPREAD_CE_TARGETS, UNIT_BASE_RATIOS, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER,
+                          Decided, Decision, Deduplicated, NotDerived, Stated)
 from .capture import Capture
 from .claims import SIGN_UPDATE_COHERENCE
 from .claims.core import claims_computed
@@ -417,7 +417,7 @@ def unreached_stated(rules: Mapping[str, Rule]) -> tuple[Stated, ...]:
 def coefficient_premises(d: Derivation) -> dict[str, tuple[Stated, ...]]:
     """By coefficient owner, every parameter (stepped, frozen or not stepped) and every derived factor (a free module's
     or a marker's multiplier), the premises under which its sigma / mu / alpha are not checked maximal (a per-axis
-    product kept, a built share bounded, or an excluded ray domain; `solve.QUALIFYING_KINDS`).
+    product kept, a built share or class peak bounded, or an excluded ray domain; `solve.QUALIFYING_KINDS`).
     These qualify the same coefficients in `Rule`, rule exports and codegen."""
     return {name: tuple(s for s in d.param_stated.get(name, ()) if s.name in QUALIFYING_KINDS)
             for name in (*d.source.params, *d.factors)}
@@ -717,7 +717,9 @@ def format_table(rules: dict[str, Rule]) -> str:
     lines = ["  ".join(cell.ljust(w) for cell, w in zip(row, widths)).rstrip() for row in rows]
     lines.insert(1, "  ".join("-" * w for w in widths))
     qualified = {s.name for r in rules.values() for s in r.qualified_by}
-    if qualified - {EXCLUDED_RULE_DIRECTIONS}:
+    if CLASS_PEAK_BOUND.name in qualified:
+        lines.append(f"* {CLASS_PEAK_BOUND.statement} (Rule.qualified_by)")
+    if qualified - {EXCLUDED_RULE_DIRECTIONS, CLASS_PEAK_BOUND.name}:
         lines.append(f"* {MAXIMALITY_UNCHECKED} (Rule.qualified_by)")
     if EXCLUDED_RULE_DIRECTIONS in qualified:
         lines.append("~ excluded rule directions: coefficients not derived on those rays (Rule.qualified_by)")

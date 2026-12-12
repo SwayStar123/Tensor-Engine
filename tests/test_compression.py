@@ -1324,7 +1324,7 @@ def test_a_key_reading_seed_is_attained_exactly_where_the_selector_premise_holds
     (t,) = [t for t in g.loss_inputs if t not in g.return_inputs]
     if window == 1 or top1:
         assert not seed_attained(g, t)
-        with pytest.raises(DerivationError, match=rf"{t.name}: one-class cross-entropy has an identically zero cotangent"):
+        with pytest.raises(DerivationError, match=rf"{t.name}: non-singleton visible class count not established"):
             derive_for(g, ADAM)
     else:
         assert seed_attained(g, t) is (AUXILIARY_SELECTOR_OBJECTIVE in derive_for(g, ADAM).stated)

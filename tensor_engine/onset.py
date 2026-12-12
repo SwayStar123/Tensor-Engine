@@ -804,6 +804,8 @@ class Orders:
     upper: list[dict[str, frozenset[str]]] = field(default_factory=list)
     # each trained parameter's step as the core's `round` reads it (`_time_step`), with its onsets
     time: dict[str, core.TimeParam] = field(default_factory=dict)
+    # Largest absolute coordinate order reached on class-indexed paths, joined with that step's other uses.
+    coordinate_peaks: dict[str, Scale] = field(default_factory=dict)
 
     def at(self, quantity: str, name: str, k: int) -> Mono | None:
         """The order of ``quantity`` of ``name`` at step k >= 1 (past the fixed point, the fixed point's)."""
@@ -1183,13 +1185,12 @@ class Overstep(DerivationError):
 
 def peak_gradients(derivation, optimizer) -> dict[str, Scale]:
     """Each gradient-linear step's peak P (`Optimizer.sized_by_peak`, `ParamResult.grad_peak`), lr = mu - P: from its
-    training-scale entry peak, each undamped recurrence (both brackets) raises P to cover each step's RMS times
-    its class-coordinate peak ratio. Nondecreasing on the exponent lattice; it need not stop at the least stable P (the
+    training-scale entry peak, each undamped recurrence (both brackets) raises P to cover the entry peaks propagated
+    at each step. Nondecreasing on the exponent lattice; it need not stop at the least stable P (the
     gradients need not be monotone in P: open, P59 Q5). Raises the recurrence's refusal, and refuses where a
     recurrence is cut before its fixed point (later steps unread) or no stable peak is found."""
-    peak = {p: r.grad + r.peak_ratio for p, r in derivation.params.items()
+    peak = {p: optimizer.coordinate_peak(r, r.grad, r.entry_peaks) for p, r in derivation.params.items()
             if r.mu is not None and optimizer.sized_by_peak(r.param, r.geometry)}
-    ratios = {p: derivation.params[p].peak_ratio for p in peak if derivation.params[p].peak_ratio != ONE}
     rounds = len(derivation.graph.tensors) + len(peak) + 1
     for _ in range(rounds):
         try:
@@ -1197,15 +1198,15 @@ def peak_gradients(derivation, optimizer) -> dict[str, Scale]:
         except Overstep as over:
             if not over.grads or not over.grads.keys() <= peak.keys():
                 raise
-            peak = peak | {p: peak[p].max(g + derivation.params[p].peak_ratio) for p, g in over.grads.items()}
+            peak = peak | {p: peak[p].max(g) for p, g in over.grads.items()}
             continue
         if not run.bracketed:
             raise DerivationError("peak_gradients: a recurrence is refused or cut before its fixed point, so a later "
                                   "step may over-step its peak")
         # A step can fit in RMS while a class entry still exceeds the bound.
-        raised = {p: mono_max([peak[p], *(step[p] + ratio for bracket in (run, run.lower)
-                                          for step in bracket.grad if step[p] is not None)])
-                  for p, ratio in ratios.items()}
+        raised = {p: mono_max([peak[p], run.coordinate_peaks.get(p, peak[p]),
+                              run.lower.coordinate_peaks.get(p, peak[p])])
+                  for p in peak if p in run.coordinate_peaks or p in run.lower.coordinate_peaks}
         if all(g == peak[p] for p, g in raised.items()):
             return peak
         peak.update(raised)
@@ -1438,15 +1439,20 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
 
         def forward_at(a, held):        # the same state's forward at a block's earliest layer (`solve.earliest_layer`)
             return _forward_at(derivation, now_early, a, still_zero | dormant, nonzero, held, checked=False)
-        _, tensor_grad, grads, layers = boxed_state(now, before, forward, earliest=now_early,
+        step_peaks = {}
+        _, tensor_grad, grads, layers = boxed_state(now, before, forward, earliest=now_early, peaks=step_peaks,
                                                     forward_at=None if plain and early == grown else forward_at)
         grads = {p: grads.get(p) if on.update[p] is not None and on.update[p] <= k else None for p in trained}
+        coordinates = {p: optimizer.coordinate_peak(derivation.params[p], grads[p], axes.items())
+                       for p, axes in step_peaks.items() if p in peak and grads.get(p) is not None}
+        for p, value in coordinates.items():
+            out.coordinate_peaks[p] = value.max(out.coordinate_peaks.get(p, value))
         # each copy steps at its own reading, damped where its eps binds: the representative's, the earliest one's
         upper = _upper_reads(graph, {p for p, _ in prev.inflated}, trained)
         try:
             after = core.time_round(time, k, _copy_readings(grads, layers), upper["grad"], prev)
         except core.TimeOverstep as error:      # before the state it would step to, which the rules may refuse
-            raise _overstep(error.updates, grads, steady["update"]) from None
+            raise _overstep(error.updates, grads | coordinates, steady["update"]) from None
         except core.CoreError as error:
             raise DerivationError(f"orders: the verified core refused the onset recurrence at step {k}: {error}") from None
         if after is core.UNKNOWN:

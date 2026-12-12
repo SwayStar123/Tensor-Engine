@@ -10,7 +10,7 @@ from .checks import Passed
 from .exponents import ONE, Mono
 
 LAWS = ("cross_entropy", "mse", "value")
-ATTAINED_SEED_LAWS = ("cross_entropy", "value")      # derivative Theta(1) per entry at init (`seed_attained`)
+ATTAINED_SEED_LAWS = ("cross_entropy", "value")      # fixed-count seed attained at init (`seed_attained`)
 REDUCTIONS = ("sum", "mean")
 
 
@@ -56,36 +56,57 @@ def ce_axis(t) -> int | None:
         return None
     if keys is True and laid_out_pairwise(t):
         return 2 if layout is None or len(layout) == 3 + len(t.dims) else None
-    if keys is False and len(t.dims) == 1:
+    # A traced fixed head may lack a positional proof. The canonical layout is checked at execution;
+    # do not infer a growing class count on that evidence alone.
+    if len(t.dims) == 1 and (keys is False or keys is None and not t.dims[0].size.powers):
         return -1 if layout is None or len(layout) in (2, 3) else None
     return None
 
 
+def _plain_keys(t) -> Mono | None:
+    """A plain score grid, through unary pointwise maps or feature projections. No caps on a growing grid."""
+    from .graph import exact_count
+    from .primitives import of
+    from .primitives.base import key_position_count, own_counts
+    pointwise = True
+    while (op := t.producer) is not None:
+        prim = of(op)
+        if prim.contracts_pairs:
+            keys, cap = own_counts(op).keys, key_position_count(op)
+            if keys == ONE:   # fixed scores retain the existing nondegeneracy premise
+                return ONE if exact_count(cap) != 1 else None
+            return keys if pointwise and cap is None else None
+        if len(op.inputs) != 1 or not prim.key_inputs(op) or prim.pair_restriction(op) is not None:
+            break
+        m = prim.index_map(op)
+        pointwise &= (m.rows == 1 and m.inputs[0].kind == m.inputs[0].keys == "identity"
+                      and (prim.elementwise and op.param is None or prim.applies_matrix(op)))
+        t = op.inputs[0]
+    return None
+
+
 def _ce_count(t) -> Mono | None:
-    """The active class count. Pairwise backward sums run over visible pairs, not all physical keys."""
+    """Class count for the RMS law; no extrapolation of restricted key support."""
     from .errors import DerivationError
-    from .graph import Dim
+    from .graph import exact_count
+    from .primitives import of
     from .primitives.base import key_axis, loss_key_count
     axis = ce_axis(t)
-    if axis == -1:
-        d = t.dims[0]
-        extent, scale = d.extent, d.size
-    elif axis == 2:
-        extent, keys = loss_key_count(t)
-        if isinstance(extent, Dim):
-            extent = extent.extent
-        if len(keys) != 1 and extent != 1:
-            raise DerivationError(f"{t.name}: visible class count for pairwise cross-entropy is not derived")
-        scale = keys[0] if keys else None
-    elif key_axis(t) is True:
-        raise DerivationError(f"{t.name}: physical key axis for pairwise cross-entropy is not derived")
-    elif all(dim.extent == 1 for dim in t.dims):
-        extent, scale = 1, None
-    else:
-        return None
-    if extent == 1:
+    if axis == 2:
+        if (keys := _plain_keys(t)) is not None:
+            return keys
+        # The existing fixed-count reading, not a licence to scale a restriction or infer a composed cap.
+        cap, counts = loss_key_count(t)
+        op = t.producer
+        if (counts == (ONE,) and exact_count(cap) != 1 and of(op).pair_restriction(op) is not None
+                and _plain_keys(op.inputs[0]) is not None):
+            return ONE
+    if key_axis(t) is True:
+        raise DerivationError(f"{t.name}: non-singleton visible class count not established for pairwise "
+                              "cross-entropy; growing keys require an uncapped pointwise score grid")
+    if all(dim.extent == 1 for dim in t.dims):
         raise DerivationError(f"{t.name}: one-class cross-entropy has an identically zero cotangent")
-    return scale
+    return t.dims[0].size if axis == -1 else None
 
 
 def seed_premise(graph, t):
@@ -101,19 +122,17 @@ def seed_premise(graph, t):
 
 
 def seed_attained(graph, t) -> Passed:
-    """Whether loss input ``t``'s derivative per entry is Theta(1) at init by its law: a traced value's one, and
-    cross-entropy's p - onehot over more than one class, its keys where it reads keys (`loss_key_count`: a count not
-    capped at one that does not grow, as `solve._auxiliary_loss_premises` reads it), else its dims; mse's vanishes as
-    the output nears its target (P452 Ex Z), an undeclared or supplied law's is not known."""
-    from .graph import Dim
-    from .primitives.base import loss_key_count, pairwise_contractions     # cycle: primitives import objectives
+    """Whether the seed's RMS is attained without a target-error premise at fixed counts. Growing classes also
+    require target spread (`seed_premise`); a regression may vanish as the output nears its target (P452 Ex Z)."""
+    from .errors import DerivationError
     law = graph.objectives[t].law
     if law != "cross_entropy":
         return law in ATTAINED_SEED_LAWS
-    count, keys = loss_key_count(t)
-    if keys or count is not None or pairwise_contractions(t):
-        return (count.extent if isinstance(count, Dim) else count) != 1 and bool(keys) and all(k.le(ONE) for k in keys)
-    return not all(dim.base_size == 1 and not dim.size.powers for dim in t.dims)
+    try:
+        count = _ce_count(t)
+    except DerivationError:
+        return False
+    return count == ONE or count is None and not any(d.size.powers for d in t.dims)
 
 
 class Seed(NamedTuple):
@@ -134,39 +153,44 @@ def seed(graph, t) -> Mono:
     return seed_orders(graph, t).rms
 
 
-def peak_ratios(graph):
-    """Bound the peak/RMS ratio on parameter axes retaining a concentrated class index. A matrix contraction
-    back to its input sums that index away; a tied parameter must meet the largest bound of its uses."""
-    from .primitives import of
-    from .primitives.base import backward_cuts, linked_slots
-    from .provenance import broadcast_axes
+# Unplaced at a regroup: no axis-specific cap may be used. A group is stepped per member.
+UNPLACED = -2
+GROUP = -1
 
-    ratios = {}
-    for t in graph.loss_inputs:
-        rms, peak = seed_orders(graph, t)
-        if rms == peak or ce_axis(t) != -1:
-            continue
-        pending, seen = [(t, 0)], set()
-        while pending:
-            x, axis = pending.pop()
-            op = x.producer
-            if op is None or (x, axis) in seen:
-                continue
-            seen.add((x, axis))
-            linked = linked_slots(op, of(op).axis_links(op))
-            slots = linked.get(("out", axis), ())
-            cuts, detached = backward_cuts(op)
-            indexed = op.param is not None and axis not in broadcast_axes(op, linked)
-            if indexed and not detached:
-                name = op.param.name
-                ratios[name] = ratios.get(name, ONE).max(peak - rms)
-            inputs = [s[1:] for s in slots if s[0] == "in"]
-            if not inputs and not indexed:
-                # A regroup can hide the class axis without mixing its entries. Retain the bound on unplaced axes.
-                inputs = [(i, j) for i, t_in in enumerate(op.inputs) for j in range(len(t_in.dims))
-                          if ("in", i, j) not in linked]
-            pending.extend((op.inputs[i], j) for i, j in inputs if not cuts[i])
-    return ratios
+
+def carry_peaks(op, peaks, parameter, sent):
+    """Transport absolute peaks by VJP gains. Only an explicit matrix contraction removes a class index.
+    Parameter slots are stored axes: a transposed readout writes its in_dims."""
+    from .errors import UnlinkedAxes
+    from .primitives import of
+    from .primitives.base import linked_slots
+    prim = of(op)
+    try:
+        linked = linked_slots(op, prim.axis_links(op))
+    except UnlinkedAxes:
+        linked = {}
+    for axis, value in peaks[op.output].items():
+        slots = linked.get(("out", axis), ())
+        weight = [s[1:] for s in slots if s[0] == "param"]
+        if op.param is not None:
+            for side, j in weight:
+                k = GROUP if side == "group_dims" else j + (len(op.param.out_dims) if side == "in_dims" else 0)
+                join_peak(parameter, op.output, k, value)
+            if not weight:
+                join_peak(parameter, op.output, UNPLACED, value)
+        for i, gain in sent.items():
+            kept = [s[2] for s in slots if s[:2] == ("in", i)]
+            if not kept and weight and prim.applies_matrix(op):
+                output = "in_dims" if prim.param_transposed(op) else "out_dims"
+                if any(side == output for side, _ in weight):
+                    continue
+            for j in kept or [UNPLACED]:
+                join_peak(peaks, op.inputs[i], j, value + gain)
+
+
+def join_peak(table, key, axis, value):
+    by_axis = table.setdefault(key, {})
+    by_axis[axis] = value if axis not in by_axis else by_axis[axis].max(value)
 
 
 def reduction(graph, t) -> Mono:

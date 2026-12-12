@@ -7,7 +7,8 @@ from tensor_engine.assumptions import DataLaw
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono
 from tensor_engine.graph import Graph
-from tensor_engine.objectives import CROSS_ENTROPY, MSE, Objective, _count, reduction_at_shape, batch_scale, law, seed, seed_attained
+from tensor_engine.objectives import (CROSS_ENTROPY, MSE, Objective, _count, batch_scale, law, reduction_at_shape,
+                                      seed, seed_attained)
 from tensor_engine.sde import sums_batch
 from tensor_engine.model_zoo.models import deep_transformer
 from tensor_engine.solve import _at_other_scale, reading_attained, unattained_readings
@@ -77,7 +78,7 @@ def _pair_seed(fault: str | None):
     g = Graph(seq=Mono.of(tokens=1))
     h, f = g.dim("heads"), g.dim("features")
     x = g.input("x", (h, f), encoding="dense")
-    scores = g.contract(x, x, f, "scores")
+    scores = g.contract(x, x, f, "scores", **({"key_count": 1, "keys": Mono()} if fault == "cap" else {}))
     window = g.keymask(scores, "window", "window", count=2)
     if fault == "support":
         window = g.mul(window, scores, "unknown")
@@ -93,7 +94,7 @@ WIDE = Mono.of(width=1)
 PLANTS = {
     "tensor_engine.objectives:_ce_count": (
         *guards(_ce_seed, (2,), [(1,)], DerivationError),
-        *guards(_pair_seed, (None,), [("support",), ("layout",)], DerivationError)),
+        *guards(_pair_seed, (None,), [("support",), ("layout",), ("cap",)], DerivationError)),
     "tensor_engine.objectives:seed_attained": Plant(lambda: _read(seed_attained, MSE),
                                                      lambda: _read(seed_attained, CROSS_ENTROPY)),
     "tensor_engine.solve:reading_attained": (
@@ -108,8 +109,8 @@ PLANTS = {
     "tensor_engine.objectives:_count": guards(
         lambda reduction, count: _count(reduction, count, _head(UNDECLARED).loss_inputs[0], "feature entries"),
         ("sum", WIDE), [("sum", None), (None, WIDE)]),
-    "tensor_engine.objectives:reduction_at_shape": guards(lambda o: _read(reduction_at_shape, o, 4, 8, 2), (CROSS_ENTROPY,),
-                                                [(Objective("cross_entropy", "sum", "mean"),)]),
+    "tensor_engine.objectives:reduction_at_shape": guards(
+        lambda o: _read(reduction_at_shape, o, 4, 8, 2), (CROSS_ENTROPY,), [(Objective("cross_entropy", "sum", "mean"),)]),
     "tensor_engine.objectives:batch_scale": guards(lambda o: _read(batch_scale, o, 4), (CROSS_ENTROPY,),
                                                    [(Objective("cross_entropy", "sum", "mean"),)]),
     "tensor_engine.sde:sums_batch": guards(

@@ -319,7 +319,7 @@ def test_scores_cross_entropy_derives_the_seed_over_keys_not_heads(keys_case):
         measured.append(float(per_entry_ms) / (1 - 1 / keys))
     if singleton:
         for reader in (seed, seed_premise):
-            with pytest.raises(DerivationError, match="one-class"):
+            with pytest.raises(DerivationError, match="non-singleton visible class count"):
                 reader(graph, scores)
     else:
         assert seed_premise(graph, scores) == (SPREAD_CE_TARGETS if grow_keys else None)
@@ -339,65 +339,37 @@ def test_a_feature_projection_keeps_the_scores_key_count():
     assert seed_orders(graph, projected) == (-graph.seq / 2, Mono())
 
 
-def test_masked_ce_uses_the_visible_key_count_only_once():
-    """A growing causal window on a longer sequence: visible RMS and full-array RMS have different orders."""
-    from tensor_engine.objectives import seed_orders, seed_premise
+@pytest.mark.parametrize("case", ["growing_window", "cap", "expression", "bias", "broadcast", "projected_bias", "sink"])
+def test_ce_refuses_uncertified_key_support(case):
+    from tensor_engine.objectives import seed
 
-    graph = Graph(seq=Mono.of(tokens=2))
-    f = graph.dim("f", base_size=2)
-    q = graph.input("q", f, encoding="dense")
-    window = graph.dim("window", tokens=1, base_size=2)
-    scores = graph.keymask(graph.contract(q, q, f, "scores"), "causal", "window", count=window)
-    graph.loss(scores, CROSS_ENTROPY)
-    rms, peak = seed_orders(graph, scores)
-    assert rms == -window.size / 2 and peak == Mono()
-    assert seed_premise(graph, scores) == SPREAD_CE_TARGETS
-    for ratio in (1, 4):
-        shape = Shape({"f": 2, "window": 2}, AxisRatios({"tokens": ratio}), {})
-        model = GraphModel(graph, None, {}, shape).double()
-        n = 4 * ratio ** 2
-        q_data = torch.zeros(1, n, 2, dtype=torch.float64, requires_grad=True)
-        (y,), _ = model(None, inputs={"q": q_data})
-        y.retain_grad()
-        validate.mean_loss(graph, [y], None, 1, shape.ratios).backward()
-        visible = torch.isfinite(y)
-        assert not torch.count_nonzero(y.grad[~visible])
-        counts = visible.sum(dim=2).double()
-        torch.testing.assert_close((n * y.grad).square().sum(dim=2), 1 - counts.reciprocal())
-        full = counts == shape.size(graph, "window")
-        torch.testing.assert_close((n * y.grad[full]).square().sum(dim=1) / (counts[full] - 1),
-                                   counts[full].new_full(counts[full].shape, rms.value(shape.ratios) ** 2 / 2))
+    g = Graph(seq=Mono.of(tokens=1))
+    h, f = g.dim("heads", base_size=2), g.dim("features", base_size=2)
+    q, k = (g.input(name, (h, f), encoding="dense") for name in ("q", "k"))
+    scores = g.contract(q, q, f, "scores")
+    if case in ("cap", "expression", "broadcast"):
+        cap = ("mul", 1, 1) if case == "expression" else 1
+        cross = g.contract(q, k, f, "cross", keys=Mono(), key_count=cap)
+        logits = g.keymask(cross, "window", "window", count=2)
+        if case == "broadcast":
+            logits = g.add(logits, scores, "broadcast")
+    elif case == "growing_window":
+        logits = g.keymask(scores, "window", "window", count=g.dim("w", tokens=1))
+    elif case == "bias":
+        logits = g.bias(g.keymask(scores, "window", "window", count=1), "b")
+    elif case == "sink":
+        logits = g.sink_softmax(scores, "prob", sink="sink")
+    else:
+        logits = g.bias(g.linear(scores, g.dim("bins", base_size=4), "projection"), "bias")
+    g.loss(logits, CROSS_ENTROPY)
+    with pytest.raises(DerivationError, match="non-singleton visible class count"):
+        seed(g, logits)
 
 
 def test_a_scaled_ce_head_states_target_spread_and_possible_adam_damping():
     rules = parameterize(derive_for(_hand_built(CROSS_ENTROPY), ADAM), ADAM)
     assert {SPREAD_CE_TARGETS, EPS_DAMPED_ONSET} <= set(rules["W_out"].assumes)
     assert f"@ {SPREAD_CE_TARGETS.name}: {SPREAD_CE_TARGETS.statement}" in format_table(rules)
-
-
-def test_broadcast_scores_do_not_inherit_the_singleton_key_cap():
-    """Broadcasting the masked one-key row gives it eight finite keys and a nonzero CE cotangent."""
-    from tensor_engine.objectives import seed
-    from tensor_engine.primitives.base import loss_key_count
-
-    graph = Graph(seq=Mono.of(tokens=1))
-    features = graph.dim("features", base_size=2)
-    q, k = (graph.input(name, features, encoding="dense") for name in ("q", "k"))
-    cross = graph.contract(q, k, features, "cross", keys=Mono(), key_count=1)
-    window = graph.keymask(cross, "window", "window", count=1)
-    logits = graph.add(window, graph.contract(q, q, features, "full"), "broadcast")
-    graph.loss(logits, CROSS_ENTROPY)
-    ratios = AxisRatios({"tokens": 2})
-    model = GraphModel(graph, None, {}, Shape({"features": 2}, ratios, {})).double()
-    x = torch.zeros(1, 8, 2, dtype=torch.float64, requires_grad=True)
-    (y,), _ = model(None, inputs={"q": x, "k": x[:, :1]})
-    assert y.shape == (1, 8, 8)
-    assert torch.isfinite(y).sum(dim=2).tolist() == [[8, 0, 0, 0, 0, 0, 0, 0]]
-    y.retain_grad()
-    loss = validate.mean_loss(graph, [y], None, 1, ratios)
-    loss.backward()
-    assert loss.item() > 0 and torch.count_nonzero(y.grad)
-    assert loss_key_count(logits)[0] is None and seed(graph, logits) == Mono()
 
 
 @pytest.mark.parametrize("grow_classes", [False, True])

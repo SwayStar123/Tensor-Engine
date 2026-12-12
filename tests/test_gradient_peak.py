@@ -8,6 +8,7 @@ So the init-scale gradient can exceed the training-scale one, and an lr sized fr
 SGD step: the one-step change of the projection's output grows like n^1/2 (the same mechanism as Kimi's per-head q / k / v
 projections feeding the delta rule's head-wise RMSNorm, `docs/findings_log.md`). Adam and Muon normalise the step: no change.
 """
+import copy
 import functools
 from dataclasses import replace
 from fractions import Fraction
@@ -18,9 +19,14 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize, rules, solve
-from tensor_engine.objectives import CROSS_ENTROPY
+from tensor_engine.objectives import CROSS_ENTROPY, Objective
+from tensor_engine.calculus import (Chain, Elementwise, Grafted, Identity, Kronecker, Orthogonal, Rotated, Sphere)
+from tensor_engine.dual import Dual
+from tensor_engine.relative import LAMB, LARS
+from tensor_engine.update_norms import Balanced, PostSecondMoment, SignOrthogonal, UnitRMS
 from tensor_engine.assumptions import (INIT_SIZED_STEP, LAYER_NORM_UNCORRELATED, PEAK_STEP_ONSET, SGD_PEAK,
-                                       SPREAD_CE_TARGETS, UNIT_LOSS_GRADIENT, Assumptions, GradientScale, NotMaximal, Stated)
+                                       SPREAD_CE_TARGETS, UNIT_LOSS_GRADIENT, Assumptions, GradientScale,
+                                       NotMaximal, Stated)
 from tensor_engine.claims.core import read_under
 from tensor_engine.geometry import PRESETS
 from tensor_engine.linting import lint
@@ -33,7 +39,7 @@ from tests import bands
 from tests.known_misses import listed
 from tests.slope_null import FINDING, SEEDS_PER_SET, SETS, Mean, expected_miss, log_slope, predicted, shifted
 
-from tensor_engine.model_zoo.models import deep_transformer, mlp, transformer
+from tensor_engine.model_zoo.models import deep_transformer, mlp, topk_moe, transformer
 
 GAUGE = PRESETS["mup"].gauge
 
@@ -237,11 +243,34 @@ def test_ce_entry_peak_reaches_class_parameters_but_not_the_contracted_input():
     z = g.bias(g.linear(h, d, "b"), "c", zero_init=False)
     g.loss(g.act(z, "tanh"), CROSS_ENTROPY)
     derv = derive_for(g, SGD)
-    assert derv.params["a"].peak_ratio == Mono()
+    assert not derv.params["a"].entry_peaks
     for name in ("b", "c"):
         r = derv.params[name]
         assert r.grad_peak == r.grad + d.size / 2
         assert SGD_PEAK in derv.param_stated[name]
+
+
+@pytest.mark.parametrize("build,dim,head", [(mlp, "out", {"W_out", "b_out"}), (transformer, "vocab", {"unembed"}),
+                                      (lambda: topk_moe(False, top=2), "vocab", {"head"})])
+def test_growing_class_peaks_stop_at_the_readout_contraction(build, dim, head):
+    graph = build()
+    classes = graph.dims[dim]
+    growing = copy.deepcopy(graph, {id(classes): replace(classes, size=Mono.of(width=1))})
+    d = derive_for(growing, SGD)
+    assert {name for name, r in d.params.items() if r.entry_peaks} == head
+    assert {name for name, r in d.params.items() if r.grad_peak != r.grad} == head
+
+
+def test_a_regroup_with_no_class_link_keeps_the_peak_bound():
+    graph = Graph()
+    x = graph.input("x", graph.dim("features", base_size=16), encoding="dense")
+    split = graph.dim("a", base_size=2), graph.dim("b", width=1, base_size=8)
+    logits = graph.linear(x, split, "w")
+    classes = graph.dim("c", width=1, base_size=16)
+    graph.loss(graph.reshape(logits, (classes,), "z"), CROSS_ENTROPY)
+    d = derive_for(graph, SGD)
+    assert d.params["w"].grad_peak == d.params["w"].grad + classes.size / 2
+    assert "w" in peak_issues(d)
 
 
 def test_a_tied_readout_charges_its_transposed_class_index_once():
@@ -251,29 +280,94 @@ def test_a_tied_readout_charges_its_transposed_class_index_once():
     graph.loss(graph.linear(h, classes, "logits", shared="table"), CROSS_ENTROPY)
     d = derive_for(graph, SGD)
     r = d.params["table"]
-    assert r.peak_ratio == classes.size / 2
+    # The input use dominates the RMS; the readout's absolute peak on stored columns is only one.
+    assert r.entry_peaks == ((1, Mono()),)
+    assert r.grad_peak == r.grad == classes.size / 2
     assert parameterize(d, SGD)["table"].lr == r.mu - r.grad_peak
-    assert (r.grad + r.peak_ratio).le(r.grad_peak)
 
 
-def test_ce_readout_step_uses_the_transform_coordinate_bound():
-    from tensor_engine.calculus import Chain, Elementwise, Identity
-    from tensor_engine.update_norms import UnitRMS
-
+def _ce_readout(auxiliary=False):
     graph = Graph()
     classes = graph.dim("classes", width=1, base_size=64)
     x = graph.input("x", graph.dim("features", base_size=32), encoding="dense")
-    graph.loss(graph.linear(x, classes, "p"), CROSS_ENTROPY)
-    for optimizer in (SGD, ADAM, MUON, Chain(UnitRMS(Identity(memory_class="fixed"), by="actual")),
-                      Chain(Elementwise(moment="rows"))):
-        d = derive_for(graph, optimizer)
-        r, rule = d.params["p"], parameterize(d, optimizer)["p"]
-        assert r.grad == -classes.size / 2
-        if optimizer is SGD:
-            assert r.grad_peak == rule.lr == Mono()
-        step = optimizer.step_entry(r, rule.multiplier, r.grad)
-        excess = Mono() if optimizer is ADAM else classes.size / 2
-        assert rule.lr + step + excess == r.mu
+    h = graph.linear(x, classes, "p")
+    graph.loss(h, CROSS_ENTROPY)
+    if auxiliary:
+        graph.loss(graph.act(h, "tanh"), Objective("value", "sum", "mean", "mean"))
+    return graph
+
+
+def test_a_dense_auxiliary_gradient_joins_the_ce_peak_not_its_ratio():
+    d = derive_for(_ce_readout(auxiliary=True), SGD)
+    r = d.params["p"]
+    assert r.grad == r.grad_peak == parameterize(d, SGD)["p"].lr == Mono()
+
+
+def _label_action(transform, d, transposed):
+    """Two distinct labels, uniform logits: apply the actual direction and read the label logits per unit step RMS."""
+    x = torch.tensor([[1., 1.] * 8, [.5, -.5] * 8], dtype=torch.float64)
+    g = (1 / d - torch.eye(2, d, dtype=x.dtype)).T @ x
+    g = (g.T if transposed else g).contiguous()
+    u = transform.execute(g, {}, 1, (.9, .99), 1e-10, weight=torch.ones_like(g))
+    u = u.T if transposed else u
+    return ((u[:2] * x).mean(1).abs().mean() / u.square().mean().sqrt()).item()
+
+
+GRADIENT_RMS = UnitRMS(Identity(memory_class="fixed"), by="actual")
+SIGN = Elementwise(damped=False)
+
+
+@pytest.mark.parametrize("transform", [
+    Identity(), Elementwise(), Elementwise(moment="rows"), Elementwise(moment="columns"),
+    Elementwise(moment="factored"), SIGN, Orthogonal(), Balanced(), Balanced(iterations=1),
+    LAMB.transform, LARS.transform, GRADIENT_RMS, UnitRMS(Elementwise(memory_class="fixed"), by="actual"),
+    UnitRMS(SIGN, by="actual"), PostSecondMoment(block="rows"), SignOrthogonal(), Kronecker(), Rotated(),
+    Grafted(Identity(memory_class="fixed"), SIGN), Dual("rows"), Dual("columns"), Dual("sign"), Dual("spectral")
+], ids=lambda tr: tr.name)
+def test_ce_readout_step_uses_the_transform_coordinate_bound(transform):
+    """Distinguish a flat direction from sqrt(d) by the nearer log slope, on both storage orientations."""
+    for axis, power in enumerate(transform.peak_axes):
+        ratio = _label_action(transform, 512, axis) / _label_action(transform, 32, axis)
+        slope = math.log(ratio, 512 / 32)
+        assert abs(slope - power / 2) < abs(slope - (1 - power) / 2), (axis, ratio)
+
+
+def test_the_label_action_check_rejects_a_transposed_declaration(monkeypatch):
+    rows = Elementwise(moment="rows")
+    wrong = Elementwise(moment="columns").peak_axes
+    monkeypatch.setattr(Elementwise, "peak_axes", wrong)
+    with pytest.raises(AssertionError):
+        test_ce_readout_step_uses_the_transform_coordinate_bound(rows)
+
+
+@pytest.mark.parametrize("optimizer", [SGD, ADAM, Chain(Elementwise(moment="rows")), Chain(Elementwise(moment="columns")),
+                                      Chain(Elementwise(moment="factored")), LAMB, LARS, Chain(GRADIENT_RMS),
+                                      Sphere(SGD, per="row"), Chain(Balanced())], ids=lambda opt: opt.name)
+def test_readout_lr_is_sized_to_the_executed_label_step(optimizer):
+    from tensor_engine import format_table
+    d = derive_for(_ce_readout(), optimizer)
+    r, rules = d.params["p"], parameterize(d, optimizer)
+    assert r.grad == Mono.of(width="-1/2")
+    tr = optimizer.transform_for(r.param, r.geometry)
+    if optimizer.manifold_for(r.param, r.geometry) is not None:
+        # The executed step is scaled to each row's own fixed radius, regardless of its norm before scaling.
+        concentrated = False
+    else:
+        concentrated = _label_action(tr, 512, False) / _label_action(tr, 32, False) > (512 / 32) ** .25
+    short = concentrated and not optimizer.sized_by_peak(r.param, r.geometry)
+    assert rules["p"].lr == (r.grad if short else Mono())
+    assert ("p*" in format_table(rules)) == short
+    assert any(isinstance(i, NotMaximal) and "p" in i.params for i in d.issues) == concentrated
+
+
+def test_damping_includes_the_class_peak_in_the_update_and_propagated_change():
+    from tensor_engine.step_damping import Estimate, damping
+    opt = Chain(GRADIENT_RMS)
+    d = derive_for(_ce_readout(), opt)
+    expected = Estimate(Mono.of(width="-1/2"))
+    report = damping(d, opt, steps=1)
+    assert report.update("p", 1) == report.change[0]["p"] == expected
+    assert orders(d, opt).update[0]["p"] == expected.value
 
 
 def test_a_falling_step_is_sized_by_the_training_gradient():
