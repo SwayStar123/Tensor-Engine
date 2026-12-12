@@ -28,7 +28,7 @@ from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag,
 from ..rulelang import semantics
 from ..index_maps import IndexMap, Map, position_wise
 from .base import (first_order, ANY, AT_LEAST, AT_MOST, EXACT, FEATURES, MAPS, NORMALISED, PARAM, POSITION, SCALE,
-                   UNIT, Base, BaseValue, Dependence, FloorRows, GatedStatistic, InitRows, OwnGains, Premise,
+                   UNIT, Base, BaseValue, Dependence, FloorRows, InitRows, OwnGains, Premise,
                    Primitive, RowMultiple, Sums, Tail, UnsupportedFirstStepError, backward_sum, bounding,
                    constant_start, couples_slots, floor_bound, floor_ratio, floor_read, gradient_formed,
                    mapped_parameter, param_axes, passes, per_entry_support, refuse_unknown_gain, rescaled, same_axes,
@@ -861,9 +861,10 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         atom below E m - eps, a fixed-size group)."""
         name = op.output.name
         if x.gated:
-            raise GatedStatistic(self.kind, op, f"{name}: its rows' mean square carries per-use factors (`Stat.gated`) "
-                                 "and varies per use: read jointly with the factors' backward, conditioned on their "
-                                 "latent (`latent`)")
+            raise UnsupportedFirstStepError(
+                self.kind, op, f"{name}: its rows' mean square carries per-use factors (`Stat.gated`) and varies per "
+                "use, so the step is an expectation over the per-use latent, with no closed form or certified "
+                "enclosure derived (todo O17(f))")
         def floor(atom):
             return 0.0 if kind == "layer" else atom.floor       # centring removes a constant row
 

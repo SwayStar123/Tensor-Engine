@@ -842,12 +842,6 @@ def _cross(other):
     return steps[("W_v", 0)].cross_factor(steps[(other, 0)], 4.0)
 
 
-def _paired(draws_a, draws_b):
-    step = next(iter(_clean_result().params.values()))
-    a, b = (replace(step, drawn=tuple((w, step) for w in draws)) for draws in (draws_a, draws_b))
-    return a.paired(b, lambda x, y: 1.0)
-
-
 def _sc(**fields):
     return StepContext(context(), 1, 4, frozenset(), **fields)
 
@@ -938,8 +932,6 @@ STEP = {
         lambda delta, mean=0.0: _law(delta=delta, mean=mean), (Stat(0.1),),
         [(Stat(0.1, profile=np.ones(3)),), (Stat(0.1, profile=np.ones(16)), 1.0)], FirstStepRefused),
     "tensor_engine.step_constants:ParamStep.cross_factor": guards(_cross, ("W_z",), [("W_out",)], FirstStepRefused),
-    "tensor_engine.step_constants:ParamStep.paired": guards(_paired, ((), ()), [((1.0,), ()), ((0.0,), (0.0,))],
-                                                            FirstStepRefused),
     "tensor_engine.step_constants:StepContext.coherence": guards(
         _coherence, (Stat(1.0), Stat(1.0, loss_kernel=KERNEL)),
         [(Stat(1.0, positions=2), Stat(1.0, loss_kernel=KERNEL)), (Stat(1.0), Stat(1.0))],

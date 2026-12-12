@@ -10,7 +10,6 @@ import pytest
 import torch
 
 from tensor_engine import ADAM, MUON, Graph, derive_for, parameterize
-from tensor_engine import latent as latent_module
 from tensor_engine.along import Along
 from tensor_engine.errors import FirstStepRefused
 from tensor_engine.primitives import PRIMITIVES
@@ -19,7 +18,6 @@ from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.step_constants import Stat, StepContext, step_constants
 from tensor_engine.torch_model import GraphModel, Shape
-from tensor_engine.torch_ops import sinkhorn
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import _ratios_of
 from tests import bands
@@ -204,67 +202,8 @@ def test_heads_repeated_along_a_fixed_axis_refuse_a_step_that_is_not_entrywise()
         _predict("gqa_fixed", "muon")
 
 
-def _shifted_logits():
-    """Sinkhorn logits with a mean every entry shares: a shifted linear regrouped into the matrix."""
-    g = Graph()
-    vocab, d, n, x = _copies(g)
-    flat = g.offset(g.linear(g.norm(x, "xh", gain=False), (g.dim("nn"),), "W_res"), "shift", value=3.0)
-    mixing = g.sinkhorn(g.reshape(flat, (n, n), "square"), n, n, "B")
-    g.loss(g.linear(g.mix(mixing, x, n, "mixed"), vocab, "head"), CROSS_ENTROPY)
-    return g
-
-
-def test_a_cotangent_the_executed_jacobian_annihilates_has_exactly_no_energy():
-    """A cotangent constant along a Sinkhorn's sources (copies' readout) through its executed Jacobian leaves a
-    rounding of order eps^2 of its terms' energy: exactly 0 (`latent._vanishing`), as a cotangent off that null space is
-    kept down to energies far below its terms'."""
-    jacobian = _sinkhorn_jacobian(20, 1e-6)
-    constant = np.kron(np.eye(4), np.ones((4, 4)))      # each row's cotangent alike along its sources
-    g = Stat(1.0, along=Along(0.0, constant))
-
-    def through(cotangent):
-        zero = latent_module._vanishing(SINKHORN_OP, cotangent, jacobian, _sinkhorn_jacobian(20, 0.0))
-        return latent_module._through(g, cotangent, jacobian, zero)
-    assert through(constant).rms == 0.0
-    noise = np.random.default_rng(1).standard_normal((16, 16))
-    perturbed = constant * (1.0 + 3.0 * np.finfo(float).eps * (noise + noise.T) / 2)     # its own rounding
-    assert through(perturbed).rms == 0.0
-    near = constant + 1e-6 * np.eye(16)
-    assert through(near).rms > 0.0
-
-
-SINKHORN_OP = SimpleNamespace(kind="sinkhorn", attrs={})
-
-
-def _sinkhorn_jacobian(iters, eps):
-    logits = torch.tensor(np.random.default_rng(0).standard_normal((4, 4)))
-    jacobian = torch.autograd.functional.jacobian(lambda z: sinkhorn(z, iters, eps).reshape(-1), logits)
-    return jacobian.reshape(16, 16).numpy()
-
-
-@pytest.mark.parametrize(("iters", "eps", "carried"), [(1, 1e-3, True), (1, 1e-6, True), (1, 1e-7, True),
-                                                       (1, 1e-8, False), (1, 1e-9, False), (20, 1e-3, False),
-                                                       (20, 5e-2, False)])
-def test_a_gradient_carried_by_eps_alone_is_refused_wherever_it_exceeds_rounding(iters, eps, carried):
-    """One Sinkhorn iteration's last (column) normalisation annihilates a cotangent constant along each column's rows
-    exactly at eps = 0 and up to an O(eps) gradient at eps (~2 eps^2 of its terms' energy at this draw): a gradient of
-    eps alone, refused wherever it exceeds the rounding bound gamma_n, at every eps above ~6e-8, not only where it
-    straddles it; below, a rounding (exactly 0); so is the reverse. Twenty iterations annihilate it to rounding at any
-    of these eps."""
-    constant = np.kron(np.ones((4, 4)), np.eye(4))
-    run = lambda: latent_module._vanishing(SINKHORN_OP, constant, _sinkhorn_jacobian(iters, eps),
-                                           _sinkhorn_jacobian(iters, 0.0))
-    if carried:
-        with pytest.raises(UnsupportedFirstStepError, match="carried by its eps alone"):
-            run()
-    else:
-        assert run().all()
-    if carried:     # the reverse: annihilated with eps only
-        with pytest.raises(UnsupportedFirstStepError, match="carried by its eps alone"):
-            latent_module._vanishing(SINKHORN_OP, constant, _sinkhorn_jacobian(iters, 0.0),
-                                     _sinkhorn_jacobian(iters, eps))
-    with pytest.raises(UnsupportedFirstStepError, match="not finite"):       # eps = 0 undefined: undecided
-        latent_module._vanishing(SINKHORN_OP, constant, _sinkhorn_jacobian(iters, eps), np.full((16, 16), np.nan))
-    off = constant + np.eye(16)         # a cotangent off the null space: read whatever its size, no rounding test
-    assert not latent_module._vanishing(SINKHORN_OP, off, _sinkhorn_jacobian(iters, eps),
-                                        _sinkhorn_jacobian(iters, 0.0)).any()
+def test_a_normalisation_of_gated_experts_is_refused_as_an_expectation_over_the_per_use_latent():
+    """Gates weighing a fixed number of experts make the normalisation's statistic vary per use: the step is an
+    expectation over the gates' latent, with no closed form or certified enclosure derived (todo O17(f))."""
+    with pytest.raises(UnsupportedFirstStepError, match=r"expectation over the per-use latent"):
+        _predict("gated_experts", "adam")

@@ -11,6 +11,7 @@ from functools import cache
 from types import SimpleNamespace
 from unittest import mock
 
+import numpy as np
 import torch
 from torch import nn
 
@@ -28,7 +29,8 @@ from tensor_engine.primitives import PRIMITIVES, base, of
 from tensor_engine.primitives import reshape as reshape_module
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.primitives.depth_push import DepthPush
-from tensor_engine.primitives.mix import Mix, mix
+from tensor_engine.primitives.hyper_residual import conformance_graph
+from tensor_engine.primitives.mix import Mix, mix, mixed_stream
 from tensor_engine.primitives.reshape import Reshape
 from tensor_engine.formats import E4M3
 from tensor_engine.frontend import _symbolic_trace, trace
@@ -38,7 +40,8 @@ from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.parameterization import parameterize
 from tensor_engine.rulelang import X
 from tensor_engine.score_clip import clip_plan
-from tensor_engine.step_constants import step_constants
+from tensor_engine.along import Along
+from tensor_engine.step_constants import Stat, StepContext, step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_ops import Context
 from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer
@@ -511,7 +514,21 @@ def _misplaced():
     return Mix().trace(None, SimpleNamespace(name="m"), (weights, values))
 
 
+def _mixed_stream_backward(gradient):
+    """`mixed_stream`'s backward over one source into four targets (`hyper_residual`'s write) on an output gradient
+    ``gradient`` of Stat fields over the targets: a read, an unread along, an unread share or an oblique one."""
+    op = next(op for op in conformance_graph().ops if op.kind == "hyper_residual")
+    ctx = SimpleNamespace(size=lambda dim: MHC_BASE[dim.name],
+                          numel=lambda dims: math.prod(MHC_BASE[dim.name] for dim in dims), factor=lambda op: 1.0)
+    sc = StepContext(ctx, batch=1, seq_len=1, tracked=frozenset())
+    _, backward = mixed_stream(sc, op, Stat(1.0, along=Along(0.5)), Stat(1.0, along=Along(0.0)), 1, 4, 256, 1.0)
+    return backward(Stat(1.0, **{"along": Along(0.0, np.eye(4)), "radial": 1.0, **gradient}))
+
+
 MIX = {
+    "tensor_engine.primitives.mix:mixed_stream.<locals>.backward": guards(
+        _mixed_stream_backward, ({},), [({"along": None},), ({"radial": None},), ({"oblique": True},)],
+        UnsupportedFirstStepError),
     "tensor_engine.primitives.mix:Mix.first_step": guards(
         lambda kw: _mixed(**kw), ({"targets": False},), [({"keys": SEQ, "targets": False, "copies": False},), ({},),
                                                        ({"width": 0, "copies": False},)], FirstStepRefused),

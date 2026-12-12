@@ -1,4 +1,4 @@
-"""Planted faults of the seeded escape's, the latent laws', the routing rules', the pool, sinkhorn, feature-softmax,
+"""Planted faults of the seeded escape's, the routing rules', the pool, sinkhorn, feature-softmax,
 contract and act primitives', the bounds', the depth law's, the solver certificates' and a few other refusals."""
 from __future__ import annotations
 
@@ -14,9 +14,7 @@ import numpy as np
 import torch
 from torch import nn
 
-from tensor_engine import (ADAM, SGD, Coherence, Mono, bounds, calculus, depth_law, derive_for, desiderata, latent,
-                           seeded, solve)
-from tensor_engine.along import Along
+from tensor_engine import ADAM, SGD, Coherence, Mono, bounds, depth_law, derive_for, desiderata, seeded, solve
 from tensor_engine.assumptions import Assumptions, DataLaw
 from tensor_engine.calculus import (SHAMPOO2, Assignment, Chain, Grafted, Identity, ManifoldStep, Orthogonal,
                                     Sphere)
@@ -26,7 +24,6 @@ from tensor_engine.errors import DerivationError, FrontendError, LimitRefusal, U
 from tensor_engine.exponents import ONE, Affine, Var
 from tensor_engine.frontend import trace
 from tensor_engine.graph import POSITION_INDEX, Graph
-from tensor_engine.latent import Latent
 from tensor_engine.lp import SearchCertificate
 from tensor_engine.model_zoo.models import mlp, prenorm_mlp_stack
 from tensor_engine.newton_schulz import spectrum_status
@@ -36,7 +33,7 @@ from tensor_engine.primitives import contract, of, softmax
 from tensor_engine.primitives import pool as pool_module
 from tensor_engine.primitives import sinkhorn as sinkhorn_module
 from tensor_engine.primitives.act import Act, input_regime
-from tensor_engine.primitives.base import GatedStatistic, UndeclaredSums, UnsupportedFirstStepError, forward_accumulation
+from tensor_engine.primitives.base import UndeclaredSums, UnsupportedFirstStepError, forward_accumulation
 from tensor_engine.primitives.contract import Contract
 from tensor_engine.primitives.feature_softmax import FeatureSoftmax, joint_growth, sharpness_deviation
 from tensor_engine.primitives.linear import Linear
@@ -45,7 +42,6 @@ from tensor_engine.primitives.route import moe_block
 from tensor_engine.primitives.sinkhorn import Sinkhorn
 from tensor_engine.relative import Relative
 from tensor_engine.rescaling import absorbed
-from tensor_engine.step_constants import GradientLaw, Stat, dense_columns
 from tensor_engine.torch_ops import sinkhorn
 from tensor_engine.torch_routing import AuxFreeBias, HashRouting, QuantileBalancing
 from tensor_engine.tp.nulltest import particle_t
@@ -55,7 +51,6 @@ from tensor_engine.tp.tape import Node
 from tensor_engine.update_norms import ADAMUON, Balanced
 from tensor_engine.use_kernels import Uses
 from tensor_engine.validate import at_measurement
-from tests.first_step_mhc_cases import _predict
 from tests.plants import Plant, calls, guards
 from tests.step_constants_cases import SIGNAL_CASES, SKEWED_TARGETS, _attention_graph, predict
 from tests.test_bounds_rank import POLAR_MOMENT, _one_use
@@ -197,132 +192,6 @@ SEEDED = {
               lambda: _scaling().steps(0.1, 0.01, {}), raises=ValueError)),
     "tensor_engine.seeded:escape_scaling": _against(_escape, (lambda: _escape("gradient_coupled_l2"), DerivationError),
                                                     (lambda: _escape("one_minus_beta1", NARROW), DerivationError)),
-}
-
-
-# ---- the latent -------------------------------------------------------------------------------------------------
-FEW = {"REPLICAS": 2, "POINTS": 1, "MAX_POINTS": 1, "GROUP": 4}    # a few draw groups: a cheap quadrature
-
-
-def _few(case: str = "written_whole", optimizer: str = "sgd", tolerance: float = 1.0):
-    """`_predict` on a few of the latent's draw groups, its errors judged against ``tolerance``."""
-    with mock.patch.multiple(latent, **FEW, TOLERANCE=tolerance):
-        return _predict(case, optimizer)
-
-
-@functools.cache
-def _latent_calls(name: str, owner=latent, case: str = "two_sources_shared") -> list[tuple]:
-    """Arguments of ``owner.name``'s calls in the first step of mHC ``case`` (two sources: refused at their values)."""
-    def run():
-        with contextlib.suppress(DerivationError):
-            _few(case)
-    return [args for args, _ in calls(owner, name, run)]
-
-
-def _condition(stat=lambda s, size: s, xs=lambda xs: xs):
-    """`Latent.condition`'s first call, its statistic (given its source's size) and inputs changed."""
-    lat, iid, op, inputs, own, sc, origin = _latent_calls("condition", Latent)[0]
-    return lat.condition(iid, op, xs(inputs), stat(own, sc.ctx.numel(op.output.dims)), sc, origin)
-
-
-def _executed(g=None):
-    """`Latent.executed`'s first call, its backward run on cotangent ``g`` (None: not run)."""
-    lat, *args = _latent_calls("executed", Latent)[0]
-    rule, out = lat.executed(*args)
-    return out if g is None else rule.backward(g)
-
-
-def _probe(fault: str | None = None):
-    """`_probe` on the instances of `written_tanh`'s gated norm: a composition refusing its own statistic again
-    ("again"), or a refused op with no source upstream ("sourceless")."""
-    model, instances, _, refused = _latent_calls("conditioned", case="written_tanh")[0]
-    if fault == "sourceless":
-        refused = GatedStatistic("norm", instances[0][0], None)
-
-    def compose(probe):
-        if fault == "again":
-            raise GatedStatistic("norm", refused.op, None)
-    return latent._probe(instances, model.ctx, compose, refused)
-
-
-def _sources(twice: bool):
-    """`sources` upstream of `written_tanh`'s gated norm, with its source repeated upstream of a second instance."""
-    model, instances, _, refused = _latent_calls("conditioned", case="written_tanh")[0]
-    if twice:
-        (source,) = latent.sources(instances, model.ctx, [refused.op]).sources
-        gated = next(found for found in instances if found[0] is refused.op)
-        instances = [*instances, instances[source], (refused.op, gated[1], (len(instances),))]
-    return latent.sources(instances, model.ctx, [refused.op])
-
-
-@functools.cache
-def _quadrature_call() -> tuple:
-    return _latent_calls("_quadrature", case="written_whole")[0]
-
-
-def _quadrature(finite: bool):
-    """`_quadrature` at its recorded draws, the first draw's first use stepped by a user's transform whose first-step
-    gain is not finite unless ``finite``."""
-    draws, replicas = _quadrature_call()
-    if not finite:
-        draw = draws[0]
-        key = next(iter(draw.entries))
-        entry = draw.entries[key]
-        transform = entry.transform
-        with mock.patch.object(calculus, "_TRANSFORMS", []):      # outside the engine's registry
-            class Unbounded(type(transform)):
-                def first_step(self, law, betas):
-                    return dataclasses.replace(super().first_step(law, betas), gain=float("inf"))
-        unbounded = Unbounded(**{f.name: getattr(transform, f.name) for f in dataclasses.fields(transform) if f.init})
-        draws = [dataclasses.replace(draw, entries={**draw.entries,
-                                                    key: dataclasses.replace(entry, transform=unbounded)}),
-                 *draws[1:]]
-    with mock.patch.multiple(latent, **FEW):
-        return latent._quadrature(draws, replicas)
-
-
-def _law(delta: Stat = Stat(1.0), rows: int = 4) -> GradientLaw:
-    x = Stat(1.0)
-    return GradientLaw(rows, dense_columns(rows, 8, x), 1.0, delta, 8, True, x)
-
-
-SINKHORN_LIKE = SimpleNamespace(kind="sinkhorn", attrs={})
-UNIT = np.eye(2)
-LATENT = {
-    "tensor_engine.latent:Latent.admit": Plant(lambda: _few("written_tanh"),
-                                               lambda: Latent.admit(*_latent_calls("admit", Latent)[0]),
-                                               raises=UnsupportedFirstStepError),
-    "tensor_engine.latent:Latent.condition": _against(
-        _condition, (lambda: _condition(lambda s, size: dataclasses.replace(s, along=None)), UnsupportedFirstStepError),
-        (lambda: _condition(xs=lambda xs: [dataclasses.replace(x, rho_across=2.0) for x in xs]),
-         UnsupportedFirstStepError),
-        (lambda: _condition(lambda s, size: dataclasses.replace(s, along=Along(0.0, -np.eye(size)))),
-         UnsupportedFirstStepError)),
-    "tensor_engine.latent:Latent.executed": Plant(lambda: _few("written_tanh_biased"), _executed,
-                                                  raises=UnsupportedFirstStepError),
-    "tensor_engine.latent:Latent.executed.<locals>.backward": Plant(
-        lambda: _executed(Stat(1.0)), lambda: _executed(Stat(1.0, along=Along(0.0))), raises=UnsupportedFirstStepError),
-    "tensor_engine.latent:_fluctuating": Plant(lambda: _few("two_sources_shared"),
-                                               lambda: latent._fluctuating(*_latent_calls("_fluctuating")[0]),
-                                               raises=UnsupportedFirstStepError),
-    "tensor_engine.latent:_vanishing": guards(latent._vanishing, (SINKHORN_LIKE, UNIT, UNIT, UNIT), [
-        (SINKHORN_LIKE, UNIT, UNIT, np.full((2, 2), np.nan)), (SINKHORN_LIKE, UNIT, UNIT, np.diag([1.0, 0.0]))],
-        raises=UnsupportedFirstStepError),
-    "tensor_engine.latent:sources": Plant(lambda: _sources(True), lambda: _sources(False), raises=DerivationError),
-    "tensor_engine.latent:_probe": guards(_probe, (), [("again",), ("sourceless",)], raises=DerivationError),
-    "tensor_engine.latent:conditioned": guards(_few, (), [("written_whole", "muon"), ("written_whole", "sgd", 0.0)],
-                                               raises=DerivationError),
-    "tensor_engine.latent:_entries": guards(latent._entries, ([SimpleNamespace(entries={("W", 0): None})] * 2,), [
-        ([SimpleNamespace(entries={("W", 0): None}), SimpleNamespace(entries={})],)], raises=DerivationError),
-    "tensor_engine.latent:_quadrature": Plant(lambda: _quadrature(False), lambda: _quadrature(True),
-                                              raises=DerivationError),
-    "tensor_engine.latent:mixed_law": guards(latent.mixed_law, ([_law()] * latent.GROUP,), [([_law()],)],
-                                             raises=DerivationError),
-    "tensor_engine.latent:_blend": guards(latent._blend, ([1.0, 2.0], np.array([0.5, 0.5])), [
-        ([None, 2.0], np.array([0.5, 0.5]))], raises=DerivationError),
-    "tensor_engine.latent:_rows": guards(latent._rows, (_law(),), [
-        (_law(Stat(1.0, along=Along(None, np.eye(4)))),), (_law(Stat(1.0, along=Along(0.0, np.eye(3)))),),
-        (_law(Stat(1.0, along=Along(0.0, -np.eye(4)))),)], raises=DerivationError),
 }
 
 
@@ -1103,5 +972,5 @@ NOT_CHECKS = {
     "tensor_engine.primitives.pool:_shared_input.<locals>.refuse": "unplantable: refuses unconditionally (called only "
                                                                    "to refuse), so no clean case returns",
 }
-PLANTS = (SEEDED | LATENT | POOL | SINKHORN | BOUNDS | DEPTH_LAW | FEATURE_SOFTMAX | CONTRACT | SPLIT | RESCALING
+PLANTS = (SEEDED | POOL | SINKHORN | BOUNDS | DEPTH_LAW | FEATURE_SOFTMAX | CONTRACT | SPLIT | RESCALING
           | SMALL | SOLVER_CERTIFICATES | ROUTING)
