@@ -1,13 +1,13 @@
 /- The transformer of `Transformer/Net.lean` as an AdamNet program (`Transformer/Spec.lean`): its vector parameters
    (`Vec`), instruction labels (`Tag`) and their numbering by dependency rank (`numbering`).
 
-   Labels per layer l, head h, positions p, r and output o; backward rows are n times the loss gradients. Forward: the
-   stream `x l p` and its mean square `msx`; per layer the norm output `a`, the uses `q` `k` `v`, the score moments `s`,
-   the head output `A`, the use `o`, the mid stream `y` (`msy`), the norm output `b`, the uses `hid` `dn`; then `z` and
-   the output moments `f`. Backward: `dz`, `rF`, `dx`; per layer the transposed uses `dd` `db` `dA` `bq` `bk` `bv`, the
-   rows `dh` `dy` `dv` `dq` `dk` `da`, the moments `dP` and the radial moments `rM`, `rA`.
-   Ranks: forward block l at 12 l + (0..11), top at 12 L + (0..6), backward block l at `bw L l` + (0..12), blocks in
-   reverse order; the numbering is (rank, injective encoding) (`AttnNet.Numbering.ofKey`). -/
+   Labels per layer l, head h, positions p, r and output o; backward rows are the IR's adjoints (reverse-mode
+   signals). Forward: the stream `x l p` and its mean square `msx`; per layer the norm output `a`, the uses `q` `k`
+   `v`, the score moments `s`, the head output `A`, the use `o`, the mid stream `y` (`msy`), the norm output `b`, the
+   uses `hid` `dn`; then `z` and the output moments `f`. Backward: `dz`, `rF`, `dx`; per layer the transposed uses
+   `dd` `db` `dA` `bq` `bk` `bv`, the rows `dh` `dy` `dv` `dq` `dk` `da`, the moments `dP` and the radial moments
+   `rM`, `rA`. Ranks: forward block l at 12 l + (0..11), top at 12 L + (0..6), backward block l at `bw L l` + (0..12),
+   blocks in reverse order; the numbering is (rank, injective encoding) (`AttnNet.Numbering.ofKey`). -/
 import TensorEngine.Proofs.AttentionLimit.Classes
 
 noncomputable section

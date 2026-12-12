@@ -47,7 +47,7 @@ def stated(sources: tuple[Tensor, ...]) -> tuple[Stated, ...]:
     return (replace(UNCANCELLED_PATHS, at=tuple(t.name for t in sources)),)
 
 
-def _passes(op: Op) -> bool:
+def scalar_cone_op(op: Op) -> bool:
     """A cone op: a fixed scalar function with no growing factor (a growing one bounds the cone: its output is a source)."""
     return (op.param is None and of(op).scalar_function(op) is not None and of(op).stream_role is None
             and (not op.has_factor or op.attrs.get("factor") == ONE))
@@ -61,7 +61,7 @@ def _cones(graph: Graph) -> tuple[dict[Tensor, Cone], tuple[Tensor, ...]]:
     index = {op: i for i, op in enumerate(graph.ops)}
     found, undetermined = {}, []
     for u in graph.tensors.values():
-        if u.producer is not None and _passes(u.producer):
+        if u.producer is not None and scalar_cone_op(u.producer):
             continue            # a cone tensor of its own source's cone
         ops = _cone_ops(u, readers, index)
         inside = set(ops)
@@ -87,7 +87,7 @@ def _cone_ops(u: Tensor, readers: dict, index: dict) -> list[Op]:
     reached, todo = set(), [u]
     while todo:
         for op in readers.get(todo.pop(), ()):
-            if op not in reached and _passes(op):
+            if op not in reached and scalar_cone_op(op):
                 reached.add(op)
                 todo.append(op.output)
     pure, mixed, ops = {u}, set(), []
