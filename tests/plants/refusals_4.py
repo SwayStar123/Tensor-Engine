@@ -44,7 +44,7 @@ from tensor_engine.primitives.hyper_residual import HyperResidual
 from tensor_engine.primitives.keymask import Keymask, Visibility, _within, keymask, members, visible
 from tensor_engine.primitives.linear import Linear, _row_gradient, spatial
 from tensor_engine.primitives.position_reduce import PositionReduce, fixed_reduction_dims, reduction_shape
-from tensor_engine.primitives.softmax import (ScoreClasses, classified, first_step_visibility, pairs_of, readable,
+from tensor_engine.primitives.softmax import (ScoreClasses, classified, first_step_visibility, pairs_of,
                                               row_law, row_visibility, softmax, softmax_pairs, visible_rows)
 from tensor_engine.sde import Undetermined
 from tensor_engine.step_constants import Coupling, step_constants
@@ -450,9 +450,6 @@ ATTENTION = {
               lambda: pairs_of(_masked()[0], _masked()[1], None, None, MASKED), raises=DerivationError),
         Plant(lambda: _mix_query_count(False, False), lambda: _mix_query_count(False, True), raises=DerivationError),
     ),
-    "tensor_engine.primitives.softmax:readable": Plant(lambda: readable("planted", torch.zeros(1, 2, 2)),
-                                                       lambda: readable("causal", torch.zeros(1, 2, 2)),
-                                                       raises=ValueError),
     "tensor_engine.primitives.softmax:row_law": guards(
         row_law, (ROWS, 1.0, 2, np.zeros(3)), ((np.ones(3), 1.0, 2), (ROWS, -1.0, 2), (ROWS, 1.0, 2, np.zeros(2)))),
     "tensor_engine.primitives.softmax:row_visibility": Plant(

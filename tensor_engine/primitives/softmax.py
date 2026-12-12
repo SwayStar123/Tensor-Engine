@@ -590,17 +590,3 @@ def visible_rows(mask: Visibility, queries: int, keys: int) -> np.ndarray:
 
 def _empty_rows(visible: np.ndarray) -> np.ndarray:
     return np.flatnonzero(~visible.any(axis=1))
-
-
-def readable(mask: str, constants):
-    """The scores (batch, queries, keys, *lead) a softmax row reads (not -inf), from the scores' structural
-    ``constants``, under the causal mask (key <= query) or none."""
-    import torch
-    if mask not in MASKS:
-        raise ValueError(f"unknown softmax mask {mask!r}")
-    finite = constants != float("-inf")
-    if mask == "none":
-        return finite
-    queries, keys = constants.shape[1:3]
-    causal = torch.ones(queries, keys, dtype=torch.bool).tril()
-    return finite & causal.reshape(1, queries, keys, *[1] * (finite.dim() - 3))

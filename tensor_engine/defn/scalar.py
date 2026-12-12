@@ -84,13 +84,17 @@ def _encode(op, nodes, floors, ceilings, precision):
             return axis(x[2]), tables.setdefault(tuple(x[1]), len(tables) + 1)
         return None
 
+    def converted(x):
+        if precision == "exact":
+            return x
+        import torch
+        formats = (torch.float16, torch.bfloat16, torch.float32, torch.float64)
+        dtype = next(t for t in formats if str(t) == f"torch.{precision}")
+        return torch.as_tensor(float(x) if isinstance(x, Real) else x, dtype=dtype).tolist()
+
     def literal(x):
-        if precision != "exact":
-            import torch
-            formats = (torch.float16, torch.bfloat16, torch.float32, torch.float64)
-            dtype = next(t for t in formats if str(t) == f"torch.{precision}")
-            x = float(torch.tensor(float(x), dtype=dtype))
-        return _number(x) if math.isfinite(x) else None
+        value = converted(x)
+        return _number(value) if math.isfinite(value) else None
 
     def extent(l):
         if isinstance(l.extent, int):
@@ -112,6 +116,9 @@ def _encode(op, nodes, floors, ceilings, precision):
             return isinstance(v, Real) and math.isfinite(v)
 
         if not every_entry(value, numeric):
+            return "_ 0 0"
+        value = converted(value)
+        if not every_entry(value, math.isfinite):
             return "_ 0 0"
         lower = ("positive" if every_entry(value, lambda v: v > 0) else
                  "negative" if every_entry(value, lambda v: v < 0) else
