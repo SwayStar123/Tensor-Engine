@@ -1183,12 +1183,13 @@ class Overstep(DerivationError):
 
 def peak_gradients(derivation, optimizer) -> dict[str, Scale]:
     """Each gradient-linear step's peak P (`Optimizer.sized_by_peak`, `ParamResult.grad_peak`), lr = mu - P: from its
-    training-scale gradient, each undamped recurrence (both brackets) where a step over-steps raises P to that step's
-    gradient, until none does. Nondecreasing on the exponent lattice; it need not stop at the least stable P (the
+    training-scale entry peak, each undamped recurrence (both brackets) raises P to cover each step's RMS times
+    its class-coordinate peak ratio. Nondecreasing on the exponent lattice; it need not stop at the least stable P (the
     gradients need not be monotone in P: open, P59 Q5). Raises the recurrence's refusal, and refuses where a
     recurrence is cut before its fixed point (later steps unread) or no stable peak is found."""
-    peak = {p: r.grad for p, r in derivation.params.items()
+    peak = {p: r.grad + r.peak_ratio for p, r in derivation.params.items()
             if r.mu is not None and optimizer.sized_by_peak(r.param, r.geometry)}
+    ratios = {p: derivation.params[p].peak_ratio for p in peak if derivation.params[p].peak_ratio != ONE}
     rounds = len(derivation.graph.tensors) + len(peak) + 1
     for _ in range(rounds):
         try:
@@ -1196,12 +1197,18 @@ def peak_gradients(derivation, optimizer) -> dict[str, Scale]:
         except Overstep as over:
             if not over.grads or not over.grads.keys() <= peak.keys():
                 raise
-            peak = peak | {p: peak[p].max(g) for p, g in over.grads.items()}
+            peak = peak | {p: peak[p].max(g + derivation.params[p].peak_ratio) for p, g in over.grads.items()}
             continue
         if not run.bracketed:
             raise DerivationError("peak_gradients: a recurrence is refused or cut before its fixed point, so a later "
                                   "step may over-step its peak")
-        return peak
+        # A step can fit in RMS while a class entry still exceeds the bound.
+        raised = {p: mono_max([peak[p], *(step[p] + ratio for bracket in (run, run.lower)
+                                          for step in bracket.grad if step[p] is not None)])
+                  for p, ratio in ratios.items()}
+        if all(g == peak[p] for p, g in raised.items()):
+            return peak
+        peak.update(raised)
     raise DerivationError(f"peak_gradients: no stable peak within {rounds} rounds: {peak}")
 
 
@@ -1389,7 +1396,9 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
 
     steady = {"grad": {p: training[p] for p in trained}, "update": {p: scales[p].mu for p in trained},
               "tensor_grad": tensor_grad, "delta": change}
-    time = {p: core.TimeParam(_time_step(optimizer, graph.params[p], geometry[p], scales[p].mu, sized[p], eps_at[p]),
+    time = {p: core.TimeParam(_time_step(optimizer, graph.params[p], geometry[p],
+                                         scales[p].mu - optimizer.step_peak_excess(derivation.params[p]),
+                                         sized[p], eps_at[p]),
                               on.update[p], p in stepping, on.moved[p] if p in stepping else None)
             for p in trained}
     out = Orders([], [], [], [], steady, (TRANSIENT_PROPAGATION, *shares), time=time)

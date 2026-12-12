@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import NamedTuple
 
 from .checks import Passed
 from .exponents import ONE, Mono
@@ -61,10 +62,10 @@ def ce_axis(t) -> int | None:
 
 
 def _ce_count(t) -> Mono | None:
-    """The count of classes when uniform targets range over the whole class axis."""
+    """The active class count. Pairwise backward sums run over visible pairs, not all physical keys."""
     from .errors import DerivationError
     from .graph import Dim
-    from .primitives.base import loss_key_count, visible_keys
+    from .primitives.base import key_axis, loss_key_count
     axis = ce_axis(t)
     if axis == -1:
         d = t.dims[0]
@@ -73,7 +74,13 @@ def _ce_count(t) -> Mono | None:
         extent, keys = loss_key_count(t)
         if isinstance(extent, Dim):
             extent = extent.extent
-        scale = keys[0] if visible_keys(t) is None and len(keys) == 1 else None
+        if len(keys) != 1 and extent != 1:
+            raise DerivationError(f"{t.name}: visible class count for pairwise cross-entropy is not derived")
+        scale = keys[0] if keys else None
+    elif key_axis(t) is True:
+        raise DerivationError(f"{t.name}: physical key axis for pairwise cross-entropy is not derived")
+    elif all(dim.extent == 1 for dim in t.dims):
+        extent, scale = 1, None
     else:
         return None
     if extent == 1:
@@ -84,16 +91,12 @@ def _ce_count(t) -> Mono | None:
 def seed_premise(graph, t):
     """The premise of a growing boundary's per-entry RMS, if any."""
     from .assumptions import SPREAD_CE_TARGETS, UNIT_LOSS_GRADIENT
-    from .primitives.base import contracted_pairs, key_axis
     kind = graph.objectives[t].law
     if kind != "cross_entropy":
         return UNIT_LOSS_GRADIENT if any(dim.size.powers for dim in t.dims) or not seed_attained(graph, t) else None
     count = _ce_count(t)
     if count is not None:
         return SPREAD_CE_TARGETS if count.powers else None
-    if key_axis(t) is True:
-        pairs = contracted_pairs(t)
-        return UNIT_LOSS_GRADIENT if pairs is not None and pairs.keys.powers else None
     return UNIT_LOSS_GRADIENT if any(dim.size.powers for dim in t.dims) else None
 
 
@@ -113,10 +116,57 @@ def seed_attained(graph, t) -> Passed:
     return not all(dim.base_size == 1 and not dim.size.powers for dim in t.dims)
 
 
+class Seed(NamedTuple):
+    """Orders per active coordinate: the backward reads RMS, stability also reads the largest entry."""
+    rms: Mono
+    peak: Mono
+
+
+def seed_orders(graph, t) -> Seed:
+    """Uniform independent labels: E||p-e_y||² ∈ [1-1/d, 2-2/d] but E|1-p_y| = 1-1/d."""
+    count = _ce_count(t) if graph.objectives[t].law == "cross_entropy" else None
+    scale = reduction(graph, t)
+    return Seed(scale if count is None else scale - count / 2, scale)
+
+
 def seed(graph, t) -> Mono:
     """Per-entry cotangent RMS relative to the base, including the declared reductions."""
-    count = _ce_count(t) if graph.objectives[t].law == "cross_entropy" else None
-    return reduction(graph, t) + (ONE if count is None else -count / 2)
+    return seed_orders(graph, t).rms
+
+
+def peak_ratios(graph):
+    """Bound the peak/RMS ratio on parameter axes retaining a concentrated class index. A matrix contraction
+    back to its input sums that index away; a tied parameter must meet the largest bound of its uses."""
+    from .primitives import of
+    from .primitives.base import backward_cuts, linked_slots
+    from .provenance import broadcast_axes
+
+    ratios = {}
+    for t in graph.loss_inputs:
+        rms, peak = seed_orders(graph, t)
+        if rms == peak or ce_axis(t) != -1:
+            continue
+        pending, seen = [(t, 0)], set()
+        while pending:
+            x, axis = pending.pop()
+            op = x.producer
+            if op is None or (x, axis) in seen:
+                continue
+            seen.add((x, axis))
+            linked = linked_slots(op, of(op).axis_links(op))
+            slots = linked.get(("out", axis), ())
+            cuts, detached = backward_cuts(op)
+            indexed = op.param is not None and axis not in broadcast_axes(op, linked)
+            if indexed and not detached:
+                name = op.param.name
+                ratios[name] = ratios.get(name, ONE).max(peak - rms)
+            inputs = [s[1:] for s in slots if s[0] == "in"]
+            if not inputs and not indexed:
+                # A regroup can hide the class axis without mixing its entries. Retain the bound on unplaced axes.
+                inputs = [(i, j) for i, t_in in enumerate(op.inputs) for j in range(len(t_in.dims))
+                          if ("in", i, j) not in linked]
+            pending.extend((op.inputs[i], j) for i, j in inputs if not cuts[i])
+    return ratios
 
 
 def reduction(graph, t) -> Mono:

@@ -9,7 +9,7 @@ from torch import nn
 
 from tensor_engine import (ADAM, CROSS_ENTROPY, MSE, SGD, EngineOptimizer, Graph, Mono, Objective, derive_for,
                            format_table, parameterize, trace, validate)
-from tensor_engine.assumptions import SPREAD_CE_TARGETS, UNIT_LOSS_GRADIENT, DataLaw
+from tensor_engine.assumptions import EPS_DAMPED_ONSET, SPREAD_CE_TARGETS, UNIT_LOSS_GRADIENT, DataLaw
 from tensor_engine.errors import DerivationError, FirstStepRefused, FrontendError, UnsupportedMeasurementError
 from tensor_engine.objectives import seed_attained
 from tensor_engine.sde import TrainingScale, parameter_schedules
@@ -226,6 +226,27 @@ def test_cross_entropy_over_one_class_or_no_class_dims_has_no_attained_seed(clas
                else graph.linear(y, graph.dim("c", base_size=classes), "U"), CROSS_ENTROPY)
     (t,) = graph.loss_inputs
     assert seed_attained(graph, t) is attained
+    if not attained:
+        with pytest.raises(DerivationError, match="one-class cross-entropy"):
+            derive_for(graph, SGD)
+
+
+def test_ce_rejects_all_singleton_feature_axes_and_underived_key_support():
+    from tensor_engine.objectives import seed
+
+    graph = Graph(seq=Mono.of(tokens=1))
+    one = graph.dim("one", base_size=1)
+    singleton = graph.input("scalar", (one, one), encoding="dense")
+    graph.loss(singleton, CROSS_ENTROPY)
+    with pytest.raises(DerivationError, match="one-class"):
+        seed(graph, singleton)
+    q = graph.input("q", one, encoding="dense")
+    scores = graph.contract(q, q, one, "scores")
+    window = graph.keymask(scores, "window", "window", count=2)
+    unknown = graph.mul(window, scores, "unresolved_mask")
+    graph.loss(unknown, CROSS_ENTROPY)
+    with pytest.raises(DerivationError, match="visible class count"):
+        seed(graph, unknown)
 
 
 def test_a_fixed_boundary_needs_no_feature_reduction():
@@ -307,6 +328,42 @@ def test_scores_cross_entropy_derives_the_seed_over_keys_not_heads(keys_case):
     else:
         assert seed_premise(graph, scores) == (SPREAD_CE_TARGETS if grow_keys else None)
         assert measured[1] / measured[0] == pytest.approx(seed(graph, scores).value(ratios) ** 2)
+
+
+def test_masked_ce_uses_the_visible_key_count_only_once():
+    """A growing causal window on a longer sequence: visible RMS and full-array RMS have different orders."""
+    from tensor_engine.objectives import seed_orders, seed_premise
+
+    graph = Graph(seq=Mono.of(tokens=2))
+    f = graph.dim("f", base_size=2)
+    q = graph.input("q", f, encoding="dense")
+    window = graph.dim("window", tokens=1, base_size=2)
+    scores = graph.keymask(graph.contract(q, q, f, "scores"), "causal", "window", count=window)
+    graph.loss(scores, CROSS_ENTROPY)
+    rms, peak = seed_orders(graph, scores)
+    assert rms == -window.size / 2 and peak == Mono()
+    assert seed_premise(graph, scores) == SPREAD_CE_TARGETS
+    for ratio in (1, 4):
+        shape = Shape({"f": 2, "window": 2}, AxisRatios({"tokens": ratio}), {})
+        model = GraphModel(graph, None, {}, shape).double()
+        n = 4 * ratio ** 2
+        q_data = torch.zeros(1, n, 2, dtype=torch.float64, requires_grad=True)
+        (y,), _ = model(None, inputs={"q": q_data})
+        y.retain_grad()
+        validate.mean_loss(graph, [y], None, 1, shape.ratios).backward()
+        visible = torch.isfinite(y)
+        assert not torch.count_nonzero(y.grad[~visible])
+        counts = visible.sum(dim=2).double()
+        torch.testing.assert_close((n * y.grad).square().sum(dim=2), 1 - counts.reciprocal())
+        full = counts == shape.size(graph, "window")
+        torch.testing.assert_close((n * y.grad[full]).square().sum(dim=1) / (counts[full] - 1),
+                                   counts[full].new_full(counts[full].shape, rms.value(shape.ratios) ** 2 / 2))
+
+
+def test_a_scaled_ce_head_states_target_spread_and_possible_adam_damping():
+    rules = parameterize(derive_for(_hand_built(CROSS_ENTROPY), ADAM), ADAM)
+    assert {SPREAD_CE_TARGETS, EPS_DAMPED_ONSET} <= set(rules["W_out"].assumes)
+    assert f"@ {SPREAD_CE_TARGETS.name}: {SPREAD_CE_TARGETS.statement}" in format_table(rules)
 
 
 def test_broadcast_scores_do_not_inherit_the_singleton_key_cap():

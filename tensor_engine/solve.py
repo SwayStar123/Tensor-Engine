@@ -113,7 +113,7 @@ from .fixpoint import Diverges, Jumps, Unsolved, substituted
 from .grades import rescaled
 from .counts import CountAnalysis, absolute, count_scale, layout_lead, position_counts, scale_grows
 from .graph import AVERAGED, Dim, Graph, Op, Param, Tensor, along_scale, batch_factor, total_size
-from .objectives import seed as objective_seed, seed_attained, seed_premise
+from .objectives import peak_ratios, seed as objective_seed, seed_attained, seed_premise
 from .lp import Certificate as SolveCertificate
 from .lp import Polyhedron, SearchCertificate, SearchNode, highs_status
 from .lp import (FeasibleRows, Inexact, Row, adjusted, exact_dual, farkas_support, infeasibility_witness,
@@ -326,6 +326,7 @@ class ParamResult:
     layer_grads: tuple[Mono | Envelope, ...] = ()
     # The gradient lower bound without each conditional index-read premise, where weaker.
     eps_support: tuple[tuple[Stated, Scale | None], ...] = ()
+    peak_ratio: Scale = ONE     # peak/RMS across a concentrated class index (`objectives.peak_ratios`)
 
 
 @dataclass(frozen=True)
@@ -4274,7 +4275,7 @@ def _peak_sized_steps(d: Derivation, optimizer) -> None:
         if (gap := peak_sized_step(name, r, degree)) is not None:
             d.issues.append(gap)
         below = (SGD_PEAK,) if gap is not None or name in premised else ()
-        if name not in premised:        # the readings compared rest on their path's premises: none decided there
+        if name not in premised and r.peak_ratio == ONE:   # peak/RMS across classes is only an upper bound
             decide(d, PEAK_STEP_ONSET, *_peak_onset(run, name, peak, degree))
         if not below:
             decide(d, SGD_PEAK, Decision.DERIVED, f"{name}: its peak is its training-scale gradient on every ray")
@@ -8430,6 +8431,7 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
                                                     ctx, grad, param_grads)
     ctx.issues.extend(missing)
     read, held, free = loss_read(graph), untrained(graph), gradient_free(graph)
+    ratios = rule_memo.once(("class peaks", graph), graph, lambda: peak_ratios(graph))
     for name, param in graph.params.items():
         if name not in param_grads and name not in free:    # reached only through parts read at none
             ctx.issues.append(f"parameter {name} does not reach the loss" if name not in read else
@@ -8445,7 +8447,8 @@ def _resolved(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpt
         params[name] = (ParamResult(param, s.sigma, None, None, geometry[name], structure) if name in free
                         else ParamResult(param, s.sigma, s.mu, param_grads[name], geometry[name], structure,
                                          unproven=name in proven, proven_grad=proven.get(name),
-                                         layer_grads=layers.get(name, ()), eps_support=tuple(support.get(name, ()))))
+                                         layer_grads=layers.get(name, ()), eps_support=tuple(support.get(name, ())),
+                                         peak_ratio=ratios.get(name, ONE)))
     grown = _grown_maps(graph, assumptions, change)
     ctx.issues.extend(_grown_operator_issues(grown, assumptions))
 

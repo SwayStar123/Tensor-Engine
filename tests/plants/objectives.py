@@ -73,11 +73,27 @@ def _ce_seed(classes: int):
     return seed(g, logits)
 
 
+def _pair_seed(fault: str | None):
+    g = Graph(seq=Mono.of(tokens=1))
+    h, f = g.dim("heads"), g.dim("features")
+    x = g.input("x", (h, f), encoding="dense")
+    scores = g.contract(x, x, f, "scores")
+    window = g.keymask(scores, "window", "window", count=2)
+    if fault == "support":
+        window = g.mul(window, scores, "unknown")
+    if fault == "layout":
+        window.layout = ("batch", g.seq, h, g.seq)
+    g.loss(window, CROSS_ENTROPY)
+    return seed(g, window)
+
+
 UNDECLARED = Objective()
 WIDE = Mono.of(width=1)
 
 PLANTS = {
-    "tensor_engine.objectives:_ce_count": guards(_ce_seed, (2,), [(1,)], DerivationError),
+    "tensor_engine.objectives:_ce_count": (
+        *guards(_ce_seed, (2,), [(1,)], DerivationError),
+        *guards(_pair_seed, (None,), [("support",), ("layout",)], DerivationError)),
     "tensor_engine.objectives:seed_attained": Plant(lambda: _read(seed_attained, MSE),
                                                      lambda: _read(seed_attained, CROSS_ENTROPY)),
     "tensor_engine.solve:reading_attained": (

@@ -151,7 +151,20 @@ class Optimizer:
     def step_gradient(self, r) -> Scale:
         """The gradient entry scale ``r``'s step is sized by: its peak where `sized_by_peak` and one is derived
         (`onset.peak_gradients`, under `GradientScale.TRAINING`), else its gradient."""
-        return r.grad_peak if r.grad_peak is not None and self.sized_by_peak(r.param, r.geometry) else r.grad
+        if r.grad is None or not self.sized_by_peak(r.param, r.geometry):
+            return r.grad
+        return r.grad_peak if r.grad_peak is not None else r.grad + r.peak_ratio
+
+    def step_peak_excess(self, r) -> Scale:
+        """Extra peak/RMS bound not already charged by step_gradient. A degree-zero entrywise transform caps
+        each coordinate. A coupled normalization need not: even a rank-one polar step preserves concentration."""
+        if r.peak_ratio == ONE:
+            return ONE
+        degree = self.noise_powers(r.param, r.geometry)[0]
+        if degree >= 1 or (degree == 0 and self.rule_data_for(r.param, r.geometry).entrywise):
+            return ONE
+        # A positive degree has already charged that fraction of the ratio in the step's entry rule.
+        return r.peak_ratio * (1 - max(0, degree))
 
     def normalises_after_filter(self, param, geometry: ParamGeometry) -> bool:
         """Whether this parameter's transform normalises its momentum-filtered gradient."""
@@ -289,7 +302,7 @@ class Optimizer:
         larger than the update the rules ask for."""
         from .sde import Undetermined
         step = self.step_entry(r, alpha, self.step_gradient(r))
-        return step if isinstance(step, Undetermined) else (r.mu - alpha) - step
+        return step if isinstance(step, Undetermined) else (r.mu - alpha) - step - self.step_peak_excess(r)
 
     def eps(self, r: ParamResult, alpha: Mono) -> Mono | None:
         return None

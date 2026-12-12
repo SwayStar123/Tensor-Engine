@@ -229,6 +229,53 @@ def test_cross_entropy_over_a_scaled_dim_derives_its_gradient_rms():
     assert not fired([row], SMALL_SIZES) and SPREAD_CE_TARGETS in row.stated and UNIT_LOSS_GRADIENT not in row.stated
 
 
+def test_ce_entry_peak_reaches_class_parameters_but_not_the_contracted_input():
+    """Equal-growing hidden and output axes are different index spaces even with the same Dim."""
+    g = Graph()
+    d = g.dim("d", width=1, base_size=16)
+    h = g.linear(g.input("x", g.dim("in", base_size=8), encoding="dense"), d, "a")
+    z = g.bias(g.linear(h, d, "b"), "c", zero_init=False)
+    g.loss(g.act(z, "tanh"), CROSS_ENTROPY)
+    derv = derive_for(g, SGD)
+    assert derv.params["a"].peak_ratio == Mono()
+    for name in ("b", "c"):
+        r = derv.params[name]
+        assert r.grad_peak == r.grad + d.size / 2
+        assert SGD_PEAK in derv.param_stated[name]
+
+
+def test_a_tied_readout_charges_its_transposed_class_index_once():
+    graph = Graph()
+    classes = graph.dim("classes", width=1, base_size=8)
+    h = graph.linear(graph.input("tokens", classes), graph.dim("features", base_size=16), "table")
+    graph.loss(graph.linear(h, classes, "logits", shared="table"), CROSS_ENTROPY)
+    d = derive_for(graph, SGD)
+    r = d.params["table"]
+    assert r.peak_ratio == classes.size / 2
+    assert parameterize(d, SGD)["table"].lr == r.mu - r.grad_peak
+    assert (r.grad + r.peak_ratio).le(r.grad_peak)
+
+
+def test_ce_readout_step_uses_the_transform_coordinate_bound():
+    from tensor_engine.calculus import Chain, Elementwise, Identity
+    from tensor_engine.update_norms import UnitRMS
+
+    graph = Graph()
+    classes = graph.dim("classes", width=1, base_size=64)
+    x = graph.input("x", graph.dim("features", base_size=32), encoding="dense")
+    graph.loss(graph.linear(x, classes, "p"), CROSS_ENTROPY)
+    for optimizer in (SGD, ADAM, MUON, Chain(UnitRMS(Identity(memory_class="fixed"), by="actual")),
+                      Chain(Elementwise(moment="rows"))):
+        d = derive_for(graph, optimizer)
+        r, rule = d.params["p"], parameterize(d, optimizer)["p"]
+        assert r.grad == -classes.size / 2
+        if optimizer is SGD:
+            assert r.grad_peak == rule.lr == Mono()
+        step = optimizer.step_entry(r, rule.multiplier, r.grad)
+        excess = Mono() if optimizer is ADAM else classes.size / 2
+        assert rule.lr + step + excess == r.mu
+
+
 def test_a_falling_step_is_sized_by_the_training_gradient():
     """`Optimizer.step_gradient` reads the peak only for a step growing with the gradient (degree > 0): Shampoo's
     inverse-root step (degree -1) is sized at the training scale even where the init gradient is the larger."""
