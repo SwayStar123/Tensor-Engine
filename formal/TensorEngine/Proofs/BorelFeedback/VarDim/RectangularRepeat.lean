@@ -10,6 +10,8 @@ noncomputable section
 
 namespace TensorEngine.BorelFeedback.VarDim
 
+set_option maxHeartbeats 800000
+
 open Programs Programs.Measurable VardimReal VardimReal.Forward VardimRate
 
 /-- Reuse C1's scalar block and first gates in a rectangular lift of the exact witness. -/
@@ -78,34 +80,60 @@ private lemma rect_borel : rectWitness.jointBorel 2 := by
     exact (measurable_pi_apply 0).comp measurable_fst
 
 /-- The initial column is standard normal; the cross multiplier is unused at step zero. -/
-private lemma first_integral (p : Scales) (hp : p.σ 0 = 1)
+lemma first_unit_integral {M L : ℕ} (P : Program (Fin 2) M L) (p : Scales)
+    (hu : ∀ u, P.freeze p 0 u = 1) (hp : p.σ 0 = 1)
     {g : Row 1 → ℝ} (hg : Measurable g) :
-    (∫ u, g u ∂(rectWitness.pop p 1).law) = ∫ z, g (fun _ => z) ∂ProbabilityTheory.gaussianReal 0 1 := by
+    (∫ u, g u ∂(P.pop p 1).law) = ∫ z, g (fun _ => z) ∂ProbabilityTheory.gaussianReal 0 1 := by
   let f := fun k (_ : Row k) => (1 : ℝ)
-  have hl : (rectWitness.pop p 1).law =
-      limLaw rectWitness.mat rectWitness.tr p.σ f 1 1 := by
-    rw [pop_law_of_frozen rectWitness p f (fun j hj => by
+  have hl : (P.pop p 1).law =
+      limLaw P.mat P.tr p.σ f 1 1 := by
+    rw [pop_law_of_frozen P p f (fun j hj => by
       have : j = 0 := by omega
       subst j
-      rfl)]
+      exact funext fun u => (hu u).symm)]
     simp only [limLaw]
     congr 1
   rw [hl]
   exact integral_limLaw_one (fun _ => measurable_const) (by simp [hp]) hg
+
+/-- A fresh orientation reading a nonzero multiple of the first unit column has positive pivot. -/
+lemma positive_third {M L K : ℕ} (P : Program (Fin 2) M L) (p : Scales)
+    (hB : P.jointBorel K) (hk : 2 ≤ K) (hu : ∀ u, P.freeze p 0 u = 1)
+    (h0 : p.σ 0 = 1) (h2 : 0 < p.σ 2)
+    (hempty : P.keep p 2 (cls P.mat P.tr 2) = ∅)
+    {c : ℝ} (hc : 0 < c) (hf : ∀ᵐ u ∂(P.pop p 2).law, P.freeze p 2 u = c * u 0) :
+    0 < P.pivot p 2 := by
+  have hr : ∀ᵐ u ∂(P.pop p 2).law,
+      resStar P.mat P.tr p.σ (P.freeze p) (P.pop p 2).law u ^ 2 = (p.σ 2 * c)^2 * u 0 ^ 2 := by
+    filter_upwards [hf] with u hu'
+    change (inp p.σ (P.freeze p) 2 2 u -
+      ∑ i ∈ P.keep p 2 (cls P.mat P.tr 2), P.coef p 2 i * inp p.σ (P.freeze p) 2 i u)^2 = _
+    rw [hempty,Finset.sum_empty,sub_zero]
+    change (p.σ 2 * P.freeze p 2 u)^2 = _
+    rw [hu',← mul_assoc,mul_pow]
+  have hsq : (∫ u : Row 2, u 0 ^ 2 ∂(P.pop p 2).law) = 1 := by
+    let h : 1 ≤ 2 := by decide
+    have hm := integral_map (μ := (P.pop p 2).law) (GenX.measurable_restrRow h).aemeasurable
+      (f := fun u : Row 1 => u 0 ^ 2) ((measurable_pi_apply 0).pow_const 2).aestronglyMeasurable
+    erw [population_window_restrRow hB h hk, first_unit_integral P p hu h0 ((measurable_pi_apply 0).pow_const 2)] at hm
+    exact hm.symm.trans (by simpa using integral_sq_gaussianReal_zero 1)
+  unfold Program.pivot qStar
+  rw [integral_congr_ae hr, integral_const_mul, hsq, mul_one]
+  exact sq_pos_of_pos (mul_pos h2 hc)
 
 lemma rect_pivots (p : Scales) (h0 : p.σ 0 = 1) (h1 : p.σ 1 = 1) (h2 : 0 < p.σ 2) :
     0 < rectWitness.pivot p 0 ∧ rectWitness.pivot p 1 = 0 ∧
       0 < rectWitness.pivot p 2 ∧
       rectWitness.keep p 1 (cls rectWitness.mat rectWitness.tr 1) = {0} ∧ rectWitness.coef p 1 0 = 1 := by
   let P := rectWitness
-  letI : IsProbabilityMeasure (P.pop p 1).law := population_probability rect_borel (by decide : 1 ≤ 2)
+  haveI : IsProbabilityMeasure (P.pop p 1).law := population_probability rect_borel (by decide : 1 ≤ 2)
   obtain ⟨ha,hb,hs,hc⟩ := repeat_unit P p rfl h0 h1 (fun _ => rfl) (fun _ => rfl)
   refine ⟨ha,hb,?_,hs,hc⟩
   have hθ : (P.pop p 2).θ 0 = 0 := by
     rw [windowPopulation_earlier_slot p _ (show P.time 0 ≤ 1 from le_rfl)]
     refine (windowPopulation_instruction (P := P) p 0 (k := 1) rfl).trans ?_
     change (∫ u : Row 1, u 0 ∂(rectWitness.pop p 1).law) = 0
-    rw [first_integral p h0 (measurable_pi_apply 0)]
+    rw [first_unit_integral P p (fun _ => rfl) h0 (measurable_pi_apply 0)]
     exact ProbabilityTheory.integral_id_gaussianReal
   have hf (u : Row 2) : P.freeze p 2 u = u 0 := by
     change (1 + (P.pop p 2).θ 0) * u 0 = _
@@ -116,20 +144,8 @@ lemma rect_pivots (p : Scales) (h0 : p.σ 0 = 1) (h1 : p.σ 1 = 1) (h2 : 0 < p.�
     obtain ⟨hlt,hcls,_⟩ := mem_retained_iff.1 hj
     have ht := ((cls_eq_iff P.mat P.tr).1 hcls).2
     interval_cases j <;> exact Bool.false_ne_true ht
-  have hr (u : Row 2) : resStar P.mat P.tr p.σ (P.freeze p) (P.pop p 2).law u = p.σ 2 * u 0 := by
-    change inp p.σ (P.freeze p) 2 2 u -
-      ∑ i ∈ P.keep p 2 (cls P.mat P.tr 2), P.coef p 2 i * inp p.σ (P.freeze p) 2 i u = _
-    simp only [hempty, Finset.sum_empty, sub_zero, inp, dite_eq_left le_rfl, hf]
-    rfl
-  have hsq : (∫ u : Row 2, u 0 ^ 2 ∂(P.pop p 2).law) = 1 := by
-    let h : 1 ≤ 2 := by decide
-    have hm := integral_map (μ := (P.pop p 2).law) (GenX.measurable_restrRow h).aemeasurable
-      (f := fun u : Row 1 => u 0 ^ 2) ((measurable_pi_apply 0).pow_const 2).aestronglyMeasurable
-    erw [population_window_restrRow rect_borel h le_rfl, first_integral p h0 ((measurable_pi_apply 0).pow_const 2)] at hm
-    exact hm.symm.trans (by simpa using integral_sq_gaussianReal_zero 1)
-  change 0 < qStar P.mat P.tr p.σ (P.freeze p) (P.pop p 2).law
-  simp only [qStar, hr, mul_pow, integral_const_mul, hsq, mul_one]
-  exact sq_pos_of_pos h2
+  apply positive_third P p rect_borel le_rfl (fun _ => rfl) h0 h2 hempty one_pos
+  exact ae_of_all _ fun u => (hf u).trans (one_mul _).symm
 
 private lemma balanced_rect_pivots {r : Fin 2 → ℝ} (hr : r ∈ ratioBox 2) :
     let p := rectWitness.balanced r
