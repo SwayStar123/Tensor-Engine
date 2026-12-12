@@ -277,7 +277,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     degree 20 is the core's limit).
     Cost (2026-12-12): the core's `quad` takes an interval of r (`expectRat_sound`), so float-noise r shares one
     request (`rms_range`); `quad_table.json` holds the core's replies at the gate set's cells, read under the quad
-    sources' digest. Gate set: quad COST_AFTER (was COST_BEFORE).
+    sources' digest. Gate set (36 files): quad 70 s of 6.9 ks test-seconds, 1.0 % (was 7.0 ks of 13.8 ks), the rest planted faults' fresh r.
   - **O19 Duration law off the matched horizon.** √B holds inside its regime; the lr's D power is an asserted γ_D
     (P135, findings 2026-11-19), undetermined without it. Measured local γ_D drifts (−0.37 → −0.11), so an assertion
     holds over a short range only. Next: B's §6 measurable (G^T H G / |G|² along tuned runs) to separate the two
