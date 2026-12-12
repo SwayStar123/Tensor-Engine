@@ -2327,6 +2327,7 @@ formal/TensorEngine/Proofs/RankFree/PivotWitness.lean
 formal/TensorEngine/Proofs/RankFree/PrefixLaw.lean
 formal/TensorEngine/Proofs/RankFree/PrefixRestrict.lean
 formal/TensorEngine/Proofs/RankFree/Program.lean
+formal/TensorEngine/Proofs/RankFree/RateAdapter.lean
 formal/TensorEngine/Proofs/RankFree/Reduction.lean
 formal/TensorEngine/Proofs/RankFree/RowTransfer.lean
 formal/TensorEngine/Proofs/RankFree/ScalarTransfer.lean

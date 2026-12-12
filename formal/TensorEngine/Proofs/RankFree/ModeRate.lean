@@ -1,4 +1,5 @@
 import TensorEngine.Proofs.RankFree.TransferDefs
+import TensorEngine.Proofs.RankFree.RateAdapter
 
 open MeasureTheory Finset Filter Topology
 open scoped ENNReal
@@ -108,50 +109,49 @@ lemma Mode.rate_zero (mode : Mode) : mode.rate (fun _ => 0) := by
   | fast => exact Rate.FastRate.zero
   | probability => exact Rate.rateIdeal_probRate.zero
 
-/-- Finite-dimensional continuous mapping needs only the finite-union rate calculus. -/
+private lemma cvI_map_real_tuple {M d : ℕ} {I : RatePred} (hI : Rate.RateIdeal I 2)
+    (μ : ∀ n, Measure (Draw M n)) (θ : ∀ n, Draw M n → Row d) (θ₀ : Row d)
+    (hθ : ∀ j, Rate.CvI I μ (fun n W => θ n W j) (θ₀ j))
+    (f : Row d → ℝ) (hf : ContinuousAt f θ₀) :
+    Rate.CvI I μ (fun n W => f (θ n W)) (f θ₀) := by
+  intro ε hε
+  obtain ⟨δ, hδ, hball⟩ := Metric.continuousAt_iff.mp hf ε hε
+  have hnorm := Rate.CvI.norm_pi hI hθ
+  refine hI.mono (fun n => measure_mono fun W hW => ?_) (hnorm δ hδ)
+  change ε ≤ |f (θ n W) - f θ₀| at hW
+  change δ ≤ |‖θ n W - θ₀‖ - 0|
+  rw [sub_zero, abs_of_nonneg (norm_nonneg _)]
+  by_contra! hd
+  have hF := hball (show dist (θ n W) θ₀ < δ by simpa only [dist_eq_norm] using hd)
+  rw [Real.dist_eq] at hF
+  exact (not_le_of_gt hF) hW
+
+/-- Finite-dimensional continuous mapping reuses the rate-ideal norm bound. -/
 lemma Mode.cv_map_tuple {M d : ℕ} (mode : Mode)
     (θ : ∀ n, Draw M n → Row d) (θ₀ : Row d)
     (hθ : ∀ j, Conv mode.rate (fun n W => θ n W j) (θ₀ j))
     (f : Row d → ℝ) (hf : ContinuousAt f θ₀) :
     Conv mode.rate (fun n W => f (θ n W)) (f θ₀) := by
-  intro ε hε
-  obtain ⟨δ, hδ, hball⟩ := Metric.continuousAt_iff.mp hf ε hε
-  let A (n : ℕ) (j : Fin d) := {W : Draw M n | δ / 2 ≤ |θ n W j - θ₀ j|}
-  have hrate : mode.rate fun n => ∑ j : Fin d, matsLaw M n (A n j) :=
-    mode.rate_finset_sum Finset.univ (fun j _ => hθ j (δ / 2) (by positivity))
-  refine mode.rate_mono (fun n => ?_) hrate
-  refine (measure_mono (t := ⋃ j ∈ (Finset.univ : Finset (Fin d)), A n j) ?_).trans
-    (measure_biUnion_finset_le _ _)
-  intro W hW
-  by_contra hnone
-  have hcoord (j : Fin d) : |θ n W j - θ₀ j| < δ / 2 := by
-    by_contra! h
-    exact hnone (Set.mem_iUnion.2 ⟨j, Set.mem_iUnion.2 ⟨Finset.mem_univ j, h⟩⟩)
-  have hb : dist (θ n W) θ₀ < δ := by
-    rw [dist_eq_norm]
-    have hh : ‖θ n W - θ₀‖ ≤ δ / 2 :=
-      (pi_norm_le_iff_of_nonneg (by positivity)).2 fun j => by
-        simpa only [Pi.sub_apply, Real.norm_eq_abs] using (hcoord j).le
-    linarith
-  have hsmall := hball hb
-  rw [Real.dist_eq] at hsmall
-  exact (not_le_of_gt hsmall) hW
+  cases mode with
+  | probability => exact cvI_map_real_tuple Rate.rateIdeal_probRate (matsLaw M) θ θ₀ hθ f hf
+  | fast =>
+    apply (Rate.cvIFast_iff_weighted (matsLaw M) _ _).mpr
+    intro q
+    exact cvI_map_real_tuple Rate.rateIdeal_invSqRate (Rate.widthWeighted (matsLaw M) q)
+      θ θ₀ (fun j => (Rate.cvIFast_iff_weighted (matsLaw M) _ _).mp (hθ j) q) f hf
 
-/-- Addition of limits in either mode. -/
+/-- Addition of limits uses the same rate-ideal calculus in both modes. -/
 lemma Mode.cv_add {M : ℕ} (mode : Mode) {X Y : ∀ n, Draw M n → ℝ} {x y : ℝ}
     (hX : Conv mode.rate X x) (hY : Conv mode.rate Y y) :
     Conv mode.rate (fun n W => X n W + Y n W) (x + y) := by
-  intro ε hε
-  refine mode.rate_mono (fun n => ?_) (mode.rate_add (hX (ε / 2) (by positivity)) (hY (ε / 2) (by positivity)))
-  refine (measure_mono (t := {W | ε / 2 ≤ |X n W - x|} ∪ {W | ε / 2 ≤ |Y n W - y|}) ?_).trans
-    (measure_union_le _ _)
-  intro W hW
-  by_contra hbad
-  simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_le] at hbad
-  have heq : X n W + Y n W - (x + y) = (X n W - x) + (Y n W - y) := by ring
-  change ε ≤ |X n W + Y n W - (x + y)| at hW
-  rw [heq] at hW
-  linarith [abs_add_le (X n W - x) (Y n W - y), hbad.1, hbad.2]
+  cases mode with
+  | probability => exact Rate.CvI.add Rate.rateIdeal_probRate hX hY
+  | fast =>
+    apply (Rate.cvIFast_iff_weighted (matsLaw M) _ _).mpr
+    intro q
+    exact Rate.CvI.add Rate.rateIdeal_invSqRate
+      ((Rate.cvIFast_iff_weighted (matsLaw M) _ _).mp hX q)
+      ((Rate.cvIFast_iff_weighted (matsLaw M) _ _).mp hY q)
 
 /-- A fixed boundedness cutoff and a vanishing variable control a vanishing error.
 In the fast mode the cutoff is fixed across tail exponents; in probability it
