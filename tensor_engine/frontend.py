@@ -377,7 +377,8 @@ SORTS = {"sort", "argsort"}     # data-dependent permutations (`_Builder.selecti
 RELABELS = {"where", "masked_fill", *CLAMPS}    # an integer result replacing ids at chosen entries (`_Builder.relabel`)
 # library losses: the module returns its prediction and the trace declares the loss (`objectives.Objective`)
 LOSS_FUNCTIONS = {F.cross_entropy: "CROSS_ENTROPY", F.mse_loss: "MSE"}
-MASK_HINT = "if this masks attention scores, mask them through F.scaled_dot_product_attention's attn_mask or is_causal"
+MASK_HINT = ("for normalized attention use F.scaled_dot_product_attention with is_causal=True or a fixed causal "
+             "or causal-window attn_mask (True means visible)")
 FEATURE_MAP_USE = ("a feature map of integer or per-sample scalar inputs (e.g. a sinusoidal timestep embedding) enters "
                    "the network only through a linear map")
 EMBEDDED_FEATURE_MAP = ("a reshape or arithmetic left these integer ids out of the canonical (batch, position) layout "
@@ -4647,8 +4648,8 @@ class _Builder:
                 self.exponents(block)
             except FrontendError:
                 return f"; it is read split into blocks {blocks}, and block {k} is no power law either"
-        return (f"; it is read split into blocks {blocks}, each a power law: blocks of different growth (a fused "
-                "projection) need a dim of their sum, which the engine does not have")
+        return (f"; it is read split into blocks {blocks}, each a power law. Use separate tensors for blocks of "
+                "different growth, for example separate projections")
 
     def factor(self, *values: float) -> Mono:
         return Mono.from_dict(self.exponents(values))
@@ -6406,9 +6407,15 @@ class _Builder:
         fills = {float(fill) for fill in fills}
         if x.kind != "float" or fills - {float("-inf"), lowest} or readers or self.val(mask).kind != "const" \
                 or not self.fixed_reads(mask):
-            raise FrontendError(f"{n.name}: {op_key(n)} of a computed tensor is modelled only as a fixed attention "
-                                "mask: a fixed table filling scores with -inf, read only by softmaxes over their last "
-                                f"(key) axis (fills {sorted(fills)}, other readers {readers})")
+            if any(op_key(user) == "exp" for user in n.users):
+                reason = f"{n.name}: unnormalized masked exp is unsupported (fills {sorted(fills)})"
+                if fills == {float("-inf")}:
+                    reason += f"; {MASK_HINT}"
+            else:
+                reason = (f"{n.name}: {op_key(n)} on scores requires a fixed table filling them with -inf or the "
+                          "dtype's lowest value, read only by softmaxes over their last (key) axis "
+                          f"(fills {sorted(fills)}, other readers {readers})")
+            raise FrontendError(reason)
         self.score_masks[n.name] = mask, true_means_visible
         return x
 
