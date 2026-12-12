@@ -9,6 +9,7 @@
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.Degenerate.Bridge
 import TensorEngine.Proofs.Programs.General.RowBasic
+import TensorEngine.Proofs.Programs.Transpose.AlgebraT
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

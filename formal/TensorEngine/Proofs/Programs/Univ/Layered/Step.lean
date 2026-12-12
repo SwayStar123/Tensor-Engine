@@ -3,6 +3,7 @@
    `stepLim` (the Gaussian average over the last block, with covariance the limit Gram matrix of its inputs). The
    rows of the last block are `Fin.append (prefix) (rowS X (a i))` (`gvarsR_block`), so `block_step` applies over the
    rest-of-matrices sample space, with the three hypotheses of that lemma supplied by the induction hypothesis. -/
+import TensorEngine.Proofs.Programs.General.X.RowWise
 import TensorEngine.Proofs.Programs.Univ.Layered.Append
 import TensorEngine.Proofs.Programs.Univ.Layered.Block
 import TensorEngine.Proofs.Programs.Univ.Layered.Inputs

@@ -1,51 +1,11 @@
-/- General NETSOR⊤: the earlier stages as special cases.
-   * No transposes (`tr ≡ false`): class maps (`cls_false_iff`, `cholRec_false`, `limStage_classmap`); the limit
-     row map is the stage-2 limit in `Degenerate/Special.lean` (`zG_false_free`, `netsorGen_reduces_to_reuse`).
-   * Class `FwdThenBwd`: wherever both master theorems apply, their limits coincide (`netsorGen_agrees_fwdThenBwd`,
-     by uniqueness of limits in probability). -/
-import TensorEngine.Proofs.Programs.General.X.Reuse
-import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.Programs.General.RowCvp
-
-open MeasureTheory ProbabilityTheory Finset Filter Topology
+/- Class invariance of the limit and the stored rows of the limit parameters. -/
+import TensorEngine.Proofs.Programs.General.RowBasic
 
 noncomputable section
 
 namespace TensorEngine.Programs
 
-open Limits (PseudoLipschitz)
-
 variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ)
-
-/-! ### Uniqueness of limits in probability -/
-
-lemma limit_unique {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
-    [∀ n, IsProbabilityMeasure (μ n)] {X : ∀ n, Ω n → ℝ} {a b : ℝ}
-    (ha : ∀ ε > 0, Tendsto (fun n => μ n {ω | ε ≤ |X n ω - a|}) atTop (𝓝 0))
-    (hb : ∀ ε > 0, Tendsto (fun n => μ n {ω | ε ≤ |X n ω - b|}) atTop (𝓝 0)) : a = b := by
-  by_contra hne
-  have hε : 0 < |a - b| / 2 := by
-    have := abs_pos.2 (sub_ne_zero.2 hne)
-    linarith
-  have hsum := (ha _ hε).add (hb _ hε)
-  rw [add_zero] at hsum
-  have hle : ∀ n, (1 : ENNReal) ≤ μ n {ω | |a - b| / 2 ≤ |X n ω - a|} + μ n {ω | |a - b| / 2 ≤ |X n ω - b|} := by
-    intro n
-    calc (1 : ENNReal) = μ n Set.univ := measure_univ.symm
-      _ ≤ μ n ({ω | |a - b| / 2 ≤ |X n ω - a|} ∪ {ω | |a - b| / 2 ≤ |X n ω - b|}) := by
-          refine measure_mono fun ω _ => ?_
-          by_contra hc
-          simp only [Set.mem_union, Set.mem_setOf_eq, not_or, not_le] at hc
-          have := abs_sub_le a (X n ω) b
-          rw [abs_sub_comm a (X n ω)] at this
-          linarith [hc.1, hc.2]
-      _ ≤ _ := measure_union_le _ _
-  have := ge_of_tendsto' hsum hle
-  exact absurd this (by norm_num)
-
-/-! ### No transposes -/
-
-section NoTranspose
 
 lemma limStage_classmap {N N' : ℕ} (c : ℕ → Fin N) (c' : ℕ → Fin N') (hc : ∀ s t, c s = c t ↔ c' s = c' t) :
     ∀ k, limStage c σ φ k = limStage c' σ φ k
@@ -65,21 +25,5 @@ lemma pg_thetaStarG (K : ℕ) : ∀ k, ∀ s < k, ∀ t (ht : t ≤ s) (q : Fin 
       · rw [pg_growP_old _ _ q hs' (lt_of_le_of_lt ht hs')]
         exact pg_thetaStarG K k s hs' t ht q
       · exact pg_growP_new _ _ q _
-
-end NoTranspose
-
-/-! ### One forward and one backward use per matrix -/
-
-/-- **Stage 3 agrees with the general theorem.** For a program of class `FwdThenBwd` where both nondegeneracy
-    hypotheses hold, the general limit equals the stage-3 limit for every pseudo-Lipschitz test function
-    (both are limits in probability of the same averages). -/
-theorem netsorGen_agrees_fwdThenBwd (hφ : ∀ m, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (φ m) L p) {K : ℕ}
-    (hFB : FwdThenBwd mat tr K) (hNDT : NonDegenerateT mat tr σ φ K) (hNDG : NonDegenerateG mat tr σ φ K)
-    (ψ : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ) (hψ : PseudoLipschitz ψ L p) :
-    ∫ ξ, ψ (zG mat tr σ φ K (thetaStarG mat tr σ φ K K) ξ) ∂(stdPi K)
-      = ∫ ξ, ψ (phiT mat σ φ K (thetaStar mat tr σ φ K) ξ) ∂(stdPi K) :=
-  limit_unique (μ := fun n => matsLaw M n) (X := fun n Ws => (∑ i, ψ (gvarsT mat tr σ φ n K Ws i)) / n)
-    (netsorGen_master mat tr σ φ hφ K hNDG ψ L p hψ)
-    (fun ε hε => netsorT_master mat tr σ φ hφ K hFB hNDT ψ L p hψ ε hε)
 
 end TensorEngine.Programs

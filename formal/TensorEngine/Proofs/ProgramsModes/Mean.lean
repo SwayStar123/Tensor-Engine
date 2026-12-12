@@ -1,4 +1,5 @@
 /- Mean estimates and TP3's PL modes for the executed rows of square moment-free NETSOR⊤. -/
+import TensorEngine.Proofs.Programs.General.RowCvp
 import TensorEngine.Proofs.ProgramsAS.Cor
 import TensorEngine.Proofs.ProgramsModes.ClassRows
 import TensorEngine.Proofs.ProgramsModes.Exchange

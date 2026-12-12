@@ -4,6 +4,8 @@ import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.General.LawG
 import TensorEngine.Proofs.Programs.General.RowAlg
 import TensorEngine.Proofs.Programs.General.RowLoc
+import TensorEngine.Proofs.Programs.General.X.RowWise
+import TensorEngine.Proofs.Programs.Rate.Param
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 
