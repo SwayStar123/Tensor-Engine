@@ -313,7 +313,7 @@ def _kept_features(op, sc, path):
             ix = move.ix
             if not isinstance(ix, t.Aff):
                 continue
-            k = move.args[0].labels.index(ix.axis) - 2
+            k = [l for l in move.args[0].labels if l.sort == t.FEATURE].index(ix.axis)
             start, stop = ix.lo[2][2], ix.hi[1][2]
             mask = np.zeros(shape[k], dtype=bool)
             mask[round(start * shape[k]):round(stop * shape[k])] = True        # `run`'s rounding

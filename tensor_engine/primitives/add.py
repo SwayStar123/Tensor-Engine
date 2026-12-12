@@ -10,7 +10,7 @@ from ..lipschitz import OpBound, const
 from ..netsor import Combine
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import (first_order, AT_LEAST, CARRIES, EXACT, FEATURES, KEPT, MASKED, NONNEGATIVE, POSITIVE, RELEASED,
+from .base import (first_order, AT_LEAST, EXACT, FEATURES, KEPT, MASKED, NONNEGATIVE, POSITIVE, RELEASED,
                    SHIFTS, ZERO, BaseValue, Dependence, InitRows, Primitive, Sums, centred_write, equal, heavier,
                    mix, own_sum, passes, released_zeros_stated, rescaled, scaled_tail, union_restrictions,
                    visible_keys, zero_write, NONPOSITIVE, entry_ceiling, entry_floor)
@@ -26,7 +26,6 @@ class Add(BaseValue, InitRows, Primitive):
     claims = rule_set.claims()
     unit_constant = False
     gradient_order = first_order
-    first_step_profile = CARRIES  # `Stat.profile`: both inputs get the output's gradient
     flip_sum = True
     equivariant = True
     affine = True

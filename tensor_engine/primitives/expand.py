@@ -7,7 +7,6 @@ read from the dims, which may coincide (e.g. as many kv heads as copies of each)
 from __future__ import annotations
 
 
-
 from ..defn import term
 from .. import lineage, rulelang
 from ..assumptions import UNCORRELATED_COPY_GRADIENTS

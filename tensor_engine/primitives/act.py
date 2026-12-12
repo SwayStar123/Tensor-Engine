@@ -17,7 +17,7 @@ from ..netsor import Nonlin, Outside
 from ..overlap import Carry, Role
 from ..defn import rules as exponents
 from ..defn import term
-from .base import (ALL, BOUNDED, CARRIES, POSITIVE, BaseValue,
+from .base import (ALL, BOUNDED, POSITIVE, BaseValue,
                    ConditionalMean, Dependence, centred_write,
                    Primitive, Sums, Tail, bounded, data_premises, entry_floor, entry_tail, passes, rescaled,
                    subgaussian, NONPOSITIVE, entry_ceiling)
@@ -186,7 +186,6 @@ class Act(BaseValue, ConditionalMean, Primitive):
     kind = "act"
     _, assumes, own_stated = _registered()
     sums_operands = False
-    first_step_profile = CARRIES  # `Stat.profile`: elementwise
     equivariant = True
     unit_constant = True
 
@@ -254,7 +253,6 @@ class Act(BaseValue, ConditionalMean, Primitive):
         return op.attrs["fn"] + (" (subgaussian)" if subgaussian_read(op) else " (nonpositive)" if nonpositive_read(op)
                                  else "")
 
-
     def entry_tail(self, op, tails):
         # |phi(x)| <= cap is bounded, independent as the input is (one scalar function per entry), as is an on-range phi
         # of a nonpositive input (exp x <= 1); |phi(x)| <= a + b |x| keeps the input's tail; an on-range phi keeps only
@@ -314,7 +312,6 @@ class Act(BaseValue, ConditionalMean, Primitive):
     def dependence(self, op):
         # a function of its one input at each coordinate (the input's law: the activation rules' Gaussian reading)
         return Dependence()
-
 
     def flat_at(self, op, values, graph):
         # phi'(c) == 0 exactly and as executed in every dtype

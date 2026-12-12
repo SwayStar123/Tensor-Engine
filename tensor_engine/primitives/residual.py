@@ -21,7 +21,7 @@ from ..lipschitz import OpBound, const, factor, normaliser
 from ..netsor import Combine, Outside
 from ..defn import fold, rules as exponents
 from ..defn import pointwise, term
-from .base import (first_order, AT_LEAST, BUFFERS_DIFFER, CARRIES, EXACT, IDENTICAL_PART, POSITION, UNIT, Accumulation,
+from .base import (first_order, AT_LEAST, BUFFERS_DIFFER, EXACT, IDENTICAL_PART, POSITION, UNIT, Accumulation,
                    BaseValue, Dependence, DepthShare, FloorRows, InitRows, KeepsStreamMoment, OwnGains,
                    Primitive, backward_sum, buffers_differ, centred_write, constant_start, derived_factor, equal,
                    floor_read, identical_share, key_axis, mix, passes, per_entry_support, rescaled,
@@ -76,7 +76,6 @@ def summed_share(primitive, op, derivation) -> DepthShare:
         init, reading = attained.init, f"{attained.init_reading}; {BUFFERS_DIFFER}"
     return DepthShare(stream, (branch,), each, mono_max(one_changes) if one_changes else None, init,
                       mono_max(changes) if changes else None, reading, SUMMED_BOUND)
-
 
 
 def _normalized(op) -> bool:
@@ -146,7 +145,6 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    first_step_profile = CARRIES  # `Stat.profile`: both inputs get the output's gradient, the branch's scaled
     equivariant = True
     constant_param = True                   # starts at ones
     stream_role = "update"

@@ -210,8 +210,6 @@ class SinkSoftmax(Primitive):
         return Value(out, list(scores.axes))
 
 
-
-
 def conformance_graph() -> Graph:
     """Causal multi-head attention whose softmax has a learned sink per head."""
     g = Graph()

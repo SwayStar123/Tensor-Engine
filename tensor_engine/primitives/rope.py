@@ -12,7 +12,7 @@ from ..errors import DerivationError
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const
 from ..rulelang import DX, G, X, claim, present
-from .base import first_order, MAPS, Dependence, Primitive, Sums, own_first, rescaled
+from .base import first_order, Dependence, Primitive, Sums, own_first, rescaled
 
 
 ROPE_BASE = 10000.0       # RoPE's conventional frequency base
@@ -31,7 +31,6 @@ class Rope(Primitive):
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    first_step_profile = MAPS  # `Stat.profile`: carried where each rotated pair has one scale
 
     builders = ("rope",)
 

@@ -12,7 +12,7 @@ from ..assumptions import BACKWARD_CLT_CONSTANT, Stated
 from ..errors import FirstStepRefused
 from ..primitives.base import (UnsupportedFirstStepError, mapped_parameter, refuse_unknown_gain, stored_std,
                                weight_std)
-from . import contractions, laws, structure, term as t
+from . import laws, structure, term as t
 from .step_pointwise import broadcast_uses, dense_gradient
 
 
@@ -221,12 +221,12 @@ def projection(d):
         raise FirstStepRefused(f"first-step coefficients of {op.output.name}: a transposed (tied), convolutional or "
                                "grouped use")
     ctx, x = sc.ctx, d.xs[0]
-    factor, sigma, selects = ctx.factor(op), weight_std(op, ctx), spec.lookup
+    factor, sigma, selects = d.scale(None), weight_std(op, ctx), spec.lookup
     # The input adjoint sums the output slots. The weight adjoint sums all use coordinates.
-    rows = ctx.numel(tuple(l.dim for l in contractions.summed(d.adjoint[0]) if l.sort == t.FEATURE))
+    rows = ctx.numel(d.summed(0))
     fan_in = ctx.numel(spec.fan)
     stored = stored_std(op, ctx)
-    copies = ctx.numel(op.inputs[0].dims) // fan_in
+    copies = ctx.numel(d.summed(None))
     row = x.law(spec.fan, fan_in).rows.get(spec.fan)
 
     def backward(g):

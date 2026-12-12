@@ -49,7 +49,6 @@ ORTHOGONAL_TERMS = Stated(
     "rows of one random matrix are orthogonal, others need not be")
 
 
-
 VALUES, OVER = Input(1), Var("over_size")
 AXIS = "copy_axis"                  # the summed dim, when it is one (`Mix.mix`)
 # the coordinates the weights' gradient sums over: the values' other dims, and the keys for pair values

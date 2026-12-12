@@ -19,7 +19,7 @@ from ..lipschitz import UNIT_BOUND, Bound, OpBound, const, extent, feature_axes,
 from ..overlap import Carry, Role
 from ..physical_layout import PhysicalLayout, expanded, factors
 from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
-from .base import (first_order, KEPT, MAPS, MOVES_COORDINATES, NORMALISED, POSITION, BaseValue, Dependence, InitRows,
+from .base import (first_order, KEPT, MOVES_COORDINATES, NORMALISED, POSITION, BaseValue, Dependence, InitRows,
                    Primitive, Sums, Tail, laid_out_pairwise, own_first, passes, rescaled)
 from .dependence import Gather
 
@@ -223,7 +223,6 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    first_step_profile = MAPS  # `Stat.profile`: a selection pads it; a regroup keeps its order
     carries_copies = True                   # a kept axis moves its slices whole
     affine = True
 

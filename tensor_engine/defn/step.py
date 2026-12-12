@@ -36,6 +36,19 @@ class Direction:
     def tangent(self, i):
         return diff.tangent(self.definition, i)
 
+    def scale(self, index):
+        """Coefficient of a contraction, read in the direction of one of its factors."""
+        move = self.tangent(index)
+        if isinstance(move, t.Ein) and isinstance(move.args[1], t.Fac):
+            return self.sc.ctx.factor(self.op)
+        if isinstance(self.out, t.Ein):
+            return 1.
+        raise NotImplementedError("no scalar coefficient of this contraction")
+
+    def summed(self, i):
+        """Feature slots eliminated by this adjoint product, not by the primal."""
+        return tuple(l.dim for l in contractions.summed(self.adjoint[i]) if l.sort == t.FEATURE)
+
     def scalar(self, i):
         """The constant and parameter coefficients of a local multiplier (unit incident direction)."""
         return affine(self.tangent(i), self.op, self.sc.ctx)
@@ -55,6 +68,8 @@ def affine(node, op, ctx):
             a, b = affine(x, op, ctx)
             c, d = affine(y, op, ctx)
             return (a + c, b + d) if node.fn == "add" else (a - c, b - d)
+        case t.Co(fn="ones_like"):
+            return 1., 0.
         case t.Ein(args=(x, y)) | t.Co(fn="mul", args=(x, y)):
             a, b = affine(x, op, ctx)
             c, d = affine(y, op, ctx)
@@ -84,7 +99,7 @@ def mask(op, condition):
 def _source(node):
     """The operand before a row's visibility predicate."""
     match node:
-        case t.Co(fn="where", args=(t.Pred(), source, t.Const(value=value))) if value == -math.inf:
+        case t.Co(fn="where", args=(t.Pred(), source, t.Const(value=value))) if isinstance(value, float) and math.isinf(value) and value < 0:
             return source
     return node
 
@@ -165,7 +180,9 @@ def _read(d):
             return _ein(d, product)
         case t.Move(ix=t.Cat()):
             return step_moves.concatenate(d.op, d.xs, d.sc, out)
-        case t.Input() | t.Move():
+        case t.Input(index=i):
+            return transport(d, d.xs[i], inherit=True)
+        case t.Move():
             path = t.walk(out)
             if any(isinstance(m, t.Move) and isinstance(m.ix, t.Bc) for m in path):
                 return step_moves.broadcast(d)
@@ -175,8 +192,106 @@ def _read(d):
     return None
 
 
+def excluded(out):
+    """Where the propagated law lacks a statistic required by the instruction."""
+    nodes = t.walk(out)
+    if isinstance(out, t.Rec):
+        return ('a causal matrix-state recurrence: its read is a contraction through products of '
+                'data-dependent transition matrices (claims.DELTA_RULE_UNROLL), for which the engine has '
+                'exponents but no Gaussian second moments of the gradient')
+    if any(l.sort == t.ENTRIES for l in out.labels):
+        if isinstance(out, t.Fold):
+            return ('writes an entry of the depth stack, an axis the first-step `Stat` does not carry (see '
+                'depth_stack)')
+        return ("the stack's entries (one per block) are an axis the first-step `Stat` does not carry: "
+                'reads mix them with weights and parameters see batch x seq x entries uses')
+    if isinstance(out, t.Ein) and contractions.mixture_axis(out):
+        return ("a softmax mixture over the depth stack's entries, an axis the first-step `Stat` does not "
+                'carry (see depth_stack), with a zero-initialised pseudo-query')
+    if any(isinstance(n, t.Sel) and n.along.sort == t.FEATURE for n in nodes):
+        return ('top-k routing sends each expert a data-dependent fraction of the positions, so an '
+                "expert's parameters are used at batch x seq x top / experts positions, not the uniform "
+                "batch x seq of `StepContext.uses`, and the selected weights depend on the router's "
+                'scores')
+    if any(isinstance(n, t.Param) and any(slot and slot[0] == "group_dims" for slot in n.slots) for n in nodes):
+        return 'a stack of member matrices: its first-step law is not derived'
+    for n in nodes:
+        if isinstance(n, t.Ein) and any(isinstance(a, t.Pred) for a in n.args):
+            if any(isinstance(a, t.Param) for a in n.args):
+                return ('its rows are read by unequal numbers of (query, key) pairs, and a random table makes the '
+                "scores of a query's row dependent, against the i.i.d. score rows the softmax's law "
+                'assumes')
+            if any(contractions.normalized(a) for a in n.args):
+                return ("a softmax over the groups of a position axis mixes positions: the weights' law over each "
+                'group and their covariance across positions are not derived')
+    if isinstance(out, t.Co) and out.fn == "div" and contractions.normalized(out) is None:
+        if any(contractions.normalized(n) for n in nodes):
+            return ("the executed map's moments over the logits' Gaussian law have no closed form or "
+                'certified enclosure: their sigma^2 coefficients are exact (results/pro_answers/P472, '
+                'refereed) but the proved remainder grows like 2^(4 x iterations), vacuous at any logit '
+                'RMS in use; a remainder uniform in the iterations is open (results/pro_prompts/P474)')
+    if isinstance(out, t.Red) and isinstance(out.arg, t.Co) and out.arg.fn == "where":
+        p = out.arg.args[0]
+        if isinstance(p, t.Pred) and p.pred[0] == "<=":
+            return 'scan requires first-step gradient statistics along its axis'
+    if isinstance(out, (t.Move, t.Input)):
+        for n in nodes:
+            if isinstance(n, t.Move) and isinstance(n.ix, t.Aff) and n.ix.tap is not None:
+                return 'unfold requires first-step gradient statistics'
+        if any(isinstance(n, t.Move) and isinstance(n.ix, (t.Mod, t.Aff))
+               and n.ix.axis.sort == t.POSITION for n in nodes) and not (isinstance(out, t.Move) and isinstance(out.ix, t.Cat)):
+            return 'spatial transform requires first-step gradient statistics'
+    if any(isinstance(n, t.Red) for n in nodes) and not laws.radial(out):
+        if any(isinstance(n, t.Move) and isinstance(n.ix, t.Aff) and n.ix.tap and n.ix.tap.sort != t.ENTRIES
+               for n in nodes) or any(isinstance(n, t.Pred) and n.pred[0] == "and" for n in nodes):
+            return 'spatial pooling requires first-step gradient statistics'
+    if isinstance(out, t.Move) and any(isinstance(n, t.Move) and isinstance(n.ix, t.Bc)
+                                        and n.ix.axis.sort == t.POSITION for n in nodes):
+        return 'spatial transform requires first-step gradient statistics'
+    if any(isinstance(n, t.Pred) and n.pred[0] == "=" and isinstance(n.pred[-1], tuple)
+           and n.pred[-1][0] == "floor32" for n in nodes):
+        return 'spatial transform requires first-step gradient statistics'
+    if isinstance(out, t.Co) and out.fn == "mul":
+        for node in nodes:
+            if isinstance(node, (t.Ein, t.Red)) and any(
+                    l.sort == t.POSITION for l in contractions.summed(node)) and isinstance(out.args[1], t.Fac):
+                return 'position reduction requires first-step gradient statistics'
+    return None
+
+
 def rule(definition, op, xs, y, sc):
-    result = _read(Direction(definition, op, xs, y, sc))
-    if result is None:
-        raise NotImplementedError(f"{op.kind}: no first-step rule and no stated exclusion")
-    return result
+    """Read the derivative on the same labels as the value, with no numerical probe of the kernel."""
+    out = definition.out
+    if reason := excluded(out):
+        raise UnsupportedFirstStepError(op.kind, op, reason)
+    if isinstance(out, t.Co) and out.fn == "mul" and any(
+            isinstance(a, t.Red) and a.how == "sum" and isinstance(a.arg, t.Input) for a in t.walk(out)):
+        raise FirstStepRefused(f"{op.output.name}: feature reduction requires coordinate covariance statistics")
+    return _read(Direction(definition, op, xs, y, sc)) or _missing(op)
+
+
+def _missing(op):
+    raise NotImplementedError(f"{op.kind}: no first-step rule and no stated exclusion")
+
+
+def profile(out):
+    """A diagonal multiplier carries scales. A gather, matrix or projection maps them in its adjoint."""
+    from . import step_moves
+    from .key_sum import over_keys
+    if isinstance(out, t.Input) or laws.radial(out) or structure.matrix(out) or step_moves.rotated_axis(out):
+        return "maps"
+    if isinstance(out, t.Ein) and over_keys(out, *out.args):
+        return "maps"
+    if isinstance(out, t.Move):
+        if isinstance(out.ix, t.Cat):
+            return "maps"
+        if all(isinstance(n.ix, (t.Radix, t.Gat, t.Aff)) for n in t.walk(out) if isinstance(n, t.Move)):
+            return "maps"
+        return None
+    if isinstance(out, t.Fold) and not any(isinstance(n, t.Ein) for n in t.walk(out)):
+        return "carries"
+    if isinstance(out, t.Co) and all(
+            not isinstance(n, (t.Ein, t.Red, t.Stop, t.Sel)) and not (isinstance(n, t.Co) and n.fn == "where")
+            for n in t.walk(out)):
+        return "carries"
+    return None

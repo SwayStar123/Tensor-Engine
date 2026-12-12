@@ -62,7 +62,7 @@ def scale(d):
     if "table_value" in d.op.attrs:
         raise FirstStepRefused(f"scale {d.op.output.name}: fixed table statistics are not implemented")
     x, = d.xs
-    f = d.sc.ctx.factor(d.op)
+    f = d.scalar(0)[0] if isinstance(d.out.args[0], t.Input) else d.sc.ctx.factor(d.op)
     along = x.along
     if f < 0 and along is not None and along.mean:
         along = replace(along, mean=-along.mean)
@@ -179,7 +179,7 @@ def image(op, xs, sc, node):
     # per-use factors
     at_zero = float(activation.numpy(np.zeros(()))) ** 2
     atom, row_atom = (None if a is None else replace(a, floor=at_zero if a.zero else 0.0,
-                                                     zero=a.zero and at_zero == 0.0)
+                                                     zero=a.zero and not at_zero)
                       for a in (xs[0].atom, xs[0].row_atom))
     if activation.zero_pieces and r > 0:
         share = sum(0.5 * (math.erf(hi / (r * math.sqrt(2))) - math.erf(lo / (r * math.sqrt(2))))
@@ -331,7 +331,7 @@ def translate(op, x, sc):
     def gradient(g):
         return constant_gradient(op, sc, g, x.positions, uses, stored)
 
-    if std == 0.0:
+    if not std:
         return StepRule(lambda g: (g,), abs_mean=x.abs, gradient=gradient, kurt=x.kurt, inherit=True,
                         structured=True, along=x.along, atom=x.atom, row_atom=x.row_atom)
     b = Stat(abs(std), 1.0, uses=sc.constant_uses(x.positions), positions=x.positions)
@@ -393,14 +393,17 @@ def affine_mixture(d):
     ma, mb = a.rms ** 2, b.rms ** 2
     # a + w (b - a) with w independent of a, b: E out^2 = (1 + s^2) ma + s^2 mb (as `predict`); the gradient to a is
     # (1 - w) g, to b is w g (claim LERP_BACKWARD), the weight's is Sum g (b - a) (claim GAIN_PARAM_GRADIENT)
-    uses = mix_uses(sc, [(a, (1 + s * s) * ma), (b, s * s * mb)]) if ma + mb > 0 else None
+    gains = [alpha * alpha + beta * beta * s * s for alpha, beta in slopes]
+    uses = mix_uses(sc, [(a, gains[0] * ma), (b, gains[1] * mb)]) if ma + mb > 0 else None
     # given w, an output entry is Gaussian of mean square m(w) = (1 - w)^2 ma + w^2 mb (a, b independent Gaussians), w
     # Gaussian over the entries: E|out| = sqrt(2/pi) E sqrt(m(w)), E out^4 = 3 E m(w)^2 (a scale mixture, not a Gaussian)
     abs_mean = math.sqrt(2 / math.pi) * _root_mean(ma, mb, s)
     # m(w) = ma - 2 ma w + (ma + mb) w^2, squared and averaged by the Gaussian moments of w
-    m_w = (ma, -2 * ma, ma + mb)
+    # Coefficients of the conditional variance sum_i ms_i (alpha_i + beta_i w)^2.
+    squares = [(a0 ** 2, 2 * a0 * b0, b0 ** 2) for a0, b0 in slopes]
+    m_w = tuple(sum(ms * c[j] for ms, c in zip((ma, mb), squares)) for j in range(3))
     m2 = sum(ci * cj * gaussian_moment(i + j, s) for i, ci in enumerate(m_w) for j, cj in enumerate(m_w))
-    kurt = 3.0 * m2 / ((1 + s * s) * ma + s * s * mb) ** 2 if ma + mb > 0 else 3.0
+    kurt = 3.0 * m2 / (gains[0] * ma + gains[1] * mb) ** 2 if ma + mb > 0 else 3.0
     diff_uses = mix_uses(sc, [(a, ma), (b, mb)]) if ma + mb > 0 else None
     diff = Stat(math.sqrt(ma + mb), mean_offdiagonal(diff_uses.within) if diff_uses else 0.0, None, sum_kurtosis(a, b),
                 diff_uses.across_mean if diff_uses else 0.0, diff_uses, positions=a.positions)
@@ -411,8 +414,8 @@ def affine_mixture(d):
         # d Sum |y|^2 / dw / 2 = Sum <a, b - a> + w Sum |b - a|^2, i.e. per output coordinate and use it scales -ms(a) + w (ms(a)
         # + ms(b)) (a, b independent): the skip path's own energy, summed coherently over the n terms of the weight, and a
         # part with the sign of the weight's init value w ~ N(0, s^2) (its spread)
-        mean = population_gradient(sc, g, -n * ma, ctx.multiplier(op))
-        spread = abs(population_gradient(sc, g, n * s * (ma + mb), ctx.multiplier(op)))
+        mean = population_gradient(sc, g, n * (m_w[1] / 2), ctx.multiplier(op))
+        spread = abs(population_gradient(sc, g, n * s * m_w[2], ctx.multiplier(op)))
         return dense_gradient(op, sc, diff, g, n, mean=mean, mean_sd=spread)
 
     def through(g, alpha, beta):

@@ -24,9 +24,8 @@ from ..overlap import Carry, Role
 from ..defn.scalar import machine_epsilon
 from ..defn import accumulate, normalise as radial, term
 from ..defn import rules as exponents
-from .base import (ANY, FEATURES, MAPS, NORMALISED, PARAM, POSITION, SCALE,
+from .base import (ANY, FEATURES, NORMALISED, PARAM, POSITION, SCALE,
                    BaseValue, Dependence, FloorRows, InitRows, Primitive, RowMultiple, Tail, constant_start, couples_slots, floor_bound, floor_read, passes, rescaled, unknown_value)
-
 
 
 # the norm kinds `NORM_SIGN_EQUIVARIANT` proves, and their facts
@@ -218,7 +217,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
     kind = "norm"
     sums_operands = False
     unit_constant = False
-    first_step_profile = MAPS  # `Stat.profile`: its projection adds a floor to every coordinate
     equivariant = True
     constant_param = True                   # starts at ones
 
@@ -274,7 +272,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         return tuple(sums)
 
     builders = ("norm",)
-
 
     def upstream_stated(self, op, d, optimizer):
         return (FIXED_NORM_GROUP_ENTRIES,) if undeclared_fixed_extent(op, d.graph) else ()
@@ -408,7 +405,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         read = super().lineage(op, ins, sweep)
         return lineage.unnormed(read) if _feature_group(op) == "growing" else read   # dividing out its input's norm
 
-
     def entry_tail(self, op, tails):
         # a per-position statistic over feature dims with a constant gain g bounds each group's mean square by g^2
         # whatever the input (ms / (ms + eps) <= 1; a LayerNorm's centred one too; an l2 norm's square sum by 1),
@@ -427,7 +423,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
             return None
         return over.extents, self.rescaling(op).stated.get(0, ())
 
-
     def overlap_carry(self, op, i):
         over = op.attrs["over"]
         dims = op.output.dims
@@ -438,7 +433,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
                 or executed != over.extents):
             return None     # one statistic per position over exactly its named axes (a repeated dim leaves one open)
         return Carry(Role.NORM, tuple(map(dims.index, over.extents)))
-
 
     def eps_statistic(self, op, xs, w, ctx):
         import torch

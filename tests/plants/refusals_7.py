@@ -63,9 +63,6 @@ U = UnsupportedMeasurementError
 NOT_CHECKS = {
     "tensor_engine.primitives.base:Primitive.limit": "unplantable: the default refuses unconditionally (a primitive "
                                                      "without a limit rule), so no clean case returns",
-    "tensor_engine.primitives.base:Primitive.first_step": "unplantable: the default always raises, a stated exclusion "
-                                                          "(UnsupportedFirstStepError) or a missing rule "
-                                                          "(NotImplementedError), so no clean case returns",
     "tensor_engine.primitives.base:undeclared": "unplantable: refuses unconditionally (an undeclared accumulation), "
                                                 "so no clean case returns"}
 
@@ -774,7 +771,21 @@ def _scale_limit(table: bool):
 
 
 STAT = SimpleNamespace(along=None, abs=1.0, kurt=3.0)
+def _grouped_weights(grouped):
+    g = Graph()
+    d = g.dim("features")
+    x = g.input("x", d, encoding="dense")
+    x.layout = ("batch", g.seq, d)
+    if grouped is None:
+        y = g.feature_reduce(x, (d,), (), "sum", "sum", (2,), False)
+    else:
+        y = g.group_softmax(x, 1, (0, 0), "p") if grouped else g.stop_gradient(x, "fixed")
+    return of(y.producer).first_step(y.producer, [Stat(1.)], None, None)
+
+
 SCALE_PLANTS = {
+    "tensor_engine.defn.step:rule": guards(_grouped_weights, (False,), [(True,), (None,)],
+                                           (UnsupportedFirstStepError, FirstStepRefused)),
     "tensor_engine.defn.step_pointwise:scale": guards(
         lambda table: SCALE.first_step(_scale_op(table), [STAT], None, SimpleNamespace(
             ctx=SimpleNamespace(factor=lambda op: 2.0))), (False,), [(True,)], FirstStepRefused),

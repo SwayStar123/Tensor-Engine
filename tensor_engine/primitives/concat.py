@@ -15,7 +15,7 @@ from ..exponents import leading
 from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, const, extent, feature_axes, largest, no_rule, trailing
 from ..rulelang import G, NOTHING, TRAINING, Absent, Cat, Each, If, Item, MaxOf, Sub, Sum, Var, claim, present
-from .base import (first_order, HELD, MAPS, MASKED, MOVES_COORDINATES, SHIFTS, ZERO, ConvexRead, Dependence, KeyRestriction,
+from .base import (first_order, HELD, MASKED, MOVES_COORDINATES, SHIFTS, ZERO, ConvexRead, Dependence, KeyRestriction,
                    Primitive, Sums, attr_axes, contracted_pairs, equal, own_sum,
                    pairwise_contractions, passes, rescaled, union_restrictions, visible_keys)
 from .dependence import Gather
@@ -122,7 +122,6 @@ class Concat(Gather, Primitive):
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    first_step_profile = MAPS  # `Stat.profile`: each part its coordinates
     carries_copies = True                   # the parts' slices along each kept axis are joined alike
     affine = True
     joins_operands = True

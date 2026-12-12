@@ -22,7 +22,7 @@ from ..primitives.gaussian_input import covariance_moments, gaussian_widths, nea
 from ..primitives.softmax import (RowLaw, ScoreClasses, ScoreRows, build_score_rows, classified,
                                   first_step_visibility, row_law)
 from ..step_constants import StepRule, population_gradient
-from . import contractions, term
+from . import term
 from .step_pointwise import broadcast_uses, constant_gradient
 
 
@@ -205,7 +205,7 @@ def pairs(direction):
     from ..step_constants import StepRule, gaussian_read, wishart_inv_width
     from ..use_kernels import Uses, equicorrelated
     op, xs, sc = direction.op, direction.xs, direction.sc
-    f = sc.ctx.factor(op)
+    f = direction.scale(0)
     # a score gradient is carried as the row-summed mean square of its entries (`softmax`'s rule gives it that way):
     # dq_c = f Sum_k dS_qk k_kc, so ms(dq) = f^2 ms(k) Sum_k E dS_qk^2, likewise dk (claims.CONTRACT_BACKWARD_KEYS /
     # _QUERIES, independent keys); the position average of the row sums is that of the column sums when queries == keys
@@ -300,7 +300,7 @@ def average(direction):
     score_rms, constant = classified(op, xs[0].score_classes, score_rms, visible)
     law = row_law(visible, score_rms, ATTEND_DEGREE, constant, mask.sink)
     probs, v = op.inputs
-    d = sc.ctx.numel([l.dim for l in contractions.summed(direction.adjoint[0]) if l.sort == term.FEATURE])
+    d = sc.ctx.numel(direction.summed(0))
     ms_v = xs[1].rms ** 2
     value_uses = sc.uses_of(xs[1])
     overlap = attend_overlap(law)
@@ -356,7 +356,7 @@ def members(axis, x, sc):
     def backward(g):
         # dx_e = p_e (g_e - <p, g>): given the weights, Gaussian of variance sigma^2 w_e (claim
         # `softmax_backward_second_moment`, w_e its energy per entry) over the logits' law
-        if m.energy == 0.0:                                 # one entry: p = 1, so dx = g - g
+        if not m.energy:                                 # one entry: p = 1, so dx = g - g
             return (replace(g, rms=0.0, abs_mean=0.0, kurt=0.0),)
         return (mapped_signal(sc, g, z, correlation_map(n, rms, backward=True), math.sqrt(m.energy / n),
                               sign_mean() * g.rms * m.root / n, 3.0 * n * m.energy_sq / m.energy ** 2),)

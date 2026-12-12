@@ -21,7 +21,7 @@ from ..overlap import Carry, Role
 from ..rulelang import semantics
 from ..defn import matrix, term
 from ..defn import rules as exponents
-from .base import (EXACT, MAPS, PARAM, POSITION, SUBGAUSSIAN, Accumulation, Base, BaseValue, Dependence,
+from .base import (EXACT, PARAM, POSITION, SUBGAUSSIAN, Accumulation, Base, BaseValue, Dependence,
                    InitRows, Primitive, Tail, declared_positions, derived_factor,
                    fresh_use, linked_slots, normalised_over, param_along, passes, rescaled, sign_symmetric_draw, use_positions, weight_gradient, weight_std)
 from .route import support_stated
@@ -485,7 +485,6 @@ class Linear(BaseValue, InitRows, MatrixUse):
     kind = "linear"
     sums_operands = False
     unit_constant = False
-    first_step_profile = MAPS  # `Stat.profile`: its random map flattens it; the gradient law reads it per row
 
     def refreshed_positions(self, op, coherent):
         """Its builder counts its prefix into P_eff: each coherent growing prefix axis one position (``common_part``),

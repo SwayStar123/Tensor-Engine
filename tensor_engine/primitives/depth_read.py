@@ -186,9 +186,6 @@ class DepthRead(Primitive):
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    first_step_excluded = (
-        "a softmax mixture over the depth stack's entries, an axis the first-step `Stat` does not carry (see "
-        "depth_stack), with a zero-initialised pseudo-query")
     assumes = (QUERY_UPDATE,)
     normalises = (SOURCES, None)        # logits w . RMSNorm(v_s): the query, its parameter, and every source
 

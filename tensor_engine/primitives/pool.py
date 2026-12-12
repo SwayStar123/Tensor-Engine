@@ -48,8 +48,6 @@ from .base import (AT_LEAST, EXACT, PARAM, PREMISED, Accumulation, Base, BaseVal
 from .base import forward_accumulation
 
 
-
-
 SIZE = Var("block_size")        # how the entries pooled per output grow (2r with overlap: the same exponent)
 WEIGHT = Term(claim("BLOCK_SOFTMAX_WEIGHTS", size=SIZE), 0, 1)
 

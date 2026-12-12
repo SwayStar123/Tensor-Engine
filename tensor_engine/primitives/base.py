@@ -246,9 +246,6 @@ class Dependence:
     means: tuple[int, ...] = ()
 
 
-CARRIES, MAPS = "carries", "maps"           # `Primitive.first_step_profile`
-
-
 class UnsupportedFirstStepError(FirstStepRefused):
     """A builder-reachable op variant whose first-step law is explicitly not implemented."""
 
@@ -900,12 +897,6 @@ class Primitive:
     # stack), not one tensor each block adds into: a read of it at block l sees l entries (`solve.earliest_layer`).
     # Every stream start declares it
     keeps_writes: bool
-    # why the primitive has no `first_step` rule
-    first_step_excluded: str | None = None      # Top: none, so a missing `first_step` rule raises
-    # how its first-step backward treats a gradient's per-coordinate scale (`step_constants.Stat.profile`): CARRIES
-    # (elementwise in the features or mixing positions only: each input of the output's dims gets it), MAPS (its rule
-    # sets each input's); None: a profiled gradient is refused
-    first_step_profile: str | None = None   # Top: `step_constants` refuses a profiled gradient
     # concatenates its operands: no structure of its own in a role path
     joins_operands: bool = False    # Top: `solve._carry` withholds a source met twice; `role_path` keeps a label
     sums_operands: bool                     # adds its operands (possibly weighted): x + f(x) through it is a skip
@@ -1682,10 +1673,9 @@ class Primitive:
     def first_step_rows(self, op: Op, x, size) -> object:
         """The rows a windowed use's first update is built from (`validate.FIRST_STEP_ALIGNMENT`): its executed input
         ``x`` (``size``: dim -> its executed size) as (rows, members, slots) in float64, or why there are none."""
-        from ..defn import step_moves, structure
-        defn = self.defn(op)
-        if structure.matrix(defn.out):
-            return step_moves.window_rows(defn, op, x, size)
+        from ..defn import step_moves
+        if op.param is not None and op.param.is_matrix:
+            return step_moves.window_rows(self.defn(op), op, x, size)
         return f"{op.kind} reads no first-step rows of its window (`Primitive.first_step_rows`)"
 
     # ----- the infinite-width limit (`tp.program.LimitModel`) ----------------------------------------------------
@@ -1708,8 +1698,6 @@ class Primitive:
         """The op's `step_constants.StepRule` for the first optimizer step: its output's mean absolute value where it is not
         a Gaussian's, how a gradient's mean square passes back to each input, and the law of its parameter's summed
         gradient. Directions and their adjoints are read from the term; missing laws refuse."""
-        if self.first_step_excluded is not None:
-            raise UnsupportedFirstStepError(self.kind, op, self.first_step_excluded)
         from ..defn.step import rule
         return rule(self.defn(op), op, xs, y, sc)
 

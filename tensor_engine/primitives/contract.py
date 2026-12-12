@@ -57,8 +57,6 @@ def _producers(tensor: Tensor):
         pending.extend(t.producer.inputs)
 
 
-
-
 OVER = Var("over_size")
 SCORE = dict(a=X, b=Input(1), size=OVER, factor=K)
 

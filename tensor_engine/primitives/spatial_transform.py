@@ -72,7 +72,6 @@ class SpatialTransform(Gather, Primitive):
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    first_step_excluded = "spatial transform requires first-step gradient statistics"
     tp_layout_transform = True
     affine = True
     builders = ("spatial_transform",)

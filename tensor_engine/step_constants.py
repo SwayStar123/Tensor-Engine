@@ -218,7 +218,7 @@ class Stat:
     row_atom: PointMass | None = None    # its whole rows' atom (a linear map of entries with an atom)
     # backward signals only: each feature coordinate's mean square over ``rms``^2 (row-major over the tensor's dims, mean
     # 1), the same at every use (a slice's zero padding, `Reshape.first_step`); coordinate i is sqrt(profile_i) times a
-    # variable with this Stat's other moments. None: alike. Each primitive declares its map (`Primitive.first_step_profile`)
+    # variable with this Stat's other moments. None: alike. The adjoint transports the profile (`_profiled`).
     profile: np.ndarray | None = field(default=None, compare=False, repr=False)
     # forward tensors only: the law of each row's mean square, derived from structure: `GAUSSIAN_ROWS` (entries i.i.d.
     # Gaussian of one fixed variance: a group of n has m ~ ms chi^2_n / n), `SCALED_ROWS` (the same given the input
@@ -903,7 +903,8 @@ class StepContext:
                                  f"({positions}, {positions}) for this position axis")
             return x.uses
         across = x.rho if x.rho_across is None else x.rho_across
-        return Uses(equicorrelated(positions, x.rho), across)
+        from .defn.term import POSITION
+        return Uses(x.law().gram[POSITION].matrix(positions), across)
 
     def pair_correlation(self, x: Stat) -> float:
         """The average correlation of a tensor's values over two distinct uses of the batch: within one sequence for the fraction
@@ -1796,18 +1797,17 @@ def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, l
 
 
 def _profiled(op, g: Stat, rule: StepRule, sc: StepContext) -> list[Stat]:
-    """The input gradients of ``rule`` handed a profiled ``g`` (`Stat.profile`), as its primitive declares
-    (`Primitive.first_step_profile`): carried onto inputs of the output's dims, or its rule's own, over each input's
-    features. A primitive that declares nothing refuses."""
+    """An adjoint either carries the profile on unchanged axes or maps it onto its input features."""
     from .primitives import of
-    from .primitives.base import CARRIES, MAPS, UnsupportedFirstStepError
-    mode = of(op).first_step_profile
-    if mode not in (CARRIES, MAPS):
+    from .primitives.base import UnsupportedFirstStepError
+    from .defn.step import profile
+    mode = profile(of(op).defn(op).out)
+    if mode is None:
         raise UnsupportedFirstStepError(op.kind, op, "its first-step rule declares no map of a gradient's per-coordinate "
                                                      "scale (`Stat.profile`, a feature slice's zero padding)")
     out = []
     for x, gi in zip(op.inputs, rule.backward(g)):
-        if mode == CARRIES:
+        if mode == "carries":
             if x.dims != op.output.dims:
                 raise UnsupportedFirstStepError(op.kind, op, f"{x.name} has other features than its output: the "
                                                              "gradient's profile is not carried onto it")

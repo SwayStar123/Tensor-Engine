@@ -96,7 +96,7 @@ def _shared_input(op, sc, keys: _SlotKeys, logit_rms: float):
     from ..step_constants import Coupling
 
     def refuse(why):
-        raise UnsupportedFirstStepError("pool", op, f"values and logits of one input: {why}")
+        raise UnsupportedFirstStepError(op.kind, op, f"values and logits of one input: {why}")
     h = shared_map_input(*op.inputs, sc, linear_right=logit_rms == 0)
     if h is None:
         logits = "a fresh Gaussian logit map" if logit_rms != 0 else "a plain linear zero-logit map"
@@ -141,7 +141,7 @@ def weighted_window(d, frame, overlap):
     from ..primitives.softmax import SCORE_ROWS, build_score_rows, centred_share, row_law
     op, sc = d.op, d.sc
     values, logits = d.xs
-    if op.param is not None and weight_std(op, sc.ctx) != 0.0:
+    if op.param is not None and weight_std(op, sc.ctx):
         raise UnsupportedFirstStepError(op.kind, op, "a random positional bias is shared by every block, so the "
                                                        "blocks' weights are dependent rows: their joint law is not "
                                                        "derived")

@@ -18,7 +18,7 @@ from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, extent, least, spread
 from ..overlap import Carry, Role
 from ..defn import term
-from .base import (MAPS, ZERO, Averaging, Dependence, Primitive, RegimeRead,
+from .base import (ZERO, Averaging, Dependence, Primitive, RegimeRead,
                    count_attrs, rescaled, weights_logits)
 from .softmax import (RowLaw, pairs_of, plain_rows, row_law, softmax_of,
                       visible_rows)
@@ -36,7 +36,6 @@ ACROSS_COVARIANCE_ROUNDOFF = 8 * np.finfo(float).eps  # covariances are normaliz
 class Attend(Primitive):
     kind = "attend"
     sums_operands = False
-    first_step_profile = MAPS  # `Stat.profile`: the values keep it, the probs sum it
     carries_copies = True                   # the key weights are shared by every slice of the value axes
     rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(key_sum.key_sum, 2))
     unit_constant = True
@@ -53,7 +52,6 @@ class Attend(Primitive):
         return term.Defn(out, lambda xs, w, ctx: attend(*xs))
 
     builders = ("attend",)
-
 
     def overlap_carry(self, op, i):
         return Carry((Role.WEIGHTS, Role.VALUES)[i])

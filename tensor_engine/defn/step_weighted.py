@@ -174,18 +174,17 @@ def weighted(d, contraction):
                                             "are not bounded (`Primitive.mixing_bound`): the streams' coefficients "
                                             "vary per use, and a later normalisation's orthogonality reaches the "
                                             "mixing through them, which second moments do not carry")
-        ctx = sc.ctx
         sc.state(STREAM_MOMENTS)
-        out, backward = axes.apply(op, xs, sc, ctx.factor(op))
+        out, backward = axes.apply(op, xs, sc, d.scale(0))
         return StepRule(backward, rms=out.rms, abs_mean=out.abs_mean, kurt=out.kurt, uses=out.uses,
                         structured=True, along=out.along, gated=out.gated, atom=out.atom,
                         row_atom=out.row_atom, random_gram=xs[1].random_gram)
     if axes.targets:
         raise FirstStepRefused("first-step coefficients of mix with target dims: each value feeds every target")
     w, x = xs
-    s = sc.ctx.factor(op)
+    s = d.scale(0)
     n = sc.ctx.numel(axes.over)
-    rest = sc.ctx.numel([l.dim for l in contractions.summed(d.adjoint[0]) if l.sort == term.FEATURE])
+    rest = sc.ctx.numel(d.summed(0))
     uw, ux = sc.uses_of(w), sc.uses_of(x)
     # weights over a fixed number of values that vary per use weigh each use's mean square (`Stat.gated`) unless
     # their logits' init scale vanishes (uniform weights in the limit); a random Gram reaches the output through the
