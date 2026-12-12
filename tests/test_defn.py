@@ -9,11 +9,10 @@ torch = pytest.importorskip("torch")
 
 from tensor_engine.defn.run import interpret
 from tensor_engine.defn.term import Draw, walk
-from tensor_engine.primitives import of
+from tensor_engine.primitives import KINDS, of
 from tests.defn_corpus import corpus, graph
 from tests.lipschitz_harness import build
 
-from tensor_engine.primitives import KINDS
 
 
 @pytest.mark.parametrize("make,base,inputs", [pytest.param(*case, id=name) for name, case in corpus(KINDS).items()])
@@ -30,8 +29,7 @@ def test_term_runs_as_its_kernel(make, base, inputs):
     checked = 0
     for op, layer, xs, out in model.tape:
         defn = of(op).defn(op)
-        if defn is None:
-            continue
+        assert defn is not None, op.kind
         w = None if op.param is None else model.used_parameter(op, layer)
         ctx = replace(model.ctx, buffer=lambda n, layer=layer: model.fixed_buffer(n, layer))
         y = interpret(defn, op, xs, w, ctx)

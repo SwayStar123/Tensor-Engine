@@ -2,18 +2,16 @@
 from __future__ import annotations
 
 from ..objectives import CROSS_ENTROPY
+from ..defn import movement, term
 from .. import provenance, rulelang
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal, UnlinkedAxes
 from ..graph import Dim
 from ..lipschitz import OpBound, const, feature_axes, no_rule
-from ..physical_layout import PhysicalLayout, expanded
+from ..physical_layout import PhysicalLayout
 from ..index_maps import IndexMap, Map
 from .base import first_order, MOVES_COORDINATES, Dependence, Primitive, Sums, own_first, passes, rescaled
 from .dependence import Gather
-from .reshape import _linked
 from .spatial_pool import _pair, covers
-
-EXTENT_DEFAULTS = {"kernel_size": 1, "stride": 1, "padding": 0, "dilation": 1}
 
 
 def _require_layouts(op, *layouts, refusal=UnlinkedAxes):
@@ -57,6 +55,11 @@ class Unfold(Gather, Primitive):
 
     @staticmethod
     def unfold(graph, x, dims, name, config):
+        layout = x.physical_layout
+        if config["kind"] == "tensor" and layout is not None:
+            axis = layout[config["dimension"]]
+            if isinstance(axis, Dim) or axis == "batch":
+                raise DerivationError(f"{name}: unfold requires a fixed position axis")
         return graph._op(Unfold.kind, (x,), tuple(dims), name, unfold=dict(config))
 
     def index_map(self, op):
@@ -67,39 +70,9 @@ class Unfold(Gather, Primitive):
 
     def axis_links(self, op):
         """Kept feature coordinates, including the channel factor of merged channel/tap storage."""
-        config = op.attrs["unfold"]
         before, after = op.inputs[0].physical_layout, self.output_layout(op)
         _require_layouts(op, before, after)
-        if config["kind"] == "tensor":
-            kept = [p for p in range(len(before)) if p != config["dimension"] % len(before)]
-            return _linked(op, tuple(before), tuple(after), [(p, p) for p in kept])
-        return _linked(op, expanded(before), expanded(after), [(0, 0), (1, 1)])
-
-    def output_layout(self, op):
-        # a spatial gather with split taps: (batch, channel, tap, window); a tensor unfold replaces its axis by the
-        # window count and appends the taps (extents in the language of `Reshape.run`'s physical shapes)
-        config, taps = op.attrs["unfold"], op.output.dims[-1]
-        layout = op.inputs[0].physical_layout
-        if layout is None:
-            return None
-        if config["kind"] == "tensor":
-            axis, size, step = config["dimension"], config["size"], config["step"]
-            axis %= len(layout)
-            if isinstance(layout[axis], Dim) or layout[axis] == "batch":
-                raise DerivationError(f"{op.output.name}: unfold requires a fixed position axis")
-            windows = ("add", ("floordiv", ("add", layout[axis], -size), step), 1)
-            return (*layout[:axis], windows, *layout[axis + 1:], taps)
-        if len(layout) != 4 or layout[0] != "batch" or tuple(expanded(layout)[1:2]) != op.inputs[0].dims:
-            return None
-        extents = [("conv", layout[2 + a], *(_pair(config.get(k, d))[a] for k, d in EXTENT_DEFAULTS.items()))
-                   for a in range(2)]
-        windows = ("mul", *extents)
-        if config.get("split_taps"):
-            return (layout[0], layout[1], taps, windows)
-        return (layout[0], ("mul", layout[1], taps), windows)
-
-    def keeps_entries(self, op):
-        return False
+        return super().axis_links(op)
 
     def dependence(self, op):
         # its input's entries gathered into windows; its moments are not predicted (`predict` raises)
@@ -130,21 +103,47 @@ class Unfold(Gather, Primitive):
         norm = xs[0].norm if xs[0].norm in ("rms", "max") else "rms"
         return OpBound((norm,), (const(1.0),), xs[0].size_in(norm), norm, also={"max": xs[0].size_in("max")})
 
-    def run(self, op, xs, w, ctx):
-        import torch.nn.functional as F
+    def defn(self, op):
+        def execute(xs, w, ctx):
+            import torch.nn.functional as F
 
-        config = dict(op.attrs["unfold"])
-        kind = config.pop("kind")
-        if kind == "spatial":
-            split = config.pop("split_taps", False)
-            output = F.unfold(xs[0], **config)
-            if split:
-                taps = _pair(config["kernel_size"])[0] * _pair(config["kernel_size"])[1]
-                return output.reshape(output.shape[0], output.shape[1] // taps, taps, output.shape[2])
-            return output
-        if kind == "tensor":
-            return xs[0].unfold(**config)
-        raise ValueError(f"{op.output.name}: unknown unfold kind {kind!r}")
+            config = dict(op.attrs["unfold"])
+            kind = config.pop("kind")
+            if kind == "spatial":
+                split = config.pop("split_taps", False)
+                output = F.unfold(xs[0], **config)
+                if split:
+                    taps = _pair(config["kernel_size"])[0] * _pair(config["kernel_size"])[1]
+                    return output.reshape(output.shape[0], output.shape[1] // taps, taps, output.shape[2])
+                return output
+            if kind == "tensor":
+                return xs[0].unfold(**config)
+            raise ValueError(f"{op.output.name}: unknown unfold kind {kind!r}")
+
+        config = op.attrs["unfold"]
+        x = op.inputs[0]
+        tap = term.feature(op.output.dims[-1], ":tap")
+        if config["kind"] == "tensor":
+            labels = movement.axes(x.physical_layout or ("batch", "position", *x.dims))
+            axis = labels[config["dimension"]]
+            window = term.Label("window", term.POSITION)
+            ix = term.Aff(axis, window, tap, stride=config["step"], kernel=config["size"])
+            kept = tuple(window if l == axis else l for l in labels)
+            out = term.move((*kept, tap), ix, term.Input(labels, 0))
+        else:
+            channel, = term.features(x.dims)
+            value = term.Input((term.B, channel, term.P), 0)
+            windows = term.Label("windows", term.POSITION)
+            pad = _pair(config.get("padding", 0))
+            ix = term.Aff(term.P, windows, tap, lo=pad, hi=pad, stride=_pair(config.get("stride", 1)),
+                          dilation=_pair(config.get("dilation", 1)), kernel=_pair(config["kernel_size"]))
+            patches = term.move((term.B, channel, tap, windows), ix, value)
+            flat = term.Label("flat", term.POSITION)
+            out = term.move((term.B, channel, tap, flat), term.Radix((windows,), (flat,), ("infer",)), patches)
+            if not config.get("split_taps"):
+                packed = term.Label("packed", term.FEATURE, packed=(channel, tap))
+                out = term.move((term.B, packed, flat), term.Radix((channel, tap), (packed,), ("infer",)), out)
+        return term.Defn(out, execute)
 
     def predict(self, op, xs, ctx):
         raise FirstStepRefused(f"{op.output.name}: unfold moment statistics are not implemented")

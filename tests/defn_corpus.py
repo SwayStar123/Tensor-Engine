@@ -332,7 +332,104 @@ def traced(build_, example, widths, layout, objective):
                           objective=objective).graph, None, lambda model: {"x": example(module)[0].double()})
 
 
-VARIANTS = {**{f"delta_rule_{decay}_{beta}_{erase}": (lambda decay=decay, beta=beta, erase=erase: delta_rule(
+def feature_moves():
+    g = Graph()
+    d, half, pair = g.dim("d", base_size=6), g.dim("half", base_size=3), g.dim("pair", base_size=2)
+    x = g.input("x", d, encoding=DENSE)
+    x = g.rope(x, "fixed", d, inverse=True, frequencies=(1., .3, .025), position_scale=0.25)
+    x = g.rope(x, "buffered", d, buffer="angles")
+    x = g.rope(x, "identity", d, position_scale=0)
+    x = g.expand(x, (pair, g.dim("double", base_size=12)), "copies", new=(0,))
+    x = g.slice(x, (pair, d), "middle", select={1: (0.25, 0.75)})
+    y = g.reshape(x, (pair, d), "perm", order=(0, 2, 1, 3))
+    y = g.rope(y, "rotated", d, base=16)
+    y = g.reshape(y, (pair, d), "back", order=(0, 2, 1, 3))
+    y = g.slice(y, (d,), "second")
+    y.producer.attrs["physical_index"] = (2, 1)
+    first = g.slice(y, (half,), "first", select={0: (0, 0.5)}, position_index=(1, slice(None, None, 2)))
+    last = g.slice(y, (half,), "last", select={0: (0.5, 1)}, position_index=(1, [1, 3, 0]))
+    joined = g.concat([first, last], (d,), "joined")
+    z = g.concat([joined, y], (d,), "tokens", along="positions", physical_axis=-2)
+    g.loss(g.linear(g.slice(z, (d,), "pick", position_index=(1, -1)), g.dim("out"), "W"), MSE)
+    return g
+
+
+def rotary_inputs(model):
+    setattr(model, model._fixed_buffer_names["angles", 0], torch.tensor([.1, .2, .4], dtype=torch.float64))
+    return draw_inputs(model, 2, 5)
+
+
+def spatial_moves():
+    g = Graph()
+    c, taps, flat = g.dim("c", base_size=3), g.dim("taps", base_size=4), g.dim("flat", base_size=12)
+    x = g.input("x", c, encoding=DENSE)
+    image = g.reshape(x, (c,), "image")
+    image.producer.attrs.update(physical_shape=("batch", c, 5, 4), source_batch_axis=0)
+    cropped = g.spatial_transform(image, "crop", ("pad", (-1, 0, 0, -1), 0.))
+    resized = g.spatial_transform(cropped, "nearest", ("interpolate", (1.5, 2)))
+    y = g.unfold(resized, (c, taps), "patches", dict(kind="spatial", kernel_size=2, stride=2, padding=1, dilation=2))
+    y = g.reshape(y, (flat,), "packed")
+    y.producer.attrs.update(physical_identity=True)
+    y.layout = ("batch", flat, 9)
+    y = g.reshape(y, (flat,), "rows", order=(0, 2, 1))
+    g.loss(g.linear(y, g.dim("out"), "W"), MSE)
+    y = g.unfold(x, (c, taps), "windows", dict(kind="tensor", dimension=1, size=4, step=3))
+    g.loss(g.linear(y, g.dims["out"], "V"), MSE)
+    for i, config in enumerate((dict(kind="avg", kernel_size=3, padding=1, stride=2, count_include_pad=False),
+                                dict(kind="avg", kernel_size=2, stride=2, ceil_mode=True),
+                                dict(kind="avg", kernel_size=2, divisor_override=3),
+                                dict(kind="max", kernel_size=2, padding=1, dilation=2, stride=2, ceil_mode=True),
+                                dict(kind="adaptive_avg", output_size=(None, 3)),
+                                dict(kind="adaptive_max", output_size=(3, 2)))):
+        pooled = g.spatial_pool(image, f"pool{i}", config)
+        z = g.reshape(pooled, (c,), f"tokens{i}")
+        z.producer.attrs.update(physical_shape=("batch", "infer", c), source_batch_axis=0)
+        g.loss(g.linear(z, g.dims["out"], f"W{i}"), MSE)
+    return g
+
+
+def pair_moves():
+    g = Graph()
+    d, h = g.dim("d"), g.dim("h")
+    x = g.input("x", (h, d), encoding=DENSE)
+    scores = g.contract(x, x, over=d, name="scores")
+    joined = g.concat([scores, scores], scores.dims, "keys", along="positions")
+    rows = g.slice(joined, (h,), "queries", position_index=(1, slice(1, None)))
+    keys = g.slice(rows, (h,), "even", position_index=(2, slice(None, None, 2)))
+    pick = g.slice(keys, (h,), "value", position_index=(2, 0))
+    g.loss(g.linear(pick, g.dim("out"), "W"), MSE)
+    return g
+
+
+def broadcast_join():
+    g = Graph()
+    d = g.dim("d", base_size=3)
+    x = g.input("x", d, encoding=DENSE)
+    first = g.slice(x, (d,), "first", position_index=(1, slice(0, 1)))
+    y = g.concat([x, first], (g.dim("joint", base_size=6),), "broadcast")
+    g.loss(g.linear(y, g.dim("out"), "W"), MSE)
+    return g
+
+
+def grid_moves():
+    g = Graph()
+    d = g.dim("d", base_size=3)
+    x = g.input("x", d, encoding=DENSE)
+    rows = g.reshape(x, (d,), "rows")
+    rows.producer.attrs.update(physical_shape=("batch", 2, 3, d), source_batch_axis=0)
+    joined = g.concat([rows, rows], (d,), "columns", along="positions", physical_axis=2)
+    column = g.slice(joined, (d,), "column", position_index=(2, 1))
+    batches = g.concat([column, column], (d,), "batches", along="positions", physical_axis=0)
+    g.loss(g.linear(g.slice(batches, (d,), "same"), g.dim("out"), "W"), MSE)
+    return g
+
+
+VARIANTS = {"grid_moves": (grid_moves, None, drawn(6)),
+            "feature_moves": (feature_moves, None, rotary_inputs),
+            "spatial_moves": (spatial_moves, None, drawn(20)),
+            "pair_moves": (pair_moves, {}, drawn(5)),
+            "broadcast_join": (broadcast_join, None, drawn(5)),
+            **{f"delta_rule_{decay}_{beta}_{erase}": (lambda decay=decay, beta=beta, erase=erase: delta_rule(
                    decay, beta, erase), {"heads": 2, "dk": 4, "dv": 3, "hv": 6}, drawn(5))
                for decay, beta, erase in (("channel", True, True), ("head", False, True), (None, True, False),
                                           ("channel", False, False))},

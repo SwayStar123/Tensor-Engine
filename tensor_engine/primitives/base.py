@@ -76,7 +76,7 @@ from ..exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
 from ..netsor import Outside
 from ..overlap import Carry
 from ..graph import AVERAGED, DENSE, SUMMED, Dim
-from ..defn import contractions, pointwise, term
+from ..defn import contractions, movement, pointwise, term
 from ..index_maps import POSITION_WISE, IndexMap, position_map, unknown
 from ..defn.reads import axis_links as derived_axis_links, reads as derived_reads
 from ..uniform_value import ZERO_VALUE
@@ -554,10 +554,12 @@ class Primitive:
 
     def output_layout(self, op):
         """Verified physical output axes, or None when this primitive has not established them."""
+        defn = self.defn(op)
+        if defn is not None and (layout := movement.output_layout(op, defn)) is not None:
+            return layout
         layouts = [tensor.physical_layout for tensor in op.inputs]
         if not layouts or layouts[0] is None:
             return None
-        defn = self.defn(op)
         if all(layout == layouts[0] for layout in layouts[1:]) and (
                 self.layout_preserving or defn is not None and pointwise.same_coordinates(defn.out, layout=True)):
             return layouts[0]
@@ -1276,10 +1278,11 @@ class Primitive:
         return self.pair_inputs(op)
 
     def key_inputs(self, op: Op) -> tuple[int, ...]:
-        """The inputs carrying the output's explicit key label, else those passing pairs or position-wise."""
+        """The inputs whose key axis the output's layout keeps (`key_axis`): those retaining the input key label,
+        those passing pairs (`pair_inputs`) and those read at their own position and key (`index_map`)."""
         defn = self.defn(op)
         if defn is not None:
-            keys = {lab for lab in defn.out.labels if lab.sort == term.KEY}
+            keys = movement.retained_keys(defn.out)
             if keys:
                 return tuple(sorted(t.index for t in term.walk(defn.out) if isinstance(t, term.Input)
                                     and any(lab.sort == term.POSITION for lab in t.labels)

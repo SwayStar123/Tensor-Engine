@@ -261,8 +261,9 @@ class Move(Term):
 
 @dataclass(frozen=True, eq=False)
 class Pred(Term):
-    """Indicator of a relation ("<=", "<", "=", "and") over coordinates, counts, add, mul, floordiv and
-    ("table", values, *indices). ("coord", expr) gives the numeric index, ("size", label) its extent."""
+    """Indicator of a relation ("<=", "<", "=", "and") over coordinates, counts, add, mul, floordiv,
+    ("floor32", index, scale) rounding the product in float32, and ("table", values, *indices).
+    ("coord", expr) gives the numeric index, ("size", label) its extent."""
     pred: tuple
 
 
