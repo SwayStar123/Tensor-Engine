@@ -897,6 +897,13 @@ def _spatial_run(transform, crop=False):
     return PRIMITIVES["spatial_transform"].run(op, [torch.ones(1, 3)], None, context())
 
 
+def _changed_transform(transform):
+    op = _spatial(("pad", (1, 1), 0.0)).producer
+    kernel = PRIMITIVES["spatial_transform"].defn(op).executes_as
+    op.attrs["transform"] = transform
+    return kernel([torch.ones(1, 3)], None, context())
+
+
 def _bias(**how):
     g = Graph()
     d, e = g.dim("d", base_size=4), g.dim("e", base_size=8)
@@ -956,10 +963,12 @@ PRIMITIVE = {
         *_keyed(_scan, [{"axis": 0}, {"axis": 2, "source": "wide"}, {"source": "long"}], DerivationError)),
     "tensor_engine.primitives.spatial_transform:SpatialTransform.spatial_transform": guards(
         _spatial, (("roll", (1,), (1,)), ("batch", 3, 2)), [(("roll", (1,), (1,)),)]),
-    "tensor_engine.primitives.spatial_transform:SpatialTransform.run": (
+    "tensor_engine.primitives.spatial_transform:SpatialTransform.defn": guards(
+        _spatial_run, (("pad", (1, 1), 0.0),), [(("twist",),)]),
+    "tensor_engine.primitives.spatial_transform:SpatialTransform.defn.<locals>.execute": (
         *guards(_spatial_run, ((("pad", (("add", -1, 0), 0), 0.0)), True), [(("pad", (("add", -5, 0), 0), 0.0),
                                                                               True)], UnsupportedMeasurementError),
-        *guards(_spatial_run, (("pad", (1, 1), 0.0),), [(("twist",),)])),
+        *guards(_changed_transform, (("pad", (1, 1), 0.0),), [(("twist",),)])),
     "tensor_engine.primitives.spatial_transform:_moved_axes": guards(_moved_axes, (("roll", (1,), (1,)), 2),
                                                                       [(("twist",), 2)]),
     "tensor_engine.primitives.bias:Bias.bias": _keyed(lambda **how: _bias(**how), [

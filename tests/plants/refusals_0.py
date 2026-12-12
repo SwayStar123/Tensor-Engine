@@ -132,9 +132,6 @@ def _unfolded(**config):
     return replace(op, attrs={**op.attrs, "unfold": {**op.attrs["unfold"], **config}})
 
 
-TENSOR_UNFOLD = {"kind": "tensor", "dimension": 0, "size": 2, "step": 1}
-
-
 @functools.cache
 def _moe():
     return topk_moe(True)
@@ -917,10 +914,7 @@ PLANTS = {
         [({"ghost": [1.0]},), ({"x": [-1.0]},), ({"x": []},)]),
     "tensor_engine.min_width:min_widths": guards(
         lambda factor, delta: min_widths(_dense_model(), factor, delta), (2.0, 0.25), [(1.0, 0.25), (2.0, 1.0)]),
-    "tensor_engine.primitives.unfold:Unfold.output_layout": Plant(
-        lambda: Unfold().output_layout(_unfolded(**TENSOR_UNFOLD)), lambda: Unfold().output_layout(_unfold()),
-        raises=DerivationError),
-    "tensor_engine.primitives.unfold:Unfold.run": Plant(
+    "tensor_engine.primitives.unfold:Unfold.defn.<locals>.execute": Plant(
         lambda: Unfold().run(_unfolded(kind="strided"), [torch.randn(1, 3, 2, 2)], None, None),
         lambda: Unfold().run(_unfold(), [torch.randn(1, 3, 2, 2)], None, None), raises=ValueError),
     "tensor_engine.input_set:further_uses": guards(

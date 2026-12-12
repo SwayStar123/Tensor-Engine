@@ -411,7 +411,7 @@ RUN_CTX = SimpleNamespace(size=lambda dim: dim.base_size, runtime_size=lambda na
 
 
 def _run(attrs, before=(A, B), after=(A, B), shape=(2, 2, 3)):
-    return RESHAPE.run(reshape_op(attrs, before, after), [torch.ones(shape)], None, RUN_CTX)
+    return RESHAPE.defn(reshape_op(attrs, before, after)).executes_as([torch.ones(shape)], None, RUN_CTX)
 
 
 def _limit(attrs, layout=None, mask=None, kept=True):
@@ -438,18 +438,14 @@ RESHAPE_PLANTS = {
         [({}, ("batch", ("mul", A, B)), 1.0), ({"physical_index": (0, 0)},), ({"order": (0, 2, 1, 3)},),
          ({}, None, None, False)], LimitRefusal),
     "tensor_engine.primitives.reshape:Reshape.reshape": guards(_reshaped, (0,), [(1,)]),
-    "tensor_engine.primitives.reshape:Reshape.run": guards(_run, ({"physical_shape": (2, 2, 3)},), [
+    "tensor_engine.primitives.reshape:Reshape.defn.<locals>.execute": guards(_run, ({"physical_shape": (2, 2, 3)},), [
         ({"physical_shape": (2, 5)},), ({"position_index": (1, 0)}, (A,), (B,), (2, 4, 2)),
         ({"slice": True}, (A,), (B,), (2, 4, 2))], (ValueError, ValueError, UnsupportedMeasurementError)),
-    "tensor_engine.primitives.reshape:Reshape.run.<locals>.runtime_extent": guards(
+    "tensor_engine.primitives.reshape:Reshape.defn.<locals>.execute.<locals>.runtime_extent": guards(
         lambda leaf: _run({"physical_shape": (2, 2, leaf)}), (("input", "x", 1),), [("seq",)]),
-    "tensor_engine.primitives.reshape:_features": guards(
-        lambda layout: reshape_module._features(SimpleNamespace(name="t", dims=(A, B)), layout), (("batch", A, B),),
+    "tensor_engine.primitives.reshape:_check_features": guards(
+        lambda layout: reshape_module._check_features(SimpleNamespace(name="t", dims=(A, B)), layout), (("batch", A, B),),
         [(("batch", B, A),)], DerivationError),
-    "tensor_engine.primitives.reshape:_linked": guards(
-        lambda before, pairs: reshape_module._linked(reshape_op({}), before, ("batch", A, B), pairs),
-        (("batch", A, B), [(0, 0), (1, 1), (2, 2)]),
-        [(("batch", ("mul", A, B)), [(1, 1)]), (("batch", A, B), [(0, 0), (1, 2)])], DerivationError),
 }
 
 

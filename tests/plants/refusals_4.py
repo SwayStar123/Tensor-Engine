@@ -563,7 +563,7 @@ POSITION_REDUCE = {
                           ({"axes": (2,)}, DerivationError),
                           ({"laid": lambda: _laid(lambda g, width: ("batch", g.dim("pos"), width))}, ValueError),
                           ({"laid": lambda: _growing(linear=True)}, DerivationError))),
-    "tensor_engine.primitives.position_reduce:PositionReduce.run": Plant(
+    "tensor_engine.primitives.position_reduce:_reduce": Plant(
         lambda: _table_run(True), lambda: _table_run(False), raises=UnsupportedMeasurementError),
     "tensor_engine.primitives.position_reduce:fixed_reduction_dims": tuple(
         Plant(lambda x=x, a=a: fixed_reduction_dims(x, a, "m"), lambda: fixed_reduction_dims(_laid()[1], (1,), "m"),
