@@ -1,4 +1,3 @@
--- owner: S-G5sq
 import Mathlib.Data.Rat.Denumerable
 import TensorEngine.Proofs.BorelFeedback.Modes
 import TensorEngine.Proofs.BorelFeedback.Rank

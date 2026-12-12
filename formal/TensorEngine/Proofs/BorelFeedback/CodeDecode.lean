@@ -1,4 +1,3 @@
--- owner: S-G5sq
 import Mathlib.MeasureTheory.Constructions.Polish.Basic
 import TensorEngine.Proofs.BorelFeedback.DyadicCode
 

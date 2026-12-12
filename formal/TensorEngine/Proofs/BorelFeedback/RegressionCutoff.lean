@@ -1,4 +1,3 @@
--- owner: S-G5sq
 import TensorEngine.Proofs.BorelFeedback.FeedbackRegression
 import TensorEngine.Proofs.BorelFeedback.SeedCutoffs
 import TensorEngine.Proofs.BorelFeedback.ScalarPrefixCausality

@@ -1,4 +1,3 @@
--- owner: S-G5sq
 import TensorEngine.Proofs.Programs.Measurable.RestrictedStep
 import TensorEngine.Proofs.Programs.Measurable.GaussShift
 

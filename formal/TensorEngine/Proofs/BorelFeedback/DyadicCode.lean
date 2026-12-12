@@ -1,4 +1,3 @@
--- owner: S-G5sq
 import Mathlib.MeasureTheory.Function.JacobianOneDim
 import Mathlib.Probability.Distributions.Gaussian.Real
 import Mathlib.Analysis.Real.Pi.Bounds

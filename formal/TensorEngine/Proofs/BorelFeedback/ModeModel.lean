@@ -1,4 +1,3 @@
--- owner: S-G5sq
 import TensorEngine.Proofs.ProgramsModes.Measurable
 import TensorEngine.Proofs.Programs.ClipMom.Seed
 import TensorEngine.Proofs.BorelFeedback.Population
