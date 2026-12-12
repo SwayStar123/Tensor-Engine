@@ -64,8 +64,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   Remaining gaps in the recipe rebuild: deep_transformer's shared
   delta call reading a parameter `mu` other than its variable; checking `reads` against the rule set's ranking and
   logits reads; split forward reads, `M`/`T` variables, unit tensors, copy deviations, inherited-only and carried
-  desideratum terms; nondegenerate reads without an exact scale (llama's silu: lowered forward terms) and partial
-  inputs' attained changes (`mul`'s `Ashared`). Remaining decisions: init coherence beyond parameter-side sums
+  desideratum terms, and partial inputs' attained changes (`mul`'s `Ashared`). Use attained changes as witnesses for
+  nondegenerate reads when the forward scale falls short. A member premise is stated, not derived.
+  Remaining decisions: init coherence beyond parameter-side sums
   (attention scores' `contract`), the premise bugs E1/E2 holding mlp's sigmas, a contraction's share in an
   upper-bound row, update attainment's witnesses (`bound_types.typed_run`) and per-input claim reading. A flat row
   reading the core's rank cap requires no rank premise in `Rests`, polar Muon states none and a declared cap states no

@@ -46,18 +46,33 @@ engine's LP; the op lines' `reads` (operands past the inputs, `rules.operands`),
 `split`, `zero` (exactly zero at init, `onset.zero_at_init`), `draw`, `psum`, `loss`, `sends`, `csum`, `osum` and
 `live` are Python analyses.
 
-Desideratum coverage (`Cert.uncovered`, `Desired`): an op is covered when outside a stream, with own change
-terms, every recipe call replays and is attained (no claim it reads, logged as the engine logs them, is an unattained
-reading: `Generated/Readings.lean`), and every update its own change reads is shown attained. Each
-covered op's rows are imposed; on an uncovered op a row `x*` misses is a rejection, one it meets is imposed. Refused:
-inherited-only and carried terms, so on the zoo the core covers a subset of the engine's (`covered`, tested). The
-nondegenerate desideratum (`Cert.nondegenerateRows`) is rebuilt per op from its forward call's taken regime reads: each
-the engine enforces (saturating, or a `Generated.desideratumReads` one) as `operand + gain ≥ 0`, the operand an input
-at its exact scale (the call rerun there) or the parameter's init scale, met by `x*` or rejected; refused where an
-enforced read's operand has no exact scale, and for a delta rule's reads. Trusted: that alternative is one of the
-engine's witnessed ones (`forward_typed` is the exact scale). Trusted: that an op's reads are alike at
-every point its rules run (`semantics.regime_reads`). Trusted: the readings' `attained` bits (`positivity`), and own
-terms taken raw where the engine lowers them (a weaker disjunction, met by `x*` or refused).
+## Desiderata
+
+The engine states each open member separately. A failure is a `FAILED` decision, not a premise.
+For non-laziness, unqualified `failed` means structural failure (an absorbed change) on every solve.
+Otherwise the same `decided` line in every solve binds `failed:` followed by the failing projections'
+individually percent-encoded rate vectors separated by `|` (`lazy_along`; `-` for no failing projection in the chain).
+A matching vector or malformed scope is refused. These lines are trusted. The checker
+reports the member premises a solve uses with every certified step (`named_reported`), not all those stated.
+
+* Non-lazy (`Desired`): each op outside a stream needs a complete change alternative for each forward term.
+  A covered op's rows are imposed, even when missed. Coverage requires own change and attained calls and
+  updates (`uncovered`, `Generated/Readings.lean`). At other ops, met rows are imposed; a miss or a row not
+  rebuilt (including inherited-only and carried changes) needs `non-lazy tensor at <output>`. Listed LP rows
+  still need coverage, a single alternative and that tensor's premise. An empty set of alternatives
+  is allowed only with no change terms and no failure on this solve (`LazyMember`).
+* Nondegenerate (`nondegenerate_met`): every op has a recipe forward call. `regimeReads` takes the saturating
+  reads and `Generated.desideratumReads` from the specialized rules, resolving named slots before substitution.
+  For a forward read with an exact attained operand, impose `operand + gain ≥ 0` even when missed. Otherwise
+  (including delta reads), the attained scale at `x*` must meet that threshold or the read must have its own
+  premise, `nondegenerate read at <operand> (<slot>, <role>) at <output>`. The operand and role are escaped;
+  the slot is `input i` or `parameter`. No assumed change counts as a forward witness.
+
+Both desiderata substitute an exact scale only for a single forward term at exact inputs. The rerun must be
+attained, including its direct routes, with every claim and witness premise checked and reported transitively.
+The point check uses `scales` on attained calls only. Neither route may rely on a divisor attainment premise.
+Trusted: the rule's regime reads are alike on reruns, the readings' attainment bits, and the engine's lowering
+of own terms (raw terms give a weaker disjunction).
 
 ## Pins
 
@@ -91,11 +106,12 @@ row (`belowOther`). Rejections carry their family separately from the text; name
 
 **Feasibility** instead checks the smaller operand at `x*` after substituting exact divisors in both. `scales` takes
 each output's greatest forward term, recursively reading inputs at their scales. Missing or over-stated readings and
-unstated or decided claim premises fail where needed. Direct returns without a claim need an attained `passthrough`
-row for the op, forward variant and role taken (`Core/Attained.lean`); a crop or unfold need not attain its input's
-scale. An unrecognized claim-free term, a call not shown attained, an exactly zero output or a parameter without
-a `sigma` variable needs `attained divisors at <output>`. Divisor premises, including the selected attainment
-witnesses' premises, are reported for every certified coefficient in the solve.
+unstated or decided claim premises fail where needed. Even an exact claim needs a witness for every applicable
+role in `Generated.readings`; an unchecked structural condition cannot witness a role. Direct returns need an attained
+`passthrough` row for the op, forward variant and role taken (`Core/Attained.lean`); a crop or unfold need not attain
+its input's scale. An unrecognized claim-free term, a call not shown attained, an exactly zero output or
+a parameter without a `sigma` variable needs `attained divisors at <output>`. Divisor premises, including the selected
+attainment witnesses' premises, are reported for every certified coefficient in the solve.
 For a non-lazy lower bound (`Core/Lazy.lean`) one own term must suffice: both
 arms of its minimum must meet the bound and both rows enter the rebuild. Unresolved divisor inputs are refused.
 
@@ -167,10 +183,16 @@ zero and no zero reaches the inputs, even through carries (`independent_draw`). 
 and `zero`, and independence of distinct copies, noise and data. CLT requires symmetry under individual slice flips.
 
 `Proofs/Core/Gradient.lean`: a parameter shown attained has a use attaining it, reached from a loss input along edges
-each attained (`updateAttained_sound`); an edge or use is attained where its backward or `param_activation` rule
-replays at unit scales on attained readings (`Attained.gradNode`, every branch's claims where a decided fact picks the
-branch); the readings, `sends`, `csum`, `osum`, `live` and `loss` are trusted. Other decided facts have no core
-checker yet (a contraction's share in an upper-bound row);
+each attained (`updateAttained_sound`). Each attained-change or covered non-lazy row using the update
+reports the selected path's premises; recipe dependencies are reported solve-wide. An edge or use is
+attained where its backward or `param_activation` rule has stated premises for both its claims and their
+attainment witnesses, and replays at unit scales on attained readings (`Attained.gradNode`). As in forward replay,
+a direct return needs a passthrough witness for that direction, variant and result slot: padding need not pass
+its output gradient back to the input. A decided choice needs all possible branches. The readings,
+`sends`, `csum`, `osum`, `live` and `loss` are trusted.
+A sum's premise (`Under.over`, `Generated.gradientCounts`) is unnecessary only where its count evaluates to
+exponent zero on this projection. Other decided facts have no core checker yet
+(a contraction's share in an upper-bound row);
 `parameterize` is not certified; credit does not follow certification yet.
 
 Duals: `certificate.redual` re-solves over accepted rows with justified pins and earlier optima fixed, repeating as

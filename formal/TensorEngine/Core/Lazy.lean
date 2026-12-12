@@ -6,8 +6,23 @@ namespace TensorEngine.Core.Cert
 
 open TensorEngine.Rules TensorEngine.Solver
 
-/-- The premise the non-laziness desideratum rests on (`assumptions.non_lazy_tensors`). -/
-def nonLazyPremise : String := "non-lazy tensors"
+/-- The same family and instance split as `assumptions.per_op`. -/
+def memberName (key site : String) : String :=
+  s!"{(Generated.readingsAt.lookup key).getD key} at {site}"
+
+def statedMember (c : Cert) (name : String) : Bool :=
+  c.stated.contains name && (c.decided.lookup name).isNone
+
+def nonLazyPremise (g : GOp) : String := memberName "non_lazy" g.out
+
+/-- Unqualified failure is structural. A malformed projection cannot excuse a failure. -/
+def failedHere (c : Cert) (g : GOp) : Bool :=
+  (c.decided.lookup (nonLazyPremise g)).any fun how =>
+    how == "failed" || how.startsWith "failed:" && how != "failed:-" &&
+      ((how.dropPrefix "failed:").toString.splitOn "|").any fun w =>
+        match Protocol.pctDecode w with
+        | .error _ => true
+        | .ok rates => Protocol.pctEncode rates != w || (Protocol.parseMono rates).toOption.all (· == c.weights)
 
 /-- A forward scale variable term `t` reads with a negative coefficient. -/
 def negativeF (c : Cert) (t : Exp) : Option Nat :=
@@ -28,17 +43,24 @@ structure Lazy where
   own : List (Exp × Exp)
   calls : List Nat
   reruns : List Replayed
+  exactPremises : List String
 
 /-- Each forward term needs one own term. Both arms of its minimum must suffice. -/
 def lazyRows (c : Cert) (g : GOp) (l : Lazy) : List (Option (List (List Row))) :=
   l.forward.map fun f => l.own.mapM fun (a, b) =>
     (if a == b then [a] else [a, b]).mapM fun o => termRow c.axis ((f.sub g.budget).sub o) []
 
+/-- Each update used by an own term must have an attained gradient path. -/
+def ownPaths (c : Cert) (l : Lazy) : Option (List String) :=
+  let vars := l.own.flatMap fun (a, b) => unknowns a ++ unknowns b
+  vars.eraseDups.flatMapM fun i => match c.vars[i]? with
+    | some ("mu", p) => c.updated.lookup p
+    | _ => some []
+
 /-- Why op `g` is not shown covered by the non-laziness desideratum (`none`: it is). -/
 def uncovered (c : Cert) (rs : List Replay) (g : GOp) (l : Lazy) : Option Rejection :=
   let gap := fun reason => some (Rejection.mk "desideratum coverage"
     s!"the core does not show the desideratum covers {g.out}: {reason}")
-  let operands := l.own.flatMap fun p => [p.1, p.2]
   let unread := l.calls.find? fun k => match rs.getD k (.error (.other "")) with
     | .ok rp => !rp.attained
     | .error _ => true
@@ -49,8 +71,7 @@ def uncovered (c : Cert) (rs : List Replay) (g : GOp) (l : Lazy) : Option Reject
   else if l.reruns.any (·.dropped) then gap "its own change drops a part"
   else if l.reruns.any (!·.attained) then gap "a rerun at its inputs' exact scales is not shown attained"
   -- An assumed update does not establish that the engine imposed a lower bound.
-  else if (operands.flatMap unknowns).any
-      (fun i => (c.vars[i]?).any fun (k, o) => k == "mu" && !c.updated.contains o) then
+  else if (ownPaths c l).isNone then
     some ⟨"update attained",
       s!"{g.out}'s own change reads its update as attained (solve.unattained_gradients finds the weak ones): no \
       core fact checker"⟩
@@ -83,8 +104,6 @@ def lazyCheck (lazyRead : LazyRead) (c : Cert) (replays : List Replay) (r : Row)
   if !((Protocol.str c.assume "ds" "-").splitOn "|").contains family then
     throw (Rejection.other s!"a {family} desideratum the derivation does not enable (assume ds)")
   if family != "non_lazy" then throw (Rejection.other s!"a {family} desideratum: not rebuilt by the checker")
-  if !c.stated.contains nonLazyPremise then
-    throw (Rejection.mk "unstated premise" s!"the desideratum rests on {nonLazyPremise}, not stated")
   let atOp := lazyRead ()
   let lazy := (List.range c.ops.length).filterMap fun j => (c.ops[j]?).map fun g => (j, g, atOp j g)
   -- one own term: an alternative of several (a union piece) is not implied by the desideratum
@@ -99,9 +118,13 @@ def lazyCheck (lazyRead : LazyRead) (c : Cert) (replays : List Replay) (r : Row)
       | some (out, e) => { e with text := s!"{msg} ({out}'s is not rebuilt: {e})" }
       | Option.none => Rejection.other msg)
   if let some why := uncovered c replays g l then throw why
+  let premise := nonLazyPremise g
+  if !statedMember c premise then
+    throw (Rejection.mk "unstated premise" s!"the desideratum rests on {premise}, not stated or decided")
   let read := l.calls.filterMap (fun k => (replays.getD k (.error (.other ""))).toOption) ++ l.reruns
   let claims := (read.flatMap (·.claims)).eraseDups
   if let some e := unstated c (restsOn c j claims) then throw e
-  pure (claims, (restsOn c j claims).map (·.2) ++ read.flatMap (·.premises), read.all (·.frag))
+  let premises := (restsOn c j claims).map (·.2) ++ read.flatMap (·.premises)
+  pure (claims, premise :: premises ++ l.exactPremises ++ (ownPaths c l).getD [], read.all (·.frag))
 
 end TensorEngine.Core.Cert
