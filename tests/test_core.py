@@ -117,8 +117,8 @@ def test_count_expressions_outside_the_class_reach_the_core():
     differ."""
     seq = ("input", "x", 1)
     pool = ("pool", seq, 2, 2, 0, 1, False)
-    assert index_maps._at_least(pool, 1) is False
-    assert index_maps._at_least(("mul", True, seq), 1) is True       # a bool constant in the class
+    assert index_maps.at_least(pool, 1) is False
+    assert index_maps.at_least(("mul", True, seq), 1) is True       # a bool constant in the class
     e = index_maps._Encoder()
     starts, stops = e.expr(("slice", seq, seq, None, None)), e.expr(("slice", seq, None, seq, None))
     assert starts != stops and "False" not in e.expr(pool)
@@ -147,7 +147,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     a max or sum is exact, read operations make no new certainty claims, a zero set is undecided, a parity unknown, no
     use is token-separable and an update structure is the largest-gain `ALIGNED`, which reads no rank."""
     assert set(core.FALLBACKS) == {
-        "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "_at_least", "_combined", "ties",
+        "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "at_least", "_combined", "ties",
         "zero_set", "parities", "separable", "structure", "update_rank",
     }
     pairs = list(product(_scales()[4:], repeat=2))
@@ -171,7 +171,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert im.join(im.ALL, im.TOP) == im.TOP
     assert im.join(im.NONE, im.ALL) == im.ALL
     assert im.join(im.ALL, im.NONE) == im.ALL
-    assert not im._at_least(1, 1)
+    assert not im.at_least(1, 1)
     assert im._combined(im.TOP, im.ALL) == im.TOP
     assert copies.ties(audit.tied_copies(), "n") is False
     assert vanish.zero_set(("x",), 0) == vanish.UNDECIDED

@@ -41,10 +41,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (< 5% unproved traced extents) before stages 2-4; stage 2's core-less refusals need an owner decision.
   - Limit (`limit_calculus/`): one Master Theorem parametric in kernel class, rank, ideal, entry law and syntax replaces
     its ~10 re-proofs (stage F); every new architecture or optimizer limit is a `Net` instance. Done: B1, G3
-    (Transformer), X1 (gradient side: kinks). Open: G1 (transport, on `cl-lc-g1`, held until a caller), G2, the four
-    Adam copies through AdamNet (stage B; relu' in the limit chain is the limit-side X1, ≈3k).
-    Open per-case bridge: replace `tfNet` by `(tfF c).net` in Spec/ExecEq/Limit/Law, then delete FwdBwd and the hand
-    backward (re-adds FwdReg's Reg half from `cl-lc-g3-reg`).
+    (Transformer), X1 (gradient side: kinks), the Transformer on the generated net. Open: G1 (transport, on
+    `cl-lc-g1`, held until a caller), G2, the four Adam copies through AdamNet (stage B; relu' in the limit chain is
+    the limit-side X1, ≈3k).
   - Moment, time: research swarms running.
 - **R0 Certified derivations (owner, 2026-12-09).** Phase 1 audit (`cl-verified-coverage`): 0% of DeepSeek-V4.1 / Kimi
   K3 coefficients are free of unverified Python and the verified core has no caller. Route: a per-derivation certificate
@@ -133,9 +132,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (`GraphModel` aligns them by trailing axes); `rules.summed_links` reads overlapping axis links apart, so
     `init_coherent` may name a bias's or gain's own dims. A readout whose output grows along depth makes a broadcast
     gain's copy-sum mean init-time (`broadcast_parameter_means`): w's init gradient reads min(L^1/2 n^1/2, L), O(1)
-    along width, where the same graph at fixed depth reads n^-1/2 (#516 review): settle in theory. `Mix.index_map`
-    with ``keys`` is attention's (weights read over keys, values at the shown keys), not a head sum over per-pair
-    values: its liveness and pair reads follow the wrong map.
+    along width, where the same graph at fixed depth reads n^-1/2 (#516 review): settle in theory.
   - **O2 Derive, don't refuse.** mHC sigmoid-gated norm statistics (quadrature over the gate law); attention gating
     (the TP route); MoE at depth 4 (the share iteration's jump at its envelope limit, bounded on #251; the cap
     guards non-termination until O14); coupled atlases past `PARAMETRIC_REGION_BUDGET` (14 on master); the TP
