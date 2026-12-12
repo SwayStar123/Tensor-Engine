@@ -1,63 +1,9 @@
-"""What the stage-1 terms (`Primitive.defn`) derive that no proof covers: the sums a term names are its `sum_rule`'s,
-and the core's term reads (`Core/Term.lean`) on the under-reads its statement review built."""
+"""The core's term reads on the under-reads its statement review built."""
 import pytest
 
-from tensor_engine import derive
-from tensor_engine.defn import term
 from tensor_engine.exponents import ONE
-from tensor_engine.primitives import of
-from tensor_engine.primitives.base import gradient_formed
-from tests.derivation_grid import GRAPHS
 
 
-def sum_names(op, defn: term.Defn, formed, trained: bool) -> frozenset[tuple[str, bool]]:
-    """`Primitive.sum_rule`'s structure: the sums its term names, each with whether it is a forward one; a gradient's
-    only where it reaches an input whose gradient is formed (``formed(index)``) or a trained parameter."""
-    nodes = term.walk(defn.out)
-    live = {}
-    reaches = _live(live, formed, trained)
-    for t in nodes:         # a recurrence's slots: its operands', its state any operand's
-        if isinstance(t, term.Rec):
-            live |= {id(s): reaches(a) for s, a in zip(t.at, t.args)}
-            live[id(t.state)] = any(map(reaches, t.args))
-    names = {(s.what, True) for s in of(op).forward_sums(op)}
-    for t in nodes:
-        if isinstance(t, term.Rec):
-            names |= {(t.grad, False)} if t.grad and any(map(reaches, t.args)) else set()
-        else:
-            names |= {(g, False) for a, g in zip(t.operands, getattr(t, "grads", ())) if g and reaches(a)}
-    return frozenset(names)
-
-
-def _live(live: dict, formed, trained: bool):
-    def reaches(t: term.Term) -> bool:
-        if id(t) not in live:
-            live[id(t)] = (formed(t.index) if isinstance(t, term.Input) else trained if isinstance(t, term.Param)
-                           else any(map(reaches, t.operands)))
-        return live[id(t)]
-    return reaches
-
-
-# Its accumulations refuse it: P_eff exceeds the graph's declared uses (`weight_gradient`).
-UNDECLARED_USES = {"deep_modern_tied_pos"}
-
-
-@pytest.mark.parametrize("graph", sorted(GRAPHS))
-def test_term_names_the_sum_rule_sums(graph):
-    d = derive(GRAPHS[graph]())
-    ops = [op for op in d.graph.ops if of(op).defn(op) is not None]
-    if graph in UNDECLARED_USES:
-        with pytest.raises(ValueError, match="declare the graph's uses"):
-            [of(op).accumulations(op, d) for op in ops]
-        return
-    for op in ops:
-        p = of(op)
-        trained = op.param is not None and op.param.trainable
-        named = sum_names(op, p.defn(op), lambda i: gradient_formed(op, d, i), trained)
-        assert {(a.what, a.forward) for a in p.accumulations(op, d)} == named, f"{graph} {op.output.name}"
-
-
-# ----- reads the core must not under-state (each a term the statement review built against `Core/Term.lean`) --------
 def _probe(out, *inputs):
     """An op of these input terms' feature dims and ``out``'s, read through the core."""
     from types import SimpleNamespace
@@ -80,7 +26,7 @@ def test_a_state_that_does_not_accumulate_reads_no_certain_prefix():
     """out_t = S_t = x_{t-1}: a delay, not every earlier position."""
     term, f = _labels()
     x = term.Input((term.B, term.P, f), 0)
-    delay = term.recurrence((x,), (term.B, f), (term.B, term.P, f), ONE, lambda s, sx: (sx, s), "memory", None)
+    delay = term.recurrence((x,), (term.B, f), (term.B, term.P, f), ONE, lambda s, sx: (sx, s), "memory")
     assert _probe(delay, x).index_map.inputs[0].positions == "top"
 
 
@@ -88,7 +34,7 @@ def test_a_state_the_output_never_reads_reads_no_certain_prefix():
     term, f = _labels()
     x, y = term.Input((term.B, term.P, f), 0), term.Input((term.B, term.P, f), 1)
     dead = term.recurrence((x, y), (term.B, f), (term.B, term.P, f), ONE,
-                           lambda s, sx, sy: (term.co("add", s, sx), sy), "memory", None)
+                           lambda s, sx, sy: (term.co("add", s, sx), sy), "memory")
     assert _probe(dead, x, y).index_map.inputs[0].positions == "top"
 
 
@@ -100,8 +46,8 @@ def test_nested_recurrences_lag_by_the_innermost_annihilation_only():
     def step(s, a, b):
         nxt = term.co("add", term.co("mul", a, s), b)
         return nxt, nxt
-    inner = term.recurrence((x, y), (term.B, f), (term.B, term.P, f), ONE, step, "memory", None)
-    outer = term.recurrence((inner, z), (term.B, f), (term.B, term.P, f), ONE, step, "memory", None)
+    inner = term.recurrence((x, y), (term.B, f), (term.B, term.P, f), ONE, step, "memory")
+    outer = term.recurrence((inner, z), (term.B, f), (term.B, term.P, f), ONE, step, "memory")
     assert _probe(outer, x, y, z).index_map.inputs[0].lag == 1
 
 

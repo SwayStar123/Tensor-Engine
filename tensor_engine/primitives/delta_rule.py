@@ -28,7 +28,6 @@ gradients are the exact vector-Jacobian products of the read and of one step (cl
 from __future__ import annotations
 
 import math
-from dataclasses import replace
 from itertools import combinations
 
 from .. import coordinates, provenance, rulelang, rules
@@ -37,7 +36,7 @@ from ..assumptions import (ACTIVATION_ALIGNMENT, JOINT_CAPTURE_INDEPENDENCE, TRA
 from .. import claims as claim_registry
 from ..capture import Law, averaged
 from ..exponents import ONE, Mono, Scale, is_envelope, mono_max, mono_min
-from ..graph import DENSE, SUMMED as SUMMED_COUNT, Dim, Graph, Tensor
+from ..graph import AVERAGED, DENSE, Dim, Graph, Tensor
 from ..objectives import CROSS_ENTROPY
 from ..lipschitz import OpBound, const, extent, least
 from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Claim, Do, Each, Else, Expr, Flag, If,
@@ -45,8 +44,8 @@ from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Cla
                         activation_gain, aligned_gain, claim, present, present_, str_eq)
 from ..rulelang import semantics
 from ..defn import term
-from .base import (first_order, Accumulation, Dependence, Primitive, Sums, backward_coherence, backward_cuts,
-                   backward_sum, forward_accumulation, gradient_formed, kept_inputs, read_through, rescaled,
+from .base import (Accumulation, Dependence, Primitive, Sums, backward_cuts,
+                   forward_accumulation, kept_inputs, read_through, rescaled,
                    upstream_fact)
 from ..errors import DerivationError, FirstStepRefused
 
@@ -504,7 +503,6 @@ class DeltaRule(Primitive):
     kind = "delta_rule"
     sums_operands = False
     unit_constant = False
-    gradient_order = first_order
     first_step_excluded = (
         "a causal matrix-state recurrence: its read is a contraction through products of data-dependent "
         "transition matrices (claims.DELTA_RULE_UNROLL), for which the engine has exponents but no Gaussian "
@@ -544,25 +542,22 @@ class DeltaRule(Primitive):
         shapes = {"q": (*lead, dk), "k": (*lead, dk), "v": (*lead, dv), "beta": lead}
         if "decay" in ins:      # per channel or per head
             shapes["decay"] = lead + (dk,) * (len(ins["decay"].dims) > len(lead))
-        args = tuple(term.Input((term.B, term.P, *shapes[slot]), i) for i, slot in enumerate(slots))
+        position = term.position(op.attrs["span"])
+        args = tuple(term.Input((term.B, position, *shapes[slot]), i) for i, slot in enumerate(slots))
         state = (term.B, *lead, dk, dv)
         memory = op.attrs["memory" if _short_memory(op) else "span"]
 
         def step(s, *at):
             a = dict(zip(slots, at))
             if "decay" in a:
-                per_head = len(a["decay"].labels) == 1 + len(lead)
-                s = term.co("mul", a["decay"], s, grads=("decay gradient" if per_head else "value-channel gradient",
-                                                         None))
-            write = term.co("mul", a["beta"], a["k"], grads=("key-channel gradient", None)) if "beta" in a else a["k"]
+                s = term.co("mul", a["decay"], s)
+            write = term.co("mul", a["beta"], a["k"]) if "beta" in a else a["k"]
             if op.attrs["erase"]:
-                erased = term.ein((term.B, *lead, dv), a["k"], s, name="erasure",
-                                  grads=("value-channel gradient", None))
-                s = term.co("sub", s, term.co("mul", write, erased,
-                                              grads=("value-channel gradient", "key-channel gradient")))
-            s = term.co("add", s, term.co("mul", write, a["v"], grads=("value-channel gradient", "key-channel gradient")))
-            return s, term.ein((term.B, *lead, dv), a["q"], s, name="read", grads=("value-channel gradient", None))
-        out = term.recurrence(args, state, (term.B, term.P, *lead, dv), memory, step, "memory", "state gradient")
+                erased = term.ein((term.B, *lead, dv), a["k"], s, name="erasure")
+                s = term.co("sub", s, term.co("mul", write, erased))
+            s = term.co("add", s, term.co("mul", write, a["v"]))
+            return s, term.ein((term.B, *lead, dv), a["q"], s, name="read")
+        out = term.recurrence(args, state, (term.B, position, *lead, dv), memory, step, "memory")
         return term.Defn(out, lambda xs, w, ctx: _scan(op, xs, ctx))
 
     builders = ("delta_rule",)
@@ -583,35 +578,6 @@ class DeltaRule(Primitive):
                 + ((POOLED_GATE_ENERGY,) if pooled else ()) + ((ISOTROPIC_SOURCE,) if chained else ())
                 + ((NORM_LIMIT,) if limit else ()) + (() if independent_inputs(op) else (INDEPENDENT_INPUTS,))
                 + ((CHANNEL_COUPLING,) if coupled else ()))
-
-    def sum_rule(self, op, d):
-        """The state's sum over the memory and the read q . S and erasure k . S over dk, at the rule's own readings
-        (`_read_sum`); backward (`backward_sum`, claims.DELTA_RULE_BACKWARD_*), the state gradient's sum over the
-        memory, the query's S do, the key's G v, the write strength's and a per-channel decay's over dv, the value's
-        G^T k, the write strength's and the erasure's k^T G over dk, a per-head decay's (not `CHANNEL_DECAY`) over dk x dv.
-        The shipped executor (`torch_ops.delta_rule`) runs the scan in at least float32: these describe a kernel
-        accumulating in the run's format."""
-        key_size, value_size, memory = (semantics.quantity(e, op) for e in (KEY_SIZE, VALUE_SIZE, MEMORY))
-        slots = {slot: gradient_formed(op, d, i) for i, slot in enumerate(op.attrs["slots"])}
-        erase = op.attrs["erase"]
-        coherent = op.inputs[0] is op.inputs[1] or rules.init_coherent(op, d.assumptions)
-        keys = Coherence.ALIGNED if coherent else Coherence.INDEPENDENT
-        positions = rules.average_coherence(op, d.assumptions, Coherence.INDEPENDENT)
-        sums = (_read_sum("memory", memory, positions, op, d, (TRAINED_MEMORY,)), _read_sum("read", None, keys, op, d))
-        if erase:
-            sums += (_read_sum("erasure", None, keys, op, d),)
-        if not any(slots.values()):
-            return sums
-        scalar = "decay" in slots and not semantics.condition(CHANNEL_DECAY, op)
-        value_channels = slots["q"] or slots["k"] or slots.get("beta") or (slots.get("decay") and not scalar)
-        key_channels = erase or slots["v"] or slots.get("beta")     # with erasure the state gradient sums k^T G
-        gradients = (("value-channel gradient", value_size, value_channels),
-                     ("key-channel gradient", key_size, key_channels),
-                     ("decay gradient", key_size + value_size, scalar and slots.get("decay")))
-        state = backward_sum("state gradient", memory, d)
-        if backward_coherence(d)[0] == Coherence.ALIGNED and claim_registry.core.growing(memory):
-            state = replace(state, assumes=state.assumes + (TRAINED_MEMORY,))     # as `_read_sum`
-        return sums + (state,) + tuple(backward_sum(what, length, d) for what, length, formed in gradients if formed)
 
     def capture_law(self, op, laws, scales):
         if scales.assumptions.capture_joint_law is JointLaw.UNKNOWN:
@@ -674,12 +640,9 @@ class DeltaRule(Primitive):
     def issues(self, op, assumptions):
         return self._self_read_issues(op) + self._decay_issues(op)
 
-    def count_dims(self, op):
-        return (Dim(SUMMED_COUNT, op.attrs["span"]),)
-
     def coherence_count_dims(self, op):
         # The moment rule's effective memory remains a premise even when the executed horizon grows like the span.
-        return super().count_dims(op)
+        return (Dim(AVERAGED, self.dependence(op).averaged),)
 
     def _self_read_issues(self, op):
         # q and k hold one root's coordinates by equal exact maps, erasing, no write strength, and k's last axis holds
@@ -729,11 +692,6 @@ class DeltaRule(Primitive):
 
     def carried(self, op):
         return (op.inputs[2],)             # mixes the values' coordinates over positions
-
-    def multiplicative_inputs(self, op):
-        # the values' writes and reads are weighted by the keys, queries and gates (as attention's probabilities are)
-        v = op.attrs["slots"].index("v")
-        return tuple((v, i) for i in range(len(op.inputs)) if i != v)
 
     def dependence(self, op):
         # claims.DELTA_RULE_READOUT_MOMENT: values and gates independent of the scores (and, over a fixed memory, the

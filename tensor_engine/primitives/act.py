@@ -8,7 +8,7 @@ from fractions import Fraction
 
 import numpy as np
 
-from .. import claims, provenance, rulelang, rules
+from .. import claims, provenance, rulelang
 from ..along import INDEPENDENT, Along
 from ..activations import ACTIVATIONS, key, member
 from ..assumptions import (ACT_ZEROS_IN_RANGE, Stated, bounded_data, bounded_input_range, nonpositive_input,
@@ -16,7 +16,7 @@ from ..assumptions import (ACT_ZEROS_IN_RANGE, Stated, bounded_data, bounded_inp
 from ..capture import Law
 from ..constants import exact_second_moment
 from ..errors import DerivationError
-from ..exponents import ONE, mono_max
+from ..exponents import ONE
 from ..graph import Graph, Tensor
 from ..lipschitz import OpBound, const, least, no_rule
 from ..netsor import Nonlin, Outside
@@ -25,9 +25,9 @@ from ..rulelang import Case, Input, Str, Var, claim, present
 from ..uniform_value import ZERO_VALUE
 from ..vanish import NONE, UNDECIDED, act_zero_set
 from ..defn import term
-from .base import (first_order, ALL, BOUNDED, CARRIES, NARROWED, NONNEGATIVE, POSITIVE, ZERO, BaseValue,
+from .base import (ALL, BOUNDED, CARRIES, NARROWED, NONNEGATIVE, POSITIVE, ZERO, BaseValue,
                    ConditionalMean, Dependence, centred_write,
-                   Primitive, Sums, Tail, bounded, data_premises, entry_floor, entry_tail, own_first, passes, rescaled,
+                   Primitive, Sums, Tail, bounded, data_premises, entry_floor, entry_tail, passes, rescaled,
                    sign_symmetric_draw, subgaussian, NONPOSITIVE, entry_ceiling)
 
 FN = Str("fn")
@@ -230,7 +230,6 @@ class Act(BaseValue, ConditionalMean, Primitive):
     kind = "act"
     assumes = ()
     sums_operands = False
-    gradient_order = first_order
     first_step_profile = CARRIES  # `Stat.profile`: elementwise
     elementwise = True
     equivariant = True
@@ -284,24 +283,6 @@ class Act(BaseValue, ConditionalMean, Primitive):
     builders = ("act",)
 
     sums = Sums.NONE  # elementwise
-
-    def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
-        grads = rules.backward(op, xs, g, p, factor, a)
-        centered = [{}]
-        for axis in sym.axes[0]:
-            terms = []
-            part = sym.centered.get(axis)
-            if part is not None:
-                terms.extend(rules.backward(op, xs, part, p, factor, a))
-            dev = sym.devs[0].get(axis)
-            activation = ACTIVATIONS[op.attrs["fn"]]
-            if dev is not None and not activation.preserves_values:
-                # Smooth phi' varies linearly in dx/x.  At a kink, a fraction dx/x of entries cross it, so the
-                # RMS derivative difference is its square root (the input law has bounded density there).
-                power = Fraction(1, 2) if activation.breakpoints else Fraction(1)
-                terms.append(g + (dev - xs[0]) * power)
-            centered[0][axis] = mono_max(terms) if terms else None
-        return grads, centered
 
     @staticmethod
     def act(graph: Graph, x: Tensor, fn: str, name: str | None = None, **params) -> Tensor:
@@ -377,14 +358,8 @@ class Act(BaseValue, ConditionalMean, Primitive):
             return tails[0] if bounded(tails[0]) else None
         return tails[0]
 
-    def scalar_function(self, op):
-        return ACTIVATIONS[op.attrs["fn"]].breakpoints
-
     def dead_entries(self, op):
         return bool(ACTIVATIONS[op.attrs["fn"]].flat)      # phi constant on a piece: phi' = 0 there
-
-    def jet(self, op, xs):
-        return xs[0].composed(ACTIVATIONS[op.attrs["fn"]].taylor)
 
     def contraction_certificate(self, op):
         return ACTIVATIONS[op.attrs["fn"]].float32_contraction
@@ -445,9 +420,6 @@ class Act(BaseValue, ConditionalMean, Primitive):
     def dependence(self, op):
         # a function of its one input at each coordinate (the input's law: the activation rules' Gaussian reading)
         return Dependence()
-
-    def own_gains(self, op):
-        return own_first("taken at its slope at 0, an approximation (the slope's mean is not derived)")
 
     # ----- structural zeros: phi(x), with phi(0) and phi'(0) of the executed function (declared, `activations`) -----
     def forward_zero(self, op, z, pz):

@@ -26,11 +26,11 @@ from ..rulelang import (COHERENT_SIZE, DX, G, K, NOTHING, ONE_, TRAINING, X, Abs
                         Str, StrIn, Sub, Sum, SumGains, Under, UpdateGains, Var, broadcast_pick, claim, present_,
                         str_eq)
 from ..defn import term
-from .base import (first_order, EXACT, MAPS, PARAM, POSITION, SUBGAUSSIAN, Accumulation, Base, BaseValue, Dependence,
+from .base import (EXACT, MAPS, PARAM, POSITION, SUBGAUSSIAN, Accumulation, Base, BaseValue, Dependence,
                    InitRows, Primitive, Sums, Tail, UnsupportedFirstStepError, declared_positions, derived_factor,
-                   fresh_use, gradient_formed, linked_slots, normalised_over, param_along, passes, per_entry_support,
-                   rescaled, sign_symmetric_draw, stored_std, unknown_value, use_positions, weight_gradient, weight_std)
-from .base import REFRESHED, forward_accumulation
+                   fresh_use, gradient_formed, linked_slots, normalised_over, param_along, passes, rescaled,
+                   sign_symmetric_draw, stored_std, unknown_value, use_positions, weight_gradient, weight_std)
+from .base import forward_accumulation
 from .route import support_stated
 from ..errors import DerivationError, FirstStepRefused, UnlinkedAxes, UnsupportedMeasurementError
 
@@ -248,10 +248,44 @@ def _matmul(op, x, w, ctx):
     """A position-wise use's kernel: `torch_ops.embedding` (its recorded options), else `torch_ops.linear`."""
     from .. import torch_ops
     transpose = bool(op.attrs.get("execution_transpose", op.attrs.get("transpose")))
-    if "embedding" in op.attrs:
-        return torch_ops.embedding(x, w, ctx.factor(op), transpose=transpose, **op.attrs["embedding"])
+    if (options := op.attrs.get("embedding")) is not None:
+        return torch_ops.embedding(x, w, ctx.factor(op), transpose=transpose, **options)
     assert executes_plain_linear(op)
     return torch_ops.linear(x, w, len(op.param.out_dims), len(op.param.in_dims), ctx.factor(op), transpose=transpose)
+
+
+def input_gradient(op, d, length):
+    """The gain on active members only: the rule reads g's RMS over every member."""
+    x = d.trained(op.inputs[0].name)
+    g = d.grad[op.output.name]
+    s = d.scales[op.param.name]
+    factor = derived_factor(op, d)
+    contribution, = rules.backward(op, [x], g, s, factor, d.assumptions)
+    over = op.attrs.get("support_over")
+    members = () if op.attrs.get("batched") else op.param.group_dims
+    summed = members + fan_dims(op)[1]
+    active = op.attrs["support"] - over.size if over in summed else ONE
+    stated = (TRAINED_GAIN_READING,) + ((ALIGNED_MEMBERS,) if members else ()) + (
+        support_stated(op) if over in summed else ())
+    if length is None:
+        length = read_fans(op)[1] + total_size(members) + active
+    return Accumulation("input gradient", length, contribution - factor - s.trained - g + active / 2, stated,
+                        forward=False)
+
+
+def grouped_sums(op, d):
+    if _selects(op):
+        return (_row_gradient(op, d),) if op.param.trainable else ()
+    x, y, s = op.inputs[0].name, op.output.name, d.scales[op.param.name]
+    entry = s.trained
+    factor = derived_factor(op, d)
+    trained = (TRAINED_GAIN_READING,)
+    sums = [forward_accumulation(op, "forward", d.trained(y) - factor - entry - d.trained(x), trained)]
+    if gradient_formed(op, d, 0):
+        sums.append(input_gradient(op, d, None))
+    if op.param.trainable:
+        sums.append(weight_gradient(op, d, use_positions(op, d.graph)))
+    return tuple(sums)
 
 
 class MatrixUse(Primitive):
@@ -335,19 +369,8 @@ class MatrixUse(Primitive):
         return Tail(SUBGAUSSIAN, param_along(op, p.group_dims + p.out_dims)) if summed else None
 
     # ----- structure -----------------------------------------------------------------------------------------------
-    def param_roles(self, op):
-        p = op.param
-        out, summed = ("in", "out") if self.param_transposed(op) else ("out", "in")
-        return ("diag",) * len(p.group_dims) + (out,) * len(p.out_dims) + (summed,) * len(p.in_dims)
-
-    def param_transposed(self, op):
-        return bool(op.attrs.get("transpose"))
-
     def rescaling(self, op):
         return rescaled(op, {0: 1, PARAM: 1})  # W x (a convolution, a lookup): degree one in x and in W
-
-    def linear_inputs(self, op):
-        return ("param",) if "embedding" in op.attrs else (0, "param")    # a lookup is linear in the table only
 
     def carried(self, op):
         return ()                           # a new coordinate space
@@ -495,39 +518,6 @@ class MatrixUse(Primitive):
         configured = "independent" if rules.built_share(assumptions, op) is None else "built"
         return provenance.ChangeCoherence(op.output.name, "propagation", derived, configured, reason)
 
-    def gradient_positions(self, op, graph):
-        return semantics.quantity(POSITIONS, op)
-
-    def sum_rule(self, op, d):
-        """W x over fan-in, W^T g over fan-out (and a broadcast grouped use's members, under `ALIGNED_MEMBERS`) and the
-        weight gradient. A one-hot input selects a column: no forward sum, and its weight gradient is a row's
-        (`_row_gradient`). A routed use's output gradient is nonzero on k of the N members (`Graph.route`; the others
-        add exact zeros): its sums count the nonzero terms, k / N of them, and the input gradient's gain is read over
-        their RMS, (N / k)^1/2 the RMS over all that the backward rule reads."""
-        if _selects(op):
-            return (_row_gradient(op, d),) if op.param.trainable else ()
-        fi, fo = read_fans(op)
-        x, y, s = op.inputs[0].name, op.output.name, d.scales[op.param.name]
-        entry = s.trained
-        factor = derived_factor(op, d)
-        trained = (TRAINED_GAIN_READING,)
-        over = op.attrs.get("support_over")
-        share = ONE if over is None else op.attrs["support"] - over.size
-        routed = support_stated(op)
-        sums = [forward_accumulation(op, "forward", d.trained(y) - factor - entry - d.trained(x), trained)]
-        if gradient_formed(op, d, 0):
-            g = d.grad[y]           # this use's output gradient (not the parameter's gradient)
-            contribution, = self.backward(op, [d.trained(x)], g, s, factor, d.assumptions)
-            members = () if op.attrs.get("batched") else op.param.group_dims     # dx = sum_g W_g^T dy_g
-            summed = members + (op.param.in_dims if op.attrs.get("transpose") else op.param.out_dims)
-            active = share if over in summed else ONE
-            stated = trained + ((ALIGNED_MEMBERS,) if members else ()) + (routed if over in summed else ())
-            sums.append(Accumulation("input gradient", fo + total_size(members) + active,
-                                     contribution - factor - entry - g + active / 2, stated, forward=False))
-        if op.param.trainable:
-            sums.append(weight_gradient(op, d, use_positions(op, d.graph)))
-        return tuple(sums)
-
     def base_counts(self, op, graph):
         fan_in, fan_out = read_fans(op)
         summed, other = fan_dims(op)
@@ -622,7 +612,6 @@ class Linear(BaseValue, InitRows, MatrixUse):
     assumes = ()
     sums_operands = False
     unit_constant = False
-    gradient_order = first_order
     first_step_profile = MAPS  # `Stat.profile`: its random map flattens it; the gradient law reads it per row
 
     def keeps_entries(self, op):
@@ -645,19 +634,6 @@ class Linear(BaseValue, InitRows, MatrixUse):
                 attrs["incomparable"] = f"P_eff {positions} and the rank {rank} its inputs are confined to"
         return attrs | {"positions": positions} if attrs else {}
 
-    def gradient_support(self, op):
-        # only the ordinary, ungrouped matrix application: no kernel, routing or parameter view
-        declared = frozenset({"transpose", "factor", "free_axes", "positions", "positions_prefix", "positions_stated",
-                              "builder_positions", *REFRESHED})
-        if len(op.inputs) != 1 or per_entry_support(op, declared) is None:
-            return None
-        if is_lookup_input(op.inputs[0]):
-            return "columns" if not self.param_transposed(op) else None
-        return "full"
-
-    def gradient_outer_product(self, op):
-        return self.gradient_support(op) in ("full", "columns")
-
     def defn(self, op):
         """factor W x over the side it reads (a transposed use: its out dims), a convolution's over each output
         position's window; a routed member's group label counts its selected members."""
@@ -679,8 +655,7 @@ class Linear(BaseValue, InitRows, MatrixUse):
         read, other = (sides["out_dims"], sides["in_dims"]) if transpose else (sides["in_dims"], sides["out_dims"])
         if kernel is not None:          # (batch, channels, *space): each position's window of the kernel's taps
             patches = term.patches(term.Input((term.B, *read[:-1], term.P), 0), read[-1], op.attrs.get("spatial"))
-            y = term.ein((term.B, *other, term.P), patches, w, name="forward",
-                         grads=("input gradient", "weight gradient"))
+            y = term.ein((term.B, *other, term.P), patches, w, name="forward")
             return term.Defn(term.co("mul", y, term.Fac()),
                              lambda xs, w_, ctx: torch_ops.convolution(xs[0], w_, ctx.factor(op), **spatial(op, ctx)))
         prefix = tuple(term.feature(d, f"@{k}") for k, d in enumerate(x.dims[:len(x.dims) - len(read)]))
@@ -689,8 +664,19 @@ class Linear(BaseValue, InitRows, MatrixUse):
         if [lab for lab in ins if lab.sort != term.FEATURE] != [lab for lab in outs if lab.sort != term.FEATURE]:
             ins, outs = (term.B, term.P, *prefix, *read), (term.B, term.P, *prefix, *other)   # position-wise all the same
         xs_ = term.Input(ins, 0, lookup)
-        y = term.ein(outs, xs_, w, name="forward",
-                     grads=(None, "row gradient") if lookup else ("input gradient", "weight gradient"))
+        # A custom pullback rescales the table's differential, not the table or the one-hot input.
+        if options := op.attrs.get("embedding"):
+            fixed = term.Stop(w)
+            delta = term.co("sub", w, fixed)
+            if options.get("scale_grad_by_freq"):
+                axes = tuple(l for l in ins if l not in read)
+                frequency = term.red("sum", axes, term.Stop(xs_))
+                delta = term.co("div", delta, term.co("clamp", frequency, attr=1.))
+            if (pad := options.get("padding_idx")) is not None:
+                mask = term.pred(("=", read[0], pad))
+                delta = term.co("where", mask, term.Const((), 0.), delta)
+            w = term.co("add", fixed, delta)
+        y = term.ein(outs, xs_, w, name="forward")
         return term.Defn(term.co("mul", y, term.Fac()), lambda xs, w_, ctx: _matmul(op, xs[0], w_, ctx))
 
     builders = ("linear", "conv")

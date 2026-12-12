@@ -565,7 +565,8 @@ def test_every_primitive_states_its_sums():
         with pytest.raises(UndeclaredSums, match="not declared"):
             PRIMITIVES[kind].accumulations(None, None)
     assert all(PRIMITIVES[kind].accumulations(None, None) == () for kind in sum_free)
-    assert all(type(PRIMITIVES[kind]).sum_rule is not Primitive.sum_rule for kind in declaring)
+    assert all(type(PRIMITIVES[kind]).sum_rule is not Primitive.sum_rule
+               or type(PRIMITIVES[kind]).defn is not Primitive.defn for kind in declaring)
     assert declaring == {kind for kind, *_ in CASES} | {kind for kind, *_ in HAND.values()}
     for case in TRAINED_GAINS:                       # an unmeasurable gain is one the rule states as a trained reading
         setup, name, *_ = CASES[case]

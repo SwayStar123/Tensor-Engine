@@ -57,7 +57,7 @@ def test_linearisation_and_pullback():
         return next_state, t.ein((b,), slot, next_state)
 
     inp = t.co("mul", z, w)
-    scan = t.recurrence((inp,), (b, f), (b, p), None, step, "memory", None)
+    scan = t.recurrence((inp,), (b, f), (b, p), None, step, "memory")
     d = t.Defn(t.Fold(scan.labels, scan, scan, None), None)
     ctx = SimpleNamespace(dtype=torch.float64)
     gen = torch.Generator().manual_seed(23)
@@ -65,17 +65,17 @@ def test_linearisation_and_pullback():
     def draw(*shape):
         return torch.randn(*shape, generator=gen, dtype=ctx.dtype)
 
-    def run(out, u, v):
-        return interpret(replace(d, out=out), None, [u], v, ctx)
+    def run(out, u, v, seed=None):
+        return interpret(replace(d, out=out), None, [u], v, ctx, seed=seed)
 
     args = (draw(2, 4, 3).requires_grad_(), draw(3).requires_grad_())
     g = draw(2, 4)
-    adj = diff.adjoint(d, t.Buf(scan.labels, lambda ctx: g))
+    adj = diff.adjoint(d)
     expected = torch.autograd.grad(run(d.out, *args), args, g)
-    for i, leaf, x0, grad in zip((0, None), (x, w), args, expected):
-        torch.testing.assert_close(run(adj[i], *args), grad, rtol=0, atol=1e-12)
+    for i, x0, grad in zip((0, None), args, expected):
+        torch.testing.assert_close(run(adj[i], *args, seed=g), grad, rtol=0, atol=1e-12)
         seed = draw(*x0.shape)
         direction = tuple(seed if x0 is v else torch.zeros_like(v) for v in args)
         _, dy = torch.autograd.functional.jvp(lambda u, v: run(d.out, u, v), args, direction)
-        tangent = diff.tangent(d, i, t.Buf(leaf.labels, lambda ctx: seed))
-        torch.testing.assert_close(run(tangent, *args), dy, rtol=0, atol=1e-12)
+        tangent = diff.tangent(d, i)
+        torch.testing.assert_close(run(tangent, *args, seed=seed), dy, rtol=0, atol=1e-12)

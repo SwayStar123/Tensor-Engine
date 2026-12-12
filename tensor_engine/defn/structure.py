@@ -1,0 +1,222 @@
+"""Structural properties of a term and its linearisation."""
+from __future__ import annotations
+
+from fractions import Fraction
+
+from .. import provenance, rules
+from ..activations import ACTIVATIONS
+from ..exponents import ONE, mono_max
+from ..primitives import base
+from . import diff
+from .term import (FEATURE, Co, Const, Ein, Fold, Input, Move, Param, Rec, Red, Stop, walk)
+
+
+def _is(t, *fns):
+    return isinstance(t, Co) and t.fn in fns
+
+
+def activation(out):
+    if isinstance(out, Co) and len(out.args) == 1 and isinstance(out.args[0], Input):
+        if out.fn.partition("@")[0] in ACTIVATIONS:
+            return ACTIVATIONS[out.fn]
+    return None
+
+
+def scalar(out):
+    if act := activation(out):
+        return act.breakpoints
+    for t in walk(out):
+        if t.labels != out.labels or not (isinstance(t, (Input, Stop)) or _is(t, "mul", "add", "sub", "neg", "sq")):
+            return None
+    return ()
+
+
+def jet(out, xs):
+    if act := activation(out):
+        return xs[out.args[0].index].composed(act.taylor)
+    if scalar(out) is None:
+        return None
+    values = {}
+    for t in walk(out):
+        if isinstance(t, Input):
+            values[t] = xs[t.index]
+        elif isinstance(t, Stop):
+            values[t] = values[t.arg].detached()
+        else:
+            x, *rest = (values[a] for a in t.args)
+            if t.fn in ("mul", "sq"):
+                values[t] = x * (rest[0] if rest else x)
+            elif t.fn == "neg":
+                values[t] = x.scaled(-1)
+            else:
+                values[t] = x + (rest[0] if t.fn == "add" else rest[0].scaled(-1))
+    return values[out]
+
+
+def _degree(out, env):
+    """0 independent, 1 homogeneous linear, 2 unknown. For a scan prove a state invariant from the zero start."""
+    for t in walk(out, bodies=False):
+        if t in env:
+            continue
+        ds = [env[a] for a in t.operands]
+        d = 2 if any(ds) else 0
+        if isinstance(t, Ein) or _is(t, "mul"):
+            d = min(2, sum(ds))
+        elif _is(t, "add", "sub", "identity", "neg") or isinstance(t, Move) and not getattr(t.ix, "fill", 0):
+            if len(set(ds)) == 1:
+                d = ds[0]
+        elif _is(t, "where") and not ds[0] and isinstance(t.args[1], Const) and t.args[1].value == 0:
+            d = ds[2]
+        elif _is(t, "div") and ds[1] == 0:
+            d = ds[0]
+        elif isinstance(t, Red) and t.how in ("mean", "sum") or isinstance(t, (Fold, Stop)):
+            d = ds[0]
+        elif isinstance(t, Rec):
+            slots = dict(zip(t.at, ds))
+            for state in (0, 1):
+                body = {**slots, t.state: state}
+                if _degree(t.next, body) == state:
+                    d = _degree(t.out, body)
+                    break
+        env[t] = d
+    return env[out]
+
+
+def linear_inputs(out):
+    leaves = {t: t.index if isinstance(t, Input) else base.PARAM for t in walk(out) if isinstance(t, (Input, Param))}
+    return tuple(i for i in sorted(set(leaves.values()), key=lambda i: (i == base.PARAM, i))
+                 if _degree(out, {t: int(j == i) for t, j in leaves.items()}) == 1)
+
+
+def _inputs(out):
+    return sorted({x.index for x in walk(out) if isinstance(x, Input)})
+
+
+def multiplicative_inputs(out):
+    """A weighted sum carries the values' features. In a scan they are written into the state before readout."""
+    for t in reversed(walk(out)):
+        if isinstance(t, Rec):
+            values = [a for a, slot in zip(t.args, t.at) if slot in walk(t.next) and slot.labels == t.out.labels]
+            factors = _inputs(t)
+        elif isinstance(t, Ein) and len(t.args) == 2:
+            values = [a for a in t.args if all(l in a.labels for l in t.labels if l.sort == FEATURE)]
+            factors = _inputs(t)
+        else:
+            continue
+        if len(values) == 1 and isinstance(values[0], Input):
+            i = values[0].index
+            return tuple((i, j) for j in factors if i != j)
+    return ()
+
+
+def multiplied(out):
+    return tuple(dict.fromkeys(i for t in walk(out) if _is(t, "mul") for a, b in (t.args, t.args[::-1])
+                               if isinstance(b, Param) for i in _inputs(a)))
+
+
+def matrix(out):
+    return next((t for t in walk(out) if isinstance(t, Ein) and any(isinstance(a, Param) for a in walk(t))), None)
+
+
+def outer_product(defn):
+    """Each factor of a per-use adjoint product holds a disjoint side of the stored matrix."""
+    grad = diff.adjoint(defn).get(None)
+    if not isinstance(grad, Ein) or len(grad.args) != 2:
+        return False
+    a, b = (set(t.labels).intersection(grad.labels) for t in grad.args)
+    return bool(a and b and a.isdisjoint(b) and a | b == set(grad.labels))
+
+
+def roles(out):
+    mat = matrix(out)
+    w = next(t for t in walk(out) if isinstance(t, Param))
+    if mat is None:
+        return tuple("diag" for _ in w.labels)
+    read = {l for a in mat.args if w not in walk(a) for l in a.labels}
+    return tuple("in" if l not in mat.labels else "diag" if l in read or slot and slot[0] == "group_dims"
+                 else "out" for l, slot in zip(w.labels, w.slots))
+
+
+def support(op, out):
+    if matrix(out):
+        known = {"transpose", "factor", "free_axes", "positions", "positions_prefix", "positions_stated",
+                 "builder_positions", *base.REFRESHED}
+        if len(op.inputs) != 1 or base.per_entry_support(op, known) is None:
+            return None
+        if any(isinstance(t, Input) and t.one_hot for t in walk(out)):
+            return None if transposed(out) else "columns"
+        return "full"
+    if projection(out):
+        return base.per_entry_support(op, {"eps", "norm_kind", "over", "clamp", "default_eps", "constant_gain"})
+    return None
+
+
+def transposed(out):
+    w = next(t for t in walk(out) if isinstance(t, Param))
+    return any(slot and slot[0] == "out_dims" and role == "in" for role, slot in zip(roles(out), w.slots))
+
+
+def projection(out):
+    """Identify the radial subtraction: a value divided by the root of its own reduced square."""
+    while _is(out, "mul") and isinstance(out.args[1], (Param, Const)):
+        out = out.args[0]
+    if not _is(out, "mul", "div"):
+        return None
+    x, divisor = out.args
+    if out.fn == "div" and _is(divisor, "clamp"):
+        divisor = divisor.args[0]
+    if not _is(divisor, "sqrt" if out.fn == "div" else "rsqrt"):
+        return None
+    square = divisor.args[0]
+    if _is(square, "add") and isinstance(square.args[1], Const):
+        square = square.args[0]
+    if isinstance(square, Red) and _is(square.arg, "sq") and square.arg.args[0] is x:
+        return square
+    return None
+
+
+def own_gains(op, out):
+    if activation(out):
+        return base.own_first("taken at its slope at 0, an approximation (the slope's mean is not derived)")
+    if stat := projection(out):
+        exact = (stat.groups == 1 and all(l.sort == FEATURE for l in stat.over)
+                 and provenance.grows([l.dim for l in stat.over]) and op.attrs["over"].axes is None)
+        return base.OwnGains(lambda xs, y, a: (a.mul(a.div(y, xs[0]), a.sign(a.param(op)) if op.param else a.one),),
+                             None if exact else "its statistic does not concentrate (not one over a growing count of "
+                                                "its trailing features)")
+    return None
+
+
+def centered(op, defn, xs, grads, g, p, factor, a, sym):
+    """J dg + dJ[dx] g. Relative changes of a smooth slope are first order, kink crossings cost a square root."""
+    out = defn.out
+    act, radial = activation(out), projection(out)
+    if not (act or radial or isinstance(out, Ein) and all(isinstance(t, Input) for t in out.args)):
+        return [dict.fromkeys(axes, grad) for axes, grad in zip(sym.axes, grads)]
+    centered = [{} for _ in xs]
+    for i, adj in diff.adjoint(defn).items():
+        if i is None:
+            continue
+        for axis in sym.axes[i]:
+            terms = []
+            part = sym.centered.get(axis)
+            if part is not None:
+                terms.append(rules.backward(op, xs, part, p, factor, a)[i])
+            for j in _inputs(adj):
+                dev = sym.devs[j].get(axis)
+                if dev is None:
+                    continue
+                relative = dev - xs[j]
+                if act:
+                    terms.append(g + relative * (Fraction(1, 2) if act.breakpoints else 1))
+                else:
+                    share = ONE
+                    if radial and base.floor_bound(op):
+                        from ..primitives.norm import ROOT
+                        from ..rulelang import semantics
+                        share = semantics.quantity(ROOT, op, xs) * 2
+                    terms.append(grads[i] + relative + share)
+            if sym.param_relative.get(axis) is not None and any(isinstance(t, Param) for t in walk(adj)):
+                terms.append(grads[i] + sym.param_relative[axis])
+            centered[i][axis] = mono_max(terms) if terms else None
+    return centered

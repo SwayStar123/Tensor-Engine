@@ -129,7 +129,6 @@ class Buf(Term):
 class Ein(Term):
     args: tuple[Term, ...] = ()
     name: str | None = None
-    grads: tuple[str | None, ...] = ()     # per operand, the name of the sum its gradient adds (`counts`)
 
     @property
     def operands(self):
@@ -141,7 +140,6 @@ class Co(Term):
     fn: str = ""                # "mul", "add", "sub", "div", "rsqrt", "sq", "sqrt", "clamp", or an activation's key
     args: tuple[Term, ...] = ()
     attr: object = None         # the function's constant (clamp's floor)
-    grads: tuple[str | None, ...] = ()
 
     @property
     def operands(self):
@@ -254,7 +252,6 @@ Ix = Aff | Mod | Gat | Cat | Radix | Bc | Drop
 class Move(Term):
     args: tuple[Term, ...]
     ix: Ix
-    grads: tuple[str | None, ...] = ()
 
     @property
     def operands(self):
@@ -294,15 +291,14 @@ class Fold(Term):
     stream: Term
     count: Mono
     name: str | None = None
-    grads: tuple[str | None, ...] = ()
 
     @property
     def operands(self):
         return (self.step,)
 
 
-def move(labels, ix: Ix, *args: Term, grads: tuple = ()) -> Move:
-    return Move(tuple(labels), args, ix, grads)
+def move(labels, ix: Ix, *args: Term) -> Move:
+    return Move(tuple(labels), args, ix)
 
 
 def coord(label: Label) -> Pred:
@@ -339,7 +335,6 @@ class Rec(Term):
     out: Term = None
     memory: Mono = None
     name: str | None = None
-    grad: str | None = None     # the sum the state's gradient adds over the memory
     reverse: bool = False
 
     @property
@@ -354,21 +349,21 @@ class Defn:
 
 
 def recurrence(args: tuple[Term, ...], state: tuple[Label, ...], out: tuple[Label, ...], memory: Mono,
-               step: Callable, name: str, grad: str) -> Rec:
+               step: Callable, name: str) -> Rec:
     """``step(state, *operands at the position) -> (next state, output there)`` along the position label of ``out``."""
     here = Slot(state)
     at = tuple(Slot(tuple(lab for lab in a.labels if lab.sort != POSITION)) for a in args)
     following, there = step(here, *at)
-    return Rec(out, args, here, at, following, there, memory, name, grad)
+    return Rec(out, args, here, at, following, there, memory, name)
 
 
-def ein(out: tuple[Label, ...], *args: Term, name: str | None = None, grads: tuple = ()) -> Ein:
-    return Ein(out, args, name, grads)
+def ein(out: tuple[Label, ...], *args: Term, name: str | None = None) -> Ein:
+    return Ein(out, args, name)
 
 
-def co(fn: str, *args: Term, attr=None, grads: tuple = ()) -> Co:
+def co(fn: str, *args: Term, attr=None) -> Co:
     labels = tuple(dict.fromkeys(lab for a in args for lab in a.labels))
-    return Co(labels, fn, args, attr, grads)
+    return Co(labels, fn, args, attr)
 
 
 def red(how: str, over: tuple[Label, ...], arg: Term, name: str | None = None, groups: int = 1,
@@ -401,7 +396,7 @@ def walk(t: Term, *, bodies: bool = True):
     return list(seen.values())
 
 
-def softmax(x: Term, along: Label, name="denominator", grad="weighted gradient", sink=None) -> Co:
+def softmax(x: Term, along: Label, name="denominator", sink=None) -> Co:
     """Normalise exponentials, optionally with one more logit in the denominator."""
     shift = red("max", (along,), x)
     if sink is not None:
@@ -409,8 +404,8 @@ def softmax(x: Term, along: Label, name="denominator", grad="weighted gradient",
     e = co("exp", co("sub", x, shift))
     den = red("sum", (along,), e, name)
     if sink is not None:
-        den = co("add", den, co("exp", co("sub", sink, shift, grads=("weight gradient", None))))
-    return co("div", e, den, grads=(None, grad))
+        den = co("add", den, co("exp", co("sub", sink, shift)))
+    return co("div", e, den)
 
 
 def patches(x: Term, tap: Label, attrs: dict | None) -> Move:

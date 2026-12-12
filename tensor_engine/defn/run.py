@@ -12,7 +12,7 @@ from functools import reduce
 from ..graph import Dim, count_value
 from .diff import Transpose
 from .term import (POSITION, Aff, Bc, Buf, Cat, Co, Const, Defn, Draw, Drop, Ein, Fac, Fold, Gat, Input, Label,
-                   Mod, Move, Param, Pred, Radix, Rec, Red, Sel, Stop, Term, walk)
+                   Mod, Move, Param, Pred, Radix, Rec, Red, Sel, Slot, Stop, Term, walk)
 
 
 class _Value:
@@ -25,9 +25,9 @@ class _Value:
         return "".join(names[lab][:n] for lab, n in self.axes)
 
 
-def interpret(defn: Defn, op, xs: list, w, ctx):
-    """The term's value, every instruction executed as its definition says (`term`)."""
-    interp = _Interpreter(op, xs, w, ctx)
+def interpret(defn: Defn, op, xs: list, w, ctx, *, seed=None):
+    """A derivative reads its free Slot from seed, not from a broadcast buffer."""
+    interp = _Interpreter(op, xs, w, ctx, seed=seed)
     nodes = walk(defn.out)
     for t in nodes:
         if isinstance(t, (Input, Param)):
@@ -39,7 +39,8 @@ def interpret(defn: Defn, op, xs: list, w, ctx):
 
 
 class _Interpreter:
-    def __init__(self, op, xs, w, ctx, env=None):
+    def __init__(self, op, xs, w, ctx, env=None, seed=None):
+        self.seed = seed
         self.op, self.xs, self.w, self.ctx = op, xs, w, ctx
         self.env: dict[int, _Value] = dict(env or {})
         self.device = xs[0].device if xs else w.device if w is not None else None
@@ -56,6 +57,8 @@ class _Interpreter:
         import torch
         if isinstance(t, Input):
             return _spread(self.xs[t.index], t.labels)
+        if isinstance(t, Slot) and self.seed is not None:
+            return _spread(self.seed, t.labels)
         if isinstance(t, Param):
             return _spread(self.w, t.labels)
         if isinstance(t, Fac):
@@ -332,7 +335,7 @@ class _Interpreter:
                                                                       if lab.sort != POSITION])
                    for slot, a, v in zip(t.at, t.args, args)}
             env[id(t.state)] = _Value(state, [(lab, 1) for lab in t.state.labels])
-            body = _Interpreter(self.op, self.xs, self.w, self.ctx, env)
+            body = _Interpreter(self.op, self.xs, self.w, self.ctx, env, self.seed)
             state = _aligned(body.value(t.next), [(lab, 1) for lab in t.state.labels])
             outs.append(body.value(t.out))
         if t.reverse:
@@ -414,9 +417,9 @@ def _slope(x, fn, attr):
     if fn == "relu6":
         return ((x > 0) & (x < 6)).to(x)
     if fn == "hardsigmoid":
-        return (x.abs() < 3).to(x) / 6
+        return (x.abs() < 3).to(x) * x.new_tensor(1 / 6, dtype=torch.float32).to(x)
     if fn == "hardswish":
-        return torch.where(x.abs() <= 3, 0.5 + x / 3, (x > 3).to(x))
+        return torch.where(x.abs() < 3, 0.5 + x / 3, (x >= 3).to(x))
     if fn == "abs":
         return x.sign()
     if fn.partition("@")[0] == "leaky_relu":

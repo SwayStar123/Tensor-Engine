@@ -59,6 +59,23 @@ class Grouped(MatrixUse):
     gradient_order = first_order
     first_step_excluded = "a stack of member matrices: its first-step law is not derived"
 
+    def param_roles(self, op):
+        p = op.param
+        out, summed = ("in", "out") if self.param_transposed(op) else ("out", "in")
+        return ("diag",) * len(p.group_dims) + (out,) * len(p.out_dims) + (summed,) * len(p.in_dims)
+
+    def param_transposed(self, op):
+        return bool(op.attrs.get("transpose"))
+
+    def linear_inputs(self, op):
+        return ("param",) if "embedding" in op.attrs else (0, "param")    # a lookup is linear in the table only
+
+    def gradient_positions(self, op, graph):
+        return linear.semantics.quantity(linear.POSITIONS, op)
+
+    def sum_rule(self, op, d):
+        return linear.grouped_sums(op, d)
+
     def index_map(self, op):
         # a convolution reads windows (covering its input at stride 1), some of an image's further position axes;
         # contracted dims are features (positions are not in `Tensor.dims`)
