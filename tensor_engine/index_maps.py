@@ -126,12 +126,6 @@ class RowSupport(NamedTuple):
     two: int | None = None
     singleton: bool = False    # proved at most one everywhere
 
-    def covered(self, m: Map, demand) -> Map:
-        """A missing proof forgets every lower claim, not just the existence flag."""
-        lag = (self.one if demand in ("whole", "sink", "single") else
-               self.two if demand in ("ce", "normalize", "double") else None)
-        return replace(m, lag=lag or 0, unsure=lag is None)
-
 
 @dataclass(frozen=True)
 class IndexMap:
@@ -142,6 +136,8 @@ class IndexMap:
     mask: RowSupport | None = None
     uniform: bool = False      # can pull an unlocated key through every position alike
     pairs: bool = False        # preserves unrestricted pairs without a key-dependent use
+    origins: tuple[int, ...] = ()  # value operands whose live position sources the output retains
+    indexed: bool = False      # parameter reached only at particular pairs
 
 
 def unknown(op: Op) -> IndexMap:
@@ -149,11 +145,11 @@ def unknown(op: Op) -> IndexMap:
     return IndexMap((Map("top", "top"),) * len(op.inputs), None)
 
 
-def position_wise(op: Op, rows: int | None = 1) -> IndexMap:
+def position_wise(op: Op, rows: int | None = 1, *, origins=(), pairs=False) -> IndexMap:
     """Every input read at the output's position, each entry its own coordinate where the op is elementwise."""
     from .primitives import of
     return IndexMap((Map(passes=of(op).elementwise),) * len(op.inputs), rows, uniform=rows == 1,
-                    pairs=rows == 1 and len(op.inputs) == 1 and of(op).elementwise and op.param is None)
+                    origins=origins, pairs=pairs)
 
 
 @dataclass(frozen=True)
@@ -586,6 +582,83 @@ def mask_lag(queries, keys, count, width, ratio, group, need) -> tuple[int | Non
     return (None if lag == "_" else int(lag)), short == "1"
 
 
+class _Rows(NamedTuple):
+    zone: str = "clear"
+    life: str = "unknown"
+    one: str = "_"
+    two: str = "_"
+    short: str = "0"
+
+    def text(self):
+        return " ".join(self)
+
+
+def _list(items):
+    return " ".join([str(len(items)), *items])
+
+
+def entry(op, decl):
+    """The primitive's entrywise key-axis and hidden-value contracts, separately for logits and weights."""
+    from .primitives import of
+    from .primitives.base import KEPT, MASKED, NARROWED, ZERO
+    if len(decl.inputs) != 1 or decl.inputs[0].kind != "identity" or decl.inputs[0].keys != "identity":
+        return False, False
+    prim = of(op)
+    zeros = prim.hidden_after(op, ZERO)
+    weights = zeros == KEPT or zeros == NARROWED and prim.noise_channel(op) is not None
+    return prim.hidden_after(op, MASKED) == KEPT, weights
+
+
+def _form(op, decl, spans):
+    from .primitives import of
+    if decl.mask is not None:
+        return "mask", decl.mask
+    if of(op).contracts_pairs:
+        keys = spans[op.inputs[1]]
+        known = keys not in (None, FREE)
+        return "scores", RowSupport(0 if known and at_least(keys, 1) else None,
+                                   0 if known and at_least(keys, 2) else None)
+    if decl.inputs:
+        kind = {"partition": "join", "whole": "consume", "sink": "normalize", "normalize": "normalize"}
+        if form := kind.get(decl.inputs[0].row_use):
+            return form, RowSupport()
+    logits, weights = entry(op, decl)
+    if logits or weights or decl.pairs and len(op.inputs) == 1:
+        return f"entry {int(logits)} {int(weights)}", RowSupport()
+    return "other", RowSupport()
+
+
+def _flows(graph, declarations, spans):
+    from .graph import DENSE, ONE_HOT, POSITION_INDEX
+    rows, uses = {}, {}
+    for t in graph.tensors.values():
+        if t.producer is None:
+            # A token lookup can repeat the very same id: live, not separated.
+            life = {DENSE: "distinct", POSITION_INDEX: "distinct", ONE_HOT: "live"}.get(t.encoding, "unknown")
+            rows[t] = _Rows(life=life)
+    for op in graph.ops:
+        decl = declarations[op.output]
+        form, caps = _form(op, decl, spans)
+        inputs = [rows[t].text() for t in op.inputs]
+        origins = [rows[op.inputs[i]].life for i in decl.origins]
+        limits = _Rows(one=_token(caps.one), two=_token(caps.two), short=str(int(caps.singleton)))
+        result = _ask(f"reads.flow {form} {_list(inputs)} {_list(origins)} {limits.text()}")
+        rows[op.output] = _Rows(*result.split())
+        uses[op] = "pass" if form.startswith("entry") else "mask" if decl.mask is not None else "stop"
+    return rows, uses
+
+
+def _demand(m, use, x, y, needs, others=(), inherited=False, full=False, uniform=True):
+    flags = " ".join(str(int(b)) for b in (m.unlocated, inherited, full, uniform))
+    req = f"{use} {x.text()} {y.text()} {_list(needs)} {_list(others)} {flags}"
+    need, key, lag = _ask(f"reads.demand {req}").split()
+    if lag == "_":
+        m = replace(m, unsure=True)
+    elif use == "mask" or lag != "0":
+        m = replace(m, unsure=False, lag=int(lag))
+    return m, need, key == "1"
+
+
 # ----- what the loss reads (backward) ---------------------------------------------------------------------------------
 def pulled(graph: Graph, op: Op, out: Reads, *, whole_row: bool = False) -> list[Reads]:
     """One local pull at every length. A masked row needs an explicit whole-key cotangent."""
@@ -593,8 +666,9 @@ def pulled(graph: Graph, op: Op, out: Reads, *, whole_row: bool = False) -> list
     spans = _spans(graph)
     decl = of(op).index_map(op)
     maps = list(decl.inputs)
-    if decl.mask is not None and whole_row:
-        maps[0] = decl.mask.covered(maps[0], "whole")
+    if decl.mask is not None and whole_row and core.available():
+        # Local VJP with respect to the scores themselves, not either operand.
+        maps[0] = replace(maps[0], lag=decl.mask.one or 0, unsure=decl.mask.one is None)
     return _pull(op, out, spans, _floors(graph, spans), 1, maps)[0]
 
 
@@ -715,56 +789,21 @@ def _reads_at(graph: Graph, cut, floor: int) -> tuple[dict, dict]:
     return _backward(graph, cut, spans, _floors(graph, spans), floor, [])
 
 
-def _row_need(use, demand, op, i, declarations, spans):
-    """Cover a masked row only by a direct contraction, or by its normalizer. A joint denominator
-    supplies a competitor to a part only where another part is known to show a key."""
-    if use == "whole":
-        return "whole"
-    if use in ("sink", "normalize") and demand == "whole":
-        return use
-    if use != "partition" or demand not in ("sink", "normalize", "ce"):
-        return None
-    if demand == "sink":
-        return "single"
-
-    def first(x):
-        from .primitives import of
-        source = x.producer
-        if source is not None:
-            if (mask := declarations[x].mask) is not None:
-                return mask.one
-            if of(source).contracts_pairs:
-                keys = spans[source.inputs[1]]
-                if keys not in (None, FREE) and at_least(keys, 1):
-                    return 0
-        return None
-
-    others = [first(x) for j, x in enumerate(op.inputs) if j != i]
-    if 0 in others:
-        return "single"
-    # Dropping earlier rows is sound only if no sibling could already provide competition there.
-    x = op.inputs[i]
-    if x in declarations and (mask := declarations[x].mask) is not None and mask.two is not None:
-        if all(start is not None and start >= mask.two for start in others):
-            return "double"
-    return None
-
-
 def _backward(graph: Graph, cut, spans: dict, floors: dict, at, thresholds: list) -> tuple[dict, dict]:
     from .primitives import of
     declarations = {op.output: of(op).index_map(op) for op in graph.ops}
-    demands = {t: {"ce" if graph.objectives[t].law == "cross_entropy" else None} for t in graph.loss_inputs}
-    unlocated, masked = set(), set()
-    for y, decl in declarations.items():
-        if decl.mask is not None or any(x in masked and not m.detached and m.row_use != "whole"
-                                        for x, m in zip(y.producer.inputs, decl.inputs)):
-            masked.add(y)
+    track = core.available() and any(d.mask is not None for d in declarations.values())
+    if track:
+        rows, uses = _flows(graph, declarations, spans)
+    # Need.compete for key cross-entropy, Need.unknown for an unspecified cotangent.
+    demands = {t: {"3" if graph.objectives[t].law == "cross_entropy" else "0"} for t in graph.loss_inputs}
+    unlocated = set()
 
     def seed(t):
         floor = floors[t][0]
-        if t in declarations and (mask := declarations[t].mask) is not None:
-            demand, = demands[t]
-            x = Input(mask.covered(Map(), demand), spans[t], floor, t.dims)
+        if track:
+            m, _, _ = _demand(Map(), "seed", rows[t], _Rows(), demands[t])
+            x = Input(m, spans[t], floor, t.dims)
             (found,), recorded = transfer([x], spans[t], t.dims, ALL, at)
         else:
             found, recorded = _seed(floor, at)
@@ -773,29 +812,18 @@ def _backward(graph: Graph, cut, spans: dict, floors: dict, at, thresholds: list
 
     def pull(op, out):
         y = op.output
-        decl = declarations[y]
-        needs = demands.get(y, ())
-        demand = next(iter(needs)) if len(needs) == 1 else None
-        maps = list(decl.inputs)
-        if decl.mask is not None:
-            maps[0] = decl.mask.covered(maps[0], demand)
-        full = out.some and out.must is None and not out.missing and not out.blocks
-        for i, (x, m) in enumerate(zip(op.inputs, maps)):
-            if m.detached or (id(op), i) in cut or out.unread:
-                continue
-            need = _row_need(m.row_use, demand, op, i, declarations, spans)
-            demands.setdefault(x, set()).add(need)
-            if x in masked:
-                source = declarations[x]
-                if source.mask is not None:
-                    maps[i] = source.mask.covered(m, need)
-                elif not (need == "whole" and source.inputs[0].row_use in ("sink", "normalize")
-                          or need in ("normalize", "sink", "ce") and source.inputs[0].row_use == "partition"):
-                    maps[i] = replace(m, unsure=True)
-            if m.unlocated or y in unlocated and not full:
-                if x in declarations and not declarations[x].uniform:
-                    maps[i] = replace(maps[i], unsure=True)
-                else:
+        maps = list(declarations[y].inputs)
+        if track and not out.unread:
+            full = out.some and out.must is None and not out.missing and not out.blocks
+            for i, (x, m) in enumerate(zip(op.inputs, maps)):
+                if m.detached or (id(op), i) in cut:
+                    continue
+                others = [rows[t].one for j, t in enumerate(op.inputs) if j != i] if m.row_use == "partition" else ()
+                uniform = x not in declarations or declarations[x].uniform
+                maps[i], need, key = _demand(m, m.row_use or uses[op], rows[x], rows[y], demands.get(y, ()),
+                                              others, y in unlocated, full, uniform)
+                demands.setdefault(x, set()).add(need)
+                if key:
                     unlocated.add(x)
         found, recorded = _pull(op, out, spans, floors, at, maps)
         thresholds.extend(recorded)

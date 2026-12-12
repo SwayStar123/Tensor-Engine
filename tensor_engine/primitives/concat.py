@@ -137,7 +137,8 @@ class Concat(Gather, Primitive):
         placed = _placed(self, op)
         if placed is None:
             return IndexMap((Map(),) * n)
-        return IndexMap(tuple(Map(features=(relation,), passes=True) for relation in placed), uniform=True)
+        return IndexMap(tuple(Map(features=(relation,), passes=True) for relation in placed), uniform=True,
+                        origins=tuple(range(n)))
 
     def output_layout(self, op):
         # the parts' layouts agree off the joined axis (the executor's, `run`), whose extent is their sum

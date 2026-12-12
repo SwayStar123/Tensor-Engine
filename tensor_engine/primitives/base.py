@@ -2947,11 +2947,20 @@ def unmasked(t: Tensor) -> bool:
     return restriction is None or restriction.hidden != MASKED
 
 
+def score_source(t):
+    """The logits behind unary entry maps preserving masked entries."""
+    from . import of
+    from ..index_maps import entry
+    while (op := t.producer) is not None and entry(op, of(op).index_map(op))[0]:
+        t = op.inputs[0]
+    return op
+
+
 def loss_key_count(t: Tensor) -> tuple[CountExpr, tuple[Mono, ...]]:
     """The finite key count or cap and the per-row growth of a pairwise loss input (none: not derived)."""
     from . import of
 
-    op = t.producer
+    op = score_source(t)
     extent = None if op is None else of(op).visible_key_extent(op)
     restriction = visible_keys(t)
     if restriction is not None and restriction.hidden == MASKED:

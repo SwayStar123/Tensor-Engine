@@ -1541,12 +1541,16 @@ def unproven_edges(graph: Graph) -> frozenset[tuple[int, int]]:
 def _proven_grads(graph: Graph, acts: dict, scales: dict, ctx, symmetry, full: dict,
                   seen: dict, edges: frozenset) -> dict[str, Scale | None]:
     """Where withholding ``edges`` changes a gradient's lower bound, the bound through the other edges alone."""
-    if not edges:
+    # An indexed parameter needs a witness at its table entries, not just at its input row.
+    indexed = [op for op in graph.ops if op.param is not None and primitives.of(op).index_map(op).indexed]
+    if not edges and not indexed:
         return {}
     scratch = _EvalContext(graph, ctx.assumptions, ctx.factors, like=ctx)
     scratch.deviations = ctx.deviations
     uses = _param_uses(graph, _backward(graph, acts, scales, scratch, symmetry=symmetry, withheld=edges)[0], acts,
                        scratch, seen)
+    for op in indexed:
+        uses.get(op.param.name, {}).pop(op.output.name, None)
     proven = {name: mono_max(by.values()) if by else None for name, by in uses.items()}
     return {name: proven.get(name) for name, g in full.items() if proven.get(name) != g}
 

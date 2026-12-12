@@ -139,6 +139,22 @@ def _positions_from_positions(op) -> bool:
     return layout is None or len(attrs["order"]) == len(layout)
 
 
+def _slot_view(op):
+    """Preserve each position's features, also when singleton axes surround a position."""
+    if {"position_index", "physical_index"} & set(op.attrs):
+        return False
+    if _positions_from_positions(op):
+        return True
+    if "physical_shape" not in op.attrs:
+        return False
+    before, after = op.inputs[0].physical_layout, op.output.physical_layout
+    kept = tuple(axis for axis in after if not _single(axis))
+    if before is not None:
+        return kept == tuple(axis for axis in before if not _single(axis))
+    # No recorded layout: the canonical batch, position, features.
+    return len(kept) == 2 + len(op.inputs[0].dims) and kept[0] == "batch" and kept[2:] == op.inputs[0].dims
+
+
 class Reshape(BaseValue, InitRows, Gather, Primitive):
     kind = "reshape"
     assumes = ()
@@ -255,8 +271,9 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
                 x.dims[j] is op.output.dims[j] for j in range(len(x.dims)) if j not in select):
             relation = replace(relation, features=tuple(
                 ("take", op.output.dims[j], x.dims[j], Fraction(lo), Fraction(hi)) for j, (lo, hi) in select.items()))
+        view = _slot_view(op)
         return IndexMap((relation,), 1 if relation.kind == "identity" and relation.keys == "identity" else None,
-                        uniform=axis is None and "position_index" not in attrs)
+                        uniform=view, origins=(0,) if view else ())
 
     def output_layout(self, op):
         x = op.inputs[0]

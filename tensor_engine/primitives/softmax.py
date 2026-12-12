@@ -93,7 +93,8 @@ class Softmax(Primitive):
 
     def index_map(self, op):
         from . import of
-        source = op.inputs[0].producer
+        from .base import score_source
+        source = score_source(op.inputs[0])
         if source is not None and (support := of(source).index_map(source).mask) is not None and support.singleton:
             return IndexMap((Map(detached=True),), rows=None)
         extent = _declared_key_extent(op)

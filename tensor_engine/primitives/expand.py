@@ -65,7 +65,7 @@ class Expand(BaseValue, Gather, Primitive):
         return bases[0]._replace(centred=frozenset(), mean_over=frozenset(new | kept))
 
     def index_map(self, op):
-        return position_wise(op)  # copies features within a position
+        return position_wise(op, origins=(0,))  # copies features within a position
 
     def forward_sums(self, op):
         return ()                           # its gradient sums the copies; the forward copies

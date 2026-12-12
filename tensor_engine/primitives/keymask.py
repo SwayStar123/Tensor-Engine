@@ -43,7 +43,7 @@ from ..objectives import CROSS_ENTROPY, Objective
 from ..lipschitz import no_rule, scaled
 from ..overlap import Role, contracted, gram, positions, producer, through
 from ..rulelang import DX, G, X, Absent, If, Var, claim, present
-from ..index_maps import FREE, IndexMap, Map, RowSupport, extents, mask_lag
+from ..index_maps import FREE, IndexMap, Map, RowSupport, entry, extents, mask_lag
 from .base import (first_order, MASKED, Dependence, KeyRestriction, PairCounts, Primitive, Sums, contracted_pairs,
                    key_position_count, own_first, visible_counts, visible_keys, same_axes)
 from ..errors import DerivationError
@@ -274,11 +274,10 @@ class Keymask(Primitive):
 
     @staticmethod
     def own_position(op: Op) -> bool | None:
-        """Whether every query sees its own position, keys and queries indexing the same positions (None: value
-        dependent, or an empty window)."""
-        mode, count = op.attrs["mode"], op.attrs["count"]
-        if mode == "window":            # k = q is visible: q <= q < q + w for a count w >= 1
-            return True if isinstance(count, Dim) or count >= 1 else None
+        """Whether every query sees its own position on matching axes (None: value dependent)."""
+        mode = op.attrs["mode"]
+        if mode == "window":
+            return True
         if mode == "blocks":            # k < q // r <= q: never k = q
             return False
         return None                     # top-k: the selector decides
@@ -538,9 +537,7 @@ def conformance_graph() -> Graph:
 def shows_every_row(op) -> bool:
     """Whether every query row of a keymask shows a key: a window's (`visible`: query t sees keys t - count < k <= t)
     over unmasked scores whose queries and keys are a contraction's own positions (`Graph.contract` with no key count),
-    reached through ops keeping both (an identity index map), so key t exists; anything else (an empty window, a window
-    over other keys or over masked scores, queries joined or shifted on the way, a blocks or top-k mask) may show a row
-    none."""
+    reached through ops keeping both. The matching extents ensure key t exists."""
     axes = op.attrs["score_axes"]
     return Keymask.own_position(op) is True and axes is not None and axes[0] == axes[1] and _own_pairs(op.inputs[0])
 
@@ -560,7 +557,7 @@ def _unchanged_pairs(t) -> tuple[Op, ...]:
             sources.append(op)
             continue
         maps, passed = of(op).index_map(op), of(op).pair_pullback_inputs(op)
-        if not (maps.pairs or maps.mask is not None) or not passed:
+        if not (maps.pairs or maps.mask is not None or entry(op, maps)[0]) or not passed:
             return ()
         pending.extend(op.inputs[i] for i in passed)
     return tuple(sources)
@@ -588,7 +585,7 @@ def _support(op: Op) -> RowSupport:
     group_dim = op.attrs["block"] if op.attrs["mode"] == "topk" else None
     group = 1 if group_dim is None else group_dim.extent
     if axes is None or type(group) is not int:
-        return RowSupport(one=0 if shows_every_row(op) else None)
+        return RowSupport()
     mask, count = op, axes[1]
     if op.attrs["mode"] == "topk":
         mask, count = op.inputs[1].producer, op.attrs["count"]

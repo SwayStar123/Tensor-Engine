@@ -284,7 +284,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         # BatchNorm / GroupNorm statistics sum over the batch (other examples' entries) or positions
         counts = [e.expr for e in op.attrs["over"].extents if isinstance(e, Count)]
         if not counts:
-            return position_wise(op)
+            return position_wise(op, origins=() if _centred_single(op) else (0,))
         return IndexMap((Map("across", "all") if set(counts) - {"batch"} else Map(),), None)
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):

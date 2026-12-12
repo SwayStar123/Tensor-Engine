@@ -273,7 +273,7 @@ class Act(BaseValue, ConditionalMean, Primitive):
         return same_axes(op, [0])
 
     def index_map(self, op):
-        return position_wise(op)
+        return position_wise(op, pairs=True)
 
     @property
     def rule_set(self):
