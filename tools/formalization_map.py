@@ -241,6 +241,7 @@ ASSUMPTION_DISPOSITIONS = {
     "first return is the loss": "modelling statement about the user's module, not derivable from the graph: of several returned tensors only the first is differentiated",
     "gradient-cut parameter": "exact-arithmetic fact — every gradient path from the loss is cut or passes a use or tensor the loss is invariant to (`onset.gradient_free`), so the gradient is zero up to a float residue no step reads (the parameter is not stepped); one cut by the graph's structure alone (`onset.gradient_cut`) states nothing",
     "mars approximate correction":"conditional modelling assumption — the approximate form's gain is the invariant; the exact form and global clip are not executed",
+    "filter reading": "filter orders and signs certified at the rendered group's base betas",
     "moving-beta step bound": "conditional modelling assumption: a step sized by a running second moment stays O(1) as b2 "
                               "moves; decided at the use (adam_clock_bound) for Adam's step on one clock from base "
                               "betas 0 <= b1 < b2 < 1 and eps > 0 given to schedule(betas=, eps=), and through the "
@@ -1087,6 +1088,10 @@ ASSUMPTION_DISPOSITIONS = {
                                      "exponents are unchanged; whether it clips at the base sizes is not determined"),
     "norm ball inactive": ("derived from the exponents (the column norm shrinks along every axis, or the table is "
                            "zero); whether it clips at the base sizes is not determined"),
+    "general hybrid limit": "conditional joint limit outside the positive-eps linear theorem",
+    "declared response convergence": "conditional convergence on the stated response law",
+    "own batch domain": "domain of the filter bounds — effective batch at least one as steps grow",
+    "joint limit on nonstandard clocks": "conditional modelling assumption — limit for the declared memory clocks",
     "optimizer memory class": "transform declaration — the memory class (slow, hybrid or fixed) that selects the clock rules is declared, not derived",
     "orthogonal init law": ("conditional modelling assumption — the Gaussian init's limits are proved for orthogonal "
                             "init only on square layered forward passes (`init_law.stated`); Jacobians' anisotropy "
