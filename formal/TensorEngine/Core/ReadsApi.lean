@@ -15,12 +15,10 @@
    (`pullEventually`); `reads.join <read> <read>`; `reads.seed <F> <floor>` (`seedAt`); `reads.seedev <floor>`;
    `reads.atleast <F> <e> <c>` answers `true` / `false`; `reads.combine <read> <read>` (`combine`).
 
-   `reads.term <k> <label>… <k> <node>… <root> <k> <dims>… <dims>` (`Term.readings`): a label is its sort (`b`, `p`,
-   `k`, `f`) and what it shows (`-`, `all`, `w0`, `w1`: a window, unsure); a node `in <i> <ls>`, `leaf <ls>`,
-   `slot <ls>`, `ein <ls> <ns>`, `co <ls> <mul> <ns>`, `red <ls> <ls> <n>`, `sel <ls> <l> <n>`, `win <ls> <covers> <n>`
-   or `rec <ls> <ns> <n> <ns> <n> <n>`, lists `<k> <nat>…`; dims `<k> (<dim> <label>)…`, the inputs'
-   then the output's. It answers `<k>` readings `<map> <keys> <consumed> <absent> <k> <local>…` (a verdict `0`, `1`
-   or `_`) and the rows (`_` or an int), a map as an input's above. -/
+   `reads.term` and `reads.norms`: label dictionary, upstream pair masks, topological nodes, root, input and
+   output dim lists (`defn/reads.py`). The first returns per-input maps, key and locality readings, then the
+   row count. The second returns normalization sum nodes with their direct feature inputs, if any. -/
+import TensorEngine.Core.TermIndex
 import TensorEngine.Core.Protocol
 import TensorEngine.Core.Term
 
@@ -154,32 +152,76 @@ def showList {α : Type} (show_ : α → String) (xs : List α) : String :=
 
 def nats : Parser (List Nat) := do repeatP nat (← nat)
 
-def label : Parser Label := do
-  let sort ← match ← token with
-    | "b" => pure Kind.batch | "p" => pure .position | "k" => pure .key | "f" => pure .feature | "e" => pure .entries
-    | t => throw s!"expected a label sort, got '{t}'"
+partial def size : Parser Size := do
   match ← token with
-  | "-" => pure {sort}
-  | "all" => pure {sort, shows := .all}
-  | "w0" => pure {sort, shows := .window false}
-  | "w1" => pure {sort, shows := .window true}
-  | t => throw s!"expected what a label shows, got '{t}'"
+  | "i" => .lit <$> int
+  | "d" => .dim <$> token
+  | "a" => .axis <$> nat
+  | "r" => do let l ← nat; .round l <$> rat
+  | "+" => do let a ← size; .add a <$> size
+  | "*" => do let a ← size; .mul a <$> size
+  | "/" => do let a ← size; .div a <$> size
+  | "_" => pure .unknown
+  | t => throw s!"expected an index size, got '{t}'"
+
+def label : Parser Label := do
+  let tag ← token
+  let sort ← match tag with
+    | "b" => pure Kind.batch | "p" => pure .position | "k" | "pair" => pure .key | "f" => pure .feature | "e" => pure .entries
+    | t => throw s!"expected a label sort, got '{t}'"
+  let base ← nat
+  let scale ← nat
+  let extent ← size
+  if tag == "pair" then
+    let plain ← bit
+    let nonempty ← bit
+    let many ← bit
+    return {sort, base, scale, extent, plain, nonempty, many}
+  pure {sort, base, scale, extent}
+
+def movement : Parser Movement := do
+  let a ← nat
+  let axes ← nats
+  let ix ← match ← token with
+    | "aff" => do
+      let w ← nat
+      let tap ← optInt
+      let frames ← repeatP (do pure (⟨← size, ← size, ← size, ← size, ← size⟩ : Frame)) (← nat)
+      pure (Action.affine w (tap.map Int.toNat) frames)
+    | "roll" => do pure (.roll (← nat) (← size) (← bit))
+    | "radix" => do pure (.radix axes (← nats))
+    | "pick" => do pure (.pick (← int))
+    | "slice" => do pure (.slice (← nat) (← optInt) (← optInt) (← optInt))
+    | "gather" => do pure (.gather (← nat) (← repeatP int (← nat)))
+    | "part" => do pure (.part (← nat) (← nat) (← nats))
+    | "bc" => pure .copy
+    | t => throw s!"expected an index instruction, got '{t}'"
+  pure (a, axes, ix)
 
 def node : Parser Node := do
   match ← token with
   | "in" => do let i ← nat; .input i <$> nats
   | "leaf" => .leaf <$> nats
+  | "masked" => pure .masked
   | "slot" => .slot <$> nats
   | "ein" => do let ls ← nats; .ein ls <$> nats
-  | "co" => do let ls ← nats; let m ← bit; .co ls m <$> nats
-  | "red" => do let ls ← nats; let o ← nats; .red ls o <$> nat
+  | "co" => do let ls ← nats; let m ← token; .co ls m <$> nats
+  | "red" => do let ls ← nats; let o ← nats; pure (.red ls o (← nat) false)
+  | "sum" => do let ls ← nats; let o ← nats; pure (.red ls o (← nat) true)
   | "sel" => do let ls ← nats; let l ← nat; .sel ls l <$> nat
-  | "aff" => do
+  | "move" => do let ls ← nats; .move ls <$> repeatP movement (← nat)
+  | "fold" => do let ls ← nats; let a ← nat; .fold ls a <$> nat
+  | "shape" => do let ls ← nats; .shape ls <$> nat
+  | "pred" => do
       let ls ← nats
-      let a ← nat
-      let w ← nat
-      let frame ← repeatP (do pure (← int, ← int, ← nat, ← nat, ← nat)) (← nat)
-      .aff ls a w frame <$> nat
+      let op ← token
+      if op == "1" then return .pred ls (.le (← nat) (← nat))
+      if op == "coord" then return .pred ls (.coord (← nat))
+      pure (.pred ls .other)
+  | "table" => do
+      let ls ← nats
+      let rows ← optInt
+      .table ls (rows.map Int.toNat) <$> repeatP (do repeatP int (← nat)) (← nat)
   | "stop" => do let ls ← nats; .stop ls <$> nat
   | "draw" => .draw <$> nats
   | "opaque" => do let ls ← nats; .opaque ls <$> nats
@@ -211,8 +253,12 @@ def showRel : Rel → String
 def showVerdict : Option Bool → String | none => "_" | some b => showBit b
 
 def showReading (r : Reading) : String :=
-  " ".intercalate [showRel r.map.rel, "0", showBit r.map.passes, showBit r.map.detached, toString r.map.lag,
-    showBit r.map.unsure, r.keys, showBit r.keyConsumed, showVerdict r.absent, showList showVerdict r.local_]
+  let features := showList (fun f => " ".intercalate [f.kind, f.outDim, f.inDim, showRat f.lo, showRat f.hi])
+    r.map.features
+  let rel := if r.same then "window 2" else showRel r.map.rel
+  " ".intercalate [rel, (r.block.getD "_"), showBit r.kept, features, showBit r.map.passes,
+    showBit r.map.detached, toString r.map.lag, showBit r.map.unsure, (if r.needsTwo then r.keys ++ "2" else r.keys), showBit r.keyConsumed,
+    showBit r.through, showVerdict r.absent, showList showVerdict r.local_]
 
 def op : Parser String := do
   match ← token with
@@ -239,12 +285,17 @@ def op : Parser String := do
       let F ← nat
       let e ← cexpr
       pure (toString (atLeastAt F e (← int)))
-  | "reads.term" => do
+  | tag@"reads.term" | tag@"reads.norms" => do
       let labels ← repeatP label (← nat)
+      let masks ← repeatP (do let k ← nat; pure (k, Shows.window (← bit))) (← nat)
       let nodes ← repeatP node (← nat)
       let root ← nat
       let xs ← repeatP dims (← nat)
-      let (rs, rows) := readings ⟨labels.toArray, nodes.toArray, root⟩ xs (← dims)
+      let t := (⟨labels.toArray, nodes.toArray, root, masks⟩ : Term)
+      let y ← dims
+      if tag == "reads.norms" then
+        return showList (fun (n, i) => toString n ++ " " ++ (i.map toString).getD "_") (normalizers t)
+      let (rs, rows) := readings t xs y
       pure (showList showReading rs ++ " " ++ (rows.map toString).getD "_")
   | t => throw s!"unknown op '{t}'"
 

@@ -1,25 +1,10 @@
-/- Soundness of the read map the verified core composes from a primitive's term (`Core/Term.lean`, `reads.term`).
-
-   The model. A label's coordinates are naturals; a reading relates an output coordinate `o` to the operand
-   coordinates `x` it may read (`Mode.Up`) and those it certainly reads (`Mode.Lo`): `point` its own, `pfx` those up
-   to it, `whole` every one, `window` and `top` some (never certain). A path from the root to an operand composes its
-   instructions' readings (`Mode.then`), several paths join (`Mode.join`).
-
-   The theorems: the readings form a join-semilattice (`le_join_left`, `le_join_right`, `join_le`) whose order is
-   inclusion of `Up` (`up_mono`); composing along a path is sound both ways (`then_up`: whatever the path may read its
-   composed reading allows; `then_lo`: whatever the composed reading says is certain, some intermediate coordinate
-   reads certainly at each step); `reach` joins every path's reading above each path's own (`reach_upper`), a reading
-   it calls realised is one path's own (`reach_realized`: across `reach`'s paths; a recurrence's own joins inside one
-   path are not checked so), and its lag is every path's least (`reach_live`); a recurrence's state reading is a
-   fixpoint of its growth above its seed or every label top (`settle_sound`); `passes` holds only where each dim both
-   name once is one label read at its own coordinate (`passes_shared`, `Map.Shared`'s premise); a `localAlong`
-   verdict of true reads the dim at its own coordinate, one example, its other positions at their own and its lead
-   position at its own or a window (`localAlong_true`).
-   Not covered (these are the definitions themselves, with no semantics of a term to prove them against): that
-   each instruction's own reading is the one `visit` assigns it, `visit`'s traversal, a recurrence's rules (when it
-   reads a certain prefix, its lag), the lag's composition, `relation`, `keys`, `rows` and the text protocol. The
-   label rules are checked against execution through `index_map` (`soundness.py`); each under-read the statement
-   review built is a regression test (`tests/test_defn_reads.py`). -/
+/- Structural dependence in a labelled term. `Step` relates a coordinate to the entries consulted by one
+   instruction. `analyse_upper` proves that every such path in a DAG is covered by both the modes and the index
+   expressions from the reverse sweep. `analyse_certain` proves product coverage for dense unguarded bodies.
+   `time_upper` and `time_certain` treat the loop separately, given the time edges of one step. The structural
+   model does not assert numerical sensitivity, floating point behaviour or the wire encoding. -/
+import TensorEngine.Core.Reads
+import TensorEngine.Core.TermIndex
 import TensorEngine.Core.Term
 
 namespace TensorEngine.Core.Term
@@ -135,7 +120,7 @@ theorem reach_spec {t : Term} {hits : List Hit} {i : Nat} {r : Reach} (hr : reac
     ∃ h0 hs, (∀ h, h ∈ h0 :: hs ↔ h ∈ hits ∧ Reaches t i h) ∧
       r.ctx = hs.foldl (fun c h => joinCtx c h.ctx) h0.ctx ∧
       r.lag = hs.foldl (fun n h => min n h.lag) h0.lag ∧
-      (r.realized = true → ∃ h ∈ h0 :: hs, sameCtx r.ctx h.ctx = true) ∧
+      (r.realized = true → ∃ h ∈ h0 :: hs, h.realized = true ∧ sameCtx r.ctx h.ctx = true) ∧
       (r.live = false → ∀ h ∈ hits, Reaches t i h → h.sel = true) := by
   unfold reach at hr
   dsimp only at hr
@@ -148,7 +133,8 @@ theorem reach_spec {t : Term} {hits : List Hit} {i : Nat} {r : Reach} (hr : reac
     simp only [Option.some.injEq] at hr
     subst hr
     refine ⟨h, hs, hm, rfl, rfl, fun hz => ?_, fun hf x hx hx' => ?_⟩
-    · simpa [List.any_eq_true] using hz
+    · obtain ⟨x, hx, hr⟩ := List.any_eq_true.1 hz
+      exact ⟨x, hx, Bool.and_eq_true_iff.1 hr⟩
     · simpa using List.any_eq_false.1 hf x ((hm x).2 ⟨hx, hx'⟩)
 
 /-- Every path's reading of each label is below the joined one. -/
@@ -168,7 +154,7 @@ theorem reach_realized {t : Term} {hits : List Hit} {i : Nat} {r : Reach} (hr : 
     ∃ h ∈ hits, Reaches t i h ∧ r.lag ≤ h.lag ∧
       ∀ l m, (l, m) ∈ r.ctx → h.ctx.get l = m := by
   obtain ⟨h0, hs, hmem, -, hlag, hreal, -⟩ := reach_spec hr
-  obtain ⟨h, hm, hsame⟩ := hreal hz
+  obtain ⟨h, hm, -, hsame⟩ := hreal hz
   obtain ⟨hh, hi⟩ := (hmem h).1 hm
   refine ⟨h, hh, hi, ?_, fun l m hlm => ?_⟩
   · obtain ⟨f1, f2⟩ := fold_lag hs h0.lag
@@ -189,6 +175,451 @@ theorem reach_live {t : Term} {hits : List Hit} {i : Nat} {r : Reach} (hr : reac
   rcases List.mem_cons.1 ((hmem h).2 ⟨hh, hi⟩) with e | hm
   · rw [e]; exact f1
   · exact f2 h hm
+
+/-! ### Dependence through a shared subterm -/
+
+abbrev Coord := Nat → Nat
+
+/-- A path to an operand entry follows one instruction's index relation at each step. -/
+inductive Depends (edge : Nat → Coord → Nat → Coord → Prop) (i : Nat) (x : Coord) : Nat → Coord → Prop
+  | here : Depends edge i x i x
+  | via {n y a z} : a < n → edge n y a z → Depends edge i x a z → Depends edge i x n y
+
+/-- A particular build gives each label its extent, and evaluates the count operands of instructions. -/
+structure Build where
+  extent : Nat → Nat
+  value : Size → Int
+
+def flatIndex (b : Build) (ls : List Nat) (x : Coord) : Nat :=
+  ls.foldl (fun n l => n * b.extent l + x l) 0
+
+def fromEnd (n : Nat) (i : Int) : Int := if i < 0 then n + i else i
+
+/-- Coordinate relation of an instruction. Packed spatial windows and unknown maps are unconstrained here. -/
+def Action.Read (b : Build) (l : Nat) (y z : Coord) : Action → Prop
+  | .copy => z l = y l
+  | .bind => True
+  | .earlier w => z l = y l ∧ z l ≤ y w
+  | .table w rows => (rows.getD (y w) []).getD (z l) 0 ≠ 0
+  | .affine w tap [f] =>
+    let j := (tap.map y).getD 0
+    (z l : Int) = b.value f.stride * y w + b.value f.dilation * j - b.value f.lo
+  | .affine .. | .unknown => True
+  | .roll w s _ => (z l : Int) = ((y w : Int) - b.value s) % b.extent l
+  | .pick i => (z l : Int) = fromEnd (b.extent l) i
+  | .gather w ids => ∃ j, ids[y w]? = some j ∧ (z l : Int) = fromEnd (b.extent l) j
+  | .slice w a c s =>
+    let ij := TensorEngine.Core.Reads.indices (b.extent l) a c s
+    (z l : Int) = ij.1 + (y w : Int) * ij.2.2
+  | .part w i axes => y w = ((axes.take i).map b.extent).sum + z l
+  | .radix axes outs => flatIndex b axes z = flatIndex b outs y
+
+/-- A symbolic coordinate denotes the values obtained by evaluating its index maps from an output entry. -/
+def Expr.May (b : Build) (o : Coord) (v : Nat) : Expr → Prop
+  | .unknown | .bound _ => True
+  | .output l => v = o l
+  | .apply l op e => ∃ y z : Coord, e.May b o (y (op.source l)) ∧ op.Read b l y z ∧ z l = v
+
+def Includes (b : Build) (o : Coord) (v : Nat) (es : List Expr) := ∃ e ∈ es, e.May b o v
+
+def Describes (b : Build) (o x : Coord) (xs : Indices) := ∀ l, Includes b o (x l) (lookup xs l)
+
+theorem any_index (b : Build) (o : Coord) (v : Nat) : Includes b o v [.unknown] :=
+  ⟨_, .head _, trivial⟩
+
+theorem substitute_may {b : Build} {o y z : Coord} {xs : Indices} (hy : Describes b o y xs)
+    (l : Nat) (op : Action) (he : op.Read b l y z) : Includes b o (z l) (substitute xs l op) := by
+  have mapped : Includes b o (z l) ((lookup xs (op.source l)).map (.apply l op ·)) := by
+    obtain ⟨e, hm, hv⟩ := hy (op.source l)
+    exact ⟨_, List.mem_map.2 ⟨e, hm, rfl⟩, y, z, hv, he, rfl⟩
+  have single : Includes b o (z l) [.apply l op .unknown] :=
+    ⟨_, .head _, y, z, trivial, he, rfl⟩
+  cases op with
+  | copy => rw [show z l = y l from he]; exact hy l
+  | bind => exact ⟨_, .head _, trivial⟩
+  | unknown => exact any_index _ _ _
+  | pick => exact single
+  | radix => simp only [substitute]; split <;> first | exact single | exact any_index _ _ _
+  | affine => simp only [substitute]; split <;> first | exact mapped | exact any_index _ _ _
+  | _ => exact mapped
+
+theorem lookup_cons (l i : Nat) (es : List Expr) (xs : Indices) :
+    lookup ((i, es) :: xs) l = if l = i then es else lookup xs l := by
+  by_cases h : l = i
+  · subst i
+    simp [lookup]
+  · simp only [lookup, List.lookup_cons, show (l == i) = false by simp [h], h, ite_false]
+
+theorem joinIndices_may {b : Build} {o : Coord} {v : Nat} {xs ys : Indices} {l : Nat}
+    (h : Includes b o v (lookup xs l) ∨ Includes b o v (lookup ys l)) :
+    Includes b o v (lookup (joinIndices xs ys) l) := by
+  induction xs with
+  | nil => exact any_index _ _ _
+  | cons a xs ih =>
+    obtain ⟨i, es⟩ := a
+    unfold joinIndices
+    rw [List.map_cons, lookup_cons]
+    rw [lookup_cons] at h
+    by_cases eq : l = i
+    · subst i
+      simp only [ite_true] at h ⊢
+      split
+      · exact any_index _ _ _
+      · rcases h with ⟨e, hm, hv⟩ | ⟨e, hm, hv⟩
+        · exact ⟨e, List.mem_eraseDups.2 (List.mem_append_left _ hm), hv⟩
+        · exact ⟨e, List.mem_eraseDups.2 (List.mem_append_right _ hm), hv⟩
+    · simp only [eq, ite_false] at h ⊢
+      exact ih h
+
+theorem merge_indices (b : Build) (o x : Coord) (h : Hit) (hs : List Hit) {a : Hit}
+    (ha : a ∈ h :: hs) (hu : Describes b o x a.indices) : Describes b o x (merge h hs).indices := by
+  have join : ∀ (ls : List Hit) (xs : Indices),
+      Describes b o x xs ∨ a ∈ ls → Describes b o x (ls.foldl (fun c y => joinIndices c y.indices) xs) := by
+    intro ls
+    induction ls with
+    | nil => simp
+    | cons h hs ih =>
+      intro xs hx
+      apply ih
+      rcases hx with hx | ha
+      · exact .inl (fun l => joinIndices_may (.inl (hx l)))
+      rcases List.mem_cons.1 ha with rfl | ha
+      · exact .inl (fun l => joinIndices_may (.inr (hu l)))
+      · exact .inr ha
+  apply join hs h.indices
+  rcases List.mem_cons.1 ha with rfl | ha
+  · exact .inl hu
+  · exact .inr ha
+
+theorem emit_indices (t : Term) (b : Build) (o y z : Coord) (h : Hit) (e : Arc)
+    (hy : Describes b o y h.indices) (he : ∀ l ∈ (node t e.arg).labels, (e.action l).Read b l y z) :
+    Describes b o z (e.emit t h).indices := by
+  intro l
+  simp only [Arc.emit]
+  generalize (node t e.arg).labels = ls at he ⊢
+  induction ls with
+  | nil => exact any_index _ _ _
+  | cons i ls ih =>
+    rw [List.map_cons, lookup_cons]
+    split
+    · subst i
+      exact substitute_may hy _ _ (he l (by simp))
+    · exact ih (fun j hj => he j (List.mem_cons_of_mem _ hj))
+
+theorem seed_indices (b : Build) (o : Coord) (ctx : Ctx) :
+    Describes b o o (ctx.map fun (l, _) => (l, [.output l])) := by
+  intro l
+  induction ctx with
+  | nil => exact any_index _ _ _
+  | cons h ctx ih =>
+    obtain ⟨i,m⟩ := h
+    rw [List.map_cons, lookup_cons]
+    split
+    · subst i
+      exact ⟨_, .head _, rfl⟩
+    · exact ih
+
+def Hit.Allows (h : Hit) (b : Build) (o x : Coord) : Prop :=
+  (∀ l, (h.ctx.get l).Up (o l) (x l)) ∧ Describes b o x h.indices
+
+theorem merge_upper (h : Hit) (hs : List Hit) {a : Hit} (ha : a ∈ h :: hs) (l : Nat) :
+    (a.ctx.get l).le ((merge h hs).ctx.get l) := by
+  obtain ⟨hl, hr⟩ := fold_ge hs h.ctx l
+  rcases List.mem_cons.1 ha with rfl | ha
+  · exact hl
+  · exact hr a ha
+
+theorem distribute_keeps (f : Hit → List Hit) (n : Nat) {h : Hit} {hs : List Hit} (hh : h ∈ hs) :
+    h ∈ distribute f n hs := by
+  unfold distribute
+  split
+  · exact hh
+  · exact List.mem_append_right _ hh
+
+/-- One step is sound if each indexed operand entry gets a message allowing it. -/
+def Transfers (b : Build) (f : Hit → List Hit) (edge : Nat → Coord → Nat → Coord → Prop) : Prop :=
+  ∀ (h : Hit) (o y : Coord) (a : Nat) (z : Coord), h.Allows b o y → edge h.node y a z →
+    ∃ m ∈ f h, m.node = a ∧ m.Allows b o z
+
+theorem sweep_upper {b : Build} {f : Hit → List Hit} {edge : Nat → Coord → Nat → Coord → Prop} (ht : Transfers b f edge)
+    {i : Nat} {o x : Coord} (k : Nat) {hs : List Hit} {h : Hit} (hh : h ∈ hs) (hk : h.node < k)
+    {y : Coord} (hu : h.Allows b o y) (hd : Depends edge i x h.node y) :
+    ∃ m ∈ (List.range k).foldr (distribute f) hs, m.node = i ∧ m.Allows b o x := by
+  induction k generalizing h hs y with
+  | zero => omega
+  | succ k ih =>
+    rw [List.range_succ, List.foldr_append, List.foldr_cons, List.foldr_nil]
+    by_cases hn : h.node = k
+    · rw [hn] at hd
+      cases hd with
+      | here =>
+        have keep : ∀ ns : List Nat, h ∈ ns.foldr (distribute f) (distribute f i hs) := by
+          intro ns
+          induction ns with
+          | nil => exact distribute_keeps _ _ hh
+          | cons n ns hn => exact distribute_keeps _ _ hn
+        exact ⟨h, keep _, hn, hu⟩
+      | @via _ _ a z ha he hd =>
+        have mem : h ∈ hs.filter (·.node == k) := List.mem_filter.2 ⟨hh, by simp [hn]⟩
+        unfold distribute
+        generalize hlist : List.filter _ hs = ls at mem ⊢
+        cases ls with
+        | nil => simp at mem
+        | cons p ps =>
+          have hp := List.mem_filter.1 (show p ∈ hs.filter (·.node == k) by rw [hlist]; simp)
+          have eq : (merge p ps).node = k := by simpa [merge] using hp.2
+          have hm : (merge p ps).Allows b o y :=
+            ⟨fun l => up_mono (merge_upper p ps mem l) (hu.1 l), merge_indices b o y p ps mem hu.2⟩
+          rw [← eq] at he
+          obtain ⟨b, hb, eb, ub⟩ := ht _ o y a z hm he
+          exact ih (List.mem_append_left _ hb) (eb.symm ▸ ha) ub (eb.symm ▸ hd)
+    · exact ih (distribute_keeps _ _ hh) (by omega) hu hd
+
+/-- An instruction may consult this operand entry. Uses of a slot across time are treated separately. -/
+def Step (t : Term) (b : Build) (n : Nat) (y : Coord) (a : Nat) (z : Coord) : Prop :=
+  ∃ e ∈ arcs t (node t n), e.arg = a ∧ ∀ l ∈ (node t a).labels, (e.action l).Read b l y z
+
+theorem onLabels_get (ls : List Nat) (f : Nat → Mode) (l : Nat) :
+    (onLabels ls f).get l = if l ∈ ls then f l else .top := by
+  induction ls with
+  | nil => rfl
+  | cons a ls ih =>
+    change Ctx.get ((a, f a) :: onLabels ls f) l = _
+    rw [get_cons, ih]
+    by_cases h : a = l <;> simp [h, Ne.symm]
+
+theorem transfer_up (ctx : Ctx) (b : Build) (o y z : Coord) (l : Nat) (op : Action)
+    (hu : ∀ j, (ctx.get j).Up (o j) (y j)) (he : op.Read b l y z) :
+    (transfer ctx l op).Up (o l) (z l) := by
+  cases op with
+  | copy => rw [show z l = y l from he]; exact hu l
+  | earlier w =>
+    have hz : z l = y l ∧ z l ≤ y w := he
+    rw [hz.1]
+    exact hu l
+  | affine w tap frame =>
+    simp only [transfer]
+    split
+    · cases ctx.get w <;> trivial
+    · trivial
+  | _ => trivial
+
+theorem send_transfers (t : Term) (b : Build) (body : Body) :
+    Transfers b (send t body) (Step t b) := by
+  intro h o y a z hu he
+  obtain ⟨e, he, rfl, hm⟩ := he
+  refine ⟨e.emit t h, ?_, rfl, ?_⟩
+  · have eq : send t body h = (arcs t (node t h.node)).map (fun a => a.emit t h) := by
+      unfold send
+      dsimp only
+      cases hnd : node t h.node <;> first | rfl | simp [hnd, arcs] at he
+    rw [eq]
+    exact List.mem_map.2 ⟨e, he, rfl⟩
+  · refine ⟨?_, emit_indices t b o y z h e hu.2 hm⟩
+    intro l
+    simp only [Arc.emit, onLabels_get]
+    split
+    · exact transfer_up h.ctx b o y z l _ hu.1 (hm l ‹_›)
+    · trivial
+
+/-- The contexts the engine computes at op inputs cover every dependence path in an acyclic body. -/
+theorem analyse_upper (t : Term) (b : Build) {i n : Nat} {ls : List Nat} {o x : Coord}
+    (hi : node t n = .input i ls) (hd : Depends (Step t b) n x t.root o) :
+    ∃ r, reach t (analyse t) i = some r ∧ (∀ l, (r.ctx.get l).Up (o l) (x l)) ∧ Describes b o x r.indices := by
+  let c := onLabels (node t t.root).labels fun _ => .point
+  let seed : Hit := {node := t.root, ctx := c, sel := false, lag := 0,
+                     indices := c.map fun (l, _) => (l, [.output l])}
+  have hu : seed.Allows b o o := by
+    refine ⟨?_, seed_indices b o c⟩
+    intro l
+    simp only [seed, c, onLabels_get]
+    split <;> trivial
+  obtain ⟨a, ha, hn, hu⟩ := sweep_upper (send_transfers t b (analyseFrom t t.nodes.size)) (t.root + 1)
+    (hs := [seed]) (h := seed) (by simp) (Nat.lt_succ_self _) hu hd
+  change a ∈ analyse t at ha
+  have hr : Reaches t i a := ⟨ls, hn.symm ▸ hi⟩
+  cases h : reach t (analyse t) i with
+  | none =>
+    have mem : a ∈ (analyse t).filter (fun h => match node t h.node with
+        | .input j _ => j == i | _ => false) := List.mem_filter.2 ⟨ha, (mine_iff t i a).2 hr⟩
+    unfold reach at h
+    dsimp only at h
+    split at h
+    · rename_i eq
+      exact False.elim (List.ne_nil_of_mem mem eq)
+    · contradiction
+  | some r =>
+    refine ⟨r, rfl, fun l => up_mono (reach_upper h ha hr l) (hu.1 l), ?_⟩
+    have mem : a ∈ (analyse t).filter (fun h => match node t h.node with
+        | .input j _ => j == i | _ => false) := List.mem_filter.2 ⟨ha, (mine_iff t i a).2 hr⟩
+    unfold reach at h
+    dsimp only at h
+    split at h
+    · contradiction
+    · rename_i h0 hs eq
+      have ha' : a ∈ h0 :: hs := by rw [← eq]; exact mem
+      cases h
+      exact merge_indices b o x h0 hs ha' hu.2
+
+/-! ### Realised products -/
+
+/-- The box of certain reads for a product of point and whole axes. -/
+def Box (c : Ctx) (o x : Coord) : Prop := ∀ l, x l = o l ∨ c.get l = .whole
+
+theorem get_mem {c : Ctx} {l : Nat} (h : c.get l = .whole) : (l, Mode.whole) ∈ c := by
+  induction c with
+  | nil => contradiction
+  | cons a c ih =>
+    obtain ⟨k, m⟩ := a
+    rw [get_cons] at h
+    split at h
+    · subst k
+      simp [h]
+    · exact List.mem_cons_of_mem _ (ih h)
+
+theorem box_same {a c : Ctx} {o x : Coord} (he : sameCtx c a = true) (h : Box c o x) :
+    Box a o x := by
+  intro l
+  rcases h l with e | e
+  · exact Or.inl e
+  · exact Or.inr (Mode.beq_iff.1 (List.all_eq_true.1 he _ (get_mem e)))
+
+/-- Unmasked pointwise operations, broadcasts and dense reductions in topological order. -/
+structure Dense (t : Term) : Prop where
+  acyclic : ∀ n e, e ∈ arcs t (node t n) → e.arg < n
+  action : ∀ n e, e ∈ arcs t (node t n) → ∀ l, e.action l = .copy ∨ e.action l = .bind
+  plain : ∀ n e, e ∈ arcs t (node t n) → e.detached = false ∧ e.guarded = false
+  body : ∀ n ls args s slots nx out, node t n ≠ .recur ls args s slots nx out
+
+def Witness (t : Term) (b : Build) (o : Coord) (h : Hit) : Prop :=
+  h.realized = true → ∀ x, Box h.ctx o x → Depends (Step t b) h.node x t.root o
+
+theorem extend_path {edge : Nat → Coord → Nat → Coord → Prop} {n i a : Nat} {o y z : Coord}
+    (h : Depends edge n y i o) (ha : a < n) (he : edge n y a z) : Depends edge a z i o := by
+  induction h with
+  | here => exact .via ha he .here
+  | via h e _ ih => exact .via h e ih
+
+theorem emit_witness {t : Term} (d : Dense t) (b : Build) (o : Coord) {h : Hit} (hw : Witness t b o h)
+    {e : Arc} (he : e ∈ arcs t (node t h.node)) : Witness t b o (e.emit t h) := by
+  intro hr x hx
+  let y : Coord := fun l => if l ∈ (node t e.arg).labels ∧ e.action l = .copy then x l else o l
+  have hy : Box h.ctx o y := by
+    intro l
+    unfold y
+    split
+    · rename_i hyes
+      have hxl := hx l
+      simpa only [Arc.emit, onLabels_get, hyes.1, ite_true, hyes.2, transfer] using hxl
+    · exact Or.inl rfl
+  have path := hw (Bool.and_eq_true_iff.1 hr).1 y hy
+  refine extend_path path (d.acyclic _ e he) ⟨e, he, rfl, ?_⟩
+  intro l hl
+  change l ∈ (node t e.arg).labels at hl
+  rcases d.action _ e he l with hc | hc
+  · simp [hc, Action.Read, y, hl]
+  · rw [hc]
+    trivial
+
+theorem merge_witness {t : Term} {b : Build} {o : Coord} {h : Hit} {hs : List Hit}
+    (hw : ∀ a ∈ h :: hs, Witness t b o a ∧ a.node = h.node) : Witness t b o (merge h hs) := by
+  intro hr x hx
+  obtain ⟨a, ha, he⟩ := List.any_eq_true.1 hr
+  obtain ⟨hm, eq⟩ := hw a ha
+  obtain ⟨hz, hc⟩ := Bool.and_eq_true_iff.1 he
+  change Depends _ h.node _ _ _
+  rw [← eq]
+  exact hm hz x (box_same hc hx)
+
+theorem distribute_witness {t : Term} (d : Dense t) (b : Build) (o : Coord) (body : Body)
+    {hs : List Hit} (hw : ∀ h ∈ hs, Witness t b o h) (n : Nat) :
+    ∀ h ∈ distribute (send t body) n hs, Witness t b o h := by
+  unfold distribute
+  generalize he : List.filter _ hs = ls
+  cases ls with
+  | nil => exact hw
+  | cons a as =>
+    have members : ∀ x ∈ a :: as, Witness t b o x ∧ x.node = n := by
+      intro x hx
+      rw [← he] at hx
+      obtain ⟨hm, hn⟩ := List.mem_filter.1 hx
+      exact ⟨hw x hm, by simpa using hn⟩
+    have hm : Witness t b o (merge a as) := merge_witness fun x hx =>
+      ⟨(members x hx).1, (members x hx).2.trans (members a (by simp)).2.symm⟩
+    intro h hh
+    rcases List.mem_append.1 hh with hnew | hold
+    · let u := merge a as
+      have hsnd : send t body u = (arcs t (node t u.node)).map (fun a => a.emit t u) := by
+        unfold send
+        dsimp only
+        cases hnd : node t u.node <;> first | rfl | exact False.elim (d.body _ _ _ _ _ _ _ hnd)
+      rw [hsnd] at hnew
+      obtain ⟨e, hem, rfl⟩ := List.mem_map.1 hnew
+      exact emit_witness d b o hm hem
+    · exact hw _ hold
+
+theorem analyse_witness (t : Term) (d : Dense t) (b : Build) (o : Coord) :
+    ∀ h ∈ analyse t, Witness t b o h := by
+  unfold analyse
+  rw [analyseFrom]
+  dsimp only [sweep]
+  generalize List.range (t.root + 1) = ns
+  induction ns with
+  | nil =>
+    simp only [List.foldr_nil, List.mem_singleton]
+    intro h he
+    subst h
+    intro _ x hx
+    have eq : x = o := by
+      funext l
+      rcases hx l with e | e
+      · exact e
+      · simp only [onLabels_get] at e
+        split at e <;> contradiction
+    rw [eq]
+    exact .here
+  | cons n ns ih => exact distribute_witness d b o _ ih n
+
+/-- Where a dense DAG realises the join, every entry in its product is read, not only each projection. -/
+theorem analyse_certain (t : Term) (d : Dense t) (b : Build) {i : Nat} {r : Reach} {o x : Coord}
+    (hr : reach t (analyse t) i = some r) (hz : r.realized = true) (hx : Box r.ctx o x) :
+    ∃ n ls, node t n = .input i ls ∧ Depends (Step t b) n x t.root o := by
+  obtain ⟨_, _, hmem, -, -, hreal, -⟩ := reach_spec hr
+  obtain ⟨a, ha, har, hc⟩ := hreal hz
+  obtain ⟨hm, ls, hi⟩ := (hmem a).1 ha
+  exact ⟨a.node, ls, hi, analyse_witness t d b o a hm har x (box_same hc hx)⟩
+
+/-- A bounded sum must be a denominator over exactly the numerator entries, with at most one extra exponential. -/
+theorem normalizer_spec {t : Term} {n : Node} {r : Normalizer} (h : normalizer t n = some r) :
+    ∃ ls e d te a z,
+      n = .co ls "div" [e, d] ∧ node t e = .co te "exp" [a] ∧ r.axis ∈ te ∧
+      node t r.total = .red z [r.axis] e true ∧
+      (if r.extra then ∃ u v w y, node t d = .co u "add" [r.total, v] ∧ node t v = .co w "exp" [y]
+       else d = r.total) := by
+  unfold normalizer at h
+  simp only [bind, Option.bind, pure, Pure.pure] at h
+  split at h <;> try contradiction
+  split at h <;> try contradiction
+  split at h
+  · split at h <;> try contradiction
+    split at h <;> try contradiction
+    simp_all [guard, and_assoc]
+    split at h <;> try contradiction
+    rename_i ok
+    split at ok <;> try contradiction
+    rename_i guardOk
+    obtain ⟨rfl, hk⟩ := guardOk
+    cases h
+    simp_all [Node.labels]
+  · split at h <;> try contradiction
+    simp_all [guard, and_assoc]
+    split at h <;> try contradiction
+    rename_i ok
+    split at ok <;> try contradiction
+    rename_i guardOk
+    obtain ⟨rfl, hk⟩ := guardOk
+    cases h
+    simp_all [Node.labels]
 
 /-! ### Recurrences -/
 
@@ -213,6 +644,73 @@ theorem settle_sound (grow : Ctx → Ctx) (seed : Ctx) (ls : List Nat)
     exact ⟨iter _ seed, trivial⟩
   · right
     simp only [h, ↓reduceIte]
+
+/-- Position s contributes to the state after t: written now, or carried from the previous state. -/
+inductive InState (e : TimeEdges) (s : Nat) : Nat → Prop
+  | write : e.writes = true → InState e s s
+  | carry {t} : InState e s t → e.carries = true → InState e s (t + 1)
+
+/-- The output may use a slot now, through the new state, or through a direct read of the previous
+    state (before the update). At zero the slot must have a use not annihilated by the zero state. -/
+def AtTime (e : TimeEdges) (old : Bool) (t s : Nat) : Prop :=
+  (e.free = true ∨ s > 0) ∧ ((e.current = true ∧ s = t) ∨ (e.readsNext = true ∧ InState e s t) ∨
+    (old = true ∧ ∃ u, t = u + 1 ∧ InState e s u))
+
+theorem state_time {e : TimeEdges} {t s : Nat} (h : InState e s t) :
+    e.writes = true ∧ s ≤ t ∧ (s = t ∨ e.carries = true) := by
+  induction h with
+  | write hw => exact ⟨hw, Nat.le_refl _, Or.inl rfl⟩
+  | carry _ hc ih => exact ⟨ih.1, Nat.le_succ_of_le ih.2.1, Or.inr hc⟩
+
+theorem state_accumulates {e : TimeEdges} (hw : e.writes = true) (hc : e.carries = true)
+    {t s : Nat} (h : s ≤ t) : InState e s t := by
+  induction t with
+  | zero => have : s = 0 := by omega
+            subst s
+            exact .write hw
+  | succ t ih =>
+    by_cases he : s = t + 1
+    · subst s
+      exact .write hw
+    · exact .carry (ih (by omega)) hc
+
+/-- An incoming lag is preserved on a point, but is never added to an annihilated first write. -/
+theorem time_upper {e : TimeEdges} {old : Bool} {t s k : Nat} (hk : k ≤ t) (h : AtTime e old t s) :
+    e.mode.Up t s ∧ e.lag k ≤ s := by
+  have hf : (if e.free then 0 else 1) ≤ s := by
+    rcases h.1 with h | h <;> split <;> first | omega | contradiction
+  unfold TimeEdges.mode TimeEdges.lag
+  rcases h.2 with ⟨hc, rfl⟩ | ⟨_, hs⟩ | ⟨_, u, rfl, hs⟩
+  · cases e.writes <;> cases e.carries <;> cases e.readsNext <;> simp_all [Mode.Up] <;> omega
+  · obtain ⟨hw, hl, _⟩ := state_time hs
+    simp [hw, hf]
+    split <;> first | exact hl | trivial
+  · obtain ⟨hw, hl, _⟩ := state_time hs
+    simp [hw, hf]
+    split <;> first | exact Nat.le_succ_of_le hl | trivial
+
+/-- A claimed prefix contains a write at every admitted time, connected to the output by state carries.
+    A pure delay or a state not reaching the output cannot supply that witness. -/
+theorem time_certain {e : TimeEdges} (old : Bool) {t s k : Nat} (hm : e.mode.Lo t s)
+    (hs : e.lag k ≤ s) : AtTime e old t s := by
+  constructor
+  · cases hf : e.free
+    · right
+      unfold TimeEdges.lag at hs
+      simp only [hf, Bool.false_eq_true, ite_false] at hs
+      split at hs <;> omega
+    · exact .inl rfl
+  · unfold TimeEdges.mode at hm
+    split at hm
+    · split at hm
+      · exact .inl ⟨‹_›, hm⟩
+      · contradiction
+    · rename_i hw
+      split at hm
+      · rename_i hc
+        obtain ⟨ha, hn⟩ := Bool.and_eq_true_iff.1 hc
+        exact .inr (.inl ⟨hn, state_accumulates (by simpa using hw) ha hm⟩)
+      · contradiction
 
 /-! ### The map -/
 
@@ -264,5 +762,66 @@ theorem localAlong_true {t : Term} {ls : List Nat} {ctx : Ctx} {x : Dims} {d : S
         · exact Mode.beq_iff.1 e
       · simp [hpl] at hp
         rcases hp with hp | hp <;> simp [Mode.beq_iff.1 hp]
+
+/-- Every input coordinate of a covered, contiguous window occurs in some output, and every
+    output contains an input. Padding alone is not a read. -/
+theorem covered_interval (lo hi k n m : Int) (h : covered [⟨.lit lo, .lit hi, .lit 1, .lit 1, .lit k⟩] = true)
+    (hn : 0 < n) (hm : 0 < m) (size : m = n + lo + hi - k + 1) :
+    (∀ x, 0 ≤ x → x < n → ∃ w j, 0 ≤ w ∧ w < m ∧ 0 ≤ j ∧ j < k ∧ x = w + j - lo) ∧
+    (∀ w, 0 ≤ w → w < m → ∃ j, 0 ≤ j ∧ j < k ∧ 0 ≤ w + j - lo ∧ w + j - lo < n) := by
+  simp [covered, causalFrame] at h
+  constructor
+  · intro x hx hu
+    exact ⟨min (x + lo) (m-1), x + lo - min (x + lo) (m-1), by omega⟩
+  · intro w hw hu
+    exact ⟨max 0 (lo-w), by omega⟩
+
+theorem stride_not_covered (lo hi d k : Size) (s : Int) (hs : s ≠ 1) :
+    covered [⟨lo, hi, .lit s, d, k⟩] = false := by
+  simp [covered, causalFrame, hs]
+  split <;> simp [hs]
+
+/-- Selection's value consults the full axis, regardless of the incoming demand. -/
+theorem selection_whole (t : Term) (body : Body) (h : Hit) {ls : List Nat} {l a : Nat}
+    (hn : node t h.node = .sel ls l a) (hl : l ∈ (node t a).labels) :
+    ∃ c ∈ send t body h, c.node = a ∧ c.ctx.get l = .whole ∧ c.sel = true := by
+  simp [send, hn, arcs, Arc.emit, onLabels_get, transfer, hl]
+
+theorem other_position (t : Term) (ls : List Nat) (c : Ctx) {l : Nat}
+    (hl : l ∈ ls) (hs : (labelOf t l).sort = .position) (hp : lead t ls ≠ some l) (hc : c.get l = .whole) :
+    relation t ls c = (.top, false) := by
+  have he : others t ls c = false := by
+    apply Bool.eq_false_iff.2
+    intro h
+    have := List.all_eq_true.1 h l hl
+    have hne : (some l == lead t ls) = false := by simpa using fun e => hp e.symm
+    simp [hs, hne, hc] at this
+    exact absurd this (by decide)
+  simp [relation, he]
+
+theorem kept_key (t : Term) (ls : List Nat) (ks : String) (xs : Indices) {k : Nat}
+    (hk : key t ls = some k) (ho : k ∈ (node t t.root).labels) :
+    consumed t ls ks xs = false := by
+  simp [consumed, hk, ho]
+
+theorem rows_unknown (t : Term) (h : ∃ n ∈ t.nodes.toList, rowFactor t n = none) :
+    tableRows t = none := by
+  unfold tableRows
+  generalize t.nodes.toList = ns at *
+  suffices ∀ r : Option Nat, r = none ∨ (∃ n ∈ ns, rowFactor t n = none) →
+      ns.foldl (fun rows n => (do return (← rows) * (← rowFactor t n))) r = none from this _ (.inr h)
+  clear h
+  induction ns with
+  | nil => simp
+  | cons n ns ih =>
+    intro r hr
+    rw [List.foldl_cons]
+    apply ih
+    rcases hr with rfl | ⟨k, hk, hm⟩
+    · exact .inl rfl
+    rcases List.mem_cons.1 hk with rfl | hk
+    · left
+      cases r <;> simp [hm]
+    · exact .inr ⟨k, hk, hm⟩
 
 end TensorEngine.Core.Term
