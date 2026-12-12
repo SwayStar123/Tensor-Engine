@@ -13,9 +13,10 @@ open Rate
 open Limits (PseudoLipschitz)
 variable {M d : ℕ} (P : ScalarProgram M d)
 
-theorem opBad_invSq (M : ℕ) : InvSqRate fun n => matsLaw M n (NoRank.opBad M n) :=
-  rateIdeal_invSqRate.mono (fun n => measure_iUnion_fintype_le _ _)
-    (rateIdeal_invSqRate.finset_sum Finset.univ fun w _ => opNorm_I rateIdeal_invSqRate (M := M) w)
+theorem opBad_I {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s) (M : ℕ) :
+    I fun n => matsLaw M n (NoRank.opBad M n) :=
+  hI.mono (fun n => measure_iUnion_fintype_le _ _)
+    (hI.finset_sum Finset.univ fun w _ => opNorm_I hI (M := M) w)
 
 /-- A reference moment of order 8D bounds the change of the order-q moment on a Gaussian ball. -/
 private theorem rowMoment_near_reference (K q : ℕ) {B : ℝ} (hB : 0 ≤ B) :
@@ -190,21 +191,21 @@ theorem rowMoment_cube (K q k : ℕ) {B : ℝ} (hB : 0 ≤ B) :
   filter_upwards [ht, eventually_ge_atTop 1] with n hn hpos
   exact fun z => hn _ (NoRank.norm_gridPt_le hpos hB z)
 
-theorem rowMoment_cube_invSq (K q : ℕ) {B : ℝ} (hB : 0 ≤ B) :
-    ∃ t : ℝ, InvSqRate fun n => matsLaw M n
+theorem rowMoment_cube_I {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s)
+    (K q : ℕ) {B : ℝ} (hB : 0 ≤ B) :
+    ∃ t : ℝ, I fun n => matsLaw M n
       {W | ∃ c : Fin d → ℝ, ‖c‖ ≤ B ∧ t < Outer.momA q (P.rows K c n W)} := by
-  obtain ⟨t, C, _, h⟩ := rowMoment_cube P K q 2 hB
-  obtain ⟨D, hD, hop⟩ := opBad_invSq M
-  refine ⟨t, D + ENNReal.ofReal C, ENNReal.add_ne_top.2 ⟨hD, ENNReal.ofReal_ne_top⟩, ?_⟩
+  obtain ⟨t, C, _, h⟩ := rowMoment_cube P K q s hB
+  refine ⟨t, hI.of_le_add_div_pow (fun _ => prob_le_one) (opBad_I hI M) (C := ENNReal.ofReal C) ENNReal.ofReal_ne_top ?_⟩
   intro n hn
-  rw [ENNReal.add_div]
-  exact (h n hn).trans (add_le_add (hop n hn) (ofReal_div_pow C (by omega : n ≠ 0) 2).le)
+  exact (h n hn).trans_eq (congrArg (_ + ·) (ofReal_div_pow C (by omega : n ≠ 0) s))
 
 variable {K : ℕ} {f : (Fin (K + K) → ℝ) → ℝ} {L : ℝ} {p : ℕ}
 
 /-- P68 (20)–(24) upgrade the existing in-probability theorem at a fixed scalar vector. -/
-theorem fixed_avg_invSq (hf : PseudoLipschitz f L p) (c : Fin d → ℝ) :
-    CvI InvSqRate (fun n => matsLaw M n) (fun n W => P.avg f c n W) (P.ketAvg f c) := by
+theorem fixed_avg_I {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s)
+    (hf : PseudoLipschitz f L p) (c : Fin d → ℝ) :
+    CvI I (fun n => matsLaw M n) (fun n W => P.avg f c n W) (P.ketAvg f c) := by
   obtain ⟨C, D, _, hD, hstab⟩ := avg_near_reference P K hf
   have hgood := (Outer.master_xO (mat := P.mat) (tr := P.tr) (σ := P.scale) (kernPL_at P c) K).2.2
   -- Test the full executed row at order 8D to control its largest norm.
@@ -219,7 +220,7 @@ theorem fixed_avg_invSq (hf : PseudoLipschitz f L p) (c : Fin d → ℝ) :
     positivity
   have hr : Tendsto (fun n : ℕ => (n : ℝ) ^ δ) atTop atTop :=
     (tendsto_rpow_atTop hδ).comp tendsto_natCast_atTop_atTop
-  refine ProgramsAS.cvI_invSq_of_typical hδ fun ε hε => ?_
+  refine ProgramsAS.cvI_of_typical hI hδ fun ε hε => ?_
   -- Each of the three exceptions has vanishing probability at the reference draw.
   let A (n : ℕ) := {W : Idx M n → ℝ | ε / 2 ≤ |P.avg f c n W - P.ketAvg f c|}
   have hA : Outer.Vanish (fun n => matsLaw M n) A := hgood.2 f L p hf (ε / 2) (half_pos hε)
@@ -260,20 +261,21 @@ theorem fixed_avg_invSq (hf : PseudoLipschitz f L p) (c : Fin d → ℝ) :
     _ = ε := add_halves ε
 
 /-- P73 §5 stability at the limiting scalars, with a deterministic radius for each tolerance. -/
-theorem local_avg_invSq (hf : PseudoLipschitz f L p) (c₀ : Fin d → ℝ) (ε : ℝ) (hε : 0 < ε) :
-    ∃ δ > (0 : ℝ), InvSqRate fun n => matsLaw M n
+theorem local_avg_I {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s)
+    (hf : PseudoLipschitz f L p) (c₀ : Fin d → ℝ) (ε : ℝ) (hε : 0 < ε) :
+    ∃ δ > (0 : ℝ), I fun n => matsLaw M n
       {W | ∃ c : Fin d → ℝ, ‖c - c₀‖ < δ ∧ ε ≤ |P.avg f c n W - P.ketAvg f c₀|} := by
   obtain ⟨q, hq⟩ := avg_of_close_scalars P K hf
   let b := ‖c₀‖ + 1
   have hb : 1 ≤ b := by
     dsimp [b]
     linarith [norm_nonneg c₀]
-  obtain ⟨t, ht⟩ := rowMoment_cube_invSq P K q (zero_le_one.trans hb)
+  obtain ⟨t, ht⟩ := rowMoment_cube_I P hI K q (zero_le_one.trans hb)
   let B := max b t
   obtain ⟨δ, hδ, hclose⟩ := hq B (hb.trans (le_max_left b t)) (ε / 2) (half_pos hε)
-  have hfixed := fixed_avg_invSq P hf c₀ (ε / 2) (half_pos hε)
-  refine ⟨min 1 δ, lt_min one_pos hδ, rateIdeal_invSqRate.mono_eventually (fun _ => prob_le_one) ?_
-    (rateIdeal_invSqRate.add (rateIdeal_invSqRate.add (opBad_invSq M) ht) hfixed)⟩
+  have hfixed := fixed_avg_I P hI hf c₀ (ε / 2) (half_pos hε)
+  refine ⟨min 1 δ, lt_min one_pos hδ, hI.mono_eventually (fun _ => prob_le_one) ?_
+    (hI.add (hI.add (opBad_I hI M) ht) hfixed)⟩
   filter_upwards [eventually_ge_atTop 1] with n hn
   let E := {W : Idx M n → ℝ | ∃ c : Fin d → ℝ, ‖c‖ ≤ b ∧ t < Outer.momA q (P.rows K c n W)}
   let A := {W : Idx M n → ℝ | ε / 2 ≤ |P.avg f c₀ n W - P.ketAvg f c₀|}

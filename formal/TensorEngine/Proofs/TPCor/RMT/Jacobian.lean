@@ -640,7 +640,7 @@ private theorem body_weights_eventually_bounded {s : ℕ} (X : MLPDraw P d s) :
     bodyRaw d (n + 1) s (X.raw n ω) a.1 a.2.1 a.2.2
   let bad (n : ℕ) := Programs.NoRank.opBad s n
   have hsum : Rate.SummableRate (fun n => Programs.matsLaw s n (bad n)) :=
-    Rate.invSq_summable (fun _ => prob_le_one) (Programs.OuterAS.opBad_invSq s)
+    Programs.OuterAS.opBad_I Rate.rateIdeal_summableRate s
   have htail : Rate.SummableRate (fun n => Programs.matsLaw s (n + 1) (bad (n + 1))) :=
     ne_top_of_le_ne_top hsum (ENNReal.tsum_comp_le_tsum_of_injective Nat.succ_injective
       (fun n => Programs.matsLaw s n (bad n)))
