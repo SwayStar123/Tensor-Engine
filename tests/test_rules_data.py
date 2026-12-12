@@ -793,7 +793,8 @@ def test_depth_read_structure_override_provenance():
     graph = Graph()
     width = graph.dim("hidden", width=1)
     stack = graph.depth_stack(graph.input("x", width), "stack", depth=Mono.of(depth=1))
-    graph.loss(graph.depth_read(stack, "read"), CROSS_ENTROPY)
+    # a second source: over the start alone the read's weight is 1 and its query has no gradient (`DepthRead.flat_at`)
+    graph.loss(graph.depth_read(stack, "read", partial=graph.input("partial", width)), CROSS_ENTROPY)
     assumptions = Assumptions(update_alignment=Structure.INDEPENDENT,
                               structures=(("read", Structure.ALIGNED),))
     derivation = derive(graph, assumptions, init_independent_of=("depth",))
