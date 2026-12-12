@@ -18,20 +18,39 @@ lemma window_run_inputs_prefix (n : PosProfile C) (W : Draw M n) {j : ℕ} (hk :
       GenX.xin (P.paddedWith v n (fun _ => none)) (P.run v n j W) a := by
   exact (GenX.xin_gvarsT_stage P.mat P.tr (P.paddedWith v n (fun _ => none)) ha hk W).symm
 
+/-- Transfer a Borel failure event from the innovation array to the execution. -/
+lemma matrix_rate_of_resampled {q : StagePolicy L} (h : Valid P p q K) (hk : k ≤ K)
+    (Evt : ∀ n : PosProfile C, Set (Fin (Width n) → Row k))
+    (hEm : ∀ n, MeasurableSet (Evt n))
+    (hRare : resRate F (fun n => (P.resampled v n) ⁻¹' Evt n)) :
+    Rate F fun n => matsLaw M (Width n) ((P.run v n k) ⁻¹' Evt n) := by
+  have hB := valid_jointBorel h
+  intro s
+  obtain ⟨A,hA,ht⟩ := hRare s
+  refine ⟨A,hA,ht.mono fun n hn => ?_⟩
+  change matsLaw M (Width n) ((P.run v n k) ⁻¹' Evt n) ≤ _
+  rw [← Measure.map_apply (measurable_window_run (v := v) hB hk n) (hEm n),padded_resampled_law (v := v) h hk n,
+    Measure.map_apply (measurable_window_resampled (v := v) hB hk n) (hEm n)]
+  exact hn
+
 /-- A reference positive pivot makes the corresponding finite-width zero
     regression unlikely on the reference restricted event. -/
-lemma active_positive_zero_tail (h : Valid P p .restricted K) (hl : ActiveLimits P v p F K)
+lemma active_positive_zero_tail {q : StagePolicy L} (h : Valid P p q K) (hl : ActiveLimits P v p F K)
     (hk : k < K) (hp : 0 < P.pivot p k) :
     Rate F (fun n => matsLaw M (Width n)
-      (P.rankEvent p v n k ∩ {W |
+      (restrictDraw P v p q k n ∩ {W |
         gsNrm (cls P.mat P.tr) (GenX.xin (P.paddedWith v n (fun _ => none)) (P.run v n k W)) k = 0})) := by
   have hs := active_prefix_induction h hl k hk.le
   have hb := active_seed_rates h hk hs
   obtain ⟨S,hS⟩ := hs.1
   obtain ⟨T,hT⟩ := positive_window_event h hl hk hp S hS hb
   have hB := valid_jointBorel h
+  let R (n : PosProfile C) : Set (Fin (Width n) → Row k) :=
+    match q with
+    | .restricted => {G | rankRows P v p n G}
+    | .hybrid _ _ => Set.univ
   let Evt (n : PosProfile C) := {G : Fin (Width n) → Row k |
-    rankRows P v p n G ∧ gsNrm (cls P.mat P.tr) (GenX.xin (P.paddedWith v n (fun _ => none)) G) k = 0}
+    G ∈ R n ∧ gsNrm (cls P.mat P.tr) (GenX.xin (P.paddedWith v n (fun _ => none)) G) k = 0}
   have hEm (n : PosProfile C) : MeasurableSet (Evt n) := by
     let X : GenX.InMap := P.paddedWith v n (fun _ => none)
     let Y : GenX.InMap := clipInput X K
@@ -41,21 +60,20 @@ lemma active_positive_zero_tail (h : Valid P p .restricted K) (hl : ActiveLimits
         fun G => gsNrm (cls P.mat P.tr) (GenX.xin X G) k := funext fun G => by rw [clip_xin X hk G]
     simp only [id_eq] at hm
     rw [he] at hm
-    exact (measurableSet_window_rankRows (p := p) (v := v) hB hk.le n).inter
-      (measurableSet_eq_fun hm measurable_const)
+    have hR : MeasurableSet (R n) := by
+      unfold R
+      cases q with
+      | restricted => exact measurableSet_window_rankRows hB hk.le n
+      | hybrid _ _ => exact MeasurableSet.univ
+    exact hR.inter (measurableSet_eq_fun hm measurable_const)
   have hRare : resRate F (fun n => (P.resampled v n) ⁻¹' Evt n) := by
     apply resRate_mono _ T.rare
     rintro n E ⟨hE,hz⟩
-    refine ⟨hE,?_⟩
+    refine ⟨by cases q <;> exact hE,?_⟩
     intro hBad
     exact (T.fullBasis n E hBad).2.2.2.2.1 hz
-  intro s
-  obtain ⟨A,hA,ht⟩ := hRare s
-  refine ⟨A,hA,ht.mono fun n hn => ?_⟩
-  change matsLaw M (Width n) ((P.run v n k) ⁻¹' Evt n) ≤ _
-  rw [← Measure.map_apply (measurable_window_run (v := v) hB hk.le n) (hEm n),padded_resampled_law (v := v) h hk.le n,
-    Measure.map_apply (measurable_window_resampled (v := v) hB hk.le n) (hEm n)]
-  exact hn
+  have ht := matrix_rate_of_resampled h hk.le Evt hEm hRare
+  cases q <;> exact ht
 
 /-- Finite rank constraints at an earlier prefix use the same input columns. -/
 lemma window_rankEvent_prefix (n : PosProfile C) (h : k ≤ K) :
