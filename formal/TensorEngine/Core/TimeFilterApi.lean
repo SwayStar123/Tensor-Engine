@@ -23,10 +23,11 @@ def poly : Parser Poly := do repeatP (do return ((← nat, ← nat), ← rat)) (
 
 def gaps : Parser Gaps := do return ⟨← poly, ← poly⟩
 
+def intersection (x y : Order) : String :=
+  s!"{showOrder x} {showOrder y} {Exp.ratToString (x.meeting y)}"
+
 def refusal : Refusal → String
-  | .crossing x y =>
-    let s := (y.steps - x.steps) / (x.batch - y.batch)
-    s!"crossing {showOrder x} {showOrder y} {Exp.ratToString s}"
+  | .crossing x y => "crossing " ++ intersection x y
   | .growing i => s!"growing {i}"
   | .pole => "pole"
   | .ratio j => s!"ratio {j}"
@@ -70,11 +71,16 @@ def run : Parser String := do
 
 def classify : Parser String := do
   let x ← clock
-  if !x.le .zero then return "growing"
-  match top x .horizon with
-  | .error e => return refusal e
-  | .ok o =>
-    let kind := if x == .zero then "fixed" else if x == .horizon then "slow" else if x == o then "fast" else "beyond"
-    return s!"{kind} {showOrder o}"
+  match Time.classify x with
+  | .growing => return "growing"
+  | .crossing => return refusal (.crossing x .horizon)
+  | .batch => return "batch " ++ intersection x .horizon
+  | .read kind o =>
+    let name := match kind with
+      | .fixed => "fixed"
+      | .fast => "fast"
+      | .slow => "slow"
+      | .beyond => "beyond"
+    return s!"{name} {showOrder o}"
 
 end TensorEngine.Core.TimeFilterApi
