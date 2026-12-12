@@ -44,24 +44,20 @@ def _row(parts, op, read, ctx):
     return math.sqrt(mean_sum_p2(n, rms) / n), float(correlation_map(n, rms)(rho))
 
 
-def _visible(condition, op, ctx):
+def _visible(out, op, read, ctx):
     from ..primitives.keymask import Visibility
     from ..primitives.softmax import noted_visibility
-    match condition:
-        case t.Pred(pred=("and", ("<=", _, _), ("<", _, ("add", _, count)))):
-            mode, block = "window", None
-        case t.Pred(pred=("<", _, ("floordiv", _, block))):
-            mode, count = "blocks", None
-        case _:
-            selected, = (m for m in t.walk(condition) if isinstance(m, t.Sel))
-            mode, count = "topk", selected.executed_k
-            extent = selected.along.extent
-            block = extent[2] if isinstance(extent, tuple) and extent[0] == "floordiv" else None
+    from .row_rules import visibility
+    parts = visibility(out)
+    if not parts:
+        return None
+    (scores, *selector), mode, count, block = parts
     ctx.notes[op.output] = Visibility(
         mode, count=ctx.size(count) if isinstance(count, Dim) else (count or 0),
         block=ctx.size(block) if block is not None else 1,
-        within=noted_visibility(op.inputs[1], ctx) if len(op.inputs) > 1 else None,
-        extent=noted_visibility(op.inputs[0], ctx))
+        within=noted_visibility(op.inputs[selector[0].index], ctx) if selector else None,
+        extent=noted_visibility(op.inputs[scores.index], ctx))
+    return read(scores).moments
 
 
 def _join(out, op, read, ctx):
@@ -82,15 +78,14 @@ def _count_key(tensor):
     return "depth_stack entries", Graph.stream_of(tensor).name
 
 
-def _entries(values, op, read, ctx, *, append):
+def _entries(stack, extra, op, read, ctx, *, append):
     """Power and covariance of a growing stack; a read averages its uncorrelated entries at a zero query."""
     key = _count_key(op.inputs[0])
     count = ctx.notes.get(key, 1)
-    joined = isinstance(values, t.Move) and isinstance(values.ix, t.Cat)
-    stack, rho = read(values.args[0] if joined else values).moments
-    power, cov = count * stack * stack, count * stack * stack * rho
-    if joined:
-        entry, corr = read(values.args[1]).moments
+    rms, rho = read(stack).moments
+    power, cov = count * rms * rms, count * rms * rms * rho
+    if extra is not None:
+        entry, corr = read(extra).moments
         power += entry * entry
         cov += entry * entry * corr
         count += 1
@@ -101,26 +96,25 @@ def _entries(values, op, read, ctx, *, append):
 
 
 def _fold(out, op, read, ctx):
-    from .fold import write
-    step = out.step
-    if isinstance(step, t.Move) and isinstance(step.ix, t.Bc) and step.ix.axis.sort == t.ENTRIES:
+    from . import fold, transport
+    if first := fold.singleton(out.step):
         ctx.notes[_count_key(op.output)] = 1
-        return read(step.args[0]).moments
-    if isinstance(step, t.Move) and isinstance(step.ix, t.Cat):
-        return _entries(step, op, read, ctx, append=True)
+        return read(first).moments
+    if joined := fold.appended(out.step):
+        return _entries(*joined, op, read, ctx, append=True)
     stream = read(out.stream).moments
-    if parts := write(out):
+    if parts := fold.write(out):
         branch, weight = parts
         r, p = read(branch).moments
         total = mix(stream, (ctx.factor(op) * r, p))
         return (1., total[1]) if weight is not None else total
-    match step:
-        case t.Co(fn="add", args=(t.Ein(), t.Co(fn="mul", args=(t.Fac(), t.Co(fn="mul", args=(w, b)))))):
-            # Transport retains the stream's power; only the independent branch write adds power.
-            rw, pw = read(w).moments
-            rb, pb = read(b).moments
-            return mix(stream, (ctx.factor(op) * rw * rb, pw * pb))
-    return read(step).moments
+    if parts := transport.parts(out):
+        # Transport retains the stream's power; only the independent branch write adds power.
+        _, _, gate, branch = parts
+        rw, pw = read(gate).moments
+        rb, pb = read(branch).moments
+        return mix(stream, (ctx.factor(op) * rw * rb, pw * pb))
+    return read(out.step).moments
 
 
 def _clt(reduction, op, read, ctx):
@@ -259,9 +253,8 @@ def _local(out, op, read, ctx):
             x, p = read(a).moments
             y, q = read(b).moments
             return x * y, p * q
-        case t.Co(fn="where", args=(condition, t.Input() as x, t.Const())):
-            _visible(condition, op, ctx)
-            return read(x).moments
+        case t.Co(fn="where", args=(_, t.Input(), t.Const())):
+            return _visible(out, op, read, ctx)
     return None
 
 
@@ -287,7 +280,9 @@ def moments(out, op, xs, read, ctx):
         case t.Move() if movement.view(op, out) or movement.copies(out) is not None:
             return xs[0].moments
         case t.Ein(args=(_, values)) if contractions.mixture_axis(out):
-            return _entries(values, op, read, ctx, append=False)
+            from .fold import appended
+            stack, extra = appended(values) or (values, None)
+            return _entries(stack, extra, op, read, ctx, append=False)
         case t.Red(how="sum", arg=t.Co(fn="mul", args=(weights, values))):
             if window := contractions.window(weights, values):
                 return _window(window, op, xs, ctx)
