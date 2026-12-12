@@ -224,10 +224,6 @@ def _sliced(op: Op, prim, ins: list, atoms: list, w: Parity | None, varies: bool
     keeps = single and (prim.flip_sum or prim.scalar_function(op) is not None)
     equivariant = prim.sign_equivariant(op)
 
-    def carries(slot, axis) -> bool:     # an input slice along ``axis`` reaches the output's entries there alone
-        dim = op.inputs[slot].dims[axis]
-        return prim.local_along(op, dim, slot) is True or slot == 0 and dim in equivariant
-
     def level(alike, slot, axis):   # an input slice's alike level at the output
         if not alike or not single:
             return None
@@ -248,11 +244,49 @@ def _sliced(op: Op, prim, ins: list, atoms: list, w: Parity | None, varies: bool
                     pairs = {(pair, None if any(s[0] == "in" for s in linked) else IID) for pair in params}
                 else:
                     pairs = {(pair, level(alike, slot, axis)) for axis, pair, alike in ins[slot].get(flip, ())
-                             if ("in", slot, axis) in linked and carries(slot, axis)}
+                             if ("in", slot, axis) in linked and _carries(op, prim, slot, axis)}
                 carried = pairs if carried is None else carried & pairs
             if carried:
                 out.setdefault(flip, set()).update((k, pair, alike) for pair, alike in carried)
     return {flip: frozenset(pairs) for flip, pairs in out.items()}
+
+
+def _carries(op: Op, prim, slot: int, axis: int) -> bool:
+    """Whether an input slice along ``axis`` reaches the output's entries there alone."""
+    dim = op.inputs[slot].dims[axis]
+    return prim.local_along(op, dim, slot) is True or slot == 0 and dim in prim.sign_equivariant(op)
+
+
+def init_odd_slots(op: Op) -> tuple:
+    """The slots (input indices, `PARAM`) the output is odd in at init, each alone (`Primitive.odd_slots`), and the
+    input a zero-initialised added parameter passes (x + 0)."""
+    from .primitives import of
+    prim = of(op)
+    p = op.param
+    passes = (p is not None and prim.adds_param and p.zero_init and p.pretrained is None and not op.value_mapped
+              and 0 not in prim.odd_slots(op))
+    return tuple(prim.odd_slots(op)) + ((0,) if passes else ())
+
+
+def slice_carries(op: Op) -> tuple[tuple[int, tuple[int, int] | None], ...]:
+    """Per output axis, the slots whose slice it carries where that slot alone reads the flip (the certificate's
+    `carry`, `Core/Slices.lean`): its parameter (None) where the axis is linked to a parameter axis, an input's axis
+    (slot, axis) where `_carries`; either odd in that slot at init (`init_odd_slots`)."""
+    from .primitives import of
+    from .primitives.base import PARAM, linked_slots
+    prim = of(op)
+    try:
+        links = linked_slots(op, prim.axis_links(op))
+    except UnlinkedAxes:
+        return ()
+    odd = set(init_odd_slots(op))
+    out = []
+    for k in range(len(op.output.dims)):
+        linked = links.get(("out", k), ())
+        if op.param is not None and PARAM in odd and any(s[0] == "param" for s in linked):
+            out.append((k, None))
+        out += [(k, (s[1], s[2])) for s in linked if s[0] == "in" and s[1] in odd and _carries(op, prim, s[1], s[2])]
+    return tuple(out)
 
 
 def _uncorrelated(op: Op, prim, sliced: dict, sliced_in: dict) -> frozenset[int]:

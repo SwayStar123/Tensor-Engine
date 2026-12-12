@@ -22,14 +22,14 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
-from . import core, primitives, rules, solve
+from . import core, measurable, primitives, rules, solve
 from .assumptions import Assumptions, Decision, ExactRank
 from .claims import solver_certificates as sc
 from .exponents import Mono
 from .graph import Op
 from .lp import Inexact, Polyhedron
 from .onset import gradient_reach, zero_at_init, zero_init_params
-from .primitives.base import backward_cuts, sign_symmetric_draw
+from .primitives.base import PARAM, backward_cuts, sign_symmetric_draw
 from .provenance import local_sources
 from .roles import blocks, stream_maps
 from .rulecheck_fields import Along, assumption_fields, deviations, mono, monos, op_fields, param_fields, token, untoken
@@ -134,6 +134,11 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zeros: dict[
                 "zero": "1" if zeros[op.output.name] else "0",
                 "draw": "1" if op.param is not None and sign_symmetric_draw(op) else "0",
                 "psum": "1" if op.param is not None and _param_sums(op) else "0",
+                "odd": ";".join("p" if i == PARAM else str(i) for i in measurable.init_odd_slots(op)) or "-",
+                "carry": ";".join(f"{k}.p" if src is None else f"{k}.{src[0]}.{src[1]}"
+                                  for k, src in measurable.slice_carries(op)) or "-",
+                "sums": "?" if (sums := rules.summed_slots(op)) is None else
+                        ";".join(",".join(f"{i}.{a}" for i, a in c) for c in sums) or "-",
                 "loss": "1" if op.output.name in losses else "0",
                 "sends": ";".join("0" if stopped or op.output.name not in gradients else "1"
                                   for stopped in backward_cuts(op)[0]) or "-",

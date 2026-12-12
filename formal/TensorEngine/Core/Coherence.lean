@@ -1,7 +1,8 @@
 /- At init, if every summed coordinate has a parameter axis, flipping one coordinate's parameter entries negates
-   those terms and fixes the inputs when the draw is fresh. Thus the terms are pairwise orthogonal. Trusted: the
-   bound graph, slice-flip symmetry (`draw`) and parameter pairing (`psum`). Soundness: Proofs/Core/Coherence.lean. -/
-import TensorEngine.Core.Dependence
+   those terms and fixes the inputs when the draw is fresh; or an input sliced along it (`Core/Slices.lean`) does the
+   same. Thus the terms are pairwise orthogonal. Trusted: the bound graph, slice-flip symmetry (`draw`), parameter
+   pairing (`psum`) and the slice facts' per-op inputs. Soundness: Proofs/Core/Coherence.lean. -/
+import TensorEngine.Core.Slices
 
 namespace TensorEngine.Core.Coherence
 
@@ -13,7 +14,8 @@ def cltAt (ns : List Node) (a : Analysis) (j : Nat) : Bool :=
 
 def decide (ns : List Node) (cs : List Carry) : List Bool × List Bool :=
   let a := analyse ns cs
+  let fs := Slices.facts ns cs a
   let ops := List.range ns.length
-  (ops.map (cltAt ns a), ops.map (independentAt ns a))
+  (ops.map fun j => cltAt ns a j || (ns[j]?).any (Slices.sumAt a fs), ops.map (independentAt ns a))
 
 end TensorEngine.Core.Coherence

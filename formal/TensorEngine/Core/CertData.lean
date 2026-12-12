@@ -47,6 +47,9 @@ structure GOp where
   zero : Bool                             -- its output is exactly zero at init (onset.zero_at_init)
   draw : Bool                             -- its parameter is a sign-symmetric zero-mean draw (`sign_symmetric_draw`)
   psum : Bool                             -- every coordinate it sums over has a parameter axis (`rules.summed_links`)
+  odd : List (Option Nat)                 -- slots odd at init (`Node.odd`, `measurable.init_odd_slots`)
+  carry : List (Nat × Option (Nat × Nat)) -- slice carries (`Node.carry`, `measurable.slice_carries`)
+  sums : List (List (Nat × Nat))          -- summed coordinates' input slots (`Node.sums`, `rules.summed_slots`)
   loss : Bool                             -- its output is a loss input (`Graph.loss_inputs`)
   sends : List Bool                       -- per input, it sends a gradient there (`backward_cuts`, `gradient_reach`)
   csum : Bool                             -- a bounded copy sum cuts its inputs' gradients (`solve.copy_cut_sites`)
@@ -202,6 +205,7 @@ def Cert.coreRank (c : Cert) (n : String) : Bool := (c.xfOf n).any (·.rank != .
 /-- The op as read by both forward decisions. A zero-init parameter can grow even at a nonzero output. -/
 def GOp.node (g : GOp) (c : Cert) : Dependence.Node :=
   { ins := g.ins, out := g.out, draw := g.draw, psum := g.psum, stream := g.stream, param := g.param,
+    odd := g.odd, carry := g.carry, sums := g.sums,
     zero := g.zero || g.param.any fun p => !c.vars.contains ("sigma", p) }
 
 /-- Whether the core decides op `j`'s init coherence: its sums CLT (`Core/Coherence.lean`). -/
@@ -486,9 +490,30 @@ def sameField (k v w : String) : Bool :=
     | "memory" | "defect" | "copy_axis_size" | "routed_output" | "prd" => mono v w
     | _ => false
 
+private def items (s : String) : List String := if s == "-" then [] else s.splitOn ";"
+
+private def slotOf (s : String) : Except String (Nat × Nat) := do
+  match s.splitOn "." with
+  | [i, a] => pure (← nat i, ← nat a)
+  | _ => throw s!"bad slot {s}"
+
+private def carries (s : String) : Except String (List (Nat × Option (Nat × Nat))) :=
+  (items s).mapM fun c => do
+    match c.splitOn "." with
+    | [k, "p"] => pure (← nat k, none)
+    | [k, i, a] => pure (← nat k, some (← nat i, ← nat a))
+    | _ => throw s!"bad carry {c}"
+
+/-- `?`: a summed coordinate no input slot indexes, which nothing covers. -/
+private def summed (s : String) : Except String (List (List (Nat × Nat))) :=
+  if s == "?" then pure [[]] else (items s).mapM fun c => (c.splitOn ",").mapM slotOf
+
+private def oddSlots (s : String) : Except String (List (Option Nat)) :=
+  (items s).mapM fun i => if i == "p" then pure none else some <$> nat i
+
 /-- An `op` line's tokens: `in=a;b reads=c|- enc=e;_ out=t stream=s|- factor=_|free|<mono> budget=<mono>
-    unit=0|1 mapped=0|1 split=0|1 zero=0|1 draw=0|1 psum=0|1 loss=0|1 sends=0;1|- csum=0|1 osum=0|1 live=0|1` and its op
-    fields, all free of unknowns; a `selects` field is dropped (`fieldsOf` decides it). -/
+    unit=0|1 mapped=0|1 split=0|1 zero=0|1 draw=0|1 psum=0|1 odd=p;i|- carry=k.p;k.i.a|- sums=i.a,i.a;..|?|- loss=0|1
+    sends=0;1|- csum=0|1 osum=0|1 live=0|1` and its op fields, all free of unknowns; a `selects` field is dropped (`fieldsOf` decides it). -/
 def gop (tokens : List String) : Except String GOp := do
   let f := Protocol.parseFields tokens
   if let some (key, _) := f.find? (hasDollar ·.2) then throw s!"an unknown in the graph's field {key}"
@@ -509,11 +534,14 @@ def gop (tokens : List String) : Except String GOp := do
          factor, budget, unit := Protocol.str f "unit" "0" == "1", mapped := Protocol.str f "mapped" "0" == "1",
          split := Protocol.str f "split" "0" == "1", draw := Protocol.str f "draw" "0" == "1",
          zero := Protocol.str f "zero" "1" != "0",
-         psum := Protocol.str f "psum" "0" == "1", loss := Protocol.str f "loss" "0" == "1",
+         psum := Protocol.str f "psum" "0" == "1", odd := ← oddSlots (Protocol.str f "odd" "-"),
+         carry := ← carries (Protocol.str f "carry" "-"), sums := ← summed (Protocol.str f "sums" "-"),
+         loss := Protocol.str f "loss" "0" == "1",
          sends := (← names (Protocol.str f "sends" "-")).map (· == "1"), csum := Protocol.str f "csum" "0" == "1",
          osum := Protocol.str f "osum" "0" == "1", live := Protocol.str f "live" "0" == "1",
          fields := f.filter fun (k, _) => !["in", "reads", "enc", "out", "stream", "factor", "budget", "unit", "mapped",
-           "split", "zero", "draw", "psum", "loss", "sends", "csum", "osum", "live", "selects"].contains k }
+           "split", "zero", "draw", "psum", "odd", "carry", "sums", "loss", "sends", "csum", "osum", "live",
+           "selects"].contains k }
 
 def line (c : Cert) (l : String) : Except String Cert := do
   match (l.splitOn " ").filter (!·.isEmpty) with

@@ -217,12 +217,22 @@ structure Own where
   coherent : Bool := false
   /-- The op's floored-divisor branch rests on its stated per-op premise (`Cert.floorPremised`). -/
   floorPremised : Bool := false
+  /-- The engine reads only the op's averaged count coherent, a reading resting on its premise (`averagedPremised`). -/
+  averaged : Bool := false
 
 /-- Init coherence read where the engine derived it (`Assumptions.init_coherent` set, the op's entry not the core's;
     unset, the recipe's default reads every sum incoherent). -/
 def Env.coherenceDecided (env : Env) (own : Own) : Option String :=
   if env.ctx.assumptions.initCoherent.isSome && !own.coherent then some "init coherence (Assumptions.init_coherent)"
   else none
+
+/-- The reading an averaged count read coherent rests on (`provenance.AVERAGED_READING`, `Generated.rests`). -/
+def averagedReading : String := s!"init_coherent={averagedCount}"
+
+/-- Op `out`'s `Assumptions.init_coherent` entry is its averaged count alone, and it sums no coordinate: the
+    coherent (Cauchy-Schwarz) reading of the average, attained on its stated premise (`averagedReading`). -/
+def averagedPremised (a : Assumptions) (out : String) (sums : Bool) : Bool :=
+  !sums && (a.initCoherent.bind (·.lookup out)).any fun dims => dims.map (·.1) == [averagedCount]
 
 def Var.decided (env : Env) (own : Own) : Var → Option String
   | .readShare => some "read_share (overlap.read_share)"
@@ -256,7 +266,8 @@ def Flag.decided (env : Env) (own : Own) : Flag → Option String
   | .nonpositiveInput => some "nonpositive input (act.nonpositive_read)"
   | .floorBound => if own.floorPremised then none else some "floor bound (base.floor_bound)"
   | .privateInput => some "private input (route.member_private)"
-  | .initCoherent | .coherentAverage => env.coherenceDecided own
+  | .initCoherent => env.coherenceDecided own
+  | .coherentAverage => if own.averaged then none else env.coherenceDecided own
   | .depthTied => some "depth tying (Assumptions.depth_tied)"
   | .copyCommon => if env.ctx.assumptions.copyCommon.isSome then some "copy common part (Assumptions.copy_common)"
     else none
@@ -493,6 +504,13 @@ def floorExact (env : Env) (a b : Expr) : Bool :=
   | .ok xs, .ok ys => termsBelow xs ys
   | _, _ => false
 
+/-- Both branches evaluate in `env` to the same terms, with no effects: which one a condition takes changes nothing. -/
+def branchesAgree (env : Env) (a b : Expr) : Bool :=
+  let effects := fun (e : Expr) => e.has fun | .emit .. | .require .. | .regime .. => true | _ => false
+  !effects a && !effects b && match (eval env a).run' {}, (eval env b).run' {} with
+    | .ok xs, .ok ys => xs == ys
+    | _, _ => false
+
 mutual
 /-- `e` with each branch an evaluation in `env` takes chosen (`ite`, `case`, `orElse`), decided by the model's own
     `holds`, `eval` and `Env.str`, so that `linear`, `claims` and `decided` see only what that evaluation reads; the
@@ -506,9 +524,15 @@ partial def Expr.specialize (env : Env) (own : Own) (tainted : List String) : Ex
     if floorExact env a b then pure chosen else pure (.ite (.flag .floorBound) chosen chosen)
   | .ite c a b => do
     if !c.linear tainted then throw "a branch condition compares an unknown"
-    noteDecided (c.decided env own)
     noteClaims env c.claims
-    if ← holds env c then a.specialize env own tainted else b.specialize env own tainted
+    let (taken, other) := if ← holds env c then (a, b) else (b, a)
+    -- a decided choice between branches that agree is no read; the other's own reads and claims stay
+    let read := c.decided env own
+    if !read.isEmpty && branchesAgree env a b then
+      noteDecided (other.decided env own)
+      noteClaims env other.claims
+    else noteDecided read
+    taken.specialize env own tainted
   | .case s cs => do
     noteDecided (s.decided env own)
     Cases.pick (← env.str s) cs |>.specialize env own tainted

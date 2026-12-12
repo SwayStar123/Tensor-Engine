@@ -79,6 +79,7 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
   -- an op whose init coherence the core decides reads its sums CLT: an empty entry ahead of the engine's
   let a := if own.coherent then { a with initCoherent := a.initCoherent.map ((op.outputName, []) :: ·) } else a
   let ctx := { ctx with assumptions := a }
+  let own := { own with averaged := averagedPremised a op.outputName !g.sums.isEmpty }
   let xs ← (Protocol.list f "xs").mapError .other
   let p ← (Protocol.params f).mapError .other
   let missing := s!"no {call.fn} rule for {op.kind}"
@@ -112,7 +113,7 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
   let body := (runs.zip taken).flatMap fun ((env, _), e) => e.claims.map (env, ·)
   let unresolved := Rejection.other s!"call {k} cannot resolve a gain helper's claims"
   let some names := replayClaims (body ++ branches) | throw unresolved
-  let claims := (names ++ floor).eraseDups
+  let claims := (names ++ floor ++ if own.averaged then [averagedReading] else []).eraseDups
   let some used := (runs.zip taken).flatMapM (fun ((env, _), e) => (usedExpr env [] e).all) | throw unresolved
   -- the lower reading (share none) under-states: not an over-statement
   let over := { own with lower := false }
