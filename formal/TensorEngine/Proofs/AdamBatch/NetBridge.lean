@@ -560,18 +560,23 @@ theorem ofPair_star (T : ℕ) : ofPair (e := e) (Fstar c T) (Gstar c T) = (net c
 /-! ### No atom -/
 
 /-- No atom at AdamBatch's limit pre-activations is no atom at the net's kernel sites. -/
-theorem noAtom_ab (T : ℕ) (Fs Gs : OuterFns c.B)
-    (hk : KinkFree c T e Fs Gs) :
+lemma siteNA_h2 {T : ℕ} {Fs Gs : OuterFns c.B} (hk : KinkFree c T e Fs Gs) {t : ℕ} (ht : t ≤ T) (b : Fin c.B) :
+    (net c e).SiteNA T (ofPair Fs Gs) t e (.row (h2T c b)) := by
+  refine (noKinkAtom_cast (K_eq (e := e) T) _ _ (fun ξ ξ' hξ => ?_) e).2 ((hk b b.isLt).2 t ht)
+  rw [reR_row_h2, (limit_ab he T Fs Gs ξ ξ' hξ).1, zStar_ab he T Fs Gs ξ ξ' hξ]
+
+lemma siteNA_h1 {T : ℕ} {Fs Gs : OuterFns c.B} (hk : KinkFree c T e Fs Gs) {t : ℕ} (ht : t ≤ T) (b : Fin c.B) :
+    (net c e).SiteNA T (ofPair Fs Gs) t e (H1 c b) := by
+  refine (noKinkAtom_cast (K_eq (e := e) T) _ _ (fun ξ ξ' hξ => ?_) e).2 ((hk b b.isLt).1 t ht)
+  rw [reR_h1]
+  simp only [vparR_col he]
+  show ![h1 c _ (zs d _) t b] = _
+  rw [(limit_ab he T Fs Gs ξ ξ' hξ).1, zStar_ab he T Fs Gs ξ ξ' hξ]
+
+theorem noAtom_ab (T : ℕ) (Fs Gs : OuterFns c.B) (hk : KinkFree c T e Fs Gs) :
     (net c e).NoAtom T (ofPair Fs Gs) := by
-  have h2s (t : ℕ) (ht : t ≤ T) (b : Fin c.B) : (net c e).SiteNA T (ofPair Fs Gs) t e (.row (h2T c b)) := by
-    refine (noKinkAtom_cast (K_eq (e := e) T) _ _ (fun ξ ξ' hξ => ?_) e).2 ((hk b b.isLt).2 t ht)
-    rw [reR_row_h2, (limit_ab he T Fs Gs ξ ξ' hξ).1, zStar_ab he T Fs Gs ξ ξ' hξ]
-  have h1s (t : ℕ) (ht : t ≤ T) (b : Fin c.B) : (net c e).SiteNA T (ofPair Fs Gs) t e (H1 c b) := by
-    refine (noKinkAtom_cast (K_eq (e := e) T) _ _ (fun ξ ξ' hξ => ?_) e).2 ((hk b b.isLt).1 t ht)
-    rw [reR_h1]
-    simp only [vparR_col he]
-    show ![h1 c _ (zs d _) t b] = _
-    rw [(limit_ab he T Fs Gs ξ ξ' hξ).1, zStar_ab he T Fs Gs ξ ξ' hξ]
+  have h2s (t : ℕ) (ht : t ≤ T) (b : Fin c.B) := siteNA_h2 he hk ht b
+  have h1s (t : ℕ) (ht : t ≤ T) (b : Fin c.B) := siteNA_h1 he hk ht b
   have triv {S : NonSmooth.PExpr 1 → RE (Tg c) (Vc d) → Prop} (b : Fin c.B) : (H1 (d := d) c b).Sites S := fun _ => trivial
   intro t ht
   refine ⟨fun a => ?_, fun k p => ?_, fun v => ?_⟩
