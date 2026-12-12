@@ -37,7 +37,10 @@ private lemma cubePt_near {n L : ℕ} (hn : 0 < n) {a c : Row L} {ρ : ℝ} (hρ
     change |a j - c j| ≤ ρ at hh
     obtain ⟨hl, hu⟩ := abs_le.mp hh
     unfold v
-    exact ⟨div_nonneg (mul_nonneg (by linarith) (Nat.cast_nonneg n)) (by positivity), (div_le_iff₀ (by positivity)).2 (by nlinarith only [hu, mul_nonneg (show 0 ≤ n by positivity) (show 0 ≤ ρ - (a j - c j) by linarith)])⟩
+    have hn₀ : (0 : ℝ) ≤ n := hn'.le
+    have hcap := mul_le_mul_of_nonneg_right (show a j - c j + ρ ≤ 2 * ρ by linarith) hn₀
+    exact ⟨div_nonneg (mul_nonneg (by linarith) hn₀) (by positivity),
+      (div_le_iff₀ (by positivity)).2 (by linarith only [hcap])⟩
   let z (j : Fin L) : Fin (n + 1) := ⟨⌊v j⌋₊, Nat.lt_succ_of_le (by
     exact_mod_cast (Nat.floor_le (hv j).1).trans (hv j).2)⟩
   refine ⟨z, (pi_norm_le_iff_of_nonneg (by positivity)).2 fun j => ?_⟩
@@ -49,8 +52,9 @@ private lemma cubePt_near {n L : ℕ} (hn : 0 < n) {a c : Row L} {ρ : ℝ} (hρ
     ring
   change |a j - cubePt c ρ z j| ≤ 2 * ρ / n
   rw [he, abs_of_nonneg (div_nonneg (mul_nonneg (by positivity) (sub_nonneg.mpr h₁)) hn'.le)]
-  exact div_le_div_of_nonneg_right (by nlinarith only [h₂,
-    mul_nonneg (show 0 ≤ 2 * ρ by positivity) (show 0 ≤ (⌊v j⌋₊ : ℝ) + 1 - v j by linarith)]) hn'.le
+  apply div_le_div_of_nonneg_right _ hn'.le
+  have h := mul_le_mul_of_nonneg_left h₂.le (show 0 ≤ 2 * ρ by positivity)
+  linarith only [h]
 
 private lemma exponential_polynomial_bound {c D : ℝ} (hc : 0 < c) (hD : 0 ≤ D)
     {n r : ℕ} (hn : 0 < n) (hr : 0 < r) (p : ℕ) :
@@ -61,12 +65,11 @@ private lemma exponential_polynomial_bound {c D : ℝ} (hc : 0 < c) (hD : 0 ≤ 
   have hx : 0 < x := mul_pos hc (Real.rpow_pos_of_pos hn' _)
   have hxp : x ^ (p * r) = c ^ (p * r) * (n : ℝ) ^ p := by
     dsimp [x]
-    rw [mul_pow, ← Real.rpow_natCast, ← Real.rpow_mul hn'.le,
+    rw [mul_pow, ← Real.rpow_mul_natCast hn'.le,
       show (1 / (r : ℝ)) * ((p * r : ℕ) : ℝ) = p by
         push_cast
         have : (r : ℝ) ≠ 0 := by exact_mod_cast hr.ne'
-        field_simp
-        ring, Real.rpow_natCast]
+        field_simp, Real.rpow_natCast]
   have h := Real.pow_div_factorial_le_exp x hx.le (p * r)
   have hf : 0 < (Nat.factorial (p * r) : ℝ) := by positivity
   have h' := mul_le_mul_of_nonneg_left ((div_le_iff₀ hf).1 h) (Real.exp_pos (-x)).le
@@ -74,8 +77,7 @@ private lemma exponential_polynomial_bound {c D : ℝ} (hc : 0 < c) (hD : 0 ≤ 
   rw [div_div]
   refine (le_div_iff₀ (by positivity)).2 ?_
   have h'' := mul_le_mul_of_nonneg_left h' hD
-  change D * Real.exp (-x) * (c ^ (p * r) * (n : ℝ) ^ p) ≤ _
-  simpa only [mul_assoc] using h''
+  simpa only [mul_assoc, x, neg_mul] using h''
 
 lemma uniform_cube_moments {ρ B : ℝ} (hρ : 0 < ρ) (hB : 0 < B)
     (hsingle : ∀ k < K, ∀ r > 0, ∃ T > 0, ∃ D > 0, ∃ c > 0, ∀ n ≥ 1, ∀ a : Row L,
@@ -116,9 +118,10 @@ lemma uniform_cube_moments {ρ B : ℝ} (hρ : 0 < ρ) (hB : 0 < B)
         refine (hδ n hn k hk a b ha hb W hw).trans ?_
         refine (mul_le_mul_of_nonneg_left hz (by positivity : 0 ≤ B * √(n : ℝ))).trans ?_
         have hs : √(n : ℝ) ≤ n := Real.sqrt_le_self_iff.2 (Or.inr hn1)
-        rw [mul_div_assoc]
-        exact (div_le_iff₀ hn').2 (by nlinarith
-          [mul_le_mul_of_nonneg_left hs (show 0 ≤ 2 * ρ * B by positivity)])
+        rw [← mul_div_assoc]
+        apply (div_le_iff₀ hn').2
+        have h := mul_le_mul_of_nonneg_left hs (show 0 ≤ 2 * ρ * B by positivity)
+        linarith only [h]
       have hp : mom (2 * r) (Y n a W - Y n b W) ≤ U := by
         let x := Y n a W - Y n b W
         have hu (i : Fin n) : |x i| ^ (2 * r) ≤ U := by
@@ -180,8 +183,10 @@ lemma fixedRows_eq_of_emp_prefix {n k : ℕ} (hk : k < K) (a : Row L) (W : Draw 
       exact h'
     have hin : GenX.xin (P.atParams a) (P.rows j n W) j =
         GenX.xin P.input (P.rows j n W) j := by
-      simp only [GenX.xin, dite_eq_left le_rfl, Program.atParams, Program.input, ite_eq_left hJ]
+      simp only [GenX.xin, dite_eq_left le_rfl]
       funext i
+      change P.atParams a j (P.rows j n W) i = P.input j (P.rows j n W) i
+      simp only [Program.atParams, Program.input, ite_eq_left hJ]
       rw [funext hparam]
     change GenX.gvarsT P.mat P.tr (P.atParams a) n (j + 1) W =
       GenX.gvarsT P.mat P.tr P.input n (j + 1) W
@@ -220,7 +225,10 @@ lemma substitute_empirical_scalars {ρ : ℝ} (hρ : 0 < ρ) {k : ℕ} (hk : k <
     intro n _
     apply measure_mono
     intro W hw
-    simpa only [sub_self, norm_zero, sub_zero, abs_of_nonneg (norm_nonneg _)] using hw.le
+    change ρ < ‖a n W - c‖ at hw
+    have hreal := hw.le
+    change ρ ≤ |‖a n W - c‖ - ‖c - c‖|
+    simpa only [sub_self, norm_zero, sub_zero, abs_of_nonneg (norm_nonneg _)] using hreal
   intro r hr
   obtain ⟨T, hT⟩ := huni r hr
   refine ⟨T, (hbad.add hT).mono (fun n _ => ?_)⟩
