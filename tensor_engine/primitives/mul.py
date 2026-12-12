@@ -2,8 +2,6 @@
 from __future__ import annotations
 
 
-from .. import rules
-from ..exponents import mono_max
 from ..graph import Graph, Tensor
 from ..defn import pointwise, term
 from ..defn import rules as exponents
@@ -32,21 +30,6 @@ class Mul(Primitive):
         graph._same(a, b)
         return graph._op(Mul.kind, (a, b), a.dims, name or f"{a.name}*{b.name}")
 
-    def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
-        """Centre each product VJP exactly to first order: ``d(g b) = dg b + g db``."""
-        grads = rules.backward(op, xs, g, p, factor, a)
-        centered = [{}, {}]
-        for i, other in ((0, 1), (1, 0)):
-            for axis in sym.axes[i]:
-                terms = []
-                part = sym.centered.get(axis)
-                if part is not None:
-                    terms.append(part + xs[other])
-                dev = sym.devs[other].get(axis)
-                if dev is not None:
-                    terms.append(g + dev)
-                centered[i][axis] = mono_max(terms) if terms else None
-        return grads, centered
 
     def hidden_after(self, op, hidden):
         return NARROWED if hidden == ZERO else None     # 0 y = 0 for a finite y, as is w 0; -inf y has y's sign

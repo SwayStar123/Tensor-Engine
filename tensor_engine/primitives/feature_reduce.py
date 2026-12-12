@@ -123,17 +123,6 @@ class FeatureReduce(Primitive):
     def sum_rule(self, op, d):
         return (reduction_sum(op, d, self.assumes),)
 
-    def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
-        from .. import copies, rules
-
-        grads = rules.backward(op, xs, g, p, factor, a)
-        centered = copies.centered(self, op, xs, grads, p, factor, a, sym)
-        reduced = {dim.name for dim in op.attrs["over"]}
-        for axis in sym.axes[0] - sym.out_axes:
-            if axis in reduced:
-                centered[0][axis] = None
-        return grads, centered
-
     def entry_floor(self, op, floors):
         # c n^f sum_j x_j over n >= 1 entries each >= m > 0 is >= c n^(1+f) m, at least a constant while f >= -1 (a
         # mean, a sum); a fixed multiplier keeps nonnegativity; a free one (derived, possibly shrinking) or a fused

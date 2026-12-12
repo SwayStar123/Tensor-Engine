@@ -1575,12 +1575,11 @@ class Primitive(TapeLowering):
         default reads `backward` and,
         for an affine op `copies.centered` (first order in the deviations of what the Jacobian reads: the parameter's);
         another op without its own rule bounds a centered part by the whole gradient (`copies.COPY_DEVIATION`)."""
-        from .. import copies, rules
+        from ..defn.structure import centered
         grads = rules.backward(op, xs, g, p, factor, a)
-        if not self.affine(op):
-            from ..defn.structure import centered
-            return grads, centered(op, term_for(self, op), xs, grads, g, p, factor, a, sym)
-        return grads, copies.centered(self, op, xs, grads, p, factor, a, sym)
+        if not any(sym.axes):
+            return grads, [{} for _ in xs]
+        return grads, centered(self, op, term_for(self, op), xs, grads, g, p, factor, a, sym)
 
     def centred_mean(self, op: Op) -> str | None:
         """The claim by which, at init, the output of inputs mean zero given the earlier blocks has a mean that is a

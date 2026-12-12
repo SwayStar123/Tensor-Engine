@@ -26,9 +26,9 @@ from __future__ import annotations
 from ..objectives import CROSS_ENTROPY
 
 
-from .. import rulelang, rules
+from .. import rulelang
 from ..assumptions import SPREAD_ATTENTION, UNCORRELATED_COPY_GRADIENTS
-from ..exponents import ONE, Mono, mono_max
+from ..exponents import ONE, Mono
 from ..defn import term
 from ..graph import DENSE, Graph, Tensor
 from ..rulelang import (BOUNDED_CHANGE, DX, G, ONE_, UPDATE, Cat, Do, Regime, Require, Sum, Term, broadcast_pick, claim,
@@ -94,22 +94,6 @@ class SinkSoftmax(Primitive):
             claim("CONVEX_MEAN_PLUS_NOISE", size=softmax.VISIBLE, mean=ONE_, noise=ONE_),
             (UNCORRELATED_COPY_GRADIENTS,), softmax.VISIBLE)))
     claims = rule_set.claims()
-
-    def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
-        """First-order centering of the smooth block-softmax Jacobian applied to the cotangent."""
-        grads = rules.backward(op, xs, g, p, factor, a)
-        centered = [{}]
-        for axis in sym.axes[0]:
-            part = sym.centered.get(axis)
-            terms = [] if part is None else rules.backward(op, xs, part, p, factor, a)
-            dev = sym.devs[0].get(axis)
-            if dev is not None:
-                terms.append(grads[0] + dev - xs[0])
-            relative = sym.param_relative.get(axis)
-            if relative is not None:
-                terms.append(grads[0] + relative)
-            centered[0][axis] = mono_max(terms) if terms else None
-        return grads, centered
 
     def sum_rule(self, op, d):
         """A softmax's (`softmax_sums`, the sink one more positive term) and the sink logit's weight gradient over its
