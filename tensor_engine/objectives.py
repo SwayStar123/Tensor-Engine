@@ -1,6 +1,5 @@
-"""The objective at a loss boundary (`Graph.loss`): the law of its derivative per entry and its reduction over the
-boundary's feature entries, its positions per example and the batch. Readers bind the law (`law`) and the backward seed
-the reductions give (`seed`); a field a coefficient reads but nobody declared raises, never a default."""
+"""A loss boundary's cotangent law, its seed order, and reductions over features, positions and batch.
+A field a coefficient reads but nobody declared raises, never a default."""
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -16,8 +15,8 @@ REDUCTIONS = ("sum", "mean")
 
 @dataclass(frozen=True)
 class Objective:
-    """``law``: "cross_entropy" (over the boundary's one class dim, against class targets), "mse" (the squared error
-    against real targets), "value" (the boundary's entries are the loss terms, a traced objective: derivative one) or a
+    """``law``: "cross_entropy" (class targets; RMS under uniform independent targets), "mse" (squared error
+    against real targets), "value" (the boundary's entries are the loss terms, derivative one), or a
     supplied cotangent law ``law(y, targets)`` -> the derivative per entry. ``features``, ``positions``, ``batch``:
     "sum" or "mean" over each. None: undeclared. A weighted or sparse reduction is not declarable."""
     law: str | Callable | None = None
@@ -46,6 +45,58 @@ def law(graph, t) -> str | Callable:
     return found
 
 
+def ce_axis(t) -> int | None:
+    """CE class axis in the physical layout, or None if the executor does not support it."""
+    from .lipschitz import layout_of
+    from .primitives.base import key_axis, laid_out_pairwise
+    keys = key_axis(t)
+    layout = layout_of(t)
+    if layout is not None and t.dims and layout[-len(t.dims):] != t.dims:
+        return None
+    if keys is True and laid_out_pairwise(t):
+        return 2 if layout is None or len(layout) == 3 + len(t.dims) else None
+    if keys is False and len(t.dims) == 1:
+        return -1 if layout is None or len(layout) in (2, 3) else None
+    return None
+
+
+def _ce_count(t) -> Mono | None:
+    """The count of classes when uniform targets range over the whole class axis."""
+    from .errors import DerivationError
+    from .graph import Dim
+    from .primitives.base import loss_key_count, visible_keys
+    axis = ce_axis(t)
+    if axis == -1:
+        d = t.dims[0]
+        extent, scale = d.extent, d.size
+    elif axis == 2:
+        extent, keys = loss_key_count(t)
+        if isinstance(extent, Dim):
+            extent = extent.extent
+        scale = keys[0] if visible_keys(t) is None and len(keys) == 1 else None
+    else:
+        return None
+    if extent == 1:
+        raise DerivationError(f"{t.name}: one-class cross-entropy has an identically zero cotangent")
+    return scale
+
+
+def seed_premise(graph, t):
+    """The premise of a growing boundary's per-entry RMS, if any."""
+    from .assumptions import SPREAD_CE_TARGETS, UNIT_LOSS_GRADIENT
+    from .primitives.base import contracted_pairs, key_axis
+    kind = graph.objectives[t].law
+    if kind != "cross_entropy":
+        return UNIT_LOSS_GRADIENT if any(dim.size.powers for dim in t.dims) or not seed_attained(graph, t) else None
+    count = _ce_count(t)
+    if count is not None:
+        return SPREAD_CE_TARGETS if count.powers else None
+    if key_axis(t) is True:
+        pairs = contracted_pairs(t)
+        return UNIT_LOSS_GRADIENT if pairs is not None and pairs.keys.powers else None
+    return UNIT_LOSS_GRADIENT if any(dim.size.powers for dim in t.dims) else None
+
+
 def seed_attained(graph, t) -> Passed:
     """Whether loss input ``t``'s derivative per entry is Theta(1) at init by its law: a traced value's one, and
     cross-entropy's p - onehot over more than one class, its keys where it reads keys (`loss_key_count`: a count not
@@ -63,11 +114,13 @@ def seed_attained(graph, t) -> Passed:
 
 
 def seed(graph, t) -> Mono:
-    """Loss input ``t``'s backward seed per entry, one at the base, relative to the solver's convention (a sum over its
-    feature entries, a mean over its positions and the batch): the inverse of the feature count under a feature mean,
-    times the position count under a position sum. Exponents and transfer ratios read it relative to the base (base
-    constants absorb the base counts); first-step constants read absolute counts (`at_shape`). The batch's reduction
-    is read by `sde` and the executors (`batch_scale`), not here (a fixed batch)."""
+    """Per-entry cotangent RMS relative to the base, including the declared reductions."""
+    count = _ce_count(t) if graph.objectives[t].law == "cross_entropy" else None
+    return reduction(graph, t) + (ONE if count is None else -count / 2)
+
+
+def reduction(graph, t) -> Mono:
+    """The reduction alone: finite executors already evaluate the law's derivative."""
     from .counts import absolute, position_counts
     objective = graph.objectives[t]
     features = _count(objective.features, sum((dim.size for dim in t.dims), ONE), t, "feature entries")
@@ -77,10 +130,8 @@ def seed(graph, t) -> Mono:
     return (-features if objective.features == "mean" else ONE) + (positions if objective.positions == "sum" else ONE)
 
 
-def at_shape(graph, t, features: int, positions: int, batch: int) -> float:
-    """Loss input ``t``'s seed per entry in absolute counts at a concrete shape (a finite prediction compared with
-    measurement): over its ``features`` entries under a feature mean, times its ``positions`` under a position sum and
-    its ``batch`` under a batch sum. Every reduction it has entries for must be declared."""
+def reduction_at_shape(graph, t, features: int, positions: int, batch: int) -> float:
+    """The reduction multiplier in absolute counts; the finite law supplies the cotangent's mean square."""
     objective = graph.objectives[t]
     for axis in ("features", "positions", "batch") if t.dims else ("positions", "batch"):
         if getattr(objective, axis) is None:

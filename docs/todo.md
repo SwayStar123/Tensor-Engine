@@ -44,7 +44,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (Transformer), X1 (gradient side: kinks), the Transformer on the generated net. Open: G1 (transport, on
     `cl-lc-g1`, held until a caller), G2, the four Adam copies through AdamNet (stage B; relu' in the limit chain is
     the limit-side X1, ≈3k).
-  - Moment, time: research swarms running.
+  - Moment (`moment_calculus/`): Gram library and half-line decider landed (done.md). Open: the normal-form copies in
+    `Common` (`second_moment_weighted`, `mean_plus_noise_weighted`), `Composition/Lemmas` (`integral_sum_mul_sum`,
+    `second_moment_of_cross`) and `Compression` (`sum_sq_integral`); three `uncorrelated_of_iIndepFun` copies; E z^2 in
+    `UniformInTime`, `AttnBall/Query/Assembly`, `Soundness/Blocks`; `Moment.run` (the parser) has only differential
+    tests, no `run_agrees`; an `abs` instruction in `Core/Gauss` would make silu / gelu E|act| exact again.
+  - Time: research swarm running.
 - **R0 Certified derivations (owner, 2026-12-09).** Phase 1 audit (`cl-verified-coverage`): 0% of DeepSeek-V4.1 / Kimi
   K3 coefficients are free of unverified Python and the verified core has no caller. Route: a per-derivation certificate
   checked by verified Lean (CLAUDE.md "Certified derivations"). Phase 2b: graph-bound, strict checker (findings
@@ -56,31 +61,31 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   unknowns, deep_transformer's shared delta call reading a parameter `mu` other than its variable, `reads` checked
   against the rule set's ranking and logits reads, negative forward reads' held and exact forms, split forward reads,
   `M`/`T` variables, unit tensors, copy deviations, inherited-only and carried desideratum terms); core fact checkers
-  for the decided reads (init coherence: `coherent_reads` in the core, with `undecided_sums` / `premised_sums` and
-  the coherent-or-CLT verdict, no Python twin; floor bound once its floor premise is per op in the table, update
-  attained, `measurable.independent_where_read`, the propagation share outside a whole gain's upper bound (below 1,
-  none, lower-bound rows): the reason names each decider); a flat row reading
+  for the decided reads (2026-12-11: share off contractions and in lower-bound rows, parameter-side init coherence and
+  update attained are the core's, 9 of 355 strict; next: floor bound (205 first blockers) once its floor premise is
+  per op in the table, the premise bugs E1/E2 holding mlp's sigmas, init coherence beyond parameter-side sums,
+  `measurable.independent_where_read`, a contraction's share in an upper-bound row: the reason names each decider);
+  update attained's witnesses (`bound_types.typed_run`) and per-input claim reading are not yet in the core; a flat row reading
   the core's rank cap requires no rank premise in `Rests`, polar Muon states none and a declared cap states no
   `CAPPED_RANK_GRADIENT`: state and require them before such rows count as certified; chained certificates
   for frozen reads and pins; union pieces; the replay lemma beyond `Expr.substFrag`; credit following certification;
   then DeepSeek-V4.1 and K3 on the same emitter (per-coefficient attribution by `closure`, each row replayed from its
   call). → `research/derivation_certificates.md`
-  - Update attained's checker needs in the core: the broadcast-mean branch (`provenance.broadcast_parameter_means`),
-    `bound_types.typed_run`'s witnesses, the copy sums, and `positivity.ATTAINS`' backward and param_activation rows
-    in `Generated/Readings.lean`.
 - **R3 The complete Tensor Programs Master Theorems in Lean (task 136), queued after O6's credit order.** Contract and done items: `formalization.md`
-  "Master Theorem coverage". Open in Lean:
-  - G10: the W_q vector rate on Setup 2.6.4 for non-staged programs (tp4b 9a#31): a matrix reused on its own outputs
-    or in a backward pass is open maths; both orientations together may follow from Fang–Su–Wang–Wang
-    (arXiv:2610.35354) Prop 3.1, an unrefereed preprint. Uses of one matrix separated by another vector
-    instruction fail `Nexort.Staged` (a Lean-class limit: such programs can often be reordered).
-  - G5 (TP3 modes, TP3 rank stability, TP3 VarDim): P446's on-paper theorems into Lean (`formalization.md` G5).
-  - G5b (TP3 modes): class 𝒜 in Lean (`netsor_param_controlled_master`); open items in `formalization.md` G5b.
-  - G9 (TP3 VarDim, TP2 VarDim⁺): a.s. class averages on ratio schedules without summable w⁻ˢ (conditional a.s. fails
-    there: `vardim_shared_adversarial_fields`; `formalization.md` "Sharp stretched rates", Not covered).
-  - G9: β* for VarDim transposes (P445): `docs/formalization.md` G9.
-  - P449 (refereed answers on `pro-answers`, `results/pro_answers/P449*`): the other refereed results (G9 β ≥ β_graph
-    without (MDT)/(LND), VarDim repaired Thms 1.2/1.3, unbalanced transposes) have no Lean objects yet.
+  "Master Theorem coverage". State 2026-12-12 (lead notes: side-session `R3-lead-136-HANDOVER.md`): every open item is
+  proved on paper and refereed (P445–P454); in Lean, branches below are sorry-free unless noted, none merged yet:
+  - G10 `cl-g10-nonstaged`: the W_q vector rate for every program on Setup 2.6.4 (transcript likelihood, P451);
+    reviewed twice, verified on master at 1f4873c03; the last review's items are pushed (9ec6ec2b7): re-review that
+    delta, re-verify, merge.
+  - G5b `cl-136-g5b-loc` (P447b: 𝒜_loc, complete and a.s. modes, R3); reviews applied, verification fixes pushed (5bb6a1e8b);
+    re-review that delta, re-verify, merge.
+  - G5 `cl-136-g5-rankfree` (P446 Thm 4.2 square, P449 T2): review CHANGES (T2.1 at the certified constant, one
+    frozen-feedback driver over the rate ideal, shared iid-moment lemmas, witness strength).
+  - G5 `cl-136-g5-feedback` (P446 Thms 1.1B–1.5, 2.4, square) and G9 `cl-136-betastar` (P445 β*, sharpness, schedule
+    iff): sorry-free, not yet code-reviewed or verified.
+  - G5 `cl-136-g5-vardim` (P446 §§2–4, P449 T6/T7; 149 sorry): one Scales-parameterised definition set with the square
+    library as its unit instance, one uniform prefix induction. G9 `cl-136-g9-borel` (P453; ~70 sorry).
+  - Each needs the parametric master (R10 limit calculus) to absorb its stage induction before or at merge.
   → `cloud_leads/136.md`
 - **R4 Release readiness (task 135).** Open: the export's 474 blockers (`python tools/release_tree.py <empty dir>`): shipped
   references to todo, done and `docs/research/`, process mentions (pro answers, gpt-*-pro, CTO, `cl-` branches) in
@@ -131,8 +136,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     Muon's router change sits ~0.12 below its
     derived range: a positions crossover for Muon's tested-use action (findings 2026-11-24). Engine defects open:
     an `add` (or another elementwise op) of a pairwise and a non-pairwise operand is not refused as the residual is
-    (`GraphModel` aligns them by trailing axes); `rules.summed_links` reads overlapping axis links apart, so
-    `init_coherent` may name a bias's or gain's own dims. A readout whose output grows along depth makes a broadcast
+    (`GraphModel` aligns them by trailing axes). A readout whose output grows along depth makes a broadcast
     gain's copy-sum mean init-time (`broadcast_parameter_means`): w's init gradient reads min(L^1/2 n^1/2, L), O(1)
     along width, where the same graph at fixed depth reads n^-1/2 (#516 review): settle in theory.
   - **O2 Derive, don't refuse.** mHC sigmoid-gated norm statistics (quadrature over the gate law); attention gating
@@ -248,8 +252,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     Laplace transform); `lerp.first_step` (Isserlis); `block_fractions` (powers of Φ).
     (d) Lag lift: unresolved tangencies refuse; a tied exponent can leave the meeting's constant undetermined.
     (e) Exact nulls in `validate.py` (occupancy, sign-flip); gate laws (Imhof, Fieller) with the #241 demo lead.
-    (f) #280's RQMC: exact conditional expectation given the common draw. (g) Delete unread code: `newton_schulz`'s
-    Monte Carlo tables, `step_correlation.measured_map`, `probes.linear_effective_positions`. (h) Certified activation
+    (f) #280's RQMC: exact conditional expectation given the common draw. (h) Certified activation
     moments (`gauss_quad`, `Core/Gauss.lean`) cover activations with an `Activation.program`; open: programs for sin,
     softplus, sqrt, bounded_decay, exp (exp(affine) needs a growth bound the core lacks); Mehler / Parseval cited, not
     formalised; `act_corr` refuses where `act_corr_bound` is wider than `MOMENT_TOLERANCE` of h or 1 - h (tanh at
@@ -1292,7 +1295,7 @@ Detail: `formalization.md` "Open work by todo item", one heading per number.
 ## Open questions (not tasks yet)
 
 Decay coherence (2026-11-24): derive whether a group's learned part is a coherent mean step over 1 / (lr wd) steps
-(K_a, `step_correlation`), to replace the user's `DecayRun.coherent`. `depth_law.RunCoherence` cannot supply it: its
+(K_a, `experiments.step_correlation`), to replace the user's `DecayRun.coherent`. `depth_law.RunCoherence` cannot supply it: its
 rho_T is the writes' coherence across blocks at the tuning horizon, asserted (`RUN_DEPTH_COHERENCE`), not a weight's
 coherence over its own decay memory.
 

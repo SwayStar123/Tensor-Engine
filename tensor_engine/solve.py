@@ -95,7 +95,7 @@ from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE
                           GROWN_UPDATE_OPERATOR, INIT_SIZED_STEP,
                           INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER, NESTED_BUILT_SHARE, PEAK_STEP_ONSET,
                           RANDOM_BACKWARD_INDEPENDENCE, RANDOM_READER_CLT, RETRACTED_UPDATE_OPERATOR, SGD_PEAK,
-                          TRAINED_DEPTH_COHERENCE, UNDERIVED_DEPTH_SUM, UNIT_LOSS_GRADIENT, UNREACHED_PARAMETER,
+                          TRAINED_DEPTH_COHERENCE, UNDERIVED_DEPTH_SUM, UNREACHED_PARAMETER,
                           USE_EFFECTIVE_POSITIONS, USE_POSITIONS, USE_SUM_NONCANCELLATION, ZERO_PRODUCTS, Beta,
                           Checked, Coherence, Decided, Decision, Deduplicated, ExactRank, GradientScale, NotDerived, NotMaximal,
                           Propagation, Stated, Structure, Verdict, attained_change_uncancelled, attained_divisors,
@@ -113,7 +113,7 @@ from .fixpoint import Diverges, Jumps, Unsolved, substituted
 from .grades import rescaled
 from .counts import CountAnalysis, absolute, count_scale, layout_lead, position_counts, scale_grows
 from .graph import AVERAGED, Declarations, Dim, Graph, Op, Param, Tensor, along_scale, batch_factor, total_size
-from .objectives import seed as objective_seed, seed_attained
+from .objectives import seed as objective_seed, seed_attained, seed_premise
 from .lp import Certificate as SolveCertificate
 from .lp import Polyhedron, SearchCertificate, SearchNode, highs_status
 from .lp import (FeasibleRows, Inexact, Row, adjusted, exact_dual, farkas_support, infeasibility_witness,
@@ -1432,6 +1432,17 @@ def unattained_paths(graph: Graph, a: Assumptions, zero: set[str]) -> Unattained
                           lambda: _unattained_paths_of(graph, a, zero))
 
 
+def copy_cut_sites(graph: Graph, a: Assumptions) -> tuple[set[str], set[str]]:
+    """The ops (by output name) whose coherent sum over copies not identical (over depth or not, a training-built common
+    part included) is a bound: an expand's or a use's members' sum over its input's gradient, and a parameter use's
+    own gradient."""
+    bounded = bounded_copy_sums(graph, a)
+    inputs = {c.site for c in bounded if sum_kind(graph, c) != "use"}
+    own = {c.site for c in bounded if c.site not in inputs} | {
+        c.site for c in _depth_copy_sums(graph, a) if c.bound or c.common and a.gradient_scale == GradientScale.TRAINING}
+    return inputs, own
+
+
 def _unattained_paths_of(graph: Graph, a: Assumptions, zero: set[str]) -> UnattainedPaths:
     from .onset import gradient_reach         # cycle: onset imports solve
     attained: set[Tensor] = set(graph.loss_inputs)
@@ -1445,11 +1456,7 @@ def _unattained_paths_of(graph: Graph, a: Assumptions, zero: set[str]) -> Unatta
     typed_edges: set[tuple[int, int]] = set()
     typed_uses: set[str] = set()
     why: dict = {}
-    # a coherent sum over copies not identical, over depth or not (a training-built common part included): a bound
-    bounded = bounded_copy_sums(graph, a)
-    inputs = {c.site for c in bounded if sum_kind(graph, c) != "use"}    # its input's
-    own = {c.site for c in bounded if c.site not in inputs} | {      # a parameter use's own gradient
-        c.site for c in _depth_copy_sums(graph, a) if c.bound or c.common and a.gradient_scale == GradientScale.TRAINING}
+    inputs, own = copy_cut_sites(graph, a)
     unattained = _unattained(graph, zero, a)
     gradients, live_uses = gradient_reach(graph)        # the rest's gradient is identically zero: no bound
     live_tensors = [t for t in graph.tensors.values() if t.name in gradients]
@@ -4388,9 +4395,10 @@ def derive_uncertified(graph: Graph, optimizer, assumptions: Assumptions, init_i
             by_param[name] = tuple(dict.fromkeys(by_param[name] + assumptions))
     for name in by_param:           # the dense-support premise of the batch law and range rows (`support_premises`)
         by_param[name] = tuple(dict.fromkeys(by_param[name] + support_premises(geometry[name])))
-    for name in seed_read_params(graph):
-        if name in by_param:
-            by_param[name] = tuple(dict.fromkeys(by_param[name] + (UNIT_LOSS_GRADIENT,)))
+    for t in graph.loss_inputs:
+        if (premise := seed_premise(graph, t)) is not None:
+            for name in upstream_params([t]) & by_param.keys():
+                by_param[name] = tuple(dict.fromkeys(by_param[name] + (premise,)))
     for name, assumptions in (*_broadcast_param_stated(graph, d.assumptions).items(),
                               *_tied_sources_stated(graph, d, optimizer, geometry).items(),
                               *_copy_param_stated(d).items(),
@@ -6067,6 +6075,9 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
         assumptions = replace(assumptions, init_coherent=coherent_reads(graph))
     else:
         _check_coherent_tensors(graph, assumptions)
+        assumptions = replace(assumptions, init_coherent=tuple(
+            (output, rules.canonical_coherence_dims(output.producer, dims))
+            for output, dims in assumptions.init_coherent))
     _check_assumed_names(graph, assumptions)
     _check_sign_positions(graph, assumptions)
     coherent = set(rules.coherent_average_names(assumptions))
@@ -6106,9 +6117,12 @@ def _check_coherent_tensors(graph: Graph, assumptions: Assumptions) -> None:
         if output.producer is None:
             raise DerivationError(f"init_coherent {output.name!r}: a graph input, no sum")
         op = output.producer
+        allowed = rules.coherence_dims(op)
         own = copies.get(output.name, Counter())
-        named = Counter(d.name for d in rules.coherence_dims(op)) + own
-        if Counter(dims) - named:
+        aliases = rules.coherence_aliases(op)
+        named = Counter(d.name for d in allowed if d.name not in aliases) + own
+        canonical = tuple(aliases.get(name, name) for name in dims)
+        if Counter(canonical) - named:
             raise DerivationError(f"init_coherent {output.name!r}: {sorted(dims)} name dims it does not sum or "
                                   f"average over, or more often than it does ({sorted(named.elements())})")
         if own & Counter(dims) and own - Counter(dims):

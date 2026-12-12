@@ -76,8 +76,8 @@ from .claims import (STEP_FIRST_ORDER_GAIN, STEP_FUNCTION_SPACE_COHERENT, STEP_F
                      MUON_RANK_CAP, READOUT_COHERENCE, QUINTIC_DIVIDED_DIFFERENCE, STEP_GAUSSIAN_ATOMS,
                      STEP_NORM_MEAN)
 from .errors import FirstStepRefused
-from .objectives import law as objective_law
-from .objectives import at_shape as objective_at_shape
+from .objectives import ce_axis, law as objective_law
+from .objectives import reduction_at_shape
 
 if TYPE_CHECKING:
     from .primitives.softmax import ScoreClasses, ScoreRows
@@ -870,7 +870,7 @@ class StepContext:
     token_probs: Sequence[float] | None = None          # unigram probabilities of a one-hot token input (None: uniform)
     loss_energy: float = 0.0                            # E |p - onehot|^2 of one use (`_loss_stat`'s energy)
     loss_rows: int = 1                                  # the loss's rows, batch x its positions: the mean loss's divisor
-    loss_seed: float | None = None                      # its objective's seed at the shape (`objectives.at_shape`)
+    loss_seed: float | None = None                      # the objective's reduction at the shape
     law: str | None = None                              # its objective's law (`objectives.law`); None: not read
     stated: dict = field(default_factory=dict)          # the assumptions the rules applied (`state`), in order
     graph_inputs: dict = field(default_factory=dict)    # graph input tensor -> its statistics
@@ -1600,6 +1600,9 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
     if pairwise_contractions(t):
         raise FirstStepRefused(f"first-step coefficients of the pairwise (query, key) loss input {t.name}: its "
                                "cross-entropy over the keys has no derived gradient law")
+    if law == "cross_entropy" and ce_axis(t) != -1:
+        raise FirstStepRefused(f"first-step coefficients of loss input {t.name}: cross-entropy requires a single "
+                               "feature class axis in a supported physical layout")
     if law == "cross_entropy" and ctx.numel(t.dims) == 1:
         raise FirstStepRefused(f"first-step coefficients of loss input {t.name}: cross-entropy over one class has an "
                                "identically zero gradient, so there is no first step")
@@ -1726,8 +1729,8 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
     classes = ctx.numel(instances[logits][0].output.dims)
     logit_stat = stats[logits]
     sc.loss_rows = sc.batch * (sc.seq_len if logit_stat.positions is None else logit_stat.positions)
-    sc.loss_seed = objective_at_shape(model.graph, instances[logits][0].output, classes,
-                                      sc.loss_rows // sc.batch, sc.batch)
+    sc.loss_seed = reduction_at_shape(model.graph, instances[logits][0].output, classes,
+                                     sc.loss_rows // sc.batch, sc.batch)
     rows = sc.loss_rows / sc.loss_seed
     if sc.law == "mse":
         sc.state(data.mse_targets())
