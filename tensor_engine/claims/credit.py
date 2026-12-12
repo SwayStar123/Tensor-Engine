@@ -148,7 +148,6 @@ BRIDGES = {
     'route_weights_split': 'conditional',
     'routed_effective_positions': 'conditional',
     'sde_decay_displacement': 'rule',
-    'sde_filter_partial_sum': 'rule',
     'sde_filtered_noise': 'undeclared',
     'sde_fixed_integrated_covariance': 'conditional',
     'sde_fixed_matching': 'rule',

@@ -4,8 +4,7 @@
      are the per-row recursion `rs t` applied to the initial row and the realised loss gradients
      χ_0, ..., χ_(t-1) (`chiHat`); hence f_t, χ_t = ℓ'(f_t) and the outputs are row averages (`chiHat_eq`,
      `out_traj_eq`).
-   * `chiHat_limit`: χ_t → χ̊_t = `thetaStar t` for every t, by strong induction over t: the LLN with the
-     vector of random parameters (χ_0, ..., χ_(t-1)) (`lln_locPoly`) and continuity of ℓ'.
+   * `chiHat_limit`: χ_t → χ̊_t = `thetaStar t` for every t, by rowProg_limit.
      `thetaStar_eq`: χ̊_t = ℓ'(E[fRow t χ̊]) (the TP4 limit recursion).
    * `out_traj_limit`: the output after t steps on any ξ̄ → E[Z^(v_t) φ(Z^(h̄_t))];
      `feature_traj_limit`: ms(h̄^t − h̄^0) → E[(Z^(h̄_t) − Z^(h̄_0))²].
@@ -14,13 +13,15 @@
    evaluated at a parameter-dependent pre-activation), ℓ' continuous. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.Training.Limit
-import TensorEngine.Proofs.Programs.Training.LocPoly
+import TensorEngine.Proofs.Programs.Training.RowProg
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 
 noncomputable section
 
 namespace TensorEngine.Programs.Training
+
+open GenX.NonSmooth
 
 variable {d : ℕ}
 
@@ -116,33 +117,21 @@ theorem chiHat_eq {n : ℕ} (φ φ' dloss : ℝ → ℝ) (η : ℝ) (ξ : Fin d 
   refine Finset.sum_congr rfl fun i _ => ?_
   rw [fRow, rs_diag]
 
-/-! ### The rows are locally Lipschitz in the parameters with polynomial envelopes -/
-
-lemma locPoly_hrow (T : ℕ) (θ0 : ℕ → ℝ) (ξ : Fin d → ℝ) : LocPoly T (fun _ r => hrow ξ r) θ0 :=
-  LocPoly.of_row (measurable_hrow ξ) (inA_nonneg ξ) 1 fun r => by
-    rw [pow_one]
-    exact (abs_hrow_le ξ r).trans (mul_le_mul_of_nonneg_left (le_one_add_norm r) (inA_nonneg ξ))
-
-lemma locPoly_vrow (T : ℕ) (θ0 : ℕ → ℝ) : LocPoly (k := d + 1) T (fun _ r => vrow r) θ0 :=
-  LocPoly.of_row measurable_vrow zero_le_one 1 fun r => by
-    rw [pow_one, one_mul]
-    exact (abs_vrow_le r).trans (le_one_add_norm r)
-
-theorem rs_locPoly {φ φ' : ℝ → ℝ} {Lφ Lφ' : ℝ} (hφ : ∀ x y, |φ x - φ y| ≤ Lφ * |x - y|)
+theorem rs_reg {φ φ' : ℝ → ℝ} {Lφ Lφ' : ℝ} (hφ : ∀ x y, |φ x - φ y| ≤ Lφ * |x - y|)
     (hφ' : ∀ x y, |φ' x - φ' y| ≤ Lφ' * |x - y|) (η : ℝ) (ξ ξ' : Fin d → ℝ) (T : ℕ) (θ0 : ℕ → ℝ) :
-    ∀ t ≤ T, LocPoly T (fun θ r => (rs φ φ' η ξ ξ' t θ r).1) θ0 ∧
-      LocPoly T (fun θ r => (rs φ φ' η ξ ξ' t θ r).2.1) θ0 ∧
-      LocPoly T (fun θ r => (rs φ φ' η ξ ξ' t θ r).2.2) θ0
-  | 0, _ => ⟨locPoly_hrow T θ0 ξ, locPoly_hrow T θ0 ξ', locPoly_vrow T θ0⟩
+    ∀ t ≤ T, LocReg (Θ := ParT T) (fun θ r => (rs φ φ' η ξ ξ' t θ r).1) θ0 ∧
+      LocReg (Θ := ParT T) (fun θ r => (rs φ φ' η ξ ξ' t θ r).2.1) θ0 ∧
+      LocReg (Θ := ParT T) (fun θ r => (rs φ φ' η ξ ξ' t θ r).2.2) θ0
+  | 0, _ => ⟨reg_hrow ξ, reg_hrow ξ', reg_vrow⟩
   | t + 1, ht => by
-      obtain ⟨h1, h2, h3⟩ := rs_locPoly hφ hφ' η ξ ξ' T θ0 t (by omega)
-      have hc : ∀ g : ℝ, LocPoly (k := d + 1) T (fun θ _ => η * θ t * g) θ0 := fun g =>
-        ((LocPoly.coord (by omega)).const_mul η).mul (LocPoly.const g)
+      obtain ⟨h1, h2, h3⟩ := rs_reg hφ hφ' η ξ ξ' T θ0 t (by omega)
+      have hc : ∀ g : ℝ, LocReg (Θ := ParT T) (K := d + 1) (fun θ _ => η * θ t * g) θ0 := fun g =>
+        ((ParT.coord (by omega)).const_mul η).mul (LocReg.const g)
       have hvd := h3.mul (h1.comp hφ')
       refine ⟨?_, ?_, ?_⟩
       · exact (h1.sub ((hc (gram ξ ξ)).mul hvd)).congr fun θ r => by simp only [rs]
       · exact (h2.sub ((hc (gram ξ ξ')).mul hvd)).congr fun θ r => by simp only [rs]
-      · exact (h3.sub (((LocPoly.coord (s := t) (by omega)).const_mul η).mul (h1.comp hφ))).congr fun θ r => by
+      · exact (h3.sub (((ParT.coord (s := t) (by omega)).const_mul η).mul (h1.comp hφ))).congr fun θ r => by
           simp only [rs]
 
 /-! ### The limit -/
@@ -152,14 +141,10 @@ theorem chiHat_limit {φ φ' dloss : ℝ → ℝ} {Lφ Lφ' : ℝ} (hφ : ∀ x 
     (hφ' : ∀ x y, |φ' x - φ' y| ≤ Lφ' * |x - y|) (hℓ : Continuous dloss) (η : ℝ) (ξ : Fin d → ℝ) (t : ℕ) :
     CvP (fun n => Limits.weightLaw n (d + 1)) (fun _ E => chiHat φ φ' dloss η ξ E t)
       (thetaStar φ φ' dloss η ξ t) := by
-  induction t using Nat.strong_induction_on with
-  | _ t ih =>
-    obtain ⟨h1, -, h3⟩ := rs_locPoly hφ hφ' η ξ ξ t (thetaStar φ φ' dloss η ξ) t le_rfl
-    have hF : LocPoly t (fRow φ φ' η ξ t) (thetaStar φ φ' dloss η ξ) := h3.mul (h1.comp hφ)
-    have hL := lln_locPoly hF (θ := fun n E => chiHat φ φ' dloss η ξ E) (fun s hs => ih s hs)
-    have hc := hL.comp dloss hℓ.continuousAt
-    refine CvP.congr_lim (thetaStar_eq φ φ' dloss η ξ t).symm (CvP.congr (fun n E => ?_) hc)
-    exact (chiHat_eq φ φ' dloss η ξ E t).symm
+  refine rowProg_limit (fun _ => dloss) (fRow φ φ' η ξ) (fun _ => hℓ.continuousAt)
+    (thetaStar_eq φ φ' dloss η ξ) t (fun p _ => ?_) (fun _ E => chiHat_eq φ φ' dloss η ξ E) t le_rfl
+  obtain ⟨h1, -, h3⟩ := rs_reg hφ hφ' η ξ ξ p (thetaStar φ φ' dloss η ξ) p le_rfl
+  exact h3.mul (h1.comp hφ)
 
 /-- **The output after t μP SGD steps** on any input ξ̄ converges to E[Z^(v_t) φ(Z^(h̄_t))], the per-row
     recursion `rs` at the limit loss gradients χ̊ under N(0, I_(d+1)). -/
@@ -169,9 +154,9 @@ theorem out_traj_limit {φ φ' dloss : ℝ → ℝ} {Lφ Lφ' : ℝ} (hφ : ∀ 
       (fun n E => out φ (1 / n) (traj φ φ' dloss η ξ E t).1 (traj φ φ' dloss η ξ E t).2 ξ')
       (∫ r, (rs φ φ' η ξ ξ' t (thetaStar φ φ' dloss η ξ) r).2.2
           * φ (rs φ φ' η ξ ξ' t (thetaStar φ φ' dloss η ξ) r).2.1 ∂(stdPi (d + 1))) := by
-  obtain ⟨-, h2, h3⟩ := rs_locPoly hφ hφ' η ξ ξ' t (thetaStar φ φ' dloss η ξ) t le_rfl
-  have hL := lln_locPoly (h3.mul (h2.comp hφ)) (θ := fun n E => chiHat φ φ' dloss η ξ E)
-    (fun s _ => chiHat_limit hφ hφ' hℓ η ξ s)
+  obtain ⟨-, h2, h3⟩ := rs_reg hφ hφ' η ξ ξ' t (thetaStar φ φ' dloss η ξ) t le_rfl
+  have hL := lln_param_reg (h3.mul (h2.comp hφ)) (θ := fun n E => chiHat φ φ' dloss η ξ E)
+    (ParT.tendsto fun s _ => chiHat_limit hφ hφ' hℓ η ξ s)
   exact CvP.congr (fun n E => (out_traj_eq φ φ' dloss η ξ ξ' E t).symm) hL
 
 /-- **The feature change after t μP SGD steps**: ms(h̄^t − h̄^0) → E[(Z^(h̄_t) − Z^(h̄_0))²]. -/
@@ -180,11 +165,9 @@ theorem feature_traj_limit {φ φ' dloss : ℝ → ℝ} {Lφ Lφ' : ℝ} (hφ : 
     CvP (fun n => Limits.weightLaw n (d + 1))
       (fun n E => Ops.meanSquare n (fun i => hid (traj φ φ' dloss η ξ E t).1 ξ' i - hid (Ue E) ξ' i))
       (∫ r, ((rs φ φ' η ξ ξ' t (thetaStar φ φ' dloss η ξ) r).2.1 - hrow ξ' r) ^ 2 ∂(stdPi (d + 1))) := by
-  obtain ⟨-, h2, -⟩ := rs_locPoly hφ hφ' η ξ ξ' t (thetaStar φ φ' dloss η ξ) t le_rfl
-  have hF : LocPoly t (fun θ r => ((rs φ φ' η ξ ξ' t θ r).2.1 - hrow ξ' r) ^ 2) (thetaStar φ φ' dloss η ξ) :=
-    ((h2.sub (locPoly_hrow t _ ξ')).mul (h2.sub (locPoly_hrow t _ ξ'))).congr fun θ r => by ring
-  have hL := lln_locPoly hF (θ := fun n E => chiHat φ φ' dloss η ξ E)
-    (fun s _ => chiHat_limit hφ hφ' hℓ η ξ s)
+  obtain ⟨-, h2, -⟩ := rs_reg hφ hφ' η ξ ξ' t (thetaStar φ φ' dloss η ξ) t le_rfl
+  have hL := lln_param_reg (h2.sub (reg_hrow ξ')).sq (θ := fun n E => chiHat φ φ' dloss η ξ E)
+    (ParT.tendsto fun s _ => chiHat_limit hφ hφ' hℓ η ξ s)
   refine CvP.congr (fun n E => ?_) hL
   rw [Ops.meanSquare_eq]
   congr 1
@@ -198,12 +181,7 @@ theorem thetaStar_zero {φ φ' dloss : ℝ → ℝ} {Lφ : ℝ} (hφ : ∀ x y, 
     (ξ : Fin d → ℝ) : thetaStar φ φ' dloss η ξ 0 = dloss 0 := by
   rw [thetaStar_eq]
   congr 1
-  obtain ⟨hm, C, hC, q, hb⟩ := (locPoly_vrow (d := d) 0 (fun _ => 0)).mul ((locPoly_hrow 0 (fun _ => 0) ξ).comp hφ)
-  have h0 : pd 0 (fun _ => (0 : ℝ)) (fun _ => 0) ≤ 1 := by rw [pd_self]; exact zero_le_one
-  have hint : Integrable (fun r : Fin (d + 1) → ℝ => vrow r * φ (hinit ξ (Fin.init r))) (stdPi (d + 1)) :=
-    (memLp_of_pow_bound (hm (fun _ => 0)).aestronglyMeasurable hC q
-      fun r => (hb _ _ r h0 h0).1).integrable one_le_two
-  exact integral_vrow_mul (fun u => φ (hinit ξ u)) hint
+  exact integral_out_row hφ ξ
 
 /-- The t = 1 limit of the test output is the one-step TP4 limit `outLimit` at χ̊_0 = ℓ'(0). -/
 theorem out_one_step_limit_eq {φ φ' dloss : ℝ → ℝ} {Lφ : ℝ} (hφ : ∀ x y, |φ x - φ y| ≤ Lφ * |x - y|) (η : ℝ)

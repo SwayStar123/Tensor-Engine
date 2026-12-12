@@ -926,8 +926,8 @@ theorem population_coupling (x : (n : ℕ) → Fin n → Seed V) (γ : ℕ → M
     have hstd : BoundedMoments (fun _ => stdPi V) (fun _ (z : Seed V) => z) := by
       intro b
       have hi : Integrable (fun z : Seed V => ‖z‖^b) (stdPi V) := by
-        refine GenX.NonSmooth.integrable_of_bound (C := 1) (p := b)
-          (continuous_norm.pow b).measurable (fun z => ?_)
+        refine integrable_stdPi_of_growth (C := 1) (r := b)
+          (continuous_norm.pow b).aestronglyMeasurable (fun z => ?_)
         rw [one_mul, abs_of_nonneg (pow_nonneg (norm_nonneg z) _)]
         exact pow_le_pow_left₀ (norm_nonneg z) (le_add_of_nonneg_left zero_le_one) b
       exact ⟨∫ z : Seed V, ‖z‖^b ∂stdPi V, fun _ _ => ⟨hi, le_rfl⟩⟩

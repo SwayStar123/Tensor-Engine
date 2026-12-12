@@ -394,10 +394,10 @@ A, B, AB = _DIMS.dim("a", base_size=2), _DIMS.dim("b", base_size=3), _DIMS.dim("
 RESHAPE = Reshape()
 
 
-def reshape_op(attrs, before=(A, B), after=(A, B), layout=None):
-    return SimpleNamespace(kind="reshape", attrs=attrs, inputs=(SimpleNamespace(name="x", dims=before,
-                                                                                physical_layout=layout),),
-                           output=SimpleNamespace(name="y", dims=after, physical_layout=None))
+def reshape_op(attrs, before=(A, B), after=(A, B), layout=None, placement=None):
+    x = SimpleNamespace(name="x", dims=before, physical_layout=layout, placement=placement)
+    return SimpleNamespace(kind="reshape", attrs=attrs, inputs=(x,),
+                           output=SimpleNamespace(name="y", dims=after, physical_layout=None, placement=None))
 
 
 def _reshaped(width: int):
@@ -427,10 +427,12 @@ RESHAPE_PLANTS = {
         lambda order: RESHAPE._executed_links(reshape_op({"order": order}), ("batch", A, B)), ((0, 1, 2),),
         [((0, 1),)], DerivationError),
     "tensor_engine.primitives.reshape:Reshape.axis_links": guards(
-        lambda attrs, before, layout, after=(A, B): RESHAPE.axis_links(reshape_op(attrs, before, after, layout)),
+        lambda attrs, before, layout, after=(A, B), placement=None: RESHAPE.axis_links(
+            reshape_op(attrs, before, after, layout, placement)),
         ({"order": (0, 1, 2, 3)}, (A, B), None),
         [({}, (A, B), ("batch", B, A)), ({"order": (0, 1, 2, 3)}, (A, A), None), ({"order": (0, 1, 2)}, (A, B), None),
-         ({"physical_index": (2, 0)}, (A, B), None, (B,))], DerivationError),
+         ({"physical_index": (2, 0)}, (A, B), None, (B,)),
+         ({"order": (0, 1, 2)}, (A, B), None, (A, B), ("batch", "t", "s", A, B))], DerivationError),
     "tensor_engine.primitives.reshape:Reshape.limit": guards(
         lambda attrs, layout=None, mask=None, kept=True: _limit(attrs, layout, mask, kept), ({},),
         [({}, ("batch", ("mul", A, B)), 1.0), ({"physical_index": (0, 0)},), ({"order": (0, 2, 1, 3)},),

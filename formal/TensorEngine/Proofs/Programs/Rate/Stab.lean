@@ -2,7 +2,6 @@
    every matrix is ≤ 8 off an event in I (`opNorm_I`, from the exponential tail `opNorm_bad_le`) and the induction over
    instructions (`gvars_msClose_I`, domination off such an event is `CvI.of_dom`), the I-version of
    `Stab.gvars_msApprox` at θ = 0. -/
-import Mathlib.Analysis.SpecificLimits.Normed
 import TensorEngine.Proofs.Programs.Stability.OpNorm
 import TensorEngine.Proofs.Programs.Stability.Perturb
 
@@ -20,17 +19,9 @@ open Programs.Stab (OpNormLe MsToZero ms ms_nonneg ms_op_sub_le gvars_col opNorm
 variable {I : (ℕ → ℝ≥0∞) → Prop}
 
 /-- Every matrix of the family, scaled by 1/√n, has operator norm ≤ 8 off events whose probabilities lie in I. -/
-lemma opNorm_I (hI : RateIdeal I 2) {M : ℕ} (w : Fin M) :
+lemma opNorm_I {s : ℕ} (hI : RateIdeal I s) {M : ℕ} (w : Fin M) :
     I fun n => matsLaw M n {Ws | ¬ OpNormLe (fun i j => blk Ws w i j / Real.sqrt n) 8} := by
-  have hr : |81 * Real.exp (-8)| < 1 := by
-    rw [abs_of_nonneg (by positivity)]
-    exact eighty_one_exp_lt_one
-  obtain ⟨C, hC⟩ := (tendsto_pow_const_mul_const_pow_of_abs_lt_one 2 hr).bddAbove_range
-  refine hI.ofReal_inv_sq (C := C) (fun n => prob_le_one) fun n hn => ?_
-  refine (opNorm_bad_le M w n).trans (ENNReal.ofReal_le_ofReal ?_)
-  rw [le_div_iff₀ (by positivity)]
-  have := hC ⟨n, rfl⟩
-  linarith
+  exact hI.of_geometric (by positivity) eighty_one_exp_lt_one (opNorm_bad_le M w)
 
 section Program
 
@@ -38,7 +29,7 @@ variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (X X' : InMap)
 
 /-- One instruction: inputs close in mean square (rate I) give the G-var close in mean square (rate I), since
     ms(g − g') ≤ 64 ms(x − x') off the operator-norm event. -/
-lemma gvar_step_I (hI : RateIdeal I 2) {K k : ℕ} (hk : k < K)
+lemma gvar_step_I {s : ℕ} (hI : RateIdeal I s) {K k : ℕ} (hk : k < K)
     (hx : CvI I (fun n => matsLaw M n)
       (fun n Ws => ms (xin X (gvarsT mat tr X n k Ws) k - xin X' (gvarsT mat tr X' n k Ws) k)) 0) :
     CvI I (fun n => matsLaw M n)
@@ -62,7 +53,7 @@ lemma gvar_step_I (hI : RateIdeal I 2) {K k : ℕ} (hk : k < K)
 
 /-- **Program stability with bad events in I**: if the input of every instruction k is close in mean square (rate I)
     whenever the earlier G-vars are, then every G-var difference is close in mean square (rate I). -/
-theorem gvars_msClose_I (hI : RateIdeal I 2) (K : ℕ)
+theorem gvars_msClose_I {s : ℕ} (hI : RateIdeal I s) (K : ℕ)
     (hin : ∀ k < K, (∀ s : Fin K, (s : ℕ) < k → CvI I (fun n => matsLaw M n) (fun n Ws =>
           ms fun i => gvarsT mat tr X n K Ws i s - gvarsT mat tr X' n K Ws i s) 0) →
         CvI I (fun n => matsLaw M n) (fun n Ws =>
