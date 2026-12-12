@@ -1,22 +1,26 @@
 # Derivation certificates
 
-Python emits one certificate per final LP solve (`tensor_engine/certificate.py`); the verified core checks it
-(`Core/Cert.lean`, `cert` request) and reports each solved exponent `certified <x*> fragment|syntactic <claims>
-<premises>` or `uncertified: <first rejected row and reason>`, each pinned one uncertified, and each rejected row's
-reason, and each uncertified one's blocker family (`Rejection.family`). Without the core every exponent is
-`uncertified (core unavailable)`. `check(..., accept=families)` (`cert-whatif`) accepts those blocker families.
-This is a what-if, not a verdict; its report names them (`Report.accepted`) and
+Python emits one chain per derivation (`tensor_engine/certificate.py`): one `cert` request, solves and reports
+separated by `solve` lines (`Core/Chain.lean`). The core reports each step `certified <x*> fragment|syntactic <claims>
+<premises> <pins>` or `uncertified: <first rejection>`, each pin certified (`given` or `product`) or uncertified, each
+row rejection and each blocker family (`Rejection.family`). Free text is percent-encoded,
+decoded only after splitting the reply into records.
+Without the core every exponent is `uncertified (core unavailable)`. `check(..., accept=families)` (`cert-whatif`)
+accepts those blocker families: a what-if, never a verdict. Its report names them (`Report.accepted`) and
 `check` refuses a report of another mode. Report and coverage: `tools/derivation_certificate.py`; each coefficient's
-blocker stack and the smallest family sets that certify given counts: `tools/cert_whatif.py`.
+blocker stack and the smallest family sets that certify given counts: `tools/cert_whatif.py` (`--strict`: only the
+strict count and first blockers; inputs counted separately as `given`).
 
 ## Trusted boundary
 
-Trusted: the bound lines, the generated rule sets (`Rules/Gen.lean`) and the claim → premise table
-(`Generated/Rests.lean`, from every `Stated`). The bound lines: the graph IR (`op`/`var`: each op's inputs, their
-declared encodings, output, stream, factor, own-change budget and fields, each variable's kind and owner), which
+Trusted: each request holds solves of one derivation (each digest binds only its own solve), the bound lines,
+the generated rule sets (`Rules/Gen.lean`) and the claim → premise table
+(`Generated/Rests.lean`, from every `Stated`). The bound lines: the graph IR (`op`: inputs, encodings, output, stream,
+factor, own-change budget and fields; `stream`: block start, output, local parameters and ops by output, from
+`roles.blocks` and `provenance.local_sources`; `var`: kind and owner), which
 `frontend.trace` builds and checks equal to the module in Python (differential tests, not Lean), and the derivation's
 axis (a ray's rates included), assumptions (enabled desiderata included), each parameter's transform descriptor (`xf`,
-`Transform.descriptor`), lex order, pins, stated premises and decided list. Their SHA-256
+`Transform.descriptor`), lex order, pins, given exponents, stated premises and decided list. Their SHA-256
 (computed in Lean) is echoed; `check` refuses any other, a verdict set other than the solve's solved and pinned
 exponents, and a certified value other than the engine's.
 
@@ -24,14 +28,13 @@ Checked: each row is rebuilt from the graph and a replay of the Lean rule model 
 fields come from the graph's op; a call's parameter scales and input changes are fixed by its op, direction and channel,
 and a rule or require call leaves out no input change its channel has; what the engine decides (an exact point, a copy
 axis or deviations, an update the core does not show attained, `Linear.decided` reads) is rejected in the strict
-check, naming the decider; facts the core decides itself are not: init coherence (`Core/Coherence.lean`), an attained
-update (`Core/Gradient.lean`), a non-contraction's share (`Env.shareFree`), a lower-bound row's share (read at none),
-lookup input from the bound graph (`Core/Lookup.lean`,
+check, naming the decider; facts the core decides itself are not: init coherence and forward independence (below),
+an attained update (`Core/Gradient.lean`), a non-contraction's share (`Env.shareFree`), a lower-bound row's share
+(read at none), lookup input from the bound graph (`Core/Lookup.lean`,
 the op line's `selects` ignored), update structure and rank from the `xf` lines (`Core/Structure.lean`,
 `Core/Rank.lean`, the engine's own source; `st` and `ur` ignored there, but an exact rank's value, which only `ur`
 carries), a whole propagation gain's share at its bound 1 in an upper-bound position (below) and desideratum coverage
-(below); pins are uncertified (no chained certificate); `x*` satisfies
-every row; the steps follow the bound order.
+(below); `x*` satisfies every row; the steps follow the bound order.
 
 Completeness: the core rebuilds the rows the recipe imposes from the bound graph (`required`): each capped variable's
 bound; per owning op, the terms (own and emitted) and requires of its recipe calls in every channel the variable's rows
@@ -51,6 +54,21 @@ inherited-only and carried terms, so on the zoo the core covers a subset of the 
 nondegenerate desideratum is refused at every logged call taking a `regime` branch or not replaying (its rows come only
 from those reads). Trusted: the readings' `attained` bits (`positivity`), and own terms taken raw where the engine
 lowers them (a weaker disjunction, met by `x*` or refused).
+
+## Pins
+
+Emission keeps the last solve per axis and ray matching the returned init, step and multiplier rules there. A missing
+match on an axis is an error; a ray without one is omitted. A certificate covers **that ray**, not an envelope over the
+cone. Coupled rules are not per-axis products.
+
+`chain_sound` (`Proofs/Core/Chain.lean`): each settled exponent is given, a product or a certified step. A `given i q`
+line binds an input init or multiplier, including fixed inits, init independence and off-axis zeros, never a value
+inferred from a solve's pins. Pretraining and lowered stream changes are not inputs. A product on a ray requires
+exactly one earlier solve per axis, identical stream lines, the same ops and assumptions apart from projected
+exponents, and the same variable settled in each.
+Its value must be their weighted sum; a refusal carries the upstream blocker.
+A step is maximal with just the pins its closure reads held fixed (`Report.pins`), not jointly with them. Each must be
+given or a product (`Report.justified`).
 
 ## Rows
 
@@ -93,12 +111,12 @@ a symbolic comparison need not give that minimum: a negative unknown can reverse
 
 In the strict check, `certified_maximal` shows `x*` meets the recipe (`Holds`) at its own capped divisor scales
 (`scales_capped`). Unavailable scales default to 0; `entry_scales` shows those read are available. No point
-meeting it at **any** capped divisor scales improves the target while agreeing on earlier closure targets.
+meeting it at **any** capped divisor scales improves the target while agreeing on earlier targets and pins read.
 `justified_holds` shows why no additional listed rows are needed. Relative to replayed terms, `Divisor.lean` proves
 the cap relaxation (`relax_implied`), recursive maximum (`scales_sound`) and minimum test (`entry_spec`).
 
-`certified`: a coefficient the report certifies is `LexMax` over the listed rows plus the rows `required` rebuilds
-(holding every `Imposed` row, `Rebuilt` holding) in its closure order without pins, and over its masked LP, every row
+`certified`: a certified step is `LexMax` in closure order with those pins fixed, over the listed rows plus the rows
+`required` rebuilds (holding every `Imposed` row, `Rebuilt` holding), and over its masked LP, every row
 of which is `0 ≤ 0` or a listed row whose justification checked. `eval_subst`: replay commutes with substituting a point
 of the LP's unknowns, on `Expr.substFrag`; the link from a checked replay to it is not proved, and the report says per
 coefficient whether its rows' replays stay in the fragment.
@@ -128,17 +146,23 @@ A floored divisor is at least √m and √eps, so each branch over-states its re
 the op's `floor_bound` is trusted. A gain with fan-in at most fan-out and share at most 1 is free: the CLT half
 at any such share (`propagationGainPart_share_free`). Lower-bound rows replay at share none (`lower_share_le`),
 read attained as `linear_init_forward` (trusted: the true gain reaches the CLT half at any share).
-`Proofs/Core/Coherence.lean`: an op the core reads CLT sums only over parameter-paired coordinates
-of a sign-symmetric draw no read tensor depends on (`decide_sound`); `draw` and `psum` are trusted.
+Forward independence (`Proofs/Core/Dependence.lean`): varying a shared draw leaves the inputs unchanged over any
+trace (`independent_shared`); varying a block-local copy does so before its layer's carry (`independent_own`).
+Independence and init coherence follow feedback except across a change of copy. Ill-formed streams (including
+overlapping blocks) disable both decisions for the entire graph.
+An op read CLT sums only over parameter-paired coordinates of a fresh draw (`Proofs/Core/Coherence.lean`,
+`decide_sound`). `Report.indep` lists uses with a fresh draw where every use of the weight has `draw`, none is
+zero and no zero reaches the inputs, even through carries (`independent_draw`). These calls discharge only
+`random forward independence` and `vanishing Z-dot` (`restsOn_iff`). A zero is an exactly zero output
+(`zero`, `onset.zero_at_init`) or a parameter without a sigma variable. Trusted: the lines, including `draw`, `psum`
+and `zero`, and independence of distinct copies, noise and data. CLT requires symmetry under individual slice flips.
+
 `Proofs/Core/Gradient.lean`: a parameter shown attained has a use attaining it, reached from a loss input along edges
 each attained (`updateAttained_sound`); an edge or use is attained where its backward or `param_activation` rule
 replays at unit scales on attained readings (`Attained.gradNode`, every branch's claims where a decided fact picks the
 branch); the readings, `sends`, `csum`, `osum`, `live` and `loss` are trusted. Other decided facts have no core
-checker yet (a contraction's share in an upper-bound row, `measurable.independent_where_read`);
+checker yet (a contraction's share in an upper-bound row);
 `parameterize` is not certified; credit does not follow certification yet.
 
-Duals: each step's are re-solved over the rows the strict check accepts, with only earlier steps so certified fixed
-(`certificate._accepted_duals`), where they attain its optimum; untrusted, checked like any.
-
-Coverage: findings 2026-12-09 "Duals over the rows the strict check accepts check 18 LPs; the recipe gate keeps 0
-of 355"; plan: todo R0.
+Duals: `certificate.redual` re-solves over accepted rows with justified pins and earlier optima fixed, repeating as
+new pins are justified. The duals are untrusted, checked like any.

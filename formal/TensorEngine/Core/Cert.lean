@@ -1,36 +1,12 @@
 /- A derivation certificate's checker (`tensor_engine/certificate.py` emits it, `Core/CertData.lean` binds its lines,
-   `Core/Attained.lean` reads its claims' attainment, `Core/Divisor.lean` checks minimum and divisor rows,
-   `Core/Verdict.lean` decides each coefficient;
+   `Core/Attained.lean` reads its claims' attainment, `Core/Verdict.lean` decides each coefficient;
    `docs/research/derivation_certificates.md`).
 
-   A certificate is one lexicographic LP solve over the derivation's bound lines: the graph IR (`op`, `var`), the axis,
-   the assumptions (`assume`), each parameter's transform descriptor (`xf`), the lex order (`order`), the pins, the
-   stated and decided premises. The core reports their SHA-256; that they are the traced model's and the derivation's
-   is trusted (the op lines' `reads`, `budget`, `unit`, `zero`, `mapped` and `split` are Python analyses; an `xf`
-   descriptor is trusted, only descriptor to structure and rank is verified, `Core/Structure.lean`,
-   `Core/Rank.lean`; the `axis` line's ray rates, which a rank cap is read along, are the solve's; for a propagation
-   share, `Proofs/Core/Share.lean`: its true value at most 1 and claims.PROPAGATION_SPLIT, and on a contraction the
-   parsed `pr`/`prd` and the covered positions' monotonicity), as are
-   the generated rule sets (`Rules/Gen.lean`) and claim premises (`Generated/Rests.lean`, per-op ones by family).
-
-   A row is justified when its justification checks: a relaxed term of a recipe call in the variable's channels (the
-   variable its op's; for an attained-change `A` variable, the call reading its inputs' attained parts); a `require_le`
-   of a recipe call; a recipe bound on a capped kind; an enabled non-laziness desideratum rebuilt from its op's forward
-   term, its budget and its single own-change term. A call must be its op's (fields, factor, parameter scales, every
-   input's change in its channel); a replay (`Rules/Model.lean` on the branches the call takes, `Linear.specialize`,
-   under `Core/Linear.lean`'s guard) is refused where it reads what the engine's Python decided (`Linear.decided`, an
-   exact point or a copy deviation). Row justification and divisor checks reject unstated claim premises.
-   The recipe's rows are rebuilt (`required`), so a row the certificate leaves out is not trusted away:
-   `x*` must satisfy every one. Divisor premises are reported solve-wide.
-
-   Coefficient `k` is certified when `x*` satisfies every row and every rebuilt recipe row, and `check` accepts the
-   masked LP restricted to step `k` and the steps it reads; `Proofs/Core/Cert.lean`: `x*` is then lexicographically
-   maximal over the listed and the recipe's rows in the bound order. The report says whether every replay its rows
-   read stays in `Expr.substFrag`, where `Proofs/Core/Replay.lean` proves replay commutes with substitution; the link
-   from a checked replay to that lemma is not proved. Lean core only. -/
+   The bound graph, assumptions and generated rules are trusted. Replays justify listed rows; the core also
+   rebuilds the recipe rows and checks feasibility. `Proofs/Core/Cert.lean` proves maximality holding justified pins;
+   the replay link to substitution (`Proofs/Core/Replay.lean`) is not proved. Lean core only. -/
 import TensorEngine.Core.Attained
 import TensorEngine.Core.Divisor
-import TensorEngine.Core.Sha256
 import TensorEngine.Core.Verdict
 import TensorEngine.Rules.Model
 
@@ -243,7 +219,7 @@ def lazyOf (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (j : Nat)
     if reruns.any (·.dropped) then
       throw (Rejection.mk "desideratum coverage" s!"the non-lazy desideratum covers {g.out} only through dropped terms")
     let (inherited, _) ← changeTerms c rs j g ["prop", "prop_grown"] Option.none false
-    if !inherited.isEmpty || c.ops.any (!·.stream.isEmpty) then
+    if !inherited.isEmpty || c.ops.any (·.stream.isSome) then
       throw (Rejection.mk "desideratum coverage"
         s!"the non-lazy desideratum covers {g.out} through its inherited change only (inherited and carried \
           terms): not rebuilt by the checker")
@@ -294,7 +270,7 @@ def desideratumEntries (c : Cert) (rs : List Replay) : List Entry :=
   ((Protocol.str c.assume "ds" "-").splitOn "|").flatMap fun family =>
     if family == "-" then []
     else if family == "non_lazy" then (List.range c.ops.length).flatMap fun j => match c.ops[j]? with
-      | some g => if g.stream.isEmpty then lazyEntries c rs ex j g else []
+      | some g => if g.stream.isNone then lazyEntries c rs ex j g else []
       | Option.none => []
     else if family == "nondegenerate" then (List.range c.calls.length).filterMap fun k =>
       match rs.getD k (.error (.other "")) with
@@ -373,46 +349,5 @@ def readsOf (c : Cert) (rs : List Replay) (solve : List String) (k : Nat) : List
     | some r, some w => (checkRow c rs r w).toOption
     | _, _ => Option.none
   ((read.flatMap (·.1)).eraseDups, (solve ++ read.flatMap (·.2.1)).eraseDups, read.all (·.2.2))
-
-def encode (names : List String) : String :=
-  if names.isEmpty then "-" else ",".intercalate (names.map Protocol.pctEncode)
-
-/-- A blocker line: the family, and whether a what-if may accept it (`refusedFamilies`). -/
-def blocker (target : Nat) (family : String) : String :=
-  s!"blocker {target} {Protocol.pctEncode family} {if refusedFamilies.contains family then "refused" else "open"}"
-
-/-- `rows <justified> <total> graph <sha256 of the bound lines>` (after `what-if (accepted <families>) ` in a what-if),
-    the assumptions, the stated premises, `covered <the ops shown covered by the non-laziness desideratum>`, a line per
-    rejected row: `rejected <row> <why>`, a line per step: `<step> <target> certified <x*> fragment|syntactic <claims>
-    <premises>` or `uncertified: <verdict>`, and one per pin: `pin <target> uncertified: ...`; each uncertified one
-    followed by its `blocker` line. -/
-def report (c : Cert) : List String :=
-  let rs := replays c
-  let errs := errors c
-  let recipe := unmet c
-  let solve := if recipe.isSome then [] else divisorPremises (lowerCall c) c rs
-  let rows := s!"rows {(errs.filter Option.isNone).length} {errs.length}"
-  let head := (if c.whatIf.isEmpty then "" else s!"what-if (accepted {"|".intercalate c.whatIf}) ") ++
-    s!"{rows} graph {Sha256.digest ("\n".intercalate c.graph)}"
-  let assume := " ".intercalate (c.assume.map fun (k, v) => s!"{k}={v}")
-  let steps := List.range c.lp.steps.length
-  let rejected := (List.range errs.length).filterMap fun i => (errs.getD i none).map (s!"rejected {i} {·}")
-  head :: s!"assume {assume}" :: c.stated.map (s!"stated {Protocol.pctEncode ·}") ++
-    s!"covered {encode (covered c rs)}" :: rejected ++ (steps.flatMap fun k =>
-    let target := (c.lp.steps[k]?.map (·.target)).getD 0
-    match verdict c errs recipe k with
-    | Option.none => let (claims, premises, frag) := readsOf c rs solve k
-      let fragment := if frag then "fragment" else "syntactic"
-      [s!"{k} {target} certified {c.lp.point.getD target 0} {fragment} {encode claims} {encode premises}"]
-    | some why => [s!"{k} {target} uncertified: {why}", blocker target why.family]) ++
-    c.lp.pins.flatMap fun t => [s!"pin {t} uncertified: pinned to a previous solve's value (no chained certificate)",
-      blocker t "pinned"]
-
-/-- The reply to a `cert` request (`whatIf`: the families a `cert-whatif` one accepts): its `report`'s lines. -/
-def answer (text : String) (whatIf : List String := []) : Except String String := do
-  if let some f := whatIf.find? fun f => f.isEmpty || refusedFamilies.contains f then
-    throw s!"cert-whatif: no what-if accepts family '{f}'"
-  let c ← parse text
-  return "\n".intercalate (report { c with whatIf, updated := attainedUpdates c })
 
 end TensorEngine.Core.Cert

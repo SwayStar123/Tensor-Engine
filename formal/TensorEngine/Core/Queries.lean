@@ -1,0 +1,68 @@
+/- Protocol: a request is whitespace-separated tokens, the op name first; the reply is `ok <answer>` or
+   `error <message>`. Scale ops (`le`, `witness`, `max`, `add`): `Core/ScaleApi.lean`; read ops (`reads.*`):
+   `Core/ReadsApi.lean`; the C2 op (`support`): `Core/SupportApi.lean`; the Gaussian expectation (`quad`):
+   `Core/GaussApi.lean`; the Gaussian half-line moments (`moment`): `Core/MomentApi.lean`; the zero set (`vanish`):
+   `Core/VanishApi.lean`; the parity (`parity`): `Core/ParityApi.lean`; the tie decider (`ties`):
+   `Core/TiesApi.lean`; the separability decider (`separable`):
+   `Core/SeparableApi.lean`; the onset recurrence's step and class (`time.round`, `time.class`): `Core/TimeApi.lean`;
+   `structure <descriptor>` answers the update structure (`Core/Structure.lean`: `aligned`, `flat` or `sign`),
+   `rank <descriptor>` its update rank (`Core/Rank.lean`: `_`, `exact` or a mono); `proved` answers the table
+   `proved`. -/
+import TensorEngine.Core.MomentApi
+import TensorEngine.Core.ParityApi
+import TensorEngine.Core.Rank
+import TensorEngine.Core.ReadsApi
+import TensorEngine.Core.ScaleApi
+import TensorEngine.Core.SeparableApi
+import TensorEngine.Core.SupportApi
+import TensorEngine.Core.TiesApi
+import TensorEngine.Core.TimeApi
+import TensorEngine.Core.VanishApi
+
+namespace TensorEngine.Core.Api
+
+/-- Each op whose replies are proved sound, with its soundness theorems (`Proofs/Core`, each axiom-checked in
+    `Proofs/Core/Axioms.lean`); `proved` answers one line per op. Not `cert`: a checked rule replay is not proved the
+    rule model's term (`Proofs/Core/Replay.lean`). -/
+def proved : List (String × List String) :=
+  let scale := fun (ts : List String) => ts.map ("TensorEngine.Core.Scale." ++ ·)
+  let reads := fun (t : String) => ["TensorEngine.Core.Reads." ++ t]
+  let time := fun (ts : List String) => ts.map ("TensorEngine.Core.Time." ++ ·)
+  let interval := fun (ts : List String) => ts.map ("TensorEngine.Core.Interval." ++ ·)
+  [("le", scale ["le_true", "le_false"]), ("witness", scale ["violation_none", "violation_some"]),
+   ("max", scale ["sval_max", "wf_max"]), ("add", scale ["sval_add", "wf_add"]),
+   ("reads.pull", reads "pullAt_sound"), ("reads.pullev", reads "pullEventually_sound"),
+   ("reads.join", reads "join_sound"), ("reads.combine", reads "combine_sound"),
+   ("reads.seed", reads "seedAt_sound"), ("reads.seedev", reads "seedEventually_sound"),
+   ("reads.atleast", reads "atLeastAt_sound"),
+   ("support", ["TensorEngine.Core.Support.check_sound", "TensorEngine.Core.Support.check_average"]),
+   ("ties", ["TensorEngine.Core.Ties.tie_invariant", "TensorEngine.Core.Ties.tied_trajectory"]),
+   ("structure", ["TensorEngine.Core.Structure.Desc.decide_sound", "TensorEngine.Core.Structure.Spec.deterministic"]),
+   ("rank", ["TensorEngine.Core.Structure.Desc.rank_sound", "TensorEngine.Core.Structure.RankSpec.deterministic"]),
+   ("separable", ["TensorEngine.Core.Separable.run_agrees"]),
+   ("moment", ["TensorEngine.Core.Moment.sound"]),
+   ("time.class", time ["staircase_collapse", "staircase_feedback"]),
+   ("time.round", scale ["sval_neg", "wf_neg", "sval_smul", "wf_smul", "sval_sub", "wf_sub"]),
+   ("quad", interval ["expectMany_sound"]), ("vanish", interval ["vanish_none", "vanish_simple"]),
+   ("parity", interval ["parity_sound", "parity_odd_expectation"])]
+
+def query (request : String) : Except String String :=
+  let tokens : List String := (request.splitOn " ").filter (!·.isEmpty)
+  match tokens.head? with
+    | some "support" => SupportApi.run.run' tokens
+    | some "ties" => TiesApi.run.run' tokens
+    | some "separable" => SeparableApi.run.run' tokens
+    | some "structure" => (Structure.Desc.parse tokens.tail).map (·.decide.str)
+    | some "rank" => (Structure.Desc.parse tokens.tail).map (·.rank.str)
+    | some "quad" => GaussApi.run.run' tokens
+    | some "moment" => MomentApi.run.run' tokens
+    | some "proved" => if tokens.length == 1
+      then .ok ("\n".intercalate (proved.map fun (op, ts) => " ".intercalate (op :: ts)))
+      else .error "trailing input"
+    | some "vanish" => VanishApi.run.run' tokens
+    | some "parity" => ParityApi.run.run' tokens
+    | some t => if t.startsWith "reads." then ReadsApi.run.run' tokens
+      else if t.startsWith "time." then TimeApi.run.run' tokens else ScaleApi.run.run' tokens
+    | none => ScaleApi.run.run' tokens
+
+end TensorEngine.Core.Api

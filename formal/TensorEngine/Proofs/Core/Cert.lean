@@ -1,5 +1,5 @@
 /- Soundness of the derivation certificate checker (`Core/Cert.lean`), its LP layer: a coefficient the report certifies
-   is lexicographically maximal, in its closure's bound order and without pins, over the certificate's listed rows
+   is lexicographically maximal, in closure order holding the pins read, over the listed rows
    together with the checker's rebuild of the rows the recipe imposes on the bound graph (`Imposed`: each capped
    variable's bound and every row of each owning op's recipe calls in every channel its rows are built from, none of
    the families the rebuild refuses present: `Rebuilt`), and its bound rests on its masked LP, every row of which is
@@ -67,7 +67,7 @@ def Imposed (c : Cert) (rs : List Replay) (rows : List Row) : Prop :=
     shows covered (`uncovered` none), each forward term has one complete alternative in `rows`. -/
 def Desired (c : Cert) (rs : List Replay) (rows : List Row) : Prop :=
   "non_lazy" ∈ (Protocol.str c.assume "ds" "-").splitOn "|" →
-    ∀ j g l, c.ops[j]? = some g → g.stream.isEmpty = true →
+    ∀ j g l, c.ops[j]? = some g → g.stream.isNone = true →
     lazyOf c rs (exacts c) j g = .ok l → uncovered c rs g l = none →
     ∀ alts, some alts ∈ lazyRows c g l → alts ≠ [] → ∃ choice ∈ alts, ∀ r ∈ choice, r ∈ rows
 
@@ -121,7 +121,7 @@ theorem lazyEntries_covered {c : Cert} {rs : List Replay} {ex : List (String × 
 
 theorem mem_desideratumEntries {c : Cert} {rs : List Replay} {j : Nat} {g : GOp} {e : Entry}
     (hn : "non_lazy" ∈ (Protocol.str c.assume "ds" "-").splitOn "|") (hg : c.ops[j]? = some g)
-    (hs : g.stream.isEmpty = true) (he : e ∈ lazyEntries c rs (exacts c) j g) : e ∈ desideratumEntries c rs := by
+    (hs : g.stream.isNone = true) (he : e ∈ lazyEntries c rs (exacts c) j g) : e ∈ desideratumEntries c rs := by
   have hj : j < c.ops.length := (List.getElem?_eq_some_iff.mp hg).1
   refine List.mem_flatMap.mpr ⟨"non_lazy", hn, ?_⟩
   simp only [show ("non_lazy" == "-") = false from rfl, show ("non_lazy" == "non_lazy") = true from rfl,
@@ -209,26 +209,34 @@ theorem accepts_strict {c : Cert} (h : c.whatIf = []) (family : String) :
     c.accepts family = false ∧ c.acceptsDecided family = false := by
   simp [Cert.accepts, Cert.acceptsDecided, h]
 
+/-- What the two LP checks establish with `pins` held at the reported point. -/
+def Certified (c : Cert) (k : Nat) (pins : List Nat) : Prop :=
+    let lp := sub c (masked c.lp.rows (errors c)) k
+    (∃ t, c.lp.steps[k]? = some t ∧ t.target ∈ lp.order) ∧
+    ∃ rows : List (String × Row), required c (replays c) = .ok rows ∧ Imposed c (replays c) (rows.map (·.2)) ∧
+      Desired c (replays c) (rows.map (·.2)) ∧ Rebuilt c (replays c) ∧
+      LexMax (c.lp.rows ++ rows.map (·.2)) pins lp.order (fun i => ((c.lp.at i : ℚ) : ℝ)) ∧
+      LexMax lp.rows pins lp.order (fun i => ((c.lp.at i : ℚ) : ℝ)) ∧
+      ∀ (i : Nat) (r : Row), lp.rows[i]? = some r → r = ⟨[], 0⟩ ∨
+        (c.lp.rows[i]? = some r ∧ ∃ w, c.whys[i]? = some w ∧ rowError c (replays c) r w = none)
+
 /-- The headline: a coefficient the report certifies (`verdict` none over `errors` and `unmet`) is lexicographically
-    maximal, in its closure's order and without pins, over the listed rows together with the checker's rebuild of the
+    maximal, in closure order holding the pins read, over the listed rows together with the checker's rebuild of the
     rows the recipe imposes on the bound graph (`required`, holding every `Imposed` row, none of the families it
     refuses present: `Rebuilt`); and the LP its bound rests on has only `0 ≤ 0` rows and listed rows whose
     justification checked (`accepts_strict`: in the strict check). In a what-if (`whatIf ≠ []`) the rows, recipe rows,
     refusals, decided reads and call fields of the families it accepts are taken as given unchecked: a what-if, never
     a verdict. -/
-theorem certified (c : Cert) (k : Nat) (h : verdict c (errors c) (unmet c) k = none) :
-    let lp := sub c (masked c.lp.rows (errors c)) k
-    ∃ rows : List (String × Row), required c (replays c) = .ok rows ∧ Imposed c (replays c) (rows.map (·.2)) ∧
-      Desired c (replays c) (rows.map (·.2)) ∧ Rebuilt c (replays c) ∧
-      LexMax (c.lp.rows ++ rows.map (·.2)) [] lp.order (fun i => ((c.lp.at i : ℚ) : ℝ)) ∧
-      LexMax lp.rows [] lp.order (fun i => ((c.lp.at i : ℚ) : ℝ)) ∧
-      ∀ (i : Nat) (r : Row), lp.rows[i]? = some r → r = ⟨[], 0⟩ ∨
-        (c.lp.rows[i]? = some r ∧ ∃ w, c.whys[i]? = some w ∧ rowError c (replays c) r w = none) := by
+theorem certified (c : Cert) (k : Nat) {why : Nat → Option Rejection}
+    (h : verdict c (errors c) (unmet c) why k = none) :
+    (∀ p ∈ pinReads c k, why p = none) ∧ Certified c k (pinReads c k) := by
+  obtain ⟨hall, hmask, hunmet, hp, ht⟩ := verdict_none_lexMax c (errors c) (unmet c) k h
+  refine ⟨hp, ?_⟩
+  unfold Certified
   intro lp
-  obtain ⟨hall, hmask, hunmet⟩ := verdict_none_lexMax c (errors c) (unmet c) k h
   obtain ⟨rows, hreq, hfeas⟩ := unmet_none c hunmet
   obtain ⟨himp, hdes, hreb⟩ := imposed c (replays c) rows (required_ok c (replays c) rows hreq)
-  refine ⟨rows, hreq, himp, hdes, hreb, lexMax_append _ _ _ _ hall hfeas, hmask, fun i r hr => ?_⟩
+  refine ⟨ht, rows, hreq, himp, hdes, hreb, lexMax_append _ _ _ _ _ hall hfeas, hmask, fun i r hr => ?_⟩
   rcases masked_row c.lp.rows (errors c) i r hr with h0 | ⟨hr', he⟩
   · exact Or.inl h0
   · obtain ⟨r', w, hr'', hw, hok⟩ := errors_none c i he
@@ -272,18 +280,18 @@ theorem imposed_holds {c : Cert} {rs : List Replay} {rows : List Row} (hstrict :
     exact ⟨r, hr, fun t ht => hf t (hr' t ht)⟩
 
 /-- Strict check only. No competitor at any capped divisor scales improves the target while preserving
-    its closure's earlier targets. The solved point meets the recipe at its own scales. `exactPoint` defaults
+    its closure's earlier targets and pins. The solved point meets the recipe at its own scales. `exactPoint` defaults
     unavailable scales to 0; `entry_scales` shows every divisor read by a checked entry is available. -/
 theorem certified_maximal (c : Cert) (k : ℕ) {step : Step} (hk : c.lp.steps[k]? = some step)
-    (h : verdict c (errors c) (unmet c) k = none) (hstrict : c.whatIf = []) :
+    {why : Nat → Option Rejection} (h : verdict c (errors c) (unmet c) why k = none) (hstrict : c.whatIf = []) :
     let rs := replays c
     let lp := sub c (masked c.lp.rows (errors c)) k
     Holds c rs (exactPoint c (scales c rs)) (solved c) ∧ CappedScales c (exactPoint c (scales c rs)) ∧
       ∀ s y, CappedScales c s → Holds c rs s y →
-        (∀ j ∈ lp.order.take (lp.order.idxOf step.target), y j = solved c j) →
+        (∀ j ∈ lp.pins ++ lp.order.take (lp.order.idxOf step.target), y j = solved c j) →
         y step.target ≤ solved c step.target := by
   intro rs lp
-  obtain ⟨rows, _, hi, hd, _, hfull, hmax, hrows⟩ := certified c k h
+  obtain ⟨_, ⟨t, ht, hm⟩, rows, _, hi, hd, _, hfull, hmax, hrows⟩ := certified c k h
   have hstar := imposed_holds hstrict hi hd (fun r hr => hfull.1 r (List.mem_append_right _ hr))
   refine ⟨hstar, scales_capped hstar, ?_⟩
   intro s y hs hy hfix
@@ -293,9 +301,9 @@ theorem certified_maximal (c : Cert) (k : ℕ) {step : Step} (hk : c.lp.steps[k]
     rcases hrows i r hi with rfl | ⟨_, w, _, hw⟩
     · simp [evalR]
     · exact justified_holds hs hy hw hstrict
-  have hm : step.target ∈ lp.order :=
-    List.mem_map.mpr ⟨step, List.mem_filterMap.mpr ⟨k, by simp [closure], hk⟩, rfl⟩
-  have hb := hmax.2 _ (List.idxOf_lt_length_of_mem hm) y feasible (by simpa only [List.nil_append] using! hfix)
+  have eq := Option.some.inj (ht.symm.trans hk)
+  subst t
+  have hb := hmax.2 _ (List.idxOf_lt_length_of_mem hm) y feasible hfix
   simpa only [List.getElem_idxOf] using! hb
 
 end TensorEngine.Core.Cert

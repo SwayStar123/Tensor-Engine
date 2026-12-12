@@ -59,6 +59,7 @@ end TensorEngine.Core.Time
 
 namespace TensorEngine.Core.Cert
 
+#print axioms restsOn_iff
 #print axioms verdict_none_lexMax
 #print axioms masked_row
 #print axioms feasible_masked
@@ -80,6 +81,14 @@ namespace TensorEngine.Core.Cert
 #print axioms floorPremised_stated
 
 end TensorEngine.Core.Cert
+
+namespace TensorEngine.Core.Dependence
+
+#print axioms independent_own
+#print axioms independent_shared
+#print axioms independent_draw
+
+end TensorEngine.Core.Dependence
 
 namespace TensorEngine.Core.Coherence
 
