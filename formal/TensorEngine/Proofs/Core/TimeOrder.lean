@@ -1,6 +1,8 @@
 /- Soundness of `Core/TimeOrder.lean`: a `Lead` bounds a quantity uniformly over every batch B ≥ 1 once the run has
    enough steps, and `sum`, `mul`, `square`, `div` preserve it. -/
 import Mathlib.Analysis.SpecialFunctions.Pow.Real
+import Mathlib.Algebra.Order.BigOperators.Group.List
+import Mathlib.Data.Finset.Max
 import TensorEngine.Core.TimeOrder
 
 namespace TensorEngine.Core.Time
@@ -90,9 +92,188 @@ private theorem reads_iff {f : ℝ → ℝ → ℝ} {x : Lead} :
     · exact ⟨b, h.mono fun _ _ _ _ ⟨lo, hi⟩ => ⟨lo, (le_abs_self _).trans hi⟩⟩
     · exact ⟨b, h.mono fun _ _ _ _ h => h.2⟩
 
+namespace Lead
+
+/-- An excluded term lies below an exact survivor: take a witness of maximal step degree. -/
+private theorem dominated {ts : List Lead} {t : Lead} (ht : t ∈ ts) (hs : t ∉ survivors ts) :
+    ∃ u ∈ survivors ts, u.sign.exact = true ∧ t.order.below u.order = true := by
+  let ws := ts.toFinset.filter fun u => u.sign.exact ∧ t.order.below u.order
+  have hn : ws.Nonempty := by
+    by_contra h
+    apply hs
+    refine List.mem_filter.mpr ⟨ht, ?_⟩
+    simp only [Bool.not_eq_true', List.any_eq_false, Bool.and_eq_true]
+    exact fun u hu he => h ⟨u, Finset.mem_filter.mpr ⟨List.mem_toFinset.mpr hu, he⟩⟩
+  obtain ⟨u, hu, hmax⟩ := ws.exists_max_image (·.order.steps) hn
+  obtain ⟨hu, he, hb⟩ := Finset.mem_filter.mp hu
+  refine ⟨u, List.mem_filter.mpr ⟨List.mem_toFinset.mp hu, ?_⟩, he, hb⟩
+  simp only [Bool.not_eq_true', List.any_eq_false, Bool.and_eq_true]
+  rintro v hv ⟨hv', h⟩
+  simp only [Order.below, Bool.and_eq_true, decide_eq_true_eq] at hb h
+  apply h.2.not_ge
+  apply hmax v
+  refine Finset.mem_filter.mpr ⟨List.mem_toFinset.mpr hv, hv', ?_⟩
+  simpa only [Order.below, Bool.and_eq_true, decide_eq_true_eq] using ⟨hb.1.trans h.1, hb.2.trans h.2⟩
+
+private theorem fold_top {ts : List Lead} {t : Lead} {o : Order}
+    (h : ts.foldlM (fun x u => top x u.order) t.order = .ok o) :
+    (∃ u ∈ t :: ts, u.order = o) ∧ ∀ u ∈ t :: ts, u.order.le o = true := by
+  induction ts generalizing t with
+  | nil =>
+    simp [List.foldlM, pure, Except.pure] at h
+    simp [Order.le, ← h]
+  | cons u ts ih =>
+    rw [List.foldlM] at h
+    unfold top at h
+    split at h
+    · rename_i htu
+      obtain ⟨⟨w, hw, hw'⟩, hall⟩ := ih (t := u) h
+      refine ⟨⟨w, List.mem_cons_of_mem _ hw, hw'⟩, List.forall_mem_cons.mpr ⟨?_, hall⟩⟩
+      have hu := hall u List.mem_cons_self
+      simp only [Order.le, Bool.and_eq_true, decide_eq_true_eq] at htu hu ⊢
+      exact ⟨htu.1.trans hu.1, htu.2.trans hu.2⟩
+    split at h
+    · rename_i hut
+      obtain ⟨⟨w, hw, hw'⟩, hall⟩ := ih (t := t) h
+      obtain ⟨ht, hts⟩ := List.forall_mem_cons.mp hall
+      refine ⟨⟨w, by grind, hw'⟩, ?_⟩
+      simp only [List.forall_mem_cons]
+      refine ⟨ht, ?_, hts⟩
+      simp only [Order.le, Bool.and_eq_true, decide_eq_true_eq] at hut ht ⊢
+      exact ⟨hut.1.trans ht.1, hut.2.trans ht.2⟩
+    contradiction
+
+private theorem sum_upper {fs : List (ℝ → ℝ → ℝ)} {ts : List Lead} (h : List.Forall₂ Reads fs ts)
+    {o : Order} (ho : ∀ t ∈ ts, t.order.le o = true) :
+    ∃ b > 0, Late fun B K => |(fs.map fun f => f B K).sum| ≤ b * o.val B K := by
+  induction h with
+  | nil =>
+    refine ⟨1, one_pos, 1, le_rfl, fun B hB K hK => ?_⟩
+    simpa using (o.val_pos hB hK).le
+  | @cons f t fs ts hf _ ih =>
+    obtain ⟨ht, hts⟩ := List.forall_mem_cons.mp ho
+    obtain ⟨_, _, b, hb, h⟩ := reads_iff.mp hf
+    obtain ⟨c, hc, k⟩ := ih hts
+    refine ⟨b + c, add_pos hb hc, (h.and k).mono ?_⟩
+    rintro B hB K hK ⟨⟨_, up⟩, rest⟩
+    simp only [List.map_cons, List.sum_cons, add_mul]
+    exact (abs_add_le ..).trans (add_le_add
+      (up.trans (mul_le_mul_of_nonneg_left (Order.le_val ht hB hK) hb.le)) rest)
+
+/-- In the common sign direction, charge the discarded terms to the sum of *all* exact survivor orders.
+    This also covers a nonnegative sum whose largest order has no strictly positive witness. -/
+private theorem sum_lower {fs : List (ℝ → ℝ → ℝ)} {ts : List Lead} (h : List.Forall₂ Reads fs ts)
+    {d : ℝ} (hd : |d| = 1) (hs : ∀ t ∈ survivors ts, ∀ a f : ℝ, t.sign.Lower a f →
+      (if t.sign.exact then a else 0) ≤ d * f) :
+    ∃ a > 0, Late fun B K =>
+      0 ≤ d * (fs.map fun f => f B K).sum ∧ ∀ t ∈ survivors ts, t.sign.exact = true →
+        a * t.order.val B K ≤ d * (fs.map fun f => f B K).sum := by
+  let w (B K : ℝ) (t : Lead) := if t ∈ survivors ts ∧ t.sign.exact then t.order.val B K else 0
+  let M (B K : ℝ) := (ts.map (w B K)).sum
+  have hw {B K : ℝ} (hB : 1 ≤ B) (hK : 1 ≤ K) (us : List Lead) : ∀ x ∈ us.map (w B K), 0 ≤ x := by
+    intro x hx
+    obtain ⟨t, _, rfl⟩ := List.mem_map.mp hx
+    unfold w
+    split
+    · exact (t.order.val_pos hB hK).le
+    · exact le_rfl
+  have hm {B K : ℝ} (hB : 1 ≤ B) (hK : 1 ≤ K) (u : Lead) (hu : u ∈ survivors ts) (he : u.sign.exact) :
+      u.order.val B K ≤ M B K := by
+    apply List.single_le_sum (hw hB hK ts)
+    exact List.mem_map.mpr ⟨u, (List.mem_filter.mp hu).1, by simp [w, hu, he]⟩
+  have bound {gs us} (hr : List.Forall₂ Reads gs us) (sub : us ⊆ ts) :
+      ∃ a > 0, ∀ ε > 0, Late fun B K =>
+        a * (us.map (w B K)).sum ≤ d * (gs.map fun f => f B K).sum + ε * M B K := by
+    induction hr with
+    | nil =>
+      refine ⟨1, one_pos, fun ε hε => ⟨1, le_rfl, fun B hB K hK => ?_⟩⟩
+      simpa using mul_nonneg hε.le (show 0 ≤ M B K from List.sum_nonneg (hw hB hK ts))
+    | @cons f t gs us hf _ ih =>
+      obtain ⟨a, ha, b, hb, k⟩ := reads_iff.mp hf
+      obtain ⟨c, hc, rest⟩ := ih (fun _ hx => sub (List.mem_cons_of_mem _ hx))
+      refine ⟨min a c, lt_min ha hc, fun ε hε => ?_⟩
+      have hh : Late fun B K => a * w B K t ≤ d * f B K + ε / 2 * M B K := by
+        by_cases ht : t ∈ survivors ts
+        · refine k.mono fun B hB K hK ⟨lo, _⟩ => ?_
+          have hsign := hs t ht _ _ lo
+          have hM : 0 ≤ M B K := List.sum_nonneg (hw hB hK ts)
+          apply le_add_of_le_of_nonneg _ (mul_nonneg (half_pos hε).le hM)
+          simpa [w, ht, mul_ite] using hsign
+        · obtain ⟨u, hu, he, hl⟩ := dominated (sub List.mem_cons_self) ht
+          have ha' := Order.below_val hl (div_pos (half_pos hε) hb)
+          refine (k.and ha').mono fun B hB K hK ⟨⟨_, up⟩, small⟩ => ?_
+          have hu' : |d * f B K| ≤ ε / 2 * M B K := by
+            rw [abs_mul, hd, one_mul]
+            apply up.trans
+            apply (mul_le_mul_of_nonneg_left small hb.le).trans
+            rw [← mul_assoc, mul_div_cancel₀ _ hb.ne']
+            exact mul_le_mul_of_nonneg_left (hm hB hK u hu he) (half_pos hε).le
+          simp only [w, ht, false_and, ite_false, mul_zero]
+          exact neg_le_iff_add_nonneg'.mp ((neg_le_abs _).trans hu')
+      refine (hh.and (rest _ (half_pos hε))).mono ?_
+      rintro B hB K hK ⟨head, tail⟩
+      simp only [List.map_cons, List.sum_cons, mul_add]
+      have ht := mul_le_mul_of_nonneg_right (min_le_left a c)
+        (hw hB hK [t] _ (List.mem_map_of_mem List.mem_cons_self))
+      have hu := mul_le_mul_of_nonneg_right (min_le_right a c) (List.sum_nonneg (hw hB hK us))
+      linarith only [ht, hu, head, tail]
+  obtain ⟨a, ha, hk⟩ := bound h (fun _ hx => hx)
+  refine ⟨a / 2, half_pos ha, (hk _ (half_pos ha)).mono fun B hB K hK hbk => ?_⟩
+  have hp : a / 2 * M B K ≤ d * (fs.map fun f => f B K).sum := by
+    change a * M B K ≤ _ + _ at hbk
+    linarith only [hbk]
+  exact ⟨(mul_nonneg (half_pos ha).le (List.sum_nonneg (hw hB hK ts))).trans hp,
+    fun t ht he => (mul_le_mul_of_nonneg_left (hm hB hK t ht he) (half_pos ha).le).trans hp⟩
+
+end Lead
+
 /-- The sum of `fs`, each read by the term at its place, is read by `Lead.sum`. -/
 theorem Lead.sum_reads {fs : List (ℝ → ℝ → ℝ)} {ts : List Lead} (h : List.Forall₂ Reads fs ts) {l : Lead}
-    (hl : Lead.sum ts = .ok l) : Reads (fun B K => (fs.map fun f => f B K).sum) l := sorry
+    (hl : Lead.sum ts = .ok l) : Reads (fun B K => (fs.map fun f => f B K).sum) l := by
+  obtain ⟨o, ⟨w, hw, he⟩, ho, rfl⟩ :
+      ∃ o, (∃ w ∈ survivors ts, w.order = o) ∧ (∀ t ∈ survivors ts, t.order.le o = true) ∧
+        l = ⟨o, sumSign o (survivors ts)⟩ := by
+    unfold sum at hl
+    cases hs : survivors ts with
+    | nil => simp [hs] at hl
+    | cons t us =>
+      cases hf : us.foldlM (fun x u => top x u.order) t.order with
+      | error => simp [hs, hf, bind, Except.bind] at hl
+      | ok o =>
+        obtain ⟨hw, ho⟩ := fold_top hf
+        exact ⟨o, hw, ho, by simpa [hs, hf, bind, Except.bind, pure, Except.pure] using hl.symm⟩
+  have hall (t : Lead) (ht : t ∈ ts) : t.order.le o = true := by
+    by_cases hs : t ∈ survivors ts
+    · exact ho t hs
+    obtain ⟨u, hu, _, hl⟩ := dominated ht hs
+    have hut := ho u hu
+    simp only [Order.below, Order.le, Bool.and_eq_true, decide_eq_true_eq] at hl hut ⊢
+    exact ⟨hl.1.trans hut.1, hl.2.le.trans hut.2⟩
+  obtain ⟨b, hb, up⟩ := sum_upper h hall
+  apply reads_iff.mpr
+  dsimp only [sumSign]
+  split
+  · rename_i hn
+    simp only [List.all_eq_true, beq_iff_eq] at hn
+    obtain ⟨a, ha, lo⟩ := sum_lower h (d := -1) (by simp) (by
+      intro t ht
+      simp [hn t ht, Sgn.Lower, Sgn.exact])
+    refine ⟨a, ha, b, hb, (lo.and up).mono fun B _ K _ ⟨⟨_, low⟩, hi⟩ => ⟨?_, hi⟩⟩
+    simpa [he, Sgn.Lower] using low w hw (by simp [hn w hw, Sgn.exact])
+  split
+  · rename_i hp
+    simp only [List.all_eq_true, Bool.or_eq_true, beq_iff_eq] at hp
+    obtain ⟨a, ha, lo⟩ := sum_lower h (d := 1) (by simp) (by
+      intro t ht
+      rcases hp t ht with hs | hs <;> simp [hs, Sgn.Lower, Sgn.exact])
+    refine ⟨a, ha, b, hb, (lo.and up).mono fun B _ K _ ⟨⟨pos, low⟩, hi⟩ => ⟨?_, hi⟩⟩
+    split
+    · rename_i hw'
+      simp only [List.any_eq_true, Bool.and_eq_true, beq_iff_eq] at hw'
+      obtain ⟨t, ht, hto, hs⟩ := hw'
+      simpa [hto, Sgn.Lower] using low t ht (by simp [hs, Sgn.exact])
+    · simpa [Sgn.Lower] using pos
+  · exact ⟨1, one_pos, b, hb, up.mono fun _ _ _ _ hi => ⟨trivial, hi⟩⟩
 
 theorem Lead.mul_reads {f g : ℝ → ℝ → ℝ} {x y : Lead} (hf : Reads f x) (hg : Reads g y) :
     Reads (fun B K => f B K * g B K) (x.mul y) := by
