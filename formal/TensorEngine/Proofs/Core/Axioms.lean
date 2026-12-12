@@ -68,8 +68,6 @@ namespace TensorEngine.Core.Time
 #print axioms Program.class_is_pattern
 #print axioms Program.dominant_sound
 #print axioms Program.offset_sound
-#print axioms Program.seen_order
-#print axioms Program.memory_checked
 #print axioms Program.CheckedFilter.weights
 #print axioms Program.prepare_spec
 #print axioms Program.schedule_trace

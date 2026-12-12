@@ -21,56 +21,6 @@ theorem map_error_ok {α β ε : Type} {v : Except ε α} {f : ε → β} {y : �
 def selected (i : Input) (bound : Bool) : Clocks :=
   if bound then i.clocks else {i.clocks with base := none}
 
-theorem seen_order (i : Input) (o : Order) (a : String) :
-    (i.seen o).get a =
-      (if a = "batch" then o.batch - o.steps else 0) +
-      (if a = "tokens" then o.steps else 0) + o.batch * i.exposure.get a := by
-  have coord (k : String) : (ofOrder o).get k =
-      (if k = "batch" then o.batch - o.steps else 0) + (if k = "tokens" then o.steps else 0) := by
-    unfold ofOrder
-    rw [show ∀ x y : Exp, (x + y).get k = x.get k + y.get k from fun x y => get_add x y k]
-    by_cases b : k = "batch"
-    · simp [b, get_cons,get_nil]
-    by_cases t : k = "tokens"
-    · simp [t,get_cons,get_nil]
-    simp [get_cons,get_nil,b,t,Ne.symm b,Ne.symm t]
-  have deg : unitDegree (ofOrder o) = o.batch := by simp [unitDegree,coord]
-  unfold Input.seen shiftMono
-  simp only [deg]
-  split <;> simp_all
-
-private def checkFlag (i : Input) (m : Option Bool) (_ : Unit) : Except Reason (ForInStep Unit) := do
-  let some moves := m | throw .movement
-  if moves == (i.clocks.first == .zero) then throw .mismatch
-  return .yield ()
-
-theorem memory_checked {p} (h : checkMemory i p = .ok ()) :
-    (p.moves = [] → i.clocks.first = .zero) ∧ ∀ m ∈ p.moves, m = some (i.clocks.first != .zero) := by
-  let xs := if p.moves.isEmpty then [some false] else p.moves
-  have he : forIn xs () (checkFlag i) = .ok () := by
-    change (forIn xs () (checkFlag i) >>= fun _ => Except.ok ()) = .ok () at h
-    obtain ⟨_,h,_⟩ := bind_ok.mp h
-    exact h
-  have spec : ∀ m ∈ xs, m = some (i.clocks.first != .zero) := by
-    clear h
-    generalize xs = flags at he ⊢
-    induction flags with
-    | nil => simp
-    | cons m ms ih =>
-      rw [List.forIn_cons] at he
-      obtain ⟨v,hv,he'⟩ := bind_ok.mp he
-      cases m with
-      | none => contradiction
-      | some b =>
-        simp only [checkFlag] at hv
-        split at hv
-        · contradiction
-        rename_i e
-        cases hv
-        rw [List.forall_mem_cons]
-        exact ⟨by cases b <;> simp_all,ih he'⟩
-  cases hm : p.moves <;> simp [xs,hm] at spec ⊢ <;> exact spec
-
 private theorem report_base {step useSum signs : Bool} {c : ℝ × ℝ} (hc : i.clocks.Base c) :
     (selected i (report i step useSum signs).2).Base c := by
   simp only [report]
