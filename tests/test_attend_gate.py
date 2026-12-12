@@ -45,8 +45,8 @@ BLOCKS = {"heads": ("heads", None, False, False, False, False, False),
 # values read a norm of a vanishing fixed-size draw (d -> m -> d at n^-1/2) through: case -> (map, norm kind)
 BRANCHES = {"sigmoid_layer": ("sigmoid", "layer"),
             "zero_sum": ("zero_sum", "rms"), "drawn_sum": ("drawn_sum", "rms")}
-# a gated statistic refuses as `Stat.gated`, or where `latent` reads it, as a factor that may cancel
-GATED = r"Stat\.gated|noncancelling"
+# a gated statistic refuses as `Stat.gated`
+GATED = r"Stat\.gated"
 # case -> (the tensor whose executed row mean square is read, the tensor whose `Stat.gated` is the verdict)
 READS = {"moe_gate": ("moe", "moe")}
 GRAPH_CASE = {"moe_gate": "moe"}
