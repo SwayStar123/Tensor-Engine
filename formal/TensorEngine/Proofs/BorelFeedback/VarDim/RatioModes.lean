@@ -1,5 +1,6 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.Modes
-import TensorEngine.Proofs.BorelFeedback.VarDim.RatioTracking
+import TensorEngine.Proofs.BorelFeedback.VarDim.RatioMarginal
+import TensorEngine.Proofs.BorelFeedback.VarDim.ObservationAdmission
+import TensorEngine.Proofs.BorelFeedback.VarDim.JointLaw
 
 open Set Filter MeasureTheory
 open scoped ENNReal Topology
@@ -24,7 +25,14 @@ lemma ratio_modes {ρ : C → ℝ} (hρ : ∀ b, 0 < ρ b) (h : ExactHyp P (P.ba
       (∃ s : ℕ, Summable (fun j => (w j)⁻¹ ^ s)) →
       ConditionalAS.{u} P .source c f n (fun _ => P.balanced ρ)) ∧
     DistinctRows (K := K) P .source n (P.balanced ρ) := by
-  sorry
+  obtain ⟨hb,he,hm,ha⟩ := ratio_marginal_modes.{u} P c f hρ h n w hn hw
+  have hh := comp_to_hybrid h
+  refine ⟨hb,he,hm,ha,distinct_rows_of_class_limits (hybrid_joint_borel P c f hh) ?_
+    (schedule_min_tendsto hρ hn hw)⟩
+  intro b g hg hB
+  have hTest := hybrid_class_observation hh b hg hB
+  apply ((vardim_hybrid_local.{0} hρ hTest).2.2 n w hn).1 hw
+  simp only [allDraws,compl_univ,measure_empty,tendsto_const_nhds]
 
 /-- P446 3.2(4b): bounded and polynomial modes need only the single positive limiting ratio. -/
 theorem vardim_feedback_ratio_modes {ρ : C → ℝ} (hρ : ∀ b, 0 < ρ b) (h : ExactHyp P (P.balanced ρ) K c f)
