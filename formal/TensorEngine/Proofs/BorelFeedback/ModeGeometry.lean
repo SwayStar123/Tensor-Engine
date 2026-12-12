@@ -79,15 +79,16 @@ lemma packed_exchangeable (h : Standing P K) (hp : IsProbabilityMeasure (P.pop K
     _ = μ.map pack := congrArg (fun ν => ν.map pack) (he n π)
 
 /-- Packed pseudo-Lipschitz observables have a polynomial radius envelope before exact reconstruction. -/
-lemma packed_pseudoLipschitz_osc (h : Standing P K) {f : Row (K+L) → ℝ}
+lemma packed_pseudoLipschitz_osc_before (h : Standing P K) {k : ℕ} (hk : k ≤ K)
+    {f : Row (k+L) → ℝ}
     {C : ℝ} {p : ℕ} (hf : Limits.PseudoLipschitz f C p) :
     P.osc (fun x => f (Fin.append x.1 x.2)) := by
-  let D := Fintype.card ↑(P.pos K)
-  let E := Fintype.card ↑(P.deadAt Set.univ K)
-  let A := P.surrogate Set.univ K
-  let t₀ := (P.pop K).θ
-  let pack (u : Row D) (v : Row E) (t : Row L) := Fin.append (P.merge K u v) t
-  have hm := (reduced_probability_moments h K le_rfl).2
+  let D := Fintype.card ↑(P.pos k)
+  let E := Fintype.card ↑(P.deadAt Set.univ k)
+  let A := P.surrogate Set.univ k
+  let t₀ := (P.pop k).θ
+  let pack (u : Row D) (v : Row E) (t : Row L) := Fin.append (P.merge k u v) t
+  have hm := (reduced_probability_moments h k hk).2
   let Q := 4 + 2 * ‖A‖ + 2 * ‖t₀‖
   let S := |C| * Q ^ p
   have hS : 0 ≤ S := by
@@ -97,7 +98,7 @@ lemma packed_pseudoLipschitz_osc (h : Standing P K) {f : Row (K+L) → ℝ}
   have hG : Measurable G := by
     dsimp [G]
     fun_prop
-  have hEnv : Envelope (P.reducedLaw K) 1 (fun r u => (S*r) * G u) := by
+  have hEnv : Envelope (P.reducedLaw k) 1 (fun r u => (S*r) * G u) := by
     refine ⟨zero_lt_one, ⟨S, p, ?_⟩, fun r _ _ => (hm p).const_mul (S*r), ?_⟩
     · intro r hr hrr
       refine ⟨hG.const_mul _, fun u => ?_⟩
@@ -106,18 +107,18 @@ lemma packed_pseudoLipschitz_osc (h : Standing P K) {f : Row (K+L) → ℝ}
         positivity
       exact ⟨mul_nonneg (mul_nonneg hS hr.le) h0, mul_le_mul_of_nonneg_right (by nlinarith) h0⟩
     · simp_rw [integral_const_mul]
-      have hc : Continuous (fun r : ℝ => (S*r) * ∫ u, G u ∂(P.reducedLaw K)) :=
+      have hc : Continuous (fun r : ℝ => (S*r) * ∫ u, G u ∂(P.reducedLaw k)) :=
         (continuous_const.mul continuous_id).mul continuous_const
-      have ht : Tendsto (fun r : ℝ => (S*r) * ∫ u, G u ∂(P.reducedLaw K))
-          (𝓝[Set.Ioi 0] 0) (𝓝 ((S*0) * ∫ u, G u ∂(P.reducedLaw K))) :=
+      have ht : Tendsto (fun r : ℝ => (S*r) * ∫ u, G u ∂(P.reducedLaw k))
+          (𝓝[Set.Ioi 0] 0) (𝓝 ((S*0) * ∫ u, G u ∂(P.reducedLaw k))) :=
         (hc.tendsto 0).mono_left nhdsWithin_le_nhds
       simpa only [mul_zero, zero_mul] using ht
   have hx (u : Row D) (v : Row E) (t : Row L) : ‖pack u v t‖ ≤ ‖u‖ + ‖v‖ + ‖t‖ :=
-    (norm_append_le _ _).trans (add_le_add (norm_merge_le P K u v) le_rfl)
+    (norm_append_le _ _).trans (add_le_add (norm_merge_le P k u v) le_rfl)
   refine ⟨1, (|f 0| + |C|) * (2 + ‖t₀‖)^(p+1), p+1, ∅, (fun r u => (S*r) * G u), ⟨?_, hEnv,
     MeasurableSet.empty, measure_empty, ?_, ?_⟩⟩
-  · refine hf.continuous.measurable.comp ((Fin.continuous_append K L).measurable.comp ?_)
-    exact ((continuous_merge P K).measurable.comp measurable_fst).prodMk measurable_snd
+  · refine hf.continuous.measurable.comp ((Fin.continuous_append k L).measurable.comp ?_)
+    exact ((continuous_merge P k).measurable.comp measurable_fst).prodMk measurable_snd
   · intro u v t ht
     have ht' := (norm_le_norm_sub_add t t₀).trans (add_le_add ht le_rfl)
     have hnorm : 1 + ‖pack u v t‖ ≤ (2 + ‖t₀‖) * (1 + ‖u‖ + ‖v‖) := by
@@ -128,7 +129,7 @@ lemma packed_pseudoLipschitz_osc (h : Standing P K) {f : Row (K+L) → ℝ}
       _ ≤ (|f 0| + |C|) * ((2 + ‖t₀‖) * (1 + ‖u‖ + ‖v‖))^(p+1) := by gcongr
       _ = _ := by rw [mul_pow, mul_assoc]
   · intro r hr hrr u _ v t hv ht
-    have hMv : ‖P.merge K u v - P.merge K u (A u)‖ ≤ ‖v - A u‖ := by
+    have hMv : ‖P.merge k u v - P.merge k u (A u)‖ ≤ ‖v - A u‖ := by
       refine (pi_norm_le_iff_of_nonneg (norm_nonneg _)).2 fun j => ?_
       simp only [Pi.sub_apply, Program.merge, picked]
       split_ifs
@@ -138,7 +139,7 @@ lemma packed_pseudoLipschitz_osc (h : Standing P K) {f : Row (K+L) → ℝ}
     have hdiff : ‖pack u v t - pack u (A u) t₀‖ ≤ r := by
       refine (pi_norm_le_iff_of_nonneg hr.le).2 (Fin.addCases (fun j => ?_) (fun j => ?_))
       · simpa only [pack, Pi.sub_apply, Fin.append_left] using
-          (norm_le_pi_norm (P.merge K u v - P.merge K u (A u)) j).trans (hMv.trans hv)
+          (norm_le_pi_norm (P.merge k u v - P.merge k u (A u)) j).trans (hMv.trans hv)
       · simpa only [pack, Pi.sub_apply, Fin.append_right] using
           (norm_le_pi_norm (t - t₀) j).trans ht
     have hv' : ‖v‖ ≤ r + ‖A‖ * ‖u‖ :=
@@ -158,6 +159,11 @@ lemma packed_pseudoLipschitz_osc (h : Standing P K) {f : Row (K+L) → ℝ}
       _ = (S*r) * G u := by
         simp only [S, G, mul_pow]
         ring
+
+lemma packed_pseudoLipschitz_osc (h : Standing P K) {f : Row (K+L) → ℝ}
+    {C : ℝ} {p : ℕ} (hf : Limits.PseudoLipschitz f C p) :
+    P.osc (fun x => f (Fin.append x.1 x.2)) :=
+  packed_pseudoLipschitz_osc_before h le_rfl hf
 
 lemma packed_pseudoLipschitz_comp (h : HybridHyp P K ∅ c) {f : Row (K+L) → ℝ}
     {C : ℝ} {p : ℕ} (hf : Limits.PseudoLipschitz f C p) :
