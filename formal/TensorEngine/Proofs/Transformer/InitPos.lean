@@ -91,6 +91,21 @@ lemma sum_gv_gF :
           (.row (φ (.x (Fin.last c.L) p)))) := by
   gv_tac
 
+lemma sum_gv_gA (l : Fin c.L) :
+    ∑ i, f (((tfF c).net.vgrad (.gA l)).l i) (((tfF c).net.vgrad (.gA l)).r i) =
+      ∑ p, f (.row (.inl (.ad (.a l p))))
+        (.scl (fun u : Fin 1 → ℝ => NormNet.sN c.εN (u 0)) (fun _ => φ (.msx l.castSucc p))
+          (.row (φ (.x l.castSucc p)))) := by
+  gv_tac
+  rw [Finset.sum_eq_single l] <;> simp (config := {contextual := true})
+
+lemma sum_gv_gM (l : Fin c.L) :
+    ∑ i, f (((tfF c).net.vgrad (.gM l)).l i) (((tfF c).net.vgrad (.gM l)).r i) =
+      ∑ p, f (.row (.inl (.ad (.b l p))))
+        (.scl (fun u : Fin 1 → ℝ => NormNet.sN c.εN (u 0)) (fun _ => φ (.msy l p)) (.row (φ (.y l p)))) := by
+  gv_tac
+  rw [Finset.sum_eq_single l] <;> simp (config := {contextual := true})
+
 lemma sum_gv_rd (o : Fin c.O) :
     ∑ i, f (((tfF c).net.vgrad (.rd o)).l i) (((tfF c).net.vgrad (.rd o)).r i) =
       ∑ p, f (.scl (fun u : Fin 1 → ℝ => u 0) (fun _ => .inl (.ad (.f p o))) (.row (φ (.z p)))) (.cst 1) := by
@@ -99,6 +114,27 @@ lemma sum_gv_rd (o : Fin c.O) :
   rw [Finset.sum_eq_single o] <;> simp (config := {contextual := true})
 
 end Sums
+
+/-- The pairs of g are (Lr p, Rr p) up to zero left factors. -/
+abbrev PairsAre (g : Outer (tfF c).GTag (Vec c.L c.d c.O)) (Lr Rr : Fin c.S → GRE c) : Prop :=
+  ∀ (f : GRE c → GRE c → ℝ), (∀ r, f (.cst 0) r = 0) → ∑ i, f (g.l i) (g.r i) = ∑ p, f (Lr p) (Rr p)
+
+/-- The Gram criterion of the pairs (fl p, fr p). -/
+abbrev GramPosP (fl fr : Fin c.S → GRE c) : Prop :=
+  0 < ∑ p, ∑ q, (∫ ξ, row0 c T (fl p) ξ * row0 c T (fl q) ξ ∂(stdPi ((tfF c).net.K T))) *
+    ∫ ξ, row0 c T (fr p) ξ * row0 c T (fr q) ξ ∂(stdPi ((tfF c).net.K T))
+
+omit c in
+/-- The criterion on the pairs of g is the criterion on its nonzero pairs. -/
+lemma GramPos.of_pairs {c : Cfg} {T : ℕ} {g : Outer (tfF c).GTag (Vec c.L c.d c.O)} {Lr Rr : Fin c.S → GRE c}
+    (hs : PairsAre g Lr Rr) (h : GramPosP T Lr Rr) : GramPos T g := by
+  refine lt_of_lt_of_eq h ?_
+  symm
+  refine (hs (fun L R => ∑ j, (∫ ξ, row0 c T L ξ * row0 c T (g.l j) ξ ∂(stdPi ((tfF c).net.K T))) *
+    ∫ ξ, row0 c T R ξ * row0 c T (g.r j) ξ ∂(stdPi ((tfF c).net.K T))) fun r => by simp [row0, Net.reR_cst]).trans ?_
+  refine sum_congr rfl fun p _ => ?_
+  exact hs (fun L R => (∫ ξ, row0 c T (Lr p) ξ * row0 c T L ξ ∂(stdPi ((tfF c).net.K T))) *
+    ∫ ξ, row0 c T (Rr p) ξ * row0 c T R ξ ∂(stdPi ((tfF c).net.K T))) fun r => by simp [row0, Net.reR_cst]
 
 include hc
 
@@ -117,10 +153,6 @@ omit hc hz in
 lemma row0_cst_zero (r : GRE c) (gf : (Fin ((tfF c).net.K T) → ℝ) → ℝ) (ξ : Fin ((tfF c).net.K T) → ℝ) :
     (∫ ξ', row0 c T (.cst 0) ξ' * gf ξ' ∂(stdPi ((tfF c).net.K T))) * row0 c T r ξ = 0 := by
   simp [row0, Net.reR_cst]
-
-/-- The pairs of g are (Lr p, Rr p) up to zero left factors. -/
-abbrev PairsAre (g : Outer (tfF c).GTag (Vec c.L c.d c.O)) (Lr Rr : Fin c.S → GRE c) : Prop :=
-  ∀ (f : GRE c → GRE c → ℝ), (∀ r, f (.cst 0) r = 0) → ∑ i, f (g.l i) (g.r i) = ∑ p, f (Lr p) (Rr p)
 
 /-- **Gram positivity from a correlation with a readout row's init**, for gradient pairs (Lr p, Rr p). -/
 lemma gramPos_rd (o : Fin c.O) {g : Outer (tfF c).GTag (Vec c.L c.d c.O)} (hg : g.Reg (tfF c).net.Bdd)
@@ -192,6 +224,18 @@ lemma integral_dx_mul_rd (o : Fin c.O) (l : Fin (c.L + 1)) (p : Fin c.S) :
   simp_rw [mul_comm (row0 c T _ _)]
   exact integral_rd_mul_dx T hc hz o l p
 
+lemma integral_ado_mul_rd (o : Fin c.O) (l : Fin c.L) (h : Fin c.H) (p : Fin c.S) :
+    ∫ ξ, row0 c T (.row (.inl (.ad (.o l h p)))) ξ * xiV c T (.rd o) ξ ∂(stdPi ((tfF c).net.K T)) =
+      c.res * bTop T o p := by
+  simp_rw [row0_ad_o T, mul_assoc]
+  rw [integral_const_mul, integral_dy_mul_rd T hc hz o l p]
+
+lemma integral_adn_mul_rd (o : Fin c.O) (l : Fin c.L) (p : Fin c.S) :
+    ∫ ξ, row0 c T (.row (.inl (.ad (.dn l p)))) ξ * xiV c T (.rd o) ξ ∂(stdPi ((tfF c).net.K T)) =
+      c.res * bTop T o p := by
+  simp_rw [row0_ad_dn T, mul_assoc]
+  rw [integral_const_mul, integral_dx_mul_rd T hc hz o l.succ p]
+
 /-! ### The matrices W_O and W_down -/
 
 variable (htok : ∀ p q, ∑ a, c.x p a * c.x q a = if p = q then 1 else 0) {o : Fin c.O} (hb : ∃ p, bTop T o p ≠ 0)
@@ -201,11 +245,7 @@ include htok hb hres
 /-- **W_O^{lh}: the step-0 gradient Gram is positive.** -/
 theorem gramPos_o (l : Fin c.L) (h : Fin c.H) : GramPos T ((tfF c).net.mgrad (.o l h)) := by
   refine gramPos_rd T hc o ((tfF_netReg hc).mgrad _) (fun f hf => sum_gm_o f l h hf) ?_
-  have hL : ∀ p, ∫ ξ', row0 c T (.row (.inl (.ad (.o l h p)))) ξ' * xiV c T (.rd o) ξ'
-      ∂(stdPi ((tfF c).net.K T)) = c.res * bTop T o p := fun p => by
-    simp_rw [row0_ad_o T, mul_assoc]
-    rw [integral_const_mul, integral_dy_mul_rd T hc hz o l p]
-  simp_rw [hL]
+  simp_rw [integral_ado_mul_rd T hc hz o l h]
   obtain ⟨r₀, hr₀⟩ := exists_causal_ne (b := fun p => c.res * bTop T o p)
     (hb.imp fun _ hp => mul_ne_zero hres hp) fun p j => ms0 c T (φ (.s l h p j))
   refine pos_of_moves T (plx_wsum_row T hc _ fun p => .A l h p) ?_
@@ -225,11 +265,7 @@ theorem gramPos_o (l : Fin c.L) (h : Fin c.H) : GramPos T ((tfF c).net.mgrad (.o
 theorem gramPos_down (hact : ∀ y, ∃ y', c.act y' ≠ c.act y) (l : Fin c.L) :
     GramPos T ((tfF c).net.mgrad (.down l)) := by
   refine gramPos_rd T hc o ((tfF_netReg hc).mgrad _) (fun f hf => sum_gm_down f l hf) ?_
-  have hL : ∀ p, ∫ ξ', row0 c T (.row (.inl (.ad (.dn l p)))) ξ' * xiV c T (.rd o) ξ'
-      ∂(stdPi ((tfF c).net.K T)) = c.res * bTop T o p := fun p => by
-    simp_rw [row0_ad_dn T, mul_assoc]
-    rw [integral_const_mul, integral_dx_mul_rd T hc hz o l.succ p]
-  simp_rw [hL]
+  simp_rw [integral_adn_mul_rd T hc hz o l]
   refine pos_of_moves T (AdamMlp.Plx.sum _ fun p _ => (plx_const _).mul
     (plx_row0 T hc (e := .lip c.act (.row (φ (.hid l p)))) ⟨hc.act, trivial⟩)) ?_
   have hrow : ∀ ζ, ∑ p, c.res * bTop T o p * row0 c T (.lip c.act (.row (φ (.hid l p)))) ζ

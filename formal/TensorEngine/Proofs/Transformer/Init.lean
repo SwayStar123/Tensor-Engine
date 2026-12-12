@@ -47,7 +47,7 @@ def GBack : (tfF c).GTag → Prop
 lemma last_ne_castSucc {L : ℕ} (l : Fin L) : Fin.last L ≠ l.castSucc := (Fin.castSucc_lt_last l).ne'
 
 /-- The step-0 adjoint of a row: the pushes of every instruction's cotangents to it. -/
-local macro "adj_simp" : tactic => `(tactic| simp [FNet.cots, tfF_ins_eq, tfFins, fgnorm, fnrm, fsmul, FE.vjpRow,
+macro "adj_simp" : tactic => `(tactic| simp [FNet.cots, tfF_ins_eq, tfFins, fgnorm, fnrm, fsmul, FE.vjpRow,
   Function.comp_def, RE.map, FE.toRE, ite_and, Finset.sum_add_distrib, Net.reR_cst, Net.reR_sum, Net.reR_scl,
   Net.reR_ite, Net.reR_vmul, Net.reR_bmul, Net.reR_lip, Net.reR_vpar, last_ne_castSucc])
 

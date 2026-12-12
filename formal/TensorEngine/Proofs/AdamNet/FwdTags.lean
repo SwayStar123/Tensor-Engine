@@ -103,6 +103,13 @@ lemma idx_fw_lt (a : Tag) {b : F.GTag} (hb : ∀ a', b ≠ F.fw a') : F.net.N.id
   · exact absurd rfl (hb a')
   all_goals simp only [net, AttnNet.Numbering.ofKey, grk, fw]; omega
 
+/-- Forward tags rank below every other tag. -/
+lemma rk_fw_lt (a : Tag) {b : F.GTag} (hb : ∀ a', b ≠ F.fw a') : F.net.N.rk (F.fw a) < F.net.N.rk b := by
+  have : F.N.rk a < F.R := Nat.lt_succ_of_le (le_sup (f := F.N.rk) (mem_univ a))
+  rcases b with (a' | a' | a') | ⟨a', j⟩
+  · exact absurd rfl (hb a')
+  all_goals simp only [net, AttnNet.Numbering.ofKey, grk, fw]; omega
+
 /-- The rows of the generated network by kind. -/
 lemma ins_row_eq {b : F.GTag} {e : RE F.GTag Vec} (h : F.net.ins b = .row e) :
     (∃ a e₀, b = F.fw a ∧ F.ins a = .row e₀ ∧ e = e₀.toRE F.fw) ∨
