@@ -174,7 +174,7 @@ theorem thetaStarG_val (h : MatAgree mat mat' K) : ∀ k ≤ K,
       rw [ih, newRowStar_val tr σ φ ψ _ h (by omega)]
 
 /-- The limit row (by index) and the stored moments of programs whose matrices agree and whose horizons are equal. -/
-theorem limit_val {K K' : ℕ} (hK : K = K') (h : MatAgree mat mat' K) (ξ : Fin K → ℝ) (ξ' : Fin K' → ℝ)
+theorem limit_val {K K' : ℕ} (hK : K = K') (h : MatAgree mat mat' K') (ξ : Fin K → ℝ) (ξ' : Fin K' → ℝ)
     (hξ : eg ξ = eg ξ') :
     eg (zG mat tr σ φ K (thetaStarG mat tr σ φ ψ K K) ξ) = eg (zG mat' tr σ φ K' (thetaStarG mat' tr σ φ ψ K' K') ξ') ∧
       ∀ b, pg (thetaStarG mat tr σ φ ψ K K) 4 b b = pg (thetaStarG mat' tr σ φ ψ K' K') 4 b b := by
@@ -183,5 +183,11 @@ theorem limit_val {K K' : ℕ} (hK : K = K') (h : MatAgree mat mat' K) (ξ : Fin
   subst hξ'
   rw [thetaStarG_val tr σ φ ψ h K le_rfl, zG_val tr σ φ _ _ h]
   exact ⟨rfl, fun _ => rfl⟩
+
+/-- Integrals over Gaussian rows of equal horizons, for functions that agree on the common coordinates. -/
+lemma integral_stdPi_cast {K K' : ℕ} (hK : K = K') (f : (Fin K → ℝ) → ℝ) (g : (Fin K' → ℝ) → ℝ)
+    (h : ∀ ξ ξ', eg ξ = eg ξ' → f ξ = g ξ') : ∫ ξ, f ξ ∂stdPi K = ∫ ξ, g ξ ∂stdPi K' := by
+  subst hK
+  exact integral_congr_ae (Filter.Eventually.of_forall fun ξ => h ξ ξ rfl)
 
 end TensorEngine.Programs.GenX
