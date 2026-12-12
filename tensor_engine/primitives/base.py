@@ -617,7 +617,7 @@ class Primitive:
         """Every operand read of this variant, declared or the rule set's (for introspection), with a re-selecting
         ranking's margin (`margin_reads`)."""
         return self.declared_regime_reads(op) + margin_reads(op) + (
-            () if self.rule_set is None else semantics.regime_reads(self.rule_set, op))
+            () if self.rule_set is None else semantics.regime_reads(self._rules(op), op))
 
     def unattained_inputs(self, op, claim, graph) -> frozenset[int]:
         """The inputs whose results (their gradient, and the op's output) rest on ``claim`` (`Claim.unattained`) as an

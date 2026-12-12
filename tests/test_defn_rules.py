@@ -187,3 +187,28 @@ def test_builtin_rule_is_instantiated_on_the_actual_expression(monkeypatch):
     monkeypatch.setattr(primitive, "defn", lambda op: changed)
     with pytest.raises(DerivationError, match="registered instruction"):
         primitive._rules(op)
+
+
+def test_a_scan_cannot_borrow_a_different_transition_in_the_same_family(monkeypatch):
+    from tensor_engine.primitives import of
+    graph, (q, v), _ = _repeated()
+    erased = graph.delta_rule(q, q, v, None, None, "erase").producer
+    kept = graph.delta_rule(q, q, v, None, None, "keep", erase=False).producer
+    primitive = of(erased)
+    assert primitive._rules(erased) is primitive.rule_set
+    changed = primitive.defn(kept)
+    monkeypatch.setattr(primitive, "defn", lambda op: changed)
+    with pytest.raises(DerivationError, match="theorem's actual labelled arguments"):
+        primitive._rules(erased)
+
+
+def test_reductions_bind_occurrences_even_when_their_dims_are_identical():
+    graph, inputs, a = _repeated()
+    for axis in (2, 3):
+        over = (a.labels[axis],)
+        good = t.red("sum", over, a, axes=(axis,))
+        bad = t.red("sum", over, a, axes=(5 - axis,))
+        with pytest.raises(DerivationError, match="labelled axes"):
+            graph.define(t.Defn(bad), inputs, "wrong")
+        y = graph.define(t.Defn(good), inputs, f"sum{axis}")
+        assert y.producer.attrs["reduce_axes"] == (axis,)

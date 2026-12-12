@@ -354,8 +354,8 @@ def evaluate(out, op, xs, ctx) -> Law:
                 return _selected(parts, op, read, ctx)
             if y.fn == "mul" and isinstance(y.args[1], t.Fac):
                 return read(y.args[0]).scaled(ctx.factor(op))
-        if isinstance(y, t.Rec) and scan.rank_one(y):
-            return opaque(moments(y, op, [x.moments for x in xs], ctx))
+        if isinstance(y, t.Rec) and (transition := scan.rank_one(y)):
+            return opaque(moments(y, transition, op, [x.moments for x in xs], ctx))
         raise NotImplementedError(f"{op.output.name}: no moment law for {type(y).__name__}")
     return read(out)
 
