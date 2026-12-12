@@ -85,11 +85,9 @@ def channels():
     d = g.dim("channels", base_size=3)
     x = g.input("x", d, encoding=DENSE)
     x.layout = ("batch", d, g.seq)
-    h = g.gain(x, "gain", (d,))
-    h.producer.attrs["channel_axis"] = 1
+    h = g.gain(x, "gain", (d,), channel_axis=1)
     y = g.bias(h, "bias", zero_init=False, param_slice=(Fraction(0), Fraction(1, 2)),
-               param_dims=(g.dim("packed", base_size=6),))
-    y.producer.attrs["channel_axis"] = 1
+               param_dims=(g.dim("packed", base_size=6),), channel_axis=1)
     g.loss(y, MSE)
     return g
 
