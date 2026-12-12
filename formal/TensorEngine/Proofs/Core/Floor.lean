@@ -164,12 +164,13 @@ namespace TensorEngine.Core.Cert
 
 open TensorEngine.Rules
 
-/-- A premised branch rests on its table family's premise at the op, stated and not decided by the engine. -/
+/-- A premised branch rests on its table family's premise at the op, stated for it and not decided by the engine. -/
 theorem floorPremised_stated (c : Cert) (g : GOp) (f : Protocol.Fields) (h : c.floorPremised g f = true) :
     ∃ family, (floorReading (Protocol.str f "floor_bound" "0" == "1"), family) ∈ Generated.readingsAt ∧
-      s!"{family} at {g.out}" ∈ c.stated ∧ (c.decided.lookup s!"{family} at {g.out}").isNone = true := by
+      c.statedFor g.out s!"{family} at {g.out}" = true ∧
+      (c.decided.lookup s!"{family} at {g.out}").isNone = true := by
   unfold Cert.floorPremised at h
-  simp only [List.any_eq_true, Bool.and_eq_true, beq_iff_eq, List.contains_iff_mem] at h
+  simp only [List.any_eq_true, Bool.and_eq_true, beq_iff_eq] at h
   obtain ⟨⟨key, family⟩, hm, hk, hs, hd⟩ := h
   subst hk
   exact ⟨family, hm, hs, hd⟩
