@@ -25,14 +25,15 @@ import numpy as np
 from .. import provenance, rulelang
 from ..assumptions import SPREAD_MEMBERS, Stated
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
-from ..exponents import is_mono
-from ..graph import SUMMED, Dim, Graph, Tensor
+from ..exponents import ONE, is_mono
+from ..defn import term
+from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Require, Var, claim
 from ..rulelang import semantics
 from ..index_maps import IndexMap, Map, position_wise
 from .base import (first_order, ANY, FEATURES, NONNEGATIVE, POSITION, SCALE, Dependence, Primitive, Sums,
-                   attr_axes, coupled_examples, gradient_formed, own_first, passes, same_axes, unmasked)
+                   attr_axes, coupled_examples, gradient_formed, own_first, passes, unmasked)
 from ..constants import correlation_midpoint
 from ..softmax_mehler import BACKWARD, FORWARD, MehlerSeries
 from ..softmax_moments import KEY, expect
@@ -58,14 +59,38 @@ class FeatureSoftmax(Primitive):
     assumes = (SPREAD_MEMBERS,)
     normalises = (OVER, (0,))
 
+    def defn(self, op):
+        x, = op.inputs
+        features = term.features(x.dims)
+        if "groups" not in op.attrs:
+            along = term.feature(op.attrs["over"], attr=("over", 0))
+            scores = term.Input(term.laid_out(x, (*features[:-1], along)), 0)
+            out = term.softmax(scores, along)
+        else:
+            axis, ids = op.attrs["axis"], op.attrs["groups"]
+            labels = list(term.laid_out(x, features, split=True))
+            pos = labels[axis] = replace(labels[axis], count=ONE)
+            scores = term.Input(tuple(labels), 0)
+            target = term.Label("target", term.POSITION, extent=pos)
+            same = term.pred(("=", ("table", ids, pos), ("table", ids, target)))
+            masked = term.co("where", same, scores, term.Const((), float("-inf")))
+            weights = term.softmax(masked, pos)
+            out = term.ein(scores.labels, weights, term.pred(("=", pos, target)))
+
+        def execute(xs, w, ctx):
+            import torch
+            if "groups" not in op.attrs:
+                return torch.softmax(xs[0], dim=-1)
+            x = xs[0].movedim(axis, -1)
+            same = _same_group(op, x.device)
+            shift = torch.where(same, x[..., None, :], float("-inf")).amax(-1)
+            e = torch.exp(x - shift)
+            return (e / (e @ same.to(e.dtype).T)).movedim(-1, axis)
+
+        return term.Defn(out, execute)
+
     def keeps_entries(self, op):
         return False
-
-    def axis_links(self, op):
-        links = same_axes(op, [0])
-        if "groups" not in op.attrs:                     # a grouped softmax normalises over a position axis
-            links[-1].append(("attr", "over", 0))        # the last axis
-        return links
 
     builders = ("feature_softmax", "group_softmax")
 
@@ -144,9 +169,6 @@ class FeatureSoftmax(Primitive):
         denominator, = softmax_forward(semantics.quantity(OVER, op), axes)
         return (replace(denominator, fixed_sums_of=logits),)
 
-    def count_dims(self, op):
-        return (Dim(SUMMED, semantics.quantity(OVER, op)),) if "groups" in op.attrs else ()
-
     rule_set = rulelang.RuleSet(
         "feature_softmax",
         # N weights summing to 1, each within e^{+-2M}/N for a logit range <= 2M (spread: assumed)
@@ -212,16 +234,6 @@ class FeatureSoftmax(Primitive):
         else:
             out = softmax_constants(finite, -1)
         return out.where(torch.as_tensor(self.divisor_nonzero(op, [False], step)), float("nan"))
-
-    def run(self, op, xs, w, ctx):
-        import torch
-        if "groups" not in op.attrs:
-            return torch.softmax(xs[0], dim=-1)
-        x = xs[0].movedim(op.attrs["axis"], -1)
-        same = _same_group(op, x.device)
-        shift = torch.where(same, x[..., None, :], float("-inf")).amax(-1)       # each entry's group max
-        e = torch.exp(x - shift)
-        return (e / (e @ same.to(e.dtype).T)).movedim(-1, op.attrs["axis"])
 
     def predict(self, op, xs, ctx):
         if "groups" in op.attrs:
