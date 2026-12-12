@@ -42,10 +42,6 @@ class Zero(Primitive):
         import torch
         return torch.zeros(step.out_shape, dtype=torch.float64)
 
-    def predict(self, op, xs, ctx):
-        return 0.0, 0.0
-
-
     def conformance_case(self):
         from ..validate import SMALL_SIZES, ConformanceCase
         return ConformanceCase(conformance_graph, allowance=SMALL_SIZES, optimizers=("adam",),

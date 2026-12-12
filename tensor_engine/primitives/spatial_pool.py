@@ -4,7 +4,7 @@ import math
 
 from ..defn import movement, term
 from .. import rulelang
-from ..errors import DerivationError, FirstStepRefused, LimitRefusal
+from ..errors import DerivationError, LimitRefusal
 from ..physical_layout import factors
 from ..index_maps import IndexMap, Map
 from .base import Dependence, Primitive, Sums, passes
@@ -261,9 +261,6 @@ class SpatialPool(Primitive):
         else:
             out = _fixed(out, config, maximum)
         return term.Defn(out, execute)
-
-    def predict(self, op, xs, ctx):
-        raise FirstStepRefused(f"{op.output.name}: spatial pooling moment statistics are not implemented")
 
     def conformance_case(self):
         from ..validate import SMALL_SIZES, ConformanceCase

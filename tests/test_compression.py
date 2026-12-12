@@ -345,7 +345,7 @@ def _grouped(**block):
 
 @pytest.mark.parametrize("scaled", [False, True], ids=["direct", "scaled"])
 def test_grouped_topk_visibility_keeps_the_scores_own_mask(scaled):
-    """The predicted visibility (`Keymask.predict`) of a grouped top-k over scores masked to a width-one window, also
+    """The predicted visibility (`Primitive.predict`) of a grouped top-k over scores masked to a width-one window, also
     through a positive scale between them, is the executed one: both groups selected, one finite key per row."""
     g, scores, selector, block = _grouped(base_size=2)
     window = g.keymask(scores, "window", "window", count=1)
@@ -353,7 +353,7 @@ def test_grouped_topk_visibility_keeps_the_scores_own_mask(scaled):
     grouped = g.keymask(held, "grouped", "topk", selector=selector, count=2, block=block)
     ctx = SimpleNamespace(notes={}, size=lambda dim: dim.base_size)
     for op in (window.producer, grouped.producer):
-        of(op).predict(op, [None] * len(op.inputs), ctx)
+        of(op).predict(op, [(1., 0.)] * len(op.inputs), ctx)
     executed = keymask(keymask(torch.zeros(1, 4, 4, dtype=DT), "window", count=1) * 2.0, "topk", count=2, block=2,
                        selector=torch.zeros(1, 4, 2, dtype=DT))
     assert (ctx.notes[grouped].mask(4) == torch.isfinite(executed)[0].numpy()).all()

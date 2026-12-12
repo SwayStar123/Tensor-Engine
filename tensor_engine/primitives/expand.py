@@ -109,9 +109,6 @@ class Expand(BaseValue, Gather, Primitive):
                 out = term.move((*left, axis, *right[1:]), term.Radix((source, copy), (axis,)), out)
         return term.Defn(out, execute)
 
-    def predict(self, op, xs, ctx):
-        return xs[0]
-
 
 def placed_sources(n_in: int, n_out: int, new: tuple[int, ...]) -> list:
     """The sources of an expand whose new axes of copies are the output axes ``new``: the others repeat the input's

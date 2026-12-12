@@ -11,7 +11,7 @@ from ..graph import Dim, Graph, Tensor
 from ..defn import rules as exponents
 from ..defn import pointwise, term
 from .base import (ALL, KEYS, POSITION, SHIFTS, Dependence,
-                   Primitive, mix, own_first, pairwise_contractions, passes, released_zeros_stated, sign_symmetric_draw, stored_std, weight_gradient, weight_std, use_positions)
+                   Primitive, own_first, pairwise_contractions, passes, released_zeros_stated, sign_symmetric_draw, stored_std, weight_gradient, weight_std, use_positions)
 from ..param_geometry import slice_bounds
 
 
@@ -175,11 +175,6 @@ class Bias(AddedParameter):
         key_constant = implicit_keys or not op.attrs.get("bias_dims", op.param.out_dims)
         invisible = POSITION in out or (KEYS in out and key_constant)
         return [passes(out, SHIFTS), ALL if invisible else passes(out)]
-
-    def predict(self, op, xs, ctx):
-        """x + m b, b drawn once (entry std sigma): independent of x and the same at every position (`mix`)."""
-        std = _init_std(op, ctx)[1]
-        return xs[0] if std == 0.0 else mix(xs[0], (std, 1.0))
 
 
 def _init_std(op, ctx) -> tuple[float, float]:

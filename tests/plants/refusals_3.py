@@ -316,7 +316,7 @@ NORM = {
     "tensor_engine.primitives.norm:Norm.norm": guards(lambda options: _norm_of(**options), ({"kind": "l2"},), [
         ({"kind": "frobenius"},), ({"eps": -1.0},), ({"clamp": True},),
         ({"kind": "l2", "clamp": True, "default_eps": True},)]),
-    "tensor_engine.primitives.norm:Norm.predict": guards(
+    "tensor_engine.defn.laws:_normalised": guards(
         lambda groups: (lambda op: primitives.of(op).predict(op, [(1.0, 0.0)], context()))(_normed(groups=groups)[1]),
         (1,), [(3,)], DerivationError),
     "tensor_engine.defn.limit:_radial": guards(_norm_limit, (2,), [(3,)], LimitRefusal),

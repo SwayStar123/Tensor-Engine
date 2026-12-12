@@ -22,7 +22,7 @@ from ..rulelang import semantics
 from ..defn import term
 from .base import MOVES_COORDINATES, Dependence, Primitive, backward_sum, gradient_formed, own_sum
 from .dependence import Gather
-from .depth_stack import DepthStack, _count_key, appended, stack_depth, stack_start
+from .depth_stack import DepthStack, appended, stack_depth, stack_start
 from ..defn.fold import GROWN_RESPONSE_READ, grown_response, summed_forward
 from .residual import summed_share
 
@@ -101,17 +101,6 @@ class DepthPush(Gather, Primitive):
         stack, step = appended(op)
         fold = term.Fold(step.labels, step, stack, op.attrs["depth"])
         return term.Defn(fold, lambda xs, w, ctx: depth_push(*xs))
-
-    def predict(self, op, xs, ctx):
-        key = _count_key(op.inputs[0])
-        count = ctx.notes.get(key, 1)
-        ctx.notes[key] = count + 1
-        (stack, rho_s), (entry, rho_e) = xs
-        # entries' RMS over the count + 1 entries (one prediction pass: the next block reads the grown stack)
-        power = count * stack * stack + entry * entry
-        rms = (power / (count + 1)) ** 0.5
-        rho = (count * stack * stack * rho_s + entry * entry * rho_e) / power if power > 0 else 0.0
-        return rms, rho
 
     # ----- the torch frontend ----------------------------------------------------------------------------------------
     def traced(self):

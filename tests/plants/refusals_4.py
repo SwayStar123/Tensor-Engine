@@ -69,10 +69,7 @@ from tools.coefficient_certificates import SHIPPED as COEFFICIENT_DERIVATIONS, c
 NOT_CHECKS = {
     f"tensor_engine.calculus:Transform.{name}": "unplantable: the base default refuses unconditionally (every "
                                                  "transform with the rule overrides it), so no clean case returns"
-    for name in ("execute", "limit_rule", "first_step", "momentum_filter")} | {
-    f"tensor_engine.primitives.position_reduce:PositionReduce.{name}": "unplantable: the primitive refuses "
-                                                                        "unconditionally, so no clean case returns"
-    for name in ("predict",)}
+    for name in ("execute", "limit_rule", "first_step", "momentum_filter")}
 
 
 # ----- calculus -------------------------------------------------------------------------------------------------------

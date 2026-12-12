@@ -386,12 +386,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         zero = nonzero & (statistic | (op.attrs.get("constant_gain", 1.0) == 0))
         return torch.where(zero, 0.0, float("nan")).expand(step.out_shape).to(torch.float64)
 
-    def predict(self, op, xs, ctx):
-        kind = op.attrs["norm_kind"]
-        if kind != "l2" and (why := not_feature_statistics(op)):
-            raise DerivationError(why)
-        return super().predict(op, xs, ctx)
-
     def init(self, op, shape, scale, ctx):
         return constant_start(op, shape, scale, ctx)
 

@@ -96,6 +96,3 @@ class Stream(InitRows, BaseValue, Primitive):
 
     def constants(self, op, step):
         return step.constants[0]
-
-    def predict(self, op, xs, ctx):
-        return xs[0]

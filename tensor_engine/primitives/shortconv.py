@@ -29,7 +29,7 @@ from ..rulelang import (DX, G, NOTHING, X, Acting, And, Cat, Expr, If, Let, OnTe
 from ..rulelang import semantics
 from ..defn import matrix
 from .base import (Dependence, OwnGains, Primitive, backward_sum, gradient_formed, product_sum,
-                   weight_gradient, weight_std, use_positions)
+                   weight_gradient, use_positions)
 
 TAP_INDEPENDENCE = Stated(
     "tap independence",
@@ -146,15 +146,6 @@ class ShortConv(Primitive):
         patches = term.move((*x.labels, tap), window, x)
         y = term.ein(x.labels, patches, w, name="window")
         return term.Defn(y, lambda xs, w, ctx: short_conv(xs[0], w))
-
-    def predict(self, op, xs, ctx):
-        """Random taps: E[y_t^2] = std^2 sum_{j <= min(t, K - 1)} E[x^2], averaged over positions; the correlation
-        across positions is the input's (the same taps at every position)."""
-        x, rho = xs[0]
-        K, T = ctx.size(op.attrs["kernel"]), ctx.seq_len
-        taps = sum(min(t + 1, K) for t in range(T)) / T
-        return weight_std(op, ctx) * x * math.sqrt(taps), rho
-
 
     def base_gain(self, op, ctx):
         """1/sqrt(base K): a window sum of unit inputs stays unit (CLT over the taps)."""

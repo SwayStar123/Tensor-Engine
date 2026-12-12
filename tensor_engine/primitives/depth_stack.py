@@ -98,10 +98,6 @@ class DepthStack(Gather, Primitive):
         start = term.Fold(first.labels, first, first, op.attrs["depth"], None)
         return term.Defn(start, lambda xs, w, ctx: depth_stack(xs[0]))
 
-    def predict(self, op, xs, ctx):
-        ctx.notes[_count_key(op.output)] = 1          # entries written so far, for the reads (one prediction pass)
-        return xs[0]
-
     # ----- the torch frontend ----------------------------------------------------------------------------------------
     def traced(self):
         return (depth_stack,)
@@ -119,12 +115,6 @@ class DepthStack(Gather, Primitive):
     def conformance_case(self):
         from .depth_read import attnres_case
         return attnres_case(axes=("depth",), optimizers=("muon",))      # the shared graph, measured once per setting
-
-
-def _count_key(t: Tensor) -> tuple:
-    """`Context.notes` key of the number of entries a depth stack holds during one prediction pass."""
-    start = stack_start(t)
-    return ("depth_stack entries", start.output.name)
 
 
 def depth_stack(x):

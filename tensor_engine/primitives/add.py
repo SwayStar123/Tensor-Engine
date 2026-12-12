@@ -7,7 +7,7 @@ from ..graph import Graph, Tensor
 from ..defn import pointwise, term
 from ..defn import rules as exponents
 from .base import (KEPT, MASKED, NONNEGATIVE, POSITIVE, RELEASED,
-                   ZERO, BaseValue, Dependence, InitRows, Primitive, Sums, mix, own_sum, released_zeros_stated, union_restrictions,
+                   ZERO, BaseValue, Dependence, InitRows, Primitive, Sums, own_sum, released_zeros_stated, union_restrictions,
                    visible_keys, NONPOSITIVE, entry_ceiling, entry_floor)
 
 
@@ -74,6 +74,3 @@ class Add(BaseValue, InitRows, Primitive):
 
     def scalar_function(self, op):
         return ()
-
-    def predict(self, op, xs, ctx):
-        return mix(xs[0], xs[1])

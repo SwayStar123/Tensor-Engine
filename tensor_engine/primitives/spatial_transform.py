@@ -5,7 +5,7 @@ from ..objectives import CROSS_ENTROPY
 from ..defn import movement, term
 from ..defn.layout import source_layout
 from .. import lineage, rulelang
-from ..errors import FirstStepRefused, UnsupportedMeasurementError
+from ..errors import UnsupportedMeasurementError
 from ..exponents import ONE
 from ..graph import DENSE, Dim, count_value
 from ..physical_layout import factors
@@ -174,9 +174,6 @@ class SpatialTransform(Gather, Primitive):
         else:
             raise ValueError(f"{op.output.name}: unknown spatial transform {transform[0]!r}")
         return term.Defn(out, execute)
-
-    def predict(self, op, xs, ctx):
-        raise FirstStepRefused(f"{op.output.name}: spatial-transform moment statistics are not implemented")
 
     def conformance_case(self):
         from ..validate import SMALL_SIZES, ConformanceCase

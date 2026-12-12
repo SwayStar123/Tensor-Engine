@@ -63,7 +63,3 @@ class Mul(Primitive):
 
     def scalar_function(self, op):
         return ()
-
-    def predict(self, op, xs, ctx):
-        (x, rho), (y, sigma) = xs
-        return x * y, rho * sigma

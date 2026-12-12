@@ -13,7 +13,7 @@ from ..objectives import CROSS_ENTROPY
 from ..errors import DerivationError
 from ..defn import term
 from ..graph import DENSE, Dim, Graph, Tensor
-from .base import (ALL, KEYS, POSITION, SHIFTS, mix, passes, weight_std)
+from .base import (ALL, KEYS, POSITION, SHIFTS, passes)
 from .bias import AddedParameter, shifted_parameter
 
 
@@ -75,12 +75,6 @@ class ScoreBias(AddedParameter):
         if max(row for keys in op.attrs["index_table"] for row in keys) >= ctx.size(op.param.out_dims[0]):
             raise ValueError(f"score bias {op.output.name}: its index table reads beyond the {op.param.out_dims[0]} "
                              "rows")
-
-    def predict(self, op, xs, ctx):
-        """x plus the table entry its pair reads (independent of x): two queries share it at a key where they read one
-        row (`shared_row`)."""
-        std = weight_std(op, ctx)
-        return xs[0] if std == 0.0 else mix(xs[0], (std, shared_row(op.attrs["index_table"])))
 
     def invariance(self, op, out, copies):
         # a change of b is a shift constant along the keys where each query reads one row, the same everywhere where

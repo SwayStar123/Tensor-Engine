@@ -737,8 +737,3 @@ PLANTS = {
 PLANTS |= {f"tensor_engine.frontend:_Builder.{method}": tuple(
     Plant(partial(_case, fault), partial(_case, clean), raises=FrontendError) for fault in faults)
     for method, (clean, faults) in BUILDER.items()}
-
-NOT_CHECKS = {
-    "tensor_engine.primitives.spatial_pool:SpatialPool.predict":
-        "unplantable: refuses unconditionally (no moment rule), so no input returns",
-}

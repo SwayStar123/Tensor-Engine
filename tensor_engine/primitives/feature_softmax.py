@@ -33,7 +33,7 @@ from .base import (ANY, SCALE, Dependence, Primitive,
 from ..constants import correlation_midpoint
 from ..softmax_mehler import BACKWARD, FORWARD, MehlerSeries
 from ..softmax_moments import KEY, expect
-from .softmax import mean_sum_p2, softmax_sums
+from .softmax import softmax_sums
 
 OVER = Var("over_size")
 PAIR_DEGREES = (4, 8, 12, 16)       # Mehler truncation degrees tried, in order (`pair_correlation`)
@@ -152,14 +152,6 @@ class FeatureSoftmax(Primitive):
         else:
             out = softmax_constants(finite, -1)
         return out.where(torch.as_tensor(self.divisor_nonzero(op, [False], step)), float("nan"))
-
-    def predict(self, op, xs, ctx):
-        if "groups" in op.attrs:
-            raise FirstStepRefused(f"{op.output.name}: grouped softmax moments require position covariance "
-                                   "statistics")
-        (x, rho), n = xs[0], ctx.size(op.attrs["over"])
-        return math.sqrt(mean_sum_p2(n, x) / n), float(correlation_map(n, x)(rho))
-
 
     # ----- validation ----------------------------------------------------------------------------------------------
     def conformance_case(self):

@@ -296,9 +296,6 @@ class Sinkhorn(Primitive):
             return torch_ops.sinkhorn(xs[0], iters, ctx.numeric(op, "eps"))
         return term.Defn(x, execute)
 
-    def predict(self, op, xs, ctx):
-        return 1.0 / ctx.size(op.attrs["rows"]), 1.0
-
     # ----- the torch frontend --------------------------------------------------------------------------------------
     numeric_args = {"eps": (2, "eps", 1e-6)}
 

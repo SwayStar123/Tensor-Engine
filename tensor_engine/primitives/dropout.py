@@ -21,7 +21,6 @@ import math
 from dataclasses import replace
 from typing import Literal, get_args
 
-from ..errors import FirstStepRefused
 from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
 from ..defn import rules as exponents
@@ -112,21 +111,6 @@ class Dropout(Primitive):
 
     def constants(self, op, step):
         return step.constants[0].where(step.constants[0] == 0, float("nan"))     # a random mask keeps zeros only
-
-    def predict(self, op, xs, ctx):
-        if op.inputs[0] in ctx.notes:
-            if ctx.training:
-                raise FirstStepRefused("prediction of dropout on attention probabilities: dropped softmax weights "
-                                       "are not supported by the attention moment rules")
-            ctx.notes[op.output] = ctx.notes[op.inputs[0]]
-        x, rho = xs[0]
-        if not ctx.training:
-            return x, rho
-        q = 1 - rate(op, ctx)
-        # E[y^2] = E[x^2] / q; across positions a per-coordinate mask keeps the covariance (independent masks), a
-        # per-example mask scales it by 1 / q as well
-        return x / math.sqrt(q), (rho * q if op.attrs["per"] == "coordinate" else rho)
-
 
     # ----- the torch frontend ----------------------------------------------------------------------------------------
     def traced(self):

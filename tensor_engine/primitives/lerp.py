@@ -2,14 +2,12 @@
 parameter of dims ``dims`` (a suffix of the operands' dims, or one scalar)."""
 from __future__ import annotations
 
-import math
 
 from ..exponents import mono_max
 from ..graph import Dim, Graph, Tensor
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import (Dependence, Primitive, own_sum, weight_gradient, weight_std,
-                   use_positions)
+from .base import (Dependence, Primitive, own_sum, weight_gradient, use_positions)
 
 
 def _expression(a, b, w):
@@ -70,11 +68,3 @@ class Lerp(Primitive):
     def constants(self, op, step):
         a, b = step.constants
         return a.where((a == 0) & (b == 0), float("nan"))
-
-    def predict(self, op, xs, ctx):
-        """(1 - w) a + w b with a random weight of std s independent of a and b, and a and b uncorrelated at a position
-        (an approximation): E[out^2] = (1 + s^2) a^2 + s^2 b^2."""
-        (ra, pa), (rb, pb) = xs
-        s2 = weight_std(op, ctx) ** 2
-        power = (1 + s2) * ra * ra + s2 * rb * rb
-        return math.sqrt(power), ((1 + s2) * ra * ra * pa + s2 * rb * rb * pb) / power

@@ -41,7 +41,7 @@ from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, UPDATE, X, Cat, Change
                         Require, Str, Sum, Term, Var, averaged_product_delta, claim, common_part, present, semantics)
 from ..defn import term
 from .base import (Accumulation, BaseValue, Dependence, Primitive,
-                   backward_coherence, sign_symmetric_draw, weight_gradient, weight_std, use_positions, unmasked)
+                   backward_coherence, sign_symmetric_draw, weight_gradient, use_positions, unmasked)
 from .base import forward_accumulation
 
 
@@ -247,16 +247,6 @@ class Pool(BaseValue, Primitive):
         weights = term.softmax(z, slot)
         out = term.red("sum", (slot,), term.co("mul", weights, v), "pooled values")
         return term.Defn(out, lambda xs, w, ctx: pool(*xs, ctx.size(block), w, overlap))
-
-    def predict(self, op, xs, ctx):
-        from .softmax import mean_sum_p2
-        (x, rho), (z_rms, _) = xs
-        n = ctx.size(op.attrs["block"]) * (2 if op.attrs["overlap"] else 1)
-        bias = 0.0 if op.param is None else weight_std(op, ctx)
-        # a random bias differs between the slots an output pools (with overlap the two blocks read its two channel halves)
-        # and is independent of the logits: i.i.d. logits of the summed power; E|out|^2 = x^2 ((1 - rho) E[sum w^2] + rho)
-        share = (1 - rho) * mean_sum_p2(n, math.hypot(z_rms, bias)) + rho
-        return x * math.sqrt(share), (rho / share if share > 0 else 0.0)
 
     def conformance_case(self):
         from ..validate import SMALL_SIZES, ConformanceCase, Deviation

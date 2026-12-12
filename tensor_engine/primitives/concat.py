@@ -17,8 +17,6 @@ from .base import (HELD, MASKED, MOVES_COORDINATES, ZERO, ConvexRead, Dependence
                    Primitive, Sums, attr_axes, contracted_pairs, own_sum,
                    pairwise_contractions, union_restrictions, visible_keys)
 from .dependence import Gather
-from .keymask import Visibility
-from .softmax import noted_visibility
 
 
 def _share(part: str):
@@ -285,16 +283,6 @@ class Concat(Gather, Primitive):
             args = _broadcast(op.inputs, lead, args)
         out = term.move(labels, term.Cat(joined, parts), *args)
         return term.Defn(out, execute)
-
-    def predict(self, op, xs, ctx):
-        # key restrictions of pairwise parts join (`keymask.Visibility.join`), for the softmax over the whole
-        notes = [noted_visibility(x, ctx) for x in op.inputs]
-        if notes and None not in notes:
-            ctx.notes[op.output] = Visibility.join(notes)
-        # parts weighted alike (the executed position counts are not in the moments)
-        power = sum(r * r for r, _ in xs) / len(xs)
-        rho = sum(r * r * c for r, c in xs) / len(xs) / power if power > 0 else 0.0
-        return power ** 0.5, rho
 
 
 def _joined_axis(op, rank: int) -> int:
