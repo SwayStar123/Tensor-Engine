@@ -1,7 +1,8 @@
 -- owner: S-G5sq
 import TensorEngine.Proofs.BorelFeedback.PositiveStep
-import TensorEngine.Proofs.BorelFeedback.ZeroStep
-import TensorEngine.Proofs.BorelFeedback.ScalarBlock
+import TensorEngine.Proofs.BorelFeedback.ZeroReconstruction
+import TensorEngine.Proofs.BorelFeedback.ScalarInstructionStep
+import TensorEngine.Proofs.BorelFeedback.SeedTransfer
 
 open Finset MeasureTheory
 open scoped ENNReal

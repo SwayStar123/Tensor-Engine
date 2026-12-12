@@ -115,9 +115,4 @@ lemma smoothing_cross_terms (p : ℕ) {α D ψ W Δ τ : ℝ} (hα : α ∈ Set.
           nlinarith [mul_nonneg hα.1 (pow_nonneg hR₀ (p+2)), mul_nonneg (pow_nonneg hR₀ (p+2)) hD]
         exact mul_le_mul_of_nonneg_left hh (by positivity)
 
-/-- From the previous common stage, apply the appropriate envelope transfer to seed integrands. -/
-lemma feedback_seed_rates (h : q.Valid P K) (hk : k < K) (hs : q.Invariant P k) :
-    SeedRates P q k := by
-  sorry
-
 end TensorEngine.BorelFeedback

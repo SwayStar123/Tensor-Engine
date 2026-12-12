@@ -1,5 +1,7 @@
 -- owner: S-G5sq
 import TensorEngine.Proofs.BorelFeedback.GramRank
+import TensorEngine.Proofs.BorelFeedback.ExactReduction
+import TensorEngine.Proofs.BorelFeedback.Step
 
 open Finset Filter MeasureTheory
 open scoped Topology ENNReal
@@ -26,7 +28,9 @@ theorem borel_feedback_rank_stability (h : HybridHyp P K ∅ c) :
         matrixKer (empiricalGram P (fun x => Y x.1) G) ≠ borelKernel P Y ∨
         (empiricalGram P (fun x => Y x.1) G).rank ≠ d - Module.finrank ℝ (borelKernel P Y)}) := by
   have hs := feedback_prefix_induction (.hybrid ∅ c) h
-  exact ⟨rank_from_feedback h hs, fun _ _ _ _ => relation_from_feedback h (hs K le_rfl),
+  have hSeeds (j : ℕ) (hj : j < K) : SeedRates P (.hybrid ∅ c) j :=
+    feedback_seed_rates h hj (hs j hj.le)
+  exact ⟨rank_from_feedback h hs hSeeds, fun _ _ _ _ => relation_from_feedback h (hs K le_rfl),
     fun _ _ _ hm hg _ => lifted_gram_stability h (hs K le_rfl) hm hg,
     fun hc _ _ hm => truncated_borel_gram hc
       (feedback_prefix_induction (.hybrid ∅ (fun j _ => P.coef j)) (constant_hyp_to_hyp hc) K le_rfl) hm⟩
