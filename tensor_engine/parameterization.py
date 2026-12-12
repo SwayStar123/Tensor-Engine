@@ -36,8 +36,8 @@ from .sde import (OPTIMUM_TRANSFER, B, D, BaseHyperparameters, CertificateStatus
                   TrainingScale, Undetermined, parameter_exposures, parameter_schedules)
 from .parts import row_steps_mismatch
 from .primitives.route import SelectionTail, Steps, eps_selections
-from .solve import (QUALIFYING_KINDS, Derivation, ParamResult, downstream, eps_mismatch, eps_sized_for,
-                    steps_grow_with_gradient, structure_mismatch)
+from .solve import (EXCLUDED_RULE_DIRECTIONS, QUALIFYING_KINDS, Derivation, ParamResult, RayLimit, downstream, eps_mismatch,
+                    eps_sized_for, require_ray_domain, steps_grow_with_gradient, structure_mismatch)
 from .roles import ParamRole, parameter_roles
 from .symbolic_betas import Gaps, as_gaps
 from .verification import Verification, statuses
@@ -223,13 +223,24 @@ def past_crossovers(d: Derivation, name: str, uses: Sequence[Tensor], inherited:
                     for tail in dict.fromkeys(selections)))
 
 
-def factor_branches(d: Derivation) -> dict[str, tuple[PastCrossover, ...]]:
-    """Per derived factor (`Derivation.factors`), the floored divisors' crossovers on the forward rows it feeds: what
-    applying it is checked against (`require_factor_branch`); data, as `Rule.past_crossover` is."""
+@dataclass(frozen=True)
+class FactorBranch:
+    """A factor's joint-ray domain, and any local crossovers that narrow it further."""
+    limits: tuple[RayLimit, ...]
+    past: tuple[PastCrossover, ...]
+
+
+def factor_branches(d: Derivation) -> dict[str, tuple[PastCrossover, ...] | FactorBranch | Undetermined]:
+    """Crossovers, joint-ray domains, or an outright refusal, for `require_factor_branch`."""
+    if d.outside_domain is not None:
+        return dict(d.factors)
     inherited = inherited_premises(d)
-    return {name: _past(d, {("forward", t.name): ("factor",) for t in downstream(d.graph, [d.graph.tensors[name]])},
-                        inherited)
-            for name in d.factors}
+    result = {}
+    for name in d.factors:
+        past = _past(d, {("forward", t.name): ("factor",) for t in downstream(d.graph, [d.graph.tensors[name]])},
+                     inherited)
+        result[name] = FactorBranch(d.ray_limits, past) if d.ray_limits else past
+    return result
 
 
 def premise_remedy(off: list[PastCrossover], confirmed: frozenset[str], ratios: Mapping[str, float],
@@ -265,16 +276,23 @@ def premise_remedy(off: list[PastCrossover], confirmed: frozenset[str], ratios: 
     return f"; to place them pass `{kwarg}=`{build} " + " and ".join(ways)
 
 
-def require_factor_branch(branches: Mapping[str, tuple[PastCrossover, ...]], names, ratios: Mapping[str, float],
-                          confirmed: frozenset[str] = frozenset()) -> None:
-    """Refuse applying derived factors ``names`` at ``ratios`` where a build there may lie off the branch of a floored
-    divisor on a forward row they feed (``branches``: their derivation's `factor_branches`; ``confirmed``: as
-    `require_branch`)."""
+def require_factor_branch(branches: Mapping[str, tuple[PastCrossover, ...] | FactorBranch | Undetermined], names,
+                          ratios: Mapping[str, float], confirmed: frozenset[str] = frozenset()) -> None:
+    """Refuse a factor whose coefficient or branch does not cover the build."""
     if unknown := [name for name in names if name not in branches]:
         raise ValueError(f"derived factors {unknown} have no branches: pass their derivation's `factor_branches`")
-    found = [(name, p) for name in names for p in branches[name] if p.excludes(ratios, confirmed)]
-    if found:
-        off = "; ".join(f"{name}: {p}" for name, p in found)
+    refused, found = [], []
+    for name in names:
+        branch = branches[name]
+        if isinstance(branch, Undetermined):
+            refused.append(f"{name}: {branch}")
+            continue
+        if isinstance(branch, FactorBranch):
+            require_ray_domain(branch.limits, ratios)
+            branch = branch.past
+        found.extend((name, p) for p in branch if p.excludes(ratios, confirmed))
+    if refused or found:
+        off = "; ".join([*refused, *(f"{name}: {p}" for name, p in found)])
         remedy = premise_remedy([p for _, p in found], confirmed, ratios)
         raise DerivationError(f"derived factors at ratios {dict(ratios)}: {off}{remedy}")
 
@@ -296,6 +314,9 @@ def require_branch(rule: Rule, ratios: Mapping[str, float], fields: tuple[str, .
     (`validate.divisor_rows` on `validate.UserModule` at its ``scale``: they place only that build on an eps-free
     divisor's branch). ``reference``: the build the base values hold at, ``steps``: the run's steps there
     (`PastCrossover.excludes`). ``kwarg``: the caller's name for ``confirmed``, which a refusal's remedy names."""
+    require_ray_domain(rule.ray_limits, ratios, rule.multiplier if isinstance(rule.multiplier, Undetermined) else None)
+    if reference is not None:
+        require_ray_domain(rule.ray_limits, reference)
     found = [p for p in rule.past_crossover
              if p.excludes(ratios, confirmed, reference, steps) and set(p.fields) & set(fields)]
     if found:
@@ -320,13 +341,13 @@ class Rule:
     decay and 1 - beta clocks over the scaling axes, and what they rest on (``assumes``, ``verification``)."""
     param: str
     shape: str
-    multiplier: Mono | Envelope
-    init_std: Mono | Envelope | None               # None: zero init (an unreached parameter's: no init)
+    multiplier: Mono | Envelope | Undetermined
+    init_std: Mono | Envelope | Undetermined | None               # None: zero init (an unreached parameter's: no init)
     lr: Mono | Envelope | Undetermined | None      # None: a frozen parameter, never optimised
     eps: Mono | Envelope | Undetermined | None
     weight_decay: Mono | Envelope | Undetermined | None = ONE
-    one_minus_beta1: Mono | Envelope | None = ONE
-    one_minus_beta2: Mono | Envelope | None = ONE
+    one_minus_beta1: Mono | Envelope | Undetermined | None = ONE
+    one_minus_beta2: Mono | Envelope | Undetermined | None = ONE
     exposure: Exposure = field(default_factory=Exposure, kw_only=True)
     assumes: tuple[Stated, ...] = field(default=(), kw_only=True)
     deduplicated: tuple[Deduplicated, ...] = field(default=(), kw_only=True)    # dropped beside a parent in ``assumes``
@@ -341,6 +362,7 @@ class Rule:
     capture: Capture | None = field(default=None, kw_only=True)    # its input-capture certificate (`capture`)
     # the premises (of ``assumes``) qualifying its `PRODUCT_COEFFICIENTS` (`coefficient_premises`); empty: none
     qualified_by: tuple[Stated, ...] = field(default=(), kw_only=True)
+    ray_limits: tuple[RayLimit, ...] = field(default=(), kw_only=True)
     role: ParamRole | None = field(kw_only=True)    # None: not derived (the multi-axis check graph)
     # the `torch.optim` class that executes its step from its group's scalars (`Transform.stock` of a plain step: no
     # manifold or coupled L2); None: `EngineOptimizer` only
@@ -395,9 +417,8 @@ def unreached_stated(rules: Mapping[str, Rule]) -> tuple[Stated, ...]:
 def coefficient_premises(d: Derivation) -> dict[str, tuple[Stated, ...]]:
     """By coefficient owner, every parameter (stepped, frozen or not stepped) and every derived factor (a free module's
     or a marker's multiplier), the premises under which its sigma / mu / alpha are not checked maximal (a per-axis
-    product kept, a built share bounded: `solve.QUALIFYING_KINDS`); empty: none. The one source of `Rule.qualified_by`,
-    `rules_data`'s premises and `codegen.generate`'s. A factor named as a parameter (its op's output) shares its
-    premises."""
+    product kept, a built share bounded, or an excluded ray domain; `solve.QUALIFYING_KINDS`).
+    These qualify the same coefficients in `Rule`, rule exports and codegen."""
     return {name: tuple(s for s in d.param_stated.get(name, ()) if s.name in QUALIFYING_KINDS)
             for name in (*d.source.params, *d.factors)}
 
@@ -511,11 +532,24 @@ def parameterize(d: Derivation, optimizer: Optimizer, gauge: Gauge = MultiplierF
     if not isinstance(d, Derivation) or not isinstance(optimizer, Optimizer):
         raise TypeError("parameterize takes derive_for(graph, optimizer)'s Derivation and the same engine optimizer "
                         "descriptor (e.g. tensor_engine.ADAM)")
+    if refused := d.outside_domain:
+        premises, roles = coefficient_premises(d), parameter_roles(d.graph)
+        rules = {}
+        for name, p in d.graph.params.items():
+            step = (refused,) * 5 if p.trainable else (None,) * 5
+            rules[name] = Rule(name, _shape(p), refused, refused, *step, refused=(refused.reason,),
+                               assumes=premises[name], qualified_by=premises[name], ray_limits=d.ray_limits,
+                               role=roles[name], stock=None,
+                               status=Status.STEPPED if p.trainable else Status.FROZEN)
+        for name, found in statuses(d, rules, ()).items():
+            rules[name].verification = found
+        return rules
     with claims_computed() as read:
         rules = _rendered(d, optimizer, gauge, training, decay_radius, run, base)
     for name, found in statuses(d, rules, read).items():
         rules[name].verification = found
     for name, rule in rules.items():        # a hint on executing the rule, not a claim it computes from
+        rule.ray_limits = d.ray_limits
         rule.lr_crossovers = _lr_crossovers(d, name, rule.lr)
         rule.contract = (d.contract or {}).get(name)
     for issue in d.issues:
@@ -683,7 +717,8 @@ def _shape(param) -> str:
 
 def format_table(rules: dict[str, Rule]) -> str:
     """Display symbolic coefficients from :func:`parameterize` as a plain-text table; a ``*`` marks a rule whose
-    `PRODUCT_COEFFICIENTS` are qualified (`Rule.qualified_by`), a ``+`` one resting on `UNIT_LOSS_GRADIENT`, a ``^``
+    `PRODUCT_COEFFICIENTS` are not shown maximal, a ``~`` one with excluded ray directions
+    (`Rule.qualified_by`), a ``+`` one resting on `UNIT_LOSS_GRADIENT`, a ``^``
     one with fields valid only on one side of a floored divisor's crossover (`Rule.past_crossover`), a ``!`` one the
     derivation refuses (`Rule.refused`: its coefficients are not derived), each with its footer. A traced shape names
     each dim by its base size: ``n4`` scales along an axis, ``f8`` is fixed."""
@@ -694,7 +729,9 @@ def format_table(rules: dict[str, Rule]) -> str:
         return "-" if m is None else str(m)
 
     def name(r) -> str:
-        return (r.param + "*" * bool(r.qualified_by) + "+" * (UNIT_LOSS_GRADIENT in r.assumes)
+        premises = {s.name for s in r.qualified_by}
+        return (r.param + "*" * bool(premises - {EXCLUDED_RULE_DIRECTIONS})
+                + "~" * (EXCLUDED_RULE_DIRECTIONS in premises) + "+" * (UNIT_LOSS_GRADIENT in r.assumes)
                 + "^" * bool(r.past_crossover) + "!" * bool(r.refused))
 
     rows = [header] + [(name(r), r.shape, str(r.multiplier),
@@ -704,8 +741,11 @@ def format_table(rules: dict[str, Rule]) -> str:
     widths = [max(len(row[i]) for row in rows) for i in range(len(header))]
     lines = ["  ".join(cell.ljust(w) for cell, w in zip(row, widths)).rstrip() for row in rows]
     lines.insert(1, "  ".join("-" * w for w in widths))
-    if any(r.qualified_by for r in rules.values()):
+    qualified = {s.name for r in rules.values() for s in r.qualified_by}
+    if qualified - {EXCLUDED_RULE_DIRECTIONS}:
         lines.append(f"* {MAXIMALITY_UNCHECKED} (Rule.qualified_by)")
+    if EXCLUDED_RULE_DIRECTIONS in qualified:
+        lines.append("~ excluded rule directions: coefficients not derived on those rays (Rule.qualified_by)")
     lines += [f"^ {r.param}: {p}" for r in rules.values() for p in r.past_crossover]
     if any(UNIT_LOSS_GRADIENT in r.assumes for r in rules.values()):
         lines.append(f"+ {UNIT_LOSS_GRADIENT.name}: {UNIT_LOSS_GRADIENT.statement} (Rule.assumes)")
