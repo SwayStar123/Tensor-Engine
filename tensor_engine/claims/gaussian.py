@@ -219,8 +219,10 @@ CLAIMS: tuple[Claim, ...] = (GAUSSIAN_CONDITIONING_ONE_SIDED, GAUSSIAN_CONDITION
 # further Lean theorems (e.g. bridge lemmas about this area's ops) whose axioms the tests check
 EXTRA_THEOREMS: tuple[str, ...] = (
     "Gaussian.AdaptiveQueries.hasCondDistrib_adaptive_marked",
+    "Gaussian.AdaptiveQueries.hasCondDistrib_of_indepFun_prod",
     "Gaussian.AdaptiveQueries.hasCondDistrib_adaptive_indep",
     "Gaussian.AdaptiveQueries.hasCondDistrib_adaptive_matrix_marked",
+    "Gaussian.AdaptiveQueries.hasCondDistrib_adaptive_matrix_indep",
     "Gaussian.AdaptiveQueries.markedMatrixPosteriorKernel_apply",
     "Gaussian.AdaptiveQueries.map_affine_ofFlat", "Gaussian.AdaptiveQueries.matrixLaw_fin",
     "Gaussian.AdaptiveQueries.matsLaw_map_matrix",
