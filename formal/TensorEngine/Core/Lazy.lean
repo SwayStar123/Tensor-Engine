@@ -42,7 +42,7 @@ def uncovered (c : Cert) (rs : List Replay) (g : GOp) (l : Lazy) : Option Reject
   let unread := l.calls.find? fun k => match rs.getD k (.error (.other "")) with
     | .ok rp => !rp.attained
     | .error _ => true
-  if !g.stream.isEmpty then some ⟨"other", s!"{g.out} is in stream {g.stream}, which the desideratum does not cover"⟩
+  if !g.stream.isNone then some ⟨"other", s!"{g.out} is in stream {g.stream}, which the desideratum does not cover"⟩
   else if l.own.isEmpty then some ⟨"other", s!"{g.out}'s own change is empty"⟩
   else if let some k := unread then gap s!"call {k}'s claim readings are not shown attained"
   else if l.reruns.any (·.dropped) then gap "its own change drops a part"

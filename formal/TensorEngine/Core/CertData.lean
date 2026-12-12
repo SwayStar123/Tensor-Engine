@@ -37,7 +37,8 @@ structure GOp where
   ins : List String                       -- the tensors its rules read: its inputs, then its `reads` (`rules.operands`)
   encs : List String                      -- each input's declared encoding (`_`: none)
   out : String
-  stream : String                         -- the residual stream the op is part of ("": none)
+  stream : Option String                  -- the residual stream the op starts or updates
+  param : Option String                   -- decoded parameter name (the rule fields keep its token)
   factor : Option (Option Exp)            -- none: no factor; `some none`: a free one; `some (some e)`: fixed `e`
   budget : Exp                            -- how far below its natural scale its own change may be (`solve._own_budget`)
   unit : Bool                             -- its output is exactly unit at init (`Graph.unit_tensors`)
@@ -52,6 +53,7 @@ structure GOp where
   osum : Bool                             -- a bounded copy sum cuts its parameter's own gradient (likewise)
   live : Bool                             -- it passes its parameter a gradient (`gradient_reach`'s live uses)
   fields : Protocol.Fields
+deriving BEq
 
 structure Call where
   op : Nat
@@ -65,6 +67,7 @@ structure Cert where
   axis : String
   weights : Exp := []                     -- the ray's rate per scaling axis (`axis`; a named axis: itself at rate 1)
   order : List Nat                        -- the lex order of the unpinned solved variables (bound)
+  given : List (Nat × Rat) := []          -- exponents given to the derivation, not solved
   lp : Certificate
   calls : List Call
   whys : List Why
@@ -78,7 +81,7 @@ structure Cert where
   clt : List Bool := []                   -- per op, whether the core reads its sums CLT (`Coherence.decide`, `parse`)
   updated : List String := []             -- the parameters whose update the core shows attained (`attainedUpdates`)
 
-/-- Families no what-if accepts: a refutation, a dual failure, a premise not stated, a pin (no chained certificate),
+/-- Families no what-if accepts: a refutation, a dual failure, a premise not stated, an unjustified pin,
     or an unclassified refusal. -/
 def refusedFamilies : List String := ["recipe row", "infeasible", "LP", "other", "unstated premise", "pinned"]
 
@@ -149,7 +152,7 @@ def forwardRead (c : Cert) (x : Exp) (t : String) : Bool :=
 
 /-- The stream `t` is a view of, if any. -/
 def streamOf (c : Cert) (t : String) : Option String :=
-  (c.ops.find? (·.out == t)).bind fun g => if g.stream.isEmpty then Option.none else some g.stream
+  (c.ops.find? (·.out == t)).bind (·.stream)
 
 /-- Why the call's unknowns are not the graph's (`none`: each is a variable of the tensor or parameter it stands
     for). -/
@@ -164,12 +167,12 @@ def unboundKey (c : Cert) (g : GOp) (fn : String) (f : Protocol.Fields) : Except
       let ok := fun i => isVar c i (changeIn channel) t || (streamOf c t).any (isVar c i (streamChange channel))
       if !(single e).any ok then
         return some s!"the change of {t} is not its change variable in channel {channel}"
-  let pname := Protocol.str f "pname" "_"
   let keys := ["sigma", "mu", "grown"]
-  if pname == "_" then
+  match g.param with
+  | none =>
     if Protocol.str f "p" "0" != "0" || f.any (keys.contains ·.1) then
       return some "parameter scales on an op without one"
-  else
+  | some pname =>
     let own := fn == "forward" || channel == "shared"
     let expected := [("p", some "1"), ("sigma", slot c "sigma" pname),
       ("mu", if own then slot c "mu" pname else Option.none),
@@ -198,11 +201,8 @@ def Cert.coreRank (c : Cert) (n : String) : Bool := (c.xfOf n).any (·.rank != .
 
 /-- The op as read by both forward decisions. A zero-init parameter can grow even at a nonzero output. -/
 def GOp.node (g : GOp) (c : Cert) : Dependence.Node :=
-  let param := match Protocol.str g.fields "pname" "_" with
-    | "_" => none
-    | n => (Protocol.pctDecode n).toOption
-  { ins := g.ins, out := g.out, draw := g.draw, psum := g.psum, stream := g.stream, param,
-    zero := g.zero || param.any fun p => !c.vars.contains ("sigma", p) }
+  { ins := g.ins, out := g.out, draw := g.draw, psum := g.psum, stream := g.stream, param := g.param,
+    zero := g.zero || g.param.any fun p => !c.vars.contains ("sigma", p) }
 
 /-- Whether the core decides op `j`'s init coherence: its sums CLT (`Core/Coherence.lean`). -/
 def Cert.coreCoherent (c : Cert) (j : Nat) : Bool := c.clt.getD j false
@@ -236,7 +236,7 @@ def fieldsOf (c : Cert) (k : Nat) (call : Call) : Checked (GOp × Protocol.Field
       | Option.none => throw (Rejection.other s!"no multiplier variable of {g.out}")
   let entries := (Protocol.str c.assume "aas" "-").splitOn "|"
   let own := entries.findSome? fun e => match e.splitOn ">" with
-    | [n, v] => if n == g.out then some v else Option.none
+    | [n, v] => if n == Protocol.str g.fields "oname" then some v else Option.none
     | _ => Option.none
   let some global := c.assume.lookup "aa" | throw (Rejection.other "the assumptions name no activation alignment (aa)")
   let f := callFields c g call factor (own.getD global)
@@ -304,12 +304,16 @@ def independentPremises : List String := ["random forward independence", "vanish
 /-- The (claim, premise) pairs `claims`, read by a call of op `op`, rest on: the table's (`Generated.rests`), and each
     per-op family's premise at the op (`Generated.restsAt`, and `Generated.readingsAt` for a rule reading no claim
     carries: `<family> at <op's output>`). -/
-def restsOn (c : Cert) (op : Nat) (claims : List String) : List (String × String) :=
+def claimRests (c : Cert) (op : Nat) (claims : List String) : List (String × String) :=
   let out := ((c.ops[op]?).map (·.out)).getD ""
-  (Generated.rests.filter fun (claim, premise) =>
-    claims.contains claim && !(c.indep.getD op false && independentPremises.contains premise)) ++
+  (Generated.rests.filter (claims.contains ·.1)) ++
     (Generated.restsAt ++ Generated.readingsAt).filterMap fun (claim, family) =>
       if claims.contains claim then some (claim, s!"{family} at {out}") else Option.none
+
+/-- Only the two forward premises can be discharged, and only at a use shown independent. -/
+def restsOn (c : Cert) (op : Nat) (claims : List String) : List (String × String) :=
+  (claimRests c op claims).filter fun (_, premise) =>
+    !(c.indep.getD op false && independentPremises.contains premise)
 
 /-- Why the (claim, premise) pairs a replay rests on are not all stated (`none`: they are). A premise the engine's
     Python decided is not stated, even if also listed stated: the core has no checker for that decision yet. -/
@@ -336,7 +340,7 @@ def capped (kind : String) : Bool := !(channelsOf kind).isEmpty
 /-- The variable bounds a term of op `g`: of its output, or for a stream kind of its stream. -/
 def ownedBy (c : Cert) (g : GOp) (var : Nat) : Bool :=
   match c.vars[var]? with
-  | some (k, o) => if k == "Sprop" || k == "S" then !g.stream.isEmpty && o == g.stream else o == g.out
+  | some (k, o) => if k == "Sprop" || k == "S" then some o == g.stream else o == g.out
   | Option.none => false
 
 /-- The terms a replay puts in `channels`: its own when its channel is one, and what it emits to one. -/
@@ -374,8 +378,7 @@ def incomplete (c : Cert) (k : Nat) : Option String := do
     attained-change row, it reads the update as attained, which `solve.unattained_gradients` decides. -/
 def liveUpdate (c : Cert) (k : Nat) : Bool :=
   (c.calls[k]?).any fun call => Protocol.str call.fields "mu" "_" != "_" &&
-    (c.ops[call.op]?).all fun g => (Protocol.pctDecode (Protocol.str g.fields "pname" "_")).toOption.all
-      (!c.updated.contains ·)
+    (c.ops[call.op]?).all fun g => g.param.all (!c.updated.contains ·)
 
 /-- Why a live update the core does not show attained is refused in an attained-change row in the strict check. -/
 def attainedUpdate : String :=
@@ -416,6 +419,8 @@ def callChannels (kind : String) : List String :=
 def recipeCalls (c : Cert) (kind : String) (j : Nat) (channel : String) : List Nat :=
   (List.range c.calls.length).filter (recipeCall c kind j channel)
 
+/-! ### Recipe checks on replayed data -/
+
 /-! ### Parsing (`tensor_engine/certificate.py` writes it) -/
 
 def rat (s : String) : Except String Rat :=
@@ -449,8 +454,37 @@ def why : List String → Except String Why
 def names (s : String) : Except String (List String) :=
   if s == "-" then pure [] else (s.splitOn ";").mapM Protocol.pctDecode
 
-/-- An `op` line's tokens: `in=a;b reads=c|- enc=e;_ out=t stream=s|-
-    factor=_|free|<mono> budget=<mono>
+/-- Compare the monomial slots of `Protocol.opInfo` and `Protocol.assumptions` modulo projection onto an axis.
+    Names, flags, exact-rank markers and the structure of lists must still match. -/
+def sameField (k v w : String) : Bool :=
+  let mono := fun (x y : String) => x == y ||
+    ((Protocol.parseMono x).toOption.isSome && (Protocol.parseMono y).toOption.isSome)
+  let parts := fun (sep : String) (cmp : String → String → Bool) (x y : String) =>
+    let xs := x.splitOn sep
+    let ys := y.splitOn sep
+    xs.length == ys.length && (xs.zip ys).all fun (a, b) => cmp a b
+  let dim := fun (x y : String) => match x.splitOn "~", y.splitOn "~" with
+    | [a, u], [b, t] => a == b && mono u t
+    | _, _ => false
+  let entry := fun (x y : String) => match x.splitOn ">", y.splitOn ">" with
+    | [a, u, s], [b, t, r] => k == "bm" && a == b && s == r && mono u t
+    | [a, u], [b, t] => a == b && match k with
+      | "ic" => parts ";" dim u t
+      | "ur" => u.startsWith "=" == t.startsWith "=" &&
+        mono (u.dropPrefix "=").toString (t.dropPrefix "=").toString
+      | "pr" | "ao" => mono u t
+      | _ => false
+    | _, _ => false
+  v == w || match k with
+    | "pr" | "ao" | "bm" | "ur" | "ic" => parts "|" entry v w
+    | "insizes" | "infeat" => parts ";" mono v w
+    | "pin" | "pout" | "over" | "outsize" | "positions" | "action_positions" | "backward_action_positions"
+    | "keys" | "queries" | "depth" | "size" | "top" | "rows" | "block" | "stack_depth" | "read_share"
+    | "mean_collision" | "hidden_diagonal" | "targets" | "kernel" | "group" | "support" | "support_over"
+    | "memory" | "defect" | "copy_axis_size" | "routed_output" | "prd" => mono v w
+    | _ => false
+
+/-- An `op` line's tokens: `in=a;b reads=c|- enc=e;_ out=t stream=s|- factor=_|free|<mono> budget=<mono>
     unit=0|1 mapped=0|1 split=0|1 zero=0|1 draw=0|1 psum=0|1 loss=0|1 sends=0;1|- csum=0|1 osum=0|1 live=0|1` and its op
     fields, all free of unknowns; a `selects` field is dropped (`fieldsOf` decides it). -/
 def gop (tokens : List String) : Except String GOp := do
@@ -465,8 +499,11 @@ def gop (tokens : List String) : Except String GOp := do
          encs := ← names (Protocol.str f "enc" "-"),
          out := ← Protocol.pctDecode (Protocol.str f "out"),
          stream := ← match Protocol.str f "stream" "-" with
-           | "-" => pure ""
-           | s => Protocol.pctDecode s,
+           | "-" => pure none
+           | s => some <$> Protocol.pctDecode s,
+         param := ← match Protocol.str f "pname" "_" with
+           | "_" => pure none
+           | s => some <$> Protocol.pctDecode s,
          factor, budget, unit := Protocol.str f "unit" "0" == "1", mapped := Protocol.str f "mapped" "0" == "1",
          split := Protocol.str f "split" "0" == "1", draw := Protocol.str f "draw" "0" == "1",
          zero := Protocol.str f "zero" "1" != "0",
@@ -494,6 +531,7 @@ def line (c : Cert) (l : String) : Except String Cert := do
   | ["axis", a, w] => pure { c with graph := c.graph ++ [l], axis := a, weights := ← Protocol.parseMono w }
   | ["order", ts] => pure { c with graph := c.graph ++ [l], order := ← nats ts }
   | ["row", b, f] => pure { c with lp.rows := c.lp.rows ++ [⟨← pairs f, ← rat b⟩] }
+  | ["given", i, q] => pure { c with graph := c.graph ++ [l], given := c.given ++ [(← nat i, ← rat q)] }
   | ["pin", i] => pure { c with graph := c.graph ++ [l], lp.pins := c.lp.pins ++ [← nat i] }
   | "point" :: qs => pure { c with lp.point := ← qs.mapM rat }
   | ["step", t, d] => pure { c with lp.steps := c.lp.steps ++ [⟨← nat t, ← pairs d⟩] }
@@ -524,8 +562,7 @@ def parse (text : String) : Except String Cert := do
   let targets := c.lp.steps.map (·.target)
   if targets != c.order then throw "the steps are not the bound lex order"
   if let some t := (targets ++ c.lp.pins).find? (· ≥ c.vars.length) then throw s!"no variable {t}"
-  let ns := c.ops.map (·.node c)
-  pure { c with lp.baseRowCount := c.lp.rows.length, clt := Coherence.decide ns c.streams,
-                indep := (List.range ns.length).map (Dependence.independentAt ns c.streams) }
+  let (clt, indep) := Coherence.decide (c.ops.map (·.node c)) c.streams
+  pure { c with lp.baseRowCount := c.lp.rows.length, clt, indep }
 
 end TensorEngine.Core.Cert

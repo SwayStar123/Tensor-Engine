@@ -88,7 +88,7 @@ structure Satisfies (lower : Lower) (lazyRead : LazyRead) (c : Cert) (rs : List 
     ∀ ch ∈ callChannels kind, ∀ k ∈ recipeCalls c kind j ch,
     ∀ d, .ok d ∈ demands lower c rs i kind k → Meets c s y d
   desired : "non_lazy" ∈ (Protocol.str c.assume "ds" "-").splitOn "|" →
-    ∀ j g l, c.ops[j]? = some g → g.stream.isEmpty = true →
+    ∀ j g l, c.ops[j]? = some g → g.stream.isNone = true →
     lazyRead () j g = .ok l → uncovered c rs g l = none →
     ∀ alts, some alts ∈ lazyRows c g l → alts ≠ [] →
       ∃ choice ∈ alts, ∀ t ∈ choice, evalR t.form y ≤ t.bound
@@ -186,11 +186,11 @@ theorem rowCheck_implied (hs : CappedScales c s) (hy : Satisfies lower lazyRead 
           obtain ⟨alt, halt, ha⟩ := List.any_eq_true.mp ht
           split at ha
           · rename_i t
-            have hempty : a.stream.isEmpty = true := by
+            have hempty : a.stream.isNone = true := by
               unfold uncovered at hcov
               split at hcov
               · cases hcov
-              · simpa using (by assumption : ¬(!a.stream.isEmpty) = true)
+              · simpa using (by assumption : ¬(!a.stream.isNone) = true)
             obtain ⟨z, hz, hle⟩ := hy.desired (by simpa using enabled) i a l' hg hempty hl hcov
               _ halt (by simp)
             rw [List.mem_singleton.mp hz] at hle

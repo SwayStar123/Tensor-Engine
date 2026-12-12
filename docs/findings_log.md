@@ -3,6 +3,10 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-12 — Init coherence across layers
+
+Master read a depth-tied weight's sum CLT: the one-layer closure missed the stream's feedback.
+
 ## 2026-12-12 — Floor bound and norm's saturate are the core's; the next blocker is init coherence at attention scores
 
 A floored divisor's branch and an inexact `saturate` are over-statements: covered in monotone positions, never in a

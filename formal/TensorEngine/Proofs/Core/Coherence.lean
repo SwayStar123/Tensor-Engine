@@ -1,4 +1,4 @@
-/- A sum read CLT at init pairs each summed coordinate with a sign-symmetric parameter whose draw cannot affect
+/- A sum read CLT at init pairs each summed coordinate with a slice-flip symmetric parameter whose draw cannot affect
    the inputs, including through stream carries. Trusted: the bound ops, blocks and draw laws. -/
 import TensorEngine.Core.Coherence
 import TensorEngine.Proofs.Core.Dependence
@@ -8,10 +8,10 @@ namespace TensorEngine.Core.Coherence
 
 open Dependence
 
-theorem decide_sound {ns : List Node} {cs : List Carry} {j : Nat} (h : (decide ns cs)[j]? = some true) :
+theorem decide_sound {ns : List Node} {cs : List Carry} {j : Nat} (h : (decide ns cs).1[j]? = some true) :
     wellFormed ns cs = true ∧ ∃ n p, ns[j]? = some n ∧ n.param = some p ∧ n.draw = true ∧ n.psum = true ∧
       Independent ns cs n p := by
-  obtain ⟨k, hk, hcl⟩ : ∃ k, (List.range ns.length)[j]? = some k ∧ cltAt ns cs k = true := by
+  obtain ⟨k, hk, hcl⟩ : ∃ k, (List.range ns.length)[j]? = some k ∧ cltAt ns (analyse ns cs) k = true := by
     simpa [decide, List.getElem?_map] using h
   have hj : j < ns.length := by simpa using (List.getElem?_eq_some_iff.mp hk).1
   rw [List.getElem?_range hj] at hk

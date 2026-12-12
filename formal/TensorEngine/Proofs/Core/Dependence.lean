@@ -46,20 +46,30 @@ private theorem zero_mem (h : zeros ns cs = some ts) {t : String} (hz : FromZero
     have hh := List.all_eq_true.mp (Bool.and_eq_true_iff.mp hc).2 _ hf
     simpa [ih] using hh
 
-theorem fresh_facts (h : fresh ns cs n p = true) :
+theorem fresh_facts (h : (analyse ns cs).fresh n p = true) :
     wellFormed ns cs = true ∧ (∀ m ∈ ns, m.param = some p → m.draw = true ∧ m.zero = false) ∧
       ∃ ts, dependents ns cs p = some ts ∧ ∀ t ∈ n.ins, t ∉ ts := by
-  simp only [fresh, Bool.and_eq_true, Option.any_eq_true] at h
-  refine ⟨h.1.1, fun m hm hp => ?_, ?_⟩
-  · simpa [hp] using List.all_eq_true.mp h.1.2 m hm
-  · simpa using h.2
+  obtain ⟨hv, ha⟩ := Bool.and_eq_true_iff.mp h
+  obtain ⟨⟨q, ts⟩, hm, he⟩ := List.any_eq_true.mp ha
+  have ⟨hp, hi⟩ := Bool.and_eq_true_iff.mp he
+  obtain ⟨r, _, hr⟩ := List.mem_filterMap.mp hm
+  split at hr
+  · rename_i hdraw
+    obtain ⟨xs, hd, heq⟩ := Option.map_eq_some_iff.mp hr
+    cases heq
+    have := eq_of_beq hp
+    subst p
+    refine ⟨hv, fun m hmem hparam => ?_, _, hd, by simpa using hi⟩
+    simpa [hparam] using List.all_eq_true.mp hdraw m hmem
+  · cases hr
 
-private theorem independent_fresh (h : independentAt ns cs j = true) (hn : ns[j]? = some n)
-    (hp : n.param = some p) : fresh ns cs n p = true ∧ ∃ ts, zeros ns cs = some ts ∧ ∀ t ∈ n.ins, t ∉ ts := by
-  simpa [independentAt, hn, hp, Option.any_eq_true] using h
+private theorem independent_fresh (h : independentAt ns (analyse ns cs) j = true) (hn : ns[j]? = some n)
+    (hp : n.param = some p) : (analyse ns cs).fresh n p = true ∧ ∃ ts, zeros ns cs = some ts ∧ ∀ t ∈ n.ins, t ∉ ts := by
+  simpa [independentAt, analyse, hn, hp, Option.any_eq_true] using h
 
 /-- All uses read a draw, none at zero, and no input is downstream of a zero, even across layers. -/
-theorem independent_draw (h : independentAt ns cs j = true) (hn : ns[j]? = some n) (hp : n.param = some p) :
+theorem independent_draw (h : independentAt ns (analyse ns cs) j = true) (hn : ns[j]? = some n)
+    (hp : n.param = some p) :
     wellFormed ns cs = true ∧ (∀ m ∈ ns, m.param = some p → m.draw = true ∧ m.zero = false) ∧
       ∀ t ∈ n.ins, ¬FromZero ns cs t := by
   obtain ⟨hf, ts, hz, hi⟩ := independent_fresh h hn hp
@@ -89,7 +99,7 @@ def exec (ns : List Node) (cs : List Carry) (f : Nat → Nat → Option Θ → L
     (θ : String → Nat → Θ) (tr : List Step) (s₀ : String → α) : String → α :=
   tr.foldl (run ns cs f θ) s₀
 
-/-- The suffix after the last carry of any stream owning `p`. -/
+/-- No stream owning `p` carries in `tr`. -/
 def NoCarry (cs : List Carry) (p : String) (tr : List Step) : Prop :=
   ∀ k, Step.carry k ∈ tr → ∀ c, cs[k]? = some c → p ∉ c.own
 
@@ -170,7 +180,7 @@ def Independent (ns : List Node) (cs : List Carry) (n : Node) (p : String) : Pro
     ((∀ c ∈ cs, p ∉ c.own) → (∀ q m, q ≠ p → θ q m = θ' q m) →
       ∀ t ∈ n.ins, exec ns cs f θ pre s₀ t = exec ns cs f θ' pre s₀ t)
 
-theorem fresh_independent (h : fresh ns cs n p = true) : Independent ns cs n p := by
+theorem fresh_independent (h : (analyse ns cs).fresh n p = true) : Independent ns cs n p := by
   obtain ⟨ts, hd, hi⟩ := (fresh_facts h).2.2
   intro Θ α f θ θ' pre s₀
   constructor
@@ -185,14 +195,15 @@ theorem fresh_independent (h : fresh ns cs n p = true) : Independent ns cs n p :
     exact exec_off hd ha hθ (fun _ _ => rfl) t (hi t ht)
 
 /-- Before this layer's carry, the use's inputs are invariant to the value of its local copy. -/
-theorem independent_own (h : independentAt ns cs j = true) (hn : ns[j]? = some n) (hp : n.param = some p)
+theorem independent_own (h : independentAt ns (analyse ns cs) j = true) (hn : ns[j]? = some n) (hp : n.param = some p)
     (hown : ∃ c ∈ cs, p ∈ c.own) (horder : Ordered ns cs p l pre)
     (hθ : ∀ q m, (q, m) ≠ (p, l) → θ q m = θ' q m) :
     ∀ t ∈ n.ins, exec ns cs f θ pre s₀ t = exec ns cs f θ' pre s₀ t :=
   (fresh_independent (independent_fresh h hn hp).1 f θ θ' pre s₀).1 hown l horder hθ
 
 /-- A shared parameter can vary at every layer, in any trace. -/
-theorem independent_shared (h : independentAt ns cs j = true) (hn : ns[j]? = some n) (hp : n.param = some p)
+theorem independent_shared (h : independentAt ns (analyse ns cs) j = true) (hn : ns[j]? = some n)
+    (hp : n.param = some p)
     (hshared : ∀ c ∈ cs, p ∉ c.own) (hθ : ∀ q m, q ≠ p → θ q m = θ' q m) :
     ∀ t ∈ n.ins, exec ns cs f θ pre s₀ t = exec ns cs f θ' pre s₀ t :=
   (fresh_independent (independent_fresh h hn hp).1 f θ θ' pre s₀).2 hshared hθ

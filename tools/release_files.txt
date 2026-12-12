@@ -483,6 +483,7 @@ formal/TensorEngine/Core/Attained.lean
 formal/TensorEngine/Core/Cell.lean
 formal/TensorEngine/Core/Cert.lean
 formal/TensorEngine/Core/CertData.lean
+formal/TensorEngine/Core/Chain.lean
 formal/TensorEngine/Core/Coherence.lean
 formal/TensorEngine/Core/Dependence.lean
 formal/TensorEngine/Core/Divisor.lean
@@ -499,8 +500,10 @@ formal/TensorEngine/Core/Moment.lean
 formal/TensorEngine/Core/MomentApi.lean
 formal/TensorEngine/Core/Parity.lean
 formal/TensorEngine/Core/ParityApi.lean
+formal/TensorEngine/Core/Pins.lean
 formal/TensorEngine/Core/Program.lean
 formal/TensorEngine/Core/Protocol.lean
+formal/TensorEngine/Core/Queries.lean
 formal/TensorEngine/Core/Rank.lean
 formal/TensorEngine/Core/Reads.lean
 formal/TensorEngine/Core/ReadsApi.lean
@@ -1254,6 +1257,7 @@ formal/TensorEngine/Proofs/Core/Axioms.lean
 formal/TensorEngine/Proofs/Core/Cell.lean
 formal/TensorEngine/Proofs/Core/Cert.lean
 formal/TensorEngine/Proofs/Core/CertAxioms.lean
+formal/TensorEngine/Proofs/Core/Chain.lean
 formal/TensorEngine/Proofs/Core/Coherence.lean
 formal/TensorEngine/Proofs/Core/Dependence.lean
 formal/TensorEngine/Proofs/Core/Divisor.lean
@@ -1269,6 +1273,7 @@ formal/TensorEngine/Proofs/Core/Midpoint.lean
 formal/TensorEngine/Proofs/Core/Moment.lean
 formal/TensorEngine/Proofs/Core/MomentActs.lean
 formal/TensorEngine/Proofs/Core/Parity.lean
+formal/TensorEngine/Proofs/Core/Pins.lean
 formal/TensorEngine/Proofs/Core/Program.lean
 formal/TensorEngine/Proofs/Core/Prune.lean
 formal/TensorEngine/Proofs/Core/Rank.lean
@@ -3445,6 +3450,7 @@ formal/TensorEngine/Rules/ParamActivation.lean
 formal/TensorEngine/Rules/Parse.lean
 formal/TensorEngine/Rules/PreNormStack.lean
 formal/TensorEngine/Rules/Protocol.lean
+formal/TensorEngine/Rules/Query.lean
 formal/TensorEngine/Rules/Read.lean
 formal/TensorEngine/Rules/Sweep.lean
 formal/TensorEngine/Rules/Values.lean

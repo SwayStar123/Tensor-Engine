@@ -12,13 +12,14 @@ structure Node where
   draw : Bool
   zero : Bool                 -- output exactly zero at init or parameter without a sigma variable
   psum : Bool                 -- every summed coordinate has a parameter axis
-  stream : String             -- the stream this op starts or updates (empty: neither)
+  stream : Option String      -- the stream this op starts or updates
 
 structure Carry where
   start : String
   output : String
   own : List String           -- parameters local to the block
   block : List String         -- the block's ops, by output
+deriving BEq
 
 private def distinct (xs : List String) : Bool := xs.eraseDups.length == xs.length
 
@@ -27,11 +28,11 @@ def wellFormed (ns : List Node) (cs : List Carry) : Bool :=
   let outputs := ns.map (·.out)
   distinct outputs && distinct (cs.map (·.start)) && distinct (cs.flatMap (·.own)) &&
     distinct (cs.flatMap (·.block)) &&
-    (ns.all fun n => n.stream.isEmpty || cs.any fun c => c.start == n.stream &&
+    (ns.all fun n => n.stream.isNone || cs.any fun c => some c.start == n.stream &&
       (n.out == c.start || c.block.contains n.out)) &&
-    cs.all fun c => !c.start.isEmpty && c.block.all outputs.contains && c.block.contains c.output &&
-      (ns.any fun n => n.out == c.start && n.stream == c.start) &&
-      (ns.any fun n => n.out == c.output && n.stream == c.start) &&
+    cs.all fun c => c.block.all outputs.contains && c.block.contains c.output &&
+      (ns.any fun n => n.out == c.start && n.stream == some c.start) &&
+      (ns.any fun n => n.out == c.output && n.stream == some c.start) &&
       ns.all fun n => !(n.param.any c.own.contains) || c.block.contains n.out
 
 /-- Check the result independently of iteration order and fuel. -/
@@ -60,14 +61,26 @@ def dependents (ns : List Node) (cs : List Carry) (p : String) : Option (List St
 def zeros (ns : List Node) (cs : List Carry) : Option (List String) :=
   closure ns cs (·.zero) (fun _ => true)
 
+/-- Shared by the two forward decisions. Only parameters drawn at every use have an entry. -/
+structure Analysis where
+  valid : Bool
+  grown : Option (List String)
+  draws : List (String × List String)
+
+def analyse (ns : List Node) (cs : List Carry) : Analysis :=
+  let draws := ((ns.filterMap (·.param)).eraseDups).filterMap fun p =>
+    if ns.all fun m => m.param != some p || (m.draw && !m.zero) then
+      (dependents ns cs p).map (p, ·)
+    else none
+  ⟨wellFormed ns cs, zeros ns cs, draws⟩
+
 /-- Every use reads a draw and no input of this use depends on the draw it reads. -/
-def fresh (ns : List Node) (cs : List Carry) (n : Node) (p : String) : Bool :=
-  wellFormed ns cs && (ns.all fun m => m.param != some p || (m.draw && !m.zero)) &&
-    (dependents ns cs p).any fun ts => n.ins.all (!ts.contains ·)
+def Analysis.fresh (a : Analysis) (n : Node) (p : String) : Bool :=
+  a.valid && a.draws.any fun (q, ts) => p == q && n.ins.all (!ts.contains ·)
 
 /-- The draw is fresh and none of the inputs may have grown from zero. -/
-def independentAt (ns : List Node) (cs : List Carry) (j : Nat) : Bool :=
+def independentAt (ns : List Node) (a : Analysis) (j : Nat) : Bool :=
   (ns[j]?).any fun n => n.param.any fun p =>
-    fresh ns cs n p && (zeros ns cs).any fun ts => n.ins.all (!ts.contains ·)
+    a.fresh n p && a.grown.any fun ts => n.ins.all (!ts.contains ·)
 
 end TensorEngine.Core.Dependence

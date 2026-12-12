@@ -207,18 +207,18 @@ def attainedRun (c : Cert) (g : GOp) (own : Own) (direction : String) (slot : Op
     where it passes its parameter a gradient outside a bounded copy sum and its `param_activation` rule does. What does
     not evaluate is not attained. -/
 def gradNode (c : Cert) (j : Nat) (g : GOp) : Gradient.Node :=
-  let pname := ((Protocol.pctDecode (Protocol.str g.fields "pname" "_")).toOption.getD "_")
   let base : Gradient.Node :=
     { ins := g.ins, out := g.out, loss := g.loss, pass := g.ins.map (fun _ => false), attains := false,
-      param := if pname == "_" then Option.none else some pname }
+      param := g.param }
   let built : Except String Gradient.Node := do
     let (_, f, own) ← (fieldsOf c 0 ⟨j, "backward", [("channel", "shared")]⟩).mapError Rejection.text
     let op ← Protocol.opInfo f
     let ctx ← Protocol.context f
     let a := c.withRanks (c.withStructures ctx.assumptions)
     let xs := op.inputSizes.map fun _ => Exp.one
-    let unit := fun (kind : String) => (slot c kind pname).map fun _ => Exp.one
-    let p : Option ParamScales := if pname == "_" then Option.none else some { sigma := unit "sigma", mu := unit "mu" }
+    let p : Option ParamScales := g.param.map fun pname =>
+      let unit := fun (kind : String) => (slot c kind pname).map fun _ => Exp.one
+      { sigma := unit "sigma", mu := unit "mu" }
     let factor := g.factor.map fun _ => Exp.one
     let env : Env := { op, xs, g := some Exp.one, p, ctx := { assumptions := a, factor } }
     let edge := fun (i : Nat) => i < xs.length && !g.csum && g.sends.getD i false &&
