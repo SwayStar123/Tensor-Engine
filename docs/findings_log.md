@@ -3,6 +3,17 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-12 — The interval box's lower corner rises to the attained change where the rows recur
+
+Copy-sum `readout_norm` (tok -> E -> copies -> W_c -> tanh -> W_out -> norm): step 1 moves the norm's input to Θ(1),
+attained, but the box kept its lower corner at the init order n^-1/2, so step 2 read the norm's Jacobian at n^1/2 and
+E's step over-stepped by n^1/2; executed, E's step-2 update relative to a steady step falls with width (2.36 -> 1.18
+over width ratios 1..16). The corner is now max(init, the change attained at the state), every parameter at its
+core-attained grown order, gated on update-input alignment decided from structure (`onset.rows_recur`: only
+parameters and id inputs over fixed dims upstream; `FIXED_ID_LAW`, `ROW_MEMORY`, `NORMALISER_NO_CANCELLATION`) and
+computed in the core (`Core/Box.lean`, `corner_sound`). Model C's fresh dense input fails the gate and keeps its
+n^1/2 (measured n^0.417 ± 0.049); raising it anyway hides it (`test_an_ungated_raise_hides_model_cs_step_two_gradient`).
+
 ## 2026-12-12 — Adam-moment steps are refused at beta2 at or below beta1 squared
 
 todo B1 C4 (transient_irrelevance): Adam at (0.9, 0.5) was observed to over-step by n^0.35 for ~ln n steps inside the staircase class. At a

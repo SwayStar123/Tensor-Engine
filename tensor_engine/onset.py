@@ -1375,8 +1375,8 @@ def rows_recur(graph: Graph, name: str) -> Passed:
     return True
 
 
-def _lower_corners(derivation, kept: dict[str, Scale], recur: set[str], at: core.TimeState, trained: list[str], a,
-             forward) -> dict[str, Scale]:
+def _lower_corners(derivation, kept: dict[str, Scale], recur: set[str], at: core.TimeState, trained: list[str],
+                   a: Assumptions, forward: dict[str, Scale]) -> dict[str, Scale]:
     """Each kept box's lower corner at the state after ``at``'s steps (`core.box_corner`): its init order, raised where
     its rows recur (`rows_recur`) to its change attained there, every parameter's grown part read at its core-attained
     order (an inflated one, grown above every attained update, left out), from init."""
@@ -1487,7 +1487,6 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
         nonzero = {t for t in graph.tensors if on.nonzero[t] is not None and on.nonzero[t] < k}
         plain = not dormant and all(grown[p] == scales[p].grown for p in zero_init)
         forward = derivation.forward if plain else _forward_at(derivation, now, before, still_zero | dormant, nonzero)
-
         if aligned and k > 1:
             low.clear()
             low.update(_lower_corners(derivation, kept, recur, prev, trained,

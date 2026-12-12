@@ -1,4 +1,7 @@
 # Done
+- **Raised box corner (2026-12-12).** The interval read's lower corner is max(init, the attained change) where the
+  input's rows recur (`onset.rows_recur`), decided in the core (`Core/Box.lean`, `corner_sound`); copy-sum
+  `readout_norm` derives, Model C keeps its n^1/2.
 - **G5 VarDim Borel feedback (2026-12-12).** Balanced and directed width limits, rank stability, controlled and
   linear/quadratic rank-free forms, and the square case via one class (`Proofs/BorelFeedback/VarDim/`).
 - **G9 Borel VarDim rates (2026-12-12).** Moment-free polynomial tails with transposes, forward controlled tails,
