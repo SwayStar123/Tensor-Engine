@@ -82,7 +82,8 @@ lemma obs_mom (a : FTag c.L c.H c.S c.O) {Y : RV ((tfF c).net.nMat T)} (hY : ∀
     (∀ n, Measurable (Y n)) ∧ (t ≤ T → ToConst Y (momLim c T t a)) := by
   rw [show Y = fun _ Ws => exMom c T Ws t a from funext fun n => funext (hY n)]
   exact ⟨fun _ => Net.measurable_exMom (FNet.net_reg (tfF_reg hc)) T t ((tfF c).fw a), fun ht => Net.mom_limit
-    (FNet.net_reg (tfF_reg hc)).pw (FNet.net_wf tfF_wf) (Net.NoAtom.of_reg (FNet.net_reg (tfF_reg hc)) T _) ht ((tfF c).fw a)⟩
+    (FNet.net_reg (tfF_reg hc)).pw (FNet.net_wf tfF_wf) (Net.NoAtom.of_reg (FNet.net_reg (tfF_reg hc)) T _) ht
+        ((tfF c).fw a)⟩
 
 lemma obs_f (p : Fin c.S) (o : Fin c.O) :
     (∀ n, Measurable fun Ws : Idx ((tfF c).net.nMat T) n → ℝ => (runW c T Ws t).f p o) ∧
@@ -231,28 +232,34 @@ theorem own_program (ht : t + 1 ≤ T) (g : Group c.L c.H) (p : Fin c.S) :
   have hreg := FNet.net_reg (tfF_reg hc)
   cases g with
   | embed =>
-    exact toConst_congr (fun _ _ Ws => own_embed_eq Ws t p) (Net.vown_limit hreg.pw (FNet.net_wf tfF_wf) (Net.NoAtom.of_reg hreg T _) ht
+    exact toConst_congr (fun _ _ Ws => own_embed_eq Ws t p) (Net.vown_limit hreg.pw (FNet.net_wf tfF_wf)
+        (Net.NoAtom.of_reg hreg T _) ht
       (fun d : Fin c.d => Vec.emb d) (rs := fun d => RE.cst (c.x p d)) fun _ => trivial)
   | mat m =>
-    exact toConst_congr (fun _ _ Ws => own_mat_eq Ws t m p) (Net.own_limit hreg.pw (FNet.net_wf tfF_wf) (Net.NoAtom.of_reg hreg T _) ht (ins_useTag m
+    exact toConst_congr (fun _ _ Ws => own_mat_eq Ws t m p) (Net.own_limit hreg.pw (FNet.net_wf tfF_wf)
+        (Net.NoAtom.of_reg hreg T _) ht (ins_useTag m
       p))
   | gainA l =>
-    exact toConst_congr (fun _ _ Ws => own_gainA_eq Ws t l p) (Net.vown_limit hreg.pw (FNet.net_wf tfF_wf) (Net.NoAtom.of_reg hreg T _) ht
+    exact toConst_congr (fun _ _ Ws => own_gainA_eq Ws t l p) (Net.vown_limit hreg.pw (FNet.net_wf tfF_wf)
+        (Net.NoAtom.of_reg hreg T _) ht
       (fun _ : Fin 1 => Vec.gA l) (rs := fun _ => nrm c.εN (φ (.msx l.castSucc p)) (.row (φ (.x l.castSucc p))))
       fun _ => ⟨pl_sN hc.εN, trivial⟩)
   | gainM l =>
-    exact toConst_congr (fun _ _ Ws => own_gainM_eq Ws t l p) (Net.vown_limit hreg.pw (FNet.net_wf tfF_wf) (Net.NoAtom.of_reg hreg T _) ht
+    exact toConst_congr (fun _ _ Ws => own_gainM_eq Ws t l p) (Net.vown_limit hreg.pw (FNet.net_wf tfF_wf)
+        (Net.NoAtom.of_reg hreg T _) ht
       (fun _ : Fin 1 => Vec.gM l) (rs := fun _ => nrm c.εN (φ (.msy l p)) (.row (φ (.y l p))))
       fun _ => ⟨pl_sN hc.εN, trivial⟩)
   | gainF =>
-    exact toConst_congr (fun _ _ Ws => own_gainF_eq Ws t p) (Net.vown_limit hreg.pw (FNet.net_wf tfF_wf) (Net.NoAtom.of_reg hreg T _) ht
+    exact toConst_congr (fun _ _ Ws => own_gainF_eq Ws t p) (Net.vown_limit hreg.pw (FNet.net_wf tfF_wf)
+        (Net.NoAtom.of_reg hreg T _) ht
       (fun _ : Fin 1 => Vec.gF) (rs := fun _ => nrm c.εN (φ (.msx (Fin.last c.L) p)) (.row (φ (.x (Fin.last c.L) p))))
       fun _ => ⟨pl_sN hc.εN, trivial⟩)
   | readout =>
     have ho : ∀ o : Fin c.O, ToConst (M := (tfF c).net.nMat T)
         (fun _ Ws => (runW c T Ws t).own (runW c T Ws (t + 1)) .readout p o)
         ((tfF c).net.vownMean T (fun _ : Fin 1 => Vec.rd o) (fun _ => RE.row (φ (.z p))) t) := fun o =>
-      toConst_congr (fun _ _ Ws => own_readout_eq Ws t p o) (Net.vown_mean_limit hreg.pw (FNet.net_wf tfF_wf) (Net.NoAtom.of_reg hreg T _) ht
+      toConst_congr (fun _ _ Ws => own_readout_eq Ws t p o) (Net.vown_mean_limit hreg.pw (FNet.net_wf tfF_wf)
+          (Net.NoAtom.of_reg hreg T _) ht
         (fun _ : Fin 1 => Vec.rd o) (rs := fun _ => RE.row (φ (.z p))) fun _ => trivial)
     exact GenX.cvp_comp_vec ho (c := fun v : Fin c.O → ℝ => (∑ o, v o ^ 2) / c.O)
       (continuous_meanSq c.O).continuousAt

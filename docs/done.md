@@ -2568,6 +2568,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `(tfF c).net`; `tfNet`, `FwdBwd`, `Spec`, `FwdAgree`, `FwdEval`, the hand backward tags and rows are deleted
   (`FwdReg` gives the generated net's regularity, `FwdTags` / `FwdParity` its tag and parity structure); backward
   fields are `Fld.adj`.
-- **Limit-side X1 (2026-12-12, R10).** `Net.mom_limit`, `avg_limit`, `own_limit`, `vown_limit` hold under `RegPW` and
-  `Net.NoAtom T (Ostar T)` (relu' kernels): the closeness calculus (`RowCalc`, `ContRows`) is generic over a
-  `RowClass`, the frozen side runs on `frozen_rows_lln_pw`, and the PL copies of the chain are deleted.
+- **Limit-side X1 (2026-12-12, R10).** `Net.mom_limit`, `avg_limit`, `own_limit`, `vown_limit` take piecewise kernels
+  (`RegPW`) under `Net.NoAtom T (Ostar T)` (no atom at the kinks along the limit rows, steps ≤ T): the closeness
+  calculus (`RowCalc`, `ContRows`) is generic over a `RowClass`, the frozen side runs on `frozen_rows_lln_pw`, and the
+  PL copies of the chain are deleted. Stepped witnesses come with the routing PRs.

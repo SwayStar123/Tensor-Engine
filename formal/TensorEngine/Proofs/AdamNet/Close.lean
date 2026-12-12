@@ -120,7 +120,8 @@ variable {net T Of}
 /-- **The ideal rows obey the LLN for the row functionals piecewise at the top-stage limit point**, no kink atom
     along the limit rows (`Net.NoAtom`), no pivot hypothesis. -/
 lemma rowsLLN_pw (hwf : net.WF) (hreg : net.RegPW) (hO : net.OuterPL Of) (hno : net.NoAtom T Of) :
-    RowsLLN (NonSmooth.GenPWAt (net.pMat T) net.pTr (fun _ => 1) (net.idealPhi Of) (net.idealPsi Of) (net.K T) (net.idealZ Of))
+    RowsLLN (NonSmooth.GenPWAt (net.pMat T) net.pTr (fun _ => 1) (net.idealPhi Of) (net.idealPsi Of) (net.K T)
+        (net.idealZ Of))
       (fun _ Ws => net.idA T Of Ws) (fun _ Ws => net.idZ T Of Ws) (net.uStar T Of) (net.zStar T Of) :=
   NonSmooth.frozen_rows_lln_pw (progPW hwf hreg hO hno) (net.idealZ Of)
 
@@ -149,7 +150,8 @@ lemma toConst_avgI (hwf : net.WF) (hreg : net.RegPW) (hO : net.OuterPL Of) (hno 
   rw [mStar_int hwf hreg hO hno hj]
   have hpw : NonSmooth.GenPWAt (net.pMat T) net.pTr (fun _ => 1) (net.idealPhi Of) (net.idealPsi Of) (net.K T)
       (net.idealZ Of) fun u z => net.psiR u z j :=
-    PW.congr (fun v => psiR_congr hwf (fun _ _ => rfl) fun i hi => zLt_eq _ _ hi) (pwA_psiR hwf hreg hO hno le_rfl hj.le)
+    PW.congr (fun v => psiR_congr hwf (fun _ _ => rfl) fun i hi => zLt_eq _ _ hi) (pwA_psiR hwf hreg hO hno le_rfl
+        hj.le)
   exact (rowsLLN_pw hwf hreg hO hno).toConst_avg hpw
 
 omit [Fintype Vec] [Fintype Mat] in

@@ -77,7 +77,8 @@ theorem mom_limit {t : ℕ} (ht : t ≤ T) (a : Tag) :
       exact aZ_mom T Ws hwf hi _
     · simp only [momR, hi]
       exact of_scaleLr_one (P := fun N => ToConst (N.mE T (net.slot a t)) (N.mStar T (N.Ostar T) (net.slot a t)))
-        (mE_seq (Λ := 1) hreg hwf (noAtom_scaleLr_one hno) tendsto_const_nhds (fun _ => abs_one_le) abs_one_le (slot_lt_K ht a))
+        (mE_seq (Λ := 1) hreg hwf (noAtom_scaleLr_one hno) tendsto_const_nhds (fun _ => abs_one_le) abs_one_le
+            (slot_lt_K ht a))
 
 /-- **Every degree-1 pseudo-Lipschitz average of the executed network's row expressions converges in probability** to
     its expectation over the limit rows. -/
@@ -127,7 +128,8 @@ lemma vown_avg {t : ℕ} (ht : t + 1 ≤ T) {D : ℕ} (vs : Fin D → Vec) {rs :
       (∫ ξ, f (fun _ => N.vownQ vs rs t (N.uStar T (N.Ostar T) ξ) (N.zStar T (N.Ostar T) ξ)) ∂(stdPi (N.K T))))
     (by
       simp only [vownQ_scaleLr, one_mul]
-      exact vdir_seq (Λ := 1) hreg hwf (noAtom_scaleLr_one hno) tendsto_const_nhds (fun _ => abs_one_le) abs_one_le ht vs hrs hf)
+      exact vdir_seq (Λ := 1) hreg hwf (noAtom_scaleLr_one hno) tendsto_const_nhds (fun _ => abs_one_le) abs_one_le ht
+          vs hrs hf)
   refine toConst_congr (fun n _ Ws => ?_) h
   simp only [vown_eq hwf ht vs rs Ws]
 

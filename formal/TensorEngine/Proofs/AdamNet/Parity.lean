@@ -169,7 +169,8 @@ def RE.HasPar (ρ : Tag → SignType) (ρv : Vec → SignType) : RE Tag Vec → 
   | .sum es, s => ∀ i, (es i).HasPar ρ ρv s
   | .scl σ ms e, s => e.HasPar ρ ρv s ∨ ∀ u, (∀ j, ρ (ms j) ≠ 1 → u j = 0) → σ u = 0
   | .lip g e, s => ∃ q, e.HasPar ρ ρv q ∧ GPar g q s
-  | .bmul p e e', s => ∃ q q' r, e.HasPar ρ ρv q ∧ e'.HasPar ρ ρv q' ∧ GPar (fun x => p.eval ![x]) q r ∧ Refines (r * q') s
+  | .bmul p e e', s => ∃ q q' r, e.HasPar ρ ρv q ∧ e'.HasPar ρ ρv q' ∧ GPar (fun x => p.eval ![x]) q r ∧ Refines (r *
+      q') s
   | .vmul v e, s => ∃ q, e.HasPar ρ ρv q ∧ Refines (ρv v * q) s
 
 section Eval
@@ -634,7 +635,8 @@ lemma claim_step {t : ℕ} (hprev : ∀ r < t, StepOK net T fm fv ρ ρv r) (hV 
       exact PRel.zero _
     simp only [momR, hi]
     rcases hins with ⟨q, q', hq, hq', hs⟩ | ⟨-, hm⟩
-    · refine toConst_odd (net.flipBlk T fm fv) (toConst_avgI hwf hreg.pw (outerPL_star T hreg.pw) (NoAtom.of_reg hreg T _) hK) fun n Ws => ?_
+    · refine toConst_odd (net.flipBlk T fm fv) (toConst_avgI hwf hreg.pw (outerPL_star T hreg.pw) (NoAtom.of_reg hreg
+        T _) hK) fun n Ws => ?_
       have h : PRel (ρ t a) (net.avgI T (net.Ostar T) (net.slot a t) n Ws)
           (net.avgI T (net.Ostar T) (net.slot a t) n (net.flipWs T fm fv Ws)) := by
         unfold avgI

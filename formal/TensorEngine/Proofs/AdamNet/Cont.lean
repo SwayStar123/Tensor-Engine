@@ -150,7 +150,8 @@ theorem vownDirMean_cont {t : ℕ} (ht : t + 1 ≤ T) {D : ℕ} (vs : Fin D → 
       (∑ i, net.vdirQ vs rs t η ((net.scaleLr η).aA T Ws i) ((net.scaleLr η).aZ T Ws i)) / n)
     fun x x' hx => by
       obtain ⟨Λ, hΛ, hΛ₀⟩ := exists_abs_bound hx
-      have h := vdir_seq (T := T) (Λ := Λ) hreg.pw hwf (NoAtom.of_reg (scaleLr_reg hreg _) T _) hx hΛ hΛ₀ ht vs hrs pl_coord_one
+      have h := vdir_seq (T := T) (Λ := Λ) hreg.pw hwf (NoAtom.of_reg (scaleLr_reg hreg _) T _) hx hΛ hΛ₀ ht vs hrs
+          pl_coord_one
       beta_reduce at h
       exact h
 
@@ -169,7 +170,8 @@ theorem ownDir_zero (hβ₁ : 0 ≤ net.β₁ ∧ net.β₁ < 1) {t : ℕ} (ht :
   have hreg0 := scaleLr_reg hreg 0
   have hwf0 := scaleLr_wf hwf 0
   have hz : (net.scaleLr 0).ZeroLr := ⟨fun k => zero_mul _, fun v => zero_mul _⟩
-  have hst := static_ae hreg0 (outerPL_star T hreg0.pw) hz fun sel hsel _ _ hf => avg_limit hreg0.pw hwf0 (Net.NoAtom.of_reg hreg0 T _) sel hsel hf
+  have hst := static_ae hreg0 (outerPL_star T hreg0.pw) hz fun sel hsel _ _ hf => avg_limit hreg0.pw hwf0
+      (Net.NoAtom.of_reg hreg0 T _) sel hsel hf
   have hc := stepReg_acfg hreg0 hβ₁ (hreg0.meps k)
   unfold ownDir
   refine integral_congr_ae (hst.mono fun ξ hξ => ?_)

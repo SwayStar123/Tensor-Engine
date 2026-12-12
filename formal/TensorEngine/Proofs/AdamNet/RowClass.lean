@@ -3,7 +3,7 @@
    kernel to have no atom along the limit of q (`Kk p q`). The instance is the functionals piecewise at a point of the
    limit rows (`PwAt`, `pwClass`); with the zero measure every kernel site is fine (`PW` with `noKinkAtom_zero`).
    `RE.Sites S` is the one recursion over a row expression that collects its kernel sites (a kernel `p` applied to a
-   sub-expression `e`): the limit theorems assume them once (`Net.NoAtom`, `RowPW.lean`). -/
+   sub-expression `e`): the limit theorems assume them once (`Net.NoAtom`, `IdealProg.lean`). -/
 import TensorEngine.Proofs.AdamNet.Defs
 import TensorEngine.Proofs.Programs.NonSmooth.FrozenRowsPW
 
@@ -63,24 +63,15 @@ lemma Reads.mono {P P' : Tag → Prop} (h : ∀ b, P b → P' b) : ∀ e : RE Ta
   | bmul _ e e', hr => ⟨Reads.mono h e hr.1, Reads.mono h e' hr.2⟩
   | vmul _ e, hr => Reads.mono h e hr
 
-lemma sites_of_all (h : ∀ p e, S p e) : ∀ e : RE Tag Vec, e.Sites S
-  | row _ | vpar _ | cst _ => trivial
-  | sum es => fun i => sites_of_all h (es i)
-  | scl _ _ e => sites_of_all h e
-  | lip _ e => sites_of_all h e
-  | bmul p e e' => ⟨h p e, sites_of_all h e, sites_of_all h e'⟩
-  | vmul _ e => sites_of_all h e
-
-/-- The kernel sites of a regular expression (kernels without steps) satisfy any `S` holding for step-free
-    Lipschitz-well-formed kernels. -/
-lemma Reg.sites {bdd : Vec → Prop} (hS : ∀ p e, p.LipWF → p.StepFree → S p e) :
-    ∀ e : RE Tag Vec, e.Reg bdd → e.Sites S
+/-- The kernel sites of a regular expression satisfy any `S` holding for Lipschitz-well-formed kernels in `K`. -/
+lemma RegWith.sites {K : PExpr 1 → Prop} {bdd : Vec → Prop} (hS : ∀ p e, p.LipWF → K p → S p e) :
+    ∀ e : RE Tag Vec, e.RegWith K bdd → e.Sites S
   | row _, _ | vpar _, _ | cst _, _ => trivial
-  | sum es, h => fun i => Reg.sites hS (es i) (h i)
-  | scl _ _ e, h => Reg.sites hS e h.2
-  | lip _ e, h => Reg.sites hS e h.2
-  | bmul p e e', h => ⟨hS p e h.2.1 h.2.2.1, Reg.sites hS e h.2.2.2.1, Reg.sites hS e' h.2.2.2.2⟩
-  | vmul _ e, h => Reg.sites hS e h.2
+  | sum es, h => fun i => RegWith.sites hS (es i) (h i)
+  | scl _ _ e, h => RegWith.sites hS e h.2
+  | lip _ e, h => RegWith.sites hS e h.2
+  | bmul p e e', h => ⟨hS p e h.2.1 h.2.2.1, RegWith.sites hS e h.2.2.2.1, RegWith.sites hS e' h.2.2.2.2⟩
+  | vmul _ e, h => RegWith.sites hS e h.2
 
 end RE
 
@@ -96,6 +87,12 @@ lemma Ins.Sites.mono {S S' : PExpr 1 → RE Tag Vec → Prop} (h : ∀ p e, S p 
   | .fwd _ e, hs | .bwd _ e, hs | .row e, hs => RE.Sites.mono h e hs
   | .mom e e', hs => ⟨RE.Sites.mono h e hs.1, RE.Sites.mono h e' hs.2⟩
 
+lemma Ins.Sites.mono_reads {S S' : PExpr 1 → RE Tag Vec → Prop} {P : Tag → Prop}
+    (h : ∀ p e, e.Reads P → S p e → S' p e) :
+    ∀ i : Ins Tag Mat Vec, i.Reads P → i.Sites S → i.Sites S'
+  | .fwd _ e, hr, hs | .bwd _ e, hr, hs | .row e, hr, hs => RE.Sites.mono_reads h e hr hs
+  | .mom e e', hr, hs => ⟨RE.Sites.mono_reads h e hr.1 hs.1, RE.Sites.mono_reads h e' hr.2 hs.2⟩
+
 /-- The kernel sites of the factors of a gradient. -/
 def Outer.Sites (S : PExpr 1 → RE Tag Vec → Prop) (g : Outer Tag Vec) : Prop :=
   ∀ p, (g.l p).Sites S ∧ (g.r p).Sites S
@@ -103,6 +100,21 @@ def Outer.Sites (S : PExpr 1 → RE Tag Vec → Prop) (g : Outer Tag Vec) : Prop
 /-- Every kernel site of the instructions and gradients of the net satisfies `S`. -/
 def Net.Sites [Fintype Tag] (net : Net Tag Mat Vec) (S : PExpr 1 → RE Tag Vec → Prop) : Prop :=
   (∀ a, (net.ins a).Sites S) ∧ (∀ k, (net.mgrad k).Sites S) ∧ ∀ v, (net.vgrad v).Sites S
+
+namespace Ins
+
+lemma RegWith.sites {S : PExpr 1 → RE Tag Vec → Prop} {K : PExpr 1 → Prop} {bdd : Vec → Prop}
+    (hS : ∀ p e, p.LipWF → K p → S p e) : ∀ i : Ins Tag Mat Vec, i.RegWith K bdd → i.Sites S
+  | .fwd _ e, h | .bwd _ e, h | .row e, h => RE.RegWith.sites hS e h
+  | .mom e e', h => ⟨RE.RegWith.sites hS e h.1, RE.RegWith.sites hS e' h.2⟩
+
+end Ins
+
+lemma Net.RegWith.sites [Fintype Tag] {net : Net Tag Mat Vec} {S : PExpr 1 → RE Tag Vec → Prop}
+    {K : PExpr 1 → Prop} (hS : ∀ p e, p.LipWF → K p → S p e) (hreg : net.RegWith K) : net.Sites S :=
+  ⟨fun a => Ins.RegWith.sites hS _ (hreg.ins a), fun k p => ⟨RE.RegWith.sites hS _ (hreg.mgrad k p).1,
+    RE.RegWith.sites hS _ (hreg.mgrad k p).2⟩, fun v p => ⟨RE.RegWith.sites hS _ (hreg.vgrad v p).1,
+    RE.RegWith.sites hS _ (hreg.vgrad v p).2⟩⟩
 
 /-! ### The row class -/
 
@@ -118,7 +130,6 @@ structure RowClass (C : RowFn → Prop) (Kk : PExpr 1 → RowFn → Prop) : Prop
   vec : ∀ {t : ℕ} {Q : Fin t → RowFn}, (∀ r, C (Q r)) → ∀ {ψ : (Fin t → ℝ) → ℝ} {L : ℝ} {p : ℕ},
     PseudoLipschitz ψ L p → C fun u z => ψ fun r => Q r u z
   expr : ∀ {q : RowFn} {p : PExpr 1}, C q → p.WF → Kk p q → C fun u z => p.eval ![q u z]
-  reg : ∀ {p : PExpr 1} (q : RowFn), p.LipWF → p.StepFree → Kk p q
 
 /-! ### The piecewise class at a point of the limit rows -/
 
@@ -155,7 +166,6 @@ theorem pwClass (μ : Measure Ω) (pt : Ω → Fin (a + a) → ℝ) (Ev : (ℕ �
       (Ev (rowV v) (momV v))) fun i => hQ _).congr fun v => Fintype.sum_equiv (Fintype.equivFin ι).symm _ _ fun _ => rfl
   vec {_} {_} hQ {_} {_} {_} hψ := PW.comp ⟨_, _, hψ⟩ hQ
   expr hq hp hk := PW.expr hp hq hk
-  reg _ _ hs := PExpr.noKinkAtom_of_stepFree _ _ _ hs
 
 end Pw
 
@@ -169,6 +179,5 @@ theorem genPLClass : RowClass GenPL fun p _ => Lip fun x => p.eval ![x] where
   fsum {_} _ _ hQ := GenPL.fsum _ fun i _ => hQ i
   vec {_} {_} hQ {_} {_} {_} hψ := GenPL.vec hQ hψ
   expr hq _ hk := genPL_comp hq hk
-  reg _ h hs := RE.ker_lip h hs
 
 end TensorEngine.Programs.AdamNet

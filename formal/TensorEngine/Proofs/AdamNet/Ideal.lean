@@ -1,8 +1,8 @@
 /- The ideal AdamNet program (Tensor Programs IVb): the executed program with every outer average of a matrix use
    replaced by a deterministic function of the row's own factors (`OuterFns`) and every moment event read from the
    stored moments. `idealZ` is its events, `idealPhi` / `idealPsi` its NETSOR⊤+ inputs and moments. With Lipschitz
-   outer functions the row functions of regular instructions keep every row pseudo-Lipschitz (`RowCalc`), so it is a
-   valid program (`jointPL_idealPhi`, `jointPL_idealPsi`). -/
+   outer functions the row functions of regular instructions keep every row pseudo-Lipschitz (`RowCalc`), so its inputs
+   are jointly pseudo-Lipschitz (`jointPL_idealPhi`). -/
 import TensorEngine.Proofs.AdamNet.Prog
 import TensorEngine.Proofs.AdamNet.RowCalc
 
@@ -155,11 +155,6 @@ include hreg hO
 /-- **The ideal program's inputs are jointly pseudo-Lipschitz** in (moments, row). -/
 theorem jointPL_idealPhi : JointPL (net.idealPhi Of) := fun a =>
   (net.genPL_phiR hreg a (a + a) _ _ (fun b => plx_eg_right (a := a) b)
-    (plx_idealZ hreg hO (fun b => plx_eg_right (a := a) b) (fun b => plx_eg_left (a := a) b))).pl
-
-/-- **The ideal program's moments are jointly pseudo-Lipschitz** in (moments, row). -/
-theorem jointPL_idealPsi : JointPL (net.idealPsi Of) := fun a =>
-  (net.genPL_psiR hreg a (a + a) _ _ (fun b => plx_eg_right (a := a) b)
     (plx_idealZ hreg hO (fun b => plx_eg_right (a := a) b) (fun b => plx_eg_left (a := a) b))).pl
 
 end Net

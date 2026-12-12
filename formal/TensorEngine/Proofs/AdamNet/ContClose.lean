@@ -1,21 +1,9 @@
 /- The closeness induction: the executed AdamNet program at learning rates η_n → η₀ against the frozen ideal program
-   at η₀ (setting: `Close.lean`). At the constant sequence η ≡ 1 it gives the limits at fixed learning rates
-   (`Limit.lean`).
-
-   At width n the executed program is that of `net.scaleLr (η n)` (`Xseq`). Its event rows carry η n at slot K, past
-   the horizon (`seqZ`), the frozen program's carry η₀ (`frzZ`); the row functionals read the learning rate there
-   (`rdLr`, clamped to a bound Λ of the sequence), so both programs share one family of row functionals (calculus:
-   `ContRows.lean`) and the learning rate is a pair of close random scalars (`lrScl`). The class of row functionals
-   is the one piecewise at the top-stage limit point of the frozen program (`FrzC`), kernels off their atoms
-   (`FrzK`, from `Net.NoAtom`); regular nets (kernels without steps) satisfy it for free. By induction over the slots
-   (`sgood_succ`) every executed column, event and moment is close to the frozen one at η₀ (`sgood_all`): a G-var by
-   the program stability theorem `GenX.rows_close` (its input is close once the earlier columns are: `input_close_s`);
-   a use event because the executed outer average is close to the same average over the frozen rows, whose limit IS
-   the frozen event (consistency: `RowsLLN.outer_close`, `idealZ_use`); a moment because the executed one, an average
-   of products of close rows, is close to the average over the frozen rows (`avg_mul_close`), which converges to the
-   limit moment (`toConst_avgI`). Hence the executed moments converge to the limit moments at η₀ (`mE_seq`), and so
-   do the mean square of the own-update direction of a matrix (`own_seq`) and the averages of that of vector
-   parameters (`vdir_seq`). -/
+   at η₀ (setting: `Close.lean`; at η ≡ 1 it gives the limits of `Limit.lean`). Both programs share one family of row
+   functionals reading the learning rate from the events (`ContRows.lean`), in the class piecewise at the top-stage
+   limit point of the frozen program (`FrzC`), kernels off their atoms (`Net.NoAtom`). By induction over the slots
+   (`sgood_succ`) every executed column, event and moment is close to the frozen one (`sgood_all`), hence the moments
+   (`mE_seq`), the own-update mean squares (`own_seq`, `vdir_seq`) and the averages (`avg_seq`) converge. -/
 import TensorEngine.Proofs.AdamNet.Close
 import TensorEngine.Proofs.AdamNet.ContRows
 import TensorEngine.Proofs.AdamNet.Own
@@ -163,13 +151,6 @@ lemma oRow_putLr (hwf : net.WF) {a : Tag} {t : ℕ} (ht : t ≤ T) (k : Mat) (tr
 
 end BridgeLr
 
-omit [Fintype Mat] in
-lemma le_of_slot_lt_K {a : Tag} {t : ℕ} (h : net.slot a t < net.K T) : t ≤ T := by
-  by_contra hc
-  have h2 : (T + 1) * Fintype.card Tag ≤ t * Fintype.card Tag := Nat.mul_le_mul_right _ (by omega)
-  unfold slot K at h
-  omega
-
 /-! ### The frozen program at η₀ in the piecewise row class -/
 
 section Frz
@@ -193,15 +174,15 @@ abbrev FrzK : PExpr 1 → RowFn → Prop :=
 theorem rowsLLN_frz (hwf : net.WF) (hreg : net.RegPW) (hno : (net.scaleLr η₀).NoAtom T (net.Of0 T η₀)) :
     RowsLLN (net.FrzC T η₀) (net.frzA T η₀) (net.frzZ T η₀) ((net.scaleLr η₀).uStar T (net.Of0 T η₀))
       (net.frzZs T η₀) :=
-  frozen_rows_lln_pw (progPW (scaleLr_wf hwf η₀) (scaleLr_regPW hreg η₀) (outerPL_star T (scaleLr_regPW hreg η₀)) hno)
+  frozen_rows_lln_pw (progPW (scaleLr_wf hwf η₀) (scaleLr_reg hreg η₀) (outerPL_star T (scaleLr_reg hreg η₀)) hno)
     (net.frzEv T η₀)
 
 /-- Every event is piecewise there: those below K from the ideal program, the learning rate at K, 0 past it. -/
 lemma frz_ev (hwf : net.WF) (hreg : net.RegPW) (hno : (net.scaleLr η₀).NoAtom T (net.Of0 T η₀)) (e : ℕ) :
     net.FrzC T η₀ fun _ z => z e := by
   by_cases h : e < net.K T
-  · exact PW.congr (fun v => by simp [putLr, h]) (pwTop_idealZ (scaleLr_wf hwf η₀) (scaleLr_regPW hreg η₀)
-      (outerPL_star T (scaleLr_regPW hreg η₀)) hno (le_refl _) e h)
+  · exact PW.congr (fun v => by simp [putLr, h]) (pwTop_idealZ (scaleLr_wf hwf η₀) (scaleLr_reg hreg η₀)
+      (outerPL_star T (scaleLr_reg hreg η₀)) hno (le_refl _) e h)
   · by_cases h' : e = net.K T
     · exact PW.congr (fun v => by simp [putLr, h']) (PW.const (μ := stdPi ((net.scaleLr η₀).K T)) η₀)
     · exact PW.congr (fun v => by simp [putLr, h, h']) (PW.const (μ := stdPi ((net.scaleLr η₀).K T)) 0)
@@ -221,8 +202,8 @@ theorem frzCls (hwf : net.WF) (hreg : net.RegPW) (hno : (net.scaleLr η₀).NoAt
   cls := pwClass _ _ _
   ev := frz_ev hwf hreg hno
   lln := rowsLLN_frz hwf hreg hno
-  expr hq hqP hp hk := rowClose_expr (progPW (scaleLr_wf hwf η₀) (scaleLr_regPW hreg η₀)
-    (outerPL_star T (scaleLr_regPW hreg η₀)) hno) (net.frzEv T η₀) hq hqP hp (frzK_noKink hk)
+  expr hq hqP hp hk := rowClose_expr (progPW (scaleLr_wf hwf η₀) (scaleLr_reg hreg η₀)
+    (outerPL_star T (scaleLr_reg hreg η₀)) hno) (net.frzEv T η₀) hq hqP hp (frzK_noKink hk)
 
 /-- The learning rate read from the events is in the class. -/
 lemma rdLr_c (hwf : net.WF) (hreg : net.RegPW) (hno : (net.scaleLr η₀).NoAtom T (net.Of0 T η₀)) :
@@ -240,53 +221,28 @@ lemma siteAt_frz (hΛ₀ : |η₀| ≤ Λ) {r : ℕ} (hr : r ≤ T) {p : PExpr 1
   rw [rdLr_putLr hΛ₀]
   exact reR_putLr' _ _ hr e'
 
-omit [Fintype Mat] in
-/-- A row expression reading ranks below that of b, over the guarded rows, is the row expression of the scaled net. -/
-lemma eval_guard_scaled {b : Tag} {e' : RE Tag Vec} (hr : e'.Reads fun c => net.N.rk c < net.N.rk b) (c : ℝ)
-    (u z : ℕ → ℝ) (r : ℕ) :
-    e'.eval (fun d => if net.N.rk d < net.N.rk b then net.rowVal ((net.scaleLr c).fbR u z r) (net.momR z r)
-      (fun v => (net.scaleLr c).vparR u z v r) d else 0) (net.momR z r) (fun v => (net.scaleLr c).vparR u z v r) =
-      (net.scaleLr c).reR u z r e' := by
-  rw [reR_scaleLr]
-  exact RE.eval_congr _ (P := fun c => net.N.rk c < net.N.rk b) (fun c hc => by simp [hc]) (fun _ _ => rfl) e' hr
-
-lemma rowSites_frz (hwf : net.WF) (hΛ₀ : |η₀| ≤ Λ) (hno : (net.scaleLr η₀).NoAtom T (net.Of0 T η₀)) {r : ℕ}
-    (hr : r ≤ T) : net.RowSites (net.FrzK T η₀) (net.rdLr T Λ) r (fun _ => True) := by
-  intro b e _ hI
-  have hs : (net.ins b).Sites ((net.scaleLr η₀).SiteNA T (net.Of0 T η₀) r) := (hno r (by omega)).1 b
-  rw [hI] at hs
-  refine RE.Sites.mono_reads (P := fun c => net.N.rk c < net.N.rk b) (fun p e' hrd hp => ?_) e
-    (by have h := hwf b; rw [hI] at h; exact h) hs
-  have h1 : (fun u z => e'.eval (fun c => if net.N.rk c < net.N.rk b then net.rowVal
-      ((net.scaleLr (net.rdLr T Λ z)).fbR u z r) (net.momR z r) (fun v => (net.scaleLr (net.rdLr T Λ z)).vparR u z v r) c
-      else 0) (net.momR z r) fun v => (net.scaleLr (net.rdLr T Λ z)).vparR u z v r) =
-      fun u z => (net.scaleLr (net.rdLr T Λ z)).reR u z r e' :=
-    funext fun u => funext fun z => eval_guard_scaled hrd _ u z r
-  rw [h1]
-  exact siteAt_frz hΛ₀ hr hp
-
 /-- **The kernel sites of the steps up to T are fine in the frozen class.** -/
 lemma prevSites_frz (hwf : net.WF) (hΛ₀ : |η₀| ≤ Λ) (hno : (net.scaleLr η₀).NoAtom T (net.Of0 T η₀)) :
-    net.PrevSites (net.FrzK T η₀) (net.rdLr T Λ) (T + 1) := by
-  intro r hr
-  have hn := hno r (by omega)
-  have hall : ∀ p e', (net.scaleLr η₀).SiteNA T (net.Of0 T η₀) r p e' → net.SiteAt (net.FrzK T η₀) (net.rdLr T Λ) r p e' :=
-    fun p e' h => siteAt_frz hΛ₀ (by omega) h
-  refine ⟨rowSites_frz hwf hΛ₀ hno (by omega), fun k p => ⟨RE.Sites.mono hall _ (hn.2.1 k p).1,
-    RE.Sites.mono hall _ (hn.2.1 k p).2⟩, fun v p => ⟨RE.Sites.mono hall _ (hn.2.2 v p).1,
-    RE.Sites.mono hall _ (hn.2.2 v p).2⟩⟩
+    net.PrevSites (net.FrzK T η₀) (net.rdLr T Λ) (T + 1) :=
+  PrevSites.of_lift hwf (S := (net.scaleLr η₀).SiteNA T (net.Of0 T η₀)) (fun r hr => hno.1 r (by omega))
+    fun r hr _ _ h => siteAt_frz hΛ₀ (by omega) h
 
 /-- The kernel sites of the expressions of an instruction at step t ≤ T. -/
 lemma ins_sites_frz (hΛ₀ : |η₀| ≤ Λ) (hno : (net.scaleLr η₀).NoAtom T (net.Of0 T η₀)) {t : ℕ} (ht : t ≤ T) (a : Tag) :
     (net.ins a).Sites (net.SiteAt (net.FrzK T η₀) (net.rdLr T Λ) t) :=
-  Ins.Sites.mono (fun _ _ h => siteAt_frz hΛ₀ ht h) _ ((hno t (by omega)).1 a)
+  Ins.Sites.mono (fun _ _ h => siteAt_frz hΛ₀ ht h) _ ((hno.1 t ht).1 a)
+
+/-- A kernel without steps is fine in the frozen class. -/
+lemma frzK_of_stepFree {p : PExpr 1} (hs : p.StepFree) (q : RowFn) : net.FrzK T η₀ p q :=
+  PExpr.noKinkAtom_of_stepFree _ _ p hs
 
 /-- The kernel sites of a regular expression (kernels without steps), at any step. -/
 lemma reg_sites_frz {t : ℕ} {e : RE Tag Vec} (he : e.Reg net.Bdd) :
     e.Sites (net.SiteAt (net.FrzK T η₀) (net.rdLr T Λ) t) :=
-  RE.Reg.sites (fun _ e' hp hs => (pwClass (stdPi ((net.scaleLr η₀).K T))
-    ((net.scaleLr η₀).ptA T (net.Of0 T η₀) (le_refl _)) (net.frzEv T η₀)).reg
-      (fun u z => (net.scaleLr (net.rdLr T Λ z)).reR u z t e') hp hs) e he
+  RE.RegWith.sites (S := net.SiteAt (net.FrzK T η₀) (net.rdLr T Λ) t)
+    (fun _ _ _ hs => by
+      unfold Net.SiteAt
+      exact frzK_of_stepFree hs _) e he
 
 /-- A row expression at step t ≤ T of the net or of the user (kernel sites fine) is in the frozen class. -/
 lemma frz_reR (hwf : net.WF) (hreg : net.RegPW) (hno : (net.scaleLr η₀).NoAtom T (net.Of0 T η₀)) (hΛ₀ : |η₀| ≤ Λ)
@@ -439,8 +395,8 @@ lemma mom_close_s {j : ℕ} (hj : j < net.K T) {q q' : RowFn}
     ToZero (M := net.nMat T) fun n Ws =>
       (net.scaleLr (η n)).mE T j n Ws - (net.scaleLr η₀).mStar T (net.Of0 T η₀) j := by
   have h := (rowsLLN_frz hwf hreg hno).avg_mul_close hq hq' hqC hqC'
-  have h2 := toConst_avgI (net := net.scaleLr η₀) (scaleLr_wf hwf η₀) (scaleLr_regPW hreg η₀)
-    (outerPL_star T (scaleLr_regPW hreg η₀)) hno hj
+  have h2 := toConst_avgI (net := net.scaleLr η₀) (scaleLr_wf hwf η₀) (scaleLr_reg hreg η₀)
+    (outerPL_star T (scaleLr_reg hreg η₀)) hno hj
   have hE : ∀ n (Ws : Idx (net.nMat T) n → ℝ), (net.scaleLr (η n)).mE T j n Ws =
       rowAvg (net.seqA T η) (net.seqZ T η) (fun u z => q u z * q' u z) n Ws := fun n Ws => by
     simp only [mE, rowAvg, ← he]
@@ -652,7 +608,8 @@ theorem avg_seq {D : ℕ} (sel : Fin D → RE Tag Vec × ℕ) (hsel : ∀ d, (se
       (fun n Ws => (∑ i, f fun d => (net.scaleLr (η n)).reR ((net.scaleLr (η n)).aA T Ws i)
         ((net.scaleLr (η n)).aZ T Ws i) (sel d).2 (sel d).1) / n)
       (∫ ξ, f (fun d => (net.scaleLr η₀).reR ((net.scaleLr η₀).uStar T ((net.scaleLr η₀).Ostar T) ξ)
-        ((net.scaleLr η₀).zStar T ((net.scaleLr η₀).Ostar T) ξ) (sel d).2 (sel d).1) ∂(stdPi ((net.scaleLr η₀).K T))) := by
+        ((net.scaleLr η₀).zStar T ((net.scaleLr η₀).Ostar T) ξ) (sel d).2 (sel d).1) ∂(stdPi ((net.scaleLr η₀).K
+            T))) := by
   have hG := sgood_all hreg hwf hno hη hΛ hΛ₀
   have hbr : ∀ c, |c| ≤ Λ → ∀ u z (d : Fin D), (net.scaleLr (net.rdLr T Λ (net.putLr T c z))).reR u
       (net.putLr T c z) (sel d).2 (sel d).1 = (net.scaleLr c).reR u z (sel d).2 (sel d).1 := fun c hc u z d => by
@@ -663,26 +620,6 @@ theorem avg_seq {D : ℕ} (sel : Fin D → RE Tag Vec × ℕ) (hsel : ∀ d, (se
     (fun d => SC_sreR_all hreg hwf hno hη hΛ hΛ₀ hG le_rfl (hsel d).2 (fun b => slot_lt_K ((hsel d).2) b)
       (fun v => vslot_lt_K T v) (hsel d).1.pw (reg_sites_frz (hsel d).1)) hf
   simpa only [hbr _ (hΛ _), hbr _ hΛ₀] using h
-
-omit hη hΛ in
-/-- The limit of the own-update direction is a Lipschitz function of the outer row. -/
-lemma ownLim_pl_frz {t : ℕ} (ht : t + 1 ≤ T) {a : Tag} {k : Mat} {e : RE Tag Vec} (ha : net.ins a = .fwd k e) :
-    ∃ L, PseudoLipschitz ((net.scaleLr η₀).ownLim T k e t) L 0 := by
-  have he := hreg.ins a
-  have hR := hwf a
-  have hs := ins_sites_frz (net := net) (η₀ := η₀) (Λ := Λ) hΛ₀ hno (le_of_slot_lt_K (slot_lt_K (net := net) ht a)) a
-  rw [ha] at he hR hs
-  have hC := fun c => soRow_c (pwClass _ _ _) (frz_ev hwf hreg hno) (rdLr_c hwf hreg hno) hreg k false (t + 1)
-    ((prevSites_frz hwf hΛ₀ hno).mono (by omega)) (frz_reR hwf hreg hno hΛ₀ ht he hs) c
-  obtain ⟨hmeas, hmom⟩ := integrable_sq_of_pb (Φ := fun ξ (c : Fin ((t + 1) * net.oP k + (t + 1) * net.oP k + 1)) =>
-    (net.scaleLr η₀).oRow k false e (t + 1) ((net.scaleLr η₀).uStar T (net.Of0 T η₀) ξ)
-      ((net.scaleLr η₀).zStar T (net.Of0 T η₀) ξ) c) fun c => by
-    have hpb := (rowsLLN_frz hwf hreg hno).pb _ (hC c)
-    have heq := funext fun ξ => congrFun (oRow_putLr hΛ₀ ((net.scaleLr η₀).uStar T (net.Of0 T η₀) ξ)
-      ((net.scaleLr η₀).zStar T (net.Of0 T η₀) ξ) hwf ht k false hR) c
-    exact (congrArg PB heq).mp hpb
-  obtain ⟨B, L, -, hQ⟩ := (oQL_regular hreg k t).2
-  exact ⟨_, Outer.outerLim_pl (stdPi ((net.scaleLr η₀).K T)) _ hmeas.aemeasurable hmom hQ⟩
 
 /-- **The mean square of the own-update direction at learning rates η n converges** to its limit at η₀: matrix k at
     its forward use e (by instruction a), Adam step t + 1, the executed outer average of the kernel `oQL` (the own
@@ -713,7 +650,7 @@ theorem own_seq {t : ℕ} (ht : t + 1 ≤ T) {a : Tag} {k : Mat} {e : RE Tag Vec
     (fun d => SC_soRow hreg hwf hno hη hΛ hΛ₀ hG hK.le le_rfl ht k false he hR hs d) (oQL_regular hreg k t).1
     (oQL_regular hreg k t).2
   obtain ⟨L, hL⟩ := pl_coord_sq
-  obtain ⟨Lo, hLo⟩ := ownLim_pl_frz hreg hwf hno hΛ₀ ht ha
+  obtain ⟨Lo, hLo⟩ := ownLim_pl (scaleLr_reg hreg η₀) k he t
   have h := (rowsLLN_frz hwf hreg hno).avg_transfer_of_close (D := 1)
     (q := fun _ u z => net.mlr k * (net.scaleLr η₀).ownLim T k e t
       ((net.scaleLr (net.rdLr T Λ z)).oRow k false e (t + 1) u z))

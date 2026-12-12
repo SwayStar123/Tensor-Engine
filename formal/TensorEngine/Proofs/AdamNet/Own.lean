@@ -139,6 +139,17 @@ def ownStar (k : Mat) (e : RE Tag Vec) (t : ℕ) : ℝ :=
 
 variable {net T}
 
+/-- **The limit of the own-update direction is Lipschitz in the outer row**: the rows of the limit program are
+    measurable with polynomial growth (`pw0_prog`), whatever the kernels of the row expressions. -/
+lemma ownLim_pl (hreg : net.RegPW) (k : Mat) {e : RE Tag Vec} (he : e.RegPW net.Bdd) (t : ℕ) :
+    ∃ L, PseudoLipschitz (net.ownLim T k e t) L 0 := by
+  obtain ⟨B, L, -, hQ⟩ := (oQL_regular hreg k t).2
+  exact outerLim_pl_of_pb (emb := fun x => x) (fun c => (pw0_prog hreg (outerPL_star T hreg)).pb_row
+    (mat := net.pMat T) (tr := net.pTr) (σ := fun _ => 1) (K := net.K T)
+    (q := fun u z => net.oRow k false e (t + 1) u z c)
+    (pw0_oRow (net.idealZ (net.Ostar T)) (fun j => pw0_idealZ hreg (outerPL_star T hreg) j) hreg k false he (t + 1) c))
+    hQ fun i => pseudoLipschitz_coord i
+
 omit [Fintype Tag] [Fintype Vec] [Fintype Mat] in
 lemma pl_coord_sq : ∃ L, PseudoLipschitz (fun x : Fin 1 → ℝ => x 0 ^ 2) L 1 :=
   ⟨_, (pseudoLipschitz_coord (0 : Fin 1)).sq⟩

@@ -12,7 +12,6 @@ import TensorEngine.Proofs.AdamNet.IdealPW
 import TensorEngine.Proofs.Programs.Adam.OuterClose
 import TensorEngine.Proofs.Programs.Adam.OuterRec
 import TensorEngine.Proofs.Programs.Adam.ThetaCongr
-import TensorEngine.Proofs.Programs.NonSmooth.FrozenRowsPW
 
 open MeasureTheory Finset
 
@@ -291,7 +290,8 @@ include hreg hO
 lemma Form_pl (k : Mat) (tr : Bool) {e : RE Tag Vec} (he : e.RegPW net.Bdd) (t : ℕ) :
     ∃ L, PseudoLipschitz (net.Form T Of k tr e t) L 0 := by
   obtain ⟨B, L, -, hQ⟩ := (net.oQ_regular hreg k t).2
-  exact NonSmooth.outerLim_pl_of_pb (fun c => (pw0_prog hreg hO).pb_row (mat := net.pMat T) (tr := net.pTr) (σ := fun _ => 1)
+  exact NonSmooth.outerLim_pl_of_pb (fun c => (pw0_prog hreg hO).pb_row (mat := net.pMat T) (tr := net.pTr) (σ := fun
+      _ => 1)
     (K := net.K T) (q := fun u z => net.oRow k tr e t u z c)
     (pw0_oRow (net.idealZ Of) (fun j => pw0_idealZ hreg hO j) hreg k tr he t c)) hQ pad_pl
 

@@ -19,7 +19,8 @@ namespace TensorEngine.Programs.AdamNet
 
 open GenX
 
-/-- Forward row expressions: `RE` without `bmul`, each map with its derivative (a kernel expression for an activation). -/
+/-- Forward row expressions: `RE` without `bmul`, each map with its derivative (a kernel expression for an
+    activation). -/
 inductive FE (Tag Vec : Type) : Type
   | row (a : Tag)
   | vpar (v : Vec)

@@ -122,25 +122,25 @@ theorem close_svparR (v : Vec) (t : ℕ) (hP : net.PrevSites Kk lr t)
       C (fun u z => (net.scaleLr (lr z)).reR u z r ((net.vgrad v).r p)) := fun r hr p =>
     ⟨reR_all hK.cls hK.ev hlr hreg (hP.mono hr) (hreg.vgrad v p).1 ((hP r hr).2.2 v p).1,
       reR_all hK.cls hK.ev hlr hreg (hP.mono hr) (hreg.vgrad v p).2 ((hP r hr).2.2 v p).2⟩
+  have hr : ∀ (s : Fin t) (r : Fin (s + 1)), (r : ℕ) < t := fun s r => by
+    have := r.isLt
+    have := s.isLt
+    omega
   simp only [vparR_scaleLr, accUpd, vOuterR_scaleLr]
   refine rowClose_sub hinit (hK.lln.rowClose_mul_scl (rowClose_sum fun s : Fin t => ?_) ?_ hα
     (σ := fun z => lr z * net.vlr v) hE hI)
   · obtain ⟨L, -, hL'⟩ := hreg.adS_lip (hreg.veps v) (s + 1)
     obtain ⟨B, -, hB⟩ := AdamMlp.adS_bound (c := net.acfg (net.veps v)) hreg.β₂pos hreg.β₂lt (hreg.veps v) (s + 1)
-    have hr : ∀ (r : Fin (s + 1)), r.val < t := fun r => by
-      have := r.isLt
-      have := s.isLt
-      omega
     exact hK.lln.rowClose_lip_sum_mul
       (q := fun (r : Fin (s + 1)) p u z => (net.scaleLr (lr z)).reR u z r ((net.vgrad v).l p))
       (r := fun (r : Fin (s + 1)) p u z => (net.scaleLr (lr z)).reR u z r ((net.vgrad v).r p))
-      (fun r p => (hfac r (hr r) p).1) (fun r p => (hfac r (hr r) p).2) (fun r p => (hQ r (hr r) p).1)
-      (fun r p => (hQ r (hr r) p).2) hB hL'
+      (fun r p => (hfac r (hr s r) p).1) (fun r p => (hfac r (hr s r) p).2) (fun r p => (hQ r (hr s r) p).1)
+      (fun r p => (hQ r (hr s r) p).2) hB hL'
   · refine hK.cls.fsum fun s => ?_
     obtain ⟨L, hL'⟩ := hreg.adS_pl (hreg.veps v) (s + 1)
     refine hK.cls.vec (fun r => hK.cls.fsum fun p => hK.cls.mul ?_ ?_) hL'
-    · exact (hQ r (by have := r.isLt; have := s.isLt; omega) p).1
-    · exact (hQ r (by have := r.isLt; have := s.isLt; omega) p).2
+    · exact (hQ r (hr s r) p).1
+    · exact (hQ r (hr s r) p).2
 
 omit hl in
 /-- **Row expressions are close by induction on the expression**: given the matrix-use outputs and moments of rank
@@ -186,11 +186,12 @@ theorem close_svdirQ {D : ℕ} (vs : Fin D → Vec) {rs : Fin D → RE Tag Vec} 
   obtain ⟨B, hB0, hB⟩ :=
     AdamMlp.adS_bound (c := net.acfg (net.veps (vs d))) hreg.β₂pos hreg.β₂lt (hreg.veps (vs d)) (t + 1)
   have hg : ∀ (r : Fin (t + 1)) p, C (fun u z => (net.scaleLr (lr z)).reR u z r ((net.vgrad (vs d)).l p)) ∧
-      C (fun u z => (net.scaleLr (lr z)).reR u z r ((net.vgrad (vs d)).r p)) := fun r p =>
-    ⟨reR_all hK.cls hK.ev hlr hreg (hP.mono (by have := r.isLt; omega)) (hreg.vgrad (vs d) p).1
-      ((hP r (by have := r.isLt; omega)).2.2 (vs d) p).1,
-     reR_all hK.cls hK.ev hlr hreg (hP.mono (by have := r.isLt; omega)) (hreg.vgrad (vs d) p).2
-      ((hP r (by have := r.isLt; omega)).2.2 (vs d) p).2⟩
+      C (fun u z => (net.scaleLr (lr z)).reR u z r ((net.vgrad (vs d)).r p)) := fun r p => by
+    have hrt : (r : ℕ) < t + 1 := r.isLt
+    exact ⟨reR_all hK.cls hK.ev hlr hreg (hP.mono (by omega)) (hreg.vgrad (vs d) p).1
+        ((hP r (by omega)).2.2 (vs d) p).1,
+      reR_all hK.cls hK.ev hlr hreg (hP.mono (by omega)) (hreg.vgrad (vs d) p).2
+        ((hP r (by omega)).2.2 (vs d) p).2⟩
   have hadS : RowClose A Z A' Z' fun u z => AdamMlp.adS (net.acfg (net.veps (vs d)))
       (fun r : Fin (t + 1) => (net.scaleLr (lr z)).vOuterR u z (vs d) r) := by
     simp only [vOuterR_scaleLr]
