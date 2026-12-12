@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.VardimRate.BorelTails.GraphPlan
 import TensorEngine.Proofs.VardimRate.BorelTails.Rate
 
 open Filter MeasureTheory TensorEngine.Programs.Measurable
@@ -11,59 +12,6 @@ open Programs Forward VardimRate
 
 variable {C : Type} [Fintype C] [Nonempty C] [DecidableEq C]
 
-/-- Safe read masks and heterogeneous polynomial growth labels. -/
-structure GraphLabels (P : Observable C) where
-  reads : ℕ → Finset ℕ
-  degree : ℕ → ℝ
-  readout : ℝ
-
-/-- Masked row maps need only obey their declared reads; extra unused reads are allowed. -/
-def GraphLabels.Valid (P : Observable C) (L : GraphLabels P) : Prop :=
-  Forward.MeasProgram P.spec P.D ∧ Measurable P.test ∧ 0 ≤ L.readout ∧ Growth L.readout P.test ∧
-    ∀ k < P.D, 0 ≤ L.degree k ∧ Growth (L.degree k) (fun u : Fin k → ℝ => P.spec.rowInput u k) ∧
-      ∀ u v : Fin k → ℝ, (∀ j : Fin k, j.val ∈ L.reads k →
-        P.spec.outputClass j = P.spec.inputClass k → u j = v j) →
-        P.spec.rowInput u k = P.spec.rowInput v k
-
-/-- Fold causal MatMul order, transferring output powers on same uses and input powers on opposite uses. -/
-def GraphLabels.rowDegree (P : Observable C) (L : GraphLabels P) (k : ℕ) : ℝ :=
-  let rows := (List.range (k+1)).foldl (fun ds t =>
-    let candidates := (List.range t).map fun j =>
-      if P.spec.mat j = P.spec.mat t then
-        if P.spec.tr j = P.spec.tr t then ds.getD j 1
-        else L.degree j * ((List.range j).map fun i =>
-          if i ∈ L.reads j ∧ P.spec.outputClass i = P.spec.inputClass j then ds.getD i 1 else 0).foldl max 0
-      else 0
-    ds ++ [candidates.foldl max 1]) ([] : List ℝ)
-  rows.getD k 1
-
-/-- Input envelope degree is zero for the empty read mask. -/
-def GraphLabels.inputDegree (P : Observable C) (L : GraphLabels P) (k : ℕ) : ℝ :=
-  L.degree k * (List.ofFn fun i : Fin k =>
-    if i.val ∈ L.reads k ∧ P.spec.outputClass i = P.spec.inputClass k then L.rowDegree P i else 0).foldl max 0
-
-/-- Conservative budget over Gram squares, opposite cross seeds and the terminal test. -/
-def GraphLabels.budget (P : Observable C) (L : GraphLabels P) : ℝ :=
-  let gram := (List.ofFn fun j : Fin P.D => 2 * L.inputDegree P j).foldl max 2
-  let cross := (List.ofFn fun k : Fin P.D => (List.ofFn fun t : Fin k.val =>
-    if P.spec.mat t = P.spec.mat k ∧ P.spec.tr t ≠ P.spec.tr k then
-      (List.ofFn fun a : Fin (k.val + 1) =>
-        if P.spec.mat a = P.spec.mat k ∧ P.spec.tr a = P.spec.tr k then
-          L.rowDegree P t + L.inputDegree P a else 0).foldl max 0
-    else 0).foldl max 0).foldl max gram
-  max cross (L.readout *
-    (List.ofFn fun i : Fin P.D => if P.spec.outputClass i = P.cls then L.rowDegree P i else 0).foldl max 0)
-
-/-- Graph labels instantiate the same fixed-reference prefix induction. -/
-lemma graph_local_budget (P : Observable C) (L : GraphLabels P) (hL : GraphLabels.Valid P L)
-    (r : C → ℝ) (hr : ∀ c, 0 < r c) :
-    let A := localDesign P hL.1 r hr
-    let H := TailScale.power (2 / GraphLabels.budget P L)
-    let G := WeightedTest (GraphLabels.rowDegree P L) (GraphLabels.budget P L)
-    H.Valid ∧ ∃ R X : ℕ → ℝ → ℝ,
-      SeedEnvelope A X ∧ (∀ k < P.D, StageBudget A H G R X k) ∧ G P.D (classTest P.spec P.cls P.test) := by
-  sorry
-
 omit [Fintype C] [Nonempty C] in
 lemma GraphLabels.gate_poly (P : Observable C) (L : GraphLabels P) (hL : GraphLabels.Valid P L)
     (k : ℕ) : PolyBounded (rowGate P.spec P.D k) := by
@@ -76,6 +24,22 @@ lemma GraphLabels.gate_poly (P : Observable C) (L : GraphLabels P) (hL : GraphLa
       simp [rowGate, hk]
     rw [he]
     exact PolyBounded.const 0
+
+/-- Graph labels instantiate the same fixed-reference prefix induction. -/
+lemma graph_local_budget (P : Observable C) (L : GraphLabels P) (hL : GraphLabels.Valid P L)
+    (r : C → ℝ) (hr : ∀ c, 0 < r c) :
+    let A := localDesign P hL.1 r hr
+    let H := TailScale.power (2 / GraphLabels.budget P L)
+    let G := WeightedTest (GraphLabels.rowDegree P L) (GraphLabels.budget P L)
+    H.Valid ∧ ∃ R X : ℕ → ℝ → ℝ,
+      SeedEnvelope A X ∧ (∀ k < P.D, StageBudget A H G R X k) ∧ G P.D (classTest P.spec P.cls P.test) := by
+  have hb := L.budget_two P
+  have hp := zero_lt_two.trans_le hb
+  have hv : (TailScale.power (2 / L.budget P)).Valid :=
+    ⟨div_pos zero_lt_two hp, div_le_one_of_le₀ hb hp.le⟩
+  have hs := (L.plan P hL).budget (localDesign P hL.1 r hr)
+    (measurable_rowGate P.spec hL.1) (L.gate_poly P hL) hv (mul_div_cancel₀ _ hp.ne').le
+  exact ⟨hv,_,_,hs.1,hs.2,L.readout_test P hL⟩
 
 /-- Transfer the graph-budget prefix result to local tails at the reference centre. -/
 lemma graph_local_transfer (P : Observable C) (L : GraphLabels P) (hL : GraphLabels.Valid P L)
