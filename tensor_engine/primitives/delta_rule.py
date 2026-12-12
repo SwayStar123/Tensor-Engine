@@ -347,17 +347,6 @@ def _contraction_certificate(tensor: Tensor):
     return upstream_fact(tensor, lambda primitive, op: primitive.contraction_certificate(op))
 
 
-def _state(op, step):
-    """The inputs' nonzero masks by slot, which state columns hold a write by t (batch, positions, *lead, dv), and
-    which held one before t."""
-    import torch
-    nonzero = {slot: step.nonzero(i) for i, slot in enumerate(op.attrs["slots"])}
-    written = nonzero["v"] & nonzero["k"].any(-1, keepdim=True)
-    if "beta" in nonzero:
-        written = written & nonzero["beta"][..., None]
-    held = written.to(torch.uint8).cummax(1).values.bool()
-    return nonzero, held, torch.cat([torch.zeros_like(held[:, :1]), held[:, :-1]], 1)
-
 
 def _scan(op, xs, ctx):
     """`torch_ops.delta_rule`, refused where a short memory's unit keys do not round to unit in the executed dtype."""
@@ -398,26 +387,6 @@ def _expression(slots, erase, channel, lead=(), dk=term.Label("k", term.FEATURE)
 
 class DeltaRule(Primitive):
     kind = "delta_rule"
-    def vanishing_order(self, op, orders, n):
-        return 1    # o_0 = beta_0 (q_0 . k_0) v_0 from the zero state: zero on the hyperplane q_0 . k_0 = 0
-
-    def radial_inputs(self, op, orders, threshold):
-        """o_t = V_t w, w_s = beta_s q_t . P(t, s) k_s (P the decay-and-erase products from s to t): at position t of
-        order min(t + 1, dk, dv) (`DELTA_RULE_ROWS`), so the positions t < threshold may be degenerate when threshold
-        < min(dk, dv) (else every one). There V_t (t + 1 <= dv values) is injective, |w| <= |o| / sigma_min(V_t): a
-        change of v moves o by dV w and of a per-head decay by V diag(c) w, both O(|o|); beta's at s too, erasing or
-        not: it scales the solve's row s by d beta_s / beta_s through a unit lower-triangular map of entries at most 1
-        (P141). A per-channel decay enters P, and q, k move w itself: not radial."""
-        slots = op.attrs["slots"]
-        dk, dv = (orders.numel(op.inputs[slots.index(s)].dims[-1:]) for s in ("q", "v"))
-        if threshold >= min(dk, dv):
-            return ()
-        lead = len(op.inputs[slots.index("q")].dims) - 1
-        radial = {"v", "beta"}
-        if "decay" in slots and len(op.inputs[slots.index("decay")].dims) == lead:
-            radial.add("decay")
-        return tuple(i for i, s in enumerate(slots) if s in radial)
-
     def defn(self, op):
         """A recurrence along the positions from a zero state S (lead x dk x dv): S <- decay S (per channel or head),
         minus, erasing, beta k (k . S), plus beta k v; the output q . S."""
@@ -518,7 +487,7 @@ class DeltaRule(Primitive):
 
     # ----- theory --------------------------------------------------------------------------------------------------
     from ..defn import scan
-    rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(scan.unroll, 0))
+    rule_set, assumes = exponents.declare(kind, exponents.summary(scan.unroll, 0))
     claims = rule_set.claims()
 
     def issues(self, op, assumptions):
@@ -585,12 +554,6 @@ class DeltaRule(Primitive):
             else "q and k not trained"
         return provenance.ChangeCoherence(op.output.name, "activation_alignment", derived,
                                           rules.activation_alignment(op, assumptions), reason)
-
-    def constants(self, op, step):
-        # o_t[v] is an exact zero when q_t is, or when no write s <= t has reached the state's column v
-        from .dependence import zero_unless
-        nonzero, held, _ = _state(op, step)
-        return zero_unless(held & nonzero["q"].any(-1, keepdim=True), step.out_shape)
 
     # ----- execution -----------------------------------------------------------------------------------------------
 

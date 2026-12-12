@@ -43,11 +43,11 @@ from fractions import Fraction
 from types import MappingProxyType
 
 from .. import certified, claims as claim_set, core, provenance, rules
-from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, LIMITING_MEMBER_TAIL, TAIL_CHANCE,
+from ..assumptions import (BALANCED_EXPOSURE, LIMITING_MEMBER_TAIL, TAIL_CHANCE,
                            TAIL_SHORTFALL, EXPERT_CONTRAST,
                            ROUTE_CROSSING,
                            ROUTED_SELECTION, SUMMED_ROUTER_UPDATE,
-                           FIXED_COUNT_ROUTER_UPDATE, RESCALED_ROUTED_UPDATE, TWO_SCALE_SELECTION,
+                           FIXED_COUNT_ROUTER_UPDATE, RESCALED_ROUTED_UPDATE,
                            UNSPLIT_ROUTED_UPDATE, UNSPLIT_ROUTER_UPDATE, Decided, Decision, GradientScale, NotDerived, Stated, Structure)
 from ..crossover import BaseCount, Crossover
 from ..errors import DerivationError
@@ -372,7 +372,7 @@ class Route(Primitive):
 
         return term.Defn(out, execute)
 
-    rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(selection.selected, 2))
+    rule_set, assumes = exponents.declare(kind, exponents.summary(selection.selected, 2))
     claims = rule_set.claims()
 
     def sum_rule(self, op, d):
@@ -412,25 +412,6 @@ class Route(Primitive):
         # the flip term's lower sides: route_flip is unattained (`Claim.unattained`), so no rule reads them
         unread = f"{op.output.name}: route_flip reads only its upper side (`Claim.unattained`)"
         return spread + tuple(Decided(s.name, Decision.DERIVED, unread) for s in (ROUTE_CROSSING, EXPERT_CONTRAST))
-
-    def upstream_stated(self, op, d, optimizer):
-        """`TWO_SCALE_SELECTION`, with `BOUNDARY_AVOIDANCE` beside it, where the graph keeps never-selected rows at init
-        (`row_keeping_use`), the optimizer steps them by no gradient-coupled L2, and their init reading of the shared
-        input, at its trained scale, vanishes against the ranking's trained scale on some ray (another reader may move
-        that input). Without a selection bias (which decides coarse ties once unequal) boundary avoidance's
-        replacement there is recorded failed: p34 Theorem 8 is not formalised."""
-        shrinking = self.eps_refused(op, d)
-        reader = row_keeping_use(op, d.graph) if rules.reselects(op) else None
-        r = None if reader is None else d.params.get(reader.param.name)
-        if r is None or optimizer.gradient_coupled_l2_for(r.param, r.geometry):
-            return shrinking
-        t, x = reader.output.name, reader.inputs[0].name
-        if ONE.le(d.forward[t] - d.trained(t) + d.trained(x) - d.forward[x]):
-            return shrinking
-        replaced = () if op.attrs["selection_bias"] else (Decided(
-            BOUNDARY_AVOIDANCE.name, Decision.FAILED, f"{op.output.name}: two-scale selection would order its "
-            "vanishing margin's ties (p34 Theorem 8, not formalised)"),)
-        return shrinking + (BOUNDARY_AVOIDANCE, TWO_SCALE_SELECTION) + replaced
 
     @staticmethod
     def eps_refused(op, d) -> tuple[NotDerived, ...]:
@@ -520,17 +501,6 @@ class Route(Primitive):
         # claims.ROUTE_FORWARD: the selection and weights fixed given the members (and the input they share, as
         # attend's), averaged over the top k
         return Dependence(((0, 1),), averaged=op.attrs["top"], given_input=True)
-
-    def constants(self, op, step):
-        import torch
-        from .dependence import zero_unless
-        scores, values = step.nonzero(0), step.nonzero(1)
-        lead = scores.dim() - 1
-        rest = [1] * (values.dim() - lead - 1)
-        reached = (scores.reshape(*scores.shape, *rest) & values).any(lead)
-        nonzero = torch.as_tensor(self.divisor_nonzero(op, [False, False], step)).expand(scores.shape[:lead])
-        reached = reached | ~nonzero.reshape(*scores.shape[:lead], *rest)       # s / sum(s) at a zero sum: 0 / 0
-        return zero_unless(reached, step.out_shape)
 
     # ----- execution -----------------------------------------------------------------------------------------------
     # ----- frontend ------------------------------------------------------------------------------------------------

@@ -33,7 +33,7 @@ ACROSS_COVARIANCE_ROUNDOFF = 8 * np.finfo(float).eps  # covariances are normaliz
 
 class Attend(Primitive):
     kind = "attend"
-    rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(key_sum.key_sum, 2))
+    rule_set, assumes = exponents.declare(kind, exponents.summary(key_sum.key_sum, 2))
     def defn(self, op):
         """sum over the keys a query's row shows of its weight times the value there (probs broadcast over the values'
         trailing dims)."""
@@ -96,19 +96,6 @@ class Attend(Primitive):
         keys = op.attrs["keys"]
         return Dependence(((0, 1),), averaged=keys, given_input=not provenance.count_grows(keys), across=((0, 1),),
                           logits=weights_logits(op.inputs[0]) or op.inputs[0], across_moment=True, means=(1,))
-
-    def constants(self, op, step):
-        import torch
-        # a term is an exact zero where a factor is, the other finite (0 * inf is NaN)
-        p, v = _factors(step)
-        reached = (p != 0) & (v != 0) | p.isinf() | v.isinf()
-        return torch.where(reached.any(2), float("nan"), 0.0).to(torch.float64)
-
-
-def _factors(step):
-    """The weights' and values' known entries (NaN: not known) laid out as `attend` multiplies them."""
-    p, v = step.constants
-    return p.reshape(*p.shape, *[1] * (v.dim() - (p.dim() - 1))), v.unsqueeze(1)
 
 
 def attend(p, v):

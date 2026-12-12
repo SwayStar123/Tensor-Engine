@@ -21,6 +21,7 @@ class Keys:
     count: object = None
     queries: object = None
     retained: tuple = ()
+    flow: str = "_"
 
 
 def _shapes(nodes, counts, labels):
@@ -74,9 +75,9 @@ def _reply(request):
     def indices():
         return tuple(int(next(fields)) for _ in range(int(next(fields))))
 
-    kind, empty, mask, zero = next(fields), next(fields), next(fields), next(fields)
+    kind, flow, empty, mask, zero = (next(fields) for _ in range(5))
     return (kind, empty == "1", None if mask == "_" else mask, None if zero == "_" else zero,
-            indices(), indices(), indices(), indices(), indices())
+            indices(), indices(), indices(), indices(), indices(), flow)
 
 
 def keys(op, defn, own=False, restriction=None):
@@ -89,13 +90,13 @@ def keys(op, defn, own=False, restriction=None):
     empty = restriction is not None and (restriction.empty or restriction.pairs is None)
     facts = f"{int(own)} {int(mask)} {int(empty)}"
     reply = _reply(f"scalar.keys {wire} {len(counts)} {shapes} {facts}")
-    kind, empty, masked, zero, inputs, cap, read, kept, indices = reply
+    kind, empty, masked, zero, inputs, cap, read, kept, indices, flow = reply
     extent = tuple(counts[i] for i in cap)
     limit = ("mul", *extent) if len(extent) == 2 else extent[0] if extent else None
     ordered = list(labels)
     axes = {ordered[i].sort: ordered[i].count for i in indices}
     return Keys(kind, empty, masked, zero, inputs, limit, read, axes.get(term.KEY), axes.get(term.POSITION),
-                tuple(ordered[i] for i in kept))
+                tuple(ordered[i] for i in kept), flow)
 
 
 @lru_cache(maxsize=1024)

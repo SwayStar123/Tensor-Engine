@@ -46,7 +46,7 @@ def Guard.cap : Guard → List Nat
 
 inductive Action
   | kept | narrowed | released | lost
-  deriving Inhabited, BEq
+  deriving Inhabited, DecidableEq
 
 inductive Pair
   | plain | unknown
@@ -110,7 +110,7 @@ def normalizedRow (prog : Array Node) (ls : Array (List Nat)) (i : Nat) : Option
       let ⟨.co "add", [_,b]⟩ ← prog[d]? | none
       let (s, m) ← exponential prog b
       let ⟨.co "max", [mx, slot]⟩ ← prog[shift]? | none
-      let ⟨.param _ _, _⟩ ← prog[s]? | none
+      let ⟨.param .., _⟩ ← prog[s]? | none
       guard (s == slot && m == shift)
       pure mx
     else pure shift
@@ -189,7 +189,7 @@ def project (prog : Array Node) (shape : Array Layout) : Option Pair := do
       | _ => false
     if shifted then return .point (← inputAt prog a) .kept .released
     let ⟨.ein, [c,w]⟩ ← prog[b]? | none
-    let ⟨.param _ _, _⟩ ← prog[w]? | none
+    let ⟨.param .., _⟩ ← prog[w]? | none
     let .table missing := (← shape[c]?).pred | none
     return .point (← inputAt prog a) .kept (if missing then .lost else .released)
   | ⟨.co fn, [a]⟩ =>
@@ -252,7 +252,98 @@ def retained (shapes : List Layout) : List Nat :=
     | some (k, fromKeys) => if keys.contains k then fromKeys ++ keys else keys
     | none => keys) (shapes.getLast?.map (·.keys) |>.getD [])
 
+/-- How a held entry can reach this node. Distinguish a free parameter from a
+    finite nonzero constant: only the latter preserves a visible zero set. -/
+inductive Flow
+  | source
+  | fixed (positive nonzero zero : Bool)
+  | free
+  | times (mask zero : Action)
+  | shift (zero : Action)
+  | union
+  | splice (key : Bool)
+  | reduced
+  | lost
+  deriving Inhabited, DecidableEq
+
+def Flow.after (held : Bool) : Flow → Action
+  | .source => .kept
+  | .times m z => if held then m else z
+  | .shift z => if held then .kept else z
+  | .union => if held then .kept else .released
+  | .reduced => if held then .lost else .released
+  | _ => .lost
+
+def Flow.scale (f : Flow) (positive nonzero : Bool) : Flow :=
+  match f with
+  | .source | .times .. =>
+    .times (if positive then f.after true else .lost)
+      (if nonzero then f.after false else .narrowed)
+  | .reduced => .reduced
+  | _ => .lost
+
+def Flow.timesBy (x y : Flow) : Flow :=
+  match x, y with
+  | .fixed p n _, t | t, .fixed p n _ => t.scale p n
+  | .free, t | t, .free => t.scale false false
+  | .source, .source => .times .lost .narrowed
+  | _, _ => .lost
+
+def Flow.add (x y : Flow) : Flow :=
+  match x, y with
+  | .source, .source => .union
+  | .source, .fixed _ n z | .fixed _ n z, .source =>
+    .shift (if z then .kept else if n then .released else .lost)
+  | _, _ => .lost
+
+def samePairs (a b : Layout) : Bool :=
+  let axes := a.queries ++ a.keys
+  a.queries == b.queries && a.keys == b.keys &&
+    axes.all (fun l => a.labels.idxOf l == b.labels.idxOf l) &&
+    !b.rename.any (fun (l,_) => axes.contains l)
+
+def advance (shapes : Array Layout) (st : Array Flow) (n : Node) : Flow :=
+  let get := fun (i : Nat) => st[i]?.getD Flow.lost
+  let i := n.args.getD 0 st.size
+  let j := n.args.getD 1 st.size
+  let x := get i
+  let y := get j
+  let src := shapes[i]?.getD default
+  let out := shapes[st.size]?.getD default
+  match n.op with
+  | .input .. => .source
+  | .param .. => .free
+  | .leaf r => .fixed r.sign.pos r.sign.nonzero (r.sign.nn && r.sign.np)
+  | .const q => .fixed (decide (0 < q)) (q != 0) (q == 0)
+  | .stop => x
+  | .copy | .patch | .radix => if samePairs src out then x else .lost
+  | .co "mul" | .sharedMul => x.timesBy y
+  | .co "add" => x.add y
+  | .co "div" =>
+    match y with
+    | .fixed p true _ => x.scale p true
+    | _ => .lost
+  | .cat =>
+    match out.rename with
+    | some (l, _) =>
+      if n.args.all (fun a => get a == .source) && (out.keys.contains l || out.queries.contains l)
+      then .splice (out.keys.contains l) else .lost
+    | _ => .lost
+  | .red _ axes .. =>
+    if x == .source && src.keys.any axes.contains && out.keys.isEmpty then .reduced else .lost
+  | _ => .lost
+
+def flows (s : Array Layout) (ns : List Node) : Array Flow :=
+  ns.foldl (fun st n => st.push (advance s st n)) #[]
+
+def Flow.tag : Flow → String
+  | .splice true => "keys"
+  | .splice false => "queries"
+  | .union => "union"
+  | _ => "_"
+
 structure KeyReply where
+  flow : Flow
   pair : Pair
   empty : Bool
   kept : List Nat
@@ -266,7 +357,7 @@ def keyReply (p : Program) (shapes : List Layout) (own masked empty : Bool) : Ke
   let axes := match pair with
     | .weighted .. => shapes[(p.nodes.getLast?.getD default).args.headD 0]?.getD default
     | _ => shapes.getLast?.getD default
-  ⟨pair, pair.empty own masked empty, retained shapes, axes.keys.take 1 ++ axes.queries.take 1⟩
+  ⟨(flows shapes.toArray p.nodes).back?.getD .lost, pair, pair.empty own masked empty, retained shapes, axes.keys.take 1 ++ axes.queries.take 1⟩
 
 /-- A restriction is either released, passed (possibly with empty rows),
     or retained as unknown. Prefer a lost -infinity over a lost zero. -/

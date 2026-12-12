@@ -122,7 +122,7 @@ class FeatureSoftmax(Primitive):
             return SCALE
         return super().local_along(op, dim, index)
 
-    rule_set, assumes, own_stated = exponents.declare(kind, exponents.probabilities(term.FEATURE))
+    rule_set, assumes = exponents.declare(kind, exponents.probabilities(term.FEATURE))
     claims = rule_set.claims()
 
     def dependence(self, op):
@@ -132,18 +132,6 @@ class FeatureSoftmax(Primitive):
         return Dependence(along=tuple((0, a) for a in attr_axes(self, op, 0, "over")))
 
     # ----- execution -----------------------------------------------------------------------------------------------
-    def constants(self, op, step):
-        import torch
-
-        from .dependence import softmax_constants
-        finite = step.constants[0] != float("-inf")
-        if "groups" in op.attrs:
-            out = torch.where(finite, float("nan"), 0.0).to(torch.float64)
-            out[finite & (_in_groups(op, finite) == 1)] = 1.0       # a group's lone finite logit
-        else:
-            out = softmax_constants(finite, -1)
-        return out.where(torch.as_tensor(self.divisor_nonzero(op, [False], step)), float("nan"))
-
     def predict(self, op, xs, ctx):
         if "groups" in op.attrs:
             raise FirstStepRefused(f"{op.output.name}: grouped softmax moments require position covariance "

@@ -10,8 +10,7 @@ from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor
 from ..defn import rules as exponents
 from ..defn import pointwise, term
-from .base import (Dependence,
-                   Primitive, mix, own_first, released_zeros_stated, sign_symmetric_draw, stored_std, weight_std)
+from .base import (Dependence, Primitive, mix, own_first, sign_symmetric_draw, stored_std, weight_std)
 from ..param_geometry import slice_bounds
 
 
@@ -23,10 +22,7 @@ class AddedParameter(Primitive):
     """x + b, b read at each output entry (broadcast or gathered): the rules `Bias` and `ScoreBias` share."""
     adds_param = True
 
-    rule_set, assumes, own_stated = exponents.declare("bias", exponents.shift())
-
-    def stated(self, op, assumptions=None):
-        return released_zeros_stated(self, op, assumptions)
+    rule_set, assumes = exponents.declare("bias", exponents.shift())
 
     def dependence(self, op):
         # its input plus its own parameter: no operand pair (todo 10.1: a random bias is no lineage source)

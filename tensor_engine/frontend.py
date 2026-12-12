@@ -2903,6 +2903,29 @@ class _UntracedForward(torch.fx.proxy.TraceError):
     """FX could not trace the forward of a torch.nn module without a module rule (named innermost)."""
 
 
+def _registered_call(fn):
+    @functools.wraps(fn)
+    def call(*args, **kwargs):
+        proxies = []
+        fx.node.map_aggregate((args, kwargs), lambda x: proxies.append(x) if isinstance(x, fx.Proxy) else None)
+        if proxies:
+            return proxies[0].tracer.create_proxy("call_function", fn, args, kwargs)
+        return fn(*args, **kwargs)
+    return call
+
+
+@contextlib.contextmanager
+def _registered_globals():
+    """FX's autowrap search omits private names and calls qualified by another Python module."""
+    with contextlib.ExitStack() as stack:
+        for fn in binding.registered_functions():
+            namespace, name = fn.__globals__, fn.__name__
+            if namespace.get(name) is fn:
+                stack.callback(namespace.__setitem__, name, fn)
+                namespace[name] = _registered_call(fn)
+        yield
+
+
 def _fx_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
               leaf_modules: tuple[str, ...] = (), stack_traces: bool = False) -> fx.GraphModule:
     """FX trace, using Dynamo's Python-level graph when symbolic shape control flow prevents it; ``m``'s state as it
@@ -2934,7 +2957,7 @@ def _fx_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
         generators = _global_generators()        # not a user torch.Generator or CUDA's
         states = [get() for get, _ in generators]
         try:
-            with _state_restored(m):     # the graph module copies what the graph reads before ``m`` is restored
+            with _state_restored(m), _registered_globals():
                 gm = fx.GraphModule(m, _unregistered(tracer.trace(m)))
             if _fingerprint([get() for get, _ in generators]) == _fingerprint(states):
                 return narrows_as_slices(stacks_as_cat(gm))
@@ -6366,13 +6389,13 @@ class _Builder:
         if not values or any(not isinstance(x, Value) or x.kind != "float" for x in values):
             raise FrontendError(f"{where}: expected computed floating tensor operands")
         tensors = [x.tensor for x in values]
-        ports = binding.inputs(tensors)
-        leaves = dict(zip(sources, ports))
-        args, kwargs = fx.map_arg((n.args, n.kwargs), leaves.__getitem__)
         try:
+            ports = binding.inputs(tensors)
+            leaves = dict(zip(sources, ports))
+            args, kwargs = fx.map_arg((n.args, n.kwargs), leaves.__getitem__)
             definition = row.bind(*args, **kwargs)
             result = binding.expand(self.g, n.name, tensors, ports, definition)
-        except (TypeError, ValueError, FrontendError, DerivationError) as error:
+        except (TypeError, ValueError, LookupError, FrontendError, DerivationError) as error:
             raise FrontendError(f"{where}: {error}") from error
         labels = definition.out.labels
         # Only a unary call can reuse its layout without checking shared coordinates against a peer.

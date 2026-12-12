@@ -99,7 +99,7 @@ class Softmax(Primitive):
     def overlap_carry(self, op, i):
         return Carry(Role.ROWS) if plain_rows(op.inputs[0]) else None     # its own mask's rows, not masked upstream
 
-    rule_set, assumes, own_stated = exponents.declare(kind, exponents.probabilities(term.KEY))
+    rule_set, assumes = exponents.declare(kind, exponents.probabilities(term.KEY))
     claims = rule_set.claims() + ("KEY_POSITION_NULL",)       # its invariance reads the shift facts
 
     def dependence(self, op):
@@ -108,12 +108,6 @@ class Softmax(Primitive):
     def logits(self, op):
         return op.inputs[0]
 
-    def constants(self, op, step):
-        import torch
-
-        from .dependence import softmax_constants
-        out = softmax_constants(readable(_mask(op), step.constants[0]), 2)
-        return out.where(torch.as_tensor(self.divisor_nonzero(op, [False], step)), float("nan"))
 
     def predict(self, op, xs, ctx):
         # the score RMS and the visibility (the key restriction its input's producer noted, else its mask), for the attend
@@ -579,17 +573,3 @@ def visible_rows(mask: Visibility, queries: int, keys: int) -> np.ndarray:
 
 def _empty_rows(visible: np.ndarray) -> np.ndarray:
     return np.flatnonzero(~visible.any(axis=1))
-
-
-def readable(mask: str, constants):
-    """The scores (batch, queries, keys, *lead) a softmax row reads (not -inf), from the scores' structural
-    ``constants``, under the causal mask (key <= query) or none."""
-    import torch
-    if mask not in MASKS:
-        raise ValueError(f"unknown softmax mask {mask!r}")
-    finite = constants != float("-inf")
-    if mask == "none":
-        return finite
-    queries, keys = constants.shape[1:3]
-    causal = torch.ones(queries, keys, dtype=torch.bool).tril()
-    return finite & causal.reshape(1, queries, keys, *[1] * (finite.dim() - 3))

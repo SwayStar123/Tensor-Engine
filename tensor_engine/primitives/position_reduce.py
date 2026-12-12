@@ -10,7 +10,7 @@ from ..exponents import ONE, is_mono
 from ..graph import count_value
 from ..defn import rules as exponents, term
 from ..defn.movement import physical_labels
-from .base import RELEASED, ZERO, Dependence, Primitive, own_first
+from .base import (Dependence, Primitive, own_first)
 from ..rulelang import Attr, Need
 from .feature_reduce import per_count
 from .offset import runtime_leaf
@@ -42,14 +42,6 @@ class PositionReduce(Primitive):
     claims = ("EQUICORRELATED_SUM",)
     builders = ("position_reduce",)
     output_factor = True
-
-    def hidden_after(self, op, hidden):
-        # a pairwise (batch, queries, keys, *dims) input summed over its keys has no key axis left (a table keeps one)
-        x = op.inputs[0]
-        layout = x.physical_layout
-        over_keys = layout is not None and len(layout) == 3 + len(x.dims) and op.attrs["operation"] != "table" and \
-            2 in {axis % len(layout) for axis in op.attrs["reduce_axes"]}
-        return RELEASED if hidden == ZERO and over_keys else None
 
     @staticmethod
     def position_reduce(graph, x, name, axes=(1,), keepdim=False, input_shape=None, operation: Operation = "mean",
@@ -89,7 +81,7 @@ class PositionReduce(Primitive):
                          untracked_position_count=size, **extra)
 
     # over the reduced positions; entries that may share a mean (`init_parity`) make a law-of-large-numbers sum
-    rule_set, assumes, own_stated = exponents.declare(kind, exponents.reduced(term.POSITION))
+    rule_set, assumes = exponents.declare(kind, exponents.reduced(term.POSITION))
 
     def dependence(self, op):
         return Dependence()     # zero-mean positions read as orthogonal (INDEPENDENT_POSITIONS), the rest coherent
@@ -97,13 +89,6 @@ class PositionReduce(Primitive):
     def own_gains(self, op):
         return own_first("it mixes positions, which hold other tokens' rows")
 
-    def constants(self, op, step):
-        from .dependence import reduced_constants, zero_unless
-        if op.attrs["operation"] == "table":     # an exact zero where no nonzero entry of its row reaches it, and no
-            x = step.constants[0]                # infinite input does (a zero weight times it is NaN)
-            axis = op.attrs["reduce_axes"][0] % x.dim()
-            return zero_unless((_tabled(op, x != 0) > 0) | x.isinf().any(axis, keepdim=True), step.out_shape)
-        return reduced_constants(step, op.attrs["reduce_axes"], op.attrs["keepdim"])
 
     def defn(self, op):
         attrs = op.attrs

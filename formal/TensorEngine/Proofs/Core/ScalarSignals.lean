@@ -21,6 +21,7 @@ def Seed (env : Env) (st : Array Fact) (n : Node) (event : Signal) : Prop :=
   | .clamp q, .dominated => x.hasZeroSlice ∧ (literal env.precision q).pos
   | .co "rsqrt", .floor b => ∃ k rms, x.form = .shifted k rms b
   | .co "rsqrt", .dominated => ∃ k rms, x.form = .shifted k rms true ∧ (atNode st k).hasZeroSlice
+  | .fold, .dominated => x.floor = some true ∧ y.hasZeroSlice
   | .co "mul", .rms =>
     (x.raw ∧ y.form = .inverse i true) ∨ (y.raw ∧ x.form = .inverse j true)
   | _, _ => False
@@ -91,7 +92,12 @@ theorem transfer_backed {env st n}
     simp only [transfer]
     split
     · exact ⟨⟨by simp,by simp⟩,by simp⟩
-    · exact h _
+    · refine ⟨⟨a.floor,?_⟩,(h _).rms⟩
+      intro dom
+      rcases Bool.or_eq_true_iff.mp dom with before | floor
+      · exact a.dominated before
+      obtain ⟨hf,z⟩ := Bool.and_eq_true_iff.mp floor
+      exact seed .dominated ⟨eq_of_beq hf,z⟩
   | copy | radix => exact ⟨⟨a.floor, a.dominated⟩, by simp [transfer]⟩
   | cat =>
     have c := fold_carries (f := fun acc k => cat acc (atNode st k)) (args.drop 1) a
@@ -141,6 +147,7 @@ theorem transfer_backed {env st n}
       split <;> simp
     · exact product_origin _ _ (h _) (h _) (seed .rms)
     · exact ⟨⟨(a.combine b).floor, (a.combine b).dominated⟩, by simp [divide, combine]⟩
+    · exact ⟨⟨(a.combine b).floor,(a.combine b).dominated⟩,by simp [combine]⟩
     · cases e : (atNode st (args.getD 0 st.size)).form with
       | shifted k rms floor =>
         simp only [List.getD] at e
@@ -161,7 +168,7 @@ theorem transfer_backed {env st n}
         simp only [unary]
         split <;> simp
       · exact ⟨⟨by simp [top],(a.combine b).dominated⟩,by simp [top]⟩
-  | param _ fixed => cases fixed <;> exact ⟨⟨by simp [transfer],by simp [transfer]⟩,by simp [transfer]⟩
+  | param _ fixed _ => cases fixed <;> exact ⟨⟨by simp [transfer],by simp [transfer]⟩,by simp [transfer]⟩
   | _ => exact ⟨⟨by simp [transfer,top],by simp [transfer,top]⟩,by simp [transfer,top]⟩
 
 theorem signals_sound (e : Env) (ns : List Node) :

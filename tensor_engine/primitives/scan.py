@@ -2,28 +2,14 @@
 from __future__ import annotations
 
 from ..objectives import CROSS_ENTROPY
-from .. import rulelang
+from ..defn import row_rules, rules as exponents
 from ..assumptions import Stated
 from ..exponents import ONE, is_mono
 from ..graph import Dim
-from ..rulelang import BOUNDED_CHANGE, DX, NOTHING, G, If, Do, Regime, Require, Str, StrIn, X
 from ..defn import term
 from ..defn.movement import physical_labels
-from .base import (Dependence, Primitive, coupled_examples,
-                   own_first)
+from .base import (Dependence, Primitive, own_first)
 from ..errors import DerivationError, FirstStepRefused
-
-PRODUCT = StrIn(Str("fn"), ("prod",))
-
-# Over a fixed extent K a prefix sum is a fixed linear map (lower-triangular ones, inverse I - shift: singular values in
-# [1/2, K]); a prefix product of factors bounded by an O(1) constant R has every row at most max(1, R)^(K-1) times its
-# first entry, and its change and gradient are fixed sums of the input's change (the output's gradient) times bounded
-# factors (telescoping). Every exponent passes.
-RULE_SET = rulelang.RuleSet(
-    "scan",
-    forward=Do(If(PRODUCT, Regime(0, "input"), NOTHING), X),
-    delta=If(PRODUCT, Do(Require(DX, BOUNDED_CHANGE), DX), DX),
-    backward=(G,))
 
 PREFIX_PRODUCT_ROWS = Stated(
     "prefix-product rows at the first factor's scale",
@@ -44,9 +30,7 @@ class Scan(Primitive):
     kind = "scan"
     builders = ("scan",)
 
-    assumes = (PREFIX_PRODUCT_ROWS,)
-    rule_set = RULE_SET
-
+    rule_set, assumes = exponents.declare(kind, exponents.summary(row_rules.prefix, 1))
 
     @staticmethod
     def scan(graph, x, name, fn, axis):
@@ -71,9 +55,6 @@ class Scan(Primitive):
             raise DerivationError(f"{name}: cum{fn} along {along}: {why}")
         return graph._op(Scan.kind, (x,), x.dims, name, fn=fn, axis=axis, over=over)
 
-    def own_stated(self, op, assumptions=None):
-        return ((PREFIX_PRODUCT_ROWS,) if op.attrs["fn"] == "prod" else ()) + coupled_examples(op)
-
     def variant(self, op):
         return op.attrs["fn"]
 
@@ -82,20 +63,6 @@ class Scan(Primitive):
 
     def own_gains(self, op):
         return own_first("it mixes the entries along its axis, which hold other rows")
-
-    def forward_zero(self, op, z, pz):
-        return z[0]
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
-
-    def constants(self, op, step):
-        # a prefix of constants is constant (NaN, varying, propagates); a product is an exact zero after a zero factor
-        import torch
-        c, axis = step.constants[0], op.attrs["axis"]
-        if op.attrs["fn"] == "sum":
-            return c.cumsum(axis)
-        return torch.where(_after(c == 0, axis), 0.0, c.cumprod(axis))
 
     def defn(self, op):
         axis, fn = op.attrs["axis"], op.attrs["fn"]
@@ -117,12 +84,6 @@ class Scan(Primitive):
         return ConformanceCase(conformance_graph, allowance=SMALL_SIZES,
                                kwargs=(("base", {"in": 16, "width": 32, "state": 4, "out": 8}), ("seq", 4),
                                        ("batch", 4), ("seeds", 16)))
-
-
-def _after(mask, axis):
-    """Entries at or after a set entry of ``mask`` along ``axis``."""
-    import torch
-    return mask.to(torch.int8).cummax(axis).values.bool()
 
 
 def conformance_graph():

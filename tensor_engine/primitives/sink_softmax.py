@@ -26,17 +26,14 @@ from __future__ import annotations
 from ..objectives import CROSS_ENTROPY
 
 
-from .. import rulelang
-from ..assumptions import SPREAD_ATTENTION, UNCORRELATED_COPY_GRADIENTS
 from ..exponents import ONE, Mono
-from ..defn import term
+from ..defn import row_rules, rules as exponents, term
 from ..graph import DENSE, Graph, Tensor
-from ..rulelang import (BOUNDED_CHANGE, DX, G, ONE_, UPDATE, Cat, Do, Regime, Require, Sum, Term, broadcast_pick, claim,
-                        present)
+from ..rulelang import Term, claim
 from . import softmax
 from .base import (MASKED, Dependence, Primitive,
                    visible_counts)
-from .softmax import MASKS, Mask, readable, row_visibility, softmax_pairs
+from .softmax import MASKS, Mask, row_visibility, softmax_pairs
 
 
 WEIGHT = Term(claim("SINK_SOFTMAX_NORMALISATION", keys=softmax.VISIBLE), 0, 1)
@@ -54,7 +51,6 @@ class SinkSoftmax(Primitive):
 
         return term.Defn(softmax.row_weights(op, sink), execute)
 
-    assumes = (SPREAD_ATTENTION,)
     normalises = (softmax.VISIBLE, (0,))       # the sink logit, its parameter, is one more trained logit
 
     builders = ("sink_softmax",)
@@ -75,23 +71,7 @@ class SinkSoftmax(Primitive):
                          mask=mask, uses=uses)
 
     # ----- theory ----------------------------------------------------------------------------------------------------
-    rule_set = rulelang.RuleSet(
-        "sink_softmax",
-        forward=Do(Regime(0, "input"),
-                   Do(Regime(None, "sink logit"), claim("SINK_SOFTMAX_NORMALISATION", keys=softmax.VISIBLE))),
-        # the softmax derivative over the keys and the sink slot (input change), and the sink change: d p_k = -p_k
-        # p_sink db (claims.SINK_SOFTMAX_NORMALISATION)
-        delta=Cat(Do(Require(DX, BOUNDED_CHANGE), present("BLOCK_SOFTMAX_DERIVATIVE", v=DX, size=softmax.VISIBLE)),
-                  Do(Require(UPDATE, "sink logit's change of {kind} {name} must be O(1)"),
-                     Sum(UPDATE, WEIGHT, WEIGHT))),
-        # ds_k = p_k (g_k - sum_j p_j g_j): the softmax derivative (the sink slot's weight gradient is 0)
-        backward=(claim("BLOCK_SOFTMAX_DERIVATIVE", v=G, size=softmax.VISIBLE),),
-        # db = -p_sink sum_k p_k g_k: the sink weight times a weighted mean of the weights' gradient over the keys (the
-        # sink's copies, one per key's weight), whose common part is all of it once training aligns the terms, else of
-        # relative size keys^-1/2
-        param_activation=Sum(WEIGHT, broadcast_pick(
-            claim("CONVEX_MEAN_PLUS_NOISE", size=softmax.VISIBLE, mean=ONE_, noise=ONE_),
-            (UNCORRELATED_COPY_GRADIENTS,), softmax.VISIBLE)))
+    rule_set, assumes = exponents.declare(kind, exponents.summary(row_rules.with_sink, 1))
     claims = rule_set.claims()
 
     def dependence(self, op):
@@ -99,10 +79,6 @@ class SinkSoftmax(Primitive):
 
     def logits(self, op):
         return op.inputs[0]
-
-    def constants(self, op, step):
-        from .dependence import softmax_constants
-        return softmax_constants(readable(op.attrs["mask"], step.constants[0]), 2, sink=True)
 
     # ----- execution -------------------------------------------------------------------------------------------------
     def predict(self, op, xs, ctx):

@@ -4,9 +4,7 @@ from __future__ import annotations
 from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import (NARROWED, ZERO, BaseValue, Dependence, OwnGains,
-                   Primitive, constant_start, init_value, NONNEGATIVE,
-                   multiplied_ceiling)
+from .base import (BaseValue, Dependence, OwnGains, Primitive, constant_start, init_value)
 
 
 def aligned(op, w):
@@ -22,19 +20,13 @@ def aligned(op, w):
     return w.reshape([next(sizes) if axis in indexed else 1 for axis in range(len(dims))])
 
 
-def _map_sign(op) -> int | None:
-    """The sign of the gain's parameter map at every parameter value (`frontend.ParameterMap.sign`; none: unsigned)."""
-    parameter_map = op.attrs.get("parameter_map")
-    return None if parameter_map is None else parameter_map.sign
-
-
 def _expression(a, w):
     return term.co("mul", a, w)
 
 
 class Gain(BaseValue, Primitive):
     kind = "gain"
-    rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(exponents.diagonal, 1))
+    rule_set, assumes = exponents.declare(kind, exponents.summary(exponents.diagonal, 1))
     claims = rule_set.claims()
     constant_param = True                   # starts at ones
 
@@ -65,17 +57,6 @@ class Gain(BaseValue, Primitive):
         return graph._op(Gain.kind, (x,), x.dims, name, param=p,
                          uses=graph._parameter_uses(x, dims, name=name), **attrs)
 
-    def entry_floor(self, op, floors):
-        # x f(w) >= 0 for x >= 0 through a parameter map f >= 0 at every parameter value (exp(w), `ParameterMap.sign`)
-        return NONNEGATIVE if _map_sign(op) == 1 and floors[0] is not None else None
-
-    def entry_ceiling(self, op, floors, ceilings):
-        # x f(w) <= 0 through a parameter map of one sign at every parameter value (-exp(w) <= 0)
-        return multiplied_ceiling(_map_sign(op), floors[0], ceilings[0])
-
-    def hidden_after(self, op, hidden):
-        return NARROWED if hidden == ZERO else None     # 0 g = 0 for a finite gain, as is w 0; -inf g has g's sign
-
     def dependence(self, op):
         return Dependence()     # its input times a parameter independent of it at init
 
@@ -83,9 +64,6 @@ class Gain(BaseValue, Primitive):
         return OwnGains(lambda xs, y, a: (a.param(op),))
 
     # ----- structural zeros: x * w ---------------------------------------------------------------------------------
-    def constants(self, op, step):
-        return step.constants[0].where(step.constants[0] == 0, float("nan"))
-
     def predict(self, op, xs, ctx):
         return xs[0][0] * abs(init_value(op, ctx)), xs[0][1]
 

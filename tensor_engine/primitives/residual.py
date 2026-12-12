@@ -15,12 +15,12 @@ from ..assumptions import NORMALIZED_STREAM_TRANSPORT, Stated
 from ..checks import Record
 from ..errors import UnsupportedMeasurementError
 from ..exponents import ONE, Mono, mono_max, ray_label
-from ..graph import Graph, Op, Tensor
+from ..graph import Graph, Tensor
 from ..defn import fold, rules as exponents
 from ..defn import pointwise, term
-from .base import (AT_LEAST, BUFFERS_DIFFER, EXACT, IDENTICAL_PART, Accumulation,
-                   BaseValue, Dependence, DepthShare, FloorRows, InitRows, KeepsStreamMoment, OwnGains,
-                   Primitive, buffers_differ, centred_write, constant_start, derived_factor, floor_read, identical_share, key_axis, mix, stream_depth_sums, undeclared)
+from .base import (AT_LEAST, EXACT, Accumulation,
+                   BaseValue, Dependence, FloorRows, InitRows, KeepsStreamMoment, OwnGains,
+                   Primitive, centred_write, constant_start, derived_factor, key_axis, mix, stream_depth_sums, undeclared)
 
 
 _KEY_AXES: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()   # by residual output: its operands' `key_axis`
@@ -45,32 +45,6 @@ UNCORRELATED_WRITES = Stated(
     "random branches at init), so renormalising (1 - c) x + c b restores the -c x shrink to first order and the stream "
     "forgets its past over 1/c^2 blocks (at most the depth); writes aligned with the stream forget over 1/c, so the "
     "declared length is then an upper bound")
-
-SUMMED_BOUND = "a coherent bound given the per-block changes, claims.RESIDUAL_DEPTH_SUMS (2)"
-
-
-def summed_share(primitive, op, derivation) -> DepthShare:
-    """A stream update's L writes (its input 1) summed as its rules sum them (`Primitive.depth_rules`): per step
-    coherently (claims.RESIDUAL_DEPTH_SUMS (2)), at init the forward rule's requirement (CLT, or coherent if
-    depth-tied; a part identical in every block, or coinciding buffers, read so)."""
-    stream, branch = op.inputs
-    dxs = [None, derivation.delta[branch.name]]
-    required, changes = primitive.depth_rules(op, derivation, dxs)
-    one_required, one_changes = primitive.depth_rules(op, derivation, dxs, one_block=True)
-    # the forward rule's last requirement is `summed_forward`'s depth bound (an update may require more before it)
-    init, each = (terms[-1] + derivation.forward[stream.name] for terms in (required, one_required))
-    reading = ("coherent: the writes read as one vector in every block (`Assumptions.depth_tied`: identical writes, "
-               "or depth-tied blocks' near-identical ones, stated)" if rules.stream_depth_tied(op, derivation.assumptions)
-               else "a CLT sum: independent mean-zero writes, claims.RESIDUAL_FORWARD")
-    if (identical := identical_share(op, derivation)) is not None:
-        init = mono_max([init, identical])
-        reading = IDENTICAL_PART
-    if (differ := buffers_differ(op, derivation)) is not None:
-        attained = primitive.depth_share(op, differ)
-        init, reading = attained.init, f"{attained.init_reading}; {BUFFERS_DIFFER}"
-    return DepthShare(stream, (branch,), each, mono_max(one_changes) if one_changes else None, init,
-                      mono_max(changes) if changes else None, reading, SUMMED_BOUND)
-
 
 def _normalized(op) -> bool:
     return bool(op.attrs.get("normalized"))
@@ -118,10 +92,6 @@ def _write_correlation_failure(op, d) -> Annotated[tuple[str, str | None] | None
     return f"{b.name} has copy ({polynomial}) * {x.name} at init; {why}", ray_label(ray) if ray else None
 
 
-class _DerivedScales(dict):
-    """A derivation's scales as `capture_write_scale` reads them: tensor scales, with ``factors`` and ``params``."""
-
-
 def _expression(x, branch, depth=None, weight=None, over=(), eps=None):
     if weight is None:
         step = term.co("add", x, term.co("mul", branch, term.Fac()))
@@ -139,7 +109,7 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     constant_param = True                   # starts at ones
     stream_role = "update"
 
-    rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(fold.writes, 2))
+    rule_set, assumes = exponents.declare(kind, exponents.summary(fold.writes, 2))
     claims = rule_set.claims()
 
     builders = ("residual",)
@@ -233,32 +203,8 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
                          **imposed, free_axes=free_axes, stream=start.name, depth=of(start.producer).stream_depth(start.producer),
                          normalized=normalized is not None)
 
-    def depth_share(self, op, derivation):
-        """The L branches summed as the rules sum them (`summed_share`); none at init for a normalised one."""
-        if not _normalized(op):
-            return summed_share(self, op, derivation)
-        stream, branch = op.inputs
-        scales = _DerivedScales(derivation.forward)
-        scales.factors = derivation.factors
-        scales.params = {name: result.sigma for name, result in derivation.params.items()}
-        dxs = [None, derivation.delta[branch.name]]
-        _, changes = self.depth_rules(op, derivation, dxs)
-        _, one_changes = self.depth_rules(op, derivation, dxs, one_block=True)
-        return DepthShare(stream, (branch,), self.capture_write_scale(op, scales),
-                          mono_max(one_changes) if one_changes else None, None,
-                          mono_max(changes) if changes else None,
-                          "not derived: claims.NORMALIZED_RESIDUAL_FORWARD gives the renormalised stream's unit RMS, "
-                          "not the part of it the blocks' writes hold (each block's renormalisation rescales the "
-                          "earlier writes by a factor no rule bounds)", SUMMED_BOUND)
-
     def premise_scale_inputs(self, op, zero):
         return (_initial_stream(op.inputs[0]), op.inputs[0]) if _normalized(op) and _copy_term(op, zero) else ()
-
-    def post_solve_premises(self, op, d, readers):
-        from ..solve import refute_premise
-        if reason := _write_correlation_failure(op, d):
-            return refute_premise(op, d, UNCORRELATED_WRITES, reason)
-        return floor_read(op, d, readers) if _normalized(op) else ()
 
     def keeps_stream_moment(self, op, base):
         """A plain sum with a centred write (`centred_write`): E |x + a b|^2 = E |x|^2 + a^2 E |b|^2, and so for any
@@ -276,13 +222,6 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
                 "such a normaliser's local constant; without one it holds only if the branch RMS is bounded below, which "
                 "the engine does not establish",)
 
-    def param_stated(self, op: Op) -> tuple[Stated, ...]:
-        return (NORMALIZED_STREAM_TRANSPORT,) if _normalized(op) else ()
-
-    def eps_dominated(self, op, z):
-        # it divides by sqrt(ms((1 - c) x + c b) + eps): a zero stream may leave it eps-set (its step c may be zero; the
-        # conservative side, which drops invariances), a zero branch over a nonzero stream does not
-        return _normalized(op) and z[0]
 
     def renormalises_output(self, op):
         return _normalized(op)
@@ -305,10 +244,6 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
                         "a normalised residual renormalises its sum" if _normalized(op) else None)
 
     # ----- structural zeros: s + f b, or Norm(s + a (b - s)) -------------------------------------------------------
-    def constants(self, op, step):
-        x, branch = step.constants
-        return None if _normalized(op) else x.where((x == 0) & (branch == 0), float("nan"))
-
     def predict(self, op, xs, ctx):
         out = mix(xs[0], (ctx.factor(op) * xs[1][0], xs[1][1]))
         return (1.0, out[1]) if _normalized(op) else out

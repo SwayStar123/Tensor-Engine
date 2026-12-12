@@ -34,15 +34,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal, get_args
 
-from .. import provenance, rules, rulelang
-from ..assumptions import BALANCED_EXPOSURE, Decided, Decision, Stated
+from .. import rules
+from ..assumptions import Stated
 from ..claims import KEYMASK_ATTENDING_COUNTS, KEYMASK_VISIBLE_COUNTS, ROUTED_EFFECTIVE_POSITIONS
 from ..exponents import ONE, Mono, is_mono, mono_max, mono_min
-from ..defn import term
+from ..defn import row_rules, rules as exponents, term
 from ..graph import DENSE, Dim, Graph, Op, Tensor
 from ..objectives import CROSS_ENTROPY, Objective
 from ..overlap import Role, contracted, gram, positions, producer, through
-from ..rulelang import DX, G, X, Absent, If, Var, claim, present
 from .base import (MASKED, Dependence, PairCounts, Primitive, contracted_pairs,
                    own_first, visible_counts)
 from ..errors import DerivationError
@@ -62,39 +61,6 @@ RESELECTION_VALUE_SCALE = Stated(
     "Rows and keys are exchangeable for selection: the selected row values have the post-step values tensor's RMS "
     "scale. The diameter is at most 2 sqrt(K) times the row RMS over the K slots in the old and new supports, "
     "including the zero-valued sink.")
-
-
-HIDDEN = Var("hidden_diagonal")
-
-
-def _selection_readers(scores, readers, roots):
-    """Follow all paths from the scores to their first weighted sum."""
-    from . import of
-
-    pending, seen, sums = [(scores, False)], set(), []
-    while pending:
-        t, weights = pending.pop()
-        if (t, weights) in seen:
-            continue
-        seen.add((t, weights))
-        consumers = readers.get(t, ())
-        if t in roots or not consumers:
-            return (), f"{t.name} reaches an output or has no reader before a weighted sum"
-        for op in consumers:
-            read = of(op).convex_read(op, t, weights)
-            if read is None:
-                return (), (f"{op.output.name} ({op.kind}) reads {t.name} outside a convex-combination path "
-                            "with a guaranteed finite slot")
-            for count in read.key_counts:
-                if count is None:
-                    return (), f"{op.output.name}: visible key count not derived"
-                if count != ONE:
-                    return (), f"{op.output.name}: attended key count {count} is not fixed"
-            if read.values is not None:
-                sums.append((op.output, read.values))
-            else:
-                pending.append((op.output, read.weights))
-    return sums, None
 
 
 def _within(count: Mono, bound: Mono, name: str) -> Mono:
@@ -148,55 +114,7 @@ class Keymask(Primitive):
 
         return term.Defn(out, execute)
 
-    assumes = (SELECTION_FIXED, BALANCED_EXPOSURE)
-
-    def own_stated(self, op, assumptions=None):
-        if op.attrs["mode"] == "topk":
-            return self.assumes                 # both are about the top-k selection
-        # its maps' law and its input's Gram magnitude (`overlap.gram`) are stated, not derived
-        return (provenance.GRAM_ACROSS_POSITIONS,) if hidden_diagonal(op) is not None else ()
-
-    def post_solve_premises(self, op, d, readers):
-        if op.attrs["mode"] != "topk":
-            return ()
-
-        def failed(reason):
-            return (Decided(RESELECTION_UPPER_BOUND.name, Decision.FAILED, f"{op.output.name}: {reason}"),)
-
-        count = op.attrs["count"]
-        if isinstance(count, Dim) and count.size != ONE:
-            return failed(f"top-k count {count.size} is not fixed")
-        if op.attrs["keys"] != ONE:
-            return failed(f"top-k declared key count {op.attrs['keys']} is not fixed")
-        roots = set(d.graph.loss_inputs + d.graph.return_inputs)
-        sums, reason = _selection_readers(op.output, readers, roots)
-        if reason is not None:
-            return failed(reason)
-        if not d.settled:
-            return failed("held change not derived because the derivation is unsettled")
-
-        for output, values in sums:
-            held, scale = d.delta.get(output.name), d.trained(values.name)
-            if held is None:
-                return failed(f"{output.name}: no held change to cover the values' scale {scale}")
-            if not scale.le(held):
-                return failed(f"{output.name}: held change {held} falls below the values' scale {scale} on some ray")
-
-        from ..claims import CONVEX_COMBINATION_DIAMETER      # cited in the reason, read by no rule
-        sources = provenance.upstream_sources(d.graph, op.inputs[1])
-        dependent = [output.name for output, values in sums if sources & provenance.upstream_sources(d.graph, values)]
-        outputs = ", ".join(output.name for output, _ in sums)
-        reason = (f"{op.output.name} at {outputs}: convex combinations over fixed key counts and a held change "
-                  "reaching the values' scale. "
-                  f"{CONVEX_COMBINATION_DIAMETER.name} bounds the re-selection by the value diameter.")
-        decision = Decided(RESELECTION_UPPER_BOUND.name, Decision.DERIVED, reason + (
-            f" The premise '{RESELECTION_VALUE_SCALE.name}' is stated at {', '.join(dependent)}." if dependent else
-            " The selector and values have disjoint upstream sources: distinct graph inputs read as independent "
-            "(the data law's assumption)."))
-        return (decision, RESELECTION_VALUE_SCALE) if dependent else (decision,)
-
     builders = ("keymask",)
-
 
     @staticmethod
     def keymask(graph: Graph, scores: Tensor, name: str, mode: Mode, keys: Mono | None = None,
@@ -258,14 +176,7 @@ class Keymask(Primitive):
         return graph._op(Keymask.kind, inputs, scores.dims, name, mode=mode, keys=keys, queries=queries, count=count,
                          block=block, **({"given": given} if any(given) else {}))
 
-    # ----- theory: the identity on the visible scores ----------------------------------------------------------------
-    # the change: the visible scores' (the selection is held fixed over a step, SELECTION_FIXED); the gradient: the
-    # visible scores get g, the masked ones 0, and a top-k selector (input 1) gets none through the selection
-    # the forward: x, or below it by the input's Gram where the mask hides a self-contraction's diagonal
-    rule_set = rulelang.RuleSet(
-        "keymask", forward=If(Absent(HIDDEN), claim("KEYMASK_RESTRICTION", x=X),
-                              claim("KEYMASK_HIDDEN_DIAGONAL", x=X, overlap=HIDDEN)),
-        delta=present("KEYMASK_RESTRICTION", x=DX), backward=(claim("KEYMASK_RESTRICTION", x=G),))
+    rule_set, assumes = exponents.declare(kind, exponents.summary(row_rules.restrict, 1))
     claims = rule_set.claims() + ("KEYMASK_VISIBLE_COUNTS", "KEYMASK_ATTENDING_COUNTS",       # its builder reads
                                   "ROUTED_EFFECTIVE_POSITIONS")                               # the counts
 
@@ -286,13 +197,6 @@ class Keymask(Primitive):
 
     def own_gains(self, op):
         return own_first("it replaces the masked entries")
-
-    def constants(self, op, step):
-        c = step.constants[0]
-        shown = _visible(op, step)
-        if op.attrs["mode"] == "topk":          # which selectable entries are masked is value dependent
-            return c.where(~shown | (c == float("-inf")), float("nan")).where(shown, float("-inf"))
-        return c.where(shown, float("-inf"))
 
     # ----- execution -------------------------------------------------------------------------------------------------
     def predict(self, op, xs, ctx):
@@ -559,16 +463,3 @@ class Visibility:
         if self.mode == "joint":
             return np.concatenate([p.mask(T) for p in self.parts], axis=1)
         raise ValueError(f"unknown visibility {self.mode!r}")
-
-
-def _visible(op, step):
-    """The scores (batch, queries, keys, *lead) a keymask may show: a top-k selection is value dependent, so any key
-    whose selector entry (its group's) is not infinite (NaN: unknown, so selectable)."""
-    mode, count, block = op.attrs["mode"], op.attrs["count"], op.attrs["block"]
-    shape = step.shapes[0]
-    block = None if block is None else step.ctx.size(block)
-    if mode == "topk":
-        selectable = members(~step.constants[1].isinf().movedim(2, -1), block, shape[2]).movedim(-1, 2)
-        return selectable.reshape(*selectable.shape, *[1] * (len(shape) - selectable.dim()))
-    shown = visible(mode, shape[1], shape[2], step.ctx.size(count) if isinstance(count, Dim) else count, block)
-    return shown.reshape(1, *shape[1:3], *[1] * (len(shape) - 3))

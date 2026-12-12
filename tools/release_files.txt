@@ -4193,12 +4193,15 @@ tensor_engine/defn/accumulate.py
 tensor_engine/defn/bases.py
 tensor_engine/defn/binding.py
 tensor_engine/defn/bounds.py
+tensor_engine/defn/causal.py
 tensor_engine/defn/contractions.py
 tensor_engine/defn/correspondence.py
 tensor_engine/defn/counts.py
 tensor_engine/defn/diff.py
+tensor_engine/defn/entries.py
 tensor_engine/defn/equiv.py
 tensor_engine/defn/fold.py
+tensor_engine/defn/index_rules.py
 tensor_engine/defn/key_sum.py
 tensor_engine/defn/keys.py
 tensor_engine/defn/laws.py
@@ -4206,6 +4209,7 @@ tensor_engine/defn/layout.py
 tensor_engine/defn/limit.py
 tensor_engine/defn/mask.py
 tensor_engine/defn/matrix.py
+tensor_engine/defn/member.py
 tensor_engine/defn/movement.py
 tensor_engine/defn/normalise.py
 tensor_engine/defn/pointwise.py
@@ -4214,12 +4218,14 @@ tensor_engine/defn/program.py
 tensor_engine/defn/queries.py
 tensor_engine/defn/reads.py
 tensor_engine/defn/rec.py
+tensor_engine/defn/row_rules.py
 tensor_engine/defn/rows.py
 tensor_engine/defn/rules.py
 tensor_engine/defn/run.py
 tensor_engine/defn/scalar.py
 tensor_engine/defn/scan.py
 tensor_engine/defn/selection.py
+tensor_engine/defn/stack_read.py
 tensor_engine/defn/step.py
 tensor_engine/defn/step_moves.py
 tensor_engine/defn/step_pointwise.py
@@ -4230,6 +4236,8 @@ tensor_engine/defn/step_window.py
 tensor_engine/defn/structure.py
 tensor_engine/defn/tails.py
 tensor_engine/defn/term.py
+tensor_engine/defn/transport.py
+tensor_engine/defn/weighted.py
 tensor_engine/depth_law.py
 tensor_engine/desiderata.py
 tensor_engine/dual.py

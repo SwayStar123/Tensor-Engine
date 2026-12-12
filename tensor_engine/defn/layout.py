@@ -26,7 +26,7 @@ def output_layout(op, defn):
             return layouts[0]
     nodes = term.walk(defn.out)
     if any(isinstance(t, term.Move) for t in nodes):
-        if len(layouts) > 1:
+        if len(layouts) > 1 and not (isinstance(defn.out, term.Move) and isinstance(defn.out.ix, term.Cat)):
             peer = pointwise.broadcast_layout(defn, layouts)
             if peer is not None:
                 return peer
@@ -138,7 +138,9 @@ def _join(op, t):
         layouts = [x.physical_layout for x in op.inputs]
         if any(shape is None or shape[n:] != x.dims for x, shape in zip(op.inputs, layouts)):
             return None
-        lead = tuple(_common_size(sizes) for sizes in zip(*(shape[:n] for shape in layouts)))
+        expanded = pointwise.broadcasts(term.Defn(t))
+        lead = tuple(_common_size(tuple(s for i, s in enumerate(sizes) if k not in expanded.get(i, ())))
+                     for k, sizes in enumerate(zip(*(shape[:n] for shape in layouts))))
         return None if None in lead else (*lead, *op.output.dims)
     parts = ix.axes or (ix.out,) * len(t.args)
     axes = {}

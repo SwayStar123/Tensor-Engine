@@ -12,8 +12,7 @@ from ..graph import DENSE, Dim, Graph, Tensor, as_dims, total_size
 from ..defn import rules as exponents, term
 from ..objectives import CROSS_ENTROPY
 from ..rulelang import Var
-from .base import (NONNEGATIVE, POSITIVE, Dependence, Primitive,
-                   feature_sum_axis, NONPOSITIVE)
+from .base import Dependence, Primitive, feature_sum_axis
 from .base import PhysicalSumAxis
 
 
@@ -43,7 +42,7 @@ class FeatureReduce(Primitive):
     claims = ("EQUICORRELATED_SUM",)
     builders = ("feature_reduce",)
     output_factor = True
-    rule_set, assumes, own_stated = exponents.declare(kind, exponents.reduced(term.FEATURE))
+    rule_set, assumes = exponents.declare(kind, exponents.reduced(term.FEATURE))
 
     def _layout_slots(self, op):
         x = op.inputs[0]
@@ -106,27 +105,10 @@ class FeatureReduce(Primitive):
         return graph._op(FeatureReduce.kind, (x,), out, name, over=over, factor=factor,
                          operation=operation, reduce_axes=ordered, keepdim=keepdim)
 
-    def entry_floor(self, op, floors):
-        # c n^f sum_j x_j over n >= 1 entries each >= m > 0 is >= c n^(1+f) m, at least a constant while f >= -1 (a
-        # mean, a sum); a fixed multiplier keeps nonnegativity; a free one (derived, possibly shrinking) or a fused
-        # nonpositive constant keeps no floor
-        if op.factor is None or floors[0] is None or op.attrs.get("base_factor", 1.0) <= 0:
-            return None
-        keeps = floors[0] == POSITIVE and (-total_size(op.attrs["over"])).le(op.factor)
-        return POSITIVE if keeps else NONNEGATIVE
-
-    def entry_ceiling(self, op, floors, ceilings):
-        # a positive multiple of a sum of nonpositive entries
-        positive = op.factor is not None and op.attrs.get("base_factor", 1.0) > 0
-        return NONPOSITIVE if positive and ceilings[0] is not None else None
-
     def dependence(self, op):
         slots = self._layout_slots(op)
         return Dependence(along=tuple((0, s[2]) for a in op.attrs["reduce_axes"] if isinstance(s := slots.get(a), tuple)))
 
-    def constants(self, op, step):
-        from .dependence import reduced_constants
-        return reduced_constants(step, op.attrs["reduce_axes"], op.attrs["keepdim"])
 
     def defn(self, op):
         """Sum the recorded physical axes, restoring singleton axes in place for keepdim."""

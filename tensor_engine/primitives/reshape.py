@@ -18,8 +18,7 @@ from ..lipschitz import UNIT_BOUND, Bound, const, feature_axes, trailing
 from ..overlap import Carry, Role
 from ..physical_layout import expanded
 from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
-from .base import (KEPT, MOVES_COORDINATES, BaseValue, Dependence, InitRows,
-                   Primitive, laid_out_pairwise, own_first)
+from .base import (MOVES_COORDINATES, BaseValue, Dependence, InitRows, Primitive, laid_out_pairwise, own_first)
 from .dependence import Gather
 
 OUTPUT_SIZE, INPUT_SIZE = Var("output_size"), Var("input_size")
@@ -171,13 +170,6 @@ def _reshape(op):
 class Reshape(BaseValue, InitRows, Gather, Primitive):
     kind = "reshape"
     assumes = ()
-    def vanishing_order(self, op, orders, n):
-        """A plain feature reshape: S is n of the input's entries; a permutation, select or physical view: not
-        derived."""
-        plain = not {"order", "physical_shape", "physical_index", "physical_identity", "position_index", "select",
-                     "slice"} & set(op.attrs)
-        return orders.of(op.inputs[0], n) if plain else None
-
     def axis_links(self, op):
         """An unrecorded physical layout can only use the canonical reading if it keeps every distinct feature."""
         x, y = op.inputs[0], op.output
@@ -211,7 +203,6 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
         return reads.axis_links(op, term.Defn(value, None))
 
     builders = ("reshape", "slice")
-
 
     def index_map(self, op):
         if _unspecified(op):
@@ -278,10 +269,6 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
                     and self.held_coordinates(op, held) == held)
         return Carry(Role.SAME) if identity else None
 
-    def hidden_after(self, op, hidden):
-        # a regrouping or feature slice moves feature entries only: each (query, key) keeps its entries; a position
-        # index, an axis order or a physical shape may move them across pairs
-        return None if {"position_index", "physical_index", "order", "physical_shape"} & set(op.attrs) else KEPT
 
     def dependence(self, op):
         return Dependence()     # its input's entries regrouped, selected or rearranged
@@ -342,11 +329,6 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
     def own_gains(self, op):
         return own_first(MOVES_COORDINATES)
 
-    def forward_zero(self, op, z, pz):
-        return z[0]
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
 
     def defn(self, op):
         def execute(xs, w, ctx):
