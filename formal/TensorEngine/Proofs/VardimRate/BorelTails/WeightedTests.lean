@@ -68,11 +68,12 @@ lemma weighted_of_growth {q r₀ : ℝ} (hf : Growth q f) (hq : 0 ≤ q) (hr₀ 
 variable {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool}
   {φ : (j : ℕ) → (Fin j → ℝ) → ℝ} {σ : ℕ → ℝ}
 
-lemma weighted_input {j : ℕ} (hj : j ≤ k) (hf : WeightedTest d a j (φ j)) :
-    WeightedTest d a k (inp (fun _ => 1) φ k j) := by
+lemma weighted_input (σ : ℕ → ℝ) {j : ℕ} (hj : j ≤ k) (hf : WeightedTest d a j (φ j)) :
+    WeightedTest d a k (inp σ φ k j) := by
   obtain ⟨L,hL,hf⟩ := hf
-  refine ⟨L,hL,fun r hr u hu => ?_⟩
-  rw [inp, dite_eq_left hj, one_mul]
+  refine ⟨(|σ j|+1)*L,by positivity,fun r hr u hu => ?_⟩
+  rw [inp, dite_eq_left hj, abs_mul, mul_assoc]
+  refine mul_le_mul (le_add_of_nonneg_right zero_le_one) ?_ (abs_nonneg _) (by positivity)
   exact hf _ hr _ fun i => hu (Fin.castLE hj i)
 
 lemma weighted_coordinate {j : ℕ} (hj : j < k) : WeightedTest d (d j) k (fun u => eg u j) := by

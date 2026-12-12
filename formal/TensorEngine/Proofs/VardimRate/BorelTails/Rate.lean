@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.VardimRate.BorelTails.DepthBudget
 import TensorEngine.Proofs.VardimRate.BorelTails.ForwardBudget
 import TensorEngine.Proofs.VardimRate.BorelWitness
 
@@ -12,16 +13,6 @@ open Programs Programs.Measurable Forward VardimRate
 
 variable {C : Type} [Fintype C] [Nonempty C] [DecidableEq C]
 
-/-- Real power labels embed into the existing polynomial-bounded class by rounding up. -/
-lemma Growth.polyBounded {k : ℕ} {b : ℝ} {f : (Fin k → ℝ) → ℝ} (_hb : 0 ≤ b)
-    (h : Growth b f) : PolyBounded f := by
-  obtain ⟨K, hK, hKf⟩ := h
-  obtain ⟨q, hq⟩ := exists_nat_ge b
-  refine ⟨K, q, fun u => (hKf u).trans ?_⟩
-  rw [← Real.rpow_natCast]
-  exact mul_le_mul_of_nonneg_left
-    (Real.rpow_le_rpow_of_exponent_le (by linarith [norm_nonneg u]) hq) hK.le
-
 /-- The native-window regression design at a fixed positive reference ratio. -/
 abbrev localDesign (P : Observable C) (hp : MeasProgram P.spec P.D) (r : C → ℝ) (hr : ∀ c, 0 < r c) :=
   vardimDesign (S := P.spec) (tr := P.spec.tr) (fun _ _ => rfl) hp
@@ -34,7 +25,13 @@ lemma polynomial_local_budget (P : Observable C) (q b : ℝ) (hq : 1 ≤ q) (hb 
     let H := TailScale.power (exponent P.D q b)
     H.Valid ∧ ∃ (G : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop) (R X : ℕ → ℝ → ℝ),
       SeedEnvelope A X ∧ (∀ k < P.D, StageBudget A H G R X k) ∧ G P.D (classTest P.spec P.cls P.test) := by
-  sorry
+  have hβ := polynomial_exponent_valid P.D hq hb
+  obtain ⟨d,x,hp,ht⟩ := depth_plan P q b hq hb hP hD
+  have hg := rowGate_mem P.spec (Tc := fun _ => PolyBounded) (fun _ => PolyBounded.const 0)
+    (fun hf g ha => hf.comp g ha) (fun k hk => (hP.2.1 k hk).polyBounded (zero_le_one.trans hq))
+  have hs := hp.budget (localDesign P hP.1 r hr) (measurable_rowGate P.spec hP.1)
+    hg hβ (div_mul_cancel₀ _ hβ.1.ne').le
+  exact ⟨hβ,_,_,_,hs.1,hs.2,ht⟩
 
 /-- Finite-width law transport, with an arbitrary deterministic centre. -/
 lemma executed_tail_eq_resampled (P : Observable C) (hp : MeasProgram P.spec P.D)
