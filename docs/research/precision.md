@@ -30,8 +30,7 @@ Built in `tensor_engine/precision/`, see `docs/done.md`. Open:
   `TRAINED_GAIN_READING` / `SHARED_BATCH_MEAN` at the aligned gain (earliest): decide one reading or report both.
 - AdEMAMix's `bias_corrected` is its inner Adam's: the slow EMA added to the numerator is uncorrected, its
   partial sum O(1) on its clock, so the exponents hold, but the flag test covers one-filter steps only.
-- `sde._filter_gain` reads a filter's coefficient exponent (0 or 1 in 1 - beta1) at two beta1 probes; kept over a
-  `Transform` flag, which would restate the declared `step_scale_filter` and could disagree with it.
+- The core reads gain from the declared `step_scale_filter` sum, not a second transform flag.
 - `lint` does not report `stagnation.schedule_tail` (the last T% of a schedule that stalls): it needs base values.
 
 ## Pathwise precision effects (cloud task 17; findings 2026-10-29/30)
