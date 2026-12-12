@@ -88,6 +88,7 @@ private lemma half_rank (n : PosProfile (Fin 2)) (hn : 2 ≤ n.1 0) :
   constructor
   · intro h
     obtain ⟨b,hb⟩ := h 1 (by decide) ((hz 1 (by decide)).2 rfl)
+    dsimp only at hb
     rw [hs,Finset.sum_singleton] at hb
     have he (i : Fin m) : 1 + max (avg (Y W)) 0 * Y W i = b 0 := by
       have hh := congrFun hb (Fin.castLE hm i)
@@ -109,6 +110,7 @@ private lemma half_rank (n : PosProfile (Fin 2)) (hn : 2 ≤ n.1 0) :
   · intro h k hk he
     obtain rfl := (hz k hk).1 he
     refine ⟨fun _ => 1,?_⟩
+    dsimp only
     rw [hs,Finset.sum_singleton,one_smul]
     funext i
     rw [hx0,hx1,max_eq_right h,zero_mul,add_zero]

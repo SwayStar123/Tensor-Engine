@@ -27,7 +27,8 @@ LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.Initial.ZDefs",
                                  "TensorEngine.Proofs.BorelFeedback.ModeModel",
                                  "TensorEngine.Proofs.BorelFeedback.VarDim.CompanionExecution",
                                  "TensorEngine.Proofs.BorelFeedback.VarDim.DirectedMomentFree",
-                                 "TensorEngine.Proofs.BorelFeedback.VarDim.Directed")
+                                 "TensorEngine.Proofs.BorelFeedback.VarDim.Directed",
+                                 "TensorEngine.Proofs.BorelFeedback.VarDim.RankBox")
 LEAN_OPENS = ("MeasureTheory", "Filter", "scoped Topology", "scoped MatrixOrder", "scoped Matrix")
 LEAN_UNIVERSES = ("u",)
 AXIOM_IMPORTS = ("TensorEngine.Proofs.BorelFeedback.DeadWitness",
@@ -1019,8 +1020,8 @@ VARDIM_DOMINATING_RANK_RIGIDITY = Claim(
     statement=(
         "Assume RestrictedHyp at every balanced ratio and measurable events A on source-normalized draws. If near "
         "each reference ratio the probability of A outside its rank event tends to zero as minimum width grows, and "
-        "A has mass bounded below eventually along each floor approximation, the zero-pivot pattern is constant on "
-        "the box."
+        "A has eventually positive lower mass along the profiles ⌊(j+1)r⌋ for each ratio r, then the zero-pivot "
+        "pattern is constant on the box."
     ),
     terms=(),
     lean_identity="""

@@ -10,6 +10,7 @@ import TensorEngine.Proofs.BorelFeedback.ModeModel
 import TensorEngine.Proofs.BorelFeedback.VarDim.CompanionExecution
 import TensorEngine.Proofs.BorelFeedback.VarDim.DirectedMomentFree
 import TensorEngine.Proofs.BorelFeedback.VarDim.Directed
+import TensorEngine.Proofs.BorelFeedback.VarDim.RankBox
 open MeasureTheory
 open Filter
 open scoped Topology
@@ -506,7 +507,7 @@ def vardim_feedback_rank_box_identity : Prop :=
       GramStable P .source c K (Filter.principal (widthBox R)) (P.classLaw (P.balanced 1) K c) ∧
       TubeRelations P c (R := R) K ∧ TubeGram P c (R := R) K
 
-/-- Assume RestrictedHyp at every balanced ratio and measurable events A on source-normalized draws. If near each reference ratio the probability of A outside its rank event tends to zero as minimum width grows, and A has mass bounded below eventually along each floor approximation, the zero-pivot pattern is constant on the box.
+/-- Assume RestrictedHyp at every balanced ratio and measurable events A on source-normalized draws. If near each reference ratio the probability of A outside its rank event tends to zero as minimum width grows, and A has eventually positive lower mass along the profiles ⌊(j+1)r⌋ for each ratio r, then the zero-pivot pattern is constant on the box.
     Used by: No rule reads it: when a common event forces a fixed zero pattern. -/
 def vardim_dominating_rank_rigidity_identity : Prop :=
   open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in

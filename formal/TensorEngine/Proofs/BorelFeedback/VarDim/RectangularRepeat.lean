@@ -151,6 +151,7 @@ private lemma rect_rank {r : Fin 2 → ℝ} (hr : r ∈ ratioBox 2) (n : PosProf
   intro W j hj he
   obtain rfl := (hz j hj).1 he
   refine ⟨fun _ => 1, ?_⟩
+  dsimp only
   rw [hs, Finset.sum_singleton, one_smul]
   unfold GenX.xin
   rw [dite_eq_left (by decide : 1 ≤ 3), dite_eq_left (by decide : 0 ≤ 3)]
