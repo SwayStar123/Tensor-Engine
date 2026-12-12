@@ -83,36 +83,35 @@ private theorem bounds {d : Demand} {x : String → ℝ} (hx : InBox d x) {a : S
       have hq' : 0 ≤ (q : ℝ) := by exact_mod_cast (le_of_not_ge hq)
       exact ⟨by positivity, Real.rpow_le_rpow hl'.le ha hq', Real.rpow_le_rpow (hx.1 a).le hb hq'⟩
 
-private theorem corners {d : Demand} {x : String → ℝ} (hx : InBox d x) (p : Exp)
-    (hp : ∀ a ∈ p.axes, (d.ranges.lookup a).isNone = false) {r : ℚ} (hr : 0 < r) :
-    let cs := p.foldr (expand d.ranges) [[(r,1)]]
-    (∃ l ∈ cs, 0 < prod l ∧ prod l ≤ r * atPoint x p) ∧
-      ∃ u ∈ cs, r * atPoint x p ≤ prod u := by
+private def endpoint (d : Demand) (high : Bool) (t : String × ℚ) : ℚ × ℚ :=
+  let (lo, hi) := (d.ranges.lookup t.1).getD (1,1)
+  (if high then (if t.2 ≤ 0 then lo else hi) else (if t.2 ≤ 0 then hi else lo), t.2)
+
+private theorem extrema {d : Demand} {x : String → ℝ} (hx : InBox d x) {p : Exp}
+    (hp : ∀ a ∈ p.axes, (d.ranges.lookup a).isNone = false) :
+    0 < prod (p.map (endpoint d false)) ∧ prod (p.map (endpoint d false)) ≤ atPoint x p ∧
+      atPoint x p ≤ prod (p.map (endpoint d true)) := by
   induction p with
-  | nil => simp [prod, atPoint, hr]
+  | nil => simp [prod, atPoint]
   | cons t ts ih =>
     rw [axes, List.map_cons, List.forall_mem_cons] at hp
-    obtain ⟨⟨l,hl,pl,le⟩,u,hu,ge⟩ := ih hp.2
-    let lo := ((d.ranges.lookup t.1).getD (1,1)).1
-    let hi := ((d.ranges.lookup t.1).getD (1,1)).2
-    have mem (s) (hs : s ∈ ts.foldr (expand d.ranges) [[(r,1)]]) (y : ℚ) (hy : y = lo ∨ y = hi) :
-        (y,t.2) :: s ∈ (t :: ts).foldr (expand d.ranges) [[(r,1)]] := by
-      simp only [List.foldr_cons, expand]
-      split
-      · rename_i h
-        have h' : lo = hi := beq_iff_eq.mp h
-        have : y = lo := hy.elim id fun e => e.trans h'.symm
-        exact List.mem_map.mpr ⟨s,hs,by rw [this]⟩
-      · refine List.mem_flatMap.mpr ⟨s,hs,?_⟩
-        rcases hy with rfl | rfl <;> simp [lo, hi]
-    obtain ⟨p0,p1,p2⟩ := bounds hx hp.1 t.2
-    have pos : 0 < x t.1 ^ (t.2 : ℝ) := Real.rpow_pos_of_pos (hx.1 _) _
-    refine ⟨⟨_,mem l hl (if t.2 ≤ 0 then hi else lo) (by split <;> simp), mul_pos p0 pl, ?_⟩,
-      _,mem u hu (if t.2 ≤ 0 then lo else hi) (by split <;> simp), ?_⟩
-    · rw [show atPoint x (t :: ts) = x t.1 ^ (t.2 : ℝ) * atPoint x ts by rfl, mul_left_comm]
-      exact mul_le_mul p1 le pl.le pos.le
-    · rw [show atPoint x (t :: ts) = x t.1 ^ (t.2 : ℝ) * atPoint x ts by rfl, mul_left_comm]
-      exact mul_le_mul p2 ge (pl.le.trans le) (pos.le.trans p2)
+    obtain ⟨hl,le,ge⟩ := ih hp.2
+    obtain ⟨h0,h1,h2⟩ := bounds hx hp.1 t.2
+    have pos := h0.trans_le h1
+    exact ⟨mul_pos h0 hl, mul_le_mul h1 le hl.le pos.le,
+      mul_le_mul h2 ge (hl.le.trans le) (pos.le.trans h2)⟩
+
+private theorem corner_mem (d : Demand) (p : Exp) (high : Bool) (r : ℚ) :
+    p.map (endpoint d high) ++ [(r,1)] ∈ p.foldr (expand d.ranges) [[(r,1)]] := by
+  induction p with
+  | nil => simp
+  | cons t ts ih =>
+    simp only [List.foldr_cons, expand, List.map_cons, List.cons_append]
+    split
+    · rename_i h
+      exact List.mem_map.mpr ⟨_,ih,by simp [endpoint,beq_iff_eq.mp h]⟩
+    · refine List.mem_flatMap.mpr ⟨_,ih,?_⟩
+      cases high <;> by_cases he : t.2 ≤ 0 <;> simp [endpoint,he]
 
 private theorem signs_at {ts : List Factors} {ss : List Int} (h : ts.mapM signLog = .ok ss) :
     ∀ t ∈ ts, ∃ s ∈ ss, signLog t = .ok s := by
@@ -163,23 +162,15 @@ theorem dominant_sound {d : Demand} {n y : Exp} (h : dominant d n = .ok y) : Dom
     contradiction
   | ok ss =>
     have hh := signs_at hs
-    have mem : ∃ t ∈ cs, (r,1) ∈ t := by
-      unfold cs
-      generalize d.mean - n = p
-      induction p with
-      | nil => simp
-      | cons a p ih =>
-        obtain ⟨t,ht,hm⟩ := ih
-        simp only [List.foldr_cons, expand]
-        split
-        · exact ⟨_,List.mem_map_of_mem ht, List.mem_cons_of_mem _ hm⟩
-        · exact ⟨_,List.mem_flatMap.mpr ⟨t,ht,List.mem_cons_self⟩,List.mem_cons_of_mem _ hm⟩
-    obtain ⟨t, ht, hm⟩ := mem
-    obtain ⟨_,_,e⟩ := hh _ ht
-    have hp : 0 < r := (signLog_sound e).1 _ hm
+    obtain ⟨_,_,e⟩ := hh _ (corner_mem d _ false r)
+    have hp : 0 < r := (signLog_sound e).1 (r,1) (by simp)
     refine ⟨r, hr, hp, fun x hx A hA => ?_⟩
-    obtain ⟨⟨l,hl,_,hlo⟩,u,hu,hhi⟩ := corners hx _ hall hp
-    rw [scale_sub hx.1 _ _ A hA, ← mul_div_assoc] at hlo hhi
+    obtain ⟨_,hlo,hhi⟩ := extrema hx hall
+    rw [scale_sub hx.1 _ _ A hA] at hlo hhi
+    have mul (q : Factors) : prod (q ++ [(r,1)]) = (r : ℝ) * prod q := by simp [prod,mul_comm]
+    have lower := mul_le_mul_of_nonneg_left hlo (by exact_mod_cast hp.le : (0 : ℝ) ≤ r)
+    have upper := mul_le_mul_of_nonneg_left hhi (by exact_mod_cast hp.le : (0 : ℝ) ≤ r)
+    rw [← mul, ← mul_div_assoc] at lower upper
     have pn : 0 < scale A x n := Finset.prod_pos fun _ _ => Real.rpow_pos_of_pos (hx.1 _) _
     change (Except.mapError _ (cs.mapM signLog) >>= _) = _ at h
     rw [hs] at h
@@ -193,40 +184,21 @@ theorem dominant_sound {d : Demand} {n y : Exp} (h : dominant d n = .ok y) : Dom
     simp only [List.contains_iff_mem, Bool.and_eq_true] at hn hc
     split at h
     · cases h
-      obtain ⟨s, hs', he⟩ := hh _ hl
+      obtain ⟨s, hs', he⟩ := hh _ (corner_mem d _ false r)
       rcases (signLog_sound he).2 with h | h | h
-      · exact Or.inl ⟨rfl,(one_lt_div pn).mp (h.2.trans_le hlo)⟩
+      · exact Or.inl ⟨rfl,(one_lt_div pn).mp (h.2.trans_le lower)⟩
       · exact (hn (h.1 ▸ hs')).elim
       · exact (hc ⟨List.contains_iff_mem.mp (by assumption),h.1 ▸ hs'⟩).elim
     · rename_i h1
       cases h
-      obtain ⟨s,hs',he⟩ := hh _ hu
+      obtain ⟨s,hs',he⟩ := hh _ (corner_mem d _ true r)
       rcases (signLog_sound he).2 with h | h | h
       · exact (h1 (List.contains_iff_mem.mpr (h.1 ▸ hs'))).elim
       · exact (hn (h.1 ▸ hs')).elim
-      · exact Or.inr ⟨rfl,(div_lt_one pn).mp (hhi.trans_lt h.2)⟩
+      · exact Or.inr ⟨rfl,(div_lt_one pn).mp (upper.trans_lt h.2)⟩
 
 
 private def coord (i : Input) (a : String) := i.tokens.get a / 2 - i.batch.get a
-
-private def corner (i : Input) (a : String) : ℚ × ℚ :=
-  let q := coord i a
-  let (lo, hi) := (i.ranges.lookup a).getD (1,1)
-  (if q ≤ 0 then lo else hi, q)
-
-private theorem max_corner {i : Input} {x : String → ℝ} (hx : InBox i.toDemand x) (axes : List String)
-    (hall : ∀ a ∈ axes, (i.ranges.lookup a).isNone = false) :
-    (axes.map fun a => x a ^ (coord i a : ℝ)).prod ≤ prod (axes.map (corner i)) := by
-  induction axes with
-  | nil => exact le_rfl
-  | cons a axes ih =>
-    rw [List.forall_mem_cons] at hall
-    have le := (bounds hx hall.1 (coord i a)).2.2
-    have hp : 0 ≤ (axes.map fun a => x a ^ (coord i a : ℝ)).prod := by
-      refine List.prod_nonneg fun u hu => ?_
-      obtain ⟨b,_,rfl⟩ := List.mem_map.mp hu
-      exact (Real.rpow_pos_of_pos (hx.1 b) _).le
-    exact mul_le_mul le (ih hall.2) hp ((Real.rpow_pos_of_pos (hx.1 a) _).le.trans le)
 
 /-- The offset sufficient condition, including the exposure constant and both power sums. -/
 def OffsetBound (i : Input) (rho eps s3 s2 : ℚ) (x : String → ℝ) : Prop :=
@@ -264,10 +236,19 @@ theorem offset_sound {i : Input} {rho eps s3 s2 : ℚ} (hk : i.skew = some (rho,
     ext
     simp [axes, mem_sortAxes]
   let factors : Factors := [(2*rho,1),(s3,1),(s2,-3/2),(i.constant,-1/2)]
-  change signLog ((eps,-1) :: (factors ++ axes.map (corner i))) = _ at hsign
+  let p := axes.map fun a => (a,coord i a)
+  have hmap : p.map (endpoint i.toDemand true) = axes.map (fun a =>
+      let q := i.tokens.get a / 2 - i.batch.get a
+      let (lo, hi) := (i.ranges.lookup a).getD (1,1)
+      (if q ≤ 0 then lo else hi, q)) := by
+    unfold p
+    rw [List.map_map]
+    rfl
+  rw [← hmap] at hsign
+  change signLog ((eps,-1) :: (factors ++ p.map (endpoint i.toDemand true))) = _ at hsign
   obtain ⟨pos, side⟩ := signLog_sound hsign
   have hep : 0 < (eps : ℝ) := by exact_mod_cast (show 0 < eps from pos _ List.mem_cons_self)
-  have upper : prod ((eps,-1) :: (factors ++ axes.map (corner i))) ≤ 1 := by
+  have upper : prod ((eps,-1) :: (factors ++ p.map (endpoint i.toDemand true))) ≤ 1 := by
     rcases side with a | b | c
     · omega
     · exact b.2.le
@@ -276,11 +257,13 @@ theorem offset_sound {i : Input} {rho eps s3 s2 : ℚ} (hk : i.skew = some (rho,
     refine List.prod_nonneg fun u hu => ?_
     obtain ⟨a,ha,rfl⟩ := List.mem_map.mp hu
     exact (Real.rpow_pos_of_pos (by exact_mod_cast pos a (by simp [ha])) _).le
-  have hh : prod factors * prod (axes.map (corner i)) ≤ eps := by
+  have hh : prod factors * prod (p.map (endpoint i.toDemand true)) ≤ eps := by
     simpa [prod, Real.rpow_neg_one, inv_mul_le_iff₀ hep] using upper
-  have bound := (mul_le_mul_of_nonneg_left (max_corner hx axes hall) hp).trans hh
+  have hem : ∀ a ∈ Exp.axes p, (i.ranges.lookup a).isNone = false := by
+    simpa [p,Exp.axes,Function.comp_def] using hall
+  have bound := (mul_le_mul_of_nonneg_left (extrema hx hem).2.2 hp).trans hh
   unfold OffsetBound
   rw [← eq, List.prod_toFinset _ nd]
-  simpa [factors, prod, coord, mul_assoc] using bound
+  simpa [factors, prod, coord, mul_assoc, p, atPoint, Function.comp_def] using bound
 
 end TensorEngine.Core.Time.Program
