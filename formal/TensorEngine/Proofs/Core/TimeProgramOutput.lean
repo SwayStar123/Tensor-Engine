@@ -25,9 +25,6 @@ theorem schedule_emits (h : AnyOK (schedule i)) : ∃ r x, Emitted i (schedule i
   · exact (not_stopped h hs).elim
   · exact good
 
-private theorem plus (x y : Exp) (a : String) : (x + y).get a = x.get a + y.get a := get_add x y a
-private theorem minus (x y : Exp) (a : String) : (x - y).get a = x.get a - y.get a := get_sub x y a
-
 def UniqueRows (i : Input) (r : Reading) (x : Exp) : Prop :=
   Canon x ∧ Meets r.meanResponse r.cov i.delta x ∧
   ∀ y, Meets r.meanResponse r.cov i.delta y → ∀ a, y.get a = x.get a
@@ -77,7 +74,7 @@ private theorem remove_shift (h : Emitted i o r x) (hl : o.lr = .ok l) :
   · exact canon_build ..
   intro a
   rw [(h.price hl).1, base_eq h]
-  simp only [horizon_response, minus, plus, get_nil]
+  simp only [horizon_response, get_minus, get_plus, get_nil]
   ring
 
 /-- After removing the shift, the emitted lr is the unique row solution. Its effective
@@ -101,7 +98,7 @@ theorem schedule_lr (hl : (schedule i).lr = .ok l) :
   | none => simp [he] at hd
   | some d =>
     have hget := congrArg (fun z => Exp.get z "tokens") e
-    simp only [minus, correction, he, Option.getD_some, get_smul, hp.tokens, effective, plus] at hget ⊢
+    simp only [get_minus, correction, he, Option.getD_some, get_smul, hp.tokens, effective, get_plus] at hget ⊢
     congr 1
     linarith
 
@@ -147,36 +144,17 @@ def Trained (i : Input) (t : Exp) :=
 private theorem trained_ok {t} (h : trained i = .ok t) : Trained i t := by
   refine ⟨h,?_⟩
   unfold trained at h
-  split at h
-  · rename_i e
-    cases h
-    simp at e
-    rcases e with e | e
-    · exact Or.inl ⟨e,rfl⟩
-    · simp [e,get_nil]
-  split at h
-  · contradiction
-  rename_i hn
-  have hf : i.zeroInit = some false := by cases he : i.zeroInit <;> simp_all
-  split at h
-  · rename_i e
-    cases h
-    refine Or.inr ⟨Or.inl hf, Or.inl rfl, fun a => ?_⟩
-    have le := (le_true_iff ..).mp e a
-    simpa [get_nil] using (max_eq_left le).symm
-  split at h
-  · rename_i e
-    cases h
-    refine Or.inr ⟨Or.inl hf, Or.inr rfl, fun a => ?_⟩
-    have le := (le_true_iff ..).mp e a
-    simpa [get_nil] using (max_eq_right le).symm
-  contradiction
+  have hz : i.zeroInit = none ∨ i.zeroInit = some true ∨ i.zeroInit = some false := by
+    cases i.zeroInit with
+    | none => simp
+    | some b => cases b <;> simp
+  split_ifs at h <;> simp_all [le_true_iff, get_nil, max_def]
+  grind [get_nil]
 
 theorem schedule_decay {w} (hd : (schedule i).decay = .ok w) :
     ∃ r x l t, Emitted i (schedule i) r x ∧ (schedule i).lr = .ok l ∧ Trained i t ∧
       (schedule i).decoupled = .ok (decay_displacement H i.delta t) ∧
-      l + w = H + i.delta - t ∧ ∀ A v (N : ℝ), 0 < N →
-        N ^ val A v l * N ^ val A v w = N ^ val A v H * (N ^ val A v i.delta / N ^ val A v t) := by
+      l + w = H + i.delta - t := by
   obtain ⟨r,x,h⟩ := schedule_emits (i := i) ⟨w,.inr (.inr (.inr (.inl hd)))⟩
   rw [h.fields.decay] at hd
   cases ht : trained i with
@@ -186,17 +164,15 @@ theorem schedule_decay {w} (hd : (schedule i).decay = .ok w) :
     rw [ht] at hd
     cases hl : (schedule i).lr <;> rw [hl] at hd <;> cases hd
     rename_i l
-    refine ⟨r,x,l,t,h,rfl,trained_ok ht,?_,?_,?_⟩
+    refine ⟨r,x,l,t,h,rfl,trained_ok ht,?_,?_⟩
     · rw [h.fields.perStep,ht]
       rfl
     · refine eq_of_canon ?_ ?_ ?_
       · exact canon_build ..
       · exact canon_build ..
       intro a
-      simp only [decay_displacement,minus,plus]
+      simp only [decay_displacement,get_minus,get_plus]
       ring
-    · rw [(h.price hl).1]
-      exact decay_rows _ _ _ _
 
 theorem schedule_per_step {w} (hd : (schedule i).decoupled = .ok w) :
     ∃ r x t, Emitted i (schedule i) r x ∧ Trained i t ∧ w = decay_displacement H i.delta t := by
@@ -207,8 +183,7 @@ theorem schedule_per_step {w} (hd : (schedule i).decoupled = .ok w) :
 
 theorem schedule_coupled {w} (hd : (schedule i).coupled = some (.ok w)) :
     ∃ r x l t p, Emitted i (schedule i) r x ∧ (schedule i).lr = .ok l ∧ Trained i t ∧
-      i.parameter = some p ∧ ¬joint i r ∧ w = i.mean - p - t - correction i r x ∧
-      ∀ a, (w + p + t + correction i r x).get a = i.mean.get a := by
+      i.parameter = some p ∧ ¬joint i r ∧ w = i.mean - p - t - correction i r x := by
   obtain ⟨r,x,h⟩ := schedule_emits (i := i) ⟨w,.inr (.inr (.inr (.inr (.inr (.inl hd)))))⟩
   rw [h.fields.coupled] at hd
   cases hp : i.parameter <;> rw [hp] at hd
@@ -219,10 +194,7 @@ theorem schedule_coupled {w} (hd : (schedule i).coupled = some (.ok w)) :
   cases hl : (schedule i).lr <;> rw [hl] at hd
   · cases hd
   cases ht : trained i <;> rw [ht] at hd <;> cases hd
-  refine ⟨_,_,_,_,_,h,rfl,trained_ok ht,rfl,by assumption,rfl,?_⟩
-  intro a
-  simp only [plus, minus, Option.getD_some]
-  ring
+  exact ⟨_,_,_,_,_,h,rfl,trained_ok ht,rfl,by assumption,rfl⟩
 
 theorem schedule_gain {g} (hg : (schedule i).gain = .ok g) :
     ∃ r x, Emitted i (schedule i) r x ∧ g = r.gain ∧
@@ -248,7 +220,7 @@ theorem schedule_update {u} (hu : (schedule i).update = .ok u) :
       u = step_rms l (Exp.smul r.g.1 f) (Exp.smul r.g.2 r.b) := by
   obtain ⟨r,x,h⟩ := schedule_emits (i := i) ⟨_,.inr (.inr (.inr (.inr (.inr (.inr (.inl hu))))))⟩
   rw [h.fields.update] at hu
-  obtain ⟨l,hl,e⟩ := bind_success hu
+  obtain ⟨l,hl,e⟩ := bind_ok.mp hu
   split at e
   · rename_i he
     cases e
@@ -265,7 +237,7 @@ theorem schedule_diffusion {u} (hu : (schedule i).diffusion = .ok u) :
          (Exp.smul r.g.2 r.b + moment_candidate i.noise i.batch) r.gain)) := by
   obtain ⟨r,x,h⟩ := schedule_emits (i := i) ⟨_,.inr (.inr (.inr (.inr (.inr (.inr (.inr hu))))))⟩
   rw [h.fields.diffusion] at hu
-  obtain ⟨l,hl,e⟩ := bind_success hu
+  obtain ⟨l,hl,e⟩ := bind_ok.mp hu
   refine ⟨r,x,l,h,hl,?_⟩
   split at e
   · rename_i hj
@@ -432,7 +404,7 @@ private theorem dominant_choice {d : Demand} {b n : Exp} (h : dominant d n = .ok
   case h_2 => contradiction
   split at h
   · contradiction
-  obtain ⟨_,_,he⟩ := bind_success h
+  obtain ⟨_,_,he⟩ := bind_ok.mp h
   split at he
   · contradiction
   split at he

@@ -240,7 +240,7 @@ theorem polyLead_zero (hc : k.Base c) (h : k.polyLead p = .ok none) :
 
 end Clocks
 
-theorem bind_ok {α β : Type} {x : Except Refusal α} {f : α → Except Refusal β} {y : β} :
+theorem bind_ok {α β ε : Type} {x : Except ε α} {f : α → Except ε β} {y : β} :
     (x >>= f) = .ok y ↔ ∃ a, x = .ok a ∧ f a = .ok y := by
   cases x <;> simp [Bind.bind, Except.bind]
 

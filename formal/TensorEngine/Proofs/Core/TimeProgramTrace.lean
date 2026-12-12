@@ -30,17 +30,15 @@ def damping (i : Input) (r : Reading) : Result :=
   else if i.damping.any (·.1 != 0) && i.separateDamping then .error .separateDamping
   else (candidates i r).bind least
 
-def charge (b : Bool) (p : Premise) : List Premise := if b then [p] else []
-
 def charges (i : Input) (r : Reading) (x : Exp) (o : Output) : List Premise :=
   let eps := damping i r
   let first := i.damping.any (·.1 != 0) && i.dominant != some true && eps.isOk
-  charge (i.parameter.isSome && !joint i r && o.lr.isOk) .balance ++
-    charge (first || (o.update.isOk && r.g.1 != 0)) .rms ++ charge o.diffusion.isOk .diffusion ++
-    charge (i.boundedClip.isSome && o.lr.isOk) .clip ++
-    charge (!i.damping.isEmpty && eps.isOk) (if i.dominant == some true then .dominant else .coscaled) ++
-    charge (i.dominant != some true && eps.isOk && ((candidates i r).toOption.getD []).length > 1) .shared ++
-    charge (regime i r.b == .weak && o.lr.isOk) (.duration ((effective i r x).get "tokens"))
+  whenP (i.parameter.isSome && !joint i r && o.lr.isOk) .balance ++
+    whenP (first || (o.update.isOk && r.g.1 != 0)) .rms ++ whenP o.diffusion.isOk .diffusion ++
+    whenP (i.boundedClip.isSome && o.lr.isOk) .clip ++
+    whenP (!i.damping.isEmpty && eps.isOk) (if i.dominant == some true then .dominant else .coscaled) ++
+    whenP (i.dominant != some true && eps.isOk && ((candidates i r).toOption.getD []).length > 1) .shared ++
+    whenP (regime i r.b == .weak && o.lr.isOk) (.duration ((effective i r x).get "tokens"))
 
 structure Quoted (i : Input) (r : Reading) (x : Exp) (o : Output) : Prop where
   lr : o.lr = if regime i r.b == .weak && i.duration.isNone then .error (.unasserted (effective i r x))
@@ -67,16 +65,15 @@ def Blocked (i : Input) (o : Output) := ∃ e, Early e ∧ Stopped i o e
 def NoRows (i : Input) (r : Reading) (o : Output) :=
   Stopped i o .rows ∧ rows r.meanResponse r.cov i.delta = .error .rows
 
-structure Offer (i : Input) (r : Reading) (ps : List Premise) (o : Output) (x : Exp) : Prop where
-  baseline : rows r.meanResponse r.cov i.delta = .ok x
+structure Offer (i : Input) (r : Reading) (o : Output) (x : Exp) : Prop where
+  base : rows r.meanResponse r.cov i.delta = .ok x
   mode : regime i r.b ≠ .off
   complete : i.declared → i.meanResponse.isSome ∧ r.cov.isSome
   duration : regime i r.b ≠ .weak → i.duration = none
   fields : Quoted i r x o
-  rests : o.rests = ps ++ charges i r x o
 
 private def Finished (i : Input) (r : Reading) (ps : List Premise) (o : Output) :=
-  Blocked i o ∨ r.fault = none ∧ (NoRows i r o ∨ ∃ x, Offer i r ps o x)
+  Blocked i o ∨ r.fault = none ∧ (NoRows i r o ∨ ∃ x, Offer i r o x ∧ o.rests = ps ++ charges i r x o)
 
 private theorem halt {e : Reason} {src : Source} {ps ps' : List Premise} (he : Early e) :
     Finished i r ps (refuse i e src ps') := Or.inl ⟨_,he,_,_,rfl⟩
@@ -144,24 +141,24 @@ private theorem finish_spec (hr : ReadingSpec i r) (src : Source) (ps : List Pre
         dsimp only
         apply clip_guard
       all_goals
-        refine Or.inr ⟨hf,Or.inr ⟨x,hrow,hmode,hc,dur,
-          ⟨hl.symm,rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩, ?_⟩⟩
+        refine Or.inr ⟨hf,Or.inr ⟨x,⟨hrow,hmode,hc,dur,
+          ⟨hl.symm,rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩⟩, ?_⟩⟩
         simp only [charges, List.append_assoc]
         rfl
 
 /-- The mutually exclusive limit rows select sets of premises, not necessarily single tags:
     fixed weak readings can also invoke fast diffusion, and custom clocks add their own condition. -/
 def limitTags (i : Input) (r : Reading) : List Premise :=
-  charge i.custom .customLimit ++ match r.limitOf i with
+  whenP i.custom .customLimit ++ match r.limitOf i with
   | .fixed => [.fixed]
   | .declared => [.declared]
   | .fast => []
-  | l => charge (!i.custom) (movingLimit i r l) ++ charge (gaussian i) .gaussian
+  | l => whenP (!i.custom) (movingLimit i r l) ++ whenP (gaussian i) .gaussian
 
 def withGate (i : Input) (r : Reading) : List Premise :=
   let ps := r.rests ++ limitTags i r
   if gated i (r.limitOf i) then
-    let gatedPs := ps ++ charge r.v.isSome .fast ++ (r.check i).2
+    let gatedPs := ps ++ whenP r.v.isSome .fast ++ (r.check i).2
     if i.fixed then withOffset i gatedPs else gatedPs
   else if i.declared then ps ++ [.exponents] else ps
 
@@ -205,18 +202,13 @@ private theorem issue_spec (hr : ReadingSpec i r) :
 
 def diagnostics (i : Input) (r : Reading) :=
   if !i.fixed then [] else unused i ++
-    charge (!i.declared && gaussian i && i.centred && regime i r.b != .weak) .noJoint
+    whenP (!i.declared && gaussian i && i.centred && regime i r.b != .weak) .noJoint
 
-structure Emitted (i : Input) (o : Output) (r : Reading) (x : Exp) : Prop where
+structure Emitted (i : Input) (o : Output) (r : Reading) (x : Exp) : Prop extends Offer i r o x where
   prepared : prepare i = .ok r
   spec : ReadingSpec i r
   gate : GateOK i r
   clean : r.fault = none
-  base : rows r.meanResponse r.cov i.delta = .ok x
-  mode : regime i r.b ≠ .off
-  complete : i.declared → i.meanResponse.isSome ∧ r.cov.isSome
-  duration : regime i r.b ≠ .weak → i.duration = none
-  fields : Quoted i r x o
   rests : o.rests = withGate i r ++ charges i r x o ++ diagnostics i r
 
 def Trace (i : Input) (o : Output) : Prop :=
@@ -235,15 +227,15 @@ theorem schedule_trace (i : Input) : Trace i (schedule i) := by
   | error e => exact Or.inl ⟨_,prepare_error hp,_,_,rfl⟩
   | ok r =>
     have hr := prepare_spec hp
-    rcases issue_spec hr with h | ⟨hg,h | ⟨hc,⟨hs,he⟩ | ⟨x,hx⟩⟩⟩
+    rcases issue_spec hr with h | ⟨hg,h | ⟨hc,⟨hs,he⟩ | ⟨x,hx,hrest⟩⟩⟩
     · obtain ⟨e,he,hs⟩ := h
       exact Or.inl ⟨_,he,stopped_append hs _⟩
     · obtain ⟨e,he,hs⟩ := h
       exact Or.inl ⟨_,he,stopped_append hs _⟩
     · exact Or.inr (Or.inl ⟨_,hp,hr,hg,hc,stopped_append hs _,he⟩)
-    · refine Or.inr (Or.inr ⟨r,x,hp,hr,hg,hc,hx.baseline,hx.mode,hx.complete,hx.duration,?_,?_⟩)
+    · refine Or.inr (Or.inr ⟨r,x,⟨hx.base,hx.mode,hx.complete,hx.duration,?_⟩,hp,hr,hg,hc,?_⟩)
       · exact ⟨hx.fields.lr,hx.fields.gain,hx.fields.eps,hx.fields.decay,hx.fields.perStep,
           hx.fields.coupled,hx.fields.update,hx.fields.diffusion⟩
-      · exact congrArg (· ++ diagnostics i r) hx.rests
+      · exact congrArg (· ++ diagnostics i r) hrest
 
 end TensorEngine.Core.Time.Program

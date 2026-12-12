@@ -8,7 +8,7 @@ open TensorEngine.Rules
 
 variable {i : Input} {o : Output} {r : Reading} {x : Exp}
 
-private theorem charge_mem (b : Bool) (p : Premise) (h : b) : p ∈ charge b p := by simp [charge,h]
+private theorem charge_mem (b : Bool) (p : Premise) (h : b) : p ∈ whenP b p := by simp [whenP,h]
 
 private theorem prefix_rest (h : Emitted i o r x) :
     r.rests ++ limitTags i r ⊆ o.rests := by
@@ -54,24 +54,24 @@ private theorem field_names (h : Emitted i o r x) : FieldPremises i r x o := by
     cases hl : o.lr <;> rw [hl] at hw
     · cases hw
     apply charges_in h
-    simp [charges,charge,hp,hj,hl,Except.isOk,Except.toBool]
+    simp [charges,whenP,hp,hj,hl,Except.isOk,Except.toBool]
   · intro hc hl
     apply charges_in h
-    simp [charges,charge,hc,hl]
+    simp [charges,whenP,hc,hl]
   · intro hu hg
     apply charges_in h
-    simp [charges,charge,hu,hg]
+    simp [charges,whenP,hu,hg]
   · intro hd
     apply charges_in h
-    simp [charges,charge,hd]
+    simp [charges,whenP,hd]
   · intro e he
     rw [h.fields.eps] at he
     have hh : !i.damping.isEmpty ∧ damping i r = .ok e := by
       cases hd : i.damping <;> rw [hd] at he <;> simp_all
     refine ⟨charges_in h ?_,fun hn hf => charges_in h ?_,fun hn hs => charges_in h ?_⟩
-    · simp [charges,charge,hh.1,hh.2,Except.isOk,Except.toBool]
-    · simp [charges,charge,hh.2,Except.isOk,Except.toBool,hn,hf]
-    · simp [charges,charge,hh.2,Except.isOk,Except.toBool,hn,hs]
+    · simp [charges,whenP,hh.1,hh.2,Except.isOk,Except.toBool]
+    · simp [charges,whenP,hh.2,Except.isOk,Except.toBool,hn,hf]
+    · simp [charges,whenP,hh.2,Except.isOk,Except.toBool,hn,hs]
 
 def ClockNames (i : Input) (ps : List Premise) : Prop :=
   (if i.declared then Premise.convergence else .iso) ∈ ps ∧
@@ -84,44 +84,18 @@ def ClockNames (i : Input) (ps : List Premise) : Prop :=
 
 private theorem clock_names (h : Emitted i o r x) : ClockNames i o.rests := by
   have hc := clocks_in h
-  let common : List Premise :=
-    [if i.declared then .convergence else .iso, if i.mean == i.stepNoise then .sameOrders else .dominance, .memory] ++
-    whenP i.change .forgetting ++ whenP (i.delta != []) .displacement ++
-    whenP (i.seen i.clocks.first != [] || i.seen i.clocks.second != []) .kept ++ whenP
-      (i.gaps.any (·.batch != 0)) .ownBatch
+  unfold ClockNames
   simp only [clockPremises] at hc
-  have hb : common ⊆ o.rests := by
-    by_cases et : (!i.sized || i.seen i.clocks.second == []) = true
-    · rw [ite_eq_left et] at hc
-      exact hc
-    · rw [ite_eq_right et] at hc
-      exact fun _ ht => hc (List.mem_append_left _ ht)
-  refine ⟨hb ?_,hb ?_,hb ?_,fun hc => hb ?_,fun hd => hb ?_,fun hk => hb ?_,fun ho => hb ?_,?_⟩
-  · simp [common]
-  · simp [common]
-  · simp [common]
-  · simp [common,whenP,hc]
-  · simp [common,whenP,hd]
-  · rcases hk with hk | hk <;> simp [common,whenP,hk]
-  · simp [common,whenP,ho]
-  · intro hs hy
-    have et : ¬(!i.sized || i.seen i.clocks.second == []) = true := by simp [hs,hy]
-    rw [ite_eq_right et] at hc
-    have takeRight {a b : List Premise} (hs : a ++ b ⊆ o.rests) : b ⊆ o.rests :=
-      fun _ hh => hs (List.mem_append_right _ hh)
-    have ht := takeRight hc
-    cases he : i.clocks.base <;> rw [he] at ht
-    · exact Or.inl (ht (by simp))
-    dsimp only at ht
-    split_ifs at ht <;> simp [List.subset_def] at ht <;> grind
+  cases he : i.clocks.base <;> simp only [he] at hc <;> split_ifs at hc <;>
+    simp [whenP, List.subset_def] at hc ⊢ <;> grind
 
 def limitTag : Premise → Bool
   | .customLimit | .fixed | .declared | .fast | .slow | .hybrid | .hybridGeneral | .exponents => true
   | _ => false
 
 private theorem charge_filter (b : Bool) (p : Premise) :
-    (charge b p).filter limitTag = if limitTag p then charge b p else [] := by
-  cases b <;> simp [charge, List.filter_cons]
+    (whenP b p).filter limitTag = if limitTag p then whenP b p else [] := by
+  cases b <;> simp [whenP, List.filter_cons]
 
 private theorem no_clock_tags (i : Input) : (clockPremises i).filter limitTag = [] := by
   simp only [clockPremises]
@@ -146,7 +120,7 @@ private theorem no_charges (i : Input) (r : Reading) (x : Exp) (o : Output) :
 
 private theorem no_diagnostics (i : Input) (r : Reading) : (diagnostics i r).filter limitTag = [] := by
   simp only [diagnostics,unused]
-  split_ifs <;> simp [charge_filter,whenP,limitTag,apply_ite (List.filter limitTag)]
+  split_ifs <;> simp [whenP,limitTag,apply_ite (List.filter limitTag)]
 
 private theorem filter_offset (i : Input) (ps : List Premise) :
     (withOffset i ps).filter limitTag = ps.filter limitTag := by
@@ -154,23 +128,23 @@ private theorem filter_offset (i : Input) (ps : List Premise) :
   simp [whenP, apply_ite (List.filter limitTag), no_offset_tag, show limitTag .filterBase = false from rfl]
 
 def limitNames (i : Input) (r : Reading) (l : Limit) : List Premise :=
-  charge i.custom .customLimit ++ match l with
-    | .fixed => [.fixed] ++ if i.declared then [.exponents] else charge r.v.isSome .fast
+  whenP i.custom .customLimit ++ match l with
+    | .fixed => [.fixed] ++ if i.declared then [.exponents] else whenP r.v.isSome .fast
     | .declared => [.declared,.exponents]
     | .fast => [.fast]
-    | .slow => charge (!i.custom) .slow
-    | .hybrid => charge (!i.custom)
+    | .slow => whenP (!i.custom) .slow
+    | .hybrid => whenP (!i.custom)
         (if r.g.1 == 1 && i.secondCorrected && i.adamForm && !i.zeroEps && i.dominant == some false &&
           regime i r.b != .drift then .hybrid else .hybridGeneral)
 
 private theorem active_tags (i : Input) (r : Reading) (l : Limit) (he : r.limitOf i = l) :
-    (limitTags i r).filter limitTag = charge i.custom .customLimit ++
+    (limitTags i r).filter limitTag = whenP i.custom .customLimit ++
       match (generalizing := false) l with
       | .fixed => [.fixed]
       | .declared => [.declared]
       | .fast => []
-      | .slow => charge (!i.custom) .slow
-      | .hybrid => charge (!i.custom) (movingLimit i r .hybrid) := by
+      | .slow => whenP (!i.custom) .slow
+      | .hybrid => whenP (!i.custom) (movingLimit i r .hybrid) := by
   cases l <;> simp only [limitTags,he,List.filter_append,charge_filter] <;> simp [limitTag,movingLimit]
   split_ifs <;> simp
 
@@ -190,7 +164,7 @@ private theorem limit_names (h : Emitted i o r x) :
       simp [gated,hf,filter_offset,List.filter_append,none,ht,hd,no_gate_tags,limitNames,charge_filter,limitTag]
   · simp [gated,ea.2,none,ht,limitNames,limitTag]
   · obtain ⟨hf,hd,⟨v,hv,_⟩,_⟩ := ea
-    simp [gated,hf,hd,hv,none,ht,no_gate_tags,limitNames,charge,List.filter_cons,limitTag]
+    simp [gated,hf,hd,hv,none,ht,no_gate_tags,limitNames,whenP,List.filter_cons,limitTag]
   · simp [gated,ea.2.1,none,ht,limitNames]
   · simp [gated,ea.2.1,none,ht,limitNames,movingLimit]
 
@@ -217,12 +191,6 @@ theorem schedule_offset (ho : AnyOK (schedule i)) (hf : i.fixed) (hd : ¬i.decla
   intro pass lhs he
   exact List.mem_append_left _ (List.mem_append_left _ (filter_bound he))
 
-def needsGate (i : Input) (r : Reading) :=
-  r.limitOf i = .fast ∨ (r.limitOf i = .fixed ∧ ¬i.declared)
-
-private theorem needs_gate : needsGate i r ↔ gated i (r.limitOf i) := by
-  simp [needsGate, gated]
-
 /-- The gate's two admissible routes: a centred response law, or a bounded,
     monotone readout with its innovation and covariance conditions. -/
 def GateNames (i : Input) (r : Reading) (ps : List Premise) : Prop :=
@@ -236,8 +204,8 @@ def GateNames (i : Input) (r : Reading) (ps : List Premise) : Prop :=
     (r.nonneg = some true ∧ .mehler ∈ ps ∨
      r.v = some [] ∧ (if r.nonneg.isSome then Premise.negative else .unknown) ∈ ps)
 
-private theorem gate_names (h : Emitted i o r x) (need : needsGate i r) : GateNames i r o.rests := by
-  have hg := needs_gate.mp need
+private theorem gate_names (h : Emitted i o r x) (need : gated i (r.limitOf i)) : GateNames i r o.rests := by
+  have hg := need
   have ok := h.gate hg
   have sub : (r.check i).2 ⊆ o.rests := by
     intro tag ht
@@ -246,62 +214,12 @@ private theorem gate_names (h : Emitted i o r x) (need : needsGate i r) : GateNa
     split <;> simp [withOffset,ht]
   unfold GateNames
   simp only [Reading.check,gate] at ok sub ⊢
-  split at ok
-  · rename_i centred
-    rw [ite_eq_left centred] at sub ⊢
-    left
-    refine ⟨by simpa using centred,?_,?_,?_⟩
-    · intro hn
-      apply sub
-      split <;> simp [whenP,hn]
-    · intro hc
-      apply sub
-      split <;> simp [whenP,hc]
-    · split at sub
-      · rename_i hd
-        rw [ite_eq_left hd]
-        exact Or.inl ⟨rfl,sub (by simp)⟩
-      · rename_i hd
-        rw [ite_eq_right hd]
-        exact Or.inr ⟨rfl,sub (by simp),sub (by simp)⟩
-  rename_i nc
-  rw [ite_eq_right nc] at sub ⊢
-  right
-  split at ok
-  · simp at ok
-  rename_i mono
-  rw [ite_eq_right mono] at sub ⊢
-  split at ok
-  · simp at ok
-  rename_i gauss
-  rw [ite_eq_right gauss] at sub ⊢
-  split at ok
-  · simp at ok
-  rename_i grade
-  rw [ite_eq_right grade] at sub ⊢
-  cases hb : i.entryBall with
-  | none => simp [hb] at ok
-  | some b =>
-    simp at mono gauss grade
-    simp only [hb] at sub ok
-    have hv : r.v.isSome := by cases he : r.v <;> simp_all
-    split at ok
-    · rename_i e
-      simp only [e,ite_true] at sub ⊢
-      exact ⟨trivial,mono.2,gauss,grade.1,grade.2,hv,sub (by simp),sub (by simp),⟨b,rfl,sub (by simp)⟩,
-        Or.inl ⟨beq_iff_eq.mp e,sub (by simp)⟩⟩
-    rename_i e
-    simp only [ite_eq_right e] at sub ⊢
-    split at ok
-    · simp at ok
-    rename_i e'
-    simp only [ite_eq_right e'] at sub ⊢
-    exact ⟨trivial,mono.2,gauss,grade.1,grade.2,hv,sub (by simp),sub (by simp),⟨b,rfl,sub (by simp)⟩,
-      Or.inr ⟨by simpa using e',sub (by simp)⟩⟩
+  cases he : i.entryBall <;> simp only [he] at * <;> split_ifs at * <;>
+    simp [whenP, List.subset_def, Option.isSome_iff_ne_none] at * <;> grind
 
 theorem schedule_premises (ho : AnyOK (schedule i)) :
     ∃ r x, Emitted i (schedule i) r x ∧ ClockNames i (schedule i).rests ∧
-      FieldPremises i r x (schedule i) ∧ (needsGate i r → GateNames i r (schedule i).rests) ∧
+      FieldPremises i r x (schedule i) ∧ (gated i (r.limitOf i) → GateNames i r (schedule i).rests) ∧
       (¬i.executable → .filter ∈ (schedule i).rests) ∧
       (∀ p ∈ r.rests, p ∈ (schedule i).rests) ∧
       ∃! l, Applies i r.v r.g.1 l ∧ (schedule i).rests.filter limitTag = limitNames i r l := by

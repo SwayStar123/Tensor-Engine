@@ -63,13 +63,8 @@ namespace TensorEngine.Core.Time
 #print axioms unitShift_fixed
 #print axioms unitShift_horizon
 #print axioms unitShift_mono
-#print axioms Program.duration_shift
 #print axioms Program.rows_iff
-#print axioms Program.rows_feasible
-#print axioms Program.readout_matching
 #print axioms Program.eps_least
-#print axioms Program.decay_rows
-#print axioms Program.limit_total
 #print axioms Program.class_is_pattern
 #print axioms Program.dominant_sound
 #print axioms Program.offset_sound

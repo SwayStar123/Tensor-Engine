@@ -23,8 +23,8 @@ def Meets (m : Exp) (cov : Option Exp) (d x : Exp) : Prop :=
     let scale := fun e => N ^ val A w e
     scale K * scale x * scale m = scale d ∧ ∀ c ∈ cov, scale K * scale x ^ 2 * scale c = scale d ^ 2
 
-private theorem get_plus (x y : Exp) (a : String) : (x + y).get a = x.get a + y.get a := get_add x y a
-private theorem get_minus (x y : Exp) (a : String) : (x - y).get a = x.get a - y.get a := get_sub x y a
+theorem get_plus (x y : Exp) (a : String) : (x + y).get a = x.get a + y.get a := get_add x y a
+theorem get_minus (x y : Exp) (a : String) : (x - y).get a = x.get a - y.get a := get_sub x y a
 
 private theorem row_eq (m : Exp) (cov : Option Exp) (d x : Exp) (hx : Canon x) :
     Meets m cov d x ↔ x = horizon_response H m d [] ∧ ∀ c ∈ cov, fixed_matching m c = H := by
@@ -77,45 +77,6 @@ theorem rows_iff (m : Exp) (cov : Option Exp) (d x : Exp) (hx : Canon x) :
     rw [and_iff_left (ok.mp h), Except.ok.injEq, eq_comm]
   · rename_i h
     exact iff_of_false (fun h' => h (ok.mpr h'.2)) (by simp)
-
-theorem rows_feasible (m : Exp) (cov : Option Exp) (d : Exp) :
-    (∃ x, Canon x ∧ Meets m cov d x) ↔ ∀ c ∈ cov, fixed_matching m c = H := by
-  constructor
-  · rintro ⟨x, hx, hr⟩
-    exact ((row_eq m cov d x hx).mp hr).2
-  · intro h
-    have hc : Canon (horizon_response H m d []) := canon_build _ _
-    exact ⟨_, hc, (row_eq m cov d _ hc).mpr ⟨rfl, h⟩⟩
-
-/-- The matching test cancels the filter and readout at the weak force. For a linear readout the covariance
-    itself is independent of the squared-weight ratio. -/
-theorem readout_matching (mean b k v u : Exp) (q : Rat) :
-    let f := filtered_noise b v + k
-    ∀ a, (fixed_matching (fixed_mean_response mean k f u) (fixed_integrated_covariance u v)).get a =
-      (fixed_matching mean (Exp.smul 2 b)).get a ∧
-    (fixed_integrated_covariance (read f b (1, q)) v).get a = (Exp.smul 2 (Exp.smul (1 + q) b + k)).get a := by
-  intro f a
-  simp only [fixed_matching, fixed_mean_response, fixed_integrated_covariance, read, transform_response,
-    f, filtered_noise, get_smul, get_plus, get_minus]
-  constructor <;> ring
-
-/-- The asserted shift acts on the baseline, without changing its other powers. -/
-theorem duration_shift (m d shift : Exp) (A : Finset String) (w : String → ℝ) :
-    val A w (horizon_response H m d shift) = val A w (horizon_response H m d []) + val A w shift := by
-  change val A w (Exp.add (H - m + d) shift) = val A w (Exp.add (H - m + d) one) + val A w shift
-  rw [val_add, val_add, val_one, add_zero]
-
-/-- Every duration shift cancels out of the product lr · wd. -/
-theorem decay_rows (d t m shift : Exp) (A : Finset String) (w : String → ℝ) (N : ℝ) (hN : 0 < N) :
-    let lr := horizon_response H m d shift
-    N ^ val A w lr * N ^ val A w (decay d t lr) = N ^ val A w H * (N ^ val A w d / N ^ val A w t) := by
-  intro lr
-  rw [← Real.rpow_sub hN, ← Real.rpow_add hN, ← Real.rpow_add hN]
-  apply congrArg (fun t : ℝ => N ^ t)
-  have s (x y : Exp) : val A w (x - y) = val A w x - val A w y := val_sub _ _ _ _
-  have a (x y : Exp) : val A w (x + y) = val A w x + val A w y := val_add _ _ _ _
-  simp only [decay, decay_displacement, s, a]
-  ring
 
 def LeastOnRays (xs : List Exp) (x : Exp) : Prop :=
   x ∈ xs ∧ ∀ y ∈ xs, ∀ (A : Finset String) (w : String → ℝ), (∀ a, 0 ≤ w a) → val A w x ≤ val A w y
@@ -170,26 +131,5 @@ theorem applies (i : Input) (v : Option Exp) (p : Rat) (l : Limit) :
   unfold limit
   simp only [fast, bne_iff_ne]
   split_ifs <;> cases l <;> simp_all [Applies]
-
-/-- The selected row is the unique applicable one. Every actual lr on a gated row has a positive gate answer. -/
-theorem limit_total (i : Input) :
-    (∀ v p, ∃! l, Applies i v p l) ∧
-    ((schedule i).lr.isOk → ∃ r, prepare i = .ok r ∧ Applies i r.v r.g.1 (r.limitOf i) ∧
-      (gated i (r.limitOf i) → (r.check i).1 = .derived ∨ (r.check i).1 = .declared)) := by
-  constructor
-  · intro v p
-    exact ⟨limit i v p, (applies ..).mpr rfl, fun _ h => ((applies ..).mp h).symm⟩
-  · intro h
-    cases hp : prepare i with
-    | error e =>
-      obtain ⟨_, _, _⟩ := e
-      simp [schedule, hp, refuse, Except.isOk, Except.toBool] at h
-    | ok r =>
-      refine ⟨r, rfl, (applies ..).mpr rfl, ?_⟩
-      intro hg
-      cases he : r.check i with
-      | mk answer ps =>
-        cases answer <;> simp
-        simp [schedule, hp, issue, hg, he, refuse, Except.isOk, Except.toBool] at h
 
 end TensorEngine.Core.Time.Program

@@ -13,10 +13,6 @@ def Early : Reason → Prop
 
 variable {i : Input} {r : Reading}
 
-theorem bind_success {α β ε : Type} {v : Except ε α} {f : α → Except ε β} {y : β}
-    (h : (v >>= f) = .ok y) : ∃ a, v = .ok a ∧ f a = .ok y := by
-  cases v <;> simp_all [Bind.bind, Except.bind]
-
 theorem map_error_ok {α β ε : Type} {v : Except ε α} {f : ε → β} {y : α}
     (h : v.mapError f = .ok y) : v = .ok y := by
   cases v <;> simp_all [Except.mapError]
@@ -52,7 +48,7 @@ theorem memory_checked {p} (h : checkMemory i p = .ok ()) :
   let xs := if p.moves.isEmpty then [some false] else p.moves
   have he : forIn xs () (checkFlag i) = .ok () := by
     change (forIn xs () (checkFlag i) >>= fun _ => Except.ok ()) = .ok () at h
-    obtain ⟨_,h,_⟩ := bind_success h
+    obtain ⟨_,h,_⟩ := bind_ok.mp h
     exact h
   have spec : ∀ m ∈ xs, m = some (i.clocks.first != .zero) := by
     clear h
@@ -61,7 +57,7 @@ theorem memory_checked {p} (h : checkMemory i p = .ok ()) :
     | nil => simp
     | cons m ms ih =>
       rw [List.forIn_cons] at he
-      obtain ⟨v,hv,he'⟩ := bind_success he
+      obtain ⟨v,hv,he'⟩ := bind_ok.mp he
       cases m with
       | none => contradiction
       | some b =>
@@ -109,14 +105,14 @@ private theorem inspect_ok {step useSum : Bool} {c : Clocks} {p : Filter.Report}
   split at h
   case h_2 => contradiction
   rename_i f hf
-  obtain ⟨q,hq,he⟩ := bind_success h
+  obtain ⟨q,hq,he⟩ := bind_ok.mp h
   have hh := map_error_ok hq
   have tail : q = p ∧ (¬i.fixed → checkMemory i q = .ok ()) ∧
       (useSum → (∃ s, q.total = .ok s ∧ s.sign.exact) ∧ (¬step → c.first ≠ .zero → follows c f)) := by
     split at he
-    · obtain ⟨_,hm,he'⟩ := bind_success he
+    · obtain ⟨_,hm,he'⟩ := bind_ok.mp he
       split at he'
-      · obtain ⟨s,hs,hh'⟩ := bind_success he'
+      · obtain ⟨s,hs,hh'⟩ := bind_ok.mp he'
         split at hh' <;> try contradiction
         split at hh' <;> try contradiction
         cases hh'
@@ -124,7 +120,7 @@ private theorem inspect_ok {step useSum : Bool} {c : Clocks} {p : Filter.Report}
       · cases he'
         exact ⟨rfl, fun _ => hm, by simp_all⟩
     · split at he
-      · obtain ⟨s,hs,hh'⟩ := bind_success he
+      · obtain ⟨s,hs,hh'⟩ := bind_ok.mp he
         split at hh' <;> try contradiction
         split at hh' <;> try contradiction
         cases hh'
@@ -141,7 +137,7 @@ private theorem needed_ok {step useSum signs b : Bool} {src : Source} {ps : List
     cases h
     simp at e
     exact ⟨by simp [e], by simp [e], by simp [e]⟩
-  obtain ⟨p,hp,e⟩ := bind_success h
+  obtain ⟨p,hp,e⟩ := bind_ok.mp h
   cases e
   have ho := map_error_ok hp
   have he : inspectFilter i step useSum (selected i (report i step useSum signs).2) = .ok p := by
@@ -166,7 +162,7 @@ private theorem needed_error {i : Input} {step useSum signs : Bool} {src : Sourc
 
 theorem ratio_ok {p : Filter.Report} {o : Order} (h : ratio p = .ok o) :
     p.ratio = .ok o ∧ o.le .zero := by
-  obtain ⟨v,hv,he⟩ := bind_success h
+  obtain ⟨v,hv,he⟩ := bind_ok.mp h
   split at he
   · contradiction
   cases he
@@ -178,7 +174,7 @@ theorem gain_ok {p : Filter.Report} {k} (h : gain i p = .ok k) :
   split at h
   · cases h
     exact Or.inl ⟨by assumption,rfl⟩
-  obtain ⟨⟨o,s⟩,hs,he⟩ := bind_success h
+  obtain ⟨⟨o,s⟩,hs,he⟩ := bind_ok.mp h
   split at he
   · contradiction
   cases he
@@ -190,8 +186,8 @@ theorem gain_ok {p : Filter.Report} {k} (h : gain i p = .ok k) :
 theorem firstSize_ok {p : Filter.Report} {k f} (h : firstSize i p k = .ok f) :
     ∃ o u, p.ratio = .ok o ∧ o.le .zero ∧
       dominant i.toDemand (filtered_noise (moment_candidate i.noise i.batch) (i.seen o)) = .ok u ∧ f = u + k := by
-  obtain ⟨o,ho,he⟩ := bind_success h
-  obtain ⟨u,hu,he⟩ := bind_success he
+  obtain ⟨o,ho,he⟩ := bind_ok.mp h
+  obtain ⟨u,hu,he⟩ := bind_ok.mp he
   cases he
   have hv := ratio_ok (map_error_ok ho)
   exact ⟨o,u,hv.1,hv.2,map_error_ok hu,rfl⟩
