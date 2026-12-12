@@ -5,7 +5,7 @@ from __future__ import annotations
 from ..graph import Graph, Tensor
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import (NARROWED, ZERO, Dependence, OwnGains, Primitive, Sums)
+from .base import Dependence, OwnGains, Primitive, Sums
 
 
 def _expression(a, b):
@@ -31,18 +31,11 @@ class Mul(Primitive):
         return graph._op(Mul.kind, (a, b), a.dims, name or f"{a.name}*{b.name}")
 
 
-    def hidden_after(self, op, hidden):
-        return NARROWED if hidden == ZERO else None     # 0 y = 0 for a finite y, as is w 0; -inf y has y's sign
-
     def dependence(self, op):
         return Dependence(((0, 1),))   # claims.MUL_FORWARD, `predict`, the first step's products
 
     def own_gains(self, op):
         return OwnGains(lambda xs, y, a: (xs[1], xs[0]), "times the other operand, a random factor")
-
-    def constants(self, op, step):
-        a, b = step.constants
-        return (a * b).where((a != 0) & (b != 0), 0.0)
 
     def scalar_function(self, op):
         return ()

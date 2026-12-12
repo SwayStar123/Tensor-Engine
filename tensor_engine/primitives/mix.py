@@ -22,18 +22,16 @@ import math
 
 from ..defn import rules as exponents, term, weighted
 from ..objectives import CROSS_ENTROPY
-from .. import lineage, provenance, rules
+from .. import provenance, rules
 from ..errors import DerivationError
 from ..assumptions import Coherence, Stated
 from ..claims import COEFFICIENT_GRADIENT
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims, exact_count
 from ..rulelang import Var, semantics
-from ..rulelang.vocabulary import fixes_sums
 from ..index_maps import FREE, at_least, broadcast_extent, extents
-from .base import (ALL, SCALE, BaseValue, Dependence, OwnGains, Primitive,
-                   attr_axes, backward_sum, derived_factor, gradient_formed, grown_attr_axes,
-                   passes, product_sum)
+from .base import (SCALE, BaseValue, Dependence, OwnGains, Primitive,
+                   attr_axes, backward_sum, derived_factor, gradient_formed, product_sum)
 from .base import coherent_sum
 
 ORTHOGONAL_TERMS = Stated(
@@ -44,16 +42,6 @@ ORTHOGONAL_TERMS = Stated(
     "rows of one random matrix are orthogonal, others need not be")
 
 
-def _laid_out(op, step):
-    """The weights' and values' nonzero masks laid out as `mix_values` multiplies them, and the summed axes."""
-    pairs, order = op.attrs.get("keys") is not None, op.attrs.get("values_order")
-    n_over, n_targets = len(op.attrs["over"]), len(op.attrs["targets"])
-    w = step.nonzero(0).unsqueeze(2) if pairs else step.nonzero(0)
-    x = step.nonzero(1) if order is None else step.nonzero(1).permute(order)
-    lead = w.dim() - n_targets - n_over
-    laid_w = w.reshape(*w.shape, *[1] * (x.dim() - lead - n_over))
-    laid_x = x.reshape(*x.shape[:lead + n_over], *[1] * n_targets, *x.shape[lead + n_over:])
-    return laid_w, laid_x, tuple(range(lead, lead + n_over))
 
 
 def mix_values(w, x, n_over: int, factor: float = 1.0, pairs: bool = False, n_targets: int = 0):
@@ -85,11 +73,6 @@ class Mix(BaseValue, Primitive):
     claims = rule_set.claims()
 
     builders = ("mix",)
-
-    def pair_inputs(self, op):
-        if op.attrs.get("keys") is None:
-            return super().pair_inputs(op)
-        return (1,)
 
     def pair_pullback_inputs(self, op):
         if op.attrs.get("keys") is None:
@@ -146,14 +129,6 @@ class Mix(BaseValue, Primitive):
                          targets=targets, factor=scale, free_axes=free_axes, keys=keys, slots=("weights", "values"),
                          **copies, **pair_map)
 
-    def invariance(self, op, out, copies):
-        """sum_i w_ik x_i of values that are identical along the summed dims is (sum_i w_ik) x: a change of the weights
-        rescales the output (one sum, without targets), so read up to a rescaling the weights do not matter; with
-        weights whose sums over the summed dim stay fixed (`Primitive.fixed_sums`) the output does not depend on them."""
-        identical = set(range(len(op.attrs["over"]))) <= copies[1]          # the values: (*over, *rest)
-        null = identical and (fixes_sums(op, 0, weighted.AXIS) or (SCALE in out and not op.attrs["targets"]))
-        return [ALL if null else passes(out), passes(out)]
-
     def unattained_inputs(self, op, claim, graph):
         """None for claims.COEFFICIENT_GRADIENT: for values that are not copies, the weights' gradient's mean term is
         the aligned (LLN) training reading that `COEFFICIENT_GRADIENT_INDEPENDENCE` states (independent terms at init),
@@ -193,8 +168,6 @@ class Mix(BaseValue, Primitive):
             cen[1][axis] = mono_max(terms) if terms else None
         return grads, cen
 
-    def carried(self, op):
-        return op.inputs[1:]                # the values' other coordinates
 
     def dependence(self, op):
         # `predict`'s orthogonal terms, each of independent weight and value
@@ -206,47 +179,6 @@ class Mix(BaseValue, Primitive):
                         "its weights' sum is not derived")
 
     # ----- parities and coherence --------------------------------------------------------------------------------
-    def init_parity(self, op, xs, sweep):
-        out = super().init_parity(op, xs, sweep)                  # each term's parity
-        axes = [grown_attr_axes(self, op, i, "over") for i in (0, 1)]     # linked pairwise (`axis_links`)
-        if axes[0]:
-            w, v = op.inputs
-            grown = tuple(w.dims[k] for k in axes[0])
-            pw, pv = (provenance.summed_parity(x, sweep.out) for x in xs)
-            # per axis, CLT where the product is odd under a source each term shares with boundedly few others
-            # (`provenance.product_coherence`), the sides laid out together as (*over, *targets, *rest)
-            n_over, n_targets = len(op.attrs["over"]), len(op.attrs["targets"])
-            n_rest = len(v.dims) - n_over
-            laid = [lineage.copied(sweep.out.lineage[w.name], (*range(n_over + n_targets), *(None,) * n_rest)),
-                    lineage.copied(sweep.out.lineage[v.name],
-                                   (*range(n_over), *(None,) * n_targets, *range(n_over, n_over + n_rest)))]
-            along, shared, _, thin = provenance.product_coherence(op.inputs, laid, (pw, pv),
-                                                                  list(zip(grown, axes[0])), sweep.out)
-            # sides sharing no source but through a norm are independent given it: terms differing along an axis have
-            # E[w_i w_j] E[x_i x_j], zero unless each side reads one entry at both or may have a mean
-            reads = [lineage.unnormed(sweep.out.lineage[t.name]).keys() for t in op.inputs]
-            if provenance.odd_product(pw, pv) and not reads[0] & reads[1]:
-                repeated = [provenance.repeated_axes(sweep.out.lineage[t.name], t, ks)
-                            for t, ks in zip(op.inputs, axes)]
-                mean = [not provenance.zero_mean(t.name, sweep.out) for t in op.inputs]
-                meets = [all(r[j] or m for r, m in zip(repeated, mean)) for j in range(len(grown))]
-                along, thin = (tuple(on and ok for on, ok in zip(flags, meets)) for flags in (along, thin))
-                shared = tuple(frozenset().union(*parts) for parts in zip(*repeated))
-            coherent, diluted = (tuple(d for d, on in zip(grown, flags) if on) for flags in (along, thin))
-            read = sorted(set().union(*(s for s, on in zip(shared, along) if on)))
-            if read:
-                names = ", ".join(dict.fromkeys(d.name for d in coherent))
-                reason = f"terms read {', '.join(read)} at several coordinates" + f" along {names}" * (
-                    coherent != grown)
-            elif coherent:
-                reason = provenance.coherent_reason("weights and values", *xs, sweep.out.pretrained)
-            else:
-                reason = "odd under " + ", ".join(provenance.odd_sources(pw, pv))
-            sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, grown, coherent, coherent,
-                                                                 reason, diluted=diluted))
-            out = provenance.own_mixed(out)
-        return out
-
     def change_coherence(self, op, trained, assumptions, zero):
         if not provenance.grows(op.attrs["over"]):
             return None
@@ -255,11 +187,6 @@ class Mix(BaseValue, Primitive):
         reason = "dw ~ sum_r g_r x_r, dx ~ w g" if derived == Coherence.ALIGNED else "operands not trained"
         return provenance.ChangeCoherence(op.output.name, "activation_alignment", derived,
                                           rules.activation_alignment(op, assumptions), reason)
-
-    def constants(self, op, step):
-        from .dependence import zero_unless
-        w, x, axes = _laid_out(op, step)
-        return zero_unless((w & x).any(axes), step.out_shape)
 
     def defn(self, op):
         """Per query, contract weights and values over their shared features, keeping targets or pairs."""

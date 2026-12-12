@@ -37,7 +37,6 @@ from tensor_engine.parametric import (InfeasibleCertificate, ParameterRegion, Pa
 from tensor_engine.parametric_verify import atlas_envelope
 from tensor_engine.precision.accumulation import Rounding, _error
 from tensor_engine.primitives.base import Accumulation, UnsupportedFirstStepError
-from tensor_engine.primitives.dependence import copies
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.shortconv import short_conv
 from tensor_engine.defn import step_projection
@@ -253,10 +252,6 @@ NUMERIC = {
         _quintic, (2, 0.5, 0.5), [(-1, 0.5, 0.5), (2, math.nan, 0.5), (2, 0.5, -0.5), (1, 1e100, 1e100),
                                   (1, 1e77, 1e77)]),
     "tensor_engine.precision.accumulation:_error": guards(_accumulated, (n / 2,), [(n * 2,)]),
-    "tensor_engine.primitives.dependence:copies": guards(
-        lambda fn: copies(fn, [(5,)]), (lambda xs: xs[0].flip(0),), [(lambda xs: xs[0].sort().values,)]),
-    "tensor_engine.primitives.dependence:_decode": guards(
-        lambda fn: copies(fn, [(4,)]), (lambda xs: xs[0][:2],), [(lambda xs: xs[0][:2] + 0.5,)]),
 }
 
 

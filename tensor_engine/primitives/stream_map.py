@@ -74,9 +74,6 @@ class StreamMap(Primitive):
     def own_gains(self, op):
         return OwnGains(lambda xs, y, a: (None, a.one))
 
-    def constants(self, op, step):
-        return step.constants[1]
-
     def predict(self, op, xs, ctx):
         return xs[1]
 

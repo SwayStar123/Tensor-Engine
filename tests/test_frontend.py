@@ -5537,6 +5537,7 @@ def test_powers_without_a_scale_rule_are_refused(fn, reason):
 
 @pytest.mark.parametrize("fn", [
     lambda x: torch.sqrt(x * x + 1), lambda x: (x.square() + 0.5).sqrt(),
+    lambda x: (x.square() + 1e-8).sqrt(), lambda x: (x.pow(4) + 1).sqrt(),
     lambda x: torch.sqrt(torch.sigmoid(torch.tanh(x))), lambda x: x * torch.sqrt((x * x).mean(-1, keepdim=True) + 1.0),
     lambda x: x * torch.sqrt((x * x).sum(-1, keepdim=True) + 1.0),
     lambda x: x * torch.sqrt(torch.sigmoid(torch.tanh(x)).mean(-1, keepdim=True))])

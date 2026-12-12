@@ -120,7 +120,7 @@ def _inputs(out):
     return sorted({x.index for x in walk(out) if isinstance(x, Input)})
 
 
-def _value_ports(out):
+def _value_ports(out, single=None):
     """Finite changes, not executed pullbacks: Stop passes a change, and Fold also reads its incoming stream."""
     ports = {}
     for t in walk(out, bodies=False):
@@ -130,7 +130,8 @@ def _value_ports(out):
             value = {base.PARAM}
         elif isinstance(t, Fold):
             value = ports[t.step] | ports[t.stream]
-        elif (weights := contractions.normalized(t)) and weights[2] is None and _singleton(weights[1]):
+        elif (weights := contractions.normalized(t)) and weights[2] is None and (
+                _singleton(weights[1]) or weights[1] == single):
             value = set()
         else:
             value = set().union(*(ports[x] for x in t.operands))
@@ -140,6 +141,39 @@ def _value_ports(out):
 
 def _singleton(lab):
     return exact_count(lab.dim if lab.dim is not None else lab.extent) == 1
+
+
+def flat_ports(out, op, graph, values):
+    """Port cuts from an activation's constant pieces or a normalization with only one entry."""
+    if act := activation(out):
+        i = out.args[0].index
+        c = values[i]
+        return (i,) if c is not None and all(act.derivative_vanishes(x, d) for x, d in c.points()) else ()
+    axis = contractions.mixture_axis(out)
+    if axis is None:
+        return ()
+    if not _singleton(axis):
+        from ..primitives import of
+        from ..primitives.stream import stream_updates
+        from .term import Bc
+        # A stream with no updates consists of the singleton axis inserted at its start.
+        for node in walk(out):
+            if not isinstance(node, Input) or axis not in node.labels:
+                continue
+            x = op.inputs[node.index]
+            if x.producer is None or of(x.producer).stream_role != "start":
+                return ()
+            start = base.term_for(of(x.producer), x.producer).out
+            if (not isinstance(start, Fold) or not isinstance(start.step, Move)
+                    or not isinstance(start.step.ix, Bc) or start.step.ix.extent != 1
+                    or start.labels.index(start.step.ix.axis) != node.labels.index(axis)
+                    or stream_updates(x, graph)):
+                return ()
+            break
+        else:
+            return ()
+    slots = set(range(len(values))) | ({base.PARAM} if op.param is not None else set())
+    return slots - _value_ports(out, axis)[out]
 
 
 def gradient_order(out, i):

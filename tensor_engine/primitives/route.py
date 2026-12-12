@@ -58,8 +58,8 @@ from ..defn import reads, selection, term
 from ..defn import rules as exponents
 from ..rulelang import semantics
 from ..sde import Exposure
-from .base import (ALL, LOCAL, PARAM, POSITIVE, SCALE, Dependence, Primitive,
-                   entry_floor, passes)
+from .base import (ALL, LOCAL, PARAM, POSITIVE, Dependence, Primitive,
+                   entry_floor)
 
 SPREAD_ROUTING = Stated(
     "spread routing weights",
@@ -98,12 +98,6 @@ def _centering(op: Op, size, uses: int, degrees) -> float:
     k = size(top) if top is not None else top_base(op) * size(op.attrs["top"])
     along = (k * k - 1) / (k * k + 2 * k) if degrees(op.inputs[0]) == {1} else 1.0
     return math.sqrt(min((k - 1) / k, along))
-
-
-def selection_constant(op: Op) -> bool:
-    """Whether the normalised weights' simplex has dimension k - 1 = 0 at every size: k fixed at one member, whose
-    weight s / s is 1 (s / (s + eps) is not)."""
-    return op.attrs["top"] == ONE and top_base(op) == 1 and not op.attrs["eps"]
 
 
 def top_base(op: Op) -> Fraction:
@@ -503,32 +497,10 @@ class Route(Primitive):
         return ((reference if exact and op.attrs["top"] != ONE and top_base(op) == 1 else ())
                 + _unsplit_router(op, assumptions) + _rescaled_refused(op, assumptions))
 
-    def invariance(self, op, out, copies):
-        # a small change keeps the selection: a per-position factor on the scores leaves normalised weights
-        # s_e / sum s unchanged and scales unnormalised ones (so the output), one on the values scales the output.
-        # Normalised weights over one selected member are 1: the scores' gradient is identically zero (LOCAL: a finite
-        # change re-selects). s_e / (eps + sum s) is neither invariant nor scaled
-        if op.attrs["normalize"] and selection_constant(op):
-            return [ALL | {LOCAL}, passes(out, {SCALE})]
-        if op.attrs["eps"]:
-            return [frozenset(), passes(out, {SCALE})]
-        return [passes(out, {SCALE}) | ({SCALE} if op.attrs["normalize"] else set()), passes(out, {SCALE})]
-
     def dependence(self, op):
         # claims.ROUTE_FORWARD: the selection and weights fixed given the members (and the input they share, as
         # attend's), averaged over the top k
         return Dependence(((0, 1),), averaged=op.attrs["top"], given_input=True)
-
-    def constants(self, op, step):
-        import torch
-        from .dependence import zero_unless
-        scores, values = step.nonzero(0), step.nonzero(1)
-        lead = scores.dim() - 1
-        rest = [1] * (values.dim() - lead - 1)
-        reached = (scores.reshape(*scores.shape, *rest) & values).any(lead)
-        nonzero = torch.as_tensor(self.divisor_nonzero(op, [False, False], step)).expand(scores.shape[:lead])
-        reached = reached | ~nonzero.reshape(*scores.shape[:lead], *rest)       # s / sum(s) at a zero sum: 0 / 0
-        return zero_unless(reached, step.out_shape)
 
     # ----- execution -----------------------------------------------------------------------------------------------
     # ----- frontend ------------------------------------------------------------------------------------------------

@@ -55,6 +55,26 @@ def limit(r, op, ins):
 
 def order(y, op, orders, n):
     """Small-ball order: the certified zero set on [-8,8] for an image; a whole unfloored row has fixed length."""
+    from . import scan, step_moves
+    if isinstance(y, t.Rec) and scan.rank_one(y):
+        return 1
+    if op.param is not None and (projection := projected(op, y)):
+        return projection.order(op, orders, n)
+    if isinstance(y, t.Ein) and op.param is not None and not op.param.zero_init:
+        # A channelwise causal tap contraction reads just its current tap on the first row.
+        for a in y.args:
+            frame = movement.window(a)
+            if (frame and frame.reverse and frame.lo == ("add", frame.kernel, -1)
+                    and contractions.summed(y) == (frame.tap,) and isinstance(a.args[0], t.Input)
+                    and y.labels == a.args[0].labels and len(y.args) == 2
+                    and any(isinstance(w, t.Param) and frame.tap in w.labels for w in y.args)):
+                return orders.of(op.inputs[a.args[0].index], n)
+    if isinstance(y, t.Input):
+        return orders.of(op.inputs[y.index], n)
+    regroup = isinstance(y, t.Move) and all(isinstance(a, t.Input) or isinstance(a, t.Move)
+                                             and isinstance(a.ix, t.Radix) for a in t.walk(y))
+    if step_moves.rotated_axis(y) or regroup and movement.keeps_positions(y):
+        return orders.of(op.inputs[0], n)
     if activation(y):
         verdict = act_zero_set(y.fn)
         if verdict == UNDECIDED:
@@ -68,6 +88,22 @@ def order(y, op, orders, n):
             return math.inf
         return orders.of(op.inputs[r.source.index], n)
     return None
+
+
+def radial_inputs(y, orders, threshold):
+    """Below both ranks the written value columns are injective. Varying their scale, a scalar decay
+    or a write strength moves the read by O(its norm), unlike varying its query or channelwise decay."""
+    from . import scan
+    if not isinstance(y, t.Rec) or not (transition := scan.rank_one(y)):
+        return ()
+    operands = dict(zip(transition.slots, y.args))
+    ranks = (orders.numel([operands[s].labels[-1].dim]) for s in ("q", "v"))
+    if threshold >= min(ranks):
+        return ()
+    slots = {"v", "beta"}
+    if transition.per == "head":
+        slots.add("decay")
+    return tuple(a.index for s, a in operands.items() if s in slots and isinstance(a, t.Input))
 
 
 def _symmetric(x):

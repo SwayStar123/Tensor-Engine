@@ -121,6 +121,11 @@ class _Interpreter:
             return self._rec(t)
         raise NotImplementedError(f"{self.op.kind} {self.op.output.name}: {type(t).__name__} is not interpreted")
 
+    @staticmethod
+    def _contract(spec, args):
+        import torch
+        return torch.einsum(spec, *args)
+
     def _ein(self, t: Ein) -> _Value:
         import torch
         args = [self.value(a) for a in t.args]
@@ -129,7 +134,7 @@ class _Interpreter:
         names = {lab: "".join(next(letters) for _ in range(n)) for lab, n in arity.items()}
         out = [(lab, arity[lab]) for lab in t.labels]
         spec = ",".join(a.letters(names) for a in args) + "->" + _Value(None, out).letters(names)
-        value = torch.einsum(spec, *(a.tensor for a in args))
+        value = self._contract(spec, [a.tensor for a in args])
         if isinstance(t, Differential):
             shape = self.value(t.like).tensor.shape
             # A common label may have been broadcast from a singleton on either side.
@@ -369,7 +374,7 @@ class _Interpreter:
                                                                       if lab in slot.labels])
                    for slot, a, v in zip(t.at, t.args, args)}
             env[id(t.state)] = _Value(state, [(lab, 1) for lab in t.state.labels])
-            body = _Interpreter(self.op, self.xs, self.w, self.ctx, env, self.seed)
+            body = type(self)(self.op, self.xs, self.w, self.ctx, env, self.seed)
             state = _aligned(body.value(t.next), [(lab, 1) for lab in t.state.labels])
             outs.append(body.value(t.out))
         if t.reverse:

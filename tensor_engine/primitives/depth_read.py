@@ -36,7 +36,7 @@ import functools
 import math
 from fractions import Fraction
 
-from .. import certified, provenance, rules
+from .. import certified, rules
 from ..assumptions import TRAINED_GAIN_READING, Coherence, Stated
 from ..crossover import BaseCount
 from ..errors import DerivationError
@@ -219,30 +219,6 @@ class DepthRead(Primitive):
     def dependence(self, op):
         return Dependence()     # the state over n (a random query: within a constant of it), whatever the sources' law
 
-    def flat_at(self, op, values, graph):
-        # one source at every block (the start alone: no push on the stack, no partial): its weight is 1 whatever the
-        # logits, so the query's gradient is exactly zero
-        one = not _partial(op) and not stream_updates(Graph.stream_of(op.inputs[0]), graph)
-        safe = one and self.divisor_nonzero(op, [v is not None and v.zero for v in values])
-        return [False] * len(op.inputs), safe and op.param is not None
-
-    def init_parity(self, op, xs, sweep):
-        # the logits w . u_s over the growing features, CLT: exactly zero at a zero query; a random one is the read's
-        # own parameter (`Graph._param` refuses a reused name), which no key reads. The query gradient's feature sum
-        # that reads this verdict states its own premises (`GRADIENT`)
-        zero = op.param.name in sweep.out.zero
-        if grown := tuple(d for d in op.param.shape if provenance.grows((d,))):
-            reason = "a zero query: exactly zero logits" if zero else f"keys independent of {op.param.name}"
-            sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, grown, (), (), reason,
-                                                                 of_output=False))
-        return self.flip_parity(op, xs, None if zero else {})
-
-    def constants(self, op, step):
-        import torch
-        from .dependence import zero_unless
-        sources = source_values(*step.constants)
-        safe = self.divisor_nonzero(op, [None] * len(op.inputs), step)
-        return zero_unless(((sources != 0) | ~torch.as_tensor(safe)).any(2), step.out_shape)
 
     def defn(self, op):
         _, values = appended(op)

@@ -353,10 +353,10 @@ class Cat:
 
 @dataclass(frozen=True)
 class Radix:
-    """Unflatten the row-major index of outs into axes. One extent may be "infer"."""
+    """Unflatten the row-major index of outs into axes. None: unrecorded selection, only a full view can run."""
     axes: tuple[Label, ...]
     outs: tuple[Label, ...]
-    extents: tuple = ()
+    extents: tuple | None = ()
 
 
 @dataclass(frozen=True)

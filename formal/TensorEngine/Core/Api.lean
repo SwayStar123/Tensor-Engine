@@ -43,14 +43,22 @@ def proved : List (String × List String) :=
    ("reads.join", reads "join_sound"), ("reads.combine", reads "combine_sound"),
    ("reads.seed", reads "seedAt_sound"), ("reads.seedev", reads "seedEventually_sound"),
    ("reads.atleast", reads "atLeastAt_sound"),
-   ("reads.action", ["TensorEngine.Core.Equiv.Sign.sign_sound", "TensorEngine.Core.Equiv.Sign.scan_sound",
+   ("reads.action", ["TensorEngine.Core.Equiv.Sign.result_sound", "TensorEngine.Core.Equiv.Sign.oddSlots_sound",
+     "TensorEngine.Core.Equiv.Sign.feedback_sound", "TensorEngine.Core.Equiv.Sign.spread_sound",
      "TensorEngine.Core.Equiv.Weight.prod_sound", "TensorEngine.Core.Equiv.Weight.add_sound",
-     "TensorEngine.Core.Equiv.Shift.plus_sound"]),
+     "TensorEngine.Core.Equiv.Weight.equations_sound", "TensorEngine.Core.Equiv.Shift.plus_sound",
+     "TensorEngine.Core.Equiv.Shift.reduce_sound", "TensorEngine.Core.Equiv.copied_contraction",
+     "TensorEngine.Core.Equiv.fixed_sum", "TensorEngine.Core.Equiv.single_selection",
+     "TensorEngine.Core.Equiv.selected_scale", "TensorEngine.Core.Equiv.slice_statistic"]),
    ("reads.member", ["TensorEngine.Core.Term.Member.covers_all"]),
    ("scalar", ["TensorEngine.Core.Scalar.analyze_sound", "TensorEngine.Core.Scalar.facts_sound",
      "TensorEngine.Core.Scalar.keeps_sound", "TensorEngine.Core.Scalar.softmax_safe"]),
+   ("scalar.cells", ["TensorEngine.Core.Scalar.cells_sound"]),
    ("scalar.pass", ["TensorEngine.Core.Scalar.resolve_sound"]),
    ("scalar.keys", ["TensorEngine.Core.Scalar.keyReply_sound"]),
+   ("scalar.scaled", ["TensorEngine.Core.Scalar.scaledFloor_sound"]),
+   ("scalar.taps", ["TensorEngine.Core.Scalar.taps_sound"]),
+   ("scalar.powers", ["TensorEngine.Core.Scalar.multiplicities_sound"]),
    ("scalar.jet", ["TensorEngine.Core.Scalar.Sample.jet_sound"]),
    ("scalar.flat", ["TensorEngine.Core.Scalar.uniform_sound"]),
    ("support", ["TensorEngine.Core.Support.check_sound", "TensorEngine.Core.Support.check_average"]),
@@ -94,7 +102,11 @@ def call (request : String) : String :=
     | some "unit-shift" => ScaleApi.shift.run' tokens.tail
     | some "scalar" => ScalarApi.run.run' tokens.tail
     | some "scalar.keys" => ScalarKeysApi.keys.run' tokens.tail
+    | some "scalar.cells" => ScalarApi.cells.run' tokens.tail
     | some "scalar.pass" => ScalarKeysApi.restrictions.run' tokens.tail
+    | some "scalar.scaled" => ScalarApi.scaled.run' tokens.tail
+    | some "scalar.taps" => ScalarApi.windows.run' tokens.tail
+    | some "scalar.powers" => ScalarApi.powers.run' tokens.tail
     | some "scalar.jet" => ScalarApi.jets.run' tokens.tail
     | some "scalar.flat" => ScalarApi.uniform.run' tokens.tail
     | some "support" => SupportApi.run.run' tokens

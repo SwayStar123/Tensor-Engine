@@ -699,17 +699,18 @@ def _table_plant(support):
 
 def _zero_times_inf_table(self, op, step):
     """A table's constants that miss an infinite input reaching an empty row (0 * inf)."""
-    from tensor_engine.primitives.dependence import zero_unless
     from tensor_engine.primitives.position_reduce import _tabled
     if op.attrs["operation"] != "table":
         return None
-    return zero_unless(_tabled(op, step.constants[0] != 0) > 0, step.out_shape)
+    reached = _tabled(op, step.constants[0] != 0) > 0
+    return torch.where(reached, float("nan"), 0.).expand(step.out_shape).double()
 
 
 def _zero_times_inf_attend(self, op, step):
     """Attend's constants that miss infinite values a zero weight row multiplies (0 * inf)."""
-    from tensor_engine.primitives.attend import _factors
-    p, v = _factors(step)
+    p, v = step.constants
+    p = p.reshape(*p.shape, *[1] * (v.dim() - p.dim() + 1))
+    v = v.unsqueeze(1)
     return torch.where(((p != 0) & (v != 0)).any(2), float("nan"), 0.0).to(torch.float64)
 
 

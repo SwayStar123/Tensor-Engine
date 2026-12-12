@@ -542,7 +542,7 @@ def _instruction(t, visit):
 
 
 def _operand(t):
-    """Peel singleton copies here; the pullback sums them after the local derivative."""
+    """The local derivative acts on the source; the pullback sums the copies."""
     from .pointwise import peer_source
     while source := peer_source(t):
         require(t.ix.axis.count is not None, t, "a bound extent for the peer broadcast")

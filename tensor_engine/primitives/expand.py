@@ -10,8 +10,7 @@ from __future__ import annotations
 from ..defn import index_rules, rules as exponents, term
 from .. import lineage
 from ..graph import Dim, Graph, Tensor
-from .base import (ANY, FEATURES, KEPT, MOVES_COORDINATES, SHIFTS, Accumulation, BaseValue, Dependence,
-                   Primitive, backward_coherence, own_first, passes)
+from .base import MOVES_COORDINATES, Accumulation, BaseValue, Dependence, Primitive, backward_coherence, own_first
 from .dependence import Gather
 
 
@@ -50,14 +49,6 @@ class Expand(BaseValue, Gather, Primitive):
     rule_set, assumes = exponents.declare(kind, exponents.summary(index_rules.repeat, 1))
     claims = rule_set.claims()
 
-    def invariance(self, op, out, copies):
-        # copies within a position: a shift the same at every feature, or at every position (along the keys), stays
-        # one; with one input entry per position every change is one
-        single = FEATURES in out and all(d.extent == 1 for d in op.inputs[0].dims)
-        return [passes(out, SHIFTS | {FEATURES}) | ({ANY} if single else set())]
-
-    def hidden_after(self, op, hidden):
-        return KEPT                         # copies feature entries only: each (query, key) keeps its entries
 
     def dependence(self, op):
         return Dependence()     # its input's entries copied

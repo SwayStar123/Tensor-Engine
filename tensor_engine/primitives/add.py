@@ -1,14 +1,11 @@
 """add: a + b of two activations with the same dims."""
 from __future__ import annotations
 
-from dataclasses import replace
 
 from ..graph import Graph, Tensor
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import (KEPT, MASKED, NONNEGATIVE, POSITIVE, RELEASED,
-                   ZERO, BaseValue, Dependence, InitRows, Primitive, Sums, mix, own_sum, union_restrictions,
-                   visible_keys, NONPOSITIVE, entry_ceiling, entry_floor)
+from .base import BaseValue, Dependence, InitRows, Primitive, Sums, mix, own_sum
 
 
 def _expression(a, b):
@@ -32,30 +29,6 @@ class Add(BaseValue, InitRows, Primitive):
         graph._same(a, b)
         return graph._op(Add.kind, (a, b), a.dims, name or f"{a.name}+{b.name}")
 
-    def entry_floor(self, op, floors):
-        # a + b >= m + 0 when one is floored at m > 0 and the other nonnegative
-        if op.has_factor or None in floors:
-            return None
-        return POSITIVE if POSITIVE in floors else NONNEGATIVE
-
-    def entry_ceiling(self, op, floors, ceilings):
-        # a sum of nonpositive terms
-        return NONPOSITIVE if not op.has_factor and all(c is not None for c in ceilings) else None
-
-
-    def hidden_after(self, op, hidden):
-        return KEPT if hidden == MASKED else RELEASED       # -inf + y = -inf for a finite y; 0 + y is not 0 (stated)
-
-    def visible_keys(self, op):
-        # weights zero outside their keys sum to weights zero outside the union: as many keys as the larger part; a
-        # row shows a key where any part's does only if the parts share a sign (else visible weights may cancel)
-        parts = [visible_keys(t) for t in op.inputs]
-        if not all(r is not None and r.hidden == ZERO for r in parts):
-            return super().visible_keys(op)
-        union = union_restrictions(parts, ZERO, True)
-        signed = (all(entry_floor(t) in (POSITIVE, NONNEGATIVE) for t in op.inputs)
-                  or all(entry_ceiling(t) == NONPOSITIVE for t in op.inputs))
-        return union if signed or union.pairs is None else replace(union, empty=True)
 
     def dependence(self, op):
         # claims.ADD_FORWARD's orthogonal parts, `mix`, the first step's sum_kurtosis
@@ -67,9 +40,6 @@ class Add(BaseValue, InitRows, Primitive):
 
     def own_gains(self, op):
         return own_sum()
-
-    def constants(self, op, step):
-        return step.constants[0] + step.constants[1]
 
     def scalar_function(self, op):
         return ()

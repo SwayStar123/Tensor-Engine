@@ -34,7 +34,7 @@ from . import softmax
 from .base import (MASKED, Dependence, Primitive,
                    gradient_formed, visible_counts,
                    weight_gradient, use_positions)
-from .softmax import MASKS, Mask, readable, row_visibility, softmax_pairs, softmax_sums
+from .softmax import MASKS, Mask, row_visibility, softmax_pairs, softmax_sums
 
 
 WEIGHT = Term(claim("SINK_SOFTMAX_NORMALISATION", keys=softmax.VISIBLE), 0, 1)
@@ -89,10 +89,6 @@ class SinkSoftmax(Primitive):
 
     def logits(self, op):
         return op.inputs[0]
-
-    def constants(self, op, step):
-        from .dependence import softmax_constants
-        return softmax_constants(readable(op.attrs["mask"], step.constants[0]), 2, sink=True)
 
     # ----- execution -------------------------------------------------------------------------------------------------
     def predict(self, op, xs, ctx):
