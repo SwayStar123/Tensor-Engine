@@ -25,6 +25,18 @@ namespace TensorEngine.Programs.OuterNG
 #print axioms Transcript.program_gaussian_posterior
 #print axioms Transcript.residual_two_sided
 #print axioms Transcript.leverage_le_diagonals
+#print axioms Transcript.observed_score_mgf
+#print axioms Transcript.integral_fibre_shift
+#print axioms Transcript.likelihood_derivative_lp
+#print axioms Transcript.likelihood_derivative_lp_uniform
+#print axioms Transcript.truncation_cost
+#print axioms Transcript.std_mixEntry
+#print axioms Transcript.stopped_endpoint_cost
+#print axioms Transcript.uniform_leverage
+#print axioms Transcript.rows_on_fibre
+#print axioms Transcript.transcript_fibre_frame
+#print axioms Transcript.meanTest_fibre_second
+#print axioms Transcript.truncated_pairing_from_frame
 
 #print axioms Transcript.theorem_B
 
