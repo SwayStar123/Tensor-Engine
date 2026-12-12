@@ -105,9 +105,11 @@ def build(family: str, depth: int, p0: float, seed: int):
 
 
 def executed_rate(model: GraphModel) -> float:
-    from tensor_engine.primitives.dropout import rate
-    (op,) = [o for o in model.graph.ops if o.kind == "dropout"]
-    return rate(op, model.ctx)
+    from tensor_engine.defn.term import Draw, walk
+    from tensor_engine.primitives import of
+    op, = (o for o in model.graph.ops if o.kind == "dropout")
+    mask, = (t for t in walk(of(op).defn(op).out) if isinstance(t, Draw))
+    return mask.law.probability(model.ctx)
 
 
 @torch.no_grad()

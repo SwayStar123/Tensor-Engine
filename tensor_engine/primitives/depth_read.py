@@ -50,7 +50,7 @@ from ..defn import term
 from .base import (Dependence, Primitive, backward_sum,
                    gradient_formed, product_sum, weight_gradient, use_positions, declared_positions)
 from .base import forward_accumulation
-from .depth_stack import DepthStack, _count_key, appended, stack_depth, stack_start
+from .depth_stack import DepthStack, appended, stack_depth, stack_start
 from ..key_share import key_share
 from .stream import stream_updates
 
@@ -234,17 +234,6 @@ class DepthRead(Primitive):
         weights = term.softmax(logits, entries)
         out = term.ein((term.B, term.P, *over), weights, values, name="mixture")
         return term.Defn(out, lambda xs, w, ctx: depth_read(xs[0], w, xs[1] if _partial(op) else None, KEY_EPS))
-
-    def predict(self, op, xs, ctx):
-        count = ctx.notes.get(_count_key(op.inputs[0]), 1)
-        (stack, rho_s) = xs[0]
-        power, weighted = count * stack * stack, count * stack * stack * rho_s
-        m = count
-        if _partial(op):
-            partial, rho_p = xs[1]
-            power, weighted, m = power + partial * partial, weighted + partial * partial * rho_p, m + 1
-        # the mean of m uncorrelated sources (exact at a zero query, the default)
-        return math.sqrt(power) / m, (weighted / power if power > 0 else 0.0)
 
     def base_gain(self, op, ctx):
         """1/sqrt(base features): a random query's logits w . u then start O(1)."""

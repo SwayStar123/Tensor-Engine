@@ -349,12 +349,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         fraction = torch.where(norm_x > 0, fraction, 1.0)
         return torch.where(norm_u > 0, fraction, torch.nan), int(total(torch.ones_like(x)).flatten()[0])
 
-    def predict(self, op, xs, ctx):
-        kind = op.attrs["norm_kind"]
-        if kind != "l2" and (why := not_feature_statistics(op)):
-            raise DerivationError(why)
-        return super().predict(op, xs, ctx)
-
     def init(self, op, shape, scale, ctx):
         return constant_start(op, shape, scale, ctx)
 

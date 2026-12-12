@@ -4237,6 +4237,7 @@ tensor_engine/defn/structure.py
 tensor_engine/defn/tails.py
 tensor_engine/defn/term.py
 tensor_engine/defn/transport.py
+tensor_engine/defn/values.py
 tensor_engine/defn/weighted.py
 tensor_engine/depth_law.py
 tensor_engine/desiderata.py

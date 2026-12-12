@@ -53,10 +53,6 @@ class StopGradient(BaseValue, Primitive):
     def scalar_function(self, op):
         return ()
 
-    def predict(self, op, xs, ctx):
-        return xs[0]
-
-
     # ----- validation ------------------------------------------------------------------------------------------------
     def conformance_case(self):
         from ..validate import SMALL_SIZES, ConformanceCase, powered_seeds

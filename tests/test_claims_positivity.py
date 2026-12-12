@@ -63,7 +63,6 @@ from tests.models_pretrained import pretrained, pretrained_deep, pretrained_mlp,
 from tests.models_coverage import self_masked_attention
 from tests.test_soundness import _nonpositive as nonpositive_graph
 from tensor_engine.primitives.score_bias import conformance_graph as score_bias_graph
-from tensor_engine.primitives.linear import summed_side
 
 F = Fraction
 DIRECTIONS = ("forward", "delta", "backward", "param_activation")
@@ -286,8 +285,9 @@ def rule_keys(ops, defaults=None, copy: bool = False) -> dict:
                                *(resolve_assumptions(graph, a) for a in SYM_ASSUMPTIONS[1:])]
         assumptions = list(resolved[graph])
         if op.kind in ("linear", "mix"):
-            over = op.attrs["over"] if op.kind == "mix" else summed_side(op)
-            every = Assumptions(init_coherent=((op.output, tuple(d.name for d in over)),))
+            # A one-hot read selects a column; its input side is not a coherent sum.
+            over = rules.coherence_dims(op)
+            every = Assumptions(init_coherent=((op.output, tuple(d.name for d in over)),) if over else ())
             assumptions.append(resolve_assumptions(graph, every))
             for d in (d for d in over if grows((d,))) if len(over) > 1 else ():   # coherent along all but a growing d
                 part = Assumptions(init_coherent=((op.output, tuple(e.name for e in over if e is not d)),))

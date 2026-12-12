@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import math
 
-from ..errors import FirstStepRefused
 from ..assumptions import MULTIPLIER_SCALE_BOUNDS, Decided, Decision
 from ..exponents import Mono
 from ..graph import Graph, Tensor
@@ -98,11 +97,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
 
     def scalar_function(self, op):
         return None if "buffer" in op.attrs or "table_value" in op.attrs else ()
-
-    def predict(self, op, xs, ctx):
-        if "table_value" in op.attrs:
-            raise FirstStepRefused(f"scale {op.output.name}: fixed table statistics are not implemented")
-        return xs[0][0] * ctx.factor(op), xs[0][1]
 
 
 def _table(op, like, ctx, whole=False):

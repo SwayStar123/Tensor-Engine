@@ -112,12 +112,6 @@ class Softmax(Primitive):
         return op.inputs[0]
 
 
-    def predict(self, op, xs, ctx):
-        # the score RMS and the visibility (the key restriction its input's producer noted, else its mask), for the attend
-        # that reads these probabilities
-        ctx.notes[op.output] = (xs[0][0], row_visibility(op, ctx))
-        return float("nan"), 0.0            # probabilities: not a unit-scale tensor
-
 
 def row_weights(op, sink=None):
     """Weights over the visible keys, optionally sharing the denominator with one more logit."""
@@ -198,7 +192,7 @@ def row_visibility(op, ctx) -> Visibility:
 
 
 def noted_visibility(t: Tensor, ctx) -> Visibility | None:
-    """The key visibility noted (`Keymask.predict`, `Concat.predict`) where ``t``'s masked logits come from, through
+    """The key visibility noted where ``t``'s masked logits come from, through
     ops that keep them (`Primitive.hidden_after`); None for plain rows, where none was noted, or where the restriction
     is underived."""
     from . import of

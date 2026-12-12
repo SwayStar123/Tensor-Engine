@@ -38,10 +38,6 @@ class Zero(Primitive):
     def own_gains(self, op):
         return OwnGains(lambda xs, y, a: (None,) * len(xs))
 
-    def predict(self, op, xs, ctx):
-        return 0.0, 0.0
-
-
     def conformance_case(self):
         from ..validate import SMALL_SIZES, ConformanceCase
         return ConformanceCase(conformance_graph, allowance=SMALL_SIZES, optimizers=("adam",),

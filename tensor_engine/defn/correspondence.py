@@ -148,7 +148,8 @@ def agrees(cell, actual, op, factor):
         if isinstance(a, term.CountRatio):
             return a == b
         if isinstance(a, Inverted):
-            return a == b and not callable(a.rate)
+            return (isinstance(b, Inverted) and a.attention_layout == b.attention_layout
+                    and a.fixed_rate is not None and a.fixed_rate == b.fixed_rate)
         if isinstance(a, term.ScaledCount) and isinstance(b, int):
             return a.size == ONE and a.base_size == b
         if isinstance(a, term.Aff):

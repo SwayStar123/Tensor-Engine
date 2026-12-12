@@ -120,7 +120,8 @@ def _picked(condition, key):
     return None
 
 
-def restriction(t, visit):
+def visibility(t):
+    """The operands, predicate and extents of the visible entries of a score row."""
     match t.args:
         case (visible, scores, term.Const(labels=(), value=value)) if (
                 contractions.masked(value) and t.labels == scores.labels and len(t.labels) >= 3):
@@ -145,6 +146,15 @@ def restriction(t, visit):
             require(visible.labels == scores.labels[:len(visible.labels)] and selector.labels[:2] == scores.labels[:2]
                     and selector.labels[3:] == visible.labels[3:], t, "aligned selector rows and score keys")
             inputs, mode = (scores, selector), "topk"
+    return inputs, mode, count, block
+
+
+def restriction(t, visit):
+    parts = visibility(t)
+    if not parts:
+        return None
+    inputs, mode, count, block = parts
+    query, key = t.labels[1:3]
 
     def applies(op):
         attrs = op.attrs

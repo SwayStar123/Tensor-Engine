@@ -286,11 +286,10 @@ def causal_window(op, x, sc, frame):
 
     from ..step_constants import GradientLaw, StepRule, chi_mean, dense_columns, gaussian_read, sign_mean
     from ..primitives.base import weight_std
+    from .values import causal_taps
     ctx = sc.ctx
     taps_max, T, batch = ctx.size(frame.kernel), sc.seq_len, sc.batch
-    # the window of position t holds min(t + 1, K) taps (zero padding): the mean count over positions; the input gradient's
-    # window (the next K output gradients) holds the same counts mirrored
-    taps = sum(min(t + 1, taps_max) for t in range(T)) / T
+    taps = causal_taps(taps_max, T)
     s = weight_std(op, ctx)
     # given a channel's taps (shared by all its positions) the output is Gaussian of variance ||w||^2 ms_x, ||w|| = s chi_taps:
     # E|y| = sqrt(2/pi) rms s chi_mean(taps), kurtosis 3 (1 + 2 / taps) (SHORTCONV_WINDOW at random taps, Gaussian x)

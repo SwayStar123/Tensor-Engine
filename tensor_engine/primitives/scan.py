@@ -10,7 +10,7 @@ from ..defn import term
 from ..defn.movement import physical_labels
 from .base import (Dependence, Primitive, Sums,
                    own_first)
-from ..errors import DerivationError, FirstStepRefused
+from ..errors import DerivationError
 
 PREFIX_PRODUCT_ROWS = Stated(
     "prefix-product rows at the first factor's scale",
@@ -78,9 +78,6 @@ class Scan(Primitive):
         selected = term.Co((*labels[:axis], row, *labels[axis:]), "where", (prefix, x, neutral))
         out = term.red(fn, (source,), selected, "prefix" if fn == "sum" else None, axes=(axis,))
         return term.Defn(out, lambda xs, w, ctx: getattr(xs[0], "cum" + fn)(axis))
-
-    def predict(self, op, xs, ctx):
-        raise FirstStepRefused(f"{op.output.name}: scan moments require covariance statistics along its axis")
 
     def conformance_case(self):
         from ..validate import SMALL_SIZES, ConformanceCase

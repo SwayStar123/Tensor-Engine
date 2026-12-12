@@ -12,8 +12,7 @@ from ..defn import rules as exponents, term, transport
 from ..objectives import CROSS_ENTROPY
 from ..rulelang import semantics
 from .base import (AT_LEAST, EXACT, NONNEGATIVE, POSITIVE, Base, BaseValue, Dependence, KeepsStreamMoment, OwnGains,
-                   Primitive, Retention, backward_sum, centred_write, entry_floor, gradient_formed, mix,
-                   stream_depth_sums)
+                   Primitive, Retention, backward_sum, centred_write, entry_floor, gradient_formed, stream_depth_sums)
 from .base import forward_accumulation
 
 FIXED_MIXING = Stated(
@@ -240,12 +239,6 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
             from ..torch_ops import hyper_update
             return hyper_update(*xs, factor=ctx.factor(op))
         return term.Defn(out, execute)
-
-    def predict(self, op, xs, ctx):
-        """Combine the mixed stream's moments with the independent write."""
-        (rs, ps), _, (rc, pc), (rb, pb) = xs
-        return mix((rs, ps), (ctx.factor(op) * rc * rb, pc * pb))
-
 
     # ----- the torch frontend --------------------------------------------------------------------------------------
     def traced(self):

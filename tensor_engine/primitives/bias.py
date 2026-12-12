@@ -10,7 +10,7 @@ from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor
 from ..defn import rules as exponents
 from ..defn import pointwise, term
-from .base import (Dependence, Primitive, mix, own_first, sign_symmetric_draw, stored_std, weight_gradient,
+from .base import (Dependence, Primitive, own_first, sign_symmetric_draw, stored_std, weight_gradient,
                    weight_std, use_positions)
 from ..param_geometry import slice_bounds
 
@@ -83,7 +83,8 @@ class Bias(AddedParameter):
             stored = term.feature(op.param.out_dims[0], "/stored")
             w = term.Param((stored,), (("out_dims", 0),))
             target = term.feature(op.attrs["bias_dims"][0], attr=("bias_dims", 0))
-            axis, = pointwise.parameter_labels(op.inputs[0], op.attrs["bias_dims"], op.attrs.get("channel_axis"))
+            axis, = pointwise.parameter_labels(op.inputs[0], op.attrs["bias_dims"],
+                                                op.attrs.get("channel_axis"), name=op.param.name)
             labels = tuple(target if lab == axis else lab for lab in x.labels)
             x = term.Input(labels, 0)
             lo, hi = part
@@ -110,7 +111,7 @@ class Bias(AddedParameter):
         ``x`` outside the broadcast feature dims (a trace's batch x positions; `Graph._parameter_uses` adds those).
         ``channel_axis`` places a vector on an explicit physical axis instead of broadcasting from the right."""
         expected = graph._suffix(x, dims)
-        pointwise.parameter_labels(x, expected, channel_axis)
+        pointwise.parameter_labels(x, expected, channel_axis, name=param_name or name)
         stored = expected if param_dims is None else param_dims
         if (param_dims is None) != (param_slice is None):
             raise ValueError(f"bias {name}: param_dims and param_slice must be specified together")
@@ -145,12 +146,6 @@ class Bias(AddedParameter):
     def coherence_sign(self, op, own):
         # db adds its own update (`Transform.keeps_sign`); a shifted x fed to a trained matrix: no sign rule for x . x'
         return f"{op.output.name} feeds a trained matrix and has no sign rule" if own else None
-
-    # ----- structural zeros: x + b ---------------------------------------------------------------------------------
-    def predict(self, op, xs, ctx):
-        """x + m b, b drawn once (entry std sigma): independent of x and the same at every position (`mix`)."""
-        std = _init_std(op, ctx)[1]
-        return xs[0] if std == 0.0 else mix(xs[0], (std, 1.0))
 
 
 def _init_std(op, ctx) -> tuple[float, float]:

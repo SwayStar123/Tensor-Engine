@@ -5,7 +5,7 @@ from __future__ import annotations
 from ..graph import Graph, Tensor
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import BaseValue, Dependence, InitRows, Primitive, Sums, mix, own_sum
+from .base import BaseValue, Dependence, InitRows, Primitive, Sums, own_sum
 
 
 def _expression(a, b):
@@ -43,6 +43,3 @@ class Add(BaseValue, InitRows, Primitive):
 
     def scalar_function(self, op):
         return ()
-
-    def predict(self, op, xs, ctx):
-        return mix(xs[0], xs[1])
