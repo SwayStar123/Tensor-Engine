@@ -2633,8 +2633,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Channels-first index maps (2026-12-12, P0.14).** Pool, crop, roll, nearest resize and spatial unfold read
   positions over the grid (`counts.position_axes`, one reading with the oracle); window cover proved at every shape
   (`spatial_pool.covers`, differential test against executed pools). `test_soundness` REFUTED: pool, crop, roll gone.
-- **Pool's shared-Gram energy at logit RMS > 0 certified (2026-12-12, O17(a)).** `gram_softmax`: P471's exact reduction
-  (rational coefficients) evaluated by P475's certificate with the referee's C1-C3 (exact Bernstein coefficients, one
-  inner grid per (σ, K, m)), enclosures of relative width ≤ 2e-4 in ~1-2 s; `pool._shared_input` reads its midpoint
-  over the score-row baseline (σ → 0 gives the zero-logit factor). Refused: overlap halves (C4), widths outside 4..64,
-  m > 16, > 3 widths, RMS > 4. Gains within budget (Adam; SGD's W_z), SGD's output and value readings listed misses.
+- **P475 refereed and implemented; pool's shared-Gram stream stays refused (2026-12-12, O17(a)).** P471's reduction
+  evaluated by P475's certificate (C1-C3) encloses W_z's E tr(JCJC) to ≤ 2e-4 in 1-2 s and passes execution (branch
+  worktree-agent-a89d8e7d7632107b0 @ 4e00843), but SGD's W_v / W_out / W_in gains read 0.85-0.87 at logit RMS ≥ 1:
+  they need E pᵀCp and mixed-level Gram moments (P476). Not shipped.

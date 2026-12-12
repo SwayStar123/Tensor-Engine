@@ -20,12 +20,10 @@ from tensor_engine.calculus import (SHAMPOO2, Assignment, Chain, Grafted, Identi
                                     Sphere)
 from tensor_engine.claims import solver_certificates as SC
 from tensor_engine.claims.lipschitz import _growth
-from tensor_engine.errors import (DerivationError, FirstStepRefused, FrontendError, LimitRefusal,
-                                   UnsupportedMeasurementError)
+from tensor_engine.errors import DerivationError, FrontendError, LimitRefusal, UnsupportedMeasurementError
 from tensor_engine.exponents import ONE, Affine, Var
 from tensor_engine.frontend import trace
 from tensor_engine.graph import POSITION_INDEX, Graph
-from tensor_engine.gram_softmax import energy, scope_failure
 from tensor_engine.lp import SearchCertificate
 from tensor_engine.model_zoo.models import mlp, prenorm_mlp_stack
 from tensor_engine.newton_schulz import spectrum_status
@@ -278,15 +276,6 @@ POOL = {
         lambda: _pooled(pool_graph(shared=True, zero_logits=True), SGD),
         (lambda: _pooled(pool_graph(shared=True, zero_logits=True), SGD, data=DataLaw(targets=(0.5,) + (0.5 / 7,) * 7)),
          UnsupportedFirstStepError), (lambda: _pooled(_unequal_rows(), SGD), UnsupportedFirstStepError)),
-    "tensor_engine.primitives.pool:_shared_input": Plant(
-        lambda: _pooled(pool_graph(overlap=True, shared=True), SGD), lambda: _pooled(pool_graph(shared=True), SGD),
-        raises=UnsupportedFirstStepError),
-    "tensor_engine.gram_softmax:scope_failure": tuple(
-        Plant(lambda a=a: scope_failure(*a), lambda: scope_failure(16, (4, 64, 64), 4.0))
-        for a in ((17, (16,), 1.0), (4, (16, 16, 16, 16), 1.0), (4, (16, 3), 1.0), (4, (65,), 1.0), (4, (16,), 4.5),
-                  (4, (16,), 0.0))),
-    "tensor_engine.gram_softmax:energy": guards(energy.__wrapped__, (2, (4,), 1.0), [(2, (4,), 8.0)],
-                                                FirstStepRefused),     # uncached: the call is seen
     "tensor_engine.primitives.pool:_slot_kurtoses": guards(
         pool_module._slot_kurtoses, (softmax.row_law([[True, True]], 1.0, 2), np.ones(2), 3.0),
         [(softmax.row_law([[True, True]], 1.0, 2, constant=[False, True]), np.ones(2), 3.0)]),

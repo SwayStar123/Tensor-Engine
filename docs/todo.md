@@ -255,10 +255,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     with a Parseval tail) and E Σ√w (binomial series) are enclosures under `softmax_moments`' float bound, refused
     where wider than their tolerance: E Σ√w at n = 2 for score RMS ≥ 1, n = 4 for RMS ≥ 2, n ≤ 16 for RMS ≥ 3 (the
     series' tail at a peaked row decays like degree^-1/2; a moment-problem sandwich on the exact moments of w is the
-    way past), ρ near 1 at RMS ≥ 2. The pool's shared-Gram stream at logit RMS > 0 is certified (`gram_softmax`:
-    P471's reduction, P475's certificate; m ≤ 16, chain widths 4..64, ≤ 3 widths, RMS ≤ 4; overlap halves refused,
-    C4); its output and value readings stay independent (SGD 0.85-0.87 at RMS ≥ 1, listed misses: E pᵀCp not derived).
-    Refused until certified: Sinkhorn's first step (P472's σ²
+    way past), ρ near 1 at RMS ≥ 2. Refused until certified: the pool's shared-Gram stream at logit RMS > 0 (W_z's
+    E tr(JCJC) certified by P471 + P475, implemented on branch worktree-agent-a89d8e7d7632107b0 @ 4e00843; the value /
+    output readings need E pᵀCp, W_in mixed-level Gram moments: P476), Sinkhorn's first step (P472's σ²
     coefficients; a remainder uniform in the iterations, P474). Open: score RMS > 48
     (refused); top-k `Visibility.mask` → hypergeometric weights. `offset`'s E|x + c| off a Gaussian law is a triangle / Jensen enclosure read at its
     midpoint within `ENCLOSURE_TOLERANCE`, refused wider (tanh + 0.05, shifted sigmoid sums).
