@@ -108,11 +108,11 @@ def test_the_report_echoes_the_premises_and_what_each_certified_exponent_read():
 
 @needs_core
 def test_a_step_reading_an_attained_change_reports_the_premises_that_attain_it():
-    """The decay-gate mlp's steps that read its gate's attained change rest on `plants.GATE` (the reading row's premise,
-    no claim's), and say so."""
-    report = certificate.check([plants._gate_emitted()], certificate.DECIDED | {"desideratum coverage", "init coherence"})[0]
-    gated = {str(v) for v, (claims, premises) in report.reads.items() if plants.GATE in premises}
-    assert gated == {"sigma[W_h1]", "mu[W_h1]", "sigma[W_out]", "mu[W_out]"}, report.reads
+    """The decay-gate mlp's steps read its gate's attained change (row 46, and the recipe rows rebuilt for every step):
+    each rests on `plants.GATE` (the reading row's premise, no claim's) and says so."""
+    report, = certificate.check([plants._gate_emitted()])
+    assert all(verdict == "certified" for verdict in report.verdicts.values()), report.verdicts
+    assert all(plants.GATE in premises for _, premises in report.reads.values()), report.reads
     assert all(premise != plants.GATE for _, premise in rests.pairs())
 
 

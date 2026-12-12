@@ -307,16 +307,14 @@ def _infeasible():
     return _checked([f"row {value - 1} {form}" if k == rows[i] else line for k, line in enumerate(lines)])
 
 
-FORWARD = "random forward independence"     # stated for W_h1 and W_out; `sigma[W_in]`'s row 0 rests on it at W_in
-# premises mlp's rows rest on, unstated (the forward reading's two: for W_in, a one-hot lookup of a graph input)
-UNSTATED = ("unbuilt change independence", FORWARD, "vanishing Z-dot", "non-lazy tensor at W_in")
+FORWARD = "random forward independence"     # stated for W_h1 and W_out; `sigma[W_h1]`'s row 14 rests on it at W_h1
+UNSTATED = ("non-lazy tensor at W_in",)     # the premise mlp's rows rest on, unstated
 PROPAGATION = "propagation split's draw law"      # the premise of the propagation split a gain helper reads
 
 
 def _forward(decided: bool):
-    """The certificate with `FORWARD` stated, and also listed decided when ``decided``."""
-    token = quote(FORWARD, safe="")
-    return _checked(_lines() + [f"stated {token}"] + [f"decided {token} planted"] * decided, rebound=True)
+    """The certificate with `FORWARD` also listed decided when ``decided``."""
+    return _checked(_lines() + [f"decided {quote(FORWARD, safe='')} planted"] * decided, rebound=True)
 
 
 GATE = "attained gate change"      # a decay gate's attained change: its READINGS row's premise
@@ -342,8 +340,9 @@ def _gate_change_refused(report) -> bool:
 
 
 def _premises(drop: str = "", add: str = ""):
-    """The certificate with the `stated` line of premise ``drop`` left out and the line ``add`` added."""
-    token = quote(drop, safe="")
+    """The certificate with the `stated` line ``drop`` (a premise, or a premise and its op) left out and the line
+    ``add`` added."""
+    token = " ".join(quote(part, safe="") for part in drop.split(" @ "))
     return _checked([line for line in _lines() if not (drop and line == f"stated {token}")] + [add] * bool(add),
                     rebound=True)
 
@@ -716,12 +715,12 @@ PLANTS = {
               fired=_uncertified(CLEAN, "update as attained, decided by the engine"), silent=_certified(CLEAN),
               core=True),
         Plant(lambda: _forward(True), lambda: _forward(False),
-              fired=_uncertified("sigma[W_in]", f"{FORWARD}, decided by the engine"),
-              silent=lambda r: FORWARD not in _verdict(r, "sigma[W_in]"), core=True),
-        # E2: a premise stated for some ops is not stated for another op's rows (W_in's forward reads it)
-        Plant(_premises, lambda: _premises(add=f"stated {quote(FORWARD, safe='')} W_in"),
-              fired=_uncertified("sigma[W_in]", f"{FORWARD}, not stated for W_in (only for other ops)"),
-              silent=lambda r: FORWARD not in _verdict(r, "sigma[W_in]"), core=True),
+              fired=_uncertified("sigma[W_h1]", f"{FORWARD}, decided by the engine"),
+              silent=lambda r: FORWARD not in _verdict(r, "sigma[W_h1]"), core=True),
+        # E2: a premise stated for some ops is not stated for another op's rows (W_h1's forward reads it)
+        Plant(lambda: _premises(drop=f"{FORWARD} @ W_h1"), _premises,
+              fired=_uncertified("sigma[W_h1]", f"{FORWARD}, not stated for W_h1 (only for other ops)"),
+              silent=lambda r: FORWARD not in _verdict(r, "sigma[W_h1]"), core=True),
         # an attained change's lower replay is shown attained on its READINGS rows' premises (the gate's)
         Plant(lambda: _gate_checked(False), lambda: _gate_checked(True), fired=_gate_change_refused,
               silent=lambda r: not _gate_change_refused(r), core=True),
