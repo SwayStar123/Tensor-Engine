@@ -174,7 +174,8 @@ def clockBound (i : Input) : Bound :=
     if !i.positiveEps || i.zeroEps || !i.adamForm || x != y || !(0 < a && a ≤ 1 && 0 < b && b ≤ 1) then .assumed
     else if a > b then .clock
     else if a == b then .equal
-    else if x == H && b ≤ 1/2 then .run else .assumed
+    -- b1^2 < b2: `check_betas`' refusal (`adam_direction_bound` (a)), not a premise of `adam_horizon_bound`
+    else if x == H && b ≤ 1/2 && (1 - a) ^ 2 < 1 - b then .run else .assumed
   | none => .assumed
 
 def clockPremises (i : Input) : List Premise :=

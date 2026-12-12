@@ -82,7 +82,8 @@ theorem mom_limit {t : ℕ} (ht : t ≤ T) (a : Tag) :
 
 /-- **Every degree-1 pseudo-Lipschitz average of the executed network's row expressions converges in probability** to
     its expectation over the limit rows. -/
-theorem avg_limit {D : ℕ} (sel : Fin D → RE Tag Vec × ℕ) (hsel : ∀ d, (sel d).1.Reg net.Bdd ∧ (sel d).2 ≤ T)
+theorem avg_limit_sites {D : ℕ} (sel : Fin D → RE Tag Vec × ℕ) (hsel : ∀ d, (sel d).1.RegPW net.Bdd ∧ (sel d).2 ≤ T)
+    (hsite : ∀ d, (sel d).1.Sites (net.SiteNA T (net.Ostar T) (sel d).2))
     {f : (Fin D → ℝ) → ℝ} {L : ℝ} (hf : PseudoLipschitz f L 1) :
     ToConst (M := net.nMat T)
       (fun n Ws => (∑ i, f fun d =>
@@ -93,9 +94,22 @@ theorem avg_limit {D : ℕ} (sel : Fin D → RE Tag Vec × ℕ) (hsel : ∀ d, (
       (fun n Ws => (∑ i, f fun d => N.reR (N.aA T Ws i) (N.aZ T Ws i) (sel d).2 (sel d).1) / n)
       (∫ ξ, f (fun d => N.reR (N.uStar T (N.Ostar T) ξ) (N.zStar T (N.Ostar T) ξ) (sel d).2 (sel d).1)
         ∂(stdPi (N.K T))))
-    (avg_seq (Λ := 1) hreg hwf (noAtom_scaleLr_one hno) tendsto_const_nhds (fun _ => abs_one_le) abs_one_le sel hsel hf)
+    (avg_seq (Λ := 1) hreg hwf (noAtom_scaleLr_one hno) tendsto_const_nhds (fun _ => abs_one_le) abs_one_le sel hsel
+      ((congrArg (fun N : Net Tag Mat Vec => ∀ d, (sel d).1.Sites (N.SiteNA T (N.Ostar T) (sel d).2))
+        scaleLr_one).mpr hsite) hf)
   refine toConst_congr (fun n _ Ws => ?_) h
   simp only [reW_exRun hwf (hsel _).2]
+
+/-- `avg_limit_sites` for step-free kernels. -/
+theorem avg_limit {D : ℕ} (sel : Fin D → RE Tag Vec × ℕ) (hsel : ∀ d, (sel d).1.Reg net.Bdd ∧ (sel d).2 ≤ T)
+    {f : (Fin D → ℝ) → ℝ} {L : ℝ} (hf : PseudoLipschitz f L 1) :
+    ToConst (M := net.nMat T)
+      (fun n Ws => (∑ i, f fun d =>
+        net.reW (net.exRun T Ws (sel d).2).W (net.exRun T Ws (sel d).2).w (sel d).1 i) / n)
+      (∫ ξ, f (fun d => net.reR (net.uStar T (net.Ostar T) ξ) (net.zStar T (net.Ostar T) ξ) (sel d).2 (sel d).1)
+        ∂(stdPi (net.K T))) :=
+  avg_limit_sites hreg hwf hno sel (fun d => ⟨(hsel d).1.pw, (hsel d).2⟩) (fun d => RE.RegWith.sites
+      (fun p _ _ hp => NonSmooth.PExpr.noKinkAtom_of_stepFree _ _ p hp) _ (hsel d).1) hf
 
 /-- **The own-update limit.** For a forward use e of matrix k (by instruction a), the mean square of the executed own
     update ΔW row_(t+1)(e)/√n of Adam step t + 1 converges in probability to `ownStar` (`own_seq` at η ≡ 1). -/

@@ -4,7 +4,7 @@
    and events (`idA`, `idZ`; the moment events are m*, `idZ_mom`), its inputs in terms of the row functions
    (`xin_ideal`), its outer events as limits of the outer forms under consistency (`idZ_outer`), the stored limit
    moments as expectations over the limit rows (`mStar_int`), and the law of large numbers for vectors of ideal row
-   quantities (`ideal_rows_lln`). Mirrors `AdamBatch.IdealProg`. -/
+   quantities (`ideal_rows_lln`). Mirrors `AdamMlp.IdealProg`. -/
 import TensorEngine.Proofs.AttentionAdam.Consistent
 
 open MeasureTheory Finset

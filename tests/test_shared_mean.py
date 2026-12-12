@@ -199,5 +199,5 @@ def test_a_sum_read_through_a_norm_is_attained_only_where_coherent_along_its_who
     assert set(verdict.over) - set(verdict.coherent) == ({dims["f"]} if partial else set())
     derived = [derive_for(g, ADAM) for g in graphs]
     assert derived[0].forward["sum"] == derived[1].forward["sum"]
-    divisors = [s.statement for s in derived[1].stated if s.name == "attained divisors"]
-    assert any("scales of sum," in s for s in divisors) == partial, divisors
+    divisors = [s.name for s in derived[1].stated if s.family == "attained divisors"]
+    assert ("attained divisors at sum" in divisors) == partial, divisors

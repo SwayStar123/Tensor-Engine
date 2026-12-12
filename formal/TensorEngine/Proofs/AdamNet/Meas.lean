@@ -12,7 +12,8 @@ namespace TensorEngine.Programs.AdamNet
 open GenX AttentionAdam
 open AttentionAdam.Prog (MeasMS)
 
-variable {Tag Mat Vec : Type} [Fintype Tag] {net : Net Tag Mat Vec} {α : Type*} [MeasurableSpace α] {n : ℕ}
+variable {Tag Mat Vec : Type} [Fintype Tag] {net : Net Tag Mat Vec} {ker : NonSmooth.PExpr 1 → Prop}
+  {α : Type*} [MeasurableSpace α] {n : ℕ}
 
 /-! ### Measurability of the IR -/
 
@@ -21,7 +22,7 @@ omit [Fintype Tag] in
 theorem RE.measurable_eval {bdd : Vec → Prop} {u m : α → Tag → ℝ} {w : α → Vec → ℝ}
     (hu : ∀ a, Measurable fun x => u x a) (hm : ∀ a, Measurable fun x => m x a)
     (hw : ∀ v, Measurable fun x => w x v) :
-    ∀ e : RE Tag Vec, e.Reg bdd → Measurable fun x => e.eval (u x) (m x) (w x)
+    ∀ e : RE Tag Vec, e.RegWith ker bdd → Measurable fun x => e.eval (u x) (m x) (w x)
   | .row a, _ => hu a
   | .vpar v, _ => hw v
   | .cst _, _ => measurable_const
@@ -31,14 +32,15 @@ theorem RE.measurable_eval {bdd : Vec → Prop} {u m : α → Tag → ℝ} {w : 
         (measurable_eval hu hm hw e h.2)
   | .lip _ e, h => h.1.continuous.measurable.comp (measurable_eval hu hm hw e h.2)
   | .bmul _ e e', h =>
-      ((RE.ker_lip h.2.1 h.2.2.1).continuous.measurable.comp (measurable_eval hu hm hw e h.2.2.2.1)).mul
+      ((NonSmooth.PExpr.measurable_eval _ h.2.1.wf).comp (measurable_pi_iff.2 fun i => by
+        fin_cases i
+        exact measurable_eval hu hm hw e h.2.2.2.1)).mul
         (measurable_eval hu hm hw e' h.2.2.2.2)
   | .vmul v e, h => (hw v).mul (measurable_eval hu hm hw e h.2)
 
-
 namespace Net
 
-variable (hins : ∀ a, (net.ins a).Reg net.Bdd)
+variable (hins : ∀ a, (net.ins a).RegWith ker net.Bdd)
 include hins
 
 /-- The rows are measurable in the matrix-use outputs, moments and parameters. -/
@@ -65,11 +67,10 @@ theorem measurable_rowVal {fb m : α → Tag → ℝ} {w : α → Vec → ℝ} (
   · simp only [rowVal_of_mom hi]
     exact measurable_const
 
-
 /-- A row expression is measurable in the matrix-use outputs, moments and parameters. -/
 theorem measurable_ev {fb m : α → Tag → ℝ} {w : α → Vec → ℝ} (hfb : ∀ a, Measurable fun x => fb x a)
     (hm : ∀ a, Measurable fun x => m x a) (hw : ∀ v, Measurable fun x => w x v) {e : RE Tag Vec}
-    (he : e.Reg net.Bdd) : Measurable fun x => net.ev (fb x) (m x) (w x) e :=
+    (he : e.RegWith ker net.Bdd) : Measurable fun x => net.ev (fb x) (m x) (w x) e :=
   RE.measurable_eval (measurable_rowVal hins hfb hm hw) hm hw e he
 
 /-- The matrix-use outputs and moments of ranks below a, read inside the pass of a. -/
@@ -100,7 +101,7 @@ theorem measurable_pass (a : Tag) :
       exact (ih _ (hk ▸ hb) b rfl).2
     · simp only [passM, hb, ↓reduceDIte]
       exact measurable_const
-  have hx : ∀ e : RE Tag Vec, e.Reg net.Bdd → ∀ i, Measurable fun x =>
+  have hx : ∀ e : RE Tag Vec, e.RegWith ker net.Bdd → ∀ i, Measurable fun x =>
       net.ev (fun b => passFb net W w a x b i) (passM net W w a x) (fun v => w x v i) e :=
     fun e he i => measurable_ev hins (fun b => hfb b i) hm (fun v => hw v i) he
   have hR := hins a
@@ -141,9 +142,8 @@ theorem measurable_pass (a : Tag) :
     exact ⟨fun _ => measurable_const,
       (Finset.measurable_sum _ fun i _ => (hx e hR.1 i).mul (hx e' hR.2 i)).div_const _⟩
 
-
 /-- A row expression of the network is measurable in the weights. -/
-theorem measurable_reW {e : RE Tag Vec} (he : e.Reg net.Bdd) (i : Fin n) :
+theorem measurable_reW {e : RE Tag Vec} (he : e.RegWith ker net.Bdd) (i : Fin n) :
     Measurable fun x => net.reW (W x) (w x) e i :=
   measurable_ev hins (fun b => (measurable_pass hins hW hw b).1 i)
     (fun b => (measurable_pass hins hW hw b).2) (fun v => hw v i) he
@@ -170,7 +170,7 @@ namespace Net
 
 section Run
 
-variable (hreg : net.Reg)
+variable (hreg : net.RegWith ker)
 include hreg
 
 /-- A step of Adam keeps a state measurable. -/
@@ -210,7 +210,7 @@ end Run
 
 section Exec
 
-variable [Fintype Mat] [Fintype Vec] (hreg : net.Reg) (T t : ℕ)
+variable [Fintype Mat] [Fintype Vec] (hreg : net.RegWith ker) (T t : ℕ)
 include hreg
 
 theorem measurable_exRun : MeasState fun Ws : Idx (net.nMat T) n → ℝ => net.exRun T Ws t :=
@@ -223,13 +223,13 @@ theorem measurable_exMom (a : Tag) :
   measurable_momW hreg.ins (measurable_exRun hreg T t).W (measurable_exRun hreg T t).w a
 
 /-- A row expression of the executed run is measurable in the program's array. -/
-theorem measurable_exRow {e : RE Tag Vec} (he : e.Reg net.Bdd) (i : Fin n) :
+theorem measurable_exRow {e : RE Tag Vec} (he : e.RegWith ker net.Bdd) (i : Fin n) :
     Measurable fun Ws : Idx (net.nMat T) n → ℝ =>
       net.reW (net.exRun T Ws t).W (net.exRun T Ws t).w e i :=
   measurable_reW hreg.ins (measurable_exRun hreg T t).W (measurable_exRun hreg T t).w he i
 
 /-- The executed own update of a matrix at coordinate i is measurable in the program's array. -/
-theorem measurable_exOwn (k : Mat) {e : RE Tag Vec} (he : e.Reg net.Bdd) (i : Fin n) :
+theorem measurable_exOwn (k : Mat) {e : RE Tag Vec} (he : e.RegWith ker net.Bdd) (i : Fin n) :
     Measurable fun Ws : Idx (net.nMat T) n → ℝ => Ops.linear (1 / Real.sqrt n)
       (fun i j => (net.exRun T Ws (t + 1)).W k i j - (net.exRun T Ws t).W k i j)
       (net.reW (net.exRun T Ws (t + 1)).W (net.exRun T Ws (t + 1)).w e) i := by
@@ -239,7 +239,7 @@ theorem measurable_exOwn (k : Mat) {e : RE Tag Vec} (he : e.Reg net.Bdd) (i : Fi
       (measurable_exRow hreg T (t + 1) he j)).mul_const _
 
 /-- The executed vector own update at coordinate i is measurable in the program's array. -/
-theorem measurable_exVown {D : ℕ} (vs : Fin D → Vec) {rs : Fin D → RE Tag Vec} (hrs : ∀ d, (rs d).Reg net.Bdd)
+theorem measurable_exVown {D : ℕ} (vs : Fin D → Vec) {rs : Fin D → RE Tag Vec} (hrs : ∀ d, (rs d).RegWith ker net.Bdd)
     (i : Fin n) :
     Measurable fun Ws : Idx (net.nMat T) n → ℝ => ∑ d, ((net.exRun T Ws (t + 1)).w (vs d) i -
       (net.exRun T Ws t).w (vs d) i) * net.reW (net.exRun T Ws (t + 1)).W (net.exRun T Ws (t + 1)).w (rs d) i :=

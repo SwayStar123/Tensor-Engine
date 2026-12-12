@@ -51,8 +51,6 @@ def rests : List (String × String) := [
   ("dropout_forward", "mask-independent gradient"),
   ("dropout_fresh_pair", "fresh masks"),
   ("dropout_noise", "fresh masks"),
-  ("equicorrelated_sum", "feature-reduction init mean"),
-  ("equicorrelated_sum", "feature-reduction trained-change coherence"),
   ("equicorrelated_sum", "position-reduction initialization independence and trained-change coherence"),
   ("exact_law_level", "Gaussian gate seeds"),
   ("flat_singular_value", "flat_gradient_spectrum"),
@@ -67,7 +65,6 @@ def rests : List (String × String) := [
   ("linear_init_forward", "random forward independence"),
   ("linear_init_forward", "unbuilt change independence"),
   ("linear_init_forward", "vanishing Z-dot"),
-  ("mul_delta", "aligned routed product"),
   ("muon_operator_norm", "orthogonal_flat_spectrum"),
   ("muon_rank_cap", "orthogonal saturated Newton-Schulz branch"),
   ("muon_rank_cap", "orthogonal_flat_spectrum"),
@@ -130,7 +127,8 @@ def restsAt : List (String × String) := [
 
 def readingsAt : List (String × String) := [
   ("floor_bound=0", "floored divisor eps-free branch"),
-  ("floor_bound=1", "floored divisor floor-bound branch")
+  ("floor_bound=1", "floored divisor floor-bound branch"),
+  ("divisor", "attained divisors")
 ]
 
 end TensorEngine.Generated
