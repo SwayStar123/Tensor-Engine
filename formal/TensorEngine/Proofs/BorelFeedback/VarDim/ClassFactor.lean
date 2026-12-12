@@ -271,11 +271,11 @@ lemma class_block_reconstruction (dead : Set ℕ) (b : Coefficients L) (t : Row 
   exact embed_same_class dead b t c _ _ _ _ (he _) (he _)
 
 /-- Fubini localization of a common null set and Borel envelopes to a class marginal. -/
-lemma class_localize_envelope {ι : Type*} [Fintype ι]
-    {ν : Measure (Row (Fintype.card ι))} {d : ℕ} {μ : Measure (Row d)}
+lemma class_localize_envelope {e : ℕ}
+    {ν : Measure (Row e)} {d : ℕ} {μ : Measure (Row d)}
     [IsProbabilityMeasure ν] [IsProbabilityMeasure μ] (r₀ : ℝ)
-    (D : ℝ → Row d × Row (Fintype.card ι) → ℝ)
-    (N : Set (Row d × Row (Fintype.card ι))) (hN : MeasurableSet N) (hz : (μ.prod ν) N = 0)
+    (D : ℝ → Row d × Row e → ℝ)
+    (N : Set (Row d × Row e)) (hN : MeasurableSet N) (hz : (μ.prod ν) N = 0)
     (hm : ∀ r, Measurable (D r)) (hg : ∀ r, 0 < r → r ≤ r₀ → Integrable (D r) (μ.prod ν)) :
     ∃ N' : Set (Row d), MeasurableSet N' ∧ μ N' = 0 ∧
       (∀ u ∉ N', ∀ᵐ v ∂ν, (u,v) ∉ N) ∧
@@ -298,7 +298,6 @@ lemma class_localize_envelope {ι : Type*} [Fintype ι]
   · intro r hr hrr
     exact (integral_prod (D r) (hg r hr hrr)).symm
 
-universe u
 
 /-- Class factorization, class-diagonal reconstruction, and localization by sections. -/
 theorem vardim_class_factor (h : Valid P p q K) (hk : k ≤ K) :
@@ -306,10 +305,10 @@ theorem vardim_class_factor (h : Valid P p q K) (hk : k ≤ K) :
     (∀ dead b t (x y : Row k) c, P.mask c x = P.mask c y →
       P.mask c (P.embed p dead b k t (pick (P.pos p k) x) (pick (P.deadAt p dead k) x)) =
       P.mask c (P.embed p dead b k t (pick (P.pos p k) y) (pick (P.deadAt p dead k) y))) ∧
-    ∀ {ι : Type u} [Fintype ι] {ν : Measure (Row (Fintype.card ι))} {d : ℕ} {μ : Measure (Row d)}
+    ∀ {e : ℕ} {ν : Measure (Row e)} {d : ℕ} {μ : Measure (Row d)}
       [IsProbabilityMeasure ν] [IsProbabilityMeasure μ] (r₀ : ℝ)
-      (D : ℝ → Row d × Row (Fintype.card ι) → ℝ)
-      (N : Set (Row d × Row (Fintype.card ι))), MeasurableSet N → (μ.prod ν) N = 0 →
+      (D : ℝ → Row d × Row e → ℝ)
+      (N : Set (Row d × Row e)), MeasurableSet N → (μ.prod ν) N = 0 →
       (∀ r, Measurable (D r)) → (∀ r, 0 < r → r ≤ r₀ → Integrable (D r) (μ.prod ν)) →
       ∃ N' : Set (Row d), MeasurableSet N' ∧ μ N' = 0 ∧
         (∀ u ∉ N', ∀ᵐ v ∂ν, (u,v) ∉ N) ∧

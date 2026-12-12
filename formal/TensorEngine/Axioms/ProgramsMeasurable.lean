@@ -43,6 +43,7 @@ namespace TensorEngine
 #print axioms vardim_rank_local_identity_holds
 #print axioms vardim_feedback_box_identity_holds
 #print axioms vardim_hybrid_box_identity_holds
+#print axioms vardim_exact_rank_identity_holds
 #print axioms vardim_feedback_rank_box_identity_holds
 #print axioms vardim_dominating_rank_rigidity_identity_holds
 #print axioms vardim_rankfree_box_identity_holds
@@ -82,7 +83,7 @@ namespace TensorEngine
 #print axioms BorelFeedback.VarDim.instance_companion
 #print axioms BorelFeedback.VarDim.instance_initial_scalars
 #print axioms BorelFeedback.VarDim.instance_necessity
-#print axioms BorelFeedback.VarDim.refocusing_self_loop_erratum
+#print axioms BorelFeedback.VarDim.refocusing_self_loop
 #print axioms BorelFeedback.VarDim.instance_reordering_boxes
 #print axioms BorelFeedback.VarDim.instance_nontrivial_rank_event
 #print axioms BorelFeedback.VarDim.square_hybrid

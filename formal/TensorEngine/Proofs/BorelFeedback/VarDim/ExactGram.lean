@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.BorelFeedback.VarDim.ExactPrefix
 import TensorEngine.Proofs.BorelFeedback.VarDim.ExactRelation
 import TensorEngine.Proofs.BorelFeedback.VarDim.RankBox
 
@@ -48,5 +49,31 @@ theorem exact_lifted_gram_rate (h : Valid P p (.hybrid ∅ b) K) (hl : ActiveLim
         ((measurable_pi_apply j).comp ((ha i).1.comp measurable_snd)).mul
           ((measurable_pi_apply j).comp hY)
     exact exact_relation_rate h hl le_rfl c (measurableSet_eq_fun hm measurable_const) (he i)
+
+/-- Fixed-centre prefix ranks, local identities and lifted kernels with varying coefficients. -/
+theorem vardim_exact_rank :
+    ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ}
+    (P : Program C M L) (p : Scales) (v : Convention) (F : Filter (PosProfile C)) (b : Coefficients L),
+    Valid P p (.hybrid ∅ b) K → ActiveLimits P v p F K →
+    (∀ k ≤ K, Rate F fun n => matsLaw M (Width n) (P.rankEvent p v n k)ᶜ) ∧
+    (∀ k ≤ K, ∀ w : Fin (2*M), Rate F fun n => matsLaw M (Width n) {W |
+      Module.finrank ℝ (windowSpan P v k w n W) ≠ (liveInputs P p k w).card}) ∧
+    (∀ k ≤ K, ∀ c : C, ∀ A : Set (Row k × Row L), MeasurableSet A → LocalIdentity P p b c A →
+      Rate F fun n => matsLaw M (Width n) {W |
+        ∃ i : Fin (Width n), i.val < n.1 c ∧ Program.observe P v c n W i ∉ A}) ∧
+    ∀ (c : C) (d r : ℕ) (Y : Row K × Row L → Row d) (a : Fin r → Row L → Row d),
+      Measurable Y → (∀ i, P.osc p ∅ b (P.classTest c (fun x => Y x i))) →
+      (∀ i, Measurable (a i) ∧ ContinuousAt (a i) (P.pop p K).θ) →
+      LinearIndependent ℝ (fun i => a i (P.pop p K).θ) →
+      Submodule.span ℝ (Set.range fun i => a i (P.pop p K).θ) = matrixKer (popGramOf P c p Y) →
+      (∀ i, LocalIdentity P p b c {x | ∑ j, a i x.2 j * Y x j = 0}) →
+      Rate F fun n => matsLaw M (Width n) {W |
+        (gram P v c Y n W).rank ≠ (popGramOf P c p Y).rank ∨
+        matrixKer (gram P v c Y n W) ≠ Submodule.span ℝ (Set.range (fun j => a j (P.parameters v n K W)))} := by
+  intro C _ _ _ M L K P p v F b h hl
+  exact ⟨fun _ hk => exact_rank_event_rate h hl hk,
+    fun _ hk => exact_prefix_rank_rate h hl hk,
+    fun _ hk c _ => exact_relation_rate h hl hk c,
+    fun c _ _ Y a => exact_lifted_gram_rate h hl c Y a⟩
 
 end TensorEngine.BorelFeedback.VarDim

@@ -1,6 +1,6 @@
 /- Proofs of the generated claim statements of area ProgramsMeasurable (`Generated/ProgramsMeasurable.lean`, from
-   `tensor_engine/claims/programs_measurable.py`): P76 Theorems A and B (`Programs/Measurable/Master.lean`), a.s.
-   under any coupling by first Borel–Cantelli (`ProgramsAS.ae_tendsto_of_summable`), the PL identification of the
+   `tensor_engine/claims/programs_measurable.py`): polynomial and controlled limits (`Programs/Measurable/Master.lean`),
+   a.s. under any coupling by first Borel–Cantelli (`ProgramsAS.ae_tendsto_of_summable`), the PL identification of the
    limit (`PLLimit.lean`), zero, rank and Gram stability (`RankStability.lean`, `GramStability.lean`), the witnesses
    (`Witness.lean`, `WitnessCtrl.lean`, `WitnessLimit.lean`), TP3's Z (`Identify.lean`), with initial vectors
    (`TPCor/BorelZInit.lean`) and TP1's / TP2's Gaussian forms with input G-vars (`TPCor/BorelMaster.lean`).
@@ -169,6 +169,9 @@ theorem vardim_feedback_box_identity_holds : vardim_feedback_box_identity :=
 
 theorem vardim_hybrid_box_identity_holds : vardim_hybrid_box_identity :=
   @BorelFeedback.VarDim.vardim_hybrid_box
+
+theorem vardim_exact_rank_identity_holds : vardim_exact_rank_identity :=
+  @BorelFeedback.VarDim.vardim_exact_rank
 
 theorem vardim_feedback_rank_box_identity_holds : vardim_feedback_rank_box_identity :=
   @BorelFeedback.VarDim.vardim_feedback_rank_box

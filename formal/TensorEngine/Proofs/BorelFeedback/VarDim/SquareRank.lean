@@ -1,6 +1,5 @@
 import TensorEngine.Proofs.BorelFeedback.PopulationRank
 import TensorEngine.Proofs.BorelFeedback.VarDim.ExactGram
-import TensorEngine.Proofs.BorelFeedback.VarDim.ExactPrefix
 import TensorEngine.Proofs.BorelFeedback.VarDim.SquareTests
 
 open MeasureTheory Filter Finset

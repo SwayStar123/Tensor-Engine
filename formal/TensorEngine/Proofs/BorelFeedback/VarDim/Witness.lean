@@ -188,7 +188,7 @@ def selfLoopProgram : Program (Fin 2) 4 0 where
   momentClass := Fin.elim0
 
 /-- A positive refocusing exponent need not make its own edge ratio diverge. -/
-theorem refocusing_self_loop_erratum :
+theorem refocusing_self_loop :
     ∃ (U : Usage (Fin 2) 4) (T : Refocusing U 7 0),
       U.skeleton = selfLoopProgram ∧ U.skeleton.edge 7 = (0,0) ∧
       Refocusing.exponent U T 0 = 1 ∧

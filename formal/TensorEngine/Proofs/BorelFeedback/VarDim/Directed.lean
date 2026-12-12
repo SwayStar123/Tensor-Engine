@@ -16,7 +16,7 @@ open Programs Programs.Measurable VardimReal VardimReal.Forward
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ}
 variable (P : Program C M L) (c : C) (f : Row K × Row L → ℝ)
 
-/-- A reordered execution uses the same samples and observables after unpermuting G and scalar indices. -/
+/-- Reordering preserves the specified average on every draw and permutes the scalar vector. -/
 structure Reordered where
   program : Program C M L
   test : Row K × Row L → ℝ

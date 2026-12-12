@@ -1,5 +1,5 @@
-"""The master theorem for Borel nonlinearities and tests: polynomially bounded with any transposes (NETSOR⊤, P76
-Theorem A) and controlled with one orientation per matrix (NETSOR, P76 Theorem B).
+"""The master theorem for Borel nonlinearities and tests: polynomially bounded with any transposes
+(NETSOR⊤) and controlled with one orientation per matrix (NETSOR).
 
 Lean: statements generated into `formal/TensorEngine/Generated/ProgramsMeasurable.lean`; proofs in
 `formal/TensorEngine/Proofs/ProgramsMeasurable.lean` (lemmas under `formal/TensorEngine/Proofs/Programs/Measurable/`).
@@ -28,6 +28,8 @@ LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.Initial.ZDefs",
                                  "TensorEngine.Proofs.BorelFeedback.VarDim.CompanionExecution",
                                  "TensorEngine.Proofs.BorelFeedback.VarDim.DirectedMomentFree",
                                  "TensorEngine.Proofs.BorelFeedback.VarDim.Directed",
+                                 "TensorEngine.Proofs.BorelFeedback.VarDim.ExactPrefix",
+                                 "TensorEngine.Proofs.BorelFeedback.VarDim.ExactRelation",
                                  "TensorEngine.Proofs.BorelFeedback.VarDim.RankBox")
 LEAN_OPENS = ("MeasureTheory", "Filter", "scoped Topology", "scoped MatrixOrder", "scoped Matrix")
 LEAN_UNIVERSES = ("u",)
@@ -63,7 +65,7 @@ EXTRA_THEOREMS: tuple[str, ...] = (
     "BorelFeedback.VarDim.instance_companion",
     "BorelFeedback.VarDim.instance_initial_scalars",
     "BorelFeedback.VarDim.instance_necessity",
-    "BorelFeedback.VarDim.refocusing_self_loop_erratum",
+    "BorelFeedback.VarDim.refocusing_self_loop",
     "BorelFeedback.VarDim.instance_reordering_boxes",
     "BorelFeedback.VarDim.instance_nontrivial_rank_event",
     "BorelFeedback.VarDim.square_hybrid",
@@ -106,10 +108,10 @@ NETSOR_MEASURABLE_MASTER_RATE = Claim(
              "tests (indicators) beyond the pseudo-Lipschitz class of `netsor_general_master_as`"),
     statement=("NETSOR⊤ with Gaussian n x n matrices, each used any number of times in either orientation "
                "(transposes in any order), no nondegeneracy; every nonlinearity φ_k Borel with |φ_k(u)| <= "
-               "A(1 + ‖u‖)^p (P76 Theorem A, TP3 [N:186-200]'s hypotheses: Borel measurability and polynomial "
+               "A(1 + ‖u‖)^p (TP3 [N:186-200]'s hypotheses: Borel measurability and polynomial "
                "bounds, no continuity). For every Borel polynomially bounded test ψ, ψ is μ_K-integrable and for "
                "every ε > 0 and every s there is C < ∞ with P(|(1/n) Σ_i ψ(g_i) − E ψ(Z)| >= ε) <= C/nˢ for every "
-               "n >= 1 (P76 states s = 2; the proof runs at moment order 4s + 4), "
+               "n >= 1 (the proof runs at moment order 4s + 4), "
                "Z ~ μ_K the limit row law: μ_(k+1) is the law of (u, c_*ᵀY(u) + d_*ᵀU(u) + √q_* N), u ~ μ_k, "
                "N ~ N(0, 1) independent, with c_*, d_* the population regression of the new input on the retained "
                "same-class inputs, applied to their G-vars Y, and on the retained opposite-class inputs U (the Stein "
@@ -142,10 +144,10 @@ NETSOR_CONTROLLED_MASTER_RATE = Claim(
     statement=("NETSOR with Gaussian n x n matrices, each used any number of times in one orientation only (a "
                "matrix used only transposed counts as its transpose); every nonlinearity φ_k Borel and controlled, "
                "|φ_k(u)| <= A e^{B‖u‖^β} with 0 < β < 2 (TP1 `defn:controlled` with exponent 2 − ε, 0 < ε <= 2: "
-               "ε = 2 is the bounded case, covered with any β; a literal ε > 2 is ill-posed, P76 §9.3; P76 Theorem "
-               "B, no continuity). For every Borel controlled test ψ of the G-vars, ψ is μ_K-integrable and for "
+               "ε = 2 is the bounded case, covered with any β; a literal ε > 2 is ill-posed; no "
+               "continuity). For every Borel controlled test ψ of the G-vars, ψ is μ_K-integrable and for "
                "every ε > 0 and every s there is C < ∞ with P(|(1/n) Σ_i ψ(g_i) − E ψ(Z)| >= ε) <= C/nˢ for every "
-               "n >= 1 (P76 states s = 2), "
+               "n >= 1, "
                "Z ~ μ_K the limit row law of `netsor_measurable_master_rate` (here with no Stein correction: no "
                "input is retained in the opposite class). Hence a.s. convergence under any coupling of the widths, "
                "for each fixed test. C is not explicit. TP1's initial G-vars with means (N6) are reached by a "
@@ -838,10 +840,10 @@ open BorelFeedback.VarDim in
     (∀ dead b t (x y : BorelFeedback.Row k) c, P.mask c x = P.mask c y →
       P.mask c (P.embed p dead b k t (BorelFeedback.pick (P.pos p k) x) (BorelFeedback.pick (P.deadAt p dead k) x)) =
       P.mask c (P.embed p dead b k t (BorelFeedback.pick (P.pos p k) y) (BorelFeedback.pick (P.deadAt p dead k) y))) ∧
-    ∀ {ι : Type u} [Fintype ι] {ν : Measure (BorelFeedback.Row (Fintype.card ι))} {d : ℕ} {μ : Measure (BorelFeedback.Row d)}
+    ∀ {e : ℕ} {ν : Measure (BorelFeedback.Row e)} {d : ℕ} {μ : Measure (BorelFeedback.Row d)}
       [IsProbabilityMeasure ν] [IsProbabilityMeasure μ] (r₀ : ℝ)
-      (D : ℝ → BorelFeedback.Row d × BorelFeedback.Row (Fintype.card ι) → ℝ)
-      (N : Set (BorelFeedback.Row d × BorelFeedback.Row (Fintype.card ι))), MeasurableSet N → (μ.prod ν) N = 0 →
+      (D : ℝ → BorelFeedback.Row d × BorelFeedback.Row e → ℝ)
+      (N : Set (BorelFeedback.Row d × BorelFeedback.Row e)), MeasurableSet N → (μ.prod ν) N = 0 →
       (∀ r, Measurable (D r)) → (∀ r, 0 < r → r ≤ r₀ → Integrable (D r) (μ.prod ν)) →
       ∃ N' : Set (BorelFeedback.Row d), MeasurableSet N' ∧ μ N' = 0 ∧
         (∀ u ∉ N', ∀ᵐ v ∂ν, (u,v) ∉ N) ∧
@@ -985,6 +987,47 @@ open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
     (P.globalPoly K →
       (∀ b, EnvelopeMoments P .source b (K := K) (fun n : widthBox (C := C) R => n.val)) ∧
       (GlobalPoly f → BalancedModes.{u} P .source c f R))
+""",
+)
+
+VARDIM_EXACT_RANK = Claim(
+    name="vardim_exact_rank",
+    used_by="No rule reads it: rank and kernel stability with scalar-dependent regression coefficients",
+    statement=(
+        "Fix a reference population. Assume exact reconstruction with no dead slots, regular scalars and joint "
+        "oscillation control of the reconstructed inputs and moments, with the active scale limits along F. "
+        "At each prefix, the rank event holds and each orientation's input span has dimension equal to its "
+        "positive-pivot count, except with O(m⁻ˢ) probability for every s in minimum width m. The same failure "
+        "bound holds for simultaneous active-row transfer of each Borel class relation valid after reconstruction "
+        "for all nearby scalars off one reduced-law null set. For Borel features with the same oscillation control, "
+        "suppose measurable lifts are continuous at the centre, form a basis of the population Gram kernel there "
+        "and annihilate the features in this local sense. Then the empirical Gram has the population rank and "
+        "kernel spanned by the lifts at the empirical scalars, with the same failure bounds."
+    ),
+    terms=(),
+    lean_identity="""
+open Programs VardimReal VardimReal.Forward BorelFeedback.VarDim in
+∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ}
+    (P : BorelFeedback.VarDim.Program C M L) (p : Scales) (v : Convention)
+      (F : Filter (PosProfile C)) (b : BorelFeedback.Coefficients L),
+    Valid P p (.hybrid ∅ b) K → ActiveLimits P v p F K →
+    (∀ k ≤ K, BorelFeedback.VarDim.Rate F fun n => matsLaw M (Width n) (P.rankEvent p v n k)ᶜ) ∧
+    (∀ k ≤ K, ∀ w : Fin (2*M), BorelFeedback.VarDim.Rate F fun n => matsLaw M (Width n) {W |
+      Module.finrank ℝ (windowSpan P v k w n W) ≠ (liveInputs P p k w).card}) ∧
+    (∀ k ≤ K, ∀ c : C, ∀ A : Set (BorelFeedback.Row k × BorelFeedback.Row L),
+      MeasurableSet A → LocalIdentity P p b c A →
+      BorelFeedback.VarDim.Rate F fun n => matsLaw M (Width n) {W |
+        ∃ i : Fin (Width n), i.val < n.1 c ∧ BorelFeedback.VarDim.Program.observe P v c n W i ∉ A}) ∧
+    ∀ (c : C) (d r : ℕ) (Y : BorelFeedback.Row K × BorelFeedback.Row L → BorelFeedback.Row d)
+      (a : Fin r → BorelFeedback.Row L → BorelFeedback.Row d),
+      Measurable Y → (∀ i, P.osc p ∅ b (P.classTest c (fun x => Y x i))) →
+      (∀ i, Measurable (a i) ∧ ContinuousAt (a i) (P.pop p K).θ) →
+      LinearIndependent ℝ (fun i => a i (P.pop p K).θ) →
+      Submodule.span ℝ (Set.range fun i => a i (P.pop p K).θ) = BorelFeedback.matrixKer (popGramOf P c p Y) →
+      (∀ i, LocalIdentity P p b c {x | ∑ j, a i x.2 j * Y x j = 0}) →
+      BorelFeedback.VarDim.Rate F fun n => matsLaw M (Width n) {W |
+        (gram P v c Y n W).rank ≠ (popGramOf P c p Y).rank ∨
+        BorelFeedback.matrixKer (gram P v c Y n W) ≠ Submodule.span ℝ (Set.range (fun j => a j (P.parameters v n K W)))}
 """,
 )
 
@@ -1158,7 +1201,8 @@ VARDIM_FEEDBACK_RATIO_MODES = Claim(
         "base width. Class rows are exchangeable; fixed arrays of distinct active rows converge weakly with the "
         "scalars to independent class laws and the frozen scalar at ρ. Bounded tests or globally polynomial programs "
         "and tests give finite Lʳ average convergence, active-row mean convergence and conditional L¹ at the "
-        "population centre; conditional almost-sure convergence requires a summable inverse power. Program growth "
+        "population centre; conditional a.s. convergence is guaranteed if some inverse power is "
+        "summable. Program growth "
         "alone gives envelope moments in every class. ConstantHyp also gives setwise row convergence."
     ),
     terms=(),
@@ -1214,7 +1258,8 @@ VARDIM_CONTROLLED_FORWARD = Claim(
     name="vardim_controlled_forward",
     used_by="No rule reads it: source normalization of forward controlled feedback",
     statement=(
-        "For forward-only programs with exact zero-pivot reconstruction and controlled subquadratic exponential "
+        "For forward-only programs with regular scalars (Borel maps continuous at their population inputs), "
+        "exact zero-pivot reconstruction and controlled subquadratic exponential "
         "envelopes after composition for gates, moments and test at unit scales, all prefix populations are centred "
         "Gaussian. With source normalization over arbitrary positive widths, scalars and the class average track the "
         "unit-scale population with uniform O(m⁻ˢ) tails for every s in minimum width m and almost surely on each "
@@ -1242,10 +1287,13 @@ VARDIM_DIRECTED_FEEDBACK = Claim(
         "s in minimum width m at actual ratios for scalars and class averages. Tracking holds in probability as m "
         "grows and almost surely on schedules with a summable inverse power and on polynomial lattices. Fixed "
         "bounded continuous row products and bounded-test marginal modes hold on the box; globally polynomial "
-        "program and test upgrades are on polynomial lattices. Finite supplied reorderings must preserve every "
-        "executed average and scalar up to relabelling and satisfy admission on their own boxes; their centres agree "
-        "on overlaps and give uniform tails on the union. ConstantHyp throughout gives rigidity and rank stability. "
-        "With one orientation per matrix and controlled exact admission, unit-scale centred Gaussian populations "
+        "program and test upgrades are on polynomial lattices. Each of finitely many supplied "
+        "reorderings must be admitted "
+        "on its own closed image and preserve the specified class/test average on every draw and the scalar vector "
+        "up to permutation. Centres agree on overlaps and tails are uniform on the union. ConstantHyp throughout "
+        "the closed image gives rigidity and rank stability. "
+        "With regular scalars, exact reconstruction, controlled envelopes and one orientation per matrix, "
+        "unit-scale centred Gaussian populations "
         "give all-width tails and almost-sure lattice tracking."
     ),
     terms=(),
@@ -1299,7 +1347,7 @@ CLAIMS = (NETSOR_MEASURABLE_MASTER_RATE, NETSOR_MEASURABLE_PL_LIMIT, NETSOR_MEAS
           VARDIM_RANK_LOCAL,
           VARDIM_FEEDBACK_BOX,
           VARDIM_HYBRID_BOX,
-          VARDIM_FEEDBACK_RANK_BOX,
+          VARDIM_EXACT_RANK, VARDIM_FEEDBACK_RANK_BOX,
           VARDIM_DOMINATING_RANK_RIGIDITY,
           VARDIM_RANKFREE_BOX,
           VARDIM_DIRECTED_MOMENT_FREE,

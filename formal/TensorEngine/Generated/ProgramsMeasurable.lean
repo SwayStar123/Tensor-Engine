@@ -10,6 +10,8 @@ import TensorEngine.Proofs.BorelFeedback.ModeModel
 import TensorEngine.Proofs.BorelFeedback.VarDim.CompanionExecution
 import TensorEngine.Proofs.BorelFeedback.VarDim.DirectedMomentFree
 import TensorEngine.Proofs.BorelFeedback.VarDim.Directed
+import TensorEngine.Proofs.BorelFeedback.VarDim.ExactPrefix
+import TensorEngine.Proofs.BorelFeedback.VarDim.ExactRelation
 import TensorEngine.Proofs.BorelFeedback.VarDim.RankBox
 open MeasureTheory
 open Filter
@@ -21,7 +23,7 @@ namespace TensorEngine
 
 universe u
 
-/-- NETSOR⊤ with Gaussian n x n matrices, each used any number of times in either orientation (transposes in any order), no nondegeneracy; every nonlinearity φ_k Borel with |φ_k(u)| <= A(1 + ‖u‖)^p (P76 Theorem A, TP3 [N:186-200]'s hypotheses: Borel measurability and polynomial bounds, no continuity). For every Borel polynomially bounded test ψ, ψ is μ_K-integrable and for every ε > 0 and every s there is C < ∞ with P(|(1/n) Σ_i ψ(g_i) − E ψ(Z)| >= ε) <= C/nˢ for every n >= 1 (P76 states s = 2; the proof runs at moment order 4s + 4), Z ~ μ_K the limit row law: μ_(k+1) is the law of (u, c_*ᵀY(u) + d_*ᵀU(u) + √q_* N), u ~ μ_k, N ~ N(0, 1) independent, with c_*, d_* the population regression of the new input on the retained same-class inputs, applied to their G-vars Y, and on the retained opposite-class inputs U (the Stein correction), q_* its residual variance; μ_K is the law of Z = `zRow K`(ξ), ξ ~ N(0, I_K), the same recursion run on the innovations: Z_k = m_*(Z_<k) + √q_* ξ_k. Hence a.s. convergence under any coupling of the widths (any probability space with measurable maps W_n of law `matsLaw M n`), for each fixed test. Tests of non-G vectors (h_k = φ_k(g) and what follows) are covered too: ψ∘φ is again Borel and polynomially bounded. C is not explicit. Initial vectors 𝒱 are not a separate instruction: they are G-vars of fresh matrices on the input 1, and TP3's Z with them is read from this Z of that encoding (`netsor_measurable_zdot_identification`, `netsor_measurable_master_tp3`); for pseudo-Lipschitz φ μ_K is also the law of the PL theory's Z (`netsor_measurable_pl_limit`).
+/-- NETSOR⊤ with Gaussian n x n matrices, each used any number of times in either orientation (transposes in any order), no nondegeneracy; every nonlinearity φ_k Borel with |φ_k(u)| <= A(1 + ‖u‖)^p (TP3 [N:186-200]'s hypotheses: Borel measurability and polynomial bounds, no continuity). For every Borel polynomially bounded test ψ, ψ is μ_K-integrable and for every ε > 0 and every s there is C < ∞ with P(|(1/n) Σ_i ψ(g_i) − E ψ(Z)| >= ε) <= C/nˢ for every n >= 1 (the proof runs at moment order 4s + 4), Z ~ μ_K the limit row law: μ_(k+1) is the law of (u, c_*ᵀY(u) + d_*ᵀU(u) + √q_* N), u ~ μ_k, N ~ N(0, 1) independent, with c_*, d_* the population regression of the new input on the retained same-class inputs, applied to their G-vars Y, and on the retained opposite-class inputs U (the Stein correction), q_* its residual variance; μ_K is the law of Z = `zRow K`(ξ), ξ ~ N(0, I_K), the same recursion run on the innovations: Z_k = m_*(Z_<k) + √q_* ξ_k. Hence a.s. convergence under any coupling of the widths (any probability space with measurable maps W_n of law `matsLaw M n`), for each fixed test. Tests of non-G vectors (h_k = φ_k(g) and what follows) are covered too: ψ∘φ is again Borel and polynomially bounded. C is not explicit. Initial vectors 𝒱 are not a separate instruction: they are G-vars of fresh matrices on the input 1, and TP3's Z with them is read from this Z of that encoding (`netsor_measurable_zdot_identification`, `netsor_measurable_master_tp3`); for pseudo-Lipschitz φ μ_K is also the law of the PL theory's Z (`netsor_measurable_pl_limit`).
     Used by: No rule reads it: research on discontinuous nonlinearities (relu's derivative 𝟏{x > 0}, sign) and tests (indicators) beyond the pseudo-Lipschitz class of `netsor_general_master_as`. -/
 def netsor_measurable_master_rate_identity : Prop :=
   ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ),
@@ -92,7 +94,7 @@ def netsor_measurable_witness_identity : Prop :=
             - ∫ u, ψ u ∂(Programs.Measurable.limLaw (fun _ : ℕ => (0 : Fin 1)) (fun k => decide (k = 1)) (fun _ => 1) φ 1 2)|} ≤ C / (n : ENNReal) ^ s) ∧
     0 < ∫ u, u 1 ∂(Programs.Measurable.limLaw (fun _ : ℕ => (0 : Fin 1)) (fun k => decide (k = 1)) (fun _ => 1) φ 1 2)
 
-/-- NETSOR with Gaussian n x n matrices, each used any number of times in one orientation only (a matrix used only transposed counts as its transpose); every nonlinearity φ_k Borel and controlled, |φ_k(u)| <= A e^{B‖u‖^β} with 0 < β < 2 (TP1 `defn:controlled` with exponent 2 − ε, 0 < ε <= 2: ε = 2 is the bounded case, covered with any β; a literal ε > 2 is ill-posed, P76 §9.3; P76 Theorem B, no continuity). For every Borel controlled test ψ of the G-vars, ψ is μ_K-integrable and for every ε > 0 and every s there is C < ∞ with P(|(1/n) Σ_i ψ(g_i) − E ψ(Z)| >= ε) <= C/nˢ for every n >= 1 (P76 states s = 2), Z ~ μ_K the limit row law of `netsor_measurable_master_rate` (here with no Stein correction: no input is retained in the opposite class). Hence a.s. convergence under any coupling of the widths, for each fixed test. C is not explicit. TP1's initial G-vars with means (N6) are reached by a shift: the later φ_k and ψ read g + μ, still controlled. μ_K is TP1's Gaussian N(μ, Σ) (`netsor_controlled_gaussian_limit`, with input G-vars of any mean and covariance).
+/-- NETSOR with Gaussian n x n matrices, each used any number of times in one orientation only (a matrix used only transposed counts as its transpose); every nonlinearity φ_k Borel and controlled, |φ_k(u)| <= A e^{B‖u‖^β} with 0 < β < 2 (TP1 `defn:controlled` with exponent 2 − ε, 0 < ε <= 2: ε = 2 is the bounded case, covered with any β; a literal ε > 2 is ill-posed; no continuity). For every Borel controlled test ψ of the G-vars, ψ is μ_K-integrable and for every ε > 0 and every s there is C < ∞ with P(|(1/n) Σ_i ψ(g_i) − E ψ(Z)| >= ε) <= C/nˢ for every n >= 1, Z ~ μ_K the limit row law of `netsor_measurable_master_rate` (here with no Stein correction: no input is retained in the opposite class). Hence a.s. convergence under any coupling of the widths, for each fixed test. C is not explicit. TP1's initial G-vars with means (N6) are reached by a shift: the later φ_k and ψ read g + μ, still controlled. μ_K is TP1's Gaussian N(μ, Σ) (`netsor_controlled_gaussian_limit`, with input G-vars of any mean and covariance).
     Used by: No rule reads it: research on nonlinearities and tests of subquadratic-exponential growth (e^{|x|}, discontinuous ones included) beyond the polynomially bounded class of `netsor_measurable_master_rate`. -/
 def netsor_controlled_master_rate_identity : Prop :=
   ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ),
@@ -417,10 +419,10 @@ def vardim_class_factor_identity : Prop :=
       (∀ dead b t (x y : BorelFeedback.Row k) c, P.mask c x = P.mask c y →
         P.mask c (P.embed p dead b k t (BorelFeedback.pick (P.pos p k) x) (BorelFeedback.pick (P.deadAt p dead k) x)) =
         P.mask c (P.embed p dead b k t (BorelFeedback.pick (P.pos p k) y) (BorelFeedback.pick (P.deadAt p dead k) y))) ∧
-      ∀ {ι : Type u} [Fintype ι] {ν : Measure (BorelFeedback.Row (Fintype.card ι))} {d : ℕ} {μ : Measure (BorelFeedback.Row d)}
+      ∀ {e : ℕ} {ν : Measure (BorelFeedback.Row e)} {d : ℕ} {μ : Measure (BorelFeedback.Row d)}
         [IsProbabilityMeasure ν] [IsProbabilityMeasure μ] (r₀ : ℝ)
-        (D : ℝ → BorelFeedback.Row d × BorelFeedback.Row (Fintype.card ι) → ℝ)
-        (N : Set (BorelFeedback.Row d × BorelFeedback.Row (Fintype.card ι))), MeasurableSet N → (μ.prod ν) N = 0 →
+        (D : ℝ → BorelFeedback.Row d × BorelFeedback.Row e → ℝ)
+        (N : Set (BorelFeedback.Row d × BorelFeedback.Row e)), MeasurableSet N → (μ.prod ν) N = 0 →
         (∀ r, Measurable (D r)) → (∀ r, 0 < r → r ≤ r₀ → Integrable (D r) (μ.prod ν)) →
         ∃ N' : Set (BorelFeedback.Row d), MeasurableSet N' ∧ μ N' = 0 ∧
           (∀ u ∉ N', ∀ᵐ v ∂ν, (u,v) ∉ N) ∧
@@ -493,6 +495,32 @@ def vardim_hybrid_box_identity : Prop :=
       (P.globalPoly K →
         (∀ b, EnvelopeMoments P .source b (K := K) (fun n : widthBox (C := C) R => n.val)) ∧
         (GlobalPoly f → BalancedModes.{u} P .source c f R))
+
+/-- Fix a reference population. Assume exact reconstruction with no dead slots, regular scalars and joint oscillation control of the reconstructed inputs and moments, with the active scale limits along F. At each prefix, the rank event holds and each orientation's input span has dimension equal to its positive-pivot count, except with O(m⁻ˢ) probability for every s in minimum width m. The same failure bound holds for simultaneous active-row transfer of each Borel class relation valid after reconstruction for all nearby scalars off one reduced-law null set. For Borel features with the same oscillation control, suppose measurable lifts are continuous at the centre, form a basis of the population Gram kernel there and annihilate the features in this local sense. Then the empirical Gram has the population rank and kernel spanned by the lifts at the empirical scalars, with the same failure bounds.
+    Used by: No rule reads it: rank and kernel stability with scalar-dependent regression coefficients. -/
+def vardim_exact_rank_identity : Prop :=
+  open Programs VardimReal VardimReal.Forward BorelFeedback.VarDim in
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ}
+      (P : BorelFeedback.VarDim.Program C M L) (p : Scales) (v : Convention)
+        (F : Filter (PosProfile C)) (b : BorelFeedback.Coefficients L),
+      Valid P p (.hybrid ∅ b) K → ActiveLimits P v p F K →
+      (∀ k ≤ K, BorelFeedback.VarDim.Rate F fun n => matsLaw M (Width n) (P.rankEvent p v n k)ᶜ) ∧
+      (∀ k ≤ K, ∀ w : Fin (2*M), BorelFeedback.VarDim.Rate F fun n => matsLaw M (Width n) {W |
+        Module.finrank ℝ (windowSpan P v k w n W) ≠ (liveInputs P p k w).card}) ∧
+      (∀ k ≤ K, ∀ c : C, ∀ A : Set (BorelFeedback.Row k × BorelFeedback.Row L),
+        MeasurableSet A → LocalIdentity P p b c A →
+        BorelFeedback.VarDim.Rate F fun n => matsLaw M (Width n) {W |
+          ∃ i : Fin (Width n), i.val < n.1 c ∧ BorelFeedback.VarDim.Program.observe P v c n W i ∉ A}) ∧
+      ∀ (c : C) (d r : ℕ) (Y : BorelFeedback.Row K × BorelFeedback.Row L → BorelFeedback.Row d)
+        (a : Fin r → BorelFeedback.Row L → BorelFeedback.Row d),
+        Measurable Y → (∀ i, P.osc p ∅ b (P.classTest c (fun x => Y x i))) →
+        (∀ i, Measurable (a i) ∧ ContinuousAt (a i) (P.pop p K).θ) →
+        LinearIndependent ℝ (fun i => a i (P.pop p K).θ) →
+        Submodule.span ℝ (Set.range fun i => a i (P.pop p K).θ) = BorelFeedback.matrixKer (popGramOf P c p Y) →
+        (∀ i, LocalIdentity P p b c {x | ∑ j, a i x.2 j * Y x j = 0}) →
+        BorelFeedback.VarDim.Rate F fun n => matsLaw M (Width n) {W |
+          (gram P v c Y n W).rank ≠ (popGramOf P c p Y).rank ∨
+          BorelFeedback.matrixKer (gram P v c Y n W) ≠ Submodule.span ℝ (Set.range (fun j => a j (P.parameters v n K W)))}
 
 /-- On the closed balanced ratio box (R ≥ 1), assume regular scalars, full-row H1 integrands and fixed-coefficient zero-pivot identities locally uniform in the scalars off a common null set at each ratio. Population null sets, retained sets, zero pivots and their coefficients are rigid. Under source normalization, relative to the equal-width class law, null-set avoidance, Borel linear relations and Gram kernel and rank stability have failure probability O(m⁻ˢ) for every s in minimum width m. Scalar-dependent relations require simultaneous identities on a common tube. Lifted kernels also require H1 features, constant nullity and measurable lifts independent and continuous at the scalar centres.
     Used by: No rule reads it: Gram stability with constant feedback regressions. -/
@@ -577,7 +605,7 @@ def vardim_convention_i_directed_identity : Prop :=
       ∀ n : PosProfile C, P.realLimit (sourceScales P (transposeScales P K n)) c f =
         P.realLimit (P.balanced (VardimRate.minimumRatios n.1)) c f
 
-/-- Assume exact-composed admission at positive ratio ρ and a source-normalized ratio schedule with diverging base width. Class rows are exchangeable; fixed arrays of distinct active rows converge weakly with the scalars to independent class laws and the frozen scalar at ρ. Bounded tests or globally polynomial programs and tests give finite Lʳ average convergence, active-row mean convergence and conditional L¹ at the population centre; conditional almost-sure convergence requires a summable inverse power. Program growth alone gives envelope moments in every class. ConstantHyp also gives setwise row convergence.
+/-- Assume exact-composed admission at positive ratio ρ and a source-normalized ratio schedule with diverging base width. Class rows are exchangeable; fixed arrays of distinct active rows converge weakly with the scalars to independent class laws and the frozen scalar at ρ. Bounded tests or globally polynomial programs and tests give finite Lʳ average convergence, active-row mean convergence and conditional L¹ at the population centre; conditional a.s. convergence is guaranteed if some inverse power is summable. Program growth alone gives envelope moments in every class. ConstantHyp also gives setwise row convergence.
     Used by: No rule reads it: row and average limits at a fixed width ratio. -/
 def vardim_feedback_ratio_modes_identity : Prop :=
   open Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
@@ -612,7 +640,7 @@ def vardim_rank_box_identity : Prop :=
         (fun n => P.rankEvent (P.balanced a) .source n K) ∧
       RankBoxCorollaries P c f (R := R) (fun n => P.rankEvent (P.balanced a) .source n K)
 
-/-- For forward-only programs with exact zero-pivot reconstruction and controlled subquadratic exponential envelopes after composition for gates, moments and test at unit scales, all prefix populations are centred Gaussian. With source normalization over arbitrary positive widths, scalars and the class average track the unit-scale population with uniform O(m⁻ˢ) tails for every s in minimum width m and almost surely on each polynomial lattice.
+/-- For forward-only programs with regular scalars (Borel maps continuous at their population inputs), exact zero-pivot reconstruction and controlled subquadratic exponential envelopes after composition for gates, moments and test at unit scales, all prefix populations are centred Gaussian. With source normalization over arbitrary positive widths, scalars and the class average track the unit-scale population with uniform O(m⁻ˢ) tails for every s in minimum width m and almost surely on each polynomial lattice.
     Used by: No rule reads it: source normalization of forward controlled feedback. -/
 def vardim_controlled_forward_identity : Prop :=
   open ProbabilityTheory Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
@@ -623,7 +651,7 @@ def vardim_controlled_forward_identity : Prop :=
       P.Tails ⊤ .source K c f (fun _ => unitScales) (allDraws M) ∧
       LatticeAS.{u} P c f .source Set.univ (fun _ => unitScales)
 
-/-- At nonnegative Stein ratios, exact or hybrid admission gives local tails at that fixed population; RestrictedHyp with test oscillation gives tails on the reference rank event. Exact or hybrid admission throughout the closed Stein-ratio image (R ≥ 1) gives continuous centres and uniform O(m⁻ˢ) tails for every s in minimum width m at actual ratios for scalars and class averages. Tracking holds in probability as m grows and almost surely on schedules with a summable inverse power and on polynomial lattices. Fixed bounded continuous row products and bounded-test marginal modes hold on the box; globally polynomial program and test upgrades are on polynomial lattices. Finite supplied reorderings must preserve every executed average and scalar up to relabelling and satisfy admission on their own boxes; their centres agree on overlaps and give uniform tails on the union. ConstantHyp throughout gives rigidity and rank stability. With one orientation per matrix and controlled exact admission, unit-scale centred Gaussian populations give all-width tails and almost-sure lattice tracking.
+/-- At nonnegative Stein ratios, exact or hybrid admission gives local tails at that fixed population; RestrictedHyp with test oscillation gives tails on the reference rank event. Exact or hybrid admission throughout the closed Stein-ratio image (R ≥ 1) gives continuous centres and uniform O(m⁻ˢ) tails for every s in minimum width m at actual ratios for scalars and class averages. Tracking holds in probability as m grows and almost surely on schedules with a summable inverse power and on polynomial lattices. Fixed bounded continuous row products and bounded-test marginal modes hold on the box; globally polynomial program and test upgrades are on polynomial lattices. Each of finitely many supplied reorderings must be admitted on its own closed image and preserve the specified class/test average on every draw and the scalar vector up to permutation. Centres agree on overlaps and tails are uniform on the union. ConstantHyp throughout the closed image gives rigidity and rank stability. With regular scalars, exact reconstruction, controlled envelopes and one orientation per matrix, unit-scale centred Gaussian populations give all-width tails and almost-sure lattice tracking.
     Used by: No rule reads it: input normalization with transpose reuse. -/
 def vardim_directed_feedback_identity : Prop :=
   open ProbabilityTheory Programs VardimReal VardimReal.Forward VardimRate BorelFeedback.VarDim in
