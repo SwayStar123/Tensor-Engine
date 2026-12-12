@@ -20,6 +20,7 @@ from tensor_engine.index_maps import (ALL, EVENTUALLY, FREE, SOME, TOP, Input, M
                                       _eventually, _reads_at, _seed, certified_from, exactly, join, pulled, reads,
                                       transfer)
 from tensor_engine.objectives import CROSS_ENTROPY
+from tensor_engine.primitives.keymask import keymask, objective
 from tensor_engine.primitives.rope import rotary
 from tensor_engine.validate import SMALL_SIZES
 from tests import bands
@@ -487,9 +488,8 @@ def test_a_repeated_dim_is_read_whole_not_by_one_axis():
     assert transfer([_input(take, FREE, x.dims)], FREE, y.dims, out, 1) == ([ALL], ())
 
 
-def test_a_blocks_mask_keeps_the_scores_positions_and_places_no_read():
-    """A blocks keymask hides every key from its first block's queries: it keeps the scores' positions (its softmax's
-    and attention's are the queries', on the sequence) while no read through it is certain."""
+def test_a_blocks_mask_of_unknown_ratio_keeps_the_scores_positions_and_places_no_read():
+    """Without a fixed block size no query is certain to see a key."""
     from tensor_engine import Graph
     from tensor_engine.index_maps import TOP, extents, pulled
     g = Graph()
@@ -505,6 +505,325 @@ def test_a_blocks_mask_keeps_the_scores_positions_and_places_no_read():
     for t in (masked, probs, out):
         assert spans[t] == spans[scores] and spans[t].sequence
     assert pulled(g, masked.producer, ALL) == [TOP]
+
+
+def _pooled_selection():
+    g = Graph()
+    d, block = g.dim("d"), g.dim("block", base_size=2)
+    x = g.input("x", d, encoding="dense")
+    keys = g.pool(x, x, block, "pooled", bias=False)
+    index = g.keymask(g.contract(x, keys, d, "index"), "selector", "blocks", block=block)
+    far = g.keymask(g.contract(x, keys, d, "scores"), "far", "topk", selector=index, count=3)
+    g.loss(index, CROSS_ENTROPY)
+    g.loss(far, CROSS_ENTROPY)
+    return g, index.producer, far.producer
+
+
+def test_a_selection_reads_scores_only_after_the_first_complete_block():
+    g, mask, selection = _pooled_selection()
+    tensors, edges = solve.position_reads(g)
+    for op in (mask, selection):
+        assert tensors[op.output] == replace(ALL, missing=frozenset(range(4)))
+        assert edges[id(op), 0] == replace(ALL, missing=frozenset(range(4)))
+        assert pulled(g, op, exactly(frozenset({1})), whole_row=True)[0].unread
+        assert edges[id(op.inputs[0].producer), 1] == SOME    # the last complete block may never be visible
+    assert edges[id(selection), 1].unread
+    assert certified_from(g) == 5
+
+
+def test_selected_rows_match_the_executed_score_pullback():
+    from types import SimpleNamespace
+    from tensor_engine.primitives import of
+    g, mask, selection = _pooled_selection()
+    ctx = SimpleNamespace(size=lambda dim: dim.extent)
+    index, scores = (torch.randn(1, 8, 4, requires_grad=True) for _ in range(2))
+    selector = of(mask).run(mask, (index,), None, ctx)
+    selected = of(selection).run(selection, (scores, selector), None, ctx)
+    grad, cut = torch.autograd.grad(selected, (scores, index), torch.ones_like(selected), allow_unused=True)
+    assert cut is None
+    assert torch.equal(grad != 0, selected.isfinite())
+    rows = (grad != 0).any(2)[0].nonzero().flatten().tolist()
+    assert pulled(g, selection, ALL)[0] == TOP
+    assert _concrete(pulled(g, selection, ALL, whole_row=True)[0], 8)[0] == set(rows)
+
+
+def _hidden_bias(g, x, q, k, d, b, mode):
+    heads = g.dim("heads", base_size=3, width=1)
+    q, k, v = (g.expand(t, (heads, d), name, new=(0,)) for t, name in ((q, "qh"), (k, "kh"), (x, "v")))
+    dot = g.contract(q, k, d, "dot")
+    table = [[0 if j >= i // 2 else -1 for j in range(8)] for i in range(8)]
+    rows = g.dim("rows", base_size=1)
+    biased = g.score_bias(dot, "biased", rows, table, zero_init=False, param_name="W")
+    if mode == "tied":
+        biased = g.score_bias(biased, "second", rows, table, zero_init=False, param_name="W")
+    if mode == "selected":
+        selector = g.keymask(dot, "selector", "blocks", block=b)
+        part = g.keymask(biased, "part", "topk", selector=selector, count=2)
+    else:
+        part = g.keymask(biased, "part", "blocks", block=b)
+    plain = g.contract(g.linear(x, (heads, d), "P"), v, d, "plain")
+    joint = g.concat([plain, part], (heads,), "joint", along="positions")
+    probs = g.softmax(joint, "probs", mask="none")
+    values = g.concat([v, g.linear(x, (heads, d), "V")], (heads, d), "values", along="positions")
+    return g.linear(g.attend(probs, values, "attended"), d, "out")
+
+
+def _empty_keys(g, x, d, b, select):
+    inner = g.contract(g.linear(x, d, "iq"), g.linear(x, d, "ik"), d, "inner")
+    earlier = g.keymask(inner, "earlier", "blocks", block=g.dim("four", base_size=4))
+    zeros = g.attend(g.sink_softmax(earlier, "sink"), x, "empty")
+    heads = g.dim("heads", base_size=3, width=1)
+    q, k, v = (g.expand(t, (heads, d), name, new=(0,))
+               for t, name in ((g.linear(x, d, "Q"), "qh"), (zeros, "kh"), (x, "v")))
+    dot = g.contract(q, k, d, "dot")
+    m = g.keymask(dot, "mask", "blocks", block=b)
+    if select:
+        m = g.keymask(dot, "chosen", "topk", selector=m, count=2)
+    plain = g.contract(g.linear(v, v.dims, "P"), v, d, "plain")
+    joint = g.concat([plain, m], dot.dims, "joint", along="positions")
+    probs = g.softmax(joint, "probs", mask="none")
+    values = g.concat([v, g.linear(v, v.dims, "V")], v.dims, "values", along="positions")
+    return g.linear(g.attend(probs, values, "attended"), d, "head")
+
+
+def _masked_path(case):
+    g = Graph()
+    d, b = g.dim("d", base_size=4), g.dim("b", base_size=2)
+    x = g.input("x", d, encoding="dense")
+    if case in ("empty", "empty_top"):
+        return g, _empty_keys(g, x, d, b, case == "empty_top"), "Q"
+    q, k = g.linear(x, d, "Q"), g.linear(x, d, "K")
+    if case == "copies":
+        first = g.slice(k, (d,), "first", position_index=(1, slice(None, 1)))
+        tail = g.slice(k, (d,), "tail", position_index=(1, slice(2, 6)))
+        k = g.concat([first, first, tail], (d,), "duplicates", along="positions")
+    if case == "empty_queries":
+        inner = g.contract(q, x, d, "inner")
+        earlier = g.keymask(inner, "earlier", "blocks", block=g.dim("eight", base_size=8))
+        q = g.attend(g.sink_softmax(earlier, "sink"), x, "empty")
+    if case == "single_sibling":
+        first = g.slice(k, (d,), "first", position_index=(1, slice(None, 1)))
+        prefix = g.slice(q, (d,), "early", position_index=(1, slice(None, 2)))
+        tail = g.slice(x, (d,), "late", position_index=(1, slice(2, None)))
+        queries = g.concat([prefix, tail], (d,), "queries", along="positions")
+        plain = g.contract(queries, first, d, "plain")
+        part = g.keymask(g.contract(x, k, d, "dot"), "mask", "blocks", block=b)
+        return g, g.concat([plain, part], (), "joint", along="positions"), "Q"
+    if case in ("bias", "tied", "selected"):
+        out = _hidden_bias(g, x, q, k, d, b, case)
+        g.return_inputs.append(out)
+        return g, out, "W"
+    if case == "keys":
+        k = g.concat([x, k], (d,), "keys", along="positions")
+    if case in ("zero_keys", "one_key"):
+        k = g.slice(k, (d,), "first", position_index=(1, slice(None, int(case == "one_key"))))
+    if case == "short":
+        q = g.slice(q, (d,), "first", position_index=(1, slice(None, 4)))
+    if case in ("prefix", "softmax", "window"):
+        left, right = (x, q) if case == "window" else (q, x)
+        prefix = g.slice(left, (d,), "first", position_index=(1, slice(None, 4)))
+        tail = g.slice(right, (d,), "last", position_index=(1, slice(4, None)))
+        q = g.concat([prefix, tail], (d,), "queries", along="positions")
+    if case == "window":
+        k = g.pool(k, k, b, "pooled", bias=False)
+    dot = g.contract(q, k, d, "dot")
+    if case in ("window", "intersection"):
+        dot = g.keymask(dot, "window", "window", count=1)
+    m = dot if case == "window" else g.keymask(dot, "mask", "blocks", block=b)
+    if case == "broadcast":
+        first = g.slice(q, (d,), "single", position_index=(1, slice(None, 1)))
+        sel = g.keymask(g.contract(first, k, d, "index"), "sel", "blocks", block=b)
+        m = g.keymask(dot, "rank", "topk", selector=sel, count=2)
+    if case in ("window", "broadcast"):
+        m = g.attend(g.sink_softmax(m, "p"), k, "attended")
+    if case == "bias_top1":
+        top = g.keymask(dot, "top", "topk", count=1, selector=m)
+        table = [[int(i == j) for j in range(8)] for i in range(8)]
+        return g, g.score_bias(top, "W", g.dim("rows", base_size=2), table, zero_init=False), "W"
+    if case in ("top1", "constant"):
+        selector = g.keymask(dot, "eligible", "window", count=2) if case == "constant" else m
+        m = g.keymask(dot, "top", "topk", count=1, selector=selector)
+    if case in ("softmax", "constant"):
+        m = g.attend(g.softmax(m, "p", mask="none"), x, "attended")
+    if case in ("pick", "slice", "permute", "stride", "last_query", "reshape", "raw_slice"):
+        p = m if case == "raw_slice" else g.sink_softmax(m, "p")
+        if case == "permute":
+            m = g.slice(g.reshape(p, (), "swap", order=(0, 2, 1)), (), "last", position_index=(1, -1))
+        else:
+            index = {"pick": -1, "stride": slice(4, None)}.get(case, slice(-1, None))
+            m = g.slice(p, (), "last", position_index=(2, index))
+            if case == "last_query":
+                m = g.slice(m, (), "query", position_index=(1, -1))
+            if case == "reshape":
+                m = g.reshape(m, (), "view", order=(0, 1, 2))
+    return g, m, "K" if case in ("keys", "empty_queries") else "Q"
+
+
+@pytest.mark.parametrize("case", ["bias", "selected", "tied", "prefix", "short", "one_key", "keys", "top1",
+                                  "constant", "softmax", "window", "intersection", "pick", "slice", "stride",
+                                  "permute", "cotangent", "fractional", "broadcast", "zero_keys",
+                                  "last_query", "reshape", "raw_slice", "empty", "empty_top", "copies",
+                                  "single_sibling", "bias_top1", "empty_queries"])
+def test_a_visible_row_does_not_certify_an_unreached_use(case):
+    from tensor_engine.assumptions import AUXILIARY_SELECTOR_OBJECTIVE, EPS_DAMPED_ONSET, Decision
+    from tensor_engine.errors import FrontendError
+    from tensor_engine.liveness import executed
+    from tensor_engine.validate import _objective
+    if case == "fractional":
+        class Fractional(nn.Module):
+            def __init__(self, width):
+                super().__init__()
+                self.q = nn.Linear(width, width)
+                self.ratio = 1.5 if width == 8 else 1
+
+            def forward(self, x):
+                objective(keymask(self.q(x) @ x.transpose(-1, -2), "blocks", block=self.ratio))
+                return x
+
+        scores = torch.randn(2, 8, 8, requires_grad=True)
+        keymask(scores, "blocks", block=1.5)[:, 1].sum().backward()
+        assert not scores.grad.any()
+        with pytest.raises(FrontendError, match="positive integers"):
+            trace(Fractional, lambda m: (torch.randn(2, 8, m.q.in_features),), (4, 8), {"x": "BTF"})
+        return
+
+    g, out, name = _masked_path(case)
+    g.loss(out, None if case == "cotangent" else CROSS_ENTROPY)
+    model, xs = executed(g, seq=6 if case == "copies" else 8)
+    (y,), _ = model(None, inputs=xs)
+    if case in ("bias", "selected", "tied", "prefix", "short", "one_key", "top1", "keys", "empty", "empty_top",
+                "copies", "single_sibling", "bias_top1", "empty_queries"):
+        loss = _objective(g, out, y, None, 2)
+        assert loss.isfinite()
+        loss.backward()
+    elif case == "cotangent":
+        y[..., -1].sum().backward()
+    elif case == "softmax":
+        assert y[:, 2:].isfinite().all()
+        y[:, 2:].backward(torch.randn_like(y[:, 2:]))
+    else:
+        y.backward(torch.randn_like(y))
+    param = model.params[model.key(name, 0)]
+    assert torch.equal(param.grad, torch.zeros_like(param))
+    d = derive_for(g, ADAM)
+    if case == "constant":
+        assert pulled(g, g.tensors["p"].producer, ALL)[0].unread
+        assert name not in d.params
+    else:
+        assert d.params[name].eps_gradient is None
+        assert EPS_DAMPED_ONSET in d.param_stated[name]
+    if case in ("short", "one_key", "zero_keys", "top1", "bias_top1"):
+        assert any(p.name == AUXILIARY_SELECTOR_OBJECTIVE.name and p.outcome is Decision.FAILED for p in d.decided)
+    if case in ("pick", "slice", "stride", "permute", "cotangent", "last_query", "reshape", "raw_slice"):
+        read = solve.position_reads(g)[0][g.tensors["dot"]]
+        assert read.must == frozenset() and not read.some and not read.missing
+    if case == "prefix":
+        from tensor_engine.calculus import Chain, executed_transforms
+        for transform in executed_transforms():
+            opt = Chain(transform)
+            d = derive_for(g, opt)
+            rule = parameterize(d, opt)[name]
+            assert d.params[name].eps_gradient is None
+            assert rule.eps is None or EPS_DAMPED_ONSET in rule.assumes
+
+
+def test_masked_reads_size_the_pooled_selection_and_follow_stream_writes():
+    from tensor_engine.assumptions import AUXILIARY_SELECTOR_OBJECTIVE
+    from tensor_engine.primitives.keymask import conformance_graph
+    from tensor_engine.provenance import copy_sum_readers
+    d = derive_for(conformance_graph(), ADAM)
+    assert all(p.eps_gradient is not None for p in d.params.values())
+
+    g = Graph()
+    width = g.dim("width", width=1)
+    x = g.linear(g.input("x", g.dim("f"), encoding="dense"), width, "embed")
+    s = g.stream(x, "stream", Mono.of(depth=1))
+    q = g.linear(s, g.dim("index"), "q")
+    g.loss(g.keymask(g.contract(q, q, q.dims, "scores"), "visible", "window", count=2), CROSS_ENTROPY)
+    out = g.residual(s, g.linear(s, width, "write"), "out")
+    head = g.linear(out, g.dim("classes"), "head")
+    g.loss(head, CROSS_ENTROPY)
+    g.return_inputs.append(head)
+    assert "write" in copy_sum_readers(g, "scores")
+    assert AUXILIARY_SELECTOR_OBJECTIVE in derive_for(g, ADAM).param_stated["write"]
+
+
+@pytest.mark.parametrize("kind", ["bias", "scale", "dropout"])
+def test_a_whole_window_read_crosses_entrywise_maps(kind):
+    from tensor_engine.liveness import executed
+    from tensor_engine.validate import _objective
+    g = Graph()
+    d = g.dim("d", base_size=4)
+    x = g.input("x", d, encoding="dense")
+    scores = g.contract(g.linear(x, d, "Q"), g.linear(x, d, "K"), d, "dot")
+    m = g.keymask(scores, "window", "window", count=3)
+    if kind == "bias":
+        table = [[int(i == j) for j in range(8)] for i in range(8)]
+        m = g.score_bias(m, "W", g.dim("rows", base_size=2), table, zero_init=False)
+    if kind == "scale":
+        m = g.scale(m, name="scaled", base_factor=2)
+    p = g.softmax(m, "p", mask="none")
+    if kind == "dropout":
+        p = g.dropout(p, 0.2, "drop")
+    head = g.linear(g.attend(p, x, "attended"), d, "head")
+    g.loss(head, CROSS_ENTROPY)
+    g.return_inputs.append(head)
+    torch.manual_seed(343)
+    model, inputs = executed(g, seq=8)
+    (y,), _ = model(None, inputs=inputs)
+    _objective(g, head, y, None, 2).backward()
+    result = derive_for(g, ADAM)
+    for name in ("Q", "K"):
+        assert model.params[model.key(name, 0)].grad.norm() > 0
+        assert result.params[name].eps_gradient is not None
+
+
+@pytest.mark.parametrize("mode", ["token_window", "embedding_dropout", "unmasked_table"])
+def test_biased_token_projections_and_an_unmasked_score_table_keep_their_eps(mode):
+    from tensor_engine.assumptions import VISIBLE_TOKEN_VARIATION
+    g = Graph()
+    d, head = g.dim("d", width=1), g.dim("head", base_size=4)
+    x = g.linear(g.input("tokens", g.dim("vocab", base_size=32)), d, "embed")
+    window = mode != "unmasked_table"
+    if mode == "embedding_dropout":
+        x = g.dropout(g.offset(x, "shifted", table="positions"), 0.1, "drop")
+    q, k = (g.bias(g.linear(x, head, name), name + "b") for name in ("Q", "K"))
+    # Rotate after the bias so the key bias is not a common logit shift.
+    scores = g.contract(q, g.rope(k, "rotated", over=head), head, "scores")
+    if window:
+        logits = g.keymask(scores, "window", "window", count=2)
+    else:
+        table = [[int(i == j) for j in range(8)] for i in range(8)]
+        logits = g.score_bias(scores, "W", g.dim("rows", base_size=2), table, zero_init=False)
+    weights = g.softmax(logits, "probs", mask="none")
+    y = g.attend(weights, g.linear(x, head, "V"), "attended")
+    out = g.linear(y, g.dim("classes"), "out")
+    g.loss(out, CROSS_ENTROPY)
+    g.return_inputs.append(out)
+    result = derive_for(g, ADAM)
+    rules = parameterize(result, ADAM)
+    for name in ("Q", "K", "Qb", "Kb") if window else ("W",):
+        assert result.params[name].eps_gradient is not None
+        assert (VISIBLE_TOKEN_VARIATION in rules[name].assumes) is window
+    assert VISIBLE_TOKEN_VARIATION not in rules["V"].assumes
+    if not window:
+        assert rules["W"].eps == Mono.of(width="-1/2")
+
+
+def test_only_a_matching_window_selector_carries_its_support():
+    g = Graph()
+    d = g.dim("d")
+    x, other = (g.input(n, d, encoding="dense") for n in ("x", "other"))
+    other.layout = ("batch", ("input", other.name, 1), d)
+    index = g.keymask(g.contract(x, x, d, "index"), "window", "window", count=2)
+    g.loss(index, CROSS_ENTROPY)
+    for name, keys in (("matching", x), ("different", other)):
+        dot = g.contract(x, keys, d, name)
+        g.loss(g.keymask(dot, name + "_selection", "topk", selector=index, count=3), CROSS_ENTROPY)
+    tensors, edges = solve.position_reads(g)
+    assert tensors[g.tensors["matching"]] == replace(ALL, missing=frozenset({0}))
+    assert tensors[g.tensors["different"]] == TOP
+    assert edges[id(g.tensors["index"].producer), 1] == replace(ALL, missing=frozenset({0}))
 
 
 class PickJoined(nn.Module):

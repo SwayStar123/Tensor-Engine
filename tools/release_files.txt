@@ -473,6 +473,7 @@ formal/TensorEngine/Core/Protocol.lean
 formal/TensorEngine/Core/Rank.lean
 formal/TensorEngine/Core/Reads.lean
 formal/TensorEngine/Core/ReadsApi.lean
+formal/TensorEngine/Core/ReadsDemand.lean
 formal/TensorEngine/Core/Scale.lean
 formal/TensorEngine/Core/ScaleApi.lean
 formal/TensorEngine/Core/ScaleCodec.lean
@@ -484,6 +485,7 @@ formal/TensorEngine/Core/SignLogApi.lean
 formal/TensorEngine/Core/Structure.lean
 formal/TensorEngine/Core/Support.lean
 formal/TensorEngine/Core/SupportApi.lean
+formal/TensorEngine/Core/Term.lean
 formal/TensorEngine/Core/Ties.lean
 formal/TensorEngine/Core/TiesApi.lean
 formal/TensorEngine/Core/TimeApi.lean
@@ -1372,6 +1374,7 @@ formal/TensorEngine/Proofs/Core/Rank.lean
 formal/TensorEngine/Proofs/Core/Reads.lean
 formal/TensorEngine/Proofs/Core/ReadsCount.lean
 formal/TensorEngine/Proofs/Core/ReadsJoin.lean
+formal/TensorEngine/Proofs/Core/ReadsMask.lean
 formal/TensorEngine/Proofs/Core/ReadsPull.lean
 formal/TensorEngine/Proofs/Core/Replay.lean
 formal/TensorEngine/Proofs/Core/Scale.lean
@@ -1380,6 +1383,7 @@ formal/TensorEngine/Proofs/Core/Share.lean
 formal/TensorEngine/Proofs/Core/SignLog.lean
 formal/TensorEngine/Proofs/Core/Structure.lean
 formal/TensorEngine/Proofs/Core/Support.lean
+formal/TensorEngine/Proofs/Core/Term.lean
 formal/TensorEngine/Proofs/Core/Ties.lean
 formal/TensorEngine/Proofs/Core/TimeBernstein.lean
 formal/TensorEngine/Proofs/Core/TimeCodec.lean
@@ -4163,6 +4167,11 @@ tensor_engine/crossover.py
 tensor_engine/damped.py
 tensor_engine/dataflow.py
 tensor_engine/decay_reading.py
+tensor_engine/defn/__init__.py
+tensor_engine/defn/counts.py
+tensor_engine/defn/reads.py
+tensor_engine/defn/run.py
+tensor_engine/defn/term.py
 tensor_engine/depth_law.py
 tensor_engine/desiderata.py
 tensor_engine/dual.py
@@ -4360,6 +4369,7 @@ tests/coherence.py
 tests/conftest.py
 tests/copy_deviation_audit.py
 tests/coverage_replica.py
+tests/defn_corpus.py
 tests/delta_lm.py
 tests/delta_mixer_helpers.py
 tests/depth_read_coherence.py
@@ -4442,6 +4452,7 @@ tests/plants/copies.py
 tests/plants/core.py
 tests/plants/coverage.py
 tests/plants/damped.py
+tests/plants/defn.py
 tests/plants/engine.py
 tests/plants/engine_rest.py
 tests/plants/first_step.py
@@ -4654,6 +4665,8 @@ tests/test_damped.py
 tests/test_damping.py
 tests/test_damping_observation.py
 tests/test_decay_reading.py
+tests/test_defn.py
+tests/test_defn_reads.py
 tests/test_delta_mixers.py
 tests/test_delta_mixers_gate.py
 tests/test_delta_rule_gate_laws.py
