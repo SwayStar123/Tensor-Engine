@@ -2565,6 +2565,11 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   on live derivations and fails on one unrecorded. The committed record gains the new keys at the values the frozen
   path used (verification null until the next `--freeze-rules`). `test_recurrence`'s past-refusal scan takes the
   builder's attrs (#693's `span` was missing, read since #726).
+- **Onset recurrence in the verified core (2026-12-12, time-calculus stage 1).** `Core/TimeStep.lean`: the onset
+  step `round` (history, upper / attained marks, inflated keys, the overstep refusal) and the staircase class check
+  (H1, H2 decided); `staircase_collapse` and `staircase_feedback` proved (transient_irrelevance Thm A; `hN` stated).
+  `onset._recurrence` steps through `core.time_round`, `_damps_nothing` skips the damped run by `core.time_class`;
+  Python `_step_order` / `_step_attained` deleted; convergence is the full core state (F4). Release rules unchanged.
 - **Transformer on the generated net (2026-12-12, R10).** Every Transformer limit theorem and claim runs on
   `(tfF c).net`; `tfNet`, `FwdBwd`, `Spec`, `FwdAgree`, `FwdEval`, the hand backward tags and rows are deleted
   (`FwdReg` gives the generated net's regularity, `FwdTags` / `FwdParity` its tag and parity structure); backward

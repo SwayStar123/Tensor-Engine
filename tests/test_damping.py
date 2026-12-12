@@ -21,7 +21,7 @@ from tensor_engine.assumptions import (BUILT_DERIVATIVE_ORDER, BUILT_SHARE_BOUND
 from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.model_zoo.models import deep_transformer, gpt, hourglass, two_heads
-from tensor_engine.onset import Overstep, _step_order, orders, untrained
+from tensor_engine.onset import Overstep, orders, untrained
 from tensor_engine.provenance import (BOUND_READ, CLIP_READ, PRE_FIXED_READ, RATIO_READ, UPPER_BOUND_READS,
                                       WHOLE_CHANGE_READ, capped_share)
 from tensor_engine.param_geometry import param_geometry
@@ -29,6 +29,7 @@ from tensor_engine.primitives.sinkhorn import _conformance_graph as sinkhorn_gra
 from tensor_engine.step_damping import Estimate, _built_deficit, _gradient, _peak, damping
 from tensor_engine.update_norms import Balanced, UnitRMS
 
+from .step_order import step_order
 from .tp_models import SHAMPOO2_EVERY_STEP, attention_graph, mlp_zero_readout
 
 HALF = Mono.of(width=Fraction(1, 2))
@@ -333,7 +334,7 @@ def test_below_damping_homogeneity_composes(optimizer, degree):
 
 def test_a_growing_damped_step_is_continuous_at_its_eps():
     """A step growing with the gradient (Kronecker powers 1/8: degree 1/2) whose eps sits below its sizing gradient
-    (`onset._step_order`): at the eps its damped and undamped orders meet; below it the step falls at the below-damping
+    (`onset._time_step`): at the eps its damped and undamped orders meet; below it the step falls at the below-damping
     degree from there, not from the sizing gradient."""
     optimizer = Chain(Kronecker("1/8", "1/8"))
     graph = attention_graph(scale_heads=False)
@@ -343,7 +344,7 @@ def test_a_growing_damped_step_is_continuous_at_its_eps():
     mu, training, eps_at = Mono.of(width=-1), Mono.of(width=-1), Mono.of(width=Fraction(-3, 2))
 
     def step(g, at):
-        return _step_order(optimizer, p, geometry, mu, g, training, at)
+        return step_order(optimizer, p, geometry, mu, g, training, at)
     assert step(eps_at, eps_at) == step(eps_at, None)
     g = Mono.of(width=-2)
     assert step(g, eps_at) == step(eps_at, None) + (g - eps_at) * damped

@@ -136,8 +136,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     Muon's router change sits ~0.12 below its
     derived range: a positions crossover for Muon's tested-use action (findings 2026-11-24). Engine defects open:
     an `add` (or another elementwise op) of a pairwise and a non-pairwise operand is not refused as the residual is
-    (`GraphModel` aligns them by trailing axes); `rules.summed_links` reads overlapping axis links apart, so
-    `init_coherent` may name a bias's or gain's own dims. A readout whose output grows along depth makes a broadcast
+    (`GraphModel` aligns them by trailing axes). A readout whose output grows along depth makes a broadcast
     gain's copy-sum mean init-time (`broadcast_parameter_means`): w's init gradient reads min(L^1/2 n^1/2, L), O(1)
     along width, where the same graph at fixed depth reads n^-1/2 (#516 review): settle in theory.
   - **O2 Derive, don't refuse.** mHC sigmoid-gated norm statistics (quadrature over the gate law); attention gating
@@ -1232,6 +1231,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 ## Verification (Lean)
 
 Detail: `formalization.md` "Open work by todo item", one heading per number.
+- **Onset recurrence in the core (time-calculus stage 1).** `staircase_feedback` (`Proofs/Core/TimeStep.lean`):
+  - prove `hN`, that the engine's decode and re-encode of a state between rounds leaves every state `round` produces
+    unchanged (stated, not proved);
+  - extend `staircase_collapse`'s closure conjunct (grown, history, update) to the upper / attained / bounded marks,
+    which the engine's full-state convergence test reads.
 - **Shampoo step bound, general matrices.** `shampoo_step_bound` is proved for gradients diagonal in a common basis;
   the operator-norm bound ≤ B on any gradients (L^ ⪰ u G Gᵀ, operator monotonicity of the square root, push-through, triangle over the momentum lags) is
   checked on the executed step only.
