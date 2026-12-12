@@ -58,9 +58,6 @@ class Scan(Primitive):
             return IndexMap((Map(passes=True, features=(("prefix", over, over, Fraction(0), Fraction(1)),)),), 1)
         return IndexMap((Map("prefix") if op.attrs["axis"] == 1 else Map(keys="all"),), None)
 
-    def local_along(self, op, dim, index):
-        return op.attrs["over"] is not None and dim != op.attrs["over"]
-
     carries_copies = True                   # every slice of the other axes is scanned alike
 
     def copy_flow(self, op, copies, shared):

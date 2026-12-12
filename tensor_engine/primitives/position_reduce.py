@@ -62,9 +62,6 @@ class PositionReduce(Primitive):
                                                  for row in attrs["table"])), "reduce"),), None)
         return IndexMap((Map(("reduce", 1 if attrs["keepdim"] else None), "reduce"),), None)
 
-    def local_along(self, op, dim, index):
-        return False      # every position gets the reduced output's gradient
-
     output_factor = True
     assumes = (INDEPENDENT_POSITIONS,)
 

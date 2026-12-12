@@ -51,7 +51,6 @@ from ..rulelang import (DX, G, INIT_COHERENT, NOTHING, ONE_, TRAINING, UPDATE, X
 from ..rulelang import semantics
 from . import linear
 from ..defn import term
-from ..index_maps import position_wise
 from .base import (first_order, UNIT, Dependence, Primitive, backward_sum, floor_read,
                    gradient_formed, product_sum, weight_gradient, use_positions, declared_positions)
 from .base import ForwardSum, forward_accumulation
@@ -197,9 +196,6 @@ class DepthRead(Primitive):
     claims = rule_set.claims()
 
     builders = ("depth_read",)
-
-    def index_map(self, op):
-        return position_wise(op)  # mixes one position's entries
 
     def forward_sums(self, op):
         # each key's RMS norm over its features (unbounded), its logit w . u over them, then over the sources the
