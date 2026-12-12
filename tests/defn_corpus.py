@@ -3,7 +3,7 @@
 import torch
 from torch import nn
 
-from tensor_engine import trace
+from tensor_engine import Mono, trace
 from tensor_engine.graph import DENSE, Graph
 from tensor_engine.model_zoo import models
 from tensor_engine.objectives import CROSS_ENTROPY, MSE
@@ -74,6 +74,27 @@ def pooling():
     return g
 
 
+def reductions():
+    g = Graph()
+    x = g.input("x", g.dim("d"), encoding=DENSE)
+    x.layout = ("batch", g.seq, g.seq, *x.dims)
+    g.loss(g.position_reduce(x, "mean", (1, -2), keepdim=True), MSE)
+    g.loss(g.position_reduce(x, "sum", (-2,), operation="sum"), MSE)
+    table = ((0, 0.5, 1), (2, 0, 0))
+    for axis in (1, 2):
+        g.loss(g.position_reduce(x, f"table{axis}", (axis,), operation="table", table=table), MSE)
+        g.loss(g.scan(x, f"prefix{axis}", "sum", axis), MSE)
+    g.loss(g.scan(x, "product", "prod", -1), MSE)
+    return g
+
+
+def growing():
+    size = Mono.of(seq=1)
+    g = Graph(seq=size, positions=size)
+    g.loss(g.position_reduce(g.input("x", g.dim("d"), encoding=DENSE), "mean"), MSE)
+    return g
+
+
 def dim_lead():
     """A norm, an activation and a matrix applied across a dim laid out as a lead axis
     (``test_a_dim_lead_axis_counts_its_base_size``'s)."""
@@ -110,6 +131,8 @@ VARIANTS = {**{f"delta_rule_{decay}_{beta}_{erase}": (lambda decay=decay, beta=b
                                           ("channel", False, False))},
             "depth_random": (lambda: attnres_graph(zero_init=False), {"heads": 3, "head_dim": 2}, drawn(5)),
             "pool_slots": (pooling, {"double": 12}, drawn(5)),
+            "reductions": (reductions, {}, lambda model: {"x": torch.randn(2, 3, 3, 6, dtype=torch.float64)}),
+            "growing_mean": (growing, {}, drawn(5)),
             "linear_dim_lead": (dim_lead, {"group": 3, "d": 4, "out": 2}, drawn(5)),
             "route_bias": (lambda: route(True, 0.0), {}, biased), "route_eps": (lambda: route(False, 1e-6), {}, drawn(5)),
             "attention_window": traced(lambda width: MaskedAttention(width, "sdpa", "window"), attention_example, None,

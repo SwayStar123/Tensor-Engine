@@ -616,8 +616,8 @@ def test_every_forward_accumulation_is_a_declared_forward_sum():
     declaring = {kind for kind, p in PRIMITIVES.items() if p.sums is Sums.DECLARED}
     overriding = {kind for kind, p in PRIMITIVES.items() if type(p).forward_sums is not Primitive.forward_sums}
     termed = {kind for kind, p in PRIMITIVES.items() if type(p).defn is not Primitive.defn}
-    assert declaring <= overriding | termed and not overriding & termed and termed - declaring == {"act", "depth_stack"}
-    assert overriding - declaring == {"stream", "stream_map", "sinkhorn", "scan"}
+    assert declaring <= overriding | termed and not overriding & termed and termed - declaring == {"act", "depth_stack", "scan"}
+    assert overriding - declaring == {"stream", "stream_map", "sinkhorn"}
     graphs = [_setup(name)[:2] for name in SETUPS] + [
         (g, _derived(g, scale)) for g, scale in ((graph(), scale) for _, graph, _, scale, _ in HAND.values())]
     checked, horizons = set(), set()

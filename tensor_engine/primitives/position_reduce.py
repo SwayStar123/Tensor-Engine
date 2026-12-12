@@ -11,11 +11,10 @@ from ..errors import DerivationError, FirstStepRefused, LimitRefusal, Unsupporte
 from ..exponents import ONE, is_mono
 from ..graph import SUMMED, Dim, count_value
 from ..lipschitz import OpBound, const, no_rule
-from ..index_maps import IndexMap, Map
-from .base import first_order, POSITION, RELEASED, ZERO, Dependence, Primitive, Sums, own_first, passes, rescaled, same_axes
-from .base import ForwardSum
+from ..defn import term
+from ..defn.layout import physical_labels
+from .base import first_order, POSITION, RELEASED, ZERO, Dependence, Primitive, Sums, own_first, passes, rescaled
 from ..rulelang import Attr, Need, linear_reduction
-from ..rulelang import semantics
 from .feature_reduce import per_count, reduction_sum
 from .offset import runtime_leaf
 
@@ -57,23 +56,7 @@ class PositionReduce(Primitive):
     def keeps_entries(self, op):
         return False
 
-    def axis_links(self, op):
-        return same_axes(op, [0])
-
     sums = Sums.DECLARED
-
-    def index_map(self, op):
-        # the reduced axes read whole; the output keeps one position of each (keepdim), a table's rows, or none
-        layout, attrs = op.inputs[0].physical_layout, op.attrs
-        if 1 not in {axis % len(layout) for axis in attrs["reduce_axes"]}:
-            return IndexMap((Map(keys="reduce"),), None)
-        if attrs["operation"] == "table":     # row i reads the positions its nonzero entries weight
-            return IndexMap((Map(("table", tuple(frozenset(j for j, entry in enumerate(row) if entry)
-                                                 for row in attrs["table"])), "reduce"),), None)
-        return IndexMap((Map(("reduce", 1 if attrs["keepdim"] else None), "reduce"),), None)
-
-    def local_along(self, op, dim, index):
-        return False      # every position gets the reduced output's gradient
 
     def hidden_after(self, op, hidden):
         # a pairwise (batch, queries, keys, *dims) input summed over its keys has no key axis left (a table keeps one)
@@ -134,9 +117,6 @@ class PositionReduce(Primitive):
 
     def capture_law(self, op, laws, scales):
         return averaged(laws[0])
-
-    def forward_sums(self, op):
-        return (ForwardSum("reduction", semantics.quantity(SIZE, op), False, None),)
 
     def sum_rule(self, op, d):
         return (reduction_sum(op, d, self.assumes),)
@@ -211,18 +191,25 @@ class PositionReduce(Primitive):
             return zero_unless((_tabled(op, x != 0) > 0) | x.isinf().any(axis, keepdim=True), step.out_shape)
         return reduced_constants(step, op.attrs["reduce_axes"], op.attrs["keepdim"])
 
-    def run(self, op, xs, w, ctx):
-        if op.attrs["operation"] == "table":
-            rows = op.attrs.get("rows_extent")      # a runtime extent the model sizes its output rows by
-            if rows is not None and count_value(rows, runtime_leaf(ctx)) != len(op.attrs["table"]):
-                raise UnsupportedMeasurementError(f"{op.output.name}: the model's output rows follow a runtime extent "
-                                                  f"of {count_value(rows, runtime_leaf(ctx))}, but the fixed table has "
-                                                  f"{len(op.attrs['table'])} rows (the traced count)")
-            return _tabled(op, xs[0]) * ctx.factor(op)
-        x, axes = xs[0], op.attrs["reduce_axes"]
-        count = math.prod(x.shape[axis] for axis in axes)
-        return x.sum(axes, keepdim=op.attrs["keepdim"]) * ctx.factor(op) * per_count(
-            op, op.attrs["size"].value(ctx.ratios), count)
+    def defn(self, op):
+        attrs = op.attrs
+        labels = physical_labels(op.inputs[0])
+        x = term.Input(labels, 0)
+        over = tuple(labels[i] for i in attrs["reduce_axes"])
+        how = attrs["operation"]
+        if how == "table":
+            rows = term.Label("rows", term.POSITION, extent=len(attrs["table"]))
+            matrix = term.Const((rows, *over), attrs["table"])
+            out = term.ein(tuple(rows if lab in over else lab for lab in labels), matrix, x, name="reduction")
+        else:
+            out = term.red(how, over, x, "reduction")
+            if attrs["keepdim"]:
+                for lab in over:
+                    kept = tuple(a for a in labels if a in out.labels or a == lab)
+                    out = term.move(kept, term.Bc(lab, 1), out)
+            if how == "mean":
+                out = term.co("mul", out, term.Const((), lambda ctx: attrs["size"].value(ctx.ratios)))
+        return term.Defn(term.co("mul", out, term.Fac()), lambda xs, w, ctx: _reduce(op, xs[0], ctx))
 
     def predict(self, op, xs, ctx):
         raise FirstStepRefused(f"{op.output.name}: position reduction moments require position covariance statistics")
@@ -234,6 +221,20 @@ class PositionReduce(Primitive):
         raise LimitRefusal(
             f"{op.output.name}: position_reduce fluctuation requires position covariance statistics"
         )
+
+
+def _reduce(op, x, ctx):
+    if op.attrs["operation"] == "table":
+        rows = op.attrs.get("rows_extent")      # a runtime extent the model sizes its output rows by
+        if rows is not None and count_value(rows, runtime_leaf(ctx)) != len(op.attrs["table"]):
+            raise UnsupportedMeasurementError(f"{op.output.name}: the model's output rows follow a runtime extent "
+                                              f"of {count_value(rows, runtime_leaf(ctx))}, but the fixed table has "
+                                              f"{len(op.attrs['table'])} rows (the traced count)")
+        return _tabled(op, x) * ctx.factor(op)
+    axes = op.attrs["reduce_axes"]
+    count = math.prod(x.shape[axis] for axis in axes)
+    return x.sum(axes, keepdim=op.attrs["keepdim"]) * ctx.factor(op) * per_count(
+        op, op.attrs["size"].value(ctx.ratios), count)
 
 
 def _checked_table(name, table, axes):
