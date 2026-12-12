@@ -12,7 +12,7 @@ from ..primitives.base import (AT_LEAST, AT_MOST, EXACT, UNIT, Base, Premise, bo
                                sign_symmetric_draw, unit_start, unknown_value)
 from ..vanish import NONE, UNDECIDED, act_zero_set
 from . import term as t
-from .laws import radial
+from .laws import constant, radial
 
 
 def _image(y):
@@ -73,7 +73,7 @@ def _symmetric(x):
     if definition is None:
         return False
     match definition.out:
-        case t.Co(fn="mul", args=(t.Ein(args=(t.Input() | t.Window(), t.Param())), t.Fac())):
+        case t.Co(fn="mul", args=(t.Ein(args=(t.Input() | t.Move(), t.Param())), t.Fac())):
             return True
     return False
 
@@ -91,7 +91,7 @@ def base_value(y, op, bases, floored):
     entries = r.entries
     if entries is None:
         return None
-    gain = abs(math.prod(g.value(None) for g in r.gains if isinstance(g, t.Const))) / math.sqrt(entries)
+    gain = abs(math.prod(constant(g, None) for g in r.gains if isinstance(g, t.Const))) / math.sqrt(entries)
     if not floored(op):
         return Base(gain, EXACT)
     x = bases[r.source.index]

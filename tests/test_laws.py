@@ -10,7 +10,7 @@ from tests.lipschitz_harness import build
 
 
 def test_a_two_coordinate_embedding_passes_the_exponential_energy_through_the_floor():
-    """For m = chi²_2/2 the expected share is 1 - e E1(1), not the share 1/2 of the mean."""
+    """For m = chi²_2/2 the expected share is 1 - e exp1(1), not the share 1/2 of the mean."""
     g = Graph()
     d = g.dim("d", width=1)
     h = g.linear(g.input("tokens", g.dim("vocab", base_size=3)), d, "embed")

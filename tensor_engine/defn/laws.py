@@ -144,7 +144,7 @@ class Radial:
         return self.floor ** 2 if self.clamp else self.eps(None)
 
     def eps(self, ctx):
-        return self.floor if self.clamp else self.floor.value(ctx)
+        return self.floor if self.clamp else constant(self.floor, ctx)
 
     @property
     def dims(self):
@@ -155,33 +155,28 @@ class Radial:
         return self.square.how == "sum"
 
 
+def constant(c, ctx):
+    return c.value(ctx) if callable(c.value) else c.value
+
+
 def radial(y) -> Radial | None:
+    from .normalise import matches, own_square
+    if not matches(None, y):
+        return None
     gains = []
-    while isinstance(y, t.Co) and y.fn == "mul" and isinstance(y.args[1], (t.Param, t.Const)):
+    while isinstance(y.args[1], (t.Param, t.Const)):
         y, gain = y.args
         gains.append(gain)
-    match y:
-        case t.Co(fn="mul", args=(x, t.Co(fn="rsqrt", args=(t.Co(fn="add", args=(square, t.Const() as eps)),)))):
-            pass
-        case t.Co(fn="div", args=(x, t.Co(fn="clamp", args=(t.Co(fn="sqrt", args=(square,)),), attr=eps))):
-            pass
-        case _:
-            return None
-    if not (isinstance(square, t.Red) and isinstance(square.arg, t.Co) and square.arg.fn == "sq"
-            and square.arg.args == (x,)):
-        return None
-    if isinstance(x, t.Input):
-        return Radial(x, square, False, eps, tuple(reversed(gains)))
-    match x:
-        case t.Co(fn="sub", args=(t.Input() as source, t.Red(how="mean") as mean)):
-            if mean.arg is source and (mean.over, mean.groups) == (square.over, square.groups):
-                return Radial(source, square, True, eps, tuple(reversed(gains)))
-    return None
+    square = own_square(y)
+    x, root = y.args
+    floor = root.attr if root.fn == "clamp" else root.args[0].args[1]
+    centred = isinstance(x, t.Co)
+    return Radial(x.args[0] if centred else x, square, centred, floor, tuple(reversed(gains)))
 
 
 def _gain(g, op, ctx):
     if isinstance(g, t.Const):
-        return g.value(ctx)
+        return constant(g, ctx)
     value = ctx.init_scale(op)
     if value is not None:
         value *= ctx.multiplier(op)
@@ -224,7 +219,7 @@ class Projection:
         rms = weight_std(op, ctx) * (1.0 if self.lookup else x.rms * math.sqrt(ctx.numel(self.fan)))
         rows = {}
         if (self.out and rms and getattr(ctx, "init_law", None) == InitLaw.GAUSSIAN and not self.window
-                and unknown_value(op) == "random draw" and fresh_use(op) and not op.value_mapped):
+                and unknown_value(op) == "random draw" and fresh_use(op) and not op.value_mapped and op.param.ball is None):
             fixed = self.lookup or self.fan in x.rows and x.rows[self.fan].fixed
             for i in range(len(self.out)):
                 dims = self.out[i:]
@@ -260,7 +255,7 @@ def _projection(op, source, w, summed):
     slots = {lab: getattr(op.param, side)[k] for lab, (side, k) in zip(w.labels, w.slots) if side != "group_dims"}
     fan = tuple(d for lab, d in slots.items() if lab in summed)
     out = tuple(d for lab, d in slots.items() if lab not in summed and lab not in source.labels)
-    return Projection(fan, out, isinstance(source, t.Input) and source.one_hot, isinstance(source, t.Window))
+    return Projection(fan, out, isinstance(source, t.Input) and source.one_hot, isinstance(source, t.Move))
 
 
 def matrix(op, definition):
@@ -269,9 +264,15 @@ def matrix(op, definition):
         from ..primitives.linear import fan_dims
         from ..param_geometry import is_lookup_input
         return Projection(*fan_dims(op), is_lookup_input(op.inputs[0]), op.attrs.get("kernel") is not None)
-    match definition.out:
-        case t.Co(fn="mul", args=(t.Ein(args=(a, t.Param() as w)) as y, t.Fac())):
-            return _projection(op, a, w, set(w.labels) - set(y.labels))
+    out = definition.out
+    while isinstance(out, t.Move) and isinstance(out.ix, t.Radix):
+        out, = out.args
+    match out:
+        case t.Co(fn="mul", args=(product, t.Fac())):
+            while isinstance(product, t.Move) and isinstance(product.ix, t.Radix):
+                product, = product.args
+            a, w = product.args
+            return _projection(op, a, w, set(w.labels) - set(product.labels))
     raise NotImplementedError(f"{op.output.name}: not a projection")
 
 
@@ -305,18 +306,17 @@ class Selected:
         return Law(abs(scale) * (math.sqrt(k) * s) * v.rms, v.gram)
 
 
-def _selected(y, read, ctx):
+def _selected(y, op, read, ctx):
+    """selection.matches checks the ranking, numerator and denominator share their scores."""
+    product, scale = y.args
+    weights, v = product.args
     eps = None
-    match y:
-        case t.Co(fn="div", args=(arg, t.Co(fn="add", args=(t.Red(how="sum") as red, t.Const() as floor)))):
-            if red.arg is not arg:
-                return None
-            y, eps = arg, floor.value(ctx)
-    match y:
-        case t.Co(fn="mul", args=(score, t.Sel() as mask)):
-            if eps is None or red.over == (mask.along,):
-                return Selected(mask, read(score), mask.arg is score or mask.every, eps)
-    return None
+    if weights.fn == "div":
+        weights, denominator = weights.args
+        eps = constant(denominator.args[1], ctx)
+    score, mask = weights.args
+    w = Selected(mask, read(score), mask.arg is score or mask.every, eps)
+    return w.contract(read(v), constant(scale.args[0], ctx) * ctx.factor(op), ctx)
 
 
 def _average(queries, keys, score, mask, values):
@@ -337,32 +337,21 @@ def _average(queries, keys, score, mask, values):
     return Law(rms, {t.POSITION: Gram(rho, table)})
 
 
-def _ein(y, op, read, ctx, scale=1):
+def _ein(y, op, read, ctx):
+    from .key_sum import over_keys
     a, b = y.args
     summed = (set(a.labels) | set(b.labels)) - set(y.labels)
     if isinstance(b, t.Param) and summed <= set(b.labels):
-        return _projection(op, a, b, summed).apply(op, read(a), ctx).scaled(scale)
-    if len(summed) == 1:
-        lab, = summed
-        if lab.sort == t.KEY and isinstance(a, t.Input):
-            score, mask = ctx.notes[op.inputs[a.index]]
-            return _average(ctx.seq_len, finite_keys(op, ctx), score, mask, read(b)).scaled(scale)
-        if (w := _selected(a, read, ctx)) and w.mask.along == lab:
-            return w.contract(read(b), scale, ctx)
+        return _projection(op, a, b, summed).apply(op, read(a), ctx)
+    if over_keys(y, a, b) and isinstance(a, t.Input):
+        score, mask = ctx.notes[op.inputs[a.index]]
+        return _average(ctx.seq_len, finite_keys(op, ctx), score, mask, read(b))
     raise NotImplementedError(f"{op.output.name}: no moment law for this contraction")
 
 
 def evaluate(out, op, xs, ctx) -> Law:
-    def scalar(y):
-        if isinstance(y, t.Fac):
-            return ctx.factor(op)
-        if isinstance(y, t.Const):
-            return y.value(ctx)
-        if isinstance(y, t.Co) and y.fn == "mul":
-            a, b = map(scalar, y.args)
-            if a is not None and b is not None:
-                return a * b
-        return None
+    from . import selection, scan
+    from .rec import moments
 
     def read(y):
         if isinstance(y, t.Input):
@@ -370,8 +359,8 @@ def evaluate(out, op, xs, ctx) -> Law:
             if any(l.sort == t.KEY for l in y.labels) and not any(l.sort == t.POSITION for l in y.labels):
                 return replace(x, gram={t.KEY: x.gram[t.POSITION]})
             return x
-        if isinstance(y, t.Window):
-            return opaque(read(y.arg).moments)
+        if isinstance(y, t.Move) and isinstance(y.ix, (t.Radix, t.Aff)) and len(y.args) == 1:
+            return opaque(read(y.args[0]).moments)
         if isinstance(y, t.Ein):
             return _ein(y, op, read, ctx)
         if isinstance(y, t.Co):
@@ -382,15 +371,12 @@ def evaluate(out, op, xs, ctx) -> Law:
                 rms = constants.act_rms(y.fn, x.rms)
                 gram = {k: Gram(constants.act_corr(y.fn, x.rms, g.rho)) for k, g in x.gram.items()}
                 return Law(rms, gram, image=Image(y.fn, x))
-            if y.fn == "mul":
-                a, b = y.args
-                scale = scalar(b)
-                if scale is not None:
-                    return _ein(a, op, read, ctx, scale) if isinstance(a, t.Ein) else read(a).scaled(scale)
-        if isinstance(y, t.Rec):
-            from .rec import moments, rank_one
-            if step := rank_one(y):
-                return opaque(moments(step, op, [x.moments for x in xs], ctx))
+            if selection.matches(None, y):
+                return _selected(y, op, read, ctx)
+            if y.fn == "mul" and isinstance(y.args[1], t.Fac):
+                return read(y.args[0]).scaled(ctx.factor(op))
+        if isinstance(y, t.Rec) and scan.rank_one(y):
+            return opaque(moments(y, op, [x.moments for x in xs], ctx))
         raise NotImplementedError(f"{op.output.name}: no moment law for {type(y).__name__}")
     return read(out)
 

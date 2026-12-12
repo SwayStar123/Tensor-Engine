@@ -9,7 +9,7 @@ from typing import Annotated, Literal, get_args
 
 from .. import affine_lineage, lineage, measurable, provenance, rules
 from ..assumptions import (BOUNDED_CENTRED_SHARE, CLAMP_BRANCH_PARTICLES, DELTA_RULE_ROWS,
-                           FIXED_EPS_PARTICLES, FIXED_NORM_GROUP_ENTRIES, FLOOR_ROWS_CHECK, LAYER_NORM_UNCORRELATED,
+                           FIXED_EPS_PARTICLES, FIXED_NORM_GROUP_ENTRIES, LAYER_NORM_UNCORRELATED,
                            NORM_EPS_NEGLIGIBLE,
                            NORMALISER_TAIL,
                            SHARED_BATCH_MEAN,
@@ -27,10 +27,10 @@ from ..rulelang import Var, semantics
 from ..defn import term
 from ..defn import normalise as radial
 from ..defn.rules import W, X, derive
-from .base import (first_order, ANY, AT_LEAST, AT_MOST, EXACT, FEATURES, MAPS, NORMALISED, PARAM, POSITION, SCALE,
-                   UNIT, Base, BaseValue, Dependence, FloorRows, InitRows, OwnGains, Premise,
-                   Primitive, RowMultiple, Tail, UnsupportedFirstStepError, backward_sum, bounding,
-                   constant_start, couples_slots, floor_bound, floor_ratio, floor_read, gradient_formed,
+from .base import (first_order, ANY, FEATURES, MAPS, NORMALISED, PARAM, POSITION, SCALE,
+                   BaseValue, Dependence, FloorRows, InitRows, OwnGains,
+                   Primitive, RowMultiple, Tail, UnsupportedFirstStepError, backward_sum,
+                   constant_start, couples_slots, floor_bound, floor_read, gradient_formed,
                    mapped_parameter, passes, per_entry_support, refuse_unknown_gain, rescaled, undeclared,
                    unknown_value, use_positions, weight_gradient)
 from .base import forward_accumulation

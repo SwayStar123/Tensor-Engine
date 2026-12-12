@@ -2,71 +2,19 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
 
 from ..errors import FirstStepRefused
-from . import term as t
+from . import term
 
 
-@dataclass(frozen=True)
-class Write:
-    inputs: dict[str, int]
-    erase: bool
-    channel: bool
-    key: t.Label
-
-
-def rank_one(rec: t.Rec) -> Write | None:
-    """Recognise q . S' with S' = D S [- b k (k . D S)] + b k v, sharing the very same k and b."""
-    match rec.out, rec.next:
-        case (t.Ein(args=(q, new)), t.Co(fn="add", args=(old, t.Co(fn="mul", args=(write, v))))):
-            if new is not rec.next:
-                return None
-        case _:
-            return None
-    slots = {"q": q, "v": v}
-    match write:
-        case t.Co(fn="mul", args=(beta, k)):
-            slots["beta"] = beta
-        case _:
-            k = write
-    slots["k"] = k
-    erase = isinstance(old, t.Co) and old.fn == "sub"
-    if erase:
-        match old.args:
-            case (carry, t.Co(fn="mul", args=(w, t.Ein(args=(key, stored)) as read))):
-                if w is not write or key is not k or stored is not carry or read.labels != v.labels:
-                    return None
-                old = carry
-            case _:
-                return None
-    match old:
-        case t.Co(fn="mul", args=(decay, state)):
-            slots["decay"] = decay
-        case _:
-            state = old
-    if state is not rec.state or q.labels != k.labels or rec.out.labels != v.labels:
-        return None
-    lead, axis = k.labels[:-1], k.labels[-1]
-    if (v.labels[:-1] != lead or state.labels != (*k.labels, v.labels[-1]) or axis in v.labels
-            or "beta" in slots and slots["beta"].labels != lead
-            or "decay" in slots and slots["decay"].labels not in (lead, k.labels)):
-        return None
-    args = dict(zip(rec.at, rec.args, strict=True))
-    if set(slots.values()) != set(args) or len(slots) != len(args) or not all(isinstance(a, t.Input) for a in rec.args):
-        return None
-    return Write({name: args[slot].index for name, slot in slots.items()}, erase,
-                 "decay" in slots and axis in slots["decay"].labels, axis)
-
-
-def moments(step: Write, op, xs, ctx):
+def moments(rec: term.Rec, op, xs, ctx):
     """Init moments, exact for independent q, k, v, beta and decay, keys and gates i.i.d. across positions, key
     channels exchangeable and sign-symmetric (independence and exchangeability: `INDEPENDENT_INPUTS`), ||k|| = K
     fixed; source correlations across positions are read as 0 (a lower rho). Per channel c of a gate law atom
     (`gate_laws`, `channel_law`; else one pooled atom, `POOLED_GATE_ENERGY`), E[S_t S_t^T] is diagonal:
     sigma_c,t = lam g_c sigma_c,(t-1) + kap sum_j g_j sigma_j,(t-1) + E[beta^2] K^2 v^2 / dk, g_c = E[alpha_c^2];
     erasure: lam = 1 - 2 E[beta] K^2 / dk + 2 kap,
-    kap = E[beta^2] K^4 / (dk (dk + 2)) (else lam = 1, kap = 0), so one law gives g psi, psi = lam + dk kap, P54's
+    kap = E[beta^2] K^4 / (dk (dk + 2)) (else lam = 1, kap = 0), so one law gives g psi, psi = lam + dk kap, with
     gamma = rho^2 (1 - h / r) at r = dk for fixed gates. The sum over a head's channels is read at the law's mean
     (`CHANNEL_COUPLING`: exact for one law or a per-head decay). E[S_u | S_t] = (E[alpha_c] phi)^(u - t) S_t per
     channel, phi = 1 - E[beta] K^2 / dk (else 1); a pooled gate's mean is rho^1/2 rms. The energies average over
@@ -76,8 +24,15 @@ def moments(step: Write, op, xs, ctx):
     aggregation are not. g psi > 1 (a state growing with T) is refused."""
     import numpy as np
     from ..primitives.delta_rule import _atoms, _grows, gate_laws
-    s = {name: xs[i] for name, i in step.inputs.items()}
-    dk = ctx.numel((step.key.dim,))
+    # scan.rank_one has established the read, key and write slots and the shared erasure path.
+    carry, update = rec.next.args
+    erase = isinstance(carry, term.Co) and carry.fn == "sub"
+    strength = isinstance(update.args[0], term.Co)
+    key = rec.at[1].labels[-1]
+    names = ("q", "k", "v") + ("beta",) * strength
+    channel = len(xs) > len(names) and key in rec.at[-1].labels
+    s = dict(zip((*names, "decay"), xs))
+    dk = ctx.numel((key.dim,))
     (q, rho_q), (k, rho_k), (v, rho_v) = s["q"], s["k"], s["v"]
     beta, rho_beta = s.get("beta", (1.0, 1.0))
     alpha, rho_alpha = s.get("decay", (1.0, 1.0))
@@ -95,11 +50,11 @@ def moments(step: Write, op, xs, ctx):
 
     def recursion(mb, sb):
         """kap, lam and phi at the beta atoms' mean and mean square."""
-        if not step.erase:
+        if not erase:
             return np.zeros_like(sb), np.ones_like(sb), np.ones_like(sb)
         kap = sb * key ** 2 / (dk * (dk + 2))
         return kap, 1 - 2 * mb * key / dk + 2 * kap, 1 - mb * key / dk
-    mean_field = step.channel
+    mean_field = channel
     # the radius rises with lam, kap and E[alpha^2], so the moments' enclosures decide it at their growing ends
     kap, lam, _ = recursion(mbs[0], sbs[2])
     if _grows(lam, dk * kap, sas[2], wa, mean_field):
