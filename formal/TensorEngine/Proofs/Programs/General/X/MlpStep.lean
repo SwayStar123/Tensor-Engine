@@ -26,7 +26,7 @@ import Mathlib.Analysis.Real.Sqrt
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.Programs.General.X.MRowBase
+import TensorEngine.Proofs.Programs.Resampling.Arrays
 import TensorEngine.Proofs.Programs.General.X.MStein
 import TensorEngine.Proofs.Programs.General.X.MlpDefs
 

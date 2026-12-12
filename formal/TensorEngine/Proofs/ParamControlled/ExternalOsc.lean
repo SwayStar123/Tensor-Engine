@@ -1,8 +1,7 @@
 import Mathlib.MeasureTheory.Measure.Lebesgue.EqHaar
-import TensorEngine.Proofs.ParamControlled.Clamp
-import TensorEngine.Proofs.ParamControlled.OffRank
 import TensorEngine.Proofs.Programs.NonSmooth.Osc
 import TensorEngine.Proofs.Programs.NonSmooth.PB
+import TensorEngine.Proofs.Programs.Resampling.ClampExecution
 
 open Filter MeasureTheory ProbabilityTheory Topology
 open scoped ENNReal

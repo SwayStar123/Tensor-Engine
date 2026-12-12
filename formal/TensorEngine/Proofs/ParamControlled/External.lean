@@ -1,4 +1,7 @@
 import TensorEngine.Proofs.ParamControlled.ExternalOsc
+import TensorEngine.Proofs.ParamControlled.ModesDefs
+import TensorEngine.Proofs.Programs.Resampling.Clamp
+import TensorEngine.Proofs.Programs.Resampling.OffRank
 
 open Filter MeasureTheory ProbabilityTheory Topology
 open scoped ENNReal

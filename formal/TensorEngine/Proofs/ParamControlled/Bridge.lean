@@ -1,4 +1,5 @@
 import TensorEngine.Proofs.ParamControlled.BridgeAdjoint
+import TensorEngine.Proofs.Programs.General.RowCvp
 
 open Filter MeasureTheory
 

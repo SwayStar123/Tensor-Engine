@@ -1,5 +1,4 @@
 /- The one-step MLP limit for nondegenerate programs. -/
-import TensorEngine.Proofs.Programs.General.X.MlpStep
 import TensorEngine.Proofs.Programs.General.X.MRowCvp
 
 open MeasureTheory Filter Topology

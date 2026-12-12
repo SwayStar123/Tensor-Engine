@@ -1,7 +1,5 @@
-import TensorEngine.Proofs.ParamControlled.MixedSpecialization
 import TensorEngine.Proofs.ParamControlled.Anticipative
-import TensorEngine.Proofs.Programs.Degenerate.FrozenLimit
-import TensorEngine.Proofs.Programs.NoRank.Zdot
+import TensorEngine.Proofs.ParamControlled.MixedSpecialization
 
 open MeasureTheory
 

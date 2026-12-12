@@ -1,5 +1,5 @@
 /- Class-𝒜 row tests and moments in probability. -/
-import TensorEngine.Proofs.Programs.NonSmooth.Master
+import TensorEngine.Proofs.Programs.Resampling.Readouts
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

@@ -2,7 +2,7 @@
    later stage of the limit row map of functions of the first q coordinates, and the sum-of-squares form of
    tr(C P C Q) for Gram matrices P = ℓ ℓᵀ, Q = m mᵀ. -/
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
-import TensorEngine.Proofs.Programs.General.X.MRowBase
+import TensorEngine.Proofs.Programs.Resampling.Arrays
 
 open MeasureTheory Finset
 

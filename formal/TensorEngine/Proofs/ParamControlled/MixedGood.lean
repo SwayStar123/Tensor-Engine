@@ -1,6 +1,5 @@
-import TensorEngine.Proofs.ParamControlled.Defs
 import TensorEngine.Proofs.Programs.NonSmooth.PB
-import TensorEngine.Proofs.Programs.Tight
+import TensorEngine.Proofs.Programs.Resampling.Spec
 import TensorEngine.Proofs.Programs.Stability.Transfer
 
 open Filter MeasureTheory Topology

@@ -1,6 +1,6 @@
 /- Jointly pseudo-Lipschitz programs with rate-ideal pivot control. -/
-import TensorEngine.Proofs.ParamControlled.Global
 import TensorEngine.Proofs.Programs.Rate.Fast
+import TensorEngine.Proofs.Programs.Resampling.Readouts
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 open scoped ENNReal

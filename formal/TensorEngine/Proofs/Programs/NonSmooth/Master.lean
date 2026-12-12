@@ -1,6 +1,6 @@
 /- Stage parameters in probability for class 𝒜 and piecewise programs. -/
-import TensorEngine.Proofs.ParamControlled.Global
-import TensorEngine.Proofs.Programs.NonSmooth.Stage
+import TensorEngine.Proofs.Programs.Resampling.ClassInclusions
+import TensorEngine.Proofs.Programs.Resampling.Master
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 

@@ -1,8 +1,6 @@
-import TensorEngine.Proofs.ParamControlled.Mixed
 import TensorEngine.Proofs.ParamControlled.Bridge
+import TensorEngine.Proofs.ParamControlled.MixedGood
 import TensorEngine.Proofs.Programs.Measurable.Master
-import TensorEngine.Proofs.Programs.Degenerate.FrozenLimit
-import TensorEngine.Proofs.Programs.NoRank.Zdot
 
 open MeasureTheory
 

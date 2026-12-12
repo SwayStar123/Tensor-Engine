@@ -1,6 +1,5 @@
 import TensorEngine.Proofs.ParamControlled.MixedMaster
-import TensorEngine.Proofs.Programs.Degenerate.FrozenLimit
-import TensorEngine.Proofs.Programs.NoRank.Zdot
+import TensorEngine.Proofs.Programs.NoRank.Defs
 
 open MeasureTheory Filter
 

@@ -1,13 +1,8 @@
 import Mathlib.Probability.Independence.InfinitePi
-import TensorEngine.Proofs.ParamControlled.Anticipative
-import TensorEngine.Proofs.ParamControlled.Bridge
-import TensorEngine.Proofs.ParamControlled.External
-import TensorEngine.Proofs.ParamControlled.Modes
-import TensorEngine.Proofs.ParamControlled.RankLocal
-import TensorEngine.Proofs.ParamControlled.RankChart
 import TensorEngine.Proofs.ParamControlled.NoRank
-import TensorEngine.Proofs.Programs.NoRank.Opp
 import TensorEngine.Proofs.Programs.General.Example
+import TensorEngine.Proofs.Programs.NoRank.Opp
+import TensorEngine.Proofs.Programs.Resampling.RankChart
 import TensorEngine.Proofs.ProgramsAS.YangWitness
 
 open Filter MeasureTheory ProbabilityTheory Topology

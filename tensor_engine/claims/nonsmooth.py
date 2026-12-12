@@ -11,10 +11,8 @@ from .core import Claim, claim_exports  # noqa: F401
 AREA = "NonSmooth"
 LEAN_IMPORTS: tuple[str, ...] = (
     "Mathlib.MeasureTheory.Measure.MeasureSpaceDef",
-    "TensorEngine.Proofs.ParamControlled.Anticipative",
-    "TensorEngine.Proofs.ParamControlled.Bridge",
-    "TensorEngine.Proofs.ParamControlled.External",
-    "TensorEngine.Proofs.ParamControlled.Modes",
+    "TensorEngine.Proofs.ParamControlled.ModesRank",
+    "TensorEngine.Proofs.Programs.NoRank.Zdot",
     "TensorEngine.Proofs.Programs.NonSmooth.RankPWExampleDefs",
     "TensorEngine.Proofs.Programs.NonSmooth.TrainDefs",
 )

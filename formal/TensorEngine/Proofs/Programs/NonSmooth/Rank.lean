@@ -1,6 +1,5 @@
 /- Rank stability for piecewise programs with moment-free degenerate inputs. -/
-import TensorEngine.Proofs.ParamControlled.Rank
-import TensorEngine.Proofs.Programs.NonSmooth.ClassA
+import TensorEngine.Proofs.Programs.Resampling.Rank
 
 namespace TensorEngine.Programs.GenX.NonSmooth
 

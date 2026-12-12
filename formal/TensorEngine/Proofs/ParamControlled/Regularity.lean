@@ -1,4 +1,5 @@
-import TensorEngine.Proofs.ParamControlled.External
+import TensorEngine.Proofs.ParamControlled.ExternalOsc
+import TensorEngine.Proofs.Programs.Resampling.ClassARegularity
 
 open Filter MeasureTheory Topology
 
@@ -7,29 +8,6 @@ noncomputable section
 namespace TensorEngine.Programs.GenX.ParamControlled
 
 open NonSmooth Finset
-
-/-- Polynomial bounds and measurability are preserved by composition. -/
-lemma pb_comp_pb {k d : ℕ} {f : Fin d → (Fin k → ℝ) → ℝ} {g : (Fin d → ℝ) → ℝ}
-    (hf : ∀ i, PB (f i)) (hg : PB g) : PB (fun ξ => g (fun i => f i ξ)) := by
-  choose hm C q hC hb using hf
-  obtain ⟨hg, B, r, hB, hbg⟩ := hg
-  let A := ∑ i, C i
-  let Q := ∑ i, q i
-  have hA : 0 ≤ A := sum_nonneg fun i _ => hC i
-  refine ⟨hg.comp (measurable_pi_iff.2 hm), B * (1 + A)^r, Q * r, by positivity, fun ξ => ?_⟩
-  have hv : ‖fun i => f i ξ‖ ≤ A * (1 + ‖ξ‖)^Q :=
-    (pi_norm_le_iff_of_nonneg (by positivity)).2 fun i => by
-      rw [Real.norm_eq_abs]
-      exact (hb i ξ).trans (bnd_mono ξ (hC i)
-        (single_le_sum (f := C) (fun i _ => hC i) (mem_univ i))
-        (single_le_sum (f := q) (fun _ _ => Nat.zero_le _) (mem_univ i)))
-  have h1 : 1 + ‖fun i => f i ξ‖ ≤ (1 + A) * (1 + ‖ξ‖)^Q := by
-    have : (1 : ℝ) ≤ (1 + ‖ξ‖)^Q := one_le_pow₀ (one_le_one_add_norm ξ)
-    linarith
-  calc
-    |g fun i => f i ξ| ≤ B * (1 + ‖fun i => f i ξ‖)^r := hbg _
-    _ ≤ B * ((1 + A) * (1 + ‖ξ‖)^Q)^r := by gcongr
-    _ = B * (1 + A)^r * (1 + ‖ξ‖)^(Q * r) := by rw [mul_pow, ← pow_mul, mul_assoc]
 
 /-- TP III parameter control and regularity at the limit parameter imply joint local regularity and polynomial row growth. -/
 theorem localRegAt_of_paramControl {a : ℕ} {f : (Fin a → ℝ) → (Fin a → ℝ) → ℝ}

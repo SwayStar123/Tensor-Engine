@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.ParamControlled.NoRankMoment
-import TensorEngine.Proofs.Programs.Degenerate.FrozenLimit
 import TensorEngine.Proofs.Programs.NoRank.ZdotMaster
 
 open MeasureTheory Filter Topology

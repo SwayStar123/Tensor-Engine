@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.ParamControlled.ExternalDefs
 import TensorEngine.Proofs.ParamControlled.FrozenExecution
 
 open MeasureTheory ProbabilityTheory

@@ -1,5 +1,4 @@
-import TensorEngine.Proofs.ParamControlled.DrivenDefs
-import TensorEngine.Proofs.ParamControlled.Modes
+import TensorEngine.Proofs.ParamControlled.ModesRank
 
 open Filter MeasureTheory Topology
 
