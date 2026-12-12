@@ -364,6 +364,9 @@ SINKHORN_MOMENTS = {
         (19, 1e-6, 0.05), (20, 2e-6, 0.05), (20, 1e-6, 0.06)], FirstStepRefused),
     "tensor_engine.sinkhorn_moments:accepted": guards(moments.accepted, ("m", np.ones(1), np.full(1, 1.04), 1.0), [
         ("m", np.ones(1), np.full(1, 1.2), 1.0), ("m", np.zeros(1), np.full(1, np.nan), 1.0)], FirstStepRefused),
+    "tensor_engine.sinkhorn_moments:_correlation_map": guards(
+        lambda whole: moments._correlation_map("m", whole, moments.arb(0), moments.arb(0.5), moments.arb(0.5)),
+        (moments.arb(1),), [(moments.arb(0),), (moments.arb("0 +/- 1"),)], FirstStepRefused),
     "tensor_engine.sinkhorn_moments:positive_semidefinite": tuple(
         Plant(lambda s=s: moments.positive_semidefinite(s), lambda: moments.positive_semidefinite(SAME_COLUMN))
         for s in (-np.eye(16), np.triu(np.ones((16, 16))),
