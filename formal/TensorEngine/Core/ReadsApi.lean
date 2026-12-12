@@ -15,12 +15,10 @@
    (`pullEventually`); `reads.join <read> <read>`; `reads.seed <F> <floor>` (`seedAt`); `reads.seedev <floor>`;
    `reads.atleast <F> <e> <c>` answers `true` / `false`; `reads.combine <read> <read>` (`combine`).
 
-   `reads.term <k> <label>… <k> <node>… <root> <k> <dims>… <dims>` (`Term.readings`): a label is its sort (`b`, `p`,
-   `k`, `f`) and what it shows (`-`, `all`, `w0`, `w1`: a window, unsure); a node `in <i> <ls>`, `leaf <ls>`,
-   `slot <ls>`, `ein <ls> <ns>`, `co <ls> <mul> <ns>`, `red <ls> <ls> <n>`, `sel <ls> <l> <n>`, `win <ls> <covers> <n>`
-   or `rec <ls> <ns> <n> <ns> <n> <n>`, lists `<k> <nat>…`; dims `<k> (<dim> <label>)…`, the inputs'
-   then the output's. It answers `<k>` readings `<map> <keys> <consumed> <absent> <k> <local>…` (a verdict `0`, `1`
-   or `_`) and the rows (`_` or an int), a map as an input's above. -/
+   `reads.term` and `reads.norms`: label dictionary, upstream pair masks, topological nodes, root, input and
+   output dim lists (`defn/reads.py`). The first returns per-input maps, key and locality readings, then the
+   row count. The second returns normalization sum nodes with their direct feature inputs, if any. -/
+import TensorEngine.Core.TermIndex
 import TensorEngine.Core.Protocol
 import TensorEngine.Core.Term
 

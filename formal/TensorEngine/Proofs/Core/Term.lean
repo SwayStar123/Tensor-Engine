@@ -1,25 +1,10 @@
-/- Soundness of the read map the verified core composes from a primitive's term (`Core/Term.lean`, `reads.term`).
-
-   The model. A label's coordinates are naturals; a reading relates an output coordinate `o` to the operand
-   coordinates `x` it may read (`Mode.Up`) and those it certainly reads (`Mode.Lo`): `point` its own, `pfx` those up
-   to it, `whole` every one, `window` and `top` some (never certain). A path from the root to an operand composes its
-   instructions' readings (`Mode.then`), several paths join (`Mode.join`).
-
-   The theorems: the readings form a join-semilattice (`le_join_left`, `le_join_right`, `join_le`) whose order is
-   inclusion of `Up` (`up_mono`); composing along a path is sound both ways (`then_up`: whatever the path may read its
-   composed reading allows; `then_lo`: whatever the composed reading says is certain, some intermediate coordinate
-   reads certainly at each step); `reach` joins every path's reading above each path's own (`reach_upper`), a reading
-   it calls realised is one path's own (`reach_realized`: across `reach`'s paths; a recurrence's own joins inside one
-   path are not checked so), and its lag is every path's least (`reach_live`); a recurrence's state reading is a
-   fixpoint of its growth above its seed or every label top (`settle_sound`); `passes` holds only where each dim both
-   name once is one label read at its own coordinate (`passes_shared`, `Map.Shared`'s premise); a `localAlong`
-   verdict of true reads the dim at its own coordinate, one example, its other positions at their own and its lead
-   position at its own or a window (`localAlong_true`).
-   Not covered (these are the definitions themselves, with no semantics of a term to prove them against): that
-   each instruction's own reading is the one `visit` assigns it, `visit`'s traversal, a recurrence's rules (when it
-   reads a certain prefix, its lag), the lag's composition, `relation`, `keys`, `rows` and the text protocol. The
-   label rules are checked against execution through `index_map` (`soundness.py`); each under-read the statement
-   review built is a regression test (`tests/test_defn_reads.py`). -/
+/- Structural dependence in a labelled term. `Step` relates a coordinate to the entries consulted by one
+   instruction. `analyse_upper` proves that every such path in a DAG is covered by both the modes and the index
+   expressions from the reverse sweep. `analyse_certain` proves product coverage for dense unguarded bodies.
+   `time_upper` and `time_certain` treat the loop separately, given the time edges of one step. The structural
+   model does not assert numerical sensitivity, floating point behaviour or the wire encoding. -/
+import TensorEngine.Core.Reads
+import TensorEngine.Core.TermIndex
 import TensorEngine.Core.Term
 
 namespace TensorEngine.Core.Term
@@ -685,6 +670,73 @@ theorem settle_sound (grow : Ctx → Ctx) (seed : Ctx) (ls : List Nat)
   · right
     simp only [h, ↓reduceIte]
 
+/-- Position s contributes to the state after t: written now, or carried from the previous state. -/
+inductive InState (e : TimeEdges) (s : Nat) : Nat → Prop
+  | write : e.writes = true → InState e s s
+  | carry {t} : InState e s t → e.carries = true → InState e s (t + 1)
+
+/-- The output may use a slot now, through the new state, or through a direct read of the previous
+    state (before the update). At zero the slot must have a use not annihilated by the zero state. -/
+def AtTime (e : TimeEdges) (old : Bool) (t s : Nat) : Prop :=
+  (e.free = true ∨ s > 0) ∧ ((e.current = true ∧ s = t) ∨ (e.readsNext = true ∧ InState e s t) ∨
+    (old = true ∧ ∃ u, t = u + 1 ∧ InState e s u))
+
+theorem state_time {e : TimeEdges} {t s : Nat} (h : InState e s t) :
+    e.writes = true ∧ s ≤ t ∧ (s = t ∨ e.carries = true) := by
+  induction h with
+  | write hw => exact ⟨hw, Nat.le_refl _, Or.inl rfl⟩
+  | carry _ hc ih => exact ⟨ih.1, Nat.le_succ_of_le ih.2.1, Or.inr hc⟩
+
+theorem state_accumulates {e : TimeEdges} (hw : e.writes = true) (hc : e.carries = true)
+    {t s : Nat} (h : s ≤ t) : InState e s t := by
+  induction t with
+  | zero => have : s = 0 := by omega
+            subst s
+            exact .write hw
+  | succ t ih =>
+    by_cases he : s = t + 1
+    · subst s
+      exact .write hw
+    · exact .carry (ih (by omega)) hc
+
+/-- An incoming lag is preserved on a point, but is never added to an annihilated first write. -/
+theorem time_upper {e : TimeEdges} {old : Bool} {t s k : Nat} (hk : k ≤ t) (h : AtTime e old t s) :
+    e.mode.Up t s ∧ e.lag k ≤ s := by
+  have hf : (if e.free then 0 else 1) ≤ s := by
+    rcases h.1 with h | h <;> split <;> first | omega | contradiction
+  unfold TimeEdges.mode TimeEdges.lag
+  rcases h.2 with ⟨hc, rfl⟩ | ⟨_, hs⟩ | ⟨_, u, rfl, hs⟩
+  · cases e.writes <;> cases e.carries <;> cases e.readsNext <;> simp_all [Mode.Up] <;> omega
+  · obtain ⟨hw, hl, _⟩ := state_time hs
+    simp [hw, hf]
+    split <;> first | exact hl | trivial
+  · obtain ⟨hw, hl, _⟩ := state_time hs
+    simp [hw, hf]
+    split <;> first | exact Nat.le_succ_of_le hl | trivial
+
+/-- A claimed prefix contains a write at every admitted time, connected to the output by state carries.
+    A pure delay or a state not reaching the output cannot supply that witness. -/
+theorem time_certain {e : TimeEdges} (old : Bool) {t s k : Nat} (hm : e.mode.Lo t s)
+    (hs : e.lag k ≤ s) : AtTime e old t s := by
+  constructor
+  · cases hf : e.free
+    · right
+      unfold TimeEdges.lag at hs
+      simp only [hf, Bool.false_eq_true, ite_false] at hs
+      split at hs <;> omega
+    · exact .inl rfl
+  · unfold TimeEdges.mode at hm
+    split at hm
+    · split at hm
+      · exact .inl ⟨‹_›, hm⟩
+      · contradiction
+    · rename_i hw
+      split at hm
+      · rename_i hc
+        obtain ⟨ha, hn⟩ := Bool.and_eq_true_iff.1 hc
+        exact .inr (.inl ⟨hn, state_accumulates (by simpa using hw) ha hm⟩)
+      · contradiction
+
 /-! ### The map -/
 
 /-- `passes` only where every dim named once by both the input and the output is one label, read at its own
@@ -735,5 +787,66 @@ theorem localAlong_true {t : Term} {ls : List Nat} {ctx : Ctx} {x : Dims} {d : S
         · exact Mode.beq_iff.1 e
       · simp [hpl] at hp
         rcases hp with hp | hp <;> simp [Mode.beq_iff.1 hp]
+
+/-- Every input coordinate of a covered, contiguous window occurs in some output, and every
+    output contains an input. Padding alone is not a read. -/
+theorem covered_interval (lo hi k n m : Int) (h : covered [⟨.lit lo, .lit hi, .lit 1, .lit 1, .lit k⟩] = true)
+    (hn : 0 < n) (hm : 0 < m) (size : m = n + lo + hi - k + 1) :
+    (∀ x, 0 ≤ x → x < n → ∃ w j, 0 ≤ w ∧ w < m ∧ 0 ≤ j ∧ j < k ∧ x = w + j - lo) ∧
+    (∀ w, 0 ≤ w → w < m → ∃ j, 0 ≤ j ∧ j < k ∧ 0 ≤ w + j - lo ∧ w + j - lo < n) := by
+  simp [covered, causalFrame] at h
+  constructor
+  · intro x hx hu
+    exact ⟨min (x + lo) (m-1), x + lo - min (x + lo) (m-1), by omega⟩
+  · intro w hw hu
+    exact ⟨max 0 (lo-w), by omega⟩
+
+theorem stride_not_covered (lo hi d k : Size) (s : Int) (hs : s ≠ 1) :
+    covered [⟨lo, hi, .lit s, d, k⟩] = false := by
+  simp [covered, causalFrame, hs]
+  split <;> simp [hs]
+
+/-- Selection's value consults the full axis, regardless of the incoming demand. -/
+theorem selection_whole (t : Term) (body : Body) (h : Hit) {ls : List Nat} {l a : Nat}
+    (hn : node t h.node = .sel ls l a) (hl : l ∈ (node t a).labels) :
+    ∃ c ∈ send t body h, c.node = a ∧ c.ctx.get l = .whole ∧ c.sel = true := by
+  simp [send, hn, arcs, Arc.emit, onLabels_get, transfer, hl]
+
+theorem other_position (t : Term) (ls : List Nat) (c : Ctx) {l : Nat}
+    (hl : l ∈ ls) (hs : (labelOf t l).sort = .position) (hp : lead t ls ≠ some l) (hc : c.get l = .whole) :
+    relation t ls c = (.top, false) := by
+  have he : others t ls c = false := by
+    apply Bool.eq_false_iff.2
+    intro h
+    have := List.all_eq_true.1 h l hl
+    have hne : (some l == lead t ls) = false := by simpa using fun e => hp e.symm
+    simp [hs, hne, hc] at this
+    exact absurd this (by decide)
+  simp [relation, he]
+
+theorem kept_key (t : Term) (ls : List Nat) (ks : String) (xs : Indices) {k : Nat}
+    (hk : key t ls = some k) (ho : k ∈ (node t t.root).labels) :
+    consumed t ls ks xs = false := by
+  simp [consumed, hk, ho]
+
+theorem rows_unknown (t : Term) (h : ∃ n ∈ t.nodes.toList, rowFactor t n = none) :
+    tableRows t = none := by
+  unfold tableRows
+  generalize t.nodes.toList = ns at *
+  suffices ∀ r : Option Nat, r = none ∨ (∃ n ∈ ns, rowFactor t n = none) →
+      ns.foldl (fun rows n => (do return (← rows) * (← rowFactor t n))) r = none from this _ (.inr h)
+  clear h
+  induction ns with
+  | nil => simp
+  | cons n ns ih =>
+    intro r hr
+    rw [List.foldl_cons]
+    apply ih
+    rcases hr with rfl | ⟨k, hk, hm⟩
+    · exact .inl rfl
+    rcases List.mem_cons.1 hk with rfl | hk
+    · left
+      cases r <;> simp [hm]
+    · exact .inr ⟨k, hk, hm⟩
 
 end TensorEngine.Core.Term

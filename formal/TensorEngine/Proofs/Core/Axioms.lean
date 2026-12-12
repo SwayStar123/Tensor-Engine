@@ -302,6 +302,17 @@ namespace TensorEngine.Core.Term
 #print axioms passes_shared
 #print axioms localAlong_true
 #print axioms Test.coversPair_sound
+#print axioms analyse_upper
+#print axioms analyse_certain
+#print axioms time_upper
+#print axioms time_certain
+#print axioms normalizer_spec
+#print axioms selection_whole
+#print axioms rows_unknown
+#print axioms kept_key
+#print axioms covered_interval
+#print axioms stride_not_covered
+#print axioms other_position
 
 end TensorEngine.Core.Term
 
