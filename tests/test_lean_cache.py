@@ -1759,7 +1759,7 @@ def test_a_retry_after_a_lost_race_heads_no_artifact_it_already_has(project, sto
 
     def heads(fake):
         return sorted(name.rsplit("/", 1)[1] for kind, name in fake.calls if kind == "head" and name.endswith(".art"))
-    assert failed and heads(store) == heads(race_free)
+    assert failed and heads(race_free) and heads(store) == heads(race_free)      # read before and after the publish
 
 
 def record(project) -> dict:
@@ -2012,7 +2012,7 @@ def test_a_restored_artifact_is_checked_before_it_is_put_back(project, store, tm
                 (project.cache / "artifacts" / A1).write_bytes(b"changed through a hardlink")
     store.on = gc_strikes
     notes = uploaded(store, tmp_path)
-    assert len(lists) >= 2 and store.read(art) is None          # the "gc" struck (the repair reads it once more)
+    assert len(lists) == 3 and store.read(art) is None     # the upload's read, verify's and the repair's
     assert h("a1") not in entries_of(store, "Fake.A")
     assert [n for n in notes if "dropped its entry" in n and "the local copy fails the content check" in n
             and "does not hash to its name" in n]

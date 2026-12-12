@@ -639,9 +639,16 @@ class Stored:
 
     def __init__(self, store, keys=()):
         self.store, self.times, self.lock = store, {}, threading.Lock()
-        keys = list(dict.fromkeys(keys))
+        self.read(keys)
+
+    def read(self, keys):
+        """Read the ``keys`` not read yet, in parallel."""
+        keys = [key for key in dict.fromkeys(keys) if key not in self.times]
         with ThreadPoolExecutor(WORKERS) as pool:
-            self.times.update(zip(keys, pool.map(store.head, keys)))
+            found = dict(zip(keys, pool.map(self.store.head, keys)))
+        with self.lock:
+            for key, modified in found.items():
+                self.times.setdefault(key, modified)
 
     def get(self, key: str, default=None):
         if key not in self.times:
@@ -656,10 +663,10 @@ class Stored:
 
 
 def upload_module(store, prefix: str, digest: str, schema: str, entries: dict[str, str],
-                  artifacts: Path, listing: Stored, known: dict[str, Blob], check) -> Published:
+                  artifacts: Path, stored: Stored, known: dict[str, Blob], check) -> Published:
     """Put a module's mappings, merged over the stored ones, after their artifacts.
 
-    ``listing`` gives a stored key's last-modified time (absent: not stored), ``known`` holds the module objects already
+    ``stored`` gives a stored key's last-modified time (absent: not stored), ``known`` holds the module objects already
     fetched and unchanged since. Local artifacts are read only for this build's own ``entries`` that the stored object
     does not have yet: such an entry is kept only if ``check(name, bytes)`` finds no defect in its artifact, which is put
     if not listed. A stored entry stays only if its artifact is already listed. An unchanged fresh object is left. The
@@ -668,7 +675,7 @@ def upload_module(store, prefix: str, digest: str, schema: str, entries: dict[st
     """
     key, puts, have, refused = f"{prefix}/modules/{digest}.jsonl", [], set(), {}
     own = {artifact_key(prefix, json.loads(line)[1]): json.loads(line)[1] for line in entries.values()}
-    blob = known[key] if key in known else store.get(key) if key in listing else None
+    blob = known[key] if key in known else store.get(key) if key in stored else None
     for attempt in range(TRIES):
         old, replaced = {}, None
         if blob is not None:
@@ -681,34 +688,35 @@ def upload_module(store, prefix: str, digest: str, schema: str, entries: dict[st
                     old = old_entries
                 else:
                     replaced = f"{key} (another schema)"
+        stored.read(artifact_key(prefix, json.loads(line)[1]) for line in old.values())
         kept, refs, missing = {}, {}, set()
         for input_hash, line in {**old, **entries}.items():
             art_key = artifact_key(prefix, json.loads(line)[1])
             # a pair new to the object is vetted from the local file, also when the artifact is stored already: Lake
             # records the `.ltar` lying in the build directory under the current input hash, old or not
-            vet = art_key in own and (old.get(input_hash) != line or art_key not in listing)
+            vet = art_key in own and (old.get(input_hash) != line or art_key not in stored)
             data = local_artifact(artifacts, own[art_key]) if vet else None
-            if vet and data is None and (art_key in listing or store.head(art_key) is not None):
+            if vet and data is None and (art_key in stored or store.head(art_key) is not None):
                 defect = f"{own[art_key]} is stored but has no regular local file to check it against"
             else:
                 defect = check(own[art_key], data) if data is not None else None
             if defect:
                 refused[own[art_key]] = defect
                 continue
-            if art_key in listing:
+            if art_key in stored:
                 have.add(art_key)
             elif data is not None and art_key not in have:
                 store.put(art_key, data)
                 have.add(art_key)
                 puts.append(len(data))
-            elif art_key not in have and store.head(art_key) is not None:      # put after our listing by its writer
+            elif art_key not in have and store.head(art_key) is not None:      # put after our read by its writer
                 have.add(art_key)
             if art_key in have:
                 kept[input_hash], refs[art_key] = line, own.get(art_key)
             elif art_key in own:
                 missing.add(own[art_key])
         body = ("\n".join([schema, *sorted(kept.values())]) + "\n").encode()
-        modified = listing.get(key)
+        modified = stored.get(key)
         if (blob is not None and body == blob.data and modified is not None
                 and datetime.now(timezone.utc) - modified < REFRESH):
             return Published(key, {}, replaced, puts, missing, refused)
@@ -804,11 +812,11 @@ def upload(store, prefix: str, mappings: Path, digests: dict[str, str], seen: di
     per_module, orphans, evicted = {}, [], []
     names = [(input_hash, json.loads(line)[1]) for input_hash, line in entries.items()]
     artifacts = cache_artifacts()
-    listing = Stored(store, [*(tombstone(prefix, input_hash, name) for input_hash, name in names),
+    stored = Stored(store, [*(tombstone(prefix, input_hash, name) for input_hash, name in names),
                              *(artifact_key(prefix, name) for _, name in names),
                              *(f"{prefix}/modules/{digest}.jsonl" for digest in digests.values())])
     for input_hash, line in entries.items():
-        if tombstone(prefix, input_hash, json.loads(line)[1]) in listing:
+        if tombstone(prefix, input_hash, json.loads(line)[1]) in stored:
             evicted.append(line)
         elif (module := owners.get(input_hash)) in digests:
             per_module.setdefault(module, {})[input_hash] = line
@@ -819,7 +827,7 @@ def upload(store, prefix: str, mappings: Path, digests: dict[str, str], seen: di
     if orphans:
         notes.append(f"WARNING: {len(orphans)} mappings match no module trace and are not uploaded: {orphans[:3]}")
     fetched = since and since.replace(microsecond=0)      # a head's Last-Modified is whole seconds
-    known = {key: blob for key, blob in (seen or {}).items() if blob is not None and listing.get(key, since) < fetched}
+    known = {key: blob for key, blob in (seen or {}).items() if blob is not None and stored.get(key, since) < fetched}
     tool = functools.cache(leantar)         # only a module archive needs it
 
     def check(name: str, data: bytes, module: str | None = None) -> str | None:
@@ -829,7 +837,7 @@ def upload(store, prefix: str, mappings: Path, digests: dict[str, str], seen: di
 
     def publish(module: str) -> Published | str:
         try:
-            return upload_module(store, prefix, digests[module], schema, per_module[module], artifacts, listing, known,
+            return upload_module(store, prefix, digests[module], schema, per_module[module], artifacts, stored, known,
                                  lambda name, data: check(name, data, module))
         except FAILURES as error:
             return f"{module} ({error})"
