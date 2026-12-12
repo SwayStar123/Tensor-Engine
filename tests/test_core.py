@@ -23,7 +23,7 @@ from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono, mono_max, mono_min
 from tensor_engine.model_zoo.models import transformer
 from tensor_engine.param_geometry import param_geometry
-from tensor_engine.sde import Exposure, TrainingScale, schedule
+from tensor_engine.sde import Exposure, TrainingScale, Undetermined, schedule
 from tensor_engine.update_norms import Balanced
 from tests import copy_deviation_audit as audit
 from tests.derivation_grid import GRAPHS
@@ -177,6 +177,13 @@ def test_replay_reruns_a_log_and_flags_a_tampered_reply(tmp_path, monkeypatch):
         core.le(x, y)
         core.witness(y, x)
         core.scale_max(x, y)
+    core.unit_shift(Mono.of(batch=1), scales[1])
+    # Compare (a^3 + k)^(2/3) with a^2, including a hex operand past the decimal digit limit.
+    a = (1 << 5633) + 1
+    for k in (0, -1):
+        left, right = (a ** 3 + k) ** 2, a ** 6
+        assert core.sign_of_product([(Fraction(a ** 3 + k), Fraction(2, 3)),
+                                     (Fraction(a ** 2), Fraction(-1))]) == (left > right) - (left < right)
     b, d, u, v = (Fraction(1, 2 ** k - 1) for k in (4095, 4094, 4093, 4091))
     original = Mono.of(batch=b, tokens=d, experts=u)
     shifted = core.unit_shift(original, Mono.of(experts=-v))
@@ -198,7 +205,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert set(core.FALLBACKS) == {
         "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "at_least", "_combined", "ties",
         "zero_set", "parities", "separable", "structure", "update_rank", "time_class", "time_round",
-        "half_line_moments",
+        "half_line_moments", "clock_reading", "filter_report",
     }
     pairs = list(product(_scales()[4:], repeat=2))
     built = [(core.scale_max(x, y), core.scale_add(x, y)) for x, y in pairs]
@@ -208,8 +215,14 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert Exposure().seen(batch) is batch
     with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
         Exposure(Mono.of(experts=-1)).seen(batch)
-    with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
-        schedule(Identity(), TrainingScale.noise_dominated(duration_exponent=None))
+    assert core.clock_reading(Mono()) == ("unavailable", core.UNAVAILABLE.name)
+    assert core.filter_report((Mono(), Mono()), None, None) == core.UNAVAILABLE.name
+    refused = schedule(Identity(), TrainingScale.noise_dominated(duration_exponent=None))
+    assert refused.assumes == (core.UNAVAILABLE,)
+    assert all(getattr(refused, field) == Undetermined(core.UNAVAILABLE.statement)
+               for field in ("lr", "steps", "gain", "update", "eps", "weight_decay", "weight_decay_decoupled",
+                             "weight_decay_gradient_coupled", "one_minus_beta1", "one_minus_beta2", "step_diffusion",
+                             "unit"))
     for x, y in pairs:
         assert core.le(x, y) is core.UNKNOWN and core.witness(x, y) is core.UNKNOWN
         with pytest.raises(TypeError):

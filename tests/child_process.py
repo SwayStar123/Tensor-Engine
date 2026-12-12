@@ -11,6 +11,11 @@ def cores() -> int:
     return len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count() or 1
 
 
+def share() -> int:
+    """This process's share of its cores: all of them, or an xdist worker's equal part (at least one)."""
+    return max(1, cores() // int(os.environ.get("PYTEST_XDIST_WORKER_COUNT", "1")))
+
+
 def child_env(**extra: str) -> dict:
     """This process' environment for a child importing the repository (``REPO`` first on its path), plus ``extra``."""
     path = os.pathsep.join([str(REPO), *filter(None, [os.environ.get("PYTHONPATH")])])

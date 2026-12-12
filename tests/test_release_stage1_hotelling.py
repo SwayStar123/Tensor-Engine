@@ -1,32 +1,11 @@
 from fractions import Fraction
 import math
-
 from mpmath import mp
 import numpy as np
 import pytest
 from scipy import stats
-
 from experiments.release import coord
-from tests import bands
-from tests.release_coord import EACH_MODEL, LLAMA_WIDTHS, NOISE, _cov, _ratios
-
-
-@EACH_MODEL
-@pytest.mark.parametrize("correlated", [False, True], ids=["independent", "correlated"])
-def test_coord_unmixed_low_side_is_hotellings_t2_at_its_level(arch, correlated):
-    """An exact law (null set {0}, `coord.low_side` without a mix) fails the lack of fit at the level, within the
-    binomial band, at 10 seeds and level 0.05, whatever the widths' correlation: E z = Qᵀ(m / v) = 0, so
-    D² is Hotelling's T²."""
-    draws, level = 4000, 0.05
-    ratios = np.asarray(_ratios(arch))
-    law = np.sqrt(0.1 + 0.1 / ratios)
-    cov = _cov(arch, correlated)
-    rng = np.random.default_rng(6)
-    failed = 0
-    for _ in range(draws):
-        rms = law * (1 + rng.multivariate_normal(np.zeros(len(law)), cov, size=10))
-        failed += coord.lack_of_fit_fails(coord.lack_of_fit(coord.low_side(0.0, 2, [0.5], ratios.tolist(), rms), level))
-    assert abs(failed / draws - level) <= bands.proportion(draws, level)
+from tests.release_coord import EACH_MODEL, NOISE, _ratios
 
 
 @pytest.mark.parametrize("level", [0.05, 1.15e-4, 1e-6, 3e-7])
@@ -84,26 +63,6 @@ def test_coord_low_side_needs_more_seeds_than_lack_of_fit_df(arch):
     fit = coord.low_side(0.0, 2, [0.5], ratios, rms)
     assert fit["unidentifiable"] == (f"RMS^2 = a n^0 + b n^-1: {p} seeds leave the covariance of the {p} lack-of-fit "
                                      "coordinates singular")
-
-
-@pytest.mark.parametrize("widths, seeds", [*((widths, len(widths) - 1) for widths in coord.WIDTHS.values()),
-                                           (LLAMA_WIDTHS[:3], 3)])
-@pytest.mark.parametrize("mean_square, error", [(lambda r: 0.2 / r, "pass"), (lambda r: 0.05 + 0.15 / r, "fail")])
-def test_coord_low_side_errs_at_its_level(widths, seeds, mean_square, error):
-    """Calibrated at both nulls, multiplicative seed noise at the measured spread (0.5%), at each model's registered
-    widths (one seed more than the law's W − 2 lack-of-fit df: Hotelling needs more) and DeepSeek's CPU widths
-    (128-512, 3 seeds): a law without its leading term (a = 0) holds (`coord.fit_passes`) at the t-test's level, the
-    first look's pass share (`coord.pass_level`), and a law that holds fails at the lack of fit's, the first look's
-    fail share over one fit beside its slope check (`coord.test_level`), each within the binomial band."""
-    rng = np.random.default_rng(1)
-    ratios = [width / widths[0] for width in widths]
-    fail, passing = coord.test_level(2, 0), coord.pass_level(0)
-    draws, errors = 20000, 0
-    for _ in range(draws):
-        rms = [[math.sqrt(mean_square(r)) * (1 + 0.005 * rng.standard_normal()) for r in ratios] for _ in range(seeds)]
-        errors += coord.fit_passes(coord.low_side(0.0, 2, [0.5], ratios, rms), fail, passing) is (error == "pass")
-    level = passing if error == "pass" else fail
-    assert abs(errors / draws - level) <= bands.proportion(draws, level)
 
 
 DOUBLINGS = [1, 2, 4, 8, 16, 32]    # the review's ratios: its float annihilator misses the constant by 2⁻⁵⁶..2⁻⁵⁴

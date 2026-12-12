@@ -22,7 +22,6 @@ from tensor_engine.frontend import ParameterMap
 from tensor_engine.model_zoo import models as M
 from tests.derivation_grid import GRAPHS, OPTIMIZERS
 from tests.plants import certificate as plants
-from tests.prebuild import default_derivation_case  # noqa: F401 (the fixture)
 from tools.derivation_certificate import ZOO
 
 needs_core = pytest.mark.skipif(not core.available(), reason="the verified core is not built (tools/build_core.py)")
@@ -344,6 +343,44 @@ def test_the_cores_coverage_and_forward_independence_are_within_the_engines(mode
         assert core_ <= engine, core_ - engine
         if model == "mlp":
             assert core_ == engine == {"W_in", "b_in", "b_h1", "b_out"}
+
+
+@cache
+def _tanh():
+    return certificate.emit(lambda: derive_for(M.mlp(act="tanh", biases=False), ADAM))[1][0]
+
+
+@cache
+def _stack():
+    return certificate.emit(lambda: derive_for(M.prenorm_mlp_stack(), ADAM))[1][0]
+
+
+def _rejections(report) -> set[str]:
+    return {verdict for verdict in report.verdicts.values() if verdict != "certified"}
+
+
+@needs_core
+def test_the_nondegenerate_reads_are_rebuilt_at_exact_scales():
+    """`Cert.nondegenerateRows`: tanh's saturating read of its input is rebuilt at the input's exact scale (met by
+    `x*`), and refused once that scale is unknown (its producer's forward reads split); a norm's scale-free read of a
+    stream, which has no exact scale, is not one the engine enforces."""
+    lines = _tanh().text.split("\n")
+    assert not any("nondegenerate" in v for v in _rejections(plants._checked(lines, of=_tanh)))
+    producer = next(i for i, line in enumerate(lines) if line.startswith("op ") and " pname=W_h1 " in line)
+    lines[producer] = lines[producer].replace(" split=0 ", " split=1 ")
+    assert any("the nondegenerate desideratum covers h1's regime reads: an input's exact scale is unknown" in v
+               for v in _rejections(plants._checked(lines, rebound=True, of=_tanh)))
+    assert not any("nondegenerate" in v for v in _rejections(plants._checked(_stack().text.split("\n"), of=_stack)))
+
+
+@needs_core
+def test_attends_prune_over_unknowns_replays():
+    """`pruneKept`: attend's prune over its values' unknowns, which no unknown decides at its forward scales, replays
+    there (the engine's decisions accepted, which come first); at its inputs' exact scales an unknown decides it."""
+    report, = certificate.check([plants._attention()], accept=certificate.DECIDED)
+    unknown = [v for v in _rejections(report) if "compares an unknown" in v or "prune over effects" in v]
+    assert unknown == ["uncertified: the recipe's rows are not rebuilt: attn's non-lazy row: call 45 at its inputs' "
+                       "exact scales: a prune compares an unknown"]
 
 
 def _context(assumptions: Assumptions, channel: str):

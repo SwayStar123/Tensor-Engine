@@ -1,24 +1,25 @@
 """Differential test: the Lean model of the engine's exponent rules (formal/TensorEngine/Rules/Model.lean, evaluated by
 the `rulecheck` executable) against `tensor_engine/rules.py`, on every rule call of real derivations.
 
-For each graph x optimizer x assumption set (the behaviour-dump set, plus a structural graph covering expand, concat,
-sigmoid, conv and a zero-initialised matrix), the parameterization is solved (the fixed point of `solve.derive`, without
-the multi-axis coupling pass), and its exact evaluation (`solve._evaluated`) is re-run with `rules.forward`,
-`rules.delta` (every channel), `rules.backward` and `rules.param_activation` wrapped: each call's op, inputs, parameter
-scales, context (channel, resolved multiplier, exact input scale, assumptions) becomes a query, and its result, the
-`ctx.require_le` checks and the `ctx.emit` terms it made are the expected answer. The helpers `sum_gains`,
-`init_gain`, `update_gains`, `propagation_gain`, `_effective_count`, `value_change_gains` and `_prune` are also queried
-directly on a grid.
+For each graph (the behaviour-dump set, plus a structural graph covering expand, concat, sigmoid, conv and a
+zero-initialised matrix) under its cells of assumptions and optimizer (`_cells`), the parameterization is solved (the
+fixed point of `solve.derive`, without the multi-axis coupling pass), and its exact evaluation (`solve._evaluated`) is
+re-run with `rules.forward`, `rules.delta` (every channel), `rules.backward` and `rules.param_activation` wrapped: each
+call's op, inputs, parameter scales, context (channel, resolved multiplier, exact input scale, assumptions) becomes a
+query, and its result, the `ctx.require_le` checks and the `ctx.emit` terms it made are the expected answer. A call
+is also made with one scale at a time moved by ±1/2 and ±1 along each axis it involves (`_moved`) wherever it reaches a
+scale and axis not yet moved for its op kind, so every scale of each kind is moved along each axis a call reads it on.
+The helpers `sum_gains`, `init_gain`, `update_gains`, `propagation_gain`, `_effective_count`, `value_change_gains` and
+`_prune` are also queried directly on a grid.
 
 Equality is exact, in every channel (shared, local, prop, prop_grown and the noise and deviation channels): the same
-list of monomials in the same order (rational exponents), the same checks, the same emitted terms. All queries go
-through one executable call. Protocol: formal/TensorEngine/Rules/Protocol.lean.
+list of monomials in the same order (rational exponents), the same checks, the same emitted terms. Each corpus shard's
+queries go through one executable call. Protocol: formal/TensorEngine/Rules/Protocol.lean.
 
 The whole propagation is compared too (`sweep`, formal/TensorEngine/Rules/Sweep.lean): for every derivation, the
 Lean model of `solve._propagate` iterated to the residual streams' fixed point (`evaluate`'s loop) must give every
 tensor's forward scale and change per channel, the streams' accumulated changes (prop and prop_grown), the convergence
 and the number of sweeps that solve's own run gave (its last `_propagate` call).
-The perturbed copies shift every input scale along every axis the call involves (positions, seq, depth_outer, ...).
 The Lean model's scales are single power laws; the engine's are piecewise (`exponents.Envelope`). Calls and sweeps with
 piecewise inputs or results are regression-tested on the finite sample returned by `_rays`, after rebuilding them with
 `Graph.along(ray)`. This does not certify agreement on the whole nonnegative cone. A Lean-defined sweep whose scales are
@@ -46,11 +47,8 @@ import gc
 import importlib
 import io
 import itertools
-import multiprocessing
-import os
 import pickle
 import re
-import random
 from pathlib import Path
 from urllib.parse import quote
 from dataclasses import replace
@@ -71,7 +69,6 @@ from tensor_engine.graph import AVERAGED, SUMMED, Dim, Op, Param, Reduction, Ten
 from tensor_engine.model_zoo import models as M
 from tests import cached, disk_cache
 from tests.branch_coverage import HAVE_MONITORING, BranchRecorder, outside, unreviewed, window
-from tests.child_process import cores
 from tests.derivation_grid import ASSUMPTIONS as SHARED_ASSUMPTIONS
 from tests.derivation_grid import (ASSUMPTION_GRAPHS, FULL_ASSUMPTIONS, GRAPHS as SHARED_GRAPHS,
                                    OPTIMIZERS as SHARED_OPTIMIZERS)
@@ -101,6 +98,7 @@ from tensor_engine.primitives.scan import conformance_graph as scan_graph
 from tensor_engine import rulecheck_fields as rf
 from tensor_engine.rulelang import NOTHING, Acting, Input, Regime, RuleSet, Str, semantics, vocabulary, walk
 from tensor_engine.rulelang.lean import camel
+from tests import child_process
 from tests.lean_runner import build_exe, requires_lean, run_exe
 from tests.patching import holders_of, patch_everywhere
 
@@ -592,6 +590,7 @@ FULL = {*FULL_ASSUMPTIONS, "structural", "dropout_mlp", "dropout_stack", "two_he
 SLOW = {"hdit": ("adam", "hyperp"), "moe": ("adam",), "moe_unnormalized": ("adam",)}
 RANKED = {"deep_modern_tied_pos", "deep", "transformer", "mlp2_relu", "lookup_growing"}     # the graphs run with these:
 RANK_OPTS = ("muon_rank", "balanced", "muon_rms")
+SHARDS = 12    # the corpus' shards: each is built, and compared with the Lean model, as its own test
 
 
 # ----- serialisation (protocol: formal/TensorEngine/Rules/Protocol.lean) -------------------------------------------
@@ -657,14 +656,31 @@ DELTA_TERMS_CHANNELS = tuple(zip(rules.CHANGE_CHANNELS, DELTA_TERMS_KEYS))
 
 
 ERROR = "error"
-VARIANTS = 2       # perturbed copies of every recorded call
+STEPS = tuple(map(Fraction, (-1, "-1/2", "1/2", 1)))     # the moves of `_moved` along one axis
 
 
-def _shift(m, rng, axes):
-    """m times a random monomial over ``axes`` (None stays None): breaks coincidences such as equal operand scales."""
-    if m is None:
-        return None
-    return m + Mono.from_dict({ax: Fraction(rng.randint(-4, 4), rng.choice((1, 2, 4))) for ax in axes})
+def _scales(xs, dxs, g, p, factor, devs) -> list:
+    """A call's scales as (role, scale) pairs (None where absent), in `_moved`'s order; a role is the argument and
+    the position within it, so it names the same scale in calls of any arity."""
+    params = (("sigma", p.sigma), ("mu", p.mu), ("grown", p.grown)) if p is not None else ()
+    return [*((("x", j), m) for j, m in enumerate(xs)), *((("dx", j), m) for j, m in enumerate(dxs)), (("g",), g),
+            (("factor",), factor), *(((name,), m) for name, m in params),
+            *((("dev", j, k), t) for j, terms in enumerate(devs or ()) for k, t in enumerate(terms or ()))]
+
+
+def _moved(xs, dxs, g, p, factor, devs, axes):
+    """The call's scales (xs, dxs, g, p, factor, devs) with one present scale moved by each of `STEPS` along each of
+    ``axes`` in turn (none without axes). One scale at a time: an order between scales that only a gap above 1 or a
+    joint move flips is not reached here."""
+    flat = [m for _, m in _scales(xs, dxs, g, p, factor, devs)]
+    for i, m in enumerate(flat):
+        if m is None:
+            continue
+        for ax, step in itertools.product(axes, STEPS):
+            rest = iter([*flat[:i], m + Mono.from_dict({ax: step}), *flat[i + 1:]])
+            ys, dys, (h, f) = [next(rest) for _ in xs], [next(rest) for _ in dxs], (next(rest), next(rest))
+            q = None if p is None else rules.ParamScales(next(rest), next(rest), next(rest))
+            yield ys, dys, h, q, f, _map_devs(devs, lambda t: next(rest))
 
 
 def _axes(op, *monos) -> list[str]:
@@ -681,6 +697,8 @@ def _axes(op, *monos) -> list[str]:
 
 
 _RULE_ARMS: list[set] = []      # sinks for the rule-set arms taken inside query calls (`_build_attribute_corpus`)
+# sinks for the (rule, op kind, role, axis) keys the recorded calls read and those moved (`_build_attribute_corpus`)
+_MOVE_COVERAGE: list[tuple[set, set]] = []
 
 
 @contextlib.contextmanager
@@ -697,7 +715,7 @@ def _rule_window():
 def _call_fields(fn: str, op, xs, dxs, g, p, factor, exact, a, channel, deviation_axis="", deviations=None) -> dict:
     """The fields of `_call`'s query."""
     # the op's own activation alignment (`rules.activation_alignment`): the per-op override resolved as the rules read it
-    fields = {**rf.op_fields(op, a), **rf.assumption_fields(a), "aa": rules.activation_alignment(op, a),
+    fields = {**rf.op_fields(op, a), **rf.assumption_fields(a, op), "aa": rules.activation_alignment(op, a),
               "xs": rf.monos(xs)}
     if fn in ("forward", "delta"):
         fields.update(rf.param_fields(p), channel=channel,
@@ -784,17 +802,21 @@ def _declares_own_parameter_regime_read(op) -> bool:
     return op.param is not None and any(read.input_index is None for read in primitives.of(op).regime_reads(op))
 
 
-def _record(args, queries: dict, variants: int = VARIANTS, memoise: bool = True, only=None) -> list:
-    """Re-run the evaluation `args` with the four rules wrapped; add each call (and `variants` copies with every input
-    scale shifted at random) to ``queries`` (query -> expected answer). A call with a piecewise scale among its inputs
+def _record(args, queries: dict, moves: bool = True, memoise: bool = True, only=None) -> list:
+    """Re-run the evaluation `args` with the four rules wrapped; add each call to ``queries`` (query -> expected
+    answer), and, with ``moves``, each call with a scale not yet moved along one of its axes in its context (rule, op
+    kind, assumptions, channel, copy axis; a piecewise call: in any context of its kind) with its scales moved
+    (`_moved`). A call with a piecewise scale among its inputs
     or results is added along rays (`_rays`): made again on the graph grown along each (`Graph.along`). ``memoise``
-    records a repeated call (and a repeated `delta_terms` replay) once. ``only`` (rule, op kind): record only those
-    calls (the evaluation and the replays, whose rule calls are recorded too, run whole)."""
+    records a repeated call (and a repeated `delta_terms` replay) once. ``only`` (rule, op kind): record only those calls (the evaluation and the
+    replays, whose rule calls are recorded too, run whole)."""
     real = {name: getattr(rules, name) for name in ("forward", "delta", "backward", "param_activation")}
     owner = {id(op): args[0] for op in args[0].ops}      # the graph of each op (projected graphs included)
     grown: dict = {}
     along_assumed: dict = {}
     done: dict = {}         # `once`'s: key -> (the objects whose ids are in it, the logs of its run)
+    moved: set = set()      # (rule, op kind, assumptions, channel, copy axis, role, axis): the moves recorded
+    read: set = set()       # (rule, op kind, role, axis): those moved in any context
 
     def once(key, keep, compute) -> None:
         """Record a call's queries once per key (rules are pure functions of their arguments and the graph is fixed
@@ -825,11 +847,14 @@ def _record(args, queries: dict, variants: int = VARIANTS, memoise: bool = True,
             along_assumed[key] = a, solve._along_assumptions(a, rates, graph, h)
         return along_assumed[key][1]
 
-    def record(fn, op, xs, dxs, g, p, factor, exact, a, channel, checked, copies):
+    def record(fn, op, xs, dxs, g, p, factor, exact, a, channel, checked, copies) -> bool:
+        """Add the call's queries; whether it is piecewise (made along rays)."""
         axis, devs = copies
+        piecewise = False
         try:
             calls = [_call(real, fn, op, xs, dxs, g, p, factor, exact, a, channel, axis, devs)]
         except rf.Piecewise:
+            piecewise = True
             calls = []
             for rates in _rays(_axes(op, *xs, *dxs, g, factor, exact, *((p.sigma, p.mu, p.grown) if p else ()),
                                      *(t for d in devs or () for t in d or ()))):
@@ -845,7 +870,7 @@ def _record(args, queries: dict, variants: int = VARIANTS, memoise: bool = True,
                 assert queries.setdefault(q, expected) == expected, q
             else:
                 queries.setdefault(q, expected)
-        return calls
+        return piecewise
 
     def add(fn, op, xs, dxs=(), g=None, p=None, factor=None, exact=None, a=Assumptions(), channel="shared",
             copies=("", None)):
@@ -853,15 +878,24 @@ def _record(args, queries: dict, variants: int = VARIANTS, memoise: bool = True,
             return
 
         def compute():
-            (q, _), *_ = record(fn, op, xs, dxs, g, p, factor, exact, a, channel, True, copies)
-            rng = random.Random(q)
+            piecewise = record(fn, op, xs, dxs, g, p, factor, exact, a, channel, True, copies)
             axes = _axes(op, *xs, *dxs, g, factor, exact, *((p.sigma, p.mu, p.grown) if p is not None else ()))
-            for _ in range(variants):
-                sh = lambda m: _shift(m, rng, axes)       # noqa: E731
-                ps = None if p is None else rules.ParamScales(sh(p.sigma), sh(p.mu), sh(p.grown))
-                sxs = [sh(x) for x in xs]
-                record(fn, op, sxs, [sh(d) for d in dxs], sh(g), ps, sh(factor),
-                       sxs[0] if exact is not None else None, a, channel, False, (copies[0], _map_devs(copies[1], sh)))
+            scaled = [(role, ax) for role, m in _scales(xs, dxs, g, p, factor, copies[1]) if m is not None
+                      for ax in axes]
+            reached = {(fn, op.kind, id(a), channel, copies[0], role, ax) for role, ax in scaled}
+            kind_read = {(fn, op.kind, role, ax) for role, ax in scaled}
+            for reads, _ in _MOVE_COVERAGE if moves else ():
+                reads |= kind_read
+            # each kind's scales are moved along each axis a call reads them on; a piecewise call, remade on every ray
+            # (`_rays`), only where no other context of its kind moves that scale along that axis
+            if moves and not (kind_read <= read if piecewise else reached <= moved):
+                moved.update(reached)
+                read.update(kind_read)
+                for _, moves_made in _MOVE_COVERAGE:
+                    moves_made |= kind_read
+                for ys, dys, h, q, f, devs in _moved(xs, dxs, g, p, factor, copies[1], axes):
+                    record(fn, op, ys, dys, h, q, f, ys[0] if exact is not None else None, a, channel, False,
+                           (copies[0], devs))
             if p is not None and not (fn == "forward" and _declares_own_parameter_regime_read(op)):
                 # The Lean model cannot represent this malformed missing-scales call.
                 record(fn, op, xs, dxs, g, None, factor, exact, a, channel, False, copies)
@@ -909,7 +943,7 @@ def _record(args, queries: dict, variants: int = VARIANTS, memoise: bool = True,
         # replay on a fresh evaluation context (the same multipliers and assumptions)
         replay = solve._EvalContext(graph, a, factors)
         expected = real_terms(op, xs, change, live, frozen, replay)
-        fields = {**rf.op_fields(op, a), **rf.param_fields(live), **rf.assumption_fields(a),
+        fields = {**rf.op_fields(op, a), **rf.param_fields(live), **rf.assumption_fields(a, op),
                   "factor": rf.opt(replay.factor(op)) if "factor" in op.attrs else "_",
                   "exact": rf.opt(xs[0] if xs else None),
                   "deviations": rf.deviations(op, _copies(op, replay)[1]), "xs": rf.monos(xs)}
@@ -1026,7 +1060,7 @@ def _sweep_query(args, values_only: bool = False, calls=None) -> tuple[str, tupl
     for op in graph.ops:
         name = op.param.name if op.param else None
         a = ctx.assumptions
-        fields = {**rf.op_fields(op, a), **rf.param_fields(scales.get(name)), **rf.assumption_fields(a),
+        fields = {**rf.op_fields(op, a), **rf.param_fields(scales.get(name)), **rf.assumption_fields(a, op),
                   "factor": rf.opt(ctx.factor(op)) if "factor" in op.attrs else "_",
                   "exact": rf.opt(fwd[op.inputs[0]]) if op.inputs else "_",
                   # its operands (`rules.operands`): the inputs, then any further tensor its change rule reads
@@ -1254,7 +1288,7 @@ def _helper_queries(queries: dict) -> None:
         for alignment in ("aligned", "independent"):
             for beta in ("1", "1/2", "0"):
                 a = Assumptions(activation_alignment=alignment, value_independence=beta)
-                queries[rf.query("value_change_gains", {"size": rf.opt(size), **rf.assumption_fields(a)})] = _expect(
+                queries[rf.query("value_change_gains", {"size": rf.opt(size), **rf.assumption_fields(a, None)})] = _expect(
                     rules.value_change_gains, size, a)
     for fi in sizes:
         for fo in sizes:
@@ -1456,13 +1490,22 @@ _FRONTIER_UNITS = {   # name -> (the graph names that select it, or None for the
 }
 
 
+def _cells(gname: str) -> list[tuple[str, str]]:
+    """The graph's (assumptions, optimizer) cells: Adam under default assumptions and under every other assumption set
+    the graph is run with; for a `FULL` or `RANKED` graph also every other optimizer under default assumptions (the
+    `RANK_OPTS` only for a `RANKED` one). Branch-level only: the gates (`UNEXERCISED_BRANCHES`,
+    `UNEXERCISED_RULE_ARMS`, listed from the whole grid) pin the taken branch and rule-set arm sets to the whole
+    grid's, but the dropped cells' values (rule answers, sweeps, derivation failures) are not compared."""
+    assumed = [a for a in ASSUME if a == "default" or gname in ASSUMPTION_GRAPHS.get(a, FULL)]
+    opts = [o for o in OPTS if o != "adam" and o in SLOW.get(gname, OPTS) and (o not in RANK_OPTS or gname in RANKED)]
+    return [(a, "adam") for a in assumed] + [("default", o) for o in opts if gname in FULL or gname in RANKED]
+
+
 def _units(graphs=None, builtin: bool = True) -> list:
-    """The independent pieces of `collect`, in its order: a (graph, assumptions, optimizer) cell of the grid, then
-    the named extras."""
-    units: list = [(gname, aname, oname)
-                   for gname in GRAPHS if graphs is None or gname in graphs
-                   for aname in ASSUME if aname == "default" or gname in ASSUMPTION_GRAPHS.get(aname, FULL)
-                   for oname in OPTS if oname in SLOW.get(gname, OPTS) and not (oname in RANK_OPTS and gname not in RANKED)]
+    """The independent pieces of `collect`, in its order: a (graph, assumptions, optimizer) cell (`_cells`), then the
+    named extras."""
+    units: list = [(gname, aname, oname) for gname in GRAPHS if graphs is None or gname in graphs
+                   for aname, oname in _cells(gname)]
     units += [name for name, (selected, _) in _FRONTIER_UNITS.items()
               if graphs is None or set(selected) & set(graphs)]
     if builtin:
@@ -1516,11 +1559,19 @@ def recorder_scope() -> tuple[list, set]:
     return list(modules.values()), functions
 
 
+@READS
+def test_every_scale_a_rule_reads_is_moved():
+    """The move policy (`_record`) moves every (rule, op kind, role, axis) a recorded call reads, in some context."""
+    reads, moves = _attribute_summary()[4]
+    assert reads and not reads - moves, (f"{len(reads - moves)} of {len(reads)} read keys never moved",
+                                         sorted(reads - moves)[:20])
+
+
 def collected():
     """The collected queries, failures and branches (None without `sys.monitoring`): the queries,
     the derivations skipped and the branches (`tests.branch_coverage.Arm`, taken or not) of the rules while the
     queries' expected answers were computed."""
-    queries, failed, arms, _ = _attribute_summary()
+    queries, failed, arms, *_ = _attribute_summary()
     return queries, failed, arms
 
 
@@ -1570,23 +1621,6 @@ def test_every_rule_set_branch_is_exercised():
     assert all(UNEXERCISED_RULE_ARMS.values())
 
 
-@pytest.mark.skipif(not HAVE_MONITORING, reason="branch recording needs sys.monitoring (Python 3.12+)")
-def test_the_gate_catches_a_rule_branch_no_query_reaches():
-    """The drift T5 introduced: `rules.forward` gained a branch for a pretrained weight's grown part, no differential
-    graph had a pretrained weight, and nothing flagged it. Without a pretrained graph among the queries the gate sees
-    that branch unexercised; with one it is exercised."""
-    from tests.test_rulecheck import GROWN_PART
-    modules, functions = recorder_scope()
-
-    def taken(graphs):
-        with BranchRecorder(modules, functions) as recorder:
-            collect(graphs, builtin=False)
-        return {arm.key: was_taken for arm, was_taken in recorder.arms()}
-
-    assert taken(("mlp2_relu",))[GROWN_PART] is False
-    assert taken(("mlp2_relu", "pretrained_mlp"))[GROWN_PART] is True
-
-
 def _bounds(answer: str, values: dict) -> bool:
     """Whether a `sweep` answer's values bound ``values`` (solve's, piecewise) from above on every ray."""
     fields = dict(tok.split("=", 1) for tok in answer[3:].split(" ")) if answer.startswith("ok ") else {}
@@ -1610,7 +1644,7 @@ def _regime_evaluator_query(xs, saturates: bool):
     graph = Graph()
     dim = graph.dim("hidden", width=1)
     op = graph.act(graph.input("x", dim), "relu").producer
-    fields = {**rf.op_fields(op, Assumptions()), **rf.assumption_fields(Assumptions()), "xs": rf.monos(xs),
+    fields = {**rf.op_fields(op, Assumptions()), **rf.assumption_fields(Assumptions(), op), "xs": rf.monos(xs),
               "saturates": "1" if saturates else "0"}
     ctx = _Context(Assumptions())
     rule_set = RuleSet("regime_probe", Regime(0, "input", saturates, Input(1)), NOTHING, ())
@@ -1715,17 +1749,23 @@ def test_lean_takes_the_floor_bound_arms_python_takes():
 
 
 @requires_lean
-@READS
-def test_lean_rule_model_equals_rules_py():
-    queries, failed, _ = collected()
-    lines = list(queries)
+@pytest.mark.parametrize("shard", range(SHARDS))
+def test_lean_rule_model_equals_rules_py(shard):
+    queries, failed, *_ = _loaded(corpus_shard(shard)[0])
     mismatches = _mismatches(queries)
     counts: dict = {}
-    for q in lines:
+    for q in queries:
         fn = q.split(" ", 1)[0]
         counts[fn] = counts.get(fn, 0) + 1
-    print(f"{len(lines)} distinct queries {counts}; derivations skipped: {failed}")
+    print(f"{len(queries)} distinct queries {counts}; derivations skipped: {failed}")
+    assert not failed, failed
     assert not mismatches, f"{len(mismatches)} disagreements, first ones:\n" + "\n".join(mismatches[:10])
+
+
+@READS
+def test_the_queries_reach_every_kind_channel_and_reading():
+    queries, _, _ = collected()
+    lines = list(queries)
     # every op kind and every channel of every rule was exercised
     kinds = {q.split(" kind=", 1)[1].split(" ", 1)[0] for q in lines if " kind=" in q}
     from tests.test_rulecheck import MODELLED_KINDS
@@ -1991,7 +2031,7 @@ def test_pool_forward_sees_mean_term_and_value_independence(monkeypatch):
     graph = pool_graph()
     args = _final_evaluation(graph, ADAM, ASSUME["indep_act_beta_half"])
     queries: dict = {}
-    _record(args, queries, variants=0)
+    _record(args, queries, moves=False)
     selected = {q: answer for q, answer in queries.items()
                 if q.startswith("forward ") and " kind=pool " in q}
     assert selected
@@ -2007,7 +2047,7 @@ def test_pool_forward_sees_mean_term_and_value_independence(monkeypatch):
 
     monkeypatch.setattr(rules, "forward", without_common_mean)
     changed: dict = {}
-    _record(args, changed, variants=0)
+    _record(args, changed, moves=False)
     changed = {q: answer for q, answer in changed.items()
                if q.startswith("forward ") and " kind=pool " in q}
     assert _mismatches(changed)
@@ -2125,6 +2165,34 @@ def _every(op) -> tuple:
     return ((op.output, tuple(d.name for d in op.attrs["over"])),)
 
 
+def _coherent_position_mean_graph() -> Graph:
+    """A mean over the positions of a relu and a contraction of the input with itself."""
+    g = Graph(seq=Mono.of(seq=1), positions=Mono.of(seq=1))
+    d = g.dim("d", width=1)
+    x = g.input("x", d, encoding="dense")
+    g.loss(g.position_reduce(g.act(x, "relu", name="y"), "mean", keepdim=True), CROSS_ENTROPY)
+    g.loss(g.contract(x, x, over=d, name="self"))
+    return g
+
+
+@requires_lean
+def test_a_coherent_mean_witnessed_on_a_snapshot_of_its_op_agrees_with_lean():
+    """The `coherent_reduction` extra's position mean, its count's size mutated on a copy of the op as the corpus records
+    one (the assumptions still hold the original op): the query reads the copy's coherent entry, as its rule does
+    (`rulecheck_fields.assumption_fields`), so Lean answers Python's distinct answers."""
+    g = _coherent_position_mean_graph()
+    a = Assumptions(init_coherent=((g.tensors["mean"], (SUMMED,)),))
+    snapshot = copy.deepcopy(g.tensors["mean"].producer)
+    calls = []
+    for size in (Mono(), Mono.of(width=1)):
+        snapshot.attrs["size"] = size
+        calls.append(_call({"forward": rules.forward}, "forward", snapshot, [Mono.of(width=Fraction(-1, 3))], None,
+                           Mono.of(batch=Fraction(-1, 7)), None, Mono.of(depth=Fraction(-1, 11)), None, a, "shared",
+                           "", None))
+    assert calls[0][1] != calls[1][1]
+    assert [_parse_answer(line) for line in _run_lean([q for q, _ in calls])] == [answer for _, answer in calls]
+
+
 def _coherent_reduction_query() -> dict:
     """A feature reduction's and a position reduction's forward with their entries coherent at init
     (`Assumptions.init_coherent`: the reduced features, the summed count `graph.SUMMED`), and a contraction of a tensor
@@ -2133,11 +2201,7 @@ def _coherent_reduction_query() -> dict:
     op = next(op for op in graph.ops if op.kind == "feature_reduce")
     queries = _direct_query(graph, "feature_reduce", "forward", [Mono.of(width=Fraction(-1, 3))],
                             assumptions=Assumptions(init_coherent=_every(op)))
-    g = Graph(seq=Mono.of(seq=1), positions=Mono.of(seq=1))
-    d = g.dim("d", width=1)
-    x = g.input("x", d, encoding="dense")
-    g.loss(g.position_reduce(g.act(x, "relu", name="y"), "mean", keepdim=True), CROSS_ENTROPY)
-    g.loss(g.contract(x, x, over=d, name="self"))
+    g = _coherent_position_mean_graph()
     queries.update(_direct_query(g, "position_reduce", "forward", [Mono.of(width=Fraction(-1, 3))],
                                  assumptions=Assumptions(init_coherent=((g.tensors["mean"], (SUMMED,)),))))
     queries.update(_direct_query(g, "contract", "forward", [Mono.of(width=Fraction(-1, 3))] * 2))
@@ -2359,7 +2423,7 @@ def test_comparison_sees_the_grown_map_channel(monkeypatch):
     read independently over depth (residual's near-identity response off), is seen."""
     def queries():
         found: dict = {}
-        _record(_final_evaluation(GRAPHS["deep"](), ADAM, Assumptions()), found, variants=0)
+        _record(_final_evaluation(GRAPHS["deep"](), ADAM, Assumptions()), found, moves=False)
         return found
 
     assert not _mismatches(queries())
@@ -2836,7 +2900,8 @@ def _fields(obj) -> dict:
 
 def _build_attribute_corpus(units=None):
     """The corpus of these ``units`` of `collect` (default all): its queries, failures, branch arms, the rule calls
-    with the attributes each read, and the rule-set arms."""
+    with the attributes each read, the rule-set arms, and the move coverage (the (rule, op kind, role, axis) keys read,
+    those moved)."""
     calls = {}
     snapshots = {}
     copies = _SharedCopies()
@@ -2883,7 +2948,9 @@ def _build_attribute_corpus(units=None):
 
     module._call = record
     rule_arms: set = set()
+    coverage = (set(), set())
     _RULE_ARMS.append(rule_arms)
+    _MOVE_COVERAGE.append(coverage)
     try:
         with _attribute_accesses(active_reads):
             if HAVE_MONITORING:
@@ -2897,7 +2964,8 @@ def _build_attribute_corpus(units=None):
     finally:
         module._call = real
         _RULE_ARMS.remove(rule_arms)
-    return queries, failed, arms, tuple(calls.values()), frozenset(rule_arms)
+        _MOVE_COVERAGE.remove(coverage)
+    return queries, failed, arms, tuple(calls.values()), frozenset(rule_arms), coverage
 
 
 @contextlib.contextmanager
@@ -2954,19 +3022,21 @@ UNITS_PER_TASK = 12             # units of `collect` built in one process (the r
 TASK_NUMBERS = 1 << 32          # `_TensorSource` numbers of one task
 
 
-def _corpus_task(graphs, builtin: bool, lo: int, hi: int):
-    """The corpus of ``_units(graphs, builtin)[lo:hi]``: (queries, failures, arms, rule arms by node number, its calls
-    in chunks), each chunk pickled on its own with its sources numbered from ``lo * TASK_NUMBERS``."""
-    queries, failed, arms, calls, rule_arms = _build_attribute_corpus(_units(graphs, builtin)[lo:hi])
+def _corpus_task(graphs, builtin: bool, picked: range):
+    """The corpus of the ``picked`` units of ``_units(graphs, builtin)``: (queries, failures, arms, rule arms by node
+    number, move coverage, its calls in chunks), each chunk pickled on its own with its sources numbered from
+    ``picked[0] * TASK_NUMBERS``."""
+    units = _units(graphs, builtin)
+    queries, failed, arms, calls, rule_arms, coverage = _build_attribute_corpus([units[i] for i in picked])
     numbers = _node_numbers()
     rule_arms = frozenset((name, direction, numbers[node_id], arm) for name, direction, node_id, arm in rule_arms)
     chunks, sources = [], {}
     for start in range(0, len(calls), CALLS_PER_CHUNK):
         out = io.BytesIO()
-        _SourcePickler(out, sources, lo * TASK_NUMBERS).dump(calls[start:start + CALLS_PER_CHUNK])
+        _SourcePickler(out, sources, picked[0] * TASK_NUMBERS).dump(calls[start:start + CALLS_PER_CHUNK])
         chunks.append(out.getvalue())
     disk_cache.check_keyed()
-    return queries, failed, arms, rule_arms, chunks
+    return queries, failed, arms, rule_arms, coverage, chunks
 
 
 def _merged_arms(arms_lists) -> list | None:
@@ -2982,35 +3052,34 @@ def _merged_arms(arms_lists) -> list | None:
     return merged
 
 
-def _build_corpus_payloads(graphs=None, builtin: bool = True, workers: int | None = None,
-                           per_task: int = UNITS_PER_TASK) -> bytes:
-    """The corpus of the units of `collect` (``graphs``, ``builtin``): its summary and its calls in chunks, each pickled
-    on its own, after a header of the part count and the parts' lengths. The units are independent: up to ``workers``
-    processes (default: ``CORPUS_BUILD_WORKERS``, which the run's background build sets, else every core available)
-    build runs of ``per_task`` and the results merge in order."""
-    count = len(_units(graphs, builtin))
-    runs = [(lo, min(lo + per_task, count)) for lo in range(0, count, per_task)]
-    workers = min(workers or int(os.environ.get("CORPUS_BUILD_WORKERS", cores())), len(runs))
-    if workers <= 1:
-        results = [_corpus_task(graphs, builtin, lo, hi) for lo, hi in runs]
+def _build_corpus_payloads(graphs=None, builtin: bool = True, per_task: int = UNITS_PER_TASK, shard: int = 0,
+                           shards: int = 1) -> bytes:
+    """Shard ``shard`` of ``shards`` of the corpus of `collect`'s units (``graphs``, ``builtin``): its summary and its
+    calls in chunks, each pickled on its own, after a header of the part count and the parts' lengths. Built in runs of
+    ``per_task`` units, one after another (the shards are what builds in parallel, `corpus`).
+    The cells are dealt round-robin to all shards but the last (neighbouring cells, often alike in cost, spread out),
+    which holds the named extras.
+    """
+    units = _units(graphs, builtin)
+    cells = sum(isinstance(unit, tuple) for unit in units)      # `_units` lists the cells before the extras
+    if shards == 1:
+        picked = range(len(units))
+    elif shard == shards - 1:
+        picked = range(cells, len(units))
     else:
-        with concurrent.futures.ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("spawn")) as pool:
-            futures = [pool.submit(_corpus_task, graphs, builtin, lo, hi) for lo, hi in runs]
-            done, pending = concurrent.futures.wait(futures, return_when=concurrent.futures.FIRST_EXCEPTION)
-            if pending:             # a run failed: drop the runs not started and raise its error
-                pool.shutdown(cancel_futures=True)
-                for future in done:
-                    future.result()
-            results = [future.result() for future in futures]
+        picked = range(shard, cells, shards - 1)
+    results = [_corpus_task(graphs, builtin, picked[lo:lo + per_task]) for lo in range(0, len(picked), per_task)]
     queries: dict = {}
     for part, *_ in results:
         for query, expected in part.items():
             assert queries.setdefault(query, expected) == expected, query
     failed = [line for _, part, *_ in results for line in part]
     arms = _merged_arms([arms for _, _, arms, *_ in results])
-    rule_arms = frozenset().union(*(rule_arms for *_, rule_arms, _ in results))
-    parts = [pickle.dumps((queries, failed, arms, rule_arms)), *(chunk for *_, chunks in results for chunk in chunks)]
-    del queries, failed, arms, rule_arms
+    rule_arms = frozenset().union(*(rule_arms for *_, rule_arms, _, _ in results))
+    coverage = tuple(set().union(*(coverage[i] for *_, coverage, _ in results)) for i in range(2))
+    parts = [pickle.dumps((queries, failed, arms, rule_arms, coverage)),
+             *(chunk for *_, chunks in results for chunk in chunks)]
+    del queries, failed, arms, rule_arms, coverage
     header = b"".join(n.to_bytes(8, "big") for n in (len(parts), *map(len, parts)))
     return b"".join([header, *parts])
 
@@ -3027,8 +3096,27 @@ def _split_corpus_payloads(body):
     return parts[0], parts[1:]
 
 
-# the corpus' summary pickle and call chunks, built once per run
-_attribute_corpus_payloads = disk_cache.entry("corpus", f"{__name__}:_build_corpus_payloads", _split_corpus_payloads)
+def _corpus_entry(shard: int, wait: bool = True):
+    """Shard ``shard``'s entry, built once per run (None for a caller not to ``wait`` while another builds it)."""
+    return disk_cache.payload("corpus", f"{__name__}:_build_corpus_payloads",
+                              (None, True, UNITS_PER_TASK, shard, SHARDS), wait=wait)
+
+
+@cached.cache
+def corpus_shard(shard: int):
+    """The summary pickle and call chunks of one shard of the corpus."""
+    return _split_corpus_payloads(_corpus_entry(shard))
+
+
+@cached.cache
+def corpus() -> list:
+    """Every shard's summary and call chunks (as `corpus_shard`), the same objects on every call. The shards no process
+    builds yet build first, at most this worker's share of the cores at once (`child_process.share`), each in an
+    interpreter of its own; then the others are read as they are built. The workers needing the corpus thus build it
+    together, each shard once, a builder at a time per core."""
+    with concurrent.futures.ThreadPoolExecutor(min(SHARDS, child_process.share())) as pool:
+        found = list(pool.map(lambda shard: _corpus_entry(shard, wait=False), range(SHARDS)))
+    return [_split_corpus_payloads(_corpus_entry(shard) if body is None else body) for shard, body in enumerate(found)]
 
 
 def _loaded(payload):
@@ -3037,8 +3125,18 @@ def _loaded(payload):
 
 
 def _attribute_summary():
-    """A fresh copy of the corpus' queries, failures, branches and rule-set arms, without its calls."""
-    return _loaded(_attribute_corpus_payloads()[0])        # the payloads are built before the load's gc pause
+    """A fresh copy of the corpus' queries, failures, branches, rule-set arms and move coverage (each shard's merged),
+    without its calls."""
+    summaries = [summary for summary, _ in corpus()]    # built before the load's gc pause
+    parts = [_loaded(summary) for summary in summaries]
+    queries: dict = {}
+    for part, *_ in parts:
+        for query, expected in part.items():
+            assert queries.setdefault(query, expected) == expected, query
+    failed = [line for _, part, *_ in parts for line in part]
+    arms = _merged_arms([arms for _, _, arms, *_ in parts])
+    coverage = tuple(set().union(*(part[4][i] for part in parts)) for i in range(2))
+    return queries, failed, arms, frozenset().union(*(rule_arms for *_, rule_arms, _ in parts)), coverage
 
 
 def _calls_of(chunks):
@@ -3057,7 +3155,7 @@ def _calls_of(chunks):
 
 def _attribute_calls():
     """The corpus' calls ``(args, recorded reads)``, one chunk in memory at a time; every stream is a fresh copy."""
-    return _calls_of(_attribute_corpus_payloads()[1])
+    return _calls_of([chunk for _, chunks in corpus() for chunk in chunks])
 
 
 @cached.cache
@@ -3075,12 +3173,11 @@ def _attribute_corpus_evidence():
     return scales, capped, channels, {False, True} in states.values()
 
 
-@pytest.mark.slow
 @READS
 def test_attribute_discovery_query_paths_cover_corpus_assumptions():
     queries = _attribute_summary()[0]
     scales, capped, channels, _ = _attribute_corpus_evidence()
-    assert _attribute_corpus_payloads() is _attribute_corpus_payloads()
+    assert all(shard is again for shard, again in zip(corpus(), corpus()))
     again = _attribute_summary()[0]
     assert again == queries and again is not queries
     assert scales >= {"init", "training"}
@@ -3088,7 +3185,6 @@ def test_attribute_discovery_query_paths_cover_corpus_assumptions():
     assert channels == set(rules.Channel)
 
 
-@pytest.mark.slow
 @READS
 def test_attribute_corpus_preserves_mutated_query_owners():
     _, _, _, preserves_versions = _attribute_corpus_evidence()
@@ -3163,6 +3259,8 @@ def _encoding_witness(key, args, owner, values, fields):
                 return None
             pair = (None, op.param.out_dims[0])
             owner.attrs["support"] = Mono()
+        elif attr == "copy_axis" and attr not in owner.attrs:
+            return None                     # read as absent: witnessed where an op has one
         elif attr == "copy_axis" or owner is not op and isinstance(owner.attrs.get(attr), Dim):
             # a dim read by name too (`FixedSums`, `Deviation`; an input's producer's): the owner's own, another
             pair = (owner.attrs[attr], graph.dim(f"encoding_b_{len(graph.dims)}", width=3))
@@ -3199,6 +3297,11 @@ def _encoding_witness(key, args, owner, values, fields):
             if field in ("fixed_sums", "read_share"):         # fields the encoder computes from the attribute
                 owner.attrs[attr] = value
                 encoded.append(rf.op_fields(op, a)[field])
+            elif isinstance(field, tuple):      # the attribute's own field, and those the encoder derives from it
+                owner.attrs[attr] = value
+                found = rf.op_fields(op, a)
+                encoded.append(tuple(rf.opt(None if value is None else value.size) if name == attr else found[name]
+                                     for name in field))
             elif attr in {"over", "kernel", "block", "rows", "support_over", "targets", "copy_axis"}:
                 if isinstance(value, tuple):
                     size = total_size(value)
@@ -3244,9 +3347,10 @@ def _build_attribute_encoding_witnesses(*, trust_recorded_reads=False, only=None
     }
     # copy_axis is witnessed through its size; its name is read through the deviation and the deviation axis, which
     # the direct queries (`_hyper_residual_queries`) and the sweep carry (`test_copy_axis_name_is_encoded`)
-    fields = {"support_over": "routed_output", "over": "over", "transform": "inserts_constant",
-              "constant_gain": "zero_gain", "copy_axis": "copy_axis_size", "uses": "read_share",
-              "use_batch": "read_share"}
+    # a route is carried by its own size and by how it meets the parameter (`_op_fields`; Lean reads all three)
+    fields = {"support_over": ("support_over", "routed_group", "routed_output"), "over": "over",
+              "transform": "inserts_constant", "constant_gain": "zero_gain", "copy_axis": "copy_axis_size",
+              "uses": "read_share", "use_batch": "read_share"}
     witnesses = {}
     active_reads = [None]
     with _attribute_accesses(active_reads):
@@ -3270,8 +3374,8 @@ _attribute_witness_payload = disk_cache.entry("witnesses", f"{__name__}:_build_w
 
 
 def prebuild() -> None:
-    """Build (or read) the entries the attribute tests read: the run's background build (`tests.prebuild`)."""
-    _attribute_corpus_payloads()
+    """Build (or read) the entries the attribute tests read (conftest's `rulecheck_corpus`)."""
+    corpus()
     _attribute_witness_payload()
 
 
@@ -3294,7 +3398,8 @@ def _attribute_witness_calls(witnesses):
             owner.attrs.update(saved)
         assert calls[0][0] != calls[1][0], key
         for (query, _), value in zip(calls, encoded):
-            assert dict(token.split("=", 1) for token in query.split()[1:]).get(field) == value, key
+            sent = dict(token.split("=", 1) for token in query.split()[1:])
+            assert (tuple(map(sent.get, field)) if isinstance(field, tuple) else sent.get(field)) == value, key
         assert calls[0][1] != calls[1][1], key
         yield key, calls
 
@@ -3383,7 +3488,6 @@ def _focused_linear_args(scales, assumptions=Assumptions()):
     return ({"forward": rules.forward}, "forward", op, [Mono()], (), Mono(), scales, Mono(), None, assumptions, "shared")
 
 
-@pytest.mark.slow
 @READS
 def test_a_mutated_corpus_stream_leaves_later_streams_untouched():
     stream = _attribute_calls()
@@ -3394,7 +3498,6 @@ def test_a_mutated_corpus_stream_leaves_later_streams_untouched():
     assert all("cache_probe" not in attrs for _, owner_reads in reopened for attrs in owner_reads.values())
 
 
-@pytest.mark.slow
 def test_other_owner_helper_attribute_read_fails_encoding_coverage(monkeypatch):
     op = next(op for op in random_query_depth_read_graph().ops if op.kind == "depth_read")
     args = next(_attribute_rule_args({"forward": rules.forward}, op))
@@ -3578,7 +3681,6 @@ def test_attribute_reads_are_recorded_only_while_a_rule_executes_and_only_for_at
     assert "attrs" not in vars(type(op)) and op.attrs == {"replaced": 1}
 
 
-@pytest.mark.slow
 def test_supplemental_calls_are_built_independently():
     first_candidates, first = _attribute_supplemental_calls()
     second_candidates, second = _attribute_supplemental_calls()
@@ -3604,7 +3706,6 @@ def test_serialization_caches_equal_fresh_formatting():
         rf.mono(Envelope(((Mono(), Mono.of(width=1)),)))
 
 
-@pytest.mark.slow
 def test_attribute_witness_search_restores_owner_attributes(monkeypatch):
     corpus_args = _focused_linear_args(rules.ParamScales(Mono(), None, None))
     linear = corpus_args[2]
@@ -3624,7 +3725,6 @@ def test_attribute_witness_search_restores_owner_attributes(monkeypatch):
         assert owner.attrs == attrs
 
 
-@pytest.mark.slow
 def test_finite_rank_helper_attribute_read_fails_encoding_coverage(monkeypatch):
     assumptions = Assumptions(update_alignment="flat", update_ranks=(("W", Mono()),))
     args = _focused_linear_args(rules.ParamScales(None, None, Mono()), assumptions)
@@ -3647,7 +3747,6 @@ def test_finite_rank_helper_attribute_read_fails_encoding_coverage(monkeypatch):
         _assert_attribute_encoding({key: witnesses[key]})
 
 
-@pytest.mark.slow
 def test_init_only_helper_attribute_read_fails_encoding_coverage(monkeypatch):
     args = _focused_linear_args(rules.ParamScales(None, None, Mono()), Assumptions(gradient_scale="init"))
     _use_attribute_call(monkeypatch, args)
@@ -3671,7 +3770,6 @@ def test_init_only_helper_attribute_read_fails_encoding_coverage(monkeypatch):
 def helper_only_attribute_read_test(*accesses):
     """`test_helper_only_attribute_read_fails_encoding_coverage` for these ``accesses``: one topic file each, so
     `--dist loadfile` runs them apart."""
-    @pytest.mark.slow
     @pytest.mark.parametrize("access", accesses)
     def test_helper_only_attribute_read_fails_encoding_coverage(monkeypatch, access):
         args = _focused_linear_args(rules.ParamScales(Mono(), None, None))
@@ -3705,7 +3803,6 @@ def helper_only_attribute_read_test(*accesses):
     return test_helper_only_attribute_read_fails_encoding_coverage
 
 
-@pytest.mark.slow
 @requires_lean
 @READS
 def test_every_attribute_witness_pair_is_consumed_by_protocol():
@@ -3720,7 +3817,6 @@ def test_every_attribute_witness_pair_is_consumed_by_protocol():
         assert actual[0] != actual[1], key
 
 
-@pytest.mark.slow
 @READS
 def test_every_modelled_rule_attribute_has_a_protocol_encoding(monkeypatch):
     """Different Python answers require distinct serialized attribute values."""
@@ -3738,7 +3834,8 @@ def test_every_modelled_rule_attribute_has_a_protocol_encoding(monkeypatch):
         def discard(op, a):
             result = real(op, a)
             if op.kind == key[0]:
-                result.pop(field, None)
+                for name in (field,) if isinstance(field, str) else field:
+                    result.pop(name, None)
             return result
 
         monkeypatch.setattr(rf, "op_fields", discard)

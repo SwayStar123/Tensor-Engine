@@ -15,11 +15,10 @@ from unittest import mock
 import pytest
 
 from tensor_engine import ADAM, MUON, Mono, Sphere, calculus, derive_for, parameterize
-from tensor_engine.calculus import Assignment, Chain, Elementwise, Manifold, MemoryClass, MemoryClocks
+from tensor_engine.calculus import H, Assignment, Chain, Elementwise, Manifold, MemoryClass, MemoryClocks
 from tensor_engine.contract import UndeclaredContract, describe, update_contract
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.param_geometry import both_fans_grow, is_matrix, is_vector, param_geometry
-from tensor_engine.sde import H
 
 GRAPH = mlp()
 GEOMETRY = param_geometry(GRAPH)

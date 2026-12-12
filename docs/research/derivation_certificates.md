@@ -51,9 +51,13 @@ terms, every recipe call replays and is attained (no claim it reads, logged as t
 reading: `Generated/Readings.lean`), and every update its own change reads is shown attained. Each
 covered op's rows are imposed; on an uncovered op a row `x*` misses is a rejection, one it meets is imposed. Refused:
 inherited-only and carried terms, so on the zoo the core covers a subset of the engine's (`covered`, tested). The
-nondegenerate desideratum is refused at every logged call taking a `regime` branch or not replaying (its rows come only
-from those reads). Trusted: the readings' `attained` bits (`positivity`), and own terms taken raw where the engine
-lowers them (a weaker disjunction, met by `x*` or refused).
+nondegenerate desideratum (`Cert.nondegenerateRows`) is rebuilt per op from its forward call's taken regime reads: each
+the engine enforces (saturating, or a `Generated.desideratumReads` one) as `operand + gain ≥ 0`, the operand an input
+at its exact scale (the call rerun there) or the parameter's init scale, met by `x*` or rejected; refused where an
+enforced read's operand has no exact scale, and for a delta rule's reads. Trusted: that alternative is one of the
+engine's witnessed ones (`forward_typed` is the exact scale). Trusted: that an op's reads are alike at
+every point its rules run (`semantics.regime_reads`). Trusted: the readings' `attained` bits (`positivity`), and own
+terms taken raw where the engine lowers them (a weaker disjunction, met by `x*` or refused).
 
 ## Pins
 
@@ -73,8 +77,9 @@ given or a product (`Report.justified`).
 ## Rows
 
 **Replay** binds calls to ops and checks the unknown slots, channels, symbolic branches and decided reads. It
-collects claims, including those read through gain helpers. Only comparisons of unknowns trigger the symbolic
-branch refusal, not model errors while choosing a branch. For a saturation at the result, through `cat`, `let` bodies
+collects claims, including those read through gain helpers. Explicit comparison and prune guards trigger the
+symbolic-branch refusal, not model errors during specialization. For a saturation at the result,
+through `cat`, `let` bodies
 and taken `ite` branches, `projectMin` runs both operands in model order. `pairedTerms` fuses the left and right
 projections, preserving effects. Ordinary terms give equal operands. A norm thus contributes `min(g + dx - x, g)`
 even in a lower replay.
@@ -102,6 +107,9 @@ arms of its minimum must meet the bound and both rows enter the rebuild. Unresol
 | `bound var` | `var`'s kind is one the recipe caps; the row is `var ≤ 0` |
 | `desideratum non_lazy` | enabled and stated, a covered op's `f - budget - o ≤ 0` with a single own term |
 | `none tag reason` | masked |
+
+A `prune` over unknowns replays only where no unknown decides a comparison. `pruneKept_drops` shows each dropped
+term is below another by a difference free of unknowns. Agreement with `rules._prune` is trusted.
 
 ## Proved (`Proofs/Core`)
 

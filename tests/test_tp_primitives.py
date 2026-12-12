@@ -15,16 +15,18 @@ from fractions import Fraction
 import numpy as np
 import pytest
 import torch
+from torch import nn
 
 from tensor_engine import ADAM, MUON, SGD, Graph, Mono, derive_for, parameterize
 from tensor_engine.assumptions import FIXED_EPS_PARTICLES, NORMALISER_TAIL
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine.physical_layout import PhysicalLayout
 from tensor_engine.primitives.rope import rotary
 
 from . import bands
 from .cached import cache
 from .known_misses import listed
+from .tp_primitive_cases import (ALIBI_BASE, MHC_VIRTUAL, _alibi_attention, _buffer_limit_model, _mhc_compare,
+                                _physical_layout_cases, _stored, pairwise_scores)
 from .tp_checks import Family, Sizing, assert_decided, data, limit_vs_finite, series_at
 from tensor_engine.model_zoo.models import dropout_mlp
 from tensor_engine.tp.select import UNTRACKED
@@ -35,11 +37,13 @@ from tensor_engine.errors import DerivationError, LimitRefusal
 pytestmark = pytest.mark.slow
 
 
-def pairwise_scores(g, heads):
-    """A (query, key, heads) score tensor, built as attention builds it."""
-    channel = g.dim("channel")
-    q, k = (g.input(name, (heads, channel), encoding="dense") for name in "qk")
-    return g.contract(q, k, channel, "scores")
+class _TableLogits(nn.Module):
+    """An embedding and readout over a fixed (positions, vocab) table buffer."""
+    def __init__(self, width):
+        super().__init__()
+        self.embed = nn.Embedding(16, width)
+        self.out = nn.Linear(width, 16, bias=False)
+        self.register_buffer("table", 2 * torch.randn(8, 16, generator=torch.Generator().manual_seed(1)))
 
 
 # ----- one primitive per case: the repo's own conformance graphs, at small sizes ---------------------------------------
@@ -1069,26 +1073,8 @@ def test_identical_stream_copies_give_the_first_read_gate_only_the_eps_term():
     assert first < 1e-3 * second
 
 
-MHC_VIRTUAL = 32       # particles per base unit of the mHC comparisons: none of its Gaussian bases saturates (at 4: below)
 
 
-@cache
-def _mhc_compare(virtual: int = MHC_VIRTUAL):
-    """(derivation, `compare` rows) of the eps = 0 mHC graph after two Adam steps, shared by the tests that only read
-    them."""
-    from tensor_engine.primitives.hyper_residual import conformance_graph
-    from tensor_engine.tp.compare import compare
-
-    tokens, targets, _ = data(positions=4)
-    graph = conformance_graph(eps=0.0)
-    derivation = derive_for(graph, ADAM, init_independent_of=("depth",))
-    rows = compare(
-        graph, derivation, parameterize(derivation, ADAM), ADAM,
-        {"vocab": 16, "d": 8, "n": 4, "d_ff": 16}, tokens, targets, 2,
-        base_depth={"stream": 2}, ratios={"depth": 1.0}, base_lr=0.02,
-        virtual=virtual, sample=64, seed=0, base_eps=None,
-    )
-    return derivation, rows
 
 
 def test_the_cached_mhc_comparison_equals_a_fresh_one():
@@ -1685,28 +1671,6 @@ def test_offset_table_is_a_fixed_width_zero_series_at_three_widths():
         torch.testing.assert_close(out.value.terms[0].coef, values + table)
 
 
-def _buffer_limit_model(kind, attrs, *, growing=False, buffers=None, virtual=4):
-    from tensor_engine.tp.program import LimitModel
-
-    graph = Graph()
-    source = graph.input("x", graph.dim("in"), encoding="dense")
-    base = {"in": 6, "classes": 3}
-    if growing:
-        source = graph.linear(source, graph.dim("width", width=1), "lift")
-        base["width"] = 2
-    if kind == "rope":
-        output = graph.rope(source, "mapped", over=source.dims[-1], **attrs)
-    elif kind == "scale":
-        output = graph.scale(source, Mono.of(width=Fraction(-1, 4)), "mapped", base_factor=1.7)
-        output.producer.attrs.update(attrs)
-    else:
-        output = graph.offset(source, "mapped", table="table")
-        output.producer.attrs.update(attrs)
-    graph.loss(graph.linear(output, graph.dim("classes"), "readout"))
-    derivation = derive_for(graph, SGD)
-    model = LimitModel(graph, derivation, parameterize(derivation, SGD), SGD, base,
-                       buffers=buffers, virtual=virtual, sample=16)
-    return model, model.graph.tensors["mapped"].producer
 
 
 @pytest.mark.parametrize("kind,divide,rsqrt", [("offset", False, False), ("scale", False, False),
@@ -1911,7 +1875,6 @@ def test_generated_frequency_family_joint_position_covariance():
 
 @pytest.mark.parametrize("declared_base", [37.0, 19.0])
 def test_traced_rotary_preserves_declared_frequency_family(declared_base):
-    from torch import nn
     from tensor_engine import FrontendError, RotaryFrequencies
     from tensor_engine.frontend import trace
     from tensor_engine.tp.program import LimitModel
@@ -2013,17 +1976,10 @@ def test_fixed_buffer_training_matches_graph_model(optimizer, positions):
 def test_traced_position_table_offset_limit(optimizer):
     """A traced module adding a fixed (positions, vocab) table to its logits: the frontend records it in
     (batch, position, feature) order, which the limit aligns with the tape's axes, and it matches finite width."""
-    from torch import nn
     from tensor_engine.frontend import trace
     from tensor_engine.tp.program import LimitModel
 
-    class Biased(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.embed = nn.Embedding(16, width)
-            self.out = nn.Linear(width, 16, bias=False)
-            self.register_buffer("table", 2 * torch.randn(8, 16, generator=torch.Generator().manual_seed(1)))
-
+    class Biased(_TableLogits):
         def forward(self, tokens):
             return self.out(self.embed(tokens)) + self.table
 
@@ -2047,18 +2003,11 @@ def test_traced_position_table_offset_limit(optimizer):
 @pytest.mark.parametrize("operation", ["offset", "multiply", "divide"])
 def test_runtime_selected_table_affine_limit_at_two_extents(operation):
     """The real module's table[:T] is selected at each runtime extent, in values and VJPs."""
-    from torch import nn
     from tensor_engine.frontend import trace
     from tensor_engine.tp.program import LimitModel
     from tensor_engine.tp.series import Series
 
-    class Cropped(nn.Module):
-        def __init__(self, width):
-            super().__init__()
-            self.embed = nn.Embedding(16, width)
-            self.out = nn.Linear(width, 16, bias=False)
-            self.register_buffer("table", 2 * torch.randn(8, 16, generator=torch.Generator().manual_seed(1)))
-
+    class Cropped(_TableLogits):
         def forward(self, tokens):
             x = self.out(self.embed(tokens))
             table = self.table[: tokens.shape[1]]
@@ -2808,7 +2757,6 @@ def test_spatial_unfold_without_verified_storage_is_refused():
 
 
 def test_traced_merged_spatial_unfold_limit_matches_executed_storage():
-    from torch import nn
 
     from tensor_engine.frontend import trace
     from tensor_engine.tp.program import LimitModel
@@ -3321,45 +3269,10 @@ def test_fixed_extent_folds_concrete_arithmetic_and_keeps_only_runtime_leaves():
             fixed_extent(malformed)
 
 
-def _stored(layout, *dims):
-    graph = Graph()
-    x = graph.input("x", dims, encoding="dense")
-    x.layout = layout
-    return x
 
 
-def _extents(**sizes):
-    from types import SimpleNamespace
-
-    return SimpleNamespace(layout=SimpleNamespace(vsize=lambda dim: sizes[dim.name]))
 
 
-def _physical_layout_cases():
-    graph = Graph()
-    feature, taps = graph.dim("feature"), graph.dim("taps")
-    grid = _stored(("batch", feature, 3, 5), feature)
-    packed = _stored(("batch", ("mul", feature, taps), 6), feature, taps)
-    bare = _stored(None, feature)
-    model = _extents(feature=2, taps=3)
-    zeros = lambda *shape: torch.zeros(shape, dtype=torch.float64)       # noqa: E731
-    return [
-        ("malformed physical layout", lambda: PhysicalLayout(_stored(("batch", "batch", feature), feature), model)),
-        ("malformed physical layout", lambda: PhysicalLayout(_stored(("batch", 3), feature), model)),
-        ("disagrees with the executed shape",
-         lambda: PhysicalLayout(grid, model, ("batch", feature, 5, 3))),
-        ("disagrees with the executed shape",
-         lambda: PhysicalLayout(grid, model, ("batch", 15, feature))),
-        ("physical extent 4 disagrees with 5", lambda: PhysicalLayout(grid, model).pack(zeros(2, 2, 3, 4))),
-        ("physical layout rank does not match TP coordinates",
-         lambda: PhysicalLayout(grid, model).pack(zeros(2, 2, 3, 5, 1))),
-        ("physical feature extent 3 disagrees with", lambda: PhysicalLayout(grid, model).unpack(zeros(2, 3, 3, 5))),
-        ("packed feature extent 7 does not match", lambda: PhysicalLayout(packed, model).unpack(zeros(2, 7, 6))),
-        ("physical rank does not match its layout", lambda: PhysicalLayout(grid, model).unpack(zeros(2, 2, 3))),
-        ("physical position extents are unverified",
-         lambda: PhysicalLayout(bare, model, ("batch", feature, 3, 5)).physical(zeros(2, 15, 2))),
-        ("physical positions do not match TP position count",
-         lambda: PhysicalLayout(bare, model, ("batch", feature, 3, 5), (2, 2, 3, 5)).physical(zeros(2, 14, 2))),
-    ]
 
 
 @pytest.mark.parametrize("index", range(11))
@@ -3553,24 +3466,8 @@ def test_spatial_max_pool_nan_entry_is_not_decided():
         _max_pool_limit({Fraction(0): leading})
 
 
-ALIBI_BASE = {"vocab": 16, "d": 16, "heads": 2, "head_dim": 8}
 
 
-def _alibi_attention(family=None):
-    """Causal attention whose scores add the ALiBi bias, declared as a buffer with its width family."""
-    from tensor_engine.buffers import AlibiSlopes
-
-    g = Graph()
-    vocab, d = g.dim("vocab"), g.dim("d", width=1)
-    heads, head_dim = g.dim("heads", width=1), g.dim("head_dim")
-    x = g.linear(g.input("tokens", vocab), d, "embed")
-    q, k, v = (g.linear(x, (heads, head_dim), f"W_{name}") for name in "qkv")
-    scores = g.contract(q, k, over=head_dim, name="scores", scale=Mono.of(width=-1))
-    family = family or AlibiSlopes(("tokens", 1))
-    scores = g.offset(scores, "scores_alibi", buffer="alibi", family=family, physical_rank=4)
-    o = g.attend(g.softmax(scores, "probs"), v, "attn")
-    g.loss(g.linear(g.reshape(o, (d,), "merge"), vocab, "readout"), CROSS_ENTROPY)
-    return g
 
 
 def _alibi_table(heads, positions):

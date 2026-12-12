@@ -20,6 +20,7 @@ from tensor_engine.primitives.sink_softmax import conformance_graph
 from tensor_engine.validate import ERROR_RATE, ShippedModel, UserModule, _log_mean_margin, spread_attention
 from tests.derivation_grid import BASE
 
+
 TRIALS = 400
 SINK_BASE = {"feats": 16, "d": 32, "heads": 4, "head_dim": 8, "classes": 8}
 

@@ -23,7 +23,7 @@ def _label(path: Path) -> str:
 
 
 def _all_sources() -> list[Path]:
-    return [path for path in sorted(PACKAGE.rglob("*.py")) if path != Path(__file__)]  # test-select: tensor_engine
+    return [path for path in sorted(PACKAGE.rglob("*.py")) if path != Path(__file__)]
 
 
 def engine_sources() -> list[Path]:
@@ -125,7 +125,7 @@ def _attributes(obj, attrs: list[str]) -> bool:
 
 
 def _engine_module(name: str):
-    return importlib.import_module("tensor_engine." + name)  # test-select: tensor_engine
+    return importlib.import_module("tensor_engine." + name)
 
 
 def resolves(dotted: str) -> bool:
@@ -843,6 +843,11 @@ def _readings() -> tuple[dict[str, tuple[str, ...]], dict[str, tuple[str, ...]],
             out.setdefault(getattr(claims, attr).name, []).extend(found_labels)
         return {claim: tuple(dict.fromkeys(found_labels)) for claim, found_labels in out.items()}
     reads = by_name(read)
+    # The schedule executes the linear forms generated from the claims, not Python Claim.exponent calls.
+    from .claims.schedules import PROGRAM_FORMS, SDE_MOMENT_CANDIDATE
+    for claim in PROGRAM_FORMS:
+        reads[claim.name] = (*reads.get(claim.name, ()), "core.schedule")
+    reads[SDE_MOMENT_CANDIDATE.name] += ("core.dominant",)
 
     def besides_reads(found: dict[str, list[str]]) -> dict[str, tuple[str, ...]]:
         return {claim: only for claim, found_labels in by_name(found).items()
