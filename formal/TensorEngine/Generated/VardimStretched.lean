@@ -83,7 +83,7 @@ def vardim_beta_star_sharp_identity : Prop :=
       ∃ P : VardimReal.BetaStar.Program C, P.Valid p q ∧ P.depth = D ∧ P.outDegree p q = out ∧
         ∃ ε > (0 : ℝ), ε ≤ 1 ∧ VardimReal.BetaStar.Lower P R (VardimReal.BetaStar.exponent D p out) a ε
 
-/-- At three MatMuls the class exponent is min(1/(p+1), 2/((p_out+1)*(p+1))).
+/-- For D ≥ 1 MatMuls with arbitrary reuse and transposes, jointly PL(p) gates and moments, and a PL(q) test, p_out is max(q,p) if a test-live moment reads the last MatMul, and q otherwise. The class exponent is β* = min(1, (p+1)^(-floor(D/2)), 2/((p_out+1)*(p+1)^floor((D-1)/2))). At D = 3, β* = min(1/(p+1), 2/((p_out+1)*(p+1))). Fix an admissible (p,q,p_out) and R ≥ 1. For every depth-3 program in this class and ε > 0, the probability that the class average differs by at least ε from the moving class-row center at the profile’s own ratios is at most K exp(-b n_min^β*) for some K,b > 0. For every a > 0, some depth-3 program in the same class and 0 < ε ≤ 1 give a matching lower bound k exp(-a n_min^β*) for some k > 0. Both bounds hold uniformly over n_max ≤ R n_min for sufficiently large n_min.
     Used by: No rule consumes this claim. -/
 def vardim_beta_star_three_identity : Prop :=
   ∀ {C : Type} [Fintype C] [Nonempty C] [DecidableEq C],
