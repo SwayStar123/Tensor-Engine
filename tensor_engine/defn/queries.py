@@ -12,17 +12,13 @@ from ..primitives.base import (AT_LEAST, AT_MOST, EXACT, UNIT, Base, Premise, bo
                                sign_symmetric_draw, unit_start, unknown_value)
 from ..vanish import NONE, UNDECIDED, act_zero_set
 from . import term as t
-from .laws import constant, radial
-
-
-def _image(y):
-    return (isinstance(y, t.Co) and len(y.args) == 1 and isinstance(y.args[0], t.Input)
-            and y.fn.partition("@")[0] in ACTIVATIONS)
+from .laws import radial
+from .structure import activation
 
 
 def channel(y, op, inner):
     """The channel variance law along a chain of independent maps, direction projections and a last image."""
-    if _image(y):
+    if activation(y):
         law = inner()
         return law if law is None or ACTIVATIONS[y.fn].preserves_values else law.mapped(op)
     if r := radial(y):
@@ -49,7 +45,7 @@ def limit(r, op, ins):
 
 def order(y, op, orders, n):
     """Small-ball order: the certified zero set on [-8,8] for an image; a whole unfloored row has fixed length."""
-    if _image(y):
+    if activation(y):
         verdict = act_zero_set(y.fn)
         if verdict == UNDECIDED:
             return None
@@ -79,7 +75,7 @@ def _symmetric(x):
 
 
 def base_value(y, op, bases, floored):
-    if _image(y):
+    if activation(y):
         i = y.args[0].index
         c = exact_second_moment(y.fn)
         if c is None or bases[i] is None or not _symmetric(op.inputs[i].producer):
@@ -91,7 +87,7 @@ def base_value(y, op, bases, floored):
     entries = r.entries
     if entries is None:
         return None
-    gain = abs(math.prod(constant(g, None) for g in r.gains if isinstance(g, t.Const))) / math.sqrt(entries)
+    gain = abs(math.prod(g.resolve(None) for g in r.gains if isinstance(g, t.Const))) / math.sqrt(entries)
     if not floored(op):
         return Base(gain, EXACT)
     x = bases[r.source.index]
@@ -100,7 +96,7 @@ def base_value(y, op, bases, floored):
     # m/(m+eps) and min(1,m/eps²) are concave. A lower bound on m alone gives only the unit cap.
     passed = 1.0
     if x.side != AT_LEAST:
-        ratio = floor_ratio(r.against / entries, x)
+        ratio = floor_ratio(r.against(op) / entries, x)
         if ratio is None:
             return None
         passed = min(1.0, 1 / ratio) if r.clamp else 1 / (1 + ratio)
@@ -108,9 +104,9 @@ def base_value(y, op, bases, floored):
                 premises=frozenset({Premise(FLOOR_ROWS_CHECK, op.output.name)}))
 
 
-def eps_moment(r, ins, bases):
+def eps_moment(r, op, ins, bases):
     """The scale and side of the statistic compared to a floor on its square or root."""
-    i, entries, eps = r.source.index, r.entries, r.against
+    i, entries, eps = r.source.index, r.entries, r.against(op)
     moment = ins[i] * 2 + (r.size if r.summed else ONE)
     base, n = bases[i], r.count
     if base is None:

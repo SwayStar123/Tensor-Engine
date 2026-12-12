@@ -117,6 +117,9 @@ class Const(Term):
     value: object = None        # fixed or ctx -> its value
     like: Input | None = None   # shape only
 
+    def resolve(self, ctx):
+        return self.value(ctx) if callable(self.value) else self.value
+
 
 @dataclass(frozen=True, eq=False)
 class Buf(Term):

@@ -705,7 +705,7 @@ class Primitive:
         `EXACT`, `AT_MOST`, `AT_LEAST`, or `UNIT` where it is not derived), None: no epsilon."""
         from ..defn import laws, queries
         if (definition := self.defn(op)) and (r := laws.radial(definition.out)) and self.floored(op):
-            return queries.eps_moment(r, ins, bases)
+            return queries.eps_moment(r, op, ins, bases)
         return None
 
     def eps_statistic(self, op: Op, xs: list, w, ctx) -> tuple | None:

@@ -139,12 +139,14 @@ class Radial:
     def entries(self):
         return self.count if self.summed else 1
 
-    @property
-    def against(self):
+    def against(self, op):
+        from .scalar import machine_epsilon
+        if not self.clamp and self.floor.value is machine_epsilon:
+            return op.attrs["eps"]
         return self.floor ** 2 if self.clamp else self.eps(None)
 
     def eps(self, ctx):
-        return self.floor if self.clamp else constant(self.floor, ctx)
+        return self.floor if self.clamp else self.floor.resolve(ctx)
 
     @property
     def dims(self):
@@ -155,19 +157,16 @@ class Radial:
         return self.square.how == "sum"
 
 
-def constant(c, ctx):
-    return c.value(ctx) if callable(c.value) else c.value
-
-
 def radial(y) -> Radial | None:
-    from .normalise import matches, own_square
+    from .normalise import matches
+    from .structure import projection
     if not matches(None, y):
         return None
     gains = []
     while isinstance(y.args[1], (t.Param, t.Const)):
         y, gain = y.args
         gains.append(gain)
-    square = own_square(y)
+    square = projection(y)
     x, root = y.args
     floor = root.attr if root.fn == "clamp" else root.args[0].args[1]
     centred = isinstance(x, t.Co)
@@ -176,7 +175,7 @@ def radial(y) -> Radial | None:
 
 def _gain(g, op, ctx):
     if isinstance(g, t.Const):
-        return constant(g, ctx)
+        return g.resolve(ctx)
     value = ctx.init_scale(op)
     if value is not None:
         value *= ctx.multiplier(op)
@@ -313,10 +312,10 @@ def _selected(y, op, read, ctx):
     eps = None
     if weights.fn == "div":
         weights, denominator = weights.args
-        eps = constant(denominator.args[1], ctx)
+        eps = denominator.args[1].resolve(ctx)
     score, mask = weights.args
     w = Selected(mask, read(score), mask.arg is score or mask.every, eps)
-    return w.contract(read(v), constant(scale.args[0], ctx) * ctx.factor(op), ctx)
+    return w.contract(read(v), scale.args[0].resolve(ctx) * ctx.factor(op), ctx)
 
 
 def _average(queries, keys, score, mask, values):
