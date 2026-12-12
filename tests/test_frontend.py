@@ -39,6 +39,8 @@ from tensor_engine.frontend import (_Recorder, _build_check_graph, _check_graph,
                                     runtime_mask_reason, trace)
 from tensor_engine.primitives.keymask import keymask
 from tensor_engine.primitives.rope import rotary
+from tensor_engine.primitives.concat import _joined_axis
+from tensor_engine.primitives.sink_softmax import sink_softmax
 
 from tensor_engine.model_zoo.hdit import HDiT
 from tensor_engine.model_zoo.torch_models import CNN, GPT, MLP
@@ -3230,6 +3232,34 @@ def test_spatial_pooling_graph_model_matches_values_and_gradients(module, functi
     assert blind(module_trace) == blind(functional_trace)
 
 
+@pytest.mark.parametrize("head", ["flatten", "view_inferred", "view_product", "flatten_view", "unfold"])
+def test_pooled_grid_heads_trace(head):
+    """AlexNet / VGG heads: a fixed pooled grid folded into features, however the reshape spells it (unfold: its 9
+    windows of 4 taps, a literal extent expression)."""
+    grid = 1 if head == "flatten_view" else 6
+
+    class Head(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+            self.conv = nn.Conv2d(3, width, 3, padding=1)
+            self.pool = nn.AdaptiveAvgPool2d(grid)
+            self.unfold = nn.Unfold(2, stride=2)
+            self.fc = nn.Linear(width * grid * grid, 10)
+
+        def forward(self, x):
+            y = self.pool(self.conv(x))
+            return self.fc({"flatten": lambda: y.flatten(1), "view_inferred": lambda: y.view(y.size(0), -1),
+                            "view_product": lambda: y.view(y.size(0), self.width * 36),
+                            "flatten_view": lambda: y.flatten(2).view(y.size(0), self.width),
+                            "unfold": lambda: self.unfold(y).flatten(1)}[head]())
+
+    # widths below the 36 pooled positions: a merged axis takes the role of its growing part, not its largest
+    traced = trace(Head, lambda m: (torch.randn(2, 3, 12, 12),), (4, 8), {"x": "BCHW"})
+    fc = next(op.param for op in traced.graph.ops if op.param is not None and op.param.name.startswith("fc"))
+    assert [d.size for d in fc.in_dims] == [Mono.of(width=1)]
+
+
 @pytest.mark.parametrize("functional", [False, True])
 def test_spatial_pooling_rejects_invalid_layout_and_growing_axes(functional):
     class Pool(nn.Module):
@@ -4269,6 +4299,44 @@ def test_written_cross_attention_records_the_traced_pair_counts(grown):
         op = next(op for op in traced.graph.ops if op.kind == kind and "keys" in op.attrs)
         assert (op.attrs["keys"], op.attrs["queries"]) == (Mono.of(key=1) if grown == "key" else Mono(),
                                                            Mono.of(query=1) if grown == "query" else Mono()), kind
+
+
+def test_keys_regrouped_through_an_inferred_extent_keep_their_runtime_count():
+    """A pair split off the positions and merged back (the inferred extent's lineage), not the traced length."""
+    class Regrouped(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width, self.q = width, nn.Linear(8, width)
+
+        def forward(self, x):
+            h = self.q(x)
+            keys = h.reshape(x.shape[0], x.shape[1] // 2, 2, self.width).reshape(x.shape[0], -1, self.width)
+            return F.scaled_dot_product_attention(h, keys, keys)
+
+    traced = trace(Regrouped, lambda _: (torch.randn(2, 8, 8),), (8, 16), {"x": "BTF"}, objective=CROSS_ENTROPY)
+    softmax = next(op for op in traced.graph.ops if op.kind == "softmax")
+    assert softmax.attrs["position_count"] == ("mul", ("floordiv", ("input", "x", 1), 2), 2)
+
+
+@pytest.mark.parametrize("spelling", ["flatten", "view"])
+def test_fixed_grid_queries_attend_fixed_gathered_keys(spelling):
+    """A pooled 7 x 7 grid's queries over 16 keys gathered by a fixed table: both counts fixed."""
+    class Grid(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.conv, self.pool = nn.Conv2d(3, width, 3, padding=1), nn.AdaptiveAvgPool2d(7)
+            self.q, self.k = nn.Linear(width, width), nn.Linear(width, width)
+            self.register_buffer("index", torch.arange(0, 48, 3))
+
+        def forward(self, x):
+            grid = self.pool(self.conv(x))
+            grid = (grid.flatten(2) if spelling == "flatten" else grid.view(*grid.shape[:2], -1)).transpose(1, 2)
+            keys = self.k(grid[:, self.index])
+            return F.scaled_dot_product_attention(self.q(grid), keys, keys)
+
+    traced = trace(Grid, lambda _: (torch.randn(2, 3, 14, 14),), (8, 16), {"x": "BCHW"}, objective=CROSS_ENTROPY)
+    softmax = next(op for op in traced.graph.ops if op.kind == "softmax")
+    assert (softmax.attrs["keys"], softmax.attrs["position_count"]) == (Mono(), 16)
 
 
 def test_attention_masks_reject_missing_rules_precisely():
@@ -6452,6 +6520,16 @@ def test_transposed_convolution_rejects(functional, dimensions):
         trace(Convolution, example, (4, 8), {"x": layout})
 
 
+@pytest.mark.parametrize(("kernel", "stride", "padding", "dilation"), [(3, 2, 1, 2), (4, 3, 2, 1), (2, 1, 0, 3)])
+def test_conv_extent_is_the_executed_output_length(kernel, stride, padding, dilation):
+    """`graph.conv_extent`, the one formula conv and unfold extents read."""
+    from tensor_engine.graph import count_value
+    for length in (9, 16, 23):
+        executed = F.conv1d(torch.randn(1, 1, length), torch.randn(1, 1, kernel), stride=stride, padding=padding,
+                            dilation=dilation).shape[-1]
+        assert count_value(("conv", length, kernel, stride, padding, dilation), None) == executed
+
+
 @pytest.mark.parametrize("functional", [False, True])
 def test_spatial_unfold_executes_with_dynamic_extent_lineage(functional):
     class Windows(nn.Module):
@@ -6474,6 +6552,9 @@ def test_spatial_unfold_executes_with_dynamic_extent_lineage(functional):
     assert gather.attrs["unfold"] == {
         "kind": "spatial", "kernel_size": (2, 3), "dilation": (1, 2),
         "padding": (1, 0), "stride": (2, 1)}
+    windows = gather.output.physical_layout[-1]     # not the merged channel x tap entry
+    assert extents(traced.graph)[gather.output].axis == windows == ("mul", ("conv", ("input", "x", 2), 2, 2, 1, 1),
+                                                                    ("conv", ("input", "x", 3), 3, 1, 0, 2))
     assert gather.output.dims[0] == gather.inputs[0].dims[0]
     assert gather.output.dims[1].size == Mono()
 
@@ -7780,7 +7861,7 @@ def test_concat_over_batch_or_position_executes_changed_extent_and_gradients(axi
     example = lambda _: tuple(torch.randn(shape) for shape in base_shapes)  # noqa: E731
     traced = trace(Model, example, (4, 8), {"left": "BTF", "right": "BTF"}, check=True, objective=CROSS_ENTROPY)
     concat = next(op for op in traced.graph.ops if op.kind == "concat")
-    assert concat.attrs["physical_axis"] == axis
+    assert _joined_axis(concat, 3) == axis
     # a batch concat keeps the parts' positions (one runtime extent), a positions one adds theirs
     assert extents(traced.graph)[concat.output].axis == (
         ("input", "left", 1) if axis == 0 else ("add", ("input", "left", 1), ("input", "right", 1)))
@@ -7792,6 +7873,78 @@ def test_concat_over_batch_or_position_executes_changed_extent_and_gradients(axi
     recorder = _Recorder(gm)
     recorder.run(*inputs)
     _check_graph(traced, model, inputs, gm, recorder.values)
+
+
+@pytest.mark.parametrize("dim", [0, 1])
+def test_concat_of_a_transposed_value_concatenates_its_executed_axis(dim):
+    """Along the positions (dim 0) or the batch (dim 1), each stored apart from its traced dim."""
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.proj = nn.Linear(3, width)
+
+        def forward(self, x):
+            y = self.proj(x).transpose(0, 1)
+            return torch.cat((y, 2 * y), dim=dim).transpose(0, 1)
+
+    trace(Model, lambda _: (torch.randn(2, 5, 3),), (4, 8), {"x": "BTF"}, check=True, objective=CROSS_ENTROPY)
+
+
+@pytest.mark.parametrize("joined", ["keys", "queries", "batch"])
+def test_concat_of_pairwise_scores_joins_the_traced_axis(joined):
+    """Window-masked scores joined along the keys or the batch stay unlaid (a layout would drop the mask); scores
+    joined along the queries are laid out."""
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.q, self.k, self.v, self.o = (nn.Linear(3, width), nn.Linear(3, width), nn.Linear(3, width),
+                                              nn.Linear(width, 5))
+            self.sink = nn.Parameter(torch.zeros(2))
+
+        def forward(self, x):
+            batch, length, _ = x.shape
+            heads = lambda t: t.view(batch, length, 2, -1).transpose(1, 2)  # noqa: E731
+            q, k, v = heads(self.q(x)), heads(self.k(x)), heads(self.v(x))
+            s = q @ k.transpose(-2, -1)
+            if joined == "keys":
+                y = sink_softmax(torch.cat((keymask(s, "window", count=2), s), dim=-1), self.sink) @ torch.cat((v, v), 2)
+            elif joined == "batch":
+                y = torch.cat((keymask(s, "window", count=2), s), 0).softmax(-1) @ torch.cat((v, v), 0)
+            else:
+                y = torch.cat((s, 2 * s), dim=2).softmax(-1) @ v
+            return self.o(y.transpose(1, 2).reshape(y.shape[0], y.shape[2], -1))
+
+    trace(Model, lambda _: (torch.randn(2, 5, 3),), (4, 8), {"x": "BTF"}, check=True, objective=CROSS_ENTROPY)
+
+
+@pytest.mark.parametrize("join", ["stack", "cat"])
+def test_concat_along_an_inserted_trailing_position_interleaves(join):
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.a, self.b, self.out = nn.Linear(3, width), nn.Linear(3, width), nn.Linear(width, 4)
+
+        def forward(self, x):
+            a, b = self.a(x), self.b(x)
+            joined = torch.stack((a, b), 2) if join == "stack" else torch.cat((a.unsqueeze(2), b.unsqueeze(2)), 2)
+            return self.out(joined.flatten(1, 2))
+
+    trace(Model, lambda _: (torch.randn(2, 5, 3),), (4, 8), {"x": "BTF"}, check=True, objective=CROSS_ENTROPY)
+
+
+@pytest.mark.parametrize("swap", [False, True])
+def test_concat_of_a_channels_first_and_a_permuted_value_joins_their_time(swap):
+    class Model(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.conv, self.proj, self.out = nn.Conv1d(3, width, 1), nn.Linear(3, width), nn.Linear(width, 4)
+
+        def forward(self, x):
+            parts = (self.conv(x), self.proj(x.transpose(1, 2)).transpose(1, 2))
+            return self.out(torch.cat(parts[::-1] if swap else parts, dim=2).transpose(1, 2))
+
+    # time equal to the base width: joining a channel axis would pass the shape check, not the values'
+    trace(Model, lambda _: (torch.randn(2, 3, 4),), (4, 8), {"x": "BCT"}, check=True, objective=CROSS_ENTROPY)
 
 
 def test_concat_over_spatial_axis_executes_changed_extent_and_gradients():

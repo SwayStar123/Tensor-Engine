@@ -101,8 +101,9 @@ or stated, never filled in empirically. Results resting on an approximation say 
   many at once when the work splits; the main session also runs it locally for read-only reviews. It writes code and
   reviews; its tests and Lean builds run in the lead's sandbox.
   - Model: `gpt-6.3-astra` for everything (its limits match sol's): effort `high` for implementation, fixes and
-    reviews, `xhigh` for formalisation and hard mathematics, with an independent second astra run on important
-    problems. Maths prompts are self-contained and live in `results/pro_prompts/`; answers are unverified until
+    reviews, `xhigh` for formalisation and hard mathematics. Never run two agents on the same question: ask the one
+    worker to critique and improve its answer instead (separate reviewers and referees are a different role and stay).
+    Maths prompts are self-contained and live in `results/pro_prompts/`; answers are unverified until
     refereed, formalised and statement-reviewed.
     - gpt-6-pro (pasted by the user) only when the user offers it.
     - No `ultra`: it launches ~10 subagents per task and eats the plan's limits.
@@ -147,7 +148,7 @@ Builds, tests, Lean, derivations, benchmarks and long jobs run in a Boat sandbox
   the full suite (once per train and at the release) fits 1 h** (~$0.20); never sharded across boxes. Cost comes from
   idle boxes, not runs: never cut coverage to save minutes, remove re-runs of unchanged inputs instead. A user hook (`D:/tools/claude-hooks/boat-guard.js`) enforces it: each session owns one
   box, named `lead-<first 8 chars of its session id>` (the hook says the name); it refuses a second box, another
-  session's box, fork/run/rename, more than 3 boxes up, a $3.50 rolling-24 h budget, extends past 2 h and disabled
+  session's box, fork/run/rename, more than 8 boxes up, a $30 rolling-24 h budget, extends past 2 h and disabled
   auto-stop. Never route around it (scripts calling the CLI included).
 - Docs: https://docs.boat.dev/llms.txt. Prices and limits: run `boat limits`; never quote prices from memory. The CLI is
   `C:\Users\ASUS\.ascii\bin\boat.exe`.

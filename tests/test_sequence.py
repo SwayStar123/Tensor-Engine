@@ -52,9 +52,9 @@ def test_fixed_head_gaussian_overlap_explicitly_assumes_the_missing_moment_regim
 
 @pytest.mark.parametrize("beta,shrink", [("1", "-1/2"), ("13/20", "-13/40"), ("0", "0")])
 def test_attention_output_at_init_shrinks_with_independent_values(beta, shrink):
-    """Uniform attention at init averages T values of tokens of their own; T^beta independent ones shrink it by
-    T^-beta/2."""
-    d = derive(attention_block(own_values=True), Assumptions(value_independence=beta))
+    """Uniform attention at init averages T values of dense features of their own (ids share a mean: read coherent);
+    T^beta independent ones shrink it by T^-beta/2."""
+    d = derive(attention_block(own_values=True, value_encoding="dense"), Assumptions(value_independence=beta))
     assert d.forward["attn"] - d.forward["W_v"] == T(shrink)
     assert d.issues == [] and d.lazy() == {}
 
@@ -346,7 +346,7 @@ def test_static_unit_scaling_of_attention_costs_learning():
     """Forcing unit-scale attention output with a static factor needs T^(beta/2), which makes the
     attention pattern, the values and everything feeding them lazy by T^(-beta/2); the scores stay in the softmax's
     linear regime along seq (reported)."""
-    d = derive(attention_block("scaled", unit=True, own_values=True))
+    d = derive(attention_block("scaled", unit=True, own_values=True, value_encoding="dense"))
     assert d.issues == ["degenerate: softmax probs reads its input scores below its own O(1) scale on the ray seq=1: the "
                         "read (trained: init scale or change) seq^(-1/2) vanishes there"]
     assert d.factors["attn_scale"] == T("1/2")
@@ -357,7 +357,8 @@ def test_static_unit_scaling_of_attention_costs_learning():
 
 def test_norm_on_attention_output_gives_unit_scale_without_laziness():
     for beta in ("1", "13/20"):
-        d = derive(attention_block("norm", unit=True, own_values=True), Assumptions(value_independence=beta))
+        d = derive(attention_block("norm", unit=True, own_values=True, value_encoding="dense"),
+                   Assumptions(value_independence=beta))
         # the attention output starts at seq^-1/2: unit scale below an eps crossover
         assert d.issues == [] and d.eps_crossovers() == {("attn_norm", "seq")}
         assert d.lazy() == {}
@@ -365,7 +366,8 @@ def test_norm_on_attention_output_gives_unit_scale_without_laziness():
 
 
 def test_fully_correlated_values_need_no_correction():
-    d = derive(attention_block("scaled", unit=True, own_values=True), Assumptions(value_independence="0"))
+    d = derive(attention_block("scaled", unit=True, own_values=True, value_encoding="dense"),
+               Assumptions(value_independence="0"))
     assert d.factors["attn_scale"] == Mono() and d.lazy() == {}
 
 
@@ -794,7 +796,8 @@ def test_an_overlap_assumption_replaces_the_derived_one():
     with pytest.raises(DerivationError, match="across_overlaps names no average"):
         derive(attention_block(), Assumptions(across_overlaps=(("scores", Mono()),)))
     with pytest.raises(DerivationError, match="across_overlaps names averages not read coherent"):
-        derive(attention_block(own_values=True), Assumptions(across_overlaps=(("attn", Mono()),)))
+        derive(attention_block(own_values=True, value_encoding="dense"),
+               Assumptions(across_overlaps=(("attn", Mono()),)))
 
 
 def test_a_ray_keeps_an_overlap_override_the_structure_does_not_derive():

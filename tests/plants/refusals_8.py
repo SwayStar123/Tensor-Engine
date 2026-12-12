@@ -14,8 +14,9 @@ import numpy as np
 import torch
 from torch import nn
 
-from tensor_engine import (ADAM, SGD, Mono, compounding, constants, derive, derive_for, init_law, parameterize,
-                           parametric_explore)
+from tensor_engine import (ADAM, SGD, Mono, compounding, constants, derive, derive_for, init_law,
+                           parameterize, parametric_explore)
+from tensor_engine.along import Along
 from tensor_engine.assumptions import Stated
 from tensor_engine.buffers import BufferFamily
 from tensor_engine.calculus import MomentStatistic, Sphere
@@ -45,13 +46,15 @@ from tensor_engine.parametric_explore import (AtlasUncertified, _SparseFactoriza
 from tensor_engine.precision import stagnation
 from tensor_engine.primitives import PRIMITIVES
 from tensor_engine.primitives.base import UnsupportedFirstStepError
+from tensor_engine.primitives import feature_softmax, lerp
 from tensor_engine.primitives.bias import Bias
 from tensor_engine.primitives.grouped import grouped_block
 from tensor_engine.primitives.rope import rotary
 from tensor_engine.primitives.route import _exposure, executed_k, route
 from tensor_engine.primitives.spatial_transform import _moved_axes
 from tensor_engine.sde import Undetermined
-from tensor_engine.step_constants import Stat, StepContext
+from tensor_engine.softmax_mehler import BACKWARD, MehlerSeries
+from tensor_engine.step_constants import Stat, StepContext, enclosed_midpoint
 from tensor_engine.torch_bridge import _stored_update_config
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_ops import _map, delta_rule, id_reads, input_ids, shared_range
@@ -175,13 +178,6 @@ GRAPH = {
 
 
 # ---- precision, constants and claims ----------------------------------------------------------------------------
-def _derivative_corr(fn, rms, rho=0.5, constant=False):
-    """`constants._derivative_corr`, of a constant activation (zero derivative everywhere: none is registered) if
-    ``constant``."""
-    with mock.patch.object(constants, "_derivative", return_value=np.zeros_like) if constant else mock.MagicMock():
-        return constants._derivative_corr(fn, rms, rho)
-
-
 def _closed_correlation(fn, rho, vanishing=False):
     """`constants._correlation` of a closed-form activation, its second moment patched to 0 if ``vanishing``."""
     with mock.patch.object(constants, "act_moment", return_value=0.0) if vanishing else mock.MagicMock():
@@ -269,12 +265,11 @@ def _lag_sum(*values):
 
 
 NUMERICS = {
-    "tensor_engine.constants:_derivative_corr": guards(_derivative_corr, ("gelu", 1.0),
-                                                       [("relu", 0.0), ("gelu", 1.0, 0.5, True)], DerivationError),
     "tensor_engine.constants:_correlation": (
         *guards(_closed_correlation, ("relu", 0.5), [("relu", 1.5)]),
         *guards(_closed_correlation, ("relu", 0.5), [("relu", 0.5, True)], DerivationError),
         *guards(lambda r: constants._correlation("relu", r, 0.5, False), (1.0,), [(0.0,)], DerivationError),
+        *guards(lambda fn: constants._correlation(fn, 0.0, 0.5, True), ("gelu",), [("relu",)], DerivationError),
         *guards(constants._correlation, ("exp", 1e-200, 0.5, False), [("abs", 1e-200, 0.5, True)], DerivationError)),
     "tensor_engine.constants:_derivative": guards(_declared_derivative, ("relu",), [("relu", True)], DerivationError),
     "tensor_engine.constants:_gaussian": guards(constants._gaussian, ("relu",), [("sqrt",)], DerivationError),
@@ -913,7 +908,27 @@ def _slice_bounds(expected: int):
     return Bias._slice_bounds(op, 8, expected)
 
 
+def _offset_first_step(c: float):
+    """`Offset.first_step` of ``x + c`` for a deterministic input x = 1 (RMS 1, mean 1 per RMS, kurtosis 1)."""
+    g, x = _dense()
+    op = g.offset(x, "y", value=c).producer
+    return PRIMITIVES["offset"].first_step(op, [Stat(1.0, kurt=1.0, along=Along(1.0))], None,
+                                           StepContext(context(), 2, 4, frozenset()))
+
+
 PRIMITIVE = {
+    "tensor_engine.primitives.feature_softmax:_root": guards(feature_softmax._root, (8, 1.0), [(8, 3.0)],
+                                                             FirstStepRefused),
+    "tensor_engine.primitives.lerp:_root_mean": (
+        Plant(lambda: lerp._root_mean(1.0, 1.0, 1e6), lambda: lerp._root_mean(1.0, 1.0, 1.0), raises=FirstStepRefused,
+              core=True),),
+    "tensor_engine.primitives.offset:Offset.first_step": guards(_offset_first_step, (0.5,), [(-1.0,)],
+                                                                FirstStepRefused),
+    "tensor_engine.step_constants:enclosed_midpoint": guards(
+        enclosed_midpoint, ("E x", 1.0, 1.04), [("E x", 1.0, 2.0), ("E x", -1.0, 1.0), ("E x", -2.0, -1.0)],
+        FirstStepRefused),
+    "tensor_engine.softmax_mehler:MehlerSeries.__init__": guards(
+        MehlerSeries, (2, 1.0, BACKWARD), [(1, 1.0, BACKWARD)], DerivationError),
     "tensor_engine.primitives.delta_rule:DeltaRule.delta_rule": (
         *_keyed(_delta, [{"fault": f} for f in ("qk", "v", "beta", "decay", "structural", "longer")]),
         *_keyed(_delta, [{"fault": "grows"}, {"fault": "envelope"}], DerivationError)),
