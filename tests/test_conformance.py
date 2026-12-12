@@ -63,7 +63,7 @@ MLP_SIZES = 0.15            # hidden widths 64-1024, fixed in / out: a one-hidde
 TRANSFORMER_SIZES = 0.3     # d_model 32-256, two heads: a pre-norm block's subleading terms (norms, softmax rows)
 DEPTH_SIZES = 0.25          # 2-16 blocks: a residual stream's slopes over few blocks
 # Growing channels read out linearly: the outputs' sum, a unit loss gradient per entry (a cross-entropy over them is
-# classes^-1/2 per entry, `assumptions.UNIT_LOSS_GRADIENT`)
+# classes^-1/2 per entry, `objectives.seed`)
 READOUT = Objective("value", "sum", "mean", "mean")
 CONVOLUTION_SIZES = 0.3     # 8-32 channels through 3-tap kernels: the taps' constant fan factor still bends the fit
 L2_SIZES = 0.15             # 4-16 entries normalised: the norm's 1/count correction
