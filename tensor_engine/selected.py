@@ -100,9 +100,10 @@ def admissible(fn, eps):
 @lru_cache(maxsize=256)
 def energy(fn, r, n, k, eps):
     """A bracket on the selected sum of squared weights under the positive monotone image law."""
-    if eps is not None and not eps and k == 1:
+    eligible = admissible(fn, eps)
+    if eligible and eps is not None and not eps and k == 1 and n >= k:
         return 1, 1
-    if 1 <= k <= n <= 128 and 0 <= r <= 4 and admissible(fn, eps) and (eps is None or eps >= 0):
+    if eligible and 1 <= k <= n <= 128 and 0 <= r <= 4 and (eps is None or eps >= 0):
         for depth in (13, 15, 17):
             bounds = _enclosure(fn, r, n, k, eps, depth)
             if bounds and bounds[0] > 0 and bounds[1] - bounds[0] <= WIDTH * bounds[0]:
