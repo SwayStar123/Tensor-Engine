@@ -31,17 +31,17 @@ lemma measurable_readOff (n : ℕ) : Measurable (readOff c T n) := by
   · exact (measurable_pi_apply i).comp (measurable_gaussianColumn _)
 
 /-- The coordinates of the array that each network entry sums. -/
-def entSel (n : ℕ) : Ent c n → Finset (Idx ((tfNet c).nMat T) n)
-  | .inl (i, a) => rowSel ((tfNet c).freshIdx T ((tfNet c).vslot (.emb a))) i
-  | .inr (.inl (m, i, j)) => {((tfNet c).matIdx T m, i, j)}
-  | .inr (.inr (o, i)) => rowSel ((tfNet c).freshIdx T ((tfNet c).vslot (.rd o))) i
+def entSel (n : ℕ) : Ent c n → Finset (Idx ((tfF c).net.nMat T) n)
+  | .inl (i, a) => rowSel ((tfF c).net.freshIdx T ((tfF c).net.vslot (.emb a))) i
+  | .inr (.inl (m, i, j)) => {((tfF c).net.matIdx T m, i, j)}
+  | .inr (.inr (o, i)) => rowSel ((tfF c).net.freshIdx T ((tfF c).net.vslot (.rd o))) i
 
 lemma entSel_card_pos {n : ℕ} (hn : 0 < n) (k : Ent c n) : 0 < (entSel c T n k).card := by
   rcases k with ⟨i, a⟩ | ⟨m, i, j⟩ | ⟨o, i⟩ <;> simp [entSel, card_rowSel, hn]
 
 lemma entSel_disjoint {n : ℕ} (k k' : Ent c n) (hk : k ≠ k') : Disjoint (entSel c T n k) (entSel c T n k') := by
   have hF : ∀ v v' : Vec c.L c.d c.O,
-      (tfNet c).freshIdx T ((tfNet c).vslot v) = (tfNet c).freshIdx T ((tfNet c).vslot v') → v = v' :=
+      (tfF c).net.freshIdx T ((tfF c).net.vslot v) = (tfF c).net.freshIdx T ((tfF c).net.vslot v') → v = v' :=
     fun v v' h => Net.freshIdx_vslot_inj h
   rw [Finset.disjoint_left]
   rintro ⟨x1, x2, x3⟩ h h'
@@ -57,7 +57,7 @@ lemma entSel_disjoint {n : ℕ} (k k' : Ent c n) (hk : k ≠ k') : Disjoint (ent
   · exact Net.matIdx_ne_freshIdx m' _ (h'.1.symm.trans h.1)
   · exact hk (by rw [← h.2, ← h'.2, Vec.rd.inj (hF _ _ (h.1.symm.trans h'.1))])
 
-lemma readOff_eq (n : ℕ) (Ws : Idx ((tfNet c).nMat T) n → ℝ) (k : Ent c n) :
+lemma readOff_eq (n : ℕ) (Ws : Idx ((tfF c).net.nMat T) n → ℝ) (k : Ent c n) :
     readOff c T n Ws k = (∑ a ∈ entSel c T n k, Ws a) / Real.sqrt (entSel c T n k).card := by
   rcases k with ⟨i, a⟩ | ⟨m, i, j⟩ | ⟨o, i⟩
   · simp [readOff, entSel, Net.g0, rowSel, blk, div_eq_mul_inv]
@@ -67,7 +67,7 @@ lemma readOff_eq (n : ℕ) (Ws : Idx ((tfNet c).nMat T) n → ℝ) (k : Ent c n)
     exact Or.inl rfl
 
 /-- **The read-off of the program's array has the network's iid law.** -/
-theorem map_readOff (n : ℕ) : (matsLaw ((tfNet c).nMat T) n).map (readOff c T n) = law c n := by
+theorem map_readOff (n : ℕ) : (matsLaw ((tfF c).net.nMat T) n).map (readOff c T n) = law c n := by
   have : IsProbabilityMeasure (law c n) := by
     unfold law
     infer_instance
@@ -79,7 +79,7 @@ theorem map_readOff (n : ℕ) : (matsLaw ((tfNet c).nMat T) n).map (readOff c T 
 /-! ### A linear section of the read-off -/
 
 /-- The linear section of `readOff`: entry k spreads θ_k / √|sel k| over its coordinates. -/
-def back (n : ℕ) (θ : Ent c n → ℝ) : Idx ((tfNet c).nMat T) n → ℝ := fun a =>
+def back (n : ℕ) (θ : Ent c n → ℝ) : Idx ((tfF c).net.nMat T) n → ℝ := fun a =>
   ∑ k, if a ∈ entSel c T n k then θ k / Real.sqrt (entSel c T n k).card else 0
 
 lemma measurable_back (n : ℕ) : Measurable (back c T n) := by
@@ -110,7 +110,7 @@ lemma readOff_back (n : ℕ) (θ : Ent c n → ℝ) : readOff c T n (back c T n 
 /-- **Transport to the network's law.** A program-array limit of a measurable observable of the network read from the
     array holds under the network's own iid law `law c`: the observable is the program-side one composed with `back`,
     hence measurable, and `readOff` pushes the array law forward to `law c`. -/
-theorem cvP_of_toConst {Φ : (n : ℕ) → (Idx ((tfNet c).nMat T) n → ℝ) → ℝ} (hΦ : ∀ n, Measurable (Φ n))
+theorem cvP_of_toConst {Φ : (n : ℕ) → (Idx ((tfF c).net.nMat T) n → ℝ) → ℝ} (hΦ : ∀ n, Measurable (Φ n))
     {F : (n : ℕ) → (Ent c n → ℝ) → ℝ} (hF : ∀ n Ws, F n (readOff c T n Ws) = Φ n Ws) {a : ℝ}
     (h : InProb.ToConst Φ a) : CvP (law c) F a := by
   have hFb : ∀ n θ, F n θ = Φ n (back c T n θ) := fun n θ => by rw [← hF, readOff_back]

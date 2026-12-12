@@ -1,5 +1,5 @@
-/- The base lr scale η of `Cfg.scaleLr` in the executed transformer: the IR of the scaled config is the
-   scaled IR (`tfNet_scaleLr`), the limit own-update constants `ownLim` are nonnegative, and a positive summed constant
+/- The base lr scale η of `Cfg.scaleLr` in the executed transformer: the forward network of the scaled config is the
+   scaled forward network (`tfF_scaleLr`, `FNet.net_scaleLr`), the limit own-update constants `ownLim` are nonnegative, and a positive summed constant
    gives `ConvergesPos` under the network's own law. -/
 import TensorEngine.Proofs.Transformer.Limit
 
@@ -7,34 +7,34 @@ open MeasureTheory Finset
 
 noncomputable section
 
+namespace TensorEngine.Programs.AdamNet
+
+/-- The generated network of a scaled forward network is the scaled generated network. -/
+lemma FNet.net_scaleLr {Tag Mat Vec : Type} [Fintype Tag] [DecidableEq Tag] [DecidableEq Vec] [DecidableEq Mat]
+    (F : FNet Tag Mat Vec) (η : ℝ) : (F.scaleLr η).net = F.net.scaleLr η := rfl
+
+end TensorEngine.Programs.AdamNet
+
 namespace TensorEngine.Programs.Transformer
 
 open AdamNet InProb
 
 variable {c : Cfg}
 
-/-- **The IR of the scaled config is the scaled IR**: only the lrs change, every group's by the factor η. -/
-theorem tfNet_scaleLr (c : Cfg) (η : ℝ) : tfNet (c.scaleLr η) = (tfNet c).scaleLr η := by
-  have h1 : tfIns (c.scaleLr η) = tfIns c := by
+/-- **The forward network of the scaled config is the scaled forward network**: only the lrs change, every
+    group's by the factor η. -/
+theorem tfF_scaleLr (c : Cfg) (η : ℝ) : tfF (c.scaleLr η) = (tfF c).scaleLr η := by
+  have h1 : tfFins (c.scaleLr η) = tfFins c := by
     funext a
     cases a <;> rfl
-  have h2 : tfMgrad (c.scaleLr η) = tfMgrad c := by
-    funext a
-    cases a <;> rfl
-  have h3 : tfVgrad (c.scaleLr η) = tfVgrad c := by
-    funext a
-    cases a <;> rfl
-  have h4 : tfVeps (c.scaleLr η) = tfVeps c := by
-    funext a
-    cases a <;> rfl
-  have h5 : ∀ v, (c.scaleLr η).lr (Vec.group (c.scaleLr η) v) = η * c.lr (Vec.group c v) := by
-    intro v
+  have h2 : (fun v => (c.scaleLr η).lr (Vec.group (c.scaleLr η) v)) = fun v => η * c.lr (Vec.group c v) := by
+    funext v
     cases v <;> rfl
-  unfold tfNet Net.scaleLr
-  simp only [h1, h2, h3, h4, h5]
-  congr 1
-  funext v
-  cases v <;> rfl
+  have h3 : tfFveps (c.scaleLr η) = tfFveps c := by
+    funext v
+    cases v <;> rfl
+  simp only [tfF, FNet.scaleLr, h1, h2, h3]
+  rfl
 
 /-- Regularity does not involve the lrs. -/
 lemma Reg.scaleLr (hc : Reg c) (η : ℝ) : Reg (c.scaleLr η) :=
