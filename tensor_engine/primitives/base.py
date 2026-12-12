@@ -2712,23 +2712,34 @@ def loaded_table_tail(self, op: Op, tails) -> Tail | None:
 _VISIBLE: contextvars.ContextVar = contextvars.ContextVar("visible_keys", default=None)
 
 
-def own_unmasked_pairs(t) -> bool:
-    """The input is unrestricted and its key coordinates coincide with its queries."""
-    return visible_keys(t) is None and _own_pairs(t)
-
-
 def _own_pairs(t) -> bool:
-    """Whether the (query, key) pairs of ``t`` are its contractions' own: through pair-passing ops whose index maps keep
-    both positions (anything not derived: possibly not)."""
+    """The pair sources and intervening position/key maps, once per producer."""
+    from ..defn.reads import aligned
     from . import of
-    op = t.producer
-    if op is None:
-        return False
-    if of(op).contracts_pairs:
-        return key_position_count(op) is None
-    maps, passed = of(op).index_map(op).inputs, of(op).pair_pullback_inputs(op)
-    return bool(passed) and all(maps[i].kind == "identity" and maps[i].keys == "identity" and _own_pairs(op.inputs[i])
-                                for i in passed)
+    pending = [(t, False)]
+    order = {}
+    records = []
+    while pending:
+        x, done = pending.pop()
+        if x in order:
+            continue
+        op = x.producer
+        if op is None:
+            row = "unknown"
+        elif of(op).contracts_pairs:
+            row = "pair" if key_position_count(op) is None else "separate"
+        else:
+            passed = of(op).pair_pullback_inputs(op)
+            if not done:
+                pending.append((x, True))
+                pending.extend((op.inputs[i], False) for i in passed)
+                continue
+            maps = of(op).index_map(op).inputs
+            row = " ".join(["via", str(len(passed)), *(f"{order[op.inputs[i]]} {maps[i].kind} {maps[i].keys}"
+                                                        for i in passed)])
+        order[x] = len(records)
+        records.append(row)
+    return aligned(records)
 
 
 def visible_keys(t) -> KeyRestriction | None:
