@@ -141,7 +141,7 @@ from .rulelang.semantics import unrecorded
 from .rulelang.vocabulary import earliest as at_earliest
 
 if TYPE_CHECKING:
-    from .sde import Undetermined
+    from .sde import Exposure, Undetermined
     from .exchange import Certificate as ExchangeCertificate
     from .roles import Block
 
@@ -607,6 +607,14 @@ class Derivation(DesiderataReport):
         stepped = self.stepped
         return frozenset(op.output.name for op in self.graph.ops if op.param is not None
                          and op.param.name in stepped and op.output.name in self.gradient_uses)
+
+    @cached_property
+    def schedule_exposures(self) -> tuple[dict[str, Exposure], dict[str, str]]:
+        """The exposures and gradient-unit refusals shared by all schedules on this derivation."""
+        from .sde import exposure_unit_errors, parameter_exposures
+        uses = self.trained_uses
+        exposures = parameter_exposures(self.graph, uses)
+        return exposures, exposure_unit_errors(self, exposures, uses)
 
     @property
     def dropped(self) -> frozenset[str]:
@@ -3730,8 +3738,8 @@ def _warning_without_core(entry):
             while caller.f_back is not None and caller.f_globals.get("__name__", "").split(".")[0] == __package__:
                 caller = caller.f_back
             warnings.warn_explicit(     # no registry: every derivation warns, not once per call site
-                "the verified core is not built: coefficients resting on orders its fallbacks cannot prove may differ "
-                "(see Derivation.stated); build it from a clone with `python tools/build_core.py` (README, Install)",
+                f"{UNAVAILABLE.name}: product comparisons and nontrivial exposure shifts are refused; "
+                "fallback coefficients may differ (see Derivation.stated). Build with `python tools/build_core.py`.",
                 CoreUnavailableWarning,
                 caller.f_code.co_filename, caller.f_lineno, caller.f_globals.get("__name__"))
         token = _deriving.set(True)

@@ -2557,6 +2557,14 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   derivative where the maps are differentiable. Transformer: `tfF` (Fwd), `tfNet`'s gradients are the generated ones
   (FwdBwd), training is the IR run, `transformer_adam_gradient` (Gradient) replaces the hand-written Ops backward,
   `ExecBwd.lean`, the step bridge and the Python backward transcription.
+- **O17 item 5: eight sampled sites unsampled (2026-12-12; `DRAWN_STEP`'s draws remain, O17(b)).**
+  `softmax_mehler`: two softmax rows' correlations (forward and Jacobian) as a Mehler series with a Parseval tail
+  (`mehler_tail`, shared with `act_corr_bound`), replacing `pair_moments`' draws; E Σ√w a binomial-series enclosure;
+  derivative correlation maps read `act_corr_bound` through `Program.derivative`, with a derivative-Parseval lower
+  tail; `lerp` through Gaussian closed forms; `offset` folded-normal or triangle / Jensen / Cauchy-Schwarz enclosures
+  read through `enclosed_midpoint`; `depth_read.key_share` 1 − Σr⁴/A² (orthogonal keys stated, refused past the
+  features). Refused until derived: Sinkhorn's first step, pool's shared Gram at logit RMS > 0, a gated
+  normalisation statistic (`latent.py` deleted).
 - **Kinks in the generated gradient (2026-12-12, R10 X1).** `AdamNet/FwdKink.lean`: under `FNet.Kinks K` (activations
   Lipschitz at K with their derivative off K, moment maps differentiable within a set their moments never leave) the
   times on a line where the loss derivative is not the generated gradient lie where an activation input is in K, and
@@ -2582,6 +2590,14 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `(tfF c).net`; `tfNet`, `FwdBwd`, `Spec`, `FwdAgree`, `FwdEval`, the hand backward tags and rows are deleted
   (`FwdReg` gives the generated net's regularity, `FwdTags` / `FwdParity` its tag and parity structure); backward
   fields are `Fld.adj`.
+- **Limit-side X1 (2026-12-12, R10).** `Net.mom_limit`, `avg_limit`, `own_limit`, `vown_limit` take piecewise kernels
+  (`RegPW`) under `Net.NoAtom T (Ostar T)` (no atom at the kinks along the limit rows, steps ≤ T): the closeness
+  calculus (`RowCalc`, `ContRows`) is generic over a `RowClass`, the frozen side runs on `frozen_rows_lln_pw`, and the
+  PL copies of the chain are deleted. Stepped witnesses come with the routing PRs.
 - **Floor bound and saturate in the core (2026-12-12, R0).** Over-stated reads (share at bound 1, a floored divisor's
   branch, an inexact saturation) bound no lower-bound row; per-op floor premises (`Generated.readingsAt`);
   `Proofs/Core/Floor.lean`. Strict 9 of 355; floor bound 205 → 0.
+- **Exact sign of a log-linear form and data exposure in the verified core (2026-12-12, time calculus Units).** `sign-log`
+  (`signLog_sound`) decides Σ q ln r exactly, ties included, for every comparison `certified` made (`sign_of_log`,
+  `product_is_one` and their helpers deleted; 14x faster cold); `unit-shift` (`sval_unitShift`) is the one op reading a
+  routed parameter's batch and tokens. Without the core these comparisons refuse. Release rules unchanged (182).

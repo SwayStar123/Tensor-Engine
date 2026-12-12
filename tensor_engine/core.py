@@ -15,6 +15,7 @@ rank), and every derivation run without the core states `UNAVAILABLE`."""
 from __future__ import annotations
 
 import ctypes
+import operator
 import os
 import sys
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
@@ -25,17 +26,18 @@ from pathlib import Path
 
 from .assumptions import Stated, Structure
 from .errors import DerivationError
-from .exponents import Mono, Scale, _exact, normal, representation
+from .exponents import Mono, Scale, _exact, is_mono, normal, representation
 
 LIBRARY = Path(__file__).parent / "_core" / {"win32": "tecore.dll", "darwin": "libtecore.dylib"}.get(
     sys.platform, "libtecore.so")
 
 NOT_BUILT = "in the verified core, which is not built"
 UNAVAILABLE = Stated("verified core unavailable",
-                     "the verified core (tensor_engine.core) is not built here: its answers were replaced by their "
-                     "conservative fallbacks, which prove less (an order between scales reads as unknown) and read "
+                     "the verified core (tensor_engine.core) is not built: product comparisons and nontrivial "
+                     "exposure shifts are refused. Conservative fallbacks leave orders unknown and read "
                      "every update structure as aligned, the largest gain (`rules.update_gains`), which reads no "
                      "update rank, so a flat or sign-like update's coefficients can differ from the core's")
+REQUIRED = f"{UNAVAILABLE.name}: product comparisons and nontrivial exposure shifts require the compiled core"
 
 
 class CoreError(Exception):
@@ -140,8 +142,21 @@ def _unname(token: str) -> str:
     return out.decode()
 
 
+def _integer(n: int) -> str:
+    return f"-0x{-n:X}" if n < 0 else f"0x{n:X}"
+
+
+def _parts(q: Fraction) -> tuple[int, int]:
+    """Normalize before formatting or hashing: Fraction can store non-native integers."""
+    return operator.index(q.numerator), operator.index(q.denominator)
+
+
+def _fraction(q: Fraction) -> str:
+    return " ".join(map(_integer, _parts(q)))
+
+
 def _mono(m: Mono) -> str:
-    return " ".join([str(len(m._powers)), *(f"{_name(a)} {p.numerator} {p.denominator}" for a, p in m._powers)])
+    return " ".join([str(len(m._powers)), *(f"{_name(a)} {_fraction(p)}" for a, p in m._powers)])
 
 
 def encode(groups) -> str:
@@ -150,7 +165,7 @@ def encode(groups) -> str:
 
 
 def read_mono(tokens) -> Mono:
-    return Mono.from_dict({_unname(next(tokens)): Fraction(int(next(tokens)), int(next(tokens)))
+    return Mono.from_dict({_unname(next(tokens)): Fraction(int(next(tokens), 0), int(next(tokens), 0))
                            for _ in range(int(next(tokens)))})
 
 
@@ -174,14 +189,13 @@ def _ray(answer: str) -> tuple | None:
     return None if answer == "none" else read_mono(iter(answer.split()))._powers
 
 
-_READ = {"le": _truth, "witness": _ray, "max": decode, "add": decode, "unit-shift": decode}
+_READ = {"le": _truth, "witness": _ray, "max": decode, "add": decode}
 
 
 @lru_cache(maxsize=1 << 16)
 def _reply(op: str, fx, fy) -> str:
     """Scale op reply before normalisation; a refusal raises and is not cached."""
-    first = _mono(fx) if op == "unit-shift" else encode(fx)
-    return ask(f"{op} {first} {encode(fy)}")
+    return ask(f"{op} {encode(fx)} {encode(fy)}")
 
 
 _cached = _exact(_reply)        # representations hashed as raw values, also inside swept blocks
@@ -202,25 +216,18 @@ def clear_cache() -> None:
     _filter_report.cache_clear()
 
 
-def _sign_integer(n: int) -> str:
-    """Hex for large operands, independent of Python's decimal digit limit."""
-    if n.bit_length() <= 2048:
-        return str(n)
-    return f"-0x{-n:X}" if n < 0 else f"0x{n:X}"
-
-
 @lru_cache(maxsize=1 << 12)
-def _sign_reply(terms: tuple[tuple[Fraction, Fraction], ...]) -> int:
-    numbers = (_sign_integer(n) for term in terms for q in term for n in (q.numerator, q.denominator))
-    return int(ask(f"sign-log {len(terms)} {' '.join(numbers)}"))
+def _sign_reply(numbers: tuple[int, ...]) -> int:
+    return int(ask(f"sign-log {len(numbers) // 4} {' '.join(map(_integer, numbers))}"))
 
 
 def sign_of_product(terms: Iterable[tuple[Fraction, Fraction]]) -> int:
-    """Sign of prod r^q - 1 for positive r (`Core/SignLog.lean`, `signLog_sound`); ValueError if undecided."""
+    """Sign of prod r^q - 1 for positive r (`signLog_sound`); DerivationError without the core.
+    ValueError if undecided, past 256 terms or with a cleared exponent of more than 4097 bits."""
     if not available():
-        raise DerivationError(f"product comparisons are decided {NOT_BUILT}")
+        raise DerivationError(REQUIRED)
     try:
-        return _sign_reply(tuple(terms))
+        return _sign_reply(tuple(n for r, q in terms for x in (r, q) for n in _parts(x)))
     except CoreError as error:
         raise ValueError(str(error)) from error
 
@@ -262,14 +269,17 @@ def scale_add(x: Scale, y: Scale) -> Scale:
     return _answer("add", representation(x), representation(y))
 
 
-def _no_unit_shift(x: Scale, e: Mono):
-    raise DerivationError(f"cannot change data units: {UNAVAILABLE.name}")
-
-
-@verified(_no_unit_shift)
-def unit_shift(x: Scale, e: Mono) -> Scale:
-    """Read batch and tokens in units of ``e`` (`Proofs/Core/TimeUnits.lean`: `sval_unitShift`)."""
-    return _answer("unit-shift", e, representation(x))
+def unit_shift(x: Mono, e: Mono) -> Mono:
+    """A shrinking exposure can revive terms dropped from a normalized envelope. Shift only monomials."""
+    if not is_mono(x) or not is_mono(e):
+        raise TypeError("changing data units requires monomials")
+    if e == Mono():
+        return x
+    if not available():
+        raise DerivationError(REQUIRED)
+    answer = ask(f"unit-shift {_mono(e)} 1 1 {_mono(x)}")
+    ((shifted,),) = read_groups(iter(answer.split()))
+    return shifted
 
 
 @lru_cache(maxsize=None)
@@ -371,10 +381,6 @@ def _scale(x: Scale) -> str:
 
 def _optional(value, write: Callable) -> str:
     return "_" if value is None else write(value)
-
-
-def _fraction(q: Fraction) -> str:
-    return f"{q.numerator} {q.denominator}"
 
 
 @dataclass(frozen=True)
@@ -516,7 +522,7 @@ def dominant(scale, noise: Mono, axis: Mono):
     return _time_reply(f"time.dominant {_demand(scale)} {_mono(noise)} {_mono(axis)}")
 
 
-def schedule(data, scale, batch, tokens, exposure, clocks, betas, eps, parameter, zero_init, output, filters,
+def schedule(data, scale, batch, tokens, exposure, unit, clocks, betas, eps, parameter, zero_init, output, filters,
              dominant_eps, stationary, entries, gaussian, window, sums):
     """The schedule instruction stream's reply, including the premises in order (Core/TimeProgramApi.lean)."""
     from .calculus import StepForm
@@ -537,7 +543,8 @@ def schedule(data, scale, batch, tokens, exposure, clocks, betas, eps, parameter
     skew = (scale.rho3, scale.eps_bias)
     text = " ".join([
         "time.schedule", _demand(scale), _mono(scale.token_noise), _mono(scale.displacement), _mono(batch),
-        _mono(tokens), _mono(exposure.scale), str(data.memory_class), _mono(clocks.first), _mono(clocks.second),
+        _mono(tokens), _mono(exposure.scale), _optional(unit, _mono), str(data.memory_class),
+        _mono(clocks.first), _mono(clocks.second),
         _optional(betas, _base_gaps), *filters,
         flags(t.separate_damping, data.second_moment_bias_corrected, eps == 0,
               data.bias_corrected, t.executable, data.second_moment_sized, t.step_form is StepForm.ADAM,

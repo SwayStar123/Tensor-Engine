@@ -48,7 +48,8 @@ theorem sval_unitShift (hb : "batch" ∈ A) (hd : "tokens" ∈ A) (s : Scale) :
 theorem wf_unitShift (hf : f.wf = true) : (unitShift E f).wf = true := by
   simpa [unitShift, wf, List.all_eq_true] using hf
 
-/-- Arithmetic in a parameter's units agrees with changing units on the result. -/
+/-- In `sde.schedule`, computing step noise from the shifted token noise and batch agrees with shifting
+    the power law before applying the gradient unit and global batch factor of `sde.seen_scale`. -/
 theorem unitShift_ops (hb : "batch" ∈ A) (hd : "tokens" ∈ A) (hf : f.wf = true) (hg : g.wf = true)
     (k : Rat) :
     sval A w (unitShift E (Scale.max f g)) = sval A w (Scale.max (unitShift E f) (unitShift E g)) ∧
@@ -61,7 +62,8 @@ theorem unitShift_ops (hb : "batch" ∈ A) (hd : "tokens" ∈ A) (hf : f.wf = tr
   simp only [sval_unitShift hb hd, sval_max hf hg, sval_max hf' hg', sval_min hf hg, sval_min hf' hg',
     sval_add hf hg, sval_add hf' hg', sval_smul k hf, sval_smul k hf', sval_neg hf, sval_neg hf', and_self]
 
-/-- A non-unit exposure (some nonzero exponent) fixes exactly the degree-zero monomials. -/
+/-- The clocks passed to `Exposure.seen` in `sde.schedule` stay unchanged under a non-unit exposure
+    exactly when their batch and token exponents cancel. -/
 theorem unitShift_fixed (hE : ∃ a, E.get a ≠ 0) (x : Exp) :
     unitShift E [[x]] = [[x]] ↔ unitDegree x = 0 := by
   obtain ⟨a, ha⟩ := hE
@@ -71,13 +73,14 @@ theorem unitShift_fixed (hE : ∃ a, E.get a ≠ 0) (x : Exp) :
     intro he
     simpa [h, ha] using congrArg (fun y : Exp => y.get a) he
 
-/-- Every power of B/D, including the step count (p = -1), is independent of exposure. -/
+/-- In `sde.schedule`, H and the unexposed SDE_STEPS are valid at every exposure (p = 1 and -1). -/
 theorem unitShift_horizon (E : Exp) (p : Rat) :
     let clock := Exp.smul p [("batch", 1), ("tokens", -1)]
     unitShift E [[clock]] = [[clock]] := by
   simp [unitShift, shiftMono, unitDegree, get_cons]
 
-/-- An order on nonnegative rays carries over wherever both exposed data sizes remain nondecreasing. -/
+/-- The nonnegative-ray orders used to simplify envelopes survive only with domain hypotheses:
+    `Exposure.seen` accepts monomials because it cannot assume nondecreasing exposed data sizes. -/
 theorem unitShift_mono (hb : "batch" ∈ A) (hd : "tokens" ∈ A)
     (h : ∀ r : String → ℝ, (∀ a, 0 ≤ r a) → sval A r f ≤ sval A r g)
     (hw : ∀ a, a ≠ "batch" → a ≠ "tokens" → 0 ≤ w a)

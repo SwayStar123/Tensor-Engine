@@ -9,7 +9,7 @@ from fractions import Fraction
 import mpmath
 import pytest
 
-from tensor_engine import certified
+from tensor_engine import certified, core
 from tensor_engine.crossover import BaseCount, Crossover, _pair
 from tensor_engine.exponents import Envelope, Mono
 from tensor_engine.precision.quantity import Quantity
@@ -292,6 +292,8 @@ def test_a_unit_product_rounds_to_one_past_the_root_budget():
     terms = [(Fraction(b), Fraction(2, q)) for b, q in ((2, 1009), (3, 1013), (5, 1019))] + [
         (Fraction(b * b), Fraction(-1, q)) for b, q in ((2, 1009), (3, 1013), (5, 1019))]
     assert certified.product(terms) == 1.0
+    assert core.sign_of_product(terms) == 0
+    assert core.sign_of_product([*terms, (Fraction(7), Fraction(1, 10 ** 6))]) == 1
 
 
 def test_a_scaled_crossover_is_a_conservative_bound():

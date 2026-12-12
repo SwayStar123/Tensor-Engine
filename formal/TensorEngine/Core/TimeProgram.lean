@@ -19,7 +19,7 @@ inductive Source where | dominance | transform | stated | derived | transform_de
 deriving Repr
 inductive Premise where
   | iso | convergence | hybridGeneral | dominance | sameOrders | memory | forgetting | displacement | kept | moving
-  | ownBatch | customLimit | filterBase
+  | units | ownBatch | customLimit | filterBase
   | clock | equal | run | within | representable
   | filter | fixed | declared | slow | hybrid | fast | exponents | degree | centred | gaussian | law | susceptibility
   | monotonicity | sign | norm | innovations | mehler | negative | unknown
@@ -30,7 +30,7 @@ inductive Premise where
 deriving Repr
 
 inductive Reason where
-  | zeroDominant | tokenExposure | separateDamping
+  | unit | zeroDominant | tokenExposure | separateDamping
   | missingRatio | missing (axes : List String) | boundary | crossing | undecided
   | moment (which : Moment) (why : Reason)
   | off | uncertain | beyond | custom | stationary | skew | heterogeneous
@@ -56,6 +56,7 @@ structure Input extends Demand where
   batch : Exp
   tokens : Exp
   exposure : Exp
+  unit : Option Exp  -- included in mean and noise; none when only their ratio is known
   clocks : Clocks
   momentum : Option Filter
   step : Option Filter
@@ -339,6 +340,12 @@ def Reading.transmitted (r : Reading) := Exp.smul r.g.1 r.gain
 def clipBinds (bounded : Option Bool) (rms : Option Exp) : Bool :=
   bounded == some false && !rms.any (·.le [])
 
+def readsGradient (g : Grade) := g.1 + g.2 != 0
+
+def Input.epsReadsUnit (i : Input) := i.dominant != some true && i.damping.any readsGradient
+
+def Input.missingResponse (i : Input) := i.unit.isNone && !i.declared
+
 def finish (i : Input) (r : Reading) (source : Source) (ps : List Premise) : Output := Id.run do
   if let some e := r.fault then return refuse i e source ps
   let x ← match r.baseline i with
@@ -350,20 +357,23 @@ def finish (i : Input) (r : Reading) (source : Source) (ps : List Premise) : Out
   let effective := x + r.transmitted - i.delta
   let matched := effective.get "tokens"
   let shift := Exp.smul (i.duration.getD matched - matched) i.tokens
-  let lr : Result := if weak && i.duration.isNone then .error (.unasserted effective)
+  let lr : Result := if i.missingResponse then .error .unit
+    else if weak && i.duration.isNone then .error (.unasserted effective)
     else .ok (Forms.horizon_response H r.meanResponse i.delta shift)
   let joint := [Limit.fixed, .fast, .declared].contains (r.limitOf i)
   let firstDamped := i.damping.any (·.1 != 0)
   let damped := if firstDamped then r.size else .ok []
   let scales := damped.map fun f => (i.damping.map (read f r.b)).eraseDups
   let eps := if i.dominant == some true then Except.ok []
+    else if i.missingResponse || (i.unit.isNone && i.epsReadsUnit) then .error .unit
     else if firstDamped && i.separateDamping then .error .separateDamping else scales.bind least
   let size := trained i
   let perStep := size.map (Forms.decay_displacement H i.delta)
-  let wd := size.bind fun t => lr.map (decay i.delta t)
-  let l2 := if joint then Except.error Reason.coupled else
+  let wd := if i.missingResponse then .error Reason.unit else size.bind fun t => lr.map (decay i.delta t)
+  let l2 := if i.missingResponse then Except.error Reason.unit else if joint then .error .coupled else
     lr.bind fun _ => size.map fun t => i.mean - i.parameter.getD [] - t - shift
-  let update := lr.bind fun l =>
+  let update := lr.bind fun l => do
+    if i.unit.isNone && readsGradient r.g then throw .unit
     let first := if r.g.1 == 0 then .ok [] else r.size.map (Exp.smul r.g.1)
     first.map fun f => Forms.step_rms l f (Exp.smul r.g.2 r.b)
   let diffusion := lr.bind fun l =>
@@ -386,7 +396,7 @@ def finish (i : Input) (r : Reading) (source : Source) (ps : List Premise) : Out
   return {
     lr, gain := .ok r.gain, eps := i.damping.head?.map (fun _ => eps)
     decay := wd, decoupled := perStep, coupled := i.parameter.map (fun _ => l2)
-    update, diffusion, source, rests := ps }
+    update, diffusion, source := if i.missingResponse then .underived else source, rests := ps }
 
 def movingLimit (i : Input) (r : Reading) (l : Limit) : Premise :=
   if l == .slow then .slow
@@ -482,6 +492,10 @@ def prepare (i : Input) : Except Failure Reading := do
   return { g, b := root, gain := k, v, nonneg := mom.bind (·.nonneg), size, fault, meanResponse := m, cov,
            rests := ps }
 
+/-- A declared response already uses rule units. Only its actual size consumers need the conversion. -/
+def readsUnit (i : Input) (g : Grade) (o : Output) :=
+  (!i.declared && o.lr.isOk) || (readsGradient g && o.update.isOk) || (i.epsReadsUnit && o.eps.any (·.isOk))
+
 def schedule (i : Input) : Output :=
   match prepare i with
   | .error e => refuse i e.why e.source e.rests
@@ -489,6 +503,7 @@ def schedule (i : Input) : Output :=
     let o := issue i r
     let tail := if !i.fixed then [] else unused i ++
       whenP (gaussian i && i.centred && !derived i r.b) .noJoint
-    {o with rests := o.rests ++ tail}
+    let units := whenP (i.unit.any (· != []) && readsUnit i r.g o) .units
+    {o with rests := o.rests ++ tail ++ units}
 
 end TensorEngine.Core.Time.Program
