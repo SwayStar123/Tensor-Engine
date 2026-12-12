@@ -40,12 +40,20 @@ def window(x, tap):
     return node, tuple(reversed(frames))
 
 
-def applies(op, product, source):
+def matches_lookup(op, source, windowed):
+    """A window is not one id. With fixed fan the lookup and dense fan exponents coincide."""
     from ..param_geometry import is_lookup_input
+    ids = is_lookup_input(op.inputs[0])
+    if not windowed:
+        return source.one_hot == ids
+    return not source.one_hot and (not ids or not op.param.fan_in.powers)
+
+
+def applies(op, product, source):
     x, w = product.args
     slots = tuple((side, i) for side in ("out_dims", "in_dims") for i in range(len(getattr(op.param, side))))
     if (w.slots != slots or structure.transposed(product) != bool(op.attrs.get("transpose"))
-            or source.one_hot != is_lookup_input(op.inputs[0])):
+            or not matches_lookup(op, source, x is not source)):
         return False
     if "kernel" not in op.attrs:
         return x is source
