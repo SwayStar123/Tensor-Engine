@@ -4,18 +4,21 @@ from __future__ import annotations
 import math
 from unittest import mock
 from dataclasses import replace
+from fractions import Fraction
 from functools import cache
 from types import SimpleNamespace
 
 import torch
 from torch import nn
 
-from tensor_engine import ADAM, derive, derive_for, parameterize
+from tensor_engine import ADAM, Graph, TrainingScale, derive, derive_for, parameterize
 from tensor_engine import validate as V
 from tensor_engine.assumptions import GradientScale
 from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.exponents import Mono
 from tensor_engine.frontend import _symbolic_trace, trace
+from tensor_engine.objectives import CROSS_ENTROPY
+from tensor_engine.sde import exposure_unit
 from tensor_engine.validate import DEFAULT_RATIOS, DEPARTURE, SMALL_SIZES, UPPER, Check, Finding
 from tensor_engine.verification import Outcome
 from tests.plants import Plant, guards, raiser
@@ -133,6 +136,33 @@ def _closed() -> int:
     return -1 if check.side == UPPER else 1
 
 
+@cache
+def _routed():
+    """A top-2 of 8 routed expert, its rules under the noise-dominated schedule at its exposure (k / experts)."""
+    g = Graph()
+    d, experts = g.dim("d", width=1), g.dim("experts", base_size=8, experts=1)
+    x = g.input("x", d, encoding="dense")
+    scores = g.act(g.linear(x, experts, "router"), "sigmoid", "scores")
+    routed = g.route(scores, g.grouped(x, experts, d, "expert"), experts, g.dim("top", base_size=2), "routed")
+    g.loss(g.linear(routed, d, "readout"), CROSS_ENTROPY)
+    derived = derive_for(g, ADAM)
+    training = TrainingScale.noise_dominated("experts", duration_exponent=Fraction(-1, 2))
+    return derived, parameterize(derived, ADAM, training=training)
+
+
+def _routed_eps_run(converted: bool):
+    """`_eps_checks` along experts of the expert's gradient measured exactly at the init reading, its eps in the rule's
+    units (``converted``) or left per selected token (`sde.exposure_unit` not applied: the eps flat in experts)."""
+    d, rules = _routed()
+    rule = rules["expert"]
+    if not converted:
+        rules = {**rules, "expert": replace(rule, eps=rule.eps - exposure_unit(rule.exposure))}
+    compared = V.gradient_reading(d, GradientScale.INIT, True)[0].params
+    slope = V.engine_slope(rule.multiplier + compared["expert"].grad, "experts", DEFAULT_RATIOS)
+    return V._eps_checks(d, rules, ADAM, "experts", DEFAULT_RATIOS, [Check("param", "expert", slope, slope, 0.01, 8)],
+                         compared)
+
+
 def _eps_fired(found) -> bool:
     return bool(V.fired(found[0], SMALL_SIZES))
 
@@ -218,8 +248,10 @@ PLANTS = {
         Plant(lambda: _init_unread("W_out"), lambda: _init_unread("W_in")),
         Plant(lambda: _init_unread("W_in", {"W_in": ("const", 1.0)}), lambda: _init_unread("W_in"))),
     "tensor_engine.validate:_same_rng_state": Plant(lambda: _states(True), lambda: _states(False)),
-    "tensor_engine.validate:_eps_checks": Plant(lambda: _eps_run(_closed()), lambda: _eps_run(0), fired=_eps_fired,
-                                                silent=lambda found: bool(found[0]) and not _eps_fired(found)),
+    "tensor_engine.validate:_eps_checks": tuple(
+        Plant(fault, clean, fired=_eps_fired, silent=lambda found: bool(found[0]) and not _eps_fired(found))
+        for fault, clean in ((lambda: _eps_run(_closed()), lambda: _eps_run(0)),
+                             (lambda: _routed_eps_run(False), lambda: _routed_eps_run(True)))),
     "tensor_engine.validate:confirmed": (
         Plant(lambda: _confirmed(True), _confirmed, fired=_gated, silent=_powered),
         Plant(lambda: _confirmed(pilot_seeds=1), lambda: _confirmed(max_seeds=2), raises=ValueError)),
