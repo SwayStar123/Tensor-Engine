@@ -216,7 +216,7 @@ theorem limitRow_cov (hf : S.Forward T) :
     exact hc
   refine ⟨fun c i j => ?_, fun c i t => ?_, fun c s t => ?_⟩
   · simp only [limitRow_input, add_sub_cancel_left]
-    rw [IV.integral_sum_mul_sum _ _ _ _ fun _ _ => IV.integrable_mv_mul _ _ _]
+    rw [Gram.expand_bilinear _ _ _ _ fun _ _ => IV.integrable_mv_mul _ _ _]
     simp only [hin, mul_ite, mul_one, mul_zero, sum_ite_eq, mem_univ, ite_true]
   · simp only [limitRow_input, add_sub_cancel_left, limitRow_gvar, mul_ite, mul_zero]
     split_ifs

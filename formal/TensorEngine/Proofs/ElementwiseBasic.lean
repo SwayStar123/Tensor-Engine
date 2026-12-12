@@ -396,15 +396,6 @@ lemma hasDerivAt_affine_sum2 {K n : ℕ} (f : Fin K → Fin n → ℝ → ℝ) (
     HasDerivAt (fun t : ℝ => ∑ c, ∑ j, f c j t) (∑ c, ∑ j, c1 c j) 0 :=
   HasDerivAt.fun_sum (u := Finset.univ) fun c _ => hasDerivAt_affine_sum (f c) (c0 c) (c1 c) (hf c)
 
-/-! #### Independent mean-zero terms are pairwise orthogonal (the `Gram` entry rule, `iIndepFun` form) -/
-
-/-- Independent mean-zero terms are pairwise orthogonal: E[W_i W_j] = E[W_i] E[W_j] = 0 for i ≠ j. -/
-lemma Elementwise.orth_of_iIndepFun {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
-    {n : ℕ} (W : Fin n → Ω → ℝ) (hL2 : ∀ j, MemLp (W j) 2) (hind : iIndepFun W)
-    (hmean : ∀ j, ∫ ω, W j ω = 0) : ∀ i j, i ≠ j → ∫ ω, W i ω * W j ω = 0 := fun i j h => by
-  rw [(hind.indepFun h).integral_fun_mul_eq_mul_integral (hL2 i).aestronglyMeasurable
-    (hL2 j).aestronglyMeasurable, hmean i, zero_mul]
-
 /-! ### lerp -/
 
 /-- (t₁ + … + t₇)² ≤ 7 (t₁² + … + t₇²): 7 Σ tᵢ² − (Σ tᵢ)² = Σ_{i<j} (tᵢ − tⱼ)². -/

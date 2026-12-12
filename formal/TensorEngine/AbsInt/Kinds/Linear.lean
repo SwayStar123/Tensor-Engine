@@ -257,7 +257,7 @@ theorem scaled_gaussian_row {μ : Measure Ω} [IsProbabilityMeasure μ] {n : ℕ
     (measurePreserving_eval (fun _ => gaussianReal 0 1) l).hasLaw.comp hG
   have hrow : iIndepFun (fun l ω => G ω l) μ := (iIndepFun_iff_hasLaw_pi_pi hlaw).mpr hG
   obtain ⟨hL2, hmean, hvar, -⟩ := gaussian_row_hypotheses (n := n) 1 0 (fun l ω => G ω l) 0 hlaw hrow
-  have horth := uncorrelated_of_iIndepFun _ hL2 hrow hmean
+  have horth := Gram.orth_of_iIndepFun _ hL2 hrow hmean
   refine ⟨fun l => (hL2 l).const_mul _, fun l l' h => ?_, fun l => ?_⟩
   · simp only [mul_mul_mul_comm, integral_const_mul]
     rw [show (∫ ω, G ω l * G ω l' ∂μ) = 0 from horth l l' h, mul_zero]

@@ -124,7 +124,7 @@ theorem zBP_cov {K : ℕ} (hm : ∀ j, Measurable (IV.encPhiP μ A φ j))
       have := ((cls_eq_iff _ _).1 hc).1
       simpa [IV.encMat_lt mat l.isLt, IV.encMat_lt mat l'.isLt, Fin.ext_iff] using this
   refine ⟨fun i j => ?_, fun i t => ?_, fun s t => ?_⟩
-  · have h := IV.integral_sum_mul_sum (A i) (A j) (fun l (ξ : Fin (d + K) → ℝ) => mv L ξ (Fin.castAdd K l))
+  · have h := Gram.expand_bilinear (A i) (A j) (fun l (ξ : Fin (d + K) → ℝ) => mv L ξ (Fin.castAdd K l))
       (fun l ξ => mv L ξ (Fin.castAdd K l)) fun _ _ => IV.integrable_mv_mul _ _ _
     beta_reduce at h
     simp only [IV.zBP_castAdd, add_sub_cancel_left]

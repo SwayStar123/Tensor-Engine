@@ -1251,7 +1251,7 @@ theorem broadcast_backward_sum_identity_of_indep {Ω : Type*} [MeasureSpace Ω]
     ∫ ω, (Ops.biasVjpB (fun c _ => m + ξ c ω) j) ^ 2 = (K : ℝ) ^ 2 * m ^ 2 + (K : ℝ) * s ^ 2 ∧
     ∫ ω, (Ops.expandVjp (fun _ c => m + ξ c ω) j) ^ 2 = (K : ℝ) ^ 2 * m ^ 2 + (K : ℝ) * s ^ 2 :=
   broadcast_backward_sum_identity_equal_moments K n m s ξ j hL2
-    (Elementwise.orth_of_iIndepFun ξ hL2 hind hmean) hmean hvar
+    (Gram.orth_of_iIndepFun ξ hL2 hind hmean) hmean hvar
 
 theorem gain_param_gradient_scaling_holds : gain_param_gradient_scaling := by
   intro N k ξ μ σ hN
@@ -1286,7 +1286,7 @@ theorem gain_param_gradient_identity_of_indep {Ω : Type*} [MeasureSpace Ω]
     ∫ ω, (Ops.gainVjpW (fun c _ => m + ξ c ω) x j) ^ 2
       = (∑ c, x c j) ^ 2 * m ^ 2 + (∑ c, x c j ^ 2) * s ^ 2 :=
   gain_param_gradient_identity_equal_moments K n m s ξ x j hL2
-    (Elementwise.orth_of_iIndepFun ξ hL2 hind hmean) hmean hvar
+    (Gram.orth_of_iIndepFun ξ hL2 hind hmean) hmean hvar
 
 /-! ### Residual -/
 
@@ -1321,7 +1321,7 @@ theorem residual_forward_identity_of_indep {Ω : Type*} [MeasureSpace Ω]
     (hL2 : ∀ l, MemLp (b l) 2) (hind : iIndepFun b) (hmean : ∀ l, ∫ ω, b l ω = 0)
     (hvar : ∀ l, ∫ ω, (b l ω) ^ 2 = s ^ 2) :
     ∫ ω, (Ops.residualStack a x0 (fun l => b l ω)) ^ 2 = x0 ^ 2 + (L : ℝ) * (a ^ 2 * s ^ 2) :=
-  residual_forward_identity_equal_moments L a x0 s b hL2 (Elementwise.orth_of_iIndepFun b hL2 hind hmean)
+  residual_forward_identity_equal_moments L a x0 s b hL2 (Gram.orth_of_iIndepFun b hL2 hind hmean)
     hmean hvar
 
 theorem residual_backward_scaling_holds : residual_backward_scaling := by

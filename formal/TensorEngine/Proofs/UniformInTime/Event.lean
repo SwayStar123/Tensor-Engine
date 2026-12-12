@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.GaussMoments
 import TensorEngine.Proofs.Programs.Stability.OpNorm
 import TensorEngine.Proofs.UniformInTime.Gaussian
 import TensorEngine.Proofs.UniformInTime.Law
@@ -320,14 +321,11 @@ private lemma feature_mean_lower {q : ℝ} (hq : 0 ≤ q) (hq1 : q ≤ 1) :
     (((gaussian_pow_integrable 1 2).const_mul q).div_const 24 |>.sub
       (((gaussian_pow_integrable 1 4).const_mul (q ^ 2)).div_const 576))
     ((feature_memLp q).integrable (by norm_num)) hpoint
-  have h2 : (∫ x : ℝ, x ^ 2 ∂gaussianReal 0 1) = 1 := by
-    have hh := variance_eq_integral (μ := gaussianReal 0 1) (X := id) measurable_id.aemeasurable
-    simpa using hh.symm
   have hs : (∫ v : ℝ, q * v ^ 2 / 24 - q ^ 2 * v ^ 4 / 576 ∂gaussianReal 0 1) =
       q / 24 - q ^ 2 * (∫ v : ℝ, v ^ 4 ∂gaussianReal 0 1) / 576 := by
     rw [integral_sub (((gaussian_pow_integrable 1 2).const_mul q).div_const 24)
       (((gaussian_pow_integrable 1 4).const_mul (q ^ 2)).div_const 576)]
-    simp only [integral_div, integral_const_mul, h2, mul_one]
+    simp only [integral_div, integral_const_mul, integral_sq_std, mul_one]
   dsimp only [Pi.sub_apply] at hm
   rw [hs] at hm
   rw [(gaussian_moments 1).1] at hm

@@ -850,7 +850,7 @@ private theorem mulVec_pair_moment (A B : Matrix (Fin b) (Fin N) ℝ) (i j : Fin
     rw [← stdG_fin]
     exact (memLp_coord k).integrable_mul (memLp_coord l)
   simp only [Matrix.mulVec, dotProduct, Matrix.mul_apply, Matrix.transpose_apply]
-  rw [IV.integral_sum_mul_sum (A i) (B j) (fun k (z : Fin N → ℝ) => z k) (fun l z => z l) hint]
+  rw [Gram.expand_bilinear (A i) (B j) (fun k (z : Fin N → ℝ) => z k) (fun l z => z l) hint]
   simp only [integral_coord_mul, mul_ite, mul_one, mul_zero, Finset.sum_ite_eq, Finset.mem_univ, if_true]
 
 /-- The fixed-input Gram and shared bias determine the initial preactivation covariance. -/
@@ -868,7 +868,7 @@ private theorem pre_zero_pair (i j : Fin b) :
       ⟨fun e => Fin.ext (congrArg (Fin.val (n := seeds L d)) e), congrArg c⟩
     simpa only [hc] using seed_pair L x h (c l) (c m)
   simp only [pre_zero_sum]
-  rw [IV.integral_sum_mul_sum (w i) (w j) (fun l z => eg (Z z) l) (fun m z => eg (Z z) m)
+  rw [Gram.expand_bilinear (w i) (w j) (fun l z => eg (Z z) l) (fun m z => eg (Z z) m)
     (fun l m => register_mul_integrable L x h l m)]
   simp only [hseed, mul_ite, mul_one, mul_zero, Finset.sum_ite_eq, Finset.mem_univ, if_true]
   rw [Fin.sum_univ_castSucc]

@@ -1848,7 +1848,7 @@ private lemma lag_normal_integrals {s : ℕ} {φ : ℝ → ℝ} (hφ : Smooth φ
     have huv : (∫ z, dot u z * dot v z ∂stdPi s) = dot u v := by
       have hi (i j : Fin s) : Integrable (fun z : Fin s → ℝ => z i * z j) (stdPi s) :=
         integrable_mul_plx (plx_coord i) (plx_coord j)
-      have hsum := IV.integral_sum_mul_sum u v (fun i z => z i) (fun j z => z j) hi
+      have hsum := Gram.expand_bilinear u v (fun i z => z i) (fun j z => z j) hi
       simpa only [dot, integral_coord_mul, mul_ite, mul_one, mul_zero, Finset.sum_ite_eq,
         Finset.mem_univ, if_true] using hsum
     have hh := orthogonal_pair_integral U V hperp

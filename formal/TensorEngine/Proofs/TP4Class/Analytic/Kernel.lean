@@ -710,7 +710,7 @@ private lemma BPSweep.pairSource_integral {D : ℕ} (S : BPSweep k D)
   unfold BPSweep.pairSource
   rw [integral_finsetSum _ (fun i _ => integrable_finsetSum _ fun j _ => term i j)]
   simp_rw [inner]
-  exact (IV.integral_sum_mul_sum u v (fun i x => (C *ᵥ x) i) (fun j x => (C *ᵥ x) j)
+  exact (Gram.expand_bilinear u v (fun i x => (C *ᵥ x) i) (fun j x => (C *ᵥ x) j)
     (fun i j => GenX.integrable_mul_plx (bp_linear_pl (C i)) (bp_linear_pl (C j)))).symm
 
 /-- A row test on a moment-free tape reads both the finite rows and their common Gaussian limit. -/
@@ -1147,7 +1147,7 @@ private lemma initial_bp_pair_encoding (hk : 0 < k) (hφ : Smooth N.act) (hi : N
     have hint (a b : Fin (d + 1 + S.H)) :
         Integrable (fun x : Fin (d + 1 + S.H) → ℝ => x a * x b) (stdPi _) :=
       GenX.integrable_mul_plx (GenX.plx_coord a) (GenX.plx_coord b)
-    have h := IV.integral_sum_mul_sum ((L * C) i) ((M * C) j)
+    have h := Gram.expand_bilinear ((L * C) i) ((M * C) j)
       (fun a x => x a) (fun b x => x b) hint
     simpa only [Matrix.mulVec, dotProduct, integral_coord_mul, mul_ite, mul_one, mul_zero,
       Finset.sum_ite_eq, Finset.mem_univ, if_true, Matrix.mul_apply, Matrix.transpose_apply] using h
