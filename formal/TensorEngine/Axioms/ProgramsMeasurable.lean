@@ -3,6 +3,7 @@
    `Classical.choice`, `Quot.sound`): no `sorryAx`, no `Lean.ofReduceBool` (`native_decide`) and no
    declared axiom; `tests/test_claims.py` checks this. -/
 import TensorEngine.Proofs.ProgramsMeasurable
+import TensorEngine.Proofs.BorelFeedback.Witness
 
 namespace TensorEngine
 
@@ -33,5 +34,22 @@ namespace TensorEngine
 #print axioms borel_feedback_interpolation_identity_holds
 #print axioms borel_feedback_cutoff_identity_holds
 #print axioms Programs.IV.zdot_witness
+#print axioms BorelFeedback.counterexample_c1
+#print axioms BorelFeedback.counterexample_c1b
+#print axioms BorelFeedback.counterexample_c1c
+#print axioms BorelFeedback.counterexample_c3
+#print axioms BorelFeedback.witness_11a
+#print axioms BorelFeedback.witness_11b
+#print axioms BorelFeedback.witness_11b_rel
+#print axioms BorelFeedback.witness_12
+#print axioms BorelFeedback.witness_13
+#print axioms BorelFeedback.witness_14
+#print axioms BorelFeedback.witness_15
+#print axioms BorelFeedback.witness_24
+#print axioms BorelFeedback.witness_interp
+#print axioms BorelFeedback.witness_cutoff
+#print axioms BorelFeedback.witness_smoothing
+#print axioms BorelFeedback.witness_selector
+#print axioms BorelFeedback.witness_transfer
 
 end TensorEngine

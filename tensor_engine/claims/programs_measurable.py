@@ -31,7 +31,27 @@ LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.Initial.ZDefs",
                                  "TensorEngine.Proofs.BorelFeedback.Cutoff")
 LEAN_OPENS = ("MeasureTheory", "Filter", "scoped Topology", "scoped MatrixOrder", "scoped Matrix")
 LEAN_UNIVERSES = ("u",)
-EXTRA_THEOREMS: tuple[str, ...] = ("Programs.IV.zdot_witness",)
+AXIOM_IMPORTS = ("TensorEngine.Proofs.BorelFeedback.Witness",)
+EXTRA_THEOREMS: tuple[str, ...] = (
+    "Programs.IV.zdot_witness",
+    "BorelFeedback.counterexample_c1",
+    "BorelFeedback.counterexample_c1b",
+    "BorelFeedback.counterexample_c1c",
+    "BorelFeedback.counterexample_c3",
+    "BorelFeedback.witness_11a",
+    "BorelFeedback.witness_11b",
+    "BorelFeedback.witness_11b_rel",
+    "BorelFeedback.witness_12",
+    "BorelFeedback.witness_13",
+    "BorelFeedback.witness_14",
+    "BorelFeedback.witness_15",
+    "BorelFeedback.witness_24",
+    "BorelFeedback.witness_interp",
+    "BorelFeedback.witness_cutoff",
+    "BorelFeedback.witness_smoothing",
+    "BorelFeedback.witness_selector",
+    "BorelFeedback.witness_transfer",
+)
 
 
 def _poly(f: str) -> str:
