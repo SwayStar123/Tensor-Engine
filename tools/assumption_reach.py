@@ -120,6 +120,15 @@ def run_check(check: str, model: str, executed) -> CheckRun:
     return run
 
 
+def reading_of(item: Stated, reading: validate.CheckReading) -> validate.CheckReading:
+    """``item``'s part of its check's reading: a per-op premise's (`assumptions.per_op`) its op's site alone."""
+    if not item.family:
+        return reading
+    site = item.name.removeprefix(f"{item.family} at ")
+    return validate.CheckReading(*({k: v for k, v in getattr(reading, f).items() if k == site}
+                                   for f in ("margins", "unmeasured", "partial", "failures")))
+
+
 def describe(found: dict[str, tuple[Stated, list[str]]], model: str, runs: dict[str, CheckRun]) -> dict[str, dict]:
     """Per assumption: its rung, status, family and parameters. ``runs``: name -> its check's run on ``model``; a
     checkable assumption's status is that run's (`CheckRun.status`; unmeasured without one), with the run's refuted
@@ -136,8 +145,8 @@ def describe(found: dict[str, tuple[Stated, list[str]]], model: str, runs: dict[
                              "params": params}
         if item.rung is Rung.CHECKABLE:
             run = runs.get(name)
-            if run is not None and item.family:     # a per-op premise reads its op's site only (`assumptions.per_op`)
-                run = replace(run, verdict=run.verdict.at(name.removeprefix(f"{item.family} at ")))
+            if run is not None:
+                run = replace(run, verdict=reading_of(item, run.verdict))
             entry["status"] = "unmeasured" if run is None else run.status
             if run is not None:
                 v = run.verdict

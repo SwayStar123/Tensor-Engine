@@ -127,7 +127,7 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
         effects := eff, claims, frag := runs.all (·.2.substFrag),
         attained := used.any fun cs => (condClaims ++ cs.flatten).all (attainedAt c g call.fn),
         regimes := taken.any (·.has regime),
-        over := (kept.flatMap fun (env, e) => e.overstated env over).eraseDups }
+        over := (kept.flatMap fun (env, e) => e.overstated env over).eraseDups, dropped := drops }
     -- a `lower` replay's terms bound a lower-bound row: an over-stated read not dropped is refused unless accepted
     if let some why := if lower then boundRead c rp else Option.none then throw s!"call {k} {why}"
     pure rp
@@ -191,7 +191,8 @@ structure Lazy where
 
 /-- Op `j`'s terms in `channels` from its recipe calls in each change channel, each rerun at its inputs' exact scales
     `xs` (positive reads only: a negative one reads a divisor, refused) where given; with `lower`, each replayed at its
-    op's share none (`replay`'s `lower`: terms at most the ones at any share). -/
+    op's share none (`replay`'s `lower`: terms at most the ones at any share); a replay that dropped a part is kept
+    with the reruns (`uncovered` refuses it). -/
 def changeTerms (c : Cert) (rs : List Replay) (j : Nat) (g : GOp) (channels : List String) (xs : Option (List Exp))
     (lower : Bool) : Except String (List Exp × List Replayed) := do
   let terms ← (callChannels "D").mapM fun ch => do
@@ -200,16 +201,17 @@ def changeTerms (c : Cert) (rs : List Replay) (j : Nat) (g : GOp) (channels : Li
       throw s!"no call of {g.out} in channel {ch} reads its inputs as its change rows do"
     (·.flatten) <$> ks.mapM fun k => do
       let some call := c.calls[k]? | throw s!"no call {k}"
-      let raw ← match (if lower then replay c k call Option.none true else rs.getD k (.error "")) with
-        | .ok rp => pure (inChannels channels rp)
+      let rp ← match (if lower then replay c k call Option.none true else rs.getD k (.error "")) with
+        | .ok rp => pure rp
         | .error e => throw s!"call {k}: {e}"
+      let raw := inChannels channels rp
       if let some v := raw.findSome? (negativeF c) then
         throw s!"call {k} reads variable {v} negatively (the engine reads its divisor)"
       match xs with
       | some xs => match replay c k call (some xs) lower with
         | .ok rp => pure [(inChannels channels rp, [rp])]
         | .error e => throw s!"call {k} at its inputs' exact scales: {e}"
-      | Option.none => pure [(raw, [])]
+      | Option.none => pure [(raw, if rp.dropped then [rp] else [])]
   let runs := terms.flatten
   pure ((runs.flatMap (·.1)).eraseDups, runs.flatMap (·.2))
 
@@ -263,6 +265,8 @@ def uncovered (c : Cert) (rs : List Replay) (g : GOp) (l : Lazy) : Option String
   else if l.own.isEmpty then some s!"{g.out}'s own change is empty"
   else if let some k := unread then
     some s!"the core does not show the desideratum covers {g.out}: call {k}'s claim readings are not shown attained"
+  else if l.reruns.any (·.dropped) then
+    some s!"the core does not show the desideratum covers {g.out}: its own change drops an over-stated part"
   else if l.reruns.any (!·.attained) then
     some s!"the core does not show the desideratum covers {g.out}: a rerun at its inputs' exact scales is not shown \
       attained"

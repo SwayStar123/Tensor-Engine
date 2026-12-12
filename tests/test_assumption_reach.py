@@ -65,7 +65,8 @@ def test_tool_output_is_consistent_with_the_derivation(graph, optimizer):
     # every assumption but a declared irreducible fact or one whose check ran here and confirmed is unchecked, and
     # each failure not stated besides
     run = validate.ShippedModel(d, OPTIMIZERS[optimizer], *BASE_BUILDS[graph])
-    confirmed = {s.name for s in stated.values() if s.check and getattr(validate, s.check)(run).confirmed}
+    confirmed = {s.name for s in stated.values()
+                 if s.check and reach.reading_of(s, getattr(validate, s.check)(run)).confirmed}
     assert reach.unchecked(analysed) == (sum(1 for s in stated.values()
                                              if s.rung is not Rung.IRREDUCIBLE and s.name not in confirmed)
                                          + sum(o.outcome is Decision.FAILED and o.name not in stated

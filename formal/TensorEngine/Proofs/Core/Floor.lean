@@ -98,17 +98,17 @@ theorem floor_premised_read (env : Env) (own : Own) (a b : Expr) (m : Bool) (hp 
 
 /-! ### The saturation read -/
 
-theorem run_bind_ok {α β : Type} {m : RuleM α} {k : α → RuleM β} {s s1 : Effects} {a : α}
+private theorem run_bind_ok {α β : Type} {m : RuleM α} {k : α → RuleM β} {s s1 : Effects} {a : α}
     (h : m.run s = .ok (a, s1)) : (m >>= k).run s = (k a).run s1 := by
   rw [StateT.run_bind, h]
   rfl
 
-theorem run_bind_error {α β : Type} {m : RuleM α} {k : α → RuleM β} {s : Effects} {e : String}
+private theorem run_bind_error {α β : Type} {m : RuleM α} {k : α → RuleM β} {s : Effects} {e : String}
     (h : m.run s = .error e) : (m >>= k).run s = .error e := by
   rw [StateT.run_bind, h]
   rfl
 
-theorem oneTerm_run {ts : List Exp} {x : Exp} {s s2 : Effects} (h : (oneTerm ts).run s = .ok (x, s2)) :
+private theorem oneTerm_run {ts : List Exp} {x : Exp} {s s2 : Effects} (h : (oneTerm ts).run s = .ok (x, s2)) :
     ts = [x] ∧ s2 = s := by
   rcases ts with _ | ⟨t, _ | ⟨u, r⟩⟩
   · simp [oneTerm, StateT.run, throw, throwThe, MonadExceptOf.throw, StateT.lift] at h

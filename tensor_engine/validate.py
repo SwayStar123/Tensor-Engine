@@ -4595,11 +4595,6 @@ class CheckReading:
         return tuple(name for name, found in self.margins.items()
                      if any(not margin >= 1 for margin in found))       # a NaN margin refutes
 
-    def at(self, site: str) -> CheckReading:
-        """The reading of ``site`` alone."""
-        return CheckReading(*({k: v for k, v in getattr(self, f).items() if k == site}
-                              for f in ("margins", "unmeasured", "partial", "failures")))
-
     @property
     def held(self) -> frozenset[str]:
         """The sites measured on every sampled row with every margin at least 1."""

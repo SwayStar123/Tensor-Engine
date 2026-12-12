@@ -265,6 +265,8 @@ structure Replayed where
   attained : Bool
   regimes : Bool
   over : List String
+  /-- An over-stated part was dropped (`Expr.dropOver`): its terms are a lower bound, not the change. -/
+  dropped : Bool := false
 
 abbrev Replay := Except String Replayed
 
