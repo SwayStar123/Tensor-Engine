@@ -7,6 +7,7 @@ import TensorEngine.Proofs.TP4bLimits.Clip.Maximal
 import TensorEngine.Soundness.DeepInitBasic
 import TensorEngine.Soundness.GaussLayer
 import TensorEngine.Soundness.RatesBasic
+import TensorEngine.Proofs.Programs.Rate.Fourth
 import TensorEngine.Soundness.RatesProd
 
 open MeasureTheory ProbabilityTheory Filter Topology
@@ -212,7 +213,7 @@ private theorem gaussian_average_cvI {F : ℝ → ℝ} (hF : Blocks.PLx (fun u :
       hp.measurable.aemeasurable).2 (Rate.memLp_four_of_pl h)
   intro ε hε
   obtain ⟨K, _, hK⟩ := Rate.lln_pi_fourth_le (gaussianReal 0 1) hm hε
-  exact Rate.rateIdeal_summableRate.ofReal_inv_sq (fun _ => prob_le_one) hK
+  exact Rate.rateIdeal_summableRate.ofReal_inv_pow (fun _ => prob_le_one) hK
 
 /-- A converging past-dependent scale can be inserted into the Gaussian row average. -/
 private theorem scaled_gaussian_average_cvI {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
@@ -2743,7 +2744,7 @@ private theorem trainingKet_continuous (A : TrainingReadout H d B) :
   suffices hk : Continuous (fun c => P.ketAvg f c) by exact hk.comp hcenter
   apply Metric.continuous_iff.2
   intro c ε hε
-  obtain ⟨δ,hδ,hbad⟩ := local_avg_invSq P hf c (ε/2) (half_pos hε)
+  obtain ⟨δ,hδ,hbad⟩ := local_avg_I P Rate.rateIdeal_invSqRate hf c (ε/2) (half_pos hε)
   refine ⟨δ,hδ,?_⟩
   intro c' hc'
   let M := (H+1)+(d+1)
