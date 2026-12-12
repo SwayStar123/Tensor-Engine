@@ -12,6 +12,11 @@ def factors(axis):
     return (axis,)
 
 
+def holds_features(entry) -> bool:
+    """Whether a layout entry is a feature axis: a dim, or a packed product of dims (`factors`)."""
+    return all(isinstance(d, Dim) for d in factors(entry))
+
+
 def expanded(layout):
     return tuple(d for axis in layout for d in factors(axis))
 

@@ -594,7 +594,7 @@ BUILDER = {
         _a("concat", FEATURE_CAT, _overridden(position_copies=lambda real, n, node, v, roles, suffix: replace(
             v, axes=[Axis("pos"), *v.axes[1:]]) if suffix == "_part1" else real(n, node, v, roles, suffix))))),
     "repeat": (F_ + "test_mean_unsqueeze_repeat_shapes_values_input_gradients[feature_chain-False]",
-               (R_ + "test_tensor_repeats_are_refused",)),
+               (R_ + "test_tensor_repeats_are_refused", _b(lambda m, q, k: q.transpose(0, 2).repeat_interleave(2)))),
     "copies": (_b(COPIES), (
         _b(lambda m, q, k: q.expand(3, 2, 5, m.width).sum(0)),
         _b(lambda m, q, k: q[:, :, None].expand(size=(2, 5, 3, m.width)).flatten(2)),
