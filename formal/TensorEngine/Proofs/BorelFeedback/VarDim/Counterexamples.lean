@@ -1,6 +1,6 @@
 import TensorEngine.Proofs.BorelFeedback.VarDim.FrozenReconstruction
 import TensorEngine.Proofs.BorelFeedback.VarDim.ScalarEvaluation
-import Mathlib.Basic.Real.Sign
+import TensorEngine.Proofs.BorelFeedback.VarDim.SpikeAdmission
 import TensorEngine.Proofs.BorelFeedback.VarDim.Necessity
 import TensorEngine.Proofs.BorelFeedback.VarDim.RankRestricted
 import TensorEngine.Proofs.BorelFeedback.Counterexamples
@@ -23,33 +23,6 @@ def profile6A (j : ℕ) := twoWidths (2*j+2) (j+1)
 
 /-- CE 6B approaches the pivot change ρ = 3/2 from above. -/
 def profile6B (j : ℕ) := twoWidths (2*j+1) (3*j+3)
-
-/-- The CE 6B gate which turns off on the critical population ratio. -/
-def criticalGate (z m : ℝ) : ℝ :=
-  if m ≠ 3/2 ∧ |m-3/2|⁻¹ < z then 1 else 0
-
-/-- Signed Hölder gate in the second multiply by the independent matrix. -/
-def signedPower (α x : ℝ) : ℝ := Real.sign x * |x| ^ α
-
-/-- Two matrices: A1, Aᵀg¹, B threshold(g²,m), Bᵀ signedPower(g³). -/
-def program6B (α : ℝ) : Program (Fin 2) 2 1 where
-  mat k := if k < 2 then 0 else 1
-  tr k := decide (k = 1 ∨ k = 3)
-  source _ := 0
-  target _ := 1
-  time _ := 2
-  ordered := fun _ _ _ => le_rfl
-  scalar _ := .moment fun x => x.1 1
-  momentClass _ := 0
-  φ k x :=
-    if k = 0 then 1
-    else if k = 1 then eg x.1 0
-    else if h : k = 2 then criticalGate (eg x.1 1) (x.2 ⟨0, h.ge⟩)
-    else if k = 3 then signedPower α (eg x.1 2)
-    else 0
-
-/-- The q-degree observable on the last transpose. -/
-def test6B (q : ℝ) (x : Row 4 × Row 1) : ℝ := |x.1 3| ^ q
 
 /-- Boundary C3: the fifth column changes its residual direction as the sample mean crosses 1/2. -/
 def program6A (Φ : Row 3 → ℝ) : Program (Fin 2) 3 4 where
@@ -122,22 +95,6 @@ theorem vardim_counterexample_6A :
   obtain ⟨q, Φ, _, _, h, ht⟩ := boundary_c3_decoder
   obtain ⟨hp, hc, hr⟩ := boundary_c3_population q Φ h
   exact ⟨program6A Φ, test6A q, 1, 1/3, one_pos, ENNReal.div_pos one_ne_zero (by norm_num), hp, hc, hr, ht⟩
-
-/-- At each ratio the threshold has an H-cont envelope; the zero-coordinate bound is global near the scalar. -/
-def SpikeAdmissible (α q : ℝ) : Prop :=
-  let P := program6B α
-  let f := test6B q
-  ∀ r ∈ ratioBox 2,
-      (∀ k < 4, HCont 1 (P.pop (P.balanced r) k).law (P.pop (P.balanced r) k).θ
-        (fun x => P.gate k x.1 x.2)) ∧
-      HCont 2 (P.pop (P.balanced r) 2).law (P.pop (P.balanced r) 2).θ
-        (fun x => x.1 1) ∧
-      HCont ⌈q⌉₊ (P.pop (P.balanced r) 4).law (P.pop (P.balanced r) 4).θ (P.classTest 0 f) ∧
-      RestrictedHyp P (P.balanced r) 4 ∧ P.zeroOsc (P.balanced r) (P.classTest 0 f)
-
-/-- Conditional Gaussian envelopes at and away from the critical threshold. -/
-lemma spike_admissible (q : ℝ) (hq : 2 < q) : SpikeAdmissible ((q-2)/(2*q)) q := by
-  sorry
 
 /-- The population spike has probability p and height proportional to p^((α-1)/2). -/
 lemma spike_population (q : ℝ) (hq : 2 < q) :
