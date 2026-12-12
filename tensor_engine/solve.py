@@ -4172,7 +4172,11 @@ def _size_all_eps(d: Derivation, optimizer) -> None:
     names = eps_params(d, optimizer)
     with scoped():       # its own zero set, not an enclosing scope's (`parameterize` inside another)
         other = _at_other_scale(d) if names else None
-        _state_eps_damped(d, size_eps(d, optimizer, names, other))
+        damped = size_eps(d, optimizer, names, other)
+        # Discard only stale onsets. Re-established ones keep their place among the premises.
+        d.param_stated = {n: items if n in damped else tuple(s for s in items if s is not EPS_DAMPED_ONSET)
+                          for n, items in d.param_stated.items()}
+        _state_eps_damped(d, damped)
 
 
 def eps_sized_for(d: Derivation, optimizer) -> Derivation:
@@ -4184,8 +4188,7 @@ def eps_sized_for(d: Derivation, optimizer) -> Derivation:
         return d
     out = copy.copy(d)
     out.params = {name: replace(r, eps_gradient=None) for name, r in d.params.items()}
-    out.param_stated = {name: tuple(s for s in items if s is not EPS_DAMPED_ONSET)
-                        for name, items in d.param_stated.items()}
+    out.param_stated = d.param_stated.copy()
     out.unsettled = tuple(u for u in d.unsettled if u not in d.eps_unsettled)
     out.issues = [i for i in d.issues if not (isinstance(i, str) and i in d.eps_unsettled)]
     out.eps_unsettled = ()

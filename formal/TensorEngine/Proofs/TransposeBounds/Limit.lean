@@ -5,6 +5,7 @@
    H the use's hat, r = fan_out / fan_in its hat scale, ξ an orthonormal basis of the span of w's forward hats, dir
    orthonormal in the span of their inputs, H ⟂ dir and ‖H‖² = r ‖X‖²; so `sandwich` gives
    r E X² ≤ E Z² ≤ r (1 + r) E X². -/
+import Mathlib.Probability.Independence.Integration
 import TensorEngine.Proofs.TransposeBounds.Core
 import TensorEngine.Proofs.TransposeBounds.Link
 import TensorEngine.Proofs.VardimReal.RealRecursionLaw

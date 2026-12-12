@@ -167,8 +167,8 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
 
     def axis_links(self, op):
         """From the executed index map (`run`). A permutation, a select or a traced ``physical_shape`` (row-major,
-        keeping its end axes of identical extent) reads the recorded layout, or, unrecorded, the canonical (batch,
-        position, *dims) only where that keeps every distinct feature (an unrecorded conv output executes otherwise).
+        keeping its end axes of identical extent) reads the recorded layout. A permutation needs only placement.
+        With neither, try canonical (batch, position, *dims) only where that keeps every distinct feature.
         The feature reshape regroups the trailing len(dims) axes (refused if a recorded layout does not end in them);
         a ``physical_identity`` view relates two row-major views of one storage."""
         x, y = op.inputs[0], op.output
@@ -184,6 +184,8 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
             return [[("out", q), ("in", 0, p)] for p, q in row_major_kept(features, y.dims)]
         if x.physical_layout is not None:
             return self._executed_links(op, tuple(x.physical_layout))
+        if "order" in op.attrs and x.placement is not None:
+            return self._executed_links(op, x.placement)
         why = f"{y.name}: {x.name}'s executed layout is not recorded, and the canonical one "
         if len(set(x.dims)) < len(x.dims):      # which of two same dims is which is the layout's alone
             raise UnlinkedAxes(f"{why}cannot tell its repeated dims apart")
@@ -307,7 +309,10 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
         if total_size(dims) != x.size:
             raise ValueError(f"reshape of {x.name}: size {total_size(dims)} != {x.size}")
         attrs = {} if order is None else {"order": tuple(order)}
-        return graph._op(Reshape.kind, (x,), dims, name, **attrs)
+        output = graph._op(Reshape.kind, (x,), dims, name, **attrs)
+        if x.placement is not None and "order" in attrs and len(attrs["order"]) == len(x.placement):
+            output.placement = tuple(x.placement[k] for k in attrs["order"])
+        return output
 
     @staticmethod
     def slice(graph: Graph, x: Tensor, dims: tuple[Dim, ...], name: str, select: dict | None = None,

@@ -1,4 +1,15 @@
 # Done
+- **G5 rank-free feedback, square (2026-12-12).** Every-degree convergence reduces to the moments of the total
+  opposite-class correction; bounded for locally Lipschitz gates, and it fails in general (`Proofs/RankFree/`).
+- **G5 Borel programs with moment feedback, square (2026-12-12).** O(n⁻ˢ) and a.s. limits, modes and rank stability for
+  Borel polynomially bounded maps with transposes, continuous in mean at the limit scalars, when zero pivots are exact
+  near the limit (`borel_feedback_*`).
+- **G9 sharp VarDim concentration exponent (2026-12-12).** β* for jointly pseudo-Lipschitz programs with
+  transposes, reuse and moment feedback, attained in each class, with the exact a.s. schedule criterion (`vardim_beta_star_*`).
+- **G5b parameter-controlled NETSOR⊤⁺ (2026-12-12).** The corrected theorem needs growth only near the limit moments and
+  gains a.s. and complete modes, external parameters, a rank-free linear / quadratic form, and a mixed-growth form that
+  controls only opposite-use pivots.
+- **G10 non-Gaussian vector rate (2026-12-12).** The stopped transcript likelihood, marked transport, and replay give the unrestricted Setup 2.6.4 tensor W_q rate and a checked matrix-reuse witness.
 - **Half-line Gaussian moment decider in the core (PR 2 of the moment calculus; 2026-12-12).** `Core/Moment.lean` decides
   E t(Z) for terms built from relu, abs, leaky relu, sign and the step by sums, products, powers (op `moment`,
   `Moment.sound`; bridges `relu_second`, `abs_second`, `leaky_second`). The engine reads the relu / abs / leaky second
@@ -2604,6 +2615,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `Proofs/Core/Floor.lean`. Strict 9 of 355; floor bound 205 → 0.
 - **O17(d) lag lift (2026-12-12).** Core secant bounds for both extrema at q ≤ 2⁻⁴⁰ and the unbounded search tail;
   meeting isolation and rank selection remain in Python.
+- **Nondegenerate desideratum and attend's prune in the core (2026-12-12, R0).** Its rows rebuilt per op at exact
+  scales (`Cert.nondegenerateRows`); a prune over unknowns where none decides a comparison (`pruneKept`).
 - **Exact sign of a log-linear form and data exposure in the verified core (2026-12-12, time calculus Units).** `sign-log`
   (`signLog_sound`) decides Σ q ln r exactly, ties included, for every comparison `certified` made (`sign_of_log`,
   `product_is_one` and their helpers deleted; 14x faster cold); `unit-shift` (`sval_unitShift`) is the one op reading a
@@ -2620,6 +2633,12 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   counts and nonlinear composites; the old draw missed position columns’ joint colour and the signal spectrum.
 - **Scalar moments (O17c).** Isserlis for Gaussian polynomials and Gram contractions, Gaussian binade masses for MX,
   bounded Laplace root means per column for carried activation laws; remaining Gamma matching stated.
+- **Batch / duration schedules decided in the verified core (2026-12-12, time calculus Gaps and Program).** Filter
+  orders on any clock B^b K^s (b, s ≤ 0; K steps) come from one proved report (`time.filter`, `time.clock`: sum,
+  squared-weight ratio, signs, memory, run-long carrier; crossing orders refused with their witness), and
+  `sde.schedule` (375 lines, 21 memory-class branches) is a marshaller over one program (`time.schedule`) whose emitted
+  lr, eps, decays, RMS, diffusion and premises are proved from the reply itself; 32 mutations of it fail the proofs.
+  Readings that hold only at the given base betas are bound to them at render. Release rules unchanged (182).
 - **Channels-first index maps (2026-12-12, P0.14).** Pool, crop, roll, nearest resize and spatial unfold read
   positions over the grid (`counts.position_axes`, one reading with the oracle); window cover proved at every shape
   (`spatial_pool.covers`, differential test against executed pools). `test_soundness` REFUTED: pool, crop, roll gone.

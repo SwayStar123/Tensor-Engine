@@ -302,6 +302,7 @@ class Tensor:
     origin: str | None = None       # a graph input's origin (`INPUT_ORIGINS`); None for computed tensors
     ids: IdMap | None = None            # a lookup input's computed ids, enumerated; None: token ids or not enumerated
     source: object = field(default_factory=_TensorSource, init=False, repr=False)
+    placement: tuple | None = field(default=None, init=False, repr=False)  # axis links only, never extents
 
     @property
     def physical_layout(self):
