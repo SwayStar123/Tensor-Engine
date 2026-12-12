@@ -1158,8 +1158,10 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
     under `RankStableG` for class 𝒜 (Borel, jointly polynomially bounded, continuous at the
     limit a.e.); parameter control plus a.e. continuity of the frozen map gives the continuity, and piecewise
     programs without kink atoms are in 𝒜. Growth is needed only near the limit moments (𝒜_loc:
-    `netsor_pc_local_master_prob`, `netsor_pc_local_master_rate`). Yang's rank stability gives convergence in
-    probability under any coupling (`netsor_pc_yang_probability`), complete and a.s. convergence under the product
+    `netsor_pc_local_master_prob`, `netsor_pc_local_master_rate`). If each zero-pivot input and all earlier
+    inputs in its class ignore moments, rank failures belong to every polynomial rate ideal
+    (`netsor_pc_rankstablei_of_degmomentfree_a`). Yang's rank stability gives convergence in probability
+    under any coupling (`netsor_pc_yang_probability`), complete and a.s. convergence under the product
     coupling (`netsor_pc_yang_product_modes`). External parameters: `netsor_pc_internal_independent_rate`,
     `netsor_pc_internal_independent_as` (independent), `netsor_pc_external_readout_as` (dependent, readout only).
     Without rank stability: linear inputs with quadratic moments and tests (`netsor_pc_linquad_master`), and mixed growth
