@@ -24,6 +24,7 @@ EXTRA_THEOREMS: tuple[str, ...] = ("Programs.Transformer.witnessCfg_witness",
 X = "Programs.Transformer"
 _AN = "Programs.AdamNet"
 _NET = f"({X}.tfNet c)"
+_GNET = f"({X}.tfF c).net"
 _RE = "Programs.AdamNet.RE"
 _ARRAYS = f"Programs.Idx ({_NET}.nMat T) n → ℝ"
 _ENGINE = ("`derive_for` + `parameterize` on `deep_transformer(qk_norm=False, scale_heads=False)` under ADAM (per-group "
@@ -135,13 +136,13 @@ TRANSFORMER_ADAM_GRADIENT = Claim(
                "the loss Σ_p ℓ_p(f_p) of the executed network with the IR's matrices W and vector parameters w "
                "(`Weights.ofIR`) along any line (W + s dW, w + s dw) has at every time s the derivative "
                "Σ gradient · direction, with the matrix gradients `mOuterW` / (n√n) and the vector gradients "
-               "`vOuterW` / n of the IR `tfNet` at the point of the line, except at times s where some MLP "
+               "`vOuterW` / n of the generated network `(tfF c).net` at the point of the line, except at times s where some MLP "
                "pre-activation of the executed network is in K (K = ∅ for a differentiable act); the times where "
                "the formula fails are countably many when K is countable. Zero RMS mean squares are covered: the "
                "scale is smooth on the half-line the mean squares live in. Route: reverse mode generates the "
                "adjoints of the forward IR `tfF`, whose gradients "
-               "are the loss gradients (`FNet.badTimes_subset_hit`, `tfF_kinks`) and equal `tfNet`'s (`mOuterW_eq`, "
-               "`vOuterW_eq`); the backward signals themselves are not claimed to be loss derivatives. The "
+               "are the loss gradients (`FNet.badTimes_subset_hit`, `tfF_kinks`); the backward signals themselves "
+               "are not claimed to be loss derivatives. The "
                "squared-loss witness satisfies the loss hypothesis (`witnessCfg_hloss`); gelu' = `geluVjp 1` is not "
                "proved here."),
     terms=(),
@@ -154,8 +155,8 @@ TRANSFORMER_ADAM_GRADIENT = Claim(
   let bad := {{s : ℝ | ¬ HasDerivAt
     (fun s : ℝ => ∑ p : Fin c.S, c.loss p (({X}.Weights.ofIR (W + s • dW) (w + s • dw)).f p))
     ((∑ k : {X}.Mat c.L c.H, ∑ i : Fin n, ∑ j : Fin n,
-        {_NET}.mOuterW (W + s • dW) (w + s • dw) k i j / (n * Real.sqrt n) * dW k i j) +
-      ∑ v : {X}.Vec c.L c.d c.O, ∑ i : Fin n, {_NET}.vOuterW (W + s • dW) (w + s • dw) v i / n * dw v i) s}}
+        {_GNET}.mOuterW (W + s • dW) (w + s • dw) k i j / (n * Real.sqrt n) * dW k i j) +
+      ∑ v : {X}.Vec c.L c.d c.O, ∑ i : Fin n, {_GNET}.vOuterW (W + s • dW) (w + s • dw) v i / n * dw v i) s}}
   bad ⊆ {{s | ∃ (l : Fin c.L) (p : Fin c.S) (i : Fin n),
     (({X}.Weights.ofIR (W + s • dW) (w + s • dw)).fwd l).hid p i ∈ K}} ∧ (K.Countable → bad.Countable)
 """,
