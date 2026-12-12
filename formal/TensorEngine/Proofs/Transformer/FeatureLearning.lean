@@ -42,7 +42,7 @@ lemma eventually_mat_pos_of_gram (hw : Witness c) {T t : ℕ} (ht : t + 1 ≤ T)
     (hg : GramPos T ((tfZ c).net.mgrad m)) :
     ∀ᶠ η in 𝓝[>] (0 : ℝ), 0 < ∑ q, ownLimOf c ((tfF c).net.scaleLr η) T t (.mat m) q := by
   have hr0 := tfZ_netReg hw.reg
-  obtain ⟨p, hp⟩ := Net.exists_ownVec_sq_pos hr0 (Net.outerPL_star T hr0) hLr hRr
+  obtain ⟨p, hp⟩ := Net.exists_ownVec_sq_pos hr0 (Net.outerPL_star T hr0.pw) hLr hRr
     (Net.stepReg_acfg hr0 hw.β₁ (hr0.meps m)) ((GramPos.iff_pairs hs).1 hg)
   have hdir : 0 < ∫ ξ, ((tfZ c).net.dir T ((tfZ c).net.Ostar T) m false (matInRE m p) ξ) ^ 2
       ∂(stdPi ((tfZ c).net.K T)) := by
