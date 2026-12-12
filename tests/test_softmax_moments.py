@@ -4,11 +4,12 @@ import math
 import mpmath
 import numpy as np
 import pytest
+from scipy.special import expit
 
 from tensor_engine.claims import SOFTMAX_BACKWARD_SECOND_MOMENT, WEIGHTED_SUM_FOURTH_MOMENT
 from tensor_engine.errors import DerivationError
-from tensor_engine.primitives.feature_softmax import member_moments, pair_correlation, pair_moments
-from tensor_engine.softmax_moments import KEY, SCORE_RMS_LIMIT, SINK_LIMIT, TOLERANCE, VARIANCE, expect, row_moments
+from tensor_engine.primitives.feature_softmax import _taylor, member_moments, pair_correlation, pair_moments
+from tensor_engine.softmax_moments import KEY, SCORE_RMS_LIMIT, SINK_LIMIT, TOLERANCE, VARIANCE, expect, pair_overlap, row_moments
 from tests import bands
 
 
@@ -157,3 +158,62 @@ def test_sharp_rows_reach_the_gates_even_for_nearly_identical_inputs():
     assert pair.root == pytest.approx(math.sqrt(2) * (1 - pair.sum_p2), rel=TOLERANCE)
     for backward in (False, True):
         assert 0 < pair_correlation(8, 2.0, 0.99, backward) < pair_correlation(8, 2.0, 1 - 1e-10, backward) < 1
+
+
+@pytest.mark.parametrize("sigma", [20.0, 48.0])
+@pytest.mark.parametrize("rho", [-0.75, 0.75])
+def test_sharp_two_key_rows_match_direct_trapezoid(sigma, rho):
+    """Integrate two independent logit differences, sd sqrt(2) sigma, rather than Gamma variables.
+    Step 1/4 (strip 2, sec(1)^4, discretisation < 1e-19), tails past ten standard deviations."""
+    sd = math.sqrt(2) * sigma
+    grid = np.arange(-math.ceil(40 * sd), math.ceil(40 * sd) + 1) / 4
+    weights = np.exp(-0.5 * (grid / sd) ** 2) / (4 * sd * math.sqrt(2 * math.pi))
+    forward = backward = 0.0
+    for start in range(0, len(grid), 128):
+        block = slice(start, start + 128)
+        p = expit(grid[block])
+        q = expit(rho * grid[block, None] + math.sqrt(1 - rho ** 2) * grid)
+        forward += (weights[block] * p) @ (q @ weights)
+        backward += (weights[block] * p * (1 - p)) @ ((q * (1 - q)) @ weights)
+    np.testing.assert_allclose(pair_overlap(2, sigma, rho), (2 * forward, 4 * backward), rtol=1e-12, atol=0)
+
+
+@pytest.mark.parametrize("sigma", [2.0, 20.0])
+@pytest.mark.parametrize("n", [3, 17, 4096])
+def test_nearly_identical_rows_reach_the_one_row_limit(n, sigma):
+    # Price: |h'| <= sigma² times the unit derivative energy, <= 2 sigma² h(1) for either map.
+    rho = 1 - 1e-15
+    unit = pair_moments(n, sigma, 1.0)
+    np.testing.assert_allclose(pair_overlap(n, sigma, rho), unit, rtol=2 * sigma ** 2 * (1 - rho) + 1e-12, atol=0)
+
+
+def test_three_key_anticorrelation_matches_direct_gauss_hermite():
+    """Tensor Hermite on the two orthonormal contrasts (1,-1,0)/√2, (1,1,-2)/√6 per row;
+    orders 40 and 56 agree through 15 places (long-double sums)."""
+    np.testing.assert_allclose(pair_overlap(3, 0.65, -0.39687), (0.30471722724115267, 0.16777496842554797),
+                               rtol=1e-13, atol=0)
+
+
+@pytest.mark.parametrize("backward", [False, True])
+def test_taylor_and_direct_enclosures_overlap(backward):
+    n, sigma, rho = 8, 2.0, 1 - 1e-6
+    unit = pair_moments(n, sigma, 1.0)[int(backward)]
+    direct = pair_overlap(n, sigma, rho)[int(backward)] / unit
+    low, high = _taylor(n, sigma, rho, backward)
+    assert float(low) - 1e-12 <= direct <= float(high) + 1e-12
+    assert high - low <= 1e-4 * (1 - high)
+
+
+@pytest.mark.parametrize("n, sigma, rho", [(2, 0.01, 0.5), (2, 0.003, 0.0), (2, 0.1, 0.9999),
+                                         (8, 20.0, 1 - 1e-8), (2, 20.0, 1 - 1e-8),
+                                         (64, 48.0, 1 - 1e-8), (64, 48.0, 1 - 1e-9)])
+def test_resolved_small_backward_gaps(n, sigma, rho):
+    assert 0 < pair_correlation(n, sigma, rho, True) < 1
+
+
+@pytest.mark.parametrize("n, sigma, rho", [(4096, 8.0, -0.9), (64, 48.0, -0.99)])
+def test_tiny_anticorrelations_match_a_wider_grid(n, sigma, rho):
+    wide = pair_overlap(n, sigma, rho, tail=128)
+    unit = pair_moments(n, sigma, 1.0)
+    for i in (0, 1):
+        assert pair_correlation(n, sigma, rho, bool(i)) == pytest.approx(wide[i] / unit[i], rel=1e-10, abs=0)

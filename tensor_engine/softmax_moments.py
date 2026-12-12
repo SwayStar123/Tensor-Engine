@@ -260,59 +260,59 @@ def _spacing(n, scale, degree, residual=0.0):
     return step
 
 
-def _normal(n, scale, step):
+def _normal(n, scale, step, tail):
     """Normalised lattice. Normalisation costs another < 3 exp(-38)/n; discarding the two decreasing
-    tails costs <= 2 exp(-40)/n^2 absolute for a [0,1] integrand. Telescope over <= 3n normals."""
-    radius = math.ceil(math.sqrt(80 + 4 * math.log(n)) * scale / step)
+    tails costs <= 2 exp(-tail)/n^2 absolute for a [0,1] integrand. Telescope over <= 3n normals."""
+    radius = math.ceil(math.sqrt(2 * tail + 4 * math.log(n)) * scale / step)
     z = np.arange(-radius, radius + 1) * (step / scale)
     w = np.exp(-0.5 * z ** 2)
     return w / w.sum()
 
 
-def _gamma_grid(n, sigma, degree):
+def _gamma_grid(n, sigma, degree, tail=40):
     """Log Gamma nodes for shapes 1..degree. Relative strip error <= 2 sec(a)^degree / expm1(2 pi a/h)
     (< 3e-14 per axis at a=1.48 for degree 2, a=0.9 for 37). Conditional on scores the kernel is a
     Gamma density in log coordinates, rate between R (m keys) and S (n keys). Lattice normals remain
     sub-Gaussian: completing the square shifts a Gaussian lattice sum, maximal at zero by Poisson summation;
-    symmetric truncation only decreases E cosh. Thus except on mass <= 2 exp(-40)/n, max score <= high
+    symmetric truncation only decreases E cosh. Thus except on mass <= 2 exp(-tail)/n, max score <= high
     and every leave-one-out (or full) mean >= low. Use R >= m exp(low), S <= n exp(high). The omitted decreasing tails
-    are bounded by Gamma CDFs at exp(-40)/n and 160 + 2 log n (upper via E exp(G/2) <= 2^37)."""
+    are bounded by Gamma CDFs at exp(-tail)/n and 80 + 2(tail + log n) (upper via E exp(G/2) <= 2^37)."""
     h = 0.25 if degree == 2 else 0.105
     m = n if degree == 2 else n - 1
-    high = sigma * math.sqrt(80 + 4 * math.log(n))
+    high = sigma * math.sqrt(2 * tail + 4 * math.log(n))
     low = -high / math.sqrt(m)
-    lo = math.floor((-40 - 2 * math.log(n) - high) / h)
-    hi = math.ceil((math.log((160 + 2 * math.log(n)) / m) - low) / h)
+    lo = math.floor((-tail - 2 * math.log(n) - high) / h)
+    hi = math.ceil((math.log((80 + 2 * (tail + math.log(n))) / m) - low) / h)
     return np.arange(lo, hi + 1) * h, h
 
 
-def _tilts(n, sigma, v, h, degree):
+def _tilts(n, sigma, v, h, degree, tail=40):
     """The one-key functions on v + score and the operator taking their expectations. Align the normal
     lattice with the Gamma grid for a convolution when possible; otherwise the normal is narrow."""
     if not sigma:
         return v, lambda f: f
     step = _spacing(n, sigma, degree)
     if step < h:
-        w = _normal(n, sigma, step)
+        w = _normal(n, sigma, step, tail)
         x = v[:, None] + (np.arange(len(w)) - len(w) // 2) * step
         return x, lambda f: f @ w
-    w = _normal(n, sigma, h)
+    w = _normal(n, sigma, h, tail)
     x = v[0] + np.arange(-(len(w) // 2), len(v) + len(w) // 2) * h
     return x, lambda f: np.convolve(f, w, "valid")
 
 
-def _pair_factors(n, sigma, rho, v, h):
+def _pair_factors(n, sigma, rho, v, h, tail):
     """Given the common normal z, the rows are independent, with logit shifts +/- alpha z. Tabulate
     E[g_0], E[g_1], E[1-g_0] over the residual once, then shift the table for each common node."""
     alpha, beta = sigma * math.sqrt(abs(rho)), sigma * math.sqrt(1 - abs(rho))
-    step = _spacing(n, alpha, 4, beta)
+    step = _spacing(n, alpha, 4, beta) if alpha else 0
     stride = math.floor(step / h)
     step = stride * h if stride else step
-    w = _normal(n, alpha, step)
+    w = _normal(n, alpha, step, tail) if alpha else np.ones(1)
     shifts = (np.arange(len(w)) - len(w) // 2) * step
 
     def factors(grid):
-        x, mean = _tilts(n, beta, grid, h, 2)
+        x, mean = _tilts(n, beta, grid, h, 2, tail)
         t = np.exp(np.minimum(x, 10))
         return mean(np.exp(-t)), mean(np.exp(x - t)), mean(-np.expm1(-t))
 
@@ -331,25 +331,28 @@ def _log_phi(phi, psi):
         return np.where(psi < 0.5, np.log1p(-np.minimum(psi, 1)), np.log(phi))
 
 
-def pair_overlap(n: int, sigma: float, rho: float) -> tuple[float, float]:
+def pair_overlap(n: int, sigma: float, rho: float, tail: float = 40) -> tuple[float, float]:
     """Overlap and Jacobian inner product. With A_ij = E g_i(u+a) g_j(v+b), phi=A_00, integrate
     n A_11 phi^(n-1) and n(n-1) A_11 [2 A_11 phi^(n-2) + (n-2) A_10 A_01 phi^(n-3)] over log rates.
     Indeed the Jacobian diagonal gives p_i q_i (1-p_i)(1-q_i), splitting the remaining two indices
-    into equal or distinct; off-diagonal adds another equal pair. Both shapes are 2, no subtraction.
+    into equal or distinct; off-diagonal adds another equal pair. Gamma shapes (1,1) and (2,2), no subtraction.
     Telescope the strip bounds above on positive sums <= 1: two Gamma axes cost < 6e-14 relative,
     normals < 18 exp(-38) relative; normal tails, exceptional scores, Gamma tails and tile omissions
-    together < 40 exp(-40)/n absolute. Thus < 1e-13 relative to the result + 1e-15/n absolute.
+    together < 40 exp(-tail)/n absolute. Use 1e-13 relative to the result + 50 exp(-tail)/n absolute.
     This is real arithmetic: accumulation, special functions and float roundoff are not certified."""
-    v, h = _gamma_grid(n, sigma, 2)
-    w, shifts, (zero, one, loss) = _pair_factors(n, sigma, rho, v, h)
+    v, h = _gamma_grid(n, sigma, 2, tail)
+    w, shifts, (zero, one, loss) = _pair_factors(n, sigma, rho, v, h, tail)
     direction = 1 if rho > 0 else -1
     # A_11 is negligible away from the diagonal (anti-diagonal at negative rho): g1(x)g1(y)
     # <= exp(-|x +/- y|). Allow both residuals their full range and bound all discarded terms
-    # by 3 n^3 (h len(v))^2 exp(-cut) <= exp(-40)/n.
-    cut = 40 + math.log(3 * (h * len(v)) ** 2) + 4 * math.log(n)
-    if rho < 0:  # retain even tiny overlaps on the scale exp(-2 max score)
-        cut += 2 * sigma * math.sqrt(2 * math.log(n))
-    radius = sigma * math.sqrt(1 - abs(rho)) * (math.sqrt(80 + 4 * math.log(n)) + 1)
+    # by 3 n^3 (h len(v))^2 exp(-cut) <= exp(-tail)/n.
+    band_tail = tail
+    if rho < 0:
+        # Keep the pilot band wide enough to see the overlap: Jensen gives E <p,q> >=
+        # exp(-2 E max score)/n >= exp(-2 sigma sqrt(2 log n))/n (logsumexp bound).
+        band_tail = max(tail, 40 + 2 * sigma * math.sqrt(2 * math.log(n)))
+    cut = band_tail + math.log(3 * (h * len(v)) ** 2) + 4 * math.log(n)
+    radius = sigma * math.sqrt(1 - abs(rho)) * (math.sqrt(2 * tail + 4 * math.log(n)) + 1)
     band = cut + 2 * radius
     # phi^(n-3) <= exp(-(n-3) E[1-g0]) in either coordinate: the same cutoff applies.
     if n > 3:
@@ -386,6 +389,20 @@ def pair_overlap(n: int, sigma: float, rho: float) -> tuple[float, float]:
             rest = np.exp((n - 3) * log_phi) if n > 3 else 1
             backward += (both * (2 * both * phi + (n - 2) * left * right) * rest).sum()
     return float(n * h ** 2 * forward), float(n * (n - 1) * h ** 2 * backward)
+
+
+@lru_cache(maxsize=4096)
+def pair_estimate(n, sigma, rho):
+    """Both overlaps and their absolute errors. Scale the discarded mass to the smaller integral:
+    if the default floor 50 exp(-40)/n costs > 1e-8 relative, widen the grid. The new grid's
+    bound is independent of the pilot's accuracy (including when the estimated scale is capped)."""
+    tail = 40
+    values = pair_overlap(n, sigma, rho, tail)
+    scale = n * min(values)
+    if 50 * math.exp(-tail) > 1e-8 * scale:
+        tail -= math.log(max(scale, 1e-250))
+        values = pair_overlap(n, sigma, rho, tail)
+    return values, tuple(1e-13 * v + 50 * math.exp(-tail) / n for v in values)
 
 
 def _square_sums(m, log_phi, terms):

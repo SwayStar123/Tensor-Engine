@@ -33,8 +33,8 @@ from ..rulelang import semantics
 from ..index_maps import IndexMap, Map, position_wise
 from .base import (first_order, ANY, FEATURES, NONNEGATIVE, POSITION, SCALE, Dependence, Primitive, Sums,
                    attr_axes, coupled_examples, gradient_formed, own_first, passes, same_axes, unmasked)
-from ..constants import correlation_midpoint
-from ..softmax_moments import KEY, SCORE_RMS_LIMIT, expect, mean_root_energy, pair_overlap
+from ..constants import MOMENT_TOLERANCE, correlation_midpoint
+from ..softmax_moments import KEY, SCORE_RMS_LIMIT, expect, mean_root_energy, pair_estimate
 from .softmax import mean_sum_p2, softmax_forward, softmax_sums
 
 OVER = Var("over_size")
@@ -327,7 +327,8 @@ LOGIT_LAW = Stated(
     "correlated entry by entry as their predicted correlation; the weights' gradient independent of the weights, its "
     "entries uncorrelated at one variance (claim `softmax_backward_second_moment`) and read Gaussian given the weights. "
     "One- and two-row moments by bounded quadrature (softmax_moments; E Sum sqrt(w) includes a bounded series). "
-    "Enclosures exclude floating-point roundoff, refused when wider than their tolerance.")
+    "Quadrature and Taylor bounds (classical facts, cited, not formalised) exclude float roundoff; refused when "
+    "wider than tolerance.")
 
 
 @dataclass(frozen=True)
@@ -414,30 +415,69 @@ def pair_moments(n: int, logit_rms: float, rho: float) -> tuple[float, float]:
     if not rho:
         # The mean Jacobian is the centering projector times its mean trace / (n-1).
         return 1 / n, (1 - mean_sum_p2(n, logit_rms)) ** 2 / (n - 1)
-    return pair_overlap(n, logit_rms, rho)
+    return pair_estimate(n, logit_rms, rho)[0]
 
 
 @cache
 def _slope_energy(n, sigma):
     """E ||DJ||², J=diag(p)-ppᵀ. DJ is the third central moment of a categorical draw, hence
     its squared norm is sum_ij p_i p_j (delta_ij - p_i - p_j + sum p²)^3."""
+    if n == 2 and sigma < 0.001:
+        # Avoid cancellation: for x ~ N(0, sigma²/2), twice the energy is tanh²(x) sech⁴(x),
+        # between x² - (8/3)x⁴ and x² by |x|-|x|³/3 <= |tanh x| <= |x|.
+        return sigma ** 2 / 4 - sigma ** 4 / 2, sigma ** 4 / 2
     q, r, s = ((KEY ** k).sum() for k in (2, 3, 4))
     return expect(q + 3 * q ** 2 + 4 * q ** 3 - 6 * r - 12 * q * r + 10 * s, n, 0, sigma)
 
 
 @cache
+def _curvature_energy(n, sigma):
+    """E ||D²J||². For centred categorical Y, J=E YYᵀ, this is the squared fourth cumulant:
+    E <Y,Y'>⁴ - 6 E (YᵀJY)² + 3(tr J²)² + 6 tr J⁴ pointwise (Y' independent). Expand using
+    Y_i=e_i-p, Y_iᵀJY_i=p_i-3p_i²+2qp_i+r-q²."""
+    q, r, s, t = ((KEY ** k).sum() for k in (2, 3, 4, 5))
+    return expect(q + 7 * q ** 2 + 24 * q ** 3 + 36 * q ** 4 - 14 * r - 72 * q * r - 144 * q ** 2 * r
+                  + 60 * r ** 2 + 66 * s + 144 * q * s - 108 * t, n, 0, sigma)
+
+
+def _taylor(n, sigma, rho, backward):
+    """Enclose the correlation by Taylor at equal rows. Price's identity (differentiate the Gaussian
+    density, integrate by parts): the kth covariance derivative is the overlap of D^k F. It lies
+    between zero (condition on the common normal, rho >= 0) and its value at 1 (Cauchy-Schwarz).
+    Log-sum-exp generates categorical cumulants. With centred Y, ||Y||² <= 2, M_k = E Y^⊗k,
+    ||M_k||² = E <Y,Y'>^k <= 2^(k-2)||J||². D³J is M_5 less ten products of J with DJ, ||J|| <= 1.
+    Thus its L² norm is at most sqrt(8 E||J||²) + 10 sqrt(E||DJ||²)."""
+    unit, uncertainty = _unit(n, sigma, backward)
+    energy, bound = _unit(n, sigma, True)
+    third, error = _slope_energy(n, sigma)
+    if backward:
+        slope, slope_err = third, error
+        curvature, curve_err = _curvature_energy(n, sigma)
+        limit = (math.sqrt(8 * (energy + bound)) + 10 * math.sqrt(third + error)) ** 2
+        if n == 2:
+            # Along the sole unit contrast, J = 2p(1-p), J''' = 2(1-12p(1-p)) J'.
+            limit = 16 * (third + error)
+    else:
+        slope, slope_err = energy, bound
+        curvature, curve_err = third, error
+        # D³p = D²J is M_4 less three products of J with itself.
+        limit = 25 * (energy + bound)
+    delta = (1 - rho) * sigma ** 2
+    remainder = delta ** 3 * limit / 6
+    low = delta * (slope - slope_err - delta * (curvature + curve_err) / 2) - (remainder if rho < 0 else 0)
+    high = delta * (slope + slope_err - delta * (curvature - curve_err) / 2) + remainder
+    # Subtract in rationals so even sub-ulp gaps reach the tolerance gate.
+    return 1 - Fraction(high / (unit - uncertainty)), 1 - Fraction(max(0, low) / (unit + uncertainty))
+
+
+@cache
 def pair_correlation(n: int, logit_rms: float, rho: float, backward: bool = False) -> float:
-    """Normalise the overlap with its error. Near 1 the gate needs *relative* accuracy on the gap.
-    Price's identity (differentiate the Gaussian density, integrate by parts) gives the first two
-    derivatives w.r.t. covariance as overlaps of DF and D²F, bounded by their unit energies.
-    Log-sum-exp generates categorical cumulants. For centred Y, J=E YYᵀ, ||DJ||²=E <Y,Y'>³
-    <= 2||J||² (independent Y', ||Y||² <= 2).
-    D²J is the fourth cumulant: ||E Y^⊗4|| <= 2||J|| by the same argument, plus three products
-    of J of norm ||J||² <= ||J||. Thus 25||J||² bounds its squared norm."""
+    """Normalise the overlap, combining the direct and small-gap enclosures before testing tolerance."""
     # For two logits reversing their signs swaps the weights but leaves J unchanged.
     if backward and n == 2:
         rho = abs(rho)
-    value = pair_moments(n, logit_rms, rho)[int(backward)]
+    pair = pair_moments(n, logit_rms, rho)
+    value = pair[int(backward)]
     unit, uncertainty = _unit(n, logit_rms, backward)
     what = f"softmax {'backward ' if backward else ''}correlation of {n} logits at RMS {logit_rms:g}, rho {rho:g}"
     if unit <= uncertainty:
@@ -448,20 +488,15 @@ def pair_correlation(n: int, logit_rms: float, rho: float, backward: bool = Fals
         second, error = _unit(n, logit_rms, False)
         error = (2 * (1 - second) + error) * error / (n - 1) if backward else 0
     else:
-        error = 1e-13 * value + 1e-15 / n  # pair_overlap
-    low, high = (value - error) / (unit + uncertainty), (value + error) / (unit - uncertainty)
-    try:
-        return correlation_midpoint(what, low, high)
-    except DerivationError:
-        if low <= 0:
-            raise
-    # Taylor at identical rows. Subtract in rationals so even sub-ulp gaps reach the tolerance gate.
-    delta = (1 - rho) * logit_rms ** 2
-    energy, bound = _unit(n, logit_rms, True)
-    slope, err = _slope_energy(n, logit_rms) if backward else (energy, bound)
-    remainder = delta ** 2 * (25 if backward else 2) * (energy + bound) / 2
-    return correlation_midpoint(what, 1 - Fraction((delta * (slope + err) + remainder) / (unit - uncertainty)),
-                                1 - Fraction((delta * (slope - err) - remainder) / (unit + uncertainty)))
+        error = pair_estimate(n, logit_rms, rho)[1][int(backward)]
+    low = max(0, (value - error) / (unit + uncertainty))
+    high = min(1, (value + error) / (unit - uncertainty))
+    if high >= 1 - MOMENT_TOLERANCE:
+        left, right = _taylor(n, logit_rms, rho, backward)
+        low, high = max(low, left), min(high, right)
+    if low > high:
+        raise DerivationError(f"{what}: inconsistent direct and Taylor enclosures")
+    return correlation_midpoint(what, low, high)
 
 
 def correlation_map(n: int, logit_rms: float, backward: bool = False):

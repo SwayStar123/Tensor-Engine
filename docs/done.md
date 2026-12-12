@@ -2558,7 +2558,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   (FwdBwd), training is the IR run, `transformer_adam_gradient` (Gradient) replaces the hand-written Ops backward,
   `ExecBwd.lean`, the step bridge and the Python backward transcription.
 - **O17 item 5: eight sampled sites unsampled (2026-12-12; `DRAWN_STEP`'s draws remain, O17(b)).**
-  Softmax correlations and E Σ√w by enclosure (refined below);
+  `softmax_mehler`: two softmax rows' correlations (forward and Jacobian) as a Mehler series with a Parseval tail
+  (`mehler_tail`, shared with `act_corr_bound`), replacing `pair_moments`' draws; E Σ√w a binomial-series enclosure;
   derivative correlation maps read `act_corr_bound` through `Program.derivative`, with a derivative-Parseval lower
   tail; `lerp` through Gaussian closed forms; `offset` folded-normal or triangle / Jensen / Cauchy-Schwarz enclosures
   read through `enclosed_midpoint`; `depth_read.key_share` 1 − Σr⁴/A² (orthogonal keys stated, refused past the
@@ -2592,5 +2593,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Floor bound and saturate in the core (2026-12-12, R0).** Over-stated reads (share at bound 1, a floored divisor's
   branch, an inexact saturation) bound no lower-bound row; per-op floor premises (`Generated.readingsAt`);
   `Proofs/Core/Floor.lean`. Strict 9 of 355; floor bound 205 → 0.
-- **Feature softmax (O17a, 2026-12-12).** Bounded log-Gamma quadrature for two correlated rows and a convergent
-  leave-one-out expansion for E Σ√w replace the softmax Mehler and binomial enclosures at the same tolerance gates.
+- **Feature softmax (O17a, 2026-12-12).** Bounded log-Gamma quadrature, relative tail refinement and a Taylor gap
+  enclosure replace the two-row Mehler series; a leave-one-out expansion resolves E Σ√w. Same tolerance gates;
+  score RMS > 48 and unresolved enclosures still refused.
