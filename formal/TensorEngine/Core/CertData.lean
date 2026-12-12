@@ -450,6 +450,36 @@ def why : List String → Except String Why
   | ["none", n] => do pure (.none (← Protocol.pctDecode n))
   | ts => throw s!"bad justification {ts}"
 
+/-- Compare the monomial slots of `Protocol.opInfo` and `Protocol.assumptions` modulo projection onto an axis.
+    Names, flags, exact-rank markers and the structure of lists must still match. -/
+def sameField (k v w : String) : Bool :=
+  let mono := fun (x y : String) => x == y ||
+    ((Protocol.parseMono x).toOption.isSome && (Protocol.parseMono y).toOption.isSome)
+  let parts := fun (sep : String) (cmp : String → String → Bool) (x y : String) =>
+    let xs := x.splitOn sep
+    let ys := y.splitOn sep
+    xs.length == ys.length && (xs.zip ys).all fun (a, b) => cmp a b
+  let dim := fun (x y : String) => match x.splitOn "~", y.splitOn "~" with
+    | [a, u], [b, t] => a == b && mono u t
+    | _, _ => false
+  let entry := fun (x y : String) => match x.splitOn ">", y.splitOn ">" with
+    | [a, u, s], [b, t, r] => k == "bm" && a == b && s == r && mono u t
+    | [a, u], [b, t] => a == b && match k with
+      | "ic" => parts ";" dim u t
+      | "ur" => u.startsWith "=" == t.startsWith "=" &&
+        mono (u.dropPrefix "=").toString (t.dropPrefix "=").toString
+      | "pr" | "ao" => mono u t
+      | _ => false
+    | _, _ => false
+  v == w || match k with
+    | "pr" | "ao" | "bm" | "ur" | "ic" => parts "|" entry v w
+    | "insizes" | "infeat" => parts ";" mono v w
+    | "pin" | "pout" | "over" | "outsize" | "positions" | "action_positions" | "backward_action_positions"
+    | "keys" | "queries" | "depth" | "size" | "top" | "rows" | "block" | "stack_depth" | "read_share"
+    | "mean_collision" | "hidden_diagonal" | "targets" | "kernel" | "group" | "support" | "support_over"
+    | "memory" | "defect" | "copy_axis_size" | "routed_output" | "prd" => mono v w
+    | _ => false
+
 /-- An `op` line's tokens: `in=a;b reads=c|- enc=e;_ out=t stream=s|- factor=_|free|<mono> budget=<mono>
     unit=0|1 mapped=0|1 split=0|1 draw=0|1 psum=0|1 loss=0|1 sends=0;1|- csum=0|1 osum=0|1 live=0|1` and its op
     fields, all free of unknowns; a `selects` field is dropped (`fieldsOf` decides it). -/

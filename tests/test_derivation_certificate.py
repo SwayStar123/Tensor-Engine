@@ -11,12 +11,13 @@ from unittest import mock
 
 import pytest
 
-from tensor_engine import ADAM, MUON, certificate, core, derive_for, param_geometry, rules
+from tensor_engine import ADAM, MUON, Graph, certificate, core, derive_for, param_geometry, rules, solve
 from tensor_engine.assumptions import Assumptions, Structure
 from tensor_engine.calculus import SHAMPOO
 from tensor_engine.claims import rests
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Var
+from tensor_engine.frontend import ParameterMap
 from tensor_engine.model_zoo import models as M
 from tests.derivation_grid import GRAPHS, OPTIMIZERS
 from tests.plants import certificate as plants
@@ -46,15 +47,49 @@ def test_clean_certifies_the_derivations_exponents():
         f"mu[{p}]" for p in ("W_in", "b_in", "W_h1", "b_h1", "W_out", "b_out")}, strict.verdicts
 
 
+def test_pretraining_and_lowered_stream_changes_are_not_given(monkeypatch):
+    from tests.test_pretrained_pins import stack
+
+    # Keep the stream objectives even when op order alone would give the same rules.
+    monkeypatch.setattr(solve, "_same_scales", lambda a, b: False)
+    _, emitted = certificate.emit(lambda: derive_for(stack(pin=True), ADAM))
+    depth = next(e for e in emitted if "axis depth" in e.text.splitlines())
+    pins = {depth.variables[int(line.split()[1])] for line in depth.text.splitlines() if line.startswith("pin ")}
+    assert {Var("sigma", "embed"), Var("alpha", "res"), Var("Sprop", "stream")} <= pins
+    assert not any(line.startswith("given ") for line in depth.text.splitlines())
+
+
+def test_independent_and_mapped_inits_are_given_at_zero():
+    graph = M.mlp()
+    graph.ops[0].attrs["parameter_map"] = ParameterMap(1.0, 1.0, lambda v: v + 1, value_changing=True)
+    index = {Var("sigma", "W_in"): 0, Var("sigma", "W_h1"): 1}
+    d = SimpleNamespace(graph=graph, derived_with=(("depth",), {}))
+    assert certificate._given(d, "width", index) == ["given 0 0"]
+    assert certificate._given(d, "depth", index) == ["given 0 0", "given 1 0"]
+
+
+def test_free_multiplier_is_given_only_off_axis():
+    d = SimpleNamespace(graph=M.attention_block(), derived_with=((), {}))
+    index = {Var("alpha", "scores"): 0}
+    assert certificate._given(d, "seq", index) == ["given 0 0"]
+    assert certificate._given(d, "width", index) == []
+
+
 @needs_core
-def test_given_inits_reach_the_joint_ray_as_products():
-    graph = M.prenorm_mlp_stack()
+def test_ray_step_holds_the_product_of_given_inits():
+    graph = Graph()
+    n = graph.dim("n", width=1, depth=1)
+    x = graph.linear(graph.input("tokens", graph.dim("vocab", width=1)), n, "embed")
+    h = graph.linear(x, n, "hidden")
+    graph.loss(graph.linear(h, graph.dim("out"), "head"))
     initial = {name: p.sigma for name, p in derive_for(graph, ADAM).params.items()}
     _, emitted = certificate.emit(lambda: derive_for(graph, ADAM, init=initial))
-    depth, width, ray = certificate.check(emitted)
+    depth, width, ray = certificate.check(emitted, certificate.DECIDED)
     inputs = {Var("sigma", name): "given" for name in initial}
     assert depth.justified == width.justified == inputs
     assert ray.justified == dict.fromkeys(inputs, "product")
+    held = ray.pins[Var("mu", "hidden")]
+    assert held and set(held) <= ray.justified.keys()
 
 
 @needs_core

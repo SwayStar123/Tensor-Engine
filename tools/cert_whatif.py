@@ -85,7 +85,7 @@ def emit(model: str) -> list[certificate.Emitted]:
 
 def strict(model: str) -> Counter:
     """First blockers for one derivation, or certified."""
-    return Counter(report.blockers[v][0] if v in report.blockers else verdict
+    return Counter("given" if report.justified.get(v) == "given" else report.blockers.get(v, (verdict,))[0]
                    for report in certificate.check(emit(model)) for v, verdict in report.verdicts.items())
 
 

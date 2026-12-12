@@ -52,7 +52,7 @@ def verdict (c : Cert) (errors : List (Option String)) (recipe : Option String)
     match lp.pins.findSome? why with
     | some reason => some reason
     | Option.none =>
-      if check lp then recipe
+      if check lp && (c.lp.steps[k]?).any (fun t => lp.order.contains t.target) then recipe
       else
         let used := (lp.steps.flatMap (·.dual.map (·.1))).mergeSort (· ≤ ·)
         match used.find? (errors.getD · none |>.isSome) with

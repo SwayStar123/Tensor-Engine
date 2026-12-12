@@ -24,8 +24,8 @@
 
    Coefficient `k` is certified when `x*` satisfies every row and every rebuilt recipe row, and `check` accepts the
    masked LP for the closure with the pins read justified and fixed. `Proofs/Core/Cert.lean`: `x*` is lexicographically
-   maximal over the listed and the recipe's rows in the bound order. The report says whether every replay its rows
-   read stays in `Expr.substFrag`, where `Proofs/Core/Replay.lean` proves replay commutes with substitution; the link
+   maximal in closure order holding the pins read, over listed and recipe rows. The report says whether each replay
+   stays in `Expr.substFrag`, where `Proofs/Core/Replay.lean` proves replay commutes with substitution; the link
    from a checked replay to that lemma is not proved. Lean core only. -/
 import TensorEngine.Core.Attained
 import TensorEngine.Core.Verdict

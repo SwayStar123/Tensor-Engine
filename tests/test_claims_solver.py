@@ -538,7 +538,9 @@ def test_returned_capture_keeps_the_last_matching_solve_in_order():
         width = calls[-1]
         v = next(v for v in width.order if v.kind == "mu")
         bad = width._replace(axis=ray, solution={**width.solution, v: width.solution[v] + 1})
-        calls.extend([width._replace(axis=ray), width, bad, bad._replace(axis={**ray, "depth": F(2)})])
+        boundary = width._replace(axis={**ray, "depth": F(0)})
+        calls.extend([width._replace(axis=ray), width._replace(axis={**ray, "third": F(0)}), width,
+                      bad, bad._replace(axis={**ray, "depth": F(2)}), boundary])
         return d
 
     matched, repeated = sc.capture(run, returned_only=True)

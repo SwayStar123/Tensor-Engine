@@ -1,4 +1,4 @@
-/- The rulecheck protocol's fields (`Rules/Protocol.lean`'s header gives their syntax): parsed into the rule model's
+/- The rulecheck protocol's fields (`Rules/Query.lean`'s header gives their syntax): parsed into the rule model's
    op, parameter, context and assumptions. Shared by the `rulecheck` executable and the verified core's derivation
    certificates (`Core/Cert.lean`). Lean core only. -/
 import TensorEngine.Rules.Op

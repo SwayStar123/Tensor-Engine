@@ -142,6 +142,19 @@ def _strict_clean_lines() -> list[str]:
     return [f"step {t} {dual}" if line.startswith(f"step {t} ") else line for line in lines]
 
 
+CONTROL = "bad row\nsolve\n0 0 certified 0 fragment - - -\x00tail"
+
+
+def _control():
+    lines = _strict_clean_lines()
+    target = _index(CLEAN)
+    step = next(line for line in lines if line.startswith(f"step {target} "))
+    row = next(iter(certificate.entries(step.split()[2])))
+    index = [i for i, line in enumerate(lines) if line.startswith("why ")][row]
+    lines[index] = "why none " + quote(CONTROL, safe="")
+    return _checked(lines, frozenset())
+
+
 def _strict_clean():
     return _checked(_strict_clean_lines(), frozenset())
 
@@ -487,7 +500,11 @@ PLANTS = {
     "tensor_engine.certificate:_rank_source": Plant(lambda: _rank_source(Mono.of(width=1)),
                                                     lambda: _rank_source(Mono.of(width="1/2")), raises=ValueError,
                                                     core=True),
+    "tensor_engine.certificate:_decode": Plant(lambda: certificate._decode("%ZZ"), lambda: certificate._decode("%25"),
+                                               raises=core.CoreError),
     "tensor_engine.certificate:check": (
+        Plant(lambda: _stand_in(OK.replace("0 0 certified", "0 9 certified")), lambda: _stand_in(OK),
+              raises=core.CoreError),
         Plant(lambda: _stand_in("error bad certificate line [row]"), lambda: _stand_in(OK), raises=core.CoreError,
               silent=lambda rs: rs[0].verdicts == {"x": "certified"}),
         Plant(lambda: _stand_in(OK + "\nsolve\n" + OK[3:]), lambda: _stand_in(OK), raises=core.CoreError),
@@ -512,6 +529,9 @@ PLANTS = {
               core=True),
     ),
     "tensor_engine.certificate:_report": (
+        Plant(_control, _strict_clean, fired=lambda r: CONTROL in r.rejected.values() and
+              _uncertified(CLEAN, CONTROL)(r), silent=_certified(CLEAN), core=True),
+        Plant(lambda: _stand_in(OK + "\nforged line"), lambda: _stand_in(OK), raises=core.CoreError),
         Plant(lambda: _stand_in(OK + "\npin 1 certified 1 product", solution={0: Fraction(0), 1: Fraction(2)}),
               lambda: _stand_in(OK + "\npin 1 certified 2 product", solution={0: Fraction(0), 1: Fraction(2)}),
               raises=core.CoreError, silent=lambda r: r.justified == {"y": "product"}),
@@ -541,7 +561,6 @@ PLANTS = {
               lambda: _stand_in(OK + "\npin 1 uncertified: pinned\nblocker 1 pinned refused",
                                 solution={0: Fraction(0), 1: Fraction(1)}),
               raises=core.CoreError, silent=lambda r: r.verdicts == {"x": "certified", "y": "uncertified: pinned"}),
-        # `chain_sound` now requires a justification for every pin it certifies.
         # hole 2: a desideratum row is rebuilt, not named
         Plant(_desideratum, _clean, fired=_uncertified(_uncapped_name, "single own-change term"),
               silent=_certified(CLEAN), core=True),

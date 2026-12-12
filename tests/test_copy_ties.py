@@ -117,8 +117,8 @@ def test_the_tied_reading_is_a_decided_bound():
     lines = cert.text.split("\n")
     assert [line.split()[2] for line in lines if line.endswith(" tie=1")] == ["delta"]
     assert f"decided {quote(COPY_TIE_PAIRING.name)} copies.trained_terms" in lines
-    report, = certificate.check([cert], accept=frozenset({"init coherence", "update structure", "update rank",
-                                                       "propagation share", "update attained"}))
+    accept = frozenset({"init coherence", "update structure", "update rank", "propagation share", "update attained"})
+    report, = certificate.check([cert], accept)
     (w_tied,) = [verdict for v, verdict in report.verdicts.items() if str(v) == "mu[W_tied]"]
     names = [str(v) for v in cert.variables]
     assert w_tied == (f"uncertified: the recipe's rows are not rebuilt: variable {names.index('T[W_out]')} is of kind "

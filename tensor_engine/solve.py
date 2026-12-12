@@ -6270,6 +6270,21 @@ def _solve(graph: Graph, assumptions: Assumptions, init_independent_of, known, z
     return derivation
 
 
+def _given_pins(graph: Graph, axis: str, variables, independent, initial) -> dict[Var, Fraction]:
+    """Single-axis inputs only. A parameter acting as a multiplier stays free under init independence."""
+    steps = {op.param.name for op in graph.ops
+             if op.param is not None and primitives.of(op).param_is_multiplier(op)}
+    pinned = {v: Fraction(0) for v in variables if v.kind == "sigma" and axis in independent
+              and v.owner not in steps and not graph.params[v.owner].pretrained}
+    pinned.update({Var("sigma", n): m.get(axis) for n, m in initial.items()
+                   if is_mono(m) and not graph.params[n].pretrained})
+    pinned.update({Var("sigma", n): Fraction(0) for n in graph.fixed_inits if not graph.params[n].pretrained})
+    for op in graph.free_scales:
+        if op.free_axes is not None and axis not in op.free_axes and not op.attrs.get("pretrained"):
+            pinned[Var("alpha", op.output.name)] = Fraction(0)
+    return pinned
+
+
 def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, known, zero, fixed, grown, streams,
                 couplings: bool = False, pinned_factors: dict[str, Mono] | None = None, hold_inits: bool = False,
                 every_level: bool = True, unproved: str = "", builds: list | None = None, *, limits=()) -> Derivation:
@@ -6319,17 +6334,8 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
             pinned.update({Var("alpha", name): m.at(axis)
                            for name, m in (pinned_factors or {}).items()})
             return pinned
-        # init_independent_of fixes init scales, not multipliers: a parameter acting as a multiplier (e.g. a
-        # normalised residual's learned step, `Primitive.param_is_multiplier`) stays free
-        steps = {op.param.name for op in graph.ops
-                 if op.param is not None and primitives.of(op).param_is_multiplier(op)}
-        pinned = {v: Fraction(0) for v in order
-                  if v.kind == "sigma" and axis in init_independent_of and v.owner not in steps}
-        pinned.update({Var("sigma", name): m.get(axis) for name, m in fixed.items()})
-        for op in graph.free_scales:
-            free_axes = op.free_axes
-            if free_axes is not None and axis not in free_axes:
-                pinned[Var("alpha", op.output.name)] = Fraction(0)
+        pinned = _given_pins(graph, axis, order, init_independent_of, fixed)
+        pinned.update({Var("sigma", name): m.get(axis) for name, m in fixed.items() if graph.params[name].pretrained})
         pinned.update({Var("alpha", name): m.get(axis) for name, m in (pinned_factors or {}).items()})   # pretrained
         pinned.update({v: x[axis] for v, x in attained.items() if axis in x})
         return pinned

@@ -1,4 +1,4 @@
-"""The rulecheck protocol's fields (`formal/TensorEngine/Rules/Protocol.lean` gives their syntax, `Rules/Fields.lean`
+"""The rulecheck protocol's fields (`formal/TensorEngine/Rules/Query.lean` gives their syntax, `Rules/Fields.lean`
 parses them): an op, its parameter, context and assumptions as the Lean rule model reads them. Written for
 `tests/test_rulecheck_differential*.py` (monomials) and for derivation certificates (`certificate`), whose values are
 affine forms on one solve's ray (an `Along` encoder)."""

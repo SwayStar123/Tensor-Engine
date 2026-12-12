@@ -204,6 +204,7 @@ theorem accepts_strict {c : Cert} (h : c.whatIf = []) (family : String) :
 /-- What the two LP checks establish with `pins` held at the reported point. -/
 def Certified (c : Cert) (k : Nat) (pins : List Nat) : Prop :=
     let lp := sub c (masked c.lp.rows (errors c)) k
+    (∃ t, c.lp.steps[k]? = some t ∧ t.target ∈ lp.order) ∧
     ∃ rows : List (String × Row), required c (replays c) = .ok rows ∧ Imposed c (replays c) (rows.map (·.2)) ∧
       Desired c (replays c) (rows.map (·.2)) ∧ Rebuilt c (replays c) ∧
       LexMax (c.lp.rows ++ rows.map (·.2)) pins lp.order (fun i => ((c.lp.at i : ℚ) : ℝ)) ∧
@@ -221,13 +222,13 @@ def Certified (c : Cert) (k : Nat) (pins : List Nat) : Prop :=
 theorem certified (c : Cert) (k : Nat) {why : Nat → Option String}
     (h : verdict c (errors c) (unmet c) why k = none) :
     (∀ p ∈ pinReads c k, why p = none) ∧ Certified c k (pinReads c k) := by
-  obtain ⟨hall, hmask, hunmet, hp⟩ := verdict_none_lexMax c (errors c) (unmet c) k h
+  obtain ⟨hall, hmask, hunmet, hp, ht⟩ := verdict_none_lexMax c (errors c) (unmet c) k h
   refine ⟨hp, ?_⟩
   unfold Certified
   intro lp
   obtain ⟨rows, hreq, hfeas⟩ := unmet_none c hunmet
   obtain ⟨himp, hdes, hreb⟩ := imposed c (replays c) rows (required_ok c (replays c) rows hreq)
-  refine ⟨rows, hreq, himp, hdes, hreb, lexMax_append _ _ _ _ _ hall hfeas, hmask, fun i r hr => ?_⟩
+  refine ⟨ht, rows, hreq, himp, hdes, hreb, lexMax_append _ _ _ _ _ hall hfeas, hmask, fun i r hr => ?_⟩
   rcases masked_row c.lp.rows (errors c) i r hr with h0 | ⟨hr', he⟩
   · exact Or.inl h0
   · obtain ⟨r', w, hr'', hw, hok⟩ := errors_none c i he

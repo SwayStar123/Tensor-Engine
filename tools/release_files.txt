@@ -3444,6 +3444,7 @@ formal/TensorEngine/Rules/ParamActivation.lean
 formal/TensorEngine/Rules/Parse.lean
 formal/TensorEngine/Rules/PreNormStack.lean
 formal/TensorEngine/Rules/Protocol.lean
+formal/TensorEngine/Rules/Query.lean
 formal/TensorEngine/Rules/Read.lean
 formal/TensorEngine/Rules/Sweep.lean
 formal/TensorEngine/Rules/Values.lean

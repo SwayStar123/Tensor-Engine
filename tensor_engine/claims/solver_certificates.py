@@ -57,6 +57,10 @@ def capture(run, *, returned_only: bool = False) -> list[LexSolve]:
     seen: dict = {}
     axes = set()
     for call in calls:
+        if returned_only and not isinstance(call.axis, str):
+            call.axis = {a: q for a, q in call.axis.items() if q}
+            if len(call.axis) < 2:
+                continue
         axis = call.axis if isinstance(call.axis, str) else tuple(sorted(call.axis.items()))
         key = (axis, tuple(call.pinned.items()), tuple(call.order))
         if returned_only:

@@ -3,16 +3,18 @@
 Python emits one chain per derivation (`tensor_engine/certificate.py`): one `cert` request, solves and reports
 separated by `solve` lines (`Core/Chain.lean`). The core reports each step `certified <x*> fragment|syntactic <claims>
 <premises> <pins>` or `uncertified: <first rejection>`, each pin certified (`given` or `product`) or uncertified, each
-rejected row's reason and each uncertified coefficient's blocker family (`familyOf`).
+rejected row's reason and each uncertified coefficient's blocker family (`familyOf`). Free text is percent-encoded,
+decoded only after splitting the reply into records.
 Without the core every exponent is `uncertified (core unavailable)`. `check(..., accept=families)` (`cert-whatif`)
 accepts those blocker families: a what-if, never a verdict. Its report names them (`Report.accepted`) and
 `check` refuses a report of another mode. Report and coverage: `tools/derivation_certificate.py`; each coefficient's
 blocker stack and the smallest family sets that certify given counts: `tools/cert_whatif.py` (`--strict`: only the
-strict count and first blockers).
+strict count and first blockers; inputs counted separately as `given`).
 
 ## Trusted boundary
 
-Trusted: the bound lines, the generated rule sets (`Rules/Gen.lean`) and the claim → premise table
+Trusted: each request holds solves of one derivation (each digest binds only its own solve), the bound lines,
+the generated rule sets (`Rules/Gen.lean`) and the claim → premise table
 (`Generated/Rests.lean`, from every `Stated`). The bound lines: the graph IR (`op`/`var`: each op's inputs, their
 declared encodings, output, stream, factor, own-change budget and fields, each variable's kind and owner), which
 `frontend.trace` builds and checks equal to the module in Python (differential tests, not Lean), and the derivation's
@@ -115,6 +117,3 @@ checker yet (a contraction's share in an upper-bound row, `measurable.independen
 
 Duals: `certificate.redual` re-solves over accepted rows with justified pins and earlier optima fixed, repeating as
 new pins are justified. The duals are untrusted, checked like any.
-
-Coverage: findings 2026-12-09 "Duals over the rows the strict check accepts check 18 LPs; the recipe gate keeps 0
-of 355"; plan: todo R0.

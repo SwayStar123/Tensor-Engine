@@ -41,7 +41,7 @@ theorem verdict_none_lexMax (c : Cert) (errs : List (Option String)) (recipe : O
     let lp := sub c (masked c.lp.rows errs) k
     LexMax c.lp.rows lp.pins lp.order (fun i => ((c.lp.at i : ℚ) : ℝ)) ∧
       LexMax lp.rows lp.pins lp.order (fun i => ((c.lp.at i : ℚ) : ℝ)) ∧ recipe = none ∧
-      ∀ p ∈ pinReads c k, why p = none := by
+      (∀ p ∈ pinReads c k, why p = none) ∧ ∃ t, c.lp.steps[k]? = some t ∧ t.target ∈ lp.order := by
   intro lp
   unfold verdict at h
   split at h
@@ -53,9 +53,12 @@ theorem verdict_none_lexMax (c : Cert) (errs : List (Option String)) (recipe : O
     · rename_i hp
       split at h
       · rename_i hcheck
-        have hmask := lp_certificate_identity_holds lp hcheck
-        refine ⟨⟨violated_none c.lp hv, fun j hj y hy hfix => ?_⟩, hmask, h, List.findSome?_eq_none_iff.mp hp⟩
-        exact hmask.2 j hj y (feasible_masked c.lp.rows errs y hy) hfix
+        rw [Bool.and_eq_true] at hcheck
+        obtain ⟨hlp, ht⟩ := hcheck
+        have hmask := lp_certificate_identity_holds lp hlp
+        refine ⟨⟨violated_none c.lp hv, fun j hj y hy hfix => ?_⟩, hmask, h, List.findSome?_eq_none_iff.mp hp, ?_⟩
+        · exact hmask.2 j hj y (feasible_masked c.lp.rows errs y hy) hfix
+        · simpa only [Option.any_eq_true, List.contains_iff_mem] using ht
       · split at h <;> simp at h
 
 /-- More rows `x*` satisfies keep it lexicographically maximal. -/

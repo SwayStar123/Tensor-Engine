@@ -26,7 +26,7 @@ from urllib.parse import quote, unquote
 from . import core, primitives, rules, solve
 from .assumptions import Assumptions, Decision, ExactRank
 from .claims import solver_certificates as sc
-from .exponents import Mono, is_mono
+from .exponents import Mono
 from .graph import Op
 from .lp import Inexact, Polyhedron
 from .onset import gradient_reach
@@ -228,22 +228,8 @@ def _rank_source(a: Assumptions) -> None:
 
 def _given(d, axis: str, index: dict) -> list[str]:
     """Single-axis inputs, independent of the LP's pins. Pretraining and attained stream changes are not inputs."""
-    independent, initial = d.derived_with
-    mapped = d.graph.fixed_inits
-    steps = {op.param.name for op in d.graph.ops if op.param and primitives.of(op).param_is_multiplier(op)}
-    off_axis = {op.output.name for op in d.graph.free_scales if op.free_axes is not None
-                and axis not in op.free_axes and not op.attrs.get("pretrained")}
-    lines = []
-    for v, i in index.items():
-        name = v.owner
-        if v.kind == "alpha" and name in off_axis:
-            lines.append(f"given {i} 0")
-        if v.kind == "sigma" and not d.graph.params[name].pretrained:
-            if is_mono(initial.get(name)):
-                lines.append(f"given {i} {initial[name].get(axis)}")
-            elif name in mapped or axis in independent and name not in steps:
-                lines.append(f"given {i} 0")
-    return lines
+    given = solve._given_pins(d.graph, axis, index, *d.derived_with)
+    return [f"given {i} {given[v]}" for v, i in index.items() if v in given]
 
 
 def emit(run: Callable) -> tuple[object, list[Emitted]]:
@@ -342,8 +328,16 @@ def _redual(emitted: Emitted, report: Report) -> Emitted:
     return replace(emitted, text="\n".join(out))
 
 
+def _decode(token: str) -> str:
+    """One canonical percent-encoded field, after splitting the report into records."""
+    value = unquote(token, errors="strict")
+    if _token(value) != token:
+        raise core.CoreError("cert: malformed encoded field")
+    return value
+
+
 def _names(text: str) -> tuple[str, ...]:
-    return () if text == "-" else tuple(unquote(n) for n in text.split(","))
+    return () if text == "-" else tuple(_decode(n) for n in text.split(","))
 
 
 DECIDED = frozenset({"decided"})      # a what-if accepting every decision of the engine's Python
@@ -351,7 +345,7 @@ DECIDED = frozenset({"decided"})      # a what-if accepting every decision of th
 
 def what_if_head(accept: frozenset) -> str:
     """The prefix of a what-if report's head (`Cert.report`)."""
-    return f"what-if (accepted {'|'.join(sorted(accept))}) " if accept else ""
+    return f"what-if (accepted {'|'.join(map(_token, sorted(accept)))}) " if accept else ""
 
 
 def check(emitted: list[Emitted], accept: frozenset = frozenset()) -> list[Report]:
@@ -365,55 +359,72 @@ def check(emitted: list[Emitted], accept: frozenset = frozenset()) -> list[Repor
     replies = core.ask(request + "\n" + separator.join(e.text for e in emitted)).split(separator)
     if len(replies) != len(emitted):
         raise core.CoreError(f"cert: {len(replies)} reports for {len(emitted)} solves")
-    return [_report(e, accept, reply) for e, reply in zip(emitted, replies)]
+    try:
+        return [_report(e, accept, reply) for e, reply in zip(emitted, replies)]
+    except (ValueError, KeyError, ZeroDivisionError) as error:
+        raise core.CoreError("cert: malformed report") from error
 
 
 def _report(emitted: Emitted, accept: frozenset, reply: str) -> Report:
     """Bind the reply to its solve, mode, exponents and values."""
     head, assume, *lines = reply.split("\n")
     prefix = what_if_head(accept)
-    if not head.startswith(prefix) or (not accept and head.startswith("what-if")):
-        raise core.CoreError(f"cert: a report of another mode than {prefix or 'strict'}")
-    _, justified, total, _, bound = head.removeprefix(prefix).split()
+    header = re.fullmatch(re.escape(prefix) + r"rows ([0-9]+) ([0-9]+) graph (\S+)", head)
+    if not header or not assume.startswith("assume "):
+        raise core.CoreError(f"cert: malformed header or another mode than {prefix or 'strict'}")
+    justified, total, bound = header.groups()
     if bound != emitted.bound_digest:
         raise core.CoreError(f"cert: the core read bound lines of digest {bound}, not the derivation's")
-    stated = tuple(unquote(line.split()[1]) for line in lines if line.startswith("stated "))
-    covered = next((_names(line.split()[1]) for line in lines if line.startswith("covered ")), None)
-    if covered is None:
-        raise core.CoreError("cert: a report without its covered line")
-    rejected = {int(i): why for i, why in (line.split(" ", 2)[1:] for line in lines if line.startswith("rejected "))}
-    blocked = [(emitted.variables[int(t)], (unquote(f), state == "open"))
-               for t, f, state in (line.split()[1:] for line in lines if line.startswith("blocker "))]
-    blockers = dict(blocked)
+    targets = {str(i): emitted.variables[i] for i in emitted.solution}
+    stated, covered, rejected, blocked = [], None, {}, []
     verdicts, reads, fragment, pins, justified_pins = {}, {}, {}, {}, {}
+    step = 0
+    rational = re.compile(r"-?[0-9]+(?:/[1-9][0-9]*)?")
     for line in lines:
-        if line.startswith(("stated ", "covered ", "rejected ", "blocker ")):
-            continue
-        step, target, verdict = line.split(" ", 2)
-        variable = emitted.variables[int(target)]
-        if variable in verdicts:
-            raise core.CoreError(f"cert: two verdicts of variable {target}")
-        if verdict.startswith("certified "):
-            _, value, *details = verdict.split(" ")
-            if Fraction(value) != emitted.solution.get(int(target)):
-                raise core.CoreError(f"cert: {variable} certified at {value}, the engine's is "
-                                     f"{emitted.solution.get(int(target))}")
-            if step == "pin":
-                how, = details
-                justified_pins[variable] = how
-            else:
-                frag, claims, premises, fixed = details
+        fields = line.split(" ")
+        match fields if all(fields) else []:
+            case ["stated", name] if covered is None:
+                stated.append(_decode(name))
+                continue
+            case ["covered", names] if covered is None:
+                covered = _names(names)
+                continue
+            case ["rejected", i, why] if i.isdecimal() and int(i) < int(total) and int(i) not in rejected:
+                rejected[int(i)] = _decode(why)
+                continue
+            case ["blocker", target, family, ("open" | "refused") as state]:
+                blocked.append((targets[target], (_decode(family), state == "open")))
+                continue
+            case [kind, target, "uncertified:", why] if kind in ("pin", str(step)):
+                verdict = "uncertified: " + _decode(why)
+            case ["pin" as kind, target, "certified", value, ("given" | "product") as how] if rational.fullmatch(value):
+                justified_pins[targets[target]] = how
+                verdict = "certified"
+            case [kind, target, "certified", value, ("fragment" | "syntactic") as frag, claims, premises, fixed] \
+                    if kind == str(step) and rational.fullmatch(value):
+                variable = targets[target]
                 reads[variable] = _names(claims), _names(premises)
                 fragment[variable] = frag == "fragment"
-                pins[variable] = tuple(emitted.variables[int(i)] for i in _names(fixed))
-            verdict = "certified"
+                pins[variable] = tuple(targets[i] for i in _names(fixed))
+                verdict = "certified"
+            case _:
+                raise core.CoreError("cert: malformed report line")
+        variable = targets[target]
+        if variable in verdicts:
+            raise core.CoreError(f"cert: two verdicts of variable {target}")
+        if verdict == "certified" and Fraction(value) != emitted.solution[int(target)]:
+            expected = emitted.solution[int(target)]
+            raise core.CoreError(f"cert: {variable} certified at {value}, the engine's is {expected}")
         verdicts[variable] = verdict
-    solved = {emitted.variables[i] for i in emitted.solution}
-    if set(verdicts) != solved:
-        raise core.CoreError(f"cert: verdicts of {sorted(map(str, set(verdicts) ^ solved))}, not of exactly the "
-                             f"exponents the solve solved or pinned")
+        if kind != "pin":
+            step += 1
+    if covered is None or int(justified) + len(rejected) != int(total):
+        raise core.CoreError("cert: missing coverage or inconsistent row counts")
+    if set(verdicts) != set(targets.values()):
+        raise core.CoreError("cert: verdicts not of exactly the exponents the solve solved or pinned")
     uncertified = {v for v, verdict in verdicts.items() if verdict != "certified"}
+    blockers = dict(blocked)
     if len(blocked) != len(blockers) or blockers.keys() != uncertified:
         raise core.CoreError("cert: blocker lines not one per uncertified exponent")
-    return Report(accept, (int(justified), int(total)), assume.removeprefix("assume "), stated, verdicts, rejected,
-                  reads, fragment, blockers, covered, pins, justified_pins)
+    return Report(accept, (int(justified), int(total)), _decode(assume.removeprefix("assume ")), tuple(stated),
+                  verdicts, rejected, reads, fragment, blockers, covered, pins, justified_pins)

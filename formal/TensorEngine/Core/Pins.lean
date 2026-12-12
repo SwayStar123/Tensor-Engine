@@ -7,13 +7,8 @@ namespace TensorEngine.Core.Cert
 
 open TensorEngine.Rules
 
-/-- Compare field values up to monomials, keeping the structure of lists and named entries. -/
-private def shape (value : String) : String :=
-  ["|", ">", ";", "~", "="].foldr (fun sep inner s => sep.intercalate ((s.splitOn sep).map inner))
-    (fun s => if (Protocol.parseMono s).toOption.isSome then "1" else s) value
-
 private def sameFields (a b : Protocol.Fields) : Bool :=
-  a.length == b.length && (a.zip b).all fun ((k, v), (l, w)) => k == l && (v == w || shape v == shape w)
+  a.length == b.length && (a.zip b).all fun ((k, v), (l, w)) => k == l && sameField k v w
 
 private def sameOp (g h : GOp) : Bool :=
   let fixed := fun (o : GOp) =>
@@ -22,8 +17,7 @@ private def sameOp (g h : GOp) : Bool :=
 
 /-- The same bound graph and assumptions on two axes or rays, apart from projected exponents. -/
 def sameGraph (c d : Cert) : Bool :=
-  let streams := fun (t : Cert) => t.graph.filter (·.startsWith "stream ")
-  c.vars == d.vars && (streams c == streams d && c.xfs == d.xfs && c.stated == d.stated && c.decided == d.decided &&
+  c.vars == d.vars && (c.xfs == d.xfs && c.stated == d.stated && c.decided == d.decided &&
     c.ops.length == d.ops.length && (c.ops.zip d.ops).all (fun (g, h) => sameOp g h) && sameFields c.assume d.assume)
 
 structure Solved where
@@ -85,10 +79,12 @@ def Solved.lines (s : Solved) (covered : List String)
   let c := s.cert
   let errs := s.rejected
   let rows := s!"rows {(errs.filter Option.isNone).length} {errs.length}"
-  let head := (if c.whatIf.isEmpty then "" else s!"what-if (accepted {"|".intercalate c.whatIf}) ") ++
+  let families := "|".intercalate (c.whatIf.map Protocol.pctEncode)
+  let head := (if c.whatIf.isEmpty then "" else s!"what-if (accepted {families}) ") ++
     s!"{rows} graph {Sha256.digest ("\n".intercalate c.graph)}"
   let assume := " ".intercalate (c.assume.map fun (k, v) => s!"{k}={v}")
-  let rejected := (List.range errs.length).filterMap fun i => (errs.getD i none).map (s!"rejected {i} {·}")
+  let rejected := (List.range errs.length).filterMap fun i =>
+    (errs.getD i none).map fun why => s!"rejected {i} {Protocol.pctEncode why}"
   let steps := s.steps.zipIdx.flatMap fun ((target, error), k) =>
     match error with
     | Option.none =>
@@ -96,12 +92,12 @@ def Solved.lines (s : Solved) (covered : List String)
       let fragment := if frag then "fragment" else "syntactic"
       let pins := encode ((pinReads c k).map toString)
       [s!"{k} {target} certified {c.lp.at target} {fragment} {encode claims} {encode premises} {pins}"]
-    | some why => [s!"{k} {target} uncertified: {why}", blocker target (familyOf why)]
+    | some why => [s!"{k} {target} uncertified: {Protocol.pctEncode why}", blocker target (familyOf why)]
   let pins := s.pins.flatMap fun (i, result) =>
     match result with
     | .ok how => [s!"pin {i} certified {c.lp.at i} {how}"]
-    | .error e => [s!"pin {i} uncertified: {e}", blocker i (familyOf e)]
-  head :: s!"assume {assume}" :: c.stated.map (s!"stated {Protocol.pctEncode ·}") ++
+    | .error e => [s!"pin {i} uncertified: {Protocol.pctEncode e}", blocker i (familyOf e)]
+  head :: s!"assume {Protocol.pctEncode assume}" :: c.stated.map (s!"stated {Protocol.pctEncode ·}") ++
     s!"covered {encode covered}" :: rejected ++ steps ++ pins
 
 end TensorEngine.Core.Cert
