@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.SpikeFinite
+import TensorEngine.Proofs.BorelFeedback.VarDim.SpikePopulation
 import TensorEngine.Proofs.BorelFeedback.VarDim.FrozenReconstruction
 import TensorEngine.Proofs.BorelFeedback.VarDim.ScalarEvaluation
 import TensorEngine.Proofs.BorelFeedback.VarDim.Necessity
@@ -88,32 +88,6 @@ theorem vardim_counterexample_6A :
   obtain ⟨q, Φ, _, _, h, ht⟩ := boundary_c3_decoder
   obtain ⟨hp, hc, hr⟩ := boundary_c3_population q Φ h
   exact ⟨program6A Φ, test6A q, 1, 1/3, one_pos, ENNReal.div_pos one_ne_zero (by norm_num), hp, hc, hr, ht⟩
-
-/-- The population spike has probability p and height proportional to p^((α-1)/2). -/
-lemma spike_population (q : ℝ) (hq : 2 < q) :
-    let P := program6B ((q-2)/(2*q))
-    let f := test6B q
-    P.realLimit (P.balanced ![1,3/2]) 0 f = 0 ∧
-    Tendsto (fun j => P.realLimit (P.balanced (minimumRatios (profile6B j).1)) 0 f) atTop atTop ∧
-    (∀ j, let n := profile6B j
-      n ∈ widthBox 2 ∧ P.rankEvent (P.balanced (minimumRatios n.1)) .source n 4 = Set.univ) := by
-  sorry
-
-
-/-- CE 6B: for every q > 2, a linearly bounded gate and degree-q test give blow-up only in the box claim. -/
-theorem vardim_counterexample_6B (q : ℝ) (hq : 2 < q) :
-    let α := (q-2)/(2*q)
-    let P := program6B α
-    let f := test6B q
-    SpikeAdmissible α q ∧
-    P.realLimit (P.balanced ![1,3/2]) 0 f = 0 ∧
-    Tendsto (fun j => P.realLimit (P.balanced (minimumRatios (profile6B j).1)) 0 f) atTop atTop ∧
-    (∀ j, let n := profile6B j
-      n ∈ widthBox 2 ∧ P.rankEvent (P.balanced (minimumRatios n.1)) .source n 4 = Set.univ) ∧
-    Tendsto (fun j => let n := profile6B j
-      matsLaw 2 (Width n) {W | P.average .source n 0 f W = 0}) atTop (𝓝 1) := by
-  obtain ⟨h₀, hb, hr⟩ := spike_population q hq
-  exact ⟨spike_admissible q hq, h₀, hb, hr, spike_finite_off q hq⟩
 
 /-- CE 7.6 square-vs-linear profile (classes c=0 and d=1). -/
 def profile76 (j : ℕ) := twoWidths ((j+1)^2-1) j
