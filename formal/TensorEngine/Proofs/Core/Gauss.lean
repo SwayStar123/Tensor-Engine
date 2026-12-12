@@ -732,12 +732,15 @@ theorem expectMany_sound {p : List Instr} {ks : List ℕ} {box : List Ival} {G :
         exact expect_slot (measurable_denote p ks[i] ρ) hG' hb hl hr ht hSm
   · exact absurd h (by simp)
 
-/-- Parameters in their rational ranges, 0 past them, lie in the outward box. -/
+/-- Parameters in their rational ranges lie in the outward box; past it `InBox` reads `nth`'s default `Ival.zero`, so
+    they must be 0 there (the `quad` parser refuses `p i` past the box, so a request's program never reads them). -/
 lemma inBox_ratBox {bs : List (ℚ × ℚ)} {θ : ℕ → ℝ}
     (hθ : ∀ i (hi : i < bs.length), (bs[i].1 : ℝ) ≤ θ i ∧ θ i ≤ bs[i].2) (h0 : ∀ i, bs.length ≤ i → θ i = 0) :
     InBox (ratBox bs) θ := by
   induction bs generalizing θ with
-  | nil => exact fun i => by simpa [nth, h0 i (Nat.zero_le i)] using Ival.mem_zero
+  | nil =>
+    intro i
+    simpa [ratBox, nth, h0 i (Nat.zero_le i)] using Ival.mem_zero
   | cons b bs ih =>
     intro i
     cases i with
@@ -745,8 +748,8 @@ lemma inBox_ratBox {bs : List (ℚ × ℚ)} {θ : ℕ → ℝ}
       obtain ⟨hl, hh⟩ := hθ 0 (by simp)
       exact Ival.mem_ofRat (by simpa using hl) (by simpa using hh)
     | succ i =>
-      exact ih (θ := fun j => θ (j + 1)) (fun j hj => by simpa using hθ (j + 1) (by simpa using hj))
-        (fun j hj => h0 (j + 1) (by simpa using hj)) i
+      refine ih (θ := fun j => θ (j + 1)) (fun j hj => ?_) (fun j hj => h0 (j + 1) (by simpa using hj)) i
+      exact hθ (j + 1) (by simpa using hj)
 
 /-- **The `quad` op is sound over parameter ranges**: for every θ with each parameter θ i in its rational range
 [bs[i].1, bs[i].2] (and 0 past them), each `ok` enclosure holds E g(Z) of its slot at θ, and that slot is

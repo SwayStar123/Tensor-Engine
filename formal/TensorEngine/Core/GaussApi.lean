@@ -89,9 +89,13 @@ def grid : Parser (Nat × List Int) := do
   if !(← get).isEmpty then throw "trailing input"
   pure (G, pts)
 
-/-- `<nparams> (<lo> <hi>)…`: each parameter's rational range. -/
+/-- `<nparams> (<lo> <hi>)…`: each parameter's rational range, lo ≤ hi. -/
 def box : Parser (List (Rat × Rat)) := do
-  repeatP (do pure (← rat, ← rat)) (← nat)
+  repeatP (do
+    let lo ← rat
+    let hi ← rat
+    if hi < lo then throw "an empty parameter range"
+    pure (lo, hi)) (← nat)
 
 def run : Parser String := do
   let op ← token
