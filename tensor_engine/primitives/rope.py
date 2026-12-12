@@ -7,7 +7,6 @@ import numpy as np
 
 from ..defn import term
 from .. import lineage, rulelang
-from ..capture import Law
 from ..errors import DerivationError
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const
@@ -28,7 +27,6 @@ def rotary(x, inverse: bool = False, position_scale: float = 1, base: float = RO
 class Rope(Primitive):
     kind = "rope"
     assumes = ()
-    unit_constant = False
     builders = ("rope",)
 
     def vanishing_order(self, op, orders, n):
@@ -97,10 +95,6 @@ class Rope(Primitive):
         if frequencies is not None:
             options.update(builder.frequency_options(node, frequencies, sizes))
         return Value(builder.rope_tensor(x, node.args[0], node.name, options), list(x.axes))
-
-    def capture_law(self, op, laws, scales):
-        # a rotation that differs per position: a centred law stays centred, a shared mean does not stay shared
-        return Law.DIFFUSE if laws[0] is Law.DIFFUSE else Law.UNKNOWN
 
     # ----- theory: a fixed rotation per position, linear and norm-preserving ---------------------------------------
     rule_set = rulelang.RuleSet(
@@ -215,9 +209,6 @@ class Rope(Primitive):
             from ..buffers import RotaryFrequencies
             model.rests_on(name, buffer_law(RotaryFrequencies(op.attrs.get("base", ROPE_BASE)).law))
         return model.linear_map(op, xs[0], model.fn(op), name)
-
-    def limit_fluctuation(self, op, model, layer, exponent, coef):
-        return exponent, coef
 
 
 def _frequencies(op, ctx):

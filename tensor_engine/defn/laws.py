@@ -75,6 +75,18 @@ class Law:
     image: Image | None = None
     selected: tuple[float, float] | None = None  # bracket on the contracted weights' squared length
 
+    @staticmethod
+    def project(out, transfer):
+        """Read a projection of the law, visiting each shared operand at most once."""
+        cache = {}
+
+        def read(node):
+            if node not in cache:
+                cache[node] = transfer(node, read)
+            return cache[node]
+
+        return read(out)
+
     @property
     def moments(self):
         return self.rms, self.gram[t.POSITION].rho
@@ -115,7 +127,7 @@ def opaque(moments):
 @dataclass(frozen=True)
 class Radial:
     """An input divided by its own root statistic, possibly after removing its group mean."""
-    source: t.Input
+    source: t.Term
     square: t.Red
     centred: bool
     floor: t.Const | float
@@ -160,11 +172,26 @@ class Radial:
     def summed(self):
         return self.square.how == "sum"
 
+    @property
+    def extents(self):
+        from ..graph import Count
+        return tuple(l.dim if l.dim is not None else Count(l.terms, l.extent) for l in self.square.over)
+
+    def known_gain(self, op):
+        return not any(isinstance(g, t.Param) for g in self.gains) or (
+            not op.param.zero_init and unknown_value(op) is None)
+
 
 def radial(y) -> Radial | None:
+    r = statistic(y)
+    return r if r and isinstance(r.source, t.Input) else None
+
+
+def statistic(y) -> Radial | None:
+    """The numerator may itself be computed, as in a sum projected back to a sphere."""
     from . import normalise
     parts = normalise.parts(y)
-    if parts is None or not normalise.matches(None, parts):
+    if parts is None:
         return None
     source, kind, square, gain, constant, floor, _ = parts
     gains = tuple(g for g in (gain, constant) if g is not None)
@@ -212,6 +239,19 @@ class Projection:
     lookup: bool
     window: bool
 
+    def same_gain(self, other):
+        """Two uses have the same gain by construction or by the declared base sizes."""
+        from collections import Counter
+
+        def gain(m):
+            sizes = [d.base_size for d in m.fan]
+            return 1 if m.lookup else None if None in sizes else math.prod(sizes) ** -0.5
+
+        if self.lookup == other.lookup and Counter(self.fan) == Counter(other.fan):
+            return True
+        k = gain(self)
+        return k is not None and k == gain(other)
+
     def apply(self, op, x, ctx):
         rms = weight_std(op, ctx) * (1.0 if self.lookup else x.rms * math.sqrt(ctx.numel(self.fan)))
         rows = {}
@@ -256,16 +296,25 @@ def _projection(op, source, w, summed):
     return Projection(fan, out, isinstance(source, t.Input) and source.one_hot, isinstance(source, t.Move))
 
 
-def matrix(op, definition):
-    out = definition.out
+def projected(op, out):
+    """A parameter contracts a row and writes new features, possibly packed into a single output axis."""
+    from . import structure
     while isinstance(out, t.Move) and isinstance(out.ix, t.Radix):
         out, = out.args
     match out:
         case t.Co(fn="mul", args=(product, t.Fac())):
             while isinstance(product, t.Move) and isinstance(product.ix, t.Radix):
                 product, = product.args
-            a, w = product.args
-            return _projection(op, a, w, contractions.summed(product))
+            if isinstance(product, t.Ein) and len(product.args) == 2:
+                a, w = product.args
+                if isinstance(w, t.Param) and structure.matrix(product) is product:
+                    return _projection(op, a, w, contractions.summed(product))
+    return None
+
+
+def matrix(op, definition):
+    if p := projected(op, definition.out):
+        return p
     raise NotImplementedError(f"{op.output.name}: not a projection")
 
 
@@ -338,7 +387,7 @@ def evaluate(out, op, xs, ctx) -> Law:
     from . import selection, scan, structure
     from .rec import moments
 
-    def read(y):
+    def transfer(y, read):
         if isinstance(y, t.Input):
             x = xs[y.index]
             if any(l.sort == t.KEY for l in y.labels) and not any(l.sort == t.POSITION for l in y.labels):
@@ -363,7 +412,7 @@ def evaluate(out, op, xs, ctx) -> Law:
         if isinstance(y, t.Rec) and (transition := scan.rank_one(y)):
             return opaque(moments(y, transition, op, [x.moments for x in xs], ctx))
         raise NotImplementedError(f"{op.output.name}: no moment law for {type(y).__name__}")
-    return read(out)
+    return Law.project(out, transfer)
 
 
 def predict(out, op, xs, ctx):

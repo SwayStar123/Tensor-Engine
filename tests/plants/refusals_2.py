@@ -694,9 +694,9 @@ PLANTS = {
         Plant(lambda start=start: _depth_read(start),
               lambda: _depth_read(lambda g, x: g.depth_stack(x, "stack")), raises=ValueError)
         for start in (lambda g, x: x, lambda g, x: g.stream(x, "stream", depth=Mono.of(depth=1)))),
-    "tensor_engine.primitives.residual:Residual.capture_write_scale": Plant(
+    "tensor_engine.defn.population:_step_scale": Plant(
         lambda: _capture(lambda params: {}), lambda: _capture(dict), raises=ValueError),
-    "tensor_engine.primitives.residual:Residual.eps_statistic": Plant(
+    "tensor_engine.defn.rows:measure": Plant(
         lambda: _eps_statistic(None), lambda: _eps_statistic(torch.tensor(0.1)), raises=UnsupportedMeasurementError),
     "tensor_engine.defn.step_pointwise:residual": Plant(
         lambda: _residual_first_step(True), lambda: _residual_first_step(False), raises=FirstStepRefused),

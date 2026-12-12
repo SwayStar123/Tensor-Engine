@@ -705,10 +705,8 @@ class Primitive(TapeLowering):
         """(the scale of the quantity this op adds a fixed epsilon to, from its inputs' scales ``ins``; that epsilon
         over a base value of the quantity from ``bases`` (`declared_base`); how that value bounds the quantity's:
         `EXACT`, `AT_MOST`, `AT_LEAST`, or `UNIT` where it is not derived), None: no epsilon."""
-        from ..defn import laws, queries
-        if (r := laws.radial(term_for(self, op).out)) and self.floored(op):
-            return queries.eps_moment(r, op, ins, bases)
-        return None
+        from ..defn import rows
+        return rows.epsilon(term_for(self, op).out, op, ins, bases, self.floored)
 
     def eps_statistic(self, op: Op, xs: list, w, ctx) -> tuple | None:
         """`eps_moment` executed (`validate.norm_eps_dominance`): (per entry of each statistic, the quantity the op adds
@@ -717,7 +715,8 @@ class Primitive(TapeLowering):
         0.0), None where `eps_moment` is. On a user's module ``w`` and ``ctx`` are None; a statistic that needs ``w``
         then raises `errors.UnsupportedMeasurementError`.
         Top: `validate` raises where `eps_moment` declares an epsilon and this answers None."""
-        return None
+        from ..defn import rows
+        return rows.measure(term_for(self, op).out, op, xs, w, ctx)
 
     def tangential_fraction(self, op: Op, use) -> tuple | None:
         """At one `validate.Use` of an op stating `assumptions.BOUNDED_RADIAL_SHARE`: (per input entry, its statistic's
@@ -789,7 +788,9 @@ class Primitive(TapeLowering):
     def contraction_certificate(self, op: Op):
         """A certificate bounding this op's output in a named execution dtype.
         Top: the decay is reported uncertified."""
-        return None
+        from ..defn.structure import activation
+        a = activation(term_for(self, op).out)
+        return a.float32_contraction if a else None
 
     def value_bounds(self, op: Op) -> tuple[float, float] | None:
         """(low, high) containing every executed output entry, or None.
@@ -798,28 +799,54 @@ class Primitive(TapeLowering):
 
     def capture_write_scale(self, op: Op, scales: dict[str, Mono]) -> Mono:
         """Scale of this stream op's contribution to its stream fixed point."""
+        from ..defn import population, term
+        out = term_for(self, op).out
+        if isinstance(out, term.Fold):
+            write = population.capture(op, out, None, scales).write
+            if write:
+                return write.scale
         return scales[op.output.name]
 
     def capture_write_law(self, op: Op, laws: list, scales: dict) -> Law:
         """Law of the quantity this stream op writes, before it is combined with the carried stream."""
+        from ..defn import population, term
+        out = term_for(self, op).out
+        if isinstance(out, term.Fold):
+            write = population.capture(op, out, laws, scales).write
+            if write:
+                return write.law
         return self.capture_law(op, laws, scales)
 
     def capture_inputs(self, op: Op, laws: list, scales: dict) -> tuple[int, ...]:
         """Operands whose established laws are used to establish this op's capture law."""
-        return tuple(range(len(laws)))
+        from ..defn.population import capture
+        return capture(op, term_for(self, op).out, laws, scales).inputs
 
     def capture_write_inputs(self, op: Op, laws: list, scales: dict) -> tuple[int, ...]:
         """Operands whose established laws are used to establish this stream write's law."""
+        from ..defn import population, term
+        out = term_for(self, op).out
+        if isinstance(out, term.Fold):
+            write = population.capture(op, out, laws, scales).write
+            if write:
+                return write.inputs
         return self.capture_inputs(op, laws, scales)
 
     def capture_stated(self, op: Op, laws: list, scales: dict) -> tuple[Stated, ...]:
         """Premises used by this op's capture-law result, apart from those carried by its inputs."""
-        return ()
+        from ..defn.population import capture
+        return capture(op, term_for(self, op).out, laws, scales).stated
 
     def unit_l2_over(self, op: Op) -> tuple[tuple, tuple[Stated, ...]] | None:
         """The extents over which the output has unit L2 norm on every input and what that rests on (none: exactly),
         or None.
         Probed: `soundness.check_unit_l2_over` refutes the default's claim wherever it is false."""
+        from ..defn import laws, term
+        r = laws.radial(term_for(self, op).out)
+        if (r and r.summed and r.square.groups == 1 and not r.square.axes
+                and all(isinstance(g, term.Const) and g.value == 1 for g in r.gains)
+                and not floor_bound(op)):
+            return r.extents, self.rescaling(op).stated.get(0, ())
         return None
 
     def value_preserving_inputs(self, op: Op) -> tuple[int, ...]:
@@ -846,7 +873,7 @@ class Primitive(TapeLowering):
         Top: no law derived."""
         from ..defn import queries
         definition = term_for(self, op)
-        return queries.channel(definition.out, op, inner)
+        return queries.channel(definition.out, op, inner, self.keeps_entries)
 
     def held_coordinates(self, op: Op, held: tuple) -> tuple | None:
         """The output's feature coordinates (`coordinates`) given those of its value-preserving input, ``held``, at
@@ -930,7 +957,15 @@ class Primitive(TapeLowering):
 
     # its "factor" attr multiplies its whole output (a constant can fuse in)
     output_factor: bool = False     # Top: the frontend adds a scale op; `rescaling` refuses an unmodelled multiplier
-    unit_constant: bool                     # unit scaling divides its output by its predicted init RMS
+    def unit_constant(self, op: Op) -> bool:
+        """Unit scaling divides a nonlinear image or probability-weighted response by its predicted init RMS."""
+        from ..defn import structure, term
+        from ..defn.key_sum import over_keys
+        out = term_for(self, op).out
+        return structure.activation(out) is not None or (
+            isinstance(out, term.Ein) and len(out.args) == 2 and all(isinstance(a, term.Input) for a in out.args)
+            and over_keys(out, *out.args))
+
     # its output is affine in its inputs at a fixed parameter: its input Jacobian reads the parameter only (`copies`)
     def affine(self, op: Op) -> bool:
         return equiv.shape(op).affine
@@ -1126,7 +1161,8 @@ class Primitive(TapeLowering):
         has none. Default: an op keeping its inputs' entries in place (same dims) up to fixed O(1) offsets and a
         multiplier (`keeps_entries`) keeps their join as the multiplier allows (`scaled_tail`); any other derives
         none."""
-        return scaled_tail(op, heavier(op, *tails)) if self.keeps_entries(op) else None
+        from ..defn.tails import entry
+        return entry(term_for(self, op).out, op, tails, self)
 
     def entry_floor(self, op: Op, floors: list[str | None]) -> str | None:
         """The floor of every output entry at every size and step given its inputs' (`entry_floor`): POSITIVE (at
@@ -1284,8 +1320,18 @@ class Primitive(TapeLowering):
         on their law at each position); a gather (`dependence.Gather`: its entries copied, at most rearranged) has the
         law its inputs share, if they are parts of one tensor (read the same sources). Read by `scalar_maps`."""
         from .dependence import Gather              # cycle: dependence's rules read base's
-        from ..defn import laws, queries
-        if (r := laws.radial(term_for(self, op).out)):
+        from ..defn import laws, movement, queries, structure
+        out = term_for(self, op).out
+        if isinstance(self, Gather) and movement.pads(out):
+            return None
+        if projection := laws.projected(op, out):
+            return projection.limit(op, ins[0], sweep.out)
+        if shift := structure.shift(out):
+            x, _, complete = shift
+            if op.param.name in sweep.out.zero or complete and sign_symmetric_draw(op):
+                return ins[x.index]
+            return None
+        if r := laws.radial(out):
             return queries.limit(r, op, ins)
         if self.scalar_function(op) is not None:
             return "steady" if all(law == "gaussian" for law in ins) else None
@@ -1541,12 +1587,15 @@ class Primitive(TapeLowering):
         Theta(1) share of its energy at every input scale, the same in every coordinate (`roles._op_mean`, read
         coherently over depth); None: not derived.
         Top: None claims no mean, so the write stays unproved and stated."""
-        return None
+        from ..defn.population import centred
+        from ..defn.structure import activation
+        return centred(activation(term_for(self, op).out))
 
     def capture_law(self, op: Op, laws: list, scales: dict) -> Law:
         """The output's population `capture.Law` from the inputs' (``scales``: trained scales by tensor name), for the
         input capture of the updates that read it (`capture.input_laws`). Default: not determined."""
-        return Law.UNKNOWN
+        from ..defn.population import capture
+        return capture(op, term_for(self, op).out, laws, scales).law
 
     def backward_zero(self, op: Op, z: list[bool], pz: bool | None) -> tuple[list[bool], bool | None]:
         """For a nonzero output gradient: (is each input's gradient identically zero, is the parameter's; None
@@ -2003,7 +2052,7 @@ class BaseValue:
         multiplier's base value, and how it bounds the executed one, from its inputs' (``bases``, `declared_base`, in
         ``graph`` where given); None: its rule does not give it."""
         from ..defn import queries
-        return queries.base_value(term_for(self, op).out, op, bases, self.floored)
+        return queries.base_value(term_for(self, op).out, op, bases, graph, self)
 
 
 class KeepsStreamMoment:
@@ -2052,7 +2101,17 @@ class ConditionalMean:
     def conditional_mean(self, op: Op, given: tuple[Tensor, ...]) -> float | None:
         """The constant E[y_i | given] of every output entry at init, from its inputs' (`conditional_mean`); None: not
         derived."""
-        raise NotImplementedError(f"{type(self).__name__} inherits conditional_mean without its rule")
+        from ..defn import structure, term
+        out = term_for(self, op).out
+        if a := structure.activation(out):
+            x = op.inputs[out.args[0].index]
+            return None if a.reflection is None or centred_write(x, *given) is None else a.reflection / 2
+        match out:
+            case term.Co(fn="add", args=(term.Input() as x, term.Const(labels=()) as offset)):
+                mean = conditional_mean(op.inputs[x.index], *given)
+                if mean is not None and not callable(offset.value):
+                    return mean + offset.value
+        return None
 
 
 class FloorRows:
@@ -2060,7 +2119,8 @@ class FloorRows:
 
     def floor_rows(self, op: Op) -> tuple | None:
         """The trailing dims over which its output's rows carry the floored divisor's moment (None: not derived)."""
-        raise NotImplementedError(f"{type(self).__name__} inherits floor_rows without its rule")
+        from ..defn import rows
+        return rows.floor(term_for(self, op).out)
 
 
 class InitRows:
@@ -2069,7 +2129,8 @@ class InitRows:
     def init_rows(self, op: Op, over: tuple, rows) -> str | None:
         """The floor of its output's rows over the trailing dims ``over`` at init (`measurable.Rows`: EVERY, SOME, or
         None: none derived), from its inputs' (``rows.of``)."""
-        raise NotImplementedError(f"{type(self).__name__} inherits init_rows without its rule")
+        from ..defn.rows import level
+        return level(term_for(self, op).out, op, over, rows)
 
 
 class RowMultiple:
@@ -2078,7 +2139,8 @@ class RowMultiple:
     def row_multiple(self, op: Op, over: tuple) -> bool:
         """Whether each row of its output over the trailing dims ``over`` is that row of its input 0 times one nonzero
         number (which may read the row)."""
-        raise NotImplementedError(f"{type(self).__name__} inherits row_multiple without its rule")
+        from ..defn import rows
+        return rows.multiple(term_for(self, op).out, op, over)
 
 
 class Base(NamedTuple):
@@ -2705,13 +2767,6 @@ def released_zeros_stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
 def loaded_table_stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
     """`Primitive.stated` of an op that may read a module buffer loaded at each scale."""
     return (LOADED_TABLE_ENTRIES,) if "buffer" in op.attrs else ()
-
-
-def loaded_table_tail(self, op: Op, tails) -> Tail | None:
-    """`Primitive.entry_tail` of an op that may read a module buffer loaded at each scale: such a table grows with the
-    scale (`LOADED_TABLE_ENTRIES` bounds its RMS, not its largest entry), so no tail is derived; a recorded one is
-    fixed."""
-    return None if "buffer" in op.attrs else Primitive.entry_tail(self, op, tails)
 
 
 _VISIBLE: contextvars.ContextVar = contextvars.ContextVar("visible_keys", default=None)

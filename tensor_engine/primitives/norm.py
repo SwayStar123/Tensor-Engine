@@ -11,7 +11,6 @@ from .. import affine_lineage, lineage, measurable, provenance
 from ..assumptions import (BOUNDED_CENTRED_SHARE, CLAMP_BRANCH_PARTICLES, DELTA_RULE_ROWS,
                            FIXED_EPS_PARTICLES, FIXED_NORM_GROUP_ENTRIES, NORMALISER_TAIL,
                            Stated)
-from ..capture import Law
 from ..checks import Record
 from ..claims import NORM_SIGN_EQUIVARIANT
 from ..errors import DerivationError
@@ -22,8 +21,8 @@ from ..overlap import Carry, Role
 from ..defn.scalar import machine_epsilon
 from ..defn import accumulate, normalise as radial, term
 from ..defn import rules as exponents
-from .base import (ANY, NORMALISED, SCALE,
-                   BaseValue, Dependence, FloorRows, InitRows, Primitive, RowMultiple, Tail, constant_start, couples_slots, floor_bound, floor_read, unknown_value)
+from .base import (ANY, SCALE,
+                   BaseValue, Dependence, FloorRows, InitRows, Primitive, RowMultiple, constant_start, couples_slots, floor_bound, floor_read)
 
 
 # the norm kinds `NORM_SIGN_EQUIVARIANT` proves, and their facts
@@ -213,7 +212,6 @@ def _expression(kind, x, over, groups, axes, gain, eps, clamp):
 
 class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
     kind = "norm"
-    unit_constant = False
     constant_param = True                   # starts at ones
 
     def defn(self, op):
@@ -280,22 +278,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
             return refute_premise(op, d, BOUNDED_CENTRED_SHARE, reason)
         return floor_read(op, d, readers) if self.floored(op) else ()
 
-    def row_multiple(self, op, over):
-        """An uncentred norm over exactly ``over`` (its trailing feature dims, one group) with a known nonzero gain
-        the same on every entry: y = c x / D."""
-        reduction = op.attrs["over"]
-        known = op.param is None or (unknown_value(op) is None and not op.param.zero_init)
-        return (op.attrs["norm_kind"] != "layer" and reduction.axes is None and reduction.groups == 1
-                and reduction.extents == over and known and op.attrs.get("constant_gain", 1.0) != 0)
-
-    def init_rows(self, op, over, rows):
-        # its row's moment is c^2 A(m), A(m) = m / D^2 increasing with A(t m) >= t A(m) for t <= 1 and E A <= A(E m)
-        # (concave): m >= t E m gives A(m) >= t E A, the input's floor
-        return rows.of(op.inputs[0], over) if self.row_multiple(op, over) else None
-
-    def floor_rows(self, op):
-        return op.attrs["over"].extents
-
     def unattained_inputs(self, op, claim, graph):
         if claim.name == f"{op.attrs['norm_kind']}_norm_backward":
             return frozenset() if backward_entries(op, graph) else frozenset({0})
@@ -329,12 +311,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         if p is not None:
             attrs["uses"] = graph._parameter_uses(x, p.out_dims, name=name)
         return graph._op(Norm.kind, (x,), x.dims, name, param=p, over=over, norm_kind=kind, eps=eps, **attrs)
-
-    def capture_law(self, op, laws, scales):
-        # a per-position rescale keeps a frame or a mean; centring removes the mean's component along all-ones
-        if op.attrs["norm_kind"] == "layer" and laws[0] is Law.MEAN:
-            return Law.UNKNOWN
-        return laws[0]
 
     def sign_equivariant(self, op):
         # g x / r(x), r a sum of squares over one group (`NORM_SIGN_EQUIVARIANT`; permutations with a constant gain);
@@ -373,24 +349,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         read = super().lineage(op, ins, sweep)
         return lineage.unnormed(read) if _feature_group(op) == "growing" else read   # dividing out its input's norm
 
-    def entry_tail(self, op, tails):
-        # a per-position statistic over feature dims with a constant gain g bounds each group's mean square by g^2
-        # whatever the input (ms / (ms + eps) <= 1; a LayerNorm's centred one too; an l2 norm's square sum by 1),
-        # almost surely at init: `NORMALISED` over them. A statistic over positions or batch bounds only their mean
-        over = op.attrs["over"].extents
-        constant = op.param is None or not op.param.zero_init and unknown_value(op) is None
-        if couples_slots(op) or not constant or not all(isinstance(extent, Dim) for extent in over):
-            return None
-        return Tail(NORMALISED, over=frozenset(over))
-
-    def unit_l2_over(self, op):
-        over = op.attrs["over"]
-        unit = (op.attrs["norm_kind"] == "l2" and op.param is None and over.groups == 1
-                and over.axes is None and op.attrs.get("constant_gain", 1.0) == 1.0)
-        if not unit or floor_bound(op):        # at its floor the output is x / eps, below unit
-            return None
-        return over.extents, self.rescaling(op).stated.get(0, ())
-
     def overlap_carry(self, op, i):
         over = op.attrs["over"]
         dims = op.output.dims
@@ -401,24 +359,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
                 or executed != over.extents):
             return None     # one statistic per position over exactly its named axes (a repeated dim leaves one open)
         return Carry(Role.NORM, tuple(map(dims.index, over.extents)))
-
-    def eps_statistic(self, op, xs, w, ctx):
-        import torch
-
-        from ..torch_ops import per_group
-        reduction = op.attrs["over"]
-
-        def per_statistic(t, reduce):       # one entry per statistic
-            return per_group(t, reduction.executed(t.dim()), reduction.split(t.dim()), reduce)
-        x, kind, eps, floor = xs[0].double(), op.attrs["norm_kind"], _eps(op), 0.0
-        if kind == "layer":
-            # centring n entries in the recorded dtype (unit roundoff u) errs by at most n u max|x| per entry: below
-            # that squared, a statistic is indistinguishable from a constant row's zero
-            size = per_statistic(x.abs(), lambda g, axes: g.amax(axes, keepdim=True))
-            floor = (x.numel() // size.numel() * torch.finfo(xs[0].dtype).eps / 2 * size) ** 2
-            x = x - _per_statistic(op, x, lambda g, axes: g.mean(axes, keepdim=True))
-        moment = per_statistic(x.pow(2), lambda g, axes: (g.sum if kind == "l2" else g.mean)(axes, keepdim=True))
-        return moment, eps * eps if op.attrs.get("clamp") else eps, floor    # a clamp compares the root with eps
 
     def tangential_fraction(self, op, use):
         if op.attrs["norm_kind"] == "layer":

@@ -5,16 +5,13 @@ from fractions import Fraction
 
 
 from .. import lineage, provenance
-from ..capture import shifted
 from ..errors import DerivationError
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor
 from ..defn import rules as exponents
 from ..defn import pointwise, term
-from .base import (ALL, KEYS, POSITION, SHIFTS, SUBGAUSSIAN, Dependence,
-                   Primitive, Tail, heavier, mix, own_first, pairwise_contractions, param_along,
-                   passes, released_zeros_stated, scaled_tail,
-                   sign_symmetric_draw, stored_std, weight_gradient, weight_std, use_positions)
+from .base import (ALL, KEYS, POSITION, SHIFTS, Dependence,
+                   Primitive, mix, own_first, pairwise_contractions, passes, released_zeros_stated, sign_symmetric_draw, stored_std, weight_gradient, weight_std, use_positions)
 from ..param_geometry import slice_bounds
 
 
@@ -29,15 +26,6 @@ class AddedParameter(Primitive):
     def sum_rule(self, op, d):
         """The weight gradient over its uses (`weight_gradient`), P_eff the graph's positions."""
         return (weight_gradient(op, d, use_positions(op, d.graph)),) if op.param.trainable else ()
-
-    def entry_tail(self, op, tails):
-        # x + b: b zero, or independent init entries (sub-Gaussian of O(1) variance) along the dims b varies along,
-        # shared over the rest and over all of them if tied (`param_along`), joined with x's tail as operands with
-        # disjoint random sources only are (`heavier`); a pretrained b has no init law
-        if op.param.pretrained is not None:
-            return None
-        b = Tail(SUBGAUSSIAN, param_along(op, op.attrs.get("bias_dims", op.param.shape)))
-        return scaled_tail(op, tails[0] if op.param.zero_init else heavier(op, tails[0], b))
 
     rule_set, assumes, own_stated = exponents.declare("bias", exponents.shift())
 
@@ -96,13 +84,6 @@ class AddedParameter(Primitive):
                     to[slot[2]] = outs[0]                   # a bias_dims or out_dims slot
         return tuple(stored), to
 
-    def law(self, op, ins, sweep):
-        return None if _shifts(op, sweep) else ins[0]      # plus zero or an independent Gaussian vector
-
-    def channel_law(self, op, inner):
-        """A zero-init bias is the identity at init."""
-        return inner() if op.param.zero_init and op.param.pretrained is None else None
-
     def init(self, op, shape, scale, ctx):
         """Zero, as in practice, unless the graph declares the bias randomly initialised (zero_init=False)."""
         import torch
@@ -111,7 +92,6 @@ class AddedParameter(Primitive):
 
 class Bias(AddedParameter):
     kind = "bias"
-    unit_constant = False
     builders = ("bias",)
 
     def defn(self, op):
@@ -178,9 +158,6 @@ class Bias(AddedParameter):
     def validate_shape(self, op, ctx) -> None:
         if op.attrs.get("param_slice") is not None:
             self._slice_bounds(op, ctx.size(op.param.out_dims[0]), ctx.size(op.attrs["bias_dims"][0]))
-
-    def capture_law(self, op, laws, scales):
-        return shifted(laws[0])
 
     rule_set = AddedParameter.rule_set      # owned here: its claims are Bias's (`claim_readers`, `rulelang.lean`)
     claims = rule_set.claims()

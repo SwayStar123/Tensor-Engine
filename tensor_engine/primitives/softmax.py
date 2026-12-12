@@ -72,7 +72,6 @@ TWO_VISIBLE_KEYS = Stated(
 
 class Softmax(Primitive):
     kind = "softmax"
-    unit_constant = False
     normalises = (VISIBLE, (0,))
 
     def defn(self, op):

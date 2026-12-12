@@ -44,7 +44,6 @@ def _expression(stream, value, depth=None):
 class StreamMap(Primitive):
     kind = "stream_map"
     rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(fold.through, 2))
-    unit_constant = False
     stream_role = "update"
 
     builders = ("stream_map",)
@@ -92,12 +91,6 @@ class StreamMap(Primitive):
                           mono_max(one_changes) if one_changes else None, None,
                           mono_max(changes) if changes else None,
                           "not derived: the map's write x -> T(x) - x is a difference of equal scales", SUMMED_BOUND)
-
-    def capture_law(self, op, laws, scales):
-        return laws[1]
-
-    def entry_tail(self, op, tails):
-        return tails[1]
 
     def dependence(self, op):
         return Dependence()

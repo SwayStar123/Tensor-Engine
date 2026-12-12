@@ -619,26 +619,50 @@ def test_primitive_laws_on_a_lookup_stream():
 
 def test_primitive_capture_laws_by_branch():
     """Representative propagation, join, normalization, product, and concatenation branches are checked directly."""
-    from types import SimpleNamespace
-
     from tensor_engine.exponents import mono_max
     from tensor_engine.primitives import of
 
     F, M, D, U = Law.FRAME, Law.MEAN, Law.DIFFUSE, Law.UNKNOWN
-
-    def tensor(name, size=Mono(), producer=None):
-        return SimpleNamespace(name=name, size=size, producer=producer)
+    g = Graph()
+    d, e = g.dim("d", base_size=4), g.dim("e", base_size=4)
+    x, y = [g.input(f"x{i}", d, "dense") for i in range(2)]
+    scores = g.input("scores", e, "dense")
+    values = g.input("values", (e, d), "dense")
+    stack = g.depth_stack(x, "stack")
+    stream = g.stream(x, "stream", Mono())
+    mixing = g.sinkhorn(g.input("logits", (e, e), "dense"), e, e, "balanced")
+    start = g.stream(g.expand(x, (e, d), "start", new=(0,)), "streams", Mono())
+    pair = g.contract(x, y, (d,), "pair")
+    masked = g.keymask(pair, "masked", "window", count=2)
+    ops = [g.linear(x, e, "linear"), stack, g.expand(x, (e, d), "copies", new=(0,)),
+           g.gain(x, "gain", (d,)), g.grouped(values, e, d, "grouped"), g.scale(x, Mono()),
+           g.stop_gradient(x), stream, g.route(scores, values, e, Mono(), "route", top_base_size=1), masked, mixing,
+           g.delta_rule(x, y, x, None, None, "scan"), g.dropout(x), g.position_reduce(x, "reduce"),
+           g.shortconv(x, e, "conv"), g.pool(x, y, e, "pool"), g.attend(pair, x, "attend"), g.add(x, y),
+           g.residual(stream, y, "res", Mono()), g.lerp(x, y, "interp", "step"),
+           g.depth_push(stack, y, "push"), g.depth_read(stack, "read", partial=y),
+           g.hyper_residual(start, mixing, scores, x, "update", Mono()),
+           g.rope(x, "rotated", d), g.bias(x, "bias"), g.offset(x, "offset", value=1), g.mul(x, y),
+           g.concat([x, y], (g.dim("twice", base_size=8),), "joined")]
+    by_kind = {z.producer.kind: z.producer for z in ops}
 
     class Scales(dict):
         assumptions = Assumptions()
 
     def law(kind, laws, attrs=None, sizes=None, scales=None, assumptions=Assumptions()):
-        sizes = sizes or [Mono()] * len(laws)
-        inputs = [tensor(f"x{i}", size) for i, size in enumerate(sizes)]
-        op = SimpleNamespace(kind=kind, inputs=inputs, attrs=attrs or {})
-        values = Scales(scales or {x.name: Mono() for x in inputs})
-        values.assumptions = assumptions
-        return of(op).capture_law(op, laws, values)
+        if kind == "mix":
+            op = g.mix(scores, values, e, f"mix{len(g.ops)}", keys=attrs["keys"]).producer
+        elif kind == "norm":
+            op = g.norm(x, f"norm{len(g.ops)}", kind=attrs["norm_kind"]).producer
+        elif kind == "reshape":
+            op = (g.slice(x, (d,), "pick", position_index=(1, 0)) if attrs else g.reshape(x, (e,), "view")).producer
+        else:
+            op = by_kind[kind]
+        if sizes is not None:
+            assert [v.size for v in op.inputs] == sizes
+        values_at = Scales(scales or {v.name: Mono() for v in op.inputs})
+        values_at.assumptions = assumptions
+        return of(op).capture_law(op, laws, values_at)
 
     passthrough = ("linear", "depth_stack", "expand", "gain", "grouped", "scale", "stop_gradient", "stream")
     for kind in passthrough:
@@ -676,8 +700,7 @@ def test_primitive_capture_laws_by_branch():
     assert law("mul", [D, F]) is U
     joint = Assumptions(capture_joint_law="independent")
     assert law("mul", [D, D], assumptions=joint) is D
-    x = tensor("x")
-    square = SimpleNamespace(kind="mul", inputs=[x, x], attrs={})
+    square = g.mul(x, x).producer
     assert of(square).capture_law(square, [D, D], Scales()) is M          # x * x >= 0: a mean whatever the joint law
     assert law("route", [F, D], assumptions=joint) is D
     assert law("pool", [D, F], assumptions=joint) is D
@@ -691,7 +714,7 @@ def test_primitive_capture_laws_by_branch():
     assert law("concat", [D, M], scales={"x0": envelope, "x1": small}) is D
     # the input selection squares the envelope scale like the law does: 2*max(w, d) leads 2*w, while the raw max(w, d)
     # would cross 2*w
-    cat = SimpleNamespace(kind="concat", inputs=[tensor("x0"), tensor("x1")], attrs={})
+    cat = by_kind["concat"]
     assert of(cat).capture_inputs(cat, [D, M], {"x0": envelope, "x1": Mono.of(width=1)}) == (0,)
 
 
@@ -723,11 +746,9 @@ def test_delta_rule_capture_requires_joint_score_value_independence():
 ])
 def test_activation_capture_metadata(fn, scale, input_law, expected):
     """Exact activation metadata determines zero versus nonzero Gaussian means."""
-    from types import SimpleNamespace
-
     from tensor_engine.primitives import of
-    x = SimpleNamespace(name="x")
-    op = SimpleNamespace(kind="act", inputs=[x], attrs={"fn": fn})
+    g = Graph()
+    op = g.act(g.input("x", g.dim("d"), "dense"), fn).producer
     assert of(op).capture_law(op, [input_law], {"x": scale}) is expected
 
     from tensor_engine.activations import ACTIVATIONS

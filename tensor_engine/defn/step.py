@@ -104,28 +104,6 @@ def _source(node):
     return node
 
 
-def _window(d, weights, values):
-    from .step_window import weighted_window
-    from .contractions import normalized
-    parts = normalized(weights)
-    if parts is None or parts[1].sort != t.ENTRIES or parts[2] is not None:
-        return None
-    logits, axis, _ = parts
-    if isinstance(values, t.Move) and isinstance(values.ix, t.Cat):
-        if not isinstance(logits, t.Move) or logits.ix != values.ix:
-            return None
-        overlap = True
-    else:
-        overlap = False
-    windows = [m for x in (values, logits) for m in t.walk(x) if isinstance(m, t.Move)
-               and isinstance(m.ix, t.Aff) and m.ix.tap is not None]
-    if len(windows) == 2 and windows[0].ix == windows[1].ix:
-        frame = windows[0].ix
-        if frame.stride == frame.kernel and (overlap or axis == frame.tap):
-            return weighted_window(d, frame, overlap)
-    return None
-
-
 def _ein(d, product):
     from . import step_projection, step_rows, step_weighted
     from .key_sum import over_keys
@@ -174,7 +152,9 @@ def _read(d):
         case t.Co(fn="where", args=(condition, t.Input(), t.Const())):
             return mask(d.op, condition)
         case t.Red(how="sum", arg=t.Co(fn="mul", args=(weights, values))):
-            return _window(d, weights, values)
+            from .step_window import weighted_window
+            window = contractions.window(weights, values)
+            return weighted_window(d, *window) if window else None
         case t.Co(fn="mul", args=(t.Ein() as product, t.Fac())) | (t.Ein() as product):
             return _ein(d, product)
         case t.Move(ix=t.Cat()):

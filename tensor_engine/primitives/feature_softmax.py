@@ -44,7 +44,6 @@ ROOT_DEGREES = (1, 3, 5)            # odd binomial-series degrees tried (`_root`
 
 class FeatureSoftmax(Primitive):
     kind = "feature_softmax"
-    unit_constant = False
     normalises = (OVER, (0,))
 
     def defn(self, op):

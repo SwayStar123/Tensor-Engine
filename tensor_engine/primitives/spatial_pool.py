@@ -193,7 +193,6 @@ def _fixed(x, config, maximum):
 class SpatialPool(Primitive):
     kind = "spatial_pool"
     assumes = ()
-    unit_constant = False
     builders = ("spatial_pool",)
 
     def index_map(self, op):

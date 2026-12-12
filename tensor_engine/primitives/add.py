@@ -3,14 +3,12 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from ..capture import join_scaled, leading_indices
 from ..graph import Graph, Tensor
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import (AT_LEAST, EXACT, KEPT, MASKED, NONNEGATIVE, POSITIVE, RELEASED,
-                   ZERO, BaseValue, Dependence, InitRows, Primitive, Sums, centred_write, heavier,
-                   mix, own_sum, released_zeros_stated, scaled_tail, union_restrictions,
-                   visible_keys, zero_write, NONPOSITIVE, entry_ceiling, entry_floor)
+from .base import (KEPT, MASKED, NONNEGATIVE, POSITIVE, RELEASED,
+                   ZERO, BaseValue, Dependence, InitRows, Primitive, Sums, mix, own_sum, released_zeros_stated, union_restrictions,
+                   visible_keys, NONPOSITIVE, entry_ceiling, entry_floor)
 
 
 def _expression(a, b):
@@ -21,23 +19,6 @@ class Add(BaseValue, InitRows, Primitive):
     kind = "add"
     rule_set, assumes, own_stated = exponents.declare(kind, exponents.binary("add"))
     claims = rule_set.claims()
-    unit_constant = False
-    def base_value(self, op, bases, graph):
-        """A term's own beside a zero write (`zero_write`); at least an exact or lower-bounded term's beside a centred
-        write (`centred_write`: E |a + b|^2 = E |a|^2 + E |b|^2); else not derived."""
-        if len(op.inputs) != 2:
-            return None
-        for i, base in enumerate(bases):
-            other = op.inputs[1 - i]
-            if base is None or other.dims != op.output.dims:
-                continue
-            if zero_write(other):
-                return base
-            write = centred_write(other, op.inputs[i])
-            if write is not None and base.side in (EXACT, AT_LEAST):
-                return base._replace(side=AT_LEAST, lower=None, centred=base.centred & write)
-        return None
-
     builders = ("add",)
 
     def defn(self, op):
@@ -51,11 +32,6 @@ class Add(BaseValue, InitRows, Primitive):
         graph._same(a, b)
         return graph._op(Add.kind, (a, b), a.dims, name or f"{a.name}+{b.name}")
 
-    def entry_tail(self, op, tails):
-        # ||a + b||_psi2 <= ||a||_psi2 + ||b||_psi2; independent along a dim only for operands with disjoint random
-        # sources (`heavier`)
-        return scaled_tail(op, heavier(op, *tails))
-
     def entry_floor(self, op, floors):
         # a + b >= m + 0 when one is floored at m > 0 and the other nonnegative
         if op.has_factor or None in floors:
@@ -65,12 +41,6 @@ class Add(BaseValue, InitRows, Primitive):
     def entry_ceiling(self, op, floors, ceilings):
         # a sum of nonpositive terms
         return NONPOSITIVE if not op.has_factor and all(c is not None for c in ceilings) else None
-
-    def capture_law(self, op, laws, scales):
-        return join_scaled(laws, [scales[t.name] for t in op.inputs])
-
-    def capture_inputs(self, op, laws, scales):
-        return leading_indices([scales[t.name] for t in op.inputs])
 
     stated = released_zeros_stated
 
@@ -98,9 +68,6 @@ class Add(BaseValue, InitRows, Primitive):
 
     def own_gains(self, op):
         return own_sum()
-
-    def init_rows(self, op, over, rows):
-        return rows.summed([(t, rows.d.forward[t.name]) for t in op.inputs], over)
 
     def constants(self, op, step):
         return step.constants[0] + step.constants[1]

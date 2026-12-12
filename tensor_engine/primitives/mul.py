@@ -1,17 +1,13 @@
 """mul: the elementwise product a * b of two activations (e.g. a GLU gate)."""
 from __future__ import annotations
 
-from collections import Counter
 
 from .. import rules
-from ..assumptions import JOINT_CAPTURE_INDEPENDENCE, JointLaw
-from ..capture import Law
 from ..exponents import mono_max
 from ..graph import Graph, Tensor
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import (NARROWED, ZERO, Dependence, OwnGains, Primitive, Sums, heavier,
-                   scaled_tail, subgaussian)
+from .base import (NARROWED, ZERO, Dependence, OwnGains, Primitive, Sums)
 
 
 def _expression(a, b):
@@ -22,7 +18,6 @@ class Mul(Primitive):
     kind = "mul"
     rule_set, assumes, own_stated = exponents.declare(kind, exponents.binary("mul"))
     claims = rule_set.claims()
-    unit_constant = False
     builders = ("mul",)
 
     def defn(self, op):
@@ -36,27 +31,6 @@ class Mul(Primitive):
         """Elementwise product of two activations (e.g. a GLU gate)."""
         graph._same(a, b)
         return graph._op(Mul.kind, (a, b), a.dims, name or f"{a.name}*{b.name}")
-
-    def entry_tail(self, op, tails):
-        # a bounded factor keeps the other's tail (`heavier`: independent where both are, if their random sources are
-        # disjoint); two sub-Gaussian ones make a sub-exponential (h * h)
-        return scaled_tail(op, heavier(op, *tails)) if sum(map(subgaussian, tails)) <= 1 else None
-
-    def capture_law(self, op, laws, scales):
-        if Law.UNKNOWN in laws:
-            return Law.UNKNOWN
-        powers = sum((_powers(x) for x in op.inputs), Counter())
-        if Law.DIFFUSE in laws and max(powers.values()) > 1:
-            # a product of powers of shared factors: of even powers it is >= 0 with a Theta(1) mean share (x * x has
-            # mean E x^2); else its law is not derived (x^3 of a symmetric x is centred, of a skewed one not)
-            return Law.MEAN if all(k % 2 == 0 for k in powers.values()) else Law.UNKNOWN
-        if Law.DIFFUSE not in laws:
-            return Law.FRAME if laws == [Law.FRAME, Law.FRAME] else Law.MEAN
-        return Law.DIFFUSE if scales.assumptions.capture_joint_law is JointLaw.INDEPENDENT else Law.UNKNOWN
-
-    def capture_stated(self, op, laws, scales):
-        used = Law.DIFFUSE in laws and self.capture_law(op, laws, scales) is Law.DIFFUSE
-        return (JOINT_CAPTURE_INDEPENDENCE,) if used else ()
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """Centre each product VJP exactly to first order: ``d(g b) = dg b + g db``."""
@@ -93,13 +67,3 @@ class Mul(Primitive):
     def predict(self, op, xs, ctx):
         (x, rho), (y, sigma) = xs
         return x * y, rho * sigma
-
-
-def _powers(t, seen=None) -> Counter:
-    """The factors of a chain of `mul` ops ending at ``t`` (each a tensor no `mul` produced) with their powers."""
-    seen = {} if seen is None else seen
-    if t.producer is None or t.producer.kind != Mul.kind:
-        return Counter({t.name: 1})
-    if t.name not in seen:
-        seen[t.name] = sum((_powers(x, seen) for x in t.producer.inputs), Counter())
-    return seen[t.name]

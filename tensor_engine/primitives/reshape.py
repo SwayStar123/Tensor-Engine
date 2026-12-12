@@ -10,7 +10,6 @@ import numpy as np
 
 from ..defn import movement, reads, term
 from .. import coordinates, lineage, rulelang
-from ..capture import Law
 from ..errors import UnlinkedAxes, UnsupportedMeasurementError
 from ..exponents import ONE
 from ..graph import Dim, Graph, Tensor, count_value, total_size
@@ -19,8 +18,8 @@ from ..lipschitz import UNIT_BOUND, Bound, const, feature_axes, trailing
 from ..overlap import Carry, Role
 from ..physical_layout import expanded
 from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
-from .base import (KEPT, MOVES_COORDINATES, NORMALISED, POSITION, BaseValue, Dependence, InitRows,
-                   Primitive, Sums, Tail, laid_out_pairwise, own_first, passes)
+from .base import (KEPT, MOVES_COORDINATES, POSITION, BaseValue, Dependence, InitRows,
+                   Primitive, Sums, laid_out_pairwise, own_first, passes)
 from .dependence import Gather
 
 OUTPUT_SIZE, INPUT_SIZE = Var("output_size"), Var("input_size")
@@ -215,13 +214,6 @@ def _reshape(op):
 class Reshape(BaseValue, InitRows, Gather, Primitive):
     kind = "reshape"
     assumes = ()
-    unit_constant = False
-    def base_value(self, op, bases, graph):
-        """Its input's where it keeps every entry once (a regroup, permutation or view); a selection: not derived."""
-        if bases[0] is None or {"select", "slice", "position_index", "physical_index"} & set(op.attrs):
-            return None
-        return bases[0]._replace(centred=frozenset(), mean_over=frozenset())      # a regroup may merge a copy axis
-
     def vanishing_order(self, op, orders, n):
         """A plain feature reshape: S is n of the input's entries; a permutation, select or physical view: not
         derived."""
@@ -317,35 +309,11 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
                           "the input")),))
     claims = rule_set.claims()
 
-    def init_rows(self, op, over, rows):
-        x = op.inputs[0]            # a plain regroup of every feature: a row holds the same entries
-        return rows.of(x, x.dims) if not op.attrs and over == op.output.dims else None
-
     def keeps_entries(self, op):
         return not _unspecified(op) and super().keeps_entries(op)
 
-    def entry_tail(self, op, tails):
-        # a position selection (a gather of rows, no feature selected): each output row is an input row, its tails
-        # kept. A regroup keeps the entries, independent along a dim whose coordinate it keeps (`local_along`: the
-        # same slices), and along every output dim if they were along every input dim at one position each
-        x, tail = op.inputs[0], tails[0]
-        if "position_index" in op.attrs and "select" not in op.attrs and op.output.dims == x.dims:
-            return tail
-        kept = super().entry_tail(op, tails)
-        if kept is None:
-            return None
-        if kept.law == NORMALISED:          # its groups' mean squares, kept where each group keeps its slices
-            return kept if all(d in op.output.dims and self.local_along(op, d, 0) is True for d in kept.over) else None
-        if frozenset(x.dims) <= kept.along and _keeps_positions(op):
-            return Tail(kept.law, frozenset(op.output.dims))
-        return Tail(kept.law, frozenset(d for d in kept.along
-                                        if d in op.output.dims and self.local_along(op, d, 0) is True))
-
     def exact_quantities(self, op):
         return ("forward", "grad", "delta") if self.keeps_entries(op) else ()
-
-    def channel_law(self, op, inner):
-        return inner() if self.keeps_entries(op) else None
 
     def held_coordinates(self, op, held):
         # the executed index map, positions kept: an axis order moves whole axes (`axis_links`); a regroup is row-major
@@ -440,9 +408,6 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
 
     def own_gains(self, op):
         return own_first(MOVES_COORDINATES)
-
-    def capture_law(self, op, laws, scales):
-        return Law.UNKNOWN if "position_index" in op.attrs else laws[0]
 
     def invariance(self, op, out, copies):
         # exact shift invariance (not a scale's): a shift the same at every position stays one under a selection of

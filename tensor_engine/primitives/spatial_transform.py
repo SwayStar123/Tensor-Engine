@@ -69,7 +69,6 @@ def _nearest(x, i, scale):
 class SpatialTransform(Gather, Primitive):
     kind = "spatial_transform"
     assumes = ()
-    unit_constant = False
     builders = ("spatial_transform",)
 
     sums = Sums.NONE  # padding, resizing, a roll: its backward adds a fixed window of copies, not a scaling axis
@@ -105,9 +104,6 @@ class SpatialTransform(Gather, Primitive):
 
     rule_set = rulelang.RuleSet("spatial_transform", forward=Cat(Input(0), If(Flag("inserts_constant"), ONE_, NOTHING)),
                                delta=DX, backward=(G,))
-
-    def law(self, op, ins, sweep):
-        return None if inserts_constant(op.attrs["transform"]) else super().law(op, ins, sweep)    # padding constants
 
     def dependence(self, op):
         return Dependence()     # its input's entries rearranged

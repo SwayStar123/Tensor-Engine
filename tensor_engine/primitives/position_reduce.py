@@ -6,7 +6,6 @@ from typing import Literal, get_args
 
 from .. import provenance
 from ..assumptions import Stated
-from ..capture import averaged
 from ..errors import DerivationError, FirstStepRefused, UnsupportedMeasurementError
 from ..exponents import ONE, is_mono
 from ..graph import count_value
@@ -41,7 +40,6 @@ def _reduction_size(reduced):
 
 class PositionReduce(Primitive):
     kind = "position_reduce"
-    unit_constant = False
     claims = ("EQUICORRELATED_SUM",)
     builders = ("position_reduce",)
     output_factor = True
@@ -91,9 +89,6 @@ class PositionReduce(Primitive):
         return graph._op(PositionReduce.kind, (x,), x.dims, name, reduce_axes=tuple(axes), keepdim=keepdim,
                          reduced_dims=reduced, size=size, operation=operation, factor=factor,
                          untracked_position_count=size, **extra)
-
-    def capture_law(self, op, laws, scales):
-        return averaged(laws[0])
 
     def sum_rule(self, op, d):
         return (reduction_sum(op, d, self.assumes),)

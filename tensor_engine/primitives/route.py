@@ -45,12 +45,10 @@ from types import MappingProxyType
 from .. import certified, claims as claim_set, core, provenance, rules
 from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, LIMITING_MEMBER_TAIL, TAIL_CHANCE,
                            TAIL_SHORTFALL, EXPERT_CONTRAST,
-                           JOINT_CAPTURE_INDEPENDENCE, ROUTE_CROSSING,
+                           ROUTE_CROSSING,
                            ROUTED_SELECTION, SUMMED_ROUTER_UPDATE,
                            FIXED_COUNT_ROUTER_UPDATE, RESCALED_ROUTED_UPDATE, TWO_SCALE_SELECTION,
-                           UNSPLIT_ROUTED_UPDATE, UNSPLIT_ROUTER_UPDATE, Decided, Decision, GradientScale, JointLaw,
-                           NotDerived, Stated, Structure)
-from ..capture import Law, averaged
+                           UNSPLIT_ROUTED_UPDATE, UNSPLIT_ROUTER_UPDATE, Decided, Decision, GradientScale, NotDerived, Stated, Structure)
 from ..crossover import BaseCount, Crossover
 from ..errors import DerivationError
 from ..exponents import ONE, Mono
@@ -359,7 +357,6 @@ def _expression(normalize, n, s, values, out, *, bias=None, count=None, eps=None
 
 class Route(Primitive):
     kind = "route"
-    unit_constant = False
     output_factor = True
 
     def defn(self, op):
@@ -524,17 +521,6 @@ class Route(Primitive):
         exact = op.attrs["normalize"] and not op.attrs["eps"]
         return ((reference if exact and op.attrs["top"] != ONE and top_base(op) == 1 else ())
                 + _unsplit_router(op, assumptions) + _rescaled_refused(op, assumptions))
-
-    def capture_law(self, op, laws, scales):
-        if scales.assumptions.capture_joint_law is JointLaw.UNKNOWN:
-            return Law.UNKNOWN
-        return averaged(laws[1])
-
-    def capture_inputs(self, op, laws, scales):
-        return (1,)
-
-    def capture_stated(self, op, laws, scales):
-        return (JOINT_CAPTURE_INDEPENDENCE,) if self.capture_law(op, laws, scales) is not Law.UNKNOWN else ()
 
     def invariance(self, op, out, copies):
         # a small change keeps the selection: a per-position factor on the scores leaves normalised weights

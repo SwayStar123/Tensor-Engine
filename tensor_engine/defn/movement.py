@@ -70,3 +70,34 @@ def view(op, out):
             return False
         out = out.args[0]
     return isinstance(out, term.Input)
+
+
+def selects_positions(out):
+    """A gather of whole positions can change the population, but preserves a bound on each row."""
+    return any(isinstance(n, term.Move) and isinstance(n.ix, term.Gat) and n.ix.axis.sort in (
+        term.POSITION, term.KEY) for n in term.walk(out))
+
+
+def keeps_positions(out):
+    """A regroup within a position reindexes features alone and leaves each other label in place."""
+    while isinstance(out, term.Move):
+        x, = out.args
+        if isinstance(out.ix, term.Radix):
+            if any(l.sort != term.FEATURE for l in (*out.ix.axes, *out.ix.outs)):
+                return False
+            if not out.ix.axes and any(l.sort != term.FEATURE and x.labels[i] != l
+                                       for i, l in enumerate(out.labels)):
+                return False
+        elif not isinstance(out.ix, term.Aff) or out.ix.axis.sort != term.FEATURE:
+            return False
+        out = x
+    return isinstance(out, term.Input)
+
+
+def pads(out):
+    """A nonzero fill can introduce a distinct position law. Negative padding only crops."""
+    for node in term.walk(out):
+        if isinstance(node, term.Move) and isinstance(node.ix, term.Aff) and node.ix.fill:
+            if any(not isinstance(n, int) or n > 0 for n in (node.ix.lo, node.ix.hi)):
+                return True
+    return False

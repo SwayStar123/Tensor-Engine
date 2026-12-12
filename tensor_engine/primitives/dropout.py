@@ -21,7 +21,6 @@ import math
 from dataclasses import replace
 from typing import Literal, get_args
 
-from ..capture import averaged
 from ..errors import FirstStepRefused
 from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
@@ -41,7 +40,6 @@ def _expression(x, law, per_example):
 
 class Dropout(Primitive):
     kind = "dropout"
-    unit_constant = False
     def entry_floor(self, op, floors):
         return NONNEGATIVE if floors[0] else None       # a sign-preserving mask: kept entries scale, dropped ones are 0
 
@@ -89,9 +87,6 @@ class Dropout(Primitive):
             raise ValueError(f"dropout rate {p} is not in [0, 1)")
         return graph._op(Dropout.kind, (x,), x.dims, name or f"dropout({x.name})", factor=ratio, p=p, per=per,
                          free_axes=free_axes)
-
-    def capture_law(self, op, laws, scales):
-        return averaged(laws[0])             # fresh masks: a dictionary's mean stays, its finite support does not
 
     def noise_channel(self, op):
         return NOISE_CHANNEL[op.attrs["per"]]
