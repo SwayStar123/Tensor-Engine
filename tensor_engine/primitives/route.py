@@ -432,11 +432,11 @@ class Route(Primitive):
         weights = term.co("mul", s, selected)
         if op.attrs["normalize"]:
             total = term.red("sum", (n,), weights, "normaliser")
-            weights = term.co("div", weights, term.co("add", total, term.Const((), lambda ctx: op.attrs["eps"])),
+            weights = term.co("div", weights, term.co("add", total, term.Const((), op.attrs["eps"])),
                               grads=(None, "normaliser gradient"))
         out = term.ein(term.laid_out(op.output, d), weights, term.Input(term.laid_out(values, (n, *d)), 1),
                        name="forward", grads=("score gradient", None))
-        scale = term.co("mul", term.Const((), lambda ctx: op.attrs["base_scale"]), term.Fac())
+        scale = term.co("mul", term.Const((), op.attrs["base_scale"]), term.Fac())
         return term.Defn(term.co("mul", out, scale), lambda xs, w, ctx: torch_ops.route(
             xs[0], xs[1], executed_k(op, ctx), op.attrs["normalize"], executed_scale(op, ctx),
             bias=executed_bias(op, ctx.buffer), eps=op.attrs["eps"]))

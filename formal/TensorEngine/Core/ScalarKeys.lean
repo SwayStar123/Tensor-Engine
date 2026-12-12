@@ -65,7 +65,7 @@ def Pair.inputs : Pair → List Nat
     always has a finite logit, but *ordinary* weights may still all vanish. -/
 def Pair.empty (own masked empty : Bool) : Pair → Bool
   | .mask _ g => masked || !(g.nonempty own)
-  | .weights _ _ => empty
+  | .weights _ sink => empty || sink
   | _ => true
 
 def rowSafe (masked empty sink : Bool) : Bool := sink || !masked || !empty
@@ -155,10 +155,6 @@ def project (prog : Array Node) (shape : Array Layout) : Option Pair := do
     return .point (← inputAt prog a) .lost (if preservesZero fn then .narrowed else .lost)
   | _ => none
 
-end TensorEngine.Core.Scalar
-
-namespace TensorEngine.Core.Scalar
-
 /-- Row data for a max-shifted softmax. The only possible lack of a unit summand is
     an all-masked row, when no finite sink is present. -/
 def normalized (prog : Array Node) : Option (Nat × Nat × Bool) := do
@@ -169,6 +165,6 @@ def normalized (prog : Array Node) : Option (Nat × Nat × Bool) := do
 
 def rowFact (sink masked empty : Bool) : Fact :=
   let safe := rowSafe masked empty sink
-  { safe, range := { sign := { nn := true }, finite := safe, bounds := some (0,1) } }
+  { safe, range := if safe then { sign := { nn := true }, bounds := some (0,1) } else unknown }
 
 end TensorEngine.Core.Scalar

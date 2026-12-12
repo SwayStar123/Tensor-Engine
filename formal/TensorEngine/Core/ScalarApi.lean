@@ -31,6 +31,7 @@ def instruction : Parser Op := do
   | "param" => .param <$> nat <*> flag
   | "const" => .const <$> rat
   | "mask" => pure .mask
+  | "eps" => pure .epsilon
   | "leaf" => pure .leaf
   | "sel" => .sel <$> nat
   | "co" => .co <$> token

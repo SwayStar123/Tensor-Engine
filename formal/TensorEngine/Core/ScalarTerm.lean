@@ -9,6 +9,7 @@ inductive Op
   | param (slot : Nat) (fixed : Bool)
   | const (q : Rat)
   | mask
+  | epsilon
   | leaf
   | sel (axis : Nat)
   | co (fn : String)
@@ -62,6 +63,7 @@ def transfer (env : Env) (st : Array Fact) (node : Node) : Fact :=
       range := { sign := if env.zeros.getD k false then zero else {} } }
   | .const q =>
     { form := if q == 0 then .other else .fixed, range := { sign := literal env.precision q } }
+  | .epsilon => { form := .fixed, range := { sign := positive } }
   | .mask => { range := { finite := false, masked := true } }
   | .leaf | .state => {}
   | .sel axis => { safe := x.safe, form := .selector axis, range := { sign := { nn := true } } }

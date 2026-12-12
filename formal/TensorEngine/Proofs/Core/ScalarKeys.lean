@@ -39,21 +39,32 @@ private theorem sum_nn (xs : List ℝ) (nn : ∀ x ∈ xs, 0 ≤ x) : 0 ≤ xs.s
     rw [List.sum_cons]
     exact add_nonneg (nn a (by simp)) (ih fun x h => nn x (List.mem_cons_of_mem a h))
 
-theorem softmax_safe {masked empty sink : Bool} (weights : List ℝ)
-    (nn : ∀ x ∈ weights, 0 ≤ x)
-    (unit : (sink ∨ ¬masked ∨ ¬empty) → (1 : ℝ) ∈ weights)
-    (safe : (rowFact sink masked empty).safe) : 0 < weights.sum := by
-  have one := unit (by simpa [rowFact, rowSafe, or_assoc] using safe)
-  clear safe unit
+/-- The measured exponential may underflow arbitrarily far, but stays
+    nonnegative and is exactly one at zero. The shift is taken over finite logits. -/
+theorem softmax_safe {masked empty sink : Bool} (xs : List ℝ)
+    (visible : (sink ∨ ¬masked ∨ ¬empty) → xs ≠ [])
+    (exp : ℝ → ℝ) (nn : ∀ t, 0 ≤ exp t) (unit : exp 0 = 1)
+    (safe : (rowFact sink masked empty).safe) :
+    ∃ m ∈ xs, (∀ x ∈ xs, x ≤ m) ∧ 0 < (xs.map (fun x => exp (x - m))).sum := by
+  have ne := visible (by simpa [rowFact, rowSafe, or_assoc] using safe)
+  let m := xs.max ne
+  refine ⟨m, List.max_mem ne, ?_, ?_⟩
+  · intro x hx
+    exact List.le_max_of_mem hx
+  have one : (1 : ℝ) ∈ xs.map (fun x => exp (x - m)) :=
+    List.mem_map.mpr ⟨m, List.max_mem ne, by simp [unit]⟩
+  have nonneg : ∀ t ∈ xs.map (fun x => exp (x - m)), 0 ≤ t := by
+    intro t ht
+    obtain ⟨x, _, rfl⟩ := List.mem_map.mp ht
+    exact nn _
+  generalize xs.map (fun x => exp (x - m)) = weights at one nonneg ⊢
   induction weights with
   | nil => simp at one
-  | cons a xs ih =>
-    have tail := fun x hx => nn x (List.mem_cons_of_mem a hx)
+  | cons a rest ih =>
+    have tail := fun x hx => nonneg x (List.mem_cons_of_mem a hx)
     rw [List.sum_cons]
     rcases List.mem_cons.mp one with rfl | l
-    · exact add_pos_of_pos_of_nonneg zero_lt_one (sum_nn xs tail)
-    · exact add_pos_of_nonneg_of_pos (nn a (by simp)) (ih tail l)
-
-theorem hidden_weight (denom : ℝ) : (0 : ℝ) / denom = 0 := zero_div _
+    · exact add_pos_of_pos_of_nonneg zero_lt_one (sum_nn rest tail)
+    · exact add_pos_of_nonneg_of_pos (nonneg a (by simp)) (ih l tail)
 
 end TensorEngine.Core.Scalar

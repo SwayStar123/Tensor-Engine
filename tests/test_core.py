@@ -213,6 +213,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     pairs = list(product(_scales()[4:], repeat=2))
     built = [(core.scale_max(x, y), core.scale_add(x, y)) for x, y in pairs]
     core.clear_cache()
+    attention = transformer()
     monkeypatch.setattr(core, "_LIB", None)
     batch = Mono.of(batch=1)
     assert Exposure().seen(batch) is batch
@@ -248,7 +249,9 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert copies.ties(audit.tied_copies(), "n") is False
     assert vanish.zero_set(("x",), 0) == vanish.UNDECIDED
     assert gauss_quad.parities(("x",), (0, 0)) == (gauss_quad.UNKNOWN,) * 2
-    assert separable.separable(transformer(), "W_up1") is False
+    assert separable.separable(attention, "W_up1") is False
+    masked = next(op for op in attention.ops if op.kind == "softmax")
+    assert of(masked).visible_keys(masked).pairs is None
     assert core.half_line_moments("pow relu 2") is None
     assert {core.structure(d) for d in ("elementwise", "spectral _", "balanced 1 1")} == {Structure.ALIGNED}
     assert {core.update_rank(d) for d in ("spectral 1:1", "spectral exact", "balanced 1 2")} == {None}

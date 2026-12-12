@@ -27,6 +27,7 @@ from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag,
                         Str, Sub, Sum, Term, Var, broadcast_pick, claim, str_eq)
 from ..rulelang import semantics
 from ..defn import term
+from ..defn.scalar import machine_epsilon
 from .base import (first_order, ANY, AT_LEAST, AT_MOST, EXACT, FEATURES, MAPS, NORMALISED, PARAM, POSITION, SCALE,
                    UNIT, Base, BaseValue, Dependence, FloorRows, InitRows, OwnGains, Premise,
                    Primitive, RowMultiple, Sums, Tail, UnsupportedFirstStepError, backward_sum, bounding,
@@ -213,8 +214,7 @@ def through_floor(nominal):
 def _eps(op, ctx=None) -> float:
     """The executed eps: the dtype's machine eps where it is the default (the traced dtype's without ``ctx``)."""
     if op.attrs.get("default_eps") and ctx is not None:
-        import torch
-        return torch.finfo(ctx.dtype).eps
+        return machine_epsilon(ctx)
     return op.attrs["eps"]
 
 
@@ -300,7 +300,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         if kind == "layer":
             mean = term.red("mean", over, xs, "mean", reduction.groups, axes)
             y = term.co("sub", xs, mean, grads=(None, "mean gradient"))
-        eps = term.Const((), lambda ctx: _eps(op, ctx))
+        eps = term.Const((), machine_epsilon if op.attrs.get("default_eps") else _eps(op))
         square = term.red("sum" if kind == "l2" else "mean", over, term.co("sq", y), "mean square",
                           reduction.groups, axes)
         if op.attrs.get("clamp"):

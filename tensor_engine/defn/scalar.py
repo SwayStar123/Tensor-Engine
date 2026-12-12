@@ -3,6 +3,7 @@ in the kernel dtype. Signs, floors and divisor decisions live in Core/Scalar and
 from __future__ import annotations
 
 import math
+from numbers import Real
 from dataclasses import dataclass
 from fractions import Fraction
 from functools import lru_cache
@@ -14,6 +15,12 @@ from . import term
 
 # A replacement executor under an old registry key does not inherit the original function's guarantees.
 _KERNELS = {name: act.torch for name, act in ACTIVATIONS.items()}
+
+
+def machine_epsilon(ctx):
+    """The machine epsilon literal, resolved at execution, not at trace."""
+    import torch
+    return torch.finfo(ctx.dtype).eps
 
 
 def _function(t):
@@ -44,7 +51,7 @@ def _number(x):
     return core._fraction(Fraction(x))
 
 
-def _encode(op, nodes, floors, ceilings, ctx):
+def _encode(op, nodes, floors, ceilings):
     from ..primitives import of
     from ..primitives.base import unknown_value
     index = {x: j for j, x in enumerate(nodes)}
@@ -66,7 +73,11 @@ def _encode(op, nodes, floors, ceilings, ctx):
             fixed = not op.param.zero_init and unknown_value(op) is None
             return f"param {len(op.inputs)} {int(fixed)}"
         if isinstance(t, term.Const):
-            value = t.value(ctx) if callable(t.value) else t.value
+            if t.value is machine_epsilon:
+                return "eps"
+            if not isinstance(t.value, Real):
+                return "?"
+            value = t.value
             if math.isinf(value) and value < 0:
                 return "mask"
             return "const " + _number(value) if math.isfinite(value) else "?"
@@ -117,11 +128,11 @@ def _top(*args):
 
 
 @core.verified(_top)
-def scalar(op, defn, floors=None, ceilings=None, zeros=(), precision="float16", ctx=None):
+def scalar(op, defn, floors=None, ceilings=None, zeros=(), precision="float16"):
     if defn is None:
         return Facts()
     nodes = term.walk(defn.out)
-    program = _encode(op, nodes, floors, ceilings, ctx)
+    program = _encode(op, nodes, floors, ceilings)
     return _reply(f"scalar {precision} {_list(map(int, zeros))} {program} {_visibility(op, nodes)} 0")
 
 
@@ -206,7 +217,7 @@ def divisor(op, defn, z, step):
     floors = [entry_floor(t) for t in op.inputs] if signs else None
     ctx = step.ctx if step else None
     precision = str(getattr(ctx, "dtype", "float16")).split(".")[-1]
-    request = f"scalar {precision} {_list(map(lambda v: int(bool(v)), z))} {_encode(op, nodes, floors, None, ctx)} "
+    request = f"scalar {precision} {_list(map(lambda v: int(bool(v)), z))} {_encode(op, nodes, floors, None)} "
     request += _visibility(op, nodes) + " "
     global_facts = _reply(request + "0")
     if step is None or global_facts.floor:
@@ -236,7 +247,7 @@ def jet(op, defn, z, pz, d=(), z1=(), dp=False):
         return Jet(False, True, (False,) * len(start))
     finish = [*z1, *([bool(pz) and not dp] if op.param else [])] if z1 else start
     moved = [*d, *([dp] if op.param else [])] if d else [False] * len(start)
-    program = _encode(op, term.walk(defn.out), None, None, None)
+    program = _encode(op, term.walk(defn.out), None, None)
     flags = " ".join(_list(map(int, row)) for row in (start, finish, moved))
     return _jet(f"scalar.jet {flags} {program}")
 

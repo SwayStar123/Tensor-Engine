@@ -57,7 +57,7 @@ def propagate (s : Step) (state : Jet) (st : Tape) (node : Node) : Nat × Jet :=
   match node.op with
   | .input k _ | .param k _ => here (s.input k)
   | .const q => here (if q == 0 then nilJet else { same := true })
-  | .leaf | .mask => here { same := true }
+  | .leaf | .mask | .epsilon => here { same := true }
   | .sel _ => here { same := x.same }
   | .co "where" =>
     let z := (get (node.args.getD 2 st.size)).2
@@ -90,10 +90,13 @@ def close (s : Step) (prog : List Node) (k : Nat) (state : Jet) : Nat → Tape
     let next := tape[k]?.map Prod.snd |>.getD (unknownJet s)
     if state.covers next then tape else close s prog k (state.join next) fuel
 
+def nextState (n : Node) : Option Nat :=
+  match n.op with
+  | .loop => n.args.head?
+  | _ => none
+
 def jet (s : Step) (prog : List Node) : Jet :=
-  let next := prog.filterMap fun n => match n.op with
-    | .loop => n.args.head?
-    | _ => none
+  let next := prog.filterMap nextState
   let tape := match next with
     | [k] => close s prog k nilJet (s.start.length + 3)
     | [] => sweep s prog nilJet

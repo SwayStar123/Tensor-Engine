@@ -71,7 +71,7 @@ def keys(op, defn, own=False, restriction=None):
     if not core.available():
         return Keys("unknown" if any(l.sort == term.KEY for l in defn.out.labels) else "_")
     counts = []
-    program = _encode(op, nodes, None, None, None)
+    program = _encode(op, nodes, None, None)
     shapes = _shapes(nodes, counts)
     mask = restriction is not None and restriction.hidden == "-inf"
     empty = restriction is not None and (restriction.empty or restriction.pairs is None)

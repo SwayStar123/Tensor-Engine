@@ -30,7 +30,10 @@ namespace TensorEngine.Core
 #print axioms Scalar.Sound.bilinear
 #print axioms Scalar.Sound.join
 #print axioms Scalar.Sound.map
-#print axioms Scalar.loop_sound
+#print axioms Scalar.feedback_sound
+#print axioms Scalar.rowSign_sound
+#print axioms Scalar.divide_sound
+#print axioms Scalar.rsqrt_sound
 #print axioms Scalar.difference_sound
 #print axioms Scalar.row_witness
 #print axioms Scalar.window_cap

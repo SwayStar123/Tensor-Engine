@@ -114,4 +114,51 @@ theorem difference_sound {i j : Nat} (h : (difference i j).isEmpty)
   unfold v at same
   exact_mod_cast same
 
+
+/-- At each position the body supplies the next state and the output, including
+    their tangents. Its executed zero laws are the obligations on a single step. -/
+structure Feedback (s : Step) (body : List Node) (k j slot : Nat)
+    (u v d x y dx : Nat → A) : Prop where
+  valid : slot < s.start.length
+  init : u 0 = 0 ∧ v 0 = 0 ∧ d 0 = 0
+  step : ∀ a n, Sound a (u n) (v n) (d n) slot →
+    let tape := sweep s body a
+    Sound (tape[k]?.getD (k, unknownJet s)).2 (u (n+1)) (v (n+1)) (d (n+1)) slot ∧
+    Sound (tape[j]?.getD (j, unknownJet s)).2 (x n) (y n) (dx n) slot
+
+/-- The actual returned jet, not just a candidate invariant, covers every unrolling.
+    Neither convergence nor the fuel bound is a kernel assumption. -/
+theorem feedback_sound (s : Step) (body : List Node) (k j slot : Nat)
+    (u v d x y dx : Nat → A) (h : Feedback s body k j slot u v d x y dx)
+    (single : body.filterMap nextState = []) (n : Nat) :
+    Sound (jet s (body ++ [⟨.loop, [k,j]⟩])) (x n) (y n) (dx n) slot := by
+  let prog := body ++ [Node.mk .loop [k,j]]
+  let result := fun (tape : Tape) => (tape.back?.map Prod.snd).getD (unknownJet s)
+  have one (a : Jet) : Sound (result (sweep s prog a)) (x n) (y n) (dx n) slot := by
+    let tape := sweep s body a
+    let b := (tape[k]?.getD (k, unknownJet s)).2
+    have eq : result (sweep s prog a) =
+        if a.covers b then (tape[j]?.getD (j, unknownJet s)).2 else unknownJet s := by
+      simp [result, prog, sweep, propagate, tape, b, List.foldl_append]
+    rw [eq]
+    split
+    · rename_i ok
+      have inv := loop_sound u v d h.init.1 h.init.2.1 h.init.2.2
+        (fun i hi => (h.step a i hi).1) ok n
+      exact (h.step a n inv).2
+    · exact ⟨by simp [unknownJet], by simp [unknownJet], by simp [unknownJet],
+        fun no => False.elim (no (List.mem_range.mpr h.valid))⟩
+  have every (fuel : Nat) (a : Jet) :
+      Sound (result (close s prog k a fuel)) (x n) (y n) (dx n) slot := by
+    induction fuel generalizing a with
+    | zero => exact one a
+    | succ f ih =>
+      rw [close]
+      split
+      · exact one a
+      · exact ih _
+  unfold jet
+  rw [List.filterMap_append, single]
+  exact every (s.start.length + 3) nilJet
+
 end TensorEngine.Core.Scalar

@@ -87,4 +87,22 @@ theorem statistic_sound {m r : ℚ} (nn : 0 ≤ x) (residue : (m : ℝ) - r ≤ 
     exact ⟨fun _ => nn, by simp [positive], fun _ => by linarith, by simp [positive]⟩
   · exact ⟨fun _ => nn, by simp, by simp, by simp⟩
 
+theorem rowSign_sound {lo hi : ℚ} {x : ℝ} (low : lo ≤ x) (high : x ≤ hi) :
+    Holds (rowSign lo hi) x := by
+  constructor <;> simp only [rowSign, decide_eq_true_eq] <;> intro h
+  · exact le_trans (by exact_mod_cast h) low
+  · exact le_trans high (by exact_mod_cast h)
+  · exact lt_of_lt_of_le (by exact_mod_cast h) low
+  · exact lt_of_le_of_lt high (by exact_mod_cast h)
+
+theorem divide_sound {u v : Fact} {y : ℝ} (h : Holds v.sign y) (ok : (divide u v).safe) : y ≠ 0 :=
+  h.nonzero (Bool.and_eq_true_iff.mp ok).2
+
+theorem rsqrt_sound {u : Fact} {b : Bool} {x : ℝ}
+    (h : Holds u.sign x) (ok : (reciprocalRoot u b).safe) : 0 < x := by
+  apply h.pos
+  unfold reciprocalRoot at ok
+  simp only [Bool.and_eq_true] at ok
+  exact ok.2
+
 end TensorEngine.Core.Scalar
