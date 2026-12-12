@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.BorelFeedback.VarDim.BoundarySwitch
 import TensorEngine.Proofs.BorelFeedback.VarDim.DecoderCounterexample
 import TensorEngine.Proofs.BorelFeedback.BaireSelector
 import TensorEngine.Proofs.BorelFeedback.VarDim.Necessity
@@ -12,9 +13,6 @@ noncomputable section
 namespace TensorEngine.BorelFeedback.VarDim
 
 open Programs Programs.Measurable VardimReal VardimReal.Forward VardimRate
-
-/-- CE 6A approaches the endpoint (2,1) from within the box. -/
-def profile6A (j : ℕ) := twoWidths (2*j+2) (j+1)
 
 /-- Boundary C3: the fifth column changes its residual direction as the sample mean crosses 1/2. -/
 def program6A (Φ : Row 3 → ℝ) : Program (Fin 2) 3 4 where
