@@ -15,6 +15,9 @@ Weideman, SIAM Rev. 56 (2014), Thm 5.1): inside (`_inner`) g_l is analytic for |
 the truncations, the inner errors carry through each node's product as an interval, and float64 roundoff enters as
 (n + 8) u per sum of n terms plus u |argument| per exp, which assumes libm's exp / expm1 / log1p within one ulp.
 `Moments.bound` is the sum.
+
+`pair_overlap` and `mean_root_energy` use the same log Gamma transform, with uniform discretisation and
+tail bounds for the whole sum rather than per entry. Those bounds (in real arithmetic) exclude roundoff.
 """
 from __future__ import annotations
 
@@ -24,7 +27,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 
 import numpy as np
-from scipy.special import exp1, gammainc, gammaincc, gammaln, log_ndtr, ndtr
+from scipy.special import binom, exp1, gammainc, gammaincc, gammaln, hyp1f1, log_ndtr, ndtr
 
 from .errors import DerivationError
 
@@ -232,6 +235,194 @@ def row_moments(gaussian: int, constant: int, sigma: float, degree: int, sink: f
     worst = max(table, key=lambda k: bound[k] - TOLERANCE * table[k])
     raise DerivationError(f"softmax moment {worst} of {gaussian} + {constant} keys at score RMS {sigma}: bound "
                           f"{bound[worst]:.3g} on {table[worst]:.3g} after {REFINEMENTS} refinements")
+
+
+# Product laws: discretise each independent normal *before* factoring over keys. This gives one error bound
+# for a whole positive moment, without estimating tiny bivariate Laplace transforms to fixed absolute precision.
+_ROOT_DEGREE = 18
+
+
+def _spacing(n, scale, degree, residual=0.0):
+    """Trapezoid step in logit units. Moving one logit by i theta multiplies the absolute value of any
+    softmax weight by at most sec(theta/2) (rotate the denominator by -theta/2). Hence the strip theorem
+    above gives relative error <= 2 exp(b^2/2) sec(theta/2)^degree / expm1(2 pi b scale / step),
+    b = theta/scale in standard normals. For a common normal one can instead shift both residual normals'
+    contours to cancel its shift: replace b^2 by b^2 (1 + 2 scale^2/residual^2), theta by zero.
+    Both steps give < 3 exp(-38)/n. Integrate common normals first, while residuals are still Gaussian."""
+    theta = 2.45 if degree <= 4 else 1.6
+    shift = min(theta, 8 * scale)
+    cost = 38 + math.log(n)
+    step = 2 * math.pi * shift / (cost + (shift / scale) ** 2 / 2 - degree * math.log(math.cos(shift / 2)))
+    if residual:
+        smooth = scale * residual / math.hypot(residual, math.sqrt(2) * scale)
+        step = max(step, 2 * math.pi * smooth / math.sqrt(2 * cost))
+    return step
+
+
+def _normal(n, scale, step):
+    """Normalised lattice. Normalisation costs another < 3 exp(-38)/n; discarding the two decreasing
+    tails costs <= 2 exp(-40)/n^2 absolute for a [0,1] integrand. Telescope over <= 3n normals."""
+    radius = math.ceil(math.sqrt(80 + 4 * math.log(n)) * scale / step)
+    z = np.arange(-radius, radius + 1) * (step / scale)
+    w = np.exp(-0.5 * z ** 2)
+    return w / w.sum()
+
+
+def _gamma_grid(n, sigma, degree):
+    """Log Gamma nodes for shapes 1..degree. Relative strip error <= 2 sec(a)^degree / expm1(2 pi a/h)
+    (< 3e-14 per axis at a=1.48 for degree 2, a=0.9 for 37). Conditional on scores the kernel is a
+    Gamma density in log coordinates, rate between R (m keys) and S (n keys). Lattice normals remain
+    sub-Gaussian: completing the square shifts a Gaussian lattice sum, maximal at zero by Poisson summation;
+    symmetric truncation only decreases E cosh. Thus except on mass <= 2 exp(-40)/n, max score <= high
+    and every leave-one-out (or full) mean >= low. Use R >= m exp(low), S <= n exp(high). The omitted decreasing tails
+    are bounded by Gamma CDFs at exp(-40)/n and 160 + 2 log n (upper via E exp(G/2) <= 2^37)."""
+    h = 0.25 if degree == 2 else 0.105
+    m = n if degree == 2 else n - 1
+    high = sigma * math.sqrt(80 + 4 * math.log(n))
+    low = -high / math.sqrt(m)
+    lo = math.floor((-40 - 2 * math.log(n) - high) / h)
+    hi = math.ceil((math.log((160 + 2 * math.log(n)) / m) - low) / h)
+    return np.arange(lo, hi + 1) * h, h
+
+
+def _tilts(n, sigma, v, h, degree):
+    """The one-key functions on v + score and the operator taking their expectations. Align the normal
+    lattice with the Gamma grid for a convolution when possible; otherwise the normal is narrow."""
+    if not sigma:
+        return v, lambda f: f
+    step = _spacing(n, sigma, degree)
+    if step < h:
+        w = _normal(n, sigma, step)
+        x = v[:, None] + (np.arange(len(w)) - len(w) // 2) * step
+        return x, lambda f: f @ w
+    w = _normal(n, sigma, h)
+    x = v[0] + np.arange(-(len(w) // 2), len(v) + len(w) // 2) * h
+    return x, lambda f: np.convolve(f, w, "valid")
+
+
+def _pair_factors(n, sigma, rho, v, h):
+    """Given the common normal z, the rows are independent, with logit shifts +/- alpha z. Tabulate
+    E[g_0], E[g_1], E[1-g_0] over the residual once, then shift the table for each common node."""
+    alpha, beta = sigma * math.sqrt(abs(rho)), sigma * math.sqrt(1 - abs(rho))
+    step = _spacing(n, alpha, 4, beta)
+    stride = math.floor(step / h)
+    w = _normal(n, alpha, stride * h if stride else step)
+
+    def factors(grid):
+        x, mean = _tilts(n, beta, grid, h, 2)
+        t = np.exp(np.minimum(x, 10))
+        return mean(np.exp(-t)), mean(np.exp(x - t)), mean(-np.expm1(-t))
+
+    if not stride:
+        return w, np.stack([factors(v + (j - len(w) // 2) * step) for j in range(len(w))], axis=2)
+    pad = stride * (len(w) // 2)
+    grid = v[0] + np.arange(-pad, len(v) + pad) * h
+    table = np.array(factors(grid))
+    return w, np.lib.stride_tricks.sliding_window_view(table, len(v), axis=1)[:, ::stride].transpose(0, 2, 1)
+
+
+def _log_phi(phi, psi):
+    """log E g_0, using E(1 - g_0) near one: the n-th power then costs O(n psi), not O(n), ulps."""
+    with np.errstate(divide="ignore"):
+        return np.where(psi < 0.5, np.log1p(-np.minimum(psi, 1)), np.log(phi))
+
+
+def pair_overlap(n: int, sigma: float, rho: float) -> tuple[float, float]:
+    """Overlap and Jacobian inner product. With A_ij = E g_i(u+a) g_j(v+b), phi=A_00, integrate
+    n A_11 phi^(n-1) and n(n-1) A_11 [2 A_11 phi^(n-2) + (n-2) A_10 A_01 phi^(n-3)] over log rates.
+    Indeed the Jacobian diagonal gives p_i q_i (1-p_i)(1-q_i), splitting the remaining two indices
+    into equal or distinct; off-diagonal adds another equal pair. Both shapes are 2, no subtraction.
+    Discretisation and truncation (above): < 1e-13 relative + 1e-15/n absolute, before float roundoff."""
+    v, h = _gamma_grid(n, sigma, 2)
+    w, (zero, one, loss) = _pair_factors(n, sigma, rho, v, h)
+    direction = 1 if rho > 0 else -1
+    # A_11 is negligible away from the diagonal (anti-diagonal at negative rho): g1(x)g1(y)
+    # <= exp(-|x +/- y|). Allow both residuals their full range and bound all discarded terms
+    # by 3 n^3 (h len(v))^2 exp(-cut) <= exp(-36)/n.
+    cut = 36 + math.log(3 * (h * len(v)) ** 2) + 4 * math.log(n)
+    beta = sigma * math.sqrt(1 - abs(rho))
+    band = cut + 2 * beta * (math.sqrt(80 + 4 * math.log(n)) + 1)
+    forward = backward = 0.0
+    # Block the outer product to bound workspace at high score RMS.
+    for i in range(0, len(v), 128):
+        block = slice(i, i + 128)
+        low, high = sorted((direction * v[i], direction * v[block][-1]))
+        start, stop = v.searchsorted([low - band, high + band], side="left")
+        if stop <= start:
+            continue
+        cols = slice(start, stop)
+        q0 = np.ascontiguousarray(zero[cols, ::direction]).T
+        q1 = np.ascontiguousarray(one[cols, ::direction]).T
+        loss_q = np.ascontiguousarray(loss[cols, ::direction]).T
+        weighted = np.ascontiguousarray(zero[block] * w)
+        phi = weighted @ q0
+        psi = (loss[block] @ w)[:, None] + weighted @ loss_q
+        log_phi = _log_phi(phi, psi)
+        a = np.ascontiguousarray(one[block] * w)
+        both = a @ q1
+        forward += (both * np.exp((n - 1) * log_phi)).sum()
+        if n == 2:
+            backward += (2 * both ** 2).sum()
+        else:
+            left = a @ q0
+            right = weighted @ q1
+            rest = np.exp((n - 3) * log_phi) if n > 3 else 1
+            backward += (both * (2 * both * phi + (n - 2) * left * right) * rest).sum()
+    return float(n * h ** 2 * forward), float(n * (n - 1) * h ** 2 * backward)
+
+
+def _square_sums(m, log_phi, terms):
+    """Coefficients of (phi + sum_{j>=1} terms[j-1] z^j)^m by number of distinguished keys.
+    Positive convolutions, with undistinguished keys carried in logs as in _attempt."""
+    degree = len(terms)
+    sums = np.zeros_like(terms)
+    power = terms
+    for r in range(1, min(m, degree) + 1):
+        mass = np.exp((m - r) * log_phi) if m > r else 1
+        sums[r - 1:] += float(math.comb(m, r)) * mass * power
+        following = np.zeros_like(power[1:])
+        for j in range(len(following)):
+            following[j:] += terms[j] * power[:len(following) - j]
+        power = following
+    return sums
+
+
+def mean_root_energy(n: int, sigma: float) -> float:
+    """Write X=e^s for key i, R=sum X_j and Q=sum X_j^2 over the other keys. Then sqrt(w_i) =
+    p_i(1-p_i) sqrt(1+D), D=Q/R^2 in [0,1]. Expand around D=1/2: |(2D-1)/3| <= 1/3, tail after
+    degree 18 <= sqrt(1.5) |binom(1/2,19)| 3^-19 * 1.5 < 5.5e-12 relative. The monomial coefficients
+    have l1 norm <= 2 sqrt(1.5). Each moment below adds < 1e-13 relative + 1e-15/n absolute quadrature
+    error (_spacing, _gamma_grid; before roundoff).
+
+    For k>=1, p_i(1-p_i) D^k = X Q^k / (S^2 R^(2k-1)). Combine Gamma rates t y, t(1-y) for S,R.
+    Integrate y in [0,1] exactly: t X times the Beta(2,2k-1) Laplace transform (Kummer's integral).
+    The other factor is E[(t^2 Q)^k exp(-tR)]/(2k)!, by multiplying exponential generating functions."""
+    if n == 1:
+        return 0.0
+    if not sigma:
+        return math.sqrt(1 - 1 / n)
+    d = _ROOT_DEGREE
+    v, h = _gamma_grid(n, sigma, 2 * d + 1)
+    x, mean = _tilts(n, sigma, v, h, 2 * d + 2)
+    t = np.exp(np.minimum(x, 45))
+    log_phi = _log_phi(mean(np.exp(-t)), mean(-np.expm1(-t)))
+    # k=0: sum_{i!=j} p_i p_j, without subtracting nearly equal moments at high score RMS.
+    other = np.exp((n - 2) * log_phi) if n > 2 else 1
+    base = n * (n - 1) * h * (mean(np.exp(x - t)) ** 2 * other).sum()
+    if n == 2:
+        return float(math.sqrt(2) * base)
+    terms = np.array([mean(np.exp(2 * k * x - t - gammaln(k + 1))) for k in range(1, d + 1)])
+    sums = _square_sums(n - 1, log_phi, terms)
+    moments = [base]
+    for k, row in enumerate(sums, 1):
+        # For z > exp(45) use the leading integral to infinity: 0 <= 1-(1-y)_+^(2k-2) <= (2k-2)y
+        # on [0,1] and <= (2k-1)y beyond. Relative correction <= 2(2k-1)/z < 3e-18.
+        tail = 2 * k * (2 * k - 1) * np.exp(-np.maximum(x, 45))
+        key = mean(np.where(x > 45, tail, t * hyp1f1(2, 2 * k + 1, -t)))
+        moments.append(n * h * math.factorial(k) / math.factorial(2 * k) * (key @ row))
+    poly = np.polynomial.Polynomial([-1 / 3, 2 / 3])
+    series = sum(binom(0.5, k) * poly ** k for k in range(d + 1))
+    return float(math.sqrt(1.5) * (series.coef @ moments))
 
 
 def set_partitions(items: tuple):

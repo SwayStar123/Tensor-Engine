@@ -5,6 +5,7 @@ from unittest import mock
 
 from tensor_engine import softmax_moments
 from tensor_engine.errors import DerivationError
+from tensor_engine.primitives.feature_softmax import pair_moments
 from tensor_engine.softmax_moments import KEY, expect, row_moments
 from tests.plants import Plant, guards
 
@@ -21,7 +22,14 @@ def _unreachable_tolerance():
         return _fresh(3, 1, 1.0, 2)
 
 
+def _pair(*args):
+    pair_moments.cache_clear()
+    return pair_moments(*args)
+
+
 PLANTS = {
+    "tensor_engine.primitives.feature_softmax:pair_moments": guards(
+        _pair, (3, 1.0, 0.7), [(3, 49.0, 0.7), (3, 1.0, 1.1), (0, 1.0, 0.7)], raises=DerivationError),
     "tensor_engine.softmax_moments:row_moments": (
         *guards(_fresh, (3, 1, 1.0, 2), [(3, 1, 49.0, 2), (3, 1, 1.0, 2, 31.0)], raises=DerivationError),
         Plant(_unreachable_tolerance, lambda: _fresh(3, 1, 1.0, 2), raises=DerivationError, slow=True)),
