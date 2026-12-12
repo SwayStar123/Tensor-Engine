@@ -85,7 +85,7 @@ lemma rank_of_yang_A (hA : ClassALoc p)
     (fun n => measurableSet_pivot_ne p hA n u)
     (by simpa using ae_eventually_pivot_zero_A p W hA hY (hu.trans hj) hz)
 
-/-- P447b Cor 2.4(2): Yang rank stability implies probability convergence on any coupling. -/
+/-- Yang rank stability implies probability convergence on any coupling. -/
 theorem yang_probability (hA : ClassALoc p)
     (hY : YangRankStable p.mat p.tr p.σ p.φ p.ψ P W.weights p.K) :
     p.rank ProbRate ∧ LocalConclusion p ProbRate :=
@@ -197,7 +197,7 @@ lemma rank_summable_of_yangCond_A (hA : ClassALoc p)
       · exact Or.inl h0
   exact rank_of_top_pivots p (key p.K le_rfl)
 
-/-- P447b Cor 2.4(2)–(3): either Yang premise gives complete and a.s. convergence under the product coupling. -/
+/-- Either Yang premise gives complete and almost-sure convergence under the product coupling. -/
 theorem yang_product_modes (hA : ClassALoc p)
     (hY : YangRankStable p.mat p.tr p.σ p.φ p.ψ (productLaw M) (fun n ω => ω n) p.K ∨
       YangRankStableCond p.mat p.tr p.σ p.φ p.ψ (productLaw M) (fun n ω => ω n) p.K) :

@@ -70,7 +70,7 @@ private lemma fourth_center_bounds {X : Type*} [MeasurableSpace X] (ν : Measure
       · exact (pow_le_pow_left₀ (sub_nonneg.mpr h) (by linarith) 4).trans (le_add_of_nonneg_right (by positivity))
     linarith
 
-/-- P447b Lemma 2.1, explicit fourth-moment numerator for any admissible envelope index. -/
+/-- An explicit fourth-moment numerator for every admissible envelope index. -/
 lemma lln_param_reg_rate {Θ : Type*} [SeminormedAddCommGroup Θ] {k : ℕ}
     {F : Θ → (Fin k → ℝ) → ℝ} {θ₀ : Θ}
     (_hF : Measurable (F θ₀)) (D : (Fin k → ℝ) → ℝ) (_hD : Measurable D)
@@ -158,7 +158,7 @@ lemma memLp_four_regular {k : ℕ} {f : (Fin k → ℝ) → ℝ} (hf : Measurabl
   funext x
   rw [Real.norm_eq_abs, show (4 : ℝ≥0∞).toReal = ((4 : ℕ) : ℝ) by norm_num, Real.rpow_natCast]
 
-/-- P447b Lemma 2.1: the regular LLN with a common exceptional event removed. -/
+/-- The regular law of large numbers outside a common exceptional event. -/
 lemma lln_param_reg_off_rank_uniform {Θ : Type*} [SeminormedAddCommGroup Θ] {k : ℕ}
     {F : Θ → (Fin k → ℝ) → ℝ} {θ₀ : Θ} (hF : LocReg F θ₀)
     (ε : ℝ) (hε : 0 < ε) :
@@ -187,7 +187,7 @@ lemma lln_param_reg_off_rank_uniform {Θ : Type*} [SeminormedAddCommGroup Θ] {k
     ENNReal.ofReal_natCast] at hh
   exact hh
 
-/-- P447b Lemma 2.1: the regular LLN with a common exceptional event removed. -/
+/-- The regular law of large numbers outside a common exceptional event. -/
 lemma lln_param_reg_off_rank {Θ : Type*} [SeminormedAddCommGroup Θ] {k : ℕ}
     {F : Θ → (Fin k → ℝ) → ℝ} {θ₀ : Θ} (hF : LocReg F θ₀)
     (θ : ∀ n, (Fin n → Fin k → ℝ) → Θ) (R : ∀ n, Set (Fin n → Fin k → ℝ))

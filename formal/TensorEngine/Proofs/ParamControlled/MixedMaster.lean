@@ -48,7 +48,7 @@ lemma mixed_readout (hA : ClassALoc p) (S : Set ℕ) (hs : MixedStage p S p.K) (
     exact (measurable_ext_average p.noExternal (extLocal_of_readoutOnly p 0 hA) htest.1 n).comp hp
   exact cvI_of_product_marginals havg hc'
 
-/-- P447b R3 for no external feedback: only the opposite-class pivot hypotheses in (ii). -/
+/-- Mixed growth without external feedback, with rank control only for the opposite-class pivots. -/
 theorem mixed_master (hA : ClassALoc p) (S : Set ℕ) (hS : OppCondition p S)
     (hi : ∀ a < p.K, Admissible S 2 (p.φ a) (fun b => p.mstar b) (p.row a))
     (hm : ∀ b ≤ p.K, Admissible S 1 (p.ψ b) (fun c => p.mstar c) (p.row b)) :

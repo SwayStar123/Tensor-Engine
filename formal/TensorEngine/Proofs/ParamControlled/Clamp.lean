@@ -255,7 +255,7 @@ lemma rank_of_top_pivots (q : Spec M) (hP : q.pivots I q.K) : q.rank I := by
   intro u j hu hj hm hz
   exact (hP u j hu hj (hu.trans hj) hm).resolve_left (fun h => h hz)
 
-/-- P447b Thm 1.7, existential choice of a common clamp radius and abstract GlobalStage. -/
+/-- A common clamp radius and reduction to the abstract global stage theorem. -/
 theorem clamp_reduction (hI : RateIdeal I 2) (hG : GlobalStage I)
     (h : ClassALoc p) (hR : p.rank I) :
     (∃ δ > 0, CommonRadius p δ ∧ (p.clamped δ).Global ∧ (p.clamped δ).rank I ∧
@@ -274,12 +274,12 @@ theorem clamp_reduction (hI : RateIdeal I 2) (hG : GlobalStage I)
   exact ⟨(exec_eq_clamp_of_not_bad p hδ le_rfl hW).1,
     (exec_eq_clamp_of_not_bad p hδ le_rfl hW).2.1⟩
 
-/-- P447b Thm 2.2b, all local moment and test readouts in a rate ideal. -/
+/-- Moment and test readouts under local growth in a rate ideal. -/
 theorem local_master_rate (hI : RateIdeal I 2) (h : ClassALoc p) (hR : p.rank I) :
     LocalConclusion p I :=
   (clamp_reduction p hI (global_stage_rate hI).1 h hR).2
 
-/-- P447b Cor 1.7b, convergence in probability under RankStableG. -/
+/-- Convergence in probability under local growth and rank stability. -/
 theorem local_master_prob (h : ClassALoc p) (hR : RankStableG p.mat p.tr p.σ p.φ p.ψ p.K) :
     LocalConclusion p ProbRate :=
   (clamp_reduction p rateIdeal_probRate global_stage_prob.1 h hR).2

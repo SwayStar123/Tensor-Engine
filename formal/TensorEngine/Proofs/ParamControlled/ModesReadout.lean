@@ -114,7 +114,7 @@ lemma moments_as_of_ext_tests (he : ExtLocal e)
   have hn' : (n : ℝ) ≠ 0 := by exact_mod_cast (Nat.ne_of_gt hn)
   simp [ExtSpec.average, Spec.average, ExtSpec.atParam, f, j, Finset.sum_const, nsmul_eq_mul, hn']
 
-/-- P447b Thm 2.5(1) internal route and Prop 1.9(1) a.s. route, taking the eventual pivot consequence of Yang. -/
+/-- Almost-sure convergence with an independent parameter and eventual pivot control. -/
 theorem internal_independent_as (he : ExtLocal e) (hm : ∀ n, Measurable (Θ n))
     (hi : ∀ n, IndepFun (Θ n) (W.weights n) P) (hΘ : ConvergesAS P Θ e.center)
     (hR : EventualRank e W Θ) : ExtConclusionAS e W Θ :=
@@ -223,7 +223,7 @@ lemma no_ext_as_from_off_rank (hA : ClassALoc p)
   have hfull := moments_as_of_ext_tests q W Z he htests
   exact ⟨hfull.1, fun f hf => htests (fun m => f m.1) (localRegAt_prod_ignore 0 hf)⟩
 
-/-- P447b Thm 2.3 at l = 0, with no parameter neighbourhood to track. -/
+/-- Off-rank estimates with no parameter neighbourhood to track. -/
 lemma no_ext_off_rank (hA : ClassALoc p)
     (f : (p.withReadoutParam (0 : Fin 0 → ℝ)).Test)
     (hf : (p.withReadoutParam (0 : Fin 0 → ℝ)).LocalTest f) (ε : ℝ) (hε : 0 < ε) :
@@ -236,7 +236,7 @@ lemma no_ext_off_rank (hA : ClassALoc p)
   change ‖(0 : Fin 0 → ℝ) - 0‖ < δ
   simpa only [sub_self, norm_zero] using hδ
 
-/-- P447b Thm 2.5(1) readout-only route, with arbitrary dependence of Θ on the weights. -/
+/-- Almost-sure convergence with a dependent parameter appearing only in the readout. -/
 theorem external_readout_as (θ₀ : Fin l → ℝ) (hA : ClassALoc p) (hΘ : ConvergesAS P Θ θ₀)
     (hR : EventualRank (p.withReadoutParam (0 : Fin 0 → ℝ)) W (fun _ _ => 0)) :
     ExtConclusionAS (p.withReadoutParam θ₀) W Θ :=

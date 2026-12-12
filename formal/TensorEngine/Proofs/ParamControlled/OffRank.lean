@@ -117,7 +117,7 @@ lemma resampled_off_rank (he : ExtLocal e) (f : e.Test) (hf : e.LocalTest f) :
   exact transfer_off_rank_clamp e he hr he' hg hs
     (uniform_readout_of_stage (e.clampedMoments r) he' hr hg (hs e.K le_rfl)) f hf
 
-/-- P447b Thm 2.3, uniform deterministic version (l = 0 gives the parameter-free version). -/
+/-- Uniform off-rank bound for deterministic covariates (including the parameter-free case). -/
 theorem uniform_off_rank (he : ExtLocal e) (f : e.Test) (hf : e.LocalTest f) (ε : ℝ) (hε : 0 < ε) :
     ∃ δ > 0, ∃ C : ℝ≥0∞, C ≠ ∞ ∧ ∀ θ, ‖θ - e.center‖ < δ → ∀ n ≥ 1,
       matsLaw M n ({W | ε ≤ |e.average f θ n W - e.expect f|} \ e.badRank θ e.K n)
@@ -129,7 +129,7 @@ theorem uniform_off_rank (he : ExtLocal e) (f : e.Test) (hf : e.LocalTest f) (ε
 variable {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P]
   (W : Coupling M Ω P) (Θ : ℕ → Ω → Fin l → ℝ)
 
-/-- P447b Thm 2.3, random independent parameter version; no independence across widths. -/
+/-- Off-rank bound for independent covariates, with no independence required across widths. -/
 theorem independent_off_rank (he : ExtLocal e) (hΘ : ∀ n, Measurable (Θ n))
     (hInd : ∀ n, IndepFun (Θ n) (W.weights n) P)
     (f : e.Test) (hf : e.LocalTest f) (ε : ℝ) (hε : 0 < ε) :

@@ -88,7 +88,7 @@ lemma exactInI_A (hI : RateIdeal I 2) (hA : ClassALoc p)
   exact exact_transfer_from_clamp p hI hδ hg
     (exactInI_global (p.clamped δ) hI hg (degMomentFree_clamped p hMF hδ))
 
-/-- P447b Thm 3.1: moment-free degenerate inputs provide the inverse-square rank rate. -/
+/-- Moment-free degenerate inputs give the inverse-square rank rate. -/
 theorem rankStableI_invSq_of_degMomentFree_A (hA : ClassALoc p)
     (hMF : DegMomentFree p.mat p.tr p.σ p.φ p.ψ p.K) : p.rank InvSqRate := by
   intro u j hu hj _ hz

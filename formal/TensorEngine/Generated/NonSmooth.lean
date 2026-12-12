@@ -191,8 +191,8 @@ def netsor_relu_mlp_t_steps_identity : Prop :=
               (Programs.GenX.thetaStarG (Programs.GenX.tMat T) (Programs.GenX.tTr T) (fun _ => 1) (Programs.GenX.tPhi Ops.relu Programs.GenX.NonSmooth.heav dl η T) (Programs.GenX.tPsi Ops.relu Programs.GenX.NonSmooth.heav dl η T) (Programs.GenX.tK T) (Programs.GenX.outIdx T t)) ξ) ∂(Programs.stdPi (Programs.GenX.outIdx T t))|})
         Filter.atTop (nhds 0))
 
-/-- Master theorem for NETSOR⊤+ programs in class 𝒜, in probability (P447 Thm 1.4). Program as in `netsor_piecewise_master_theorem`, with arbitrary φ, ψ. Class 𝒜 (`NonSmooth.ClassA`): every φ_a, ψ_b is jointly Borel in (m; u) (`NonSmooth.stacked`), and every φ_a (a < K) and ψ_b (b ≤ K) is polynomially bounded and continuous at its limit point (m*_(<c); Z^(<c)(ξ)), c its index, for a.e. ξ ~ N(0, I_c) (`NonSmooth.RegAt`, `NonSmooth.limPtA`). (1) Under `Programs.GenX.RankStableG`, (1/n) Σ_i f(g_i) → E f(Z) for every Borel test f of the K G-vars that is polynomially bounded and continuous at Z(ξ) for a.e. ξ (Z = `zG K θ*`, θ* = `thetaStarG`), and every moment m_b, b ≤ K, converges to E ψ_b(m*_(<b); Z^(<b)). (2) Parameter control |φ(m; u) − φ(m₀; u)| ≤ f(m) φ̄(u) for m near m₀, with f continuous at m₀, f(m₀) = 0 and φ̄ polynomially bounded, makes φ jointly continuous at (m₀; u₀) wherever φ(m₀; ·) is continuous at u₀; it does not give the joint polynomial bound (e^m u). (3) Piecewise programs without kink atoms (`NonSmooth.KinksOK`) are in class 𝒜. Continuity at the limit a.e. is the hypothesis TP III lacks. The P447b claims cover terminal-moment tests, external parameters, local moment growth, and almost-sure and complete convergence.
-    Used by: G5b: the class-𝒜 form of TP III's parameter-controlled NETSOR⊤+ master theorem [A:144-159] (TP I [L:2464], [L:2650], TP2 [F:270-294] part 1), false as printed (P70 §1). Generalises `netsor_piecewise_master_theorem`, a corollary through `classA_of_pw`. -/
+/-- Master theorem for NETSOR⊤+ programs in class 𝒜, in probability. Program as in `netsor_piecewise_master_theorem`, with arbitrary φ, ψ. Class 𝒜 (`NonSmooth.ClassA`): every φ_a, ψ_b is jointly Borel in (m; u) (`NonSmooth.stacked`), and every φ_a (a < K) and ψ_b (b ≤ K) is polynomially bounded and continuous at its limit point (m*_(<c); Z^(<c)(ξ)), c its index, for a.e. ξ ~ N(0, I_c) (`NonSmooth.RegAt`, `NonSmooth.limPtA`). (1) Under `Programs.GenX.RankStableG`, (1/n) Σ_i f(g_i) → E f(Z) for every Borel test f of the K G-vars that is polynomially bounded and continuous at Z(ξ) for a.e. ξ (Z = `zG K θ*`, θ* = `thetaStarG`), and every moment m_b, b ≤ K, converges to E ψ_b(m*_(<b); Z^(<b)). (2) Parameter control |φ(m; u) − φ(m₀; u)| ≤ f(m) φ̄(u) for m near m₀, with f continuous at m₀, f(m₀) = 0 and φ̄ polynomially bounded, makes φ jointly continuous at (m₀; u₀) wherever φ(m₀; ·) is continuous at u₀; it does not give the joint polynomial bound (e^m u). (3) Piecewise programs without kink atoms (`NonSmooth.KinksOK`) are in class 𝒜. Continuity at the limit a.e. is the hypothesis TP III lacks. The accompanying parameter-controlled results cover terminal-moment tests, external parameters, local moment growth, and almost-sure and complete convergence.
+    Used by: G5b: the class-𝒜 form of TP III's parameter-controlled NETSOR⊤+ master theorem [A:144-159] (TP I [L:2464], [L:2650], TP2 [F:270-294] part 1), with the necessary almost-everywhere continuity hypothesis. Generalises `netsor_piecewise_master_theorem`, a corollary through `classA_of_pw`. -/
 def netsor_param_controlled_master_identity : Prop :=
   (∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) (K : ℕ),
     Programs.GenX.NonSmooth.ClassA mat tr σ φ ψ K → Programs.GenX.RankStableG mat tr σ φ ψ K →
@@ -216,14 +216,14 @@ def netsor_param_controlled_master_identity : Prop :=
     Programs.GenX.NonSmooth.ClassA mat tr σ (Programs.GenX.NonSmooth.pwFun eφ) (Programs.GenX.NonSmooth.pwFun eψ) K)
 
 /-- Under stagewise pivot control, global class A moments, test averages and resampled parameters converge in probability. The final Gaussian readout allows tests of the realised terminal moment.
-    Used by: P447b Thm 1.4: probability specialization of the global class-A stage theorem.. -/
+    Used by: Probability specialization of the global class-A stage theorem.. -/
 def netsor_pc_global_stage_prob_identity : Prop :=
   GlobalStage ProbRate ∧ (∀ {M : ℕ} (p : Spec M), p.Global → ∀ k ≤ p.K, p.pivots ProbRate k →
         ∀ k' ≤ k, ∀ s t q, CvI ProbRate (fun n => Limits.weightLaw n k')
           (fun _ E => thetaHatG p.mat p.tr p.σ p.φ p.ψ p.K k' E s t q) (p.star k' s t q))
 
 /-- Under stagewise pivot control, the order-two rate ideal controls fixed-tolerance deviation probabilities of class A moments, test averages and resampled parameters. Final tests can read the realised terminal moment.
-    Used by: P447b Thm 2.2a: global stage interface used by the local clamping reduction.. -/
+    Used by: Global stage interface used by the local clamping reduction.. -/
 def netsor_pc_global_stage_rate_identity : Prop :=
   ∀ {I : (ℕ → ENNReal) → Prop}
   (_hI : RateIdeal I 2),
@@ -232,7 +232,7 @@ def netsor_pc_global_stage_rate_identity : Prop :=
           (fun _ E => thetaHatG p.mat p.tr p.σ p.φ p.ψ p.K k' E s t q) (p.star k' s t q))
 
 /-- Clamping preserves the limit and confines changes in the executed program to a rate-ideal exceptional event.
-    Used by: P447b Thm 1.7: reduces the local-growth master theorem to global stages.. -/
+    Used by: Reduces the local-growth master theorem to global stages.. -/
 def netsor_pc_clamp_reduction_identity : Prop :=
   ∀ {M : ℕ} (p : Spec M) {I : (ℕ → ENNReal) → Prop}
   (_hI : RateIdeal I 2) (_hG : GlobalStage I)
@@ -246,21 +246,21 @@ def netsor_pc_clamp_reduction_identity : Prop :=
       LocalConclusion p I
 
 /-- Under rank stability, local class A moments converge to their limiting values, and tests reading the realised terminal moment converge in probability to their Gaussian expectations.
-    Used by: P447b Cor. 1.7b: probability consequence of the local clamping reduction.. -/
+    Used by: Probability consequence of the local clamping reduction.. -/
 def netsor_pc_local_master_prob_identity : Prop :=
   ∀ {M : ℕ} (p : Spec M)
   (_h : ClassALoc p) (_hR : RankStableG p.mat p.tr p.σ p.φ p.ψ p.K),
     LocalConclusion p ProbRate
 
 /-- Under rate-ideal rank stability, fixed-tolerance deviation probabilities of local class A moments and test averages from their Gaussian limits belong to the same rate ideal. Tests can read the realised terminal moment.
-    Used by: P447b Thm 2.2b: transfers the global fixed-tolerance rates through the local clamp.. -/
+    Used by: Transfers the global fixed-tolerance rates through the local clamp.. -/
 def netsor_pc_local_master_rate_identity : Prop :=
   ∀ {M : ℕ} (p : Spec M) {I : (ℕ → ENNReal) → Prop}
   (_hI : RateIdeal I 2) (_h : ClassALoc p) (_hR : p.rank I),
     LocalConclusion p I
 
 /-- Freezing moments preserves the first four starred parameter slots and the pointwise limit row.
-    Used by: P447b Lemma 3.3a: identifies the finite Gaussian row before taking its law.. -/
+    Used by: Identifies the finite Gaussian row before taking its law.. -/
 def netsor_pc_frozen_star_bridge_identity : Prop :=
   ∀ {M : ℕ} (p : Spec M)
   {k : ℕ} (_hk : k ≤ p.K),
@@ -268,7 +268,7 @@ def netsor_pc_frozen_star_bridge_identity : Prop :=
       p.frozenRow k = p.row k
 
 /-- The four-slot frozen limit row agrees almost everywhere with the measurable master row.
-    Used by: P447b Lemma 3.3a: identifies the frozen limit row for the law comparison.. -/
+    Used by: Identifies the frozen limit row for the law comparison.. -/
 def netsor_pc_zg_eq_zrow_ae_identity : Prop :=
   ∀ {M : ℕ} (p : Spec M)
   {T : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop}
@@ -278,7 +278,7 @@ def netsor_pc_zg_eq_zrow_ae_identity : Prop :=
       p.frozenRow k =ᵐ[stdPi k] Programs.Measurable.zRow p.mat p.tr p.σ p.frozen 1 k
 
 /-- The measurable frozen-program limit law is the Gaussian pushforward by the original starred row.
-    Used by: P447b Lemma 3.3a: supplies the frozen readout law in mixed-growth transfer.. -/
+    Used by: Supplies the frozen readout law in mixed-growth transfer.. -/
 def netsor_pc_limlaw_frozen_eq_map_zg_identity : Prop :=
   ∀ {M : ℕ} (p : Spec M)
   {T : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop}
@@ -287,7 +287,7 @@ def netsor_pc_limlaw_frozen_eq_map_zg_identity : Prop :=
     Programs.Measurable.limLaw p.mat p.tr p.σ p.frozen 1 k = (stdPi k).map (p.row k)
 
 /-- Off rank failure, the test deviation probability is at most C/n², uniformly for external parameters near the center.
-    Used by: P447b Thm 2.3: uniform bound used to integrate out an independent parameter.. -/
+    Used by: Uniform bound used to integrate out an independent parameter.. -/
 def netsor_pc_uniform_off_rank_identity : Prop :=
   ∀ {M l : ℕ} (e : ExtSpec M l)
   (_he : ExtLocal e) (f : e.Test) (_hf : e.LocalTest f) (ε : ℝ) (_hε : 0 < ε),
@@ -296,7 +296,7 @@ def netsor_pc_uniform_off_rank_identity : Prop :=
           ≤ C / (n : ENNReal)^2
 
 /-- At independent external parameters, test deviations outside rank failure and the parameter tail have probability at most C/n².
-    Used by: P447b Thm 2.3: single-width estimate used in the independent-parameter modes.. -/
+    Used by: Single-width estimate used in the independent-parameter modes.. -/
 def netsor_pc_independent_off_rank_identity : Prop :=
   ∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P] {M l : ℕ} (e : ExtSpec M l) (W : Coupling M Ω P) (Θ : ℕ → Ω → Fin l → ℝ)
   (_he : ExtLocal e) (_hΘ : ∀ n, Measurable (Θ n))
@@ -308,7 +308,7 @@ def netsor_pc_independent_off_rank_identity : Prop :=
           ≤ C / (n : ENNReal)^2
 
 /-- Final test averages retain their rate or almost sure limit when the external parameters share the program randomness.
-    Used by: P447b Prop. 1.8: transfers a frozen-parameter row limit to parameter-dependent tests.. -/
+    Used by: Transfers a frozen-parameter row limit to parameter-dependent tests.. -/
 def netsor_pc_external_test_transfer_identity : Prop :=
   ∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P] {k l : ℕ} {I : (ℕ → ENNReal) → Prop} (d : TestData Ω k l)
   (_hI : RateIdeal I 2) (f : (Fin l → ℝ) → (Fin k → ℝ) → ℝ)
@@ -325,7 +325,7 @@ def netsor_pc_external_test_transfer_identity : Prop :=
           (∫ ξ, f d.center (d.limit ξ) ∂(stdPi k)))
 
 /-- With independent external parameters, moment and test tails belong to the common rate ideal of parameter and rank deviations.
-    Used by: P447b Prop. 1.9(1): combines off-rank test estimates with parameter and rank tails.. -/
+    Used by: Combines off-rank test estimates with parameter and rank tails.. -/
 def netsor_pc_internal_independent_rate_identity : Prop :=
   ∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P] {M l : ℕ} (e : ExtSpec M l) (W : Coupling M Ω P) (Θ : ℕ → Ω → Fin l → ℝ) {I : (ℕ → ENNReal) → Prop}
   (_he : ExtLocal e) (_hI : RateIdeal I 2)
@@ -335,7 +335,7 @@ def netsor_pc_internal_independent_rate_identity : Prop :=
     ExtConclusion e I W Θ
 
 /-- Under rank stability, continuous moment-defined parameters preserve the local class A rates for moments and for test averages reading the realised terminal moment, with the corresponding Gaussian expectations.
-    Used by: P447b Prop. 1.9(2): encodes external parameters as functions of the stored moments.. -/
+    Used by: Encodes external parameters as functions of the stored moments.. -/
 def netsor_pc_internal_moments_rate_identity : Prop :=
   ∀ {M l : ℕ} (e : ExtSpec M l) {I : (ℕ → ENNReal) → Prop}
   (_he : ExtLocal e) (_hI : RateIdeal I 2)
@@ -346,7 +346,7 @@ def netsor_pc_internal_moments_rate_identity : Prop :=
     LocalConclusion (e.internalize H) I
 
 /-- Moment-free degenerate inputs give an inverse-square probability bound on rank failure.
-    Used by: P447b Thm 3.1: supplies the rank premise for local class-A rates.. -/
+    Used by: Supplies the rank premise for local class-A rates.. -/
 def netsor_pc_rankstablei_invsq_of_degmomentfree_a_identity : Prop :=
   ∀ {M : ℕ} (p : Spec M)
   (_hA : ClassALoc p)
@@ -354,7 +354,7 @@ def netsor_pc_rankstablei_invsq_of_degmomentfree_a_identity : Prop :=
     p.rank InvSqRate
 
 /-- Under eventual rank stability, moment and test averages with independent external parameters converge almost surely.
-    Used by: P447b Thm 2.5(1): almost-sure mode on a given coupling with independent parameters.. -/
+    Used by: Almost-sure mode on a given coupling with independent parameters.. -/
 def netsor_pc_internal_independent_as_identity : Prop :=
   ∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P] {M l : ℕ} (e : ExtSpec M l) (W : Coupling M Ω P) (Θ : ℕ → Ω → Fin l → ℝ)
   (_he : ExtLocal e) (_hm : ∀ n, Measurable (Θ n))
@@ -363,7 +363,7 @@ def netsor_pc_internal_independent_as_identity : Prop :=
     ExtConclusionAS e W Θ
 
 /-- With eventual rank stability, final test averages converge almost surely even with dependent external readout parameters.
-    Used by: P447b Thm 2.5(1): almost-sure mode with parameters used only by the readout.. -/
+    Used by: Almost-sure mode with parameters used only by the readout.. -/
 def netsor_pc_external_readout_as_identity : Prop :=
   ∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P] {M l : ℕ} (p : Spec M) (W : Coupling M Ω P) (Θ : ℕ → Ω → Fin l → ℝ)
   (θ₀ : Fin l → ℝ) (_hA : ClassALoc p) (_hΘ : ConvergesAS P Θ θ₀)
@@ -371,7 +371,7 @@ def netsor_pc_external_readout_as_identity : Prop :=
     ExtConclusionAS (p.withReadoutParam θ₀) W Θ
 
 /-- A zero limit pivot and matching ranks with and without its input force a zero empirical pivot.
-    Used by: P447b Cor. 2.4(1): turns Yang rank equalities into exact empirical pivot identities.. -/
+    Used by: Turns Yang rank equalities into exact empirical pivot identities.. -/
 def netsor_pc_pivot_zero_of_ranks_a_identity : Prop :=
   ∀ {M : ℕ} (p : Spec M)
   (_hA : ClassALoc p) {u n : ℕ} (_hu : u < p.K) (_h0 : p.pivotStar u = 0)
@@ -385,7 +385,7 @@ def netsor_pc_pivot_zero_of_ranks_a_identity : Prop :=
     p.pivot n u X = 0
 
 /-- Yang rank stability on any coupling gives convergence in probability of local moment and test averages.
-    Used by: P447b Cor. 2.4(2): local probability limit under Yang rank stability.. -/
+    Used by: Local probability limit under Yang rank stability.. -/
 def netsor_pc_yang_probability_identity : Prop :=
   ∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P] {M : ℕ} (p : Spec M) (W : Coupling M Ω P)
   (_hA : ClassALoc p)
@@ -393,7 +393,7 @@ def netsor_pc_yang_probability_identity : Prop :=
     p.rank ProbRate ∧ LocalConclusion p ProbRate
 
 /-- Yang rank stability on the product coupling gives summable deviations and almost sure convergence of local averages.
-    Used by: P447b Cor. 2.4(2)–(3): complete and almost-sure modes under a product coupling.. -/
+    Used by: Complete and almost-sure modes under a product coupling.. -/
 def netsor_pc_yang_product_modes_identity : Prop :=
   ∀ {M : ℕ} (p : Spec M)
   (_hA : ClassALoc p)
@@ -402,7 +402,7 @@ def netsor_pc_yang_product_modes_identity : Prop :=
     p.rank SummableRate ∧ LocalConclusion p SummableRate ∧ LocalConclusionAS p (productCoupling M)
 
 /-- Mixed-growth row errors converge to zero in empirical mean q-th power under quadratic row closeness and tight selected moments.
-    Used by: P447b mixed-growth split: controls input, moment and test error averages in the stage proof.. -/
+    Used by: Controls input, moment and test error averages in the stage proof.. -/
 def netsor_pc_goodbad_split_mixed_identity : Prop :=
   ∀ {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)} [∀ n, IsProbabilityMeasure (μ n)]
       {A : Type*} [NormedAddCommGroup A] [MeasurableSpace A] {k : ℕ}
@@ -414,7 +414,7 @@ def netsor_pc_goodbad_split_mixed_identity : Prop :=
     CvI ProbRate μ (fun n ω => (∑ i, readError q f m m₀ G F n ω i) / n) 0
 
 /-- Tight empirical moments characterize the local class A probability limit and row approximation; tight Ż moments suffice.
-    Used by: P447b R1: links convergence of local readouts and tightness of the full empirical moments.. -/
+    Used by: Links convergence of local readouts and tightness of the full empirical moments.. -/
 def netsor_pc_mombdd_characterization_identity : Prop :=
   ∀ {M : ℕ} (p : Spec M)
   (_hA : ClassALoc p),
@@ -422,14 +422,14 @@ def netsor_pc_mombdd_characterization_identity : Prop :=
         MomBdd (p.rows p.K)) ∧ (ZdotMom p.mat p.tr (xM p.σ p.φ p.ψ) p.K → MomBdd (p.rows p.K))
 
 /-- Opposite-orientation rank stability implies tight empirical moments and convergence of local class A averages.
-    Used by: P447b R2: obtains local readouts from the opposite-class rank hypothesis.. -/
+    Used by: Obtains local readouts from the opposite-class rank hypothesis.. -/
 def netsor_pc_opposite_master_identity : Prop :=
   ∀ {M : ℕ} (p : Spec M)
   (_hA : ClassALoc p) (_hO : RankStableOpp p.mat p.tr p.σ p.φ p.ψ p.K),
     MomBdd (p.rows p.K) ∧ LocalConclusion p ProbRate
 
 /-- Under the mixed-growth bounds and condition (ii) on opposite-class pivots, selected empirical moments are tight and admissible moment and test averages converge in probability to their frozen limits. No other rank hypothesis is required.
-    Used by: P447b R3: specializes the driven result at zero external dimension.. -/
+    Used by: Specializes the driven result at zero external dimension.. -/
 def netsor_pc_mixed_master_identity : Prop :=
   ∀ {M : ℕ} (p : Spec M)
   (_hA : ClassALoc p) (S : Set ℕ) (_hS : OppCondition p S)
@@ -439,7 +439,7 @@ def netsor_pc_mixed_master_identity : Prop :=
         CvI ProbRate (matsLaw M) (p.average f) (p.expect f)
 
 /-- With at-most-linear row growth of inputs and at-most-quadratic row growth of moments and tests, anticipative parameters give convergence in probability of moment and test averages to their frozen limits, without rank stability.
-    Used by: P447b Prop. 1.9(3) and R3: specializes the driven mixed result to the empty selected set.. -/
+    Used by: Specializes the driven mixed result to the empty selected set.. -/
 def netsor_pc_linquad_master_identity : Prop :=
   ∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P] {M l : ℕ} (e : ExtSpec M l) (W : Coupling M Ω P) (Θ : ℕ → Ω → Fin l → ℝ)
   (_he : ExtLocal e)
@@ -451,7 +451,7 @@ def netsor_pc_linquad_master_identity : Prop :=
         CvI ProbRate (fun _ => P) (fun n ω => e.average f (Θ n ω) n (W.weights n ω)) (e.expect f)
 
 /-- With a parameter-free selected prefix and mixed-growth bounds, selected empirical moments are tight and moment and test averages converge in probability to their frozen limits. No rank hypothesis beyond condition (ii) is required.
-    Used by: P447b R3: selected-prefix comparison and mixed-growth readouts with anticipative parameters.. -/
+    Used by: Selected-prefix comparison and mixed-growth readouts with anticipative parameters.. -/
 def netsor_pc_driven_mixed_master_identity : Prop :=
   ∀ {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasure P] {M l : ℕ} (e : ExtSpec M l) (W : Coupling M Ω P) (Θ : ℕ → Ω → Fin l → ℝ)
   (_he : ExtLocal e)
