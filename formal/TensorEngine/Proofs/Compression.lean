@@ -453,7 +453,7 @@ lemma mapped_score {d n T : ℕ} (factor m : ℝ) (W : Fin d → Fin n → ℝ) 
 /-- One row's squared self-product summed over d i.i.d. entries (second moment σ², fourth μ4):
     E[(Σ_c w_c²)²] = d μ4 + d (d - 1) σ⁴. -/
 lemma sum_sq_sq_integral {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)] {d : ℕ}
-    (σ μ4 : ℝ) (w : Fin d → Ω → ℝ) (hind : iIndepFun w) (_hmeas : ∀ c, Measurable (w c))
+    (σ μ4 : ℝ) (w : Fin d → Ω → ℝ) (hind : iIndepFun w)
     (hL4 : ∀ c, MemLp (w c) 4) (hvar : ∀ c, ∫ ω, w c ω ^ 2 = σ ^ 2) (h4 : ∀ c, ∫ ω, w c ω ^ 4 = μ4) :
     ∫ ω, (∑ c, w c ω * w c ω) ^ 2 = (d : ℝ) * μ4 + (d : ℝ) * ((d : ℝ) - 1) * σ ^ 4 := by
   have hsq : ∀ c c', c ≠ c' → IndepFun (fun ω => w c ω ^ 2) (fun ω => w c' ω ^ 2) := fun c c' h =>
@@ -547,7 +547,7 @@ theorem keymask_hidden_diagonal_identity_holds : keymask_hidden_diagonal_identit
     rw [integral_const_mul, independent_rows_sq σ _ _ hind' (hcase (fun f => Measurable f) hmeas)
       (hcase (fun f => MemLp f 2) hL2)
       (hcase (fun f => ∫ ω, f ω = 0) hmean) (hcase (fun f => ∫ ω, f ω ^ 2 = σ ^ 2) hvar)]
-  · intro Ω _ _ T n d factor m σ μ4 ids W hind hmeas hL4 hvar h4 q k heq x
+  · intro Ω _ _ T n d factor m σ μ4 ids W hind _ hL4 hvar h4 q k heq x
     have hx : ∀ (c : Fin d) (t : Fin T) ω, ∑ i, W c i ω * x t i = W c (ids t) ω := fun c t ω => by
       simp [x, mul_ite, mul_one, mul_zero, Finset.sum_ite_eq']
     have e : ∀ ω, (Ops.contract factor (fun t => Ops.linear m (fun c i => W c i ω) (x t))
@@ -559,7 +559,7 @@ theorem keymask_hidden_diagonal_identity_holds : keymask_hidden_diagonal_identit
     simp_rw [e]
     have hcol : iIndepFun (fun c => W c (ids q)) :=
       hind.precomp (g := fun c : Fin d => (c, ids q)) fun a b h => by simpa using h
-    rw [integral_const_mul, sum_sq_sq_integral σ μ4 _ hcol (fun c => hmeas _ _) (fun c => hL4 _ _)
+    rw [integral_const_mul, sum_sq_sq_integral σ μ4 _ hcol (fun c => hL4 _ _)
       (fun c => hvar _ _) (fun c => h4 _ _)]
 
 theorem keymask_hidden_diagonal_scaling_holds : keymask_hidden_diagonal_scaling := by

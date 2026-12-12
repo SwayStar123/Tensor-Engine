@@ -1165,7 +1165,7 @@ theorem add_forward_identity_of_indep {Ω : Type*} [MeasureSpace Ω] [IsProbabil
       ∫ ω, (Ops.biasAdd (X ω) (Y ω)) ^ 2 = (∫ ω, (X ω) ^ 2) + ∫ ω, (Y ω) ^ 2) ∧
     (MemLp X 2 → ∫ ω, X ω = 0 → ∫ ω, (Ops.offsetBy (X ω) c) ^ 2 = (∫ ω, (X ω) ^ 2) + c ^ 2) :=
   ⟨fun hX hY hind hmean =>
-    (add_forward_identity_holds X Y c).1 hX hY (Elementwise.orth_of_indepFun hX hY hind hmean),
+    (add_forward_identity_holds X Y c).1 hX hY (Gram.entry_orth_of_indep_centred hind hX hY hmean),
     (add_forward_identity_holds X Y c).2⟩
 
 /-! ### Gain, scale -/
@@ -1372,7 +1372,7 @@ theorem lerp_forward_identity_of_indep {Ω : Type*} [MeasureSpace Ω] [IsProbabi
     (MemLp X 2 → MemLp Y 2 → IndepFun X Y → ∫ ω, X ω = 0 → ∫ ω, Y ω = 0 →
       ∫ ω, (Ops.lerpMix (X ω) (Y ω) w) ^ 2 = (1 - w) ^ 2 * (∫ ω, (X ω) ^ 2) + w ^ 2 * ∫ ω, (Y ω) ^ 2) := by
   obtain ⟨h1, h2, h3⟩ := lerp_forward_identity_holds X Y w
-  exact ⟨h1, h2, fun hX hY hind hXm _ => h3 hX hY (Elementwise.orth_of_indepFun hX hY hind hXm)⟩
+  exact ⟨h1, h2, fun hX hY hind hXm _ => h3 hX hY (Gram.entry_orth_of_indep_centred hind hX hY hXm)⟩
 
 theorem lerp_backward_scaling_holds : lerp_backward_scaling := by
   intro N γ σ hN

@@ -357,13 +357,6 @@ lemma meanSquare_add_le {n : ℕ} (x y : Fin n → ℝ) :
   rw [← Finset.sum_add_distrib, Finset.mul_sum]
   exact Finset.sum_le_sum fun i _ => by nlinarith [sq_nonneg (x i - y i)]
 
-/-- Independence with one factor mean zero gives orthogonality, E[XY] = E[X] E[Y] = 0 (the hypothesis of the
-    weakened `add_forward` / `lerp_forward`). -/
-lemma Elementwise.orth_of_indepFun {Ω : Type*} [MeasureSpace Ω] [IsProbabilityMeasure (volume : Measure Ω)]
-    {X Y : Ω → ℝ} (hX : MemLp X 2) (hY : MemLp Y 2) (hind : IndepFun X Y) (hmean : ∫ ω, X ω = 0) :
-    ∫ ω, X ω * Y ω = 0 := by
-  rw [hind.integral_fun_mul_eq_mul_integral hX.aestronglyMeasurable hY.aestronglyMeasurable, hmean, zero_mul]
-
 /-! ### Gain, scale -/
 
 lemma meanSquare_mul_right {n : ℕ} (a w : Fin n → ℝ) :
