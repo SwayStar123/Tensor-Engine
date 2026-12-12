@@ -379,11 +379,11 @@ def _scan(op, xs, ctx):
 
 
 def _expression(slots, erase, channel, lead=(), dk=term.Label("k", term.FEATURE), dv=term.Label("v", term.FEATURE),
-                memory=None):
+                memory=None, position=term.P):
     shapes = {"q": (*lead, dk), "k": (*lead, dk), "v": (*lead, dv), "beta": lead}
     if "decay" in slots:      # per channel or per head
         shapes["decay"] = lead + (dk,) * channel
-    args = tuple(term.Input((term.B, term.P, *shapes[slot]), i) for i, slot in enumerate(slots))
+    args = tuple(term.Input((term.B, position, *shapes[slot]), i) for i, slot in enumerate(slots))
     state = (term.B, *lead, dk, dv)
 
     def step(s, *at):
@@ -397,7 +397,7 @@ def _expression(slots, erase, channel, lead=(), dk=term.Label("k", term.FEATURE)
         s = term.co("add", s, term.co("mul", write, a["v"]))
         return s, term.ein((term.B, *lead, dv), a["q"], s, name="read")
 
-    return term.recurrence(args, state, (term.B, term.P, *lead, dv), memory, step, "memory")
+    return term.recurrence(args, state, (term.B, position, *lead, dv), memory, step, "memory")
 
 
 class DeltaRule(Primitive):
@@ -438,7 +438,7 @@ class DeltaRule(Primitive):
         dk, dv = term.feature(ins["q"].dims[-1], "/k"), term.feature(ins["v"].dims[-1], "/v")
         memory = op.attrs["memory" if _short_memory(op) else "span"]
         channel = "decay" in ins and len(ins["decay"].dims) > len(lead)
-        out = _expression(slots, op.attrs["erase"], channel, lead, dk, dv, memory)
+        out = _expression(slots, op.attrs["erase"], channel, lead, dk, dv, memory, term.position(op.attrs["span"]))
         return term.Defn(out, lambda xs, w, ctx: _scan(op, xs, ctx))
 
     builders = ("delta_rule",)
