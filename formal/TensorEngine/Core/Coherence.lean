@@ -16,7 +16,8 @@ namespace TensorEngine.Core.Coherence
     whether that parameter is a sign-symmetric zero-mean draw, whether every coordinate it sums over has a parameter
     axis, whether every coordinate its entry could name is bounded, the inputs it is linear in, whether it is linear in
     its parameter, and per input whether every coordinate it sums over is there an output coordinate of the input's
-    producer's parameter; a stream entry's, the parameters its other layers' writes read. -/
+    producer's parameter; a stream entry's, the parameters its other layers' writes read; whether it is exactly zero
+    at init or its parameter is (`Core/Independence.lean`), and a stream entry's block output. -/
 structure Node where
   ins : List String
   out : String
@@ -28,6 +29,8 @@ structure Node where
   plin : Bool
   fsum : List Bool
   layers : List String
+  zero : Bool
+  writes : Option String
 
 /-- Every tensor op `k` reads is a graph input or the output of an op before it: no op at or after `k` outputs it. -/
 def ordered (ns : List Node) : Bool :=

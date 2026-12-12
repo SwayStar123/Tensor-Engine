@@ -3,6 +3,7 @@
    calls and channels a variable's rows read, and the parser. Free of the rule executor, which only the check replays.
    Lean core only. -/
 import TensorEngine.Core.Coherence
+import TensorEngine.Core.Independence
 import TensorEngine.Core.Linear
 import TensorEngine.Core.Lookup
 import TensorEngine.Core.Lp
@@ -40,6 +41,8 @@ structure GOp where
   fsum : List Bool                        -- per input, it sums only over output coordinates of the input's producer's
                                           -- parameter (`_producer_sums`)
   layers : List String                    -- a stream entry's: the parameters its other layers' writes read (`_carried`)
+  zero : Bool                             -- it or its parameter is exactly zero at init (`_zeros`)
+  writes : String                         -- a stream entry's block output (`_carried`; empty: none)
   loss : Bool                             -- its output is a loss input (`Graph.loss_inputs`)
   sends : List Bool                       -- per input, it sends a gradient there (`backward_cuts`, `gradient_reach`)
   csum : Bool                             -- a bounded copy sum cuts its inputs' gradients (`solve.copy_cut_sites`)
@@ -68,6 +71,7 @@ structure Cert where
   xfs : List (String × Structure.Desc) := []  -- each parameter's transform descriptor (`xf`), by its `st` token
   whatIf : List String := []              -- the blocker families a what-if accepts (`accepts`, `acceptsDecided`)
   clt : List Bool := []                   -- per op, whether the core reads its sums CLT (`Coherence.decide`, `parse`)
+  indep : List Bool := []                 -- per op, whether the core decides its forward independence (`Independence`)
   updated : List String := []             -- the parameters whose update the core shows attained (`attainedUpdates`)
 
 /-- Families no what-if accepts: a refutation, a dual failure, a premise not stated, a pin (no chained certificate),
@@ -216,6 +220,7 @@ def GOp.node (g : GOp) : Coherence.Node :=
   { ins := g.ins, out := g.out, draw := g.draw, psum := g.psum,
     bounded := g.sums.all fun e => e.any (·.all (·.2 == 0)),
     lin := g.lin.filterMap String.toNat?, plin := g.lin.contains "p", fsum := g.fsum, layers := g.layers,
+    zero := g.zero, writes := if g.writes.isEmpty then none else some g.writes,
     param := match Protocol.str g.fields "pname" "_" with
       | "_" => none
       | n => (Protocol.pctDecode n).toOption }
@@ -309,10 +314,11 @@ def sameRow (r s : Row) : Bool :=
 
 /-- The (claim, premise) pairs `claims`, read by a call of op `op`, rest on: the table's (`Generated.rests`), and each
     per-op family's premise at the op (`Generated.restsAt`, and `Generated.readingsAt` for a rule reading no claim
-    carries: `<family> at <op's output>`). -/
+    carries: `<family> at <op's output>`), but the premises the core decides at the op (`Independence`). -/
 def restsOn (c : Cert) (op : Nat) (claims : List String) : List (String × String) :=
   let out := ((c.ops[op]?).map (·.out)).getD ""
-  (Generated.rests.filter (claims.contains ·.1)) ++
+  let decided := fun premise => Independence.premises.contains premise && c.indep.getD op false
+  (Generated.rests.filter fun (claim, premise) => claims.contains claim && !decided premise) ++
     (Generated.restsAt ++ Generated.readingsAt).filterMap fun (claim, family) =>
       if claims.contains claim then some (claim, s!"{family} at {out}") else Option.none
 
@@ -456,7 +462,7 @@ def why : List String → Except String Why
   | ts => throw s!"bad justification {ts}"
 
 /-- An `op` line's tokens: `in=a;b reads=c|- enc=e;_ out=t stream=s|- factor=_|free|<mono> budget=<mono>
-    unit=0|1 mapped=0|1 split=0|1 draw=0|1 psum=0|1 sums=<mono>|_;…|- lin=0;p|- fsum=0;1|- layers=p;q|- loss=0|1 sends=0;1|- csum=0|1
+    unit=0|1 mapped=0|1 split=0|1 draw=0|1 psum=0|1 sums=<mono>|_;…|- lin=0;p|- fsum=0;1|- layers=p;q|- zero=0|1 writes=t|- loss=0|1 sends=0;1|- csum=0|1
     osum=0|1 live=0|1` and its op
     fields, all free of unknowns; a `selects` field is dropped (`fieldsOf` decides it). -/
 def gop (tokens : List String) : Except String GOp := do
@@ -483,10 +489,13 @@ def gop (tokens : List String) : Except String GOp := do
          sums := ← (← names (Protocol.str f "sums" "-")).mapM fun m =>
            if m == "_" then pure Option.none else some <$> Protocol.parseMono m,
          lin := ← names (Protocol.str f "lin" "-"), fsum := (← names (Protocol.str f "fsum" "-")).map (· == "1"),
-         layers := ← names (Protocol.str f "layers" "-"),
+         layers := ← names (Protocol.str f "layers" "-"), zero := Protocol.str f "zero" "0" == "1",
+         writes := ← match Protocol.str f "writes" "-" with
+           | "-" => pure ""
+           | s => Protocol.pctDecode s,
          fields := f.filter fun (k, _) => !["in", "reads", "enc", "out", "stream", "factor", "budget", "unit", "mapped",
            "split", "draw", "psum", "loss", "sends", "csum", "osum", "live", "selects", "sums", "lin", "fsum",
-           "layers"].contains k }
+           "layers", "zero", "writes"].contains k }
 
 def line (c : Cert) (l : String) : Except String Cert := do
   match (l.splitOn " ").filter (!·.isEmpty) with
@@ -530,6 +539,7 @@ def parse (text : String) : Except String Cert := do
   let targets := c.lp.steps.map (·.target)
   if targets != c.order then throw "the steps are not the bound lex order"
   if let some t := (targets ++ c.lp.pins).find? (· ≥ c.vars.length) then throw s!"no variable {t}"
-  pure { c with lp.baseRowCount := c.lp.rows.length, clt := Coherence.decide (c.ops.map GOp.node) }
+  let ns := c.ops.map GOp.node
+  pure { c with lp.baseRowCount := c.lp.rows.length, clt := Coherence.decide ns, indep := Independence.decide ns }
 
 end TensorEngine.Core.Cert

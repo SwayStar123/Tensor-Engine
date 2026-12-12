@@ -108,7 +108,7 @@ private theorem read_tainted {ns : List Node} (ho : ordered ns = true) {p : Stri
   exact tainted_mono ns p (Nat.succ_le_of_lt hlt) hct
 
 /-- `clean` read as: no op reaching a tensor of `ts`, read at `j`, reads `p`. -/
-private theorem clean_sound {ns : List Node} (ho : ordered ns = true) {p : String} {j : Nat} {n : Node}
+theorem clean_sound {ns : List Node} (ho : ordered ns = true) {p : String} {j : Nat} {n : Node}
     (hn : ns[j]? = some n) {ts : List String} (hts : ∀ t ∈ ts, t ∈ n.ins) (hc : clean ns j p ts = true)
     {l l' : Nat} (hr : Relation.ReflTransGen (Feeds ns) l l') {b : Node} (hb : ns[l']? = some b) (hbt : b.out ∈ ts)
     {m : Node} (hm : ns[l]? = some m) : m.reads p = false := by
