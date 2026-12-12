@@ -22,11 +22,13 @@ LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory", "TensorEngine.Programs", "Te
               "TensorEngine.Programs.GenX.NonSmooth", "TensorEngine.Programs.GenX.ParamControlled",
               "TensorEngine.Programs.NoRank", "TensorEngine.ProgramsAS", "TensorEngine.Rate",
               "Filter")
-AXIOM_IMPORTS = ("TensorEngine.Proofs.ParamControlled.Regularity", "TensorEngine.Proofs.ParamControlled.Witness")
+AXIOM_IMPORTS = ("TensorEngine.Proofs.ParamControlled.Regularity", "TensorEngine.Proofs.ParamControlled.WitnessModes")
 EXTRA_THEOREMS = tuple(
     f"Programs.GenX.ParamControlled.{name}"
     for name in ("transpose_hypotheses", "normalization_hypotheses", "yang_hypotheses", "external_hypotheses",
                  "example_readout_hypotheses", "example_feedback_hypotheses",
+                 "independent_hypotheses", "external_as_hypotheses", "selected_mixed_hypotheses",
+                 "selected_driven_hypotheses", "external_transfer_hypotheses",
                  "pb_comp_pb", "localRegAt_of_paramControl", "classA_of_jointPL")
 )
 

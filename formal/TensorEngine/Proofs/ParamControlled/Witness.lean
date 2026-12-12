@@ -101,7 +101,7 @@ lemma independentExample_rank_rate (I : (ℕ → ENNReal) → Prop) (hI : RateId
     Set.eq_empty_iff_forall_notMem.mpr fun ω => externalExample_no_rank_failure (independentExample n ω) n (ω n)
   rw [hz, measure_empty]
 
-private lemma degree_admissible {A : Type*} [NormedAddCommGroup A] [MeasurableSpace A]
+lemma degree_admissible {A : Type*} [NormedAddCommGroup A] [MeasurableSpace A]
     {a q d : ℕ} {f : A → (Fin a → ℝ) → ℝ} {c : A} {z : (Fin a → ℝ) → Fin a → ℝ}
     (S : Set ℕ) (hq : q = 1 ∨ q = 2) (hd : q*d = 2)
     (hR : LocalRegAt f c z) (hD : DegreeAtMost d f c) : Admissible S q f c z := by
@@ -357,11 +357,5 @@ lemma example_feedback_hypotheses :
         Set.eq_empty_of_forall_notMem fun W hW => hW (hzero W)
       rw [hempty, measure_empty]
 
-#print axioms independentExample_nonconstant
-#print axioms independentExample_indep
-#print axioms independentExample_rate
-#print axioms independentExample_as
-#print axioms independentExample_eventualRank
-#print axioms independentExample_rank_rate
 
 end TensorEngine.Programs.GenX.ParamControlled

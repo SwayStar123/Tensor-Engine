@@ -1716,6 +1716,7 @@ formal/TensorEngine/Proofs/ParamControlled/StageCoordinates.lean
 formal/TensorEngine/Proofs/ParamControlled/StageGram.lean
 formal/TensorEngine/Proofs/ParamControlled/Witness.lean
 formal/TensorEngine/Proofs/ParamControlled/WitnessFixed.lean
+formal/TensorEngine/Proofs/ParamControlled/WitnessModes.lean
 formal/TensorEngine/Proofs/Pairing.lean
 formal/TensorEngine/Proofs/Pairing/Lemmas.lean
 formal/TensorEngine/Proofs/Poincare/Concentration.lean
