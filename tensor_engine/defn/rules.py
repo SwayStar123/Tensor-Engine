@@ -384,10 +384,10 @@ def _fold(t, visit):
 
 def _coordinate(t, visit):
     from . import normalise, selection
-    if parts := contractions.scaled_sum(t):
-        red, kept, mean = parts
-        if red.groups == 1 and red.over and (red.how == "sum" or mean and red.how == "mean"):
-            return _reduce(t, red.arg, red.over, "mean" if mean else "sum", visit, kept)
+    if parts := contractions.scaled_reduction(t):
+        red, kept, ratio = parts
+        if red.groups == 1 and red.over and (ratio is not None or red.how == "sum" and isinstance(red.arg, term.Input)):
+            return _reduce(t, red.arg, red.over, "mean" if ratio is not None else "sum", visit, kept)
     match t:
         case term.Co(fn="mul", args=(term.Ein(args=(term.Const(labels=(row, l), value=tuple() as table), x)) as e,
                                      term.Fac())) if (

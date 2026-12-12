@@ -66,21 +66,13 @@ def _scale(source, op, factor):
 
 def _mean(actual, op):
     """Cancel the relative count against the declared factor, leaving exactly one division by the count."""
-    parts = contractions.scaled_sum(actual)
+    parts = contractions.scaled_reduction(actual)
     if not parts or "base_factor" in op.attrs:
         return actual
-    reduction, kept, corrected = parts
-    if kept or not corrected:
+    reduction, kept, ratio = parts
+    if kept or ratio is None or op.factor != -ratio.growth:
         return actual
-    constant = actual.args[1] if isinstance(actual.args[1], term.Const) else actual.args[0].args[1]
-    ratio = constant.value
-    if not isinstance(ratio, term.CountRatio) or op.factor != -ratio.growth:
-        return actual
-    if reduction.how == "mean" and not ratio.axes:
-        return reduction
-    if reduction.how == "sum" and ratio.axes == tuple(l.dim for l in reduction.over):
-        return replace(reduction, how="mean")
-    return actual
+    return replace(reduction, how="mean")
 
 
 def agrees(cell, actual, op, factor):
@@ -89,6 +81,11 @@ def agrees(cell, actual, op, factor):
     if (isinstance(actual, term.Co) and actual.fn == "mul" and isinstance(actual.args[0], term.Input)
             and isinstance(actual.args[1], term.Fac) and "base_factor" in op.attrs):
         source = _scale(source, op, factor)
+        if source is None:
+            return False
+        factor = op.factor  # _scale checked the literal and its optional Fac
+    elif op.attrs.get("base_factor", 1.) != 1.:
+        return False
     if isinstance(source, term.Red) and source.how == "mean":
         actual = _mean(actual, op)
     # A sum builder always emits its (possibly unit) multiplier.
@@ -123,6 +120,8 @@ def agrees(cell, actual, op, factor):
             if (a, b) in seen:
                 return True
             seen.add((a, b))
+            if isinstance(a, term.Fac):
+                return op.has_factor and op.factor == factor
             if isinstance(a, term.Slot):
                 return slots.setdefault(a, b) is b
             if isinstance(a, term.Param):
@@ -133,6 +132,8 @@ def agrees(cell, actual, op, factor):
                 return same(a.args, b.args[::-1])
             return all(same(getattr(a, f.name), getattr(b, f.name)) for f in fields(a)
                        if f.name not in ("labels", "name", "axes"))
+        if isinstance(a, term.CountRatio):
+            return a == b
         if isinstance(a, Inverted):
             return a == b and not callable(a.rate)
         if isinstance(a, term.ScaledCount) and isinstance(b, int):
