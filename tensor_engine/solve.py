@@ -3994,7 +3994,7 @@ def eps_readings(d: Derivation, optimizer, names: list[str], other: Derivation |
                  ) -> tuple[dict[str, Mono | Envelope | None], ReadRegimes, dict[str, list[EpsReading]]] | None:
     """Each of ``names``' eps size: the smallest gradient of every reading of its run (`labelled_eps_readings`), so it
     damps no step; a falling step's, its sizing gradient (`training_gradient`), even where a reading sits below it
-    (`size_eps` states that). None for a reading exactly zero, or column blocks of a concat not read. With the backward
+    (`size_eps` states that). None for a zero or unplaced gradient, or unread column blocks. With the backward
     regimes those readings rest on, by parameter: ``other``'s, and a per-entry eps's split evaluations' at both scales
     (the split recurrence reads those two), and the readings themselves. None where a reading is refused or not
     settled."""
@@ -4007,7 +4007,7 @@ def eps_readings(d: Derivation, optimizer, names: list[str], other: Derivation |
         r = d.params[name]
         readings = [reading.gradient for reading in found[name]]
         if any(g is None for g in readings) or (name in per_entry and _column_blocks_unread(d, other, name)):
-            sizes[name] = None          # exactly zero at a gradient scale, or column blocks unread: no size derived
+            sizes[name] = None          # a zero or unplaced gradient, or column blocks unread: no size derived
         elif optimizer.noise_powers(r.param, r.geometry)[0] < 0:   # eps caps a falling step at its sizing gradient
             sizes[name] = r.eps_gradient or training_gradient(d, other, name)   # None: neither derived
         else:       # an envelope where readings cross: `Transform.eps`, the rules, their export and range read one
@@ -4533,8 +4533,12 @@ def _auxiliary_loss_premises(d: Derivation) -> None:
                    f"{t.name}: under the cross-entropy reading with spread weights and targets, the unit seed fails "
                    f"when visible key count {mono_max(keys)} grows. Softmax and mean-target entries scale as 1/keys "
                    "and the sampled gradient has RMS 1/sqrt(keys)")
-        elif AUXILIARY_SELECTOR_OBJECTIVE not in d.stated:
-            d.stated += (AUXILIARY_SELECTOR_OBJECTIVE,)
+        else:
+            from .provenance import gradient_sources
+            premise = (AUXILIARY_SELECTOR_OBJECTIVE,)
+            d.stated = _union(d.stated, premise)
+            for name in gradient_sources([t]):
+                d.param_stated[name] = _union(d.param_stated.get(name, ()), premise)
 
 
 def _tied_updates(d: Derivation) -> None:

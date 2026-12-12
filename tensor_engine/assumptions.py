@@ -1004,11 +1004,11 @@ UNIT_LOSS_GRADIENT = Stated(
 
 AUXILIARY_SELECTOR_OBJECTIVE = Stated(
     "auxiliary selector objective",
-    "Every loss input gets a unit seed per entry before averaging. A selector gets its gradient from its own "
-    "objective. Cross-entropy with a visibility-conditioned, parameter-independent target reads at that scale "
-    "for fixed visible counts with nonzero gradient. FAILED flags a singleton, growing or unknown visible count. "
-    "KL to detached attention weights has the same order at fixed counts for nondegenerate error, with different "
-    "first-step constants.")
+    "The auxiliary objective sends a unit-order seed before averaging on a nonvanishing share of rows with "
+    "at least two visible competing classes, live selector branches and nondegenerate error. Cross-entropy "
+    "reads a visibility-conditioned, parameter-independent target at fixed counts. KL to detached attention "
+    "weights has the same order with different first-step constants. FAILED flags a singleton, growing or "
+    "unknown visible count.")
 
 VALUES_GRADIENT_INDEPENDENCE = Stated(
     "values-gradient independence",

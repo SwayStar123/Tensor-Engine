@@ -2298,11 +2298,16 @@ def copy_sum_readers(graph: Graph, site: str, members: bool = False) -> set[str]
     """The trained parameters whose gradient reads the sum over copies at ``site``: a broadcast use's own, or those an
     expand's input gradient (or a use's, summed over its ``members``) reaches along the inputs a gradient flows to
     (`primitives.base.backward_cuts`)."""
-    from .primitives.base import backward_cuts
     op = graph.tensors[site].producer
     if op.param is not None and not members:
         return {op.param.name} if op.param.trainable else set()
-    found, seen, todo = set(), set(), list(op.inputs)
+    return gradient_sources(op.inputs)
+
+
+def gradient_sources(tensors) -> set[str]:
+    """Trainable parameters a gradient reaches without crossing a stop or a detached selection."""
+    from .primitives.base import backward_cuts
+    found, seen, todo = set(), set(), list(tensors)
     while todo:
         t = todo.pop()
         if t.name in seen or t.producer is None:
