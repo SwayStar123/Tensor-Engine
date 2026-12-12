@@ -85,7 +85,9 @@ def _encode(op, nodes, floors, ceilings, precision):
     def literal(x):
         if precision != "exact":
             import torch
-            x = float(torch.tensor(float(x), dtype=getattr(torch, precision)))
+            formats = (torch.float16, torch.bfloat16, torch.float32, torch.float64)
+            dtype = next(t for t in formats if str(t) == f"torch.{precision}")
+            x = float(torch.tensor(float(x), dtype=dtype))
         return _number(x) if math.isfinite(x) else None
 
     def extent(l):

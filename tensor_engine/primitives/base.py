@@ -2881,11 +2881,6 @@ def entry_tail(t, unassumed=None) -> Tail | None:
     return given(t)
 
 
-def weaker(*floors: str | None) -> str | None:
-    """The weakest of entry floors (`entry_floor`; None, no floor derived, is the weakest)."""
-    return None if None in floors else NONNEGATIVE if NONNEGATIVE in floors else POSITIVE
-
-
 def entry_floor(t) -> str | None:
     """The floor of ``t``'s entries at every size and step, from the graph's structure (POSITIVE, NONNEGATIVE or
     None): each upstream producer's `Primitive.entry_floor`, evaluated once, inputs first; a graph input has none."""
