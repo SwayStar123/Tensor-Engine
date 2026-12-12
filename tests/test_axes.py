@@ -414,3 +414,43 @@ def test_a_keyword_argument_binds_as_its_positional_form(op):
 def test_a_zero_dim_mask_index_is_refused_not_crashed_on(dtype):
     prog, *_ = _direct(lambda x, m: x[:, torch.tensor(1, dtype=dtype)], "tok")
     assert set(prog.opaque.values()) == {"a 0-dim mask index"}
+
+
+class _Objective(nn.Module):
+    """A head whose output's mean over every axis is returned: the frontend folds it into the objective."""
+
+    def __init__(self, width):
+        super().__init__()
+        self.out = nn.Linear(6, width)
+
+    def forward(self, x):
+        return self.out(x).mean()
+
+
+def test_a_reduction_folded_into_the_objective_is_compared_at_its_operand():
+    """The folded node's shipped value has its operand's axes, so those are what AX compares."""
+    verdict = _clean(_Objective, lambda m: (torch.randn(2, 5, 6),), "BTF")
+    assert verdict["disagreements"] == [] and "rank-differs" not in verdict["verdicts"]
+    assert set(verdict["verdicts"]) <= {"proved", "checked", "leaf"}
+
+
+class _Masked(nn.Module):
+    """Token ids masked to a fixed support before a lookup: the lookup's ids are a traced node, not an input."""
+
+    def __init__(self, rows):
+        super().__init__()
+        self.rows = rows
+        self.direct, self.embedding = nn.Embedding(rows, 8), nn.Embedding(rows, 8)
+        self.out = nn.Linear(8, 11)
+
+    def forward(self, tokens):
+        return self.out(self.direct(tokens) + self.embedding(tokens & 6))
+
+
+def test_a_size_of_a_traced_integer_node_is_compared_at_its_typed_extent():
+    """The positions are the masked ids' size, which grows with the swept axis: never the first build's literal."""
+    with mock.patch.dict(os.environ, {"TE_AXES_SHADOW": "1"}):
+        os.environ.pop("TE_AXES_LOG", None)
+        verdict = trace(_Masked, lambda m: (torch.randint(0, 16, (2, m.rows)),), None, {"tokens": "BT"},
+                        axes={"rows": (16, 64)}).axes
+    assert verdict["disagreements"] == [] and set(verdict["verdicts"]) <= {"proved", "checked", "leaf"}

@@ -656,9 +656,11 @@ def compare(prog: AxisProg, values: dict, dims: dict, inputs: dict) -> dict:
     for name, value in values.items():
         if not isinstance(value, Value) or value.tensor is None or name not in prog.shapes:
             continue
-        if len(value.axes) != len(prog.shapes[name][0]):     # e.g. an objective folding its reduced axes
-            verdicts["rank-differs"] += len(value.axes)
-            continue
+        if len(value.axes) != len(prog.shapes[name][0]):     # e.g. a reduction folded into the objective
+            name = _folded(prog, name, len(value.axes))
+            if name is None:
+                verdicts["rank-differs"] += len(value.axes)
+                continue
         slots = typed.get(name)
         for k, axis in enumerate(value.axes):
             where = f"{name}[{k}]"
@@ -677,7 +679,9 @@ def compare(prog: AxisProg, values: dict, dims: dict, inputs: dict) -> dict:
                 continue
             role = "K" if axis.keys else ROLES[axis.role]
             if sort not in (role, "U") and {sort, role} != {"P", "K"}:        # K is a P atom read as keys
+                verdicts["sort-differs"] += 1
                 disagreements.append((where, "sort", sort, role))
+                continue
             leaves = {name.split(":")[0] for name in re.findall(r"(?:^| )v (\S+)", tokens)}
             if "fr" in leaves:
                 verdicts["through-opaque"] += 1
@@ -685,7 +689,7 @@ def compare(prog: AxisProg, values: dict, dims: dict, inputs: dict) -> dict:
             if leaves & {"lt", "pc"}:
                 verdicts["leaf"] += 1
                 continue
-            shipped = _lowered(axis.runtime_position, prog, dim_sizes, inputs)
+            shipped = _lowered(axis.runtime_position, prog, typed, dim_sizes, inputs)
             if shipped is None:
                 verdicts["checked"] += 1
                 continue
@@ -703,9 +707,18 @@ def compare(prog: AxisProg, values: dict, dims: dict, inputs: dict) -> dict:
     return result
 
 
-def _lowered(expr, prog: AxisProg, dim_sizes: dict, inputs: dict) -> str | None:
+def _folded(prog: AxisProg, name: str, rank: int) -> str | None:
+    """The one tensor operand of ``name`` of rank ``rank``: the tensor a shipped value of that rank describes where
+    the frontend folds ``name`` (a reduction) into the objective; None if there is not exactly one."""
+    operands = [a.name for a in prog.groups[name][0].all_input_nodes
+                if a.name in prog.shapes and len(prog.shapes[a.name][0]) == rank]
+    return operands[0] if len(operands) == 1 else None
+
+
+def _lowered(expr, prog: AxisProg, typed: dict, dim_sizes: dict, inputs: dict) -> str | None:
     """A shipped extent expression (`graph.count_value`'s) as extent tokens (None: none; its leaves become count
-    leaves)."""
+    leaves). A size of an integer input that is a traced node, not a placeholder, is that node's typed extent, so
+    the comparison proves the shipped equation between the two."""
     if expr is None:
         return None
 
@@ -720,9 +733,16 @@ def _lowered(expr, prog: AxisProg, dim_sizes: dict, inputs: dict) -> str | None:
             raise Unbound(f"a shipped extent leaf {e!r}")
         kind, *args = e
         if kind == "input":            # a size equal at every build is a literal (`AxisProg.placeholder`)
-            name = inputs.get(args[0], args[0])
-            return f"v in:{name}:{args[1]}" if f"in:{name}:{args[1]}" in prog.vars else \
-                prog.records[0][name].shape[args[1]]
+            name, k = inputs.get(args[0], args[0]), args[1]
+            if f"in:{name}:{k}" in prog.vars:
+                return f"v in:{name}:{k}"
+            sizes = {record[name].shape[k] for record in prog.records}
+            if len(sizes) == 1:
+                return sizes.pop()
+            slots = typed.get(name)
+            if not isinstance(slots, list) or not slots[k][2]:
+                raise Unbound(f"a size of {name}, which AX does not type")
+            return slots[k][1]
         if kind in ("add", "mul"):
             out = low(args[0])
             for a in args[1:]:
