@@ -82,7 +82,6 @@ from ..defn.scalar import divisor, jet, require_scalar, scalar, uniform
 from ..defn.reads import axis_links as derived_axis_links, reads as derived_reads
 from ..uniform_value import ZERO_VALUE
 from ..param_geometry import is_lookup_input
-from ..physical_layout import factors
 
 if TYPE_CHECKING:
     import torch

@@ -115,7 +115,7 @@ def _regroup(x, before, after, targets, extents):
     result = tuple(source[kept[j]] if j in kept else dst for j, dst in enumerate(targets))
     ix = term.Radix(tuple(lab for k, lab in enumerate(source) if k not in kept.values()),
                     tuple(lab for j, lab in enumerate(result) if j not in kept),
-                    tuple(n for j, n in enumerate(extents) if j not in kept))
+                    None if extents is None else tuple(n for j, n in enumerate(extents) if j not in kept))
     return term.move(x.labels[:start] + result, ix, x)
 
 
@@ -198,7 +198,7 @@ def _reshape(op):
         return value
     before = tuple(_CHANGED if k in selected else d for k, d in enumerate(x.dims))
     targets = tuple(replace(l, name=l.name + ":out") for l in term.features(dims))
-    return _regroup(value, before, dims, targets, dims)
+    return _regroup(value, before, dims, targets, None if _unspecified(op) else dims)
 
 
 class Reshape(BaseValue, InitRows, Gather, Primitive):

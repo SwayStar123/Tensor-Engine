@@ -43,6 +43,9 @@ def Program.tag (p : Program) (i : Nat) := (p.detail.getD i {}).tag
 
 def Program.storage (p : Program) := p.t.labels.any (·.sort == .storage)
 
+/-- A slice whose domain was not recorded has no coordinate witness. -/
+def Program.unplaced (p : Program) := p.detail.any (·.tag == "unplaced")
+
 def Program.count (p : Program) := p.xs.length + p.param.toNat
 
 def Program.grows (p : Program) (l : Nat) := p.counts.growth.getD l false

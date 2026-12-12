@@ -41,6 +41,8 @@ def _detail(op, t):
                 return _literal(ids, (), tag="lookup")
     if isinstance(t, term.Red):
         return f"red {t.how} {t.groups} {int(bool(t.axes))}"
+    if isinstance(t, term.Move) and isinstance(t.ix, term.Radix) and t.ix.extents is None:
+        return "unplaced"
     if isinstance(t, term.Move) and isinstance(t.ix, term.Aff) and t.ix.fill:
         return "infinity" if math.isinf(t.ix.fill) and t.ix.fill < 0 else "fill"
     return "_"
@@ -48,7 +50,7 @@ def _detail(op, t):
 
 def _seq(xs):
     xs = list(xs)
-    return " ".join([str(len(xs)), *map(str, xs)])
+    return str(len(xs)) + " " + " ".join(map(str, xs)) if xs else "0"
 
 
 def _literal(value, labels, tag="literal"):
@@ -80,8 +82,8 @@ def _counts(op, labels):
 
 def _certificates():
     from ..claims import KEY_POSITION_NULL, NORM_SIGN_EQUIVARIANT, SINKHORN_EXECUTED
-    return _seq(core._name(fact) for claim in (KEY_POSITION_NULL, NORM_SIGN_EQUIVARIANT, SINKHORN_EXECUTED)
-                for fact in claim.facts)
+    facts = KEY_POSITION_NULL.facts.keys() | NORM_SIGN_EQUIVARIANT.facts.keys() | SINKHORN_EXECUTED.facts.keys()
+    return _seq(map(core._name, sorted(facts)))
 
 
 def _program(op):
@@ -89,13 +91,15 @@ def _program(op):
     from ..primitives.base import scoped_memo, term_for
     from .scalar import _function
     memo = scoped_memo("term actions")
-    if op not in memo:
-        defn = term_for(of(op), op)
-        labels = {}
-        wire = reads._encode(op, defn, "reads.action", function=_function, visibility=False, label_ids=labels)
-        memo[op] = " ".join((wire, str(int(op.param is not None)), *(_detail(op, t) for t in term.walk(defn.out)),
-                             _counts(op, labels), _certificates()))
-    return memo[op]
+    if op in memo:
+        return memo[op]
+    defn = term_for(of(op), op)
+    labels = {}
+    wire = reads._encode(op, defn, "reads.action", function=_function, visibility=False, label_ids=labels)
+    detail = " ".join(_detail(op, t) for t in term.walk(defn.out))
+    program = f"{wire} {int(op.param is not None)} {detail} {_counts(op, labels)} " + _certificates()
+    memo[op] = program
+    return program
 
 
 @lru_cache(maxsize=8192)
@@ -292,6 +296,7 @@ def inherit(op, out, direct, own, rule):
 def coordinate(op, dims):
     answer = _ask(_program(op) + " coordinate " + _list([core._name(d.name) for d in dims]))
     return None if answer == "_" else int(answer)
+
 
 class Observation(NamedTuple):
     """The parameter action and which contraction the provenance sweep observes."""

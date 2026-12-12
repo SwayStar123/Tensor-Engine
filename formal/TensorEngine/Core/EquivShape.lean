@@ -286,7 +286,7 @@ inductive View where
     feature regroup. No positional regroup or unknown storage map is crossed. -/
 def view (p : Program) (s : Shape) : View := Id.run do
   let some i := s.value | return .unknown
-  if p.storage then return .unknown
+  if p.storage || p.unplaced then return .unknown
   let xs := (p.xs.getD i []).map Prod.snd
   let ys := p.y.map Prod.snd
   for n in p.t.nodes do
@@ -304,11 +304,12 @@ def view (p : Program) (s : Shape) : View := Id.run do
 /-- A row of a matrix may split into independent digits. A permutation
     of physical features is not such a split. -/
 def rowMap (p : Program) (dims : List String) : Bool := Id.run do
-  if p.storage || !coordinateMap p then return false
+  if p.storage || p.unplaced || !coordinateMap p then return false
   if !(dims.any (blocked p).contains) then return true
   if let .regroup .. := view p (shape p) then
     let xs := (p.xs.headD []).map Prod.fst
-    return dims.all fun name => !xs.contains name || !(blocked p).contains name
+    let ys := p.y.map Prod.fst
+    return dims.all fun name => !xs.contains name || !ys.contains name || !(blocked p).contains name
   return false
 
 end TensorEngine.Core.Equiv

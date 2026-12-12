@@ -123,6 +123,7 @@ def shiftProof (p : Program) : Bool := Id.run do
   | _ => return false
 
 def translations (p : Program) (slot : Nat) (out : List String) : List String := Id.run do
+  if p.unplaced then return []
   if p.storage then
     let .move ls [(j,_,.radix [] [])] := node p.t p.t.root | return []
     let rank := (p.detail.getD j {}).rank

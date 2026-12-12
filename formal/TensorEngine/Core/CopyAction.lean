@@ -51,7 +51,7 @@ def fixedAlong (p : Program) (g : Given) (vs : Array (List Nat)) (i l : Nat) : B
       match act with
       | .copy => if !constant a then return false
       | .radix axes ys =>
-        if ys.contains l then
+        if axes != ys && ys.contains l then
           if !axes.all (vs.getD a []).contains then return false
         else if !constant a then return false
       | .affine win tap frames =>
