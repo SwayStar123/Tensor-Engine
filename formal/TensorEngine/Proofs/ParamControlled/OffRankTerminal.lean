@@ -89,13 +89,13 @@ lemma clippedReadout_reg (f : e.Test) (hf : e.LocalTest f)
   have hW : Continuous W := continuous_pi fun _ => continuous_apply _
   have hM : Continuous M := continuous_pi fun _ => continuous_apply _
   have hU : Continuous U := continuous_pi fun _ => continuous_apply _
-  have hUnpack : Continuous unpack := ((clampBox_continuous m₀ δ).comp hM |>.prodMk
-    ((clampBox_continuous e.center δ).comp hW)).prodMk hU
+  have hUnpack : Continuous unpack := ((continuous_clampBox m₀ δ).comp hM |>.prodMk
+    ((continuous_clampBox e.center δ).comp hW)).prodMk hU
   refine ⟨hf.measurable.comp hUnpack.measurable, ⟨C,p,hC,?_⟩, ?_⟩
   · intro v
     change |f (unpack v).1 (U v)| ≤ C * (1+‖v‖)^p
     have hdist : ‖(unpack v).1 - (m₀, e.center)‖ ≤ δ :=
-      max_le (clampBox_sub_le m₀ _ hδ.le) (clampBox_sub_le e.center _ hδ.le)
+      max_le (clampBox_dist_le m₀ _ hδ.le) (clampBox_dist_le e.center _ hδ.le)
     have hu : ‖U v‖ ≤ ‖v‖ :=
       (pi_norm_le_iff_of_nonneg (norm_nonneg _)).2 fun i =>
         norm_le_pi_norm v (Fin.natAdd l (Fin.natAdd a (Fin.castSucc i)))

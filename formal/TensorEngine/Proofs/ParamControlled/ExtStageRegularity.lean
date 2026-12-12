@@ -32,22 +32,6 @@ structure ExtStageLocReg (r : ℝ) (k : ℕ) : Prop where
       p.ψ k (fun b => pg v.1 4 b b) (zG e.mat e.tr e.σ p.φ k v.1 ξ))
       (e.limit.star k, e.center)
 
-lemma clampBox_continuous {a : ℕ} (c : Fin a → ℝ) (r : ℝ) :
-    Continuous (clampBox c r) :=
-  continuous_const.add ((RatesGen.continuous_clampM (r-1) a).comp (continuous_id.sub continuous_const))
-
-lemma clampBox_sub_le {a : ℕ} (c x : Fin a → ℝ) {r : ℝ} (hr : 0 ≤ r) :
-    ‖clampBox c r x - c‖ ≤ r := by
-  unfold clampBox
-  rw [add_sub_cancel_left]
-  apply (pi_norm_le_iff_of_nonneg hr).2
-  intro j
-  rw [Real.norm_eq_abs, abs_le]
-  change -r ≤ max (-((r-1)+1)) (min ((r-1)+1) ((x-c) j)) ∧
-    max (-((r-1)+1)) (min ((r-1)+1) ((x-c) j)) ≤ r
-  rw [show (r-1)+1 = r by ring]
-  exact ⟨le_max_left _ _, max_le (by linarith) (min_le_left _ _)⟩
-
 private def unstackClamped {a : ℕ} (c : Fin l → ℝ) (r : ℝ)
     (v : Fin (l + (a+a)) → ℝ) : ((Fin a → ℝ) × (Fin l → ℝ)) × (Fin a → ℝ) :=
   ((fun j => v (Fin.natAdd l (Fin.castAdd a j)), clampBox c r (fun j => v (Fin.castAdd (a+a) j))),
@@ -56,7 +40,7 @@ private def unstackClamped {a : ℕ} (c : Fin l → ℝ) (r : ℝ)
 private lemma unstackClamped_continuous {a : ℕ} (c : Fin l → ℝ) (r : ℝ) :
     Continuous (unstackClamped (a := a) c r) :=
   ((continuous_pi fun _ => continuous_apply _).prodMk
-    ((clampBox_continuous c r).comp (continuous_pi fun _ => continuous_apply _))).prodMk
+    ((continuous_clampBox c r).comp (continuous_pi fun _ => continuous_apply _))).prodMk
     (continuous_pi fun _ => continuous_apply _)
 
 private lemma cov_clamp_measurable {a : ℕ} {f : ((Fin a → ℝ) × (Fin l → ℝ)) → (Fin a → ℝ) → ℝ}
@@ -80,7 +64,7 @@ private lemma cov_clamp_regAt {a : ℕ} {f : ((Fin a → ℝ) × (Fin l → ℝ)
     have hu : ‖x.2‖ ≤ ‖v‖ :=
       (pi_norm_le_iff_of_nonneg (norm_nonneg _)).2 fun j => norm_le_pi_norm v (Fin.natAdd l (Fin.natAdd a j))
     change |f x.1 x.2| ≤ C * (1+‖v‖)^p
-    refine (hg x.1.1 x.1.2 x.2 (clampBox_sub_le c _ hr)).trans ?_
+    refine (hg x.1.1 x.1.2 x.2 (clampBox_dist_le c _ hr)).trans ?_
     have hb : ‖(x.1.1, x.2)‖ ≤ ‖v‖ := max_le hm hu
     gcongr
   · filter_upwards [hf.continuous] with ξ hξ

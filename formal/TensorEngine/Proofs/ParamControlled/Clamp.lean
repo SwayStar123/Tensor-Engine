@@ -1,5 +1,5 @@
 import TensorEngine.Proofs.ParamControlled.Global
-import TensorEngine.Proofs.RatesGeneral.MasterClamp
+import TensorEngine.Proofs.ParamControlled.ClampExec
 
 open MeasureTheory Filter Topology
 open scoped ENNReal
@@ -11,26 +11,12 @@ namespace TensorEngine.Programs.GenX.ParamControlled
 open Rate NonSmooth
 variable {M : ℕ} (p : Spec M) {I : (ℕ → ℝ≥0∞) → Prop}
 
-/-- Coordinatewise projection onto a closed sup-norm box. -/
-def clampBox {a : ℕ} (m₀ : Fin a → ℝ) (δ : ℝ) (m : Fin a → ℝ) : Fin a → ℝ :=
-  m₀ + RatesGen.clampM (δ - 1) (m - m₀)
-
-/-- Clamp each moment argument around its limiting value. -/
-def Spec.clamped (δ : ℝ) : Spec M :=
-  { p with
-    φ := fun a m u => p.φ a (clampBox (fun b => p.mstar b) δ m) u
-    ψ := fun a m u => p.ψ a (clampBox (fun b => p.mstar b) δ m) u }
-
 /-- A common radius for the finitely many input and moment growth bounds. -/
 def CommonRadius (δ : ℝ) : Prop :=
   (∀ a < p.K, ∃ (C : ℝ) (q : ℕ), 0 ≤ C ∧ ∀ m u, ‖m - (fun b : Fin a => p.mstar b)‖ ≤ δ →
     |p.φ a m u| ≤ C * (1 + ‖u‖)^q) ∧
   ∀ a ≤ p.K, ∃ (C : ℝ) (q : ℕ), 0 ≤ C ∧ ∀ m u, ‖m - (fun b : Fin a => p.mstar b)‖ ≤ δ →
     |p.ψ a m u| ≤ C * (1 + ‖u‖)^q
-
-/-- Escape of any moment strictly before u. -/
-def escape (q : Spec M) (k u : ℕ) (δ : ℝ) (n : ℕ) : Set (Idx M n → ℝ) :=
-  {W | ∃ b < u, δ ≤ |q.moment k b n W - p.mstar b|}
 
 lemma exists_commonRadius (h : ClassALoc p) : ∃ δ > 0, CommonRadius p δ := by
   classical
@@ -52,27 +38,6 @@ lemma exists_commonRadius (h : ClassALoc p) : ∃ δ > 0, CommonRadius p δ := b
   · intro b hb
     let i : Fin (p.K+1) := ⟨b, Nat.lt_succ_of_le hb⟩
     exact ⟨C i, q i, hC i, fun m u hm => hg i m u (hm.trans ((hj i).trans (min_le_left _ _)))⟩
-
-lemma clampBox_eq {a : ℕ} {m₀ m : Fin a → ℝ} {δ : ℝ} (hm : ‖m - m₀‖ ≤ δ) :
-    clampBox m₀ δ m = m := by
-  unfold clampBox
-  have h : ‖m - m₀‖ ≤ (δ - 1) + 1 := by linarith
-  rw [RatesGen.clampM_eq h]
-  abel
-
-lemma continuous_clampBox {a : ℕ} (m₀ : Fin a → ℝ) (δ : ℝ) :
-    Continuous (clampBox m₀ δ) :=
-  continuous_const.add ((RatesGen.continuous_clampM _ a).comp (continuous_id.sub continuous_const))
-
-lemma clampBox_dist_le {a : ℕ} (m₀ m : Fin a → ℝ) {δ : ℝ} (hδ : 0 ≤ δ) :
-    ‖clampBox m₀ δ m - m₀‖ ≤ δ := by
-  have e : (δ-1)+1 = δ := by ring
-  unfold clampBox
-  rw [add_comm m₀, add_sub_cancel_right]
-  refine (pi_norm_le_iff_of_nonneg hδ).2 fun j => ?_
-  rw [Real.norm_eq_abs, abs_le]
-  simp only [RatesGen.clampM, e]
-  exact ⟨le_max_left _ _, max_le (by linarith) (min_le_left _ _)⟩
 
 private lemma clampBox_star_eq {k a : ℕ} (ha : a ≤ k) {δ : ℝ} (hδ : 0 < δ) :
     clampBox (fun b : Fin a => p.mstar b) δ (fun b : Fin a => pg (p.star k) 4 b b) =
@@ -164,61 +129,6 @@ lemma classA_clamp (h : ClassALoc p) {δ : ℝ} (hδ : 0 < δ) (hr : CommonRadiu
   exact ⟨fun a => (hφ a).comp hpull.measurable, fun b => (hψ b).comp hpull.measurable,
     fun a ha => hreg ha.le (h.input a ha) (hr.1 a ha),
     fun b hb => hreg hb (h.moment b hb) (hr.2 b hb)⟩
-
-/-- Executed rows and all their readout moments agree before escape. -/
-lemma exec_rows_clamp {δ : ℝ} (hδ : 0 < δ) {u n : ℕ}
-    {W : Idx M n → ℝ} (hW : W ∉ escape p (p.clamped δ) u u δ n) :
-    (p.clamped δ).rows u n W = p.rows u n W ∧
-    ∀ b ≤ u, (p.clamped δ).moment u b n W = p.moment u b n W := by
-  have h := RatesGen.exec_agree_at p.mat p.tr p.σ (K := u)
-    (φ := (p.clamped δ).φ) (ψ := (p.clamped δ).ψ) (φ' := p.φ) (ψ' := p.ψ) W
-  have hr := h fun k hk x => by
-    have hnorm : ‖(fun b : Fin k => (p.clamped δ).moment u b n W) - (fun b : Fin k => p.mstar b)‖ ≤ δ :=
-      (pi_norm_le_iff_of_nonneg hδ.le).2 fun b => by
-        rw [Real.norm_eq_abs]
-        exact (lt_of_not_ge fun hge => hW ⟨b, b.isLt.trans_le hk, hge⟩).le
-    exact ⟨congrArg (fun m => p.φ k m x) (clampBox_eq hnorm),
-      congrArg (fun m => p.ψ k m x) (clampBox_eq hnorm)⟩
-  exact ⟨hr.1.symm, fun b hb => (hr.2 b hb).symm⟩
-
-lemma exec_xin_clamp {δ : ℝ} (hδ : 0 < δ) {u n : ℕ}
-    {W : Idx M n → ℝ} (hW : W ∉ escape p (p.clamped δ) u u δ n)
-    (hr : (p.clamped δ).rows u n W = p.rows u n W)
-    (hm : ∀ b ≤ u, (p.clamped δ).moment u b n W = p.moment u b n W) {a : ℕ} (ha : a ≤ u) :
-    xin (xM p.σ (p.clamped δ).φ (p.clamped δ).ψ) ((p.clamped δ).rows u n W) a =
-      xin (xM p.σ p.φ p.ψ) (p.rows u n W) a := by
-  funext i
-  rw [xin_xM _ _ _ _ ha, xin_xM _ _ _ _ ha]
-  let m (b : Fin a) := (p.clamped δ).moment u b n W
-  have hnorm : ‖m - (fun b : Fin a => p.mstar b)‖ ≤ δ :=
-    (pi_norm_le_iff_of_nonneg hδ.le).2 fun b => by
-      rw [Real.norm_eq_abs]
-      exact (lt_of_not_ge fun hge => hW ⟨b, b.isLt.trans_le ha, hge⟩).le
-  change p.σ a * p.φ a (clampBox (fun b => p.mstar b) δ m)
-    (fun j => (p.clamped δ).rows u n W i (Fin.castLE ha j)) =
-      p.σ a * p.φ a (fun b => p.moment u b n W) (fun j => p.rows u n W i (Fin.castLE ha j))
-  rw [clampBox_eq hnorm, hr]
-  exact congrArg (fun x => p.σ a * p.φ a x _) (funext fun b => hm b (b.isLt.le.trans ha))
-
-/-- Only the pivot comparison remains after sharing the execution congruence. -/
-lemma exec_pivot_clamp {δ : ℝ} (hδ : 0 < δ) {u n : ℕ} (hu : u ≤ p.K)
-    {W : Idx M n → ℝ} (hW : W ∉ escape p (p.clamped δ) u u δ n)
-    (hr : (p.clamped δ).rows u n W = p.rows u n W)
-    (hm : ∀ b ≤ u, (p.clamped δ).moment u b n W = p.moment u b n W) :
-    (p.clamped δ).pivot n u W = p.pivot n u W := by
-  change cholRec (cls p.mat p.tr) (empGram (xM p.σ (p.clamped δ).φ (p.clamped δ).ψ)
-    ((p.clamped δ).rows u n W)) u u = cholRec (cls p.mat p.tr) (empGram (xM p.σ p.φ p.ψ) (p.rows u n W)) u u
-  exact cholRec_congr _ u (fun a b ha hb => by
-    unfold empGram
-    rw [exec_xin_clamp p hδ hW hr hm ha, exec_xin_clamp p hδ hW hr hm hb]) u
-
-lemma exec_eq_clamp_of_not_bad {δ : ℝ} (hδ : 0 < δ) {u n : ℕ} (hu : u ≤ p.K)
-    {W : Idx M n → ℝ} (hW : W ∉ escape p (p.clamped δ) u u δ n) :
-    (p.clamped δ).rows u n W = p.rows u n W ∧
-    (∀ b ≤ u, (p.clamped δ).moment u b n W = p.moment u b n W) ∧
-    (p.clamped δ).pivot n u W = p.pivot n u W := by
-  let h := exec_rows_clamp p hδ hW
-  exact ⟨h.1, h.2, exec_pivot_clamp p hδ hu hW h.1 h.2⟩
 
 lemma escapeI_of_moments (hI : RateIdeal I 2) {q : Spec M} {k u : ℕ} {δ : ℝ} (hδ : 0 < δ)
     (hm : ∀ b < u, CvI I (matsLaw M) (q.moment k b) (p.mstar b)) :

@@ -1672,6 +1672,7 @@ formal/TensorEngine/Proofs/Outer.lean
 formal/TensorEngine/Proofs/ParamControlled/Anticipative.lean
 formal/TensorEngine/Proofs/ParamControlled/Bridge.lean
 formal/TensorEngine/Proofs/ParamControlled/Clamp.lean
+formal/TensorEngine/Proofs/ParamControlled/ClampExec.lean
 formal/TensorEngine/Proofs/ParamControlled/CovariateMeas.lean
 formal/TensorEngine/Proofs/ParamControlled/CovariateRow.lean
 formal/TensorEngine/Proofs/ParamControlled/Defs.lean
