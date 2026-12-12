@@ -2607,3 +2607,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   `sde.schedule` (375 lines, 21 memory-class branches) is a marshaller over one program (`time.schedule`) whose emitted
   lr, eps, decays, RMS, diffusion and premises are proved from the reply itself; 32 mutations of it fail the proofs.
   Readings that hold only at the given base betas are bound to them at render. Release rules unchanged (182).
+- **Channels-first index maps (2026-12-12, P0.14).** Pool, crop, roll, nearest resize and spatial unfold read
+  positions over the grid (`counts.position_axes`, one reading with the oracle); window cover proved at every shape
+  (`spatial_pool.covers`, differential test against executed pools). `test_soundness` REFUTED: pool, crop, roll gone.
