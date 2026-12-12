@@ -1,4 +1,6 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.RankBox
+import TensorEngine.Proofs.BorelFeedback.VarDim.ModeState
+import TensorEngine.Proofs.BorelFeedback.VarDim.BalancedLocal
+import TensorEngine.Proofs.BorelFeedback.VarDim.FrozenReconstruction
 import Mathlib.MeasureTheory.Function.ConditionalExpectation.Basic
 
 open Set Filter MeasureTheory
@@ -13,71 +15,6 @@ universe u
 open Programs Programs.Measurable VardimReal VardimReal.Forward VardimRate
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K : ℕ}
 variable (P : Program C M L) (v : Convention) (c : C) (f : Row K × Row L → ℝ)
-
-/-- Joint class-row and scalar array on the active rectangles. -/
-def jointRows (n : PosProfile C) (W : Draw M n) : (∀ b : C, Fin (n.1 b) → Row K) × Row L :=
-  (fun b i => (Program.observe P v b n W ⟨i.val, i.isLt.trans_le (le_outerWidth n.1 b)⟩).1,
-    P.parameters v n K W)
-
-/-- Independent permutations of each class leave the joint row/scalar law invariant. -/
-def Exchangeable (K : ℕ) : Prop :=
-  ∀ (n : PosProfile C) (π : ∀ b : C, Equiv.Perm (Fin (n.1 b))),
-    (matsLaw M (Width n)).map (fun W =>
-      let z := jointRows P v (K := K) n W
-      (fun b i => z.1 b (π b i), z.2)) = (matsLaw M (Width n)).map (jointRows P v (K := K) n)
-
-lemma class_exchangeable (K : ℕ) (h : P.jointBorel K) : Exchangeable P v K := by
-  sorry
-
-/-- The envelope used to pass from polynomial bounds to uniform integrability. -/
-def empiricalEnvelope (K p : ℕ) (n : PosProfile C) (W : Draw M n) : ℝ :=
-  winAvg (n.1 c) fun i =>
-    let x := Program.observe P v c (k := K) n W i
-    (1 + ‖x.1‖ + ‖x.2‖) ^ p
-
-/-- All polynomial moments of the empirical envelope are uniformly bounded on the family. -/
-def EnvelopeMoments {ι : Type*} (n : ι → PosProfile C) : Prop :=
-  ∀ p q : ℕ, ∃ H : ℝ, ∀ j,
-    ∫ W, empiricalEnvelope P v c K p (n j) W ^ q ∂matsLaw M (Width (n j)) ≤ H
-
-/-- Empirical Lʳ, uniform row-mean and conditional L¹ convergence on profile-indexed spaces. -/
-def MarginalModes {ι : Type*} (B : Filter ι) (n : ι → PosProfile C) (p : ι → Scales) : Prop :=
-  (∀ r : ℝ, 1 ≤ r → Tendsto (fun j =>
-    ∫ W, |P.average v (n j) c f W - P.realLimit (p j) c f| ^ r ∂matsLaw M (Width (n j))) B (𝓝 0)) ∧
-  (∀ ε > (0 : ℝ), ∀ᶠ j in B, ∀ i : Fin (Width (n j)), i.val < (n j).1 c →
-    |(∫ W, f (Program.observe P v c (n j) W i) ∂matsLaw M (Width (n j))) - P.realLimit (p j) c f| ≤ ε) ∧
-  ∀ (A : ∀ j, MeasurableSpace (Draw M (n j))), (∀ j, A j ≤ (inferInstance : MeasurableSpace (Draw M (n j)))) →
-    Tendsto (fun j => ∫ W, |((matsLaw M (Width (n j)))[P.average v (n j) c f | A j]) W -
-      P.realLimit (p j) c f| ∂matsLaw M (Width (n j))) B (𝓝 0)
-
-/-- Conditional a.s. tracking for arbitrary sub-sigma algebras on a schedule coupling. -/
-def ConditionalAS (n : ℕ → PosProfile C) (p : ℕ → Scales) : Prop :=
-  ∀ {Ω : Type u} [m : MeasurableSpace Ω] (μ : Measure Ω) [IsProbabilityMeasure μ]
-    (W : ∀ j, Ω → Draw M (n j)), DrawCoupling μ n W →
-    ∀ (A : ℕ → MeasurableSpace Ω), (∀ j, A j ≤ m) →
-      ∀ᵐ ω ∂μ, Tendsto (fun j =>
-        (μ[(fun w => P.average v (n j) c f (W j w)) | A j]) ω - P.realLimit (p j) c f) atTop (𝓝 0)
-
-/-- Bounded tests are globally bounded in both arguments. -/
-def TestBounded : Prop := ∃ B : ℝ, ∀ u, |f u| ≤ B
-
-/-- Box modes at the moving centre; powers are of the minimum width. -/
-def BalancedModes (R : ℝ) : Prop :=
-  MarginalModes P v c f
-    (comap (fun n : PosProfile C => minDim n.1) atTop ⊓ Filter.principal (widthBox R)) id
-    (fun n => P.balanced (minimumRatios n.1)) ∧
-    ∀ n : ℕ → PosProfile C, (∀ j, n j ∈ widthBox R) →
-      (∃ s : ℕ, Summable (fun j => ((minDim (n j).1 : ℝ)⁻¹) ^ s)) →
-      ConditionalAS.{u} P v c f n (fun j => P.balanced (minimumRatios (n j).1))
-
-/-- Finite arrays of distinct active rows converge to the independent class laws and frozen scalar. -/
-def DistinctRows (n : ℕ → PosProfile C) (p : Scales) : Prop :=
-  ∀ (k : C → ℕ) (idx : ∀ j b, Fin (k b) → Fin ((n j).1 b)), (∀ᶠ j in atTop, ∀ b, Function.Injective (idx j b)) →
-  ∀ g : ((∀ b, Fin (k b) → Row K) × Row L) → ℝ, Continuous g → (∃ B : ℝ, ∀ x, |g x| ≤ B) →
-    Tendsto (fun j => ∫ W,
-      let z := jointRows P v (K := K) (n j) W
-      g (fun b i => z.1 b (idx j b i), z.2) ∂matsLaw M (Width (n j))) atTop
-      (𝓝 (∫ u, g (u, (P.pop p K).θ) ∂Measure.pi (fun b => Measure.pi (fun _ : Fin (k b) => P.classLaw p K b))))
 
 /-- Bounded-test modes follow by exchangeability and the all-order moving-centre tails. -/
 lemma bounded_box_modes {R : ℝ} (ht : BoxTails P R c f (allDraws M))
@@ -111,7 +48,8 @@ lemma envelope_hybrid {p : Scales} (h : HybridHyp P p K c f) (q : ℕ) :
 
 /-- The all-one reference in a nonempty box supplies effective Borel measurability. -/
 lemma hybrid_joint_borel {p : Scales} (h : HybridHyp P p K c f) : P.jointBorel K := by
-  sorry
+  obtain ⟨dead,b,he,hi,_⟩ := h
+  exact valid_jointBorel (q := .hybrid dead b) ⟨he,hi⟩
 
 /-- Parameter-free Borel indicators give setwise class-row convergence in the constant branch. -/
 lemma ratio_setwise_rows {ρ : C → ℝ} (hρ : ∀ b, 0 < ρ b) (h : ConstantHyp P (P.balanced ρ) K)
@@ -125,7 +63,7 @@ lemma ratio_setwise_rows {ρ : C → ℝ} (hρ : ∀ b, 0 < ρ b) (h : ConstantH
 /-- P446 3.2(4b): bounded and polynomial modes need only the single positive limiting ratio. -/
 theorem vardim_feedback_ratio_modes {ρ : C → ℝ} (hρ : ∀ b, 0 < ρ b) (h : ExactHyp P (P.balanced ρ) K c f)
     (n : ℕ → PosProfile C) (w : ℕ → ℝ) (hn : RatioSchedule n w ρ) (hw : Tendsto w atTop atTop) :
-    Exchangeable P .source K ∧
+    ClassExchangeable P .source K ∧
     (TestBounded f → MarginalModes P .source c f atTop n (fun _ => P.balanced ρ)) ∧
     (P.globalPoly K → EnvelopeMoments P .source c (K := K) n) ∧
     (P.globalPoly K → GlobalPoly f → MarginalModes P .source c f atTop n (fun _ => P.balanced ρ)) ∧
@@ -140,7 +78,7 @@ theorem vardim_feedback_ratio_modes {ρ : C → ℝ} (hρ : ∀ b, 0 < ρ b) (h 
 theorem vardim_hybrid_box {R : ℝ} (hR : 1 ≤ R) (h : ∀ r ∈ ratioBox R, HybridHyp P (P.balanced r) K c f) :
     CentersContinuous P (ratioBox R) P.balanced c f ∧ BoxTails P R c f (allDraws M) ∧
     BoxAS.{u} P .source c f (widthBox R) (fun n => P.balanced (minimumRatios n.1)) (allDraws M) ∧
-    Exchangeable P .source K ∧
+    ClassExchangeable P .source K ∧
     (TestBounded f → BalancedModes.{u} P .source c f R) ∧
     (P.globalPoly K → GlobalPoly f →
       EnvelopeMoments P .source c (K := K) (fun n : widthBox (C := C) R => n.val) ∧
@@ -161,7 +99,7 @@ theorem vardim_hybrid_box {R : ℝ} (hR : 1 ≤ R) (h : ∀ r ∈ ratioBox R, Hy
 theorem vardim_feedback_box {R : ℝ} (hR : 1 ≤ R) (h : ∀ r ∈ ratioBox R, ExactHyp P (P.balanced r) K c f) :
     CentersContinuous P (ratioBox R) P.balanced c f ∧ BoxTails P R c f (allDraws M) ∧
     BoxAS.{u} P .source c f (widthBox R) (fun n => P.balanced (minimumRatios n.1)) (allDraws M) ∧
-    Exchangeable P .source K ∧
+    ClassExchangeable P .source K ∧
     (TestBounded f → BalancedModes.{u} P .source c f R) ∧
     (P.globalPoly K → GlobalPoly f →
       EnvelopeMoments P .source c (K := K) (fun n : widthBox (C := C) R => n.val) ∧

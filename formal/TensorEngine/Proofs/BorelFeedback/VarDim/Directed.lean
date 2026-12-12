@@ -1,3 +1,6 @@
+import TensorEngine.Proofs.BorelFeedback.VarDim.RankGeometry
+import TensorEngine.Proofs.BorelFeedback.VarDim.ClassSupport
+import TensorEngine.Proofs.BorelFeedback.VarDim.ConstantBoxRigidity
 import TensorEngine.Proofs.BorelFeedback.VarDim.DirectedGeometry
 import TensorEngine.Proofs.BorelFeedback.VarDim.Modes
 import TensorEngine.Proofs.BorelFeedback.VarDim.Generalizations
@@ -27,7 +30,34 @@ def DirectedLocal (E : Set (Edge C)) (g : Edge C → ℝ) : Prop :=
 /-- Active-window normalization for Convention II; even a zero Stein factor is allowed. -/
 lemma directed_active_limits {E : Set (Edge C)} (hE : P.steinEdges K ⊆ E) (g : Edge C → ℝ) :
     ActiveLimits P .input (P.edgeScales g) (comap (edgeRatios E) (𝓝 g)) K := by
-  sorry
+  refine ⟨fun _ _ => one_pos, fun _ _ _ _ _ => rfl, ?_, ?_⟩
+  · intro k _
+    refine tendsto_const_nhds.congr fun n => ?_
+    simp only [gramScale, Program.edgeScales, Program.normalizer, Pi.one_apply, one_pow, mul_one]
+    exact (div_self (Nat.cast_ne_zero.mpr (n.2 _).ne')).symm
+  · intro k hk j hj h
+    have hin : P.inputClass j = P.outputClass k := by
+      obtain ⟨hm, ht⟩ := (cls_eq_opp_iff P.mat P.tr).1 h
+      cases hj' : P.tr j <;> cases hk' : P.tr k <;>
+        simp_all [Program.inputClass, Program.outputClass]
+    have he : P.edge k ∈ E := hE ⟨k, hk, ⟨j, hj, h⟩, rfl⟩
+    have ht := (tendsto_pi_nhds.1 (tendsto_comap :
+      Tendsto (edgeRatios E) (comap (edgeRatios E) (𝓝 g)) (𝓝 g))) (P.edge k)
+    refine ht.congr fun n => ?_
+    unfold edgeRatios
+    rw [if_pos he]
+    simp only [Program.edge, crossWeight,
+      Program.normalizer, Program.edgeScales, Pi.one_apply, mul_one, hin]
+    have ha : (0 : ℝ) < n.1 (P.inputClass k) := Nat.cast_pos.2 (n.2 _)
+    have hb : (0 : ℝ) < n.1 (P.outputClass k) := Nat.cast_pos.2 (n.2 _)
+    rw [Real.sqrt_div ha.le]
+    symm
+    calc
+      _ = (√(n.1 (P.inputClass k) : ℝ) * √(n.1 (P.inputClass k) : ℝ)) /
+          (√(n.1 (P.inputClass k) : ℝ) * √(n.1 (P.outputClass k) : ℝ)) := by
+        rw [Real.mul_self_sqrt ha.le]
+      _ = _ := by
+        field_simp [(Real.sqrt_pos.2 ha).ne', (Real.sqrt_pos.2 hb).ne']
 
 /-- The localized Convention-II theorem, with no restriction on the fan-out ratio at other edges. -/
 lemma directed_local {E : Set (Edge C)} (hE : P.steinEdges K ⊆ E) (g : Edge C → ℝ) :
@@ -84,11 +114,104 @@ def ReorderingConclusion {ι : Type*} (A : ι → Reordered P c f) (R : ℝ) : P
         matsLaw M (Width n) {W | ε ≤ |P.average .input n c f W - (center n).2| ∨
           ε ≤ ‖P.parameters .input n K W - (center n).1‖})
 
+set_option maxHeartbeats 700000 in
 /-- The two-tail comparison is restricted to overlaps; then take the maximum of finitely many constants. -/
 lemma reordering_overlap {ι : Type*} [Fintype ι] (A : ι → Reordered P c f) (R : ℝ)
     (h : ∀ i, DirectedBoxRate (A i).program c (A i).test ((A i).program.steinEdges K) R) :
     ReorderingConclusion P c f A R := by
-  sorry
+  classical
+  let B (i : ι) := directedBox ((A i).program.steinEdges K) R
+  let C' (i : ι) := reorderedCenter P c f (A i)
+  let bad (ε : ℝ) (a : Row L × ℝ) (n : PosProfile C) : Set (Draw M n) :=
+    {W | ε ≤ |P.average .input n c f W - a.2| ∨ ε ≤ ‖P.parameters .input n K W - a.1‖}
+  have hnorm (e : Equiv.Perm (Fin L)) (x : Row L) : ‖x ∘ e‖ = ‖x‖ := by
+    apply le_antisymm
+    · exact (pi_norm_le_iff_of_nonneg (norm_nonneg _)).2 fun j => norm_le_pi_norm x (e j)
+    · refine (pi_norm_le_iff_of_nonneg (norm_nonneg _)).2 fun j => ?_
+      simpa only [Function.comp_apply, Equiv.apply_symm_apply] using norm_le_pi_norm (x ∘ e) (e.symm j)
+  have hl (i : ι) (ε : ℝ) (hε : 0 < ε) (s : ℕ) :
+      ∃ D : ℝ≥0∞, D ≠ ⊤ ∧ ∀ n ∈ B i,
+        matsLaw M (Width n) (bad ε (C' i n) n) ≤ D / (minDim n.1 : ℝ≥0∞)^s := by
+    obtain ⟨D,hD,hD'⟩ := (h i).2 ε hε s
+    refine ⟨D,hD,fun n hn => ?_⟩
+    have hh := Filter.eventually_principal.1 hD' n hn
+    let a := (A i).program
+    let p := a.edgeScales (edgeRatios (a.steinEdges K) n)
+    have he (W : Draw M n) :
+        ‖P.parameters .input n K W - (C' i n).1‖ = ‖a.parameters .input n K W - (a.pop p K).θ‖ := by
+      rw [← hnorm (A i).undoScalar (a.parameters .input n K W - (a.pop p K).θ)]
+      congr 1
+      funext j
+      change P.parameters .input n K W j - (a.pop p K).θ ((A i).undoScalar j) =
+        a.parameters .input n K W ((A i).undoScalar j) - (a.pop p K).θ ((A i).undoScalar j)
+      exact congrArg (fun y => y - (a.pop p K).θ ((A i).undoScalar j)) ((A i).sameScalar n W j).symm
+    have hb : bad ε (C' i n) n = {W | ε ≤ |a.average .input n c (A i).test W -
+        a.realLimit p c (A i).test| ∨ ε ≤ ‖a.parameters .input n K W - (a.pop p K).θ‖} := by
+      ext W
+      change (ε ≤ |P.average .input n c f W - a.realLimit p c (A i).test| ∨
+        ε ≤ ‖P.parameters .input n K W - (C' i n).1‖) ↔ _
+      rw [he, ← (A i).sameAverage]
+      rfl
+    rw [hb]
+    simp only [allDraws, Set.univ_inter, Function.comp_apply] at hh
+    exact hh
+  have hdil (i : ι) (m : ℕ) (n : PosProfile C) : C' i (dilateProfile m n) = C' i n := by
+    simp only [C', reorderedCenter, edgeRatios_dilate]
+  have heq (i j : ι) (n : PosProfile C) (hi : n ∈ B i) (hj : n ∈ B j) : C' i n = C' j n := by
+    have hδ (δ : ℝ) (hδ : δ > 0) :
+        ‖(C' i n).1 - (C' j n).1‖ < δ ∧ |(C' i n).2 - (C' j n).2| < δ := by
+      obtain ⟨D,hD,hi'⟩ := hl i (δ/2) (half_pos hδ) 1
+      obtain ⟨E,hE,hj'⟩ := hl j (δ/2) (half_pos hδ) 1
+      obtain ⟨m,hm⟩ := ENNReal.exists_nat_gt (ENNReal.add_ne_top.2 ⟨hD,hE⟩)
+      let N := dilateProfile m n
+      have hNi := hi' N (directedBox_dilate m hi)
+      have hNj := hj' N (directedBox_dilate m hj)
+      dsimp only [N] at hNi hNj
+      rw [hdil i, pow_one] at hNi
+      rw [hdil j, pow_one] at hNj
+      have hsum : D / (minDim N.1 : ℝ≥0∞) + E / (minDim N.1 : ℝ≥0∞) < 1 := by
+        rw [← ENNReal.add_div, ENNReal.div_lt_iff
+          (Or.inl (Nat.cast_ne_zero.2 (minDim_pos N.2).ne')) (Or.inl (by simp)), one_mul]
+        exact hm.trans_le (by exact_mod_cast minDim_dilate_ge m n)
+      have hx : ∃ W : Draw M N, W ∉ bad (δ/2) (C' i n) N ∧ W ∉ bad (δ/2) (C' j n) N := by
+        by_contra hh
+        push_neg at hh
+        have hu : (Set.univ : Set (Draw M N)) ⊆ bad (δ/2) (C' i n) N ∪ bad (δ/2) (C' j n) N :=
+          fun W _ => or_iff_not_imp_left.2 (hh W)
+        have hb := ((measure_mono hu).trans (measure_union_le _ _)).trans (add_le_add hNi hNj)
+        rw [measure_univ] at hb
+        exact (not_lt_of_ge hb) hsum
+      obtain ⟨W,hWi,hWj⟩ := hx
+      simp only [bad, Set.mem_setOf_eq, not_or, not_le] at hWi hWj
+      constructor
+      · have htri := dist_triangle (C' i n).1 (P.parameters .input N K W) (C' j n).1
+        simp only [dist_eq_norm] at htri
+        rw [norm_sub_rev (C' i n).1 (P.parameters .input N K W)] at htri
+        linarith [hWi.2, hWj.2]
+      · have htri := abs_sub_le (C' i n).2 (P.average .input N c f W) (C' j n).2
+        rw [abs_sub_comm (C' i n).2 (P.average .input N c f W)] at htri
+        linarith [hWi.1, hWj.1]
+    apply Prod.ext
+    · by_contra hne
+      have hn := norm_pos_iff.2 (sub_ne_zero.2 hne)
+      exact (lt_irrefl _) (hδ _ hn).1
+    · by_contra hne
+      have hn := abs_pos.2 (sub_ne_zero.2 hne)
+      exact (lt_irrefl _) (hδ _ hn).2
+  let center (n : PosProfile C) : Row L × ℝ := if h : ∃ i, n ∈ B i then C' h.choose n else 0
+  have hc (i : ι) (n : PosProfile C) (hn : n ∈ B i) : center n = C' i n := by
+    have h : ∃ j, n ∈ B j := ⟨i,hn⟩
+    rw [show center n = C' h.choose n from dif_pos h]
+    exact heq _ _ n h.choose_spec hn
+  refine ⟨heq,center,hc,fun ε hε s => ?_⟩
+  choose D hD htail using fun i => hl i ε hε s
+  refine ⟨∑ i, D i, ENNReal.sum_ne_top.2 (fun i _ => hD i), Filter.mem_principal.2 ?_⟩
+  intro n hn
+  obtain ⟨i,hi⟩ := Set.mem_iUnion.1 hn
+  change matsLaw M (Width n) (bad ε (center n) n) ≤ _
+  rw [hc i n hi]
+  exact (htail i n hi).trans (ENNReal.div_le_div_right
+    (Finset.single_le_sum (f := D) (fun i _ => bot_le) (Finset.mem_univ i)) _)
 
 /-- Directed ratios track on arbitrary summable schedules and uniformly on polynomial lattices. -/
 lemma directed_schedule_modes {E : Set (Edge C)} {R : ℝ} (h : DirectedBoxRate P c f E R) :
@@ -96,7 +219,15 @@ lemma directed_schedule_modes {E : Set (Edge C)} {R : ℝ} (h : DirectedBoxRate 
     LatticeAS.{u} P c f .input (directedBox E R) (P.edgeScales ∘ edgeRatios E) ∧
     (∀ n : ℕ → PosProfile C, (∀ j, n j ∈ directedBox E R) → Tendsto (fun j => minDim (n j).1) atTop atTop →
       InProbability P .input c f n (fun j => P.edgeScales (edgeRatios E (n j)))) := by
-  sorry
+  refine ⟨box_as_of_tails.{u} P .input c f h.2, lattice_as_of_tails.{u} P c f h.2, ?_⟩
+  intro n hn hm ε hε
+  obtain ⟨D,hD,hd⟩ := h.2 ε hε 1
+  have ht := ENNReal.Tendsto.const_div (ENNReal.tendsto_nat_nhds_top.comp hm) (Or.inr hD)
+  apply tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds
+    (show Tendsto (fun j => D / (minDim (n j).1 : ℝ≥0∞)) atTop (𝓝 0) by
+      simpa only [Function.comp_apply, ENNReal.div_top] using ht) (fun _ => bot_le)
+  intro j
+  simpa only [allDraws, Set.univ_inter, Function.comp_apply, pow_one] using Filter.eventually_principal.1 hd (n j) (hn j)
 
 /-- Distinct-row product tests track the independent moving law, uniformly over distinct index selections. -/
 def DirectedProductTracking (E : Set (Edge C)) (R : ℝ) (K : ℕ) : Prop :=
@@ -153,7 +284,25 @@ def DirectedRigidity (R : ℝ) : Prop :=
 lemma directed_constant_rigidity {R : ℝ} (hR : 1 ≤ R)
     (h : ∀ g ∈ gammaBox (P.steinEdges K) R, ConstantHyp P (P.edgeScales g) K) :
     DirectedRigidity (K := K) P c R := by
-  sorry
+  let E := P.steinEdges K
+  let n₀ : PosProfile C := ⟨1,fun _ => Nat.zero_lt_one⟩
+  let a := edgeRatios E n₀
+  let μ := P.classLaw (P.edgeScales a) K c
+  have geom := directed_geometry E R
+  have ha : a ∈ gammaBox E R := geom.2.2.1 n₀ (unit_profile_directed E hR)
+  have hBound (g : Row K → ℝ) (hm : Measurable g) (hg : ∃ B : ℝ, ∀ u, |g u| ≤ B) :
+      DirectedBoxRate P c (g ∘ Prod.fst) E R := by
+    exact directed_box P c (g ∘ Prod.fst) (R := R) (Subset.rfl) (fun x hx =>
+      Or.inl (constant_bounded_exact (h x hx) c g hm hg))
+  have hθ := (hBound (fun _ => 0) measurable_const ⟨0,fun _ => by simp⟩).1.1
+  have hRigid := rigid_constant_on_connected P P.edgeScales geom.2.1 h hθ
+  have hz : ZeroStable P .input c K (Filter.principal (directedBox E R)) μ := by
+    refine zero_stable_cover (μ := fun x => P.classLaw (P.edgeScales x) K c) geom.1 geom.2.2.1
+      (fun x hx => ((hRigid x hx a ha).1 K le_rfl |>.2 c).1) ?_
+    intro x hx
+    exact constant_local_zero (h x hx) (directed_active_limits P (Subset.rfl) x) le_rfl c
+  exact ⟨hRigid,hz,relations_from_zero P .input c hz,
+    gram_from_box P .input c P.edgeScales (edgeRatios E) ha geom.1 geom.2.2.1 hRigid hz hBound⟩
 
 /-- P449 7.1: local and box sufficiency; reorderings are encoded by common execution and agree only on overlaps. -/
 theorem vardim_directed_feedback {R : ℝ} (hR : 1 ≤ R) :
@@ -165,7 +314,7 @@ theorem vardim_directed_feedback {R : ℝ} (hR : 1 ≤ R) :
       LatticeAS.{u} P c f .input (directedBox E R) (P.edgeScales ∘ edgeRatios E) ∧
       (∀ n : ℕ → PosProfile C, (∀ j, n j ∈ directedBox E R) → Tendsto (fun j => minDim (n j).1) atTop atTop →
         InProbability P .input c f n (fun j => P.edgeScales (edgeRatios E (n j)))) ∧
-      Exchangeable P .input K ∧ DirectedModes.{u} P c f E R) ∧
+      ClassExchangeable P .input K ∧ DirectedModes.{u} P c f E R) ∧
     (∀ {ι : Type*} [Fintype ι] (A : ι → Reordered P c f),
       (∀ i g, g ∈ gammaBox ((A i).program.steinEdges K) R →
         ExactHyp (A i).program ((A i).program.edgeScales g) K c (A i).test ∨
