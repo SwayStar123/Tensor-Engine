@@ -22,6 +22,7 @@ import torch
 from sympy import Float, Rational
 
 from tensor_engine import step_constants as sc
+from tensor_engine.constants import ActivationLaw
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.claims import (SOFTMAX_BACKWARD_SECOND_MOMENT, STEP_FIRST_ORDER_GAIN, STEP_FUNCTION_SPACE_SIGN,
                                   STEP_GAIN_GAUSSIAN, STEP_GAUSSIAN_ATOMS, STEP_NORM_MEAN)
@@ -210,8 +211,187 @@ def test_the_gamma_matched_root_mean():
     z = torch.randn(400_000, 8, generator=g, dtype=D)
     x = torch.as_tensor(constants.ACTIVATIONS["gelu"](z.numpy()))
     assert float(x.pow(2).sum(1).sqrt().mean()) == pytest.approx(sc.gamma_root(8, math.sqrt(ms), kurt), rel=0.01)
+    # Given j positive inputs a ReLU norm is chi_j; matching only the first two energy moments misses it.
+    for k in (2, 8, 128):
+        ref = sum(math.comb(k, j) * sc.chi_mean(j) for j in range(1, k + 1)) / 2 ** k
+        relu = sc.Stat(1 / math.sqrt(2), kurt=6.0, activation=ActivationLaw("relu", 1.0))
+        columns = sc.dense_columns(1, k, relu)
+        assert columns[0].root == pytest.approx(ref, rel=1e-13)
+        law = sc.GradientLaw(1, columns, 1.0, sc.Stat(1.0), k, x=relu)
+        assert sc.expected_l1(law) == pytest.approx(SIGN_MEAN.value * ref, rel=1e-13)
+        assert sc.dense_columns(1, k, replace(relu, activation=None))[0].root != pytest.approx(ref)
     assert sc.gamma_root(8, 1.0, 3.0) == pytest.approx(sc.chi_mean(8), rel=1e-12)
     assert sc.gamma_root_var(7, 0.0) == pytest.approx(math.sqrt(7), rel=1e-12)
+
+
+def test_log_normal_norm_and_fractional_continuation():
+    """Two exp entries: rotate to independent sum and difference, integrating the common factor exactly."""
+    from tensor_engine.constants import activation_norm
+
+    with mp.workdps(40):
+        for r in (1, 9, 9.4):
+            def integrand(z):
+                return mp.sqrt(2 * mp.cosh(mp.sqrt(2) * r * z)) * mp.npdf(z)
+            ref = 2 * mp.exp(mp.mpf(r ** 2) / 4) * mp.quad(integrand, [0, r / mp.sqrt(2), mp.inf])
+            assert activation_norm("exp", r, 2) == pytest.approx(float(ref), rel=1e-13)
+    assert activation_norm("relu", 1e18, 2) == pytest.approx(
+        1e18 * (2 * sc.chi_mean(1) + sc.chi_mean(2)) / 4, rel=1e-13)
+    for k in (0.5, 2.75, 12.5):
+        assert activation_norm("identity", 1, k) == pytest.approx(sc.chi_mean(k), rel=1e-13)
+
+
+@pytest.mark.parametrize("r", [2.5, 3.0, 5.0])
+def test_exp_after_a_scale_or_activation_keeps_the_fourth_moment_peak(r):
+    """The lognormal moment tilts the density by p r. ReLU replaces the negative half with a constant."""
+    from tensor_engine.primitives.act import _mapped_moments
+
+    for source in (sc.Stat(r, row=sc.SCALED_ROWS),
+                   sc.Stat(r / math.sqrt(2), activation=ActivationLaw("relu", r))):
+        mean, moments = _mapped_moments("exp", source)
+        with mp.workdps(40):
+            def reference(p):
+                tilted = mp.exp(mp.mpf(p * r) ** 2 / 2)
+                return tilted if not source.activation else mp.mpf("0.5") + tilted * mp.ncdf(p * r)
+            first, second, fourth = map(reference, (1, 2, 4))
+            expected = (first / mp.sqrt(second), first, mp.sqrt(second), fourth / second ** 2)
+        assert (mean, moments["abs_mean"], moments["rms"], moments["kurt"]) == pytest.approx(
+            tuple(map(float, expected)), rel=1e-12)
+
+
+def test_composed_moments_refine_and_recognize_dead_ranges():
+    from tensor_engine.constants import mapped_moments
+
+    with mp.workdps(32):
+        # All three outer maps obey f(x) - f(-x) = x on [-0.3, 0.3] and have the sign of x.
+        ref = mp.quad(lambda z: 0.3 * mp.tanh(4 * z) * mp.npdf(z), [0, mp.inf])
+        for fn in ("gelu", "silu", "hardswish"):
+            assert mapped_moments(fn, 0., 0.3, "tanh", 4.)[1] == pytest.approx(float(ref), rel=1e-12)
+        ref = mp.quad(lambda z: mp.tanh(-12 * z) * mp.npdf(z), [0, mp.inf])
+        assert mapped_moments("tanh", 0., -3., "relu", 4.)[0] == pytest.approx(float(ref), rel=1e-12)
+    assert mapped_moments("relu", 0., -1., "relu", 1.) == (0.,) * 4
+
+
+def test_gaussian_read_compares_zero_row_perturbation_not_atom_presence():
+    def signal(n):
+        return sc.Stat(1., gaussian_source=True, row_atom=sc.PointMass(0.5 ** n, zero=True))
+    assert signal(64).gaussian_entry
+    assert not signal(4).gaussian_entry
+    assert not replace(signal(64), atom=sc.PointMass(0.5, zero=True)).gaussian_entry
+
+
+def test_activation_energy_is_read_at_the_effective_count():
+    from types import SimpleNamespace
+
+    x = sc.Stat(1 / math.sqrt(2), kurt=6.0, activation=ActivationLaw("relu", 1.0))
+    for count in (2, 3):
+        k = math.nextafter(float(count), 0.0)
+        ref = sum(math.comb(count, j) * sc.chi_mean(j) for j in range(1, count + 1)) / 2 ** count
+        context = sc.StepContext(None, 1, 1, frozenset())
+        coh = SimpleNamespace(effective_uses=k, batch=0)
+        law = sc.GradientLaw(1, sc.dense_columns(1, count, x), 1.0, sc.Stat(1.0), count, x=x,
+                             context=context, coherence=coh)
+        assert law.grad_l1() == pytest.approx(SIGN_MEAN.value * ref, rel=1e-13)
+        assert set(context.stated) == {sc.LAPLACE_ENERGY}
+        context.stated.clear()
+        moments = replace(x, activation=None)
+        unknown = replace(law, x=moments, columns=sc.dense_columns(1, count, moments))
+        assert unknown.grad_l1() == pytest.approx(SIGN_MEAN.value * sc.gamma_root(k, x.rms, x.kurt), rel=1e-13)
+        assert set(context.stated) == {sc.MATCHED_ENERGY}
+
+
+def test_energy_assumptions_follow_the_transform_and_count():
+    from tensor_engine import SGD
+    from tensor_engine.model_zoo.models import mlp
+
+    def readings(optimizer, batch):
+        graph = mlp(depth=1, biases=False)
+        d = derive_for(graph, optimizer)
+        model = GraphModel(graph, d, parameterize(d, optimizer), Shape(MLP_BASE, _ratios_of({"width": 1.0}), {}))
+        steps = sc.step_constants(model, optimizer, batch=batch, betas=DEFAULT_BETAS)
+        readout = next(p for key, p in steps.params.items() if key[0] == "W_out")
+        assert readout.law.x.activation.fn == "relu"
+        return {sc.MATCHED_ENERGY, sc.LAPLACE_ENERGY}.intersection(steps.stated)
+
+    assert readings(ADAM, 4) == {sc.MATCHED_ENERGY}
+    assert not readings(SGD, 4)
+    assert not readings(ADAM, 1)
+
+
+def test_shortconv_sign_gain_uses_each_taps_count():
+    from types import SimpleNamespace
+    from tensor_engine import Graph
+    from tensor_engine.primitives import PRIMITIVES
+
+    graph = Graph()
+    a = graph.input("a", graph.dim("w", width=1), encoding="dense")
+    relu = graph.act(a, "relu")
+    conv = graph.shortconv(relu, graph.dim("kernel"), "taps")
+    ctx = SimpleNamespace(size=lambda dim: 2, numel=lambda dims: 1, init_scale=lambda op: 1.,
+                          multiplier=lambda op: 1., init_op=None, base_std={}, unit=True)
+    context = sc.StepContext(ctx, 1, 2, frozenset())
+    _, x = sc._rule(relu.producer, [sc.Stat(1., positions=2, row=sc.GAUSSIAN_ROWS)], 1., context, ctx, None, 0)
+    law = PRIMITIVES["shortconv"].first_step(conv.producer, [x], None, context).gradient(sc.Stat(1.))
+    root2 = (2 * sc.chi_mean(1) + sc.chi_mean(2)) / 4
+    root1 = sc.chi_mean(1) / 2
+    assert [col.root for col in law.columns] == pytest.approx([root2, root1], rel=1e-13)
+    assert law.grad_l1() == pytest.approx(SIGN_MEAN.value * (root2 + root1), rel=1e-13)
+    doubled = replace(law, coherence=SimpleNamespace(effective_uses=4, batch=0))
+    root4 = sum(math.comb(4, j) * sc.chi_mean(j) for j in range(1, 5)) / 16
+    assert doubled.grad_l1() == pytest.approx(SIGN_MEAN.value * (root4 + root2), rel=1e-13)
+
+
+def test_only_gaussian_entries_acquire_an_activation_law():
+    from types import SimpleNamespace
+    from tensor_engine import Graph
+    from tensor_engine.primitives.act import NON_GAUSSIAN_ACT
+
+    graph = Graph()
+    w = graph.dim("w", width=1)
+    a = graph.input("a", w, encoding="dense")
+    ctx = SimpleNamespace(numel=lambda dims: 8 ** len(dims), init_scale=lambda op: 2., multiplier=lambda op: 1.,
+                          factor=lambda op: 3. if op.kind == "scale" else 1., training=True, notes={})
+    context = sc.StepContext(ctx, 2, 1, frozenset())
+
+    def apply(t, x):
+        return sc._rule(t.producer, [x], 1., context, ctx, None, 0)[1]
+
+    gaussian = sc.Stat(1., row=sc.GAUSSIAN_ROWS)
+    relu = graph.act(a, "relu")
+    out = apply(relu, gaussian)
+    assert out.activation == ActivationLaw("relu", 1.)
+    same = apply(graph.act(relu, "identity"), out)
+    shifted = apply(graph.offset(relu, "no_shift", value=0.), same)
+    assert same.activation == shifted.activation == out.activation
+    assert same.atom == shifted.atom == out.atom
+    assert shifted.norm(2) == pytest.approx((2 * sc.chi_mean(1) + sc.chi_mean(2)) / 4, rel=1e-13)
+    assert NON_GAUSSIAN_ACT not in context.stated
+    assert apply(relu, sc.Stat(1.)).activation is None     # moments alone are not a Gaussian source
+    dropped = apply(graph.dropout(a, 0.5), gaussian)
+    after = apply(relu, dropped)
+    assert after.activation is None and NON_GAUSSIAN_ACT in context.stated
+    # 2|Z| with probability 1/4, else zero.
+    assert (after.rms, after.abs, after.kurt) == pytest.approx((1., SIGN_MEAN.value / 2, 12.))
+    assert sc.dense_columns(1, 2, after)[0].root == pytest.approx(sc.gamma_root(2, 1., 12.))
+    stacked = apply(graph.act(relu, "tanh"), out)
+    assert stacked.activation is None
+    with mp.workdps(32):
+        m1, m2, m4 = (mp.quad(lambda z: mp.tanh(z) ** p * mp.npdf(z), [0, mp.inf]) for p in (1, 2, 4))
+        assert (stacked.abs, stacked.rms, stacked.kurt) == pytest.approx(
+            (float(m1), float(mp.sqrt(m2)), float(m4 / m2 ** 2)), rel=1e-12)
+    for p in (0., 0.001):
+        mask = graph.dropout(relu, p, name=f"mask{p}")
+        gain = graph.gain(mask, f"gain{p}", (w,))
+        scale = graph.scale(gain, name=f"scale{p}", base_factor=3.)
+        norm = graph.norm(scale, f"norm{p}", eps=40.)
+        masked = apply(mask, out)
+        scaled = apply(scale, apply(gain, masked))
+        normalised = apply(norm, scaled)
+        assert masked.activation == (None if p else out.activation)
+        assert scaled.activation == (None if p else ActivationLaw("relu", 1., 6.))
+        assert normalised.activation == (None if p else ActivationLaw("relu", 1., 6 * (2 / math.sqrt(58))))
+        assert scaled.abs == pytest.approx(6 * out.abs)
+        assert normalised.abs == pytest.approx(12 * out.abs / math.sqrt(40 + 18 / (1 - p)))
+        assert normalised.kurt == pytest.approx(6 / (1 - p))
 
 
 # ----- softmax_backward_second_moment against autograd -------------------------------------------------------------------

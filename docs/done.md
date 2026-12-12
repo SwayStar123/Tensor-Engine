@@ -2616,6 +2616,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Fixed-trace Gaussian steps (O17b, 2026-12-12).** Laguerre powers, bounded polynomial tails and chi ratios
   for single moments on i.i.d. rectangles (lookups: only fixed, uncorrelated live columns). Draw joint token
   counts and nonlinear composites; the old draw missed position columns’ joint colour and the signal spectrum.
+- **Scalar moments (O17c).** Isserlis for Gaussian polynomials and Gram contractions, Gaussian binade masses for MX,
+  bounded Laplace root means per column for carried activation laws; remaining Gamma matching stated.
 - **Channels-first index maps (2026-12-12, P0.14).** Pool, crop, roll, nearest resize and spatial unfold read
   positions over the grid (`counts.position_axes`, one reading with the oracle); window cover proved at every shape
   (`spatial_pool.covers`, differential test against executed pools). `test_soundness` REFUTED: pool, crop, roll gone.

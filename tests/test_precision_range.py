@@ -759,6 +759,15 @@ def test_block_fractions_refuse_scales_outside_e8m0():
         block_fractions(MXFP8_E4M3, 2.0 ** -125)
 
 
+@pytest.mark.parametrize("fmt,ref", [
+    (MXFP8_E4M3, (0.005987809943146876, 8.071151989130109e-5, 5.380768003430911e-6)),
+    (MXFP8_E5M2, (0.003723664901731993, 2.298912110861209e-9, 3.284160158373155e-10))])
+def test_mx_binade_masses_at_unit_rms(fmt, ref):
+    """75-digit reference: difference P(X<t, max<b) = F(min(t,b)) F(b)^31 at successive powers of two."""
+    events = block_fractions(fmt, 1.)
+    assert (events.overflow, events.subnormal, events.flush) == pytest.approx(ref, abs=0, rel=2e-14)
+
+
 # ----- conformance: the entry law against real casts --------------------------------------------
 
 def _events(x: torch.Tensor, dtype) -> dict[str, float]:

@@ -230,8 +230,87 @@ class Stat:
     removed: tuple | None = field(default=None, compare=False, repr=False)
     # backward signals only: its correlation with the input of the linear map producing its tensor; None: independent
     coupled: Coupling | None = field(default=None, compare=False, repr=False)
+    # Forward entry law up to scale: f(r Z) for Z standard normal. None: only the moments are carried.
+    activation: constants.ActivationLaw | None = None
+    # Position groups with different marginal laws, e.g. a signal with zero padding.
+    position_parts: tuple[Stat, ...] = field(default=(), compare=False, repr=False)
+    gaussian_source: bool = False   # a Gaussian map over a concentrating row (in addition to GAUSSIAN_ROWS)
+
+    @property
+    def uniform_positions(self) -> bool:
+        return not self.position_parts and (
+            self.uses is None or np.allclose(np.diag(self.uses.within), 1, atol=1e-12, rtol=0))
+
+    @property
+    def gaussian_entry(self) -> bool:
+        """A forward law needs a positive source, not just the absence of contrary moments."""
+        return (self.gaussian_source or self.row == GAUSSIAN_ROWS) and self.gaussian_read
+
+    @property
+    def gaussian_read(self) -> bool:
+        """The centred Gaussian reading (abs_mean absent) with no contrary row, atom, mean or moment facts."""
+        # Coupling a zero-row mask of mass p to the unmasked Gaussian at equal RMS costs
+        # sqrt(2 - 2 sqrt(1-p)) in relative L2. Compare in p to avoid cancellation.
+        tol = constants.NORM_TOLERANCE
+        row = self.row_atom
+        return (self.abs_mean is None and self.activation is None and self.atom is None and self.uniform_positions
+                and (row is None or (row.zero and row.mass <= tol ** 2 * (1 - tol ** 2 / 4)))
+                and self.row in (None, GAUSSIAN_ROWS) and not self.gated and not (self.along and self.along.mean)
+                and math.isclose(self.kurt, 3.0, rel_tol=math.ulp(1.0)))
+
+    def entry_moments(self, scale: float = 1.0) -> dict:
+        """Moments and law for a StepRule preserving entries up to scale."""
+        return dict(abs_mean=None if self.gaussian_read else abs(scale) * self.abs,
+                    kurt=self.kurt, activation=self.activation.scaled(scale) if self.activation else None)
+
+    def pass_entries(self, factor=1.0, gradient=None):
+        """A uniform multiplier preserves the row law and scales both the entries and their atoms."""
+        out = self if factor == 1 else scaled(self, factor)
+        along = self.along
+        if factor < 0 and along is not None and along.mean:
+            along = replace(along, mean=-along.mean)
+        return StepRule(lambda g: (g if factor == 1 else scaled(g, abs(factor)),), gradient=gradient,
+                        abs_mean=out.abs_mean, kurt=out.kurt, activation=out.activation, inherit=True, structured=True,
+                        along=along, row=out.row, atom=out.atom, row_atom=out.row_atom,
+                        gaussian_source=out.gaussian_source, position_parts=out.position_parts)
+
+    def select_entries(self, indices):
+        """Restrict the marginal laws in selection order, including repeated positions. The caller maps Uses."""
+        if self.uniform_positions:
+            return replace(self, uses=None, positions=len(indices))
+        if not self.position_parts:
+            raise FirstStepRefused("nonuniform position variances: a subset needs the parts' entry laws")
+        indices = np.asarray(indices)
+        ends = np.cumsum([p.positions for p in self.position_parts])
+        groups = np.searchsorted(ends, indices, side="right")
+        parts = []
+        for run in np.split(np.arange(len(groups)), np.flatnonzero(np.diff(groups)) + 1):
+            i = groups[run[0]]
+            start = ends[i] - self.position_parts[i].positions
+            parts.append(self.position_parts[i].select_entries(indices[run] - start))
+        return parts[0] if len(parts) == 1 else Stat(**position_moments(parts), positions=len(indices))
+
+    def norm(self, count, context=None):
+        """An independent-entry norm; state its reading only for an actual step using it."""
+        if count == 1:
+            return self.abs
+        live = [part for part in self.position_parts if part.rms]
+        if len(live) == 1:
+            return live[0].norm(count * live[0].positions / self.positions, context)
+        if context is not None and not self.gaussian_entry and count > 0 and self.rms:
+            context.state(LAPLACE_ENERGY if self.activation else MATCHED_ENERGY)
+        return gamma_root(count, self.rms, self.kurt, self.activation)
 
     def __post_init__(self, key_source):
+        if self.activation is not None:
+            if self.uniform_positions:
+                mean, facts = self.activation.facts
+                for key, value in facts.items():
+                    object.__setattr__(self, key, value)
+                if self.along is not None:
+                    object.__setattr__(self, "along", replace(self.along, mean=mean))
+            else:
+                object.__setattr__(self, "activation", None)
         if key_source is not None and self.key_uses is not None:
             uses = np.asarray(self.key_uses).view(_KeyUses)
             uses.source = key_source
@@ -303,7 +382,8 @@ def scaled(stat: Stat, factor: float) -> Stat:
     correlations do not."""
     atoms = {k: None if a is None else replace(a, floor=factor * factor * a.floor)
              for k, a in (("atom", stat.atom), ("row_atom", stat.row_atom))}
-    return replace(stat, rms=abs(factor) * stat.rms, abs_mean=abs(factor) * stat.abs, **atoms)
+    return replace(stat, rms=abs(factor) * stat.rms, **stat.entry_moments(factor), **atoms,
+                   position_parts=tuple(scaled(part, factor) for part in stat.position_parts))
 
 
 def gaussian_read(sc: "StepContext", to, g: Stat) -> Stat:
@@ -388,6 +468,17 @@ def product_stat(sc: "StepContext", to, g: Stat, x: Stat, count: float = 1.0) ->
                   rho=uses.mean, rho_across=uses.across_mean, uses=uses,
                   loss_kernel=times_x(g.loss_kernel), share=g.share * sc.pair_correlation(x), score_rows=None)
     return out if count == 1 else gaussian_read(sc, to, replace(out, mixed=True))
+
+
+def position_moments(parts: Sequence[Stat]) -> dict:
+    """Position mixture: average raw moments, not kurtoses. Keep parts for subsequent pointwise maps."""
+    parts = tuple(p for x in parts for p in (x.position_parts or (x,)))
+    total = sum(x.positions for x in parts)
+    ms = sum(x.positions * x.rms ** 2 for x in parts) / total
+    rms = math.sqrt(ms)
+    kurt = sum(x.positions * x.kurt * (x.rms / rms) ** 4 for x in parts) / total if rms else 3.0
+    return dict(rms=rms, abs_mean=sum(x.positions * x.abs for x in parts) / total,
+                kurt=kurt, position_parts=parts)
 
 
 def _unit_diagonal(m) -> np.ndarray:
@@ -525,11 +616,22 @@ def union_mass(atoms: Sequence[PointMass]) -> float:
     return 1.0 - math.prod(1.0 - a.mass for a in atoms)
 
 
-def gamma_root(k: float, rms: float, kurt: float) -> float:
-    """E sqrt(Sum_{u <= k} z_u^2) for k i.i.d. entries z of RMS ``rms`` and kurtosis ``kurt``: the energy's mean k ms and variance
-    k (kurt - 1) ms^2 are matched by a Gamma law (shape k / (kurt - 1), scale (kurt - 1) ms), whose root mean is
-    sqrt(scale) Gamma(shape + 1/2) / Gamma(shape). For a Gaussian (kurt 3) this IS the chi mean of claim `step_norm_mean`; a
-    heavier-tailed entry (a gelu output: kurtosis 7) has a smaller root mean (measured: within 0.5% at k = 8, Gaussian 7% high)."""
+LAPLACE_ENERGY = Stated(
+    "first-step activation energy",
+    "Independent copies of a Gaussian activation, with a Gaussian signal for a sign gain. Norm means use "
+    "Laplace quadrature (refuse above 2% relative error, excluding roundoff); zero-row masks within 2% input "
+    "RMS in L2 are neglected. Fractional k continues the integral by L(t)^k, "
+    "not necessarily the norm of any random vector.")
+MATCHED_ENERGY = Stated(
+    "first-step matched energy",
+    "Only energy moments are carried: approximate the sum by a Gamma matching mean and variance. Sign gains "
+    "model the signal as a Gaussian scale mixture (negative inferred variance clipped to zero).")
+
+
+def gamma_root(k: float, rms: float, kurt: float, activation: constants.ActivationLaw | None = None) -> float:
+    """E norm of k i.i.d. entries: integrate a known law, otherwise match energy moments."""
+    if activation is not None and rms and k > 0:
+        return activation.norm(rms, k)
     return rms * gamma_root_var(k, kurt - 1.0)
 
 
@@ -568,17 +670,24 @@ class Column:
     not identically zero (a one-hot input's column that no position selects has X = 0)."""
     count: float
     energy: float
-    root: float
+    root_source: float | tuple[float, Stat]
     active: float = 1.0
     # The joint assignment law behind binomial marginals: random uses, probability, fixed hits, signal correlation.
     token: tuple[int, float, int, float] | None = None
 
+    @property
+    def root(self) -> float:
+        """Defer a dense norm until it is read: SGD uses only energy, the sign gain uses its own effective count."""
+        if isinstance(self.root_source, tuple):
+            k, x = self.root_source
+            return x.norm(k)
+        return self.root_source
+
 
 def dense_columns(n: int, uses: float, x: Stat) -> tuple[Column, ...]:
     """The columns of a dense input (n entries of RMS x.rms, each used at ``uses`` positions): E X = K ms, and E sqrt(X) = E|x| for
-    one use, the Gamma-matched root mean for K >= 2 (`gamma_root`; the chi mean of claim `step_norm_mean` for a Gaussian)."""
-    root = x.abs if uses == 1 else gamma_root(uses, x.rms, x.kurt)
-    return (Column(n, uses * x.rms ** 2, root),)
+    one use, otherwise the root mean under `gamma_root` (claim `step_norm_mean` for a Gaussian)."""
+    return (Column(n, uses * x.rms ** 2, (uses, x)),)
 
 
 def sum_root(c: int, delta: Stat, corr: float = 0.0) -> float:
@@ -787,13 +896,19 @@ def folded_mean(mean: float, sd: float) -> float:
 
 def affine_gaussian_moments(alpha: float, beta: float, sd: float) -> tuple[float, float, float]:
     """E f^2, E|f|, E f^4 of f = alpha + beta w, w ~ N(0, sd^2)."""
-    var = (beta * sd) ** 2
-    return alpha ** 2 + var, folded_mean(alpha, math.sqrt(var)), alpha ** 4 + 6 * alpha ** 2 * var + 3 * var ** 2
+    from numpy.polynomial import Polynomial
+    from .closed_forms import poly_mean
+
+    f = Polynomial([alpha, beta * sd])
+    return poly_mean(f ** 2), folded_mean(alpha, abs(beta) * sd), poly_mean(f ** 4)
 
 
 def gaussian_moment(k: int, sd: float) -> float:
     """E w^k, w ~ N(0, sd^2): (k - 1)!! sd^k for even k, else 0."""
-    return 0.0 if k % 2 else math.prod(range(k - 1, 0, -2)) * sd ** k
+    from numpy.polynomial import Polynomial
+    from .closed_forms import poly_mean
+
+    return poly_mean(Polynomial([0.0, sd]) ** k)
 
 
 def expected_l1(law: GradientLaw) -> float:
@@ -801,7 +916,7 @@ def expected_l1(law: GradientLaw) -> float:
     `step_first_order_gain`: <G, sign G> = |k| ||delta||_1 ||x||_1). K >= 2 uses of a random input: the entries are
     Gaussian scale mixtures given the energies, E|G_ij| = sqrt(2/pi) sqrt(ms_delta ms_x) E sqrt(Sum_u w_u) with w_u the unit-mean
     energy of use u (delta = s g with g Gaussian: w = s^2 x^2 / (ms_delta ms_x), variance kurt_delta kurt_x / 3 - 1),
-    whose Gamma-matched root mean (`gamma_root_var`) is the chi mean of claim `step_norm_mean` for Gaussian delta and x
+    whose root mean (`gamma_root`) is the chi mean of claim `step_norm_mean` for Gaussian delta and x
     and sqrt(K) for a constant input; a lookup's inputs are
     the given counts and the roots carry the signals' law (`sum_root`; claim `step_gain_gaussian`)."""
     if law.mean or law.mean_sd:
@@ -810,14 +925,29 @@ def expected_l1(law: GradientLaw) -> float:
         return entries * folded_mean(law.mean, noise)
     k, d, x = abs(law.multiplier), law.delta, law.x
     c = STEP_GAIN_GAUSSIAN.value("sign_mean")
-    columns = sum(col.count * col.root for col in law.columns)
     rows = law.rows * profile_root(d)                   # Sum_i sqrt(profile_i): row i's entries scale by its root
-    if x is None:
-        return rows * k * c * d.rms * columns
-    if law.uses == 1:
-        return rows * k * d.abs * columns
-    root = gamma_root_var(law.effective_uses, max(d.kurt * x.kurt / 3.0 - 1.0, 0.0))
-    return rows * law.cols * k * c * d.rms * x.rms * root
+
+    def entry(col):
+        if x is None:
+            return c * d.rms * col.root
+        if law.uses == 1:            # one outer product, independent of trace rounding
+            return d.abs * col.root
+        # A window's taps need not see the same number of uses. Apply the coherence ratio
+        # to each column's count, just as _noise_f2 scales each column's energy.
+        n, source = col.root_source if isinstance(col.root_source, tuple) else (law.uses, x)
+        if not (source.rms and d.rms and n > 0 and law.effective_uses > 0):
+            return 0.0
+        count = n if law.coherence is None else law.effective_uses * (n / law.uses)
+        if n == 1 and count == 1:
+            return d.abs * col.root
+        if d.gaussian_read:
+            return c * d.rms * source.norm(count, law.context)
+        if law.context is not None:
+            law.context.state(MATCHED_ENERGY)
+        variance = max(d.kurt * source.kurt / 3.0 - 1.0, 0.0)
+        return c * d.rms * source.rms * gamma_root_var(count, variance)
+
+    return rows * k * sum(col.count * entry(col) for col in law.columns)
 
 
 def expected_f2(law: GradientLaw) -> float:
@@ -886,6 +1016,9 @@ class StepRule:
     atom: PointMass | None | object = INHERITED      # its output's `Stat.atom` (`INHERITED`: `inherited_atoms`)
     row_atom: PointMass | None | object = INHERITED  # its output's `Stat.row_atom` (likewise)
     row: object = None                  # its output's row law (`Stat.row`)
+    activation: constants.ActivationLaw | None = None    # its output's entry law (`Stat.activation`)
+    position_parts: tuple[Stat, ...] = ()
+    gaussian_source: bool = False
 
 
 @dataclass
@@ -1470,7 +1603,7 @@ def block_rank_one_step(law: GradientLaw, rows: bool) -> StepResponse:
     """Row (``rows``) or column blocks' step on one use's gradient G = k delta x^T (m x n, at eps = 0): row i is
     sign(delta_i) x sqrt(n) / ||x||, so <G, Q(G)> = |k| ||delta||_1 sqrt(n) ||x||_2 exactly (columns: |k| ||x||_1
     sqrt(m) ||delta||_2), each nonzero row (column) of norm sqrt(n) (sqrt(m)). Its expectation takes delta and x
-    independent, as `expected_l1`, with the norms' Gamma-matched root means (`gamma_root`; a signal profile's rows add
+    independent, as `expected_l1`, with the norms' root means (`gamma_root`; a signal profile's rows add
     its spread to the energy's variance). A row is nonzero unless the signal's profile zeroes it (the law has no other
     atom at zero), as `GradientLaw.nonzero` reads it; columns count the inputs' zero columns (`active_cols`). The draw
     would read ||delta||_1 / ||delta||_2 on one Gaussian draw of m entries, neither the signal's law nor its
@@ -1481,14 +1614,19 @@ def block_rank_one_step(law: GradientLaw, rows: bool) -> StepResponse:
         # a one-hot or constant input, entries in {0, 1}: ||x||_2 = sqrt(||x||_1); its mean sqrt(E ||x||_1) is a Jensen
         # upper bound, exact where ||x||_1 is fixed (one use of a one-hot or constant input)
         x_l1 = sum(c.count * c.energy for c in law.columns)
-        x_l2 = math.sqrt(x_l1)
     else:
-        x_l1, x_l2 = n * x.abs, gamma_root(n, x.rms, x.kurt)
+        x_l1 = n * x.abs
     if rows:
+        x_l2 = math.sqrt(x_l1) if x is None else x.norm(n, law.context)
         return StepResponse(k * m * profile_root(d) * d.abs * math.sqrt(n) * x_l2,
                             math.sqrt(m * profile_active(d) * n))
     # ||delta||^2 = Sum_i profile_i z_i^2: mean m ms, variance m (kurt - 1) ms^2 mean(profile^2), Gamma-matched
-    delta_l2 = d.rms * gamma_root_var(m, (d.kurt - 1.0) * profile_square(d))
+    if d.profile is None or m == 1:
+        delta_l2 = d.norm(m, law.context)
+    else:
+        if law.context is not None:
+            law.context.state(MATCHED_ENERGY)
+        delta_l2 = d.rms * gamma_root_var(m, (d.kurt - 1.0) * profile_square(d))
     return StepResponse(k * x_l1 * math.sqrt(m) * delta_l2, math.sqrt(m * law.active_cols()))
 
 
@@ -1997,6 +2135,8 @@ def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, l
                        backward=lambda g, r=original, f=factor: r.backward(scaled(g, f)),
                        gradient=None if original.gradient is None else
                        lambda g, r=original, f=factor: r.gradient(scaled(g, f)),
+                       activation=rule.activation.scaled(factor) if rule.activation else None,
+                       position_parts=tuple(scaled(part, factor) for part in rule.position_parts),
                        abs_mean=None if rule.abs_mean is None else abs(factor) * rule.abs_mean,
                        rms=None if rule.rms is None else abs(factor) * rule.rms)
         y = (abs(factor) * y[0], y[1])
@@ -2016,7 +2156,8 @@ def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, l
                             gated=any(x.gated for x in xs) if rule.gated is None else rule.gated,
                             random_gram=(rule.random_gram if rule.random_gram is not None
                                          else fixed_draw(op, y[0]) or any(x.random_gram for x in xs)),
-                            row=rule.row, **atoms))
+                            row=rule.row, activation=rule.activation, position_parts=rule.position_parts,
+                            gaussian_source=rule.gaussian_source, **atoms))
     return rule, stat
 
 

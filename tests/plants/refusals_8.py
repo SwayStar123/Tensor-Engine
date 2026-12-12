@@ -54,6 +54,7 @@ from tensor_engine.primitives.route import _exposure, executed_k, route
 from tensor_engine.primitives.spatial_transform import _moved_axes
 from tensor_engine.sde import Undetermined
 from tensor_engine.step_constants import Stat, StepContext, enclosed_midpoint
+from tensor_engine.use_kernels import Uses
 from tensor_engine.torch_bridge import _stored_update_config
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_ops import _map, delta_rule, id_reads, input_ids, shared_range
@@ -263,6 +264,11 @@ def _lag_sum(*values):
     return _total((row, row))
 
 
+def _mapped_moments(*args):
+    constants.mapped_moments.cache_clear()     # exercise the check itself on every clean call
+    return constants.mapped_moments(*args)
+
+
 NUMERICS = {
     "tensor_engine.constants:_correlation": (
         *guards(_closed_correlation, ("relu", 0.5), [("relu", 1.5)]),
@@ -271,6 +277,11 @@ NUMERICS = {
         *guards(lambda fn: constants._correlation(fn, 0.0, 0.5, True), ("gelu",), [("relu",)], DerivationError),
         *guards(constants._correlation, ("exp", 1e-200, 0.5, False), [("abs", 1e-200, 0.5, True)], DerivationError)),
     "tensor_engine.constants:_derivative": guards(_declared_derivative, ("relu",), [("relu", True)], DerivationError),
+    "tensor_engine.constants:mapped_moments": guards(_mapped_moments, ("exp", 0., 3., "relu", 1.),
+        [("exp", 1., 10., "identity", 1.), ("exp", 0., 1., "exp", 1.), ("exp", 0., 11., "relu", 1.),
+         ("tanh", 0., 1e5, "identity", 1.)], FirstStepRefused),
+    "tensor_engine.constants:activation_norm": guards(constants.activation_norm, ("relu", 1.0, 2),
+                                                       [("sin", 1e18, 2), ("relu", 1.0, 1e100)], FirstStepRefused),
     "tensor_engine.constants:_gaussian": guards(constants._gaussian, ("relu",), [("sqrt",)], DerivationError),
     "tensor_engine.constants:gaussian_mean": guards(constants.gaussian_mean, (np.square,), [(np.square, 0.0)]),
     "tensor_engine.constants:gaussian_mean_vector": guards(
@@ -921,6 +932,9 @@ PRIMITIVE = {
               core=True),),
     "tensor_engine.primitives.offset:Offset.first_step": guards(_offset_first_step, (0.5,), [(-1.0,)],
                                                                 FirstStepRefused),
+    "tensor_engine.step_constants:Stat.select_entries": guards(
+        lambda diagonal: Stat(1., positions=2, uses=Uses(np.diag(diagonal), 0.)).select_entries([0]),
+        ([1., 1.],), [([2., 0.],)], FirstStepRefused),
     "tensor_engine.step_constants:enclosed_midpoint": guards(
         enclosed_midpoint, ("E x", 1.0, 1.04), [("E x", 1.0, 2.0), ("E x", -1.0, 1.0), ("E x", -2.0, -1.0)],
         FirstStepRefused),

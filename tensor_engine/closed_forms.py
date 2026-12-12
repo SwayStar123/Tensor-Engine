@@ -10,6 +10,7 @@ quadrature. Inputs are centred Gaussians of variance ``v`` (for `abs_mean`, RMS 
 from __future__ import annotations
 
 import math
+from functools import cache
 from dataclasses import dataclass
 
 import numpy as np
@@ -19,6 +20,36 @@ from scipy.special import ndtr, owens_t
 INV_SQRT_2PI = 1.0 / math.sqrt(2.0 * math.pi)
 NEAR_ONE = 1e-9
 _X = P([0.0, 1.0])
+
+
+def _partners(indices):
+    """Pair the first slot with each other slot; the rest still need pairing."""
+    for j in range(1, len(indices)):
+        yield indices[j], indices[1:j] + indices[j + 1:]
+
+
+def isserlis(covariance, terms) -> float:
+    """E sum c prod_i X_i for centred joint Gaussians. Terms are (c, tuple of indices), repetitions allowed."""
+    @cache
+    def moment(indices):
+        if not indices:
+            return 1.0
+        if len(indices) % 2:
+            return 0.0
+        return math.fsum(covariance[indices[0]][j] * moment(rest) for j, rest in _partners(indices))
+
+    return math.fsum(c * moment(indices) for c, indices in terms if c)
+
+
+def gram_pair(a, b, direct, crossed, reversed_):
+    """Contract E[R_ij R_kl], R the Gram of i.i.d. Gaussian rows given covariance S, a=E(tr S)^2, b=E tr S².
+    Pairing i with j leaves two feature traces; with k or l one. Arguments give the three row contractions."""
+    return a * direct + b * (crossed + reversed_)
+
+
+def gram_moments(a, b, d):
+    """E(tr R/d)^2, E tr((R/d)^2) for d rows. Crossing the trace's row indices costs a factor 1/d."""
+    return gram_pair(a, b, 1, 1 / d, 1 / d), gram_pair(a, b, 1 / d, 1 / d, 1)
 
 
 def _pdf(x: float) -> float:
@@ -63,14 +94,16 @@ def _truncated(n: int, a: float, b: float) -> list[float]:
     return out[:n + 1]
 
 
-def _poly_mean(poly: P, a: float, b: float) -> float:
+def poly_mean(poly: P, a: float = -math.inf, b: float = math.inf) -> float:
     """int_a^b poly(z) phi(z) dz."""
+    if a < b and math.isinf(a) and math.isinf(b):
+        return isserlis([[1]], ((c, (0,) * j) for j, c in enumerate(poly.coef)))
     return float(np.dot(poly.coef, _truncated(len(poly.coef) - 1, a, b))) if a < b else 0.0
 
 
 def _shifted_mean(poly: P, a: float, b: float, s: float, mu: float) -> float:
     """int_a^b poly(x) phi(s (x + mu)) dx (s > 0), by u = s (x + mu)."""
-    return _poly_mean(poly(P([-mu, 1.0 / s])), s * (a + mu), s * (b + mu)) / s
+    return poly_mean(poly(P([-mu, 1.0 / s])), s * (a + mu), s * (b + mu)) / s
 
 
 def _cdf_moments(n: int, alpha: float, beta: float, a: float, b: float) -> list[float]:
@@ -101,6 +134,9 @@ def _bivariate_mean(f: P, a: tuple[float, float], g: P, b: tuple[float, float], 
     integral over [(b0 - rho X) / c, (b1 - rho X) / c] is Phi and phi of lines in X, integrated against f(X) phi(X)."""
     if not (a[0] < a[1] and b[0] < b[1]):
         return 0.0
+    if all(map(math.isinf, (*a, *b))):
+        return isserlis([[1, rho], [rho, 1]], ((x * y, (0,) * i + (1,) * j)
+                                              for i, x in enumerate(f.coef) for j, y in enumerate(g.coef)))
     c = _width(rho)
     lines = [None if not math.isfinite(edge) else (edge / c, -rho / c) for edge in b]   # L(X), U(X) = alpha + beta X
     total = 0.0
@@ -110,11 +146,11 @@ def _bivariate_mean(f: P, a: tuple[float, float], g: P, b: tuple[float, float], 
         weight = f * q
         if not np.any(weight.coef):
             continue
-        double = math.prod(range(n - 1, 0, -2)) if n % 2 == 0 else 0
+        double = isserlis([[1]], [(1, (0,) * n)])
         for sign, line, edge in ((1.0, lines[1], b[1]), (-1.0, lines[0], b[0])):
             if double:
                 if line is None:
-                    total += sign * double * (_poly_mean(weight, *a) if edge > 0 else 0.0)
+                    total += sign * double * (poly_mean(weight, *a) if edge > 0 else 0.0)
                 else:
                     total += sign * double * float(np.dot(weight.coef, _cdf_moments(len(weight.coef) - 1, *line, *a)))
             if n >= 1 and line is not None:
@@ -146,7 +182,7 @@ class Piecewise:
         return sum((np.where((lo < x) & (x <= hi), P(coef)(x), 0.0) for lo, hi, coef in self.pieces), np.zeros_like(x))
 
     def moment(self, p: int, v: float) -> float:
-        return sum(_poly_mean(poly ** p, lo, hi) for lo, hi, poly in self._scaled(math.sqrt(v)))
+        return sum(poly_mean(poly ** p, lo, hi) for lo, hi, poly in self._scaled(math.sqrt(v)))
 
     def abs_mean(self, r: float) -> float:
         """Split at roots in the original coordinates. Each piece has one sign; Horner avoids forming powers of r."""
@@ -179,7 +215,7 @@ class Piecewise:
         if rho == 1:
             return self.moment(2, v)
         if rho == -1:
-            return sum(_poly_mean(f * g(-_X), max(a0, -b1), min(a1, -b0))
+            return sum(poly_mean(f * g(-_X), max(a0, -b1), min(a1, -b0))
                        for a0, a1, f in pieces for b0, b1, g in pieces)
         return sum(_bivariate_mean(f, (a0, a1), g, (b0, b1), rho) for a0, a1, f in pieces for b0, b1, g in pieces)
 

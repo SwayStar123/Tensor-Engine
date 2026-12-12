@@ -355,6 +355,11 @@ ASSUMPTION_DISPOSITIONS = {
                                  "not seen",
     "structural depth …": "conditional modelling assumption — depth is read from one block repeated with identical "
                           "operations; a dependence on depth past the traced blocks is not seen",
+    "first-step activation energy": "conditional modelling assumption — independent activation entries, "
+                                    "bounded Laplace quadrature (excluding roundoff) and continuation to fractional counts",
+    "first-step matched energy": "approximation — Gamma moment matching without a summed energy law",
+    "first-step non-Gaussian activation input": "approximation — first-step marginal moments off Gaussian inputs; "
+                                                "correlations and backward factors still read Gaussian",
     "first-step betas": "user input, stated — the betas the first steps were rendered at",
     "unit base ratios": "transfer policy, stated — executing the unit gauge as unit scaling fixes the k - 1 per-group "
                         "base ratios (lr proportional to the base gain a, eps to 1 / a): a choice of O(1) constants, "
