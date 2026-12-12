@@ -101,7 +101,7 @@ or stated, never filled in empirically. Results resting on an approximation say 
   many at once when the work splits; the main session also runs it locally for read-only reviews. It writes code and
   reviews; its tests and Lean builds run in the lead's sandbox.
   - Models: local `gpt-6.2-sol` for implementation and formalisation (best usage).
-    - Hard mathematics goes to local `gpt-6.2-astra` at `model_reasoning_effort='"xhigh"'`, with `gpt-6.2-sol` as an
+    - Hard mathematics goes to local `gpt-6.3-astra` at `model_reasoning_effort='"xhigh"'`, with `gpt-6.2-sol` as an
       independent second attempt on important problems. Prompts are self-contained and live in `results/pro_prompts/`.
       Answers are unverified until refereed, formalised and statement-reviewed.
     - gpt-6-pro (pasted by the user) only when the user offers it.
@@ -157,7 +157,7 @@ Builds, tests, Lean, derivations, benchmarks and long jobs run in a Boat sandbox
 - Codex worker: `boat prompt "$id" --provider codex --model gpt-6.2-sol --reasoning-effort high --new "<prompt>"`
   (streams until the turn ends; `--json` for events). Each `--new` is its own conversation, and several run in parallel
   on one box. `boat conversations "$id"` lists them, `boat events "$id"` follows one, `--resume <id>` continues one.
-  Hard maths: `--model gpt-6.2-astra --reasoning-effort xhigh`. Always pass `--model`: Boat's default is an older
+  Hard maths: `--model gpt-6.3-astra --reasoning-effort xhigh`. Always pass `--model`: Boat's default is an older
   model. Workers work in their own clone or git worktree on the box and push their branch; the lead reviews and merges.
 - Sync local edits: `boat push "$id" .` (git-tracked files, to `/home/user/<dir>`), or push a branch and fetch it there.
 - Run: `boat exec "$id" --cwd <dir> "<cmd>"` (30 s timeout; `--timeout 0` = no limit). Long jobs:
