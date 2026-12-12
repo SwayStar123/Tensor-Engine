@@ -1,4 +1,3 @@
--- owner: S-G5rf
 import TensorEngine.Proofs.RankFree.OpNorm
 import TensorEngine.Proofs.RankFree.FrozenStats
 import TensorEngine.Proofs.RankFree.ModeRate

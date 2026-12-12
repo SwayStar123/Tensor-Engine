@@ -1,4 +1,3 @@
--- owner: S-G5rf
 import Mathlib.Analysis.Convex.Integral
 import Mathlib.Analysis.Convex.Mul
 import TensorEngine.Proofs.RankFree.AnswerDefs

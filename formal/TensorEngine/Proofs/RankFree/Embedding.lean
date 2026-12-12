@@ -1,4 +1,3 @@
--- owner: S-G5rf
 import TensorEngine.Proofs.RankFree.Program
 import TensorEngine.Proofs.Programs.General.X.MDefs
 

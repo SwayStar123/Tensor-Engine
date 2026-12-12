@@ -1,4 +1,3 @@
--- owner: S-G5rf
 import Mathlib.Analysis.SpecialFunctions.Pow.Asymptotics
 import TensorEngine.Proofs.RankFree.TransferDefs
 import TensorEngine.Proofs.Programs.Stability.OpNorm

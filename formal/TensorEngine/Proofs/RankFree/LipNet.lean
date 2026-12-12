@@ -1,4 +1,3 @@
--- owner: S-G5rf
 import TensorEngine.Proofs.RankFree.LipConcentration
 import TensorEngine.Proofs.RankFree.PrefixLaw
 import TensorEngine.Proofs.RankFree.ModeRate

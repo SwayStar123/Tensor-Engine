@@ -1,4 +1,3 @@
--- owner: S-G5rf
 import TensorEngine.Proofs.RankFree.FrozenStats
 import TensorEngine.Proofs.RankFree.PLClamp
 import TensorEngine.Proofs.RankFree.WitnessRegularity

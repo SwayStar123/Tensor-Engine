@@ -1,4 +1,3 @@
--- owner: S-G5rf
 import TensorEngine.Proofs.RankFree.Embedding
 import TensorEngine.Proofs.RankFree.Admission
 import TensorEngine.Proofs.RankFree.LocalLip

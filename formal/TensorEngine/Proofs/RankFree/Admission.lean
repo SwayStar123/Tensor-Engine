@@ -1,4 +1,3 @@
--- owner: S-G5rf
 import TensorEngine.Proofs.RankFree.DirectionBounds
 import TensorEngine.Proofs.RankFree.SinglePivot
 import TensorEngine.Proofs.RankFree.ExactPivot

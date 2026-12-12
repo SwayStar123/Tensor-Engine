@@ -1,4 +1,3 @@
--- owner: S-G5rf
 import TensorEngine.Proofs.RankFree.Admission
 import TensorEngine.Proofs.RankFree.LocalPL
 import TensorEngine.Proofs.RankFree.SpikeWitness

@@ -1,4 +1,3 @@
--- owner: S-G5rf
 import TensorEngine.Proofs.RankFree.Continuity
 import TensorEngine.Proofs.Programs.Measurable.Moments
 import TensorEngine.Proofs.Programs.NoRank.Zdot

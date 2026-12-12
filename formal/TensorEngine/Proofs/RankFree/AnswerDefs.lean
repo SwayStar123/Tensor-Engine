@@ -1,4 +1,3 @@
--- owner: S-G5rf
 import Mathlib.Data.Nat.Factorial.DoubleFactorial
 import TensorEngine.Proofs.RankFree.Program
 import TensorEngine.Proofs.StableDegree.Moments.Det

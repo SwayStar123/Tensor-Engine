@@ -1,4 +1,3 @@
--- owner: S-G5rf
 import TensorEngine.Proofs.RankFree.AdmissionPivotRate
 import TensorEngine.Proofs.RankFree.PrefixRestrict
 import TensorEngine.Proofs.RankFree.OscTransfer

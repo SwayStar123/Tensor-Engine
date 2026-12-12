@@ -1,4 +1,3 @@
--- owner: S-G5rf
 import TensorEngine.Proofs.RankFree.Reduction
 
 open MeasureTheory Filter Topology

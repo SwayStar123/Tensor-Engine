@@ -1,4 +1,3 @@
--- owner: S-G5rf
 import TensorEngine.Proofs.RankFree.AnswerTransport
 import TensorEngine.Proofs.RankFree.AnswerInnovation
 import TensorEngine.Proofs.RankFree.AnswerProjection
