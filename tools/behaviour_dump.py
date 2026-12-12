@@ -216,10 +216,80 @@ def _mono(d):
 
 
 RULE_FIELDS = ("multiplier", "init_std", "lr", "eps", "weight_decay", "one_minus_beta1", "one_minus_beta2")
+INIT_INDEPENDENT_OF = ("depth",)    # what the frozen rules were derived with
 
 
-def _role_json(role) -> dict:
-    return {"key": list(role.role_key), "gates": list(role.gates)}
+def _limits_json(limits) -> list:
+    return [{"output": limit.output, "growth": _mono_json(limit.growth), "reason": limit.reason} for limit in limits]
+
+
+def _limits(raw) -> tuple:
+    from tensor_engine.solve import RayLimit
+    return tuple(RayLimit(limit["output"], _mono(limit["growth"]), limit["reason"]) for limit in raw)
+
+
+def _refusal_json(refusal) -> dict | None:
+    if refusal is not None and refusal.matched_horizon is not None:
+        raise TypeError(f"cannot freeze {refusal}'s matched horizon")
+    return None if refusal is None else {"reason": refusal.reason}
+
+
+def _refusal(raw):
+    from tensor_engine.sde import Undetermined
+    return None if raw is None else Undetermined(raw["reason"])
+
+
+def _empty_json(found) -> list:
+    if found:
+        raise TypeError(f"cannot freeze {found}")
+    return []
+
+
+def _role(raw):
+    from tensor_engine.roles import ParamRole
+    return ParamRole(tuple(raw["key"]), tuple(raw["gates"]))
+
+
+def _decided(raw) -> tuple:
+    from tensor_engine.assumptions import Decided
+    return tuple(Decided(**d) for d in raw)
+
+
+def _verification(raw):
+    from tensor_engine.verification import Level, Verification
+    return None if raw is None else {c: Verification(Level(level)) for c, level in raw.items()}
+
+
+def _same(x):
+    return x
+
+
+# what execution reads of a derivation and of its rules, each field by its (freeze, load) codec: no more, else the
+# frozen run reads a default (`test_the_frozen_record_holds_every_field_the_model_section_reads`)
+DERIVATION_RECORD = {
+    "factors": (lambda fs: {n: _mono_json(m) for n, m in fs.items()}, lambda fs: {n: _mono(m) for n, m in fs.items()}),
+    "numeric_scales": (lambda scales: [[op, attribute, _mono_json(scale), reason]
+                                       for (op, attribute), (scale, reason) in sorted(scales.items())],
+                       lambda scales: {(op, attribute): (_mono(scale), reason)
+                                       for op, attribute, scale, reason in scales}),
+    "copy_sites": (lambda sites: [sorted(s) for s in sites], lambda sites: tuple(frozenset(s) for s in sites)),
+    "ray_limits": (_limits_json, _limits),
+    "outside_domain": (_refusal_json, _refusal),
+}
+RULE_RECORD = {
+    "shape": (_same, _same),
+    "stock": (_same, _same),
+    "role": (lambda role: {"key": list(role.role_key), "gates": list(role.gates)}, _role),
+    **{f: (_mono_json, _mono) for f in RULE_FIELDS},
+    "ray_limits": (_limits_json, _limits),
+    "refused": (list, tuple),
+    "decided": (lambda found: [{"name": d.name, "outcome": d.outcome.value, "reason": d.reason, "ray": d.ray}
+                               for d in found], _decided),
+    "past_crossover": (_empty_json, tuple),
+    "verification": (lambda found: None if found is None else {c: v.level.value for c, v in found.items()},
+                     _verification),
+}
+VERIFICATION_RECORD = ("level",)    # of `Rule.verification`'s entries
 
 
 def _write_frozen_rules(frozen) -> None:
@@ -241,24 +311,23 @@ def _write_frozen_rules(frozen) -> None:
     FROZEN_RULES.write_text(rendered + "\n", encoding="utf-8")
 
 
-def freeze_rules() -> None:
-    """Derive and render the rules of every execution case and write them to `FROZEN_RULES`."""
+def derived_cases(make, optimizer) -> dict:
+    """An execution case's derivation and rules by gauge, as `freeze_rules` freezes them."""
     from tensor_engine import derive_for, parameterize
     from tensor_engine.parameterization import UnitInit
+    d = derive_for(make(), optimizer, init_independent_of=INIT_INDEPENDENT_OF)
+    return {"mup": (d, parameterize(d, optimizer)), "unit": (d, parameterize(d, optimizer, UnitInit()))}
+
+
+def freeze_rules() -> None:
+    """Derive and render the rules of every execution case and write them to `FROZEN_RULES`."""
     frozen = {}
     for case, (make, _, _) in _model_cases().items():
         for oname, opt in _optimizers().items():
-            for gauge_name in ("mup", "unit"):
-                key = f"{case}/{oname}/{gauge_name}"
-                d = derive_for(make(), opt, init_independent_of=("depth",))
-                rules = parameterize(d, opt, UnitInit()) if gauge_name == "unit" else parameterize(d, opt)
-                frozen[key] = {
-                    "factors": {n: _mono_json(m) for n, m in d.factors.items()},
-                    "numeric_scales": [[op, attribute, _mono_json(scale), reason]
-                                       for (op, attribute), (scale, reason) in sorted(d.numeric_scales.items())],
-                    "copy_sites": [sorted(sites) for sites in d.copy_sites],
-                    "rules": {n: {"shape": r.shape, "stock": r.stock, "role": _role_json(r.role),
-                                  **{f: _mono_json(getattr(r, f)) for f in RULE_FIELDS}}
+            for gauge_name, (d, rules) in derived_cases(make, opt).items():
+                frozen[f"{case}/{oname}/{gauge_name}"] = {
+                    **{f: freeze(getattr(d, f)) for f, (freeze, _) in DERIVATION_RECORD.items()},
+                    "rules": {n: {f: freeze(getattr(r, f)) for f, (freeze, _) in RULE_RECORD.items()}
                               for n, r in rules.items()},
                 }
     _write_frozen_rules(frozen)
@@ -271,18 +340,15 @@ def format_frozen_rules() -> None:
 
 def _load_frozen():
     from tensor_engine.parameterization import Rule, Status
-    from tensor_engine.roles import ParamRole
     raw = json.loads(FROZEN_RULES.read_text(encoding="utf-8"))
     out = {}
     for key, entry in raw.items():
-        rules = {n: Rule(n, r["shape"], role=ParamRole(tuple(r["role"]["key"]), tuple(r["role"]["gates"])),
-                         stock=r["stock"], **{f: _mono(r[f]) for f in RULE_FIELDS},
+        rules = {n: Rule(n, **{f: load(r[f]) for f, (_, load) in RULE_RECORD.items()},
                          status=Status.STEPPED if r["lr"] is not None else Status.FROZEN)  # unrecorded; unread
                  for n, r in entry["rules"].items()}
-        scales = {(op, attribute): (_mono(scale), reason) for op, attribute, scale, reason in entry["numeric_scales"]}
-        out[key] = (SimpleNamespace(factors={n: _mono(m) for n, m in entry["factors"].items()},
-                                    numeric_scales=scales, derived_with=(("depth",), {}),
-                                    copy_sites=tuple(frozenset(sites) for sites in entry["copy_sites"])), rules)
+        d = SimpleNamespace(**{f: load(entry[f]) for f, (_, load) in DERIVATION_RECORD.items()},
+                            derived_with=(INIT_INDEPENDENT_OF, {}))
+        out[key] = (d, rules)
     return out
 
 

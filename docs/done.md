@@ -2548,3 +2548,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   queries, and of a Gaussian matrix (entries N(m, b²)) given forward and transposed adaptive products in any order:
   known part + b (I − P_V) Z (I − P_U), Borel in the transcript, also with an independent random mark. One proof for
   the G10 transcript chain, VarDim β* conditioning and the Borel-feedback induction.
+- **Execution dump runs again (2026-12-12).** #726's `GraphModel` reads the derivation's `ray_limits` /
+  `outside_domain`, which the frozen record lacked. The record now holds every derivation and rule field the model
+  section reads, each by a codec (`behaviour_dump.DERIVATION_RECORD`, `RULE_RECORD`); a test records the fields read
+  on live derivations and fails on one unrecorded. `test_recurrence`'s past-refusal scan takes the builder's attrs
+  (#693's `span` was missing, read since #726).
