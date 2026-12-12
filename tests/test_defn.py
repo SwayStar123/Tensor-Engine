@@ -192,7 +192,7 @@ def test_fixed_spatial_axes_need_no_scaling_accumulation(recorded_at_use):
     assert of(pooled.producer).count_dims(pooled.producer) == ()
 
 
-@pytest.mark.parametrize("alias", [False, True])
+@pytest.mark.parametrize("alias", ["direct", "identity", "reshape"])
 def test_broadcast_pullback_sums_each_copy_and_does_not_claim_identity(alias):
     from types import SimpleNamespace
     from tensor_engine import Assumptions, Graph, Mono
@@ -202,8 +202,11 @@ def test_broadcast_pullback_sums_each_copy_and_does_not_claim_identity(alias):
     d = graph.dim("d", base_size=1)
     source = graph.input("x", d, encoding="dense")
     first = graph.slice(source, (d,), "first", position_index=(1, slice(0, 1)))
-    if alias:
+    if alias == "identity":
         first = graph.act(first, "identity", "alias")
+    if alias == "reshape":
+        first = graph.reshape(first, (graph.dim("e", base_size=1),), "view")
+        first = graph.reshape(first, (d,), "restored")
     op = graph.add(source, first, "broadcast").producer
     ctx = SimpleNamespace(dtype=torch.float64)
     x = torch.arange(3., dtype=ctx.dtype).reshape(1, 3, 1)
@@ -212,7 +215,7 @@ def test_broadcast_pullback_sums_each_copy_and_does_not_claim_identity(alias):
     assert prim.index_map(op).inputs[1].positions != "identity"
     reading = SimpleNamespace(graph=graph, assumptions=Assumptions(), grad={first.name: Mono(), "broadcast": Mono()})
     total, = prim.accumulations(op, reading)
-    assert not total.forward and total.length == graph.seq
+    assert not total.forward and total.length == total.gain == graph.seq
     from tensor_engine.defn import accumulate
     dfn = prim.defn(op)
     site, = accumulate.gradients(dfn, lambda i: True, False)
@@ -245,5 +248,32 @@ def test_stacking_entries_never_adds_a_depth_accumulation():
     for tensor in (stack, push):
         assert of(tensor.producer).forward_sums(tensor.producer) == ()
     stream = g.stream(x, "stream", depth)
-    writes, = of(stream.producer).forward_sums(stream.producer)
+    mapped = g.stream_map(stream, g.norm(stream, "norm"), "mapped")
+    for tensor in (stream, mapped):
+        assert of(tensor.producer).forward_sums(tensor.producer) == ()
+    update = g.residual(stream, x, "update")
+    writes, = of(update.producer).forward_sums(update.producer)
     assert writes.length == depth
+
+
+@pytest.mark.parametrize("growing", [False, True])
+def test_broadcast_gradient_requires_a_copy_law_when_the_peer_grows(growing):
+    from tensor_engine import Graph, Mono, derive
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.graph import DENSE
+    from tensor_engine.objectives import MSE
+
+    length = Mono.of(seq=1) if growing else Mono()
+    g = Graph(seq=length, positions=length)
+    d = g.dim("d", width=1)
+    x = g.linear(g.input("data", g.dim("in"), encoding=DENSE), d, "x")
+    first = g.slice(x, (d,), "first", position_index=(1, slice(0, 1)))
+    y = g.add(x, g.act(first, "identity", "alias"), "sum")
+    g.loss(g.linear(y, g.dim("out"), "readout"), MSE)
+    if growing:
+        with pytest.raises(DerivationError, match="a copy-gradient law for a growing or unplaced peer broadcast"):
+            derive(g)
+    else:
+        reading = derive(g)
+        total, = of(y.producer).accumulations(y.producer, reading)
+        assert not total.forward and total.length == total.gain == length
