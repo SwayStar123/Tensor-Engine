@@ -19,7 +19,7 @@ lemma active_master (h : Valid P p q K) (hl : ActiveLimits P v p F K)
     (c : C) {f : Row K × Row L → ℝ} (hf : Admitted P p q (P.classTest c f)) :
     P.Tails F v K c f (fun _ => p) (restrictDraw P v p q K) :=
   let hs := active_prefix_induction h hl K le_rfl
-  have hr := active_window_transfer hs c hf
+  have hr := active_window_transfer h le_rfl hs c hf
   have hB := valid_jointBorel h
   by
     cases q with
