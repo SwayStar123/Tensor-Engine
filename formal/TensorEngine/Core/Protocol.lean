@@ -5,7 +5,7 @@ namespace TensorEngine.Core.Protocol
 abbrev Parser := StateT (List String) (Except String)
 
 def tokens (s : String) : List String :=
-  ((s.split ' ').toList.map (·.copy)).filter (!·.isEmpty)
+  (s.splitOn " ").filter (!·.isEmpty)
 
 def token : Parser String := do
   match ← get with

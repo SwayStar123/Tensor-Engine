@@ -1,5 +1,6 @@
 /- Round trips of the verified core's tokens. -/
 import TensorEngine.Core.ScaleCodec
+import TensorEngine.Proofs.Core.Split
 
 namespace TensorEngine.Core.Protocol
 
@@ -8,11 +9,12 @@ def Clean (s : String) : Prop := s ≠ "" ∧ ' ' ∉ s.toList
 theorem tokens_intercalate (ts : List String) (h : ∀ t ∈ ts, Clean t) :
     tokens (" ".intercalate ts) = ts := by
   unfold tokens
-  rw [show " " = String.singleton ' ' from rfl, String.toList_split_intercalate (fun t ht => (h t ht).2)]
-  split
+  by_cases he : ts = []
   · subst ts
+    rw [String.intercalate_nil, String.splitOn, ite_eq_right (by decide), String.splitOnAux]
     rfl
-  · exact List.filter_eq_self.mpr fun t ht => by simp [(h t ht).1]
+  rw [splitOn_intercalate ts he (fun t ht => (h t ht).2)]
+  exact List.filter_eq_self.mpr fun t ht => by simp [(h t ht).1]
 
 private def Digit (c : Char) : Prop := c.isDigit ∧ c ≠ '_' ∧ c ≠ ' ' ∧ c ≠ '-'
 private def nextDigit (n : Nat) (c : Char) := if c = '_' then n else n * 10 + (c.toNat - '0'.toNat)
