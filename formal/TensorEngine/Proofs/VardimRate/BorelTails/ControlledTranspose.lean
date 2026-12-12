@@ -1,5 +1,6 @@
-import TensorEngine.Proofs.VardimRate.BorelBox
-import TensorEngine.Proofs.VardimRate.BorelTails.SingleRow
+import TensorEngine.Proofs.VardimRate.BorelTails.RefocusExecute
+import TensorEngine.Proofs.VardimRate.BorelTails.RefocusLimit
+import TensorEngine.Proofs.VardimRate.BorelTails.RefocusSelection
 
 open Filter MeasureTheory ProbabilityTheory
 open scoped ENNReal Topology
@@ -9,26 +10,6 @@ noncomputable section
 namespace TensorEngine.VardimReal.BorelTails
 
 open Forward VardimRate
-
-/-- Three MatMuls on one class: A₀1, Aᵀ(g^k), then A applied to the second output. -/
-def refocusSpec (k : ℕ) : Spec Unit :=
-  { onesSpec () with
-    M := 2
-    source := fun _ => ()
-    target := fun _ => ()
-    mat := fun j => if j = 0 then 0 else 1
-    tr := fun j => decide (j = 1)
-    φ := fun j _ u => if h : j = 1 then (u ⟨0, by omega⟩) ^ k
-      else if h : j = 2 then u ⟨1, by omega⟩ else 1 }
-
-/-- Read the last coordinate of the transposed-pair witness. -/
-def refocus (k : ℕ) (f : ℝ → ℝ) : Observable Unit :=
-  ⟨refocusSpec k, 3, (), fun u => f (u 2)⟩
-
-/-- Population marginal of the tested coordinate, before applying a possibly nonintegrable test. -/
-def refocusRowLaw (k : ℕ) : Measure ℝ :=
-  ((gaussianReal 0 1).prod (gaussianReal 0 1)).map
-    (fun z : ℝ × ℝ => z.1 ^ k + Real.sqrt (∫ x, x ^ (2*k) ∂gaussianReal 0 1) * z.2)
 
 /-- Every polynomial growth envelope fits any positive exponential control power. -/
 private lemma Growth.control {k : ℕ} {f : (Fin k → ℝ) → ℝ} {q h : ℝ}
@@ -93,11 +74,6 @@ private theorem refocus_not_forward (k : ℕ) : ¬ (refocusSpec k).Forward 3 := 
   have he := h 1 (by decide)
   change true = false at he
   contradiction
-
-/-- Population normal equations identify the final marginal at the equal-width ratio. -/
-lemma refocus_center (k : ℕ) (f : ℝ → ℝ) (hf : Measurable f) :
-    center (refocus k f) (fun _ => 1) = ∫ x, f x ∂refocusRowLaw k := by
-  sorry
 
 /-- The Gaussian representation agrees with the population centre for every Borel scalar readout. -/
 def RefocusLimitLaw (k : ℕ) : Prop :=
@@ -288,14 +264,25 @@ lemma refocus_reflection (n : ℕ) (hn : 400 ≤ n) :
     let p := gaussianReal 0 1 {x | refocusThreshold n ≤ x^2}
     (1 - (1 - p)^n) / 4 ≤ tail finiteCenterWitness (fun _ => n)
       (center finiteCenterWitness (fun _ => 1)) 1 := by
-  sorry
+  have hn' : 0 < n := by omega
+  obtain ⟨hp, _, hm, _⟩ := refocus_control 2 1 (2/5) one_pos (by norm_num)
+  have ha : Measurable (average finiteCenterWitness (fun _ => n)) :=
+    (measurable_empiricalAverage_history (refocusSpec 2) (fun _ => n) () hm).comp
+      (measurable_execute _ (hp.measurable_paddedInput _) (fun _ => hn') le_rfl)
+  let z := center finiteCenterWitness (fun _ => 1)
+  have hz : 0 ≤ z := integral_nonneg fun _ => (Real.exp_pos _).le
+  refine (refocus_hit n hn (z+1) (by positivity) ha).trans (measure_mono ?_)
+  intro W hW
+  change z+1 ≤ average finiteCenterWitness (fun _ => n) W at hW
+  exact le_trans (le_sub_iff_add_le'.2 hW) (le_abs_self _)
 
-/-- The Gaussian interval and chi-square upper tail evaluate the probability a row is selected. -/
+/-- A Gaussian short interval and the independent union probability give the selection rate. -/
 lemma refocus_selection :
     ∃ c > (0 : ℝ), ∃ N : ℕ, ∀ n : ℕ, N ≤ n →
       ENNReal.ofReal (c * (n : ℝ)^(-(7/18 : ℝ)) / Real.sqrt (Real.log (2+n))) ≤
         (1 - (1 - gaussianReal 0 1 {x | refocusThreshold n ≤ x^2})^n) / 4 := by
-  sorry
+  apply gaussian_selection
+  exact le_add_of_nonneg_left (integral_nonneg fun _ => (Real.exp_pos _).le)
 
 /-- Lower bound at a finite centre: neither every-order tails nor a proportional occurrence-product a.s. theorem. -/
 theorem vardim_controlled_transpose_finite_lower :
