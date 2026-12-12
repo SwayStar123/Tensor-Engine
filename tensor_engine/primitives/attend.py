@@ -197,7 +197,7 @@ class Attend(Primitive):
         return (0, 1)  # sum_k p_k v_k: bilinear in the probabilities and values
 
     def forward_sums(self, op):
-        return (ForwardSum("values", semantics.quantity(softmax.VISIBLE, op), False),)
+        return (ForwardSum("values", semantics.quantity(softmax.VISIBLE, op), False, None),)
 
     def sum_rule(self, op, d):
         """Trained readings: the values weighted over the keys each query sees; backward, a value's gradient over the

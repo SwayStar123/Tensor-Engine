@@ -712,10 +712,10 @@ def test_every_forward_accumulation_is_a_declared_forward_sum():
     where its rule reads an effective horizon (`HORIZONS`: a normalised stream's memory, a scan's; the declaration is
     then the structural count, a scan's span unless its transition is certified). The
     stream start and the stream map execute no sum but declare their blocks' writes; Sinkhorn, its precision sums
-    undeclared, declares its normalisations; undeclared sums raise."""
+    undeclared, declares its normalisations; the scan declares its fixed prefix sum. Undeclared sums raise."""
     declaring = {kind for kind, p in PRIMITIVES.items() if p.sums is Sums.DECLARED}
     overriding = {kind for kind, p in PRIMITIVES.items() if type(p).forward_sums is not Primitive.forward_sums}
-    assert declaring <= overriding and overriding - declaring == {"stream", "stream_map", "sinkhorn"}
+    assert declaring <= overriding and overriding - declaring == {"stream", "stream_map", "sinkhorn", "scan"}
     graphs = [_setup(name)[:2] for name in SETUPS] + [
         (g, _derived(g, scale)) for g, scale in ((graph(), scale) for _, graph, _, scale, _ in HAND.values())]
     checked, horizons = set(), set()
@@ -727,7 +727,8 @@ def test_every_forward_accumulation_is_a_declared_forward_sum():
             names = [s.what for s in declared]
             assert len(names) == len(set(names)) and len(forward) == len({s.what for s in forward}), op.output.name
             if of(op).sums is Sums.NONE:
-                assert forward == [] and set(names) <= {"depth"}, (op.output.name, names)
+                assert forward == [] and all(s.what == "depth" or (s.what, s.length) == ("prefix", ONE)
+                                             for s in declared), (op.output.name, names)
                 continue
             lengths = {s.what: s.length for s in declared}
             assert {s.what for s in forward} == lengths.keys(), (op.output.name, forward, names)
