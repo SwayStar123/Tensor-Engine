@@ -1,8 +1,6 @@
-/- Row LLNs on one layer's factor of `rowsLaw`: the iid-rows laws of `RatesRows` / `lln_param_reg_of_rows` read on one coordinate
-   block of the rows, with random parameters and a random function (`cvP_upAvgLoc`: its Lipschitz hypothesis is only
-   asked near the limit function, which polynomial test functions need). -/
-import TensorEngine.Soundness.LawK
+/- Layer averages at random parameters, with a possible random function close to its limit in weighted sup norm. -/
 import TensorEngine.Proofs.Programs.NonSmooth.RegLLN
+import TensorEngine.Soundness.LawK
 import TensorEngine.Soundness.RatesRows
 
 open MeasureTheory ProbabilityTheory Filter Topology
@@ -31,7 +29,7 @@ lemma cvP_rowAvgUp (u : Fin (k - 1)) {g : (Fin 3 → ℝ) → ℝ} (hg : MemLp g
 lemma cvP_rowAvgBot {g : (Fin (d + 1) → ℝ) → ℝ} (hg : MemLp g 2 (stdPi (d + 1))) :
     CvP (rowsLaw k d) (fun n Q => (∑ j, g (Q.1 j)) / n) (∫ x, g x ∂(stdPi (d + 1))) :=
   (CvP.pi_mean _ hg).transport (μ' := rowsLaw k d) (f := fun _ Q => Q.1) (fun _ => measurable_fst) fun n => by
-    rw [rowsLaw, Measure.map_fst_prod, measure_univ, one_smul]
+    rw [rowsLaw, Measure.map_fst_prod, measure_univ, one_smul, Programs.weightLaw_eq_pi]
 
 /-- A random function may be replaced by its limit inside a row average, `Ψ θ f x` being Lipschitz in `f` near `Fl`
     (for the weighted sup norm, closeness at most one). -/
@@ -79,18 +77,18 @@ private lemma avg_sub_randFunLoc {Ω : ℕ → Type*} [∀ n, MeasurableSpace (�
 /-- Layer u + 1's row average at random parameters, no random function. -/
 theorem cvP_upAvg0 (u : Fin (k - 1)) {Ψ : (Fin r → ℝ) → (Fin 3 → ℝ) → ℝ} {θs : Fin r → ℝ} (hΨ : LocReg Ψ θs)
     {θ : ∀ n, RowsK k d n → Fin r → ℝ} (hθ : ∀ c, CvP (rowsLaw k d) (fun n Q => θ n Q c) (θs c)) :
-    CvP (rowsLaw k d) (fun n Q => (∑ i, Ψ (θ n Q) (Q.2 u i)) / n) (∫ x, Ψ θs x ∂(stdPi 3)) := by
-  exact lln_param_reg_of_rows hΨ (fun _ Q => Q.2 u) (fun hg => cvP_rowAvgUp u hg)
-    θ fun _ hδ => tendsto_norm_of_cvP hθ hδ
+    CvP (rowsLaw k d) (fun n Q => (∑ i, Ψ (θ n Q) (Q.2 u i)) / n) (∫ x, Ψ θs x ∂(stdPi 3)) :=
+  lln_param_reg_of_rows (μ := rowsLaw k d) hΨ (fun _ Q => Q.2 u) (fun hg => cvP_rowAvgUp u hg)
+    θ fun _ hδ => tendsto_norm_of_cvP (θ := θ) (θs := θs) hθ hδ
 
 /-- Layer 0's row average at random parameters. -/
 theorem cvP_botAvg {Ψ : (Fin r → ℝ) → (Fin (d + 1) → ℝ) → ℝ} {θs : Fin r → ℝ} (hΨ : LocReg Ψ θs)
     {θ : ∀ n, RowsK k d n → Fin r → ℝ} (hθ : ∀ c, CvP (rowsLaw k d) (fun n Q => θ n Q c) (θs c)) :
-    CvP (rowsLaw k d) (fun n Q => (∑ j, Ψ (θ n Q) (Q.1 j)) / n) (∫ x, Ψ θs x ∂(stdPi (d + 1))) := by
-  exact lln_param_reg_of_rows hΨ (fun _ Q => Q.1) (fun hg => cvP_rowAvgBot hg)
-    θ fun _ hδ => tendsto_norm_of_cvP hθ hδ
+    CvP (rowsLaw k d) (fun n Q => (∑ j, Ψ (θ n Q) (Q.1 j)) / n) (∫ x, Ψ θs x ∂(stdPi (d + 1))) :=
+  lln_param_reg_of_rows (μ := rowsLaw k d) hΨ (fun _ Q => Q.1) (fun hg => cvP_rowAvgBot hg)
+    θ fun _ hδ => tendsto_norm_of_cvP (θ := θ) (θs := θs) hθ hδ
 
-/-- `lln_randFun_snd` on layer u + 1's rows, with the function Lipschitz hypothesis only near `Fl`. -/
+/-- Random functions need a Lipschitz bound only near their limit. -/
 theorem cvP_upAvgLoc (u : Fin (k - 1)) {Ψ : (Fin r → ℝ) → (ℝ → ℝ) → (Fin 3 → ℝ) → ℝ} {θs : Fin r → ℝ} {Fl : ℝ → ℝ}
     (hΨ : LocReg (fun θ x => Ψ θ Fl x) θs) {K₂ : (Fin 3 → ℝ) → ℝ} (hK₂ : MemLp K₂ 2 (stdPi 3))
     (hlipF : ∀ θ f x δ, ‖θ - θs‖ ≤ 1 → 0 ≤ δ → δ ≤ 1 → (∀ t, |f t - Fl t| ≤ δ * (1 + |t|)) →
@@ -98,8 +96,9 @@ theorem cvP_upAvgLoc (u : Fin (k - 1)) {Ψ : (Fin r → ℝ) → (ℝ → ℝ) �
     {θ : ∀ n, RowsK k d n → Fin r → ℝ} {F : ∀ n, RowsK k d n → ℝ → ℝ}
     (hθ : ∀ c, CvP (rowsLaw k d) (fun n Q => θ n Q c) (θs c)) (hF : SupCvP (rowsLaw k d) F Fl) :
     CvP (rowsLaw k d) (fun n Q => (∑ i, Ψ (θ n Q) (F n Q) (Q.2 u i)) / n) (∫ x, Ψ θs Fl x ∂(stdPi 3)) := by
-  have h1 := cvP_upAvg0 u hΨ hθ
-  have h2 := avg_sub_randFunLoc Ψ θs Fl K₂ hlipF (fun _ Q i => Q.2 u i) (cvP_rowAvgUp u hK₂) hθ hF
+  have h1 := cvP_upAvg0 u (Ψ := fun θ x => Ψ θ Fl x) (θ := θ) hΨ hθ
+  have h2 := avg_sub_randFunLoc (μ := rowsLaw k d) (θ := θ) (F := F) Ψ θs Fl K₂ hlipF
+    (fun _ Q i => Q.2 u i) (cvP_rowAvgUp u hK₂) hθ hF
   refine CvP.congr_lim (add_zero _) (CvP.congr (fun n ω => ?_) (h1.add h2))
   ring
 
