@@ -208,7 +208,9 @@ def attention_block(output: str = "plain", unit: bool = False, grow: str = "head
     h = g.linear(g.input("tokens", vocab), d, "embed")
     a = g.norm(h, "ln")
     q, k = (g.linear(a, (heads, head_dim), f"W_{c}") for c in "qk")
-    values = g.norm(g.linear(g.input("value_tokens", vocab, encoding=value_encoding), d, "value_embed"), "value_ln") if own_values else a
+    values = a
+    if own_values:
+        values = g.norm(g.linear(g.input("value_tokens", vocab, encoding=value_encoding), d, "value_embed"), "value_ln")
     v = g.linear(values, (heads, head_dim), "W_v")
     scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
     o = g.reshape(g.attend(g.softmax(scores, "probs"), v, "attn"), (d,), "merge")

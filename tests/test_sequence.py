@@ -366,7 +366,8 @@ def test_norm_on_attention_output_gives_unit_scale_without_laziness():
 
 
 def test_fully_correlated_values_need_no_correction():
-    d = derive(attention_block("scaled", unit=True, own_values=True), Assumptions(value_independence="0"))
+    d = derive(attention_block("scaled", unit=True, own_values=True, value_encoding="dense"),
+               Assumptions(value_independence="0"))
     assert d.factors["attn_scale"] == Mono() and d.lazy() == {}
 
 
