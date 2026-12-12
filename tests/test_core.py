@@ -183,9 +183,11 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert gauss_quad.parities(("x",), (0, 0)) == (gauss_quad.UNKNOWN,) * 2
     assert separable.separable(transformer(), "W_up1") is False
     assert core.half_line_moments("pow relu 2") is None
-    limit = ray_domain.RayLimit("p", x := Mono.of(width=1, depth=-1), "grows")
+    x = Mono.of(width=1, depth=-1)
+    limit = ray_domain.RayLimit("p", x, "grows")
     assert ray_domain.intersection((x,), x.axes) is core.UNKNOWN
-    assert ray_domain.violated((limit,), {"width": 1, "depth": 2}) == (limit,)  # no cancellation
+    reason, = ray_domain.violations((limit,), {"width": 1, "depth": 2})  # no cancellation
+    assert core.UNAVAILABLE.name in reason and limit.reason in reason
     assert {core.structure(d) for d in ("elementwise", "spectral _", "balanced 1 1")} == {Structure.ALIGNED}
     assert {core.update_rank(d) for d in ("spectral 1:1", "spectral exact", "balanced 1 2")} == {None}
     params, readings = _time_params(), {("a", 0): Mono.of(width=1)}

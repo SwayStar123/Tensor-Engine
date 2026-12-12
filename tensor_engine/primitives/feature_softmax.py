@@ -309,11 +309,11 @@ def joint_growth(x: Tensor, over: Dim) -> str | None:
     """Why a softmax over ``over`` of the logits ``x`` is not validated, or None: an op computing them declares no
     forward sums, or adds one (`Primitive.forward_sums`, a bounded normaliser aside) growing on an axis ``over``'s
     size changes on, given it grows on one. A dim merely carried is not a sum."""
-    from ..ray_domain import violated
+    from ..ray_domain import violations
     from ..solve import _sum_ray_limits
     for limit, op, source in _sum_ray_limits(x, over.size, x.name, "denominator", "feature_softmax", builder=True):
         for axis, _ in over.size.powers:
-            if violated((limit,), {axis: Fraction(1)}):
+            if violations((limit,), {axis: Fraction(1)}):
                 if source is None:
                     return f"{op.kind} {op.output.name} computes its logits and declares no forward sums"
                 return (f"a sum of {source.length} terms computing its logits "

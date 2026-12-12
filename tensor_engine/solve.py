@@ -6132,9 +6132,8 @@ def require_ray_domain(limits: tuple[RayLimit, ...], ratios: Mapping[str, float]
     """Refuse applying the engine's rules at a build outside their joint-ray domain."""
     if refused is not None:
         raise DerivationError(str(refused))
-    if outside := ray_domain.violated(limits, ratios, build=True):
-        raise DerivationError(f"outside the rule domain at ratios {dict(ratios)}: "
-                              + "; ".join(limit.reason for limit in outside))
+    if outside := ray_domain.violations(limits, ratios, build=True):
+        raise DerivationError(f"outside the rule domain at ratios {dict(ratios)}: " + "; ".join(outside))
 
 
 EXCLUDED_RULE_DIRECTIONS = "excluded rule directions"
@@ -6142,9 +6141,8 @@ EXCLUDED_RULE_DIRECTIONS = "excluded rule directions"
 
 def _domain_refusal(limits, rates) -> Undetermined | None:
     from .sde import Undetermined
-    if found := ray_domain.violated(limits, rates):
-        return Undetermined(f"outside the rule domain along {ray_label(rates)}: "
-                            + "; ".join(limit.reason for limit in found))
+    if found := ray_domain.violations(limits, rates):
+        return Undetermined(f"outside the rule domain along {ray_label(rates)}: " + "; ".join(found))
     return None
 
 
@@ -6495,7 +6493,7 @@ def _solve_rows(graph: Graph, assumptions: Assumptions, init_independent_of, kno
             raise DerivationError(f"{what} leaves no solution: {_reason(error)}") from error
 
     diagonal = dict.fromkeys(axes, Fraction(1))
-    on_rays = set() if hold_inits or ray_domain.violated(limits, diagonal) else floating(diagonal)
+    on_rays = set() if hold_inits or ray_domain.violations(limits, diagonal) else floating(diagonal)
     if joint := sorted({v.owner for v in choices.moved} & on_rays):
         # the midpoint is a mean of per-axis exponents: an init solved on joint rays, and the lr sized at it, has none
         raise DerivationError(

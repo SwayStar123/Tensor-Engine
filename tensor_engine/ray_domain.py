@@ -79,7 +79,7 @@ def _signs(groups, ratios):
     return " ".join([str(len(groups)), *(" ".join([str(len(g)), *map(sign, g)]) for g in groups)])
 
 
-def violated(limits: tuple[RayLimit, ...], rates: Mapping[str, Fraction], *, build=False) -> tuple[RayLimit, ...]:
+def violations(limits: tuple[RayLimit, ...], rates: Mapping[str, Fraction | float], *, build=False) -> tuple[str, ...]:
     """The reasons excluding a ray. Without the core ignore cancellation: every required
     form need only have a term that could increase."""
     def hit(groups):
@@ -88,4 +88,5 @@ def violated(limits: tuple[RayLimit, ...], rates: Mapping[str, Fraction], *, bui
         query = f"signs {_signs(groups, rates)}" if build else f"point {core.encode(groups)} {_ray(rates)}"
         return core._truth(exclusion(query))
 
-    return tuple(limit for limit in limits if hit(representation(limit.growth)))
+    prefix = "" if core.available() else "verified core unavailable; cannot rule out joint growth: "
+    return tuple(prefix + limit.reason for limit in limits if hit(representation(limit.growth)))
