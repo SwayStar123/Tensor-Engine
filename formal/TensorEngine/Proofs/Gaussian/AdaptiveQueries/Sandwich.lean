@@ -32,6 +32,20 @@ lemma spanProjection_spec {k : ℕ} (u : Fin k → A → ℝ) : ProjectsOnto (sp
   simpa only [ProjectsOnto, spanProjection, fixedQueries, dite_eq_left (Fin.isLt _), Fin.eta]
     using projection_spec (fixedQueries A k) u k 0
 
+/-- A projection onto a span fixes each generator. -/
+lemma ProjectsOnto.fixes {k : ℕ} {u : Fin k → A → ℝ} {P : Matrix A A ℝ}
+    (h : ProjectsOnto P u) (j : Fin k) : P.mulVec (u j) = u j := by
+  let v := u j
+  let d := v - P.mulVec v
+  have hs : P.transpose = P := h.1
+  have hp : P*P = P := h.2.1
+  have hPd : P.mulVec d = 0 := by simp [d,Matrix.mulVec_sub,hp]
+  have hdv : dotProduct v d = 0 := (h.2.2 d).1 hPd j
+  have hdd : dotProduct d d = 0 := by
+    rw [dotProduct_comm d d, show d = v - P.mulVec v from rfl,sub_dotProduct,
+      ← dot_comm_mulVec hs,hPd,hdv,dotProduct_zero,sub_self]
+  exact (sub_eq_zero.1 (dotProduct_self_eq_zero.1 hdd)).symm
+
 omit [DecidableEq A] in
 lemma measurable_spanProjection (k : ℕ) : Measurable (spanProjection (A := A) (k := k)) :=
   (measurable_projection (fixedQueries A k) k).comp (measurable_id.prodMk measurable_const)

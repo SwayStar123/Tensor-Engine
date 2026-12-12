@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.Adaptive
+import TensorEngine.Proofs.Gaussian.AdaptiveQueries.Adaptive
 import TensorEngine.Proofs.Programs.OuterNG.General.Perturb
 
 open MeasureTheory ProbabilityTheory
@@ -7,6 +7,8 @@ open scoped Matrix ProbabilityTheory
 noncomputable section
 
 namespace TensorEngine.Programs.OuterNG.Transcript
+
+open TensorEngine.Gaussian.AdaptiveQueries
 
 open OuterAS OuterRate
 

@@ -8,19 +8,21 @@ noncomputable section
 
 namespace TensorEngine.Programs.OuterNG.Transcript
 
+open TensorEngine.Gaussian.AdaptiveQueries
+
 open OuterAS OuterRate
 variable {M V d n K : ℕ}
 
 lemma spanProjection_restrict {k : ℕ} (A : Matrix (Fin n) (Fin k) ℝ)
     (active : Fin k → Prop) [DecidablePred active] (h0 : ∀ j i, ¬active j → A i j = 0) :
-    spanProjection (Matrix.of (fun (i : Fin n) (j : Fin (Fintype.card {j // active j})) =>
-      A i ((Fintype.equivFin {j // active j}).symm j).val)) = spanProjection A := by
+    columnProjection (Matrix.of (fun (i : Fin n) (j : Fin (Fintype.card {j // active j})) =>
+      A i ((Fintype.equivFin {j // active j}).symm j).val)) = columnProjection A := by
   let e := Fintype.equivFin {j // active j}
   let B := Matrix.of (fun (i : Fin n) j => A i (e.symm j).val)
-  let P := spanProjection A
-  let Q := spanProjection B
-  have hs := spanProjection_spec A
-  have ht := spanProjection_spec B
+  let P := columnProjection A
+  let Q := columnProjection B
+  have hs := columnProjection_spec A
+  have ht := columnProjection_spec B
   have hker (v : Fin n → ℝ) : P.mulVec v = 0 ↔ Q.mulVec v = 0 := by
     rw [hs.2.2,ht.2.2]
     constructor
@@ -30,6 +32,7 @@ lemma spanProjection_restrict {k : ℕ} (A : Matrix (Fin n) (Fin k) ℝ)
       by_cases hj : active j
       · simpa only [B, Matrix.of_apply,e.symm_apply_apply] using h (e ⟨j,hj⟩)
       · have he : (fun i : Fin n => A i j) = 0 := funext fun i => h0 j i hj
+        change dotProduct (fun i : Fin n => A i j) v = 0
         rw [he,zero_dotProduct]
   have hmul : P*Q=P := by
     apply Matrix.mulVec_injective

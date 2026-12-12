@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.Adaptive
+import TensorEngine.Proofs.Gaussian.AdaptiveQueries.Adaptive
 import TensorEngine.Proofs.AdamSde.Shift
 import Mathlib.Probability.Kernel.Composition.IntegralCompProd
 
@@ -8,6 +8,8 @@ open scoped Matrix ENNReal ProbabilityTheory
 noncomputable section
 
 namespace TensorEngine.Programs.OuterNG.Transcript
+
+open TensorEngine.Gaussian.AdaptiveQueries
 
 variable {A X : Type*} [Fintype A] [DecidableEq A] [MeasurableSpace X]
 

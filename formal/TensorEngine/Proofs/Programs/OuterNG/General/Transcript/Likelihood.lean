@@ -8,6 +8,8 @@ noncomputable section
 
 namespace TensorEngine.Programs.OuterNG.Transcript
 
+open TensorEngine.Gaussian.AdaptiveQueries
+
 variable {A X : Type*} [Fintype A] [DecidableEq A] [MeasurableSpace X]
 
 def observedScore (P : Matrix A A ℝ) (G : A → ℝ) (e : A) : ℝ := P.mulVec G e

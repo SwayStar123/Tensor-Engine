@@ -12,6 +12,8 @@ noncomputable section
 
 namespace TensorEngine.Programs.OuterNG.Transcript
 
+open TensorEngine.Gaussian.AdaptiveQueries
+
 open OuterAS OuterRate
 
 variable {M V d n K : ℕ}

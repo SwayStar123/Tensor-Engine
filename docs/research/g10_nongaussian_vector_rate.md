@@ -53,7 +53,9 @@ limiting input kets within each label and orientation.
    projected speed to the cutoff costs at most a logarithm in the leading
    bound. A same-draw cutoff-to-truncated comparison and the clipping
    coupling close the two endpoint gaps. The resulting coupling never
-   replaces the desired endpoint draw laws with truncated ones.
+   replaces the desired endpoint draw laws with truncated ones. The cutoff
+   exponent is $\kappa=\min(\delta/4,1/8)$; the clipping and leverage
+   slacks are each $\kappa/4$, and the moment loss is $\kappa/2$.
 
 For the conditional theorem, disintegrate B with respect to the shared
 input. Check the conditional marginals against the specified fixed-input
@@ -63,7 +65,7 @@ probability power. For row comparison, replay with no matrix operations
 through the input and transcript. The replay Lipschitz bound and row
 moments transfer the trace cost to selected columns.
 
-RED eliminates rows with degenerate input kets by substituting a
+RED eliminates MatMul instructions with degenerate input kets by substituting a
 combination of prior input kets of the same label and orientation.
 Induct on the strict prefix in the transfer estimate; apply B to the reduced,
 nondegenerate program. The resulting frozen-scalar comparison holds without
@@ -73,12 +75,13 @@ draw to its iid joint kets.
 
 ## Lean map
 
-All modules below are under `Proofs/Programs/OuterNG/General/`.
+Unless otherwise specified, modules are under `Proofs/Programs/OuterNG/General/`.
 
 | Proof step | Lean modules |
 | --- | --- |
 | Marked plans and finite meshes | `Transcript/Marked`, `Mesh*` |
-| Program queries, projection and fibre | `Transcript/History`, `Geometry`, `Fibre` |
+| Adaptive posterior and sandwich projections | `Proofs/Gaussian/AdaptiveQueries` |
+| Program queries, block geometry and fibre | `Transcript/History`, `Geometry`, `Fibre` |
 | Standardization, cutoff and leverage | `Transcript/Truncation`, `Interpolator`, `Leverage*` |
 | Likelihood and common-base frame | `Transcript/Likelihood*`, `GaussianTilt`, `Frame*`, `StepFrame` |
 | Taylor cancellation, synthesis, projected speed | `Transcript/Pairing*`, `CoordinateMean`, `TaylorPair`, `Synthesis*`, `Velocity*` |
@@ -87,5 +90,7 @@ All modules below are under `Proofs/Programs/OuterNG/General/`.
 
 The proof starts from the adaptive-query form of TP4b's Gaussian
 conditioning and uses a stopped transcript-likelihood comparison to handle
-non-Gaussian draws. The older cell-gluing and divergence approaches are not
+non-Gaussian draws. Two independent reviews of the preformal argument required
+explicit conditioning, a common likelihood base, the skew remainder bound,
+and a measurable conditional step. The older cell-gluing and divergence approaches are not
 dependencies of the Lean proof.

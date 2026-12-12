@@ -10,6 +10,8 @@ noncomputable section
 
 namespace TensorEngine.Programs.OuterNG.Transcript
 
+open TensorEngine.Gaussian.AdaptiveQueries
+
 /-- Lift an almost-everywhere section moment bound to a product measure. -/
 lemma eLpNorm_prod_le_of_section {U G : Type*} [MeasurableSpace U] [MeasurableSpace G]
     (μ : Measure U) (ν : Measure G) [SFinite ν] {p : ℝ} (hp : 0 < p)

@@ -11,6 +11,8 @@ noncomputable section
 
 namespace TensorEngine.Programs.OuterNG.Transcript
 
+open TensorEngine.Gaussian.AdaptiveQueries
+
 open OuterAS OuterRate
 
 variable {M V d n K : ℕ}
@@ -90,8 +92,8 @@ lemma input_gram_rate (P : PrimitiveProgram M V d) (hs : SmoothPrefix P.encoded 
 
 lemma spanProjection_diagonal_of_gram {m : ℕ} (A : Matrix (Fin n) (Fin m) ℝ) {lam : ℝ} (hlam : 0 < lam)
     (hgram : ∀ u : Fin m → ℝ, lam * dotProduct u u ≤ dotProduct (A.mulVec u) (A.mulVec u)) (i : Fin n) :
-    spanProjection A i i ≤ dotProduct (A i) (A i) / lam := by
-  let P := spanProjection A
+    columnProjection A i i ≤ dotProduct (A i) (A i) / lam := by
+  let P := columnProjection A
   let G := A.transpose * A
   let e : Fin n → ℝ := Pi.single i 1
   have form (u : Fin m → ℝ) : dotProduct u (G.mulVec u) = dotProduct (A.mulVec u) (A.mulVec u) := by
@@ -109,12 +111,12 @@ lemma spanProjection_diagonal_of_gram {m : ℕ} (A : Matrix (Fin n) (Fin m) ℝ)
   change G.mulVec u = A.transpose.mulVec e at hu
   have hOrth : A.transpose.mulVec (e-A.mulVec u) = 0 := by
     rw [Matrix.mulVec_sub,Matrix.mulVec_mulVec,← show G = A.transpose*A from rfl,hu,sub_self]
-  have hP0 : P.mulVec (e-A.mulVec u) = 0 := (spanProjection_spec A).2.2 _ |>.2 fun j => by
+  have hP0 : P.mulVec (e-A.mulVec u) = 0 := (columnProjection_spec A).2.2 _ |>.2 fun j => by
     exact congrFun hOrth j
   have hPA : P*A = A := by
     ext j k
     change (P.mulVec (fun l => A l k)) j = A j k
-    rw [fixed_input_column]
+    exact congrFun ((columnProjection_spec A).fixes k) j
   rw [Matrix.mulVec_sub,Matrix.mulVec_mulVec,hPA] at hP0
   have heq : P i i = dotProduct (A i) u := by
     have h := congrFun (sub_eq_zero.1 hP0) i
@@ -238,7 +240,7 @@ lemma uniform_leverage (P : PrimitiveProgram M V d) (hs : SmoothPrefix P.encoded
       (hgram : ∀ j : J, |err j n x| ≤ τ j.1 j.2.1) :
       (x.1,S n x) ∈ goodLeverage P c (C₀ * (n:ℝ)^(-1+2*γ)) := by
     have hβ (w : Fin M) (t : Bool) (i : Fin n) :
-        spanProjection (B n x w t) i i ≤ Cᵦ w t * (n:ℝ)^(-1+2*γ) := by
+        columnProjection (B n x w t) i i ≤ Cᵦ w t * (n:ℝ)^(-1+2*γ) := by
       let m := Fintype.card (activeIndex P K w t)
       let A : Matrix (Fin n) (Fin m) ℝ :=
         Matrix.of (fun i j => B n x w t i ((e w t).symm j).val)
@@ -280,7 +282,7 @@ lemma uniform_leverage (P : PrimitiveProgram M V d) (hs : SmoothPrefix P.encoded
       have hn' : (0 : ℝ) < n := by exact_mod_cast hn
       have hden := mul_pos hn' (half_pos (hLam w t))
       have hdiag := spanProjection_diagonal_of_gram A hden hPos i
-      have he : spanProjection A = spanProjection (B n x w t) :=
+      have he : columnProjection A = columnProjection (B n x w t) :=
         spanProjection_restrict (B n x w t) (fun k => ∃ s, P.step k = .matMul w t s) (fun k i hk => by
           unfold B blockInputs
           cases h : P.step k with

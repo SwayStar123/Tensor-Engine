@@ -322,4 +322,27 @@ theorem adaptive_gaussian (q : Queries A X) (x : X) (m : A → ℝ) {b : ℝ} (h
     exact hy.trans (posteriorKernel_apply q x m b k y)
   exact hasCondDistrib_adaptive q x m hb k
 
+/-- Any finite shift in a realised residual space leaves the same observations. -/
+lemma observe_add_residual (q : Queries A X) (x : X) (Y H : A → ℝ) (k : ℕ) :
+    observe q x (Y + (residual q x k (observe q x Y k)).mulVec H) k = observe q x Y k := by
+  let Z := (residual q x k (observe q x Y k)).mulVec H
+  have hz (i : Fin k) : dotProduct (q.coeff i (x, observe q x Y i)) Z = 0 := by
+    let s := observe q x Y k
+    let P := projection q x k s
+    have hP := projection_spec q x k s
+    have hzero : P.mulVec Z = 0 := by
+      change P.mulVec ((1 - P).mulVec H) = 0
+      have hPP : P * P = P := hP.2.1
+      rw [Matrix.sub_mulVec, Matrix.one_mulVec, Matrix.mulVec_sub, Matrix.mulVec_mulVec, hPP, sub_self]
+    have hz' := (hP.2.2 Z).1 hzero i
+    change dotProduct (q.coeff i (x, observe q x Y k ∘ Fin.castLE i.isLt.le)) Z = 0 at hz'
+    rwa [observe_prefix] at hz'
+  change observe q x (Y + Z) k = observe q x Y k
+  suffices h : ∀ j ≤ k, observe q x (Y + Z) j = observe q x Y j from h k le_rfl
+  intro j hj
+  induction j with
+  | zero => rfl
+  | succ j ih =>
+    simp only [observe, ih (Nat.le_of_succ_le hj), dotProduct_add, hz ⟨j,hj⟩, add_zero]
+
 end TensorEngine.Gaussian.AdaptiveQueries

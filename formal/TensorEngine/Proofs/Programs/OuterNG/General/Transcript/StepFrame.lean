@@ -6,6 +6,8 @@ noncomputable section
 
 namespace TensorEngine.Programs.OuterNG.Transcript
 
+open TensorEngine.Gaussian.AdaptiveQueries
+
 open OuterAS
 
 variable {M V d n K : ℕ}
@@ -154,16 +156,16 @@ lemma stepCLM_single (w : Fin M) (t : Bool) (a : ℝ) (e : Idx M n) (v : Fin n �
 
 def blockQ (P : PrimitiveProgram M V d) (c : Fin d → ℝ) (x : PrimitiveDraw M V n)
     (K : ℕ) (w : Fin M) (t : Bool) : Matrix (Fin n) (Fin n) ℝ :=
-  1 - spanProjection (blockInputs P c x.1 (matMulOutputs P K c x) w t)
+  1 - columnProjection (blockInputs P c x.1 (matMulOutputs P K c x) w t)
 
 lemma blockQ_symm (P : PrimitiveProgram M V d) (c : Fin d → ℝ) (x : PrimitiveDraw M V n)
     (K : ℕ) (w : Fin M) (t : Bool) :
-    (blockQ P c x K w t).transpose = blockQ P c x K w t := by simp [blockQ,(spanProjection_spec _).1]
+    (blockQ P c x K w t).transpose = blockQ P c x K w t := by simp [blockQ,(columnProjection_spec _).1]
 
 lemma blockQ_idem (P : PrimitiveProgram M V d) (c : Fin d → ℝ) (x : PrimitiveDraw M V n)
     (K : ℕ) (w : Fin M) (t : Bool) :
     blockQ P c x K w t * blockQ P c x K w t = blockQ P c x K w t := by
-  simp [blockQ,Matrix.sub_mul,Matrix.mul_sub,(spanProjection_spec _).2.1]
+  simp [blockQ,Matrix.sub_mul,Matrix.mul_sub,(columnProjection_spec _).2.1]
 
 lemma stepCLM_residual (P : PrimitiveProgram M V d) (c : Fin d → ℝ) (x : PrimitiveDraw M V n)
     (K : ℕ) (w : Fin M) (t : Bool) (a : ℝ) (e : Idx M n) (v : VecE n) :

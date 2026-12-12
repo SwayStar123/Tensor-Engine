@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.Gaussian.AdaptiveQueries.Sandwich
 import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.History
 
 open MeasureTheory
@@ -6,6 +7,8 @@ open scoped Matrix
 noncomputable section
 
 namespace TensorEngine.Programs.OuterNG.Transcript
+
+open TensorEngine.Gaussian.AdaptiveQueries
 
 open OuterAS OuterRate
 
@@ -18,64 +21,13 @@ def blockInputs (P : PrimitiveProgram M V d) (c : Fin d → ℝ) (x₀ : Inputs 
     | .matMul u s _ => if u = w ∧ s = t then inputColumn P c x₀ S k i else 0
     | _ => 0
 
-def spanProjection (A : Matrix (Fin n) (Fin K) ℝ) : Matrix (Fin n) (Fin n) ℝ :=
-  projection ⟨fun k _ i => if h : k < K then A i ⟨k, h⟩ else 0, fun k => measurable_const⟩
-    () K 0
+/-- Orthogonal projection onto the columns of the realized input matrix. -/
+abbrev columnProjection (A : Matrix (Fin n) (Fin K) ℝ) : Matrix (Fin n) (Fin n) ℝ :=
+  spanProjection (fun j i => A i j)
 
-/-- Orthogonal projection onto a given family of columns, also for singular families. -/
-lemma spanProjection_spec (A : Matrix (Fin n) (Fin K) ℝ) :
-    let P := spanProjection A
-    P.transpose = P ∧ P*P = P ∧ ∀ v : Fin n → ℝ, P.mulVec v = 0 ↔
-      ∀ j : Fin K, dotProduct (fun i => A i j) v = 0 := by
-  have h := projection_spec
-    (⟨fun k (_ : Unit × (Fin k → ℝ)) i => if hk : k < K then A i ⟨k,hk⟩ else 0,
-     fun k => measurable_const⟩ : Queries (Fin n) Unit)
-    () K 0
-  refine ⟨h.1,h.2.1,fun v => (h.2.2 v).trans ?_⟩
-  constructor
-  · intro hv j
-    simpa only [dif_pos j.isLt] using hv j
-  · intro hv j
-    simpa only [dif_pos j.isLt] using hv j
-
-lemma fixed_input_column (A : Matrix (Fin n) (Fin K) ℝ) (j : Fin K) :
-    (spanProjection A).mulVec (fun i => A i j) = fun i => A i j := by
-  let P := spanProjection A
-  let v := fun i => A i j
-  let d := v - P.mulVec v
-  have h := spanProjection_spec A
-  have hs : P.transpose = P := h.1
-  have hp : P*P = P := h.2.1
-  have hPd : P.mulVec d = 0 := by simp [d,Matrix.mulVec_sub,hp]
-  have hdv : dotProduct v d = 0 := (h.2.2 d).1 hPd j
-  have hdd : dotProduct d d = 0 := by
-    rw [dotProduct_comm d d, show d = v - P.mulVec v from rfl,sub_dotProduct,
-      ← dot_comm_mulVec hs,hPd,hdv,dotProduct_zero,sub_self]
-  exact (sub_eq_zero.1 (dotProduct_self_eq_zero.1 hdd)).symm
-
-private lemma complement_input (A : Matrix (Fin n) (Fin K) ℝ) :
-    (1 - spanProjection A)*A = 0 := by
-  ext i j
-  change ((1 - spanProjection A).mulVec (fun i => A i j)) i = _
-  rw [Matrix.sub_mulVec, Matrix.one_mulVec, fixed_input_column, sub_self]
-  rfl
-
-private lemma q_left_acts_ident {B : Matrix (Fin n) (Fin K) ℝ} {H : Matrix (Fin n) (Fin n) ℝ}
-    (h : H.transpose*B = 0) : (1 - spanProjection B)*H = H := by
-  ext i j
-  have hV : (spanProjection B).mulVec (fun k => H k j) = 0 :=
-    ((spanProjection_spec B).2.2 _).2 fun l => by
-      rw [dotProduct_comm]
-      exact congrArg (fun g : Matrix (Fin n) (Fin K) ℝ => g j l) h
-  change ((1 - spanProjection B).mulVec (fun k => H k j)) i = _
-  rw [Matrix.sub_mulVec,Matrix.one_mulVec,hV,sub_zero]
-
-private lemma q_right_acts_ident {B : Matrix (Fin n) (Fin K) ℝ} {H : Matrix (Fin n) (Fin n) ℝ}
-    (h : H*B = 0) : H*(1 - spanProjection B) = H := by
-  have hs : (1 - spanProjection B).transpose = 1 - spanProjection B := by simp [(spanProjection_spec B).1]
-  apply Matrix.transpose_injective
-  rw [Matrix.transpose_mul,hs]
-  exact q_left_acts_ident (by simpa using h)
+lemma columnProjection_spec (A : Matrix (Fin n) (Fin K) ℝ) :
+    ProjectsOnto (columnProjection A) (fun j i => A i j) :=
+  spanProjection_spec (fun j i => A i j)
 
 private lemma query_replay (P : PrimitiveProgram M V d) (c : Fin d → ℝ)
     (x : Inputs V n) (S : Rows n K) (r : Fin (K*n)) :
@@ -197,98 +149,154 @@ private lemma query_kernel_blocks (P : PrimitiveProgram M V d) (c : Fin d → �
         exact mul_eq_zero_of_left (by simpa only [mul_comm] using h0) _
 
 
-private def blockProjector (P : PrimitiveProgram M V d) (c : Fin d → ℝ)
-    (x : Inputs V n) (S : Rows n K) : Matrix (Idx M n) (Idx M n) ℝ :=
-  fun e f => if e.1 = f.1 then
-    (1 - spanProjection (blockInputs P c x S e.1 true)) e.2.1 f.2.1 *
-      (1 - spanProjection (blockInputs P c x S e.1 false)) f.2.2 e.2.2 else 0
+private def liftBlock (w : Fin M) (z : Fin n × Fin n → ℝ) : Entries M n :=
+  fun e => if e.1 = w then z e.2 else 0
 
-private lemma blockProjector_symm (P : PrimitiveProgram M V d) (c : Fin d → ℝ)
-    (x : Inputs V n) (S : Rows n K) :
-    (blockProjector P c x S).transpose = blockProjector P c x S := by
-  ext e f
-  rcases e with ⟨w,i,j⟩
-  rcases f with ⟨v,k,l⟩
-  by_cases he : w = v
-  · subst v
-    have ht (t : Bool) : (1 - spanProjection (blockInputs P c x S w t)).transpose =
-        1 - spanProjection (blockInputs P c x S w t) := by simp [(spanProjection_spec _).1]
-    change _ = _
-    simp only [Matrix.transpose_apply, blockProjector,if_pos rfl]
-    rw [← congrArg (fun A : Matrix (Fin n) (Fin n) ℝ => A i k) (ht true),
-      ← congrArg (fun A : Matrix (Fin n) (Fin n) ℝ => A l j) (ht false)]
-    rfl
-  · simp [blockProjector,Matrix.transpose_apply,he,Ne.symm he]
+private def blockRead (w : Fin M) (H : Entries M n) : Fin n × Fin n → ℝ :=
+  fun ij => H (w, ij)
 
-private lemma blockProjector_apply (P : PrimitiveProgram M V d) (c : Fin d → ℝ)
-    (x : Inputs V n) (S : Rows n K) (H : Entries M n) (w : Fin M) :
-    blockMat ((blockProjector P c x S).mulVec H) w =
-      (1 - spanProjection (blockInputs P c x S w true)) * blockMat H w *
-        (1 - spanProjection (blockInputs P c x S w false)) := by
-  ext i j
-  simp_rw [Matrix.mul_apply, Finset.sum_mul]
-  simp only [blockMat,blk,Matrix.mulVec,dotProduct,Fintype.sum_prod_type,blockProjector,
-    ite_mul,zero_mul,Finset.sum_ite_irrel,Finset.sum_const_zero,Finset.sum_ite_eq',Finset.sum_ite_eq,
-    Finset.mem_univ,if_true]
-  rw [Finset.sum_comm]
-  refine Finset.sum_congr rfl fun l _ => Finset.sum_congr rfl fun k _ => ?_
-  ring
+private lemma restrict_mulVec (Q : Matrix (Idx M n) (Idx M n) ℝ) (w : Fin M)
+    (z : Fin n × Fin n → ℝ) :
+    (Q.submatrix (fun ij => (w,ij)) (fun ij => (w,ij))).mulVec z =
+      blockRead w (Q.mulVec (liftBlock w z)) := by
+  funext ij
+  change (∑ kl, Q (w,ij) (w,kl) * z kl) =
+    ∑ e, Q (w,ij) e * (if e.1 = w then z e.2 else 0)
+  rw [Fintype.sum_prod_type (fun e : Idx M n =>
+    Q (w,ij) e * (if e.1 = w then z e.2 else 0))]
+  calc
+    _ = ∑ u : Fin M, if u = w then ∑ kl, Q (w,ij) (w,kl) * z kl else 0 := by simp
+    _ = _ := by
+      apply Finset.sum_congr rfl
+      intro u _
+      by_cases hu : u = w <;> simp [hu]
 
-private lemma blockProjector_eq_residual (P : PrimitiveProgram M V d) (c : Fin d → ℝ)
-    (x : Inputs V n) (S : Rows n K) :
-    blockProjector P c x S = 1 - observedProjection P c x S := by
-  let T := observedProjection P c x S
-  let R := blockProjector P c x S
-  have hT := projection_spec (programQueries P K n c) x (K*n) (flattenHistory S)
-  have hs : T.transpose = T := hT.1
-  have hi : T*T=T := hT.2.1
-  have hTR : T * R = 0 := by
-    apply Matrix.mulVec_injective
-    funext H
-    rw [← Matrix.mulVec_mulVec, Matrix.zero_mulVec]
-    change (observedProjection P c x S).mulVec (R.mulVec H) = 0
-    rw [query_kernel_blocks]
-    intro w
-    change (blockMat ((blockProjector P c x S).mulVec H) w * blockInputs P c x S w false = 0) ∧ _
-    rw [blockProjector_apply]
-    constructor
-    · rw [Matrix.mul_assoc,Matrix.mul_assoc,complement_input,Matrix.mul_zero,Matrix.mul_zero]
-    · have hU : (1-spanProjection (blockInputs P c x S w true)).transpose =
-          1-spanProjection (blockInputs P c x S w true) := by simp [(spanProjection_spec _).1]
-      rw [Matrix.transpose_mul,Matrix.transpose_mul,hU,Matrix.mul_assoc,Matrix.mul_assoc,
-        complement_input,Matrix.mul_zero,Matrix.mul_zero]
-  have hRT : R*T = 0 := by
-    have he := congrArg Matrix.transpose hTR
-    rwa [Matrix.transpose_mul,hs,show R.transpose = R from blockProjector_symm P c x S,Matrix.transpose_zero] at he
-  have hRQ : R * (1-T) = 1-T := by
-    apply Matrix.mulVec_injective
-    funext H
-    rw [← Matrix.mulVec_mulVec]
-    let L := (1-T).mulVec H
-    have hTL : T.mulVec L = 0 := by
-      dsimp only [L]
-      rw [Matrix.sub_mulVec,Matrix.one_mulVec,Matrix.mulVec_sub,Matrix.mulVec_mulVec,hi,sub_self]
-    have hL := (query_kernel_blocks P c x S L).1 hTL
+private lemma mask_commutes (P : PrimitiveProgram M V d) (c : Fin d → ℝ)
+    (x : Inputs V n) (S : Rows n K) (w : Fin M) (H : Entries M n) :
+    blockRead w ((1 - observedProjection P c x S).mulVec H) =
+      blockRead w ((1 - observedProjection P c x S).mulVec (liftBlock w (blockRead w H))) := by
+  let L := observedProjection P c x S
+  let Q := 1 - L
+  let D : Matrix (Idx M n) (Idx M n) ℝ := Matrix.diagonal fun e => if e.1 = w then 1 else 0
+  have hL := projection_spec (programQueries P K n c) x (K*n) (flattenHistory S)
+  have hQ : Q.transpose = Q := by simp [Q,L,observedProjection,hL.1]
+  have hD : D.transpose = D := by simp [D]
+  have hkill (Z : Entries M n) : L.mulVec (Q.mulVec Z) = 0 := by
+    change L.mulVec ((1-L).mulVec Z) = 0
+    rw [Matrix.sub_mulVec,Matrix.one_mulVec,Matrix.mulVec_sub,Matrix.mulVec_mulVec,
+      show L*L = L from hL.2.1,sub_self]
+  have hd (Z : Entries M n) : D.mulVec Z = liftBlock w (blockRead w Z) := by
     funext e
-    rcases e with ⟨w,i,j⟩
-    change blockMat (R.mulVec L) w i j = blockMat L w i j
-    rw [show R = blockProjector P c x S from rfl,blockProjector_apply,Matrix.mul_assoc,
-      q_right_acts_ident (hL w).1,q_left_acts_ident (hL w).2]
-  simpa only [Matrix.mul_sub,Matrix.mul_one,hRT,sub_zero] using hRQ
+    change (Matrix.diagonal (fun e : Idx M n => if e.1=w then 1 else 0)).mulVec Z e = _
+    rw [Matrix.mulVec_diagonal]
+    rcases e with ⟨u,ij⟩
+    by_cases hu : u=w <;> simp [liftBlock,blockRead,hu]
+  have hpres (Z : Entries M n) (hZ : L.mulVec Z = 0) : L.mulVec (D.mulVec Z) = 0 := by
+    rw [hd]
+    apply (query_kernel_blocks P c x S _).2
+    intro u
+    by_cases hu : u=w
+    · subst u
+      have he : blockMat (liftBlock w (blockRead w Z)) w = blockMat Z w := by
+        ext i j
+        simp [blockMat,blk,liftBlock,blockRead]
+      rw [he]
+      exact (query_kernel_blocks P c x S Z).1 hZ w
+    · have he : blockMat (liftBlock w (blockRead w Z)) u = 0 := by
+        ext i j
+        simp [blockMat,blk,liftBlock,hu]
+      rw [he,Matrix.transpose_zero,Matrix.zero_mul,Matrix.zero_mul]
+      exact ⟨rfl,rfl⟩
+  have hDQL : Q*D*Q = D*Q := by
+    apply Matrix.mulVec_injective
+    funext Z
+    simp only [← Matrix.mulVec_mulVec]
+    exact (complement_mulVec_eq_self (P := L) _).2 (hpres _ (hkill Z))
+  have ht : Q*D*Q = Q*D := by
+    have ht := congrArg Matrix.transpose hDQL
+    simpa only [Matrix.transpose_mul,hQ,hD,Matrix.mul_assoc] using ht
+  have hc := congrArg (fun C : Matrix (Idx M n) (Idx M n) ℝ => C.mulVec H)
+    (hDQL.symm.trans ht)
+  rw [← Matrix.mulVec_mulVec,← Matrix.mulVec_mulVec,hd,hd] at hc
+  exact funext fun ij => by simpa [liftBlock,blockRead] using congrFun hc (w,ij)
+
+private lemma block_residual (P : PrimitiveProgram M V d) (c : Fin d → ℝ)
+    (x : Inputs V n) (S : Rows n K) (H : Entries M n) (w : Fin M) :
+    blockMat ((1 - observedProjection P c x S).mulVec H) w =
+      (1 - columnProjection (blockInputs P c x S w true)) * blockMat H w *
+        (1 - columnProjection (blockInputs P c x S w false)) := by
+  let L := observedProjection P c x S
+  let Q := 1-L
+  let T := Q.submatrix (fun ij : Fin n × Fin n => (w,ij)) (fun ij => (w,ij))
+  let U := blockInputs P c x S w false
+  let V := blockInputs P c x S w true
+  have hL := projection_spec (programQueries P K n c) x (K*n) (flattenHistory S)
+  have hQ : Q.transpose = Q := by simp [Q,L,observedProjection,hL.1]
+  have hT : T.transpose = T := by
+    ext i j
+    exact congrFun (congrFun hQ (w,i)) (w,j)
+  have hzero (Z : Entries M n) : L.mulVec (Q.mulVec Z) = 0 := by
+    change L.mulVec ((1-L).mulVec Z) = 0
+    rw [Matrix.sub_mulVec,Matrix.one_mulVec,Matrix.mulVec_sub,Matrix.mulVec_mulVec,
+      show L*L = L from hL.2.1,sub_self]
+  let A := fun i : Fin K => fun j : Fin n => U j i
+  let B := fun i : Fin K => fun j : Fin n => V j i
+  have he (W : Matrix (Fin n) (Fin n) ℝ) :
+      (W * U = 0 ∧ W.transpose * V = 0) ↔
+        ∀ i, W.mulVec (A i) = 0 ∧ W.transpose.mulVec (B i) = 0 := by
+    constructor
+    · rintro ⟨h₁,h₂⟩ i
+      exact ⟨funext fun j => congrFun (congrFun h₁ j) i, funext fun j => congrFun (congrFun h₂ j) i⟩
+    · intro h
+      exact ⟨funext fun j => funext fun i => congrFun (h i).1 j,
+        funext fun j => funext fun i => congrFun (h i).2 j⟩
+  have hr (z : Fin n × Fin n → ℝ) :
+      ∀ i, (ofFlat (T.mulVec z)).mulVec (A i) = 0 ∧
+        (ofFlat (T.mulVec z)).transpose.mulVec (B i) = 0 := by
+    rw [show T.mulVec z = blockRead w (Q.mulVec (liftBlock w z)) from restrict_mulVec Q w z]
+    exact (he _).1 ((query_kernel_blocks P c x S _).1 (hzero _) w)
+  have hfix (z : Fin n × Fin n → ℝ) : T.mulVec z = z ↔
+      ∀ i, (ofFlat z).mulVec (A i) = 0 ∧ (ofFlat z).transpose.mulVec (B i) = 0 := by
+    constructor
+    · intro hz
+      simpa only [hz] using hr z
+    · intro hz
+      have hlift : L.mulVec (liftBlock w z) = 0 := by
+        apply (query_kernel_blocks P c x S _).2
+        intro u
+        by_cases hu : u=w
+        · subst u
+          have hh : blockMat (liftBlock w z) w = ofFlat z := by
+            ext i j
+            simp [blockMat,blk,liftBlock,ofFlat]
+          rw [hh]
+          exact (he _).2 hz
+        · have hh : blockMat (liftBlock w z) u = 0 := by
+            ext i j
+            simp [blockMat,blk,liftBlock,hu]
+          rw [hh,Matrix.transpose_zero,Matrix.zero_mul,Matrix.zero_mul]
+          exact ⟨rfl,rfl⟩
+      rw [show T.mulVec z = blockRead w (Q.mulVec (liftBlock w z)) from restrict_mulVec Q w z,
+        show Q.mulVec (liftBlock w z) = liftBlock w z from (complement_mulVec_eq_self (P := L) _).2 hlift]
+      funext ij
+      simp [blockRead,liftBlock]
+  have heval : T.mulVec (blockRead w H) = blockRead w (Q.mulVec H) :=
+    (restrict_mulVec Q w _).trans (mask_commutes P c x S w H).symm
+  have h := sandwich_of_projects (spanProjection_spec A) (spanProjection_spec B) T hT hfix
+    (fun z => (hfix _).2 (hr z)) (blockRead w H)
+  rw [heval] at h
+  exact h
 
 /-- The Frobenius residual projection is the two commuting orthogonal projections on each matrix block. -/
 lemma residual_two_sided (P : PrimitiveProgram M V d) (c : Fin d → ℝ) (x : PrimitiveDraw M V n)
     (K : ℕ) (H : Entries M n) (w : Fin M) :
     let S := matMulOutputs P K c x
-    let QX := 1 - spanProjection (blockInputs P c x.1 S w false)
-    let QU := 1 - spanProjection (blockInputs P c x.1 S w true)
+    let QX := 1 - columnProjection (blockInputs P c x.1 S w false)
+    let QU := 1 - columnProjection (blockInputs P c x.1 S w true)
     let R : Matrix (Fin n) (Fin n) ℝ := QU * Matrix.of (blk H w) * QX
     ∀ i j, blk ((1 - observedProjection P c x.1 S).mulVec H) w i j = R i j := by
   intro S QX QU R i j
-  have hR := blockProjector_eq_residual P c x.1 S
-  change blockMat ((1 - observedProjection P c x.1 S).mulVec H) w i j = R i j
-  rw [← hR, blockProjector_apply]
-  rfl
+  exact congrFun (congrFun (block_residual P c x.1 S H w) i) j
 
 private lemma projection_diagonal {I : Type*} [Fintype I] [DecidableEq I]
     (P : Matrix I I ℝ) (hs : P.transpose = P) (hi : P*P=P) (i : I) :
@@ -302,26 +310,34 @@ lemma leverage_le_diagonals (P : PrimitiveProgram M V d) (c : Fin d → ℝ) (x 
     (K : ℕ) (e : Idx M n) :
     let S := matMulOutputs P K c x
     leverage P c x.1 S e ≤
-      spanProjection (blockInputs P c x.1 S e.1 true) e.2.1 e.2.1 +
-      spanProjection (blockInputs P c x.1 S e.1 false) e.2.2 e.2.2 := by
+      columnProjection (blockInputs P c x.1 S e.1 true) e.2.1 e.2.1 +
+      columnProjection (blockInputs P c x.1 S e.1 false) e.2.2 e.2.2 := by
   intro S
   let L := observedProjection P c x.1 S
   have hL := projection_spec (programQueries P K n c) x.1 (K*n) (flattenHistory S)
   have hdiag : leverage P c x.1 S e = L e e := projection_diagonal L hL.1 hL.2.1 e
-  let U := spanProjection (blockInputs P c x.1 S e.1 true)
-  let X := spanProjection (blockInputs P c x.1 S e.1 false)
-  have hU := spanProjection_spec (blockInputs P c x.1 S e.1 true)
-  have hX := spanProjection_spec (blockInputs P c x.1 S e.1 false)
+  let U := columnProjection (blockInputs P c x.1 S e.1 true)
+  let X := columnProjection (blockInputs P c x.1 S e.1 false)
+  have hU := columnProjection_spec (blockInputs P c x.1 S e.1 true)
+  have hX := columnProjection_spec (blockInputs P c x.1 S e.1 false)
   have hu : 0 ≤ U e.2.1 e.2.1 := by
     rw [← projection_diagonal U hU.1 hU.2.1]
     exact Finset.sum_nonneg fun i _ => mul_self_nonneg _
   have hx : 0 ≤ X e.2.2 e.2.2 := by
     rw [← projection_diagonal X hX.1 hX.2.1]
     exact Finset.sum_nonneg fun i _ => mul_self_nonneg _
-  have he := congrArg (fun R : Matrix (Idx M n) (Idx M n) ℝ => R e e)
-    (blockProjector_eq_residual P c x.1 S)
-  simp only [blockProjector,if_pos rfl] at he
-  change (1-U) e.2.1 e.2.1 * (1-X) e.2.2 e.2.2 = (1-L) e e at he
+  have hsingle : Matrix.of (blk (Pi.single e (1 : ℝ)) e.1) =
+      Matrix.vecMulVec (Pi.single e.2.1 1) (Pi.single e.2.2 1) := by
+    ext i j
+    rcases e with ⟨w,i₀,j₀⟩
+    by_cases hi : i = i₀ <;> by_cases hj : j = j₀ <;>
+      simp [blk, Matrix.vecMulVec_apply, Prod.ext_iff, hi, hj]
+  have he := residual_two_sided P c x K (Pi.single e 1) e.1 e.2.1 e.2.2
+  change ((1-L).mulVec (Pi.single e 1)) e =
+    ((1-U) * Matrix.of (blk (Pi.single e 1) e.1) * (1-X)) e.2.1 e.2.2 at he
+  rw [hsingle,Matrix.mul_vecMulVec,Matrix.vecMulVec_mul,Matrix.vecMulVec_apply,
+    Matrix.mulVec_single_one,Matrix.single_one_vecMul,Matrix.mulVec_single_one] at he
+  change (1-L) e e = (1-U) e.2.1 e.2.1 * (1-X) e.2.2 e.2.2 at he
   simp only [Matrix.sub_apply, Matrix.one_apply_eq] at he
   rw [hdiag]
   change L e e ≤ U e.2.1 e.2.1 + X e.2.2 e.2.2

@@ -9,6 +9,7 @@ open scoped ENNReal ProbabilityTheory
 noncomputable section
 
 namespace TensorEngine.Programs.OuterNG.Transcript
+open TensorEngine.Gaussian.AdaptiveQueries
 
 open OuterAS OuterRate
 
@@ -16,15 +17,12 @@ variable {M V d n K : ℕ}
 
 def outputKernel (P : PrimitiveProgram M V d) (K : ℕ) (c : Fin d → ℝ) (ν : Measure (Entries M n)) :
     Kernel (Inputs V n) (Rows n K) :=
-  (Kernel.id ×ₖ Kernel.const _ ν).map (matMulOutputs P K c)
+  mapParam (Kernel.const _ ν) (matMulOutputs P K c)
 
 lemma outputKernel_apply (P : PrimitiveProgram M V d) (K : ℕ) (c : Fin d → ℝ)
     (ν : Measure (Entries M n)) [IsProbabilityMeasure ν] (x₀ : Inputs V n) :
     outputKernel P K c ν x₀ = ν.map fun W => matMulOutputs P K c (x₀, W) := by
-  rw [outputKernel, Kernel.map_apply _ (measurable_matMulOutputs P K c n), Kernel.prod_apply,
-    Kernel.id_apply, Kernel.const_apply, Measure.dirac_prod,
-    Measure.map_map (measurable_matMulOutputs P K c n) measurable_prodMk_left]
-  rfl
+  rw [outputKernel, mapParam_apply _ (measurable_matMulOutputs P K c n), Kernel.const_apply]
 
 private lemma initialMarginal (P : PrimitiveProgram M V d) (K : ℕ) (c : Fin d → ℝ)
     (E : EntryLaws M) {ν : Measure (Inputs V n × Rows n K)}

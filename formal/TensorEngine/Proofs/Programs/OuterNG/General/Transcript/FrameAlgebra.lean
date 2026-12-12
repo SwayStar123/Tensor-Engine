@@ -7,6 +7,8 @@ noncomputable section
 
 namespace TensorEngine.Programs.OuterNG.Transcript
 
+open TensorEngine.Gaussian.AdaptiveQueries
+
 /-- Coefficient synthesis is measured before taking norms, with a separate singleton-column bound. -/
 def FrameBound {I H : Type*} [Fintype I] [NormedAddCommGroup H] [NormedSpace ℝ H]
     (A : I → H) (n h : ℕ) (B : ℝ) : Prop :=
