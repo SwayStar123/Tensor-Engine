@@ -1086,11 +1086,12 @@ def test_backward_regimes_belong_to_the_gradient_that_reads_them(monkeypatch):
     all its terms (no term's dominance changes); the gradients that carry it are the ones it computes."""
     from tensor_engine import rules
     from tensor_engine.claims import core
-    from tensor_engine.primitives import delta_rule
-    made = []
+    made, claims = [], set()
 
     def probe(fn):
         def probed(*args, **kwargs):
+            if args and isinstance(args[0], core.Claim):
+                claims.add(args[0].name)
             axis = f"probe{len(made)}"
             made.append((core._GRADIENT_OF.get(), axis))
             out = fn(*args, **kwargs)
@@ -1098,8 +1099,7 @@ def test_backward_regimes_belong_to_the_gradient_that_reads_them(monkeypatch):
             return out + fresh if isinstance(out, Mono) else [t + fresh for t in out]
         return probed
 
-    for owner, name in ((core.Claim, "exponent"), (rules, "aligned_gain"), (rules, "sum_gains"),
-                        (delta_rule, "_memory_gain")):
+    for owner, name in ((core.Claim, "exponent"), (rules, "aligned_gain"), (rules, "sum_gains")):
         monkeypatch.setattr(owner, name, probe(getattr(owner, name)))
     checked, wrong = set(), []
     for graph in _backward_corpus():
@@ -1116,6 +1116,7 @@ def test_backward_regimes_belong_to_the_gradient_that_reads_them(monkeypatch):
                 if reached:
                     checked.add(op.kind)
                 wrong += [(op.kind, op.output.name, scale, i, sorted(r)) for i, r in reached.items() if r != {i}]
+    assert "delta_rule_readout_moment" in claims     # the memory gain is a term of this claim
     assert {"attend", "contract", "delta_rule", "hyper_residual", "linear", "mix", "route"} <= checked
     assert not wrong
 

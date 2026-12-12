@@ -90,14 +90,20 @@ def _enclosure(fn, r, n, k, eps, depth):
     return (1 - ROUNDOFF) * low - tail, (1 + ROUNDOFF) * high + tail
 
 
+def admissible(fn, eps):
+    """A strictly monotone nonnegative map on the whole real line is positive at every finite input."""
+    act = ACTIVATIONS[fn]
+    return (act.nonnegative and act.monotone and act.strictly_monotone and not act.floored
+            and (eps is not None or act.magnitude is not None))
+
+
 @lru_cache(maxsize=256)
 def energy(fn, r, n, k, eps):
     """A bracket on the selected sum of squared weights under the positive monotone image law."""
-    if eps is not None and not eps and k == 1:
+    eligible = admissible(fn, eps)
+    if eligible and eps is not None and not eps and k == 1 and n >= k:
         return 1, 1
-    act = ACTIVATIONS[fn]
-    if (1 <= k <= n <= 128 and 0 <= r <= 4 and act.nonnegative and act.monotone and act.positive_floor
-            and (eps is not None and eps >= 0 or eps is None and act.magnitude is not None)):
+    if eligible and 1 <= k <= n <= 128 and 0 <= r <= 4 and (eps is None or eps >= 0):
         for depth in (13, 15, 17):
             bounds = _enclosure(fn, r, n, k, eps, depth)
             if bounds and bounds[0] > 0 and bounds[1] - bounds[0] <= WIDTH * bounds[0]:
