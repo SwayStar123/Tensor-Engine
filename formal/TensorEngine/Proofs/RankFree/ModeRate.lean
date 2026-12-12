@@ -71,7 +71,7 @@ lemma Mode.bdd_pow {M : ℕ} (mode : Mode) {a : ∀ n, Draw M n → ℝ}
     (ha : mode.bdd a) (h0 : ∀ n W, 0 ≤ a n W) (r : ℕ) :
     mode.bdd (fun n W => a n W ^ r) := by
   induction r with
-  | zero => simp only [pow_zero]; exact Mode.bdd_const mode 1
+  | zero => simpa only [pow_zero] using mode.bdd_const (M := M) 1
   | succ r ih => simpa only [pow_succ] using Mode.bdd_mul mode ih ha h0
 
 /-- Fast boundedness is preserved by domination away from a fast exceptional set. -/
@@ -98,16 +98,31 @@ lemma Mode.rate_add (mode : Mode) {a b : ℕ → ℝ≥0∞} (ha : mode.rate a) 
   | fast => exact Rate.FastRate.add ha hb
   | probability => exact Rate.rateIdeal_probRate.add ha hb
 
-lemma Mode.rate_finset_sum (mode : Mode) {ι : Type*} (t : Finset ι) {a : ι → ℕ → ℝ≥0∞}
-    (ha : ∀ i ∈ t, mode.rate (a i)) : mode.rate (fun n => ∑ i ∈ t, a i n) := by
+lemma Mode.of_fast (mode : Mode) {a : ℕ → ℝ≥0∞} (h : Rate.FastRate a) : mode.rate a := by
   cases mode with
-  | fast => exact Rate.FastRate.finset_sum t ha
-  | probability => exact Rate.rateIdeal_probRate.finset_sum t ha
+  | fast => exact h
+  | probability => exact Rate.rateIdeal_invSqRate.null h.invSqRate
 
-lemma Mode.rate_zero (mode : Mode) : mode.rate (fun _ => 0) := by
+/-- FastRate does not contain the inverse-square sequence; test every polynomial weight instead. -/
+def Mode.ideal : Mode → RatePred
+  | .fast => Rate.InvSqRate
+  | .probability => Rate.ProbRate
+
+lemma Mode.rateIdeal (mode : Mode) : Rate.RateIdeal mode.ideal 2 := by
   cases mode with
-  | fast => exact Rate.FastRate.zero
-  | probability => exact Rate.rateIdeal_probRate.zero
+  | fast => exact Rate.rateIdeal_invSqRate
+  | probability => exact Rate.rateIdeal_probRate
+
+def Mode.laws (mode : Mode) (M q : ℕ) : ∀ n, Measure (Draw M n) :=
+  match mode with
+  | .fast => Rate.widthWeighted (matsLaw M) q
+  | .probability => matsLaw M
+
+lemma Mode.cv_iff {M : ℕ} (mode : Mode) {X : ∀ n, Draw M n → ℝ} {x : ℝ} :
+    Conv mode.rate X x ↔ ∀ q, Rate.CvI mode.ideal (mode.laws M q) X x := by
+  cases mode with
+  | fast => exact Rate.cvIFast_iff_weighted (matsLaw M) X x
+  | probability => exact ⟨fun h _ => h, fun h => h 0⟩
 
 private lemma cvI_map_real_tuple {M d : ℕ} {I : RatePred} (hI : Rate.RateIdeal I 2)
     (μ : ∀ n, Measure (Draw M n)) (θ : ∀ n, Draw M n → Row d) (θ₀ : Row d)
@@ -132,26 +147,15 @@ lemma Mode.cv_map_tuple {M d : ℕ} (mode : Mode)
     (hθ : ∀ j, Conv mode.rate (fun n W => θ n W j) (θ₀ j))
     (f : Row d → ℝ) (hf : ContinuousAt f θ₀) :
     Conv mode.rate (fun n W => f (θ n W)) (f θ₀) := by
-  cases mode with
-  | probability => exact cvI_map_real_tuple Rate.rateIdeal_probRate (matsLaw M) θ θ₀ hθ f hf
-  | fast =>
-    apply (Rate.cvIFast_iff_weighted (matsLaw M) _ _).mpr
-    intro q
-    exact cvI_map_real_tuple Rate.rateIdeal_invSqRate (Rate.widthWeighted (matsLaw M) q)
-      θ θ₀ (fun j => (Rate.cvIFast_iff_weighted (matsLaw M) _ _).mp (hθ j) q) f hf
+  exact mode.cv_iff.mpr fun q =>
+    cvI_map_real_tuple mode.rateIdeal (mode.laws M q) θ θ₀ (fun j => mode.cv_iff.mp (hθ j) q) f hf
 
 /-- Addition of limits uses the same rate-ideal calculus in both modes. -/
 lemma Mode.cv_add {M : ℕ} (mode : Mode) {X Y : ∀ n, Draw M n → ℝ} {x y : ℝ}
     (hX : Conv mode.rate X x) (hY : Conv mode.rate Y y) :
     Conv mode.rate (fun n W => X n W + Y n W) (x + y) := by
-  cases mode with
-  | probability => exact Rate.CvI.add Rate.rateIdeal_probRate hX hY
-  | fast =>
-    apply (Rate.cvIFast_iff_weighted (matsLaw M) _ _).mpr
-    intro q
-    exact Rate.CvI.add Rate.rateIdeal_invSqRate
-      ((Rate.cvIFast_iff_weighted (matsLaw M) _ _).mp hX q)
-      ((Rate.cvIFast_iff_weighted (matsLaw M) _ _).mp hY q)
+  exact mode.cv_iff.mpr fun q =>
+    Rate.CvI.add mode.rateIdeal (mode.cv_iff.mp hX q) (mode.cv_iff.mp hY q)
 
 /-- A fixed boundedness cutoff and a vanishing variable control a vanishing error.
 In the fast mode the cutoff is fixed across tail exponents; in probability it
@@ -185,5 +189,22 @@ lemma Mode.cv_zero_of_cutoff {M : ℕ} (mode : Mode) {X Y Z : ∀ n, Draw M n �
     have hz : Rate.ProbRate _ := hZ δ hδ
     filter_upwards [hB, ENNReal.tendsto_nhds_zero.1 hz (η / 2) (ENNReal.half_pos hη.ne')] with n hn hz
     exact (hsub B δ hc n).trans ((add_le_add hn hz).trans (ENNReal.add_halves η).le)
+
+lemma bdd_of_mode_cv {M : ℕ} (mode : Mode) {X : ∀ n, Draw M n → ℝ} {c : ℝ}
+    (h : Conv mode.rate X c) : mode.bdd X := by
+  have hsub (n : ℕ) : matsLaw M n {W | c + 1 < X n W} ≤
+      matsLaw M n {W | 1 ≤ |X n W - c|} := by
+    apply measure_mono
+    intro W hW
+    change c+1 < X n W at hW
+    exact (show 1 ≤ X n W - c by linarith).trans (le_abs_self _)
+  cases mode with
+  | fast => exact ⟨c+1, (h 1 zero_lt_one).mono fun n _ => hsub n⟩
+  | probability =>
+    intro δ hδ
+    refine ⟨c+1, ?_⟩
+    have ht : Rate.ProbRate (fun n => matsLaw M n {W | 1 ≤ |X n W - c|}) := h 1 zero_lt_one
+    filter_upwards [ht.eventually (gt_mem_nhds hδ)] with n hn
+    exact (hsub n).trans hn.le
 
 end TensorEngine.Programs.RankFree

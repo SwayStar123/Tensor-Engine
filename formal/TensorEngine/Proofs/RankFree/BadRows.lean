@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.RankFree.FrozenStats
 import TensorEngine.Proofs.RankFree.GrowthBounds
 
 open MeasureTheory
@@ -237,10 +236,7 @@ lemma bad_rows_small_of_fraction (mode : Mode) (S : Set ℕ) {k q d : ℕ}
     have hgp : Measurable.PolyBounded g := ⟨1, p, fun a => by
       simp only [g, abs_of_nonneg (by positivity : 0 ≤ (1 + ‖a‖) ^ p), one_mul, le_rfl]⟩
     have hc := hstats.average g hgm hgp
-    apply bdd_of_mode_cv mode
-    cases mode with
-    | fast => exact hc
-    | probability => exact hc.of_subset fun h => Rate.rateIdeal_invSqRate.null h.invSqRate
+    exact bdd_of_mode_cv mode (hc.of_subset mode.of_fast)
   have hAu : Conv mode.rate Au 0 :=
     restricted_pow_rate mode s u (fun _ _ _ => by dsimp [u]; positivity)
       (masked_pow_avg_bdd P mode S hmom (p + 1)) hfrac

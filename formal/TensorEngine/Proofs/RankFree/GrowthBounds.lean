@@ -85,10 +85,7 @@ lemma norm_sq_bdd_of_frozen {k : ℕ} (mode : Mode) (hstats : P.FrozenStats k) (
     exact pow_le_pow_left₀ (norm_nonneg _) (le_add_of_nonneg_left zero_le_one) _⟩
   have hb := hstats.average f hm hp
   have hb' : mode.bdd (fun n W => avg fun i => f (P.frozenRows k n W i)) := by
-    apply bdd_of_mode_cv mode
-    cases mode with
-    | fast => exact hb
-    | probability => exact hb.of_subset fun h => Rate.rateIdeal_invSqRate.null h.invSqRate
+    exact bdd_of_mode_cv mode (hb.of_subset mode.of_fast)
   refine mode_bdd_mono mode (fun n W => ?_) (Mode.bdd_mul mode (Mode.bdd_const mode 4)
     (Mode.bdd_add mode (Mode.bdd_const mode 1) (Mode.bdd_add mode hb' (bdd_of_mode_cv mode hrow)))
     (fun n W => add_nonneg zero_le_one (add_nonneg (avg_nonneg fun _ => sq_nonneg _)

@@ -131,23 +131,6 @@ private lemma coordinate_power_hcont {k l : ℕ} (t : Fin k) (m : ℕ)
       exact mul_le_mul (mul_le_mul_of_nonneg_right hd hm) (pow_le_pow_left₀ hmax₀ hmax _)
         (pow_nonneg hmax₀ _) (mul_nonneg hr.1.le hm)
 
-lemma bdd_of_mode_cv {M : ℕ} (mode : Mode) {X : ∀ n, Draw M n → ℝ} {c : ℝ}
-    (h : Conv mode.rate X c) : mode.bdd X := by
-  have hsub (n : ℕ) : matsLaw M n {W | c + 1 < X n W} ≤
-      matsLaw M n {W | 1 ≤ |X n W - c|} := by
-    apply measure_mono
-    intro W hW
-    change c+1 < X n W at hW
-    exact (show 1 ≤ X n W - c by linarith).trans (le_abs_self _)
-  cases mode with
-  | fast => exact ⟨c+1, (h 1 zero_lt_one).mono fun n _ => hsub n⟩
-  | probability =>
-    intro δ hδ
-    refine ⟨c+1, ?_⟩
-    have ht : Rate.ProbRate (fun n => matsLaw M n {W | 1 ≤ |X n W - c|}) := h 1 zero_lt_one
-    filter_upwards [ht.eventually (gt_mem_nhds hδ)] with n hn
-    exact (hsub n).trans hn.le
-
 lemma moments_of_all_degree (mode : Mode)
     (h : P.allDegree mode.rate) : P.momBdd mode Set.univ K := by
   have hc : ∀ t < K, t ∈ (Set.univ : Set ℕ) → ∀ r > 0, mode.bdd fun n W =>
