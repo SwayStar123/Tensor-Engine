@@ -157,6 +157,7 @@ class Red(Term):
     name: str | None = None
     groups: int = 1             # the first feature label's entries fall in this many contiguous groups (GroupNorm)
     axes: tuple = ()            # per ``over`` label the executed axis naming it in the input it names (None: none)
+    first: Term | None = None   # max: first eligible winner in axis order; None splits ties
 
     @property
     def operands(self):
@@ -371,10 +372,10 @@ def co(fn: str, *args: Term, attr=None) -> Co:
 
 
 def red(how: str, over: tuple[Label, ...], arg: Term, name: str | None = None, groups: int = 1,
-        axes: tuple = ()) -> Red:
+        axes: tuple = (), *, first: Term | None = None) -> Red:
     """Grouped (``groups`` > 1), the first reduced feature label stays: each entry holds its group's statistic."""
     kept = next(lab for lab in over if lab.dim is not None) if groups != 1 else None
-    return Red(tuple(lab for lab in arg.labels if lab not in over or lab is kept), how, over, arg, name, groups, axes)
+    return Red(tuple(lab for lab in arg.labels if lab not in over or lab is kept), how, over, arg, name, groups, axes, first)
 
 
 def walk(t: Term, *, bodies: bool = True):

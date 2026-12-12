@@ -151,6 +151,9 @@ class _Interpreter:
             # The root in a Euclidean length chooses a finite zero pullback at zero.
             zero = xs[0] == 0
             return _Value(torch.where(zero, 0., torch.where(zero, 1., xs[0]).sqrt()), out)
+        if t.fn == "winner":
+            axes = tuple(i for i, lab in enumerate(_flat(args[0])) if lab in t.attr)
+            return _Value(_winner(*xs, axes).to(xs[0]), out)
         if t.fn == "slope":
             return _Value(_slope(xs[0], *t.attr), out)
         if t.fn == "equal":
@@ -169,7 +172,14 @@ class _Interpreter:
         if t.groups != 1:       # one statistic per contiguous group of the first reduced feature's entries
             return self._grouped(t, x)
         axes = tuple(i for i, lab in enumerate(_flat(x)) if lab in t.over)
-        return _Value(_reduce(x.tensor, t.how, axes), [(lab, n) for lab, n in x.axes if lab in t.labels])
+        if t.how == "max" and t.first is not None:
+            import torch
+            mask = _winner(x.tensor, _aligned(self.value(t.first), x.axes), axes)
+            values = torch.where(mask, x.tensor, 0.).sum(axes)
+            result = torch.where(mask.any(axes), values, -torch.inf)
+        else:
+            result = _reduce(x.tensor, t.how, axes)
+        return _Value(result, [(lab, n) for lab, n in x.axes if lab in t.labels])
 
     def _grouped(self, t: Red, x: _Value) -> _Value:
         flat = _flat(x)
@@ -396,6 +406,18 @@ def _aligned(x: _Value, out: list):
     tensor = x.tensor.permute(order) if order else x.tensor
     sizes = iter(tensor.shape)
     return tensor.reshape([next(sizes) if lab in have else 1 for lab, n in out for _ in range(n)])
+
+
+def _winner(x, eligible, axes):
+    """First eligible maximum in row-major order. Padding loses even to a real minus infinity."""
+    import torch
+    valid = eligible.bool()
+    values = torch.where(valid, x, -torch.inf)
+    ties = valid & (values == values.amax(axes, keepdim=True))
+    for axis in axes:
+        live = ties.any(tuple(i for i in axes if i > axis), keepdim=True)
+        ties = ties & (live.cumsum(axis) == 1)
+    return ties
 
 
 def _reduce(x, how, axes, keepdim=False):

@@ -107,3 +107,24 @@ def test_table_differential_excludes_padding_and_averages_repeats():
     _, dy = torch.autograd.functional.jvp(lambda v: d.executes_as(xs, v, ctx), w, w)
     torch.testing.assert_close(interpret(replace(d, out=diff.tangent(d, None)), op, xs, w, ctx, seed=w),
                                dy, rtol=0, atol=0)
+
+
+@pytest.mark.parametrize("config", [{"kind": "max", "kernel_size": 2}, {"kind": "adaptive_max", "output_size": 1}])
+def test_max_pool_chooses_first_tied_input_in_row_major_order(config):
+    from types import SimpleNamespace
+    from tensor_engine import Graph
+    from tensor_engine.defn import diff
+
+    graph = Graph()
+    d = graph.dim("d", base_size=1)
+    source = graph.input("x", d, encoding="dense")
+    source.layout = ("batch", d, 2, 2)
+    op = graph.spatial_pool(source, "pool", config, input_shape=source.layout).producer
+    ctx = SimpleNamespace(dtype=torch.float64)
+    x = torch.tensor([[[[0., 1.], [1., 0.]]]], dtype=ctx.dtype, requires_grad=True)
+    defn = of(op).defn(op)
+    y = defn.executes_as([x], None, ctx)
+    g = torch.ones_like(y)
+    expected, = torch.autograd.grad(y, x, g)
+    actual = interpret(replace(defn, out=diff.adjoint(defn)[0]), op, [x], None, ctx, seed=g)
+    torch.testing.assert_close(actual, expected, rtol=0, atol=0)
