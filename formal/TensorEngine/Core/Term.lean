@@ -208,11 +208,19 @@ def arcs (t : Term) : Node → List Arc
   | .stop _ a | .shape _ a => [{arg := a, detached := true}]
   | .fold _ a _ => [{arg := a}]
   | .move _ edges => edges.map fun (a, axes, ix) =>
-    {arg := a, action := fun l => if axes.contains l then ix else .copy}
+    let action := match ix with
+      | .radix ins outs => if ins == outs then Action.copy else ix
+      | _ => ix
+    {arg := a, action := fun l => if axes.contains l then action else .copy}
   | .opaque _ args => args.map fun a => {arg := a, action := fun _ => .unknown}
 
+def causalFrame (f : Frame) : Bool :=
+  match f.lo, f.hi, f.stride, f.dilation, f.kernel with
+  | .add (.dim k) (.lit (-1)), .lit 0, .lit 1, .lit 1, .dim j => k == j
+  | _, _, _, _, _ => false
+
 def covered (frame : List Frame) : Bool :=
-  !frame.isEmpty && frame.all fun f => match f.lo, f.hi, f.kernel with
+  !frame.isEmpty && frame.all fun f => causalFrame f || match f.lo, f.hi, f.kernel with
     | .lit lo, .lit hi, .lit k => 0 ≤ lo && 0 ≤ hi && lo < k && hi < k &&
         f.stride == .lit 1 && f.dilation == .lit 1
     | _, _, _ => false
@@ -414,10 +422,15 @@ def positionExpr (t : Term) (p : Nat) (es : List Expr) : Option Rel :=
 where boundOf (n : Option Int) := (n.map Bound.lit).getD .none
 
 def blockName (es : List Expr) : Option String := do
-  let ix ← es.head?
+  let direct := es.filter fun e => match e with | .apply _ (.affine ..) (.output _) => true | _ => false
+  guard (direct.length == 1)
+  let ix ← direct.head?
   match ix with
-  | .apply _ (.affine _ _ [⟨.lit 0, .lit 0, .dim s, .lit 1, .dim k⟩]) (.output _) =>
-    if s == k && es.length == 1 then some s else none
+  | .apply l (.affine w k [⟨.lit 0, .lit 0, .dim s, .lit 1, .dim n⟩]) (.output v) =>
+    guard (s == n && w == v)
+    let prev := Expr.apply w (.affine w none [⟨.lit 1, .lit (-1), .lit 1, .lit 1, .lit 1⟩]) (.output v)
+    guard (es.all fun e => e == ix || e == .apply l (.affine w k [⟨.lit 0, .lit 0, .dim s, .lit 1, .dim n⟩]) prev)
+    return s
   | _ => none
 
 def overKeys (es : List Expr) : Option String :=
@@ -439,6 +452,7 @@ structure Reading where
   through : Bool := false
   block : Option String := none
   kept : Bool := false
+  same : Bool := false
   deriving Repr, Inhabited
 
 def through (t : Term) (i : Nat) : Bool :=
@@ -455,7 +469,7 @@ def reading (t : Term) (hits : List Hit) (i : Nat) (x y : Dims) : Reading :=
   | none =>
     if through t i then
       {map := {rel := .identity, passes := passes (onLabels ls fun _ => .point) x y}, keys := "identity",
-       keyConsumed := false, through := true, local_ := x.map fun _ => none, absent := none}
+       keyConsumed := false, through := true, local_ := x.map fun _ => some true, absent := some true}
     else
       {map := {rel := .top, unsure := true}, keys := "top", keyConsumed := false,
        local_ := x.map fun _ => none, absent := none}
@@ -466,17 +480,29 @@ def reading (t : Term) (hits : List Hit) (i : Nat) (x y : Dims) : Reading :=
     let ks := keys t ls r.ctx
     let es := (p.map (lookup r.indices)).getD []
     let single := others t ls r.ctx
+    let secondary := ls.filter fun l =>
+      (labelOf t l).sort == .position && (some l != p || ls[1]? != p) && !out.contains l
+    let second := secondary.find? fun l => r.ctx.get l == .whole
+    let own := p.all fun l => r.ctx.get l == .point || second == some l
+    let keyOnly := p.any fun l => (labelOf t l).sort == .key && out.contains l && !samePosition t l
+    let base := if keyOnly && base == .identity then Rel.all else base
     let direct := if single then p.bind (positionExpr t · es) else none
     let block := if single then blockName es else none
     let removed := p.any fun l => (labelOf t l).sort == .position && r.ctx.get l == .whole && !out.contains l
     let kept := (lead t out).any fun l => (labelOf t l).extent == .lit 1
-    let rel := if block.isSome then Rel.block else direct.getD
+    let regroup := match es with
+      | [.apply _ (.radix ..) _] => true
+      | _ => false
+    let rel := if block.isSome then Rel.block else if second.isSome && own then .identity else
+      if regroup && direct.isNone then .window true else direct.getD
       (if removed && ((lead t out).isNone || kept) then .reduce else base)
     let k := key t ls
     let keyMap := k.bind fun l => overKeys (lookup r.indices l)
     let consumed := k.any fun l => !out.contains l && (ks == "all" ||
       match lookup r.indices l with | [.apply _ (.pick _) _] => true | _ => false)
-    let ks := if rel == .reduce || (match rel with | .table _ => true | _ => false) then "reduce"
+    let ks := if block.isSome then "all" else if second.isSome && own then
+        if second.any fun l => overKeys (lookup r.indices l) == some "all" then "all" else "reduce"
+      else if keyOnly then "identity" else if rel == .reduce || (match rel with | .table _ => true | _ => false) then "reduce"
       else if direct.isSome then (keyMap.getD "identity") else keyMap.getD ks
     let fs := x.filterMap fun (d,l) => feature t r y d l
     let fs := fs.filter fun f => (names x).count f.inDim == 1 && (names y).count f.outDim == 1 &&
@@ -486,12 +512,27 @@ def reading (t : Term) (hits : List Hit) (i : Nat) (x y : Dims) : Reading :=
     let pass := !shape && (passes r.ctx x y || (!fs.isEmpty &&
       (x.filter fun (d,_) => !skip.contains d && (names x).count d == 1 && (names y).count d == 1).all fun (d,l) =>
         (y.find? (·.1 == d)).map (·.2) == some l && r.ctx.get l == .point))
-    let localCtx := r.ctx.map fun (l, m) => (l, if (labelOf t l).sort == .entries ||
+    let fixed := es.all fun e => match e with
+      | .apply _ (.affine _ (some tap) [f]) _ => !causalFrame f || (labelOf t tap).scale == 1
+      | _ => true
+    let localCtx := r.ctx.map fun (l, m) => (l,
+      if m == .window && !fixed then .top else
+      if m == .top && (match rel with | .part _ => true | _ => false) && p == some l then .point
+      else if keyOnly && p == some l || (labelOf t l).sort == .entries ||
       (m == .top && (labelOf t l).sort == .feature) then Mode.whole else m)
-    let certainPrefix := rel == .pfx && direct.isSome
+    let same := match es with
+      | [.apply _ (.affine w _ [f]) (.output j)] => w == j && causalFrame f && rel == .window true
+      | _ => false
+    let certainPrefix := match node t t.root with
+      | .red _ [a] n => match node t n with
+        | .co _ "where" [pr, v, _] => match node t pr, node t v with
+          | .pred _ (.le u w), .input j _ => a == u && i == j && out.contains w && (labelOf t w).extent == .axis a
+          | _, _ => false
+        | _ => false
+      | _ => false
     {map := {rel, features := fs, passes := pass, detached := !r.live, lag := r.lag,
              unsure := unsure || (!r.realized && !certainPrefix)},
-     keys := ks, keyConsumed := consumed, block, kept,
+     keys := if same then "identity" else ks, keyConsumed := consumed, block, kept, same,
      local_ := x.map fun (d, _) => localAlong t ls localCtx x (some d), absent := localAlong t ls localCtx x none}
 
 def tableRows (t : Term) : Option Nat :=
@@ -511,6 +552,6 @@ def readings (t : Term) (xs : List Dims) (y : Dims) : List Reading × Option Nat
     | some r => r.ctx.all fun (l, m) =>
       let sort := (labelOf t l).sort
       sort == .feature || sort == .entries || m == .point
-  (rs, if pointwise then tableRows t else none)
+  (rs, if pointwise && rs.all (fun r => r.map.rel == .identity && r.keys == "identity") then tableRows t else none)
 
 end TensorEngine.Core.Term
