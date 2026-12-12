@@ -12,6 +12,8 @@ import TensorEngine.Proofs.BorelFeedback.Rank
 import TensorEngine.Proofs.BorelFeedback.Modes
 import TensorEngine.Proofs.BorelFeedback.EnvelopeAlgebra
 import TensorEngine.Proofs.BorelFeedback.Cutoff
+import TensorEngine.Proofs.BorelFeedback.VarDim.RatioNull
+import TensorEngine.Proofs.BorelFeedback.VarDim.ClassFactor
 open MeasureTheory
 open Filter
 open scoped Topology
@@ -363,5 +365,45 @@ def borel_feedback_cutoff_identity : Prop :=
         ‖B - A‖ ≤ δ → ∀ t, ‖t - θ‖ ≤ δ → |F ((u,B u),t) - F ((u,A u),θ)| ≤ BorelFeedback.cutoff A C p D δ u) ∧
       ∀ B : BorelFeedback.Row l → (BorelFeedback.Row d →L[ℝ] BorelFeedback.Row e), Measurable B → ContinuousAt B θ → B θ = A →
         BorelFeedback.H1 ν θ (fun x => F ((x.1,B x.2 x.1),x.2))
+
+/-- For polynomially bounded Borel gates, changing nonzero class scales and arbitrary cross factors preserves population null sets, retained bases, zero pivots and their coefficients, and null sets of each masked class law (P446 Lemma 2.2).
+    Used by: Rank stability of multi-width Borel programs; no engine rule reads it.. -/
+def vardim_null_ratio_invariance_identity : Prop :=
+  open Programs Programs.Measurable BorelFeedback.VarDim in
+  ∀ {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {φ : (k : ℕ) → BorelFeedback.Row k → ℝ}
+      {σ τ : Fin (2*M) → ℝ} {γ δ : ℕ → ℝ}, (∀ k, Measurable (φ k)) → (∀ k, PolyBounded (φ k)) →
+      (∀ w, σ w ≠ 0) → (∀ w, τ w ≠ 0) → ∀ k : ℕ,
+    let s₁ := fun j => σ (cls mat tr j)
+    let s₂ := fun j => τ (cls mat tr j)
+    let μ := limLaw mat tr s₁ φ γ k
+    let ν := limLaw mat tr s₂ φ δ k
+    SameNull μ ν ∧
+    (∀ w, retained mat tr s₁ φ μ w = retained mat tr s₂ φ ν w) ∧
+    (qStar mat tr s₁ φ μ = 0 ↔ qStar mat tr s₂ φ ν = 0) ∧
+    (qStar mat tr s₁ φ μ = 0 → cStar mat tr s₁ φ μ = cStar mat tr s₂ φ ν) ∧
+    (∀ {C : Type} [DecidableEq C] (out : ℕ → C) (c : C),
+      let mask : BorelFeedback.Row k → BorelFeedback.Row k := fun u j => if out j = c then u j else 0
+      SameNull (μ.map mask) (ν.map mask))
+
+/-- At positive ratios the P76 prefix event has restricted absolute continuity before cropping to an active window, with every inverse minimum-width tail order (P446 Theorem 2.3).
+    Used by: Local Borel null-set avoidance on padded prefixes; no engine rule reads it.. -/
+def vardim_local_prefix_event_identity : Prop :=
+  open Programs Programs.Measurable VardimReal VardimReal.Forward BorelFeedback.VarDim in
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {S : Spec C} {T : ℕ} {r : C → ℝ},
+    MeasProgram S T → (∀ b, 0 < r b) → ∀ {A : (k : ℕ) → (BorelFeedback.Row k → ℝ) → Prop},
+    TestClass S.mat S.tr (fun a => localScale S r (cls S.mat S.tr a))
+      (rowGate S T) (localTheta S S.tr r) A → ∀ s, LocalPrefixSupport S T r s
+
+/-- The retained population law splits as a product across width classes. Reconstructing a masked row depends only on the free coordinates of that class (P449 Lemma 6.0).
+    Used by: Localization of Borel feedback envelopes to a single active class; no engine rule reads it.. -/
+def vardim_class_factor_identity : Prop :=
+  open BorelFeedback.VarDim in
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K k : ℕ}
+      {P : BorelFeedback.VarDim.Program C M L} {p : Scales} {q : BorelFeedback.StagePolicy L},
+    Valid P p q K → k ≤ K →
+    ((P.pop p k).law.map (splitPositive P p k) = Measure.pi (fun c => classPosLaw P p k c)) ∧
+    (∀ dead b t (x y : BorelFeedback.Row k) c, P.mask c x = P.mask c y →
+      P.mask c (P.embed p dead b k t (BorelFeedback.pick (P.pos p k) x) (BorelFeedback.pick (P.deadAt p dead k) x)) =
+      P.mask c (P.embed p dead b k t (BorelFeedback.pick (P.pos p k) y) (BorelFeedback.pick (P.deadAt p dead k) y)))
 
 end TensorEngine

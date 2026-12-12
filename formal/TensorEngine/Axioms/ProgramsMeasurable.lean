@@ -33,6 +33,9 @@ namespace TensorEngine
 #print axioms borel_feedback_modes_constant_identity_holds
 #print axioms borel_feedback_interpolation_identity_holds
 #print axioms borel_feedback_cutoff_identity_holds
+#print axioms vardim_null_ratio_invariance_identity_holds
+#print axioms vardim_local_prefix_event_identity_holds
+#print axioms vardim_class_factor_identity_holds
 #print axioms Programs.IV.zdot_witness
 #print axioms BorelFeedback.counterexample_c1
 #print axioms BorelFeedback.counterexample_c1b

@@ -1239,6 +1239,15 @@ formal/TensorEngine/Proofs/BorelFeedback/Step.lean
 formal/TensorEngine/Proofs/BorelFeedback/Terminal.lean
 formal/TensorEngine/Proofs/BorelFeedback/TerminalAssembly.lean
 formal/TensorEngine/Proofs/BorelFeedback/Transfer.lean
+formal/TensorEngine/Proofs/BorelFeedback/VarDim/ActiveWindow.lean
+formal/TensorEngine/Proofs/BorelFeedback/VarDim/ClassFactor.lean
+formal/TensorEngine/Proofs/BorelFeedback/VarDim/Hypotheses.lean
+formal/TensorEngine/Proofs/BorelFeedback/VarDim/Model.lean
+formal/TensorEngine/Proofs/BorelFeedback/VarDim/NullRegression.lean
+formal/TensorEngine/Proofs/BorelFeedback/VarDim/PrefixTransport.lean
+formal/TensorEngine/Proofs/BorelFeedback/VarDim/RatioNull.lean
+formal/TensorEngine/Proofs/BorelFeedback/VarDim/WindowCore.lean
+formal/TensorEngine/Proofs/BorelFeedback/VarDim/WindowEnvelope.lean
 formal/TensorEngine/Proofs/BorelFeedback/Witness.lean
 formal/TensorEngine/Proofs/BorelFeedback/ZeroAppendMap.lean
 formal/TensorEngine/Proofs/BorelFeedback/ZeroGramCutoff.lean

@@ -150,4 +150,13 @@ theorem borel_feedback_interpolation_identity_holds : borel_feedback_interpolati
 theorem borel_feedback_cutoff_identity_holds : borel_feedback_cutoff_identity :=
   @BorelFeedback.borel_feedback_cutoff
 
+theorem vardim_null_ratio_invariance_identity_holds : vardim_null_ratio_invariance_identity :=
+  @BorelFeedback.VarDim.vardim_null_ratio_invariance
+
+theorem vardim_local_prefix_event_identity_holds : vardim_local_prefix_event_identity :=
+  @BorelFeedback.VarDim.vardim_local_prefix_event
+
+theorem vardim_class_factor_identity_holds : vardim_class_factor_identity :=
+  @BorelFeedback.VarDim.vardim_class_factor
+
 end TensorEngine

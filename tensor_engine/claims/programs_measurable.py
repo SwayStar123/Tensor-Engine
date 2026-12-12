@@ -28,7 +28,9 @@ LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Programs.Initial.ZDefs",
                                  "TensorEngine.Proofs.BorelFeedback.Rank",
                                  "TensorEngine.Proofs.BorelFeedback.Modes",
                                  "TensorEngine.Proofs.BorelFeedback.EnvelopeAlgebra",
-                                 "TensorEngine.Proofs.BorelFeedback.Cutoff")
+                                 "TensorEngine.Proofs.BorelFeedback.Cutoff",
+                                 "TensorEngine.Proofs.BorelFeedback.VarDim.RatioNull",
+                                 "TensorEngine.Proofs.BorelFeedback.VarDim.ClassFactor")
 LEAN_OPENS = ("MeasureTheory", "Filter", "scoped Topology", "scoped MatrixOrder", "scoped Matrix")
 LEAN_UNIVERSES = ("u",)
 AXIOM_IMPORTS = ("TensorEngine.Proofs.BorelFeedback.Witness",)
@@ -688,6 +690,65 @@ BOREL_FEEDBACK_CUTOFF = Claim(
 """,
 )
 
+VARDIM_NULL_RATIO_INVARIANCE = Claim(
+    name="vardim_null_ratio_invariance",
+    used_by="Rank stability of multi-width Borel programs; no engine rule reads it.",
+    statement=("For polynomially bounded Borel gates, changing nonzero class scales and arbitrary cross "
+               "factors preserves population null sets, retained bases, zero pivots and their coefficients, "
+               "and null sets of each masked class law (P446 Lemma 2.2)."),
+    terms=(),
+    lean_identity="""
+open Programs Programs.Measurable BorelFeedback.VarDim in
+∀ {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {φ : (k : ℕ) → BorelFeedback.Row k → ℝ}
+    {σ τ : Fin (2*M) → ℝ} {γ δ : ℕ → ℝ}, (∀ k, Measurable (φ k)) → (∀ k, PolyBounded (φ k)) →
+    (∀ w, σ w ≠ 0) → (∀ w, τ w ≠ 0) → ∀ k : ℕ,
+  let s₁ := fun j => σ (cls mat tr j)
+  let s₂ := fun j => τ (cls mat tr j)
+  let μ := limLaw mat tr s₁ φ γ k
+  let ν := limLaw mat tr s₂ φ δ k
+  SameNull μ ν ∧
+  (∀ w, retained mat tr s₁ φ μ w = retained mat tr s₂ φ ν w) ∧
+  (qStar mat tr s₁ φ μ = 0 ↔ qStar mat tr s₂ φ ν = 0) ∧
+  (qStar mat tr s₁ φ μ = 0 → cStar mat tr s₁ φ μ = cStar mat tr s₂ φ ν) ∧
+  (∀ {C : Type} [DecidableEq C] (out : ℕ → C) (c : C),
+    let mask : BorelFeedback.Row k → BorelFeedback.Row k := fun u j => if out j = c then u j else 0
+    SameNull (μ.map mask) (ν.map mask))
+""",
+)
+
+VARDIM_LOCAL_PREFIX_EVENT = Claim(
+    name="vardim_local_prefix_event",
+    used_by="Local Borel null-set avoidance on padded prefixes; no engine rule reads it.",
+    statement=("At positive ratios the P76 prefix event has restricted absolute continuity before cropping "
+               "to an active window, with every inverse minimum-width tail order (P446 Theorem 2.3)."),
+    terms=(),
+    lean_identity="""
+open Programs Programs.Measurable VardimReal VardimReal.Forward BorelFeedback.VarDim in
+∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {S : Spec C} {T : ℕ} {r : C → ℝ},
+  MeasProgram S T → (∀ b, 0 < r b) → ∀ {A : (k : ℕ) → (BorelFeedback.Row k → ℝ) → Prop},
+  TestClass S.mat S.tr (fun a => localScale S r (cls S.mat S.tr a))
+    (rowGate S T) (localTheta S S.tr r) A → ∀ s, LocalPrefixSupport S T r s
+""",
+)
+
+VARDIM_CLASS_FACTOR = Claim(
+    name="vardim_class_factor",
+    used_by="Localization of Borel feedback envelopes to a single active class; no engine rule reads it.",
+    statement=("The retained population law splits as a product across width classes. Reconstructing a masked "
+               "row depends only on the free coordinates of that class (P449 Lemma 6.0)."),
+    terms=(),
+    lean_identity="""
+open BorelFeedback.VarDim in
+∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K k : ℕ}
+    {P : BorelFeedback.VarDim.Program C M L} {p : Scales} {q : BorelFeedback.StagePolicy L},
+  Valid P p q K → k ≤ K →
+  ((P.pop p k).law.map (splitPositive P p k) = Measure.pi (fun c => classPosLaw P p k c)) ∧
+  (∀ dead b t (x y : BorelFeedback.Row k) c, P.mask c x = P.mask c y →
+    P.mask c (P.embed p dead b k t (BorelFeedback.pick (P.pos p k) x) (BorelFeedback.pick (P.deadAt p dead k) x)) =
+    P.mask c (P.embed p dead b k t (BorelFeedback.pick (P.pos p k) y) (BorelFeedback.pick (P.deadAt p dead k) y)))
+""",
+)
+
 CLAIMS = (NETSOR_MEASURABLE_MASTER_RATE, NETSOR_MEASURABLE_PL_LIMIT, NETSOR_MEASURABLE_RANK_STABILITY,
           NETSOR_MEASURABLE_GRAM_RANK_STABILITY, NETSOR_MEASURABLE_WITNESS,
           NETSOR_CONTROLLED_MASTER_RATE, NETSOR_CONTROLLED_WITNESS, NETSOR_MEASURABLE_ZDOT_IDENTIFICATION,
@@ -704,6 +765,7 @@ CLAIMS = (NETSOR_MEASURABLE_MASTER_RATE, NETSOR_MEASURABLE_PL_LIMIT, NETSOR_MEAS
           BOREL_FEEDBACK_MODES,
           BOREL_FEEDBACK_MODES_CONSTANT,
           BOREL_FEEDBACK_INTERPOLATION,
-          BOREL_FEEDBACK_CUTOFF)
+          BOREL_FEEDBACK_CUTOFF,
+          VARDIM_NULL_RATIO_INVARIANCE, VARDIM_LOCAL_PREFIX_EVENT, VARDIM_CLASS_FACTOR)
 
 __all__ = claim_exports(globals())
