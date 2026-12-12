@@ -23,10 +23,6 @@ open TensorEngine.Programs
 
 variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ)
 
-/-- The executed program is the row-wise GenX program. -/
-lemma gvarsT_eq_rowX (n k : ℕ) : gvarsT mat tr σ φ n k = GenX.gvarsT mat tr (rowX σ φ) n k :=
-  gvarsT_eq_genX mat tr σ φ n k
-
 variable {mat tr σ φ}
 
 /-- **The rate from the invariant**: the invariant at K for a class T gives the rate n⁻ˢ for every s and every Borel

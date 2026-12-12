@@ -7,6 +7,7 @@
    μ_(k+1) = law of (u, c_*ᵀY(u) + d_*ᵀU(u) + √q_* N), u ~ μ_k, N ~ N(0, 1) independent (q_* = 0 gives the
    zero-innovation branch). For pseudo-Lipschitz φ it is the law of the PL theory's limit row
    (`limLaw_eq_map_zG`). `limLaw_hnull` turns μ_(k+1)(B) = 0 into the section-null input of `restricted_ac_step`. -/
+import TensorEngine.Proofs.Programs.General.X.RowWise
 import TensorEngine.Proofs.Programs.Measurable.BasisEvent
 import TensorEngine.Proofs.Programs.Measurable.GaussShift
 
@@ -20,18 +21,6 @@ namespace TensorEngine.Programs.Measurable
 open TensorEngine.Programs
 
 variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ) (θ : ℕ → ℝ)
-
-/-- The row-wise input map x̃^a_j = σ_a φ_a(g_j^(<a)). -/
-def rowX : GenX.InMap := fun a G j => σ a * φ a (G j)
-
-variable {σ φ} in
-lemma xin_rowX {n k : ℕ} (G : Fin n → Fin k → ℝ) (a : ℕ) : GenX.xin (rowX σ φ) G a = fun i => inp σ φ k a (G i) := by
-  unfold GenX.xin inp rowX
-  split_ifs <;> rfl
-
-variable {σ φ} in
-lemma meas_rowX (hφ : ∀ a, Measurable (φ a)) : GenX.Meas (rowX σ φ) := fun _ a =>
-  measurable_pi_iff.2 fun j => measurable_const.mul ((hφ a).comp (measurable_pi_apply j))
 
 /-- At width n, X is the row-wise input weighted per row, x_a(i) = w_a(i)·x̃_a(u_i), one weight per class. -/
 def RowWeighted (X : GenX.InMap) (n : ℕ) (w : ℕ → ℕ → ℝ) : Prop :=
