@@ -1,4 +1,5 @@
-import TensorEngine.Proofs.Programs.General.X.Algebra
+import TensorEngine.Proofs.Programs.General.Algebra
+import TensorEngine.Proofs.Programs.General.X.Defs
 
 open Finset
 open scoped Classical

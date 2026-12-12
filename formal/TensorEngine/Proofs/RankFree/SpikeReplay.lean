@@ -1,6 +1,6 @@
 import TensorEngine.Proofs.Programs.ClipMom.Seed
+import TensorEngine.Proofs.Programs.General.X.Step
 import TensorEngine.Proofs.RankFree.Program
-import TensorEngine.Proofs.StableDegree.Moments.GVar
 
 noncomputable section
 
