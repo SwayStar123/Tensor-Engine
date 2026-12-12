@@ -253,7 +253,7 @@ lemma threshold_bad_resample {n : ℕ} (hn : 0 < n) (B : ℝ) (Band : Set ℝ)
       let X : GenX.InMap := fixedThresholdInput |avg z|
       change ν ((GenX.gvarsT thresholdTailMat thresholdTailTr X n 3) ⁻¹'
         {G : Fin n → Row 3 | mom 4 (GenX.colOf G 2) ≤ B}) ≤ ε
-      rw [← Measure.map_apply (ClipMom.measurable_gvarsT (fixedThresholdInput_meas _) 3) hE,
+      rw [← Measure.map_apply (GenX.measurable_gvarsX thresholdTailMat thresholdTailTr (fixedThresholdInput_meas _) 3) hE,
         GenX.resampleGen_law thresholdTailMat thresholdTailTr X (fixedThresholdInput_meas _) 3,
         Measure.map_apply (GenX.measurable_resGen thresholdTailMat thresholdTailTr X (fixedThresholdInput_meas _) 3) hE]
       exact hbound _ (not_not.mp hz)

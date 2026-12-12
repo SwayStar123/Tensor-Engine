@@ -105,7 +105,7 @@ private lemma spike_extra_expReadout :
     apply measurable_pi_iff.2
     intro i
     exact (((measurable_pi_apply (2 : Fin 3)).comp ((measurable_pi_apply i).comp
-      (ClipMom.measurable_gvarsT (mat := Q.mat) (tr := Q.tr) hX 3))).comp (hjoin n)).pow_const _
+      (GenX.measurable_gvarsX (mat := Q.mat) (tr := Q.tr) hX 3))).comp (hjoin n)).pow_const _
   have hdiv (B : ℝ) : Rate.ProbRate fun n => μ n {b | Stab.ms (x n b) ≤ B} := by
     have htail := spike_diverges (p := 4) (γ := 1 / 4) (by norm_num) (by norm_num) (by norm_num) B
     have hprob (n : ℕ) : μ n {b | Stab.ms (x n b) ≤ B} =
