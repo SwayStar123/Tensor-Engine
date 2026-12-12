@@ -114,10 +114,6 @@ lemma RegWith.sites {S : PExpr 1 → RE Tag Vec → Prop} {ker : PExpr 1 → Pro
 
 end Ins
 
-lemma Net.RegWith.insSites [Fintype Tag] {net : Net Tag Mat Vec} {S : PExpr 1 → RE Tag Vec → Prop}
-    {ker : PExpr 1 → Prop} (hS : ∀ p e, p.LipWF → ker p → S p e) (hreg : net.RegWith ker) : net.InsSites S :=
-  fun a => Ins.RegWith.sites hS _ (hreg.ins a)
-
 lemma Net.RegWith.gradSites [Fintype Tag] {net : Net Tag Mat Vec} {S : PExpr 1 → RE Tag Vec → Prop}
     {ker : PExpr 1 → Prop} (hS : ∀ p e, p.LipWF → ker p → S p e) (hreg : net.RegWith ker) : net.GradSites S :=
   ⟨fun k p => ⟨RE.RegWith.sites hS _ (hreg.mgrad k p).1, RE.RegWith.sites hS _ (hreg.mgrad k p).2⟩,

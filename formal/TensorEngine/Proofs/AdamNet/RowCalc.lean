@@ -216,13 +216,14 @@ lemma eval_guard {b : Tag} {e' : RE Tag Vec} (hr : e'.Reads fun c => net.N.rk c 
 /-- The kernel sites of the row instructions in P at step t, from the sites `S` of their expressions, which lift to
     the sites of the class along the rows they read. -/
 lemma RowSites.of_lift (hwf : net.WF) {S : PExpr 1 → RE Tag Vec → Prop} {t : ℕ} {P : Tag → Prop}
-    (hS : ∀ b e, P b → net.ins b = .row e → e.Sites S)
+    (hS : net.InsSites S)
     (hlift : ∀ b, P b → ∀ e', e'.Reads (fun c => net.N.rk c < net.N.rk b) → ∀ p, S p e' → net.SiteAt Kk lr t p e') :
     net.RowSites Kk lr t P := by
   intro b e hb hI
   have hR := hwf b
-  rw [hI] at hR
-  refine RE.Sites.mono_reads (P := fun c => net.N.rk c < net.N.rk b) (fun p e' hr hp => ?_) e hR (hS b e hb hI)
+  have hs := hS b
+  rw [hI] at hR hs
+  refine RE.Sites.mono_reads (P := fun c => net.N.rk c < net.N.rk b) (fun p e' hr hp => ?_) e hR hs
   have h1 := funext fun u => funext fun z => eval_guard (net := net) hr (lr z) u z t
   rw [h1]
   exact hlift b hb e' hr p hp
@@ -232,10 +233,7 @@ lemma RowSites.of_lift (hwf : net.WF) {S : PExpr 1 → RE Tag Vec → Prop} {t :
 lemma PrevSites.of_lift (hwf : net.WF) {S : ℕ → PExpr 1 → RE Tag Vec → Prop} {t : ℕ}
     (hI : ∀ r < t, net.InsSites (S r)) (hG : ∀ r < t, net.GradSites (S r))
     (hlift : ∀ r < t, ∀ p e', S r p e' → net.SiteAt Kk lr r p e') : net.PrevSites Kk lr t := fun r hr =>
-  ⟨RowSites.of_lift hwf (fun b e _ hb => by
-      have h := hI r hr b
-      rw [hb] at h
-      exact h) fun _ _ e' _ p hp => hlift r hr p e' hp,
+  ⟨RowSites.of_lift hwf (hI r hr) fun _ _ e' _ p hp => hlift r hr p e' hp,
     fun k p => ⟨RE.Sites.mono (hlift r hr) _ ((hG r hr).1 k p).1, RE.Sites.mono (hlift r hr) _ ((hG r hr).1 k p).2⟩,
     fun v p => ⟨RE.Sites.mono (hlift r hr) _ ((hG r hr).2 v p).1, RE.Sites.mono (hlift r hr) _ ((hG r hr).2 v p).2⟩⟩
 

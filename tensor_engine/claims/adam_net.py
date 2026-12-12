@@ -38,8 +38,8 @@ _LRS = "; the lrs are arbitrary"
 _REG = "`Net.Reg`: " + _REG_MAPS + _LRS
 _REG_PW = ("`Net.RegPW` (" + _REG_MAPS + ", except that a `bmul` kernel may be piecewise with unit steps, e.g. relu'"
            + _LRS + ") and `Net.NoAtom T (Ostar T)` (along the limit rows of `Ostar`, for every step 1[κ > 0] of "
-           "every `bmul` kernel of the net's instructions at steps ≤ T and of its gradients at steps < T, κ(argument) = 0 has "
-           "probability 0)")
+           "every `bmul` kernel of the net's instructions at steps ≤ T and of its gradients at steps < T, "
+           "κ(argument) = 0 has probability 0)")
 _LAW = "the program's arrays iid N(0, 1), n → ∞"
 
 ADAM_NET_EXEC_EQ = Claim(

@@ -44,7 +44,7 @@ end Net
 lemma Net.NoAtom.of_reg (hreg : net.Reg) (T : ℕ) (Of : net.OuterFns) : net.NoAtom T Of := by
   have hS : ∀ t p e, p.LipWF → p.StepFree → net.SiteNA T Of t p e := fun _ p _ _ hp =>
     PExpr.noKinkAtom_of_stepFree _ _ p hp
-  exact ⟨fun t _ => Net.RegWith.insSites (hS t) hreg, fun t _ => Net.RegWith.gradSites (hS t) hreg⟩
+  exact ⟨fun t _ a => Ins.RegWith.sites (hS t) _ (hreg.ins a), fun t _ => Net.RegWith.gradSites (hS t) hreg⟩
 
 section Top
 
@@ -90,10 +90,7 @@ lemma slotSites_top (hno : net.NoAtom T Of) {a' : Tag} {t : ℕ} (hja : net.slot
     fun e' hr p hp => siteAt_top ha hja hp fun u u' z z' hu hz => Net.reR_congr hwf hu hz hr
   refine ⟨Net.PrevSites.of_lift hwf (S := net.SiteNA T Of) (fun r hr => hno.1 r (by omega))
       (fun r hr => hno.2 r (by omega)) hprev,
-    Net.RowSites.of_lift hwf (S := net.SiteNA T Of t) (fun b e hb hI => by
-      have h := hno.1 t ht b
-      rw [hI] at h
-      exact h) (fun b hb e' hr p hp => hat e' (RE.Reads.mono (fun c hc => lt_trans hc hb) e' hr) p hp),
+    Net.RowSites.of_lift hwf (S := net.SiteNA T Of t) (hno.1 t ht) (fun b hb e' hr p hp => hat e' (RE.Reads.mono (fun c hc => lt_trans hc hb) e' hr) p hp),
     Ins.Sites.mono_reads (fun p e' hr hp => hat e' hr p hp) _ (hwf a') (hno.1 t ht a')⟩
 
 end Top

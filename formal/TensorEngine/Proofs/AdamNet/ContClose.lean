@@ -229,10 +229,7 @@ lemma prevSites_frz (hwf : net.WF) (hΛ₀ : |η₀| ≤ Λ) (hno : (net.scaleLr
 /-- The kernel sites of the row instructions at step t ≤ T are fine in the frozen class. -/
 lemma rowSites_frz (hwf : net.WF) (hΛ₀ : |η₀| ≤ Λ) (hno : (net.scaleLr η₀).NoAtom T (net.Of0 T η₀)) {t : ℕ}
     (ht : t ≤ T) : net.RowSites (net.FrzK T η₀) (net.rdLr T Λ) t fun _ => True :=
-  RowSites.of_lift hwf (S := (net.scaleLr η₀).SiteNA T (net.Of0 T η₀) t) (fun b e _ hI => by
-      have h := hno.1 t ht b
-      rw [hI] at h
-      exact h) fun _ _ _ _ _ h => siteAt_frz hΛ₀ ht h
+  RowSites.of_lift hwf (S := (net.scaleLr η₀).SiteNA T (net.Of0 T η₀) t) (hno.1 t ht) fun _ _ _ _ _ h => siteAt_frz hΛ₀ ht h
 
 /-- The kernel sites of the expressions of an instruction at step t ≤ T. -/
 lemma ins_sites_frz (hΛ₀ : |η₀| ≤ Λ) (hno : (net.scaleLr η₀).NoAtom T (net.Of0 T η₀)) {t : ℕ} (ht : t ≤ T) (a : Tag) :

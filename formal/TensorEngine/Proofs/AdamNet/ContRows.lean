@@ -144,7 +144,7 @@ theorem close_svparR (v : Vec) (t : ℕ) (hP : net.PrevSites Kk lr t)
 
 omit hl in
 /-- **Row expressions are close by induction on the expression**: given the matrix-use outputs and moments of rank
-    below r and the vector parameters at step t, and the kernel sites up to step t. -/
+    below r and the vector parameters at step t, the kernel sites before step t and the row sites at t. -/
 theorem close_sreR (hwf : net.WF) {Λ : ℝ} (hΛ : ∀ z, |lr z| ≤ Λ) (t : ℕ) {r : ℕ}
     (hP : net.PrevSites Kk lr t) (hrow : net.RowSites Kk lr t fun _ => True)
     (hfb : ∀ b, net.N.rk b < r → RowClose A Z A' Z' fun u z => (net.scaleLr (lr z)).fbR u z t b)
@@ -156,15 +156,14 @@ theorem close_sreR (hwf : net.WF) {Λ : ℝ} (hΛ : ∀ z, |lr z| ≤ Λ) (t : �
   simp only [reR_scaleLr]
   have hwP := vpar_c hK.cls hK.ev hlr hreg t hP
   have hfbP := fb_c (net := net) hK.cls hK.ev hlr t
-  have hs := hrow
   refine close_eval (bdd := net.Bdd) (P := fun b => net.N.rk b < r) hK
     (ρ := fun u z => net.rowVal ((net.scaleLr (lr z)).fbR u z t) (net.momR z t)
       fun v => (net.scaleLr (lr z)).vparR u z v t)
     (μ := fun z => net.momR z t)
     (close_rowVal hK hreg hwf t hfbP (mom_c hK.cls hK.ev t) hwP (fun _ hv => bdd_svparR hreg hΛ hv t)
-      (fun a e hI => hs a e trivial hI) hfb hmom hw)
+      (fun a e hI => hrow a e trivial hI) hfb hmom hw)
     (fun b => rowVal_c hK.cls hreg (P := fun _ => True) (fun _ _ _ _ => trivial) hfbP (mom_c hK.cls hK.ev t) hwP
-      (fun a e _ hI => hs a e trivial hI) b trivial)
+      (fun a e _ hI => hrow a e trivial hI) b trivial)
     (mom_c hK.cls hK.ev t) hmom hw hwP (fun _ hv => bdd_svparR hreg hΛ hv t) e he hr ?_
   refine RE.Sites.mono ?_ e hse
   intro p e' h
@@ -202,7 +201,8 @@ theorem close_svdirQ {D : ℕ} (vs : Fin D → Vec) {rs : Fin D → RE Tag Vec} 
       (fun r p => (hfac r (Nat.lt_succ_iff.1 r.isLt) d p).1) (fun r p => (hfac r (Nat.lt_succ_iff.1 r.isLt) d p).2)
       (fun r p => (hg r p).1) (fun r p => (hg r p).2) hB hL'
   have h := hK.lln.rowClose_mul_bdd (hin d) (rowClose_const_mul hadS (-net.vlr (vs d)))
-    (reR_all hK.cls hK.ev hlr hreg hP hrow (hrs d) (hsrs d)) (mul_nonneg (abs_nonneg (net.vlr (vs d))) hB0) fun u z => by
+    (reR_all hK.cls hK.ev hlr hreg hP hrow (hrs d) (hsrs d)) (mul_nonneg (abs_nonneg (net.vlr (vs d))) hB0)
+    fun u z => by
       rw [abs_mul, abs_neg]
       exact mul_le_mul_of_nonneg_left (hB _) (abs_nonneg _)
   simpa only [mul_comm, mul_assoc] using h
