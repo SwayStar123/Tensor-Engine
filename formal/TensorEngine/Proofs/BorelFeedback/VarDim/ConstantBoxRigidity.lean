@@ -1,6 +1,7 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.RankData
-import TensorEngine.Proofs.BorelFeedback.VarDim.ConstantRigidity
 import Mathlib.Topology.Connected.Clopen
+import TensorEngine.Proofs.BorelFeedback.VarDim.ClassFactor
+import TensorEngine.Proofs.BorelFeedback.VarDim.ConstantRigidity
+import TensorEngine.Proofs.BorelFeedback.VarDim.RankData
 
 open Set Filter Finset MeasureTheory
 open scoped ENNReal Topology Classical

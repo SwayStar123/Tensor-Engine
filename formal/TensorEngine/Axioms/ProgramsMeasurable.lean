@@ -6,6 +6,11 @@ import TensorEngine.Proofs.ProgramsMeasurable
 import TensorEngine.Proofs.BorelFeedback.C1Feedback
 import TensorEngine.Proofs.BorelFeedback.DeadWitness
 import TensorEngine.Proofs.BorelFeedback.Witness
+import TensorEngine.Proofs.BorelFeedback.VarDim.ConditionalWindowMath
+import TensorEngine.Proofs.BorelFeedback.VarDim.FreshWindow
+import TensorEngine.Proofs.BorelFeedback.VarDim.MovingWindowIntegral
+import TensorEngine.Proofs.BorelFeedback.VarDim.SquareSemantics
+import TensorEngine.Proofs.BorelFeedback.VarDim.Witness
 
 namespace TensorEngine
 
@@ -73,5 +78,23 @@ namespace TensorEngine
 #print axioms BorelFeedback.witness_smoothing
 #print axioms BorelFeedback.witness_selector
 #print axioms BorelFeedback.witness_transfer
+#print axioms BorelFeedback.VarDim.active_prefix_induction_uniform
+#print axioms BorelFeedback.VarDim.instance_dead_hybrid
+#print axioms BorelFeedback.VarDim.instance_balanced_feedback
+#print axioms BorelFeedback.VarDim.instance_box_rank
+#print axioms BorelFeedback.VarDim.instance_controlled
+#print axioms BorelFeedback.VarDim.instance_momentfree
+#print axioms BorelFeedback.VarDim.instance_directed_feedback
+#print axioms BorelFeedback.VarDim.instance_companion
+#print axioms BorelFeedback.VarDim.instance_initial_scalars
+#print axioms BorelFeedback.VarDim.instance_necessity
+#print axioms BorelFeedback.VarDim.refocusing_self_loop_erratum
+#print axioms BorelFeedback.VarDim.instance_reordering_boxes
+#print axioms BorelFeedback.VarDim.instance_nontrivial_rank_event
+#print axioms BorelFeedback.VarDim.polynomial_affine_smoothing
+#print axioms BorelFeedback.VarDim.uniform_fresh_active_column_cutoff
+#print axioms BorelFeedback.VarDim.moving_window_integral
+#print axioms BorelFeedback.VarDim.square_hybrid
+#print axioms BorelFeedback.VarDim.square_valid
 
 end TensorEngine

@@ -1,5 +1,5 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.WindowStep
 import TensorEngine.Proofs.BorelFeedback.VarDim.Schedules
+import TensorEngine.Proofs.BorelFeedback.VarDim.WindowStep
 
 open Set Finset MeasureTheory Filter
 open scoped ENNReal Topology

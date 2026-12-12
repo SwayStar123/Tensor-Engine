@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.BorelFeedback.VarDim.Schedules
-import TensorEngine.Proofs.BorelFeedback.VarDim.BoundedModeTransfer
 
 open Set Filter MeasureTheory
 open scoped ENNReal Topology

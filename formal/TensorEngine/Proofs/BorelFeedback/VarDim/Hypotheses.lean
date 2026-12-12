@@ -1,4 +1,6 @@
+import TensorEngine.Proofs.BorelFeedback.Pivots
 import TensorEngine.Proofs.BorelFeedback.VarDim.Model
+import TensorEngine.Proofs.VardimRate.BorelLocal
 
 open Set Finset MeasureTheory Filter
 open scoped ENNReal Topology Classical

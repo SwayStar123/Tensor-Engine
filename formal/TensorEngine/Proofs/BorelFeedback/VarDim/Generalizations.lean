@@ -1,10 +1,5 @@
 import TensorEngine.Proofs.BorelFeedback.VarDim.RankFreeScalarRates
-import TensorEngine.Proofs.BorelFeedback.VarDim.ForwardGaussian
-import TensorEngine.Proofs.VardimRate.Summability
-import TensorEngine.Proofs.BorelFeedback.VarDim.RankFreeFrozen
 import TensorEngine.Proofs.BorelFeedback.VarDim.WindowEnvelope
-import TensorEngine.Proofs.BorelFeedback.VarDim.BalancedLocal
-import TensorEngine.Proofs.Programs.Measurable.Controlled
 
 open Set Finset Filter MeasureTheory ProbabilityTheory
 open scoped ENNReal Topology Classical

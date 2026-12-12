@@ -1,7 +1,6 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.RankData
-import TensorEngine.Proofs.BorelFeedback.VarDim.RatioNull
-import TensorEngine.Proofs.BorelFeedback.VarDim.ObservedRows
+import TensorEngine.Proofs.BorelFeedback.VarDim.ClassFactor
 import TensorEngine.Proofs.BorelFeedback.VarDim.GramCore
+import TensorEngine.Proofs.BorelFeedback.VarDim.RankData
 import TensorEngine.Proofs.BorelFeedback.VarDim.ScalarRates
 
 open Set Finset Filter MeasureTheory ProbabilityTheory

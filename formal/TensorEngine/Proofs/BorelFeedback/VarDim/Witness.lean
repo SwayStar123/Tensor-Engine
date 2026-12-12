@@ -1,14 +1,12 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.DecoderCounterexample
-import TensorEngine.Proofs.BorelFeedback.VarDim.Necessity
-import TensorEngine.Proofs.BorelFeedback.VarDim.SpikePopulation
-import TensorEngine.Proofs.BorelFeedback.VarDim.ClassFactor
 import TensorEngine.Proofs.BorelFeedback.VarDim.CompanionFeedback
 import TensorEngine.Proofs.BorelFeedback.VarDim.ControlledFeedback
 import TensorEngine.Proofs.BorelFeedback.VarDim.Counterexamples
+import TensorEngine.Proofs.BorelFeedback.VarDim.DecoderCounterexample
 import TensorEngine.Proofs.BorelFeedback.VarDim.DirectedMomentFree
+import TensorEngine.Proofs.BorelFeedback.VarDim.Necessity
 import TensorEngine.Proofs.BorelFeedback.VarDim.NontrivialRank
-import TensorEngine.Proofs.BorelFeedback.VarDim.RankFreeFrozen
 import TensorEngine.Proofs.BorelFeedback.VarDim.ReorderingWitness
+import TensorEngine.Proofs.BorelFeedback.VarDim.SpikePopulation
 
 open Set Finset Filter MeasureTheory
 open scoped ENNReal Topology Classical

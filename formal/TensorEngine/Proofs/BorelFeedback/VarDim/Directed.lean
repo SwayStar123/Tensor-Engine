@@ -1,11 +1,7 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.DirectedPolynomial
-import TensorEngine.Proofs.BorelFeedback.VarDim.Controlled
-import TensorEngine.Proofs.BorelFeedback.VarDim.RankGeometry
-import TensorEngine.Proofs.BorelFeedback.VarDim.ClassSupport
 import TensorEngine.Proofs.BorelFeedback.VarDim.ConstantBoxRigidity
-import TensorEngine.Proofs.BorelFeedback.VarDim.DirectedGeometry
-import TensorEngine.Proofs.BorelFeedback.VarDim.Modes
-import TensorEngine.Proofs.BorelFeedback.VarDim.Generalizations
+import TensorEngine.Proofs.BorelFeedback.VarDim.Controlled
+import TensorEngine.Proofs.BorelFeedback.VarDim.DirectedPolynomial
+import TensorEngine.Proofs.BorelFeedback.VarDim.RankGeometry
 
 open Set Finset Filter MeasureTheory
 open scoped ENNReal Topology Classical

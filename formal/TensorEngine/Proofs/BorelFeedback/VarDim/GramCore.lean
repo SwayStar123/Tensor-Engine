@@ -1,8 +1,6 @@
-import TensorEngine.Proofs.BorelFeedback.RankModel
-import TensorEngine.Proofs.Programs.Measurable.Design
 import Mathlib.LinearAlgebra.Matrix.Rank
 import Mathlib.Analysis.Matrix.Normed
-import Mathlib.Topology.MetricSpace.Thickening
+import TensorEngine.Proofs.BorelFeedback.RankModel
 
 open Set Finset Filter MeasureTheory
 open scoped ENNReal Topology Matrix

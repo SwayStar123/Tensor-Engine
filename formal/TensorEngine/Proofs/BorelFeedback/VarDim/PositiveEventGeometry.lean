@@ -1,8 +1,6 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.WindowFacts
 import TensorEngine.Proofs.BorelFeedback.VarDim.FamilyGeometry
 import TensorEngine.Proofs.BorelFeedback.VarDim.WindowCutoff
 import TensorEngine.Proofs.BorelFeedback.VarDim.WindowRegression
-import TensorEngine.Proofs.BorelFeedback.VarDim.PopulationWindowEvidence
 
 open Set Filter Finset MeasureTheory
 open scoped ENNReal Topology Classical Matrix

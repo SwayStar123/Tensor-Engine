@@ -1,8 +1,5 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.ObservedRows
 import TensorEngine.Proofs.BorelFeedback.VarDim.BalancedLocal
-import TensorEngine.Proofs.BorelFeedback.VarDim.WindowCutoff
-import TensorEngine.Proofs.BorelFeedback.VarDim.FrozenReconstruction
-import TensorEngine.Proofs.BorelFeedback.VarDim.ClassFactor
+import TensorEngine.Proofs.BorelFeedback.VarDim.ObservedRows
 
 open Set Filter Finset MeasureTheory
 open scoped ENNReal Topology Classical

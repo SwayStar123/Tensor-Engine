@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.BorelFeedback.VarDim.ActiveRegression
-import TensorEngine.Proofs.Programs.Measurable.CondFluct
 
 open Set Finset MeasureTheory ProbabilityTheory
 open scoped ENNReal Classical Matrix

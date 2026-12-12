@@ -1,6 +1,5 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.Hypotheses
 import TensorEngine.Proofs.BorelFeedback.ExactReduction
-import TensorEngine.Proofs.Programs.Measurable.ACZero
+import TensorEngine.Proofs.BorelFeedback.VarDim.Hypotheses
 
 open Set Finset Filter MeasureTheory
 open scoped ENNReal Topology Classical

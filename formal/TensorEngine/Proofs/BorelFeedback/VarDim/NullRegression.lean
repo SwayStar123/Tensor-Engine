@@ -1,6 +1,4 @@
 import TensorEngine.Proofs.BorelFeedback.VarDim.WindowNormalEquations
-import TensorEngine.Proofs.BorelFeedback.VarDim.Model
-import TensorEngine.Proofs.Programs.Measurable.PopGS
 
 open Finset MeasureTheory Filter
 open scoped Classical Matrix

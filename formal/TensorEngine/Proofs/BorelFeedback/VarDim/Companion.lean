@@ -1,7 +1,6 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.SeedTransfer
-import TensorEngine.Proofs.BorelFeedback.VarDim.Generalizations
-import TensorEngine.Proofs.BorelFeedback.VarDim.CompanionIdentification
 import TensorEngine.Proofs.BorelFeedback.VarDim.CompanionExecution
+import TensorEngine.Proofs.BorelFeedback.VarDim.Generalizations
+import TensorEngine.Proofs.BorelFeedback.VarDim.SeedTransfer
 
 open Set Finset Filter MeasureTheory
 open scoped ENNReal Topology Classical

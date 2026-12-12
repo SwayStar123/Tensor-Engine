@@ -1,6 +1,7 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.NullRegression
 import TensorEngine.Proofs.BorelFeedback.ReducedAppendLaw
-import TensorEngine.Proofs.BorelFeedback.VarDim.Hypotheses
+import TensorEngine.Proofs.BorelFeedback.VarDim.Model
+import TensorEngine.Proofs.BorelFeedback.VarDim.NullRegression
+import TensorEngine.Proofs.VardimRate.BorelLocal
 
 open Filter MeasureTheory ProbabilityTheory
 open scoped ENNReal Topology

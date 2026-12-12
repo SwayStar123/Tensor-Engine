@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.BorelFeedback.C1
-import TensorEngine.Proofs.BorelFeedback.Counterexamples
 import TensorEngine.Proofs.BorelFeedback.VarDim.FirstColumn
 import TensorEngine.Proofs.BorelFeedback.VarDim.RankRestricted
 

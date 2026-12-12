@@ -1,6 +1,5 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.ClassPermutations
-import TensorEngine.Proofs.BorelFeedback.VarDim.ModeState
 import Mathlib.MeasureTheory.Function.ConditionalExpectation.Real
+import TensorEngine.Proofs.BorelFeedback.VarDim.ModeState
 
 open Set Filter Finset MeasureTheory ProbabilityTheory
 open scoped ENNReal Topology Classical

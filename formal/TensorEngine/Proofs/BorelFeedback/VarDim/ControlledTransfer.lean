@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.BorelFeedback.VarDim.ControlledSection
-import TensorEngine.Proofs.BorelFeedback.VarDim.WindowTransfer
 
 open Set Filter MeasureTheory Finset
 open scoped ENNReal Topology Classical

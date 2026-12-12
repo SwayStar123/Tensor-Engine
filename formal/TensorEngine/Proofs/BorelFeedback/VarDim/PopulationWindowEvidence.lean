@@ -1,8 +1,6 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.FrozenReconstruction
-import TensorEngine.Proofs.BorelFeedback.ReducedRowGeometry
-import TensorEngine.Proofs.BorelFeedback.VarDim.ScalarEvaluation
-import TensorEngine.Proofs.BorelFeedback.VarDim.RetainedProjection
 import TensorEngine.Proofs.BorelFeedback.VarDim.NullRegression
+import TensorEngine.Proofs.BorelFeedback.VarDim.RetainedProjection
+import TensorEngine.Proofs.BorelFeedback.VarDim.ScalarEvaluation
 
 open Set Filter Finset MeasureTheory ProbabilityTheory
 open scoped ENNReal Topology Classical

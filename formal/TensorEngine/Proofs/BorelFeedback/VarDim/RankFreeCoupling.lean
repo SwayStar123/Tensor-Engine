@@ -1,6 +1,5 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.RankFreeReferenceRates
 import TensorEngine.Proofs.BorelFeedback.VarDim.RankFreeOperators
-import TensorEngine.Proofs.BorelFeedback.VarDim.PrefixInitial
+import TensorEngine.Proofs.BorelFeedback.VarDim.RankFreeReferenceRates
 
 open Set Finset Filter MeasureTheory ProbabilityTheory
 open scoped ENNReal Topology Classical

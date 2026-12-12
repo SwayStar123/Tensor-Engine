@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.BorelFeedback.VarDim.ControlledPopulation
-import TensorEngine.Proofs.BorelFeedback.VarDim.ClassWindowEnvelope
 
 open Set Filter MeasureTheory
 open scoped ENNReal Topology Classical

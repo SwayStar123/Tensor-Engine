@@ -1,5 +1,5 @@
-import TensorEngine.Proofs.BorelFeedback.Pivots
-import TensorEngine.Proofs.VardimRate.BorelBox
+import TensorEngine.Proofs.BorelFeedback.Program
+import TensorEngine.Proofs.VardimRate.BorelLimit
 
 open Finset Filter MeasureTheory ProbabilityTheory
 open scoped ENNReal Topology Classical
@@ -8,7 +8,7 @@ noncomputable section
 
 namespace TensorEngine.BorelFeedback.VarDim
 
-open Programs Programs.Measurable VardimReal VardimReal.Forward VardimRate
+open Programs Programs.Measurable VardimReal VardimReal.Forward
 
 /-- Interleaved feedback instructions with rectangular matrix and moment classes. -/
 structure Program (C : Type) (M L : ℕ) extends BorelFeedback.Program M L where

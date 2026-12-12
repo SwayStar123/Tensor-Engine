@@ -1,7 +1,6 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.RankFreeLocalization
-import TensorEngine.Proofs.BorelFeedback.VarDim.RankFreeFrozen
 import TensorEngine.Proofs.BorelFeedback.VarDim.ClassSupport
-import TensorEngine.Proofs.BorelFeedback.VarDim.WindowStep
+import TensorEngine.Proofs.BorelFeedback.VarDim.RankFreeFrozen
+import TensorEngine.Proofs.BorelFeedback.VarDim.RankFreeLocalization
 
 open Set Finset Filter MeasureTheory
 open scoped ENNReal Topology Classical

@@ -1,8 +1,6 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.RankZeroLocal
 import Mathlib.Analysis.Convex.PathConnected
-import Mathlib.Topology.Connected.Clopen
 import TensorEngine.Proofs.BorelFeedback.VarDim.BalancedLocal
-import TensorEngine.Proofs.BorelFeedback.VarDim.FrozenMoments
+import TensorEngine.Proofs.BorelFeedback.VarDim.RankZeroLocal
 
 open Set Filter MeasureTheory
 open scoped ENNReal Topology Classical

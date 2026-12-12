@@ -1,7 +1,5 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.WindowSeeds
-import TensorEngine.Proofs.BorelFeedback.VarDim.PrefixTransport
-import TensorEngine.Proofs.BorelFeedback.VarDim.ScalarEvaluation
 import TensorEngine.Proofs.BorelFeedback.VarDim.ScalarRates
+import TensorEngine.Proofs.BorelFeedback.VarDim.TerminalWindowTransfer
 
 open Set Filter Finset MeasureTheory
 open scoped ENNReal Topology Classical

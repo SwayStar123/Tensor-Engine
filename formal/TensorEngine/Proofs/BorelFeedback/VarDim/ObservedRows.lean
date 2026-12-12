@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.ClassFactor
+import TensorEngine.Proofs.BorelFeedback.VarDim.Model
 
 open Set Filter Finset MeasureTheory
 open scoped ENNReal Topology Classical

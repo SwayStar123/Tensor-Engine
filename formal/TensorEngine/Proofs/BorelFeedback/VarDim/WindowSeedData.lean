@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.WindowCore
+import TensorEngine.Proofs.BorelFeedback.VarDim.ActiveWindow
 import TensorEngine.Proofs.BorelFeedback.VarDim.ScalarEvaluation
 
 open Set Filter Finset MeasureTheory

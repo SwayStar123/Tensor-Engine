@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.BorelFeedback.VarDim.WindowCore
-import TensorEngine.Proofs.Programs.Measurable.ACStep
 
 open Set Filter Finset MeasureTheory ProbabilityTheory
 open scoped ENNReal Topology Classical

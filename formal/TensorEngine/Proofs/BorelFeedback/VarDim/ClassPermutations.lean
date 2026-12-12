@@ -1,5 +1,5 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.WindowCore
 import Mathlib.GroupTheory.Perm.ViaEmbedding
+import TensorEngine.Proofs.BorelFeedback.VarDim.Model
 
 open Set Finset Filter MeasureTheory ProbabilityTheory
 open scoped ENNReal Topology

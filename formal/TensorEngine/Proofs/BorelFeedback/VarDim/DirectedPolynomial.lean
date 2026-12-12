@@ -1,4 +1,5 @@
 import TensorEngine.Proofs.BorelFeedback.VarDim.DirectedProducts
+import TensorEngine.Proofs.BorelFeedback.VarDim.Generalizations
 
 open Set Finset Filter MeasureTheory
 open scoped ENNReal Topology Classical

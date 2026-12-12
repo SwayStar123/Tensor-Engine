@@ -1,4 +1,5 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.WindowClassBudget
+import TensorEngine.Proofs.BorelFeedback.VarDim.ClassFactor
+import TensorEngine.Proofs.BorelFeedback.VarDim.RetainedProjection
 
 open Set Finset Filter MeasureTheory
 open scoped ENNReal Topology Classical

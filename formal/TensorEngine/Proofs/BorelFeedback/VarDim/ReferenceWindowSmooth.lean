@@ -1,6 +1,6 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.WindowMagnitude
-import TensorEngine.Proofs.BorelFeedback.VarDim.SmoothWindowOsc
 import TensorEngine.Proofs.BorelFeedback.VarDim.ClassAppend
+import TensorEngine.Proofs.BorelFeedback.VarDim.SmoothWindowOsc
+import TensorEngine.Proofs.BorelFeedback.VarDim.WindowMagnitude
 
 open Set Finset Filter MeasureTheory ProbabilityTheory
 open scoped ENNReal Topology Classical

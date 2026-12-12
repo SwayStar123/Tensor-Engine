@@ -1,6 +1,6 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.WindowEnvelope
-import TensorEngine.Proofs.BorelFeedback.VarDim.ActiveWindow
 import TensorEngine.Proofs.BorelFeedback.HybridTailEstimate
+import TensorEngine.Proofs.BorelFeedback.Transfer
+import TensorEngine.Proofs.BorelFeedback.VarDim.ActiveWindow
 
 open Set Finset Filter MeasureTheory
 open scoped ENNReal Topology

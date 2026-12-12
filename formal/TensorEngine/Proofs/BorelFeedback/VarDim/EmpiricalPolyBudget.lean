@@ -1,5 +1,3 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.WindowCore
-import TensorEngine.Proofs.BorelFeedback.VarDim.WindowClassBudget
 import TensorEngine.Proofs.BorelFeedback.VarDim.RankFreeLocalization
 
 open Set Finset Filter MeasureTheory ProbabilityTheory

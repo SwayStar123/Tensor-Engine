@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.WindowNormalEquations
 import TensorEngine.Proofs.BorelFeedback.VarDim.LiftedWindowTests
 import TensorEngine.Proofs.BorelFeedback.VarDim.PopulationWindowEvidence
 

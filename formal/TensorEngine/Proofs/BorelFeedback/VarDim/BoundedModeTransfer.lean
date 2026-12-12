@@ -1,7 +1,6 @@
+import Mathlib.MeasureTheory.Function.ConditionalExpectation.Basic
 import TensorEngine.Proofs.BorelFeedback.VarDim.BoundedModesCore
 import TensorEngine.Proofs.BorelFeedback.VarDim.ModeObservations
-import TensorEngine.Proofs.BorelFeedback.VarDim.ClassPermutations
-import Mathlib.MeasureTheory.Function.ConditionalExpectation.Basic
 
 open Set Filter MeasureTheory
 open scoped ENNReal Topology
