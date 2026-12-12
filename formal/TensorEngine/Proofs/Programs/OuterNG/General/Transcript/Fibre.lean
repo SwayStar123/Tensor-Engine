@@ -1,5 +1,7 @@
 import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.Geometry
 
+/-! Transcript invariance and program tangents along residual fibre shifts. -/
+
 open MeasureTheory Filter Topology
 open scoped Matrix
 

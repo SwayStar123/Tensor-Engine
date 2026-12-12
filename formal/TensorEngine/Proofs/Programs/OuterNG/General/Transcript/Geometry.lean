@@ -1,6 +1,8 @@
 import TensorEngine.Proofs.Gaussian.AdaptiveQueries.Sandwich
 import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.History
 
+/-! Block decomposition of the query kernel and two-sided residual projection. -/
+
 open MeasureTheory
 open scoped Matrix
 

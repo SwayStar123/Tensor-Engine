@@ -6,6 +6,8 @@ import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.FrameStack
 import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.FramePolynomial
 import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.StepFrame
 
+/-! Program-order induction for the residual tangent frame. -/
+
 open MeasureTheory
 open scoped Matrix
 

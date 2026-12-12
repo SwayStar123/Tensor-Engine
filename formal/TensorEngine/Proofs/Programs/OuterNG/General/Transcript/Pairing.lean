@@ -2,6 +2,8 @@ import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.Frame
 import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.PairingCore
 import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.PairingCancel
 
+/-! Truncated entry pairing with the common-base frame. -/
+
 open MeasureTheory
 
 noncomputable section

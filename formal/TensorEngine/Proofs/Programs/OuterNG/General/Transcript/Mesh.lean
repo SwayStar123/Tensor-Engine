@@ -5,6 +5,8 @@ import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.MeshGrid
 import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.MeshSum
 import Mathlib.MeasureTheory.Integral.IntervalIntegral.Basic
 
+/-! Marked mesh transport from local increment bounds and integrated conditional speed. -/
+
 open MeasureTheory ProbabilityTheory Set Filter Topology Preorder
 open scoped ENNReal ProbabilityTheory
 

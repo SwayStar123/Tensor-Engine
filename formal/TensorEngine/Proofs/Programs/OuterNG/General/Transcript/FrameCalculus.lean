@@ -2,6 +2,8 @@ import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.PathRegularity
 import Mathlib.Analysis.Calculus.ContDiff.Operations
 import Mathlib.Analysis.Normed.Module.FiniteDimension
 
+/-! Register and row differentiation for a smooth primitive program. -/
+
 open MeasureTheory
 open scoped ContDiff
 

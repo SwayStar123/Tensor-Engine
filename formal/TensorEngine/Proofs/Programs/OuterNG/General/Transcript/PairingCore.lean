@@ -5,6 +5,8 @@ import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.Leverage
 import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.CoordinateMean
 import Mathlib.MeasureTheory.Function.SpecialFunctions.Inner
 
+/-! Common-base frame tests and the likelihood derivative on a residual fibre. -/
+
 open MeasureTheory Filter Set Topology
 open scoped Matrix ENNReal RealInnerProductSpace ContDiff
 

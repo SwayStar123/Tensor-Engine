@@ -1,5 +1,7 @@
 import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.MeshChain
 
+/-! The marked endpoint plan induced by a resampling chain and its cost. -/
+
 open MeasureTheory ProbabilityTheory
 open scoped ENNReal
 

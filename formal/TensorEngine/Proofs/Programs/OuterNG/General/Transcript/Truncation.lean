@@ -4,6 +4,8 @@ import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.EndpointCompariso
 import TensorEngine.Proofs.Programs.OuterNG.General.Reduce
 import Mathlib.MeasureTheory.Function.LpSeminorm.LpNorm
 
+/-! Truncated product draws and common-input transport back to the original laws. -/
+
 open MeasureTheory ProbabilityTheory Filter
 open scoped ENNReal
 

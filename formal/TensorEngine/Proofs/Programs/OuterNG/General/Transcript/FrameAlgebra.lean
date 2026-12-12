@@ -1,6 +1,8 @@
 import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.Geometry
 import Mathlib.Analysis.InnerProductSpace.PiL2
 
+/-! Euclidean synthesis bounds for projected and labelled frame columns. -/
+
 open scoped Matrix
 
 noncomputable section

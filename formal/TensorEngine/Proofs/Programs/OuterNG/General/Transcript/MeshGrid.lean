@@ -1,5 +1,7 @@
 import Mathlib.MeasureTheory.Integral.IntervalIntegral.Basic
 
+/-! Left Riemann sums for the integrated speed of a marked path. -/
+
 open Filter MeasureTheory Set Topology
 
 noncomputable section

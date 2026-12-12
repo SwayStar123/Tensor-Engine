@@ -2,6 +2,8 @@ import TensorEngine.Proofs.Gaussian.AdaptiveQueries.Adaptive
 import TensorEngine.Proofs.AdamSde.Shift
 import Mathlib.Probability.Kernel.Composition.IntegralCompProd
 
+/-! Gaussian affine shifts, tilts, and integration against the adaptive posterior. -/
+
 open MeasureTheory ProbabilityTheory
 open scoped Matrix ENNReal ProbabilityTheory
 

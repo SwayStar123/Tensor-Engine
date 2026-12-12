@@ -3,6 +3,8 @@ import Mathlib.Analysis.Calculus.IteratedDeriv.Lemmas
 import Mathlib.Tactic.LinearCombination
 import Mathlib.Tactic.NormNum
 
+/-! Two-moment Taylor cancellation with an explicit third-order remainder. -/
+
 open MeasureTheory Set
 
 noncomputable section

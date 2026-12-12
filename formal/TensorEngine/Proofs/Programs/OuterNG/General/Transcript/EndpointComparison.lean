@@ -1,6 +1,8 @@
 import TensorEngine.Proofs.Programs.OuterNG.General.Reduce
 import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.History
 
+/-! Trace-cost bounds for removing the Gaussian part at the angular cutoff. -/
+
 open MeasureTheory ProbabilityTheory Filter
 open scoped ENNReal
 

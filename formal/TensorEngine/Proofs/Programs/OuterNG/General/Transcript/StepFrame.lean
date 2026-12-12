@@ -1,5 +1,7 @@
 import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.FramePolynomial
 
+/-! Local tangent maps and residual columns for forward and transposed MatMul. -/
+
 open scoped Matrix
 
 noncomputable section

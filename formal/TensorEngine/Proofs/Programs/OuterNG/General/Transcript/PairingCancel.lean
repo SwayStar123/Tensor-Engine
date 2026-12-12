@@ -3,6 +3,8 @@ import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.CoordinateMean
 import Mathlib.MeasureTheory.SpecificCodomains.Pi
 import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.TaylorPair
 
+/-! Coordinate averaging and weighted integration for centered entry laws. -/
+
 open MeasureTheory ProbabilityTheory Set Filter
 open scoped ENNReal Matrix
 

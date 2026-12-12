@@ -1,6 +1,8 @@
 import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.Marked
 import Mathlib.Probability.Kernel.IonescuTulcea.Traj
 
+/-! A finite Markov resampling chain with exact edge laws and a preserved mark. -/
+
 open MeasureTheory ProbabilityTheory Preorder Finset
 open scoped ProbabilityTheory
 

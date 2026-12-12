@@ -3,6 +3,8 @@ import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.History
 import Mathlib.Analysis.Calculus.ContDiff.Deriv
 import Mathlib.Analysis.Calculus.ParametricIntegral
 
+/-! Derivatives of Gaussian tests when one mean coordinate varies about a fixed base. -/
+
 open MeasureTheory Filter Set Topology
 open scoped Matrix ContDiff
 

@@ -1,6 +1,8 @@
 import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.GaussianTilt
 import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.LikelihoodBounds
 
+/-! Observed likelihood for a fibre shift and its uniform moment bounds. -/
+
 open MeasureTheory ProbabilityTheory
 open scoped Matrix ENNReal ProbabilityTheory
 

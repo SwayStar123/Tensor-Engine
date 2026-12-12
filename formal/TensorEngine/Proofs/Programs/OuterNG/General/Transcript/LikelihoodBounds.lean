@@ -3,6 +3,8 @@ import Mathlib.Analysis.Calculus.Deriv.Pow
 import Mathlib.Analysis.Calculus.IteratedDeriv.Lemmas
 import Mathlib.Analysis.SpecialFunctions.ExpDeriv
 
+/-! Single-coordinate likelihood derivatives and their score envelope. -/
+
 noncomputable section
 
 namespace TensorEngine.Programs.OuterNG.Transcript

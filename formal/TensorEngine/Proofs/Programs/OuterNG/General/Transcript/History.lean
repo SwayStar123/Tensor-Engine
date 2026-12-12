@@ -1,6 +1,8 @@
 import TensorEngine.Proofs.Gaussian.AdaptiveQueries.Adaptive
 import TensorEngine.Proofs.Programs.OuterNG.General.Perturb
 
+/-! Encoding a fixed-scalar program as adaptive scalar queries and replaying its answers. -/
+
 open MeasureTheory ProbabilityTheory
 open scoped Matrix ProbabilityTheory
 

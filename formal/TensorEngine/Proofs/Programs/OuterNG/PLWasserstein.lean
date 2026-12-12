@@ -64,7 +64,7 @@ theorem tensorWasserstein_le {n k : ℕ} {q : ℝ} (hq : 0 < q) {μ ν : Measure
     abs_of_nonneg (show 0 ≤ traceDistance v.1 v.2 from Real.sqrt_nonneg _)]
 
 /-- The tensor distance is at most √k times the sum of the sup norms. -/
-theorem traceDistance_le {n k : ℕ} (A B : Rows n k) : traceDistance A B ≤ Real.sqrt k * (‖A‖ + ‖B‖) := by
+private theorem traceDistance_le {n k : ℕ} (A B : Rows n k) : traceDistance A B ≤ Real.sqrt k * (‖A‖ + ‖B‖) := by
   have hM : 0 ≤ ‖A‖ + ‖B‖ := by positivity
   have hms (c : Fin k) : Stab.ms (fun i => A i c - B i c) ≤ (‖A‖ + ‖B‖) ^ 2 := by
     unfold Stab.ms

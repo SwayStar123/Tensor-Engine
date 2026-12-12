@@ -1,5 +1,7 @@
 import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.MeshBounds
 
+/-! Finite-moment bounds for sums of centered mesh increments. -/
+
 open MeasureTheory
 open scoped ENNReal RealInnerProductSpace
 

@@ -1,6 +1,8 @@
 import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.FrameCalculus
 import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.FrameAlgebra
 
+/-! Isometric insertion of new register and MatMul slots into row coordinates. -/
+
 noncomputable section
 
 namespace TensorEngine.Programs.OuterNG.Transcript

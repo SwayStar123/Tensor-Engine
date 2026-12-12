@@ -2,6 +2,8 @@ import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.History
 import TensorEngine.Proofs.Programs.OuterNG.General.Reduce
 import Mathlib.MeasureTheory.Function.LpSeminorm.LpNorm
 
+/-! Clipping and restandardization of individual entry distributions. -/
+
 open MeasureTheory ProbabilityTheory Filter
 open scoped ENNReal
 

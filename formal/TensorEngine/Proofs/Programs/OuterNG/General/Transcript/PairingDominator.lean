@@ -2,6 +2,8 @@ import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.CoordinateMean
 import TensorEngine.Proofs.Programs.OuterNG.RowGrowth
 import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.EndpointComparison
 
+/-! Integrable majorants for differentiation and pairing with the frame. -/
+
 open MeasureTheory Set
 open scoped Matrix ContDiff
 

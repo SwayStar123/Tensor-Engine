@@ -1,5 +1,7 @@
 import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.FrameStack
 
+/-! Polynomial majorants for frame coefficients under shifts and extensions. -/
+
 open MeasureTheory
 
 noncomputable section
