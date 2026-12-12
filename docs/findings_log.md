@@ -5,16 +5,37 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 
 ## 2026-12-12 — Eight smaller Adam eps in V4.1
 
-Earlier-block queries first see a key at q = r, not necessarily at q = 0. Positive top-k preserves that row
-support on matching keys. The old unknown read lost both score paths, leaving 15 of 83 eps unsized in reduced
-DeepSeek-V4.1. The lag read places both. It witnesses some key, not which one: at T = 6, r = 2, the last of
-three pooled keys is never visible. A selector loss still assumes two competing classes and live branches.
+In reduced DeepSeek-V4.1 the unknown reads of earlier-block scores left 15 of 83 Adam eps unsized.
+Query q sees min(keys, floor(q/r)) slots. A positive top-k preserves a survivor, not its location.
+A whole-row read through a sink needs one survivor; the selector loss needs two competing classes
+(q ≥ 2r here), live branches and nondegenerate error. All 15 now size at init. The six selector weights
+and encoder pooled value projection keep their old orders. The aligned and lower staircase checks pass
+on these gradient readings; they do not prove attainment.
 
-All 15 now size at the init reading. Against the trained-gradient fallback, with width n and depth L,
-the factors are 1/√n for encoder pool-logit weights and norm gain, 1/√L for global KV and encoder norm,
-1/√(Ln) for global KV norm, and 1/(n√L) for encoder collapse matrix and base (alpha another 1/√n).
-The six selector weights and encoder pooled value projection keep their orders. Both staircase brackets
-pass. Gradient attainment remains a premise.
+The other eight eps, before the common batch factor. Old: trained-gradient fallback. Powers are
+(width n, depth L). Measured init per-entry gradient RMS: next-byte CE plus summed layer indexer KL,
+batch 8 × 64, four experts, granularity one. Log-log slopes on n = 64,128,256,512 × L = 2,4,8;
+means and marginal 95% Student intervals over 16 seeds. E = enc.0.attn.body, W = weight.
+
+|parameter|old|new|n slope [95%]|L slope [95%]|
+|---|---|---|---|---|
+|E.wgate_c.W|0,−1|−½,−1|−.470 [−.508,−.431]|−.997 [−1.029,−.965]|
+|E.c_norm.W|0,−1|−½,−1|−.469 [−.516,−.422]|−.974 [−1.022,−.926]|
+|enc_collapse.fn.W|0,−1|−1,−1.5|−1.058 [−1.131,−.985]|−1.222 [−1.388,−1.056]|
+|enc_collapse.alpha|0,−1|−1.5,−1.5|−1.686 [−1.873,−1.499]|−1.104 [−1.444,−.764]|
+|enc_collapse.base|0,−1|−1,−1.5|−1.062 [−1.197,−.927]|−1.204 [−1.431,−.978]|
+|enc_norm.W|−1,0|−1,−½|−1.055 [−1.112,−.999]|−.414 [−.483,−.345]|
+|wkv_global.W|0,0|0,−½|−.059 [−.112,−.007]|−.418 [−.480,−.356]|
+|kv_global_norm.W|0,0|−½,−½|−.522 [−.580,−.464]|−.462 [−.529,−.395]|
+
+The init sums over heads and decoder reuses gain √n and √L, not n and L. Collapse sees the transverse
+stream difference 1/(L√n), not the common radial direction. The global projection's width miss did not
+repeat (64 seeds, L = 2, batch 2: +.005 [−.033,.043]). Five depth intervals miss. A matched 64-seed CE
+probe at n = 128 found the reuse gain (+.503) but a falling encoder collapse RMS (2.23 → 2.06).
+Residual variance of order 1/L on top of the initial stream makes inverse RMS gains vary at small L.
+Scaling residual outputs by 0.1 flattened that RMS (2.01 → 2.00) and brought all five intervals over the
+predictions. This supports a finite-depth effect, not a change of power. The readings assume negligible
+norm floors.
 
 ## 2026-12-12 — Floor bound and norm's saturate are the core's; the next blocker is init coherence at attention scores
 
