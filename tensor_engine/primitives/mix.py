@@ -39,7 +39,7 @@ from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, NOTHING, X, Abse
                         activation_gain, aligned_gain, claim, common_part, present, semantics, str_eq)
 from ..rulelang.vocabulary import fixes_sums
 from ..index_maps import FREE, at_least, broadcast_extent, extents
-from .base import (first_order, ALL, AT_LEAST, EXACT, SCALE, Base, BaseValue, Dependence, OwnGains, Primitive, Sums,
+from .base import (first_order, ALL, AT_LEAST, EXACT, SCALE, Base, BaseValue, Dependence, OwnGains, Primitive,
                    UnsupportedFirstStepError, attr_axes, backward_sum, derived_factor, gradient_formed, grown_attr_axes,
                    passes, product_sum, rescaled, conditional_mean, weights_logits)
 from .base import coherent_sum
@@ -222,9 +222,6 @@ class Mix(BaseValue, Primitive):
     def own_stated(self, op, assumptions=None):
         return super().own_stated(op, assumptions) + ((ORTHOGONAL_TERMS,) * (not coherent_sum(op, assumptions, OVER)))
 
-    def keeps_entries(self, op):
-        return False
-
     rule_set = rulelang.RuleSet(
         "mix",
         # coherent at init along some summed dims (weights and values share a random source or correlate along them,
@@ -256,8 +253,6 @@ class Mix(BaseValue, Primitive):
     claims = rule_set.claims()
 
     builders = ("mix",)
-
-    sums = Sums.DECLARED
 
     def pair_inputs(self, op):
         if op.attrs.get("keys") is None:

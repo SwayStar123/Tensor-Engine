@@ -75,7 +75,8 @@ from ..claims.core import PROBABILITY_WEIGHTS, Claim
 from ..exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
 from ..netsor import Outside
 from ..overlap import Carry
-from ..graph import AVERAGED, DENSE, Dim
+from ..graph import AVERAGED, DENSE, SUMMED, Dim
+from ..defn import contractions, term
 from ..index_maps import POSITION_WISE, IndexMap, Map, position_map, unknown
 from ..defn.reads import axis_links as derived_axis_links, reads as derived_reads
 from ..uniform_value import ZERO_VALUE
@@ -83,9 +84,12 @@ from ..param_geometry import is_lookup_input
 from ..physical_layout import factors
 
 if TYPE_CHECKING:
+    import torch
+    from ..assumptions import NotDerived
+    from ..crossover import BaseCount
     from ..defn.term import Defn
     from ..effective_positions import EffectivePositions
-    from ..graph import CountExpr, Dim, Graph, Op, Tensor
+    from ..graph import CountExpr, Graph, Op, Tensor
     from ..provenance import Parity
     from ..solve import Derivation
 
@@ -527,11 +531,15 @@ class Primitive:
     tp_layout_transform: bool = False   # Top: `tp.program` refuses a noncanonical layout the op does not convert
     # each output entry reads only the inputs' entries at the same place
     elementwise: bool = False   # Top: no entrywise read is derived (`local_along`, `parts`, `pair_inputs`)
-    sums: Sums | str | None               # stated by every primitive; a str names undeclared sums (they raise)
     # a normalisation of exp-logits: (its count's expression, the inputs its logits read; None: every input)
     normalises: tuple[Any, tuple[int, ...] | None] | None = None    # Probed: `soundness.check_normalises`
     # its output is its input plus its parameter (x + b): a zero-initialised one passes x at init (`_passes_at_init`)
     adds_param: bool = False    # Top: no pass-through is derived
+
+    @property
+    def sums(self) -> Sums | str | None:
+        """A sum rule declares its accumulations. Undeclared sums or their absence must be explicit."""
+        return Sums.DECLARED if type(self).sum_rule is not Primitive.sum_rule else None
 
     def gradient_order(self, op: Op, i: int | None) -> int | None:
         """The order of the output's dependence on a change of input ``i`` (None: the op's own parameter) at the generic
@@ -545,6 +553,8 @@ class Primitive:
             layouts = [tensor.physical_layout for tensor in op.inputs]
             if layouts and layouts[0] is not None and all(layout == layouts[0] for layout in layouts[1:]):
                 return layouts[0]
+        if len(op.inputs) == 1 and (defn := self.defn(op)) is not None:
+            return contractions.output_layout(op, defn)
         return None
 
     def layout_map(self, op: Op, layout: tuple) -> tuple | None:
@@ -655,7 +665,8 @@ class Primitive:
         where it knows them: what locates a crossover the derivation's exponents drop (`crossover.crossovers`). A claim
         count none of them is has an unknown base value.
         Top: no base count leaves a crossover's base value unknown (unlocated)."""
-        return ()
+        defn = self.defn(op)
+        return () if defn is None else tuple(contractions.tap_counts(defn))
 
     def update_fan_in(self, op: Op, graph) -> "BaseCount | None":
         """The fan-in count of its parameter's update read (`finite_width`): its one `base_counts` fan-in (None: none,
@@ -1060,6 +1071,9 @@ class Primitive:
         """Whether each output entry is the input entry at the same place, up to constants (the frontend's walk to
         a fixed table added upstream); None: not declared.
         Top: undeclared, no entry tail is derived, `parts` stops and the frontend's table walk refuses."""
+        defn = self.defn(op)
+        if defn is not None and any(map(contractions.contracts, term.walk(defn.out))):
+            return False
         return None
 
     def entry_tail(self, op: Op, tails: list[Tail | None]) -> Tail | None:
@@ -1170,6 +1184,9 @@ class Primitive:
     def count_dims(self, op: Op) -> tuple[Dim, ...]:
         """Counts of the op's reductions, as dims of `graph.COUNT` names. By default its averaged count
         (`Dependence.averaged`); a `graph.SUMMED` count is included in `rules.summed_dims`."""
+        defn = self.defn(op)
+        if defn is not None and isinstance(defn.out, term.Fold) and defn.out.name:
+            return (Dim(SUMMED, defn.out.count),)
         averaged = self.dependence(op).averaged
         return () if averaged is None else (Dim(AVERAGED, averaged),)
 
@@ -1235,6 +1252,13 @@ class Primitive:
         """The inputs whose key axis the output's layout keeps (`key_axis`): those passing pairs (`pair_inputs`) and
         those each output entry reads at its own position and key (`index_map`, a position-wise op's)."""
         same = (i for i, m in enumerate(self.index_map(op).inputs) if m.kind == "identity" and m.keys == "identity")
+        defn = self.defn(op)
+        if defn is not None:
+            keys = {lab for lab in defn.out.labels if lab.sort == term.KEY}
+            if keys:
+                return tuple(sorted(t.index for t in term.walk(defn.out) if isinstance(t, term.Input)
+                                    and any(lab.sort == term.POSITION for lab in t.labels)
+                                    and keys.intersection(t.labels)))
         return tuple(sorted({*self.pair_inputs(op), *same}))
 
     def pairwise_key_inputs(self, op: Op) -> tuple[int, ...]:

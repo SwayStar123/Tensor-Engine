@@ -24,14 +24,13 @@ from ..objectives import CROSS_ENTROPY
 from .. import certified, provenance, rulelang
 from ..assumptions import ACTIVATION_ALIGNMENT, BACKWARD_ALIGNMENT, Stated
 from ..capture import averaged
-from ..crossover import BaseCount
 from ..graph import DENSE, Dim, Graph, Tensor
 from ..lipschitz import OpBound, least
 from ..rulelang import (DX, G, NOTHING, X, Acting, And, Cat, Expr, If, Let, OnTestedInput, Ref, Str, Sum, Term, Under,
                         Var, claim, present_, str_eq)
 from ..rulelang import semantics
 from . import linear
-from .base import (first_order, PARAM, Dependence, OwnGains, Primitive, Sums, backward_sum, gradient_formed, product_sum, rescaled,
+from .base import (first_order, PARAM, Dependence, OwnGains, Primitive, backward_sum, gradient_formed, product_sum, rescaled,
                    weight_gradient, weight_std, use_positions)
 
 TAP_INDEPENDENCE = Stated(
@@ -89,16 +88,11 @@ class ShortConv(Primitive):
     gradient_order = first_order
     affine = True
 
-    def keeps_entries(self, op):
-        return False
-
     def vanishing_order(self, op, orders, n):
         """Per channel a tap-weighted sum over positions: at the first position its first tap times the input."""
         return None if op.param is None or op.param.zero_init else orders.of(op.inputs[0], n)
 
     builders = ("shortconv",)
-
-    sums = Sums.DECLARED
 
     def sum_rule(self, op, d):
         """The window sum over the K taps (`product_sum`; claims.SHORTCONV_WINDOW: random taps CLT under
@@ -128,10 +122,6 @@ class ShortConv(Primitive):
     rule_set = rulelang.RuleSet("shortconv", forward=FORWARD, delta=DELTA, backward=(BACKWARD,),
                                 param_activation=X)         # dw[c, j] = g_t[c] x_{t-j}[c] per position
     claims = rule_set.claims()
-
-    def base_counts(self, op, graph):
-        kernel = op.attrs["kernel"]
-        return (BaseCount("taps", f"taps {kernel.name}", kernel.size, kernel.base_size),)
 
     def param_roles(self, op):
         return ("diag",) * (len(op.param.shape) - 1) + ("in",)      # per channel, its taps summed over the window

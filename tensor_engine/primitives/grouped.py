@@ -60,9 +60,6 @@ class Grouped(MatrixUse):
 
     builders = ("grouped", "grouped_conv")
 
-    def keeps_entries(self, op):
-        return False
-
     @staticmethod
     def grouped(graph: Graph, x: Tensor, group: Dim, out: Dim | tuple[Dim, ...], name: str, zero_init: bool = False,
                 positions: Mono | None = None, uses: Mono | None = None, base_uses: int | None = None,

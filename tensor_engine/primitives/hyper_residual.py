@@ -9,7 +9,7 @@ from ..capture import factor_scale, join_scaled, leading_indices
 from ..claims import COEFFICIENT_GRADIENT
 from ..errors import DerivationError
 from ..exponents import ONE, Mono, mono_max
-from ..graph import SUMMED, Dim, Graph, Tensor, total_size
+from ..graph import Graph, Tensor, total_size
 from ..defn import term
 from ..objectives import CROSS_ENTROPY
 from ..lipschitz import OpBound, factor, least
@@ -18,7 +18,7 @@ from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, Absent, Acting, And, 
                         Under, Var, activation_gain, claim, common_part, present, present_, str_eq)
 from ..rulelang import semantics
 from .base import (first_order, ALL, AT_LEAST, BUFFERS_DIFFER, EXACT, IDENTICAL_PART, NONNEGATIVE, POSITIVE, Base,
-                   BaseValue, Dependence, DepthShare, KeepsStreamMoment, OwnGains, Primitive, Retention, Sums,
+                   BaseValue, Dependence, DepthShare, KeepsStreamMoment, OwnGains, Primitive, Retention,
                    backward_sum, buffers_differ, centred_write, entry_floor, gradient_formed, identical_share, mix,
                    passes, rescaled, stream_depth_sums)
 from .base import forward_accumulation
@@ -110,9 +110,6 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
     stream_role = "update"
     assumes = (FIXED_MIXING, PRODUCT_CHANGE_MOMENTS)
 
-    def keeps_entries(self, op):
-        return False
-
     rule_set = rulelang.RuleSet(
         "hyper_residual",
         # the start transported by the mixings plus the writes summed over depth
@@ -138,8 +135,6 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
     claims = rule_set.claims()
 
     builders = ("hyper_residual",)
-
-    sums = Sums.DECLARED
 
     def multiplicative_inputs(self, op):
         return ((0, 1), (3, 2))
@@ -382,9 +377,6 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
     def lineage(self, op, ins, sweep):
         # X'_k = sum_j M_jk X_j: every stream reads every other's entries
         return lineage.merged(lineage.spread(read, op.output.dims) for read in ins)
-
-    def count_dims(self, op):
-        return (Dim(SUMMED, op.attrs["depth"]),)
 
     def dependence(self, op):
         # stream and branch: a sum of independent parts (FIXED_MIXING covers the mixing's dependence on the stream and

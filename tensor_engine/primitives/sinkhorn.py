@@ -15,7 +15,7 @@ from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Regime, Require, Var, claim, present
-from .base import Dependence, MixingBound, Primitive
+from .base import Dependence, ForwardSum, MixingBound, Primitive
 
 ROWS = Var("rows_size")
 
@@ -91,12 +91,8 @@ class Sinkhorn(Primitive):
     kind = "sinkhorn"
     sums_operands = False
     unit_constant = False
-    layout_preserving = True
     assumes = (BOUNDED_LOGITS,)
     normalises = (ROWS, (0,))           # alternating row and column normalisations of exp(logits), rows = cols
-
-    def keeps_entries(self, op):
-        return False
 
     builders = ("sinkhorn",)
 
@@ -104,6 +100,11 @@ class Sinkhorn(Primitive):
     # one the diagonal scalings annihilate: those sums tend to zero, cancelling beyond independent terms,
     # by a per-sweep factor no rule derives (not `BOUNDED_PARTIAL_SUMS`)
     sums = "its backward normalisation sums (no gain from structure)"
+
+    def forward_sums(self, op):
+        # its rows' and columns' normalisations: every entry in (0, 1], its last step normalising the columns (bounded)
+        return (ForwardSum("rows", op.attrs["rows"].size, True, (("attr", "rows", 0),)),
+                ForwardSum("columns", op.attrs["cols"].size, True, (("attr", "cols", 0),)))
 
     def capture_law(self, op, laws, scales):
         return Law.MEAN

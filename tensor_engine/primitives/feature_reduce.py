@@ -16,7 +16,7 @@ from ..lipschitz import OpBound, extent
 from ..rulelang import Var, linear_reduction
 from ..tp.claim_bridge import sum_power
 from .base import (first_order, NONNEGATIVE, NORMALISED, POSITIVE, SUBGAUSSIAN, Accumulation, Dependence, Primitive,
-                   Sums, Tail, bounded, derived_factor, feature_sum_axis, independent_along, passes, rescaled, restricted,
+                   Tail, bounded, derived_factor, feature_sum_axis, independent_along, passes, rescaled, restricted,
                    scaled_tail, NONPOSITIVE)
 from .base import PhysicalSumAxis, forward_accumulation
 
@@ -65,9 +65,6 @@ class FeatureReduce(Primitive):
     # `init_parity` reads a sum coherent (an upper bound) along dims its entries may share a source or a mean along
     rule_set = linear_reduction("feature_reduce", SIZE, coherent=True)
 
-    def keeps_entries(self, op):
-        return False
-
     def own_stated(self, op, assumptions=None):
         coherent = assumptions is None or rules.init_coherent(op, assumptions)
         return super().own_stated(op, assumptions) + ((INIT_MEAN_READING,) if coherent else ())
@@ -88,25 +85,6 @@ class FeatureReduce(Primitive):
         slots = self._layout_slots(op)
         return tuple((slot, ("attr", "over", i)) for i, axis in enumerate(op.attrs["reduce_axes"])
                      if isinstance(slot := slots.get(axis), tuple))
-
-    sums = Sums.DECLARED
-
-    def output_layout(self, op):
-        layout = op.inputs[0].physical_layout
-        if layout is None:
-            return None
-        reduced = {axis % len(layout) for axis in op.attrs["reduce_axes"]}
-        feature_slots = sum(isinstance(axis, Dim) and (op.attrs["keepdim"] or index not in reduced)
-                            for index, axis in enumerate(layout))
-        if feature_slots != len(op.output.dims):
-            return None
-        outputs = iter(op.output.dims)
-        result = []
-        for index, axis in enumerate(layout):
-            if index in reduced and not op.attrs["keepdim"]:
-                continue
-            result.append(next(outputs) if isinstance(axis, Dim) else axis)
-        return tuple(result)
 
     @staticmethod
     def feature_reduce(graph: Graph, x: Tensor, over, out, name: str, operation: Operation,

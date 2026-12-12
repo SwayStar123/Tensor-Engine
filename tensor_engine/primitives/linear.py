@@ -27,7 +27,7 @@ from ..rulelang import (COHERENT_SIZE, DX, G, K, NOTHING, ONE_, TRAINING, X, Abs
                         str_eq)
 from ..defn import term
 from .base import (first_order, EXACT, MAPS, PARAM, POSITION, SUBGAUSSIAN, Accumulation, Base, BaseValue, Dependence,
-                   InitRows, Primitive, Sums, Tail, UnsupportedFirstStepError, declared_positions, derived_factor,
+                   InitRows, Primitive, Tail, UnsupportedFirstStepError, declared_positions, derived_factor,
                    fresh_use, gradient_formed, linked_slots, normalised_over, param_along, passes, per_entry_support,
                    rescaled, sign_symmetric_draw, stored_std, unknown_value, use_positions, weight_gradient, weight_std)
 from .base import REFRESHED, forward_accumulation
@@ -255,7 +255,6 @@ def _matmul(op, x, w, ctx):
 
 class MatrixUse(Primitive):
     """y = k W x per matrix or member: the rules `Linear` and `Grouped` share."""
-    sums = Sums.DECLARED
     equivariant = True
     affine = True
     output_factor = True
@@ -270,15 +269,6 @@ class MatrixUse(Primitive):
         count = math.inf if any(growing(d.size) for d in fan_in) else orders.numel(fan_in)
         x = orders.of(op.inputs[0], count)
         return None if x is None else min(n, x)
-
-    def output_layout(self, op):
-        x = op.inputs[0]
-        layout = x.physical_layout
-        if layout is not None and len(layout) >= len(x.dims):
-            feature_start = len(layout) - len(x.dims)
-            if layout[feature_start:] == x.dims:
-                return (*layout[:feature_start], *op.output.dims)
-        return None
 
     def layout_map(self, op, layout):
         """The input's feature dims become the output's where the layout places them: anywhere for a convolution's
@@ -671,9 +661,6 @@ class Linear(BaseValue, InitRows, MatrixUse):
     unit_constant = False
     gradient_order = first_order
     first_step_profile = MAPS  # `Stat.profile`: its random map flattens it; the gradient law reads it per row
-
-    def keeps_entries(self, op):
-        return False
 
     def refreshed_positions(self, op, coherent):
         """Its builder counts its prefix into P_eff: each coherent growing prefix axis one position (``common_part``),
