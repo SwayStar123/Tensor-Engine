@@ -74,6 +74,17 @@ def test_exact_rewrites_keep_the_witness(written, wrapper):
     assert ("y", premise.name) in d.refuted_premises
 
 
+@pytest.mark.parametrize("written,premise", [(False, BOUNDED_CENTRED_SHARE), (True, UNCORRELATED_WRITES)])
+def test_zero_init_override_keeps_the_affine_witness(written, premise):
+    graph = model(written=written, wrapper="bias", residue=False)
+    declared = derive_for(graph, ADAM)
+    graph.params["zero_bias"].zero_init = False
+    drawn = derive_for(graph, ADAM)
+    overridden = derive_for(graph, ADAM, init={"zero_bias": "zero"})
+    assert ("y", premise.name) not in drawn.refuted_premises
+    assert ("y", premise.name) in overridden.refuted_premises == declared.refuted_premises
+
+
 def test_joint_ray_is_recorded_without_a_coordinate_axis_witness():
     g = Graph()
     i, h, k = g.dim("in", base_size=8), g.dim("h", width=1, heads=1, base_size=64), g.dim("k", base_size=8)

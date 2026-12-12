@@ -159,7 +159,7 @@ def _centred_share_failure(op, d) -> Annotated[tuple[str, str | None] | None, Re
         return None
     x = op.inputs[0]
     rows = measurable.rows(d)
-    with provenance.scoped(rows.init):
+    with provenance.scoped():
         terms = affine_lineage.terms(x, lambda t: rows.zeros[t.name])
     for term in (t for t in terms if t.source is None):
         rest = terms.keys() - {term}
