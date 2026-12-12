@@ -519,7 +519,34 @@ def first_order(self, op: Op, i: int | None) -> int:
     return 1
 
 
-class Primitive:
+class TapeLowering:
+    """Execution on series, separate from the primitive's theory rules."""
+
+    def limit(self, op: Op, model, xs: list, layer: int, name: str):
+        """The output's tape node from the inputs' (which series operation the op is)."""
+        from ..defn.limit import lower
+        return lower(self.defn(op).out, op, model, xs, layer, name)
+
+    def tp_layout_transform(self, op: Op) -> bool:
+        """Whether the tape converts to and from physical storage itself."""
+        from ..defn.movement import physical
+        return physical(op, self.defn(op).out)
+
+    # its `limit` implements extended-real scores via `tp.tape.Node.mask`
+    def limit_masked(self, op: Op) -> bool:
+        from ..defn.limit import masked
+        return masked(op, self.defn(op).out)
+
+    def limit_fluctuation(self, op: Op, model, layer: int, exponent, coef) -> tuple | None:
+        """(exponent, coefficient) of an init fluctuation carried from input 0 to a zero-limit output (an op linear in
+        that input with a deterministic coefficient carries it); None: no rule, and the limit refuses that output (a
+        zero limit read off a fluctuating input is not an exact zero).
+        Top: the limit refuses an undeclared fluctuation."""
+        from ..defn.limit import fluctuation
+        return fluctuation(self.defn(op).out, op, model, layer, exponent, coef)
+
+
+class Primitive(TapeLowering):
     kind: str                               # the `Op.kind` it handles (every primitive declares these four)
     # names of the claims its module holds or its rules name (`CLAIMS_USED`)
     claims: tuple[str, ...] = ()    # Top: a kind naming none is credited with none (`verification`: never proved)
@@ -1678,30 +1705,6 @@ class Primitive:
         """The rows a windowed use's first update is built from (`validate.FIRST_STEP_ALIGNMENT`): its executed input
         ``x`` (``size``: dim -> its executed size) as (rows, members, slots) in float64, or why there are none."""
         return f"{op.kind} reads no first-step rows of its window (`Primitive.first_step_rows`)"
-
-    # ----- the infinite-width limit (`tp.program.LimitModel`) ----------------------------------------------------
-    def limit(self, op: Op, model, xs: list, layer: int, name: str):
-        """The output's tape node from the inputs' (which series operation the op is)."""
-        from ..defn.limit import lower
-        return lower(self.defn(op).out, op, model, xs, layer, name)
-
-    def tp_layout_transform(self, op: Op) -> bool:
-        """Whether the tape converts to and from physical storage itself."""
-        from ..defn.movement import physical
-        return physical(op, self.defn(op).out)
-
-    # its `limit` implements extended-real scores via `tp.tape.Node.mask`
-    def limit_masked(self, op: Op) -> bool:
-        from ..defn.limit import masked
-        return masked(op, self.defn(op).out)
-
-    def limit_fluctuation(self, op: Op, model, layer: int, exponent, coef) -> tuple | None:
-        """(exponent, coefficient) of an init fluctuation carried from input 0 to a zero-limit output (an op linear in
-        that input with a deterministic coefficient carries it); None: no rule, and the limit refuses that output (a
-        zero limit read off a fluctuating input is not an exact zero).
-        Top: the limit refuses an undeclared fluctuation."""
-        from ..defn.limit import fluctuation
-        return fluctuation(self.defn(op).out, op, model, layer, exponent, coef)
 
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
     def first_step(self, op: Op, xs: list, y: Moments, sc):

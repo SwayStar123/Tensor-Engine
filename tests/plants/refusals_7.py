@@ -417,7 +417,9 @@ def _limit(attrs, layout=None, mask=None, kept=True):
     x = SimpleNamespace(mask=mask, pairwise=True, shape=(2, 3, 4), axes=("B", "P", "K", A))
     model = SimpleNamespace(fn=lambda op: None, layout=SimpleNamespace(base={}),
                             fixed_map=lambda *args, **kwargs: SimpleNamespace(shape=(2, 3, 4) if kept else (9, 9, 9)))
-    return RESHAPE.limit(reshape_op(attrs, (A,), (A,), layout), model, [x], 0, "y")
+    from tensor_engine.graph import Op, Tensor
+    op = Op("reshape", (Tensor("x", (A,), layout=layout),), Tensor("y", (A,)), attrs=attrs)
+    return RESHAPE.limit(op, model, [x], 0, "y")
 
 
 RESHAPE_PLANTS = {

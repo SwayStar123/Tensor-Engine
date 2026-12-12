@@ -1,6 +1,8 @@
 """Structural facts about contractions and reductions."""
 from __future__ import annotations
 
+import math
+
 from ..graph import Dim
 from . import term
 
@@ -103,7 +105,8 @@ def row(out):
         if axis.sort != term.POSITION or not isinstance(z, term.Co) or z.fn != "where":
             return None
         shown, x, hidden = z.args
-        if not (isinstance(shown, term.Pred) and isinstance(hidden, term.Const) and hidden.value == -float("inf")
+        if not (isinstance(shown, term.Pred) and isinstance(hidden, term.Const) and math.isinf(hidden.value)
+                and hidden.value < 0
                 and isinstance(x, term.Input) and out.labels == x.labels and out.args[1].pred[1] == axis):
             return None
     return axis, z, sink

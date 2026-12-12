@@ -557,10 +557,11 @@ def _physical(out, op, model, x, name):
 
     if movement.window(out):
         _require_layouts(op, op.inputs[0].physical_layout, op.output.physical_layout, refusal=LimitRefusal)
+        source = PhysicalLayout(op.inputs[0], model)
     else:
         model.validate_axes(x, op.inputs[0], op, name)
-    shape = op.attrs.get("input_shape") or op.inputs[0].physical_layout
-    source = PhysicalLayout(op.inputs[0], model, shape, op.attrs.get("input_sizes", ()))
+        shape = op.attrs["input_shape"] or op.inputs[0].physical_layout
+        source = PhysicalLayout(op.inputs[0], model, shape, op.attrs["input_sizes"])
     target = PhysicalLayout(op.output, model)
     fn = model.fn(op)
 
@@ -607,7 +608,7 @@ def _view(op, model, xs, name):
     if op.inputs[0].physical_layout is None and xs[0].pairwise:
         if "physical_index" in op.attrs:
             raise LimitRefusal(f"{name}: a pairwise tensor's physical index requires a physical layout")
-        if tuple(op.attrs.get("order", (0, 1, 2))[:3]) != (0, 1, 2):
+        if "order" in op.attrs and tuple(op.attrs["order"][:3]) != (0, 1, 2):
             raise LimitRefusal(f"{name}: moving pairwise position axes requires a physical layout")
         selected = op.attrs.get("position_index")      # an integer index removes its axis
         removed = {selected[0] % len(xs[0].axes)} if selected and _is_integer(selected[1]) else set()
