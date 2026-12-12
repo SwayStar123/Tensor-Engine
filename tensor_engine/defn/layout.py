@@ -4,6 +4,21 @@ from ..physical_layout import factors, fixed_extent
 from . import contractions, pointwise, term
 
 
+def placement(op, defn):
+    """The axes known even when their extents are not, for the next operation to bind."""
+    if defn is None or term.UNPLACED in defn.out.labels:
+        return None
+    axes = []
+    for i, lab in enumerate(defn.out.labels):
+        if lab.sort == term.BATCH:
+            axes.append("batch")
+        elif lab.sort == term.FEATURE:
+            axes.append(("mul", *(l.dim for l in lab.packed)) if lab.packed else lab.dim)
+        else:
+            axes.append(("position", op.output.name, i))
+    return tuple(axes)
+
+
 def output_layout(op, defn):
     layouts = [tensor.physical_layout for tensor in op.inputs]
     if layouts and layouts[0] is not None and all(layout == layouts[0] for layout in layouts[1:]):

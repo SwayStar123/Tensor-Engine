@@ -228,11 +228,24 @@ def _rows(request, a, b, statistic):
     return result[index].reshape(a.shape)
 
 
+def _row_axes(labels, over, rank, explicit=False):
+    """A row probe may omit positions before a feature suffix, never an explicitly numbered axis."""
+    if len(labels) == rank and term.UNPLACED not in labels:
+        return tuple(labels.index(lab) for lab in over)
+    if explicit:
+        return None
+    suffix = tuple(reversed(labels))
+    axes = tuple(suffix.index(lab) for lab in over)
+    if not axes or max(axes) >= rank or any(lab.sort != term.FEATURE for lab in suffix[:max(axes) + 1]):
+        return None
+    return tuple(rank - 1 - i for i in axes)
+
+
 def _measure(request, nodes, step):
     import torch
 
     from ..torch_ops import per_group
-    from .run import _Interpreter, _aligned, _flat, _spread
+    from .run import _Interpreter, _aligned, _spread
     for idx, t in enumerate(nodes):
         if isinstance(t, term.Red) and t.how == "max":
             # The maximum witnesses a finite key. Unknown logits are finite; -inf is structural.
@@ -258,7 +271,10 @@ def _measure(request, nodes, step):
             if scores is None or t.along not in scores.labels:
                 return False
             row = step.constants[0].to(getattr(step.ctx, "dtype", step.constants[0].dtype))
-            axis = _flat(_spread(row, scores.labels)).index(t.along)
+            axes = _row_axes(scores.labels, (t.along,), row.ndim)
+            if axes is None:
+                return False
+            axis, = axes
             return _rows(f"{request}{nodes.index(scores)} ", row.amin(axis), row.amax(axis), False)
         if not (isinstance(t, term.Red) and isinstance(t.arg, term.Co) and t.arg.fn == "sq"):
             continue
@@ -270,9 +286,11 @@ def _measure(request, nodes, step):
         if not isinstance(source, term.Input):
             return False
         row = step.constants[source.index].to(step.ctx.dtype)
-        labs = _flat(_spread(row, source.labels))
-        axes = tuple(i for i, lab in enumerate(labs) if lab in t.over)
-        split = None if t.groups == 1 else (labs.index(next(lab for lab in t.over if lab.dim)), t.groups)
+        axes = _row_axes(source.labels, t.over, row.ndim, bool(t.axes))
+        if axes is None:
+            return False
+        split = None if t.groups == 1 else (next(i for i, lab in zip(axes, t.over) if lab.sort == term.FEATURE),
+                                           t.groups)
 
         def measure(group, dims):
             ms = group.square().mean(dims, keepdim=True)

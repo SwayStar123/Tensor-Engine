@@ -193,7 +193,7 @@ def _reduction_layout(x, reduction):
     """Where the reduction itself records all the axes, use its executed rank even for an implicit position."""
     rank = reduction.rank
     if rank is None:
-        return x.physical_layout
+        return x.placement or x.physical_layout
     axes = [None] * rank
     axes[0] = "batch"
     for axis, e in zip(reduction.axes, reduction.extents, strict=True):

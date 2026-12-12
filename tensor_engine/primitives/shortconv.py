@@ -166,7 +166,7 @@ class ShortConv(Primitive):
         kernel = op.attrs["kernel"]
         tap = term.feature(kernel, "/tap")
         channels = term.features(op.inputs[0].dims)
-        x = term.Input((term.B, term.P, *channels), 0)
+        x = term.Input((*term.leading(op.inputs[0]), *channels), 0)
         w = term.Param((*channels, tap), tuple(("out_dims", j) for j in range(len(channels) + 1)))
         window = term.Aff(term.P, term.P, tap, lo=("add", kernel, -1), kernel=kernel, reverse=True)
         patches = term.move((*x.labels, tap), window, x)

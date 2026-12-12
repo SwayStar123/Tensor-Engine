@@ -112,7 +112,7 @@ def _selected(op, scores, key, count, block):
     """A detached selection on a prefix of the scores' features, expanded over complete groups of keys."""
     query = scores.labels[1]
     group = key if block is None else term.Label("group", term.KEY, extent=("floordiv", key, block))
-    prefix = scores.labels[3:3 + len(op.inputs[1].dims)]
+    prefix = scores.labels[3:len(scores.labels) - len(op.inputs[0].dims) + len(op.inputs[1].dims)]
     labels = (term.B, query, group, *prefix)
     selector = term.Input(labels, 1)
     chosen = term.Sel(labels, selector, group, count, finite=True)
@@ -136,7 +136,7 @@ class Keymask(Primitive):
     def defn(self, op):
         query = term.position(op.attrs["queries"])
         key = term.Label("k", term.KEY, count=op.attrs["keys"])
-        scores = term.Input((term.B, query, key, *term.features(op.output.dims)), 0)
+        scores = term.Input(term.pair(op.inputs[0], query, key), 0)
         mode, count, block = (op.attrs[k] for k in ("mode", "count", "block"))
         if mode == "window":
             visible = term.Pred((query, key), ("and", ("<=", key, query), ("<", query, ("add", key, count))))

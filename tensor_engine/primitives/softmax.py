@@ -204,7 +204,7 @@ def row_weights(op, sink=None):
     """Weights over the visible keys, optionally sharing the denominator with one more logit."""
     query = term.position(op.attrs["queries"])
     key = term.Label("k", term.KEY, count=op.attrs["keys"], extent=_declared_key_extent(op))
-    scores = term.Input((term.B, query, key, *term.features(op.inputs[0].dims)), 0)
+    scores = term.Input(term.pair(op.inputs[0], query, key), 0)
     if _mask(op) == "causal":
         shown = term.Pred((query, key), ("<=", key, query))
         scores = term.Co(scores.labels, "where", (shown, scores, term.Const((), float("-inf"))))
