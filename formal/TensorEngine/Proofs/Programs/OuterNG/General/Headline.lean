@@ -4,7 +4,7 @@
 import TensorEngine.Proofs.Programs.OuterNG.General.Rows
 import TensorEngine.Proofs.Programs.OuterNG.Staged.Nexort
 
-open MeasureTheory Filter Topology
+open MeasureTheory ProbabilityTheory Filter Topology
 open scoped ENNReal
 
 noncomputable section
@@ -73,10 +73,182 @@ def tanhBackprop : Nexort 1 1 1 5 2 :=
   (((((Nexort.init (M := 1) (V := 1) (d := 1)).matMul 0 false 0).avg 1).outer 0
     fun u : Fin 4 → ℝ => Real.tanh (u 1 + u 2 + u 3)).matMul 0 true 2).matMul 0 false 2
 
+set_option maxHeartbeats 1000000 in
+private lemma tanhBackprop_nondegenerate (h : tanhBackprop.PL) :
+    NonDegenerateKets (tanhBackprop.prog h) 5 ((tanhBackprop.hist h).limit 1) := by
+  classical
+  let P := tanhBackprop.prog h
+  let c := (tanhBackprop.hist h).limit 1
+  let μ := stdPi 5
+  have step0 : P.step ((0 : Fin 5) : ℕ) = .input 0 := rfl
+  have step1 : P.step ((1 : Fin 5) : ℕ) = .matMul 0 false 1 := rfl
+  have step2 : P.step ((2 : Fin 5) : ℕ) = .register := rfl
+  have step3 : P.step ((3 : Fin 5) : ℕ) = .matMul 0 true 1 := rfl
+  have step4 : P.step ((4 : Fin 5) : ℕ) = .matMul 0 false 1 := rfl
+  have step0' : P.step 0 = .input 0 := step0
+  have step1' : P.step 1 = .matMul 0 false 1 := step1
+  obtain ⟨⟨hat,hh,hl⟩,hstage,houter⟩ := nexort_ket_clauses P c 5
+  let X : (Fin 5 → ℝ) → ℝ := fun ξ => hat ξ 0
+  let Y : (Fin 5 → ℝ) → ℝ := fun ξ => hat ξ 1
+  let f : ℝ → ℝ := fun y => Real.tanh (y + c 0 + c 1)
+  let U := f ∘ Y
+  have hZ0 (ξ : Fin 5 → ℝ) : P.encoded.ketZ c ξ 0 = X ξ :=
+    ((hl 0).2.2 0 step0).2.1 ξ
+  have noOpp (t : Fin 1) : ¬ P.Opp (t : ℕ) 1 := by
+    fin_cases t
+    simp [PrimitiveProgram.Opp,PrimitiveStep.symbol,step0,step1,step0',step1']
+  obtain ⟨a,ha⟩ := (hl 1).1.1
+  have hZ1 (ξ : Fin 5 → ℝ) : P.encoded.ketZ c ξ 1 = Y ξ := by
+    have hz := (hl 1).1.2 a ha ξ
+    have hsum : (∑ t : Fin (↑(1 : Fin 5)), if P.Opp (t : ℕ) (↑(1 : Fin 5)) then
+        a t * P.encoded.ketIn c ξ (t.castLE (by decide)) else 0) = 0 := by
+      refine Finset.sum_eq_zero fun t _ => if_neg (noOpp t)
+    simpa only [Y,hsum,add_zero] using hz
+  have hIn1 (ξ : Fin 5 → ℝ) : P.encoded.ketIn c ξ 1 = X ξ := by
+    have ho := houter (1 : Fin 5) ξ
+    rw [Outer.vlim_of_order_zero _ (show P.encoded.order ((1 : Fin 5) : ℕ) = 0 from rfl)] at ho
+    have hp := (hstage (1 : Fin 5) ξ (0 : Fin 1)).1
+    change P.encoded.ketRow c 5 1 (fun i => ξ (i.castLE (by decide))) (Fin.castAdd 1 0) =
+      P.encoded.ketRow c 5 5 ξ (Fin.castAdd 5 0) at hp
+    change P.encoded.ketRow c 5 5 ξ (Fin.natAdd 5 1) =
+      P.encoded.ketRow c 5 1 (fun i => ξ (i.castLE (by decide))) (Fin.castAdd 1 0) at ho
+    change 1 * P.encoded.ketRow c 5 5 ξ (Fin.natAdd 5 1) = X ξ
+    rw [one_mul,ho,hp]
+    exact hZ0 ξ
+  have hReg2 (ξ : Fin 5 → ℝ) : P.encoded.ketRow c 5 5 ξ (Fin.natAdd 5 2) = U ξ := by
+    have ho := houter (2 : Fin 5) ξ
+    rw [Outer.vlim_of_order_zero _ (show P.encoded.order ((2 : Fin 5) : ℕ) = 0 from rfl)] at ho
+    have hp := (hstage (2 : Fin 5) ξ (1 : Fin 2)).1
+    change P.encoded.ketRow c 5 2 (fun i => ξ (i.castLE (by decide))) (Fin.castAdd 2 1) =
+      P.encoded.ketRow c 5 5 ξ (Fin.castAdd 5 1) at hp
+    change P.encoded.ketRow c 5 5 ξ (Fin.natAdd 5 2) =
+      Real.tanh (P.encoded.ketRow c 5 2 (fun i => ξ (i.castLE (by decide)))
+        (Fin.castAdd 2 1) + c 0 + c 1) at ho
+    rw [ho,hp]
+    change f (P.encoded.ketZ c ξ 1) = f (Y ξ)
+    rw [hZ1]
+  have hIn3 (ξ : Fin 5 → ℝ) : P.encoded.ketIn c ξ 3 = U ξ := by
+    have ho := houter (3 : Fin 5) ξ
+    rw [Outer.vlim_of_order_zero _ (show P.encoded.order ((3 : Fin 5) : ℕ) = 0 from rfl)] at ho
+    have hp := (hstage (3 : Fin 5) ξ (2 : Fin 3)).2
+    change P.encoded.ketRow c 5 3 (fun i => ξ (i.castLE (by decide))) (Fin.natAdd 3 2) =
+      P.encoded.ketRow c 5 5 ξ (Fin.natAdd 5 2) at hp
+    change P.encoded.ketRow c 5 5 ξ (Fin.natAdd 5 3) =
+      P.encoded.ketRow c 5 3 (fun i => ξ (i.castLE (by decide))) (Fin.natAdd 3 2) at ho
+    change 1 * P.encoded.ketRow c 5 5 ξ (Fin.natAdd 5 3) = U ξ
+    rw [one_mul,ho,hp]
+    exact hReg2 ξ
+  have hIn4 (ξ : Fin 5 → ℝ) : P.encoded.ketIn c ξ 4 = U ξ := by
+    have ho := houter (4 : Fin 5) ξ
+    rw [Outer.vlim_of_order_zero _ (show P.encoded.order ((4 : Fin 5) : ℕ) = 0 from rfl)] at ho
+    have hp := (hstage (4 : Fin 5) ξ (2 : Fin 4)).2
+    change P.encoded.ketRow c 5 4 (fun i => ξ (i.castLE (by decide))) (Fin.natAdd 4 2) =
+      P.encoded.ketRow c 5 5 ξ (Fin.natAdd 5 2) at hp
+    change P.encoded.ketRow c 5 5 ξ (Fin.natAdd 5 4) =
+      P.encoded.ketRow c 5 4 (fun i => ξ (i.castLE (by decide))) (Fin.natAdd 4 2) at ho
+    change 1 * P.encoded.ketRow c 5 5 ξ (Fin.natAdd 5 4) = U ξ
+    rw [one_mul,ho,hp]
+    exact hReg2 ξ
+  have hX : MemLp X 2 μ := by
+    simpa only [show (fun ξ => P.encoded.ketIn c ξ (1 : Fin 5)) = X from funext hIn1]
+      using Transcript.memLp_ketIn P c (1 : Fin 5)
+  have hU : MemLp U 2 μ := by
+    simpa only [show (fun ξ => P.encoded.ketIn c ξ (3 : Fin 5)) = U from funext hIn3]
+      using Transcript.memLp_ketIn P c (3 : Fin 5)
+  have hx0 : ∫ ξ, X ξ ∂μ = 0 := hh.2.1 0
+  have hy0 : ∫ ξ, Y ξ ∂μ = 0 := hh.2.1 1
+  have hxsq : ∫ ξ, X ξ ^ 2 ∂μ = 1 := by
+    simpa only [X,μ,pow_two,if_pos rfl,ite_true,((hl 0).2.2 0 step0).1,one_mul,integral_const,
+      probReal_univ,one_smul] using hh.2.2.1 (0 : Fin 5) (0 : Fin 5)
+  have hysq : ∫ ξ, Y ξ ^ 2 ∂μ = 1 := by
+    have hc := hh.2.2.1 (1 : Fin 5) (1 : Fin 5)
+    simp only [if_pos rfl,ite_true,hIn1] at hc
+    exact (show (∫ ξ, Y ξ ^ 2 ∂μ) = ∫ ξ, X ξ ^ 2 ∂μ from by
+      simpa only [Y,pow_two] using hc).trans hxsq
+  have hXY : IndepFun X U μ := by
+    have hi := (hh.2.2.2 (0 : Fin 5)).comp
+      (measurable_pi_apply (0 : Fin 5))
+      ((show Measurable f by dsimp [f]; fun_prop).comp (measurable_pi_apply (1 : Fin 5)))
+    have hneq : (P.step 1).symbol ≠ (P.step 0).symbol := by
+      rw [step1',step0']
+      simp [PrimitiveStep.symbol]
+    simpa [X,Y,U,Function.comp_def,hneq] using hi
+  have hcross : ∫ ξ, X ξ * U ξ ∂μ = 0 := by
+    rw [hXY.integral_fun_mul_eq_mul_integral hX.aestronglyMeasurable hU.aestronglyMeasurable,hx0,zero_mul]
+  have hUsq : 0 < ∫ ξ, U ξ ^ 2 ∂μ := by
+    by_contra h
+    have huz : (∫ ξ, U ξ ^ 2 ∂μ) = 0 :=
+      le_antisymm (le_of_not_gt h) (integral_nonneg fun ξ => sq_nonneg _)
+    have hu0 := (integral_eq_zero_iff_of_nonneg (fun ξ => sq_nonneg (U ξ)) hU.integrable_sq).1 huz
+    have hya : Y =ᵐ[μ] fun _ => -(c 0 + c 1) := by
+      filter_upwards [hu0] with ξ hξ
+      have ht : Real.tanh (Y ξ + c 0 + c 1) = 0 := by
+        exact sq_eq_zero_iff.mp hξ
+      rw [Real.tanh_eq_sinh_div_cosh,div_eq_zero_iff,or_iff_left (Real.cosh_pos _).ne',
+        Real.sinh_eq,div_eq_zero_iff,or_iff_left (by norm_num : (2 : ℝ) ≠ 0),sub_eq_zero] at ht
+      have hz := Real.exp_injective ht
+      linarith
+    have hmean := integral_congr_ae hya
+    rw [hy0,integral_const,probReal_univ,one_smul] at hmean
+    have hyz : Y =ᵐ[μ] 0 := hya.trans (ae_of_all _ fun _ => hmean.symm)
+    have hz := integral_congr_ae (hyz.mono fun ξ h => congrArg (·^2) h)
+    rw [hysq] at hz
+    simpa using hz
+  change NonDegenerateKets P 5 c
+  intro w t u hu hzero
+  have hw : w = 0 := Subsingleton.elim _ _
+  subst w
+  have hu0 : u 0 = 0 := by
+    by_contra h; obtain ⟨s,hs⟩ := hu 0 h; rw [step0] at hs; cases hs
+  have hu2 : u 2 = 0 := by
+    by_contra h; obtain ⟨s,hs⟩ := hu 2 h; rw [step2] at hs; cases hs
+  cases t
+  · have hu3 : u 3 = 0 := by
+      by_contra h; obtain ⟨s,hs⟩ := hu 3 h; rw [step3] at hs; cases hs
+    have hsum (ξ : Fin 5 → ℝ) :
+        (∑ k, u k * P.encoded.ketIn c ξ k) = u 1 * X ξ + u 4 * U ξ := by
+      rw [Fin.sum_univ_succ,Fin.sum_univ_four]
+      norm_num [hu0,hu2,hu3,hIn1,hIn4]
+    have hquad (ξ : Fin 5 → ℝ) :
+        (u 1 * X ξ + u 4 * U ξ)^2 =
+          u 1 ^ 2 * X ξ ^ 2 + (2 * u 1 * u 4 * (X ξ * U ξ) + u 4 ^ 2 * U ξ ^ 2) := by ring
+    have : ENNReal.HolderTriple 2 2 1 := ⟨by simp [ENNReal.inv_two_add_inv_two]⟩
+    have hI : Integrable (fun ξ => X ξ * U ξ) μ := hX.integrable_mul hU
+    simp_rw [hsum,hquad] at hzero
+    change (∫ ξ, u 1 ^ 2 * X ξ ^ 2 + (2 * u 1 * u 4 * (X ξ * U ξ) + u 4 ^ 2 * U ξ ^ 2) ∂μ) = 0 at hzero
+    have hI' : Integrable (fun ξ => 2 * u 1 * u 4 * (X ξ * U ξ) + u 4 ^ 2 * U ξ ^ 2) μ :=
+      (hI.const_mul _).add (hU.integrable_sq.const_mul _)
+    rw [integral_add (hX.integrable_sq.const_mul _) hI',
+      integral_add (hI.const_mul _) (hU.integrable_sq.const_mul _),integral_const_mul,integral_const_mul,
+      integral_const_mul,hxsq,hcross] at hzero
+    have hu1 : u 1 = 0 := sq_eq_zero_iff.mp (by
+      nlinarith [mul_nonneg (sq_nonneg (u 4)) hUsq.le, sq_nonneg (u 1)])
+    have hu4 : u 4 = 0 := by
+      have hm : u 4 ^ 2 * (∫ ξ, U ξ ^ 2 ∂μ) = 0 := by simpa [hu1] using hzero
+      exact sq_eq_zero_iff.mp ((mul_eq_zero.mp hm).resolve_right hUsq.ne')
+    funext k
+    fin_cases k <;> assumption
+  · have hu1 : u 1 = 0 := by
+      by_contra h; obtain ⟨s,hs⟩ := hu 1 h; rw [step1] at hs; cases hs
+    have hu4 : u 4 = 0 := by
+      by_contra h; obtain ⟨s,hs⟩ := hu 4 h; rw [step4] at hs; cases hs
+    have hsum (ξ : Fin 5 → ℝ) :
+        (∑ k, u k * P.encoded.ketIn c ξ k) = u 3 * U ξ := by
+      rw [Fin.sum_univ_succ,Fin.sum_univ_four]
+      norm_num [hu0,hu1,hu2,hu4,hIn3]
+    simp_rw [hsum,mul_pow] at hzero
+    change (∫ ξ, u 3 ^ 2 * U ξ ^ 2 ∂μ) = 0 at hzero
+    rw [integral_const_mul] at hzero
+    have hu3 : u 3 = 0 := sq_eq_zero_iff.mp ((mul_eq_zero.mp hzero).resolve_right hUsq.ne')
+    funext k
+    fin_cases k <;> assumption
+
 /-- `tanhBackprop` is smooth and not staged; on Rademacher matrices with Gaussian input `x` and `θ = 1 + n^(-1/2)`
     its vectors are within `Õ(n^(-1/2))` of iid ket rows in every tensor `W_q`. -/
 theorem nexort_vector_wasserstein_nongaussian_general_witness :
-    tanhBackprop.Smooth ∧ ¬ tanhBackprop.Staged ∧ ∀ (h : tanhBackprop.PL) (q : ℝ), 1 ≤ q → ∀ ε : ℝ, 0 < ε →
+    tanhBackprop.Smooth ∧ ¬ tanhBackprop.Staged ∧
+    (∀ h : tanhBackprop.PL, NonDegenerateKets (tanhBackprop.prog h) 5 ((tanhBackprop.hist h).limit 1)) ∧
+    ∀ (h : tanhBackprop.PL) (q : ℝ), 1 ≤ q → ∀ ε : ℝ, 0 < ε →
       Tendsto (fun n : ℕ => (n : ℝ≥0∞) ^ ((1 / 2 : ℝ) - ε) * tensorWasserstein q
         ((Measure.infinitePi fun n => drawLaw (rademacherEntries 1) 1 n).map
           fun x => (tanhBackprop.exec (x n) fun _ => 1 + (n : ℝ) ^ (-(1 / 2 : ℝ))).1)
@@ -90,7 +262,7 @@ theorem nexort_vector_wasserstein_nongaussian_general_witness :
     dsimp only [tanhBackprop, Nexort.Staged] at h
     have hstop := h.1.2.1
     simp [Nexort.first, Nexort.stop] at hstop
-  refine ⟨hS, hT, fun h q hq ε hε => ?_⟩
+  refine ⟨hS, hT, tanhBackprop_nondegenerate, fun h q hq ε hε => ?_⟩
   obtain ⟨zHat, hk, -⟩ := (nexort_ket_law.{0, 0} (tanhBackprop.prog h) ((tanhBackprop.hist h).limit 1) 5).1
   rw [← Nexort.map_col_ket h hk]
   have hθ := (OTilde.const (ν := fun _ => Measure.infinitePi fun n => drawLaw (rademacherEntries 1) 1 n) 1).width_mul

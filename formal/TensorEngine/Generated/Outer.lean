@@ -615,10 +615,12 @@ def nexort_vector_wasserstein_nongaussian_general_identity : Prop :=
             (μ.map fun ω => (N.exec (X n ω) (θ n ω)).1)
             (Measure.pi fun _ : Fin n => ρ.map fun ω j => Fin.append (Z ω) (H ω) (N.col j))) atTop (𝓝 0)
 
-/-- A nonstaged witness for the unrestricted tensor W_q rate: h = Wx, scalar Avg h, u = tanh(h + θ + Avg h), then Wᵀu and Wu. The stored entries are independent Rademacher signs, MatMul applies 1/√n, and x is Gaussian. At θ = 1 + n^-1/2 the vector array is within Õ(n^-1/2) of iid ket rows in every finite tensor W_q, q ≥ 1.
+/-- A nonstaged witness for the unrestricted tensor W_q rate: h = Wx, scalar Avg h, u = tanh(h + θ + Avg h), then Wᵀu and Wu. The stored entries are independent Rademacher signs, MatMul applies 1/√n, and x is Gaussian. At the limiting scalar tuple, the input kets are nondegenerate within each orientation. At θ = 1 + n^-1/2 the vector array is within Õ(n^-1/2) of iid ket rows in every finite tensor W_q, q ≥ 1.
     Used by: No rule consumes this claim. -/
 def nexort_vector_wasserstein_nongaussian_general_witness_identity : Prop :=
   Programs.OuterNG.tanhBackprop.Smooth ∧ ¬ Programs.OuterNG.tanhBackprop.Staged ∧
+    (∀ h : Programs.OuterNG.tanhBackprop.PL,
+      Programs.OuterNG.NonDegenerateKets (Programs.OuterNG.tanhBackprop.prog h) 5 ((Programs.OuterNG.tanhBackprop.hist h).limit 1)) ∧
     ∀ (h : Programs.OuterNG.tanhBackprop.PL) (q : ℝ), 1 ≤ q → ∀ ε : ℝ, 0 < ε →
       Tendsto (fun n : ℕ => (n : ENNReal) ^ ((1 / 2 : ℝ) - ε) * Programs.OuterNG.tensorWasserstein q
         ((Measure.infinitePi fun n => Programs.OuterNG.drawLaw (Programs.OuterNG.rademacherEntries 1) 1 n).map

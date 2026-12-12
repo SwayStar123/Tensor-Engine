@@ -1210,10 +1210,13 @@ NEXORT_VECTOR_WASSERSTEIN_NONGAUSSIAN_GENERAL_WITNESS = Claim(
     statement=(
         "A nonstaged witness for the unrestricted tensor W_q rate: h = Wx, scalar Avg h, u = tanh(h + θ + Avg h), "
         "then Wᵀu and Wu. The stored entries are independent Rademacher signs, MatMul applies 1/√n, and x is Gaussian. "
+        "At the limiting scalar tuple, the input kets are nondegenerate within each orientation. "
         "At θ = 1 + n^-1/2 the vector array is within Õ(n^-1/2) of iid ket rows in every finite tensor W_q, q ≥ 1."),
     terms=(),
     lean_identity=f"""
 {_TANH_BACKPROP}.Smooth ∧ ¬ {_TANH_BACKPROP}.Staged ∧
+  (∀ h : {_TANH_BACKPROP}.PL,
+    {_OUTER_NG}.NonDegenerateKets ({_TANH_BACKPROP}.prog h) 5 (({_TANH_BACKPROP}.hist h).limit 1)) ∧
   ∀ (h : {_TANH_BACKPROP}.PL) (q : ℝ), 1 ≤ q → ∀ ε : ℝ, 0 < ε →
     Tendsto (fun n : ℕ => (n : ENNReal) ^ ((1 / 2 : ℝ) - ε) * {_OUTER_NG}.tensorWasserstein q
       ((Measure.infinitePi fun n => {_OUTER_NG}.drawLaw ({_OUTER_NG}.rademacherEntries 1) 1 n).map
