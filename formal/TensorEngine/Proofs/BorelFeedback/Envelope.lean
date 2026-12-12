@@ -1,0 +1,54 @@
+import Mathlib.Analysis.InnerProductSpace.Basic
+import Mathlib.MeasureTheory.Integral.Bochner.Basic
+
+open Filter MeasureTheory
+open scoped Topology ENNReal
+
+noncomputable section
+
+namespace TensorEngine.BorelFeedback
+
+/-- A row of length k with the maximum norm. -/
+abbrev Row (k : ℕ) := Fin k → ℝ
+
+/-- Jointly Borel observables with local uniform polynomial growth in their row argument. -/
+def LocalPoly {d l : ℕ} (F : Row d × Row l → ℝ) (θ : Row l) : Prop :=
+  Measurable F ∧ ∃ r > 0, ∃ C : ℝ, ∃ p : ℕ,
+    ∀ u t, ‖t - θ‖ ≤ r → |F (u, t)| ≤ C * (1 + ‖u‖) ^ p
+
+/-- A radius-indexed nonnegative Borel envelope, uniformly polynomial and vanishing in mean. -/
+structure Envelope {d : ℕ} (ν : Measure (Row d)) (r₀ : ℝ) (D : ℝ → Row d → ℝ) : Prop where
+  positive : 0 < r₀
+  bound : ∃ C : ℝ, ∃ p : ℕ, ∀ r, 0 < r → r ≤ r₀ →
+    Measurable (D r) ∧ ∀ u, 0 ≤ D r u ∧ D r u ≤ C * (1 + ‖u‖) ^ p
+  integrable : ∀ r, 0 < r → r ≤ r₀ → Integrable (D r) ν
+  vanishes : Tendsto (fun r => ∫ u, D r u ∂ν) (𝓝[Set.Ioi 0] 0) (𝓝 0)
+
+/-- (H1): one exceptional null set for all nearby parameters. -/
+def H1 {d l : ℕ} (ν : Measure (Row d)) (θ : Row l) (F : Row d × Row l → ℝ) : Prop :=
+  LocalPoly F θ ∧ ∃ r₀ D, Envelope ν r₀ D ∧ ∃ N : Set (Row d), MeasurableSet N ∧ ν N = 0 ∧
+    ∀ r, 0 < r → r ≤ r₀ → ∀ u ∉ N, ∀ t, ‖t - θ‖ ≤ r → |F (u,t) - F (u,θ)| ≤ D r u
+
+/-- A specified (H2)(b) envelope for perturbing the singular coordinates and parameters together. -/
+structure Oscillation {d e l : ℕ} (ν : Measure (Row d)) (A : Row d →L[ℝ] Row e)
+    (θ : Row l) (F : (Row d × Row e) × Row l → ℝ) (r₀ C : ℝ) (p : ℕ)
+    (N : Set (Row d)) (D : ℝ → Row d → ℝ) : Prop where
+  measurable : Measurable F
+  envelope : Envelope ν r₀ D
+  nullMeas : MeasurableSet N
+  null : ν N = 0
+  growth : ∀ u v t, ‖t - θ‖ ≤ r₀ → |F ((u,v),t)| ≤ C * (1 + ‖u‖ + ‖v‖) ^ p
+  osc : ∀ r, 0 < r → r ≤ r₀ → ∀ u ∉ N, ∀ v t, ‖v - A u‖ ≤ r → ‖t - θ‖ ≤ r →
+    |F ((u,v),t) - F ((u,A u),θ)| ≤ D r u
+
+/-- (H2)(b) with an explicit population linear surrogate. -/
+def H2b {d e l : ℕ} (ν : Measure (Row d)) (A : Row d →L[ℝ] Row e) (θ : Row l)
+    (F : (Row d × Row e) × Row l → ℝ) : Prop :=
+  ∃ r₀ C p N D, Oscillation ν A θ F r₀ C p N D
+
+/-- Pointwise linear-combination and multiplication closure. -/
+def ObservableAlgebra {α : Type*} (P : (α → ℝ) → Prop) : Prop :=
+  (∀ c : ℝ, P (fun _ => c)) ∧ ∀ F G, P F → P G →
+    (∀ a b : ℝ, P (fun x => a * F x + b * G x)) ∧ P (fun x => F x * G x)
+
+end TensorEngine.BorelFeedback

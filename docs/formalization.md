@@ -1115,10 +1115,13 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
   P70 §1's structure (an input c_n 𝟏 with random c_n = 1 + m², m = avg (g⁰)²), so only its PL-test conclusion is
   true; P70's refutation for the test 𝟏{x ≠ y} is checked by hand (audit) but not formalised.
 - **G5 (H)** Nonlinearity classes beyond PL; the piecewise theorem covers kinks without atoms.
-  - **P446 (refereed)**: Borel φ with moment feedback, any transposes. On paper only: Thm 1.1B (Cor 1.1A), modes
-    1.4, VarDim box zero / Gram stability 2.3, ⁺ rank stability 2.4, VarDim boxes 3.1–3.2, rank-free degree 1 4.2;
-    counterexamples C1–C7, G4. Open: necessity with zero pivots and transposes, rank-free degree > 1, feedback with
-    transposes on unbalanced widths. In Lean: Thm 2.1 (TP3 rank stability row).
+  - **Borel φ with moment feedback, any transposes (P446, square).** `borel_feedback_master`: O(n⁻ˢ) for every s and
+    a.s. under every coupling, when the limit's zero pivots are exact relations of the program near its limit scalars
+    (`borel_feedback_constant`: with frozen coefficients, every polynomially bounded Borel test). Also
+    `borel_feedback_prefix_rank` (on the rank event), `borel_feedback_rank_stability`, `borel_feedback_modes`,
+    `borel_feedback_identification` (the limit); counterexamples in `Proofs/BorelFeedback/`. On paper only: VarDim
+    2.3, 3.1–3.2, rank-free degree 1 4.2. Open: necessity with zero pivots and transposes, rank-free degree > 1,
+    feedback with transposes on unbalanced widths.
   - **G5a** Borel moment-free classes, discontinuous included: proved in Lean. `netsor_measurable_master_rate` (P76
     Thm A): TP3 [N:186-200]'s hypotheses (Borel polynomially bounded φ, ψ, any transposes), O(n⁻ˢ) for every s (P76:
     n⁻²), a.s. under every coupling. `netsor_controlled_master_rate` (P76 Thm B): TP1's controlled class, one orientation per matrix, tests
