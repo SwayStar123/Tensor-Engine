@@ -181,7 +181,7 @@ def _encode(op: Op, defn: term.Defn, query="reads.term") -> str:
                 many = (extent.base_size or 0) >= 2 and ONE.le(extent.size)
             else:
                 many = extent not in (None, "infer") and not isinstance(extent, term.Label) and at_least(extent, 2)
-            facts = (attrs["plain_rows"], attrs.get("nonempty_rows", False), many)
+            facts = (attrs["plain_rows"], attrs["nonempty_rows"], many)
             return f"pair {base} {scale} {size(extent)} " + " ".join(str(int(v)) for v in facts)
         return f"{SORTS[lab.sort]} {base} {scale} {size(extent)}"
 
