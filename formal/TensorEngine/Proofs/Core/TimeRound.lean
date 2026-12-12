@@ -342,9 +342,194 @@ theorem valid_round (hp : ∀ n ∈ names, ValidDesc (ps n).desc) (hr : ValidOrd
       exact valid_absorb hx hv hq hu hr
   · contradiction
 
-theorem round_roundTrip (hn : ValidNames names) (hp : ∀ n ∈ names, ValidDesc (ps n).desc)
-    (hr : ValidOrders names r) (hx : Valid names x) (he : round ps names k r up x = .ok y) :
-    TimeApi.roundTrip names y = .ok y :=
-  roundTrip_eq hn (valid_round hp hr hx he)
+open Protocol ScaleCodec TimeApi
+
+/-- An output of a protocol parser, on any input with any unconsumed suffix. -/
+def Parsed {α : Type} (p : Parser α) (a : α) : Prop :=
+  ∃ ts rest, p.run ts = .ok (a, rest)
+
+namespace Parsed
+
+variable {α β : Type} {p : Parser α} {a : α} {b : β}
+
+private theorem bind {f : α → Parser β} (h : Parsed (p >>= f) b) : ∃ a, Parsed p a ∧ Parsed (f a) b := by
+  obtain ⟨ts, rest, he⟩ := h
+  rw [StateT.run_bind] at he
+  obtain ⟨⟨a, us⟩, ha, hb⟩ := bind_ok he
+  exact ⟨a, ⟨ts, us, ha⟩, ⟨us, rest, hb⟩⟩
+
+private theorem done {a' : α} (h : Parsed (pure a') a) : a = a' := by
+  obtain ⟨ts, rest, he⟩ := h
+  cases he
+  rfl
+
+private theorem fail {e : String} (h : Parsed (throw e) a) : False := by
+  obtain ⟨ts, rest, he⟩ := h
+  contradiction
+
+private theorem repeated {l : List α} {n : Nat} (h : Parsed (repeatP p n) l) : ∀ a ∈ l, Parsed p a := by
+  induction n generalizing l with
+  | zero =>
+    rw [h.done]
+    simp
+  | succ n ih =>
+    rw [repeatP] at h
+    obtain ⟨x, hx, tail⟩ := h.bind
+    obtain ⟨xs, hxs, he⟩ := tail.bind
+    rw [he.done]
+    exact List.forall_mem_cons.mpr ⟨hx, ih hxs⟩
+
+private theorem nonempty {s : String} (h : Parsed name s) : s ≠ "" := by
+  unfold name at h
+  obtain ⟨_, _, h⟩ := h.bind
+  obtain ⟨s', _, h⟩ := h.bind
+  split at h
+  · exact h.fail.elim
+  · rename_i hs
+    rw [h.done]
+    simpa using hs
+
+private theorem scale_valid {s : Scale} (h : Parsed wfScale s) : ValidScale s := by
+  unfold wfScale at h
+  obtain ⟨s', hu, h⟩ := h.bind
+  split at h
+  · rw [h.done]
+    refine ⟨by assumption, fun g hg m hm => ?_⟩
+    unfold scale at hu
+    obtain ⟨_, _, hu⟩ := hu.bind
+    obtain ⟨_, _, hv⟩ := (hu.repeated g hg).bind
+    have hw := hv.repeated m hm
+    unfold mono at hw
+    obtain ⟨_, _, hw⟩ := hw.bind
+    obtain ⟨l, hl, hw⟩ := hw.bind
+    split at hw
+    · exact hw.fail.elim
+    · rw [hw.done]
+      apply valid_build
+      intro ha
+      obtain ⟨p, hp, he⟩ := List.mem_map.mp ha
+      obtain ⟨_, hn, h⟩ := (hl.repeated p hp).bind
+      obtain ⟨_, _, h⟩ := h.bind
+      rw [h.done] at he
+      exact hn.nonempty he
+  · exact h.fail.elim
+
+private theorem key_valid {k : Key} (hk : Parsed (key names) k) : k.1 ∈ names := by
+  unfold key at hk
+  obtain ⟨n, _, hk⟩ := hk.bind
+  split at hk
+  · exact hk.fail.elim
+  · rename_i hn
+    obtain ⟨_, _, hk⟩ := hk.bind
+    split at hk
+    · rw [hk.done]
+      simpa using hn
+    · rw [hk.done]
+      simpa using hn
+    · exact hk.fail.elim
+
+theorem orders_valid (h : Parsed (orders names) r) : ValidOrders names r := by
+  unfold orders at h
+  obtain ⟨_, _, h⟩ := h.bind
+  obtain ⟨l, hl, h⟩ := h.bind
+  split at h
+  · exact h.fail.elim
+  · rw [h.done]
+    intro q s he
+    obtain ⟨p, hp, hs⟩ := Option.map_eq_some_iff.mp he
+    have hq : p.1 = q := by simpa using List.find?_some hp
+    obtain ⟨k, hk, h⟩ := (hl.repeated p (List.mem_of_find?_eq_some hp)).bind
+    obtain ⟨u, hu, h⟩ := h.bind
+    rw [← hq, ← hs, h.done, mem_copies]
+    exact ⟨hk.key_valid, hu.scale_valid⟩
+
+private theorem flags_valid {f : Key → Bool} (h : Parsed (flags names) f) : ValidFlags names f := by
+  unfold flags at h
+  obtain ⟨_, _, h⟩ := h.bind
+  obtain ⟨l, hl, h⟩ := h.bind
+  rw [h.done]
+  intro q hq
+  exact mem_copies.mpr (hl.repeated q (List.contains_iff_mem.mp hq)).key_valid
+
+theorem state_valid (h : Parsed (state names) x) : Valid names x := by
+  unfold state at h
+  obtain ⟨_, hg, h⟩ := h.bind
+  obtain ⟨_, hh, h⟩ := h.bind
+  obtain ⟨_, hu, h⟩ := h.bind
+  obtain ⟨_, ha, h⟩ := h.bind
+  obtain ⟨_, hh', h⟩ := h.bind
+  obtain ⟨_, hb, h⟩ := h.bind
+  obtain ⟨_, _, h⟩ := h.bind
+  rw [h.done]
+  exact ⟨hg.orders_valid, hh.orders_valid, hu.orders_valid, ha.orders_valid, hh'.flags_valid, hb.flags_valid⟩
+
+private theorem optional_some (h : Parsed (TimeApi.optional p) (some a)) : Parsed p a := by
+  unfold TimeApi.optional at h
+  obtain ⟨_, _, h⟩ := h.bind
+  split at h
+  · obtain ⟨_, _, h⟩ := h.bind
+    cases h.done
+  · rw [← bind_pure_comp] at h
+    obtain ⟨_, ha, h⟩ := h.bind
+    cases h.done
+    exact ha
+
+private theorem param_valid {p : Param} (h : Parsed param p) : ValidDesc p.desc := by
+  unfold param at h
+  obtain ⟨_, hd, h⟩ := h.bind
+  obtain ⟨_, _, h⟩ := h.bind
+  obtain ⟨_, _, h⟩ := h.bind
+  obtain ⟨_, _, h⟩ := h.bind
+  unfold stepDesc at hd
+  obtain ⟨_, _, hd⟩ := hd.bind
+  obtain ⟨_, _, hd⟩ := hd.bind
+  obtain ⟨_, _, hd⟩ := hd.bind
+  obtain ⟨_, hm, hd⟩ := hd.bind
+  obtain ⟨_, hs, hd⟩ := hd.bind
+  obtain ⟨_, he, hd⟩ := hd.bind
+  rw [h.done, hd.done]
+  refine ⟨hm.scale_valid, hs.scale_valid, fun s hs => ?_⟩
+  dsimp only at hs
+  rw [hs] at he
+  exact he.optional_some.scale_valid
+
+theorem params_valid {table : List (String × Param)} (h : Parsed params table) :
+    ValidNames (table.map Prod.fst) ∧ ∀ n ∈ table.map Prod.fst, ValidDesc ((table.lookup n).getD default).desc := by
+  unfold params at h
+  obtain ⟨_, _, h⟩ := h.bind
+  obtain ⟨l, hl, h⟩ := h.bind
+  split at h
+  · exact h.fail.elim
+  · rename_i hn
+    rw [h.done]
+    have hall : ∀ a ∈ l, a.1 ≠ "" ∧ ValidDesc a.2.desc := by
+      intro a ha
+      obtain ⟨_, hn, h⟩ := (hl.repeated a ha).bind
+      obtain ⟨_, hp, h⟩ := h.bind
+      rw [h.done]
+      exact ⟨hn.nonempty, hp.param_valid⟩
+    refine ⟨⟨by simpa using hn, ?_⟩, ?_⟩
+    · intro he
+      obtain ⟨p, hp, he⟩ := List.mem_map.mp he
+      exact (hall p hp).1 he
+    · intro n hn
+      cases he : l.lookup n with
+      | none =>
+        obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hn
+        have := List.lookup_eq_none_iff.mp he p hp
+        simp at this
+      | some p =>
+        obtain ⟨a, b, rfl, _⟩ := List.lookup_eq_some_iff.mp he
+        exact (hall (n, p) (by simp)).2
+
+end Parsed
+
+/-- On every successful round with parsed inputs, not merely on normal-form histories. -/
+theorem round_roundTrip {table : List (String × Param)} (ht : Parsed params table)
+    (hr : Parsed (orders (table.map Prod.fst)) r) (hx : Parsed (state (table.map Prod.fst)) x)
+    (he : round (fun n => (table.lookup n).getD default) (table.map Prod.fst) k r up x = .ok y) :
+    roundTrip (table.map Prod.fst) y = .ok y := by
+  obtain ⟨hn, hp⟩ := ht.params_valid
+  exact roundTrip_eq hn (valid_round hp hr.orders_valid hx.state_valid he)
 
 end TensorEngine.Core.Time
