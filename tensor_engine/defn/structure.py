@@ -1,6 +1,6 @@
 """Structural properties of a term and its linearisation."""
 from ..activations import ACTIVATIONS
-from .term import Co, Const, Input, Param, Red
+from .term import Co, Const, Ein, Input, Param, Red, walk
 
 
 def _is(t, *fns):
@@ -12,6 +12,26 @@ def activation(out):
         if out.fn.partition("@")[0] in ACTIVATIONS:
             return ACTIVATIONS[out.fn]
     return None
+
+
+def _parameter_contraction(out):
+    return next((t for t in walk(out) if isinstance(t, Ein) and any(isinstance(a, Param) for a in walk(t))), None)
+
+
+def matrix(out):
+    """A diagonal filter can contract a tap without writing a new axis."""
+    mat = _parameter_contraction(out)
+    return mat if mat and {"in", "out"} <= set(roles(out)) else None
+
+
+def roles(out):
+    mat = _parameter_contraction(out)
+    w = next(t for t in walk(out) if isinstance(t, Param))
+    if mat is None:
+        return tuple("diag" for _ in w.labels)
+    read = {l for a in mat.args if w not in walk(a) for l in a.labels}
+    return tuple("in" if l not in mat.labels else "diag" if l in read or slot and slot[0] == "group_dims"
+                 else "out" for l, slot in zip(w.labels, w.slots))
 
 
 def projection(out):
