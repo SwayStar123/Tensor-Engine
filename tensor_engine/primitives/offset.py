@@ -4,23 +4,28 @@ from __future__ import annotations
 import math
 from fractions import Fraction
 
-from .. import provenance, rulelang
+from .. import provenance
 from ..buffers import BufferFamily
 from ..capture import shifted
 from ..errors import FirstStepRefused, LimitRefusal, UnsupportedMeasurementError
 from ..graph import Dim, Graph, Tensor, count_value
 from ..lipschitz import OpBound, const, no_rule
 from ..uniform_value import ZERO_VALUE
-from ..rulelang import DX, G, ONE_, X, claim, present
+from ..defn.rules import X, derive
 from ..defn import pointwise, term
 from .base import (first_order, CARRIES, ConditionalMean, conditional_mean, KEPT, MASKED, POSITIVE, RELEASED, SHIFTS,
                    Dependence, Primitive, Sums, every_entry, fixed_alike, loaded_table_stated, loaded_table_tail,
                    own_first, passes, NONPOSITIVE, entry_ceiling, entry_floor)
 
 
+def _expression(x=X, c=term.Const(())):
+    return term.co("add", x, c)
+
+
 class Offset(ConditionalMean, Primitive):
     kind = "offset"
-    assumes = ()
+    rule_set, assumes, own_stated = derive(kind, _expression())
+    claims = rule_set.claims()
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
@@ -33,7 +38,7 @@ class Offset(ConditionalMean, Primitive):
     def defn(self, op):
         x, = pointwise.inputs(op)
         c = term.Const((), float(op.attrs["value"])) if "value" in op.attrs else fixed_table(op, x)
-        out = term.co("add", x, c)
+        out = _expression(x, c)
         return term.Defn(out, lambda xs, w, ctx: xs[0] + _constant(op, xs[0], ctx))
 
     def conditional_mean(self, op, given):
@@ -65,12 +70,6 @@ class Offset(ConditionalMean, Primitive):
 
     def capture_law(self, op, laws, scales):
         return shifted(laws[0])
-
-    # ----- theory: x + c, c a fixed O(1) constant ------------------------------------------------------------------
-    rule_set = rulelang.RuleSet(
-        "offset", forward=claim("ADD_FORWARD", a=X, b=ONE_), delta=present("ADD_BOUND", a=DX),
-        backward=(claim("ADD_BACKWARD", g=G),))
-    claims = rule_set.claims()
 
     stated = loaded_table_stated
     entry_tail = loaded_table_tail

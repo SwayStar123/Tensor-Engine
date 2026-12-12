@@ -3,12 +3,13 @@ from __future__ import annotations
 
 import math
 
-from .. import provenance, rulelang
+from .. import provenance
 from ..exponents import Mono
 from ..graph import Graph, Tensor
 from ..lipschitz import scaled
 from ..netsor import Identity
 from ..defn import pointwise, term
+from ..defn.rules import X, derive
 from .base import (first_order, AT_LEAST, CARRIES, EXACT, PREMISED, Base, BaseValue, Dependence, InitRows,
                    KeepsStreamMoment, Premise, Primitive, Sums, own_first, rescaled)
 
@@ -58,9 +59,14 @@ def _largest_bound(rhos: tuple, blocks: int) -> float | None:
     return low
 
 
+def _expression(x=X, depth=None):
+    return term.Fold(x.labels, x, x, depth, "depth")
+
+
 class Stream(InitRows, BaseValue, Primitive):
     kind = "stream"
-    assumes = ()
+    rule_set, assumes, own_stated = derive(kind, _expression(),
+                                            forward_homogeneity="forwardPrim_stream_homogeneous")
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
@@ -74,7 +80,7 @@ class Stream(InitRows, BaseValue, Primitive):
 
     def defn(self, op):
         x, = pointwise.inputs(op)
-        out = term.Fold(x.labels, x, x, op.attrs["depth"], "depth")
+        out = _expression(x, op.attrs["depth"])
         return term.Defn(out, lambda xs, w, ctx: xs[0])
 
     sums = Sums.NONE  # starts a stream; its blocks' writes are summed by the stream's update ops
@@ -91,9 +97,6 @@ class Stream(InitRows, BaseValue, Primitive):
 
     def capture_law(self, op, laws, scales):
         return laws[0]  # the blocks' writes join at `capture.input_laws`
-
-    # ----- theory: the identity (the stream's accumulated change is the solver's) -----------------------------------
-    rule_set = rulelang.identity("stream", forward_homogeneity="forwardPrim_stream_homogeneous")
 
     def netsor(self, op, ctx):
         return Identity()

@@ -6,22 +6,16 @@ import math
 from dataclasses import replace
 from fractions import Fraction
 
-from .. import provenance, rulelang
-from ..assumptions import PRODUCT_CHANGE_MOMENTS, UNCORRELATED_COPY_GRADIENTS
+from .. import provenance
 from ..capture import join_scaled, leading_indices
 from ..errors import DerivationError
 from ..exponents import mono_max
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound
-from ..rulelang import (COPIES, DX, G, ONE_, SIGMA, X, Acting, Cat, Change, Input, MaxOf, Term, Var, broadcast_pick,
-                        claim, present)
 from ..defn import pointwise, term
+from ..defn.rules import W, X, Y, derive
 from .base import (first_order, CARRIES, Dependence, Primitive, equal, own_sum, rescaled, weight_gradient, weight_std,
                    per_entry_support, use_positions)
-
-
-# the gradient to the end: claims.LERP_BACKWARD (g + sigma); to the start: dy (1 - w), at most max(g, g + sigma)
-TO_END = Term(claim("LERP_BACKWARD", g=G, sigma=SIGMA), 0, 1)
 
 
 def _root_mean(ma: float, mb: float, s: float) -> float:
@@ -51,21 +45,24 @@ def _root_mean(ma: float, mb: float, s: float) -> float:
     return math.sqrt(top) * enclosed_midpoint(f"a lerp's E|out| at ma {ma:g}, mb {mb:g}, s {s:g}", low, high)
 
 
+def _expression(a=X, b=Y, w=W):
+    return term.co("add", a, term.co("mul", w, term.co("sub", b, a)))
+
+
 class Lerp(Primitive):
     kind = "lerp"
+    rule_set, assumes, own_stated = derive(kind, _expression())
+    claims = rule_set.claims()
     unit_constant = False
     gradient_order = first_order
     first_step_profile = CARRIES  # `Stat.profile`: elementwise
-    assumes = (PRODUCT_CHANGE_MOMENTS,)     # its change w (b - a): claims.LERP_DELTA
     affine = True
     sums_operands = True
 
     builders = ("lerp",)
 
     def defn(self, op):
-        a, b = pointwise.inputs(op)
-        change = term.co("mul", pointwise.weight(op), term.co("sub", b, a))
-        out = term.co("add", a, change)
+        out = _expression(*pointwise.inputs(op), pointwise.weight(op))
         return term.Defn(out, lambda xs, w, ctx: xs[0] + w * (xs[1] - xs[0]))
 
     def sum_rule(self, op, d):
@@ -89,17 +86,6 @@ class Lerp(Primitive):
 
     def capture_inputs(self, op, laws, scales):
         return leading_indices([scales[t.name] for t in op.inputs])
-
-    # ----- theory --------------------------------------------------------------------------------------------------
-    rule_set = rulelang.RuleSet(
-        "lerp", forward=claim("LERP_FORWARD", a=X, b=Input(1), sigma=SIGMA),
-        # the mean-zero random weight's init part (terms 1, 2) and its grown part (5, 6) acting on the changes
-        delta=Acting(present("LERP_DELTA", da=DX, db=Change(1), sigma=Var("sigma"), mu=Var("mu"), a=X, b=Input(1),
-                             grown=Var("grown")), init=(1, 2), grown=(5, 6), decorrelates=True),
-        backward=(MaxOf(Cat(G, TO_END)), TO_END),
-        param_activation=broadcast_pick(claim("GAIN_PARAM_GRADIENT", copies=COPIES, x=MaxOf(Cat(X, Input(1))), mean=ONE_,
-                                              noise=ONE_), (UNCORRELATED_COPY_GRADIENTS,)))
-    claims = rule_set.claims()
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """Centre ``(1 - w) g`` and ``w g`` without losing the cancellation in the first Jacobian."""

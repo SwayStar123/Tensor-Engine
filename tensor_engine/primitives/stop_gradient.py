@@ -13,19 +13,23 @@ from __future__ import annotations
 from dataclasses import replace
 
 from ..objectives import CROSS_ENTROPY
-from .. import rulelang
 from ..graph import DENSE, Graph, Tensor
 from ..lipschitz import scaled
 from ..overlap import Carry, Role
-from ..rulelang import DX, X
 from ..defn import pointwise, term
+from ..defn.rules import X, derive
 from .base import first_order, KEPT, BaseValue, Dependence, Primitive, Sums, own_first
+
+
+def _expression(x=X):
+    return term.Stop(x)
 
 
 class StopGradient(BaseValue, Primitive):
     kind = "stop_gradient"
     gradient_order = first_order     # forward, its input itself (`step_damping` reads the forward dependence)
-    assumes = ()
+    rule_set, assumes, own_stated = derive(kind, _expression(),
+                                            forward_homogeneity="forwardPrim_stopGradient_homogeneous")
     sums_operands = False
     unit_constant = False
     carries_copies = True                   # the identity forward
@@ -38,7 +42,7 @@ class StopGradient(BaseValue, Primitive):
 
     def defn(self, op):
         x, = pointwise.inputs(op)
-        out = term.Stop(x)
+        out = _expression(x)
         return term.Defn(out, lambda xs, w, ctx: xs[0].detach())
 
     sums = Sums.NONE  # the identity forward, no backward
@@ -53,10 +57,6 @@ class StopGradient(BaseValue, Primitive):
 
     def hidden_after(self, op, hidden):
         return KEPT                         # the identity forward
-
-    # ----- theory: the identity forward, nothing backward ------------------------------------------------------------
-    rule_set = rulelang.RuleSet("stop_gradient", forward=X, delta=DX, backward=(),
-                                forward_homogeneity="forwardPrim_stopGradient_homogeneous")
 
     def carried(self, op):
         return op.inputs

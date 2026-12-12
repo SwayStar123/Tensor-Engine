@@ -9,7 +9,7 @@ open MeasureTheory
 namespace TensorEngine
 
 /-- The executed route (`Ops.route`, normalised, scores exp s, no bias, k <= N), its output a Euclidean vector of features, is scale times routed(A, s, v) for its selection A, a top-k set of s, and its step splits into held and flip parts with the flip part at most |scale| times the expert diameter (0 without a flip); the remaining parts are about routed, the executed op's form only when it is normalised and unbiased. For the softmax gate restricted to A, a step splits the output change exactly into a held-selection part and a flip part routed(B, s', F') - routed(A, s', F'). Held part: at most delta + D/4 (hi - lo), for expert change at most delta, diameter at most D, update in [lo, hi] on A. Flip part: at most the post-step diameter D' times the gate mass of the entering experts (so at most D', and 0 if A = B), for A of size k > 0 and B a top-k set of s'. At a tie s a = s b = z over common set C the branches differ by w (F b - F a), with 0 < w, w <= 1/k when all common scores are at least z, and e^-B0 / k <= w when they exceed z by at most B0 >= 0. The single-swap flip is exact around the gate-weighted mean of C; for k = 1 it is F' b - F' a. How often flips occur is `route_flip_probability`.
-    Used by: route.FLIP (the flip part over the change at the selection held, and its size; unbiased selection only). -/
+    Used by: defn.selection.FLIP (the flip part over the change at the selection held, and its size; unbiased selection only). -/
 def route_change_split_identity : Prop :=
   (∀ {E : ℕ} {V : Type*} [NormedAddCommGroup V] [InnerProductSpace ℝ V] (A B : Finset (Fin E))
       (s s' : Fin E → ℝ) (F F' : Fin E → V),
@@ -76,7 +76,7 @@ def convex_combination_diameter_identity : Prop :=
       ‖(∑ i, p i • F i) - (∑ i, q i • F i)‖ ≤ D
 
 /-- The flip part j vanishes off the flip event Phi, so E j^2 = E[j^2; Phi]; if that is within [jlo^2 p, jhi^2 p], p = P(Phi), the RMS of j is within [jlo, jhi] sqrt p. With |j| <= D, E j^2 <= R^2 p + E[D^2; D > R], also for the routed flip with D the expert diameter. If the post-step expert Gram form is within [lam, Lam] on zero-sum weights and the post-step scores of the old and new selections span at most B0, a flip's jump satisfies c = 2 lam e^(-2 B0) / k^2 <= |J|^2 <= 2 Lam. Over a family with these conditions on an event G (Lam >= 0), c (p - P(Phi \ G)) <= E|J|^2 <= 2 Lam p + E[|J|^2; Phi \ G]: with Phi in G, E|J|^2 is within [c, 2 Lam] p, so the RMS is proportional to sqrt p. The same bracket, scaled by scale^2, holds on the executed route (exp scores, normalised, no bias, k <= N) for J = its post-step vector output minus the same output with the old selection held. lam > 0 on a flip needs D >= |A u B| - 1 (D >= 2k - 1 suffices); one-hot expert outputs (D = N) attain lam = Lam = 1. Over T tokens with jump sizes in [jLower, jUpper] on the flip tokens and 0 elsewhere, the batch RMS is within [jLower, jUpper] sqrt(flip fraction). The composed moment bound also assumes measurability of the flip event and integrability of the squared flip part. Assumed: the stated bounds. NOT proved: that they hold for a trained network.
-    Used by: route.FLIP (the size of the flip part: RMS proportional to sqrt p; unbiased selection only). -/
+    Used by: defn.selection.FLIP (the size of the flip part: RMS proportional to sqrt p; unbiased selection only). -/
 def route_flip_rms_identity : Prop :=
   (∀ {Ω : Type*} [MeasurableSpace Ω] {μ : Measure Ω}
       (j : Ω → ℝ) (Φ : Set Ω) (hΦ : MeasurableSet Φ) (hoff : ∀ ω ∉ Φ, j ω = 0) (jlo jhi : ℝ)
@@ -156,7 +156,7 @@ def route_flip_rms_identity : Prop :=
           2 * (scale ^ 2 * Lam) * (μ {ω | B ω ≠ A ω}).toReal + ∫ ω in {ω | B ω ≠ A ω} \ G, ‖J ω‖ ^ 2 ∂μ)
 
 /-- With no cutoff ties before or after the step, the selection (size k) changes iff some selected i and unselected j have s i - s j < u j - u i; a flip forces every cutoff gap G below 2 M when |u| <= M. For events smallGap x with c- x^b <= P(smallGap x) <= c+ x^b for 0 < x <= x0, flip within smallGap(C r / tau), smallGap(a r / 2 tau) intersect favorable within flip, and P(smallGap(a r / 2 tau) intersect favorable) >= q P(smallGap(a r / 2 tau)): q c- (a r / 2 tau)^b <= P(flip) <= c+ (C r / tau)^b. Assumed: all of these hypotheses. NOT proved: the exponent b for Gaussian scores (the gap lemmas are open). On the executed selection (`Ops.routeSel` on exp s, no bias; it equals any strict top-k set) with cutoff ties before or after the step only on a null set (as when s and s + u have densities, e.g. independent Gaussians), smallGap is the cutoff-gap event of that selection, the upper inclusion is derived and costs the step's tail: P(flip) <= c+ (C r / tau)^b + P(some |u_e| > C r / 2); the lower favorable-event inclusion stays a hypothesis.
-    Used by: route.FLIP (when the selection flips: the event and its probability bracket; unbiased selection only). -/
+    Used by: defn.selection.FLIP (when the selection flips: the event and its probability bracket; unbiased selection only). -/
 def route_flip_probability_identity : Prop :=
   (∀ {E : ℕ} (k : ℕ) (A B : Finset (Fin E)) (s u : Fin E → ℝ) (hA : RouteFlips.StrictTopK k A s)
       (hB : RouteFlips.StrictTopK k B (s + u)),

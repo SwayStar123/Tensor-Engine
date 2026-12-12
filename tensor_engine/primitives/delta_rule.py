@@ -30,7 +30,7 @@ from __future__ import annotations
 import math
 from itertools import combinations
 
-from .. import coordinates, provenance, rulelang, rules
+from .. import coordinates, provenance, rules
 from ..assumptions import (ACTIVATION_ALIGNMENT, JOINT_CAPTURE_INDEPENDENCE, TRAINED_GAIN_READING, Coherence, JointLaw,
                            Stated)
 from .. import claims as claim_registry
@@ -39,9 +39,7 @@ from ..exponents import ONE, Mono, Scale, is_envelope, mono_max, mono_min
 from ..graph import AVERAGED, DENSE, Dim, Graph, Tensor
 from ..objectives import CROSS_ENTROPY
 from ..lipschitz import OpBound, const, extent, least
-from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Claim, Do, Each, Else, Expr, Flag, If,
-                        Item, Let, Need, Or, Ref, Regime, Require, Str, Sub, Sum, Term, Under,
-                        activation_gain, aligned_gain, claim, present, present_, str_eq)
+from ..defn.rules import derive
 from ..rulelang import semantics
 from ..defn import term
 from .base import (Accumulation, Dependence, Primitive, backward_cuts,
@@ -163,126 +161,6 @@ def effective_memory(seq: Mono, key: Mono, decay: bool, erase: bool) -> Scale:
     if erase:                                     # dk / h, h = Theta(1)
         horizons.append(mono_max(claim_registry.DELTA_RULE_STATE_CAP.exponent(key=key)))
     return mono_min(horizons)
-
-
-def _slot(name: str) -> Need:
-    return Need(Item("input", name), f"slot {name}")
-
-
-QUERY, KEY, VALUE = _slot("q"), _slot("k"), _slot("v")
-WRITE = Else(Item("input", "beta"), ONE_)           # beta, or 1 for an op without one
-KEY_SIZE, VALUE_SIZE = Item("feature_size", "q"), Item("feature_size", "v")
-MEMORY = Need(Attr("memory"), "attrs[memory]")
-# the memory's sum (claims.DELTA_RULE_READOUT_MOMENT at weight and value 1): its count aligned, its root independent
-MOMENT = claim("DELTA_RULE_READOUT_MOMENT", size=MEMORY, weight=ONE_, value=ONE_)
-
-
-def _memory_gain(how) -> If:
-    """The memory's sum at coherence ``how``; aligned, over a growing memory, under `TRAINED_MEMORY`."""
-    return If(str_eq(how, "aligned"), Under((TRAINED_MEMORY,), Term(MOMENT, 0, 2), over=MEMORY), Term(MOMENT, 1, 2))
-
-
-def _contraction(beta: Expr, k: Expr) -> Require:
-    return Require(present("DELTA_RULE_CONTRACTION", beta=beta, k=k, size=KEY_SIZE),
-                   "{name}: beta ||k||^2 = O(1) keeps the delta rule's transition a contraction "
-                   "(claims.DELTA_RULE_CONTRACTION)")
-
-
-# the erasure beta ||k||^2 reads the write strength and the key's length against O(1), not saturating (`_contraction`
-# bounds their product): either vanishing makes the erasure vanish, so each is a nondegeneracy desideratum
-# (`EFFECTIVE_MEMORY`). ||k|| = entry scale x dk^(1/2), the root of an aligned sum of dk squares, written with the
-# independent sum's gain, whose literal is dk^(1/2).
-# The key is a divisor: `KEY_STEP` reads its forward scale negatively.
-ERASURE = Do(Regime("k", "key length", False, aligned_gain(KEY_SIZE, "independent"), divisor=True, desideratum=True),
-             If(present_(Item("input", "beta")), Regime("beta", "write strength", False, desideratum=True), NOTHING))
-
-
-COHERENT = Or(Flag("same_inputs"), Flag("init_coherent"))      # q and k are one tensor, or coherent at init
-FORWARD = Do(
-    If(present_(Item("input", "decay")), Regime("decay", "decay"), NOTHING),
-    Do(If(Flag("erase"), Do(ERASURE, _contraction(WRITE, KEY)), NOTHING),
-       claim("DELTA_RULE_UNROLL", beta=WRITE, q=QUERY, k=KEY, v=VALUE,
-             key_sum=If(COHERENT, aligned_gain(KEY_SIZE, "aligned"), aligned_gain(KEY_SIZE, "independent")),
-             # the memory sum: CLT at init, the Cauchy-Schwarz bound where scores and values meet
-             # (`rules.average_coherence`)
-             memory_sum=If(COHERENT_AVERAGE, Term(MOMENT, 0, 2), Term(MOMENT, 1, 2)))))
-
-
-def _change(name: str) -> Item:
-    return Item("change", name)
-
-
-def _unroll(**changed) -> Claim:
-    """The read's product with one input's change in place of its value (no such change: no term)."""
-    args = dict(beta=WRITE, q=QUERY, k=KEY, v=VALUE, key_sum=Ref("key"), memory_sum=Ref("memory"))
-    return present("DELTA_RULE_UNROLL", **{**args, **changed})
-
-
-# first order in the inputs' changes, learned ones aligned with what the sums read; the state's scale is memory x write
-STATE = Term(claim("DELTA_RULE_STATE_BOUND", memory=Ref("memory"), write=Sum(WRITE, KEY, VALUE)), 0, 1)
-# the trained transition stays a contraction: (beta + dbeta) ||k + dk||^2 = O(1) term by term (the forward's at init)
-TRAINED_CONTRACTION = Do(_contraction(WRITE, _change("k")),
-                         Do(_contraction(_change("beta"), KEY), _contraction(_change("beta"), _change("k"))))
-# the erasing key moves by at most its own scale: `FIRST_ORDER_CHANGE`'s premise (the key a divisor: `ERASURE`). Only
-# the erasure is nonlinear in k (beta k k^T in every transition), so only there does dk > k leave the first-order
-# reading
-KEY_STEP = Require(Sub(_change("k"), KEY), "{name}: the delta rule's erasing key changes by at most its own scale")
-CHANGE = Let("key", activation_gain(KEY_SIZE),
-            Let("memory", Under((ACTIVATION_ALIGNMENT,), _memory_gain(Str("activation_alignment")), over=MEMORY),
-                Let("state", STATE, Cat(
-                    *(_unroll(**{name: _change(name)}) for name in ("q", "k", "v", "beta")),
-                    # a decay change rescales the state at each step, summed over the memory and read by q
-                    Sum(QUERY, Ref("key"), Ref("memory"), _change("decay"), Ref("state")),
-                    # the erasure beta k (k . S) changes with k (either factor) and with beta
-                    If(Flag("erase"), Cat(
-                        Sum(QUERY, Ref("key"), Ref("memory"), _change("k"), WRITE, KEY, Ref("key"), Ref("state")),
-                        Sum(QUERY, Ref("key"), Ref("memory"), _change("beta"), KEY, KEY, Ref("key"), Ref("state"))),
-                        NOTHING)))))
-DELTA = Do(If(Flag("erase"), Do(KEY_STEP, TRAINED_CONTRACTION), NOTHING), CHANGE)
-
-
-# the decay carries the key channel axis (its dims are q's, recorded by the builder as attrs[per]); else one per head
-CHANNEL_DECAY = str_eq(Str("per"), "channel")
-# the count of each sum a gradient claim's argument reads
-SUMMED = dict(key_sum=KEY_SIZE, value_sum=VALUE_SIZE, memory_sum=MEMORY, channel_sum=If(CHANNEL_DECAY, ONE_, KEY_SIZE))
-
-
-def _summed(name: str, paths: int) -> Expr:
-    """The count the first ``paths`` terms of gradient claim ``name`` sum over: a product of counts grows iff one of
-    them does."""
-    terms = getattr(claim_registry, name).terms[:paths]
-    read = [SUMMED[s] for s in SUMMED if any(arg == s and coef for term in terms for arg, coef in term)]
-    return Sum(*read) if read else ONE_
-
-
-def _gradient(name: str, **args) -> Under:
-    """A gradient's claim, read under the scan's gradient independence (CLT at init, aligned in training)."""
-    return Under((GRADIENT_INDEPENDENCE,), claim(name, **args), _summed(name, 1))
-
-
-def _paths(name: str, **args) -> Under:
-    """A gradient's write path, and its erasure path when the op erases."""
-    return Under((GRADIENT_INDEPENDENCE,), Let("paths", claim(name, **args),
-                                               Cat(Term(Ref("paths"), 0, 2),
-                                                   If(Flag("erase"), Term(Ref("paths"), 1, 2), NOTHING))),
-                 If(Flag("erase"), _summed(name, 2), _summed(name, 1)))
-
-
-_GRADIENT = dict(beta=WRITE, q=QUERY, k=KEY, v=VALUE, g=G, key_sum=Ref("key"), value_sum=Ref("value"),
-                 memory_sum=Ref("memory"))
-# q and k one tensor (or coherent at init): the key sum is aligned at every gradient scale, as in the forward (the
-# score of a position's own key is |k|^2, claims.DELTA_RULE_SELF_READ)
-GRADIENT = Let("key", If(COHERENT, aligned_gain(KEY_SIZE, "aligned"),
-                         aligned_gain(KEY_SIZE, Str("gradient_coherence"))),
-               Let("value", aligned_gain(VALUE_SIZE, Str("gradient_coherence")),
-                   Let("memory", _memory_gain(Str("gradient_coherence")),
-                       Case(Str("slot"), (
-                           (("q",), _gradient("DELTA_RULE_BACKWARD_QUERY", **_GRADIENT)),
-                           (("k",), _paths("DELTA_RULE_BACKWARD_KEY", **_GRADIENT)),
-                           (("v",), _gradient("DELTA_RULE_BACKWARD_VALUE", **_GRADIENT)),
-                           (("beta",), _paths("DELTA_RULE_BACKWARD_BETA", **_GRADIENT)),
-                           (("decay",), _paths("DELTA_RULE_BACKWARD_DECAY", **_GRADIENT,
-                                               channel_sum=If(CHANNEL_DECAY, ONE_, Ref("key")))))))))
 
 
 WRITE_ERASURE_NONCANCELLATION = Stated(
@@ -499,6 +377,28 @@ def _scan(op, xs, ctx):
     return delta_rule(s["q"], s["k"], s["v"], s.get("decay"), s.get("beta"), erase=op.attrs["erase"])
 
 
+def _expression(slots, erase, channel, lead=(), dk=term.Label("k", term.FEATURE), dv=term.Label("v", term.FEATURE),
+                memory=None):
+    shapes = {"q": (*lead, dk), "k": (*lead, dk), "v": (*lead, dv), "beta": lead}
+    if "decay" in slots:      # per channel or per head
+        shapes["decay"] = lead + (dk,) * channel
+    args = tuple(term.Input((term.B, term.P, *shapes[slot]), i) for i, slot in enumerate(slots))
+    state = (term.B, *lead, dk, dv)
+
+    def step(s, *at):
+        a = dict(zip(slots, at))
+        if "decay" in a:
+            s = term.co("mul", a["decay"], s)
+        write = term.co("mul", a["beta"], a["k"]) if "beta" in a else a["k"]
+        if erase:
+            erased = term.ein((term.B, *lead, dv), a["k"], s, name="erasure")
+            s = term.co("sub", s, term.co("mul", write, erased))
+        s = term.co("add", s, term.co("mul", write, a["v"]))
+        return s, term.ein((term.B, *lead, dv), a["q"], s, name="read")
+
+    return term.recurrence(args, state, (term.B, term.P, *lead, dv), memory, step, "memory")
+
+
 class DeltaRule(Primitive):
     kind = "delta_rule"
     sums_operands = False
@@ -507,7 +407,6 @@ class DeltaRule(Primitive):
         "a causal matrix-state recurrence: its read is a contraction through products of data-dependent "
         "transition matrices (claims.DELTA_RULE_UNROLL), for which the engine has exponents but no Gaussian "
         "second moments of the gradient")
-    assumes = (UNCORRELATED_SCORES, EFFECTIVE_MEMORY, FIRST_ORDER_CHANGE, INTEGRABLE_READ)
 
     def vanishing_order(self, op, orders, n):
         return 1    # o_0 = beta_0 (q_0 . k_0) v_0 from the zero state: zero on the hyperplane q_0 . k_0 = 0
@@ -536,44 +435,14 @@ class DeltaRule(Primitive):
         ins = dict(zip(slots, op.inputs))
         lead = tuple(map(term.feature, ins["q"].dims[:-1]))
         dk, dv = term.feature(ins["q"].dims[-1], "/k"), term.feature(ins["v"].dims[-1], "/v")
-        shapes = {"q": (*lead, dk), "k": (*lead, dk), "v": (*lead, dv), "beta": lead}
-        if "decay" in ins:      # per channel or per head
-            shapes["decay"] = lead + (dk,) * (len(ins["decay"].dims) > len(lead))
-        position = term.position(op.attrs["span"])
-        args = tuple(term.Input((term.B, position, *shapes[slot]), i) for i, slot in enumerate(slots))
-        state = (term.B, *lead, dk, dv)
         memory = op.attrs["memory" if _short_memory(op) else "span"]
-
-        def step(s, *at):
-            a = dict(zip(slots, at))
-            if "decay" in a:
-                s = term.co("mul", a["decay"], s)
-            write = term.co("mul", a["beta"], a["k"]) if "beta" in a else a["k"]
-            if op.attrs["erase"]:
-                erased = term.ein((term.B, *lead, dv), a["k"], s, name="erasure")
-                s = term.co("sub", s, term.co("mul", write, erased))
-            s = term.co("add", s, term.co("mul", write, a["v"]))
-            return s, term.ein((term.B, *lead, dv), a["q"], s, name="read")
-        out = term.recurrence(args, state, (term.B, position, *lead, dv), memory, step, "memory")
+        channel = "decay" in ins and len(ins["decay"].dims) > len(lead)
+        out = _expression(slots, op.attrs["erase"], channel, lead, dk, dv, memory)
         return term.Defn(out, lambda xs, w, ctx: _scan(op, xs, ctx))
 
     builders = ("delta_rule",)
 
 
-    def own_stated(self, op, assumptions=None):
-        from ..channel_law import ISOTROPIC_SOURCE, NORM_LIMIT
-        decay = "decay" in op.attrs["slots"]
-        laws = gate_laws(op)
-        pooled = None in laws.values()
-        chained = not pooled and any(law.fan_ins or law.sphere for law in laws.values())
-        limit = chained and any(law.sphere or _shared(op, slot, law) for slot, law in laws.items())
-        coupled = (chained and op.attrs["erase"] and decay and semantics.condition(CHANNEL_DECAY, op)
-                   and bool(laws["decay"].fan_ins))
-        return (tuple(a for a in self.assumes if op.attrs["erase"] or decay or a is not EFFECTIVE_MEMORY)
-                + ((WRITE_ERASURE_NONCANCELLATION,) if op.attrs["erase"] else ())
-                + ((POOLED_GATE_ENERGY,) if pooled else ()) + ((ISOTROPIC_SOURCE,) if chained else ())
-                + ((NORM_LIMIT,) if limit else ()) + (() if independent_inputs(op) else (INDEPENDENT_INPUTS,))
-                + ((CHANNEL_COUPLING,) if coupled else ()))
 
     def capture_law(self, op, laws, scales):
         if scales.assumptions.capture_joint_law is JointLaw.UNKNOWN:
@@ -630,7 +499,7 @@ class DeltaRule(Primitive):
                          erase=bool(erase), slots=tuple(slots), **per)
 
     # ----- theory --------------------------------------------------------------------------------------------------
-    rule_set = rulelang.RuleSet("delta_rule", forward=FORWARD, delta=DELTA, backward=Each(GRADIENT))
+    rule_set, assumes, own_stated = derive(kind, _expression(("q", "k", "v", "beta", "decay"), True, True))
     claims = rule_set.claims()
 
     def issues(self, op, assumptions):
@@ -864,7 +733,8 @@ class DeltaRule(Primitive):
                 return np.zeros_like(sb), np.ones_like(sb), np.ones_like(sb)
             kap = sb * key ** 2 / (dk * (dk + 2))
             return kap, 1 - 2 * mb * key / dk + 2 * kap, 1 - mb * key / dk
-        mean_field = "decay" in s and semantics.condition(CHANNEL_DECAY, op)
+        from ..defn import scan
+        mean_field = "decay" in s and semantics.condition(scan.CHANNEL_DECAY, op)
         # the radius rises with lam, kap and E[alpha^2], so the moments' enclosures decide it at their growing ends
         kap, lam, _ = recursion(mbs[0], sbs[2])
         if _grows(lam, dk * kap, sas[2], wa, mean_field):

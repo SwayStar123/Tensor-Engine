@@ -986,7 +986,7 @@ class Primitive:
 
     def param_transposed(self, op: Op) -> bool:
         """Whether the op uses its matrix parameter transposed (its input side is the parameter's out dims, e.g. a
-        tied head): the fans a linear use reads (`primitives.linear.FAN_IN`), the stream sides of weights (`roles`).
+        tied head): the fans a linear use reads (`defn.matrix.FAN_IN`), the stream sides of weights (`roles`).
         Default: an op applying no matrix has no orientation (False); one applying a matrix declares it, else refused."""
         if self.applies_matrix(op):
             if defn := self.defn(op):
@@ -1627,7 +1627,7 @@ class Primitive:
         if op.param is not None and (defn := self.defn(op)):
             from ..defn.structure import matrix
             if matrix(defn.out):
-                from .linear import POSITIONS
+                from ..defn.matrix import POSITIONS
                 return semantics.quantity(POSITIONS, op)
         return effective_positions(op, graph)
 

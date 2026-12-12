@@ -7,12 +7,11 @@ from dataclasses import replace
 from fractions import Fraction
 from typing import Annotated, Literal, get_args
 
-from .. import affine_lineage, lineage, measurable, provenance, rulelang
-from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, CLAMP_BRANCH_PARTICLES, DELTA_RULE_ROWS,
-                           FIXED_EPS_PARTICLES, FIXED_NORM_GROUP_ENTRIES, FLOOR_ROWS_CHECK, LAYER_NORM_UNCORRELATED,
-                           NORM_EPS_NEGLIGIBLE,
+from .. import affine_lineage, lineage, measurable, provenance
+from ..assumptions import (BOUNDED_CENTRED_SHARE, CLAMP_BRANCH_PARTICLES, DELTA_RULE_ROWS,
+                           FIXED_EPS_PARTICLES, FIXED_NORM_GROUP_ENTRIES, FLOOR_ROWS_CHECK, NORM_EPS_NEGLIGIBLE,
                            NORMALISER_TAIL,
-                           UNCORRELATED_COPY_GRADIENTS, Stated)
+                           Stated)
 from ..capture import Law
 from ..checks import Record
 from ..claims import CENTRED_MEAN_SQUARE, NORM_SIGN_EQUIVARIANT
@@ -22,10 +21,9 @@ from ..graph import Count, Dim, Graph, Reduction, Tensor, count_value
 from ..tp import MOVED_TOL
 from ..lipschitz import UNIT_BOUND, OpBound, const, extent, feature_axes, no_rule, normaliser, trailing
 from ..overlap import Carry, Role
-from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag, If, Input, Let, Need, Ref, Saturate,
-                        Str, Sub, Sum, Term, Var, broadcast_pick, claim, str_eq)
-from ..defn import term
 from ..defn.scalar import machine_epsilon
+from ..defn import term
+from ..defn.rules import W, X, derive
 from .base import (ANY, AT_LEAST, AT_MOST, EXACT, FEATURES, MAPS, NORMALISED, PARAM, POSITION, SCALE,
                    UNIT, Base, BaseValue, Dependence, FloorRows, InitRows, Premise,
                    Primitive, RowMultiple, Tail, UnsupportedFirstStepError, bounding,
@@ -182,30 +180,6 @@ def _centred_single(op, shape=None) -> bool:
     return op.attrs.get("norm_kind") == "layer" and entries == 1
 
 
-HAS_GAIN, ZERO_GAIN, FLOOR_BOUND = Flag("has_param"), Flag("zero_gain"), Flag("floor_bound")
-L2, CENTRED = str_eq(Str("norm_kind"), "l2"), str_eq(Str("norm_kind"), "layer")
-GAIN = If(HAS_GAIN, Need(Var("sigma"), "the norm gain's sigma"), ONE_)
-# a unit-L2 norm over D entries makes each entry D^-1/2 (unit-RMS: 1) (claims.L2_NORM_OUTPUT)
-L2_SHIFT = If(L2, Term(claim("L2_NORM_OUTPUT", gain=ONE_, size=Var("over_size")), 0, 1), ONE_)
-# the length of a unit-L2 norm's output vector: size / 2 (unit-RMS: 1)
-L2_LENGTH = Sub(ONE_, L2_SHIFT)
-# its gain's (claims.RMS_NORM_OUTPUT, for any input), then the unit-L2 conversion
-OUTPUT = Sum(Term(claim("RMS_NORM_OUTPUT", gain=GAIN), 0, 1), L2_SHIFT)
-# the root of the moment m the floor is added to (`Norm.eps_moment`): the input's RMS, an l2 norm's vector length
-ROOT = Sum(Input(0), L2_LENGTH)
-
-
-def through_floor(nominal):
-    """``nominal`` (the eps-free reading of a quantity with one factor 1 / D) through the divisor D^2 = m + eps or
-    max(m, eps) on the branch the base moment selects: on the floor-bound branch (`floor_bound`: E m at most eps at
-    the base build) D is sqrt(eps), so it is ``nominal`` times m^1/2 (y = G z / D, ms(y) = W m / D^2; the backward
-    (u_perp + rho u_par) / D); else ``nominal``. The forward reading is an upper bound under every row law; that it
-    is attained is `assumptions.floor_attained`. Past the branch's crossover (`solve._eps_crossovers`) the
-    coefficients resting on it are undetermined (`parameterization.PastCrossover`); the limit, D^2 ~ max(m, eps), is
-    not read."""
-    return If(FLOOR_BOUND, Sum(nominal, ROOT), nominal)
-
-
 def _eps(op, ctx=None) -> float:
     """The executed eps: the dtype's machine eps where it is the default (the traced dtype's without ``ctx``)."""
     if op.attrs.get("default_eps") and ctx is not None:
@@ -270,6 +244,18 @@ def _occurrence(labels, d, k: int, dims) -> "term.Label":
     return [lab for lab in labels if lab.dim == d][dims[:k].count(d)]
 
 
+def _expression(kind, x=X, over=(), groups=1, axes=(), gain=W, eps=term.Const(()), clamp=None):
+    if kind == "layer":
+        mean = term.red("mean", over, x, "mean", groups, axes)
+        x = term.co("sub", x, mean)
+    square = term.red("sum" if kind == "l2" else "mean", over, term.co("sq", x), "mean square", groups, axes)
+    if clamp is not None:
+        y = term.co("div", x, term.co("clamp", term.co("sqrt0", square), attr=clamp))
+    else:
+        y = term.co("mul", x, term.co("rsqrt", term.co("add", square, eps)))
+    return y if gain is None else term.co("mul", y, gain)
+
+
 class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
     kind = "norm"
     sums_operands = False
@@ -277,7 +263,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
     first_step_profile = MAPS  # `Stat.profile`: its projection adds a floor to every coordinate
     equivariant = True
     constant_param = True                   # starts at ones
-    assumes = (BOUNDED_RADIAL_SHARE,)
 
     def vanishing_order(self, op, orders, n):
         """Over its whole statistic at eps 0 the output's norm is its root count: infinite; with eps (|y| ~ |x| /
@@ -290,59 +275,22 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         or eps added to the square), over the reduction's entries (one statistic per group), times the gain."""
         reduction, kind = op.attrs["over"], op.attrs["norm_kind"]
         labels, over, axes = _labels(op)
-        y = xs = term.Input(labels, 0)
-        if kind == "layer":
-            mean = term.red("mean", over, xs, "mean", reduction.groups, axes)
-            y = term.co("sub", xs, mean)
-        eps = term.Const((), machine_epsilon if op.attrs.get("default_eps") else _eps(op))
-        square = term.red("sum" if kind == "l2" else "mean", over, term.co("sq", y), "mean square",
-                          reduction.groups, axes)
-        if op.attrs.get("clamp"):
-            y = term.co("div", y, term.co("clamp", term.co("sqrt0", square), attr=_eps(op)))
-        else:
-            y = term.co("mul", y, term.co("rsqrt", term.co("add", square, eps)))
+        gain = None
         if op.param is not None:
-            gain = tuple(_occurrence(labels, d, k, op.param.out_dims) for k, d in enumerate(op.param.out_dims))
-            y = term.co("mul", y, term.Param(gain, tuple(("out_dims", j) for j in range(len(gain)))))
+            dims = tuple(_occurrence(labels, d, k, op.param.out_dims) for k, d in enumerate(op.param.out_dims))
+            gain = term.Param(dims, tuple(("out_dims", j) for j in range(len(dims))))
+        y = _expression(kind, term.Input(labels, 0), over, reduction.groups, axes, gain,
+                        term.Const((), machine_epsilon if op.attrs.get("default_eps") else _eps(op)), _eps(op) if op.attrs.get("clamp") else None)
         if (constant := op.attrs.get("constant_gain")) is not None:
             y = term.co("mul", y, term.Const((), constant))
         return term.Defn(y, lambda xs_, w, ctx: _normalise(op, xs_[0], w, ctx))
 
-    rule_set = rulelang.RuleSet(
-        "norm",
-        forward=rulelang.Do(rulelang.Regime(0, "input", False, L2_LENGTH, divisor=True), through_floor(OUTPUT)),
-        # A norm divides by its input's scale, so it passes on the *relative* change: that needs the input scale
-        # exactly, not just an upper bound. Its output lies on a sphere, so the change saturates at a full rotation (the
-        # output bounds any change of it): the relative change where it is below that on every axis, else the
-        # saturated bound (the min of two power laws is one only when they are ordered on every axis; a componentwise
-        # min would under-estimate on rays where both axes grow). The linear program, whose change is symbolic, reads
-        # the relative change for an input at unit scale, else its exact minimum with the saturated bound.
-        # On the floor-bound branch (`through_floor`) the divisor is sqrt(eps): the change itself, under the same cap;
-        # the gain's own update acts on the normalised entries, there at m^1/2.
-        # a fixed zero gain makes the output the constant 0: it never changes
-        delta=If(ZERO_GAIN, NOTHING, Let("gain", OUTPUT, Cat(
-            If(Absent(DX), NOTHING, Saturate(through_floor(Sub(Sum(Ref("gain"), DX), Input(0))), Ref("gain"))),
-            through_floor(UPDATE)))),
-        # the gradient times the gain over the divisor (claims.RMS_NORM_BACKWARD / L2_NORM_BACKWARD; a centred norm's
-        # LAYER_NORM_BACKWARD, the centred divisor); exact in exponent while the gradient's share in the directions
-        # the backward removes (radial, to its eps scale; centred: also the constant, exactly) stays below c < 1 (stated)
-        backward=(through_floor(If(
-            L2, claim("L2_NORM_BACKWARD", g=G, gain=GAIN, size=Var("over_size"), x=Input(0)),
-            If(CENTRED, claim("LAYER_NORM_BACKWARD", g=G, gain=GAIN, x=Input(0)),
-               claim("RMS_NORM_BACKWARD", g=G, gain=GAIN, x=Input(0))))),),
-        # claims.GAIN_PARAM_GRADIENT, x = the normalised entries
-        param_activation=broadcast_pick(claim("GAIN_PARAM_GRADIENT", copies=COPIES, x=through_floor(L2_SHIFT),
-                                              mean=ONE_, noise=ONE_),
-                                        (UNCORRELATED_COPY_GRADIENTS,)))
+    rule_set, assumes, own_stated = derive(kind, {k: _expression(k) for k in KINDS})
     # LayerNorm's centring (predict, first_step); the slice flips an uncentred norm passes (sign_equivariant)
     claims = rule_set.claims() + ("CENTRED_MEAN_SQUARE", "NORM_SIGN_EQUIVARIANT")
 
     builders = ("norm",)
 
-    def own_stated(self, op, assumptions=None):
-        centred = op.attrs["norm_kind"] == "layer"     # its backward also annihilates the constant exactly
-        return (tuple(a for a in super().own_stated(op, assumptions) if not centred or a is not BOUNDED_RADIAL_SHARE)
-                + ((LAYER_NORM_UNCORRELATED, BOUNDED_CENTRED_SHARE) if centred else ()))
 
     def upstream_stated(self, op, d, optimizer):
         return (FIXED_NORM_GROUP_ENTRIES,) if undeclared_fixed_extent(op, d.graph) else ()

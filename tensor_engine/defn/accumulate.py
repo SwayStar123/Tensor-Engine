@@ -89,6 +89,7 @@ def _sums(op, defn, d):
 
 def _forward(op, d, t, length, projection, scan, selected):
     from ..primitives import delta_rule, norm, route
+    from . import selection
     name = t.name
     if scan:
         if isinstance(t, Rec):
@@ -106,9 +107,9 @@ def _forward(op, d, t, length, projection, scan, selected):
     if selected:
         scores, values = (x.name for x in op.inputs)
         if isinstance(t, Red):
-            normaliser = semantics.quantity(route.NORMALIZER, op, [d.forward[scores]])
+            normaliser = semantics.quantity(selection.NORMALIZER, op, [d.forward[scores]])
             return base.forward_accumulation(op, name, normaliser - d.forward[scores], route.spreads(op))
-        weight = semantics.quantity(route.WEIGHT, op, [d.trained(scores)])
+        weight = semantics.quantity(selection.WEIGHT, op, [d.trained(scores)])
         return base.product_sum(name, base.derived_factor(op, d) + weight + d.trained(values), op, d,
                                 (route.UNCORRELATED_MEMBERS,))
     gain = d.trained(op.output.name)

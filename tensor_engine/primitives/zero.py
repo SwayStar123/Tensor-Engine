@@ -4,17 +4,20 @@ from __future__ import annotations
 from dataclasses import replace
 
 from ..objectives import CROSS_ENTROPY
-from .. import rulelang
 from ..graph import DENSE, Graph, Tensor
 from ..lipschitz import scaled
-from ..rulelang import NOTHING, X
 from ..defn import pointwise, term
+from ..defn.rules import X, derive
 from .base import Dependence, OwnGains, Primitive, Sums, rescaled
+
+
+def _expression(x=X):
+    return term.Const(x.labels, 0.0, like=x)
 
 
 class Zero(Primitive):
     kind = "zero"
-    assumes = ()
+    rule_set, assumes, own_stated = derive(kind, _expression())
     sums_operands = False
     unit_constant = False
     affine = True
@@ -22,12 +25,8 @@ class Zero(Primitive):
 
     def defn(self, op):
         x, = pointwise.inputs(op)
-        out = term.Const(x.labels, 0.0, like=x)
+        out = _expression(x)
         return term.Defn(out, lambda xs, w, ctx: xs[0].new_zeros(xs[0].shape))
-
-    # exponents have no additive zero: the forward keeps the source's finite upper bound while the exact-zero hooks below
-    # remove every value, change and backward path; no change, no gradient
-    rule_set = rulelang.RuleSet("zero", forward=X, delta=NOTHING, backward=())
 
     sums = Sums.NONE  # a constant
 

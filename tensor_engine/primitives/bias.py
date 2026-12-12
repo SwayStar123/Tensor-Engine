@@ -6,15 +6,14 @@ from fractions import Fraction
 
 import numpy as np
 
-from .. import lineage, provenance, rulelang
+from .. import lineage, provenance
 from ..along import Along, checked_entries, fixed_dims, structured, summand_cosines
-from ..assumptions import UNCORRELATED_COPY_GRADIENTS
 from ..capture import shifted
 from ..errors import DerivationError
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, feature_axes, layout_of, no_rule, trailing
-from ..rulelang import COPIES, DX, G, ONE_, UPDATE, X, Else, Need, Var, broadcast_pick, claim, present
+from ..defn.rules import W, X, derive
 from ..defn import pointwise, term
 from .base import (first_order, ALL, CARRIES, KEYS, PARAM, POSITION, SHIFTS, SUBGAUSSIAN, Dependence,
                    Primitive, Tail, equal, heavier, mix, own_first, pairwise_contractions, param_along,
@@ -44,6 +43,10 @@ def _random_bias_along(op, x, std: float, ctx):
     return Along(mean, second - mean ** 2)
 
 
+def shifted_parameter(x=X, b=W):
+    return term.co("add", x, b)
+
+
 class AddedParameter(Primitive):
     """x + b, b read at each output entry (broadcast or gathered): the rules `Bias` and `ScoreBias` share."""
     flip_sum = True             # x + b
@@ -64,15 +67,7 @@ class AddedParameter(Primitive):
         b = Tail(SUBGAUSSIAN, param_along(op, op.attrs.get("bias_dims", op.param.shape)))
         return scaled_tail(op, tails[0] if op.param.zero_init else heavier(op, tails[0], b))
 
-    # ----- theory --------------------------------------------------------------------------------------------------
-    # x + b: zero init, downstream sees its grown size (claims.ADD_FORWARD); its gradient sums over its copies
-    # (claims.BROADCAST_BACKWARD_SUM), their noise read uncorrelated
-    rule_set = rulelang.RuleSet(
-        "bias", forward=claim("ADD_FORWARD", a=X, b=Else(Var("sigma"), Need(Var("grown"), "grown"))),
-        delta=present("ADD_BOUND", a=DX, b=UPDATE),
-        backward=(claim("ADD_BACKWARD", g=G),),
-        param_activation=broadcast_pick(claim("BROADCAST_BACKWARD_SUM", copies=COPIES, mean=ONE_, noise=ONE_),
-                                        (UNCORRELATED_COPY_GRADIENTS,)))
+    rule_set, assumes, own_stated = derive("bias", shifted_parameter())
 
     def param_roles(self, op):
         return ("out",) * len(op.param.shape)               # added: it indexes the output only
@@ -165,7 +160,6 @@ class AddedParameter(Primitive):
 class Bias(AddedParameter):
     kind = "bias"
     keeps_span = True         # its vector added: one direction, below `linear.span_rank`'s exponent
-    assumes = ()
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
@@ -192,7 +186,7 @@ class Bias(AddedParameter):
             lo, hi = part
             crop = term.Aff(stored, target, lo=("round", stored, -lo), hi=("round", stored, hi - 1))
             b = term.move((target,), crop, w)
-        out = term.co("add", x, b)
+        out = shifted_parameter(x, b)
 
         def execute(xs, w, ctx):
             from .. import torch_ops

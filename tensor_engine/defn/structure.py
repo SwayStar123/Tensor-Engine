@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from fractions import Fraction
 
-from .. import copies, provenance
+from .. import provenance
 from ..activations import ACTIVATIONS
 from ..exponents import ONE
 from ..primitives import base
@@ -207,10 +207,11 @@ def centered(op, defn, xs, grads, g, p, factor, a, sym):
             else:
                 share = ONE
                 if radial and base.floor_bound(op):
-                    from ..primitives.norm import ROOT
+                    from .normalise import ROOT
                     from ..rulelang import semantics
                     share = semantics.quantity(ROOT, op, xs) * 2
                 yield grads[i] + relative + share
         if sym.param_relative.get(axis) is not None and any(isinstance(t, Param) for t in walk(adj)):
             yield grads[i] + sym.param_relative[axis]
+    from .. import copies
     return copies.jacobian(op, xs, grads, p, factor, a, sym, variation)

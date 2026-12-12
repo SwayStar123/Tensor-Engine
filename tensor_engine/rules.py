@@ -49,7 +49,7 @@ from .param_geometry import is_lookup_input
 class Channel(Choice):
     """Where a change per step comes from, which sets how it adds up over residual blocks (see `delta`). A use carrying
     a route's selection splits "shared" / "local" by coherence across the members instead
-    (`primitives.linear.SPLIT_DELTA`): only a route reads that split, depth reads both channels aligned."""
+    (`defn.matrix.SPLIT_DELTA`): only a route reads that split, depth reads both channels aligned."""
     SHARED = "shared"   # set directly by a parameter update: blocks share its direction
     LOCAL = "local"     # update-driven, then rotated by a random init matrix: read coherently (`depth_coherence`)
     PROP = "prop"       # inherited stream change acted on by an independent init map
@@ -128,7 +128,7 @@ class ParamScales:
     grown: entry scale of the accumulated updates, present whether or not updates are live.
     The random part acts like a random matrix (CLT / spectral gains, rotating changes into the
     "local" channel); the grown part acts like an update (aligned, keeping its channel). A use whose output a route
-    sums over its members splits them by coherence instead (`primitives.linear.SPLIT_DELTA`).
+    sums over its members splits them by coherence instead (`defn.matrix.SPLIT_DELTA`).
     """
     sigma: Any
     mu: Any
@@ -668,7 +668,7 @@ def delta(op: Op, xs: list, dxs: list, p: ParamScales | None, ctx: Context) -> l
     Channels differ in how they add up over the L blocks of a residual stack (`depth_coherence`): ``shared`` is the
     direct parameter update, ``local`` has crossed a random init map, and inherited stream changes are split into
     init-map ``prop`` and grown-map ``prop_grown`` channels. Below a route the members' changes split by coherence
-    across them (`primitives.linear.SPLIT_DELTA`, read by `Route.delta`).
+    across them (`defn.matrix.SPLIT_DELTA`, read by `Route.delta`).
     Parameters are live only in the "shared" call (``p.mu is None`` otherwise).
     ``xs`` and ``dxs`` are the `operands`' scales and changes; ``dxs[i] is None``: operand i has no change in this
     channel. A rule sends a term to

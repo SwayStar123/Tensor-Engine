@@ -50,6 +50,7 @@ from ..rulelang import (DX, G, INIT_COHERENT, NOTHING, ONE_, TRAINING, UPDATE, X
                         UpdateGains, Under, Var, aligned_gain, claim, param_part, present, present_)
 from ..rulelang import semantics
 from . import linear
+from ..defn import matrix
 from ..defn import term
 from .base import (first_order, UNIT, Dependence, Primitive, backward_sum, floor_read,
                    gradient_formed, product_sum, weight_gradient, use_positions, declared_positions)
@@ -143,7 +144,7 @@ def logit_read(dls: Expr) -> Expr:
 # output makes every flat update rank one regardless of its use count), its init and grown parts on a changed key. A key
 # is its source RMS-normalised, so a changed source moves it by at most the unit scale, whatever the source's own change.
 DELTA = Let(
-    "gains", UpdateGains(Var("output_size"), ONE_, Str("structure"), linear.DENSE_POSITIONS, NOTHING),
+    "gains", UpdateGains(Var("output_size"), ONE_, Str("structure"), matrix.DENSE_POSITIONS, NOTHING),
     Let("key_gain", PropagationGain(Var("output_size"), ONE_, Var("share")),
         # sum_s alpha_s dv_s over the entries (the state's change over n) and the partial sum, then the weights'
         # change; the query's init and grown parts act on the sources' changes

@@ -1,0 +1,123 @@
+"""Sum over a detached selection. The VJP holds it fixed; a finite change can also cross its boundary."""
+from .. import rules
+from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, COEFFICIENT_GRADIENT_INDEPENDENCE,
+                           PRODUCT_CHANGE_MOMENTS, RESONANT_BASE_CONSTANTS, ROUTE_MARGIN, ROUTER_MAXIMALITY,
+                           ROUTER_OWN_DESCENT)
+from ..rulelang import (COHERENT_AVERAGE, DX, G, K, NOTHING, ONE_, TRAINING, X, And, Attr, Cat, Change, Flag, If, Input,
+                        Need, Not, Or, Saturate, Str, Sub, Sum, SumGains, Times, Under, Var, activation_gain, claim,
+                        present, present_, str_eq)
+from . import term
+from .rules import Reading
+
+
+def operands():
+    n, d = term.Label("members", term.FEATURE), term.Label("values", term.FEATURE)
+    return n, term.Input((n,), 0), term.Input((n, d), 1), (d,)
+
+
+def matches(normalize, t):
+    """Match the same selected scores in both numerator and denominator, with bias only in the ranking."""
+    match t:
+        case term.Co(fn="mul", args=(term.Ein(args=(a, term.Input(index=1) as v)) as total,
+                                    term.Co(fn="mul", args=(term.Const(labels=()), term.Fac())))):
+            pass
+        case _:
+            return False
+    if normalize is None:
+        normalize = isinstance(a, term.Co) and a.fn == "div"
+    if normalize:
+        match a:
+            case term.Co(fn="div", args=(w, term.Co(fn="add", args=(
+                    term.Red(how="sum", over=(axis,), arg=u), term.Const(labels=()))))) if u is w:
+                a = w
+            case _:
+                return False
+    match a:
+        case term.Co(fn="mul", args=(term.Input(index=0) as s, term.Sel(finite=False) as sel)):
+            n = sel.along
+            if (normalize and n != axis or n.sort != term.FEATURE or n not in v.labels
+                    or set(total.labels) != set(v.labels) - {n}
+                    or [lab for lab in s.labels if lab.sort == term.FEATURE] != [n]
+                    or not set(s.labels) <= set(v.labels)):
+                return False
+            match sel.arg:
+                case term.Co(fn="add", args=(x, term.Buf(labels=(bias,)))):
+                    return x is s and bias == n
+            return sel.arg is s
+    return False
+
+
+VALUES, TOP = Input(1), Need(Attr("top"), "attrs[top]")
+MEMBERS = Var("input_size")         # inputs[0] has the one dim `over` (checked in `Graph.route`)
+NORMALIZE = Flag("normalize")
+# S, the sum of the selected scores (claims.ROUTE_NORMALIZER); a normalised weight is s_e / S, else the score itself
+NORMALIZER = claim("ROUTE_NORMALIZER", top=TOP, score=X)
+WEIGHT = If(NORMALIZE, Sub(X, NORMALIZER), X)
+# the weights' change: a normalised one is (score change) / S
+DWEIGHT = If(NORMALIZE, present("ROUTE_WEIGHT_CHANGE", dscore=DX, normalizer=NORMALIZER), DX)
+# the k selected members are trained by the same output gradient: aligned
+GAIN = activation_gain(TOP)
+DVALUES, MEMBER_VALUES = Change(1), Flag("member_values")
+# MUL_DELTA's terms, each read on its own arguments: da b, a db, da db
+DA_B = present("MUL_DELTA", da=DWEIGHT, b=VALUES)
+A_DB = present("MUL_DELTA", a=WEIGHT, db=DVALUES)
+DA_DB = present("MUL_DELTA", da=DWEIGHT, db=DVALUES)
+# a member-private route at the init reading: the weights' part along the output gradient (aligned, D^-1/2 of a
+# member's term) and the rest (sqrt(k)), claims.ROUTE_WEIGHTS_SPLIT
+WEIGHTS = If(And(MEMBER_VALUES, Not(TRAINING)),
+             present("ROUTE_WEIGHTS_SPLIT", term=DA_B, top=TOP, size=Var("output_size")), Sum(DA_B, GAIN))
+# a member-private use's own changes (its local channel, `matrix.SPLIT_DELTA`) are uncorrelated across the members
+OWN = And(MEMBER_VALUES, And(str_eq(Str("channel"), "local"), present_(DVALUES)))
+MEMBERS_CHANGE = If(OWN, claim("ROUTE_FORWARD", scale=ONE_, weight=WEIGHT, top=TOP, value=DVALUES), Sum(A_DB, GAIN))
+# the routed sum at init: the selected members' outputs uncorrelated (claims.ROUTE_FORWARD), or aligned where the
+# average is coherent (the Cauchy-Schwarz bound over the top k, `rules.average_coherence`)
+FORWARD = If(COHERENT_AVERAGE, claim("WEIGHTED_SUM_COHERENT", size=TOP, weight=WEIGHT, x=VALUES, factor=K),
+             claim("ROUTE_FORWARD", scale=K, weight=WEIGHT, top=TOP, value=VALUES))
+# a re-selection (claims.ROUTE_FLIP): the routed sum over the members that swap (the forward's when all do) times the
+# root of the fraction that do, min(1, (step / margin)^beta) at the ranking tensor (operand 2: `rules.operands`; beta
+# the margin law's, `Assumptions.route_margin_exponent`); none where the step's selections are held
+# (`Assumptions.held_selection`) or every member is selected at every size
+RANKING, STEP = Input(2), Change(2)
+SWAPPED = Saturate(Times(Sub(STEP, RANKING), Str("route_margin_exponent")), ONE_)
+FLIP = If(And(present_(STEP), Not(Or(Flag("held_selection"), Flag("selects_all")))),
+          claim("ROUTE_FLIP", jump=FORWARD, excess=SWAPPED), NOTHING)
+PRODUCT = Sum(DA_DB, GAIN)     # the changes' product, aligned: an upper bound (`ALIGNED_ROUTED_PRODUCT`)
+HELD = Sum(Cat(WEIGHTS, MEMBERS_CHANGE, PRODUCT), K)      # the change at the selection held
+DELTA = Cat(HELD, FLIP)
+# c <g, v_e - u> / S summed over the value coordinates: aligned in training, else independent terms
+SUMMED = SumGains(Var("output_size"), Str("gradient_coherence"))
+PER_MEMBER = Sum(K, G, VALUES, SUMMED)
+D_SCORES = Under((COEFFICIENT_GRADIENT_INDEPENDENCE,), claim(
+    "SPARSE_RMS", x=If(NORMALIZE, claim("ROUTE_WEIGHT_CHANGE", dscore=PER_MEMBER, normalizer=NORMALIZER), PER_MEMBER),
+    active=TOP, total=MEMBERS), Var("output_size"))
+D_VALUES = claim("ROUTE_BACKWARD_VALUES", scale=K, weight=WEIGHT, g=G, top=TOP, over=MEMBERS)
+
+
+def _stated(self, op, assumptions=None):
+    from ..primitives.route import (_weights_split, _flips, spreads, _product_read, _trained_router, _update_stated,
+                                    UNCORRELATED_OWN_CHANGES, ALIGNED_ROUTED_PRODUCT, SELECTION_BIAS,
+                                    SELECTED_MEAN_CENTERING, NORMALIZER_EPS)
+    # the weights' change splits on member-private values at the init reading (`WEIGHTS`)
+    split = _weights_split(op, assumptions)
+    flips = _flips(op, assumptions)         # the flip term (`FLIP`): its upper side rests on these, `decided`
+    return (spreads(op) + self.assumes
+            + ((UNCORRELATED_OWN_CHANGES,) if op.attrs["member_values"] else ())
+            + ((ALIGNED_ROUTED_PRODUCT,) if _product_read(op) else ())
+            + ((ROUTE_MARGIN,) if flips else ())
+            + ((SELECTION_BIAS,) if flips and op.attrs["selection_bias"] else ())
+            + ((BOUNDARY_AVOIDANCE, RESONANT_BASE_CONSTANTS) if rules.reselects(op) else ())  # free steps re-select
+            + ((ROUTER_MAXIMALITY,) if _trained_router(op) else ())
+            + ((ROUTER_OWN_DESCENT,) if split else ())
+            + ((SELECTED_MEAN_CENTERING,) if op.attrs["normalize"] and not op.attrs["eps"] else ())
+            + ((NORMALIZER_EPS,) if op.attrs["eps"] else ())
+            + (() if assumptions is None else _update_stated(op, assumptions, split)))
+
+
+def selected(s, v):
+    from ..primitives.route import UNCORRELATED_MEMBERS
+
+    def pull(g):
+        yield from s.pull(D_SCORES)
+        yield from v.pull(D_VALUES)
+    return Reading(FORWARD, DELTA, pull, (UNCORRELATED_MEMBERS, BALANCED_EXPOSURE, PRODUCT_CHANGE_MOMENTS),
+                   stated=_stated, ranks=s.value.index)

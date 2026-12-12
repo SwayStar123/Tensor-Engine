@@ -28,31 +28,32 @@ from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..objectives import CROSS_ENTROPY
 from ..rulelang import NOTHING, G, K, Absent, Cat, Do, Flag, If, Need, Sum, Term, Under, Var, claim
-from . import linear
+from ..defn import matrix
 from .base import first_order, declared_positions
 from .linear import MatrixUse, spatial
 
 MEMBERS = Need(Var("group"), "the parameter's group")
 ACTIVE = Need(Var("active_members"), "the members a routed group's gradient reaches")
 # W_h sum_g W_g^T dy_g = W_h W_h^T dy_h + CLT cross terms: PROPAGATION_SPLIT on the rows dy reaches (active)
-PROPAGATION_FAN_OUT = If(Flag("batched"), linear.FAN_OUT, Sum(ACTIVE, Var("param_fan_out")))
-BUILT, CLT, SPLIT_DELTA, DELTA = linear.delta(PROPAGATION_FAN_OUT)
+PROPAGATION_FAN_OUT = If(Flag("batched"), matrix.FAN_OUT, Sum(ACTIVE, Var("param_fan_out")))
+BUILT, CLT, SPLIT_DELTA, DELTA = matrix.delta(PROPAGATION_FAN_OUT)
 # the members' random parts summed over the whole group, coherent or CLT: the gradient's RMS is over all members, so
 # k active ones add to the CLT G / 2 exactly (coherent: G bounds sqrt(k G), claims.SPARSE_ALIGNED_SUM); each member's
-# grown part on its own gradient, aligned over the active members (`linear.routed_grown`). The active members are
+# grown part on its own gradient, aligned over the active members (`matrix.routed_grown`). The active members are
 # read first: a group routed over another dim is not supported.
-MEMBER = claim("LINEAR_BACKWARD_RANDOM", sigma=linear.SIGMA, fan_out=Var("param_fan_out"), g=G, factor=K)
+MEMBER = claim("LINEAR_BACKWARD_RANDOM", sigma=matrix.SIGMA, fan_out=Var("param_fan_out"), g=G, factor=K)
 MEMBER_SUM = claim("GROUPED_MEMBER_SUM", members=MEMBERS, mean=MEMBER, noise=MEMBER)
 BROADCAST_BACKWARD = Do(ACTIVE, Cat(
-    If(Absent(linear.SIGMA), NOTHING,
+    If(Absent(matrix.SIGMA), NOTHING,
        If(Flag("coherent_members"), Term(MEMBER_SUM, 0),
           Under((UNCORRELATED_COPY_GRADIENTS,), Term(MEMBER_SUM, 1), MEMBERS))),
-    If(linear.GROWN_ACTS, linear.routed_grown(ACTIVE, MEMBERS, Var("param_fan_out"), Var("param_fan_in")), NOTHING)))
+    If(matrix.GROWN_ACTS, matrix.routed_grown(ACTIVE, MEMBERS, Var("param_fan_out"), Var("param_fan_in")), NOTHING)))
 
 
 class Grouped(MatrixUse):
     kind = "grouped"
     assumes = ()
+    own_stated = matrix.stated
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
@@ -99,9 +100,9 @@ class Grouped(MatrixUse):
     propagation_fan_out = PROPAGATION_FAN_OUT
 
     rule_set = rulelang.RuleSet(
-        "grouped", forward=linear.FORWARD, delta=DELTA,
+        "grouped", forward=matrix.FORWARD, delta=DELTA,
         # batched: dx[g] = W_g^T dy[g], no sum over the members (the linear map's rule)
-        backward=(If(Flag("batched"), linear.BACKWARD, BROADCAST_BACKWARD),), param_activation=linear.PARAM_ACTIVATION)
+        backward=(If(Flag("batched"), matrix.BACKWARD, BROADCAST_BACKWARD),), param_activation=matrix.PARAM_ACTIVATION)
     claims = rule_set.claims()
 
     def constants(self, op, step):

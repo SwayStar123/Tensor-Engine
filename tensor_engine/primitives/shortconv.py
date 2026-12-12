@@ -29,7 +29,7 @@ from ..lipschitz import OpBound, least
 from ..rulelang import (DX, G, NOTHING, X, Acting, And, Cat, Expr, If, Let, OnTestedInput, Ref, Str, Sum, Term, Under,
                         Var, claim, present_, str_eq)
 from ..rulelang import semantics
-from . import linear
+from ..defn import matrix
 from .base import (first_order, PARAM, Dependence, OwnGains, Primitive, backward_sum, gradient_formed, product_sum, rescaled,
                    weight_gradient, weight_std, use_positions)
 
@@ -39,7 +39,7 @@ TAP_INDEPENDENCE = Stated(
     "taps are drawn independently of the data and of earlier layers), and the gradient-independence approximation "
     "for the output gradients its backward sums (computed from a forward pass that used the taps)")
 
-SIGMA, GROWN = linear.SIGMA, linear.GROWN
+SIGMA, GROWN = matrix.SIGMA, matrix.GROWN
 MU, TAPS, SHARE = Var("mu"), Var("kernel_size"), Var("share")
 
 
@@ -74,10 +74,10 @@ DELTA = with_taps(Acting(
         If(And(present_(DX), present_(SIGMA)), INIT_ON_CHANGE, NOTHING),
         If(And(present_(DX), present_(GROWN)), aligned_window(window(GROWN, DX, 0), window(GROWN, DX, 1)), NOTHING)),
     init=(1,), grown=(2,), decorrelates=True))
-# the transposed convolution with the random taps: CLT (tap independence); `linear.GROWN_ACTS` (a grown part acts on
+# the transposed convolution with the random taps: CLT (tap independence); `matrix.GROWN_ACTS` (a grown part acts on
 # the gradient in training or when it is the only part, backward alignment) is shared by linear, grouped and this rule
 BACKWARD = with_taps(Cat(If(present_(SIGMA), Under((TAP_INDEPENDENCE,), window(SIGMA, G, 1), Ref("taps")), NOTHING),
-                         If(linear.GROWN_ACTS, Under((BACKWARD_ALIGNMENT,), window(GROWN, G, 0), Ref("taps")), NOTHING)))
+                         If(matrix.GROWN_ACTS, Under((BACKWARD_ALIGNMENT,), window(GROWN, G, 0), Ref("taps")), NOTHING)))
 
 
 class ShortConv(Primitive):

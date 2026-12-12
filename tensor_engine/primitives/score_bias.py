@@ -15,7 +15,7 @@ from ..defn import term
 from ..graph import DENSE, Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
 from .base import (first_order, ALL, KEYS, POSITION, SHIFTS, mix, passes, weight_std)
-from .bias import AddedParameter
+from .bias import AddedParameter, shifted_parameter
 
 
 # finite-size allowance (`validate.off`): d_model 32-512 (ratios to 16) with fixed scores over SEQ positions, whose
@@ -26,7 +26,6 @@ SEQ = 5                                     # the conformance graph's (query, ke
 
 class ScoreBias(AddedParameter):
     kind = "score_bias"
-    assumes = ()
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
@@ -46,7 +45,7 @@ class ScoreBias(AddedParameter):
         table = term.Param((row, *suffix), tuple(("out_dims", k) for k in range(len(op.param.out_dims))))
         selected = term.pred(("=", row, ("table", index, query, key)))
         bias = term.ein((query, key, *suffix), selected, table)
-        return term.Defn(term.co("add", scores, bias), lambda xs, w, ctx: torch_ops.indexed_bias(xs[0], w, index))
+        return term.Defn(shifted_parameter(scores, bias), lambda xs, w, ctx: torch_ops.indexed_bias(xs[0], w, index))
 
     @staticmethod
     def score_bias(graph: Graph, x: Tensor, name: str, rows: Dim, index: tuple[tuple[int, ...], ...],
