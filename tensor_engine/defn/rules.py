@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from functools import cache
 
 from .. import rulelang as r
 from ..activations import ACTIVATIONS
@@ -185,8 +186,10 @@ def _broadcast_parameter(b):
     return False
 
 
-def _binary_port(fn):
-    return _binary(fn, _port(0), _port(1))
+@cache
+def _summary(transfer, arity):
+    """Intern the closed program for an instruction family; only the port bindings vary."""
+    return transfer(*map(_port, range(arity)))
 
 
 def _softmax(t):
@@ -204,6 +207,9 @@ def _contraction(t, product, visit):
     from . import key_sum, matrix
     a, b = product.args
     scaled = product is not t
+    if isinstance(a, term.Param):
+        a, b = b, a
+        product = replace(product, args=(a, b))
     if isinstance(b, term.Param):
         if not b.slots:
             sides = ["out_dims" if lab in product.labels else "in_dims" for lab in b.labels]
@@ -217,6 +223,14 @@ def _contraction(t, product, visit):
         require(matrix.contracts(local), t, "a full input and output side for the matrix action")
         source = a.args[0] if isinstance(a, term.Move) and isinstance(a.ix, term.Aff) else a
         return Reading(t, (visit(source),), program.matmul(product, scaled), matrix.contraction(_port(0)), b)
+    if a.labels == b.labels:
+        multiplied = term.co("mul", a, b)
+        if product.labels == multiplied.labels:
+            return visit(multiplied)
+        bound = tuple(lab for lab in multiplied.labels if lab not in product.labels)
+        reduced = term.red("sum", bound, multiplied)
+        require(reduced.labels == product.labels, t, "a supported output permutation for this contraction")
+        return visit(reduced)
     args = visit(a), visit(b)
     if not scaled and key_sum.over_keys(product, a, b):
         return Reading(t, args, lambda g, n, k, p, v: g.attend(p, v, n),
@@ -241,7 +255,7 @@ def _fold(t, visit, variant):
         require(variant is None or variant == (weight is not None), t, "matching projected write arms")
         return Reading(t, (x, visit(b)),
                        lambda g, n, k, a, b: g.residual(a, b, n, scale=k, normalized=n if weight else None),
-                       fold.writes(_port(0), _port(1)), weight)
+                       _summary(fold.writes, 2), weight)
     require(variant is None and t.step.labels == t.stream.labels, t,
             "a transport bound for repeated non-additive writes")
     return Reading(t, (x, visit(t.step)), lambda g, n, k, a, b: g.stream_map(a, b, n),
@@ -253,11 +267,11 @@ def _coordinate(t, visit, variant):
     if parts := normalise.parts(t):
         x, _, _, gain, *_ = parts
         require(variant is None or normalise.matches(variant, parts), t, "matching divisor regimes")
-        return Reading(t, (visit(x),), program.projection(t, parts), normalise.normalise(_port(0)), gain)
+        return Reading(t, (visit(x),), program.projection(t, parts), _summary(normalise.normalise, 1), gain)
     if parts := selection.parts(t):
         s, v, *_ = parts
         require(variant is None or selection.matches(variant, parts), t, "matching selection regimes")
-        return Reading(t, (visit(s), visit(v)), program.selected(t, parts), selection.selected(_port(0), _port(1)))
+        return Reading(t, (visit(s), visit(v)), program.selected(t, parts), _summary(selection.selected, 2))
     require(variant is None, t, "a common claim for all variants")
     if pair := _softmax(t):
         x, axis = pair
@@ -268,12 +282,12 @@ def _coordinate(t, visit, variant):
     match t.fn, t.args:
         case fn, (x,) if fn is FN or structure.activation(replace(t, args=(X,))):
             return Reading(t, (visit(x),), program.activation(fn), _activation(_port(0)))
-        case "mul", (term.Ein(args=(_, term.Param())) as e, term.Fac()):
+        case "mul", (term.Ein(args=(a, b)) as e, term.Fac()) if isinstance(a, term.Param) or isinstance(b, term.Param):
             return _contraction(t, e, visit)
         case "mul", (x, term.Draw(law=Inverted() as law) as draw) if draw.labels in (x.labels, x.labels[:1]):
             from .mask import masked
             per = "coordinate" if draw.labels == x.labels else "example"
-            return Reading(t, (visit(x),), program.mask(t, law, per), masked(_port(0)))
+            return Reading(t, (visit(x),), program.mask(t, law, per), masked(_port(0)), draw)
         case "mul", (term.Co(fn="mul" | "div" as op, args=(x, c)), term.Fac()) if (
                 all(isinstance(a, (term.Const, term.Buf, term.Co)) for a in term.walk(c))):
             return Reading(t, (visit(x),), program.constant(t, c, op, scaled=True), _fixed(_port(0)))
@@ -296,7 +310,7 @@ def _coordinate(t, visit, variant):
             return Reading(t, (visit(x),), program.constant(t, c, t.fn), _fixed(_port(0)))
         case "add" | "mul" as fn, (a, b) if a.labels == b.labels:
             build = (lambda g, n, k, x, y: g.add(x, y, n)) if fn == "add" else program.product(t)
-            return Reading(t, (visit(a), visit(b)), build, _binary_port(fn))
+            return Reading(t, (visit(a), visit(b)), build, _binary(fn, _port(0), _port(1)))
     require(False, t, "a coordinatewise value, finite-change and adjoint claim on this range")
 
 
@@ -320,6 +334,9 @@ def _instruction(t, visit, variant):
             return _fold(t, visit, variant)
         case term.Ein(args=(_, _)):
             return _contraction(t, t, visit)
+        case term.Red(how="sum", arg=term.Co(fn="mul", args=(a, b)), groups=1) if (
+                t.over and a.labels != b.labels and set(t.over) <= set(a.labels) & set(b.labels)):
+            return visit(term.ein(t.labels, a, b))
         case term.Red(how="sum" | "mean", groups=1) if t.over:
             return Reading(t, (visit(t.arg),), program.reduction(t))
         case term.Move():
@@ -344,7 +361,7 @@ def derive(name: str, t: term.Term | dict[str | bool, term.Term], forward_homoge
     cells = [_instruction(v, read, k) for k, v in t.items()] if isinstance(t, dict) else [read(t)]
     result = cells[0].transfer
     for cell in cells:
-        require(cell.transfer is not None and cell.transfer.pull.__code__ is result.pull.__code__
+        require(result is not None and cell.transfer is result
                 and all(isinstance(a.node, term.Input) and a.node.index == i for i, a in enumerate(cell.operands)),
                 cell.node, "Graph.define to compose local environments")
     rules = r.RuleSet(name, result.value, result.change, _backward(result.pull(G)), result.parameter,

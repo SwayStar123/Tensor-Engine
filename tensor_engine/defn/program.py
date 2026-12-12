@@ -41,11 +41,11 @@ class Reading:
     operands: tuple[Reading, ...] = ()
     build: Callable | None = None
     transfer: Transfer | None = None
-    weight: term.Param | None = None
+    resource: term.Term | None = None
 
     def bind(self, graph, inputs, name, factor=ONE):
         values = {}
-        weights = set()
+        resources = set()
         number = 0
 
         def apply(cell):
@@ -62,9 +62,9 @@ class Reading:
                 values[cell] = x
                 return x
             xs = tuple(apply(a) for a in cell.operands)
-            if cell.weight is not None:
-                require(cell.weight not in weights, t, "a tied-use action and transpose theorem")
-                weights.add(cell.weight)
+            if cell.resource is not None:
+                require(cell.resource not in resources, t, "a joint action law for a repeated parameter or draw")
+                resources.add(cell.resource)
             label = name if cell is self else f"{name}_{number}"
             number += 1
             y = cell.build(graph, label, factor, *xs)
@@ -156,12 +156,17 @@ def movement(t):
     def build(g, name, factor, *xs):
         args = t.args
         match t.ix:
-            case term.Bc(axis=lab, extent=n) if lab.sort == term.FEATURE:
-                require(lab not in args[0].labels and tuple(k for k in t.labels if k != lab) == args[0].labels
+            case term.Bc(axis=lab, extent=n) if lab.sort == term.FEATURE and len(xs) == 1:
+                require(lab not in args[0].labels and t.labels.count(lab) == 1
+                        and tuple(k for k in t.labels if k != lab) == args[0].labels
                         and (n == lab.dim or n == lab.dim.extent), t, "a broadcast of the declared extent")
-                return g.expand(xs[0], dims(t), name, new=(dims(t).index(lab.dim),))
-            case term.Radix(axes=axes, outs=outs) if (args[0].labels == (term.B, term.P, *axes)
-                                                    and t.labels == (term.B, term.P, *outs)):
+                features = [l for l in t.labels if l.sort == term.FEATURE]
+                return g.expand(xs[0], dims(t), name, new=(features.index(lab),))
+            case term.Radix(axes=(), outs=()) if len(xs) == 1 and set(args[0].labels) == set(t.labels):
+                return g.reshape(xs[0], dims(t), name, order=tuple(args[0].labels.index(l) for l in t.labels))
+            case term.Radix(axes=axes, outs=outs, extents=extents) if len(xs) == 1:
+                require(args[0].labels == (term.B, term.P, *axes) and t.labels == (term.B, term.P, *outs)
+                        and (not extents or extents == dims(t)), t, "a feature regroup with verified extents")
                 return g.reshape(xs[0], dims(t), name)
             case term.Cat(out=axis, axes=axes) if axis.sort == term.FEATURE:
                 require(len(axes) == len(xs) and all(tuple(axis if l == src else l for l in a.labels) == t.labels
@@ -219,5 +224,5 @@ def constant(t, c, op, scaled=False):
 def mask(t, law, per):
     def build(g, name, factor, x):
         require(isinstance(law.rate, (int, float)) and not law.attention_layout, t, "a fixed Bernoulli probability")
-        return g.dropout(x, law.rate, name, per=per)
+        return g.dropout(x, law.rate, name, ratio=ONE, per=per)
     return build
