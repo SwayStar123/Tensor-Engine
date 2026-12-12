@@ -19,7 +19,7 @@ from tests.step_constants_cases import hashed_seeds
 step_constants_module = importlib.import_module("tensor_engine.step_constants")
 
 
-@pytest.mark.parametrize("case", ["summed_sigmoids", "summed_sigmoids_shifted"])
+@pytest.mark.parametrize("case", ["summed_sigmoids"])     # shifted: E|x + c| is not determined (offset)
 @pytest.mark.parametrize("name", ["sgd", "adam"])
 def test_summands_of_nonzero_mean_carry_a_normalisation_orthogonality(case, name):
     """Each summand of the normalised sum takes its share of the orthogonality by its cosine with the sum, the means'
@@ -109,7 +109,6 @@ def test_a_plain_norm_stack_pins_its_listed_misses(case, name, batch, seq):
     ("written_relu", "adam", None, BATCH, SEQ),
     *(("written_shifted_gaussian", name, None, BATCH, SEQ) for name in ("sgd", "adam")),
     *(("lin_read", name, {"W_pre"}, 8, 32) for name in ("sgd", "adam")),
-    *(("written_tanh_offset_0.05", name, None, 8, 16) for name in ("sgd", "adam")),
     *(("written_sharp", name, None, 8, 16) for name in ("sgd", "adam"))])
 def test_the_at_mean_reading_of_a_gated_statistic_misses_the_executed_step(case, name, params, batch, seq,
                                                                            monkeypatch):

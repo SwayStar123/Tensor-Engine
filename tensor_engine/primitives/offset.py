@@ -200,8 +200,10 @@ class Offset(ConditionalMean, Primitive):
             abs_mean = folded_mean(c, x.rms)
         elif entry_floor(op.inputs[0]) if c > 0 else entry_ceiling(op.inputs[0]):    # x on c's side: |x + c| = |x| + |c|
             abs_mean = x.abs + abs(c)
-        else:   # |x| - |c| <= |x + c| <= |x| + |c| for any law of x
-            low, high = max(0.0, x.abs - abs(c)), x.abs + abs(c)
+        else:   # ||x| - |c|| <= |x + c| <= |x| + |c| for any law of x; E|x + c| >= |E x + c| (Jensen) where E x is derived
+            mean = None if x.along is None or x.along.mean is None else x.along.mean * x.rms
+            low = max(abs(x.abs - abs(c)), 0.0 if mean is None else abs(mean + c))
+            high = x.abs + abs(c)
             if high - low > ENCLOSURE_TOLERANCE * (high + low):
                 raise FirstStepRefused(f"{op.output.name}: E|x + c| of an input whose law is carried only by its RMS, "
                                        f"E|x| and kurtosis ({x.kurt:g}) is only enclosed in [{low:.4g}, {high:.4g}]")

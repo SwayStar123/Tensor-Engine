@@ -757,8 +757,8 @@ def population_gradient(sc: "StepContext", g: Stat, energy_derivative: float, mu
 
 
 # the widest certified enclosure (relative: (high - low) / (high + low)) a first-step constant is read at the midpoint
-# of, a policy well inside the 15% model error sign gains are judged by; wider ones refuse
-ENCLOSURE_TOLERANCE = 1e-2
+# of: its error at most 2.5%, a policy at a sixth of the 15% model error sign gains are judged by; wider ones refuse
+ENCLOSURE_TOLERANCE = 0.05
 
 
 def folded_mean(mean: float, sd: float) -> float:

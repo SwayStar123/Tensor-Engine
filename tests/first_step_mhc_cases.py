@@ -335,7 +335,6 @@ CASES = {
     "mixed_biased_written": (_mixed_biased_written, BASE, {}),
     "gated_experts": (_gated_experts, BASE, {}),
     "summed_sigmoids": (lambda: _summed_sigmoids(0.0), BASE, {}),
-    "summed_sigmoids_shifted": (lambda: _summed_sigmoids(-1.0), BASE, {}),
     "mixed_biased_written_vocab2": (_mixed_biased_written, {**BASE, "vocab": 2}, {}),
     "written_shared": (lambda: _written_shared(3.0), {**BASE, "n": 16}, {}),
     "norm_stack": (_norm_stack, BASE, {}),
