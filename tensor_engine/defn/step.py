@@ -200,7 +200,7 @@ def excluded(out):
                 'data-dependent transition matrices (claims.DELTA_RULE_UNROLL), for which the engine has '
                 'exponents but no Gaussian second moments of the gradient')
     if any(l.sort == t.ENTRIES for l in out.labels):
-        if isinstance(out, t.Fold) and not contractions.fold_sum(out):
+        if isinstance(out, t.Fold) and out.stream is not out.step:
             return ('writes an entry of the depth stack, an axis the first-step `Stat` does not carry (see '
                 'depth_stack)')
         return ("the stack's entries (one per block) are an axis the first-step `Stat` does not carry: "

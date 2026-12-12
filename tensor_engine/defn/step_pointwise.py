@@ -78,31 +78,38 @@ def residual(d):
     return independent_sum(d.op, d.sc, (a, scaled(b, k)), factor=k)
 
 
-def product(d):
-    op, xs, sc = d.op, d.xs, d.sc
-
-    from ..along import elementwise_size, product
-    from ..step_constants import StepRule, product_stat
+def product(d, over=(), **flags):
+    """Independent product, possibly contracted. Each adjoint reads the opposite factor and
+    sums exactly the labels missing from the differentiated operand."""
+    from ..along import elementwise_size, product as along_product
+    from ..step_constants import product_stat
     from ..use_kernels import Uses
+    op, xs, sc = d.op, d.xs, d.sc
     a, b = xs
-    factors = [xs[d.adjoint[i].args[1].index] for i in range(len(xs))]
     ua, ub = sc.uses_of(a), sc.uses_of(b)
-    # independent factors: the correlation of the product across uses is the product of the factors' (claims.MUL_FORWARD)
-    out = Uses(ua.within * ub.within, ua.across_matrix * ub.across_matrix)
-    # and so are their second moments along fixed axes (`Graph.mul` takes operands of the output's dims)
-    size = elementwise_size(op, (a.along, b.along), sc.ctx)
+    uses = Uses(ua.within * ub.within, ua.across_matrix * ub.across_matrix)
+    incident = [d.adjoint[i] for i in range(len(xs))]
+    factors = [xs[edge.args[1].index] for edge in incident]
+    counts = [sc.ctx.numel(dims) if (dims := d.summed(i)) else 1 for i in range(len(xs))]
+    factor = abs(d.scale(0)) if over else 1.
+    single = not over or sc.ctx.numel(over) == 1
 
     def backward(g):
-        # claims.MUL_FORWARD / MUL_BACKWARD: independent factors; the gradient of one factor is g times the other.
-        # (g o b) . a = g . y with E y^2 = E a^2 E b^2: each factor's gradient keeps g's radial share exactly, its
-        # lost direction y o b (oblique)
-        gsize = elementwise_size(op, (g.along, a.along, b.along), sc.ctx)
-        return tuple(replace(product_stat(sc, to, g, other), along=product(g.along, other.along, gsize),
-                             oblique=g.projected)
-                     for to, other in zip(op.inputs, factors))
-    # E|ab| = E|a| E|b|
-    return StepRule(backward, abs_mean=a.abs * b.abs, kurt=a.kurt * b.kurt, uses=out, structured=True,
-                    along=product(a.along, b.along, size))
+        size = None if over else elementwise_size(op, (g.along, a.along, b.along), sc.ctx)
+        signals = []
+        for to, other, count in zip(op.inputs, factors, counts, strict=True):
+            signal = product_stat(sc, to, g, other, count)
+            if over:
+                signal = scaled(signal, factor)
+            else:
+                # <g b, a> = <g, a b>: the removed direction becomes oblique.
+                signal = replace(signal, along=along_product(g.along, other.along, size), oblique=g.projected)
+            signals.append(signal)
+        return tuple(signals)
+
+    along = None if over else along_product(a.along, b.along, elementwise_size(op, (a.along, b.along), sc.ctx))
+    return StepRule(backward, abs_mean=factor * a.abs * b.abs if single else None,
+                    kurt=a.kurt * b.kurt if single else 3., uses=uses, structured=not over, along=along, **flags)
 
 
 def draw(op, x, sc, noise, labels):

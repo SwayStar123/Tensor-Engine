@@ -159,8 +159,8 @@ def _uniform(op, ctx) -> bool:
 
 
 def weighted(d, contraction):
-    from ..step_constants import StepRule, product_stat, scaled, varies
-    from ..use_kernels import Uses
+    from ..step_constants import StepRule, varies
+    from . import step_pointwise
     op, xs, sc = d.op, d.xs, d.sc
     axes = product(contraction, *contraction.args)
     if any(l.sort == term.KEY for l in contraction.labels):
@@ -182,25 +182,9 @@ def weighted(d, contraction):
     if axes.targets:
         raise FirstStepRefused("first-step coefficients of mix with target dims: each value feeds every target")
     w, x = xs
-    s = d.scale(0)
-    n = sc.ctx.numel(axes.over)
-    rest = sc.ctx.numel(d.summed(0))
-    uw, ux = sc.uses_of(w), sc.uses_of(x)
-    # weights over a fixed number of values that vary per use weigh each use's mean square (`Stat.gated`) unless
-    # their logits' init scale vanishes (uniform weights in the limit); a random Gram reaches the output through the
-    # values only (the weights' noise is the gate's)
-    fixed_over = not any(d.size.powers for d in axes.over)
-    # y_r = s Sum_i w_i x_ir over n independent terms (claim WEIGHTED_SUM_ORTHOGONAL): Gaussian, the correlation of two
-    # uses is the product of the factors'; a single term is the product itself
-    out = Uses(uw.within * ux.within, uw.across_matrix * ux.across_matrix)
-    single = n == 1
-    # claim COEFFICIENT_GRADIENT: dw_i = s Sum_r g_r x_ir over the values' other coordinates; claim WEIGHTED_SUM_VJP:
-    # dx_ir = s w_i g_r
-    return StepRule(lambda g: (scaled(product_stat(sc, op.inputs[0], g, x, rest), abs(s)),
-                               scaled(product_stat(sc, op.inputs[1], g, w), abs(s))),
-                    abs_mean=abs(s) * w.abs * x.abs if single else None, kurt=w.kurt * x.kurt if single else 3.0,
-                    uses=out, gated=True if fixed_over and varies(w) and not _uniform(op, sc.ctx) else None,
-                    random_gram=x.random_gram)
+    fixed = not any(dim.size.powers for dim in axes.over)
+    gated = True if fixed and varies(w) and not _uniform(op, sc.ctx) else None
+    return step_pointwise.product(d, axes.over, gated=gated, random_gram=x.random_gram)
 
 
 def write(d, left, right):
