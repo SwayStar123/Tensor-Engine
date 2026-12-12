@@ -148,7 +148,7 @@ class Red(Term):
     arg: Term = None
     name: str | None = None
     groups: int = 1             # the first feature label's entries fall in this many contiguous groups (GroupNorm)
-    axes: tuple = ()            # per ``over`` label the executed axis of ``arg``'s input naming it (None: its label)
+    axes: tuple = ()            # per ``over`` label the executed axis naming it in the input it names (None: none)
 
     @property
     def operands(self):

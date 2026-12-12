@@ -301,7 +301,8 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         labels, over, axes = _labels(op)
         y = xs = term.Input(labels, 0)
         if kind == "layer":
-            y = term.co("sub", xs, term.red("mean", over, xs, "mean", reduction.groups, axes), grads=(None, "mean gradient"))
+            mean = term.red("mean", over, xs, "mean", reduction.groups, axes)
+            y = term.co("sub", xs, mean, grads=(None, "mean gradient"))
         eps = term.Const((), lambda ctx: _eps(op, ctx))
         square = term.red("sum" if kind == "l2" else "mean", over, term.co("sq", y), "mean square",
                           reduction.groups, axes)
