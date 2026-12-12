@@ -4699,6 +4699,7 @@ tests/test_damping_observation.py
 tests/test_decay_reading.py
 tests/test_defn.py
 tests/test_defn_axes.py
+tests/test_defn_reads.py
 tests/test_defn_rules.py
 tests/test_delta_mixers.py
 tests/test_delta_mixers_gate.py
