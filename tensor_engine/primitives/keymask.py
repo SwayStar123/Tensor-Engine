@@ -43,7 +43,7 @@ from ..objectives import CROSS_ENTROPY, Objective
 from ..lipschitz import no_rule, scaled
 from ..overlap import Role, contracted, gram, positions, producer, through
 from ..rulelang import DX, G, X, Absent, If, Var, claim, present
-from ..index_maps import FREE, IndexMap, Map, extents, mask_lag
+from ..index_maps import FREE, IndexMap, Map, RowSupport, extents, mask_lag
 from .base import (first_order, MASKED, Dependence, KeyRestriction, PairCounts, Primitive, Sums, contracted_pairs,
                    key_position_count, own_first, visible_counts, visible_keys, same_axes)
 from ..errors import DerivationError
@@ -129,9 +129,8 @@ class Keymask(Primitive):
         return ((0, 1),) if len(op.inputs) > 1 else ()        # the selector's top-k gates the scores
 
     def index_map(self, op):
-        lag = _score_lag(op)
-        scores = Map(unsure=True) if lag is None else Map(lag=lag, passes=True)
-        return IndexMap((scores,) + (Map(detached=True),) * (len(op.inputs) - 1), None)
+        scores = Map(unsure=True, passes=True)
+        return IndexMap((scores,) + (Map(detached=True),) * (len(op.inputs) - 1), None, mask=_support(op))
 
     def axis_links(self, op):
         links = same_axes(op, [0])                       # the other inputs' dims prefix the scores'
@@ -228,8 +227,8 @@ class Keymask(Primitive):
                 raise ValueError(f"keymask {name}: mode 'blocks' needs the block dim (its size r)")
             default = KEYMASK_VISIBLE_COUNTS.exponent(seq=graph.seq, ratio=block.size)[0]
         else:
-            if count is None:
-                raise ValueError(f"keymask {name}: mode {mode!r} needs a count")
+            if not isinstance(count, Dim) and (type(count) is not int or count < 1):
+                raise ValueError(f"keymask {name}: mode {mode!r} needs a count (a positive integer or Dim)")
             if block is not None and mode != "topk":
                 raise ValueError(f"keymask {name}: a block dim groups the keys of modes 'blocks' and 'topk' only")
             default = count.size if isinstance(count, Dim) else ONE
@@ -257,8 +256,10 @@ class Keymask(Primitive):
         if not all(is_mono(count) for count in (keys, queries)):
             raise DerivationError(f"keymask {name}: its counts ({keys}, {queries}) grow differently by direction")
         inputs = (scores,) if selector is None else (scores, selector)
+        ranked = {} if selector is None else {"selector_axes": score_axes(graph, selector)}
         return graph._op(Keymask.kind, inputs, scores.dims, name, mode=mode, keys=keys, queries=queries, count=count,
-                         block=block, score_axes=_score_axes(graph, scores), **({"given": given} if any(given) else {}))
+                         block=block, score_axes=score_axes(graph, scores), **ranked,
+                         **({"given": given} if any(given) else {}))
 
     # ----- theory: the identity on the visible scores ----------------------------------------------------------------
     # the change: the visible scores' (the selection is held fixed over a step, SELECTION_FIXED); the gradient: the
@@ -286,14 +287,16 @@ class Keymask(Primitive):
         return self.pair_restriction(op)
 
     def pair_restriction(self, op):
+        own = shows_every_row(op)
         return KeyRestriction(PairCounts(op.attrs["keys"], op.attrs["queries"], op.attrs.get("given", (False, False))),
-                              MASKED, empty=not shows_every_row(op))
+                              MASKED, empty=not own, diagonal=own)
 
     def visible_key_extent(self, op):
+        if _support(op).singleton:
+            return 1
         count, block = op.attrs["count"], op.attrs["block"]
-        axes = op.attrs["score_axes"]
-        if axes is not None and exact_count(axes[1]) in (0, 1):
-            return 1       # at most one class, even before masking
+        if op.attrs["mode"] == "blocks":
+            return None
         return ("mul", count, block) if op.attrs["mode"] == "topk" and block is not None else count
 
     def pair_inputs(self, op):
@@ -429,9 +432,12 @@ class Keymask(Primitive):
             raise FrontendError(f"{node.name}: keymask needs (..., queries, keys) position axes last")
         mode = builder.literal(node, 1, "mode")[0]
         counts = builder.literal(node, 2, "count")
-        count = None if counts[0] is None else (int(counts[0]) if len(set(counts)) == 1 else builder.dim(*counts))
         blocks = builder.literal(node, 3, "block")
-        block = None if blocks[0] is None else builder.dim(*(int(b) for b in blocks))
+        for values in (counts, blocks):
+            if not all(v is None for v in values) and not all(type(v) is int and v > 0 for v in values):
+                raise FrontendError(f"{node.name}: keymask counts and block sizes must be positive integers")
+        count = counts[0] if len(set(counts)) == 1 else builder.dim(*counts)
+        block = None if blocks[0] is None else builder.dim(*blocks)
         selector = builder.argument(node, "selector", 4)
         out = builder.g.keymask(scores.tensor, node.name, mode, selector=None if selector is None else selector.tensor,
                                 count=count, block=block)
@@ -507,7 +513,7 @@ def conformance_graph() -> Graph:
     earlier blocks (DeepSeek-V3.2's indexer loss, `objective`)."""
     g = Graph()
     feats, d, heads, hd = g.dim("feats"), g.dim("d", width=1), g.dim("heads", width=1), g.dim("head_dim")
-    di, block = g.dim("index_dim"), g.dim("block")
+    di, block = g.dim("index_dim"), g.dim("block", base_size=2)
     h = g.linear(g.input("x", feats, encoding=DENSE), d, "W_in")
     q, kv = g.linear(h, (heads, hd), "W_q"), g.linear(h, (heads, hd), "W_kv")
     kv_pooled = g.pool(kv, g.linear(h, (heads, hd), "W_z", zero_init=True), block, "kv_pooled")
@@ -535,11 +541,11 @@ def shows_every_row(op) -> bool:
     reached through ops keeping both (an identity index map), so key t exists; anything else (an empty window, a window
     over other keys or over masked scores, queries joined or shifted on the way, a blocks or top-k mask) may show a row
     none."""
-    return (Keymask.own_position(op) is True and visible_keys(op.inputs[0]) is None
-            and _own_pairs(op.inputs[0]))
+    axes = op.attrs["score_axes"]
+    return Keymask.own_position(op) is True and axes is not None and axes[0] == axes[1] and _own_pairs(op.inputs[0])
 
 
-def _pair_sources(t) -> tuple[Op, ...]:
+def _unchanged_pairs(t) -> tuple[Op, ...]:
     """The contractions behind unchanged (query, key) axes. No inference through a join or a shift."""
     from . import of
     sources, seen, pending = [], set(), [t]
@@ -553,53 +559,58 @@ def _pair_sources(t) -> tuple[Op, ...]:
         if of(op).contracts_pairs:
             sources.append(op)
             continue
-        maps, passed = of(op).index_map(op).inputs, of(op).pair_pullback_inputs(op)
-        if not passed or any(maps[i].kind != "identity" or maps[i].keys != "identity" for i in passed):
+        maps, passed = of(op).index_map(op), of(op).pair_pullback_inputs(op)
+        if not (maps.pairs or maps.mask is not None) or not passed:
             return ()
         pending.extend(op.inputs[i] for i in passed)
     return tuple(sources)
 
 
 def _own_pairs(t) -> bool:
-    sources = _pair_sources(t)
+    sources = _unchanged_pairs(t)
     return bool(sources) and all(key_position_count(op) is None for op in sources)
 
 
-def _score_axes(graph, scores):
+def score_axes(graph, scores):
     """Physical query and key extents of unrestricted pairs, not the visible-count growth exponents."""
-    if visible_keys(scores) is not None or not (sources := _pair_sources(scores)):
+    if visible_keys(scores) is not None or not (sources := _unchanged_pairs(scores)):
         return None
     spans = extents(graph, building=True)
-    keys = {exact if (exact := exact_count(key_position_count(op))) is not None else spans[op.inputs[1]].axis
-            for op in sources}
-    if len(keys) != 1 or keys.intersection((None, FREE)):
+    keys = {spans[op.inputs[1]].axis for op in sources}
+    if len(keys) != 1 or keys.intersection((None, FREE)) or spans[scores].axis in (None, FREE):
         return None
     return spans[scores].axis, keys.pop()
 
 
-def _score_lag(op: Op) -> int | None:
-    """A positive selection among finite slots keeps the selector's row support, not its gradient."""
-    if shows_every_row(op):
-        return 0
+def _support(op: Op) -> RowSupport:
+    """A rank selection preserves the selector's finite slots up to its cap, not its gradient."""
     axes = op.attrs["score_axes"]
-    if axes is None:
-        return None
-    mask, count = op, 1
+    group_dim = op.attrs["block"] if op.attrs["mode"] == "topk" else None
+    group = 1 if group_dim is None else group_dim.extent
+    if axes is None or type(group) is not int:
+        return RowSupport(one=0 if shows_every_row(op) else None)
+    mask, count = op, axes[1]
     if op.attrs["mode"] == "topk":
         mask, count = op.inputs[1].producer, op.attrs["count"]
-        if mask is None or mask.kind != Keymask.kind or axes[0] in (None, FREE):
-            return None
-        group = op.attrs["block"]
-        keys = axes[1] if group is None else ("floordiv", axes[1], group)
+        keys = axes[1] if group_dim is None else ("floordiv", axes[1], group_dim)
+        if mask is None or mask.kind != Keymask.kind:
+            matched = op.attrs["selector_axes"] == (axes[0], keys)
+            return RowSupport(singleton=matched and group == 1 and exact_count(count) == 1)
         if mask.attrs["score_axes"] != (axes[0], keys):
-            return None
+            return RowSupport()
         axes = mask.attrs["score_axes"]
-        if shows_every_row(mask) and axes[0] == axes[1]:
-            return mask_lag(*axes, count, None)
-    if mask.attrs["mode"] != "blocks":
-        return None
-    ratio = mask.attrs["block"].extent
-    return mask_lag(*axes, count, ratio) if type(ratio) is int else None
+    unknown = RowSupport(singleton=group == 1 and exact_count(count) == 1)
+    if mask.attrs["mode"] == "blocks":
+        ratio, width = mask.attrs["block"].extent, axes[1]
+        if type(ratio) is not int:
+            return unknown
+    elif shows_every_row(mask):
+        ratio, width = None, mask.attrs["count"]
+    else:
+        return unknown
+    one, _ = mask_lag(*axes, count, width, ratio, group, 1)
+    two, short = mask_lag(*axes, count, width, ratio, group, 2)
+    return RowSupport(one, two, short)
 
 
 def visible(mode: str, Tq: int, Tk: int, count: int | None = None, block: int | None = None, selector=None,

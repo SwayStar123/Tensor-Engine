@@ -95,7 +95,7 @@ class Contract(Primitive):
 
     def index_map(self, op):
         # A visible query under a key restriction witnesses some key, not which one.
-        keys = Map(("window", False)) if op.attrs.get("restricted_keys") else Map("all")
+        keys = Map(("window", False), unlocated=True) if op.attrs.get("restricted_keys") else Map("all")
         return IndexMap((Map(), keys), None)
 
     def axis_links(self, op):

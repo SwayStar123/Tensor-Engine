@@ -177,7 +177,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert im.join(im.NONE, im.ALL) == im.ALL
     assert im.join(im.ALL, im.NONE) == im.ALL
     assert not im.at_least(1, 1)
-    assert im.mask_lag(4, 2, 1, 2) is None
+    assert im.mask_lag(4, 2, 1, 2, 2, 1, 1) == (None, False)
     assert im._combined(im.TOP, im.ALL) == im.TOP
     assert copies.ties(audit.tied_copies(), "n") is False
     assert vanish.zero_set(("x",), 0) == vanish.UNDECIDED

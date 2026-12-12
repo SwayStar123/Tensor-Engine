@@ -270,7 +270,8 @@ def check_index_map(site: Site):
         dims.count(dims[-1]) == 1 and out.shape[-1] >= 2 and lead(op.output, out) is not None else []
     for k, half in [(0, None), (-1, None), (None, None), *((k, h) for k in (0, -1) for h in halves)]:  # None: every
         read = exactly(None if k is None else frozenset({k}))
-        expected = pulled(site.model.graph, op, read if half is None else Reads(read.must, read.may, True, (half,)))
+        query = read if half is None else Reads(read.must, read.may, True, (half,))
+        expected = pulled(site.model.graph, op, query, whole_row=True)
         with torch.enable_grad():
             xs = tuple((x.clone() if stopped else torch.where(x.isfinite(), x, noise_like(x, g))).requires_grad_()
                        if x.is_floating_point() else x.clone() for x, stopped in zip(site.xs, cut))

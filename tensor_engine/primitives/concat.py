@@ -130,13 +130,14 @@ class Concat(Gather, Primitive):
         # the features, part i's joined dim lands at its fraction of the output's (`_placed`), the others shared
         n = len(op.inputs)
         if op.attrs["along"] == "positions":
-            if _joined_axis(op, _rank(op.inputs[0])) == 1:
+            axis = _joined_axis(op, _rank(op.inputs[0]))
+            if axis == 1:
                 return IndexMap(tuple(Map(("part", i)) for i in range(n)), None)
-            return IndexMap((Map(keys="part"),) * n, None)
+            return IndexMap((Map(keys="part", row_use="partition" if axis == 2 else ""),) * n, None)
         placed = _placed(self, op)
         if placed is None:
             return IndexMap((Map(),) * n)
-        return IndexMap(tuple(Map(features=(relation,), passes=True) for relation in placed))
+        return IndexMap(tuple(Map(features=(relation,), passes=True) for relation in placed), uniform=True)
 
     def output_layout(self, op):
         # the parts' layouts agree off the joined axis (the executor's, `run`), whose extent is their sum

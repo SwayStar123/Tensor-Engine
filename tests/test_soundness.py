@@ -490,9 +490,7 @@ def plain_softmax_site(keys, *, window=None):
     return site
 
 
-def test_unmasked_singleton_does_not_satisfy_the_key_read_premise():
-    from tensor_engine.primitives.softmax import TWO_VISIBLE_KEYS
-
+def test_unmasked_singleton_is_detached():
     site = plain_softmax_site(1)
     inp = torch.ones_like(site.xs[0]).requires_grad_()
     out = site.run((inp,))
@@ -500,8 +498,8 @@ def test_unmasked_singleton_does_not_satisfy_the_key_read_premise():
     assert torch.equal(out, torch.ones_like(out))
     grad, = torch.autograd.grad(out.sum(), inp)
     assert torch.equal(grad, torch.zeros_like(inp))
-    assert of(site.op).index_map(site.op).inputs[0].key_support == (2, TWO_VISIBLE_KEYS)
-    assert pulled(site.model.graph, site.op, exactly(None))[0].some
+    assert of(site.op).index_map(site.op).inputs[0].detached
+    assert pulled(site.model.graph, site.op, exactly(None))[0].unread
     assert soundness.check_index_map(site) == []
 
 

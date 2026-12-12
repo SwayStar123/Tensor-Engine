@@ -255,7 +255,8 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
                 x.dims[j] is op.output.dims[j] for j in range(len(x.dims)) if j not in select):
             relation = replace(relation, features=tuple(
                 ("take", op.output.dims[j], x.dims[j], Fraction(lo), Fraction(hi)) for j, (lo, hi) in select.items()))
-        return IndexMap((relation,), 1 if relation.kind == "identity" and relation.keys == "identity" else None)
+        return IndexMap((relation,), 1 if relation.kind == "identity" and relation.keys == "identity" else None,
+                        uniform=axis is None and "position_index" not in attrs)
 
     def output_layout(self, op):
         x = op.inputs[0]

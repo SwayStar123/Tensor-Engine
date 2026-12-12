@@ -67,7 +67,7 @@ class Attend(Primitive):
 
     def index_map(self, op):
         # at the queries: the weights' keys read whole, the values at the keys a row shows (all, unrestricted)
-        return IndexMap((Map(keys="all"), shown_values(op.inputs[0])), None)
+        return IndexMap((Map(keys="all", row_use="whole"), shown_values(op.inputs[0])), None)
 
     def axis_links(self, op):
         links = same_axes(op, [1])                       # the output has v's dims; probs prefix them

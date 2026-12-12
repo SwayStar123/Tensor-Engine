@@ -147,7 +147,7 @@ class Pool(BaseValue, Primitive):
     def index_map(self, op):
         # T / r blocks of the values' and logits' T positions; one slot a block: the weights are 1, no logit read
         values = Map(("block", op.attrs["block"]), "all")
-        return IndexMap((values, replace(values, detached=one_slot(op))), None)
+        return IndexMap((values, replace(values, detached=one_slot(op))), None, uniform=not op.attrs["overlap"])
 
     def gradient_order(self, op, i):
         # one slot a block: neither the logits nor the bias move the output (a softmax over one entry is 1)

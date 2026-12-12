@@ -276,7 +276,7 @@ class Mix(BaseValue, Primitive):
         if op.attrs.get("keys") is None:
             return position_wise(op)
         # Weights broadcast over keys; values keep their query, key and unsummed feature coordinates.
-        return IndexMap((Map(), Map(passes=True)), None)
+        return IndexMap((Map(), Map(passes=True)), None, pairs=op.attrs["preserves_value_pairs"])
 
     def pair_inputs(self, op):
         if op.attrs.get("keys") is None:

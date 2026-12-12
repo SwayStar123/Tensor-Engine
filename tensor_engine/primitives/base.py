@@ -134,6 +134,7 @@ class KeyRestriction:
     hidden: str
     why: str = ""
     empty: bool = False
+    diagonal: bool = False      # each query sees its own key on matching axes
 
     @property
     def keys(self) -> Mono | None:
@@ -2833,16 +2834,16 @@ def union_restrictions(parts: list[KeyRestriction], hidden: str, along_keys: boo
 def _reached(t):
     """Pull a read of ``t`` back to its contractions, tightening pair restrictions and stopping at cut edges."""
     from . import of
-    seen, stack = set(), [(t, None)]
+    seen, stack = set(), [(t, None, False)]
     while stack:
-        x, shown = stack.pop()
+        x, shown, partial = stack.pop()
         op = x.producer
-        if op is None or (id(op), shown) in seen:
+        if op is None or (id(op), shown, partial) in seen:
             continue
-        seen.add((id(op), shown))
+        seen.add((id(op), shown, partial))
         primitive = of(op)
         if primitive.contracts_pairs:
-            yield op, shown
+            yield op, shown, partial
             continue
         passed = primitive.pair_pullback_inputs(op)
         if not passed:
@@ -2851,7 +2852,8 @@ def _reached(t):
         restricted = primitive.pair_restriction(op)
         if restricted is not None:
             shown = _tighter(shown, restricted.pairs, op)
-        stack.extend((op.inputs[i], shown) for i in passed if not stopped[i])
+            partial = partial or not restricted.diagonal
+        stack.extend((op.inputs[i], shown, partial) for i in passed if not stopped[i])
 
 
 def backward_cuts(op) -> tuple[list[bool], bool | None]:
@@ -2982,8 +2984,8 @@ def read_by(op) -> None:
 def read_pairs(t) -> None:
     """Record a read of ``t``: each contraction behind it sums its gradient over the union of the pairs its reads see
     (the largest counts; through key masks their pairs, capped by the contraction's own, else all of them)."""
-    for op, shown in _reached(t):
-        if shown is not None:
+    for op, shown, partial in _reached(t):
+        if partial:
             op.attrs["restricted_keys"] = True       # counts alone don't identify the keys a read reaches
         shown = _capped(shown, own_counts(op), op)
         current = shown if op.own_pairs is None else PairCounts(mono_max([op.attrs["keys"], shown.keys]),
