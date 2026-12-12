@@ -49,6 +49,19 @@ def boundRead (c : Cert) (rp : Replayed) : Option String :=
   (rp.over.find? (!c.acceptsDecided ·)).map fun l =>
     s!"reads {l} (over-stated, in a lower-bound row), decided by the engine: no core fact checker"
 
+/-- `e` over-states a read and emits nothing: a `cat` part `Expr.dropOver` drops. -/
+def overPart (env : Env) (own : Own) (e : Expr) : Bool :=
+  !(e.overstated env own).isEmpty && !e.has fun | .emit .. => true | _ => false
+
+/-- `e` with each over-stated `cat` part dropped (`overPart`), through monotone positions only (the result, a `let`
+    body, a `cat`): what is left gives a sublist of `e`'s terms, so a lower-bound row may read them. -/
+def _root_.TensorEngine.Rules.Expr.dropOver (env : Env) (own : Own) : Expr → Expr
+  | .letE n a b => .letE n a (b.dropOver env own)
+  | .cat a b =>
+    .cat (if overPart env own a then .none else a.dropOver env own)
+      (if overPart env own b then .none else b.dropOver env own)
+  | e => e
+
 /-- Call `k`'s replay; with `exact`, rerun at those input scales (its inputs' exact forms) in place of its own; with
     `lower`, at the op's share none (`Own.lower`): its terms then bound a lower-bound row (`Proofs/Core/Share.lean`,
     `lower_share_le`), so it refuses an over-stated read (`boundRead`). -/
@@ -97,15 +110,22 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
   let floor := if own.floorPremised && taken.any (·.has Expr.isFloorRead) then [floorReading op.floorBound] else []
   let claims := taken.flatMap Expr.claims ++ condClaims ++ floor
   let used := (runs.zip taken).mapM fun ((env, _), e) => (usedExpr env [] e).all
+  -- the lower reading (share none) under-states: not an over-statement
+  let over := { own with lower := false }
+  -- a `lower` replay keeps only the terms of its parts that over-state nothing (`Expr.dropOver`)
+  let kept := (runs.zip taken).map fun ((env, _), e) => (env, if lower then e.dropOver env over else e)
+  let keptTerms ← if !lower then pure [] else kept.flatMapM fun (env, e) => match (eval env e).run' {} with
+    | .ok ts => pure ts
+    | .error e => throw s!"the {call.fn} rule of {op.kind} without its over-stated parts: {e}"
   match run.run {} with
   | .ok (ts, eff) =>
     let rp : Replayed :=
-      { op := call.op, channel := if call.fn == "forward" then "forward" else ctx.channel, terms := ts,
+      { op := call.op, channel := if call.fn == "forward" then "forward" else ctx.channel,
+        terms := if lower then ts.filter keptTerms.contains else ts,
         effects := eff, claims, frag := runs.all (·.2.substFrag),
         attained := used.any fun cs => (condClaims ++ cs.flatten).all (attainedAt c g call.fn),
         regimes := taken.any (·.has regime),
-        -- the lower reading (share none) under-states: not an over-statement
-        over := ((runs.zip taken).flatMap fun ((env, _), e) => e.overstated env { own with lower := false }).eraseDups }
+        over := (kept.flatMap fun (env, e) => e.overstated env over).eraseDups }
     -- a `lower` replay's terms bound a lower-bound row: none may over-state
     if let some why := if lower then boundRead c rp else Option.none then throw s!"call {k} {why}"
     pure rp

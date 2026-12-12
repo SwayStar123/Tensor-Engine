@@ -343,8 +343,8 @@ end
 def label (item : String) : String := ((item.splitOn " (").head?).getD item
 
 /-- The decided reads `e`'s result over-states (`Expr.decided` covers them in a monotone position only: a whole gain's
-    share at its bound 1, a floored divisor's branch above its limit), by label. Its terms then bound no lower-bound
-    row (`Cert.boundRead`). -/
+    share at its bound 1, a floored divisor's branch above its limit, an inexact saturation), by label. Its terms then
+    bound no lower-bound row (`Cert.boundRead`, `Expr.dropOver`). -/
 def Expr.overstated (env : Env) (own : Own) (e : Expr) : List String :=
   let covered := e.decided env own true
   ((e.decided env own false).filter (!covered.contains ·)).map label |>.eraseDups
