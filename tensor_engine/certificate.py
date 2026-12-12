@@ -30,7 +30,7 @@ from .exponents import Mono
 from .graph import Op
 from .lp import Inexact, Polyhedron
 from .onset import gradient_reach
-from .primitives.base import backward_cuts, sign_symmetric_draw
+from .primitives.base import PARAM, backward_cuts, sign_symmetric_draw
 from .roles import stream_maps
 from .rulecheck_fields import Along, assumption_fields, deviations, mono, monos, op_fields, param_fields, token
 
@@ -106,14 +106,37 @@ def _param_sums(op) -> bool:
             and not primitives.of(op).count_dims(op))
 
 
+def _coherence_sums(op) -> tuple:
+    """The dims an `Assumptions.init_coherent` entry of ``op`` can name: those it sums over (`rules.summed_dims`), its
+    counts (`Primitive.coherence_count_dims`) and its copy axes (`Primitive.copy_axes`)."""
+    prim = primitives.of(op)
+    copies = tuple(op.output.dims[k] for k in prim.copy_axes(op, repeated=True))
+    return rules.summed_dims(op) + prim.coherence_count_dims(op) + copies
+
+
+def _producer_sums(op) -> list[str]:
+    """Per input: every coordinate ``op`` sums over (`rules.summed_links`, no count or unanchored sum) is, on that
+    input, an output dim of its producer's parameter (`Param.out_dims`)."""
+    links = rules.summed_links(op)
+    plain = bool(links) and len(rules.summed_dims(op)) == len(links)
+    out = []
+    for i, x in enumerate(op.inputs):
+        p = None if x.producer is None else x.producer.param
+        out.append("1" if plain and p is not None and all(
+            any(end[:2] == ("in", i) and x.dims[end[2]] in p.out_dims for end in ends) for ends in links) else "0")
+    return out
+
+
 def graph_lines(graph, variables: list, enc: Along, a: Assumptions) -> list[str]:
     """The graph IR the certificate binds (`Core/CertData.lean`'s `op` and `var` lines): each op's fields (`op_fields`
     under the derivation's assumptions), inputs, the operands its rules read past them (`rules.operands`), the inputs'
     declared encodings (`_`: none), output, stream (`-`: none), factor (`_` none, `free` the engine derives it),
     own-change budget (`solve._own_budget`), whether its output is exactly unit, whether its parameter is mapped
     (`Graph.fixed_inits`), whether its forward reads are split (`solve.reads_own_row`, `solve._mean_parts`), whether
-    its parameter is a sign-symmetric draw and every coordinate it sums over has a parameter axis (`_param_sums`: the
-    core's init-coherence decision, `Core/Coherence.lean`), and what the core's update-attainment decision reads
+    its parameter is a sign-symmetric draw and every coordinate it sums over has a parameter axis (`_param_sums`), the
+    extents of the dims its coherence entry can name (`_coherence_sums`), the slots it is linear in and per input
+    whether it sums only over the input's producer's parameter outputs (`_producer_sums`) (the core's init-coherence
+    decision, `Core/Coherence.lean`), and what the core's update-attainment decision reads
     (`Core/Gradient.lean`): whether its output is a loss input, per input whether it sends a gradient there
     (`backward_cuts`, `onset.gradient_reach`), whether a bounded copy sum cuts its inputs' gradients or its parameter's
     own (`solve.copy_cut_sites`) and whether it passes its parameter a gradient (`gradient_reach`'s live uses); then
@@ -136,6 +159,9 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions) -> list[str]
                 "split": "1" if solve.reads_own_row(op, a) or solve._mean_parts(graph, op, a) is not None else "0",
                 "draw": "1" if op.param is not None and sign_symmetric_draw(op) else "0",
                 "psum": "1" if op.param is not None and _param_sums(op) else "0",
+                "sums": monos([d.size for d in _coherence_sums(op)], enc),
+                "lin": ";".join("p" if s == PARAM else str(s) for s in primitives.of(op).linear_inputs(op)) or "-",
+                "fsum": ";".join(_producer_sums(op)) or "-",
                 "loss": "1" if op.output.name in losses else "0",
                 "sends": ";".join("0" if stopped or op.output.name not in gradients else "1"
                                   for stopped in backward_cuts(op)[0]) or "-",

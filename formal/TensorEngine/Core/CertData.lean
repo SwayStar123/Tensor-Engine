@@ -34,6 +34,11 @@ structure GOp where
   split : Bool                            -- its forward reads are split (`solve.reads_own_row`, `solve._mean_parts`)
   draw : Bool                             -- its parameter is a sign-symmetric zero-mean draw (`sign_symmetric_draw`)
   psum : Bool                             -- every coordinate it sums over has a parameter axis (`rules.summed_links`)
+  sums : List (Option Exp)                -- the extents of the dims its coherence entry can name (`_coherence_sums`, `_`
+                                          -- unknown)
+  lin : List String                       -- the slots it is linear in (`linear_inputs`: input indices, `p` its parameter)
+  fsum : List Bool                        -- per input, it sums only over output coordinates of the input's producer's
+                                          -- parameter (`_producer_sums`)
   loss : Bool                             -- its output is a loss input (`Graph.loss_inputs`)
   sends : List Bool                       -- per input, it sends a gradient there (`backward_cuts`, `gradient_reach`)
   csum : Bool                             -- a bounded copy sum cuts its inputs' gradients (`solve.copy_cut_sites`)
@@ -208,6 +213,8 @@ def Cert.coreRank (c : Cert) (n : String) : Bool := (c.xfOf n).any (·.rank != .
 /-- What the init-coherence decision reads of op `g` (`Coherence.Node`). -/
 def GOp.node (g : GOp) : Coherence.Node :=
   { ins := g.ins, out := g.out, draw := g.draw, psum := g.psum,
+    bounded := g.sums.all fun e => e.any (·.all (·.2 == 0)),
+    lin := g.lin.filterMap String.toNat?, plin := g.lin.contains "p", fsum := g.fsum,
     param := match Protocol.str g.fields "pname" "_" with
       | "_" => none
       | n => (Protocol.pctDecode n).toOption }
@@ -448,7 +455,8 @@ def why : List String → Except String Why
   | ts => throw s!"bad justification {ts}"
 
 /-- An `op` line's tokens: `in=a;b reads=c|- enc=e;_ out=t stream=s|- factor=_|free|<mono> budget=<mono>
-    unit=0|1 mapped=0|1 split=0|1 draw=0|1 psum=0|1 loss=0|1 sends=0;1|- csum=0|1 osum=0|1 live=0|1` and its op
+    unit=0|1 mapped=0|1 split=0|1 draw=0|1 psum=0|1 sums=<mono>|_;…|- lin=0;p|- fsum=0;1|- loss=0|1 sends=0;1|- csum=0|1
+    osum=0|1 live=0|1` and its op
     fields, all free of unknowns; a `selects` field is dropped (`fieldsOf` decides it). -/
 def gop (tokens : List String) : Except String GOp := do
   let f := Protocol.parseFields tokens
@@ -471,8 +479,11 @@ def gop (tokens : List String) : Except String GOp := do
          psum := Protocol.str f "psum" "0" == "1", loss := Protocol.str f "loss" "0" == "1",
          sends := (← names (Protocol.str f "sends" "-")).map (· == "1"), csum := Protocol.str f "csum" "0" == "1",
          osum := Protocol.str f "osum" "0" == "1", live := Protocol.str f "live" "0" == "1",
+         sums := ← (← names (Protocol.str f "sums" "-")).mapM fun m =>
+           if m == "_" then pure Option.none else some <$> Protocol.parseMono m,
+         lin := ← names (Protocol.str f "lin" "-"), fsum := (← names (Protocol.str f "fsum" "-")).map (· == "1"),
          fields := f.filter fun (k, _) => !["in", "reads", "enc", "out", "stream", "factor", "budget", "unit", "mapped",
-           "split", "draw", "psum", "loss", "sends", "csum", "osum", "live", "selects"].contains k }
+           "split", "draw", "psum", "loss", "sends", "csum", "osum", "live", "selects", "sums", "lin", "fsum"].contains k }
 
 def line (c : Cert) (l : String) : Except String Cert := do
   match (l.splitOn " ").filter (!·.isEmpty) with

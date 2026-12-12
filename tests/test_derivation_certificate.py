@@ -8,6 +8,7 @@ rows); every premise's claims are in the core's table. The planted holes are in 
 from __future__ import annotations
 
 import re
+from collections import Counter
 from dataclasses import replace
 from fractions import Fraction
 from functools import cache
@@ -235,6 +236,38 @@ def test_the_cores_desideratum_coverage_is_within_the_engines(model):
         assert core_ <= engine, core_ - engine
         if model == "mlp":
             assert core_ == engine == {"W_in", "b_in", "b_h1", "b_out"}
+
+
+def test_the_coherence_sums_cover_every_dim_an_entry_can_name():
+    """The trusted `sums` field (`certificate._coherence_sums`, whose extents the core's bounded decision reads) holds
+    every dim the engine's `Assumptions.init_coherent` entries can name (`coherent_at_init(every=True)`)."""
+    from tensor_engine.provenance import coherent_at_init
+    for model in ZOO:
+        graph = getattr(M, model)()
+        named = coherent_at_init(graph, every=True)
+        for op in graph.ops:
+            listed = Counter(d.name for d in certificate._coherence_sums(op))
+            assert not Counter(named.get(op.output.name, ())) - listed, (model, op.output.name)
+
+
+@needs_core
+@pytest.mark.parametrize("model, edit", [("transformer", ("fsum=1;1", "fsum=0;0")),
+                                         ("deep_transformer", ("sums=1", "sums=width:1"))], ids=["operand", "bounded"])
+def test_the_core_reads_attention_scores_clt_only_on_their_op_line(model, edit):
+    """The scores' sums are read CLT by the core (transformer's through its operands, deep_transformer's head dim
+    bounded): no rejection names init coherence, and with that op line's fact flipped every scores replay rests on the
+    engine's."""
+    _, (e, *_) = certificate.emit(lambda: derive_for(getattr(M, model)(), ADAM))
+    lines = e.text.split("\n")
+    scores = [k for k, line in enumerate(lines) if line.startswith("op ") and " kind=contract " in line]
+    assert scores and all(f" {edit[0]} " in lines[k] for k in scores)
+    for k in scores:
+        lines[k] = lines[k].replace(f" {edit[0]} ", f" {edit[1]} ")
+    bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
+    flipped = certificate.check(replace(e, text="\n".join(lines), bound_digest=bound))
+    coherence = "reads init coherence (Assumptions.init_coherent)"
+    assert not any(coherence in why for why in certificate.check(e).rejected.values())
+    assert sum(coherence in why for why in flipped.rejected.values()) >= len(scores)
 
 
 def _context(assumptions: Assumptions, channel: str):
