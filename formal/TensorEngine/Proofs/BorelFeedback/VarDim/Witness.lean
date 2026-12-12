@@ -1,6 +1,7 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.RectangularRepeat
+import TensorEngine.Proofs.BorelFeedback.VarDim.CompanionFeedback
+import TensorEngine.Proofs.BorelFeedback.VarDim.DeadFeedback
+import TensorEngine.Proofs.BorelFeedback.VarDim.ControlledFeedback
 import TensorEngine.Proofs.BorelFeedback.VarDim.ReorderingWitness
-import TensorEngine.Proofs.BorelFeedback.VarDim.Companion
 import TensorEngine.Proofs.BorelFeedback.VarDim.ClassFactor
 import TensorEngine.Proofs.BorelFeedback.VarDim.Counterexamples
 
@@ -11,54 +12,8 @@ noncomputable section
 
 namespace TensorEngine.BorelFeedback.VarDim
 
+
 open Programs Programs.Measurable VardimReal VardimReal.Forward VardimRate
-
-/-- Reuse C1b's scalar block, with a dead reuse followed by a fresh rectangular read. -/
-def rectDeadWitness : Program (Fin 2) 2 1 where
-  toProgram := {BorelFeedback.c1b with
-    mat := fun k => if k < 2 then 0 else 1
-    φ := fun k x => if h : 1 ≤ k then
-      if k = 1 then 1 + x.2 ⟨0,h⟩ * eg x.1 0 else eg x.1 0 + eg x.1 1
-      else BorelFeedback.c1b.φ k x}
-  source _ := 0
-  target m := if m = 0 then 0 else 1
-  momentClass _ := 0
-
-/-- The repaired hybrid witness has a genuine dead step, not just an exact partition. -/
-lemma instance_dead_hybrid :
-    ∀ r ∈ ratioBox 2,
-    let p := rectDeadWitness.balanced r
-    ∃ b, ExactCore rectDeadWitness p 3 {1} b ∧
-      rectDeadWitness.integrands (fun _ => rectDeadWitness.osc p {1} b) 3 ∧
-      rectDeadWitness.osc p {1} b (rectDeadWitness.classTest 1 (fun x : Row 3 × Row 1 => x.1 2)) ∧
-      rectDeadWitness.pivot p 1 = 0 ∧ 0 < rectDeadWitness.pivot p 2 := by
-  sorry
-
-/-- The forward variant multiplies the third constant vector by a feedback scalar. -/
-def controlledWitness : Program (Fin 2) 1 1 :=
-  {rectWitness with toProgram := {rectWitness.toProgram with
-    tr := fun _ => false
-    φ := fun k x => if h : 2 ≤ k then 1 + x.2 ⟨0, by
-        change 1 ≤ k
-        omega⟩ else 1}}
-
-abbrev rectTest : Row 3 × Row 1 → ℝ := (fun x : Row 3 × Row 1 => x.1 2)
-
-/-- Positive/zero/positive pivots make the exact, restricted, hybrid, and rank-free instances nonvacuous. -/
-lemma instance_balanced_feedback :
-    ∀ r ∈ ratioBox 2,
-    let p := rectWitness.balanced r
-    ExactHyp rectWitness p 3 0 rectTest ∧ HybridHyp rectWitness p 3 0 rectTest ∧
-    ConstantHyp rectWitness p 3 ∧ RestrictedHyp rectWitness p 3 ∧
-    rectWitness.zeroOsc p (rectWitness.classTest 0 rectTest) ∧ RankFreeHyp rectWitness p 3 0 rectTest ∧
-    0 < rectWitness.pivot p 0 ∧ rectWitness.pivot p 1 = 0 ∧ 0 < rectWitness.pivot p 2 := by
-  sorry
-
-/-- The forward controlled instance has scalar feedback rather than just a frozen Gaussian column. -/
-lemma instance_controlled :
-    CtrlHyp controlledWitness 1 rectTest unitScales ∧ (∀ k < 3, controlledWitness.tr k = false) ∧
-    0 < controlledWitness.pivot unitScales 0 ∧ controlledWitness.globalPoly 3 := by
-  sorry
 
 /-- Freeze the rectangular exact witness to get an explicitly nonzero moment-free instance. -/
 abbrev momentFreeWitness := rectWitness.frozen (rectWitness.balanced 1)
@@ -105,7 +60,7 @@ lemma instance_momentfree :
     · let a : ℝ := 1 + (rectWitness.pop (rectWitness.balanced 1) k).θ 0
       refine ⟨|a|, 1, fun u => ?_⟩
       change |P.gate k u 0| ≤ |a| * (1 + ‖u‖) ^ 1
-      rw [hgate, if_pos hk, abs_mul, pow_one]
+      rw [hgate, ite_eq_left hk, abs_mul, pow_one]
       apply mul_le_mul_of_nonneg_left _ (abs_nonneg a)
       have h : |eg (rectWitness.mask (rectWitness.inputClass k) (P.mask (P.inputClass k) u)) 0| ≤ ‖u‖ := by
         unfold eg
@@ -119,41 +74,28 @@ lemma instance_momentfree :
       linarith
     · refine ⟨1, 0, fun u => ?_⟩
       change |P.gate k u 0| ≤ 1 * (1 + ‖u‖) ^ 0
-      rw [hgate, if_neg hk, abs_one, pow_zero, mul_one]
+      rw [hgate, ite_eq_right hk, abs_one, pow_zero, mul_one]
   have hf (k : ℕ) : f k = fun u => P.gate k u 0 := by
     funext u
     change P.gate k u (P.pop unitScales k).θ = P.gate k u 0
     rw [Subsingleton.elim (P.pop unitScales k).θ 0]
   have h0 (u : Row 0) : f 0 u = 1 := by
     rw [hf]
-    exact (hgate 0 u).trans (if_neg (by decide))
+    exact (hgate 0 u).trans (ite_eq_right (by decide))
   have h1 (u : Row 1) : f 1 u = 1 := by
     rw [hf]
-    exact (hgate 1 u).trans (if_neg (by decide))
+    exact (hgate 1 u).trans (ite_eq_right (by decide))
   let ν := (P.pop unitScales 1).law
   have hf_meas (k : ℕ) : Measurable (f k) := by rw [hf]; exact hm k
   have hν : ν = limLaw P.mat P.tr unitScales.σ f unitScales.γ 1 :=
     pop_law_of_frozen P _ f (fun _ _ => rfl)
-  letI : IsProbabilityMeasure ν := by
+  haveI : IsProbabilityMeasure ν := by
     rw [hν]
     exact isProbabilityMeasure_limLaw hf_meas 1
   obtain ⟨hp0,hp1,_,_⟩ := repeat_unit P unitScales rfl rfl rfl h0 h1
   exact ⟨⟨hm, hb⟩, hp0, hp1⟩
 
-/-- Both Convention-II box hypotheses are satisfied by the rectangular Gaussian feedback witness. -/
-lemma instance_directed_feedback :
-    (∀ g ∈ gammaBox (rectWitness.steinEdges 3) 2,
-      ExactHyp rectWitness (rectWitness.edgeScales g) 3 0 rectTest ∧
-      ConstantHyp rectWitness (rectWitness.edgeScales g) 3) ∧
-    ∀ g ∈ gammaBox (rectWitness.allEdges 3) 2,
-      RankFreeHyp rectWitness (rectWitness.edgeScales g) 3 0 rectTest := by
-  sorry
 
-/-- The directed companion of a forward/transpose pair has an actual vanishing-variance boundary. -/
-lemma instance_companion :
-    (∀ σ ∈ sigmaBox rectWitness 3 2, CompanionHyp rectWitness 0 rectTest σ) ∧
-    ((0 : Fin 1 → ℝ) ∈ sigmaBox rectWitness 3 2) := by
-  sorry
 
 /-- A seeded Gaussian column whose scale actually uses the deterministic initial scalar. -/
 def seededWitness : Program (Fin 2) 1 1 :=
@@ -162,22 +104,6 @@ def seededWitness : Program (Fin 2) 1 1 :=
     ordered := fun _ _ _ => le_rfl
     scalar := fun _ => .map fun _ => 1
     φ := fun _ x => x.2 ⟨0, Nat.zero_le _⟩}}
-
-private lemma h1_parameter {k l : ℕ} (μ : Measure (Row k)) [IsProbabilityMeasure μ]
-    (θ : Row l) (i : Fin l) : H1 μ θ (fun x => x.2 i) := by
-  have hdiff (t : Row l) : |t i - θ i| ≤ ‖t - θ‖ := by
-    simpa only [Pi.sub_apply, Real.norm_eq_abs] using norm_le_pi_norm (t - θ) i
-  refine ⟨⟨(measurable_pi_apply i).comp measurable_snd, 1, one_pos, 1 + |θ i|, 0, ?_⟩,
-    1, fun r _ => r, ?_, ∅, MeasurableSet.empty, measure_empty, ?_⟩
-  · intro u t ht
-    rw [pow_zero, mul_one]
-    simpa only [sub_zero] using (abs_sub_le (t i) (θ i) 0).trans
-      (add_le_add ((hdiff t).trans ht) le_rfl)
-  · refine ⟨one_pos, ⟨1, 0, fun r hr hr' => ⟨measurable_const, fun _ => ⟨hr.le, by simpa using hr'⟩⟩⟩,
-      fun _ _ _ => integrable_const _, ?_⟩
-    simp only [integral_const, probReal_univ, one_smul]
-    exact nhdsWithin_le_nhds
-  · exact fun _ _ _ _ _ t ht => (hdiff t).trans ht
 
 lemma instance_initial_scalars :
     let η := fun n : PosProfile (Fin 2) => fun _ : Fin 1 => some (1 + (minDim n.1 : ℝ)⁻¹)
@@ -222,7 +148,7 @@ lemma instance_initial_scalars :
         have he : k = 0 := by omega
         subst k
         change H1 (Measure.dirac (Fin.elim0 : Row 0)) (Q.pop unitScales 0).θ (fun x => x.2 0)
-        exact h1_parameter _ _ _
+        exact h1_parameter_coord _ _ _
       · intro k hk hz
         have he : k = 0 := by omega
         subst k

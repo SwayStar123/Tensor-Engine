@@ -1,0 +1,114 @@
+import TensorEngine.Proofs.BorelFeedback.VarDim.RectangularRepeat
+import TensorEngine.Proofs.BorelFeedback.VarDim.WindowContinuity
+import TensorEngine.Proofs.BorelFeedback.VarDim.Directed
+
+open Set Finset Filter MeasureTheory
+open scoped ENNReal Topology Classical
+
+noncomputable section
+
+namespace TensorEngine.BorelFeedback.VarDim
+
+set_option maxHeartbeats 800000
+
+open Programs Programs.Measurable
+
+abbrev rectTest : Row 3 × Row 1 → ℝ := (fun x : Row 3 × Row 1 => x.1 2)
+
+private lemma rect_instructions : rectWitness.jointBorel 3 ∧
+    ∀ p : Scales, ∀ k < 3, PolyBounded (rectWitness.freeze p k) := by
+  refine ⟨⟨⟨?_,?_⟩,fun _ => trivial⟩,?_⟩
+  · intro k hk
+    interval_cases k
+    · exact measurable_const
+    · exact measurable_const
+    · change Measurable (fun x : Row 2 × Row 1 => (1 + x.2 0) * x.1 0)
+      fun_prop
+  · intro j
+    change Measurable (fun x : Row 1 × Row 1 => x.1 0)
+    fun_prop
+  · intro p k hk
+    interval_cases k
+    · exact PolyBounded.const 1
+    · exact PolyBounded.const 1
+    · exact (PolyBounded.const (1 + (rectWitness.pop p 2).θ 0)).mul (polyBounded_eg 0)
+
+/-- Only the orientation multipliers, not the Stein ratios, enter this admission check. -/
+private lemma rect_admission (p : Scales) (hs : ClassScales rectWitness p)
+    (h0 : p.σ 0 = 1) (h1 : p.σ 1 = 1) (h2 : 0 < p.σ 2) :
+    ExactHyp rectWitness p 3 0 rectTest ∧ ConstantHyp rectWitness p 3 ∧
+    RestrictedHyp rectWitness p 3 ∧ rectWitness.zeroOsc p (rectWitness.classTest 0 rectTest) ∧
+    RankFreeHyp rectWitness p 3 0 rectTest := by
+  let P := rectWitness
+  have hB := rect_instructions.1
+  have hg := rect_instructions.2 p
+  have hreg : P.scalarRegular p 3 := ⟨fun _ => (by decide : 1 ≤ 3),fun _ => trivial⟩
+  have hi (k : ℕ) (hk : k < 3) :
+      HCont 1 (P.pop p k).law (P.pop p k).θ (fun x => P.gate k x.1 x.2) := by
+    interval_cases k
+    · exact hcont_const _ _ 1 _
+    · exact hcont_const _ _ 1 _
+    · let θ := (P.pop p 2).θ
+      have hh := hcont_affine_coord (polynomial_population hB hg (by decide : 2 ≤ 3)) θ 0 0
+        (g := fun t => 1+t 0) (by fun_prop) (by
+          intro t
+          simpa only [add_sub_add_left_eq_sub,Pi.sub_apply,Real.norm_eq_abs] using norm_le_pi_norm (t-θ) 0)
+      simp only [zero_add] at hh
+      exact hh
+  have hm : HCont 2 (P.pop p 1).law (P.pop p 1).θ (fun x => x.1 0) := by
+    haveI : IsProbabilityMeasure (P.pop p 1).law := population_probability hB (by decide : 1 ≤ 3)
+    exact hcont_coord _ _ _ (by decide)
+  have ht : HCont 2 (P.pop p 3).law (P.pop p 3).θ (P.classTest 0 rectTest) := by
+    haveI : IsProbabilityMeasure (P.pop p 3).law := population_probability hB le_rfl
+    exact hcont_coord _ _ (2 : Fin 3) (by decide : 1 ≤ 2)
+  obtain ⟨hp0,hp1,hp2,hkeep,hcoef⟩ := rect_pivots p h0 h1 h2
+  have hc : ConstantHyp P p 3 := by
+    refine ⟨hs,hreg,⟨fun k hk => (hi k hk).h1,fun _ => hm.h1⟩,?_⟩
+    intro k hk hz
+    have he : k = 1 := by
+      interval_cases k
+      · exact (hp0.ne' hz).elim
+      · rfl
+      · exact (hp2.ne' hz).elim
+    subst k
+    refine ⟨1,one_pos,∅,MeasurableSet.empty,measure_empty,?_⟩
+    intro u _ t _
+    unfold P
+    rw [hkeep,Finset.sum_singleton,hcoef,one_mul]
+    rfl
+  exact ⟨constant_to_exact hc ht.h1,hc,⟨hreg,
+    fun k hk => (hi k hk).osc hB hg hk.le (fun _ _ _ => Set.mem_univ _),
+    fun _ => hm.osc hB hg (by decide : 1 ≤ 3) (fun _ _ _ => Set.mem_univ _)⟩,
+    ht.osc hB hg le_rfl (fun _ _ _ => Set.mem_univ _),hreg,hi,fun _ => hm,ht⟩
+
+/-- Positive/zero/positive pivots make the feedback and rank instances nonvacuous. -/
+lemma instance_balanced_feedback :
+    ∀ r ∈ ratioBox 2,
+    let p := rectWitness.balanced r
+    ExactHyp rectWitness p 3 0 rectTest ∧ HybridHyp rectWitness p 3 0 rectTest ∧
+    ConstantHyp rectWitness p 3 ∧ RestrictedHyp rectWitness p 3 ∧
+    rectWitness.zeroOsc p (rectWitness.classTest 0 rectTest) ∧ RankFreeHyp rectWitness p 3 0 rectTest ∧
+    0 < rectWitness.pivot p 0 ∧ rectWitness.pivot p 1 = 0 ∧ 0 < rectWitness.pivot p 2 := by
+  intro r hr p
+  have hpos (i : Fin 2) : 0 < r i := zero_lt_one.trans_le (hr.1 i).1
+  have hs : √(r 0 / r 0) = 1 := by rw [div_self (hpos _).ne', Real.sqrt_one]
+  have h₂ : 0 < p.σ 2 := Real.sqrt_pos.2 (div_pos (hpos 1) (hpos 0))
+  obtain ⟨he,hc,hr',ht,hf⟩ := rect_admission p (balanced_class_scales _ hpos) hs hs h₂
+  obtain ⟨h0,h1,h2,_⟩ := rect_pivots p hs hs h₂
+  exact ⟨he,comp_to_hybrid he,hc,hr',ht,hf,h0,h1,h2⟩
+
+/-- Both Convention-II box hypotheses are satisfied by the rectangular Gaussian feedback witness. -/
+lemma instance_directed_feedback :
+    (∀ g ∈ gammaBox (rectWitness.steinEdges 3) 2,
+      ExactHyp rectWitness (rectWitness.edgeScales g) 3 0 rectTest ∧
+      ConstantHyp rectWitness (rectWitness.edgeScales g) 3) ∧
+    ∀ g ∈ gammaBox (rectWitness.allEdges 3) 2,
+      RankFreeHyp rectWitness (rectWitness.edgeScales g) 3 0 rectTest := by
+  have ha (g : Edge (Fin 2) → ℝ) :=
+    rect_admission (rectWitness.edgeScales g) ⟨1,fun _ => one_ne_zero,rfl⟩ rfl rfl one_pos
+  exact ⟨fun g _ => ⟨(ha g).1,(ha g).2.1⟩, fun g _ => (ha g).2.2.2.2⟩
+
+#print axioms instance_balanced_feedback
+#print axioms instance_directed_feedback
+
+end TensorEngine.BorelFeedback.VarDim
