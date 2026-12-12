@@ -1,4 +1,5 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.RectangularRepeat
+import TensorEngine.Proofs.BorelFeedback.VarDim.FirstColumn
+import TensorEngine.Proofs.Programs.Measurable.RestrictedStep
 import TensorEngine.Proofs.BorelFeedback.VarDim.WindowModulus
 import Mathlib.Basic.Real.Sign
 
@@ -57,7 +58,7 @@ lemma critical_gate_eq (z m : ℝ) :
   have ha := abs_pos.2 (sub_ne_zero.2 h)
   simp only [criticalGate,h,ne_eq,not_false_eq_true,true_and,← one_div,div_lt_iff₀ ha,mul_comm z]
 
-private lemma signed_cont {α : ℝ} (hα : 0 < α) : Continuous (signedPower α) := by
+lemma signed_cont {α : ℝ} (hα : 0 < α) : Continuous (signedPower α) := by
   have he : signedPower α = (fun x : ℝ => (max x 0)^α - (max (-x) 0)^α) := by
     funext x
     rcases lt_trichotomy x 0 with hx | rfl | hx
