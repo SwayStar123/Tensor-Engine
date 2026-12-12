@@ -182,6 +182,7 @@ theorem class_coupling_iffs (K : Observable C → Prop) (n : ℕ → C → ℕ) 
     Iff.trans ⟨fun h P hp => (vardim_borel_actual_tail_iff P n r (hm P hp)).2.1 (h P hp),
       fun h P hp => (vardim_borel_actual_tail_iff P n r (hm P hp)).2.2 (h P hp)⟩ hc⟩
 
+omit [Fintype C] [Nonempty C] in
 /-- The program marginals are measurable, including any finite zero-width prefix before the positive tail. -/
 lemma observable_average_measurable (P : Observable C)
     (hp : MeasProgram P.spec P.D) (hm : Measurable P.test) (n : C → ℕ) :
