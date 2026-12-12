@@ -26,16 +26,16 @@ from __future__ import annotations
 from ..objectives import CROSS_ENTROPY
 
 
-from .. import provenance, rulelang, rules
+from .. import rulelang
 from ..assumptions import SPREAD_ATTENTION, UNCORRELATED_COPY_GRADIENTS
-from ..exponents import ONE, Mono, mono_max
+from ..exponents import ONE, Mono
 from ..defn import term
 from ..graph import DENSE, Graph, Tensor
 from ..rulelang import (BOUNDED_CHANGE, DX, G, ONE_, UPDATE, Cat, Do, Regime, Require, Sum, Term, broadcast_pick, claim,
                         present)
 from . import softmax
-from .base import (first_order, MASKED, Dependence, Primitive,
-                   gradient_formed, per_entry_support, visible_counts,
+from .base import (MASKED, Dependence, Primitive,
+                   gradient_formed, visible_counts,
                    weight_gradient, use_positions)
 from .softmax import MASKS, Mask, row_visibility, softmax_pairs, softmax_sums
 
@@ -45,11 +45,6 @@ WEIGHT = Term(claim("SINK_SOFTMAX_NORMALISATION", keys=softmax.VISIBLE), 0, 1)
 
 class SinkSoftmax(Primitive):
     kind = "sink_softmax"
-    sums_operands = False
-    unit_constant = False
-    gradient_order = first_order
-    carries_copies = True                   # normalises over key positions, alike for every slice
-
     def defn(self, op):
         dims = term.features(op.param.out_dims)
         sink = term.Param(dims, tuple(("out_dims", k) for k in range(len(dims))))
@@ -100,22 +95,6 @@ class SinkSoftmax(Primitive):
             (UNCORRELATED_COPY_GRADIENTS,), softmax.VISIBLE)))
     claims = rule_set.claims()
 
-    def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
-        """First-order centering of the smooth block-softmax Jacobian applied to the cotangent."""
-        grads = rules.backward(op, xs, g, p, factor, a)
-        centered = [{}]
-        for axis in sym.axes[0]:
-            part = sym.centered.get(axis)
-            terms = [] if part is None else rules.backward(op, xs, part, p, factor, a)
-            dev = sym.devs[0].get(axis)
-            if dev is not None:
-                terms.append(grads[0] + dev - xs[0])
-            relative = sym.param_relative.get(axis)
-            if relative is not None:
-                terms.append(grads[0] + relative)
-            centered[0][axis] = mono_max(terms) if terms else None
-        return grads, centered
-
     def sum_rule(self, op, d):
         """A softmax's (`softmax_sums`, the sink one more positive term) and the sink logit's weight gradient over its
         uses (`weight_gradient`, P_eff the graph's positions): per use -p_sink times the weighted gradient sum."""
@@ -125,23 +104,11 @@ class SinkSoftmax(Primitive):
             sums += (weight_gradient(op, d, use_positions(op, d.graph)),)
         return sums
 
-    def param_roles(self, op):
-        return ("diag",) * len(op.param.shape)              # one sink logit per row's softmax
-
-    def gradient_support(self, op):
-        return per_entry_support(op, frozenset({"keys", "queries", "mask"}))
-
-    def carried(self, op):
-        return ()                           # weights over positions, not the scores' coordinates
-
     def dependence(self, op):
         return Dependence()     # as softmax
 
     def logits(self, op):
         return op.inputs[0]
-
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_generic(xs[0])
 
     # ----- execution -------------------------------------------------------------------------------------------------
     def predict(self, op, xs, ctx):

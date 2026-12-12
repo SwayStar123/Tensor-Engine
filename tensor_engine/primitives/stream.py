@@ -3,13 +3,12 @@ from __future__ import annotations
 
 import math
 
-from .. import provenance
 from ..exponents import Mono
 from ..graph import Graph, Tensor
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import (first_order, AT_LEAST, EXACT, PREMISED, Base, BaseValue, Dependence, InitRows,
-                   KeepsStreamMoment, Premise, Primitive, Sums, own_first, rescaled)
+from .base import (BaseValue, Dependence, InitRows,
+                   KeepsStreamMoment, Primitive, Sums, own_first)
 
 
 KEPT_SHARE = 0.5        # the share of its start's mean square a premised stream keeps (`Stream.base_value`)
@@ -58,20 +57,14 @@ def _largest_bound(rhos: tuple, blocks: int) -> float | None:
 
 
 def _expression(x, depth=None):
-    return term.Fold(x.labels, x, x, depth, "depth")
+    return term.Fold(x.labels, x, x, depth)
 
 
 class Stream(InitRows, BaseValue, Primitive):
     kind = "stream"
     rule_set, assumes, own_stated = exponents.declare(kind, exponents.identity(),
                                             forward_homogeneity="forwardPrim_stream_homogeneous")
-    sums_operands = False
-    unit_constant = False
-    gradient_order = first_order
-    equivariant = True
-    affine = True
     stream_role = "start"
-    keeps_writes = False        # a residual stream: each block adds into it
 
     builders = ("stream",)
 
@@ -92,80 +85,14 @@ class Stream(InitRows, BaseValue, Primitive):
         """
         return graph._op(Stream.kind, (x,), x.dims, name, depth=depth)
 
-    def capture_law(self, op, laws, scales):
-        return laws[0]  # the blocks' writes join at `capture.input_laws`
-
-    def base_value(self, op, bases, graph):
-        """At least its start's where every update keeps the stream's mean square (`keeps_stream_moment`): by
-        induction over the layers each typical layer's is; centred, and its mean's moment kept, where every update
-        keeps them. Else, where every update keeps a share rho_i(h) of it per block under a premise bounding a
-        quantity by h (`premised_retention`: each keeps the spread invariant), over the base build's L blocks the
-        product of rho_i(h)^L is at least `KEPT_SHARE` up to H*, the largest such h (bisection): a lower bound
-        sqrt(KEPT_SHARE) times the start's, `PREMISED` on |quantity| <= H* (`Premise`), for a start whose spread the
-        invariant bounds (`spread_bounded`); with no base block count, none."""
-        from . import of
-        if graph is None or bases[0] is None:
-            return None
-        updates = stream_updates(op.output, graph)
-        rules = [of(o) if isinstance(of(o), KeepsStreamMoment) else None for o in updates]
-        base = bases[0]
-        for o, rule in zip(updates, rules):
-            base = None if rule is None or base is None else rule.keeps_stream_moment(o, base)
-        if base is not None:
-            return base._replace(side=AT_LEAST, lower=None) if base.side in (EXACT, AT_LEAST) else None
-        shares, base = [], bases[0]
-        for o, rule in zip(updates, rules):
-            share = None if rule is None else rule.premised_retention(o, base)
-            if share is None:
-                return None
-            shares.append(share)
-            base = share.kept
-        blocks = graph.base_depths.get(op.output.name)
-        if blocks is None or not all(spread_bounded(op.inputs[0], s.axis, graph) for s in shares):
-            return None
-        bound = _largest_bound(tuple(s.rho for s in shares), blocks)
-        if bound is None:
-            return None
-        lower = base.value * math.sqrt(KEPT_SHARE)
-        return Base(lower, PREMISED, lower, mean_over=base.mean_over,
-                    premises=frozenset(Premise(s.check, s.source, bound) for s in shares))
-
     def stream_depth(self, op):
         return op.attrs["depth"]
-
-    def rescaling(self, op):
-        return rescaled(op, {0: 1})        # the identity (`rescaling.gauges` ties the start to its block's output)
-
-    def carried(self, op):
-        return op.inputs
-
-    def value_preserving_inputs(self, op):
-        return (0,)                         # its input
-
-    def held_coordinates(self, op, held):
-        return held                         # each entry where it was
 
     def dependence(self, op):
         return Dependence()     # the identity
 
     def own_gains(self, op):
         return own_first()
-
-    def init_parity(self, op, xs, sweep):
-        return xs[0]
-
-    def init_rows(self, op, over, rows):
-        """Over a fixed number of blocks: its input's floor where every update of the stream keeps it (an induction over
-        the blocks, each layer's step the representative block's: the other layers' draws are other atoms). A growing
-        depth has none: the writes' failure probabilities add up along it."""
-        if provenance.count_grows(op.attrs["depth"]):
-            return None
-        graph = rows.d.graph
-        updates = [o.output for o in stream_updates(op.output, graph)]
-        return rows.kept(op.output, over, rows.of(op.inputs[0], over), updates)
-
-    def odd_slots(self, op):
-        return (0,)                         # linear in x
 
     def predict(self, op, xs, ctx):
         return xs[0]

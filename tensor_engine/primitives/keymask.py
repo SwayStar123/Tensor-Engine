@@ -43,7 +43,7 @@ from ..graph import DENSE, Dim, Graph, Op, Tensor
 from ..objectives import CROSS_ENTROPY, Objective
 from ..overlap import Role, contracted, gram, positions, producer, through
 from ..rulelang import DX, G, X, Absent, If, Var, claim, present
-from .base import (first_order, MASKED, Dependence, PairCounts, Primitive, Sums, contracted_pairs,
+from .base import (MASKED, Dependence, PairCounts, Primitive, Sums, contracted_pairs,
                    own_first, visible_counts)
 from ..errors import DerivationError
 
@@ -126,11 +126,6 @@ def _selected(op, scores, key, count, block):
 
 class Keymask(Primitive):
     kind = "keymask"
-    sums_operands = False
-    unit_constant = False
-    gradient_order = first_order
-    carries_copies = True                   # one mask per position pair for every slice of the dims
-
     def defn(self, op):
         query = term.position(op.attrs["queries"])
         key = term.Label("k", term.KEY, count=op.attrs["keys"])
@@ -152,15 +147,6 @@ class Keymask(Primitive):
             return keymask(x, mode, n, r, selector).movedim((-2, -1), (1, 2))
 
         return term.Defn(out, execute)
-
-    def kinked(self, op):
-        return op.attrs["mode"] == "topk"       # the selection jumps where two selector scores cross
-
-    def dead_entries(self, op):
-        return op.attrs["mode"] == "topk"       # an unselected key passes no gradient
-
-    def multiplicative_inputs(self, op):
-        return ((0, 1),) if len(op.inputs) > 1 else ()        # the selector's top-k gates the scores
 
     assumes = (SELECTION_FIXED, BALANCED_EXPOSURE)
 
@@ -212,12 +198,6 @@ class Keymask(Primitive):
     builders = ("keymask",)
 
     sums = Sums.NONE  # masks scores
-
-    def capture_law(self, op, laws, scales):
-        return laws[0]
-
-    def capture_inputs(self, op, laws, scales):
-        return (0,)
 
     @staticmethod
     def keymask(graph: Graph, scores: Tensor, name: str, mode: Mode, keys: Mono | None = None,
@@ -301,18 +281,12 @@ class Keymask(Primitive):
             return False
         return None                     # top-k: the selector decides
 
-    def carried(self, op):
-        return op.inputs[:1]                # the scores' coordinates (e.g. heads), entry by entry
-
     def dependence(self, op):
         # `predict` keeps the scores' moments on the selected keys: a top-k selection independent of the scores
         return Dependence(((0, 1),) if op.attrs["mode"] == "topk" else ())
 
     def own_gains(self, op):
         return own_first("it replaces the masked entries")
-
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_generic(*xs)
 
     # ----- execution -------------------------------------------------------------------------------------------------
     def predict(self, op, xs, ctx):

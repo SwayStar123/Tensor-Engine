@@ -19,9 +19,9 @@ from ..overlap import Carry, Role
 from ..rulelang import semantics
 from ..defn import matrix, term
 from ..defn import rules as exponents
-from .base import (EXACT, PARAM, POSITION, SUBGAUSSIAN, Accumulation, Base, BaseValue, Dependence,
-                   InitRows, Primitive, Tail, declared_positions, derived_factor,
-                   fresh_use, linked_slots, normalised_over, param_along, passes, rescaled, sign_symmetric_draw, use_positions, weight_gradient)
+from .base import (Accumulation, BaseValue, Dependence,
+                   InitRows, Primitive, declared_positions, derived_factor,
+                   linked_slots, use_positions, weight_gradient)
 from .route import support_stated
 from ..errors import DerivationError, UnlinkedAxes, UnsupportedMeasurementError
 
@@ -101,7 +101,7 @@ def span_rank(op, prefix: list[int], fan_in: list[int]) -> Mono | None:
     x = op.inputs[0]
     try:
         while (p := x.producer) is not None and not of(p).applies_matrix(p):
-            if not of(p).keeps_span:
+            if not of(p).keeps_span(p):
                 return None
             linked = linked_slots(p, of(p).axis_links(p))
             if any(s[0] not in ("in", "out") for k in prefix for s in linked.get(("out", k), ())):
@@ -166,8 +166,6 @@ def input_gradient(op, d, length):
 
 class MatrixUse(Primitive):
     """y = k W x per matrix or member: the rules `Linear` and `Grouped` share."""
-    equivariant = True
-    affine = True
     output_factor = True
 
     def vanishing_order(self, op, orders, n):
@@ -192,31 +190,7 @@ class MatrixUse(Primitive):
         """(fan_in, fan-out) of the matrix whose init action on an input change the change rule reads."""
         return semantics.quantity(matrix.FAN_IN, op), semantics.quantity(self.propagation_fan_out, op)
 
-    def capture_law(self, op, laws, scales):
-        return laws[0]  # W x carries its input's frame or mean (iid W at init)
-
-    def entry_tail(self, op, tails):
-        # given a bounded x independent of W (|x_i| <= M s_x, or a normalised one: |x|^2 <= M^2 fan_in s_x^2 over the
-        # summed dims; x's entries may depend on each other), (W x)_i is
-        # Gaussian of variance sigma^2 |x|^2 <= M^2 times its scale's square, at every size and fan-in (i.i.d.
-        # zero-mean init entries; uniform ones: Hoeffding; an orthogonal init's rows are dependent:
-        # `assumptions.subgaussian_input`), independent along the output dims indexing W (its output and group dims;
-        # shared over the rest, e.g. a prefix). A tied W may read an input built from its own entries (a head tied to
-        # its embedding: y_tok = sum_j E_j,tok tanh(E_j,tok) ~ sqrt(n)), so none. Of a heavier x none:
-        # E e^(lambda W x) = E e^(lambda^2 sigma^2 |x|^2 / 2) is infinite at small sizes for a Gaussian x (W2 W1 x),
-        # at every size for a product of three or more Gaussians (W3 W2 W1 x). Bounded
-        # weights would keep a sub-Gaussian x independent along the fan-in, but the init law is chosen at `init_`, so W
-        # is read Gaussian. A pretrained, constant or kept W is not that law
-        if op.param.pretrained is not None or op.param.tied or not (op.param.zero_init or sign_symmetric_draw(op)):
-            return None
-        p = op.param          # untied, so used as declared: a transposed use is a shared one
-        summed = normalised_over(tails[0], p.in_dims)         # |x|^2 <= M^2 fan_in s_x^2 is all the bound reads
-        return Tail(SUBGAUSSIAN, param_along(op, p.group_dims + p.out_dims)) if summed else None
-
     # ----- structure -----------------------------------------------------------------------------------------------
-    def rescaling(self, op):
-        return rescaled(op, {0: 1, PARAM: 1})  # W x (a convolution, a lookup): degree one in x and in W
-
     def carried(self, op):
         return ()                           # a new coordinate space
 
@@ -257,20 +231,9 @@ class MatrixUse(Primitive):
             read += [lineage.onto(sweep.out.lineage[t.name], t.dims, op.output.dims) for t in sweep.fed[other]]
         return lineage.merged(read)
 
-    def law(self, op, ins, sweep):
-        from ..defn.laws import matrix
-        return matrix(op, self.defn(op)).limit(op, ins[0], sweep.out)
-
     def coherence_sign(self, op, own):
         # W0 W0^T is PSD; the own update dW (`Transform.keeps_sign`) reads x . x', its input's producer's rule
         return None
-
-    def invariance(self, op, out, copies):
-        # W (x + c) = W x + W c: a position-wide shift stays one, except where a convolution's zero padding drops taps
-        # at the border (W c then varies over positions)
-        padding = (op.attrs.get("spatial") or {}).get("padding", "valid")
-        pads = padding != "valid" and (padding == "same" or any(amount > 0 for amount in padding))
-        return [passes(out, () if pads else {POSITION})] + [passes(out)] * (op.param is not None)
 
     # ----- parities ------------------------------------------------------------------------------------------------
     def init_parity(self, op, xs, sweep):
@@ -287,7 +250,7 @@ class MatrixUse(Primitive):
             # Flipping a source flips W x with x (exact). In the limit Z-hat^{Wx} is a leaf of W's Gaussian family,
             # whose law depends on its inputs only through deterministic Gram entries: the own-values flip (key~)
             # of another source fixes every W-leaf and W's own negates them all, so x's ~ keys are reset (`source`)
-            y = provenance.par_mul(provenance.without_own(x), src)
+            y = self.flip_parity(op, [provenance.without_own(x)], src)
             if after:                                          # the Z-dot term, a combination of the vectors fed
                 sweep.out.zdot.append(op.output.name)          # to the other side
                 fed = reduce(provenance.par_merge,
@@ -302,9 +265,9 @@ class MatrixUse(Primitive):
             self._contraction(op, src, x, sweep)
             # its input's parity kept (a sum keeps its terms', `own_mixed`); W's flip, exact but read mixed: parities
             # see a shared mean, not the diagonal W W^T leaves, so a later read through W^T must not see W odd
-            y = provenance.own_mixed(provenance.par_mul(x, provenance.par_generic(src)))
+            y = provenance.own_mixed(self.flip_parity(op, xs, provenance.par_generic(src)))
         else:
-            y = provenance.par_mul(x, src)                     # columns times fixed-size inputs
+            y = self.flip_parity(op, xs, src)                     # columns times fixed-size inputs
         if not after:
             return y
         # after the other side: correlated with the vectors fed there (W^T tanh(W h) with h, at O(fixed side / n)^1/2),
@@ -347,10 +310,6 @@ class MatrixUse(Primitive):
 
     # ----- execution ---------------------------------------------------------------------------------------------
     # ----- init prediction ------------------------------------------------------------------------------------------
-    def channel_law(self, op, inner):
-        from ..defn.laws import matrix
-        return matrix(op, self.defn(op)).channel(op, inner)
-
     def base_gain(self, op, ctx):
         """1/sqrt(base fan-in of this use) for dense inputs (CLT), 1 for one-hot graph inputs (token / position ids
         select one column)."""
@@ -459,9 +418,6 @@ def _expression(x, w, out):
 
 class Linear(BaseValue, InitRows, MatrixUse):
     kind = "linear"
-    sums_operands = False
-    unit_constant = False
-
     def refreshed_positions(self, op, coherent):
         """Its builder counts its prefix into P_eff: each coherent growing prefix axis one position (``common_part``),
         capped by `span_rank` (``span_rank``; ``incomparable``, `solve._check_sign_positions`)."""
@@ -558,62 +514,9 @@ class Linear(BaseValue, InitRows, MatrixUse):
         return (executes_plain_linear(op) and is_lookup_input(op.inputs[0]) and len(op.inputs[0].dims) == 1
                 and len(summed_side(op)) == 1 and not op.attrs.get("batched"))
 
-    def init_rows(self, op, over, rows):
-        """A random draw W its input x is independent of, each entry of the row reading its own slice of W along every
-        dim of ``over``: given x the row's entries are independent, of one variance proportional to |x|^2 over the
-        summed side and of bounded kurtosis (`init_law.ENTRY_KURTOSIS`; an orthogonal draw's are a sphere's), so their
-        mean square is at least half that variance with probability -> 1 as ``over`` grows (Chebyshev) and with a
-        positive one at any size (Paley-Zygmund). |x|^2 is 1 for a lookup of a table with no padding row, else x's
-        own row floor."""
-        facts, y = rows.facts, op.output
-        if not measurable.independent_of_weight(facts, op) or any(
-                op.param.name not in facts.sliced_along(y, k, spread=True)
-                for k in range(len(y.dims) - len(over), len(y.dims))):
-            return None
-        if selects_rows(op):
-            embedding = op.attrs.get("embedding")
-            read = None if embedding is not None and embedding.get("padding_idx") is not None else measurable.EVERY
-        else:
-            read = rows.of(op.inputs[0], summed_side(op))
-        concentrates = measurable.EVERY if provenance.count_grows(total_size(over)) else measurable.SOME
-        return measurable.weakest(read, concentrates)
-
-    def base_value(self, op, bases, graph):
-        """Its input's, a selected column's 1 (`base_gain`): a fresh use (`fresh_use`) of a zero-mean draw at its base
-        gain, summed without a kernel's padded edges; centred and uncorrelated over its output dims (independent
-        zero-mean rows); not through a value-changing map (`Op.value_mapped`). A tied use reads entries drawn at its
-        initialising use's gain (`Param.init_use`): under a unit gauge its multiplier restores its own, else the ratio
-        of the two scales it, so only an equal one is gauge-free (otherwise None, as for a convolutional one's)."""
-        fresh = (sign_symmetric_draw(op) and fresh_use(op) and op.attrs.get("kernel") is None
-                 and not op.value_mapped)
-        found = Base(1.0, EXACT) if selects_rows(op) else bases[0]
-        init = op.param.init_use or op
-        plain = init.kind == op.kind and init.attrs.get("kernel") is None and not init.value_mapped
-        drawn = init is op or plain and _same_gain(init, op)
-        if not (fresh and drawn) or found is None:
-            return None
-        # a copy axis it passes through, mapped alike (mean_k W x_k = W mean_k x_k): not its parameter's own dims, whose
-        # rows are independent draws
-        kept = found.mean_over & set(op.output.dims) - set(op.param.shape)
-        return found._replace(centred=frozenset(fan_dims(op)[1]), mean_over=kept)
-
 def drawn(p) -> bool:
     """Whether ``p``'s init is an i.i.d. zero-mean draw: not a constant or a module's kept tensor (`init_law.base_law`)."""
     return p.init_law in (None, "normal")
-
-
-def _gain(op) -> float | None:
-    """`Linear.base_gain` from its dims' declared base sizes (None: one not declared)."""
-    sizes = [d.base_size for d in summed_side(op)]
-    return 1.0 if selects_rows(op) else None if None in sizes else math.prod(sizes) ** -0.5
-
-
-def _same_gain(a, b) -> bool:
-    """Whether two uses of one weight read it at one base gain: summed alike over the same dims (whatever their base
-    sizes), or at equal declared gains."""
-    same = sorted(d.name for d in summed_side(a)) == sorted(d.name for d in summed_side(b))
-    gain = _gain(a)
-    return selects_rows(a) == selects_rows(b) and same or gain is not None and gain == _gain(b)
 
 
 def selects_rows(op) -> bool:

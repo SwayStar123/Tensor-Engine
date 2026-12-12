@@ -25,7 +25,7 @@ from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
 from ..rulelang import DX, G, X
 from ..defn import term
-from .base import first_order, MOVES_COORDINATES, Dependence, Primitive, Sums, own_first
+from .base import MOVES_COORDINATES, Dependence, Primitive, Sums, own_first
 from .dependence import Gather
 
 
@@ -60,12 +60,7 @@ def appended(op):
 class DepthStack(Gather, Primitive):
     kind = "depth_stack"
     assumes = ()
-    sums_operands = False
-    unit_constant = False
-    gradient_order = first_order
-    affine = True
     stream_role = "start"
-    keeps_writes = True
 
     builders = ("depth_stack",)
 
@@ -79,9 +74,6 @@ class DepthStack(Gather, Primitive):
         `depth_push`, are repeated ``depth`` times."""
         return graph._op(DepthStack.kind, (x,), x.dims, name, depth=depth)
 
-    def capture_law(self, op, laws, scales):
-        return laws[0]
-
     # ----- theory: the state's start; what it is read as is `depth_read`'s -------------------------------------------
     rule_set = rulelang.RuleSet(
         "depth_stack",
@@ -94,23 +86,11 @@ class DepthStack(Gather, Primitive):
     def stream_depth(self, op):
         return op.attrs["depth"]
 
-    def carried(self, op):
-        return op.inputs
-
-    def value_preserving_inputs(self, op):
-        return (0,)                         # its input as the stack's one entry (`run`: an unsqueeze)
-
-    def held_coordinates(self, op, held):
-        return held                         # each entry where it was
-
     def dependence(self, op):
         return Dependence()     # the identity
 
     def own_gains(self, op):
         return own_first(MOVES_COORDINATES)
-
-    def init_parity(self, op, xs, sweep):
-        return xs[0]
 
     def defn(self, op):
         x = term.Input((*term.leading(op.inputs[0]), *term.features(op.output.dims)), 0)

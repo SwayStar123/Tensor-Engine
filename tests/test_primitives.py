@@ -64,7 +64,12 @@ def test_every_primitive_defines_the_required_rules(kind, sample_ops):
         if name in DIRECTIONS:
             assert primitive.defines(name)
         elif getattr(type(primitive), name) is getattr(Primitive, name):
-            if name == "predict":
+            if name == "carried":
+                assert all(t in op.inputs for t in primitive.carried(op))
+            elif name == "init_parity":
+                from tensor_engine.provenance import InitProvenance, Parity, Sweep
+                assert isinstance(primitive.init_parity(op, [Parity() for _ in op.inputs], Sweep(InitProvenance())), Parity)
+            elif name == "predict":
                 rms, rho = _prediction(op)
                 assert math.isfinite(rms) and math.isfinite(rho)
             elif name == "forward_zero":

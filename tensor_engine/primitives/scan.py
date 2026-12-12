@@ -2,15 +2,15 @@
 from __future__ import annotations
 
 from ..objectives import CROSS_ENTROPY
-from .. import provenance, rulelang
+from .. import rulelang
 from ..assumptions import Stated
 from ..exponents import ONE, is_mono
 from ..graph import Dim
 from ..rulelang import BOUNDED_CHANGE, DX, NOTHING, G, If, Do, Regime, Require, Str, StrIn, X
 from ..defn import term
 from ..defn.movement import physical_labels
-from .base import (first_order, NORMALISED, Dependence, Primitive, Sums, bounded, coupled_examples,
-                   feature_axis, own_first, passes, rescaled, restricted)
+from .base import (Dependence, Primitive, Sums, coupled_examples,
+                   own_first)
 from ..errors import DerivationError, FirstStepRefused
 
 PRODUCT = StrIn(Str("fn"), ("prod",))
@@ -42,20 +42,8 @@ GROWING_PRODUCT = ("a product of a growing number of O(1) factors is no power la
 
 class Scan(Primitive):
     kind = "scan"
-    sums_operands = False
-    unit_constant = False
-    gradient_order = first_order
-
     builders = ("scan",)
-    carries_copies = True                   # every slice of the other axes is scanned alike
 
-    def copy_flow(self, op, copies, shared):
-        """Copies along every axis but a scanned feature axis (prefix sums or products of equal slices differ)."""
-        keep = super().copy_flow(op, copies, shared)
-        if op.attrs["over"] is None:                    # along positions: no feature axis is scanned
-            return keep
-        x = op.inputs[0]
-        return keep - {feature_axis(x.physical_layout, x.dims, op.attrs["axis"])}
     assumes = (PREFIX_PRODUCT_ROWS,)
     rule_set = RULE_SET
 
@@ -84,26 +72,11 @@ class Scan(Primitive):
             raise DerivationError(f"{name}: cum{fn} along {along}: {why}")
         return graph._op(Scan.kind, (x,), x.dims, name, fn=fn, axis=axis, over=over)
 
-    def entry_tail(self, op, tails):
-        # over a fixed extent K a prefix sum is at most K times its largest term (||sum||_psi2 <= sum of the terms'),
-        # a prefix product of factors bounded by M at most max(1, M)^K (of sub-Gaussian ones it is not sub-Gaussian);
-        # each slice along another dim is scanned alone, a scanned feature dim mixes its coordinates
-        tail = tails[0]
-        if tail is None or tail.law == NORMALISED or op.attrs["fn"] == "prod" and not bounded(tail):
-            return None
-        return restricted(tail, frozenset(op.output.dims) - {op.attrs["over"]})
-
     def own_stated(self, op, assumptions=None):
         return ((PREFIX_PRODUCT_ROWS,) if op.attrs["fn"] == "prod" else ()) + coupled_examples(op)
 
     def variant(self, op):
         return op.attrs["fn"]
-
-    def rescaling(self, op):
-        return rescaled(op, {0: 1} if op.attrs["fn"] == "sum" else {})       # a sum is linear, a product is not
-
-    def carried(self, op):
-        return op.inputs if op.attrs["over"] is None else ()
 
     def dependence(self, op):
         return Dependence()     # its moments are not predicted (`predict` raises)
@@ -111,18 +84,11 @@ class Scan(Primitive):
     def own_gains(self, op):
         return own_first("it mixes the entries along its axis, which hold other rows")
 
-    def invariance(self, op, out, copies):
-        return [passes(out)]
-
     def forward_zero(self, op, z, pz):
         return z[0]
 
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d)
-
-    def init_parity(self, op, xs, sweep):
-        # a product of q + 1 entries is odd or even by its row
-        return provenance.par_generic(xs[0]) if op.attrs["fn"] == "prod" else xs[0]
 
     def defn(self, op):
         axis, fn = op.attrs["axis"], op.attrs["fn"]
@@ -144,7 +110,6 @@ class Scan(Primitive):
         return ConformanceCase(conformance_graph, allowance=SMALL_SIZES,
                                kwargs=(("base", {"in": 16, "width": 32, "state": 4, "out": 8}), ("seq", 4),
                                        ("batch", 4), ("seeds", 16)))
-
 
 
 def conformance_graph():

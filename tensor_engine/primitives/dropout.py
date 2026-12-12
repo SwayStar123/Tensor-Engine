@@ -21,14 +21,13 @@ import math
 from dataclasses import replace
 from typing import Literal, get_args
 
-from ..capture import averaged
 from ..errors import FirstStepRefused
 from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
 from ..defn import rules as exponents
 from ..defn.mask import Inverted, NOISE_CHANNEL, masked
 from ..defn import pointwise, term
-from .base import first_order, Dependence, Primitive, Sums, own_first, rescaled, weights_logits
+from .base import Dependence, Primitive, Sums, own_first, weights_logits
 
 Per = Literal["coordinate", "example"]
 PER = get_args(Per)
@@ -41,10 +40,6 @@ def _expression(x, law, per_example):
 
 class Dropout(Primitive):
     kind = "dropout"
-    sums_operands = False
-    unit_constant = False
-    gradient_order = first_order
-
     rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(masked, 1))
     claims = rule_set.claims()
 
@@ -87,20 +82,8 @@ class Dropout(Primitive):
         return graph._op(Dropout.kind, (x,), x.dims, name or f"dropout({x.name})", factor=ratio, p=p, per=per,
                          free_axes=free_axes)
 
-    def capture_law(self, op, laws, scales):
-        return averaged(laws[0])             # fresh masks: a dictionary's mean stays, its finite support does not
-
     def noise_channel(self, op):
         return NOISE_CHANNEL[op.attrs["per"]]
-
-    def rescaling(self, op):
-        return rescaled(op, {0: 1})  # m x / q
-
-    def linear_inputs(self, op):
-        return (0,)
-
-    def carried(self, op):
-        return op.inputs
 
     def dependence(self, op):
         return Dependence()     # a mask drawn independently of every source
@@ -112,9 +95,6 @@ class Dropout(Primitive):
         return own_first()                  # the mask's mean is 1, independent of the rows
 
     # ----- structural zeros: m x / q -------------------------------------------------------------------------------
-    def init_parity(self, op, xs, sweep):
-        return xs[0]                        # odd in x; the mask is independent of every source
-
     def predict(self, op, xs, ctx):
         if op.inputs[0] in ctx.notes:
             if ctx.training:

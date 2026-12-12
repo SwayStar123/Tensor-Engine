@@ -31,18 +31,15 @@ import math
 from itertools import combinations
 
 from .. import coordinates, provenance, rules
-from ..assumptions import (ACTIVATION_ALIGNMENT, JOINT_CAPTURE_INDEPENDENCE, TRAINED_GAIN_READING, Coherence, JointLaw,
-                           Stated)
+from ..assumptions import (ACTIVATION_ALIGNMENT, TRAINED_GAIN_READING, Coherence, Stated)
 from .. import claims as claim_registry
-from ..capture import Law, averaged
 from ..exponents import ONE, Mono, Scale, is_envelope, mono_max, mono_min
 from ..graph import AVERAGED, DENSE, Dim, Graph, Tensor
 from ..objectives import CROSS_ENTROPY
 from ..defn import rules as exponents
 from ..defn import term
 from .base import (Accumulation, Dependence, Primitive, backward_cuts,
-                   forward_accumulation, kept_inputs, read_through, rescaled,
-                   upstream_fact)
+                   forward_accumulation, kept_inputs, read_through, upstream_fact)
 from ..errors import DerivationError
 
 UNCORRELATED_SCORES = Stated(
@@ -390,9 +387,6 @@ def _expression(slots, erase, channel, lead=(), dk=term.Label("k", term.FEATURE)
 
 class DeltaRule(Primitive):
     kind = "delta_rule"
-    sums_operands = False
-    unit_constant = False
-
     def vanishing_order(self, op, orders, n):
         return 1    # o_0 = beta_0 (q_0 . k_0) v_0 from the zero state: zero on the hyperplane q_0 . k_0 = 0
 
@@ -476,17 +470,6 @@ class DeltaRule(Primitive):
         return tuple(sums)
 
     builders = ("delta_rule",)
-
-    def capture_law(self, op, laws, scales):
-        if scales.assumptions.capture_joint_law is JointLaw.UNKNOWN:
-            return Law.UNKNOWN
-        return averaged(laws[2])
-
-    def capture_inputs(self, op, laws, scales):
-        return (2,)
-
-    def capture_stated(self, op, laws, scales):
-        return (JOINT_CAPTURE_INDEPENDENCE,) if self.capture_law(op, laws, scales) is not Law.UNKNOWN else ()
 
     @staticmethod
     def delta_rule(graph: Graph, q: Tensor, k: Tensor, v: Tensor, decay: Tensor | None, beta: Tensor | None,
@@ -580,18 +563,6 @@ class DeltaRule(Primitive):
         return (f"{op.output.name}: delta_rule growing memory {memory} is unresolved: the decay gate's "
                 "primitive rule does not establish a contraction gap",)
 
-    def rescaling(self, op):
-        # o = sum_s beta_s (q . Phi k_s) v_s: degree one in q, v, k and beta; the erasure's I - beta k k^T ties k and
-        # beta (beta k^2 fixed), and pins k without a beta slot; the decay enters Phi's products: pinned
-        index = {slot: i for i, slot in enumerate(op.attrs["slots"])}
-        tied = op.attrs["erase"] and "beta" in index
-        free = ("q", "v") if op.attrs["erase"] and not tied else ("q", "v", "k", "beta")
-        ties = ({index["k"]: 2, index["beta"]: 1},) if tied else ()
-        return rescaled(op, {index[slot]: 1 for slot in free if slot in index}, ties)
-
-    def carried(self, op):
-        return (op.inputs[2],)             # mixes the values' coordinates over positions
-
     def dependence(self, op):
         # claims.DELTA_RULE_READOUT_MOMENT: values and gates independent of the scores (and, over a fixed memory, the
         # input they share, as attend's), read over its memory; q . k is a contraction whose coherence provenance
@@ -605,10 +576,8 @@ class DeltaRule(Primitive):
     # ----- parities ------------------------------------------------------------------------------------------------
     def init_parity(self, op, xs, sweep):
         s = dict(zip(op.attrs["slots"], xs))
-        # odd in q and v (linear) and in k (the state is odd in k: writes are linear in k, the erasure even)
-        gates = provenance.par_generic(*(s[slot] for slot in ("beta", "decay") if slot in s))
         q, k = op.inputs[0], op.inputs[1]
-        out = provenance.par_mul(provenance.par_mul(provenance.par_mul(s["q"], s["k"]), s["v"]), gates)
+        out = super().init_parity(op, xs, sweep)
         if not provenance.grows(q.dims[-1:]):
             return out
         pq, pk = (provenance.summed_parity(s[slot], sweep.out) for slot in ("q", "k"))

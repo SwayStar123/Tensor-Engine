@@ -4,14 +4,11 @@ from __future__ import annotations
 
 import math
 
-from .. import provenance
-from ..capture import join_scaled, leading_indices
-from ..exponents import mono_max
 from ..graph import Dim, Graph, Tensor
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import (first_order, Dependence, Primitive, equal, own_sum, rescaled, weight_gradient, weight_std,
-                   per_entry_support, use_positions)
+from .base import (Dependence, Primitive, own_sum, weight_gradient, weight_std,
+                   use_positions)
 
 
 def _expression(a, b, w):
@@ -22,11 +19,6 @@ class Lerp(Primitive):
     kind = "lerp"
     rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(exponents.interpolate, 2))
     claims = rule_set.claims()
-    unit_constant = False
-    gradient_order = first_order
-    affine = True
-    sums_operands = True
-
     builders = ("lerp",)
 
     def defn(self, op):
@@ -42,49 +34,12 @@ class Lerp(Primitive):
         """``a + w * (b - a)`` with a learned (O(1)) interpolation weight w, e.g. hourglass skips."""
         graph._same(a, b)
         dims = graph._suffix(a, dims) if dims else ()        # broadcast against a's trailing axes when executed
+        for operand in (a, b):
+            pointwise.parameter_labels(operand, dims)
         p = graph._param(param_name, dims, shared=True)
         return graph._op(Lerp.kind, (a, b), a.dims, name, param=p,
                          uses=graph._parameter_uses(a, dims, name=param_name))
 
-    def capture_law(self, op, laws, scales):
-        return join_scaled(laws, [scales[t.name] for t in op.inputs])
-
-    def parameter_multiplied_inputs(self, op):
-        return (0, 1)
-
-    def capture_inputs(self, op, laws, scales):
-        return leading_indices([scales[t.name] for t in op.inputs])
-
-    def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
-        """Centre ``(1 - w) g`` and ``w g`` without losing the cancellation in the first Jacobian."""
-        from .. import rules
-
-        grads = rules.backward(op, xs, g, p, factor, a)
-        centered = [{}, {}]
-        for i in range(2):
-            for axis in sym.axes[i]:
-                if axis not in sym.out_axes:
-                    centered[i][axis] = grads[i]
-                    continue
-                part = sym.centered.get(axis)
-                terms = [] if part is None else [rules.backward(op, xs, part, p, factor, a)[i]]
-                relative = sym.param_relative.get(axis)
-                if relative is not None:
-                    terms.append(grads[1] + relative)
-                centered[i][axis] = mono_max(terms) if terms else None
-        return grads, centered
-
-    def param_roles(self, op):
-        return ("diag",) * len(op.param.shape)              # w (b - a): one scalar map per entry
-
-    def gradient_support(self, op):
-        return per_entry_support(op)
-
-    def rescaling(self, op):
-        return rescaled(op, {0: 1, 1: 0}, equal(0, 1))     # a + w (b - a): w pinned
-
-    def carried(self, op):
-        return op.inputs
 
     def dependence(self, op):
         # claims.LERP_FORWARD's orthogonal ends, `predict`, the first step's sum_kurtosis
@@ -92,9 +47,6 @@ class Lerp(Primitive):
 
     def own_gains(self, op):
         return own_sum("its interpolation weights' coefficients are not derived")
-
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_merge(xs[0], xs[1])
 
     def predict(self, op, xs, ctx):
         """(1 - w) a + w b with a random weight of std s independent of a and b, and a and b uncorrelated at a position

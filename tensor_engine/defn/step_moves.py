@@ -20,21 +20,6 @@ def _scatter_path(d):
         edge = edge.grad
 
 
-def _sources(path):
-    """Fixed-coordinate origins through a chain of inserted and repeated axes."""
-    origin = {}
-    for move in path:
-        ix = move.ix
-        if isinstance(ix, t.Bc):
-            origin[ix.axis] = None
-        elif isinstance(ix, t.Radix):
-            source, _ = ix.axes
-            origin[ix.outs[0]] = origin.get(source, source)
-    source = path[0].args[0]
-    return [None if origin.get(label, label) is None else source.labels.index(origin.get(label, label)) - 2
-            for label in path[-1].labels[2:]]
-
-
 def _projected(op, g, x, entries, repeats, size: int, coordinates: int, copies: float):
     """The input gradient of fixed entries c copied along growing axes, x = c (x) 1, under g = h - a (h . x^) x^ of
     radial share q = (1 - a)^2 (h of covariance C over the entries): N [C - a (C P + P C) + a^2 tr(C P) P] with
@@ -77,13 +62,16 @@ def _fixed_map(op, ctx, sources) -> np.ndarray | None:
     return flat.reshape(math.prod(shape[:len(out_fixed)]), -1)
 
 
-def broadcast(d):
+def broadcast(d, pairs):
     from ..step_constants import UNPROJECTED, StepRule, gaussian_read, varies
     op, xs, sc = d.op, d.xs, d.sc
     copies = sc.ctx.numel(op.output.dims) / sc.ctx.numel(op.inputs[0].dims)
     coherent = op.output.name in sc.coherent
     x, size = xs[0].along, fixed_size(op.inputs[0].dims, sc.ctx)
-    entries = _fixed_map(op, sc.ctx, _sources(list(_scatter_path(d))))
+    # Repeats keep each source in order, even when two slots have the same Dim.
+    slots = iter(range(len(op.inputs[0].dims)))
+    origins = [None if source is None else next(slots) for _, source in pairs]
+    entries = _fixed_map(op, sc.ctx, origins)
     identity = entries is not None and np.array_equal(entries, np.arange(size)[:, None])
     # claim EXPAND_FORWARD: the same entries, so the copies' second moments along fixed axes are the input's, at
     # one coordinate of the growing axes (one index of an input fixed axis copied into a growing one: averaged)
@@ -364,16 +352,20 @@ def window_rows(defn, op, x, size):
     """Read the activation factor of the parameter adjoint, one row per window and group."""
     from types import SimpleNamespace
     from .run import interpret
-    factors = t.walk(diff.adjoint(defn)[None])
-    window = next((a for a in factors if isinstance(a, t.Move) and isinstance(a.ix, t.Aff)), None)
-    if window is None or not isinstance(window.ix.kernel, tuple):
+    gradient = diff.adjoint(defn).get(None)
+    # The parameter cotangent is the output signal contracted against the entire patch,
+    # including the final radix combining tap axes into storage order.
+    window = gradient.args[1] if isinstance(gradient, t.Ein) else None
+    frames = [] if window is None else [a.ix for a in t.walk(window)
+                                        if isinstance(a, t.Move) and isinstance(a.ix, t.Aff) and a.ix.tap]
+    if not frames or any(f.axis == t.UNPLACED for f in frames):
         return f"{op.output.name}: no convolution's spatial attributes recorded"
-    rank = len(window.ix.kernel)
+    rank = len(frames)
     channels = math.prod(map(size, op.inputs[0].dims))
     if x.dim() != 2 + rank or x.shape[1] != channels:
         return (f"{op.output.name}: its recorded input {tuple(x.shape)} is not laid out (batch, {channels} channels, "
                 f"*{rank} spatial axes)")
-    if window.ix.mode == "zeros" and op.attrs["spatial"].get("padding") == "same":
+    if frames[0].mode == "zeros" and op.attrs["spatial"].get("padding") == "same":
         return "padding 'same' is not read"
     groups = math.prod(map(size, op.param.group_dims))
     if channels % groups:

@@ -6,14 +6,13 @@ from typing import Literal, get_args
 
 from .. import provenance
 from ..assumptions import Stated
-from ..capture import averaged
 from ..errors import DerivationError, FirstStepRefused, UnsupportedMeasurementError
 from ..exponents import ONE, is_mono
 from ..graph import count_value
-from ..defn import term
+from ..defn import rules as exponents, term
 from ..defn.movement import physical_labels
-from .base import first_order, POSITION, RELEASED, ZERO, Dependence, Primitive, own_first, passes, rescaled
-from ..rulelang import Attr, Need, linear_reduction
+from .base import POSITION, RELEASED, ZERO, Dependence, Primitive, own_first, passes
+from ..rulelang import Attr, Need
 from .feature_reduce import per_count, reduction_sum
 from .offset import runtime_leaf
 
@@ -41,15 +40,9 @@ def _reduction_size(reduced):
 
 class PositionReduce(Primitive):
     kind = "position_reduce"
-    sums_operands = False
-    unit_constant = False
-    gradient_order = first_order
-    carries_copies = True                   # reduces over positions, alike for every slice of its dims
-    affine = True
     claims = ("EQUICORRELATED_SUM",)
     builders = ("position_reduce",)
     output_factor = True
-    assumes = (INDEPENDENT_POSITIONS,)
 
     def hidden_after(self, op, hidden):
         # a pairwise (batch, queries, keys, *dims) input summed over its keys has no key axis left (a table keeps one)
@@ -96,20 +89,11 @@ class PositionReduce(Primitive):
                          reduced_dims=reduced, size=size, operation=operation, factor=factor,
                          untracked_position_count=size, **extra)
 
-    def capture_law(self, op, laws, scales):
-        return averaged(laws[0])
-
     def sum_rule(self, op, d):
         return (reduction_sum(op, d, self.assumes),)
 
     # over the reduced positions; entries that may share a mean (`init_parity`) make a law-of-large-numbers sum
-    rule_set = linear_reduction("position_reduce", SIZE, coherent=True)
-
-    def rescaling(self, op):
-        return rescaled(op, {0: 1})        # a sum or a mean
-
-    def carried(self, op):
-        return op.inputs
+    rule_set, assumes, own_stated = exponents.declare(kind, exponents.reduced(term.POSITION))
 
     def dependence(self, op):
         return Dependence()     # zero-mean positions read as orthogonal (INDEPENDENT_POSITIONS), the rest coherent
@@ -129,10 +113,7 @@ class PositionReduce(Primitive):
         if provenance.count_grows(op.attrs["size"]):
             mean = provenance.position_mean((op.inputs[0],), sweep.out)
             provenance.record_sum(op, sweep.out, self.count_dims(op), (mean[0] != provenance.ZERO,), ((),), mean)
-        return xs[0]
-
-    def odd_slots(self, op):
-        return (0,)                         # linear in x
+        return super().init_parity(op, xs, sweep)
 
     def defn(self, op):
         attrs = op.attrs
@@ -153,7 +134,7 @@ class PositionReduce(Primitive):
                         kept = (*out.labels[:i], axis, *out.labels[i:])
                         out = term.move(kept, term.Bc(axis, 1), out)
             if how == "mean":
-                out = term.co("mul", out, term.Const((), lambda ctx: attrs["size"].value(ctx.ratios)))
+                out = term.co("mul", out, term.Const((), term.CountRatio(attrs["size"])))
         return term.Defn(term.co("mul", out, term.Fac()), lambda xs, w, ctx: _reduce(op, xs[0], ctx))
 
     def predict(self, op, xs, ctx):

@@ -2,10 +2,9 @@
 from __future__ import annotations
 
 
-from .. import lineage, provenance, rulelang, rules
+from .. import lineage, rulelang, rules
 from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, SINKHORN_RANGE_CHECK, Coherence,
                            Stated)
-from ..capture import factor_scale, join_scaled, leading_indices
 from ..claims import COEFFICIENT_GRADIENT
 from ..errors import DerivationError
 from ..exponents import ONE, Mono, mono_max
@@ -16,10 +15,10 @@ from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, Absent, Acting, And, 
                         Deviation, Do, Fail, Flag, If, Input, Le, Let, MaxOf, Not, Ref, Require, Str, Sub, Sum, SumGains,
                         Under, Var, activation_gain, claim, common_part, present, present_, str_eq)
 from ..rulelang import semantics
-from .base import (first_order, ALL, AT_LEAST, BUFFERS_DIFFER, EXACT, IDENTICAL_PART, NONNEGATIVE, POSITIVE, Base,
+from .base import (ALL, AT_LEAST, BUFFERS_DIFFER, EXACT, IDENTICAL_PART, NONNEGATIVE, POSITIVE, Base,
                    BaseValue, Dependence, DepthShare, KeepsStreamMoment, OwnGains, Primitive, Retention,
                    backward_sum, buffers_differ, centred_write, entry_floor, gradient_formed, identical_share, mix,
-                   passes, rescaled, stream_depth_sums)
+                   passes, stream_depth_sums)
 from .base import forward_accumulation
 
 FIXED_MIXING = Stated(
@@ -102,10 +101,6 @@ def coefficient_gradient(operand, factor):
 
 class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
     kind = "hyper_residual"
-    sums_operands = False
-    unit_constant = False
-    gradient_order = first_order
-    equivariant = True                      # permuting the streams permutes M's rows and columns and c with them
     stream_role = "update"
     assumes = (FIXED_MIXING, PRODUCT_CHANGE_MOMENTS)
 
@@ -134,9 +129,6 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
     claims = rule_set.claims()
 
     builders = ("hyper_residual",)
-
-    def multiplicative_inputs(self, op):
-        return ((0, 1), (3, 2))
 
     def input_composition_depth(self, op, input_index):
         return op.attrs["depth"] if input_index == 1 else None
@@ -246,17 +238,6 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
         stream, mixing, write, branch = op.inputs
         return cls._bounds_mean(op, base) and centred_write(branch, stream, mixing, write) is not None
 
-    def base_value(self, op, bases, graph):
-        """Its stream input's, kept (`keeps_stream_moment`); where a share is kept (`premised_retention`), as kept
-        where the input rests on that share's premise: its stream's covers every block's (`Stream.base_value`)."""
-        base = bases[0]
-        kept = None if base is None else self.keeps_stream_moment(op, base)
-        if kept is not None or base is None:
-            return kept
-        share = self.premised_retention(op, base)
-        covered = share is not None and any((p.check, p.source) == (share.check, share.source) for p in base.premises)
-        return share.kept if covered else None
-
     def own_stated(self, op, assumptions=None):
         return self.assumes + (STREAM_CONSENSUS,) + op.attrs["mixing_bound"]
 
@@ -300,21 +281,6 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
         if op.attrs["defect"] is None and 0 in copies[0]:
             operands[1] = ALL
         return operands
-
-    def capture_law(self, op, laws, scales):
-        exponents = [scales[op.inputs[0].name],
-                     factor_scale(scales, op) + scales[op.inputs[2].name] + scales[op.inputs[3].name]]
-        return join_scaled([laws[0], laws[3]], exponents)  # mixing and write are weights
-
-    def capture_write_scale(self, op, scales):
-        return factor_scale(scales, op) + scales[op.inputs[2].name] + scales[op.inputs[3].name]
-
-    def capture_inputs(self, op, laws, scales):
-        exponents = [scales[op.inputs[0].name], self.capture_write_scale(op, scales)]
-        return tuple((0, 3)[i] for i in leading_indices(exponents))
-
-    def capture_write_inputs(self, op, laws, scales):
-        return (3,)
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def depth_share(self, op, derivation):
@@ -366,10 +332,6 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
         return grads, cen
 
     # ----- structure -----------------------------------------------------------------------------------------------
-    def rescaling(self, op):
-        # mixing x stream + factor * write x branch: bilinear terms, the two scaled alike
-        return rescaled(op, {0: 1, 1: 1, 2: 0, 3: 0}, ({0: 1, 1: 1, 2: -1, 3: -1},))
-
     def carried(self, op):
         return (op.inputs[0], op.inputs[3])     # the stream's and the branch's feature coordinates
 
@@ -391,9 +353,6 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
         # the branch written into the stream times its learned write weights
         return OwnGains(lambda xs, y, a: (a.one, None, None, a.mul(a.factor(op), xs[2], a.blocks(op))),
                         "its streams mix through learned weights, whose coefficient is not derived")
-
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_merge(provenance.par_mul(xs[1], xs[0]), provenance.par_mul(xs[2], xs[3]))
 
     def defn(self, op):
         """One stream step: transport the old streams and add the scaled branch write."""

@@ -7,15 +7,13 @@ from typing import Literal, get_args
 import numpy as np
 
 from ..defn import movement, term
-from .. import lineage, provenance, rulelang
+from .. import lineage, rulelang
 from ..assumptions import INPUT_PROPORTIONAL_UPDATE, GradientScale, Stated, CONTRACTED_CONCAT_AXIS
-from ..capture import join_scaled, leading_indices
 from ..errors import DerivationError
 from ..exponents import leading
 from ..graph import Dim, Graph, Op, Tensor
 from ..rulelang import G, NOTHING, TRAINING, Absent, Cat, Each, If, Item, MaxOf, Sub, Sum, Var, claim, present
-from .base import (first_order, MOVES_COORDINATES, SHIFTS, Dependence, Primitive, Sums, attr_axes, equal, own_sum,
-                   pairwise_contractions, passes, rescaled)
+from .base import MOVES_COORDINATES, Dependence, Primitive, Sums, attr_axes, own_sum, pairwise_contractions
 from .dependence import Gather
 from .keymask import Visibility
 from .softmax import noted_visibility
@@ -117,11 +115,6 @@ def contracts_joined_axis(op: Op, readers: list[Op]) -> bool:
 
 class Concat(Gather, Primitive):
     kind = "concat"
-    sums_operands = False
-    unit_constant = False
-    gradient_order = first_order
-    carries_copies = True                   # the parts' slices along each kept axis are joined alike
-    affine = True
     joins_operands = True
 
     rule_set = rulelang.RuleSet(
@@ -177,29 +170,6 @@ class Concat(Gather, Primitive):
             return ()
         return self.assumes
 
-    def exchangeable_inputs(self, op):
-        """Feature parts of equal dims: permuting them permutes the output's features, which its rules read alike."""
-        alike = op.attrs["along"] == "features" and len({x.dims for x in op.inputs}) == 1
-        return tuple(range(len(op.inputs))) if alike else ()
-
-    def invariance(self, op, out, copies):
-        # along features a shift of one part, the same at every position, is one of the output; along positions not
-        return [passes(out, () if op.attrs.get("along") == "positions" else SHIFTS)] * len(op.inputs)
-
-    def capture_law(self, op, laws, scales):
-        # a part's energy share is its size times its squared scale
-        return join_scaled(laws, [t.size + scales[t.name] * 2 for t in op.inputs])
-
-    def capture_inputs(self, op, laws, scales):
-        return leading_indices([t.size + scales[t.name] * 2 for t in op.inputs])
-
-    def rescaling(self, op):
-        parts = range(len(op.inputs))
-        return rescaled(op, {i: int(i == 0) for i in parts}, equal(*parts))
-
-    def carried(self, op):
-        return op.inputs
-
     def dependence(self, op):
         return Dependence()     # its inputs side by side: the mean of their second moments
 
@@ -234,12 +204,6 @@ class Concat(Gather, Primitive):
 
     def own_gains(self, op):
         return own_sum(MOVES_COORDINATES)
-
-    def init_parity(self, op, xs, sweep):
-        out = xs[0]
-        for p in xs[1:]:
-            out = provenance.par_merge(out, p)
-        return out
 
     def defn(self, op):
         def execute(xs, w, ctx):

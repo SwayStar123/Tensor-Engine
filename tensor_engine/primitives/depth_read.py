@@ -38,7 +38,6 @@ from fractions import Fraction
 
 from .. import certified, provenance, rulelang, rules
 from ..assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE, TRAINED_GAIN_READING, Coherence, Stated
-from ..capture import join_scaled, leading_indices
 from ..crossover import BaseCount
 from ..errors import DerivationError
 from ..exponents import ONE, Mono, mono_max
@@ -51,7 +50,7 @@ from ..rulelang import semantics
 from . import linear
 from ..defn import matrix
 from ..defn import term
-from .base import (first_order, UNIT, Dependence, Primitive, backward_sum, floor_read,
+from .base import (Dependence, Primitive, backward_sum, floor_read,
                    gradient_formed, product_sum, weight_gradient, use_positions, declared_positions)
 from .base import forward_accumulation
 from .depth_stack import DepthStack, _count_key, appended, stack_depth, stack_start
@@ -182,9 +181,6 @@ def _partial(op) -> bool:
 
 class DepthRead(Primitive):
     kind = "depth_read"
-    sums_operands = False
-    unit_constant = False
-    gradient_order = first_order
     assumes = (QUERY_UPDATE,)
     normalises = (SOURCES, None)        # logits w . RMSNorm(v_s): the query, its parameter, and every source
 
@@ -272,15 +268,6 @@ class DepthRead(Primitive):
         """The keys' divisor: their attenuation where the query's logits read them, their backward to the sources."""
         return floor_read(op, d, readers, output=op.param.trainable or not op.param.zero_init)
 
-    def eps_moment(self, op, ins, bases):
-        """Each source's keys divide by sqrt(ms + eps). The sources' base values are not derived (the stack holds its
-        stream at every depth): the rule reads the keys at unit, the eps-free branch."""
-        return functools.reduce(Mono.min, ins) * 2, KEY_EPS, UNIT
-
-    def eps_statistic(self, op, xs, w, ctx):
-        values = source_values(xs[0].double(), xs[1].double() if _partial(op) else None)
-        return values.pow(2).mean(tuple(range(3, values.dim())), keepdim=True), KEY_EPS, 0.0     # as `source_keys`
-
     @staticmethod
     def depth_read(graph: Graph, stack: Tensor, name: str, partial: Tensor | None = None, query: str | None = None,
                    zero_init: bool = True, positions: Mono | None = None, uses: Mono | None = None,
@@ -304,18 +291,6 @@ class DepthRead(Primitive):
                          **declared_positions(graph, stack, positions),
                          uses=graph._parameter_uses(stack, stack.dims, uses, name, base_uses))
 
-    def capture_law(self, op, laws, scales):
-        return join_scaled(laws, [scales[t.name] for t in op.inputs])  # a mixture of the stack's sources
-
-    def capture_inputs(self, op, laws, scales):
-        return leading_indices([scales[t.name] for t in op.inputs])
-
-    def param_roles(self, op):
-        return ("in",) * len(op.param.shape)                # the query is summed against every source's unit key
-
-    def carried(self, op):
-        return op.inputs                    # mixes the sources' coordinates
-
     def dependence(self, op):
         return Dependence()     # the state over n (a random query: within a constant of it), whatever the sources' law
 
@@ -335,9 +310,7 @@ class DepthRead(Primitive):
             reason = "a zero query: exactly zero logits" if zero else f"keys independent of {op.param.name}"
             sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, grown, (), (), reason,
                                                                  of_output=False))
-        if zero:                                # uniform weights: a fixed linear combination of the sources
-            return functools.reduce(provenance.par_merge, xs)
-        return provenance.par_generic(*xs)
+        return self.flip_parity(op, xs, None if zero else {})
 
     def defn(self, op):
         _, values = appended(op)

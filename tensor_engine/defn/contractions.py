@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import math
 
+from ..exponents import ONE
 from ..graph import Dim
 from . import term
 
@@ -12,15 +13,21 @@ def contracts(t: term.Term) -> bool:
 
 
 def fold_sum(fold: term.Fold) -> bool:
-    """Starting a singleton stack and appending entries move data without summing writes."""
+    """A repeated write adds to the incoming state or its transport, possibly before normalising."""
+    from .structure import projection
     step = fold.step
-    if isinstance(step, term.Move):
-        ix = step.ix
-        if isinstance(ix, term.Bc) and step is fold.stream and ix.axis.sort == term.ENTRIES and ix.extent == 1:
-            return False
-        if isinstance(ix, term.Cat) and fold.stream in step.args:
-            return False
-    return True
+    if step is fold.stream:
+        return False
+    if square := projection(step):
+        step = square.arg.args[0]
+    return (isinstance(step, term.Co) and step.fn in ("add", "sub")
+            and any(fold.stream in term.walk(a) for a in step.args))
+
+
+def stream_horizon(fold: term.Fold) -> bool:
+    """A stream input denotes the state at a typical layer, even at its start or after a separate map."""
+    return isinstance(fold.stream, term.Input) and (
+        fold.step is fold.stream or fold.stream not in term.walk(fold.step))
 
 
 def tap_counts(defn: term.Defn):
@@ -93,22 +100,59 @@ def normalized(t):
     return None
 
 
-def scaled_sum(out):
-    """A sum with the fused multiplier and optional base-count conversion, restoring singleton axes."""
+def window(weights, values):
+    """The same block of entries supplies values and exponential weights, optionally overlapping."""
+    parts = normalized(weights)
+    if parts is None or parts[1].sort != term.ENTRIES or parts[2] is not None:
+        return None
+    logits, axis, _ = parts
+    if isinstance(values, term.Move) and isinstance(values.ix, term.Cat):
+        if not isinstance(logits, term.Move) or logits.ix != values.ix:
+            return None
+        overlap = True
+    else:
+        overlap = False
+    windows = [m for x in (values, logits) for m in term.walk(x) if isinstance(m, term.Move)
+               and isinstance(m.ix, term.Aff) and m.ix.tap is not None]
+    if len(windows) == 2 and windows[0].ix == windows[1].ix:
+        frame = windows[0].ix
+        if frame.stride == frame.kernel and (overlap or axis == frame.tap):
+            return frame, overlap
+    return None
+
+
+def scaled_reduction(out):
+    """A reduction with a fused multiplier and optional base-count conversion, restoring singleton axes."""
     match out:
-        case term.Co(fn="mul", args=(term.Co(fn="mul", args=(x, term.Fac())), term.Const(labels=()))):
-            mean = True
-        case term.Co(fn="mul", args=(term.Co(fn="mul", args=(x, term.Const(labels=()))), term.Fac())):
-            mean = True
+        case term.Co(fn="mul", args=(term.Co(fn="mul", args=(x, term.Fac())),
+                                    term.Const(labels=(), value=term.CountRatio() as ratio))):
+            pass
+        case term.Co(fn="mul", args=(term.Co(fn="mul", args=(
+                x, term.Const(labels=(), value=term.CountRatio() as ratio))), term.Fac())):
+            pass
         case term.Co(fn="mul", args=(x, term.Fac())):
-            mean = False
+            ratio = None
         case _:
             return None
     kept = isinstance(x, term.Move)
     while isinstance(x, term.Move) and isinstance(x.ix, term.Bc) and x.ix.extent == 1:
         x = x.args[0]
-    if isinstance(x, term.Red) and isinstance(x.arg, term.Input):
-        return x, kept, mean
+    if isinstance(x, term.Red):
+        if ratio is not None:
+            axes = tuple(l.dim for l in x.over) if x.how == "sum" else ()
+            if (x.how not in ("sum", "mean") or ratio.axes != axes
+                    or any(l.dim is None and l.count is None for l in x.over)
+                    or sum((l.terms for l in x.over), ONE) != ratio.growth):
+                return None
+        return x, kept, ratio
+    return None
+
+
+def scaled_sum(out):
+    """The direct input form used by the bound and series readers."""
+    parts = scaled_reduction(out)
+    if parts and isinstance(parts[0].arg, term.Input):
+        return parts[0], parts[1], parts[2] is not None
     return None
 
 
@@ -119,26 +163,40 @@ def pairwise(dot):
             and any(l.sort == term.POSITION and l not in b.labels for l in dot.labels))
 
 
+def grouped_row(out):
+    """The diagonal of an exponential row restricted by equality in one common table."""
+    match out:
+        case term.Ein(args=(weights, term.Pred(pred=("=", pos, target)))):
+            parts = normalized(weights)
+            if parts is None:
+                return None
+            z, axis, sink = parts
+            if (axis != pos or axis.sort != term.POSITION or not isinstance(target, term.Label)
+                    or target.sort != term.POSITION or target.extent != pos or sink is not None):
+                return None
+            match z:
+                case term.Co(fn="where", args=(term.Pred(pred=(
+                        "=", ("table", ids, i), ("table", other, j))), x,
+                        term.Const(labels=(), value=hidden))):
+                    if (ids == other and i == pos and j == target and pos in x.labels and target not in x.labels
+                            and x.labels == out.labels and isinstance(hidden, float) and math.isinf(hidden)
+                            and hidden < 0):
+                        return axis, z, ids
+            return None
+    return None
+
+
 def row(out):
     """Recognise softmax by the shared exponential, shift and denominator, including a sink or a diagonal read."""
-    t = out
-    match out:
-        case term.Ein(args=(weights, term.Pred(pred=("=", _, _)))):
-            t = weights
-    parts = normalized(t)
+    if group := grouped_row(out):
+        axis, z, _ = group
+        return (axis, z, None) if isinstance(z.args[1], term.Input) else None
+    parts = normalized(out)
     if parts is None:
         return None
     z, axis, sink = parts
     if sink is not None and not isinstance(sink, term.Param):
         return None
-    if t is not out:
-        if axis.sort != term.POSITION or not isinstance(z, term.Co) or z.fn != "where":
-            return None
-        shown, x, hidden = z.args
-        if not (isinstance(shown, term.Pred) and isinstance(hidden, term.Const) and math.isinf(hidden.value)
-                and hidden.value < 0
-                and isinstance(x, term.Input) and out.labels == x.labels and out.args[1].pred[1] == axis):
-            return None
     return axis, z, sink
 
 

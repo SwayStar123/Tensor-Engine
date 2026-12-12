@@ -4,16 +4,14 @@ from __future__ import annotations
 import math
 from fractions import Fraction
 
-from .. import provenance
 from ..buffers import BufferFamily
-from ..capture import shifted
 from ..errors import FirstStepRefused, UnsupportedMeasurementError
 from ..graph import Dim, Graph, Tensor, count_value
 from ..uniform_value import ZERO_VALUE
 from ..defn import rules as exponents
 from ..defn import pointwise, term
-from .base import (first_order, ConditionalMean, conditional_mean, SHIFTS, Dependence, Primitive, Sums, every_entry,
-                   fixed_alike, loaded_table_stated, loaded_table_tail, own_first, passes)
+from .base import (ConditionalMean, SHIFTS, Dependence, Primitive, Sums, every_entry, fixed_alike,
+                   loaded_table_stated, own_first, passes)
 
 
 def _expression(x, c):
@@ -24,24 +22,18 @@ class Offset(ConditionalMean, Primitive):
     kind = "offset"
     rule_set, assumes, own_stated = exponents.declare(kind, exponents.offset())
     claims = rule_set.claims()
-    sums_operands = False
-    unit_constant = False
-    gradient_order = first_order
-    equivariant = True
-    affine = True
-
     builders = ("offset",)
 
     def defn(self, op):
         x, = pointwise.inputs(op)
-        c = term.Const((), float(op.attrs["value"])) if "value" in op.attrs else fixed_table(op, x)
+        if "value" in op.attrs:
+            c = term.Const((), float(op.attrs["value"]))
+        elif {"table", "table_value", "buffer"} & op.attrs.keys():
+            c = fixed_table(op, x)
+        else:
+            c = term.Const((), lambda ctx: _constant(op, ctx=ctx))    # one scalar, still required to execute
         out = _expression(x, c)
         return term.Defn(out, lambda xs, w, ctx: xs[0] + _constant(op, xs[0], ctx))
-
-    def conditional_mean(self, op, given):
-        """Its input's plus its constant (a table's entries differ: none)."""
-        found = conditional_mean(op.inputs[0], *given) if "value" in op.attrs else None
-        return None if found is None else found + op.attrs["value"]
 
     sums = Sums.NONE  # adds a fixed table elementwise
 
@@ -65,12 +57,7 @@ class Offset(ConditionalMean, Primitive):
             attrs["buffer_order"] = list(range(physical_rank))
         return graph._op(Offset.kind, (x,), x.dims, name, **attrs)
 
-    def capture_law(self, op, laws, scales):
-        return shifted(laws[0])
-
     stated = loaded_table_stated
-    entry_tail = loaded_table_tail
-
     def equivariant_at(self, op, axis):
         return fixed_alike(op, axis)
 
@@ -87,13 +74,6 @@ class Offset(ConditionalMean, Primitive):
 
     def scalar_function(self, op):
         return () if "value" in op.attrs else None        # a scalar c, not a table
-
-    def jet(self, op, xs):
-        from ..jets import Jet
-        return xs[0] + Jet.constant(op.attrs["value"])     # the executed float, exactly
-
-    def carried(self, op):
-        return op.inputs
 
     def dependence(self, op):
         return Dependence()     # its input plus a constant
@@ -114,9 +94,6 @@ class Offset(ConditionalMean, Primitive):
         if x is None or c is None or op.has_factor or not math.isfinite(float(c)):
             return None
         return x.through(lambda t: self.run(op, [t], None, None), x.exact + Fraction(float(c)))      # as `_constant`
-
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_merge(xs[0], {})
 
     def predict(self, op, xs, ctx):
         """x + c with x of mean zero: the second moment adds c^2, and the constant is shared by every position."""

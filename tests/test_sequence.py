@@ -20,6 +20,7 @@ from tensor_engine.validate import Check
 
 from tensor_engine.model_zoo.models import attention_block
 
+from tests import bands
 from tests.known_misses import listed
 from tests.slope_null import expected_miss
 
@@ -397,9 +398,10 @@ def _beta_half_fit():
         runs = [[stats(s, seed, 1, 1e-3, 0.5) for seed in range(BETA_HALF_SEEDS)] for s in BETA_HALF_SEQS]
     finally:
         torch.set_default_dtype(previous)
-    fits = {key: slope(BETA_HALF_SEQS, [[r[key] for r in rs] for rs in runs])[0] for key in runs[0][0]}
-    fits["attn / W_v out"] = slope(BETA_HALF_SEQS, [[r["rms attn"] / r["rms W_v out"] for r in rs] for rs in runs])[0]
-    return fits, derive_for(attention_block(), ADAM, ASSUME)
+    fits = {key: slope(BETA_HALF_SEQS, [[r[key] for r in rs] for rs in runs]) for key in runs[0][0]}
+    fits["attn / W_v out"] = slope(BETA_HALF_SEQS, [[r["rms attn"] / r["rms W_v out"] for r in rs] for rs in runs])
+    return ({key: fit for key, (fit, _) in fits.items()}, {key: se for key, (_, se) in fits.items()},
+            derive_for(attention_block(), ADAM, ASSUME))
 
 
 def test_attention_sequence_exponents_exclude_the_clt_reading_on_the_shipped_path():
@@ -410,7 +412,7 @@ def test_attention_sequence_exponents_exclude_the_clt_reading_on_the_shipped_pat
     midpoint of the CLT -1/2 and the value-change reading -1/4), so seq^-1/2 and the flat aligned reading both fail it
     even when the null measures low (measured -0.13 +- 0.01, findings 2026-10-30; open, todo item 1: the data's P_eff
     grows with seq). Delta attn / attn has only the weak bound > -0.3 (excludes seq^-1/2)."""
-    fits, d = _beta_half_fit()
+    fits, _, d = _beta_half_fit()
     rules = parameterize(d, ADAM)
     want = {f"{name} init std": (rules[name].init_std.get("seq"), 0.1) for name in ("W_v", "W_o")}
     want.update({"tested W_v": (0, 0.05), "tested W_o": (0, 0.05)})
@@ -422,11 +424,13 @@ def test_attention_sequence_exponents_exclude_the_clt_reading_on_the_shipped_pat
 
 
 def test_attention_over_beta_half_tokens_follows_the_derived_read():
-    """The read attn / W_v and the attention output follow the derivation along seq (slack 0.1), but for their known
-    misses (tests/known_misses.py), which xfail while all miss."""
-    fits, d = _beta_half_fit()
+    """Both read slopes must lie within their joint t bands and the finite-size budget of 0.1.
+    The listed misses xfail while all miss."""
+    fits, se, d = _beta_half_fit()
     derived = {"attn / W_v out": d.forward["attn"] - d.forward["W_v"], "rms attn": d.forward["attn"]}
-    missed = {key for key, m in derived.items() if fits[key] != pytest.approx(float(m.get("seq")), abs=0.1)}
+    t = bands.t(BETA_HALF_SEEDS - 1, tests=len(derived))
+    missed = {key for key, m in derived.items()
+              if fits[key] != pytest.approx(float(m.get("seq")), abs=min(0.1, t * se[key]))}
     known = set(listed("sequence beta half read"))
     assert missed <= known, f"unlisted: {missed - known}"
     assert not missed or missed == known, f"closed: remove {known - missed} from tests/known_misses.py"

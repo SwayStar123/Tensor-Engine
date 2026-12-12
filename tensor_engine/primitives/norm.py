@@ -9,10 +9,8 @@ from typing import Annotated, Literal, get_args
 
 from .. import affine_lineage, lineage, measurable, provenance
 from ..assumptions import (BOUNDED_CENTRED_SHARE, CLAMP_BRANCH_PARTICLES, DELTA_RULE_ROWS,
-                           FIXED_EPS_PARTICLES, FIXED_NORM_GROUP_ENTRIES, NORM_EPS_NEGLIGIBLE,
-                           NORMALISER_TAIL,
+                           FIXED_EPS_PARTICLES, FIXED_NORM_GROUP_ENTRIES, NORMALISER_TAIL,
                            Stated)
-from ..capture import Law
 from ..checks import Record
 from ..claims import NORM_SIGN_EQUIVARIANT
 from ..errors import DerivationError
@@ -23,8 +21,8 @@ from ..overlap import Carry, Role
 from ..defn.scalar import machine_epsilon
 from ..defn import accumulate, normalise as radial, term
 from ..defn import rules as exponents
-from .base import (ANY, FEATURES, NORMALISED, PARAM, POSITION, SCALE,
-                   BaseValue, Dependence, FloorRows, InitRows, Primitive, RowMultiple, Tail, constant_start, couples_slots, floor_bound, floor_read, passes, rescaled, unknown_value)
+from .base import (ANY, SCALE,
+                   BaseValue, Dependence, FloorRows, InitRows, Primitive, RowMultiple, constant_start, couples_slots, floor_bound, floor_read)
 
 
 # the norm kinds `NORM_SIGN_EQUIVARIANT` proves, and their facts
@@ -214,9 +212,6 @@ def _expression(kind, x, over, groups, axes, gain, eps, clamp):
 
 class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
     kind = "norm"
-    sums_operands = False
-    unit_constant = False
-    equivariant = True
     constant_param = True                   # starts at ones
 
     def defn(self, op):
@@ -283,22 +278,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
             return refute_premise(op, d, BOUNDED_CENTRED_SHARE, reason)
         return floor_read(op, d, readers) if self.floored(op) else ()
 
-    def row_multiple(self, op, over):
-        """An uncentred norm over exactly ``over`` (its trailing feature dims, one group) with a known nonzero gain
-        the same on every entry: y = c x / D."""
-        reduction = op.attrs["over"]
-        known = op.param is None or (unknown_value(op) is None and not op.param.zero_init)
-        return (op.attrs["norm_kind"] != "layer" and reduction.axes is None and reduction.groups == 1
-                and reduction.extents == over and known and op.attrs.get("constant_gain", 1.0) != 0)
-
-    def init_rows(self, op, over, rows):
-        # its row's moment is c^2 A(m), A(m) = m / D^2 increasing with A(t m) >= t A(m) for t <= 1 and E A <= A(E m)
-        # (concave): m >= t E m gives A(m) >= t E A, the input's floor
-        return rows.of(op.inputs[0], over) if self.row_multiple(op, over) else None
-
-    def floor_rows(self, op):
-        return op.attrs["over"].extents
-
     def unattained_inputs(self, op, claim, graph):
         if claim.name == f"{op.attrs['norm_kind']}_norm_backward":
             return frozenset() if backward_entries(op, graph) else frozenset({0})
@@ -333,63 +312,27 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
             attrs["uses"] = graph._parameter_uses(x, p.out_dims, name=name)
         return graph._op(Norm.kind, (x,), x.dims, name, param=p, over=over, norm_kind=kind, eps=eps, **attrs)
 
-    def capture_law(self, op, laws, scales):
-        # a per-position rescale keeps a frame or a mean; centring removes the mean's component along all-ones
-        if op.attrs["norm_kind"] == "layer" and laws[0] is Law.MEAN:
-            return Law.UNKNOWN
-        return laws[0]
-
-    def permutes(self, op, axis):
-        """Not along a feature dim split into contiguous groups (GroupNorm): a permutation moves entries across them."""
-        reduction = op.attrs["over"]
-        return super().permutes(op, axis) and (
-            reduction.groups == 1 or all(not isinstance(e, Dim) or e.name != axis for e in reduction.extents))
-
     def sign_equivariant(self, op):
         # g x / r(x), r a sum of squares over one group (`NORM_SIGN_EQUIVARIANT`; permutations with a constant gain);
         # not centring (it moves every entry), a clamp, split groups, or a batch / position statistic
         reduction = op.attrs["over"]
         plain = reduction.axes is None and reduction.groups == 1 and not op.attrs.get("clamp") and not couples_slots(op)
         proved = _SIGN_EQUIVARIANT.get(op.attrs["norm_kind"]) in NORM_SIGN_EQUIVARIANT.facts
-        return frozenset(reduction.extents) if plain and proved else frozenset()
+        return super().sign_equivariant(op) if plain and proved else frozenset()
 
     def invariance(self, op, out, copies):
-        # x / rms(x): degree 0 in x (the gain scales the output, not the input's scale), exactly only where
-        # `exactly_scale_free`: under a floor `SCALE` is the reading `rescaling` states (`onset.invariances` and
-        # `liveness` carry it; the sweep's ``exact`` drops it), none on the floor-bound branch; a statistic over batch
-        # or positions (BatchNorm, GroupNorm) sees a different factor per position
-        # centring over features alone removes a shift the same at every feature; over batch / position entries alone
-        # (one statistic per feature: BatchNorm), a shift the same at every position (a bias before it)
-        position_wise = not couples_slots(op)
-        if op.attrs["norm_kind"] != "layer":
-            centred = set()
-        elif position_wise:
-            centred = {FEATURES}
-        elif not any(isinstance(extent, Dim) for extent in op.attrs["over"].extents):
-            centred = {POSITION}
-        else:
-            centred = set()
-        scale = {SCALE} if position_wise and not floor_bound(op) else set()
-        # centring one entry leaves 0 whatever it is
-        single = _centred_single(op)
-        return [passes(out) | centred | scale | ({ANY} if single else set())] + [passes(out)] * (op.param is not None)
+        result = super().invariance(op, out, copies)
+        if not couples_slots(op) and not floor_bound(op):
+            result[0] |= {SCALE}
+        if _centred_single(op):
+            result[0] |= {ANY}
+        return result
 
     def exactly_scale_free(self, op):
         """Whether the output is exactly degree 0 in the input: the divisor has no floor. An added eps passes the
         share rho = eps / (m + eps) of a rescaling (x . dF/dx = rho F(x)), the dtype's machine eps included; a clamp is
         degree 0 only on rows strictly above it, which no certificate bounds in training."""
         return self.floored(op) is False
-
-    def rescaling(self, op):
-        # its gain scales it; degree 0 in x (`exactly_scale_free`, else while its floor is negligible). On the
-        # floor-bound branch x is pinned: G x / sqrt(eps) is degree 1 only as m / eps -> 0, which no rule reads
-        if floor_bound(op):
-            return rescaled(op, {PARAM: 1})
-        return rescaled(op, {0: 0, PARAM: 1},
-                        stated=None if self.exactly_scale_free(op) else {0: (NORM_EPS_NEGLIGIBLE,)})
-
-    def carried(self, op):
-        return op.inputs
 
     def dependence(self, op):
         # the gain's RMS by construction, eps's attenuation reading the centred moment as of uncorrelated entries; a
@@ -406,24 +349,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         read = super().lineage(op, ins, sweep)
         return lineage.unnormed(read) if _feature_group(op) == "growing" else read   # dividing out its input's norm
 
-    def entry_tail(self, op, tails):
-        # a per-position statistic over feature dims with a constant gain g bounds each group's mean square by g^2
-        # whatever the input (ms / (ms + eps) <= 1; a LayerNorm's centred one too; an l2 norm's square sum by 1),
-        # almost surely at init: `NORMALISED` over them. A statistic over positions or batch bounds only their mean
-        over = op.attrs["over"].extents
-        constant = op.param is None or not op.param.zero_init and unknown_value(op) is None
-        if couples_slots(op) or not constant or not all(isinstance(extent, Dim) for extent in over):
-            return None
-        return Tail(NORMALISED, over=frozenset(over))
-
-    def unit_l2_over(self, op):
-        over = op.attrs["over"]
-        unit = (op.attrs["norm_kind"] == "l2" and op.param is None and over.groups == 1
-                and over.axes is None and op.attrs.get("constant_gain", 1.0) == 1.0)
-        if not unit or floor_bound(op):        # at its floor the output is x / eps, below unit
-            return None
-        return over.extents, self.rescaling(op).stated.get(0, ())
-
     def overlap_carry(self, op, i):
         over = op.attrs["over"]
         dims = op.output.dims
@@ -434,24 +359,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
                 or executed != over.extents):
             return None     # one statistic per position over exactly its named axes (a repeated dim leaves one open)
         return Carry(Role.NORM, tuple(map(dims.index, over.extents)))
-
-    def eps_statistic(self, op, xs, w, ctx):
-        import torch
-
-        from ..torch_ops import per_group
-        reduction = op.attrs["over"]
-
-        def per_statistic(t, reduce):       # one entry per statistic
-            return per_group(t, reduction.executed(t.dim()), reduction.split(t.dim()), reduce)
-        x, kind, eps, floor = xs[0].double(), op.attrs["norm_kind"], _eps(op), 0.0
-        if kind == "layer":
-            # centring n entries in the recorded dtype (unit roundoff u) errs by at most n u max|x| per entry: below
-            # that squared, a statistic is indistinguishable from a constant row's zero
-            size = per_statistic(x.abs(), lambda g, axes: g.amax(axes, keepdim=True))
-            floor = (x.numel() // size.numel() * torch.finfo(xs[0].dtype).eps / 2 * size) ** 2
-            x = x - _per_statistic(op, x, lambda g, axes: g.mean(axes, keepdim=True))
-        moment = per_statistic(x.pow(2), lambda g, axes: (g.sum if kind == "l2" else g.mean)(axes, keepdim=True))
-        return moment, eps * eps if op.attrs.get("clamp") else eps, floor    # a clamp compares the root with eps
 
     def tangential_fraction(self, op, use):
         if op.attrs["norm_kind"] == "layer":
@@ -469,12 +376,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         # a zero input leaves nothing radial to remove: u passes whole
         fraction = torch.where(norm_x > 0, fraction, 1.0)
         return torch.where(norm_u > 0, fraction, torch.nan), int(total(torch.ones_like(x)).flatten()[0])
-
-    def init_parity(self, op, xs, sweep):
-        return xs[0]                        # x / rms(x) is odd; a gain multiplies, independent of x
-
-    def odd_slots(self, op):
-        return 0, PARAM                     # every kind is odd in x (centring included); the gain is linear
 
     def predict(self, op, xs, ctx):
         kind = op.attrs["norm_kind"]

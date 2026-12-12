@@ -1,13 +1,26 @@
 """Coordinates and fixed affine maps of individual entries."""
-from ..graph import exact_count, parameter_axes
+from dataclasses import replace
+
+from ..errors import DerivationError
+from ..exponents import ONE, is_mono
+from ..graph import Dim, exact_count, parameter_axes
 from . import term
+
+
+def _unit_slice(start, stop, step):
+    start = 0 if start is None else start
+    return step in (None, 1) and isinstance(start, int) and start >= 0 and stop == start + 1
 
 
 def _singleton(tensor, axis):
     """A recorded singleton or a unit slice along this physical axis, checked by Drop at execution."""
     layout = tensor.physical_layout
-    if layout is not None and axis < len(layout) and exact_count(layout[axis]) == 1:
-        return True
+    if layout is not None and axis < len(layout):
+        extent = layout[axis]
+        if exact_count(extent) == 1:
+            return True
+        if isinstance(extent, tuple) and extent[0] == "slice":
+            return _unit_slice(*extent[2:])
     if tensor.producer is None:
         return False
     attrs = tensor.producer.attrs
@@ -22,23 +35,49 @@ def _singleton(tensor, axis):
         return False
     index = pick[1]
     if isinstance(index, slice):
-        start = 0 if index.start is None else index.start
-        return index.step in (None, 1) and isinstance(start, int) and start >= 0 and index.stop == start + 1
+        return _unit_slice(index.start, index.stop, index.step)
     return isinstance(index, (tuple, list)) and len(index) == 1
+
+
+def _peer(op, axis, graph=None):
+    """A proved scale of the executed broadcast axis, not the singleton that is copied onto it."""
+    from ..counts import count_scale
+    peers = [x.physical_layout for x in op.inputs if not _singleton(x, axis)]
+    sizes = set()
+    for layout in peers:
+        if layout is None or axis >= len(layout):
+            return None
+        extent = layout[axis]
+        if is_mono(extent):
+            sizes.add(extent)
+        elif isinstance(extent, Dim):
+            sizes.add(extent.size)
+        elif exact_count(extent) is not None:
+            sizes.add(ONE)
+        elif graph is not None and (scales := count_scale(graph, extent)):
+            sizes.update(scales)
+        else:
+            return None
+    return next(iter(sizes)) if len(sizes) == 1 else None
+
+
+def _labels(x, channel_axis):
+    features = term.features(x.dims)
+    if term.placement(x) is None and channel_axis == 1 and len(features) == 1:
+        return (term.B, *features, term.UNPLACED)
+    return term.laid_out(x, features)
 
 
 def inputs(op) -> tuple[term.Term, ...]:
     x = next((t for t in op.inputs if t.physical_layout is not None), op.inputs[0])
-    features = term.features(x.dims)
-    channel = op.attrs.get("channel_axis")
-    labels = term.laid_out(x, features)
-    if x.physical_layout is None and x.placement is None and channel == 1:
-        labels = (term.B, *features, term.UNPLACED)
+    labels = _labels(x, op.attrs.get("channel_axis"))
     if len(op.inputs) == 1:
         return (term.Input(labels, 0),)
     singles = [{k for k, lab in enumerate(labels) if lab.sort in (term.BATCH, term.POSITION)
                 and _singleton(tensor, k)} for tensor in op.inputs]
     common = set.intersection(*singles)
+    copies = set.union(*singles) - common
+    labels = tuple(replace(l, count=_peer(op, k)) if k in copies else l for k, l in enumerate(labels))
     args = []
     for i, axes in enumerate(singles):
         copy = axes - common
@@ -71,33 +110,32 @@ def broadcasts(defn):
 
 
 def copies(op, graph, axes):
-    from ..counts import count_scale
-    from ..exponents import ONE
-    count = ONE
-    for axis in axes:
-        peers = [x.physical_layout for x in op.inputs if not _singleton(x, axis)]
-        layout = next((p for p in peers if p is not None and axis < len(p)), None)
-        if layout is None:
-            return None
-        scales = count_scale(graph, layout[axis])
-        if not scales or len(scales) != 1:
-            return None
-        count += scales[0]
-    return count
+    sizes = [_peer(op, k, graph) for k in axes]
+    return None if None in sizes else sum(sizes, ONE)
+
+
+def parameter_labels(x, dims, channel_axis=None):
+    """Match logical occurrences to the axes the executor will broadcast against, not just to equal sizes."""
+    features = term.features(x.dims)
+    labels = _labels(x, channel_axis)
+    if channel_axis is not None:
+        if len(dims) == 1 and -len(labels) <= channel_axis < len(labels):
+            channel = labels[channel_axis]
+            before = labels[:channel_axis] if channel_axis >= 0 else labels[channel_axis:]
+            if term.UNPLACED not in before and channel.sort == term.FEATURE and channel.dim == dims[0]:
+                return (channel,)
+        raise DerivationError(f"{x.name}: channel axis {channel_axis} does not bind the parameter's feature")
+    # Gain inserts singleton axes among the logical features; bias and lerp only allow a suffix.
+    axes = parameter_axes(x.dims, dims, x.name)
+    start = len(labels) - len(features)
+    if any(start + k < 0 or labels[start + k] != features[k] for k in axes):
+        raise DerivationError(f"{x.name}: parameter broadcast would not read the declared feature axes "
+                              "in the executed layout")
+    return tuple(features[k] for k in axes)
 
 
 def weight(op) -> term.Param:
-    """A learned multiplier or shift along the input axes it indexes, matching repeated dims from the right."""
-    x = op.inputs[0]
-    features = term.features(x.dims)
-    channel = op.attrs.get("channel_axis")
-    # A logical singleton position need not have an executed axis (a batch of vectors).
-    layout = x.placement or x.physical_layout
-    if channel is not None and layout is not None and (layout[channel],) == op.param.out_dims:
-        labels = (term.laid_out(x, features)[channel],)
-    else:
-        axes = parameter_axes(x.dims, op.param.out_dims, op.output.name)
-        labels = tuple(features[k] for k in axes)
+    labels = parameter_labels(op.inputs[0], op.param.out_dims, op.attrs.get("channel_axis"))
     return term.Param(labels, tuple(("out_dims", j) for j in range(len(labels))))
 
 
@@ -118,6 +156,19 @@ def same_coordinates(out: term.Term, *, layout=False) -> bool:
     return out in live or layout and isinstance(out, term.Const) and out.like is not None
 
 
+def peer_source(t):
+    """A singleton expanded to a peer's matching axis without a permutation."""
+    match t:
+        case term.Move(ix=term.Bc(axis=dst, extent=n), args=(
+                term.Move(ix=term.Drop(axis=src), args=(x,)) as dropped,)) if (
+                    n == dst and dst.sort == src.sort and dst.sort in (term.BATCH, term.POSITION)
+                    and src.extent == 1 and src in x.labels
+                    and tuple(l for l in x.labels if l != src) == dropped.labels
+                    and tuple(dst if l == src else l for l in x.labels) == t.labels):
+            return x
+    return None
+
+
 def implicit(out):
     """Leave a singleton slot's repetitions to the array kernel. Slot norms take a maximum over those repetitions."""
     from dataclasses import replace
@@ -126,10 +177,7 @@ def implicit(out):
     rewritten = {}
     for t in term.walk(out):
         match t:
-            case term.Move(ix=term.Bc(axis=dst, extent=n), args=(
-                    term.Move(ix=term.Drop(axis=src), args=(x,)),)) if (
-                        n == dst and dst.sort == src.sort and dst.sort in (term.BATCH, term.POSITION)
-                        and src.extent == 1 and tuple(dst if l == src else l for l in x.labels) == t.labels):
+            case term.Move() if (x := peer_source(t)):
                 rewritten[t] = rewritten.get(x, x)
             case term.Co() if any(a in rewritten for a in t.args):
                 rewritten[t] = replace(t, args=tuple(rewritten.get(a, a) for a in t.args))

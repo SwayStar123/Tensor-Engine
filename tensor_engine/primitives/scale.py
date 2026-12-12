@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import math
-from fractions import Fraction
 
 from ..errors import FirstStepRefused
 from ..assumptions import MULTIPLIER_SCALE_BOUNDS, Decided, Decision
@@ -11,10 +10,9 @@ from ..graph import Graph, Tensor
 from ..defn import rules as exponents
 from ..index_maps import position_map
 from ..defn import pointwise, term
-from .base import (first_order, KEYS, POSITION, BaseValue, Dependence, InitRows, OwnGains, Primitive, RowMultiple,
-                   Sums, every_entry, fixed_alike, loaded_table_tail, passes, rescaled)
+from .base import (KEYS, POSITION, BaseValue, Dependence, InitRows, OwnGains, Primitive, RowMultiple, Sums,
+                   every_entry, fixed_alike, passes)
 from .offset import _constant, fixed_table
-
 
 
 def _nonzero_finite(c: float) -> bool:
@@ -30,8 +28,6 @@ def known_scale(op) -> bool:
                                             for key in ("base_factor", "table_value"))
 
 
-
-
 def _expression(x, table=None, divide=False):
     if table is not None:
         x = term.co("div" if divide else "mul", x, table)
@@ -42,11 +38,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
     kind = "scale"
     rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(exponents.fixed, 1))
     claims = rule_set.claims()
-    sums_operands = False
-    unit_constant = False
-    gradient_order = first_order
-    equivariant = True
-    affine = True
     output_factor = True
 
     builders = ("scale",)
@@ -91,37 +82,16 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
         given = {} if base_factor is None else {"base_factor": base_factor}
         return graph._op(Scale.kind, (x,), x.dims, name, factor=factor, free_axes=free_axes, **given)
 
-    def capture_law(self, op, laws, scales):
-        return laws[0]
-
     def decided(self, op, assumptions=None):
         if not known_scale(op):
             return ()
         return (Decided(MULTIPLIER_SCALE_BOUNDS.name, Decision.DERIVED,
                         f"{op.output.name}: a fixed nonzero finite multiplier per entry"),)
 
-    entry_tail = loaded_table_tail
-
-    def row_multiple(self, op, over):
-        # one nonzero multiplier for every entry (no table)
-        return set(op.attrs) <= {"factor", "free_axes", "base_factor"} and known_scale(op)
-
-    def init_rows(self, op, over, rows):
-        return rows.of(op.inputs[0], over) if self.row_multiple(op, over) else None
-
-    def base_value(self, op, bases, graph):
-        return bases[0] if self.row_multiple(op, ()) else None      # its input's, times its `base_factor`
-
-    def rescaling(self, op):
-        return rescaled(op, {0: 1})        # times (or over) fixed values
-
     def noncancelling(self, op):
         from . import of
         producer = op.inputs[0].producer
         return producer is not None and of(producer).noncancelling(producer)
-
-    def carried(self, op):
-        return op.inputs
 
     def dependence(self, op):
         return Dependence()     # its input times a fixed factor
@@ -136,26 +106,8 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
         kinds |= {KEYS} if self.scalar_function(op) == () else set()
         return [passes(out, kinds)] + [passes(out)] * (op.param is not None)
 
-    def init_parity(self, op, xs, sweep):
-        return xs[0]
-
-    def odd_slots(self, op):
-        return (0,)                         # linear in x
-
     def scalar_function(self, op):
         return None if "buffer" in op.attrs or "table_value" in op.attrs else ()
-
-    def scalar_multiplier(self, op):
-        coef = op.attrs.get("base_factor", 1.0)
-        if self.scalar_function(op) != () or not math.isfinite(coef):
-            return None
-        if not coef:
-            return Fraction(0), Mono()     # zero at every shape, regardless of the free multiplier's power
-        return None if op.factor is None else (Fraction(coef), op.factor)
-
-    def jet(self, op, xs):
-        # a fixed factor of no growth times its executed base value, exactly; a derived or growing one has none
-        return xs[0].scaled(op.attrs.get("base_factor", 1.0)) if op.attrs.get("factor") == Mono() else None
 
     def predict(self, op, xs, ctx):
         if "table_value" in op.attrs:

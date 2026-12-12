@@ -23,14 +23,12 @@ from ..defn import term
 from ..objectives import CROSS_ENTROPY
 from .. import certified, provenance, rulelang
 from ..assumptions import ACTIVATION_ALIGNMENT, BACKWARD_ALIGNMENT, Stated
-from ..capture import averaged
 from ..graph import DENSE, Dim, Graph, Tensor
 from ..rulelang import (DX, G, NOTHING, X, Acting, And, Cat, Expr, If, Let, OnTestedInput, Ref, Str, Sum, Term, Under,
                         Var, claim, present_, str_eq)
 from ..rulelang import semantics
 from ..defn import matrix
-from .base import (first_order, PARAM, Dependence, OwnGains, Primitive, backward_sum, gradient_formed, product_sum,
-                   rescaled,
+from .base import (Dependence, OwnGains, Primitive, backward_sum, gradient_formed, product_sum,
                    weight_gradient, weight_std, use_positions)
 
 TAP_INDEPENDENCE = Stated(
@@ -84,11 +82,6 @@ BACKWARD = with_taps(Cat(If(present_(SIGMA), Under((TAP_INDEPENDENCE,), window(S
 class ShortConv(Primitive):
     kind = "shortconv"
     assumes = ()
-    sums_operands = False
-    unit_constant = False
-    gradient_order = first_order
-    affine = True
-
     def vanishing_order(self, op, orders, n):
         """Per channel a tap-weighted sum over positions: at the first position its first tap times the input."""
         return None if op.param is None or op.param.zero_init else orders.of(op.inputs[0], n)
@@ -116,22 +109,10 @@ class ShortConv(Primitive):
         uses = graph._parameter_uses(x, x.dims, name=name)
         return graph._op(ShortConv.kind, (x,), x.dims, name, param=p, kernel=kernel, uses=uses)
 
-    def capture_law(self, op, laws, scales):
-        return averaged(laws[0])
-
     # ----- theory --------------------------------------------------------------------------------------------------
     rule_set = rulelang.RuleSet("shortconv", forward=FORWARD, delta=DELTA, backward=(BACKWARD,),
                                 param_activation=X)         # dw[c, j] = g_t[c] x_{t-j}[c] per position
     claims = rule_set.claims()
-
-    def param_roles(self, op):
-        return ("diag",) * (len(op.param.shape) - 1) + ("in",)      # per channel, its taps summed over the window
-
-    def rescaling(self, op):
-        return rescaled(op, {0: 1, PARAM: 1})  # a convolution: bilinear in x and the taps
-
-    def carried(self, op):
-        return op.inputs           # per channel
 
     def dependence(self, op):
         # random taps over a window: independent of it by TAP_INDEPENDENCE, whatever the window's dependence
@@ -144,7 +125,7 @@ class ShortConv(Primitive):
     def init_parity(self, op, xs, sweep):
         if op.param.name in sweep.out.zero:
             return xs[0]
-        return provenance.par_mul(xs[0], provenance.source(op.param.name))   # odd in x and in the random taps
+        return self.flip_parity(op, xs, provenance.source(op.param.name))   # odd in x and in the random taps
 
     # ----- execution -----------------------------------------------------------------------------------------------
     def defn(self, op):

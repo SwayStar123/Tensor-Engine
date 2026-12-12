@@ -33,7 +33,10 @@ from tensor_engine.primitives.base import PARAM
 from tensor_engine.provenance import Parity
 from tests.derivation_grid import GRAPHS
 from tensor_engine.torch_model import GraphModel
-from tests.measurable_cases import BASE, BATCH, EXECUTED, SEQ, SIZE, build, case, case_tapes, copies, make_case
+from tests import measurable_cases
+from tests.measurable_cases import BASE, BATCH, EXECUTED, SEQ, SIZE, build, case_tapes, copies, make_case
+
+case = measurable_cases.case
 
 # pretrained_deep's one certified flip is the input embedding: it reaches every tensor, none is invariant to it
 NO_INVARIANT_TENSOR = {"pretrained_deep"}
@@ -212,13 +215,13 @@ def test_odd_slots_and_flip_sums_hold_numerically():
             def flipped(slots):
                 return run([-x if i in slots else x for i, x in enumerate(xs)], -w if PARAM in slots else w)
             odd = tuple(slot for slot in prim.odd_slots(op) if slot != PARAM or w is not None)   # a gain-less norm
-            if odd or prim.flip_sum:
+            if odd or prim.flip_sum(op):
                 declared.add(op.kind)
             for slot in odd:
                 assert negated(out, flipped({slot})), (op.kind, op.output.name, slot)
                 odd_kinds.add(op.kind)
             odd_parity = Parity.of({"k": -1})
-            if prim.flip_sum and prim.flip_parity(op, [odd_parity] * len(xs), None if w is None else odd_parity
+            if prim.flip_sum(op) and prim.flip_parity(op, [odd_parity] * len(xs), None if w is None else odd_parity
                                                   ).get("k") == -1:
                 assert negated(out, flipped(set(range(len(xs))) | ({PARAM} if w is not None else set()))), \
                     (op.kind, op.output.name)

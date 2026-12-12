@@ -4,9 +4,8 @@ from __future__ import annotations
 from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import (first_order, PARAM, POSITION, SUBGAUSSIAN, BaseValue, Dependence, OwnGains, Primitive, Tail,
-                   bounded, constant_start, derived_scale_tail, init_value, param_along, passes, per_entry_support,
-                   rescaled, sign_symmetric_draw, unit_start, unknown_value, use_positions, weight_gradient)
+from .base import (BaseValue, Dependence, OwnGains, Primitive, constant_start, init_value, use_positions,
+                   weight_gradient)
 
 
 def aligned(op, w):
@@ -22,7 +21,6 @@ def aligned(op, w):
     return w.reshape([next(sizes) if axis in indexed else 1 for axis in range(len(dims))])
 
 
-
 def _expression(a, w):
     return term.co("mul", a, w)
 
@@ -31,12 +29,6 @@ class Gain(BaseValue, Primitive):
     kind = "gain"
     rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(exponents.diagonal, 1))
     claims = rule_set.claims()
-    keeps_span = True         # a diagonal map (`linear.span_rank`)
-    sums_operands = False
-    unit_constant = False
-    gradient_order = first_order
-    equivariant = True
-    affine = True
     constant_param = True                   # starts at ones
 
     builders = ("gain",)
@@ -55,57 +47,20 @@ class Gain(BaseValue, Primitive):
         return term.Defn(out, execute)
 
     @staticmethod
-    def gain(graph: Graph, x: Tensor, name: str, dims: tuple[Dim, ...], param_name: str | None = None) -> Tensor:
+    def gain(graph: Graph, x: Tensor, name: str, dims: tuple[Dim, ...], param_name: str | None = None,
+             *, channel_axis: int | None = None) -> Tensor:
         """Multiply by a learned parameter broadcast over x (e.g. a per-head temperature); ``dims``
-        are the dims of x the parameter varies along (any subset, possibly empty for a scalar)."""
+        are the dims of x the parameter varies along (any subset, possibly empty for a scalar).
+        ``channel_axis`` places a vector on an explicit physical axis instead of broadcasting from the right."""
+        pointwise.parameter_labels(x, dims, channel_axis)
+        attrs = {} if channel_axis is None else {"channel_axis": channel_axis}
         p = graph._param(param_name or name, dims, shared=param_name is not None)
         return graph._op(Gain.kind, (x,), x.dims, name, param=p,
-                         uses=graph._parameter_uses(x, dims, name=name))
+                         uses=graph._parameter_uses(x, dims, name=name), **attrs)
 
     def sum_rule(self, op, d):
         """The weight gradient over its uses (`weight_gradient`), P_eff the graph's positions."""
         return (weight_gradient(op, d, use_positions(op, d.graph)),) if op.param.trainable else ()
-
-    def capture_law(self, op, laws, scales):
-        return laws[0]
-
-    def entry_tail(self, op, tails):
-        # x * w, w at init a constant times a derived scale (`init`, a traced "const": `derived_scale_tail`) or a
-        # Gaussian draw: a bounded x times Gaussian entries is sub-Gaussian (|x w| <= M |w|, whatever x's dependence
-        # on w), its entries independent along the dims w varies along only (one w entry multiplies all its copies;
-        # none if tied: `param_along`); a sub-Gaussian x times them is sub-exponential only. A pretrained or kept
-        # module w has no init law
-        law = op.param.init_law
-        if op.param.pretrained is not None or law == "rescaled":
-            return None
-        if sign_symmetric_draw(op):
-            return Tail(SUBGAUSSIAN, param_along(op, op.param.shape)) if bounded(tails[0]) else None
-        return derived_scale_tail(tails[0])
-
-    def parameter_multiplied_inputs(self, op):
-        return (0,)
-
-    def base_value(self, op, bases, graph):
-        """Its input's at a unit start; a drawn gain varies along its own dims, so no mean over them is kept."""
-        if not unit_start(op) or bases[0] is None:
-            return None
-        drawn = unknown_value(op) is not None
-        return bases[0]._replace(mean_over=bases[0].mean_over - set(op.param.out_dims)) if drawn else bases[0]
-
-    def rescaling(self, op):
-        return rescaled(op, {0: 1, PARAM: 1})  # x * w
-
-    def linear_inputs(self, op):
-        return (0,) if op.value_mapped else (0, "param")    # x * f(w): linear in w only for the identity map
-
-    def param_roles(self, op):
-        return ("diag",) * len(op.param.shape)              # x * w: one scalar map per entry
-
-    def gradient_support(self, op):
-        return per_entry_support(op)
-
-    def carried(self, op):
-        return op.inputs
 
     def dependence(self, op):
         return Dependence()     # its input times a parameter independent of it at init
@@ -114,12 +69,6 @@ class Gain(BaseValue, Primitive):
         return OwnGains(lambda xs, y, a: (a.param(op),))
 
     # ----- structural zeros: x * w ---------------------------------------------------------------------------------
-    def invariance(self, op, out, copies):
-        return [passes(out, {POSITION})] + [passes(out)] * (op.param is not None)
-
-    def init_parity(self, op, xs, sweep):
-        return xs[0]                        # w multiplies, independent of x: x's oddness holds
-
     def predict(self, op, xs, ctx):
         return xs[0][0] * abs(init_value(op, ctx)), xs[0][1]
 

@@ -10,7 +10,6 @@ from .. import provenance
 from ..assumptions import ALIGNED_HEAD_CHANGE
 from ..defn import key_sum, rules as exponents
 from ..defn.key_sum import grows_apart, score_sizes
-from ..capture import averaged
 from ..claims import ATTENTION_AVERAGE_ENERGY, ATTENTION_VALUE_WEIGHT_GRADIENT
 from ..errors import DerivationError
 from ..exponents import Mono
@@ -18,7 +17,7 @@ from ..graph import Graph, Tensor
 from ..overlap import Carry, Role
 from ..defn import term
 from .base import (ZERO, Averaging, Dependence, Primitive, RegimeRead,
-                   count_attrs, rescaled, weights_logits)
+                   count_attrs, weights_logits)
 from .softmax import (RowLaw, pairs_of, plain_rows, row_law, softmax_of,
                       visible_rows)
 
@@ -34,11 +33,7 @@ ACROSS_COVARIANCE_ROUNDOFF = 8 * np.finfo(float).eps  # covariances are normaliz
 
 class Attend(Primitive):
     kind = "attend"
-    sums_operands = False
-    carries_copies = True                   # the key weights are shared by every slice of the value axes
     rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(key_sum.key_sum, 2))
-    unit_constant = True
-
     def defn(self, op):
         """sum over the keys a query's row shows of its weight times the value there (probs broadcast over the values'
         trailing dims)."""
@@ -90,20 +85,8 @@ class Attend(Primitive):
         return graph._op(Attend.kind, (probs, v), v.dims, name, keys=shown.keys, queries=shown.queries,
                          **count_attrs(key_count))
 
-    def capture_law(self, op, laws, scales):
-        return averaged(laws[1])             # an average of the values over the keys
-
-    def capture_inputs(self, op, laws, scales):
-        return (1,)
-
     # the averaging's claims (`averaging`)
     claims = rule_set.claims() + ("ATTENTION_VALUE_WEIGHT_GRADIENT", "ATTENTION_AVERAGE_ENERGY")
-
-    def rescaling(self, op):
-        return rescaled(op, {0: 1, 1: 1})  # sum_k p_k v_k: bilinear
-
-    def carried(self, op):
-        return op.inputs[1:]                # mixes the values' coordinates over positions
 
     def dependence(self, op):
         # claims.ATTEND_MEAN_PLUS_NOISE: the weights fixed given the values (and, over a fixed count, the input they
@@ -113,10 +96,6 @@ class Attend(Primitive):
         keys = op.attrs["keys"]
         return Dependence(((0, 1),), averaged=keys, given_input=not provenance.count_grows(keys), across=((0, 1),),
                           logits=weights_logits(op.inputs[0]) or op.inputs[0], across_moment=True, means=(1,))
-
-    def init_parity(self, op, xs, sweep):
-        return provenance.par_mul(xs[0], xs[1])
-
 
 
 def attend(p, v):

@@ -17,7 +17,7 @@ from ..graph import DENSE, Graph, Tensor
 from ..objectives import CROSS_ENTROPY
 from ..defn import fold, rules as exponents
 from ..defn import pointwise, term
-from .base import (first_order, Dependence, DepthShare, OwnGains, Primitive, Sums, rescaled)
+from .base import (Dependence, DepthShare, OwnGains, Primitive, Sums)
 from .residual import SUMMED_BOUND
 
 TRANSPORT = Stated(
@@ -38,17 +38,12 @@ TRANSPORT = Stated(
 
 
 def _expression(stream, value, depth=None):
-    return term.Fold(value.labels, value, stream, depth, "depth")
+    return term.Fold(value.labels, value, stream, depth)
 
 
 class StreamMap(Primitive):
     kind = "stream_map"
     rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(fold.through, 2))
-    sums_operands = False
-    unit_constant = False
-    gradient_order = first_order
-    equivariant = True
-    affine = True
     stream_role = "update"
 
     builders = ("stream_map",)
@@ -97,35 +92,11 @@ class StreamMap(Primitive):
                           mono_max(changes) if changes else None,
                           "not derived: the map's write x -> T(x) - x is a difference of equal scales", SUMMED_BOUND)
 
-    def capture_law(self, op, laws, scales):
-        return laws[1]
-
-    def rescaling(self, op):
-        return rescaled(op, {1: 1})
-
-    def carried(self, op):
-        return (op.inputs[1],)
-
-    def value_preserving_inputs(self, op):
-        return (1,)
-
-    def held_coordinates(self, op, held):
-        return held
-
-    def entry_tail(self, op, tails):
-        return tails[1]
-
     def dependence(self, op):
         return Dependence()
 
     def own_gains(self, op):
         return OwnGains(lambda xs, y, a: (None, a.one))
-
-    def init_parity(self, op, xs, sweep):
-        return xs[1]
-
-    def odd_slots(self, op):
-        return (1,)
 
     def predict(self, op, xs, ctx):
         return xs[1]

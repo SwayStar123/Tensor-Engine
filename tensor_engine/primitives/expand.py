@@ -12,42 +12,15 @@ from .. import lineage, rulelang
 from ..assumptions import UNCORRELATED_COPY_GRADIENTS
 from ..graph import Dim, Graph, Tensor
 from ..rulelang import DX, G, X, Flag, Sub, Var, claim, pick, present
-from .base import (first_order, ANY, FEATURES, MOVES_COORDINATES, SHIFTS, Accumulation, BaseValue, Dependence,
-                   Primitive, backward_coherence, own_first, passes, rescaled)
+from .base import (ANY, FEATURES, MOVES_COORDINATES, SHIFTS, Accumulation, BaseValue, Dependence, Primitive,
+                   backward_coherence, own_first, passes)
 from .dependence import Gather
 
 
 class Expand(BaseValue, Gather, Primitive):
     kind = "expand"
     assumes = ()
-    sums_operands = False
-    unit_constant = False
-    gradient_order = first_order
-    equivariant = True
-    affine = True
-
-    def permutes(self, op, axis):
-        """Not along a repeat (an output axis repeating another input axis's features): permuting one side alone."""
-        x, out = op.inputs[0].dims, op.output.dims
-        return super().permutes(op, axis) and not any(i is not None and out[j] != x[i] and axis in (out[j].name, x[i].name)
-                       for j, i in enumerate(op.attrs["sources"]))
-
-    def repeats(self, op, i, k):
-        x, out = op.inputs[0].dims, op.output.dims
-        return tuple(j for j, src in enumerate(op.attrs["sources"]) if src == k and out[j] != x[k])
-
     builders = ("expand",)
-
-    def base_value(self, op, bases, graph):
-        """Its input's: every entry is copied equally often (the copies correlated); along a new axis of copies their
-        mean is the input itself. A dim the output holds twice names no one axis: no mean over it."""
-        if bases[0] is None:
-            return None
-        x, out = op.inputs[0].dims, op.output.dims
-        pairs = [(d, i) for d, i in zip(out, op.attrs["sources"]) if out.count(d) == 1]
-        new = {d for d, i in pairs if i is None and d not in x}
-        kept = {d for d, i in pairs if i is not None and d == x[i] and d in bases[0].mean_over}    # carried, not repeated
-        return bases[0]._replace(centred=frozenset(), mean_over=frozenset(new | kept))
 
     def sum_rule(self, op, d):
         """The gradient's sum over the copies, as the backward rule reads it."""
@@ -70,9 +43,6 @@ class Expand(BaseValue, Gather, Primitive):
             if i is not None:
                 check_repeat(f"expand {name}", x.dims[i], dims[j], x.dims[i].base_size, dims[j].base_size)
         return graph._op(Expand.kind, (x,), dims, name, sources=sources)
-
-    def capture_law(self, op, laws, scales):
-        return laws[0]
 
     def lineage(self, op, ins, sweep):
         # x's pieces, the new axes copies of them; an axis larger than its source repeats it
@@ -97,34 +67,14 @@ class Expand(BaseValue, Gather, Primitive):
         single = FEATURES in out and all(d.extent == 1 for d in op.inputs[0].dims)
         return [passes(out, SHIFTS | {FEATURES}) | ({ANY} if single else set())]
 
-    def rescaling(self, op):
-        return rescaled(op, {0: 1})        # copies
-
-    def carried(self, op):
-        return op.inputs
-
     def dependence(self, op):
         return Dependence()     # its input's entries copied
 
     def own_gains(self, op):
         return own_first(MOVES_COORDINATES)
 
-    def init_parity(self, op, xs, sweep):
-        return xs[0]
-
-    def copy_flow(self, op, copies, shared):
-        """The new axes the input is copied along, and those copying (or repeating: groups of equal slices) an input
-        axis it is a copy along."""
-        return frozenset(j for j, i in enumerate(op.attrs["sources"])
-                         if i is None or i in copies[0])
-
     def exact_quantities(self, op):
         return ("forward", "delta")     # copies; the gradient sums over them
-
-    def copy_axes(self, op, repeated=False):
-        ins, outs = op.inputs[0].dims, op.output.dims
-        return tuple(j for j, src in enumerate(op.attrs["sources"])
-                     if src is None or (repeated and outs[j] is not ins[src]))
 
     def validate_shape(self, op, ctx) -> None:
         x = op.inputs[0].dims

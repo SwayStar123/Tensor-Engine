@@ -461,12 +461,13 @@ def test_decay_approaching_one_has_growing_effective_memory():
                         "establish a contraction gap"]
     assert not any("declares growing memory" in issue for issue in d.issues)
 
-    totals = []
     for length in (16, 64):
         x = torch.ones(1, length, 1, 1)
-        decay = torch.full_like(x, 1 - 1 / length)
-        totals.append(delta_rule(x, x, x, decay, erase=False)[0, -1, 0, 0].item())
-    assert totals[1] / totals[0] == pytest.approx(4, rel=0.06)
+        alpha = 1 - 1 / length
+        decay = torch.full_like(x, alpha)
+        total = delta_rule(x, x, x, decay, erase=False)[0, -1, 0, 0].item()
+        # The geometric sum divided by length is exactly 1 - alpha^length, not just its asymptote.
+        assert total / length == pytest.approx(1 - alpha**length, rel=length * torch.finfo(x.dtype).eps)
 
 
 def test_erasure_requires_beta_k_squared_bounded():

@@ -14,7 +14,7 @@ from ..errors import DerivationError
 from ..exponents import ONE
 from ..graph import Dim, conv_extent, graph_inputs, parameter_axes
 from . import contractions, term
-from .correspondence import agrees, labelled, placed
+from .correspondence import agrees, coefficient, labelled, placed
 
 if TYPE_CHECKING:
     from .rules import Transfer
@@ -93,7 +93,7 @@ class Reading:
             from ..primitives import of
             op = y.producer
             definition = of(op).defn(op)
-            require(op.inputs == xs and y.dims == dims(t) and agrees(cell, definition.out, op),
+            require(op.inputs == xs and y.dims == dims(t) and agrees(cell, definition.out, op, factor),
                     t, "the same computation and labelled axes in the expanded definition")
             from .rules import instantiate
             instantiate(op, definition.out, of(op).rule_set, requested=cell)
@@ -190,13 +190,15 @@ def matmul(product, scaled, frames):
     return build
 
 
-def reduction(t):
+def reduction(t, axes, over, how, kept, table):
     def build(g, name, factor, x):
-        axes = tuple(t.arg.labels.index(l) for l in t.over)
-        if all(l.sort == term.POSITION for l in t.over):
-            return g.position_reduce(x, name, axes=axes, operation=t.how)
-        require(all(l.sort == term.FEATURE for l in t.over), t, "a homogeneous reduction axis")
-        return g.feature_reduce(x, tuple(l.dim for l in t.over), dims(t), name, t.how, axes, False)
+        if over[0].sort == term.POSITION:
+            result = g.position_reduce(x, name, axes=axes, operation=how, keepdim=kept, table=table)
+        else:
+            result = g.feature_reduce(x, tuple(l.dim for l in over), dims(t), name, how, axes, kept)
+        if isinstance(t, term.Co):
+            result.producer.attrs["factor"] = factor
+        return result
     return build
 
 
@@ -233,10 +235,11 @@ def selected(t, parts):
     def build(g, name, factor, s, v):
         k = sel.executed_k
         require(sel.arg is scores and isinstance(eps, (int, float)) and isinstance(scale, (int, float))
-                and isinstance(k, (int, Dim)) and dims(parts[1]) and dims(parts[1])[0] == sel.along.dim,
+                and isinstance(k, (int, Dim, term.ScaledCount)),
                 t, "a supported selection count and a fixed score scale")
-        return g.route(s, v, sel.along.dim, k if isinstance(k, Dim) else ONE, name, normalize=normalize,
-                       top_base_size=k if isinstance(k, int) else None, eps=eps, scale=factor, base_scale=scale)
+        base = k.base_size if isinstance(k, term.ScaledCount) else k if isinstance(k, int) else None
+        return g.route(s, v, sel.along.dim, k if isinstance(k, Dim) else sel.k, name, normalize=normalize,
+                       top_base_size=base, eps=eps, scale=factor, base_scale=scale)
     return build
 
 
@@ -261,8 +264,9 @@ def constant(t, c, op, scaled=False):
                 "a fixed scalar or a registered table contract")
         if op == "add":
             return g.offset(x, name, value=c.value)
-        require(c.value != 0, t, "a nonzero constant multiplier")
-        return g.scale(x, factor if scaled else ONE, name, base_factor=c.value if op == "mul" else 1 / c.value)
+        k = coefficient(op, c)
+        require(k is not None, t, "a nonzero finite constant multiplier")
+        return g.scale(x, factor if scaled else ONE, name, base_factor=k)
     return build
 
 

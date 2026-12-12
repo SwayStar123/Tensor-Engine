@@ -41,7 +41,6 @@ def varying(shape) -> torch.Tensor:
     return torch.full(tuple(shape), float("nan"), dtype=torch.float64)
 
 
-
 def copies(fn: Callable, shapes: list) -> tuple[list, torch.Tensor]:
     """For a map each of whose output entries is a copy of one entry of its inputs or a constant it inserts (a gather:
     reshape, permute, select, concatenate, pad, crop, nearest resize, broadcast): run ``fn`` (inputs -> output) on
@@ -97,6 +96,4 @@ def gather_constants(index: list, inserted: torch.Tensor, constants: list) -> to
 
 
 class Gather:
-    """The liveness rules of an op without a parameter whose executed function is a gather (`copies`); a mixin listed
-    before `Primitive`."""
-    flip_sum = True             # each output entry is a sum of input entries (`Primitive.flip_sum`)
+    """A parameter-free copy or insertion of entries."""

@@ -14,7 +14,7 @@ from ..graph import Dim, Op, exact_count
 from ..index_maps import IndexMap, Map, ask, unknown
 from . import term
 
-SORTS = {term.BATCH: "b", term.POSITION: "p", term.KEY: "k", term.FEATURE: "f", term.ENTRIES: "e"}
+SORTS = {term.BATCH: "b", term.POSITION: "p", term.KEY: "k", term.FEATURE: "f", term.ENTRIES: "e", term.STORAGE: "s"}
 RELATIONS = {"identity": "identity", "pfx": "prefix", "across": "across", "all": "all", "top": "top"}
 
 
@@ -50,7 +50,7 @@ def _unplaced(defn):
     return any(l.sort == term.STORAGE or l == term.UNPLACED for t in _inputs(defn).values() for l in t.labels)
 
 
-def _encode(op: Op, defn: term.Defn, query="reads.term") -> str:
+def _encode(op: Op, defn: term.Defn, query="reads.term", *, function=None, visibility=True) -> str:
     labels: dict[term.Label, int] = {}
     nodes = term.walk(defn.out)
     ids = {id(t): k for k, t in enumerate(nodes)}
@@ -166,7 +166,8 @@ def _encode(op: Op, defn: term.Defn, query="reads.term") -> str:
         if isinstance(t, term.Ein):
             return f"ein {own} {ns(t.args)}"
         if isinstance(t, term.Co):
-            return f"co {own} {core._name(t.fn)} {ns(t.args)}"
+            fn = core._name(t.fn) if function is None else function(t)
+            return f"co {own} {fn} {ns(t.args)}"
         if isinstance(t, term.Red):
             additive = t.how == "sum"
             if query == "reads.member":
@@ -187,6 +188,8 @@ def _encode(op: Op, defn: term.Defn, query="reads.term") -> str:
     leaves = _inputs(defn)
 
     def dims(t, labs) -> str:
+        if any(l.sort == term.STORAGE for l in labs):
+            return "0"
         pairs = zip(t.dims, feature_labels(t, labs))
         slots = (f"{core._name(d.name)} {labels.setdefault(lab, len(labels))}" for d, lab in pairs)
         return " ".join([str(len(t.dims)), *slots])
@@ -202,7 +205,7 @@ def _encode(op: Op, defn: term.Defn, query="reads.term") -> str:
         extent = lab.dim if lab.extent == "infer" and lab.dim is not None else lab.extent
         if isinstance(extent, Dim) and extent.extent is not None:
             extent = extent.extent
-        if lab.sort == term.KEY and lab in bands:
+        if visibility and lab.sort == term.KEY and lab in bands:
             from ..primitives.base import own_pairs, visible_keys
             sources = [x for x in leaves.values() if lab in x.labels]
             if len(sources) == 1:
@@ -213,7 +216,7 @@ def _encode(op: Op, defn: term.Defn, query="reads.term") -> str:
                     plain = int(visible_keys(source) is None)
                     return f"pair {base} {scale} {coord} {plain} 0 0 _"
         attrs = op.attrs
-        if lab.sort == term.KEY and "plain_rows" in attrs:
+        if visibility and lab.sort == term.KEY and "plain_rows" in attrs:
             from ..exponents import ONE
             from ..index_maps import at_least
             if isinstance(extent, Dim):
@@ -228,7 +231,7 @@ def _encode(op: Op, defn: term.Defn, query="reads.term") -> str:
         return f"{SORTS[lab.sort]} {base} {scale} {size(extent)}"
 
     masks = []
-    for i, leaf in leaves.items():
+    for i, leaf in leaves.items() if visibility else ():
         if not any(l.sort == term.POSITION for l in leaf.labels):
             continue
         for k in leaf.labels:

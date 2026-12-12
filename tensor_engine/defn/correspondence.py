@@ -5,11 +5,12 @@ Local labels may be renamed, but their occurrences, physical order and incidence
 """
 from __future__ import annotations
 
-from dataclasses import fields
+import math
+from dataclasses import fields, replace
 
 from ..exponents import ONE
 from ..graph import Dim
-from . import term
+from . import contractions, term
 from .mask import Inverted
 
 
@@ -35,9 +36,58 @@ def placed(x, t):
     return all(_axis(a, b) for a, b in zip(axes, t.labels, strict=True))
 
 
-def agrees(cell, actual, op):
+def coefficient(op, c):
+    """The executed base factor of a literal scale, never a buffer, shaped value or callback."""
+    if not isinstance(c, term.Const) or c.labels or c.like is not None or not isinstance(c.value, (float, int)):
+        return None
+    if not c.value or not math.isfinite(c.value):
+        return None
+    k = c.value if op == "mul" else 1 / c.value
+    return k if k and math.isfinite(k) else None
+
+
+def _scale(source, op, factor):
+    """Factor out exactly the scalar stored by the graph; its remaining Fac is the declared multiplier."""
+    inner, expected = source, ONE
+    match source:
+        case term.Co(fn="mul", args=(x, term.Fac(labels=()))):
+            inner, expected = x, factor
+    match inner:
+        case term.Co(fn="mul" | "div" as fn, args=(arg, term.Const() as c)):
+            k = coefficient(fn, c)
+        case term.Co(fn="mul", args=(term.Const() as c, arg)):
+            k = coefficient("mul", c)
+        case _:
+            return None
+    if k is None or op.attrs.get("base_factor") != k or op.factor != expected:
+        return None
+    return term.co("mul", arg, term.Fac())
+
+
+def _mean(actual, op):
+    """Cancel the relative count against the declared factor, leaving exactly one division by the count."""
+    parts = contractions.scaled_reduction(actual)
+    if not parts or "base_factor" in op.attrs:
+        return actual
+    reduction, kept, ratio = parts
+    if kept or ratio is None or op.factor != -ratio.growth:
+        return actual
+    return replace(reduction, how="mean")
+
+
+def agrees(cell, actual, op, factor):
     """Match the emitted term to the source with a consistent alpha-renaming at this instruction."""
     source = cell.node
+    if (isinstance(actual, term.Co) and actual.fn == "mul" and isinstance(actual.args[0], term.Input)
+            and isinstance(actual.args[1], term.Fac) and "base_factor" in op.attrs):
+        source = _scale(source, op, factor)
+        if source is None:
+            return False
+        factor = op.factor  # _scale checked the literal and its optional Fac
+    elif op.attrs.get("base_factor", 1.) != 1.:
+        return False
+    if isinstance(source, term.Red) and source.how == "mean":
+        actual = _mean(actual, op)
     # A sum builder always emits its (possibly unit) multiplier.
     if (isinstance(source, (term.Ein, term.Red)) and isinstance(actual, term.Co) and actual.fn == "mul"
             and isinstance(actual.args[1], term.Fac) and op.factor == ONE and "base_factor" not in op.attrs):
@@ -70,6 +120,8 @@ def agrees(cell, actual, op):
             if (a, b) in seen:
                 return True
             seen.add((a, b))
+            if isinstance(a, term.Fac):
+                return op.has_factor and op.factor == factor
             if isinstance(a, term.Slot):
                 return slots.setdefault(a, b) is b
             if isinstance(a, term.Param):
@@ -80,6 +132,8 @@ def agrees(cell, actual, op):
                 return same(a.args, b.args[::-1])
             return all(same(getattr(a, f.name), getattr(b, f.name)) for f in fields(a)
                        if f.name not in ("labels", "name", "axes"))
+        if isinstance(a, term.CountRatio):
+            return a == b
         if isinstance(a, Inverted):
             return a == b and not callable(a.rate)
         if isinstance(a, term.ScaledCount) and isinstance(b, int):
@@ -101,6 +155,8 @@ def labelled(t):
     if len(set(t.labels)) != len(t.labels):
         return False
     if isinstance(t, term.Co):
+        if t.fn == "where" and t.labels == t.args[1].labels:
+            return all(set(a.labels) <= set(t.labels) for a in t.args)
         return t.labels == tuple(dict.fromkeys(l for arg in t.args for l in arg.labels))
     if isinstance(t, term.Red):
         if len(set(t.over)) != len(t.over) or not set(t.over) <= set(t.arg.labels):
