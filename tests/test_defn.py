@@ -12,7 +12,8 @@ from tensor_engine.primitives import of
 from tests.defn_corpus import corpus, graph
 from tests.lipschitz_harness import build
 
-KINDS = ("act", "attend", "delta_rule", "depth_push", "depth_read", "depth_stack", "linear", "norm", "route")
+KINDS = ("act", "attend", "delta_rule", "depth_push", "depth_read", "depth_stack", "linear", "norm", "pool",
+         "route")
 
 
 @pytest.mark.parametrize("make,base,inputs", [pytest.param(*case, id=name) for name, case in corpus(KINDS).items()])
