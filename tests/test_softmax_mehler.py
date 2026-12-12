@@ -88,5 +88,5 @@ def test_the_root_enclosure_holds_equal_weights_exactly():
 
 
 def test_a_root_the_series_cannot_resolve_is_refused():
-    with pytest.raises(DerivationError, match="binomial-series enclosure"):
-        feature_softmax.member_moments(4, 1.0)
+    with pytest.raises(DerivationError, match="only enclosed in"):
+        feature_softmax.member_moments(4, 2.0)
