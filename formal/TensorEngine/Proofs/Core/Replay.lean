@@ -835,13 +835,16 @@ private def orElseRefused (a : Expr) : Bool :=
 #guard orElseRefused (.maxOf (.var .sigma))
 #guard !orElseRefused (.var .sigma)
 
--- Replaying effects under a prune is a model error, not a symbolic comparison.
-#guard
-  let env : Env := { op := { kind := "" }, xs := [], p := Option.none, ctx := {} }
-  let e := Expr.prune (.seq (.require .unit .unit) (.var .sigma))
+-- Replaying effects under a prune is a model error, even if an empty alternative hides them.
+private def effectfulPruneRefused (b : Expr) : Bool :=
+  let env : Env := { op := { kind := "" }, xs := [[("$0", 1)]], p := Option.none, ctx := {} }
+  let e := Expr.prune b
   match ((e.specialize env {} []).run ([], [])).run.run' {} with
   | .error m => m == "a prune over effects"
   | .ok _ => false
+
+#guard effectfulPruneRefused (.seq (.require .unit .unit) (.var .sigma))
+#guard effectfulPruneRefused (.cat (.orElse (.require .unit (.input 0)) .unit) (.input 0))
 
 /-! ### Minima at the result -/
 

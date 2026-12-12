@@ -544,11 +544,12 @@ partial def Expr.specialize (env : Env) (own : Own) (tainted : List String) : Ex
   | .times b r => return .times (← b.specialize env own tainted) r
   | .maxOf b => return .maxOf (← b.specialize env own tainted)
   | .prune b => do
+    -- An empty orElse arm can perform effects that specialization discards. Acting may emit to another channel.
+    if b.has fun | .emit .. | .require .. | .regime .. | .acting .. | .actingClaim .. => true | _ => false then
+      liftM (throw "a prune over effects" : RuleM Unit)
     let b ← b.specialize env own tainted
     if !b.tainted tainted then return .prune b
     -- over unknowns: the terms `prune` keeps, selected (`pruneKept`), each evaluating `b` once more
-    if b.has fun | .emit .. | .require .. | .regime .. => true | _ => false then
-      liftM (throw "a prune over effects" : RuleM Unit)
     let ts ← eval env b
     -- Leave an unresolved prune for `linear` to refuse unless replay consumes the result as a maximum.
     let some kept := pruneKept ts | return .prune b

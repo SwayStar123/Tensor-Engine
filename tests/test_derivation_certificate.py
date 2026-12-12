@@ -498,7 +498,11 @@ def test_the_cores_coverage_and_forward_independence_are_within_the_engines(mode
         core_ = set(report.covered)
         assert core_ <= engine, core_ - engine
         if model == "mlp":
-            assert core_ == engine == {"W_in", "b_in", "b_h1", "b_out"}
+            # The engine accepts the exact identities. Their use for a sign update or a grown bias is upper only.
+            assert engine == {"W_in", "b_in", "b_h1", "b_out"}
+            assert not core_
+            row = plants._of(emitted[0].text.splitlines(), "why ").index("why desideratum non_lazy")
+            assert "claim readings are not shown attained" in report.rejected[row]
 
 
 @cache
@@ -549,11 +553,18 @@ def test_accepting_coverage_does_not_waive_a_nondegenerate_inputs_replay_error()
 
 @needs_core
 def test_attends_prune_over_unknowns_replays():
-    """The forward rows replay even where an unknown decides which attention term to prune."""
+    """Rebuild attend's non-lazy entry at the exact scores, probabilities and values, without a member fallback."""
     e = plants._attention()
     sums = [p for c, p in rests.pairs() if c == "equicorrelated_sum"]
-    report = _members(e, certificate.DECIDED, add=sums)
-    assert _forward_row(e, "attn") not in report.rejected
+    product = "contraction forward product law"
+    drop = (assumptions.non_lazy_tensor("attn").name,
+            assumptions.nondegenerate_read("scores", "probs", 0, "input").name)
+    # Supply the downstream norm's independent obligations so a refusal at attend cannot be hidden.
+    add = (*sums, product, assumptions.non_lazy_tensor("ln_f").name, attained_divisors("attn").name)
+    report = _members(e, certificate.DECIDED | {"kind M"}, drop=drop, add=add)
+    assert report.reads and set(drop).isdisjoint(report.stated), _rejections(report)
+    assert all(product in ps for _, ps in report.reads.values())
+    assert not any("prune" in v for v in _rejections(report))
 
 
 def _context(assumptions: Assumptions, channel: str):

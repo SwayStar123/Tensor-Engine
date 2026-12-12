@@ -9,10 +9,12 @@ from unittest import mock
 from urllib.parse import quote
 
 from tensor_engine import ADAM, MUON, Assumptions, Graph, certificate, core, derive_for, rulecheck_fields
+from tensor_engine.assumptions import GradientScale
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Envelope, Mono
 from tensor_engine.lp import Polyhedron
 from tensor_engine.model_zoo import models as M
+from tensor_engine.objectives import MSE
 from tests.plants import Plant
 
 CLEAN = "mu[b_h1]"      # certified strictly
@@ -363,10 +365,30 @@ def _rejected(row, reason: str):
     return lambda report: reason in report.rejected.get(row() if callable(row) else row, "")
 
 
-def _kept(report) -> bool:
-    """The listed W_in row lacks its own premise even though other members are stated."""
+@cache
+def _gain_emitted():
+    """A covered non-lazy row: an input gain at init, unlike a linear map's upper-only sign update."""
+    g = Graph()
+    d = g.dim("d", width=1)
+    w = g.gain(g.input("x", d, encoding="dense"), "w", dims=(d,))
+    g.loss(g.linear(w, g.dim("out"), "b"), MSE)
+    a = Assumptions(gradient_scale=GradientScale.INIT)
+    return certificate.emit(lambda: derive_for(g, ADAM, a))[1][0]
+
+
+def _gain_row(old="", new="", stated=True):
+    lines = _gain_emitted().text.splitlines()
+    if old:
+        lines = [line.replace(old, new) if line.startswith(("op 0 ", "assume ")) else line for line in lines]
+    if stated:
+        lines.append("stated non-lazy%20tensor%20at%20w")
+    return _checked(lines, rebound=True, of=_gain_emitted)
+
+
+def _missing_gain_premise(report) -> bool:
+    """The listed gain row lacks its own premise even though another member is stated."""
     why = report.rejected.get(_desideratum_row(), "")
-    return "rests on non-lazy tensor at W_in, not stated" in why
+    return "rests on non-lazy tensor at w, not stated" in why
 
 
 def _new_row() -> int:
@@ -374,7 +396,7 @@ def _new_row() -> int:
 
 
 def _desideratum_row() -> int:
-    return _of(_lines(), "why ").index("why desideratum non_lazy")
+    return _of(_gain_emitted().text.splitlines(), "why ").index("why desideratum non_lazy")
 
 
 def _calls_in(lines: list[str], pattern: str, replacement) -> list[str]:
@@ -685,26 +707,25 @@ PLANTS = {
               silent=lambda r: not _reads_unbound(r), core=True),
         # M3: a desideratum row only where the derivation enables it, on its premise, at its op's budget, of an op the
         # core shows covered, and in the strict check only where its op's calls replay
-        Plant(lambda: _assume("ds=non_lazy|", "ds="), _clean, fired=_rejected(_desideratum_row, "does not enable"),
-              silent=_kept, core=True),
-        Plant(_clean, lambda: _op("budget", "1"), fired=_kept,
+        Plant(lambda: _gain_row("ds=non_lazy|", "ds="), _gain_row,
+              fired=_rejected(_desideratum_row, "does not enable"),
               silent=lambda r: _desideratum_row() not in r.rejected, core=True),
-        Plant(lambda: _checked([line.replace("budget=1", "budget=width:1") if line.startswith("op ") else line
-                                for line in _lines()], rebound=True),
-              _clean, fired=_rejected(_desideratum_row, "no op's forward term and single own-change term"),
-              silent=_kept, core=True),
+        Plant(lambda: _gain_row(stated=False), _gain_row, fired=_missing_gain_premise,
+              silent=lambda r: _desideratum_row() not in r.rejected, core=True),
+        Plant(lambda: _gain_row("budget=1", "budget=width:1"), _gain_row,
+              fired=_rejected(_desideratum_row, "no op's forward term and single own-change term"),
+              silent=lambda r: _desideratum_row() not in r.rejected, core=True),
         # a share below 1 stays the engine's on a contraction (fan-in past fan-out): W_h1 made one reads it
         Plant(lambda: _contraction(True), lambda: _contraction(False),
               fired=_rejected(_share_row, BELOW_ONE), silent=lambda r: "share" not in r.rejected.get(_share_row(), ""),
               core=True),
-        Plant(lambda: _op("stream", "s"), lambda: _op("stream", "-"),
-              fired=_rejected(_desideratum_row, "W_in is in stream s"),
+        Plant(lambda: _gain_row("stream=-", "stream=s"), _gain_row,
+              fired=_rejected(_desideratum_row, "w is in stream s"),
               silent=lambda r: _desideratum_row() not in r.rejected, core=True),
-        # the core rebuilds each op's non-lazy row: imposed at an op it shows covered (W_in), refused where x* misses
-        # it at one it does not (W_h1, whose delta call 17 reads propagation_split upper only)
-        Plant(lambda: _op("budget", "width:-1"), lambda: _op("budget", "1"),
-              fired=_uncertified(CLEAN, "x* violates a row the recipe imposes (the non-lazy row of W_in)"),
-              silent=_certified(CLEAN), core=True),
+        # The gain's covered row is imposed; a missed row of the uncovered W_h1 needs its member premise.
+        Plant(lambda: _gain_row("budget=1", "budget=width:-1"), _gain_row,
+              fired=_uncertified("mu[w]", "x* violates a row the recipe imposes (the non-lazy row of w)"),
+              silent=_certified("mu[w]"), core=True),
         Plant(lambda: _op("budget", "width:-1", op=3, omit="non-lazy tensor at W_h1"),
               lambda: _op("budget", "width:-1", op=3),
               fired=_uncertified(CLEAN, "x* misses the non-lazy row of W_h1, and the core does not show the "

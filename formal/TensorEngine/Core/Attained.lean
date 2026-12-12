@@ -3,11 +3,9 @@
    (`gradNode`, `Core/Gradient.lean`).
 
    Direct forward terms need an attained passthrough row for their role (`directPremises`).
-   A claim reading is attained unless `Claim.unattained` is the op's decision, or an UPPER claim has a term
-   without a witness in `positivity.ATTAINS`. A witness matches the kind, direction, variant and result slot,
-   names only the operands and is attained (exact, lower or conditional with no structural gate, on a stated
-   premise) or shares an attained row's role (`Generated/Readings.lean`; trusted: role and slot fix the value).
-   Every variant must attain it: the engine decides the variant. -/
+   Every classified role needs an attainment witness, even for an exact claim. A witness matches the kind,
+   direction, variant and result slot, names only the operands and has no unresolved structural gate
+   (`Generated/Readings.lean`; trusted: role and slot fix the value). -/
 import TensorEngine.Core.CertData
 import TensorEngine.Core.Gradient
 import TensorEngine.Rules.Gen
@@ -68,7 +66,7 @@ def helperUsed (env : Env) (e : Expr) (args : Used) : Used :=
 mutual
 /-- The claims `e` reads in `env`, a superset of those the engine logs: an absent sum or difference logs none, a
     binding's only where a reference uses it (`lets`), a requirement's none; what is emitted or read as a regime always
-    counts, as does a branch left after specialization. -/
+    counts. A string fixed by the graph or assumptions selects only its arm, even under a decided condition. -/
 def usedExpr (env : Env) (lets : List (String × Used)) : Expr → Used
   | .none => ⟨some [], true, some []⟩
   | .change i => ⟨some [], env.dxs[i]? == some Option.none, some []⟩
@@ -99,6 +97,12 @@ def usedExpr (env : Env) (lets : List (String × Used)) : Expr → Used
   | e@(.propagationGain fi fo share _) => helperUsed env e
       (((usedExpr env lets fi).join (usedExpr env lets fo) false).join (usedExpr env lets share) false)
   | e@(.sumGains b _) | e@(.effectiveCount b _) => helperUsed env e (usedExpr env lets b)
+  | .ite (.strIn s choices) a b =>
+    -- A surrounding choice (e.g. broadcast mean) does not make the op's kind unknown. An each slot may vary.
+    let fixed := if (s.decided env {}).isEmpty then (({ env with item := none }.str s).run' {}).toOption else none
+    match fixed with
+    | some v => if choices.contains v then usedExpr env lets a else usedExpr env lets b
+    | none => (usedExpr env lets a).join (usedExpr env lets b) false
   | .ite c a b => ((usedCond env lets c).join (usedExpr env lets a) false).join (usedExpr env lets b) false
   | .case _ cs => usedCases env lets cs
   | .acting parts _ _ _ => usedParts env lets parts
@@ -144,11 +148,16 @@ def variants (g : GOp) : List String :=
       (·.variant)).eraseDups
   else [""]
 
-/-- The table's rows of `claim` read by op `g` in `direction` under `variant` at result slot `slot` (`none`: any). -/
-def readingRows (g : GOp) (direction claim variant : String) (slot : Option Nat) : List Generated.Reading :=
-  Generated.readings.filter fun r => r.kind == Protocol.str g.fields "kind" "_" && r.direction == direction &&
-    r.claim == claim && r.variant == variant && r.operands.all (operandNames g).contains &&
-    slot.all fun i => r.slot == toString i || "_" ++ r.slot == (operandNames g).getD i ""
+def claimRows (g : GOp) (direction claim : String) : List Generated.Reading :=
+  let kind := Protocol.str g.fields "kind" "_"
+  Generated.readings.filter fun r => r.kind == kind && r.direction == direction && r.claim == claim
+
+/-- Only roles naming the op's operands and, for an input gradient, its result slot. -/
+def readingRows (g : GOp) (rows : List Generated.Reading) (variant : String) (slot : Option Nat) :
+    List Generated.Reading :=
+  let names := operandNames g
+  rows.filter fun r => r.variant == variant && r.operands.all names.contains &&
+    slot.all fun i => r.slot == toString i || "_" ++ r.slot == names.getD i ""
 
 /-- The roles of direct terms returned by the specialized rule. A claim's arguments, a discarded
     effect and an unused binding do not by themselves route terms to the output. -/
@@ -176,27 +185,28 @@ def directPremises (c : Cert) (g : GOp) (taken : List Expr) : Option (List Strin
   if roles.isEmpty then return []
   let vs := variants g
   guard (!vs.isEmpty)
+  let table := claimRows g "forward" "passthrough"
   let used ← vs.flatMapM fun v =>
-    let rows := readingRows g "forward" "passthrough" v Option.none
+    let rows := readingRows g table v Option.none
     roles.mapM fun role => rows.find? fun r => r.role == role && readingAttained c r
   pure ((used.map (·.premise)).filter (!·.isEmpty))
 
-/-- `claim`'s reading by op `g` in `direction` (at result slot `slot`) is attained under every variant the op may take,
-    on stated premises: each term has rows, each attained or of the same role (the same value) as an attained row, so
-    the claim's max reaches it. -/
+/-- The op's own unattainment decision is not discharged here. Otherwise every possible role of the
+    reading needs a witness of that role, in each applicable variant. An upper bound additionally needs a
+    row for every term. Only where this use has no rows do we rely on an exact or lower claim alone:
+    its bound already supplies the lower reading under the claim's premises, with no role-specific gate. -/
 def attainedAt (c : Cert) (g : GOp) (direction claim : String) (slot : Option Nat := Option.none) :
     Option (List String) := do
   guard (!Generated.unattainedClaims.contains claim)
-  let some n := Generated.upperClaims.lookup claim | return []
-  let vs := variants g
-  guard (!vs.isEmpty)
-  let used ← vs.flatMapM fun v => do
-    let rows := readingRows g direction claim v slot
+  let table := claimRows g direction claim
+  let required := (Generated.upperClaims.lookup claim).getD 0
+  if table.isEmpty && required == 0 then return []
+  let used ← (variants g).flatMapM fun v => do
+    let rows := readingRows g table v slot
+    guard ((List.range required).all fun i => rows.any (·.term == i))
     let reached := rows.filter (readingAttained c)
-    (List.range n).flatMapM fun t => do
-      let own := rows.filter (·.term == t)
-      guard (!own.isEmpty)
-      own.mapM fun r => reached.find? (·.role == r.role)
+    (rows.map (·.role)).eraseDups.mapM fun role => reached.find? (·.role == role)
+  guard (!used.isEmpty)
   pure ((used.map (·.premise)).filter (!·.isEmpty))
 
 /-- The selected witnesses' premises, or none if a result reading lacks a witness. -/
@@ -208,7 +218,7 @@ def witnesses (c : Cert) (g : GOp) (direction : String) (taken : List Expr) (use
 
 /-- `e` gives a value in `env` (at the branches the bound fields pick, a decided fact's the engine's) and every claim
     it reads there is attained in `direction` at `slot`: the claims of its branches taken as `replay` takes them
-    (`Expr.specialize`), or, where a decided fact picks a branch, of every branch (`usedExpr` of `e`). -/
+    (`Expr.specialize`), or, where a decided fact picks a branch, of every possible branch (`usedExpr` of `e`). -/
 def attainedRun (c : Cert) (j : Nat) (g : GOp) (own : Own) (direction : String) (slot : Option Nat)
     (env : Env) (e : Expr) : Option (List String) := do
   let .ok (.ok (taken, chosen, condClaims)) := ((e.specialize env own []).run ([], [])).run.run' {} | none
