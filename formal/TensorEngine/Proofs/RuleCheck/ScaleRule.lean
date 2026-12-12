@@ -65,18 +65,15 @@ theorem pruneBelow_iff (a b : Exp) :
         by_contra hn
         simp only [List.mem_append, not_or] at hn
         exact hne (by rw [get_eq_zero_of_not_mem a x hn.2, get_eq_zero_of_not_mem b x hn.1])
-      have := h (x, get b x - get a x) ⟨x, ⟨hmem, by simp [sub_eq_zero, Ne.symm hne]⟩, by simp [sub_eq_zero, Ne.symm hne]⟩
-      simp only [sub_eq_zero, hx] at this
-      rcases this with h | h <;> simp_all
-    · rintro h ⟨k, q⟩ ⟨x, ⟨hx, hne⟩, hq⟩
-      split_ifs at hne hq with hz
-      · simp at hne
-      · simp only [Option.some.injEq, Prod.mk.injEq] at hq
-        obtain ⟨rfl, rfl⟩ := hq
-        by_cases hs : k.startsWith "$" = true
-        · have := h k hs
-          simp [this] at hz
-        · simp_all
+      have hz : b.get x - a.get x ≠ 0 := sub_ne_zero.mpr (Ne.symm hne)
+      have := h (x, b.get x - a.get x) ⟨x, hmem, by simp [hz]⟩
+      simp [hz, hx] at this
+    · rintro h ⟨k, q⟩ ⟨x, hx, hq⟩
+      split_ifs at hq with hz
+      obtain ⟨rfl, rfl⟩ := hq
+      by_cases hs : k.startsWith "$" = true
+      · exact absurd (sub_eq_zero.mpr (h k hs).symm) hz
+      · simp_all
   simp only [pruneBelow, Bool.and_eq_true, hle, hgap, and_comm]
 
 theorem mem_prune_of_kept (ts : List Exp) (j : Nat) (hj : j < ts.length)

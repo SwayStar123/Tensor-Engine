@@ -7,6 +7,7 @@ import TensorEngine.AbsInt.Law
 import TensorEngine.AbsInt.Obligation
 import TensorEngine.AbsInt.Pre.Reduce
 import TensorEngine.Proofs.RuleCheck.Forward2Basic
+import TensorEngine.Proofs.RuleCheck.ScaleRule
 
 namespace TensorEngine.AbsInt
 
