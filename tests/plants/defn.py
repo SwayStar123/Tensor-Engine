@@ -48,6 +48,21 @@ def _direction(reverse):
     return reads._encode(op, term.Defn(replace(r, reverse=reverse)))
 
 
+def _unnamed(growing, contraction):
+    g = Graph()
+    d = g.dim("d", width=int(growing))
+    op = g.act(g.input("x", d, encoding=DENSE), "relu").producer
+    i = term.feature(d)
+    source = term.Input((term.B, term.P, i), 0)
+    value = term.ein((term.B, term.P), source) if contraction else term.red("sum", (i,), source)
+    return counts.forward_sums(op, term.Defn(term.co("add", source, value)), ())
+
+
+def _unknown(known):
+    axis = term.Label("pos", term.POSITION, extent=3 if known else "infer")
+    return counts.length(term.red("sum", (axis,), term.Input((term.B, axis), 0)))
+
+
 def _linear(rank: int):
     """`Linear.defn` of a linear op whose input keeps its first ``rank`` dims (d, e), against a parameter reading both."""
     g = Graph()
@@ -63,6 +78,9 @@ PLANTS = {"tensor_engine.defn.term:walk": guards(_cycle, (False,), [(True,)], ra
                                                                    raises=DerivationError),
           "tensor_engine.defn.term:laid_out": guards(_laid_out, ("dg",), [("dd",), ("d",)]),
           # a summed feature label naming no input or parameter slot has no coordinate to anchor
-          "tensor_engine.defn.counts:forward_sums.<locals>.total": guards(_forward_sums, ("d",), [("g",)]),
+          "tensor_engine.defn.counts:inventory.<locals>.total": guards(_forward_sums, ("d",), [("g",)]),
+          "tensor_engine.defn.counts:_display": guards(_unnamed, (False, False), [(True, True), (True, False)],
+                                                        raises=DerivationError),
+          "tensor_engine.defn.counts:_terms": guards(_unknown, (True,), [(False,)], raises=DerivationError),
           # an input with fewer dims than the parameter side it reads has no labelling of that side
           "tensor_engine.primitives.linear:Linear.defn": guards(_linear, (2,), [(1,)])}

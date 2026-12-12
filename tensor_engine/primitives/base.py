@@ -1209,7 +1209,7 @@ class Primitive:
         defn = _definition(self, op)
         if isinstance(defn.out, term.Fold):
             fold = defn.out
-            if fold.name and fold.step is not fold.stream and fold.stream in term.walk(fold.step):
+            if contractions.fold_sum(fold) and fold.step is not fold.stream and fold.stream in term.walk(fold.step):
                 return (Dim(SUMMED, fold.count),)
         if (axis := contractions.mixture_axis(defn.out)) is not None:
             return (Dim(AVERAGED, axis.terms),)
@@ -1220,7 +1220,8 @@ class Primitive:
         if averaged is not None:
             return (Dim(AVERAGED, averaged),)
         # A reduction's explicit features already have dims. Name its implicit axes once.
-        axes = {lab for t in term.walk(defn.out) if isinstance(t, (term.Red, term.Ein)) and t.name
+        axes = {lab for t in term.walk(defn.out)
+                if isinstance(t, term.Ein) or isinstance(t, term.Red) and t.how in ("sum", "mean")
                 for lab in contractions.summed(t)
                 if lab.sort in (term.BATCH, term.POSITION, term.KEY) and lab.count is not None}
         return (Dim(SUMMED, sum((lab.count for lab in axes), ONE)),) if axes else ()

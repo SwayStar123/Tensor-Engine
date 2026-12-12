@@ -1,4 +1,4 @@
-"""What a primitive's term says of its sums (D2): each named contraction, reduction and recurrence adds its summed
+"""What a primitive's term says of its sums (D2): each contraction, additive reduction and recurrence adds its summed
 labels' terms per output entry (`Primitive.forward_sums`). A label a `Sel` masks counts its selected entries; a
 one-hot operand's label selects one term, no sum. A summed feature label anchors its coordinate at the first input or
 parameter slot it names (`ForwardSum.axes`; its physical axis where an executed axis names it and the layout leaves
@@ -6,9 +6,9 @@ its slot unproven), unless a `Sel` keeps fewer than all its entries at some size
 of its selection's size (`ForwardSum.count_alias`)."""
 from __future__ import annotations
 
-from dataclasses import replace
-
-from ..exponents import ONE
+from ..errors import DerivationError
+from ..exponents import ONE, Mono
+from ..param_geometry import is_lookup_input
 from ..graph import Dim, Op
 from ..primitives.base import ForwardSum, feature_sum_axis
 from . import contractions, reads, term
@@ -21,8 +21,8 @@ def _support(t: term.Term, known: dict) -> dict:
         return {t.along: t}
     if isinstance(t, term.Co) and t.fn == "mul":
         return {lab: k for a in t.args for lab, k in known[a].items()}
-    if isinstance(t, term.Co) and t.fn == "div":
-        return known[t.args[0]]
+    if isinstance(t, term.Stop) or isinstance(t, term.Co) and t.fn in ("div", "neg"):
+        return known[t.operands[0]]
     return {}
 
 
@@ -36,17 +36,77 @@ def _anchor(op: Op, slot: tuple, axis: int | None):
                             x.dims[slot[2]])
 
 
-def forward_sums(op: Op, defn: term.Defn, counts: tuple[Dim, ...]) -> tuple[ForwardSum, ...]:
-    named = {lab: [s for s in found if s[0] != "out"] for lab, found in reads.slots(op, defn).items()}
+def _pick(mask, lab):
+    """For fixed free coordinates the predicate holds at most once along lab."""
+    if isinstance(mask, term.Pred) and mask.pred[0] == "=":
+        _, a, b = mask.pred
+        return (a == lab and lab not in term.pred(("coord", b)).labels
+                or b == lab and lab not in term.pred(("coord", a)).labels)
+    if isinstance(mask, term.Co) and mask.fn == "where":
+        cond, yes, no = mask.args
+        return lab not in cond.labels and _pick(yes, lab) and _pick(no, lab)
+    return False
 
+
+def _lookup(op, operand, lab):
+    if isinstance(operand, term.Input):
+        features = [l for l in operand.labels if l.sort == term.FEATURE]
+        return features == [lab] and is_lookup_input(op.inputs[operand.index])
+    if isinstance(operand, term.Co) and operand.fn == "where":
+        mask, _, fill = operand.args
+        return isinstance(fill, term.Const) and not fill.labels and fill.value == 0 and _pick(mask, lab)
+    return _pick(operand, lab)
+
+
+def _terms(lab, masks):
+    if lab in masks:
+        return masks[lab].k
+    if lab.count is not None or lab.dim is not None:
+        return lab.terms
+    if isinstance(lab.extent, Dim):
+        return lab.extent.size
+    if isinstance(lab.extent, int):
+        return ONE
+    if isinstance(lab.extent, Mono):
+        return lab.extent
+    raise DerivationError(f"sum over {lab.name} has no count")
+
+
+def _masks(t, known):
+    return {lab: sel for a in t.operands for lab, sel in known[a].items()}
+
+
+def length(t):
+    """Number of terms of a contraction, including a selection carried into an adjoint."""
     known = {}
+    for a in term.walk(t):
+        known[a] = _support(a, known)
+    masks = _masks(t, known)
+    return sum((_terms(l, masks) for l in contractions.summed(t)), ONE)
 
-    def total(what: str, labels, operands, at: dict) -> ForwardSum:
-        supports = {lab: k for a in operands for lab, k in known[a].items()}
-        length = sum((supports[lab].k if lab in supports else lab.terms for lab in labels), ONE)
+
+def _display(t, fallback, sizes, bounded=False):
+    if not t.name and not bounded and any(not n.le(ONE) for n in sizes):
+        raise DerivationError(f"an unnamed growing {fallback} needs an accumulation law")
+    return t.name or fallback
+
+
+def inventory(op: Op, defn: term.Defn, counts: tuple[Dim, ...]):
+    """Every accumulation site and its count. Two sites with the same display text remain two sites."""
+    named = {lab: [s for s in found if s[0] != "out"] for lab, found in reads.slots(op, defn).items()}
+    known = {}
+    nodes = term.walk(defn.out)
+    normal = reads.normalizers(op, defn, nodes) if any(isinstance(t, term.Co) and t.fn == "exp" for t in nodes) else {}
+
+    def total(t, labels):
+        supports = _masks(t, known)
+        sizes = tuple(_terms(lab, supports) for lab in labels)
+        how = t.how if isinstance(t, term.Red) else "contraction"
+        what = _display(t, how, sizes, t in normal)
         kept = [lab for lab in labels if lab.sort == term.FEATURE and (lab not in supports or supports[lab].every)]
         if unnamed := [lab.name for lab in kept if not named.get(lab)]:
             raise ValueError(f"{op.kind}: summed labels {unnamed} name no input or parameter slot")
+        at = dict(zip(t.over, t.axes)) if isinstance(t, term.Red) else {}
 
         def anchor(lab):
             axis = at.get(lab)
@@ -55,28 +115,24 @@ def forward_sums(op: Op, defn: term.Defn, counts: tuple[Dim, ...]) -> tuple[Forw
         axes = tuple(map(anchor, kept)) or None
         whole = [supports[lab].k for lab in kept if lab in supports]
         alias = next((d.name for d in counts if len(kept) == 1 and whole and d.size == whole[0]), None)
-        return ForwardSum(what, length, False, axes, count_alias=alias)
+        return ForwardSum(what, sum(sizes, ONE), t in normal, axes, count_alias=alias, fixed_sums_of=normal.get(t))
 
-    sums = []
-    nodes = term.walk(defn.out)
-    normal = reads.normalizers(op, defn, nodes) if any(isinstance(t, term.Co) and t.fn == "exp" for t in nodes) else {}
     for t in nodes:
         known[t] = _support(t, known)
-        if not isinstance(t, (term.Ein, term.Red, term.Rec, term.Fold)) or t.name is None:
-            continue
-        if isinstance(t, term.Ein):
-            summed = contractions.summed(t)
-            if not any(isinstance(a, term.Input) and a.one_hot and set(summed) & set(a.labels) for a in t.args):
-                sums.append(total(t.name, summed, t.args, {}))
-        elif isinstance(t, term.Red):
-            s = total(t.name, t.over, (t.arg,), dict(zip(t.over, t.axes)))
-            sums.append(replace(s, bounded=True, fixed_sums_of=normal[t]) if t in normal else s)
+        if isinstance(t, term.Rec):
+            yield t, ForwardSum(_display(t, "memory", [t.memory]), t.memory, False, None)
         elif isinstance(t, term.Fold):
-            sums.append(ForwardSum(t.name, t.count, False, axes=None))
-        else:
-            sums.append(ForwardSum(t.name, t.memory, False, axes=None))
-    unique = []
-    for s in sums:
-        if s not in unique:
-            unique.append(s)
-    return tuple(unique)
+            if contractions.fold_sum(t):
+                yield t, ForwardSum(_display(t, "depth", [t.count]), t.count, False, None)
+        elif isinstance(t, term.Ein) or isinstance(t, term.Red) and t.how in ("mean", "sum"):
+            labels = contractions.summed(t)
+            if not labels or len(labels) == 1 and any(_lookup(op, a, labels[0]) for a in t.operands):
+                continue
+            # Fixed window coordinates have no scaling count or graph slot.
+            if all(l.dim is None and l.count is None and isinstance(l.extent, int) for l in labels):
+                continue
+            yield t, total(t, labels)
+
+
+def forward_sums(op: Op, defn: term.Defn, counts: tuple[Dim, ...]) -> tuple[ForwardSum, ...]:
+    return tuple(s for _, s in inventory(op, defn, counts))
