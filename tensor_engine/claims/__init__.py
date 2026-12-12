@@ -375,6 +375,8 @@ def generated_files() -> dict[Path, str]:
     files[GENERATED_DIR / "Rests.lean"] = rests.lean()
     from .attainment import readings_lean       # (it reads the primitives, which import the claims)
     files[GENERATED_DIR / "Readings.lean"] = readings_lean()
+    from ..rulelang.lean import desiderata_lean
+    files[GENERATED_DIR / "Desiderata.lean"] = desiderata_lean()
     return files
 
 

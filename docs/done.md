@@ -2585,3 +2585,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Floor bound and saturate in the core (2026-12-12, R0).** Over-stated reads (share at bound 1, a floored divisor's
   branch, an inexact saturation) bound no lower-bound row; per-op floor premises (`Generated.readingsAt`);
   `Proofs/Core/Floor.lean`. Strict 9 of 355; floor bound 205 → 0.
+- **Nondegenerate desideratum and attend's prune in the core (2026-12-12, R0).** The desideratum's rows rebuilt per op
+  from its forward call's enforced regime reads at exact scales (`Cert.nondegenerateRows`, `Generated.desideratumKinds`);
+  an exact scale through inputs it does not read; a prune over unknowns where none decides a comparison
+  (`pruneKept`, `Proofs/Core/Prune.lean`). llama-dense and gpt stacks no longer need symbolic branch.
