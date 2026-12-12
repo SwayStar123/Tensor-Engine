@@ -1,4 +1,5 @@
-import TensorEngine.Proofs.VardimRate.BorelTails.Model
+import TensorEngine.Proofs.VardimRate.BetaStar.Main
+import TensorEngine.Proofs.VardimRate.BorelTails.SquareLower
 
 open Filter MeasureTheory TensorEngine.VardimRate
 open scoped ENNReal Topology
@@ -9,17 +10,38 @@ namespace TensorEngine.VardimReal.BorelTails
 
 variable {C : Type} [Fintype C] [Nonempty C] [DecidableEq C]
 
-/-- An eventual lower bound in the witness's one active square width, with prescribed ratio centre. -/
-abbrev LocalLower (P : Observable C) (r : C → ℝ) (H : ℝ → ℝ) (a ε : ℝ) : Prop :=
-  ScaleLocalLower (fun n : C → ℕ => n P.cls) H a (fun n => tail P n (center P r) ε)
+private lemma bounded_branch_lt (p d : ℕ) :
+    1 / ((p:ℝ)+1)^(d/2) < 2 / (((p:ℝ)+1)^((d-1)/2)) := by
+  have hp : (1:ℝ) ≤ p + 1 := by simp
+  rw [div_lt_div_iff₀ (by positivity) (by positivity)]
+  linarith [pow_le_pow_right₀ hp (show (d-1)/2 ≤ d/2 by omega),
+    pow_pos (zero_lt_one.trans_le hp) (d/2)]
 
-/-- Worst-case scale for a class allowing or disallowing transposes. -/
-def orientedExponent (forward : Bool) (D : ℕ) (q b : ℝ) : ℝ :=
-  if forward then forwardExponent D q b else exponent D q b
-
-/-- Integer-labelled Borel class with a MatMul budget, not a bound on auxiliary LinCombs. -/
-def DepthClass (forward : Bool) (D q b : ℕ) (P : Observable C) : Prop :=
-  1 ≤ P.D ∧ P.D ≤ D ∧ Polynomial P q b ∧ (forward = true → P.spec.Forward P.D)
+/-- The β* witnesses only need two slots in forward mode, and label one for a bounded test. -/
+private lemma witness_exponent (forward : Bool) (D p b : ℕ) (hD : 1 ≤ D) :
+    orientedExponent forward D (p+1:ℕ) b =
+      BetaStar.exponent (if forward then min D 2 else D) p (b-1) := by
+  let d := if forward then min D 2 else D
+  have he : orientedExponent forward D (p+1:ℕ) b = exponent d (p+1:ℕ) b := by
+    cases forward
+    · rfl
+    · by_cases h : D ≤ 1
+      · have : D = 1 := by omega
+        subst D
+        simp [orientedExponent, forwardExponent, exponent, d]
+      · simp [orientedExponent, forwardExponent, exponent, d, h, min_eq_right (by omega : 2 ≤ D),
+          min_assoc]
+  rw [he]
+  change exponent d _ _ = BetaStar.exponent d p (b-1)
+  cases b with
+  | succ b =>
+    simpa only [Nat.cast_succ, Nat.add_sub_cancel] using exponent_eq_betaStar d p b
+  | zero =>
+    have hlt := bounded_branch_lt p d
+    have hu : 1 / ((p:ℝ)+1)^(d/2) ≤ 1 :=
+      div_le_one_of_le₀ (one_le_pow₀ (by simp)) (by positivity)
+    simp only [exponent, BetaStar.exponent, Nat.zero_sub, Nat.cast_zero, Nat.cast_succ,
+      ite_true, zero_add, one_mul, min_eq_left hlt.le, min_eq_left hu]
 
 /-- Moment-free beta-star witness transfer (linear or bounded readout, variance spike, terminal spike). -/
 lemma depth_witness (forward : Bool) (D q b : ℕ) (hD : 1 ≤ D) (hq : 1 ≤ q)
@@ -27,7 +49,72 @@ lemma depth_witness (forward : Bool) (D q b : ℕ) (hD : 1 ≤ D) (hq : 1 ≤ q)
     ∃ P : Observable C, P.cls = c ∧ DepthClass forward D q b P ∧
       (∀ r' : C → ℝ, (∀ c, 0 < r' c) → center P r' = center P (fun _ => 1)) ∧
       ∃ ε > (0 : ℝ), LocalLower P r (fun x => x ^ orientedExponent forward D q b) a ε := by
-  sorry
+  cases q with
+  | zero => omega
+  | succ p =>
+    let d := if forward then min D 2 else D
+    let j := b-1
+    have hd : 1 ≤ d := by
+      unfold d
+      split <;> omega
+    have hle : d ≤ D := by
+      unfold d
+      split <;> omega
+    have hfw : forward = true → d ≤ 2 := by
+      intro h
+      simp [d, h]
+    rw [witness_exponent forward D p b hD]
+    rcases BetaStar.active_branch d p j hd with h | ⟨hd₂,hp,h⟩ | h
+    · rw [show (if forward then min D 2 else D) = d from rfl, show b-1 = j from rfl, h]
+      exact bounded_lower c D p b hD forward r hr a ha
+    · obtain ⟨T,_,hv,_,_,ε,hε,_,hl⟩ := BetaStar.variance_lower c d p j j hd₂ hp (Or.inl rfl) ha h
+      simp only [show (j != j) = false by simp, BetaStar.varianceWitness] at hv hl
+      have hf : Continuous (fun x : ℝ => min |x| 1) := continuous_abs.min continuous_const
+      have hg : ∃ K > (0:ℝ), ∀ x : ℝ, |min |x| 1| ≤ K * (1 + |x|)^b := by
+        refine ⟨1,one_pos,fun x => ?_⟩
+        rw [one_mul, abs_of_nonneg (le_min (abs_nonneg _) zero_le_one)]
+        exact (min_le_right _ _).trans (one_le_pow₀ (le_add_of_nonneg_right (abs_nonneg _)))
+      obtain ⟨P,hc,hpd,htr,hpoly,hctr,ht⟩ :=
+        square_lower c d _ _ _ _ _ _ hd p j b r hr _ a ε hf hg hv hl
+      refine ⟨P,hc,⟨by omega,by omega,hpoly,?_⟩,hctr,ε,hε,ht⟩
+      intro hfor i hi
+      have hd' := hfw hfor
+      have he : d = 2 := by omega
+      rw [htr]
+      simp only [he]
+      have : i < 2 := by omega
+      interval_cases i <;> rfl
+    · have hbj : b = j+1 := by
+        by_cases hb : b = 0
+        · have hlt := bounded_branch_lt p d
+          have hle' : BetaStar.exponent d p j ≤ 1 / ((p:ℝ)+1)^(d/2) :=
+            (min_le_right _ _).trans (min_le_left _ _)
+          simp only [j,hb,Nat.zero_sub,Nat.cast_zero,zero_add,one_mul] at h hle'
+          exact (hlt.not_ge (h ▸ hle')).elim
+        unfold j
+        omega
+      obtain ⟨T,_,hv,_,_,hl⟩ := BetaStar.power_lower c d p j j hd (Or.inl rfl) ha h
+      simp only [show (j != j) = false by simp, BetaStar.powerWitness, BetaStar.chain] at hv hl
+      let κ := ((BetaStar.chain c d p (BetaStar.reluPow j T) false id).center (fun _ => 1))⁻¹
+      let f := fun x => κ * BetaStar.reluPow j T x
+      have hf : Continuous f := by
+        unfold f BetaStar.reluPow
+        fun_prop
+      have hg : ∃ K > (0:ℝ), ∀ x, |f x| ≤ K * (1 + |x|)^b := by
+        have hpl := BetaStar.scalar_pl_mul (BetaStar.reluPow_pl j T) κ
+        let L := |κ| * (((j:ℝ)+1)*(1+|T|)^j)
+        refine ⟨|f 0| + |L| + 1, by positivity, fun x => ?_⟩
+        rw [hbj, ← Real.norm_eq_abs x]
+        exact (Limits.PLn.growth hpl x).trans
+          (mul_le_mul_of_nonneg_right (le_add_of_nonneg_right zero_le_one) (by positivity))
+      obtain ⟨P,hc,hpd,htr,hpoly,hctr,ht⟩ :=
+        square_lower c d _ _ _ _ f _ hd p j b r hr _ a 1 hf hg hv hl
+      refine ⟨P,hc,⟨by omega,by omega,hpoly,?_⟩,hctr,1,one_pos,ht⟩
+      intro hfor i hi
+      have hd' := hfw hfor
+      have hi' : i < d := by omega
+      rw [htr]
+      interval_cases d <;> interval_cases i <;> rfl
 
 /-- Turning a one-class lower tail into a matching box tail only rescales the exponent constant. -/
 lemma local_lower_to_box (P : Observable C) (H : ℝ → ℝ) (h : ∀ r : C → ℝ, (∀ c, 0 < r c) → center P r = center P (fun _ => 1))
