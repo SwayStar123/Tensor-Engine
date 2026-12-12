@@ -1,5 +1,6 @@
 -- owner: S-G5b
 import TensorEngine.Proofs.ParamControlled.RankChart
+import TensorEngine.Proofs.ParamControlled.RankRelations
 import TensorEngine.Proofs.ParamControlled.Global
 
 open MeasureTheory Filter Topology
@@ -18,6 +19,7 @@ def EarlierLimitRelations (u : ℕ) (β : ℕ → ℕ → ℝ) : Prop :=
   ∀ a < u, p.pivotStar a = 0 → ∀ᵐ ξ ∂(stdPi (a+1)), eg (p.row (a+1) ξ) a =
     ∑ s ∈ ProgramsAS.earlier p.mat p.tr a, β a s * eg (p.row (a+1) ξ) s
 
+set_option maxHeartbeats 2000000 in
 /-- Rate-ideal control of the chart exclusions by the finite-column union. -/
 lemma chartBad_in_rate (hI : RateIdeal I 2) (hA : p.Global) {u : ℕ} (hu : u < p.K)
     (hOK : p.pivots I u) (β : ℕ → ℕ → ℝ)
@@ -25,7 +27,7 @@ lemma chartBad_in_rate (hI : RateIdeal I 2) (hA : p.Global) {u : ℕ} (hu : u < 
     (hL : EarlierLimitRelations p u β) :
     I (fun n => Limits.weightLaw n u (chartBad (n := n) p β u)) := by
   classical
-  let X := xM p.σ p.φ p.ψ
+  let X : InMap := fun {d} => xM p.σ p.φ p.ψ (n := d)
   have hX : Meas X := meas_xM_A p.σ hA.1 hA.2.1
   have hθ := thetaHatA_cvI hI hA hu.le hOK
   have pull {k : ℕ} {A : ∀ n, Set (Fin n → Fin k → ℝ)}
@@ -45,7 +47,8 @@ lemma chartBad_in_rate (hI : RateIdeal I 2) (hA : p.Global) {u : ℕ} (hu : u < 
   induction j with
   | zero =>
     intro _
-    simpa only [chartBad, measure_empty] using hI.zero
+    simp only [chartBad, measure_empty]
+    exact hI.zero
   | succ k ih =>
     intro hk
     have hku : k < u := hk
@@ -103,10 +106,16 @@ lemma chartBad_in_rate (hI : RateIdeal I 2) (hA : p.Global) {u : ℕ} (hu : u < 
         rw [← pivotStar_last p k]
         simp only [pg, dite_eq_left (Nat.lt_succ_self k)] <;> rfl
       have hP := (hθ (k+1) hk (Fin.last k) (Fin.last k) 0).congr_lim hstar
-      refine hI.mono (fun n => (measure_mono fun E ⟨i, hi⟩ => ?_).trans (measure_union_le _ _))
-        (hI.add (hP _ (abs_pos.2 h0)) (pull hMass))
-      have hEq : newCoord p.mat p.tr p.σ p.φ p.ψ k i (initCol E) (Function.update 0 i 1) =
-          newCoord p.mat p.tr p.σ p.φ p.ψ k i (initCol E) (Function.update 0 i 0) := by
+      let D (n : ℕ) : Set (Fin n → Fin (k+1) → ℝ) := {E |
+        |p.pivotStar k| ≤ |thetaHatG p.mat p.tr p.σ p.φ p.ψ p.K (k+1) E
+          (Fin.last k) (Fin.last k) 0 - p.pivotStar k|}
+      have hD : I fun n => Limits.weightLaw n (k+1) (D n) := hP _ (abs_pos.2 h0)
+      refine hI.mono (fun n => (measure_mono (s := A2 n) (t := D n ∪ initCol ⁻¹' Mass n) ?_).trans
+        (measure_union_le _ _)) (hI.add hD (pull hMass))
+      intro E hE
+      obtain ⟨i, hi⟩ := hE
+      have hEq : NonSmooth.newCoord p.mat p.tr p.σ p.φ p.ψ k i (initCol E) (Function.update 0 i 1) =
+          NonSmooth.newCoord p.mat p.tr p.σ p.φ p.ψ k i (initCol E) (Function.update 0 i 0) := by
         by_contra hn
         exact hi ⟨hkK, fun _ => hn⟩
       rw [newCoord_update p.mat p.tr p.σ p.φ p.ψ hkK i (initCol E) 0 1, mul_one] at hEq
@@ -138,8 +147,8 @@ lemma chartBad_in_rate (hI : RateIdeal I 2) (hA : p.Global) {u : ℕ} (hu : u < 
         apply hi
         have hinput (i : Fin n) : p.input k k n W i =
             ∑ s : Fin k, if cls p.mat p.tr s = cls p.mat p.tr k then β k s * p.input k s n W i else 0 := by
-          rw [ProgramsAS.sum_earlier p.mat p.tr]
-          exact hrel i
+          exact (hrel i).trans ((ProgramsAS.sum_earlier p.mat p.tr
+            (u := k) (fun s => β k s * p.input k s n W i)).symm)
         exact gvar_rel_of_input_rel p.mat p.tr X (Nat.lt_succ_self k) W (β k) hinput i
       · refine hI.of_eq_zero fun n => ?_
         rw [show A3 n = ∅ from Set.eq_empty_of_forall_notMem fun E hE => h0 hE.1, measure_empty]
@@ -152,9 +161,8 @@ lemma chartBad_in_rate (hI : RateIdeal I 2) (hA : p.Global) {u : ℕ} (hu : u < 
         filter_upwards [hL k hku h0] with ξ hξ
         intro hN
         exact hN.2 (by
-          unfold RelAt
-          rw [ProgramsAS.sum_earlier p.mat p.tr]
-          exact hξ)
+          exact hξ.trans ((ProgramsAS.sum_earlier p.mat p.tr (u := k)
+            (fun s => β k s * eg (p.row (k+1) ξ) s)).symm))
       · rw [show N = ∅ from Set.eq_empty_of_forall_notMem fun ξ hξ => h0 hξ.1, measure_empty]
     have h4 : I fun n => Limits.weightLaw n (k+1) (A4 n) :=
       hI.of_eq_zero fun n => measure_iUnion_null fun i =>
@@ -173,7 +181,7 @@ lemma chartBad_in_rate (hI : RateIdeal I 2) (hA : p.Global) {u : ℕ} (hu : u < 
       · exact (hGood ⟨i, hi⟩).elim
       · exact Or.inl (Or.inr ⟨hi.1, i, hi.2⟩)
       · exact Or.inr (Set.mem_iUnion.2 ⟨i,
-          ⟨chart_allGood p β i k (initCol E) hprev, fun h => hGood ⟨i, h⟩⟩, hi⟩)
+          ⟨chart_allGood p β i k (initCol E) hprev, not_not.mp (fun h => hGood ⟨i, h⟩)⟩, hi⟩)
     exact (measure_mono hsub).trans ((measure_union_le _ _).trans
       (add_le_add ((measure_union_le _ _).trans (add_le_add (measure_union_le _ _) le_rfl)) le_rfl))
 
@@ -213,7 +221,7 @@ lemma exact_from_preimages (hI : RateIdeal I 2) (hA : p.Global) {u : ℕ} (hu : 
        ∑ s ∈ ProgramsAS.earlier p.mat p.tr u, β s * p.starInput u s ξ) :
     ExactInI p I u β := by
   let S := ProgramsAS.earlier p.mat p.tr u
-  let X := xM p.σ p.φ p.ψ
+  let X : InMap := fun {d} => xM p.σ p.φ p.ψ (n := d)
   let N := {ξ | p.starInput u u ξ ≠ ∑ s ∈ S, β s * p.starInput u s ξ}
   have hp (a : ℕ) : Measurable (p.starInput u a) :=
     NonSmooth.measurable_inp_zGA p.mat p.tr p.σ hA.1 (p.star u) a
@@ -235,7 +243,7 @@ lemma exact_from_preimages (hI : RateIdeal I 2) (hA : p.Global) {u : ℕ} (hu : 
   have heq : {W | ¬ ∀ i, p.input u u n W i = ∑ s ∈ S, β s * p.input u s n W i} =
       p.rows u n ⁻¹' A := by
     ext W
-    simp only [A, Set.mem_preimage, Set.mem_iUnion, Set.mem_ofPred_eq, not_forall, Spec.input]
+    simp only [A, Set.mem_preimage, Set.mem_iUnion, Set.mem_ofPred_eq, not_forall, Spec.input] <;> rfl
   rw [heq]
   calc
     _ = ((matsLaw M n).map (p.rows u n)) A :=
