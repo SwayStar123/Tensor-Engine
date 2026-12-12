@@ -62,9 +62,7 @@ private abbrev offPrefix (k : ℕ) (θ : Fin l → ℝ) (n : ℕ) (E : Fin n →
 
 /-- Unclamped empirical Gram matrix built from the first k Gaussian columns. -/
 private abbrev offGram (k : ℕ) (θ : Fin l → ℝ) (n : ℕ) (E : Fin n → Fin (k+1) → ℝ) :=
-  let p := e.atParam θ
-  let v := offPrefix e k θ n E
-  empGramM e.σ p.φ v.1 (fun i => zG e.mat e.tr e.σ p.φ k v.1 (Fin.init (E i)))
+  StageKernel.prefixGram e.mat e.tr e.σ Prod.fst (fun v => (e.atParam v.2).φ) (offPrefix e k θ n E) E
 
 /-- A pivot evaluated on the old prefix is stored on the diagonal of the extended parameter array. -/
 private lemma offGram_pivot {k : ℕ} (hk : k < e.K)
