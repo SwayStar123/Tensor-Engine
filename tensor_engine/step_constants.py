@@ -540,7 +540,7 @@ ENERGY_LAW = Stated(
     "first-step energy law",
     "Root means of sums of squares read independent entries. An activation of a Gaussian with a carried entry "
     "law uses Laplace quadrature for integer counts. The sign gain reads a Gaussian scale mixture for the "
-    "signal (constant scale at kurtosis three). With only moments, an unknown scale mixture, a profile or "
+    "signal (constant scale at kurtosis three up to roundoff). With only moments, an unknown mixture, a profile or "
     "fractional effective count, the energy is approximated by a Gamma matching its mean and variance.")
 
 
@@ -802,7 +802,7 @@ def expected_l1(law: GradientLaw) -> float:
     root = law.root
     if root is None:
         # In the signal scale-mixture model Var(s²)/E[s²]² = kurt_delta/3 - 1.
-        if d.kurt == 3.0 and x.activation is not None and x.rms:
+        if x.activation is not None and x.rms and math.isclose(d.kurt, 3.0, rel_tol=math.ulp(1.0)):
             root = gamma_root(law.effective_uses, 1.0, x.kurt, x.activation)
         else:
             root = gamma_root_var(law.effective_uses, max(d.kurt * x.kurt / 3.0 - 1.0, 0.0))
