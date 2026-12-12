@@ -778,12 +778,15 @@ def test_a_whole_window_read_crosses_entrywise_maps(kind):
         assert result.params[name].eps_gradient is not None
 
 
-@pytest.mark.parametrize("window", [True, False], ids=["token_window", "unmasked_table"])
-def test_biased_token_projections_and_an_unmasked_score_table_keep_their_eps(window):
+@pytest.mark.parametrize("mode", ["token_window", "embedding_dropout", "unmasked_table"])
+def test_biased_token_projections_and_an_unmasked_score_table_keep_their_eps(mode):
     from tensor_engine.assumptions import VISIBLE_TOKEN_VARIATION
     g = Graph()
     d, head = g.dim("d", width=1), g.dim("head", base_size=4)
     x = g.linear(g.input("tokens", g.dim("vocab", base_size=32)), d, "embed")
+    window = mode != "unmasked_table"
+    if mode == "embedding_dropout":
+        x = g.dropout(g.offset(x, "shifted", table="positions"), 0.1, "drop")
     q, k = (g.bias(g.linear(x, head, name), name + "b") for name in ("Q", "K"))
     # Rotate after the bias so the key bias is not a common logit shift.
     scores = g.contract(q, g.rope(k, "rotated", over=head), head, "scores")

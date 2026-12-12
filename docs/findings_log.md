@@ -38,6 +38,7 @@ Residual variance of order 1/L on top of the initial stream makes inverse RMS ga
 Scaling residual outputs by 0.1 flattened that RMS (2.01 → 2.00) and brought all five intervals over the
 predictions. This supports a finite-depth effect, not a change of power. The readings assume negligible
 norm floors.
+
 ## 2026-12-12 — The fixed-grid attention test's moved eps reading matches execution
 
 `test_fixed_grid_queries_attend_fixed_gathered_keys` executed with the engine's Adam parameterization (widths 16-256,
