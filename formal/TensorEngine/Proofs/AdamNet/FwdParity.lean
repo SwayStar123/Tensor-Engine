@@ -12,6 +12,8 @@ noncomputable section
 
 namespace TensorEngine.Programs.AdamNet
 
+open GenX
+
 variable {Tag Mat Vec G : Type}
 
 lemma RE.hasPar_map {ρ : G → SignType} {ρv : Vec → SignType} (g : Tag → G) :
@@ -59,8 +61,8 @@ def Avoids (a : Tag) : FE Tag Vec → Prop
 variable {ρv}
 
 omit [DecidableEq Tag] [DecidableEq Vec] in
-lemma hasPar_bmul {g' : ℝ → ℝ} {e : FE Tag Vec} {ē : RE G Vec} {s : SignType}
-    (he : (e.toRE id).HasPar (ρ ∘ f) ρv 1) (h : ē.HasPar ρ ρv s) : (RE.bmul g' (e.toRE f) ē).HasPar ρ ρv s :=
+lemma hasPar_bmul {p : NonSmooth.PExpr 1} {e : FE Tag Vec} {ē : RE G Vec} {s : SignType}
+    (he : (e.toRE id).HasPar (ρ ∘ f) ρv 1) (h : ē.HasPar ρ ρv s) : (RE.bmul p (e.toRE f) ē).HasPar ρ ρv s :=
   ⟨1, s, 1, (toRE_hasPar e 1).2 he, h, GPar.one _, Or.inr (one_mul s)⟩
 
 omit [DecidableEq Vec] in
@@ -81,7 +83,7 @@ lemma vjpRow_par (a : Tag) :
   | .vpar _, _, _, _, _ | .cst _, _, _, _, _ => Or.inl rfl
   | .sum es, ē, s, hT, h => fun i => vjpRow_par a (es i) ē (hT i) (h.imp (· i) id)
   | .scl σ _ ms e, ē, s, hT, h => vjpRow_par a e _ hT.2 (h.imp id RE.HasPar.scl)
-  | .lip _ g' e, ē, s, hT, h => vjpRow_par a e _ hT.2 (h.imp id (hasPar_bmul hT.1))
+  | .lip _ p e, ē, s, hT, h => vjpRow_par a e _ hT.2 (h.imp id (hasPar_bmul hT.1))
   | .vmul v e, ē, s, hT, h => vjpRow_par a e _ hT.2.2 (h.imp id (hasPar_vmul hT.1))
 
 omit [DecidableEq Tag] in
@@ -102,7 +104,7 @@ lemma vjpVec_par (v : Vec) :
     obtain ⟨i, rfl⟩ := List.mem_ofFn.1 hl
     exact vjpVec_par v (es i) ē (hT i) h q hq
   | .scl σ _ ms e, ē, s, hT, h, q, hq => vjpVec_par v e _ hT.2 (RE.HasPar.scl h) q hq
-  | .lip _ g' e, ē, s, hT, h, q, hq => vjpVec_par v e _ hT.2 (hasPar_bmul hT.1 h) q hq
+  | .lip _ p e, ē, s, hT, h, q, hq => vjpVec_par v e _ hT.2 (hasPar_bmul hT.1 h) q hq
   | .vmul v' e, ē, s, hT, h, q, hq => by
     rcases List.mem_append.1 hq with hq | hq
     · split_ifs at hq
@@ -126,7 +128,7 @@ lemma vjpMom_par :
     · obtain ⟨j, rfl⟩ := List.mem_ofFn.1 ht
       exact ⟨(toRE_hasPar e 1).2 hT.1, h⟩
     · exact vjpMom_par e _ hT.2 (RE.HasPar.scl h) t ht
-  | .lip _ g' e, ē, s, hT, h, t, ht => vjpMom_par e _ hT.2 (hasPar_bmul hT.1 h) t ht
+  | .lip _ p e, ē, s, hT, h, t, ht => vjpMom_par e _ hT.2 (hasPar_bmul hT.1 h) t ht
   | .vmul v e, ē, s, hT, h, t, ht => vjpMom_par e _ hT.2.2 (hasPar_vmul hT.1 h) t ht
 
 end FE

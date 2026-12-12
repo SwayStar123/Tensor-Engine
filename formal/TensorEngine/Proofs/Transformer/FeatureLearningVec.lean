@@ -68,14 +68,15 @@ lemma l2Vec_const {T : ℕ} (hr : (tfZ c).net.Reg) (hO : (tfZ c).net.OuterPL ((t
 lemma eventually_embed_pos (hw : Witness c) {T t : ℕ} (ht : t + 1 ≤ T) :
     ∀ᶠ η in 𝓝[>] (0 : ℝ), 0 < ∑ q, ownLimOf c ((tfF c).net.scaleLr η) T t .embed q := by
   have hr0 := tfZ_netReg hw.reg
-  have hO := Net.outerPL_star T hr0
+  have hO := Net.outerPL_star T hr0.pw
   obtain ⟨a, hgp⟩ := (witness_gramPos hw T).2.2.1
   have hP := (GramPos.iff_pairs (fun f _ => sum_gv_emb f a)).1 hgp
   have hLp : L2Vec (stdPi ((tfZ c).net.K T)) fun ξ (q : Fin c.S) =>
-      row0 c T (.bmul (fun _ => c.x q a) (.vpar (.emb a)) (.row (.inl (.ad (.x 0 q)))) : GRE c) ξ :=
-    Net.l2Vec_rows (T := T) hr0 hO 0 (f := fun q => (.bmul (fun _ => c.x q a) (.vpar (.emb a)) (.row (.inl (.ad (.x 0
-      q)))) : GRE c))
-      fun q => ⟨⟨|c.x q a|, fun _ => le_rfl⟩, ⟨0, le_rfl, fun x y => by simp⟩, trivial, trivial⟩
+      row0 c T (.bmul (kerFn fun _ => c.x q a) (.vpar (.emb a)) (.row (.inl (.ad (.x 0 q)))) : GRE c) ξ :=
+    Net.l2Vec_rows (T := T) hr0 hO 0
+      (f := fun q => (.bmul (kerFn fun _ => c.x q a) (.vpar (.emb a)) (.row (.inl (.ad (.x 0 q)))) : GRE c))
+      fun q => ⟨⟨|c.x q a|, fun _ => by simp [eval_kerFn]⟩, kerFn_lipWF ⟨0, le_rfl, fun x y => by simp⟩,
+          kerFn_stepFree _, trivial, trivial⟩
   have hL : L2Vec (stdPi ((tfZ c).net.K T)) fun ξ (q : Fin c.S) => row0 c T (.row (.inl (.ad (.x 0 q)))) ξ :=
     Net.l2Vec_rows (T := T) hr0 hO 0 (fun _ => trivial)
   have hG := integral_sq_pos_of_gram_const_right hLp (R := fun ξ (_ : Fin c.S) => row0 c T (RE.cst 1) ξ)
@@ -84,7 +85,7 @@ lemma eventually_embed_pos (hw : Witness c) {T t : ℕ} (ht : t + 1 ≤ T) :
   have hGne : ¬ ∀ᵐ ξ ∂(stdPi ((tfZ c).net.K T)), ∑ q, row0 c T (.row (.inl (.ad (.x 0 q)))) ξ * c.x q a = 0 := by
     intro hae
     refine not_ae_zero_of_integral_sq_pos hG (hae.mono fun ξ h => ?_)
-    simp only [row0, Net.reR_bmul, Net.reR_cst, mul_one] at h ⊢
+    simp only [row0, Net.reR_bmul, eval_kerFn, Net.reR_cst, mul_one] at h ⊢
     simpa only [mul_comm] using h
   obtain ⟨p, hp⟩ := exists_sq_pos_diag (D := c.d) (L := fun ξ q => row0 c T (.row (.inl (.ad (.x 0 q)))) ξ)
     (R := fun a' _ q => c.x q a') (Net.stepReg_acfg hreg hw.β₁ (hreg.veps (.emb a))) hL.meas
@@ -120,7 +121,7 @@ lemma vOuterR_rd (hc : Reg c) (T : ℕ) (o : Fin c.O) (ξ : Fin ((tfZ c).net.K T
 lemma eventually_readout_pos (hw : Witness c) {T t : ℕ} (ht : t + 1 ≤ T) :
     ∀ᶠ η in 𝓝[>] (0 : ℝ), 0 < ∑ q, ownLimOf c ((tfF c).net.scaleLr η) T t .readout q := by
   have hr0 := tfZ_netReg hw.reg
-  have hO := Net.outerPL_star T hr0
+  have hO := Net.outerPL_star T hr0.pw
   obtain ⟨o, hgp⟩ := (witness_gramPos hw T).2.2.2.2
   have hP := (GramPos.iff_pairs (fun f _ => sum_gv_rd f o)).1 hgp
   have hLp : L2Vec (stdPi ((tfZ c).net.K T)) fun ξ (q : Fin c.S) =>
@@ -165,7 +166,7 @@ lemma exists_eventually_gain_pos (hw : Witness c) {T t : ℕ} (ht : t + 1 ≤ T)
     (hG : ¬ ∀ᵐ ξ ∂(stdPi ((tfZ c).net.K T)), ∑ q, row0 c T (Lr q) ξ * row0 c T (Rr q) ξ = 0) :
     ∃ p, ∀ᶠ η in 𝓝[>] (0 : ℝ), 0 < ((tfF c).net.scaleLr η).vownStar T (fun _ : Fin 1 => v) (fun _ => Rr p) t := by
   have hr0 := tfZ_netReg hw.reg
-  have hO := Net.outerPL_star T hr0
+  have hO := Net.outerPL_star T hr0.pw
   have hL : L2Vec (stdPi ((tfZ c).net.K T)) fun ξ (q : Fin c.S) => row0 c T (Lr q) ξ :=
     Net.l2Vec_rows (T := T) hr0 hO 0 hLr
   have hR : L2Vec (stdPi ((tfZ c).net.K T)) fun ξ (q : Fin c.S) => row0 c T (Rr q) ξ :=
