@@ -106,7 +106,9 @@ class Input(Term):
 
 @dataclass(frozen=True, eq=False)
 class Param(Term):
+    """Read W, optionally as stop(W) + differential * (W - stop(W))."""
     slots: tuple[tuple[str, int] | None, ...] = ()     # per label its ("param", side, k) axis (None: a broadcast)
+    differential: Term | None = None
 
 
 @dataclass(frozen=True, eq=False)

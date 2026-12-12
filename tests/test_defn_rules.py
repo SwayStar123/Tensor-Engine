@@ -82,3 +82,15 @@ def test_a_definition_is_enough(case):
         assert str(compiled.value) == str(reference.value)
     else:
         assert _program(case, True) == _program(case, False)
+
+
+def test_a_weighted_parameter_differential_cannot_lower_to_a_plain_weight():
+    g = Graph()
+    d = g.dim("d", width=1)
+    x = g.input("x", d, encoding="dense")
+    y = t.Input((t.B, t.P, t.feature(d)), 0)
+    w = t.Param(y.labels[-1:], (("out_dims", 0),))
+    assert g.define(t.Defn(t.co("mul", y, w)), [x], "plain").dims == x.dims
+    masked = t.Param(w.labels, w.slots, differential=t.Const((), 0.))
+    with pytest.raises(DerivationError, match="weighted parameter differential"):
+        g.define(t.Defn(t.co("mul", y, masked)), [x], "masked")

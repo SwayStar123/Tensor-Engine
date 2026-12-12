@@ -87,3 +87,23 @@ def test_linearisation_and_pullback():
         _, dy = torch.autograd.functional.jvp(lambda u, v: run(d.out, u, v), args, direction)
         tangent = diff.tangent(d, i)
         torch.testing.assert_close(run(tangent, *args, seed=seed), dy, rtol=0, atol=1e-12)
+
+
+def test_table_differential_excludes_padding_and_averages_repeats():
+    from types import SimpleNamespace
+    from tensor_engine.defn import diff
+    from tests.defn_corpus import lookup
+
+    op = next(op for op in lookup().ops if "embedding" in op.attrs)
+    ctx = SimpleNamespace(dtype=torch.float64, factor=lambda op: 1.)
+    xs = [torch.eye(7, dtype=ctx.dtype)[[0, 1, 1]].unsqueeze(0)]
+    w = torch.ones(4, 7, dtype=ctx.dtype, requires_grad=True)
+    d = of(op).defn(op)
+    y = d.executes_as(xs, w, ctx)
+    g = torch.ones_like(y)
+    expected, = torch.autograd.grad(y, w, g)
+    actual = interpret(replace(d, out=diff.adjoint(d)[None]), op, xs, w, ctx, seed=g)
+    torch.testing.assert_close(actual, expected, rtol=0, atol=0)
+    _, dy = torch.autograd.functional.jvp(lambda v: d.executes_as(xs, v, ctx), w, w)
+    torch.testing.assert_close(interpret(replace(d, out=diff.tangent(d, None)), op, xs, w, ctx, seed=w),
+                               dy, rtol=0, atol=0)
