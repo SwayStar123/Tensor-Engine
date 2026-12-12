@@ -49,7 +49,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     `second_moment_of_cross`) and `Compression` (`sum_sq_integral`); three `uncorrelated_of_iIndepFun` copies; E z^2 in
     `UniformInTime`, `AttnBall/Query/Assembly`, `Soundness/Blocks`; `Moment.run` (the parser) has only differential
     tests, no `run_agrees`; an `abs` instruction in `Core/Gauss` would make silu / gelu E|act| exact again.
-  - Time: research swarm running.
+  - Time (`time_calculus/`): exposure, filter orders and the schedule program are in the core (done.md). Open: a graft
+    whose direction damps its own first moment refuses eps (per-site filters through the codec); clocks whose order
+    crosses 1/K have no uniform exponent (refused with the witness batch); the onset's tier-3 readings (stage 1b).
 - **R0 Certified derivations (owner, 2026-12-09).** Phase 1 audit (`cl-verified-coverage`): 0% of DeepSeek-V4.1 / Kimi
   K3 coefficients are free of unverified Python and the verified core has no caller. Route: a per-derivation certificate
   checked by verified Lean (CLAUDE.md "Certified derivations"). Phase 2b: graph-bound, strict checker (findings

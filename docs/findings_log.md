@@ -3,6 +3,19 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-12 — an asserted duration exponent speaks of the gain the step transmits
+
+`TrainingScale.duration_exponent` fixes the tokens power of lr · gain / Δ. The engine multiplied by the filter's raw
+gain for every step, also where the step does not transmit it: a step of grade p in the filtered first moment carries
+gain^p (sign, an exact polar factor, or a normalised momentum under a co-scaled eps: p = 0, nothing). On a heavy-ball
+polar step the two readings of one run disagreed by the gain (exact polar against Newton-Schulz with eps, same
+executed moments: matched powers -1 and 0). Now the emitted lr uses p · gain (`schedule_lr`); grade-1 steps (SGD,
+Adam, AdamW, hybrid Adam) are unchanged. In the same change: a damped first moment is sized at the step-scale filter's
+RMS, as the step is (declared responses on H^(1/4), H^(1/2) clocks and hybrid transforms damping their momentum;
+before, the mean was read); a run-long tail that may carry the filter's sum at some batch refuses (it passed where its
+order only tied in K); eps = 0 cannot be a dominant eps. Differential: 723,912 schedules over 30 transforms against
+the previous code, every changed group derived by hand.
+
 ## 2026-12-12 — Floor bound and norm's saturate are the core's; the next blocker is init coherence at attention scores
 
 A floored divisor's branch and an inexact `saturate` are over-statements: covered in monotone positions, never in a
