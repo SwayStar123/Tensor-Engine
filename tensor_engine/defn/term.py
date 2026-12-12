@@ -9,10 +9,10 @@ recurrence's memory, a routed group's selected members). A value's labels are it
 Instructions: `Ein` (product of its operands over the union of their labels, summed over those not in its own),
 `Co` (a coordinatewise function, operands broadcast over the union), `Red` (a sum or mean over some labels), `Sel`
 (a detached top-k indicator along a label), `Window` (a convolution's patches), `Rec` (a recurrence along the
-position). Leaves: `Input` (an op input; ``one_hot``: a lookup's
-ids), `Param` (the op's parameter, each axis its slot), `Fac` (the engine's multiplier), `Const`, `Buf`, and inside a
-`Rec` its `Slot`s. ``name``: what a sum is called (`counts`). ``executes_as``: the kernel `Primitive.run` calls; the term
-interpreted (`defn.run`) gives the same output (`tests/test_defn.py`)."""
+position). Leaves: `Input` (an op input; ``one_hot``: a lookup's ids), `Param` (the op's parameter, each axis its
+slot), `Fac` (the engine's multiplier), `Const`, `Buf`, and inside a `Rec` its `Slot`s. ``name``: what a sum is called
+(`counts`). ``executes_as``: the kernel `Primitive.run` calls; the term interpreted (`defn.run`) gives the same output
+(`tests/test_defn.py`)."""
 from __future__ import annotations
 
 from collections.abc import Callable
