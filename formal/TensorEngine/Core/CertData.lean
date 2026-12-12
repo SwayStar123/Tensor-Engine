@@ -267,6 +267,8 @@ structure Replayed where
   claims : List String
   frag : Bool
   attained : Bool
+  /-- The premises of the reading rows that show it attained (`attainedPremises`). -/
+  attainedOn : List String
   regimes : Bool
   over : List String
   /-- An over-stated part was dropped (`Expr.dropOver`): its terms are a lower bound, not the change. -/

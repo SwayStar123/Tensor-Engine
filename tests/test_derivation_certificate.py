@@ -67,6 +67,16 @@ def test_the_report_echoes_the_premises_and_what_each_certified_exponent_read():
         assert claims and set(premises) <= stated
 
 
+@needs_core
+def test_a_step_reading_an_attained_change_reports_the_premises_that_attain_it():
+    """The decay-gate mlp's steps that read its gate's attained change rest on `plants.GATE` (the reading row's premise,
+    no claim's), and say so."""
+    report = certificate.check(plants._gate_emitted(), certificate.DECIDED | {"desideratum coverage", "init coherence"})
+    gated = {str(v) for v, (claims, premises) in report.reads.items() if plants.GATE in premises}
+    assert gated == {"sigma[W_h1]", "mu[W_h1]", "sigma[W_out]", "mu[W_out]"}, report.reads
+    assert all(premise != plants.GATE for _, premise in rests.pairs())
+
+
 def test_an_ops_own_premise_is_stated_for_that_op_only():
     """E2: a premise an op's hooks state is emitted per stating op, never for the whole derivation; one only a
     parameter's set holds is emitted for that parameter's uses."""

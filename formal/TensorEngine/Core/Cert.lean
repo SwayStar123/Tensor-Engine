@@ -14,7 +14,8 @@
    (`Generated/Rests.lean`, per-op ones by family).
 
    A row is justified when its justification checks: a term of a named call in the bounded variable's channels (the
-   variable its op's; for an attained-change `A` variable, the call reading its inputs' attained parts); a `require_le`
+   variable its op's; for an attained-change `A` variable, the call reading its inputs' attained parts, its claim
+   readings shown attained, `attainedAt`, whose rows' premises the row then rests on); a `require_le`
    of a named call; a recipe bound on a capped kind; an enabled non-laziness desideratum rebuilt from its op's forward
    term, its budget and its single own-change term. A call must be its op's (fields, factor, parameter scales, every
    input's change in its channel); a replay (`Rules/Model.lean` on the branches the call takes, `Linear.specialize`,
@@ -131,6 +132,7 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
         terms := if drops then ts.filter keptTerms.contains else ts,
         effects := eff, claims, frag := runs.all (·.2.substFrag),
         attained := (condClaims ++ used.flatten).all (attainedAt c g call.fn),
+        attainedOn := ((condClaims ++ used.flatten).flatMap (attainedPremises c g call.fn)).eraseDups,
         regimes := taken.any (·.has regime),
         over := (kept.flatMap fun (env, e) => e.overstated env over).eraseDups, dropped := drops }
     -- a `lower` replay's terms bound a lower-bound row: an over-stated read not dropped is refused unless accepted
@@ -399,7 +401,7 @@ def rowCheck (c : Cert) (replays : List Replay) (r : Row) : Why → Except Strin
     let read := l.calls.filterMap (fun k => (replays.getD k (.error "")).toOption) ++ l.reruns
     let claims := (read.flatMap (·.claims)).eraseDups
     if let some e := unstated c j (restsOn c j claims) then throw e
-    pure (claims, (restsOn c j claims).map (·.2), read.all (·.frag))
+    pure (claims, ((restsOn c j claims).map (·.2) ++ read.flatMap (·.attainedOn)).eraseDups, read.all (·.frag))
   | .none reason => throw reason
 where
   /-- The first of `calls` (none refused by `refuse`) whose replay (`lower`: at its op's share none, its claim
@@ -410,16 +412,19 @@ where
       | some e, _ => .error e
       | Option.none, some call => if lower then replay c k call Option.none true else replays.getD k (.error "")
       | Option.none, Option.none => .error s!"no call {k}")
+    let makes := fun (v : Replayed) => (rows v).any fun row => row.any (sameRow r)
+    -- a lower replay bounds an attained change only where its claim readings are shown attained
+    let unattained := if lower then tried.findSome? fun (k, out) => match out with
+        | .ok v => if makes v && !v.attained then some k else Option.none
+        | .error _ => Option.none else Option.none
     match tried.find? fun (_, out) => match out with
-        | .ok v => (rows v).any fun row => row.any (sameRow r)
-        | .error _ => false with
-    | some (k, .ok rp) => match unstated c rp.op (restsOn c rp.op rp.claims) with
+        | .ok v => makes v && (!lower || v.attained)
+        | .error _ => false, unattained with
+    | some (k, .ok rp), _ => match unstated c rp.op (restsOn c rp.op rp.claims) with
       | some e => .error s!"call {k}: {e}"
-      | Option.none =>
-        -- a lower replay bounds an attained change only where its claim readings are shown attained
-        if lower && !rp.attained then .error s!"call {k}: its claim readings are not shown attained"
-        else .ok (rp.claims, (restsOn c rp.op rp.claims).map (·.2), rp.frag)
-    | _ => .error (match tried.findSome? fun (k, out) => match out with
+      | Option.none => .ok (rp.claims, ((restsOn c rp.op rp.claims).map (·.2) ++ rp.attainedOn).eraseDups, rp.frag)
+    | _, some k => .error s!"call {k}: its claim readings are not shown attained"
+    | _, _ => .error (match tried.findSome? fun (k, out) => match out with
         | .error e => some s!"call {k}: {e}"
         | .ok _ => Option.none with
       | some e => e

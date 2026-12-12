@@ -158,6 +158,13 @@ def attainedAt (c : Cert) (g : GOp) (direction claim : String) (slot : Option Na
         let own := rows.filter (·.term == t)
         !own.isEmpty && own.all fun r => reached.any (·.role == r.role)
 
+/-- The premises of the rows that make `claim`'s reading by `g` attained (`attainedAt`): what a lower bound read
+    through it rests on. -/
+def attainedPremises (c : Cert) (g : GOp) (direction claim : String) : List String :=
+  let stated := fun (p : String) => c.statedFor g.out p && (c.decided.lookup p).isNone
+  ((variants g).flatMap fun v => (readingRows g direction claim v Option.none).flatMap fun r =>
+    if r.attained && r.premises.all stated then r.premises else []).eraseDups
+
 /-- `e` gives a value in `env` (at the branches the bound fields pick, a decided fact's the engine's) and every claim
     it reads there is attained in `direction` at `slot`: the claims of its branches taken as `replay` takes them
     (`Expr.specialize`), or, where a decided fact picks a branch, of every branch (`usedExpr` of `e`). -/
