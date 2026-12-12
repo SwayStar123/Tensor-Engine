@@ -8,7 +8,6 @@ rows); every premise's claims are in the core's table. The planted holes are in 
 from __future__ import annotations
 
 import re
-from collections import Counter
 from dataclasses import replace
 from fractions import Fraction
 from functools import cache
@@ -236,50 +235,6 @@ def test_the_cores_desideratum_coverage_is_within_the_engines(model):
         assert core_ <= engine, core_ - engine
         if model == "mlp":
             assert core_ == engine == {"W_in", "b_in", "b_h1", "b_out"}
-
-
-def test_the_coherence_sums_cover_every_dim_an_entry_can_name():
-    """The trusted `sums` field (`certificate._coherence_sums`, whose extents the core's bounded decision reads) holds
-    every dim the engine's `Assumptions.init_coherent` entries can name (`coherent_at_init(every=True)`), on the zoo
-    and the derivation grid."""
-    from tensor_engine.provenance import coherent_at_init
-    for name, build in [*((m, getattr(M, m)) for m in ZOO), *GRAPHS.items()]:
-        graph = build()
-        named = coherent_at_init(graph, every=True)
-        for op in graph.ops:
-            listed = Counter(d.name for d in certificate._coherence_sums(op))
-            assert not Counter(named.get(op.output.name, ())) - listed, (name, op.output.name)
-
-
-def _scores(line: str) -> bool:
-    return line.startswith("op ") and " kind=contract " in line
-
-
-def _tainted_input(line: str) -> str:
-    return line.replace(" layers=- ", " layers=W_q0;W_k0;W_q1;W_k1 ")
-
-
-@needs_core
-@pytest.mark.parametrize("model, edit, at", [
-    ("transformer", lambda line: line.replace(" fsum=1;1 ", " fsum=0;0 "), _scores),
-    ("transformer", lambda line: line.replace(" lin=0;1 ", " lin=- "), _scores),
-    ("transformer", _tainted_input, lambda line: line.startswith("op ") and " kind=norm " in line),
-    ("deep_transformer", lambda line: line.replace(" sums=1 ", " sums=width:1 "), _scores)],
-    ids=["no-producer-sums", "not-linear", "tainted-producer", "growing"])
-def test_the_core_reads_attention_scores_clt_only_on_their_op_lines(model, edit, at):
-    """The scores' sums are read CLT by the core (transformer's through an operand's producer draw, deep_transformer's
-    head dim bounded): no rejection names init coherence. Edited op lines refuse it, each scores replay then resting
-    on the engine's entry: no input summed only over its producer's draw outputs, none it is linear in, the producers'
-    inputs reading their draws (the norms' `layers`), a growing head dim."""
-    _, (e, *_) = certificate.emit(lambda: derive_for(getattr(M, model)(), ADAM))
-    lines = e.text.split("\n")
-    edited = [edit(line) if at(line) else line for line in lines]
-    assert edited != lines
-    bound = certificate.digest([line for line in edited if line.startswith(certificate.BOUND)])
-    refused = certificate.check(replace(e, text="\n".join(edited), bound_digest=bound))
-    coherence = "the forward rule of contract reads init coherence"
-    assert not any(coherence in why for why in certificate.check(e).rejected.values())
-    assert sum(coherence in why for why in refused.rejected.values()) >= sum(map(_scores, lines))
 
 
 def _context(assumptions: Assumptions, channel: str):

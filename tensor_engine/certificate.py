@@ -29,10 +29,9 @@ from .claims import solver_certificates as sc
 from .exponents import Mono
 from .graph import Op
 from .lp import Inexact, Polyhedron
-from .onset import gradient_reach, zero_at_init
-from .primitives.base import PARAM, backward_cuts, sign_symmetric_draw
-from .provenance import local_sources, zero_params, zero_set
-from .roles import blocks, stream_maps
+from .onset import gradient_reach
+from .primitives.base import backward_cuts, sign_symmetric_draw
+from .roles import stream_maps
 from .rulecheck_fields import Along, assumption_fields, deviations, mono, monos, op_fields, param_fields, token
 
 UNAVAILABLE = "uncertified (core unavailable)"
@@ -107,57 +106,15 @@ def _param_sums(op) -> bool:
             and not primitives.of(op).count_dims(op))
 
 
-def _coherence_sums(op) -> tuple:
-    """The dims an `Assumptions.init_coherent` entry of ``op`` can name: those it sums over (`rules.summed_dims`), its
-    counts (`Primitive.coherence_count_dims`) and its copy axes (`Primitive.copy_axes`)."""
-    prim = primitives.of(op)
-    copies = tuple(op.output.dims[k] for k in prim.copy_axes(op, repeated=True))
-    return rules.summed_dims(op) + prim.coherence_count_dims(op) + copies
-
-
-def _producer_sums(op) -> list[str]:
-    """Per input: every coordinate ``op`` sums over (`rules.summed_links`; no count, averaged or unanchored sum) is, on
-    that input, an output dim of its producer's parameter (`Param.out_dims`)."""
-    links = rules.summed_links(op)
-    plain = bool(links) and len(rules.summed_dims(op)) == len(links) and not primitives.of(op).count_dims(op)
-    out = []
-    for i, x in enumerate(op.inputs):
-        p = None if x.producer is None else x.producer.param
-        out.append("1" if plain and p is not None and all(
-            any(end[:2] == ("in", i) and x.dims[end[2]] in p.out_dims for end in ends) for ends in links) else "0")
-    return out
-
-
-def _carried(graph) -> dict[str, tuple[list[str], str]]:
-    """Per stream entry (`roles.blocks`), the parameters its other layers' writes read (its block's not per-layer
-    copies, `provenance.local_sources`) and the block output those writes are copies of."""
-    out = {}
-    for name, block in blocks(graph).items():
-        params = {op.param.name for op in block.ops if op.param is not None}
-        out[name] = sorted(params - local_sources(graph, block)), block.output.name
-    return out
-
-
-def _zeros(derivation) -> set[str]:
-    """The op outputs a forward sweep finds exactly zero at init, or whose parameter is (`onset.zero_at_init` at the
-    derivation's zero set)."""
-    graph = derivation.graph
-    zero = zero_params(graph, zero_set(derivation))
-    zeros = zero_at_init(graph, zero)[1]
-    return {op.output.name for op in graph.ops
-            if zeros.get(op.output.name) or op.param is not None and op.param.name in zero}
-
-
-def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zeros: set[str]) -> list[str]:
+def graph_lines(graph, variables: list, enc: Along, a: Assumptions) -> list[str]:
     """The graph IR the certificate binds (`Core/CertData.lean`'s `op` and `var` lines): each op's fields (`op_fields`
     under the derivation's assumptions), inputs, the operands its rules read past them (`rules.operands`), the inputs'
     declared encodings (`_`: none), output, stream (`-`: none), factor (`_` none, `free` the engine derives it),
     own-change budget (`solve._own_budget`), whether its output is exactly unit, whether its parameter is mapped
     (`Graph.fixed_inits`), whether its forward reads are split (`solve.reads_own_row`, `solve._mean_parts`), whether
-    its parameter is a sign-symmetric draw, the facts the core's init-coherence decision reads (`Core/Coherence.lean`:
-    `_param_sums`, `_coherence_sums`, `linear_inputs`, `_producer_sums`, `_carried`) and its forward-independence
-    decision reads (`Core/Independence.lean`: `_zeros`, `_carried`'s block outputs), and what the core's
-    update-attainment decision reads (`Core/Gradient.lean`): whether its output is a loss input, per input whether it sends a gradient there
+    its parameter is a sign-symmetric draw and every coordinate it sums over has a parameter axis (`_param_sums`: the
+    core's init-coherence decision, `Core/Coherence.lean`), and what the core's update-attainment decision reads
+    (`Core/Gradient.lean`): whether its output is a loss input, per input whether it sends a gradient there
     (`backward_cuts`, `onset.gradient_reach`), whether a bounded copy sum cuts its inputs' gradients or its parameter's
     own (`solve.copy_cut_sites`) and whether it passes its parameter a gradient (`gradient_reach`'s live uses); then
     each LP variable's kind and owner."""
@@ -165,7 +122,6 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zeros: set[s
     maps, mapped = stream_maps(graph), graph.fixed_inits
     gradients, live_uses = gradient_reach(graph)
     inputs, own = solve.copy_cut_sites(graph, a)
-    carried = _carried(graph)
     losses = {t.name for t in graph.loss_inputs}
     for i, op in enumerate(graph.ops):
         stream = graph.stream_of(op.output).name if solve._in_stream(op) else None
@@ -180,12 +136,6 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zeros: set[s
                 "split": "1" if solve.reads_own_row(op, a) or solve._mean_parts(graph, op, a) is not None else "0",
                 "draw": "1" if op.param is not None and sign_symmetric_draw(op) else "0",
                 "psum": "1" if op.param is not None and _param_sums(op) else "0",
-                "sums": monos([d.size for d in _coherence_sums(op)], enc),
-                "lin": ";".join("p" if s == PARAM else str(s) for s in primitives.of(op).linear_inputs(op)) or "-",
-                "fsum": ";".join(_producer_sums(op)) or "-",
-                "layers": ";".join(token(p) for p in carried.get(op.output.name, ((), None))[0]) or "-",
-                "zero": "1" if op.output.name in zeros else "0",
-                "writes": token(carried[op.output.name][1]) if op.output.name in carried else "-",
                 "loss": "1" if op.output.name in losses else "0",
                 "sends": ";".join("0" if stopped or op.output.name not in gradients else "1"
                                   for stopped in backward_cuts(op)[0]) or "-",
@@ -285,7 +235,6 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
     stated = tuple(dict.fromkeys([*derivation.stated, *(s for ss in derivation.param_stated.values() for s in ss)]))
     decided = [d for d in derivation.decided if d.outcome is not Decision.FAILED]
     ops = {id(op): i for i, op in enumerate(graph.ops)}
-    zeros = _zeros(derivation)
     out = []
     for k, lex in enumerate(lexes):
         build = log.builds[id(lex.rows)]
@@ -297,7 +246,7 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
         axis = lex.axis if isinstance(lex.axis, str) else "ray"
         weights = {lex.axis: Fraction(1)} if isinstance(lex.axis, str) else lex.axis
         enc = Along(axis, weights, {v: i for i, v in enumerate(lex.variables)})
-        lines = graph_lines(graph, lex.variables, enc, derivation.assumptions, zeros)
+        lines = graph_lines(graph, lex.variables, enc, derivation.assumptions)
         lines += [f"axis {axis}" if isinstance(lex.axis, str) else f"axis {axis} {mono(Mono.from_dict(weights))}",
                   f"assume {_assume(derivation.assumptions, enc)}",
                   *(f"xf {token(n)} {d}" for n, d in derivation.assumptions.transforms),

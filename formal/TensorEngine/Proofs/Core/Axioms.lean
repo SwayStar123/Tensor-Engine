@@ -84,7 +84,6 @@ end TensorEngine.Core.Cert
 namespace TensorEngine.Core.Coherence
 
 #print axioms decide_sound
-#print axioms bounded_sum_sq_le
 #print axioms initCoherent_decided
 
 end TensorEngine.Core.Coherence

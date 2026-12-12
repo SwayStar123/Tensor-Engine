@@ -39,7 +39,7 @@ replay error, a rebuilt row reading a forward scale negatively, a unit tensor, s
 outside the recipe, and in the strict check a copy axis; and on `x*` violating a rebuilt row
 (plants `missing`, `Dlocal[W_out]`). Trusted: the rebuild is the checker's own replay, not proved equal to the
 engine's LP; the op lines' `reads` (operands past the inputs, `rules.operands`), `budget`, `unit`, `mapped`,
-`split`, `draw`, `psum`, `sums`, `lin`, `fsum`, `layers`, `loss`, `sends`, `csum`, `osum` and `live` are Python analyses.
+`split`, `draw`, `psum`, `loss`, `sends`, `csum`, `osum` and `live` are Python analyses.
 
 Desideratum coverage (`Cert.uncovered`, spec `Desired`): an op is covered when outside a stream, with own change
 terms, every recipe call replays and is attained (no claim it reads, logged as the engine logs them, is an unattained
@@ -90,9 +90,8 @@ is at least at any share at most 1 or none (`propagationGain_le_whole`), so such
 (`Expr.dropOver`, trusted to keep a sublist of terms); attainment reads every branch of a covered read (`attainedRun`).
 A floored divisor's branch (`Core/Linear.lean`, `floorExact`; `Proofs/Core/Floor.lean`): the divisor is at least √m and √eps, so each branch over-states the divisor's reading and the smaller is its limit (trusted, `primitives.norm.through_floor`). A branch termwise below the other by a constant is that limit, not read (`floorExact_below`); another is covered in a monotone position and marked bound like the share (`floor_read_decided`, `floor_read_overstated`), and is read anywhere on its stated per-op premise (`floored divisor <eps-free|floor-bound> branch at <op>`, keyed by the reading `floor_bound=<0|1>` in `Generated.readingsAt`; `floorPremised_stated`); the premise text matching the op line's `floor_bound` is trusted. A gain whose fan-in is at most its fan-out with share at most 1 is free (`propagationGainPart_share_free`: its value is
 the CLT half, whatever the share). A lower-bound row replays at share none, a lower bound on the gain at any share
-(`lower_share_le`), read attained as `linear_init_forward` (trusted: the true gain reaches the CLT half at any share). `Proofs/Core/Coherence.lean`: an op the core reads CLT is bounded (`sums`; the upper side, `bounded_sum_sq_le`), or
-sums over coordinates of its own draw or of an operand producer's that nothing else it reads depends on, other layers'
-writes included (`decide_sound`); `draw`, `psum`, `sums`, `lin`, `fsum` and `layers` are trusted.
+(`lower_share_le`), read attained as `linear_init_forward` (trusted: the true gain reaches the CLT half at any share). `Proofs/Core/Coherence.lean`: an op the core reads CLT sums only over parameter-paired coordinates
+of a sign-symmetric draw no read tensor depends on (`decide_sound`); `draw` and `psum` are trusted.
 `Proofs/Core/Gradient.lean`: a parameter shown attained has a use attaining it, reached from a loss input along edges
 each attained (`updateAttained_sound`); an edge or use is attained where its backward or `param_activation` rule
 replays at unit scales on attained readings (`Attained.gradNode`, every branch's claims where a decided fact picks the
