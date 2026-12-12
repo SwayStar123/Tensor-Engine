@@ -139,7 +139,7 @@ theorem feedbackAverage_powerMeans : (feedbackRowModel mat tr σ φ ψ K).PowerM
 /-- P68 (4)–(5) for the joint terminal read, using the bounded moments of P67 Theorem 1. -/
 theorem feedbackAverage_complete : (feedbackRowModel mat tr σ φ ψ K).CompleteAverages := by
   have hb := NoRank.netsor_moment_mom_bdd_jointPL mat tr σ φ ψ hφ hψ K
-  have hc := (ProgramsAS.master_complete_of_momBdd mat tr σ φ ψ hφ hψ K hb).2.1
+  have hc := (ProgramsAS.master_complete_of_momBdd mat tr σ φ ψ Rate.rateIdeal_invSqRate hφ hψ K hb).2.1
   rintro f ⟨L, p, hf⟩
   apply hc (fun m u => f (Fin.append m u)) L p
   simpa only [Fin.append_castAdd_natAdd] using hf

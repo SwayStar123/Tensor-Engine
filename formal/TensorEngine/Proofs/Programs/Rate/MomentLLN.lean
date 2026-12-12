@@ -84,13 +84,7 @@ theorem lln_param_reg_I {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : Rate
   intro ε hε
   obtain ⟨δ, hδ, h⟩ := lln_param_reg_tail hF hε
   obtain ⟨D, hD, htail⟩ := h s
-  have herr : I fun n => min 1 (D / (n : ℝ≥0∞) ^ s) :=
-    hI.of_le_div_pow (fun _ => min_le_left _ _) hD fun _ _ => min_le_right _ _
-  refine hI.mono_eventually (fun _ => prob_le_one) ?_ (hI.add (hθ δ hδ) herr)
-  filter_upwards [eventually_ge_atTop 1] with n hn
-  rw [Pi.add_apply, min_def]
-  split
-  · exact prob_le_one.trans le_add_self
-  · simpa only [Set.sdiff_empty] using htail θ (fun _ => ∅) n hn
+  refine hI.of_le_add_div_pow (fun _ => prob_le_one) (hθ δ hδ) hD fun n hn => ?_
+  simpa only [Set.sdiff_empty] using htail θ (fun _ => ∅) n hn
 
 end TensorEngine.Rate

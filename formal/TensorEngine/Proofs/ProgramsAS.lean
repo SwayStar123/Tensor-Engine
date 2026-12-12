@@ -1,12 +1,9 @@
 /- Proofs of the generated claim statements of area ProgramsAS (`TensorEngine/Generated/ProgramsAS.lean`, generated
    from `tensor_engine/claims/programs_as.py`). One `<claim>_identity_holds` per claim.
 
-   The rate-ideal infrastructure is under `Programs/Rate/` (namespace `Rate`; the in-probability theorems of
-   area Programs are its instances I = `ProbRate`: the `CvP` calculus, `lln_rows`, `lln_param`, `cholRec_cvp_deg`,
-   `netsorGenM_master_deg`, ...): `Defs` (rate ideals), `Ideal` (the three instances), `CvI` (convergence with bad
-   events in a rate ideal), `Fourth` (fourth-moment LLN, rate n⁻²), `Rows` / `Param` (LLNs over the rows, with a
-   parameter; Cholesky continuity), `Master` (`RankStableI`, parameters, master theorem, moments), `Rank` (rank
-   stability in a rate ideal), `Frozen` (the frozen program), `Stab` (operator-norm events, stability induction).
+   In `Programs/Rate/`, `IID` gives even moments and `MomentLLN` the parametric LLN at every polynomial order.
+   `Param` and `Master` propagate rate ideals through Cholesky coefficients and program averages. The in-probability
+   results use `ProbRate`; `Rank` gives `FastRate` for moment-free programs without a rank hypothesis.
 
    The claim-level lemmas (`ProgramsAS/`): `Coupling` (Borel–Cantelli under any coupling and under the product
    coupling), `Cor` / `Exec` (general NETSOR⊤, MLP training, executed networks), `Block` (block programs),
@@ -54,7 +51,7 @@ theorem netsor_moment_master_stable_as_identity_holds : netsor_moment_master_sta
 theorem netsor_moment_master_complete_identity_holds : netsor_moment_master_complete_identity :=
   fun mat tr σ φ ψ hφ hψ K =>
     have hB := Programs.NoRank.netsor_moment_mom_bdd_jointPL mat tr σ φ ψ hφ hψ K
-    ⟨ProgramsAS.master_complete_of_momBdd mat tr σ φ ψ hφ hψ K hB,
+    ⟨ProgramsAS.master_complete_of_momBdd mat tr σ φ ψ Rate.rateIdeal_invSqRate hφ hψ K hB,
       fun {_Ω} _ P W hW hlaw => ProgramsAS.master_as_of_momBdd mat tr σ φ ψ hφ hψ K hB P W hW hlaw⟩
 
 theorem netsor_moment_norm_complete_identity_holds : netsor_moment_norm_complete_identity :=

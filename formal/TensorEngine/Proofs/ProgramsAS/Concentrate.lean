@@ -1,7 +1,7 @@
 /- From convergence in probability to complete convergence on the matrix law (P68 (19)–(24), (4)–(5)): a statistic
    that stays within ε of its limit on the Euclidean r-neighbourhood of a set of probability at least ½ deviates by ε
    with probability at most `(k + √2)^(2k) / r^(2k)` (`DistMoment`); at radius n^δ around typical sets whose
-   complements have probability → 0 this is O(n⁻²), hence a.s. under every coupling of the widths. -/
+   complements have probability → 0 this is O(n⁻ˢ) at every order, hence a.s. under every coupling of the widths. -/
 import TensorEngine.Proofs.Programs.Gauss
 import TensorEngine.Proofs.Programs.Rate.CvI
 import TensorEngine.Proofs.ProgramsAS.DistMoment
@@ -44,36 +44,37 @@ theorem deviation_le_of_typical {M n : ℕ} (k : ℕ) {T : (Idx M n → ℝ) →
   rw [measureReal_def, ← Measure.map_apply he hS, hmap, ← measureReal_def]
   exact measureReal_le_infDist_le hA' k hr
 
-/-- `C / (n^δ)^(2k) ≤ C / n²` for `n ≥ 1` once `δ k ≥ 1`. -/
-private lemma div_rpow_pow_le {C δ : ℝ} (hC : 0 ≤ C) {k n : ℕ} (hk : 1 ≤ δ * k) (hn : 1 ≤ n) :
-    C / ((n : ℝ) ^ δ) ^ (2 * k) ≤ C / (n : ℝ) ^ 2 := by
+/-- `C / (n^δ)^(2k) ≤ C / n^s` for `n ≥ 1` once `δ k ≥ s`. -/
+private lemma div_rpow_pow_le {C δ : ℝ} (hC : 0 ≤ C) {k n s : ℕ} (hk : (s : ℝ) ≤ δ * k) (hn : 1 ≤ n) :
+    C / ((n : ℝ) ^ δ) ^ (2 * k) ≤ C / (n : ℝ) ^ s := by
   have hn' : (1 : ℝ) ≤ n := by exact_mod_cast hn
   refine div_le_div_of_nonneg_left hC (by positivity) ?_
-  rw [← Real.rpow_mul_natCast (by positivity), ← Real.rpow_natCast (n : ℝ) 2]
+  rw [← Real.rpow_mul_natCast (by positivity), ← Real.rpow_natCast (n : ℝ) s]
   exact Real.rpow_le_rpow_of_exponent_le hn' (by
     push_cast
-    linarith)
+    linarith [Nat.cast_nonneg (α := ℝ) s])
 
 /-- **Complete convergence from typical sets** (P68 (4)–(5)): if for every ε the statistic stays within ε of `t` on
 the Euclidean `n^δ`-neighbourhood of the complement of bad sets `B n` with `P(B n) → 0`, its ε-bad events are
-O(n⁻²). -/
-theorem cvI_invSq_of_typical {M : ℕ} {T : ∀ n, (Idx M n → ℝ) → ℝ} {t δ : ℝ} (hδ : 0 < δ)
+in any rate ideal. -/
+theorem cvI_of_typical {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s)
+    {M : ℕ} {T : ∀ n, (Idx M n → ℝ) → ℝ} {t δ : ℝ} (hδ : 0 < δ)
     (h : ∀ ε > 0, ∃ B : ∀ n, Set (Idx M n → ℝ), ProbRate (fun n => matsLaw M n (B n)) ∧
       ∀ᶠ n in atTop, ∀ W ∉ B n, ∀ V, √(∑ i, (V i - W i) ^ 2) < (n : ℝ) ^ δ → |T n V - t| < ε) :
-    CvI InvSqRate (fun n => matsLaw M n) T t := by
+    CvI I (fun n => matsLaw M n) T t := by
   intro ε hε
   obtain ⟨B, hB, hT⟩ := h ε hε
   have hhalf : ∀ᶠ n in atTop, matsLaw M n (B n) < 2⁻¹ :=
     hB.eventually (gt_mem_nhds (ENNReal.inv_pos.2 ENNReal.ofNat_ne_top))
   obtain ⟨N, hN⟩ := eventually_atTop.1 (hT.and hhalf)
-  set k := ⌈δ⁻¹⌉₊
-  have hk : 1 ≤ δ * k := by
-    rw [← mul_inv_cancel₀ hδ.ne']
-    exact mul_le_mul_of_nonneg_left (Nat.le_ceil _) hδ.le
+  set k := ⌈(s : ℝ) / δ⌉₊
+  have hk : (s : ℝ) ≤ δ * k := by
+    rw [mul_comm]
+    exact (div_le_iff₀ hδ).mp (Nat.le_ceil _)
   set C := (k + √2) ^ (2 * k)
-  refine ⟨ENNReal.ofReal (C + N ^ 2), ENNReal.ofReal_ne_top, fun n hn => ?_⟩
+  refine hI.ofReal_inv_pow (C := C + (N : ℝ) ^ s) (fun _ => prob_le_one) fun n hn => ?_
   show matsLaw M n {V | ε ≤ |T n V - t|} ≤ _
-  rw [← ofReal_div_pow _ (by omega) 2, ← ofReal_measureReal]
+  rw [← ofReal_measureReal]
   refine ENNReal.ofReal_le_ofReal ?_
   have hn' : (0 : ℝ) < n := by exact_mod_cast hn
   rcases le_or_gt N n with hNn | hNn
@@ -87,11 +88,10 @@ theorem cvI_invSq_of_typical {M : ℕ} {T : ∀ n, (Idx M n → ℝ) → ℝ} {t
       linarith
     refine (deviation_le_of_typical k (by positivity) hA hTn).trans
       ((div_rpow_pow_le (by positivity) hk hn).trans ?_)
-    gcongr
-    linarith [sq_nonneg (N : ℝ)]
+    exact div_le_div_of_nonneg_right (le_add_of_nonneg_right (by positivity)) (by positivity)
   · refine measureReal_le_one.trans ?_
     rw [le_div_iff₀ (by positivity), one_mul]
     have : (n : ℝ) ≤ N := by exact_mod_cast hNn.le
-    nlinarith [show 0 ≤ C by positivity]
+    exact (pow_le_pow_left₀ hn'.le this s).trans (le_add_of_nonneg_left (by positivity))
 
 end TensorEngine.ProgramsAS

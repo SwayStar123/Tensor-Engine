@@ -127,6 +127,18 @@ lemma of_le_div_pow (hI : RateIdeal I k) {a : ℕ → ℝ≥0∞} (h1 : ∀ n, a
     _ ≤ 2 ^ k * C / ((n : ℝ≥0∞) + 1) ^ k := ENNReal.div_le_div_left h2 _
     _ ≤ D / ((n : ℝ≥0∞) + 1) ^ k := ENNReal.div_le_div_right le_add_self _
 
+/-- At positive widths an additive polynomial error preserves membership for probabilities. -/
+lemma of_le_add_div_pow (hI : RateIdeal I k) {a b : ℕ → ℝ≥0∞} (h1 : ∀ n, a n ≤ 1) (hb : I b)
+    {C : ℝ≥0∞} (hC : C ≠ ∞) (h : ∀ n, 1 ≤ n → a n ≤ b n + C / (n : ℝ≥0∞) ^ k) : I a := by
+  have herr : I fun n => min 1 (C / (n : ℝ≥0∞) ^ k) :=
+    hI.of_le_div_pow (fun _ => min_le_left _ _) hC fun _ _ => min_le_right _ _
+  refine hI.mono_eventually h1 ?_ (hI.add hb herr)
+  filter_upwards [eventually_ge_atTop 1] with n hn
+  rw [Pi.add_apply, min_def]
+  split
+  · exact (h1 n).trans le_add_self
+  · exact h n hn
+
 lemma ofReal_inv_pow (hI : RateIdeal I k) {a : ℕ → ℝ≥0∞} (h1 : ∀ n, a n ≤ 1) {C : ℝ}
     (h : ∀ n, 0 < n → a n ≤ ENNReal.ofReal (C / (n : ℝ) ^ k)) : I a :=
   hI.of_le_div_pow h1 ENNReal.ofReal_ne_top fun n hn => by
