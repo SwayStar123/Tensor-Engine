@@ -28,14 +28,17 @@ def ClassExchangeable (K : ℕ) : Prop :=
       let z := jointRows P v (K := K) n W
       (fun b i => z.1 b (π b i), z.2)) = (matsLaw M (Width n)).map (jointRows P v (K := K) n)
 
+lemma measurable_jointRows (h : P.jointBorel K) (n : PosProfile C) :
+    Measurable (jointRows P v (K := K) n) := by
+  have hr := measurable_window_run (v := v) h le_rfl n
+  apply Measurable.prodMk
+  · refine measurable_pi_iff.2 fun b => measurable_pi_iff.2 fun i => ?_
+    exact (measurable_mask (P := P) b).comp ((measurable_pi_apply _).comp hr)
+  · exact (measurable_window_scalars h n (Width n) K).comp hr
+
 lemma class_exchangeable (K : ℕ) (h : P.jointBorel K) : ClassExchangeable P v K := by
   intro n π
-  have hr := measurable_window_run (v := v) h le_rfl n
-  have hj : Measurable (jointRows P v (K := K) n) := by
-    apply Measurable.prodMk
-    · refine measurable_pi_iff.2 fun b => measurable_pi_iff.2 fun i => ?_
-      exact (measurable_mask (P := P) b).comp ((measurable_pi_apply _).comp hr)
-    · exact (measurable_window_scalars h n (Width n) K).comp hr
+  have hj := measurable_jointRows P v h n
   have hp := permuteDraw_law P n π
   have he : (fun W =>
       let z := jointRows P v (K := K) n W
