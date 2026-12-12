@@ -36,6 +36,32 @@ def choose : Nat → Nat → Nat
   | 0, _ + 1 => 0
   | n + 1, k + 1 => choose n k + choose n (k + 1)
 
+/-- Pascal's triangle up to column k, one row at a time. -/
+private def row (k : Nat) : Nat → Array Nat
+  | 0 => Array.ofFn fun i : Fin (k + 1) => if i.val == 0 then 1 else 0
+  | n + 1 =>
+    let a := row k n
+    Array.ofFn fun i : Fin (k + 1) =>
+      if i.val == 0 then 1 else a.getD (i.val - 1) 0 + a.getD i.val 0
+
+private def binom (n k : Nat) : Nat := (row k n).getD k 0
+
+@[csimp] private theorem choose_eq_binom : choose = binom := by
+  suffices h : ∀ n k i : Nat, i ≤ k → choose n i = (row k n).getD i 0 from
+    funext fun n => funext fun k => h n k k (Nat.le_refl k)
+  intro n
+  induction n with
+  | zero =>
+    intro k i hi
+    cases i <;> simp [choose, row, Array.getD]
+  | succ n ih =>
+    intro k i hi
+    cases i with
+    | zero => simp [choose, row, Array.getD]
+    | succ i =>
+      rw [choose, ih k i (by omega), ih k (i + 1) hi]
+      simp [row, Array.getD, show i < k by omega]
+
 /-- p's Bernstein coefficients on the unit square, at its degrees. -/
 def bernstein (p : Poly) : List Rat :=
   let m := (p.map (·.1.1)).foldl Nat.max 0

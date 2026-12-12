@@ -13,6 +13,7 @@
    overstep` and the overstepping keys' updates in the encoding of orders. -/
 import TensorEngine.Core.ScaleCodec
 import TensorEngine.Core.TimeStep
+import TensorEngine.Core.TimeFilterApi
 
 namespace TensorEngine.Core.TimeApi
 
@@ -82,6 +83,8 @@ def showState (names : List String) (x : State) : String :=
 def run : Parser String := do
   let op ← token
   let answer ← match op with
+    | "time.clock" => TimeFilterApi.classify
+    | "time.filter" => TimeFilterApi.run
     | "time.class" => do
       let K ← nat
       let table ← params
