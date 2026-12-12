@@ -40,32 +40,6 @@ lemma integrate_cost (μ : Measure Ω) [IsProbabilityMeasure μ]
     integral_finsetSum _ (fun i _ => he i), hp, hg']
   simp [heq]
 
-/-- Factor the conditional exponential bound over the iid past rows, not the selected tests. -/
-lemma trial_average (μ : Measure Ω) (ν : Measure Γ)
-    [IsProbabilityMeasure μ] [IsProbabilityMeasure ν]
-    (hc : 0 < c) (hβ : 0 < β) (hβ₁ : β ≤ 1) (hM : 0 < M)
-    (ht : 0 ≤ t) (ht' : t ≤ c*M^(β-1))
-    (V : Ω → ℝ) (hv : Integrable V μ) (hvn : ∀ x, 0 ≤ V x)
-    (X : (Fin m → Ω) × Γ → Fin m → ℝ) (hX : Measurable X)
-    (hi : ∀ᵐ w ∂Measure.pi (fun _ : Fin m => μ), ∀ i,
-      Integrable (fun y => X (w,y) i) ν ∧ (∫ y, X (w,y) i ∂ν) = 0 ∧
-      Integrable (fun y => trialWeight c β (X (w,y) i)) ν ∧
-      (∫ y, trialWeight c β (X (w,y) i) ∂ν) ≤ V (w i)) :
-    ((Measure.pi fun _ : Fin m => μ).prod (Measure.pi fun _ : Fin m => ν))
-      {e | M ≤ ∑ i, X (e.1,e.2 i) i} ≤
-        ENNReal.ofReal (m * (∫ z, V z ∂μ) / (M^2 * Real.exp (c*M^β)) +
-          (1 + t^2 * (∫ z, V z ∂μ))^m / Real.exp (t*M)) := by
-  obtain ⟨hint, hval⟩ := integrate_cost μ V hv M c β t m
-  have hm : MeasurableSet {e : (Fin m → Ω) × (Fin m → Γ) | M ≤ ∑ i, X (e.1,e.2 i) i} :=
-    measurableSet_le measurable_const (by fun_prop)
-  rw [Measure.prod_apply hm, ← hval, ofReal_integral_eq_lintegral_ofReal hint
-    (ae_of_all _ fun w => trialCost_nonneg _ _ _ _ _ fun i => hvn (w i))]
-  refine lintegral_mono_ae ?_
-  filter_upwards [hi] with w hw
-  exact trial_section ν hc hβ hβ₁ hM ht ht' (fun i => V (w i)) (fun _ => hvn _)
-    (fun i y => X (w,y) i) (fun i => (measurable_pi_apply i).comp
-      (hX.comp measurable_prodMk_left)) hw
-
 /-- The two-scale cost at raw width x and absolute tolerance t. -/
 def twoScale (β x t : ℝ) : ℝ := min (x * t^2) ((x * t)^β)
 
