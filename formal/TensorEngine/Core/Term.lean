@@ -243,7 +243,9 @@ def arcs (t : Term) : Node → List Arc
   | n@(.co _ _ args) =>
     let detached := singleton t n
     args.map fun a => {arg := a, detached}
-  | .red _ over a _ => [{arg := a, action := fun l => if over.contains l then .bind else .copy}]
+  | .red ls over a _ =>
+    -- A retained reduction axis ranges over the current group, not certainly the full axis.
+    [{arg := a, action := fun l => if over.contains l then .bind else .copy, guarded := over.any ls.contains}]
   | .sel _ along a => [{arg := a, detached := true, action := fun l => if l == along then .bind else .copy}]
   | .stop _ a | .shape _ a => [{arg := a, detached := true}]
   | .fold _ a _ => [{arg := a}]
@@ -461,12 +463,12 @@ def support (data : List (List Int)) : List (List Int) :=
 /-- Recognise a direct index expression only at the output's own position. -/
 def positionExpr (t : Term) (p : Nat) (es : List Expr) : Option Rel :=
   match es with
-  | [.apply _ (.pick i) _] =>
-    if (lead t (node t t.root).labels).isNone then some (.pick i) else none
+  | [.apply j (.pick i) _] =>
+    if j == p && (lead t (node t t.root).labels).isNone then some (.pick i) else none
   | [.apply _ (.radix ins outs) _] =>
     if (ins ++ outs).all (fun l => (labelOf t l).sort == .position) then some .regroup else none
-  | [.apply _ ix (.output w)] =>
-    if !samePosition t w then none else
+  | [.apply j ix (.output w)] =>
+    if j != p || !samePosition t w then none else
     match ix with
     | .earlier _ => if (labelOf t w).extent == .axis p then some .pfx else none
     | .gather .. => some .gather
@@ -513,11 +515,30 @@ structure Reading where
   needsTwo : Bool := false
   deriving Repr, Inhabited
 
+/-- A position singleton inserted or removed by a pure regroup has no effect on a row-major index. -/
+def unitPosition (t : Term) (l : Nat) : Bool :=
+  (labelOf t l).sort == .position && (labelOf t l).extent == .lit 1
+
+def squeezed (t : Term) (xs : Indices) (l : Nat) : Bool :=
+  unitPosition t l && match lookup xs l with
+    | [.apply _ (.radix ins outs) _] => (ins ++ outs).all (unitPosition t)
+    | _ => false
+
+def rowLabels (t : Term) (ls : List Nat) : List Nat :=
+  let axes := ls.filter (!unitPosition t ·)
+  if axes.any (fun l => (labelOf t l).sort == .position) then axes else ls
+
 /-- Moving a non-feature axis in a physical permutation changes the table of rows. -/
 def movedRows (t : Term) : Bool :=
-  let slots := fun (ls : List Nat) => ls.zipIdx.filter fun (l, _) => (labelOf t l).sort != .feature
+  let slots := fun (ls : List Nat) (group : List Nat) =>
+    let labels := rowLabels t ls
+    let folded := labels.filter fun l => !group.contains l || some l == group.head?
+    folded.zipIdx.filter fun (l, _) => (labelOf t l).sort != .feature
   t.nodes.any fun nd => match nd with
-    | .move ls [(a, _, .radix ..)] => slots ls != slots (node t a).labels
+    | .move ls [(a, _, .radix ins outs)] =>
+      if (ins ++ outs).all (fun l => (labelOf t l).sort == .feature) then
+        slots ls outs != slots (node t a).labels ins
+      else slots ls [] != slots (node t a).labels []
     | _ => false
 
 /-- A key normalizer sees the same logits at every column of its denominator. -/
@@ -577,6 +598,7 @@ def reading (t : Term) (hits : List Hit) (i : Nat) (x y : Dims) : Reading :=
       {map := {rel := .top, unsure := true}, keys := "top", keyConsumed := false,
        local_ := x.map fun _ => none, absent := none}
   | some r =>
+    let ls := ls.filter fun l => !squeezed t r.indices l
     let (base, unsure) := relation t ls r.ctx
     let out := (node t t.root).labels
     let p := lead t ls
@@ -599,7 +621,10 @@ def reading (t : Term) (hits : List Hit) (i : Nat) (x y : Dims) : Reading :=
     let order := fun (ls : List Nat) => ls.filter fun l =>
       (labelOf t l).sort == .batch || (labelOf t l).sort == .position
     let reordered := order ls != order out && (order ls).all out.contains && (order out).all ls.contains
-    let rel := if reordered && base == .identity then Rel.regroup else
+    let spatial := es.any fun e => match e with
+      | .apply _ (.radix ins outs) _ => (ins ++ outs).all fun l => (labelOf t l).sort == .position
+      | _ => false
+    let rel := if spatial || (reordered && base == .identity) then Rel.regroup else
       if block.isSome then Rel.block else if second.isSome && own then .identity else
       if regroup && direct.isNone then .window true else direct.getD
       (if removed && ((lead t out).isNone || kept || (lead t out).any ls.contains) then .reduce else base)
@@ -622,8 +647,10 @@ def reading (t : Term) (hits : List Hit) (i : Nat) (x y : Dims) : Reading :=
       | .apply _ (.affine _ (some tap) [f]) _ => !causalFrame f || (labelOf t tap).scale == 1
       | _ => true
     let localCtx := r.ctx.map fun (l, m) => (l,
-      if (match lookup r.indices l with | [.apply _ (.part ..) (.output _)] => true | _ => false)
-      then .point else
+      if squeezed t r.indices l || (spatial && (labelOf t l).sort == .position) ||
+        ((labelOf t l).sort != .feature && match lookup r.indices l with
+          | [.apply _ (.part ..) (.output _)] => true
+          | _ => false) then .point else
       if m == .window && !fixed then .top else
       if keyOnly && p == some l || (labelOf t l).sort == .entries ||
       (m == .top && (labelOf t l).sort == .feature) then Mode.whole else m)
@@ -660,7 +687,7 @@ def readings (t : Term) (xs : List Dims) (y : Dims) : List Reading × Option Nat
     | none => false
     | some r => r.ctx.all fun (l, m) =>
       let sort := (labelOf t l).sort
-      sort == .feature || sort == .entries || m == .point
+      sort == .feature || sort == .entries || m == .point || squeezed t r.indices l
   let rs := rs.zipIdx.map fun (r,i) => keyReading t i r
   let constant := (keyRow t 0).isSome && rs.all (·.map.detached)
   let rows := if constant then some 1 else
