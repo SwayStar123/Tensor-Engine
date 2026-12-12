@@ -415,7 +415,7 @@ def _measure(request, nodes, step):
     import torch
 
     from ..torch_ops import per_group
-    from .run import _Interpreter, _aligned, _spread
+    from .run import _Interpreter, _aligned, _axis, _spread
     for idx, t in enumerate(nodes):
         if isinstance(t, term.Red) and t.how == "max" and t.first is None:
             # The maximum witnesses a finite key. Unknown logits are finite; -inf is structural.
@@ -443,7 +443,11 @@ def _measure(request, nodes, step):
             rows = _aligned(maxima, axes)
             if pad:
                 rows = rows.reshape(rows.shape[:-pad])
-            return _rows(f"{request}{idx} ", rows, rows, False)
+            evidence = _rows(f"{request}{idx} ", rows, rows, False)
+            if group := contractions.grouped_row(nodes[-1]):
+                # The dense table reduction multiplies by zero outside each group, including NaN times zero.
+                return evidence.all(_axis(layout, group[0]), keepdim=True).expand_as(evidence)
+            return evidence
         if isinstance(t, term.Sel) and not t.finite:
             # Bound the selected scores by the whole unbiased row. Mixed signs leave the sum unknown.
             scores = next((x for x in nodes if isinstance(x, term.Input) and x.index == 0), None)

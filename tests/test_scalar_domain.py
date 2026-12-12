@@ -292,3 +292,18 @@ def test_a_partial_product_does_not_annihilate_an_infinite_entry():
     actual = of(op).run(op, [x, y.nan_to_num(3., neginf=-float("inf"))], None, None)
     known = of(op).constants(op, _step(op, [x, y], x.shape))
     torch.testing.assert_close(known, actual, equal_nan=True)
+
+
+@pytest.mark.parametrize("axis", [0, 1])
+def test_grouped_constants_follow_the_target_axis_and_the_dense_divisor(axis):
+    from tests.defn_corpus import grouped_rows
+
+    op = grouped_rows(axis).ops[-1]
+    row = torch.zeros(2, 6, 3, dtype=torch.float64)
+    row[1, 3, 0] = -torch.inf     # the only logit of group 1 at this batch and feature
+    x = row.movedim(1, axis)
+    step = _step(op, [x], x.shape)
+    actual = of(op).run(op, [x], None, step.ctx)
+    known = of(op).constants(op, step)
+    assert actual.movedim(axis, 1)[1, :, 0].isnan().all()
+    torch.testing.assert_close(known, actual, equal_nan=True)
