@@ -45,10 +45,10 @@ lemma pivotsOKI_of_rankStableI {K : ℕ} (h : RankStableI I mat tr σ φ ψ K) (
 
 section Lim
 
-variable (hI : RateIdeal I 2) (hφ : JointPL φ) (hψ : JointPL ψ)
+variable {s : ℕ} (hI : RateIdeal I s) (hφ : JointPL φ) (hψ : JointPL ψ)
 include hI hφ hψ
 
-set_option maxHeartbeats 4000000 in
+set_option maxHeartbeats 1000000 in
 /-- **Convergence of the parameters with bad events in I, zero pivots allowed** (stage-wise): under `PivotsOKI I K k0`,
     every empirical parameter up to stage k0 ≤ K converges to the limit parameter. -/
 theorem thetaHatGM_cvI_deg {K k0 : ℕ} (hk0 : k0 ≤ K) (hOK : PivotsOKI I mat tr σ φ ψ K k0) :
@@ -286,6 +286,21 @@ theorem netsorGenM_moments_I (K : ℕ) (hOK : PivotsOKI I mat tr σ φ ψ K K) {
   · exact netsorGenM_moment_top_I mat tr σ hI hφ hψ b hOK
 
 end Lim
+
+/-- If pivot failures decay at every polynomial order, so do all fixed-threshold test deviations. -/
+theorem netsorGenM_master_fast (hφ : JointPL φ) (hψ : JointPL ψ) {K k0 : ℕ} (hk0 : k0 ≤ K)
+    (hOK : PivotsOKI FastRate mat tr σ φ ψ K k0) :
+    ∀ (f : (Fin k0 → ℝ) → ℝ) (L : ℝ) (p : ℕ), PseudoLipschitz f L p → ∀ ε > 0,
+      FastRate fun n => matsLaw M n {Ws | ε ≤ |(∑ i, f (gvarsT mat tr (xM σ φ ψ) n k0 Ws i)) / n
+          - ∫ ξ, f (zG mat tr σ φ k0 (thetaStarG mat tr σ φ ψ K k0) ξ) ∂(stdPi k0)|} := by
+  intro f L p hf ε hε s
+  rcases Nat.eq_zero_or_pos s with rfl | hs
+  · refine ⟨1, ENNReal.one_ne_top, fun n _ => ?_⟩
+    rw [pow_zero, div_one]
+    exact prob_le_one
+  refine netsorGenM_master_I mat tr σ (rateIdeal_invPow hs) hφ hψ hk0 ?_ f L p hf ε hε
+  intro u j huj hjK hu hm
+  exact (hOK u j huj hjK hu hm).imp_right fun h => h s
 
 end TensorEngine.Rate
 

@@ -185,10 +185,10 @@ lemma extra_bounded_test_fails :
           exact pow_le_pow_left₀ (abs_nonneg _) ((abs_eg_le_norm u 2).trans (le_add_of_nonneg_left zero_le_one)) _
       · rw [P.frozen_gate_outside 4 k (Nat.le_of_not_lt hk)]
         exact ⟨measurable_const, Measurable.PolyBounded.const _⟩
-    let X : GenX.InMap := Measurable.rowX 1 (P.frozen 4)
+    let X : GenX.InMap := rowX 1 (P.frozen 4)
     have hx (k n : ℕ) (W : Draw 2 n) (i : Fin n) :
         X k (P.frozenRows k n W) i = P.frozen 4 k (P.frozenRows k n W i) := by
-      simp [X, Measurable.rowX]
+      simp [X, rowX]
     have hlast (k n : ℕ) (W : Draw 2 n) (h : X k (P.frozenRows k n W) = 0) :
         (fun i => P.frozenRows (k + 1) n W i (Fin.last k)) = 0 := by
       change (fun i => GenX.gvarsT P.mat P.tr X n (k+1) W i (Fin.last k)) = 0

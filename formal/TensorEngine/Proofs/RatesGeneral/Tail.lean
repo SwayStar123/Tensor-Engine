@@ -296,7 +296,7 @@ theorem CvR.cvI (h : CvR μ X c x) : CvI InvRate μ X c := fun ε hε =>
   ⟨ENNReal.ofReal (x.A / ε ^ 2 + x.B), ENNReal.ofReal_ne_top, fun n hn => by
     have hn' : (0 : ℝ) < n := by exact_mod_cast hn
     refine (h n hn ε hε).trans_eq ?_
-    rw [← ENNReal.ofReal_natCast, ← ENNReal.ofReal_div_of_pos hn']
+    rw [pow_one, ← ENNReal.ofReal_natCast, ← ENNReal.ofReal_div_of_pos hn']
     congr 1
     field_simp⟩
 
