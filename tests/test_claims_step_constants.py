@@ -258,6 +258,19 @@ def test_exp_after_a_scale_or_activation_keeps_the_fourth_moment_peak(r):
             tuple(map(float, expected)), rel=1e-12)
 
 
+def test_composed_moments_refine_and_recognize_dead_ranges():
+    from tensor_engine.constants import mapped_moments
+
+    with mp.workdps(32):
+        # All three outer maps obey f(x) - f(-x) = x on [-0.3, 0.3] and have the sign of x.
+        ref = mp.quad(lambda z: 0.3 * mp.tanh(4 * z) * mp.npdf(z), [0, mp.inf])
+        for fn in ("gelu", "silu", "hardswish"):
+            assert mapped_moments(fn, 0., 0.3, "tanh", 4.)[1] == pytest.approx(float(ref), rel=1e-12)
+        ref = mp.quad(lambda z: mp.tanh(-12 * z) * mp.npdf(z), [0, mp.inf])
+        assert mapped_moments("tanh", 0., -3., "relu", 4.)[0] == pytest.approx(float(ref), rel=1e-12)
+    assert mapped_moments("relu", 0., -1., "relu", 1.) == (0.,) * 4
+
+
 def test_gaussian_read_compares_zero_row_perturbation_not_atom_presence():
     def signal(n):
         return sc.Stat(1., row_atom=sc.PointMass(0.5 ** n, zero=True))
