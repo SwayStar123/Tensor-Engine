@@ -224,13 +224,9 @@ def _hardswish(x):
 
 
 # phi as straight-line programs (`gauss_quad.Program`) for the verified core's certified Gaussian expectations; each is
-# checked against the executed function (`tests/test_gauss_quad.py`). |x| = sqrt(x^2).
-def _abs_program(b, x):
-    return b.sqrt(b.sq(x))
-
-
+# checked against the executed function (`tests/test_gauss_quad.py`).
 def _relu6_program(b, x):
-    return b.scaled(F(1, 2), b.add(b.sub(_abs_program(b, x), _abs_program(b, b.add(x, b.rat(-6)))), b.rat(6)))
+    return b.scaled(F(1, 2), b.add(b.sub(b.abs(x), b.abs(b.add(x, b.rat(-6)))), b.rat(6)))
 
 
 def _hardsigmoid_program(b, x):
@@ -255,11 +251,11 @@ def _bounded_decay_program(b, x):
     """min(e^(g_min sigmoid x), the executed cap), min(a, c) = (a + c - |a - c|) / 2."""
     decay = b.exp(b.scaled(F(DECAY_LOG_FLOOR), _sigmoid_program(b, x)))
     cap = b.rat(F(DECAY_CONTRACTION.consumer_bound))
-    return b.scaled(F(1, 2), b.sub(b.add(decay, cap), _abs_program(b, b.sub(decay, cap))))
+    return b.scaled(F(1, 2), b.sub(b.add(decay, cap), b.abs(b.sub(decay, cap))))
 
 
 def _leaky_relu_program(b, x, slope):
-    return b.scaled(F(1, 2), b.add(b.scaled(1 + slope, x), b.scaled(1 - slope, _abs_program(b, x))))
+    return b.scaled(F(1, 2), b.add(b.scaled(1 + slope, x), b.scaled(1 - slope, b.abs(x))))
 
 
 def _leaky_relu_numpy(x, slope):
@@ -601,7 +597,7 @@ ACTIVATIONS: dict[str, Activation] = _Registry({
                       derivative_at_zero=0.0,
                       term="abs", homogeneity_claim="ACT_ABS_FORWARD", breakpoints=(0.0,),
                       derivative=ABS.derivative(), gaussian=ABS,
-                      gaussian_mean_nonzero=True, lipschitz=1.0, magnitude=(0.0, 1.0, None), program=_abs_program),
+                      gaussian_mean_nonzero=True, lipschitz=1.0, magnitude=(0.0, 1.0, None), program=lambda b, x: b.abs(x)),
     # exp(0) = 1, positive and monotone: O(1) on an O(1) input like sigmoid, but Lipschitz and bounded only on a bounded
     # input range |x| <= M (e^M; `assumptions.bounded_input_range`, else `subgaussian_input`), hence its own
     # claims
