@@ -2659,3 +2659,4 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   difference reading no unknown (`pruneBelow`), as `rules._prune`; the replay of a prune over unknowns keeps exactly its
   terms (`pruneKept_terms`). Route's aligned product and feature reduction's init mean and trained coherence rest no
   claim: their rows are upper-only.
+- **`NoAtom` takes gradient sites at t < T (2026-12-13, R10).** Instruction sites stay at t ≤ T; `RowCalc.reR_all`, `close_sreR`, `svdirQ_c` take the row sites at their step separately, so AdamBatch's `KinkFree` / `NullTop` are back to r < T.

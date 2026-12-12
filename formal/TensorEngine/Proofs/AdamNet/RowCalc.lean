@@ -183,9 +183,8 @@ def RowSites (t : ℕ) (P : Tag → Prop) : Prop := ∀ a e, P a → net.ins a =
 /-- The kernel sites of an expression at step r, read as the scaled net's row expression. -/
 def SiteAt (r : ℕ) (p : PExpr 1) (e' : RE Tag Vec) : Prop := Kk p fun u z => (net.scaleLr (lr z)).reR u z r e'
 
-/-- The kernel sites of the net at the steps before t. -/
-def PrevSites (t : ℕ) : Prop := ∀ r < t, net.RowSites Kk lr r (fun _ => True) ∧
-  (∀ k, (net.mgrad k).Sites (net.SiteAt Kk lr r)) ∧ ∀ v, (net.vgrad v).Sites (net.SiteAt Kk lr r)
+/-- The kernel sites of the net at the steps before t: its rows and its gradients. -/
+def PrevSites (t : ℕ) : Prop := ∀ r < t, net.RowSites Kk lr r (fun _ => True) ∧ net.GradSites (net.SiteAt Kk lr r)
 
 variable {net Kk lr}
 
@@ -203,10 +202,7 @@ lemma RowSites.of_reg {ker : PExpr 1 → Prop} (hreg : net.RegWith ker) (hS : �
 
 lemma PrevSites.of_reg {ker : PExpr 1 → Prop} (hreg : net.RegWith ker) (hS : ∀ p q, p.LipWF → ker p → Kk p q) (t : ℕ) :
     net.PrevSites Kk lr t := fun r _ =>
-  ⟨RowSites.of_reg hreg hS r _, fun k p => ⟨RE.RegWith.sites (fun p _ hp hk => hS p _ hp hk) _ (hreg.mgrad k p).1,
-      RE.RegWith.sites (fun p _ hp hk => hS p _ hp hk) _ (hreg.mgrad k p).2⟩,
-    fun v p => ⟨RE.RegWith.sites (fun p _ hp hk => hS p _ hp hk) _ (hreg.vgrad v p).1,
-      RE.RegWith.sites (fun p _ hp hk => hS p _ hp hk) _ (hreg.vgrad v p).2⟩⟩
+  ⟨RowSites.of_reg hreg hS r _, Net.RegWith.gradSites (fun p _ hp hk => hS p _ hp hk) hreg⟩
 
 /-- A row expression reading ranks below that of b, over the guarded rows, is the row expression of the scaled net. -/
 lemma eval_guard {b : Tag} {e' : RE Tag Vec} (hr : e'.Reads fun c => net.N.rk c < net.N.rk b) (c : ℝ) (u z : ℕ → ℝ)
@@ -231,17 +227,17 @@ lemma RowSites.of_lift (hwf : net.WF) {S : PExpr 1 → RE Tag Vec → Prop} {t :
   rw [h1]
   exact hlift b hb e' hr p hp
 
-/-- The kernel sites at the steps before t, from the sites `S r` of the net at each step r, which lift to the sites of
-    the class. -/
+/-- The kernel sites at the steps before t, from the sites `S r` of the net's instructions and gradients at each step
+    r, which lift to the sites of the class. -/
 lemma PrevSites.of_lift (hwf : net.WF) {S : ℕ → PExpr 1 → RE Tag Vec → Prop} {t : ℕ}
-    (hS : ∀ r < t, net.Sites (S r)) (hlift : ∀ r < t, ∀ p e', S r p e' → net.SiteAt Kk lr r p e') :
-    net.PrevSites Kk lr t := fun r hr =>
-  ⟨RowSites.of_lift hwf (fun b e _ hI => by
-      have h := (hS r hr).1 b
-      rw [hI] at h
+    (hI : ∀ r < t, net.InsSites (S r)) (hG : ∀ r < t, net.GradSites (S r))
+    (hlift : ∀ r < t, ∀ p e', S r p e' → net.SiteAt Kk lr r p e') : net.PrevSites Kk lr t := fun r hr =>
+  ⟨RowSites.of_lift hwf (fun b e _ hb => by
+      have h := hI r hr b
+      rw [hb] at h
       exact h) fun _ _ e' _ p hp => hlift r hr p e' hp,
-    fun k p => ⟨RE.Sites.mono (hlift r hr) _ ((hS r hr).2.1 k p).1, RE.Sites.mono (hlift r hr) _ ((hS r hr).2.1 k p).2⟩,
-    fun v p => ⟨RE.Sites.mono (hlift r hr) _ ((hS r hr).2.2 v p).1, RE.Sites.mono (hlift r hr) _ ((hS r hr).2.2 v p).2⟩⟩
+    fun k p => ⟨RE.Sites.mono (hlift r hr) _ ((hG r hr).1 k p).1, RE.Sites.mono (hlift r hr) _ ((hG r hr).1 k p).2⟩,
+    fun v p => ⟨RE.Sites.mono (hlift r hr) _ ((hG r hr).2 v p).1, RE.Sites.mono (hlift r hr) _ ((hG r hr).2 v p).2⟩⟩
 
 variable (net Kk) (Pa : Tag → Tag → Prop)
 
@@ -351,11 +347,12 @@ theorem vpar_c (hlr : C fun _ z => lr z) (hreg : net.RegPW) :
   · exact reR_c hC hev hlr hreg r (P := fun _ => True) (fun _ _ _ _ => trivial) hw (hS r hr).1 (hreg.vgrad v p).2
       (RE.reads_true _) ((hS r hr).2.2 v p).2
 
-/-- A row expression at step r is in the class, given the kernel sites of the steps up to r. -/
-lemma reR_all (hlr : C fun _ z => lr z) (hreg : net.RegPW) {r : ℕ} (hS : net.PrevSites Kk lr (r + 1)) {e : RE Tag Vec}
-    (he : e.RegPW net.Bdd) (hse : e.Sites (net.SiteAt Kk lr r)) : C fun u z => (net.scaleLr (lr z)).reR u z r e :=
-  reR_c hC hev hlr hreg r (P := fun _ => True) (fun _ _ _ _ => trivial)
-    (vpar_c hC hev hlr hreg r (hS.mono (Nat.le_succ r))) (hS r (Nat.lt_succ_self r)).1 he (RE.reads_true e) hse
+/-- A row expression at step r is in the class, given the kernel sites of the steps before r and the row sites at r. -/
+lemma reR_all (hlr : C fun _ z => lr z) (hreg : net.RegPW) {r : ℕ} (hS : net.PrevSites Kk lr r)
+    (hrow : net.RowSites Kk lr r fun _ => True) {e : RE Tag Vec} (he : e.RegPW net.Bdd)
+    (hse : e.Sites (net.SiteAt Kk lr r)) : C fun u z => (net.scaleLr (lr z)).reR u z r e :=
+  reR_c hC hev hlr hreg r (P := fun _ => True) (fun _ _ _ _ => trivial) (vpar_c hC hev hlr hreg r hS) hrow he
+    (RE.reads_true e) hse
 
 /-- The outer row of a use at step t is in the class, given its input row. -/
 theorem soRow_c (hlr : C fun _ z => lr z) (hreg : net.RegPW) (k : Mat) (tr : Bool) {e : RE Tag Vec} (t : ℕ)
