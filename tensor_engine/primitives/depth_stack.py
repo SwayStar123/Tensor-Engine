@@ -25,7 +25,7 @@ from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
 from ..rulelang import DX, G, X
 from ..defn import term
-from .base import first_order, MOVES_COORDINATES, Dependence, Primitive, Sums, own_first
+from .base import MOVES_COORDINATES, Dependence, Primitive, Sums, own_first
 from .dependence import Gather
 
 
@@ -60,9 +60,7 @@ def appended(op):
 class DepthStack(Gather, Primitive):
     kind = "depth_stack"
     assumes = ()
-    sums_operands = False
     unit_constant = False
-    gradient_order = first_order
     stream_role = "start"
 
     builders = ("depth_stack",)

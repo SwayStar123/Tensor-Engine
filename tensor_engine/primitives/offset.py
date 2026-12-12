@@ -11,7 +11,7 @@ from ..graph import Dim, Graph, Tensor, count_value
 from ..uniform_value import ZERO_VALUE
 from ..defn import rules as exponents
 from ..defn import pointwise, term
-from .base import (first_order, ConditionalMean, conditional_mean, KEPT, MASKED, RELEASED, SHIFTS,
+from .base import (ConditionalMean, conditional_mean, KEPT, MASKED, RELEASED, SHIFTS,
                    Dependence, Primitive, Sums, every_entry, fixed_alike, loaded_table_stated, loaded_table_tail,
                    own_first, passes)
 
@@ -24,10 +24,7 @@ class Offset(ConditionalMean, Primitive):
     kind = "offset"
     rule_set, assumes, own_stated = exponents.declare(kind, exponents.offset())
     claims = rule_set.claims()
-    sums_operands = False
     unit_constant = False
-    gradient_order = first_order
-
     builders = ("offset",)
 
     def defn(self, op):
@@ -98,10 +95,6 @@ class Offset(ConditionalMean, Primitive):
 
     def scalar_function(self, op):
         return () if "value" in op.attrs else None        # a scalar c, not a table
-
-    def jet(self, op, xs):
-        from ..jets import Jet
-        return xs[0] + Jet.constant(op.attrs["value"])     # the executed float, exactly
 
     def dependence(self, op):
         return Dependence()     # its input plus a constant

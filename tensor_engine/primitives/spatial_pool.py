@@ -7,7 +7,7 @@ from .. import rulelang
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..physical_layout import factors
 from ..index_maps import IndexMap, Map
-from .base import first_order, Dependence, Primitive, Sums, passes
+from .base import Dependence, Primitive, Sums, passes
 from .position_reduce import fixed_reduction_dims, reduction_shape
 
 
@@ -193,9 +193,7 @@ def _fixed(x, config, maximum):
 class SpatialPool(Primitive):
     kind = "spatial_pool"
     assumes = ()
-    sums_operands = False
     unit_constant = False
-    gradient_order = first_order
     builders = ("spatial_pool",)
 
     def index_map(self, op):
@@ -207,9 +205,6 @@ class SpatialPool(Primitive):
 
     def local_along(self, op, dim, index):
         return dim in op.inputs[0].dims     # a channel's entries pool into that channel, over a fixed window
-
-    def linear_inputs(self, op):
-        return () if "max" in op.attrs["spatial_pool"]["kind"] else (0,)      # an average is linear, a max is not
 
     def forward_zero(self, op, z, pz):
         return z[0] and not _may_be_empty(op)
@@ -232,12 +227,6 @@ class SpatialPool(Primitive):
                              "requires verified (batch, channel, height, width) axis roles")
         return graph._op(SpatialPool.kind, (x,), x.dims, name, spatial_pool=dict(config),
                          reduced_dims=reduced, input_shape=tuple(input_shape), input_sizes=tuple(input_sizes or ()))
-
-    def kinked(self, op):
-        return "max" in op.attrs["spatial_pool"]["kind"]       # the maximum jumps where two entries cross
-
-    def dead_entries(self, op):
-        return "max" in op.attrs["spatial_pool"]["kind"]       # an entry below its window's maximum passes none
 
     def dependence(self, op):
         return Dependence()     # its moments are not predicted (`predict` raises); a mean over a fixed window

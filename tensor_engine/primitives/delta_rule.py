@@ -400,7 +400,6 @@ def _expression(slots, erase, channel, lead=(), dk=term.Label("k", term.FEATURE)
 
 class DeltaRule(Primitive):
     kind = "delta_rule"
-    sums_operands = False
     unit_constant = False
 
     def vanishing_order(self, op, orders, n):

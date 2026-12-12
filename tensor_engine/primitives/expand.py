@@ -12,7 +12,7 @@ from .. import lineage, rulelang
 from ..assumptions import UNCORRELATED_COPY_GRADIENTS
 from ..graph import Dim, Graph, Tensor
 from ..rulelang import DX, G, X, Flag, Sub, Var, claim, pick, present
-from .base import (first_order, ANY, FEATURES, KEPT, MOVES_COORDINATES, SHIFTS, Accumulation, BaseValue, Dependence,
+from .base import (ANY, FEATURES, KEPT, MOVES_COORDINATES, SHIFTS, Accumulation, BaseValue, Dependence,
                    Primitive, backward_coherence, own_first, passes)
 from .dependence import Gather
 
@@ -20,10 +20,7 @@ from .dependence import Gather
 class Expand(BaseValue, Gather, Primitive):
     kind = "expand"
     assumes = ()
-    sums_operands = False
     unit_constant = False
-    gradient_order = first_order
-
     builders = ("expand",)
 
     def base_value(self, op, bases, graph):

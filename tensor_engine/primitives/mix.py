@@ -35,7 +35,7 @@ from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, NOTHING, X, Abse
                         activation_gain, aligned_gain, claim, common_part, present, semantics, str_eq)
 from ..rulelang.vocabulary import fixes_sums
 from ..index_maps import FREE, at_least, broadcast_extent, extents
-from .base import (first_order, ALL, AT_LEAST, EXACT, SCALE, Base, BaseValue, Dependence, OwnGains, Primitive,
+from .base import (ALL, AT_LEAST, EXACT, SCALE, Base, BaseValue, Dependence, OwnGains, Primitive,
                    attr_axes, backward_sum, derived_factor, gradient_formed, grown_attr_axes,
                    passes, product_sum, conditional_mean)
 from .base import coherent_sum
@@ -101,9 +101,7 @@ def mix(weights, values):
 
 class Mix(BaseValue, Primitive):
     kind = "mix"
-    sums_operands = False
     unit_constant = False
-    gradient_order = first_order
     assumes = (PRODUCT_CHANGE_MOMENTS,)
     output_factor = True
 
@@ -166,12 +164,6 @@ class Mix(BaseValue, Primitive):
         if op.attrs["targets"] and gradient_formed(op, d, 1):
             sums += (backward_sum("values gradient", semantics.quantity(Var("targets_size"), op), d),)
         return sums
-
-    def multiplicative_inputs(self, op):
-        return ((1, 0),)
-
-    def linear_inputs(self, op):
-        return (0, 1)  # sum_i w_i x_i: bilinear in the weights and values
 
     @staticmethod
     def mix(graph: Graph, weights: Tensor, values: Tensor, over: Dim | tuple[Dim, ...], name: str,

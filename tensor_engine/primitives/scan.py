@@ -9,7 +9,7 @@ from ..graph import Dim
 from ..rulelang import BOUNDED_CHANGE, DX, NOTHING, G, If, Do, Regime, Require, Str, StrIn, X
 from ..defn import term
 from ..defn.movement import physical_labels
-from .base import (first_order, NORMALISED, Dependence, Primitive, Sums, bounded, coupled_examples,
+from .base import (NORMALISED, Dependence, Primitive, Sums, bounded, coupled_examples,
                    own_first, restricted)
 from ..errors import DerivationError, FirstStepRefused
 
@@ -42,10 +42,7 @@ GROWING_PRODUCT = ("a product of a growing number of O(1) factors is no power la
 
 class Scan(Primitive):
     kind = "scan"
-    sums_operands = False
     unit_constant = False
-    gradient_order = first_order
-
     builders = ("scan",)
 
     assumes = (PREFIX_PRODUCT_ROWS,)

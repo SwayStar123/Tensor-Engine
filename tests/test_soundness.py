@@ -738,12 +738,12 @@ PLANTED = [
     ("affine", "norm", "affine", _plant(True)),
     ("rescaling", "act", "rescaling", _plant(lambda op: rescaled(op, {0: 2}))),
     ("multiplicative_inputs", "add", "multiplicative_inputs", _plant(((0, 1),))),
-    ("multiplicative_inputs", "pool", "multiplicative_inputs", Primitive.multiplicative_inputs),     # the default
+    ("multiplicative_inputs", "pool", "multiplicative_inputs", _plant(())),
     ("parameter_multiplied_inputs", "bias", "parameter_multiplied_inputs", _plant((0,))),
     ("parameter_multiplied_inputs", "gain", "parameter_multiplied_inputs", _plant(())),
     ("exchangeable_inputs", "attend", "exchangeable_inputs", _plant((0, 1))),
     ("scalar_function", "norm", "scalar_function", _plant(())),
-    ("dead_entries", "act", "dead_entries", Primitive.dead_entries),                 # relu's off piece
+    ("dead_entries", "act", "dead_entries", _plant(False)),                 # relu's off piece
     ("projects_backward", "norm", "projects_backward", _plant(False)),      # the norm's y <y, g> / n
     ("kinked", "act", "scalar_function", _plant(())),                                      # relu's kink undeclared
     ("kinked", "add", "scalar_function", _plant((0.0,))),                                  # a kink a sum lacks
@@ -1110,8 +1110,7 @@ def test_a_one_slot_pool_reads_no_logits_and_its_order_is_undetermined(monkeypat
     values = Map(("block", pool.op.attrs["block"]), "all")
     monkeypatch.setattr(type(PRIMITIVES["pool"]), "index_map", _plant(lambda op: IndexMap((values, values), None)))
     assert soundness.check_index_map(pool)
-    from tensor_engine.primitives.base import first_order
-    monkeypatch.setattr(type(PRIMITIVES["pool"]), "gradient_order", first_order)       # the uniform case
+    monkeypatch.setattr(type(PRIMITIVES["pool"]), "gradient_order", _plant(1))       # the uniform case
     assert _gradient_reads(graph)[1]["pooled_bias"] is None
 
 

@@ -516,11 +516,6 @@ def upstream_fact(tensor, fact):
     return found
 
 
-def first_order(self, op: Op, i: int | None) -> int:
-    """`Primitive.gradient_order` of an op whose output depends on every input and its parameter to first order."""
-    return 1
-
-
 class TapeLowering:
     """Execution on series, separate from the primitive's theory rules."""
 
@@ -570,11 +565,10 @@ class Primitive(TapeLowering):
 
     def gradient_order(self, op: Op, i: int | None) -> int | None:
         """The order of the output's dependence on a change of input ``i`` (None: the op's own parameter) at the generic
-        operating point, as `step_damping` reads it (`first_order` the uniform case).
+        operating point, as `step_damping` reads it.
         Top: undetermined, `step_damping` reports the step undetermined."""
-        from ..defn.diff import tangent
-        defn = term_for(self, op)
-        return 1 if tangent(defn, i) is not None else None
+        from ..defn.structure import gradient_order
+        return gradient_order(term_for(self, op).out, i)
 
     def elementwise(self, op: Op) -> bool:
         """Every output entry reads only input entries at its own coordinates.
@@ -929,7 +923,11 @@ class Primitive(TapeLowering):
 
     # concatenates its operands: no structure of its own in a role path
     joins_operands: bool = False    # Top: `solve._carry` withholds a source met twice; `role_path` keeps a label
-    sums_operands: bool                     # adds its operands (possibly weighted): x + f(x) through it is a skip
+    def sums_operands(self, op: Op) -> bool:
+        """Whether two operands contribute additively to the output, as in a skip."""
+        from ..defn.structure import sums_operands
+        return sums_operands(term_for(self, op).out)
+
     # its "factor" attr multiplies its whole output (a constant can fuse in)
     output_factor: bool = False     # Top: the frontend adds a scale op; `rescaling` refuses an unmodelled multiplier
     unit_constant: bool                     # unit scaling divides its output by its predicted init RMS
@@ -962,7 +960,7 @@ class Primitive(TapeLowering):
         Top: every slot is read as curved."""
         from ..defn.structure import linear_inputs
         defn = term_for(self, op)
-        return linear_inputs(defn.out)
+        return linear_inputs(op, defn.out)
 
     def coordinate_scale_input(self, op: Op, dims: set) -> int | None:
         """Input whose independent ``dims`` scales remain independent at the output; default: none.
@@ -1071,14 +1069,15 @@ class Primitive(TapeLowering):
         Probed: `soundness.check_multiplicative_inputs` refutes the default's claim wherever it is false."""
         from ..defn.structure import multiplicative_inputs
         defn = term_for(self, op)
-        return multiplicative_inputs(defn.out)
+        carried = self.carried(op)
+        return multiplicative_inputs(defn.out, {i for i, x in enumerate(op.inputs) if x in carried})
 
     def role_path(self, op: Op, input_index: int) -> str | None:
         """This operand's structural path contribution, or ``None`` when transparent."""
         variant = self.variant(op)
         # A variant-free unary op (linear, reshape, norm, gain), a sum or a concatenation adds no structure to the path
         # (a parameter's multiplication of the path is a gate, `parameter_multiplied_inputs`, not a path label).
-        if (len(op.inputs) == 1 and variant is None) or self.sums_operands or self.joins_operands:
+        if (len(op.inputs) == 1 and variant is None) or self.sums_operands(op) or self.joins_operands:
             return None
         label = f"{self.kind}[{input_index}]"
         return label + (f"={variant}" if variant else "")
@@ -1190,7 +1189,7 @@ class Primitive(TapeLowering):
         Top: no exact expansion; its readers refuse."""
         from ..defn.structure import jet
         defn = term_for(self, op)
-        return jet(defn.out, xs)
+        return jet(op, defn.out, xs)
 
     def scalar_function(self, op: Op) -> tuple[float, ...] | None:
         """If the output is one fixed scalar function of the inputs' entries at the same place, the same at every place
@@ -1205,18 +1204,15 @@ class Primitive(TapeLowering):
         """Whether a derivative read through the op jumps (not pseudo-Lipschitz: `kernel_regularity`). Default: a
         scalar function with a nonsmooth point; a hard selection declares its own.
         Probed for a scalar function: `soundness.check_kinked`."""
-        from ..defn.term import Co, Sel, walk
-        defn = term_for(self, op)
-        if any(isinstance(t, Sel) and not t.every or isinstance(t, Co) and t.fn == "clamp"
-               for t in walk(defn.out)):
-            return True
-        return bool(self.scalar_function(op))
+        from ..defn.structure import kinked
+        return bool(self.scalar_function(op)) or kinked(term_for(self, op).out)
 
     def dead_entries(self, op: Op) -> bool:
         """Whether its derivative is exactly 0 on an open set of input values (relu's off piece), so an entry there
         passes no gradient (`kernel_regularity`).
         Probed: `soundness.check_dead_entries`."""
-        return False
+        from ..defn.structure import dead_entries
+        return dead_entries(term_for(self, op).out)
 
     def projects_backward(self, op: Op) -> bool:
         """Whether its backward subtracts its output's share of the output gradient over a group (a normalisation's
@@ -2585,7 +2581,7 @@ def centred_write(b: Tensor, *given: Tensor) -> frozenset | None:
         if any(op.param.name in _upstream_params(x) for x in (*given, *op.inputs)):
             return None
         return frozenset(op.param.out_dims) & frozenset(b.dims)
-    if rule.sums_operands and op.param is None and all(x.dims == b.dims for x in op.inputs):
+    if rule.sums_operands(op) and op.param is None and all(x.dims == b.dims for x in op.inputs):
         terms = [centred_write(x, *given, *op.inputs[:i], *op.inputs[i + 1:]) for i, x in enumerate(op.inputs)]
         return None if None in terms else frozenset(b.dims).intersection(*terms)
     if op.param is None or _passes_at_init(op):

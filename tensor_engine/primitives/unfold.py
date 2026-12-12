@@ -7,7 +7,7 @@ from .. import rulelang
 from ..errors import DerivationError, FirstStepRefused, UnlinkedAxes
 from ..graph import Dim
 from ..index_maps import IndexMap, Map
-from .base import first_order, MOVES_COORDINATES, Dependence, Primitive, Sums, own_first, passes
+from .base import MOVES_COORDINATES, Dependence, Primitive, Sums, own_first, passes
 from .dependence import Gather
 from .spatial_pool import _pair, covers
 
@@ -20,9 +20,7 @@ def _require_layouts(op, *layouts, refusal=UnlinkedAxes):
 class Unfold(Gather, Primitive):
     kind = "unfold"
     assumes = ()
-    sums_operands = False
     unit_constant = False
-    gradient_order = first_order
     builders = ("unfold",)
     rule_set = rulelang.identity("unfold")        # each output entry is an input entry
 

@@ -42,7 +42,7 @@ from ..graph import DENSE, Dim, Graph, Tensor, as_dims
 from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, UPDATE, X, Cat, Change, Do, Expr, Flag, If, Prune, Regime,
                         Require, Str, Sum, Term, Var, averaged_product_delta, claim, common_part, present, semantics)
 from ..defn import term
-from .base import (AT_LEAST, EXACT, PARAM, PREMISED, Accumulation, Base, BaseValue, Dependence, Premise, Primitive,
+from .base import (AT_LEAST, EXACT, PREMISED, Accumulation, Base, BaseValue, Dependence, Premise, Primitive,
                    backward_coherence, sign_symmetric_draw, weight_gradient, weight_std, use_positions, unmasked)
 from .base import forward_accumulation
 
@@ -104,17 +104,12 @@ def _overlap(x, both, channel, fill):
 
 class Pool(BaseValue, Primitive):
     kind = "pool"
-    sums_operands = False
     unit_constant = False
 
     assumes = (SPREAD_POOLING, PRODUCT_CHANGE_MOMENTS)
     normalises = (SIZE, (1,))                   # the bias, its parameter, adds to the logits
 
     builders = ("pool",)
-
-    def gradient_order(self, op, i):
-        # one slot a block: neither the logits nor the bias move the output (a softmax over one entry is 1)
-        return None if one_slot(op) and i != 0 else 1
 
     def own_stated(self, op, assumptions=None):
         return super().own_stated(op, assumptions) + (
@@ -222,19 +217,6 @@ class Pool(BaseValue, Primitive):
         # the bias's gradient (per position) is the logits': p_j (v_j - out) times the output gradient
         param_activation=Term(claim("BLOCK_SOFTMAX_DERIVATIVE", v=X, size=SIZE), 0, 1))
     claims = rule_set.claims()
-
-    def param_roles(self, op):
-        return ("out",) + ("diag",) * (len(op.param.shape) - 1)     # a logit per block slot, per channel
-
-    def linear_inputs(self, op):
-        return (0,)  # softmax(logits)-weighted sums of the values
-
-    def multiplicative_inputs(self, op):
-        # the logits' softmax weights multiply the values, and so does the bias added to the logits (a gate, as W_z);
-        # one slot a block: the weights are 1, nothing modulates the values
-        if one_slot(op):
-            return ()
-        return ((0, 1),) + (((0, PARAM),) if op.param is not None else ())
 
     def flat_at(self, op, values, graph):
         # one slot a block: the output reads no logit, nor the bias added to them

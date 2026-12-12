@@ -11,9 +11,9 @@ from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor
 from ..defn import rules as exponents
 from ..defn import pointwise, term
-from .base import (first_order, ALL, KEYS, POSITION, SHIFTS, SUBGAUSSIAN, Dependence,
+from .base import (ALL, KEYS, POSITION, SHIFTS, SUBGAUSSIAN, Dependence,
                    Primitive, Tail, heavier, mix, own_first, pairwise_contractions, param_along,
-                   passes, per_entry_support, released_zeros_stated, scaled_tail,
+                   passes, released_zeros_stated, scaled_tail,
                    sign_symmetric_draw, stored_std, weight_gradient, weight_std, use_positions)
 from ..param_geometry import slice_bounds
 
@@ -40,9 +40,6 @@ class AddedParameter(Primitive):
         return scaled_tail(op, tails[0] if op.param.zero_init else heavier(op, tails[0], b))
 
     rule_set, assumes, own_stated = exponents.declare("bias", exponents.shift())
-
-    def param_roles(self, op):
-        return ("out",) * len(op.param.shape)               # added: it indexes the output only
 
     def stated(self, op, assumptions=None):
         return released_zeros_stated(self, op, assumptions)
@@ -114,14 +111,7 @@ class AddedParameter(Primitive):
 
 class Bias(AddedParameter):
     kind = "bias"
-    sums_operands = False
     unit_constant = False
-    gradient_order = first_order
-
-    def gradient_support(self, op):
-        # an unsliced bias receives the backward signal at every stored coordinate
-        return None if op.attrs.get("param_slice") is not None else per_entry_support(op, frozenset({"param_slice"}))
-
     builders = ("bias",)
 
     def defn(self, op):

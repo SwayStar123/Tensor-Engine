@@ -43,7 +43,7 @@ from ..graph import DENSE, Dim, Graph, Op, Tensor
 from ..objectives import CROSS_ENTROPY, Objective
 from ..overlap import Role, contracted, gram, positions, producer, through
 from ..rulelang import DX, G, X, Absent, If, Var, claim, present
-from .base import (first_order, MASKED, Dependence, PairCounts, Primitive, Sums, contracted_pairs,
+from .base import (MASKED, Dependence, PairCounts, Primitive, Sums, contracted_pairs,
                    own_first, visible_counts)
 from ..errors import DerivationError
 
@@ -126,10 +126,7 @@ def _selected(op, scores, key, count, block):
 
 class Keymask(Primitive):
     kind = "keymask"
-    sums_operands = False
     unit_constant = False
-    gradient_order = first_order
-
     def defn(self, op):
         query = term.position(op.attrs["queries"])
         key = term.Label("k", term.KEY, count=op.attrs["keys"])
@@ -151,15 +148,6 @@ class Keymask(Primitive):
             return keymask(x, mode, n, r, selector).movedim((-2, -1), (1, 2))
 
         return term.Defn(out, execute)
-
-    def kinked(self, op):
-        return op.attrs["mode"] == "topk"       # the selection jumps where two selector scores cross
-
-    def dead_entries(self, op):
-        return op.attrs["mode"] == "topk"       # an unselected key passes no gradient
-
-    def multiplicative_inputs(self, op):
-        return ((0, 1),) if len(op.inputs) > 1 else ()        # the selector's top-k gates the scores
 
     assumes = (SELECTION_FIXED, BALANCED_EXPOSURE)
 

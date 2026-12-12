@@ -16,7 +16,7 @@ from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, Absent, Acting, And, 
                         Deviation, Do, Fail, Flag, If, Input, Le, Let, MaxOf, Not, Ref, Require, Str, Sub, Sum, SumGains,
                         Under, Var, activation_gain, claim, common_part, present, present_, str_eq)
 from ..rulelang import semantics
-from .base import (first_order, ALL, AT_LEAST, BUFFERS_DIFFER, EXACT, IDENTICAL_PART, NONNEGATIVE, POSITIVE, Base,
+from .base import (ALL, AT_LEAST, BUFFERS_DIFFER, EXACT, IDENTICAL_PART, NONNEGATIVE, POSITIVE, Base,
                    BaseValue, Dependence, DepthShare, KeepsStreamMoment, OwnGains, Primitive, Retention,
                    backward_sum, buffers_differ, centred_write, entry_floor, gradient_formed, identical_share, mix,
                    passes, stream_depth_sums)
@@ -102,9 +102,7 @@ def coefficient_gradient(operand, factor):
 
 class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
     kind = "hyper_residual"
-    sums_operands = False
     unit_constant = False
-    gradient_order = first_order
     stream_role = "update"
     assumes = (FIXED_MIXING, PRODUCT_CHANGE_MOMENTS)
 
@@ -133,9 +131,6 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
     claims = rule_set.claims()
 
     builders = ("hyper_residual",)
-
-    def multiplicative_inputs(self, op):
-        return ((0, 1), (3, 2))
 
     def input_composition_depth(self, op, input_index):
         return op.attrs["depth"] if input_index == 1 else None

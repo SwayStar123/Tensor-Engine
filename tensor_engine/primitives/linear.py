@@ -447,7 +447,6 @@ def _expression(x, w, out):
 
 class Linear(BaseValue, InitRows, MatrixUse):
     kind = "linear"
-    sums_operands = False
     unit_constant = False
 
     def refreshed_positions(self, op, coherent):

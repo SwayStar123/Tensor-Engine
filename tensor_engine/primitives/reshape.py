@@ -19,7 +19,7 @@ from ..lipschitz import UNIT_BOUND, Bound, const, feature_axes, trailing
 from ..overlap import Carry, Role
 from ..physical_layout import expanded
 from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
-from .base import (first_order, KEPT, MOVES_COORDINATES, NORMALISED, POSITION, BaseValue, Dependence, InitRows,
+from .base import (KEPT, MOVES_COORDINATES, NORMALISED, POSITION, BaseValue, Dependence, InitRows,
                    Primitive, Sums, Tail, laid_out_pairwise, own_first, passes)
 from .dependence import Gather
 
@@ -215,10 +215,7 @@ def _reshape(op):
 class Reshape(BaseValue, InitRows, Gather, Primitive):
     kind = "reshape"
     assumes = ()
-    sums_operands = False
     unit_constant = False
-    gradient_order = first_order
-
     def base_value(self, op, bases, graph):
         """Its input's where it keeps every entry once (a regroup, permutation or view); a selection: not derived."""
         if bases[0] is None or {"select", "slice", "position_index", "physical_index"} & set(op.attrs):

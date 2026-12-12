@@ -359,12 +359,8 @@ def _expression(normalize, n, s, values, out, *, bias=None, count=None, eps=None
 
 class Route(Primitive):
     kind = "route"
-    sums_operands = False
     unit_constant = False
     output_factor = True
-
-    def dead_entries(self, op):
-        return not op.attrs["selects_all"]      # an unselected member passes no gradient
 
     def defn(self, op):
         """c sum over the k members of the largest scores (plus a selection bias) of their score (over eps plus the
