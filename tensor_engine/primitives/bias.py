@@ -10,8 +10,8 @@ from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor
 from ..defn import rules as exponents
 from ..defn import pointwise, term
-from .base import (ALL, KEYS, POSITION, SHIFTS, Dependence,
-                   Primitive, mix, own_first, pairwise_contractions, passes, released_zeros_stated, sign_symmetric_draw, stored_std, weight_gradient, weight_std, use_positions)
+from .base import (Dependence,
+                   Primitive, mix, own_first, released_zeros_stated, sign_symmetric_draw, stored_std, weight_gradient, weight_std, use_positions)
 from ..param_geometry import slice_bounds
 
 
@@ -167,15 +167,6 @@ class Bias(AddedParameter):
         return f"{op.output.name} feeds a trained matrix and has no sign rule" if own else None
 
     # ----- structural zeros: x + b ---------------------------------------------------------------------------------
-    def invariance(self, op, out, copies):
-        # a shift of x is a shift of x + b of the same kind; a change of b is a shift the same at every position
-        implicit_keys = bool(pairwise_contractions(op.inputs[0]))  # seen through pair-keeping ops
-        # an implicit-keys producer has no key axis to index; an explicit one is the output's last axis, which a
-        # bias (indexed by a suffix of the output's dims) covers exactly when it has dims
-        key_constant = implicit_keys or not op.attrs.get("bias_dims", op.param.out_dims)
-        invisible = POSITION in out or (KEYS in out and key_constant)
-        return [passes(out, SHIFTS), ALL if invisible else passes(out)]
-
     def predict(self, op, xs, ctx):
         """x + m b, b drawn once (entry std sigma): independent of x and the same at every position (`mix`)."""
         std = _init_std(op, ctx)[1]

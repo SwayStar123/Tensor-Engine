@@ -8,11 +8,10 @@ from ..assumptions import MULTIPLIER_SCALE_BOUNDS, Decided, Decision
 from ..exponents import Mono
 from ..graph import Graph, Tensor
 from ..defn import rules as exponents
-from ..index_maps import position_map
 from ..defn import pointwise, term
-from .base import (KEPT, KEYS, MASKED, NARROWED, NONNEGATIVE, POSITION, BaseValue, Dependence,
+from .base import (KEPT, MASKED, NARROWED, NONNEGATIVE, BaseValue, Dependence,
                    InitRows, OwnGains, Primitive, RowMultiple, Sums, every_entry,
-                   multiplied_ceiling, passes)
+                   multiplied_ceiling)
 from .offset import _constant, fixed_table
 
 
@@ -132,12 +131,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
     def own_gains(self, op):
         return OwnGains(lambda xs, y, a: (a.factor(op),),
                         "a fixed table's entries scale it" if "table_value" in op.attrs else None)
-
-    def invariance(self, op, out, copies):
-        # a shift s becomes s * c: the same at every position where c is, constant along the keys where c is one scalar
-        kinds = {POSITION} if position_map(op).rows == 1 else set()
-        kinds |= {KEYS} if self.scalar_function(op) == () else set()
-        return [passes(out, kinds)] + [passes(out)] * (op.param is not None)
 
     def forward_zero(self, op, z, pz):
         return z[0]

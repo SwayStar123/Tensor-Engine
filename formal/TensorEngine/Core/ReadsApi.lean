@@ -27,6 +27,7 @@ import TensorEngine.Core.Member
 import TensorEngine.Core.Homogeneous
 import TensorEngine.Core.EquivShape
 import TensorEngine.Core.CopyAction
+import TensorEngine.Core.ActionPull
 import TensorEngine.Core.Translation
 
 namespace TensorEngine.Core.ReadsApi
@@ -293,6 +294,7 @@ def origin : Parser Origin := do
 
 def detail : Parser Equiv.Detail := do
   match ← token with
+  | "in" => pure {tag := "in", rank := ← nat}
   | "red" => pure {tag := ← token, groups := ← nat, axes := ← bit}
   | "param" => pure {tag := "param", sides := ← repeatP token (← nat)}
   | "select" =>
@@ -323,17 +325,10 @@ def given (p : Equiv.Program) : Parser Equiv.Given := do
 
 def actions (p : Equiv.Program) : Parser String := do
   match ← token with
-  | "shifts" =>
-    let joinFeatures := match Term.node p.t p.t.root with
-      | .move _ ((_,_,.part l ..) :: _) => (labelOf p.t l).sort == .feature
-      | _ => false
-    let transfer := fun j => [Equiv.Axis.positions, .features, .keys].map fun a =>
-      if p.storage then "_" else match Equiv.Shift.infer p j a with
-      | .fixed => "0"
-      | .same => "1"
-      | .translated => if a == .keys && !joinFeatures && !p.t.labels.any (·.sort == .key) then "_" else "2"
-      | _ => "_"
-    return " ".intercalate ((List.range p.xs.length).flatMap transfer)
+  | "pull" =>
+    let g ← given p
+    let out ← repeatP token (← nat)
+    return showList (showList id) (Equiv.invariances p g out (← bit) (← bit))
   | "identical" =>
     return showList toString (Equiv.identical p (← given p))
   | "copies" =>

@@ -11,7 +11,7 @@ from ..exponents import ONE, is_mono
 from ..graph import count_value
 from ..defn import rules as exponents, term
 from ..defn.movement import physical_labels
-from .base import POSITION, RELEASED, ZERO, Dependence, Primitive, own_first, passes
+from .base import RELEASED, ZERO, Dependence, Primitive, own_first
 from ..rulelang import Attr, Need
 from .feature_reduce import per_count, reduction_sum
 from .offset import runtime_leaf
@@ -100,12 +100,6 @@ class PositionReduce(Primitive):
 
     def own_gains(self, op):
         return own_first("it mixes positions, which hold other tokens' rows")
-
-    def invariance(self, op, out, copies):
-        # a shift the same at every position stays one where every output row sums its entries alike
-        table = op.attrs.get("table")
-        alike = table is None or len({sum(row) for row in table}) == 1
-        return [passes(out, {POSITION} if alike else ())]
 
     def init_parity(self, op, xs, sweep):
         # over a growing count: coherent unless the entries' mean is derived zero (`provenance.position_mean`; an

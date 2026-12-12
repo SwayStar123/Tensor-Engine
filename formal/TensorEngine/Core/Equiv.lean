@@ -16,6 +16,7 @@ structure Detail where
   values : Array Rat := #[]
   sides : List String := []
   axes : Bool := false
+  rank : Nat := 0
   deriving Inhabited
 
 /-- Count laws are interned together, including the two counts seen by a pairwise use. -/
@@ -56,6 +57,30 @@ def Program.slot (p : Program) (i : Nat) : Option Nat :=
   match node p.t i with
   | .input j _ => some j
   | _ => if p.tag i == "param" then some p.xs.length else none
+
+/-- The suffix of the storage shape is broadcast against the named labels.
+    All digits of a packed axis use the same test. -/
+def Detail.constantAt (d : Detail) (slot : Nat) : Bool := Id.run do
+  if d.tag != "literal" || d.values.isEmpty then return false
+  let mut k := slot
+  let mut axis := 0
+  for width in d.widths do
+    if k < width then break
+    axis := axis + 1
+    k := k - width
+  let fromEnd := d.widths.length - axis
+  if fromEnd == 0 then return false
+  if fromEnd > d.extents.length then return true
+  let extents := d.extents.reverse
+  let step := (extents.take (fromEnd - 1)).prod
+  let n := extents.getD (fromEnd - 1) 0
+  if n == 0 || step == 0 then return false
+  return (List.range d.values.size).all fun j =>
+    d.values.getD j 0 == d.values.getD (j - (j / step % n) * step) 0
+
+def varies (p : Program) (i l : Nat) : Bool :=
+  let ls := p.labels i
+  ls.contains l && !(p.detail.getD i {}).constantAt (ls.idxOf l)
 
 inductive Sign where
   | zero | even | odd | unknown

@@ -12,7 +12,10 @@ from .. import core
 from . import reads, term
 
 
-def _detail(t):
+def _detail(op, t):
+    if isinstance(t, term.Input):
+        layout = term.placement(op.inputs[t.index])
+        return f"in {0 if layout is None else len(layout)}"
     if isinstance(t, term.Param):
         sides = (side[0] if side is not None else "_" for side in t.slots)
         return " ".join(["param", str(len(t.slots)), *sides])
@@ -87,7 +90,7 @@ def _program(op):
         defn = term_for(of(op), op)
         labels = {}
         wire = reads._encode(op, defn, "reads.action", function=_function, visibility=False, label_ids=labels)
-        memo[op] = " ".join((wire, str(int(op.param is not None)), *map(_detail, term.walk(defn.out)),
+        memo[op] = " ".join((wire, str(int(op.param is not None)), *(_detail(op, t) for t in term.walk(defn.out)),
                              _counts(op, labels), _certificates()))
     return memo[op]
 
@@ -242,13 +245,15 @@ def identical(op, given, shared):
     return frozenset(_items(tokens, int))
 
 
-@core.verified(lambda op, out: [frozenset()] * len(op.inputs))
-def shifts(op, out):
-    from ..primitives.base import FEATURES, KEYS, POSITION
-    tokens = iter(_ask(_program(op) + " shifts").split())
-    kinds = (POSITION, FEATURES, KEYS)
-    return [frozenset(k for k in kinds if (s := next(tokens)) == "0" or s in ("1", "2") and k in out)
-            for _ in op.inputs]
+@core.verified(lambda op, out, given: [frozenset()] * (len(op.inputs) + (op.param is not None)))
+def shifts(op, out, given):
+    from ..primitives.base import KEYS, floor_bound, pairwise_contractions, slots
+    program = _program(op)
+    floor = bool(_scales(program, slots(op), False)[2]) and floor_bound(op)
+    pairs = bool(op.param is not None and KEYS in out and op.inputs and pairwise_contractions(op.inputs[0]))
+    fields = [program, "pull", _given(op, given, False), _list(out), str(int(floor)), str(int(pairs))]
+    tokens = iter(_ask(" ".join(fields)).split())
+    return [frozenset(_items(tokens, str)) for _ in range(int(next(tokens)))]
 
 
 @core.verified(lambda op, axis: False)

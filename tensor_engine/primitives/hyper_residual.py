@@ -15,10 +15,10 @@ from ..rulelang import (DX, G, K, NOTHING, ONE_, TRAINING, Absent, Acting, And, 
                         Deviation, Do, Fail, Flag, If, Input, Le, Let, MaxOf, Not, Ref, Require, Str, Sub, Sum, SumGains,
                         Under, Var, activation_gain, claim, common_part, present, present_, str_eq)
 from ..rulelang import semantics
-from .base import (ALL, AT_LEAST, BUFFERS_DIFFER, EXACT, IDENTICAL_PART, NONNEGATIVE, POSITIVE, Base,
+from .base import (AT_LEAST, BUFFERS_DIFFER, EXACT, IDENTICAL_PART, NONNEGATIVE, POSITIVE, Base,
                    BaseValue, Dependence, DepthShare, KeepsStreamMoment, OwnGains, Primitive, Retention,
                    backward_sum, buffers_differ, centred_write, entry_floor, gradient_formed, identical_share, mix,
-                   passes, stream_depth_sums)
+                   stream_depth_sums)
 from .base import forward_accumulation
 
 FIXED_MIXING = Stated(
@@ -263,14 +263,6 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
         if claim.name != COEFFICIENT_GRADIENT.name:
             return super().unattained_inputs(op, claim, graph)
         return frozenset({1})
-
-    def invariance(self, op, out, copies):
-        """For identical streams the mixing's column sums are one whatever it is: the output does not depend on it (the
-        mixing's gradient <g_k, x_j> is the same for every source j, which the fixed-sum projection removes)."""
-        operands = [passes(out)] * (len(op.inputs) + (op.param is not None))
-        if op.attrs["defect"] is None and 0 in copies[0]:
-            operands[1] = ALL
-        return operands
 
     # ----- theory --------------------------------------------------------------------------------------------------
     def depth_share(self, op, derivation):

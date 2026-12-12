@@ -10,15 +10,14 @@ from .. import certified, measurable, provenance, rulelang, rules
 from ..assumptions import (CONTRACT_FORWARD_MOMENTS, CONTRACT_FORWARD_PRODUCT_LAW, PRODUCT_CHANGE_MOMENTS,
                            TRAINED_GAIN_READING, Coherence)
 from ..checks import Passed
-from ..claims import KEY_POSITION_NULL
 from ..exponents import ONE, Mono
 from ..defn import term
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..overlap import Carry, Role
 from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, X, Change, Expr, Flag, If, Input, Str, Sub, Sum,
                         SumGains, Var, activation_gain, claim, present, semantics, trained_common)
-from .base import (KEYS, POSITION, Accumulation, Dependence, Primitive, attr_axes,
-                   count_attrs, derived_factor, grown_attr_axes, passes, key_position_count,
+from .base import (Accumulation, Dependence, Primitive, attr_axes,
+                   count_attrs, derived_factor, grown_attr_axes, key_position_count,
                    forward_accumulation, unknown_value)
 from .base import coherent_sum
 from . import softmax
@@ -173,12 +172,6 @@ class Contract(Primitive):
                           uncorrelated=tuple((i, axis) for i, t in enumerate(op.inputs)
                                              for axis in attr_axes(self, op, i, "over")
                                              if not provenance.grows((t.dims[axis],))))
-
-    def invariance(self, op, out, copies):
-        # scores a_q . b_k: a shift of the keys' operand b by a vector b0 the same at every position adds a_q . b0, constant
-        # along the keys (operand 1 is the keys', as in `backward`)
-        shifted = KEYS in out and "contract_key_shift" in KEY_POSITION_NULL.facts
-        return [passes(out), passes(out) | ({POSITION} if shifted else set())]
 
     # ----- parities ------------------------------------------------------------------------------------------------
     def init_parity(self, op, xs, sweep):

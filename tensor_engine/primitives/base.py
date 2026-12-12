@@ -943,9 +943,8 @@ class Primitive(TapeLowering):
     # "update": adds a block's branch into the stream that is its input 0, once per block (`Graph.residual`).
     # The solver gives every stream op's output the stream's single accumulated change.
     stream_role: str | None = None      # Top: not a stream op; the solver reads its own rules, no shared change
-    # for a stream start: its stream keeps every block's write as an entry that every later block reads (a depth
-    # stack), not one tensor each block adds into: a read of it at block l sees l entries (`solve.earliest_layer`).
     def keeps_writes(self, op: Op) -> bool:
+        """A stack keeps the individual writes instead of accumulating them in one tensor."""
         return equiv.shape(op).history
 
     # concatenates its operands: no structure of its own in a role path
@@ -1532,17 +1531,15 @@ class Primitive(TapeLowering):
         """The transformations of each operand (the inputs, then the parameter if any) the loss is invariant to, given
         those of the output (``out``, a subset of `ALL`; `FEATURES`: one value per position added at every feature) and
         the axes (positions) along which each input's slices are identical (``copies``): an operand whose every change is one of the output's invariances
-        (or none at all, for the values the op is at) gets `ALL`, i.e. an identically zero gradient. Default: an ignored
-        output's operands are ignored (`passes`), nothing else. Contract (`liveness` relies on it): a kind listed for an
+        (or none at all, for the values the op is at) gets `ALL`, i.e. an identically zero gradient. An ignored
+        output's operands are ignored, as are terms removed by a fixed reduction. Contract (`liveness` relies on it): a kind listed for an
         operand at out={o} means every change of that kind to it changes the output by an o-change (at out=∅: not at
         all; exactly, or for a rescaling kind under the slot's `Rescaling.stated`, which the readers carry), and the
         rule at ``out`` is the union of the rules at each single kind of it. `ALL` with `LOCAL`: this
         holds of small changes only (locally constant), which `liveness` and the gradient readers take and finite ones
         (`rescaling`) do not. A rule adds `LOCAL` only where its own invariance is local; `operand_invariances` adds
         what ``out`` carries."""
-        if ANY in out:
-            return [ALL] * len(slots(op))
-        return equiv.shifts(op, out) + [frozenset()] * (op.param is not None)
+        return equiv.shifts(op, out, copies)
 
     def derived_invariance(self, op: Op, out: frozenset, copies: list[frozenset[int]]) -> list[frozenset]:
         """`invariance` plus what `rescaling` implies: where the loss ignores the output's `SCALE`, a homogeneous input

@@ -18,8 +18,8 @@ from ..lipschitz import UNIT_BOUND, Bound, const, feature_axes, trailing
 from ..overlap import Carry, Role
 from ..physical_layout import expanded
 from ..rulelang import DX, G, X, Fail, If, Le, Var, claim, present
-from .base import (KEPT, MOVES_COORDINATES, POSITION, BaseValue, Dependence, InitRows,
-                   Primitive, Sums, laid_out_pairwise, own_first, passes)
+from .base import (KEPT, MOVES_COORDINATES, BaseValue, Dependence, InitRows,
+                   Primitive, Sums, laid_out_pairwise, own_first)
 from .dependence import Gather
 
 OUTPUT_SIZE, INPUT_SIZE = Var("output_size"), Var("input_size")
@@ -93,16 +93,6 @@ def _moves_positions(order, layout) -> bool:
     kept = [k for k in range(len(layout)) if not _single(layout[k])]
     moved = [k for k in order if not _single(layout[k])]
     return any(moved[j] != k for j, k in enumerate(kept) if not isinstance(layout[k], Dim))
-
-
-def _positions_from_positions(op) -> bool:
-    """Whether each output position axis (no feature `Dim`) reads input position axes only: `_keeps_positions`, but an
-    axis order moves whole axes, keeping every entry's features, recorded layout or not (refused where its length is
-    not the recorded layout's)."""
-    attrs, layout = op.attrs, term.placement(op.inputs[0])
-    if "order" not in attrs or {"physical_identity", "position_index", "physical_index", "physical_shape"} & set(attrs):
-        return _keeps_positions(op)
-    return layout is None or len(attrs["order"]) == len(layout)
 
 
 def _pick(x, axis, index):
@@ -385,20 +375,6 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
 
     def own_gains(self, op):
         return own_first(MOVES_COORDINATES)
-
-    def invariance(self, op, out, copies):
-        # exact shift invariance (not a scale's): a shift the same at every position stays one under a selection of
-        # features alone: an unbound feature axis (`physical_index`), or `select` ranges regrouped into as many feature
-        # axes (the executor's batch and position axes kept); another slice's selection is not recorded: no claim. A
-        # regroup passes it where each output entry has its input entry's features: every output position axis reading
-        # input position axes only
-        # (`_positions_from_positions`), or permuted or merged with every feature axis carried whole (`_executed_order`:
-        # a flatten of positions), not one laying features over positions
-        features_only = "physical_index" in op.attrs or (
-            "select" in op.attrs and "position_index" not in op.attrs and len(op.output.dims) == len(op.inputs[0].dims))
-        regroup = not op.attrs.get("slice") and "position_index" not in op.attrs
-        kept = features_only or (regroup and (_positions_from_positions(op) or self._executed_order(op) is not None))
-        return [passes(out, {POSITION} if kept else ())]
 
     def forward_zero(self, op, z, pz):
         return z[0]

@@ -136,6 +136,6 @@ def inheritAction (out own direct : List String) (wise scalar : Bool) (degree : 
   let free := out.contains "scale" && !assumed && degree != 0 && constraints.all (· == 0)
   let ans := if free && scalar then ["any","scale","position","keys","features"]
              else if free && wise then "scale" :: direct else direct
-  if ans.contains "any" && !own.contains "any" && out.contains "local" then "local" :: ans else ans
+  if out.contains "local" && ans.any (fun k => !own.contains k) then "local" :: ans else ans
 
 end TensorEngine.Core.Equiv

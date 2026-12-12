@@ -32,11 +32,10 @@ from ..graph import Dim, Graph, Tensor, as_dims, exact_count
 from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, NOTHING, X, Absent, Attr, Cat, Change, DeviatingAlong,
                         Deviation, FixedSums, If, Input, Item, Let, OnCopies, Ref, Str, Sub, Sum, SumGains, Under, Var,
                         activation_gain, aligned_gain, claim, common_part, present, semantics, str_eq)
-from ..rulelang.vocabulary import fixes_sums
 from ..index_maps import FREE, at_least, broadcast_extent, extents
-from .base import (ALL, SCALE, BaseValue, Dependence, OwnGains, Primitive,
+from .base import (SCALE, BaseValue, Dependence, OwnGains, Primitive,
                    attr_axes, backward_sum, derived_factor, gradient_formed, grown_attr_axes,
-                   passes, product_sum)
+                   product_sum)
 from .base import coherent_sum
 
 ORTHOGONAL_TERMS = Stated(
@@ -197,14 +196,6 @@ class Mix(BaseValue, Primitive):
         return graph._op(Mix.kind, (weights, values), targets + values.dims[len(over):], name, over=over,
                          targets=targets, factor=scale, free_axes=free_axes, keys=keys, slots=("weights", "values"),
                          **copies, **pair_map)
-
-    def invariance(self, op, out, copies):
-        """sum_i w_ik x_i of values that are identical along the summed dims is (sum_i w_ik) x: a change of the weights
-        rescales the output (one sum, without targets), so read up to a rescaling the weights do not matter; with
-        weights whose sums over the summed dim stay fixed (`Primitive.fixed_sums`) the output does not depend on them."""
-        identical = set(range(len(op.attrs["over"]))) <= copies[1]          # the values: (*over, *rest)
-        null = identical and (fixes_sums(op, 0, AXIS) or (SCALE in out and not op.attrs["targets"]))
-        return [ALL if null else passes(out), passes(out)]
 
     def unattained_inputs(self, op, claim, graph):
         """None for claims.COEFFICIENT_GRADIENT: for values that are not copies, the weights' gradient's mean term is

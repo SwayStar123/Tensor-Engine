@@ -10,9 +10,8 @@ from ..graph import Dim, Graph, Tensor, count_value
 from ..uniform_value import ZERO_VALUE
 from ..defn import rules as exponents
 from ..defn import pointwise, term
-from .base import (ConditionalMean, KEPT, MASKED, RELEASED, SHIFTS,
-                   Dependence, Primitive, Sums, every_entry, loaded_table_stated,
-                   own_first, passes)
+from .base import (ConditionalMean, KEPT, MASKED, RELEASED, Dependence, Primitive, Sums, every_entry, loaded_table_stated,
+                   own_first)
 
 
 def _expression(x, c):
@@ -86,9 +85,6 @@ class Offset(ConditionalMean, Primitive):
 
     def own_gains(self, op):
         return own_first()                  # a fixed table added
-
-    def invariance(self, op, out, copies):
-        return [passes(out, SHIFTS)]        # (x + s) + c = (x + c) + s: the identity Jacobian passes every shift
 
     def forward_zero(self, op, z, pz):
         return z[0] and every_entry(self.recorded(op), lambda c: c == 0)        # 0 + 0

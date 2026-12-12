@@ -21,8 +21,7 @@ from ..overlap import Carry, Role
 from ..defn.scalar import machine_epsilon
 from ..defn import accumulate, normalise as radial, term
 from ..defn import rules as exponents
-from .base import (ANY, SCALE,
-                   BaseValue, Dependence, FloorRows, InitRows, Primitive, RowMultiple, constant_start, couples_slots, floor_bound, floor_read)
+from .base import (BaseValue, Dependence, FloorRows, InitRows, Primitive, RowMultiple, constant_start, couples_slots, floor_read)
 
 
 
@@ -309,14 +308,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         if p is not None:
             attrs["uses"] = graph._parameter_uses(x, p.out_dims, name=name)
         return graph._op(Norm.kind, (x,), x.dims, name, param=p, over=over, norm_kind=kind, eps=eps, **attrs)
-
-    def invariance(self, op, out, copies):
-        result = super().invariance(op, out, copies)
-        if not couples_slots(op) and not floor_bound(op):
-            result[0] |= {SCALE}
-        if _centred_single(op):
-            result[0] |= {ANY}
-        return result
 
     def exactly_scale_free(self, op):
         """Whether the output is exactly degree 0 in the input: the divisor has no floor. An added eps passes the
