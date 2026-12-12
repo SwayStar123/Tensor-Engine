@@ -40,6 +40,7 @@ structure Label where
 inductive Test where
   | coord (l : Nat)
   | le (a b : Nat)
+  | band (i j m n : Nat) (width : Size)
   | other
   deriving Repr, Inhabited
 
@@ -537,6 +538,26 @@ def keyReading (t : Term) (i : Nat) (r : Reading) : Reading :=
     let ks := if one then "identity" else if row.causal then "prefix" else "all"
     {r with keys := ks, needsTwo, map := {r.map with lag, detached := one, unsure := false}}
 
+/-- The diagonal satisfies i ≤ j ∧ m < n + width for aligned axes and a positive width. -/
+def Test.coversPair (key query : Nat) : Test → Bool
+  | .band i j m n width =>
+    i == key && j == query && m == query && n == key && match width with
+      | .lit w => 0 < w
+      | .dim _ => true
+      | _ => false
+  | _ => false
+
+/-- A direct masked read from an unrestricted row on the query's own positions. -/
+def coversRow (t : Term) (i : Nat) : Bool := Id.run do
+  let .co out "where" [p, a, b] := node t t.root | return false
+  let .input j ls := node t a | return false
+  let .masked := node t b | return false
+  let .pred _ test := node t p | return false
+  let some q := lead t ls | return false
+  let some k := key t ls | return false
+  let axis := labelOf t k
+  return i == j && ls == out && axis.plain && axis.extent == .axis q && test.coversPair k q
+
 def through (t : Term) (i : Nat) : Bool :=
   match node t t.root with
   | .fold _ step stream => match node t stream with
@@ -618,7 +639,7 @@ def reading (t : Term) (hits : List Hit) (i : Nat) (x y : Dims) : Reading :=
         | _ => false
       | _ => false
     {map := {rel, features := fs, passes := pass, detached := !r.live, lag := r.lag,
-             unsure := unsure || (!r.realized && !certainPrefix)},
+             unsure := unsure || (!r.realized && !certainPrefix && !coversRow t i)},
      keys := if same then "identity" else ks, keyConsumed := consumed, block, kept, same,
      local_ := x.map fun (d, _) => localAlong t ls localCtx x (some d), absent := localAlong t ls localCtx x none}
 

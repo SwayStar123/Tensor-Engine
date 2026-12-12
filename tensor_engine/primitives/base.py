@@ -2616,6 +2616,25 @@ def loaded_table_tail(self, op: Op, tails) -> Tail | None:
 _VISIBLE: contextvars.ContextVar = contextvars.ContextVar("visible_keys", default=None)
 
 
+def own_unmasked_pairs(t) -> bool:
+    """The input is unrestricted and its key coordinates coincide with its queries."""
+    return visible_keys(t) is None and _own_pairs(t)
+
+
+def _own_pairs(t) -> bool:
+    """Whether the (query, key) pairs of ``t`` are its contractions' own: through pair-passing ops whose index maps keep
+    both positions (anything not derived: possibly not)."""
+    from . import of
+    op = t.producer
+    if op is None:
+        return False
+    if of(op).contracts_pairs:
+        return key_position_count(op) is None
+    maps, passed = of(op).index_map(op).inputs, of(op).pair_pullback_inputs(op)
+    return bool(passed) and all(maps[i].kind == "identity" and maps[i].keys == "identity" and _own_pairs(op.inputs[i])
+                                for i in passed)
+
+
 def emptied_rows(op: Op) -> bool:
     """Whether a row of ``op``'s scores input may show no key (`KeyRestriction.empty`): its weights' rows then may too."""
     shown = visible_keys(op.inputs[0])

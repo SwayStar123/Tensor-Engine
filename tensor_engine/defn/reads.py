@@ -112,6 +112,8 @@ def _encode(op: Op, defn: term.Defn, query="reads.term") -> str:
                 rows = table_rows(op)
         return " ".join([f"table {own}", "_" if rows is None else str(rows), str(len(matrix)), *matrix])
 
+    bands = set()
+
     def node(t) -> str:
         own = ls(t.labels)
         if isinstance(t, term.Input):
@@ -136,6 +138,11 @@ def _encode(op: Op, defn: term.Defn, query="reads.term") -> str:
                 return f"pred {own} coord {labels[args[0]]}"
             if fn == "<=" and all(isinstance(a, term.Label) for a in args):
                 return f"pred {own} 1 {labels[args[0]]} {labels[args[1]]}"
+            match t.pred:
+                case ("and", ("<=", i, j), ("<", m, ("add", n, width))):
+                    if all(isinstance(a, term.Label) for a in (i, j, m, n)) and isinstance(width, (Dim, int)):
+                        bands.add(i)
+                        return f"pred {own} band {labels[i]} {labels[j]} {labels[m]} {labels[n]} {size(width)}"
             return f"pred {own} 0"
         if isinstance(t, (term.Param, term.Fac, term.Const, term.Buf)):
             return f"leaf {own}"
@@ -171,6 +178,13 @@ def _encode(op: Op, defn: term.Defn, query="reads.term") -> str:
         extent = lab.extent
         if isinstance(extent, Dim) and extent.extent is not None:
             extent = extent.extent
+        if lab.sort == term.KEY and lab in bands:
+            from ..primitives.base import own_unmasked_pairs
+            sources = [x for x in leaves.values() if lab in x.labels]
+            if len(sources) == 1 and own_unmasked_pairs(op.inputs[sources[0].index]):
+                q = next((l for l in sources[0].labels if l.sort == term.POSITION), None)
+                if q is not None:
+                    return f"pair {base} {scale} {size(q)} 1 1 0"
         attrs = op.attrs
         if lab.sort == term.KEY and "plain_rows" in attrs:
             from ..exponents import ONE

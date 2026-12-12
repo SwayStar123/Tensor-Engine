@@ -44,9 +44,8 @@ from ..objectives import CROSS_ENTROPY, Objective
 from ..lipschitz import no_rule, scaled
 from ..overlap import Role, contracted, gram, positions, producer, through
 from ..rulelang import DX, G, X, Absent, If, Var, claim, present
-from ..index_maps import IndexMap, Map
 from .base import (first_order, MASKED, Dependence, KeyRestriction, PairCounts, Primitive, Sums, contracted_pairs,
-                   key_position_count, own_first, visible_counts, visible_keys)
+                   own_first, visible_counts)
 from ..errors import DerivationError
 
 Mode = Literal["window", "blocks", "topk"]
@@ -165,12 +164,6 @@ class Keymask(Primitive):
 
     def multiplicative_inputs(self, op):
         return ((0, 1),) if len(op.inputs) > 1 else ()        # the selector's top-k gates the scores
-
-    def index_map(self, op):
-        # masks keys of each query by a position table, a row it may empty read unsure (`shows_every_row`); a selector
-        # sends no gradient (`backward_zero`)
-        scores = Map(unsure=not shows_every_row(op))
-        return IndexMap((scores,) + (Map(detached=True),) * (len(op.inputs) - 1), None)
 
     assumes = (SELECTION_FIXED, BALANCED_EXPOSURE)
 
@@ -547,27 +540,10 @@ def conformance_graph() -> Graph:
 # ----- the torch computation (layout: (batch, *dims, queries, keys)) ---------------------------------------------------
 
 def shows_every_row(op) -> bool:
-    """Whether every query row of a keymask shows a key: a window's (`visible`: query t sees keys t - count < k <= t)
-    over unmasked scores whose queries and keys are a contraction's own positions (`Graph.contract` with no key count),
-    reached through ops keeping both (an identity index map), so key t exists; anything else (an empty window, a window
-    over other keys or over masked scores, queries joined or shifted on the way, a blocks or top-k mask) may show a row
-    none."""
-    return (Keymask.own_position(op) is True and visible_keys(op.inputs[0]) is None
-            and _own_pairs(op.inputs[0]))
-
-
-def _own_pairs(t) -> bool:
-    """Whether the (query, key) pairs of ``t`` are its contractions' own: through pair-passing ops whose index maps keep
-    both positions (anything not derived: possibly not)."""
+    """Each position certainly reads a score on its own row."""
     from . import of
-    op = t.producer
-    if op is None:
-        return False
-    if of(op).contracts_pairs:
-        return key_position_count(op) is None
-    maps, passed = of(op).index_map(op).inputs, of(op).pair_pullback_inputs(op)
-    return bool(passed) and all(maps[i].kind == "identity" and maps[i].keys == "identity" and _own_pairs(op.inputs[i])
-                                for i in passed)
+    scores = of(op).index_map(op).inputs[0]
+    return scores.kind == "identity" and not scores.unsure
 
 
 def visible(mode: str, Tq: int, Tk: int, count: int | None = None, block: int | None = None, selector=None,

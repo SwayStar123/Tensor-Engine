@@ -205,6 +205,31 @@ structure Build where
   extent : Nat → Nat
   value : Size → Int
 
+def Test.BandHolds (b : Build) (x : Coord) : Test → Prop
+  | .band i j m n w => x i ≤ x j ∧ (x m : Int) < (x n : Int) + b.value w
+  | _ => False
+
+/-- A row claimed covered has a witness in the unmasked input at each query, under the encoded
+    count and layout premises (positive graph dims, literals exact, keys on the query positions). -/
+theorem Test.coversPair_sound (b : Build) (k q : Nat) (test : Test) (x : Coord)
+    (dims : ∀ d, 0 < b.value (.dim d)) (lit : ∀ n, b.value (.lit n) = n)
+    (aligned : b.extent k = b.extent q) (query : x q < b.extent q)
+    (covered : test.coversPair k q = true) :
+    ∃ y : Coord, y q = x q ∧ y k < b.extent k ∧ (∀ i, i ≠ k → y i = x i) ∧ test.BandHolds b y := by
+  cases test with
+  | band i j m n w =>
+    simp [Test.coversPair] at covered
+    obtain ⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, rfl⟩, hw⟩ := covered
+    have pos : 0 < b.value w := by
+      cases w <;> simp_all [dims, lit]
+    refine ⟨fun l => if l = n then x m else x l, ?_, ?_, ?_, ?_⟩
+    · simp
+    · simp [aligned, query]
+    · intro l h
+      simp [h]
+    · simp [Test.BandHolds, pos]
+  | _ => simp [Test.coversPair] at covered
+
 def flatIndex (b : Build) (ls : List Nat) (x : Coord) : Nat :=
   ls.foldl (fun n l => n * b.extent l + x l) 0
 
