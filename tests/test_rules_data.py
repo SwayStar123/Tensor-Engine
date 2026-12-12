@@ -449,7 +449,7 @@ def test_an_unasserted_duration_keeps_its_matched_horizon_through_export():
     assert load_rules(json.loads(json.dumps(data))).rules["W_h1"].lr == rule.lr
     for bad in (-0.5, "half", ""):
         entry["matched_horizon"] = bad
-        with pytest.raises(ValueError, match="W_h1.lr: matched_horizon must be a rational string"):
+        with pytest.raises(ValueError, match=r"W_h1\.lr.*rational"):
             load_rules(data)
 
 

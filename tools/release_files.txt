@@ -3984,6 +3984,7 @@ tests/slope_checks.py
 tests/slope_null.py
 tests/softmax_change_audit.py
 tests/step_constants_cases.py
+tests/summed_objective.py
 tests/sweep_context.py
 tests/synthetic_worker.py
 tests/test_absint_deps.py
