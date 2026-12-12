@@ -6,6 +6,7 @@
    `Core/GaussApi.lean`; the Gaussian half-line moments (`moment`): `Core/MomentApi.lean`; the zero set (`vanish`): `Core/VanishApi.lean`; the parity (`parity`):
    `Core/ParityApi.lean`; the tie decider (`ties`): `Core/TiesApi.lean`; the separability decider (`separable`):
    `Core/SeparableApi.lean`; the onset recurrence's step and class (`time.round`, `time.class`): `Core/TimeApi.lean`;
+   the schedule and moment dominance (`time.schedule`, `time.dominant`): `Core/TimeProgramApi.lean`;
    the product comparison (`sign-log`): `Core/SignLogApi.lean`;
    `structure <descriptor>` answers the update structure (`Core/Structure.lean`: `aligned`, `flat` or `sign`),
    `rank <descriptor>` its update rank (`Core/Rank.lean`: `_`, `exact` or a mono); `proved` answers the table
@@ -22,6 +23,7 @@ import TensorEngine.Core.SignLogApi
 import TensorEngine.Core.SupportApi
 import TensorEngine.Core.TiesApi
 import TensorEngine.Core.TimeApi
+import TensorEngine.Core.TimeProgramApi
 import TensorEngine.Core.VanishApi
 
 namespace TensorEngine.Core.Api
@@ -56,6 +58,7 @@ def proved : List (String × List String) :=
 def call (request : String) : String :=
   let tokens : List String := (request.splitOn " ").filter (!·.isEmpty)
   let other := fun (_ : Unit) => match tokens.head? with
+    | some "time.schedule" | some "time.dominant" => TimeProgramApi.run.run' tokens
     | some "unit-shift" => ScaleApi.shift.run' tokens.tail
     | some "support" => SupportApi.run.run' tokens
     | some "ties" => TiesApi.run.run' tokens

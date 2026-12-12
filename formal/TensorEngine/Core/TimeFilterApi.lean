@@ -52,6 +52,12 @@ def showReport (r : Filter.Report) : String :=
   " ".intercalate ([showResult showLead r.total, ratio, showFlag r.nonneg, showResult toString r.carried,
     toString r.moves.length] ++ r.moves.map showFlag)
 
+def filter : Parser Filter := do
+  let heads ← repeatP gaps (← nat)
+  if heads.isEmpty then throw "a filter needs a leading tap"
+  let tails ← repeatP (do return (← gaps, ← gaps)) (← nat)
+  return ⟨heads, tails⟩
+
 def run : Parser String := do
   let first ← clock
   let second ← clock
@@ -60,10 +66,7 @@ def run : Parser String := do
       set ts
       pure none
     | _ => do pure (some (← rat, ← rat))
-  let heads ← repeatP gaps (← nat)
-  if heads.isEmpty then throw "a filter needs a leading tap"
-  let tails ← repeatP (do return (← gaps, ← gaps)) (← nat)
-  return showResult showReport (Filter.report ⟨first, second, base⟩ ⟨heads, tails⟩)
+  return showResult showReport (Filter.report ⟨first, second, base⟩ (← filter))
 
 def classify : Parser String := do
   let x ← clock
