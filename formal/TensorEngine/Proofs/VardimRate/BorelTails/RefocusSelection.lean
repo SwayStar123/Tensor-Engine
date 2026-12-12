@@ -39,11 +39,9 @@ lemma gaussian_selection (M : ℝ) (hM : 1 ≤ M) :
     ∃ c > (0 : ℝ), ∃ N : ℕ, ∀ n : ℕ, N ≤ n →
       ENNReal.ofReal (c * (n : ℝ)^(-(7/18 : ℝ)) / Real.sqrt (Real.log (2+n))) ≤
         (1 - (1 - gaussianReal 0 1 {x | Real.log (M*n) / (9/25) ≤ x^2})^n) / 4 := by
-  let g := (Real.sqrt (2*Real.pi))⁻¹
-  let A := Real.exp (-(25/18)*Real.log M - 2)
-  have hg : 0 < g := by
-    unfold g
-    positivity
+  let g := millsConstant
+  let A := Real.exp (-(25/18)*Real.log M)
+  have hg : 0 < g := millsConstant_pos
   have hA : 0 < A := Real.exp_pos _
   let b := min 1 (g * A / 3)
   have hb : 0 < b := lt_min one_pos (by positivity)
@@ -76,14 +74,11 @@ lemma gaussian_selection (M : ℝ) (hM : 1 ≤ M) :
   have hs : 0 < s := Real.rpow_pos_of_pos hx₀ _
   have hs₁ : s ≤ 1 := Real.rpow_le_one_of_one_le_of_nonpos hx₁ (by norm_num)
   let p := gaussianReal 0 1 {y | Real.log (M*x)/(9/25) ≤ y^2}
-  have hp : g * t⁻¹ * Real.exp (-((t+t⁻¹)^2/2)) ≤ p.toReal := by
+  have hp : g * t⁻¹ * Real.exp (-t^2/2) ≤ p.toReal := by
     apply (ENNReal.ofReal_le_iff_le_toReal (measure_ne_top _ _)).1
-    refine (gaussian_short_interval t ht).trans (measure_mono fun y hy => ?_)
-    exact ht₂.ge.trans (pow_le_pow_left₀ ht₀.le hy.1 2)
-  have hex : A * s ≤ x * Real.exp (-((t+t⁻¹)^2/2)) := by
-    have ht' : t⁻¹ ≤ 1 := inv_le_one_of_one_le₀ ht
-    have ht'' : 0 < t⁻¹ := inv_pos.2 ht₀
-    have hsq : (t+t⁻¹)^2 ≤ t^2+3 := by nlinarith [mul_inv_cancel₀ ht₀.ne']
+    refine (gaussian_abs_lower t ht).trans (measure_mono fun y hy => ?_)
+    simpa only [Set.mem_setOf_eq, sq_abs] using ht₂.ge.trans (pow_le_pow_left₀ ht₀.le (show t ≤ |y| from hy) 2)
+  have hex : A * s ≤ x * Real.exp (-t^2/2) := by
     unfold A s
     rw [Real.rpow_def_of_pos hx₀, ← Real.exp_add, ← Real.exp_log hx₀,
       Real.log_exp, ← Real.exp_add]
@@ -97,9 +92,9 @@ lemma gaussian_selection (M : ℝ) (hM : 1 ≤ M) :
         gcongr
         exact min_le_right _ _
       _ = (g * (3*L)⁻¹) * (A*s) := by ring
-      _ ≤ (g * t⁻¹) * (x * Real.exp (-((t+t⁻¹)^2/2))) :=
+      _ ≤ (g * t⁻¹) * (x * Real.exp (-t^2/2)) :=
         mul_le_mul (mul_le_mul_of_nonneg_left ((inv_le_inv₀ (by positivity) ht₀).2 htL) hg.le) hex (by positivity) (by positivity)
-      _ = x * (g * t⁻¹ * Real.exp (-((t+t⁻¹)^2/2))) := by ring
+      _ = x * (g * t⁻¹ * Real.exp (-t^2/2)) := by ring
       _ ≤ _ := mul_le_mul_of_nonneg_left hp hx₀.le
   change ENNReal.ofReal (b / 8 * s / L) ≤ (1 - (1 - p)^n) / 4
   rw [show b / 8 * s / L = b * s / L / 8 by ring]

@@ -21,31 +21,19 @@ def powerTest (b x : ℝ) : ℝ := |x| ^ b
 /-- Positive controlled readout. -/
 def expPowerTest (h B x : ℝ) : ℝ := Real.exp (B * |x| ^ h)
 
-/-- Standard Gaussian mass on a short interval to the right of a large threshold. -/
-lemma gaussian_short_interval (t : ℝ) (ht : 1 ≤ t) :
-    ENNReal.ofReal ((Real.sqrt (2 * Real.pi))⁻¹ * t⁻¹ *
-      Real.exp (-((t + t⁻¹)^2 / 2))) ≤ gaussianReal 0 1 (Set.Icc t (t + t⁻¹)) := by
-  let g : ℝ := (Real.sqrt (2 * Real.pi))⁻¹
-  let δ : ℝ := g * Real.exp (-((t + t⁻¹)^2 / 2))
-  have ht₀ : 0 < t := zero_lt_one.trans_le ht
-  have hg : 0 ≤ g := by
-    dsimp [g]
-    positivity
-  have hδ : 0 ≤ δ := mul_nonneg hg (Real.exp_pos _).le
-  rw [gaussianReal_apply _ one_ne_zero]
-  calc
-    _ = ∫⁻ _ in Set.Icc t (t+t⁻¹), ENNReal.ofReal δ := by
-      rw [setLIntegral_const, Real.volume_Icc, add_sub_cancel_left, ← ENNReal.ofReal_mul hδ]
-      congr 1
-      dsimp [δ, g]
-      ring
-    _ ≤ _ := by
-      simp only [gaussianPDF_def]
-      refine setLIntegral_mono' measurableSet_Icc (fun x hx => ENNReal.ofReal_le_ofReal ?_)
-      have hx₀ : 0 ≤ x := ht₀.le.trans hx.1
-      have hs : x^2 ≤ (t+t⁻¹)^2 := pow_le_pow_left₀ hx₀ hx.2 2
-      simp only [δ, g, gaussianPDFReal, NNReal.coe_one, mul_one, sub_zero]
-      exact mul_le_mul_of_nonneg_left (Real.exp_le_exp.2 (by linarith)) hg
+/-- Mills lower bound in multiplicative form for single-row thresholds. -/
+def millsConstant : ℝ := 2 * Real.exp (-(3 : ℝ) / 2) / Real.sqrt (2 * Real.pi)
+
+lemma millsConstant_pos : 0 < millsConstant := by
+  unfold millsConstant
+  positivity
+
+lemma gaussian_abs_lower (t : ℝ) (ht : 1 ≤ t) :
+    ENNReal.ofReal (millsConstant * t⁻¹ * Real.exp (-t^2/2)) ≤
+      gaussianReal 0 1 {x | t ≤ |x|} := by
+  convert VardimRate.stdGaussian_abs_tail_lower t ht using 2
+  unfold millsConstant
+  ring
 
 omit [Fintype C] [Nonempty C] [DecidableEq C] in
 /-- Concrete one-row witnesses meet the polynomial and controlled hypotheses. -/
@@ -142,14 +130,14 @@ lemma oneRow_large (c : C) (f : ℝ → ℝ) (hf : Measurable f) (_hi : Integrab
   exact (le_div_iff₀' (Nat.cast_pos.2 hn)).2
     (hW.trans (Finset.single_le_sum (f := g W) (fun _ _ => hf₀ _) (Finset.mem_univ i)))
 
-/-- The Gaussian interval estimate applied at the polynomial single-row threshold. -/
+/-- The Gaussian tail estimate applied at the polynomial single-row threshold. -/
 lemma gaussian_power_threshold (b : ℝ) (hb : 2 < b) (M : ℝ) (hM : 0 < M) :
     ∃ a > (0 : ℝ), ∃ k > (0 : ℝ), ∃ N : ℕ, ∀ n : ℕ, N ≤ n →
       ENNReal.ofReal (k * Real.exp (-(a * (n : ℝ) ^ (2 / b)))) ≤
         gaussianReal 0 1 {x | (n : ℝ) * M ≤ powerTest b x} := by
   have hb₀ : 0 < b := by linarith
   obtain ⟨N, hN⟩ := exists_nat_ge M⁻¹
-  refine ⟨3 * M ^ (2/b), by positivity, (Real.sqrt (2*Real.pi))⁻¹, by positivity, N, ?_⟩
+  refine ⟨3 * M ^ (2/b), by positivity, millsConstant, millsConstant_pos, N, ?_⟩
   intro n hn
   have hnM : 1 ≤ (n : ℝ)*M := by
     have he := mul_le_mul_of_nonneg_right (hN.trans (Nat.cast_le.2 hn)) hM.le
@@ -165,24 +153,19 @@ lemma gaussian_power_threshold (b : ℝ) (hb : 2 < b) (M : ℝ) (hM : 0 < M) :
     rw [← Real.rpow_natCast, ← Real.rpow_mul (zero_le_one.trans hnM)]
     norm_num only [Nat.cast_ofNat]
     rw [show 1 / b * 2 = 2 / b by ring, Real.mul_rpow (Nat.cast_nonneg _) hM.le]
-  have he : (Real.sqrt (2*Real.pi))⁻¹ * Real.exp (-(3*t^2)) ≤
-      (Real.sqrt (2*Real.pi))⁻¹ * t⁻¹ * Real.exp (-((t+t⁻¹)^2/2)) := by
-    have hi : t⁻¹ ≤ t := (inv_le_one_of_one_le₀ ht).trans ht
-    have ht' : t+t⁻¹ ≤ 2*t := by linarith
-    have hsq := pow_le_pow_left₀ (by positivity : 0 ≤ t+t⁻¹) ht' 2
-    have hlog : Real.log t ≤ t^2 := by
-      nlinarith [Real.log_le_sub_one_of_pos ht₀, mul_le_mul_of_nonneg_right ht ht₀.le]
+  have he : millsConstant * Real.exp (-(3*t^2)) ≤
+      millsConstant * t⁻¹ * Real.exp (-t^2/2) := by
     rw [mul_assoc]
-    apply mul_le_mul_of_nonneg_left _ (by positivity)
+    apply mul_le_mul_of_nonneg_left _ millsConstant_pos.le
     calc
-      Real.exp (-(3 * t^2)) ≤ Real.exp (-Real.log t + -((t+t⁻¹)^2/2)) :=
-        Real.exp_le_exp.2 (by linarith)
+      Real.exp (-(3 * t^2)) ≤ Real.exp (-Real.log t + -t^2/2) :=
+        Real.exp_le_exp.2 (by nlinarith [Real.log_le_sub_one_of_pos ht₀])
       _ = _ := by rw [Real.exp_add, Real.exp_neg, Real.exp_log ht₀]
-  have hsub : Set.Icc t (t+t⁻¹) ⊆ {x | (n : ℝ)*M ≤ powerTest b x} := by
+  have hsub : {x : ℝ | t ≤ |x|} ⊆ {x | (n : ℝ)*M ≤ powerTest b x} := by
     intro x hx
     rw [← hpow]
-    exact Real.rpow_le_rpow ht₀.le (hx.1.trans (le_abs_self x)) hb₀.le
-  have hh := (ENNReal.ofReal_le_ofReal he).trans ((gaussian_short_interval t ht).trans (measure_mono hsub))
+    exact Real.rpow_le_rpow ht₀.le hx hb₀.le
+  have hh := (ENNReal.ofReal_le_ofReal he).trans ((gaussian_abs_lower t ht).trans (measure_mono hsub))
   have heq : 3 * M ^ (2/b) * (n : ℝ) ^ (2/b) = 3*t^2 := by rw [hpow₂]; ring
   simpa only [← heq] using hh
 
@@ -211,10 +194,8 @@ lemma gaussian_exp_threshold (h B M a : ℝ) (hh : 0 < h) (hB : 0 < B) (hM : 0 <
       rw [← Real.rpow_mul (by positivity : 0 ≤ B⁻¹), one_div, inv_mul_cancel₀ hh.ne', Real.rpow_one]
     rw [← inv_lt_iff_one_lt_mul₀' hB, ← he]
     exact Real.rpow_lt_rpow hb.le hbd hh
-  let g := (Real.sqrt (2 * Real.pi))⁻¹
-  have hg : 0 < g := by
-    unfold g
-    positivity
+  let g := millsConstant
+  have hg : 0 < g := millsConstant_pos
   let L (n : ℕ) := Real.log (2 + (n : ℝ))
   let X (n : ℕ) := L n ^ (1 / h)
   have hL : Tendsto L atTop atTop := Real.tendsto_log_atTop.comp
@@ -224,14 +205,14 @@ lemma gaussian_exp_threshold (h B M a : ℝ) (hh : 0 < h) (hB : 0 < B) (hM : 0 <
   filter_upwards [eventually_gt_atTop 0,
     hL.eventually_ge_atTop (Real.log M / (B*d^h-1)),
     hX.eventually_ge_atTop (1/d), hX.eventually_ge_atTop (1 - Real.log g),
-    hX.eventually_ge_atTop ((2*d+1)/(a-d^2/2))] with n hn hM' h₁ h₂ h₃
+    hX.eventually_ge_atTop ((d+1)/(a-d^2/2))] with n hn hM' h₁ h₂ h₃
   let t := d * X n
   have ht : 1 ≤ t := (div_le_iff₀' hd).1 h₁
   have ht₀ := zero_lt_one.trans_le ht
   have hL₀ : 0 < L n := Real.log_pos (by linarith [Nat.cast_nonneg (α := ℝ) n])
   have hX₀ : 0 < X n := Real.rpow_pos_of_pos hL₀ _
   have hn₀ : 0 < (n : ℝ) := by exact_mod_cast hn
-  have hsub : Set.Icc t (t+t⁻¹) ⊆ {x | (n : ℝ)*M ≤ expPowerTest h B x} := by
+  have hsub : {x : ℝ | t ≤ |x|} ⊆ {x | (n : ℝ)*M ≤ expPowerTest h B x} := by
     intro x hx
     have he : t^h = d^h * L n := by
       unfold t X
@@ -240,30 +221,28 @@ lemma gaussian_exp_threshold (h B M a : ℝ) (hh : 0 < h) (hB : 0 < B) (hM : 0 <
     change _ ≤ Real.exp _
     rw [← Real.log_le_iff_le_exp (by positivity : 0 < (n : ℝ)*M), Real.log_mul hn₀.ne' hM.ne']
     refine le_trans ?_ (mul_le_mul_of_nonneg_left
-      (Real.rpow_le_rpow ht₀.le (hx.1.trans (le_abs_self x)) hh.le) hB.le)
+      (Real.rpow_le_rpow ht₀.le hx hh.le) hB.le)
     rw [he]
     have hlog : Real.log n ≤ L n := Real.log_le_log hn₀ (by linarith)
     linarith [(div_le_iff₀ (sub_pos.2 hd₁)).1 hM']
   refine le_trans (ENNReal.ofReal_le_ofReal ?_)
-    ((gaussian_short_interval t ht).trans (measure_mono hsub))
+    ((gaussian_abs_lower t ht).trans (measure_mono hsub))
   have hpow : logScale (2 / h) n = (X n)^2 := by
     change L n ^ (2 / h) = (L n ^ (1 / h))^2
     rw [← Real.rpow_natCast, ← Real.rpow_mul hL₀.le]
     norm_num only [Nat.cast_ofNat]
     rw [show 1 / h * 2 = 2 / h by ring]
-  have hsq := pow_le_pow_left₀ (by positivity : 0 ≤ t+t⁻¹)
-    (show t+t⁻¹ ≤ t+1 by linarith [inv_le_one_of_one_le₀ ht]) 2
   have hgap := mul_le_mul_of_nonneg_right
     ((div_le_iff₀ (by linarith : 0 < a-d^2/2)).1 h₃) hX₀.le
   have hgt : 0 < g * t⁻¹ := by positivity
-  have hpos : 0 < g * t⁻¹ * Real.exp (-((t+t⁻¹)^2/2)) := mul_pos hgt (Real.exp_pos _)
-  change _ ≤ g * t⁻¹ * Real.exp (-((t+t⁻¹)^2/2))
+  have hpos : 0 < g * t⁻¹ * Real.exp (-t^2/2) := mul_pos hgt (Real.exp_pos _)
+  change _ ≤ g * t⁻¹ * Real.exp (-t^2/2)
   rw [hpow, ← Real.log_le_log_iff (Real.exp_pos _) hpos, Real.log_exp,
     Real.log_mul hgt.ne' (Real.exp_pos _).ne', Real.log_exp,
     Real.log_mul hg.ne' (inv_pos.2 ht₀).ne', Real.log_inv t]
   have hlog := Real.log_le_sub_one_of_pos ht₀
-  unfold t at hlog hsq ⊢
-  linarith only [hlog, hsq, hgap, h₂]
+  unfold t at hlog ⊢
+  linarith only [hlog, hgap, h₂, hX₀]
 
 /-- Integrability of polynomial powers and positivity of the unit-deviation threshold. -/
 lemma power_center (b : ℝ) (hb : 2 < b) :
