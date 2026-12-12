@@ -125,8 +125,8 @@ def pairwise(dot):
             and any(l.sort == term.POSITION and l not in b.labels for l in dot.labels))
 
 
-def row(out):
-    """Recognise softmax by the shared exponential, shift and denominator, including a sink or a diagonal read."""
+def grouped_row(out):
+    """The diagonal of an exponential row restricted by equality in one common table."""
     match out:
         case term.Ein(args=(weights, term.Pred(pred=("=", pos, target)))):
             parts = normalized(weights)
@@ -138,13 +138,21 @@ def row(out):
                 return None
             match z:
                 case term.Co(fn="where", args=(term.Pred(pred=(
-                        "=", ("table", ids, i), ("table", other, j))), term.Input() as x,
+                        "=", ("table", ids, i), ("table", other, j))), x,
                         term.Const(labels=(), value=hidden))):
                     if (ids == other and i == pos and j == target and pos in x.labels and target not in x.labels
                             and x.labels == out.labels and isinstance(hidden, float) and math.isinf(hidden)
                             and hidden < 0):
-                        return axis, z, sink
+                        return axis, z, ids
             return None
+    return None
+
+
+def row(out):
+    """Recognise softmax by the shared exponential, shift and denominator, including a sink or a diagonal read."""
+    if group := grouped_row(out):
+        axis, z, _ = group
+        return (axis, z, None) if isinstance(z.args[1], term.Input) else None
     parts = normalized(out)
     if parts is None:
         return None

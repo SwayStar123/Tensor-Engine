@@ -270,26 +270,6 @@ def _row(t, x, axis, visit):
                                       and op.attrs["queries"] == query.count))
 
 
-def _blocks(t, weights, restriction, visit):
-    """A fixed equivalence relation partitions a position axis into nonempty rows; retain each diagonal."""
-    row = contractions.normalized(weights)
-    if row is None or row[2] is not None:
-        return None
-    x, axis, _ = row
-    match x, restriction:
-        case (term.Co(fn="where", args=(term.Pred(pred=("=", ("table", ids, src), ("table", ids_, dst))),
-                                        scores, term.Const(labels=()) as fill)), term.Pred(pred=("=", row, col))) if (
-                src == row == axis and dst == col and dst.extent == axis and ids == ids_
-                and axis.count == ONE and axis.extent == len(ids)
-                and axis.sort == term.POSITION and fill.value == float("-inf") and t.labels == scores.labels
-                and axis in t.labels and dst not in t.labels):
-            pos = scores.labels.index(axis)
-            return Reading(t, (visit(scores),), lambda g, n, k, a: g.group_softmax(a, pos, ids, n),
-                           probabilities(term.FEATURE), domain=lambda op: (
-                               op.attrs["over"] == () and op.attrs["groups"] == ids and op.attrs["axis"] == pos))
-    return None
-
-
 def _contraction(t, product, visit):
     from . import key_sum, matrix
     a, b = product.args
@@ -311,8 +291,14 @@ def _contraction(t, product, visit):
         source, frames = matrix.window(a, b.labels[-1])
         return Reading(t, (visit(source),), program.matmul(product, scaled, frames), summary(matrix.contraction, 1), b,
                        domain=lambda op: matrix.applies(op, product, source))
-    if isinstance(b, term.Pred) and (block := _blocks(t, a, b, visit)):
-        return block
+    if group := contractions.grouped_row(t):
+        axis, masked, ids = group
+        require(axis.count == ONE and axis.extent == len(ids), t, "a fixed partition with a known axis extent")
+        scores = masked.args[1]
+        pos = scores.labels.index(axis)
+        return Reading(t, (visit(scores),), lambda g, n, k, a: g.group_softmax(a, pos, ids, n),
+                       probabilities(term.FEATURE), domain=lambda op: (
+                           op.attrs["over"] == () and op.attrs["groups"] == ids and op.attrs["axis"] == pos))
     if a.labels == b.labels:
         multiplied = term.co("mul", a, b)
         if product.labels == multiplied.labels:
@@ -445,19 +431,12 @@ def _instruction(t, visit):
     require(False, t, "a value and finite-change bound outside a supported arithmetic instruction")
 
 
-def _peer_source(t):
+def _operand(t):
     """Only a bounded number of copies can use the unscaled pointwise pullback."""
-    while isinstance(t, term.Move) and isinstance(t.ix, term.Bc) and t.ix.axis == t.ix.extent:
-        axis = t.ix.axis
-        require(axis.count == ONE, t, "a copy-gradient law for a growing or unplaced peer broadcast")
-        match t.args:
-            case (term.Move(ix=term.Drop(axis=slot), args=(source,)) as dropped,) if (
-                    slot.extent == 1 and slot.sort == axis.sort and slot.sort in (term.BATCH, term.POSITION)
-                    and axis in t.labels and dropped.labels == tuple(l for l in t.labels if l != axis)
-                    and source.labels == tuple(slot if l == axis else l for l in t.labels)):
-                t = source
-            case _:
-                break
+    from .pointwise import peer_source
+    while source := peer_source(t):
+        require(t.ix.axis.count == ONE, t, "a copy-gradient law for a growing or unplaced peer broadcast")
+        t = source
     return t
 
 
@@ -467,7 +446,7 @@ def read(t: term.Term) -> Reading:
 
     def visit(node):
         if node not in known:
-            cell = _instruction(node, lambda x: visit(_peer_source(x)))
+            cell = _instruction(node, lambda x: visit(_operand(x)))
             known[node] = cell if cell.node is node else replace(cell, original=node)
         return known[node]
     return visit(t)
