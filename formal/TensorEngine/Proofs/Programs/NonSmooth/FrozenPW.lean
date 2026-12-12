@@ -12,7 +12,6 @@ import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.Degenerate.Frozen
 import TensorEngine.Proofs.Programs.NonSmooth.MlpInitThm
 import TensorEngine.Proofs.Programs.NonSmooth.PivPW
-import TensorEngine.Proofs.Programs.NonSmooth.Rank
 import TensorEngine.Proofs.Programs.NonSmooth.Tent
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology

@@ -48,18 +48,6 @@ theorem netsorGenM_moments_I (K : ℕ) (hOK : PivotsOKI I mat tr σ φ ψ K K) {
   let p : Spec M := ⟨mat, tr, σ, φ, ψ, K⟩
   exact master_moments hI p (global_to_local p (classA_of_jointPL p hφ hψ)) le_rfl hOK b hb
 
-theorem netsorGenM_moments_lt_I (K : ℕ) (hOK : PivotsOKI I mat tr σ φ ψ K K) {b : ℕ} (hb : b < K) :
-    ∀ ε > 0, I fun n => matsLaw M n {Ws | ε ≤ |momF ψ (gvarsT mat tr (xM σ φ ψ) n K Ws) b
-        - pg (thetaStarG mat tr σ φ ψ K K) 4 b b|} := by
-  rw [momStar_eq mat tr σ φ ψ hb]
-  exact netsorGenM_moments_I mat tr σ hI hφ hψ K hOK hb.le
-
-theorem netsorGenM_moment_top_I (K : ℕ) (hOK : PivotsOKI I mat tr σ φ ψ K K) :
-    ∀ ε > 0, I fun n => matsLaw M n {Ws | ε ≤ |momF ψ (gvarsT mat tr (xM σ φ ψ) n K Ws) K
-        - ∫ ξ, ψ K (fun c : Fin K => pg (thetaStarG mat tr σ φ ψ K K) 4 c c)
-            (zG mat tr σ φ K (thetaStarG mat tr σ φ ψ K K) ξ) ∂(stdPi K)|} :=
-  netsorGenM_moments_I mat tr σ hI hφ hψ K hOK le_rfl
-
 end Lim
 
 /-- If pivot failures decay at every polynomial order, so do all fixed-threshold test deviations. -/

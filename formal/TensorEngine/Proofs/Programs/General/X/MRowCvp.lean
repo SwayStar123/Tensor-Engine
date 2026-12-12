@@ -42,16 +42,4 @@ theorem netsorGenM_moments (K : ℕ) (hND : NonDegenerateG mat tr σ φ ψ K) {b
             (zG mat tr σ φ b (thetaStarG mat tr σ φ ψ K b) ξ) ∂(stdPi b)|}) atTop (𝓝 0) :=
   netsorGenM_moments_deg mat tr σ hφ hψ K (pivots_of_nonDegenerate mat tr σ hND) hb
 
-theorem netsorGenM_moments_lt (K : ℕ) (hND : NonDegenerateG mat tr σ φ ψ K) {b : ℕ} (hb : b < K) :
-    ∀ ε > 0, Tendsto (fun n => matsLaw M n {Ws | ε ≤ |momF ψ (gvarsT mat tr (xM σ φ ψ) n K Ws) b
-        - pg (thetaStarG mat tr σ φ ψ K K) 4 b b|}) atTop (𝓝 0) := by
-  rw [momStar_eq mat tr σ φ ψ hb]
-  exact netsorGenM_moments mat tr σ hφ hψ K hND hb.le
-
-theorem netsorGenM_moment_top (K : ℕ) (hND : NonDegenerateG mat tr σ φ ψ K) :
-    ∀ ε > 0, Tendsto (fun n => matsLaw M n {Ws | ε ≤ |momF ψ (gvarsT mat tr (xM σ φ ψ) n K Ws) K
-        - ∫ ξ, ψ K (fun c : Fin K => pg (thetaStarG mat tr σ φ ψ K K) 4 c c)
-            (zG mat tr σ φ K (thetaStarG mat tr σ φ ψ K K) ξ) ∂(stdPi K)|}) atTop (𝓝 0) :=
-  netsorGenM_moments mat tr σ hφ hψ K hND le_rfl
-
 end TensorEngine.Programs.GenX

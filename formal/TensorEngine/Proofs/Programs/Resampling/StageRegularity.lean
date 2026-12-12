@@ -2,7 +2,7 @@
 import TensorEngine.Proofs.Programs.Degenerate.FrozenLimit
 import TensorEngine.Proofs.Programs.Resampling.ClampExecution
 import TensorEngine.Proofs.Programs.Resampling.JointRow
-import TensorEngine.Proofs.Programs.Resampling.RankMask
+import TensorEngine.Proofs.Programs.Resampling.ExtSpec
 
 open Filter MeasureTheory ProbabilityTheory Topology
 open scoped ENNReal
@@ -14,6 +14,13 @@ namespace TensorEngine.Programs.GenX.ParamControlled
 open Rate NonSmooth
 
 variable {M l : ℕ} (e : ExtSpec M l)
+
+/-- Growth uniform locally in θ and polynomial in the entire (moment,row) vector. -/
+def GlobalNear (δ : ℝ) : Prop :=
+  (∀ a < e.K, ∃ (C : ℝ) (q : ℕ), 0 ≤ C ∧ ∀ m θ u, ‖θ - e.center‖ ≤ δ →
+    |e.φ a (m, θ) u| ≤ C * (1 + ‖(m, u)‖)^q) ∧
+  ∀ b ≤ e.K, ∃ (C : ℝ) (q : ℕ), 0 ≤ C ∧ ∀ m θ u, ‖θ - e.center‖ ≤ δ →
+    |e.ψ b (m, θ) u| ≤ C * (1 + ‖(m, u)‖)^q
 
 /-- The regularity interface for the starred row with a jointly varying external parameter. -/
 structure ExtStageLocReg (k : ℕ) (F : ParG k × (Fin l → ℝ) → Spec M) : Prop where

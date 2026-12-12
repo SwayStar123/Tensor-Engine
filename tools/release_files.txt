@@ -1896,7 +1896,6 @@ formal/TensorEngine/Proofs/Programs/General/X/MYang.lean
 formal/TensorEngine/Proofs/Programs/General/X/MZdotDefs.lean
 formal/TensorEngine/Proofs/Programs/General/X/MZdotId.lean
 formal/TensorEngine/Proofs/Programs/General/X/MlpDefs.lean
-formal/TensorEngine/Proofs/Programs/General/X/MlpLimit.lean
 formal/TensorEngine/Proofs/Programs/General/X/MlpNet.lean
 formal/TensorEngine/Proofs/Programs/General/X/MlpStep.lean
 formal/TensorEngine/Proofs/Programs/General/X/MlpT.lean
@@ -2025,7 +2024,6 @@ formal/TensorEngine/Proofs/Programs/NonSmooth/Osc.lean
 formal/TensorEngine/Proofs/Programs/NonSmooth/PB.lean
 formal/TensorEngine/Proofs/Programs/NonSmooth/PW.lean
 formal/TensorEngine/Proofs/Programs/NonSmooth/PivPW.lean
-formal/TensorEngine/Proofs/Programs/NonSmooth/Rank.lean
 formal/TensorEngine/Proofs/Programs/NonSmooth/RankPWExample.lean
 formal/TensorEngine/Proofs/Programs/NonSmooth/RankPWExampleDefs.lean
 formal/TensorEngine/Proofs/Programs/NonSmooth/Reg.lean

@@ -261,21 +261,6 @@ lemma locReg_inp_zGA {φ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) →
   locReg_inpA σ hφ (P := id) (fun q s t => locReg_pgM θ₀ q s t)
     (u := fun θ e j => stG mat tr σ φ k θ e j 0) (fun j => locReg_stGA mat tr σ hφ k θ₀ hC j 0) a ha
 
-/-- A class-𝒜 function of (stored moments, G-var coordinates) of the row map is LocReg. -/
-lemma locReg_mom_zGA {φ ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ}
-    (hφ : ∀ a, Measurable (stacked (φ a))) (hψ : ∀ b, Measurable (stacked (ψ b))) {k : ℕ} (θ₀ : ParG k)
-    (hC : ContAt mat tr σ φ k θ₀)
-    (hreg : RegAt (stacked (ψ k)) (fun e => Fin.append (fun b : Fin k => pg θ₀ 4 b b) (zG mat tr σ φ k θ₀ e))) :
-    LocReg (fun θ e => ψ k (fun b : Fin k => pg θ 4 b b) (zG mat tr σ φ k θ e)) θ₀ := by
-  have h := locReg_inpA (fun _ => 1) hψ (P := id) (fun q s t => locReg_pgM θ₀ q s t)
-    (u := fun θ e j => stG mat tr σ φ k θ e j 0) (fun j => locReg_stGA mat tr σ hφ k θ₀ hC j 0) k
-    (fun _ => by
-      simp only [Fin.castLE_refl]
-      exact hreg)
-  refine LocReg.congr (fun θ e => ?_) h
-  simp only [inpM, dif_pos le_rfl, one_mul, id]
-  rfl
-
 /-- **Every coordinate of the row map is LocReg** at θ₀ when the kinks of the inputs of the first k instructions
     have no atom on the stage-k row map at θ₀ (piecewise corollary of `locReg_stGA`). -/
 theorem locReg_stGM {eφ : (a : ℕ) → PExpr (a + a)} (hφ : PWF eφ) :
