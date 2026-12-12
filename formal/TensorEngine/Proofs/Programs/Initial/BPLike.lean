@@ -4,7 +4,6 @@
    program with input G-vars is the affine Gaussian `zBP` (`zV_eq_zBP`, `zBP_affine`) with TP2's
    `eqn:extendedMuSigma` covariance (`cov_inputs`, `cov_cross`, `cov_gvars`). Transpose-free programs are `BPLikeV`
    with no readouts (`bplikeV_of_tr_false`). -/
-import TensorEngine.Proofs.Gram
 import TensorEngine.Proofs.Programs.Degenerate.BPLike
 import TensorEngine.Proofs.Programs.Degenerate.Kernel
 import TensorEngine.Proofs.Programs.Initial.BPLikeDefs
@@ -241,7 +240,13 @@ lemma integrable_mv_mul {k : ℕ} (L : Fin k → Fin k → ℝ) (a b : Fin k) :
   have hint : ∀ s t : Fin k, Integrable (fun ξ : Fin k → ℝ => ξ s * ξ t) (stdPi k) := fun s t => by
     rw [← stdG_fin]
     exact (memLp_coord s).integrable_mul (memLp_coord t)
-  exact Gram.integrable_bilinear (L a) (L b) (fun s ξ => ξ s) (fun t ξ => ξ t) hint
+  have e : (fun ξ => mv L ξ a * mv L ξ b) = fun ξ => ∑ s, ∑ t, (L a s * L b t) * (ξ s * ξ t) := by
+    funext ξ
+    simp only [mv]
+    rw [sum_mul_sum]
+    exact sum_congr rfl fun s _ => sum_congr rfl fun t _ => by ring
+  rw [e]
+  exact integrable_finsetSum _ fun s _ => integrable_finsetSum _ fun t _ => (hint s t).const_mul _
 
 lemma integral_sum_mul {k : ℕ} {ι : Type*} [Fintype ι] (a : ι → ℝ) (X : ι → (Fin k → ℝ) → ℝ)
     (Y : (Fin k → ℝ) → ℝ) (h : ∀ l, Integrable (fun ξ => X l ξ * Y ξ) (stdPi k)) :
@@ -249,6 +254,20 @@ lemma integral_sum_mul {k : ℕ} {ι : Type*} [Fintype ι] (a : ι → ℝ) (X :
   simp only [sum_mul, mul_assoc]
   rw [integral_finsetSum _ fun l _ => (h l).const_mul _]
   exact sum_congr rfl fun l _ => integral_const_mul _ _
+
+lemma integral_sum_mul_sum {k : ℕ} {ι κ : Type*} [Fintype ι] [Fintype κ] (a : ι → ℝ) (b : κ → ℝ)
+    (X : ι → (Fin k → ℝ) → ℝ) (Y : κ → (Fin k → ℝ) → ℝ)
+    (h : ∀ l m, Integrable (fun ξ => X l ξ * Y m ξ) (stdPi k)) :
+    ∫ ξ, (∑ l, a l * X l ξ) * (∑ m, b m * Y m ξ) ∂(stdPi k)
+      = ∑ l, ∑ m, a l * b m * ∫ ξ, X l ξ * Y m ξ ∂(stdPi k) := by
+  have e : ∀ ξ, (∑ l, a l * X l ξ) * (∑ m, b m * Y m ξ) = ∑ l, ∑ m, a l * b m * (X l ξ * Y m ξ) := fun ξ => by
+    rw [sum_mul_sum]
+    exact sum_congr rfl fun l _ => sum_congr rfl fun m _ => by ring
+  simp only [e]
+  rw [integral_finsetSum _ fun l _ => integrable_finsetSum _ fun m _ => (h l m).const_mul _]
+  refine sum_congr rfl fun l _ => ?_
+  rw [integral_finsetSum _ fun m _ => (h l m).const_mul _]
+  exact sum_congr rfl fun m _ => integral_const_mul _ _
 
 /-- The restriction of the row (μ + A ξ, g) to its first d + b coordinates. -/
 lemma encRow_castLE {K b : ℕ} (u : Fin (d + K) → ℝ) (h : d + b ≤ d + K) :
@@ -278,7 +297,7 @@ theorem cov_inputs (hφ : ∀ k, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (φ k)
       = ∑ l, A i l * ξ (Fin.castAdd K l) := fun ξ i => by
     rw [zBP_castAdd, add_sub_cancel_left]
     exact sum_congr rfl fun l _ => by rw [mv_enc_init mat tr σ φ hφ hE]
-  have h := Gram.expand_bilinear (μ := stdPi (d + K)) (A i) (A j) (fun l ξ => ξ (Fin.castAdd K l))
+  have h := integral_sum_mul_sum (A i) (A j) (fun l (ξ : Fin (d + K) → ℝ) => ξ (Fin.castAdd K l))
     (fun m ξ => ξ (Fin.castAdd K m)) fun l m => by
       rw [← stdG_fin]
       exact (memLp_coord _).integrable_mul (memLp_coord _)
