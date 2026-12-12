@@ -13,7 +13,7 @@ open TensorEngine.Programs.Measurable
 
 variable {M L K k : ℕ} {P : Program M L} {q : StagePolicy L}
 
-private lemma h2b_abs {d e l : ℕ} {μ : Measure (Row d)} {θ : Row l}
+lemma h2b_abs {d e l : ℕ} {μ : Measure (Row d)} {θ : Row l}
     {A : Row d →L[ℝ] Row e} {F : (Row d × Row e) × Row l → ℝ} (h : H2b μ A θ F) :
     H2b μ A θ (fun x => |F x|) := by
   obtain ⟨r,C,p,N,D,h⟩ := h
