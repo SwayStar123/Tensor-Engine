@@ -1,4 +1,6 @@
 import TensorEngine.Proofs.BorelFeedback.ModeGeometry
+import TensorEngine.Proofs.BorelFeedback.GlobalBudget
+import TensorEngine.Proofs.ProgramsModes.MeasurablePoly
 
 open Finset Filter MeasureTheory
 open scoped Topology ENNReal
@@ -20,7 +22,42 @@ lemma joint_growth_coarse (h : HybridHyp P K ∅ c) (hg : GlobalProgram P K)
     ∃ C : ℝ, ∃ m : ℕ, ∀ n, 1 ≤ n →
       Integrable (fun W => D.average (fun u => (1 + ‖u‖) ^ p) n W ^ q) (D.law n) ∧
       (∫ W, D.average (fun u => (1 + ‖u‖) ^ p) n W ^ q ∂D.law n) ≤ C * (n : ℝ) ^ m := by
-  sorry
+  let D := P.modeModel K hp
+  let f (u : Row (K+L)) := (1+‖u‖)^p
+  have hf : Measurable f := by
+    dsimp [f]
+    fun_prop
+  obtain ⟨C,hC,m,hrows⟩ := global_augmented_budget hg
+  obtain ⟨H,hH,hM⟩ := ProgramsModes.exists_lintegral_le_of_opGood M (m*(p*q))
+  refine ⟨(C^p)^q*H,m*(p*q),fun n hn => ?_⟩
+  have hmeas := (D.measurable_average hf n (packed_rows_measurable h.standing hp n)).pow_const q
+  have hnonneg (W : Idx M n → ℝ) : 0 ≤ D.average f n W :=
+    div_nonneg (sum_nonneg fun i _ => by
+      dsimp [f]
+      positivity) (Nat.cast_nonneg n)
+  refine VardimReal.integrable_integral_le hmeas (fun W => pow_nonneg (hnonneg W) q) (by positivity) ?_
+  refine (hM n hn _ ((C^p)^q*(n:ℝ)^(m*(p*q))) (by positivity) fun j W hW => ?_).trans_eq
+    (congrArg ENNReal.ofReal (by ring))
+  let t : ℝ := 8+(j:ℝ)
+  have ht : 1 ≤ t := by
+    dsimp [t]
+    linarith [(Nat.cast_nonneg j : (0 : ℝ) ≤ j)]
+  have hrow (i : Fin n) : f (D.row n W i) ≤ (C*((n:ℝ)*t)^m)^p :=
+    pow_le_pow_left₀ (by positivity) (hrows n (by omega) t ht W hW i) p
+  have havg : D.average f n W ≤ (C*((n:ℝ)*t)^m)^p := by
+    unfold ProgramsModes.RowModel.average
+    have hn' : (0:ℝ) < n := by exact_mod_cast hn
+    change (∑ i, f (D.row n W i)) / (n:ℝ) ≤ _
+    apply (div_le_iff₀ hn').2
+    calc
+      _ ≤ ∑ _ : Fin n, (C*((n:ℝ)*t)^m)^p := sum_le_sum fun i _ => hrow i
+      _ = _ := by simp [mul_comm]
+  calc
+    _ ≤ ((C*((n:ℝ)*t)^m)^p)^q := pow_le_pow_left₀ (hnonneg W) havg q
+    _ = _ := by
+      change _ = ((C^p)^q*(n:ℝ)^(m*(p*q)))*t^(m*(p*q))
+      simp only [mul_pow,pow_mul]
+      ring
 
 /-- The deterministic augmented norm test is admitted by parameter continuity of the exact reconstruction. -/
 lemma joint_growth_envelope_admitted (h : HybridHyp P K ∅ c) (p : ℕ) :
