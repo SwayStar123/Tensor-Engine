@@ -2,7 +2,7 @@
    (`nexort_rows_scalar_lp_rate`) and non-Gaussian vs Gaussian draws at frozen scalars (`nexort_rows_nongaussian`). -/
 import TensorEngine.Proofs.Programs.OuterNG.General.Transcript.Conditional
 import TensorEngine.Proofs.Programs.OuterNG.General.Reduce
-import TensorEngine.Proofs.Programs.OuterNG.Staged.Coupling
+import TensorEngine.Proofs.Programs.OuterNG.PLWasserstein
 
 open MeasureTheory ProbabilityTheory Filter Topology
 open scoped ENNReal

@@ -269,39 +269,6 @@ theorem staged_coupling :
 
 end Stage
 
-/-- Rows on one space at tensor distance Õ(n^-1/2) in every Lᵖ: any columns of their laws are Õ(n^-1/2) apart in the
-    tensor W_q, q ≥ 1. -/
-theorem OTilde.tensorWasserstein {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {ν : ∀ n, Measure (Ω n)}
-    {k m : ℕ} {A B : ∀ n, Ω n → Rows n k} (hA : ∀ n, AEMeasurable (A n) (ν n))
-    (hB : ∀ n, AEMeasurable (B n) (ν n)) (h : OTilde ν (-(1 / 2)) fun n ω => traceDistance (A n ω) (B n ω))
-    (σ : Fin m → Fin k) {q : ℝ} (hq : 1 ≤ q) {ε : ℝ} (hε : 0 < ε) :
-    Tendsto (fun n : ℕ => (n : ℝ≥0∞) ^ ((1 / 2 : ℝ) - ε) * tensorWasserstein q
-      ((ν n).map fun ω α j => A n ω α (σ j)) ((ν n).map fun ω α j => B n ω α (σ j))) atTop (𝓝 0) := by
-  have hlim := ENNReal.Tendsto.const_mul (h.tendsto hq hε) (Or.inr (ENNReal.ofReal_ne_top (r := Real.sqrt m)))
-  rw [mul_zero] at hlim
-  refine tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds hlim (fun _ => zero_le) fun n => ?_
-  refine (mul_le_mul_right ?_ _).trans_eq (mul_left_comm _ _ _)
-  let sel (R : Rows n k) : Rows n m := fun α j => R α (σ j)
-  have hsel : Measurable sel := measurable_pi_iff.2 fun α => measurable_pi_iff.2 fun j =>
-    (measurable_pi_apply (σ j)).comp (measurable_pi_apply α)
-  have hπ : AEMeasurable (fun ω => (sel (A n ω), sel (B n ω))) (ν n) :=
-    (hsel.comp_aemeasurable (hA n)).prodMk (hsel.comp_aemeasurable (hB n))
-  have h₁ : ((ν n).map fun ω => (sel (A n ω), sel (B n ω))).map Prod.fst = (ν n).map fun ω => sel (A n ω) := by
-    rw [AEMeasurable.map_map_of_aemeasurable measurable_fst.aemeasurable hπ]
-    rfl
-  have h₂ : ((ν n).map fun ω => (sel (A n ω), sel (B n ω))).map Prod.snd = (ν n).map fun ω => sel (B n ω) := by
-    rw [AEMeasurable.map_map_of_aemeasurable measurable_snd.aemeasurable hπ]
-    rfl
-  refine (tensorWasserstein_le (by linarith) h₁ h₂).trans ?_
-  rw [eLpNorm_map_measure measurable_traceDistance.aestronglyMeasurable hπ]
-  calc
-    _ ≤ eLpNorm (Real.sqrt m • fun ω => traceDistance (A n ω) (B n ω)) (ENNReal.ofReal q) (ν n) :=
-      eLpNorm_mono_real (measurable_traceDistance.comp_aemeasurable hπ).aestronglyMeasurable fun ω => by
-        rw [Pi.smul_apply, smul_eq_mul, comp_apply,
-          Real.norm_of_nonneg (show 0 ≤ traceDistance _ _ from Real.sqrt_nonneg _)]
-        exact traceDistance_cols_le σ (A n ω) (B n ω)
-    _ = _ := by rw [eLpNorm_const_smul, Real.enorm_of_nonneg (Real.sqrt_nonneg _)]
-
 /-- Any columns of a staged program's rows at fixed scalars have laws within Õ(n^-1/2) under Setup
     2.6.4 and Setup 2.6.3 draws, in the tensor W_q for every finite real q ≥ 1. -/
 theorem nongaussian_rows_wasserstein {P : PrimitiveProgram M V d} (hP : Staged P K) (E : EntryLaws M)

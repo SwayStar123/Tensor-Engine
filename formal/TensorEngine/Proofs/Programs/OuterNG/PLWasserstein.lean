@@ -4,6 +4,7 @@
    `TailIdeal.poly s`) and polynomially growing moments (`polyMoments_rows`) give the Lᵖ rate (`lpRate_of_tail`). -/
 import TensorEngine.Proofs.Programs.OuterNG.RowGrowth
 import TensorEngine.Proofs.Programs.OuterNG.Wasserstein
+import TensorEngine.Proofs.Programs.OuterNG.OTilde
 
 open MeasureTheory Filter Topology
 open scoped ENNReal
@@ -121,6 +122,39 @@ theorem traceDistance_cols_le {n k m : ℕ} (σ : Fin m → Fin k) (A B : Rows n
   refine Real.sqrt_le_sqrt ((Finset.sum_le_sum fun j _ =>
     Finset.single_le_sum (fun c _ => h0 c) (Finset.mem_univ (σ j))).trans_eq ?_)
   rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
+
+/-- Rows on one space at tensor distance Õ(n^-1/2) in every Lᵖ: any columns of their laws are Õ(n^-1/2) apart in the
+    tensor W_q, q ≥ 1. -/
+theorem OTilde.tensorWasserstein {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {ν : ∀ n, Measure (Ω n)}
+    {k m : ℕ} {A B : ∀ n, Ω n → Rows n k} (hA : ∀ n, AEMeasurable (A n) (ν n))
+    (hB : ∀ n, AEMeasurable (B n) (ν n)) (h : OTilde ν (-(1 / 2)) fun n ω => traceDistance (A n ω) (B n ω))
+    (σ : Fin m → Fin k) {q : ℝ} (hq : 1 ≤ q) {ε : ℝ} (hε : 0 < ε) :
+    Tendsto (fun n : ℕ => (n : ℝ≥0∞) ^ ((1 / 2 : ℝ) - ε) * tensorWasserstein q
+      ((ν n).map fun ω α j => A n ω α (σ j)) ((ν n).map fun ω α j => B n ω α (σ j))) atTop (𝓝 0) := by
+  have hlim := ENNReal.Tendsto.const_mul (h.tendsto hq hε) (Or.inr (ENNReal.ofReal_ne_top (r := Real.sqrt m)))
+  rw [mul_zero] at hlim
+  refine tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds hlim (fun _ => zero_le) fun n => ?_
+  refine (mul_le_mul_right ?_ _).trans_eq (mul_left_comm _ _ _)
+  let sel (R : Rows n k) : Rows n m := fun α j => R α (σ j)
+  have hsel : Measurable sel := measurable_pi_iff.2 fun α => measurable_pi_iff.2 fun j =>
+    (measurable_pi_apply (σ j)).comp (measurable_pi_apply α)
+  have hπ : AEMeasurable (fun ω => (sel (A n ω), sel (B n ω))) (ν n) :=
+    (hsel.comp_aemeasurable (hA n)).prodMk (hsel.comp_aemeasurable (hB n))
+  have h₁ : ((ν n).map fun ω => (sel (A n ω), sel (B n ω))).map Prod.fst = (ν n).map fun ω => sel (A n ω) := by
+    rw [AEMeasurable.map_map_of_aemeasurable measurable_fst.aemeasurable hπ]
+    rfl
+  have h₂ : ((ν n).map fun ω => (sel (A n ω), sel (B n ω))).map Prod.snd = (ν n).map fun ω => sel (B n ω) := by
+    rw [AEMeasurable.map_map_of_aemeasurable measurable_snd.aemeasurable hπ]
+    rfl
+  refine (tensorWasserstein_le (by linarith) h₁ h₂).trans ?_
+  rw [eLpNorm_map_measure measurable_traceDistance.aestronglyMeasurable hπ]
+  calc
+    _ ≤ eLpNorm (Real.sqrt m • fun ω => traceDistance (A n ω) (B n ω)) (ENNReal.ofReal q) (ν n) :=
+      eLpNorm_mono_real (measurable_traceDistance.comp_aemeasurable hπ).aestronglyMeasurable fun ω => by
+        rw [Pi.smul_apply, smul_eq_mul, Function.comp_apply,
+          Real.norm_of_nonneg (show 0 ≤ traceDistance _ _ from Real.sqrt_nonneg _)]
+        exact traceDistance_cols_le σ (A n ω) (B n ω)
+    _ = _ := by rw [eLpNorm_const_smul, Real.enorm_of_nonneg (Real.sqrt_nonneg _)]
 
 variable {M V d r : ℕ} {S : Type*} [MeasurableSpace S] {μ : Measure S} [IsProbabilityMeasure μ]
     {X : ∀ n, S → PrimitiveDraw M V n} {θ : ℕ → S → Fin r → ℝ} {c₀ : Fin r → ℝ}
@@ -379,7 +413,7 @@ theorem Nexort.map_col_ket {a b : ℕ} {N : Nexort M V d a b} (hN : N.PL) {c : F
     (+) every finite real q ≥ 1, not only W₂; Avg feedback, any coupling of scalars and draw. (=) Õ is n^(-1/2+ε)
     for every ε > 0; the kets are any solution of the clauses at c̊, on any probability space. (−) the initial Õ is
     read in Lᵖ (as for the scalars); Setup 2.6.4 only for staged programs
-    (`nexort_vector_wasserstein_nongaussian`). -/
+    (`nexort_vector_wasserstein_nongaussian_general`). -/
 theorem nexort_vector_wasserstein {θ : ℕ → S → Fin d → ℝ} {c₀ : Fin d → ℝ} {a b : ℕ} (N : Nexort M V d a b)
     (hN : N.PL) (hX : ∀ n, MeasurePreserving (X n) μ (primitiveLaw M V n)) (hm : ∀ n, AEMeasurable (θ n) μ)
     (hθ : LpRootRate μ (fun n ω => ‖θ n ω - c₀‖)) {v : Fin b → ℝ} (hv : (N.hist hN).KetLimit c₀ v)
