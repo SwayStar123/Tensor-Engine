@@ -69,7 +69,7 @@ def _fields(call: Call, enc: Along) -> str:
     """The call's own fields (its inputs and context) in the rulecheck protocol (`Rules/Fields.lean`): the core adds its
     op's and the certificate's assumptions (`assume`)."""
     fields = {"xs": monos(call.xs, enc), **param_fields(call.p, enc), "channel": call.channel or "shared",
-              "deviation_axis": call.deviation_axis or "-",
+              "deviation_axis": token(call.deviation_axis) if call.deviation_axis is not None else "-",
               "deviations": deviations(call.op, call.deviations and list(call.deviations), enc)}
     if call.direction != "forward":
         fields["dxs"] = monos(call.dxs, enc)

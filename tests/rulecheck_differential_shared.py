@@ -702,7 +702,8 @@ def _call_fields(fn: str, op, xs, dxs, g, p, factor, exact, a, channel, deviatio
     if fn in ("forward", "delta"):
         fields.update(rf.param_fields(p), channel=channel,
                       factor=rf.opt(factor if "factor" in op.attrs else None), exact=rf.opt(exact),
-                      deviation_axis=deviation_axis or "-", deviations=rf.deviations(op, deviations))
+                      deviation_axis=rf.token(deviation_axis) if deviation_axis else "-",
+                      deviations=rf.deviations(op, deviations))
         if fn == "delta":
             fields.update(dxs=rf.monos(dxs))
     elif fn == "backward":
@@ -1177,6 +1178,9 @@ def test_copy_axis_name_is_encoded():
     other = next(op for op in GRAPHS["mlp2_relu"]().ops if op.kind == "linear")
     assert rf.op_fields(op, Assumptions())["copy_axis"] == op.attrs["copy_axis"].name != "-"
     assert rf.op_fields(other, Assumptions())["copy_axis"] == "-"
+    op.attrs["copy_axis"] = replace(op.attrs["copy_axis"], name="-")
+    fields = _call_fields("delta", op, [], [], None, None, None, None, Assumptions(), "deviation", "-")
+    assert fields["copy_axis"] == fields["deviation_axis"] == rf.token("-") != "-"
 
 
 def _final_evaluation(graph: Graph, optimizer, assumptions: Assumptions, init_independent_of: tuple = ()):
