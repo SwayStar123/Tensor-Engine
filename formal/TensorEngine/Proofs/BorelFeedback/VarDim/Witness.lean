@@ -1,3 +1,6 @@
+import TensorEngine.Proofs.BorelFeedback.VarDim.DecoderCounterexample
+import TensorEngine.Proofs.BorelFeedback.VarDim.Necessity
+import TensorEngine.Proofs.BorelFeedback.VarDim.SpikePopulation
 import TensorEngine.Proofs.BorelFeedback.VarDim.ClassFactor
 import TensorEngine.Proofs.BorelFeedback.VarDim.CompanionFeedback
 import TensorEngine.Proofs.BorelFeedback.VarDim.ControlledFeedback
