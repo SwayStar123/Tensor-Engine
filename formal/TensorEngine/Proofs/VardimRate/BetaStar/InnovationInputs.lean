@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.VardimRate.BetaStar.ProgramSupport
 import TensorEngine.Proofs.VardimRate.BetaStar.FreshAuxiliary
 import TensorEngine.Proofs.VardimRate.BetaStar.TranscriptInput
 
@@ -39,24 +40,8 @@ theorem prefixInputs_support (t : Fin P.T) (o : Fin t.val → Vec (Coord n) × V
 /-- Gram–Schmidt stays in the actual input class even on hypothetical observation prefixes. -/
 theorem prefixUnit_support (t : Fin P.T) (o : Fin t.val → Vec (Coord n) × Vec (Coord n))
     (j : ℕ) (i : Coord n) (hi : i.1 ≠ P.spec.inputClass j) :
-    ((P.queries n).unit (P.prefixInputs n t o) j).ofLp i = 0 := by
-  induction j using Nat.strong_induction_on with
-  | _ j ih =>
-    rw [(P.queries n).unit_eq_normalize]
-    simp only [WithLp.ofLp_smul,Pi.smul_apply,WithLp.ofLp_sub,Pi.sub_apply,Queries.project,
-      WithLp.ofLp_sum,Finset.sum_apply]
-    have hz := P.prefixInputs_support n t o j i hi
-    have hs : (∑ s ∈ (P.queries n).prev j false,
-        ⟪(P.queries n).unit (P.prefixInputs n t o) s,P.prefixInputs n t o j⟫_ℝ •
-          ((P.queries n).unit (P.prefixInputs n t o) s).ofLp i) = 0 := by
-      refine sum_eq_zero fun s hs => ?_
-      obtain ⟨hlt,hm,ht⟩ := (P.queries n).mem_prev_same.mp hs
-      have hc : P.spec.inputClass s = P.spec.inputClass j := by
-        change P.spec.mat s = P.spec.mat j at hm
-        change P.spec.tr s = P.spec.tr j at ht
-        simp only [Spec.inputClass,hm,ht]
-      rw [ih s hlt (fun h => hi (h.trans hc)),smul_zero]
-    rw [hz,hs,sub_self,smul_zero]
+    ((P.queries n).unit (P.prefixInputs n t o) j).ofLp i = 0 :=
+  P.unit_support n (P.prefixInputs n t o) (P.prefixInputs_support n t o) j i hi
 
 /-- The padded auxiliary/product arrays can be reorganized with the current raw row last. -/
 theorem split_sample_fresh (t : Fin P.T) :
