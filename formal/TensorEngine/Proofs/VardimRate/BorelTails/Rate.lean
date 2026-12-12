@@ -36,6 +36,7 @@ abbrev allPositiveDesign (P : Observable C) (hp : MeasProgram P.spec P.D) (hf : 
   vardimDesign (S := P.spec) (tr := fun _ => false) (fun k hk => (hf k hk).symm) hp
     (fun _ => one_ne_zero) (allPositiveLimits P)
 
+omit [Fintype C] [Nonempty C] in
 /-- Polynomial forward seed degree budget: the first input is constant and all output degrees are one. -/
 lemma polynomial_forward_budget (P : Observable C) (q b : ℝ) (hq : 1 ≤ q) (hb : 0 ≤ b)
     (hP : Polynomial P q b) (hD : 1 ≤ P.D) :
@@ -164,8 +165,10 @@ theorem vardim_borel_controlled_log_rate (P : Observable C) (h : ℝ) (hh : 0 < 
     (hP : ControlledAt P h) (hf : P.spec.Forward P.D) (ε : ℝ) (hε : 0 < ε) :
     Upper P {n | ∀ c, 0 < n c} (fun _ => center P (fun _ => 1)) (logScale (2 / h)) ε := by
   obtain ⟨hH, hpop, R, X, hbase, hB, hT⟩ := controlled_forward_budget P h hh hh₂ hP hf
+  have hi := forward_prefix (allPositiveDesign P hP.1 hf) _ (LinearTest _) R X rfl hH
+    (measurable_rowGate P.spec hP.1) hpop P.D hbase hB
   exact forward_transfer P hP.1 hf hpop hP.2.2.1 _ (LinearTest _) R X
-    (forward_prefix _ _ (LinearTest _) R X hH (measurable_rowGate P.spec hP.1) hpop P.D hbase hB) hT ε hε
+    ⟨hi.good,hi.tests.fixed⟩ hT ε hε
 
 /-- Bounded polynomial gates and bounded readout give the exponential scale at every depth. -/
 theorem vardim_borel_bounded_rate (P : Observable C) (hP : Polynomial P 0 0)
