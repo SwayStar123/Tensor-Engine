@@ -15,7 +15,6 @@ from ..claims import ATTENTION_AVERAGE_ENERGY, ATTENTION_VALUE_WEIGHT_GRADIENT
 from ..errors import DerivationError
 from ..exponents import Mono
 from ..graph import Graph, Tensor
-from ..lipschitz import OpBound, extent, least, spread
 from ..overlap import Carry, Role
 from ..defn import term
 from .base import (ZERO, Averaging, Dependence, Primitive, RegimeRead,
@@ -118,29 +117,12 @@ class Attend(Primitive):
     def init_parity(self, op, xs, sweep):
         return provenance.par_mul(xs[0], xs[1])
 
-    def lipschitz(self, op, xs, weight, ctx):
-        # per query and head h, ||sum_k p_kh u_kh|| <= ||p_.h||_1 max_k ||u_kh|| (u: a value or its change), and
-        # sum_h max_k ||u_kh||^2 <= s^2 N max_k RMS(u_k)^2 over the N features, s^2 = H at worst or the spread premise:
-        # RMS at most s ||p|| RMS(u); entrywise at most ||p|| max |u|. dout = dp v + p' dv
-        p, v = xs
-        s = extent(ctx, op.inputs[0].dims) ** 0.5
-        if self.spread_heads(op):
-            s = least(s, spread(op))
-        mass, values = p.size_in("keys_l1"), least(s * v.size_in("rms"), v.size_in("max"))
-        return OpBound(("keys_l1", "rms"), (values, s * mass), mass * values, also={"max": mass * v.size_in("max")})
-
-    def spread_heads(self, op):
-        return {1: op.inputs[0].dims} if op.inputs[0].dims else {}      # a value's features per probability (head)
-
     def constants(self, op, step):
         import torch
         # a term is an exact zero where a factor is, the other finite (0 * inf is NaN)
         p, v = _factors(step)
         reached = (p != 0) & (v != 0) | p.isinf() | v.isinf()
         return torch.where(reached.any(2), float("nan"), 0.0).to(torch.float64)
-
-    def limit(self, op, model, xs, layer, name):
-        return model.tape.bilinear(model.fn(op), xs[0], xs[1], model.act_axes(op.output), name=name)
 
 
 def _factors(step):

@@ -6,8 +6,6 @@ from dataclasses import replace
 from .. import provenance
 from ..capture import join_scaled, leading_indices
 from ..graph import Graph, Tensor
-from ..lipschitz import OpBound, const
-from ..netsor import Combine
 from ..defn import pointwise, term
 from ..defn import rules as exponents
 from .base import (first_order, AT_LEAST, EXACT, FEATURES, KEPT, MASKED, NONNEGATIVE, POSITIVE, RELEASED,
@@ -110,9 +108,6 @@ class Add(BaseValue, InitRows, Primitive):
         # claims.ADD_FORWARD's orthogonal parts, `mix`, the first step's sum_kurtosis
         return Dependence(((0, 1),), sum=True)
 
-    def netsor(self, op, ctx):
-        return Combine((1.0, 1.0))
-
     def coherence_sign(self, op, own):
         # the coefficient is linear in the change; a sum fed to a trained matrix has no sign rule for x . x'
         return f"{op.output.name} feeds a trained matrix and has no sign rule" if own else None
@@ -129,13 +124,6 @@ class Add(BaseValue, InitRows, Primitive):
     def init_rows(self, op, over, rows):
         return rows.summed([(t, rows.d.forward[t.name]) for t in op.inputs], over)
 
-    def lipschitz_layouts(self, op):
-        return True                    # entrywise
-
-    def lipschitz(self, op, xs, weight, ctx):
-        norm = xs[0].norm if xs[0].norm == xs[1].norm and xs[0].norm != "l1" else "rms"     # the triangle inequality
-        return OpBound((norm, norm), (const(1.0), const(1.0)), xs[0].size_in(norm) + xs[1].size_in(norm), norm, keys=xs[0].keys)
-
     def constants(self, op, step):
         return step.constants[0] + step.constants[1]
 
@@ -147,6 +135,3 @@ class Add(BaseValue, InitRows, Primitive):
 
     def predict(self, op, xs, ctx):
         return mix(xs[0], xs[1])
-
-    def limit(self, op, model, xs, layer, name):
-        return model.tape.add(xs[0], xs[1], name)

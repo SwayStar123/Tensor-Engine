@@ -15,15 +15,13 @@ from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
 from ..param_geometry import (LOOKUP_ENCODINGS, UNRECORDED, LookupLaw, is_lookup_input, lookup_ids, member_share,
                               op_share, routed_share, sequence_uses, use_terms)
-from ..lipschitz import OpBound, factor, feature_axes, no_rule, trailing
-from ..netsor import MatMul, Outside
 from ..overlap import Carry, Role
 from ..rulelang import semantics
 from ..defn import matrix, term
 from ..defn import rules as exponents
 from .base import (EXACT, PARAM, POSITION, SUBGAUSSIAN, Accumulation, Base, BaseValue, Dependence,
                    InitRows, Primitive, Tail, declared_positions, derived_factor,
-                   fresh_use, linked_slots, normalised_over, param_along, passes, rescaled, sign_symmetric_draw, use_positions, weight_gradient, weight_std)
+                   fresh_use, linked_slots, normalised_over, param_along, passes, rescaled, sign_symmetric_draw, use_positions, weight_gradient)
 from .route import support_stated
 from ..errors import DerivationError, UnlinkedAxes, UnsupportedMeasurementError
 
@@ -347,25 +345,6 @@ class MatrixUse(Primitive):
         configured = "independent" if rules.built_share(assumptions, op) is None else "built"
         return provenance.ChangeCoherence(op.output.name, "propagation", derived, configured, reason)
 
-    # ----- Lipschitz certificate: ||k M u|| <= |k| ||M|| ||u|| in RMS -> RMS (a lookup: l1 -> RMS, a column's RMS) ------
-    def lipschitz_layouts(self, op):
-        return True                    # checks a convolution's channel axis
-
-    def lipschitz(self, op, xs, weight, ctx):
-        # u: x, or a convolution's patch of K slots (zero padded), RMS(u) <= RMS(x); stacked matrices: each member's
-        if op.attrs.get("kernel") is not None:
-            if op.param.group_dims:
-                return no_rule(op, "no bound derived: a grouped convolution's output holds its (group, out) dims in "
-                                   "one channel axis, which no layout places")
-            channels = (-1 - len(op.attrs["spatial"]["kernel_size"]),)
-            if feature_axes(op.inputs[0]) != channels or feature_axes(op.output) != channels:
-                return no_rule(op, "no bound derived: no layout places its channels on the axis the convolution reads")
-        elif any(feature_axes(t) != trailing(t) for t in (op.inputs[0], op.output)):
-            return no_rule(op, "no bound derived: its rule reads features on the trailing axes")
-        k, read = factor(ctx, op), "l1" if selects_rows(op) else "rms"
-        x = xs[0].size_in(read)
-        return OpBound((read,), (k * weight,), k * weight * x, weight=k * x)
-
     # ----- execution ---------------------------------------------------------------------------------------------
     # ----- init prediction ------------------------------------------------------------------------------------------
     def channel_law(self, op, inner):
@@ -378,11 +357,6 @@ class MatrixUse(Primitive):
         if selects_rows(op):
             return 1.0
         return certified.product([(Fraction(math.prod(ctx.base_size(d) for d in summed_side(op))), Fraction(-1, 2))])
-
-    # ----- the infinite-width limit --------------------------------------------------------------------------------
-    def limit(self, op, model, xs, layer, name):
-        f = model.factor(op)
-        return model.tape.scale(_product(op, model, xs[0], layer, name, f), f, name)
 
     def base_counts(self, op, graph):
         from ..defn import structure
@@ -593,19 +567,6 @@ class Linear(BaseValue, InitRows, MatrixUse):
         """A plain, unbatched linear map of a one-hot input over one summed dim: `torch_ops.lookup`'s gather."""
         return (executes_plain_linear(op) and is_lookup_input(op.inputs[0]) and len(op.inputs[0].dims) == 1
                 and len(summed_side(op)) == 1 and not op.attrs.get("batched"))
-
-    def netsor(self, op, ctx):
-        """A matrix of iid Gaussians (a plain, untransposed, ungrouped use with the Gaussian init law)."""
-        from ..init_law import InitLaw
-        excluded = ((op.attrs.get("transpose"), "a transposed use"), (op.attrs.get("kernel") is not None, "a convolution"),
-                    ("embedding" in op.attrs, "an embedding lookup"), (op.param.group_dims, "a grouped weight"),
-                    (ctx.init_law != InitLaw.GAUSSIAN, f"initialised with the {ctx.init_law.value} law"),
-                    (op.factor is None, "scaled by a factor the engine derives"))
-        for present, why in excluded:
-            if present:
-                return Outside(f"linear {op.output.name!r} is {why}, not a fresh Gaussian matrix")
-        side = summed_side(op)
-        return MatMul(op.param.name, weight_std(op, ctx) * ctx.factor(op), ctx.numel(side), side, op.param.out_dims)
 
     def init_rows(self, op, over, rows):
         """A random draw W its input x is independent of, each entry of the row reading its own slice of W along every

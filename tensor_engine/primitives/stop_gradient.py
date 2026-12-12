@@ -13,7 +13,6 @@ from __future__ import annotations
 
 from ..objectives import CROSS_ENTROPY
 from ..graph import DENSE, Graph, Tensor
-from ..lipschitz import scaled
 from ..overlap import Carry, Role
 from ..defn import pointwise, term
 from ..defn import rules as exponents
@@ -87,13 +86,6 @@ class StopGradient(BaseValue, Primitive):
     def constants(self, op, step):
         return step.constants[0]
 
-    # ----- execution -------------------------------------------------------------------------------------------------
-    def lipschitz_layouts(self, op):
-        return True                    # entrywise
-
-    def lipschitz(self, op, xs, weight, ctx):
-        return scaled(xs[0])                          # the identity forward
-
     def scalar_function(self, op):
         return ()
 
@@ -103,10 +95,6 @@ class StopGradient(BaseValue, Primitive):
     def predict(self, op, xs, ctx):
         return xs[0]
 
-    limit_masked = True
-
-    def limit(self, op, model, xs, layer, name):
-        return model.tape.detach(xs[0], name)       # the same series; nothing is recorded, so no gradient reaches xs[0]
 
     # ----- validation ------------------------------------------------------------------------------------------------
     def conformance_case(self):

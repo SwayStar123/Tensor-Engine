@@ -44,7 +44,6 @@ from ..errors import DerivationError
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Graph, Tensor
 from ..objectives import CROSS_ENTROPY
-from ..lipschitz import OpBound, extent, normaliser
 from ..rulelang import (DX, G, INIT_COHERENT, NOTHING, ONE_, TRAINING, UPDATE, X, Absent, Acting, Cat, Do, Each, Expr,
                         If, Item, Let, MaxOf, Need, Or, PropagationGain, Ref, Require, Str, Sub, Sum, SumGains, Term,
                         UpdateGains, Under, Var, aligned_gain, claim, param_part, present, present_)
@@ -347,24 +346,6 @@ class DepthRead(Primitive):
         safe = self.divisor_nonzero(op, [None] * len(op.inputs), step)
         return zero_unless(((sources != 0) | ~torch.as_tensor(safe)).any(2), step.out_shape)
 
-    # ----- execution -------------------------------------------------------------------------------------------------
-    def lipschitz(self, op, xs, weight, ctx):
-        # h = sum_s a_s v_s, a = softmax(w . u_s), u_s = v_s / sqrt(ms(v_s) + eps): ||u_s|| <= sqrt(N), Lipschitz
-        # `lipschitz.normaliser` in RMS, so |dz_s| <= sqrt(N) (|dw| + |w| RMS(dv_s) normaliser) (l2 norm of w); with a
-        # fixed, h moves by at most each source's RMS change; a logit change moves it by Cov_a(dz, v), at most
-        # max |dz| max_s RMS(v_s) (Popoviciu); a convex mixture's RMS is at most its sources' largest. w is measured
-        # as a row (sqrt(numel) |w|, `param_geometry.ParamNorm`)
-        n = (extent(ctx, op.output.dims) / extent(ctx, op.param.shape)) ** 0.5
-        size = sum((x.size_in("rms") for x in xs[1:]), xs[0].size_in("rms"))
-        lip = 1 + size * weight * n * normaliser(op, KEY_EPS)
-        return OpBound(("rms",) * len(xs), (lip,) * len(xs), size, weight=size * n,
-                       also={"max": sum((x.size_in("max") for x in xs[1:]), xs[0].size_in("max"))})
-
-    def normalised_rms(self, op, xs, w, ctx):
-        import torch
-        values = xs[0] if not _partial(op) else torch.cat([xs[0], xs[1].unsqueeze(2)], dim=2)
-        return values.pow(2).mean(tuple(range(3, values.dim()))).sqrt()
-
     def defn(self, op):
         _, values = appended(op)
         entries, *over = values.labels[2:]
@@ -394,27 +375,6 @@ class DepthRead(Primitive):
     def base_gain(self, op, ctx):
         """1/sqrt(base features): a random query's logits w . u then start O(1)."""
         return certified.product([(Fraction(math.prod(ctx.base_size(dim) for dim in op.output.dims)), Fraction(-1, 2))])
-
-    def limit(self, op, model, xs, layer, name):
-        """The executed mixture as series operations: the sources (the stack's entries and the partial sum) side by side,
-        their keys (each source RMS-normalised over the features: a smooth map of degree 0), the logits (a moment over
-        the growing features: bilinear in the keys and the query; an odd integrand has LLN limit zero, here the zero
-        query's exactly, and a fixed-size output keeps its CLT fluctuation), the softmax over the sources (smooth,
-        bounded logits) and the weighted sum of the raw sources (bilinear)."""
-        import torch
-        tape = model.tape
-        dims = tuple(op.output.dims)
-        sources = ("B", "P", "N")
-        values = xs[0]
-        if _partial(op):
-            added = model.fixed_map(xs[1], lambda a: a.unsqueeze(2), sources + dims)
-            values = tape.concat([xs[0], added], 2, sources + dims)
-        features = tuple(range(3, len(values.shape)))
-        keys = tape.smooth(lambda v: source_keys(v, features), [values], [0], sources + dims, odd=True)
-        grows = tuple(d for d in dims if model.layout.grows(d))
-        logits = tape.bilinear(lambda k, w: (k * w).sum(features), keys, model.param(op, layer), sources, moment=grows)
-        weights = tape.smooth(lambda z: torch.softmax(z, dim=2), [logits], [None], sources)
-        return tape.bilinear(mix_sources, weights, values, model.act_axes(op.output), name=name)
 
     # ----- the torch frontend ----------------------------------------------------------------------------------------
     def traced(self):

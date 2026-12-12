@@ -23,7 +23,6 @@ from __future__ import annotations
 from .. import rulelang
 from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
-from ..lipschitz import scaled
 from ..rulelang import DX, G, X
 from ..defn import term
 from .base import first_order, MOVES_COORDINATES, Dependence, Primitive, Sums, own_first
@@ -113,10 +112,6 @@ class DepthStack(Gather, Primitive):
     def init_parity(self, op, xs, sweep):
         return xs[0]
 
-    # ----- execution -------------------------------------------------------------------------------------------------
-    def lipschitz(self, op, xs, weight, ctx):
-        return scaled(xs[0])                        # x as the stack's one entry (a slot per entry)
-
     def defn(self, op):
         x = term.Input((*term.leading(op.inputs[0]), *term.features(op.output.dims)), 0)
         first = _entry(x)
@@ -126,9 +121,6 @@ class DepthStack(Gather, Primitive):
     def predict(self, op, xs, ctx):
         ctx.notes[_count_key(op.output)] = 1          # entries written so far, for the reads (one prediction pass)
         return xs[0]
-
-    def limit(self, op, model, xs, layer, name):
-        return model.fixed_map(xs[0], model.fn(op), ("B", "P", "N") + tuple(op.output.dims), name)
 
     # ----- the torch frontend ----------------------------------------------------------------------------------------
     def traced(self):

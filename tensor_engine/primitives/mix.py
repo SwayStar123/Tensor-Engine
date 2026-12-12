@@ -30,7 +30,6 @@ from ..capture import averaged
 from ..claims import COEFFICIENT_GRADIENT
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims, exact_count
-from ..lipschitz import OpBound, extent, factor, least
 from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, NOTHING, X, Absent, Attr, Cat, Change, DeviatingAlong,
                         Deviation, FixedSums, If, Input, Item, Let, OnCopies, Ref, Str, Sub, Sum, SumGains, Under, Var,
                         activation_gain, aligned_gain, claim, common_part, present, semantics, str_eq)
@@ -355,18 +354,6 @@ class Mix(BaseValue, Primitive):
         w, x, axes = _laid_out(op, step)
         return zero_unless((w & x).any(axes), step.out_shape)
 
-    # ----- execution -----------------------------------------------------------------------------------------------
-    def lipschitz(self, op, xs, weight, ctx):
-        # per slot (a pairwise X: per key pair) y = c W^T X, W terms x targets, X terms x rest: ||W^T X||_F <= ||W||_F
-        # ||X||_F, bilinear, so each factor's change times the other's bound; an entry is at most
-        # |c| max_t sum_i |W_it| max |X|
-        w, x = xs
-        c = factor(ctx, op)
-        r = c / extent(ctx, op.output.dims) ** 0.5
-        column = least(w.size_in("l1"), extent(ctx, op.attrs["over"]) * w.size_in("max"))
-        return OpBound(("rms", "rms"), (r * w.numel ** 0.5 * x.l2(), r * w.l2() * x.numel ** 0.5),
-                       r * w.l2() * x.l2(), keys=x.keys, also={"max": c * column * x.size_in("max")})
-
     def defn(self, op):
         """Per query, contract weights and values over their shared features, keeping targets or pairs."""
         keys, order = op.attrs.get("keys"), op.attrs.get("values_order")
@@ -399,20 +386,6 @@ class Mix(BaseValue, Primitive):
         (rw, pw), (rx, px) = xs
         return rw * rx * math.sqrt(ctx.numel(op.attrs["over"])) * ctx.factor(op), pw * px
 
-    # ----- the infinite-width limit ----------------------------------------------------------------------------------
-    def limit(self, op, model, xs, layer, name):
-        """Bilinear in the weights and values; a sum over a growing dim is a moment (as a contraction's: an odd
-        integrand is exactly zero in the LLN limit and, for a fixed-size output, kept as its CLT fluctuation)."""
-        weights, values = xs
-        grows = tuple(d for d in op.attrs["over"] if model.layout.grows(d))
-        pairs = op.attrs.get("keys") is not None
-        axes = ("B", "P", "K") + tuple(op.output.dims) if pairs else model.act_axes(op.output)
-        fn = model.fn(op)
-        node = model.tape.bilinear(fn, weights, values, axes, moment=grows, name=name,
-                                   weighted=None if grows or pairs else 0)     # a weighted sum over fixed dims
-        f = model.factor(op)
-        model.record_fluctuation(name, fn, weights.value, values.value, grows, f)
-        return model.tape.scale(node, f, name)
 
     # ----- the torch frontend --------------------------------------------------------------------------------------
     def traced(self):

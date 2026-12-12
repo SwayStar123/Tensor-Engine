@@ -4,10 +4,8 @@ from __future__ import annotations
 from ..objectives import CROSS_ENTROPY
 from ..defn import movement, term
 from .. import provenance, rulelang
-from ..errors import DerivationError, FirstStepRefused, LimitRefusal, UnlinkedAxes
+from ..errors import DerivationError, FirstStepRefused, UnlinkedAxes
 from ..graph import Dim
-from ..lipschitz import OpBound, const, feature_axes, no_rule
-from ..physical_layout import PhysicalLayout
 from ..index_maps import IndexMap, Map
 from .base import first_order, MOVES_COORDINATES, Dependence, Primitive, Sums, own_first, passes, rescaled
 from .dependence import Gather
@@ -20,13 +18,11 @@ def _require_layouts(op, *layouts, refusal=UnlinkedAxes):
 
 
 class Unfold(Gather, Primitive):
-    limit_masked = False
     kind = "unfold"
     assumes = ()
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    tp_layout_transform = True
     builders = ("unfold",)
     rule_set = rulelang.identity("unfold")        # each output entry is an input entry
     affine = True                           # a gather (padding adds zeros)
@@ -73,25 +69,6 @@ class Unfold(Gather, Primitive):
 
     def init_parity(self, op, xs, sweep):
         return provenance.par_generic(xs[0])
-
-    def lipschitz_layouts(self, op):
-        return True                    # checks its axes
-
-    def lipschitz(self, op, xs, weight, ctx):
-        x, config = op.inputs[0], op.attrs["unfold"]
-        fx = feature_axes(x)
-        if config["kind"] == "spatial":
-            expected = (-3, -2) if fx == (-3,) and config.get("split_taps") else None
-        else:
-            windowed = None if x.physical_layout is None else x.physical_layout[config["dimension"]]
-            positions = windowed is not None and windowed != "batch" and not isinstance(windowed, Dim)
-            expected = (*(f - 1 for f in fx), -1) if positions else None
-        if expected is None or feature_axes(op.output) != expected:
-            return no_rule(op, "no bound derived: no layout places its windows' (feature, tap) axes")
-        # a window's slot gathers K input slots' features (or zero padding): l2^2 <= K C RMS(x)^2 over its K C
-        # entries, so its RMS and largest entry are at most x's, linearly
-        norm = xs[0].norm if xs[0].norm in ("rms", "max") else "rms"
-        return OpBound((norm,), (const(1.0),), xs[0].size_in(norm), norm, also={"max": xs[0].size_in("max")})
 
     def defn(self, op):
         def execute(xs, w, ctx):
@@ -149,17 +126,6 @@ class Unfold(Gather, Primitive):
 
     def predict(self, op, xs, ctx):
         raise FirstStepRefused(f"{op.output.name}: unfold moment statistics are not implemented")
-
-    def limit(self, op, model, xs, layer, name):
-        _require_layouts(op, op.inputs[0].physical_layout, op.output.physical_layout, refusal=LimitRefusal)
-        source = PhysicalLayout(op.inputs[0], model)
-        target = PhysicalLayout(op.output, model)
-        fn = lambda value: target.tape(self.run(op, [source.physical(value)], None, model.ctx))
-        return model.linear_map(op, xs[0], fn, name)
-
-    def limit_fluctuation(self, op, model, layer, exponent, coef):
-        raise LimitRefusal(
-            f"{op.output.name}: unfold fluctuation requires sliding-window position covariance statistics")
 
     def conformance_case(self):
         from ..validate import SMALL_SIZES, ConformanceCase

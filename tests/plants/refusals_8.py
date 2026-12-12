@@ -637,7 +637,7 @@ ROUTE = {
     "tensor_engine.primitives.route:Route.route": _keyed(lambda fault=None: _route(fault), [
         {"fault": f} for f in ("scores", "values", "outgrows", "base", "derived", "missing", "eps", "negative",
                                "buffer")]),
-    "tensor_engine.primitives.route:Route.limit": _keyed(_routed_limit, [{"fault": "wide"}, {"fault": "biased"}],
+    "tensor_engine.defn.limit:_selected": _keyed(_routed_limit, [{"fault": "wide"}, {"fault": "biased"}],
                                                                   LimitRefusal),
     "tensor_engine.primitives.route:Route.trace": _keyed(_route_trace, [
         {"fault": f} for f in ("configured", "transposed", "values", "normalize", "eps", "bias")], FrontendError),
@@ -979,7 +979,6 @@ PRIMITIVE = {
 }
 
 NOT_CHECKS = {f"tensor_engine.primitives.{key}": "unplantable: it refuses unconditionally, so no clean case returns"
-              for key in ("scan:Scan.predict", "spatial_transform:SpatialTransform.predict",
-                          "spatial_transform:SpatialTransform.limit_fluctuation")}
+              for key in ("scan:Scan.predict", "spatial_transform:SpatialTransform.predict")}
 
 PLANTS = GRAPH | NUMERICS | LIMIT | ROUTE | PARAMETRIC | PRIMITIVE

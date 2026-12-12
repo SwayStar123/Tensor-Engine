@@ -54,6 +54,62 @@ class Outside:
 Instruction = MatMul | Nonlin | Combine | Identity
 
 
+def instruction(out, op, ctx):
+    """Project one term onto the vocabulary of the width theorems at init."""
+    from .defn import structure, term as t
+    from .init_law import InitLaw
+    from .primitives.act import _lipschitz_claim
+    from .primitives.base import weight_std
+
+    label = f"{op.kind} {op.output.name!r}"
+    if act := structure.activation(out):
+        fn = out.fn.partition("@")[0]
+        claim = _lipschitz_claim(fn)
+        slope = dict(claim.constants).get(f"lipschitz_{fn}")
+        if slope is None:
+            return Outside(f"{label}: claim {claim.name} states no Lipschitz constant for {fn!r}")
+        return Nonlin(out.fn, slope, abs(float(act.numpy(0.0))), act.homogeneity_claim)
+    match out:
+        case t.Co(fn="mul", args=(t.Ein(args=(x, t.Param())) as mat, t.Fac())) if not op.param.group_dims:
+            excluded = ((structure.transposed(mat), "a transposed use"), (isinstance(x, t.Move), "a convolution"),
+                        ("embedding" in op.attrs, "an embedding lookup"),
+                        (ctx.init_law != InitLaw.GAUSSIAN, f"initialised with the {ctx.init_law.value} law"),
+                        (op.factor is None, "scaled by a factor the engine derives"))
+            for present, why in excluded:
+                if present:
+                    return Outside(f"{label} is {why}, not a fresh Gaussian matrix")
+            side = op.param.in_dims
+            return MatMul(op.param.name, weight_std(op, ctx) * ctx.factor(op), ctx.numel(side), side, op.param.out_dims)
+        case t.Fold(step=t.Input(index=0)):
+            return Identity()
+        case t.Fold(step=step) if structure.projection(step):
+            return Outside(f"{label}: a normalised stream update is not a sum")
+        case t.Co(fn="add", args=(t.Input(), t.Param() | t.Move(ix=t.Aff(), args=(t.Param(),))
+                                  | t.Ein(args=(t.Pred(), t.Param())))):
+            if not op.param.zero_init:
+                return Outside(f"bias {op.output.name!r}: {op.param.name!r} is randomly initialised")
+            return Identity()
+
+    y = out.step if isinstance(out, t.Fold) else out
+    parts = y.args if isinstance(y, t.Co) and y.fn == "add" else (y,)
+    coefficients = []
+    for i, part in enumerate(parts):
+        match part:
+            case t.Input(index=j) if j == i:
+                coefficients.append(1.0)
+            case t.Co(fn="mul", args=(t.Input(index=j), t.Fac())) if j == i:
+                if op.factor is None:
+                    branch = "branch " if len(parts) > 1 else ""
+                    return Outside(f"{label}: a {branch}factor the engine derives, with no stated width law")
+                coefficients.append(ctx.factor(op))
+            case _:
+                break
+    if len(coefficients) == len(parts) == len(op.inputs) and isinstance(y, t.Co):
+        return Combine(tuple(coefficients))
+    return Outside(f"{label}: not a NETSOR instruction at init")
+
+
+
 class Step(NamedTuple):
     op: Op
     instruction: Instruction

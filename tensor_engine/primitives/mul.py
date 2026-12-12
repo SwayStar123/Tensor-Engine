@@ -8,7 +8,6 @@ from ..assumptions import JOINT_CAPTURE_INDEPENDENCE, JointLaw
 from ..capture import Law
 from ..exponents import mono_max
 from ..graph import Graph, Tensor
-from ..lipschitz import OpBound, least
 from ..defn import pointwise, term
 from ..defn import rules as exponents
 from .base import (first_order, NARROWED, ZERO, Dependence, OwnGains, Primitive, Sums, heavier,
@@ -106,15 +105,6 @@ class Mul(Primitive):
     def init_parity(self, op, xs, sweep):
         return provenance.par_mul(xs[0], xs[1])
 
-    def lipschitz_layouts(self, op):
-        return True                    # entrywise
-
-    def lipschitz(self, op, xs, weight, ctx):
-        # |ab - a'b'| <= |a - a'| |b| + |a'| |b - b'| entrywise: each RMS change times the other's largest entry
-        a, b = xs
-        size = least(a.size_in("rms") * b.size_in("max"), a.size_in("max") * b.size_in("rms"))
-        return OpBound(("rms", "rms"), (b.size_in("max"), a.size_in("max")), size)
-
     def constants(self, op, step):
         a, b = step.constants
         return (a * b).where((a != 0) & (b != 0), 0.0)
@@ -128,10 +118,6 @@ class Mul(Primitive):
     def predict(self, op, xs, ctx):
         (x, rho), (y, sigma) = xs
         return x * y, rho * sigma
-
-    def limit(self, op, model, xs, layer, name):
-        a, b = xs       # the broadcast operand's axes, as `Tape.add`'s (a pairwise score tensor's keep "K")
-        return model.tape.bilinear(model.fn(op), a, b, a.axes if len(a.axes) >= len(b.axes) else b.axes, name=name)
 
 
 def _powers(t, seen=None) -> Counter:

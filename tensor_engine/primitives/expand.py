@@ -11,7 +11,6 @@ from ..defn import term
 from .. import lineage, rulelang
 from ..assumptions import UNCORRELATED_COPY_GRADIENTS
 from ..graph import Dim, Graph, Tensor
-from ..lipschitz import UNIT_BOUND, OpBound, extent
 from ..rulelang import DX, G, X, Flag, Sub, Var, claim, pick, present
 from .base import (first_order, ANY, FEATURES, KEPT, MOVES_COORDINATES, SHIFTS, Accumulation, BaseValue, Dependence,
                    Primitive, backward_coherence, own_first, passes, rescaled)
@@ -130,14 +129,6 @@ class Expand(BaseValue, Gather, Primitive):
         return tuple(j for j, src in enumerate(op.attrs["sources"])
                      if src is None or (repeated and outs[j] is not ins[src]))
 
-    def lipschitz(self, op, xs, weight, ctx):
-        # every feature copied equally often: a slot's RMS, largest entry and key sums are kept, its l1 norm multiplied
-        x = xs[0]
-        copies = extent(ctx, op.output.dims) / extent(ctx, op.inputs[0].dims)
-        k = {n: copies if n == "l1" else UNIT_BOUND for n in (x.norm, *x.also)}
-        return OpBound((x.norm,), (k[x.norm],), k[x.norm] * x.size, x.norm, keys=x.keys,
-                       also={n: k[n] * b for n, b in x.also.items()})
-
     def validate_shape(self, op, ctx) -> None:
         x = op.inputs[0].dims
         for j, i in enumerate(op.attrs["sources"]):
@@ -170,30 +161,6 @@ class Expand(BaseValue, Gather, Primitive):
 
     def predict(self, op, xs, ctx):
         return xs[0]
-
-    limit_masked = True
-
-    def limit(self, op, model, xs, layer, name):
-        # a fixed linear map (new axes of copies, repeated entries); a growing axis repeated by a fixed ratio repeats
-        # particles, and the backward sum over those copies is the array's own. A growing axis of copies of fixed-size
-        # features (shared key heads copied to every query head, whether a new axis or a repeat of a fixed kv dim) is
-        # summed over its n coordinates in the backward: base * mean for an even gradient, sqrt(n) x rms for one that is
-        # odd under a source (`Tape._summed`). A growing axis repeating another growing one carries its entries: their
-        # sources vary along it (a segment, as a regroup's, `Layout.regrouped`), not a drop
-        dims_in, grows = op.inputs[0].dims, model.layout.grows
-        pairs = list(zip(op.output.dims, op.attrs["sources"]))
-        copies = tuple(d for d, src in pairs if src is None or (grows(d) and not grows(dims_in[src])))
-        repeats = tuple((frozenset({dims_in[src].name}), frozenset({d.name})) for d, src in pairs
-                        if src is not None and grows(d) and grows(dims_in[src]) and d.name != dims_in[src].name)
-        fn = model.fn(op)
-        if op.inputs[0].physical_layout is None and xs[0].pairwise:
-            axes, expected = ("B", "P", "K", *op.output.dims), ("B", "P", "K", *dims_in)
-        else:
-            axes, expected = model.map_axes(op, xs[0], name), None
-        out = model.fixed_map(xs[0], fn, axes, name, sums=copies, expected_axes=expected, segments=repeats)
-        if xs[0].mask is not None:
-            out.mask = fn(xs[0].mask)
-        return out
 
 
 def placed_sources(n_in: int, n_out: int, new: tuple[int, ...]) -> list:

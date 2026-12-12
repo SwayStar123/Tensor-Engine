@@ -5,8 +5,7 @@ import math
 from ..defn import movement, term
 from .. import provenance, rulelang
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
-from ..lipschitz import OpBound, const, feature_axes, least, no_rule, scaled
-from ..physical_layout import PhysicalLayout, factors
+from ..physical_layout import factors
 from ..index_maps import IndexMap, Map
 from .base import first_order, Dependence, Primitive, Sums, passes, rescaled
 from .position_reduce import fixed_reduction_dims, reduction_shape
@@ -192,13 +191,11 @@ def _fixed(x, config, maximum):
 
 
 class SpatialPool(Primitive):
-    limit_masked = False
     kind = "spatial_pool"
     assumes = ()
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    tp_layout_transform = True
     carries_copies = True                   # channel by channel: identical channels pool alike
     builders = ("spatial_pool",)
 
@@ -264,27 +261,6 @@ class SpatialPool(Primitive):
         generic = "max" in op.attrs["spatial_pool"]["kind"]
         return provenance.par_generic(*filter(None, xs)) if generic else super().flip_parity(op, xs, w)
 
-    def lipschitz_layouts(self, op):
-        return True                    # checks its channel axis
-
-    def lipschitz(self, op, xs, weight, ctx):
-        if _may_be_empty(op):
-            return no_rule(op, "max pooling may return -inf on an all-padding window")
-        if feature_axes(op.inputs[0]) != (1 - len(op.attrs["input_shape"]),):
-            return no_rule(op, "no bound derived: no layout places its input's channels on the axis it pools")
-        config, x = op.attrs["spatial_pool"], xs[0]
-        window = x.numel if config["kind"].startswith("adaptive") else const(math.prod(_pair(config["kernel_size"])))
-        if "max" in config["kind"]:
-            # per channel |max_j u_j - max_j v_j| <= max_j |u_j - v_j| over the m window positions, and
-            # sum_c max_j u_jc^2 is at most min(m, C) times a position's sum of squares (adaptive: m unknown, C)
-            spread = least(window, x.numel) ** 0.5
-            return OpBound(("rms",), (spread,), least(spread * x.size_in("rms"), x.size_in("max")),
-                           also={"max": x.size_in("max")})
-        # an average: nonnegative weights over the window's positions summing to at most 1 (padding counts as zero),
-        # a convex combination of slots in every per-slot norm; a divisor override d: weights summing to m / d
-        override = config.get("divisor_override")
-        return scaled(x, window / override if override else 1.0)
-
     def constants(self, op, step):
         # An empty maximum is -inf, not a window of zeros.
         from .dependence import einsum, zero_unless
@@ -314,35 +290,6 @@ class SpatialPool(Primitive):
 
     def predict(self, op, xs, ctx):
         raise FirstStepRefused(f"{op.output.name}: spatial pooling moment statistics are not implemented")
-
-    def limit(self, op, model, xs, layer, name):
-        model.validate_axes(xs[0], op.inputs[0], op, name)
-        shape = op.attrs["input_shape"]
-        source = PhysicalLayout(op.inputs[0], model, shape, op.attrs["input_sizes"])
-        target = PhysicalLayout(op.output, model)
-        config = dict(op.attrs["spatial_pool"])
-        kind = config.pop("kind")
-        if "max" in kind:
-            from ..tp.select import TIED, refuse_untracked
-            refuse_untracked(xs[0], model.refuse, name)
-            winners, out_shape, selection, ties = _max_pool_winners(xs[0].value, source.physical, xs[0].shape,
-                                                                    config, kind == "adaptive_max")
-            if ties:
-                model.refuse(f"{name}: {TIED} at {ties} windows")
-
-            def pool(value):
-                physical = source.physical(value)
-                return target.tape(physical.flatten(2).gather(-1, winners).reshape(out_shape))
-        else:
-            pool = lambda value: target.tape(self.run(op, [source.physical(value)], None, model.ctx))
-            selection = None
-        return model.fixed_map(xs[0], pool, model.act_axes(op.output), name, selection=selection,
-                               data=(xs[0],) if selection is not None else ())
-
-    def limit_fluctuation(self, op, model, layer, exponent, coef):
-        raise LimitRefusal(
-            f"{op.output.name}: spatial_pool fluctuation requires position covariance statistics"
-        )
 
     def conformance_case(self):
         from ..validate import SMALL_SIZES, ConformanceCase

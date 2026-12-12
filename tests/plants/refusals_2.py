@@ -741,6 +741,4 @@ PLANTS |= {f"tensor_engine.frontend:_Builder.{method}": tuple(
 NOT_CHECKS = {
     "tensor_engine.primitives.spatial_pool:SpatialPool.predict":
         "unplantable: refuses unconditionally (no moment rule), so no input returns",
-    "tensor_engine.primitives.spatial_pool:SpatialPool.limit_fluctuation":
-        "unplantable: refuses unconditionally (no position covariance), so no input returns",
 }

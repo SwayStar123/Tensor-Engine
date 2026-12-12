@@ -8,7 +8,6 @@ from .. import provenance
 from ..capture import join_scaled, leading_indices
 from ..exponents import mono_max
 from ..graph import Dim, Graph, Tensor
-from ..lipschitz import OpBound
 from ..defn import pointwise, term
 from ..defn import rules as exponents
 from .base import (first_order, Dependence, Primitive, equal, own_sum, rescaled, weight_gradient, weight_std,
@@ -101,17 +100,6 @@ class Lerp(Primitive):
         a, b = step.constants
         return a.where((a == 0) & (b == 0), float("nan"))
 
-    # ----- execution -------------------------------------------------------------------------------------------------
-    def lipschitz(self, op, xs, weight, ctx):
-        # y - y' = (1 - w)(a - a') + w (b - b') + (w - w')(b' - a') entrywise, with |w| <= W (its largest entry)
-        a, b = xs
-        norm = "max" if a.norm == b.norm == "max" else "rms"
-
-        def size(n):
-            return (1 + weight) * a.size_in(n) + weight * b.size_in(n)
-        return OpBound((norm, norm), (1 + weight, weight), size(norm), norm,
-                       weight=a.size_in(norm) + b.size_in(norm), also={"max": size("max")})
-
     def predict(self, op, xs, ctx):
         """(1 - w) a + w b with a random weight of std s independent of a and b, and a and b uncorrelated at a position
         (an approximation): E[out^2] = (1 + s^2) a^2 + s^2 b^2."""
@@ -119,14 +107,3 @@ class Lerp(Primitive):
         s2 = weight_std(op, ctx) ** 2
         power = (1 + s2) * ra * ra + s2 * rb * rb
         return math.sqrt(power), ((1 + s2) * ra * ra * pa + s2 * rb * rb * pb) / power
-
-    def limit(self, op, model, xs, layer, name):
-        """a + w (b - a): the difference (linear), its product with the weight (bilinear, the weight broadcast over the
-        operands' other dims: its backward sums over them), the sum."""
-        from ..tp.series import Scalar
-        tape = model.tape
-        a, b = xs
-        axes = model.act_axes(op.output)
-        step = tape.bilinear(lambda w, diff: w * diff, model.param(op, layer),
-                             tape.add(b, tape.scale(a, Scalar(-1.0))), axes)
-        return tape.add(a, step, name)

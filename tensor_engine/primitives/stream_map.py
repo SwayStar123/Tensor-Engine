@@ -14,7 +14,6 @@ from __future__ import annotations
 from ..assumptions import Stated
 from ..exponents import Mono, mono_max
 from ..graph import DENSE, Graph, Tensor
-from ..lipschitz import OpBound, const
 from ..objectives import CROSS_ENTROPY
 from ..defn import fold, rules as exponents
 from ..defn import pointwise, term
@@ -128,20 +127,12 @@ class StreamMap(Primitive):
     def odd_slots(self, op):
         return (1,)
 
-    def lipschitz_layouts(self, op):
-        return True
-
-    def lipschitz(self, op, xs, weight, ctx):
-        return OpBound(("rms", "rms"), (const(0.0), const(1.0)), xs[1].size_in("rms"))
-
     def constants(self, op, step):
         return step.constants[1]
 
     def predict(self, op, xs, ctx):
         return xs[1]
 
-    def limit(self, op, model, xs, layer, name):
-        return xs[1]
 
     def conformance_case(self):
         from ..validate import SMALL_SIZES, ConformanceCase, powered_seeds

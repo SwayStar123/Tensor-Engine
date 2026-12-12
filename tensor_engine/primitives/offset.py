@@ -7,9 +7,8 @@ from fractions import Fraction
 from .. import provenance
 from ..buffers import BufferFamily
 from ..capture import shifted
-from ..errors import FirstStepRefused, LimitRefusal, UnsupportedMeasurementError
+from ..errors import FirstStepRefused, UnsupportedMeasurementError
 from ..graph import Dim, Graph, Tensor, count_value
-from ..lipschitz import OpBound, const, no_rule
 from ..uniform_value import ZERO_VALUE
 from ..defn import rules as exponents
 from ..defn import pointwise, term
@@ -132,46 +131,11 @@ class Offset(ConditionalMean, Primitive):
         c = step.constants[0]
         return self.run(op, [c.nan_to_num(0.0)], None, step.ctx).where(c.isfinite(), float("nan"))
 
-    # ----- execution -------------------------------------------------------------------------------------------------
-    def lipschitz_layouts(self, op):
-        return True                    # entrywise
-
-    def lipschitz(self, op, xs, weight, ctx):
-        # x + c: a shift, 1-Lipschitz in every norm; a slot of c has RMS and largest entry at most max |c|
-        import torch
-        if not {"value", "table_value", "buffer"} & set(op.attrs):
-            return no_rule(op, "no bound derived: its fixed table is not recorded")
-        x = xs[0]
-        norm = x.norm if x.norm in ("rms", "max") else "rms"
-        c = torch.as_tensor(_constant(op, torch.zeros((), dtype=torch.float64), ctx, whole=True)).abs().max().item()
-        c = const(c) if "value" in op.attrs else const(c, f"{op.output.name}: a fixed table's entries")
-        return OpBound((norm,), (const(1.0),), x.size_in(norm) + c, norm, keys=x.keys,
-                       also={"max": x.size_in("max") + c})
-
     def predict(self, op, xs, ctx):
         """x + c with x of mean zero: the second moment adds c^2, and the constant is shared by every position."""
         (rms, rho), c = xs[0], _constant(op)
         power = rms * rms + c * c
         return math.sqrt(power), (rho * rms * rms + c * c) / power
-
-    limit_masked = True
-
-    def limit(self, op, model, xs, layer, name):
-        import torch
-        from ..tp.series import Series
-        from ..tp.tape import Node
-        if "table_value" in op.attrs or "buffer" in op.attrs:
-            value = _constant(op, torch.zeros((), dtype=model.dtype), model.context(op))
-            model.check_table(op, value, xs[0].axes, xs[0].shape)
-            axes = xs[0].axes[-value.ndim:] if value.ndim else ()
-            constant = Node.leaf(Series.of(value), axes, tuple(value.shape))
-        else:
-            shape = (1,) * len(xs[0].shape)
-            constant = Node.leaf(Series.of(torch.full(shape, _constant(op), dtype=model.dtype)), xs[0].axes, shape)
-        finite = all(bool(torch.isfinite(c).all()) for t in constant.value.terms.values() for c, _, _ in t.parts())
-        if xs[0].mask is not None and not finite:
-            raise LimitRefusal(f"{name}: masked scores require a finite offset")
-        return model.tape.add(xs[0], constant, name)
 
 
 def fixed_table(op, x):

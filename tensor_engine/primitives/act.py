@@ -1,8 +1,6 @@
 """act: an elementwise nonlinearity phi(x), named by ``fn`` in the activation registry (`activations.py`)."""
 from __future__ import annotations
 
-import math
-
 
 from .. import claims, provenance
 from ..activations import ACTIVATIONS, key, member
@@ -12,8 +10,6 @@ from ..capture import Law
 from ..errors import DerivationError
 from ..exponents import ONE
 from ..graph import Graph, Tensor
-from ..lipschitz import OpBound, const, least, no_rule
-from ..netsor import Nonlin, Outside
 from ..overlap import Carry, Role
 from ..defn import rules as exponents
 from ..defn import term
@@ -324,52 +320,7 @@ class Act(BaseValue, ConditionalMean, Primitive):
     def odd_slots(self, op):
         return (0,) if ACTIVATIONS[op.attrs["fn"]].odd else ()
 
-    # ----- Lipschitz certificate: entrywise |phi(x) - phi(x')| <= L |x - x'|, |phi(x)| <= min(a + b |x|, cap) ------
-    def lipschitz_layouts(self, op):
-        return True                    # entrywise
-
-    def lipschitz(self, op, xs, weight, ctx):
-        act, (x,) = ACTIVATIONS[op.attrs["fn"]], xs
-        if act.floored:
-            return no_rule(op, f"{op.attrs['fn']}'s constant 1 / (2 sqrt m) needs its input floor m, which the "
-                               "certificate does not track")
-        norm = "max" if x.norm == "max" else "rms"        # an entrywise bound holds in either; l1 is read as rms
-        if nonpositive_read(op):
-            # on x <= 0: |phi| and |phi'| at most their sups there (`Activation.nonpositive`)
-            magnitude, slope, _ = act.nonpositive
-            return OpBound((norm,), (const(slope),), const(magnitude), norm, also={"max": const(magnitude)})
-        if act.on_range is not None:
-            # the value-range certificate: on the ball |x| <= M of the input's max-norm bound, |phi| and |phi'| <= c(M)
-            m = x.size_in("max")
-            known = m.evaluate(dict.fromkeys(m.symbols(), math.inf))      # M whatever the weights and data
-            overflow = act.overflow(ctx.dtype)
-            if math.isfinite(known) and known >= overflow:
-                return no_rule(op, f"{op.attrs['fn']}'s input range M = {known:g} reaches its {ctx.dtype} overflow "
-                                   f"{overflow:.4g}: the executed output is inf")
-            c = act.on_range(m)
-            return OpBound((norm,), (c,), c, norm, also={} if norm == "max" else {"max": c})
-        a, b, cap = act.magnitude
-
-        def size(n):
-            bound = a + b * x.size_in(n)
-            return bound if cap is None else least(bound, cap)
-        return OpBound((norm,), (const(act.lipschitz),), size(norm), norm, also={"max": size("max")})
-
-    def netsor(self, op, ctx):
-        """φ with the Lipschitz constant its Lipschitz claim states for the executed function (none: outside)."""
-        fn = op.attrs["fn"]
-        claim = lipschitz_claim(fn)
-        lipschitz = dict(claim.constants).get(f"lipschitz_{fn}")
-        if lipschitz is None:
-            return Outside(f"act {op.output.name!r}: claim {claim.name} states no Lipschitz constant for {fn!r}")
-        phi0 = abs(float(ACTIVATIONS[executed(op)].numpy(0.0)))
-        return Nonlin(executed(op), lipschitz, phi0, ACTIVATIONS[fn].homogeneity_claim)
-
     # ----- execution -----------------------------------------------------------------------------------------------
     def constants(self, op, step):
         c = step.constants[0]
         return self.run(op, [c.nan_to_num(0.0)], None, step.ctx).where(c.isfinite(), float("nan"))
-
-    def limit(self, op, model, xs, layer, name):
-        """The map expanded in r."""
-        return model.smooth(model.fn(op), op, xs[0], model.act_axes(op.output), name)

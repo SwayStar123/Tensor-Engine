@@ -52,10 +52,9 @@ from ..assumptions import (BALANCED_EXPOSURE, BOUNDARY_AVOIDANCE, LIMITING_MEMBE
                            NotDerived, Stated, Structure)
 from ..capture import Law, averaged
 from ..crossover import BaseCount, Crossover
-from ..errors import DerivationError, LimitRefusal
+from ..errors import DerivationError
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Op, Tensor
-from ..lipschitz import OpBound, extent, factor, no_rule
 from ..param_geometry import UNRECORDED, op_share, routed_share, step_uses
 from ..defn import reads, selection, term
 from ..defn import rules as exponents
@@ -568,18 +567,6 @@ class Route(Primitive):
         # the selection and the weights are a generic (non-odd) function of the scores
         return provenance.par_mul(provenance.par_generic(xs[0]), xs[1])
 
-    def lipschitz(self, op, xs, weight, ctx):
-        members = extent(ctx, op.inputs[1].dims[:1])
-        if executed_k(op, ctx) < members.value:
-            return no_rule(op, "no finite bound: the top-k selection jumps where the biased scores tie")
-        if op.attrs["normalize"]:
-            return no_rule(op, "no finite bound: s / sum(s) is unbounded where the scores sum to 0")
-        # every member selected: out = c sum_e s_e v_e, and ||sum_e s_e v_e|| <= ||s|| ||v||_F (Cauchy-Schwarz over the
-        # N members): RMS at most |c| N RMS(s) RMS(v); bilinear, so each factor's change times the other's bound
-        c = abs(op.attrs["base_scale"]) * factor(ctx, op) * members          # |`executed_scale`| N
-        s, v = (x.size_in("rms") for x in xs)
-        return OpBound(("rms", "rms"), (c * v, c * s), c * s * v)
-
     def constants(self, op, step):
         import torch
         from .dependence import zero_unless
@@ -592,38 +579,6 @@ class Route(Primitive):
         return zero_unless(reached, step.out_shape)
 
     # ----- execution -----------------------------------------------------------------------------------------------
-    # ----- the infinite-width limit ----------------------------------------------------------------------------------
-    def limit(self, op, model, xs, layer, name):
-        """The executed routing as a composition of series operations: the selection (the k largest scores per position,
-        ranked in the limit's lexicographic order, `tp.select`: scores that tie to leading order, e.g. all of a
-        router's at init, are separated by their r^-1/2 fluctuation, which the series carries) is a fixed 0 / 1 array
-        within the pass and has no gradient; the selected scores (linear), their weights (s / sum: homogeneous of
-        degree 0 without an eps, or the scores themselves), the weighted sum over the members (bilinear, a fixed dim),
-        times the route scale."""
-        from ..tp.select import TIED, refuse_untracked, topk_mask
-        from ..tp.series import Scalar
-        scores, values = xs
-        tape = model.tape
-        if op.attrs["top_dim"] is None and op.attrs["top"].get("width") != 0:
-            raise LimitRefusal(f"route {op.output.name}: a width-varying Mono top count needs a "
-                               "growing-member limit rule")
-        if op.attrs["selection_bias"] and executed_bias(op, model.context(op).buffer).any():
-            raise LimitRefusal(f"route {op.output.name}: a nonzero selection bias needs a limit rule for the biased "
-                               "ranking")
-        refuse_untracked(scores, model.refuse, op.output.name)
-        keep, ties = topk_mask(scores.value, executed_k(op, model.ctx), -1, scores.shape)
-        if ties:
-            model.refuse(f"{op.output.name}: {TIED} at {ties} positions")
-        selected = model.fixed_map(scores, lambda a: a * keep, scores.axes, data=(scores,))
-        if op.attrs["normalize"]:
-            eps = op.attrs["eps"]
-            weights = tape.smooth(lambda a: a / (a.sum(-1, keepdim=True) + eps), [selected], [0], scores.axes)
-        else:
-            weights = selected
-        out = tape.bilinear(members_sum, weights, values, model.act_axes(op.output))
-        f = model.factor(op)
-        return tape.scale(out, Scalar(op.attrs["base_scale"] * f.coef, f.exp), name)
-
     # ----- frontend ------------------------------------------------------------------------------------------------
     def traced(self):
         return (route,)

@@ -12,9 +12,7 @@ from ..exponents import ONE
 from ..graph import DENSE, Dim, Graph, Tensor, as_dims, total_size
 from ..defn import term
 from ..objectives import CROSS_ENTROPY
-from ..lipschitz import OpBound, extent
 from ..rulelang import Var, linear_reduction
-from ..tp.claim_bridge import sum_power
 from .base import (first_order, NONNEGATIVE, NORMALISED, POSITIVE, SUBGAUSSIAN, Accumulation, Dependence, Primitive,
                    Tail, bounded, derived_factor, feature_sum_axis, independent_along, passes, rescaled, restricted,
                    scaled_tail, NONPOSITIVE)
@@ -207,14 +205,6 @@ class FeatureReduce(Primitive):
             return provenance.own_mixed(xs[0])
         return xs[0]
 
-    def lipschitz(self, op, xs, weight, ctx):
-        # |c sum_j x_j| <= c sqrt(m) ||x||_2 over the m reduced features (Cauchy-Schwarz; c = 1 / m for a mean), so
-        # ms(y) <= c^2 m ms(x) n_in / n_out; an entry is at most c m max |x|
-        x, m = xs[0], extent(ctx, op.attrs["over"])
-        c = 1 / m if op.attrs["operation"] == "mean" else 1.0
-        k = c * (m * extent(ctx, op.inputs[0].dims) / extent(ctx, op.output.dims)) ** 0.5
-        return OpBound(("rms",), (k,), k * x.size_in("rms"), also={"max": c * m * x.size_in("max")})
-
     def constants(self, op, step):
         from .dependence import reduced_constants
         return reduced_constants(step, op.attrs["reduce_axes"], op.attrs["keepdim"])
@@ -253,29 +243,6 @@ class FeatureReduce(Primitive):
         n = ctx.numel(over)
         return xs[0][0] * math.sqrt(n) * ctx.factor(op) * per_count(op, total_size(over).value(ctx.ratios), n), xs[0][1]
 
-    def limit(self, op, model, xs, layer, name):
-        # the true sum over the reduced coordinates (`Tape.reduce`: LLN, or CLT where exactly zero) times `run`'s
-        # multiplier
-        import torch
-        from ..tp.series import Series
-        grows = tuple(d for d in op.attrs["over"] if model.layout.grows(d))
-
-        def total(c):
-            return c.sum(op.attrs["reduce_axes"], keepdim=op.attrs["keepdim"])
-        node = model.tape.reduce(xs[0], op.attrs["reduce_axes"], model.map_axes(op, xs[0], name), name,
-                                 op.attrs["keepdim"])
-        s = multiplier(op, model)
-        unit = Series.of(torch.ones((), dtype=model.tape.dtype))
-        model.record_fluctuation(name, lambda a, _: total(a), xs[0].value, unit, grows, s)
-        return model.tape.scale(node, s, name)
-
-    def limit_fluctuation(self, op, model, layer, exponent, coef):
-        over = op.attrs["over"]
-        model.read_independent(op.output.name)
-        count = math.prod(model.layout.base[d.name] for d in over)
-        s = multiplier(op, model)
-        power = sum_power(sum(map(model.layout.grows, over)), zero_mean=True)
-        return exponent + power + s.exp, coef * math.sqrt(count) * abs(s.coef)
 
     def conformance_case(self):
         from ..validate import ConformanceCase, Deviation
@@ -292,13 +259,6 @@ def per_count(op, scale: float, count: int) -> float:
     """A fixed reduction's multiplier on its sum over its fused factor: a mean's ``scale`` / ``count``, the executed
     count over the value of its declared 1 / count scale; 1 for a sum."""
     return scale / count if op.attrs["operation"] == "mean" else 1.0
-
-
-def multiplier(op, model):
-    """`run`'s multiplier on the true sum at width ratio r (base count, scale 1 at the base)."""
-    from ..tp.series import Scalar
-    f = model.factor(op)
-    return Scalar(f.coef * per_count(op, 1.0, math.prod(model.layout.base[d.name] for d in op.attrs["over"])), f.exp)
 
 
 # finite-size allowance (`validate.off`): widths 64-1024 through a reduction over two groups, whose subleading 1/n terms

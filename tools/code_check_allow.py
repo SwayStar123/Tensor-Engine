@@ -81,8 +81,6 @@ BENIGN: tuple[Site, ...] = (
          "op.attrs.get('table_value', math.nan)", 1, OPTIONAL_ATTR),
     Site('attrs-default', 'tensor_engine/primitives/offset.py', 'Offset.recorded',
          "op.attrs.get('value', op.attrs.get('table_value', math.nan))", 1, OPTIONAL_ATTR),
-    Site('attrs-default', 'tensor_engine/primitives/reshape.py', 'Reshape.limit', "op.attrs.get('order', (0, 1, 2))", 1,
-         OPTIONAL_ATTR),
     Site('attrs-default', 'tensor_engine/primitives/reshape.py', '_kept', "op.attrs.get('select', {})", 1,
          OPTIONAL_ATTR),
     Site('attrs-default', 'tensor_engine/rulelang/vocabulary.py', 'slot_index', "op.attrs.get('slots', ())", 1,

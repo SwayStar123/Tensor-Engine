@@ -4,11 +4,10 @@ from __future__ import annotations
 from ..objectives import CROSS_ENTROPY
 from ..defn import movement, term
 from .. import lineage, provenance, rulelang
-from ..errors import FirstStepRefused, LimitRefusal, UnsupportedMeasurementError
+from ..errors import FirstStepRefused, UnsupportedMeasurementError
 from ..exponents import ONE
 from ..graph import DENSE, Dim, count_value
-from ..lipschitz import OpBound, const, feature_axes, largest, no_rule, scaled
-from ..physical_layout import PhysicalLayout, factors
+from ..physical_layout import factors
 from ..rulelang import DX, G, ONE_, Cat, Flag, If, Input, NOTHING
 from ..index_maps import IndexMap, Map, lead_axes, position_wise, unknown
 from .base import first_order, MOVES_COORDINATES, Dependence, Primitive, Sums, own_first, passes, rescaled
@@ -72,7 +71,6 @@ class SpatialTransform(Gather, Primitive):
     sums_operands = False
     unit_constant = False
     gradient_order = first_order
-    tp_layout_transform = True
     affine = True
     builders = ("spatial_transform",)
 
@@ -152,24 +150,6 @@ class SpatialTransform(Gather, Primitive):
         generic = inserts_constant(op.attrs["transform"])
         return provenance.par_generic(*filter(None, xs)) if generic else super().flip_parity(op, xs, w)
 
-    def lipschitz_layouts(self, op):
-        return True                    # checks its channel axis
-
-    def lipschitz(self, op, xs, weight, ctx):
-        transform, shape = op.attrs["transform"], op.attrs["input_shape"]
-        if transform[0] == "roll":
-            return scaled(xs[0])       # a permutation of entries on any layout keeps every norm
-        if not shape or feature_axes(op.inputs[0]) != (1 - len(shape),):
-            return no_rule(op, "no bound derived: no layout places its input's channels before the spatial axes")
-        if transform[0] == "pad" and any(amount != 0 for amount in transform[1][2 * (len(shape) - 2):]):
-            return no_rule(op, "no bound derived: it pads the channel axis")
-        # each output slot copies an input slot (a nearest resize, a crop) or holds the pad constant in every channel
-        x = xs[0]
-        v = abs(transform[2]) if inserts_constant(transform) else 0.0
-        norm = x.norm if x.norm in ("rms", "max") else "rms"
-        return OpBound((norm,), (const(1.0),), largest(x.size_in(norm), v), norm,
-                       also={"max": largest(x.size_in("max"), v)})
-
     def defn(self, op):
         def execute(xs, w, ctx):
             import torch.nn.functional as F
@@ -219,26 +199,6 @@ class SpatialTransform(Gather, Primitive):
 
     def predict(self, op, xs, ctx):
         raise FirstStepRefused(f"{op.output.name}: spatial-transform moment statistics are not implemented")
-
-    def limit(self, op, model, xs, layer, name):
-        from ..tp.series import Series     # tp imports torch, which primitives load lazily
-        from ..tp.tape import Node
-
-        model.validate_axes(xs[0], op.inputs[0], op, name)
-        shape = op.attrs["input_shape"] or op.inputs[0].physical_layout
-        source = PhysicalLayout(op.inputs[0], model, shape, op.attrs["input_sizes"])
-        target = PhysicalLayout(op.output, model)
-        transform = lambda value: target.tape(self.run(op, [source.physical(value)], None, model.ctx))
-        constant = transform(xs[0].zeros(model.tape.dtype))
-        linear = lambda value: transform(value) - constant
-        out = model.fixed_map(xs[0], linear, model.act_axes(op.output), name)
-        if bool(constant.any()):
-            return model.tape.add(out, Node.leaf(Series.of(constant), out.axes, out.shape), name)
-        return out
-
-    def limit_fluctuation(self, op, model, layer, exponent, coef):
-        raise LimitRefusal(
-            f"{op.output.name}: spatial-transform fluctuation requires position covariance statistics")
 
     def conformance_case(self):
         from ..validate import SMALL_SIZES, ConformanceCase
