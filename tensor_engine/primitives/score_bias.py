@@ -14,7 +14,6 @@ from ..errors import DerivationError, LimitRefusal
 from ..defn import term
 from ..graph import DENSE, Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
-from ..index_maps import IndexMap, Map
 from .base import (first_order, ZERO, ALL, KEYS, POSITION, SHIFTS, mix, passes, weight_std)
 from .bias import AddedParameter
 
@@ -48,9 +47,6 @@ class ScoreBias(AddedParameter):
         selected = term.pred(("=", row, ("table", index, query, key)))
         bias = term.ein((query, key, *suffix), selected, table, grads=(None, "weight gradient"))
         return term.Defn(term.co("add", scores, bias), lambda xs, w, ctx: torch_ops.indexed_bias(xs[0], w, index))
-
-    def index_map(self, op):
-        return IndexMap((Map(),), None)          # a (query, key) table row by relative position
 
     def hidden_after(self, op, hidden):
         if hidden == ZERO and any(row < 0 for keys in op.attrs["index_table"] for row in keys):

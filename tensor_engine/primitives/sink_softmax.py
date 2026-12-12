@@ -66,6 +66,9 @@ class SinkSoftmax(Primitive):
 
         return term.Defn(softmax.row_weights(op, sink), execute)
 
+    def local_along(self, op, dim, index):
+        return True       # the row normaliser keeps the query position
+
     def index_map(self, op):
         # over the keys of each query, those at or before it under a causal mask
         return IndexMap((Map(keys="prefix" if op.attrs["mask"] == "causal" else "all"),), None)
