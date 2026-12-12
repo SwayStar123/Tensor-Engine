@@ -9,6 +9,7 @@
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
+import TensorEngine.Proofs.Rates.Gaussian
 import TensorEngine.Proofs.RatesPair.TrainDefs
 
 open MeasureTheory ProbabilityTheory Finset
@@ -95,7 +96,7 @@ lemma affine_bound_glob {φ : ℝ → ℝ} {Lφ : ℝ} (hφ : ∀ x y, |φ x - �
     (a b e g θ θs : ℝ) (h1 : |θ| ≤ B) (h2 : |θs| ≤ B) :
     |(a - θ * b) * φ (e - θ * g) - (a - θs * b) * φ (e - θs * g)|
       ≤ |θ - θs| * ((|a| + B * |b|) * Lφ * |g| + |b| * (|φ 0| + Lφ * (|e| + B * |g|))) := by
-  have hL := lip_nonneg hφ
+  have hL := Rates.lip_nonneg hφ
   have e1 : (a - θ * b) * φ (e - θ * g) - (a - θs * b) * φ (e - θs * g)
       = (a - θ * b) * (φ (e - θ * g) - φ (e - θs * g)) + (θs - θ) * b * φ (e - θs * g) := by ring
   have t1 : |a - θ * b| ≤ |a| + B * |b| := by
@@ -106,7 +107,7 @@ lemma affine_bound_glob {φ : ℝ → ℝ} {Lφ : ℝ} (hφ : ∀ x y, |φ x - �
     refine (hφ _ _).trans (le_of_eq ?_)
     rw [show e - θ * g - (e - θs * g) = -((θ - θs) * g) by ring, abs_neg, abs_mul]
   have t3 : |φ (e - θs * g)| ≤ |φ 0| + Lφ * (|e| + B * |g|) := by
-    refine (abs_le_of_lip hφ _).trans ?_
+    refine (Rates.lip_growth hφ _).trans ?_
     gcongr
     calc |e - θs * g| ≤ |e| + |θs * g| := abs_sub _ _
       _ = |e| + |θs| * |g| := by rw [abs_mul]
@@ -137,7 +138,7 @@ lemma growth4 {φ φ' : ℝ → ℝ} {Lφ M : ℝ} (hφ : ∀ x y, |φ x - φ y|
     |η * φ (hrow ξ r)| ≤ growD φ Lφ M η ξ ξ' * (1 + ‖r‖) ∧
     |hrow ξ' r| ≤ growD φ Lφ M η ξ ξ' * (1 + ‖r‖) ∧
     |η * gram ξ ξ' * (vrow r * φ' (hrow ξ r))| ≤ growD φ Lφ M η ξ ξ' * (1 + ‖r‖) := by
-  have hL := lip_nonneg hφ
+  have hL := Rates.lip_nonneg hφ
   have hM0 : 0 ≤ M := (abs_nonneg _).trans (hM 0)
   have hA := inA_nonneg ξ
   have hA' := inA_nonneg ξ'
@@ -152,7 +153,7 @@ lemma growth4 {φ φ' : ℝ → ℝ} {Lφ M : ℝ} (hφ : ∀ x y, |φ x - φ y|
   · exact hle 1 _ zero_le_one (by rw [hD]; unfold growD; linarith) (by linarith [abs_vrow_le r])
   · refine hle (|η| * (|φ 0| + Lφ * inA ξ)) _ hc1 (by rw [hD]; unfold growD; linarith) ?_
     have h2 : |φ (hrow ξ r)| ≤ |φ 0| + Lφ * (inA ξ * ‖r‖) :=
-      (abs_le_of_lip hφ (hrow ξ r)).trans (by gcongr; exact abs_hrow_le ξ r)
+      (Rates.lip_growth hφ (hrow ξ r)).trans (by gcongr; exact abs_hrow_le ξ r)
     rw [abs_mul]
     calc |η| * |φ (hrow ξ r)| ≤ |η| * (|φ 0| + Lφ * (inA ξ * ‖r‖)) := by gcongr
       _ ≤ |η| * (|φ 0| * (1 + ‖r‖) + Lφ * (inA ξ * (1 + ‖r‖))) := by
@@ -206,7 +207,7 @@ lemma env_le (hφ : ∀ x y, |φ x - φ y| ≤ Lφ * |x - y|) (hM : ∀ x, |φ' 
     (|vrow r| + B * |η * φ (hrow ξ r)|) * Lφ * |η * gram ξ ξ' * (vrow r * φ' (hrow ξ r))|
       + |η * φ (hrow ξ r)| * (|φ 0| + Lφ * (|hrow ξ' r| + B * |η * gram ξ ξ' * (vrow r * φ' (hrow ξ r))|))
       ≤ (2 * (1 + B) * growD φ Lφ M η ξ ξ' ^ 2 * Lφ + growD φ Lφ M η ξ ξ' * |φ 0|) * (1 + ‖r‖) ^ 2 := by
-  have hL := lip_nonneg hφ
+  have hL := Rates.lip_nonneg hφ
   obtain ⟨ha, hb, he, hg⟩ := growth4 hφ hM η ξ ξ' r
   set D := growD φ Lφ M η ξ ξ'
   set s := 1 + ‖r‖ with hs
@@ -229,7 +230,7 @@ lemma psi_le (hφ : ∀ x y, |φ x - φ y| ≤ Lφ * |x - y|) (hM : ∀ x, |φ' 
         * φ (hrow ξ' r - θ * (η * gram ξ ξ' * (vrow r * φ' (hrow ξ r))))|
       ≤ ((1 + B) * growD φ Lφ M η ξ ξ' * |φ 0| + (1 + B) ^ 2 * growD φ Lφ M η ξ ξ' ^ 2 * Lφ)
           * (1 + ‖r‖) ^ 2 := by
-  have hL := lip_nonneg hφ
+  have hL := Rates.lip_nonneg hφ
   obtain ⟨ha, hb, he, hg⟩ := growth4 hφ hM η ξ ξ' r
   set D := growD φ Lφ M η ξ ξ'
   set s := 1 + ‖r‖ with hs
@@ -243,7 +244,7 @@ lemma psi_le (hφ : ∀ x y, |φ x - φ y| ≤ Lφ * |x - y|) (hM : ∀ x, |φ' 
       _ = (1 + B) * (D * s) := by ring
   have t2 : |φ (hrow ξ' r - θ * (η * gram ξ ξ' * (vrow r * φ' (hrow ξ r))))|
       ≤ |φ 0| + Lφ * ((1 + B) * (D * s)) := by
-    refine (abs_le_of_lip hφ _).trans ?_
+    refine (Rates.lip_growth hφ _).trans ?_
     gcongr
     calc |hrow ξ' r - θ * (η * gram ξ ξ' * (vrow r * φ' (hrow ξ r)))|
         ≤ |hrow ξ' r| + |θ| * |η * gram ξ ξ' * (vrow r * φ' (hrow ξ r))| := by
@@ -264,10 +265,10 @@ lemma psi_le (hφ : ∀ x y, |φ x - φ y| ≤ Lφ * |x - y|) (hM : ∀ x, |φ' 
 /-- X(r) = v φ(h) is at most CX (1 + ‖r‖)². -/
 lemma X_le (hφ : ∀ x y, |φ x - φ y| ≤ Lφ * |x - y|) (ξ : Fin d → ℝ) (r : Fin (d + 1) → ℝ) :
     |vrow r * φ (hrow ξ r)| ≤ (|φ 0| + Lφ * inA ξ) * (1 + ‖r‖) ^ 2 := by
-  have hL := lip_nonneg hφ
+  have hL := Rates.lip_nonneg hφ
   have h1 := abs_vrow_le r
   have h2 : |φ (hrow ξ r)| ≤ |φ 0| + Lφ * (inA ξ * ‖r‖) :=
-    (abs_le_of_lip hφ (hrow ξ r)).trans (by gcongr; exact abs_hrow_le ξ r)
+    (Rates.lip_growth hφ (hrow ξ r)).trans (by gcongr; exact abs_hrow_le ξ r)
   have hs : ‖r‖ ≤ 1 + ‖r‖ := le_one_add_norm r
   have hs1 : 1 ≤ 1 + ‖r‖ := by linarith [norm_nonneg r]
   have hA := inA_nonneg ξ

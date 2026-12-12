@@ -15,7 +15,8 @@ import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Gelu.Gaussian
-import TensorEngine.Proofs.Programs.Training.ParamLLN
+import TensorEngine.Proofs.Programs.NonSmooth.RegLLN
+import TensorEngine.Proofs.Programs.NonSmooth.Scalar
 import TensorEngine.Proofs.Programs.Training.Step
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
@@ -23,6 +24,8 @@ open MeasureTheory ProbabilityTheory Finset Filter Topology
 noncomputable section
 
 namespace TensorEngine.Programs.Training
+
+open GenX.NonSmooth
 
 variable {d : ℕ}
 
@@ -78,36 +81,47 @@ lemma integral_vrow_sq_mul (F : (Fin d → ℝ) → ℝ)
   simp only [vrow, Fin.snoc_last, Fin.init_snoc]
   simp only [integral_mul_const, integral_sq_std, one_mul]
 
+lemma reg_hu {Θ : Type*} [SeminormedAddCommGroup Θ] {θ₀ : Θ}
+    {u : Θ → (Fin (d + 1) → ℝ) → Fin d → ℝ}
+    (hu' : ∀ j, LocReg (fun θ r => u θ r j) θ₀) (x : Fin d → ℝ) :
+    LocReg (fun θ r => hu (u θ r) x) θ₀ :=
+  (LocReg.finset_sum Finset.univ fun j _ => (hu' j).mul (LocReg.const (x j))).mul (LocReg.const (1 / Real.sqrt d))
+
+section Rows
+
+variable {Θ : Type*} [SeminormedAddCommGroup Θ] {θ₀ : Θ}
+
+lemma reg_hrow (ξ : Fin d → ℝ) : LocReg (fun _ r => hrow ξ r) θ₀ :=
+  reg_hu (u := fun _ r => Fin.init r) (fun j => LocReg.of_pl (pseudoLipschitz_coord j.castSucc)) ξ
+
+lemma reg_vrow : LocReg (K := d + 1) (fun _ r => vrow r) θ₀ :=
+  LocReg.of_pl (pseudoLipschitz_coord (Fin.last d))
+
+/-- The derivative is only evaluated on the initial row. -/
+lemma reg_feat {φ' : ℝ → ℝ} {M : ℝ} (hm : Measurable φ') (hM : ∀ x, |φ' x| ≤ M) (ξ : Fin d → ℝ) :
+    LocReg (fun _ r => vrow r * φ' (hrow ξ r)) θ₀ :=
+  reg_vrow.mul (LocReg.of_row (hm.comp (measurable_hrow ξ)) ((abs_nonneg _).trans (hM 0)) 0
+    fun r => by simpa using hM (hrow ξ r))
+
+end Rows
+
+lemma reg_scalar {k : ℕ} (c : ℝ) : LocReg (K := k) (fun θ _ => θ) c :=
+  LocReg.param fun _ _ => le_of_eq (Real.norm_eq_abs _).symm
+
+lemma memLp_out_row {φ : ℝ → ℝ} {Lφ : ℝ} (hφ : ∀ x y, |φ x - φ y| ≤ Lφ * |x - y|) (ξ : Fin d → ℝ) :
+    MemLp (fun r : Fin (d + 1) → ℝ => vrow r * φ (hrow ξ r)) 2 (stdPi (d + 1)) :=
+  ((reg_vrow (θ₀ := (0 : ℝ))).mul ((reg_hrow ξ).comp hφ)).memLp
+
+lemma integral_out_row {φ : ℝ → ℝ} {Lφ : ℝ} (hφ : ∀ x y, |φ x - φ y| ≤ Lφ * |x - y|) (ξ : Fin d → ℝ) :
+    ∫ r, vrow r * φ (hrow ξ r) ∂(stdPi (d + 1)) = 0 :=
+  integral_vrow_mul (fun u => φ (hinit ξ u)) ((memLp_out_row hφ ξ).integrable one_le_two)
+
 /-! ### At init -/
 
 /-- At init with the μP readout 1/n, f = (1/n) Σ_i v_i φ(h_i) → E[Z^v φ(Z^h)] = 0 in probability. -/
 theorem out_init_limit {φ : ℝ → ℝ} {Lφ : ℝ} (hφ : ∀ x y, |φ x - φ y| ≤ Lφ * |x - y|) (ξ : Fin d → ℝ) :
     CvP (fun n => Limits.weightLaw n (d + 1)) (fun n E => out φ (1 / n) (Ue E) (ve E) ξ) 0 := by
-  have hL := lip_nonneg hφ
-  have hφc := continuous_of_lip hφ
-  set f : (Fin (d + 1) → ℝ) → ℝ := fun r => vrow r * φ (hrow ξ r)
-  have hfm : Measurable f := measurable_vrow.mul (hφc.measurable.comp (measurable_hrow ξ))
-  have hfb : ∀ r, |f r| ≤ (|φ 0| + Lφ * inA ξ) * (1 + ‖r‖) ^ 2 := by
-    intro r
-    have h1 := abs_vrow_le r
-    have h2 : |φ (hrow ξ r)| ≤ |φ 0| + Lφ * (inA ξ * ‖r‖) :=
-      (abs_le_of_lip hφ (hrow ξ r)).trans (by gcongr; exact abs_hrow_le ξ r)
-    have hA := inA_nonneg ξ
-    have hs : ‖r‖ ≤ 1 + ‖r‖ := le_one_add_norm r
-    simp only [f, abs_mul]
-    have h3 : |φ (hrow ξ r)| ≤ |φ 0| + Lφ * (inA ξ * (1 + ‖r‖)) := h2.trans (by gcongr)
-    have hs1 : 1 ≤ 1 + ‖r‖ := by linarith [norm_nonneg r]
-    calc |vrow r| * |φ (hrow ξ r)| ≤ (1 + ‖r‖) * (|φ 0| + Lφ * (inA ξ * (1 + ‖r‖))) :=
-          mul_le_mul (h1.trans hs) h3 (abs_nonneg _) (by positivity)
-      _ = (1 + ‖r‖) * |φ 0| + Lφ * inA ξ * (1 + ‖r‖) ^ 2 := by ring
-      _ ≤ (1 + ‖r‖) ^ 2 * |φ 0| + Lφ * inA ξ * (1 + ‖r‖) ^ 2 := by
-          gcongr
-          nlinarith
-      _ = (|φ 0| + Lφ * inA ξ) * (1 + ‖r‖) ^ 2 := by ring
-  have hmem := memLp_of_sq_bound hfm.aestronglyMeasurable _ hfb
-  have h0 : ∫ r, f r ∂(stdPi (d + 1)) = 0 :=
-    integral_vrow_mul (fun u => φ (hinit ξ u)) (hmem.integrable one_le_two)
-  refine CvP.congr (fun n E => ?_) ((lln_memLp hmem).congr_lim h0)
+  refine CvP.congr (fun n E => ?_) ((CvP.pi_mean _ (memLp_out_row hφ ξ)).congr_lim (integral_out_row hφ ξ))
   rw [out_mup]
 
 /-- χ = ℓ'(f) → χ̊ = ℓ'(0) in probability (ℓ' continuous at 0). -/
@@ -134,68 +148,19 @@ theorem outAfter_limit {φ φ' dloss : ℝ → ℝ} {Lφ M : ℝ} (hφ : ∀ x y
     CvP (fun n => Limits.weightLaw n (d + 1))
       (fun n E => outAfter φ φ' dloss (1 / n) (η * n) (η * n) (Ue E) (ve E) ξ ξ')
       (outLimit φ φ' η (dloss 0) ξ ξ') := by
-  have hL := lip_nonneg hφ
-  have hφc := continuous_of_lip hφ
-  have hM0 : 0 ≤ M := (abs_nonneg _).trans (hM 0)
-  have hA := inA_nonneg ξ
-  have hA' := inA_nonneg ξ'
-  set D : ℝ := 1 + inA ξ + inA ξ' + |η| * (|φ 0| + Lφ * inA ξ) + |η| * |gram ξ ξ'| * M with hD
-  have hc1 : 0 ≤ |η| * (|φ 0| + Lφ * inA ξ) := by positivity
-  have hc2 : 0 ≤ |η| * |gram ξ ξ'| * M := by positivity
-  have hle : ∀ (c x : ℝ) (r : Fin (d + 1) → ℝ), 0 ≤ c → c ≤ D → x ≤ c * (1 + ‖r‖) → x ≤ D * (1 + ‖r‖) :=
-    fun c x r _ hcD hx => hx.trans (mul_le_mul_of_nonneg_right hcD (by positivity))
-  have hχ := chi_limit hφ hℓ ξ
-  have h := lln_affine hφ (a := vrow) (b := fun r => η * φ (hrow ξ r)) (e := hrow ξ')
-    (g := fun r => η * gram ξ ξ' * (vrow r * φ' (hrow ξ r)))
-    measurable_vrow ((hφc.measurable.comp (measurable_hrow ξ)).const_mul η) (measurable_hrow ξ')
-    ((measurable_vrow.mul (hφ'm.comp (measurable_hrow ξ))).const_mul _) (D := D)
-    (fun r => hle 1 _ r zero_le_one (by linarith) (by linarith [abs_vrow_le r, le_one_add_norm r]))
-    (fun r => by
-      refine hle (|η| * (|φ 0| + Lφ * inA ξ)) _ r hc1 (by linarith) ?_
-      have h2 : |φ (hrow ξ r)| ≤ |φ 0| + Lφ * (inA ξ * ‖r‖) :=
-        (abs_le_of_lip hφ (hrow ξ r)).trans (by gcongr; exact abs_hrow_le ξ r)
-      have hs : ‖r‖ ≤ 1 + ‖r‖ := le_one_add_norm r
-      have hs1 : 1 ≤ 1 + ‖r‖ := by linarith [norm_nonneg r]
-      rw [abs_mul]
-      calc |η| * |φ (hrow ξ r)| ≤ |η| * (|φ 0| + Lφ * (inA ξ * ‖r‖)) := by gcongr
-        _ ≤ |η| * (|φ 0| * (1 + ‖r‖) + Lφ * (inA ξ * (1 + ‖r‖))) := by
-            gcongr
-            nlinarith [abs_nonneg (φ 0)]
-        _ = |η| * (|φ 0| + Lφ * inA ξ) * (1 + ‖r‖) := by ring)
-    (fun r => hle (inA ξ') _ r hA' (by linarith)
-      ((abs_hrow_le ξ' r).trans (mul_le_mul_of_nonneg_left (le_one_add_norm r) hA')))
-    (fun r => by
-      refine hle (|η| * |gram ξ ξ'| * M) _ r hc2 (by linarith) ?_
-      simp only [abs_mul]
-      calc |η| * |gram ξ ξ'| * (|vrow r| * |φ' (hrow ξ r)|) ≤ |η| * |gram ξ ξ'| * ((1 + ‖r‖) * M) := by
-            gcongr
-            · exact (abs_vrow_le r).trans (le_one_add_norm r)
-            · exact hM _
-        _ = |η| * |gram ξ ξ'| * M * (1 + ‖r‖) := by ring)
-    (dloss 0) hχ
-  refine CvP.congr (fun n E => ?_) (h.congr_lim ?_)
-  · rw [outAfter_mup]
-    congr 1
-    refine Finset.sum_congr rfl fun i _ => ?_
-    rw [stepMap_eq_affine]
-  · unfold outLimit
-    congr 1
-    funext r
-    rw [stepMap_eq_affine]
+  have hc := (reg_scalar (k := d + 1) (dloss 0)).const_mul η
+  have hr : LocReg (fun θ r => stepMap φ φ' η θ ξ ξ' r) (dloss 0) :=
+    (reg_vrow.sub (hc.mul ((reg_hrow ξ).comp hφ))).mul
+      (((reg_hrow ξ').sub ((hc.mul (LocReg.const (gram ξ ξ'))).mul (reg_feat hφ'm hM ξ))).comp hφ)
+  refine CvP.congr (fun n E => (outAfter_mup φ φ' dloss η E ξ ξ').symm)
+    (lln_param_reg hr (fun n E => chi φ dloss (1 / n) (Ue E) (ve E) ξ) ?_)
+  simpa only [CvP, Real.norm_eq_abs] using chi_limit hφ hℓ ξ
 
 /-! ### The feature change -/
 
 lemma memLp_featSq {φ' : ℝ → ℝ} {M : ℝ} (hφ'm : Measurable φ') (hM : ∀ x, |φ' x| ≤ M) (ξ : Fin d → ℝ) :
-    MemLp (fun r : Fin (d + 1) → ℝ => (vrow r * φ' (hrow ξ r)) ^ 2) 2 (stdPi (d + 1)) := by
-  have hM0 : 0 ≤ M := (abs_nonneg _).trans (hM 0)
-  refine memLp_of_sq_bound ((measurable_vrow.mul (hφ'm.comp (measurable_hrow ξ))).pow_const 2).aestronglyMeasurable
-    (M ^ 2) fun r => ?_
-  rw [abs_pow, abs_mul]
-  have h1 : |vrow r| ≤ 1 + ‖r‖ := (abs_vrow_le r).trans (le_one_add_norm r)
-  calc (|vrow r| * |φ' (hrow ξ r)|) ^ 2 ≤ ((1 + ‖r‖) * M) ^ 2 := by
-        gcongr
-        exact hM _
-    _ = M ^ 2 * (1 + ‖r‖) ^ 2 := by ring
+    MemLp (fun r : Fin (d + 1) → ℝ => (vrow r * φ' (hrow ξ r)) ^ 2) 2 (stdPi (d + 1)) :=
+  (reg_feat (θ₀ := (0 : ℝ)) hφ'm hM ξ).sq.memLp
 
 /-- E[(Z^v φ'(Z^h))²] = E[φ'(Z^h)²]. -/
 lemma integral_featSq {φ' : ℝ → ℝ} {M : ℝ} (hφ'm : Measurable φ') (hM : ∀ x, |φ' x| ≤ M) (ξ : Fin d → ℝ) :
@@ -221,17 +186,13 @@ theorem featureChange_limit {φ φ' dloss : ℝ → ℝ} {Lφ M : ℝ} (hφ : �
       (fun n E => Ops.meanSquare n
         (fun i => hidAfter φ φ' dloss (1 / n) (η * n) (Ue E) (ve E) ξ ξ' i - hid (Ue E) ξ' i))
       ((η * dloss 0 * gram ξ ξ') ^ 2 * ∫ u, φ' (hinit ξ u) ^ 2 ∂(stdPi d)) := by
-  have hχ := chi_limit hφ hℓ ξ
-  have hc := hχ.comp (fun c => (η * c * gram ξ ξ') ^ 2) (by fun_prop)
-  have hav := lln_memLp (memLp_featSq hφ'm hM ξ)
-  rw [integral_featSq hφ'm hM ξ] at hav
-  refine CvP.congr (fun n E => ?_) (hc.mul hav)
-  rw [Ops.meanSquare_eq]
-  simp only [featureChange_mup]
-  rw [← mul_div_assoc, Finset.mul_sum]
-  congr 1
-  refine Finset.sum_congr rfl fun i _ => ?_
-  ring
+  have hc := ((reg_scalar (k := d + 1) (dloss 0)).const_mul η).mul (LocReg.const (gram ξ ξ'))
+  have hav := lln_param_reg (hc.sq.mul (reg_feat hφ'm hM ξ).sq)
+    (fun n E => chi φ dloss (1 / n) (Ue E) (ve E) ξ)
+    (by simpa only [CvP, Real.norm_eq_abs] using chi_limit hφ hℓ ξ)
+  rw [integral_const_mul, integral_featSq hφ'm hM ξ] at hav
+  refine CvP.congr (fun n E => ?_) hav
+  simp only [Ops.meanSquare_eq, featureChange_mup, mul_pow, neg_sq]
 
 /-- Positive derivative-support measure and a nonzero coefficient imply a positive square-moment limit. -/
 theorem featureChange_limit_pos {φ' : ℝ → ℝ} {M : ℝ} (hφ'm : Measurable φ') (hM : ∀ x, |φ' x| ≤ M)
@@ -279,7 +240,7 @@ theorem featureChange_ntk_limit {φ φ' dloss : ℝ → ℝ} {M B : ℝ} (hφ'm 
       0 := by
   set μ2 := ∫ r, (vrow r * φ' (hrow ξ r)) ^ 2 ∂(stdPi (d + 1))
   set c := (η * B * gram ξ ξ') ^ 2 * (|μ2| + 1)
-  have hav := lln_memLp (memLp_featSq hφ'm hM ξ)
+  have hav := CvP.pi_mean _ (memLp_featSq hφ'm hM ξ)
   intro ε hε
   have hsmall : ∀ᶠ n : ℕ in atTop, c / n < ε :=
     (tendsto_const_div_atTop_nhds_zero_nat c).eventually (gt_mem_nhds hε)
@@ -287,7 +248,7 @@ theorem featureChange_ntk_limit {φ φ' dloss : ℝ → ℝ} {M B : ℝ} (hφ'm 
     (Eventually.of_forall fun n => zero_le) ?_
   filter_upwards [hsmall] with n hn
   refine measure_mono fun E hE => ?_
-  simp only [Set.mem_setOf_eq] at hE ⊢
+  simp only [Set.mem_ofPred_eq] at hE ⊢
   by_contra hlt
   rw [not_le] at hlt
   have hX : Ops.meanSquare n
