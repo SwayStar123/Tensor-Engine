@@ -2,12 +2,14 @@
 from ..objectives import CROSS_ENTROPY
 import math
 
+from ..defn import term
 from .. import provenance, rulelang
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..lipschitz import OpBound, const, feature_axes, least, no_rule, scaled
 from ..physical_layout import PhysicalLayout, factors, fixed_extent
 from ..index_maps import IndexMap, Map
-from .base import first_order, Dependence, Primitive, Sums, passes, rescaled, same_axes
+from .base import first_order, Dependence, Primitive, Sums, passes, rescaled
+from .reshape import _axes
 from .position_reduce import fixed_reduction_dims, reduction_shape
 
 
@@ -79,8 +81,8 @@ def _max_pool_winners(value, physical, shape, config, adaptive):
     def gathered(c):
         return physical(c.expand(shape)).flatten(2).unsqueeze(2).expand(-1, -1, indices.shape[2], -1).gather(-1, indices)
     candidates = Series(floor=value.floor and value.floor.mapped(gathered, [shape]))     # its incomplete orders decide nothing
-    for e, term in value.items():
-        candidates.add_term(e, gathered(term.coef), {})
+    for e, item in value.items():
+        candidates.add_term(e, gathered(item.coef), {})
     if any(not bool(torch.isfinite(t.coef[valid]).all()) for t in candidates.terms.values()):
         raise LimitRefusal("max pooling over a non-finite entry has no limit selection")
     chosen, ties = topk_mask(candidates, 1, -1, indices.shape, valid)
@@ -131,6 +133,53 @@ def covers(config, sizes) -> bool:
                for n, k, s, p, d in zip(sizes, kernel, stride, padding, dilation))
 
 
+def _adaptive(x, axis, size, maximum):
+    """The bin [floor(i*n/m), ceil((i+1)*n/m)) along one spatial axis."""
+    src = x.labels[axis]
+    if size is None:
+        return x
+    dst = term.Label(f"bin{axis}", term.POSITION, extent=size)
+    n = ("size", src)
+    mask = term.pred(("and", ("<", ("mul", dst, n), ("mul", ("add", src, 1), size)),
+                      ("<", ("mul", src, size), ("mul", ("add", dst, 1), n))))
+    labels = (*x.labels[:axis], dst, *x.labels[axis + 1:])
+    fill = term.Const((), -math.inf if maximum else 0.)
+    values = term.Co((*labels, src), "where", (mask, x, fill))
+    if maximum:
+        return term.red("max", (src,), values)
+    return term.co("div", term.red("sum", (src,), values), term.red("sum", (src,), mask))
+
+
+def _fixed(x, config, maximum):
+    kernel = _pair(config["kernel_size"])
+    stride = _pair(config.get("stride") or kernel)
+    padding = _pair(config.get("padding", 0))
+    dilation = _pair(config.get("dilation", 1))
+    value, divisor = x, term.Const((), 1.)
+    taps = []
+    for i, (src, k, s, p, d) in enumerate(zip(x.labels[2:], kernel, stride, padding, dilation)):
+        window = term.Label(f"window{i}", term.POSITION)
+        tap = term.Label(f"tap{i}", term.FEATURE, extent=k)
+        taps.append(tap)
+        hi = p
+        if config.get("ceil_mode"):
+            count = ("pool", src, k, s, p, d, True)
+            hi = ("add", ("mul", s, count), d * (k - 1) + 1 - s - p, ("mul", -1, src))
+        ix = term.Aff(src, window, tap, lo=p, hi=hi, stride=s, dilation=d, kernel=k, fill=-math.inf if maximum else 0.)
+        labels = tuple(window if lab == src else lab for lab in value.labels)
+        value = term.move((*labels, tap), ix, value)
+        if not maximum and config.get("divisor_override") is None:
+            pad = p if config.get("count_include_pad", True) else 0
+            offset = ("add", ("mul", window, s), ("mul", tap, d), -p)
+            mask = term.pred(("and", ("<=", -pad, offset), ("<", offset, ("add", ("size", src), pad))))
+            divisor = term.co("mul", divisor, term.red("sum", (tap,), mask))
+    if maximum:
+        return term.red("max", tuple(taps), value)
+    if config.get("divisor_override") is not None:
+        divisor = term.Const((), config["divisor_override"])
+    return term.co("div", term.red("sum", tuple(taps), value), divisor)
+
+
 class SpatialPool(Primitive):
     limit_masked = False
     kind = "spatial_pool"
@@ -149,9 +198,6 @@ class SpatialPool(Primitive):
         config = op.attrs["spatial_pool"]
         covered = "max" not in config["kind"] and covers(config, op.attrs["input_shape"][2:])
         return IndexMap((Map(("window", covered), "top"),), None)
-
-    def axis_links(self, op):
-        return same_axes(op, [0])
 
     def carried(self, op):
         return op.inputs                    # per channel
@@ -251,9 +297,20 @@ class SpatialPool(Primitive):
         a, b = _windows(op, step.shapes[0], step.out_shape)
         return zero_unless(einsum("...ij,pi,qj->...pq", step.nonzero(0), a, b), step.out_shape)
 
-    def run(self, op, xs, w, ctx):
-        config = dict(op.attrs["spatial_pool"])
-        return _pool(config.pop("kind"), xs[0], config)
+    def defn(self, op):
+        def execute(xs, w, ctx):
+            config = dict(op.attrs["spatial_pool"])
+            return _pool(config.pop("kind"), xs[0], config)
+
+        config = op.attrs["spatial_pool"]
+        maximum = "max" in config["kind"]
+        out = term.Input(_axes(op.attrs["input_shape"]), 0)
+        if config["kind"].startswith("adaptive"):
+            for i, size in enumerate(_pair(config["output_size"]), 2):
+                out = _adaptive(out, i, size, maximum)
+        else:
+            out = _fixed(out, config, maximum)
+        return term.Defn(out, execute)
 
     def predict(self, op, xs, ctx):
         raise FirstStepRefused(f"{op.output.name}: spatial pooling moment statistics are not implemented")
