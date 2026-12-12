@@ -15,8 +15,8 @@ theorem transformer_own_executed_identity_holds : transformer_own_executed_ident
   exact Programs.Transformer.transformer_own_executed c t Ws
 
 theorem transformer_adam_gradient_identity_holds : transformer_adam_gradient_identity := by
-  intro c hε hact hloss n hn W w dW dw hp
-  exact Programs.Transformer.transformer_adam_gradient hε hact hloss hn W w dW dw hp
+  intro c K hε hlip hact hloss n hn W w dW dw
+  exact Programs.Transformer.transformer_adam_gradient hε hlip hact hloss hn W dW w dw
 
 theorem transformer_adam_spec_identity_holds : transformer_adam_spec_identity := by
   intro c

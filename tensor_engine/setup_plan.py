@@ -20,7 +20,7 @@ from .parameterization import (Rule, qualified_stated, require_branch, require_f
 from .primitives import of
 from .primitives.route import Run
 from .setup_runtime import is_applied, parameters
-from .solve import Derivation
+from .solve import Derivation, _growth_limits, require_ray_domain
 
 
 @dataclass(frozen=True)
@@ -85,6 +85,10 @@ def setup_plan(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mappi
     `init` and ``groups`` read (`frontend.multiplier`'s table, of `SetAt` values); required without ``multipliers``."""
     _, ratios = traced._check_built_at(model, scale, frozenset())    # every section is for the traced model at scale
     reached = traced.reached
+    require_ray_domain(_growth_limits(traced.graph), ratios)
+    require_ray_domain(tuple(dict.fromkeys(limit for rule in rules.values() for limit in rule.ray_limits)), ratios)
+    if multipliers is not None and (d := multipliers.derivation) is not None:
+        require_ray_domain(d.ray_limits, ratios, d.outside_domain)
     constants, written = {}, {}
     for op in reached.ops:
         for attribute, (factor, reason) in of(op).numeric_scales(op, reached).items():

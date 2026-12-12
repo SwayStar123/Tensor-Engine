@@ -17,7 +17,7 @@ from torch.utils.checkpoint import checkpoint
 from tensor_engine import (ADAM, MUON, SGD, Assumptions, BroadcastMean, Graph, Mono, derive_for,
                            effective_positions, finite_width, parts, provenance, solve, structural)
 from tensor_engine.along import ALONG_ENTRIES, checked_entries
-from tensor_engine.assumptions import EPS_DAMPED_ONSET, Checked
+from tensor_engine.assumptions import EPS_DAMPED_ONSET, Checked, Verdict
 from tensor_engine.backward_scale import _outgrown, _refusal, _tall, _uncounted, weight_read
 from tensor_engine.bounds import _damping_change
 from tensor_engine.calculus import (SHAMPOO, SHAMPOO2, SOAP, Chain, Elementwise, Identity, Orthogonal, Orthogonaliser, Sphere,
@@ -470,7 +470,8 @@ def _sampled_check(check, *, mu: int = 1, grad: int = 1, coupled: str = "weight"
                                               {V: Fraction(1)}, (("grad[weight]",), lambda label, point: point[0]))
         corrupt(certificate, solve._gradient_evaluators.get())
         rule = SimpleNamespace(mu=Mono.of(width=mu), grad=Mono.of(width=grad))
-        derivation = SimpleNamespace(params={"weight": rule}, factors={}, coupled={f"mu[{coupled}]": "sampled"})
+        verdict = Verdict(Checked.SAMPLED, (coupled,), "certified point")
+        derivation = SimpleNamespace(params={"weight": rule}, factors={}, coupled={f"mu[{coupled}]": verdict})
         return check(derivation, (certificate,))
     finally:
         solve._gradient_evaluators.reset(token)

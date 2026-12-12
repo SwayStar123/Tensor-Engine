@@ -15,7 +15,6 @@ predicted RMS (`LOGIT_LAW`), by quadrature.
 """
 from __future__ import annotations
 
-import itertools
 import math
 from dataclasses import dataclass, replace
 from fractions import Fraction
@@ -26,14 +25,14 @@ import numpy as np
 from .. import provenance, rulelang
 from ..assumptions import SPREAD_MEMBERS, Stated
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
-from ..exponents import is_envelope, is_mono
+from ..exponents import is_mono
 from ..graph import SUMMED, Dim, Graph, Tensor
 from ..lipschitz import OpBound, const, extent
 from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Require, Var, claim
 from ..rulelang import semantics
 from ..index_maps import IndexMap, Map, position_wise
 from .base import (first_order, ANY, FEATURES, NONNEGATIVE, POSITION, SCALE, Dependence, Primitive, Sums,
-                   UndeclaredSums, attr_axes, coupled_examples, gradient_formed, own_first, passes, same_axes, unmasked)
+                   attr_axes, coupled_examples, gradient_formed, own_first, passes, same_axes, unmasked)
 from ..softmax_moments import KEY, expect
 from .softmax import SAMPLES, mean_sum_p2, softmax_draws, softmax_forward, softmax_sums
 
@@ -76,8 +75,7 @@ class FeatureSoftmax(Primitive):
         # fixed group sizes: 1/N is Theta(1), only `coupled_examples`
         if "groups" in op.attrs:
             return coupled_examples(op)
-        joint = joint_ray(op.inputs[0], op.attrs["over"]) is not None
-        return super().own_stated(op, assumptions) + ((JOINT_RAY_READING,) if joint else ())
+        return super().own_stated(op, assumptions)
 
     def own_gains(self, op):
         return own_first("it mixes positions, which hold other rows") if "groups" in op.attrs else None
@@ -136,7 +134,9 @@ class FeatureSoftmax(Primitive):
 
     def forward_sums(self, op):
         axes = None if "groups" in op.attrs else (("attr", "over", 0),)
-        return softmax_forward(semantics.quantity(OVER, op), axes)
+        logits = None if "groups" in op.attrs else op.inputs[0]
+        denominator, = softmax_forward(semantics.quantity(OVER, op), axes)
+        return (replace(denominator, fixed_sums_of=logits),)
 
     def count_dims(self, op):
         return (Dim(SUMMED, semantics.quantity(OVER, op)),) if "groups" in op.attrs else ()
@@ -305,80 +305,19 @@ def _in_groups(op, mask):
     return counts.movedim(-1, axis)
 
 
-def _growing_sums(x: Tensor):
-    """(op, its unbounded declared forward sums) for each op computing the logits ``x``; sums None where it declares
-    none (`Primitive.forward_sums`)."""
-    from . import of
-    for op in Graph.upstream_ops((x,)):
-        try:
-            yield op, [s for s in of(op).forward_sums(op) if not s.bounded]
-        except UndeclaredSums:
-            yield op, None
-
-
 def joint_growth(x: Tensor, over: Dim) -> str | None:
     """Why a softmax over ``over`` of the logits ``x`` is not validated, or None: an op computing them declares no
     forward sums, or adds one (`Primitive.forward_sums`, a bounded normaliser aside) growing on an axis ``over``'s
-    size changes on, given it grows on one (docs/research/feature_softmax_joint_growth.md). A dim merely carried is
-    none; a ray mixing axes no one of which does is `JOINT_RAY_READING`'s."""
-    if not any(p > 0 for _, p in over.size.powers):
-        return None
-    for op, sums in _growing_sums(x):
-        if sums is None:
-            return f"{op.kind} {op.output.name} computes its logits and declares no forward sums"
-        for s in sums:
-            axis = next((a for a, p in over.size.powers if p != 0 and any(m.get(a) > 0 for m in _terms(s.length))),
-                        None)
-            if axis is not None:
-                return (f"a sum of {s.length} terms computing its logits ({op.kind} {op.output.name}'s {s.what}) "
-                        f"grows along {axis}, on which its size changes")
+    size changes on, given it grows on one. A dim merely carried is not a sum."""
+    from ..solve import _sum_ray_limits, check_ray_domain
+    for limit, op, source in _sum_ray_limits(x, over.size, x.name, "denominator", "feature_softmax", builder=True):
+        for axis, _ in over.size.powers:
+            if check_ray_domain((limit,), {axis: Fraction(1)}):
+                if source is None:
+                    return f"{op.kind} {op.output.name} computes its logits and declares no forward sums"
+                return (f"a sum of {source.length} terms computing its logits "
+                        f"({op.kind} {op.output.name}'s {source.what}) grows along {axis}, on which its size changes")
     return None
-
-
-def joint_ray(x: Tensor, over: Dim) -> dict | None:
-    """A ray (axis -> rate) on which ``over`` grows together with a sum computing the logits ``x``, or None; where
-    `joint_growth` passes, one mixing axes."""
-    for _, sums in _growing_sums(x):
-        for s in sums or ():
-            if (ray := _common_ray(over.size, s.length)) is not None:
-                return ray
-    return None
-
-
-def _terms(x) -> list:
-    """A monomial, or an envelope's every monomial (one grows wherever the envelope does)."""
-    return [m for g in x.groups for m in g] if is_envelope(x) else [x]
-
-
-def _common_ray(a, b) -> dict | None:
-    """A ray on which a monomial of ``a`` and one of ``b`` both grow: two strict linear conditions on the nonnegative
-    orthant hold on some ray iff on one of at most two axes, so each axis and pair of axes is tried, exactly."""
-    for m, n in itertools.product(_terms(a), _terms(b)):
-        axes = sorted(m.axes | n.axes)
-        for i, first in enumerate(axes):
-            for second in axes[i:]:
-                low, high = Fraction(0), Fraction(1)       # s on the ray first: s, second: 1 - s
-                for x in (m, n):
-                    start, slope = x.get(second), x.get(first) - x.get(second)
-                    if slope > 0:
-                        low = max(low, -start / slope)
-                    elif slope < 0:
-                        high = min(high, -start / slope)
-                    elif start <= 0:
-                        low, high = Fraction(1), Fraction(0)
-                s = (low + high) / 2
-                if low <= high and all(x.get(second) + (x.get(first) - x.get(second)) * s > 0 for x in (m, n)):
-                    return {first: s, second: 1 - s} if first != second else {first: Fraction(1)}
-    return None
-
-
-JOINT_RAY_READING = Stated(
-    "feature softmax joint-ray reading",
-    "on a ray mixing an axis the softmax's size N grows on with one a sum computing its logits grows on (a router's "
-    "experts and its fan-in's width), which the derivation's sampled directions read, its rules are read as each "
-    "axis's added. Not validated and partly contradicted: that ray is the guard's refusal projected to one axis, "
-    "where the measured router departs beyond its N-alone value under Muon (0.17 +- 0.07; Adam within noise; "
-    "docs/research/feature_softmax_joint_growth.md)")
 
 
 LOGIT_LAW = Stated(
