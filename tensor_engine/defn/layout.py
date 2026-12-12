@@ -6,7 +6,7 @@ from . import contractions, pointwise, term
 
 def result_placement(op, defn):
     """The axes known even when their extents are not, for the next operation to bind."""
-    if defn is None or term.UNPLACED in defn.out.labels:
+    if defn is None or any(l == term.UNPLACED or l.sort == term.STORAGE for l in defn.out.labels):
         return None
     axes = []
     for i, lab in enumerate(defn.out.labels):
