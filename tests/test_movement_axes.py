@@ -73,3 +73,26 @@ def test_feature_join_reads_the_common_recorded_positions(left, right, kept):
     for i, read in enumerate(p.index_map(op).inputs):
         assert (read.kind == "identity") is kept
         assert (p.local_along(op, h, i) is True) is kept
+
+
+def test_movement_inputs_name_each_spatial_axis():
+    """Adjacent spatial axes are independent even when their extents and two feature extents coincide."""
+    g = Graph()
+    d, copy = g.dim("d", base_size=2), g.dim("copy", base_size=2)
+    x = g.input("x", (d, d), encoding=DENSE)
+    x.layout = ("batch", 2, 2, d, d)
+    image = g.input("image", d, encoding=DENSE)
+    image.layout = ("batch", d, 2, 2)
+    for result, source in ((g.reshape(x, (g.dim("flat", base_size=4),), "view"), x),
+                           (g.expand(x, (d, copy, d), "copies", new=(1,)), x),
+                           (g.unfold(image, (d, g.dim("taps", base_size=4)), "patches",
+                                     dict(kind="spatial", kernel_size=2, split_taps=True)), image)):
+        op = result.producer
+        de = of(op).defn(op)
+        leaf, = [v for v in term.walk(de.out) if isinstance(v, term.Input)]
+        assert tuple(label.sort for label in leaf.labels) == tuple(
+            term.BATCH if axis == "batch" else term.FEATURE if axis == d else term.POSITION for axis in source.layout)
+        assert len(set(leaf.labels)) == len(leaf.labels)
+        data = torch.arange(2 ** len(source.layout), dtype=torch.float64).view(*([2] * len(source.layout)))
+        ctx = SimpleNamespace(size=lambda dim: dim.base_size, dtype=data.dtype)
+        assert torch.equal(interpret(de, op, [data], None, ctx), of(op).run(op, [data], None, ctx))

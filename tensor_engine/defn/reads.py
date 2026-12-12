@@ -44,7 +44,7 @@ def _inputs(defn: term.Defn) -> dict[int, term.Input]:
 
 def _unplaced(defn):
     """Storage coordinates with no binding to the graph's axes cannot establish a read."""
-    return any(l.sort == term.STORAGE for t in _inputs(defn).values() for l in t.labels)
+    return any(l.sort == term.STORAGE or l == term.UNPLACED for t in _inputs(defn).values() for l in t.labels)
 
 
 def _encode(op: Op, defn: term.Defn, query="reads.term") -> str:
@@ -307,7 +307,7 @@ def reads(op: Op, defn: term.Defn) -> Reads:
 
 def slots(op: Op, defn: term.Defn) -> dict[term.Label, list]:
     """The slots each label names: the output's and inputs' feature axes, the parameter's."""
-    if _unplaced(defn):
+    if any(l.sort == term.STORAGE for t in _inputs(defn).values() for l in t.labels):
         return {}
     groups: dict[term.Label, list] = {}
     for k, lab in enumerate(feature_labels(op.output, defn.out.labels)):
