@@ -30,7 +30,8 @@ def _run(instructions, x, ops):
         a = [slots[int(i)] for i in args] if op not in ("r",) else []
         slots.append({"r": lambda: ops["rat"](Fraction(int(args[0]), int(args[1]))), "x": lambda: x,
                       "pi": lambda: ops["pi"], "+": lambda: a[0] + a[1], "-": lambda: a[0] - a[1],
-                      "*": lambda: a[0] * a[1], "neg": lambda: -a[0], "sq": lambda: a[0] * a[0],
+                      "*": lambda: a[0] * a[1], "neg": lambda: -a[0], "abs": lambda: abs(a[0]),
+                      "sq": lambda: a[0] * a[0],
                       "inv": lambda: 1 / a[0], "sqrt": lambda: ops["sqrt"](a[0]), "exp": lambda: ops["exp"](a[0]),
                       "tanh": lambda: ops["tanh"](a[0]), "erf": lambda: ops["erf"](a[0]),
                       "sin": lambda: ops["sin"](a[0]), "softplus": lambda: ops["softplus"](a[0])}[op]())
@@ -94,8 +95,8 @@ def test_enclosures_contain_the_reference_and_are_tight(fn, p, r):
 
 @pytest.mark.parametrize("fn", KINKED)
 def test_kinked_and_other_programs_enclose_their_reference(fn):
-    """Programs with a kink (|x| = sqrt(x^2)) enclose the reference within 1e-6 relative, not `TOLERANCE`: the cell
-    holding a kink takes the flat rule (sqrt has no jet at 0), and kinks away from 0 (relu6, hardswish) sit where f is
+    """Programs with a kink enclose the reference within 1e-6 relative, not `TOLERANCE`: the cell
+    holding a kink takes the flat rule (abs has no jet at 0), and kinks away from 0 (relu6, hardswish) sit where f is
     not small."""
     for p in (2, 4) if constants.exact_second_moment(fn) is None else (4,):
         lo, hi = act_moment_bound(fn, p, 1.0)

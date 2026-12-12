@@ -15,6 +15,7 @@ inductive Instr
   | sub (i j : Nat)
   | mul (i j : Nat)
   | neg (i : Nat)
+  | abs (i : Nat)
   | sq (i : Nat)
   | inv (i : Nat)
   | sqrt (i : Nat)
@@ -24,7 +25,7 @@ inductive Instr
   | sin (i : Nat)
   | softplus (i : Nat)
 
-/-- An evaluation algebra; `inv` and `sqrt` refuse (`none`) where their enclosure is not proved sound, `sin` and
+/-- An evaluation algebra; `abs`, `inv` and `sqrt` refuse (`none`) where their enclosure is not proved sound, `sin` and
     `softplus` where the algebra has no rule for them (the LRT 4-jets `jet4Ops`, `jxyOps`). -/
 structure Ops (α : Type) where
   rat : Rat → α
@@ -35,6 +36,7 @@ structure Ops (α : Type) where
   sub : α → α → α
   mul : α → α → α
   neg : α → α
+  abs : α → Option α
   sq : α → α
   inv : α → Option α
   sqrt : α → Option α
@@ -101,6 +103,7 @@ def step (o : Ops α) (st : Slots α) (n : Nat) : Instr → Option α
   | .sub i j => some (o.sub (o.slot st n i) (o.slot st n j))
   | .mul i j => some (o.mul (o.slot st n i) (o.slot st n j))
   | .neg i => some (o.neg (o.slot st n i))
+  | .abs i => o.abs (o.slot st n i)
   | .sq i => some (o.sq (o.slot st n i))
   | .inv i => o.inv (o.slot st n i)
   | .sqrt i => o.sqrt (o.slot st n i)
@@ -121,6 +124,10 @@ def outs (o : Ops α) (p : List Instr) (ks : List Nat) : Option (List α) :=
 
 end Ops
 
+/-- Absolute image; [0, mag] when the box touches zero. -/
+def Ival.absolute (A : Ival) : Ival :=
+  if A.pos then A else if A.neg.pos then A.neg else ⟨0, A.mag⟩
+
 /-- Interval values of the slots for parameters in `box` and x in `X`. -/
 def ivalOps (box : List Ival) (X : Ival) : Ops Ival where
   rat q := Ival.ofRat q q
@@ -131,6 +138,7 @@ def ivalOps (box : List Ival) (X : Ival) : Ops Ival where
   sub := Ival.sub
   mul := Ival.mul
   neg := Ival.neg
+  abs A := some A.absolute
   sq := Ival.sq
   inv A := bif A.invOk then some A.inv else none
   sqrt A := bif Ival.nonneg A.lo then some A.sqrt else none
@@ -181,6 +189,9 @@ def jetIOps (box : List Ival) (X : Ival) : Ops IJ where
     else bif B.isConst then ⟨A.v.mul B.v, A.d1.mul B.v, A.d2.mul B.v⟩
     else ⟨A.v.mul B.v, (A.v.mul B.d1).add (A.d1.mul B.v), ((A.v.mul B.d2).add (A.d1.mul B.d1)).add (A.d2.mul B.v)⟩
   neg A := ⟨A.v.neg, A.d1.neg, A.d2.neg⟩
+  -- No jet when the image touches zero: cellInt then takes the flat rule on the absolute image.
+  abs A := if A.v.pos then some (A.comp A.v Ival.one Ival.zero)
+    else if A.v.neg.pos then some (A.comp A.v.neg Ival.one.neg Ival.zero) else none
   sq A := ⟨A.v.sq, (A.v.mul A.d1).mulNat 2, ((A.v.mul A.d2).mulNat 2).add A.d1.sq⟩
   inv A := bif A.v.invOk then some (A.comp A.v.inv A.v.inv.sq.neg (A.v.inv.mul A.v.inv.sq)) else none
   sqrt A := bif A.v.pos && A.v.sqrt.invOk then
