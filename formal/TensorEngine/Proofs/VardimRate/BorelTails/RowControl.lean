@@ -50,13 +50,6 @@ lemma Control.mul (hf : Control h f) (hg : Control h g) : Control h fun u => f u
   rw [abs_mul, add_mul, Real.exp_add, mul_mul_mul_comm A C]
   exact mul_le_mul (hf u) (hg u) (abs_nonneg _) (by positivity)
 
-lemma Growth.mul (hf : Growth q f) (hg : Growth q g) : Growth (2*q) fun u => f u * g u := by
-  obtain ⟨A,hA,hf⟩ := hf
-  obtain ⟨C,hC,hg⟩ := hg
-  refine ⟨A*C, by positivity, fun u => ?_⟩
-  rw [abs_mul, two_mul, Real.rpow_add (by positivity), mul_mul_mul_comm A C]
-  exact mul_le_mul (hf u) (hg u) (abs_nonneg _) (by positivity)
-
 lemma Control.comp (hf : Control h f) (hh : 0 < h) (r : (Fin m → ℝ) → Fin k → ℝ)
     (hr : ∀ u, ‖r u‖ ≤ ‖u‖) : Control h fun u => f (r u) := by
   obtain ⟨A,hA,B,hB,hf⟩ := hf
