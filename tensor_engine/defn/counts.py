@@ -1,9 +1,9 @@
 """What a primitive's term says of its sums (D2): each named contraction, reduction and recurrence adds its summed
 labels' terms per output entry (`Primitive.forward_sums`). A label a `Sel` masks counts its selected entries; a
 one-hot operand's label selects one term, no sum. A summed feature label anchors its coordinate at the first input or
-parameter slot it names (`ForwardSum.axes`; a physical axis where the layout leaves the slot unproven), unless a `Sel`
-keeps fewer than all its entries at some size; one kept whole is the declared count of its selection's size
-(`ForwardSum.count_alias`)."""
+parameter slot it names (`ForwardSum.axes`; its physical axis where an executed axis names it and the layout leaves
+its slot unproven), unless a `Sel` keeps fewer than all its entries at some size; one kept whole is the declared count
+of its selection's size (`ForwardSum.count_alias`)."""
 from __future__ import annotations
 
 from ..exponents import ONE
@@ -24,26 +24,26 @@ def _support(t: term.Term) -> dict:
     return {}
 
 
-def _anchor(op: Op, slot: tuple):
-    """``slot``, or its physical axis where the input's recorded layout does not prove which repeated dim it is."""
-    if slot[0] != "in" or (layout := op.inputs[slot[1]].physical_layout) is None:
+def _anchor(op: Op, slot: tuple, axis: int | None):
+    """``slot``, or, where an executed ``axis`` names it and the input's layout does not prove which dim that is, the
+    physical axis."""
+    if axis is None:
         return slot
-    dims = op.inputs[slot[1]].dims
-    d = dims[slot[2]]
-    axis = [a for a, e in enumerate(layout) if e == d][dims[:slot[2]].count(d)]
-    return feature_sum_axis(slot[1], layout, dims, axis, d)
+    x = op.inputs[slot[1]]
+    return feature_sum_axis(slot[1], x.physical_layout or ("batch", "positions", *x.dims), x.dims, axis,
+                            x.dims[slot[2]])
 
 
 def forward_sums(op: Op, defn: term.Defn, counts: tuple[Dim, ...]) -> tuple[ForwardSum, ...]:
     named = {lab: [s for s in found if s[0] != "out"] for lab, found in reads.slots(op, defn).items()}
 
-    def total(what: str, labels, operands) -> ForwardSum:
+    def total(what: str, labels, operands, at: dict) -> ForwardSum:
         supports = {lab: k for a in operands for lab, k in _support(a).items()}
         length = sum((supports[lab].k if lab in supports else lab.terms for lab in labels), ONE)
         kept = [lab for lab in labels if lab.sort == term.FEATURE and (lab not in supports or supports[lab].every)]
         if unnamed := [lab.name for lab in kept if not named.get(lab)]:
             raise ValueError(f"{op.kind}: summed labels {unnamed} name no input or parameter slot")
-        axes = tuple(_anchor(op, named[lab][0]) for lab in kept) or None
+        axes = tuple(_anchor(op, named[lab][0], at.get(lab)) for lab in kept) or None
         whole = [supports[lab].k for lab in kept if lab in supports]
         alias = next((d.name for d in counts if len(kept) == 1 and whole and d.size == whole[0]), None)
         return ForwardSum(what, length, False, axes, count_alias=alias)
@@ -55,9 +55,9 @@ def forward_sums(op: Op, defn: term.Defn, counts: tuple[Dim, ...]) -> tuple[Forw
         if isinstance(t, term.Ein):
             summed = tuple(dict.fromkeys(lab for a in t.args for lab in a.labels if lab not in t.labels))
             if not any(isinstance(a, term.Input) and a.one_hot and set(summed) & set(a.labels) for a in t.args):
-                sums.append(total(t.name, summed, t.args))
+                sums.append(total(t.name, summed, t.args, {}))
         elif isinstance(t, term.Red):
-            sums.append(total(t.name, t.over, (t.arg,)))
+            sums.append(total(t.name, t.over, (t.arg,), dict(zip(t.over, t.axes))))
         else:
             sums.append(ForwardSum(t.name, t.memory, False, axes=None))
     return tuple(sums)

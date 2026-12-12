@@ -30,7 +30,7 @@ from ..index_maps import IndexMap, Map, position_wise
 from ..objectives import CROSS_ENTROPY
 from ..rulelang import NOTHING, G, K, Absent, Cat, Do, Flag, If, Need, Sum, Term, Under, Var, claim
 from . import linear
-from .base import ForwardSum, first_order, declared_positions
+from .base import ForwardSum, first_order, declared_positions, param_axes
 from .linear import MatrixUse, _selects, covers, read_fans, spatial, summed_side
 
 MEMBERS = Need(Var("group"), "the parameter's group")
@@ -69,7 +69,10 @@ class Grouped(MatrixUse):
 
     def forward_sums(self, op):
         # W x over the fan-in a use reads (a grouped use's per member); a one-hot input selects a column: none
-        return () if _selects(op) else (ForwardSum("forward", read_fans(op)[0], False),)
+        if _selects(op):
+            return ()
+        side = "out_dims" if self.param_transposed(op) else "in_dims"
+        return (ForwardSum("forward", read_fans(op)[0], False, tuple(param_axes(op, side))),)
 
     builders = ("grouped", "grouped_conv")
 

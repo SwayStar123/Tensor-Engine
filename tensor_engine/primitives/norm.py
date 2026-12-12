@@ -237,11 +237,15 @@ def _labels(op) -> tuple[tuple, tuple]:
             counts[name] = counts.get(name, ONE) + e.scale
     b, p = term.Label("b", term.BATCH, count=counts.get("b")), term.Label("p", term.POSITION, count=counts.get("p"))
     reduced = [_reduced(x, labels, k, reduction) if isinstance(e, Dim) else
-               b if e.expr == "batch" else p for k, e in enumerate(reduction.extents)]
-    over = tuple(dict.fromkeys(reduced))
+               (b if e.expr == "batch" else p, None) for k, e in enumerate(reduction.extents)]
+    named: dict = {}
+    for lab, a in reduced:
+        named.setdefault(lab, a)
+    over, axes = tuple(named), tuple(named.values())
+    reduced = [lab for lab, _ in reduced]
     default = term.laid_out(x, labels, b, p)
     if x.physical_layout is not None or reduction.axes is None:
-        return default, over
+        return default, over, axes
     at = dict(zip(reduction.axes, reduced))
     unreduced = [lab for lab in labels if lab not in over]
     if b not in over:
@@ -249,19 +253,19 @@ def _labels(op) -> tuple[tuple, tuple]:
     if op.attrs.get("channel_axis") is not None and len(unreduced) == 1:
         at[op.attrs["channel_axis"]] = unreduced[0]
     if set(at) != set(range(len(at))) or not {b, *labels} <= set(at.values()):
-        return default, over
+        return default, over, axes
     order = [at[k] for k in range(len(at))]
-    return tuple(lab for k, lab in enumerate(order) if k == 0 or lab != order[k - 1]), over
+    return tuple(lab for k, lab in enumerate(order) if k == 0 or lab != order[k - 1]), over, axes
 
 
-def _reduced(x, labels, k: int, reduction) -> "term.Label":
-    """The label of the reduction's ``k``-th extent (a dim): the occurrence of it at its named axis of the executed
-    layout, where that axis holds it; else by its occurrence among the extents."""
+def _reduced(x, labels, k: int, reduction) -> tuple:
+    """The label of the reduction's ``k``-th extent (a dim) and the executed axis naming it: the occurrence of it at
+    its named axis of the executed layout, where that axis holds it; else by its occurrence among the extents (None)."""
     d, layout = reduction.extents[k], x.physical_layout or ("batch", "positions", *x.dims)
     a = None if reduction.axes is None else reduction.axes[k] % len(layout)
     if a is None or layout[a] != d:
-        return _occurrence(labels, d, k, reduction.extents)
-    return [lab for lab in labels if lab.dim == d][layout[:a].count(d)]
+        return _occurrence(labels, d, k, reduction.extents), None
+    return [lab for lab in labels if lab.dim == d][layout[:a].count(d)], a
 
 
 def _occurrence(labels, d, k: int, dims) -> "term.Label":
@@ -294,12 +298,13 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         """x (centred: x - mean x) over its root mean square (an l2 norm's root sum of squares, clamped below at eps
         or eps added to the square), over the reduction's entries (one statistic per group), times the gain."""
         reduction, kind = op.attrs["over"], op.attrs["norm_kind"]
-        labels, over = _labels(op)
+        labels, over, axes = _labels(op)
         y = xs = term.Input(labels, 0)
         if kind == "layer":
-            y = term.co("sub", xs, term.red("mean", over, xs, "mean", reduction.groups), grads=(None, "mean gradient"))
+            y = term.co("sub", xs, term.red("mean", over, xs, "mean", reduction.groups, axes), grads=(None, "mean gradient"))
         eps = term.Const((), lambda ctx: _eps(op, ctx))
-        square = term.red("sum" if kind == "l2" else "mean", over, term.co("sq", y), "mean square", reduction.groups)
+        square = term.red("sum" if kind == "l2" else "mean", over, term.co("sq", y), "mean square",
+                          reduction.groups, axes)
         if op.attrs.get("clamp"):
             y = term.co("div", y, term.co("clamp", term.co("sqrt", square), attr=_eps(op)),
                         grads=(None, "radial gradient"))
