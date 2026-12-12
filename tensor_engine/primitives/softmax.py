@@ -87,9 +87,6 @@ class Softmax(Primitive):
     def defn(self, op):
         return term.Defn(row_weights(op), lambda xs, w, ctx: softmax(xs[0], _mask(op)))
 
-    def local_along(self, op, dim, index):
-        return True       # the row normaliser keeps the query position
-
     def index_map(self, op):
         extent = _declared_key_extent(op)
         keys = exact_count(extent)

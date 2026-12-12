@@ -19,7 +19,6 @@ from ..lipschitz import OpBound, extent, factor, key_count, least, spread
 from ..overlap import Carry, Role
 from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, X, Change, Expr, Flag, If, Input, Str, Sub, Sum,
                         SumGains, Var, activation_gain, claim, present, semantics, trained_common)
-from ..index_maps import IndexMap, Map
 from .base import (first_order, KEYS, POSITION, Accumulation, Dependence, Primitive, UnsupportedFirstStepError, attr_axes,
                    count_attrs, derived_factor, first_step_keys, grown_attr_axes, passes, rescaled, key_position_count,
                    forward_accumulation, unknown_value)
@@ -103,14 +102,7 @@ class Contract(Primitive):
         return term.Defn(term.co("mul", scores, term.Fac()), lambda xs, w, ctx: torch_ops.contract(
             xs[0], xs[1], len(op.attrs["over"]), ctx.factor(op)))
 
-    def index_map(self, op):
-        # at the queries, every key's position read
-        return IndexMap((Map(), Map("all")), None)
-
     builders = ("contract",)
-
-    def local_along(self, op, dim, index):
-        return index == 0 and dim not in op.attrs["over"]       # a key position feeds every query
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         from ..copies import bilinear_centered

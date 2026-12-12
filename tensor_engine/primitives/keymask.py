@@ -223,9 +223,6 @@ class Keymask(Primitive):
 
     sums = Sums.NONE  # masks scores
 
-    def local_along(self, op, dim, index):
-        return True                             # passes each visible score or masks it
-
     def capture_law(self, op, laws, scales):
         return laws[0]
 
