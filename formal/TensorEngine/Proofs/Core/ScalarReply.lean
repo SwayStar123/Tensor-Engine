@@ -3,6 +3,7 @@ import Mathlib.Tactic.Linarith
 import TensorEngine.Proofs.Core.ScalarEntry
 import TensorEngine.Proofs.Core.ScalarProject
 import TensorEngine.Proofs.Core.ScalarSignals
+import TensorEngine.Proofs.Core.ScalarTerm
 
 namespace TensorEngine.Core.Scalar
 

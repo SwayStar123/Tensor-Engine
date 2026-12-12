@@ -1,5 +1,4 @@
 /- Pair queries attach the coordinate projection to the scalar DAG. -/
-import TensorEngine.Core.ScalarKeys
 import TensorEngine.Core.ScalarApi
 
 namespace TensorEngine.Core.ScalarKeysApi

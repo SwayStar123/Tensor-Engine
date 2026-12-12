@@ -42,6 +42,31 @@ def test_film_on_an_unsqueezed_embedding_is_the_film_unsqueezed_after(form):
     assert rendered(derived("film", form)) == rendered(derived("film", "conceded"))
 
 
+def test_squeezed_gate_gradient_sums_over_the_convolution_output():
+    from tensor_engine.exponents import ONE
+    from tensor_engine.primitives import of
+
+    class Gate(torch.nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.conv = torch.nn.Conv2d(3, width, 3, padding=1)
+            self.pool = torch.nn.AdaptiveAvgPool2d(1)
+            self.gate = torch.nn.Conv2d(width, width, 1)
+            self.out = torch.nn.Conv2d(width, 3, 1)
+
+        def forward(self, x):
+            h = self.conv(x)
+            return self.out(h * torch.sigmoid(self.gate(self.pool(h))))
+
+    example = lambda model: (torch.randn(2, 3, 4, 5),)
+    graph = trace(Gate, example, None, {"x": "BCHW"}, axes=AXES, objective=MSE).graph
+    d = derive_for(graph, ADAM)
+    product, = (op for op in graph.ops if op.kind == "mul")
+    total, = of(product).accumulations(product, d)
+    assert total.what == "broadcast gradient of input 1" and not total.forward
+    assert total.length == total.gain == ONE
+
+
 def test_a_feature_chunk_over_several_position_axes_is_refused_by_its_reason():
     with pytest.raises(FrontendError, match=r"chunk of the features of a tensor with 2 position axes in a recorded "
                                             r"physical layout \['batch', 'feat', 'pos', 'pos'\] is not executed"):

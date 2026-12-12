@@ -8,10 +8,10 @@ from ..assumptions import JOINT_CAPTURE_INDEPENDENCE, JointLaw
 from ..capture import (BOUNDED_LOGITS, Law, averaged, factor_scale, join, join_scaled, leading_indices,
                        renormalized, shifted)
 from ..exponents import ONE, mono_max
-from .scalar import powers
 from . import contractions, fold, movement, normalise, scan, selection, structure, term as t
 from .key_sum import over_keys
 from .laws import Law as TensorLaw
+from .scalar import powers
 
 
 @dataclass(frozen=True)

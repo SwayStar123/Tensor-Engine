@@ -1,7 +1,6 @@
 /- Scalar transfer obligations, for arbitrary entries. Kernel arithmetic is real except
    for literal conversion, possible underflow to zero, and the centring residue below. -/
 import Mathlib.Data.Nat.Find
-import Mathlib.Algebra.Group.Nat.Even
 import Mathlib.Algebra.Order.BigOperators.Group.List
 import Mathlib.Basic.Real.Basic
 import Mathlib.Tactic.Linarith

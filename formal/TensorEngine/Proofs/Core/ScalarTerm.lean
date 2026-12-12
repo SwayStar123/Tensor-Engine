@@ -1,7 +1,7 @@
 /- Scalar interpretation of a tensor program. Tensor sets range over all entries
    and all shapes covered by the same input facts. None is a masked entry. -/
 import Mathlib.Data.List.Induction
-import TensorEngine.Core.ScalarKeys
+import TensorEngine.Core.ScalarTerm
 import TensorEngine.Proofs.Core.Scalar
 
 namespace TensorEngine.Core.Scalar

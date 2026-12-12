@@ -40,7 +40,7 @@ from tensor_engine.claims import attainment
 from tensor_engine.claims.core import Bounds
 from tensor_engine.nondegeneracy import witnesses
 from tensor_engine.onset import DegenerateInit, zero_at_init
-from tensor_engine.provenance import grows, memoized
+from tensor_engine.provenance import grows, memoized, scoped
 from tensor_engine.claims.positivity import (ATTAIN_KINDS, ATTAINS, ATTEND_NOISE_LOWER, CONTRACT_SELF_LOWER,
                                              L2_NORM_BACKWARD_LOWER_INIT, L2_NORM_OUTPUT_LOWER, LERP_LOWER,
                                              MUL_LOWER_GLU, NONCANCEL_CORRELATED, NORMALIZED_RESIDUAL_FORWARD_LOWER,
@@ -49,6 +49,7 @@ from tensor_engine.claims.positivity import (ATTAIN_KINDS, ATTAINS, ATTEND_NOISE
                                              SOFTMAX_BACKWARD_LOWER_INIT, SOFTMAX_SPREAD_LOWER, attains)
 from tensor_engine.claims.streammix import ATTAINS_ENTRIES as STREAMMIX_ATTAINS
 from tensor_engine.graph import AVERAGED, Tensor, total_size
+from tensor_engine.physical_layout import holds_features
 from tensor_engine import solve
 from tensor_engine.solve import Infeasible, derive, resolve_assumptions
 from tensor_engine.primitives.base import entry_ceiling, entry_tail
@@ -266,10 +267,12 @@ def _deviation_variants(symbolic, op, direction, channel, a, p, present, sign):
 
 def _default_assumptions(graph, defaults):
     if graph not in defaults:
-        defaults[graph] = resolve_assumptions(graph, SYM_ASSUMPTIONS[0])
+        with scoped({}):
+            defaults[graph] = resolve_assumptions(graph, SYM_ASSUMPTIONS[0])
     return defaults[graph]
 
 
+@memoized({})
 def rule_keys(ops, defaults=None, copy: bool = False) -> dict:
     """Every (op kind, direction, source, term index, role) the rules return on these (op, graph) pairs, with an example op;
     the assumptions resolve on the op's graph (once per graph). A term through an unattained claim's unlisted key
@@ -279,9 +282,8 @@ def rule_keys(ops, defaults=None, copy: bool = False) -> dict:
     keys, resolved, symbolic, table = {}, {}, attainment.Symbolic(), attainment.attains_table()
     for op, graph in ops:
         if graph not in resolved:
-            with memoized({}):
-                resolved[graph] = [_default_assumptions(graph, defaults),
-                                   *(resolve_assumptions(graph, a) for a in SYM_ASSUMPTIONS[1:])]
+            resolved[graph] = [_default_assumptions(graph, defaults),
+                               *(resolve_assumptions(graph, a) for a in SYM_ASSUMPTIONS[1:])]
         assumptions = list(resolved[graph])
         if op.kind in ("linear", "mix"):
             over = op.attrs["over"] if op.kind == "mix" else summed_side(op)
@@ -550,7 +552,12 @@ def _with_divisor(make, builder: str, overrides: dict) -> Graph:
                                 if isinstance(v, _Derived) else v for name, v in overrides.items()})
         out = original(*bound.args, **bound.kwargs)
         g = next(iter(bound.arguments.values()))
-        g.loss(g.linear(g.norm(out, "divisor"), g.dim("divisor_out"), "W_divisor"), CROSS_ENTROPY)
+        # Both the divisor and its readout operate on a trailing feature block.
+        x = out
+        if (layout := out.physical_layout) and layout[-len(out.dims):] != out.dims:
+            order = sorted(range(len(layout)), key=lambda i: holds_features(layout[i]))
+            x = g.reshape(out, out.dims, "divisor_input", order=order)
+        g.loss(g.linear(g.norm(x, "divisor"), g.dim("divisor_out"), "W_divisor"), CROSS_ENTROPY)
         return out
 
     with _patched(builder, call):

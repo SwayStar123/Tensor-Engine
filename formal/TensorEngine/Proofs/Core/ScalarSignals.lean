@@ -1,7 +1,8 @@
 /- A reported floor must originate in an actual clamp or reciprocal root.
    A reported RMS form needs the self-paired raw source, not a shifted numerator.
    Epsilon dominance travels independently of exact zeros of whole tensors. -/
-import TensorEngine.Proofs.Core.ScalarTerm
+import Mathlib.Data.List.Induction
+import TensorEngine.Core.ScalarTerm
 
 namespace TensorEngine.Core.Scalar
 
