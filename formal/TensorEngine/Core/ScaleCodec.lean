@@ -8,11 +8,6 @@ namespace TensorEngine.Core.ScaleCodec
 
 open TensorEngine.Rules TensorEngine.Core.Protocol
 
-def hexDigit (c : Char) : Option Nat :=
-  if '0' ≤ c && c ≤ '9' then some (c.toNat - '0'.toNat)
-  else if 'A' ≤ c && c ≤ 'F' then some (c.toNat - 'A'.toNat + 10)
-  else none
-
 /-- `%XX` escapes decoded as UTF-8 bytes. -/
 def unescape (t : String) : Except String String := do
   let rec go : List Char → ByteArray → Except String ByteArray
@@ -36,19 +31,20 @@ where
 
 /-- A monomial, put in canonical form (`Exp.normalize`; a repeated axis is refused). -/
 def mono : Parser Exp := do
-  let pairs ← repeatP (do
+  let pairs ← boundedList (do
     let a ← StateT.lift (unescape (← token))
-    let num ← int
-    let den ← nat
-    if den == 0 then throw "a zero denominator"
-    pure (a, mkRat num den)) (← nat)
+    pure (a, ← rat))
   if (pairs.map (·.1)).eraseDups.length != pairs.length then throw "a repeated axis"
   pure (Exp.normalize pairs)
 
-def scale : Parser Scale := do repeatP (do repeatP mono (← nat)) (← nat)
+def scale : Parser Scale := boundedList (boundedList mono)
+
+private def showInt (n : Int) : String :=
+  if n.natAbs.log2 < 2048 then toString n
+  else (if n < 0 then "-0x" else "0x") ++ (String.ofList (Nat.toDigits 16 n.natAbs)).toUpper
 
 def showMono (m : Exp) : String :=
-  " ".intercalate (toString m.length :: m.flatMap fun (a, q) => [escape a, toString q.num, toString q.den])
+  " ".intercalate (toString m.length :: m.flatMap fun (a, q) => [escape a, showInt q.num, showInt q.den])
 
 def showScale (s : Scale) : String :=
   " ".intercalate (toString s.length :: s.flatMap fun g => toString g.length :: g.map showMono)
