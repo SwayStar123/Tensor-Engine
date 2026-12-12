@@ -312,7 +312,8 @@ lemma conventionI_centers_eq_balanced (n : PosProfile C) :
     have hk' : k < K := hk
     have hp : P.popWith p (fun _ => none) k = P.popWith q (fun _ => none) k := ih hk'.le
     change P.popWith p (fun _ => none) (k+1) = P.popWith q (fun _ => none) (k+1)
-    simp only [Program.popWith, hp, he k hk']
+    unfold Program.popWith at hp
+    simp only [Program.popWith, BorelFeedback.Program.evolve, hp, he k hk']
 
 lemma conventionI_realLimit_eq_balanced (n : PosProfile C) :
     P.realLimit (sourceScales P (transposeScales P K n)) c f =

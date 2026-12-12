@@ -59,25 +59,18 @@ lemma square_gate (j : ℕ) (x : Row j) (t : Row L) :
 
 lemma square_population_block (μ : Measure (Row k)) (θ : Row L) :
     (squareInstance P).momentBlock μ θ (fun _ => none) = P.popScalars μ θ := by
-  simp only [Program.momentBlock, BorelFeedback.Program.popScalars, square_time, square_scalar,
-    square_momentClass, square_mask]
-  congr 1
-  funext t j
-  by_cases hj : P.time j = k
-  · simp only [dite_eq_left hj]
-    cases P.scalar j <;> rfl
-  · simp only [dite_eq_right hj]
+  have hm : (fun j => (squareInstance P).mask ((squareInstance P).momentClass j) (k := k)) =
+      (fun _ : Fin L => id) := funext fun _ => funext (square_mask P)
+  unfold Program.momentBlock
+  rw [hm]
+  rfl
 
 lemma square_population (k : ℕ) : (squareInstance P).pop unitScales k = P.pop k := by
-  induction k with
-  | zero =>
-    simp [Program.pop, Program.popWith, BorelFeedback.Program.pop, square_population_block]
-  | succ k ih =>
-    have ih' : (squareInstance P).popWith unitScales (fun _ => none) k = P.pop k := ih
-    simp only [Program.pop, Program.popWith]
-    rw [ih']
-    simp only [BorelFeedback.Program.pop, square_gate, square_population_block,
-      square_tr, square_mat, unitScales]
+  have hg : (squareInstance P).gate = P.input :=
+    funext fun j => funext fun u => funext (square_gate P j u)
+  unfold Program.pop Program.popWith
+  simp only [hg, square_population_block]
+  rfl
 
 lemma square_freeze (a : ℕ) : (squareInstance P).freeze unitScales a = P.freeze a := by
   funext x
@@ -183,11 +176,6 @@ lemma square_reducedLaw_map (k : ℕ) :
   rw [square_population, Measure.map_map (measurable_rowCast (square_pos_card P k))
     (measurable_pi_iff.2 fun _ => measurable_pi_apply _)]
   congr 1
-  have hf (S : Finset (Fin k)) (hS : P.pos k = S) :
-      cast (congrArg (fun J : Finset (Fin k) => Row (Fintype.card ↑J)) hS) ∘ pick (P.pos k) = pick S := by
-    subst S
-    rfl
-  exact hf _ (square_pos P k).symm
 
 /-- An exact-span hypothesis transported between aligned finite coordinate types. -/
 private def uniformSpan {d e : ℕ} (μ : Measure (Row d)) (θ : Row L)

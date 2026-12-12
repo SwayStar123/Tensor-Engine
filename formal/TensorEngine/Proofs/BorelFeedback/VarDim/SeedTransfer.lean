@@ -17,7 +17,7 @@ private lemma scalar_override {η₀ η : Fin L → Option ℝ}
     (hs : ∀ j, (η j).isSome = (η₀ j).isSome) (n : PosProfile C)
     {k N : ℕ} (G : Fin N → Row k) :
     (P.seeded η₀).scalarsWith n η G = (P.seeded η).scalarsWith n (fun _ => none) G := by
-  unfold Program.scalarsWith
+  unfold Program.scalarsWith BorelFeedback.Program.sampleFold
   congr 1
   funext t j
   have he := hs j

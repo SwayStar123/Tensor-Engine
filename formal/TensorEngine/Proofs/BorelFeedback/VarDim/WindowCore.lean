@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.BorelFeedback.ProgramMeasurability
 import TensorEngine.Proofs.BorelFeedback.FiniteSpanBorel
 import TensorEngine.Proofs.BorelFeedback.VarDim.ActiveWindow
 
@@ -46,25 +47,12 @@ lemma valid_jointBorel (h : Valid P p q K) : P.jointBorel K := by
     | map Φ => trivial
     | moment ψ => exact hj.1
 
-private lemma measurable_window_fold {Ω α : Type*} [MeasurableSpace Ω] [MeasurableSpace α] (n : ℕ) :
-    ∀ f : Fin n → Ω → α → α,
-      (∀ i (x : Ω → α), Measurable x → Measurable (fun ω => f i ω (x ω))) →
-        ∀ x : Ω → α, Measurable x → Measurable (fun ω => Fin.foldl n (fun s i => f i ω s) (x ω)) := by
-  induction n with
-  | zero =>
-    intro f hf x hx
-    simpa using hx
-  | succ n ih =>
-    intro f hf x hx
-    simpa only [Fin.foldl_succ] using ih (fun i => f i.succ)
-      (fun i => hf i.succ) (fun ω => f 0 ω (x ω)) (hf 0 x hx)
-
 /-- Empirical feedback scalars are a finite fold of measurable window averages. -/
 lemma measurable_window_scalars_with (h : P.jointBorel K) (n : PosProfile C)
     (seed : Fin L → Option ℝ) (N k : ℕ) :
     Measurable (P.scalarsWith n seed (k := k) (N := N)) := by
-  unfold Program.scalarsWith
-  apply measurable_window_fold
+  unfold Program.scalarsWith BorelFeedback.Program.sampleFold
+  apply measurable_fin_fold
   · intro j x hx
     split_ifs with hj
     · have hvalue : Measurable fun G : Fin N → Row k =>
@@ -96,6 +84,8 @@ lemma measurable_window_scalars_with (h : P.jointBorel K) (n : PosProfile C)
       · subst i
         simp only [Function.update_self]
         convert hvalue using 1
+        funext G
+        cases seed j <;> cases P.scalar j <;> rfl
       · simp only [Function.update_of_ne hi]
         exact (measurable_pi_apply i).comp hx
     · exact hx
@@ -124,7 +114,7 @@ lemma window_scalars_prefix (n : PosProfile C) (seed : Fin L → Option ℝ)
       P.scalarsWith n seed (fun i => GenX.restrRow hak (G i)) j = P.scalarsWith n seed G j := by
   let R (t t' : Row L) := ∀ j : Fin L, P.time j ≤ a → t j = t' j
   change R _ _
-  unfold Program.scalarsWith
+  unfold Program.scalarsWith BorelFeedback.Program.sampleFold
   apply scalar_fold_relation R L
   · intro i x y hxy j hj
     by_cases hij : j = i

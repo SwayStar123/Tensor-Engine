@@ -64,7 +64,7 @@ private lemma population_finite (P : Program C M L) (p : Scales) (k : ℕ) :
     infer_instance
   | succ k ih =>
     letI : IsFiniteMeasure (P.pop p k).law := ih
-    simp only [Program.pop, Program.popWith] at ih ⊢
+    simp only [Program.pop, Program.popWith, BorelFeedback.Program.evolve] at ih ⊢
     infer_instance
 
 open scoped Matrix.Norms.Elementwise in

@@ -52,7 +52,7 @@ lemma mask_permuteRows {k : ℕ} (G : Fin (Width n) → Row k) (c : C) (i : Fin 
 /-- Interleaved moments average within their own permuted windows; scalar maps see the same prefix. -/
 lemma scalars_permuteRows {k : ℕ} (G : Fin (Width n) → Row k) :
     P.scalars n (permuteRows P n π G) = P.scalars n G := by
-  simp only [Program.scalars, Program.scalarsWith]
+  simp only [Program.scalars, Program.scalarsWith, BorelFeedback.Program.sampleFold]
   congr 1
   funext t j
   split_ifs with hj

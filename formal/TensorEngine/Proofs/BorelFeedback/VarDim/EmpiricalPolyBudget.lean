@@ -59,10 +59,6 @@ lemma WidthPoly.pow {f : ∀ n : PosProfile C, Draw M n → ℝ} (hf : WidthPoly
   | zero => simpa only [pow_zero] using WidthPoly.const (M := M) (C := C) 1
   | succ q ih => simpa only [pow_succ] using ih.mul hf
 
-lemma WidthPoly.budget : WidthPoly (widthEntryBudget (C := C) (M := M)) := by
-  refine ⟨1,zero_le_one,1,fun n W => ?_⟩
-  rw [abs_of_nonneg (zero_le_one.trans (widthEntryBudget_one_le _ _)),pow_one,one_mul]
-
 lemma globalPoly_growth {a b : ℕ} {f : Row a × Row b → ℝ} (hf : GlobalPoly f) :
     ∃ A : ℝ, 0 ≤ A ∧ ∃ d : ℕ, ∀ u t, |f (u,t)| ≤ A*(1+‖u‖+‖t‖)^d := by
   obtain ⟨A,hA,d,hf⟩ := PolyBounded.exists_nonneg hf
@@ -181,7 +177,7 @@ lemma width_poly_scalars (h : P.globalPoly K) (hk : k ≤ K)
         (fun n W => step (J 0) n W (t n W)) (hBound (J 0) t h)
   have hStep (n : PosProfile C) (W : Draw M n) :
       P.scalars n (G n W) = Fin.foldl L (fun s j => step j n W s) 0 := by
-    simp only [Program.scalarsWith]
+    simp only [Program.scalarsWith, BorelFeedback.Program.sampleFold]
     congr 1
     funext t j
     by_cases hj : P.time j ≤ k
