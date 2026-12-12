@@ -1389,6 +1389,7 @@ formal/TensorEngine/Proofs/Core/ScalarFlat.lean
 formal/TensorEngine/Proofs/Core/ScalarJet.lean
 formal/TensorEngine/Proofs/Core/ScalarKeys.lean
 formal/TensorEngine/Proofs/Core/ScalarProject.lean
+formal/TensorEngine/Proofs/Core/ScalarReply.lean
 formal/TensorEngine/Proofs/Core/ScalarSweep.lean
 formal/TensorEngine/Proofs/Core/ScalarTerm.lean
 formal/TensorEngine/Proofs/Core/Scale.lean
