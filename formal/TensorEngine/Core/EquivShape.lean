@@ -62,6 +62,9 @@ def exchange (p : Program) : List Nat :=
   match node p.t p.t.root with
   | .co _ "add" [a,b] | .co _ "mul" [a,b] =>
     if direct p.t a == some 0 && direct p.t b == some 1 then [0,1] else []
+  | .move _ ((_,_,.part l ..) :: _) =>
+    let ds := p.xs.map Term.names
+    if (labelOf p.t l).sort == .feature && ds.all (· == ds.headD []) then List.range ds.length else []
   | _ => []
 
 def scalarFactor (p : Program) : Bool :=
@@ -158,5 +161,40 @@ def carriers (p : Program) : List Nat := Id.run do
     | _ => pure ()
     vs := vs.push ins
   return (List.range p.xs.length).filter (vs.getD p.t.root []).contains
+
+end TensorEngine.Core.Equiv
+
+namespace TensorEngine.Core.Equiv
+open Term
+
+/-- A normalising quotient, on its domain. A nonzero offset in the sum
+    destroys the fixed-sum identity. -/
+def fixedSums (p : Program) : List Nat := Id.run do
+  let .co _ "div" [a,b] := node p.t p.t.root | return []
+  let d := match node p.t b with
+    | .co _ "add" [s,e] => if ["zero","numericZero"].contains (p.tag e) then s else b
+    | _ => b
+  let .red _ [axis] y true := node p.t d | return []
+  if y != a || (p.detail.getD d {}).groups != 1 then return []
+  return p.y.zipIdx.filterMap fun ((_,l),j) => if l == axis then some j else none
+
+/-- Independent coordinate scales commute with homogeneous pointwise maps
+    and with motion off those coordinates. A pure row-major feature regroup
+    may split the independent rows into digits. -/
+def coordinateMap (p : Program) : Bool := Id.run do
+  if p.xs.length != 1 || p.param then return false
+  let mut regroup := false
+  let mut direct := true
+  for x in p.t.nodes do
+    match x with
+    | .input .. => pure ()
+    | .move _ [(_,_,.radix xs ys)] =>
+      if !(xs ++ ys).all (fun l => (labelOf p.t l).sort == .feature) then return false
+      regroup := true
+    | .move _ [(_,_,.affine ..)] | .move _ [(_,_,.roll ..)] | .co .. | .pred .. | .leaf .. | .table .. =>
+      direct := false
+    | _ => return false
+  if regroup then return direct
+  return (p.xs.headD []).map Prod.fst == p.y.map Prod.fst
 
 end TensorEngine.Core.Equiv

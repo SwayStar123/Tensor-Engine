@@ -165,11 +165,6 @@ class Concat(Gather, Primitive):
             return ()
         return self.assumes
 
-    def exchangeable_inputs(self, op):
-        """Feature parts of equal dims: permuting them permutes the output's features, which its rules read alike."""
-        alike = op.attrs["along"] == "features" and len({x.dims for x in op.inputs}) == 1
-        return tuple(range(len(op.inputs))) if alike else ()
-
     def capture_law(self, op, laws, scales):
         # a part's energy share is its size times its squared scale
         return join_scaled(laws, [t.size + scales[t.name] * 2 for t in op.inputs])

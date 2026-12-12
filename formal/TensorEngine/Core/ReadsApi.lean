@@ -280,11 +280,14 @@ def sign : Parser Equiv.Sign := do
 def actions (p : Equiv.Program) : Parser String := do
   match ← token with
   | "shifts" =>
+    let joinFeatures := match Term.node p.t p.t.root with
+      | .move _ ((_,_,.part l ..) :: _) => (labelOf p.t l).sort == .feature
+      | _ => false
     let transfer := fun j => [Equiv.Axis.positions, .features, .keys].map fun a =>
       match Equiv.Shift.infer p j a with
       | .fixed => "0"
       | .same => "1"
-      | .translated => if a == .keys && !p.t.labels.any (·.sort == .key) then "_" else "2"
+      | .translated => if a == .keys && !joinFeatures && !p.t.labels.any (·.sort == .key) then "_" else "2"
       | _ => "_"
     return " ".intercalate ((List.range p.xs.length).flatMap transfer)
   | "identical" =>
@@ -303,7 +306,12 @@ def actions (p : Equiv.Program) : Parser String := do
       showBit (Equiv.diagonal p), showBit (Equiv.scalarFactor p), (z.value.map toString).getD "_",
       showList toString (Equiv.exchange p), showList Prod.fst axes,
       showList Prod.fst (p.y.filter fun (_,l) => Equiv.slice p l), showList id (Equiv.blocked p),
-      showList toString (Equiv.carriers p)]
+      showList toString (Equiv.carriers p), showList toString (Equiv.fixedSums p)]
+  | "coordinate" =>
+    let dims ← repeatP token (← nat)
+    let w := Equiv.Weight.infer p true
+    let free := Equiv.coeff w.degree 0 == 1 && w.ties.all (fun t => Equiv.coeff t 0 == 0)
+    return if free && Equiv.coordinateMap p && !dims.any (Equiv.blocked p).contains then "0" else "_"
   | "scale" =>
     let w := Equiv.Weight.infer p (← bit)
     let ties := Equiv.Weight.equations p.count w

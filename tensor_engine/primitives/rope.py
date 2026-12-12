@@ -129,9 +129,6 @@ class Rope(Primitive):
     def linear_inputs(self, op):
         return (0,)
 
-    def coordinate_scale_input(self, op, dims):
-        return 0 if op.attrs["over"] not in dims else None
-
     def dependence(self, op):
         return Dependence()     # an orthogonal map of its one input at each position
 

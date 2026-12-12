@@ -113,6 +113,16 @@ class Fac(Term):
 
 
 @dataclass(frozen=True, eq=False)
+class Numeric:
+    """A traced scalar coefficient evaluated at the target build."""
+    op: object
+    attribute: str
+
+    def __call__(self, ctx):
+        return ctx.numeric(self.op, self.attribute)
+
+
+@dataclass(frozen=True, eq=False)
 class Const(Term):
     value: object = None        # fixed or ctx -> its value
     like: Input | None = None   # shape only

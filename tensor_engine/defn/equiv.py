@@ -19,6 +19,8 @@ def _detail(t):
         return "zero"
     if isinstance(t, term.Co) and t.fn == "clamp" and not t.attr:
         return "zero"
+    if isinstance(t, term.Const) and isinstance(t.value, term.Numeric) and not t.value.op.attrs[t.value.attribute]:
+        return "numericZero"
     if isinstance(t, term.Red):
         return f"red {t.how} {t.groups}"
     if isinstance(t, term.Move) and isinstance(t.ix, term.Aff) and t.ix.fill:
@@ -94,6 +96,7 @@ class Shape(NamedTuple):
     slices: tuple[str, ...] = ()
     blocked: tuple[str, ...] = ()
     carried: tuple[int, ...] = ()
+    fixed: tuple[int, ...] = ()
 
 
 @core.verified(lambda op: Shape())
@@ -108,7 +111,7 @@ def _shape(program):
     i = next(tokens)
     return Shape(*flags, () if i == "_" else (int(i),), _items(tokens, int),
                  _items(tokens, core._unname), _items(tokens, core._unname), _items(tokens, core._unname),
-                 _items(tokens, int))
+                 _items(tokens, int), _items(tokens, int))
 
 
 def _pinned(op):
@@ -179,3 +182,9 @@ def inherit(op, out, direct, own, rule):
                        *(core._fraction(t.get(j, 0)) for t in ties), str(int(rule is not None and j in rule.stated))])
     tokens = iter(_ask(" ".join(fields)).split())
     return [frozenset(_items(tokens, str)) for _ in range(int(next(tokens)))]
+
+
+@core.verified(lambda op, dims: None)
+def coordinate(op, dims):
+    answer = _ask(_program(op) + " coordinate " + _list([core._name(d.name) for d in dims]))
+    return None if answer == "_" else int(answer)

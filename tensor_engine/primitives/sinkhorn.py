@@ -196,7 +196,7 @@ class Sinkhorn(Primitive):
     def fixed_sums(self, op):
         # the final column step makes the sums over the row axis s / (s + eps): exactly one only for eps = 0
         exact = "eps_zero_column_sums_one" in SINKHORN_EXECUTED.facts
-        return frozenset({len(op.output.dims) - 2}) if op.attrs["eps"] == 0 and exact else frozenset()  # rows: 2nd last
+        return super().fixed_sums(op) if exact else frozenset()
 
     def mixing_bound(self, op, source, composition_depth=None):
         if source != op.attrs["rows"].name:
@@ -315,7 +315,7 @@ class Sinkhorn(Primitive):
         cols = term.feature(op.attrs["cols"], "/column", attr=("cols", 0))
         lead = term.features(op.inputs[0].dims[:-2])
         logits = term.Input((term.B, term.P, *lead, rows, cols), 0)
-        eps = term.Const((), lambda ctx: ctx.numeric(op, "eps"))
+        eps = term.Const((), term.Numeric(op, "eps"))
         iters = op.attrs["iters"]
 
         def normalise(x, axis, name):

@@ -362,5 +362,12 @@ namespace TensorEngine.Core.Equiv
 #print axioms Shift.centered
 #print axioms Shift.normalized
 #print axioms fixed_of_equivariant
+#print axioms Shift.reduce_sound
+#print axioms degree_add
+#print axioms degree_mul
+#print axioms coordinate_order
+#print axioms fixed_sum
+#print axioms contract_permutation
+#print axioms joint
 
 end TensorEngine.Core.Equiv

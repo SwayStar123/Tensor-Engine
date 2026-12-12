@@ -942,7 +942,7 @@ class Primitive:
     def coordinate_scale_input(self, op: Op, dims: set) -> int | None:
         """Input whose independent ``dims`` scales remain independent at the output; default: none.
         Top: no input's scales are retained (`score_clip` keeps no rows)."""
-        return None
+        return equiv.coordinate(op, dims)
 
     def reads_rows(self, op: Op) -> bool:
         """Whether the op reads its lone input, built from token ids, by row lookup: the TP limit then holds that input
@@ -1436,7 +1436,7 @@ class Primitive:
     def fixed_sums(self, op: Op) -> frozenset[int]:
         """The output's axes (positions in its dims) whose sum is exactly input-independent in the executed output.
         Top: every sum read as input-dependent."""
-        return frozenset()
+        return frozenset(equiv.shape(op).fixed)
 
     def mixing_bound(self, op: Op, source: str, composition_depth: Mono | None = None) -> MixingBound | None:
         """When ``source`` is the summed axis of a stream mixing: how the executed matrix acts (`MixingBound`); None:

@@ -177,3 +177,98 @@ theorem fixed_of_equivariant {X Y : Type*} (P : X → X) (Q : Y → Y) (F : X �
   rw [← eq, copies]
 
 end TensorEngine.Core.Equiv
+
+namespace TensorEngine.Core.Equiv.Shift
+
+variable {V W : Type*} [AddCommGroup V] [AddCommGroup W]
+
+/-- Over fibres on which the shift is constant, a mean and either extremum
+    carry it unchanged. Summing can multiply it by the fibre length. -/
+theorem reduce_sound (K : AddSubgroup V) (L : AddSubgroup W) (δ : V) (ε : W)
+    (A : V →+ V) (B : W →+ W) (F : V → W) (how : String)
+    (commute : ∀ x, F (A x) = B (F x))
+    (const : ∀ x y, y - x ∈ K → F y - F x ∈ L)
+    (same : how ≠ "sum" → ∀ x, F (x + δ) = F x + ε)
+    (hd : δ ∈ K) (s : Shift) (x y : V) (h : Acts K δ A s x y) :
+    Acts L ε B (reduce how s) (F x) (F y) := by
+  cases s with
+  | fixed => exact congrArg F h
+  | unknown => trivial
+  | scaled =>
+    simp only [reduce]
+    split
+    · change y = A x at h
+      rw [h, commute]
+      rfl
+    · trivial
+  | translated =>
+    simp only [reduce]
+    split
+    · exact const x y h
+    · trivial
+  | same =>
+    change y = x + δ at h
+    subst y
+    by_cases hs : how = "sum"
+    · subst how
+      exact const _ _ (by simpa using hd : x + δ - x ∈ K)
+    · simp only [reduce]
+      split
+      · exact same hs x
+      · simp [hs, Acts]
+
+end TensorEngine.Core.Equiv.Shift
+
+namespace TensorEngine.Core.Equiv
+
+/-- Content of the capped input degree at a coordinate along any affine
+    input line. Parameters are fixed along the line. -/
+def Degree (n : ℕ) (f : ℚ → ℚ) : Prop :=
+  (n = 0 → ∀ t, f t = f 0) ∧ (n ≤ 1 → ∀ t, f t = f 0 + t * (f 1 - f 0))
+
+theorem degree_add {n m : ℕ} {f g : ℚ → ℚ} (hf : Degree n f) (hg : Degree m g) :
+    Degree (max n m) (fun t => f t + g t) := by
+  constructor
+  · intro h t
+    dsimp only
+    rw [hf.1 (by omega) t, hg.1 (by omega) t]
+  · intro h t
+    dsimp only
+    rw [hf.2 (by omega) t, hg.2 (by omega) t]
+    ring
+
+theorem degree_mul {n m : ℕ} {f g : ℚ → ℚ} (hf : Degree n f) (hg : Degree m g) :
+    Degree (min 2 (n+m)) (fun t => f t * g t) := by
+  constructor
+  · intro h t
+    dsimp only
+    rw [hf.1 (by omega) t, hg.1 (by omega) t]
+  · intro h t
+    dsimp only
+    by_cases hn : n = 0
+    · rw [hf.1 hn t, hf.1 hn 1, hg.2 (by omega) t]
+      ring
+    · have hm : m = 0 := by omega
+      rw [hg.1 hm t, hg.1 hm 1, hf.2 (by omega) t]
+      ring
+
+theorem coordinate_order (F : ℚ → ℚ) (mono : StrictMono F) (δ d : ℚ) (hd : 0 < d) :
+    StrictMono (fun x => F (x - δ) / d) := by
+  intro x y h
+  exact (div_lt_div_iff_of_pos_right hd).mpr (mono (sub_lt_sub_right h δ))
+
+theorem fixed_sum {ι : Type*} (is : Finset ι) (x : ι → ℚ) (h : ∑ i ∈ is, x i ≠ 0) :
+    ∑ i ∈ is, x i / (∑ j ∈ is, x j) = 1 := by
+  rw [← Finset.sum_div, div_self h]
+
+/-- Reindexing a contracted coordinate acts by a bijection on its fibre. -/
+theorem contract_permutation {ι : Type*} [Fintype ι] (π : ι ≃ ι) (x y : ι → ℚ) :
+    ∑ i, x (π i) * y (π i) = ∑ i, x i * y i := π.sum_comp (fun i => x i * y i)
+
+/-- Composition for a joint action on arbitrarily many operand tensors. -/
+theorem joint {ι X Y : Type*} (P : ι → X → X) (Q : Y → Y) (F : (ι → X) → Y)
+    (eq : ∀ x, F (fun i => P i (x i)) = Q (F x)) (x y : ι → X)
+    (ins : ∀ i, y i = P i (x i)) : F y = Q (F x) := by
+  rw [funext ins, eq]
+
+end TensorEngine.Core.Equiv

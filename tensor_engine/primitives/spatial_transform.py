@@ -113,9 +113,6 @@ class SpatialTransform(Gather, Primitive):
     def law(self, op, ins, sweep):
         return None if inserts_constant(op.attrs["transform"]) else super().law(op, ins, sweep)    # padding constants
 
-    def coordinate_scale_input(self, op, dims):
-        return 0 if self.rescaling(op).homogeneous else None
-
     def dependence(self, op):
         return Dependence()     # its input's entries rearranged
 

@@ -36,7 +36,7 @@ def allPinned (xs : List Weight) : Weight := (xs.map pin).foldl prod {}
 
 def radial (p : Program) (i : Nat) : Bool :=
   match node p.t i with
-  | .input .. => true
+  | .input _ ls => !(ls.any fun l => (labelOf p.t l).sort == .entries)
   | .co _ "sub" [a,b] => match node p.t b with
     | .red _ _ u _ => a == u && p.tag b == "mean" && (node p.t a matches .input ..)
     | _ => false
