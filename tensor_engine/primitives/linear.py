@@ -245,7 +245,7 @@ def _matmul(op, x, w, ctx):
     transpose = bool(op.attrs.get("execution_transpose", op.attrs.get("transpose")))
     if "embedding" in op.attrs:
         return torch_ops.embedding(x, w, ctx.factor(op), transpose=transpose, **op.attrs["embedding"])
-    if op.param.group_dims:
+    if "batched" in op.attrs:
         p = op.param
         return torch_ops.grouped(x, w, len(p.group_dims), len(p.out_dims), len(p.in_dims),
                                  op.attrs["batched"], ctx.factor(op))
@@ -619,12 +619,16 @@ class MatrixUse(Primitive):
                 if len(t.dims) < len(dims[side]):
                     raise ValueError(f"{op.output.name}: {t.name} has fewer dims than the parameter's {side}")
                 dims[side] = t.dims[len(t.dims) - len(dims[side]):]
-        sides = {side: tuple(term.feature(d, f"/{side}{j}", op.attrs["support"] if d == over else None)
-                             for j, d in enumerate(ds)) for side, ds in dims.items()}
+        # A routed group can share a dim name with an independent feature axis of each member.
+        sides = {}
+        for side, ds in dims.items():
+            routed = not p.group_dims or side == "group_dims"
+            sides[side] = tuple(term.feature(d, f"/{side}{j}", op.attrs["support"] if routed and d == over else None)
+                                for j, d in enumerate(ds))
         w = term.Param(sum(sides.values(), ()), tuple((side, j) for side, labels in sides.items()
                                                       for j in range(len(labels))))
         read, other = (sides["out_dims"], sides["in_dims"]) if transpose else (sides["in_dims"], sides["out_dims"])
-        group = sides["group_dims"]
+        group = sides["group_dims"] if "batched" in op.attrs else ()
         if kernel is not None:          # (batch, channels, *space): each position's window of the kernel's taps
             channels = group + read[:-1]
             labels = (term.B, *channels, term.P)
@@ -645,11 +649,11 @@ class MatrixUse(Primitive):
         operands = group + read if op.attrs.get("batched") else read
         prefix = tuple(term.feature(d, f"@{k}") for k, d in enumerate(x.dims[:len(x.dims) - len(operands)]))
         lookup = is_lookup_input(x)
-        ins, outs = term.laid_out(x, prefix + operands), term.laid_out(op.output, prefix + group + other)
-        if [lab for lab in ins if lab.sort != term.FEATURE] != [lab for lab in outs if lab.sort != term.FEATURE]:
-            ins, outs = (term.B, term.P, *prefix, *operands), (term.B, term.P, *prefix, *group, *other)
-        xs_ = term.Input(ins, 0, lookup)
-        y = term.ein(outs, xs_, w, name="forward",
+        ins = term.laid_out(x, prefix + operands)
+        if ins[-len(operands):] != operands:
+            ins = (term.B, term.P, *prefix, *operands)
+        outs = ins[:-len(operands)] + group + other
+        y = term.ein(outs, term.Input(ins, 0, lookup), w, name="forward",
                      grads=(None, "row gradient") if lookup else ("input gradient", "weight gradient"))
         return term.Defn(term.co("mul", y, term.Fac()), lambda xs, w_, ctx: _matmul(op, xs[0], w_, ctx))
 
