@@ -1,6 +1,7 @@
 /- Axiom checks of the verified core's soundness (`tests/test_core.py` reads them: only `propext`,
    `Classical.choice`, `Quot.sound`). -/
 import TensorEngine.Proofs.Core.Coherence
+import TensorEngine.Proofs.Core.Floor
 import TensorEngine.Proofs.Core.Gradient
 import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.Meaning
@@ -57,6 +58,7 @@ namespace TensorEngine.Core.Cert
 #print axioms propagationGain_le_whole
 #print axioms lower_share_le
 #print axioms propagationGainPart_share_free
+#print axioms floorPremised_stated
 
 end TensorEngine.Core.Cert
 
@@ -92,6 +94,12 @@ namespace TensorEngine.Core.Structure
 end TensorEngine.Core.Structure
 
 namespace TensorEngine.Rules
+
+#print axioms eval_floor_read
+#print axioms floorExact_below
+#print axioms floor_read_decided
+#print axioms floor_read_overstated
+#print axioms floor_premised_read
 
 #print axioms Exp.subst_add
 #print axioms Exp.subst_sub
