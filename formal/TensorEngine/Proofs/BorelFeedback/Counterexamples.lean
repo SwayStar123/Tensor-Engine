@@ -425,7 +425,7 @@ private lemma fresh_const_pivot {M L : ℕ} (P : Program M L) (k : ℕ)
     simp only [hS, Finset.sum_empty, sub_zero, inp, dite_eq_left le_rfl, Pi.one_apply, one_mul, hF]
   simp [Program.pivot, Programs.Measurable.qStar, hr]
 
-private lemma first_run_const {M L n : ℕ} (P : Program M L) (htr : P.tr 0 = false)
+lemma first_run_const {M L n : ℕ} (P : Program M L) (htr : P.tr 0 = false)
     (hX : ∀ (G : Fin n → Row 0) i, P.X 0 G i = 1)
     (W : Idx M n → ℝ) (i : Fin n) :
     P.run n 1 W i 0 = (1 / Real.sqrt n) * ∑ j, W (P.mat 0,i,j) := by
@@ -433,7 +433,7 @@ private lemma first_run_const {M L n : ℕ} (P : Program M L) (htr : P.tr 0 = fa
     congrFun (ClipMom.gvarsT_last (mat := P.mat) (tr := P.tr) P.X (k := 0) W) i
 
 /-- A program reading the first constant-input column has a nonzero sample mean a.s. -/
-private lemma first_sample_mean_ne_zero {L n : ℕ} (P : Program 2 L) (hn : 0 < n)
+lemma first_sample_mean_ne_zero {L n : ℕ} (P : Program 2 L) (hn : 0 < n)
     (hm : P.mat 0 = 0) (htr : P.tr 0 = false)
     (hX : ∀ (G : Fin n → Row 0) i, P.X 0 G i = 1)
     {R : (Idx 2 n → ℝ) → ℝ}
