@@ -46,10 +46,11 @@ from ..lipschitz import OpBound, extent, least
 from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, UPDATE, X, Cat, Change, Do, Expr, Flag, If, Prune, Regime,
                         Require, Str, Sum, Term, Var, averaged_product_delta, claim, common_part, present, semantics)
 from ..defn import term
+from ..index_maps import IndexMap, Map
 from .base import (AT_LEAST, EXACT, PARAM, PREMISED, Accumulation, Base, BaseValue, Dependence, Premise, Primitive,
                    UnsupportedFirstStepError, backward_coherence, rescaled, sign_symmetric_draw, stored_std,
                    weight_gradient, weight_std, use_positions, unmasked)
-from .base import forward_accumulation
+from .base import ForwardSum, forward_accumulation
 from .gaussian_input import covariance_moments, gaussian_widths, shared_map_input
 
 POOLED_FIRST_STEP = Stated(
@@ -134,6 +135,15 @@ class Pool(BaseValue, Primitive):
     normalises = (SIZE, (1,))                   # the bias, its parameter, adds to the logits
 
     builders = ("pool",)
+
+    def index_map(self, op):
+        # T / r blocks of the values' and logits' T positions; one slot a block: the weights are 1, no logit read
+        values = Map(("block", op.attrs["block"]), "all")
+        return IndexMap((values, dataclasses.replace(values, detached=one_slot(op))), None)
+
+    def forward_sums(self, op):
+        size = semantics.quantity(SIZE, op)       # the softmax's normaliser (convex weights) and the weighted values
+        return ForwardSum("denominator", size, True, None), ForwardSum("pooled values", size, False, None)
 
     def gradient_order(self, op, i):
         # one slot a block: neither the logits nor the bias move the output (a softmax over one entry is 1)

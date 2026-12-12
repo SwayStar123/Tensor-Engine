@@ -12,6 +12,7 @@ from ..exponents import ONE, is_mono
 from ..graph import count_value
 from ..lipschitz import OpBound, const, no_rule
 from ..defn import term
+from ..index_maps import IndexMap, Map
 from ..defn.layout import physical_labels
 from .base import first_order, POSITION, RELEASED, ZERO, Dependence, Primitive, own_first, passes, rescaled
 from ..rulelang import Attr, Need, linear_reduction
@@ -50,6 +51,20 @@ class PositionReduce(Primitive):
     affine = True
     claims = ("EQUICORRELATED_SUM",)
     builders = ("position_reduce",)
+
+    def index_map(self, op):
+        # the reduced axes read whole; the output keeps one position of each (keepdim), a table's rows, or none
+        layout, attrs = op.inputs[0].physical_layout, op.attrs
+        if 1 not in {axis % len(layout) for axis in attrs["reduce_axes"]}:
+            return IndexMap((Map(keys="reduce"),), None)
+        if attrs["operation"] == "table":     # row i reads the positions its nonzero entries weight
+            return IndexMap((Map(("table", tuple(frozenset(j for j, entry in enumerate(row) if entry)
+                                                 for row in attrs["table"])), "reduce"),), None)
+        return IndexMap((Map(("reduce", 1 if attrs["keepdim"] else None), "reduce"),), None)
+
+    def local_along(self, op, dim, index):
+        return False      # every position gets the reduced output's gradient
+
     output_factor = True
     assumes = (INDEPENDENT_POSITIONS,)
 

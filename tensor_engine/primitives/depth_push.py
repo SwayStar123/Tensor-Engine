@@ -22,6 +22,7 @@ from ..lipschitz import OpBound, const
 from ..rulelang import ONE_, Attr, G, Cat, Change, If, Input, Let, Ref, Str, Sum, SumGains
 from ..rulelang import semantics
 from ..defn import term
+from ..index_maps import position_wise
 from .base import first_order, MOVES_COORDINATES, Dependence, Primitive, backward_sum, gradient_formed, own_sum
 from .dependence import Gather
 from .depth_stack import DepthStack, _count_key, appended, stack_depth, stack_start
@@ -52,6 +53,9 @@ class DepthPush(Gather, Primitive):
     stream_role = "update"
 
     builders = ("depth_push",)
+
+    def index_map(self, op):
+        return position_wise(op)  # appends one position's block sum
 
     def sum_rule(self, op, d):
         """Its forward concatenates; backward, an entry's gradient sums the reads of every later block over the stack's

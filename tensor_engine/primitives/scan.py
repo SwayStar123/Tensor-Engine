@@ -1,6 +1,8 @@
 """Causal prefix scans along one physical axis of fixed extent: a prefix sum (cumsum) and a prefix product (cumprod)."""
 from __future__ import annotations
 
+from fractions import Fraction
+
 from ..objectives import CROSS_ENTROPY
 from .. import provenance, rulelang
 from ..assumptions import Stated
@@ -8,6 +10,7 @@ from ..exponents import ONE, is_mono
 from ..graph import Dim
 from ..rulelang import BOUNDED_CHANGE, DX, NOTHING, G, If, Do, Regime, Require, Str, StrIn, X
 from ..defn import term
+from ..index_maps import IndexMap, Map
 from ..defn.layout import physical_labels
 from .base import (first_order, NORMALISED, Dependence, Primitive, Sums, bounded, coupled_examples,
                    feature_axis, own_first, passes, rescaled, restricted)
@@ -48,6 +51,16 @@ class Scan(Primitive):
     first_step_excluded = "scan requires first-step gradient statistics along its axis"
 
     builders = ("scan",)
+
+    def index_map(self, op):
+        # over a position axis: the positions before each, on the position axis or another
+        if (over := op.attrs["over"]) is not None:       # each coordinate the ones before it along ``over``
+            return IndexMap((Map(passes=True, features=(("prefix", over, over, Fraction(0), Fraction(1)),)),), 1)
+        return IndexMap((Map("prefix") if op.attrs["axis"] == 1 else Map(keys="all"),), None)
+
+    def local_along(self, op, dim, index):
+        return op.attrs["over"] is not None and dim != op.attrs["over"]
+
     carries_copies = True                   # every slice of the other axes is scanned alike
 
     def copy_flow(self, op, copies, shared):
