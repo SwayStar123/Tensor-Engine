@@ -43,8 +43,7 @@ class ScoreBias(AddedParameter):
         return same_axes(op, [0]) + suffix_axes(len(op.inputs[0].dims), dims)
 
     def index_map(self, op):
-        # indexed_bias checks that the table matches both score axes, so it cannot broadcast keys.
-        return IndexMap((Map(key_injective=True),), None)
+        return IndexMap((Map(),), None)          # a (query, key) table row by relative position
 
     def hidden_after(self, op, hidden):
         if hidden == ZERO and any(row < 0 for keys in op.attrs["index_table"] for row in keys):

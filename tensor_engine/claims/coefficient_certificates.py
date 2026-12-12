@@ -139,7 +139,7 @@ from typing import TYPE_CHECKING
 
 from ..exponents import Mono
 from ..objectives import law as objective_law
-from ..objectives import ce_axis, reduction as objective_reduction
+from ..objectives import seed as objective_seed
 from ..graph import ONE_HOT, POSITION_INDEX
 from ..activations import ACTIVATIONS
 from . import act_lower
@@ -1210,19 +1210,18 @@ def _mixture(r: Reading) -> bool:
     return "exchangeable_logits" in r.assumptions
 
 
-def _loss_gradient(t, fwd, cfg: Config, law, reduction: Mono, occurrences):
-    """Per-class cross-entropy gradient times its reduction. Vanishing logits: exact; Theta(1) logits: mean square
+def _loss_gradient(t, fwd, cfg: Config, law, seed: Mono, occurrences):
+    """The cross-entropy gradient's reading, averaged over the classes, times its objective's seed
+    (`objectives.seed`, one at the base); another law has none. Vanishing logits: exact; Theta(1) logits: mean square
     within a factor 2, E|.| exact, and the gradient depends on every forward weight (``occurrences``)."""
     if law != "cross_entropy":
         return Unavailable(f"loss gradient: law {law!r} has no reading")
-    if ce_axis(t) != -1:
-        return Unavailable("loss gradient: no feature class axis")
     logits = fwd[t.name]
     if isinstance(logits, Unavailable):
         return Unavailable(f"loss gradient: {logits.reason}")
     vi = cfg.size(t.dims).inv()
     one_minus = Q(sub(ONE_E, vi.e))
-    reduced = Q(ONE_E, reduction)
+    reduced = Q(ONE_E, seed)
     ms, abs_ = vi * one_minus * reduced * reduced, vi * one_minus * C(2) * reduced
     if _dominated(logits.ms.x, Mono()) and (logits.ms_hi is None or _dominated(logits.ms_hi.x, Mono())):
         vanishing = "vanishing_logits" if logits.ms_hi is not None else "vanishing_logit_lower_bound"
@@ -1465,7 +1464,7 @@ def backward_readings(cfg: Config, fwd) -> dict[str, Reading | Unavailable]:
             occurrences += (op.param.name,)
         forward_occurrences[op.output.name] = occurrences
     out: dict[str, Reading | Unavailable] = {
-        t.name: _loss_gradient(t, fwd, cfg, objective_law(graph, t), objective_reduction(graph, t),
+        t.name: _loss_gradient(t, fwd, cfg, objective_law(graph, t), objective_seed(graph, t),
                                forward_occurrences[t.name])
         for t in graph.loss_inputs}
     parts: dict[str, list] = {}
