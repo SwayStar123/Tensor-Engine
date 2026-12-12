@@ -1233,11 +1233,13 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
     the test degree q, or max(q, p) when a moment the test depends on reads the last MatMul. Not covered: a's
     ε-dependence.
   - **Moment-free Borel rates (constant seeds).** Polynomial growth gives stretched tails on balanced boxes
-    (`vardim_borel_stretched_balanced`) and on all positive profiles forward (`vardim_borel_stretched_forward`);
+    (`vardim_borel_stretched_balanced`), with common constants for 0 < t ≤ 1 (`vardim_borel_two_scale`),
+    and on all positive profiles forward (`vardim_borel_stretched_forward`);
     integer labels give matching lower witnesses. Forward control gives log-power tails
     (`vardim_borel_controlled_log_rate`); with transposes even an integrable limit readout can fail a.s.
-    (`vardim_controlled_transpose_finite_as_failure`). One draw per profile suffices on ratio schedules
-    (`vardim_borel_distinct_ratio_as`); fresh draws have class-wide criteria (`vardim_borel_*_schedule_iff`).
+    (`vardim_controlled_transpose_finite_as_failure`). For polynomial growth with transposes allowed, or controlled
+    growth forward only, one draw per profile suffices on positive ratio schedules (`vardim_borel_distinct_ratio_as`);
+    fresh independent draws per occurrence have class-wide criteria (`vardim_borel_*_schedule_iff`).
   - **Rank-free a.s. feedback.** Proportional schedules (`classAverage_complete`, `vardim_modes`: complete, the w = m
     case of `feedback_ratio_tail`, so P72 Thm 15's pivot hypothesis is not needed there); balanced boxes at every order,
     summable schedules, one draw per profile and ratio schedules with summable w⁻ˢ (`vardim_feedback_*`; the moment-free
