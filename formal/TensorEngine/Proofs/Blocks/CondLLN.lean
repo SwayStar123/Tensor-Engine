@@ -45,7 +45,7 @@ theorem cond_lln {X : Type*} [MeasurableSpace X] (ν : Measure X) [IsProbability
       refine MemLp.of_bound hFκ.aestronglyMeasurable B (Eventually.of_forall fun ξ => ?_)
       rw [Real.norm_eq_abs]
       exact hB κ ξ
-    have h := lln_pi_gen (stdPi b) hmem hm hε
+    have h := Limits.lln_pi (stdPi b) hmem hm hε
     rw [← weightLaw_eq_pi] at h
     refine h.trans (ENNReal.ofReal_le_ofReal ?_)
     have hv : Var[F κ; stdPi b] ≤ B ^ 2 := by

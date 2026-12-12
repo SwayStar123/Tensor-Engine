@@ -191,57 +191,6 @@ lemma condSq_le {k : ℕ} {ψ : (Fin (k + 1) → ℝ) → ℝ} {L : ℝ} {p : �
         integral_mono hint ((integrable_one_add_abs_pow (2 * (p + 1)) 1).const_mul _) hpt
     _ = _ := by rw [integral_const_mul]; ring
 
-/-- Chebyshev for independent, not identically distributed coordinates: under the product of m copies of ν,
-    P(|(1/m) Σ_i h_i(y_i) − (1/m) Σ_i E h_i| ≥ ε) ≤ Σ_i E h_i² / (m² ε²). -/
-lemma cheb_pi (ν : Measure ℝ) [IsProbabilityMeasure ν] {m : ℕ} (h : Fin m → ℝ → ℝ)
-    (hh : ∀ i, MemLp (h i) 2 ν) (hm : 0 < m) {ε : ℝ} (hε : 0 < ε) :
-    (Measure.pi fun _ : Fin m => ν) {y | ε ≤ |(∑ i, h i (y i)) / m - (∑ i, ∫ x, h i x ∂ν) / m|}
-      ≤ ENNReal.ofReal ((∑ i, ∫ x, h i x ^ 2 ∂ν) / (m ^ 2 * ε ^ 2)) := by
-  set P := Measure.pi fun _ : Fin m => ν
-  have hm' : (m : ℝ) ≠ 0 := by exact_mod_cast hm.ne'
-  set g : Fin m → ℝ → ℝ := fun i x => (m : ℝ)⁻¹ * h i x with hg
-  set X : (Fin m → ℝ) → ℝ := ∑ i, fun y => g i (y i) with hXdef
-  have hXa : ∀ y, X y = ∑ i, g i (y i) := fun y => by simp [X]
-  have hX : ∀ y, X y = (∑ i, h i (y i)) / m := by
-    intro y
-    simp [hXa, g, Finset.mul_sum, div_eq_inv_mul]
-  have hmem : ∀ i, MemLp (g i) 2 ν := fun i => (hh i).const_mul _
-  have hcomp : ∀ i, MemLp (fun y : Fin m → ℝ => g i (y i)) 2 P :=
-    fun i => (hmem i).comp_measurePreserving (measurePreserving_eval _ i)
-  have hXL2 : MemLp X 2 P := by
-    rw [hXdef]
-    exact memLp_finsetSum' _ fun i _ => hcomp i
-  have hint : ∀ i, ∫ y, g i (y i) ∂P = (m : ℝ)⁻¹ * ∫ x, h i x ∂ν := by
-    intro i
-    have h' := integral_map (μ := P) (φ := fun y : Fin m → ℝ => y i) (f := g i)
-      (measurable_pi_apply i).aemeasurable
-      (by rw [(measurePreserving_eval _ i).map_eq]; exact (hmem i).aestronglyMeasurable)
-    rw [(measurePreserving_eval _ i).map_eq] at h'
-    rw [← h', integral_const_mul]
-  have hmean : P[X] = (∑ i, ∫ x, h i x ∂ν) / m := by
-    show ∫ y, X y ∂P = _
-    simp_rw [hXa]
-    rw [integral_finsetSum _ fun i _ => (hcomp i).integrable one_le_two]
-    simp only [hint, ← Finset.mul_sum]
-    field_simp
-  have hvar : Var[X; P] ≤ (∑ i, ∫ x, h i x ^ 2 ∂ν) / m ^ 2 := by
-    rw [hXdef, variance_sum_pi hmem]
-    simp only [g, variance_const_mul]
-    rw [← Finset.mul_sum, div_eq_inv_mul, inv_pow]
-    refine mul_le_mul_of_nonneg_left (Finset.sum_le_sum fun i _ => ?_) (by positivity)
-    exact (variance_le_expectation_sq (hh i).aestronglyMeasurable).trans_eq rfl
-  have hcheb := meas_ge_le_variance_div_sq hXL2 hε
-  rw [hmean] at hcheb
-  have hset : {y | ε ≤ |(∑ i, h i (y i)) / m - (∑ i, ∫ x, h i x ∂ν) / m|}
-      = {y | ε ≤ |X y - (∑ i, ∫ x, h i x ∂ν) / m|} := by
-    ext y
-    simp [hX]
-  rw [hset]
-  refine hcheb.trans (ENNReal.ofReal_le_ofReal ?_)
-  calc Var[X; P] / ε ^ 2 ≤ ((∑ i, ∫ x, h i x ^ 2 ∂ν) / m ^ 2) / ε ^ 2 :=
-        div_le_div_of_nonneg_right hvar (sq_nonneg ε)
-    _ = (∑ i, ∫ x, h i x ^ 2 ∂ν) / (m ^ 2 * ε ^ 2) := by rw [div_div]
-
 /-! ### The iterated Gaussian integral is the expectation under independent Gaussians -/
 
 lemma one_add_le_prod {k : ℕ} (u : Fin k → ℝ) (m : Fin k) : 1 + |u m| ≤ ∏ j, (1 + |u j|) := by

@@ -1683,6 +1683,7 @@ formal/TensorEngine/Proofs/LearningRateTransferSPSmallRoot.lean
 formal/TensorEngine/Proofs/Limits.lean
 formal/TensorEngine/Proofs/Limits/Clip.lean
 formal/TensorEngine/Proofs/Limits/Defs.lean
+formal/TensorEngine/Proofs/Limits/EmpiricalMean.lean
 formal/TensorEngine/Proofs/Limits/Gaussian.lean
 formal/TensorEngine/Proofs/Limits/GaussianRows.lean
 formal/TensorEngine/Proofs/Limits/MLP.lean

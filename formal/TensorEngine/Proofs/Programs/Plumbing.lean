@@ -2,13 +2,13 @@
    * `map_prod_congr`: two push-forwards of product measures agree if they agree fibre by fibre;
    * `measurePreserving_snocCol`, `weightLaw_map_init`: an n × (k+1) iid N(0, 1) array is an n × k array and
      an independent fresh column;
-   * `lln_pi_gen`: the weak law of large numbers with Chebyshev's rate for iid samples in any space;
    * `CvP`: convergence in probability to a constant (over a sequence of measure spaces), with the
      continuous-mapping lemmas (`CvP.comp`, `CvP.comp₂`), sums, and transport along measure-preserving maps: the
      instances I = `ProbRate` of the calculus of `CvI` (`Rate/CvI.lean`). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.GaussPi
 import TensorEngine.Proofs.Limits.Defs
+import TensorEngine.Proofs.Limits.EmpiricalMean
 import TensorEngine.Proofs.Programs.Rate.CvI
 
 open MeasureTheory ProbabilityTheory Filter Topology
@@ -108,58 +108,6 @@ lemma weightLaw_map_initCol (n k : ℕ) :
     exact initCol_snocCol p.1 p.2
   rw [this, Measure.map_fst_prod, measure_univ, one_smul]
 
-/-! ### The weak law of large numbers for iid samples in any space -/
-
-/-- (1/m) Σ_i ψ(y_i) under the product of m copies of ν: square integrable, mean E_ν ψ, variance Var_ν ψ / m. -/
-lemma pi_avg_gen {X : Type*} [MeasurableSpace X] (ν : Measure X) [IsProbabilityMeasure ν] {ψ : X → ℝ}
-    (hψ : MemLp ψ 2 ν) {m : ℕ} (hm : 0 < m) :
-    MemLp (fun y : Fin m → X => (∑ i, ψ (y i)) / m) 2 (Measure.pi fun _ : Fin m => ν) ∧
-    (Measure.pi fun _ : Fin m => ν)[fun y : Fin m → X => (∑ i, ψ (y i)) / m] = ∫ x, ψ x ∂ν ∧
-    Var[fun y : Fin m → X => (∑ i, ψ (y i)) / m; Measure.pi fun _ : Fin m => ν] = Var[ψ; ν] / m := by
-  set P := Measure.pi fun _ : Fin m => ν
-  have hm' : (m : ℝ) ≠ 0 := by exact_mod_cast hm.ne'
-  set g : Fin m → X → ℝ := fun _ x => (m : ℝ)⁻¹ * ψ x with hg
-  set Y : (Fin m → X) → ℝ := ∑ i, fun y => g i (y i) with hYdef
-  have hY : (fun y : Fin m → X => (∑ i, ψ (y i)) / m) = Y := by
-    funext y
-    simp [Y, g, Finset.sum_apply, Finset.mul_sum, div_eq_inv_mul]
-  rw [hY]
-  have hmem : ∀ i, MemLp (g i) 2 ν := fun i => hψ.const_mul _
-  have hcomp : ∀ i, MemLp (fun y : Fin m → X => g i (y i)) 2 P :=
-    fun i => (hmem i).comp_measurePreserving (measurePreserving_eval _ i)
-  refine ⟨?_, ?_, ?_⟩
-  · rw [hYdef]
-    exact memLp_finsetSum' _ fun i _ => hcomp i
-  · have hint : ∀ i, ∫ y, g i (y i) ∂P = (m : ℝ)⁻¹ * ∫ x, ψ x ∂ν := by
-      intro i
-      have h := integral_map (μ := P) (φ := fun y : Fin m → X => y i) (f := g i)
-        (measurable_pi_apply i).aemeasurable
-        (by rw [(measurePreserving_eval _ i).map_eq]; exact (hmem i).aestronglyMeasurable)
-      rw [(measurePreserving_eval _ i).map_eq] at h
-      rw [← h, integral_const_mul]
-    have hYa : ∀ y, Y y = ∑ i, g i (y i) := fun y => by simp [Y]
-    show ∫ y, Y y ∂P = _
-    simp_rw [hYa]
-    rw [integral_finsetSum _ fun i _ => (hcomp i).integrable one_le_two]
-    simp only [hint, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
-    field_simp
-  · rw [hYdef, variance_sum_pi hmem]
-    simp only [g, variance_const_mul, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul]
-    field_simp
-
-/-- Weak law of large numbers with Chebyshev's rate, for iid samples in any measurable space. -/
-lemma lln_pi_gen {X : Type*} [MeasurableSpace X] (ν : Measure X) [IsProbabilityMeasure ν] {ψ : X → ℝ}
-    (hψ : MemLp ψ 2 ν) {m : ℕ} (hm : 0 < m) {ε : ℝ} (hε : 0 < ε) :
-    (Measure.pi fun _ : Fin m => ν) {y | ε ≤ |(∑ i, ψ (y i)) / m - ∫ x, ψ x ∂ν|}
-      ≤ ENNReal.ofReal (Var[ψ; ν] / (m * ε ^ 2)) := by
-  obtain ⟨hL2, hmean, hvar⟩ := pi_avg_gen ν hψ hm
-  have hcheb := meas_ge_le_variance_div_sq hL2 hε
-  rw [hmean, hvar] at hcheb
-  refine hcheb.trans_eq ?_
-  congr 1
-  have hm' : (m : ℝ) ≠ 0 := by exact_mod_cast hm.ne'
-  field_simp
-
 /-! ### Convergence in probability to a constant -/
 
 /-- X n → c in probability under μ n (a sequence of measures, e.g. probability laws at width n). -/
@@ -191,7 +139,7 @@ lemma CvP.pi_mean {X : Type*} [MeasurableSpace X] (ν : Measure X) [IsProbabilit
     refine this.congr fun n => ?_
     rw [div_div, mul_comm (ε ^ 2)]
   · filter_upwards [eventually_gt_atTop 0] with n hn
-    exact lln_pi_gen ν hψ hn hε
+    exact Limits.lln_pi ν hψ hn hε
 
 lemma CvP.congr {X Y : ∀ n, Ω n → ℝ} {c : ℝ} (hXY : ∀ n ω, X n ω = Y n ω) (h : CvP μ X c) :
     CvP μ Y c := Rate.CvI.congr (I := Rate.ProbRate) hXY h

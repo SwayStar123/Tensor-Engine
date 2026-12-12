@@ -27,7 +27,7 @@ theorem ntk_out_tight {φ : ℝ → ℝ} {Lφ : ℝ} (hφ : ∀ x y, |φ x - φ 
   have hg := memLp_out_row hφ ξ
   have hg0 : ∫ r, g r ∂(stdPi (d + 1)) = 0 :=
     integral_out_row hφ ξ
-  obtain ⟨hL2, hmean, hvar⟩ := pi_avg_gen (stdPi (d + 1)) hg hn
+  obtain ⟨hL2, hmean, hvar⟩ := Limits.pi_avg (stdPi (d + 1)) hg hn
   have hn' : (0 : ℝ) < n := Nat.cast_pos.2 hn
   have hsq : Real.sqrt n * Real.sqrt n = n := Real.mul_self_sqrt hn'.le
   have hs0 : Real.sqrt n ≠ 0 := (Real.sqrt_pos.2 hn').ne'

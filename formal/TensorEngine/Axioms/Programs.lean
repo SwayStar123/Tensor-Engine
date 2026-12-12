@@ -49,7 +49,6 @@ namespace TensorEngine
 #print axioms Programs.map_prod_congr
 #print axioms Programs.measurePreserving_snocCol
 #print axioms Programs.weightLaw_map_initCol
-#print axioms Programs.lln_pi_gen
 #print axioms Programs.CvP.comp₂
 #print axioms Programs.CvP.transport
 #print axioms Programs.measurable_cholRec

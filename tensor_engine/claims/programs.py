@@ -1750,7 +1750,7 @@ CLAIMS: tuple[Claim, ...] = (NETSOR_RESAMPLE_LAW, NETSOR_REUSE_MASTER_THEOREM, N
 EXTRA_THEOREMS: tuple[str, ...] = (
     "Programs.rank_one", "Programs.map_linear_orthonormal", "Programs.indepFun_linear",
     "Programs.map_prod_congr", "Programs.measurePreserving_snocCol", "Programs.weightLaw_map_initCol",
-    "Programs.lln_pi_gen", "Programs.CvP.comp₂", "Programs.CvP.transport",
+    "Programs.CvP.comp₂", "Programs.CvP.transport",
     "Programs.measurable_cholRec", "Programs.cholRec_cvp",
     "Programs.gs_orth", "Programs.gs_chol", "Programs.gs_congr",
     "Programs.gvarsT_eq_rowX", "Programs.resGen_false", "Programs.resample_law",

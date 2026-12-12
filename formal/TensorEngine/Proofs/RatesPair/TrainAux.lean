@@ -30,7 +30,7 @@ lemma pi_avg_sq_dev_gen {X : Type*} [MeasurableSpace X] (ν : Measure X) [IsProb
     (hψ : MemLp ψ 2 ν) {m : ℕ} (hm : 0 < m) (c : ℝ) :
     ∫⁻ y, ENNReal.ofReal (((∑ i, ψ (y i)) / m - c) ^ 2) ∂(Measure.pi fun _ : Fin m => ν)
       = ENNReal.ofReal (Var[ψ; ν] / m + (∫ x, ψ x ∂ν - c) ^ 2) := by
-  obtain ⟨hL2, hmean, hvar⟩ := pi_avg_gen ν hψ hm
+  obtain ⟨hL2, hmean, hvar⟩ := Limits.pi_avg ν hψ hm
   set P := Measure.pi fun _ : Fin m => ν
   set Y : (Fin m → X) → ℝ := fun y => (∑ i, ψ (y i)) / m with hYdef
   have hXc : MemLp (fun y => Y y - c) 2 P := hL2.sub (memLp_const c)
