@@ -5,9 +5,14 @@ from __future__ import annotations
 import math
 from dataclasses import replace
 
+import numpy as np
+from numpy.polynomial import Polynomial
+
 from .. import provenance, rulelang
 from ..assumptions import PRODUCT_CHANGE_MOMENTS, UNCORRELATED_COPY_GRADIENTS
 from ..capture import join_scaled, leading_indices
+from ..closed_forms import poly_mean
+from ..constants import gaussian_mean
 from ..exponents import mono_max
 from ..graph import Dim, Graph, Tensor
 from ..lipschitz import OpBound
@@ -20,6 +25,12 @@ from .base import (first_order, CARRIES, Dependence, Primitive, Sums, equal, own
 
 # the gradient to the end: claims.LERP_BACKWARD (g + sigma); to the start: dy (1 - w), at most max(g, g + sigma)
 TO_END = Term(claim("LERP_BACKWARD", g=G, sigma=SIGMA), 0, 1)
+
+
+def _factors(s):
+    """The two Gaussian multipliers as polynomials in a standard normal, with their second moments."""
+    w = Polynomial([0, s])
+    return tuple((f, poly_mean(f ** 2)) for f in (1 - w, w))
 
 
 class Lerp(Primitive):
@@ -155,16 +166,12 @@ class Lerp(Primitive):
         """(1 - w) a + w b with a random weight of std s independent of a and b, and a and b uncorrelated at a position
         (an approximation): E[out^2] = (1 + s^2) a^2 + s^2 b^2."""
         (ra, pa), (rb, pb) = xs
-        s2 = weight_std(op, ctx) ** 2
-        power = (1 + s2) * ra * ra + s2 * rb * rb
-        return math.sqrt(power), ((1 + s2) * ra * ra * pa + s2 * rb * rb * pb) / power
+        (_, fa), (_, fb) = _factors(weight_std(op, ctx))
+        ma, mb = fa * ra * ra, fb * rb * rb
+        return math.sqrt(ma + mb), (ma * pa + mb * pb) / (ma + mb) if ma + mb else 0.0
 
     def first_step(self, op, xs, y, sc):
         from ..use_kernels import mean_offdiagonal
-        import numpy as np
-        from numpy.polynomial import Polynomial
-        from ..closed_forms import poly_mean
-        from ..constants import gaussian_mean
 
         from ..step_constants import (GradientLaw, Stat, StepRule, dense_columns, folded_mean, mix_uses, population_gradient,
                                       scaled, sign_mean, sum_flags, sum_kurtosis)
@@ -174,12 +181,12 @@ class Lerp(Primitive):
         ma, mb = a.rms ** 2, b.rms ** 2
         # a + w (b - a) with w independent of a, b: E out^2 = (1 + s^2) ma + s^2 mb (as `predict`); the gradient to a is
         # (1 - w) g, to b is w g (claim LERP_BACKWARD), the weight's is Sum g (b - a) (claim GAIN_PARAM_GRADIENT)
-        uses = mix_uses(sc, [(a, (1 + s * s) * ma), (b, s * s * mb)]) if ma + mb > 0 else None
+        (start, fa), (end, fb) = _factors(s)
+        power = fa * ma + fb * mb
+        uses = mix_uses(sc, [(a, fa * ma), (b, fb * mb)]) if power else None
         # given w, an output entry is Gaussian of mean square m(w) = (1 - w)^2 ma + w^2 mb (a, b independent Gaussians), w
         # Gaussian over the entries: E|out| = sqrt(2/pi) E sqrt(m(w)), E out^4 = 3 E m(w)^2 (a scale mixture, not a Gaussian)
-        w = Polynomial([0, s])
-        variance = (1 - w) ** 2 * ma + w ** 2 * mb
-        power = poly_mean(variance)
+        variance = start ** 2 * ma + end ** 2 * mb
         kurt = 3 * poly_mean(variance ** 2) / power ** 2 if power else 3.0
         # Resolve sqrt(variance) even as its minimum becomes a cusp. On dyadic panels outside the central
         # radius 2^-28 both roots are >= 3 half-widths away: on a disk of 2.9 half-widths the integrand
@@ -207,15 +214,14 @@ class Lerp(Primitive):
                                corr=sc.pair_correlation(diff), coherence=sc.coherence(op, diff, g), mean=mean,
                                mean_sd=spread)
 
-        def through(g, f):
+        def through(g, f, m2):
             """g times a factor f(w) of the Gaussian weight (the gradient to one end, claim LERP_BACKWARD): a scale mixture, with
             the second moment E f^2, E|f g| = E|f| E|g| and the kurtosis kurt_g E f^4 / (E f^2)^2."""
-            m2 = poly_mean(f ** 2)
             return replace(g, rms=g.rms * math.sqrt(m2), abs_mean=g.abs * folded_mean(float(f(0)), s),
                            kurt=g.kurt * poly_mean(f ** 4) / m2 ** 2 if m2 else 3.0)
-        return StepRule(lambda g: (through(g, 1 - w), through(g, w)), gradient=gradient,
+        return StepRule(lambda g: (through(g, start, fa), through(g, end, fb)), gradient=gradient,
                         abs_mean=abs_mean, kurt=kurt, uses=uses,      # (1 - w) a + w b
-                        **sum_flags([scaled(a, math.sqrt(1 + s * s)), scaled(b, s)]))
+                        **sum_flags([scaled(a, math.sqrt(fa)), scaled(b, s)]))
 
     def limit(self, op, model, xs, layer, name):
         """a + w (b - a): the difference (linear), its product with the weight (bilinear, the weight broadcast over the
