@@ -3,11 +3,11 @@ from __future__ import annotations
 
 from ..objectives import CROSS_ENTROPY
 from ..defn import movement, term
-from .. import rulelang
+from ..defn import rules as exponents
 from ..errors import DerivationError, FirstStepRefused, UnlinkedAxes
 from ..graph import Dim
 from ..index_maps import IndexMap, Map
-from .base import MOVES_COORDINATES, Dependence, Primitive, Sums, own_first, passes
+from .base import MOVES_COORDINATES, Dependence, Primitive, Sums, own_first
 from .dependence import Gather
 from .spatial_pool import _pair, covers
 
@@ -19,9 +19,8 @@ def _require_layouts(op, *layouts, refusal=UnlinkedAxes):
 
 class Unfold(Gather, Primitive):
     kind = "unfold"
-    assumes = ()
     builders = ("unfold",)
-    rule_set = rulelang.identity("unfold")        # each output entry is an input entry
+    rule_set, assumes = exponents.declare(kind, exponents.identity())
 
     sums = Sums.NONE  # a gather: its backward adds a fixed window of overlapping copies, not a scaling axis
 
@@ -52,9 +51,6 @@ class Unfold(Gather, Primitive):
     def dependence(self, op):
         # its input's entries gathered into windows; its moments are not predicted (`predict` raises)
         return Dependence()
-
-    def invariance(self, op, out, copies):
-        return [passes(out)]
 
     def defn(self, op):
         def execute(xs, w, ctx):

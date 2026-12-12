@@ -32,26 +32,18 @@ import dataclasses
 import math
 
 
-from .. import provenance, rulelang, rules
-from ..assumptions import (PRODUCT_CHANGE_MOMENTS, SPREAD_POOLING,
-                           TRAINED_GAIN_READING,
-                           Coherence)
+from .. import provenance, rules
+from ..assumptions import SPREAD_POOLING, TRAINED_GAIN_READING, Coherence
 from ..graph import DENSE, Dim, Graph, Tensor, as_dims
-from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, UPDATE, X, Cat, Change, Do, Expr, Flag, If, Prune, Regime,
-                        Require, Str, Sum, Term, Var, averaged_product_delta, claim, common_part, present, semantics)
-from ..defn import term
-from .base import (Accumulation, BaseValue, Dependence, Primitive,
-                   backward_coherence, sign_symmetric_draw, weight_gradient, weight_std, use_positions, unmasked)
+from ..rulelang import Term, Var, claim, semantics
+from ..defn import rules as exponents, term, weighted
+from .base import (Accumulation, BaseValue, Dependence, Primitive, backward_coherence, sign_symmetric_draw,
+                   weight_gradient, weight_std, use_positions)
 from .base import forward_accumulation
 
 
 SIZE = Var("block_size")        # how the entries pooled per output grow (2r with overlap: the same exponent)
 WEIGHT = Term(claim("BLOCK_SOFTMAX_WEIGHTS", size=SIZE), 0, 1)
-
-
-def _moved(change: Expr) -> Expr:
-    """The weights' change from a change of the logits (or of the bias)."""
-    return present("BLOCK_SOFTMAX_DERIVATIVE", v=change, size=SIZE)
 
 
 LOGIT_SHARE = 0.5   # the share of their base values' RMS a pool's values and logits are premised to keep
@@ -105,14 +97,9 @@ def _overlap(x, both, channel, fill):
 
 class Pool(BaseValue, Primitive):
     kind = "pool"
-    assumes = (SPREAD_POOLING, PRODUCT_CHANGE_MOMENTS)
     normalises = (SIZE, (1,))                   # the bias, its parameter, adds to the logits
 
     builders = ("pool",)
-
-    def own_stated(self, op, assumptions=None):
-        return super().own_stated(op, assumptions) + (
-            () if assumptions is None else rules.value_change_stated(semantics.quantity(SIZE, op), assumptions))
 
     @staticmethod
     def pool(graph: Graph, values: Tensor, logits: Tensor, block: Dim, name: str, overlap: bool = False,
@@ -159,34 +146,9 @@ class Pool(BaseValue, Primitive):
         return sums
 
     # ----- theory ----------------------------------------------------------------------------------------------------
-    rule_set = rulelang.RuleSet(
-        "pool",
-        # a convex combination of the block's values: their common part (relative size n^-beta/2, value_independence;
-        # the whole scale where the logits meet the values, `rules.average_coherence`, the bound of
-        # claims.ATTEND_COHERENT_BOUND per channel) is kept, the rest averages down by n^-1/2
-        # (claims.CONVEX_MEAN_PLUS_NOISE)
-        forward=Do(Regime(1, "logits"), Do(If(Flag("owns_param"), Regime(None, "positional bias"), NOTHING), Prune(
-            claim("CONVEX_MEAN_PLUS_NOISE", size=SIZE, noise=X,
-                  mean=Sum(X, If(COHERENT_AVERAGE, common_part(SIZE, "aligned"),
-                                 common_part(SIZE, Str("value_independence")))))))),
-        # a logit (or bias) change moves the weights by the softmax derivative (claims.BLOCK_SOFTMAX_DERIVATIVE); the
-        # change of the average as attention's (`averaged_product_delta`)
-        delta=Do(Require(Change(1), "logits' change of {kind} {name} must be O(1)"),
-                 Do(Require(UPDATE, "positional bias's change of {kind} {name} must be O(1)"),
-                    averaged_product_delta(WEIGHT, Cat(_moved(Change(1)), _moved(UPDATE)), X, DX, SIZE))),
-        # dv_j = p_j g (each value entry feeds one output entry); dz_j = p_j (v_j - out) g, the softmax derivative of
-        # the values times g
-        backward=(Sum(G, WEIGHT), Term(claim("BLOCK_SOFTMAX_DERIVATIVE", v=Sum(G, X), size=SIZE), 0, 1)),
-        # the bias's gradient (per position) is the logits': p_j (v_j - out) times the output gradient
-        param_activation=Term(claim("BLOCK_SOFTMAX_DERIVATIVE", v=X, size=SIZE), 0, 1))
+    rule_set, assumes = exponents.declare(kind, exponents.summary(weighted.pool, 2))
     claims = rule_set.claims()
 
-    def flat_at(self, op, values, graph):
-        # one slot a block: the output reads no logit, nor the bias added to them
-        return [False, one_slot(op)], one_slot(op) and op.param is not None
-
-    def carried(self, op):
-        return () if op.attrs["overlap"] else op.inputs[:1]    # per channel (overlap: two halves into one)
 
     def dependence(self, op):
         # claims.CONVEX_MEAN_PLUS_NOISE: the logits' weights fixed given the values (and, over a fixed block, the input
@@ -197,33 +159,6 @@ class Pool(BaseValue, Primitive):
         size = op.attrs["block"].size
         return Dependence(((0, 1),), averaged=size, given_input=not provenance.count_grows(size), across=((0, 1),),
                           logits=op.inputs[1], across_moment=True, means=(0,))
-
-    # ----- structural zeros: sum_j w_j v_j, w = softmax(z + B) is never zero ------------------------------------------
-    def divisor_nonzero(self, op, z, step=None):
-        """A block's softmax sum: nonzero unless all its logits are masked (-inf; an unknown one is taken finite)."""
-        if step is None:
-            return unmasked(op.inputs[1])
-        return _slots(op, step)[3].any(2)
-
-    def forward_zero(self, op, z, pz):
-        return self.divisor_nonzero(op, z) and z[0]
-
-    def backward_zero(self, op, z, pz):
-        nonzero = self.divisor_nonzero(op, z)
-        return [False, nonzero and z[0]], (nonzero and z[0] if op.param is not None else None)
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        if not (self.divisor_nonzero(op, z0) and self.divisor_nonzero(op, z1)):
-            return True
-        return d[0] or ((d[1] or dp) and not z1[0])         # dw v1 + w0 dv
-
-    def constants(self, op, step):
-        import torch
-
-        from .dependence import zero_unless
-        _, values, _, finite = _slots(op, step)
-        nonzero = torch.as_tensor(self.divisor_nonzero(op, [False, False], step))
-        return zero_unless((values & finite).any(2) | ~nonzero, step.out_shape)
 
     # ----- execution -------------------------------------------------------------------------------------------------
     def defn(self, op):
@@ -327,11 +262,6 @@ class Pool(BaseValue, Primitive):
         return Value(out, axes)
 
 
-def one_slot(op) -> bool:
-    """Whether every block of pool ``op`` has one slot (a fixed block of size 1, no overlap): each weight is 1."""
-    block = op.attrs["block"]
-    return not op.attrs["overlap"] and block.extent == 1
-
 
 def conformance_graph() -> Graph:
     """A pooling of two linear maps of a dense input over blocks of r positions, plain and overlapped (CSA-style:
@@ -370,17 +300,6 @@ def _through_logits(graph: Graph, op) -> list[str]:
             if p.param is not None and p.param.trainable and p not in values and not bypasses(p.output)]
     return maps + ([op.param.name] if op.param is not None and op.param.trainable else [])
 
-
-def _slots(op, step):
-    """Each output's pool slots (`blocks`): which value and logit entry each slot copies, which values are not exact
-    zeros and which logits are not -inf."""
-    from .dependence import copies, gather_constants
-    ratio, overlap = step.ctx.size(op.attrs["block"]), op.attrs["overlap"]
-    (value_index, _), inserted = copies(lambda xs: blocks(*xs, ratio, None, overlap)[0], step.shapes)
-    values = gather_constants([value_index], inserted, step.constants[:1]) != 0
-    (_, logit_index), inserted = copies(lambda xs: blocks(*xs, ratio, None, overlap)[1], step.shapes)
-    finite = gather_constants([logit_index], inserted, step.constants[1:]) != float("-inf")
-    return value_index, values, logit_index, finite
 
 
 def pool(values, logits, ratio: int, bias=None, overlap: bool = False):

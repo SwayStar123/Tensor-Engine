@@ -150,8 +150,8 @@ _POSITION_NULL = "∀ a, ∑ l, (∑ j, (∑ i, p i j * (g i j - ∑ j', p i j' 
 
 KEY_POSITION_NULL = Claim(
     name="key_position_null",
-    used_by=("primitives.softmax.Softmax.invariance (KEYS: `causal_softmax_shift_invariant` for the causal mask, "
-             "`softmax_shift_invariant` for none) and primitives.contract.Contract.invariance (POSITION on the keys' "
+    used_by=("primitives.base.Primitive.invariance (KEYS: `causal_softmax_shift_invariant` for the causal mask, "
+             "`softmax_shift_invariant` for none) and defn.equiv.shifts (POSITION on the keys' "
              "operand: `contract_key_shift`), which `onset.invariances` composes into capture's ``position_null``"),
     statement=("Per op: the causal and the unmasked softmax are invariant to row-constant score shifts, and "
                "`Ops.contract` maps a shift of the keys' operand by the same vector at every key position to a "

@@ -12,7 +12,7 @@ def _unit_slice(start, stop, step):
     return step in (None, 1) and isinstance(start, int) and start >= 0 and stop == start + 1
 
 
-def _singleton(tensor, axis):
+def singleton(tensor, axis):
     """A recorded singleton or a unit slice along this physical axis, checked by Drop at execution."""
     layout = tensor.physical_layout
     if layout is not None and axis < len(layout):
@@ -42,7 +42,7 @@ def _singleton(tensor, axis):
 def _peer(op, axis, graph):
     """A proved scale of the executed broadcast axis, not the singleton that is copied onto it."""
     from ..counts import count_scale, largest_scale
-    peers = [x.physical_layout for x in op.inputs if not _singleton(x, axis)]
+    peers = [x.physical_layout for x in op.inputs if not singleton(x, axis)]
     sizes = set()
     for layout in peers:
         if layout is None or axis >= len(layout):
@@ -74,7 +74,7 @@ def inputs(op) -> tuple[term.Term, ...]:
     if len(op.inputs) == 1:
         return (term.Input(labels, 0),)
     singles = [{k for k, lab in enumerate(labels) if lab.sort in (term.BATCH, term.POSITION)
-                and _singleton(tensor, k)} for tensor in op.inputs]
+                and singleton(tensor, k)} for tensor in op.inputs]
     common = set.intersection(*singles)
     copies = set.union(*singles) - common
     labels = tuple(replace(l, count=_peer(op, k, op.counts)) if k in copies else l for k, l in enumerate(labels))
@@ -97,15 +97,21 @@ def broadcasts(defn):
     """The axes expanded to a peer's extent, per input."""
     axes = {}
     for value in term.walk(defn.out):
-        if not isinstance(value, term.Move) or not isinstance(value.ix, term.Bc):
+        if not isinstance(value, term.Move):
             continue
-        if value.ix.axis != value.ix.extent:
-            continue
+        match value.ix:
+            case term.Bc(axis=target, extent=bound) if target == bound:
+                pass
+            case term.Mod(axis=src, out=target, extent=("broadcast", *parts)) if (
+                    src.extent == 1 and any(p.extent != 1 for p in parts)):
+                pass
+            case _:
+                continue
         source = value
-        while isinstance(source, term.Move) and isinstance(source.ix, (term.Drop, term.Bc)):
+        while isinstance(source, term.Move) and isinstance(source.ix, (term.Drop, term.Bc, term.Mod)):
             source, = source.args
         if isinstance(source, term.Input):
-            axes.setdefault(source.index, set()).add(value.labels.index(value.ix.axis))
+            axes.setdefault(source.index, set()).add(value.labels.index(target))
     return axes
 
 
@@ -120,18 +126,21 @@ def pullback(op, defn, gradients, assumptions):
     from ..assumptions import GradientScale, TRAINED_GAIN_READING, UNCORRELATED_COPY_GRADIENTS
     from ..claims.core import gradient_of, read_under
     from .program import require
-    for i, axes in broadcasts(defn).items():
-        length = copies(op, op.counts, axes)
+    axes = broadcasts(defn)
+    if not axes:
+        return gradients
+
+    def summed(i, g):
+        length = copies(op, op.counts, axes[i])
         require(length is not None, defn.out, "a bound extent for the peer broadcast")
-        g = gradients[i]
         if g is None or length == ONE:
-            continue
+            return g
         with gradient_of(i):
             common, noise = claims.BROADCAST_BACKWARD_SUM.exponent(copies=length, mean=g, noise=g)
             trained = assumptions.gradient_scale == GradientScale.TRAINING
             read_under(TRAINED_GAIN_READING if trained else UNCORRELATED_COPY_GRADIENTS, over=length)
-            gradients[i] = common if trained else noise
-    return gradients
+            return common if trained else noise
+    return [summed(i, g) if i in axes else g for i, g in enumerate(gradients)]
 
 
 def broadcast_layout(defn, layouts):

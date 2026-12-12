@@ -12,13 +12,12 @@ two never meet.
 from __future__ import annotations
 
 from ..assumptions import Stated
-from ..exponents import Mono, mono_max
+from ..exponents import Mono
 from ..graph import DENSE, Graph, Tensor
 from ..objectives import CROSS_ENTROPY
 from ..defn import fold, rules as exponents
 from ..defn import pointwise, term
-from .base import (Dependence, DepthShare, OwnGains, Primitive, Sums)
-from .residual import SUMMED_BOUND
+from .base import (Dependence, OwnGains, Primitive, Sums)
 
 TRANSPORT = Stated(
     "stream map transport",
@@ -43,7 +42,7 @@ def _expression(stream, value, depth=None):
 
 class StreamMap(Primitive):
     kind = "stream_map"
-    rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(fold.through, 2))
+    rule_set, assumes = exponents.declare(kind, exponents.summary(fold.through, 2))
     stream_role = "update"
 
     builders = ("stream_map",)
@@ -69,37 +68,11 @@ class StreamMap(Primitive):
         return graph._op(StreamMap.kind, (stream, value), stream.dims, name, stream=start.name, map=found,
                          depth=of(start.producer).stream_depth(start.producer))
 
-    def upstream_stated(self, op, d, optimizer):
-        """`TRANSPORT`, carried by the parameters whose changes pass through the map (`premise_reach`); the stream
-        itself needs none."""
-        return () if op.inputs[1] is op.inputs[0] else (TRANSPORT,)
-
-    def premise_reach(self, op, graph):
-        """The stream after its block's last update: every write into the stream reaches the map, those after it
-        through the next block."""
-        from ..roles import blocks
-        return (blocks(graph)[graph.stream_of(op.output).name].output,)
-
-    def depth_share(self, op, derivation):
-        """The changes the L maps' own parameters build, summed as the rule sums them; none at init."""
-        stream, value = op.inputs
-        own = derivation.own[value.name]
-        dxs = [None, own]
-        _, changes = self.depth_rules(op, derivation, dxs)
-        _, one_changes = self.depth_rules(op, derivation, dxs, one_block=True)
-        return DepthShare(stream, () if own is None else (value,), derivation.forward[value.name],
-                          mono_max(one_changes) if one_changes else None, None,
-                          mono_max(changes) if changes else None,
-                          "not derived: the map's write x -> T(x) - x is a difference of equal scales", SUMMED_BOUND)
-
     def dependence(self, op):
         return Dependence()
 
     def own_gains(self, op):
         return OwnGains(lambda xs, y, a: (None, a.one))
-
-    def constants(self, op, step):
-        return step.constants[1]
 
     def predict(self, op, xs, ctx):
         return xs[1]

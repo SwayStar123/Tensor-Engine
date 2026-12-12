@@ -11,7 +11,7 @@ from ..graph import DENSE, Dim, count_value
 from ..physical_layout import factors
 from ..rulelang import DX, G, ONE_, Cat, Flag, If, Input, NOTHING
 from ..index_maps import IndexMap, Map, lead_axes, position_wise, unknown
-from .base import MOVES_COORDINATES, Dependence, Primitive, Sums, own_first, passes
+from .base import MOVES_COORDINATES, Dependence, Primitive, Sums, own_first
 from .dependence import Gather
 from .offset import runtime_leaf
 
@@ -119,14 +119,6 @@ class SpatialTransform(Gather, Primitive):
     def own_gains(self, op):
         return own_first(MOVES_COORDINATES)
 
-    def forward_zero(self, op, z, pz):
-        return z[0] and not inserts_constant(op.attrs["transform"])
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
-
-    def invariance(self, op, out, copies):
-        return [passes(out)]
 
     def defn(self, op):
         def execute(xs, w, ctx):

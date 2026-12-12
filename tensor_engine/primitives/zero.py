@@ -15,7 +15,7 @@ def _expression(x):
 
 class Zero(Primitive):
     kind = "zero"
-    rule_set, assumes, own_stated = exponents.declare(kind, exponents.zero())
+    rule_set, assumes = exponents.declare(kind, exponents.zero())
     builders = ("zero",)
 
     def defn(self, op):
@@ -37,10 +37,6 @@ class Zero(Primitive):
 
     def own_gains(self, op):
         return OwnGains(lambda xs, y, a: (None,) * len(xs))
-
-    def constants(self, op, step):
-        import torch
-        return torch.zeros(step.out_shape, dtype=torch.float64)
 
     def predict(self, op, xs, ctx):
         return 0.0, 0.0

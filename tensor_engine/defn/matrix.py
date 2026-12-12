@@ -14,13 +14,15 @@ from .rules import Transfer
 
 
 def contracts(product):
-    """One complete stored side contracted and the other introduced. Prefix labels must pass through."""
+    """Contract one complete side and introduce the other, possibly empty (one output)."""
     x, w = product.args
-    if structure.matrix(product) is not product or len(w.slots) != len(w.labels) or None in w.slots:
+    if len(w.slots) != len(w.labels) or None in w.slots:
         return False
-    sides = {(role, slot[0]) for role, slot in zip(structure.roles(product), w.slots)}
-    return (sides in ({("in", "in_dims"), ("out", "out_dims")}, {("in", "out_dims"), ("out", "in_dims")})
-            and len(set(w.labels)) == len(w.labels) and set(x.labels) ^ set(product.labels) == set(w.labels))
+    sides = {(role, slot[0]) for role, slot in zip(structure.contraction_roles(product, w), w.slots)}
+    for read, write in (("in_dims", "out_dims"), ("out_dims", "in_dims")):
+        if ("in", read) in sides and sides <= {("in", read), ("out", write)}:
+            return len(set(w.labels)) == len(w.labels) and set(x.labels) ^ set(product.labels) == set(w.labels)
+    return False
 
 
 def window(x, tap):
@@ -57,8 +59,12 @@ def applies(op, product, source):
         return False
     if "kernel" not in op.attrs:
         return x is source
-    expected = term.patches(source, w.labels[-1], op.attrs.get("spatial"))
-    while isinstance(expected, term.Move):
+    return patches_match(x, source, w.labels[-1], op)
+
+
+def patches_match(x, source, tap, op):
+    expected = term.patches(source, tap, op.attrs.get("spatial"))
+    while expected is not source and isinstance(expected, term.Move):
         if not isinstance(x, term.Move) or expected.ix != x.ix or expected.labels != x.labels:
             return False
         expected, x = expected.args[0], x.args[0]

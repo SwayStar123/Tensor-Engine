@@ -4,14 +4,13 @@ fixed adjacency), the reduction a one-row table is."""
 import math
 from typing import Literal, get_args
 
-from .. import provenance
 from ..assumptions import Stated
 from ..errors import DerivationError, FirstStepRefused, UnsupportedMeasurementError
 from ..exponents import ONE, is_mono
 from ..graph import count_value
 from ..defn import rules as exponents, term
 from ..defn.movement import physical_labels
-from .base import POSITION, RELEASED, ZERO, Dependence, Primitive, own_first, passes
+from .base import (Dependence, Primitive, own_first)
 from ..rulelang import Attr, Need
 from .feature_reduce import per_count, reduction_sum
 from .offset import runtime_leaf
@@ -43,14 +42,6 @@ class PositionReduce(Primitive):
     claims = ("EQUICORRELATED_SUM",)
     builders = ("position_reduce",)
     output_factor = True
-
-    def hidden_after(self, op, hidden):
-        # a pairwise (batch, queries, keys, *dims) input summed over its keys has no key axis left (a table keeps one)
-        x = op.inputs[0]
-        layout = x.physical_layout
-        over_keys = layout is not None and len(layout) == 3 + len(x.dims) and op.attrs["operation"] != "table" and \
-            2 in {axis % len(layout) for axis in op.attrs["reduce_axes"]}
-        return RELEASED if hidden == ZERO and over_keys else None
 
     @staticmethod
     def position_reduce(graph, x, name, axes=(1,), keepdim=False, input_shape=None, operation: Operation = "mean",
@@ -93,7 +84,7 @@ class PositionReduce(Primitive):
         return (reduction_sum(op, d, self.assumes),)
 
     # over the reduced positions; entries that may share a mean (`init_parity`) make a law-of-large-numbers sum
-    rule_set, assumes, own_stated = exponents.declare(kind, exponents.reduced(term.POSITION))
+    rule_set, assumes = exponents.declare(kind, exponents.reduced(term.POSITION))
 
     def dependence(self, op):
         return Dependence()     # zero-mean positions read as orthogonal (INDEPENDENT_POSITIONS), the rest coherent
@@ -101,27 +92,6 @@ class PositionReduce(Primitive):
     def own_gains(self, op):
         return own_first("it mixes positions, which hold other tokens' rows")
 
-    def invariance(self, op, out, copies):
-        # a shift the same at every position stays one where every output row sums its entries alike
-        table = op.attrs.get("table")
-        alike = table is None or len({sum(row) for row in table}) == 1
-        return [passes(out, {POSITION} if alike else ())]
-
-    def init_parity(self, op, xs, sweep):
-        # over a growing count: coherent unless the entries' mean is derived zero (`provenance.position_mean`; an
-        # undecided one too: no knob states it)
-        if provenance.count_grows(op.attrs["size"]):
-            mean = provenance.position_mean((op.inputs[0],), sweep.out)
-            provenance.record_sum(op, sweep.out, self.count_dims(op), (mean[0] != provenance.ZERO,), ((),), mean)
-        return super().init_parity(op, xs, sweep)
-
-    def constants(self, op, step):
-        from .dependence import reduced_constants, zero_unless
-        if op.attrs["operation"] == "table":     # an exact zero where no nonzero entry of its row reaches it, and no
-            x = step.constants[0]                # infinite input does (a zero weight times it is NaN)
-            axis = op.attrs["reduce_axes"][0] % x.dim()
-            return zero_unless((_tabled(op, x != 0) > 0) | x.isinf().any(axis, keepdim=True), step.out_shape)
-        return reduced_constants(step, op.attrs["reduce_axes"], op.attrs["keepdim"])
 
     def defn(self, op):
         attrs = op.attrs

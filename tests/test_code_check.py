@@ -636,12 +636,17 @@ CASES = [
     ("user-vars-index", "tensor_engine/a.py",
      "def f(kind, module, slot):\n    for cls in kind.__mro__:\n        cls = module\n        return vars(cls)[slot]\n",
      "def f(kind, module, slot):\n    for cls in kind.__mro__:\n        return vars(cls)[slot], module\n"),
-    # the activation_module exception covers vars() used for its names only, never a value
+    # Reading only the names still bypasses the log.
     ("frontend-direct-read", "tensor_engine/frontend.py",
      "class _Builder:\n    def activation_module(self, mod):\n        names = sorted(vars(mod))\n"
      "        return vars(mod)['p'], vars(mod).get('p'), names\n",
      "class _Builder:\n    def activation_module(self, mod):\n"
-     "        return sorted(vars(mod)), 'p' in vars(mod), [k for k in vars(mod)], vars(mod).keys()\n"),
+     "        return mod.p, mod.p, sorted(mod.names)\n"),
+    ("frontend-direct-read", "tensor_engine/frontend.py",
+     "class _Builder:\n    def activation_module(self, mod):\n"
+     "        return sorted(vars(mod)), 'p' in vars(mod), [k for k in vars(mod)], vars(mod).keys()\n",
+     "class _Builder:\n    def activation_module(self, mod):\n"
+     "        return sorted(mod.names), 'p' in mod.names, [k for k in mod.names], mod.names.keys()\n"),
 ]
 DUPLICATE = """
 from . import rules

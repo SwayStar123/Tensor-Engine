@@ -24,8 +24,9 @@ def at(axis):
 
 
 def physical_labels(x):
-    labels = term.laid_out(x, term.features(x.dims))
-    return tuple(replace(lab, count=size if is_mono(size) else ONE) if lab.sort == term.POSITION else lab
+    from ..primitives.base import laid_out_pairwise
+    labels = term.bind_axes(x.physical_layout, x.dims, term.features(x.dims), pairwise=laid_out_pairwise(x))
+    return tuple(replace(lab, count=size if is_mono(size) else ONE) if lab.sort in (term.POSITION, term.KEY) else lab
                  for lab, size in zip(labels, x.physical_layout, strict=True))
 
 
@@ -46,19 +47,13 @@ def physical(op, out):
 
 def copies(out):
     """Each broadcast feature is new, or folded into an existing feature as its low digits."""
-    axes = {}
-    for t in term.walk(out):
-        match t:
-            case term.Input():
-                axes.update((l, l.dim) for l in t.labels if l.sort == term.FEATURE)
-            case term.Move(ix=term.Bc(axis=l)) if l.sort == term.FEATURE:
-                axes[l] = None
-            case term.Move(ix=term.Radix(axes=(src, extra), outs=(dst,))) if src in axes and axes.get(extra, 0) is None:
-                axes[dst] = axes[src]
-            case _:
-                return None
-    return [(l.dim, axes[l]) for l in out.labels if l.sort == term.FEATURE]
-
+    plan = repeated_axes(out)
+    if not plan or not isinstance(plan[0], term.Input):
+        return None
+    source, slots = plan
+    dims = tuple(l.dim for l in source.labels if l.sort == term.FEATURE)
+    outputs = (l.dim for l in out.labels if l.sort == term.FEATURE)
+    return [(d, None if i is None else dims[i]) for d, i in zip(outputs, slots, strict=True)]
 
 
 def view(op, out):
@@ -101,3 +96,104 @@ def pads(out):
             if any(not isinstance(n, int) or n > 0 for n in (node.ix.lo, node.ix.hi)):
                 return True
     return False
+
+
+def _bin(mask, src):
+    """The adaptive interval intersecting this bin, in units of 1/output_size."""
+    if not isinstance(mask, term.Pred):
+        return False
+    match mask.pred:
+        case ("and", ("<", ("mul", term.Label() as dst, n), ("mul", ("add", i, 1), size)), other):
+            return (n == ("size", src) and i == src and isinstance(size, int) and size > 0
+                    and dst.extent == size and dst != src
+                    and other == ("<", ("mul", src, size), ("mul", ("add", dst, 1), n)))
+    return False
+
+
+def _frame(op, mask, tap, source):
+    """A fixed tap mask and the window whose points it bounds. The kernel requires nonempty spatial axes."""
+    from .. import core
+    if not isinstance(mask, term.Pred) or not core.available():
+        return None
+    match mask.pred:
+        case ("and", ("<=", low, ("add", ("mul", term.Label() as win, stride),
+                                   ("mul", j, dilation), shift) as offset),
+              ("<", same, ("add", ("size", term.Label() as src), pad))):
+            if (j != tap or offset != same or low != -pad or pad < 0 or shift > 0
+                    or not isinstance(tap.extent, int) or not isinstance(win.extent, tuple)
+                    or win.extent[:-1] != ("pool", src, tap.extent, stride, -shift, dilation)):
+                return None
+            extent = src.extent
+            layout = op.attrs.get("input_shape")
+            if layout and source is not None and len(layout) == len(source.labels) and src in source.labels:
+                extent = layout[source.labels.index(src)]
+            n = extent if isinstance(extent, int) else 1
+            if n > 0 and core.ask(f"scalar.taps {-shift} {dilation} {tap.extent} {n}") == "1":
+                return src, win, stride, dilation, -shift
+    return None
+
+
+def count_mask(op, node):
+    """A product of nonempty indicator sums is a positive integer."""
+    if isinstance(node, term.Red) and node.how == "sum" and len(node.over) == 1 and node.groups == 1:
+        axis, = node.over
+        return _bin(node.arg, axis) or _frame(op, node.arg, axis, None) is not None
+    if isinstance(node, term.Co) and node.fn == "mul":
+        return all(isinstance(a, term.Const) and a.value == 1 or count_mask(op, a) for a in node.args)
+    return False
+
+
+def winner_source(op, node):
+    """A maximum copies a payload, not a padding entry, only with a real witness in every window."""
+    if not isinstance(node, term.Red) or node.how != "max" or node.first is None or node.groups != 1:
+        return None
+    x, mask = node.arg, node.first
+    if len(node.over) == 1 and _bin(mask, node.over[0]) and isinstance(x, term.Co) and x.fn == "where":
+        return x.args[1] if x.args[0] is mask else None
+    frames = []
+    for tap in reversed(node.over):
+        if not (isinstance(mask, term.Co) and mask.fn == "mul" and isinstance(x, term.Move)
+                and isinstance(x.ix, term.Aff) and x.ix.tap == tap):
+            return None
+        mask, predicate = mask.args
+        frames.append((x.ix, predicate))
+        x, = x.args
+    if not isinstance(mask, term.Const) or mask.value != 1 or not isinstance(x, term.Input):
+        return None
+    for ix, predicate in frames:
+        if (_frame(op, predicate, ix.tap, x) != (ix.axis, ix.window, ix.stride, ix.dilation, ix.lo)
+                or ix.kernel != ix.tap.extent or ix.reverse or ix.mode != "zeros" or predicate.pred[1][1] != 0):
+            return None
+    return x
+
+
+def repeated_axes(out):
+    """The inverse incidence of an insertion or a whole-axis repeat, cutting at its operand."""
+    x = out
+    origins = {l: l for l in out.labels if l.sort == term.FEATURE}
+    while isinstance(x, term.Move) and len(x.args) == 1:
+        arg, = x.args
+        match x.ix:
+            case term.Bc(axis=dst, extent=count) if (
+                    dst.sort == term.FEATURE and dst.dim is not None and count in (dst.dim, dst.dim.extent)
+                    and tuple(l for l in x.labels if l != dst) == arg.labels):
+                src = None
+            case term.Radix(axes=(src, extra), outs=(dst,), extents=()) if (
+                    isinstance(arg, term.Move) and src.dim is not None and dst.dim is not None
+                    and arg.ix == term.Bc(extra, ("floordiv", dst.dim, src))
+                    and extra.count == dst.dim.size - src.dim.size and dst in x.labels):
+                k = x.labels.index(dst)
+                if (arg.labels != (*x.labels[:k], src, extra, *x.labels[k + 1:])
+                        or arg.args[0].labels != (*x.labels[:k], src, *x.labels[k + 1:])):
+                    return None
+                arg = arg.args[0]
+            case _:
+                break
+        origins = {l: src if before == dst else before for l, before in origins.items()}
+        x = arg
+    if x is out and not isinstance(x, term.Input):
+        return None
+    features = tuple(l for l in x.labels if l.sort == term.FEATURE)
+    if tuple(l for l in origins.values() if l is not None) != features:
+        return None
+    return x, tuple(None if l is None else features.index(l) for l in origins.values())

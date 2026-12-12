@@ -9,10 +9,10 @@ from typing import Annotated, Literal, get_args
 
 from .. import affine_lineage, lineage, measurable, provenance
 from ..assumptions import (BOUNDED_CENTRED_SHARE, CLAMP_BRANCH_PARTICLES, DELTA_RULE_ROWS,
-                           FIXED_EPS_PARTICLES, FIXED_NORM_GROUP_ENTRIES, NORMALISER_TAIL,
+                           FIXED_EPS_PARTICLES, NORMALISER_TAIL,
                            Stated)
 from ..checks import Record
-from ..claims import NORM_SIGN_EQUIVARIANT
+
 from ..errors import DerivationError
 from ..exponents import ONE
 from ..graph import Count, Dim, Graph, Reduction, Tensor, count_value
@@ -21,12 +21,9 @@ from ..overlap import Carry, Role
 from ..defn.scalar import machine_epsilon
 from ..defn import accumulate, normalise as radial, term
 from ..defn import rules as exponents
-from .base import (ANY, SCALE,
-                   BaseValue, Dependence, FloorRows, InitRows, Primitive, RowMultiple, constant_start, couples_slots, floor_bound, floor_read)
+from .base import BaseValue, Dependence, FloorRows, InitRows, Primitive, RowMultiple, constant_start, couples_slots
 
 
-# the norm kinds `NORM_SIGN_EQUIVARIANT` proves, and their facts
-_SIGN_EQUIVARIANT = {"rms": "rms_sign_equivariant", "l2": "l2_sign_equivariant"}
 
 
 def _per_statistic(op, t, reduce):
@@ -233,7 +230,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
             y = term.co("mul", y, term.Const((), constant))
         return term.Defn(y, lambda xs_, w, ctx: _normalise(op, xs_[0], w, ctx))
 
-    rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(radial.normalise, 1))
+    rule_set, assumes = exponents.declare(kind, exponents.summary(radial.normalise, 1))
     # LayerNorm's centring (predict, first_step); the slice flips an uncentred norm passes (sign_equivariant)
     claims = rule_set.claims() + ("CENTRED_MEAN_SQUARE", "NORM_SIGN_EQUIVARIANT")
 
@@ -269,15 +266,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
 
     builders = ("norm",)
 
-    def upstream_stated(self, op, d, optimizer):
-        return (FIXED_NORM_GROUP_ENTRIES,) if undeclared_fixed_extent(op, d.graph) else ()
-
-    def post_solve_premises(self, op, d, readers):
-        from ..solve import refute_premise
-        if reason := _centred_share_failure(op, d):
-            return refute_premise(op, d, BOUNDED_CENTRED_SHARE, reason)
-        return floor_read(op, d, readers) if self.floored(op) else ()
-
     def unattained_inputs(self, op, claim, graph):
         if claim.name == f"{op.attrs['norm_kind']}_norm_backward":
             return frozenset() if backward_entries(op, graph) else frozenset({0})
@@ -311,22 +299,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         if p is not None:
             attrs["uses"] = graph._parameter_uses(x, p.out_dims, name=name)
         return graph._op(Norm.kind, (x,), x.dims, name, param=p, over=over, norm_kind=kind, eps=eps, **attrs)
-
-    def sign_equivariant(self, op):
-        # g x / r(x), r a sum of squares over one group (`NORM_SIGN_EQUIVARIANT`; permutations with a constant gain);
-        # not centring (it moves every entry), a clamp, split groups, or a batch / position statistic
-        reduction = op.attrs["over"]
-        plain = reduction.axes is None and reduction.groups == 1 and not op.attrs.get("clamp") and not couples_slots(op)
-        proved = _SIGN_EQUIVARIANT.get(op.attrs["norm_kind"]) in NORM_SIGN_EQUIVARIANT.facts
-        return super().sign_equivariant(op) if plain and proved else frozenset()
-
-    def invariance(self, op, out, copies):
-        result = super().invariance(op, out, copies)
-        if not couples_slots(op) and not floor_bound(op):
-            result[0] |= {SCALE}
-        if _centred_single(op):
-            result[0] |= {ANY}
-        return result
 
     def exactly_scale_free(self, op):
         """Whether the output is exactly degree 0 in the input: the divisor has no floor. An added eps passes the
@@ -376,15 +348,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         # a zero input leaves nothing radial to remove: u passes whole
         fraction = torch.where(norm_x > 0, fraction, 1.0)
         return torch.where(norm_u > 0, fraction, torch.nan), int(total(torch.ones_like(x)).flatten()[0])
-
-    def constants(self, op, step):
-        import torch
-        # a statistic identically zero (eps-set) or a zero gain, over a divisor provably nonzero there
-        statistic = _per_statistic(op, step.constants[0] == 0, lambda t, axes: t.all(axes, keepdim=True)) \
-            | _centred_single(op, step.shapes[0])
-        nonzero = torch.as_tensor(self.divisor_nonzero(op, [None], step))
-        zero = nonzero & (statistic | (op.attrs.get("constant_gain", 1.0) == 0))
-        return torch.where(zero, 0.0, float("nan")).expand(step.out_shape).to(torch.float64)
 
     def predict(self, op, xs, ctx):
         kind = op.attrs["norm_kind"]

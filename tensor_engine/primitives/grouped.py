@@ -22,38 +22,15 @@ from __future__ import annotations
 
 import functools
 
-from .. import rulelang
-from ..assumptions import UNCORRELATED_COPY_GRADIENTS
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
 from ..objectives import CROSS_ENTROPY
-from ..rulelang import NOTHING, G, K, Absent, Cat, Do, Flag, If, Need, Sum, Term, Under, Var, claim
-from ..defn import matrix
+from ..defn import member, rules as exponents
 from .base import declared_positions
-from .linear import MatrixUse, spatial
-
-MEMBERS = Need(Var("group"), "the parameter's group")
-ACTIVE = Need(Var("active_members"), "the members a routed group's gradient reaches")
-# W_h sum_g W_g^T dy_g = W_h W_h^T dy_h + CLT cross terms: PROPAGATION_SPLIT on the rows dy reaches (active)
-PROPAGATION_FAN_OUT = If(Flag("batched"), matrix.FAN_OUT, Sum(ACTIVE, Var("param_fan_out")))
-BUILT, CLT, SPLIT_DELTA, DELTA = matrix.delta(PROPAGATION_FAN_OUT)
-# the members' random parts summed over the whole group, coherent or CLT: the gradient's RMS is over all members, so
-# k active ones add to the CLT G / 2 exactly (coherent: G bounds sqrt(k G), claims.SPARSE_ALIGNED_SUM); each member's
-# grown part on its own gradient, aligned over the active members (`matrix.routed_grown`). The active members are
-# read first: a group routed over another dim is not supported.
-MEMBER = claim("LINEAR_BACKWARD_RANDOM", sigma=matrix.SIGMA, fan_out=Var("param_fan_out"), g=G, factor=K)
-MEMBER_SUM = claim("GROUPED_MEMBER_SUM", members=MEMBERS, mean=MEMBER, noise=MEMBER)
-BROADCAST_BACKWARD = Do(ACTIVE, Cat(
-    If(Absent(matrix.SIGMA), NOTHING,
-       If(Flag("coherent_members"), Term(MEMBER_SUM, 0),
-          Under((UNCORRELATED_COPY_GRADIENTS,), Term(MEMBER_SUM, 1), MEMBERS))),
-    If(matrix.GROWN_ACTS, matrix.routed_grown(ACTIVE, MEMBERS, Var("param_fan_out"), Var("param_fan_in")), NOTHING)))
-
+from .linear import MatrixUse
 
 class Grouped(MatrixUse):
     kind = "grouped"
-    assumes = ()
-    own_stated = matrix.stated
     builders = ("grouped", "grouped_conv")
 
     @staticmethod
@@ -92,29 +69,10 @@ class Grouped(MatrixUse):
                          uses=graph._parameter_uses(x, x.dims, uses, name, base_uses))
 
     # ----- theory: the linear map's per member; a broadcast use's backward and change rule are the stacked matrix's -
-    propagation_fan_out = PROPAGATION_FAN_OUT
+    propagation_fan_out = member.PROPAGATION_FAN_OUT
 
-    rule_set = rulelang.RuleSet(
-        "grouped", forward=matrix.FORWARD, delta=DELTA,
-        # batched: dx[g] = W_g^T dy[g], no sum over the members (the linear map's rule)
-        backward=(If(Flag("batched"), matrix.BACKWARD, BROADCAST_BACKWARD),), param_activation=matrix.PARAM_ACTIVATION)
+    rule_set, assumes = exponents.declare(kind, exponents.summary(member.action, 1))
     claims = rule_set.claims()
-
-    def constants(self, op, step):
-        if "kernel" in op.attrs:
-            from .dependence import convolution_constants
-            return convolution_constants(step, **spatial(op, step.ctx))
-        import math
-        from .dependence import zero_unless
-        n_group, n_out, n_in = (len(d) for d in (op.param.group_dims, op.param.out_dims, op.param.in_dims))
-        G = math.prod(step.w_shape[:n_group])
-        x = step.nonzero(0)
-        lead = step.out_shape[:len(step.out_shape) - n_group - n_out]
-        if op.attrs["batched"]:     # a member's outputs are zero where its own input is
-            reached = x.reshape(*lead, G, -1).any(-1)
-        else:
-            reached = x.reshape(*lead, -1).any(-1, keepdim=True).expand(*lead, G)
-        return zero_unless(reached.reshape(*lead, *step.w_shape[:n_group], *[1] * n_out), step.out_shape)
 
     # ----- frontend ------------------------------------------------------------------------------------------------
     def traced(self):

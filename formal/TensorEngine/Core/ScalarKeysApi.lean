@@ -57,8 +57,11 @@ def keys : Parser String := do
     | _ => ("_", [], [])
   if !cap.all (· < counts) then throw "invalid count reference"
   let fields := fun (xs : List Nat) => (xs.length :: xs).map toString
-  return " ".intercalate ([kind, bit result.empty, action (pair.action true),
-    action (pair.action false)] ++ fields pair.inputs ++ fields cap ++ fields read ++ fields result.kept ++ fields result.axes)
+  let held := fun which => match pair with
+    | .plain => result.flow.after which
+    | _ => pair.action which
+  return " ".intercalate ([kind, result.flow.tag, bit result.empty, action (held true),
+    action (held false)] ++ fields pair.inputs ++ fields cap ++ fields read ++ fields result.kept ++ fields result.axes)
 
 def held : Parser Held := do
   let i ← nat

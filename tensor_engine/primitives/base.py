@@ -82,7 +82,6 @@ from ..defn.scalar import divisor, jet, lower, require_scalar, scalar, uniform
 from ..defn.reads import axis_links as derived_axis_links, reads as derived_reads
 from ..uniform_value import ZERO_VALUE
 from ..param_geometry import is_lookup_input
-from ..physical_layout import factors
 
 if TYPE_CHECKING:
     import torch
@@ -656,11 +655,20 @@ class Primitive(TapeLowering):
     def stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
         """The assumptions this op's rules make (reported by `Derivation.stated`): `own_stated`, each with its
         remainder beside it (`assumptions.beside`)."""
+        transfer = self._application(op)[1]
+        if transfer is not None and transfer.report is not None:
+            return transfer.report(self, op, assumptions)
         return beside(self.own_stated(op, assumptions))
 
     def own_stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
         """``assumes`` and `coupled_examples`, or fewer or more when they depend on the op's attributes (a variant of
         the kind), and `count_rate_stated`."""
+        transfer = self._application(op)[1]
+        if transfer is not None and transfer.stated is not None:
+            return transfer.stated(self, op, assumptions)
+        return self.default_stated(op)
+
+    def default_stated(self, op):
         return self.assumes + coupled_examples(op) + count_rate_stated(op)
 
     def decided(self, op: Op, assumptions=None) -> tuple[Decided, ...]:
@@ -767,22 +775,34 @@ class Primitive(TapeLowering):
 
     def param_stated(self, op: Op) -> tuple[Stated, ...]:
         """Assumptions used by parameters in the repeated block containing this op."""
+        transfer = self._application(op)[1]
+        if transfer is not None and transfer.block is not None:
+            return transfer.block(self, op)
         return ()
 
     def upstream_stated(self, op: Op, d, optimizer) -> tuple[Stated | Decided | NotDerived, ...]:
         """Premises this op's rules rest on in the derivation ``d`` under ``optimizer``, carried by the trainable
         parameters upstream of it (`param_stated`), obligations it decided there (`Derivation.decided`) and the
         coefficients its solved scales refuse (`Derivation.issues`)."""
+        transfer = self._application(op)[1]
+        if transfer is not None and transfer.upstream is not None:
+            return transfer.upstream(self, op, d, optimizer)
         return ()
 
     def premise_reach(self, op: Op, graph) -> tuple[Tensor, ...]:
         """The tensors whose upstream trainable parameters carry `upstream_stated`'s premises: the op's inputs, unless
         a change also reaches it another way (a repeated block's feedback)."""
+        transfer = self._application(op)[1]
+        if transfer is not None and transfer.reach is not None:
+            return transfer.reach(op, graph)
         return op.inputs
 
     def post_solve_premises(self, op: Op, d: Derivation,
                             readers: Mapping[Tensor, list[Op]]) -> tuple[Stated | Decided | NotDerived, ...]:
         """Premises and decisions at the solved scales; a failure paired with a refusal replaces that use's premise."""
+        transfer = self._application(op)[1]
+        if transfer is not None and transfer.post is not None:
+            return transfer.post(self, op, d, readers)
         return ()
 
     def contraction_certificate(self, op: Op):
@@ -880,7 +900,7 @@ class Primitive(TapeLowering):
         the same positions; None: no exact map (the default). Its backward is the map's transpose unless `backward_zero`
         cuts the input's gradient.
         Top: no exact coordinate map; its readers derive none."""
-        return held if self.value_preserving_inputs(op) else None
+        return equiv.coordinates(op, held)
 
     def logits(self, op: Op) -> Tensor | None:
         """The tensor whose scale sets the output's departure from uniform where an average reads it as weights (a
@@ -921,11 +941,16 @@ class Primitive(TapeLowering):
         return semantics.param_activation(self._rules(op), op, xs, a, factor)
 
     def _rules(self, op):
-        declared = self.rule_set
-        if declared is None:
+        result = self._application(op)[0]
+        if result is None:
             raise NotImplementedError(self.kind)
-        if declared.source is None:
-            return declared
+        return result
+
+    def _application(self, op):
+        """One checked term application for the exponent program and all phases of premise discharge."""
+        declared = self.rule_set
+        if declared is None or declared.source is None:
+            return declared, None
         from ..defn.rules import instantiate
         memo = scoped_memo("term exponent rules", declared)
         if op not in memo:
@@ -946,9 +971,8 @@ class Primitive(TapeLowering):
     # "update": adds a block's branch into the stream that is its input 0, once per block (`Graph.residual`).
     # The solver gives every stream op's output the stream's single accumulated change.
     stream_role: str | None = None      # Top: not a stream op; the solver reads its own rules, no shared change
-    # for a stream start: its stream keeps every block's write as an entry that every later block reads (a depth
-    # stack), not one tensor each block adds into: a read of it at block l sees l entries (`solve.earliest_layer`).
     def keeps_writes(self, op: Op) -> bool:
+        """A stack keeps the individual writes instead of accumulating them in one tensor."""
         return equiv.shape(op).history
 
     # concatenates its operands: no structure of its own in a role path
@@ -1093,7 +1117,8 @@ class Primitive(TapeLowering):
         vanishing order (`vanishing_order`) may be at most ``threshold``: a normaliser reading the output stays analytic
         and eps-free along them there (`norm._tail_guard`). Default none.
         Top: no direction is admitted as radial."""
-        return ()
+        from ..defn import queries
+        return queries.radial_inputs(term_for(self, op).out, orders, threshold)
 
     def exchangeable_inputs(self, op: Op) -> tuple[int, ...]:
         """Operand slots any permutation of which leaves the op, as its rules read it, unchanged
@@ -1127,18 +1152,24 @@ class Primitive(TapeLowering):
     def depth_share(self, op: Op, derivation) -> DepthShare:
         """For a stream update (``stream_role`` "update"): its L blocks' writes summed over depth as its rules sum them,
         from ``derivation``'s scales."""
-        raise NotImplementedError(f"{self.kind} defines no depth sum of its blocks' writes")
+        from ..defn import fold, term
+        out = term_for(self, op).out
+        if self.stream_role != "update" or not isinstance(out, term.Fold) or self._application(op)[1] is None:
+            raise NotImplementedError(f"{self.kind} defines no depth sum of its blocks' writes")
+        return fold.share(self, op, out, derivation)
 
     def depth_rules(self, op: Op, derivation, dxs: list, one_block: bool = False) -> tuple[list, list]:
         """The terms the forward rule requires within the stream's scale and the delta rule's terms in the shared channel
         for input changes ``dxs`` (None: none), for the L blocks or (``one_block``) one: what `depth_share` reads."""
+        # Instantiate on the actual fold before evaluating its law at a hypothetical horizon.
+        law = self._rules(op)
         if one_block:
             op = replace(op, attrs={**op.attrs, "depth": Mono()})
         reading = _DepthReading(op, derivation)
         p = None if op.param is None else derivation.params[op.param.name]
         xs = [derivation.forward[t.name] for t in rules.operands(op)]
-        self.forward(op, xs, p, reading)
-        return reading.required, self.delta(op, xs, dxs, p, reading)
+        semantics.forward(law, op, xs, p, reading)
+        return reading.required, semantics.delta(law, op, xs, dxs, p, reading)
 
     def axis_links(self, op: Op) -> tuple[tuple, ...]:
         """Which axes of the op index one coordinate space, as groups of slots: ``("in", i, k)`` input i's feature axis
@@ -1208,14 +1239,11 @@ class Primitive(TapeLowering):
     def scalar_multiplier(self, op: Op):
         """The exact finite scalar coefficient and fixed power multiplying input 0.
         Top: no exact scalar multiple is known."""
-        if not equiv.shape(op).factor:
+        factor = equiv.shape(op).factor
+        if factor is None:
             return None
-        coef = op.attrs.get("base_factor", 1.0)
-        if not math.isfinite(coef):
-            return None
-        if not coef:
-            return Fraction(0), Mono()
-        return None if op.factor is None else (Fraction(coef), op.factor)
+        coefficient, powered = factor
+        return coefficient, op.factor if powered else Mono()
 
     def premise_scale_inputs(self, op: Op, zero) -> tuple[Tensor, ...]:
         """Additional inputs whose attained scales a post-solve premise check may read.
@@ -1361,8 +1389,19 @@ class Primitive(TapeLowering):
     def pair_inputs(self, op: Op) -> tuple[int, ...]:
         """The inputs whose (query, key) pairs the output carries, including pairs it broadcasts."""
         defn = term_for(self, op)
-        if inputs := derived_keys(op, defn).inputs:
-            return inputs
+        view = derived_keys(op, defn)
+        if view.inputs:
+            return view.inputs
+        if view.flow in ("keys", "queries"):
+            return tuple(range(len(op.inputs)))
+        if view.retained and any(isinstance(n, term.Ein) for n in term.walk(defn.out)):
+            queries = {l for l in defn.out.labels if l.sort == term.POSITION}
+            keys = {l for l in defn.out.labels if l.sort == term.KEY}
+            if queries and keys:
+                paired = tuple(sorted(x.index for x in term.walk(defn.out) if isinstance(x, term.Input)
+                                      and keys.intersection(x.labels) and queries.intersection(x.labels)))
+                if paired:
+                    return paired
         passes = self.elementwise(op) or self.hidden_after(op, ZERO) in (KEPT, NARROWED)
         return tuple(range(len(op.inputs))) if passes else ()
 
@@ -1415,6 +1454,8 @@ class Primitive(TapeLowering):
         """Carry re-selection through scores, a normalizer with a finite slot, or a weighted sum.
         Top: its readers (`keymask`) refuse."""
         view = derived_keys(op, term_for(self, op))
+        if not weights and view.flow == "keys" and t in op.inputs:
+            return ConvexRead(weights=False)
         if not view.read or t is not op.inputs[view.read[0]]:
             return None
         if not weights and len(view.read) == 1:
@@ -1448,8 +1489,26 @@ class Primitive(TapeLowering):
                 return self.pair_restriction(op)
             if view.kind == "weights":
                 return KeyRestriction(PairCounts(view.count, view.queries), ZERO, empty=view.empty)
-        found = [(r, self.hidden_after(op, r.hidden)) for r in (visible_keys(t) for t in op.inputs) if r is not None]
-        return propagate_keys(op, found)
+        parts = [visible_keys(t) for t in op.inputs]
+        if not any(parts):
+            return None
+        view = derived_keys(op, defn)
+        if view.flow == "union" and all(r is not None and r.hidden == ZERO for r in parts):
+            union = union_restrictions(parts, ZERO, True)
+            signed = (all(entry_floor(t) in (POSITIVE, NONNEGATIVE) for t in op.inputs)
+                      or all(entry_ceiling(t) == NONPOSITIVE for t in op.inputs))
+            return union if signed or union.pairs is None else replace(union, empty=True)
+        if view.flow in ("keys", "queries"):
+            restricted = [r for r in parts if r is not None]
+            hidden = restricted[0].hidden
+            if all(r.hidden == hidden for r in restricted):
+                plain = [contracted_pairs(x) for x, r in zip(op.inputs, parts) if r is None]
+                if not plain or hidden == MASKED and None not in plain:
+                    return union_restrictions(restricted + [KeyRestriction(p, MASKED) for p in plain], hidden,
+                                              view.flow == "keys")
+                if hidden == ZERO:
+                    return None
+        return propagate_keys(op, [(r, self.hidden_after(op, r.hidden)) for r in parts if r is not None])
 
     def own_gains(self, op: Op) -> OwnGains | None:
         """How an own (source-row) component passes the op at init (`OwnGains`). None: no rule; where `provenance` says
@@ -1475,14 +1534,20 @@ class Primitive(TapeLowering):
     def flat_at(self, op: Op, values: list, graph: Graph) -> tuple[list[bool], bool]:
         """(per input, the parameter's) whether the output's Jacobian in it is exactly zero in ``graph`` at the inputs'
         one values (`forward_value`'s; None: not known one), beyond `backward_zero`. Default: nowhere."""
-        return [False] * len(op.inputs), False
+        from ..defn.structure import flat_ports
+        out = term_for(self, op).out
+        dead = flat_ports(out, op, graph, values)
+        if dead and not self.divisor_nonzero(op, [v is not None and v.zero for v in values]):
+            dead = ()
+        return [i in dead for i in range(len(op.inputs))], PARAM in dead
 
     # ----- index-level liveness (`liveness`, helpers in `dependence`) ------------------------------------------------
     def constants(self, op: Op, step):
         """The output's structural constants (a float64 tensor of its executed shape: an entry's constant value, NaN
         where it varies) given the inputs' (`dependence.Step`); None: every entry varies (conservative).
         Top: no entry certified."""
-        return None
+        from ..defn.entries import constants
+        return constants(op, term_for(self, op), step)
 
     # ----- symmetries: identical copies and the loss's invariances (`onset.invariant_params`) ------------------------
     def fixed_sums(self, op: Op) -> frozenset[int]:
@@ -1535,17 +1600,15 @@ class Primitive(TapeLowering):
         """The transformations of each operand (the inputs, then the parameter if any) the loss is invariant to, given
         those of the output (``out``, a subset of `ALL`; `FEATURES`: one value per position added at every feature) and
         the axes (positions) along which each input's slices are identical (``copies``): an operand whose every change is one of the output's invariances
-        (or none at all, for the values the op is at) gets `ALL`, i.e. an identically zero gradient. Default: an ignored
-        output's operands are ignored (`passes`), nothing else. Contract (`liveness` relies on it): a kind listed for an
+        (or none at all, for the values the op is at) gets `ALL`, i.e. an identically zero gradient. An ignored
+        output's operands are ignored, as are terms removed by a fixed reduction. Contract (`liveness` relies on it): a kind listed for an
         operand at out={o} means every change of that kind to it changes the output by an o-change (at out=∅: not at
         all; exactly, or for a rescaling kind under the slot's `Rescaling.stated`, which the readers carry), and the
         rule at ``out`` is the union of the rules at each single kind of it. `ALL` with `LOCAL`: this
         holds of small changes only (locally constant), which `liveness` and the gradient readers take and finite ones
         (`rescaling`) do not. A rule adds `LOCAL` only where its own invariance is local; `operand_invariances` adds
         what ``out`` carries."""
-        if ANY in out:
-            return [ALL] * len(slots(op))
-        return equiv.shifts(op, out) + [frozenset()] * (op.param is not None)
+        return equiv.shifts(op, out, copies)
 
     def derived_invariance(self, op: Op, out: frozenset, copies: list[frozenset[int]]) -> list[frozenset]:
         """`invariance` plus what `rescaling` implies: where the loss ignores the output's `SCALE`, a homogeneous input
@@ -1646,8 +1709,7 @@ class Primitive(TapeLowering):
     def init_parity(self, op: Op, xs: list[Parity], sweep) -> Mapping:
         """Parity of the output at init from the inputs' (`provenance.init_provenance`); ``sweep`` holds the
         analysis state (its result, the vectors fed to each weight, the op's transpose history)."""
-        inputs = [None if t.name in sweep.out.zeros else x for t, x in zip(op.inputs, xs, strict=True)]
-        return equiv.signs(op, inputs, {})
+        return equiv.initial(op, xs, sweep)
 
     def accumulations(self, op: Op, d: Derivation) -> tuple[Accumulation, ...]:
         """The sums the op computes (forward, backward, weight gradient), their gains read off the derivation ``d``
@@ -2740,26 +2802,6 @@ def every_entry(table, test) -> bool:
     return all(every_entry(entry, test) for entry in table) if isinstance(table, list) else test(table)
 
 
-def fixed_alike(op: Op, axis: str) -> bool:
-    """Whether ``op``'s fixed table is the same in every slice of each dim named ``axis``: none, one value, or a
-    recorded table (not selected at runtime) broadcast against its input's layout from the trailing axes, constant
-    along each such dim. A named or loaded table records no values."""
-    if {"table", "buffer"} & set(op.attrs):
-        return False
-    if "table_value" not in op.attrs:
-        return True
-    import torch
-    table = torch.as_tensor(op.attrs["table_value"], dtype=torch.float64, device="cpu")
-    if table.unique().numel() <= 1:
-        return True
-    layout = op.inputs[0].physical_layout
-    if "table_selection" in op.attrs or layout is None or table.ndim > len(layout):
-        return False
-    along = [k for k, entry in enumerate(layout[len(layout) - table.ndim:])     # a packed axis carries its factors
-             if any(isinstance(d, Dim) and d.name == axis for d in factors(entry))]
-    return all(bool((table == table.narrow(k, 0, 1)).all()) for k in along)
-
-
 def released_zeros_stated(self, op: Op, assumptions=None) -> tuple[Stated, ...]:
     """`Primitive.stated` of an op that shifts zero attention weights off zero (`Primitive.hidden_after` RELEASED)."""
     shifted = any((r := visible_keys(t)) is not None and r.hidden == ZERO for t in op.inputs)
@@ -2978,12 +3020,6 @@ def entry_ceiling(t) -> str | None:
                                        [None if x.producer is None else out[x.producer] for x in op.inputs])
     return None if t.producer is None else out[t.producer]
 
-
-def multiplied_ceiling(sign: int | None, floor: str | None, ceiling: str | None) -> str | None:
-    """The ceiling of c x for a multiplier c of one ``sign`` at every step (+1: c >= 0, -1: c <= 0, None: unknown) and
-    x of this ``floor`` and ``ceiling``: NONPOSITIVE for c <= 0 times x >= 0 and for c >= 0 times x <= 0."""
-    held = {1: ceiling, -1: floor}.get(sign)
-    return NONPOSITIVE if held is not None else None
 
 
 def _assumed_data(x) -> bool:
@@ -3313,12 +3349,6 @@ def attr_axes(prim: "Primitive", op: Op, i: int | None, key: str) -> tuple[int, 
     if not all(axes):
         raise DerivationError(f"{op.output.name}: {' '.join(map(str, side))} has no axis linked to every entry of {key!r}")
     return tuple(a[0] for a in axes)
-
-
-def grown_attr_axes(prim: "Primitive", op: Op, i: int, key: str) -> tuple[int, ...]:
-    """`attr_axes` of input ``i`` whose dims grow."""
-    t = op.inputs[i]
-    return tuple(k for k in attr_axes(prim, op, i, key) if provenance.grows((t.dims[k],)))
 
 
 def same_axes(op: Op, inputs) -> list[list]:
