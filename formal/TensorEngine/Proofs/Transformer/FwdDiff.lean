@@ -1,11 +1,12 @@
-/- The transformer's forward network `tfF` is differentiable with its stated derivatives (`tfF_diffAt`, the
-   hypothesis `FNet.DiffAt` of the reverse-mode theorem `FNet.hasDerivAt_lossW`), hence its generated gradients are the
-   loss gradients (`tfF_hasDerivAt_lossW`).
+/- The transformer's forward network `tfF` meets the kink hypothesis `FNet.Kinks` of the reverse-mode theorem
+   `FNet.badTimes_subset_hit` (`tfF_kinks`), hence its generated gradients are the loss gradients off the kinks of the
+   activation.
 
-   Requirements beyond the structure: the activation has derivative `dact`, each position loss has gradient `dl`,
-   εN > 0, and every RMS-norm mean square of the executed network is positive at the evaluated point (the scale sN
-   has a kink at m = 0). The causal softmax row is smooth everywhere (`hasFDerivAt_causalSoftmaxRow`). -/
-import TensorEngine.Proofs.AdamNet.FwdGrad
+   Requirements beyond the structure: the activation is Lipschitz at the points of K (`LipAt`) with derivative `dact`
+   off K, each position loss has gradient `dl`, εN > 0. The RMS scale sN is smooth on the half-line m ≥ 0 the mean
+   squares live in (also at the right derivative at 0), and the causal softmax row is smooth everywhere
+   (`hasFDerivAt_causalSoftmaxRow`). -/
+import TensorEngine.Proofs.AdamNet.FwdKink
 import TensorEngine.Proofs.Transformer.ExecFwd
 import TensorEngine.Proofs.Transformer.Fwd
 
@@ -19,21 +20,21 @@ open AdamNet GenX Ops
 
 /-! ### The maps' derivatives -/
 
-/-- sN has derivative `sNd` at every m > 0. -/
-lemma hasDerivAt_sN {ε m : ℝ} (hε : 0 < ε) (hm : 0 < m) : HasDerivAt (NormNet.sN ε) (sNd ε m) m := by
-  have hev : (fun x => 1 / Real.sqrt (x + ε)) =ᶠ[nhds m] NormNet.sN ε := by
-    filter_upwards [lt_mem_nhds hm] with x hx
-    simp [NormNet.sN, hx.le]
+/-- sN has derivative `sNd` within [0, ∞) at every m ≥ 0, the right derivative at m = 0. -/
+lemma hasDerivWithinAt_sN {ε m : ℝ} (hε : 0 < ε) (hm : 0 ≤ m) :
+    HasDerivWithinAt (NormNet.sN ε) (sNd ε m) (Set.Ici 0) m := by
+  have hev : Set.EqOn (fun x => 1 / Real.sqrt (x + ε)) (NormNet.sN ε) (Set.Ici 0) := fun x hx => by
+    simp [NormNet.sN, Set.mem_Ici.1 hx]
   have hpos : 0 < m + ε := by linarith
   have hs : HasDerivAt (fun x => Real.sqrt (x + ε)) (1 / (2 * Real.sqrt (m + ε))) m := by
     simpa using ((hasDerivAt_id m).add_const ε).sqrt hpos.ne'
   have h := hs.inv (Real.sqrt_pos.2 hpos).ne'
-  refine (HasDerivAt.congr_of_eventuallyEq ?_ hev.symm)
+  refine HasDerivWithinAt.congr_of_mem (f := fun x => 1 / Real.sqrt (x + ε)) ?_ hev.symm (Set.mem_Ici.2 hm)
   simp only [one_div]
-  refine h.congr_deriv ?_
+  refine h.hasDerivWithinAt.congr_deriv ?_
   have h2 : Real.sqrt (m + ε) ^ 2 = m + ε := Real.sq_sqrt hpos.le
   have hq := (Real.sqrt_pos.2 hpos).ne'
-  simp only [sNd, NormNet.sN, max_eq_left hm.le]
+  simp only [sNd, NormNet.sN, max_eq_left hm]
   field_simp
 
 /-- The unnormalised weight exp(u_j) of key j in row p, 0 for a masked key. -/
@@ -92,61 +93,69 @@ lemma hasFDerivAt_causalSoftmaxRow {S : ℕ} (p r : Fin S) (u : Fin S → ℝ) :
 
 section Diff
 
-variable {c : Cfg} {n : ℕ} {W : Mat c.L c.H → Fin n → Fin n → ℝ} {w : Vec c.L c.d c.O → Fin n → ℝ}
+variable {c : Cfg} {K : Set ℝ} {n : ℕ}
 
-/-- Every RMS-norm mean square of the executed network `Weights.ofIR W w` is positive. -/
-def NormPos (c : Cfg) {n : ℕ} (W : Mat c.L c.H → Fin n → Fin n → ℝ) (w : Vec c.L c.d c.O → Fin n → ℝ) :
-    Prop :=
-  (∀ l p, 0 < Stab.ms ((Weights.ofIR W w).x l p)) ∧ ∀ l p, 0 < Stab.ms (((Weights.ofIR W w).fwd l).y p)
-
-/-- The mean squares are the moments of `tfF`. -/
-lemma NormPos.ir (hp : NormPos c W w) : (∀ l p, 0 < (tfF c).net.momW W w ((tfF c).fw (.msx l p))) ∧
-    ∀ l p, 0 < (tfF c).net.momW W w ((tfF c).fw (.msy l p)) := by
+/-- Every mean-square moment of `tfF` is nonnegative. -/
+lemma momW_ms_nonneg {n : ℕ} (W : Mat c.L c.H → Fin n → Fin n → ℝ) (w : Vec c.L c.d c.O → Fin n → ℝ) :
+    (∀ l p, 0 ≤ (tfF c).net.momW W w ((tfF c).fw (.msx l p))) ∧
+      ∀ l p, 0 ≤ (tfF c).net.momW W w ((tfF c).fw (.msy l p)) := by
   have hF := fwd (agree_ofIR W w)
   refine ⟨fun l p => ?_, fun l p => ?_⟩
   · rw [tfF_momW W w (.msx l p)]
-    show 0 < (tfNet c).momW W w (.msx l p)
-    rw [hF.msx l p, meanSquare_eq]
-    exact hp.1 l p
+    show 0 ≤ (tfNet c).momW W w (.msx l p)
+    rw [hF.msx l p]
+    exact meanSquare_nonneg _ _
   · rw [tfF_momW W w (.msy l p)]
-    show 0 < (tfNet c).momW W w (.msy l p)
-    rw [(hF.block l).msy p, meanSquare_eq]
-    exact hp.2 l p
+    show 0 ≤ (tfNet c).momW W w (.msy l p)
+    rw [(hF.block l).msy p]
+    exact meanSquare_nonneg _ _
 
-lemma diffAt_fsmul (r : ℝ) {e : FE (FTag c.L c.H c.S c.O) (Vec c.L c.d c.O)} (he : e.DiffAt (tfF c) W w) :
-    (fsmul r e).DiffAt (tfF c) W w :=
-  ⟨fun _ => by simpa using ((hasDerivAt_id _).const_mul r), he⟩
+lemma kinks_fsmul (r : ℝ) {e : FE (FTag c.L c.H c.S c.O) (Vec c.L c.d c.O)} (he : e.Kinks (tfF c) K) :
+    (fsmul r e).Kinks (tfF c) K :=
+  ⟨⟨fun _ _ => ⟨|r|, Filter.Eventually.of_forall fun x => by simp [← mul_sub, abs_mul]⟩,
+    fun _ _ => by simpa using (hasDerivAt_id _).const_mul r⟩, he⟩
 
-lemma diffAt_fgnorm (hε : 0 < c.εN) (γ : Vec c.L c.d c.O) {ms : FTag c.L c.H c.S c.O}
-    (hm : 0 < (tfF c).net.momW W w ((tfF c).fw ms)) {e : FE (FTag c.L c.H c.S c.O) (Vec c.L c.d c.O)}
-    (he : e.DiffAt (tfF c) W w) : (fgnorm c.εN γ ms e).DiffAt (tfF c) W w := by
-  refine ⟨?_, he⟩
-  have h := HasDerivAt.comp_hasFDerivAt (f := fun u : Fin 1 → ℝ => u 0) (h₂ := NormNet.sN c.εN)
-    (fun _ : Fin 1 => (tfF c).net.momW W w ((tfF c).fw ms)) (hasDerivAt_sN hε hm)
-    (hasFDerivAt_apply (𝕜 := ℝ) (F' := fun _ : Fin 1 => ℝ) 0 _)
+lemma kinks_fgnorm (hε : 0 < c.εN) (γ : Vec c.L c.d c.O) {ms : FTag c.L c.H c.S c.O}
+    (hm : ∀ {n : ℕ} (W : Mat c.L c.H → Fin n → Fin n → ℝ) (w : Vec c.L c.d c.O → Fin n → ℝ),
+      0 ≤ (tfF c).net.momW W w ((tfF c).fw ms))
+    {e : FE (FTag c.L c.H c.S c.O) (Vec c.L c.d c.O)} (he : e.Kinks (tfF c) K) :
+    (fgnorm c.εN γ ms e).Kinks (tfF c) K := by
+  refine ⟨⟨{u | 0 ≤ u 0}, fun W w => hm W w, fun u hu => ?_⟩, he⟩
+  have h := (hasDerivWithinAt_sN hε hu).comp_hasFDerivWithinAt (f := fun u : Fin 1 → ℝ => u 0) u
+    (hasFDerivAt_apply (𝕜 := ℝ) (F' := fun _ : Fin 1 => ℝ) 0 u).hasFDerivWithinAt (fun v hv => hv)
   rw [Fin.sum_univ_one]
   exact h
 
-lemma diffAt_ins (hε : 0 < c.εN) (hact : ∀ u, HasDerivAt c.act (c.dact u) u) (hn : NormPos c W w)
-    (a : FTag c.L c.H c.S c.O) : ((tfF c).ins a).DiffAt (tfF c) W w := by
-  replace hn := hn.ir
+lemma kinks_ins (hε : 0 < c.εN) (hlip : ∀ u ∈ K, LipAt c.act u) (hact : ∀ u ∉ K, HasDerivAt c.act (c.dact u) u)
+    (a : FTag c.L c.H c.S c.O) : ∀ e ∈ (tfF c).exprs a, e.Kinks (tfF c) K := by
+  have hn := fun {n} W w => momW_ms_nonneg (c := c) (n := n) W w
   cases a
   case x l p =>
     cases l using Fin.cases
-    · exact fun _ => diffAt_fsmul _ trivial
-    · simp only [tfF, tfFins, FIns.DiffAt, FE.DiffAt, Fin.cases_succ, Fin.forall_fin_two]
-      exact ⟨trivial, diffAt_fsmul _ trivial⟩
-  case a l p => exact diffAt_fgnorm hε (.gA l) (hn.1 _ _) trivial
+    · simp only [FNet.exprs, tfF, tfFins, Fin.cases_zero, List.mem_singleton, forall_eq]
+      exact fun _ => kinks_fsmul _ trivial
+    · simp only [FNet.exprs, tfF, tfFins, Fin.cases_succ, List.mem_singleton, forall_eq]
+      exact fun i => by fin_cases i <;> first | trivial | exact kinks_fsmul _ trivial
+  case a l p =>
+    simp only [FNet.exprs, tfF, tfFins, List.mem_singleton, forall_eq]
+    exact kinks_fgnorm hε _ (fun W w => (hn W w).1 _ _) trivial
   case y l p =>
-    simp only [tfF, tfFins, FIns.DiffAt, FE.DiffAt, Fin.forall_fin_two]
-    exact ⟨trivial, diffAt_fsmul _ fun _ => trivial⟩
-  case b l p => exact diffAt_fgnorm hε (.gM l) (hn.2 _ _) trivial
-  case z p => exact diffAt_fgnorm hε .gF (hn.1 _ _) trivial
-  case dn l p => exact ⟨fun i => hact _, trivial⟩
+    simp only [FNet.exprs, tfF, tfFins, List.mem_singleton, forall_eq]
+    exact fun i => by fin_cases i <;> first | trivial | exact kinks_fsmul _ fun _ => trivial
+  case b l p =>
+    simp only [FNet.exprs, tfF, tfFins, List.mem_singleton, forall_eq]
+    exact kinks_fgnorm hε _ (fun W w => (hn W w).2 _ _) trivial
+  case z p =>
+    simp only [FNet.exprs, tfF, tfFins, List.mem_singleton, forall_eq]
+    exact kinks_fgnorm hε _ (fun W w => (hn W w).1 _ _) trivial
+  case dn l p =>
+    simp only [FNet.exprs, tfF, tfFins, List.mem_singleton, forall_eq]
+    exact ⟨⟨hlip, hact⟩, trivial⟩
   case A l h p =>
-    refine fun r => ⟨?_, trivial⟩
-    simpa [tfF, tfFins] using hasFDerivAt_causalSoftmaxRow p r _
-  all_goals trivial
+    simp only [FNet.exprs, tfF, tfFins, List.mem_singleton, forall_eq]
+    exact fun r => ⟨⟨Set.univ, fun _ _ => Set.mem_univ _, fun u _ => by
+      simpa [tfF, tfFins] using hasFDerivAt_causalSoftmaxRow p r u⟩, trivial⟩
+  all_goals simp [FNet.exprs, tfF, tfFins, FE.Kinks]
 
 /-- The loss Σ_p ℓ_p(f_p) has the partials of `tfF` (`dℓ`) when each ℓ_p has gradient `dl`. -/
 lemma hasFDerivAt_tfLoss (hloss : ∀ p f, HasFDerivAt (c.loss p)
@@ -174,23 +183,35 @@ lemma hasFDerivAt_tfLoss (hloss : ∀ p f, HasFDerivAt (c.loss p)
           c.dl po.1 (fun o' => m (lossIdx c (po.1, o'))) po.2 * h (lossIdx c po)).symm
     _ = _ := Fintype.sum_equiv (lossIdx c) _ _ fun po => by simp
 
-/-- `tfF` is differentiable with its stated derivatives at every (W, w) whose RMS-norm mean squares are positive. -/
-theorem tfF_diffAt (hε : 0 < c.εN) (hact : ∀ u, HasDerivAt c.act (c.dact u) u)
-    (hloss : ∀ p f, HasFDerivAt (c.loss p)
-      (∑ o, c.dl p f o • ContinuousLinearMap.proj (R := ℝ) (φ := fun _ => ℝ) o) f)
-    (hn : NormPos c W w) : (tfF c).DiffAt W w :=
-  ⟨diffAt_ins hε hact hn, hasFDerivAt_tfLoss hloss fun r => (tfF c).net.momW W w ((tfF c).fw ((tfF c).loss r))⟩
+lemma hit_fsmul (r : ℝ) (W : Mat c.L c.H → Fin n → Fin n → ℝ) (w : Vec c.L c.d c.O → Fin n → ℝ)
+    (e : FE (FTag c.L c.H c.S c.O) (Vec c.L c.d c.O)) : (fsmul r e).Hit (tfF c) K W w ↔ e.Hit (tfF c) K W w := by
+  refine or_iff_right_of_imp fun ⟨i, _, h⟩ => h.elim ?_
+  simpa using (hasDerivAt_id _).const_mul r
 
-/-- The generated gradients of `tfF` are the loss gradients. -/
-theorem tfF_hasDerivAt_lossW (hε : 0 < c.εN) (hact : ∀ u, HasDerivAt c.act (c.dact u) u)
+/-- A hit of `tfF` is a pre-activation of the executed network in K. -/
+lemma tfF_hit {n : ℕ} {W : Mat c.L c.H → Fin n → Fin n → ℝ} {w : Vec c.L c.d c.O → Fin n → ℝ}
+    (h : (tfF c).Hit K W w) : ∃ l p i, ((Weights.ofIR W w).fwd l).hid p i ∈ K := by
+  obtain ⟨a, e, he, hh⟩ := h
+  cases a
+  case dn l p =>
+    simp only [FNet.exprs, tfF, tfFins, List.mem_singleton] at he
+    subst he
+    rcases hh with ⟨i, hi, _⟩ | hh
+    · exact ⟨l, p, i, ((tfF_pass W w (.hid l p)).2 i).trans (((fwd (agree_ofIR W w)).block l).hid p i) ▸ hi⟩
+    · exact hh.elim
+  case x l p =>
+    cases l using Fin.cases <;> simp only [FNet.exprs, tfF, tfFins, List.mem_singleton, Fin.cases_zero, Fin.cases_succ]
+      at he <;> subst he <;> simp [FE.Hit, hit_fsmul] at hh
+  all_goals
+    simp only [FNet.exprs, tfF, tfFins, List.mem_cons, List.not_mem_nil, or_false] at he
+    first | subst he | rcases he with rfl | rfl
+    all_goals simp [FE.Hit, hit_fsmul, fgnorm, fnrm] at hh
+
+/-- `tfF` meets the kink hypothesis. -/
+theorem tfF_kinks (hε : 0 < c.εN) (hlip : ∀ u ∈ K, LipAt c.act u) (hact : ∀ u ∉ K, HasDerivAt c.act (c.dact u) u)
     (hloss : ∀ p f, HasFDerivAt (c.loss p)
-      (∑ o, c.dl p f o • ContinuousLinearMap.proj (R := ℝ) (φ := fun _ => ℝ) o) f)
-    (hn : 0 < n) (dW : Mat c.L c.H → Fin n → Fin n → ℝ) (dw : Vec c.L c.d c.O → Fin n → ℝ)
-    (hp : NormPos c W w) :
-    HasDerivAt (fun s : ℝ => (tfF c).lossW (W + s • dW) (w + s • dw))
-      ((∑ k, ∑ i, ∑ j, (tfF c).net.mOuterW W w k i j / (n * Real.sqrt n) * dW k i j) +
-        ∑ v, ∑ i, (tfF c).net.vOuterW W w v i / n * dw v i) 0 :=
-  FNet.hasDerivAt_lossW tfF_wf hn W dW w dw (tfF_diffAt hε hact hloss hp)
+      (∑ o, c.dl p f o • ContinuousLinearMap.proj (R := ℝ) (φ := fun _ => ℝ) o) f) : (tfF c).Kinks K :=
+  ⟨kinks_ins hε hlip hact, hasFDerivAt_tfLoss hloss⟩
 
 end Diff
 
