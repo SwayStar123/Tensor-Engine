@@ -44,6 +44,17 @@ def matches(normalize, parts_):
             and (normalize is None or normalize == parts_[3]))
 
 
+def applies(op, parts_):
+    from ..primitives.route import _selection_count
+    scores, values, sel, normalized, floor, scale = parts_
+    return (matches(op.attrs["normalize"], parts_) and sel.labels == scores.labels
+            and sel.along.dim == op.inputs[0].dims[0] and sel.along in values.labels
+            and sel.executed_k == _selection_count(op) and sel.k == op.attrs["top"]
+            and sel.every == op.attrs["selects_all"]
+            and (sel.arg is not scores) == op.attrs["selection_bias"]
+            and (not normalized or floor.value == op.attrs["eps"]) and scale.value == op.attrs["base_scale"])
+
+
 VALUES, TOP = Input(1), Need(Attr("top"), "attrs[top]")
 MEMBERS = Var("input_size")         # inputs[0] has the one dim `over` (checked in `Graph.route`)
 NORMALIZE = Flag("normalize")

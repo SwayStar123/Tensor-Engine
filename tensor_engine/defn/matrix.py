@@ -23,6 +23,13 @@ def contracts(product):
             and len(set(w.labels)) == len(w.labels) and set(x.labels) ^ set(product.labels) == set(w.labels))
 
 
+def applies(op, product, source):
+    from ..param_geometry import is_lookup_input
+    slots = tuple((side, i) for side in ("out_dims", "in_dims") for i in range(len(getattr(op.param, side))))
+    return (product.args[1].slots == slots and structure.transposed(product) == bool(op.attrs.get("transpose"))
+            and source.one_hot == is_lookup_input(op.inputs[0]))
+
+
 SIGMA, GROWN = Var("sigma"), Var("grown")        # the weight parts (absent: zero init, no grown part)
 STRUCTURE, RANK, ROUTED = Str("structure"), Var("rank"), Var("routed_output")
 # the fans as used (a tied head transposed)

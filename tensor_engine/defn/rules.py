@@ -256,7 +256,8 @@ def _contraction(t, product, visit):
         local = replace(product, args=(port, weight))
         require(matrix.contracts(local), t, "a full input and output side for the matrix action")
         source = a.args[0] if isinstance(a, term.Move) and isinstance(a.ix, term.Aff) else a
-        return Reading(t, (visit(source),), program.matmul(product, scaled), summary(matrix.contraction, 1), b)
+        return Reading(t, (visit(source),), program.matmul(product, scaled), summary(matrix.contraction, 1), b,
+                       domain=lambda op: matrix.applies(op, local, source))
     if a.labels == b.labels:
         multiplied = term.co("mul", a, b)
         if product.labels == multiplied.labels:
@@ -268,7 +269,8 @@ def _contraction(t, product, visit):
     args = visit(a), visit(b)
     if not scaled and key_sum.over_keys(product, a, b):
         return Reading(t, args, lambda g, n, k, p, v: g.attend(p, v, n),
-                       summary(key_sum.key_sum, 2))
+                       summary(key_sum.key_sum, 2), domain=lambda op: (
+                           a.labels[1].count == op.attrs["queries"] and a.labels[2].count == op.attrs["keys"]))
     over = contractions.summed(product)
     if (over and a.labels[:2] == b.labels[:2] == (term.B, term.P)
             and a.labels[2:2 + len(over)] == b.labels[2:2 + len(over)] == over
@@ -288,7 +290,8 @@ def _fold(t, visit):
         b, weight = write
         return Reading(t, (x, visit(b)),
                        lambda g, n, k, a, b: g.residual(a, b, n, scale=k, normalized=n if weight else None),
-                       summary(fold.writes, 2), weight)
+                       summary(fold.writes, 2), weight, domain=lambda op: (
+                           bool(op.attrs.get("normalized")) == (weight is not None)))
     require(t.step.labels == t.stream.labels, t,
             "a transport bound for repeated non-additive writes")
     return Reading(t, (x, visit(t.step)), lambda g, n, k, a, b: g.stream_map(a, b, n),
@@ -299,10 +302,12 @@ def _coordinate(t, visit):
     from . import normalise, selection
     if parts := normalise.parts(t):
         x, _, _, gain, *_ = parts
-        return Reading(t, (visit(x),), program.projection(t, parts), summary(normalise.normalise, 1), gain)
+        return Reading(t, (visit(x),), program.projection(t, parts), summary(normalise.normalise, 1), gain,
+                       domain=lambda op: normalise.applies(op, parts))
     if parts := selection.parts(t):
         s, v, *_ = parts
-        return Reading(t, (visit(s), visit(v)), program.selected(t, parts), summary(selection.selected, 2))
+        return Reading(t, (visit(s), visit(v)), program.selected(t, parts), summary(selection.selected, 2),
+                       domain=lambda op: selection.applies(op, parts))
     if pair := _softmax(t):
         x, axis = pair
         if axis.sort == term.KEY:
@@ -311,13 +316,16 @@ def _coordinate(t, visit):
         return Reading(t, (visit(x),), lambda g, n, k, a: g.feature_softmax(a, axis.dim, n))
     match t.fn, t.args:
         case fn, (x,) if structure.activation(replace(t, args=(term.Input(x.labels, 0),))):
-            return Reading(t, (visit(x),), program.activation(fn), activation())
+            from ..primitives.act import executed
+            return Reading(t, (visit(x),), program.activation(fn), activation(),
+                           domain=lambda op: executed(op) == fn)
         case "mul", (term.Ein(args=(a, b)) as e, term.Fac()) if isinstance(a, term.Param) or isinstance(b, term.Param):
             return _contraction(t, e, visit)
         case "mul", (x, term.Draw(law=Inverted() as law) as draw) if draw.labels in (x.labels, x.labels[:1]):
             from .mask import masked
             per = "coordinate" if draw.labels == x.labels else "example"
-            return Reading(t, (visit(x),), program.mask(t, law, per), summary(masked, 1), draw)
+            return Reading(t, (visit(x),), program.mask(t, law, per), summary(masked, 1), draw,
+                           domain=lambda op: op.attrs.get("per") == per)
         case "mul", (term.Co(fn="mul" | "div" as op, args=(x, c)), term.Fac()) if (
                 all(isinstance(a, (term.Const, term.Buf, term.Co)) for a in term.walk(c))):
             return Reading(t, (visit(x),), program.constant(t, c, op, scaled=True), summary(fixed, 1))
@@ -349,8 +357,10 @@ def _instruction(t, visit):
             return _coordinate(t, visit)
         case term.Rec():
             from .scan import rank_one, unroll
-            require(rank_one(t), t, "a differentiated transition bound for this recurrence")
-            return Reading(t, tuple(map(visit, t.args)), program.unroll(t), summary(unroll, 0))
+            transition = rank_one(t)
+            require(transition, t, "a differentiated transition bound for this recurrence")
+            return Reading(t, tuple(map(visit, t.args)), program.unroll(t, transition), summary(unroll, 0),
+                           domain=lambda op: transition.matches(op, t))
         case term.Stop(arg=x):
             return Reading(t, (visit(x),), lambda g, n, k, a: g.stop_gradient(a, n), stopped())
         case term.Const(value=0, like=term.Input() as x):
@@ -361,6 +371,9 @@ def _instruction(t, visit):
             return _contraction(t, t, visit)
         case term.Red(how="sum", arg=term.Co(fn="mul", args=(a, b)), groups=1) if (
                 t.over and a.labels != b.labels and set(t.over) <= set(a.labels) & set(b.labels)):
+            require(t.arg.labels == term.co("mul", a, b).labels and len(set(t.over)) == len(t.over)
+                    and t.labels == tuple(l for l in t.arg.labels if l not in t.over), t,
+                    "an exact sum of the labelled product")
             return visit(term.ein(t.labels, a, b))
         case term.Red(how="sum" | "mean", groups=1) if t.over:
             return Reading(t, (visit(t.arg),), program.reduction(t))
@@ -411,6 +424,8 @@ def instantiate(op, out, declared, *, requested=None):
         if requested is not None:
             require(requested.transfer is None, out, "the declared hand rule, not an instruction transfer")
         return declared
+    from .correspondence import labelled
+    require(all(map(labelled, term.walk(out))), out, "a claim for these labelled axes")
     cell = read(out)
     require(cell.transfer is not None and len(cell.operands) == len(op.inputs)
             and all(isinstance(a.node, term.Input) and a.node.index == i for i, a in enumerate(cell.operands)),
@@ -419,4 +434,6 @@ def instantiate(op, out, declared, *, requested=None):
         require(requested.transfer is cell.transfer, out, "the transfer of this exact instruction")
     result, _, _ = declare(declared.name, cell.transfer, declared.forward_homogeneity)
     require(result is declared, out, "the registered instruction's claim and premises")
+    require((not isinstance(out, term.Fold) or out.count == op.attrs["depth"])
+            and (cell.domain is None or cell.domain(op)), out, "the theorem's actual labelled arguments")
     return result

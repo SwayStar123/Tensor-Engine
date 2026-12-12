@@ -10,6 +10,7 @@ from dataclasses import fields
 from ..exponents import ONE
 from ..graph import Dim
 from . import term
+from .mask import Inverted
 
 
 def _extent(n):
@@ -23,8 +24,8 @@ def _frames(ix):
 def agrees(cell, actual, op):
     """Match the emitted term to the source with a consistent alpha-renaming at this instruction."""
     source = cell.node
-    # A matrix or mixture builder always emits its (possibly unit) multiplier.
-    if (isinstance(source, term.Ein) and isinstance(actual, term.Co) and actual.fn == "mul"
+    # A sum builder always emits its (possibly unit) multiplier.
+    if (isinstance(source, (term.Ein, term.Red)) and isinstance(actual, term.Co) and actual.fn == "mul"
             and isinstance(actual.args[1], term.Fac) and op.factor == ONE and "base_factor" not in op.attrs):
         actual = actual.args[0]
     labels, inverse, slots = {}, {}, {}
@@ -54,7 +55,8 @@ def agrees(cell, actual, op):
             if not isinstance(b, term.Term) or not same(a.labels, b.labels) or len(set(a.labels)) != len(a.labels):
                 return False
             if isinstance(a, term.Input):
-                return b is cell.operands[a.index].source
+                return (b is cell.operands[a.index].source
+                        and a.one_hot == (isinstance(b, term.Input) and b.one_hot))
             if type(a) is not type(b):
                 return False
             if (a, b) in seen:
@@ -70,6 +72,10 @@ def agrees(cell, actual, op):
                 return same(a.args, b.args[::-1])
             return all(same(getattr(a, f.name), getattr(b, f.name)) for f in fields(a)
                        if f.name not in ("labels", "name", "axes"))
+        if isinstance(a, Inverted):
+            return a == b and not callable(a.rate)
+        if isinstance(a, term.ScaledCount) and isinstance(b, int):
+            return a.size == ONE and a.base_size == b
         if isinstance(a, term.Aff):
             return (isinstance(b, term.Aff) and same((a.axis, a.window, a.tap), (b.axis, b.window, b.tap))
                     and _frames(a) == _frames(b) and (a.fill, a.mode, a.reverse) == (b.fill, b.mode, b.reverse))
@@ -80,3 +86,20 @@ def agrees(cell, actual, op):
         return not callable(a) and not callable(b) and a == b
 
     return same(actual, source)
+
+
+def labelled(t):
+    """No unnamed permutations at pointwise sites, nor disagreements between labels and executed reductions."""
+    if len(set(t.labels)) != len(t.labels):
+        return False
+    if isinstance(t, term.Co):
+        return t.labels == tuple(dict.fromkeys(l for arg in t.args for l in arg.labels))
+    if isinstance(t, term.Red):
+        if len(set(t.over)) != len(t.over) or not set(t.over) <= set(t.arg.labels):
+            return False
+        if t.axes and tuple(t.arg.labels.index(l) for l in t.over) != t.axes:
+            return False
+        return t.labels == term.red(t.how, t.over, t.arg, groups=t.groups).labels
+    if isinstance(t, term.Sel):
+        return t.labels == t.arg.labels and t.along in t.labels
+    return True
