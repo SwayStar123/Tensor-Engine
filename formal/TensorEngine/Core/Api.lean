@@ -43,6 +43,7 @@ def proved : List (String × List String) :=
    ("reads.join", reads "join_sound"), ("reads.combine", reads "combine_sound"),
    ("reads.seed", reads "seedAt_sound"), ("reads.seedev", reads "seedEventually_sound"),
    ("reads.atleast", reads "atLeastAt_sound"),
+   ("reads.member", ["TensorEngine.Core.Term.Member.covers_all"]),
    ("scalar", ["TensorEngine.Core.Scalar.denominator_sound", "TensorEngine.Core.Scalar.statistic_sound",
      "TensorEngine.Core.Scalar.affine_sound", "TensorEngine.Core.Scalar.rowSign_sound",
      "TensorEngine.Core.Scalar.divide_sound", "TensorEngine.Core.Scalar.rsqrt_sound"]),

@@ -7,7 +7,7 @@ from typing import Literal, get_args
 
 import numpy as np
 
-from ..defn import term
+from ..defn import movement, term
 from .. import lineage, provenance, rulelang
 from ..assumptions import INPUT_PROPORTIONAL_UPDATE, GradientScale, Stated, CONTRACTED_CONCAT_AXIS
 from ..capture import join_scaled, leading_indices
@@ -327,8 +327,17 @@ class Concat(Gather, Primitive):
         lead = (term.B, *(term.Label(f"p{k}", term.KEY if k == 2 and pairwise else term.POSITION)
                           for k in range(1, n)))
         if op.attrs["along"] == "positions":
-            labels = lead + features
+            layout = movement.placement(op.inputs[0])
             j = _joined_axis(op, rank)
+            if layout is not None:
+                labels = (movement.axes(layout[:n], pairwise) + features if layout[n:] == op.output.dims
+                          else movement.axes(layout, pairwise))
+            elif layout is None and "physical_axis" in op.attrs and not pairwise:
+                j = op.attrs["physical_axis"]
+                labels = movement.at(j)
+            else:
+                labels = lead + features
+            j %= len(labels)
             joined = labels[j]
             parts = tuple(term.Label(f"part{i}", joined.sort) for i in range(len(op.inputs)))
         else:
@@ -458,5 +467,5 @@ def _joined_axis(op, rank: int) -> int:
 def _rank(t) -> int:
     """``t``'s executed rank: its recorded layout's, else `GraphModel`'s (batch, positions, *dims), a pairwise
     tensor's keys after its queries."""
-    layout = t.physical_layout
+    layout = movement.placement(t)
     return len(layout) if layout is not None else (3 if pairwise_contractions(t) else 2) + len(t.dims)

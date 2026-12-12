@@ -15,12 +15,14 @@
    (`pullEventually`); `reads.join <read> <read>`; `reads.seed <F> <floor>` (`seedAt`); `reads.seedev <floor>`;
    `reads.atleast <F> <e> <c>` answers `true` / `false`; `reads.combine <read> <read>` (`combine`).
 
-   `reads.term` and `reads.norms`: label dictionary, upstream pair masks, topological nodes, root, input and
+   `reads.term`, `reads.norms`, `reads.member`: label dictionary, upstream pair masks, topological nodes, root, input and
    output dim lists (`defn/reads.py`). The first returns per-input maps, key and locality readings, then the
-   row count. The second returns normalization sum nodes with their direct feature inputs, if any. -/
+   row count. The second returns normalization sum nodes with their direct feature inputs, if any.
+   The last takes an input and a feature slot and returns its structural coverage bit. -/
 import TensorEngine.Core.TermIndex
 import TensorEngine.Core.Protocol
 import TensorEngine.Core.Term
+import TensorEngine.Core.Member
 
 namespace TensorEngine.Core.ReadsApi
 
@@ -291,7 +293,7 @@ def op : Parser String := do
       let F ← nat
       let e ← cexpr
       pure (toString (atLeastAt F e (← int)))
-  | tag@"reads.term" | tag@"reads.norms" => do
+  | tag@"reads.term" | tag@"reads.norms" | tag@"reads.member" => do
       let labels ← repeatP label (← nat)
       let masks ← repeatP (do let k ← nat; pure (k, Shows.window (← bit))) (← nat)
       let nodes ← repeatP node (← nat)
@@ -300,6 +302,11 @@ def op : Parser String := do
       let t := (⟨labels.toArray, nodes.toArray, root, masks⟩ : Term)
       let y ← dims
       unless wellFormed t xs y do throw "malformed term DAG"
+      if tag == "reads.member" then
+        let i ← nat
+        let k ← nat
+        let some (_, l) := xs[i]?.bind (·[k]?) | return "0"
+        return showBit (Member.covers t i l)
       if tag == "reads.norms" then
         return showList (fun (n, i) => toString n ++ " " ++ (i.map toString).getD "_") (normalizers t)
       let (rs, rows) := readings t xs y

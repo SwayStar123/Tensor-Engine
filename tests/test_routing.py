@@ -1177,10 +1177,10 @@ def _reshaped_values(order):
 
 
 def test_a_reshape_keeps_the_selection_only_where_it_keeps_the_member_coordinate():
-    """A permutation keeps each member's coordinate; a row-major reinterpretation of (d, experts) as (experts, d) mixes
-    the members, so the projection's gradient is dense."""
-    assert _op_of(_reshaped_values((1, 0)), "proj").attrs["support_over"].name == "experts"
-    assert "support_over" not in _op_of(_reshaped_values(None), "proj").attrs
+    """The permutation keeps members. A regroup can mix a strict subset: at d=2 one row reads two of eight."""
+    assert _op_of(_reshaped_values((0, 1, 3, 2)), "proj").attrs["support_over"].name == "experts"
+    with pytest.raises(DerivationError, match="does not determine whether its input 0 keeps route"):
+        _reshaped_values(None)
 
 
 def _locality(build):
