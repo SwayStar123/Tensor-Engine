@@ -218,6 +218,4 @@ lemma spike_admissible (q : ℝ) (hq : 2 < q) : SpikeAdmissible ((q-2)/(2*q)) q 
     fun _ => hm.osc hB hg (by decide : 2 ≤ 4) (fun _ _ _ => Set.mem_univ _)⟩,
     ht.ceil.osc hB hg le_rfl (fun _ _ _ => Set.mem_univ _)⟩
 
-#print axioms spike_admissible
-
 end TensorEngine.BorelFeedback.VarDim

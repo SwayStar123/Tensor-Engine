@@ -13,7 +13,7 @@ namespace TensorEngine.BorelFeedback.VarDim
 
 open Programs Programs.Measurable
 
-/-- The paired encoder, amplitude and frequency are the only nonexplicit kernels in CE 7.6. -/
+/-- The paired encoder, amplitude and frequency are the only nonexplicit kernels in the decoder. -/
 structure Decoder76 where
   paired : ℝ → ℝ → ℝ
   amplitude : Row 2 → ℝ
@@ -260,7 +260,5 @@ lemma decoder76_exists : ∃ D : Decoder76, GoodDecoder76 D := by
     unfold y at hh
     rw [div_inv_eq_mul]
     rcases Real.sign_apply_eq (z.2 i) with h|h|h <;> simp [h] at hh ⊢ <;> exact hh
-
-#print axioms decoder76_exists
 
 end TensorEngine.BorelFeedback.VarDim

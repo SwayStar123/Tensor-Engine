@@ -85,6 +85,4 @@ theorem PosPoly.fourth (hf : PosPoly d f) :
   have he := le_of_tendsto_of_tendsto' h₄ h₂ (fun n => (SignCube.blocks_degree hf n).fourth)
   rwa [mul_pow,← pow_mul,mul_comm d, pow_mul,show (3:ℝ)^2 = 9 by norm_num] at he
 
-#print axioms PosPoly.fourth
-
 end TensorEngine.BorelFeedback.VarDim

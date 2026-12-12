@@ -141,7 +141,7 @@ lemma boundary_c3_population (q : ℕ ≃ ℚ) (Φ : Row 3 → ℝ)
     · exact h5
   exact ⟨hb,Set.eq_univ_of_forall (fun _ k hk hz => ((hp k hk).ne' hz).elim)⟩
 
-/-- CE 6A: the moving rank event can be universal on the bad schedule even with continuous zero centre. -/
+/-- The moving rank event can be universal on the bad schedule even with continuous zero centre. -/
 theorem vardim_counterexample_6A :
     ∃ (P : Program (Fin 2) 3 4) (f : Row 6 × Row 4 → ℝ) (ε : ℝ) (η : ℝ≥0∞),
       0 < ε ∧ 0 < η ∧
@@ -155,7 +155,5 @@ theorem vardim_counterexample_6A :
   obtain ⟨q, Φ, _, _, h, ht⟩ := boundary_c3_decoder
   obtain ⟨hp, hc, hr⟩ := boundary_c3_population q Φ h
   exact ⟨program6A Φ, test6A q, 1, 1/3, one_pos, ENNReal.div_pos one_ne_zero (by norm_num), hp, hc, hr, ht⟩
-
-#print axioms vardim_counterexample_6A
 
 end TensorEngine.BorelFeedback.VarDim

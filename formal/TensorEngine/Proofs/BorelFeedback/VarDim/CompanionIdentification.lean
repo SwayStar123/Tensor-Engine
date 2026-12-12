@@ -206,6 +206,4 @@ theorem vardim_companion_identify (σ₀ σ : Fin M → ℝ) (hσ : ∀ m, 0 < �
     ((P.companion σ₀ σ).pop (companionScales P σ₀ σ) k).θ = (P.pop (sourceScales P σ) k).θ :=
   companion_step_identify P σ₀ σ hσ h
 
-#print axioms vardim_companion_identify
-
 end TensorEngine.BorelFeedback.VarDim

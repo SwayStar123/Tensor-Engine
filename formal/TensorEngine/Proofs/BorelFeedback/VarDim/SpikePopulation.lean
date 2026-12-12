@@ -356,7 +356,6 @@ lemma spike_population (q : ℝ) (hq : 2 < q) :
     rw [show minimumRatios n.1 = ![1,r j] from (spike_schedule j).2.2.1] at hz
     exact ((((spike_answer hq (hr j)).2 (hv j)).1 k hk).ne' hz).elim
 
-#print axioms spike_population
 
 /-- For every q > 2, a linearly bounded gate and degree-q test give blow-up only in the box claim. -/
 theorem vardim_counterexample_6B (q : ℝ) (hq : 2 < q) :
@@ -372,7 +371,5 @@ theorem vardim_counterexample_6B (q : ℝ) (hq : 2 < q) :
       matsLaw 2 (Width n) {W | P.average .source n 0 f W = 0}) atTop (𝓝 1) := by
   obtain ⟨h₀, hb, hr⟩ := spike_population q hq
   exact ⟨spike_admissible q hq, h₀, hb, hr, spike_finite_off q hq⟩
-
-#print axioms vardim_counterexample_6B
 
 end TensorEngine.BorelFeedback.VarDim

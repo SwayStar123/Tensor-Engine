@@ -90,6 +90,4 @@ lemma spike_finite_off (q : ℝ) (hq : 2 < q) :
   exact (show (1:ℝ≥0∞) = matsLaw 2 (Width n) (E ∪ T) by rw [hu,measure_univ]).trans_le
     (measure_union_le E T)
 
-#print axioms spike_finite_off
-
 end TensorEngine.BorelFeedback.VarDim

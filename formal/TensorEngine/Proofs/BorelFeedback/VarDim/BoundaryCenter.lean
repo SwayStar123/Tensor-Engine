@@ -152,6 +152,4 @@ lemma boundary_c3_decoder :
     change Φ (decoderInput6A t) = 0
     rw [decoderInput6A_eq,he]
 
-#print axioms boundary_c3_decoder
-
 end TensorEngine.BorelFeedback.VarDim

@@ -12,7 +12,7 @@ namespace TensorEngine.BorelFeedback.VarDim
 
 open Programs Programs.Measurable VardimReal VardimReal.Forward VardimRate
 
-/-- CE 7.6 square-vs-linear profile (classes c=0 and d=1). -/
+/-- Square-versus-linear decoder profile (classes c=0 and d=1). -/
 def profile76 (j : ℕ) := twoWidths ((j+1)^2-1) j
 
 /-- The last G-input reads only the independent noise G-var directly, and reads the reused matrix via scalars. -/

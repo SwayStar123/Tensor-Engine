@@ -11,7 +11,7 @@ namespace TensorEngine.BorelFeedback.VarDim
 
 open Programs Programs.Measurable VardimReal VardimReal.Forward VardimRate
 
-/-- CE 6A approaches the endpoint (2,1) from within the box. -/
+/-- The boundary schedule approaches the endpoint (2,1) from within the box. -/
 def profile6A (j : ℕ) := twoWidths (2*j+2) (j+1)
 
 private lemma lower_quantile {s : NNReal} (hs : s ≠ 0) :
