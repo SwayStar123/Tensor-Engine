@@ -37,7 +37,7 @@ from ..assumptions import (ACTIVATION_ALIGNMENT, JOINT_CAPTURE_INDEPENDENCE, TRA
 from .. import claims as claim_registry
 from ..capture import Law, averaged
 from ..exponents import ONE, Mono, Scale, is_envelope, mono_max, mono_min
-from ..graph import DENSE, Graph, Tensor
+from ..graph import DENSE, SUMMED as SUMMED_COUNT, Dim, Graph, Tensor
 from ..objectives import CROSS_ENTROPY
 from ..lipschitz import OpBound, const, extent, least
 from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Claim, Do, Each, Else, Expr, Flag, If,
@@ -46,7 +46,8 @@ from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Cla
 from ..rulelang import semantics
 from ..index_maps import IndexMap, Map
 from .base import (first_order, Accumulation, Dependence, ForwardSum, Primitive, Sums, backward_coherence,
-                   backward_cuts, backward_sum, forward_accumulation, gradient_formed, rescaled)
+                   backward_cuts, backward_sum, forward_accumulation, gradient_formed, kept_inputs, read_through,
+                   rescaled, upstream_fact)
 from ..errors import DerivationError, FirstStepRefused
 
 UNCORRELATED_SCORES = Stated(
@@ -332,39 +333,51 @@ def independent_inputs(op) -> bool:
 
 
 def _atoms(law, moments, ctx):
-    """A gate's channel atoms (probability, mean, mean square): its law's (`channel_law.ChannelLaw.scales`), the
-    act's moments at each scale (Gaussian, or the sphere projection after a norm) around its input's pooled RMS (the
-    pass's `ctx.moments`), times the executed output's ratio to the pooled act (an op scale); one pooled atom without a
-    law."""
+    """A gate's channel atoms: probability and the (low, value, high) rows of their mean and mean square: its law's
+    (`channel_law.ChannelLaw.scales`) act moments at each scale (Gaussian, or the sphere's after a norm, its value in
+    all rows) around its input's pooled RMS (`ctx.moments`), times the executed output's ratio to the pooled act; one
+    pooled atom without a law. The ends are the certified enclosures' (`constants.act_moment_range`)."""
     import numpy as np
     from ..activations import ACTIVATIONS
     from ..channel_law import sphere_moment
-    from ..constants import act_moment, act_rms
+    from ..constants import act_moment, act_moment_range
     from ..init_law import InitLaw
     from .act import executed
     rms, rho = moments
+
+    def rows(value):
+        return np.tile(np.asarray(value, dtype=float), (3, 1))
     if law is None or not (law.fan_ins or law.sphere):
-        return np.ones(1), np.array([math.sqrt(rho) * rms]), np.array([rms ** 2])
+        return np.ones(1), rows([math.sqrt(rho) * rms]), rows([rms ** 2])
     if ctx.init_law != InitLaw.GAUSSIAN:
         raise DerivationError(f"a delta-rule gate's per-channel law is derived for Gaussian maps, not the "
                               f"{ctx.init_law.value} init law (`ISOTROPIC_SOURCE`)")
     ratio, weight = law.scales(ctx.numel)
     if law.act is None:
-        return weight, np.zeros_like(ratio), rms ** 2 * ratio
+        return weight, rows(np.zeros_like(ratio)), rows(rms ** 2 * ratio)
     pre = law.act.inputs[0]
     if ctx.moments is None or pre not in ctx.moments:
         raise DerivationError(f"{law.act.output.name}: a gate's per-channel law reads its act's input moments, "
                               "which only a prediction pass holds (`GraphModel.predicted_rms`)")
     fn, pooled = executed(law.act), ctx.moments[pre][0]
     if rms == 0:
-        return weight, np.zeros_like(ratio), np.zeros_like(ratio)
-    factor = rms / act_rms(fn, pooled)
+        return weight, rows(np.zeros_like(ratio)), rows(np.zeros_like(ratio))
+    low, high = act_moment_range(fn, 2, pooled)
+    if low <= 0:
+        raise DerivationError(f"{law.act.output.name}: E {fn}(x)^2 at input RMS {pooled:g} is not certified positive, "
+                              "so the gate's op scale has no certified end")
+    factor = rms ** 2 / np.array([high, act_moment(fn, 2, pooled), low])[:, None]   # the squared op scale's rows
     scales = pooled * np.sqrt(ratio)
     if law.sphere is not None:
         f, n = ACTIVATIONS[fn].numpy, ctx.numel(law.sphere)
-        return weight, factor * sphere_moment(f, scales, n, 1), factor ** 2 * sphere_moment(f, scales, n, 2)
-    return (weight, factor * np.array([act_moment(fn, 1, x) for x in scales]),
-            factor ** 2 * np.array([act_rms(fn, x) ** 2 for x in scales]))
+        means, squares = rows(sphere_moment(f, scales, n, 1)), rows(sphere_moment(f, scales, n, 2))
+    else:
+        ends = {p: np.array([act_moment_range(fn, p, x) for x in scales]).T for p in (1, 2)}
+        means, squares = (np.stack([ends[p][0], [act_moment(fn, p, x) for x in scales], ends[p][1]]) for p in (1, 2))
+    scale = np.sqrt(factor)         # positive: a mean's ends are those of its own ends times either end of the scale
+    mean = np.stack([np.minimum(scale[0] * means[0], scale[2] * means[0]), scale[1] * means[1],
+                     np.maximum(scale[0] * means[2], scale[2] * means[2])])
+    return weight, mean, factor * squares
 
 
 def _grows(lam, coupling, sa, wa, mean_field: bool) -> bool:
@@ -381,26 +394,13 @@ def _grows(lam, coupling, sa, wa, mean_field: bool) -> bool:
     return bool(((top > 1) | ((top == 1) & (coupling > 0)) | ((top < 1) & (secular > 1))).any())
 
 
-def _upstream(tensor: Tensor, fact):
-    """Follow value-preserving primitive rules to the first producer whose ``fact(primitive, op)`` is not None."""
-    from . import of
-    producer = tensor.producer
-    if producer is None:
-        return None
-    primitive = of(producer)
-    found = fact(primitive, producer)
-    if found is not None:
-        return found
-    return next((found for index in _kept(producer)
-                 if (found := _upstream(producer.inputs[index], fact)) is not None), None)
-
-
-def _kept(op) -> tuple[int, ...]:
-    """The inputs whose values ``op`` holds at every layer: none for a stream op, which holds its input only at the
-    first (each block replaces the stream with its output, `GraphModel._walk`)."""
-    from . import of
-    primitive = of(op)
-    return () if primitive.stream_role is not None else primitive.value_preserving_inputs(op)
+def _kept_path(tensor: Tensor) -> tuple[list[tuple], Tensor]:
+    """The (producer, held input) pairs from ``tensor`` up its first held inputs (`kept_inputs`), and the tensor held."""
+    path = []
+    while tensor.producer is not None and (kept := kept_inputs(tensor.producer)):
+        path.append((tensor.producer, kept[0]))
+        tensor = tensor.producer.inputs[kept[0]]
+    return path, tensor
 
 
 def _held(tensor: Tensor) -> tuple[Tensor, tuple, bool] | None:
@@ -409,10 +409,7 @@ def _held(tensor: Tensor) -> tuple[Tensor, tuple, bool] | None:
     gradient passes back along the path (each op's `backward_zero`: an exact map's transpose, or cut); None where a rule
     on the path has no exact map (not guessed)."""
     from . import of
-    path = []
-    while tensor.producer is not None and (kept := _kept(tensor.producer)):
-        path.append((tensor.producer, kept[0]))
-        tensor = tensor.producer.inputs[kept[0]]
+    path, tensor = _kept_path(tensor)
     held, passes = coordinates.source(tensor.name, tensor.dims), True
     for op, index in reversed(path):
         if (held := of(op).held_coordinates(op, held)) is None:
@@ -434,7 +431,10 @@ def _unit_key(k: Tensor) -> tuple[Stated, ...] | None:
     if unit is None:
         return None
     axes = range(len(root.dims) - len(unit[0]), len(root.dims))
-    return unit[1] if coordinates.covers(coords[-1], tuple(coordinates.Root(root.name, a) for a in axes)) else None
+    if not coordinates.covers(coords[-1], tuple(coordinates.Root(root.name, a) for a in axes)):
+        return None
+    read_through((*(producer for producer, _ in _kept_path(k)[0]), root.producer))
+    return unit[1]
 
 
 def _erasure_contracts(op) -> bool:
@@ -446,15 +446,15 @@ def _erasure_contracts(op) -> bool:
         return False
     if "beta" not in slots:
         return True
-    bounds = _upstream(op.inputs[slots.index("beta")], lambda primitive, producer: primitive.value_bounds(producer))
+    bounds = upstream_fact(op.inputs[slots.index("beta")], lambda primitive, producer: primitive.value_bounds(producer))
     return bounds is not None and bounds[0] >= 0 and bounds[1] <= 1
 
 
 def _short_memory(op) -> bool:
     """Whether the whole transition contracts: a gate with a contraction gap and, erasing, an erasure of norm <= 1."""
     slots = op.attrs["slots"]
-    return ("decay" in slots and _contraction_certificate(op.inputs[slots.index("decay")]) is not None
-            and (not op.attrs["erase"] or _erasure_contracts(op)))
+    erasure = not op.attrs["erase"] or _erasure_contracts(op)     # read either way: the span's norm-1 transition too
+    return "decay" in slots and _contraction_certificate(op.inputs[slots.index("decay")]) is not None and erasure
 
 
 def _rounds_to_unit(norm, n: int, dtype, eps: float) -> bool:
@@ -470,7 +470,7 @@ def _rounds_to_unit(norm, n: int, dtype, eps: float) -> bool:
 
 def _contraction_certificate(tensor: Tensor):
     """A rule upstream that establishes a uniform executed gap."""
-    return _upstream(tensor, lambda primitive, op: primitive.contraction_certificate(op))
+    return upstream_fact(tensor, lambda primitive, op: primitive.contraction_certificate(op))
 
 
 def _state(op, step):
@@ -644,14 +644,23 @@ class DeltaRule(Primitive):
     def issues(self, op, assumptions):
         return self._self_read_issues(op) + self._decay_issues(op)
 
+    def count_dims(self, op):
+        return (Dim(SUMMED_COUNT, op.attrs["span"]),)
+
+    def coherence_count_dims(self, op):
+        # The moment rule's effective memory remains a premise even when the executed horizon grows like the span.
+        return super().count_dims(op)
+
     def forward_sums(self, op):
         # the memory's positions where the whole transition contracts: a gate with a contraction gap and, erasing, an
         # erasure of norm at most 1 (`_erasure_contracts`); else every position, which a transition of norm 1 keeps (the
         # erasure's dk horizon is stated, `EFFECTIVE_MEMORY`, not certified)
         key = semantics.quantity(KEY_SIZE, op)
         memory = op.attrs["memory" if _short_memory(op) else "span"]
-        sums = (ForwardSum("memory", memory, False), ForwardSum("read", key, False))
-        return sums + ((ForwardSum("erasure", key, False),) if op.attrs["erase"] else ())
+        q = op.attrs["slots"].index("q")
+        axes = (("in", q, len(op.inputs[q].dims) - 1),)
+        sums = (ForwardSum("memory", memory, False, None), ForwardSum("read", key, False, axes))
+        return sums + ((ForwardSum("erasure", key, False, axes),) if op.attrs["erase"] else ())
 
     def _self_read_issues(self, op):
         # q and k hold one root's coordinates by equal exact maps, erasing, no write strength, and k's last axis holds
@@ -667,6 +676,7 @@ class DeltaRule(Primitive):
         stated = _unit_key(k)
         if stated is None:
             return ()
+        read_through(producer for producer, _ in _kept_path(op.inputs[0])[0])       # q holds k's values
         rests = "".join(f" under `{s.name}`" for s in stated)
         return (f"{op.output.name}: delta_rule reads its unit key {k.name} as its query with no write strength: "
                 f"theta = ||k||^2 = 1{rests}, so o_t = v_t and the read does not depend on the keys "
@@ -899,17 +909,24 @@ class DeltaRule(Primitive):
                 raise FirstStepRefused(f"{op.output.name}: the {name} gate's rho {rho:g} at RMS {rms:g} is not a "
                                        "nonnegative gate i.i.d. across positions, which the init moments read")
         laws = gate_laws(op)
-        wb, mb, sb = _atoms(laws.get("beta"), (beta, rho_beta), ctx)
-        wa, ma, sa = _atoms(laws.get("decay"), (alpha, rho_alpha), ctx)
+        wb, mbs, sbs = _atoms(laws.get("beta"), (beta, rho_beta), ctx)
+        wa, mas, sas = _atoms(laws.get("decay"), (alpha, rho_alpha), ctx)
         key = dk * k ** 2                                           # K^2
-        kap = sb * key ** 2 / (dk * (dk + 2)) if op.attrs["erase"] else np.zeros_like(sb)
-        lam = 1 - 2 * mb * key / dk + 2 * kap if op.attrs["erase"] else np.ones_like(sb)
-        phi = 1 - mb * key / dk if op.attrs["erase"] else np.ones_like(sb)
+
+        def recursion(mb, sb):
+            """kap, lam and phi at the beta atoms' mean and mean square."""
+            if not op.attrs["erase"]:
+                return np.zeros_like(sb), np.ones_like(sb), np.ones_like(sb)
+            kap = sb * key ** 2 / (dk * (dk + 2))
+            return kap, 1 - 2 * mb * key / dk + 2 * kap, 1 - mb * key / dk
         mean_field = "decay" in s and semantics.condition(CHANNEL_DECAY, op)
-        if _grows(lam, dk * kap, sa, wa, mean_field):
+        # the radius rises with lam, kap and E[alpha^2], so the moments' enclosures decide it at their growing ends
+        kap, lam, _ = recursion(mbs[0], sbs[2])
+        if _grows(lam, dk * kap, sas[2], wa, mean_field):
             raise FirstStepRefused(f"{op.output.name}: the state's energy step has radius > 1 (E[alpha^2] psi > 1 "
                                    "for one law), a state growing geometrically with the sequence (no "
                                    "contraction), which the scan's rules do not read")
+        (kap, lam, phi), sb, ma, sa = recursion(mbs[1], sbs[1]), sbs[1], mas[1], sas[1]
         inject = (sb / beta ** 2 if beta > 0 else np.ones_like(sb))[:, None]
         carry = phi[:, None] * ma[None, :]
         weight = wb[:, None] * wa[None, :]

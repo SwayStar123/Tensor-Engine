@@ -149,10 +149,7 @@ def ties(graph: Graph, axis: str) -> bool:
 @functools.lru_cache(maxsize=1 << 10)
 def _decided(text: str) -> bool:
     """The core's verdict on a `ties` request; a refusal raises and is not cached."""
-    status, _, answer = core.request(text).partition(" ")
-    if status != "ok":
-        raise core.CoreError(f"ties: {answer}")
-    return core._truth(answer)
+    return core._truth(core.ask(text))
 
 
 def deviating_streams(graph: Graph, tensors, exact, per_copy: dict) -> frozenset[str]:

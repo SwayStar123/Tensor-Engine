@@ -8,6 +8,7 @@ namespace TensorEngine
 
 #print axioms transformer_adam_executed_identity_holds
 #print axioms transformer_own_executed_identity_holds
+#print axioms transformer_adam_gradient_identity_holds
 #print axioms transformer_adam_spec_identity_holds
 #print axioms transformer_adam_limit_program_identity_holds
 #print axioms transformer_adam_limit_identity_holds
@@ -18,5 +19,6 @@ namespace TensorEngine
 #print axioms transformer_adam_qk_step1_law_identity_holds
 #print axioms Programs.Transformer.witnessCfg_witness
 #print axioms Programs.Transformer.ceWitnessCfg_witness
+#print axioms Programs.Transformer.witnessCfg_hloss
 
 end TensorEngine

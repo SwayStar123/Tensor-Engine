@@ -19,7 +19,7 @@ import TensorEngine.Generated.StreamMix
 import TensorEngine.OpsReal.HyperResidual
 import TensorEngine.OpsReal.Sinkhorn
 import TensorEngine.Proofs.Common
-import TensorEngine.Proofs.SumsBasic
+import TensorEngine.Proofs.Gram
 
 open MeasureTheory ProbabilityTheory
 
@@ -71,15 +71,10 @@ theorem weighted_sum_coherent_scaling_holds : weighted_sum_coherent_scaling := b
 /-! ### weighted_sum_orthogonal -/
 
 theorem weighted_sum_orthogonal_identity_holds : weighted_sum_orthogonal_identity := by
-  intro Ω _ _ n s u hL2 horth
-  have hint : ∀ i j, Integrable (fun ω => u i ω * u j ω) := fun i j => (hL2 i).integrable_mul (hL2 j)
-  have hexp : ∀ ω, (s * ∑ i, u i ω) ^ 2 = s ^ 2 * (∑ i, u i ω) ^ 2 := fun ω => by ring
-  simp_rw [hexp]
-  rw [integral_const_mul, integral_sq_sum u hint]
-  congr 1
-  refine Finset.sum_congr rfl fun i _ => ?_
-  rw [Finset.sum_eq_single i (fun j _ hji => horth i j (Ne.symm hji)) (fun h => absurd (Finset.mem_univ i) h)]
-  congr 1; ext ω; ring
+  intro Ω _ _ n s u hu horth
+  have e : ∀ ω, s * ∑ i, u i ω = ∑ i, s * u i ω := fun ω => Finset.mul_sum ..
+  simp_rw [e]
+  rw [Gram.expand_orth u (fun _ => s) (Gram.pairInt_of_memLp hu) horth, Finset.mul_sum]
 
 theorem weighted_sum_orthogonal_scaling_holds : weighted_sum_orthogonal_scaling := by
   intro N k κ a ξ hN
@@ -89,13 +84,17 @@ theorem weighted_sum_orthogonal_scaling_holds : weighted_sum_orthogonal_scaling 
 /-! ### coefficient_gradient -/
 
 theorem coefficient_gradient_identity_holds : coefficient_gradient_identity := by
-  intro Ω _ _ K s σ g μ ξ hL2 horth hmean hvar
-  refine ⟨?_, Finset.sum_mul_sq_le_sq_mul_sq _ _ _⟩
-  have h := weighted_mean_plus_noise_uncorr g μ σ ξ hL2 horth hmean hvar
-  have hexp : ∀ ω, (s * ∑ c, g c * (μ c + ξ c ω)) ^ 2 = s ^ 2 * (∑ c, g c * (μ c + ξ c ω)) ^ 2 :=
-    fun ω => by ring
-  simp_rw [hexp]
-  rw [integral_const_mul, h]
+  intro Ω _ _ K s σ g μ ξ hξ horth hmean hvar
+  refine ⟨?_, by simpa using Finset.sum_mul_sq_le_sq_mul_sq Finset.univ g μ⟩
+  have e : ∀ ω, s * ∑ c, g c * (μ c + ξ c ω) = ∑ c, (s * g c) * (μ c + ξ c ω) := fun ω => by
+    rw [Finset.mul_sum]; exact Finset.sum_congr rfl fun c _ => by ring
+  simp_rw [e]
+  obtain ⟨h1, -⟩ := Gram.mean_noise_moment (fun c => s * g c) μ ξ σ hξ horth hmean hvar
+  have a : ∑ c, s * g c * μ c = s * ∑ c, g c * μ c := by
+    rw [Finset.mul_sum]; exact Finset.sum_congr rfl fun c _ => by ring
+  have b : ∑ c, (s * g c) ^ 2 = s ^ 2 * ∑ c, g c ^ 2 := by
+    rw [Finset.mul_sum]; exact Finset.sum_congr rfl fun c _ => by ring
+  rw [h1, a, b]; ring
 
 theorem coefficient_gradient_scaling_holds : coefficient_gradient_scaling := by
   intro N t γ m σ κ hN

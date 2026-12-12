@@ -92,7 +92,8 @@ Moments = tuple[float, float]       # (RMS, cross-position correlation rho) of a
 
 MASKED, ZERO = "-inf", "zero"      # how a key restriction holds its hidden keys: masked logits, zero weights
 HELD = {MASKED: "masked logits at -inf", ZERO: "zero weights at 0"}
-KEPT, RELEASED = "kept", "released"     # what an op does to a key restriction (`Primitive.hidden_after`)
+HOLDS = {MASKED: -math.inf, ZERO: 0.0}       # the value each holds its hidden keys at
+KEPT, NARROWED, RELEASED = "kept", "narrowed", "released"     # what an op does to a key restriction (`hidden_after`)
 BOUNDED, SUBGAUSSIAN = "bounded", "subgaussian"     # entry laws at init (`Tail`), lighter first
 NORMALISED = "normalised"       # a mean-square bound only (`Tail`): lighter than none, incomparable with SUBGAUSSIAN
 POSITIVE, NONNEGATIVE = "positive", "nonnegative"    # entry floors, stronger first (`entry_floor`)
@@ -118,9 +119,9 @@ class Tail(NamedTuple):
 
 class PairCounts(NamedTuple):
     """How the keys each query sees (``keys``) and the queries that see each key (``queries``) grow; ``given``: each
-    stated by the caller (a traced mask's), not derived."""
+    stated by the caller (a traced mask's), not derived. None for an unresolved query scale."""
     keys: Mono
-    queries: Mono
+    queries: Mono | None
     given: tuple[bool, bool] = (False, False)
 
 
@@ -219,8 +220,8 @@ class Dependence:
     the op's rule); ``logits``: the tensor whose scale sets the averaged weights' departure from uniform
     (`Primitive.logits`): an ``across`` read is attained where it is Theta(1), an upper bound on a ray where it shrinks
     as the count grows;
-    ``across_moment``: its init moment (`predict`) carries the ``across`` meeting through the values' position
-    correlation rho (`provenance.GRAM_ACROSS_POSITIONS`), so a meeting only across positions leaves it a rule;
+    ``across_moment``: its init moment (`predict`) carries the ``across`` meeting, and a mean its terms share, through
+    the values' position correlation rho (`provenance.GRAM_ACROSS_POSITIONS`), so either leaves it a rule;
     ``means``: the inputs whose product at one position is the averaged term: a mean of it shared across positions
     makes the average coherent (`provenance.position_mean`)."""
     pairs: tuple[tuple[int, int], ...] = ()
@@ -361,13 +362,50 @@ class Accumulation:
 
 
 @dataclass(frozen=True)
+class PhysicalSumAxis:
+    """A reduced physical axis with a known dim but no uniquely identified logical slot."""
+    input: int
+    axis: int
+    dim: Dim
+
+
+@dataclass(frozen=True)
 class ForwardSum:
     """A sum over ``length`` terms that an op's forward adds per output entry (a stream update's: its writes over the
     blocks). ``bounded``: a normaliser whose outputs are convex weights (each in [0, 1]): its count sets their 1/N,
-    never an entry's range (`feature_softmax.joint_growth` exempts it)."""
+    never an entry's range (`feature_softmax.joint_growth` exempts it). ``axes`` anchors its feature coordinates by
+    slots of `Primitive.axis_links` or `PhysicalSumAxis` when only the physical axis is known; None means count-only.
+    Executed count reductions use `Primitive.count_dims`; length-only change accumulations (Stream / StreamMap)
+    declare no init reduction.
+    ``count_alias`` names the count when it is also the single anchored coordinate."""
     what: str
     length: Mono
     bounded: bool
+    axes: tuple[tuple | PhysicalSumAxis, ...] | None
+    count_alias: str | None = None
+    fixed_sums_of: Tensor | None = None  # count N: this operand's unbounded sums must not grow on N's rays
+
+
+def unbounded_forward_sums(x: Tensor):
+    """The unbounded sums upstream of ``x``, with None for an op that has not declared its sums."""
+    from ..graph import Graph
+    from . import of
+    for op in Graph.upstream_ops((x,)):
+        try:
+            sums = of(op).forward_sums(op)
+        except UndeclaredSums:
+            yield op, None
+        else:
+            for s in sums:
+                if not s.bounded:
+                    yield op, s
+
+
+def sum_growth_limits(x: Tensor, count: Mono):
+    """The count's growing directions shared with each upstream sum (including undeclared sums)."""
+    if not count.le(ONE):
+        for op, source in unbounded_forward_sums(x):
+            yield op, source, count if source is None else mono_min((count, source.length))
 
 
 class Sums(Enum):
@@ -442,6 +480,40 @@ def per_entry_support(op: Op, declared: frozenset[str] = frozenset()) -> str | N
     member's, a silent op's, an attribute not yet read)."""
     known = {"uses", "use_batch", "parameter_detached", "absorbed"} | declared
     return "full" if set(op.attrs) <= known and not op.param.group_dims else None
+
+
+def kept_inputs(op: Op) -> tuple[int, ...]:
+    """The inputs whose values ``op`` holds at every layer: none for a stream op, which holds its input only at the
+    first (each block replaces the stream with its output, `GraphModel._walk`)."""
+    from . import of
+    primitive = of(op)
+    return () if primitive.stream_role is not None else primitive.value_preserving_inputs(op)
+
+
+_FACT_READS: contextvars.ContextVar = contextvars.ContextVar("fact_reads", default=None)
+
+
+def read_through(ops) -> None:
+    """Record the producers a rule read a value fact through (`Primitive.fact_producers`)."""
+    reads = _FACT_READS.get()
+    if reads is not None:
+        reads.update(ops)
+
+
+def upstream_fact(tensor, fact):
+    """Follow held values (`kept_inputs`) to the first producer whose ``fact(primitive, op)`` is not None, recording
+    the producers up to it (`read_through`)."""
+    from . import of
+    producer = tensor.producer
+    if producer is None:
+        return None
+    found = fact(of(producer), producer)
+    if found is None:
+        found = next((found for index in kept_inputs(producer)
+                      if (found := upstream_fact(producer.inputs[index], fact)) is not None), None)
+    if found is not None:
+        read_through((producer,))
+    return found
 
 
 def first_order(self, op: Op, i: int | None) -> int:
@@ -672,8 +744,8 @@ class Primitive:
         return op.inputs
 
     def post_solve_premises(self, op: Op, d: Derivation,
-                            readers: Mapping[Tensor, list[Op]]) -> tuple[Stated | Decided, ...]:
-        """Premises and decisions that need the solved scales and consumer graph."""
+                            readers: Mapping[Tensor, list[Op]]) -> tuple[Stated | Decided | NotDerived, ...]:
+        """Premises and decisions at the solved scales; a failure paired with a refusal replaces that use's premise."""
         return ()
 
     def contraction_certificate(self, op: Op):
@@ -716,6 +788,18 @@ class Primitive:
         """Inputs whose values this op returns unchanged, for following structural facts upstream.
         Top: no input's values are read through the op."""
         return ()
+
+    def fact_producers(self, op: Op, assumptions: Assumptions) -> frozenset[Op]:
+        """The producers whose executed values the op's forward sums and issues read through value facts, as those
+        rules record them (`read_through`): unit scaling leaves them unscaled. Probed:
+        `soundness.check_fact_producers` refutes a fact read the rules do not record."""
+        token = _FACT_READS.set(set())
+        try:
+            self.forward_sums(op)
+            self.issues(op, assumptions)
+            return frozenset(_FACT_READS.get())
+        finally:
+            _FACT_READS.reset(token)
 
     def channel_law(self, op: Op, inner):
         """The output's `channel_law.ChannelLaw` from input 0's (``inner()``); None (the default): not derived. A rule
@@ -962,6 +1046,10 @@ class Primitive:
         (`tp.spaces`). Every primitive declares its own."""
         raise NotImplementedError(f"{self.kind}: axis links not declared")
 
+    def reduction_links(self, op: Op) -> tuple[tuple, ...]:
+        """Coordinate links for `ForwardSum.axes`, even where no complete retained-axis map is known."""
+        return self.axis_links(op)
+
     def keeps_entries(self, op: Op) -> bool | None:
         """Whether each output entry is the input entry at the same place, up to constants (the frontend's walk to
         a fixed table added upstream); None: not declared.
@@ -1015,6 +1103,16 @@ class Primitive:
         Probed: `soundness.check_added_table` refutes the default's claim wherever it is false."""
         return None
 
+    def scalar_multiplier(self, op: Op):
+        """The exact finite scalar coefficient and fixed power multiplying input 0.
+        Top: no exact scalar multiple is known."""
+        return None
+
+    def premise_scale_inputs(self, op: Op, zero) -> tuple[Tensor, ...]:
+        """Additional inputs whose attained scales a post-solve premise check may read.
+        Top: no extra attainment is requested."""
+        return ()
+
     def jet(self, op: Op, xs: list):
         """For a `scalar_function` op, its output's `jets.Jet` from its inputs' (exact series in one tensor at 0, the
         executed pullback included); None where no exact expansion is stated.
@@ -1064,16 +1162,19 @@ class Primitive:
         raise NotImplementedError(f"{self.kind}: dependence")
 
     def count_dims(self, op: Op) -> tuple[Dim, ...]:
-        """The counts ``op`` sums or averages over, as dims of `graph.COUNT` names (size: the count), read through
-        `Assumptions.init_coherent` beside its summed dims: by default its averaged count (`Dependence.averaged`,
-        `graph.AVERAGED`); a `graph.SUMMED` count is one of its summed coordinates (`rules.summed_dims`)."""
+        """Counts of the op's reductions, as dims of `graph.COUNT` names. By default its averaged count
+        (`Dependence.averaged`); a `graph.SUMMED` count is included in `rules.summed_dims`."""
         averaged = self.dependence(op).averaged
         return () if averaged is None else (Dim(AVERAGED, averaged),)
 
+    def coherence_count_dims(self, op: Op) -> tuple[Dim, ...]:
+        """Counts named in `Assumptions.init_coherent`; an effective horizon need not equal the structural count."""
+        return self.count_dims(op)
+
     def forward_sums(self, op: Op) -> tuple[ForwardSum, ...]:
         """The sums its forward adds per output entry, derivation-free: the one source of its forward accumulations'
-        lengths (`forward_accumulation`) and of `feature_softmax.joint_growth`'s refusals. Under ``Sums.NONE``, none
-        unless the op's change adds over a stream's blocks; undeclared sums raise; a declaring primitive states its own."""
+        lengths (`forward_accumulation`) and its count's ray domain (`solve._growth_limits`).
+        ``Sums.NONE`` has none unless the op adds over a stream's blocks; undeclared sums raise."""
         if isinstance(self.sums, str):
             undeclared(self.kind, self.sums)
         if self.sums is Sums.NONE:
@@ -1111,10 +1212,13 @@ class Primitive:
     contracts_pairs: bool = False   # Probed: `soundness.check_contracts_pairs`
 
     def pair_inputs(self, op: Op) -> tuple[int, ...]:
-        """The inputs whose (query, key) pairs a read of the output reads entry by entry (`read_pairs`): every input of
-        an elementwise op or one keeping each pair's entries (`hidden_after` of zero weights `KEPT`); none: the op
-        reads them itself."""
-        return tuple(range(len(op.inputs))) if self.elementwise or self.hidden_after(op, ZERO) == KEPT else ()
+        """The inputs whose (query, key) pairs the output carries, including pairs it broadcasts."""
+        passes = self.elementwise or self.hidden_after(op, ZERO) in (KEPT, NARROWED)
+        return tuple(range(len(op.inputs))) if passes else ()
+
+    def pair_pullback_inputs(self, op: Op) -> tuple[int, ...]:
+        """The pair inputs to which the output's restriction can be pulled back unchanged."""
+        return self.pair_inputs(op)
 
     def key_inputs(self, op: Op) -> tuple[int, ...]:
         """The inputs whose key axis the output's layout keeps (`key_axis`): those passing pairs (`pair_inputs`) and
@@ -1147,8 +1251,9 @@ class Primitive:
 
     def hidden_after(self, op: Op, hidden: str) -> str | None:
         """What the op does to a restricted input's entries held at ``hidden``: `KEPT` (they stay so held and the
-        others stay off it, so the `KeyRestriction` passes through; a multiplier of exactly 0 also zeroes visible
-        weights, the count then an upper bound), `RELEASED` (the output no longer holds them: they moved to visible
+        others stay off it, so the `KeyRestriction` passes through), `NARROWED` (they stay held and others may join
+        them, e.g. times a multiplier that may be 0: the count an upper bound, a row maybe empty), `RELEASED` (the
+        output no longer holds them: they moved to visible
         values, or the keys were summed over) or None (not known: the restriction is underived where read). The rules
         assume finite activations and parameters.
         Top: the key restriction after the op is underived."""
@@ -1156,14 +1261,15 @@ class Primitive:
 
     def visible_keys(self, op: Op) -> KeyRestriction | None:
         """The `KeyRestriction` of a pairwise output (read by `Graph.softmax` and `Graph.attend`), None: none. Default:
-        the one restricted input's through an op that keeps its hidden entries, dropped when the op releases them; an
-        op that does neither (`hidden_after`), or several kept restrictions: underived."""
+        the one restricted input's through an op that keeps its hidden entries (one that narrows them: its rows may be
+        empty), dropped when the op releases them; an op that does none of these (`hidden_after`), or several kept
+        restrictions: underived."""
         found = [(r, self.hidden_after(op, r.hidden)) for r in (visible_keys(t) for t in op.inputs) if r is not None]
         lost = [r for r, state in found if state is None]
         if lost:      # e.g. masked logits that become finite, NaN or +inf (or stay -inf through an unknown sign)
             r = min(lost, key=lambda r: r.hidden != MASKED)
             return KeyRestriction(None, r.hidden, f"{op.kind} {op.output.name} does not keep {HELD[r.hidden]}")
-        kept = [r for r, state in found if state == KEPT]
+        kept = [replace(r, empty=True) if state == NARROWED else r for r, state in found if state != RELEASED]
         if len(kept) > 1:
             return KeyRestriction(None, kept[0].hidden, f"{op.kind} {op.output.name} combines {len(kept)} key "
                                                         "restrictions: the keys it leaves visible are not derived")
@@ -1186,10 +1292,10 @@ class Primitive:
         not known one). Default: zero where `forward_zero` holds."""
         return ZERO_VALUE if self.forward_zero(op, [v is not None and v.zero for v in values], pz) else None
 
-    def flat_at(self, op: Op, values: list) -> list[bool]:
-        """Per input, whether the output's Jacobian in it is exactly zero at the inputs' one values (`forward_value`'s;
-        None: not known one), beyond `backward_zero`. Default: nowhere."""
-        return [False] * len(op.inputs)
+    def flat_at(self, op: Op, values: list, graph: Graph) -> tuple[list[bool], bool]:
+        """(per input, the parameter's) whether the output's Jacobian in it is exactly zero in ``graph`` at the inputs'
+        one values (`forward_value`'s; None: not known one), beyond `backward_zero`. Default: nowhere."""
+        return [False] * len(op.inputs), False
 
     # ----- index-level liveness (`liveness`, helpers in `dependence`) ------------------------------------------------
     def constants(self, op: Op, step):
@@ -1655,6 +1761,12 @@ def undeclared(kind: str, sums: str):
     raise UndeclaredSums(f"{kind}: accumulation of {sums} is not declared")
 
 
+def coherent_sum(op: Op, assumptions, size) -> bool:
+    """Whether the forward reads its whole ``size`` sum coherent at init (``assumptions`` None: not read)."""
+    return (assumptions is not None and rules.init_coherent(op, assumptions)
+            and rules.coherent_size(op, assumptions) == semantics.quantity(size, op))
+
+
 def forward_accumulation(op: Op, what: str, gain: Scale, assumes: tuple[Stated, ...] = ()) -> Accumulation:
     """The forward sum ``what`` the op declares (`Primitive.forward_sums`), at its declared length."""
     from . import of
@@ -2007,11 +2119,12 @@ def floor_ratio(eps: float, base: Base | None) -> float | None:
 
 
 def branch_stated(op: Op, d: Derivation) -> Stated | None:
-    """`assumptions.floor_branch` of ``op`` where its moment moves along some axis; None where the branches agree."""
+    """`assumptions.floor_branch` of ``op``: the branch its rules read, wherever they read one (None: no floor). Where
+    the moment moves on no axis at the solution the branches still differ at the LP's other points."""
     from . import of
     bases = {t.name: declared_base(t, d.graph) for t in op.inputs}
     found = of(op).eps_moment(op, [d.forward[t.name] for t in op.inputs], list(bases.values()))
-    if found is None or not found[0].axes:
+    if found is None:
         return None
     read = ", ".join(f"{name}: {'not derived' if base is None else f'{base.side} {base.value:g}'}"
                      for name, base in bases.items())
@@ -2698,23 +2811,27 @@ def visible_counts(t, hidden: str) -> PairCounts | None:
     return restriction.pairs
 
 
-def union_restrictions(parts: list[KeyRestriction], hidden: str) -> KeyRestriction:
-    """The restriction of weights summed or joined along keys from restricted ``parts`` held at ``hidden``: as many keys
-    (and queries) as the largest part, to leading order (an underived part's restriction stands)."""
+def _largest_pair_counts(counts: list[PairCounts]) -> PairCounts:
+    queries = [p.queries for p in counts]
+    return PairCounts(mono_max([p.keys for p in counts]), None if None in queries else mono_max(queries))
+
+
+def union_restrictions(parts: list[KeyRestriction], hidden: str, along_keys: bool) -> KeyRestriction:
+    """The restriction of weights summed or joined along keys (``along_keys``, else joined along queries) from
+    restricted ``parts`` held at ``hidden``: as many keys (and queries) as the largest part, to leading order (an
+    underived part's restriction stands); a row is empty when every part's may be (along keys) or any part's (queries)."""
     unknown = next((r for r in parts if r.pairs is None), None)
     if unknown is not None:
         return unknown
-    union = PairCounts(mono_max([r.keys for r in parts]), mono_max([r.queries for r in parts]))
-    if not is_mono(union.keys) or not is_mono(union.queries):
+    union = _largest_pair_counts([r.pairs for r in parts])
+    if not is_mono(union.keys) or union.queries is not None and not is_mono(union.queries):
         return KeyRestriction(None, hidden, f"the joined parts' pair counts {[r.pairs for r in parts]} grow "
                                             "differently by direction")
-    return KeyRestriction(union, hidden, empty=all(r.empty for r in parts))
+    return KeyRestriction(union, hidden, empty=(all if along_keys else any)(r.empty for r in parts))
 
 
-def _reached(t, gradient: bool = True):
-    """The contractions (`Primitive.contracts_pairs`) a read of ``t`` reaches, each with the pairs the key masks on the
-    way show (`Primitive.pair_restriction`; None: every pair; several: the fewest), back through the inputs ops pass
-    pairs from (`Primitive.pair_inputs`; ``gradient``: only those they send a gradient to, `Primitive.backward_zero`)."""
+def _reached(t):
+    """Pull a read of ``t`` back to its contractions, tightening pair restrictions and stopping at cut edges."""
     from . import of
     seen, stack = set(), [(t, None)]
     while stack:
@@ -2727,8 +2844,10 @@ def _reached(t, gradient: bool = True):
         if primitive.contracts_pairs:
             yield op, shown
             continue
-        passed = primitive.pair_inputs(op)
-        stopped = backward_cuts(op)[0] if gradient and passed else [False] * len(op.inputs)
+        passed = primitive.pair_pullback_inputs(op)
+        if not passed:
+            continue
+        stopped = backward_cuts(op)[0]
         restricted = primitive.pair_restriction(op)
         if restricted is not None:
             shown = _tighter(shown, restricted.pairs, op)
@@ -2747,9 +2866,31 @@ def own_counts(op) -> PairCounts:
     return op.own_pairs or PairCounts(op.attrs["keys"], op.attrs["queries"])
 
 
+_PRESERVED_QUERIES = object()
+
+
+def _pair_sources(t):
+    """Contractions supplying pairs to ``t``, with any downstream broadcast query scale (None: unresolved)."""
+    from . import of
+    seen, stack = set(), [(t, _PRESERVED_QUERIES)]
+    while stack:
+        x, queries = stack.pop()
+        op = x.producer
+        if op is None or (op, queries) in seen:
+            continue
+        seen.add((op, queries))
+        prim = of(op)
+        if prim.contracts_pairs:
+            yield op, own_counts(op).queries if queries is _PRESERVED_QUERIES else queries
+            continue
+        if queries is _PRESERVED_QUERIES:
+            queries = op.attrs.get("pair_query_scale", _PRESERVED_QUERIES)
+        stack.extend((op.inputs[i], queries) for i in prim.pair_inputs(op))
+
+
 def pairwise_contractions(t) -> tuple:
     """The contractions whose (query, key) pairs ``t`` holds (none: ``t`` is not pairwise)."""
-    return tuple(dict.fromkeys(op for op, _ in _reached(t, gradient=False)))
+    return tuple(dict.fromkeys(op for op, _ in _pair_sources(t)))
 
 
 def key_axis(t) -> bool | None:
@@ -2802,9 +2943,9 @@ def laid_out_pairwise(t) -> bool:
 
 
 def contracted_pairs(t) -> PairCounts | None:
-    """The pairs of unrestricted scores ``t``: the largest of their contractions' own counts, None if they reach none."""
-    own = [own_counts(op) for op in pairwise_contractions(t)]
-    return PairCounts(mono_max([p.keys for p in own]), mono_max([p.queries for p in own])) if own else None
+    """Unrestricted scores' largest source counts, with the output query scale where broadcast."""
+    counts = [PairCounts(own_counts(op).keys, queries) for op, queries in _pair_sources(t)]
+    return _largest_pair_counts(counts) if counts else None
 
 
 def unmasked(t: Tensor) -> bool:
@@ -2830,12 +2971,11 @@ def loss_key_count(t: Tensor) -> tuple[CountExpr, tuple[Mono, ...]]:
 
 def read_by(op) -> None:
     """Record ``op``'s reads of the contractions behind the inputs it sends a gradient to (`read_pairs`), unless it only
-    passes their pairs on (`Primitive.pair_inputs`)."""
+    passes their restrictions on (`Primitive.pair_pullback_inputs`)."""
     from . import of
-    if of(op).pair_inputs(op):
-        return
-    for x, stopped in zip(op.inputs, backward_cuts(op)[0]):
-        if not stopped:
+    passed = of(op).pair_pullback_inputs(op)
+    for i, (x, stopped) in enumerate(zip(op.inputs, backward_cuts(op)[0])):
+        if not stopped and i not in passed:
             read_pairs(x)
 
 
@@ -2859,6 +2999,9 @@ def _capped(shown: PairCounts | None, own: PairCounts, op) -> PairCounts:
         return own
     capped = []
     for count, bound, given in zip(shown[:2], own[:2], shown.given):
+        if count is None:
+            capped.append(bound)       # no justified narrowing of this count
+            continue
         least = mono_min([count, bound])
         if not is_mono(least) and not given:
             raise DerivationError(f"{op.output.name}: a read's pair counts {shown} and its own {own} grow differently by "
@@ -2871,9 +3014,10 @@ def _tighter(shown: PairCounts | None, counts: PairCounts, op) -> PairCounts:
     """The pairs both an outer restriction (``shown``) and a mask's ``counts`` show: the fewest."""
     if shown is None:
         return counts
-    tighter = PairCounts(mono_min([shown.keys, counts.keys]), mono_min([shown.queries, counts.queries]),
+    query_counts = shown.queries, counts.queries
+    tighter = PairCounts(mono_min([shown.keys, counts.keys]), None if None in query_counts else mono_min(query_counts),
                          (shown.given[0] and counts.given[0], shown.given[1] and counts.given[1]))
-    if not is_mono(tighter.keys) or not is_mono(tighter.queries):
+    if not is_mono(tighter.keys) or tighter.queries is not None and not is_mono(tighter.queries):
         raise DerivationError(f"{op.output.name}: nested key masks show pair counts {shown}, {counts} that grow differently "
                               "by direction")
     return tighter
@@ -2954,14 +3098,27 @@ def param_axes(op: Op, side: str) -> list:
     return [("param", side, k) for k in range(len(getattr(op.param, side)))]
 
 
+def feature_sum_axis(input_index: int, layout: tuple, dims: tuple, axis: int, dim: Dim) -> tuple | PhysicalSumAxis:
+    """Keep the physical reduction's dim even where its logical slot cannot be identified."""
+    slot = known_feature_axis(layout, dims, axis)
+    return PhysicalSumAxis(input_index, axis % len(layout), dim) if slot is None else ("in", input_index, slot)
+
+
 def feature_axis(layout, dims: tuple, physical: int) -> int:
     """The feature axis (of ``dims``) at physical axis ``physical`` of ``layout``: its dim's, where that dim is unique
     in ``dims``; else by position, where the layout's feature entries are ``dims`` in order; refused otherwise (which
     feature axis it is is not recorded)."""
+    if (axis := known_feature_axis(layout, dims, physical)) is not None:
+        return axis
+    raise DerivationError(f"physical axis {physical % len(layout)} of {layout}: no feature axis of {dims} determined")
+
+
+def known_feature_axis(layout, dims: tuple, physical: int) -> int | None:
+    """`feature_axis`'s positional evidence, or None when an axis cannot be identified."""
     physical %= len(layout)
     features = [i for i, a in enumerate(layout) if isinstance(a, Dim)]
     if physical in features and list(dims).count(layout[physical]) == 1:
         return dims.index(layout[physical])
     if physical in features and [layout[i] for i in features] == list(dims):
         return features.index(physical)
-    raise DerivationError(f"physical axis {physical} of {layout}: no feature axis of {dims} determined")
+    return None

@@ -40,7 +40,7 @@ from tensor_engine.claims import attainment
 from tensor_engine.claims.core import Bounds
 from tensor_engine.nondegeneracy import witnesses
 from tensor_engine.onset import DegenerateInit, zero_at_init
-from tensor_engine.provenance import memoized
+from tensor_engine.provenance import grows, memoized
 from tensor_engine.claims.positivity import (ATTAIN_KINDS, ATTAINS, ATTEND_NOISE_LOWER, CONTRACT_SELF_LOWER,
                                              L2_NORM_BACKWARD_LOWER_INIT, L2_NORM_OUTPUT_LOWER, LERP_LOWER,
                                              MUL_LOWER_GLU, NONCANCEL_CORRELATED, NORMALIZED_RESIDUAL_FORWARD_LOWER,
@@ -287,6 +287,9 @@ def rule_keys(ops, defaults=None, copy: bool = False) -> dict:
             over = op.attrs["over"] if op.kind == "mix" else summed_side(op)
             every = Assumptions(init_coherent=((op.output, tuple(d.name for d in over)),))
             assumptions.append(resolve_assumptions(graph, every))
+            for d in (d for d in over if grows((d,))) if len(over) > 1 else ():   # coherent along all but a growing d
+                part = Assumptions(init_coherent=((op.output, tuple(e.name for e in over if e is not d)),))
+                assumptions.append(resolve_assumptions(graph, part))
         if op.kind == "delta_rule":     # the memory sum read coherent where scores and values meet
             assumptions.append(resolve_assumptions(graph, Assumptions(init_coherent=((op.output, (AVERAGED,)),))))
         calls = set()                                   # variants that collapse to one call run once

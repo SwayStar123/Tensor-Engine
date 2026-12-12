@@ -2,7 +2,7 @@ import TensorEngine.Core.Gauss
 import TensorEngine.Proofs.Core.Cell
 import TensorEngine.Proofs.Core.Program
 
-/-! Soundness of the Gaussian expectation checker (`Core/Gauss.lean`): `expect_sound`. Measurability comes from the
+/-! Soundness of the Gaussian expectation checker (`Core/Gauss.lean`): `expectMany_sound`. Measurability comes from the
 program's structure, integrability and the tails from the growth bound (`growOps`, a Chernoff bound through the
 Gaussian mgf), each cell from the midpoint rule (`midpoint_rule`) or the flat rule. -/
 
@@ -125,24 +125,24 @@ lemma Ival.mem_meet {I J : Ival} {x : ℝ} (hI : I.Mem x) (hJ : J.Mem x) : (I.me
     · simpa [Ival.meet, min_eq_left h] using hI.2
     · simpa [Ival.meet, min_eq_right h] using hJ.2
 
-/-- The output of a one-slot run. -/
-lemma outs_one {α : Type} {o : Ops α} {p : List Instr} {k : ℕ} {A : α} (h : o.outs p [k] = some [A]) :
-    ∃ St, o.run p [] 0 = some St ∧ A = o.slot St p.length k := by
-  obtain ⟨St, hSt, he⟩ := Option.map_eq_some_iff.mp h
-  exact ⟨St, hSt, (List.cons.inj he).1.symm⟩
+/-- Slot-wise data of a run: one entry per slot of ks, a function of the slot. -/
+lemma zipWith_map_self {α β γ : Type} {f : α → β → γ} {A : ℕ → α} {B : ℕ → β} (ks : List ℕ) :
+    List.zipWith f (ks.map A) (ks.map B) = ks.map fun k => f (A k) (B k) := by
+  rw [List.zipWith_map, List.zipWith_self]
 
-lemma densAt_mem {box : List Ival} {ρ : ℕ → ℝ} (hρ : InBox box ρ) {p : List Instr} {k : ℕ} {X I : Ival}
-    (h : densAt box p k X = some I) : ∀ x, X.Mem x → I.Mem (denote p k ρ x * φ x) := by
+lemma densAt_mem {box : List Ival} {ρ : ℕ → ℝ} (hρ : InBox box ρ) {p : List Instr} {ks : List ℕ} {X : Ival}
+    {Ds : List Ival} (h : densAt box p ks X = some Ds) :
+    ∃ D : ℕ → Ival, Ds = ks.map D ∧ ∀ k ∈ ks, ∀ x, X.Mem x → (D k).Mem (denote p k ρ x * φ x) := by
   unfold densAt at h
   split at h
-  · rename_i A B hA hB
+  · rename_i As B hA hB
     obtain rfl := Option.some_inj.mp h
-    obtain ⟨F, hF, hFm⟩ := ival_mem hρ hA
+    obtain ⟨F, rfl, hFm⟩ := ival_mem hρ hA
     obtain ⟨H, hH, hHm⟩ := ival_mem inBox_pdf hB
-    simp only [List.map_cons, List.map_nil, List.cons.injEq, and_true] at hF hH
-    intro x hx
-    rw [hF, hH, ← denote_pdf x]
-    exact Ival.mem_mul (hFm k (by simp) x hx) (hHm 6 (by simp) x hx)
+    simp only [List.map_cons, List.map_nil, List.cons.injEq, and_true] at hH
+    refine ⟨fun k => (F k).mul B, by simp, fun k hk x hx => ?_⟩
+    rw [hH, ← denote_pdf x]
+    exact Ival.mem_mul (hFm k hk x hx) (hHm 6 (by simp) x hx)
   · exact absurd h (by simp)
 
 lemma jetRel_of_jetMem {p : List Instr} {ρ : ℕ → ℝ} {X : Ival} {k : ℕ} {A : IJ} (h : JetMem p ρ X k A) :
@@ -152,18 +152,21 @@ lemma jetRel_of_jetMem {p : List Instr} {ρ : ℕ → ℝ} {X : Ival} {k : ℕ} 
   obtain ⟨h0, h1, h2, h3, h4⟩ := h y hy
   refine ⟨⟨by rw [realJet_v]; exact h0, h1, h2⟩, by rw [hv]; exact h3, h4⟩
 
-lemma densJet_mem {box : List Ival} {ρ : ℕ → ℝ} (hρ : InBox box ρ) {p : List Instr} {k : ℕ} {X : Ival} {C : IJ}
-    (h : densJet box p k X = some C) : ∃ f1 f2 : ℝ → ℝ, ∀ x, X.Mem x → C.v.Mem (denote p k ρ x * φ x) ∧
-      C.d2.Mem (f2 x) ∧ HasDerivAt (fun z => denote p k ρ z * φ z) (f1 x) x ∧ HasDerivAt f1 (2 * f2 x) x := by
+lemma densJet_mem {box : List Ival} {ρ : ℕ → ℝ} (hρ : InBox box ρ) {p : List Instr} {ks : List ℕ} {X : Ival}
+    {Cs : List IJ} (h : densJet box p ks X = some Cs) :
+    ∃ C : ℕ → IJ, Cs = ks.map C ∧ ∀ k ∈ ks, ∃ f1 f2 : ℝ → ℝ, ∀ x, X.Mem x →
+      (C k).v.Mem (denote p k ρ x * φ x) ∧ (C k).d2.Mem (f2 x) ∧
+        HasDerivAt (fun z => denote p k ρ z * φ z) (f1 x) x ∧ HasDerivAt f1 (2 * f2 x) x := by
   unfold densJet at h
   split at h
-  · rename_i A B hA hB
+  · rename_i As B hA hB
     obtain rfl := Option.some_inj.mp h
-    obtain ⟨F, hF, hFm⟩ := jet_mem hρ hA
+    obtain ⟨F, rfl, hFm⟩ := jet_mem hρ hA
     obtain ⟨H, hH, hHm⟩ := jet_mem inBox_pdf hB
-    simp only [List.map_cons, List.map_nil, List.cons.injEq, and_true] at hF hH
-    subst hF hH
-    have hR := (jet_sound hρ).mul (jetRel_of_jetMem (hFm k (by simp))) (jetRel_of_jetMem (hHm 6 (by simp)))
+    simp only [List.map_cons, List.map_nil, List.cons.injEq, and_true] at hH
+    subst hH
+    refine ⟨fun k => (jetIOps box X).mul (F k) (H 6), by simp, fun k hk => ?_⟩
+    have hR := (jet_sound hρ).mul (jetRel_of_jetMem (hFm k hk)) (jetRel_of_jetMem (hHm 6 (by simp)))
     set R := (jetOps ρ).mul (realJet p k ρ) (realJet pdf 6 pdfρ)
     have hv : ∀ z, (R z).v = denote p k ρ z * φ z := fun z => by
       simp only [R, jetOps, realJet_v, denote_pdf]
@@ -185,57 +188,67 @@ lemma intervalIntegrable_of_mem {f : ℝ → ℝ} (hf : Measurable f) {l r : ℝ
   exact Ival.abs_le_mag (hJ x (Ioc_subset_Icc_self hx))
 
 theorem cellInt_mem {G : ℕ} (hG : G < P) {box : List Ival} {ρ : ℕ → ℝ} (hρ : InBox box ρ) {p : List Instr}
-    {k : ℕ} {a b : ℤ} (hab : a < b) {I : Ival} (h : cellInt G box p k a b = some I) :
-    I.Mem (∫ x in (a : ℝ) / 2 ^ G..(b : ℝ) / 2 ^ G, denote p k ρ x * φ x) ∧
-      IntervalIntegrable (fun x => denote p k ρ x * φ x) volume ((a : ℝ) / 2 ^ G) ((b : ℝ) / 2 ^ G) := by
+    {ks : List ℕ} {a b : ℤ} (hab : a < b) {Is : List Ival} (h : cellInt G box p ks a b = some Is) :
+    ∃ I : ℕ → Ival, Is = ks.map I ∧ ∀ k ∈ ks,
+      (I k).Mem (∫ x in (a : ℝ) / 2 ^ G..(b : ℝ) / 2 ^ G, denote p k ρ x * φ x) ∧
+        IntervalIntegrable (fun x => denote p k ρ x * φ x) volume ((a : ℝ) / 2 ^ G) ((b : ℝ) / 2 ^ G) := by
   have hlr : (a : ℝ) / 2 ^ G ≤ (b : ℝ) / 2 ^ G :=
     div_le_div_of_nonneg_right (by exact_mod_cast hab.le) (Ival.two_pow_pos G).le
-  have hmeas : Measurable fun x => denote p k ρ x * φ x :=
-    (measurable_denote p k ρ).mul (measurable_gaussianPDFReal 0 1)
   have hX := fun x (hx : x ∈ Icc ((a : ℝ) / 2 ^ G) ((b : ℝ) / 2 ^ G)) => mem_grid hG.le hx
   set X : Ival := ⟨a * Ival.pow2 (P - G), b * Ival.pow2 (P - G)⟩
   set m := (a + b) * Ival.pow2 (P - G - 1)
-  have hint : ∀ {J : Ival}, (∀ x, X.Mem x → J.Mem (denote p k ρ x * φ x)) →
+  have hint : ∀ {k : ℕ} {J : Ival}, (∀ x, X.Mem x → J.Mem (denote p k ρ x * φ x)) →
       IntervalIntegrable (fun x => denote p k ρ x * φ x) volume ((a : ℝ) / 2 ^ G) ((b : ℝ) / 2 ^ G) :=
-    fun hJ => intervalIntegrable_of_mem hmeas hlr fun x hx => hJ x (hX x hx)
-  have hflat : ∀ {J : Ival}, (∀ x, X.Mem x → J.Mem (denote p k ρ x * φ x)) →
+    fun {k} {_} hJ => intervalIntegrable_of_mem ((measurable_denote p k ρ).mul (measurable_gaussianPDFReal 0 1)) hlr
+      fun x hx => hJ x (hX x hx)
+  have hflat : ∀ {k : ℕ} {J : Ival}, (∀ x, X.Mem x → J.Mem (denote p k ρ x * φ x)) →
       (flatOf G (b - a) J).Mem (∫ x in (a : ℝ) / 2 ^ G..(b : ℝ) / 2 ^ G, denote p k ρ x * φ x) :=
     fun hJ => flatOf_mem hab.le (hint hJ) fun x hx => hJ x (hX x hx)
   simp only [cellInt] at h
   split at h
-  · rename_i C hC
-    obtain ⟨f1, f2, hCm⟩ := densJet_mem hρ hC
-    have hv : ∀ x, X.Mem x → C.v.Mem (denote p k ρ x * φ x) := fun x hx => (hCm x hx).1
-    refine ⟨?_, hint hv⟩
+  · rename_i Cs hC
+    obtain ⟨C, rfl, hCm⟩ := densJet_mem hρ hC
     split at h
-    · rename_i V hV
+    · rename_i Vs hV
+      obtain ⟨V, rfl, hVm⟩ := densAt_mem hρ hV
       obtain rfl := Option.some_inj.mp h
-      have hVm := densAt_mem hρ hV _ ⟨by rw [mid_div hG], by rw [mid_div hG]⟩
-      exact Ival.mem_meet (hflat hv)
-        (midOf_mem midpoint_rule (f1 := f1) (f2 := f2) hab.le hVm fun x hx => (hCm x (hX x hx)).2)
+      refine ⟨_, zipWith_map_self ks, fun k hk => ?_⟩
+      obtain ⟨f1, f2, hc⟩ := hCm k hk
+      have hv : ∀ x, X.Mem x → (C k).v.Mem (denote p k ρ x * φ x) := fun x hx => (hc x hx).1
+      have hVk := hVm k hk _ ⟨by rw [mid_div hG], by rw [mid_div hG]⟩
+      exact ⟨Ival.mem_meet (hflat hv)
+        (midOf_mem midpoint_rule (f1 := f1) (f2 := f2) hab.le hVk fun x hx => (hc x (hX x hx)).2), hint hv⟩
     · obtain rfl := Option.some_inj.mp h
-      exact hflat hv
-  · obtain ⟨D, hD, rfl⟩ := Option.map_eq_some_iff.mp h
-    exact ⟨hflat (densAt_mem hρ hD), hint (densAt_mem hρ hD)⟩
+      refine ⟨_, List.map_map, fun k hk => ?_⟩
+      obtain ⟨_, _, hc⟩ := hCm k hk
+      have hv : ∀ x, X.Mem x → (C k).v.Mem (denote p k ρ x * φ x) := fun x hx => (hc x hx).1
+      exact ⟨hflat hv, hint hv⟩
+  · obtain ⟨Ds, hD, rfl⟩ := Option.map_eq_some_iff.mp h
+    obtain ⟨D, rfl, hDm⟩ := densAt_mem hρ hD
+    exact ⟨_, List.map_map, fun k hk => ⟨hflat (hDm k hk), hint (hDm k hk)⟩⟩
 
 theorem cellsInt_mem {G : ℕ} (hG : G < P) {box : List Ival} {ρ : ℕ → ℝ} (hρ : InBox box ρ) {p : List Instr}
-    {k : ℕ} : ∀ (pts : List ℤ) (a : ℤ) (acc : Ival) {S : Ival} {v : ℝ}, cellsInt G box p k acc a pts = .ok S →
-      acc.Mem v → a ≤ pts.getLastD a ∧
-        IntervalIntegrable (fun x => denote p k ρ x * φ x) volume ((a : ℝ) / 2 ^ G) ((pts.getLastD a : ℝ) / 2 ^ G) ∧
-        S.Mem (v + ∫ x in (a : ℝ) / 2 ^ G..(pts.getLastD a : ℝ) / 2 ^ G, denote p k ρ x * φ x)
-  | [], a, acc, S, v, h, hv => by
-    obtain rfl : acc = S := by simpa [cellsInt] using h
-    simpa using hv
-  | b :: pts, a, acc, S, v, h, hv => by
+    {ks : List ℕ} : ∀ (pts : List ℤ) (a : ℤ) {A : ℕ → Ival} {Ss : List Ival} {v : ℕ → ℝ},
+      cellsInt G box p ks (ks.map A) a pts = .ok Ss → (∀ k ∈ ks, (A k).Mem (v k)) →
+        ∃ S : ℕ → Ival, Ss = ks.map S ∧ ∀ k ∈ ks,
+          (S k).Mem (v k + ∫ x in (a : ℝ) / 2 ^ G..(pts.getLastD a : ℝ) / 2 ^ G, denote p k ρ x * φ x) ∧
+            IntervalIntegrable (fun x => denote p k ρ x * φ x) volume ((a : ℝ) / 2 ^ G) ((pts.getLastD a : ℝ) / 2 ^ G)
+  | [], a, A, Ss, v, h, hv => by
+    obtain rfl : ks.map A = Ss := by simpa [cellsInt] using h
+    exact ⟨A, rfl, fun k hk => by simpa using hv k hk⟩
+  | b :: pts, a, A, Ss, v, h, hv => by
     simp only [cellsInt] at h
     split_ifs at h with hab
     split at h
-    · rename_i I hI
-      obtain ⟨hIm, hIi⟩ := cellInt_mem hG hρ hab hI
-      obtain ⟨hb, hi, hS⟩ := cellsInt_mem hG hρ pts b (acc.add I) h (Ival.memAt_add hv hIm)
+    · rename_i Is hI
+      obtain ⟨I, rfl, hIm⟩ := cellInt_mem hG hρ hab hI
+      rw [zipWith_map_self] at h
+      obtain ⟨S, rfl, hS⟩ := cellsInt_mem hG hρ pts b h fun k hk => Ival.memAt_add (hv k hk) (hIm k hk).1
+      refine ⟨S, rfl, fun k hk => ?_⟩
+      obtain ⟨hSm, hi⟩ := hS k hk
       rw [List.getLastD_cons]
-      refine ⟨hab.le.trans hb, hIi.trans hi, ?_⟩
-      rwa [← intervalIntegral.integral_add_adjacent_intervals hIi hi, ← add_assoc]
+      refine ⟨?_, (hIm k hk).2.trans hi⟩
+      rwa [← intervalIntegral.integral_add_adjacent_intervals (hIm k hk).2 hi, ← add_assoc]
     · exact absurd h (by simp)
 
 /-! ### Growth bounds -/
@@ -592,12 +605,93 @@ lemma tailUp_sound {G M mu t : ℕ} {n : ℤ} (hG : G ≤ P) (h : tailUp G M mu 
 
 /-! ### The expectation -/
 
-/-- **The Gaussian expectation checker is sound**: an `ok` enclosure holds E g(Z) of the program's slot for every
-parameter in the box, and g is integrable. -/
-theorem expect_sound {p : List Instr} {k : ℕ} {box : List Ival} {G : ℕ} {pts : List ℤ} {I : Ival}
-    (h : expect p k box G pts = .ok I) {ρ : ℕ → ℝ} (hρ : InBox box ρ) :
-    Integrable (denote p k ρ) (gaussianReal 0 1) ∧ I.Mem (∫ z, denote p k ρ z ∂(gaussianReal 0 1)) := by
-  unfold expect at h
+/-- One slot's expectation: integrable, and enclosed by its cells' enclosure widened by the two tails' bound. -/
+lemma expect_slot {f : ℝ → ℝ} (hmeas : Measurable f) {G M mu l r t : ℕ} (hG : G < P) {a z : ℤ}
+    (hb : ∀ x, |f x| ≤ (M : ℝ) / 2 ^ P * Real.exp (mu / 2 ^ P * |x|)) (hl : tailUp G M mu (-a) = some l)
+    (hr : tailUp G M mu z = some r) (ht : t = l + r) {S : Ival}
+    (hS : S.Mem (∫ x in (a : ℝ) / 2 ^ G..(z : ℝ) / 2 ^ G, f x * φ x)) :
+    Integrable f (gaussianReal 0 1) ∧ Ival.Mem ⟨S.lo - t, S.hi + t⟩ (∫ x, f x ∂(gaussianReal 0 1)) := by
+  subst ht
+  have hp := Ival.two_pow_pos P
+  have hmu : (0 : ℝ) ≤ mu / 2 ^ P := by positivity
+  have hint : Integrable f (gaussianReal 0 1) := by
+    refine Integrable.mono' (((integrable_exp_mul_gaussianReal (mu / 2 ^ P)).add
+      (integrable_exp_mul_gaussianReal (-(mu / 2 ^ P)))).const_mul ((M : ℝ) / 2 ^ P))
+      hmeas.aestronglyMeasurable (ae_of_all _ fun x => ?_)
+    rw [Real.norm_eq_abs, Pi.add_apply]
+    refine (hb x).trans (mul_le_mul_of_nonneg_left ?_ (by positivity))
+    rcases le_total 0 x with hx | hx
+    · rw [abs_of_nonneg hx]
+      linarith [Real.exp_pos (-(mu / 2 ^ P) * x)]
+    · rw [abs_of_nonpos hx, show mu / 2 ^ P * -x = -(mu / 2 ^ P) * x by ring]
+      linarith [Real.exp_pos (mu / 2 ^ P * x)]
+  have hF := integrable_mul_pdf hint
+  refine ⟨hint, ?_⟩
+  obtain ⟨hlμ, hlt⟩ := tailUp_sound hG.le hl
+  obtain ⟨hrμ, hrt⟩ := tailUp_sound hG.le hr
+  push_cast at hlμ hlt
+  have hL := tail_left hF hmu (a := (a : ℝ) / 2 ^ G) (by rw [← neg_div]; exact hlμ) hb
+  have hR := tail_right hF hmu hrμ hb
+  rw [neg_div] at hlt
+  have hsplit : ∫ x, f x ∂(gaussianReal 0 1) = (∫ x in Iic ((a : ℝ) / 2 ^ G), f x * φ x) +
+      (∫ x in (a : ℝ) / 2 ^ G..(z : ℝ) / 2 ^ G, f x * φ x) + ∫ x in Ioi ((z : ℝ) / 2 ^ G), f x * φ x := by
+    rw [integral_eq_mul_pdf,
+      ← intervalIntegral.integral_Iic_add_Ioi (b := (z : ℝ) / 2 ^ G) hF.integrableOn hF.integrableOn,
+      ← intervalIntegral.integral_Iic_sub_Iic (a := (a : ℝ) / 2 ^ G) hF.integrableOn hF.integrableOn]
+    ring
+  rw [hsplit]
+  obtain ⟨h1, h2⟩ := abs_le.mp (hL.trans hlt)
+  obtain ⟨h3, h4⟩ := abs_le.mp (hR.trans hrt)
+  obtain ⟨h5, h6⟩ := hS
+  constructor
+  · simp only [Int.cast_sub, Int.cast_add, Int.cast_natCast, Nat.cast_add, sub_div, add_div] at h5 ⊢
+    linarith
+  · simp only [Int.cast_add, Int.cast_natCast, Nat.cast_add, add_div] at h6 ⊢
+    linarith
+
+lemma mapM_map {β : Type} {f : β → Except String ℕ} {g : ℕ → β} :
+    ∀ {l : List ℕ} {ts : List ℕ}, (l.map g).mapM f = .ok ts → ∃ T : ℕ → ℕ, ts = l.map T ∧ ∀ k ∈ l, f (g k) = .ok (T k)
+  | [], ts, h => ⟨fun _ => 0, by simpa [pure, Except.pure] using h.symm, by simp⟩
+  | x :: l, ts, h => by
+    cases hx : f (g x) with
+    | error e => simp [List.mapM_cons, hx, bind, Except.bind] at h
+    | ok t =>
+      cases hl : (l.map g).mapM f with
+      | error e => simp [List.mapM_cons, hx, hl, bind, Except.bind] at h
+      | ok us =>
+        simp only [List.map_cons, List.mapM_cons, hx, hl, bind, Except.bind, pure, Except.pure,
+          Except.ok.injEq] at h
+        subst h
+        obtain ⟨T, rfl, hT⟩ := mapM_map hl
+        let T' : ℕ → ℕ := fun k => match f (g k) with
+          | .ok t => t
+          | .error _ => T k
+        have hT' : ∀ k ∈ l, T' k = T k := fun k hk => by simp only [T', hT k hk]
+        refine ⟨T', by simp [T', hx, List.map_congr_left hT'], fun k hk => ?_⟩
+        rcases List.mem_cons.mp hk with rfl | hk
+        · simp [T', hx]
+        · rw [hT' k hk]
+          exact hT k hk
+
+lemma tailsOf_ok {G : ℕ} {a z : ℤ} {g : Grow} {t : ℕ} (h : tailsOf G a z g = .ok t) :
+    ∃ M mu c e l r, g = ⟨some (M, mu), c, e⟩ ∧ tailUp G M mu (-a) = some l ∧ tailUp G M mu z = some r ∧
+      t = l + r := by
+  unfold tailsOf at h
+  split at h
+  · rename_i M mu c e
+    split at h
+    · rename_i l r hl hr
+      exact ⟨M, mu, c, e, l, r, rfl, hl, hr, (Except.ok.inj h).symm⟩
+    · exact absurd h (by simp)
+  · exact absurd h (by simp)
+
+/-- **The Gaussian expectation checker is sound**: each `ok` enclosure holds E g(Z) of its slot for every
+parameter in the box, and that slot is integrable. -/
+theorem expectMany_sound {p : List Instr} {ks : List ℕ} {box : List Ival} {G : ℕ} {pts : List ℤ} {Is : List Ival}
+    (h : expectMany p ks box G pts = .ok Is) {ρ : ℕ → ℝ} (hρ : InBox box ρ) :
+    Is.length = ks.length ∧ ∀ i (hi : i < ks.length) (hI : i < Is.length),
+      Integrable (denote p ks[i] ρ) (gaussianReal 0 1) ∧ Is[i].Mem (∫ z, denote p ks[i] ρ z ∂(gaussianReal 0 1)) := by
+  unfold expectMany at h
   split_ifs at h with hG
   obtain ⟨a, b, rest, rfl⟩ : ∃ a b rest, pts = a :: b :: rest := by
     rcases pts with _ | ⟨a, _ | ⟨b, rest⟩⟩ <;> simp_all
@@ -607,63 +701,34 @@ theorem expect_sound {p : List Instr} {k : ℕ} {box : List Ival} {G : ℕ} {pts
   have hG' : G < P := not_le.mp hG
   have hn : 0 < (min (-a) z).toNat := by omega
   split at h
-  · rename_i M mu _ _ hgrow
-    split at h
-    · rename_i l r hl hr
-      obtain ⟨St, hSt, hslot⟩ := outs_one hgrow
-      obtain ⟨st, hst, hrel⟩ := Ops.slot_rel (grow_sound hρ (varGrow_bound hG'.le hn)) hSt
-      have hb : ∀ x, |denote p k ρ x| ≤ (M : ℝ) / 2 ^ P * Real.exp (mu / 2 ^ P * |x|) := fun x => by
-        rw [denote_eq_slot hst]
-        exact (hrel k).2.1 M mu (by rw [← hslot]) x
-      have hp := Ival.two_pow_pos P
-      have hmu : (0 : ℝ) ≤ mu / 2 ^ P := by positivity
-      -- integrability
-      have hmeas := measurable_denote p k ρ
-      have hint : Integrable (denote p k ρ) (gaussianReal 0 1) := by
-        refine Integrable.mono' (((integrable_exp_mul_gaussianReal (mu / 2 ^ P)).add
-          (integrable_exp_mul_gaussianReal (-(mu / 2 ^ P)))).const_mul ((M : ℝ) / 2 ^ P))
-          hmeas.aestronglyMeasurable (ae_of_all _ fun x => ?_)
-        rw [Real.norm_eq_abs, Pi.add_apply]
-        refine (hb x).trans (mul_le_mul_of_nonneg_left ?_ (by positivity))
-        rcases le_total 0 x with hx | hx
-        · rw [abs_of_nonneg hx]
-          linarith [Real.exp_pos (-(mu / 2 ^ P) * x)]
-        · rw [abs_of_nonpos hx, show mu / 2 ^ P * -x = -(mu / 2 ^ P) * x by ring]
-          linarith [Real.exp_pos (mu / 2 ^ P * x)]
-      have hF := integrable_mul_pdf hint
-      refine ⟨hint, ?_⟩
-      -- the cells
-      cases hS : cellsInt G box p k Ival.zero a (b :: rest) with
-      | error e => simp [hS, Except.map] at h
-      | ok S =>
-        simp only [hS, Except.map, Except.ok.injEq] at h
+  · rename_i Gs hGs
+    obtain ⟨St, hSt, rfl⟩ := Option.map_eq_some_iff.mp hGs
+    obtain ⟨st, hst, hrel⟩ := Ops.slot_rel (grow_sound hρ (varGrow_bound hG'.le hn)) hSt
+    cases hts : (ks.map ((growOps box (varGrow G (min (-a) z).toNat)).slot St p.length)).mapM (tailsOf G a z) with
+    | error e =>
+      rw [hts] at h
+      exact absurd h (by simp [bind, Except.bind])
+    | ok ts =>
+      obtain ⟨T, rfl, hT⟩ := mapM_map hts
+      cases hSs : cellsInt G box p ks (ks.map fun _ => Ival.zero) a (b :: rest) with
+      | error e =>
+        rw [hts, hSs] at h
+        exact absurd h (by simp [bind, Except.bind])
+      | ok Ss =>
+        obtain ⟨S, rfl, hS⟩ := cellsInt_mem hG' hρ (b :: rest) a hSs (v := fun _ => 0) fun _ _ => Ival.mem_zero
+        rw [hts, hSs] at h
+        simp only [bind, Except.bind, pure, Except.pure, Except.ok.injEq, zipWith_map_self] at h
         subst h
-        obtain ⟨-, hi, hSm⟩ := cellsInt_mem hG' hρ (b :: rest) a Ival.zero hS Ival.mem_zero
-        rw [List.getLastD_cons] at hi hSm
-        rw [zero_add] at hSm
-        obtain ⟨hlμ, hlt⟩ := tailUp_sound hG'.le hl
-        obtain ⟨hrμ, hrt⟩ := tailUp_sound hG'.le hr
-        push_cast at hlμ hlt
-        have hL := tail_left hF hmu (a := (a : ℝ) / 2 ^ G) (by rw [← neg_div]; exact hlμ) hb
-        have hR := tail_right hF hmu hrμ hb
-        rw [neg_div] at hlt
-        have hsplit : ∫ x, denote p k ρ x ∂(gaussianReal 0 1) = (∫ x in Iic ((a : ℝ) / 2 ^ G), denote p k ρ x * φ x) +
-            (∫ x in (a : ℝ) / 2 ^ G..(z : ℝ) / 2 ^ G, denote p k ρ x * φ x) +
-            ∫ x in Ioi ((z : ℝ) / 2 ^ G), denote p k ρ x * φ x := by
-          rw [integral_eq_mul_pdf,
-            ← intervalIntegral.integral_Iic_add_Ioi (b := (z : ℝ) / 2 ^ G) hF.integrableOn hF.integrableOn,
-            ← intervalIntegral.integral_Iic_sub_Iic (a := (a : ℝ) / 2 ^ G) hF.integrableOn hF.integrableOn]
-          ring
-        rw [hsplit]
-        obtain ⟨h1, h2⟩ := abs_le.mp (hL.trans hlt)
-        obtain ⟨h3, h4⟩ := abs_le.mp (hR.trans hrt)
-        obtain ⟨h5, h6⟩ := hSm
-        constructor
-        · simp only [Int.cast_sub, Int.cast_add, Int.cast_natCast, sub_div, add_div] at h5 ⊢
-          linarith
-        · simp only [Int.cast_add, Int.cast_natCast, add_div] at h6 ⊢
-          linarith
-    · exact absurd h (by simp)
+        refine ⟨by simp, fun i hi _ => ?_⟩
+        simp only [List.getElem_map]
+        have hk := List.getElem_mem hi
+        obtain ⟨M, mu, c, e, l, r, hg, hl, hr, ht⟩ := tailsOf_ok (hT _ hk)
+        have hb : ∀ x, |denote p ks[i] ρ x| ≤ (M : ℝ) / 2 ^ P * Real.exp (mu / 2 ^ P * |x|) := fun x => by
+          rw [denote_eq_slot hst]
+          exact (hrel ks[i]).2.1 M mu (by rw [hg]) x
+        obtain ⟨hSm, -⟩ := hS _ hk
+        rw [List.getLastD_cons, zero_add] at hSm
+        exact expect_slot (measurable_denote p ks[i] ρ) hG' hb hl hr ht hSm
   · exact absurd h (by simp)
 
 end TensorEngine.Core.Interval

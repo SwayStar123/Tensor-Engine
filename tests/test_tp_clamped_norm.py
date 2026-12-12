@@ -13,7 +13,7 @@ import torch
 from scipy.stats import ks_2samp
 
 from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize
-from tensor_engine.assumptions import CLAMP_BRANCH_PARTICLES, FIXED_EPS_PARTICLES
+from tensor_engine.assumptions import ACT_ZEROS_IN_RANGE, CLAMP_BRANCH_PARTICLES, FIXED_EPS_PARTICLES
 from tensor_engine.graph import Dim, Reduction
 from tensor_engine.primitives.norm import _outgrows
 from tensor_engine.tp import finite
@@ -75,10 +75,10 @@ def test_a_zero_eps_clamp_on_untracked_noise_refuses():
 
 def test_a_clamp_on_a_gaussian_products_noise_passes_the_finite_width_step_check():
     """The clamp's input through a matrix whose two sides grow: after Adam's step its branch reads the Z-dot regression
-    and the update's sampled moments (stated, not refused). Each row's change ||q_1 - q_0|| (q is unit-norm, so its RMS
-    rows are vacuous) passes a sanity check against the width-32 network: the largest KS distance between the
-    limit's rows (4 seeds, 128 particles) and the network's (4 seeds disjoint from them, equal seeds share init draws;
-    128 heads) is within the largest among each side's own seeds at those sizes, and a 25% larger step's smallest
+    and the update's sampled moments (stated, not refused; its order read through the tanh, `ACT_ZEROS_IN_RANGE`).
+    Each row's change ||q_1 - q_0|| (q is unit-norm, so its RMS rows are vacuous) passes a sanity check against the
+    width-32 network: the largest KS distance between the limit's rows (4 seeds, 128 particles) and the network's (4
+    seeds disjoint from them, equal seeds share init draws; 128 heads) is within the largest among each side's own seeds at those sizes, and a 25% larger step's smallest
     exceeds it (the detector fires). No row crosses eps here (the step grows every row): the premise's jump terms are
     not exercised."""
     lr = 0.02
@@ -98,7 +98,7 @@ def test_a_clamp_on_a_gaussian_products_noise_passes_the_finite_width_step_check
     def limit_rows(seed, scale=1.0):
         trace = LimitModel(g, d, rules, ADAM, base, base_lr=lr * scale, virtual=32, sample=256, seed=seed,
                            base_eps=None).train(tokens, targets, 1, inputs)
-        assert trace.refusals == [] and trace.stated == [("q", CLAMP_BRANCH_PARTICLES)]
+        assert trace.refusals == [] and trace.stated == [("q", ACT_ZEROS_IN_RANGE), ("q", CLAMP_BRANCH_PARTICLES)]
         return moved([{k: v.coef(0) for k, v in values.items()} for values in trace.values])
 
     def network_rows(seed):

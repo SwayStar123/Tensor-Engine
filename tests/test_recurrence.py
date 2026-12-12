@@ -25,12 +25,13 @@ from tensor_engine.activations import (ACTIVATIONS, DECAY_FLOAT32_GAP, DECAY_LOG
                                        bounded_decay)
 from tensor_engine.errors import DerivationError, FrontendError
 from tensor_engine.exponents import ONE, mono_min
+from tensor_engine.graph import AVERAGED, SUMMED, Dim
 from tensor_engine.frontend import trace
 from tensor_engine.geometry import HYPERP
 from tensor_engine.torch_ops import delta_rule
 from tensor_engine.primitives.shortconv import _depthwise_conv1d, short_conv
 from tensor_engine.primitives import of
-from tensor_engine.primitives.delta_rule import TRAINED_MEMORY, DeltaRule, conformance_graph, effective_memory
+from tensor_engine.primitives.delta_rule import TRAINED_MEMORY, conformance_graph, effective_memory
 from tensor_engine.rules import aligned_gain, coherent_average_names
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.bounds import UPPER, Bound
@@ -230,6 +231,61 @@ def test_read_scale_with_a_growing_head_dim():
     assert d.forward["o"] == n(Fraction(-1, 2)) and d.delta["o"] == Mono()
 
 
+@pytest.mark.parametrize("derived", [True, False])
+@pytest.mark.parametrize("width", [1.0, 2.0])
+def test_unit_scaling_leaves_the_gates_the_scan_reads_by_value_in_their_range(width, derived):
+    """The unit gauge divides activations by their init RMS, but not the gates the scan's short memory reads by value
+    (`Primitive.fact_producers`; an identity on the way, which has a unit constant, is followed): a unit decay would
+    exceed 1 and its scan grow geometrically (K3's head norm read 1e24 to 1e34 at T = 64). Execution meets the ranges
+    and the scan stays O(1) at three seeds, with or without the derivation (its assumptions resolved from the graph)."""
+    from tensor_engine.parameterization import UnitInit
+    graph = _kda_graph(head_dim_grows=False, decay_transforms=("identity",))
+    d = derive_for(graph, ADAM)
+    rules = parameterize(d, ADAM, UnitInit())
+    base = {"in": 16, "d": 16, "heads": 2, "dk": 8, "dv": 8, "hv": 16, "out": 4}
+    gates = {"beta", "decay", "decay_identity"}
+    for seed in range(3):
+        torch.manual_seed(seed)
+        model = GraphModel(graph, d if derived else None, rules, Shape(base, {"width": width}, {}), unit=True,
+                           seq_len=32).double()
+        scaled = {op.output.name for op, _ in model.op_scale}
+        assert not scaled & gates, scaled
+        inputs = validate.draw_inputs(model, 4, 32)
+        with torch.no_grad():
+            _, record = model(None, record=True, inputs=inputs)
+        assert float(record["decay_identity"][0].max()) <= 1 and float(record["beta"][0].max()) <= 1
+        assert float(record["o"][0].pow(2).mean().sqrt()) < 10
+
+
+def test_the_fact_producers_hold_the_path_of_a_unit_key_read_as_its_query():
+    """Erasing, no write strength or decay, no short memory: the self-read issue still reads k's unit norm
+    (claims.DELTA_RULE_SELF_READ) through an identity, which has a unit constant; the rule records that path, so unit
+    scaling would leave it (`Primitive.fact_producers`; this graph's unit model is refused: q is k)."""
+    g = Graph(seq=Mono())
+    heads, dk, dv = g.dim("heads"), g.dim("dk", width=1), g.dim("dv", width=1)
+    h = g.norm(g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "W_x"), "h")
+    k = g.act(g.norm(g.linear(h, (heads, dk), "W_k"), "k", gain=False, over=(dk,), kind="l2"), "identity", "k_id")
+    o = g.delta_rule(k, k, g.linear(h, (heads, dv), "W_v"), None, None, "o", erase=True)
+    g.loss(g.linear(g.reshape(o, (g.dim("hv", width=1),), "merge"), g.dim("out"), "W_out"))
+    d = derive_for(g, ADAM)
+    assert {p.output.name for p in of(o.producer).fact_producers(o.producer, d.assumptions)} == {"k", "k_id"}
+
+
+def test_an_erasure_without_a_decay_records_its_unit_key_and_write_strength():
+    """Erasing with no decay: the span's norm-1 transition rests on unit keys and beta in [0, 1] (`_erasure_contracts`),
+    read though no decay certificate makes the memory short, so their paths are fact producers."""
+    g = Graph(seq=Mono())
+    heads, dk, dv = g.dim("heads"), g.dim("dk", width=1), g.dim("dv", width=1)
+    h = g.norm(g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("d", width=1), "W_x"), "h")
+    q = g.norm(g.linear(h, (heads, dk), "W_q"), "q", gain=False, over=(dk,), kind="l2")
+    k = g.act(g.norm(g.linear(h, (heads, dk), "W_k"), "k", gain=False, over=(dk,), kind="l2"), "identity", "k_id")
+    beta = g.act(g.linear(h, (heads,), "W_beta"), "sigmoid", "beta")
+    o = g.delta_rule(q, k, g.linear(h, (heads, dv), "W_v"), None, beta, "o", erase=True)
+    g.loss(g.linear(g.reshape(o, (g.dim("hv", width=1),), "merge"), g.dim("out"), "W_out"))
+    d = derive_for(g, ADAM)
+    assert {p.output.name for p in of(o.producer).fact_producers(o.producer, d.assumptions)} == {"k", "k_id", "beta"}
+
+
 def test_heads_scaling_gives_the_attention_projection_rules():
     """Head dim fixed, heads grow (Kimi K3): the read is O(1) and the projections are hidden matrices."""
     d = derive_for(_kda_graph(head_dim_grows=False), ADAM)
@@ -270,6 +326,24 @@ def test_a_fixed_memory_next_to_an_uncertified_decay_is_reported(erase):
         "o: delta_rule reads a fixed memory 1 next to a decay gate whose primitive rule establishes no contraction gap: "
         "the Theta(1) decay horizon (`EFFECTIVE_MEMORY`) is not certified"]
     assert derive_for(_kda_graph(erase=erase), ADAM).issues == []
+
+
+def test_uncertified_decay_keeps_span_and_coherence_memory_distinct():
+    """The executed scan can sum the full sequence even when its moment rule reads a fixed memory."""
+    graph = Graph(seq=Mono.of(seq=1))
+    dk = graph.dim("dk", base_size=1)
+    q, k, v, decay = (graph.input(name, dk, encoding="dense") for name in ("q", "k", "v", "decay"))
+    y = graph.delta_rule(q, k, v, decay, None, "scan", erase=False)
+    op, prim = y.producer, of(y.producer)
+    for length in (4, 8):
+        values = torch.ones(1, length, 1)
+        assert prim.run(op, [values] * 4, None, None)[0, -1, 0].item() == length
+    span = next(f.length for f in prim.forward_sums(op) if f.what == "memory")
+    assert span == graph.seq and prim.count_dims(op) == (Dim(SUMMED, span),)
+    assert prim.coherence_count_dims(op) == (Dim(AVERAGED, ONE),)
+    resolve_assumptions(graph, Assumptions(init_coherent=((y, (AVERAGED,)),)))
+    with pytest.raises(DerivationError, match="name dims it does not sum or average over"):
+        resolve_assumptions(graph, Assumptions(init_coherent=((y, (SUMMED,)),)))
 
 
 @pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16, torch.float32, torch.float64])
@@ -496,7 +570,7 @@ def _sequence_graph(memory, erase, decay=True, own_inputs=False, seq=Mono.of(seq
     """``own_inputs``: the values and gates read inputs of their own, not the scores' (a growing memory of maps of one
     fixed-size input is read coherent: `test_a_growing_memory_over_maps_of_the_scores_input_is_coherent`). ``width``:
     d and the head dims grow with width. An erasing scan's growing memory, which the builder refuses, is built past the
-    refusal (`Graph._op` at its derived memory), to measure what the refusal rests on."""
+    refusal (the builder's non-erasing op, made erasing at its derived memory), to measure what the refusal rests on."""
     g = Graph(seq=seq)
     grows = {"width": 1} if width else {}
     d_in, d, heads, dk, dv, hv, out = (g.dim(s, **(grows if s in ("d", "dk", "dv", "hv") else {}))
@@ -511,9 +585,9 @@ def _sequence_graph(memory, erase, decay=True, own_inputs=False, seq=Mono.of(seq
     beta = g.act(g.linear(own("x_beta"), (heads,), "W_beta"), "sigmoid", "beta")
     a = g.act(g.linear(own("x_decay"), (heads, dk), "W_decay"), "bounded_decay", "decay") if decay else None
     derived = effective_memory(seq, dk.size, decay, erase)
-    if erase and memory is None and not derived.le(ONE):     # mirrors the builder's attrs (memory, erase, slots)
-        o = g._op(DeltaRule.kind, (q, k, v, beta), v.dims, "o", memory=derived, erase=True,
-                  slots=("q", "k", "v", "beta"))
+    if erase and memory is None and not derived.le(ONE):     # the builder's op, then only what its refusal reads
+        o = g.delta_rule(q, k, v, None, beta, "o", erase=False)
+        o.producer.attrs.update(erase=True, memory=derived)
     else:
         o = g.delta_rule(q, k, v, a, beta, "o", memory=memory, erase=erase)
     g.loss(g.linear(g.reshape(o, (hv,), "merge"), out, "W_out"), CROSS_ENTROPY)
@@ -710,7 +784,7 @@ def _use_broadcast_sum(fixed_first, seq=Mono.of(seq=1)):
     a, b = g.input("a", d, encoding="dense"), g.input("b", d, encoding="dense")
     (a if fixed_first else b).layout = ("batch", 1, d)
     (b if fixed_first else a).layout = ("batch", g.seq, d)
-    g.loss(g.linear(g.add(a, b), g.dim("out"), "W"))
+    g.loss(g.linear(g.add(a, b), g.dim("out"), "W"), CROSS_ENTROPY)
     return g
 
 

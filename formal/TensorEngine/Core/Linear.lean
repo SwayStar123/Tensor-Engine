@@ -59,7 +59,7 @@ def Expr.linear (bound : List String) : Expr → Bool
   | .each _ b | .scale _ _ _ b | .times b _ | .term b _ _ | .need b _ | .emit _ b => b.linear bound
   | .maxOf b | .prune b => !b.tainted bound && b.linear bound
   | .effectiveCount s _ | .sumGains s _ => !s.tainted bound && s.linear bound
-  | .saturate a b => !a.tainted bound && !b.tainted bound && a.linear bound && b.linear bound
+  | .saturate a b => a.linear bound && b.linear bound
   | .sum a b | .sub a b | .cat a b | .orElse a b | .require a b | .seq a b | .regime a b _ =>
     a.linear bound && b.linear bound
   | .ite c a b => c.linear bound && a.linear bound && b.linear bound
@@ -135,99 +135,219 @@ def Cases.pick (v : String) : Cases → Expr
   | .nil => .fail s!"no rule for '{v}'"
   | .cons values e rest => if values.contains v then e else Cases.pick v rest
 
+/-- Every term of `xs` at most the matching one of `ys` by a constant (no unknown in their difference). -/
+def termsBelow (xs ys : List Exp) : Bool :=
+  xs.length == ys.length && (xs.zip ys).all fun (x, y) =>
+    (x.sub y).all fun (k, q) => !k.startsWith "$" && decide (q ≤ 0)
+
+/-- A saturation `min(a, b)` read exactly: both one term, their difference free of unknowns (`a` at the exact input,
+    as `eval` reads it). Otherwise `eval` takes one operand, at least the minimum at every point. -/
+def saturateExact (env : Env) (a b : Expr) : Bool :=
+  match (eval env.atExact a).run' {}, (eval env b).run' {} with
+  | .ok xs, .ok ys => termsBelow xs ys || termsBelow ys xs
+  | _, _ => false
+
 /-! ### Decided reads
 
 A vocabulary item whose value the engine's Python decided (an analysis of the graph, or an assumption the engine
 derives), with no core fact checker yet: a replay that reads one rests on that decision, so `Core/Cert.lean` rejects
 it naming the decider. Graph IR fields, the stated assumption settings and the LP's unknowns are not decided. -/
 
-/-- Init coherence read where the engine derived it (`Assumptions.init_coherent` set; unset, the recipe's default
-    reads every sum incoherent). -/
-def Env.coherenceDecided (env : Env) : Option String :=
-  if env.ctx.assumptions.initCoherent.isSome then some "init coherence (Assumptions.init_coherent)" else none
 
-def Var.decided (env : Env) : Var → Option String
+/-- A propagation share read: a share below 1 or none, listed or the stated default, is the engine's
+    (`provenance.derive_propagation`); one at its bound 1 is decided too except where `Expr.decided` finds it free
+    (`Env.shareFree`) or covered (`Proofs/Core/Share.lean`). -/
+def Env.shareDecided (env : Env) : String :=
+  if shareOf env.op env.ctx.assumptions == some Exp.one then
+    "propagation share (at its bound 1, read where no proof covers it)"
+  else "propagation share (provenance.derive_propagation: a share below 1 or none)"
+
+/-- What decides an op's own entries: whether it has its own `Assumptions.activation_alignments` entry (the global
+    setting is stated), and whether the core decides its parameter's update structure (`Core/Structure.lean`) and
+    update rank (`Core/Rank.lean`, an exact rank's value aside), from the certificate's `xf` line. -/
+structure Own where
+  aa : Bool := false
+  xf : Bool := false
+  rank : Bool := false
+  /-- The replay reads the op's share at none, the core's lower reading (`Cert.replay`'s `lower`). -/
+  lower : Bool := false
+  /-- The core decides the op's init coherence (`Core/Coherence.lean`): its replay reads its sums CLT. -/
+  coherent : Bool := false
+  /-- The op's floored-divisor branch rests on its stated per-op premise (`Cert.floorPremised`). -/
+  floorPremised : Bool := false
+
+/-- Init coherence read where the engine derived it (`Assumptions.init_coherent` set, the op's entry not the core's;
+    unset, the recipe's default reads every sum incoherent). -/
+def Env.coherenceDecided (env : Env) (own : Own) : Option String :=
+  if env.ctx.assumptions.initCoherent.isSome && !own.coherent then some "init coherence (Assumptions.init_coherent)"
+  else none
+
+def Var.decided (env : Env) (own : Own) : Var → Option String
   | .readShare => some "read_share (overlap.read_share)"
   | .hiddenDiagonal => some "hidden_diagonal (keymask.hidden_diagonal)"
   | .stackDepth => some "stack_depth (depth_stack.stack_depth, vocabulary.earliest)"
-  | .rank => some "update rank (Assumptions.update_ranks, param_geometry.is_lookup_input)"
-  | .share => some "propagation share (Assumptions.propagation)"
+  | .rank => if own.rank then none else
+    some "update rank (Assumptions.update_ranks: without an xf line, or an exact rank's value, calculus.read_rank)"
+  | .share => some env.shareDecided
   | .broadcastMean => some "broadcast mean (Assumptions.broadcast_means)"
   | .acrossOverlap | .acrossEffectiveCount =>
     some "across overlap (Assumptions.across_overlaps, overlap.mean_collision)"
-  | .coherentSize => env.coherenceDecided
+  | .coherentSize => env.coherenceDecided own
   | _ => none
 
 def Attr.decided : Attr → Option String
   | .depth => some "depth (vocabulary.earliest)"
   | _ => none
 
-/-- `aaEntry`: the op has its own `Assumptions.activation_alignments` entry (the global setting is stated). -/
-def StrVar.decided (env : Env) (aaEntry : Bool) : StrVar → Option String
+/-- An update structure the core decides is not the engine's; one set in `st` without an `xf` line is. -/
+def StrVar.decided (env : Env) (own : Own) : StrVar → Option String
   | .structure => match env.op.paramName with
-    | some n => if env.ctx.assumptions.structures.any (·.1 == n) then
+    | some n => if !own.xf && env.ctx.assumptions.structures.any (·.1 == n) then
         some "update structure (the optimizer's, rules.param_structure)" else none
     | none => none
-  | .activationAlignment => if aaEntry then some "activation alignment (Assumptions.activation_alignments)" else none
+  | .activationAlignment => if own.aa then some "activation alignment (Assumptions.activation_alignments)" else none
   | .depthHow => some "depth tying (Assumptions.depth_tied)"
   | _ => none
 
-def Flag.decided (env : Env) : Flag → Option String
+def Flag.decided (env : Env) (own : Own) : Flag → Option String
   | .subgaussianInput => some "subgaussian input (act.subgaussian_read)"
   | .nonpositiveInput => some "nonpositive input (act.nonpositive_read)"
-  | .floorBound => some "floor bound (base.floor_bound)"
+  | .floorBound => if own.floorPremised then none else some "floor bound (base.floor_bound)"
   | .privateInput => some "private input (route.member_private)"
-  | .initCoherent | .coherentAverage => env.coherenceDecided
+  | .initCoherent | .coherentAverage => env.coherenceDecided own
   | .depthTied => some "depth tying (Assumptions.depth_tied)"
   | .copyCommon => if env.ctx.assumptions.copyCommon.isSome then some "copy common part (Assumptions.copy_common)"
     else none
   | _ => none
 
-def Str.decided (env : Env) (aaEntry : Bool) : Str → List String
-  | .var v => (v.decided env aaEntry).toList
+def Str.decided (env : Env) (own : Own) : Str → List String
+  | .var v => (v.decided env own).toList
   | .lit _ => []
 
+/-- `e` is the share read itself. -/
+def Expr.isShare : Expr → Bool
+  | .var .share => true
+  | _ => false
+
+/-- A propagation gain's fans `fi`, `fo` as `eval` reads them (none: not one term each). -/
+def Env.fans (env : Env) (fi fo : Expr) : Option (Exp × Exp) :=
+  match ((do pure (← oneTerm (← eval env fi), ← oneTerm (← eval env fo))) : RuleM (Exp × Exp)).run' {} with
+  | .ok p => some p
+  | .error _ => none
+
+/-- A share read no result depends on: fan-in at most fan-out on every axis (not a contraction,
+    `provenance.contractions`), the stated share none or at most 1, and not the built part; the gain is then the same at
+    every share at most 1 or none (`Proofs/Core/Share.lean`, `propagationGainPart_share_free`). -/
+def Env.shareFree (env : Env) (fi fo : Expr) (part : String) : Bool :=
+  part != "built" && (env.fans fi fo).any (fun (a, b) => a.le b) &&
+    (shareOf env.op env.ctx.assumptions).all (·.le Exp.one)
+
 mutual
-/-- The decided items `e` reads (any branch). -/
-def Expr.decided (env : Env) (aa : Bool) : Expr → List String
-  | .var v => (v.decided env).toList
+/-- Whether every `ref n` in `e` sits where its terms reach `e`'s terms and effects unchanged or summed (`mono`: `e`
+    itself does; `Expr.decided`'s positions). -/
+def Expr.refMono (n : String) (mono : Bool) : Expr → Bool
+  | .ref m => m != n || mono
+  | .sum a b | .cat a b | .seq a b => a.refMono n mono && b.refMono n mono
+  | .ite c a b => c.refMono n && a.refMono n mono && b.refMono n mono
+  | .letE m a b => a.refMono n (mono && b.refMono m mono) && (m == n || b.refMono n mono)
+  | .emit _ b | .need b _ => b.refMono n mono
+  | .require a b => a.refMono n mono && b.refMono n false
+  | .acting parts _ _ _ => parts.refMono n mono
+  | .deviation _ _ b | .each _ b | .term b _ _ | .maxOf b | .prune b | .scale _ _ _ b | .times b _
+  | .effectiveCount b _ | .sumGains b _ => b.refMono n false
+  | .sub a b | .orElse a b | .saturate a b | .regime a b _ => a.refMono n false && b.refMono n false
+  | .case _ cs => cs.refMono n mono
+  | .claim _ args _ | .actingClaim _ args _ _ _ => args.refMono n
+  | .updateGains fi fo _ pos rank _ =>
+    fi.refMono n false && fo.refMono n false && pos.refMono n false && rank.refMono n false
+  | .propagationGain fi fo share _ => fi.refMono n false && fo.refMono n false && share.refMono n false
+  | .var _ | .attr _ | .input _ | .change _ | .item _ _ | .unit | .none | .fail _ => true
+
+def Args.refMono (n : String) : Args → Bool
+  | .nil => true
+  | .cons _ e rest => e.refMono n false && rest.refMono n
+
+def Parts.refMono (n : String) (mono : Bool) : Parts → Bool
+  | .nil => true
+  | .cons e rest => e.refMono n mono && rest.refMono n mono
+
+def Cases.refMono (n : String) (mono : Bool) : Cases → Bool
+  | .nil => true
+  | .cons _ e rest => e.refMono n mono && rest.refMono n mono
+
+def Cond.refMono (n : String) : Cond → Bool
+  | .absent e => e.refMono n false
+  | .le a b => a.refMono n false && b.refMono n false
+  | .not c => c.refMono n
+  | .and a b | .or a b => a.refMono n && b.refMono n
+  | .flag _ | .strIn _ _ | .deviatingAlong _ | .onCopies _ _ | .fixedSums _ _ => true
+end
+
+mutual
+/-- The decided items `e` reads (any branch). `mono`: `e`'s terms reach the rule's terms and effects unchanged or summed
+    (a sum, union, branch, let, effect or `acting` route); there a whole propagation gain's share at its bound 1 is
+    covered (`Proofs/Core/Share.lean`: the gain over-states none at a share at most 1 or none), so not decided, and so
+    is the core's lower reading there (`Own.lower`: share none, the gain at most the one at any share). A share no
+    result depends on (`Env.shareFree`) is not decided anywhere. -/
+def Expr.decided (env : Env) (own : Own) (mono : Bool := false) : Expr → List String
+  | .var v => (v.decided env own).toList
   | .attr a => a.decided.toList
   | .input _ | .change _ | .item _ _ | .unit | .none | .fail _ | .ref _ => []
-  | .deviation _ _ b | .each _ b | .term b _ _ | .need b _ | .emit _ b | .maxOf b | .prune b | .scale _ _ _ b =>
-    b.decided env aa
-  | .times b r | .effectiveCount b r | .sumGains b r => b.decided env aa ++ r.decided env aa
-  | .sum a b | .sub a b | .cat a b | .orElse a b | .require a b | .seq a b | .saturate a b | .regime a b _
-  | .letE _ a b => a.decided env aa ++ b.decided env aa
-  | .ite c a b => c.decided env aa ++ a.decided env aa ++ b.decided env aa
-  | .case s cs => s.decided env aa ++ cs.decided env aa
-  | .claim _ args _ | .actingClaim _ args _ _ _ => args.decided env aa
-  | .acting parts _ _ _ => parts.decided env aa
+  | .sum a b | .cat a b | .seq a b => a.decided env own mono ++ b.decided env own mono
+  | .ite (.flag .floorBound) a b =>
+    (if mono then [] else (Flag.decided env own .floorBound).toList) ++ a.decided env own mono ++ b.decided env own mono
+  | .ite c a b => c.decided env own ++ a.decided env own mono ++ b.decided env own mono
+  | .letE n a b => a.decided env own (mono && b.refMono n mono) ++ b.decided env own mono
+  | .emit _ b | .need b _ => b.decided env own mono
+  | .require a b => a.decided env own mono ++ b.decided env own
+  | .acting parts _ _ _ => parts.decided env own mono
+  | .case s cs => s.decided env own ++ cs.decided env own mono
+  | .deviation _ _ b | .each _ b | .term b _ _ | .maxOf b | .prune b | .scale _ _ _ b => b.decided env own
+  | .times b r | .effectiveCount b r | .sumGains b r => b.decided env own ++ r.decided env own
+  | .saturate a b =>
+    (if mono || saturateExact env a b then [] else ["saturate (a minimum over unknowns)"]) ++
+      a.decided env own ++ b.decided env own
+  | .sub a b | .orElse a b | .regime a b _ => a.decided env own ++ b.decided env own
+  | .claim _ args _ | .actingClaim _ args _ _ _ => args.decided env own
   | .updateGains fi fo how pos rank _ =>
-    fi.decided env aa ++ fo.decided env aa ++ how.decided env aa ++ pos.decided env aa ++ rank.decided env aa
-  | .propagationGain fi fo share _ => fi.decided env aa ++ fo.decided env aa ++ share.decided env aa
+    fi.decided env own ++ fo.decided env own ++ how.decided env own ++ pos.decided env own ++ rank.decided env own
+  | .propagationGain fi fo share part => fi.decided env own ++ fo.decided env own ++
+    if share.isShare && (env.shareFree fi fo part || own.lower && mono && part != "built") then []
+    else if mono && part == "whole" && share.isShare && shareOf env.op env.ctx.assumptions == some Exp.one then []
+    else share.decided env own
 
-def Args.decided (env : Env) (aa : Bool) : Args → List String
+def Args.decided (env : Env) (own : Own) : Args → List String
   | .nil => []
-  | .cons _ e rest => e.decided env aa ++ rest.decided env aa
+  | .cons _ e rest => e.decided env own ++ rest.decided env own
 
-def Parts.decided (env : Env) (aa : Bool) : Parts → List String
+def Parts.decided (env : Env) (own : Own) (mono : Bool) : Parts → List String
   | .nil => []
-  | .cons e rest => e.decided env aa ++ rest.decided env aa
+  | .cons e rest => e.decided env own mono ++ rest.decided env own mono
 
-def Cases.decided (env : Env) (aa : Bool) : Cases → List String
+def Cases.decided (env : Env) (own : Own) (mono : Bool) : Cases → List String
   | .nil => []
-  | .cons _ e rest => e.decided env aa ++ rest.decided env aa
+  | .cons _ e rest => e.decided env own mono ++ rest.decided env own mono
 
-def Cond.decided (env : Env) (aa : Bool) : Cond → List String
-  | .flag f => (f.decided env).toList
+def Cond.decided (env : Env) (own : Own) : Cond → List String
+  | .flag f => (f.decided env own).toList
   | .fixedSums _ _ => ["fixed sums (vocabulary.fixes_sums)"]
-  | .strIn s _ => s.decided env aa
+  | .strIn s _ => s.decided env own
   | .deviatingAlong _ | .onCopies _ _ => []
-  | .absent e => e.decided env aa
-  | .le a b => a.decided env aa ++ b.decided env aa
-  | .not c => c.decided env aa
-  | .and a b | .or a b => a.decided env aa ++ b.decided env aa
+  | .absent e => e.decided env own
+  | .le a b => a.decided env own ++ b.decided env own
+  | .not c => c.decided env own
+  | .and a b | .or a b => a.decided env own ++ b.decided env own
 end
+
+/-- A decided item's decider label (`decided`'s items: the text before its parenthesis). -/
+def label (item : String) : String := ((item.splitOn " (").head?).getD item
+
+/-- The decided reads `e`'s result over-states (`Expr.decided` covers them in a monotone position only: a whole gain's
+    share at its bound 1, a floored divisor's branch above its limit, an inexact saturation), by label. Its terms then
+    bound no lower-bound row (`Cert.boundRead`, `Expr.dropOver`). -/
+def Expr.overstated (env : Env) (own : Own) (e : Expr) : List String :=
+  let covered := e.decided env own true
+  ((e.decided env own false).filter (!covered.contains ·)).map label |>.eraseDups
 
 mutual
 /-- The fragment `eval_commutes` (`Proofs/Core/Replay.lean`) covers: no comparison anywhere (`maxOf`, `prune`, `effectiveCount`, `saturate`, the
@@ -264,6 +384,42 @@ def Cond.substFrag : Cond → Bool
   | .and a b | .or a b => a.substFrag && b.substFrag
 end
 
+mutual
+/-- Whether `e` has a subexpression (itself included, any branch) that `p` holds of. -/
+def Expr.has (p : Expr → Bool) (e : Expr) : Bool :=
+  p e || match e with
+  | .each _ b | .scale _ _ _ b | .times b _ | .maxOf b | .prune b | .term b _ _ | .need b _ | .emit _ b
+  | .deviation _ _ b | .effectiveCount b _ | .sumGains b _ => b.has p
+  | .sum a b | .sub a b | .cat a b | .saturate a b | .orElse a b | .letE _ a b | .require a b | .regime a b _
+  | .seq a b => a.has p || b.has p
+  | .ite c a b => c.has p || a.has p || b.has p
+  | .claim _ args _ | .actingClaim _ args _ _ _ => args.has p
+  | .case _ cs => cs.has p
+  | .acting parts _ _ _ => parts.has p
+  | .updateGains fi fo _ pos rank _ => fi.has p || fo.has p || pos.has p || rank.has p
+  | .propagationGain fi fo share _ => fi.has p || fo.has p || share.has p
+  | _ => false
+
+def Args.has (p : Expr → Bool) : Args → Bool
+  | .nil => false
+  | .cons _ e rest => e.has p || rest.has p
+
+def Parts.has (p : Expr → Bool) : Parts → Bool
+  | .nil => false
+  | .cons e rest => e.has p || rest.has p
+
+def Cases.has (p : Expr → Bool) : Cases → Bool
+  | .nil => false
+  | .cons _ e rest => e.has p || rest.has p
+
+def Cond.has (p : Expr → Bool) : Cond → Bool
+  | .absent e => e.has p
+  | .le a b => a.has p || b.has p
+  | .not c => c.has p
+  | .and a b | .or a b => a.has p || b.has p
+  | _ => false
+end
+
 /-- A specialization's state: the decided items the branch choices read, and the claims they read (a condition's, an
     `orElse`'s empty first operand's). -/
 abbrev SpecM := StateT (List String × List String) RuleM
@@ -271,67 +427,88 @@ abbrev SpecM := StateT (List String × List String) RuleM
 def noteDecided (items : List String) : SpecM Unit := modify fun (d, k) => (d ++ items, k)
 def noteClaims (claims : List String) : SpecM Unit := modify fun (d, k) => (d, k ++ claims)
 
+/-- The reading a floored divisor's branch premise is keyed by (`assumptions.floor_branch`'s consequence). -/
+def floorReading (bound : Bool) : String := s!"floor_bound={if bound then 1 else 0}"
+
+/-- A floored divisor's branch read the replay keeps (`Expr.specialize`: one above its limit). -/
+def Expr.isFloorRead : Expr → Bool
+  | .ite (.flag .floorBound) _ _ => true
+  | _ => false
+
+/-- A floored divisor's branch read at its limit: the branch `env` takes (`a` on the floor-bound side, else `b`) is the
+    smaller, termwise by a constant. The divisor is at least both √m and √eps, so its reading is the smaller branch
+    (`primitives.norm.through_floor`); the other over-states. -/
+def floorExact (env : Env) (a b : Expr) : Bool :=
+  let (chosen, other) := if env.flag .floorBound then (a, b) else (b, a)
+  match (eval env chosen).run' {}, (eval env other).run' {} with
+  | .ok xs, .ok ys => termsBelow xs ys
+  | _, _ => false
+
 mutual
 /-- `e` with each branch an evaluation in `env` takes chosen (`ite`, `case`, `orElse`), decided by the model's own
     `holds`, `eval` and `Env.str`, so that `linear`, `claims` and `decided` see only what that evaluation reads; the
-    decided items a choice reads are recorded (`aa`: `Str.decided`'s). A choice that may read an unknown is refused
+    decided items a choice reads are recorded (`own`: `Str.decided`'s). A choice that may read an unknown is refused
     (`tainted`: the let-names bound to values that may hold one): a condition that compares one, an `orElse` whose
     first operand is not `linear`. An `each` is kept whole: its body runs once per input. -/
-partial def Expr.specialize (env : Env) (aa : Bool) (tainted : List String) : Expr → SpecM Expr
+partial def Expr.specialize (env : Env) (own : Own) (tainted : List String) : Expr → SpecM Expr
+  | .ite (.flag .floorBound) a b => do
+    let chosen ← (if env.flag .floorBound then a else b).specialize env own tainted
+    -- at its limit the branch is no read; above it the read stays, for `Expr.decided` to cover or name
+    if floorExact env a b then pure chosen else pure (.ite (.flag .floorBound) chosen chosen)
   | .ite c a b => do
     if !c.linear tainted then throw "a branch condition compares an unknown"
-    noteDecided (c.decided env aa)
+    noteDecided (c.decided env own)
     noteClaims c.claims
-    if ← holds env c then a.specialize env aa tainted else b.specialize env aa tainted
+    if ← holds env c then a.specialize env own tainted else b.specialize env own tainted
   | .case s cs => do
-    noteDecided (s.decided env aa)
-    Cases.pick (← env.str s) cs |>.specialize env aa tainted
+    noteDecided (s.decided env own)
+    Cases.pick (← env.str s) cs |>.specialize env own tainted
   | .orElse a b => do
     if !a.linear tainted then throw "an orElse's first operand compares an unknown"
-    noteDecided (a.decided env aa)
+    noteDecided (a.decided env own)
     if (← eval env a).isEmpty then
       noteClaims a.claims
-      b.specialize env aa tainted
-    else a.specialize env aa tainted
+      b.specialize env own tainted
+    else a.specialize env own tainted
   | .letE n v b => do
-    let v' ← v.specialize env aa tainted
+    let v' ← v.specialize env own tainted
     let inner := { env with bound := (n, ← eval env v) :: env.bound }
-    return .letE n v' (← b.specialize inner aa (if v.tainted tainted then n :: tainted else tainted))
-  | .sum a b => return .sum (← a.specialize env aa tainted) (← b.specialize env aa tainted)
-  | .sub a b => return .sub (← a.specialize env aa tainted) (← b.specialize env aa tainted)
-  | .cat a b => return .cat (← a.specialize env aa tainted) (← b.specialize env aa tainted)
-  | .saturate a b => return .saturate (← a.specialize env.atExact aa tainted) (← b.specialize env aa tainted)
-  | .require a b => return .require (← a.specialize env aa tainted) (← b.specialize env aa tainted)
-  | .seq a b => return .seq (← a.specialize env aa tainted) (← b.specialize env aa tainted)
-  | .regime a b s => return .regime (← a.specialize env aa tainted) (← b.specialize env aa tainted) s
-  | .scale c n t b => return .scale c n t (← b.specialize env aa tainted)
-  | .times b r => return .times (← b.specialize env aa tainted) r
-  | .maxOf b => return .maxOf (← b.specialize env aa tainted)
-  | .prune b => return .prune (← b.specialize env aa tainted)
-  | .term b i n => return .term (← b.specialize env aa tainted) i n
-  | .need b w => return .need (← b.specialize env aa tainted) w
-  | .emit ch b => return .emit ch (← b.specialize env aa tainted)
-  | .deviation i ax o => return .deviation i ax (← o.specialize env aa tainted)
-  | .effectiveCount s how => return .effectiveCount (← s.specialize env aa tainted) how
-  | .sumGains s how => return .sumGains (← s.specialize env aa tainted) how
-  | .claim c args p => return .claim c (← args.specialize env aa tainted) p
-  | .actingClaim c args i g d => return .actingClaim c (← args.specialize env aa tainted) i g d
-  | .acting parts i g d => return .acting (← parts.specialize env aa tainted) i g d
+    return .letE n v' (← b.specialize inner own (if v.tainted tainted then n :: tainted else tainted))
+  | .sum a b => return .sum (← a.specialize env own tainted) (← b.specialize env own tainted)
+  | .sub a b => return .sub (← a.specialize env own tainted) (← b.specialize env own tainted)
+  | .cat a b => return .cat (← a.specialize env own tainted) (← b.specialize env own tainted)
+  | .saturate a b => return .saturate (← a.specialize env.atExact own tainted) (← b.specialize env own tainted)
+  | .require a b => return .require (← a.specialize env own tainted) (← b.specialize env own tainted)
+  | .seq a b => return .seq (← a.specialize env own tainted) (← b.specialize env own tainted)
+  | .regime a b s => return .regime (← a.specialize env own tainted) (← b.specialize env own tainted) s
+  | .scale c n t b => return .scale c n t (← b.specialize env own tainted)
+  | .times b r => return .times (← b.specialize env own tainted) r
+  | .maxOf b => return .maxOf (← b.specialize env own tainted)
+  | .prune b => return .prune (← b.specialize env own tainted)
+  | .term b i n => return .term (← b.specialize env own tainted) i n
+  | .need b w => return .need (← b.specialize env own tainted) w
+  | .emit ch b => return .emit ch (← b.specialize env own tainted)
+  | .deviation i ax o => return .deviation i ax (← o.specialize env own tainted)
+  | .effectiveCount s how => return .effectiveCount (← s.specialize env own tainted) how
+  | .sumGains s how => return .sumGains (← s.specialize env own tainted) how
+  | .claim c args p => return .claim c (← args.specialize env own tainted) p
+  | .actingClaim c args i g d => return .actingClaim c (← args.specialize env own tainted) i g d
+  | .acting parts i g d => return .acting (← parts.specialize env own tainted) i g d
   | .updateGains fi fo how pos rank part =>
-    return .updateGains (← fi.specialize env aa tainted) (← fo.specialize env aa tainted) how
-      (← pos.specialize env aa tainted) (← rank.specialize env aa tainted) part
+    return .updateGains (← fi.specialize env own tainted) (← fo.specialize env own tainted) how
+      (← pos.specialize env own tainted) (← rank.specialize env own tainted) part
   | .propagationGain fi fo share part =>
-    return .propagationGain (← fi.specialize env aa tainted) (← fo.specialize env aa tainted)
-      (← share.specialize env aa tainted) part
+    return .propagationGain (← fi.specialize env own tainted) (← fo.specialize env own tainted)
+      (← share.specialize env own tainted) part
   | e => pure e
 
-partial def Args.specialize (env : Env) (aa : Bool) (tainted : List String) : Args → SpecM Args
+partial def Args.specialize (env : Env) (own : Own) (tainted : List String) : Args → SpecM Args
   | .nil => pure .nil
-  | .cons n e rest => return .cons n (← e.specialize env aa tainted) (← rest.specialize env aa tainted)
+  | .cons n e rest => return .cons n (← e.specialize env own tainted) (← rest.specialize env own tainted)
 
-partial def Parts.specialize (env : Env) (aa : Bool) (tainted : List String) : Parts → SpecM Parts
+partial def Parts.specialize (env : Env) (own : Own) (tainted : List String) : Parts → SpecM Parts
   | .nil => pure .nil
-  | .cons e rest => return .cons (← e.specialize env aa tainted) (← rest.specialize env aa tainted)
+  | .cons e rest => return .cons (← e.specialize env own tainted) (← rest.specialize env own tainted)
 end
 
 end TensorEngine.Rules

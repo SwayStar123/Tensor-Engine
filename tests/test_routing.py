@@ -47,7 +47,7 @@ from tensor_engine.parameterization import Status, UnitInit, factor_branches, pa
 from tensor_engine.verification import Level
 from tensor_engine.sde import TrainingScale, Undetermined, parameter_exposures, parameter_schedules
 from tensor_engine.assumptions import SPREAD_MEMBERS_DERIVATIVE, attained_change_uncancelled
-from tensor_engine.graph import Count, Reduction
+from tensor_engine.graph import AVERAGED, Count, Reduction
 from tensor_engine.claims import attainment, positivity
 from tensor_engine.claims.route_flips import ROUTE_FLIP
 from tensor_engine.param_geometry import both_fans_grow, fixed_fan_in, is_matrix, is_vector, param_geometry
@@ -74,7 +74,7 @@ from tensor_engine.primitives.act import _lipschitz_claim
 from experiments import route_flips
 from tensor_engine.primitives.linear import read_fans
 from tensor_engine.rulelang import semantics
-from tensor_engine import solve
+from tensor_engine import lineage, solve
 from tensor_engine.solve import eps_params, evaluate, evaluate_resolved
 from tensor_engine.validate import _unrefused, held_reading
 from tests import bands
@@ -894,6 +894,16 @@ def test_a_route_selecting_every_member_carries_no_selection():
     eps operand no tail, however the per-step positions move (a batch of 1 and 2 positions); k = N / 2 carries both."""
     for top, carried in ((MOE_BASE["experts"], False), (MOE_BASE["experts"] // 2, True)):
         graph = moe_block("sqrt_softplus", shared_act="softplus", every_member=not carried)
+        along = graph.along({"experts": Fraction(1)}, axis="width")  # experts grow, per-member output features fixed
+        y, experts = along.tensors["routed"], along.dims["experts"]
+        reads = [lineage.source(x.name, x.dims) for x in y.producer.inputs]
+        got = provenance.summed_reads(y.producer, reads)
+        expected = reads if carried else [lineage.diluted(read, read.keys(), experts.size.get("width"))
+                                          for read in reads]
+        assert got == expected
+        if not carried:
+            supplied = Assumptions(init_coherent=((y, (experts.name,)),))
+            assert solve.resolve_assumptions(along, supplied).init_coherent == ((y, (AVERAGED,)),)
         d = derive_for(validate.at_measurement(graph, {**MOE_BASE, "topk": top}, {}, batch=1, seq=2), ADAM)
         routed = [op for op in d.graph.ops if "support_over" in op.attrs]
         assert routed and any(selection_crossovers(op, d.graph) for op in routed) == carried
@@ -2045,10 +2055,10 @@ def _never_selected_rows(model_class, opt):
     with route_flips.default_dtype(torch.float64):
         torch.manual_seed(0)
         model = model_class(64)
+        traced.apply_multipliers(model, rendered, scale, factors=d.factors, branches=factor_branches(d), derivation=d)
         traced.init_(model, rendered, scale)
         groups = traced.param_groups(model, rendered, scale, base_lr=1e-2, base_eps=1e-8, base_betas=route_flips.BETAS,
                                      optimizer=opt, reference=traced.bases)
-        traced.apply_multipliers(model, rendered, scale, factors=d.factors, branches=factor_branches(d), derivation=d)
         optimizer = EngineOptimizer(groups)
         x, y = torch.randn(1, 1, route_flips.INPUTS), torch.randint(0, route_flips.CLASSES, (1, 1))
         w0, selected = route_flips.router_weight(model).detach().clone(), set()
@@ -2663,21 +2673,32 @@ def test_a_softmax_router_traces_as_a_softmax_over_the_experts(normalize):
     route_op = next(op for op in t.graph.ops if op.kind == "route")
     assert route_op.inputs[0] is softmax.output and softmax.attrs["over"].size == Mono.of(experts=1)
     sigmoid = _trace("sigmoid").graph
+
+    def coefficients_on_axis(rendered, axis):
+        def read(value):
+            return value.get(axis) if isinstance(value, (Mono, Envelope)) else value
+        return {(name, field): read(getattr(rule, field)) for name, rule in rendered.items() for field in COEFFICIENTS}
+
     for opt in (ADAM, MUON, SGD):
         d = derive_for(t.graph, opt)
+        axes = sorted(t.graph.scaling_axes)
+        assert axes == ["experts", "width"] and isinstance(d.ray_refusal(dict.fromkeys(axes, Fraction(1))), Undetermined)
+        assert all(d.ray_refusal({axis: Fraction(1)}) is None for axis in axes)
         router = _op_of(d.graph, "router.weight")
         routed = d.graph.tensors[route_op.output.name].producer
         assert (router.attrs.get("support_over") == routed.inputs[0].dims[0]) == normalize
         splits = router_use_splits(routed, router, rules.param_structure(router, d.assumptions))
         refused = [i for i in d.unresolved if isinstance(i, NotDerived) and "upstream of its scores" in i]
         assert [i.params for i in refused] == ([] if splits else [("router.weight",)]), (opt.name, d.unresolved)
-        assert [i for i in d.unresolved if i not in refused] == [], (opt.name, d.unresolved)
+        assert [i for i in d.unresolved if i not in refused] == d.degenerate_issues(), (opt.name, d.unresolved)
+        assert all(d.ray_refusal(ray) is not None
+                   for read, ray in d.regimes().items() if not read.diagnostic and isinstance(ray, dict)), opt.name
         assert (POLAR_ROUTER_ROWS in d.stated) == (opt is MUON and normalize), opt.name
         rules_, reference = parameterize(d, opt), parameterize(derive_for(sigmoid, opt), opt)
         assert set(rules_) == {name for name, _ in MoE().named_parameters()}
-        differ = {(name, c) for name in rules_ for c in COEFFICIENTS
-                  if getattr(rules_[name], c) != getattr(reference[name], c)}
-        assert bool(differ) != normalize, (opt.name, sorted(differ))
+        # The unrestricted sigmoid can have a mixed term that is not a softmax rule.
+        differ = {axis for axis in axes if coefficients_on_axis(rules_, axis) != coefficients_on_axis(reference, axis)}
+        assert differ == (set() if normalize else {"experts"}), (opt.name, differ)
     d = derive_for(t.graph, ADAM)
     assert _along(d.forward[route_op.output.name], "experts") == (0 if normalize else -1)
     assert parameterize(d, ADAM)["w_down"].eps.get("experts") == (F_(-1, 2) if normalize else F_(-3, 2))

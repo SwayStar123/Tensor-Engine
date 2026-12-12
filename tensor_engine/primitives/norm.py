@@ -5,9 +5,9 @@ from __future__ import annotations
 import math
 from dataclasses import replace
 from fractions import Fraction
-from typing import Literal, get_args
+from typing import Annotated, Literal, get_args
 
-from .. import lineage, provenance, rulelang, rules
+from .. import affine_lineage, lineage, measurable, provenance, rulelang, rules
 from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, CLAMP_BRANCH_PARTICLES, DELTA_RULE_ROWS,
                            FIXED_EPS_PARTICLES, FIXED_NORM_GROUP_ENTRIES, FLOOR_ROWS_CHECK, LAYER_NORM_UNCORRELATED,
                            NORM_EPS_NEGLIGIBLE,
@@ -15,12 +15,13 @@ from ..assumptions import (BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, CLAMP_BR
                            SHARED_BATCH_MEAN,
                            UNCORRELATED_COPY_GRADIENTS, Coherence, Stated)
 from ..capture import Law
+from ..checks import Record
 from ..claims import CENTRED_MEAN_SQUARE, NORM_SIGN_EQUIVARIANT
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..exponents import ONE, Mono, mono_max
-from ..graph import Count, Dim, Graph, Reduction, Tensor, count_value
+from ..graph import SUMMED, Count, Dim, Graph, Reduction, Tensor, count_value
 from ..tp import MOVED_TOL
-from ..lipschitz import UNIT_BOUND, OpBound, const, extent, feature_axes, no_rule, normaliser, trailing
+from ..lipschitz import UNIT_BOUND, OpBound, const, extent, feature_axes, layout_of, no_rule, normaliser, trailing
 from ..overlap import Carry, Role
 from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag, If, Input, Let, Need, Ref, Saturate,
                         Str, Sub, Sum, Term, Var, broadcast_pick, claim, str_eq)
@@ -29,9 +30,9 @@ from ..index_maps import IndexMap, Map, position_wise
 from .base import (first_order, ANY, AT_LEAST, AT_MOST, EXACT, FEATURES, MAPS, NORMALISED, PARAM, POSITION, SCALE,
                    UNIT, Base, BaseValue, Dependence, FloorRows, GatedStatistic, InitRows, OwnGains, Premise,
                    Primitive, RowMultiple, Sums, Tail, UnsupportedFirstStepError, backward_sum, bounding,
-                   constant_start, couples_slots, floor_bound, floor_ratio, floor_read, gradient_formed,
+                   constant_start, couples_slots, feature_sum_axis, floor_bound, floor_ratio, floor_read, gradient_formed,
                    mapped_parameter, param_axes, passes, per_entry_support, refuse_unknown_gain, rescaled, same_axes,
-                   suffix_axes, unit_start, unknown_value, use_positions, weight_gradient)
+                   suffix_axes, undeclared, unit_start, unknown_value, use_positions, weight_gradient)
 from .base import ForwardSum, forward_accumulation
 
 NORM_PROFILE_FLOOR = Stated(
@@ -105,6 +106,76 @@ def _fixed_entries(op, graph=None, undeclared: int | None = None) -> int | None:
         return math.prod(count_value(e if isinstance(e, Dim) else e.expr, fixed) for e in over.extents) // over.groups
     except LookupError:
         return None
+
+
+def _copy_statistic_axes(x, over):
+    """Logical feature axes of a feature-only statistic, checked against its executed layout when known."""
+    layout = x.physical_layout
+    if layout is None or any(not isinstance(e, Dim) or x.dims.count(e) != 1 for e in over.extents):
+        return frozenset()
+    axes = over.executed(len(layout))
+    if len(axes) != len(over.extents) or any(
+            axis < 0 or axis >= len(layout) or layout[axis] != dim for axis, dim in zip(axes, over.extents)):
+        return frozenset()
+    return frozenset(x.dims.index(e) for e in over.extents)
+
+
+def _copied_at_executed_depth(op, graph, recurrence, axes) -> bool:
+    """Use only guaranteed block reads from the finite prefix and cycle."""
+    from .. import roles
+    from . import of
+    x = op.inputs[0].name
+
+    def copied(state):
+        zeros, copies = state
+        return not zeros[x] and axes <= copies[x]
+
+    ancestors = Graph.upstream_ops(op.inputs)
+    streams = {graph.stream_of(o.output).name for o in ancestors if of(o).stream_role is not None}
+    if not streams:
+        return copied(recurrence.states[0])
+    if len(streams) != 1:
+        return False                     # no aligned block index for two independent executions
+    (name,) = streams
+    block = roles.blocks(graph).get(name)
+    if block is None:
+        return copied(recurrence.states[0])
+    depth = of(block.stream.producer).stream_depth(block.stream.producer)
+    declared = graph.base_depths.get(name)
+    count = max(1, declared or 1)
+    if op in block.ops:
+        # Nonnegative powers never execute fewer blocks than the declared reference count.
+        executed = count if all(power >= 0 for _, power in depth.powers) else 1
+        return any(map(copied, recurrence.states[:executed]))
+    if declared is not None and depth == ONE:
+        return copied(recurrence.at(count - 1))
+    # An unknown final index can use only facts that hold throughout the recurrence.
+    return all(map(copied, recurrence.states))
+
+
+def _centred_share_failure(op, d) -> Annotated[tuple[str, str | None] | None, Record]:
+    """Centring removes a leading uniform term and contracts the remainder's upper RMS."""
+    if op.attrs["norm_kind"] != "layer":
+        return None
+    x = op.inputs[0]
+    rows = measurable.rows(d)
+    with provenance.scoped(rows.init):
+        terms = affine_lineage.terms(x, lambda t: rows.zeros[t.name])
+    for term in (t for t in terms if t.source is None):
+        rest = terms.keys() - {term}
+        why = f"{x.name}: centring removes its nonzero constant at init"
+        if not rest:
+            return why, None
+        if ray := affine_lineage.smaller_ray(rest, d.forward, term.power):
+            return why + " and leaves only a smaller RMS", ray
+    axes = _copy_statistic_axes(x, op.attrs["over"])
+    if axes and rows.exact(x):
+        from ..onset import copies_at_init
+        zero = frozenset(p for p, scales in d.scales.items() if scales.sigma is None)
+        # Each depth entry describes the whole tensor, not a feature/position subregion.
+        if _copied_at_executed_depth(op, d.graph, copies_at_init(d.graph, zero), axes):
+            return f"{x.name}: every entry in each statistic is an exact copy at an executed read at init", None
+    return None
 
 
 def _centred_single(op, shape=None) -> bool:
@@ -247,6 +318,9 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         return (FIXED_NORM_GROUP_ENTRIES,) if undeclared_fixed_extent(op, d.graph) else ()
 
     def post_solve_premises(self, op, d, readers):
+        from ..solve import refute_premise
+        if reason := _centred_share_failure(op, d):
+            return refute_premise(op, d, BOUNDED_CENTRED_SHARE, reason)
         return floor_read(op, d, readers) if self.floored(op) else ()
 
     def row_multiple(self, op, over):
@@ -363,8 +437,20 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
     def forward_sums(self, op):
         # the statistics: normalisers that can raise one entry to the count's root (unbounded)
         size = semantics.quantity(Var("over_size"), op)
-        mean = (ForwardSum("mean", size, False),) if op.attrs["norm_kind"] == "layer" else ()
-        return mean + (ForwardSum("mean square", size, False),)
+        x, over = op.inputs[0], op.attrs["over"]
+        if over.axes is None:
+            axes = tuple(("in", 0, k) for k in range(len(x.dims) - len(over.extents), len(x.dims)))
+        else:
+            layout = layout_of(x) or ("batch", "positions", *x.dims)
+            axes = tuple(feature_sum_axis(0, layout, x.dims, a, d)
+                         for a, d in zip(over.axes, over.extents) if isinstance(d, Dim))
+        axes = axes or None
+        mean = (ForwardSum("mean", size, False, axes),) if op.attrs["norm_kind"] == "layer" else ()
+        return mean + (ForwardSum("mean square", size, False, axes),)
+
+    def count_dims(self, op):
+        counts = tuple(e.scale for e in op.attrs["over"].extents if isinstance(e, Count))
+        return (Dim(SUMMED, sum(counts, ONE)),) if counts else ()
 
     def sum_rule(self, op, d):
         """The statistics over ``over`` (`Reduction.size`: feature dims and BatchNorm's batch / position counts): a mean
@@ -372,6 +458,10 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         or of batch entries sharing a mean (`SHARED_BATCH_MEAN`: aligned, an upper bound); backward, the radial projection
         sum_i x_i (gain g)_i (and a LayerNorm's mean of gain g) at `backward_coherence` (its aligned reading bounds any
         sum; its init one is `weight_gradient`'s over batch entries); a gain's weight gradient."""
+        if reason := _centred_share_failure(op, d):
+            why, ray = reason
+            where = f" on ray {ray}" if ray else ""
+            undeclared(self.kind, f"{BOUNDED_CENTRED_SHARE.name}{where}: {why}")
         size, layer = semantics.quantity(Var("over_size"), op), op.attrs["norm_kind"] == "layer"
         aligned = rules.aligned_gain(size, Coherence.ALIGNED)
         sums = ((forward_accumulation(op, "mean", aligned, (SHARED_BATCH_MEAN,)) if couples_slots(op) else
@@ -1036,6 +1126,8 @@ def _tail_guard(op, model, name, out, layer: int, fixed: bool) -> None:
     if order is not None and order > threshold:
         if not fixed:
             model.rests_on(op.output.name, NORMALISER_TAIL)
+        for stated in orders.stated:
+            model.rests_on(op.output.name, stated)
         return
     if fixed:
         model.rests_on(op.output.name, FIXED_EPS_PARTICLES)
@@ -1060,10 +1152,11 @@ def _tail_guard(op, model, name, out, layer: int, fixed: bool) -> None:
 class Orders:
     """`Primitive.vanishing_order`'s view: ``of(t, n)``, a lower bound on t's order at 0 over n of its feature entries
     along its producers; a graph input: ids never vanish (one-hot), a dense one is standard normal (n); None where no
-    rule derives one. ``numel``: entry counts at ``ctx``'s shape."""
+    rule derives one. ``numel``: entry counts at ``ctx``'s shape; ``stated``: what the orders read rest on."""
 
     def __init__(self, ctx):
         self.ctx = ctx
+        self.stated: list[Stated] = []
 
     def numel(self, dims) -> int:
         return self.ctx.numel(list(dims))

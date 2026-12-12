@@ -3,8 +3,9 @@ the binding on stand-ins for the core's replies, and each hole the Phase 2b revi
 certificate under Adam and checked by the built core in a what-if (the engine's decisions accepted: the strict check
 certifies none of mlp's exponents with the solve's duals; its clean case: that certificate, `mu[b_h1]` certified), the
 decided reads in the strict check against `_strict_clean` (`mu[b_h1]`'s step weighing its change-bound rows, which
-read no decided fact: only the recipe's rows, which do, keep it uncertified), and the core's lookup-input fact checker
-(from the bound encodings). The rule-call serializer the certificate writes calls with (`rulecheck_fields`) too."""
+read no decided fact: only the recipe's rows, which do, keep it uncertified), the core's lookup-input, structure and
+rank checkers (the rank on mlp's certificate under Muon, whose W_h1 is flat), and the rule-call serializer the
+certificate writes calls with (`rulecheck_fields`)."""
 from __future__ import annotations
 
 import re
@@ -14,14 +15,14 @@ from functools import cache
 from unittest import mock
 from urllib.parse import quote
 
-from tensor_engine import ADAM, certificate, core, derive_for, rulecheck_fields
+from tensor_engine import ADAM, MUON, Assumptions, certificate, core, derive_for, rulecheck_fields
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Envelope, Mono
 from tensor_engine.lp import Polyhedron
 from tensor_engine.model_zoo import models as M
 from tests.plants import Plant
 
-CLEAN = "mu[b_h1]"      # certified in the emitted certificate's what-if
+CLEAN = "mu[b_h1]"      # certified strictly
 
 
 def _stand_in(reply: str, accept: frozenset = frozenset(), solution: dict | None = None):
@@ -32,9 +33,9 @@ def _stand_in(reply: str, accept: frozenset = frozenset(), solution: dict | None
         return certificate.check(emitted, accept)
 
 
-OK = "ok rows 1 1 graph g\nassume -\n0 0 certified 0 fragment - -"
+OK = "ok rows 1 1 graph g\nassume -\ncovered -\n0 0 certified 0 fragment - -"
 FROZEN = frozenset({"frozen"})
-BLOCKED = "ok rows 1 1 graph g\nassume -\n0 0 uncertified: planted\nblocker 0 frozen open"
+BLOCKED = "ok rows 1 1 graph g\nassume -\ncovered -\n0 0 uncertified: planted\nblocker 0 frozen open"
 
 
 def _head(accept: frozenset) -> str:
@@ -152,12 +153,6 @@ def _strict(edit):
     return _checked(edit(_strict_clean_lines()), frozenset())
 
 
-def _rows_checked(report) -> bool:
-    """`_strict_clean`'s reading: `CLEAN`'s rows and LP check, the recipe's rows alone (which read decided facts)
-    keeping it uncertified."""
-    return _verdict(report, CLEAN).startswith("uncertified: the recipe's rows are not rebuilt: ")
-
-
 def _without_rows(drop: set[int]) -> certificate.Emitted:
     """The emitted certificate with rows ``drop`` left out and x* the lex maximum of the rest, as an engine whose LP
     lacked them would emit it (its solution that maximum)."""
@@ -217,11 +212,11 @@ def _emitted_term(report) -> bool:
         and str(_emitted().variables[int(found[2])]).startswith("Dlocal[")
 
 
-def _op(field: str, value: str, accept: frozenset = certificate.DECIDED):
-    """Mlp's certificate with the premises its rows rest on stated (`UNSTATED`) and op 0's ``field`` at ``value`` (in
-    the strict check no desideratum enabled), checked as a derivation whose bound lines these are."""
+def _op(field: str, value: str, accept: frozenset = certificate.DECIDED, op: int = 0):
+    """Mlp's certificate with the premises its rows rest on stated (`UNSTATED`) and op ``op``'s ``field`` at ``value``
+    (in the strict check no desideratum enabled), checked as a derivation whose bound lines these are."""
     def edit(line: str) -> str:
-        if line.startswith("op 0 "):
+        if line.startswith(f"op {op} "):
             return re.sub(rf" {field}=\S+", f" {field}={value}", line)
         return line.replace("ds=non_lazy|", "ds=") if line.startswith("assume ") and not accept else line
     return _checked([edit(line) for line in _lines()] + [f"stated {quote(p, safe='')}" for p in UNSTATED], accept,
@@ -323,6 +318,24 @@ def _graph_edited():
                      for line in lines])
 
 
+COHERENT = frozenset({"init coherence"})
+BELOW_ONE = "propagation share (provenance.derive_propagation: a share below 1 or none)"
+
+
+def _contraction(contracts: bool):
+    """Mlp's certificate at a stated share below 1, `W_h1` contracting (fan-out 1) where ``contracts``."""
+    def edit(line: str) -> str:
+        if line.startswith("assume "):
+            return line.replace("prd=1", "prd=width:-1/2")
+        return line.replace(" pout=width:1", " pout=1", 1) if contracts and line.startswith("op 3 ") else line
+    return _checked([edit(line) for line in _lines()], COHERENT, rebound=True)
+
+
+def _share_row() -> int:
+    """The row of `W_h1`'s delta call 17 bounding its shared change."""
+    return [line.split()[:3] for line in _of(_lines(), "why ")].index(["why", "rule", str(_index("Dshared[W_h1]"))])
+
+
 def _assume(old: str, new: str, accept: frozenset = certificate.DECIDED, rebound: bool = True):
     lines = [line.replace(old, new) if line.startswith("assume ") else line for line in _lines()]
     return _checked(lines, accept, rebound)
@@ -392,20 +405,103 @@ def _attention() -> certificate.Emitted:
 
 def _attend_reads(drop: bool):
     """attention_block's first certificate in a what-if, as a derivation whose bound lines these are; ``drop``: each op
-    line binding operands past its inputs (attend's scores) binds none."""
+    line binding operands past its inputs (attend's scores) binds none. The what-if also accepts ln's symbolic norm
+    branch, whose non-lazy row the checker does not rebuild."""
     lines = [re.sub(r" reads=\S+", " reads=-", line) if drop and line.startswith("op ") else line
              for line in _attention().text.split("\n")]
-    return _checked(lines, rebound=True, of=_attention)
+    return _checked(lines, certificate.DECIDED | {"symbolic branch"}, rebound=True, of=_attention)
+
+
+def _xf(edit, accept: frozenset = certificate.DECIDED):
+    """Mlp's certificate with its `xf` lines edited by ``edit``, checked as a derivation whose bound lines these are."""
+    return _checked(edit(_lines()), accept, rebound=True)
+
+
+def _flat(lines: list[str]) -> list[str]:
+    """W_h1's transform descriptor rebound to an orthogonalised step (flat, where Adam's is sign-like)."""
+    return [re.sub("^xf W_h1 .*", "xf W_h1 spectral _", line) for line in lines]
+
+
+def _w_h1_unreplayed(report, of=_emitted, params=("W_h1",)) -> bool:
+    """A row a call of ``params``' ops justifies is rejected: no replayed term equals it."""
+    lines = of().text.split("\n")
+    ops = {line.split()[1] for line in _of(lines, "op ") for p in params if f" pname={p} " in f"{line} "}
+    calls = {str(k) for k, line in enumerate(_of(lines, "call ")) if line.split()[1] in ops}
+    rows = {i for i, line in enumerate(_of(lines, "why ")) if line.startswith("why rule ")
+            and calls & set(line.split()[3].split(","))}
+    return any("no replayed term" in report.rejected.get(i, "") for i in rows)
+
+
+def _no_xf(lines: list[str]) -> list[str]:
+    return [line for line in lines if not line.startswith("xf ")]
+
+
+def _reads_structure(report) -> bool:
+    """A rejection names the update structure as the engine's decision."""
+    return any("update structure" in why for why in (*report.rejected.values(), *report.verdicts.values()))
+
+
+def _twice(lines: list[str]) -> list[str]:
+    return lines + [next(line for line in lines if line.startswith("xf W_h1 "))]
+
+
+def _unparsable(lines: list[str]) -> list[str]:
+    return [re.sub("^xf W_h1 .*", "xf W_h1 spectral", line) for line in lines]
+
+
+def _no_parameter(lines: list[str]) -> list[str]:
+    return lines + ["xf _ plain"]
+
+
+RAY_CAP = Mono.of(width="1/2")      # the flat matrices' declared rank cap on the ray certificate
+
+
+@cache
+def _ray_emitted() -> certificate.Emitted:
+    """deep_transformer's certificate on its depth-width ray under Muon with a rank cap, read along that ray (it
+    certifies nothing, its pins having no chained certificate: its clean case is that the capped rows replay)."""
+    emitted = certificate.emit(lambda: derive_for(M.deep_transformer(), MUON.with_settings(rank=RAY_CAP)))[1]
+    return next(e for e in emitted if any(line.startswith("axis ray ") for line in e.text.split("\n")))
+
+
+def _ray(rates: str):
+    """The ray certificate with its axis line's rates replaced by ``rates``, checked as rebound."""
+    lines = [f"axis ray {rates}" if line.startswith("axis ray ") else line for line in _ray_emitted().text.split("\n")]
+    return _checked(lines, rebound=True, of=_ray_emitted)
+
+
+def _capped_unreplayed(report) -> bool:
+    """A row a call of a capped flat matrix justifies does not replay."""
+    capped = [line.split()[1] for line in _ray_emitted().text.split("\n")
+              if line.startswith("xf ") and line.endswith(" spectral " + rulecheck_fields.mono(RAY_CAP))]
+    return _w_h1_unreplayed(report, _ray_emitted, capped)
+
+
+def _weighted(rate: str):
+    """Mlp's certificate with its axis line naming its axis's rate ``rate`` (implied 1 where unnamed): only parsed."""
+    return _checked([f"{line} {line.split()[1]}:{rate}" if line.startswith("axis ") else line for line in _lines()],
+                    rebound=True)
 
 
 def _reads_unbound(report) -> bool:
-    return any("reads its inputs as variable" in v for v in report.verdicts.values())
+    """A recipe call missing: no call of an op reads its inputs as its rows do (its forward call or a change call)."""
+    return any(phrase in v for v in report.verdicts.values()
+               for phrase in ("reads its inputs as", "reads its inputs at their forward scales"))
+
+
+def _rank_source(rank: Mono):
+    return certificate._rank_source(Assumptions(transforms=(("W", "spectral width:1/2"),), update_ranks=(("W", rank),)))
 
 
 PLANTS = {
+    "tensor_engine.certificate:_rank_source": Plant(lambda: _rank_source(Mono.of(width=1)),
+                                                    lambda: _rank_source(Mono.of(width="1/2")), raises=ValueError,
+                                                    core=True),
     "tensor_engine.certificate:check": (
         Plant(lambda: _stand_in("error bad certificate line [row]"), lambda: _stand_in(OK), raises=core.CoreError,
               silent=lambda r: r.verdicts == {"x": "certified"}),
+        Plant(lambda: _stand_in(OK.replace("covered -\n", "")), lambda: _stand_in(OK), raises=core.CoreError,
+              silent=lambda r: r.verdicts == {"x": "certified"} and r.covered == ()),
         Plant(lambda: _stand_in(OK.replace("graph g", "graph h")), lambda: _stand_in(OK), raises=core.CoreError,
               silent=lambda r: r.verdicts == {"x": "certified"}),
         # break-it: a certified value is the engine's, a verdict one per solved exponent
@@ -488,8 +584,9 @@ PLANTS = {
         Plant(lambda: _assume("rme=1", "rme=$0:1"), _clean, raises=core.CoreError, silent=_certified(CLEAN), core=True),
         Plant(lambda: _calls(r"channel=", "exact=$0:1 channel="), _clean,
               fired=_uncertified(CLEAN, "an unknown in exact"), silent=_certified(CLEAN), core=True),
-        # hole 9: a decided read names its decider; a premise stated and decided is rejected where read
-        Plant(lambda: _checked(_lines(), frozenset()), lambda: _assume("ic=-", "ic=_", frozenset()),
+        # hole 9: a decided read names its decider (W_in's init coherence, not a draw the core reads CLT); a premise
+        # stated and decided is rejected where read
+        Plant(lambda: _op("draw", "0", frozenset()), lambda: _op("draw", "1", frozenset()),
               fired=_uncertified("sigma[W_in]", "init coherence"),
               silent=lambda r: "init coherence" not in _verdict(r, "sigma[W_in]"), core=True),
         # lookup input is the core's, from the bound encodings (`Core/Lookup.lean`): rows built on a lookup do not
@@ -497,7 +594,23 @@ PLANTS = {
         Plant(lambda: _lookup_checked("enc=dense"), lambda: _lookup_checked("enc=one_hot"),
               fired=lambda r: "no replayed term" in r.rejected.get(_lookup_row(), ""),
               silent=lambda r: _lookup_row() not in r.rejected, core=True),
-        Plant(lambda: _checked(_lines(), frozenset()), _clean,
+        # the core's structure, from the `xf` lines: a rebound line changes what W_h1's rows replay; without them the
+        # check (init coherence accepted) reads `st` as the engine's decision; a duplicate, unparsable or parameterless
+        # line is refused
+        Plant(lambda: _xf(_flat), lambda: _xf(list), fired=_w_h1_unreplayed,
+              silent=lambda r: not _w_h1_unreplayed(r), core=True),
+        Plant(lambda: _xf(_no_xf, COHERENT), lambda: _xf(list, COHERENT), fired=_reads_structure,
+              silent=lambda r: not _reads_structure(r), core=True),
+        *(Plant(lambda edit=edit: _xf(edit), lambda: _xf(list), raises=core.CoreError, silent=_certified(CLEAN),
+                core=True) for edit in (_twice, _unparsable, _no_parameter)),
+        # the emitted ray rates (the cap read along them is `Core/Rank.lean`'s, proved): other rates under a cap move
+        # what the capped rows replay; unparsable rates are refused
+        Plant(lambda: _ray("depth:1,width:2"), lambda: _ray("depth:1,width:1"), fired=_capped_unreplayed,
+              silent=lambda r: not _capped_unreplayed(r), core=True),
+        Plant(lambda: _weighted("x"), lambda: _weighted("1"), raises=core.CoreError,
+              silent=_certified(CLEAN), core=True),
+        # the update-attainment decision reads the bound loss inputs: none, no update is shown attained
+        Plant(lambda: _op("loss", "0", frozenset(), op=7), lambda: _op("loss", "1", frozenset(), op=7),
               fired=_uncertified(CLEAN, "update as attained, decided by the engine"), silent=_certified(CLEAN),
               core=True),
         Plant(lambda: _gate(True), lambda: _gate(False),
@@ -507,11 +620,11 @@ PLANTS = {
         Plant(_infeasible, _clean, fired=_uncertified(CLEAN, "x* violates"), silent=_certified(CLEAN), core=True),
         # M2: a call leaves out no change its input has; what the engine decides is no call field in the strict check
         Plant(lambda: _strict(lambda ls: _calls_in(ls, r"dxs=\$\d+:1$", "dxs=_")), _strict_clean,
-              fired=_uncertified(CLEAN, "leaves out the change"), silent=_rows_checked, core=True),
+              fired=_uncertified(CLEAN, "leaves out the change"), silent=_certified(CLEAN), core=True),
         Plant(lambda: _strict(lambda ls: _calls_in(ls, "channel=", "exact=1 channel=")), _strict_clean,
-              fired=_uncertified(CLEAN, "sets exact"), silent=_rows_checked, core=True),
+              fired=_uncertified(CLEAN, "sets exact"), silent=_certified(CLEAN), core=True),
         Plant(lambda: _strict(lambda ls: _calls_in(ls, "deviation_axis=-", "deviation_axis=width")), _strict_clean,
-              fired=_uncertified(CLEAN, "sets deviation_axis"), silent=_rows_checked, core=True),
+              fired=_uncertified(CLEAN, "sets deviation_axis"), silent=_certified(CLEAN), core=True),
         # M1: a row the recipe imposes on the bound graph, left out, is rebuilt and x* checked against it
         Plant(lambda: _missing(missing()), lambda: _missing(set()),
               fired=_uncertified(CLEAN, "x* violates a row the recipe imposes"), silent=_certified(CLEAN), core=True),
@@ -526,8 +639,8 @@ PLANTS = {
         # the recipe's calls read every operand the op line binds: attend's scores past its inputs
         Plant(lambda: _attend_reads(True), lambda: _attend_reads(False), fired=_reads_unbound,
               silent=lambda r: not _reads_unbound(r), core=True),
-        # M3: a desideratum row only where the derivation enables it, on its premise, at its op's budget, and (which
-        # tensors it covers being the engine's decision) never in the strict check
+        # M3: a desideratum row only where the derivation enables it, on its premise, at its op's budget, of an op the
+        # core shows covered, and in the strict check only where its op's calls replay
         Plant(lambda: _assume("ds=non_lazy|", "ds="), _clean, fired=_rejected(_desideratum_row, "does not enable"),
               silent=_kept, core=True),
         Plant(lambda: _checked([line for line in _lines() if line != "stated non-lazy%20tensors"], rebound=True),
@@ -537,9 +650,22 @@ PLANTS = {
                                 for line in _lines()], rebound=True),
               _clean, fired=_rejected(_desideratum_row, "no op's forward term and single own-change term"),
               silent=_kept, core=True),
-        Plant(lambda: _checked(_lines(), frozenset()), _clean,
-              fired=_rejected(_desideratum_row, "solve._decide_desiderata"),
-              silent=_kept, core=True),
+        # a share below 1 stays the engine's on a contraction (fan-in past fan-out): W_h1 made one reads it
+        Plant(lambda: _contraction(True), lambda: _contraction(False),
+              fired=_rejected(_share_row, BELOW_ONE), silent=lambda r: "share" not in r.rejected.get(_share_row(), ""),
+              core=True),
+        Plant(lambda: _op("stream", "s"), lambda: _op("stream", "-"),
+              fired=_rejected(_desideratum_row, "W_in is in stream s"),
+              silent=lambda r: _desideratum_row() not in r.rejected, core=True),
+        # the core rebuilds each op's non-lazy row: imposed at an op it shows covered (W_in), refused where x* misses
+        # it at one it does not (W_h1, whose delta call 17 reads propagation_split upper only)
+        Plant(lambda: _op("budget", "width:-1"), lambda: _op("budget", "1"),
+              fired=_uncertified(CLEAN, "x* violates a row the recipe imposes (the non-lazy row of W_in)"),
+              silent=_certified(CLEAN), core=True),
+        Plant(lambda: _op("budget", "width:-1", op=3), lambda: _op("budget", "1", op=3),
+              fired=_uncertified(CLEAN, "x* misses the non-lazy row of W_h1, and the core does not show the "
+                                        "desideratum covers W_h1: call 17's claim readings are not shown attained"),
+              silent=_certified(CLEAN), core=True),
         # M4: the steps follow the bound lex order, which the digest binds
         Plant(lambda: _checked(_swap_steps(_lines())), _clean, raises=core.CoreError, silent=_certified(CLEAN),
               core=True),

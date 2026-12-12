@@ -22,7 +22,7 @@ from ..index_maps import IndexMap, Map
 from .base import (first_order, KEYS, POSITION, Accumulation, Dependence, Primitive, Sums, UnsupportedFirstStepError, attr_axes,
                    count_attrs, derived_factor, first_step_keys, grown_attr_axes, passes, rescaled, same_axes,
                    forward_accumulation, unknown_value)
-from .base import ForwardSum
+from .base import ForwardSum, coherent_sum
 from . import softmax
 from .gaussian_input import covariance_moments, gaussian_widths, nearest_map_inputs, shared_map_input
 from .softmax import ScoreClasses
@@ -30,8 +30,7 @@ from .softmax import ScoreClasses
 
 def _coherent(op, assumptions) -> bool:
     """Whether the forward reads every contracted coordinate coherent at init (no CLT part left)."""
-    return op.inputs[0] is op.inputs[1] or (assumptions is not None and rules.init_coherent(op, assumptions)
-                                            and rules.coherent_size(op, assumptions) == semantics.quantity(OVER, op))
+    return op.inputs[0] is op.inputs[1] or coherent_sum(op, assumptions, OVER)
 
 
 def _distinct_sources(facts, op) -> Passed:
@@ -184,7 +183,8 @@ class Contract(Primitive):
         return (0, 1) if alike else ()
 
     def forward_sums(self, op):
-        return (ForwardSum("contraction", semantics.quantity(OVER, op), False),)
+        axes = tuple(("attr", "over", k) for k in range(len(op.attrs["over"])))
+        return (ForwardSum("contraction", semantics.quantity(OVER, op), False, axes),)
 
     def sum_rule(self, op, d):
         """Trained readings: the inner product over ``over``; backward, a query's gradient over the keys it sees and a
@@ -301,7 +301,9 @@ class Contract(Primitive):
         return torch_ops.contract(xs[0], xs[1], len(op.attrs["over"]), ctx.factor(op))
 
     def predict(self, op, xs, ctx):
-        return xs[0][0] * xs[1][0] * math.sqrt(ctx.numel(op.attrs["over"])) * ctx.factor(op), 0.0
+        # the output's positions are operand 0's rows (the layout, `constants`), two of which read one key:
+        # E[z_ts z_t's] = rho_0 E z^2 for independent operands, the premise of the RMS's CLT product too
+        return xs[0][0] * xs[1][0] * math.sqrt(ctx.numel(op.attrs["over"])) * ctx.factor(op), xs[0][1]
 
     def base_factor(self, op, value, ctx):
         """Unit scaling's base value: 1/sqrt(size summed over), so a product of unit entries stays unit (CLT)."""

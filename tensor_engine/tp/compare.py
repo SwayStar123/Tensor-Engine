@@ -175,7 +175,8 @@ def copy_deviation_rows(graph, trace: Trace, derivation, ahead, ratios: dict | N
                        for quantity, dependency in dependencies]
         missing = [(quantity, dependency) for quantity, dependency, step in first_steps if step is None]
         if missing:
-            unavailable = ", ".join(f"{quantity} {dependency}" for quantity, dependency in missing)
+            unavailable = ", ".join(f"{quantity} {dependency}" + (" (upper readings only)" if ahead.bounded_only(
+                quantity, dependency) else "") for quantity, dependency in missing)
             rows.append(Row("deviation", f"{name}@{axis}", last, claim, None, 0.0, "unavailable",
                             f"fixed point unavailable: {unavailable} do not reach their steady orders at a fixed step; "
                             f"{_transient(ahead)}", kind="unresolved"))
@@ -472,7 +473,9 @@ def _first_steps(rows: list[Row], ahead, ratios: dict | None = None, param_state
             else:
                 r.verdict += "; the engine predicts exactly zero at every step, against its steady order"
         elif first is None:
-            r.verdict += "; as the engine predicts at this step (its order at no fixed step)"
+            upper = ahead.bounded_only(quantity, r.name)
+            at = "attained at no step shown: upper readings" if upper else "at no fixed step"
+            r.verdict += f"; as the engine predicts at this step (its order {at})"
             r.kind = "onset"
         else:
             r.verdict += f"; engine's order from step {first + shift}"

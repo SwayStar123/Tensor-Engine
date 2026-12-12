@@ -11,8 +11,8 @@ from types import SimpleNamespace
 import pytest
 import torch
 
-from tensor_engine import (ADAFACTOR, ADAM, ADEMAMIX, MARS, MUON, SGD, Mono, MultiplierFree, Sphere, UnitInit,
-                           derive_for, parameterize)
+from tensor_engine import (ADAFACTOR, ADAM, ADEMAMIX, MARS, MUON, SGD, Mono, MultiplierFree, Sphere,
+                           UnitInit, derive_for, parameterize)
 from tensor_engine import calculus
 from tensor_engine import Envelope, solve
 from tensor_engine.exponents import ONE, mono_max, mono_min

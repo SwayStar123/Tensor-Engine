@@ -356,7 +356,7 @@ def linearBackward : Expr :=
 
 /-- `primitives.linear.FORWARD` -/
 def linearForward : Expr :=
-  (.ite (.absent (.var .sigma)) (.claim Claims.LINEAR_ZERO_INIT_GROWN (.cons "grown" (.var .grown) (.cons "gain" linearGains (.cons "x" (.input 0) (.cons "factor" (.var .factor) .nil)))) false) (.ite (.flag .initCoherent) (.claim Claims.LINEAR_INIT_COHERENT (.cons "sigma" (.var .sigma) (.cons "fan_in" linearFanIn (.cons "x" (.input 0) (.cons "factor" (.var .factor) .nil)))) false) (.claim Claims.LINEAR_INIT_FORWARD (.cons "sigma" (.var .sigma) (.cons "fan_in" linearFanIn (.cons "x" (.input 0) (.cons "factor" (.var .factor) .nil)))) false)))
+  (.ite (.absent (.var .sigma)) (.claim Claims.LINEAR_ZERO_INIT_GROWN (.cons "grown" (.var .grown) (.cons "gain" linearGains (.cons "x" (.input 0) (.cons "factor" (.var .factor) .nil)))) false) (.ite (.flag .initCoherent) (.ite (.or (.flag .selects) (.le linearUsedFanIn (.var .coherentSize))) (.claim Claims.LINEAR_INIT_COHERENT (.cons "sigma" (.var .sigma) (.cons "fan_in" linearFanIn (.cons "x" (.input 0) (.cons "factor" (.var .factor) .nil)))) false) (.sum (.claim Claims.LINEAR_INIT_COHERENT (.cons "sigma" (.var .sigma) (.cons "fan_in" (.var .coherentSize) (.cons "x" (.input 0) (.cons "factor" (.var .factor) .nil)))) false) (.sumGains (.sub linearFanIn (.var .coherentSize)) (.lit "independent")))) (.claim Claims.LINEAR_INIT_FORWARD (.cons "sigma" (.var .sigma) (.cons "fan_in" linearFanIn (.cons "x" (.input 0) (.cons "factor" (.var .factor) .nil)))) false)))
 
 /-- `primitives.linear.BUILT` -/
 def linearBuilt : Expr :=

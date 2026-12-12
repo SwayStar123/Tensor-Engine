@@ -11,11 +11,10 @@ import numpy as np
 from .. import claims, provenance, rulelang, rules
 from ..along import INDEPENDENT, Along
 from ..activations import ACTIVATIONS, key, member
-from ..assumptions import (Stated, bounded_data, bounded_input_range, nonpositive_input, positive_input_floor,
-                           subgaussian_input)
+from ..assumptions import (ACT_ZEROS_IN_RANGE, Stated, bounded_data, bounded_input_range, nonpositive_input,
+                           positive_input_floor, subgaussian_input)
 from ..capture import Law
-from ..claims.core import attributing
-from ..constants import claimed_second_moment
+from ..constants import exact_second_moment
 from ..errors import DerivationError
 from ..exponents import ONE, mono_max
 from ..graph import Graph, Tensor
@@ -24,8 +23,9 @@ from ..netsor import Nonlin, Outside
 from ..overlap import Carry, Role
 from ..rulelang import Case, Input, Str, Var, claim, present
 from ..uniform_value import ZERO_VALUE
+from ..vanish import NONE, UNDECIDED, act_zero_set
 from ..index_maps import position_wise
-from .base import (first_order, ALL, BOUNDED, CARRIES, KEPT, NONNEGATIVE, POSITIVE, ZERO, BaseValue,
+from .base import (first_order, ALL, BOUNDED, CARRIES, NARROWED, NONNEGATIVE, POSITIVE, ZERO, BaseValue,
                    ConditionalMean, Dependence, centred_write,
                    Primitive, Sums, Tail, bounded, data_premises, entry_floor, entry_tail, own_first, passes, rescaled,
                    same_axes, sign_symmetric_draw, subgaussian, NONPOSITIVE, entry_ceiling)
@@ -239,16 +239,15 @@ class Act(BaseValue, ConditionalMean, Primitive):
     def keeps_entries(self, op):
         return False
     def base_value(self, op, bases, graph):
-        """Its declared second moment's (`Activation.second_moment_claim`: E phi(y)^2 = c E y^2, ReLU's c = 1/2, leaky
-        ReLU's (1 + s^2) / 2) at an input a fresh sign-symmetric draw makes symmetric; else not derived. The claims
-        prove c for a Gaussian y; for any symmetric y it is the pairing phi(y)^2 + phi(-y)^2 = 2 c y^2, stated only."""
-        a, x = ACTIVATIONS[executed(op)], op.inputs[0].producer
-        if a.second_moment_claim is None or bases[0] is None or x is None or x.param is None or x.kind != "linear":
+        """Its decided second moment (`constants.exact_second_moment`: E phi(y)^2 = c E y^2, ReLU's c = 1/2, leaky
+        ReLU's (1 + s^2) / 2) at an input a fresh sign-symmetric draw makes symmetric; else not derived. The core
+        decides c for a Gaussian y; for any symmetric y it is the pairing phi(y)^2 + phi(-y)^2 = 2 c y^2, stated only."""
+        x = op.inputs[0].producer
+        c = exact_second_moment(executed(op))
+        if c is None or bases[0] is None or x is None or x.param is None or x.kind != "linear":
             return None
         if not sign_symmetric_draw(x):
             return None
-        with attributing(None):         # a base value, no rule term: nothing to attribute it to
-            c = claimed_second_moment(executed(op))
         return bases[0].scaled(math.sqrt(c))._replace(centred=frozenset(), mean_over=frozenset())
 
     def conditional_mean(self, op, given):
@@ -258,19 +257,17 @@ class Act(BaseValue, ConditionalMean, Primitive):
         return None if r is None or centred_write(op.inputs[0], *given) is None else r / 2
 
     def vanishing_order(self, op, orders, n):
-        """Entrywise: the input's order where the function's only zero on [-8, 8] is a simple one at 0 (f(0) = 0,
-        f'(0) != 0: as small as its input), infinite where it has none there; else not
-        derived (a zero interval, as ReLU's, puts mass at 0; f ~ x^p divides the order). Beyond 8 sigma the input law's
-        tail, not the function, decides."""
-        import torch
-        from .. import torch_ops
-        grid = torch.arange(-800, 801, dtype=torch.float64) / 100
-        values = torch_ops.act(grid, executed(op))
-        zeros = (values == 0).sum().item() + (values[:-1] * values[1:] < 0).sum().item()
-        if zeros == 0:
-            return math.inf
-        slope = (values[801] - values[799]).item() / 0.02
-        return orders.of(op.inputs[0], n) if zeros == 1 and values[800] == 0 and abs(slope) > 1e-3 else None
+        """Entrywise, from the verified core's zero set of the activation's program on inputs in [-8, 8]
+        (`vanish.act_zero_set`; the program assumed to be the executed function, `tests/test_gauss_quad.py`): infinite
+        where it has no zero there, the input's order where its only zero is a simple one at 0 (|f(x)| >= c|x|); both
+        rest on `ACT_ZEROS_IN_RANGE` (no zero or decay toward 0 beyond 8). Else (undecided, no program, no core)
+        not derived."""
+        verdict = act_zero_set(executed(op))
+        if verdict == UNDECIDED:
+            return None
+        if ACT_ZEROS_IN_RANGE not in orders.stated:
+            orders.stated.append(ACT_ZEROS_IN_RANGE)
+        return math.inf if verdict == NONE else orders.of(op.inputs[0], n)
 
     def axis_links(self, op):
         return same_axes(op, [0])
@@ -442,8 +439,8 @@ class Act(BaseValue, ConditionalMean, Primitive):
         return op.inputs
 
     def hidden_after(self, op, hidden):
-        # phi(0) = 0; phi(-inf) is not -inf
-        return KEPT if hidden == ZERO and ACTIVATIONS[op.attrs["fn"]].zero_at_zero else None
+        # phi(0) = 0, and phi may zero a visible weight too (relu); phi(-inf) is not -inf
+        return NARROWED if hidden == ZERO and ACTIVATIONS[op.attrs["fn"]].zero_at_zero else None
 
     def dependence(self, op):
         # a function of its one input at each coordinate (the input's law: the activation rules' Gaussian reading)
@@ -468,10 +465,10 @@ class Act(BaseValue, ConditionalMean, Primitive):
     def backward_zero(self, op, z, pz):
         return [False], None                # phi'(c) at a known value c, zero included: `flat_at`
 
-    def flat_at(self, op, values):
+    def flat_at(self, op, values, graph):
         # phi'(c) == 0 exactly and as executed in every dtype
         c, act = values[0], ACTIVATIONS[executed(op)]
-        return [c is not None and all(act.derivative_vanishes(x, dtype) for x, dtype in c.points())]
+        return [c is not None and all(act.derivative_vanishes(x, dtype) for x, dtype in c.points())], False
 
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d)
@@ -607,16 +604,17 @@ def _input_correlation(along):
 
 def _forward_along(along, correlation, h, mean):
     """The output's along: independent entries stay independent (their mean the activation's of a zero-mean input, not
-    derived for a nonzero one); correlated ones take the Mehler map of their correlation."""
+    derived for a nonzero one); correlated ones take the Mehler map of their correlation, less its value at 0 (the
+    squared mean, read from the same map: uncorrelated entries keep covariance exactly 0)."""
     if along is None:
         return None
     if along.cov is None:
         return Along() if along.mean else Along(mean)
     if correlation is _UNDERIVED:
         return None
-    second = h(correlation)
+    second, squared = h(correlation), h(0.0)
     np.fill_diagonal(second, 1.0)
-    return Along(mean, second - mean ** 2)
+    return Along(math.copysign(math.sqrt(squared), mean), second - squared)
 
 
 def _derivative_along(hd, correlation, g):

@@ -42,7 +42,7 @@ from ..capture import join_scaled, leading_indices
 from ..crossover import BaseCount
 from ..errors import DerivationError
 from ..exponents import ONE, Mono, mono_max
-from ..graph import Graph, Tensor
+from ..graph import AVERAGED, Dim, Graph, Tensor
 from ..objectives import CROSS_ENTROPY
 from ..lipschitz import OpBound, extent, normaliser
 from ..rulelang import (DX, G, INIT_COHERENT, NOTHING, ONE_, TRAINING, UPDATE, X, Absent, Acting, Cat, Do, Each, Expr,
@@ -55,6 +55,7 @@ from .base import (first_order, UNIT, Dependence, Primitive, Sums, backward_sum,
                    gradient_formed, product_sum, weight_gradient, same_axes, use_positions, declared_positions)
 from .base import ForwardSum, forward_accumulation
 from .depth_stack import DepthStack, _count_key, stack_depth, stack_start
+from .stream import stream_updates
 
 RANDOM_QUERY = Stated(
     "random depth query",
@@ -210,8 +211,12 @@ class DepthRead(Primitive):
         # each key's RMS norm over its features (unbounded), its logit w . u over them, then over the sources the
         # softmax's normaliser (convex weights) and the mixture
         n, features = semantics.quantity(SOURCES, op), semantics.quantity(FEATURES, op)
-        return (ForwardSum("key mean square", features, False), ForwardSum("logits", features, False),
-                ForwardSum("denominator", n, True), ForwardSum("mixture", n, False))
+        axes = tuple(("param", "out_dims", k) for k in range(len(op.param.out_dims)))
+        return (ForwardSum("key mean square", features, False, axes), ForwardSum("logits", features, False, axes),
+                ForwardSum("denominator", n, True, None), ForwardSum("mixture", n, False, None))
+
+    def count_dims(self, op):
+        return (Dim(AVERAGED, semantics.quantity(SOURCES, op)),)
 
     def sum_rule(self, op, d):
         """Per source the key's mean square over the features (aligned) and its logit w . u over them (a trainable
@@ -344,15 +349,26 @@ class DepthRead(Primitive):
     def backward_zero(self, op, z, pz):
         return [False] * len(op.inputs), all(z)
 
+    def flat_at(self, op, values, graph):
+        # one source at every block (the start alone: no push on the stack, no partial): its weight is 1 whatever the
+        # logits, so the query's gradient is exactly zero
+        one = not _partial(op) and not stream_updates(Graph.stream_of(op.inputs[0]), graph)
+        return [False] * len(op.inputs), one and op.param is not None
+
     def changes(self, op, d, z0, z1, dp, pz0):
         return any(d) or (dp and not all(z1))
 
     def init_parity(self, op, xs, sweep):
-        if op.param.name in sweep.out.zero:     # uniform weights: a fixed linear combination of the sources
-            out = xs[0]
-            for x in xs[1:]:
-                out = provenance.par_merge(out, x)
-            return out
+        # the logits w . u_s over the growing features, CLT: exactly zero at a zero query; a random one is the read's
+        # own parameter (`Graph._param` refuses a reused name), which no key reads. The query gradient's feature sum
+        # that reads this verdict states its own premises (`GRADIENT`)
+        zero = op.param.name in sweep.out.zero
+        if grown := tuple(d for d in op.param.shape if provenance.grows((d,))):
+            reason = "a zero query: exactly zero logits" if zero else f"keys independent of {op.param.name}"
+            sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, grown, (), (), reason,
+                                                                 of_output=False))
+        if zero:                                # uniform weights: a fixed linear combination of the sources
+            return functools.reduce(provenance.par_merge, xs)
         return provenance.par_generic(*xs)
 
     def constants(self, op, step):
@@ -452,7 +468,6 @@ def most_sources(op, graph: Graph, ratios) -> int | None:
     most: the start, the entries pushed before it ((blocks - 1) x the block's pushes, plus the pushes its stack input
     is behind in the block: all of them for a read after the blocks) and its partial sum. None: the stack's base depth
     is unknown."""
-    from . import of
     start = stack_start(op.inputs[0])
     base = graph.base_depths.get(start.output.name)
     if base is None:
@@ -461,8 +476,7 @@ def most_sources(op, graph: Graph, ratios) -> int | None:
     behind, stack = 0, op.inputs[0]
     while stack.producer is not start:
         behind, stack = behind + 1, stack.producer.inputs[0]
-    pushes = sum(1 for o in graph.ops if of(o).stream_role == "update" and stack_start(o.output) is start)
-    return 1 + (blocks - 1) * pushes + behind + (len(op.inputs) - 1)
+    return 1 + (blocks - 1) * len(stream_updates(start.output, graph)) + behind + (len(op.inputs) - 1)
 
 
 def source_keys(values, features: tuple, eps: float = KEY_EPS):

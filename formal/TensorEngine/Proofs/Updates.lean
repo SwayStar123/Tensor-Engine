@@ -15,6 +15,7 @@ import TensorEngine.Generated.Updates
 import TensorEngine.Proofs.AttnCalc2.AdamTwoSided
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.UpdatesBasic
+import TensorEngine.Proofs.Gram
 
 open MeasureTheory ProbabilityTheory
 
@@ -42,44 +43,14 @@ theorem independent_update_action_scaling_holds : independent_update_action_scal
   congr 1; ring
 
 theorem independent_update_action_identity_holds : independent_update_action_identity := by
-  intro Ω _ _ m n k s D X i hD hX hind hDX hmean hvar
-  -- E[D_a D_b] = s² δ_ab
-  have hcross : ∀ a b, ∫ ω, D i a ω * D i b ω = if a = b then s ^ 2 else 0 := by
-    intro a b
-    split_ifs with h
-    · subst h
-      simpa [sq] using hvar a
-    · rw [(hind.indepFun h).integral_fun_mul_eq_mul_integral (hD a).aestronglyMeasurable
-        (hD b).aestronglyMeasurable, hmean a, zero_mul]
-  have hDm : AEMeasurable (fun ω j => D i j ω) := AEMeasurable.of_eval fun j => (hD j).aemeasurable
-  have hXm : AEMeasurable (fun ω j => X j ω) := AEMeasurable.of_eval fun j => (hX j).aemeasurable
-  -- E[(D_a D_b)(X_a X_b)] = E[D_a D_b] E[X_a X_b], by independence of the row and the input
-  have hprod : ∀ a b, ∫ ω, (D i a ω * D i b ω) * (X a ω * X b ω)
-      = (∫ ω, D i a ω * D i b ω) * ∫ ω, X a ω * X b ω := by
-    intro a b
-    exact hDX.integral_fun_comp_mul_comp (f := fun d : Fin n → ℝ => d a * d b)
-      (g := fun x : Fin n → ℝ => x a * x b) hDm hXm (by fun_prop) (by fun_prop)
-  have hint : ∀ a b, Integrable (fun ω => (D i a ω * D i b ω) * (X a ω * X b ω)) := by
-    intro a b
-    have h := hDX.comp (φ := fun d : Fin n → ℝ => d a * d b) (ψ := fun x : Fin n → ℝ => x a * x b)
-      (by fun_prop) (by fun_prop)
-    exact h.integrable_mul ((hD a).integrable_mul (hD b)) ((hX a).integrable_mul (hX b))
-  simp only [linear_apply]
-  calc ∫ ω, ((∑ j, D i j ω * X j ω) * k) ^ 2
-      = ∫ ω, k ^ 2 * ∑ a, ∑ b, (D i a ω * D i b ω) * (X a ω * X b ω) := by
-        congr 1; ext ω
-        rw [mul_pow, sq (∑ j, D i j ω * X j ω), Finset.sum_mul_sum, mul_comm]
-        congr 1
-        exact Finset.sum_congr rfl fun a _ => Finset.sum_congr rfl fun b _ => by ring
-    _ = k ^ 2 * ∑ a, ∑ b, (∫ ω, D i a ω * D i b ω) * ∫ ω, X a ω * X b ω := by
-        rw [integral_const_mul, integral_finsetSum _ fun a _ => integrable_finsetSum _ fun b _ => hint a b]
-        congr 1
-        refine Finset.sum_congr rfl fun a _ => ?_
-        rw [integral_finsetSum _ fun b _ => hint a b]
-        exact Finset.sum_congr rfl fun b _ => hprod a b
-    _ = k ^ 2 * (s ^ 2 * ∑ j, ∫ ω, (X j ω) ^ 2) := by
-        simp only [hcross, ite_mul, zero_mul, Finset.sum_ite_eq, Finset.mem_univ, ite_true,
-          Finset.mul_sum, sq]
+  intro Ω _ _ m n k s D X i hD hX hiid hind hmean hvar
+  have e : ∀ ω, (Ops.linear k (fun i' j => D i' j ω) (fun j => X j ω) i) ^ 2
+      = (∑ j, k * (D i j ω * X j ω)) ^ 2 := fun ω => by
+    rw [linear_apply, Finset.sum_mul]
+    congr 1; exact Finset.sum_congr rfl fun j _ => by ring
+  simp_rw [e]
+  exact Gram.expand_rows (D i) X k s hind hD hX (fun j j' hjj' =>
+    Gram.entry_orth_of_indep_centred (hiid.indepFun hjj') (hD j) (hD j') (hmean j)) hvar
 
 -- helper lemmas of this area (own namespace, so they cannot clash with other areas' helpers)
 namespace Updates

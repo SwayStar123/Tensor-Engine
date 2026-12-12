@@ -1,4 +1,5 @@
 /- The per-op transfer's soundness (`Proofs/Core/Reads.lean` gives the model and the meaning of a read). -/
+import Mathlib.Tactic.Ring
 import TensorEngine.Proofs.Core.ReadsJoin
 
 namespace TensorEngine.Core.Reads

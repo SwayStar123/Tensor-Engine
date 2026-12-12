@@ -152,10 +152,11 @@ MISSES: tuple[Miss, ...] = (
          "not recorded (behind the strict xfail's first assert; attn / W_v out's miss carries into it)",
          "the read's miss (`attn / W_v out`)",
          "findings 2026-11-08 'Attention over one input's maps reads its values' scale; an issue through ids'"),
-    Miss("lineage growth", "two maps along c", "growth exponent 0.45 executed vs derived 0 (ratio bound 1.15)",
-         "`Linear.lineage` lays one weight's entries as distinct along an axis its input carries, but "
-         "E[T_c T_c'] = sigma^4 E[(x_c . x_c')^2] > 0: under-stated",
-         "todo 'Copy-axis coherence, over-stated' (under-stated, O16 axes re-review)"),
+    Miss("lineage growth", "two maps along c",
+         "growth 1.49 over 8x width (exponent 0.19) executed vs derived 1/2 at h ~ width^1/2",
+         "`Linear.lineage` reads the weight's entries as copies along c where its summed side h grows slower than c: "
+         "an upper bound; the pairs' h^-1/2 correlation gives 1/2 - h/2 (over-stated)",
+         "todo 'Copy-axis coherence, over-stated'"),
     Miss("lineage growth", "_even_scaled", "growth exponent -0.35 executed vs derived 1/2 (band 0.15)",
          "`provenance.product_coherence`'s read-once guard takes an even factor for a joint flip: over-stated",
          "todo 'Copy-axis coherence, over-stated'"),
@@ -175,7 +176,7 @@ MISSES: tuple[Miss, ...] = (
     *(Miss("first-step misses", ("mixed_biased_written_vocab2", "adam", 2, 4, 48, p),
            f"{r} predicted / measured (se {se}) against 0.15", "token collisions at a vocabulary of 2",
            "todo 'First-step predictions' 'Engine-wide, not mHC's ... vocab 4 and 2'; findings 2026-11-20", r)
-      for p, r, se in (("W_up", 1.398, 0.0795), ("W_down", 1.547, 0.0833))),
+      for p, r, se in (("W_up", 1.396, 0.0795), ("W_down", 1.544, 0.0833))),
     *(Miss("first-step misses", ("norm_stack", name, b, q, 48, "ln_f"),
            f"{r} predicted / measured (se {se}) against {budget}",
            "the final norm's gain reads the stream sum's row statistic at the mean (`NORM_STATISTIC_AT_MEAN`)",

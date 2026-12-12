@@ -68,25 +68,13 @@ from torch.nn.parameter import UninitializedTensorMixin
 from torch.nn.utils import parametrize
 
 
-@dataclass(frozen=True)
-class ProbedEffectivePositions:
-    """Per-build joint/use P_eff and energy decomposition, including κ_G."""
-
-    joint: tuple[tuple[float, ...], tuple[float, ...]]
-    uses: tuple[tuple[tuple[float, float], ...], ...]
-    joint_gradient_energy: tuple[float, ...]
-    diagonal_gradient_energy: tuple[float, ...]
-    gradient_coherence: tuple[float, ...]
-    use_gradient_energies: tuple[tuple[float, ...], ...]
-    cross_use_gradient_energy: tuple[float, ...]
-
 from . import certified
 from . import torch_ops as ops
 from .activations import ACTIVATIONS, member, traced_modules, traced_shifted
 from .assumptions import (IN_BATCH_SCORES, LOADED_COMPARISON_SDS, SPREAD_IDS, WINDOW_IDS, Stated, structural_depth,
                           traced_power_law)
 from .buffers import BufferFamily
-from .errors import DerivationError, FrontendError, UnsupportedMeasurementError
+from .errors import DerivationError, FrontendError
 from .read_log import REGISTRIES, Reads, kind_of
 from .forward_check import (REMEDY, Fold, Law, Rounded, TracedForward, Unscaled, check, entries, links, qualified,
                             rounds_power_law)
@@ -113,12 +101,13 @@ from .primitives import PRIMITIVES, of, traced_functions
 from .primitives.base import MASKED, ZERO, PairCounts, visible_counts
 from .primitives.offset import selected_table, slot_rows, table_axes
 from .primitives.route import Run
+from .primitives.stream import stream_updates
 from .primitives.stop_gradient import StopGradient
 from .roles import maps_stream
 from .sde import B
 from .topk_dispatch import EXPERT_CHOICE, NOT_ROUTING, canonical_routes, off_members, routes_experts
 from . import setup_runtime
-from .setup_plan import Groups, Multipliers, setup_plan
+from .setup_plan import Groups, Multipliers, SetAt, setup_plan
 from .setup_runtime import APPLIED, is_setup, original_parameter_name, parameters, unique
 from .torch_bridge import param_groups
 
@@ -165,12 +154,12 @@ def multiplier(x: torch.Tensor, name: str) -> torch.Tensor:
     FX tracing, however the caller references it, and under Dynamo export."""
     if isinstance(x, fx.Proxy):
         return x.tracer.create_proxy("call_function", multiplier, (x, name), {})
-    return x * _MULTIPLIERS.get(name, 1.0)
+    return x * float(_MULTIPLIERS.get(name, 1.0))
 
 
-def set_multiplier_values(values: Mapping[str, float]) -> None:
-    """Set values read by public :func:`multiplier` markers."""
-    _MULTIPLIERS.update(values)
+def set_multiplier_values(values: Mapping[str, float], ratios: Mapping[str, Fraction]) -> None:
+    """Set values read by public :func:`multiplier` markers, derived at ``ratios`` (`SetAt`)."""
+    _MULTIPLIERS.update({name: SetAt(value, ratios) for name, value in values.items()})
 
 
 @dataclass
@@ -230,6 +219,16 @@ def _combined_terms(terms: list) -> list:
             for base, coefficient in coefficients.values() if coefficient]
 
 
+def read_at_runtime(extent) -> bool:
+    """Whether a runtime extent expression reads a runtime size: one built from literals alone (or whose runtime terms
+    cancel, `canonical_extent`) is fixed."""
+    def reads(e) -> bool:
+        if isinstance(e, tuple) and e[0] != "input":
+            return any(reads(operand) for operand in e[1:])
+        return e is not None and not isinstance(e, (int, float))
+    return reads(canonical_extent(extent))
+
+
 def padded_extent(source, before, after):
     """The extent of ``source`` padded by runtime amounts: the slice it keeps where it only crops to literal bounds (a
     stop computed from the extent, ``x[..., :6]``), else the sum."""
@@ -242,7 +241,7 @@ def padded_extent(source, before, after):
 def finite_key_count(query_axis: Axis, key_axis: Axis):
     """The key positions' count expression when it differs from the queries' (cross-attention, appended positions),
     else None."""
-    if key_axis.runtime_position is None and query_axis.runtime_position is not None:
+    if key_axis.runtime_position is None and read_at_runtime(query_axis.runtime_position):
         raise FrontendError("attention over a fixed-size key axis with a runtime-varying query axis: its key count "
                             "is not represented")
     key = canonical_extent(key_axis.runtime_position)
@@ -254,9 +253,11 @@ def finite_key_count(query_axis: Axis, key_axis: Axis):
 def checked_key_count(n, query_axis: Axis, key_axis: Axis, query_sizes, key_sizes):
     """`finite_key_count`, checked against the traced extents: axes without an input lineage carry no count, so
     extents that differ between them would silently read as the queries'."""
-    if query_axis.runtime_position is None and key_axis.runtime_position is None and query_sizes != key_sizes:
-        raise FrontendError(f"{n.name}: attention query extents {query_sizes} and key extents {key_sizes} differ "
-                            "but their position axes have no input lineage to count the keys from")
+    if key_axis.runtime_position is None and not read_at_runtime(query_axis.runtime_position) and query_sizes != key_sizes:
+        if query_axis.runtime_position is None or len(set(key_sizes)) != 1:
+            raise FrontendError(f"{n.name}: attention query extents {query_sizes} and key extents {key_sizes} differ "
+                                "but their position axes have no input lineage to count the keys from")
+        return key_sizes[0]     # fixed keys against fixed queries (None queries may be the sequence)
     return finite_key_count(query_axis, key_axis)
 
 
@@ -737,8 +738,6 @@ class Traced:
     unobservable: dict[tuple[str, str], str] = field(default_factory=dict)   # (quantity, engine tensor) no FX node has
     # engine tensor inside a fused op -> (its FX node, role): measured on the op's reference path (`fused_reference`)
     internal_nodes: dict[str, tuple[str, str]] = field(default_factory=dict)
-    # output -> executed (input, output) nodes and whether the use is transposed in parameter storage
-    linear_nodes: dict[str, tuple[str, str, bool]] = field(default_factory=dict)
     storage_member_dims: dict[str, tuple[Dim, Dim]] = field(default_factory=dict)
     build_with_keywords: bool = False
     build_axes: tuple[str, ...] = ()             # axes passed to the model builder
@@ -1107,10 +1106,10 @@ class Traced:
         base values are those at ``reference``, the build they were tuned at: each group gets base x F(scale) /
         F(reference) (`exponents.moved`), so both builds must lie on the branch the rules rest on: the target checked
         with ``confirmed``, the reference with ``reference_confirmed`` (each build's own evidence,
-        `parameterization.require_branch`)."""
+        `parameterization.require_branch`). Refused as `init_` is where `apply_multipliers` has not run."""
         plan = setup_plan(self, model, rules, scale, confirmed=confirmed, groups=Groups(
             base_lr, base_betas, reference, base_eps, optimizer, base_weight_decay, base_steps, reference_confirmed,
-            stock, moving))
+            stock, moving), markers=_MULTIPLIERS)
         return setup_runtime.param_groups(model, plan.groups)
 
     def _groups(self, model: nn.Module, rules: Mapping[str, Rule], scale: Mapping[str, float], spec: Groups,
@@ -1125,7 +1124,7 @@ class Traced:
                              f"tuned at); reference names every axis of scale, {sorted(scale)}")
         tuned = self.ratios(reference, set())
         for rule in rules.values():
-            require_branch(rule, tuned, STEP_FIELDS, reference_confirmed, tuned)
+            require_branch(rule, tuned, STEP_FIELDS, reference_confirmed, tuned, kwarg="reference_confirmed")
         ratios = {axis: at[axis] / tuned[axis] for axis in at.keys() & tuned.keys()}
         member_shapes = {name: tuple(built[name][dim.name] for dim in dims)
                          for name, dims in self.storage_member_dims.items()}
@@ -1189,9 +1188,11 @@ class Traced:
 
         Parameters declared ``pretrained=True`` are checkpoint state and are deliberately left untouched, as are
         unreached ones (`UNREACHED_PARAMETER`). Fresh frozen parameters are still initialised. ``confirmed``: as
-        `torch_bridge.param_groups` takes it.
+        `torch_bridge.param_groups` takes it. Refused on a model whose plan has multipliers, factors or numeric
+        writes that `apply_multipliers` has not set: call it first.
         """
-        plan = setup_plan(self, model, rules, scale, init_law=init_law, confirmed=confirmed, init=True)
+        plan = setup_plan(self, model, rules, scale, init_law=init_law, confirmed=confirmed, init=True,
+                          markers=_MULTIPLIERS)
         setup_runtime.init_(model, plan.init)
         return plan.stated
 
@@ -1281,8 +1282,8 @@ class Traced:
         (`Primitive.base_gain`) times the op constants (`GraphModel.unit_op_scales` at ``seq_len``, under ``init_law``)
         moved exactly into it (`rescaling.absorbed`), as `GraphModel` with ``unit`` executes them. Refused where one
         name would need two factors (uses or layers of one stored tensor that differ). Approximate: the op constants
-        come from activation quadrature (`constants.act_rms`, no certified bound) and each factor is a product of
-        separately rounded floats, not one rounding."""
+        read activation moments in closed form or certified only to `MOMENT_TOLERANCE` (`constants.act_moment`) and
+        each factor is a product of separately rounded floats, not one rounding."""
         from .rescaling import absorbed
         if derivation is None or seq_len is None:
             raise ValueError("a unit gauge's rules execute as unit scaling: pass the derivation and seq_len, which its "
@@ -1347,13 +1348,15 @@ class Traced:
 
         Parameterizations retain the unscaled parameter as the optimizer's leaf, so autograd includes the
         multiplier in both the forward pass and its gradient. Registering each named use also handles tied weights.
-        It may be called before or after :meth:`init_` and :meth:`param_groups`, but only once. Parametrization
+        Call it before :meth:`init_` and :meth:`param_groups` (they refuse a model without it where the plan has
+        multipliers, factors or numeric writes), and only once. Parametrization
         changes state-dict keys from ``module.weight`` to ``module.parametrizations.weight.original``; save and load
         checkpoints in the same parametrization state. The returned handles are the forward-hook handles for free
         module factors (parameterizations live with ``model``). ``confirmed``: as `torch_bridge.param_groups`.
         """
         plan = setup_plan(self, model, rules, scale, init_law=init_law, confirmed=confirmed,
-                          multipliers=Multipliers(dict(factors or {}), branches, derivation, seq_len))
+                          multipliers=Multipliers(dict(factors or {}), branches, derivation, seq_len),
+                          markers=_MULTIPLIERS)
         return setup_runtime.apply_multipliers(model, plan.parameter_multipliers, plan.factors, plan.writes)
 
     def numeric_writes(self, model: nn.Module, values: Mapping[tuple[str, str], float]) -> tuple[tuple, ...]:
@@ -1420,7 +1423,7 @@ class Traced:
                         confirmed: frozenset[str] = frozenset()) -> None:
         """Set derived multipliers (from `multiplier(x, name)` markers) at an absolute target scale; ``branches``:
         their derivation's `parameterization.factor_branches`, checked (`require_factor_branch`, with
-        ``confirmed``)."""
+        ``confirmed``). `init_` and `param_groups` refuse markers not set at their scale."""
         reached = self.reached.tensors
         missing = [name for name in self.multiplier_names if name in reached and name not in factors]
         if missing:
@@ -1428,7 +1431,7 @@ class Traced:
         names = [name for name in self.multiplier_names if name in factors]
         ratios = self.ratios(scale, set())
         require_factor_branch(branches, names, ratios, confirmed)
-        set_multiplier_values({name: moved(factors[name], ratios, name) for name in names})
+        set_multiplier_values({name: moved(factors[name], ratios, name) for name in names}, ratios)
 
 
 def _manual_seed(seed: int) -> None:
@@ -1452,7 +1455,7 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
           stacks: Mapping[str, str] | None = None, *, axes: Mapping[str, tuple[float, float]] | None = None,
           scale_bases: Mapping[str, float] | None = None,
           pretrained: object = None, check: bool = True, use_export: bool = False,
-          probe_loss: Callable[[Any], torch.Tensor] | None = None, objective: Objective | None = None) -> Traced:
+          objective: Objective | None = None) -> Traced:
     """Trace ``build(width)`` from the two ``widths`` (low, high) into an engine graph. A builder that ignores its
     width argument (the same model at every width) is not detected.
 
@@ -1484,8 +1487,6 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     `repeated_blocks` finds the residual stacks it repeats, which then act as ``stacks`` entries (explicit
     ``stacks`` entries take precedence). Its base value must be 1: one block per stack is traced, and each build
     must hold exactly one block in each stack (a container's other modules, a distinct first block, are not blocks).
-
-    ``probe_loss`` enables finite-size P_eff diagnostics for the supplied examples and loss.
 
     The first returned tensor is the loss boundary (`Graph.loss`) under ``objective`` (`objectives.Objective`, e.g.
     CROSS_ENTROPY): what the module traces of it is derived (a mean or sum over every axis, the batch's included, is
@@ -1630,8 +1631,6 @@ def trace(build: Callable[..., nn.Module], example: Callable[[nn.Module], tuple]
     builder.g.stated.extend(traced_power_law(a, v) for a, v in axes.items() if v[2] != v[1])
     builder.g.stated.extend(structural_depth(a, deeper[a][1] if check and a in deeper else None)
                             for a in sorted(set(stacks.values())))
-    if probe_loss is not None:
-        _probe_effective_positions(builder, examples, probe_loss)
     for prefix in stacks:
         stack_members.setdefault(prefix, tuple(dict.fromkeys(
             block for model in models for name, _ in model.named_parameters()
@@ -1893,129 +1892,6 @@ def _tables_restored(recorders: list[_Recorder]):
     finally:
         for recorder in recorders:
             recorder.restore()
-
-
-def _probe_effective_positions(builder, examples, loss_fn) -> None:
-    """Attach finite-example joint-gradient diagnostics to supported linear uses."""
-    from .probes import linear_effective_positions, linear_lookup_use
-
-    linear_uses = {}
-    for op in builder.g.ops:
-        if op.kind == "linear":
-            linear_uses.setdefault(op.param.name, []).append(op)
-    for name, uses in linear_uses.items():
-        for op in uses:
-            if op.attrs.get("kernel") is not None or len(op.inputs[0].dims) != 1:
-                raise FrontendError(f"P_eff probe {op.output.name} ({name}): missing joint-gradient rule for "
-                                    "this non-dense linear layout")
-            if op.output.name not in builder.traced.linear_nodes:
-                raise FrontendError(f"P_eff probe {op.output.name} ({name}): missing traced activation rule")
-
-    recorders = [_Recorder(gm) for gm in builder.gms]
-    with _tables_restored(recorders):
-        for recorder, inputs in zip(recorders, examples):
-            with torch.enable_grad():
-                output = recorder.run(*inputs)
-                for value in recorder.values.values():
-                    if isinstance(value, torch.Tensor) and value.requires_grad:
-                        value.retain_grad()
-                loss = loss_fn(output)
-                if not isinstance(loss, torch.Tensor) or loss.numel() != 1 or not loss.requires_grad:
-                    raise FrontendError("P_eff probe loss must be one differentiable scalar tensor")
-                loss.backward()
-    measured = [(gm, recorder.values) for gm, recorder in zip(builder.gms, recorders)]
-
-    for name, uses in linear_uses.items():
-        joint_forward, joint_backward, joint_energy = [], [], []
-        diagonal_energy, gradient_coherence, use_energies, cross = [], [], [], []
-        per_use = [[] for _ in uses]
-        for gm, values in measured:
-            candidates = {id(parameter): parameter for parameter_name, parameter in
-                          gm.named_parameters(remove_duplicate=False)
-                          if builder.traced.engine_name(parameter_name) == name}
-            if len(candidates) != 1:
-                raise FrontendError(f"P_eff probe {uses[0].output.name} ({name}): expected one shared module parameter, "
-                                    f"found {len(candidates)}")
-            parameter = next(iter(candidates.values()))
-            state = []
-            for op in uses:
-                input_node, output_node, transposed = builder.traced.linear_nodes[op.output.name]
-                x, y = values[input_node], values[output_node]
-                if not isinstance(x, torch.Tensor) or not isinstance(y, torch.Tensor) or y.grad is None:
-                    raise FrontendError(f"P_eff probe {op.output.name} ({name}): missing activation or output gradient")
-                signal = y.grad
-                if transposed:
-                    if x.is_floating_point():
-                        raise FrontendError(f"P_eff probe {op.output.name} ({name}): missing one-hot lookup rule for "
-                                            "a floating-point transposed use")
-                    embedding = op.attrs.get("embedding", {})
-                    state.append(linear_lookup_use(
-                        x,
-                        signal,
-                        parameter.shape[0],
-                        padding_idx=embedding.get("padding_idx"),
-                        scale_grad_by_freq=embedding.get("scale_grad_by_freq", False),
-                    ))
-                else:
-                    state.append((x, signal))
-            try:
-                diagnostic = linear_effective_positions([state])
-            except (ValueError, UnsupportedMeasurementError) as exc:
-                raise FrontendError(f"P_eff probe {uses[0].output.name} ({name}): {exc}") from exc
-            if parameter.grad is None:
-                raise FrontendError(f"P_eff probe {uses[0].output.name} ({name}): missing parameter gradient")
-            assembled = diagnostic.gradients[0].double()
-            autograd = parameter.grad.detach().double()
-            if assembled.shape != parameter.shape:
-                raise FrontendError(f"P_eff probe {uses[0].output.name} ({name}): joint gradient shape "
-                                    f"{tuple(assembled.shape)} differs from parameter shape {tuple(parameter.shape)}")
-            difference = torch.linalg.vector_norm(assembled - autograd)
-            scale = max(torch.linalg.vector_norm(assembled), torch.linalg.vector_norm(autograd))
-            equal = bool(difference == 0) if bool(scale == 0) else bool(difference <= 1e-5 * scale)
-            if not equal or not bool(torch.isfinite(torch.stack((difference, scale))).all()):
-                raise FrontendError(f"P_eff probe {uses[0].output.name} ({name}): joint use gradient differs from "
-                                    "autograd parameter gradient")
-            joint_forward.append(float(diagnostic.forward))
-            joint_backward.append(float(diagnostic.backward))
-            joint_energy.append(float(diagnostic.gradient_energy))
-            diagonal = diagnostic.diagonal_gradient_energy
-            diagnostic_values = torch.stack((
-                diagnostic.gradient_energy,
-                diagonal,
-                diagnostic.gradient_coherence,
-                *diagnostic.use_energies,
-                diagnostic.cross_use,
-            ))
-            if not bool(torch.isfinite(diagnostic_values).all()):
-                raise FrontendError(f"P_eff probe {uses[0].output.name} ({name}): "
-                                    "derived gradient diagnostic is non-finite")
-            if not bool(diagonal > 0):
-                raise FrontendError(f"P_eff probe {uses[0].output.name} ({name}): "
-                                    "gradient diagonal energy is not positive")
-            diagonal_energy.append(float(diagonal))
-            gradient_coherence.append(float(diagnostic.gradient_coherence))
-            use_energies.append(tuple(float(value) for value in diagnostic.use_energies))
-            cross.append(float(diagnostic.cross_use))
-            for destination, value in zip(per_use, diagnostic.uses):
-                destination.append((float(value[0]), float(value[1])))
-        report = ProbedEffectivePositions(
-            (tuple(joint_forward), tuple(joint_backward)),
-            tuple(tuple(values) for values in per_use),
-            tuple(joint_energy),
-            tuple(diagonal_energy),
-            tuple(gradient_coherence),
-            tuple(use_energies),
-            tuple(cross),
-        )
-        for op in uses:
-            op.attrs["probed_effective_positions"] = report
-        assumption = Stated(
-            "probed effective positions",
-            "Finite-size joint-gradient covariance P_eff diagnostics for the supplied examples and loss; a sign "
-            "update's P_eff only for jointly Gaussian coordinates (`probes.effective_positions`).",
-        )
-        if assumption not in builder.g.stated:
-            builder.g.stated.append(assumption)
 
 
 def _stack_layer(traced: Traced, name: str, members: Mapping[str, tuple[str, ...]] | None = None) -> int:
@@ -5097,8 +4973,8 @@ class _Builder:
     def stream_head(self, prefix: str) -> Tensor:
         """The stack's stream after its last update so far."""
         start = self.streams[prefix].tensor
-        return next((op.output for op in reversed(self.g.ops)
-                     if of(op).stream_role == "update" and Graph.stream_of(op.output) is start), start)
+        updates = stream_updates(start, self.g)
+        return updates[-1].output if updates else start
 
     def continuation(self, m, prefix: str) -> Value | None:
         """The value of node ``m`` if it is the stack's stream mapped: its head in its own coordinates
@@ -5129,7 +5005,7 @@ class _Builder:
 
     def _updated(self, start: Tensor) -> bool:
         """Whether some stream op already updates the stream ``start`` starts."""
-        return any(of(op).stream_role == "update" and Graph.stream_of(op.output) is start for op in self.g.ops)
+        return bool(stream_updates(start, self.g))
 
     def is_stream(self, v, prefix: str) -> bool:
         if not isinstance(v, Value) or v.tensor is None or prefix not in self.streams:
@@ -6352,7 +6228,10 @@ class _Builder:
             groups = self.dim(*(m[n.target].groups for m in self.modules))
             inp = self.dim(*(m[n.target].in_channels // m[n.target].groups for m in self.modules))
             out_per_group = self.dim(*(m[n.target].out_channels // m[n.target].groups for m in self.modules))
-            grouped = self.g.grouped_conv(x.tensor, groups, out_per_group, inp, kernel, self.use_name(name, n.name),
+            # its merged channels are (group, member channel): each member reads its own group's channels
+            members = self.g.reshape(x.tensor, (groups, inp), n.name + "_split_groups")
+            members.producer.attrs["physical_identity"] = True
+            grouped = self.g.grouped_conv(members, groups, out_per_group, inp, kernel, self.use_name(name, n.name),
                                           zero_init=self.is_zero(name), uses=self.factor(*counts),
                                           base_uses=counts[0], param_name=name)
             self.traced.storage_member_dims[name] = (groups, out_per_group)
@@ -6905,9 +6784,6 @@ class _Builder:
             self.record_param(name, weight)
             y = self.g.linear(x, out, name, zero_init=self.is_zero(name), uses=uses, base_uses=base_uses, over=over)
             self.traced.use_names[y.name] = name
-            input_node = self.traced.tensor_nodes.get(x.name) or self.traced.integer_inputs.get(x.name)
-            if input_node is not None:
-                self.traced.linear_nodes[y.name] = (input_node, node, orientation == (1, 0))
             if any(op.attrs.get("raw_parameter_view") for op in self.g.ops if op.param is y.producer.param):
                 self.use_raw_parameter_storage(name)
             return y
@@ -6927,9 +6803,6 @@ class _Builder:
                           free_axes=free, uses=uses, base_uses=base_uses, over=over,
                           parameter_transpose=parameter_transpose)
         self.traced.use_names[y.name] = alias
-        input_node = self.traced.tensor_nodes.get(x.name) or self.traced.integer_inputs.get(x.name)
-        if input_node is not None:
-            self.traced.linear_nodes[y.name] = (input_node, node, orientation == (1, 0))
         if any(op.attrs.get("raw_parameter_view") for op in self.g.ops if op.param is y.producer.param):
             self.use_raw_parameter_storage(owner)
         return y
@@ -9013,10 +8886,10 @@ class _Builder:
         one = tuple([1] * len(self.records))
         mul = lambda p, q: [x * y for x, y in zip(p, q)]  # noqa: E731
         order = lambda p: tuple(reversed(p))              # noqa: E731
-        axes, i, j, flattened = [], 0, 0, False
+        axes, i, j, flattened, folded = [], 0, 0, False, []
         while i < len(ins) or j < len(outs):
             if i < len(ins) and ins[i] == one and (j >= len(outs) or outs[j] != one):
-                if isinstance(x.axes[i].runtime_position, tuple):     # an int is a fixed extent, which cannot grow
+                if read_at_runtime(x.axes[i].runtime_position):
                     raise FrontendError(f"{n.name}: a position axis of traced extent 1 that its runtime extent can "
                                         "grow "
                                         "(e.g. one window at the traced size) is merged away; trace at an input size "
@@ -9056,23 +8929,28 @@ class _Builder:
                 flattened = True
                 i, j = i + 1, j + 1
                 continue
-            largest = max(group_in, key=lambda k: order(ins[k]))
-            role = x.axes[largest].role
-            runtime_inputs = [k for k in group_in if x.axes[k].runtime_position]
+            # the role of the parts that grow between builds; among fixed parts only, the largest's
+            grown = {x.axes[k].role for k in group_in if len(set(ins[k])) > 1}
+            role = grown.pop() if len(grown) == 1 else x.axes[max(group_in, key=lambda k: order(ins[k]))].role
+            positions = [k for k in group_in if x.axes[k].role == "pos" and ins[k] != one]
+            if role == "feat" and positions and not any(read_at_runtime(x.axes[k].runtime_position) for k in positions):
+                folded += group_in      # fixed positions folded into features, as `flatten` folds them
+            runtime_inputs = [k for k in group_in if read_at_runtime(x.axes[k].runtime_position)]
             runtime_outputs = {k: runtime_shape[k] for k in group_out
                                if runtime_inputs and runtime_shape[k] is not None}
             inferred_outputs = [k for k in group_out
                                 if isinstance(shape_args[k], int) and shape_args[k] == -1]
             if runtime_inputs and not runtime_outputs and len(inferred_outputs) == 1:
                 # the inferred extent: the merged inputs' over the other outputs'
-                fixed = [ins[k] for k in group_in if not x.axes[k].runtime_position]
+                fixed_sizes = [ins[k] for k in group_in if k not in runtime_inputs]
                 divisors = [outs[k] for k in group_out if k != inferred_outputs[0]]
-                if len({Fraction(math.prod(sizes[b] for sizes in fixed), math.prod(sizes[b] for sizes in divisors))
+                if len({Fraction(math.prod(sizes[b] for sizes in fixed_sizes),
+                                 math.prod(sizes[b] for sizes in divisors))
                         for b in range(len(self.records))}) != 1:
                     raise FrontendError(f"{n.name}: reshape infers an extent merged with a runtime position axis, "
                                         "times the merged fixed axes over the other outputs, a ratio that differs "
                                         "between the traced builds, so no one runtime expression gives it")
-                extents = [x.axes[k].runtime_position or ins[k][0] for k in group_in]
+                extents = [x.axes[k].runtime_position if k in runtime_inputs else ins[k][0] for k in group_in]
                 extent = extents[0] if len(extents) == 1 else ("mul", *extents)
                 others = math.prod(outs[k][0] for k in group_out if k != inferred_outputs[0])
                 runtime_outputs = {inferred_outputs[0]: extent if others == 1 else ("floordiv", extent, others)}
@@ -9086,6 +8964,9 @@ class _Builder:
                     "read from the runtime extents (literal sizes, or an expression other than products and floor "
                     "quotients of tensor sizes, e.g. int(T ** 0.5)); write each from the input's sizes (e.g. an "
                     "unpatchify's grid as x.shape[-2] // patch)")
+            if role == "pos" and positions and not runtime_inputs and all(
+                    x.axes[k].runtime_position is not None for k in positions):     # every part a fixed lineage
+                runtime_outputs = {k: outs[k][0] for k in group_out if len(set(outs[k])) == 1}
             kept = x.axes[group_in[0]].merged if len(group_in) == len(group_out) == 1 else None   # rows kept whole
             axes += [Axis(role, self.dim(*outs[k]) if role == "feat" else None,
                          runtime_position=runtime_outputs.get(k), merged=kept) for k in group_out]
@@ -9102,6 +8983,8 @@ class _Builder:
                 raise FrontendError(f"{n.name}: flattening batch and positions needs a canonical token layout "
                                     "with unchanged features")
             return replace(x, axes=axes)
+        if folded:
+            return self.fold_positions(n, x, folded, axes)
         return self.regroup(n, x, axes)
 
     def regroup_rows(self, n, x: Value, axes: list[Axis]) -> Value:
@@ -9253,7 +9136,8 @@ class _Builder:
         if all(a.role == "pos" for a in group):
             sources = [a.runtime_position if a.runtime_position is not None else self.sizes(n.args[0], start + k)[0]
                        for k, a in enumerate(group)]
-            runtime_position = ("mul", *sources) if any(a.runtime_position is not None for a in group) else None
+            runtime_position = (canonical_extent(("mul", *sources)) if any(a.runtime_position is not None for a in group)
+                                else None)
             # the keys alone stay keys; merged with other positions the axis is (query, key) pairs: no loss role
             spread = [k for k, a in enumerate(group) if any(size != 1 for size in self.sizes(n.args[0], start + k))]
             keys = (all(group[k].keys for k in spread) or None) if any(a.keys for a in group) else False
@@ -9266,11 +9150,11 @@ class _Builder:
             return self.fold_positions(n, x, range(start, end + 1), axes)
         return self.regroup(n, x, axes)
 
-    def fold_positions(self, n, x: Value, group: range, axes: list[Axis]) -> Value:
+    def fold_positions(self, n, x: Value, group, axes: list[Axis]) -> Value:
         """Position axes of fixed extent flattened with features (``group``: the flattened axes; a space-to-depth, e.g.
         Swin's patch merging): an executed regrouping, each output entry one input entry; the positions shrink by a
         fixed factor."""
-        if any(x.axes[k].role != "feat" and (x.axes[k].role != "pos" or x.axes[k].runtime_position is not None
+        if any(x.axes[k].role != "feat" and (x.axes[k].role != "pos" or read_at_runtime(x.axes[k].runtime_position)
                                              or len(set(self.sizes(n.args[0], k))) != 1) for k in group):
             raise FrontendError(f"{n.name}: flattening into features a batch axis or a position axis whose extent "
                                 "grows or is read at runtime is not modelled (only a fixed block of positions folds)")
@@ -9377,36 +9261,26 @@ class _Builder:
             raise FrontendError(f"{what}: unfold kernel size, dilation, and stride must be positive")
         if any(value < 0 for value in config["padding"]):
             raise FrontendError(f"{what}: unfold padding must be nonnegative")
+        kernel = config["kernel_size"]
+
+        def extent(source, axis):
+            return ("conv", source, kernel[axis], config["stride"][axis], config["padding"][axis],
+                    config["dilation"][axis])
         for shape in self.shapes(node.args[0]):
             for axis in range(2):
-                output = ((shape[axis + 2] + 2 * config["padding"][axis]
-                           - config["dilation"][axis] * (config["kernel_size"][axis] - 1) - 1)
-                          // config["stride"][axis] + 1)
-                if output <= 0:
+                if count_value(extent(shape[axis + 2], axis), None) <= 0:
                     raise FrontendError(f"{what}: unfold produces a nonpositive spatial extent")
         if x.physical_axes is None:
             x = self.materialize_layout(node, x, node.args[0], force=True)
         elif x.tensor.physical_layout is None:
             x.tensor.layout = tuple(self.physical_shape(node.args[0], x.axes))
-        kernel = config["kernel_size"]
         taps = self.dim(*([math.prod(kernel)] * len(self.records)))
         output_feature = self.dim(*self.sizes(node, 1))
         sources = [x.axes[k].runtime_position for k in (2, 3)]
-        extents = []
-        for axis, source in enumerate(sources):
-            extent = None if source is None else (
-                "conv", source, kernel[axis], config["stride"][axis],
-                config["padding"][axis], config["dilation"][axis])
-            extents.append(extent)
-
-        def fixed_output(axis):
-            source = self.sizes(node.args[0], axis + 2)[0]
-            return ((source + 2 * config["padding"][axis]
-                     - config["dilation"][axis] * (kernel[axis] - 1) - 1)
-                    // config["stride"][axis] + 1)
-
-        position = None if not any(extents) else ("mul", *[
-            extent if extent is not None else fixed_output(axis) for axis, extent in enumerate(extents)])
+        position = None if not any(sources) else ("mul", *[
+            extent(source, axis) if source is not None else count_value(extent(self.sizes(node.args[0], axis + 2)[0],
+                                                                                 axis), None)
+            for axis, source in enumerate(sources)])
         gathered = self.g.unfold(x.tensor, x.tensor.dims + (taps,), node.name + "_gather",
                                  {"kind": "spatial", **config})
         output = self.g.reshape(gathered, (output_feature,), node.name)
@@ -9563,7 +9437,16 @@ class _Builder:
         dimensions = tuple(dim % rank for dim, rank in zip(dimensions, ranks))
         dim = dimensions[0]
         if x.axes[dim].role in ("batch", "pos"):
-            parts = [self.param_tensor(n, v, node, x) if v.kind == "param" else v for node, v in pairs]
+            # unlaid parts store the batch at axis 0, and the executor joins their last stored position axis by default
+            # (`_joined_axis`); any other axis is laid out
+            unlaid = all(v.physical_axes is None for v in floats)
+            batch = unlaid and x.axes[dim].role == "batch"
+            joined = unlaid and x.axes[dim].role == "pos" and all(axis.role != "pos" for axis in x.axes[dim + 1:]) \
+                and not any(v.axes[dim].inserted for v in floats)
+            parts = [self.param_tensor(n, v, node, x) if v.kind == "param" else
+                     self.position_layout(n, v, node, f"_part{k}") if v.kind == "float" and not (joined or batch) else v
+                     for k, (node, v) in enumerate(pairs)]
+            x = next(v for (_, original), v in zip(pairs, parts) if original.kind == "float")
             if any(v.kind != "float" or self.feat_dims(v.axes) != self.feat_dims(x.axes) for v in parts):
                 raise FrontendError(f"{n.name}: concatenating along a physical axis tensors with different features")
             if any(len(v.axes) != len(x.axes) or any(a.role != b.role for a, b in zip(v.axes, x.axes))
@@ -9587,11 +9470,10 @@ class _Builder:
                                         f"differs between builds {sizes}")
                 extents.append(extent if extent is not None else sizes[0])
             lineage = ("add", *extents)
-            fixed = isinstance(canonical_extent(lineage), int)     # literal extents only: a fixed axis
-            axes[dim] = Axis(x.axes[dim].role,
-                             runtime_position=lineage if x.axes[dim].role == "pos" and not fixed else None,
+            runtime = x.axes[dim].role == "pos" and read_at_runtime(lineage)
+            axes[dim] = Axis(x.axes[dim].role, runtime_position=lineage if runtime else None,
                              source_extent=lineage)
-            execution_axis = dim if x.physical_axes is not None or dim <= 1 else None
+            execution_axis = None if joined else 0 if batch else dim
             tensor = self.g.concat([v.tensor for v in parts], x.tensor.dims, n.name, along="positions",
                                    physical_axis=execution_axis)
             physical_axes = list(x.physical_axes) if x.physical_axes is not None else None
@@ -9642,6 +9524,8 @@ class _Builder:
         if isinstance(counts, torch.Tensor) and counts.numel() != 1:
             raise FrontendError(f"{n.name}: repeat_interleave with a tensor of repeats (each entry its own count) is "
                                 "not supported")
+        if node_argument(n, "dim", 2) is None and len(x.axes) != 1:
+            raise FrontendError(f"{n.name}: repeat_interleave without dim flattens its input; flatten it first")
         axes = [Axis("feat", self.dim(*self.sizes(n, k))) if a.role == "feat"
                 else self.copy_axis(n, x, k, repeats) if self.sizes(n.args[0], k) != self.sizes(n, k) else a
                 for k, a in enumerate(x.axes)]
@@ -10120,10 +10004,10 @@ class _Builder:
         output.layout = self.position_shape(n, axes)
         return Value(output, axes, physical_axes=[axis.role for axis in axes])
 
-    def position_layout(self, n, x: Value, source) -> Value:
+    def position_layout(self, n, x: Value, source, suffix: str = "_source") -> Value:
         """``x`` executed in its axes' order (a pending permutation materialized)."""
         if x.physical_axes is None and tuple(axis.role for axis in x.axes) != x.storage_axes:
-            return self.materialize_layout(n, x, source, force=True, suffix="_source")
+            return self.materialize_layout(n, x, source, force=True, suffix=suffix)
         return x
 
     def traced_layout(self, n, x: Value, source, what: str) -> Value:

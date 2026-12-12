@@ -243,7 +243,7 @@ def require_premises(cfg, info, confirmed: frozenset[str], reference_confirmed: 
     tuned = traced.ratios(arms.tuned_scale(cfg), set())
     for rule in rules.values():
         require_branch(rule, ratios, ("init_std", "multiplier"), confirmed)
-        require_branch(rule, tuned, STEP_FIELDS, reference_confirmed, tuned)
+        require_branch(rule, tuned, STEP_FIELDS, reference_confirmed, tuned, kwarg="reference_confirmed")
         require_branch(rule, ratios, STEP_FIELDS, confirmed, tuned, arms.reference_run(cfg))
     require_factor_branch(factor_branches(derivation), list(derivation.factors), ratios, confirmed)
 

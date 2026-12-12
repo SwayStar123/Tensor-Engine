@@ -171,7 +171,7 @@ class Rung(Choice):
 
 
 # `validate` function name -> the assumptions it checks (its ``checks``), held here so a rung reads without torch
-CHECKS = {"floor_branch": ("floored divisor base branch",), "dense_gradient_support": ("dense gradient support",),
+CHECKS = {"floor_branch": ("floored divisor eps-free branch", "floored divisor floor-bound branch"), "dense_gradient_support": ("dense gradient support",),
           "bounded_radial_share": ("bounded radial share",), "fixed_id_law": ("fixed id law",),
           "row_memory": ("row memory",), "row_step_hits": ("row step hits",),
           "spread_attention": ("spread attention",), "use_sum_noncancellation": ("use-sum noncancellation",),
@@ -283,7 +283,7 @@ class Stated:
                 raise ValueError(f"{self.name}: references names {name!r}, not a registered claim")
             if self.name not in CLAIMS[name].discharges:
                 raise ValueError(f"{self.name}: claim {name!r} does not declare that it discharges this assumption")
-        if self.check and self.name not in CHECKS.get(self.check, ()):
+        if self.check and (self.family or self.name) not in CHECKS.get(self.check, ()):
             raise ValueError(f"{self.name}: check {self.check!r} is not a validate function that checks this "
                              "assumption")
         if self.irreducible and (readers := sorted(n for n, c in CLAIMS.items() if self.name in c.premises)):
@@ -356,15 +356,16 @@ class Decision(Choice):
 @dataclass(frozen=True)
 class Decided:
     """An obligation the engine decided itself (`Derivation.decided`): its ``name``, ``outcome`` and ``reason`` (the
-    derivation, bound or failure)."""
+    derivation, bound or failure). A failed reading with a ``ray`` is refuted only on that witnessed ray."""
     name: str
     outcome: Decision
     reason: str
+    ray: str | None = None
 
     def __post_init__(self):
         object.__setattr__(self, "outcome", _parse(self.outcome, Decision, False, "decision"))
-        if not self.name or not self.reason:
-            raise ValueError(f"decided obligation {self.name!r}: a name and a reason")
+        if not self.name or not self.reason or (self.ray is not None and not isinstance(self.ray, str)):
+            raise ValueError(f"decided obligation {self.name!r}: a name and a reason, with an optional ray label")
 
 
 EXCHANGE_EXECUTION_ARITHMETIC = Stated(
@@ -618,7 +619,8 @@ def traced_power_law(axis: str, values: tuple) -> Stated:
                   f"{axis} = {', '.join(map(str, values))} (integers and scalars exact over the pair; at the "
                   "third build integers within one rounding, scalars exact or an exact power of such a traced "
                   "integer extent, else refused even if rounded; loaded tables within their sampling noise): a clamp "
-                  "outside these builds is not seen by the derivation. Setup on a target refuses one in its parameter "
+                  "outside these builds is not seen by the derivation (e.g. a sliding attention window wider than every "
+                  "traced key count reads as causal). Setup on a target refuses one in its parameter "
                   "shapes, FX operations or a value the trace reads in every build, at the target's example input "
                   "(`Traced.check_forward`); not one in a branch taken only for other input shapes.")
 
@@ -717,9 +719,13 @@ PRODUCT_SCALE_COEFFICIENT = Stated(
     "on paper, not in Lean): the coefficient and that delocalisation are assumed. Certified for a Gaussian source "
     "tall on the whole family (any g, any training), else read only through causal products with Q queries per "
     "orientation fixed along the axes the traced uses carry and d* >= 4Q - 2 at the base build, within "
-    "`backward_scale.band`. In training that Q counts the stated run length (`Assumptions.steps`): the premise is that "
-    "the run length is fixed, the certificate does not hold across a duration or batch transfer, which the engine does "
-    "not check. "
+    "`backward_scale.band`, or at init per token for a source used once whose downstream is token-separable into "
+    "per-entry loss laws, ln(3Q / delta) / fan nonincreasing along every family axis and eps < 1 from the base "
+    "build up, within band(1, aspect) (claims.PER_TOKEN_STEP0_BACKWARD, in Lean; the trained budget's Q is "
+    "unchanged): Q is the base build's per-step count, a batch transfer at fixed width is not checked (eps grows "
+    "like sqrt(log B / d*)). In training that Q counts the "
+    "stated run length (`Assumptions.steps`): the premise is that the run length is fixed, the certificate does not "
+    "hold across a duration or batch transfer, which the engine does not check. "
     "The skip-branch cross moment is not covered (`attained change not cancelled`).",
     summed=SUMMED_BACKWARD_NONCANCELLATION,
 )
@@ -876,6 +882,49 @@ SGD_PEAK = Stated(
     "derivation reads as attained (nondegeneracy, attained changes read as lower bounds) by their ratio. Also stated "
     "where the readings rest on a premise (`provenance.gradient_premises`): if it fails, another step may set the peak")
 
+NORMALISER_INIT_ATTAINED = Stated(
+    "normaliser input init order attained",
+    "the interval recurrence (`onset.Orders.interval_inputs`, P448 Theorem 1) reads a rule that falls in an input (a "
+    "normaliser dividing by it) at the input's init order too, taking the largest result: a lower bound on the input "
+    "only where that order is attained at init. Stated where the init attainment rows (`Derivation.attained_forward`) "
+    "do not show it")
+
+NORMALISER_INIT_ROWS = Stated(
+    "normaliser input init order attained by its rows",
+    "the interval read's lower bound at an input's init order (P448 Cor 3b (N1)): the init attainment rows "
+    "(`Derivation.attained_forward`) show that order attained, and training's change is strictly below it. Rests on "
+    "those rows' own premises (`Derivation.stated`: e.g. that correlated operands do not cancel), which an exactly "
+    "cancelling sum such as h - h breaks")
+
+INIT_KINK_DENSITY = Stated(
+    "init kinks at bounded density",
+    "the interval recurrence reads a kink's response to its input's step-1 change as for a bounded input density at "
+    "the kink; where the input is not an affine function of one Gaussian tensor (`scalar_maps.scalar_map_of`; a sum of "
+    "two is flagged too, its density bounded), its density there may be singular (a product unit's, log-singular; a "
+    "power's, kappa > 0) and a shift with a zero limit moves the kink's mean response by a log or an exponent more "
+    "(P452 Prop 5)")
+
+BOX_CORNER_PEAK = Stated(
+    "boxed rule peaks at a corner",
+    "the interval recurrence reads a rule over an input's [init order, upper order] box at the box's corners: the "
+    "largest value over the box for a max-plus rule (P448 Lemma 0), not shown for a rule with a min envelope or "
+    "damping min, which may peak inside (P448 section 3, candidate a); the centre probe (`solve._boxed`) checks one "
+    "point")
+
+NORMALISER_NO_CANCELLATION = Stated(
+    "normaliser input not cancelled, generic constants",
+    "where training's change of an input a rule falls in is not shown strictly below its init order (a tie, above it "
+    "or not comparable), the change cancels the init part only at isolated constants, as a critical lr multiplier "
+    "does (P448 Model D): the interval read's lower bound holds for generic constants. Below it strictly, with the "
+    "init order attained, Cor 3b (N1) certifies the bound")
+
+NORMALISER_ATTAINED = Stated(
+    "normaliser input attained",
+    "a rule falls in an input training has changed that nothing bounds below (exactly zero at init, a block's own "
+    "tensor at its earliest layer, or a box through which a stream's fixed point diverges): the recurrence reads it at "
+    "its upper order, an upper bound on the result only if the change is attained at that order (P448 Cor 3b (N3), "
+    "`onset.Orders.interval_inputs`)")
+
 # decided, never stated (`Derivation.decided`): the steps before a peak-sized step is attained (`solve._peak_onset`)
 PEAK_STEP_ONSET = Stated(
     "gradient-linear step onset",
@@ -907,11 +956,14 @@ EPS_DAMPED_ONSET = Stated(
     "eps-damped onset",
     "a step's eps is sized at the smallest gradient of its run (both gradient scales; where eps is per entry its row "
     "slices', also at each step of the split graph; each step of the onset recurrence: `solve.size_eps`), so it damps "
-    "no step; stated where it may still damp one: a reading is refused, not settled or exactly zero, a falling step "
-    "keeps eps at its sizing gradient (`calculus.FALLING_STEP`), a concat's column blocks it reads are not read, or a "
-    "step still damped lowers another's gradient below its eps. There the derived update is reached only once the "
-    "gradient grows back, which is not derived (a closed loop of damped steps stays damped at every fixed step in the "
-    "Tensor Programs limit)")
+    "no step where those readings are the exact scales (P452 T5 Thm 1: the exact scale decides); stated wherever that "
+    "is not certified: a reading not attained (`solve.EpsReading.upper`: a parameter's at either scale, a slice's in "
+    "the split evaluation, the seed by its law, an earliest layer's or a placed reads' lower bound not refined; a "
+    "regression's seed vanishes at a target meeting the init output's limit, Ex Z), refused, not settled, "
+    "exactly zero, a falling step's below its size (`calculus.FALLING_STEP`), a concat's column "
+    "blocks it reads are not read, or a step still damped lowers another's gradient below its eps. There the derived "
+    "update is reached only once the gradient grows back, which is not derived (a closed loop of damped steps stays "
+    "damped at every fixed step in the Tensor Programs limit)")
 
 EPS_BELOW_TRAINED_GRADIENT = Stated(
     "eps below the trained gradient",
@@ -945,8 +997,10 @@ ONSET_EPS_SCHEDULE = Stated(
 
 UNIT_LOSS_GRADIENT = Stated(
     "unit loss gradient per entry",
-    "the loss's derivative per entry of its growing input, before the reduction `Graph.loss` declares, is Theta(1); "
-    "cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2)")
+    "the loss's derivative per entry of its input, before the reduction `Graph.loss` declares, is Theta(1): read for "
+    "a growing input, and for a law other than cross-entropy (softmax - e_y, never zero) or a traced value (one), "
+    "whose derivative vanishes where the target meets the init output's limit (a regression to target 0 from a zero "
+    "limit: P452 Ex Z); cross-entropy over a scaled class dim is RMS classes^-1/2 (l1 at most 2)")
 
 AUXILIARY_SELECTOR_OBJECTIVE = Stated(
     "auxiliary selector objective",
@@ -1276,10 +1330,10 @@ PRODUCT_CHANGE_MOMENTS = Stated(
     "operands typically share kept axes (batch), and the mean over them is this assumption.",
 )
 
-def per_op(family: str, op: str, statement: str, consequence: tuple[str, ...]) -> Stated:
+def per_op(family: str, op: str, statement: str, consequence: tuple[str, ...], check: str = "") -> Stated:
     """A premise stated at op ``op`` (named `<family> at <op>`): the core keys its claims by ``family``
     (`claims.rests.by_family`)."""
-    return Stated(f"{family} at {op}", statement, consequence=consequence, family=family)
+    return Stated(f"{family} at {op}", statement, consequence=consequence, family=family, check=check)
 
 
 def bounded_input_range(op: str, fn: str, claims: tuple[str, ...]) -> Stated:
@@ -1634,7 +1688,9 @@ LIMITING_MEMBER_TAIL = Stated(
     "between two builds of the same counts over the same steps, else only where both lie there, each with the steps "
     "its trainer executes (floor or ceil of D / B; undeclared, a moved D / B with no declared rule, or a change of the "
     "tokens per step off the batch with one build's declared: refused). Coupled L2's operand g + lambda W is live on unselected members, with no law in c: it transfers only "
-    "between builds of the same counts.")
+    "between builds of the same counts. The batch and duration schedule's minibatch statistics at the member's count "
+    "(normal approximation, every step selecting it) rest on the same condition as a stated premise only: no check or "
+    "transfer refusal reads it for them.")
 
 ROUTED_SIGN_COHERENCE = Stated(
     "routed sign coherence",
@@ -2057,15 +2113,23 @@ def floor_rows_above_eps(name: str, sources: list[str]) -> Stated:
 
 
 def floor_branch(name: str, bound: bool, bases: str) -> Stated:
-    """The side of its floor ``name``'s mean base moment is read on (`primitives.base.floor_bound`), stated where the
-    branches' exponents differ (`floor_read`); ``bases``: what it is read from."""
+    """The side of its floor op ``name``'s mean base moment is read on (`primitives.base.floor_bound`), wherever its
+    rules read the floor (`floor_read`); ``bases``: what it is read from. The core keys it by the rules' reading
+    (`floor_reading`, `claims.rests.by_reading`)."""
     side, branch = ("at most", "floor-bound") if bound else ("above", "eps-free")
-    return Stated("floored divisor base branch",
-                  f"{name}: at the base build the mean of its rows' normalising second moment is {side} its epsilon: "
-                  f"the rules read the {branch} branch, whose exponents differ from the other's along the axes the "
-                  f"moment moves on, up to its recorded crossover (past it undetermined). Read from {bases}, with the "
-                  "data's scale, the init constants and every other base constant the rules leave open at 1.",
-                  check="floor_branch")
+    statement = (f"{name}: at the base build the mean of its rows' normalising second moment is {side} its epsilon: "
+                 f"the rules read the {branch} branch, along the axes the moment moves on up to its recorded crossover "
+                 f"(past it undetermined). Read from {bases}, with the data's scale, the init constants and every "
+                 "other base constant the rules leave open at 1.")
+    if bound:
+        return per_op("floored divisor floor-bound branch", name, statement, (), check="floor_branch")
+    return per_op("floored divisor eps-free branch", name, statement, (), check="floor_branch")
+
+
+def floor_reading(bound: bool) -> str:
+    """The rules' reading of a floored divisor's branch, as the core keys its premise (`Core/Linear.lean`'s
+    `floorReading`)."""
+    return f"floor_bound={int(bound)}"
 
 
 # What reading a floored normaliser as a scale symmetry rests on (`primitives.norm.Norm.exactly_scale_free`).
@@ -2084,6 +2148,13 @@ NORMALISER_TAIL = Stated(
     "(E ||x||^-2) and that mean square's particle estimate (variance E ||x||^-4) are finite at the checked d > 4 (d > 8 "
     "under a step linear in the gradient, whose b reads that gradient twice); a lower order's order-k derivative term "
     "needs d > 2k for its mean square and d > 4k for its estimate, unchecked.")
+# `Act.vanishing_order`: its certified zero set covers inputs in [-8, 8] only
+ACT_ZEROS_IN_RANGE = Stated(
+    "activation zeros in range",
+    "an activation's vanishing order is read from its certified zero set on inputs in [-8, 8] (`vanish`): none there "
+    "reads as infinite, one simple zero at 0 as its input's order. A zero or a decay toward 0 beyond 8 (in the "
+    "activation's input units; sigmoid, exp and softplus below -8) would add the input law's mass there to the "
+    "small-ball probability; that mass is assumed negligible, unchecked.")
 # `norm._tail_guard` where the limit keeps eps (a statistic of width order 0) and the input's order is at most the threshold
 FIXED_EPS_PARTICLES = Stated(
     "fixed-eps particles",
@@ -2259,11 +2330,9 @@ BOUNDED_RADIAL_SHARE = Stated(
 
 BOUNDED_CENTRED_SHARE = Stated(
     "bounded centred share",
-    "a centred norm's output gradient u (gain times dy) keeps its share in span{1, y} below a constant c < 1 (1 the "
-    "constant over the centred entries, y the normalised output; `layer_norm_backward` annihilates the first exactly and "
-    "shrinks the second by eps / (ms + eps)), so the input gradient is u over the centred input's divisor (exact in "
-    "exponent); a consumer summing or averaging the output over the "
-    "centred entries, or reading its magnitude (a loss on it), breaks this: over-estimate, stable")
+    "The centred input keeps a nonvanishing share of its RMS, so its RMS gives the divisor's order. "
+    "The gain-weighted cotangent keeps a nonvanishing share outside the constant and radial directions "
+    "(centring removes the first; eps / (ms + eps) attenuates the second).")
 
 SHARED_BATCH_MEAN = Stated(
     "shared batch mean",
@@ -2468,6 +2537,9 @@ class Assumptions:
         its optimizer (`Optimizer.structure_for`). ALIGNED fits SGD and Adam; FLAT orthogonalised updates (Muon,
         MuonH), whose same Frobenius size acts sqrt(min(fan_in, fan_out)) more weakly; INDEPENDENT acts like a
         random matrix. update_alignment: the structure of a parameter with no entry (a bare `derive`).
+    transforms: each such parameter's transform descriptor (`calculus.Transform.descriptor`), whose structure and
+        rank the verified core decides; only certificates read it (their `xf` lines). A structure or rank set
+        otherwise has none.
     propagation: how a fixed initial W acts on a *change* of its input (`Propagation`): the share of the change that
         was built through W^T, per use. None (default): derived from the graph and the parameterization by
         `derive` / `evaluate` (`provenance.derive_propagation`); rule-level calls read it as fully built
@@ -2549,10 +2621,11 @@ class Assumptions:
         bound, `provenance.CopySum.bound`). An averaged count (`graph.AVERAGED`: attention's keys, a pool's block, a
         delta rule's memory, a route's top k): the average over a growing count is read as a
         coherent (LLN) sum, its Cauchy-Schwarz bound (`provenance.COHERENT_AVERAGE`). None (default): derived from the
-        graph's structure by `derive` (`provenance.coherent_reads`); a tuple overrides it, naming dims of
+        graph's structure by `derive` (`provenance.coherent_reads`; an undecided sum coherent,
+        `provenance.UNDECIDED_SUMS`); a tuple overrides it, naming dims of
         `rules.coherence_dims` (`provenance.CopySum.over` for a sum over copies) and, for a linear use or a delta rule's
-        keys (one verdict), every growing summed one; one leaving out a bounded copy sum or the averaged count of a
-        meeting average refuses.
+        keys (one verdict), every growing summed one; one leaving out a bounded copy sum, the averaged count of a
+        meeting average or an undecided sum refuses.
     across_overlaps: per coherent average reading its score-value covariance (`RuleSet.reads_logits`), the exponent of
         P^1/2 of its input's Gram (P36, `provenance.GRAM_ACROSS_POSITIONS`). None (default): derived
         (`provenance.across_overlaps`); a tuple overrides it (an average not read coherent refuses).
@@ -2577,6 +2650,7 @@ class Assumptions:
     update_alignment: Structure | Beta = field(default=Structure.ALIGNED, metadata=UNNAMED)
     structures: tuple[tuple[str, Structure | Beta], ...] = field(
         default=(), metadata={"names": "param", "fallback": "update_alignment"})
+    transforms: tuple[tuple[str, str], ...] = field(default=(), metadata={"names": "param"})
     propagation: Propagation | None = field(default=None, metadata={"nested": Propagation})
     activation_alignment: Coherence = field(default=Coherence.ALIGNED, metadata=UNNAMED)
     activation_alignments: tuple[tuple[str, Coherence], ...] = field(

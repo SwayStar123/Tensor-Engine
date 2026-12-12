@@ -45,6 +45,16 @@ lemma centred_integral {m : Ω → ℝ} {q : ℝ} (hq : 0 < q) (hm : Measurable 
   rw [integral_sub (hi.div_const q) (integrable_const _), integral_div, hmq]
   simp [hq.ne']
 
+/-- The centred mask is in L². -/
+lemma centred_memLp {m : Ω → ℝ} {q : ℝ} (hq : 0 < q) (hm : Measurable m) (h01 : ∀ ω, m ω = 0 ∨ m ω = 1) :
+    MemLp (fun ω => m ω / q - 1) 2 := by
+  refine MemLp.of_bound ((hm.div_const q).sub_const 1).aestronglyMeasurable (1 / q + 1)
+    (Filter.Eventually.of_forall fun ω => ?_)
+  have hinv : 0 ≤ 1 / q := by positivity
+  rcases h01 ω with h | h
+  · rw [h, zero_div, zero_sub, norm_neg, norm_one]; linarith
+  · rw [h, Real.norm_eq_abs, abs_le]; constructor <;> linarith
+
 /-- The centred mask has second moment `(1 - q) / q`. -/
 lemma centred_sq_integral {m : Ω → ℝ} {q : ℝ} (hq : 0 < q) (hm : Measurable m)
     (h01 : ∀ ω, m ω = 0 ∨ m ω = 1) (hmq : ∫ ω, m ω = q) :

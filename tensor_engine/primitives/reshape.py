@@ -10,7 +10,6 @@ from numbers import Integral
 import numpy as np
 
 from .. import coordinates, lineage, rulelang
-from ..assumptions import REPEATED_SELECTION
 from ..capture import Law
 from ..errors import LimitRefusal, UnlinkedAxes, UnsupportedMeasurementError
 from ..exponents import ONE
@@ -316,9 +315,6 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
                      Fail("{name}: the scatter backward needs an injective selection, but the output outgrows "
                           "the input")),))
     claims = rule_set.claims()
-
-    def own_stated(self, op, assumptions=None):
-        return super().own_stated(op, assumptions) + ((REPEATED_SELECTION,) if repeats_positions(op) else ())
 
     def init_rows(self, op, over, rows):
         x = op.inputs[0]            # a plain regroup of every feature: a row holds the same entries

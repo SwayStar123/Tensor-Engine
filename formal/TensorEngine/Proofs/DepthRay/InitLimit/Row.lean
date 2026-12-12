@@ -1,5 +1,5 @@
 import Mathlib.Probability.Independence.Integration
-import TensorEngine.Proofs.ElementwiseBasic
+import TensorEngine.Proofs.GaussMoments
 import TensorEngine.Proofs.Limits.Gaussian
 import TensorEngine.Proofs.Programs.Gauss
 import TensorEngine.Proofs.Programs.Stability.Basic

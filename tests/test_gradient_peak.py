@@ -91,7 +91,7 @@ def gated_mix(readout: bool = True) -> Graph:
     gate = g.act(g.linear(g.input("tokens", vocab), n, "W_gate"), "sigmoid")
     mixed = g.mix(gate, g.input("v", (n, m), "dense"), n, "mix")
     if readout:
-        g.loss(g.linear(mixed, vocab, "W_out"))
+        g.loss(g.linear(mixed, vocab, "W_out"), CROSS_ENTROPY)
     else:
         g.loss(mixed, CROSS_ENTROPY)
     return g

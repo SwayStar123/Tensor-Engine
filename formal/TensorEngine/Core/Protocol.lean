@@ -34,4 +34,13 @@ def repeatP {α : Type} (p : Parser α) : Nat → Parser (List α)
     let a ← p
     pure (a :: (← repeatP p k))
 
+def flag : Parser Bool := do
+  match ← token with
+  | "0" => pure false
+  | "1" => pure true
+  | t => throw s!"expected a flag 0 or 1, got '{t}'"
+
+/-- `<n> <id>…`. -/
+def ids : Parser (List Nat) := do repeatP nat (← nat)
+
 end TensorEngine.Core.Protocol

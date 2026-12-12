@@ -65,6 +65,8 @@ def expr(n, names: dict | None = None) -> str:
     if isinstance(n, Change):
         return f"(.change {n.index})"
     if isinstance(n, Var):
+        if n.name == "rank":     # `Proofs/Core/Rank.lean`'s `rank_unread` covers only `updateGains`' read of it
+            raise ValueError("Var('rank') outside UpdateGains' rank argument")
         return f"(.var .{camel(n.name)})"
     if isinstance(n, Item):
         slot = "none" if n.slot is None else f"(some {_string(n.slot)})"
@@ -142,8 +144,9 @@ def expr(n, names: dict | None = None) -> str:
         return expr(n.e, names)
     if isinstance(n, UpdateGains):
         _rank_argument(n.rank)
+        rank = "(.var .rank)" if isinstance(n.rank, Var) and n.rank.name == "rank" else expr(n.rank, names)
         return (f"(.updateGains {expr(n.fan_in, names)} {expr(n.fan_out, names)} {str_(n.how)} "
-                f"{expr(n.positions, names)} {expr(n.rank, names)} {_string(n.part)})")
+                f"{expr(n.positions, names)} {rank} {_string(n.part)})")
     if isinstance(n, SumGains):
         return f"(.sumGains {expr(n.size, names)} {str_(n.how)})"
     if isinstance(n, PropagationGain):

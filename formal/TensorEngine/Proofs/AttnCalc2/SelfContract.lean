@@ -9,7 +9,7 @@ import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.OpsReal
-import TensorEngine.Proofs.SumsBasic
+import TensorEngine.Proofs.Gram
 
 open Finset MeasureTheory ProbabilityTheory
 
@@ -32,7 +32,7 @@ theorem self_contract_second_moment {Ω : Type*} [MeasureSpace Ω] [IsProbabilit
     congr 2
     exact Finset.sum_congr rfl fun c _ => by ring
   simp only [hS]
-  rw [integral_const_mul, integral_sq_sum (fun c ω => x q c ω ^ 2) hint]
+  rw [integral_const_mul, Gram.expand_sum (fun c ω => x q c ω ^ 2) hint]
   congr 1
   have hinner : ∀ c, ∑ c', ∫ ω, x q c ω ^ 2 * x q c' ω ^ 2
       = (d : ℝ) * s ^ 4 + (κ - 1) * s ^ 4 := by

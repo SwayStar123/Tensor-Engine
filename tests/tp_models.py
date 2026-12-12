@@ -5,7 +5,8 @@
 from tensor_engine.objectives import CROSS_ENTROPY
 from fractions import Fraction
 
-from tensor_engine import Graph, Mono
+from tensor_engine import Chain, Graph, Mono
+from tensor_engine.calculus import Kronecker
 
 
 def mlp_zero_readout() -> Graph:
@@ -261,3 +262,7 @@ def tied_depth_writes(prefix: str = "", writes: int = 1, final_norm: bool = True
     head = {"shared": prefix + "embed", "scale": None} if tied else {}
     g.loss(g.linear(x, vocab, prefix + "head", **head), CROSS_ENTROPY)
     return g
+
+
+# Shampoo2 with its root refreshed every step: matched memory (`Kronecker.matched_memory`)
+SHAMPOO2_EVERY_STEP = Chain(Kronecker(Fraction(1, 2), Fraction(1, 2), every=1), "shampoo2 every step")

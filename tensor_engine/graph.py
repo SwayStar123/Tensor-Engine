@@ -69,6 +69,11 @@ def total_size(dims: tuple[Dim, ...]) -> Mono:
 CountExpr = Union[None, int, str, tuple, Dim]
 
 
+def conv_extent(source, kernel: int, stride: int, padding: int, dilation: int) -> tuple:
+    """A convolution's output extent over ``source`` positions, as an add / floordiv expression."""
+    return ("add", ("floordiv", ("add", source, 2 * padding - dilation * (kernel - 1) - 1), stride), 1)
+
+
 def count_value(expr: CountExpr, leaf) -> int:
     """The value of a count or traced extent expression; ``leaf`` gives that of a graph input's axis
     ``("input", name, axis)``, of a `Dim` (its size), of None (the sequence length) and of "batch"."""
@@ -92,8 +97,7 @@ def count_value(expr: CountExpr, leaf) -> int:
     if kind == "mod":
         return values[0] % values[1]
     if kind == "conv":
-        source, kernel, stride, padding, dilation = values
-        return (source + 2 * padding - dilation * (kernel - 1) - 1) // stride + 1
+        return count_value(conv_extent(*values), leaf)
     if kind == "pool":
         source, kernel, stride, padding, dilation, ceil_mode = values
         output = (source + 2 * padding - dilation * (kernel - 1) - 1 + (stride - 1 if ceil_mode else 0)) // stride + 1
@@ -367,6 +371,7 @@ class Op:
 
 ONE_HOT, POSITION_INDEX, DENSE = "one_hot", "position_index", "dense"     # input encodings (`torch_ops.ENCODINGS`)
 INPUT_ENCODINGS = (ONE_HOT, POSITION_INDEX, DENSE)    # `Graph.input`
+LAW_RHO = frozenset({ONE_HOT, POSITION_INDEX})    # encodings whose law gives their position correlation (DENSE: assumed)
 # what a graph input is: the model's data, or one the frontend made from fixed tables (a feature map, a fixed
 # projection) whose entries a map with a cap bounds ("capped_map") or nothing derived bounds ("fixed_map")
 INPUT_ORIGINS = ("data", "capped_map", "fixed_map")
@@ -743,7 +748,8 @@ class Graph:
                 op.attrs["free_axes"] = (axis,) if set(rates) <= set(op.free_axes) else ()
             if op.own_pairs is not None:
                 own = op.own_pairs
-                op.own_pairs = own._replace(keys=mapped(own.keys), queries=mapped(own.queries))
+                op.own_pairs = own._replace(keys=mapped(own.keys),
+                                            queries=None if own.queries is None else mapped(own.queries))
         rederive_positions(g)
         return g
 
@@ -956,6 +962,21 @@ class Graph:
     def free_scales(self) -> list[Op]:
         """Ops carrying a multiplier the engine must derive (``factor=None``)."""
         return [op for op in self.ops if op.is_free_scale]
+
+
+def graph_inputs(ts) -> list[Tensor]:
+    """The graph inputs ``ts`` are computed from."""
+    seen, stack, found = set(), list(ts), []
+    while stack:
+        t = stack.pop()
+        if t.name in seen:
+            continue
+        seen.add(t.name)
+        if t.producer is None:
+            found.append(t)
+        else:
+            stack.extend(t.producer.inputs)
+    return found
 
 
 # The op builders (`Graph.linear`, `Graph.norm`, ...) are defined by the primitives (`tensor_engine.primitives`), one

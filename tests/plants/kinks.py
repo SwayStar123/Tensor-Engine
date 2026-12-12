@@ -1,6 +1,6 @@
-"""Plants of the kink check (`kinks.check_kinks`): undeclared jumps of phi' and phi, a non-finite phi', a jump just
-above the band, a kink past an off-grid domain edge, no domain, a declared kink at the domain's edge or where
-nothing jumps."""
+"""Plants of the kink check (`kinks.check_kinks`, its `_step` and `_jumps`): undeclared jumps of phi' and phi, a
+non-finite phi', a jump just above the band, a kink past an off-grid domain edge, no domain, a declared kink at the
+domain's edge or where nothing jumps."""
 from __future__ import annotations
 
 import torch
@@ -29,6 +29,14 @@ def _nowhere(x):
     return x * float("nan")
 
 
+# (x, phi, phi') points: the line phi = x (clean), and pairs / spans where phi' or phi jumps
+_LINE = ((0.0, 0.0, 1.0), (0.5, 0.5, 1.0), (1.0, 1.0, 1.0))
+_SLOPE_JUMP = ((0.0, 0.0, 0.0), (1e-3, 0.0, 1.0))
+_VALUE_JUMP = ((0.0, 0.0, 1.0), (1e-3, 1.0, 1.0))
+_SLOPE_PEAK = ((0.0, 0.0, 0.0), (0.5, 0.25, 1.0), (1.0, 0.0, 0.0))
+_VALUE_STEP = ((0.0, 0.0, 1.0), (0.5, 0.5, 1.0), (1.0, 2.0, 1.0))
+
+
 PLANTS = {
     "tensor_engine.kinks:check_kinks": (
         Plant(lambda: kinks.check_kinks(torch.relu, ()), lambda: kinks.check_kinks(torch.relu, (0.0,))),
@@ -40,4 +48,10 @@ PLANTS = {
         Plant(lambda: kinks.check_kinks(_nowhere, ()), lambda: kinks.check_kinks(torch.tanh, ())),
         Plant(lambda: kinks.check_kinks(torch.sqrt, (0.0,)), lambda: kinks.check_kinks(torch.sqrt, ())),  # its edge
         Plant(lambda: kinks.check_kinks(torch.tanh, (0.0,)), lambda: kinks.check_kinks(torch.tanh, ()))),
+    "tensor_engine.kinks:_step": (
+        Plant(lambda: kinks._step(*_SLOPE_JUMP), lambda: kinks._step(*_LINE[:2])),
+        Plant(lambda: kinks._step(*_VALUE_JUMP), lambda: kinks._step(*_LINE[:2]))),
+    "tensor_engine.kinks:_jumps": (
+        Plant(lambda: kinks._jumps(_SLOPE_PEAK), lambda: kinks._jumps(_LINE)),
+        Plant(lambda: kinks._jumps(_VALUE_STEP), lambda: kinks._jumps(_LINE))),
 }

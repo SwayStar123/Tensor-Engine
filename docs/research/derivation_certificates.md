@@ -15,43 +15,57 @@ Trusted: the bound lines, the generated rule sets (`Rules/Gen.lean`) and the cla
 (`Generated/Rests.lean`, from every `Stated`). The bound lines: the graph IR (`op`/`var`: each op's inputs, their
 declared encodings, output, stream, factor, own-change budget and fields, each variable's kind and owner), which
 `frontend.trace` builds and checks equal to the module in Python (differential tests, not Lean), and the derivation's
-axis, assumptions (enabled desiderata included), lex order, pins, stated premises and decided list. Their SHA-256
+axis (a ray's rates included), assumptions (enabled desiderata included), each parameter's transform descriptor (`xf`,
+`Transform.descriptor`), lex order, pins, stated premises and decided list. Their SHA-256
 (computed in Lean) is echoed; `check` refuses any other, a verdict set other than the solve's solved and pinned
 exponents, and a certified value other than the engine's.
 
 Checked: each row is rebuilt from the graph and a replay of the Lean rule model (`Rules/Model.lean`) or rejected; call
 fields come from the graph's op; a call's parameter scales and input changes are fixed by its op, direction and channel,
 and a rule or require call leaves out no input change its channel has; what the engine decides (an exact point, a copy
-axis or deviations, an attained update, a desideratum's coverage, `Linear.decided` reads) is rejected in the strict
-check, naming the decider; facts the core decides itself are not: lookup input from the bound graph (`Core/Lookup.lean`,
-the op line's `selects` ignored); pins are uncertified (no chained certificate); `x*` satisfies every row; the steps
-follow the bound order.
+axis or deviations, an update the core does not show attained, `Linear.decided` reads) is rejected in the strict
+check, naming the decider; facts the core decides itself are not: init coherence (`Core/Coherence.lean`), an attained
+update (`Core/Gradient.lean`), a non-contraction's share (`Env.shareFree`), a lower-bound row's share (read at none), lookup input from the bound graph (`Core/Lookup.lean`,
+the op line's `selects` ignored), update structure and rank from the `xf` lines (`Core/Structure.lean`,
+`Core/Rank.lean`, the engine's own source; `st` and `ur` ignored there, but an exact rank's value, which only `ur`
+carries), a whole propagation gain's share at its bound 1 in an upper-bound position (below) and desideratum coverage
+(below); pins are uncertified (no chained certificate); `x*` satisfies
+every row; the steps follow the bound order.
 
 Completeness: the core rebuilds the rows the recipe imposes from the bound graph (`required`): each capped variable's
 bound; per owning op, the terms (own and emitted) and requires of its recipe calls in every channel the variable's rows
 are built from; each mapped parameter's step bound. Every coefficient is uncertified on a missing recipe call, a
 replay error, a rebuilt row reading a forward scale negatively, a unit tensor, split forward reads, a variable kind
-outside the recipe, and in the strict check a copy axis or a decided coverage; and on `x*` violating a rebuilt row
+outside the recipe, and in the strict check a copy axis; and on `x*` violating a rebuilt row
 (plants `missing`, `Dlocal[W_out]`). Trusted: the rebuild is the checker's own replay, not proved equal to the
-engine's LP; the op lines' `reads` (operands past the inputs, `rules.operands`), `budget`, `unit`, `mapped` and
-`split` are Python analyses.
+engine's LP; the op lines' `reads` (operands past the inputs, `rules.operands`), `budget`, `unit`, `mapped`,
+`split`, `draw`, `psum`, `loss`, `sends`, `csum`, `osum` and `live` are Python analyses.
+
+Desideratum coverage (`Cert.uncovered`, spec `Desired`): an op is covered when outside a stream, with own change
+terms, every recipe call replays and is attained (no claim it reads, logged as the engine logs them, is an unattained
+reading: `Generated/Readings.lean`), and its own change reads no update unless the attained update is accepted. Each
+covered op's rows are imposed; on an uncovered op a row `x*` misses is a rejection, one it meets is imposed. Refused:
+inherited-only and carried terms, so on the zoo the core covers a subset of the engine's (`covered`, tested). The
+nondegenerate desideratum is refused at every logged call taking a `regime` branch or not replaying (its rows come only
+from those reads). Trusted: the readings' `attained` bits (`positivity`), and own terms taken raw where the engine
+lowers them (a weaker disjunction, met by `x*` or refused).
 
 ## Rows
 
 | `why` | checked |
 |---|---|
 | `rule var calls` | `var` is owned by the calls' op (its stream for stream kinds); the row is a replayed term in `var`'s channel minus `var`; a `D` row's calls are complete and read no attained change |
-| `rule A<c> calls` | as above, from calls reading each input at its attained part (`solve._attained_change`); a live update is a decided read (`solve.unattained_gradients`) |
+| `rule A<c> calls` | as above, from calls reading each input at its attained part (`solve._attained_change`), their terms replayed at share none (requires at the call's own replay); a live update the core does not show attained is a decided read (`solve.unattained_gradients`) |
 | `require calls` | the row is a replayed require of complete calls |
 | `bound var` | `var`'s kind is one the recipe caps; the row is `var ≤ 0` |
-| `desideratum non_lazy` | enabled (`assume ds`), on `non-lazy tensors` stated; its coverage is decided (strict: rejected); rebuilt as `1 + f - budget - o` from the op's forward term and single own-change term (complete shared and local calls), outside a stream |
+| `desideratum non_lazy` | enabled (`assume ds`), on `non-lazy tensors` stated; rebuilt as `1 + f - budget - o` from the op's forward term (its exact term where its inputs are exact) and single own-change term (complete shared and local calls at exact inputs), outside a stream |
 | `none reason` | masked |
 
 A replay rejects: a call key the op fixes, `$` outside unknown slots, unknowns not of the op's own tensors, noise
 channels, a read the engine decided, an `orElse` whose first operand compares an unknown, and any claim (untaken `ite`
 conditions and an empty `orElse` first operand included) whose premise is unstated or decided.
 
-## Proved (`Proofs/Core/Cert.lean`, `Proofs/Core/Replay.lean`)
+## Proved (`Proofs/Core/Cert.lean`, `Proofs/Core/Verdict.lean`, `Proofs/Core/Replay.lean`)
 
 `certified`: a coefficient the report certifies is `LexMax` over the listed rows plus the rows `required` rebuilds
 (holding every `Imposed` row, `Rebuilt` holding) in its closure order without pins, and over its masked LP, every row
@@ -62,8 +76,27 @@ coefficient whether its rows' replays stay in the fragment.
 Unproved: replays through `maxOf`, `prune`, `effectiveCount`, `saturate`, `updateGains`, `sumGains`, `propagationGain`
 and condition `le` (admitted by `Expr.linear` when untainted): `syntactic` in the report. `Proofs/Core/Lookup.lean`:
 every replayed call reads `selects` as `Lookup.selects` decides it (`fieldsOf_selects`), which holds exactly for a graph
-input of a lookup encoding (`selects_iff`); the declared encoding is trusted. Other decided facts have no core checker
-yet (init coherence, floor bound, update structure, update attained, `measurable.independent_where_read`);
+input of a lookup encoding (`selects_iff`); the declared encoding is trusted. `Proofs/Core/Structure.lean`: the
+structure decision is the table `Spec` (`decide_sound`, `Spec.deterministic`), three readings fact-premised, the other
+flat and sign ones resting on stated premises; a replay reads it wherever an `xf` line is (`structureOf_withStructures`,
+`fieldsOf_xf`); the descriptor is trusted. `Proofs/Core/Rank.lean`: the rank decision is the table `RankSpec`
+(`rank_sound`, `RankSpec.deterministic`): none off a flat update, which the rule model's gain does not read
+(`rank_unread`), the balanced rank-one step's one fact-premised, the other flat caps resting on stated rank premises; a
+replay reads it on the axis line's ray wherever an `xf` rank is not exact (`rankOf_withRanks`, `fieldsOf_rank`).
+`Proofs/Core/Share.lean`: a replay reads the stated shares and `prd` (`shareOf_replay`). The one share read not decided
+is a whole gain's at share 1 where its terms reach the rule's summed or unchanged (`decided_whole_share`): the gain there
+is at least at any share at most 1 or none (`propagationGain_le_whole`), so such a replay is marked bound
+(`Expr.overstated`, `whole_share_bound`) and bounds no lower-bound row (`boundRead`): a `lower` replay drops an over-stated `cat` part
+(`Expr.dropOver`, trusted to keep a sublist of terms); attainment reads every branch of a covered read (`attainedRun`).
+A floored divisor's branch (`Core/Linear.lean`, `floorExact`; `Proofs/Core/Floor.lean`): the divisor is at least √m and √eps, so each branch over-states the divisor's reading and the smaller is its limit (trusted, `primitives.norm.through_floor`). A branch termwise below the other by a constant is that limit, not read (`floorExact_below`); another is covered in a monotone position and marked bound like the share (`floor_read_decided`, `floor_read_overstated`), and is read anywhere on its stated per-op premise (`floored divisor <eps-free|floor-bound> branch at <op>`, keyed by the reading `floor_bound=<0|1>` in `Generated.readingsAt`; `floorPremised_stated`); the premise text matching the op line's `floor_bound` is trusted. A gain whose fan-in is at most its fan-out with share at most 1 is free (`propagationGainPart_share_free`: its value is
+the CLT half, whatever the share). A lower-bound row replays at share none, a lower bound on the gain at any share
+(`lower_share_le`), read attained as `linear_init_forward` (trusted: the true gain reaches the CLT half at any share). `Proofs/Core/Coherence.lean`: an op the core reads CLT sums only over parameter-paired coordinates
+of a sign-symmetric draw no read tensor depends on (`decide_sound`); `draw` and `psum` are trusted.
+`Proofs/Core/Gradient.lean`: a parameter shown attained has a use attaining it, reached from a loss input along edges
+each attained (`updateAttained_sound`); an edge or use is attained where its backward or `param_activation` rule
+replays at unit scales on attained readings (`Attained.gradNode`, every branch's claims where a decided fact picks the
+branch); the readings, `sends`, `csum`, `osum`, `live` and `loss` are trusted. Other decided facts have no core
+checker yet (a contraction's share in an upper-bound row, `measurable.independent_where_read`);
 `parameterize` is not certified; credit does not follow certification yet.
 
 Duals: each step's are re-solved over the rows the strict check accepts, with only earlier steps so certified fixed

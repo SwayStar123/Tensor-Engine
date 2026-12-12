@@ -24,7 +24,6 @@ import TensorEngine.Proofs.Blocks.AttnWitness
 import TensorEngine.Proofs.Blocks.MoeGroup
 import TensorEngine.Proofs.Blocks.SingleUse
 import TensorEngine.Proofs.Blocks.TopK
-import TensorEngine.Proofs.Programs.NonSmooth.MlpInit
 
 open MeasureTheory ProbabilityTheory Filter Topology
 
@@ -195,7 +194,7 @@ lemma bell_router {D : ℕ} (S : Spec D) {t : ℕ} (ht : 0 < t) (htr0 : S.tr 0 =
   have h3 : ∀ x : ℝ, (1 / Real.sqrt (S.dI (S.mat t)) * x) ^ 2 = (1 / S.dI (S.mat t)) * x ^ 2 := fun x => by
     rw [mul_pow, div_pow, one_pow, Real.sq_sqrt (by positivity)]
   simp_rw [h3]
-  rw [integral_const_mul, gauss_sq, mul_one]
+  rw [integral_const_mul, integral_sq_std, mul_one]
 
 /-! ### The no-atom hypothesis, discharged -/
 

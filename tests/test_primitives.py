@@ -344,6 +344,7 @@ def _carried(derivation, stated):
 EPS_EDGE = "eps edge: a step sized by eps alone reads its gradient's premises (a failure can only shrink the change)"
 CROSSED_ROW = "change-row crossing: a rule reads every premise on the change rows it crosses, no per-term logs"
 ROUTED_CLOSURE = "routed closure: an upper-side coherence failure reaches the router and readout through trained scales"
+BROAD = "broad export: an op premise no row logs sits on all its op's rows (`BROAD_PREMISE_EXPORT`)"
 OVER_CARRIES = {
     **{("attention", case, "contract"): ({"R", "W_v"}, EPS_EDGE)
        for case in ("self_attention", "causal", "growing_window", "blocks", "growing_topk")},
@@ -359,6 +360,13 @@ OVER_CARRIES = {
     ("tested use swapped", "growing_fan_out"): ({"W"}, CROSSED_ROW),
     ("routed", "growing_member_fan_out"): ({"R", "router"}, ROUTED_CLOSURE),
     ("routed", "fixed_member_fan_out"): ({"B", "R", "router"}, ROUTED_CLOSURE),
+    ("batch statistics", "batch_norm_1d"): ({"bn2.bias", "down.weight"}, BROAD),
+    ("batch statistics", "batch_norm_2d"): ({"bn2.bias", "fc.weight"}, BROAD),
+    ("batch statistics", "l2_over_batch"): ({"down.weight"}, BROAD),
+    # premises (not parameters) on the embedding beyond the position table's sum: W_h's forward premises
+    ("position table", "embed"): ({"random forward independence", "vanishing Z-dot"}, BROAD),
+    ("carried relu", "u"): ({"R", "W", "n"}, EPS_EDGE),
+    ("carried relu", "w"): ({"R", "U", "n"}, EPS_EDGE),
 }
 
 

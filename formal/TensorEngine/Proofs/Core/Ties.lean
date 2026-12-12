@@ -20,7 +20,8 @@
    Not covered: rounding (`EXACT_COPIES`), the text protocol, stream feedback edges (`eval` runs each op once; the
    decision reads every op whatever its order), and the engine's reading of the tied update's pairing with a tested
    activation's copy deviation (read whole, `COPY_TIE_PAIRING`). -/
-import Mathlib
+import Mathlib.Analysis.Calculus.FDeriv.Equiv
+import Mathlib.Analysis.Calculus.Gradient.Basic
 import TensorEngine.Core.Ties
 
 namespace TensorEngine.Core.Ties

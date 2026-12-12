@@ -17,7 +17,7 @@ def statedTable : List (String × List String) :=
    ("hyper_residual", ["mixing independent of the writes", "product change moments"]),
    ("keymask", ["selection fixed over a step", "balanced exposure"]),
    ("lerp", ["product change moments"]),
-   ("mix", ["orthogonal mixed terms", "product change moments"]),
+   ("mix", ["product change moments"]),
    ("mul", ["product change moments"]),
    ("norm", ["bounded radial share"]),
    ("pool", ["spread pooling", "product change moments"]),

@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import ADEMAMIX, MARS, MARS_LION, MARS_SHAMPOO, derive_for, parameterize, step_correlation
+from tensor_engine import ADEMAMIX, MARS, MARS_LION, MARS_SHAMPOO, derive_for, parameterize
 from tensor_engine.calculus import Chain, Elementwise, Identity
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.linear_filter import Filter
@@ -28,7 +28,7 @@ FILTERS = {
 
 @pytest.mark.parametrize("name", FILTERS)
 def test_filter_statistics_are_the_brute_force_sums(name):
-    """Autocorrelation, the truncated filter's Gram (`step_correlation.filter_gram`) and power sums of every filter
+    """Autocorrelation, the truncated filter's cross-products and power sums of every filter
     shape the transforms state, against sums over its taps."""
     filt = FILTERS[name]
     h = filt(np.arange(200_000))
@@ -39,9 +39,9 @@ def test_filter_statistics_are_the_brute_force_sums(name):
     n = 40
     coef = np.array([[h[k - i] if i <= k else 0.0 for i in range(n)] for k in range(n)])
     cov = coef @ coef.T
-    expected = cov / np.sqrt(np.outer(np.diag(cov), np.diag(cov)))
-    np.testing.assert_allclose(step_correlation.filter_gram(filt, 0, n), expected, atol=1e-12)
-    np.testing.assert_allclose(step_correlation.filter_gram(filt, 25, n), expected[25:, 25:], atol=1e-12)
+    i = np.arange(n)
+    np.testing.assert_allclose(filt.truncated_cross(np.minimum.outer(i, i), np.abs(np.subtract.outer(i, i))),
+                               cov, atol=1e-12)
     for p in (2, 3):
         assert filt.power_sum(p) == pytest.approx((np.abs(h) ** p).sum(), rel=1e-12)
     prefilter = (1.3, -0.5, 0.2)

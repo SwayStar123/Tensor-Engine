@@ -591,12 +591,10 @@ def _geometry(*uses):
 VOCAB = Mono.of(vocab=1)
 
 
-def _step_uses(step_batch: Fraction):
+def _step_count(step_batch: Fraction):
     g = Graph()
-    d = g.dim("d", width=1, base_size=2)
-    g.linear(g.input("x", d, encoding="dense"), d, "W", base_uses=3)
     g.step_batch = step_batch
-    return PG.step_uses(g.ops[0], g)
+    return PG.step_count(g, 3, "W")
 
 
 PARAM_GEOMETRY = {
@@ -612,7 +610,7 @@ PARAM_GEOMETRY = {
                                                         [(3, Fraction(1, 2), "w")], DerivationError),
     "tensor_engine.param_geometry:slice_bounds": guards(PG.slice_bounds, ((Fraction(1, 3), Fraction(2, 3)), 6),
                                                         [((Fraction(1, 3), Fraction(2, 3)), 4)]),
-    "tensor_engine.param_geometry:step_uses": guards(_step_uses, (Fraction(2),), [(Fraction(1, 2),)], DerivationError),
+    "tensor_engine.param_geometry:step_count": guards(_step_count, (Fraction(2),), [(Fraction(1, 2),)], DerivationError),
     "tensor_engine.param_geometry:spectral_factor": guards(
         lambda kind: PG.spectral_factor(_spectral(kind), 0, (4, 4)), ("spectral",), [(None,)], DerivationError),
     "tensor_engine.param_geometry:summed": guards(lambda *counts: PG.summed("uses", counts), ((WIDE, 1), (ONE, 1)),

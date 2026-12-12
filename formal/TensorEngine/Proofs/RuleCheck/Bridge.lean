@@ -41,9 +41,10 @@ theorem fwdHypPrim_sound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option Param
     obtain ⟨m, hm, hU⟩ := forward_linear_init_sound hr op hk _ _ _ _ _ _ ctx hf hcoh {} ts eff hrun _ _ _ _ _ hs2 hx
       hkk hn h0 hid
     exact fin m hm hU
-  | linearCoherent hk hf hcoh hs2 hkk hn h0 K hid =>
+  | linearCoherent hk hf hcoh hwhole hs2 hkk hn h0 K hid =>
     cases hes with | cons hx _ =>
-    obtain ⟨m, hm, hU⟩ := forward_linear_coherent_sound hr op hk _ _ _ _ _ _ ctx hf hcoh {} ts eff hrun _ _ _ _ _ hs2 hx
+    obtain ⟨m, hm, hU⟩ := forward_linear_coherent_sound hr op hk _ _ _ _ _ _ ctx hf hcoh hwhole {} ts eff hrun _ _ _ _ _
+      hs2 hx
       hkk hn h0 K hid
     exact fin m hm hU
   | linearZeroAligned hk hst hrank hf hG hkk hn h0 K hid =>

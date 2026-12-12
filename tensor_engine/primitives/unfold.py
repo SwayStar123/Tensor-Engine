@@ -162,7 +162,7 @@ class Unfold(Gather, Primitive):
         from ..validate import SMALL_SIZES, ConformanceCase
         return ConformanceCase(conformance_graph, allowance=SMALL_SIZES,
                                kwargs=(("base", {"in": 12, "width": 24, "taps": 4, "out": 8}),
-                                                          ("seq", 4), ("batch", 2), ("seeds", 12)))
+                                                          ("seq", 16), ("batch", 2), ("seeds", 12)))
 
 
 def conformance_graph():
@@ -174,7 +174,7 @@ def conformance_graph():
     taps = g.dim("taps")
     h = g.linear(g.input("x", g.dim("in"), encoding=DENSE), width, "W_in")
     spatial = g.reshape(h, h.dims, "spatial")
-    spatial.producer.attrs.update(physical_shape=("batch", width, 2, 2), source_batch_axis=0)
+    spatial.producer.attrs.update(physical_shape=("batch", width, 4, 4), source_batch_axis=0)
     windows = g.unfold(spatial, (width, taps), "unfold", {
         "kind": "spatial", "kernel_size": (2, 2), "dilation": (1, 1),
         "padding": (0, 0), "stride": (1, 1), "split_taps": True})

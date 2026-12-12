@@ -809,9 +809,8 @@ _UNIT_RANK_ONE_STEP = """∀ i j, (QL
 
 ROTATED_RANK_ONE = Claim(
     name="rotated_rank_one",
-    used_by=("calculus.Rotated.structure (SOAP, two-sided, rank one, spread 0: Q(G) = u v^T with unit u, v, an "
-             "aligned step; its entries, the r = 1, sing = 1 case of `spectral_entry_scale`, are `rotated_damping` "
-             "at spread 0)"),
+    used_by=("Core/Structure.lean (SOAP, two-sided, rank one, spread 0: Q(G) = u v^T with unit u, v, an aligned step; "
+             "its entries, the r = 1, sing = 1 case of `spectral_entry_scale`, are `rotated_damping` at spread 0)"),
     statement=("SOAP (Adam in the eigenbasis of L = G G^T and R = G^T G) on a rank-one G = a b^T (a, b nonzero), "
                "with eigenbases QL, QR (orthogonal) whose leading eigenvectors are a/|a| and b/|b|: the rotated "
                "gradient QL^T G QR has the single nonzero entry |a||b| at (0, 0) (exact); its entrywise sign "

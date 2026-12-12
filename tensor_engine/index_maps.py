@@ -17,11 +17,15 @@ import functools
 import weakref
 from dataclasses import dataclass
 from fractions import Fraction
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 from . import core, dataflow
 from .checks import Fired
-from .graph import Dim, Graph, Op, Tensor, exact_count
+from .graph import Dim, Graph, Op, Tensor, conv_extent, exact_count
+from .physical_layout import holds_features
+
+if TYPE_CHECKING:
+    from .assumptions import Stated
 
 EVENTUALLY = None           # the floor a transfer runs at for every length large enough (`certified_from`)
 
@@ -102,6 +106,7 @@ class Map:
     lag: int = 0
     unsure: bool = False
     through: bool = False       # read through other ops of the graph (a marker's: its `run` takes only their result)
+    key_support: tuple[int, Stated] | None = None    # a MUST read conditional on this minimum visible key count
 
     @property
     def kind(self) -> str:
@@ -259,22 +264,29 @@ def _shared(graph: Graph, expr):
     return (expr[0], *(_shared(graph, arg) for arg in expr[1:]))
 
 
-def _recorded_axis(t: Tensor):
-    """The position axis extent ``t``'s recorded layout states as a count expression (`graph.count_value`'s; a bare
-    number or scale there may be a size the trace saw, not an extent at every shape): the entry after the batch, else
-    (a channels-first layout) its one entry besides the batch and its dims; None where it states none."""
+def recorded_index(t: Tensor) -> int | None:
+    """The index of the position axis ``t``'s recorded layout states as a count expression (`graph.count_value`'s; a
+    bare number or scale there may be a size the trace saw, not an extent at every shape): the entry after the batch,
+    else (a channels-first layout) its one entry besides the batch and its features (`physical_layout.holds_features`);
+    None where it states none."""
     layout = t.physical_layout
     if layout is None or len(layout) < 2 or layout[0] != "batch":
         return None
-    rest = [entry for entry in layout[1:] if not any(entry is d for d in t.dims)]
-    entry = layout[1] if isinstance(layout[1], tuple) or len(rest) != 1 else rest[0]
-    return entry if isinstance(entry, tuple) else None
+    rest = [i for i in range(1, len(layout)) if not holds_features(layout[i])]
+    if len(rest) != 1 and rest[:1] != [1]:
+        return None
+    return rest[0] if isinstance(layout[rest[0]], tuple) else None
+
+
+def _recorded_axis(t: Tensor):
+    i = recorded_index(t)
+    return None if i is None else t.physical_layout[i]
 
 
 def _related(m: IndexMap, ins: list[Extent]) -> tuple:
     """(axis, count, sequence) the relations give: a positions concat's parts' sum, a pool's blocks, a slice's kept
     positions, a reduction's kept ones, else the inputs' it keeps (broadcast where it keeps every input's; one's)."""
-    from .counts import POSITION_FREE, broadcast, largest_count
+    from .counts import broadcast, largest_count
     axes, counts = [e.axis for e in ins], [e.count for e in ins]
     kinds = [x.kind for x in m.inputs]
     if "part" in kinds or any(x.keys == "part" for x in m.inputs):
@@ -297,11 +309,19 @@ def _related(m: IndexMap, ins: list[Extent]) -> tuple:
         return ("slice", axes[0], *bounds) if literal and axes[0] not in (None, FREE) else None, None, False
     kept = [i for i, x in enumerate(m.inputs) if x.keeps]
     if kept and len(kept) == len(ins):
-        positioned = [e for e in ins if e.count != POSITION_FREE]
-        return _broadcast(axes), broadcast(counts), bool(positioned) and all(e.sequence for e in positioned)
+        return broadcast_extent(ins)
     if len(kept) == 1:
         return ins[kept[0]]
     return NOT_DERIVED
+
+
+def broadcast_extent(ins: list[Extent]) -> Extent:
+    """A broadcast's query extent: exact singletons do not set its count against other inputs."""
+    from .counts import POSITION_FREE, broadcast
+    positioned = [e for e in ins if e.count != POSITION_FREE]
+    kept = [e for e in positioned if not _one(e.axis)] or positioned
+    return Extent(_broadcast([e.axis for e in ins]), broadcast([e.count for e in kept]),
+                  bool(kept) and all(e.sequence for e in kept))
 
 
 def _broadcast(axes: list):
@@ -311,7 +331,7 @@ def _broadcast(axes: list):
     placed = [a for a in axes if a is not FREE]
     if not placed:
         return FREE
-    if wide := [a for a in placed if a is not None and _at_least(a, 2)]:
+    if wide := [a for a in placed if a is not None and at_least(a, 2)]:
         return wide[0]
     found = {a for a in placed if not _one(a)} or set(placed)
     return found.pop() if len(found) == 1 and None not in found else None
@@ -380,9 +400,7 @@ class _Encoder:
         if kind == "floordiv" and len(args) == 2:
             return f"/ {self.expr(args[0])} {self.expr(args[1])}"
         if kind == "conv" and all(type(v) is int for v in args[1:]):     # its `count_value`, in the core's arithmetic
-            source, kernel, stride, padding, dilation = args
-            shift = 2 * padding - dilation * (kernel - 1) - 1
-            return self.expr(("add", ("floordiv", ("add", source, shift), stride), 1))
+            return self.expr(conv_extent(*args))
         if kind == "slice" and len(args) == 4 and all(b is None or type(b) is int for b in args[1:]):
             return " ".join(["s", self.expr(args[0]), *("_" if b is None else str(b) for b in args[1:])])
         if kind == "slice":     # its kind names the bounds present, so different slices stay apart
@@ -466,10 +484,7 @@ class _Decoder:
 @functools.lru_cache(maxsize=1 << 16)
 def _ask(text: str) -> str:
     """The core's answer to a read request; a refusal raises and is not cached."""
-    status, _, answer = core.request(text).partition(" ")
-    if status != "ok":
-        raise core.CoreError(f"{text.split(' ', 1)[0]}: {answer}")
-    return answer
+    return core.ask(text)
 
 
 class Input(NamedTuple):
@@ -536,7 +551,7 @@ def _never(extent, c: int) -> bool:
 
 
 @core.verified(_never)
-def _at_least(extent, c: int) -> bool:
+def at_least(extent, c: int) -> bool:
     """Whether ``extent`` is at least ``c`` at every shape (`atLeastAt_sound`)."""
     return _ask(f"reads.atleast 1 {_Encoder().expr(extent)} {c}") == "true"
 

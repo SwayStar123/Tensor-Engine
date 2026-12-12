@@ -21,7 +21,7 @@ from tensor_engine.assumptions import (BUILT_DERIVATIVE_ORDER, BUILT_SHARE_BOUND
 from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.model_zoo.models import deep_transformer, gpt, hourglass, two_heads
-from tensor_engine.onset import _step_order, orders, untrained
+from tensor_engine.onset import Overstep, orders, untrained
 from tensor_engine.provenance import (BOUND_READ, CLIP_READ, PRE_FIXED_READ, RATIO_READ, UPPER_BOUND_READS,
                                       WHOLE_CHANGE_READ, capped_share)
 from tensor_engine.param_geometry import param_geometry
@@ -29,7 +29,8 @@ from tensor_engine.primitives.sinkhorn import _conformance_graph as sinkhorn_gra
 from tensor_engine.step_damping import Estimate, _built_deficit, _gradient, _peak, damping
 from tensor_engine.update_norms import Balanced, UnitRMS
 
-from .tp_models import attention_graph, mlp_zero_readout
+from .step_order import step_order
+from .tp_models import SHAMPOO2_EVERY_STEP, attention_graph, mlp_zero_readout
 
 HALF = Mono.of(width=Fraction(1, 2))
 
@@ -211,6 +212,7 @@ def test_stream_memo_accounts_for_solver_context():
         "fixpoint._BOUNDED": "`_memo_key` keys bounded mode. `_stream_solve` replays the appended notes.",
         "fixpoint._SOLVES": "`_stream_solve` selects the memo or bypasses it when the scope is absent.",
         "parametric_explore._work_budget": "Alias of the LP work budget checked by `mutable_lp_state_active`.",
+        "primitives.base._FACT_READS": "The solver never enters `fact_producers`, so the recorder stays unset.",
         "primitives.base._VISIBLE": "The solver walks no producer graph to compute visible keys.",
         "provenance._CEILINGS": "The solver reads no built shares or their ratio ceilings.",
         "provenance._memo": "The solver reads no graph provenance or initialization zero set.",
@@ -220,6 +222,7 @@ def test_stream_memo_accounts_for_solver_context():
         "rule_memo._TOKENS": "The solver never calls `token` to intern derivation assumptions.",
         "solve._PROBE": "The solver opens no crossover probe scopes for rule evaluation.",
         "solve._branch_requests": "The solver never runs the axis desiderata search that records branch requests.",
+        "solve._deriving": "Only gates the missing-core warning to the outermost derivation; the solver derives none.",
         "solve._formal_axes": "The solver calls no formal build guards or `_proof`.",
         "solve._gradient_evaluators": "The solver neither evaluates graph gradients nor verifies their certificates.",
         "solve._SWEPT": "Only records the contexts `_sweep` returns. The solver runs no sweeps.",
@@ -270,13 +273,19 @@ def test_damping_measures_from_the_gradient_the_lr_is_sized_by():
     """The reference is `Optimizer.step_gradient`: behind a zero-init readout W_r has no step-1 gradient (nothing
     retained); a normaliser makes its step-2 gradient (n^1/2) exceed its training one (1); SGD's lr is sized by that
     peak, so W_r's and embed's delayed steps fall n^1/2 short; Shampoo's falling step (degree -1) is sized by the
-    training gradient, so they are full."""
+    training gradient, so with matched memory (its root refreshed every step) they are full. Reusing a root for 10
+    steps (Shampoo2's default) its step is read at its window's largest gradient (Thm O10.1 (i)): that upper reading
+    over-steps at step 2's n^1/2, and the derivation is unsettled."""
     g = Graph()
     vocab, d, k = g.dim("vocab"), g.dim("d_model", width=1), g.dim("k")
     h = g.linear(g.input("tokens", vocab), d, "embed")
     y = g.norm(g.linear(g.norm(h, "ln"), k, "W_r"), "ln_r")
     g.loss(g.linear(y, vocab, "unembed", zero_init=True))
-    for optimizer, deficit in ((SGD, HALF), (SHAMPOO2, ONE)):
+    with pytest.raises(Overstep, match="W_r exceeds its steady bound"):
+        orders(derive_for(g, SHAMPOO2), SHAMPOO2)
+    (why,) = derive_for(g, SHAMPOO2).unsettled
+    assert "a step over-steps in the damped recurrence" in why and "W_r" in why
+    for optimizer, deficit in ((SGD, HALF), (SHAMPOO2_EVERY_STEP, ONE)):
         r = _report(g, optimizer)
         assert (r.retained["W_r"], r.training["W_r"]) == (None, ONE)
         assert optimizer.step_gradient(r.derivation.params["W_r"]) == (HALF if optimizer is SGD else ONE)
@@ -327,7 +336,7 @@ def test_below_damping_homogeneity_composes(optimizer, degree):
 
 def test_a_growing_damped_step_is_continuous_at_its_eps():
     """A step growing with the gradient (Kronecker powers 1/8: degree 1/2) whose eps sits below its sizing gradient
-    (`onset._step_order`): at the eps its damped and undamped orders meet; below it the step falls at the below-damping
+    (`onset._time_step`): at the eps its damped and undamped orders meet; below it the step falls at the below-damping
     degree from there, not from the sizing gradient."""
     optimizer = Chain(Kronecker("1/8", "1/8"))
     graph = attention_graph(scale_heads=False)
@@ -337,7 +346,7 @@ def test_a_growing_damped_step_is_continuous_at_its_eps():
     mu, training, eps_at = Mono.of(width=-1), Mono.of(width=-1), Mono.of(width=Fraction(-3, 2))
 
     def step(g, at):
-        return _step_order(optimizer, p, geometry, mu, g, training, at)
+        return step_order(optimizer, p, geometry, mu, g, training, at)
     assert step(eps_at, eps_at) == step(eps_at, None)
     g = Mono.of(width=-2)
     assert step(g, eps_at) == step(eps_at, None) + (g - eps_at) * damped

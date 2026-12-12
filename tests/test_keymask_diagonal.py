@@ -12,7 +12,7 @@ from tensor_engine.claims.attainment import InitStructure, Key, attains_table, g
 from tensor_engine.graph import DENSE
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.onset import zero_at_init
-from tensor_engine.primitives.keymask import Keymask, hidden_diagonal, visible
+from tensor_engine.primitives.keymask import Keymask, hidden_diagonal, shows_every_row, visible
 from tensor_engine.provenance import GRAM_ACROSS_POSITIONS
 from tensor_engine.solve import derive_for
 from tensor_engine.validate import SEQ, SMALL_SIZES, conformance, fired, gate
@@ -32,6 +32,12 @@ def _mask(mode: str, count=None):
         count = g.dim("win", width=1)
     kw = {"block": g.dim("block")} if mode == "blocks" else {"count": count}
     return g.keymask(scores, "mask", mode, selector=scores if mode == "topk" else None, **kw).producer
+
+
+def test_a_window_is_read_to_show_every_row_a_key_only_when_it_shows_the_diagonal():
+    """An empty window (count 0) shows its rows no key, so `shows_every_row` must not claim them shown."""
+    assert shows_every_row(_mask("window", 1)) and visible("window", 4, 4, 1).any(1).all()
+    assert not shows_every_row(_mask("window", 0)) and not visible("window", 4, 4, 0).any()
 
 
 @pytest.mark.parametrize("T", (1, 5, 12))

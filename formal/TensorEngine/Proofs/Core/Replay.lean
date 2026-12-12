@@ -19,7 +19,7 @@ namespace TensorEngine.Rules
 
 namespace Exp
 
-/-- The unknown a key names: `$i` read as `Core/Cert.lean`'s `termRow` reads it. Any other key, `$`-prefixed or not,
+/-- The unknown a key names: `$i` read as `Core/CertData.lean`'s `termRow` reads it. Any other key, `$`-prefixed or not,
     is an ordinary key (which `termRow` refuses unless it is the axis). -/
 def unknownKey (k : String) : Option Nat :=
   match k.toList with
@@ -822,5 +822,16 @@ theorem eval_subst (env : Env) (hf : env.Fixed) (e : Expr) (he : e.substFrag) (s
   eval_commutes env hf e he s
 
 end Main
+
+/-- Planted case of `Expr.specialize`'s `orElse` guard (no generated rule's first operand compares, so no certificate
+    plant reaches it): a first operand comparing an unknown is refused, an untainted one specialises. -/
+private def orElseRefused (a : Expr) : Bool :=
+  let env : Env := { op := { kind := "" }, xs := [], p := Option.none, ctx := {} }
+  match ((Expr.orElse a .unit |>.specialize env {} []).run ([], [])).run {} with
+  | .error m => m == "an orElse's first operand compares an unknown"
+  | .ok _ => false
+
+#guard orElseRefused (.maxOf (.var .sigma))
+#guard !orElseRefused (.var .sigma)
 
 end TensorEngine.Rules

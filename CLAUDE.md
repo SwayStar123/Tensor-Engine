@@ -45,6 +45,9 @@ or stated, never filled in empirically. Results resting on an approximation say 
   Presets and test models are data. Supporting a new architecture or optimizer = one small rule; a growing set of
   base-class hooks for one family is the warning sign. Derive everything the engine can derive: tests, gates and
   experiments compare against the derivation's predictions, never hand-written exponents, constants or cases.
+- **Calculus first.** New capability lands as a rule or an instance of a calculus proved once (primitive, axis,
+  assumption, limit, moment, time; todo R10), never as a bespoke per-case procedure or proof. Per-case code and
+  proofs migrate into the calculi and are deleted, with their tests, in the same change.
 - **Assumptions are explicit** (`assumptions.py`, `Derivation.stated`), derived from structure where possible.
 - **Formal work verifies the engine.** Each proof says what engine computation or assumption it verifies; a theorem
   about a separate model counts only as far as that model is tied to the shipped code.
@@ -53,6 +56,9 @@ or stated, never filled in empirically. Results resting on an approximation say 
   soundness proofs, compiled into the native library the engine calls (`tensor_engine/core.py`, `tools/build_core.py`).
   No Python twin. Without the compiled core the engine takes a conservative path, sound by construction, and states
   that the core was unavailable. The Lean-model-vs-torch boundary stays covered by differential tests.
+- **Proofs replace tests.** Logic compiled from the verified core is tested only at its boundaries: a few
+  Lean-vs-torch differential spot checks per op, release-model conformance and a smoke test. A change that moves
+  logic into the core deletes the tests it makes redundant, each with one line on what now guarantees it.
 - **Certified derivations.** Coefficients are proved by checking each derivation's certificate (its LP, each row's
   rule instance, facts and stated premises, an exact dual), not by porting the Python that found them. The verified
   checker reports each coefficient certified or uncertified with its first rejected row; ported deciders are its fact
@@ -94,17 +100,17 @@ or stated, never filled in empirically. Results resting on an approximation say 
   build next, design choices): that stays with Claude. A lead runs it inside its Boat sandbox (`boat prompt`, below),
   many at once when the work splits; the main session also runs it locally for read-only reviews. It writes code and
   reviews; its tests and Lean builds run in the lead's sandbox.
-  - Models: local `gpt-6.2-sol` for implementation and formalisation (best usage).
-    - Hard mathematics goes to local `gpt-6.2-astra` at `model_reasoning_effort='"xhigh"'`, with `gpt-6.2-sol` as an
-      independent second attempt on important problems. Prompts are self-contained and live in `results/pro_prompts/`.
-      Answers are unverified until refereed, formalised and statement-reviewed.
+  - Model: `gpt-6.3-astra` for everything (its limits match sol's): effort `high` for implementation, fixes and
+    reviews, `xhigh` for formalisation and hard mathematics, with an independent second astra run on important
+    problems. Maths prompts are self-contained and live in `results/pro_prompts/`; answers are unverified until
+    refereed, formalised and statement-reviewed.
     - gpt-6-pro (pasted by the user) only when the user offers it.
     - No `ultra`: it launches ~10 subagents per task and eats the plan's limits.
   - Codex on this PC runs no pytest, `lake` or `lean`; Codex in a sandbox runs them there.
   - Codex runs locally only. Without a Boat box, builds, tests and profiles run in a Claude cloud task (ccpool
     `mode="cloud"`, on the pushed branch); a lead that needs them is dispatched in cloud mode.
   - Local runs honour the model: `-m <model> -c model_reasoning_effort='"high"'` (the local config default is `low`).
-  - Local: `ccpool run -- codex.cmd exec -m gpt-6.2-sol -s workspace-write|read-only -C <worktree> -o <file>
+  - Local: `ccpool run -- codex.cmd exec -m gpt-6.3-astra -s workspace-write|read-only -C <worktree> -o <file>
     - < <prompt-file>` (the prompt on stdin: codex.cmd truncates multi-line arguments)
     (without `< /dev/null` a background run waits on stdin forever).
   - Same prompt rules as pool agents, and the same review before merge.
@@ -148,10 +154,10 @@ Builds, tests, Lean, derivations, benchmarks and long jobs run in a Boat sandbox
 - Create: `id=$(boat new --type xlarge --json | jq -r 'select(.event=="ready") | .id')` (16 vCPU, 32 GB). It clones
   the repo at master; it auto-stops 1 h after create or resume. Extend by 2 h at most, and only while a job still
   runs.
-- Codex worker: `boat prompt "$id" --provider codex --model gpt-6.2-sol --reasoning-effort high --new "<prompt>"`
+- Codex worker: `boat prompt "$id" --provider codex --model gpt-6.3-astra --reasoning-effort high --new "<prompt>"`
   (streams until the turn ends; `--json` for events). Each `--new` is its own conversation, and several run in parallel
   on one box. `boat conversations "$id"` lists them, `boat events "$id"` follows one, `--resume <id>` continues one.
-  Hard maths: `--model gpt-6.2-astra --reasoning-effort xhigh`. Always pass `--model`: Boat's default is an older
+  Hard maths: `--reasoning-effort xhigh`. Always pass `--model`: Boat's default is an older
   model. Workers work in their own clone or git worktree on the box and push their branch; the lead reviews and merges.
 - Sync local edits: `boat push "$id" .` (git-tracked files, to `/home/user/<dir>`), or push a branch and fetch it there.
 - Run: `boat exec "$id" --cwd <dir> "<cmd>"` (30 s timeout; `--timeout 0` = no limit). Long jobs:

@@ -168,7 +168,7 @@ def test_an_undecided_position_mean_is_read_coherent_where_execution_averages_do
                          + [(kind, "W_relu") for kind in KINDS if kind != "position_reduce"])
 def test_the_check_fires_without_the_derived_shared_mean(kind, fn, monkeypatch):
     """Negative control: relu's mean read ZERO gives count^-1/2, which execution refutes."""
-    monkeypatch.setattr(provenance, "position_mean", lambda ts, out: (provenance.ZERO, []))
+    monkeypatch.setattr(provenance, "position_mean", lambda ts, out: (provenance.ZERO, [], ()))
     check = _check(kind, fn)
     assert check.engine == pytest.approx(-0.5, abs=1e-9)
     assert fired([check], SIZES)

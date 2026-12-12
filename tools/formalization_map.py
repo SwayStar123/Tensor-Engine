@@ -298,7 +298,6 @@ ASSUMPTION_DISPOSITIONS = {
     "shared damping tracks the smallest quantity": "conditional modelling assumption — one group eps serves quantities of different scales (a post-moment's and its inner's, a graft's parts') and tracks the smallest (min envelope, on the width and the batch/duration sides); executed homogeneity checked",
     "relative step weight scale": "conditional modelling assumption, not proved: the weight keeps its init scale; zero-init and outgrowing weights are undetermined",
     "second-moment blocks are dense": "conditional modelling assumption, not proved: a block's gradient entries are comparable; lookups use per-index blocks (tested)",
-    "sign_correlation_map": "approximation, not proved: the Sign-then-Newton-Schulz correlation map by universality",
     "sign_term_count": "conditional modelling assumption with proved parts: the kernel lower bound and its k = 2 spectrum (pro answer matrixopt T1, T2), Newton-Schulz's mode count numerical; the flat window's width j* under geometric weights is undetermined",
     "sign_rank_one_step": "exact case: the first step of a one-use run (or zero momentum) is rank one and aligned",
     "sign_shared_input": "open limitation, not proved: a shared input component acts coherently on the spread Sign step (relu deviates at step 4)",
@@ -439,6 +438,11 @@ ASSUMPTION_DISPOSITIONS = {
         "attainment requires the coordinate mean's RMS comparable to an entry's RMS; neither a shared source nor "
         "absence of odd sign parity establishes it (EQUICORRELATED_SUM proves only the consequence given the "
         "covariance reading)"),
+    "undecided init sums": (
+        "conditional modelling assumption, not proved — a growing sum no record and no parameter law decides "
+        "(`provenance.undecided_sums`, a Python decision not yet in the verified core) is read coherent, the "
+        "Cauchy-Schwarz upper bound on its size; a supplied CLT reading of it is refused (`solve._check_undecided`). "
+        "Attained only while its terms share a mean of their own size, which nothing checks"),
     "position-reduction initialization independence and trained-change coherence":
         "conditional modelling assumption, not proved: zero-mean initial positions use a square-root count (the rest are read coherent, `provenance.position_mean`: exact for a mean of sign-symmetric data, an upper bound otherwise; that branch has no Lean soundness obligation) and aligned trained changes use the full count",
     "value-change coherence": "conditional modelling assumption, not proved: a typical reading of an averaged value change; the Lean delta_attend_sound checks the rule given the reading as a hypothesis (the value term at a value-change gain), and a position-shared value change breaks the reading",
@@ -527,6 +531,8 @@ ASSUMPTION_DISPOSITIONS = {
     "bounded radial share beyond the sample": "conditional modelling assumption — the radial component depends on the current input and update, along the scaling axes and in training; at init, ordered consumers, P39 (unverified) bounds it in the width limit by 1 - prod_w (1 + rho_w)^-1, and it can be Theta(1) (measured); Lean has only the algebraic core",
     "bounded centred share": "conditional modelling assumption — a centred norm's backward annihilates the constant direction and shrinks the output's to its eps scale (layer_norm_backward); the cotangent's share there depends on the consumers and the current input, at init it is ~2/n for a pairwise uncorrelated cotangent (layer_norm_backward_lower_init)",
     "crossed-fan inits held": "decided, never stated (`Derivation.decided`) — bounded: a held crossed-fan init is an `assumptions.NotMaximal` below its joint stable bound (`solve._crossed_init_held`), failed where not below it",
+    "tied update read whole": "decided, never stated (`Derivation.decided`) — bounded: an exact copy tie (`copies.ties`, decided in the verified core) has an update identical across copies (proved under the core's trusted hypotheses); the copy pass reads that zero difference at the whole update, an `assumptions.NotMaximal` upper bound (`solve._tied_updates`); its pairing with an operand's copy deviation is not formalised",
+    "activation zeros in range": "conditional modelling assumption — the core certifies an activation program's zero set on inputs in [-8, 8] (`vanish.zero_set`; vanish_none / vanish_simple proved over the program's real semantics, the program the executed function by test, tests/test_gauss_quad.py); a zero or a decay toward 0 beyond 8 is not checked, its small-ball mass assumed negligible",
     "grown update operator": "decided, never stated (`Derivation.decided`) — derived where a grown map's tested gain reaches the Frobenius ceiling (claims.NORMALIZED_UPDATE_OPERATOR) or its transform's history-wide operator bound is within it, failed where its gain is below the floor; otherwise stated per structure (the grown update operator: sign, independent, fractional coherence readings)",
     "expert contrast": "decided, never stated (`Derivation.decided`) — derived: the flip term's lower side, which `claims.route_flips.ROUTE_FLIP` (`Claim.unattained`) never reads",
     "gradient-linear step onset": "decided, never stated (`Derivation.decided`) — each step's shortfall below a peak-sized step's update, exact at step 1 and bounded by the smaller bracket of onset's recurrence after (`solve._peak_onset`): derived where none, bounded otherwise (a refused or cut recurrence leaves the derivation unsettled)",
@@ -548,7 +554,7 @@ ASSUMPTION_DISPOSITIONS = {
         "certificates only, not on the whole cone"),
     "damping_above_roundoff": "conditional modelling assumption — floating-point roundoff and damping are executor choices; its width crossover is reported undetermined",
     "eigenbasis_diagonal_gradient": "conditional modelling assumption — whether gradient noise exceeds eps in the statistics' eigenbases depends on data and batch; the stale-basis step-two algebra is exact (tested)",
-    "stable_eigenbases": "conditional modelling assumption with a known counterexample — `claims.ROTATED_DAMPING` bounds SOAP's step before its first refresh and, at beta1 = 0, across refreshes (proved); past a refresh with beta1 > 0 an eigenvalue crossing pairs the first moment's lag with another slot's second moment and the step is unbounded (executed 2 x 2 witness, tests/test_claims_calculus.py)",
+    "stable_eigenbases": "conditional modelling assumption with a known counterexample — `claims.ROTATED_DAMPING` bounds SOAP's step before its first refresh and, at beta1 = 0, across refreshes (proved); with beta1 > 0 an eigenvalue crossing at a refresh leaves it unbounded (executed witness, tests/test_claims_calculus.py)",
     "depth coherence policy": ("conditional modelling assumption — the init-map prefix bound (HDEPTH) is proved "
                                "for any Adam history only for the gain-free pre-norm ReLU MLP at alpha = 1/2 with "
                                "jointly iid Gaussian init independent of the input, HORTH derived too "
@@ -712,7 +718,8 @@ ASSUMPTION_DISPOSITIONS = {
                                     "block is proved given the K_l Lambda_l average clause (the linked special case), "
                                     "which is open; its retraction, attention bounds, the branch-RMS lower bound and "
                                     "depth-uniform envelopes are open"),
-    "floored divisor base branch": "checked at init on the sampled rows of the base build (`validate.floor_branch`) — the side of its epsilon a floored divisor's moment is read on rests on base constants read at 1",
+    "floored divisor eps-free branch at " + PREFIX_MARK: "checked at init on the sampled rows of the base build (`validate.floor_branch`) — the side of its epsilon a floored divisor's moment is read on rests on base constants read at 1",
+    "floored divisor floor-bound branch at " + PREFIX_MARK: "checked at init on the sampled rows of the base build (`validate.floor_branch`) — the side of its epsilon a floored divisor's moment is read on rests on base constants read at 1",
     "sinkhorn logits within the retention bound": "checked on the executed logits of the base build (`validate.sinkhorn_logit_range`) — it places a downstream crossover location only, never an exponent",
     "pool output at its premised base value": "checked on the executed pooled output of the base build (`validate.pool_output_floor`) — it places a downstream crossover location only, never an exponent",
     "upstream floored rows above eps": "checked on the executed rows of the floored norms it names (`validate.upstream_floor_rows`) — it places a downstream crossover location only, never an exponent",
@@ -777,6 +784,9 @@ ASSUMPTION_DISPOSITIONS = {
     "lag lift": ("conditional modelling assumption — L = sum a_k^2 / a_0^2 holds for fresh orthonormal lags (L R "
                  "below the fan it meets); shared directions lift less; checked against execution "
                  "(tests/test_lag_count.py)"),
+    "lag lift undamped": ("conditional modelling assumption — the lift reads the transform's damping eps as "
+                          "negligible beside what it damps; their ratio is a base constant the rules leave open "
+                          "(where eps dominates L is the filter's power ratio)"),
     "readout coherence, generic constants": ("conditional modelling assumption — no sign argument covers every base "
                                              "constant: the coherence coefficient is assumed nonzero for generic base "
                                              "constants only; where it vanishes a larger init is stable"),
@@ -838,7 +848,14 @@ ASSUMPTION_DISPOSITIONS = {
     "eps below the trained gradient": "conditional numerical regime — an eps sized below the trained gradient (`solve.size_eps`) falls relative to it along width: a premise reading eps against the gradient (roundoff, cancellation) holds only up to a width ratio",
     "rank-stable limit": "conditional limit hypothesis — (RS_lim) on a two-sided hidden matrix where the program reads a kernel that is not pseudo-Lipschitz (`kernel_regularity`): beyond Tier 1 the moment bound is refuted there (P450 Prop R) and the limit is proved under (RS_lim) (P450 R2-A Theorem C'), which the engine does not check; Tier 1 and all-PL programs need nothing",
     "sign-type step through a norm and a kink": "conditional limit in law — a sign-type step on a parameter feeding a normalisation and then a kink with dead entries (`kernel_regularity`): the dead rows' step-1 update has a global random sign (P450 Example K), so the first-step readings hold per branch, not deterministically",
-    "eps-damped onset": "conditional modelling assumption — stated where a step's eps cannot be sized at its run's smallest gradient reading (`solve.size_eps`: a reading refused, unsettled or exactly zero; a falling step's below its sizing gradient; a concat's column blocks unread; one lowered by a step still damped): the derived update is reached only where the gradient grows back, which is not derived",
+    "eps-damped onset": "conditional modelling assumption — an allowlist: stated wherever a step's eps is not certified sized at its run's exact smallest gradient (`solve.size_eps`: a reading not attained, `solve.EpsReading.upper`, decided per reading by `solve.reading_attained`; refused, unsettled or exactly zero; a falling step's below its sizing gradient; a concat's column blocks unread; one lowered by a step still damped): the derived update is reached only where the gradient grows back, which is not derived",
+    "boxed rule peaks at a corner": "conditional modelling assumption — the interval recurrence reads a boxed rule at its box's corners, the box's largest value for a max-plus rule (P448 Lemma 0) but not shown for a min envelope or damping min; one centre probe (`solve._boxed`) checks it",
+    "init kinks at bounded density": "conditional modelling assumption — a kink's step-1 response is read as at a bounded input density; derived for an affine map of one Gaussian tensor (`scalar_maps.scalar_map_of`), stated elsewhere, where a singular density moves it by a log or an exponent (P452 Prop 5)",
+    "normaliser input attained": "conditional modelling assumption — a rule falling in an input nothing bounds below (zero at init, an earliest layer, a dropped box) is read at the input's upper order, an upper bound only if that order is attained (P448 Cor 3b (N3), `onset.Orders.interval_inputs`)",
+    "normaliser input init order attained": "conditional modelling assumption — the interval read's lower bound at an input's init order, stated where the init attainment rows (`Derivation.attained_forward`) do not show that order attained (P448 Theorem 1)",
+    "normaliser input init order attained by its rows": "derived from the init attainment rows (`Derivation.attained_forward`) with training's change strictly below (P448 Cor 3b (N1)); stated because it rests on those rows' own premises, which an exactly cancelling sum breaks",
+    "normaliser input not cancelled, generic constants": "conditional modelling assumption — where training's change is not shown strictly below the init order, it cancels the init part only at isolated constants (P448 Model D): the interval read's lower bound holds for generic constants",
+    "falling step's memory constant under hybrid memory": "conditional modelling assumption — under hybrid memory `calculus.FALLING_STEP`'s C_m grows to C_inf ~ H^(1/2), attained by a spike after a quiet stretch: the horizon exponents hold up to that factor (onset referee B, O10 (c))",
     "onset eps under the batch law": "conditional modelling assumption — an eps sized at an onset reading takes the training noise's batch / duration factor; a mean-dominated first gradient's batch law differs, not derived",
     "step sized at the init gradient": "conditional regime assumption — stated under `GradientScale.INIT` on each gradient-linear step whose training-scale gradient exceeds its init-scale one on some ray (or does not settle): the lr sized at the init gradient over-steps once training grows it (tests/test_gradient_peak.py)",
     "step falling with the gradient": "conditional modelling assumption — a step falling with the gradient is sized at the training scale; its damping caps the peak at the constant `calculus.falling_step_cap` (closed form for Shampoo-like damping, checked on executed steps at degrees -1 and -2 and numerically at other powers, not proved); another damping shape is capped without a number; an undamped one is refused",
@@ -849,6 +866,7 @@ ASSUMPTION_DISPOSITIONS = {
     "Gaussian score moment regime": "conditional regime — lambda <= s_0 and head_dim > 32 s_0 eventually; "
                                     "not checked from exponents or base constants, and not proved by the "
                                     "bounded-score Lean theorem",
+    "at least two visible keys": "conditional read premise — used for epsilon sizing when a softmax row's nonzero logit read is not proved by its declared key extent",
     "spread attention": "checked at init on the base build (`validate.spread_attention`) — the scores' within-row variance need not stay at the derived score mean square",
     "spread attention beyond the sample": "conditional modelling assumption — sharp heads and attention sinks violate effective-key growth; `claims.SOFTMAX_DERIVATIVE`'s two-sided bound needs every weight Theta(1/keys), more than K_eff = Theta(keys), at every size and through training, and a noncancelling output gradient (`claims.SOFTMAX_DERIVATIVE_NONCANCELLATION`)",
     "key-count score rate": "conditional modelling assumption — the logit lr along a growing count depends on the input Gram and the loss (P42)",
@@ -856,9 +874,9 @@ ASSUMPTION_DISPOSITIONS = {
                               "the largest weights; sharp logits violate the 1/N weights",
     "spread feature softmax derivative": "conditional modelling assumption — a signal concentrated on its mean over "
                                          "the members has J v ~ 0; not derived from the graph",
-    "feature softmax joint-ray reading": "conditional modelling assumption, not validated and partly contradicted — on "
-                                         "a ray mixing an axis N grows on with one a sum computing the logits grows on, "
-                                         "the rules read as each axis's added; the one-axis case departs under Muon",
+    "excluded rule directions": (
+        "domain restriction — the derivation and rule application are refused where a feature softmax's member count "
+        "and a sum computing its logits both grow; the per-axis rules do not extend to those directions"),
     "spread pooling": "conditional modelling assumption — pooled inputs may remain correlated instead of averaging down",
     "spread pooling derivative": "conditional modelling assumption — a signal concentrated on its mean over the live "
                                  "slots has J v ~ 0; not derived from the graph",
@@ -1075,9 +1093,6 @@ ASSUMPTION_DISPOSITIONS = {
                          "non-Gaussian law only for square hidden matrices in NETSOR⊤-form programs (`init_law.stated`); "
                          "vector-like parameters, rectangular matrices, softmax / norm ops and Adam / Muon training are "
                          "not covered; no derived exponent depends on the law"),
-    "probed effective positions": ("diagnostic — finite-size joint-gradient covariance P_eff (a sign update's only "
-                                   "for jointly Gaussian coordinates) for the supplied examples, stored "
-                                   "on the ops by `frontend._probe_effective_positions`; no rule reads it"),
     "regular map of a constant parameter": ("frontend representation — an elementwise map of a constant-initialised "
                                             "parameter (f, f' finite and nonzero there) is read as that parameter"),
     "regular map in training": ("conditional modelling assumption — a value map of a parameter with spread initial "
@@ -1159,7 +1174,7 @@ ASSUMPTION_DISPOSITIONS = {
 
 # Group (d) of the stated assumptions: not an assumption a derivation rule rests on (review decisions).
 OUTSIDE_THE_DERIVATION = frozenset({
-    "loss reads every output entry", "probed effective positions",
+    "loss reads every output entry",
     "validation-only spectra", "non-lazy tensors", "nondegenerate reads", "independent summed coordinates",
     "joint buffer law", "normaliser input tail", "fixed-eps particles", "clamp branch particles",
     "delta-rule output rows",
@@ -1239,8 +1254,7 @@ RESEARCH_AREA_REASONS = {
     "ErfBridge": "verified numerical-function infrastructure, not a shipped exponent rule",
     "PreNormLimit": "pre-norm limit research, not a shipped rule",
     "AttentionHeads": "growing-head limit research, not a shipped rule",
-    "SignLaws": ("the sign step's arcsine law that `calculus.Elementwise.correlation_map` returns; cited, the map is a "
-                 "function, not a claim reading"),
+    "SignLaws": "the Gaussian sign step’s arcsine law, a reference rather than a rule reading",
     "RoutedCount": ("the routed product's count bounds and reflection zero behind `ALIGNED_ROUTED_PRODUCT`'s upper bound; "
                     "cited, no rule computes from them"),
     "HeadScores": ("deterministic cores of P43 (softmax extremes, head shares) behind the stated "

@@ -142,7 +142,7 @@ namespace Net
 
 /-- **At η = 0 the mean vector own-update direction is Adam's first step of the step-0 gradient times the step-0
     input**, at the static limit rows (`vownDir_zero` without the square). -/
-theorem vownDirMean_zero (hreg : net.Reg) (hwf : net.WF) {T t : ℕ}
+theorem vownDirMean_zero (hreg : net.Reg) (hwf : net.WF) (hβ₁ : 0 ≤ net.β₁ ∧ net.β₁ < 1) {T t : ℕ}
     (ht : t + 1 ≤ T) {D : ℕ} (vs : Fin D → Vec) (rs : Fin D → RE Tag Vec) :
     net.vownDirMean T vs rs t 0 = ∫ ξ, ∑ d, -net.vlr (vs d) * adS₁ (net.acfg (net.veps (vs d)))
       ((net.scaleLr 0).vOuterR ((net.scaleLr 0).uStar T ((net.scaleLr 0).Ostar T) ξ)
@@ -150,7 +150,7 @@ theorem vownDirMean_zero (hreg : net.Reg) (hwf : net.WF) {T t : ℕ}
       (net.scaleLr 0).reR ((net.scaleLr 0).uStar T ((net.scaleLr 0).Ostar T) ξ)
         ((net.scaleLr 0).zStar T ((net.scaleLr 0).Ostar T) ξ) 0 (rs d) ∂(stdPi ((net.scaleLr 0).K T)) := by
   unfold vownDirMean
-  refine integral_congr_ae ((vdirQ_zero_ae hreg hwf ht vs rs).mono fun ξ hξ => ?_)
+  refine integral_congr_ae ((vdirQ_zero_ae hreg hwf hβ₁ ht vs rs).mono fun ξ hξ => ?_)
   show net.vdirQ vs rs t 0 _ _ = _
   rw [hξ]
 

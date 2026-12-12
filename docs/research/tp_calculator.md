@@ -51,14 +51,12 @@ Every `rank="auto"` reads r = min(R_base, b_in, b_out) at the base counts (`calc
   injected sub-a^-K spectrum; a spectral `Dual` meets the same crossover but has no linear branch (it states the
   polar premise);
 - (e) leftovers of the shared reading:
-  - the lag lift (`calculus.LAG_LIFT`, `lag_count`) is derived for Muon (and Dual's spectral step, UnitRMS by shape)
+  - the lag lift (`calculus.LAG_LIFT`, `Transform.lag_lift`) is derived for Muon (and Dual's spectral step, UnitRMS by shape)
     and matched to execution; Shampoo's needs the group's base betas, unknown at derivation (formula only in its test
     oracle); SOAP has no per-lag response (its v stays in pre-refresh coordinates: carry v across refreshes?);
     Balanced / Sign-Muon / other wrappers and grafts mix or rescale lags (L undetermined);
-  - lifted rank crossings bracket L(R)·R on a 2^(1/8) ratio grid up to R = 2^40, then take L settled at L(2^40) and
-    add any later meeting in closed form; two meetings within one grid step are missed: an exact root count needs a
-    bound on dL/dR; the lift interval [min(1, inf L_t), sup L_t] is proved for R ≥ 5.9e4 and computed on the grid
-    below it;
+  - lifted rank crossings enclose every meeting of L(R)·R on the whole ray (`lag_enclosure.meetings`: certified
+    float-interval enclosures of [min(1, inf L_t), sup L_t] and of |d log L_t / d log R|);
   - an undetermined lift (Shampoo, SOAP, NorMuon, Sign(M), grafts) or a drifting input-set cap (`INPUT_SET_DRIFT`)
     gives unknown crossovers past step one, so those optimizers' later-step rows are undetermined, not compared:
     deriving their lifts would recover them;

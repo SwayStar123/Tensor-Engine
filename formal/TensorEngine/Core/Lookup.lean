@@ -1,6 +1,6 @@
 /- Lookup input as a certificate's replay reads it (the rules' flag `selects`): the op's input 0 is a graph input whose
    declared encoding a linear map reads by column lookup (`param_geometry.is_lookup_input`, claim `linear_lookup`).
-   Decided here from the bound graph (`Core/Cert.lean`'s `op` lines: each op's inputs, output and its inputs' declared
+   Decided here from the bound graph (`Core/CertData.lean`'s `op` lines: each op's inputs, output and its inputs' declared
    encodings, trusted as the traced graph), never read from the engine. Soundness: `Proofs/Core/Lookup.lean`. Lean
    core only. -/
 

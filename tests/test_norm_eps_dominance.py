@@ -886,11 +886,8 @@ def test_p402_c_the_release_gdn_output_norm_refutes_the_diagnostic_and_keeps_its
 
 # ----- the branch statement and its check (`assumptions.floor_branch`, `validate.floor_branch`) -----
 
-BRANCH = "floored divisor base branch"
-
-
 def _branch(d):
-    return [s for s in d.stated if s.name == BRANCH]
+    return [s for s in d.stated if s.check == "floor_branch"]
 
 
 def _at_scale(shipped: ShippedModel, factor: float) -> Replayed:
@@ -926,14 +923,16 @@ def test_the_branch_is_stated_where_it_sets_exponents_and_its_check_refutes_a_ba
 
 
 @pytest.mark.parametrize("base_factor", [1.0, 1e-4], ids=["above", "below"])
-def test_no_branch_is_stated_where_both_share_their_exponents(base_factor):
-    """A moment of order 0 on every axis: either branch gives the same exponents, so nothing rests on the choice and
-    the check reads no op."""
+def test_the_branch_is_stated_where_both_share_their_exponents_at_the_solution(base_factor):
+    """A moment of order 0 on every axis at the solution: the branches still differ at the LP's other points (the
+    rows read the input's scale as an unknown), so the side read is stated per op and its check reads the op."""
     from tensor_engine.validate import floor_branch
     d = derive_for(_scaled_mlp(ONE, base_factor), ADAM)
-    assert not _branch(d)
+    (stated,) = _branch(d)
+    bound = floor_bound(_norm(d, "norm"))
+    assert stated.name == f"floored divisor {'floor-bound' if bound else 'eps-free'} branch at norm"
     found = floor_branch(ShippedModel(d, ADAM, _base_sizes(d, 1), batch=4, seq=4), seeds=SEEDS)
-    assert not found.margins and not found.unmeasured
+    assert found.confirmed and set(found.margins) == {"norm"}
 
 
 # ----- the rows a branch change reaches, and the base value the branch is read from (`declared_base`) -----
@@ -1420,6 +1419,67 @@ def test_a_rule_is_refused_at_a_target_outside_its_established_branch():
         require_branch(unknown["W_out"], {"width": 4096}, STEP_FIELDS)
 
 
+def test_a_refusal_names_the_confirmation_that_would_place_its_location_only_where_one_would():
+    """A refusal names the `confirmed=` (`reference_confirmed=` for the reference) that would admit the build, all of it
+    for every crossover; where one is not placed by any, it names that instead."""
+    from dataclasses import replace
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.parameterization import STEP_FIELDS, require_branch, require_factor_branch
+    rule = parameterize(derive_for(_scaled_mlp(Mono.of(width=-1), 1e-1), ADAM), ADAM)["W_out"]
+    (end,) = rule.past_crossover
+    premised = replace(end, premise=("h",))
+    edited = replace(rule, past_crossover=(premised,))
+    with pytest.raises(DerivationError, match=r"pass `reference_confirmed=` \(the reference build's\) the ops h,"):
+        require_branch(edited, {"width": 64}, STEP_FIELDS, reference={"width": 64}, kwarg="reference_confirmed")
+    with pytest.raises(DerivationError, match=r"pass `confirmed=` the ops h,") as error:
+        require_branch(edited, {"width": 64}, STEP_FIELDS)
+    assert "reference_confirmed" not in str(error.value)
+    with pytest.raises(DerivationError, match=r"pass `confirmed=` the ops h,") as error:
+        require_factor_branch({"free": (premised,)}, ("free",), {"width": 64})
+    assert "reference_confirmed" not in str(error.value)
+    underived = replace(rule, past_crossover=(replace(premised, branch="eps-free", at=None),))   # nothing to place
+    for refused in (lambda: require_branch(edited, {"width": 128}, STEP_FIELDS, frozenset({"h"})),
+                    lambda: require_branch(underived, {"width": 128}, STEP_FIELDS),
+                    lambda: require_branch(rule, {"width": 128}, STEP_FIELDS)):
+        with pytest.raises(DerivationError, match="W_out at ratios") as error:
+            refused()
+        assert "confirmed=" not in str(error.value)
+    ratios = {"width": 64}
+    rows = replace(premised, tensor="other", at=None, premise=())      # eps-dominated, no derived location
+    both = replace(rule, past_crossover=(premised, rows))
+    with pytest.raises(DerivationError, match=r"pass `confirmed=` the ops h, .* and other at width=64, once") as error:
+        require_branch(both, ratios, STEP_FIELDS)
+    require_branch(both, ratios, STEP_FIELDS, frozenset({"h", "other at width=64"}))
+    other = replace(premised, tensor="p2", at=10.0)      # confirming h hands p2 to its own `at`, past this build
+    hand_over = replace(rule, past_crossover=(premised, other))
+    with pytest.raises(DerivationError, match="no confirmation places p2") as error:
+        require_branch(hand_over, ratios, STEP_FIELDS)
+    assert "confirmed=" not in str(error.value)
+    stuck = replace(rule, past_crossover=(premised, replace(rows, branch="eps-free")))
+    with pytest.raises(DerivationError, match="no confirmation places other") as error:
+        require_branch(stuck, ratios, STEP_FIELDS)
+    assert "confirmed=" not in str(error.value)
+
+
+def test_a_refusal_names_the_divisor_rows_that_would_place_an_eps_dominated_location_with_none_derived():
+    """An eps-dominated location with no derived `at` is placed by the divisor's rows shown above eps at the build
+    (`validate.divisor_rows`): the refusal names that `at_build` entry for `confirmed=`, and passing it places
+    the location; a location with one derived names none."""
+    from dataclasses import replace
+    from tensor_engine.errors import DerivationError
+    from tensor_engine.parameterization import STEP_FIELDS, at_build, require_branch
+    rule = parameterize(derive_for(_scaled_mlp(Mono.of(width=-1), 1e-1), ADAM), ADAM)["W_out"]
+    (end,) = rule.past_crossover
+    ratios = {"width": 128}
+    edited = replace(rule, past_crossover=(replace(end, at=None),))
+    with pytest.raises(DerivationError, match=r"pass `confirmed=` norm at width=128, once .*`validate\.divisor_rows`"):
+        require_branch(edited, ratios, STEP_FIELDS)
+    require_branch(edited, ratios, STEP_FIELDS, frozenset({at_build("norm", ratios)}))
+    with pytest.raises(DerivationError, match="W_out at ratios") as error:
+        require_branch(rule, ratios, STEP_FIELDS)
+    assert "divisor_rows" not in str(error.value)
+
+
 @pytest.mark.parametrize("at, refused", [(4.0, False), (1.5, True)], ids=["inside", "past"])
 def test_the_release_application_path_refuses_a_target_past_a_rules_branch(monkeypatch, at, refused):
     """The release arm's init, multipliers and groups at width 64 (2x the traced base) with one rule's fields resting
@@ -1435,6 +1495,8 @@ def test_the_release_application_path_refuses_a_target_past_a_rules_branch(monke
     end = PastCrossover(("multiplier", "init_std", "lr", "eps", "weight_decay"), "a norm", "width", "past", at,
                         "eps-free", Fraction(0), (("width", Fraction(1)),))
     edited = {**rules, name: replace(rules[name], past_crossover=(end,))}
+    applied = arms.construct(cfg)
+    held = arms.initialize(cfg, applied)        # the unedited rules: a model with its multipliers applied
     monkeypatch.setattr(arms, "engine", lambda _: (traced, derivation, edited))
     model = arms.construct(cfg)
     if not refused:
@@ -1442,10 +1504,8 @@ def test_the_release_application_path_refuses_a_target_past_a_rules_branch(monke
         return
     with pytest.raises(DerivationError, match=f"{name} at ratios"):
         arms.initialize(cfg, model)
-    info = {"traced": traced, "derivation": derivation, "rules": edited, "confirmed": frozenset(),
-            "reference_confirmed": frozenset()}
     with pytest.raises(DerivationError, match=f"{name} at ratios"):
-        arms.make_groups(cfg, arms.construct(cfg), info)
+        arms.make_groups(cfg, applied, {**held, "rules": edited})
     with pytest.raises(DerivationError, match=f"{name} at ratios"):
         traced.apply_multipliers(arms.construct(cfg), edited, arms.target_scale(cfg), factors=derivation.factors,
                                  branches=factor_branches(derivation), derivation=derivation, seq_len=cfg.seq)

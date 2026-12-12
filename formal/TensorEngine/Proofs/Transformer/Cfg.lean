@@ -32,10 +32,10 @@ inductive Group (L H : ℕ) : Type
   | readout
   deriving DecidableEq
 
-/-- The hyperparameters: depth L, heads H, positions S, input dimension d, outputs O, the inputs x_p, the loss
-    derivatives ℓ_p' (`dl p f`, the gradient of ℓ_p at the output vector f), the activation and its derivative, the
-    base residual constant c₀ (factor c₀/L), the norm epsilon, Adam's β's and each group's base lr and epsilon. Weight
-    decay is not modelled. -/
+/-- The hyperparameters: depth L, heads H, positions S, input dimension d, outputs O, the inputs x_p, the losses
+    ℓ_p (`loss p f` at the output vector f) and their derivatives ℓ_p' (`dl p f`, the gradient of ℓ_p at f), the
+    activation and its derivative, the base residual constant c₀ (factor c₀/L), the norm epsilon, Adam's β's and each
+    group's base lr and epsilon. Weight decay is not modelled. -/
 structure Cfg where
   L : ℕ
   H : ℕ
@@ -43,6 +43,7 @@ structure Cfg where
   d : ℕ
   O : ℕ
   x : Fin S → Fin d → ℝ
+  loss : Fin S → (Fin O → ℝ) → ℝ
   dl : Fin S → (Fin O → ℝ) → Fin O → ℝ
   act : ℝ → ℝ
   dact : ℝ → ℝ
@@ -95,15 +96,13 @@ end Cfg
 variable (c : Cfg)
 
 /-- The regularity hypotheses of the width limit: ℓ_p' Lipschitz, act Lipschitz, act' bounded and
-    Lipschitz, εN > 0, 0 ≤ β₁ < 1, 0 < β₂ < 1, every group epsilon > 0. The lrs and c₀ are arbitrary. -/
+    Lipschitz, εN > 0, 0 < β₂ < 1, every group epsilon > 0. The lrs and c₀ are arbitrary. -/
 structure Reg : Prop where
   dl : ∀ p, ∃ K, LipschitzWith K (c.dl p)
   act : GenX.Lip c.act
   dact : GenX.Lip c.dact
   dactB : ∃ B, ∀ z, |c.dact z| ≤ B
   εN : 0 < c.εN
-  β₁nonneg : 0 ≤ c.β₁
-  β₁lt : c.β₁ < 1
   β₂pos : 0 < c.β₂
   β₂lt : c.β₂ < 1
   eps : ∀ g, 0 < c.eps g

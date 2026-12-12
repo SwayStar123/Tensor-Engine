@@ -12,7 +12,6 @@ import Mathlib.Tactic.Ring
 import Mathlib.Tactic.Linarith
 import TensorEngine.OpsReal
 import TensorEngine.Proofs.L2Basics
-import TensorEngine.Proofs.SumsBasic
 
 open MeasureTheory ProbabilityTheory
 
@@ -37,21 +36,6 @@ lemma correlated_lower (X Y : Ω → ℝ) (ρ : ℝ) (hX : MemLp X 2) (hY : MemL
   have hb : 0 ≤ ∫ ω, (Y ω) ^ 2 := integral_nonneg fun ω => sq_nonneg _
   have hs := sqrt_mul_le_half_add ha hb
   nlinarith [mul_le_mul_of_nonneg_left hs hρ]
-
-/-- A sum of terms with pairwise nonnegative correlations: Σ_j E X_j² ≤ E[(Σ_j X_j)²]. -/
-lemma sum_lower {K : ℕ} (X : Fin K → Ω → ℝ) (hX : ∀ j, MemLp (X j) 2)
-    (hcorr : ∀ i j, i ≠ j → 0 ≤ ∫ ω, X i ω * X j ω) :
-    ∑ j, ∫ ω, (X j ω) ^ 2 ≤ ∫ ω, (∑ j, X j ω) ^ 2 := by
-  rw [integral_sq_sum X fun i j => (hX i).integrable_mul (hX j)]
-  refine Finset.sum_le_sum fun i _ => ?_
-  have hdiag : ∫ ω, (X i ω) ^ 2 = ∫ ω, X i ω * X i ω := by
-    congr 1; funext ω; ring
-  rw [hdiag]
-  refine Finset.single_le_sum (f := fun j => ∫ ω, X i ω * X j ω) (fun j _ => ?_) (Finset.mem_univ i)
-  by_cases h : i = j
-  · subst h
-    exact integral_nonneg fun ω => mul_self_nonneg _
-  · exact hcorr i j h
 
 /-- Pointwise: (x + y)² ≥ x² / 2 - y². -/
 lemma add_sq_ge (x y : ℝ) : x ^ 2 / 2 - y ^ 2 ≤ (x + y) ^ 2 := by

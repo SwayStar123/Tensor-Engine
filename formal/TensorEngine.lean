@@ -4,6 +4,7 @@ import TensorEngine.Ops
 import TensorEngine.OpsReal
 import TensorEngine.Proofs.Common
 import TensorEngine.Proofs.Core.Axioms
+import TensorEngine.Proofs.Core.CertAxioms
 import TensorEngine.Axioms.Sums
 import TensorEngine.Axioms.Linear
 import TensorEngine.Axioms.Norm

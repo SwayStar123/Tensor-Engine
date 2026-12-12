@@ -31,7 +31,8 @@ _IR = ("An AdamNet (`Programs.AdamNet.Net`): instructions over a finite tag type
        "(W e/√n or Wᵀ e/√n), a named row or a moment ⟨e, e'⟩_n of row expressions; every group takes one step of "
        + _ADAM + " per t, the matrix gradient being Σ_p l_p ⊗ r_p/(n√n) and a vector parameter's Σ_p l_p ⊙ r_p/n, "
        "with matrix lr η/√n, eps ε/(n√n) and vector lr η, eps ε/n (`Net.run`). ")
-_REG = ("`Net.Reg`: 0 ≤ β₁ < 1, 0 < β₂ < 1, every group epsilon positive and every map of every row expression "
+_REG = ("`Net.Reg`: 0 < β₂ < 1 (β₁ any real: where β₁^t = 1, Lean's bias correction divides by 0 and the "
+        "update is 0, outside the shipped range), every group epsilon positive and every map of every row expression "
         "regular (Lipschitz activations, bounded Lipschitz derivatives, pseudo-Lipschitz scalings); the lrs are "
         "arbitrary")
 _LAW = "the program's arrays iid N(0, 1), n → ∞"
@@ -46,8 +47,9 @@ ADAM_NET_EXEC_EQ = Claim(
                "program's arrays (`Net.W0`, `Net.g0`) is the executed program: after t ≤ T steps, at every "
                "coordinate i, the outputs of the matrix uses, every moment and every vector parameter are the "
                "program's rows `fbR`, events `momR` and `vparR` (rows `aA`, events `aZ`). The program's arrays are "
-               "the weights; the network's own iid N(0, 1) initialization is the instance's network-law claim. The "
-               "match with the shipped Adam needs β₁, β₂ < 1 (part of `Reg`)."),
+               "the weights; the network's own iid N(0, 1) initialization is the instance's network-law claim. It is "
+               "the shipped Adam for 0 ≤ β₁ < 1, 0 ≤ β₂ < 1, ε > 0; outside that range Lean's x/0 = 0 and √ of a "
+               "negative = 0 give junk values where torch gives NaN or rejects the betas."),
     terms=(),
     lean_identity=f"""
 ∀ {{Tag Mat Vec : Type}} [Fintype Tag] [Fintype Vec] [Fintype Mat] {{net : {N}.Net Tag Mat Vec}},
@@ -188,10 +190,11 @@ ADAM_NET_ZERO_LR_STATIC = Claim(
              "with every lr 0 the limit is static and a use's limit event grows as t times the step-1 direction"),
     statement=("Probabilistic limit, a.e. identities. Take outer functions Of (Lipschitz, `OuterPL`) whose averaged "
                "limit holds (`AvgLimit`: the conclusion of `adam_net_avg_limit` for Of) and every group lr 0 "
-               "(`ZeroLr`), under " + _REG + ". The limit moments are the same at every step t ≤ T. If Of is also "
-               "consistent (`Net.Consistent`: each is the limit of its use's outer average), the limit "
-               "event of a forward or transposed use at step t is, ξ-almost everywhere, t times the step-1 direction "
-               "`Net.dir` (Adam's step-1 update of the step-0 gradient entry, averaged against the step-0 input). "
+               "(`ZeroLr`), under " + _REG + ". The limit moments are the same at every step t ≤ T. If also "
+               "0 ≤ β₁ < 1 (with `Net.Reg`, `adam_net_const_history`'s `StepReg`) and Of is consistent "
+               "(`Net.Consistent`: each is the limit of its use's outer average), the limit event of a forward or "
+               "transposed use at step t is, ξ-almost everywhere, t times the step-1 direction `Net.dir` (Adam's "
+               "step-1 update of the step-0 gradient entry, averaged against the step-0 input). "
                "`AvgLimit` and consistency hold for `Ostar`; the statement is about the lr-0 net, not a bound at "
                "lr > 0."),
     terms=(),
@@ -199,7 +202,7 @@ ADAM_NET_ZERO_LR_STATIC = Claim(
 {_NET_TAG} {{T t : ℕ}} {{Of : net.OuterFns}},
   net.Reg → net.OuterPL Of → net.ZeroLr → net.AvgLimit T Of →
     (t ≤ T → ∀ a : Tag, net.momR (net.mStar T Of) t a = net.momR (net.mStar T Of) 0 a) ∧
-    (net.Consistent T Of →
+    (0 ≤ net.β₁ ∧ net.β₁ < 1 → net.Consistent T Of →
       ∀ {{a : Tag}} {{k : Mat}} {{e : {N}.RE Tag Vec}} {{tr : Bool}},
         net.ins a = {N}.Ins.fwd k e ∧ tr = false ∨ net.ins a = {N}.Ins.bwd k e ∧ tr = true →
         t ≤ T → ∀ᵐ ξ ∂Programs.stdPi (net.K T),
@@ -268,18 +271,19 @@ ADAM_NET_SMALL_LR_POSITIVITY = Claim(
              "static net gives a positive own update at every small lr scale; instance `transformer_adam_feature_"
              "learning`"),
     statement=("Probabilistic limits, positivity below a threshold η₁ that depends on T and the whole net. For a "
-               "well-formed net under " + _REG + " and t + 1 ≤ T: (matrix) for a forward use of matrix k with lr_k ≠ 0 "
-               "on e whose step-1 direction `Net.dir` at η = 0 has positive second moment, the limit own update "
-               "`ownStar` of the scaled net is positive for every η ∈ (0, η₁); (vector) for vector parameters v_d "
-               "and regular rows r_d with `vownDir` > 0 at η = 0, `vownStar` is positive for every η ∈ (0, η₁); "
-               "(mean) with `vownDirMean` ≠ 0 at η = 0, `vownMean` is nonzero for all small η > 0. By "
-               "`adam_net_lr_continuity`. The hypotheses at η = 0 are not checked here (a Gram sum, "
+               "well-formed net under " + _REG + " and t + 1 ≤ T: (matrix, if 0 ≤ β₁ < 1) for a forward use of "
+               "matrix k with lr_k ≠ 0 on e whose step-1 direction `Net.dir` at η = 0 has positive second moment, "
+               "the limit own update `ownStar` of the scaled net is positive for every η ∈ (0, η₁); (vector) for "
+               "vector parameters v_d and regular rows r_d with `vownDir` > 0 at η = 0, `vownStar` is positive for "
+               "every η ∈ (0, η₁); (mean) with `vownDirMean` ≠ 0 at η = 0, `vownMean` is nonzero for all small "
+               "η > 0. By `adam_net_lr_continuity`. The hypotheses at η = 0 are not checked here (a Gram sum, "
                "`adam_net_step_alignment`); not covered: η ≥ η₁, where positivity can fail at isolated η."),
     terms=(),
     lean_identity=f"""
 {_NET},
   net.Reg → net.WF → ∀ {{t : ℕ}}, t + 1 ≤ T →
-    (∀ {{a : Tag}} {{k : Mat}} {{e : {N}.RE Tag Vec}}, net.ins a = {N}.Ins.fwd k e → net.mlr k ≠ 0 →
+    (0 ≤ net.β₁ ∧ net.β₁ < 1 → ∀ {{a : Tag}} {{k : Mat}} {{e : {N}.RE Tag Vec}}, net.ins a = {N}.Ins.fwd k e →
+      net.mlr k ≠ 0 →
       0 < ∫ ξ : Fin ({_SCALE0}.K T) → ℝ,
         {N}.Net.dir T ({_SCALE0}.Ostar T) k false e ξ ^ 2
           ∂Programs.stdPi ({_SCALE0}.K T) →

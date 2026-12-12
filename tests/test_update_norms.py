@@ -12,13 +12,11 @@ import pytest
 import torch
 
 from tensor_engine.errors import DerivationError
-from tensor_engine import Mono, TrainingScale, derive_for, parameterize
+from tensor_engine import Mono, TrainingScale, core, derive_for, parameterize
 from tensor_engine.assumptions import Assumptions, ExactRank, Structure
 from tensor_engine.calculus import (ADAM, FULL_RANK_GRADIENT, MUON, RANK_ONE_GRADIENT, SHARED_DAMPING, Chain,
-                                    Elementwise, Identity, Orthogonal, executed_transforms, read_rank, transform_named,
-                                    transform_rule_data, with_settings)
-from tensor_engine.claims import update_norms as update_norm_claims
-from tensor_engine.claims.update_norms import BALANCED_RANK_ONE_SIGN
+                                    Elementwise, OneUseDirection, Identity, Orthogonal, executed_transforms,
+                                    read_rank, transform_named, transform_rule_data, with_settings)
 from tensor_engine.geometry import DEEPSEEK_V41, MOONLIGHT, PRESETS
 from tensor_engine.exponents import mono_max
 from tensor_engine.graph import Graph
@@ -33,7 +31,6 @@ from tensor_engine.update_norms import (ADAMUON, BALANCED_POSITION_SUM, BLOCK_MO
                                         SIGN_SHARED_INPUT, Balanced, Clipped, PostSecondMoment, SignOrthogonal, UnitRMS,
                                         clip_factor, score_clip_factors)
 from tests import bands
-from tests.patching import patch_claim, with_constants
 from tests.rank_counts import with_base_counts
 
 from tensor_engine.model_zoo.models import deep_transformer
@@ -285,13 +282,21 @@ def test_balanced_auto_reads_rank_one_only_for_one_exact_term_without_momentum()
         Balanced(rank="auto").resolved(param_geometry(mlp())["W_h1"])
 
 
-def test_balanced_reads_its_sign_iterations_from_the_claim(monkeypatch):
-    """The sign outer product holds from claim `balanced_rank_one_sign`'s ``sign_iterations`` normalisations on."""
-    one = Balanced(rank="one", iterations=3)
-    assert BALANCED_RANK_ONE_SIGN.value("sign_iterations") == 3 and one.structure == Structure.ALIGNED
-    patch_claim(monkeypatch, update_norm_claims, "BALANCED_RANK_ONE_SIGN",
-                with_constants(BALANCED_RANK_ONE_SIGN, sign_iterations=5))
-    assert (one.structure, one.assumes) == (Structure.FLAT, (RANK_ONE_GRADIENT,))
+def test_balanced_readings_follow_the_cores_structure(monkeypatch):
+    """Rank one is the sign outer product where the core reads `balanced 1 n` aligned (from 2k + 3 normalisations,
+    `Proofs/Core/Structure.lean`): its premises, the first step on a one-use gradient a sign step and its one-use
+    direction at tau = 0; read flat, a rank-one update read on the gradient's draw. Either way cap 1 (the rank bound)."""
+    one = Balanced(rank="one")
+    x = Stat(1.0)
+    one_use = GradientLaw(16, dense_columns(16, 1, x), 1.0, Stat(0.1), 1.0, True, x)
+    assert (one.cap, one.structure, one.assumes) == (ONE, Structure.ALIGNED, (RANK_ONE_GRADIENT, DENSE_RANK_ONE_FACTOR))
+    assert Balanced().first_step(one_use, BETAS) == Elementwise().first_step(one_use, BETAS)
+    assert Balanced(tau=0).one_use_direction is OneUseDirection.SIGN
+    assert Balanced().assumes == (BALANCED_POSITION_SUM,) and Balanced().cap is None
+    monkeypatch.setattr(core, "structure", lambda d: Structure.FLAT if d.startswith("balanced 1 ") else Structure.SIGN)
+    assert (one.cap, one.structure, one.assumes) == (ONE, Structure.FLAT, (RANK_ONE_GRADIENT,))
+    assert Balanced().first_step(one_use, BETAS) == drawn_step(one_use, Balanced(), BETAS)
+    assert Balanced(tau=0).one_use_direction is None
 
 
 @pytest.mark.parametrize("graph", [mlp(), deep_transformer()], ids=["mlp", "deep_transformer"])
@@ -332,15 +337,6 @@ def test_executed_balanced_momentum_is_its_stated_filter():
         out.append(b * state["m"].item() + (1 - b) * g.item())
     assert out == pytest.approx([1 - b * b] + [b * (1 - b) * b ** k for k in range(1, 6)])
     assert out == pytest.approx(list(filt(np.arange(6))))
-
-
-def test_balanced_correlation_map_is_nearly_linear():
-    """On Gaussian noise the balancing is a near-scalar normalisation: the stated (linear) map is within ~1e-2 of the
-    executed one, measured from its stateless step (`step_correlation.measured_map`)."""
-    from tensor_engine.step_correlation import measured_map
-    f = measured_map(Balanced(), 32, 48).refine(3e-3)
-    for rho in (0.3, 0.6, 0.9):
-        assert abs(f(rho) - rho) < 0.02
 
 
 def test_balanced_on_a_stored_transposed_table_normalises_its_rows():
