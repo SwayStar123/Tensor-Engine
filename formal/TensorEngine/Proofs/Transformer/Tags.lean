@@ -18,7 +18,7 @@ namespace TensorEngine.Programs.Transformer
 register_simp_attr tf_ins
 
 /-- Run `t` on every case of the forward tag `a`, splitting the stream `x` at its input layer. -/
-macro "ftag_cases " a:ident " => " t:tacticSeq : tactic => `(tactic| (
+scoped macro "ftag_cases " a:ident " => " t:tacticSeq : tactic => `(tactic| (
   cases $a:ident with
   | x l p => cases l using Fin.cases <;> ($t)
   | _ => $t))
