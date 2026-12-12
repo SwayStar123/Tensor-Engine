@@ -24,8 +24,8 @@ from ..exponents import ONE, Mono, Scale, is_mono
 from ..formats import BlockScaled, Format, floor_log2
 from ..param_geometry import support_premises
 from ..parameterization import Gauge, MultiplierFree
-from ..sde import (B, TrainingScale, Undetermined, entrywise_batch_law, parameter_moments, parameter_schedules,
-                   row_premises, sums_batch)
+from ..sde import (B, TrainingScale, Undetermined, entrywise_batch_law, parameter_schedules,
+                   row_premises, step_root_moment, sums_batch)
 from ..onset import Orders, gradient_rests, orders
 from ..solve import Derivation
 from .quantity import Open, Quantity, monomial, scheduled, weight_scale
@@ -230,11 +230,11 @@ def stored_tensors(d: Derivation, optimizer: Optimizer, gauge: Gauge = Multiplie
         if name in schedules:
             s = schedules[name]
             group = training[name] if isinstance(training, Mapping) else training
-            _, b, dominance, error = parameter_moments(d.graph, group, s.exposure, require_first=False)
+            b, read, error = step_root_moment(d.graph, group, s)
             batch, rows = entrywise_batch_law(d, name, b, error)
             step, axes = s.update, s.axes
-            moments, schedule = (*loss, dominance), s.assumes
-            stated += [dominance, *rows, *s.assumes]
+            moments, schedule = (*loss, *read), s.assumes
+            stated += [*read, *rows, *s.assumes]
         memory = row_premises(d, name) if rows else ()      # statistics: admitted with the gradient, on memory
         dense = support_premises(r.geometry)       # what the rows reading full or column support rest on
         premises = d.param_stated.get(name, ())

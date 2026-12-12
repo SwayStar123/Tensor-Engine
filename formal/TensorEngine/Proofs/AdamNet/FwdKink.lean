@@ -59,7 +59,7 @@ def Kinks : FE Tag Vec → Prop
         (fun j => F.net.momW W w (F.fw (ms j))) ∈ D) ∧
         ∀ u ∈ D, HasFDerivWithinAt σ (∑ j, dσ j u • ContinuousLinearMap.proj (R := ℝ) (φ := fun _ => ℝ) j) D u) ∧
         e.Kinks
-  | lip g g' e => ((∀ u ∈ K, LipAt g u) ∧ ∀ u ∉ K, HasDerivAt g (g' u) u) ∧ e.Kinks
+  | lip g p e => ((∀ u ∈ K, LipAt g u) ∧ ∀ u ∉ K, HasDerivAt g (p.eval ![u]) u) ∧ e.Kinks
   | vmul _ e => e.Kinks
 
 section Hit
@@ -73,8 +73,8 @@ def Hit : FE Tag Vec → Prop
   | cst _ => False
   | sum es => ∃ i, (es i).Hit
   | scl _ _ _ e => e.Hit
-  | lip g g' e => (∃ i, F.net.reW W w (e.toRE F.fw) i ∈ K ∧
-      ¬ HasDerivAt g (g' (F.net.reW W w (e.toRE F.fw) i)) (F.net.reW W w (e.toRE F.fw) i)) ∨ e.Hit
+  | lip g p e => (∃ i, F.net.reW W w (e.toRE F.fw) i ∈ K ∧
+      ¬ HasDerivAt g (p.eval ![F.net.reW W w (e.toRE F.fw) i]) (F.net.reW W w (e.toRE F.fw) i)) ∨ e.Hit
   | vmul _ e => e.Hit
 
 end Hit
@@ -89,7 +89,7 @@ def Fail : FE Tag Vec → Set ℝ
   | cst _ => ∅
   | sum es => ⋃ i, (es i).Fail
   | scl _ _ _ e => e.Fail
-  | lip g g' e => (⋃ i, {s | ¬ HasDerivAt g (g' (F.val L (e.toRE F.fw) i s)) (F.val L (e.toRE F.fw) i s)} ∩
+  | lip g p e => (⋃ i, {s | ¬ HasDerivAt g (p.eval ![F.val L (e.toRE F.fw) i s]) (F.val L (e.toRE F.fw) i s)} ∩
       kinkTimes K (F.val L (e.toRE F.fw) i)) ∪ e.Fail
   | vmul _ e => e.Fail
 
@@ -107,10 +107,10 @@ lemma diffAt_shift {K : Set ℝ} {s : ℝ} : ∀ e : FE Tag Vec, e.Kinks F K →
       obtain ⟨⟨D, hD, hσ⟩, hke⟩ := hk
       exact ⟨⟨D, fun t => hD _ _, hσ _ (hD _ _)⟩, diffAt_shift e hke hs⟩
   | .vmul _ e, hk, hs => diffAt_shift e hk hs
-  | .lip g g' e, hk, hs => by
+  | .lip g p e, hk, hs => by
       obtain ⟨⟨hl, hd⟩, hke⟩ := hk
       refine ⟨fun i => ?_, diffAt_shift e hke fun h => hs (Or.inr h)⟩
-      by_cases hnd : HasDerivAt g (g' (F.val (L.shift s) (e.toRE F.fw) i 0)) (F.val (L.shift s) (e.toRE F.fw) i 0)
+      by_cases hnd : HasDerivAt g (p.eval ![F.val (L.shift s) (e.toRE F.fw) i 0]) (F.val (L.shift s) (e.toRE F.fw) i 0)
       · exact Or.inl hnd
       · have hu : F.val (L.shift s) (e.toRE F.fw) i 0 ∈ K := by_contra fun h => hnd (hd _ h)
         refine Or.inr ⟨hl _ hu, fun hdiff => ?_⟩
