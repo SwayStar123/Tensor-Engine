@@ -26,7 +26,7 @@ section Helpers
 variable {Tg Vc : Type}
 
 /-- r e for a constant r. -/
-def fsmul (r : ℝ) (e : FE Tg Vc) : FE Tg Vc := .lip (fun z => r * z) (fun _ => r) e
+def fsmul (r : ℝ) (e : FE Tg Vc) : FE Tg Vc := .lip (fun z => r * z) (kerFn fun _ => r) e
 
 /-- The derivative −sN³/2 of the RMS scale sN (for m > 0). -/
 def sNd (ε m : ℝ) : ℝ := -1 / 2 * (NormNet.sN ε m * NormNet.sN ε m * NormNet.sN ε m)
@@ -79,7 +79,7 @@ def tfFins : FTag c.L c.H c.S c.O →
   | .msy l p => .mom (.row (.y l p)) (.row (.y l p))
   | .b l p => .row (fgnorm c.εN (.gM l) (.msy l p) (.row (.y l p)))
   | .hid l p => .fwd (.up l) (.row (.b l p))
-  | .dn l p => .fwd (.down l) (.lip c.act c.dact (.row (.hid l p)))
+  | .dn l p => .fwd (.down l) (.lip c.act (kerFn c.dact) (.row (.hid l p)))
   | .z p => .row (fgnorm c.εN .gF (.msx (Fin.last c.L) p) (.row (.x (Fin.last c.L) p)))
   | .f p o => .mom (.vpar (.rd o)) (.row (.z p))
 
@@ -176,7 +176,7 @@ lemma reg_const (r : ℝ) : (∃ B, |r| ≤ B) ∧ Lip fun _ : ℝ => r :=
 
 /-- Unfold the regularity of a forward instruction; every map is regular under `Reg`. -/
 local macro "freg_tac" hc:term : tactic => `(tactic| (
-  simp [tfF, tf_ins, FNet.Bdd, FIns.Reg, FE.Reg, Fin.forall_fin_succ, lip_const_mul, reg_const,
+  simp [tfF, tf_ins, FNet.Bdd, FIns.Reg, FE.Reg, Fin.forall_fin_succ, lip_const_mul, reg_const, eval_kerFn,
     pl_sN ($hc).εN, pl_sNd ($hc).εN, pl_softmax, pl_smPartial, ($hc).act, ($hc).dact, ($hc).dactB]))
 
 theorem tfF_reg (hc : Reg c) : (tfF c).Reg where

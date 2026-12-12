@@ -26,14 +26,14 @@ def Reads (P : Tag → Prop) : FE Tag Vec → Prop
   | lip _ _ e => e.Reads P
   | vmul _ e => e.Reads P
 
-/-- The maps are regular: σ and its partials pseudo-Lipschitz, g Lipschitz with bounded Lipschitz derivative g'. -/
+/-- The maps are regular: σ and its partials pseudo-Lipschitz, g Lipschitz with bounded Lipschitz derivative kernel p. -/
 def Reg (bdd : Vec → Prop) : FE Tag Vec → Prop
   | row _ => True
   | vpar _ => True
   | cst _ => True
   | sum es => ∀ i, (es i).Reg bdd
   | scl σ dσ _ e => (∃ L p, PseudoLipschitz σ L p) ∧ (∀ j, ∃ L p, PseudoLipschitz (dσ j) L p) ∧ e.Reg bdd
-  | lip g g' e => Lip g ∧ (∃ B, ∀ x, |g' x| ≤ B) ∧ Lip g' ∧ e.Reg bdd
+  | lip g p e => Lip g ∧ (∃ B, ∀ x, |p.eval ![x]| ≤ B) ∧ Lip (fun x => p.eval ![x]) ∧ e.Reg bdd
   | vmul v e => bdd v ∧ e.Reg bdd
 
 lemma reads_mono {P Q : Tag → Prop} (hP : ∀ b, P b → Q b) : ∀ e : FE Tag Vec, e.Reads P → e.Reads Q
@@ -96,7 +96,7 @@ lemma vjpRow_reads_of_not {a : Tag} (Q : G → Prop) :
   | cst _, _, _ => trivial
   | sum es, ē, h => fun i => vjpRow_reads_of_not Q (es i) ē (h i)
   | scl σ _ ms e, ē, h => vjpRow_reads_of_not Q e (.scl σ (f ∘ ms) ē) h.2
-  | lip _ g' e, ē, h => vjpRow_reads_of_not Q e (.bmul g' (e.toRE f) ē) h
+  | lip _ p e, ē, h => vjpRow_reads_of_not Q e (.bmul p (e.toRE f) ē) h
   | vmul v e, ē, h => vjpRow_reads_of_not Q e (.vmul v ē) h
 
 omit [DecidableEq Vec] in
@@ -111,7 +111,7 @@ lemma vjpRow_reads {Q : G → Prop} (hf : ∀ b, Q (f b)) (a : Tag) :
   | cst _, _, _ => trivial
   | sum es, ē, h => fun i => vjpRow_reads hf a (es i) ē h
   | scl σ _ ms e, ē, h => vjpRow_reads hf a e (.scl σ (f ∘ ms) ē) ⟨fun j => hf _, h⟩
-  | lip _ g' e, ē, h => vjpRow_reads hf a e (.bmul g' (e.toRE f) ē) ⟨toRE_reads_all f hf e, h⟩
+  | lip _ p e, ē, h => vjpRow_reads hf a e (.bmul p (e.toRE f) ē) ⟨toRE_reads_all f hf e, h⟩
   | vmul v e, ē, h => vjpRow_reads hf a e (.vmul v ē) h
 
 omit [DecidableEq Vec] in
@@ -125,7 +125,7 @@ lemma vjpRow_reg {bdd : Vec → Prop} (a : Tag) :
   | cst _, _, _, _ => trivial
   | sum es, ē, h, hē => fun i => vjpRow_reg a (es i) ē (h i) hē
   | scl σ _ ms e, ē, h, hē => vjpRow_reg a e (.scl σ (f ∘ ms) ē) h.2.2 ⟨h.1, hē⟩
-  | lip _ g' e, ē, h, hē => vjpRow_reg a e (.bmul g' (e.toRE f) ē) h.2.2.2
+  | lip _ p e, ē, h, hē => vjpRow_reg a e (.bmul p (e.toRE f) ē) h.2.2.2
       ⟨h.2.1, h.2.2.1, toRE_reg f e h.2.2.2, hē⟩
   | vmul v e, ē, h, hē => vjpRow_reg a e (.vmul v ē) h.2 ⟨h.1, hē⟩
 
@@ -146,7 +146,7 @@ lemma vjpVec_reg {bdd : Vec → Prop} (v : Vec) :
       obtain ⟨i, rfl⟩ := List.mem_ofFn.1 hl
       exact vjpVec_reg v (es i) ē (h i) hē q hq
   | scl σ _ ms e, ē, h, hē, q, hq => vjpVec_reg v e (.scl σ (f ∘ ms) ē) h.2.2 ⟨h.1, hē⟩ q hq
-  | lip _ g' e, ē, h, hē, q, hq => vjpVec_reg v e (.bmul g' (e.toRE f) ē) h.2.2.2
+  | lip _ p e, ē, h, hē, q, hq => vjpVec_reg v e (.bmul p (e.toRE f) ē) h.2.2.2
       ⟨h.2.1, h.2.2.1, toRE_reg f e h.2.2.2, hē⟩ q hq
   | vmul v' e, ē, h, hē, q, hq => by
       rcases List.mem_append.1 hq with hq | hq
@@ -172,7 +172,7 @@ lemma vjpMom_reads {Q : G → Prop} (hf : ∀ b, Q (f b)) :
       · obtain ⟨j, rfl⟩ := List.mem_ofFn.1 ht
         exact ⟨toRE_reads_all f hf e, h⟩
       · exact vjpMom_reads hf e (.scl σ (f ∘ ms) ē) ⟨fun j => hf _, h⟩ t ht
-  | lip _ g' e, ē, h, t, ht => vjpMom_reads hf e (.bmul g' (e.toRE f) ē) ⟨toRE_reads_all f hf e, h⟩ t ht
+  | lip _ p e, ē, h, t, ht => vjpMom_reads hf e (.bmul p (e.toRE f) ē) ⟨toRE_reads_all f hf e, h⟩ t ht
   | vmul v e, ē, h, t, ht => vjpMom_reads hf e (.vmul v ē) h t ht
 
 omit [DecidableEq Tag] [DecidableEq Vec] in
@@ -190,7 +190,7 @@ lemma vjpMom_tag {P : Tag → Prop} :
       · obtain ⟨j, rfl⟩ := List.mem_ofFn.1 ht
         exact h.1 j
       · exact vjpMom_tag e (.scl σ (f ∘ ms) ē) h.2 t ht
-  | lip _ g' e, ē, h, t, ht => vjpMom_tag e (.bmul g' (e.toRE f) ē) h t ht
+  | lip _ p e, ē, h, t, ht => vjpMom_tag e (.bmul p (e.toRE f) ē) h t ht
   | vmul v e, ē, h, t, ht => vjpMom_tag e (.vmul v ē) h t ht
 
 omit [DecidableEq Tag] [DecidableEq Vec] in
@@ -209,7 +209,7 @@ lemma vjpMom_reg {bdd : Vec → Prop} :
       · obtain ⟨j, rfl⟩ := List.mem_ofFn.1 ht
         exact ⟨h.2.1 j, toRE_reg f e h.2.2, hē⟩
       · exact vjpMom_reg e (.scl σ (f ∘ ms) ē) h.2.2 ⟨h.1, hē⟩ t ht
-  | lip _ g' e, ē, h, hē, t, ht => vjpMom_reg e (.bmul g' (e.toRE f) ē) h.2.2.2
+  | lip _ p e, ē, h, hē, t, ht => vjpMom_reg e (.bmul p (e.toRE f) ē) h.2.2.2
       ⟨h.2.1, h.2.2.1, toRE_reg f e h.2.2.2, hē⟩ t ht
   | vmul v e, ē, h, hē, t, ht => vjpMom_reg e (.vmul v ē) h.2 ⟨h.1, hē⟩ t ht
 

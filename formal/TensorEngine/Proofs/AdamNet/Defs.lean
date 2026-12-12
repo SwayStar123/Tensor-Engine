@@ -9,6 +9,7 @@
    ε/(n√n); vectors lr η, eps ε/n (`Net.run`). -/
 import TensorEngine.Proofs.AttentionAdam.MatrixInvariant
 import TensorEngine.Proofs.AttentionLimit.LinProg
+import TensorEngine.Proofs.Programs.NonSmooth.PW
 
 open Finset
 
@@ -31,10 +32,16 @@ inductive RE (Tag Vec : Type) : Type
   | scl {k : ℕ} (σ : (Fin k → ℝ) → ℝ) (ms : Fin k → Tag) (e : RE Tag Vec)
   /-- g(e) for a Lipschitz g (activations). -/
   | lip (g : ℝ → ℝ) (e : RE Tag Vec)
-  /-- g(e) e' for a bounded Lipschitz g (activation derivatives). -/
-  | bmul (g : ℝ → ℝ) (e e' : RE Tag Vec)
+  /-- p(e) e' for a bounded Lipschitz piecewise kernel p (activation derivatives). -/
+  | bmul (p : NonSmooth.PExpr 1) (e e' : RE Tag Vec)
   /-- A bounded (constant-init) vector parameter times e (norm gains). -/
   | vmul (v : Vec) (e : RE Tag Vec)
+
+/-- A smooth kernel g as a kernel expression. -/
+abbrev kerFn (g : ℝ → ℝ) : NonSmooth.PExpr 1 := NonSmooth.fnE g (.var 0)
+
+@[simp] lemma eval_kerFn (g : ℝ → ℝ) (x : ℝ) : (kerFn g).eval ![x] = g x := by
+  simp [kerFn, NonSmooth.eval_fnE, NonSmooth.PExpr.eval]
 
 /-- Instructions: a matrix use on the row e, forward (W e/√n) or transposed (Wᵀ e/√n); a named row; a moment. -/
 inductive Ins (Tag Mat Vec : Type) : Type
@@ -76,7 +83,7 @@ def eval (u m : Tag → ℝ) (w : Vec → ℝ) : RE Tag Vec → ℝ
   | sum es => ∑ i, (es i).eval u m w
   | scl σ ms e => σ (fun j => m (ms j)) * e.eval u m w
   | lip g e => g (e.eval u m w)
-  | bmul g e e' => g (e.eval u m w) * e'.eval u m w
+  | bmul p e e' => p.eval ![e.eval u m w] * e'.eval u m w
   | vmul v e => w v * e.eval u m w
 
 /-- Every row and moment read is of a tag in P. -/
@@ -98,7 +105,7 @@ def Reg (bdd : Vec → Prop) : RE Tag Vec → Prop
   | sum es => ∀ i, (es i).Reg bdd
   | scl σ _ e => (∃ L p, PseudoLipschitz σ L p) ∧ e.Reg bdd
   | lip g e => Lip g ∧ e.Reg bdd
-  | bmul g e e' => (∃ B, ∀ x, |g x| ≤ B) ∧ Lip g ∧ e.Reg bdd ∧ e'.Reg bdd
+  | bmul p e e' => (∃ B, ∀ x, |p.eval ![x]| ≤ B) ∧ Lip (fun x => p.eval ![x]) ∧ e.Reg bdd ∧ e'.Reg bdd
   | vmul v e => bdd v ∧ e.Reg bdd
 
 lemma eval_congr {P : Tag → Prop} {u u' m m' : Tag → ℝ} (w : Vec → ℝ) (hu : ∀ b, P b → u b = u' b)
@@ -110,7 +117,7 @@ lemma eval_congr {P : Tag → Prop} {u u' m m' : Tag → ℝ} (w : Vec → ℝ) 
   | scl σ ms e, h => by
       simp only [eval, eval_congr w hu hm e h.2, funext fun j => hm (ms j) (h.1 j)]
   | lip g e, h => by simp only [eval, eval_congr w hu hm e h]
-  | bmul g e e', h => by simp only [eval, eval_congr w hu hm e h.1, eval_congr w hu hm e' h.2]
+  | bmul p e e', h => by simp only [eval, eval_congr w hu hm e h.1, eval_congr w hu hm e' h.2]
   | vmul v e, h => by simp only [eval, eval_congr w hu hm e h]
 
 end RE
@@ -319,8 +326,8 @@ lemma reW_sum2 (e₁ e₂ : RE Tag Vec) (i : Fin n) :
 lemma reW_scl {k : ℕ} (σ : (Fin k → ℝ) → ℝ) (ms : Fin k → Tag) (e : RE Tag Vec) (i : Fin n) :
     net.reW W w (.scl σ ms e) i = σ (fun j => net.momW W w (ms j)) * net.reW W w e i := rfl
 
-lemma reW_bmul (g : ℝ → ℝ) (e e' : RE Tag Vec) (i : Fin n) :
-    net.reW W w (.bmul g e e') i = g (net.reW W w e i) * net.reW W w e' i := rfl
+lemma reW_bmul (p : NonSmooth.PExpr 1) (e e' : RE Tag Vec) (i : Fin n) :
+    net.reW W w (.bmul p e e') i = p.eval ![net.reW W w e i] * net.reW W w e' i := rfl
 
 lemma reW_vmul (v : Vec) (e : RE Tag Vec) (i : Fin n) : net.reW W w (.vmul v e) i = w v i * net.reW W w e i := rfl
 

@@ -12,6 +12,8 @@ noncomputable section
 
 namespace TensorEngine.Programs.AdamNet
 
+open GenX
+
 variable {Tag Mat Vec G : Type}
 
 namespace FE
@@ -46,7 +48,7 @@ lemma vjpVec_of_not {v : Vec} : ∀ (e : FE Tag Vec) (ē : RE G Vec), NoVpar v e
   | cst _, _, _ => rfl
   | sum es, ē, h => by simp [vjpVec, vjpVec_of_not (es _) ē (h _)]
   | scl σ _ ms e, ē, h => vjpVec_of_not e (.scl σ (f ∘ ms) ē) h
-  | lip _ g' e, ē, h => vjpVec_of_not e (.bmul g' (e.toRE f) ē) h
+  | lip _ p e, ē, h => vjpVec_of_not e (.bmul p (e.toRE f) ē) h
   | vmul v' e, ē, h => by simp [vjpVec, h.1, vjpVec_of_not e (.vmul v' ē) h.2]
 
 omit [DecidableEq Tag] [DecidableEq Vec] in
@@ -57,7 +59,7 @@ lemma vjpMom_of_not : ∀ (e : FE Tag Vec) (ē : RE G Vec), e.NoScl → e.vjpMom
   | cst _, _, _ => rfl
   | sum es, ē, h => by simp [vjpMom, vjpMom_of_not (es _) ē (h _)]
   | scl .., _, h => h.elim
-  | lip _ g' e, ē, h => vjpMom_of_not e (.bmul g' (e.toRE f) ē) h
+  | lip _ p e, ē, h => vjpMom_of_not e (.bmul p (e.toRE f) ē) h
   | vmul v e, ē, h => vjpMom_of_not e (.vmul v ē) h
 
 omit [DecidableEq Tag] [DecidableEq Vec] in
@@ -85,7 +87,7 @@ lemma vjpRow_readsV {v : Vec} (a : Tag) :
   | cst _, _, _ => trivial
   | sum es, ē, h => fun i => vjpRow_readsV a (es i) ē (h.imp (· i) fun h => ⟨h.1 i, h.2⟩)
   | scl σ _ ms e, ē, h => vjpRow_readsV a e _ (h.imp (·.2) id)
-  | lip _ g' e, ē, h => vjpRow_readsV a e _ (h.imp id fun h => ⟨h.1, toRE_readsV e h.1, h.2⟩)
+  | lip _ p e, ē, h => vjpRow_readsV a e _ (h.imp id fun h => ⟨h.1, toRE_readsV e h.1, h.2⟩)
   | vmul v' e, ē, h => vjpRow_readsV a e _ (h.imp id fun h => ⟨h.1.2, h.1.1, h.2⟩)
 
 end FE
@@ -101,8 +103,8 @@ lemma momR_zStar {b : Tag} {e e' : RE Tag Vec} (h : net.ins b = .mom e e') (ξ :
   exact zStar_mom h 0 ξ
 
 omit [Fintype Mat] in
-lemma reR_bmul (u z : ℕ → ℝ) (t : ℕ) (g : ℝ → ℝ) (e e' : RE Tag Vec) :
-    net.reR u z t (.bmul g e e') = g (net.reR u z t e) * net.reR u z t e' := rfl
+lemma reR_bmul (u z : ℕ → ℝ) (t : ℕ) (p : NonSmooth.PExpr 1) (e e' : RE Tag Vec) :
+    net.reR u z t (.bmul p e e') = p.eval ![net.reR u z t e] * net.reR u z t e' := rfl
 
 omit [Fintype Mat] in
 lemma reR_ite (u z : ℕ → ℝ) (t : ℕ) (P : Prop) [Decidable P] (e e' : RE Tag Vec) :

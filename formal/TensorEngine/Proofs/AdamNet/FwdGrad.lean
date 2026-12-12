@@ -71,8 +71,8 @@ def DiffAt : FE Tag Vec → Prop
       (∃ D, (∀ s, (fun j => F.mval L (F.fw (ms j)) s) ∈ D) ∧
         HasFDerivWithinAt σ (∑ j, dσ j (fun j => F.mval L (F.fw (ms j)) 0) •
           ContinuousLinearMap.proj (R := ℝ) (φ := fun _ => ℝ) j) D (fun j => F.mval L (F.fw (ms j)) 0)) ∧ e.DiffAt
-  | lip g g' e =>
-      (∀ i, HasDerivAt g (g' (F.val L (e.toRE F.fw) i 0)) (F.val L (e.toRE F.fw) i 0) ∨
+  | lip g p e =>
+      (∀ i, HasDerivAt g (p.eval ![F.val L (e.toRE F.fw) i 0]) (F.val L (e.toRE F.fw) i 0) ∨
         (LipAt g (F.val L (e.toRE F.fw) i 0) ∧
           (DifferentiableAt ℝ (F.val L (e.toRE F.fw) i) 0 → deriv (F.val L (e.toRE F.fw) i) 0 = 0))) ∧ e.DiffAt
   | vmul _ e => e.DiffAt
@@ -213,8 +213,8 @@ lemma val_scl {k : ℕ} (σ : (Fin k → ℝ) → ℝ) (ms : Fin k → F.GTag) (
     F.val L (.scl σ ms e) i s = σ (fun j => F.mval L (ms j) s) * F.val L e i s := rfl
 
 omit [Fintype Vec] [Fintype Mat] in
-lemma val_bmul (g : ℝ → ℝ) (e e' : RE F.GTag Vec) (i : Fin n) (s : ℝ) :
-    F.val L (.bmul g e e') i s = g (F.val L e i s) * F.val L e' i s := rfl
+lemma val_bmul (p : NonSmooth.PExpr 1) (e e' : RE F.GTag Vec) (i : Fin n) (s : ℝ) :
+    F.val L (.bmul p e e') i s = p.eval ![F.val L e i s] * F.val L e' i s := rfl
 
 omit [Fintype Vec] [Fintype Mat] in
 lemma val_vpar (v : Vec) (i : Fin n) (s : ℝ) : F.val L (.vpar v) i s = L.w v i + s * L.dw v i := by
@@ -251,8 +251,8 @@ lemma diffAt {P : Tag → Prop} (hu : ∀ a, P a → ∀ i, DifferentiableAt ℝ
         differentiableAt_pi.2 fun j => hm _ (h.1 j)
       obtain ⟨D, hD, hσ⟩ := hd.1
       exact (hasDerivAt_scl hD hσ hmm.hasDerivAt).differentiableAt.mul (diffAt hu hm i e hd.2 h.2)
-  | .lip g g' e, hd, h =>
-      (hasDerivAt_lip (diffAt hu hm i e hd.2 h) (hd.1 i)).differentiableAt
+  | .lip g p e, hd, h =>
+      (hasDerivAt_lip (g' := fun x => p.eval ![x]) (diffAt hu hm i e hd.2 h) (hd.1 i)).differentiableAt
   | .vmul v e, hd, h => (hasDerivAt_vpar (F := F) (L := L) v i).differentiableAt.mul (diffAt hu hm i e hd h)
 
 section Inst
@@ -415,11 +415,11 @@ lemma chain (hT : F.Diffble L) (i : Fin n) :
         rw [Finset.sum_mul, Finset.sum_mul]
         exact Finset.sum_congr rfl fun j _ => by ring
       linear_combination ih - hsum
-  | .lip g g' e, hd, ē => by
+  | .lip g p e, hd, ē => by
       have hX := (diffAt_all hT i e hd.2).hasDerivAt
-      have e1 : F.val L ((FE.lip g g' e).toRE F.fw) i = g ∘ F.val L (e.toRE F.fw) i := rfl
-      rw [e1, (hasDerivAt_lip hX.differentiableAt (hd.1 i)).deriv]
-      have ih := chain hT i e hd.2 (.bmul g' (e.toRE F.fw) ē)
+      have e1 : F.val L ((FE.lip g p e).toRE F.fw) i = g ∘ F.val L (e.toRE F.fw) i := rfl
+      rw [e1, (hasDerivAt_lip (g' := fun x => p.eval ![x]) hX.differentiableAt (hd.1 i)).deriv]
+      have ih := chain hT i e hd.2 (.bmul p (e.toRE F.fw) ē)
       rw [val_bmul] at ih
       simp only [FE.vjpRow, FE.vjpVec, FE.vjpMom]
       linear_combination ih
@@ -481,8 +481,8 @@ lemma vjpMom_map (g : G → H) : ∀ (e : FE Tag Vec) (ē : RE G Vec),
       congr 1
       funext j
       simp only [Function.comp_apply, MomTerm.map, toRE_map]
-  | lip _ g' e, ē => by
-      have ih := vjpMom_map g e (.bmul g' (e.toRE f) ē)
+  | lip _ p e, ē => by
+      have ih := vjpMom_map g e (.bmul p (e.toRE f) ē)
       simp only [RE.map, toRE_map] at ih
       exact ih
   | vmul v e, ē => vjpMom_map g e (.vmul v ē)
