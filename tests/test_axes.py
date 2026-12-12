@@ -391,7 +391,7 @@ def test_advanced_indices_land_where_torch_puts_them(op):
 
 KEYWORD_FORMS = {    # name -> (input kind, keyword form, positional form)
     "flip": ("tok", lambda x, m: x.flip(dims=(1,)), lambda x, m: x.flip(1)),
-    "squeeze": ("tok", lambda x, m: x[:, None].squeeze(dim=1), lambda x, m: x[:, None].squeeze(1)),
+    "squeeze": ("tok", lambda x, m: x[:1, None].squeeze(dim=1), lambda x, m: x[:1, None].squeeze(1)),
     "unsqueeze": ("tok", lambda x, m: x.unsqueeze(dim=1), lambda x, m: x.unsqueeze(1)),
     "unflatten": ("tok", lambda x, m: x.unflatten(dim=2, sizes=(2, 3)), lambda x, m: x.unflatten(2, (2, 3))),
 }
@@ -403,3 +403,9 @@ def test_a_keyword_argument_binds_as_its_positional_form(op):
     bodies = [(lambda prog: prog.bodies[[n for n in prog.bodies if not n.startswith("x")][-1]])(_direct(fn, kind)[0])
               for fn in (keyword, positional)]
     assert bodies[0] == bodies[1]
+
+
+@pytest.mark.parametrize("dtype", [torch.bool, torch.uint8])
+def test_a_zero_dim_mask_index_is_refused_not_crashed_on(dtype):
+    prog, *_ = _direct(lambda x, m: x[:, torch.tensor(1, dtype=dtype)], "tok")
+    assert set(prog.opaque.values()) == {"a 0-dim mask index"}

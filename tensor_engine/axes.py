@@ -51,8 +51,8 @@ SAME_AS_FIRST = IDENTITY_METHODS | {"neg", "abs", "exp", "log", "sqrt", "rsqrt",
                                     "normalize", "rms_norm", "layer_norm", "dropout", "detach", "reciprocal", "relu6",
                                     "leaky_relu", "elu", "hardtanh", "batch_norm", "group_norm", "instance_norm",
                                     "floor", "ceil", "round", "mish", "hardswish", "logical_not", "invert", "sign",
-                                    "triu",
-                                    "tril", "cumsum", "cumprod", "zeros_like", "ones_like", "full_like", "empty_like",
+                                    "triu", "tril", "cumsum", "cumprod", "zeros_like", "ones_like", "full_like",
+                                    "empty_like",
                                     "rand_like", "randn_like", "index_add", "index_add_", "scatter",
                                     "scatter_", "scatter_add", "scatter_add_", "index_copy", "index_put",
                                     "index_put_", "masked_scatter", "nan_to_num", "long", "int", "half",
@@ -128,8 +128,9 @@ class AxisProg:
         try:
             self.bind(n, values)
         except Unbound as reason:
-            self.refused[n.name] = str(reason)
-            if isinstance(values[0], torch.Tensor):
+            if not isinstance(values[0], torch.Tensor):
+                self.refused[n.name] = str(reason)
+            else:
                 self.opaque[n.name] = str(reason)
                 atoms = [f"U {self.var(f'fr:{n.name}:{k}', [v.shape[k] for v in values])}"
                          for k in range(values[0].dim())]
@@ -454,6 +455,8 @@ class AxisProg:
         rank = self.rank(x)
         lead = rank - 3
         kernel, dilation, padding, stride = (_each(v, 2) for v in (kernel, dilation, padding, stride))
+        if not all(type(v) is int for v in (*kernel, *dilation, *padding, *stride)):
+            raise Unbound("an unfold by non-literal sizes")
         windows = f"{n.name}#windows"
         c = lead
         self.ix(windows, x.name, [*(f"aff {c + 1 + 2 * j} c {p} c {p} {s} {d} {k}" for j, (k, d, p, s) in
@@ -522,6 +525,8 @@ class AxisProg:
         if isinstance(i, fx.Node) and isinstance(self.records[0].get(i.name), torch.Tensor):
             table = self.records[0][i.name]
             if table.dtype in (torch.bool, torch.uint8):        # torch indexes by a uint8 tensor as a mask
+                if table.dim() == 0:
+                    raise Unbound("a 0-dim mask index")
                 return "mask"
             return "int" if table.dim() == 0 else "tensor"      # a 0-dim index selects, as an int
         if isinstance(i, (list, tuple)) and all(type(j) is int for j in i):
@@ -729,8 +734,10 @@ def _lowered(expr, prog: AxisProg, dim_sizes: dict, inputs: dict) -> str | None:
             ceil = kind == "pool" and args[5] is True       # torch's guard: the last window starts inside
             count = ("+", ("/", sub(("+", low(source), 2 * p + (s - 1 if ceil else 0)), d * (k - 1) + 1), s), 1)
             return ("m", count, ("+", ("/", ("+", low(source), p - 1), s), 1)) if ceil else count
-        if kind == "resize" and float(args[1]).as_integer_ratio()[1] <= SCALE_DENOMINATORS:
+        if kind == "resize":
             p, q = float(args[1]).as_integer_ratio()
+            if q > SCALE_DENOMINATORS:
+                raise Unbound("a resize scale with no small rational form")
             return ("*", low(args[0]), p) if q == 1 else ("/", ("*", low(args[0]), p), q)
         if kind == "slice" and (args[3] is None or args[3] == 1) and all(type(b) is int or b is None
                                                                           for b in args[1:3]):
