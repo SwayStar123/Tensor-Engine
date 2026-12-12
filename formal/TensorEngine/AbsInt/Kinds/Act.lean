@@ -6,13 +6,13 @@
    passed through. Witnesses from the proved claims (act_relu_forward, act_bounded_forward, act_tanh_lower,
    act_silu_lower, act_gelu_lower; tanh's lower one on mixing laws of bounded moment ratio, `tanh_mix_lower`); a
    fresh Gaussian row on an independent input yields such a mixture (`hasLaw_gaussMix_of_indep`, Kinds/Linear). -/
+import Mathlib.Probability.ProductMeasure
 import TensorEngine.AbsInt.Moments
-import TensorEngine.AbsInt.Pre.Act
 import TensorEngine.AbsInt.Obligation
+import TensorEngine.AbsInt.Pre.Act
 import TensorEngine.Proofs.ActLower
 import TensorEngine.Proofs.ElementwiseClaims
 import TensorEngine.Proofs.RuleCheck.Forward2Basic
-import Mathlib.Probability.ProductMeasure
 
 namespace TensorEngine.AbsInt
 
@@ -330,7 +330,7 @@ noncomputable def reluMoments : ActMoments "relu" where
   exec := by simp
   meas := measurable_relu
   hi := 1 / 2
-  upper v := ⟨(ActLower.gauss_sq_le measurable_relu ActLower.relu_sq_le v).1, by rw [gaussian_relu_sq, mul_comm]⟩
+  upper v := ⟨(ActLower.gauss_sq_le measurable_relu ActLower.relu_sq_le v).1, by rw [Core.Moment.relu_second, mul_comm]⟩
   lip := 1
   lip_nonneg := zero_le_one
   lip_sq := ActLower.relu_sq_le
@@ -338,7 +338,7 @@ noncomputable def reluMoments : ActMoments "relu" where
   lower m hm _ _ := by
     cases hm
     exact ⟨by norm_num, fun ρ _ _ => lower_of_pointwise (by norm_num)
-      (fun v => by rw [gaussian_relu_sq, mul_comm]) ρ⟩
+      (fun v => by rw [Core.Moment.relu_second, mul_comm]) ρ⟩
 
 /-- `v/(1+3v) ≥ v (1+6t)/(1+3t)² − 3v²/(1+3t)²`, the tangent minorant of `1/(1+3v)` at `t` (gap `9v(t−v)²/…`). -/
 theorem tanh_tangent {v t : ℝ} (hv : 0 ≤ v) (ht : 0 ≤ t) :
