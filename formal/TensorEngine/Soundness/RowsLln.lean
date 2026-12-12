@@ -30,49 +30,6 @@ lemma cvP_rowAvgBot {g : (Fin (d + 1) → ℝ) → ℝ} (hg : MemLp g 2 (stdPi (
   (CvP.pi_mean _ hg).transport (μ' := rowsLaw k d) (f := fun _ Q => Q.1) (fun _ => measurable_fst) fun n => by
     rw [rowsLaw, Measure.map_fst_prod, measure_univ, one_smul, Programs.weightLaw_eq_pi]
 
-/-- A random function may be replaced by its limit inside a row average, `Ψ θ f x` being Lipschitz in `f` near `Fl`
-    (for the weighted sup norm, closeness at most one). -/
-private lemma avg_sub_randFunLoc {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)} {X : Type*}
-    (Ψ : (Fin r → ℝ) → (ℝ → ℝ) → X → ℝ) (θs : Fin r → ℝ) (Fl : ℝ → ℝ) (K : X → ℝ)
-    (hlip : ∀ θ f x δ, ‖θ - θs‖ ≤ 1 → 0 ≤ δ → δ ≤ 1 → (∀ t, |f t - Fl t| ≤ δ * (1 + |t|)) →
-      |Ψ θ f x - Ψ θ Fl x| ≤ δ * K x)
-    (s : ∀ n, Ω n → Fin n → X) {θ : ∀ n, Ω n → Fin r → ℝ} {F : ∀ n, Ω n → ℝ → ℝ} {b : ℝ}
-    (hB : CvP μ (fun n ω => (∑ i, K (s n ω i)) / n) b) (hθ : ∀ c, CvP μ (fun n ω => θ n ω c) (θs c))
-    (hF : SupCvP μ F Fl) :
-    CvP μ (fun n ω => (∑ i, Ψ (θ n ω) (F n ω) (s n ω i)) / n - (∑ i, Ψ (θ n ω) Fl (s n ω i)) / n) 0 := by
-  intro ε hε
-  set δ : ℝ := min 1 (ε / (2 * (|b| + 1))) with hδ
-  have hδ0 : 0 < δ := lt_min one_pos (div_pos hε (by positivity))
-  have hδ1 : δ ≤ 1 := min_le_left _ _
-  have hδb : δ * (|b| + 1) ≤ ε / 2 := by
-    have h1 : δ ≤ ε / (2 * (|b| + 1)) := min_le_right _ _
-    calc δ * (|b| + 1) ≤ ε / (2 * (|b| + 1)) * (|b| + 1) := by gcongr
-      _ = ε / 2 := by field_simp
-  have hsub : ∀ n, {ω : Ω n | ε ≤ |(∑ i, Ψ (θ n ω) (F n ω) (s n ω i)) / n - (∑ i, Ψ (θ n ω) Fl (s n ω i)) / n - 0|}
-      ⊆ ({ω | ∃ t, δ * (1 + |t|) < |F n ω t - Fl t|} ∪ {ω | 1 ≤ ‖θ n ω - θs‖})
-        ∪ {ω | 1 ≤ |(∑ i, K (s n ω i)) / n - b|} := by
-    intro n ω hω
-    by_contra hc
-    simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_le, not_exists, not_lt] at hc hω
-    obtain ⟨⟨hF', hθ'⟩, hB'⟩ := hc
-    have hn : (0 : ℝ) ≤ n := Nat.cast_nonneg n
-    have hBle : (∑ i, K (s n ω i)) / n ≤ |b| + 1 := by
-      have := (abs_lt.1 hB').2
-      linarith [le_abs_self b]
-    have hdiff : |(∑ i, Ψ (θ n ω) (F n ω) (s n ω i)) / n - (∑ i, Ψ (θ n ω) Fl (s n ω i)) / n|
-        ≤ δ * ((∑ i, K (s n ω i)) / n) := by
-      rw [← sub_div, abs_div, abs_of_nonneg hn, ← Finset.sum_sub_distrib, mul_div_assoc', Finset.mul_sum]
-      exact div_le_div_of_nonneg_right ((Finset.abs_sum_le_sum_abs _ _).trans
-        (Finset.sum_le_sum fun i _ => hlip _ _ _ _ hθ'.le hδ0.le hδ1 hF')) hn
-    have h1 : δ * ((∑ i, K (s n ω i)) / n) ≤ δ * (|b| + 1) := mul_le_mul_of_nonneg_left hBle hδ0.le
-    rw [sub_zero] at hω
-    linarith
-  refine tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds
-    (by simpa using ((hF δ hδ0).add (tendsto_norm_of_cvP hθ one_pos)).add (hB 1 one_pos))
-    (Eventually.of_forall fun n => zero_le)
-    (Eventually.of_forall fun n => (measure_mono (hsub n)).trans
-      ((measure_union_le _ _).trans (add_le_add_left (measure_union_le _ _) _)))
-
 /-- Layer u + 1's row average at random parameters, no random function. -/
 theorem cvP_upAvg0 (u : Fin (k - 1)) {Ψ : (Fin r → ℝ) → (Fin 3 → ℝ) → ℝ} {θs : Fin r → ℝ} (hΨ : LocReg Ψ θs)
     {θ : ∀ n, RowsK k d n → Fin r → ℝ} (hθ : ∀ c, CvP (rowsLaw k d) (fun n Q => θ n Q c) (θs c)) :
@@ -95,11 +52,49 @@ theorem cvP_upAvgLoc (u : Fin (k - 1)) {Ψ : (Fin r → ℝ) → (ℝ → ℝ) �
     {θ : ∀ n, RowsK k d n → Fin r → ℝ} {F : ∀ n, RowsK k d n → ℝ → ℝ}
     (hθ : ∀ c, CvP (rowsLaw k d) (fun n Q => θ n Q c) (θs c)) (hF : SupCvP (rowsLaw k d) F Fl) :
     CvP (rowsLaw k d) (fun n Q => (∑ i, Ψ (θ n Q) (F n Q) (Q.2 u i)) / n) (∫ x, Ψ θs Fl x ∂(stdPi 3)) := by
-  have h1 := cvP_upAvg0 u (Ψ := fun θ x => Ψ θ Fl x) (θ := θ) hΨ hθ
-  have h2 := avg_sub_randFunLoc (μ := rowsLaw k d) (θ := θ) (F := F) Ψ θs Fl K₂ hlipF
-    (fun _ Q i => Q.2 u i) (cvP_rowAvgUp u hK₂) hθ hF
-  refine CvP.congr_lim (add_zero _) (CvP.congr (fun n ω => ?_) (h1.add h2))
-  ring
+  -- Truncate the weighted distance above the local radius, so it is finite even for unbounded errors.
+  let ρ (a : Fin r → ℝ) (f : ℝ → ℝ) := max ‖a - θs‖ (⨆ t, min (|f t - Fl t| / (1 + |t|)) 2)
+  have hρ (a f) : 0 ≤ ρ a f := (norm_nonneg _).trans (le_max_left _ _)
+  have near {a f δ} (h : ρ a f ≤ δ) (hδ : δ ≤ 1) (t : ℝ) : |f t - Fl t| ≤ δ * (1 + |t|) := by
+    have ht := (le_ciSup (f := fun s => min (|f s - Fl s| / (1 + |s|)) 2)
+      (⟨2, Set.forall_mem_range.mpr fun _ => min_le_right _ _⟩) t).trans (max_le_iff.mp h).2
+    exact (div_le_iff₀ (by positivity)).mp ((min_le_iff.mp ht).resolve_right (by linarith))
+  let test (b : ℝ) (z : (Fin r → ℝ) × (ℝ → ℝ) × (Fin 3 → ℝ)) :=
+    Ψ z.1 (if ρ z.1 z.2.1 ≤ ‖b‖ then z.2.1 else Fl) z.2.2
+  have base (a f x) : test 0 (a, f, x) = Ψ a Fl x := by
+    simp only [test, norm_zero]
+    exact congrArg (fun g => Ψ a g x) (ite_eq_right_iff.mpr fun h => funext fun t =>
+      sub_eq_zero.mp (abs_nonpos_iff.mp (by simpa using near h zero_le_one t)))
+  let b := ∫ x, |K₂ x| ∂stdPi 3
+  have hd : Tendsto (fun j : ℕ => 1 / ((j : ℝ) + 1) * b) atTop (𝓝 0) := by
+    simpa using tendsto_one_div_add_atTop_nhds_zero_nat.mul_const b
+  refine CvP.congr ?_ (Rate.lln_envelope Rate.rateIdeal_probRate (μ := rowsLaw k d)
+    (F := test) (θ₀ := 0) (D := fun j z => 1 / ((j : ℝ) + 1) * |K₂ z.2.2|) ?_ hd
+    (fun n Q i => (θ n Q, F n Q, Q.2 u i)) (fun n Q => ρ (θ n Q) (F n Q)) ?_ ?_ ?_)
+  · exact fun n Q => by simp [test, Real.norm_eq_abs, abs_of_nonneg (hρ _ _)]
+  · rintro j t ⟨a, f, x⟩ ht
+    rw [sub_zero] at ht
+    rw [base]
+    dsimp only [test]
+    split_ifs with h
+    · refine (hlipF _ _ _ _ ((max_le_iff.mp (h.trans ht)).1.trans (inv_succ_le_one j))
+        (by positivity) (inv_succ_le_one j) (near (h.trans ht) (inv_succ_le_one j))).trans ?_
+      exact mul_le_mul_of_nonneg_left (le_abs_self _) (by positivity)
+    · rw [sub_self, abs_zero]
+      positivity
+  · simp only [base]
+    exact cvP_upAvg0 u (Ψ := fun a x => Ψ a Fl x) (θ := θ) hΨ hθ
+  · intro j
+    rw [← integral_const_mul]
+    exact cvP_rowAvgUp (d := d) u (g := fun x => 1 / ((j : ℝ) + 1) * |K₂ x|) (hK₂.abs.const_mul _)
+  · intro δ hδ
+    refine Rate.rateIdeal_probRate.mono (fun n => (measure_mono ?_).trans (measure_union_le _ _))
+      (Rate.rateIdeal_probRate.add (tendsto_norm_of_cvP hθ (half_pos hδ)) (hF _ (half_pos hδ)))
+    intro Q hQ
+    simp only [Set.mem_ofPred_eq, Set.mem_union, sub_zero, Real.norm_eq_abs, abs_of_nonneg (hρ _ _)] at hQ ⊢
+    by_contra! h
+    exact (not_lt.mpr hQ) (lt_of_le_of_lt (max_le h.1.le (ciSup_le fun t =>
+      (min_le_left _ _).trans ((div_le_iff₀ (by positivity)).mpr (h.2 t)))) (half_lt_self hδ))
 
 end RowsLln
 
