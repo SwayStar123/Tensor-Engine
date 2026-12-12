@@ -30,6 +30,9 @@ def _cell(op, value, enabled=True, special=False, single=False):
 
 class _Partial(_Interpreter):
     def _eval(self, t):
+        if isinstance(t, term.Param):
+            # A stopped change to the differential does not change the forward table.
+            return _spread(self.w, t.labels)
         if isinstance(t, term.Draw):
             shape, axes = self._box(t.labels)
             return _Value(torch.full(shape, _HOLE, dtype=self.ctx.dtype, device=self.device), axes)
@@ -43,6 +46,18 @@ class _Partial(_Interpreter):
         if isinstance(t, term.Fac) and not hasattr(self.ctx, "factor"):
             return _Value(torch.tensor(_HOLE, dtype=self.ctx.dtype, device=self.device), [])
         return super()._eval(t)
+
+    def _ein(self, t):
+        # A diagonal gathers its own row, without multiplying invalid cells in other rows by zero.
+        if row := contractions.grouped_row(t):
+            pos, logits, _ = row
+            target = t.args[1].pred[2]
+            x = self.value(t.args[0])
+            values = x.tensor.diagonal(dim1=_axis(x, pos), dim2=_axis(x, target))
+            axes = [(l, n) for l, n in x.axes if l not in (pos, target)] + [(pos, 1)]
+            out = self.value(logits.args[1]).axes
+            return _Value(_aligned(_Value(values, axes), out), out)
+        return super()._ein(t)
 
     def _contract(self, spec, args):
         value = super()._contract(spec, args)
@@ -77,7 +92,12 @@ class _Partial(_Interpreter):
         selected = ~x.tensor.isneginf()
         count = selected.sum(along, keepdim=True) + int(sink is not None)
         valid = self._guard()
-        if valid.ndim + 1 == selected.ndim:
+        target = next((l for l in logits.labels if l.extent == axis), None)
+        if target is not None and valid.ndim and isinstance(logits, term.Co) and logits.fn == "where":
+            # Row evidence is measured in input storage order with the target in place of its source.
+            axes = [(target if l == axis else l, n) for l, n in self.value(logits.args[1]).axes]
+            valid = _aligned(_Value(valid, axes), x.axes)
+        elif valid.ndim + 1 == selected.ndim:
             valid = valid.unsqueeze(along)
         valid = valid & ~x.tensor.isposinf().any(along, keepdim=True)
         return _cell("weights", out.tensor, valid, ~selected, count == 1).masked_fill(~valid, _INVALID)
@@ -136,7 +156,10 @@ def constants(op, definition, step):
     if step.w_shape is not None:
         w = torch.full(step.w_shape, _HOLE, dtype=ctx.dtype)
         if view := op.attrs.get("parameter_map"):
-            w = view.apply(w).fill_(_HOLE)
+            shape = tuple(ctx.size(l.dim) for t in term.walk(definition.out) if isinstance(t, term.Param)
+                          for l in t.labels if l.dim is not None)
+            if tuple(w.shape) != shape:
+                w = torch.full(view.apply(w).shape, _HOLE, dtype=ctx.dtype)
     interp = _Partial(op, xs, w, ctx)
     nodes = term.walk(definition.out)
     for t in nodes:
