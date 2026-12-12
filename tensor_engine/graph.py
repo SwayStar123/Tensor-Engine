@@ -484,6 +484,8 @@ class Graph:
         self.base_depths: dict[str, int] = {}
         self.init_laws: dict[str, str] = {}     # a traced parameter's base init, given at creation (`Param.init_law`)
         self.init_constants: dict[str, float] = {}      # a traced "const" base init's entry value
+        # Original draws replaced by a run's zero overrides, not by the pretraining of other parameters.
+        self.overridden_inits: dict[str, tuple[str | None, float | None]] = {}
 
     # ----- declarations -------------------------------------------------------------
     def dim(self, name: str, *, base_size: int | None = None, **axes: Number) -> Dim:

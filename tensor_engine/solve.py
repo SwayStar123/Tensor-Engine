@@ -5128,8 +5128,11 @@ def _at_init(graph: Graph, init: dict[str, Mono | str] | None) -> tuple[Graph, d
     """Record zero overrides on the graph before any analysis; keep only the scale pins for the solve."""
     pins = dict(init or {})
     zero = [name for name, value in pins.items() if value == "zero" and name in graph.params]
+    original = graph
     graph = graph.with_zero_init(zero)
     for name in zero:
+        if not original.params[name].zero_init:
+            graph.overridden_inits[name] = original.params[name].init_law, original.init_constants.get(name)
         del pins[name]
     return graph, pins
 
@@ -5972,6 +5975,18 @@ def _pretraining(graph: Graph, assumptions: Assumptions, init_independent_of, in
     result = {}
     for names, multipliers in groups.values():
         pre = copy.deepcopy(graph)
+        # As for scale pins below, another parameter's override belongs only to the outer run.
+        for name in pre.overridden_inits.keys() - set(names):
+            law, constant = pre.overridden_inits.pop(name)
+            if name in pre.params:
+                pre.params[name].zero_init = False
+                pre.params[name].init_law = law
+            if law is not None:
+                pre.init_laws[name] = law
+                if constant is None:
+                    pre.init_constants.pop(name, None)
+                else:
+                    pre.init_constants[name] = constant
         how = pre.params[names[0]].pretrained if names else next(
             op.attrs["pretrained"] for op in pre.free_scales if op.output.name == multipliers[0])
         for name in names:
