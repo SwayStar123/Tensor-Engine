@@ -15,7 +15,7 @@ noncomputable section
 namespace TensorEngine.Soundness
 
 open Programs (stdPi stdG flipA)
-open Programs.Training (memLp_of_pow_bound adamDir adamDir_lip)
+open Programs.Training (adamDir adamDir_lip)
 
 /-! ### Gaussian facts -/
 
@@ -88,9 +88,9 @@ section Rows
 variable {d : ℕ}
 
 /-- A function with `|w| ≤ C (1 + ‖r‖)` has every power in L². -/
-lemma memLp_pow_row {w : (Fin (d + 1) → ℝ) → ℝ} (hw : Continuous w) {C : ℝ} (hC : 0 ≤ C)
+lemma memLp_pow_row {w : (Fin (d + 1) → ℝ) → ℝ} (hw : Continuous w) {C : ℝ}
     (hb : ∀ r, |w r| ≤ C * (1 + ‖r‖)) (q : ℕ) : MemLp (fun r => w r ^ q) 2 (stdPi (d + 1)) :=
-  memLp_of_pow_bound (hw.pow q).aestronglyMeasurable (pow_nonneg hC q) q fun r => by
+  Programs.GenX.NonSmooth.memLp_two_of_bound (hw.pow q).measurable (C := C ^ q) (p := q) fun r => by
     rw [abs_pow, ← mul_pow]
     exact pow_le_pow_left₀ (abs_nonneg _) (hb r) q
 
@@ -316,7 +316,7 @@ lemma memLp_phi_hRowK (hS : Hyp S) (q : ℕ) : MemLp (fun r => S.φ (hRowK S r) 
   obtain ⟨L, hL, hφ, -⟩ := phi_bounds S hS
   have hc := (hS.consts (0, .sigma)).le
   refine memLp_pow_row (hS.smooth.continuous.comp (hRowK_cont S))
-    (C := L * (1 + S.c (0, .sigma) * ∑ a, |S.x a|)) (by positivity) (fun r => ?_) q
+    (C := L * (1 + S.c (0, .sigma) * ∑ a, |S.x a|)) (fun r => ?_) q
   have hC : 0 ≤ S.c (0, .sigma) * ∑ a, |S.x a| := by positivity
   calc |S.φ (hRowK S r)| ≤ L * (1 + |hRowK S r|) := hφ _
     _ ≤ L * (1 + S.c (0, .sigma) * (∑ a, |S.x a|) * ‖r‖) := by

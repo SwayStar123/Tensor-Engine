@@ -1430,7 +1430,7 @@ private lemma hidden_noise_energy (k : Fin H) {S : Type*} [MeasurableSpace S] {�
         congr 1
         simp only [C, Nat.cast_mul, div_div, pow_two (n : ℝ)]
         rw [mul_comm (ε ^ 2)]
-      _ = _ := Rate.ofReal_div_sq C hn'.ne'
+      _ = _ := Rate.ofReal_div_pow C hn'.ne' 2
   have hav := ProgramsAS.ae_tendsto_of_summable (μ := P)
     (X := fun n y => (∑ q, y q ^ 2) / ((n*n : ℕ) : ℝ)) (c := 1)
     (fun ε hε => Rate.invSq_summable (fun _ => prob_le_one) (hbad ε hε)) μ Y
