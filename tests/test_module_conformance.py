@@ -949,6 +949,34 @@ def test_a_float64_record_leaves_an_integer_input_it_writes_as_given():
     assert ids.tolist() == [0, 3] and values["clamp_"].tolist() == [0, 1]
 
 
+def _forms_of_a_dropped_model():
+    """(a weak reference to a model, the `trace_form` of a graph whose call takes the model, with the model and graph
+    dropped, and two of the same graph built on a live model)."""
+    import gc
+    import weakref
+
+    from tensor_engine.frontend import trace_form
+
+    def form(model):
+        graph = torch.fx.Graph()
+        graph.output(graph.call_function(callable, (model,)))
+        return trace_form(SimpleNamespace(graph=graph))
+    model = Viewed()
+    dropped, held = weakref.ref(model), form(model)
+    del model
+    gc.collect()
+    live = Viewed()
+    return dropped, held, (form(live), form(live))
+
+
+def test_a_trace_form_holds_no_model_alive():
+    """`frontend.trace_form` compares an argument object by identity without holding it (`frontend._Same`): a carried
+    or passed form keeps no seed's model alive, a form of it then equals no other, and one of a live object equals
+    itself."""
+    dropped, held, (first, again) = _forms_of_a_dropped_model()
+    assert dropped() is None and held != first and first == again
+
+
 def test_an_input_sharing_a_parameter_storage_holds_no_carrier():
     """Planted: an input viewing the model's weight (a load into the carrier would part them) holds no carrier; clean:
     a copy of it is carried."""

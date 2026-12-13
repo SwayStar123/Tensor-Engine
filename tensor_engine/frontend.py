@@ -54,7 +54,8 @@ import weakref
 from collections import Counter
 from dataclasses import dataclass, field, fields, replace
 from fractions import Fraction
-from types import CellType, CodeType, FunctionType, ModuleType, SimpleNamespace
+from types import (CellType, ClassMethodDescriptorType, CodeType, FunctionType, MethodDescriptorType, ModuleType,
+                   SimpleNamespace, WrapperDescriptorType)
 from typing import Any, Callable, Mapping, Sequence
 
 import numpy as np
@@ -769,8 +770,7 @@ class Traced:
     # target module -> the scale its forward was checked at (`check_forward`; setup's own parametrizations come after)
     checked: weakref.WeakKeyDictionary = field(default_factory=weakref.WeakKeyDictionary, init=False, repr=False,
                                                compare=False)
-    # (scale, `_forward_state`) -> [(the check's trace's `trace_form`, `recorded_form` and `graph_reads`, its inputs'
-    # `input_signature`, the executed blocks)] of the targets passed there
+    # (scale, `_forward_state`) -> the passed checks' trace forms, records, reads and folds' records (`check_forward`)
     passed: dict = field(default_factory=dict, init=False, repr=False, compare=False)
     # engine name -> (the base build's value before any forward, each axis' extent: fixed, a graph dim's name, or None
     # growing as no dim) of each module buffer the graph loads from outside every stack
@@ -981,9 +981,7 @@ class Traced:
             inputs = self.forward.example(isolated)
             gm = _symbolic_trace(isolated, inputs, use_export=self.forward.use_export)
         blocks, folds, placed = self._folded(isolated, inputs, gm, refuse)
-        # the check reads the trace (its literals included), its and its folds' records' metadata, module settings,
-        # grad flags and sharing (all in ``key``), and the folds' records' values only through `decided_on` or to match
-        # a fixed table (`_rotary_candidates`): an equal trace, records and reads pass alike
+        # the check reads these and ``key``, and record values only through `decided_on` or a fixed table's match
         trace = (trace_form(gm), recorded_form(gm, isolated, inputs), graph_reads(isolated, fetched([gm])),
                  input_signature(inputs), tuple(recorded_form(folded, folded, placed) for _, folded in folds))
         passed = self.passed.setdefault(key, [])
@@ -1399,22 +1397,22 @@ class Traced:
             with _fixed_rng(0), torch.inference_mode(False), torch.enable_grad():
                 gm = _symbolic_trace(target, self.forward.example(target), use_export=self.forward.use_export)
             found = {}
-            for key, node, attribute, value in _numeric_sites(gm, lambda n: node_block(n, self.stack_outside)):
+            for key, node, argument, value in _numeric_sites(gm, lambda n: node_block(n, self.stack_outside)):
                 stack = list(node.meta.get("nn_module_stack", {}).values())
-                found.setdefault(key, []).append((stack[-1][0] if stack else "", node, attribute, value))
+                found.setdefault(key, []).append((stack[-1][0] if stack else "", node, argument, value))
             return gm, found
 
-        base = {(name, attribute): key for key, (name, attribute, _) in
+        base = {(name, argument): key for key, (name, argument, _) in
                 _numeric_values(self.forward.probes.gms[0], lambda n: node_block(n, self.stack_outside)).items()}
-        names = {key: "/".join(f"{op}.{attribute}" for (op, attribute), k in base.items() if k == key)
+        names = {key: "/".join(f"{op}.{argument}" for (op, argument), k in base.items() if k == key)
                  for key in set(base.values())}
         isolated = _isolated(model)
         gm, held = traced_at(isolated)
         writes = []
-        for (op, attribute), value in values.items():
-            key = base[(op, attribute)]
+        for (op, argument), value in values.items():
+            key = base[(op, argument)]
             calls = held[key]      # each at its traced value (`check_forward` held it to its law)
-            traced = self.graph.tensors[op].producer.attrs[attribute]
+            traced = self.graph.tensors[op].producer.attrs[argument]
             settings = {name for path, *_ in calls for name, setting in vars(isolated.get_submodule(path)).items()
                         if name not in REGISTRIES and type(setting) is float and setting == traced}
             confirmed = []
@@ -1427,7 +1425,7 @@ class Traced:
                     confirmed.append(name)
             if len(confirmed) != 1:
                 raise FrontendError(
-                    f"{op}.{attribute}: the derivation moves it to {value:.6g} at the target, where the forward holds "
+                    f"{op}.{argument}: the derivation moves it to {value:.6g} at the target, where the forward holds "
                     f"its traced {traced:.6g}, and setup finds no one module setting the call reads it from "
                     f"({confirmed or 'none'}): hold it in a float attribute of the module making the call, or "
                     "compute it in the forward from the scale")
@@ -1438,9 +1436,9 @@ class Traced:
             setattr(probe.get_submodule(path), name, value)
         probe_gm, written = traced_at(probe)
         intended = {base[op_attribute]: value for op_attribute, value in values.items()}
-        targeted = frozenset((node.name, attribute) for key in intended for _, node, attribute, _ in held[key])
-        forms = [(trace_form(traced, targeted), graph_reads(root, fetched([traced])))
-                 for traced, root in ((gm, isolated), (probe_gm, probe))]
+        targeted = frozenset((node.name, argument) for key in intended for _, node, argument, _ in held[key])
+        forms = [(trace_form(graph, targeted), graph_reads(root, fetched([graph])))
+                 for graph, root in ((gm, isolated), (probe_gm, probe))]
         if None in (forms[0][1], forms[1][1]) or forms[0] != forms[1]:
             raise FrontendError(f"writing {sorted({(path, name) for path, name, *_ in writes})} changes the forward "
                                 "beyond the numeric constants it moves (another call, literal or setting reads it): "
@@ -1907,7 +1905,8 @@ def _state_restored(model: nn.Module):
 
 def owned_inputs(inputs: tuple, module: nn.Module) -> tuple:
     """``inputs`` on copies of their storages (views of one storage views of its copy), but those of ``module``'s
-    tensors: a run writing into its inputs leaves the caller's as they were."""
+    tensors: a run writing into its inputs leaves the caller's as they were. A tensor inside a container pytree does not
+    flatten (a dataclass) is left as it is (no carrier holds such inputs: `input_signature`)."""
     kept = storages([*module.parameters(), *module.buffers()])
     copies: dict = {}
 
@@ -2636,8 +2635,8 @@ def _deep_copy(value, memo: dict):
     copied = copy.deepcopy(value, memo)
     for root in copied.values() if isinstance(copied, dict) else [copied]:
         for module in root.modules() if isinstance(root, nn.Module) else ():
-            for key, attribute in list(vars(module).items()):
-                vars(module)[key] = _closures_copied(attribute, memo)
+            for key, held in list(vars(module).items()):
+                vars(module)[key] = _closures_copied(held, memo)
     return copied
 
 
@@ -2782,17 +2781,28 @@ def _setup_state(model: nn.Module) -> tuple:
     return _state_of(found)
 
 
+_UNOWNED = (MethodDescriptorType, WrapperDescriptorType, ClassMethodDescriptorType)
+
+
 class _Same:
-    """An object compared by identity (held, so its id is not reused)."""
+    """An object compared by identity, held weakly so a form pins no model; a class's own descriptor (it can pin none)
+    held; any other object that cannot be weakly referenced equal to nothing (its id alone could be reused)."""
 
     def __init__(self, value):
-        self.value = value
+        self.id = id(value)
+        try:
+            self.ref = weakref.ref(value)
+        except TypeError:
+            self.ref = (lambda: value) if isinstance(value, _UNOWNED) else None
 
     def __eq__(self, other):
-        return isinstance(other, _Same) and other.value is self.value
+        if not isinstance(other, _Same) or self.ref is None or other.ref is None:
+            return False
+        held = self.ref()
+        return held is not None and held is other.ref()
 
     def __hash__(self):
-        return id(self.value)
+        return self.id
 
 
 _BY_VALUE = (str, bytes, type(None), type(Ellipsis), torch.dtype, torch.device, torch.layout, torch.memory_format)
@@ -2820,10 +2830,19 @@ def _form_leaf(value):
 FORM_META = ("nn_module_stack", "example_value", "val", "stack_trace")
 
 
+def tensor_metadata(x: torch.Tensor) -> tuple:
+    """What a trace or rewrite may read of a (fake) tensor but its entries: its type, dtype, layout, shape, strides and
+    offset (a strided one's; symbolic ones by name), device, grad flag, and conjugate and negative bits."""
+    strided = x.layout == torch.strided
+    return (type(x).__qualname__, x.dtype, x.layout, tuple(map(str, x.shape)),
+            tuple(map(str, x.stride())) if strided else None, str(x.storage_offset()) if strided else None,
+            str(x.device), x.requires_grad, x.is_conj(), x.is_neg())
+
+
 def _meta_leaf(value):
-    """A meta value as `trace_form` compares it: a (fake) tensor by type, dtype, shape and strides, a symbol by name."""
+    """A meta value as `trace_form` compares it: a (fake) tensor by `tensor_metadata`, a symbol by name."""
     if isinstance(value, torch.Tensor):
-        return type(value).__qualname__, value.dtype, tuple(map(str, value.shape)), tuple(map(str, value.stride()))
+        return tensor_metadata(value)
     if isinstance(value, (torch.SymInt, torch.SymFloat, torch.SymBool)):
         return type(value).__qualname__, str(value)
     return _form_leaf(value)
@@ -2843,8 +2862,8 @@ def trace_form(gm: fx.GraphModule, masked: frozenset[tuple[str, str]] = frozense
     def arguments(n) -> tuple:
         args, kwargs = list(n.args), dict(n.kwargs)
         primitive = traced_functions().get(n.target) if masked and n.op == "call_function" else None
-        for attribute_, (index, key, _) in (primitive.numeric_args if primitive is not None else {}).items():
-            if (n.name, attribute_) in masked:
+        for argument, (index, key, _) in (primitive.numeric_args if primitive is not None else {}).items():
+            if (n.name, argument) in masked:
                 kwargs.pop(key, None)
                 args[index:index + 1] = [None] * (len(args) > index)
         return fx.node.map_aggregate(tuple(args), _form_leaf), fx.node.map_aggregate(kwargs, _form_leaf)
@@ -2853,12 +2872,8 @@ def trace_form(gm: fx.GraphModule, masked: frozenset[tuple[str, str]] = frozense
 
 
 def _value_leaf(value):
-    """A recorded value as `record_form` compares it: a tensor by its metadata, anything else by `_form_leaf`."""
-    if isinstance(value, torch.Tensor):
-        return (type(value).__qualname__, value.dtype, value.layout, str(value.device), tuple(value.shape),
-                value.stride() if value.layout == torch.strided else None,
-                value.storage_offset() if value.layout == torch.strided else None, value.requires_grad)
-    return _form_leaf(value)
+    """A recorded value as `record_form` compares it: a tensor by `tensor_metadata`, anything else by `_form_leaf`."""
+    return tensor_metadata(value) if isinstance(value, torch.Tensor) else _form_leaf(value)
 
 
 def record_form(gm: fx.GraphModule, values: Mapping) -> tuple:
@@ -2900,12 +2915,11 @@ def fetched(graphs) -> tuple:
 
 
 def tensor_layout(root: nn.Module) -> tuple:
-    """Each parameter's and buffer's name, type, dtype, shape, strides, offset, device and grad flag, and which name the
-    same tensor or storage (`_IDENTITIES`): what loading another build's tensors into ``root`` must find alike."""
+    """Each parameter's and buffer's name and `tensor_metadata`, and which names the same tensor or storage
+    (`_IDENTITIES`): what loading another build's tensors into ``root`` must find alike."""
     # not `_sharing`: that reads parameters alone, by unparametrized name; a load copies buffers too, by registered name
     tensors = [*root.named_parameters(remove_duplicate=False), *root.named_buffers(remove_duplicate=False)]
-    return (tuple((name, type(x), x.dtype, tuple(x.shape), x.stride(), x.storage_offset(), str(x.device),
-                   x.requires_grad) for name, x in tensors),
+    return (tuple((name, tensor_metadata(x)) for name, x in tensors),
             tuple(tuple(sorted(groups.values())) for identity, _ in _IDENTITIES
                   for groups in [_groups(tensors, identity)]))
 
@@ -2948,16 +2962,15 @@ def graph_reads(root: nn.Module, targets: tuple) -> tuple | None:
 
 
 def input_signature(inputs: tuple) -> tuple | None:
-    """What a trace and its rewrites may read of ``inputs`` but their entries: their structure, and each tensor's type,
-    dtype, shape, strides, offset, device, grad, conjugate and negative bits, and which storage it shares with which.
-    None for a non-tensor input or a tensor that is not a dense, unquantized one."""
+    """What a trace and its rewrites may read of ``inputs`` but their entries: their structure, and each tensor's
+    `tensor_metadata` and which storage it shares with which. None for a non-tensor input or a tensor that is not a
+    dense, unquantized one."""
     leaves, spec = torch.utils._pytree.tree_flatten(list(inputs))
     if not all(isinstance(x, torch.Tensor) and x.layout == torch.strided and not x.is_quantized for x in leaves):
         return None
     shared: dict = {}
-    return str(spec), tuple((type(x), x.dtype, tuple(x.shape), x.stride(), x.storage_offset(), str(x.device),
-                             x.requires_grad, x.is_conj(), x.is_neg(),
-                             shared.setdefault(frozenset(storages(x)), len(shared))) for x in leaves)
+    return str(spec), tuple((tensor_metadata(x), shared.setdefault(frozenset(storages(x)), len(shared)))
+                            for x in leaves)
 
 
 def _state(model: nn.Module, contents: list | None, memo: dict | None = None) -> bytes:
@@ -4516,12 +4529,12 @@ def _numeric_sites(gm: fx.GraphModule, block_of: Callable) -> list[tuple[tuple, 
     found, seen = [], Counter()
     for node in gm.graph.nodes:
         primitive = traced_functions().get(node.target) if node.op == "call_function" else None
-        for attribute, (index, key, default) in (primitive.numeric_args if primitive is not None else {}).items():
+        for argument, (index, key, default) in (primitive.numeric_args if primitive is not None else {}).items():
             block = block_of(node)
-            seen[block, node.target, attribute] += 1
+            seen[block, node.target, argument] += 1
             value = node.kwargs.get(key, node.args[index] if len(node.args) > index else default)
-            found.append(((None if block is None else block[0], node.target, seen[block, node.target, attribute],
-                           attribute), node, attribute, value))
+            found.append(((None if block is None else block[0], node.target, seen[block, node.target, argument],
+                           argument), node, argument, value))
     return found
 
 
@@ -4529,8 +4542,8 @@ def _numeric_values(gm: fx.GraphModule, block_of: Callable) -> dict[tuple, tuple
     """`_numeric_sites` outside every stack and in each stack's first block (the later ones hold its values,
     `repeated_blocks`): key -> (the call, the attribute, its value)."""
     found = {}
-    for key, node, attribute, value in _numeric_sites(gm, block_of):
-        found.setdefault(key, (node.name, attribute, value))
+    for key, node, argument, value in _numeric_sites(gm, block_of):
+        found.setdefault(key, (node.name, argument, value))
     return found
 
 
@@ -4541,20 +4554,20 @@ def _numeric_depths(base: fx.GraphModule, deeper: fx.GraphModule, block_of: Call
     is its third reading, `_Builder.numeric`)."""
     deep = _numeric_values(deeper, block_of)
     out = {}
-    for key, (name, attribute, value) in _numeric_values(base, block_of).items():
+    for key, (name, argument, value) in _numeric_values(base, block_of).items():
         other = deep[key][2]
         if isinstance(value, fx.Node) or isinstance(other, fx.Node):
-            raise FrontendError(f"{name}: numeric constant {attribute} is computed at run time: pass it as a number")
+            raise FrontendError(f"{name}: numeric constant {argument} is computed at run time: pass it as a number")
         if other == value:
             continue
         if not value or other / value <= 0:
-            raise FrontendError(f"{name}: numeric constant {attribute} vanishes or changes sign with depth: "
+            raise FrontendError(f"{name}: numeric constant {argument} vanishes or changes sign with depth: "
                                 f"{value} at 1 block, {other} at {blocks}")
         exponent = _exponent_reading(other / value, blocks)
         if not math.isclose(blocks ** float(exponent), other / value, rel_tol=1e-9):
-            raise FrontendError(f"{name}: numeric constant {attribute} is no power of the depth: {value} at 1 block, "
+            raise FrontendError(f"{name}: numeric constant {argument} is no power of the depth: {value} at 1 block, "
                                 f"{other} at {blocks}")
-        out[(name, attribute)] = exponent
+        out[(name, argument)] = exponent
     return out
 
 
@@ -5073,17 +5086,17 @@ class _Builder:
             return record[arg.name] if isinstance(arg, fx.Node) else arg
         return tuple(one(node, record) for node, record in zip(self.groups[n.name], self.records))
 
-    def numeric(self, n, attribute: str):
-        """The base build's value of numeric constant ``attribute`` of traced call ``n`` (`Primitive.numeric_args`),
+    def numeric(self, n, argument: str):
+        """The base build's value of numeric constant ``argument`` of traced call ``n`` (`Primitive.numeric_args`),
         read through its power law over the probes (continued at each target build) and recorded as the forward's own
         law (`Traced.numeric_laws`), which setup holds to the derived scale."""
-        index, key, default = traced_functions()[n.target].numeric_args[attribute]
+        index, key, default = traced_functions()[n.target].numeric_args[argument]
         values = self.literal(n, index, key, default)
-        depths = self.numeric_depths.get((n.name, attribute), {})      # every probe at base depth 1
+        depths = self.numeric_depths.get((n.name, argument), {})      # every probe at base depth 1
         points = [dict.fromkeys(depths, 1)] * self.probe_count + [point for _, point in self.targets]
         held = [value / math.prod(point[axis] ** float(e) for axis, e in depths.items())
                 for value, point in zip(values, points)]
-        self.traced.numeric_laws[(n.name, attribute)] = {**self.law(held).exponents, **depths}
+        self.traced.numeric_laws[(n.name, argument)] = {**self.law(held).exponents, **depths}
         return values[0]
 
     def argument(self, node, key: str, index: int):
