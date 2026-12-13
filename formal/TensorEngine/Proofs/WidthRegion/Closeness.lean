@@ -82,7 +82,7 @@ lemma sqrt_secEnv_le (C : ℝ) (p : ℕ) (d : ℝ) {v₀ γ : ℝ} (hv₀ : 0 < 
   have hsq : (NNReal.sqrt W : ℝ) ≤ 1 + v₀ := by
     rw [Real.coe_sqrt]
     have h1 : √(W : ℝ) ≤ (1 + (W : ℝ)) / 2 := by
-      nlinarith [Real.sq_sqrt W.2, sq_nonneg (√(W : ℝ) - 1)]
+      nlinarith [Real.sq_sqrt (NNReal.coe_nonneg W), sq_nonneg (√(W : ℝ) - 1)]
     linarith
   have hbase : 1 + |γ * d| + (NNReal.sqrt W : ℝ) ≤ (2 + |d| + v₀) * (1 + γ) := by
     rw [abs_mul, abs_of_nonneg hγ]
