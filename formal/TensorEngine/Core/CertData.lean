@@ -104,6 +104,8 @@ structure Cert where
   order : List Nat                        -- the lex order of the unpinned solved variables (bound)
   given : List (Nat × Rat) := []          -- exponents given to the derivation, not solved
   lp : Certificate
+  disjs : List (List Row) := []           -- the disjunctions a proof may split on, one row per alternative (`disj`)
+  proofs : List (Nat × Proof) := []       -- a step's case-split proof, in place of its duals (`proof`)
   calls : List Call
   whys : List Why
   assume : Protocol.Fields                -- the derivation's assumptions (rulecheck fields, `aas` per op), echoed
@@ -129,8 +131,7 @@ structure Cert where
 def refusedFamilies : List String := ["recipe row", "infeasible", "LP", "other", "unstated premise", "pinned"]
 
 /-- Whether a what-if (`cert-whatif`) names blocker `family`; none does in the strict check. A refusal
-    family accepts the rows it refuses unchecked (a row no rule justifies: `unemitted`, `union piece`,
-    `relaxed desideratum`; a call that never replays: `noise channel`, `symbolic branch`), not just a premise. -/
+    family accepts the rows it refuses unchecked (a row no rule justifies: `unemitted`, `relaxed desideratum`; a call that never replays: `noise channel`, `symbolic branch`), not just a premise. -/
 def Cert.accepts (c : Cert) (family : String) : Bool := !refusedFamilies.contains family && c.whatIf.contains family
 
 /-- `accepts`, or a what-if naming `decided`: every decision of the engine's Python (decided reads and call fields,
@@ -560,6 +561,25 @@ def pairs (s : String) : Except String (List (Nat × Rat)) :=
     | [i, q] => do pure (← nat i, ← rat q)
     | _ => throw s!"bad entry '{item}'"
 
+/-- `bound@form`: a row. -/
+def rowOf (s : String) : Except String Row := match s.splitOn "@" with
+  | [b, f] => do pure ⟨← pairs f, ← rat b⟩
+  | _ => throw s!"bad row '{s}'"
+
+/-- A proof in prefix order: `L dual`, `E dual`, `S disjunction n` and its `n` subproofs; the rest of the tokens. -/
+partial def proofP : List String → Except String (Proof × List String)
+  | "L" :: d :: rest => do pure (.leaf (← pairs d), rest)
+  | "E" :: d :: rest => do pure (.empty (← pairs d), rest)
+  | "S" :: i :: n :: rest => do
+    let mut rest := rest
+    let mut children := []
+    for _ in List.range (← nat n) do
+      let (child, more) ← proofP rest
+      children := children ++ [child]
+      rest := more
+    pure (.split (← nat i) children, rest)
+  | ts => throw s!"bad proof {ts.take 3}"
+
 def nats (s : String) : Except String (List Nat) := if s == "-" then pure [] else (s.splitOn ",").mapM nat
 
 def why : List String → Except String Why
@@ -570,7 +590,6 @@ def why : List String → Except String Why
   | ["none", tag, n] => do
     let family ← match tag with
       | "unemitted" => pure "unemitted"
-      | "union" => pure "union piece"
       | "relaxed" => pure "relaxed desideratum"
       | _ => throw s!"unknown rejection {tag}"
     pure (.none ⟨family, ← Protocol.pctDecode n⟩)
@@ -726,6 +745,11 @@ def line (c : Cert) (l : String) : Except String Cert := do
   | ["row", b, f] => pure { c with lp.rows := c.lp.rows ++ [⟨← pairs f, ← rat b⟩] }
   | ["given", i, q] => pure { c with graph := c.graph ++ [l], given := c.given ++ [(← nat i, ← rat q)] }
   | ["pin", i] => pure { c with graph := c.graph ++ [l], lp.pins := c.lp.pins ++ [← nat i] }
+  | ["disj", alts] => pure { c with disjs := c.disjs ++ [← (alts.splitOn "|").mapM rowOf] }
+  | "proof" :: k :: ts => do
+    let (p, rest) ← proofP ts
+    if !rest.isEmpty then throw s!"proof {k}: tokens after the tree"
+    pure { c with proofs := c.proofs ++ [(← nat k, p)] }
   | "point" :: qs => pure { c with lp.point := ← qs.mapM rat }
   | ["step", t, d] => pure { c with lp.steps := c.lp.steps ++ [⟨← nat t, ← pairs d⟩] }
   | "call" :: op :: fn :: fs => pure { c with calls := c.calls ++ [⟨← nat op, fn, Protocol.parseFields fs⟩] }
@@ -758,6 +782,7 @@ def parse (text : String) : Except String Cert := do
   if c.whys.length != c.lp.rows.length then throw s!"{c.whys.length} justifications for {c.lp.rows.length} rows"
   let targets := c.lp.steps.map (·.target)
   if targets != c.order then throw "the steps are not the bound lex order"
+  if let some (k, _) := c.proofs.find? (·.1 ≥ c.lp.steps.length) then throw s!"a proof of no step {k}"
   if let some t := (targets ++ c.lp.pins).find? (· ≥ c.vars.length) then throw s!"no variable {t}"
   let (clt, exact, indep) := Coherence.decide (c.ops.map (·.node c)) c.streams
   let uncorr := Coherence.uncorrelated (c.ops.map (·.node c)) c.streams

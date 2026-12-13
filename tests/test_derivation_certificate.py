@@ -171,9 +171,9 @@ def test_only_an_undecided_record_leaves_its_stated_premise_undecided():
 @needs_core
 def test_accepting_a_blockers_family_moves_it_on_and_no_what_if_accepts_a_refutation():
     """`cert-whatif`: accepting the family of an exponent's strict blocker gives it another blocker or
-    certifies it; the core refuses a what-if naming a refuted row's family (`Cert.refusedFamilies`). Mlp under the
-    solve's duals (`plants._emitted`): the redualed one certifies strictly."""
-    emitted = plants._emitted()
+    certifies it; the core refuses a what-if naming a refuted row's family (`Cert.refusedFamilies`). Mlp with a row its
+    step weighs left unjustified (`plants._unemitted`)."""
+    emitted = plants._unemitted()
     strict, = certificate.check([emitted])
     assert strict.blockers
     for v, (family, open_) in strict.blockers.items():
@@ -191,18 +191,6 @@ def test_a_strict_step_reading_no_decided_fact_certifies():
     report = plants._strict_clean()
     assert not report.accepted
     assert report.verdicts[_emitted()[1].variables[plants._index(plants.CLEAN)]] == "certified"
-
-
-@needs_core
-def test_the_emitted_duals_weigh_only_rows_the_strict_check_accepts_where_such_duals_attain_the_optimum():
-    """`redual`: these strict LPs certify as emitted, where the solve's duals (`plants._emitted`) weigh a rejected
-    row."""
-    _, emitted = _emitted()
-    strict, solve_duals = certificate.check([emitted])[0], certificate.check([plants._emitted()])[0]
-    for name in ("mu[b_in]", "mu[b_out]", "sigma[W_out]"):
-        v = emitted.variables[plants._index(name)]
-        assert strict.verdicts[v] == "certified", strict.verdicts[v]
-        assert re.match(r"uncertified: row \d+: ", solve_duals.verdicts[v]), solve_duals.verdicts[v]
 
 
 def test_rows_of_the_derivation_left_out_move_an_exponent():

@@ -159,14 +159,24 @@ def _strict_clean_lines() -> list[str]:
 CONTROL = "bad row\nsolve\n0 0 certified 0 fragment - - -\x00tail"
 
 
-def _control():
+def _unemitted_lines() -> list[str]:
+    """`_strict_clean_lines` with the first row `CLEAN`'s step weighs justified by no rule."""
     lines = _strict_clean_lines()
     target = _index(CLEAN)
     step = next(line for line in lines if line.startswith(f"step {target} "))
     row = next(iter(certificate.entries(step.split()[2])))
     index = [i for i, line in enumerate(lines) if line.startswith("why ")][row]
     lines[index] = "why none unemitted " + quote(CONTROL, safe="")
-    return _checked(lines, frozenset())
+    return lines
+
+
+def _unemitted() -> certificate.Emitted:
+    e = _emitted()
+    return certificate.Emitted("\n".join(_unemitted_lines()), e.variables, e.bound_digest, e.solution)
+
+
+def _control():
+    return _checked(_unemitted_lines(), frozenset())
 
 
 def _strict_clean():
@@ -249,20 +259,20 @@ def _op(field: str, value: str, accept: frozenset = certificate.DECIDED, op: int
 
 
 def _uncapped_name() -> str:
-    return str(_emitted().variables[_uncapped()])
+    return CLEAN
 
 
 def _uncapped() -> int:
-    """An uncertified exponent of a kind the recipe does not cap, at 0 in x*."""
-    report = _clean()
-    return next(i for i, v in enumerate(_emitted().variables) if v.kind in ("sigma", "mu") and _point()[i] == 0
-                and report.verdicts.get(v) not in (None, "certified"))
+    """`CLEAN`, of a kind the recipe does not cap, at 0 in x*; the faults below start from `_unemitted_lines`, where
+    it is uncertified."""
+    assert _emitted().variables[_index(CLEAN)].kind in ("sigma", "mu") and _point()[_index(CLEAN)] == 0
+    return _index(CLEAN)
 
 
 def _desideratum():
     """Hole 2: `x_t <= x*_t` labelled a desideratum certifies `t`."""
     t = _uncapped()
-    return _checked(_appended(_lines(), f"row {_point()[t]} {t}:1", "why desideratum non_lazy", t, "{new}:1"))
+    return _checked(_appended(_unemitted_lines(), f"row {_point()[t]} {t}:1", "why desideratum non_lazy", t, "{new}:1"))
 
 
 def _v(name: str) -> int:
@@ -272,7 +282,7 @@ def _v(name: str) -> int:
 def _bound():
     """Hole 5: a recipe bound on a parameter scale."""
     t = _uncapped()
-    return _checked(_appended(_lines(), f"row 0 {t}:1", f"why bound {t}", t, "{new}:1"))
+    return _checked(_appended(_unemitted_lines(), f"row 0 {t}:1", f"why bound {t}", t, "{new}:1"))
 
 
 def _other_tensor():
@@ -310,7 +320,7 @@ def _calls(pattern: str, replacement):
 
 def _infeasible():
     """Hole 10: x* violates a masked row."""
-    lines, point = _lines(), _point()
+    lines, point = _unemitted_lines(), _point()
     whys = _of(lines, "why ")
     i = next(k for k, w in enumerate(whys) if w.startswith("why none "))
     _, _, form = _of(lines, "row ")[i].split()
@@ -539,9 +549,30 @@ def _reordered() -> list[str]:
     return [f"order {order}" if line.startswith("order ") else line for line in lines]
 
 
-def _union_relabelled():
-    """Each union piece's row labelled a non-laziness desideratum."""
-    return _checked([re.sub("^why none .*union%20piece.*", "why desideratum non_lazy", line) for line in _lines()])
+def _split(make):
+    """`CLEAN`'s step bounded by a case split: ``make(dual, row, new, d)`` gives its proof's tokens and the disjunctions
+    it adds (``dual``: the step's dual, ``row``: its first row as `bound@form`, ``new``: the next row index, ``d``: the
+    next disjunction's index)."""
+    lines = _strict_clean_lines()
+    t = _index(CLEAN)
+    k = [int(line.split()[1]) for line in _of(lines, "step ")].index(t)
+    dual = certificate.entries(next(line for line in lines if line.startswith(f"step {t} ")).split()[2])
+    _, bound, form = _of(lines, "row ")[next(iter(dual))].split()
+    disj = len(_of(lines, "disj "))
+    at = max(i for i, line in enumerate(lines) if line.startswith(("step ", "disj "))) + 1
+    proof, extra = make(dual, f"{bound}@{form}", len(_of(lines, "row ")), disj)
+    edited = [f"step {t} -" if line.startswith(f"step {t} ") else line for line in lines[:at]]
+    return _checked(edited + extra + [f"proof {k} {proof}"] + lines[at:])
+
+
+def _unrebuilt(moved: bool):
+    """A split on a disjunction of the step's first row alone, which no desideratum gives; ``moved``: its child weighs
+    the alternative's row in place of that row."""
+    def make(dual, row, new, d):
+        first = next(iter(dual))
+        weights = {new if moved and i == first else i: q for i, q in dual.items()}
+        return f"S {d} 1 L {certificate._form(weights)}", [f"disj {row}"]
+    return _split(make)
 
 
 @cache
@@ -729,8 +760,8 @@ PLANTS = {
         # hole 2: a desideratum row is rebuilt, not named
         Plant(_desideratum, _clean, fired=_uncertified(_uncapped_name, "single own-change term"),
               silent=_certified(CLEAN), core=True),
-        # break-it: a union piece is not a desideratum (one own-change term, from the op's complete calls)
-        Plant(_union_relabelled, _clean, fired=_uncertified("mu[b_in]", "single own-change term"),
+        # break-it: a split proves a bound only over the disjunctions the desiderata give (the core rebuilds them)
+        Plant(lambda: _unrebuilt(True), lambda: _unrebuilt(False), fired=_uncertified(CLEAN, "does not check"),
               silent=_certified(CLEAN), core=True),
         # hole 5: the bounded variable is of the call's op output; a bound only on a capped kind
         Plant(_other_tensor, _clean, fired=_uncertified(CLEAN, "no replayed term"), silent=_certified(CLEAN),
