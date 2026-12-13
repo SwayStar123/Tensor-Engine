@@ -1,7 +1,7 @@
 /- Whether a justified row's claims are Lean-credited for the side and conditions it reads them on: the credit table
-   (`Generated/Credit.lean`, checked against each claim's `_holds` theorems by `#check_credits` in `TensorEngine.lean`).
+   (`Generated/Credit.lean`; `#check_credits` in `TensorEngine.lean` checks its theorems, not its sides or conditions).
    A claim the table lacks is undeclared; a one-sided claim backs rows of its side only; a claim's own conditions must
-   be premises of the row (its `Generated.rests` premises are already, `unstated`). Lean core only. -/
+   be stated, undecided premises of the row. Lean core only. -/
 import TensorEngine.Core.Lazy
 import TensorEngine.Generated.Credit
 
@@ -20,24 +20,20 @@ def rowSide (c : Cert) : Why → Side
   | .desideratum _ => .lower
   | _ => .upper
 
-/-- A condition is met by a premise of its name, or of its family at an op (`<family> at <op>`). -/
-def meets (condition premise : String) : Bool :=
-  premise == condition || premise.startsWith (condition ++ " at ")
-
 /-- Why claim `name`, read on `side` by a row resting on `premises`, is not credited (`none`: it is). -/
-def creditFault (side : Side) (premises : List String) (name : String) : Option String :=
+def creditFault (c : Cert) (side : Side) (premises : List String) (name : String) : Option String :=
   match credits.find? (·.claim == name) with
   | none => some "undeclared (no side its Lean statements are credited for)"
   | some cr =>
     if cr.side != .exact && cr.side != side then some s!"proved {cr.side.name} only, read in a {side.name}-bound row"
-    else (cr.conditions.find? fun cond => !premises.any (meets cond)).map
-      fun cond => s!"conditional on {cond}, not a premise of the row"
+    else (cr.conditions.find? fun cond => !(premises.contains cond && statedMember c cond)).map
+      fun cond => s!"conditional on {cond}, not a stated premise of the row"
 
-/-- The first claim of justified row `read` not credited for it, of family `credit <claim>` (what-ifs may accept it);
-    a rule reading no claim carries (`Generated.readingsAt`) rests on its stated premise instead. -/
+/-- The first claim of justified row `read` not credited for it, of family `credit <claim>` (what-ifs may accept it).
+    A reading no claim carries (`Generated.readingsAt`) is exempt: `restsOn` and `floorPremised` check its premise. -/
 def uncredited (c : Cert) (w : Why) (read : Read) : Option Rejection :=
   read.1.findSome? fun name =>
     if readingsAt.any (·.1 == name) || c.accepts s!"credit {name}" then none
-    else (creditFault (rowSide c w) read.2.1 name).map fun why => ⟨s!"credit {name}", s!"{name}: {why}"⟩
+    else (creditFault c (rowSide c w) read.2.1 name).map fun why => ⟨s!"credit {name}", s!"{name}: {why}"⟩
 
 end TensorEngine.Core.Cert

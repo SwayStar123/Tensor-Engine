@@ -18,6 +18,6 @@ namespace TensorEngine.Core.Cert
 #print axioms entry_spec
 #print axioms certified_maximal
 #print axioms accepts_strict
-#print axioms uncredited_sound
+#print axioms certified_credited
 
 end TensorEngine.Core.Cert

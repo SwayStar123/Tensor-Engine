@@ -129,9 +129,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   Re-scan with the `find-opportunities` skill. Each item is owned by a lead; drop it only when done.
   - **O33 Credit follows certification (scan 2026-12-13).** LP rows require their claims' Lean credit (done.md).
     Open: gate the claims read outside the rows (rebuilt rows, divisor scales, attainment witnesses, regime reads);
-    link a claim's own `regime` / `identity_under` into `Rests`, which credits `propagation_split` (all 6 coefficients
-    lost), blocked while the gradient path reads `linear_backward_random` under a `random backward independence` the
-    engine decides failed (every update then unattained, strict 0); prove the credit targets
+    carry the op a claim is read at in `Read`, so per-op conditions (`<c> at <op>`) can be met (today only exact
+    names); link a claim's own `regime` / `identity_under` into `Rests`, which credits `propagation_split` (all 6
+    coefficients lost), blocked while the gradient path reads `linear_backward_random` under a `random backward
+    independence` the engine decides failed (every update then unattained, strict 0); retire `credit.BRIDGES` /
+    `Rule.verification`'s separate "conditional" kind for the core's verdict; prove the credit targets
     (`tools/cert_whatif.py`) in their order.
   - **O34 Limits from the master theorem.** The TP family (~403k Lean lines, 79% of formal growth since 11-15) reaches
     the engine through three constants in a validation tool, while 43 kinds hand-write `limit`. Traced graphs as `Net`

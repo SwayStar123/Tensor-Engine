@@ -28,15 +28,19 @@ def plantedStatement : Prop := True
 theorem plantedClean : plantedStatement := trivial
 theorem plantedSorry : plantedStatement := sorry
 theorem plantedOther : True := trivial
+def plantedDef : plantedStatement := trivial
+axiom plantedAxiom : plantedStatement
+theorem plantedAxiomUse : plantedStatement := plantedAxiom
 run_cmd do
-  let planted := [(`plantedClean, false), (`plantedSorry, true), (`plantedOther, true), (`plantedMissing, true)]
+  let planted := [(`plantedClean, false), (`plantedSorry, true), (`plantedOther, true), (`plantedMissing, true),
+    (`plantedDef, true), (`plantedAxiomUse, true)]
   for (thm, faulty) in planted do
     if (← fault thm `plantedStatement).isSome != faulty then throwError "{thm}: fault {!faulty}"
 """
 
 
 @requires_lean
-def test_the_credit_table_check_refuses_a_sorry_another_statement_and_a_missing_theorem(tmp_path):
+def test_the_credit_table_check_refuses_a_sorry_an_axiom_a_def_another_statement_and_a_missing_theorem(tmp_path):
     """`#check_credits` (in `TensorEngine.lean`, built by `lake build`) passes a theorem of its statement from the
     standard axioms and faults each planted one."""
     assert lake("build", "TensorEngine.Proofs.Core.CreditCheck").returncode == 0

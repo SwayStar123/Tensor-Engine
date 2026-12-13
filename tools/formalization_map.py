@@ -97,7 +97,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, n
 from tensor_engine import claim_readers
 from tensor_engine.claims import AREAS, CLAIMS, DEFAULT_LIBRARY, axiom_modules, libraries, proof_module, proof_stem
 from tensor_engine.claims import credit
-from tensor_engine.claims.core import TERMS_BOUNDS, History
+from tensor_engine.claims.core import TERMS_BOUNDS, degenerate_witness
 from tensor_engine.verification import CREDITED
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -2102,9 +2102,8 @@ def stated_conditions() -> dict[str, tuple[str, ...]]:
 def conditions(claim) -> tuple[str, ...]:
     """What a claim's engine reading rests on that no use discharges: its ``conditional_on``, a zero or
     draw-independent witness history, and `stated_conditions`."""
-    degenerate = (f"a {claim.witness.value} witness history",) if claim.witness in (
-        History.ZERO, History.DRAW_INDEPENDENT) else ()
-    return tuple(dict.fromkeys(claim.conditional_on + degenerate + stated_conditions().get(claim.name, ())))
+    stated = stated_conditions().get(claim.name, ())
+    return tuple(dict.fromkeys(claim.conditional_on + degenerate_witness(claim) + stated))
 
 
 def claim_conditions() -> dict[str, tuple[str, ...]]:

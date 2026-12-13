@@ -329,6 +329,12 @@ class History(Enum):
     GRADIENT = "gradient"                   # backpropagated: it depends on the init draw
 
 
+def degenerate_witness(claim) -> tuple[str, ...]:
+    """The condition a zero or draw-independent witness history leaves on the claim's reading, if any."""
+    degenerate = claim.witness in (History.ZERO, History.DRAW_INDEPENDENT)
+    return (f"a {claim.witness.value} witness history",) if degenerate else ()
+
+
 # hypotheses of a claim that its use does not discharge (`Claim.conditional_on`): a `Stated`'s name where one exists
 GRADIENT_INDEPENDENCE = "gradient independence: the init weights independent of the changes reaching them (GIA)"
 DRAW_INDEPENDENT_HISTORY = "a training history independent of the init draw (not a gradient-based one)"

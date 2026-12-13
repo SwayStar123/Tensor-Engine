@@ -210,11 +210,12 @@ def missing() -> set[int]:
 
 def _missing(drop: set[int]):
     """Hole M1: rows ``drop`` left out under the same bound lines, the premises the rest of its rows rest on stated
-    (`UNSTATED`), checked in a what-if."""
+    (`UNSTATED`), checked in a what-if accepting `credit add_bound` (the rows left read it on the lower side)."""
     emitted = _without_rows(drop)
     text = emitted.text + "".join(f"\nstated {quote(p, safe='')}" for p in UNSTATED)
     bound = certificate.digest([line for line in text.split("\n") if line.startswith(certificate.BOUND)])
-    return certificate.check([replace(emitted, text=text, bound_digest=bound)], certificate.DECIDED)[0]
+    accept = certificate.DECIDED | {"credit add_bound"}
+    return certificate.check([replace(emitted, text=text, bound_digest=bound)], accept)[0]
 
 
 def _emitted_term(report) -> bool:
