@@ -185,9 +185,13 @@ theorem failRate (h : Standing P K)
             have := (abs_lt.1 hE1).2
             rwa [hint0, sub_zero] at this
           · intro a ha b hb
-            have := (abs_lt.1 (hE2 (a, b) (mem_product.2 ⟨ha, hb⟩))).2
-            sorry
-          · sorry
+            have := not_le.1 fun hh => hE2 ⟨(a, b), mem_product.2 ⟨ha, hb⟩, hh⟩
+            rw [← avg_eq_inv_sum]
+            exact this.le
+          · have := (abs_lt.1 hE3).2
+            rw [← avg_eq_inv_sum]
+            change avg (fun i => normFour S (P.run n K W i)) ≤ M₄
+            linarith
       _ ≤ _ := sorry
   · rw [if_pos (not_le.1 hn)]
     exact (prob_le_one).trans le_add_self
