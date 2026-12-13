@@ -41,6 +41,7 @@ def test_degenerate_rows_are_uniform():
     assert m.bounds({((2, 1), 1): 1}) == (Fraction(1, 625),) * 2
     assert m.bounds({((1, 1, 1, 1), 0): 1}) == (0, 0)
     assert row_moments(3, 0, 1.0, 2).bounds({((1,), 1): 1}) == (0, 0)
+    assert row_moments(1, 0, 256., 2).bounds({((2,), 0): 1}) == (1, 1)
 
 
 def test_key_polynomials_evaluate_the_claims_formulas():
@@ -67,3 +68,22 @@ def test_weighted_expectations_sum_over_distinct_keys():
     square = expect((KEY ** 2 * VARIANCE).sum() ** 2, 4, 0, 1.2, v=v)
     cross = v.sum() ** 2 - (v ** 2).sum()
     assert square == pytest.approx((v ** 2).sum() * m.read({((4,), 0): 1}) + cross * m.read({((2, 2), 0): 1}), rel=1e-13)
+
+
+def test_a_signed_read_refines_even_when_both_entries_pass(monkeypatch):
+    from tensor_engine import softmax_moments
+    from tensor_engine.errors import DerivationError
+
+    # Both terms are narrow to 1e-4; subtracting them loses three digits.
+    def entry(g, c, s, sink, parts, e, level):
+        low = Fraction(2505 if parts == (2,) else 2495, 10000)
+        width = 0 if level else Fraction(1 if parts == (2,) else 2, 100000)
+        return low, low + width
+
+    m = row_moments(2, 0, 1., 2)
+    terms = {((2,), 0): 1, ((1, 1), 0): -1}
+    monkeypatch.setattr(softmax_moments, "_entry", entry)
+    assert m.read(terms) == 0.001
+    monkeypatch.setattr(softmax_moments, "_entry", lambda *args: entry(*args[:-1], 0))
+    with pytest.raises(DerivationError, match="wider than"):
+        m.read(terms)

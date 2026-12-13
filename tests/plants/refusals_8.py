@@ -909,7 +909,7 @@ def _offset_first_step(c: float):
 
 
 PRIMITIVE = {
-    "tensor_engine.primitives.feature_softmax:_root": guards(feature_softmax._root, (32, 0.0), [(2, 0.0)],
+    "tensor_engine.primitives.feature_softmax:_root": guards(feature_softmax._root, (2, 0.0), [(8, 3.0)],
                                                              FirstStepRefused),
     "tensor_engine.primitives.lerp:_root_mean": (
         Plant(lambda: lerp._root_mean(1.0, 1.0, 1e6), lambda: lerp._root_mean(1.0, 1.0, 1.0), raises=FirstStepRefused,

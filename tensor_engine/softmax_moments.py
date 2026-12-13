@@ -65,7 +65,8 @@ class Moments:
 @lru_cache(maxsize=4096)
 def row_moments(gaussian: int, constant: int, sigma: float, degree: int, sink: float | None = None) -> Moments:
     # Limit the size of the exact integers in the inner and outer exponentials.
-    if not abs(sigma) <= 128 or (sink is not None and not abs(sink) <= 1024):
+    varies = gaussian and (gaussian + constant > 1 or sink is not None)
+    if not math.isfinite(sigma) or (varies and abs(sigma) > 128) or (sink is not None and not abs(sink) <= 1024):
         raise DerivationError(f"softmax RMS {sigma} or sink {sink} exceeds the nested exponential budget")
     return Moments(gaussian, constant, abs(float(sigma)), degree, sink)
 
@@ -171,7 +172,8 @@ def _laplace(g, c, s, sink, parts, e, level):
     from .gauss_quad import nested
     bits = _boost(g, c, s, sink, parts, e) * (parts.count(parts[0]) if parts else 1)
     scale = Fraction(s) / (math.factorial(sum(parts) + e - 1) << bits)
-    lo, hi = nested(**_program(g, c, s, sink, parts, e), **_grid(g, c, s, sink, parts, e, level))
+    grid = _grid(g, c, s, sink, parts, e, level)
+    lo, hi = nested(**_program(g, c, s, sink, parts, e), **grid)
     return lo * scale, hi * scale
 
 

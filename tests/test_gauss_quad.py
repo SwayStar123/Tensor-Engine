@@ -448,3 +448,15 @@ def test_derivative_rules_of_every_instruction_kind_match_a_numerical_derivative
             assert float(slots[fixed]) == pytest.approx(float(point), rel=1e-15)
             numerical = mpmath.diff(lambda v: _run(b.instructions, v, MP)[shifted], point)
             assert float(slots[tangent]) == pytest.approx(float(numerical), rel=1e-15)
+
+
+def test_shift_batch_records_the_individual_replies():
+    """The table generator's shared expansions give exactly the two standalone core replies under their own keys."""
+    grid = dict(left=0, grid=3, z_grid=3, start=-2, shift=True,
+                blocks=[(range(-24, 25, 4), (i,)) for i in range(-1, 3)])
+    rows = [[3, 0, None, [2], 0], [4, 0, None, [2], 0]]
+    with mock.patch.object(gauss_quad, "translated_grid", return_value=grid):
+        batch = quad_table._run(["softmax", 1., 0, rows])
+        separate = [quad_table._run(["softmax", 1., 0, [r]]) for r in rows]
+    assert batch == separate[0] | separate[1]
+    assert set(separate[0]) != set(separate[1])

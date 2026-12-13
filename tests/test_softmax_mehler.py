@@ -83,6 +83,7 @@ def test_the_root_enclosure_holds_equal_weights_exactly():
     5/16 at degrees 1 and 3."""
     assert [feature_softmax._sqrt_series_tail(d) for d in (1, 3)] == [Fraction(1, 2), Fraction(5, 16)]
     for n in (2, 8):
+        assert feature_softmax._root(n, 0.0) == np.sqrt(1 - 1 / n)
         low, high = feature_softmax._root_enclosure(n, 0.0, 3)
         assert low <= Fraction(np.sqrt(1 - 1 / n)) + Fraction(1e-15) and Fraction(np.sqrt(1 - 1 / n)) - Fraction(1e-15) <= high
 

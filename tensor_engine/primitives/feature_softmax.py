@@ -378,6 +378,13 @@ def _root_enclosure(n: int, logit_rms: float, degree: int) -> tuple[Fraction, Fr
 
 def _root(n: int, logit_rms: float) -> float:
     """Read the whole binomial enclosure, not midpoints of its signed terms."""
+    if n == 1:
+        return 0.0
+    if not logit_rms:
+        from ..certified import Arithmetic, START
+        arith = Arithmetic(START)
+        bounds = arith.sqrt(arith.value(Fraction(n - 1, n)))
+        return _midpoint(_checked(f"uniform root over {n} keys", *map(Fraction, bounds), 0))
     for degree in ROOT_DEGREES:
         low, high = _root_enclosure(n, logit_rms, degree)
         try:
