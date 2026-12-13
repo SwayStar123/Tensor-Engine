@@ -18,7 +18,7 @@ lemma gaussianReal_eq_map_affine (m : ℝ) (σ2 : ℝ≥0) :
     gaussianReal m σ2 = (gaussianReal 0 1).map (fun t => m + (NNReal.sqrt σ2 : ℝ) * t) := by
   have h := Limits.gaussianReal_eq_map_sqrt σ2
   have h2 : (gaussianReal 0 σ2).map (fun x => m + x) = gaussianReal m σ2 := by
-    rw [gaussianReal_map_const_add, add_zero]
+    rw [gaussianReal_map_const_add, zero_add]
   rw [← h2, h, Measure.map_map (by fun_prop) (by fun_prop)]
   rfl
 
@@ -58,12 +58,12 @@ lemma poly_moment_bound {v : ℝ → ℝ} (hvm : Measurable v) {C : ℝ} {p : �
           pow_le_pow_left₀ (abs_nonneg _) (poly_pointwise hv hC m σ t hσ) q
       _ = _ := by
           rw [mul_pow, mul_pow, mul_pow, ← pow_mul, ← pow_mul]
-          ring_nf
   have hint : Integrable (fun t : ℝ => (2 * C) ^ q * (1 + |m| + σ) ^ (p * q) * (1 + |t|) ^ (p * q))
       (gaussianReal 0 1) := (Limits.integrable_one_add_abs_pow (p * q) 1).const_mul _
   have hmeas : Measurable (fun t : ℝ => |v (m + σ * t)| ^ q) := by
-    have : Measurable fun t : ℝ => v (m + σ * t) := hvm.comp (by fun_prop)
-    exact this.abs.pow_const q
+    have : Measurable fun t : ℝ => v (m + σ * t) :=
+      hvm.comp (measurable_const.add (measurable_const.mul measurable_id))
+    exact (continuous_abs.measurable.comp this).pow_const q
   refine ⟨Integrable.mono' hint hmeas.aestronglyMeasurable (Filter.Eventually.of_forall fun t => ?_), ?_⟩
   · rw [Real.norm_eq_abs, abs_of_nonneg (by positivity)]
     exact hpt t
