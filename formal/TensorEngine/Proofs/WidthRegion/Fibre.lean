@@ -346,6 +346,8 @@ lemma fibre_bound (hvm : Measurable v) (hv : ∀ t, |v t| ≤ C * (1 + |t| ^ p))
         c₂ * R ^ (p * s) / ((n : ℝ) + 1) ^ s := by
       rw [hc₂, mul_pow, ← pow_mul, div_pow, mul_pow, mul_pow, div_pow]
       field_simp
+      rw [mul_pow, mul_pow]
+      ring
     rw [this]
     exact div_le_div_of_nonneg_right (mul_le_mul_of_nonneg_left hRle hc₂0) (by positivity)
   calc _ ≤ c₁ * 2 ^ (s + 1) * R ^ (p * (2 * (s + 1))) / ((n : ℝ) + 1) ^ s +
