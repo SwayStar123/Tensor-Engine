@@ -50,9 +50,10 @@ engine's LP; the op lines' `reads` (operands past the inputs, `rules.operands`),
 
 A justified row counts only if every claim it reads is Lean-credited for it (`Core/Credit.lean`; `certified_credited`).
 The credit table (`Generated/Credit.lean`, from `claims/lean_credit.py`) lists each claim whose conclusion has a side,
-the conditions it carries itself (`conditional_on`, a degenerate witness history, `regime`, `identity_under`) and its
-`_holds` theorems. The package root's build (`#check_credits`) fails unless each theorem exists, states exactly its
-generated statement and uses only the standard axioms. A claim the table lacks is undeclared. A one-sided claim backs
+the conditions it carries itself (`conditional_on`, a degenerate witness history, `regime`, and `identity_under` for an
+exact claim: a one-sided claim's Lean statement is the weaker one, proved without it) and its `_holds` theorems. The
+package root's build (`#check_credits`) fails unless each theorem exists, states exactly its generated statement and
+uses only the standard axioms. A claim the table lacks is undeclared. A one-sided claim backs
 rows of its side only (`rowSide`: an attained change's and a desideratum's rows bound below, the rest above). Each own
 condition must be, by its exact name, a premise of the row, stated and undecided; a per-op condition (`<c> at <op>`)
 is not matched, since a row's premises span ops. A rule reading no claim carries rests on its stated premise
