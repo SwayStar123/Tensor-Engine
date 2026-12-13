@@ -94,12 +94,12 @@ def _kurtosis(m2, enclosure=None):
         return constants._kurtosis("tanh", 1.0, False)
 
 
-def _nested(*, shift=False, z_grid=0, stop=1):
+def _nested(*, stop=1):
     b = Program()
     x = b.var()
     slot = b.exp(b.sub(x, b.exp(x)))
-    return gauss_quad.nested([], b, slot, left=0, right=2, grid=0, z_grid=z_grid, start=-1,
-                             blocks=[([], [stop])], shift=shift)
+    return gauss_quad.nested([], b, slot, left=0, right=2, grid=0, z_grid=0, start=-1,
+                             blocks=[([], [stop])])
 
 
 def _missing_core():
@@ -111,12 +111,10 @@ PLANTS = {
     "tensor_engine.gauss_quad:translated_grid": Plant(lambda: gauss_quad.translated_grid(1e-10, 0),
                                                       lambda: gauss_quad.translated_grid(1., 0),
                                                       raises=DerivationError),
-    "tensor_engine.gauss_quad:_nest_request": (
-        Plant(_missing_core, _nested, raises=DerivationError, core=True),
-        Plant(lambda: _nested(shift=True, z_grid=1), _nested, raises=ValueError, core=True)),
+    "tensor_engine.gauss_quad:_nest_request": Plant(_missing_core, _nested, raises=DerivationError, core=True),
     "tensor_engine.gauss_quad:nested": (
         Plant(lambda: _nested(stop=-1), _nested, raises=DerivationError, core=True),
-        Plant(lambda: _answered("ok broken", _nested), _nested, raises=DerivationError, core=True)),
+        Plant(lambda: _answered("ok broken", _nested), _nested, raises=gauss_quad.core.CoreError, core=True)),
     "tensor_engine.constants:_checked": Plant(_wide_range, lambda: constants.act_moment_range("tanh", 2, 1.0),
                                               raises=DerivationError, core=True),
     "tensor_engine.constants:_kurtosis": (

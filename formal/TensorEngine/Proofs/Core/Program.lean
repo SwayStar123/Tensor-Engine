@@ -109,7 +109,6 @@ lemma step_rel {R : α → β → Prop} {o : Ops α} {O : Ops β} (h : Sound R o
   | inv i => exact h.inv (hl i) hB
   | sqrt i => exact h.sqrt (hl i) hB
   | exp i => exact ⟨_, rfl, Option.some_inj.mp hB ▸ h.exp (hl i)⟩
-  | expm1 i => exact ⟨_, rfl, Option.some_inj.mp hB ▸ h.neg (h.sub (h.rat 1) (h.exp (hl i)))⟩
   | log1p i => exact h.log1p (hl i) hB
   | tanh i => exact ⟨_, rfl, Option.some_inj.mp hB ▸ h.tanh (hl i)⟩
   | erf i => exact ⟨_, rfl, Option.some_inj.mp hB ▸ h.erf (hl i)⟩

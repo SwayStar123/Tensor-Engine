@@ -1,6 +1,6 @@
 /- Translate the Gaussian instead of the inner program. A block of outer cells shares
    one enclosure of exp(-δ²/2) ∫ g(z - δ, m + δ) φ(z) exp(zδ) dz as a polynomial in δ.
-   The moving algebra checks that δ cancels in g. -/
+   The moving algebra checks that δ cancels in g. Soundness: Proofs/Core/Shift.lean. -/
 import TensorEngine.Core.Nest
 import TensorEngine.Core.Series
 
@@ -29,29 +29,19 @@ def segment (g : Inner) (box : List Ival) (M : Ival) (G : Nat) (a b : Int) : Opt
   let f := Series.cut Series.degree (Series.mul K (Series.density z))
   return Series.scale W (Series.moments z 0 f Series.order)
 
-/-- Accumulate a partition, refusing empty or reversed cells. -/
-def walk {α : Type} (f : Int → Int → Option α) (add : α → α → α) :
-    α → Int → List Int → Option α
-  | acc, _, [] => some acc
-  | acc, a, b :: ps => do
-    guard (a < b)
-    let L ← f a b
-    walk f add (add acc L) b ps
-
-structure Block where
-  pts : List Int
-  stops : List Int
-
 def expansion (g : Inner) (bs : List (Rat × Rat)) (G : Nat) (start width : Int)
-    (pts : List Int) : Option Series := do
-  let c ← g.uniform bs
-  let a :: ps ← some pts | none
+    (pts : List Int) : Check Series := do
+  let c ← requireSome "no uniform bound" (g.uniform bs)
+  let a :: ps := pts | throw "missing Gaussian grid"
   let b := ps.getLastD a
-  guard (0 ≤ width ∧ width ≤ Ival.pow2 G ∧ max (-a) b * width ≤ 6 * Ival.pow2 (G + G))
-  let l ← gaussianTail G c (-a)
-  let r ← gaussianTail G c (b - width)
-  let P ← walk (segment g (ratBox bs) (grid G start start) G) Series.plus [] a ps
-  return Series.plus [⟨-(l + r), l + r⟩] (Series.mul Series.tilt P)
+  if ¬(0 ≤ width ∧ width ≤ Ival.pow2 G ∧ max (-a) b * width ≤ 6 * Ival.pow2 (G + G)) then
+    throw "translated block exceeds the series radius"
+  let l ← requireSome "invalid left Gaussian cutoff or tail exponent" (gaussianTail G c (-a))
+  let r ← requireSome "invalid translated Gaussian cutoff or tail exponent" (gaussianTail G c (b - width))
+  let f := fun x y => requireSome "unsupported operation or uncancelled shift"
+    (segment g (ratBox bs) (grid G start start) G x y)
+  let S ← walk "translated Gaussian" f Series.plus [] a ps
+  return Series.plus [⟨-(l + r), l + r⟩] (Series.mul Series.tilt S)
 
 /-- On one whole block, integrate the outer program as a series in the unit coordinate. -/
 def polynomial (q : Request) (G : Nat) (a b : Int) (Ps : List Series) : Option Ival := do
@@ -65,34 +55,25 @@ def polynomial (q : Request) (G : Nat) (a b : Int) (Ps : List Series) : Option I
   let A ← (← output ops q.outer q.k)
   return W.mul (Series.integral 0 (← A.stationary))
 
-def shiftCell (q : Request) (G : Nat) (start : Int) (Ps : List Series) (a b : Int) : Option Ival :=
+def shiftCell (q : Request) (G : Nat) (start : Int) (Ps : List Series) (a b : Int) : Check Ival :=
   let S := grid G start start
   let As := Ps.map (Series.line ((mid G a b).sub S) ((grid G a b).sub S))
-  window q G a b As
+  requireSome "no outer enclosure or slope" (window q G a b As)
 
-def panel (q : Request) (G : Nat) (a : Int) (Ps : List Series) (acc : Ival) (stops : List Int) : Option Ival :=
-  match stops with
-  | [z] => do
-    guard (a < z)
-    return acc.add (← polynomial q G a z Ps)
-  | _ => walk (shiftCell q G a Ps) Ival.add acc a stops
+abbrev Expansion := Inner → List (Rat × Rat) → Nat → Int → Int → List Int → Check Series
 
-abbrev Expansion := Inner → List (Rat × Rat) → Nat → Int → Int → List Int → Option Series
+def shiftRule (expand : Expansion) (q : Request) (G : Nat) : Rule := fun start b => do
+  let stop := b.stops.getLastD start
+  let Ps ← q.ins.mapM fun g => expand g q.box G start (stop - start) b.pts
+  return fun l r =>
+    if l = start ∧ r = stop then
+      match polynomial q G l r Ps with
+      | some I => .ok I
+      | none => shiftCell q G start Ps l r
+    else shiftCell q G start Ps l r
 
-def blocks (expand : Expansion) (q : Request) (G : Nat) : Ival → Int → List Block → Option (Ival × Int)
-  | acc, a, [] => some (acc, a)
-  | acc, a, b :: ps => do
-    let stop := b.stops.getLastD a
-    let Ps ← q.ins.mapM fun g => expand g q.box G a (stop - a) b.pts
-    let C ← panel q G a Ps acc b.stops
-    blocks expand q G C stop ps
-
-def translatedWith (expand : Expansion) (q : Request) (G : Nat) (a : Int) (ps : List Block) : Option Ival := do
-  guard (G < P ∧ q.ins.all (fun g => (g.uniform q.box).isSome))
-  let (C, b) ← blocks expand q G Ival.zero a ps
-  let l ← tail q false ((a : Rat) / 2 ^ G)
-  let u ← tail q true ((b : Rat) / 2 ^ G)
-  return (l.add C).add u
+def translatedWith (expand : Expansion) (q : Request) (G : Nat) : Int → List Block → Check Ival :=
+  integrateWith q G G (shiftRule expand q G)
 
 def translated := translatedWith expansion
 

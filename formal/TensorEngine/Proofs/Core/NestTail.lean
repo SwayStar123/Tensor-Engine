@@ -99,6 +99,8 @@ lemma gaussianTail_sound {G : ℕ} {n t : ℤ} {c : ℚ} (h : gaussianTail G c n
   unfold gaussianTail at h
   split at h
   · rename_i hn
+    dsimp only at h
+    split at h <;> try contradiction
     obtain rfl := Option.some.inj h
     refine ⟨by positivity, ?_⟩
     rw [← Real.exp_add]
@@ -149,6 +151,7 @@ lemma tail_sound (hθ : Ranges q.box θ) {x : ℚ} {T : Ival} (h : tail q r x = 
     by_contra hn
     simp only [guard, show ¬0 < (if r then -a.v else a.v) from hn, ite_false] at hg'
     contradiction
+  obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
   obtain rfl := Option.some.inj h
   have he : ∀ v, |integrand q θ v| ≤ Real.exp (a.c + a.v * v) := by
     intro v

@@ -34,8 +34,7 @@ class NoWeakDerivative(DerivationError):
 
 
 class Program:
-    """A straight-line program in the core's instruction syntax (`Core/GaussApi.lean`): each method appends one
-    instruction and returns its slot."""
+    """Core straight-line program. For torch agreement keep sqrt inputs nonnegative: Lean extends sqrt by zero."""
 
     def __init__(self):
         self.instructions: list[str] = []
@@ -84,7 +83,8 @@ class Program:
         return self._push("exp", i)
 
     def expm1(self, i: int) -> int:
-        return self._push("expm1", i)
+        """Emit exp(i) minus one, retaining the absolute width of the exponential enclosure."""
+        return self.sub(self.exp(i), self.rat(1))
 
     def log1p(self, i: int) -> int:
         return self._push("log1p", i)
@@ -151,7 +151,6 @@ class Program:
                  "inv": lambda: self.neg(self.sq(k)),
                  "sqrt": lambda: self.inv(self.scaled(2, k)),
                  "exp": lambda: k,
-                 "expm1": lambda: self.exp(i),
                  "log1p": lambda: self.inv(self.add(self.rat(1), i)),
                  "tanh": lambda: self.sub(self.rat(1), self.sq(k)),
                  "erf": lambda: self.mul(self.scaled(2, self.inv(self.sqrt(self.pi()))), self.exp(self.neg(self.sq(i)))),
@@ -239,7 +238,11 @@ def parities(instructions: tuple[str, ...], slots: tuple[int, ...]) -> tuple[str
 
 def nested(inner, outer: Program, slot: int, *, left, right, grid: int, z_grid: int, start: int,
            blocks, box: tuple[Range, ...] = (), shift: bool = False) -> Range:
-    """Enclose ∫ outer(v, means..., θ) dv over box; shift shares an expansion for kernels of Z + v."""
+    """Enclose ∫ over v ∈ ℝ for every θ in box (`Nest.integrate_sound`, or `Nest.translated_sound` with shift).
+
+    Outer reads v and (inner means..., θ...). Lean extends sqrt by zero on negative arguments.
+    The grid must straddle zero and total at most 2^24 stops × z-points × inner programs.
+    """
     text = _nest_request(inner, outer, slot, left=left, right=right, grid=grid, z_grid=z_grid, start=start,
                          blocks=blocks, box=box, shift=shift)
     try:
@@ -248,9 +251,9 @@ def nested(inner, outer: Program, slot: int, *, left, right, grid: int, z_grid: 
         raise DerivationError(f"no certified integral: {error}") from error
     try:
         a, b, c, d = map(int, answer.split())
-    except ValueError as error:
-        raise DerivationError("unreadable integral enclosure; refine the grid") from error
-    return Fraction(a, b), Fraction(c, d)
+        return Fraction(a, b), Fraction(c, d)
+    except (ValueError, ZeroDivisionError) as error:
+        raise core.CoreError(f"nest: expected two rationals, got {answer!r}") from error
 
 
 def _nest_request(inner, outer, slot, *, left, right, grid, z_grid, start, blocks, box=(), shift=False):
@@ -269,8 +272,6 @@ def _nest_request(inner, outer, slot, *, left, right, grid, z_grid, start, block
         header.extend(code(*spec))
     header.extend(code(outer, slot, left, right))
     header.extend(map(str, (grid, z_grid, start)))
-    if shift and z_grid != grid:
-        raise ValueError("the translated rule uses one grid exponent")
     return "\n".join(["nest-shift" if shift else "nest", " ".join(header), *(_block_line((tuple(z), tuple(v))) for z, v in blocks)])
 
 

@@ -1,6 +1,8 @@
 /- nest\n<box> <m> (<program> <slot> <uniform> <left> <right>)… <program> <slot> <left> <right> <G> <Z> <start>
    followed by lines <nz> <z points> <nv> <v stops>. Each line shares a Gaussian grid.
    nest-shift uses one exponent (G = Z) and shares a translated expansion per line.
+   The outer grid must straddle zero. At most 2^24 stops × points × inner programs (summed over blocks).
+   A nest-shift header line can carry multiple headers separated by |, all with the same grid.
    Slopes are rationals; the grid units are 2^-G in v and 2^-Z in z. -/
 import TensorEngine.Core.Shift
 import TensorEngine.Core.GaussApi
@@ -40,8 +42,7 @@ def lookup {α β : Type} [DecidableEq α] (f : α → β) (x : α) : Entries f 
   | [] => ⟨f x, rfl⟩
   | e :: es => if h : x = e.1 then ⟨e.2.val, h.symm ▸ e.2.property⟩ else lookup f x es
 
-def cache (qs : List Request) (G : Nat) (a : Int) (ps : List Block) : {e : Expansion // e = expansion} :=
-  let keys := (qs.flatMap fun q => q.ins.map (·, q.box)).eraseDups
+def cache (keys : List (Inner × List (Rat × Rat))) (G : Nat) (a : Int) (ps : List Block) : {e : Expansion // e = expansion} :=
   let rec grids (a : Int) : List Block → List (Int × Int × List Int)
     | [] => []
     | b :: bs => (a, b.stops.getLastD a - a, b.pts) :: grids (b.stops.getLastD a) bs
@@ -59,18 +60,22 @@ def cache (qs : List Request) (G : Nat) (a : Int) (ps : List Block) : {e : Expan
       exact (lookup (f (u,w,p)) (i,b) (find (u,w,p) entries)).property
     · rfl⟩
 
-def render : Option Ival → Except String String
-  | none => .error "nest: invalid grid, no tail bound or no cell enclosure"
-  | some I => .ok s!"{showEnd I.lo} {showEnd I.hi}"
-
-/-- Many shift requests with a common grid, separated by | on the header line. -/
+/-- Equal-grid requests may share expansions, never their domains, tails or output enclosures. -/
 def batch (h : String) (ps : List Block) : Except String String := do
   let hs ← (h.splitOn "|").mapM fun line => header.run' (tokens line)
   let some (_, G, _, a) := hs.head? | throw "missing nest header"
-  let expand := cache (hs.map Prod.fst) G a ps
+  if P ≤ G then throw s!"grid exponents must be below {P}"
+  let qs := hs.map Prod.fst
+  let keys := (qs.flatMap fun q => q.ins.map (·, q.box)).eraseDups
+  let cost := keys.length * (ps.map (·.pts.length)).sum +
+    (qs.map (fun q => max 1 q.ins.length)).sum * (ps.map (·.stops.length)).sum
+  if workLimit < cost || qs.any (fun q => workLimit < work q ps) then
+    throw s!"nested grid work exceeds {workLimit}"
+  let expand := cache keys G a ps
   let replies ← hs.mapM fun (q, g, z, u) => do
     if g != G || z != G || u != a then throw "different grids in nest batch"
-    render (translatedWith expand.val q G a ps)
+    let I ← translatedWith expand.val q G a ps
+    return s!"{showEnd I.lo} {showEnd I.hi}"
   return "\n".intercalate replies
 
 def answer (shift : Bool) : List String → Except String String
@@ -80,8 +85,7 @@ def answer (shift : Bool) : List String → Except String String
     if shift && h.contains '|' then return ← batch h blocks
     let (q, g, z, a) ← header.run' (tokens h)
     if shift && g != z then throw "nest-shift requires equal grid exponents"
-    let result := if shift then translated q g a blocks else
-      integrate q g z a (blocks.flatMap fun b => b.stops.map fun stop => ⟨stop, b.pts⟩)
-    render result
+    let I ← if shift then translated q g a blocks else integrate q g z a blocks
+    return s!"{showEnd I.lo} {showEnd I.hi}"
 
 end TensorEngine.Core.NestApi

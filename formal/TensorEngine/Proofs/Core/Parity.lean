@@ -51,7 +51,7 @@ lemma parity_rel (ρ : ℕ → ℝ) : Ops.Sound ParRel (jetOps ρ) parityOps whe
   inv ha hB := ⟨_, rfl, (Option.some_inj.mp hB) ▸ odd_rel (g := (·⁻¹)) (fun t => inv_neg) (fun _ => rfl) ha⟩
   sqrt ha hB := ⟨_, rfl, (Option.some_inj.mp hB) ▸ apply_rel Real.sqrt (fun _ => rfl) ha⟩
   exp ha := apply_rel Real.exp (fun _ => rfl) ha
-  log1p ha hB := ⟨_, rfl, Option.some.inj hB ▸ apply_rel (fun t => Real.log (1+t)) (fun _ => rfl) ha⟩
+  log1p _ hB := by contradiction
   tanh ha := odd_rel Real.tanh_neg (fun _ => rfl) ha
   erf ha := odd_rel ErfBridge.erf_neg (fun _ => rfl) ha
   sin ha hB := ⟨_, rfl, (Option.some_inj.mp hB) ▸ odd_rel Real.sin_neg (fun _ => rfl) ha⟩

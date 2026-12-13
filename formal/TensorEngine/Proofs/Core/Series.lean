@@ -1,23 +1,11 @@
-import Mathlib.Analysis.SpecialFunctions.Integrals.Basic
 import TensorEngine.Core.Series
-import TensorEngine.Proofs.Core.Elementary
+import TensorEngine.Proofs.Core.Gauss
 
 open MeasureTheory Set
 
 noncomputable section
 
-namespace TensorEngine.Core.Interval
-
-/-- A function measurable and enclosed on [l, r] is integrable there. -/
-lemma intervalIntegrable_of_mem {f : ℝ → ℝ} (hf : Measurable f) {l r : ℝ} (hlr : l ≤ r) {J : Ival}
-    (hJ : ∀ x ∈ Icc l r, J.Mem (f x)) : IntervalIntegrable f volume l r := by
-  rw [intervalIntegrable_iff_integrableOn_Ioc_of_le hlr]
-  refine Measure.integrableOn_of_bounded (M := (J.mag : ℝ) / 2 ^ P) measure_Ioc_lt_top.ne
-    hf.aestronglyMeasurable ((ae_restrict_iff' measurableSet_Ioc).mpr (ae_of_all _ fun x hx => ?_))
-  rw [Real.norm_eq_abs]
-  exact Ival.abs_le_mag (hJ x (Ioc_subset_Icc_self hx))
-
-namespace Nest.Series
+namespace TensorEngine.Core.Interval.Nest.Series
 
 /-- Each evaluation may pick its own coefficients inside the intervals. -/
 def Fits (x : ℝ) : Series → ℝ → Prop
@@ -324,5 +312,4 @@ lemma moments_mem {f z : ℝ → ℝ} {Z : Series} {δ : ℝ}
     exact fun t ht => congrArg (f t * ·) (he t ht).2)]
   exact h
 
-end Nest.Series
-end TensorEngine.Core.Interval
+end TensorEngine.Core.Interval.Nest.Series
