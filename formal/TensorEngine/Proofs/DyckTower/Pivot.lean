@@ -1,5 +1,5 @@
 import TensorEngine.Proofs.DyckTower.Hermite
-import TensorEngine.Proofs.BorelFeedback.VarDim.Model
+import TensorEngine.Proofs.BorelFeedback.VarDim.MomentFreeBasic
 import TensorEngine.Proofs.Programs.Measurable.Moments
 
 open MeasureTheory ProbabilityTheory Finset Filter
@@ -25,21 +25,33 @@ abbrev law (mat : ℕ → Fin M) (tr : ℕ → Bool) (φ : (j : ℕ) → Row j �
 def pivot (mat : ℕ → Fin M) (tr : ℕ → Bool) (φ : (j : ℕ) → Row j → ℝ) (γ : ℕ → ℝ) (j : ℕ) :=
   qStar mat tr 1 φ (law mat tr φ γ j)
 
-lemma pivot_program {C : Type} [DecidableEq C] (P : Program C M 0) (γ : ℕ → ℝ) (j : ℕ) :
+lemma pivot_program {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] (P : Program C M 0) (γ : ℕ → ℝ) (j : ℕ) :
     P.pivot ⟨1, γ⟩ j = pivot P.mat P.tr (fun i u => P.gate i u 0) γ j := by
   let f := fun i u => P.gate i u 0
-  have he : P.freeze ⟨1, γ⟩ = f := by
-    funext i u
-    exact congrArg (P.gate i u) (Subsingleton.elim _ _)
+  have he : P.freeze ⟨1, γ⟩ = f := funext (moment_free_freeze P _)
   rw [Program.pivot, pop_law_of_frozen P _ f (fun _ _ => by rw [he]), he]
   rfl
 
+lemma Once.initial (hs : Once mat tr K) {j : ℕ} (hj : j < K)
+    (φ : (j : ℕ) → Row j → ℝ) (ν : Measure (Row j)) :
+    retained mat tr 1 φ ν (cls mat tr j) = ∅ :=
+  eq_empty_iff_forall_notMem.mpr fun i hi => hs j hj i (mem_retained_iff.mp hi).1
+    (mem_retained_iff.mp hi).2.1
+
+lemma Once.unique (hs : Once mat tr K) {i j : ℕ} (hi : i < K) (hj : j < K)
+    (he : cls mat tr i = cls mat tr j) : i = j :=
+  le_antisymm (le_of_not_gt fun h => hs i hi j h he.symm) (le_of_not_gt fun h => hs j hj i h he)
+
+lemma Once.opening (hs : Once mat tr K) {i j : ℕ} (hj : j < K) (hi : i < j)
+    (ho : cls mat tr i = oppClass mat tr j) (t : ℕ) (ht : t < i) (hm : mat t = mat i) : False := by
+  obtain ⟨hm',ht'⟩ := (cls_eq_opp_iff ..).mp ho
+  have hne : tr t ≠ tr i := fun h => hs i (hi.trans hj) t ht ((cls_eq_iff ..).mpr ⟨hm,h⟩)
+  apply hs j hj t (ht.trans hi)
+  exact (cls_eq_iff ..).mpr ⟨hm.trans hm',by cases h : tr i <;> simp [h] at hne ht' <;> simp [hne,ht']⟩
+
 lemma pivot_eq (hs : Once mat tr K) {j : ℕ} (hj : j < K) (φ : (j : ℕ) → Row j → ℝ) (γ : ℕ → ℝ) :
     pivot mat tr φ γ j = ∫ u, φ j u ^ 2 ∂law mat tr φ γ j := by
-  have hr : retained mat tr 1 φ (law mat tr φ γ j) (cls mat tr j) = ∅ := by
-    exact eq_empty_iff_forall_notMem.2 fun i hi => hs j hj i (mem_range.mp (mem_filter.mp hi).1)
-      (mem_filter.mp hi).2.1
-  simp [pivot, qStar, resStar, hr, inp]
+  simp [pivot, qStar, resStar, hs.initial hj, inp]
 
 lemma sqInt (hm : ∀ i, Measurable (φ i)) (hp : ∀ i, PolyBounded (φ i)) {j : ℕ} {f : Row j → ℝ}
     (hf : Measurable f) (hb : PolyBounded f) (γ : ℕ → ℝ) :

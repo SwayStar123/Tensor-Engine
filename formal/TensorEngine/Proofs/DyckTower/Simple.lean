@@ -67,22 +67,14 @@ lemma freshColumn (hj : j < K) (hf : ∀ t < j, c t = oppClass mat tr j → Y t 
     rfl
 
 omit hs in
-private lemma dotDir (x y v : Row n) (i : Fin n) :
-    dotProduct ((√(n:ℝ))⁻¹ • x) y * ((√(n:ℝ))⁻¹ • v) i = ip x y * v i := by
-  rw [smul_dotProduct, smul_eq_mul, Pi.smul_apply, smul_eq_mul, mul_mul_mul_comm,
-    inv_sqrt_mul_self, ip, div_eq_inv_mul, mul_assoc]
-  rfl
-
-omit hs in
 private lemma projTerm (x y f w : Row n) (i : Fin n) :
     let a := rms x
     let b := rms y
-    let u := (√(n:ℝ))⁻¹ • a⁻¹ • x
-    let v := (√(n:ℝ))⁻¹ • b⁻¹ • y
-    b * (w i - dotProduct u w * u i) + b * (dotProduct (if a = 0 then 0 else f) v * u i) =
+    b * (w i - ip w (a⁻¹ • x) * (a⁻¹ • x) i) +
+      b * (ip (if a = 0 then 0 else f) (b⁻¹ • y) * (a⁻¹ • x) i) =
       ip f y / a * x i + b * perp x w i := by
   dsimp only
-  rw [dotProduct_comm (ite ..), dotDir, dotDir, ip_smul_left, ip_smul_left, ip_comm y]
+  rw [ip_smul_right, ip_smul_right, ip_comm w]
   simp only [perp, Pi.smul_apply, Pi.sub_apply, smul_eq_mul]
   have hx : ip x x = rms x ^ 2 := (sq_sqrt (ip_self_nonneg _)).symm
   rw [hx]
@@ -102,22 +94,18 @@ lemma returnColumn (hj : j < K) (hi : i < j) (ho : c i = oppClass mat tr j) :
   have hu (t : Fin j) : c t = oppClass mat tr j ↔ t = ⟨i,hi⟩ := by
     rw [← ho]
     refine ⟨fun h => Fin.ext ?_, fun h => h ▸ rfl⟩
-    exact le_antisymm (le_of_not_gt fun h' => hs _ (t.isLt.trans hj) i h' h.symm)
-      (le_of_not_gt fun h' => hs _ hi' _ h' h)
-  have he (t : Fin i) : c t ≠ oppClass mat tr i := by
-    intro ht
-    obtain ⟨hm,htr⟩ := (cls_eq_opp_iff ..).mp ho
-    obtain ⟨hm',htr'⟩ := (cls_eq_opp_iff ..).mp ht
-    apply hs _ hj _ (t.isLt.trans hi)
-    exact (cls_eq_iff ..).mpr ⟨hm'.trans hm, by cases h : tr i <;> simp [h] at htr htr' <;> simp [htr,htr']⟩
+    exact hs.unique (t.isLt.trans hj) hi' h
+  have he (t : Fin i) : c t ≠ oppClass mat tr i := fun ht =>
+    hs.opening hj hi ho t t.isLt ((cls_eq_opp_iff ..).mp ht).1
   have ha : A i = if rms (Y i) = 0 then 0 else colOf E i := by
     rw [answer E hi', gsNrm, gsRes_fresh _ _ (hs i hi'), projOut]
     simp only [he, ite_false, sum_const_zero, sub_zero, rms]
     rfl
   rw [step hs E hj, projOut]
   simp only [hu, sum_ite_eq', mem_univ, ite_true]
+  rw [dotProduct_comm (q i), dot_qd_smul_qd, dot_qd_smul_qd]
   funext l
-  simp only [ha, qd, gsDir_fresh _ _ (hs i hi'), gsDir_fresh _ _ (hs j hj),
+  simp only [ha, gsDir_fresh _ _ (hs i hi'), gsDir_fresh _ _ (hs j hj),
     Pi.add_apply, Pi.smul_apply, Pi.sub_apply, smul_eq_mul]
   exact projTerm ..
 

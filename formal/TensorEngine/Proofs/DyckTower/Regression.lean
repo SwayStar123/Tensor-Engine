@@ -51,7 +51,7 @@ lemma noShift (hj : j < W.stop)
   rw [mean, meanStar, he, hn, sum_empty, sum_empty, add_zero]
 
 lemma openMean (ho : U.Opp i j) (hj : j < W.stop) (u : Row i) : W.mean n i u = 0 := by
-  exact W.noShift n (ho.1.trans hj) (fun t ht hm => (W.noPrevious ho hj t ht hm).elim) u
+  exact W.noShift n (ho.1.trans hj) (fun t ht hm => (W.simple.opening hj ho.1 ho.2 t ht hm).elim) u
 
 lemma freshMean (hj : j ∈ W.path) (u : Row j) : W.mean n j u = 0 := by
   exact W.noShift n (W.before (List.mem_append_right _ hj)) (W.cleanStep hj) u
@@ -64,8 +64,7 @@ private lemma partner (ho : U.Opp i j) (hj : j < W.stop) (hq : 0 < W.Q n i) :
     rintro rfl
     exact ⟨ho.1,ho.2,hq⟩⟩
   have he := h.2.1.trans ho.2.symm
-  exact le_antisymm (le_of_not_gt fun h' => W.simple a (h.1.trans hj) i h' he.symm)
-    (le_of_not_gt fun h' => W.simple i (ho.1.trans hj) a h' he)
+  exact W.simple.unique (h.1.trans hj) (ho.1.trans hj) he
 
 /-- With one retained partner, the opposite regression is the ratio times the normalized angle. -/
 lemma closeMean (ho : U.Opp i j) (hj : j < W.stop) (hq : 0 < W.Q n i) {g : ℝ}

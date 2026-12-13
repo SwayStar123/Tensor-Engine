@@ -34,16 +34,6 @@ variable [DecidableEq C] [Nonempty C] (W : Witness U k r)
 variable (Z : W.Array n) {i j : ℕ}
 
 omit [Fintype C] [DecidableEq C] [Nonempty C] in
-lemma noPrevious (ho : U.Opp i j) (hj : j < W.stop) (t : ℕ) (ht : t < i)
-    (hm : U.skeleton.mat t = U.skeleton.mat i) : False := by
-  obtain ⟨hm',ht'⟩ := (cls_eq_opp_iff ..).mp ho.2
-  have hne : U.skeleton.tr t ≠ U.skeleton.tr i :=
-    fun h => W.simple i (ho.1.trans hj) t ht ((cls_eq_iff ..).mpr ⟨hm,h⟩)
-  apply W.simple j hj t (ht.trans ho.1)
-  apply (cls_eq_iff ..).mpr
-  exact ⟨hm.trans hm',by cases h : U.skeleton.tr i <;> simp [h] at hne ht' <;> simp [hne,ht']⟩
-
-omit [Fintype C] [DecidableEq C] [Nonempty C] in
 lemma cleanStep (hi : i ∈ W.path) (t : ℕ) (ht : t < i) (hm : U.skeleton.mat t = U.skeleton.mat i) :
     t ∉ W.route := by
   intro h
@@ -55,7 +45,7 @@ lemma opening (ho : U.Opp i j) (hj : j ∈ W.route) (hi : i ∈ W.route) :
     colOf (W.rows n Z) i = rms (W.feed n Z i) • colOf Z i := by
   apply freshColumn W.simple Z (W.before hi)
   intro t ht he
-  exact (W.noPrevious ho (W.before hj) t ht ((cls_eq_opp_iff ..).mp he).1).elim
+  exact (W.simple.opening (W.before hj) ho.1 ho.2 t ht ((cls_eq_opp_iff ..).mp he).1).elim
 
 lemma freshStep (hi : i ∈ W.path) :
     colOf (W.rows n Z) i = rms (W.feed n Z i) • colOf Z i := by

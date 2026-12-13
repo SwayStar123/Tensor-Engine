@@ -32,14 +32,8 @@ abbrev mean (j : ℕ) := meanStar W.program.mat W.program.tr (W.scales n).σ
 
 def angle (i j : ℕ) := ∫ u, eg u i * W.X n W.stop j u ∂W.μ n
 
-omit [Fintype C] [Nonempty C] in
-lemma borel : W.program.jointBorel W.stop := by
-  refine ⟨⟨fun j _ => ?_,fun j => j.elim0⟩,fun j => j.elim0⟩
-  have e : (fun x : Row j × Row 0 => W.program.gate j x.1 x.2) =
-      (fun x => W.program.gate j x.1 0) :=
-    funext fun x => congrArg (W.program.gate j x.1) (Subsingleton.elim _ _)
-  rw [e]
-  exact (W.gateMeasurable j).comp measurable_fst
+lemma borel : W.program.jointBorel W.stop :=
+  moment_free_borel fun j _ => W.gateMeasurable j
 
 omit [Fintype C] [Nonempty C] in
 lemma growth (j : ℕ) : PolyBounded (W.φ n j) := by
@@ -55,11 +49,8 @@ lemma growth (j : ℕ) : PolyBounded (W.φ n j) := by
   all_goals first | exact he.trans (le_add_of_nonneg_left zero_le_one) | simp
   all_goals positivity
 
-omit [Fintype C] [Nonempty C] in
 lemma φmeas (j : ℕ) : Measurable (W.φ n j) := by
-  have he : (W.program.pop (W.scales n) j).θ = 0 := Subsingleton.elim _ _
-  unfold φ Program.freeze
-  rw [he]
+  rw [φ,moment_free_freeze]
   exact W.gateMeasurable j
 
 lemma prior (hj : j ≤ W.stop) (f : Row j → ℝ) (hf : Measurable f) :
@@ -70,8 +61,7 @@ lemma prior (hj : j ≤ W.stop) (f : Row j → ℝ) (hf : Measurable f) :
 omit [Fintype C] [Nonempty C] in
 lemma empty (hj : j < W.stop) :
     W.program.keep (W.scales n) j (cls W.program.mat W.program.tr j) = ∅ :=
-  eq_empty_iff_forall_notMem.mpr fun i hi => W.simple j hj i (mem_retained_iff.mp hi).1
-    (mem_retained_iff.mp hi).2.1
+  W.simple.initial hj (W.φ n) (W.lawAt n j)
 
 omit [Fintype C] [Nonempty C] in
 lemma residual (hj : j < W.stop) :
