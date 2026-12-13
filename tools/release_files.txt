@@ -462,6 +462,7 @@ formal/TensorEngine/Core/Cert.lean
 formal/TensorEngine/Core/CertData.lean
 formal/TensorEngine/Core/Chain.lean
 formal/TensorEngine/Core/Coherence.lean
+formal/TensorEngine/Core/Credit.lean
 formal/TensorEngine/Core/Dependence.lean
 formal/TensorEngine/Core/Divisor.lean
 formal/TensorEngine/Core/Dyadic.lean
@@ -1490,6 +1491,7 @@ formal/TensorEngine/Proofs/Core/Cert.lean
 formal/TensorEngine/Proofs/Core/CertAxioms.lean
 formal/TensorEngine/Proofs/Core/Chain.lean
 formal/TensorEngine/Proofs/Core/Coherence.lean
+formal/TensorEngine/Proofs/Core/Credit.lean
 formal/TensorEngine/Proofs/Core/CreditCheck.lean
 formal/TensorEngine/Proofs/Core/Dependence.lean
 formal/TensorEngine/Proofs/Core/Divisor.lean
@@ -3640,6 +3642,7 @@ formal/TensorEngine/Proofs/UpdateActions/Entries.lean
 formal/TensorEngine/Proofs/UpdateActions/EntriesRule.lean
 formal/TensorEngine/Proofs/UpdateActions/Muon.lean
 formal/TensorEngine/Proofs/UpdateActions/NewtonSchulz.lean
+formal/TensorEngine/Proofs/UpdateActions/Power.lean
 formal/TensorEngine/Proofs/UpdateActions/Sgd.lean
 formal/TensorEngine/Proofs/UpdateActions/SignCoherence.lean
 formal/TensorEngine/Proofs/UpdateActions/SignGaussian.lean
@@ -4578,6 +4581,7 @@ tests/__init__.py
 tests/adam_programs.py
 tests/bands.py
 tests/bert_model.py
+tests/beta_domains.py
 tests/branch_coverage.py
 tests/cached.py
 tests/child_process.py
