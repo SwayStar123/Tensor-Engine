@@ -28,6 +28,8 @@ from tensor_engine.errors import (DerivationError, FirstStepRefused, FrontendErr
 from tensor_engine.exponents import ONE, Affine, Var
 from tensor_engine.frontend import trace
 from tensor_engine.graph import POSITION_INDEX, Graph
+from tensor_engine import gram_softmax as gram_softmax_module
+from tensor_engine.gram_softmax import moment, scope_failure
 from tensor_engine.lp import SearchCertificate
 from tensor_engine.model_zoo.models import mlp, prenorm_mlp_stack
 from tensor_engine.newton_schulz import spectrum_status
@@ -206,6 +208,12 @@ def _pooled(graph=None, optimizer=ADAM, seq: int = SEQ, data=None):
     return predict(pool_graph() if graph is None else graph, optimizer, POOL_BASE, {}, BATCH, seq, data=data)
 
 
+def _small_readout(graph):
+    """``graph`` read out at base factor 0.01: its loss gradient's target mean negligible (`coupled_population`)."""
+    graph.tensors["W_out"].producer.attrs["base_factor"] = 0.01
+    return graph
+
+
 @functools.cache
 def _pool_call() -> tuple:
     return calls(Pool, "first_step", _pooled)[0][0]
@@ -278,9 +286,24 @@ POOL = {
         lambda: _pool_step(g=lambda v: dataclasses.replace(v, loss_kernel=None)), _pooled,
         raises=UnsupportedFirstStepError),
     "tensor_engine.primitives.pool:Pool.first_step.<locals>.backward": _against(
-        lambda: _pooled(pool_graph(shared=True, zero_logits=True), SGD),
+        lambda: _pooled(_small_readout(pool_graph(shared=True, zero_logits=True)), SGD),
         (lambda: _pooled(pool_graph(shared=True, zero_logits=True), SGD, data=DataLaw(targets=(0.5,) + (0.5 / 7,) * 7)),
          UnsupportedFirstStepError), (lambda: _pooled(_unequal_rows(), SGD), UnsupportedFirstStepError)),
+    "tensor_engine.primitives.pool:_shared_input": Plant(
+        lambda: _pooled(pool_graph(overlap=True, shared=True), SGD),
+        lambda: _pooled(_small_readout(pool_graph(shared=True)), SGD),
+        raises=UnsupportedFirstStepError),
+    "tensor_engine.gram_softmax:scope_failure": tuple(
+        Plant(lambda a=a: scope_failure(*a), lambda: scope_failure(16, (4, 64, 64), 4.0))
+        for a in ((17, (16,), 1.0), (4, (16, 16, 16, 16), 1.0), (4, (16, 3), 1.0), (4, (65,), 1.0), (4, (16,), 4.5),
+                  (4, (16,), 0.0))),
+    "tensor_engine.gram_softmax:_exp": guards(gram_softmax_module._exp, (np.array([-128.0, 8.0]),),
+                                              [(np.array([8.5]),), (np.array([-129.0]),)], FirstStepRefused),
+    "tensor_engine.primitives.pool:_uncorrelated_outputs": guards(
+        lambda c, a: pool_module._uncorrelated_outputs(None, c, a), (np.eye(2), 0.0),
+        [(np.array([[1.0, 0.1], [0.1, 1.0]]), 0.0), (np.eye(2), 0.1)], UnsupportedFirstStepError),
+    "tensor_engine.gram_softmax:moment": guards(moment.__wrapped__, ("Q", 2, (4,), 1.0), [("Q", 2, (4,), 8.0)],
+                                                FirstStepRefused),      # uncached: the call is seen
     "tensor_engine.primitives.pool:_slot_kurtoses": guards(
         pool_module._slot_kurtoses, (softmax.row_law([[True, True]], 1.0, 2), np.ones(2), 3.0),
         [(softmax.row_law([[True, True]], 1.0, 2, constant=[False, True]), np.ones(2), 3.0)]),
