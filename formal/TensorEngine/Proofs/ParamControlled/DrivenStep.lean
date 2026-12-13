@@ -17,10 +17,10 @@ private lemma driven_params_close_of_moments (hΘ : ParamCvI ProbRate P Θ e.cen
     (h : ∀ b < a, CvI ProbRate (fun _ => P)
       (fun n ω => (e.atParam (Θ n ω)).moment a b n (W.weights n ω)) (e.limit.mstar b)) :
     ParamClose (fun _ => P) (drivenParams e W Θ a) ((fun b => e.limit.mstar b), e.center) := by
-  have hm := CvI.norm_pi rateIdeal_probRate fun b : Fin a => h b b.isLt
+  have hm := CvI.norm_pi rateClosed_probRate fun b : Fin a => h b b.isLt
   intro ε hε
-  refine rateIdeal_probRate.mono (fun n => (measure_mono fun ω hω => ?_).trans (measure_union_le _ _))
-    (rateIdeal_probRate.add (hm ε hε) (hΘ ε hε))
+  refine rateClosed_probRate.mono (fun n => (measure_mono fun ω hω => ?_).trans (measure_union_le _ _))
+    (rateClosed_probRate.add (hm ε hε) (hΘ ε hε))
   have heω : ε ≤ ‖drivenParams e W Θ a n ω - ((fun b : Fin a => e.limit.mstar b), e.center)‖ := hω
   rw [Prod.norm_def, le_max_iff] at heω
   simpa only [drivenParams, Prod.fst_sub, Prod.snd_sub, Set.mem_union, Set.mem_ofPred_eq, sub_zero,
@@ -73,7 +73,7 @@ lemma driven_grow_moments (he : ExtLocal e) (hΘ : ParamCvI ProbRate P Θ e.cent
     rw [hmc] <;> rfl
   have hd : CvI ProbRate (fun _ => P)
       (fun n ω => (e.atParam (Θ n ω)).moment (a+1) (a+1) n (W.weights n ω) - B n ω) 0 := by
-    refine CvI.zero_of_abs_le rateIdeal_probRate herr fun n ω => ?_
+    refine CvI.zero_of_abs_le rateClosed_probRate herr fun n ω => ?_
     unfold Spec.moment
     rw [momF_eq, dif_pos le_rfl]
     let D (i : Fin n) := f (drivenParams e W Θ (a+1) n ω) (drivenRows e W Θ (a+1) n ω i) -
@@ -84,7 +84,7 @@ lemma driven_grow_moments (he : ExtLocal e) (hΘ : ParamCvI ProbRate P Θ e.cent
     simp only [readError, pow_one]
     change |∑ i, D i| / n ≤ (∑ i, |D i|) / n
     exact div_le_div_of_nonneg_right (Finset.abs_sum_le_sum_abs D Finset.univ) hn
-  have hh := hd.add rateIdeal_probRate hB
+  have hh := hd.add rateClosed_probRate hB
   rw [zero_add] at hh
   exact hh.congr fun n ω => sub_add_cancel _ _
 

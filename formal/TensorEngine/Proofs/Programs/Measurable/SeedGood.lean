@@ -4,8 +4,7 @@
    Gram function δ-close to the population one below k + 1 has invertible retained Grams, positive innovation
    variance and ‖D⁻¹‖ ≤ 2H (`exists_seed_tol`, continuity in place of Lemma 3.1's explicit constants). Finite-width
    side: a prefix whose rows satisfy the population zero-pivot relations (`relRes`), with invertible retained Grams,
-   q_n > 0 and leverages < 1, is a `GoodPrefix` (`goodPrefix_of_seeds`); leverages are ≤ ½ once ‖D_n⁻¹‖ ≤ 2H, the
-   average fourth moment of U is ≤ M and n ≥ N_str (`projU_le_half`, P76 Lemma 3.2). -/
+   q_n > 0 and leverages < 1, is a `GoodPrefix` (`goodPrefix_of_seeds`). -/
 import TensorEngine.Proofs.Programs.Measurable.ACStep
 import TensorEngine.Proofs.Programs.Measurable.PopGS
 import TensorEngine.Proofs.Programs.Measurable.SeedCont
@@ -55,13 +54,12 @@ lemma qStar_eq_qF (hL2 : ∀ a, MemLp (inp σ φ k a) 2 ν) :
     (retained_subset_range (cls mat tr k)) fun j _ hj => ?_)
   rw [solveMat_of_not_mem hj, zero_mul]
 
-/-- **The seed tolerance** (P76 (5.17), (5.19), (5.20) by continuity): for q_* > 0, Gram functions δ-close to the
-    population one below k + 1 have invertible retained Grams, q > 0 and ‖D⁻¹‖ ≤ 2H. -/
-theorem exists_seed_tol (hL2 : ∀ a, MemLp (inp σ φ k a) 2 ν) (hq : 0 < qStar mat tr σ φ ν) :
-    ∃ δ > 0, ∃ H : ℝ, ∀ Γ : ℕ → ℕ → ℝ, (∀ a < k + 1, ∀ b < k + 1, |Γ a b - popGram σ φ ν a b| < δ) →
+/-- Nearby Grams preserve both retained bases and preserve any positive residual. -/
+theorem exists_seed_tol (hL2 : ∀ a, MemLp (inp σ φ k a) 2 ν) :
+    ∃ δ > 0, ∃ H : ℝ, 0 ≤ H ∧ ∀ Γ : ℕ → ℕ → ℝ, (∀ a < k + 1, ∀ b < k + 1, |Γ a b - popGram σ φ ν a b| < δ) →
       IsUnit (gramMat Γ (retained mat tr σ φ ν (cls mat tr k))).det ∧
       IsUnit (gramMat Γ (retained mat tr σ φ ν (oppClass mat tr k))).det ∧
-      0 < qF (retained mat tr σ φ ν (cls mat tr k)) k Γ ∧
+      (0 < qStar mat tr σ φ ν → 0 < qF (retained mat tr σ φ ν (cls mat tr k)) k Γ) ∧
       invNormF (retained mat tr σ φ ν (oppClass mat tr k)) Γ ≤ 2 * H := by
   set SX := retained mat tr σ φ ν (cls mat tr k)
   set SU := retained mat tr σ φ ν (oppClass mat tr k)
@@ -79,12 +77,20 @@ theorem exists_seed_tol (hL2 : ∀ a, MemLp (inp σ φ k a) 2 ν) (hq : 0 < qSta
     (abs_pos.2 (hdet (cls mat tr k)))
   obtain ⟨δ₂, hδ₂, h₂⟩ := exists_delta_of_continuousAt (hrd _) (continuous_detF SU).continuousAt
     (abs_pos.2 (hdet (oppClass mat tr k)))
-  have hq' : 0 < qF SX k Γ₀ := by rwa [← qStar_eq_qF hL2]
-  obtain ⟨δ₃, hδ₃, h₃⟩ := exists_delta_of_continuousAt (readsBelow_qF SX (retained_subset_range _))
-    (continuousAt_qF SX (hdet' _) k) hq'
+  obtain ⟨δ₃, hδ₃, h₃⟩ : ∃ δ > 0, ∀ Γ : ℕ → ℕ → ℝ,
+      (∀ a < k+1, ∀ b < k+1, |Γ a b - Γ₀ a b| < δ) →
+      0 < qStar mat tr σ φ ν → 0 < qF SX k Γ := by
+    by_cases hq : 0 < qStar mat tr σ φ ν
+    · have hq' : 0 < qF SX k Γ₀ := by rwa [← qStar_eq_qF hL2]
+      obtain ⟨δ, hd, he⟩ := exists_delta_of_continuousAt (readsBelow_qF SX (retained_subset_range _))
+        (continuousAt_qF SX (hdet' _) k) hq'
+      refine ⟨δ, hd, fun Γ hΓ _ => ?_⟩
+      linarith [he Γ hΓ, neg_abs_le (qF SX k Γ - qF SX k Γ₀)]
+    exact ⟨1, one_pos, fun _ _ h => (hq h).elim⟩
   obtain ⟨δ₄, hδ₄, h₄⟩ := exists_delta_of_continuousAt (readsBelow_gramMat SU (hk _) (F := fun A =>
     ‖(toEuclideanCLM (𝕜 := ℝ) A)⁻¹ʳ‖)) (continuousAt_invNormF SU (hdet' _)) one_pos
-  refine ⟨min (min δ₁ δ₂) (min δ₃ δ₄), by positivity, (invNormF SU Γ₀ + 1) / 2, fun Γ hΓ => ?_⟩
+  refine ⟨min (min δ₁ δ₂) (min δ₃ δ₄), by positivity, (invNormF SU Γ₀ + 1) / 2,
+    by unfold invNormF; positivity, fun Γ hΓ => ?_⟩
   have hc : ∀ δ', min (min δ₁ δ₂) (min δ₃ δ₄) ≤ δ' → ∀ a < k + 1, ∀ b < k + 1, |Γ a b - Γ₀ a b| < δ' :=
     fun δ' hle a ha b hb => (hΓ a ha b hb).trans_le hle
   have e1 := h₁ Γ (hc δ₁ (by simp))
@@ -96,7 +102,7 @@ theorem exists_seed_tol (hL2 : ∀ a, MemLp (inp σ φ k a) 2 ν) (hq : 0 < qSta
     exact lt_irrefl _ e1
   · rw [detF, h0, zero_sub, abs_neg] at e2
     exact lt_irrefl _ e2
-  · linarith [neg_abs_le (qF SX k Γ - qF SX k Γ₀)]
+  · exact e3
   · have := le_abs_self (invNormF SU Γ - invNormF SU Γ₀)
     unfold invNormF at this e4 ⊢
     linarith
@@ -159,10 +165,6 @@ include hinv hM
     leverage ≤ J₀/√n, J₀ = 2H√M. -/
 lemma projU_le (i : Fin n) : projU x S i i ≤ 2 * H * √Mf / √n :=
   leverage_le (colMat x S) (invNorm_colMat_le x S hinv) (rowMoment_colMat_le x S hM) i
-
-/-- P76 (3.15): every leverage is ≤ ½ once n ≥ N_str. -/
-lemma projU_le_half (hn : max 1 ⌈4 * (2 * H * √Mf) ^ 2⌉₊ ≤ n) (i : Fin n) : projU x S i i ≤ 1 / 2 :=
-  leverage_le_half (colMat x S) (invNorm_colMat_le x S hinv) (rowMoment_colMat_le x S hM) hn i
 
 end Leverage
 

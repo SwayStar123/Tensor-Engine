@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.BorelFeedback.VarDim.DeadFeedback
-import TensorEngine.Proofs.BorelFeedback.VarDim.RankFreeOperators
 
 open Set Finset Filter MeasureTheory
 open scoped ENNReal Topology Classical

@@ -38,7 +38,7 @@ lemma CtrlData.class_center (h : CtrlData P b K) (hk : k ≤ K) (c : C)
 set_option maxHeartbeats 800000 in
 /-- Local exact reconstruction consumes only controlled frozen tests and their oscillations.
     During the scalar fold Q keeps precisely the earlier slots. -/
-lemma CtrlData.local_rows (h : CtrlData P b K) (hD : WindowRateAlgebra D) (hk : k ≤ K)
+lemma CtrlData.local_rows (h : CtrlData P b K) (hD : Rate.RateClosed D.rate) (hk : k ≤ K)
     (S : WindowSupportFor (D := D) P v unitScales (ctrlPolicy b) k)
     (hS : ReconstructionFor (D := D) P v unitScales (ctrlPolicy b) S)
     (hr : FamilyReducedRates (D := D) P v unitScales ctrlGrowth (ctrlPolicy b) k)
@@ -67,15 +67,10 @@ lemma CtrlData.local_rows (h : CtrlData P b K) (hD : WindowRateAlgebra D) (hk : 
     have H := hReady.frozen _ hm hg _ he
     rw [h.class_center hk c hf] at H
     exact H
-  refine ⟨δ,hδ,hD.mono ?_ (hD.add (hD.add S.rare hA) hB)⟩
+  have hZ : D.rate (fun z => T.P z (Z z)) :=
+    hD.of_eq_zero fun z => measure_iUnion_null fun i => hReady.ac z N hN hN₀ i
+  refine ⟨δ,hδ,hD.subset ?_ (hD.union (hD.union (hD.union S.rare hA) hB) hZ)⟩
   intro z
-  have hz : T.P z (Z z) = 0 := measure_iUnion_null fun i => hReady.ac z N hN hN₀ i
-  have hu : T.P z ((((R z \ S.good z) ∪ A z) ∪ B z) ∪ Z z) ≤
-      T.P z (R z \ S.good z) + T.P z (A z) + T.P z (B z) := by
-    refine (measure_union_le _ _).trans ?_
-    rw [hz,add_zero]
-    exact (measure_union_le _ _).trans (add_le_add (measure_union_le _ _) le_rfl)
-  refine (measure_mono ?_).trans hu
   rintro w ⟨hw,hclose,hbad⟩
   by_contra hn
   have hs : w ∈ S.good z := by

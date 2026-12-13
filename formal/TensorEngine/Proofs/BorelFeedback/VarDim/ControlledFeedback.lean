@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.ControlledPopulation
 import TensorEngine.Proofs.BorelFeedback.G4
 import TensorEngine.Proofs.BorelFeedback.VarDim.RectangularFeedback
 

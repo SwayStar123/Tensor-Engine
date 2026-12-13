@@ -6,10 +6,8 @@
    orientation) has the window w(c) (`classWin`: the source for forward uses, the target for transposed ones) and the
    weight ω(c) = √N/(√n_s σ_c) for a per-class scale σ_c, so the input is ω times σ_c times the row input
    (`vardimDesign`, whose weight limits along a filter F of profiles are hypotheses). For a forward program every class
-   is a forward class, κ ≡ 1 and there are no opposite-class uses (`allPositiveLimits`), so every class-c average of a
-   Borel test of the class converges at rate (min n)⁻ˢ, every s, to its mean under the regression law μ_T
-   (`borel_class_rate`). -/
-import TensorEngine.Proofs.Programs.Measurable.RateSucc
+   is a forward class, κ ≡ 1 and there are no opposite-class uses (`allPositiveLimits`). -/
+import TensorEngine.Proofs.Programs.Measurable.Design
 import TensorEngine.Proofs.VardimRate.Forward
 
 open MeasureTheory Finset Filter
@@ -205,23 +203,6 @@ lemma executed_tail_eq_resampled (P : MeasProgram S T) (c : C) {ψ : (Fin T → 
   ext E
   simp only [B, Set.mem_preimage, Set.mem_ofPred_eq, empiricalAverage_crop, resampled, prefixRows_self]
 
-/-- **The class rate of a VarDim design**: for a test class containing the class-c test, the class-c average is
-    within ε of its limit-law mean except with probability ≤ K (min n)⁻ˢ, eventually along the design's filter. -/
-theorem vardimDesign_rate (htr : ∀ k < T, tr k = S.tr k) (P : MeasProgram S T) {σc : Fin (2 * S.M) → ℝ}
-    (hσ : ∀ c, σc c ≠ 0) {θ : ℕ → ℝ} {F : Filter (PosProfile C)} (hL : WeightLimits S tr σc θ F)
-    {Tc : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop}
-    (hT : TestClass S.mat tr (fun a => σc (cls S.mat tr a)) (rowGate S T) θ Tc) (c : C) {ψ : (Fin T → ℝ) → ℝ}
-    (hψm : Measurable ψ) (hψ : Tc T (classTest S c ψ)) {ε : ℝ} (hε : 0 < ε) (s : ℕ) :
-    ∃ K : ℝ≥0∞, K ≠ ∞ ∧ ∀ᶠ z in F, law S z.1 {W | ε ≤ |empiricalAverage S z.1 (execute S z.1 W T) c ψ -
-      ∫ u, classTest S c ψ u ∂limLaw S.mat tr (fun a => σc (cls S.mat tr a)) (rowGate S T) θ T|}
-        ≤ K / (minDim z.1 : ℝ≥0∞) ^ s := by
-  set D := vardimDesign htr P hσ hL
-  set a := ∫ u, classTest S c ψ u ∂limLaw S.mat tr (fun a => σc (cls S.mat tr a)) (rowGate S T) θ T
-  obtain ⟨K, hK, h⟩ := (prefixInvariant_all D (measurable_rowGate S P) hT T).rate _
-    (measurable_classTest S c hψm) hψ c (adm_classTest htr P hσ hL c ψ) ε hε s
-  refine ⟨K, hK, h.mono fun ⟨n, hn⟩ hz => le_of_eq_of_le ?_ hz⟩
-  exact executed_tail_eq_resampled P c hψm htr n hn a ε
-
 variable (S)
 
 omit [Nonempty C] in
@@ -234,21 +215,5 @@ lemma allPositiveLimits :
       field_simp [(Nat.cast_pos.2 (z.2 (S.source (S.mat a)))).ne'],
     fun k ⟨j, _, h⟩ => absurd h (not_opp_false S.mat k j),
     fun k ⟨j, _, h⟩ => absurd h (not_opp_false S.mat k j)⟩
-
-/-- **The class rate on the regression law**: for a forward moment-free program with Borel inputs and a test class
-    containing the inputs, every class-c average of a Borel test in the class is within ε of its regression-law mean
-    except with probability ≤ K (min n)⁻ˢ, for every s and at every positive profile (`vardimDesign_rate` with unit
-    scales along all profiles: every class is a forward class, κ ≡ 1, no opposite-class uses). -/
-theorem borel_class_rate (P : MeasProgram S T) (hf : S.Forward T) {Tc : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop}
-    (hT : TestClass S.mat (fun _ => false) (fun _ => 1) (rowGate S T) 1 Tc) (c : C) {ψ : (Fin T → ℝ) → ℝ}
-    (hψm : Measurable ψ) (hψ : Tc T (classTest S c ψ)) {ε : ℝ} (hε : 0 < ε) (s : ℕ) :
-    ProfileBound s fun n => law S n {W | ε ≤ |empiricalAverage S n (execute S n W T) c ψ -
-      ∫ u, classTest S c ψ u ∂limLaw S.mat (fun _ => false) (fun _ => 1) (rowGate S T) 1 T|} := by
-  obtain ⟨K, hK, h⟩ := vardimDesign_rate (tr := fun _ => false) (fun k hk => (hf k hk).symm) P
-    (σc := fun _ => 1) (fun _ => one_ne_zero) (F := ⊤)
-    (allPositiveLimits S) hT c hψm hψ hε s
-  refine ⟨K.toNNReal, fun n hn => ?_⟩
-  rw [ENNReal.coe_toNNReal hK, ← ENNReal.inv_pow, ← div_eq_mul_inv]
-  exact eventually_top.1 h ⟨n, hn⟩
 
 end TensorEngine.VardimReal.Forward

@@ -5,6 +5,7 @@
    (`abs_ctrl_integrand_le`). Hence the order-r moment envelope H_f (6.11)–(6.12) (`ctrl_moment_le`), the bound (6.16)
    (`abs_smoothK_ctrl_le`) and, for s, s' ∈ [s₀, S], the Lipschitz envelope (6.13)–(6.14) (`abs_smoothK_ctrl_sub_le`,
    from `abs_gauss_affine_sub_le`). -/
+import TensorEngine.Proofs.Programs.Measurable.Controlled
 import TensorEngine.Proofs.Programs.Measurable.Smoothing
 import TensorEngine.Proofs.Programs.Measurable.Subquad
 
@@ -30,6 +31,35 @@ lemma add_rpow_le_cBeta {x y β : ℝ} (hx : 0 ≤ x) (hy : 0 ≤ y) (hβ : 0 �
     lift x to ℝ≥0 using hx
     lift y to ℝ≥0 using hy
     exact_mod_cast NNReal.rpow_add_le_mul_rpow_add_rpow x y h1
+
+/-- A linear growth bound on the argument preserves the subquadratic exponent. -/
+theorem Controlled.comp_growth {a b : ℕ} {f : (Fin b → ℝ) → ℝ} {r : (Fin a → ℝ) → Fin b → ℝ}
+    (hf : Controlled f) {C : ℝ} (hC : 0 ≤ C)
+    (hr : ∀ u, ‖r u‖ ≤ C * (1 + ‖u‖)) :
+    Controlled (fun u => f (r u)) := by
+  obtain ⟨β, h0, h2, hbound⟩ := hf.exists_bound
+  obtain ⟨A, B, hA, hB, hb⟩ := hbound β le_rfl
+  let D := B * C ^ β * cBeta β
+  refine ⟨A * Real.exp D, D, β, h0, h2, fun u => ?_⟩
+  have hp : ‖r u‖ ^ β ≤ C ^ β * (cBeta β * (1 + ‖u‖ ^ β)) := by
+    calc
+      ‖r u‖ ^ β ≤ (C * (1 + ‖u‖)) ^ β := Real.rpow_le_rpow (norm_nonneg _) (hr u) h0.le
+      _ = C ^ β * (1 + ‖u‖) ^ β := Real.mul_rpow hC (by positivity)
+      _ ≤ _ := mul_le_mul_of_nonneg_left
+        (by simpa only [Real.one_rpow] using
+          add_rpow_le_cBeta zero_le_one (norm_nonneg u) h0.le)
+        (Real.rpow_nonneg hC β)
+  calc
+    |f (r u)| ≤ A * Real.exp (B * ‖r u‖ ^ β) := hb _
+    _ ≤ A * Real.exp (D + D * ‖u‖ ^ β) := by
+      apply mul_le_mul_of_nonneg_left _ hA
+      apply Real.exp_le_exp.2
+      apply (mul_le_mul_of_nonneg_left hp hB).trans_eq
+      dsimp [D]
+      ring
+    _ = A * Real.exp D * Real.exp (D * ‖u‖ ^ β) := by
+      rw [Real.exp_add]
+      ring
 
 variable {U H : Type*} [NormedAddCommGroup U] [NormedAddCommGroup H] [InnerProductSpace ℝ H]
   {f : U → ℝ → ℝ} {v : U → H} {A Bf β B S V : ℝ}

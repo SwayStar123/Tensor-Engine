@@ -247,7 +247,7 @@ theorem classAverage_freeze_reads : RowModel.ForPL fun f =>
         empiricalAverage S (n m) (execute (S.freeze (S.alpha ρ)) (n m) W T) c (F α)) 0 := by
     have hz := rowGap_cvp P ρ hρ hn le_rfl hgap hmom (f := F) hF c (q := 1) le_rfl
     refine cvp_zero_of_le_on (G := fun _ => Set.univ) hz (by simp)
-      (Eventually.of_forall fun m W _ => (abs_avg_sub_avg_le _ _).trans_eq ?_)
+      (Eventually.of_forall fun m W _ => (abs_avg_sub_le (fun _ => le_rfl)).trans_eq ?_)
     simp only [rowGap, pow_one] <;> rfl
   have hα := pseudoLipschitz_freeze (f := h) hh (abs_nonneg _) α
   have hjoint := transfer h hh

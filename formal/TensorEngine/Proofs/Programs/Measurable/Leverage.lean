@@ -2,7 +2,7 @@
 
    For U ∈ ℝ^{n×s}, D_n = UᵀU/n and P_U = U(UᵀU)⁻¹Uᵀ, the diagonal is (P_U)_ii = ⟪U_i, D_n⁻¹U_i⟫/n. If ‖D_n⁻¹‖ ≤ 2H
    and the rows have average fourth moment (1/n)Σ‖U_i‖⁴ ≤ M_U, every leverage is at most J₀/√n with J₀ = 2H√M_U
-   (`leverage_le`), hence at most ½ once n ≥ N_str = max {1, ⌈4J₀²⌉} (`leverage_le_half`). The inverse is
+   (`leverage_le`). The inverse is
    `Ring.inverse` of the operator, so a singular D_n gives P_U = 0, as in P76's convention. -/
 import Mathlib.Analysis.CStarAlgebra.Matrix
 
@@ -88,21 +88,5 @@ theorem leverage_le (U : Matrix (Fin n) ι ℝ) {H M : ℝ}
       field_simp
       rw [Real.sq_sqrt hn.le]
       ring
-
-/-- P76 (3.15): every leverage is at most ½ once n ≥ N_str = max {1, ⌈4J₀²⌉}, J₀ = 2H√M_U. -/
-theorem leverage_le_half (U : Matrix (Fin n) ι ℝ) {H M : ℝ}
-    (hD : ‖(toEuclideanCLM (𝕜 := ℝ) ((n : ℝ)⁻¹ • (Uᵀ * U)))⁻¹ʳ‖ ≤ 2 * H)
-    (hM : (n : ℝ)⁻¹ * ∑ i, (∑ j, U i j ^ 2) ^ 2 ≤ M) (hn : max 1 ⌈4 * (2 * H * √M) ^ 2⌉₊ ≤ n) (i : Fin n) :
-    (U * (Uᵀ * U)⁻¹ * Uᵀ) i i ≤ 1 / 2 := by
-  have hn0 : (0 : ℝ) < n := Nat.cast_pos.mpr (Fin.pos i)
-  have hJ : 4 * (2 * H * √M) ^ 2 ≤ n := (Nat.ceil_le.mp (le_of_max_le_right hn))
-  have hH : 0 ≤ 2 * H := (norm_nonneg _).trans hD
-  have hsn : (0 : ℝ) < √n := Real.sqrt_pos.mpr hn0
-  refine (leverage_le U hD hM i).trans ?_
-  rw [div_le_iff₀ hsn]
-  have h2 : (2 * (2 * H * √M)) ^ 2 ≤ √n ^ 2 := by
-    rw [Real.sq_sqrt hn0.le]
-    linarith
-  linarith [le_of_pow_le_pow_left₀ two_ne_zero hsn.le h2]
 
 end TensorEngine.Programs.Measurable

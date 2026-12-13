@@ -195,7 +195,7 @@ lemma independent_part_bdd {k t : ℕ} (ht : t < k) {r : ℕ} (hr : 0 < r)
     dsimp only [tail]
     rw [← hR2, ENNReal.ofReal_mul (by norm_num : (0 : ℝ) ≤ 2)]
     simpa using projection_exp_bound hr hn p hR hRp
-  refine ⟨|B| ^ r, (hB.add hfast).mono (fun n hn => ?_)⟩
+  refine ⟨|B| ^ r, (Rate.rateClosed_fastRate.add hB hfast).mono (fun n hn => ?_)⟩
   refine le_trans ((measure_mono
     (t := {E | B < Stab.ms (P.checkInput ht E)} ∪
       {E | (Stab.ms (P.checkInput ht E)) ^ r <

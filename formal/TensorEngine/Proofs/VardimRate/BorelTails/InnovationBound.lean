@@ -1,5 +1,6 @@
-import TensorEngine.Proofs.VardimRate.BorelTails.MaxLeverage
+import TensorEngine.Proofs.VardimRate.BorelTails.ClipTail
 import TensorEngine.Proofs.VardimRate.BorelTails.LinearTest
+import TensorEngine.Proofs.VardimRate.BorelTails.MaxLeverage
 import TensorEngine.Proofs.VardimRate.BorelTails.Typical
 
 open MeasureTheory Finset Filter Matrix
@@ -57,7 +58,7 @@ lemma innovation_energy (hH : H.Valid) (k : ℕ) :
   have h := cheap_window_tail (A := A) hH A.N
     (fun z => (A.m_le z (A.oOut k)).trans (A.r_le z _)) (fun _ => le_rfl)
     Y hm hn ht Y hm (fun e => ⟨hn e,le_rfl⟩) 1 one_pos le_rfl
-  refine Cheap.mono h fun z => measure_mono fun E he => ?_
+  refine (rateClosed_cheap A H).subset (fun z E he => ?_) h
   have hsum : (∑ i, E i (Fin.last k)^2) ≤ ∑ i, Y (E i) := by
     refine sum_le_sum fun i _ => ?_
     have hb := norm_le_pi_norm (E i) (Fin.last k)
