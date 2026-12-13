@@ -838,8 +838,8 @@ class Transform:
         """The finite-width law of its first step's action on its own input (read by `finite_width`: its claim, the
         count it replaces, meeting, sides, drift) at the input the user ``declared`` for a read (a sign step's P_eff,
         `effective_positions`) and declared ``options``; None: no law derived for that input (its crossover keeps the
-        hard count and `crossover.UNIT_CROSSOVER_CONSTANT`). A law's ``fixed_rms``: whether it fixes the step's RMS
-        (`Wrapper.scalar_reads_step`)."""
+        hard count and `crossover.DIAGNOSTIC_CROSSOVER_CONSTANT`). A law's ``fixed_rms``: whether it fixes the step's
+        RMS (`Wrapper.scalar_reads_step`)."""
         return None
 
     # whether the step is a function of the gradient's singular values on its own singular vectors, U f(S) V^T (Muon, Shampoo,
@@ -1075,21 +1075,21 @@ def falling_step_cap(degree: int, power: int, k: float) -> float:  # boundary: f
 
 FALLING_STEP = Stated(
     "step falling with the gradient",
-    "an update of gradient degree d < 0 is sized by the training-scale gradient, but is largest at a smaller one. "
+    "An update of gradient degree d < 0 is sized by the training-scale gradient, but is largest at a smaller one. "
     "Where its damped statistic carries every gradient its momentum does (`Transform.matched_memory`), its damping "
-    "caps it where that quantity (degree p) meets eps: |Q| <= C_m K(d, p) eps^(d / p) (P452 onset Thm O10.1 (ii)), at "
-    "most C_m `falling_step_cap(d, p, k)` over the training-scale step for one damped like Shampoo's, k = eps over the"
-    " damped quantity per direction there; C_m^2 = sum a_l^2 / b_l over the bias-corrected momentum and statistic "
-    "filters (1 iff they match, O(1) at a fixed step for beta2 bounded below). Without matched memory (a root reused "
-    "between refreshes, beta2 = 0 < beta1) only |Q| <= max |G| eps^((d - 1) / p) holds (Thm O10.1 (i)): the step is "
-    "read at its window's largest gradient (`TimeStep.lean` `stepOrder`). A cap read is an upper reading unless the gradient "
-    "sits at eps's size")
+    "caps it where that quantity (degree p) meets eps: |Q| <= C_m K(d, p) eps^(d / p) (a theorem from a referee "
+    "report), at most C_m `falling_step_cap(d, p, k)` over the training-scale step for one damped like Shampoo's, k = "
+    "eps over the damped quantity per direction there; C_m^2 = sum a_l^2 / b_l over the bias-corrected momentum and "
+    "statistic filters (1 iff they match, O(1) at a fixed step for beta2 bounded below). Without matched memory (a "
+    "root reused between refreshes, beta2 = 0 < beta1) only |Q| <= max |G| eps^((d - 1) / p) holds (the same theorem): "
+    "the step is read at its window's largest gradient (`TimeStep.lean` `stepOrder`). A cap read is an upper reading "
+    "unless the gradient sits at eps's size.")
 
 HYBRID_FALLING_STEP = Stated(
     "falling step's memory constant under hybrid memory",
-    "under hybrid memory (1 - beta2 ~ 1/H, beta1 fixed) `FALLING_STEP`'s C_m grows to C_inf ~ H^(1/2) "
-    "(C_inf^2 = (1 - beta1) / ((1 + beta1) (1 - beta2))), attained by a spike after a quiet stretch: the exponents "
-    "along the horizon hold only up to that H^(1/2) factor (onset referee B, O10 (c))")
+    "Under hybrid memory (1 - beta2 ~ 1/H, beta1 fixed) `FALLING_STEP`'s C_m grows to C_inf ~ H^(1/2) (C_inf^2 = (1 - "
+    "beta1) / ((1 + beta1) (1 - beta2))), attained by a spike after a quiet stretch: the exponents along the horizon "
+    "hold only up to that H^(1/2) factor (a theorem from a referee report).")
 
 
 @dataclass(frozen=True)
@@ -1668,7 +1668,7 @@ class Elementwise(Transform):
             raise ValueError(f"{self.name}'s first step is damped by eps: declare damping=u, u = eps / sqrt(Var G) of "
                              "each row's gradient entries at init (0 declares the sign limit, eps negligible)")
         if damping and not (self.damped and self.power == 1 and self.second_moment_bias_corrected):
-            raise ValueError(f"damping {damping} on {self.name}: P300 (10) is the first step of bias-corrected Adam "
+            raise ValueError(f"damping {damping} on {self.name}: its law is the first step of bias-corrected Adam "
                              "with eps on sqrt(V); a sign step has no eps, eps on g^2 or an uncorrected V another law")
         return SignAction(declared, damping or 0.0)
 
@@ -2623,7 +2623,7 @@ class Kronecker(Transform):
     def also_reads(self):
         # its momentum is Adam's: where the statistics keep only the current gradient (b2 = 0) it holds directions
         # the roots lack; at total exponent 1/2 a diagonal gradient's entry is at most Adam's at eps 0, bounded over the
-        # run by (a) (other totals: todo)
+        # run by (a) (other totals: not derived)
         total = self.e_left + self.e_right
         return (SHAMPOO_STEP_BOUND, *((ADAM_DIRECTION_BOUND,) if total == Fraction(1, 2) else ())) if total > 0 else ()
 

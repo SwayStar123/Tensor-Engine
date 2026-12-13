@@ -113,17 +113,6 @@ lemma integral_sq_pos_of_gram_const_right (hL : L2Vec μ L) {b : Fin P → ℝ} 
   simp only [hb, integral_const, probReal_univ, smul_eq_mul, one_mul]
   ring
 
-variable [IsProbabilityMeasure μ] in
-/-- **A Gram product with a constant left factor is the second moment of G** = Σ_p L_p R_p. -/
-lemma integral_sq_pos_of_gram_const_left (hR : L2Vec μ R) {b : Fin P → ℝ} (hb : ∀ ξ p, L ξ p = b p)
-    (hpos : 0 < ∑ p, ∑ q, (∫ ξ, L ξ p * L ξ q ∂μ) * ∫ ξ, R ξ p * R ξ q ∂μ) :
-    0 < ∫ ξ, (∑ p, L ξ p * R ξ p) ^ 2 ∂μ := by
-  have e : ∀ ξ, ∑ p, L ξ p * R ξ p = ∑ p, R ξ p * L ξ p := fun ξ => sum_congr rfl fun p _ => mul_comm _ _
-  simp_rw [e]
-  refine integral_sq_pos_of_gram_const_right hR hb
-    (hpos.trans_eq (sum_congr rfl fun p _ => sum_congr rfl fun q _ => ?_))
-  simp only [mul_comm]
-
 end Diag
 
 /-! ### The direction of a vector own update at zero lr -/

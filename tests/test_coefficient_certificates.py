@@ -645,9 +645,9 @@ def test_a_shared_position_mean_is_predicted_only_through_an_input_law_rho():
 
     def carried(graph):
         """attn's mean records' `law_mean`, and whether attn states the Gram clause."""
-        stated = {s.statement for s in derive_for(graph, ADAM).stated}
+        stated = derive_for(graph, ADAM).stated
         return ([c.law_mean for c in correlated_operands(graph)[0] if c.op == "attn" and "may share a mean" in c.reason],
-                f"attn: {GRAM_ACROSS_POSITIONS.statement}" in stated)
+                any(s.name == GRAM_ACROSS_POSITIONS.name and "attn" in s.at for s in stated))
 
     base = {"vocab": 4, "d_model": 16, "heads": 2, "head_dim": 8}
     graph = _attention_graph(lambda g, scores: g.softmax(scores, "probs"))

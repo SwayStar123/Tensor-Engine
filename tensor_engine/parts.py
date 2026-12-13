@@ -63,9 +63,10 @@ def check(d, slices: Slices | None = None, shifts: dict[str, dict[str, Scale]] |
     shifts = shifts or {}
     slices = slices or slices_of(d.graph)
     unchecked = [s for s in slices.found if s.reason is not None]
-    stated = (Stated("slice maximality unchecked", "Each row slice of " + "; ".join(
-        f"{s.param} ({s.reason})" for s in unchecked) + " is read as maximal under the parameter's one rule; "
-        "only its binding slice is known to be."),) if unchecked else ()
+    stated = (Stated("slice maximality unchecked", "Each row slice of these parameters is read as maximal under the "
+                     "parameter's one rule; only its binding slice is known to be.",
+                     at=tuple(dict.fromkeys(s.param for s in unchecked)),
+                     reasons=tuple(f"{s.param}: {s.reason}" for s in unchecked)),) if unchecked else ()
     try:
         below = below_maximum(d, slices.found, shifts, slices)
     except solve.Infeasible as error:
@@ -126,9 +127,10 @@ def row_block_steps(d, optimizer, slices: Slices | None = None) -> RowBlockSteps
     unchecked = [s for s in coupled if s.reason is not None]
     steps = RowBlockSteps()
     if unchecked:
-        statement = Stated("row-block step unchecked", "The one step of " + "; ".join(
-            f"{s.param} ({s.reason})" for s in unchecked) + " is read as moving each of its row slices at the "
-            "parameter's rule, which holds when their gradients have one scale.")
+        statement = Stated("row-block step unchecked", "The one step of each of these parameters is read as moving "
+                           "each of its row slices at the parameter's rule, which holds when their gradients have one "
+                           "scale.", at=tuple(dict.fromkeys(s.param for s in unchecked)),
+                           reasons=tuple(f"{s.param}: {s.reason}" for s in unchecked))
         _state(steps, statement, [s.param for s in unchecked])
     free = [slices.parts[name].param for name, grad in _gradients_by_slice(d, slices, None).items() if grad is None]
     if free := [name for name in free if name in steps_of]:

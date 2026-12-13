@@ -350,13 +350,13 @@ def test_stated_names_what_each_law_covers_and_the_vector_like_set():
     # `backward_scale` certifies Gaussian draws only: the backward regimes it replaces are stated again
     assert regimes == again == [RANDOM_BACKWARD_INDEPENDENCE, TRAINED_RANDOM_BACKWARD_INDEPENDENCE]
     assert "netsor_general_master_univ" in uniform.statement and "netsor_layered_haar" in orthogonal.statement
-    for claim in ("square hidden matrices", "not covered: rectangular", "formalised for tanh only",
+    for claim in ("Square hidden matrices", "not covered: rectangular", "formalised for tanh only",
                   "netsor_layered_univ", "`uniform_` draws them uniform: not covered"):
         assert claim in uniform.statement
     for claim in ("square matrices, any pseudo-Lipschitz nonlinearity", "not covered: rectangular members",
                   "can differ"):
         assert claim in orthogonal.statement
-    for statement in (uniform.statement, orthogonal.statement):
-        assert "vector-like parameters (W_in, W_out, b_h1, b_in, b_out)" in statement
-        assert "W_h1" not in statement
+    for statement in (uniform, orthogonal):
+        assert "the listed vector-like parameters" in statement.statement
+        assert statement.at == ("W_in", "W_out", "b_h1", "b_in", "b_out")
     assert "vector-like" not in stated("uniform", _hidden_only())[0].statement

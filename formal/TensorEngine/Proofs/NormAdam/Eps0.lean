@@ -3,13 +3,12 @@
    At ε_norm = 0 the norm's scale 1/sqrt(μ) is not Lipschitz at μ = 0, so the network's own program is not a valid
    NETSOR⊤+ program. The clipped program `clip c δ` (scale 1/sqrt(max μ δ + ε_norm), Lipschitz for δ > 0,
    `reg_clip`) has the executed scale wherever its moments μ_t are ≥ δ (`scaleOK_clip`), and there the network is
-   its program (`run_identity`). What the transfer needs is a lower bound on the moments uniform in δ; a sufficient
-   proof device is act bounded away from 0 on a half-line: Adam moves h1_t at most R from the Gaussian h1_0
-   (`h1_sub_le`: Adam's updates are bounded), so every moment is at least the average of a ramp φ(±h1_0) ≤
-   act(h1_t)² (`ramp_le_aa`), which converges to I = E φ(±ξ₀) > 0 for every clip. For every δ ≤ I/2,
+   its program (`toIR_run`, with `ScaleOK` at the states of the run). What the transfer needs is a lower bound on the
+   moments uniform in δ; a sufficient proof device is act bounded away from 0 on a half-line: Adam moves h1_t at most
+   R from the Gaussian h1_0 (`h1_sub_le`: Adam's updates are bounded), so every moment is at least the average of a
+   ramp φ(±h1_0) ≤ act(h1_t)² (`ramp_le_aa`), which converges to I = E φ(±ξ₀) > 0 for every clip. For every δ ≤ I/2,
    P(some μ_t < δ) → 0 and the network's output and degree-1 averages converge to the limit of `clip c δ`, whose
    moments μ*_t ≥ I exceed δ (`norm_adam_eps0_limit`). -/
-import TensorEngine.Proofs.NormAdam.Limit
 import TensorEngine.Proofs.NormAdam.Tanh
 
 open MeasureTheory ProbabilityTheory Filter Finset Topology
@@ -40,11 +39,9 @@ lemma clip_scale {m : ℝ} (hm : δ ≤ m) : (clip c δ).scale m = 1 / Real.sqrt
   show NormNet.sN (c.εNorm + δ) (m - δ) = _
   rw [NormNet.sN_of_nonneg _ (sub_nonneg.2 hm), show m - δ + (c.εNorm + δ) = m + c.εNorm by ring]
 
-/-- Where every moment μ_t (t ≤ T) of the clipped program is ≥ δ, its scale is the executed one. -/
-lemma scaleOK_clip {T n : ℕ} {Ws : Idx (K T + 1) n → ℝ}
-    (h : ∀ t ≤ T, δ ≤ momE (clip c δ) T (muI t) n Ws) : ScaleOK (clip c δ) T Ws := fun t ht i => by
-  rw [aZ_mom (Or.inl (by omega)), show 5 * t + 2 = muI t by unfold muI; omega]
-  exact clip_scale (h t ht)
+/-- At a state whose executed moment is ≥ δ, the clipped scale is the executed one. -/
+lemma scaleOK_clip {n : ℕ} {S : Net n} (h : δ ≤ Ops.meanSquare n (NormAdam.actN c S)) :
+    AsNet.ScaleOK (clip c δ) S := clip_scale h
 
 /-! ### A lower bound on the moments -/
 
@@ -122,6 +119,15 @@ lemma ramp_le_aa {p : Cfg} {y₀ R : ℝ} (hs : |s| = 1) (hy : ∀ y, y₀ ≤ s
 lemma trainQ_h1_zero (p : Cfg) (u z : ℕ → ℝ) : trainQ p 0 0 u z = u 0 := by
   simp [trainQ, h1_zero]
 
+/-- Whatever the arrays, the ramp of s h1_0 of the net's run is below act(h1_t)² at every neuron. -/
+lemma ramp_le_progQ {p : Cfg} {e : NonSmooth.PExpr 1} {y₀ R m s : ℝ} {T t n : ℕ}
+    (hde : ∀ x, e.eval ![x] = p.dact x) (hs : |s| = 1) (hy : ∀ y, y₀ ≤ s * y → m ≤ |p.act y|) (hm : 0 ≤ m)
+    (hR : ∀ u z, |h1 p u z t - u 0| ≤ R) (ht : t ≤ T) (Ws : Idx (K T + 1) n → ℝ) (i : Fin n) :
+    ramp m (y₀ + R) (s * AsNet.progQ p e T Ws 0 0 i) ≤ p.act (AsNet.progQ p e T Ws 0 t i) ^ 2 := by
+  obtain ⟨Ws, rfl⟩ := AdamNet.Net.exists_embedArr (AsNet.K_eq (c := p) (e := e) T) Ws
+  rw [AsNet.progQ_res hde (Nat.zero_le T), AsNet.progQ_res hde ht, trainQ_h1_zero]
+  exact ramp_le_aa hs hy hm (hR _ _)
+
 /-! ### The limit at ε_norm ≥ 0 -/
 
 /-- The conclusion of the limit at ε_norm ≥ 0 for the floor δ: δ lies below every limit moment μ*_t of `clip c δ`
@@ -178,61 +184,61 @@ theorem norm_adam_pw_eps0_limit {e : NonSmooth.PExpr 1} (hc : AdamMlp.RegA c.ada
   have hpc : p.toCfg = c := rfl
   have hreg : RegA p := reg_clip hc hε hδ
   have hkδ := hkf δ hδ (hδm.trans (min_le_right _ _))
-  have hH : PwHyp p T e (Fstar p T) (Gstar p T) := pwHyp hreg hb he hde hkδ
   -- the ramp average of ±h1_0 converges to I and bounds every moment μ_t from below
-  have hY : ToConst (M := K T + 1) (fun n Ws => (∑ i, ramp m (y₀ + R) (s * aA p T Ws i 0)) / n) I := by
-    have h := prog_pw_avg_limit hreg hb he hde hkδ (D := 1) (fun _ => (0, 0))
+  have hY : ToConst (M := K T + 1)
+      (fun n Ws => (∑ i, ramp m (y₀ + R) (s * AsNet.progQ p e T Ws 0 0 i)) / n) I := by
+    have h := AsNet.prog_pw_avg_limit hreg hb he hde hkδ (D := 1) (fun _ => (0, 0))
       (fun _ => Nat.zero_le T) (ramp_pl m (y₀ + R) hs)
     simp only [trainQ_h1_zero] at h
     have hu : ∀ ξ, uStar p T (Fstar p T) (Gstar p T) ξ 0 = ξ ⟨0, hK⟩ := fun ξ =>
-      piv_row_first p T (Fstar p T) (Gstar p T) (show 0 < 2 by omega) hK ξ
+      piv_row_first p T (Fstar p T) (Gstar p T) (show 0 < 3 by omega) hK ξ
     simp only [hu] at h
     exact h
   have hge : ∀ t ≤ T, ∀ n (Ws : Idx (K T + 1) n → ℝ),
-      (∑ i, ramp m (y₀ + R) (s * aA p T Ws i 0)) / n ≤ momE p T (muI t) n Ws := fun t ht n Ws => by
-    unfold momE
-    simp_rw [psiRow_muI]
-    exact div_le_div_of_nonneg_right (sum_le_sum fun i _ => ramp_le_aa hs hy hm.le (hR p rfl t ht _ _))
-      (Nat.cast_nonneg n)
-  -- so the moments stay above δ ≤ I / 2 with probability → 1
-  have hbad : Tendsto (fun n => matsLaw (K T + 1) n {Ws | ¬ ∀ t ≤ T, δ ≤ momE p T (muI t) n Ws}) atTop
-      (𝓝 0) := tendsto_measure_zero_of_subset' (fun n Ws hw => by
-        simp only [Set.mem_ofPred_eq, not_forall, not_le] at hw
-        obtain ⟨t, ht, hlt⟩ := hw
-        show I / 2 ≤ |(∑ i, ramp m (y₀ + R) (s * aA p T Ws i 0)) / n - I|
-        rw [abs_sub_comm]
-        exact (by linarith [hge t ht n Ws] : I / 2 ≤ I - (∑ i, ramp m (y₀ + R) (s * aA p T Ws i 0)) / n).trans
-          (le_abs_self _)) (hY _ (half_pos hI))
-  -- on the complement the network is the clipped program
-  have hrun : ∀ n (Ws : Idx (K T + 1) n → ℝ), (∀ t ≤ T, δ ≤ momE p T (muI t) n Ws) → ∀ t ≤ T,
-      NormAdam.outN c (run c (init c T Ws) t) = (∑ l, vv p (aA p T Ws l) (aZ p T Ws l) t
-          * c.act (h2 p (aA p T Ws l) (aZ p T Ws l) t)) / n ∧
-        ∀ i, Ops.meanSquare n (NormAdam.actN c (run c (init c T Ws) t)) = aZ p T Ws i (5 * t) :=
-    fun n Ws hWs t ht => by
-      have h := run_identity (scaleOK_clip hWs) ht
-      rw [init_toCfg, hpc] at h
-      exact ⟨h.1, h.2.2.1⟩
-  refine ⟨fun t ht ξ => ?_, ?_, fun t ht => ?_, fun sel hsel f L hf => ?_⟩
+      (∑ i, ramp m (y₀ + R) (s * AsNet.progQ p e T Ws 0 0 i)) / n
+        ≤ (∑ i, p.act (AsNet.progQ p e T Ws 0 t i) ^ 2) / n := fun t ht n Ws =>
+    div_le_div_of_nonneg_right
+      (sum_le_sum fun i _ => ramp_le_progQ hde hs hy hm.le (fun u z => hR p rfl t ht u z) ht Ws i) (Nat.cast_nonneg n)
+  -- the first executed moment below δ is the program's, hence above the ramp average
+  have hsub : ∀ n (Ws : Idx (K T + 1) n → ℝ),
+      (∃ t ≤ T, Ops.meanSquare n (NormAdam.actN c (run c (init c T Ws) t)) < δ) →
+      (∑ i, ramp m (y₀ + R) (s * AsNet.progQ p e T Ws 0 0 i)) / n < δ := fun n Ws hex => by
+    classical
+    obtain ⟨ht0, hlt⟩ := Nat.find_spec hex
+    have hsc : ∀ s < Nat.find hex, AsNet.ScaleOK p (run p.toCfg (init p.toCfg T Ws) s) := fun s hs' =>
+      scaleOK_clip (not_lt.1 fun h => Nat.find_min hex hs' ⟨by omega, h⟩)
+    have hmu : Ops.meanSquare n (NormAdam.actN c (run c (init c T Ws) (Nat.find hex)))
+        = (∑ i, p.act (AsNet.progQ p e T Ws 0 (Nat.find hex) i) ^ 2) / n := by
+      rw [Ops.meanSquare_eq]
+      refine congrArg (· / (n : ℝ)) (sum_congr rfl fun i _ => ?_)
+      rw [← AsNet.netH1_prog hde Ws _ hsc i]
+      rfl
+    exact (hge _ ht0 n Ws).trans_lt (hmu ▸ hlt)
+  have hbad : Tendsto (fun n => matsLaw (K T + 1) n
+      {Ws | ∃ t ≤ T, Ops.meanSquare n (NormAdam.actN c (run c (init c T Ws) t)) < δ}) atTop (𝓝 0) :=
+    tendsto_measure_zero_of_subset' (fun n Ws hw => by
+      have h := hsub n Ws hw
+      show I / 2 ≤ |(∑ i, ramp m (y₀ + R) (s * AsNet.progQ p e T Ws 0 0 i)) / n - I|
+      rw [abs_sub_comm]
+      exact (by linarith : I / 2 ≤ I - (∑ i, ramp m (y₀ + R) (s * AsNet.progQ p e T Ws 0 0 i)) / n).trans
+        (le_abs_self _)) (hY _ (half_pos hI))
+  -- off the bad set the network is the clipped program
+  have hgood : ∀ n (Ws : Idx (K T + 1) n → ℝ),
+      Ws ∉ {Ws | ∃ t ≤ T, Ops.meanSquare n (NormAdam.actN c (run c (init c T Ws) t)) < δ} →
+      ∀ t ≤ T, ∀ s ≤ t, AsNet.ScaleOK p (run p.toCfg (init p.toCfg T Ws) s) := fun n Ws hWs t ht s hst =>
+    scaleOK_clip (not_lt.1 fun h => hWs ⟨s, hst.trans ht, h⟩)
+  refine ⟨fun t ht ξ => ?_, hbad, fun t ht => ?_, fun sel hsel f L hf => ?_⟩
   · have hz : zStar p T (Fstar p T) (Gstar p T) ξ (5 * t) = mStar p T (Fstar p T) (Gstar p T) (muI t) :=
       idealZ_mu _ _ _ _ t
-    have hμ := ToConst.of_toZero (momI_lim hH (muI_lt_K ht).le) (fwd_close hH (consistent_star p T) ht).2.2.2.1
-    simp_rw [psiRow_muI] at hμ
-    rw [hz, mStar_mu hreg hb he hde hkδ ht]
-    exact ⟨by linarith [le_of_toConst hY hμ (hge t ht)], rfl⟩
-  · refine tendsto_of_tendsto_of_tendsto_of_le_of_le' tendsto_const_nhds hbad (Eventually.of_forall fun _ => zero_le)
-      (eventually_atTop.2 ⟨1, fun n hn => measure_mono fun Ws hw => ?_⟩)
-    obtain ⟨t, ht, hlt⟩ := hw
-    intro hgood
-    rw [(hrun n Ws hgood t ht).2 ⟨0, hn⟩, aZ_mom (Or.inl (by omega)), show 5 * t + 2 = muI t by unfold muI; omega]
-      at hlt
-    linarith [hgood t ht]
-  · exact toConst_of_eq_off (prog_pw_out_limit hreg hb he hde hkδ ht) hbad
-      fun n Ws hWs => (hrun n Ws (not_not.1 hWs) t ht).1
-  · refine toConst_of_eq_off (prog_pw_avg_limit hreg hb he hde hkδ sel hsel hf)
-      hbad fun n Ws hWs => ?_
+    have hle := le_of_toConst hY (AsNet.prog_mu_limit hreg hb he hde hkδ ht) (hge t ht)
+    rw [hz]
+    exact ⟨by linarith, AsNet.mStar_mu hreg hb he hde ht⟩
+  · exact toConst_of_eq_off (AsNet.prog_pw_out_limit hreg hb he hde hkδ ht) hbad
+      fun n Ws hWs => outN_prog hde Ws t (hgood n Ws hWs t ht)
+  · refine toConst_of_eq_off (AsNet.prog_pw_avg_limit hreg hb he hde hkδ sel hsel hf) hbad fun n Ws hWs => ?_
     congr 1
-    exact sum_congr rfl fun i _ =>
-      congrArg f (funext fun d => netQ_eq (scaleOK_clip (not_not.1 hWs)) (hsel d) _ i)
+    exact sum_congr rfl fun i _ => congrArg f (funext fun d =>
+      netQ_prog hde Ws _ _ i (hgood n Ws hWs _ (hsel d)))
 
 /-- **The network's limit at ε_norm ≥ 0 for a Lipschitz act'** (the step-free expression, no kink): the instance of
     `norm_adam_pw_eps0_limit` with no atom condition. -/

@@ -184,13 +184,6 @@ def _closed_correlation(fn, rho, vanishing=False):
         return constants._correlation(fn, 1.0, rho, False)
 
 
-def _declared_derivative(fn, undeclared=False):
-    """`constants._derivative`, of an activation declaring none if ``undeclared`` (every registered one declares)."""
-    activation = SimpleNamespace(derivative=None)
-    with mock.patch.object(constants, "_gaussian", return_value=activation) if undeclared else mock.MagicMock():
-        return constants._derivative(fn)
-
-
 STATISTIC = MomentStatistic("v", Mono(), Mono(), Mono(), (1, 1))
 EXPONENTS = GroupExponents(Mono.of(width=-1), Mono(), Mono.of(width=-1), Mono.of(width=-1), Mono.of(width=-1),
                            STATISTIC)
@@ -276,7 +269,6 @@ NUMERICS = {
         *guards(lambda r: constants._correlation("relu", r, 0.5, False), (1.0,), [(0.0,)], DerivationError),
         *guards(lambda fn: constants._correlation(fn, 0.0, 0.5, True), ("gelu",), [("relu",)], DerivationError),
         *guards(constants._correlation, ("exp", 1e-200, 0.5, False), [("abs", 1e-200, 0.5, True)], DerivationError)),
-    "tensor_engine.constants:_derivative": guards(_declared_derivative, ("relu",), [("relu", True)], DerivationError),
     "tensor_engine.constants:mapped_moments": guards(_mapped_moments, ("exp", 0., 3., "relu", 1.),
         [("exp", 1., 10., "identity", 1.), ("exp", 0., 1., "exp", 1.), ("exp", 0., 11., "relu", 1.),
          ("tanh", 0., 1e5, "identity", 1.)], FirstStepRefused),

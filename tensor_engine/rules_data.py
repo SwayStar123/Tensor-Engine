@@ -32,7 +32,7 @@ from .solve import (EXCLUDED_RULE_DIRECTIONS, QUALIFYING_KINDS, Derivation, Viol
                     gradient_coefficients, resolve_assumptions)
 from .verification import Level, Outcome as Conformance, Verification, charged, follows, verified
 
-SCHEMA_VERSION = 36
+SCHEMA_VERSION = 37
 COEFFICIENTS = ("init_std", "multiplier", "lr", "eps", "weight_decay",
                 "one_minus_beta1", "one_minus_beta2")
 
@@ -44,6 +44,7 @@ class LoadedRules:
     rules: dict[str, Rule]
     base_sizes: dict[str, int | float]
     derivation_rests_on: tuple[Stated, ...]
+    derivation_conventions: tuple[Stated, ...]     # `Derivation.conventions`
     derivation_decided: tuple[Decided, ...]     # `Derivation.decided`
     derivation_assumed: tuple[str, ...]
     diagnostics: tuple[str, ...]          # the derivation's violated checks and unmet desiderata
@@ -97,7 +98,8 @@ def _stated(item: Stated) -> dict:
                                         "values": {name: value for name, value in item.irreducible.values}}
     return {"name": item.name, "statement": item.statement, "consequence": list(item.consequence),
             "special_cases": list(item.special_cases), "references": list(item.references), "check": item.check,
-            "irreducible": irreducible}
+            "irreducible": irreducible, "at": list(item.at), "reasons": list(item.reasons),
+            "family": item.family, "convention": item.convention}
 
 
 def _tuples(value):
@@ -109,12 +111,16 @@ def _load_stated(item, where: str) -> Stated:
     if (not isinstance(item, Mapping)
             or any(not isinstance(item.get(key), str) for key in ("name", "statement", "check"))
             or any(not isinstance(item.get(key), list) or not all(isinstance(n, str) for n in item[key])
-                   for key in ("consequence", "special_cases", "references"))
+                   for key in ("consequence", "special_cases", "references", "at", "reasons"))
+            or "family" not in item or not isinstance(item["family"], str | None)
+            or type(item.get("convention")) is not bool
             or "irreducible" not in item):
         raise ValueError(f"{where}: each stated premise must contain string name, statement and check, the claim-name "
-                         "lists consequence, special_cases and references, and irreducible")
+                         "lists consequence, special_cases and references, the lists at and reasons, family (a string "
+                         "or null), the bool convention, and irreducible")
     stated = Stated(item["name"], item["statement"], tuple(item["consequence"]), tuple(item["special_cases"]),
-                    references=tuple(item["references"]), check=item["check"])
+                    references=tuple(item["references"]), check=item["check"], at=tuple(item["at"]),
+                    reasons=tuple(item["reasons"]), family=item["family"], convention=item["convention"])
     record = item["irreducible"]
     if record is None:
         return stated
@@ -689,7 +695,9 @@ def export_rules(derivation: Derivation, rules: Mapping[str, Rule], *, optimizer
             "provenance": {"computed": include_provenance, "method": "single-toggle ablation",
                            "stated_items": "global (not toggleable)",
                            "requires": requires},
-            "derivation_rests_on": rests_on, "derivation_decided": [_decided(item) for item in derivation.decided],
+            "derivation_rests_on": rests_on,
+            "derivation_conventions": [_stated(item) for item in derivation.conventions],
+            "derivation_decided": [_decided(item) for item in derivation.decided],
             "derivation_assumed": list(derivation.assumed),
             "diagnostics": _diagnostics(derivation), "unsound": _unsound(derivation),
             "crossovers": _crossovers(derivation),
@@ -876,6 +884,8 @@ def load_rules(data: Mapping) -> LoadedRules:
         if missing:
             raise ValueError(f"{name}: missing coefficients {sorted(missing)}")
         assumes = tuple(_load_stated(item, f"{name}.rests_on") for item in parameter["rests_on"])
+        if conventions := [s.name for s in assumes if s.convention]:
+            raise ValueError(f"{name}.rests_on: {conventions} are conventions, not premises")
         deduplicated = _load_deduplicated(parameter["deduplicated"], assumes, name)
         kept = _load_premises(parameter, name)
         if not set(kept) <= set(assumes):
@@ -1012,6 +1022,9 @@ def load_rules(data: Mapping) -> LoadedRules:
     used |= {axis for limit in limits for axis in limit.growth.axes}
     sizes = _validate_base_sizes(data["base_sizes"], used)
     assumptions = tuple(_load_stated(item, "derivation_rests_on") for item in data["derivation_rests_on"])
+    conventions = tuple(_load_stated(item, "derivation_conventions") for item in data["derivation_conventions"])
+    if misplaced := [s.name for s in assumptions if s.convention] + [s.name for s in conventions if not s.convention]:
+        raise ValueError(f"derivation_rests_on and derivation_conventions: {misplaced} filed under the other")
     if not isinstance(data["derivation_decided"], list):
         raise ValueError("derivation_decided: expected a list")
     decided = tuple(_load_decided(item, f"derivation_decided[{i}]")
@@ -1043,7 +1056,8 @@ def load_rules(data: Mapping) -> LoadedRules:
             or any(not isinstance(op, str) or not op or type(value) is not float or not 0 < value < math.inf
                    for op, value in gains.items())):
         raise ValueError("base_gains: expected positive floats by op, present exactly for a unit gauge's rules")
-    return LoadedRules(result, sizes, assumptions, decided, notes["derivation_assumed"], notes["diagnostics"],
+    return LoadedRules(result, sizes, assumptions, conventions, decided, notes["derivation_assumed"],
+                       notes["diagnostics"],
                        _load_unsound(data["unsound"]), _load_crossovers(data["crossovers"]), provenance,
                        metadata["computed"], requires, numeric_scales, factors, premises, factor_verification,
                        dict(gains), limits, branches)

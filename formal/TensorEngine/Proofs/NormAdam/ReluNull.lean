@@ -170,7 +170,7 @@ lemma gmk_upd {i : ℕ} (hi : i ≤ r) : gmk c T Fs Gs i (Function.update ξ j x
     omega)
 
 omit H0 in
-lemma z_upd {e : ℕ} (he : e + 2 ≤ bI r) :
+lemma z_upd {e : ℕ} (he : e + 3 ≤ bI r) :
     idealZ c Fs Gs (pRow c T Fs Gs (K T) (Function.update ξ j x)) (pMom c T Fs Gs (K T)) e
       = idealZ c Fs Gs (pRow c T Fs Gs (K T) ξ) (pMom c T Fs Gs (K T)) e :=
   idealZ_congr Fs Gs _ _ _ _ e (fun b hb => piv_row_update_lt ξ j x (by
@@ -370,9 +370,13 @@ end Row
 theorem norm_adam_relu_nullTop (p : Cfg) (T : ℕ) (hp : RegA p) (hact : p.act = Ops.relu) (hdact : p.dact = heav)
     (hne : ∀ t < T, p.dl (outStar p T (Fstar p T) (Gstar p T) t) ≠ 0) (hη : p.η ≠ 0 ∨ p.ηG ≠ 0) (hγ : p.γ ≠ 0)
     (hβ0 : 0 ≤ p.β₁) (hβ1 : p.β₁ < 1) : NullTop p T := by
-  have hO := outerPL_star (e := .step (.var 0)) hp trivial (eval_step_var hdact) T
+  have hB : ∃ B, ∀ x, |p.dact x| ≤ B := ⟨1, fun x => by
+      rw [hdact]
+      unfold heav
+      split_ifs <;> simp⟩
+  have hO := AsNet.outerPL_star (e := .step (.var 0)) (T := T) hp hB trivial (eval_step_var hdact)
   have H0 : ReluHyp p (Fstar p T) (Gstar p T) := ⟨hp, hact, hdact, hO.1, hO.2⟩
-  have hne' := dl_fLim H0.pair hne
+  have hne' := dl_fLim hp hB (e := .step (.var 0)) trivial (eval_step_var hdact) hne
   have hall := relu_piv_all (T := T) H0 hη hγ hβ0 hβ1 hne'
   refine ⟨fun r hr => ?_, fun t ht => ?_⟩
   · have e : {ξ : Fin (K T) → ℝ | h1 p (uStar p T (Fstar p T) (Gstar p T) ξ) (zStar p T (Fstar p T) (Gstar p T) ξ) r = 0}

@@ -4,7 +4,6 @@
    outputs of the matrix uses, the moments and the vector parameters of every step t ≤ T are the program's rows,
    events and vector parameters (`exec_eq`), hence so is every row expression (`reW_exRun`). -/
 import TensorEngine.Proofs.AdamNet.Prog
-import TensorEngine.Proofs.AttentionAdam.Step
 
 open Finset
 
@@ -12,7 +11,27 @@ noncomputable section
 
 namespace TensorEngine.Programs.AdamNet
 
-open GenX AttentionAdam
+open GenX
+
+/-- A matrix of entry form W_0 − (η/√n) Q acts by W_0 x/√n − η (1/n) Σ_j Q_ij x_j. -/
+lemma act_of_entry {n : ℕ} (η : ℝ) {Wt B Q : Fin n → Fin n → ℝ} (h : ∀ i j, Wt i j = B i j - η / Real.sqrt n * Q i j)
+    (x : Fin n → ℝ) (i : Fin n) :
+    (∑ j, Wt i j * x j) * (1 / Real.sqrt n) = (∑ j, B i j * x j) * (1 / Real.sqrt n) - η * ((∑ j, Q i j * x j) / n) := by
+  have hs : (∑ j, Wt i j * x j) = (∑ j, B i j * x j) - η / Real.sqrt n * ∑ j, Q i j * x j := by
+    simp_rw [h, Finset.mul_sum, ← Finset.sum_sub_distrib]
+    exact Finset.sum_congr rfl fun j _ => by ring
+  rw [hs, sub_mul, div_eq_mul_one_div (∑ j, Q i j * x j), ← inv_sqrt_mul_inv_sqrt n]
+  ring
+
+/-- Its transposed action. -/
+lemma actT_of_entry {n : ℕ} (η : ℝ) {Wt B Q : Fin n → Fin n → ℝ} (h : ∀ i j, Wt i j = B i j - η / Real.sqrt n * Q i j)
+    (y : Fin n → ℝ) (j : Fin n) :
+    (∑ l, y l * Wt l j) * (1 / Real.sqrt n) = (∑ l, y l * B l j) * (1 / Real.sqrt n) - η * ((∑ l, Q l j * y l) / n) := by
+  have hs : (∑ l, y l * Wt l j) = (∑ l, y l * B l j) - η / Real.sqrt n * ∑ l, Q l j * y l := by
+    simp_rw [h, Finset.mul_sum, ← Finset.sum_sub_distrib]
+    exact Finset.sum_congr rfl fun l _ => by ring
+  rw [hs, sub_mul, div_eq_mul_one_div (∑ l, Q l j * y l), ← inv_sqrt_mul_inv_sqrt n]
+  ring
 
 variable {Tag Mat Vec : Type} [Fintype Tag] [Fintype Vec] [Fintype Mat] {net : Net Tag Mat Vec}
 
@@ -113,7 +132,7 @@ lemma execAt_rank (hwf : net.WF) (ht : t ≤ T) (b : Tag) :
       simp only [fbR, hb]
       rw [aA_fwd Ws hwf hb ht i, aZ_fwd T Ws hwf hb i]
       simp only [oQ_fwd, Ops.linear_apply, hx hR]
-      exact Prog.act_of_entry (net.mlr k) (Wt := (net.exRun T Ws t).W k) (B := net.W0 T Ws k)
+      exact act_of_entry (net.mlr k) (Wt := (net.exRun T Ws t).W k) (B := net.W0 T Ws k)
         (Q := fun i j => net.kern k t (net.aA T Ws i) (net.aZ T Ws i) (net.aA T Ws j) (net.aZ T Ws j))
         (fun i j => execAt_W ih k i j) _ i
     · rw [momW, pass_fwd hwf _ _ hb]
@@ -124,7 +143,7 @@ lemma execAt_rank (hwf : net.WF) (ht : t ≤ T) (b : Tag) :
       simp only [fbR, hb]
       rw [aA_bwd Ws hwf hb ht j, aZ_bwd T Ws hwf hb j]
       simp only [oQ_bwd, Ops.linearT_apply, hx hR]
-      exact Prog.actT_of_entry (net.mlr k) (Wt := (net.exRun T Ws t).W k) (B := net.W0 T Ws k)
+      exact actT_of_entry (net.mlr k) (Wt := (net.exRun T Ws t).W k) (B := net.W0 T Ws k)
         (Q := fun i j => net.kern k t (net.aA T Ws i) (net.aZ T Ws i) (net.aA T Ws j) (net.aZ T Ws j))
         (fun i j => execAt_W ih k i j) _ j
     · rw [momW, pass_bwd hwf _ _ hb]

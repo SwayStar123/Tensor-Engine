@@ -3116,15 +3116,16 @@ def test_spatial_pooling_graph_model_matches_values_and_gradients(module, functi
                 for op in traced.graph.ops]
 
     assert structure(module_trace) == structure(functional_trace)
-    # the statements name tensors, sorted ('attained change not cancelled' opens with the pool, its change resting on
-    # the conv bias's upper-only own update): read each under its op's position, its opening list in any order
+    # the statements name tensors, sorted ('attained change not cancelled' is stated at the pool, its change resting on
+    # the conv bias's upper-only own update): read each under its op's position, its lists in any order
     def blind(traced):
         positions = {op.output.name: f"<{i}>" for i, op in enumerate(traced.graph.ops)}
         pattern = re.compile("|".join(rf"\b{re.escape(name)}\b" for name in positions))
 
         def statement(s):
-            listed, colon, rest = pattern.sub(lambda m: positions[m[0]], s.statement).partition(": ")
-            return replace(s, statement="; ".join(sorted(listed.split("; "))) + colon + rest)
+            at, reasons = (tuple(sorted(pattern.sub(lambda m: positions[m[0]], item) for item in items))
+                           for items in (s.at, s.reasons))
+            return replace(s, statement=pattern.sub(lambda m: positions[m[0]], s.statement), at=at, reasons=reasons)
         return {name: replace(rule, assumes=tuple(map(statement, rule.assumes)))
                 for name, rule in parameterize(derive(traced.graph), ADAM).items()}
     assert blind(module_trace) == blind(functional_trace)
@@ -5490,9 +5491,9 @@ def test_an_orthogonal_init_leaves_the_sub_gaussian_input_premise_uncovered():
                     g.dim("out"), "W_out"))
     assert "i.i.d. zero-mean weight entries" in subgaussian_input("e", "exp", EXP_CLAIMS).statement
     laws = init_law.InitLaw
-    covered = {law: init_law.stated(law, g)[0].statement for law in (laws.ORTHOGONAL, laws.UNIFORM)}
-    assert "the sub-Gaussian inputs of e (" in covered[laws.ORTHOGONAL]
-    assert "sub-Gaussian inputs" not in covered[laws.UNIFORM]
+    covered = {law: init_law.stated(law, g)[0] for law in (laws.ORTHOGONAL, laws.UNIFORM)}
+    assert "e: sub-Gaussian input" in covered[laws.ORTHOGONAL].reasons
+    assert "sub-Gaussian input" not in covered[laws.UNIFORM].statement + "".join(covered[laws.UNIFORM].reasons)
 
 
 def test_memoised_entry_tails_keep_their_ops_alive():

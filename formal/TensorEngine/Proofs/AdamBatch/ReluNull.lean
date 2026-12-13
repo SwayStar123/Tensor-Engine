@@ -125,8 +125,8 @@ lemma null_Fz {r s : ℕ} (hrs : r ≤ s) (hsT : s < T) (hp : pPiv c T Fs Gs (bI
   refine measure_mono_null (fun ξ hξ => ?_) hnull
   exact ⟨hξ.1, div_ne_zero hL hBne, hξ.2⟩
 
-/-- **No atom at 0 for h1*_(r,b)** (r < T), when ℓ'_b(f*_(t,b)) ≠ 0 at the limit outputs. -/
-theorem null_h1 (hne : ∀ t < T, ∀ b < c.B, c.dl b (fLim c T Fs Gs t b) ≠ 0) {r : ℕ} (hr : r < T) :
+/-- **No atom at 0 for h1*_(r,b)** (r ≤ T), when ℓ'_b(f*_(t,b)) ≠ 0 at the limit outputs. -/
+theorem null_h1 (hne : ∀ t < T, ∀ b < c.B, c.dl b (fLim c T Fs Gs t b) ≠ 0) {r : ℕ} (hr : r ≤ T) :
     stdPi (K c.B d T) {ξ | h1 c (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) r b = 0} = 0 := by
   have e : ∀ s, {ξ : Fin (K c.B d T) → ℝ | h1 c (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) s b = 0}
       = {ξ | sh1 c T Fs Gs (K c.B d T) s b ξ = 0} := fun s => by

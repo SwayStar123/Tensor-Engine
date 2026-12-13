@@ -272,7 +272,8 @@ def ptOps {σ : Type} (ρ : σ → ℕ → ℝ) (x : σ → ℝ) : Ops (σ → �
   erf a s := ScalarErf.erf (a s)
   sin a := some fun s => Real.sin (a s)
   softplus a := some fun s => softplusR (a s)
-  abs a := some fun s => |a s|
+  abs a := some fun s => |(a s)|
+  sign a := some fun s => Real.sign (a s)
 
 lemma pt_val {σ : Type} (ρ : σ → ℕ → ℝ) (x : σ → ℝ) (s : σ) :
     Ops.Sound (fun F a => F s = a) (ptOps ρ x) (valOps (ρ s) (x s)) where
@@ -293,6 +294,7 @@ lemma pt_val {σ : Type} (ρ : σ → ℕ → ℝ) (x : σ → ℝ) (s : σ) :
   sin ha hB := ⟨_, rfl, by simpa only [valOps, ← ha, Option.some_inj] using hB⟩
   softplus ha hB := ⟨_, rfl, by simpa only [valOps, ← ha, Option.some_inj] using hB⟩
   abs ha hB := ⟨_, rfl, by simpa only [valOps, ← ha, Option.some_inj] using hB⟩
+  sign ha hB := ⟨_, rfl, by simpa only [valOps, ← ha, Option.some_inj] using hB⟩
 
 /-- An algebra related to `ptOps` relates each output slot's real function to its output. -/
 theorem pt_outs {σ β : Type} {ρ : σ → ℕ → ℝ} {x : σ → ℝ} {R : (σ → ℝ) → β → Prop} {O : Ops β}
@@ -339,6 +341,7 @@ lemma jet4_sound {box : List Ival} {ρ : ℕ → ℝ} {X : Ival} (hρ : InBox bo
   sin _ hB := absurd hB (by simp [jet4Ops])
   softplus _ hB := absurd hB (by simp [jet4Ops])
   abs _ hB := absurd hB (by simp [jet4Ops])
+  sign _ hB := absurd hB (by simp [jet4Ops])
 
 /-- Jet evaluation over X encloses the jet of every output slot's function of x, for every ρ in the box. -/
 theorem jet4_mem {box : List Ival} {ρ : ℕ → ℝ} {X : Ival} {p : List Instr} {ks : List ℕ} {As : List J4}
@@ -391,6 +394,7 @@ lemma jxy_sound {B : List Ival} {ρ : ℕ → ℝ} {X Y : Ival} (hρ : ∀ i, i 
   sin _ hC := absurd hC (by simp [jxyOps])
   softplus _ hC := absurd hC (by simp [jxyOps])
   abs _ hC := absurd hC (by simp [jxyOps])
+  sign _ hC := absurd hC (by simp [jxyOps])
 
 /-- Jet evaluation over X × Y encloses the x- and y-jets of every output slot's function of (x, y), y the parameter
 `B.length`. -/

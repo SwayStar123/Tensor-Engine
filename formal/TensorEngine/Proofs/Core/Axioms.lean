@@ -1,14 +1,16 @@
 /- Axiom checks of the verified core's soundness (`tests/test_core.py` reads them: only `propext`,
    `Classical.choice`, `Quot.sound`). -/
+import TensorEngine.Proofs.Core.Box
 import TensorEngine.Proofs.Core.Coherence
 import TensorEngine.Proofs.Core.Difference
 import TensorEngine.Proofs.Core.Gradient
 import TensorEngine.Proofs.Core.Lag
 import TensorEngine.Proofs.Core.LineageRows
 import TensorEngine.Proofs.Core.Lookup
-import TensorEngine.Proofs.Core.Meaning
 import TensorEngine.Proofs.Core.MomentActs
 import TensorEngine.Proofs.Core.MomentApi
+import TensorEngine.Proofs.Core.NetsorPivots
+import TensorEngine.Proofs.Core.NetsorSound
 import TensorEngine.Proofs.Core.Parity
 import TensorEngine.Proofs.Core.Prune
 import TensorEngine.Proofs.Core.ReadsMask
@@ -36,6 +38,13 @@ end TensorEngine.Core
 #print axioms TensorEngine.Core.Lineage.refute_sound
 #print axioms TensorEngine.Core.Lineage.Example.inhabited
 #print axioms TensorEngine.Core.Lineage.Example.fixed_inhabited
+
+namespace TensorEngine.Core.Box
+
+#print axioms corner_sound
+#print axioms corner_init
+
+end TensorEngine.Core.Box
 
 namespace TensorEngine.Core.Scale
 
@@ -184,6 +193,15 @@ namespace TensorEngine.Core.Dependence
 #print axioms independent_draw
 
 end TensorEngine.Core.Dependence
+
+namespace TensorEngine.Core.Netsor
+
+#print axioms compile_sound
+#print axioms Prog.rows_converge
+#print axioms Prog.pivots
+#print axioms Prog.noKink
+
+end TensorEngine.Core.Netsor
 
 namespace TensorEngine.Core.Coherence
 

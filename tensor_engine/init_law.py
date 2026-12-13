@@ -61,7 +61,7 @@ def stated(law: InitLaw | str, graph) -> tuple[Stated, ...]:
         return ()
     vectors = vector_like(graph)
     if law == InitLaw.UNIFORM:
-        cover = ("square hidden matrices (fan-in = fan-out, one width) have the Gaussian init's limit at tests of "
+        cover = ("Square hidden matrices (fan-in = fan-out, one width) have the Gaussian init's limit at tests of "
                  "every degree for any iid law of mean 0 and the rule's variance, in NETSOR⊤-form programs (linear "
                  "maps, pointwise nonlinearities): with transposed uses, smooth nonlinearities with polynomially "
                  "bounded derivatives if every moment is finite (`netsor_general_master_univ`; formalised for tanh "
@@ -74,19 +74,23 @@ def stated(law: InitLaw | str, graph) -> tuple[Stated, ...]:
                  "covered: rectangular hidden matrices (d -> 4d), softmax / attention / norm ops, relu backward "
                  "passes (relu' is not Lipschitz), Adam / Muon / norm training")
     else:
-        cover = ("for square matrices, any pseudo-Lipschitz nonlinearity and tests of every degree the layered forward "
+        cover = ("For square matrices, any pseudo-Lipschitz nonlinearity and tests of every degree the layered forward "
                  "pass at init has the Gaussian init's limit (`netsor_layered_haar`; layered = an acyclic matrix "
                  "read-graph); not covered: rectangular members (incl. stacked per-head d_head x d), softmax / "
                  "attention / norm ops, a matrix reused along a path; with transposed uses (training) the limit can "
                  "differ (a witness); outputs are read as "
                  "Gaussian and the Jacobians' anisotropy follows `haar_inv_width` (Haar moments, tested, not proved)")
-    if law == InitLaw.ORTHOGONAL:
-        cover += _subgaussian_sites(graph)
-    tail = (f"; vector-like parameters ({', '.join(vectors)}) are not universal: their limits depend on the entry "
-            "law, so every limit read through them, the whole forward pass when they are the input map, holds for "
-            "the Gaussian init only" if vectors else "")
+    sites = _subgaussian_sites(graph) if law == InitLaw.ORTHOGONAL else []
+    if sites:
+        cover += ("; not covered either: the listed activations' sub-Gaussian inputs "
+                  "(`assumptions.subgaussian_input`), derived for i.i.d. weight entries")
+    tail = ("; the listed vector-like parameters are not universal: their limits depend on the entry law, so every "
+            "limit read through them, the whole forward pass when they are the input map, holds for the Gaussian init "
+            "only" if vectors else "")
     return (Stated("uniform init law" if law == InitLaw.UNIFORM else "orthogonal init law",
-                   f"{cover}{tail}; no derived exponent depends on the law"), *_uncertified(graph))
+                   f"{cover}{tail}; no derived exponent depends on the law.", at=(*vectors, *sites),
+                   reasons=(*(f"{name}: vector-like parameter" for name in vectors),
+                            *(f"{name}: sub-Gaussian input" for name in sites))), *_uncertified(graph))
 
 
 def _uncertified(graph) -> tuple[Stated, ...]:
@@ -97,13 +101,11 @@ def _uncertified(graph) -> tuple[Stated, ...]:
     return (RANDOM_BACKWARD_INDEPENDENCE, TRAINED_RANDOM_BACKWARD_INDEPENDENCE) if drawn else ()
 
 
-def _subgaussian_sites(graph) -> str:
+def _subgaussian_sites(graph) -> list[str]:
     """The activations read under `assumptions.subgaussian_input`, whose induction needs i.i.d. weight entries."""
     from .primitives.act import Act, subgaussian_read
 
-    sites = [op.output.name for op in graph.ops if op.kind == Act.kind and subgaussian_read(op)]
-    return (f"; not covered either: the sub-Gaussian inputs of {', '.join(sites)} (`assumptions.subgaussian_input`), "
-            "derived for i.i.d. weight entries" if sites else "")
+    return [op.output.name for op in graph.ops if op.kind == Act.kind and subgaussian_read(op)]
 
 
 def rms(p) -> float:
@@ -138,18 +140,18 @@ def base_law(p, r) -> tuple[str, float]:
 def plan_stated(plan) -> tuple[Stated, ...]:
     """What an init plan (`frontend.Traced.init_plan`) assumes of the module's own init, per kind of parameter."""
     def names(kinds):
-        return ", ".join(sorted(name for name, kind, _ in plan if kind in kinds))
+        return tuple(sorted(name for name, kind, _ in plan if kind in kinds))
 
     kept, redrawn = names({"rescaled"}), names({"normal", "uniform", "orthogonal"})
     out = []
     if kept:
-        out.append(Stated("module init kept", f"{kept}: the base init is not read as an i.i.d. zero-mean draw "
-                          "(deterministic, a detected mean, or detected dependence): the module's own tensor is kept, "
-                          "rescaled as a whole to the rule's RMS; only fixed fan-in parameters reach this (the engine's "
-                          "init claims, zero-mean i.i.d. entries, do not cover it)"))
+        out.append(Stated("module init kept", "The base init is not read as an i.i.d. zero-mean draw (deterministic, "
+                          "a detected mean, or detected dependence): the module's own tensor is kept, rescaled as a "
+                          "whole to the rule's RMS; only fixed fan-in parameters reach this (the engine's init claims, "
+                          "zero-mean i.i.d. entries, do not cover it).", at=kept))
     if redrawn:
-        out.append(Stated("module init redrawn", f"{redrawn}: read as zero-mean random draws by the two-seed test (F "
-                          f"test at {ZERO_MEAN_ALPHA:g}, null: i.i.d. zero-mean Gaussian entries); redrawn from the "
-                          "init law at the rule's std, so dependence between the module's entries (e.g. torch's "
-                          "orthogonal_) is not kept"))
+        out.append(Stated("module init redrawn", f"Read as zero-mean random draws by the two-seed test (F test at "
+                          f"{ZERO_MEAN_ALPHA:g}, null: i.i.d. zero-mean Gaussian entries); redrawn from the init law "
+                          "at the rule's std, so dependence between the module's entries (e.g. torch's orthogonal_) is "
+                          "not kept.", at=redrawn))
     return tuple(out)

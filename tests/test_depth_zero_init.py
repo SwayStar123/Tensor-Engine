@@ -104,7 +104,7 @@ def test_grown_near_identity_is_stated_only_on_a_growing_stream():
 def test_grown_near_identity_premise_and_certificate_hypothesis_are_the_full_operator_norm():
     reading = GROWN_MAP_NEAR_IDENTITY.statement
     hypothesis = next(line for line in FORCED_RESPONSE_NEAR_IDENTITY.lean_identity.splitlines() if "A L l - 1" in line)
-    assert "||A_l^(L) - I|| <= K / L" in reading and "sandwiched gate term" in reading
+    assert "||A_l^(L) - I|| <= K / L" in reading
     assert GROWN_MAP_NEAR_IDENTITY.special_cases == ("grown_depth_certificate", "grown_step_certificate",
                                                      "grown_block_jacobian")
     assert hypothesis.strip() == "(∀ L, 1 ≤ L → ∀ l < L, ‖A L l - 1‖ ≤ K * (L : ℝ) ^ p) →"
@@ -142,7 +142,7 @@ def test_a_near_identity_check_skipped_by_an_unaligned_grown_sum_is_stated_unche
     init = {"W_b": "zero"} if "W_b" in g.params else None
     derivation = derive_for(g, ADAM, init_independent_of=("depth",), init=init)
     updates = [op.output.name for op in g.ops if primitives.of(op).stream_role == "update"]
-    unchecked = [s.statement.split(":")[0] for s in derivation.stated if s.name == "grown response unchecked"]
+    unchecked = [", ".join(s.at) for s in derivation.stated if s.name == "grown response unchecked"]
     assert GROWN_MAP_NEAR_IDENTITY in derivation.stated
     assert fired == [] and unchecked == [", ".join(updates)]
 
@@ -176,7 +176,7 @@ def test_a_grown_response_is_checked_near_identity_or_stated_unchecked(monkeypat
     pushes = [op.output.name for op in g.ops if primitives.of(op).stream_role == "update"]
     assert GROWN_MAP_NEAR_IDENTITY in derivation.stated
     assert bool(checked) == checks and all(t.le(stream) for t, stream in checked)
-    assert [s.statement.split(":")[0] for s in unchecked] == ([] if checks else [", ".join(pushes)])
+    assert [", ".join(s.at) for s in unchecked] == ([] if checks else [", ".join(pushes)])
     derived = [o.reason.split(":")[0] for o in derivation.decided if o.name == "grown response unchecked"]
     assert derived == ([", ".join(pushes)] if checks else [])
     envs, excess = list(stored), Mono.of(depth="1/2")

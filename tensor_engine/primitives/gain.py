@@ -7,9 +7,9 @@ from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..lipschitz import OpBound
 from ..rulelang import COPIES, DX, G, ONE_, SIGMA, X, Acting, Var, broadcast_pick, claim, present
 from ..index_maps import position_wise
-from .base import (first_order, CARRIES, NARROWED, PARAM, POSITION, SUBGAUSSIAN, ZERO, BaseValue, Dependence, OwnGains,
-                   Primitive, Sums, Tail, bounded, constant_start, derived_scale_tail, init_value, mapped_parameter,
-                   param_along, passes, per_entry_support, refuse_unknown_gain, rescaled, same_axes,
+from .base import (first_order, init_gain, CARRIES, NARROWED, PARAM, POSITION, SUBGAUSSIAN, ZERO, BaseValue,
+                   Dependence, OwnGains, Primitive, Sums, Tail, bounded, constant_start, derived_scale_tail, init_value,
+                   mapped_parameter, param_along, passes, per_entry_support, refuse_unknown_gain, rescaled, same_axes,
                    sign_symmetric_draw, unit_start, unknown_value, use_positions, weight_gradient, NONNEGATIVE,
                    multiplied_ceiling)
 
@@ -197,9 +197,7 @@ class Gain(BaseValue, Primitive):
         def gradient(g):
             rows = ctx.numel(op.param.shape)
             uses = sc.uses(op, x) * ctx.numel(op.output.dims) / rows
-            effective_init = ctx.init_scale(op)
-            effective_init = None if effective_init is None else effective_init * ctx.multiplier(op)
-            derivative = (mapped_parameter(op.attrs["parameter_map"], effective_init)[1]
+            derivative = (mapped_parameter(op.attrs["parameter_map"], init_gain(op, ctx))[1]
                           if "parameter_map" in op.attrs else 1.0)
             return GradientLaw(rows, dense_columns(1, uses, x), ctx.multiplier(op) * derivative, g, uses, False, x,
                                corr=sc.pair_correlation(x), coherence=sc.coherence(op, x, g))

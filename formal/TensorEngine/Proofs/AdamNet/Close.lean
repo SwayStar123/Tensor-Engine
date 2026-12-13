@@ -1,5 +1,5 @@
 /- Closeness of the executed and the frozen ideal AdamNet programs: the setting of the closeness induction
-   (`ContClose.lean`, an instance of `GenX.rows_close` as `AttentionAdam.Close`).
+   (`ContClose.lean`, an instance of `GenX.rows_close`).
 
    The frozen ideal program (`idX`: its inputs read the limit moments m* in place of its own) is moment-free, so the
    LLN holds for its rows with no rank hypothesis (`rowsLLN_pw`), with the limit rows `uStar`, `zStar` of the

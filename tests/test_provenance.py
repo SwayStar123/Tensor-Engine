@@ -2206,8 +2206,8 @@ def test_an_undecided_sum_is_read_coherent_and_stated():
         g = _tanh_feature_sum()
         undecided = derive_for(g, ADAM)
         assert provenance.undecided_sums(g) == {"s": ("n",)}
-    assert [s.statement.split(":")[0] for s in undecided.stated if s.name == provenance.UNDECIDED_SUMS.name] == [
-        "s along n"]
+    assert [(s.at, s.reasons) for s in undecided.stated if s.name == provenance.UNDECIDED_SUMS.name] == [
+        (("s",), ("s: along n",))]
     assert not any(s.name == provenance.UNDECIDED_SUMS.name for s in decided.stated)
     assert (decided.scales["W"].sigma, undecided.scales["W"].sigma) == (Mono.of(width="-1/2"), Mono.of(width=-1))
 

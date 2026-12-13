@@ -98,6 +98,7 @@ def jet4Ops (box : List Ival) (X : Ival) : Ops J4 where
   sin _ := none
   softplus _ := none
   abs _ := none
+  sign _ := none
 
 /-- The 4-jets in x and in y of the slots over the cell X × Y, x the variable and y the parameter `box.length` (their
 values agree; the unary operations take their g-coefficients from the x-jet's). -/
@@ -129,5 +130,6 @@ def jxyOps (box : List Ival) (X Y : Ival) : Ops (J4 × J4) where
   sin _ := none
   softplus _ := none
   abs _ := none
+  sign _ := none
 
 end TensorEngine.LearningRateTransfer.Instance.TwoStep.Check

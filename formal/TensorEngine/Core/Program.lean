@@ -15,7 +15,6 @@ inductive Instr
   | sub (i j : Nat)
   | mul (i j : Nat)
   | neg (i : Nat)
-  | abs (i : Nat)
   | sq (i : Nat)
   | inv (i : Nat)
   | sqrt (i : Nat)
@@ -24,9 +23,10 @@ inductive Instr
   | erf (i : Nat)
   | sin (i : Nat)
   | softplus (i : Nat)
+  | abs (i : Nat)
+  | sign (i : Nat)
 
-/-- An evaluation algebra; `abs`, `inv` and `sqrt` refuse (`none`) where their enclosure is not proved sound.
-    The LRT 4-jets (`jet4Ops`, `jxyOps`) refuse `abs`, `sin` and `softplus` outright. -/
+/-- Partial operations refuse (`none`) when no enclosure or jet rule applies. -/
 structure Ops (α : Type) where
   rat : Rat → α
   pi : α
@@ -36,7 +36,6 @@ structure Ops (α : Type) where
   sub : α → α → α
   mul : α → α → α
   neg : α → α
-  abs : α → Option α
   sq : α → α
   inv : α → Option α
   sqrt : α → Option α
@@ -45,6 +44,8 @@ structure Ops (α : Type) where
   erf : α → α
   sin : α → Option α
   softplus : α → Option α
+  abs : α → Option α
+  sign : α → Option α
 
 /-- The k-th entry of a list, `d` past its end. -/
 def nth {α : Type} (d : α) : List α → Nat → α
@@ -103,7 +104,6 @@ def step (o : Ops α) (st : Slots α) (n : Nat) : Instr → Option α
   | .sub i j => some (o.sub (o.slot st n i) (o.slot st n j))
   | .mul i j => some (o.mul (o.slot st n i) (o.slot st n j))
   | .neg i => some (o.neg (o.slot st n i))
-  | .abs i => o.abs (o.slot st n i)
   | .sq i => some (o.sq (o.slot st n i))
   | .inv i => o.inv (o.slot st n i)
   | .sqrt i => o.sqrt (o.slot st n i)
@@ -112,6 +112,8 @@ def step (o : Ops α) (st : Slots α) (n : Nat) : Instr → Option α
   | .erf i => some (o.erf (o.slot st n i))
   | .sin i => o.sin (o.slot st n i)
   | .softplus i => o.softplus (o.slot st n i)
+  | .abs i => o.abs (o.slot st n i)
+  | .sign i => o.sign (o.slot st n i)
 
 /-- Runs a program, pushing each slot. -/
 def run (o : Ops α) : List Instr → Slots α → Nat → Option (Slots α)
@@ -124,9 +126,11 @@ def outs (o : Ops α) (p : List Instr) (ks : List Nat) : Option (List α) :=
 
 end Ops
 
-/-- Absolute image; [0, mag] when the box touches zero. -/
-def Ival.absolute (A : Ival) : Ival :=
+def Ival.abs (A : Ival) : Ival :=
   if A.pos then A else if A.neg.pos then A.neg else ⟨0, A.mag⟩
+
+def Ival.sign (A : Ival) : Ival :=
+  ⟨(ofInt A.lo.sign).lo, (ofInt A.hi.sign).hi⟩
 
 /-- Interval values of the slots for parameters in `box` and x in `X`. -/
 def ivalOps (box : List Ival) (X : Ival) : Ops Ival where
@@ -138,7 +142,6 @@ def ivalOps (box : List Ival) (X : Ival) : Ops Ival where
   sub := Ival.sub
   mul := Ival.mul
   neg := Ival.neg
-  abs A := some A.absolute
   sq := Ival.sq
   inv A := bif A.invOk then some A.inv else none
   sqrt A := bif Ival.nonneg A.lo then some A.sqrt else none
@@ -147,6 +150,8 @@ def ivalOps (box : List Ival) (X : Ival) : Ops Ival where
   erf := Ival.erf
   sin A := some A.sin
   softplus A := some A.softplus
+  abs A := some A.abs
+  sign A := some A.sign
 
 /-- Intervals for a value, its first derivative and half its second derivative. -/
 structure IJ where
@@ -189,9 +194,6 @@ def jetIOps (box : List Ival) (X : Ival) : Ops IJ where
     else bif B.isConst then ⟨A.v.mul B.v, A.d1.mul B.v, A.d2.mul B.v⟩
     else ⟨A.v.mul B.v, (A.v.mul B.d1).add (A.d1.mul B.v), ((A.v.mul B.d2).add (A.d1.mul B.d1)).add (A.d2.mul B.v)⟩
   neg A := ⟨A.v.neg, A.d1.neg, A.d2.neg⟩
-  -- No jet when the image touches zero: cellInt then takes the flat rule on the absolute image.
-  abs A := if A.v.pos then some (A.comp A.v Ival.one Ival.zero)
-    else if A.v.neg.pos then some (A.comp A.v.neg Ival.one.neg Ival.zero) else none
   sq A := ⟨A.v.sq, (A.v.mul A.d1).mulNat 2, ((A.v.mul A.d2).mulNat 2).add A.d1.sq⟩
   inv A := bif A.v.invOk then some (A.comp A.v.inv A.v.inv.sq.neg (A.v.inv.mul A.v.inv.sq)) else none
   sqrt A := bif A.v.pos && A.v.sqrt.invOk then
@@ -205,5 +207,8 @@ def jetIOps (box : List Ival) (X : Ival) : Ops IJ where
   softplus A :=
     let S := IJ.half.mul (Ival.one.add (IJ.half.mul A.v).tanh)
     some (A.comp A.v.softplus S ((S.mul (Ival.one.sub S)).mul IJ.half))
+  -- No smoothness claim even when zero is an endpoint.
+  abs A := bif A.v.invOk then some (A.comp A.v.abs A.v.sign Ival.zero) else none
+  sign A := bif A.v.invOk then some (A.comp A.v.sign Ival.zero Ival.zero) else none
 
 end TensorEngine.Core.Interval
