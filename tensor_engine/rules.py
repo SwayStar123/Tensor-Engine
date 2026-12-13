@@ -31,7 +31,7 @@ from dataclasses import dataclass, replace
 from typing import Any, Protocol
 
 from .assumptions import (COPY_TIE_PAIRING, FRACTIONAL_UPDATE_OPERATOR, INDEPENDENT_UPDATE_OPERATOR,
-                          ROUTED_SIGN_COHERENCE, SIGN_UPDATE_OPERATOR, TESTED_USE_NONCANCELLATION,
+                          ROUTED_SIGN_COHERENCE, SIGN_UPDATE_OPERATOR, SPLIT_DRAW_LAW, TESTED_USE_NONCANCELLATION,
                           UNBUILT_CHANGE_INDEPENDENCE, UPDATE_INPUT_ALIGNMENT, VALUE_CHANGE_COHERENCE, Assumptions,
                           Beta, Choice, Coherence, ExactRank, GradientScale, Propagation, Stated, Structure, coherence,
                           declared_positions)
@@ -149,9 +149,9 @@ def init_gain(size: Mono) -> Mono:
 
 def coherent_dims(op: Op, assumptions: Assumptions) -> tuple[str, ...]:
     """The names of the dims ``Assumptions.init_coherent`` reads this op coherent along at init: summed dims, a
-    summed count, and its averaged count (`graph.AVERAGED`, an independent verdict: `average_coherence`)."""
-    dims = next((dims for output, dims in assumptions.init_coherent or () if output.source is op.output.source), ())
-    return canonical_coherence_dims(op, dims)
+    summed count, and its averaged count (`graph.AVERAGED`, an independent verdict: `average_coherence`), as
+    `solve.resolve_assumptions` canonicalised them."""
+    return next((dims for output, dims in assumptions.init_coherent or () if output.source is op.output.source), ())
 
 
 def coherence_aliases(op: Op) -> dict[str, str]:
@@ -484,6 +484,9 @@ def propagation_gain(fi: Mono, fo: Mono, share: Mono | None, part: str = "whole"
             raise ValueError("no part of the change is built through W^T (share None)")
         read_under(UNBUILT_CHANGE_INDEPENDENCE, over=fi)
         return fi * LINEAR_INIT_FORWARD.coef(0, "fan_in")
+    read_under(SPLIT_DRAW_LAW)        # the core reads the split's premises at any fan-in
+    if part != "built":
+        read_under(UNBUILT_CHANGE_INDEPENDENCE, over=fi)
     terms = PROPAGATION_SPLIT.exponent(sigma=ONE, fan_in=fi, fan_out=fo, dx=ONE, factor=ONE, share=share)
     return mono_max(terms) if part == "whole" else terms[0 if part == "built" else 1]
 

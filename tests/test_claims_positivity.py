@@ -714,7 +714,8 @@ def test_symmetric_input_lower_bounds_state_their_reading(fn):
     odd under its flip, only those proved for a Gaussian alone stay stated (`positivity.SYMMETRIC_READS`): relu6's (a
     Gaussian's fourth moment) and the backward pairings (relu's P(z > 0) = 1/2 needs no atom at 0)."""
     from tensor_engine.assumptions import SYMMETRIC_ACT_INPUT
-    readings = {key: reading for key, reading in positivity.READINGS.items() if reading is SYMMETRIC_ACT_INPUT}
+    readings = {key: reading for key, reading in positivity.READINGS.items()
+                if SYMMETRIC_ACT_INPUT in positivity.premises(reading)}
     paired = {key[4].split(":")[0] for key in readings}
     assert paired == {"gelu", "gelu_tanh", "silu", "relu6", "hardswish", "hardsigmoid", "relu"}
     backward = {key[4].split(":")[0] for key in readings if key[1] == "backward"}
@@ -907,7 +908,8 @@ def test_attains_entry_is_well_formed(key, stated_by_kind):
     elif how in ("lower", "conditional"):   # conditional: "<claim> given <premises the entry's primitive states>"
         detail, _, given = detail.partition(" given ")
         assert (how == "conditional") == bool(given), detail
-        premises = stated_by_kind.get(kind, set()) | ({positivity.READINGS[key].name} if key in positivity.READINGS else set())
+        read = positivity.premises(positivity.READINGS.get(key, ()))
+        premises = stated_by_kind.get(kind, set()) | {p.name for p in read}
         assert set(filter(None, given.split("; "))) <= premises, given
         assert detail in CLAIMS, f"lower bound by unknown claim {detail}"
         lower = CLAIMS[detail]
@@ -1484,11 +1486,11 @@ def test_solver_reads_the_normalized_residual_as_attained_only_where_derived():
     weights leave no per-layer source."""
     def stated(**kw):
         graph = M.deep_transformer(stream="normalized", logit_scale=True, **kw)
-        return {s.name: s.statement for s in derive_for(graph, ADAM, init_independent_of=("depth",)).stated}
+        return {s.name: s.at for s in derive_for(graph, ADAM, init_independent_of=("depth",)).stated}
     derived, tied = stated(), stated(tied_depth=True)
     assert not any(k.startswith("attained divisors at ") for k in derived)
     assert "init stream/branch orthogonality" in derived
-    assert "forward scale of W_down," in tied["attained divisors at W_down"]
+    assert tied["attained divisors at W_down"] == ("W_down",)
     assert "init stream/branch orthogonality" not in tied
 
 

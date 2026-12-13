@@ -50,11 +50,13 @@ def _arb():
 def premises(iters: int, eps: float, sigma: float) -> None:
     """Refuses an executed map or logit RMS outside P474's certificate."""
     if iters < MIN_ITERS:
-        raise FirstStepRefused(f"sinkhorn moments: {iters} iterations; P474's majorant is uniform from {MIN_ITERS}")
+        raise FirstStepRefused(f"sinkhorn moments: {iters} iterations; the refereed majorant is uniform from "
+                               f"{MIN_ITERS}")
     if not 0.0 <= eps <= EPS_MAX:
-        raise FirstStepRefused(f"sinkhorn moments: eps {eps:g} outside [0, {EPS_MAX:g}] (P474 (17)'s defect bound)")
+        raise FirstStepRefused(f"sinkhorn moments: eps {eps:g} outside [0, {EPS_MAX:g}] "
+                               "(the certificate's defect bound)")
     if not 0.0 <= sigma <= SIGMA_MAX:
-        raise FirstStepRefused(f"sinkhorn moments: logit RMS {sigma:g} outside P474's certified [0, {SIGMA_MAX:g}]")
+        raise FirstStepRefused(f"sinkhorn moments: logit RMS {sigma:g} outside the certified [0, {SIGMA_MAX:g}]")
 
 
 # ----- cubature (P474 4.1) --------------------------------------------------------------------------------------------
@@ -733,7 +735,7 @@ def backward_roots(iters: int, eps: float, sigma: float, s: np.ndarray) -> tuple
     with _arb():
         if not _q0(iters, eps, coords) > 0:
             raise FirstStepRefused("sinkhorn: the cotangent's second moments annihilate J(0) e_b: E sqrt((J^T S J)_bb) "
-                                   "is O(sigma) there, not analytic in sigma^2 (outside P474's certificate), and "
+                                   "is O(sigma) there, not analytic in sigma^2 (outside the certificate), and "
                                    "E (J^T S J)_bb^2 needs its sigma^4 coefficient and a sigma^6 remainder (not derived)")
         root, square = _roots(iters, eps, sigma, coords)
         return _scalar("E sqrt((J^T S J)_bb)", root), _scalar("E (J^T S J)_bb^2", square)

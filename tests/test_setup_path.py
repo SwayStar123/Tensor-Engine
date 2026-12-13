@@ -469,11 +469,12 @@ def test_a_loaded_rule_relabelled_to_another_stock_class_is_refused_at_render():
 
 
 def test_the_trace_form_compares_trace_constants_by_bytes_and_parameters_by_layout():
-    """A write is checked against the whole re-traced forward (`frontend._trace_form`): a trace constant (a lifted
-    tensor) by its bytes, NaN equal to itself; a parameter, which no setting reaches, by its layout only."""
+    """A write is checked against the whole re-traced forward and what it reads (`frontend.trace_form`,
+    `frontend.graph_reads`): a trace constant (a lifted tensor) by its bytes, NaN equal to itself; a parameter, which no
+    setting reaches, by its layout only."""
     import torch.fx as fx
 
-    from tensor_engine.frontend import _trace_form
+    from tensor_engine.frontend import fetched, graph_reads, trace_form
 
     def form(constant, weight):
         root = nn.Module()
@@ -482,7 +483,8 @@ def test_the_trace_form_compares_trace_constants_by_bytes_and_parameters_by_layo
         x = graph.placeholder("x")
         graph.output(graph.call_function(torch.mul, (graph.call_function(torch.mul, (x, graph.get_attr("c"))),
                                                      graph.get_attr("w"))))
-        return _trace_form(fx.GraphModule(root, graph), root, set())
+        gm = fx.GraphModule(root, graph)
+        return trace_form(gm), graph_reads(root, fetched([gm]))
     base = form(torch.tensor([1.0, float("nan")]), torch.ones(2))
     assert form(torch.tensor([1.0, float("nan")]), torch.full((2,), 3.0)) == base
     assert form(torch.tensor([2.0, float("nan")]), torch.ones(2)) != base
@@ -527,15 +529,15 @@ class _LiftedShift(nn.Module):
 
 
 def test_the_trace_form_compares_the_bytes_of_a_constant_dynamo_lifts():
-    """`_fx_trace` registers each Dynamo graph constant as a buffer of the traced module: the trace form still compares
-    its bytes (a moved setting reaching the forward through it changes the form), unlike a buffer the model holds."""
-    from tensor_engine.frontend import EXPORT_CONSTANT, _symbolic_trace, _trace_form
+    """`_fx_trace` registers each Dynamo graph constant as a buffer of the traced module: its reads (`graph_reads`)
+    compare its bytes, so a moved setting reaching the forward through it changes them."""
+    from tensor_engine.frontend import EXPORT_CONSTANT, _symbolic_trace, fetched, graph_reads, trace_form
 
     def form(shift):
         model = _LiftedShift(shift)
         gm = _symbolic_trace(model, (torch.randn(2, 4),), use_export=True)
         assert any(n.op == "get_attr" and n.target.startswith(EXPORT_CONSTANT) for n in gm.graph.nodes)
-        return _trace_form(gm, model, set())
+        return trace_form(gm), graph_reads(model, fetched([gm]))
     assert form(1e-6) == form(1e-6)
     assert form(1e-6) != form(2e-6)
 

@@ -396,8 +396,7 @@ def _alignment_note(ahead) -> str:
     if stated is None:
         raise ValueError("a row rests on the trained alignment, but the orders do not state "
                          f"{TRAINED_ALIGNMENT.name!r}")
-    reason = stated.statement.removeprefix(TRAINED_ALIGNMENT.statement).strip()
-    return f"{ALIGNMENT_NOTE} ({reason})" if reason else ALIGNMENT_NOTE
+    return f"{ALIGNMENT_NOTE} ({'; '.join(stated.reasons)})" if stated.reasons else ALIGNMENT_NOTE
 
 
 def _add_note(row: Row, note: str) -> None:
@@ -545,7 +544,7 @@ def _nondegeneracy(rows: list[Row], derivation, optimizer, damping: bool, floors
                 _add_note(r, f"open: rests on '{part.stated}'; the limit {below}")
                 for s in alternative.stated[1:]:        # past `TRANSIENT_PROPAGATION`: what the mean-zero reading adds
                     if s.name != TRAINED_ALIGNMENT.name:
-                        _add_note(r, f"{s.name}: {s.statement}")
+                        _add_note(r, s.line)
                 break
     return rows
 

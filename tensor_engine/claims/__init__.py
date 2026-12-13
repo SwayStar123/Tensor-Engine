@@ -295,6 +295,7 @@ for _m in AREAS.values():
     positivity.READINGS.update(positivity.tie_readings(getattr(_m, "ATTAINS_ENTRIES", {})))
     positivity.READINGS.update(getattr(_m, "READINGS", {}))
     positivity.STRUCTURAL.update(getattr(_m, "STRUCTURAL", {}))
+positivity.READINGS.update(positivity.gradient_independence_readings(positivity.ATTAINS, positivity.READINGS))
 if len(CLAIMS) != sum(len(m.CLAIMS) for m in AREAS.values()):
     raise RuntimeError("two claims share a name")
 

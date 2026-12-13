@@ -136,10 +136,66 @@ def test_the_report_echoes_the_premises_and_what_each_certified_exponent_read():
 
 
 @needs_core
+def test_a_step_reading_an_attained_change_reports_the_premises_that_attain_it():
+    """The decay-gate mlp's steps read its gate's attained change (row 46, and the recipe rows rebuilt for every step):
+    each rests on `plants.GATE` (the reading row's premise, no claim's) and says so."""
+    report, = certificate.check([plants._gate_emitted()])
+    assert all(verdict == "certified" for verdict in report.verdicts.values()), report.verdicts
+    assert all(plants.GATE in premises for _, premises in report.reads.values()), report.reads
+    assert all(premise != plants.GATE for _, premise in rests.pairs())
+
+
+def test_an_ops_own_premise_is_stated_for_that_op_only():
+    """E2: a premise an op's hooks state is emitted per stating op, never for the whole derivation; one only a
+    parameter's set holds is emitted for that parameter's uses."""
+    derivation, emitted = _emitted()
+    lines = [line.split()[1:] for line in emitted.text.split("\n") if line.startswith("stated ")]
+    scoped = {}
+    for name, *out in lines:
+        scoped.setdefault(name, set()).update(out or [None])
+    facts = measurable.analyse(derivation.graph)
+    own = {}
+    for op in derivation.graph.ops:
+        for s in measurable.stated(op, facts, derivation.assumptions):
+            own.setdefault(certificate.token(s.name), set()).add(certificate.token(op.output.name))
+    assert own
+    for name, outs in own.items():
+        assert scoped[name] == outs, name
+    global_names = {certificate.token(s.name) for s in derivation.stated}
+    for param, held in derivation.param_stated.items():
+        uses = {certificate.token(op.output.name) for op in derivation.graph.ops
+                if op.param is not None and op.param.name == param}
+        for s in held:
+            if (name := certificate.token(s.name)) not in global_names and name not in own:
+                assert uses <= scoped[name] and None not in scoped[name], name
+
+
+def test_a_premise_refuted_at_its_op_is_not_stated_there():
+    """`Derivation.refuted_premises`: an op's own premise refuted at that op gets no `stated` line for it; its other
+    stating ops keep theirs."""
+    derivation, _ = _emitted()
+    line = f"stated {certificate.token(plants.FORWARD)} W_h1"
+    assert line in certificate._premise_lines(derivation)
+    lines = certificate._premise_lines(replace(derivation, refuted_premises=frozenset({("W_h1", plants.FORWARD)})))
+    assert line not in lines and f"stated {certificate.token(plants.FORWARD)} W_out" in lines
+
+
+def test_only_an_undecided_record_leaves_its_stated_premise_undecided():
+    """`Decision.UNDECIDED` (the engine could not decide: the premise stays stated) emits no decided line; a failed
+    record (refuted) emits one, which the core reads over the statement."""
+    from tensor_engine.assumptions import Decided, Decision
+
+    d = SimpleNamespace(decided=(Decided("p", Decision.UNDECIDED, "no certificate"), Decided("q", Decision.FAILED, "x"),
+                                 Decided("r", Decision.DERIVED, "y")), lazy=lambda: ())
+    assert [name for name, _ in certificate._decisions(d, [])] == ["q", "r"]
+
+
+@needs_core
 def test_accepting_a_blockers_family_moves_it_on_and_no_what_if_accepts_a_refutation():
     """`cert-whatif`: accepting the family of an exponent's strict blocker gives it another blocker or
-    certifies it; the core refuses a what-if naming a refuted row's family (`Cert.refusedFamilies`)."""
-    _, emitted = _emitted()
+    certifies it; the core refuses a what-if naming a refuted row's family (`Cert.refusedFamilies`). Mlp under the
+    solve's duals (`plants._emitted`): the redualed one certifies strictly."""
+    emitted = plants._emitted()
     strict, = certificate.check([emitted])
     assert strict.blockers
     for v, (family, open_) in strict.blockers.items():
@@ -220,22 +276,27 @@ def test_every_premise_with_a_consequence_is_in_the_cores_table():
 
 @needs_core
 def test_the_emitted_norm_rows_replay():
-    """The solver's frozen norm rows have ordinary rule and bound justifications in the certificate."""
+    """The solver's frozen norm rows have ordinary rule and bound justifications in the certificate; they replay but for
+    the lower ones resting on a norm passthrough its table leaves unattained or does not classify (docs/todo.md, R0)."""
     lex = sc.capture(lambda: derive_for(M.attention_block(), ADAM))[0]
     frozen = {i for i, (_, why) in enumerate(lex.rows) if isinstance(why, solve.Frozen)}
     emitted = plants._attention()
     whys = [line.split()[1] for line in emitted.text.splitlines() if line.startswith("why ")]
     assert {whys[i] for i in frozen} == {"rule", "bound"}
-    assert frozen.isdisjoint(certificate.check([emitted])[0].rejected)
+    rejected = certificate.check([emitted])[0].rejected
+    assert frozen - set(rejected) and all(
+        re.fullmatch(r"call \d+: passthrough \S+'s reading is not shown attained", rejected[i])
+        for i in frozen & set(rejected))
 
 
 def _members(e, accept, *, zero=False, drop=(), add=(), failed=()):
     """Bind the example's other forward premises so only the chosen member varies."""
     from tensor_engine.rulecheck_fields import token
 
-    statements = {f"stated {token(n)}" for n in drop}
+    dropped = {token(n) for n in drop}      # stated for the whole derivation or for one op
     lines = [line.replace("zero=0", "zero=1") if zero and line.startswith("op 0 ") else line
-             for line in e.text.splitlines() if not line.startswith("decided ") and line not in statements]
+             for line in e.text.splitlines()
+             if not line.startswith("decided ") and not (line.startswith("stated ") and line.split()[1] in dropped)]
     for name in (*add, "random forward independence", "unbuilt change independence", "vanishing Z-dot"):
         line = f"stated {token(name)}"
         if line not in lines:
@@ -379,7 +440,7 @@ def test_an_attained_update_reports_the_selected_gradient_path(fn, premise):
     accept = frozenset({"nonpositive input", "subgaussian input"}) if fn == "exp" else frozenset()
     report, = certificate.check([e], accept)
     assert report.reads and all(premise in ps for _, ps in report.reads.values())
-    lines = [line for line in e.text.splitlines() if line != f"stated {token(premise)}"]
+    lines = [line for line in e.text.splitlines() if line.split()[:2] != ["stated", token(premise)]]
     refused = plants._checked(lines, accept, rebound=True, of=lambda: e)
     assert not refused.reads and any("no attained gradient path" in w for w in refused.verdicts.values())
     assert any("no attained gradient path" in w for w in refused.rejected.values())
@@ -495,6 +556,13 @@ def test_a_flat_steps_rank_premises_reach_the_stated_lines(optimizer):
     assert not plants._w_h1_unreplayed(report, lambda: emitted)
 
 
+def _unbuilt_unstated(e, accept=frozenset()):
+    """``e`` checked with `UNBUILT_CHANGE_INDEPENDENCE` not stated."""
+    name = certificate.token(assumptions.UNBUILT_CHANGE_INDEPENDENCE.name)
+    lines = [line for line in e.text.splitlines() if line.split()[:2] != ["stated", name]]
+    return plants._checked(lines, accept, rebound=True, of=lambda: e)
+
+
 def _forward_row(e, name):
     i = next(i for i, v in enumerate(e.variables) if str(v) == f"F[{name}]")
     return next(r for r, why in enumerate(plants._of(e.text.splitlines(), "why ")) if why.startswith(f"why rule {i} "))
@@ -507,7 +575,7 @@ def test_empty_and_dash_names_preserve_edges_and_singleton_reports():
     h = g.linear(g.input("", x), d, "-")
     g.loss(g.linear(h, x, "again", shared="-", scale=None))
     _, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
-    report, = certificate.check([e])
+    report = _unbuilt_unstated(e)
     assert report.indep == ("-",)
     assert assumptions.UNBUILT_CHANGE_INDEPENDENCE.name in report.rejected[_forward_row(e, "-")]
 
@@ -523,11 +591,11 @@ def test_depth_tied_draw_feeds_its_own_input_through_the_stream():
     g.loss(g.linear(h, vocab, "head"))
     g.tie_depth("W")
     _, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
-    report, = certificate.check([e], accept=frozenset({"split reads"}))
+    report = _unbuilt_unstated(e, frozenset({"split reads"}))
     assert set(report.indep) == {"embed", "head"}
     assert "reads init coherence" in report.rejected[_forward_row(e, "W")]
     # Accept the coherence read to reach each use's premises.
-    report, = certificate.check([e], accept=frozenset({"split reads", "init coherence"}))
+    report = _unbuilt_unstated(e, frozenset({"split reads", "init coherence"}))
     rows = report.rejected
     premises = (assumptions.RANDOM_FORWARD_INDEPENDENCE.name, assumptions.VANISHING_Z_DOT.name)
     assert any(p in rows[_forward_row(e, "W_up")] for p in premises)
@@ -617,8 +685,10 @@ def test_attends_prune_over_unknowns_replays():
 
 
 @needs_core
-def test_attends_exact_scale_rerun_needs_no_member_premise():
-    """Rebuild attend's non-lazy entry at the exact scores, probabilities and values, without a member fallback."""
+def test_attends_attained_change_reading_mul_deltas_unattained_terms_is_refused():
+    """With its member premises dropped and the downstream norm's supplied, attend's attained change still reads
+    `mul_delta`, whose two first-order terms the table leaves unattained: the lower replay bounding it is refused, so
+    nothing certifies (the way back: docs/todo.md, R0)."""
     e = plants._attention()
     sums = [p for c, p in rests.pairs() if c == "equicorrelated_sum"]
     product = "contraction forward product law"
@@ -627,8 +697,9 @@ def test_attends_exact_scale_rerun_needs_no_member_premise():
     # Supply the downstream norm's independent obligations so a refusal at attend cannot be hidden.
     add = (*sums, product, assumptions.non_lazy_tensor("ln_f").name, attained_divisors("attn").name)
     report = _members(e, certificate.DECIDED | {"kind M"}, drop=drop, add=add)
-    assert report.reads and set(drop).isdisjoint(report.stated), _rejections(report)
-    assert all(product in ps for _, ps in report.reads.values())
+    assert set(drop).isdisjoint(report.stated)
+    assert not report.reads and any(re.search(r"call \d+: mul_delta's reading is not shown attained", why)
+                                    for why in report.rejected.values()), _rejections(report)
     assert not any("prune" in v for v in _rejections(report))
 
 

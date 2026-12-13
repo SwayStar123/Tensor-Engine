@@ -9,7 +9,7 @@
    applied to (`KinksBelow`). Ideal part (stage a, variables v = (moments, row)): with moments M v the events are
    piecewise (`pw_idealZ`). With the zero measure (no atom condition) the ideal program of every Lipschitz pair is a
    program with well-formed piecewise nonlinearities (`PairHyp.prog`). -/
-import TensorEngine.Proofs.NormAdam.IdealPL
+import TensorEngine.Proofs.NormAdam.Congr
 import TensorEngine.Proofs.Programs.Adam.RowPW
 
 open MeasureTheory
@@ -142,33 +142,33 @@ lemma pw_dd {t : ℕ} (ht : 5 * t + 2 < E) (hn : NoKinkAlong μ pt e fun v => h2
     (PW.dact he hde (pw_h2 hU hZ (by omega)) hn)
 
 include hc he hde hU hZ in
-lemma pw_phiRow (k : ℕ) (hk : k ≤ E + 2) (hn : KinksBelow c e μ pt U Zs k) :
+lemma pw_phiRow (k : ℕ) (hk : k ≤ E + 3) (hn : KinksBelow c e μ pt U Zs k) :
     PW μ pt fun v => phiRow c k (U v) (Zs v) := by
   unfold phiRow
-  by_cases h1 : 2 ≤ k ∧ (k - 2) % 5 = 1
+  by_cases h1 : 3 ≤ k ∧ (k - 3) % 5 = 1
   · simp only [ite_eq_left h1]
     exact pw_x1 hc he hde hU hZ (by omega) fun r hr => (hn r).1 (by omega)
   simp only [ite_eq_right h1]
-  by_cases h3 : 2 ≤ k ∧ (k - 2) % 5 = 3
+  by_cases h3 : 3 ≤ k ∧ (k - 3) % 5 = 3
   · simp only [ite_eq_left h3]
-    exact pw_dd hc he hde hU hZ (by omega) ((hn ((k - 2) / 5)).2 (by omega))
+    exact pw_dd hc he hde hU hZ (by omega) ((hn ((k - 3) / 5)).2 (by omega))
   simp only [ite_eq_right h3]
   exact PW.const 1
 
 include hc he hde hU hZ in
-lemma pw_psiRow (k : ℕ) (hk : k ≤ E + 2) (hn : KinksBelow c e μ pt U Zs k) :
+lemma pw_psiRow (k : ℕ) (hk : k ≤ E + 3) (hn : KinksBelow c e μ pt U Zs k) :
     PW μ pt fun v => psiRow c k (U v) (Zs v) := by
   unfold psiRow
-  by_cases h0 : 2 ≤ k ∧ (k - 2) % 5 = 0
+  by_cases h0 : 3 ≤ k ∧ (k - 3) % 5 = 0
   · simp only [ite_eq_left h0]
-    have h := pw_aa hc he hde hU hZ (t := (k - 2) / 5) (by omega) fun r hr => (hn r).1 (by omega)
+    have h := pw_aa hc he hde hU hZ (t := (k - 3) / 5) (by omega) fun r hr => (hn r).1 (by omega)
     exact (h.mul h).congr fun v => (sq _).symm
   simp only [ite_eq_right h0]
-  by_cases h2 : 2 ≤ k ∧ (k - 2) % 5 = 2
+  by_cases h2 : 3 ≤ k ∧ (k - 3) % 5 = 2
   · simp only [ite_eq_left h2]
     exact (pw_vv hc hU hZ (by omega)).mul ((pw_h2 hU hZ (by omega)).fn hc.act)
   simp only [ite_eq_right h2]
-  by_cases h4 : 2 ≤ k ∧ (k - 2) % 5 = 4
+  by_cases h4 : 3 ≤ k ∧ (k - 3) % 5 = 4
   · simp only [ite_eq_left h4]
     exact ((pw_gm hc he hde hU hZ (by omega) fun r hr => (hn r).1 (by omega)).mul (pw_dx hU hZ (by omega))).mul
       (pw_aa hc he hde hU hZ (by omega) fun r hr => (hn r).1 (by omega))

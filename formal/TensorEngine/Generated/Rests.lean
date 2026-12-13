@@ -9,9 +9,10 @@ import TensorEngine.Rules.Lang
 namespace TensorEngine.Generated
 
 def rests : List (String × String) := [
+  ("act_backward_lower", "activation gradient independence"),
   ("act_bounded_decay_backward_lower", "attained gate gradient"),
+  ("act_gelu_backward_lower", "activation gradient independence"),
   ("act_hardsigmoid_forward", "symmetric activation input"),
-  ("act_lipschitz", "attained gate change"),
   ("act_softplus_lipschitz", "rare threshold straddles"),
   ("adam_step_bound", "attained step magnitude"),
   ("aligned_readout_exponent", "update-input alignment"),
@@ -63,6 +64,8 @@ def rests : List (String × String) := [
   ("gain_param_gradient", "uncorrelated copy gradients"),
   ("grouped_member_sum", "uncorrelated copy gradients"),
   ("keymask_hidden_diagonal", "a shared input's Gram across positions"),
+  ("linear_backward_aligned", "backward alignment"),
+  ("linear_backward_random", "random backward independence"),
   ("linear_init_coherent", "own-row readout"),
   ("linear_init_forward", "random forward independence"),
   ("linear_init_forward", "unbuilt change independence"),
@@ -75,9 +78,11 @@ def rests : List (String × String) := [
   ("newton_schulz_spectral", "orthogonal saturated Newton-Schulz branch"),
   ("newton_schulz_spectral", "orthogonal_flat_spectrum"),
   ("obl_position_reduce_orthogonal", "position-reduction initialization independence and trained-change coherence"),
+  ("propagation_split", "propagation split's draw law"),
+  ("propagation_split", "unbuilt change independence"),
   ("qk_clip", "clip_as_multiplier"),
   ("readout_coherence", "first-step coherence ratios"),
-  ("reshape_backward_scatter", "repeated selection"),
+  ("reshape_backward_scatter", "injective selection"),
   ("rope_pair_zero_cross_moment", "finite init product moments"),
   ("route_flip", "route margin"),
   ("route_flip", "selection bias"),
