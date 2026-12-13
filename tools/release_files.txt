@@ -3739,6 +3739,7 @@ formal/TensorEngine/Proofs/VardimRate/BetaStar/RemainderStep.lean
 formal/TensorEngine/Proofs/VardimRate/BetaStar/RemainderWeighted.lean
 formal/TensorEngine/Proofs/VardimRate/BetaStar/ResidualProgram.lean
 formal/TensorEngine/Proofs/VardimRate/BetaStar/ReverseBasis.lean
+formal/TensorEngine/Proofs/VardimRate/BetaStar/RowEnvelope.lean
 formal/TensorEngine/Proofs/VardimRate/BetaStar/RowGrowth.lean
 formal/TensorEngine/Proofs/VardimRate/BetaStar/RowLipschitz.lean
 formal/TensorEngine/Proofs/VardimRate/BetaStar/RowMask.lean
