@@ -88,7 +88,8 @@ lemma live_opening (H : Step U K R k t) (b : Band U K R k t) (h0 : U.partners k 
   have hg (i j) : Test U outC A (p+1) (G i j) := (excess_test (hr i j) (hf i j)).tagged rfl
   have ht : t = k := H.link.elim And.left fun h => (notMem_empty _ (h0 ▸ U.mem_partners.mpr h)).elim
   have hp (i j) : pop i (tag k (F i j)) = w i j k * pop i (G i j) := by
-    rw [H.pop_kernel i (htag i j).meas ⟨_,_,(htag i j).growth⟩, H.pop_kernel i (hg i j).meas ⟨_,_,(hg i j).growth⟩,
+    rw [H.pop_kernel i (htag i j).meas ⟨_,_,(htag i j).growth⟩,
+      H.pop_kernel i (hg i j).meas ⟨_,_,(hg i j).growth⟩,
       H.adm.first_mean i.val H.bound h0, opening_center (hf i j),pop,integral_const_mul]
     rfl
   have hc (x : Sample U K R k) (j) :

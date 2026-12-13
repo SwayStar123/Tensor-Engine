@@ -1203,16 +1203,20 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
       monomial.
       `dyck_structural_pivot`: eliminating a structural zero pivot maps every refocusing tree of the eliminated usage
       to one of the original with the same monomial, gives `g^u = Σ c_a g^a`, and leaves the run unchanged off `u`.
+      `dyck_source_obstruction`: the main theorem with `.input` replaced by `.source` is false: one transpose has an
+      exactly N(0,1) average.
+      `dyck_region_unbounded_witness` (Example Y, P449d2 CE 7.7): a return in D_1 whose own Stein ratio is unbounded.
+    - **Dyck-region tracking (P479 Theorem 1).**
       `dyck_projected_exponential`: two-sided sub-Gaussian tails for bounded Borel projected row tests.
       `dyck_projected_variance`: the Mehler bound with constant 2 for square-integrable tests, any rank.
       `dyck_projected_cube` (P479 Lemma 3): uniform fluctuations on a cube with absolutely continuous sections.
       `dyck_projected_floor`: every order at the class-specific CLT floor, without a width ratio bound.
       `dyck_population` (P479 Lemma 2): pivot separation, relative Stein bounds and path-weighted cancellation.
-      `dyck_source_obstruction`: the main theorem with `.input` replaced by `.source` is false: one transpose has an exactly N(0,1) average.
       `dyck_profile_rate`: a profile-dependent test under one polynomial envelope, chosen after the tolerance.
-      `vardim_dyck_moment_free_rate`: the in-probability rate of P479 Theorem 1 (Convention II); the sample-coefficient clause is not formalised.
-      `dyck_schedule_as`: almost sure tracking of the moving centre under every coupling (Theorem 1's coupling clause).
-      `dyck_region_unbounded_witness` (Example Y, P449d2 CE 7.7): a return in D_1 whose own Stein ratio is unbounded.
+      `vardim_dyck_moment_free_rate`: the in-probability rate of P479 Theorem 1 (Convention II); the
+      sample-coefficient clause is not formalised.
+      `dyck_schedule_as`: almost sure tracking of the moving centre under every coupling (Theorem 1's coupling
+      clause).
     - **Width region (P479, paper).** For moment-free Borel programs ∪_R {max_T M_T ≤ R} is exactly the region of
       uniform every-order tracking with tight centres, under arbitrary reuse with structural zero pivots; tracking
       beyond it is iff log(1+M_T) = o(log ν) for polynomial gates and lies between iterated logarithms for Borel gates.

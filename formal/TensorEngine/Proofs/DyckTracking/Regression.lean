@@ -57,7 +57,8 @@ lemma Admissible.gate_osc (hk : k < K) :
   · exact (he u le_rfl).trans (mul_le_mul_of_nonneg_right (by linarith) (by positivity))
   · by_cases hj : j ∈ U.reads k
     · rw [touched, ite_eq_left hj, mul_one]
-      refine (abs_sub _ _).trans ((add_le_add (he u (le_max_left _ ‖v‖)) (he v (le_max_right ‖u‖ _))).trans_eq ?_)
+      refine (abs_sub _ _).trans
+        ((add_le_add (he u (le_max_left _ ‖v‖)) (he v (le_max_right ‖u‖ _))).trans_eq ?_)
       rw [Prod.norm_def]
       ring
     · have eq := h.reads k hk u v fun i hi => huv i (by

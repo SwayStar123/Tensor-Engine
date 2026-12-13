@@ -1,6 +1,5 @@
 /- P449d2 CE 7.7 (Example Y): a self-cancelling return keeps the Dyck region while its own Stein ratio diverges. -/
 import TensorEngine.Proofs.DyckTracking.Regression
-import TensorEngine.Proofs.BorelFeedback.VarDim.Refocusing
 
 open Finset Filter Real
 open scoped Classical Topology
@@ -12,7 +11,7 @@ namespace TensorEngine.DyckTracking
 open BorelFeedback (Row)
 open BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
-/-- A forward bridge A, B (classes 0 → 1 → 0) followed by its backward return Bᵀ, Aᵀ, each reading its predecessor. -/
+/-- A forward bridge A, B (classes 0 → 1 → 0) then its backward return Bᵀ, Aᵀ, each reading its predecessor. -/
 def exampleY : Program (Fin 2) 2 0 where
   mat k := if k = 0 ∨ k = 3 then 0 else 1
   tr k := decide (k = 2 ∨ k = 3)
@@ -139,6 +138,11 @@ private lemma derivation_right {k r : ℕ} (D : Derivation exampleYUsage k r) :
       exacts [⟨h.1, by omega⟩, absurd h (by omega)]
     exact ⟨by simp [Derivation.right, h₁, h₂], by omega, hr⟩
 
+private lemma edge_two_mul_three (j : ℕ) :
+    exampleYUsage.edgeRatio 2 (wideProfile j) * exampleYUsage.edgeRatio 3 (wideProfile j) = 1 := by
+  have h : √((j : ℝ)+1) ≠ 0 := (sqrt_pos.2 (by positivity)).ne'
+  rw [edge_two, edge_three, inv_mul_cancel₀ h]
+
 private lemma wide_mem (j : ℕ) : wideProfile j ∈ DyckRegion exampleYUsage 4 1 := by
   intro k hk t T
   obtain ⟨hopp, D⟩ := T
@@ -155,22 +159,31 @@ private lemma wide_mem (j : ℕ) : wideProfile j ∈ DyckRegion exampleYUsage 4 
       simp only [List.nil_append, List.map_cons, List.map_nil, List.prod_cons, List.prod_nil, mul_one]
       exact h2
     · exact absurd hopp.2 (by decide)
-  · have h : √((j : ℝ)+1) ≠ 0 := (sqrt_pos.2 (by positivity)).ne'
-    have h23 : exampleYUsage.edgeRatio 2 (wideProfile j) * exampleYUsage.edgeRatio 3 (wideProfile j) = 1 := by
-      rw [edge_two, edge_three, inv_mul_cancel₀ h]
-    unfold Refocusing.monomial Refocusing.right
+  · unfold Refocusing.monomial Refocusing.right
     rw [hD]
     simp only [List.cons_append, List.nil_append, List.map_cons, List.map_nil, List.prod_cons, List.prod_nil,
       mul_one]
-    exact h23.le
+    exact (edge_two_mul_three j).le
+
+private lemma monomial_return (j : ℕ) (T : Refocusing exampleYUsage 3 0) :
+    T.monomial exampleYUsage (wideProfile j) = 1 := by
+  obtain ⟨-, D⟩ := T
+  rcases derivation_right D with ⟨-, hr⟩ | ⟨hD, -, -⟩
+  · omega
+  · unfold Refocusing.monomial Refocusing.right
+    rw [hD]
+    simp only [List.cons_append, List.nil_append, List.map_cons, List.map_nil, List.prod_cons, List.prod_nil,
+      mul_one]
+    exact edge_two_mul_three j
 
 theorem example_y_witness :
     Admissible exampleYUsage 4 ∧ Nonempty (Refocusing exampleYUsage 3 0) ∧
     (∀ j, wideProfile j ∈ DyckRegion exampleYUsage 4 1) ∧
+    (∀ j (T : Refocusing exampleYUsage 3 0), T.monomial exampleYUsage (wideProfile j) = 1) ∧
     Tendsto (fun j => exampleYUsage.edgeRatio 3 (wideProfile j)) atTop atTop := by
   refine ⟨example_y_admissible, ⟨⟨⟨by decide, rfl⟩, .node (s := 2) (t := 1) (Finset.mem_singleton_self _)
     ⟨by decide, rfl⟩ (.leaf (Finset.mem_singleton_self _)) (.leaf (Finset.mem_singleton_self _))⟩⟩,
-    wide_mem, ?_⟩
+    wide_mem, monomial_return, ?_⟩
   exact (Real.tendsto_sqrt_atTop.comp (tendsto_atTop_add_const_right _ 1
     tendsto_natCast_atTop_atTop)).congr fun j => (edge_three j).symm
 

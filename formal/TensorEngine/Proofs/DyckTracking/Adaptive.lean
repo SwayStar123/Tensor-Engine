@@ -47,7 +47,7 @@ variable {I : Type} [Countable I] {v : I → ℕ} (hv : Tariff I v)
   (hw : ∀ i l r, w i l r ≤ W) (hW : 0 ≤ W)
 
 private lemma chain_link {x : Sample U K R k} {δ : ℝ} (hd : 0 < δ)
-    {f : Row (k+1) → ℝ} (e : Edge) :
+    {f : Row (k+1) → ℝ} (e : GridEdge) :
     emp x outC (tag j (probe x.i t δ f (upper e))) - emp x outC (tag j (probe x.i t δ f (lower e))) =
       δ * mesh e.1 * emp x outC (tag j (edgeTest x.i t δ f e)) := by
   rw [← emp_sub,← emp_mul]
@@ -69,8 +69,8 @@ theorem signed_movement :
   obtain ⟨B,hB,hb⟩ := signed_size H hj ha h0 (moveDegree b p) (moveCost_nonneg b hA p)
   obtain ⟨D,hD,hg⟩ := move_gain H b hj hW
   obtain ⟨δ,hd,hs,hc⟩ := choose_tol (lt_min (by norm_num : (0:ℝ) < 1/2) b.low) he (2*B*D)
-  let G := fun i (z : I × Edge) => edgeTest i t δ (F i z.1) z.2
-  let W' := fun i (z : I × Edge) => movedTwice i k t (w i z.1)
+  let G := fun i (z : I × GridEdge) => edgeTest i t δ (F i z.1) z.2
+  let W' := fun i (z : I × GridEdge) => movedTwice i k t (w i z.1)
   have hT := hb _ (hv.prod edge_tariff) G W'
     (fun i z => edge_reads H (hr i z.1) i δ z.2)
     (fun i z => edge_osc b i hd hs (hf i z.1) z.2)
@@ -81,7 +81,7 @@ theorem signed_movement :
   have hle := hg x.i _ (hf x.i l).weights (hw x.i l)
   let L := B * D * δ * v l * g
   let Y := fun z => emp x outC (tag j (probe x.i t δ (F x.i l) z))
-  have hz (e : Edge) : |Y (upper e) - Y (lower e)| ≤ L * mesh e.1 * cost e := by
+  have hz (e : GridEdge) : |Y (upper e) - Y (lower e)| ≤ L * mesh e.1 * cost e := by
     unfold Y
     rw [chain_link hd,abs_mul,abs_of_pos (mul_pos hd (mesh_pos _))]
     have h' := (hx (l,e)).trans (mul_le_mul_of_nonneg_left hle (by positivity))

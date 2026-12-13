@@ -267,12 +267,14 @@ from .zero_pivot_exec import BOREL_FEEDBACK_EXEC_IFF as BOREL_FEEDBACK_EXEC_IFF
 from .zero_pivot_nogo import (BOREL_FEEDBACK_SUPPORT as BOREL_FEEDBACK_SUPPORT,
                               ZERO_PIVOT_NO_PROGRAM_IFF as ZERO_PIVOT_NO_PROGRAM_IFF)
 from .dyck_tracking import (DYCK_POPULATION as DYCK_POPULATION,
+                            DYCK_PROFILE_RATE as DYCK_PROFILE_RATE,
                             DYCK_PROJECTED_CUBE as DYCK_PROJECTED_CUBE,
                             DYCK_PROJECTED_EXPONENTIAL as DYCK_PROJECTED_EXPONENTIAL,
                             DYCK_PROJECTED_FLOOR as DYCK_PROJECTED_FLOOR,
                             DYCK_PROJECTED_VARIANCE as DYCK_PROJECTED_VARIANCE,
+                            DYCK_REGION_UNBOUNDED_WITNESS as DYCK_REGION_UNBOUNDED_WITNESS,
+                            DYCK_SCHEDULE_AS as DYCK_SCHEDULE_AS,
                             DYCK_SOURCE_OBSTRUCTION as DYCK_SOURCE_OBSTRUCTION,
-                            DYCK_PROFILE_RATE as DYCK_PROFILE_RATE,
                             VARDIM_DYCK_MOMENT_FREE_RATE as VARDIM_DYCK_MOMENT_FREE_RATE)
 from .core import DEFAULT_LIBRARY, Claim  # noqa: F401  (after the star imports, which also bind these names)
 

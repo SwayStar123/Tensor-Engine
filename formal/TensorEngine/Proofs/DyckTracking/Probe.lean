@@ -26,7 +26,7 @@ def sdAt (i : Region U K R) (k : ℕ) (δ : ℝ) (z : Point) :=
 def probe (i : Region U K R) (t : ℕ) (δ : ℝ) (f : Row (k+1) → ℝ) (z : Point) :=
   smoothed U t (shiftAt i k t δ z) (sdAt i k δ z) f
 
-def edgeTest (i : Region U K R) (t : ℕ) (δ : ℝ) (f : Row (k+1) → ℝ) (e : Edge) (u : Row k) :=
+def edgeTest (i : Region U K R) (t : ℕ) (δ : ℝ) (f : Row (k+1) → ℝ) (e : GridEdge) (u : Row k) :=
   (probe i t δ f (upper e) u - probe i t δ f (lower e) u) / (δ * mesh e.1)
 
 lemma probe_zero (H : Step U K R k t) : probe i t δ f 0 = Q i f := by
@@ -73,7 +73,7 @@ lemma Osc.quotient {c : ℝ} {g : Row k → ℝ} (h : Osc (A*c) p w g) (hc : 0 <
   · rw [← sub_div,abs_div,abs_of_pos hc,div_le_iff₀ hc]
     exact (h.osc j hj u v huv).trans_eq (by ring)
 
-lemma edge_osc (i : Region U K R) (hd : 0 < δ) (hs : small b δ) (hf : Osc A p w f) (e : Edge) :
+lemma edge_osc (i : Region U K R) (hd : 0 < δ) (hs : small b δ) (hf : Osc A p w f) (e : GridEdge) :
     Osc (moveCost b A p) (moveDegree b p) (movedTwice i k t w) (edgeTest i t δ f e) := by
   have hn := mesh_pos e.1
   have hz : InBox (upper e) := grid_inside _ _

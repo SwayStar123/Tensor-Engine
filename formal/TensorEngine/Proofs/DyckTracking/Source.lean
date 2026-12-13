@@ -1,6 +1,5 @@
 /- Source normalization (Convention I), not the input-normalized theorem of P479. -/
 import TensorEngine.Proofs.DyckTracking.Regression
-import TensorEngine.Proofs.BorelFeedback.VarDim.RankFreeOperators
 import TensorEngine.Proofs.Programs.Measurable.WitnessLimit
 import TensorEngine.Proofs.VardimRate.BorelWitness
 

@@ -9,6 +9,7 @@ noncomputable section
 
 namespace TensorEngine.DyckTracking
 
+/-- Exponent 6: the floor at order s+3 on effective width m·v² pays v⁻⁶ at its lowest order. -/
 structure Tariff (I : Type) (w : I → ℕ) : Prop where
   pos : ∀ i, 0 < w i
   finite : (∑' i, ((w i : ℝ≥0∞)⁻¹)^6) ≠ ⊤
@@ -26,9 +27,9 @@ lemma Tariff.prod {I J : Type} {v : I → ℕ} {w : J → ℕ} (h : Tariff I v) 
 abbrev Point := ℝ × ℝ
 abbrev Digit := Fin 4 × Fin 4
 abbrev Node (j : ℕ) := Fin j → Digit
-abbrev Edge := Σ j : ℕ, Node (j+1)
+abbrev GridEdge := Σ j : ℕ, Node (j+1)
 
-def cost (e : Edge) : ℕ := 2^e.1
+def cost (e : GridEdge) : ℕ := 2^e.1
 def mesh (j : ℕ) : ℝ := (1/4 : ℝ)^j
 def digit (i : Fin 4) : ℝ := 2 * i.val - 3
 
@@ -39,13 +40,13 @@ def grid : (j : ℕ) → Node j → Point
     let b := x (Fin.last j)
     (a.1 + digit b.1 * mesh (j+1), a.2 + digit b.2 * mesh (j+1))
 
-def lower (e : Edge) := grid e.1 (Fin.init e.2)
-def upper (e : Edge) := grid (e.1+1) e.2
+def lower (e : GridEdge) := grid e.1 (Fin.init e.2)
+def upper (e : GridEdge) := grid (e.1+1) e.2
 
 def InBox (x : Point) : Prop := |x.1| ≤ 1 ∧ |x.2| ≤ 1
 def Near (x y : Point) (r : ℝ) : Prop := |x.1-y.1| ≤ r ∧ |x.2-y.2| ≤ r
 
-lemma edge_tariff : Tariff Edge cost := by
+lemma edge_tariff : Tariff GridEdge cost := by
   refine ⟨fun e => pow_pos (by decide) _, ?_⟩
   unfold cost
   rw [ENNReal.tsum_sigma (fun j (_ : Node (j+1)) => (((2^j : ℕ) : ℝ≥0∞)⁻¹)^6)]
@@ -83,7 +84,7 @@ lemma grid_inside (j : ℕ) (x : Node j) : InBox (grid j x) := by
     · exact (abs_add_le _ _).trans ((add_le_add h₁ (scaled_digit j _)).trans (by linarith [mesh_step j]))
     · exact (abs_add_le _ _).trans ((add_le_add h₂ (scaled_digit j _)).trans (by linarith [mesh_step j]))
 
-lemma edge_near (e : Edge) : Near (upper e) (lower e) (mesh e.1) := by
+lemma edge_near (e : GridEdge) : Near (upper e) (lower e) (mesh e.1) := by
   have H (i : Fin 4) := (scaled_digit e.1 i).trans (show 3 * mesh (e.1+1) ≤ mesh e.1 by
     linarith [mesh_step e.1,mesh_pos (e.1+1)])
   simp only [Near, upper, grid, lower, add_sub_cancel_left]
@@ -120,7 +121,7 @@ lemma grid_cover {x : Point} (hx : InBox x) (j : ℕ) : ∃ v, Near x (grid j v)
     exact ⟨ha,hb⟩
 
 lemma chain_bound {F : Point → ℝ} {B : ℝ} (hb : 0 ≤ B)
-    (hc : ∀ e : Edge, |F (upper e) - F (lower e)| ≤ B * mesh e.1 * (cost e : ℝ))
+    (hc : ∀ e : GridEdge, |F (upper e) - F (lower e)| ≤ B * mesh e.1 * (cost e : ℝ))
     (hl : ∃ L : ℝ, ∀ x y, InBox x → InBox y → ∀ r, Near x y r → |F x - F y| ≤ L*r)
     {x} (hx : InBox x) : |F x - F 0| ≤ 2*B := by
   have H (j : ℕ) (u : Node j) :

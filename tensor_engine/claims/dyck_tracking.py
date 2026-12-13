@@ -6,7 +6,6 @@ from .core import Claim, claim_exports
 AREA = "DyckTracking"
 LEAN_IMPORTS: tuple[str, ...] = (
     "TensorEngine.Proofs.DyckTracking.Backward",
-    "TensorEngine.Proofs.DyckTracking.Schedule",
     "TensorEngine.Proofs.DyckTracking.Source",
     "TensorEngine.Proofs.DyckTracking.Theorem",
     "TensorEngine.Proofs.DyckTracking.Witness",
@@ -166,16 +165,14 @@ DYCK_SCHEDULE_AS = Claim(
     name="dyck_schedule_as",
     used_by="No rule reads it: the almost sure clause of P479 Theorem 1 under every coupling",
     statement=(
-        "For a schedule of profiles in the Dyck region whose inverse minimum width is summable at some order, "
+        "On every schedule of profiles in the Dyck region whose inverse minimum width is summable at some order, "
         "the class average tracks the moving population centre almost surely under every coupling of draws with "
         "the right matrix laws (Borel-Cantelli on the rate of vardim_dyck_moment_free_rate)."),
     terms=(),
     lean_identity="""
 ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {R : ℝ} {U : Usage C M},
   Admissible U K → ∀ (c : C) (f : Observable K), (Measurable fun u => f (u,0)) → (PolyBounded fun u => f (u,0)) →
-  ∀ {n : ℕ → PosProfile C}, (∀ j, n j ∈ DyckRegion U K R) →
-  (∃ s : ℕ, Summable fun j => ((minDim (n j).val : ℝ)⁻¹) ^ s) →
-  ASOn.{0} U.skeleton .input c f n (fun j => moving U (n j)) (fun _ => Set.univ)
+  BoxAS.{0} U.skeleton .input c f (DyckRegion U K R) (moving U) (allDraws M)
 """,
 )
 
@@ -191,6 +188,7 @@ DYCK_REGION_UNBOUNDED_WITNESS = Claim(
     lean_identity="""
 Admissible exampleYUsage 4 ∧ Nonempty (Refocusing exampleYUsage 3 0) ∧
   (∀ j, wideProfile j ∈ DyckRegion exampleYUsage 4 1) ∧
+  (∀ j (T : Refocusing exampleYUsage 3 0), T.monomial exampleYUsage (wideProfile j) = 1) ∧
   Filter.Tendsto (fun j => exampleYUsage.edgeRatio 3 (wideProfile j)) Filter.atTop Filter.atTop
 """,
 )

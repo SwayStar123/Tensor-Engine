@@ -98,7 +98,8 @@ private lemma section_moment {G : Ω × ℝ → ℝ} (hg : Measurable G)
     Integrable (fun z => |G z|^r) (μ.prod U) ∧ ∫ z, |G z|^r ∂μ.prod U ≤ M := by
   let H := fun z => |G z|^r
   have hh : Measurable H := (continuous_abs.measurable.comp hg).pow_const _
-  have ht : ∀ᵐ t ∂U, t ∈ Icc (0 : ℝ) 1 := (ae_restrict_mem measurableSet_Ioc).mono fun _ h => Ioc_subset_Icc_self h
+  have ht : ∀ᵐ t ∂U, t ∈ Icc (0 : ℝ) 1 :=
+    (ae_restrict_mem measurableSet_Ioc).mono fun _ h => Ioc_subset_Icc_self h
   have hi : Integrable H (μ.prod U) := by
     refine (integrable_prod_iff' hh.aestronglyMeasurable).mpr ⟨ht.mono fun t h => (hb t h).1, ?_⟩
     refine Integrable.of_bound hh.norm.stronglyMeasurable.integral_prod_left'.aestronglyMeasurable M ?_

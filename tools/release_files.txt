@@ -1610,7 +1610,6 @@ formal/TensorEngine/Proofs/DyckTracking/Fluctuation.lean
 formal/TensorEngine/Proofs/DyckTracking/Grid.lean
 formal/TensorEngine/Proofs/DyckTracking/High.lean
 formal/TensorEngine/Proofs/DyckTracking/Increment.lean
-formal/TensorEngine/Proofs/DyckTracking/Induction.lean
 formal/TensorEngine/Proofs/DyckTracking/Kernel.lean
 formal/TensorEngine/Proofs/DyckTracking/Link.lean
 formal/TensorEngine/Proofs/DyckTracking/Menu.lean
@@ -1624,7 +1623,6 @@ formal/TensorEngine/Proofs/DyckTracking/Population.lean
 formal/TensorEngine/Proofs/DyckTracking/Probe.lean
 formal/TensorEngine/Proofs/DyckTracking/Projected.lean
 formal/TensorEngine/Proofs/DyckTracking/Regression.lean
-formal/TensorEngine/Proofs/DyckTracking/Schedule.lean
 formal/TensorEngine/Proofs/DyckTracking/Skip.lean
 formal/TensorEngine/Proofs/DyckTracking/Source.lean
 formal/TensorEngine/Proofs/DyckTracking/Support.lean

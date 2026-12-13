@@ -1,5 +1,6 @@
-/- P479 Theorem 1 on matrix draws. Both execution and the moving population use input normalisation. -/
-import TensorEngine.Proofs.DyckTracking.Induction
+/- P479 H_k induction and Theorem 1 on matrix draws, both on input normalisation. -/
+import TensorEngine.Proofs.DyckTracking.Adaptive
+import TensorEngine.Proofs.DyckTracking.Support
 
 open MeasureTheory ProbabilityTheory Finset Filter Real
 open scoped ENNReal Topology Classical
@@ -11,6 +12,48 @@ namespace TensorEngine.DyckTracking
 open BorelFeedback BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward
 
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K k t : ℕ} {R : ℝ} {U : Usage C M}
+local notation "outC" => U.skeleton.outputClass k
+
+private lemma tracks_empty (U : Usage C M) (K : ℕ) (R : ℝ) : Tracks U K R 0 := by
+  have he (i : Region U K R) : laws U K R 0 i = Measure.dirac Fin.elim0 := rfl
+  refine ⟨?_,fun _ _ hj => (Nat.not_lt_zero _ hj).elim,?_⟩
+  · intro a I _ v hv A hA p F hf ε he'
+    refine Eventually.of_forall fun x j => ?_
+    have hrow (i) : rows x i = Fin.elim0 := Subsingleton.elim _ _
+    simp only [follows,emp,pop,he,integral_dirac,hrow,
+      winAvg_const (x.i.val.property a) (le_outerWidth _ _), sub_self,abs_zero]
+    positivity
+  · intro a F hm hr hz
+    refine Eventually.of_forall fun x j _ => ?_
+    have h := hz x.i
+    rw [he] at h
+    rw [Subsingleton.elim (rows x j) Fin.elim0]
+    exact (ae_dirac_iff (measurableSet_eq_fun (hm x.i) measurable_const)).mp h
+
+private lemma advance_all (H : Step U K R k t) (a : C) :
+    Plain U K R (k+1) a ∧ Avoids U K R (k+1) a ∧
+    ∀ j < k+1, U.skeleton.outputClass j = a → U.partners j = ∅ → Signed U K R (k+1) a j := by
+  by_cases hs : Skip U K R k a
+  · exact ⟨skip_plain H hs,skip_avoid H hs,fun _ => skip_signed H hs⟩
+  obtain rfl : a = outC := of_not_not fun h => hs (skip_other h)
+  obtain ⟨b⟩ := H.cases.resolve_right (fun hz => hs (H.skip_zero hz))
+  refine ⟨live_plain H b,live_avoid H b,fun j hj ha h0 => ?_⟩
+  rcases Nat.lt_succ_iff_lt_or_eq.mp hj with hj | he
+  · exact live_signed H b hj ha h0
+  · subst j
+    exact live_opening H b h0
+
+theorem dyck_tracks (h : Admissible U K) (hk : k ≤ K) : Tracks U K R k := by
+  induction k with
+  | zero => exact tracks_empty U K R
+  | succ k ih =>
+    obtain ⟨t,ht⟩ : ∃ t, Link U k t := by
+      rcases (U.partners k).eq_empty_or_nonempty with he | ⟨t,ht⟩
+      · exact ⟨k,.inl ⟨rfl,he⟩⟩
+      · exact ⟨t,.inr (U.mem_partners.mp ht)⟩
+    have H := advance_all (show Step U K R k t from ⟨h,ht,hk,ih (Nat.le_of_succ_le hk)⟩)
+    exact ⟨fun a => (H a).1,fun a => (H a).2.2,fun a => (H a).2.1⟩
+
 
 abbrev Observable (K : ℕ) := Row K × Row 0 → ℝ
 
@@ -93,5 +136,23 @@ theorem vardim_dyck_moment_free_rate (f : Observable K)
         ENNReal.ofReal (B / (minDim n.val : ℝ)^s) := by
   obtain ⟨A,hA,p,hg⟩ := hg.exists_nonneg
   exact dyck_profile_rate h c hε (fun _ => f) (fun _ _ => hm) ⟨A,hA,p,fun _ _ => hg⟩ s
+
+private lemma dyck_tails (f : Observable K) (hm : Measurable fun u => f (u,0)) (hg : PolyBounded fun u => f (u,0)) :
+    U.skeleton.Tails (𝓟 (DyckRegion U K R)) .input K c f (moving U) (allDraws M) := by
+  intro ε hε s
+  obtain ⟨B,hB,hbd⟩ := vardim_dyck_moment_free_rate h c f hm hg hε s
+  refine ⟨ENNReal.ofReal B, ENNReal.ofReal_ne_top, mem_principal.2 fun n hn => ?_⟩
+  refine (measure_mono ?_).trans ((hbd n hn).trans_eq ?_)
+  · rintro W ⟨-,hW | hW⟩
+    · exact hW
+    · have h0 : ∀ x : Fin 0 → ℝ, ‖x‖ = 0 := fun x => by rw [Subsingleton.elim x 0, norm_zero]
+      exact absurd hW (not_le.2 (by rw [h0]; exact hε))
+  · have hpos : 0 < (minDim n.val : ℝ) := Nat.cast_pos.2 (minDim_pos n.2)
+    rw [ENNReal.ofReal_div_of_pos (by positivity), ENNReal.ofReal_pow hpos.le, ENNReal.ofReal_natCast]
+
+/-- P479 Theorem 1 along schedules: almost sure tracking of the moving centre on summable inverse widths. -/
+theorem dyck_schedule_as (f : Observable K) (hm : Measurable fun u => f (u,0)) (hg : PolyBounded fun u => f (u,0)) :
+    BoxAS.{0} U.skeleton .input c f (DyckRegion U K R) (moving U) (allDraws M) :=
+  box_as_of_tails _ _ c f (dyck_tails h c f hm hg)
 
 end TensorEngine.DyckTracking
