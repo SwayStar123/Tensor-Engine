@@ -13,6 +13,11 @@ namespace TensorEngine.WidthRegion
 def FastRate (ν : ℕ → ℕ) (m : ℕ → ℝ≥0∞) : Prop :=
   ∀ s : ℕ, ∃ C : ℝ≥0∞, C ≠ ∞ ∧ ∀ j, m j ≤ C / (ν j : ℝ≥0∞) ^ s
 
+lemma FastRate.congr {ν : ℕ → ℕ} {m m' : ℕ → ℝ≥0∞} (h : FastRate ν m) (e : ∀ j, m j = m' j) :
+    FastRate ν m' := fun s => by
+  obtain ⟨C, hC, hb⟩ := h s
+  exact ⟨C, hC, fun j => by rw [← e j]; exact hb j⟩
+
 lemma fastRate_of_eventually {ν : ℕ → ℕ} {m : ℕ → ℝ≥0∞} (hν : ∀ j, 0 < ν j) (hm : ∀ j, m j ≤ 1)
     (h : ∀ s : ℕ, ∃ (K : ℝ) (J : ℕ), 0 ≤ K ∧ ∀ j, J ≤ j → m j ≤ ENNReal.ofReal (K / (ν j : ℝ) ^ s)) :
     FastRate ν m := by

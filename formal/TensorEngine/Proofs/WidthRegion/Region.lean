@@ -1,13 +1,17 @@
 import TensorEngine.Proofs.WidthRegion.ProgramMiss
 
-open MeasureTheory Filter Topology
-open scoped ENNReal
+open Filter Topology
+open TensorEngine.VardimReal.Forward (PosProfile)
 
 noncomputable section
 
 namespace TensorEngine.WidthRegion
 
 variable {a b : ℕ → ℕ}
+
+/-- The two-class profile (a, b). -/
+def widthProfile {a b : ℕ → ℕ} (ha : ∀ j, 0 < a j) (hb : ∀ j, 0 < b j) (j : ℕ) : PosProfile (Fin 2) :=
+  ⟨![a j, b j], fun c => by fin_cases c <;> simp [ha, hb]⟩
 
 /-- Every fixed polynomial test tracks at every polynomial rate on the program. -/
 def TwoUseFast (a b : ℕ → ℕ) (ha : ∀ j, 0 < a j) (hb : ∀ j, 0 < b j) : Prop :=
@@ -40,17 +44,12 @@ theorem width_region (ha : ∀ j, 0 < a j) (hb : ∀ j, 0 < b j)
   tfae_have 1 → 2 := fun hf h f v hh hfm hv ε hε =>
     ⟨tendsto_of_fastRate hν (hf h f v hh hfm hv ε hε).1, tendsto_of_fastRate hν (hf h f v hh hfm hv ε hε).2⟩
   tfae_have 2 → 3 := fun hp =>
-    width_necessity ha hb hν fun n => by
-      have := (hp hSign _ _ polyBdd_hSign polyBdd_zero (polyBdd_pow (n + 2)) 1 one_pos).2
-      exact this.congr fun j => programMiss_one (widthProfile ha hb j) measurable_hSign (polyBdd_pow (n + 2)).1 1
-  tfae_have 3 → 1 := fun hr h f v hh hfm hv ε hε => by
-    refine ⟨?_, ?_⟩
-    · have := classA_fast ha hb hfm hε
-      rwa [show (fun j => programMiss h (widthProfile ha hb j) 0 f ε) = fun j => missA (a j) (b j) f ε from
-        funext fun j => programMiss_zero (widthProfile ha hb j) hh.1 hfm.1 ε]
-    · have := classB_fast ha hb hν hr hh hv hε
-      rwa [show (fun j => programMiss h (widthProfile ha hb j) 1 v ε) = fun j => missB (a j) (b j) h v ε from
-        funext fun j => programMiss_one (widthProfile ha hb j) hh.1 hv.1 ε]
+    width_necessity ha hb hν fun n =>
+      ((hp hSign _ _ polyBdd_hSign polyBdd_zero (polyBdd_pow (n + 2)) 1 one_pos).2).congr fun j =>
+        programMiss_one (widthProfile ha hb j) polyBdd_hSign (polyBdd_pow (n + 2)).1 1
+  tfae_have 3 → 1 := fun hr h f v hh hfm hv ε hε =>
+    ⟨(classA_fast ha hb hfm hε).congr fun j => (programMiss_zero (widthProfile ha hb j) hh.1 hfm.1 ε).symm,
+      (classB_fast ha hb hν hr hh hv hε).congr fun j => (programMiss_one (widthProfile ha hb j) hh hv.1 ε).symm⟩
   tfae_finish
 
 end TensorEngine.WidthRegion
