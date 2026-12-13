@@ -1,0 +1,66 @@
+import TensorEngine.Proofs.Programs.Gauss
+import TensorEngine.Proofs.Programs.Plumbing
+
+open MeasureTheory ProbabilityTheory
+open TensorEngine.Programs (stdG stdPi coefOf indepFun_linear map_linear_orthonormal map_prod_congr)
+
+noncomputable section
+
+namespace TensorEngine.WidthRegion
+
+variable {a b : ℕ}
+
+/-- First use of the two-use program: the class-a vector g = A 1 / √b. -/
+def firstUse (b : ℕ) (ω : Fin a × Fin b → ℝ) : Fin a → ℝ := fun i => (∑ j, ω (i, j)) / √(b : ℝ)
+
+/-- Second use: the class-b vector y = Aᵀ h(g) / √a. -/
+def secondUse (h : ℝ → ℝ) (ω : Fin a × Fin b → ℝ) : Fin b → ℝ :=
+  fun j => (∑ i, ω (i, j) * h (firstUse b ω i)) / √(a : ℝ)
+
+/-- D = E_a[g h(g)], the empirical mean coefficient. -/
+def meanProd (h : ℝ → ℝ) (g : Fin a → ℝ) : ℝ := (∑ i, g i * h (g i)) / a
+
+/-- V = E_a[h(g)²], the empirical variance. -/
+def meanSq (h : ℝ → ℝ) (g : Fin a → ℝ) : ℝ := (∑ i, h (g i) ^ 2) / a
+
+/-- Exact conditional form of y given g: γ D · 1 + √V (z - mean z), z fresh iid. -/
+def mixture (h : ℝ → ℝ) (g : Fin a → ℝ) (z : Fin b → ℝ) : Fin b → ℝ :=
+  fun j => √((a : ℝ) / b) * meanProd h g + √(meanSq h g) * (z j - (∑ k, z k) / b)
+
+/-- The part of the matrix orthogonal to the constant direction in each row. -/
+def rowPerp (b : ℕ) (ω : Fin a × Fin b → ℝ) : Fin a × Fin b → ℝ :=
+  fun p => ω p - (∑ k, ω (p.1, k)) / b
+
+private def rowSumMat (a b : ℕ) : Matrix (Fin a) (Fin a × Fin b) ℝ :=
+  Matrix.of fun i p => if p.1 = i then 1 / √(b : ℝ) else 0
+
+private def rowPerpMat (a b : ℕ) : Matrix (Fin a × Fin b) (Fin a × Fin b) ℝ :=
+  Matrix.of fun q p => (if p = q then 1 else 0) - (if p.1 = q.1 then 1 / (b : ℝ) else 0)
+
+private lemma coefOf_mulVecLin {A ι : Type*} [Fintype A] [DecidableEq A] (M : Matrix ι A ℝ) (i : ι) (x : A) :
+    coefOf M.mulVecLin i x = M i x := by
+  simp [coefOf, Matrix.mulVec, dotProduct, Pi.single_apply, mul_ite]
+
+private lemma rowSumMat_apply (ω : Fin a × Fin b → ℝ) :
+    (rowSumMat a b).mulVecLin ω = firstUse b ω := by
+  funext i
+  simp only [rowSumMat, Matrix.mulVecLin_apply, Matrix.mulVec, dotProduct, Matrix.of_apply,
+    firstUse, Fintype.sum_prod_type]
+  rw [Finset.sum_eq_single i]
+  · simp [Finset.sum_div, div_eq_mul_inv, mul_comm]
+  · intro k _ hk
+    simp [hk]
+  · simp
+
+private lemma rowPerpMat_apply (ω : Fin a × Fin b → ℝ) :
+    (rowPerpMat a b).mulVecLin ω = rowPerp b ω := by
+  funext q
+  simp only [rowPerpMat, Matrix.mulVecLin_apply, Matrix.mulVec, dotProduct, Matrix.of_apply, rowPerp,
+    sub_mul, Finset.sum_sub_distrib, ite_mul, one_mul, zero_mul, Finset.sum_ite_eq, Finset.mem_univ,
+    ite_true]
+  congr 1
+  rw [Fintype.sum_prod_type]
+  simp_rw [apply_ite]
+  sorry
+
+end TensorEngine.WidthRegion
