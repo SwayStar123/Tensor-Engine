@@ -125,4 +125,75 @@ lemma fibre_good (hvm : Measurable v) (hv : ∀ t, |v t| ≤ C * (1 + |t| ^ p))
 
 end
 
+
+/-- The product-measure bound from fibre bounds over a measurable good set. -/
+lemma prod_le_of_fibre {α β : Type*} [MeasurableSpace α] [MeasurableSpace β] {μ : Measure α}
+    {ν : Measure β} [IsProbabilityMeasure μ] [IsProbabilityMeasure ν] {S : Set (α × β)}
+    (hS : MeasurableSet S) {G : Set α} (hG : MeasurableSet G) {B : ℝ≥0∞}
+    (h : ∀ g ∈ G, ν (Prod.mk g ⁻¹' S) ≤ B) : (μ.prod ν) S ≤ μ Gᶜ + B := by
+  rw [Measure.prod_apply hS]
+  calc ∫⁻ g, ν (Prod.mk g ⁻¹' S) ∂μ ≤ ∫⁻ g, (Gᶜ.indicator 1 g + B) ∂μ := by
+        refine lintegral_mono fun g => ?_
+        by_cases hg : g ∈ G
+        · simp [Set.indicator_of_notMem (show g ∉ Gᶜ from fun h' => h' hg), h g hg]
+        · simp only [Set.indicator_of_mem (show g ∈ Gᶜ from hg), Pi.one_apply]
+          exact (prob_le_one).trans le_self_add
+    _ = μ Gᶜ + B := by
+        rw [lintegral_add_right _ measurable_const, lintegral_indicator_one hG.compl,
+          lintegral_const, measure_univ, mul_one]
+
+section
+variable {h v : ℝ → ℝ}
+
+/-- With zero limiting variance the program is exactly constant: no miss. -/
+lemma missB_zero_var {a b : ℕ} (ha : 0 < a) (hb : 0 < b) (hhm : Measurable h) (hvm : Measurable v)
+    {C : ℝ} {p : ℕ} (hh : ∀ t, |h t| ≤ C * (1 + |t| ^ p)) (hv0 : varCoeff h = 0) {ε : ℝ} (hε : 0 < ε) :
+    missB a b h v ε = 0 := by
+  have hint : Integrable (fun t => h t ^ 2) (gaussianReal 0 1) :=
+    (Limits.memLp_two_of_growth hhm hh 1).integrable_sq
+  have hae : h =ᵐ[gaussianReal 0 1] 0 := by
+    have := (integral_eq_zero_iff_of_nonneg (fun t => sq_nonneg (h t)) hint).1 hv0
+    filter_upwards [this] with t ht
+    simpa using ht
+  have hd0 : meanCoeff h = 0 := by
+    unfold meanCoeff
+    rw [integral_congr_ae (g := fun _ => (0 : ℝ))]
+    · simp
+    · filter_upwards [hae] with t ht
+      simp [ht]
+  rw [missB_eq ha hb hhm hvm]
+  let N : Set (Fin a → ℝ) := {g | ∃ i, h (g i) ≠ 0}
+  have hN : stdPi a N = 0 := by
+    have hNi (i : Fin a) : stdPi a {g : Fin a → ℝ | h (g i) ≠ 0} = 0 := by
+      have hmp := measurePreserving_eval (fun _ : Fin a => gaussianReal 0 1) i
+      have : {g : Fin a → ℝ | h (g i) ≠ 0} = (fun g : Fin a → ℝ => g i) ⁻¹' {x | h x ≠ 0} := rfl
+      rw [this, hmp.measure_preimage (hhm (measurableSet_singleton 0).compl).nullMeasurableSet]
+      exact ae_iff.1 hae
+    have : N = ⋃ i, {g : Fin a → ℝ | h (g i) ≠ 0} := by
+      ext g
+      simp [N]
+    rw [this]
+    exact measure_iUnion_null hNi
+  refine measure_mono_null (t := N ×ˢ Set.univ) ?_ (by rw [Measure.prod_prod]; simp [hN])
+  rintro ⟨g, z⟩ hp
+  by_contra hno
+  have hg : ∀ i, h (g i) = 0 := by
+    by_contra hcon
+    push_neg at hcon
+    exact hno ⟨hcon, trivial⟩
+  have hD : meanProd h g = 0 := by simp [meanProd, hg]
+  have hV : meanSq h g = 0 := by simp [meanSq, hg]
+  have hmix : ∀ j, mixture h g z j = 0 := by
+    intro j
+    simp [mixture, hD, hV]
+  have hc : centre h v (√((a : ℝ) / b)) = v 0 := by
+    rw [centre_eq_psi, hd0, hv0]
+    simp [Psi, gaussianReal_zero_var]
+  simp only [Set.mem_setOf_eq, hmix, hc] at hp
+  have hb' : (b : ℝ) ≠ 0 := Nat.cast_ne_zero.2 hb.ne'
+  simp [hb'] at hp
+  linarith
+
+end
+
 end TensorEngine.WidthRegion
