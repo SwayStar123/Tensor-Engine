@@ -1,6 +1,7 @@
 /- The init forward and backward passes of a certificate's bound graph, compiled at x* to a NETSOR⊤+ program (O34): square
    Gaussian matrices, Gaussian initial vectors, entrywise `Ops` maps, the μP readout as moments seeding the backward pass.
-   Refuses whatever is outside; trusts the bound graph's `law` and `square` fields. Proofs: `Proofs/Core/NetsorSound.lean`. -/
+   Refuses whatever is outside; trusts the bound graph's `law` and `square` fields. Proofs: `Proofs/Core/NetsorSound.lean`, and `NetsorPivots.lean` for the
+   master theorem's premises. -/
 import TensorEngine.Core.CertData
 
 namespace TensorEngine.Core.Netsor
@@ -243,5 +244,50 @@ where
     if !losses.all fun l => l == r || (c.ops[l]?).any (·.ins == [((c.ops[r]?).map (·.out)).getD ""]) then
       throw "a loss input other than the readout or its bias"
     backwardPass c r input
+
+/-- `e` reads no VJP. -/
+def Expr.vjpFree : Expr → Bool
+  | .vjp .. => false
+  | .act _ e => e.vjpFree
+  | .add a b | .mul a b => a.vjpFree && b.vjpFree
+  | _ => true
+
+/-- `e` has a centred Gaussian limit with a free coordinate: a G-var below `b`, a column of one of `nv` initial vectors,
+    or the two summed. -/
+def Expr.gauss (nv b : Nat) : Expr → Bool
+  | .g j => decide (j < b)
+  | .mul (.c _) (.v i) => decide (i < nv)
+  | .add (.g j) (.mul (.c _) (.v i)) => decide (j < b) && decide (i < nv)
+  | _ => false
+
+/-- A forward instruction's input: a Gaussian pre-activation, through at most one map. -/
+def Expr.pre (nv b : Nat) : Expr → Bool
+  | .act _ e => e.gauss nv b
+  | e => e.gauss nv b
+
+/-- Every relu VJP in `e` reads a Gaussian pre-activation below `b`. -/
+def Expr.kinkFree (nv b : Nat) : Expr → Bool
+  | .act _ e => e.kinkFree nv b
+  | .vjp k dy x => dy.kinkFree nv b && x.kinkFree nv b && (match k with | .relu => x.gauss nv b | _ => true)
+  | .add x y | .mul x y => x.kinkFree nv b && y.kinkFree nv b
+  | _ => true
+
+/-- At most one forward and at most one transposed use per matrix; every instruction's matrix is one of `mats`. -/
+def Prog.unshared (p : Prog) : Bool :=
+  decide (p.forward ≤ p.instrs.length) && p.instrs.all (fun i => decide (i.mat < p.mats.length)) &&
+  (List.finRange p.instrs.length).all fun i => (List.finRange p.instrs.length).all fun j =>
+    !decide (i.val < j.val ∧ p.instrs[i].mat = p.instrs[j].mat) || decide (i.val < p.forward ∧ p.forward ≤ j.val)
+
+/-- Every forward instruction reads a Gaussian pre-activation of the earlier forward G-vars and initial vectors. -/
+def Prog.gaussFwd (p : Prog) : Bool :=
+  (List.finRange p.instrs.length).all fun i =>
+    decide (p.forward ≤ i.val) || p.instrs[i].input.pre p.vecs.length i
+
+/-- Every relu VJP of the program reads a Gaussian pre-activation of a forward G-var, the forward pass is `gaussFwd`
+    and the readout reads no VJP. -/
+def Prog.kinkFree (p : Prog) : Bool :=
+  p.gaussFwd && p.readout.vjpFree &&
+  (List.finRange p.instrs.length).all (fun i => p.instrs[i].input.kinkFree p.vecs.length (min i p.forward)) &&
+  p.rows.all fun r => r.expr.kinkFree p.vecs.length p.forward
 
 end TensorEngine.Core.Netsor
