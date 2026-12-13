@@ -10823,7 +10823,7 @@ def _boxed(ctx, op: Op, names: list[str], stream: str | None, free: dict[int, Sc
         upper = run(xs)
     if upper != largest:
         ctx.boxed.setdefault(stream, set()).update(names[i] for i in free)
-    centre = [(x + free[i]) / 2 if i in free and isinstance(x, Mono) and isinstance(free[i], Mono) else x
+    centre = [(x + free[i]) / 2 if i in free and is_mono(x) and is_mono(free[i]) else x
               for i, x in enumerate(xs)]
     if centre != xs:
         with _isolated():
