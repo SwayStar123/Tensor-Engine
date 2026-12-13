@@ -1196,6 +1196,8 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
       block on a read path is a refocusing tree with its matched pairs' monomial. `dyck_structural_pivot` (Lemma Z):
       eliminating a structural zero pivot maps every refocusing tree to one of the original with the same monomial
       (region inclusion), and the run is unchanged off the pivot.
+      `dyck_projected_exponential`: two-sided sub-Gaussian tails for bounded Borel projected row tests.
+      `dyck_projected_variance`: the Mehler bound with constant 2 for square-integrable tests, any rank.
   - **Rank-free feedback (square).** For maps with integrated joint oscillation (H-cont),
     `linear_rank_free_rate`: inputs of at most linear growth, moments and tests of at most quadratic growth, O(n⁻ˢ) for
     every s without a rank hypothesis. Every degree holds iff the total opposite-class correction has bounded moments (`all_degree_reduction`); sufficient: gates jointly Lipschitz near the

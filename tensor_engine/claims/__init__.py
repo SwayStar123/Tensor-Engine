@@ -124,6 +124,7 @@ from . import vardim_zdot
 from . import vardim_stretched
 from . import char_support
 from . import dyck_region
+from . import dyck_tracking
 from .act_lower import *         # noqa: F401,F403
 from .adam_limit import *        # noqa: F401,F403
 from .attention import *          # noqa: F401,F403  (the claims by name, e.g. ATTEND_MEAN_PLUS_NOISE)
@@ -255,6 +256,8 @@ from .vardim_stretched import (
     VARDIM_LIPSCHITZ_BALANCED_RATE as VARDIM_LIPSCHITZ_BALANCED_RATE,
     VARDIM_LIPSCHITZ_STRETCHED_IFF as VARDIM_LIPSCHITZ_STRETCHED_IFF)
 from .char_support import C2_CHARACTER_SUPPORT as C2_CHARACTER_SUPPORT
+from .dyck_tracking import (DYCK_PROJECTED_EXPONENTIAL as DYCK_PROJECTED_EXPONENTIAL,
+                            DYCK_PROJECTED_VARIANCE as DYCK_PROJECTED_VARIANCE)
 from .dyck_region import (DYCK_PRIMITIVE_BLOCK as DYCK_PRIMITIVE_BLOCK,
                           DYCK_REFOCUSING_PATH_SUM as DYCK_REFOCUSING_PATH_SUM,
                           DYCK_STRUCTURAL_PIVOT as DYCK_STRUCTURAL_PIVOT)
@@ -279,7 +282,7 @@ AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates
                              step_share, sign_stein, transpose_bounds,
                              grown_map, gate_level, attention_scale, sign_laws, routed_count, sign_flip, fixpoint_rules,
                              tp4_class, tp4_class_cert, tp_rmt, tp4b_mu, tp_cor, tp4b_dich, vardim_zdot,
-                             vardim_modes, vardim_stretched, char_support, dyck_region)}
+                             vardim_modes, vardim_stretched, char_support, dyck_region, dyck_tracking)}
 CLAIMS = {c.name: c for m in AREAS.values() for c in m.CLAIMS}
 # an area may classify the terms its primitives' rules return (`positivity.ATTAINS`, the attainment bookkeeping)
 for _m in AREAS.values():
