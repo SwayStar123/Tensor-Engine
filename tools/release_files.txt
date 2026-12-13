@@ -463,6 +463,7 @@ formal/TensorEngine/Core/Cert.lean
 formal/TensorEngine/Core/CertData.lean
 formal/TensorEngine/Core/Chain.lean
 formal/TensorEngine/Core/Coherence.lean
+formal/TensorEngine/Core/Credit.lean
 formal/TensorEngine/Core/Dependence.lean
 formal/TensorEngine/Core/Divisor.lean
 formal/TensorEngine/Core/Dyadic.lean
@@ -1487,6 +1488,7 @@ formal/TensorEngine/Proofs/Core/Cert.lean
 formal/TensorEngine/Proofs/Core/CertAxioms.lean
 formal/TensorEngine/Proofs/Core/Chain.lean
 formal/TensorEngine/Proofs/Core/Coherence.lean
+formal/TensorEngine/Proofs/Core/Credit.lean
 formal/TensorEngine/Proofs/Core/CreditCheck.lean
 formal/TensorEngine/Proofs/Core/Dependence.lean
 formal/TensorEngine/Proofs/Core/Divisor.lean
