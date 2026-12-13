@@ -68,7 +68,7 @@ lemma exact_relation_rate (h : Valid P p (.hybrid ∅ b) K) (hl : ActiveLimits P
     exact MeasurableSet.iUnion fun i => (MeasurableSet.const _).inter
       (hm.compl.preimage (((measurable_mask c).comp (measurable_pi_apply i)).prodMk
         (measurable_window_scalars (valid_jointBorel h) n _ _)))
-  have hd := fixed_window_rate_algebra (F := F) (L := L)
+  have hd := rateClosed_profile F
   apply hd.mono _ (hd.add S.rare (hs r hr))
   intro n
   let I := {i : Fin (Width n) // i.val < n.1 c}

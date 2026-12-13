@@ -150,13 +150,17 @@ def RankFreeHyp (K : ℕ) (c : C) (f : Row K × Row L → ℝ) : Prop :=
           (P.classTest (P.momentClass j) (momentTest j ψ))) ∧
     HCont 2 (P.pop p K).law (P.pop p K).θ (P.classTest c f)
 
-/-- Constant coefficients and full-row H1 at all required program instructions. -/
-def ConstantHyp (K : ℕ) : Prop :=
-  PrefixScales P p K ∧ P.scalarRegular p K ∧ P.integrands (fun k => H1 (P.pop p k).law (P.pop p k).θ) K ∧
+/-- Zero-pivot identities on a full-row tube around the scalar centre. -/
+def Program.constantRelations (K : ℕ) : Prop :=
     ∀ k < K, P.pivot p k = 0 → ∃ r > (0 : ℝ), ∃ N : Set (Row k), MeasurableSet N ∧
       (P.pop p k).law N = 0 ∧ ∀ u ∉ N, ∀ t, ‖t - (P.pop p k).θ‖ ≤ r →
         P.gate k u t = ∑ a ∈ P.keep p k (cls P.mat P.tr k),
           P.coef p k a * (if h : a ≤ k then P.gate a (GenX.restrRow h u) t else 0)
+
+/-- Constant coefficients and full-row H1 at all required program instructions. -/
+def ConstantHyp (K : ℕ) : Prop :=
+  PrefixScales P p K ∧ P.scalarRegular p K ∧ P.integrands (fun k => H1 (P.pop p k).law (P.pop p k).θ) K ∧
+    P.constantRelations p K
 
 /-- Joint growth is the existing polynomial predicate on the concatenated row and scalar block. -/
 def GlobalPoly {k l : ℕ} (f : Row k × Row l → ℝ) : Prop :=

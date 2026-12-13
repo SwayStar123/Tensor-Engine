@@ -159,7 +159,7 @@ lemma limit_grel_A (hI : RateIdeal I order) (hA : p.Global) {u : ℕ} (hu : u < 
   filter_upwards [h0] with ξ hξ
   exact sub_eq_zero.mp (mul_self_eq_zero.mp hξ)
 
-lemma exactInI_implies_pivot {u : ℕ} {β : ℕ → ℝ} (hI : RateIdeal I order)
+lemma exactInI_implies_pivot {u : ℕ} {β : ℕ → ℝ} (hI : RateClosed I)
     (h : ExactInI p I u β) : I (fun n => matsLaw M n {W | p.pivot n u W ≠ 0}) := by
   refine hI.mono (b := fun n => matsLaw M n {W | ¬ ∀ i, p.input u u n W i =
     ∑ s ∈ ProgramsAS.earlier p.mat p.tr u, β s * p.input u s n W i}) ?_ h

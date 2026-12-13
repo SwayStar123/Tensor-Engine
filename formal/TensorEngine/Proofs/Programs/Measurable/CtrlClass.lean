@@ -5,9 +5,8 @@
    (`integrable_exp_limLaw`, by (6.10) along the recursion (6.6)), so Borel controlled tests are μ_k-integrable;
    F_* is controlled by (6.16); and a controlled f at k + 1 has the controlled envelopes H_f = A^r e^{rD‖u‖^β}M₀(rE, β)
    and L_f = A e^{D‖u‖^β}(V‖u‖M₁ + M₀ + M₂)/s₀ of (6.11)–(6.14) (`ctrlClass`). -/
-import TensorEngine.Proofs.Programs.Measurable.TestClass
-import TensorEngine.Proofs.Programs.Measurable.Controlled
 import TensorEngine.Proofs.Programs.Measurable.ControlledSmoothing
+import TensorEngine.Proofs.Programs.Measurable.TestClass
 
 open Finset MeasureTheory ProbabilityTheory Filter Real
 open scoped ENNReal

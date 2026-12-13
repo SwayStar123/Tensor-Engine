@@ -56,6 +56,7 @@ theorem encoded_testClass
     class-c average of ψ is within ε of E ψ(Z^c) except with probability ≤ K (min n)⁻ˢ, every s, on every positive
     profile. -/
 theorem forward_limit_of_class (hf : S.Forward T) (hφm : ∀ k < T, Measurable fun u => S.σ k * φ k u)
+    (hclass : Forward.ForwardGrowth Tc)
     (hT : (∀ k, Tc k (Forward.rowGate (I.encoded S φ) (I.d + T) k)) →
       TestClass (I.encoded S φ).mat (fun _ => false) (fun _ => 1) (Forward.rowGate (I.encoded S φ) (I.d + T)) 1 Tc)
     (h0 : ∀ k, Tc k fun _ => 0) (h1 : ∀ k, Tc k fun _ => 1) (hφ : ∀ k < T, Tc (I.d + k) fun u => S.σ k * φ k u) :
@@ -79,7 +80,7 @@ theorem forward_limit_of_class (hf : S.Forward T) (hφm : ∀ k < T, Measurable 
   obtain ⟨hv, hx, hgv⟩ := I.limitRow_cov hT' P hf
   refine ⟨I.limitRow_affine S φ, hv, hx, hgv, fun c ψ hψm hψ => ⟨I.integrable_limitRow hT' P c hψm
     (mem_select hg (I.mem_decode hg c T hψ) _ (Forward.norm_classTest_arg_le _ c)), fun ε hε s => ?_⟩⟩
-  obtain ⟨K, hK⟩ := Forward.forward_rate_of_class _ P (I.encoded_forward S φ hf) hT h0
+  obtain ⟨K, hK⟩ := Forward.forward_rate_of_class _ P (I.encoded_forward S φ hf) hclass hT h0
     (mem_select hg) (I.encoded_gate_mem S φ h1 (I.mem_decode hg) hφ) c (I.measurable_encodedTest c hψm)
     (I.mem_decode hg c T hψ) hε s
   rw [← I.realLimit_encoded_eq hT' P hf c hψm]

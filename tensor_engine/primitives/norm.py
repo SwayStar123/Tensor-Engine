@@ -300,7 +300,11 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         reduction, kind = op.attrs["over"], op.attrs["norm_kind"]
         labels, over, axes = _labels(op)
         y = xs = term.Input(labels, 0)
+        centres = None
         if kind == "layer":
+            x = op.inputs[0]
+            centres = (frozenset(reduction.executed(len(x.dims))) if reduction.axes is None
+                       else _copy_statistic_axes(x, reduction))
             mean = term.red("mean", over, xs, "mean", reduction.groups, axes)
             y = term.co("sub", xs, mean, grads=(None, "mean gradient"))
         eps = term.Const((), lambda ctx: _eps(op, ctx))
@@ -315,9 +319,11 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
             gain = tuple(_occurrence(labels, d, k, op.param.out_dims) for k, d in enumerate(op.param.out_dims))
             y = term.co("mul", y, term.Param(gain, tuple(("out_dims", j) for j in range(len(gain)))),
                         grads=(None, "weight gradient"))
-        if "constant_gain" in op.attrs:
-            y = term.co("mul", y, term.Const((), lambda ctx: op.attrs["constant_gain"]))
-        return term.Defn(y, lambda xs_, w, ctx: _normalise(op, xs_[0], w, ctx))
+        constant_gain = op.attrs.get("constant_gain")         # absent for a unit gain
+        if constant_gain is not None:
+            y = term.co("mul", y, term.Const((), lambda ctx: constant_gain))
+        return term.Defn(y, lambda xs_, w, ctx: _normalise(op, xs_[0], w, ctx),
+                         origins=() if _centred_single(op) else (0,), centres=centres)
 
     rule_set = rulelang.RuleSet(
         "norm",

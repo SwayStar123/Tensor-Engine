@@ -93,6 +93,16 @@ def _encode(op: Op, defn: term.Defn) -> str:
                      str(len(body)), *body, str(ids[id(defn.out)]), str(len(xs)), *xs, y])
 
 
+def _weighted_sum(out: term.Term) -> bool:
+    """The weights and values are direct operands sharing the contracted key label."""
+    if not isinstance(out, term.Ein) or len(out.args) != 2:
+        return False
+    if not all(isinstance(x, term.Input) and x.index == i for i, x in enumerate(out.args)):
+        return False
+    weights, values = out.args
+    return any(k.sort == term.KEY and k in values.labels and k not in out.labels for k in weights.labels)
+
+
 def _verdict(token: str) -> bool | None:
     return None if token == "_" else token == "1"
 
@@ -112,14 +122,21 @@ def reads(op: Op, defn: term.Defn) -> Reads:
             raise core.CoreError("a term's map relates no feature")
         passes, detached, lag, unsure = next(tokens) == "1", next(tokens) == "1", int(next(tokens)), next(tokens) == "1"
         keys = next(tokens)
-        maps.append(Map(positions, keys, passes=passes, detached=detached, lag=lag, unsure=unsure))
-        if next(tokens) == "1":
+        whole = next(tokens) == "1"
+        if whole:
             consumed.append(i)
+        use = "whole" if whole and i == 0 and not unsure and _weighted_sum(defn.out) else ""
+        maps.append(Map(positions, keys, passes=passes, detached=detached, lag=lag, unsure=unsure, row_use=use))
         absent = _verdict(next(tokens))
         verdicts = [_verdict(next(tokens)) for _ in range(int(next(tokens)))]
         local.append((dict(zip(op.inputs[i].dims, verdicts)), absent))
-    rows = next(tokens)
-    return Reads(IndexMap(tuple(maps), None if rows == "_" else int(rows)), tuple(local), tuple(consumed))
+    token = next(tokens)
+    rows = None if token == "_" else int(token)
+    point = rows == 1
+    unary = isinstance(defn.out, term.Co) and len(defn.out.args) == 1 and isinstance(defn.out.args[0], term.Input)
+    mapped = IndexMap(tuple(maps), rows, uniform=point, pairs=point and unary,
+                      origins=defn.origins if point else (), centres=defn.centres if point else None)
+    return Reads(mapped, tuple(local), tuple(consumed))
 
 
 def slots(op: Op, defn: term.Defn) -> dict[term.Label, list]:

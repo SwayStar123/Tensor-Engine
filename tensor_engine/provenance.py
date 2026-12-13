@@ -2298,16 +2298,29 @@ def copy_sum_readers(graph: Graph, site: str, members: bool = False) -> set[str]
     """The trained parameters whose gradient reads the sum over copies at ``site``: a broadcast use's own, or those an
     expand's input gradient (or a use's, summed over its ``members``) reaches along the inputs a gradient flows to
     (`primitives.base.backward_cuts`)."""
-    from .primitives.base import backward_cuts
     op = graph.tensors[site].producer
     if op.param is not None and not members:
         return {op.param.name} if op.param.trainable else set()
-    found, seen, todo = set(), set(), list(op.inputs)
+    return gradient_sources(graph, op.inputs)
+
+
+def _stream_writes(graph):
+    from .roles import blocks
+    return cached(("stream writes",), graph, lambda: {b.stream: b.output for b in blocks(graph).values()})
+
+
+def gradient_sources(graph, tensors) -> set[str]:
+    """Trainable parameters a gradient reaches without crossing a stop or a detached selection."""
+    from .primitives.base import backward_cuts
+    writes = _stream_writes(graph)
+    found, seen, todo = set(), set(), list(tensors)
     while todo:
         t = todo.pop()
         if t.name in seen or t.producer is None:
             continue
         seen.add(t.name)
+        if t in writes:
+            todo.append(writes[t])
         cut, param_zero = backward_cuts(t.producer)
         if t.producer.param is not None and t.producer.param.trainable and not param_zero:
             found.add(t.producer.param.name)
@@ -2346,9 +2359,7 @@ def _reach(graph: Graph, t: Tensor) -> set[str]:
 
 def upstream_sources(graph: Graph, t: Tensor) -> set[Tensor | str]:
     """The input sources, producer outputs and parameter names upstream of a tensor, across gradient cuts."""
-    from .roles import blocks
-
-    writes = cached(("stream writes",), graph, lambda: {b.stream: b.output for b in blocks(graph).values()})
+    writes = _stream_writes(graph)
     pending, sources = [t], set()
     while pending:
         x = pending.pop()

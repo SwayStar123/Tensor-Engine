@@ -377,7 +377,7 @@ def test_a_requirement_compares_with_its_bound_in_python_and_lean():
 
 def test_the_lean_channels_are_the_ones_the_protocol_documents():
     """Every change channel (`rules.Channel`) is documented in the protocol, and the hand-written model names no other."""
-    protocol = TARGET.with_name("Protocol.lean").read_text(encoding="utf-8")
+    protocol = TARGET.with_name("Query.lean").read_text(encoding="utf-8")
     documented = set(re.findall(r"`([a-z_]+)`", re.search(r"Context keys: channel \(([^)]*)\)", protocol).group(1)))
     assert documented == {c.value for c in rules.Channel}
     sources = "".join(p.read_text(encoding="utf-8") for p in TARGET.parent.glob("*.lean") if p != TARGET)
@@ -607,7 +607,7 @@ def test_fixed_sums_read_the_producer_of_each_input(eps, fixed):
 
 
 def test_only_the_copies_the_protocol_carries_are_generated_for_lean():
-    """Lean reads each input's copy deviation and fixed sums along attrs[copy_axis] (`Rules/Protocol.lean`): another
+    """Lean reads each input's copy deviation and fixed sums along attrs[copy_axis] (`Rules/Query.lean`): another
     attribute fails at generation, not in a rule the model silently misreads."""
     assert expr(Deviation(1, "copy_axis", NOTHING)) == "(.deviation 1 \"copy_axis\" .none)"
     assert cond(DeviatingAlong("copy_axis")) == '(.deviatingAlong "copy_axis")'

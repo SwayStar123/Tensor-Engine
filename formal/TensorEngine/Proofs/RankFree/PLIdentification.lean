@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.Programs.Measurable.PLLimit
-import TensorEngine.Proofs.Programs.Outer.Vstat
 import TensorEngine.Proofs.RankFree.PLClamp
 
 open MeasureTheory

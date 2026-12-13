@@ -1,15 +1,9 @@
-/- The induction invariant of Theorems A and B (P76 §5.1, (5.1)–(5.3), §6.4; gap G5a) and its base case.
-
-   At prefix length k, for the resampled program of a design on the iid array: prefix events Ω_z with
-   P(Ω_zᶜ) = O(m_z⁻ˢ) for every s on which the rows are restrictedly absolutely continuous w.r.t. the limit law μ_k
-   ((5.1)–(5.2)), and the rate O(m_z⁻ˢ) for every s and every window-o average of every Borel test in a class T that
-   reads only window o ((5.3) at every order, P76 takes s = 2; polynomially bounded for Theorem A, controlled for
-   Theorem B), all eventually along the design's filter. The empty prefix satisfies it with Ω_z = everything
-   (`prefixInvariant_zero`). -/
+/- Active-window deviations and restricted absolute continuity on resampled prefixes. -/
 import TensorEngine.Proofs.Programs.Measurable.ACZero
 import TensorEngine.Proofs.Programs.Measurable.Design
+import TensorEngine.Proofs.Programs.Measurable.SmoothStar
 
-open MeasureTheory ProbabilityTheory
+open Finset MeasureTheory ProbabilityTheory
 open scoped ENNReal
 
 noncomputable section
@@ -19,42 +13,73 @@ namespace TensorEngine.Programs.Measurable
 open TensorEngine.Programs
 
 variable {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {σ : ℕ → ℝ} {φ : (k : ℕ) → (Fin k → ℝ) → ℝ}
-  {θ : ℕ → ℝ} (D : Design mat tr σ φ θ) (T : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop)
+  {θ : ℕ → ℝ} (D : Design mat tr σ φ θ)
 
 /-- The deviation event {|winAvg_(r_z(o)) f(g_i) − E_μ_k f| ≥ ε} of the resampled program's rows at z. -/
 def devEvent (k : ℕ) (z : D.ι) (o : D.O) (f : (Fin k → ℝ) → ℝ) (ε : ℝ) : Set (Fin (D.N z) → Fin k → ℝ) :=
   {E | ε ≤ |winAvg (D.r z o) (fun i => f (GenX.resGen mat tr (D.X z) k E i)) - ∫ u, f u ∂(limLaw mat tr σ φ θ k)|}
 
-/-- (5.1)–(5.2) at prefix length k: prefix events Ω_z, with P(Ω_zᶜ) = O(m_z⁻ˢ) for every s, on which the rows are
-    restrictedly absolutely continuous w.r.t. μ_k. -/
-def PrefixEvent (k : ℕ) : Prop :=
-  ∃ Ω : ∀ z, Set (Fin (D.N z) → Fin k → ℝ), (∀ z, MeasurableSet (Ω z)) ∧
-    D.Rate (fun z => Limits.weightLaw (D.N z) k (Ω z)ᶜ) ∧
-    ∀ z, RestrictedAC (Limits.weightLaw (D.N z) k) (limLaw mat tr σ φ θ k) (Ω z)
-      fun i E => GenX.resGen mat tr (D.X z) k E i
+/-- Fixed-test calibration of every prefix on the original resampling space. -/
+def Design.polyRates : Prop :=
+  ∀ k (f : (Fin k → ℝ) → ℝ), Measurable f → PolyBounded f → ∀ o : D.O, D.Adm o f → ∀ ε : ℝ, 0 < ε →
+    Rate.FilterRate D.F D.m fun z => Limits.weightLaw (D.N z) k (devEvent D k z o f ε)
 
-/-- **The induction invariant** at prefix length k for the tests of class T (P76 (5.1)–(5.3)), each on its window. -/
-structure PrefixInvariant (k : ℕ) : Prop where
-  event : PrefixEvent D k
-  rate : ∀ f : (Fin k → ℝ) → ℝ, Measurable f → T k f → ∀ o : D.O, D.Adm o f → ∀ ε : ℝ, 0 < ε →
-    D.Rate fun z => Limits.weightLaw (D.N z) k (devEvent D k z o f ε)
+variable {D}
 
-/-- **Base case**: the empty prefix (every row is the empty vector, μ_0 = δ). -/
-theorem prefixInvariant_zero : PrefixInvariant D T 0 := by
-  have hrow : ∀ {n : ℕ} (X : GenX.InMap) (E : Fin n → Fin 0 → ℝ) i, GenX.resGen mat tr X 0 E i = Fin.elim0 :=
-    fun _ _ _ => Subsingleton.elim _ _
-  refine ⟨⟨fun _ => Set.univ, fun _ => MeasurableSet.univ, fun _ => ⟨0, ENNReal.zero_ne_top,
-    Filter.Eventually.of_forall fun z => by simp⟩, fun z B hB h0 i => ?_⟩,
-    fun f _ _ o _ ε hε _ => ⟨0, ENNReal.zero_ne_top, Filter.Eventually.of_forall fun z => ?_⟩⟩
-  · rw [limLaw, Measure.dirac_apply' _ hB, Set.indicator_apply_eq_zero] at h0
-    have hB0 : Fin.elim0 ∉ B := fun h => one_ne_zero (h0 h)
-    simp [hrow, hB0]
-  · have hempty : devEvent D 0 z o f ε = ∅ := by
-      ext E
-      simp only [devEvent, hrow, winAvg_const (D.r_pos z o) (D.r_le z o), limLaw,
-        integral_dirac, sub_self, abs_zero, Set.mem_ofPred_eq, Set.mem_empty_iff_false, iff_false, not_le]
-      exact hε
-    simp [hempty]
+lemma measurableSet_devEvent {k : ℕ} (z : D.ι) (o : D.O) {f : (Fin k → ℝ) → ℝ} (hf : Measurable f) (ε : ℝ) :
+    MeasurableSet (devEvent D k z o f ε) :=
+  measurableSet_le measurable_const (continuous_abs.measurable.comp ((measurable_winAvg _ fun i =>
+    hf.comp ((measurable_pi_apply i).comp (GenX.measurable_resGen mat tr _ (D.meas z) k))).sub_const _))
+
+lemma lt_of_not_mem_devEvent {k : ℕ} {z : D.ι} {o : D.O} {f : (Fin k → ℝ) → ℝ} {ε : ℝ}
+    {E : Fin (D.N z) → Fin k → ℝ} (h : E ∉ devEvent D k z o f ε) :
+    |winAvg (D.r z o) (fun i => f (GenX.resGen mat tr (D.X z) k E i)) - ∫ u, f u ∂(limLaw mat tr σ φ θ k)| < ε :=
+  not_le.1 h
+
+lemma weightLaw_initCol_compl {n k : ℕ} {S : Set (Fin n → Fin k → ℝ)} (hS : MeasurableSet S) :
+    Limits.weightLaw n (k + 1) (initCol ⁻¹' S)ᶜ = Limits.weightLaw n k Sᶜ := by
+  rw [← Set.preimage_compl, ← Measure.map_apply (measurable_initCol n k) hS.compl, weightLaw_map_initCol]
+
+lemma weightLaw_initCol_preimage {n k : ℕ} {S : Set (Fin n → Fin k → ℝ)} (hS : MeasurableSet S) :
+    Limits.weightLaw n (k + 1) (initCol ⁻¹' S) = Limits.weightLaw n k S := by
+  rw [← Measure.map_apply (measurable_initCol n k) hS, weightLaw_map_initCol]
+
+variable (D) in
+/-- Eventually along F, every κ_a with a < K is within η of 1. -/
+lemma Design.eventually_κ (K : ℕ) {η : ℝ} (hη : 0 < η) : ∀ᶠ z in D.F, ∀ a ∈ range K, |D.κ z a - 1| < η :=
+  (Filter.eventually_all_finset _).2 fun a _ =>
+    ((D.gram a).eventually (Metric.ball_mem_nhds 1 hη)).mono fun z hz => by
+      simpa [Design.κ, Design.oIn, Real.dist_eq] using hz
+
+/-- The rows of the opposite-class inputs: weight ω_U on the window of the output of k, 0 below. -/
+lemma xin_opp (z : D.ι) {k : ℕ} (G : Fin (D.N z) → Fin k → ℝ) {t : ℕ} (ht : cls mat tr t = oppClass mat tr k)
+    (i : Fin (D.N z)) : GenX.xin (D.X z) G t i =
+      (if (i : ℕ) < D.r z (D.oOut k) then D.ω z (oppClass mat tr k) else 0) * inp σ φ k t (G i) := by
+  rw [D.weighted, ← D.oIn_opp ht, Design.oIn, ht]
+
+variable (D) in
+/-- The regressors (Y, U) of instruction k read only the window of k's output. -/
+lemma regVec_congr {k : ℕ} (ν : Measure (Fin k → ℝ)) {u v : Fin k → ℝ}
+    (h : ∀ j : Fin k, D.oOut j = D.oOut k → u j = v j) : regVec mat tr σ φ ν u = regVec mat tr σ φ ν v := by
+  unfold regVec
+  congr 1
+  funext i
+  cases i with
+  | inl j =>
+    exact D.adm_eg k j u v fun l hl => h l (hl.trans (D.oOut_eq (mem_retained_iff.1 j.2).2.1))
+  | inr t =>
+    exact D.adm_inp k t u v fun l hl => h l (hl.trans (D.oIn_opp (mem_retained_iff.1 t.2).2.1))
+
+/-- A test at k + 1 reading the window of k's output reads the prefix through that window. -/
+lemma Design.Adm.snoc_congr {k : ℕ} {f : (Fin (k + 1) → ℝ) → ℝ} (hf : D.Adm (D.oOut k) f) {u v : Fin k → ℝ}
+    (h : ∀ j : Fin k, D.oOut j = D.oOut k → u j = v j) (y : ℝ) :
+    f (Fin.snoc (α := fun _ => ℝ) u y) = f (Fin.snoc (α := fun _ => ℝ) v y) :=
+  hf _ _ fun j hj => by
+    cases j using Fin.lastCases with
+    | last => simp
+    | cast l =>
+      simp only [Fin.snoc_castSucc]
+      exact h l (by simpa using hj)
 
 lemma RestrictedAC.mono {Ω α ι : Type*} [MeasurableSpace Ω] [MeasurableSpace α] {P : Measure Ω} {ν : Measure α}
     {A A' : Set Ω} {u : ι → Ω → α} (hac : RestrictedAC P ν A u) (h : A' ⊆ A) : RestrictedAC P ν A' u :=

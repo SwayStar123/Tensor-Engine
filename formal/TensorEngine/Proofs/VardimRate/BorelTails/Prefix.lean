@@ -19,6 +19,28 @@ def Cheap (H : TailScale) (bad : A.ι → ℝ≥0∞) : Prop :=
   ∃ K > (0 : ℝ), ∃ a > (0 : ℝ), ∀ᶠ z in A.F,
     bad z ≤ ENNReal.ofReal (K * Real.exp (-(a * H.eval (A.m z))))
 
+lemma exp_tail_add {K L a b x : ℝ} (hK : 0 < K) (hL : 0 < L) (hp : 0 ≤ x) :
+    ENNReal.ofReal (K*Real.exp (-(a*x))) + ENNReal.ofReal (L*Real.exp (-(b*x))) ≤
+      ENNReal.ofReal ((K+L)*Real.exp (-(min a b*x))) := by
+  rw [← ENNReal.ofReal_add (by positivity) (by positivity), add_mul]
+  exact ENNReal.ofReal_le_ofReal (add_le_add
+    (mul_le_mul_of_nonneg_left (Real.exp_le_exp.2
+      (neg_le_neg (mul_le_mul_of_nonneg_right (min_le_left _ _) hp))) hK.le)
+    (mul_le_mul_of_nonneg_left (Real.exp_le_exp.2
+      (neg_le_neg (mul_le_mul_of_nonneg_right (min_le_right _ _) hp))) hL.le))
+
+lemma rateClosed_cheap (H : TailScale) : Rate.RateClosed (Cheap A H) where
+  zero := ⟨1,one_pos,1,one_pos,Eventually.of_forall fun _ => zero_le⟩
+  mono h hf := by
+    obtain ⟨K,hK,a,ha,he⟩ := hf
+    exact ⟨K,hK,a,ha,he.mono fun z hz => (h z).trans hz⟩
+  add hf hg := by
+    obtain ⟨K,hK,a,ha,he⟩ := hf
+    obtain ⟨L,hL,b,hb,he'⟩ := hg
+    refine ⟨K+L, by positivity, min a b, lt_min ha hb, ?_⟩
+    filter_upwards [he,he'] with z hz hz'
+    exact (add_le_add hz hz').trans (exp_tail_add hK hL (H.nonneg (Nat.cast_nonneg _)))
+
 /-- Normalized resampled prefix on the padded independent innovation array. -/
 abbrev prefixRows (k : ℕ) (z : A.ι) (E : Fin (A.N z) → Fin k → ℝ) :=
   GenX.resGen mat tr (A.X z) k E

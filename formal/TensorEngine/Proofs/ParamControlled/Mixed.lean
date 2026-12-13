@@ -89,7 +89,7 @@ lemma bad_rows_mixed (hq : q = 1 ∨ q = 2) (hf : Admissible S q f m₀ z)
     simpa only [← pow_mul, V] using tight_of_cvI_prob
       (hF _ (pb_one_add_norm_pow (d*2)))
   have hD : CvI ProbRate μ (selectedAvg B (fun n ω i => D n ω i^2)) 0 := by
-    have h2 := CvI.const (μ := μ) rateIdeal_probRate 2
+    have h2 := CvI.const (μ := μ) rateClosed_probRate 2
     have hsum := (h2.mul rateIdeal_probRate (hV 2)).add rateIdeal_probRate
       (h2.mul rateIdeal_probRate hGF)
     simp only [mul_zero, add_zero] at hsum

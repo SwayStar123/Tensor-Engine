@@ -2,7 +2,6 @@
    uniformly over a feedback family. Pathwise, P71 (4.19) (`moment_gap_le`) is solved by `rec_bound`; `local_defects`,
    `mean_gap` and `moment_tables` integrate it. -/
 import TensorEngine.Proofs.VardimPL.Scalars
-import TensorEngine.Proofs.VardimPL.Transfer
 
 open MeasureTheory Finset
 
@@ -104,25 +103,19 @@ theorem classAverage_clip_le (P : FeedbackPLProgram S T L p) (hf : Limits.Pseudo
     calc _ ≤ ∑ _b : Fin T, A₀ * (1 + LK) ^ T := sum_le_sum fun b _ => hb b
       _ = _ := by rw [sum_const, card_univ, Fintype.card_fin, nsmul_eq_mul]
   have hn : 0 < N cl := hB.pos cl
-  have hn' : (0 : ℝ) < N cl := by exact_mod_cast hn
   -- The test's tail on the original rows, against the defect budget.
   have htail : |(∑ i : Fin (N cl), f (classRows S T cl N W i)) / N cl -
       (∑ i : Fin (N cl), clipTest K f (classRows S T cl N W i)) / N cl| ≤
         |Lf| * 2 ^ pf / K * defectBudget S N W T cl (pf + 2) := by
-    refine (abs_avg_sub_avg_le _ _).trans ?_
     have hpt (i : Fin (N cl)) : |f (classRows S T cl N W i) - clipTest K f (classRows S T cl N W i)| ≤
         |Lf| * 2 ^ pf / K * (1 + (∑ b : Fin T, |outMoment S N W b| +
           ∑ l, |history S cl (execute S N W T) i l|)) ^ (pf + 2) := by
       have h := clipTest_tail_le hf hK (classRows S T cl N W i)
       rw [classRows, sum_abs_append] at h
       exact h.trans_eq (by ring)
-    calc _ ≤ (∑ i : Fin (N cl), |Lf| * 2 ^ pf / K * (1 + (∑ b : Fin T, |outMoment S N W b| +
-          ∑ l, |history S cl (execute S N W T) i l|)) ^ (pf + 2)) / N cl :=
-          div_le_div_of_nonneg_right (sum_le_sum fun i _ => hpt i) hn'.le
-      _ = |Lf| * 2 ^ pf / K * ((∑ i : Fin (N cl), (1 + (∑ b : Fin T, |outMoment S N W b| +
-          ∑ l, |history S cl (execute S N W T) i l|)) ^ (pf + 2)) / N cl) := by
-          rw [← mul_sum, mul_div_assoc]
-      _ ≤ _ := mul_le_mul_of_nonneg_left (avg_one_add_pow_le N W hn (by omega)) (by positivity)
+    refine (abs_avg_sub_le hpt).trans ?_
+    rw [← mul_sum, mul_div_assoc]
+    exact mul_le_mul_of_nonneg_left (avg_one_add_pow_le N W hn (by omega)) (by positivity)
   -- The clipped test is Lipschitz in the moment gaps and the column gaps.
   have hclip : |(∑ i : Fin (N cl), clipTest K f (classRows S T cl N W i)) / N cl -
       (∑ i : Fin (N cl), clipTest K f (classRows (S.clipped K) T cl N W i)) / N cl| ≤
