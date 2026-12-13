@@ -46,9 +46,7 @@ lemma polyBounded_pick {g : Row (Fintype.card ↑(P.pos K)) → ℝ} (hp : PolyB
     (pow_le_pow_left₀ (by positivity) (by linarith [norm_pick_le_reduced (P.pos K) u]) p)
     (by positivity) (abs_nonneg _)
 
-/-- Execution-level characterisation: every (H1) test and every scalar converge at rate exactly when the
-executed inputs are exact with the limit coefficients at every zero pivot except on a fast-rate event,
-the positive-pivot coordinates concentrate at rate, and the scalars converge at rate. -/
+/-- Every (H1) test and scalar converge at rate iff executed zero pivots are fast-exact, positive pivots concentrate and scalars converge. -/
 theorem borel_feedback_exec_iff (h : Standing P K) :
     ((∀ F : Row K × Row L → ℝ, H1 (P.pop K).law (P.pop K).θ F → TestRate P (fun _ => Set.univ) F) ∧
       ScalarRate (k := K) P (fun _ => Set.univ)) ↔

@@ -26,7 +26,9 @@ lemma measurable_violation (P : Program M L) (k K : ℕ) : Measurable (violation
     measurable_const measurable_const
 
 lemma polyBounded_violation (P : Program M L) (k : ℕ) : PolyBounded (violation P k (K := K)) :=
-  ⟨1, 0, fun u => by unfold violation; split_ifs <;> simp⟩
+  ⟨1, 0, fun u => by
+    unfold violation
+    split_ifs <;> simp⟩
 
 /-- At a zero pivot the population row obeys the limit regression almost surely. -/
 lemma center_violation (h : Standing P K) {k : ℕ} (hk : k < K) (hz : P.pivot k = 0) :
@@ -139,7 +141,9 @@ theorem failRate (h : Standing P K)
     ⟨((mem_same_iff h hk).1 ha).1.trans hk, ((mem_same_iff h hk).1 ha).2.2⟩
   obtain ⟨lam, hlam, hpd'⟩ := pop_gram_lower h hSK
   have hpd : ∀ v : ℕ → ℝ, lam * ∑ a ∈ S, v a ^ 2 ≤ ∑ a ∈ S, ∑ b ∈ S, v a * v b * popGramEntry P K a b :=
-    fun v => by rw [← integral_combo_sq h]; exact hpd' v
+    fun v => by
+      rw [← integral_combo_sq h]
+      exact hpd' v
   set M₄ : ℝ := (∫ u, normFour S u ∂(P.pop K).law) + 1 with hM₄
   have hM4 : 0 < M₄ := by
     have : 0 ≤ ∫ u, normFour S u ∂(P.pop K).law := integral_nonneg fun u => sq_nonneg _
