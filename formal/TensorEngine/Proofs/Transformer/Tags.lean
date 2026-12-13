@@ -5,7 +5,8 @@
    Labels per layer l, head h, positions p, r and output o: the stream `x l p` and its mean square `msx`; per layer the
    norm output `a`, the uses `q` `k` `v`, the score moments `s`, the head output `A`, the use `o`, the mid stream `y`
    (`msy`), the norm output `b`, the uses `hid` `dn`; then `z` and the output moments `f`. Ranks: block l at
-   12 l + (0..11), top at 12 L + (2, 3); the numbering is (rank, injective encoding) (`AttnNet.Numbering.ofKey`). -/
+   12 l + (0..11), top at 12 L + (2, 3); the numbering is `AdamNet.numbering`. -/
+import TensorEngine.Proofs.AdamNet.Numbering
 import TensorEngine.Proofs.AttentionLimit.Classes
 
 open Finset
@@ -78,12 +79,6 @@ def rk : FTag L H S O → ℕ
   | z _ => 12 * L + 2
   | f _ _ => 12 * L + 3
 
-/-- An injective encoding (the tie-break within a rank). -/
-def enc (a : FTag L H S O) : ℕ := Fintype.equivFin (FTag L H S O) a
-
-lemma enc_inj : Function.Injective (enc (L := L) (H := H) (S := S) (O := O)) :=
-  Fin.val_injective.comp (Fintype.equivFin _).injective
-
 /-- A sum over all tags is the sum over the constructors. -/
 lemma sum_univ {M : Type} [AddCommMonoid M] (g : FTag L H S O → M) : ∑ t, g t =
     (∑ l, ∑ p, g (x l p)) + ((∑ l, ∑ p, g (msx l p)) + ((∑ l, ∑ p, g (a l p)) +
@@ -106,9 +101,9 @@ lemma sum_univ_succ {M : Type} [AddCommMonoid M] (g : FTag L H S O → M) : ∑ 
 
 end FTag
 
-/-- The numbering of the forward instructions by (rank, encoding). -/
+/-- The numbering of the forward instructions by rank. -/
 def fnumbering (L H S O : ℕ) : AttnNet.Numbering (FTag L H S O) :=
-  AttnNet.Numbering.ofKey FTag.rk FTag.enc_inj
+  AdamNet.numbering FTag.rk
 
 @[simp] lemma fnumbering_rk (L H S O : ℕ) : (fnumbering L H S O).rk = FTag.rk := rfl
 

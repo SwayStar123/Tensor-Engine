@@ -9,6 +9,7 @@
    instruction c is pushed into it (`FE.vjpRow`, `vjpVec`, `vjpMom`); a row's adjoint sums them over the instructions
    that read it, a moment's adjoint is its loss partial plus its terms' coefficients times their pair moments. -/
 import TensorEngine.Proofs.AdamNet.Defs
+import TensorEngine.Proofs.AdamNet.Numbering
 import TensorEngine.Proofs.AttentionLimit.Classes
 
 open Finset
@@ -229,15 +230,11 @@ def grk : F.GTag → ℕ
   | .inl (.tu a) => F.R + 3 * (F.R - F.N.rk a) + 1
   | .inr ⟨c, _⟩ => F.R + 3 * (F.R - F.N.rk c) + 2
 
-omit [DecidableEq Tag] [DecidableEq Vec] in
-lemma genc_inj : Function.Injective fun a : F.GTag => (Fintype.equivFin F.GTag a : ℕ) :=
-  Fin.val_injective.comp (Fintype.equivFin _).injective
-
 variable [DecidableEq Mat]
 
 /-- The generated network. -/
 def net : Net F.GTag Mat Vec where
-  N := AttnNet.Numbering.ofKey F.grk F.genc_inj
+  N := numbering F.grk
   ins := F.gins
   mgrad := F.gmgrad
   vgrad := F.gvgrad
