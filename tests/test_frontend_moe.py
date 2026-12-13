@@ -17,6 +17,7 @@ from tensor_engine.assumptions import LOSS_INVARIANT_PARAMETER
 from tensor_engine.dual import DUAL
 from tensor_engine.errors import FrontendError
 from tensor_engine.frontend import _Recorder, _check_graph, _record, _symbolic_trace, node_block, trace
+from tensor_engine.fx_ops import Recorded
 from tensor_engine.graph import Graph
 from tensor_engine.primitives.grouped import grouped_linear
 from tensor_engine.primitives.route import route
@@ -186,7 +187,7 @@ def test_the_route_rewrite_keeps_its_nodes_in_their_block():
     depths; P420 vitmoe's conformance located a grouped member at another block's node)."""
     x = TOKENS(None)
     gm = _symbolic_trace(_Stacked(), x)
-    canonical_routes(gm, _record(gm, x))
+    canonical_routes(gm, Recorded(_record(gm, x)))
     rewritten = [n for n in gm.graph.nodes if n.target in (route, grouped_linear)]
     assert all(node_block(n, {"blocks": frozenset()}) == ("blocks", "0") for n in rewritten) and rewritten
 
