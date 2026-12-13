@@ -290,7 +290,7 @@ def Expr.kinkFree (np nv b : Nat) : Expr → Bool
 def Prog.unshared (p : Prog) : Bool :=
   decide (p.forward ≤ p.instrs.length) && p.instrs.all (fun i => decide (i.mat < p.mats.length)) &&
   (List.finRange p.instrs.length).all fun i => (List.finRange p.instrs.length).all fun j =>
-    !decide (i.val < j.val ∧ p.instrs[i].mat = p.instrs[j].mat) || decide (i.val < p.forward ∧ p.forward ≤ j.val)
+    decide (i.val < j.val → p.instrs[i].mat = p.instrs[j].mat → i.val < p.forward ∧ p.forward ≤ j.val)
 
 /-- Every forward instruction has a `scale` below `params.length` and reads a Gaussian pre-activation, through at most one map. -/
 def Prog.gaussFwd (p : Prog) : Bool :=
@@ -298,8 +298,8 @@ def Prog.gaussFwd (p : Prog) : Bool :=
     decide (p.forward ≤ i.val) ||
       (decide (p.instrs[i].scale < p.params.length) && p.instrs[i].input.pre p.params.length p.vecs.length i)
 
-/-- The forward pass is `gaussFwd`, the readout reads no VJP, and every relu VJP reads a Gaussian pre-activation
-    (a forward G-var or an initial-vector column, or a sum of distinct ones). -/
+/-- Includes `gaussFwd`; the readout reads no VJP, and every relu VJP reads a Gaussian pre-activation (a forward
+    G-var or an initial-vector column, or a distinct-leaf sum of them). -/
 def Prog.kinkFree (p : Prog) : Bool :=
   p.gaussFwd && p.readout.vjpFree &&
   (List.finRange p.instrs.length).all
