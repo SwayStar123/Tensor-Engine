@@ -228,6 +228,15 @@ def _contradicted_layout():
     return g.norm(x, "n", gain=False, over=Reduction.of(g, (e,), "n", ((3,), 4))).producer
 
 
+def _channel_first_layer_norm():
+    """The default reduction over c on a channel-first layout (batch, c, positions): the kernel reduces the last axis."""
+    g = Graph()
+    c = g.dim("c")
+    x = g.input("x", c, encoding=DENSE)
+    x.layout = ("batch", c, 4)
+    return g.norm(x, "n").producer
+
+
 def _gain_off_the_trailing_axis():
     """The channel at axis 1 of (batch, c, h, w) reduced with the positions, its gain multiplied along the last axis
     by the kernel (no channel axis recorded)."""
@@ -246,6 +255,6 @@ ADVERSARIAL = {"norm_one_of_two_position_axes": _norm_over_one_position_axis, "n
 divisor or a custom backward, run by `tests/test_defn.py` against their kernels."""
 
 
-REFUSING = {"layout_contradicts_the_reduction": _contradicted_layout, "gain_off_the_trailing_axis":
-            _gain_off_the_trailing_axis}
+REFUSING = {"layout_contradicts_the_reduction": _contradicted_layout, "channel_first_layer_norm":
+            _channel_first_layer_norm, "gain_off_the_trailing_axis": _gain_off_the_trailing_axis}
 """name -> () -> a norm op whose term is refused (its reduction's or gain's named axes do not hold what they name)."""
