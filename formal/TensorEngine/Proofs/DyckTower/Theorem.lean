@@ -1,9 +1,7 @@
-import TensorEngine.Proofs.DyckTower.Path
-import TensorEngine.Proofs.DyckTower.Stable
-import TensorEngine.Proofs.DyckTower.Witness
 import TensorEngine.Proofs.DyckTower.Identify
 import TensorEngine.Proofs.DyckTower.Matrix
 import TensorEngine.Proofs.DyckTower.Slice
+import TensorEngine.Proofs.DyckTower.Stable
 
 open MeasureTheory ProbabilityTheory Finset Filter
 open scoped ENNReal Topology
