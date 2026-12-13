@@ -12,7 +12,7 @@ namespace TensorEngine.BorelFeedback
 
 open TensorEngine.Programs
 open TensorEngine.Programs.Measurable (PolyBounded abs_eg_le measurable_eg)
-open TensorEngine.Rate (FastRate)
+open TensorEngine.Rate (FastRate rateClosed_fastRate)
 
 variable {M L K : ℕ} {P : Program M L}
 

@@ -9,7 +9,7 @@ namespace TensorEngine.BorelFeedback
 
 open TensorEngine.Programs
 open TensorEngine.Programs.Measurable (PolyBounded)
-open TensorEngine.Rate (FastRate)
+open TensorEngine.Rate (FastRate rateClosed_fastRate)
 
 /-- Finite sums of fast rates are fast. -/
 lemma fastRate_finset_sum {ι : Type*} (S : Finset ι) {a : ι → ℕ → ℝ≥0∞} (h : ∀ i ∈ S, FastRate (a i)) :
