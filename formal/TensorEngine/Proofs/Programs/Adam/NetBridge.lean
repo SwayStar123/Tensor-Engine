@@ -1,8 +1,8 @@
 /- The limit rows of the Adam MLP are those of the batch MLP at B = d = 1. The batch program has one more instruction
    (the transposed use of the last step, unread by the MLP), so the limits agree below the MLP's horizon
    (`limit_horizon`). -/
+import TensorEngine.Proofs.AdamBatch.NetBridge
 import TensorEngine.Proofs.AdamNet.Horizon
-import TensorEngine.Proofs.AdamBatch.Consistent
 import TensorEngine.Proofs.Programs.Adam.BatchRows
 import TensorEngine.Proofs.Programs.Adam.Consistent
 

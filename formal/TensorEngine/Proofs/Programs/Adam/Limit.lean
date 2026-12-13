@@ -14,12 +14,11 @@
    A Lipschitz act' is the step-free expression `fnE act' (var 0)`, with no kink: `adam_out_limit`,
    `adam_net_avg_limit` (act need not be bounded). -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.Programs.Adam.CloseInd
-import TensorEngine.Proofs.Programs.Adam.Exist
-import TensorEngine.Proofs.Programs.Adam.LimOut
 import TensorEngine.Proofs.AdamBatch.LimOut
-import TensorEngine.Proofs.Programs.Adam.NetBridge
 import TensorEngine.Proofs.NetLaw.AdamBatch
+import TensorEngine.Proofs.Programs.Adam.CloseInd
+import TensorEngine.Proofs.Programs.Adam.LimOut
+import TensorEngine.Proofs.Programs.Adam.NetBridge
 
 open MeasureTheory ProbabilityTheory Filter Finset Topology
 

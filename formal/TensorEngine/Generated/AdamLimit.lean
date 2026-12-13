@@ -2,7 +2,6 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/AdamLimit.lean. -/
 import Mathlib.Data.Real.Sign
 import TensorEngine.Proofs.Programs.Adam.Eps0SignProg
-import TensorEngine.Proofs.Programs.Adam.Pivots
 
 namespace TensorEngine
 

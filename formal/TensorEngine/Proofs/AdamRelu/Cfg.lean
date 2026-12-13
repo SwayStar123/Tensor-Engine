@@ -1,5 +1,6 @@
 /- The relu MLP configuration of the Adam limit claims (`Generated/AdamRelu.lean`). -/
-import TensorEngine.Proofs.Programs.Adam.IdealPL
+import TensorEngine.Proofs.Programs.Adam.Defs
+import TensorEngine.Proofs.Programs.NonSmooth.Defs
 
 noncomputable section
 

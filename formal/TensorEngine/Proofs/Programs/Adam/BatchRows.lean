@@ -1,8 +1,6 @@
 /- The Adam MLP of `Defs.lean` is the batch MLP of `AdamBatch` at B = d = 1 and x_0 = (1): the configuration, the
    outer functions, the row functions, the ideal events and the executed run. -/
 import TensorEngine.Proofs.AdamBatch.Congr
-import TensorEngine.Proofs.AdamBatch.NetRun
-import TensorEngine.Proofs.Programs.Adam.Congr
 import TensorEngine.Proofs.Programs.Adam.Exec
 
 open Finset

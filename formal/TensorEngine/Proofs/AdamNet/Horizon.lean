@@ -1,6 +1,5 @@
 /- Appending an unread trailing instruction to a program leaves the limit of the earlier stages unchanged. -/
 import TensorEngine.Proofs.AdamNet.MatVal
-import TensorEngine.Proofs.Programs.Stein
 import TensorEngine.Proofs.Programs.General.X.MCalc
 
 open MeasureTheory
