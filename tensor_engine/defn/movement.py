@@ -206,6 +206,12 @@ def winner_source(op, node):
     return x
 
 
+def missing_winner(op, out):
+    """Some window may select only padding, making its maximum negative infinity."""
+    return any(isinstance(t, term.Red) and t.first is not None and winner_source(op, t) is None
+               for t in term.walk(out))
+
+
 def repeated_axes(out):
     """The inverse incidence of an insertion or a whole-axis repeat, cutting at its operand."""
     x = out

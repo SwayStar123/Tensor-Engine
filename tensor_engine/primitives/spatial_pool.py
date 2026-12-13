@@ -177,8 +177,7 @@ class SpatialPool(Primitive):
         config = op.attrs["spatial_pool"]
         covered = "max" not in config["kind"] and covers(config, op.attrs["input_shape"][2:])
         out = self.defn(op).out
-        unsure = any(isinstance(t, term.Red) and t.first is not None and movement.winner_source(op, t) is None
-                     for t in term.walk(out))
+        unsure = movement.missing_winner(op, out)
         return IndexMap((Map(("window", covered), "top", unsure=unsure),), None)
 
     def local_along(self, op, dim, index):

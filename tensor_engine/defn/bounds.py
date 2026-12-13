@@ -523,8 +523,7 @@ def _physical(out, op, x):
     shape = op.attrs["input_shape"]
     placed = shape and feature_axes(op.inputs[0]) == (1 - len(shape),)
     if total := movement.pooling(out):
-        from ..primitives.spatial_pool import _may_be_empty
-        if isinstance(out, Red) and out.how == "max" and _may_be_empty(op):
+        if movement.missing_winner(op, out):
             return no_rule(op, "max pooling may return -inf on an all-padding window")
         if not placed:
             return no_rule(op, "no bound derived: no layout places its input's channels on the axis it pools")
