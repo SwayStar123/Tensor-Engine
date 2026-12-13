@@ -74,11 +74,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   desideratum terms, and partial inputs' attained changes (`mul`'s `Ashared`). Use attained changes as witnesses for
   nondegenerate reads when the forward scale falls short. A member premise is stated, not derived.
   Remaining decisions: init coherence beyond parameter-side sums
-  (attention scores' `contract`), the premise bugs E1/E2 holding mlp's sigmas, a contraction's share in an
-  upper-bound row, update attainment's witnesses (`bound_types.typed_run`) and per-input claim reading. A flat row
+  (attention scores' `contract`), a contraction's share in an upper-bound row, update attainment's witnesses (`bound_types.typed_run`) and per-input claim reading. A flat row
   reading the core's rank cap requires no rank premise in `Rests`, polar Muon states none and a declared cap states no
   `CAPPED_RANK_GRADIENT`: state and require them before such rows count as certified. Union pieces; the replay lemma
   beyond `Expr.substFrag`; credit following certification; then DeepSeek-V4.1 and K3 on the same emitter.
+  Attend's attained change is refused (its lower replay reads `mul_delta`'s two upper-only first-order terms): rest it
+  only on the attained `dx0·dx1` term, the other two dropped (`dropOver`) and `change terms not anticorrelated`
+  stated (739046c6).
   → `research/derivation_certificates.md`
 - **R3 The complete Tensor Programs Master Theorems in Lean (task 136).** Remaining G5 questions: general necessity
   with zero pivots and transposes, and the sharp width region beyond bounded Stein ratios. For G9 the sharp

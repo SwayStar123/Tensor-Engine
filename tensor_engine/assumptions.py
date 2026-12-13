@@ -350,7 +350,8 @@ class Decision(Choice):
     """How the engine decided an obligation in place of stating it (`Decided`)."""
     DERIVED = "derived"     # derived from the graph and descriptors
     BOUNDED = "bounded"     # replaced by a sound bound, the rules reported not maximal
-    FAILED = "failed"       # the decision failed: counted unchecked
+    UNDECIDED = "undecided" # the engine could not decide it: it stays stated, counted unchecked
+    FAILED = "failed"       # the decision failed or refuted it: counted unchecked
 
 
 @dataclass(frozen=True)

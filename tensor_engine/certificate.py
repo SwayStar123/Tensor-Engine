@@ -264,6 +264,8 @@ def _decisions(d, lexes):
                 if (name := non_lazy_tensor(t).name) in scoped:
                     scoped[name].append(token(mono(Mono.from_dict(rates))))
     for item in d.decided:
+        if item.outcome is Decision.UNDECIDED:      # not decided: the premise stays stated
+            continue
         if item.outcome is not Decision.FAILED:
             yield item.name, _deciders(item.reason)
         elif item.name in scoped:

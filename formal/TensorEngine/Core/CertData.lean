@@ -267,8 +267,8 @@ structure Replayed where
   frag : Bool
   attained : Bool
   premises : List String                 -- premises of the selected attainment witnesses
-  /-- The upper claims it reads, each shown attained (`attainedAt`): their witnesses' premises; none if one is not. -/
-  upperOn : Option (List String)
+  /-- The upper claims it reads, each shown attained (`attainedAt`): their witnesses' premises, else the first not. -/
+  upperOn : Except String (List String)
   regimes : List RegimeRead
   over : List String
   /-- An over-stated part was dropped (`Expr.dropOver`): its terms are a lower bound, not the change. -/
@@ -323,16 +323,12 @@ def restsOn (c : Cert) (op : Nat) (claims : List String) : List (String × Strin
     !(c.indep.getD op false && independentPremises.contains premise)
 
 /-- Why the (claim, premise) pairs a replay of op `op` rests on are not all stated for it (`none`: they are). A
-    premise the engine's Python decided (not failed) is not stated, even if also listed stated, unless discharged at
-    this use. -/
+    premise the engine's Python decided is not stated, even if also listed stated, unless discharged at this use. -/
 def unstated (c : Cert) (op : Nat) (rests : List (String × String)) : Option Rejection :=
   let out := ((c.ops[op]?).map (·.out)).getD ""
-  -- a failed decision leaves the premise to its statement (`backward_scale.decided`: the regime stays stated)
-  let decided := fun (p : String) =>
-    (c.decided.lookup p).filter fun how => !(how == "failed" || how.startsWith "failed:")
-  let missing := rests.find? fun (_, premise) => !c.statedFor out premise || (decided premise).isSome
+  let missing := rests.find? fun (_, premise) => !c.statedFor out premise || (c.decided.lookup premise).isSome
   missing.map fun (claim, premise) =>
-    match decided premise with
+    match c.decided.lookup premise with
     | some how =>
       let also := if c.statedFor out premise then ", and listed stated" else ""
       let why := if independentPremises.contains premise then "not shown by the core at this use"
