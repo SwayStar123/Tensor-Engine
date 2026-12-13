@@ -231,6 +231,27 @@ theorem two_use_law (ha : 0 < a) (hb : 0 < b) {h : ℝ → ℝ} (hh : Measurable
     unfold mixture meanProd meanSq
     fun_prop
   refine map_prod_congr (stdPi a) _ _ hF hF' fun g => ?_
-  sorry
+  let T : (Fin b → ℝ) → (Fin a → ℝ) × (Fin b → ℝ) := fun x =>
+    (g, fun j => √((a : ℝ) / b) * meanProd h g + x j)
+  let X : (Fin a × Fin b → ℝ) → Fin b → ℝ := fun ω j => (∑ i, h (g i) * rowPerp b ω (i, j)) / √(a : ℝ)
+  let Y : (Fin b → ℝ) → Fin b → ℝ := fun z j => √((∑ i, h (g i) ^ 2) / a) * (z j - (∑ k, z k) / b)
+  have hT : Measurable T := by
+    unfold T
+    fun_prop
+  have hXm : Measurable X := by
+    unfold X rowPerp
+    fun_prop
+  have hY : Measurable Y := by
+    unfold Y
+    fun_prop
+  have hfib := perp_fiber_law hb ha fun i => h (g i)
+  calc (Measure.map (rowPerp b) (stdG (Fin a × Fin b))).map (fun B => F (g, B))
+      = ((stdG (Fin a × Fin b)).map X).map T := by
+        rw [Measure.map_map hT hXm, Measure.map_map (hF.comp measurable_prodMk_left) measurable_rowPerp]
+        rfl
+    _ = ((stdPi b).map Y).map T := by rw [hfib]
+    _ = (stdPi b).map (fun z => (g, mixture h g z)) := by
+        rw [Measure.map_map hT hY]
+        rfl
 
 end TensorEngine.WidthRegion
