@@ -86,6 +86,14 @@ lemma causalSoftmaxRow_masked {T : ℕ} (q : Fin T) (s : Fin T → ℝ) (k : Fin
     causalSoftmaxRow q s k = 0 := by
   rw [causalSoftmaxRow_eq]; simp only [hk, ↓reduceIte]
 
+/-- A causal softmax row weights its own position. -/
+lemma softmax_diag_pos {T : ℕ} (p : Fin T) (sc : Fin T → ℝ) : 0 < causalSoftmaxRow p sc p := by
+  rw [causalSoftmaxRow_eq]
+  simp only [le_refl, ↓reduceIte]
+  refine div_pos (Real.exp_pos _) (lt_of_lt_of_le (by simpa using Real.exp_pos (sc p))
+    (Finset.single_le_sum (f := fun j => if j ≤ p then Real.exp (sc j) else 0)
+      (fun j _ => by split_ifs <;> positivity) (Finset.mem_univ p)))
+
 /-- Σ_k P_k (v_k - D)² = Σ_k P_k v_k² - D², D = Σ_j v_j P_j (the weights sum to one). -/
 lemma causalSoftmax_weighted_var {T : ℕ} (q : Fin T) (s v : Fin T → ℝ) :
     ∑ k, causalSoftmaxRow q s k * (v k - ∑ j, v j * causalSoftmaxRow q s j) ^ 2

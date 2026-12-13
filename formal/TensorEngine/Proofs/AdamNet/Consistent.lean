@@ -6,8 +6,7 @@
    outer average of that use: E Q_t(x, oRow ξ) (`Form`). A consistent family of Lipschitz outer functions exists
    (`consistent_star`, `outerPL_star`): `Ostar` is defined by recursion over the slot index (`EventRec.star`), each
    function from the limit of the program whose earlier functions are already defined (`star_fam`, from
-   `GenX.thetaStarG_congr`, `GenX.zG_lt_congr`). Its kernel Q_t = `oQ` is `Outer.Regular` (`oQ_regular`). Mirrors
-   `AttentionAdam.Consistent`. -/
+   `GenX.thetaStarG_congr`, `GenX.zG_lt_congr`). Its kernel Q_t = `oQ` is `Outer.Regular` (`oQ_regular`). -/
 import TensorEngine.Proofs.AdamNet.IdealPW
 import TensorEngine.Proofs.Programs.Adam.OuterClose
 import TensorEngine.Proofs.Programs.Adam.OuterRec
