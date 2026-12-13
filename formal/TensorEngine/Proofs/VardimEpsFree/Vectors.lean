@@ -125,7 +125,7 @@ theorem stackedAverage_cvp (P : FeedbackPLProgram S T L p) (ρ : C → ℝ) (hρ
       rw [htest]
       unfold empiricalAverage rowGap
       simp only [pow_one]
-      exact abs_avg_sub_avg_le _ _
+      exact abs_avg_sub_le (fun _ => le_rfl)
   -- The frozen program supplies the limit of the comparison average.
   have hF : CvP (fun m => law S (n m)) (fun m W => Y (n m) W)
       ((S.freeze α).realLimit ρ c (f (fun b : Fin T => α b))) :=

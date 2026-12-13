@@ -79,7 +79,7 @@ lemma exact_window_localize (h : WindowFacts P p q K) (hk : k ≤ K)
 
 /-- Before a live exact update, its full padded input lies in the empirical
     retained span on a Borel event whose excluded probability has every rate. -/
-lemma family_exact_input_cutoff (hD : WindowRateAlgebra D)
+lemma family_exact_input_cutoff (hD : Rate.RateClosed D.rate)
     (h : WindowFacts P p (.hybrid dead b) K) (hk : k < K) (hz : P.pivot p k = 0) (hd : k ∉ dead)
     (S : WindowSupportFor (D := D) P v p (.hybrid dead b) k)
     (hr : HybridReconstructionFor (D := D) P v p S)

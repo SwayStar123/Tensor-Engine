@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.Programs.UsedOnce
 import TensorEngine.Proofs.RankFree.ThresholdRegular
 
 open MeasureTheory Filter Topology

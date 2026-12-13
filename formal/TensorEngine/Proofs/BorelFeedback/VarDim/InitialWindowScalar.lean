@@ -222,7 +222,7 @@ lemma uniform_stageZero_scalar_rates (h : Valid P p q K) {J : Finset (Fin L)} {B
     Limits.weightLaw (Width z.1) 0 (familyRestrict (P := P) (v := v) (p := p) D q z 0 ∩
       {E | ε ≤ ‖P.scalarsWith z.1 (D.seed z) (familyResampled (P := P) (v := v) D z E) -
         (P.pop p 0).θ‖}))
-  apply uniformSeedRate_mono _ hG
+  apply (rateClosed_uniformSeed F B x₀).mono _ hG
   intro z
   obtain ⟨n,x⟩ := z
   by_cases hx : ε ≤ ‖stageZeroScalar P J x - stageZeroScalar P J x₀‖

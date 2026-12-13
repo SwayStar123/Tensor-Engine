@@ -1,5 +1,6 @@
 import TensorEngine.Proofs.BorelFeedback.VarDim.ControlledEnvelope
 import TensorEngine.Proofs.BorelFeedback.VarDim.ForwardGaussian
+import TensorEngine.Proofs.Programs.Measurable.ControlledSmoothing
 import TensorEngine.Proofs.BorelFeedback.VarDim.Generalizations
 
 open MeasureTheory ProbabilityTheory Finset
@@ -22,12 +23,6 @@ structure CtrlData (P : Program C M L) (b : Coefficients L) (K : ℕ) : Prop whe
   core : ExactCore P unitScales K ∅ b
   tests : P.integrands (fun _ => CtrlTest P b) K
   one : OneOrientation P K
-
-lemma empty_dead_eq (P : Program C M L) (p : Scales) (k : ℕ)
-    (u : Row (Fintype.card ↑(P.deadAt p ∅ k))) : u = 0 := by
-  funext i
-  have hi := ((Fintype.equivFin ↑(P.deadAt p ∅ k)).symm i).property
-  simp [Program.deadAt, zeroSlots] at hi
 
 namespace CtrlData
 
@@ -116,4 +111,44 @@ lemma center (hk : k ≤ K) (u : Row (Fintype.card ↑(P.pos unitScales k))) :
   simpa only [empty_dead_eq] using he
 
 end CtrlData
+
+/-- After frozen reconstruction the parameter-free test has zero oscillation. -/
+lemma ctrl_parameter_free (P : Program C M 0) {g : Row k → ℝ} (hm : Measurable g) (hg : Controlled g) :
+    CtrlTest P (fun j _ => P.coef unitScales j) (fun x => g x.1) := by
+  let G := P.frozenEmbed unitScales k
+  obtain ⟨A,hA,hG⟩ := scaled_frozen_embed_bound (P := P) (p := unitScales) (k := k)
+  have hc : Controlled (fun u => g (G u)) :=
+    hg.comp_growth (zero_le_one.trans hA) fun u => (hG u).trans
+      (mul_le_mul_of_nonneg_left (le_add_of_nonneg_left zero_le_one) (zero_le_one.trans hA))
+  obtain ⟨H,_,hH,hB⟩ := controlled_majorant hc
+  refine ⟨hm.comp measurable_fst, (hm.comp (show Measurable G from measurable_frozenEmbed)).comp measurable_fst,
+    1,one_pos,H,hH,fun u _ _ => hB u,fun _ _ => 0,?_,?_,∅,MeasurableSet.empty,measure_empty,?_⟩
+  · exact fun _ _ _ => ⟨measurable_const,integrable_zero _ _ _,fun u => ⟨le_rfl,(abs_nonneg _).trans (hB u)⟩⟩
+  · simp
+  · intro r hr hr' u hu t ht
+    rw [Subsingleton.elim t (P.pop unitScales k).θ, sub_self, abs_zero]
+
+/-- At one orientation the Gaussian prefix law supplies the second moments for exactness. -/
+lemma moment_free_controlled (P : Program C M 0) (ho : OneOrientation P K)
+    (hm : ∀ k < K, Measurable (fun u => P.gate k u 0))
+    (hg : ∀ k < K, Controlled (fun u => P.gate k u 0)) :
+    CtrlData P (fun j _ => P.coef unitScales j) K := by
+  have hB := moment_free_borel hm
+  have hG := forward_pop_gaussian_centered P unitScales K (fun a ha j hj he => by
+    obtain ⟨hmat,htr⟩ := (cls_eq_opp_iff P.mat P.tr).1 he
+    exact htr (ho j (hj.trans ha) a ha hmat))
+  have hl (a : ℕ) (ha : a < K) : MemLp (P.freeze unitScales a) 2 (P.pop unitScales a).law := by
+    letI := (hG a ha.le).1
+    rw [moment_free_freeze]
+    apply (memLp_two_iff_integrable_sq (hm a ha).aestronglyMeasurable).2
+    exact gaussian_ctrl_moments _ _ ((hm a ha).pow_const 2) (by simpa only [sq] using (hg a ha).mul (hg a ha))
+  have hL (k : ℕ) (hk : k < K) :=
+    window_inp_memLp_of_freeze hB hk.le (fun a ha => hl a (ha.trans_lt hk))
+  have hs : ClassScales P unitScales := ⟨1,fun _ => one_ne_zero,rfl⟩
+  refine ⟨constant_core (hs.prefix K) ⟨fun j => Fin.elim0 j,fun j => Fin.elim0 j⟩ hB hL
+    (moment_free_relations hs hL),⟨?_,fun j => Fin.elim0 j⟩,ho⟩
+  intro k hk
+  rw [moment_free_gate]
+  exact ctrl_parameter_free P (hm k hk) (hg k hk)
+
 end TensorEngine.BorelFeedback.VarDim

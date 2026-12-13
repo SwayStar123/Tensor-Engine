@@ -1,4 +1,6 @@
 import TensorEngine.Proofs.BorelFeedback.VarDim.ActiveRegression
+import TensorEngine.Proofs.Programs.Measurable.CondFluct
+import TensorEngine.Proofs.Programs.Measurable.PolyClass
 
 open Set Finset MeasureTheory ProbabilityTheory
 open scoped ENNReal Classical Matrix
@@ -21,7 +23,7 @@ def standardizedWindowNoise (z : D.Index) (E : Fin (Width (D.profile z)) → Row
 
 /-- The cropped projected Gaussian moment cutoff is uniform over all admissible
     retained frames, including frames whose empirical residual is exactly zero. -/
-lemma family_projected_power_cutoff (hD : WindowRateAlgebra D) (hClose : WindowOrderClosure D)
+lemma family_projected_power_cutoff (hD : Rate.RateClosed D.rate) (hClose : WindowOrderClosure D)
     (hB : P.jointBorel K) (hk : k < K) (T : FamilyFrameWindow D P v p q k (1/2))
     (c : C) (m : ℕ) :
     ∃ H : ℝ, 0 ≤ H ∧ familyResRate D (fun z => initCol ⁻¹' T.event z ∩
