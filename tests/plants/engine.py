@@ -790,7 +790,7 @@ def _executed_axes():
     d = g.dim("d", width=1)
     x = g.input("x", (d,), encoding="dense")
     x.layout = None
-    y = g.norm(x, "ln", over=Reduction.of(g, (d,), "ln", executed=((0,), 1)))
+    y = g.norm(x, "ln", over=Reduction.of(g, (d,), "ln", executed=((2,), 3)))
     g.loss(y)
     return _not_feature_statistics(y.producer)
 

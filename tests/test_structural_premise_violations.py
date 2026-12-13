@@ -106,11 +106,10 @@ def test_exact_copies_must_cover_the_whole_statistic(axis, layout, mixed):
         varying = g.linear(data, (h, r), "W_varying")
         tiled = g.concat([tiled, varying], (h, over), "mixed")
     flat = g.dim("flat", width=2, base_size=64 * over.base_size)
-    if not layout:
-        tiled.layout = None
+    tiled.layout = ("batch", g.seq, h, over) if layout else None
     statistic = (over,) if axis is None else Reduction.of(g, (over,), "explicit", executed=((axis,), 4))
-    if axis == 2:       # the executed axis 2 holds h, not the reduced dim: no term labels it
-        with pytest.raises(ValueError, match="do(es)? not hold|do not hold the dims"):
+    if axis is not None and (axis == 2 or not layout):     # axis 2 holds h; without a layout the axes place no feature
+        with pytest.raises(ValueError, match="not hold" if layout else "do not determine where the features"):
             g.norm(tiled, "y", kind="layer", over=statistic, eps=1e-6)
         return
     y = g.norm(tiled, "y", kind="layer", over=statistic, eps=1e-6)

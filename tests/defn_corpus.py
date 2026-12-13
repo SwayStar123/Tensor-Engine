@@ -137,14 +137,15 @@ def _norm_over_one_position_axis():
     return g.norm(x, "n", gain=False, over=over, eps=0.0).producer, [rows], None
 
 
-def _unlaid_norm(shape: tuple, axes: tuple, counts: int, gain: bool = False):
+def _norm_over_positions(shape: tuple, axes: tuple, counts: int, gain: bool = False):
     """A norm over ``counts`` position axes (and, if ``axes`` has more, the channel before them) at executed ``axes`` of
-    an input of ``shape`` with no layout recorded (a traced module's), eps 0."""
+    an input of ``shape``, eps 0: the channel's axis is recorded by the reduction, else the layout (batch, positions,
+    c) places c (a traced module's tensor records the reduction's axes alone, which place no unreduced feature)."""
     g = Graph()
     channel = len(axes) > counts
     c = g.dim("c", base_size=shape[axes[0]] if channel else shape[-1])
     x = g.input("x", c, encoding=DENSE)
-    x.layout = None
+    x.layout = None if channel else ("batch", *[g.seq] * (len(shape) - 2), c)
     over = Reduction.of(g, (*([c] if channel else []), *[Count(ONE, 2)] * counts), "n", (axes, len(shape)))
     op = g.norm(x, "n", gain=gain, over=over, eps=0.0, **({"gain_dims": (c,)} if gain else {})).producer
     return op, [_draw(*shape)], _draw(c.base_size) if gain else None
@@ -158,6 +159,27 @@ def _norm_with_a_trailing_position_axis():
     x = g.input("x", d, encoding=DENSE)
     x.layout = ("batch", g.seq, d, g.seq)
     return g.norm(x, "n", gain=False, over=Reduction.of(g, (d,), "n", ((2,), 4))).producer, [_draw(1, 2, 3, 2)], None
+
+
+def _norm_between_position_axes(over: str = "ranked"):
+    """A norm over d of (batch, positions, c, positions, d), its reduction naming the five executed axes or (``over``
+    "default") the trailing dim only."""
+    g = Graph()
+    c, d = g.dim("c", base_size=3), g.dim("d", base_size=4)
+    x = g.input("x", (c, d), encoding=DENSE)
+    x.layout = ("batch", g.seq, c, g.seq, d)
+    reduction = Reduction.of(g, (d,), "n", ((4,), 5)) if over == "ranked" else (d,)
+    return g.norm(x, "n", gain=False, over=reduction, eps=0.0).producer, [_draw(1, 2, 3, 2, 4)], None
+
+
+def _norm_of_a_tensor_without_its_size_one_axes():
+    """A norm over d of (batch, d): a module's tensor without the layout's size-1 position axis."""
+    g = Graph()
+    d = g.dim("d", base_size=4)
+    x = g.input("x", d, encoding=DENSE)
+    x.layout = ("batch", g.seq, d)
+    over = Reduction.of(g, (d,), "n", ((1,), 2))
+    return g.norm(x, "n", gain=False, over=over, eps=0.0).producer, [_draw(3, 4)], None
 
 
 def _norm_over_repeated_dim():
@@ -223,8 +245,8 @@ def _embedding_with_options():
     return op, [torch.eye(4, dtype=torch.float64)[[1, 2, 2, 0]][None]], _draw(3, 4)
 
 
-def _unlaid_zero_row():
-    op, xs, w = _unlaid_norm((1, 2, 2, 1), (2,), 1)
+def _zero_row():
+    op, xs, w = _norm_over_positions((1, 2, 2, 1), (2,), 1)
     xs[0] = torch.tensor([[[[0.0], [0.0]], [[3.0], [4.0]]]], dtype=torch.float64)
     return op, xs, w
 
@@ -241,14 +263,17 @@ def _contradicted_layout():
 def _gain_off_the_trailing_axis():
     """The channel at axis 1 of (batch, c, h, w) reduced with the positions, its gain multiplied along the last axis
     by the kernel (no channel axis recorded)."""
-    return _unlaid_norm((2, 3, 2, 2), (1, 2, 3), 2, gain=True)[0]
+    return _norm_over_positions((2, 3, 2, 2), (1, 2, 3), 2, gain=True)[0]
 
 
-ADVERSARIAL = {"norm_one_of_two_position_axes": _norm_over_one_position_axis, "norm_before_a_position_axis":
-               _norm_with_a_trailing_position_axis, "norm_zero_row_without_a_layout":
-               _unlaid_zero_row, "norm_first_of_two_position_axes_without_a_layout":
-               lambda: _unlaid_norm((2, 3, 2, 4), (1,), 1), "norm_middle_position_axes_of_five_without_a_layout":
-               lambda: _unlaid_norm((1, 2, 3, 2, 4), (2, 3), 2),
+ADVERSARIAL = {"norm_between_position_axes_by_layout": _norm_between_position_axes,
+               "norm_dropping_the_size_one_axes": _norm_of_a_tensor_without_its_size_one_axes,
+               "norm_one_of_two_position_axes": _norm_over_one_position_axis, "norm_before_a_position_axis":
+               _norm_with_a_trailing_position_axis, "norm_zero_row_of_a_position_axis":
+               _zero_row, "norm_first_of_two_position_axes":
+               lambda: _norm_over_positions((2, 3, 2, 4), (1,), 1), "norm_middle_position_axes_of_five":
+               lambda: _norm_over_positions((1, 2, 3, 2, 4), (2, 3), 2),
+               "norm_channel_and_positions_without_a_layout": lambda: _norm_over_positions((2, 3, 2, 2), (1, 2, 3), 2),
                "norm_repeated_dim": _norm_over_repeated_dim, "attend_repeated_dim": _attend_repeated_dim,
                "route_repeated_dim": _route_repeated_dim, "delta_rule_repeated_dim": _delta_rule_repeated_dim,
                "linear_repeated_dim": _linear_over_repeated_dim, "act_repeated_dim": _act_over_repeated_dim,
@@ -266,8 +291,40 @@ def _features_out_of_order():
     return g.norm(x, "n", gain=False, over=Reduction.of(g, (c,), "n", ((2,), 3)))
 
 
-REFUSING = {"layout_contradicts_the_reduction": (_contradicted_layout, "does not hold"),
+def _batch_unplaced():
+    """No layout: a reduction over the channel at axis 0, where the engine's order puts the batch."""
+    g = Graph()
+    c = g.dim("c")
+    x = g.input("x", c, encoding=DENSE)
+    x.layout = None
+    return g.norm(x, "n", gain=False, over=Reduction.of(g, (c,), "n", ((0,), 3)))
+
+
+def _features_among_free_axes():
+    """No layout: d could lie at either of the two axes the reduction over c at axis 1 leaves free."""
+    g = Graph()
+    c, d = g.dim("c"), g.dim("d")
+    x = g.input("x", (c, d), encoding=DENSE)
+    x.layout = None
+    return g.norm(x, "n", gain=False, over=Reduction.of(g, (c,), "n", ((1,), 4)))
+
+
+def _channel_first_default_reduction():
+    """The default reduction (the trailing dim) of a channel-first (batch, c, 4), whose last axis is not c."""
+    g = Graph()
+    c = g.dim("c")
+    x = g.input("x", c, encoding=DENSE)
+    x.layout = ("batch", c, 4)
+    return g.norm(x, "ln")
+
+
+REFUSING = {"two_position_runs_without_a_rank": (lambda: _norm_between_position_axes("default")[0],
+                                                 "needs the executed rank"),
+            "layout_contradicts_the_reduction": (_contradicted_layout, "does not hold"),
             "features_out_of_order": (_features_out_of_order, "do not hold the dims"),
+            "batch_unplaced": (_batch_unplaced, "nothing places the batch"),
+            "features_among_free_axes": (_features_among_free_axes, "do not determine where the features"),
+            "channel_first_default_reduction": (_channel_first_default_reduction, "does not hold"),
             "gain_off_the_trailing_axis": (_gain_off_the_trailing_axis, "gain broadcasts")}
 """name -> (a builder of a norm, the message of its refusal): norms whose named axes do not hold what they name
 (refused at build) or whose gain the kernel multiplies along other axes (at its term)."""

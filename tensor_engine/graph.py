@@ -128,6 +128,11 @@ class Count:
     scale: Mono
     expr: CountExpr = None
 
+    def __post_init__(self):
+        if "batch" in self.scale.axes and self.expr != "batch":
+            raise ValueError(f"a count scaling as {self.scale} with expression {self.expr!r}: the batch's count is the "
+                             "expression 'batch'")
+
 
 @dataclass(frozen=True)
 class Reduction:
@@ -141,8 +146,15 @@ class Reduction:
     rank: int | None = None         # the executed tensor's rank, where ``axes`` name its axes
 
     def __post_init__(self):
-        if self.axes is not None and self.rank is None:
+        if self.axes is None:
+            if self.rank is not None:
+                raise ValueError(f"a reduction of the trailing dims has no axes in a tensor of rank {self.rank}")
+        elif self.rank is None:
             raise ValueError(f"reduction axes {self.axes} name the axes of a tensor of no recorded rank")
+        elif (len(self.axes) != len(self.extents) or len(set(self.axes)) != len(self.axes)
+              or any(not 0 <= a < self.rank for a in self.axes)):
+            raise ValueError(f"reduction axes {self.axes} of rank {self.rank} do not match the {len(self.extents)} "
+                             "reduced axes")
 
     @staticmethod
     def of(graph: "Graph", extents: tuple[Dim | Count, ...], name: str,

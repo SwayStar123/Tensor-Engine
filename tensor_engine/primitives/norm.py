@@ -3,7 +3,6 @@ gain."""
 from __future__ import annotations
 
 import math
-from types import SimpleNamespace
 from dataclasses import replace
 from fractions import Fraction
 from typing import Annotated, Literal, get_args
@@ -223,11 +222,11 @@ Kind = Literal["rms", "l2", "layer"]
 KINDS = get_args(Kind)
 
 
-def _labels(op) -> tuple[tuple, tuple, tuple]:
-    """The input labels in executed axis order (a run of positions one label unless the reduction names the executed
-    axes), the labels the statistic reduces and one label per executed axis. The kernel reduces exactly the reduction's
-    executed axes (`Reduction.executed`): a named axis that does not hold its extent refuses."""
-    x, reduction = op.inputs[0], op.attrs["over"]
+def _labels(x, reduction, channel: int | None, name: str) -> tuple[tuple, tuple, tuple]:
+    """The input labels in executed axis order (a run of position axes the reduction names is one label; without its
+    rank, one absorbing run of the rest), the labels the statistic reduces and one label per executed axis. The kernel
+    reduces exactly the reduction's executed axes (`Reduction.executed`): a named axis that does not hold its extent
+    refuses."""
     features, layout = term.features(x.dims), x.physical_layout
     rank = reduction.rank
     if rank is None:
@@ -247,9 +246,14 @@ def _labels(op) -> tuple[tuple, tuple, tuple]:
 
     def position(k: int) -> "term.Label":
         return runs.get(k) or term.Label(f"p{k}", term.POSITION, width=1)
-    entries = _entries(op, features, b, position, rank, axes)
-    order = tuple(lab for k, lab in enumerate(entries) if k == 0 or lab != entries[k - 1]) \
-        if reduction.rank is not None else term.laid_out(x, features, b)
+    entries = _entries(x, reduction, channel, name, features, b, position, rank, axes)
+    if reduction.rank is None:
+        order = term.laid_out(x, features, b)
+        if sum(lab.sort == term.POSITION and lab.dim is None for lab in order) > 1:
+            raise ValueError(f"{name}: a layout with several runs of position axes needs the executed rank of the "
+                             "reduction (which of them the tensor keeps is unknown)")
+    else:
+        order = tuple(lab for k, lab in enumerate(entries) if k == 0 or lab != entries[k - 1])
     over = {}
     for e, a in zip(reduction.extents, axes):
         lab = entries[a]
@@ -257,52 +261,52 @@ def _labels(op) -> tuple[tuple, tuple, tuple]:
                 lab.sort == term.POSITION and lab.dim is None if isinstance(e, Count) else
                 lab.dim == e and lab.sort == term.FEATURE)
         if not held:
-            raise ValueError(f"{op.output.name}: the executed axis {a} the reduction names does not hold {e}")
+            raise ValueError(f"{name}: the executed axis {a} the reduction names does not hold {e}")
         over[lab] = None
     return order, tuple(over), entries
 
 
-def _entries(op, features, b, position, rank: int, axes: tuple) -> tuple:
-    """One label per executed axis: the recorded layout's (without the fixed one-position entries a module's tensor
-    drops, where its rank is shorter), else the engine's (batch, positions, *dims) as the reduction's and the channel's
-    named axes place them; refused where nothing places the features."""
-    x, reduction = op.inputs[0], op.attrs["over"]
+def _entries(x, reduction, channel: int | None, name: str, features, b, position, rank: int, axes: tuple) -> tuple:
+    """One label per executed axis: the recorded layout's (without its size-1 entries, the default ``g.seq`` among
+    them, where a module's tensor drops them and its rank is shorter), else the engine's (batch, positions, *dims) as
+    the reduction's and the channel's named axes place them. Refused where the record leaves the batch or the
+    features unplaced."""
     layout = x.physical_layout
     if layout is not None:
         fixed = [k for k, e in enumerate(layout) if not isinstance(e, (Dim, str)) and e in (1, ONE)]
         dropped = len(layout) - rank
         if dropped not in (0, len(fixed)):
-            raise ValueError(f"{op.output.name}: the layout {layout} does not place the {rank} executed axes")
+            raise ValueError(f"{name}: the layout {layout} does not place the {rank} executed axes")
         kept = tuple(e for k, e in enumerate(layout) if not (dropped and k in fixed))
-        return term.laid_out(x, features, b, position(1), position, kept)
+        return term.laid_out(x, features, b, axis=position, layout=kept)
     if reduction.axes is None:
         return (b, position(1), *features)
     at = {}
     for e, a in zip(reduction.extents, axes):
         at[a] = b if isinstance(e, Count) and e.expr == "batch" else position(a) if isinstance(e, Count) else e
-    channel = op.attrs.get("channel_axis")
-    if channel is not None and channel not in at:
-        at[channel] = None
+    if channel is not None and channel % rank not in at:
+        at[channel % rank] = None
     if b not in at.values():
-        at.setdefault(0, b)
+        if 0 in at:
+            raise ValueError(f"{name}: axis 0 holds the reduction's {at[0]}, nothing places the batch")
+        at[0] = b
     free = [a for a in range(rank) if a not in at]
     fixed = [a for a, lab in at.items() if lab is None or isinstance(lab, Dim)]
     need = len(x.dims) - len(fixed)
-    if need < 0 or need > len(free):
-        raise ValueError(f"{op.output.name}: the reduction's axes do not place the features of {x.dims}")
-    homes = sorted(fixed + free[len(free) - need:])
-    labels = dict(zip(homes, features))
+    if need < 0 or need > len(free) or (need and need != len(free)):
+        raise ValueError(f"{name}: the reduction's axes do not determine where the features of {x.dims} lie "
+                         f"(record the input's layout)")
+    labels = dict(zip(sorted(fixed + free[len(free) - need:]), features))
     if any(isinstance(at.get(a), Dim) and at[a] != lab.dim for a, lab in labels.items()):
-        raise ValueError(f"{op.output.name}: the reduction's axes do not hold the dims {x.dims} in order")
+        raise ValueError(f"{name}: the reduction's axes do not hold the dims {x.dims} in order")
     return tuple(labels.get(a) or at.get(a) or position(a) for a in range(rank))
 
 
-def _gain_labels(op, order: tuple, entries: tuple) -> tuple:
+def _gain_labels(dims: tuple, channel: int | None, name: str, order: tuple, entries: tuple) -> tuple:
     """The labels of the axes the kernel multiplies the gain along: the trailing ones, or the channel axis."""
-    dims, channel = op.param.out_dims, op.attrs.get("channel_axis")
-    gain = order[len(order) - len(dims):] if channel is None else entries[channel:channel + 1]
+    gain = order[len(order) - len(dims):] if channel is None else entries[channel % len(entries):][:1]
     if len(gain) != len(dims) or any(lab.dim != d for lab, d in zip(gain, dims)):
-        raise ValueError(f"{op.output.name}: the axes the gain broadcasts along do not hold its dims {dims}")
+        raise ValueError(f"{name}: the axes the gain broadcasts along do not hold its dims {dims}")
     return gain
 
 
@@ -331,7 +335,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         """x (centred: x - mean x) over its root mean square (an l2 norm's root sum of squares, clamped below at eps
         or eps added to the square), over the reduction's entries (one statistic per group), times the gain."""
         reduction, kind = op.attrs["over"], op.attrs["norm_kind"]
-        labels, over, entries = _labels(op)
+        labels, over, entries = _labels(op.inputs[0], reduction, op.attrs.get("channel_axis"), op.output.name)
         y = xs = term.Input(labels, 0)
         centres = None
         if kind == "layer":
@@ -348,7 +352,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         else:
             y = term.co("mul", y, term.co("rsqrt", term.co("add", square, eps)), grads=(None, "radial gradient"))
         if op.param is not None:
-            gain = _gain_labels(op, labels, entries)
+            gain = _gain_labels(op.param.out_dims, op.attrs.get("channel_axis"), op.output.name, labels, entries)
             y = term.co("mul", y, term.Param(gain, tuple(("out_dims", j) for j in range(len(gain)))),
                         grads=(None, "weight gradient"))
         constant_gain = op.attrs.get("constant_gain")         # absent for a unit gain
@@ -463,7 +467,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         if not isinstance(over, Reduction):
             over = Reduction.of(graph, graph._suffix(x, over), f"norm {name}")
         # a reduction the term cannot label is refused here (the gain waits for the frontend's channel axis)
-        _labels(SimpleNamespace(inputs=(x,), output=SimpleNamespace(name=name), attrs={"over": over}))
+        _labels(x, over, None, name)
         p = graph._param(param_name or name, graph._suffix(x, gain_dims), shared=param_name is not None) if gain else None
         attrs = {"clamp": True} if clamp else {}
         if default_eps:

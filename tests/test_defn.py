@@ -11,6 +11,7 @@ import pytest
 torch = pytest.importorskip("torch")
 
 from tensor_engine.defn.run import interpret
+from tensor_engine.exponents import ONE
 from tensor_engine.graph import Dim
 from tensor_engine.primitives import of
 from tests.defn_corpus import ADVERSARIAL, REFUSING, corpus, graph
@@ -46,8 +47,11 @@ def _executed_axes(t, rank: int) -> list[int]:
     occurrences in order), else the trailing ones."""
     if t.physical_layout is None:
         return list(range(rank - len(t.dims), rank))
+    layout = t.physical_layout
+    if len(layout) > rank:      # a module's tensor drops the layout's size-1 entries
+        layout = tuple(e for e in layout if isinstance(e, (Dim, str)) or e not in (1, ONE))
     homes: dict = {}
-    for axis, entry in enumerate(t.physical_layout):
+    for axis, entry in enumerate(layout):
         if isinstance(entry, Dim):
             homes.setdefault(entry, []).append(axis)
     taken: dict = {}
@@ -79,7 +83,7 @@ def _rolled(op, xs, w, y, group):
 
 
 @pytest.mark.parametrize("name", ADVERSARIAL)
-def test_term_runs_as_its_kernel_where_axes_repeat_or_a_divisor_vanishes(name):
+def test_term_and_axis_links_run_as_the_kernel_on_the_adversarial_cases(name):
     op, xs, w = ADVERSARIAL[name]()
     p = of(op)
     defn = p.defn(op)

@@ -1163,14 +1163,16 @@ def _cat_halves(h, k):
 
 
 def _regroup(h):
-    return h.reshape(h.shape[0], 3, 2, h.shape[-1]).transpose(1, 2).reshape(h.shape[0], 6, h.shape[-1])[:, 1].sum(-1, keepdim=True)
+    regrouped = h.reshape(h.shape[0], 3, 2, h.shape[-1]).transpose(1, 2).reshape(h.shape[0], 6, h.shape[-1])
+    return regrouped[:, 1].sum(-1, keepdim=True)
 
 
 READS = {"cat_then_a_slice_of_each_half": (2, _cat_halves),
          "roll_then_one_channel": (1, lambda h: torch.roll(h, 1, 1)[:, 0][..., :h.shape[-1] // 2]),
          "negative_pad_crop": (1, lambda h: F.pad(h, (-2, -1)).sum(-1, keepdim=True)),
          "adaptive_average_pool": (1, lambda h: nn.functional.adaptive_avg_pool1d(h.transpose(1, 2), 2)[..., 0]),
-         "halves_after_a_reshape": (1, lambda h: h.reshape(h.shape[0], 6, 2, h.shape[-1] // 2)[:, :, 0].sum(-1, keepdim=True)),
+         "halves_after_a_reshape": (1, lambda h: h.reshape(h.shape[0], 6, 2, h.shape[-1] // 2)[:, :, 0]
+                                    .sum(-1, keepdim=True)),
          "opposite_stack_slices": (2, lambda h, k: torch.stack([h, k], 2)[:, :, 0].mean(1)),
          "patch_regroup_then_one_row": (1, _regroup)}
 REFUSED = ("negative_pad_crop", "adaptive_average_pool", "opposite_stack_slices", "patch_regroup_then_one_row")
