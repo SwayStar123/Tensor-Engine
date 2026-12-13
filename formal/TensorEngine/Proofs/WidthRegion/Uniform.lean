@@ -27,7 +27,7 @@ lemma twoUseUniform : TwoUseUniform := by
     · have := kap_nonneg (p * (2 * t))
       positivity
     rw [missA_eq hb hfm]
-    refine (class_tail hfm hC (by omega) hε ha).trans (ENNReal.ofReal_le_ofReal ?_)
+    refine (class_tail (s := t) hfm hC (by omega) hε ha).trans (ENNReal.ofReal_le_ofReal ?_)
     have hν : (0 : ℝ) < ((min a b : ℕ) : ℝ) := Nat.cast_pos.2 (lt_min ha hb)
     have hνa : ((min a b : ℕ) : ℝ) ≤ (a : ℝ) := Nat.cast_le.2 (min_le_left _ _)
     have hK : 0 ≤ (4 * (t : ℝ)) ^ (2 * t) * ((2 * C) ^ (2 * t) * 2 ^ (p * (2 * t)) * kap (p * (2 * t))) := by
