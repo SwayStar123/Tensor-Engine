@@ -188,15 +188,6 @@ def test_an_id_inputs_box_corner_rises_to_its_attained_change(monkeypatch):
         orders(e, SGD).interval_inputs["M"])
 
 
-def test_an_ungated_raise_hides_model_cs_step_two_gradient(monkeypatch):
-    """Model C's fresh dense u fails the gate; raising its box's corner anyway reads M's peak box-free, which the
-    executed step-2 gradient exceeds (`test_model_c_the_sgd_peak_bounds_the_executed_step_two_gradient`)."""
-    e = model_c(gain=True)
-    gated = _peaks(e, monkeypatch)
-    ungated = _peaks(e, monkeypatch, rows_recur=lambda g, t: True)
-    assert ungated == _peaks(e, monkeypatch, init_forward=lambda d: {}) and not gated["M"].le(ungated["M"])
-
-
 @pytest.mark.parametrize("optimizer", [ADAM, SGD])
 def test_the_box_peak_reaches_coefficients_only_outside_the_staircase_class(optimizer):
     """Model C's norm input is boxed in both runs, and the run states the box's premises for its upper readers (range

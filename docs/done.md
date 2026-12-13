@@ -1,6 +1,6 @@
 # Done
 - **Raised box corner (2026-12-12).** The interval read's lower corner is max(init, the attained change) where the
-  input's rows recur (`onset.rows_recur`), decided in the core (`Core/Box.lean`, `corner_sound`); copy-sum
+  input passes `onset.rows_recur`, decided in the core (`Core/Box.lean`, `corner_sound`); copy-sum
   `readout_norm` derives, Model C keeps its n^1/2.
 - **Master reds after #750 (2026-12-12).** `setup_plan` raises a rule's own branch refusal instead of asking for
   `apply_multipliers` on a build past an underived crossover (from #733; fixes `test_depthmix`). A change's

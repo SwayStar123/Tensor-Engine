@@ -30,10 +30,11 @@ from .assumptions import (BOX_CORNER_PEAK, CROSS_ENTROPY_SHIFT, EXACT_COPIES, IN
                           FIXED_ID_LAW, NESTED_BUILT_SHARE, NORMALISER_ATTAINED, NORMALISER_INIT_ATTAINED,
                           NORMALISER_INIT_ROWS, NORMALISER_NO_CANCELLATION, ROW_MEMORY, UPDATE_INPUT_ALIGNMENT,
                           ZERO_PRODUCTS,
-                          Assumptions, Checked, GradientScale, Propagation, Stated, floor_attained, joint_rule)
+                          Assumptions, Checked, GradientScale, Propagation, Stated, attained_change_uncancelled,
+                          floor_attained, joint_rule)
+from .checks import Passed
 from .errors import ScaleTooComplex
 from .exponents import ONE, Mono, Scale, is_envelope, mono_max, normal, ray_label, witness
-from .checks import Passed
 from .graph import DENSE, Graph, Op
 from .param_geometry import param_geometry
 from .primitives import of
@@ -800,6 +801,9 @@ class Orders:
     # by input tensor, what its interval read rests on: a rule falling in it at some step (`_falls_reads`), or a kink
     # reading it at a possibly singular density (`_singular_kinks`)
     interval_inputs: dict[str, tuple[Stated, ...]] = field(default_factory=dict)
+    # by input tensor, the premises of a box read at a raised lower corner (`_lower_corners`): they reach a parameter
+    # only where the box's peak does (`interval_params`)
+    raised: dict[str, tuple[Stated, ...]] = field(default_factory=dict)
     # by step and quantity, the names read there as an upper bound only: moved by a step read above what it attains
     # (a falling step's cap, `stepAttained`; an earlier, larger gradient, which a memoryless step does not carry),
     # so nothing is sized at them or attained there (`first`)
@@ -1273,10 +1277,10 @@ def interval_params(derivation, optimizer) -> dict[str, tuple[Stated, ...]]:
     """By trained parameter, what its readings rest on: where some step passed a rule falling in an input or a kink
     (`Orders.interval_inputs`), the parameters upstream of each such input, then every parameter whose later gradient
     reads a tensor one of those moves (`_moved_by`). Nothing where the recurrence refuses (`alignment_params` states
-    that). In the staircase class (both brackets, `_staircase`) without `BOX_CORNER_PEAK` where eps is not sized at a
-    boxed reading (`_sized_off_box`): the box's largest value is an upper enclosure, which no other coefficient reads
-    there (every update is `mu` at readings at or above eps); its lower edge's premises size eps too and stay. The run
-    still states it (`Orders.stated`)."""
+    that). In the staircase class (both brackets, `_staircase`) without `BOX_CORNER_PEAK` and a raised corner's premises
+    (`Orders.raised`) where eps is not sized at a boxed reading (`_sized_off_box`): the box's largest value is an upper
+    enclosure, which no other coefficient reads there (every update is `mu` at readings at or above eps); its lower
+    edge's premises size eps too and stay. The run still states it (`Orders.stated`)."""
     try:
         out = orders(derivation, optimizer)
     except DerivationError:
@@ -1284,9 +1288,10 @@ def interval_params(derivation, optimizer) -> dict[str, tuple[Stated, ...]]:
     staircase = out.bracketed and _staircase(out) and _staircase(out.lower)
     found: dict[str, tuple[Stated, ...]] = {}
     for t, stated in out.interval_inputs.items():
+        peak_only = (BOX_CORNER_PEAK, *out.raised.get(t, ()))
         for p in _moved_by(derivation.graph, upstream_params([derivation.graph.tensors[t]])) & derivation.stepped:
             drop = staircase and _sized_off_box(derivation, out, p)
-            kept = tuple(s for s in stated if not (drop and s is BOX_CORNER_PEAK))
+            kept = tuple(s for s in stated if not (drop and s in peak_only))
             found[p] = tuple(dict.fromkeys((*found.get(p, ()), *kept)))
     return {p: stated for p, stated in found.items() if stated}
 
@@ -1329,22 +1334,19 @@ def _singular_kinks(graph) -> list[str]:
 
 
 def _falls_reads(derivation, t: str, boxed: set[bool], x0: Scale | None, change: Scale | None,
-                 dropped: dict[str, Stated], raised: bool) -> tuple[Stated, ...]:
+                 dropped: dict[str, Stated]) -> tuple[Stated, ...]:
     """What the reads of input ``t`` that a rule falls in rest on at a state whose accumulated change of it is
     ``change`` (nothing where none: the init forward the derivation reads). Read at its upper order alone (``boxed``
     holds False): Cor 3b (N3), `NORMALISER_ATTAINED`, or why its box was dropped (``dropped``). Read through its box
     (True): `BOX_CORNER_PEAK`; where it is pinned (N2: a renormalised output), its floor's attainment in training;
     where its init order ``x0`` is attained by its rows (`Derivation.attained_forward`) and the change strictly below
     it (N1), `NORMALISER_INIT_ROWS` and those rows' premises (`solve.forward_premises`); else what is missing of N1:
-    `NORMALISER_INIT_ATTAINED`, `NORMALISER_NO_CANCELLATION`. A corner ``raised`` to the attained change
-    (`_lower_corners`) rests on the gate's premises too (`rows_recur`) and on no step cancelling it."""
+    `NORMALISER_INIT_ATTAINED`, `NORMALISER_NO_CANCELLATION`."""
     if change is None:
         return ()
     found = [dropped.get(t, NORMALISER_ATTAINED)] if False in boxed else []
     if True in boxed:
         found.append(BOX_CORNER_PEAK)
-        if raised:
-            found.extend([UPDATE_INPUT_ALIGNMENT, FIXED_ID_LAW, ROW_MEMORY, NORMALISER_NO_CANCELLATION])
         producer = derivation.graph.tensors[t].producer
         if producer is not None and of(producer).renormalises_output(producer):
             found.append(floor_attained("output", t).remainder)
@@ -1357,11 +1359,15 @@ def _falls_reads(derivation, t: str, boxed: set[bool], x0: Scale | None, change:
     return tuple(found)
 
 
+RAISED_CORNER = (UPDATE_INPUT_ALIGNMENT, FIXED_ID_LAW, ROW_MEMORY, NORMALISER_NO_CANCELLATION)     # `_lower_corners`
+
+
 def rows_recur(graph: Graph, name: str) -> Passed:
-    """The structural gate of update-input alignment (`UPDATE_INPUT_ALIGNMENT`) for every update reaching tensor
-    ``name``: it reads (through the forward) only parameters and id inputs over fixed dims, whose rows recur across
-    steps (`FIXED_ID_LAW`, `ROW_MEMORY`), so a step's update acts on a later step's rows as on its own (LLN). A dense
-    input, or ids over a growing dim, fails it: a fresh draw overlaps the last at CLT order (Model C)."""
+    """The gate of a raised box corner (`_lower_corners`) at tensor ``name``: a necessary filter, not a sufficient one.
+    It fails where some input upstream through the forward is dense or ids over a growing dim, whose fresh draws
+    overlap the last at CLT order (Model C). Where it passes (every tensor of a token LM; noise-channel ops such as
+    dropout pass too), the update's coherence with later steps' rows is the stated `UPDATE_INPUT_ALIGNMENT`, with
+    `FIXED_ID_LAW` and `ROW_MEMORY`."""
     stack, seen = [graph.tensors[name]], set()
     while stack:
         t = stack.pop()
@@ -1375,18 +1381,21 @@ def rows_recur(graph: Graph, name: str) -> Passed:
     return True
 
 
-def _lower_corners(derivation, kept: dict[str, Scale], recur: set[str], at: core.TimeState, trained: list[str],
-                   a: Assumptions, forward: dict[str, Scale]) -> dict[str, Scale]:
-    """Each kept box's lower corner at the state after ``at``'s steps (`core.box_corner`): its init order, raised where
-    its rows recur (`rows_recur`) to its change attained there, every parameter's grown part read at its core-attained
-    order (an inflated one, grown above every attained update, left out), from init."""
-    if not recur & kept.keys():
-        return dict(kept)
-    grown = {p: None if (p, 0) in at.inflated else at.attained.get((p, 0)) for p in trained}
+def _lower_corners(derivation, kept: dict[str, Scale], recur: set[str], grown: dict[str, Scale | None],
+                   a: Assumptions, forward: dict[str, Scale]) -> tuple[dict[str, Scale], dict[str, tuple[Stated, ...]]]:
+    """Each kept box's lower corner at a state (`core.box_corner`): its init order, raised where ``recur``
+    (`rows_recur`) to its change attained there (`solve.state`'s ``attained``), and what each raised one rests on
+    (`RAISED_CORNER`; `attained_change_uncancelled` where the change's unattained part is not shown below it). The
+    change is the accumulated update ``grown`` (each parameter's core-attained order) on the init weights, propagated
+    at the state's ``forward`` (order bookkeeping, not the literal init forward)."""
     scales = {p: replace(s, mu=grown[p], grown=None) if p in grown else s for p, s in derivation.scales.items()}
-    attained: dict[str, Scale | None] = {}
+    attained: dict[str, tuple[Scale, bool]] = {}
     state(derivation, scales, a, forward, layers=False, attained=attained)
-    return {t: core.box_corner(t in recur, x, attained.get(t)) for t, x in kept.items()}
+    corners = {t: core.box_corner(t in recur, x, attained[t][0] if t in attained else None) for t, x in kept.items()}
+    rests = {t: RAISED_CORNER + (() if attained[t][1] else
+                                 (attained_change_uncancelled([f"{t} (a raised box corner)"]),))
+             for t, x in corners.items() if not x.le(kept[t])}
+    return corners, rests
 
 
 def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple], peak: dict[str, Scale],
@@ -1411,6 +1420,9 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
     kept = dict(init) if aligned else None
     low = dict(init) if aligned else None
     recur = {t for t in init if rows_recur(graph, t)}
+    corners_at: dict[tuple, tuple] = {}         # `_lower_corners` by what it reads
+    raised: dict[str, tuple[Stated, ...]] = {}      # this state's raised corners' premises
+    edge: dict[str, frozenset[Stated]] = {}         # by input, what its box's reads state but a raise
     fell: dict[str, set[bool]] | None = {} if aligned else None
     dropped: dict[str, Stated] = {}
     scales = derivation.scales
@@ -1432,8 +1444,14 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
                     kept.pop(t, None)
                     dropped[t] = NORMALISER_ATTAINED.refused_by(error)
         for t, boxed in (fell or {}).items():
-            rests = _falls_reads(derivation, t, boxed, init.get(t), out.delta[-1].get(t) if out.delta else None,
-                                 dropped, t in low and low[t] != init[t])
+            change = out.delta[-1].get(t) if out.delta else None
+            rests = _falls_reads(derivation, t, boxed, init.get(t), change, dropped)
+            edge[t] = edge.get(t, frozenset()) | set(rests)
+            if True in boxed and change is not None and t in raised:
+                rests = (*rests, *raised[t])
+                out.raised[t] = (*out.raised.get(t, ()), *raised[t])
+            if t in out.raised:     # the raise's own premises: those its box's edge does not state
+                out.raised[t] = tuple(s for s in dict.fromkeys(out.raised[t]) if s not in edge[t])
             if rests:
                 out.interval_inputs[t] = tuple(dict.fromkeys((*out.interval_inputs.get(t, ()), *rests)))
                 out.stated = tuple(dict.fromkeys((*out.stated, *rests)))
@@ -1487,10 +1505,17 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
         nonzero = {t for t in graph.tensors if on.nonzero[t] is not None and on.nonzero[t] < k}
         plain = not dormant and all(grown[p] == scales[p].grown for p in zero_init)
         forward = derivation.forward if plain else _forward_at(derivation, now, before, still_zero | dormant, nonzero)
-        if aligned and k > 1:
+        if aligned and k > 1 and recur & kept.keys():
+            attained = {p: None if (p, 0) in prev.inflated else prev.attained.get((p, 0)) for p in trained}
+            dead = frozenset(t for t, j in on.grad.items() if j is None or j > k - 1)
+            key = (tuple(attained.items()), id(forward), dead, tuple(kept))
+            if key not in corners_at:
+                corners_at[key] = _lower_corners(derivation, kept, recur, attained,
+                                                 built_by(k - 1, GradientScale.TRAINING), forward)
             low.clear()
-            low.update(_lower_corners(derivation, kept, recur, prev, trained,
-                                      built_by(k - 1, GradientScale.TRAINING), forward))
+            low.update(corners_at[key][0])
+            raised.clear()
+            raised.update(corners_at[key][1])
 
         def forward_at(a, held):        # the same state's forward at a block's earliest layer (`solve.earliest_layer`)
             return _forward_at(derivation, now_early, a, still_zero | dormant, nonzero, held, checked=False)

@@ -1,7 +1,8 @@
-/- The interval read's lower corner (`onset._recurrence`): a boxed input's init order, raised to the change of it
-   attained at the state read where the gate holds (update-input alignment, decided from the graph by
-   `onset.rows_recur`). `box.corner <gate 0|1> <init> <change>` (`_`: none; scales as in `Core/ScaleCodec.lean`, well
-   formed) answers the corner. Soundness: `Proofs/Core/Box.lean`. -/
+/- The interval read's lower corner (`onset._lower_corners`): a boxed input's init order, raised to the change of it
+   attained at the state read where the gate holds (`onset.rows_recur`, a necessary structural filter decided in
+   Python; the update's coherence it passes rests on the stated `UPDATE_INPUT_ALIGNMENT`). `box.corner <gate 0|1>
+   <init> <change>` (`_`: none; scales as in `Core/ScaleCodec.lean`, well formed) answers the corner. Soundness:
+   `Proofs/Core/Box.lean`. -/
 import TensorEngine.Core.TimeApi
 
 namespace TensorEngine.Core.Box
