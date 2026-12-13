@@ -60,4 +60,43 @@ lemma sumAbs_second_moment (a : ℕ) :
   rw [hm'] at hv
   exact hv
 
+
+private def StdSpace (a : ℕ) := Fin a → ℝ
+
+private instance (a : ℕ) : MeasureSpace (StdSpace a) :=
+  { (inferInstanceAs (MeasurableSpace (Fin a → ℝ))) with volume := stdPi a }
+
+private instance (a : ℕ) : IsProbabilityMeasure (volume : Measure (StdSpace a)) :=
+  inferInstanceAs (IsProbabilityMeasure (stdPi a))
+
+/-- The empirical mean of |g_i| deviates from E|G| by a constant multiple of 1/√a with probability bounded
+    below, uniformly in a (Paley-Zygmund on the squared normalised deviation). -/
+lemma meanAbs_anticonc : ∃ p c : ℝ, 0 < p ∧ 0 < c ∧ ∀ a : ℕ, 0 < a →
+    p ≤ (stdPi a {g | c / √(a : ℝ) ≤ |(∑ i, |g i|) / a - absMean|}).toReal := by
+  set σ2 := 1 - absMean ^ 2 with hσ
+  have hσ0 : 0 < σ2 := one_sub_absMean_sq_pos
+  have h4 : MemLp (fun t : ℝ => |t|) ((2 * 2 : ℕ) : ℝ≥0∞) (gaussianReal 0 1) := by
+    simpa [Real.norm_eq_abs] using
+      (memLp_id_gaussianReal' (μ := 0) (v := 1) (((2 * 2 : ℕ) : ℝ≥0∞)) (by simp)).norm
+  set M : ℝ := ∫ z, |(|z|) - ∫ b, |b| ∂gaussianReal 0 1| ^ (2 * 2) ∂gaussianReal 0 1 with hM
+  have hM0 : 0 ≤ M := integral_nonneg fun _ => by positivity
+  refine ⟨σ2 ^ 2 / (4 * (256 * M + 1)), √(σ2 / 2), by positivity, by positivity, fun a ha => ?_⟩
+  obtain ⟨hint4, hbound4⟩ := TensorEngine.Rate.iid_mean_even_moment (gaussianReal 0 1)
+    (f := fun t : ℝ => |t|) (p := 2) (n := a) (by norm_num) ha h4
+  have ha' : (0 : ℝ) < a := Nat.cast_pos.2 ha
+  let avg : (Fin a → ℝ) → ℝ := fun g => (∑ i, |g i|) / a
+  let Y : (Fin a → ℝ) → ℝ := fun g => a * (avg g - absMean) ^ 2
+  have hYm : Measurable Y := by
+    unfold Y avg
+    fun_prop
+  have hYmean : ∫ g, Y g ∂(stdPi a) = σ2 := by
+    have h := sumAbs_second_moment a
+    have : ∀ g : Fin a → ℝ, Y g = (1 / a) * ((∑ i, |g i|) - a * absMean) ^ 2 := fun g => by
+      simp only [Y, avg]
+      field_simp
+    simp_rw [this]
+    rw [integral_const_mul, h]
+    field_simp
+  sorry
+
 end TensorEngine.WidthRegion
