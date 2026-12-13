@@ -5,7 +5,7 @@ import TensorEngine.Proofs.AdamNet.IdealProg
 import TensorEngine.Proofs.AdamNet.MatVal
 import TensorEngine.Proofs.AdamNet.Unique
 import TensorEngine.Proofs.NormAdam.Consistent
-import TensorEngine.Proofs.NormAdam.NetRun
+import TensorEngine.Proofs.NormAdam.NetDefs
 
 open Finset
 

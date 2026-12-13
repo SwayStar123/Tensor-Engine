@@ -9,7 +9,6 @@
    act(h1_t)² (`ramp_le_aa`), which converges to I = E φ(±ξ₀) > 0 for every clip. For every δ ≤ I/2,
    P(some μ_t < δ) → 0 and the network's output and degree-1 averages converge to the limit of `clip c δ`, whose
    moments μ*_t ≥ I exceed δ (`norm_adam_eps0_limit`). -/
-import TensorEngine.Proofs.NormAdam.NetLimit
 import TensorEngine.Proofs.NormAdam.Tanh
 
 open MeasureTheory ProbabilityTheory Filter Finset Topology

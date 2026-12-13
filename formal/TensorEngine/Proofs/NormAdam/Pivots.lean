@@ -6,7 +6,7 @@
    entry. A trained gain is taken at a row whose earlier gain gradients vanish (`zeroRow`) and whose h1 lies where the bounded injective
    act is nearly a nonzero constant (`window_of_inj`): there the newest gain update separates two row values. -/
 import Mathlib.Analysis.Real.Sqrt
-import TensorEngine.Proofs.NormAdam.Layout
+import TensorEngine.Proofs.NormAdam.IdealPL
 import TensorEngine.Proofs.NormAdam.NetLimit
 import TensorEngine.Proofs.NormAdam.PivDefs
 import TensorEngine.Proofs.Programs.Adam.Pivots

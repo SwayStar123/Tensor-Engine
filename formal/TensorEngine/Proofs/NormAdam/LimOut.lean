@@ -1,9 +1,8 @@
 /- The limit output f*_t that the transposed pivots read (`fLim`, a stored moment of the ideal program) is the stated
    limit E[v*_t act(h2*_t)] of the executed output (`fLim_eq`: stage invariance of the limit parameters), so the
    condition ℓ'(f*_t) ≠ 0 of the relu pivot theorems can be stated on the executed output's limit (`dl_fLim`). -/
-import TensorEngine.Proofs.NormAdam.NetLimit
-import TensorEngine.Proofs.Programs.Adam.IdealProg
 import TensorEngine.Proofs.NormAdam.Pivots
+import TensorEngine.Proofs.Programs.Adam.IdealProg
 
 open MeasureTheory
 

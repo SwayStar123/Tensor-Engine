@@ -6,8 +6,8 @@
    (W_O use), f (output moment ⟨v, Y_p⟩_n); backward bY, bO (the W_Oᵀ use on the readout v, once per step), bA
    (ℓ_p'(f_p) bO), dp (attendBackP moment), bV, bQ, bK. The backward rows are n times the executed backward maps
    (`AttnNet.bY` ...), so every row is Θ(1). -/
+import TensorEngine.Proofs.AdamNet.Defs
 import TensorEngine.Proofs.AdamNet.Numbering
-import TensorEngine.Proofs.AttentionLimit.Classes
 import TensorEngine.Proofs.AttentionLimit.SoftmaxPlx
 
 open Finset

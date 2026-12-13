@@ -1,7 +1,7 @@
 /- The outer nonlinearities of the NormAdam program are the Adam forms of `AdamMlp` (`QF`, `QG` of `c.adam`) on the
    normalised rows: the forward row (δh2_r)_(r<t), (x1_r)_(r<t), x1_t (`rowF`) and the transposed row with δh2_t last
    (`rowG`), x1 now the normalised activation γ act(h1) s(μ). -/
-import TensorEngine.Proofs.NormAdam.IdealPL
+import TensorEngine.Proofs.NormAdam.Congr
 import TensorEngine.Proofs.Programs.Adam.OuterDefs
 
 open MeasureTheory Finset

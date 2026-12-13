@@ -7,7 +7,6 @@
    (`msy`), the norm output `b`, the uses `hid` `dn`; then `z` and the output moments `f`. Ranks: block l at
    12 l + (0..11), top at 12 L + (2, 3); the numbering is `AdamNet.numbering`. -/
 import TensorEngine.Proofs.AdamNet.Numbering
-import TensorEngine.Proofs.AttentionLimit.Classes
 
 open Finset
 

@@ -10,7 +10,6 @@
    that read it, a moment's adjoint is its loss partial plus its terms' coefficients times their pair moments. -/
 import TensorEngine.Proofs.AdamNet.Defs
 import TensorEngine.Proofs.AdamNet.Numbering
-import TensorEngine.Proofs.AttentionLimit.Classes
 
 open Finset
 

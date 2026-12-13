@@ -6,7 +6,6 @@
    enters through the program's scale of the RMS event (the network's `NormNet.sN ε`, Lipschitz for ε > 0). -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.NormAdam.Congr
-import TensorEngine.Proofs.Programs.Adam.IdealPL
 
 open Finset
 

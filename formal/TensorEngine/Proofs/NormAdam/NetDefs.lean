@@ -5,6 +5,7 @@
    readout v and the gain g (constant init γ: `vinit`, so `vmul` may multiply by it). Tags: μ (moment ⟨a, a⟩_n = ms(a),
    a = act(h1)), h2 (W use on x1 = g s(μ) a), f (output moment ⟨v, act(h2)⟩_n), d1 (Wᵀ use on δh2), τ (moment ⟨g δx1, a⟩_n).
    dA = s(μ) g δx1 − s(μ)³ τ a is the executed norm backward, so every row is the executed one (no factor n). -/
+import TensorEngine.Proofs.AdamNet.Defs
 import TensorEngine.Proofs.AdamNet.Numbering
 import TensorEngine.Proofs.NormAdam.Construction
 

@@ -1,5 +1,4 @@
 /- The numbering of a net's finite label type by a rank, ties broken by `Fintype.equivFin`. -/
-import TensorEngine.Proofs.AdamNet.Defs
 import TensorEngine.Proofs.AttentionLimit.Classes
 
 noncomputable section

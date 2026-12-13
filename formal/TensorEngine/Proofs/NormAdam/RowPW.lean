@@ -9,7 +9,7 @@
    applied to (`KinksBelow`). Ideal part (stage a, variables v = (moments, row)): with moments M v the events are
    piecewise (`pw_idealZ`). With the zero measure (no atom condition) the ideal program of every Lipschitz pair is a
    program with well-formed piecewise nonlinearities (`PairHyp.prog`). -/
-import TensorEngine.Proofs.NormAdam.IdealPL
+import TensorEngine.Proofs.NormAdam.Congr
 import TensorEngine.Proofs.Programs.Adam.RowPW
 
 open MeasureTheory

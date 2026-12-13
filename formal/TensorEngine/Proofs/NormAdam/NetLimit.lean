@@ -5,8 +5,9 @@
 import TensorEngine.Proofs.AdamNet.Limit
 import TensorEngine.Proofs.AdamNet.Meas
 import TensorEngine.Proofs.NetLaw.Transport
-import TensorEngine.Proofs.NormAdam.Network
+import TensorEngine.Proofs.NormAdam.Layout
 import TensorEngine.Proofs.NormAdam.NetBridge
+import TensorEngine.Proofs.NormAdam.Network
 
 open Finset MeasureTheory
 

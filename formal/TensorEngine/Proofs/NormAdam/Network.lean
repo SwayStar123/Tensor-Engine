@@ -2,7 +2,6 @@
    part is) and the executed network's state `init` from the program's Gaussian arrays (matrix 0 is W, matrices 1 and
    2 the row sums that give U's column 0 and v). -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.NormAdam.Layout
 import TensorEngine.Proofs.NormAdam.NetRun
 import TensorEngine.Proofs.NormAdam.Run
 import TensorEngine.Proofs.NormLimit.ScaleFn
