@@ -3,13 +3,13 @@
    entries, the gain starts at γ and the Adam moments at 0 (`netLawD 2`, `NormAdam.netState`), not only when read from the
    program's arrays (`init`).
 
-   * the program's first two G-vars are the Gaussian columns of blocks 1 and 2 (`aA_eq_gaussianColumn`), so `init` is
-     the network read from blocks 0, 1, 2 with U's second column 0;
+   * `init` is the network read from blocks 0, 1, 2 (U's first column and v the Gaussian columns of blocks 1 and 2,
+     `initUWv`, with U's second column 0);
    * U's second column is unused (x0 = (1, 0)): every normalised-network quantity reads U only through `netH1 U x0`,
      so filling the column changes no trained quantity (`run_replace_second`);
    * the run is a measurable function of the weights (`measurable_run`), and `netLaw_tendsto_cols` transports. -/
 import TensorEngine.Proofs.NetLaw.NormNet
-import TensorEngine.Proofs.NormAdam.Limit
+import TensorEngine.Proofs.NormAdam.NetLimit
 
 open MeasureTheory Filter Topology Finset
 
@@ -115,18 +115,24 @@ lemma out_replace_second (θ : (Fin n → Fin 2 → ℝ) × (Fin n → Fin n →
 
 variable (T : ℕ)
 
-lemma aA_eq_gaussianColumn (Ws : Idx (K T + 1) n → ℝ) {k : ℕ} (hk : k < 2) :
-    (fun i => aA c T Ws i k) = gaussianColumn Ws ⟨k + 1, by unfold K; omega⟩ := by
+/-- The two Gaussian columns of `initUWv`: column 0 is U's, column 1 is v. -/
+def cols (Ws : Idx (K T + 1) n → ℝ) (i : Fin n) (k : ℕ) : ℝ :=
+  if k = 0 then (initUWv T Ws).1 i 0 else (initUWv T Ws).2.2 i
+
+lemma cols_zero (Ws : Idx (K T + 1) n → ℝ) :
+    (fun i => cols T Ws i 0) = gaussianColumn Ws ⟨1, by unfold K; omega⟩ := by
   funext i
-  have hW : ¬ IsW k := by unfold IsW; omega
-  have hmat : aMat T k = ⟨k + 1, by unfold K; omega⟩ := by
-    unfold aMat; simp only [hW, ↓reduceIte]; exact Fin.ext (by simp; unfold K; omega)
-  have htr : aTr k = false := by unfold aTr; simp; omega
-  have hphi : ∀ u z : ℕ → ℝ, phiRow c k u z = 1 := fun u z => by
-    unfold phiRow; simp only [show ¬(2 ≤ k ∧ (k - 2) % 5 = 1) by omega, show ¬(2 ≤ k ∧ (k - 2) % 5 = 3) by omega,
-      ↓reduceIte]
-  rw [aA_col c T Ws (by unfold K; omega) i]
-  simp only [htr, Bool.false_eq_true, ↓reduceIte, hmat, hphi, gaussianColumn]
+  simp [cols, initUWv, gaussianColumn]
+
+lemma cols_one (Ws : Idx (K T + 1) n → ℝ) :
+    (fun i => cols T Ws i 1) = gaussianColumn Ws ⟨2, by unfold K; omega⟩ := by
+  funext i
+  simp [cols, initUWv, gaussianColumn]
+
+lemma initUWv_cols (Ws : Idx (K T + 1) n → ℝ) :
+    ((fun i => ![cols T Ws i 0, 0]), blk Ws (blkI (by unfold K; omega : 3 < K T + 1) 0), fun i => cols T Ws i 1) =
+      initUWv T Ws := by
+  simp [cols, initUWv, blkI]
 
 /-! ### Transfer to the iid network law (any measurable configuration, any program-array limit) -/
 
@@ -142,9 +148,8 @@ theorem out_netLaw {t : ℕ} {L : ℝ} (h : ToConst (M := K T + 1) (fun _ Ws => 
   refine netLaw_tendsto_cols (by unfold K; omega) (matsLaw_readsNet _)
     (fun n θ => NormAdam.outN c (run c (NormAdam.netState c θ) t)) (fun n => ?_)
     (fun n θ z => out_replace_second c θ z t)
-    (fun n Ws i k => aA c T Ws i k)
-    (fun n Ws => aA_eq_gaussianColumn c T Ws (k := 0) (by omega))
-    (fun n Ws => aA_eq_gaussianColumn c T Ws (k := 1) (by omega)) h
+    (fun n Ws i k => cols T Ws i k) (fun n Ws => cols_zero T Ws) (fun n Ws => cols_one T Ws)
+    (by simpa only [initUWv_cols, init, netQ] using h)
   obtain ⟨hU, hW, hv, hg, -⟩ := measurable_run c (n := n) ha hd hl t
   have hs : Measurable Real.sqrt := Real.continuous_sqrt.measurable
   simp only [NormNet.netOutN, NormNet.netH2N, NormNet.netX1, NormNet.netAN, netH1, Ops.rmsnormGain,
@@ -161,9 +166,8 @@ theorem avg_netLaw {D : ℕ} (sel : Fin D → Fin 6 × ℕ) {f : (Fin D → ℝ)
     (fun n θ d i => stateQ c (run c (NormAdam.netState c θ) (sel d).2) (sel d).1 i)
     (fun n d i => measurable_stateQ c ha hd hl (sel d).2 (sel d).1 i)
     (fun n θ z => funext fun d => funext fun i => stateQ_replace_second c θ z (sel d).2 (sel d).1 i) hf
-    (fun n Ws i k => aA c T Ws i k)
-    (fun n Ws => aA_eq_gaussianColumn c T Ws (k := 0) (by omega))
-    (fun n Ws => aA_eq_gaussianColumn c T Ws (k := 1) (by omega)) h
+    (fun n Ws i k => cols T Ws i k) (fun n Ws => cols_zero T Ws) (fun n Ws => cols_one T Ws)
+    (by simpa only [initUWv_cols, init, netQ] using h)
 
 end Transfer
 
