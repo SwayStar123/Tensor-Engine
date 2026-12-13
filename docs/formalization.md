@@ -1197,6 +1197,12 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
       failures of tightness, not of moving-centre tracking. The cosine comparison assumes the phase subsequences.
       `vardim_counterexample_6a`, `vardim_counterexample_6b` and `vardim_counterexample_76` respectively isolate
       moving rank events, growth above quadratic and scalar feedback missed by vector reads.
+      `dyck_refocusing_path_sum`: closing ratio times the path weights of the reads of a return is its refocusing
+      trees' monomial sum, for arbitrary reuse.
+      `dyck_primitive_block`: a primitive balanced block on a read path is a refocusing tree with its matched pairs'
+      monomial.
+      `dyck_structural_pivot`: eliminating a structural zero pivot maps every refocusing tree of the eliminated usage
+      to one of the original with the same monomial, gives `g^u = Σ c_a g^a`, and leaves the run unchanged off `u`.
     - **Width region (P479, paper).** For moment-free Borel programs ∪_R {max_T M_T ≤ R} is exactly the region of
       uniform every-order tracking with tight centres, under arbitrary reuse with structural zero pivots; tracking
       beyond it is iff log(1+M_T) = o(log ν) for polynomial gates and lies between iterated logarithms for Borel gates.
@@ -1966,13 +1972,14 @@ network form is restated for every MLP instance, batch programs included (`*_net
   attained exactly in the limit (also for ε = 0) (`norm_mlp_init_backward_attained`; numerically ~8% slack after a
   step). Not covered: ε = 0 for t ≥ 1, trained gain, relu
 - [x] NormAdam (`claims/norm_adam.py`, `Proofs/NormAdam/`): the same network with a trained RMSNorm gain (init γ, Adam
-  lr η_G, eps ε/n: the engine's gain rule), all trained by shipped μP Adam, is an outer-event GenX program at every width
-  (`norm_mlp_adam_t_steps_executed`; gradients are the derivatives, `norm_mlp_gradient_is_derivative` at gain g); consistent
-  outer functions; output and degree-1 averages (incl. the gain) converge with no pivot hypothesis (frozen ideal
-  program); tanh + logistic for every η, β1, γ, η_G (`norm_mlp_adam_tanh_logistic`). Structure: every W pivot nonzero
-  for γ ≠ 0, any η_G, act injective (`norm_mlp_adam_pivots`; act need not have a zero: sigmoid witness
-  `norm_mlp_adam_sigmoid_logistic`). iid network
-  law: `norm_mlp_adam_t_steps_network_law`; Monte Carlo check of the limit, rejecting the frozen-gain limit (slow test).
+  lr η_G, eps ε/n: the engine's gain rule), all trained by shipped μP Adam, is an `AdamNet.Net`
+  (`NormAdam/Net*.lean`), its executed run the net's at every width (`AsNet.toIR_run`; gradients are the
+  derivatives, `norm_mlp_gradient_is_derivative` at gain g); consistent outer functions; output and degree-1
+  averages (incl. the gain) converge with no pivot hypothesis (frozen ideal program); tanh + logistic for every
+  η, β1, γ, η_G (`norm_mlp_adam_tanh_logistic`). Structure: every use of W the run reads (`bI T`, the step-T
+  backward, is unread) has a nonzero pivot for γ ≠ 0, any η_G, act injective (`norm_mlp_adam_pivots`; act need
+  not have a zero: sigmoid witness `norm_mlp_adam_sigmoid_logistic`). iid network
+  law: `norm_mlp_adam_t_steps_network_law`; executed-run test, rejecting the frozen-gain program.
   ε_norm = 0 (the executed network at eps 0): through clipped programs equal to it where every μ_t ≥ δ, a δ-uniform
   moment floor and P(some μ_t < δ) → 0 (`norm_mlp_adam_eps0_limit`, tanh witness, network law); act bounded away from 0
   on a half-line is a proof device for that floor. Relu (trained or gain-only gain, η ≠ 0 or η_G ≠ 0, ε_norm ≥ 0, ℓ'
@@ -2869,9 +2876,10 @@ forward-only reuse, one forward/backward pair per matrix and fresh matrices foll
   AdamBatch's `run_toIR`). For relu with a trained gain the shared gain g_t moves with every example's backward
   coordinate, so earlier same-step forward inputs move along every candidate coordinate; missing is a no-atom argument
   for h2*_(t,b) that avoids a fresh Cholesky coordinate (cf. the ξ_d-section argument under Adam + ReLU above).
-- **Unify the Adam program forks onto `AdamNet`** (task 44's generic IR, the target; `AdamBatch` and `AttentionAdam` ported; not yet:
-  `Programs/Adam`, `NormAdam`: `Consistent` up to 79% identical; `zV`, `PairHyp`,
-  `pw_idealZ`, `KinksBelow`, `kinkFree_step_iff` / `NullTop`, `genPW_rowF/G`, `piv_all` ×3, the rowF / rowG by-cases)
+- **Unify the Adam program forks onto `AdamNet`** (task 44's generic IR, the target; `AdamBatch`, `AttentionAdam` and
+  `NormAdam` ported to the net; still forked: `Programs/Adam`, and the relu/pivot layer of AdamBatch, NormAdam and
+  `Programs/Adam`: RowPW `KinksBelow` / `pw_idealZ` / `PairHyp` / `zV`, `kinkFree_step_iff` / `NullTop`, `piv_all`;
+  `genPW_rowF/G` and the rowF / rowG by-cases in `Programs/Adam`)
   and the `InProb` `ToZero` / `ToConst` / `SCl` against the `CvP` algebra. Pre-existing forks; the relu work added
   `RowPW` to each.
 - **Universality beyond Gaussian init** (done: "L4 — universality"). Open, each with its first missing lemma there:

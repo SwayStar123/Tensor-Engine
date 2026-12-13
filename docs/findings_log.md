@@ -13,6 +13,16 @@ by 0.01 (p uniform) the ratio is 1.382 (0.010) and 1.418 (0.012). Cause: given t
 is Gaussian with variance ms(x) S_v, S_v = n_v (1 - 1/V)^2 + (K - n_v) / V^2, n_v ~ Binomial(K, 1/V) the row's
 targets, so E|G_vj| = sqrt(2/pi) rms(x) E sqrt(S_v), a binomial sum in closed form; the rule reads it from moments
 (a Gaussian reading would be sqrt(E S) / E sqrt(S) = 2.22 high at V = 64, K = 8; 1.30 at V = 16, 1.02 at V = 4).
+## 2026-12-12 — The interval box's lower corner rises to the attained change where the rows recur
+
+Copy-sum `readout_norm` (tok -> E -> copies -> W_c -> tanh -> W_out -> norm): step 1 moves the norm's input to Θ(1),
+attained, but the box kept its lower corner at the init order n^-1/2, so step 2 read the norm's Jacobian at n^1/2 and
+E's step over-stepped by n^1/2; one executed run (one seed, an observation) showed E's step-2 update relative to a
+steady step falling with width (2.36 -> 1.18 over width ratios 1..16). The corner is now max(init, the change attained
+at the state, none where its unattained part is not shown below it), computed in the core (`Core/Box.lean`,
+`corner_sound`), behind a structural filter (`onset.rows_recur`: no dense input or ids over a growing dim upstream)
+and the stated `UPDATE_INPUT_ALIGNMENT`, `FIXED_ID_LAW`, `ROW_MEMORY`. Model C's fresh dense input fails the filter
+and keeps its n^1/2 (measured n^0.417 ± 0.049). The raise's premises reach only parameters whose readings differ from the run with no raise (`onset._raise_bears`), less the staircase drop.
 
 ## 2026-12-12 — Eight smaller Adam eps in V4.1
 
