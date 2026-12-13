@@ -50,7 +50,8 @@ lemma gauss_exp_integral (α β m : ℝ) (σ2 : ℝ≥0) :
     ∫ x, Real.exp (α * x + β) ∂gaussianReal m σ2 = Real.exp (β + α * m + σ2 * α ^ 2 / 2) := by
   have h := congrFun (mgf_fun_id_gaussianReal (μ := m) (v := σ2)) α
   simp only [mgf] at h
-  simp_rw [Real.exp_add]
+  have e : ∀ x : ℝ, Real.exp (α * x + β) = Real.exp (α * x) * Real.exp β := fun x => Real.exp_add _ _
+  simp_rw [e]
   rw [integral_mul_const, h, ← Real.exp_add]
   congr 1
   ring
