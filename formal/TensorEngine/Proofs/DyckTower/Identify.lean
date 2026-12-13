@@ -1,5 +1,5 @@
-import TensorEngine.Proofs.DyckTower.Root
 import TensorEngine.Proofs.DyckTower.Moments
+import TensorEngine.Proofs.DyckTower.Root
 
 open MeasureTheory ProbabilityTheory Finset Filter
 open scoped ENNReal Topology

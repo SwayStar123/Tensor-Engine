@@ -1,6 +1,5 @@
-import TensorEngine.Proofs.DyckTower.Pivot
 import TensorEngine.Proofs.DyckTower.Innovation
-import TensorEngine.Proofs.Programs.Measurable.RegressionForm
+import TensorEngine.Proofs.DyckTower.Pivot
 
 open MeasureTheory ProbabilityTheory Finset Filter
 open scoped ENNReal Topology

@@ -1,5 +1,5 @@
-import TensorEngine.Proofs.DyckTower.Witness
 import TensorEngine.Proofs.DyckTower.Padding
+import TensorEngine.Proofs.DyckTower.Witness
 
 open MeasureTheory ProbabilityTheory Finset Filter
 open scoped ENNReal Topology

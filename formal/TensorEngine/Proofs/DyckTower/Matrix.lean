@@ -1,6 +1,5 @@
 import TensorEngine.Proofs.DyckTower.Evaluation
 import TensorEngine.Proofs.DyckTower.Sampling
-import TensorEngine.Proofs.DyckTower.Converse
 
 open MeasureTheory ProbabilityTheory Finset Filter
 open scoped ENNReal Topology

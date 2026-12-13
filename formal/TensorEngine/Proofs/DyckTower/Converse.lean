@@ -1,5 +1,6 @@
-import TensorEngine.Proofs.DyckTower.Witness
 import TensorEngine.Proofs.DyckTower.Margin
+import TensorEngine.Proofs.DyckTower.Stable
+import TensorEngine.Proofs.DyckTower.Witness
 
 open MeasureTheory ProbabilityTheory Finset Filter
 open scoped ENNReal Topology

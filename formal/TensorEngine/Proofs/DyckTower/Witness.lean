@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.DyckTower.Stable
+import TensorEngine.Proofs.DyckTower.Chain
 import TensorEngine.Proofs.DyckTower.Pivot
 
 open MeasureTheory ProbabilityTheory Finset Filter

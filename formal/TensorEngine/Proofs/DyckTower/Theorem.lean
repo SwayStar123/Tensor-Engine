@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.DyckTower.Converse
 import TensorEngine.Proofs.DyckTower.Identify
 import TensorEngine.Proofs.DyckTower.Matrix
 

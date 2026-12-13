@@ -1,6 +1,10 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.Refocusing
-import TensorEngine.Proofs.Programs.Stability.Tail
+import Mathlib.Algebra.Order.Star.Real
+import TensorEngine.Proofs.BorelFeedback.Envelope
+import TensorEngine.Proofs.GaussMoments
 import TensorEngine.Proofs.Limits.EmpiricalMean
+import TensorEngine.Proofs.Limits.Gaussian
+import TensorEngine.Proofs.Programs.GSMeas
+import TensorEngine.Proofs.Programs.Stability.Tail
 
 open MeasureTheory ProbabilityTheory Finset Filter
 open scoped ENNReal Topology
@@ -9,7 +13,7 @@ noncomputable section
 
 namespace TensorEngine.BorelFeedback.VarDim.Tower
 
-open Programs Programs.Measurable
+open Programs
 
 open Real
 

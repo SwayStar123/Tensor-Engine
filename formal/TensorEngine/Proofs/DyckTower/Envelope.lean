@@ -71,7 +71,7 @@ private lemma momentStep (hm : ∀ i, Measurable (φ i)) (hp : ∀ i, PolyBounde
 
 private lemma moments (hs : Once mat tr K) (hm : ∀ i, Measurable (φ i)) (hp : ∀ i, PolyBounded (φ i))
     (a b : ℕ) {j : ℕ} (hj : j ≤ K) (p : ℕ) :
-    ∃ d : ℕ, ∀ γ x, 2 ≤ x → Shifts mat tr φ γ K a b x → moment (law mat tr φ γ j) p ≤ x^d := by
+    ∃ d : ℕ, ∀ γ x, 2 ≤ x → Shifts mat tr φ γ j a b x → moment (law mat tr φ γ j) p ≤ x^d := by
   induction j generalizing p with
   | zero =>
     refine ⟨0,fun γ x _ _ => ?_⟩
@@ -86,26 +86,27 @@ private lemma moments (hs : Once mat tr K) (hm : ∀ i, Measurable (φ i)) (hp :
     obtain ⟨d₄,h₄⟩ := absorb (∫ z, (1+|z|)^p ∂gaussianReal 0 1)
     refine ⟨(a+(d₁+d₂)+2)*p+(d₃+d₄),fun γ x hx h => ?_⟩
     have hx' : 0 ≤ x := by linarith
+    have h' : Shifts mat tr φ γ j a b x := fun i hi => h i (by omega)
     have hq : pivot mat tr φ γ j ≤ x^(d₁+d₂) := by
       rw [pow_add]
-      exact (gateUpper hs hm hp hj hg γ).trans (mul_le_mul (h₁ x hx) (h₂ γ x hx h)
+      exact (gateUpper hs hm hp hj hg γ).trans (mul_le_mul (h₁ x hx) (h₂ γ x hx h')
         (integral_nonneg fun _ => by positivity) (by positivity))
-    have hi := momentStep hm hp (pow_nonneg hx' a) (h j hj) p
+    have hi := momentStep hm hp (pow_nonneg hx' a) (h j (Nat.lt_succ_self j)) p
     have he : 1+x^a+√(pivot mat tr φ γ j) ≤ x^(a+(d₁+d₂)+2) :=
       (add_le_add le_rfl (sqrt_le_sqrt hq)).trans (enlarge hx ..)
     rw [pow_add, pow_mul, pow_add _ d₃]
     exact hi.trans (mul_le_mul (pow_le_pow_left₀ (by positivity) he p)
-      (mul_le_mul (h₃ γ x hx h) (h₄ x hx) (integral_nonneg fun _ => by positivity) (by positivity))
+      (mul_le_mul (h₃ γ x hx h') (h₄ x hx) (integral_nonneg fun _ => by positivity) (by positivity))
       (mul_nonneg (integral_nonneg fun _ => by positivity) (integral_nonneg fun _ => by positivity))
       (by positivity))
 
 lemma upper (hs : Once mat tr K) (hm : ∀ i, Measurable (φ i)) (hp : ∀ i, PolyBounded (φ i))
-    (a b : ℕ) : ∃ d : ℕ, ∀ γ x, 2 ≤ x → Shifts mat tr φ γ K a b x →
-      ∀ j < K, pivot mat tr φ γ j ≤ x^d := by
-  suffices ∀ᶠ d : ℕ in atTop, ∀ j ∈ range K, ∀ γ x, 2 ≤ x → Shifts mat tr φ γ K a b x →
+    (a b : ℕ) : ∃ d : ℕ, ∀ γ x, 2 ≤ x → ∀ j < K,
+      Shifts mat tr φ γ j a b x → pivot mat tr φ γ j ≤ x^d := by
+  suffices ∀ᶠ d : ℕ in atTop, ∀ j ∈ range K, ∀ γ x, 2 ≤ x → Shifts mat tr φ γ j a b x →
       pivot mat tr φ γ j ≤ x^d by
     obtain ⟨d,hd⟩ := this.exists
-    exact ⟨d,fun γ x hx h j hj => hd j (mem_range.mpr hj) γ x hx h⟩
+    exact ⟨d,fun γ x hx j hj h => hd j (mem_range.mpr hj) γ x hx h⟩
   apply (eventually_all_finite (range K).finite_toSet).mpr
   intro j hj
   have hj' := mem_range.mp hj

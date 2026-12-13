@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.DyckTower.Interior
 import TensorEngine.Proofs.DyckTower.Population
 
 open MeasureTheory ProbabilityTheory Finset Filter

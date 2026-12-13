@@ -1,6 +1,5 @@
-import TensorEngine.Proofs.DyckTower.Hermite
 import TensorEngine.Proofs.BorelFeedback.VarDim.MomentFreeBasic
-import TensorEngine.Proofs.Programs.Measurable.Moments
+import TensorEngine.Proofs.DyckTower.Hermite
 
 open MeasureTheory ProbabilityTheory Finset Filter
 open scoped ENNReal Topology

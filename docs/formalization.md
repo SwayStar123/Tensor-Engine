@@ -1191,6 +1191,11 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
       failures of tightness, not of moving-centre tracking. The cosine comparison assumes the phase subsequences.
       `vardim_counterexample_6a`, `vardim_counterexample_6b` and `vardim_counterexample_76` respectively isolate
       moving rank events, growth above quadratic and scalar feedback missed by vector reads.
+      `vardim_borel_tower` proves failure past the iterated-log margin at the gate evaluation width.
+      `vardim_tower_window` gives the recursive window criterion with optional Chernoff floors.
+      `vardim_shifted_variance` bounds shifted polynomial variance by its top Hermite term.
+      `vardim_polynomial_pivot_floor` gives a uniform floor for live polynomial gates on simple graphs.
+      `vardim_borel_pivot_floor` bounds inverse live pivots by a height-K tower under polynomial prefix Stein bounds.
   - **Rank-free feedback (square).** For maps with integrated joint oscillation (H-cont),
     `linear_rank_free_rate`: inputs of at most linear growth, moments and tests of at most quadratic growth, O(n⁻ˢ) for
     every s without a rank hypothesis. Every degree holds iff the total opposite-class correction has bounded moments (`all_degree_reduction`); sufficient: gates jointly Lipschitz near the

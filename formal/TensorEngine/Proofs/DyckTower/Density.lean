@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.DyckTower.Pivot
-import TensorEngine.Proofs.Programs.Plumbing
 
 open MeasureTheory ProbabilityTheory Finset Filter
 open scoped ENNReal Topology

@@ -1,5 +1,4 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.FrozenMoments
-import TensorEngine.Proofs.DyckTower.Interior
+import TensorEngine.Proofs.DyckTower.Route
 
 open MeasureTheory ProbabilityTheory Finset Filter
 open scoped ENNReal Topology

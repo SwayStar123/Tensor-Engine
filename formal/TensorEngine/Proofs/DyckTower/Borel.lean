@@ -69,8 +69,10 @@ private lemma nextCost {B Λ T : ℝ} {a : ℕ} (K : ℕ) (hB : 1 ≤ B) (hΛ : 
 theorem borel_pivot_floor (hs : Once mat tr K) (hm : ∀ i, Measurable (φ i)) (hp : ∀ i, PolyBounded (φ i))
     {R B Λ : ℝ} {a : ℕ} (hR : R ≤ B) (hB : 1 ≤ B) (ha : 1 ≤ a) (hΛ : 1 ≤ Λ)
     (hl : ∀ j < K, ENNReal.ofReal (exp (-B)) ≤ ∫⁻ u, boxEnergy (φ j) R u ∂stdPi j)
-    (γ : ℕ → ℝ) (hu : ∀ i < K, pivot mat tr φ γ i ≤ B * Λ^a)
-    (hmn : ∀ i < K, ∀ u, ‖u‖ ≤ R → |shift mat tr φ γ i u| ≤ B * Λ^a) :
+    (γ : ℕ → ℝ) (hu : ∀ k ≤ K, ∀ T : ℝ, 1 ≤ T →
+      (∀ j < k, 0 < pivot mat tr φ γ j ∧ (pivot mat tr φ γ j)⁻¹ ≤ T) →
+      ∀ i < k, pivot mat tr φ γ i ≤ B * (Λ*T)^a ∧
+        ∀ u, ‖u‖ ≤ R → |shift mat tr φ γ i u| ≤ B * (Λ*T)^a) :
     ∀ j < K, 0 < pivot mat tr φ γ j ∧
       (pivot mat tr φ γ j)⁻¹ ≤ tower ((K * 3 + 1) * B^3) (a*3) Λ K := by
   let T := tower ((K * 3 + 1) * B^3) (a*3) Λ
@@ -90,11 +92,12 @@ theorem borel_pivot_floor (hs : Once mat tr K) (hm : ∀ i, Measurable (φ i)) (
     rcases Nat.lt_succ_iff_lt_or_eq.mp hj with hlt | rfl
     · exact ⟨(h j hlt).1, (h j hlt).2.trans (h₂.trans hn)⟩
     have hjK : j < K := by omega
+    have hupper := hu j hjK.le _ ht h
     have hq := logCost hs hm hp hD (hR.trans hb) hjK (hl j hjK)
-      (γ := γ) (fun i hi u he => (hmn i (by omega) u he).trans h₁) fun i hi => by
+      (γ := γ) (fun i hi u he => (hupper i hi).2 u he) fun i hi => by
         obtain ⟨hi',he⟩ := h i hi
         exact ⟨hi', by simpa only [mul_comm D] using
-          ((inv_le_iff_one_le_mul₀ hi').mp (he.trans h₂) : 1 ≤ D * _), (hu i (by omega)).trans h₁⟩
+          ((inv_le_iff_one_le_mul₀ hi').mp (he.trans h₂) : 1 ≤ D * _), (hupper i hi).1⟩
     have hpos := (exp_pos _).trans_le hq
     refine ⟨hpos, (one_div_le_one_div_of_le (exp_pos _) hq |>.trans' (one_div _).symm.le).trans ?_⟩
     rw [one_div, ← exp_neg, neg_neg]

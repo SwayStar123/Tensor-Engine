@@ -63,7 +63,10 @@ private lemma uniformBox (K : ℕ) (hm : ∀ i, Measurable (φ i))
 /-- Uniform height-K floor for live Borel gates under a polynomial shift bound. -/
 lemma shiftFloor (hs : Once mat tr K) (hm : ∀ i, Measurable (φ i)) (hp : ∀ i, PolyBounded (φ i))
     (hl : ∀ i < K, ¬ φ i =ᵐ[stdPi i] 0) (a b : ℕ) :
-    ∃ C : ℝ, 0 < C ∧ ∃ d : ℕ, ∀ γ Λ, 1 ≤ Λ → Shifts mat tr φ γ K a b (2*Λ) →
+    ∃ C : ℝ, 0 < C ∧ ∃ d : ℕ, ∀ γ Λ, 1 ≤ Λ →
+      (∀ k ≤ K, ∀ T : ℝ, 1 ≤ T →
+        (∀ j < k, 0 < pivot mat tr φ γ j ∧ (pivot mat tr φ γ j)⁻¹ ≤ T) →
+        Shifts mat tr φ γ k a b (2*(Λ*T))) →
       ∀ j < K, 0 < pivot mat tr φ γ j ∧ (pivot mat tr φ γ j)⁻¹ ≤ tower C d Λ K := by
   obtain ⟨R,hR,he⟩ := uniformBox K hm hl
   obtain ⟨d,hd⟩ := upper hs hm hp a b
@@ -73,17 +76,21 @@ lemma shiftFloor (hs : Once mat tr K) (hm : ∀ i, Measurable (φ i)) (hp : ∀ 
   have hb' : 0 < B := by linarith
   refine ⟨(K*3+1)*B^3, by positivity, (d+a+1)*3, fun γ Λ hΛ h => ?_⟩
   apply borel_pivot_floor hs hm hp hr hb (by omega : 1 ≤ d+a+1) hΛ _ γ
-  · intro j hj
-    refine (hd γ _ (by linarith) h j hj).trans ?_
-    rw [mul_pow]
-    exact mul_le_mul ((le_max_left ..).trans (le_max_right ..)) (pow_le_pow_right₀ hΛ (by omega))
-      (pow_nonneg (zero_le_one.trans hΛ) _) hb'.le
-  · intro j hj u hu
-    have hΛ' := zero_le_one.trans hΛ
-    apply (h j hj u).trans
+  · intro k hk T hT ht j hj
+    have hu := h k hk T hT ht
+    have hx : 1 ≤ Λ*T := one_le_mul_of_one_le_of_one_le hΛ hT
+    have hx' := zero_le_one.trans hx
+    constructor
+    · refine (hd γ _ (by linarith : 2 ≤ 2*(Λ*T)) j (hj.trans_le hk)
+        (fun i hi => hu i (hi.trans hj))).trans ?_
+      rw [mul_pow]
+      exact mul_le_mul ((le_max_left ..).trans (le_max_right ..)) (pow_le_pow_right₀ hx (by omega))
+        (pow_nonneg hx' _) hb'.le
+    intro u hu'
+    apply (hu j hj u).trans
     rw [mul_pow, mul_right_comm]
     have hB : 2^a * (1+R)^b ≤ B := (le_max_right ..).trans (le_max_right ..)
-    exact mul_le_mul (le_trans (by gcongr) hB) (pow_le_pow_right₀ hΛ (by omega)) (by positivity) hb'.le
+    exact mul_le_mul (le_trans (by gcongr) hB) (pow_le_pow_right₀ hx (by omega)) (by positivity) hb'.le
   intro j hj
   exact (ENNReal.ofReal_le_ofReal (exp_le_exp.mpr (neg_le_neg hr))).trans (he j hj)
 
@@ -108,13 +115,13 @@ private lemma inputBound (hp : ∀ i, PolyBounded (φ i)) (K : ℕ) :
     (mul_le_mul_of_nonneg_right (hm.le.trans (pow_le_pow_right₀ (by norm_num) hb)) (by positivity)))
 
 private lemma shiftBound (hs : Once mat tr K) (hp : ∀ i, PolyBounded (φ i)) (a : ℕ) :
-    ∃ b : ℕ, ∀ γ x, 2 ≤ x →
-      (∀ j < K, ∀ i < j, |dStar mat tr 1 φ γ (law mat tr φ γ j) i| ≤ x^a) →
-      Shifts mat tr φ γ K (a+b) b x := by
+    ∃ b : ℕ, ∀ k ≤ K, ∀ γ x, 2 ≤ x →
+      (∀ j < k, ∀ i < j, |dStar mat tr 1 φ γ (law mat tr φ γ j) i| ≤ x^a) →
+      Shifts mat tr φ γ k (a+b) b x := by
   obtain ⟨b,hb⟩ := inputBound hp K
-  refine ⟨b,fun γ x hx hd j hj u => ?_⟩
+  refine ⟨b,fun k hk γ x hx hd j hj u => ?_⟩
   let μ := law mat tr φ γ j
-  have hn := hs.initial hj φ μ
+  have hn := hs.initial (hj.trans_le hk) φ μ
   have hx' : 0 ≤ x := by linarith
   rw [shift,meanStar,hn,sum_empty,zero_add]
   let S := retained mat tr 1 φ μ (oppClass mat tr j)
@@ -128,8 +135,19 @@ private lemma shiftBound (hs : Once mat tr K) (hp : ∀ i, PolyBounded (φ i)) (
       sum_le_sum_of_subset_of_nonneg he (fun _ _ _ => by positivity)
     _ ≤ _ := by
       rw [← mul_sum, pow_add, mul_assoc]
-      exact mul_le_mul_of_nonneg_left ((hb j hj u).trans
+      exact mul_le_mul_of_nonneg_left ((hb j (hj.trans_le hk) u).trans
         (mul_le_mul_of_nonneg_right (pow_le_pow_left₀ (by norm_num) hx _) (by positivity))) (by positivity)
+
+/-- Maximum of one and all inverse pivots strictly before the current instruction. -/
+def previous (q : ℕ → ℝ) : ℕ → ℝ
+  | 0 => 1
+  | j+1 => max (previous q j) (q j)⁻¹
+
+private lemma previous_le {q : ℕ → ℝ} {T : ℝ} (ht : 1 ≤ T) {k : ℕ} (h : ∀ i < k, (q i)⁻¹ ≤ T) :
+    previous q k ≤ T := by
+  induction k with
+  | zero => exact ht
+  | succ k ih => exact max_le (ih fun i hi => h i (by omega)) (h k (by omega))
 
 /-- P479 Lemma 2(2′)(b): the coefficient upper estimate suffices, with no pivot or moment bounds assumed. -/
 theorem borel_floor {C : Type} [Fintype C] [DecidableEq C] [Nonempty C]
@@ -137,18 +155,32 @@ theorem borel_floor {C : Type} [Fintype C] [DecidableEq C] [Nonempty C]
     (hm : ∀ i, Measurable fun u => P.gate i u 0) (hp : ∀ i, PolyBounded fun u => P.gate i u 0)
     (hl : ∀ j < K, ¬ (fun u => P.gate j u 0) =ᵐ[stdPi j] 0) (a : ℕ) :
     ∃ B : ℝ, 0 < B ∧ ∃ d : ℕ, ∀ γ Λ, 1 ≤ Λ →
-      (∀ j < K, ∀ i < j, |P.stein ⟨1, γ⟩ j i| ≤ (2*Λ)^a) →
+      (∀ j < K, ∀ i < j, |P.stein ⟨1, γ⟩ j i| ≤ (2*(Λ * previous (P.pivot ⟨1, γ⟩) j))^a) →
       ∀ j < K, 0 < P.pivot ⟨1, γ⟩ j ∧ (P.pivot ⟨1, γ⟩ j)⁻¹ ≤ tower B d Λ K := by
   obtain ⟨b,hb⟩ := shiftBound hs hp a
   obtain ⟨B,hB,d,hd⟩ := shiftFloor hs hm hp hl (a+b) b
   refine ⟨B,hB,d,fun γ Λ hΛ h j hj => ?_⟩
   rw [pivot_program]
-  refine hd γ Λ hΛ (hb γ _ (by linarith) ?_) j hj
+  refine hd γ Λ hΛ ?_ j hj
+  intro k hk T ht hq
+  have hx : 1 ≤ Λ*T := one_le_mul_of_one_le_of_one_le hΛ ht
+  apply hb k hk γ _ (by linarith)
   intro l hl i hi
   let f := fun i u => P.gate i u 0
   have he : P.freeze ⟨1, γ⟩ = f := funext (moment_free_freeze P _)
-  have h' := h l hl i hi
+  have h' := h l (hl.trans_le hk) i hi
   rw [Program.stein, pop_law_of_frozen P _ f (fun _ _ => by rw [he]), he] at h'
-  exact h'
+  have hu : previous (P.pivot ⟨1, γ⟩) l ≤ T := previous_le ht fun s hs => by
+    rw [pivot_program]
+    exact (hq s (hs.trans hl)).2
+  have hp' : ∀ l, 1 ≤ previous (P.pivot ⟨1, γ⟩) l := by
+    intro l
+    induction l with
+    | zero => exact le_rfl
+    | succ l ih => exact ih.trans (le_max_left ..)
+  apply h'.trans
+  have := zero_le_one.trans (hp' l)
+  have := zero_le_one.trans hΛ
+  gcongr
 
 end TensorEngine.BorelFeedback.VarDim.Tower
