@@ -439,6 +439,9 @@ def test_a_direct_gradient_needs_a_passthrough_witness(route):
     if route in ("pad", "prod"):
         assert not report.reads and "no attained gradient path" in step
         assert any("no attained gradient path" in w for w in report.rejected.values())
+    elif route == "mean":
+        # the mean's only change role (`dx0+factor+gain` of `equicorrelated_sum`) is unattained: nothing is left to keep
+        assert step.endswith("equicorrelated_sum's reading is not shown attained")
     else:
         assert step == "certified"
 

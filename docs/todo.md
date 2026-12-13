@@ -102,8 +102,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   beyond `Expr.substFrag`; credit following certification; then DeepSeek-V4.1 and K3 on the same emitter.
   A lower change replay keeps its attained roles only (`Expr.dropRoles`, `Cert.replay`'s `lowered`) on `change terms not
   anticorrelated`, where the kept terms carry each channel's scale at x* (`carries`) and every role is known: a claim
-  read with arguments has no role yet (attend's `mul_delta`, `routed_effective_positions`, route_flip's plant) and
-  `position_reduce`'s only role is unattained (`test_a_direct_gradient_needs_a_passthrough_witness[mean]`).
+  read with arguments has no role yet (attend's `mul_delta`, `routed_effective_positions`), `position_reduce`'s only role
+  is unattained, and no lower replay reads `route_flip` any more (its plant is replaced).
   The overlap decision's P36 shape check (`Core/Overlap.lean`'s `shared`) is one bespoke pattern: migrate it into a calculus.
   Likewise a norm's attained change through its gain's own change (`norm` delta passthrough `mu`,
   unattained in its table): attention's frozen ln_f rows are refused.
