@@ -138,60 +138,93 @@ def single (g : GOp) : M String := match g.ins with
 
 def param (g : GOp) : M String := g.param.elim (throw s!"{g.out}: no parameter") pure
 
+/-- An activation op: its row is the catalogue map of its input's. -/
+def forwardAct (g : GOp) : M Unit := do
+  let some k := Kernel.ofName (Protocol.str g.fields "fn" "") |
+    throw s!"{g.out}: activation {Protocol.str g.fields "fn" ""} outside the catalogue"
+  setFw g.out (.act k (← fwOf (← single g)))
+
+/-- A bias op (parameter `p`, input `t`, fan-out exponent `fout`). -/
+def forwardBias (c : Cert) (g : GOp) (p t : String) (fout : Rat) : M Unit := do
+  if (← get).readout.any fun (r, _) => (c.ops[r]?).any (·.out == t) then
+    return    -- the readout's bias: ℓ' is any continuous function of the shifted readout
+  if !(varOf c "sigma" p).isSome then return ← setFw g.out (← fwOf t)    -- zero at init
+  if fout != 1 || (← gauge c g p) != 0 then throw s!"{g.out}: a bias off the O(1) gauge"
+  setFw g.out (.add (← fwOf t) (.mul (.c (← const p)) (.v (← vec p))))
+
+/-- An input layer: a selected column of the parameter. -/
+def forwardInput (c : Cert) (g : GOp) (p : String) : M Unit := do
+  if !Lookup.selects (produced c) g.ins g.encs then throw s!"{g.out}: a dense fixed fan-in input"
+  if (← gauge c g p) != 0 then throw s!"{g.out}: an input layer off the O(1) gauge"
+  setFw g.out (.mul (.c (← const p)) (.v (← vec p)))
+
+/-- A square matrix: a G-var of the program. -/
+def forwardSquare (c : Cert) (g : GOp) (p t : String) : M Unit := do
+  if (← gauge c g p) != -1/2 then throw s!"{g.out}: a square matrix off the 1/√n gauge"
+  setFw g.out (← instr (← mat p) false (← const p) (← fwOf t))
+
+/-- The readout (op `j`): the program's readout moments. -/
+def forwardReadout (c : Cert) (j : Nat) (g : GOp) (p t : String) : M Unit := do
+  if (← gauge c g p) != -1 then throw s!"{g.out}: a readout off the μP gauge (its value is not a moment)"
+  if (← get).readout.isSome then throw s!"{g.out}: a second readout"
+  let x ← fwOf t
+  let k ← const p
+  modify fun s => { s with readout := some (j, t), prog.readout := x, prog.scale := k }
+
 /-- One op of the forward pass. -/
 def forward (c : Cert) (j : Nat) (g : GOp) : M Unit := do
   let kind := Protocol.str g.fields "kind" ""
   if g.stream.isSome || g.mapped || g.split || g.unit then throw s!"{g.out}: a stream, mapped, split or unit op"
   if g.sends.any (!·) then throw s!"{g.out}: a stopped gradient"
-  match kind with
-  | "act" =>
-    let some k := Kernel.ofName (Protocol.str g.fields "fn" "") |
-      throw s!"{g.out}: activation {Protocol.str g.fields "fn" ""} outside the catalogue"
-    setFw g.out (.act k (← fwOf (← single g)))
-  | "linear" | "bias" =>
+  if kind == "act" then forwardAct g
+  else if kind == "linear" || kind == "bias" then
     let p ← param g
     if Protocol.str g.fields "transpose" "0" != "0" then throw s!"{g.out}: a transposed (tied) use"
     let fin ← size c g "pin"
     let fout ← size c g "pout"
-    let drawn := (varOf c "sigma" p).isSome
-    if drawn && Protocol.str g.fields "law" "-" != "gaussian" then throw s!"{g.out}: {p} is not a Gaussian draw"
+    if (varOf c "sigma" p).isSome && Protocol.str g.fields "law" "-" != "gaussian" then
+      throw s!"{g.out}: {p} is not a Gaussian draw"
     let t ← single g
-    if kind == "bias" then
-      if (← get).readout.any fun (r, _) => (c.ops[r]?).any (·.out == t) then
-        return    -- the readout's bias: ℓ' is any continuous function of the shifted readout
-      if !drawn then return ← setFw g.out (← fwOf t)    -- zero at init
-      if fout != 1 || (← gauge c g p) != 0 then throw s!"{g.out}: a bias off the O(1) gauge"
-      return ← setFw g.out (.add (← fwOf t) (.mul (.c (← const p)) (.v (← vec p))))
-    match fin, fout with
-    | 0, 1 =>
-      if !Lookup.selects (produced c) g.ins g.encs then throw s!"{g.out}: a dense fixed fan-in input"
-      if (← gauge c g p) != 0 then throw s!"{g.out}: an input layer off the O(1) gauge"
-      setFw g.out (.mul (.c (← const p)) (.v (← vec p)))
-    | 1, 1 =>
-      if (← gauge c g p) != -1/2 then throw s!"{g.out}: a square matrix off the 1/√n gauge"
-      setFw g.out (← instr (← mat p) false (← const p) (← fwOf t))
-    | 1, 0 =>
-      if (← gauge c g p) != -1 then throw s!"{g.out}: a readout off the μP gauge (its value is not a moment)"
-      if (← get).readout.isSome then throw s!"{g.out}: a second readout"
-      let x ← fwOf t
-      let k ← const p
-      modify fun s => { s with readout := some (j, t), prog.readout := x, prog.scale := k }
-    | _, _ => throw s!"{g.out}: fan-in n^{fin}, fan-out n^{fout}: not square, an input layer or a readout"
-  | _ => throw s!"{g.out}: kind {kind} outside the program catalogue"
+    if kind == "bias" then return ← forwardBias c g p t fout
+    if fin == 0 && fout == 1 then forwardInput c g p
+    else if fin == 1 && fout == 1 then forwardSquare c g p t
+    else if fin == 1 && fout == 0 then forwardReadout c j g p t
+    else throw s!"{g.out}: fan-in n^{fin}, fan-out n^{fout}: not square, an input layer or a readout"
+  else throw s!"{g.out}: kind {kind} outside the program catalogue"
+
+/-- An activation's backward: its gradient `d` through the input's row. -/
+def backwardAct (g : GOp) (d : Expr) : M Unit := do
+  let t ← single g
+  let some k := Kernel.ofName (Protocol.str g.fields "fn" "") | throw s!"{g.out}: not in the catalogue"
+  addBw t (.vjp k d (← fwOf t))
+
+/-- A matrix op's backward: the transposed instruction, if its input is a width tensor. -/
+def backwardLinear (c : Cert) (g : GOp) (d : Expr) : M Unit := do
+  let p ← param g
+  if (← size c g "pin") == 1 then
+    addBw (← single g) (← instr (← mat p) true (← const p) d)
 
 /-- One op of the backward pass, its output's gradient complete (the ops in reverse). -/
 def backward (c : Cert) (g : GOp) : M Unit := do
   let some d := (← get).bw.lookup g.out | return
-  match Protocol.str g.fields "kind" "" with
-  | "act" =>
-    let t ← single g
-    let some k := Kernel.ofName (Protocol.str g.fields "fn" "") | throw s!"{g.out}: not in the catalogue"
-    addBw t (.vjp k d (← fwOf t))
-  | "bias" => addBw (← single g) d
-  | _ =>
-    let p ← param g
-    if (← size c g "pin") == 1 then
-      addBw (← single g) (← instr (← mat p) true (← const p) d)
+  let kind := Protocol.str g.fields "kind" ""
+  if kind == "act" then backwardAct g d
+  else if kind == "bias" then addBw (← single g) d
+  else backwardLinear c g d
+
+/-- The forward pass over the ops. -/
+def forwardPass (c : Cert) : M Unit := do
+  for (g, j) in c.ops.zipIdx do forward c j g
+
+/-- The backward pass: the readout's seed into `input`, the ops before the readout `r` in reverse, the rows. -/
+def backwardPass (c : Cert) (r : Nat) (input : String) : M Unit := do
+  modify fun s => { s with prog.forward := s.prog.instrs.length }
+  let k := (← get).prog.scale
+  addBw input (.mul (.c k) .seed)
+  for g in (c.ops.take r).reverse do backward c g
+  let s ← get
+  let rows := s.fw.map (fun (t, e) => Row.mk t false e) ++ s.bw.map fun (t, e) => Row.mk t true e
+  set { s with prog.rows := rows }
 
 /-- The program of `c`'s init forward and backward passes at its point, or why it is outside the class. -/
 def compile (c : Cert) : Except Refusal Prog := do
@@ -201,17 +234,11 @@ def compile (c : Cert) : Except Refusal Prog := do
   pure s.prog
 where
   go (c : Cert) : M Unit := do
-    for (g, j) in c.ops.zipIdx do forward c j g
+    forwardPass c
     let some (r, input) := (← get).readout | throw "no readout"
     let losses := (c.ops.zipIdx.filter (·.1.loss)).map (·.2)
     if !losses.all fun l => l == r || (c.ops[l]?).any (·.ins == [((c.ops[r]?).map (·.out)).getD ""]) then
       throw "a loss input other than the readout or its bias"
-    modify fun s => { s with prog.forward := s.prog.instrs.length }
-    let k := (← get).prog.scale
-    addBw input (.mul (.c k) .seed)
-    for g in (c.ops.take r).reverse do backward c g
-    let s ← get
-    let rows := s.fw.map (fun (t, e) => Row.mk t false e) ++ s.bw.map fun (t, e) => Row.mk t true e
-    set { s with prog.rows := rows }
+    backwardPass c r input
 
 end TensorEngine.Core.Netsor
