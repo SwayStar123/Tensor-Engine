@@ -1,15 +1,16 @@
-/- The causal GenX programs of the RMS-normalised MLP's Adam run: the executed one (`Xexec`, exact finite-width
-   events) and the ideal one (`idealPhi`, `idealPsi`, outer averages replaced by limit outer functions). The network
-   itself (`Cfg.ofNet`, `init`, `run`) is `Network.lean`.
+/- The causal GenX program of the RMS-normalised MLP's Adam run (`idealPhi`, `idealPsi`: outer averages replaced by
+   limit outer functions), the layout it shares with the net `AsNet.net`, and its regularity hypotheses. The
+   executed network (`Cfg.ofNet`, `init`) is `Network.lean`.
 
-   Layout (`K T = 5T + 5`): 0 = h1_0, 1 = v_0, then per step t: `muI t` (host of μ_t = ms(act(h1_t))), `fI t`
-   (W forward on x1_t), `oI t` (host of f_t), and for t < T `bI t` (W transposed on δh2_t), `tauI t` (host of
-   τ_t = ⟨g_t δx1_t, act(h1_t)⟩_n). Events: 5t = μ_t, 5t + 1 = forward outer term, 5t + 2 = f_t, 5t + 3 = transposed
-   outer term, 5t + 4 = τ_t. A program reads the norm through its scale s(μ_t) (`Cfg.scale`); the network's is
-   `NormNet.sN ε μ` = 1/sqrt(max μ 0 + ε) (`Cfg.ofNet`, Network.lean), Lipschitz for ε > 0 and equal to the executed
-   1/sqrt(μ + ε) at every μ = ms(·) ≥ 0. -/
+   Layout (`K T = 5T + 8`): 0 = h1_0, 1 = v_0, 2 = the gain's unused input (the gain starts at the constant γ), then
+   per step t ≤ T: `muI t` (host of μ_t = ms(act(h1_t))), `fI t` (W forward on x1_t), `oI t` (host of f_t), `bI t`
+   (W transposed on δh2_t), `tauI t` (host of τ_t = ⟨g_t δx1_t, act(h1_t)⟩_n). Events: 5t = μ_t, 5t + 1 = forward
+   outer term, 5t + 2 = f_t, 5t + 3 = transposed outer term, 5t + 4 = τ_t. A program reads the norm through its scale
+   s(μ_t) (`Cfg.scale`); the network's is `NormNet.sN ε μ` = 1/sqrt(max μ 0 + ε) (`Cfg.ofNet`), Lipschitz for ε > 0
+   and equal to the executed 1/sqrt(μ + ε) at every μ = ms(·) ≥ 0. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.NormAdam.Cfg
+import TensorEngine.Proofs.Programs.Adam.IdealPL
 
 open MeasureTheory ProbabilityTheory Finset
 
@@ -23,6 +24,39 @@ open GenX
 structure Cfg extends TensorEngine.Programs.NormAdam.Cfg where
   scale : ℝ → ℝ
 
+/-- Regularity of the act-generic limit: act, ℓ' Lipschitz, 0 < β₂ < 1, positive Adam epsilon, a Lipschitz positive
+    norm scale (act' is a piecewise expression). -/
+structure RegA (c : Cfg) : Prop where
+  act : Lip c.act
+  dl : Lip c.dl
+  β₂pos : 0 < c.β₂
+  β₂lt : c.β₂ < 1
+  εAdam : 0 < c.εAdam
+  scale : Lip c.scale
+  scalePos : ∀ m, 0 < c.scale m
+
+/-- Regularity of the program: `RegA`, act' Lipschitz, act and act' bounded. -/
+structure Reg (c : Cfg) : Prop where
+  act : Lip c.act
+  dact : Lip c.dact
+  dl : Lip c.dl
+  actB : ∃ B, ∀ x, |c.act x| ≤ B
+  dactB : ∃ B, ∀ x, |c.dact x| ≤ B
+  β₂pos : 0 < c.β₂
+  β₂lt : c.β₂ < 1
+  εAdam : 0 < c.εAdam
+  scale : Lip c.scale
+  scalePos : ∀ m, 0 < c.scale m
+
+lemma Reg.regA {c : Cfg} (hc : Reg c) : RegA c :=
+  ⟨hc.act, hc.dl, hc.β₂pos, hc.β₂lt, hc.εAdam, hc.scale, hc.scalePos⟩
+
+/-- The Adam part of a regular configuration is regular. -/
+lemma Reg.adam {c : Cfg} (hc : Reg c) : AdamMlp.Reg c.adam :=
+  ⟨hc.act, hc.dact, hc.dl, hc.actB, hc.dactB, hc.β₂pos, hc.β₂lt, hc.εAdam⟩
+
+lemma RegA.adam {c : Cfg} (hc : RegA c) : AdamMlp.RegA c.adam := ⟨hc.act, hc.dl, hc.β₂pos, hc.β₂lt, hc.εAdam⟩
+
 variable (c : Cfg)
 
 /-- Adam's update of an unscaled row gradient history with the base epsilon; width factors cancel. -/
@@ -30,17 +64,17 @@ abbrev adS {t : ℕ} (g : Fin t → ℝ) : ℝ := AdamMlp.adS c.adam g
 
 /-! ### Layout and causal row/event functions -/
 
-def muI (t : ℕ) : ℕ := 2 + 5 * t
-def fI (t : ℕ) : ℕ := 3 + 5 * t
-def oI (t : ℕ) : ℕ := 4 + 5 * t
-def bI (t : ℕ) : ℕ := 5 + 5 * t
-def tauI (t : ℕ) : ℕ := 6 + 5 * t
-def K (T : ℕ) : ℕ := 5 * T + 5
+def muI (t : ℕ) : ℕ := 3 + 5 * t
+def fI (t : ℕ) : ℕ := 4 + 5 * t
+def oI (t : ℕ) : ℕ := 5 + 5 * t
+def bI (t : ℕ) : ℕ := 6 + 5 * t
+def tauI (t : ℕ) : ℕ := 7 + 5 * t
+def K (T : ℕ) : ℕ := 5 * T + 8
 
-def IsW (k : ℕ) : Prop := 2 ≤ k ∧ ((k - 2) % 5 = 1 ∨ (k - 2) % 5 = 3)
+def IsW (k : ℕ) : Prop := 3 ≤ k ∧ ((k - 3) % 5 = 1 ∨ (k - 3) % 5 = 3)
 instance (k : ℕ) : Decidable (IsW k) := by unfold IsW; infer_instance
 def aMat (T : ℕ) (k : ℕ) : Fin (K T + 1) := if IsW k then 0 else ⟨min (k + 1) (K T), by omega⟩
-def aTr (k : ℕ) : Bool := decide (2 ≤ k ∧ (k - 2) % 5 = 3)
+def aTr (k : ℕ) : Bool := decide (3 ≤ k ∧ (k - 3) % 5 = 3)
 
 /-- The norm scale s(μ_t) of step t (μ_t is event 5t). -/
 def sc (z : ℕ → ℝ) (t : ℕ) : ℝ := c.scale (z (5 * t))
@@ -77,34 +111,15 @@ def vv (u z : ℕ → ℝ) (t : ℕ) : ℝ := u 1 - c.η * ∑ s : Fin t, adS c 
 def dd (u z : ℕ → ℝ) (t : ℕ) : ℝ := c.dl (z (5 * t + 2)) * vv c u z t * c.dact (h2 c u z t)
 
 def phiRow (k : ℕ) (u z : ℕ → ℝ) : ℝ :=
-  if 2 ≤ k ∧ (k - 2) % 5 = 1 then x1 c u z ((k - 2) / 5)
-  else if 2 ≤ k ∧ (k - 2) % 5 = 3 then dd c u z ((k - 2) / 5)
+  if 3 ≤ k ∧ (k - 3) % 5 = 1 then x1 c u z ((k - 3) / 5)
+  else if 3 ≤ k ∧ (k - 3) % 5 = 3 then dd c u z ((k - 3) / 5)
   else 1
 
 def psiRow (k : ℕ) (u z : ℕ → ℝ) : ℝ :=
-  if 2 ≤ k ∧ (k - 2) % 5 = 0 then aa c u z ((k - 2) / 5) ^ 2
-  else if 2 ≤ k ∧ (k - 2) % 5 = 2 then vv c u z ((k - 2) / 5) * c.act (h2 c u z ((k - 2) / 5))
-  else if 2 ≤ k ∧ (k - 2) % 5 = 4 then gm c u z ((k - 2) / 5) * dx c u z ((k - 2) / 5) * aa c u z ((k - 2) / 5)
+  if 3 ≤ k ∧ (k - 3) % 5 = 0 then aa c u z ((k - 3) / 5) ^ 2
+  else if 3 ≤ k ∧ (k - 3) % 5 = 2 then vv c u z ((k - 3) / 5) * c.act (h2 c u z ((k - 3) / 5))
+  else if 3 ≤ k ∧ (k - 3) % 5 = 4 then gm c u z ((k - 3) / 5) * dx c u z ((k - 3) / 5) * aa c u z ((k - 3) / 5)
   else 0
-
-/-! ### The executed events: exact finite-width averages -/
-
-section Exec
-variable {n : ℕ}
-def qW (A Z : Fin n → ℕ → ℝ) (i j : Fin n) (s : ℕ) : ℝ :=
-  adS c (fun r : Fin (s + 1) => dd c (A i) (Z i) r * x1 c (A j) (Z j) r)
-def evExec (A Z : Fin n → ℕ → ℝ) (e : ℕ) (i : Fin n) : ℝ :=
-  if e % 5 = 0 then (∑ j, aa c (A j) (Z j) (e / 5) ^ 2) / n
-  else if e % 5 = 1 then (∑ j, (∑ s : Fin (e / 5), qW c A Z i j s) * x1 c (A j) (Z j) (e / 5)) / n
-  else if e % 5 = 2 then (∑ l, vv c (A l) (Z l) (e / 5) * c.act (h2 c (A l) (Z l) (e / 5))) / n
-  else if e % 5 = 3 then (∑ l, (∑ s : Fin (e / 5), qW c A Z l i s) * dd c (A l) (Z l) (e / 5)) / n
-  else (∑ j, gm c (A j) (Z j) (e / 5) * dx c (A j) (Z j) (e / 5) * aa c (A j) (Z j) (e / 5)) / n
-def execZ (A : Fin n → ℕ → ℝ) (e : ℕ) : Fin n → ℝ :=
-  evExec c A (fun i e' => if _h : e' < e then execZ A e' i else 0) e
-termination_by e
-decreasing_by exact _h
-def Xexec : InMap := fun {_} a G j => phiRow c a (eg (G j)) (fun e => execZ c (fun i => eg (G i)) e j)
-end Exec
 
 /-! ### The ideal events: outer averages replaced by limit outer functions, averages by moments -/
 
