@@ -39,7 +39,18 @@ structure Program where
   counts : Counts
   facts : List String
 
-def Program.tag (p : Program) (i : Nat) := (p.detail.getD i {}).tag
+def nonpositive : Size → Bool
+  | .lit n => n ≤ 0
+  | .round _ q => q ≤ 0
+  | _ => false
+
+/-- A crop with no positive padding never reads the fill, whatever its value. -/
+def Program.tag (p : Program) (i : Nat) : String := Id.run do
+  let tag := (p.detail.getD i {}).tag
+  if tag == "fill" || tag == "infinity" then
+    if let .move _ [(_,_,.affine _ _ frames)] := node p.t i then
+      if frames.all fun f => nonpositive f.lo && nonpositive f.hi then return "_"
+  return tag
 
 def Program.storage (p : Program) := p.t.labels.any (·.sort == .storage)
 

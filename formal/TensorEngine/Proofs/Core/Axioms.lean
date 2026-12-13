@@ -394,6 +394,7 @@ namespace TensorEngine.Core.Equiv
 #print axioms fixed_sum
 #print axioms contract_permutation
 #print axioms constant_digit
+#print axioms crop_inside
 #print axioms packed_copy
 #print axioms contract_translation
 #print axioms copied_contraction
