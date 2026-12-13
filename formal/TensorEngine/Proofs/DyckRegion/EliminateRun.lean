@@ -1,0 +1,121 @@
+import TensorEngine.Proofs.DyckRegion.Eliminate
+import TensorEngine.OpsReal
+import TensorEngine.Proofs.Programs.General.X.MlpNet
+
+open Finset
+open scoped Classical
+
+noncomputable section
+
+namespace TensorEngine.BorelFeedback.VarDim
+
+open Programs VardimReal VardimReal.Forward
+
+section Exec
+
+variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) {n : ℕ} (Ws : Idx M n → ℝ)
+  {u : ℕ} {B : Finset ℕ} {c : ℕ → ℝ}
+
+/-- The executed operation of instruction `k` on its input vector. -/
+abbrev stepOp (k : ℕ) (x : Fin n → ℝ) (i : Fin n) : ℝ :=
+  (if tr k then Ops.linearT (1 / √(n : ℝ)) (blk Ws (mat k)) x
+    else Ops.linear (1 / √(n : ℝ)) (blk Ws (mat k)) x) i
+
+lemma stepOp_comb (k : ℕ) (y : ℕ → Fin n → ℝ) (i : Fin n) :
+    stepOp mat tr Ws k (fun j => ∑ a ∈ B, c a * y a j) i =
+      ∑ a ∈ B, c a * stepOp mat tr Ws k (y a) i := by
+  unfold stepOp
+  split_ifs
+  · simp only [Ops.linearT_apply, Finset.sum_mul, Finset.mul_sum]
+    rw [Finset.sum_comm]
+    exact sum_congr rfl fun _ _ => sum_congr rfl fun _ _ => by ring
+  · simp only [Ops.linear_apply, Finset.sum_mul, Finset.mul_sum]
+    rw [Finset.sum_comm]
+    exact sum_congr rfl fun _ _ => sum_congr rfl fun _ _ => by ring
+
+lemma stepOp_zero (k : ℕ) (i : Fin n) : stepOp mat tr Ws k (fun _ => 0) i = 0 := by
+  unfold stepOp
+  split_ifs <;> simp
+
+variable (X : GenX.InMap)
+
+/-- Column `u` of the run is the combination of the block-mates' columns when its input is. -/
+lemma gvarsT_pivot_col (hB : ∀ a ∈ B, a < u ∧ mat a = mat u ∧ tr a = tr u)
+    (hXu : ∀ {m : ℕ} (G : Fin m → Fin u → ℝ),
+      X u G = fun i => ∑ a ∈ B, c a * X a (fun i' (b : Fin a) => eg (G i') b.val) i)
+    {k : ℕ} (hu : u < k) (i : Fin n) :
+    GenX.gvarsT mat tr X n k Ws i ⟨u, hu⟩ = ∑ a ∈ B, c a * eg (GenX.gvarsT mat tr X n k Ws i) a := by
+  have hrest : ∀ a ∈ B, (fun i' (b : Fin a) => eg (GenX.gvarsT mat tr X n u Ws i') b.val) =
+      GenX.gvarsT mat tr X n a Ws := fun a ha => by
+    funext i' b
+    have hau := (hB a ha).1
+    rw [← congrFun (congrFun (GenX.gvarsT_restrict mat tr X Ws hau.le) i') b]
+    simp [eg, b.isLt.trans hau]
+  have hx : GenX.xin X (GenX.gvarsT mat tr X n u Ws) u =
+      fun j => ∑ a ∈ B, c a * GenX.xin X (GenX.gvarsT mat tr X n a Ws) a j := by
+    funext j
+    simp only [GenX.xin, dif_pos le_rfl]
+    rw [hXu]
+    refine sum_congr rfl fun a ha => ?_
+    rw [dif_pos le_rfl, hrest a ha]
+    rfl
+  rw [GenX.gvarsT_col mat tr X Ws hu i]
+  change stepOp mat tr Ws u _ i = _
+  rw [hx, stepOp_comb]
+  refine sum_congr rfl fun a ha => ?_
+  have hak : a < k := (hB a ha).1.trans hu
+  rw [show eg (GenX.gvarsT mat tr X n k Ws i) a = GenX.gvarsT mat tr X n k Ws i ⟨a, hak⟩ by
+    simp [eg, hak], GenX.gvarsT_col mat tr X Ws hak i]
+  change _ = c a * stepOp mat tr Ws a _ i
+  simp only [stepOp, (hB a ha).2.1, (hB a ha).2.2]
+
+variable (X' : GenX.InMap)
+
+/-- Eliminating the pivot leaves every other column of the run unchanged and zeroes column `u`. -/
+theorem gvarsT_eliminate (hB : ∀ a ∈ B, a < u ∧ mat a = mat u ∧ tr a = tr u)
+    (hXu : ∀ {m : ℕ} (G : Fin m → Fin u → ℝ),
+      X u G = fun i => ∑ a ∈ B, c a * X a (fun i' (b : Fin a) => eg (G i') b.val) i)
+    (hX' : ∀ {m : ℕ} (k : ℕ) (G : Fin m → Fin k → ℝ),
+      X' k G = if k = u then 0 else X k (fun i => Row.substitute u B c (G i))) :
+    ∀ (k : ℕ) (i : Fin n) (j : Fin k), GenX.gvarsT mat tr X' n k Ws i j =
+      if j.val = u then 0 else GenX.gvarsT mat tr X n k Ws i j := by
+  intro k
+  induction k with
+  | zero => exact fun _ j => j.elim0
+  | succ k ih =>
+    intro i j
+    refine Fin.lastCases ?_ (fun j => ?_) j
+    · have hsub : ∀ i' : Fin n, Row.substitute u B c (GenX.gvarsT mat tr X' n k Ws i') =
+          GenX.gvarsT mat tr X n k Ws i' := fun i' => by
+        funext j
+        by_cases hj : j.val = u
+        · have hu : u < k := hj ▸ j.isLt
+          have hj' : j = ⟨u, hu⟩ := Fin.ext hj
+          have hsum : ∀ a ∈ B, eg (GenX.gvarsT mat tr X' n k Ws i') a =
+              eg (GenX.gvarsT mat tr X n k Ws i') a := fun a ha => by
+            have hau := (hB a ha).1
+            by_cases hak : a < k
+            · simp only [eg, dif_pos hak]
+              rw [ih i' ⟨a, hak⟩, if_neg (by simpa using hau.ne)]
+            · simp [eg, hak]
+          simp only [Row.substitute, hj, if_true]
+          rw [hj', gvarsT_pivot_col mat tr Ws X hB hXu hu i']
+          exact sum_congr rfl fun a ha => by rw [hsum a ha]
+        · simp only [Row.substitute, hj, if_false]
+          rw [ih i' j, if_neg hj]
+      have hx : GenX.xin X' (GenX.gvarsT mat tr X' n k Ws) k =
+          if k = u then 0 else GenX.xin X (GenX.gvarsT mat tr X n k Ws) k := by
+        simp only [GenX.xin, dif_pos le_rfl]
+        rw [hX']
+        have : (fun i' => Row.substitute u B c (GenX.gvarsT mat tr X' n k Ws i')) =
+            GenX.gvarsT mat tr X n k Ws := funext hsub
+        split_ifs <;> simp [Fin.castLE, this]
+      show Fin.snoc (α := fun _ => ℝ) (GenX.gvarsT mat tr X' n k Ws i) _ (Fin.last k) = _
+      rw [Fin.snoc_last]
+      show Fin.snoc (α := fun _ => ℝ) _ _ (Fin.last k) = _ at *
+      sorry
+    · sorry
+
+end Exec
+
+end TensorEngine.BorelFeedback.VarDim
