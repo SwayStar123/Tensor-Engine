@@ -49,11 +49,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       `netsor_measurable_gram_rank_stability` as corollaries. The square `linear_rank_free_rate` and VarDim
       `vardim_rankfree_box` prove the same frozen coupling twice; share the prefix recursion for linear gates
       and quadratic moments and tests.
-    - Derive `Programs.NoRank.close_of_momBdd` and `Programs.Degenerate` frozen transfer from the RankFree prefix driver
+    - Derive `Programs.NoRank.close_of_momBdd` and `Programs.Degenerate` frozen transfer from the rate prefix driver
       (`Rate.frozen_feedback_prefix`).
     - Reuse `Rate.lln_envelope` and `Rate.rateIdeal_invPow` where a stronger copy remains: `BorelFeedback/Transfer`
-      (exceptional null sets), `RankFree/{RateAdapter, ModeRate, PivotRates, OscTransfer}` (weighted rates),
-      `BetaStar/{UniformAverage, UniformRoot}`.
+      (exceptional null sets), `BetaStar/{UniformAverage, UniformRoot}`.
   - Moment (`moment_calculus/`): Gram library and half-line decider landed (done.md). Open: the normal-form copies in
     `Common` (`second_moment_weighted`, `mean_plus_noise_weighted`), `Composition/Lemmas` (`integral_sum_mul_sum`,
     `second_moment_of_cross`) and `Compression` (`sum_sq_integral`); three `uncorrelated_of_iIndepFun` copies; E z^2 in

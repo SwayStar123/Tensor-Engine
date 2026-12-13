@@ -59,7 +59,7 @@ lemma driven_stage_zero (he : ExtLocal e) (hΘ : ParamCvI ProbRate P Θ e.center
     have hδ' : dist (Θ n ω) e.center < δ := by simpa only [dist_eq_norm] using lt_of_not_ge hnot
     have : |f (Θ n ω) - f e.center| < ε := by simpa only [Real.dist_eq] using hsmall hδ'
     exact (not_le_of_gt this) (by simpa only [Set.mem_ofPred_eq, heq, hlim] using hω)
-  · refine (CvI.const rateIdeal_probRate 0).congr fun n ω => ?_
+  · refine (CvI.const rateClosed_probRate 0).congr fun n ω => ?_
     have hvec (i : Fin n) : (e.atParam (Θ n ω)).rows 0 n (W.weights n ω) i -
         e.limit.frozenRows 0 n (W.weights n ω) i = 0 := Subsingleton.elim _ _
     simp only [hvec, norm_zero, zero_pow two_ne_zero, Finset.sum_const_zero, zero_div]
@@ -76,14 +76,14 @@ lemma propagate_driven_input {a : ℕ} (ha : a < e.K)
         e.limit.frozenRows (a+1) n (W.weights n ω) i (Fin.last a)|^2) / n) 0 := by
   let B (n : ℕ) := {ω | ¬ Stab.OpNormLe (fun i j => blk (W.weights n ω) (e.mat a) i j / Real.sqrt n) 8}
   have hB : ProbRate fun n => P (B n) := by
-    refine rateIdeal_probRate.mono (fun n => ?_) (Stab.opNormBoundC_eight M (e.mat a))
+    refine rateClosed_probRate.mono (fun n => ?_) (Stab.opNormBoundC_eight M (e.mat a))
     let A := {X : Idx M n → ℝ | ¬ Stab.OpNormLe (fun i j => blk X (e.mat a) i j / Real.sqrt n) 8}
     have hm := Measure.le_map_apply (μ := P) (W.measurable n).aemeasurable A
     rw [W.marginal n] at hm
     exact hm
-  have hh := (CvI.const (μ := fun _ => P) rateIdeal_probRate ((8 : ℝ)^2)).mul rateIdeal_probRate hx
+  have hh := (CvI.const (μ := fun _ => P) rateClosed_probRate ((8 : ℝ)^2)).mul rateClosed_probRate hx
   rw [mul_zero] at hh
-  refine CvI.of_dom rateIdeal_probRate hB hh fun n ω hω => ?_
+  refine CvI.of_dom rateClosed_probRate hB hh fun n ω hω => ?_
   rw [abs_of_nonneg (by positivity)]
   let X : InMap := fun {d} => xM e.σ (e.atParam (Θ n ω)).φ (e.atParam (Θ n ω)).ψ (n := d)
   let X' : InMap := fun {d} => xM e.σ
@@ -118,7 +118,7 @@ lemma scale_driven_input {a : ℕ} (ha : a < e.K)
       readError 2 (e.φ a) (drivenParams e W Θ a) ((fun b => e.limit.mstar b), e.center)
         (drivenRows e W Θ a) (drivenFrozen e W a) n ω i) / n) 0) :
     DrivenInputClose e W Θ a := by
-  have hv := (CvI.const (μ := fun _ => P) rateIdeal_probRate (|e.σ a|^2)).mul rateIdeal_probRate h
+  have hv := (CvI.const (μ := fun _ => P) rateClosed_probRate (|e.σ a|^2)).mul rateClosed_probRate h
   rw [mul_zero] at hv
   refine hv.congr fun n ω => ?_
   rw [← mul_div_assoc, Finset.mul_sum]
@@ -142,9 +142,9 @@ lemma driven_grow_close {a : ℕ} {S : Set ℕ} (ha : a < e.K) (h : DrivenStage 
         e.limit.frozenRows (a+1) n (W.weights n ω) i (Fin.last a)|^2) / n) 0) :
     RowsClose (fun _ => P) (fun n ω => (e.atParam (Θ n ω)).rows (a+1) n (W.weights n ω))
       (fun n ω => e.limit.frozenRows (a+1) n (W.weights n ω)) := by
-  have hh := h.2.1.add rateIdeal_probRate hlast
+  have hh := h.2.1.add rateClosed_probRate hlast
   rw [add_zero] at hh
-  refine CvI.zero_of_abs_le rateIdeal_probRate hh fun n ω => ?_
+  refine CvI.zero_of_abs_le rateClosed_probRate hh fun n ω => ?_
   rw [abs_of_nonneg (by positivity), ← add_div, ← Finset.sum_add_distrib]
   refine div_le_div_of_nonneg_right (Finset.sum_le_sum fun i _ => ?_) (Nat.cast_nonneg _)
   let g := (e.atParam (Θ n ω)).rows a n (W.weights n ω) i -
