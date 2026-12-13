@@ -112,7 +112,7 @@ theorem exists_struct_event {k : ℕ} (hI : PrefixInvariant D T k) (hq : 0 < qSt
   have hL2 := hT.memLp_inp (k := k) hφm
   set SU := retained mat tr σ φ ν (oppClass mat tr k)
   have hSU : ∀ t ∈ SU, cls mat tr t = oppClass mat tr k := fun t ht => (mem_retained_iff.1 ht).2.1
-  obtain ⟨δ, hδ, H, htol⟩ := exists_seed_tol hL2 hq
+  obtain ⟨δ, hδ, H, _, htol⟩ := exists_seed_tol (mat := mat) (tr := tr) hL2
   -- the window seed tolerance η: weights within η of 1 and seeds within η give Grams within δ
   set P := ∑ p ∈ range (k + 1) ×ˢ range (k + 1), |popGram σ φ ν p.1 p.2|
   have hP : ∀ a < k + 1, ∀ b < k + 1, |popGram σ φ ν a b| ≤ P := fun a ha b hb =>
@@ -205,7 +205,7 @@ theorem exists_struct_event {k : ℕ} (hI : PrefixInvariant D T k) (hq : 0 < qSt
     · linarith [le_abs_self (winAvg (D.r z (D.oOut k)) (fun i => P4 (G i)) - ∫ u, P4 u ∂ν)]
   have hNN : Nstr ≤ D.N z := hNn.trans ((D.m_le z (D.oOut k)).trans (D.r_le z _))
   have hhalf := projU_le_half x SU hinv hM hNN
-  refine ⟨goodPrefix_of_seeds (D.rowWeighted z) (fun s hs h0 i => ?_) hC' hD' hq'
+  refine ⟨goodPrefix_of_seeds (D.rowWeighted z) (fun s hs h0 i => ?_) hC' hD' (hq' hq)
     fun i => (hhalf i).trans_lt (by norm_num), fun i => ⟨projU_le x SU hinv hM i, hhalf i⟩⟩
   by_contra hne
   exact hN ⟨i, ⟨s, mem_filter.2 ⟨mem_range.2 hs, h0⟩⟩, hne⟩
