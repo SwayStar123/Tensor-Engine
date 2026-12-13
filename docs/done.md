@@ -2773,6 +2773,10 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   0 now). EVERY / SOMEWHERE reads, `whole`, `moves`, `covers`, fixed and scaled `regroups`; soundness proved against
   a support model (`Proofs/Core/ReadsLevels.lean`, `ReadsTransfer.lean`, `ReadsRegroup.lean`), Allowed / Covers
   deleted. Release coefficients unchanged; three premises newly cited.
+- **`propagation_split` credited (2026-12-13, O33).** `identity_under` conditions only an exact credit
+  (`claims/lean_credit.py`, which `formalization_map.conditions` now reads): a one-sided claim's Lean statement proves
+  its side without it, and `propagation_split_identity_holds` bounds above for any built part. Strict 11 → 15 (mlp 9
+  of 9, lookup_mlp 6 of 6); no credit target left.
 - **Verification scales with the change** (2026-12-13, O37): `tests/disk_cache.py` entries stamp the files their build
   read (`tests/read_stamp.py`), so an unrelated merge keeps them; `tools/affected.py` maps a diff to the tests whose
   recorded reads or module-level imports it touches, plus the behaviour dump; `tools/land.py` squashes a branch onto

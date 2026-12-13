@@ -189,7 +189,7 @@ def credits : List Credit := [
   ⟨"prenorm_transformer_alpha_half_conditional_bound", .upper, [], [("TensorEngine.prenorm_transformer_alpha_half_conditional_bound_identity_holds", "TensorEngine.prenorm_transformer_alpha_half_conditional_bound_identity")]⟩,
   ⟨"prenorm_transformer_alpha_half_trained", .upper, ["bounded own-channel sums and a prefix bound on the propagated channel"], [("TensorEngine.prenorm_transformer_alpha_half_trained_identity_holds", "TensorEngine.prenorm_transformer_alpha_half_trained_identity")]⟩,
   ⟨"prenorm_transformer_trained_alpha_one", .upper, [], [("TensorEngine.prenorm_transformer_trained_alpha_one_identity_holds", "TensorEngine.prenorm_transformer_trained_alpha_one_identity")]⟩,
-  ⟨"propagation_split", .upper, ["canonical built part"], [("TensorEngine.propagation_split_identity_holds", "TensorEngine.propagation_split_identity"), ("TensorEngine.propagation_split_scaling_holds", "TensorEngine.propagation_split_scaling")]⟩,
+  ⟨"propagation_split", .upper, [], [("TensorEngine.propagation_split_identity_holds", "TensorEngine.propagation_split_identity"), ("TensorEngine.propagation_split_scaling_holds", "TensorEngine.propagation_split_scaling")]⟩,
   ⟨"quintic_divided_difference", .exact, [], [("TensorEngine.quintic_divided_difference_identity_holds", "TensorEngine.quintic_divided_difference_identity")]⟩,
   ⟨"rate_to_width", .upper, [], [("TensorEngine.rate_to_width_identity_holds", "TensorEngine.rate_to_width_identity")]⟩,
   ⟨"reshape_backward_scatter", .exact, [], [("TensorEngine.reshape_backward_scatter_identity_holds", "TensorEngine.reshape_backward_scatter_identity"), ("TensorEngine.reshape_backward_scatter_scaling_holds", "TensorEngine.reshape_backward_scatter_scaling")]⟩,
