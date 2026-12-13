@@ -55,14 +55,15 @@ def position(count: Mono | None = None) -> Label:
     return Label("p", POSITION, count=count)
 
 
-def laid_out(t, features: tuple[Label, ...], b: Label = B, p: Label = P,
-             axis: Callable | None = None) -> tuple[Label, ...]:
+def laid_out(t, features: tuple[Label, ...], b: Label = B, p: Label = P, axis: Callable | None = None,
+             layout: tuple | None = None) -> tuple[Label, ...]:
     """``t``'s labels (``features`` its dims') in its executed axis order: (batch, positions, *dims) unless its
     recorded layout places them otherwise (a run of position entries one position label, a later run another; a lead
     dim the op is applied across, not among ``t``'s dims, a position label of its own). ``axis``: a label per executed
-    position axis, ``axis(k)`` that of axis ``k`` (``p`` is axis 1's)."""
-    layout = t.physical_layout
-    if layout is None or len(layout) < 2 or list(layout[2:]) == list(t.dims) and layout[0] == "batch":
+    position axis, ``axis(k)`` that of axis ``k`` (``p`` is axis 1's); ``layout``: instead of ``t``'s recorded one."""
+    layout = t.physical_layout if layout is None else layout
+    if layout is None or len(layout) < 2 or (list(layout[2:]) == list(t.dims) and layout[0] == "batch"
+                                             and not isinstance(layout[1], Dim)):
         return (b, p if axis is None else axis(1), *features)
     spare = iter([p, *(Label(f"p{k}", POSITION) for k in range(1, len(layout)))])
     by_dim: dict[Dim, list[Label]] = {}
@@ -214,8 +215,6 @@ class Rec(Term):
 class Defn:
     out: Term
     executes_as: Callable       # (xs, w, ctx) -> the output
-    gradient: str | None = None     # why the kernel's gradient is not the term's (a custom backward the term does not
-    #                                 express): anything derived from the term's gradient refuses
     # Value contracts, used only when the term derives a position-wise map.
     origins: tuple[int, ...] = ()
     centres: frozenset[int] | None = None

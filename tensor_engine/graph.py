@@ -138,6 +138,7 @@ class Reduction:
     extents: tuple[Dim | Count, ...]
     axes: tuple[int, ...] | None = None
     groups: int = 1
+    rank: int | None = None         # the executed tensor's rank, where ``axes`` name its axes
 
     @staticmethod
     def of(graph: "Graph", extents: tuple[Dim | Count, ...], name: str,
@@ -168,7 +169,7 @@ class Reduction:
         if len(axes) != len(extents) or len(set(axes)) != len(axes) or any(not 0 <= a < rank for a in axes):
             raise ValueError(f"{name}: executed axes {axes} of rank {rank} do not match the {len(extents)} reduced "
                              "axes")
-        return Reduction(tuple(extents), tuple(axes), groups)
+        return Reduction(tuple(extents), tuple(axes), groups, rank)
 
     def executed(self, rank: int) -> tuple[int, ...]:
         """The executed axes of a rank-``rank`` tensor that hold the extents."""

@@ -223,51 +223,17 @@ KINDS = get_args(Kind)
 
 
 def _labels(op) -> tuple[tuple, tuple, tuple, tuple]:
-    """A norm's input labels in executed axis order, those its statistic reduces, the executed axis naming each, and
-    one label per executed axis. A reduced position axis has a label of its own, bound by the axis it names; the
-    other position axes are one run. The axes are the recorded layout's, else, where the reduction names axes that
-    place every label, theirs (unreduced dims on the others), else the engine's (batch, positions, *dims). Where the
-    named axes are not those (a module's axes, an image's, name its own layout, not the executed one;
-    `tests/test_defn.py` runs each against its kernel), `_by_extent`."""
-    try:
-        return _by_axis(op)
-    except ValueError:
-        return _by_extent(op)
-
-
-def _by_extent(op) -> tuple[tuple, tuple, tuple, tuple]:
-    """The labels where the named axes place nothing: each extent its own label by what it is (the batch, the one
-    position run, a dim occurring once); a repeated dim has no axis to read its occurrence from: refused."""
+    """The input labels in executed axis order, the labels the statistic reduces, the executed axis naming each
+    (None: not known) and one label per executed axis. The kernel reduces exactly the reduction's executed axes
+    (`Reduction.executed`), so a named axis that does not hold its extent refuses."""
     x, reduction = op.inputs[0], op.attrs["over"]
-    if len(set(x.dims)) != len(x.dims):
-        raise ValueError(f"{op.output.name}: the axes the reduction names do not place the occurrences of {x.dims}")
-    features = term.features(x.dims)
-    positions = [e.scale for e in reduction.extents if isinstance(e, Count) and e.expr != "batch"]
-    b = term.Label("b", term.BATCH, count=next((e.scale for e in reduction.extents
-                                                if isinstance(e, Count) and e.expr == "batch"), None))
-    p = term.Label("p", term.POSITION, count=sum(positions, ONE) if positions else None)
-    layout = x.physical_layout
-    axes = reduction.executed(len(x.dims) + 2 if layout is None else len(layout))
-    named: dict = {}
-    for e, a in zip(reduction.extents, axes):
-        counted = b if isinstance(e, Count) and e.expr == "batch" else p
-        lab = counted if isinstance(e, Count) else features[x.dims.index(e)]
-        held = layout is not None and isinstance(e, Dim) and a < len(layout) and layout[a] == e
-        named.setdefault(lab, a if held else None)
-    order = term.laid_out(x, features, b, p)
-    placed = _placed(op, features, b, lambda k: p) if layout is None and reduction.axes is not None else None
-    if placed:
-        order = tuple(lab for k, lab in enumerate(placed) if k == 0 or lab != placed[k - 1])
-    return order, tuple(named), tuple(named.values()), order
-
-
-def _by_axis(op) -> tuple[tuple, tuple, tuple, tuple]:
-    """`_labels` where the named axes are the executed ones: a run of adjacent reduced position axes is one label, any
-    other position axis its own."""
-    x, reduction = op.inputs[0], op.attrs["over"]
-    features = term.features(x.dims)
-    layout = x.physical_layout
-    axes = reduction.executed(len(x.dims) + 2 if layout is None else len(layout))
+    features, layout = term.features(x.dims), x.physical_layout
+    rank = reduction.rank
+    if rank is None and reduction.axes is None:
+        rank = len(x.dims) + 2 if layout is None else len(layout)
+    if rank is None:
+        raise ValueError(f"{op.output.name}: the reduction names axes of an executed rank nothing records")
+    axes = reduction.executed(rank)
     scales = {a: e.scale for e, a in zip(reduction.extents, axes) if isinstance(e, Count) and e.expr != "batch"}
     batch = next((e.scale for e in reduction.extents if isinstance(e, Count) and e.expr == "batch"), None)
     b = term.Label("b", term.BATCH, count=batch)
@@ -282,10 +248,9 @@ def _by_axis(op) -> tuple[tuple, tuple, tuple, tuple]:
 
     def position(k: int) -> "term.Label":
         return runs.get(k) or term.Label(f"p{k}", term.POSITION, width=1)
-    placed = None if layout is not None or reduction.axes is None else _placed(op, features, b, position)
-    entries = placed or term.laid_out(x, features, b, position(1), position)
+    entries = _entries(op, features, b, position, rank, axes)
     merged = tuple(lab for k, lab in enumerate(entries) if k == 0 or lab != entries[k - 1])
-    order = merged if scales or placed else term.laid_out(x, features, b)
+    order = merged if scales or layout is None and reduction.axes is not None else term.laid_out(x, features, b)
     over, named = {}, {}
     for e, a in zip(reduction.extents, axes):
         lab = entries[a] if a < len(entries) else None
@@ -299,35 +264,48 @@ def _by_axis(op) -> tuple[tuple, tuple, tuple, tuple]:
     return order, tuple(over), tuple(named.values()), entries
 
 
-def _placed(op, features, b, position) -> tuple | None:
-    """The labels in the executed axis order the reduction's named axes place (the other axes: the channel's, the
-    batch's), where they place every label; None: they do not."""
+def _entries(op, features, b, position, rank: int, axes: tuple) -> tuple:
+    """One label per executed axis: the recorded layout's (without the fixed one-position entries a module's tensor
+    drops, where its rank is shorter), else the engine's (batch, positions, *dims) as the reduction's and the channel's
+    named axes place them; refused where nothing places the features."""
     x, reduction = op.inputs[0], op.attrs["over"]
-    if len(set(x.dims)) != len(x.dims):
-        return None
-    at = {a: (b if e.expr == "batch" else position(a)) if isinstance(e, Count) else features[x.dims.index(e)]
-          for e, a in zip(reduction.extents, reduction.axes)}
-    unreduced = [lab for lab in features if lab not in at.values()]
+    layout = x.physical_layout
+    if layout is not None:
+        kept = list(layout)
+        for k in reversed(range(len(kept))):
+            if len(kept) > rank and not isinstance(kept[k], (Dim, str)) and kept[k] in (1, ONE):
+                del kept[k]
+        if len(kept) != rank:
+            raise ValueError(f"{op.output.name}: the layout {layout} does not place the {rank} executed axes")
+        return term.laid_out(x, features, b, position(1), position, tuple(kept))
+    if reduction.axes is None:
+        return (b, position(1), *features)
+    at = {}
+    for e, a in zip(reduction.extents, axes):
+        at[a] = b if isinstance(e, Count) and e.expr == "batch" else position(a) if isinstance(e, Count) else e
+    channel = op.attrs.get("channel_axis")
+    if channel is not None and channel not in at:
+        at[channel] = None
     if b not in at.values():
         at.setdefault(0, b)
-    if op.attrs.get("channel_axis") is not None and len(unreduced) == 1:
-        at[op.attrs["channel_axis"]] = unreduced[0]
-    if set(at) != set(range(len(at))) or not {b, *features} <= set(at.values()):
-        return None
-    return tuple(at[k] for k in range(len(at)))
+    free = [a for a in range(rank) if a not in at]
+    fixed = [a for a, lab in at.items() if lab is None or isinstance(lab, Dim)]
+    need = len(x.dims) - len(fixed)
+    if need < 0 or need > len(free):
+        raise ValueError(f"{op.output.name}: the reduction's axes do not place the features of {x.dims}")
+    homes = sorted(fixed + free[len(free) - need:])
+    labels = dict(zip(homes, features))
+    if any(isinstance(at.get(a), Dim) and at[a] != lab.dim for a, lab in labels.items()):
+        raise ValueError(f"{op.output.name}: the reduction's axes do not hold the dims {x.dims} in order")
+    return tuple(labels.get(a) or at.get(a) or position(a) for a in range(rank))
 
 
 def _gain_labels(op, order: tuple, entries: tuple) -> tuple:
-    """The labels of the axes the gain broadcasts along: the trailing ones, or the channel axis; where the layout
-    places the gain's dims elsewhere, each dim's one label (a repeated dim has none: refused)."""
-    dims, x, channel = op.param.out_dims, op.inputs[0], op.attrs.get("channel_axis")
-    unique = all(x.dims.count(d) == 1 for d in dims)
-    by_dim = tuple(next(lab for lab in order if lab.dim == d) for d in dims) if unique else ()
-    gain = order[len(order) - len(dims):] if channel is None else by_dim or entries[channel:channel + 1]
-    if channel is None and by_dim and any(lab.dim != d for lab, d in zip(gain, dims)):
-        gain = by_dim
+    """The labels of the axes the kernel multiplies the gain along: the trailing ones, or the channel axis."""
+    dims, channel = op.param.out_dims, op.attrs.get("channel_axis")
+    gain = order[len(order) - len(dims):] if channel is None else entries[channel:channel + 1]
     if len(gain) != len(dims) or any(lab.dim != d for lab, d in zip(gain, dims)):
-        raise ValueError(f"{op.output.name}: the executed axes the gain broadcasts along do not hold its dims {dims}")
+        raise ValueError(f"{op.output.name}: the axes the gain broadcasts along do not hold its dims {dims}")
     return gain
 
 

@@ -1,7 +1,6 @@
 """Graphs carrying each kind with a term (`Primitive.defn`) beyond the derivation grid: the zoo's, attribute variants
 (delta rule decays, routing bias and eps, masked attention, traced statistics) and the conformance graphs."""
 import torch
-import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import trace
@@ -138,6 +137,18 @@ def _norm_over_one_position_axis():
     return g.norm(x, "n", gain=False, over=over, eps=0.0).producer, [rows], None
 
 
+def _unlaid_norm(shape: tuple, axes: tuple, counts: int, gain: bool = False):
+    """A norm over ``counts`` position axes (and, if ``axes`` has more, the channel before them) at executed ``axes`` of
+    an input of ``shape`` with no layout recorded (a traced module's), eps 0."""
+    g = Graph()
+    channel = len(axes) > counts
+    c = g.dim("c", base_size=shape[axes[0]] if channel else shape[-1])
+    x = g.input("x", c, encoding=DENSE)
+    over = Reduction.of(g, (*([c] if channel else []), *[Count(ONE, 2)] * counts), "n", (axes, len(shape)))
+    op = g.norm(x, "n", gain=gain, over=over, eps=0.0, **({"gain_dims": (c,)} if gain else {})).producer
+    return op, [_draw(*shape)], _draw(c.base_size) if gain else None
+
+
 def _norm_over_repeated_dim():
     """A gain norm over the last of a repeated dim (eps 0)."""
     g = Graph()
@@ -201,7 +212,31 @@ def _embedding_with_options():
     return op, [torch.eye(4, dtype=torch.float64)[[1, 2, 2, 0]][None]], _draw(3, 4)
 
 
-ADVERSARIAL = {"norm_one_of_two_position_axes": _norm_over_one_position_axis,
+def _unlaid_zero_row():
+    op, xs, w = _unlaid_norm((1, 2, 2, 1), (2,), 1)
+    xs[0] = torch.tensor([[[[0.0], [0.0]], [[3.0], [4.0]]]], dtype=torch.float64)
+    return op, xs, w
+
+
+def _contradicted_layout():
+    """A layout (batch, positions, e, f) and a reduction over e naming executed axis 3, which holds f."""
+    g = Graph()
+    e, f = g.dim("e"), g.dim("f")
+    x = g.input("x", (e, f), encoding=DENSE)
+    x.layout = ("batch", g.seq, e, f)
+    return g.norm(x, "n", gain=False, over=Reduction.of(g, (e,), "n", ((3,), 4))).producer
+
+
+def _gain_off_the_trailing_axis():
+    """The channel at axis 1 of (batch, c, h, w) reduced with the positions, its gain multiplied along the last axis
+    by the kernel (no channel axis recorded)."""
+    return _unlaid_norm((2, 3, 2, 2), (1, 2, 3), 2, gain=True)[0]
+
+
+ADVERSARIAL = {"norm_one_of_two_position_axes": _norm_over_one_position_axis, "norm_zero_row_without_a_layout":
+               _unlaid_zero_row, "norm_first_of_two_position_axes_without_a_layout":
+               lambda: _unlaid_norm((2, 3, 2, 4), (1,), 1), "norm_middle_position_axes_of_five_without_a_layout":
+               lambda: _unlaid_norm((1, 2, 3, 2, 4), (2, 3), 2),
                "norm_repeated_dim": _norm_over_repeated_dim, "attend_repeated_dim": _attend_repeated_dim,
                "route_repeated_dim": _route_repeated_dim, "delta_rule_repeated_dim": _delta_rule_repeated_dim,
                "linear_repeated_dim": _linear_over_repeated_dim, "act_repeated_dim": _act_over_repeated_dim,
@@ -210,62 +245,6 @@ ADVERSARIAL = {"norm_one_of_two_position_axes": _norm_over_one_position_axis,
 divisor or a custom backward, run by `tests/test_defn.py` against their kernels."""
 
 
-class _Reads(nn.Module):
-    """A position-wise map of the input (B, 6, 4) through ``lins`` matrices, then ``body`` of their outputs (kept, in
-    call order, as ``kept``): the graph-level reads of each against the gradient support of its torch tensor."""
-    positions, features, width = 6, 4, 8
-
-    def __init__(self, width, lins=1):
-        super().__init__()
-        self.lins = nn.ModuleList(nn.Linear(self.features, self.width) for _ in range(lins))
-        self.kept = None
-
-    def probing(self):
-        self.kept = []
-        return self
-
-    def forward(self, x):
-        kept = [lin(x) for lin in self.lins]
-        if self.kept is not None:       # a probe run, not a trace: keep each output's gradient
-            self.kept[:] = kept
-            for h in kept:
-                h.retain_grad()
-        return self.body(*kept)
-
-
-def _cat_halves(h, k):
-    return torch.cat([h, k], 1)[:, :6].mean(1) + torch.cat([h, k], 1)[:, 6:8].mean(1)
-
-
-def _regroup(h):
-    return h.reshape(h.shape[0], 3, 2, 8).transpose(1, 2).reshape(h.shape[0], 6, 8)[:, 1].sum(-1, keepdim=True)
-
-
-READS = {"cat_then_a_slice_of_each_half": (2, _cat_halves),
-         "roll_then_one_channel": (1, lambda h: torch.roll(h, 1, 1)[:, 0][..., :1]),
-         "negative_pad_crop": (1, lambda h: F.pad(h, (-2, -1)).sum(-1, keepdim=True)),
-         "adaptive_average_pool": (1, lambda h: nn.functional.adaptive_avg_pool1d(h.transpose(1, 2), 2)[..., 0]),
-         "halves_after_a_reshape": (1, lambda h: h.reshape(h.shape[0], 6, 2, 4)[:, :, 0].sum(-1, keepdim=True)),
-         "opposite_stack_slices": (2, lambda h, k: torch.stack([h, k], 2)[:, :, 0].mean(1)),
-         "patch_regroup_then_one_row": (1, _regroup)}
-REFUSED = ("negative_pad_crop", "adaptive_average_pool", "opposite_stack_slices", "patch_regroup_then_one_row")
-"""name -> (matrices, body of their outputs): compositions whose reads are not one kind's term, and those of them the
-frontend refuses to trace (`test_defn.py`'s checks)."""
-
-
-def reads_case(name: str):
-    """``(traced graph, a call returning (the module's tensors kept, its input, its loss))`` of a `READS` case."""
-    lins, body = READS[name]
-    module = type("Case", (_Reads,), {"body": staticmethod(body)})
-    traced = trace(lambda width: module(width, lins), lambda m: (torch.randn(2, module.positions, module.features),),
-                   None, {"x": "BTF"}, axes={"width": (16, 32)}, objective=MSE)
-    return traced.graph, lambda: _run_case(module(8, lins).double().probing())
-
-
-def _run_case(model):
-    x = torch.randn(3, model.positions, model.features, dtype=torch.float64, generator=torch.Generator().manual_seed(5),
-                    requires_grad=True)
-    y = model(x)
-    cotangent = torch.randn(y.shape, dtype=torch.float64, generator=torch.Generator().manual_seed(6))
-    (y * cotangent).sum().backward()
-    return [h.grad for h in model.kept]
+REFUSING = {"layout_contradicts_the_reduction": _contradicted_layout, "gain_off_the_trailing_axis":
+            _gain_off_the_trailing_axis}
+"""name -> () -> a norm op whose term is refused (its reduction's or gain's named axes do not hold what they name)."""
