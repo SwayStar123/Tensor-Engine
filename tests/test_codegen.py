@@ -14,10 +14,11 @@ import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine import (ADAM, ADEMAMIX, MARS, Envelope, derive_for, export_rules, load_rules, parameterize,
+from tensor_engine import (ADAM, MARS, Envelope, derive_for, export_rules, load_rules, parameterize,
                            provenance)
 from tensor_engine.assumptions import MAXIMALITY_UNCHECKED, Checked, Verdict
-from tensor_engine.calculus import LION, MUON, SGD, Sphere
+from tensor_engine.calculus import LION, MUON, SGD, Chain, Sphere
+from tensor_engine.filter_transforms import AdEMAMix
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Var
 from tensor_engine.geometry import HYPERP
@@ -382,7 +383,7 @@ def test_generated_groups_state_no_decay_and_require_eps():
 
 
 @pytest.mark.parametrize("optimizer", [MUON, Sphere(ADAM), Sphere(MUON, edge=ADAM, exclude_input=True), HYPERP,
-                                       ADEMAMIX, MARS, LION], ids=lambda o: o.name)
+                                       Chain(AdEMAMix(memory=10.0)), MARS, LION], ids=lambda o: o.name)
 def test_codegen_refuses_what_it_cannot_express(optimizer):
     """Rules of a sphere, a matrix transform, an entrywise transform with settings of its own (AdEMAMix's slow EMA,
     MARS's correction: `Transform.plain_step`) or one torch has no class for (Lion) are refused (`Rule.stock`), not

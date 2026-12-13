@@ -8,7 +8,7 @@ import pytest
 import torch
 
 from tensor_engine import ADEMAMIX, MARS, MARS_LION, MARS_SHAMPOO, derive_for, parameterize
-from tensor_engine.calculus import Chain, Elementwise, Identity
+from tensor_engine.calculus import Chain, Elementwise, Identity, check_betas
 from tensor_engine.filter_transforms import AdEMAMix, Corrected
 from tensor_engine.linear_filter import Filter
 from tensor_engine.model_zoo.models import deep_transformer, mlp
@@ -291,7 +291,7 @@ def test_rules_are_the_inner_transforms(chain, graph):
     assert any(chain.transform.assumes[-1] in rule.assumes for rule in rules.values())
 
 
-@pytest.mark.parametrize("chain,betas", [(ADEMAMIX, (0.9, 0.99)), (MARS, (0.95, 0.99)), (MARS_LION, (0.95, 0.95)),
+@pytest.mark.parametrize("chain,betas", [(ADEMAMIX, (0.9, 0.9999)), (MARS, (0.95, 0.99)), (MARS_LION, (0.95, 0.95)),
                                          (MARS_SHAMPOO, (0.95, 0.99))], ids=lambda v: getattr(v, "name", ""))
 @pytest.mark.parametrize("model", ["mlp", "transformer"])
 def test_derived_groups_execute_the_papers_step(chain, betas, model):
@@ -456,8 +456,8 @@ def test_ademamix_slow_bound_is_not_claimed_at_beta2_zero():
         spike = [torch.tensor([[scale]], dtype=torch.float64), torch.zeros(1, 1, dtype=torch.float64)]
         assert torch.allclose(_slow_part(transform, spike, betas, 1.0),
                               torch.tensor([[scale / 4]], dtype=torch.float64))
-    text = " ".join(ADEMAMIX_SLOW_BOUND.statement.split())
-    assert "0 < beta2 < 1" in text and "only at beta3 = 0" in text
+    with pytest.raises(ValueError, match="ademamix_slow_moment"):
+        check_betas(transform, (0.5, 0.0), "W")
 
 
 def test_ademamix_slow_bound_does_not_cover_the_factored_estimator():

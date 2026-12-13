@@ -17,7 +17,7 @@ from tensor_engine.damped import REUSED, Recording, Sizes, consumed, recording
 from tensor_engine.dual import Dual
 from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.exponents import Mono
-from tensor_engine.filter_transforms import ADEMAMIX
+from tensor_engine.filter_transforms import AdEMAMix
 from tensor_engine.grades import Norm
 from tensor_engine.model_zoo import models
 from tensor_engine.model_zoo.models import mlp, readout_into_stack
@@ -399,7 +399,7 @@ def test_measuring_the_damped_statistic_leaves_every_other_measurement_alone(mon
 MLP = dict(ratios=(2, 8, 32), base={"in": 32, "hidden": 32, "out": 32}, batch=1, seq=1, seeds=8)
 ALLOWANCE = 0.15            # tests/test_conformance.py's MLP_SIZES
 SEED_SETS = 8
-FAMILIES = {"adam": (ADAM, Elementwise), "adafactor": (ADAFACTOR, Elementwise), "ademamix": (ADEMAMIX, Elementwise),
+FAMILIES = {"adam": (ADAM, Elementwise), "adafactor": (ADAFACTOR, Elementwise), "ademamix": (Chain(AdEMAMix(memory=10.0)), Elementwise),
             "muon": (MUON, Orthogonal), "shampoo": (SHAMPOO, Kronecker), "soap": (SOAP, Rotated),
             "normuon": (NORMUON, PostSecondMoment)}
 SHIFT = Mono.of(width=Fraction(1, 2))        # a planted eps fault: n^(1/2) per gradient power too large

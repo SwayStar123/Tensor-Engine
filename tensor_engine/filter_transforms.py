@@ -33,7 +33,8 @@ ADEMAMIX_SLOW_BOUND = Stated(
     "(`ademamix_slow_moment` (e), (f): bounded uniformly over time and histories iff beta3^2 < beta2; `check_betas` "
     "refuses the rest, the paper's (0.9, 0.999, 0.9999) included). Stated, not decided: the alpha / beta3 warmup "
     "(beta3 moving below its final value, which the refusal checks), and the factored and block estimators (whose "
-    "denominator at an entry reads other entries' history: beta3^2 < beta2 does not bound the slow term). On a slow "
+    "denominator at an entry reads other entries' history: beta3^2 < beta2 does not bound the slow term; the refusal "
+    "applies to them unproved). On a slow "
     "clock the bound's constant grows as the gaps shrink, Adam's too (`ADEMAMIX_CLOCK`).",
     special_cases=("ademamix_slow_moment",),
 )
@@ -88,7 +89,7 @@ class AdEMAMix(Wrapper):
 
     @classmethod
     def variants(cls):
-        return (cls(),)
+        return (cls(memory=10.0),)     # beta3 = 0.99 at the betas (0.9, 0.99): inside beta3^2 < beta2
 
     def slow_beta(self, beta1: float) -> float:
         """beta3 past the warmup, as executed: 1 - (1 - beta1) / memory."""

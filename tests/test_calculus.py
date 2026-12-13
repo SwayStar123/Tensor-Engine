@@ -751,38 +751,76 @@ def test_adam_and_soap_take_b2_zero_only_at_b1_zero_and_name_the_claim(transform
             check_betas(transform, betas, "W")
 
 
-@pytest.mark.parametrize("transform", [Elementwise(), SOAP.transform, SHAMPOO.transform])
-def test_adam_soap_and_shampoo_refuse_b2_at_or_below_b1_squared_naming_the_uniform_bound(transform):
+@pytest.mark.parametrize("transform", [Elementwise(), SOAP.transform])
+def test_adam_and_soap_refuse_b2_at_or_below_b1_squared_naming_the_uniform_bound(transform):
     for betas in BETAS_GROWING:
         with pytest.raises(ValueError, match=r"claim adam_direction_bound's hypothesis \(b1\^2 < b2\) ∨ \(b2 = 0\)"):
             check_betas(transform, betas, "W")
     check_betas(transform, (0.9, 0.81), "W")       # 0.9^2 < 0.81 exactly in binary: inside the domain
 
 
-def test_shampoo_reads_the_uniform_bound_only_at_total_exponent_one_half():
-    assert "adam_direction_bound" in SHAMPOO.transform.beta_domain()
-    assert "adam_direction_bound" not in SHAMPOO2.transform.beta_domain()
+@pytest.mark.parametrize("total, growing, inside", [
+    (Fraction(1, 4), [(0.9, 0.5), (0.5, 0.0625)], [(0.5, 0.1), (0.9, 0.81)]),       # 0.0625^(1/4) = 0.5 exactly
+    (Fraction(1, 2), BETAS_GROWING, [(0.9, 0.81)]),
+    (Fraction(1), BETAS_GROWING, [(0.9, 0.81)])])        # e > 1/2: Adam's domain (against the smallest gradient)
+def test_kronecker_refuses_b1_at_or_above_b2_to_its_capped_total_exponent(total, growing, inside):
+    transform = Kronecker(total / 2, total / 2)
+    assert "adam_direction_bound" not in transform.beta_domain()
+    for betas in growing:
+        with pytest.raises(ValueError, match=r"claim power_direction_bound's hypothesis \(b1 < b2\^\("
+                           + f"{min(total, Fraction(1, 2))}" + r"\)\) ∨ \(b2 = 0\)"):
+            check_betas(transform, betas, "W")
+    for betas in inside:
+        check_betas(transform, betas, "W")
 
 
-def _lean_hypotheses_hold(claim, b1, b2):
-    """The claim's Lean beta hypotheses (the text its proof assumes), evaluated at (b1, b2): an oracle independent of
-    `BetaRange.holds`, which `check_betas` calls. A claim's own variable (`b`) is read as b2."""
-    text = (beta_hypotheses(CLAIMS[claim].betas).replace("≤", "<=").replace("∨", " or ").replace("∧", " and ")
-            .replace("^", "**"))
+def test_ademamix_refuses_beta3_squared_at_or_above_beta2_only_with_a_slow_term():
+    from tensor_engine.filter_transforms import AdEMAMix
+    for betas in ((0.9, 0.999), (0.9, 0.99)):       # beta3 = 0.9999 at memory 1000: the paper's betas included
+        with pytest.raises(ValueError, match=r"claim ademamix_slow_moment's hypothesis beta3\^2 < b2"):
+            check_betas(AdEMAMix(), betas, "W")
+    check_betas(AdEMAMix(), (0.9, 0.9999), "W")
+    check_betas(AdEMAMix(memory=10.0), (0.9, 0.99), "W")       # beta3 = 0.99
+    check_betas(AdEMAMix(alpha=0.0), (0.9, 0.99), "W")         # no slow term
+
+
+def _settings(transform) -> dict[str, Fraction]:
+    """The claims' own variables a transform fixes: e (Kronecker's total exponent) and c's maker (AdEMAMix's beta3,
+    as executed: 1 - (1 - b1) / memory)."""
+    from tensor_engine.filter_transforms import AdEMAMix
+    if isinstance(transform, Kronecker):
+        return {"e": transform.e_left + transform.e_right}
+    if isinstance(transform, AdEMAMix):
+        return {"memory": transform.memory}
+    parts = (getattr(transform, f.name) for f in dataclasses.fields(transform))
+    return {k: v for part in parts if isinstance(part, Transform) for k, v in _settings(part).items()}
+
+
+def _lean_hypotheses_hold(claim, b1, b2, settings):
+    """The claim's Lean beta hypotheses (the text its proof assumes), evaluated at (b1, b2) and the transform's
+    ``settings``: an oracle independent of the hypotheses' `holds`, which `check_betas` calls. A claim's own variable
+    (`b`) is read as b2, `c` as beta3; b1 < b2 ^ e is compared exactly as b1^q < b2^p (e = p/q, b1 >= 0)."""
+    text = beta_hypotheses(CLAIMS[claim].betas)
+    if "e" in settings:
+        e = min(settings["e"], Fraction(1, 2))
+        text = text.replace("b1 < b2 ^ min e (1 / 2)", f"b1 ^ {e.denominator} < b2 ^ {e.numerator}")
+    text = (text.replace("≤", "<=").replace("∨", " or ").replace("∧", " and ").replace("^", "**"))
     text = re.sub(r"(?<![<>=])=(?!=)", "==", text)
-    b1, b2 = Fraction(b1), Fraction(b2)     # exact, as the core compares
-    return all(eval(part, {"b1": b1, "b2": b2, "b": b2}) for part in text.split(" → "))
+    names = {"b1": Fraction(b1), "b2": Fraction(b2), "b": Fraction(b2)}     # exact, as the core compares
+    if "memory" in settings:
+        names["c"] = Fraction(1 - (1 - b1) / settings["memory"])
+    return all(eval(part, names) for part in text.split(" → "))
 
 
-BETA_GRID = [-1e-3, 0.0, 1e-3, 0.5, 0.5625, 0.75, 0.81, 0.9, 0.99, 0.999, 1.0]
+BETA_GRID = [-1e-3, 0.0, 1e-3, 0.0625, 0.1, 0.5, 0.5625, 0.75, 0.81, 0.9, 0.99, 0.999, 0.9999, 1.0]
 
 
 def test_a_group_is_refused_exactly_where_the_lean_hypotheses_fail():
     seen = 0
     for transform in executed_transforms():
-        domain = transform.beta_domain()
+        domain, settings = transform.beta_domain(), _settings(transform)
         for betas in itertools.product(BETA_GRID, repeat=2):
-            inside = all(_lean_hypotheses_hold(claim, *betas) for claim in domain)
+            inside = all(_lean_hypotheses_hold(claim, *betas, settings) for claim in domain)
             seen += 1
             if inside:
                 check_betas(transform, betas, "W")
@@ -808,9 +846,9 @@ def test_every_transform_running_a_damped_adam_step_refuses_b2_zero_with_momentu
             check_betas(transform, (0.9, 0.0), "W")
 
 
-def test_default_betas_pass_every_transform():
+def test_betas_inside_every_domain_pass_every_transform():
     for transform in executed_transforms():
-        check_betas(transform, (0.9, 0.99), "W")
+        check_betas(transform, (0.9, 0.9999), "W")
 
 
 def test_param_groups_refuse_betas_outside_the_claims_naming_the_claim():
