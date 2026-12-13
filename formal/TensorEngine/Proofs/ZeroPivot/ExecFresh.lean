@@ -91,15 +91,15 @@ lemma newCoord_answer_split {k : ℕ} (G : Fin n → Fin k → ℝ) (a : ℕ →
   rw [Fin.sum_univ_castSucc, Fin.sum_univ_castSucc]
   have hlt (s : Fin k) : gam mat tr X G a s.castSucc = gam mat tr X G (Function.update a k 0) s.castSucc := by
     unfold gam
-    simp only [Fin.coe_castSucc]
+    simp only [Fin.val_castSucc]
     congr 1
     · rw [Function.update_of_ne s.isLt.ne]
     · refine Finset.sum_congr rfl fun t _ => ?_
       have ht : (t : ℕ) ≠ k := (t.isLt.trans s.isLt).ne
       rw [Function.update_of_ne ht]
-  have hlast : gam mat tr X G a (Fin.last k) = gam mat tr X G (Function.update a k 0) (Fin.last k) + a k := by
+  have hlast : gam mat tr X G a k = gam mat tr X G (Function.update a k 0) k + a k := by
     unfold gam
-    simp only [Fin.val_last, Function.update_self, zero_add]
+    simp only [Function.update_self, zero_add]
     have : ∀ t : Fin k, (Function.update a k 0) t = a t := fun t => Function.update_of_ne t.isLt.ne _ _
     simp only [this]
     abel
