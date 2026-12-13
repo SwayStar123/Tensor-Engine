@@ -9,6 +9,7 @@ noncomputable section
 namespace TensorEngine.BorelFeedback
 
 open TensorEngine.Programs
+open TensorEngine.Programs.Measurable (PolyBounded)
 open TensorEngine.Rate (FastRate)
 
 variable {M L K : ℕ} {P : Program M L}
@@ -28,10 +29,16 @@ theorem testRate_of_exec_exact (h : Standing P K) (hex : P.badRate K fun _ => {G
     have hc : P.center (fun x : Row K × Row L => g (pick (P.pos K) x.1)) = ∫ u, g u ∂P.reducedLaw K := by
       unfold Program.center Program.reducedLaw
       rw [integral_map (measurable_pick _).aemeasurable hg.aestronglyMeasurable]
-    simpa [hc, Program.stat] using this
+    refine FastRate.mono (fun n _ => measure_mono ?_) this
+    intro W hW
+    exact ⟨trivial, by simpa [hc, Program.stat] using hW⟩
   have ht : ∀ δ > 0, FastRate fun n => matsLaw M n {W | δ ≤ ‖P.evalScalars (P.run n K W) - (P.pop K).θ‖} := by
     intro δ hδ
-    simpa using hS δ hδ
+    have := hS δ hδ
+    unfold Program.badRate at this
+    refine FastRate.mono (fun n _ => measure_mono ?_) this
+    intro W hW
+    exact ⟨trivial, hW⟩
   intro ε hε
   have key := h1_rate_transfer (fun n => matsLaw M n) (fun n W i => pick (P.pos K) (P.run n K W i))
     (fun n W => P.evalScalars (P.run n K W)) hy ht hF' hε
