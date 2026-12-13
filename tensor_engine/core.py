@@ -607,7 +607,7 @@ def schedule(data, scale, batch, tokens, exposure, unit, clocks, betas, eps, par
         return pair((g.first, g.second))
 
     t = data.transform
-    bounds = _step_bounds(data) if data.entrywise and t.matched_memory() else ()
+    bounds = _step_bounds(data) if data.entrywise else ()
     damped = [g for quantity in data.damping or () for g in quantity.grades]
     skew = (scale.rho3, scale.eps_bias)
     text = " ".join([

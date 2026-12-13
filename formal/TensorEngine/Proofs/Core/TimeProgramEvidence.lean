@@ -1,5 +1,6 @@
 /- Conditions discharged by a schedule instruction, as distinct from assumptions
    on which its stochastic interpretation still rests. -/
+import TensorEngine.Core.StepBound
 import TensorEngine.Core.TimeProgram
 import Mathlib.Tactic.Linarith
 
@@ -28,6 +29,10 @@ def Discharged (i : Input) (condition : Rat → Rat → Prop) : Prop :=
 /-- The decided step bound of every pair (claim `step_bound` (d)), at the base gaps. -/
 def StepBounded (i : Input) (a b : Rat) : Prop :=
   i.bounds ≠ [] ∧ ∀ p ∈ i.bounds, Filter.homogeneous p = true ∧ Filter.boundedAt (a, b) p = true
+
+private theorem stepBounded_spec {i : Input} {a b : Rat} (h : i.stepBounded (a, b) = true) : StepBounded i a b := by
+  simp only [Input.stepBounded, Bool.and_eq_true, Bool.not_eq_true', List.all_eq_true, Bool.and_eq_true] at h
+  exact ⟨fun e => by simp [e] at h, h.2⟩
 
 /-- The bias-corrected EMA over an EMA of claim `adam_clock_bound` (d): κ = b / a, h₀ = a. -/
 def CorrectedEmas (i : Input) (a b : Rat) : Prop :=
@@ -68,8 +73,7 @@ theorem clock_bound_spec (i : Input) :
   | some p =>
     rcases p with ⟨a,b⟩
     simp only
-    split_ifs <;> simp_all [Certified,Discharged]
-    grind
+    split_ifs <;> simp_all [Certified,Discharged,CorrectedEmas,stepBounded_spec]
 
 theorem granted_clock (i : Input) : Granted i (clockPremises i) := by
   have hb := clock_bound_spec i

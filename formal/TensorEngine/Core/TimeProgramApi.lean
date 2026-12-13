@@ -58,6 +58,7 @@ def input : Parser Input := do
   return {
     toDemand := d, noise, delta, batch, tokens, exposure, unit, clocks
     momentum := ← optional TimeFilterApi.filter, step := ← optional TimeFilterApi.filter
+    bounds := ← repeatP (do return (← TimeFilterApi.filter, ← TimeFilterApi.filter)) (← nat)
     separateDamping := ← flag, secondCorrected := ← flag, zeroEps := ← flag
     corrected := ← flag, executable := ← flag, sized := ← flag
     positiveEps := ← flag, uncorrected := ← flag
