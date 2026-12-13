@@ -51,8 +51,8 @@ lemma h1_piecewise {S : Set (Row l)} (hS : MeasurableSet S) (hθ : θ ∈ S) {A 
     · exact hB'.trans h2
   · have hr₁ : r ≤ r₁ := hle.trans (min_le_left _ _)
     have hr₂ : r ≤ r₂ := hle.trans (min_le_right _ _)
-    have hDA := ((hD₁.1 r hr hr₁).2 u).1
-    have hDB := ((hD₂.1 r hr hr₂).2 u).1
+    have hDA := ((hD₁ r hr hr₁).2 u).1
+    have hDB := ((hD₂ r hr hr₂).2 u).1
     have huA : u ∉ NA := fun h => hu (Or.inl (Or.inl h))
     have huB : u ∉ NB := fun h => hu (Or.inl (Or.inr h))
     have huN : u ∉ N := fun h => hu (Or.inr h)
