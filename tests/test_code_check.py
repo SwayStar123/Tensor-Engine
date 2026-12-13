@@ -404,6 +404,11 @@ CASES = [
      "    def forward(self, op, xs):\n        return np.random.randn(3), stats.norm.rvs(), xs.backward()\n",
      "import numpy as np\nfrom scipy import stats\nfrom .base import Primitive\nclass Act(Primitive):\n"
      "    def forward(self, op, xs):\n        return np.zeros(3), stats.norm.pdf(0), xs.forward()\n"),
+    ("numeric-in-derivation", "tensor_engine/primitives/act.py",      # saving and restoring the state draws nothing
+     "import numpy as np\nfrom .base import Primitive\nclass Act(Primitive):\n    def forward(self, op, xs):\n"
+     "        np.random.seed(0)\n        return xs\n",
+     "import numpy as np\nfrom .base import Primitive\nclass Act(Primitive):\n    def forward(self, op, xs):\n"
+     "        np.random.set_state(np.random.get_state())\n        return xs\n"),
     ("numeric-in-derivation", "tensor_engine/primitives/act.py",
      "import torch\nfrom .base import Primitive\nclass Act(Primitive):\n    def forward(self, op, xs):\n"
      "        return super().forward(op, torch.rand_like(xs))\n",

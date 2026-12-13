@@ -4,7 +4,6 @@ import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.UpdateActions
 import TensorEngine.OpsReal.Elementwise
 import TensorEngine.Proofs.UpdateActions.AdamHorizon
-import TensorEngine.Proofs.UpdateActions.Power
 import TensorEngine.Proofs.UpdateActions.SignGaussian
 import TensorEngine.Proofs.UpdateActions.Witness
 
