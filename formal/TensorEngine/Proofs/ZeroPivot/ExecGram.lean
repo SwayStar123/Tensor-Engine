@@ -13,7 +13,7 @@ variable {n : ℕ}
 
 /-- A few violating rows and a Gram lower bound force a coefficient vector to vanish. -/
 lemma sum_sq_eq_zero_of_few_violations (S : Finset ℕ) (u : Fin n → ℕ → ℝ) (b : ℕ → ℝ) {lam M : ℝ}
-    (hn : 0 < n) (hlam : 0 < lam) (hM : 0 < M)
+    (hn : 0 < n) (hlam : 0 < lam)
     (hG : (lam / 2) * ∑ a ∈ S, b a ^ 2 ≤ (n : ℝ)⁻¹ * ∑ i, (∑ a ∈ S, b a * u i a) ^ 2)
     (h4 : (n : ℝ)⁻¹ * ∑ i, (∑ a ∈ S, u i a ^ 2) ^ 2 ≤ M)
     (hV : ((univ.filter fun i : Fin n => ∑ a ∈ S, b a * u i a ≠ 0).card : ℝ) / n * M < lam ^ 2 / 4) :
