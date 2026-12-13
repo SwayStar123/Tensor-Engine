@@ -96,7 +96,7 @@ def lazyChoice (c : Cert) (g : GOp) (why : Option Rejection) : Option (List (Lis
 /-- What a justified row read: the claims, their premises and the substitution fragment bit. -/
 abbrev Read := List String × List String × Bool
 
-abbrev LazyRead := Unit → Nat → GOp → Checked Lazy
+abbrev LazyRead := Unit → Nat → GOp → Checked (List Lazy)
 
 /-- A listed non-lazy row must be implied by every alternative: here we require just one alternative. -/
 def lazyCheck (lazyRead : LazyRead) (c : Cert) (replays : List Replay) (r : Row) (family : String) :
@@ -107,7 +107,8 @@ def lazyCheck (lazyRead : LazyRead) (c : Cert) (replays : List Replay) (r : Row)
   let atOp := lazyRead ()
   let lazy := (List.range c.ops.length).filterMap fun j => (c.ops[j]?).map fun g => (j, g, atOp j g)
   -- one own term: an alternative of several (a union piece) is not implied by the desideratum
-  let found := lazy.findSome? fun (j, g, l) => l.toOption.bind fun l =>
+  -- every choice of the inputs' forms is imposed, so a row of any one is implied
+  let found := lazy.findSome? fun (j, g, ls) => ls.toOption.bind fun ls => ls.findSome? fun l =>
     if (lazyRows c g l).any (fun | some [ts] => ts.any (sameRow r) | _ => false) then some (j, g, l) else Option.none
   let unbuilt := lazy.findSome? fun (_, g, l) => match l with
     | .error e => some (g.out, e)

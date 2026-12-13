@@ -52,6 +52,7 @@ structure GOp where
   sums : List (List (Nat × Nat))          -- summed coordinates' input slots (`Node.sums`, `rules.summed_slots`)
   blocks : List (Nat × Nat)               -- coordinate class sizes (`Node.blocks`, `measurable.slice_blocks`)
   regroup : List Nat                      -- regrouping carries (`Node.regroup`, `measurable.slice_regroups`)
+  addends : Bool                          -- adds its inputs (and parameter) with constant weights
   loss : Bool                             -- its output is a loss input (`Graph.loss_inputs`)
   sends : List Bool                       -- per input, it sends a gradient there (`backward_cuts`, `gradient_reach`)
   csum : Bool                             -- a bounded copy sum cuts its inputs' gradients (`solve.copy_cut_sites`)
@@ -86,6 +87,7 @@ structure Cert where
   indep : List Bool := []                 -- per op, whether the core discharges the forward independence premises
   clt : List Bool := []                   -- per op, whether the core reads its sums CLT (`Coherence.decide`, `parse`)
   exact : List Bool := []                 -- per op, whether that reading also bounds them from below
+  uncorr : List Bool := []                -- per op, whether its inputs are pairwise uncorrelated at init
   updated : List (String × List String) := []  -- parameter and attained gradient path premises
 
 /-- Families no what-if accepts: a refutation, a dual failure, a premise not stated, an unjustified pin,
@@ -217,6 +219,10 @@ def Cert.coreCoherent (c : Cert) (j : Nat) : Bool := c.clt.getD j false
 
 /-- Op `j`'s CLT reading bounds its sums from above only: a block of terms may cancel inside. -/
 def Cert.coreUpperOnly (c : Cert) (j : Nat) : Bool := c.coreCoherent j && !c.exact.getD j false
+
+/-- Op `j` adds its inputs (and parameter) with constant weights, each term odd in its own addend, pairwise
+    uncorrelated at init (`Slices.uncorrelated`). -/
+def Cert.uncorrelatedSum (c : Cert) (j : Nat) (g : GOp) : Bool := g.addends && c.uncorr.getD j false
 
 /-- Premise `p` is stated where op output `out` reads it: for the whole derivation or for that op. -/
 def Cert.statedFor (c : Cert) (out p : String) : Bool := c.stated.contains p || c.statedAt.contains (p, out)
@@ -535,7 +541,7 @@ private def oddSlots (s : String) : Except String (List (Option Nat)) :=
 
 /-- An `op` line's tokens: `in=a;b reads=c|- enc=e;_ out=t stream=s|- factor=_|free|<mono> budget=<mono>
     unit=0|1 mapped=0|1 split=0|1 zero=0|1 draw=0|1 psum=0|1 odd=p;i|- carry=k.p;k.i.a|- sums=i.a,i.a;..|?|-
-    blocks=k.b;..|- regroup=k;..|- loss=0|1
+    blocks=k.b;..|- regroup=k;..|- addends=0|1 loss=0|1
     sends=0;1|- csum=0|1 osum=0|1 live=0|1` and its op fields, all free of unknowns; a `selects` field is dropped (`fieldsOf` decides it). -/
 def gop (tokens : List String) : Except String GOp := do
   let f := Protocol.parseFields tokens
@@ -561,11 +567,12 @@ def gop (tokens : List String) : Except String GOp := do
          carry := ← carries (Protocol.str f "carry" "-"), sums := ← summed (Protocol.str f "sums" "-"),
          blocks := ← (items (Protocol.str f "blocks" "-")).mapM slotOf,
          regroup := ← (items (Protocol.str f "regroup" "-")).mapM nat,
+         addends := Protocol.str f "addends" "0" == "1",
          loss := Protocol.str f "loss" "0" == "1",
          sends := (← names (Protocol.str f "sends" "-")).map (· == "1"), csum := Protocol.str f "csum" "0" == "1",
          osum := Protocol.str f "osum" "0" == "1", live := Protocol.str f "live" "0" == "1",
          fields := f.filter fun (k, _) => !["in", "reads", "enc", "out", "stream", "factor", "budget", "unit", "mapped",
-           "split", "zero", "draw", "psum", "odd", "carry", "sums", "blocks", "regroup", "loss", "sends", "csum", "osum", "live",
+           "split", "zero", "draw", "psum", "odd", "carry", "sums", "blocks", "regroup", "addends", "loss", "sends", "csum", "osum", "live",
            "selects"].contains k }
 
 def line (c : Cert) (l : String) : Except String Cert := do
@@ -621,6 +628,7 @@ def parse (text : String) : Except String Cert := do
   if targets != c.order then throw "the steps are not the bound lex order"
   if let some t := (targets ++ c.lp.pins).find? (· ≥ c.vars.length) then throw s!"no variable {t}"
   let (clt, exact, indep) := Coherence.decide (c.ops.map (·.node c)) c.streams
-  pure { c with lp.baseRowCount := c.lp.rows.length, clt, exact, indep }
+  let uncorr := Coherence.uncorrelated (c.ops.map (·.node c)) c.streams
+  pure { c with lp.baseRowCount := c.lp.rows.length, clt, exact, indep, uncorr }
 
 end TensorEngine.Core.Cert

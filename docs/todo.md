@@ -76,8 +76,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   logits reads; split forward reads, `M`/`T` variables, unit tensors, copy deviations, inherited-only and carried
   desideratum terms, and partial inputs' attained changes (`mul`'s `Ashared`). Use attained changes as witnesses for
   nondegenerate reads when the forward scale falls short. A member premise is stated, not derived.
-  Remaining decisions: exact scales through an add (gpt's `ln1_0` reads `wte + wpe`, llama's `mlp_norm` a residual:
-  the non-lazy member the engine reads attained is not rebuilt), across overlaps (attend's forward reads
+  Remaining decisions: exact scales past attention (every zoo transformer's next norm reads the attention residual:
+  attend's exact scale), a bias's (its trained part's forward term is unattained; its input needs a joint flip of
+  several draws, the norm of an add), across overlaps (attend's forward reads
   `overlap.mean_collision`: port the exact carries), a contraction's share in an
   upper-bound row, update attainment's witnesses (`bound_types.typed_run`) and per-input claim reading. A flat row
   reading the core's rank cap requires no rank premise in `Rests`, polar Muon states none and a declared cap states no

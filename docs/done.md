@@ -2697,3 +2697,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   (rope's pairs: 2), so a sum over pairs reads CLT from above only (a pair may cancel inside: no lower witness); a head
   split carries one-coordinate slices (`Primitive.regroups`). Init coherence first-blocks no row (was 70, llama's
   scores); those rows now stop at desideratum coverage.
+- **Exact scales through uncorrelated sums (2026-12-13, R0).** An add or bias whose addends all but one flip alone has
+  its terms' largest as exact scale; non-lazy rows are imposed at every choice of the inputs' forms, a nondegenerate
+  read takes the form largest at x*. gpt's `ln1_0` is covered (its rows now stop at `ln2_0`, past attention); a
+  cancelling sum (x - x) no longer gets an exact scale.

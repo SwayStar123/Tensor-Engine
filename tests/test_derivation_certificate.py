@@ -19,6 +19,7 @@ from tensor_engine.claims import rests
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Var
 from tensor_engine.frontend import ParameterMap
+from tensor_engine.graph import POSITION_INDEX
 from tensor_engine.objectives import CROSS_ENTROPY, MSE
 from tensor_engine.model_zoo import models as M
 from tests.derivation_grid import GRAPHS, OPTIMIZERS
@@ -671,6 +672,36 @@ def test_split_rotated_scores_read_clt_by_slices(edit, refused):
     report = certificate.check([certificate.Emitted("\n".join(lines), e.variables, bound, e.solution),
                                 *emitted[1:]])[0]
     assert any("contract reads init coherence" in v for v in report.rejected.values()) == refused
+
+
+def _embeddings(same: bool) -> Graph:
+    """Token and position embeddings added (or one embedding added to itself), normed and read out."""
+    g = Graph(seq=Mono.of(seq=1))
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    a = g.linear(g.input("tokens", vocab), d, "wte")
+    b = a if same else g.linear(g.input("positions", g.dim("ctx"), encoding=POSITION_INDEX), d, "wpe")
+    g.loss(g.linear(g.norm(g.add(a, b, "embed"), "ln"), vocab, "head"), CROSS_ENTROPY)
+    return g
+
+
+@needs_core
+@pytest.mark.parametrize("same, edit, certified", [
+    (False, None, True),
+    (True, None, False),                                        # x + x: its addends flip together
+    (False, (" addends=1 ", " addends=0 "), False),             # not declared a sum: no exact scale through it
+])
+def test_a_sum_of_uncorrelated_addends_has_an_exact_scale(same, edit, certified):
+    """`Cert.exactOf`: wte + wpe, each flipping alone under its own draw, has its terms' largest as exact scale, so
+    the norm reading it is shown non-lazy; a sum whose addends may cancel or one not declared a sum has none."""
+    emitted = certificate.emit(lambda: derive_for(_embeddings(same), ADAM))[1]
+    if edit is not None:
+        e = emitted[0]
+        lines = [line.replace(*edit) if " out=embed " in line else line for line in e.text.split("\n")]
+        bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
+        emitted = [certificate.Emitted("\n".join(lines), e.variables, bound, e.solution), *emitted[1:]]
+    verdicts = [v for r in certificate.check(emitted) for v in r.verdicts.values()]
+    refused = [v for v in verdicts if "covers ln through" in v and "without exact divisor inputs" in v]
+    assert verdicts and (all(v == "certified" for v in verdicts) if certified else refused == verdicts), verdicts
 
 
 @needs_core

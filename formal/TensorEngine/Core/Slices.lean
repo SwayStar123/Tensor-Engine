@@ -57,6 +57,15 @@ def slicedSum (single : Bool) (a : Analysis) (fs : Facts) (n : Node) : Bool :=
   !n.sums.isEmpty && n.sums.all fun comp => comp.any fun (i, ax) =>
     (n.ins[i]?).any fun t => (fs.at t).any fun (ax', p, b) => ax' == ax && (!single || b == 1) && through a n i p
 
+/-- `n`'s inputs and parameter pairwise uncorrelated: all but at most one flip alone under a draw, so each cross
+    moment vanishes. An input is sliced by a draw read through that slot alone; the parameter is its own
+    sign-symmetric draw. -/
+def uncorrelated (a : Analysis) (fs : Facts) (n : Node) : Bool :=
+  let inputs := (List.range n.ins.length).filter fun i => !(n.ins[i]?).any fun t => (fs.at t).any fun (_, p, _) =>
+    through a n i p
+  let param := n.param.isSome && !(n.draw && !(own a n).isEmpty)
+  inputs.length + (if param then 1 else 0) ≤ 1
+
 /-- The sum reads CLT from above. -/
 def sumAt : Analysis → Facts → Node → Bool := slicedSum false
 

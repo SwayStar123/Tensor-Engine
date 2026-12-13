@@ -113,8 +113,9 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zeros: dict[
     core's init-coherence decision, `Core/Coherence.lean`), the slots it is odd in at init, the input axes or parameter
     each output axis carries a slice of (in coordinate classes of what size, or regrouped) and its summed coordinates'
     input slots (`measurable.init_odd_slots`, `measurable.slice_carries`, `measurable.slice_blocks`,
-    `measurable.slice_regroups`, `rules.summed_slots`: the core's slice facts, `Core/Slices.lean`), and what the core's
-    update-attainment decision reads
+    `measurable.slice_regroups`, `rules.summed_slots`: the core's slice facts, `Core/Slices.lean`), whether it adds its
+    inputs with constant weights (`Primitive.sums_operands`, no parameter) or its parameter (`adds_param`): an exact
+    scale through it, and what the core's update-attainment decision reads
     (`Core/Gradient.lean`): whether its output is a loss input, per input whether it sends a gradient there
     (`backward_cuts`, `onset.gradient_reach`), whether a bounded copy sum cuts its inputs' gradients or its parameter's
     own (`solve.copy_cut_sites`) and whether it passes its parameter a gradient (`gradient_reach`'s live uses); then
@@ -146,6 +147,8 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zeros: dict[
                         ";".join(",".join(f"{i}.{a}" for i, a in c) for c in sums) or "-",
                 "blocks": ";".join(f"{k}.{b}" for k, b in measurable.slice_blocks(op)) or "-",
                 "regroup": ";".join(map(str, measurable.slice_regroups(op))) or "-",
+                "addends": "1" if (primitives.of(op).sums_operands and op.param is None) or primitives.of(op).adds_param
+                           else "0",
                 "loss": "1" if op.output.name in losses else "0",
                 "sends": ";".join("0" if stopped or op.output.name not in gradients else "1"
                                   for stopped in backward_cuts(op)[0]) or "-",

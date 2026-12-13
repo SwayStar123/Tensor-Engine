@@ -21,4 +21,9 @@ def decide (ns : List Node) (cs : List Carry) : List Bool × List Bool × List B
    ops.map fun j => cltAt ns a j || (ns[j]?).any (Slices.exactAt a fs),
    ops.map (independentAt ns a))
 
+/-- Per op, whether its inputs are pairwise uncorrelated at init (`Slices.uncorrelated`). -/
+def uncorrelated (ns : List Node) (cs : List Carry) : List Bool :=
+  let a := analyse ns cs
+  ns.map (Slices.uncorrelated a (Slices.facts ns cs a))
+
 end TensorEngine.Core.Coherence

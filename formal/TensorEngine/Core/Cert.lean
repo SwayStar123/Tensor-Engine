@@ -172,30 +172,43 @@ def fallback (c : Cert) (name : String) (rows : List Entry) (used : List String 
     { assumed := ps, rows := rows.map fun r => r.mapError fun e =>
         { e with text := s!"{e.text}; needs {name}, not stated or decided" } }
 
-/-- A single attained forward term and its transitive premises. Missing evidence is not a model error. -/
-abbrev Exact := Checked (Option (Exp × List String))
+/-- An exact scale: the largest of a few attained affine forms (one; a sum of uncorrelated inputs has its terms'),
+    and its transitive premises. Missing evidence is not a model error. -/
+abbrev Exact := Checked (Option (List Exp × List String))
 
 def exactInput (known : List (String × Exact)) (t : String) : Exact :=
-  (known.lookup t).getD (pure (some (Exp.one, [])))
+  (known.lookup t).getD (pure (some ([Exp.one], [])))
 
-/-- When all operands have exact scales, collect the evidence needed to substitute them. -/
-def inputExacts (known : List (String × Exact)) (g : GOp) : Checked (Option (List Exp × List String)) := do
+/-- Every choice of one form per input: at each point the inputs' scales are one of these. -/
+def choices : List (List Exp) → List (List Exp)
+  | [] => [[]]
+  | xs :: rest => xs.flatMap fun x => (choices rest).map (x :: ·)
+
+/-- When all operands have exact scales, each choice of their forms and the evidence needed to substitute them. -/
+def inputExacts (known : List (String × Exact)) (g : GOp) : Checked (Option (List (List Exp) × List String)) := do
   let some inputs := (← g.ins.mapM (exactInput known)).mapM id | return Option.none
-  pure (some (inputs.map (·.1), (inputs.flatMap (·.2)).eraseDups))
+  pure (some (choices (inputs.map (·.1)), (inputs.flatMap (·.2)).eraseDups))
 
-/-- The exact-input rerun must itself be attained, never just a divisor assumption. -/
+/-- The exact-input reruns must themselves be attained, never just a divisor assumption. One form at every choice
+    of an op that adds nothing; or a sum of uncorrelated addends (`Cert.uncorrelatedSum`), whose square is its terms' squares summed, so its scale
+    is their largest (each term grows with its input, so a choice below the true one adds no larger term). -/
 def exactOf (c : Cert) (known : List (String × Exact)) (j : Nat) (g : GOp) : Exact := do
-  let some (xs, ps) ← inputExacts known g | return Option.none
+  let some (choices, ps) ← inputExacts known g | return Option.none
   if g.split || (g.node c).zero then return Option.none
   let some k := (recipeCalls c "F" j "forward").head? |
     throw (Rejection.other s!"no forward call of {g.out} reads its inputs at their forward scales")
   let some call := c.calls[k]? | throw (Rejection.other s!"no call {k}")
-  let rp ← (replay c k call (some xs)).mapError (·.prefixed s!"call {k} at its inputs' exact scales: ")
-  if (boundRead c rp).isSome || !rp.attained then return Option.none
-  let rests := forwardRests c g rp
-  if (unstated c j rests).isSome then return Option.none
-  let [t] := (← affine rp.terms).eraseDups | return Option.none
-  pure (some (t, (ps ++ rests.map (·.2)).eraseDups))
+  let outs ← choices.mapM fun xs => do
+    let rp ← (replay c k call (some xs)).mapError (·.prefixed s!"call {k} at its inputs' exact scales: ")
+    if (boundRead c rp).isSome || !rp.attained then return Option.none
+    let rests := forwardRests c g rp
+    if (unstated c j rests).isSome then return Option.none
+    pure (some ((← affine rp.terms).eraseDups, rests.map (·.2)))
+  let some outs := outs.mapM id | return Option.none
+  let terms := (outs.flatMap (·.1)).eraseDups
+  -- a sum's terms may cancel (x - x) unless its addends are uncorrelated
+  if terms.isEmpty || ((g.addends || terms.length > 1) && !c.uncorrelatedSum j g) then return Option.none
+  pure (some (terms, (ps ++ outs.flatMap (·.2)).eraseDups))
 
 /-- Each op output's exact scale, in graph order. -/
 def exacts (c : Cert) : List (String × Exact) :=
@@ -232,10 +245,10 @@ def changeTerms (c : Cert) (rs : List Replay) (j : Nat) (g : GOp) (channels : Li
   let runs := terms.flatten
   pure ((runs.flatMap (·.1)).eraseDups, runs.flatMap (·.2))
 
-/-- What the non-laziness desideratum reads of op `j` (`ex`: the exact scales). -/
-def lazyData (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (j : Nat) (g : GOp) : Checked Lazy := do
+/-- What the non-laziness desideratum reads of op `j` (`ex`: the exact scales), one per choice of its inputs' forms:
+    the true scales are one choice at each point, so every choice's rows are imposed. -/
+def lazyData (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (j : Nat) (g : GOp) : Checked (List Lazy) := do
   let inputs ← inputExacts ex g
-  let xs := inputs.map (·.1)
   -- every call of the op at its inputs' forward variables (those at other points are the reruns' to rebuild)
   let calls := (List.range c.calls.length).filter fun k => (c.calls[k]?).any fun call => call.op == j &&
     match fieldsOf c k call with
@@ -243,15 +256,9 @@ def lazyData (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (j : Na
       | .ok none => true
       | _ => false
     | .error _ => true
-  let exactRuns ← match xs with
-    | some xs => if g.split then pure [] else (recipeCalls c "F" j "forward").mapM fun k => match c.calls[k]? with
-      | some call => (replay c k call (some xs)).map (k, ·) |>.mapError
-        fun e => e.prefixed s!"call {k} at its inputs' exact scales: "
-      | Option.none => throw (Rejection.other s!"no call {k}")
-    | Option.none => pure []
   let exact ← exactInput ex g.out
   let (forward, sources) ← match exact with
-    | some (e, _) => pure ([[e]], [])
+    | some (es, _) => pure ([es], [])
     | Option.none => List.unzip <$> (recipeCalls c "F" j "forward").mapM fun k =>
         match rs.getD k (.error (.other s!"no call {k}")) with
         | .ok rp => do
@@ -262,14 +269,22 @@ def lazyData (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (j : Na
           pure (ts, (k, rp))
         | .error e => throw (e.prefixed s!"call {k}: ")
   let forward := forward.flatten
-  -- the row bounds the own change below by the forward terms: none may over-state (`boundRead`)
-  if let some (k, why) := (exactRuns ++ sources).findSome? fun (k, rp) => (boundRead c rp).map (k, ·) then
-    throw (why.prefixed s!"call {k} ")
-  let (own, reruns) ← changeTerms c rs j g ["shared", "local"] xs true
   if forward.isEmpty then throw (Rejection.other s!"{g.out} has no forward term")
-  let exactPremises := if own.isEmpty then [] else
-    (exact.map (·.2)).getD ((inputs.map (·.2)).getD [])
-  pure { forward := forward.eraseDups, own, calls, reruns := exactRuns.map (·.2) ++ reruns, exactPremises }
+  let xss := (inputs.map fun (cs, _) => cs.map some).getD [Option.none]
+  xss.mapM fun xs => do
+    let exactRuns ← match xs with
+      | some xs => if g.split then pure [] else (recipeCalls c "F" j "forward").mapM fun k => match c.calls[k]? with
+        | some call => (replay c k call (some xs)).map (k, ·) |>.mapError
+          fun e => e.prefixed s!"call {k} at its inputs' exact scales: "
+        | Option.none => throw (Rejection.other s!"no call {k}")
+      | Option.none => pure []
+    -- the row bounds the own change below by the forward terms: none may over-state (`boundRead`)
+    if let some (k, why) := (exactRuns ++ sources).findSome? fun (k, rp) => (boundRead c rp).map (k, ·) then
+      throw (why.prefixed s!"call {k} ")
+    let (own, reruns) ← changeTerms c rs j g ["shared", "local"] xs true
+    let exactPremises := if own.isEmpty then [] else
+      (exact.map (·.2)).getD ((inputs.map (·.2)).getD [])
+    pure { forward := forward.eraseDups, own, calls, reruns := exactRuns.map (·.2) ++ reruns, exactPremises }
 
 /-- No own change and no dropped, inherited or potentially carried change. -/
 def noChange (c : Cert) (rs : List Replay) (j : Nat) (g : GOp) (l : Lazy) : Checked Unit := do
@@ -281,29 +296,32 @@ def noChange (c : Cert) (rs : List Replay) (j : Nat) (g : GOp) (l : Lazy) : Chec
       s!"the non-lazy desideratum covers {g.out} through its inherited change only (inherited and carried terms)")
   pure ()
 
-def lazyOf (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (j : Nat) (g : GOp) : Checked Lazy := do
+def lazyOf (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (j : Nat) (g : GOp) :
+    Checked (List Lazy) := do
   if failedHere c g then throw (Rejection.mk "recipe row" s!"{nonLazyPremise g} failed on this solve")
-  let l ← lazyData c rs ex j g
-  if l.own.isEmpty then noChange c rs j g l
-  pure l
+  let ls ← lazyData c rs ex j g
+  for l in ls do
+    if l.own.isEmpty then noChange c rs j g l
+  pure ls
 
 /-- The op outputs shown covered by the non-laziness desideratum, where the derivation enables it. -/
 def covered (c : Cert) (rs : List Replay) : List String :=
   let ex := exacts c
   if !((Protocol.str c.assume "ds" "-").splitOn "|").contains "non_lazy" then [] else
     (List.range c.ops.length).filterMap fun j => (c.ops[j]?).bind fun g => match lazyOf c rs ex j g with
-      | .ok l => if (uncovered c rs g l).isNone then some g.out else Option.none
+      | .ok ls => if ls.all fun l => (uncovered c rs g l).isNone then some g.out else Option.none
       | .error _ => Option.none
 
 /-- An uncovered member may assume a gap, never a missed row of a covered op. -/
 def lazyAssessment (c : Cert) (rs : List Replay) (ex : List (String × Exact)) (j : Nat) (g : GOp) : Assessment :=
   match lazyOf c rs ex j g with
   | .error e => fallback c (nonLazyPremise g) [.error (e.prefixed s!"{g.out}'s non-lazy row: ")]
-  | .ok l =>
-    let why := uncovered c rs g l
-    let rows := (lazyRows c g l).flatMap (lazyChoice c g why)
-    if why.isNone then { rows, assumed := l.exactPremises ++ (ownPaths c l).getD [] }
-    else fallback c (nonLazyPremise g) rows l.exactPremises
+  | .ok ls =>
+    let why := ls.findSome? (uncovered c rs g)
+    let rows := ls.flatMap fun l => (lazyRows c g l).flatMap (lazyChoice c g why)
+    let exactPremises := (ls.flatMap (·.exactPremises)).eraseDups
+    if why.isNone then { rows, assumed := exactPremises ++ (ls.flatMap fun l => (ownPaths c l).getD []).eraseDups }
+    else fallback c (nonLazyPremise g) rows exactPremises
 
 /-- No forward scale used here may depend on a divisor attainment premise, even transitively. -/
 def witnessed (c : Cert) (rs : List Replay) : List Replay :=
@@ -327,11 +345,11 @@ def regimeScale (c : Cert) (ss : Scales) (r : RegimeRead) (t : String) : Option 
   else if produced c t then (ss.lookup t).bind Except.toOption
   else some 0
 
-/-- A forward read at a bare operand has that operand's exact expression. Delta reads use the point check. -/
+/-- A forward read at a bare operand has that operand's exact forms. Delta reads use the point check. -/
 def regimeExact (c : Cert) (ex : List (String × Exact)) (rp : Replayed) (r : RegimeRead) (t : String) : Exact :=
   if rp.channel != "forward" then pure none
   else if r.input.isSome then exactInput ex t
-  else pure ((varOf c "sigma" t).map fun i => ([(s!"${i}", 1)], []))
+  else pure ((varOf c "sigma" t).map fun i => ([[(s!"${i}", 1)]], []))
 
 def nondegenerateRow (c : Cert) (r : RegimeRead) (x : Exp) : Option Row :=
   termRow c.axis (Exp.one.sub (x.add [(c.axis, r.gain)])) []
@@ -345,7 +363,10 @@ def regimeAssessment (c : Cert) (ex : List (String × Exact)) (ss : Scales) (g :
     let what := s!"the nondegenerate read of {t} at {g.out}"
     match regimeExact c ex rp r t with
     | .error e => { rows := [.error (e.prefixed s!"{what}: ")] }
-    | .ok (some (x, ps)) =>
+    -- a lower bound on the scale: its largest form at x* (each form is one; the checker's point picks the row)
+    | .ok (some (xs, ps)) =>
+      let valueAt := fun (x : Exp) => ((termRow c.axis x []).map fun r => Solver.eval r.form c.lp.at - r.bound).getD 0
+      let x := xs.foldl (fun m x => if valueAt x > valueAt m then x else m) (xs.headD Exp.one)
       match nondegenerateRow c r x with
       | some row => { rows := [.ok (what, row)], assumed := ps }
       | none => { rows := [.error (.other s!"{what} is not along {c.axis}")] }
