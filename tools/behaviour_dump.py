@@ -331,7 +331,13 @@ RULE_RECORD = {
                      _verification),
     "assumes": (lambda found: [{"name": s.name, "statement": s.statement} for s in found], _assumes),    # names read
     "memory_class": (_same, _same),
+    "status": (lambda status: status.value, lambda value: _status(value)),     # execution skips unreached rules
 }
+
+
+def _status(value):
+    from tensor_engine.parameterization import Status
+    return Status(value)
 
 
 def _write_frozen_rules(frozen) -> None:
@@ -381,12 +387,11 @@ def format_frozen_rules() -> None:
 
 
 def _load_frozen():
-    from tensor_engine.parameterization import Rule, Status
+    from tensor_engine.parameterization import Rule
     raw = json.loads(FROZEN_RULES.read_text(encoding="utf-8"))
     out = {}
     for key, entry in raw.items():
-        rules = {n: Rule(n, **{f: load(r[f]) for f, (_, load) in RULE_RECORD.items()},
-                         status=Status.STEPPED if r["lr"] is not None else Status.FROZEN)  # unrecorded; unread
+        rules = {n: Rule(n, **{f: load(r[f]) for f, (_, load) in RULE_RECORD.items()})
                  for n, r in entry["rules"].items()}
         d = SimpleNamespace(**{f: load(entry[f]) for f, (_, load) in DERIVATION_RECORD.items()},
                             derived_with=(INIT_INDEPENDENT_OF, {}))

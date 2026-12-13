@@ -178,8 +178,11 @@ def test_the_frozen_record_holds_every_field_the_model_section_reads(monkeypatch
         monkeypatch.setattr(behaviour_dump, "UNIT_GAUGE_OPTIMIZERS", (oname,) if unit else ())
         behaviour_dump.model_section(live)
     frozen = next(iter(behaviour_dump._load_frozen().values()))[0]
-    recorded = {Derivation: {*vars(frozen), "assumptions"},     # the model section sets the assumptions, a rule's
-                Rule: {*behaviour_dump.RULE_RECORD, "param", "contract"},       # contract (and its name is its key)
+    # binding a live derivation to its graph is guarded by `isinstance(d, Derivation)`: a frozen record never binds
+    binding = {"graph", "declaration_premises", "require_graph"}     # read only through that guard
+    # the model section sets the assumptions, a rule's contract (and its name is its key)
+    recorded = {Derivation: {*vars(frozen), *binding, "assumptions"},
+                Rule: {*behaviour_dump.RULE_RECORD, "param", "contract"},
                 Verification: {"level"}}        # `RULE_RECORD` freezes a rule's verification levels
     assert all(reads.values())
     assert {cls.__name__: sorted(reads[cls] - recorded[cls]) for cls in reads} == {cls.__name__: [] for cls in reads}
