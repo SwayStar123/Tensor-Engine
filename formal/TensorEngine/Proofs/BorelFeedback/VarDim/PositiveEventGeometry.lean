@@ -32,7 +32,7 @@ private lemma inputClass_eq_of_opposite {a b : ℕ} (h : cls P.mat P.tr a = oppC
 
 /-- The positive-window structural event uses the active fourth moment and the two
     seed Gram blocks before taking the positive rank update. -/
-lemma family_frame_window_event_of_seeds {D : WindowFamily C L} (hD : WindowRateAlgebra D)
+lemma family_frame_window_event_of_seeds {D : WindowFamily C L} (hD : Rate.RateClosed D.rate)
     (hLift : ProfileRatesLift F D) (h : WindowFacts P p q K) (hl : ActiveLimits P v p F K)
     (hk : k < K) {η : ℝ} (hη : 0 < η)
     (S : WindowSupportFor (D := D) (P := P) (p := p) (v := v) q k)
@@ -65,16 +65,7 @@ lemma family_frame_window_event_of_seeds {D : WindowFamily C L} (hD : WindowRate
     ⟨(mem_retained_iff.1 ha).1,(mem_retained_iff.1 ha).2.1⟩
   have hCenter (a b : ℕ) : (∫ u, f a b (u,(P.pop p k).θ) ∂(P.pop p k).law) = Γ₀ a b := by
     simp only [f,g,Γ₀,popGram,windowSeedGate_population]
-  obtain ⟨δ₁,hδ₁,H,hH,hTol⟩ := scaled_retained_basis_tol (mat := P.mat) (tr := P.tr) (hL k hk)
-  obtain ⟨δ₂,hδ₂,hLive⟩ : ∃ δ > (0 : ℝ), ∀ Γ : ℕ → ℕ → ℝ,
-      (∀ a b, (a ∈ X ∧ b ∈ X) ∨ (a ∈ U ∧ b ∈ U) → |Γ a b-Γ₀ a b| < δ) →
-      0 < P.pivot p k → 0 < qF J k Γ := by
-    by_cases hp : 0 < P.pivot p k
-    · obtain ⟨δ,hδ,_,h⟩ := scaled_positive_seed_tol (hL k hk) hp
-      exact ⟨δ,hδ,fun Γ hΓ _ => (h Γ hΓ).2.2.1⟩
-    · exact ⟨1,one_pos,fun _ _ hp' => (hp hp').elim⟩
-  let δ := min δ₁ δ₂
-  have hδ : 0 < δ := lt_min hδ₁ hδ₂
+  obtain ⟨δ,hδ,H,hH,hTol⟩ := scaled_retained_basis_tol (mat := P.mat) (tr := P.tr) (hL k hk)
   let δ₀ := min 1 (δ/4)
   have hδ₀ : 0 < δ₀ := lt_min one_pos (by positivity)
   obtain ⟨S₁,hS₁,rS₁,h₁⟩ := exists_family_seed_cutoff hD h.borel hk.le hb (X ×ˢ X)
@@ -122,8 +113,8 @@ lemma family_frame_window_event_of_seeds {D : WindowFamily C L} (hD : WindowRate
     · simp only [Set.mem_setOf_eq,if_neg hz]
       exact prob_le_one
   have hRare : familyResRate D (fun z => familyRestrict (P := P) (p := p) (v := v) D q z k \ G z) := by
-    apply family_resRate_mono hD _ (family_resRate_union hD S.rare (family_resRate_union hD rS₁
-      (family_resRate_union hD rS₂ (family_resRate_union hD rS₄ (family_resRate_union hD hSmall hFail)))))
+    apply hD.subset _ (hD.union S.rare (hD.union rS₁
+      (hD.union rS₂ (hD.union rS₄ (hD.union hSmall hFail)))))
     rintro z E ⟨hR,hE⟩
     by_contra H'
     apply hE
@@ -194,7 +185,7 @@ lemma family_frame_window_event_of_seeds {D : WindowFamily C L} (hD : WindowRate
       have hm : |α| * |γ (P.inputClass a) a b - Γ₀ a b| ≤ 2*(δ/4) :=
         mul_le_mul ha₀ (hs.le.trans (min_le_right _ _)) (abs_nonneg _) (by norm_num)
       linarith
-    obtain ⟨hC,hD,_⟩ := hTol Γ (fun a b hab => (hAct a b hab).trans_le (min_le_left _ _))
+    obtain ⟨hC,hD,hLive,_⟩ := hTol Γ hAct
     have hLev (i : Fin (Width n)) : projU x U i i ≤ η := by
       by_cases hu : U.Nonempty
       · obtain ⟨j₀,hj₀⟩ := hu
@@ -229,7 +220,7 @@ lemma family_frame_window_event_of_seeds {D : WindowFamily C L} (hD : WindowRate
           · rw [show B a b = ip (y a) (y b) from if_pos h,hCrop]
             exact (hγ₂ a b h.1 h.2).trans_le ((min_le_right _ _).trans (by linarith))
           · simp [B,h,hδ]
-        obtain ⟨_,hDu,hI⟩ := hTol B (fun a b hab => (hClose a b hab).trans_le (min_le_left _ _))
+        obtain ⟨_,hDu,_,hI⟩ := hTol B hClose
         have hG : gramMat (fun a b => ip (y a) (y b)) U = gramMat B U :=
           Matrix.ext fun a b => (if_pos ⟨a.property,b.property⟩).symm
         have hDu' : IsUnit (gramMat (fun a b => ip (y a) (y b)) U).det := hG.symm ▸ hDu
@@ -256,7 +247,7 @@ lemma family_frame_window_event_of_seeds {D : WindowFamily C L} (hD : WindowRate
     have hs := gsNrm_sq_eq_qF (cls P.mat P.tr) x hJ hXSpan hC
     refine ⟨⟨hXSpan,hUSpan,hC,hD⟩,hLev,?_⟩
     intro hp hzero
-    have hq := hLive Γ (fun a b hab => (hAct a b hab).trans_le (min_le_right _ _)) hp
+    have hq := hLive hp
     rw [hzero,zero_pow two_ne_zero] at hs
     exact hq.ne' hs.symm
   exact ⟨⟨G,hG,fun n E hE => S.subset n hE.1,hRare,fun n E hn => (hStruct n E hn).1,
@@ -264,7 +255,7 @@ lemma family_frame_window_event_of_seeds {D : WindowFamily C L} (hD : WindowRate
     fun _ _ h => h.1⟩
 
 /-- Positive conditional densities use the common frame event and require nonzero innovation. -/
-lemma family_positive_window_event_of_seeds {D : WindowFamily C L} (hD : WindowRateAlgebra D)
+lemma family_positive_window_event_of_seeds {D : WindowFamily C L} (hD : Rate.RateClosed D.rate)
     (hLift : ProfileRatesLift F D) (h : WindowFacts P p q K) (hl : ActiveLimits P v p F K)
     (hk : k < K) (hp : 0 < P.pivot p k)
     (S : WindowSupportFor (D := D) (P := P) (v := v) (p := p) q k)

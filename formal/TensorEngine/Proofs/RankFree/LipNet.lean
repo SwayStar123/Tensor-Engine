@@ -156,7 +156,7 @@ lemma uniform_cube_moments {ρ B : ℝ} (hρ : 0 < ρ) (hB : 0 < B)
         exact mul_le_mul (by exact_mod_cast hcount) (exponential_polynomial_bound hc hD.le hn hr (p + L))
           (by positivity) (by positivity)
       _ = _ := by rw [mul_pow, pow_add]; field_simp <;> ring
-  exact (hop.add hnet).mono (fun n hn => (measure_mono (hA n hn)).trans (measure_union_le _ _))
+  exact (Rate.rateClosed_fastRate.add hop hnet).mono (fun n hn => (measure_mono (hA n hn)).trans (measure_union_le _ _))
 
 open GenX (restrRow) in
 /-- Replaying a prefix with the actual register values gives exactly the same rows. -/
@@ -211,24 +211,14 @@ lemma substitute_empirical_scalars {ρ : ℝ} (hρ : 0 < ρ) {k : ℕ} (hk : k <
   have hcoord (l : Fin L) : Conv Rate.FastRate (fun n W => a n W l) (c l) := by
     by_cases hl : l.val < count L P.stage k
     · simpa only [a, c, ite_eq_left hl, P.star_prefix_mixed hm hk.le le_rfl hl] using hs l hl
-    · intro ε hε
-      simp only [a, ite_eq_right hl, sub_self, abs_zero]
-      exact Rate.FastRate.mono (fun n _ => by simp [not_le.mpr hε]) Rate.FastRate.zero
-  have hcont : ContinuousAt (fun v : Row L => ‖v - c‖) c :=
-    (continuous_id.sub continuous_const).norm.continuousAt
-  have hcube := Mode.fast.cv_map_tuple a c hcoord _ hcont
+    · simpa only [a, ite_eq_right hl] using Rate.CvI.const (μ := matsLaw M) Rate.rateClosed_fastRate (c l)
   have hbad : Rate.FastRate fun n => matsLaw M n {W | ρ < ‖a n W - c‖} := by
-    apply Rate.FastRate.mono _ (hcube ρ hρ)
-    intro n _
-    apply measure_mono
-    intro W hw
-    change ρ < ‖a n W - c‖ at hw
-    have hreal := hw.le
-    change ρ ≤ |‖a n W - c‖ - ‖c - c‖|
-    simpa only [sub_self, norm_zero, sub_zero, abs_of_nonneg (norm_nonneg _)] using hreal
+    refine Rate.rateClosed_fastRate.subset (fun n W hW => ?_) (Rate.CvI.norm_pi Rate.rateClosed_fastRate hcoord ρ hρ)
+    simp only [Set.mem_ofPred_eq, sub_zero, abs_of_nonneg (norm_nonneg _)]
+    exact le_of_lt hW
   intro r hr
   obtain ⟨T, hT⟩ := huni r hr
-  refine ⟨T, (hbad.add hT).mono (fun n _ => ?_)⟩
+  refine ⟨T, (Rate.rateClosed_fastRate.add hbad hT).mono (fun n _ => ?_)⟩
   refine (measure_mono (t := {W | ρ < ‖a n W - c‖} ∪
       {W | ∃ v : Row L, ‖v - c‖ ≤ ρ ∧
         T < mom (2 * r) (GenX.colOf (P.fixedRows v (k + 1) n W) k)}) ?_).trans

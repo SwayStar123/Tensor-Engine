@@ -16,7 +16,7 @@ open Rate
 variable {D : ℕ} (S : Blocks.Spec D) {I : (ℕ → ENNReal) → Prop}
 
 /-- Block programs that do not read the moments, or are rank stable with rate I, are rank stable with rate I. -/
-lemma rankStableI_block {s : ℕ} (hI : RateIdeal I s) (hPL : Blocks.BlockPL S) (K : ℕ)
+lemma rankStableI_block (hI : RateClosed I) (hPL : Blocks.BlockPL S) (K : ℕ)
     (h : Blocks.BlockMomentFree S ∨
       RankStableI I (Blocks.eMat S) (Blocks.eTr S) (Blocks.eσ S) (Blocks.eφ S) (Blocks.eψ S) (K * (D * D))) :
     RankStableI I (Blocks.eMat S) (Blocks.eTr S) (Blocks.eσ S) (Blocks.eφ S) (Blocks.eψ S) (K * (D * D)) :=

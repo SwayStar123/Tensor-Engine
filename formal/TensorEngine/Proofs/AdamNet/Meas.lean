@@ -1,7 +1,7 @@
 /- Measurability of the AdamNet IR: for a regular net, the executed run, its row expressions, moments and
    own updates are measurable in the program's array (every map of an instruction is continuous). -/
 import TensorEngine.Proofs.AdamNet.Exec
-import TensorEngine.Proofs.NetLaw.AttentionAdam
+import TensorEngine.Proofs.NetLaw.Lemmas
 
 open MeasureTheory Finset
 
@@ -10,10 +10,22 @@ noncomputable section
 namespace TensorEngine.Programs.AdamNet
 
 open GenX AttentionAdam
-open AttentionAdam.Prog (MeasMS)
 
 variable {Tag Mat Vec : Type} [Fintype Tag] {net : Net Tag Mat Vec} {ker : NonSmooth.PExpr 1 → Prop}
   {α : Type*} [MeasurableSpace α] {n : ℕ}
+
+/-- A measurable matrix state: its weight and both moments. -/
+def MeasMS {α : Type*} [MeasurableSpace α] {m k : ℕ} (M : α → MatrixState m k) : Prop :=
+  Measurable (fun x => (M x).weight) ∧ Measurable (fun x => (M x).first) ∧ Measurable (fun x => (M x).second)
+
+/-- A matrix Adam step on a measurable gradient keeps the state measurable. -/
+lemma MeasMS.step {α : Type*} [MeasurableSpace α] {m k : ℕ} {M : α → MatrixState m k} (hM : MeasMS M)
+    (a : AdamMlp.Cfg) (lr : ℝ) (s : ℕ) {g : α → Fin m → Fin k → ℝ} (hg : Measurable g) :
+    MeasMS fun x => matrixStep a lr s (g x) (M x) := by
+  obtain ⟨hw, h1, h2⟩ := hM
+  have hs : Measurable Real.sqrt := Real.continuous_sqrt.measurable
+  simp only [MeasMS, matrixStep, Training.adamUpd]
+  refine ⟨?_, ?_, ?_⟩ <;> fun_prop
 
 /-! ### Measurability of the IR -/
 

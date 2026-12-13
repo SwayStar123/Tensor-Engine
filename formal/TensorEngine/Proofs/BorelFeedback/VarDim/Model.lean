@@ -117,29 +117,12 @@ lemma frozen_at_prefix (p : Scales) {a k : ℕ} (ha : a < k) :
 lemma scaled_stepRow_congr_prefix {k : ℕ} (ν : Measure (Row k)) (mat : ℕ → Fin M) (tr : ℕ → Bool)
     (σ θ : ℕ → ℝ) {f g : (a : ℕ) → Row a → ℝ} (hf : ∀ a ≤ k, f a = g a) :
     stepRow mat tr σ f θ ν = stepRow mat tr σ g θ ν := by
-  have hi (a : ℕ) : inp σ f k a = inp σ g k a := by
-    unfold inp
-    split_ifs with h
-    · rw [hf a h]
-    · rfl
-  have hG : popGram σ f ν = popGram σ g ν := by
-    funext a b
-    unfold popGram
-    rw [hi a, hi b]
-  have hB (w : Fin (2*M)) : retained mat tr σ f ν w = retained mat tr σ g ν w := by
-    unfold retained
-    rw [hG]
-  have hc : cStar mat tr σ f ν = cStar mat tr σ g ν := by
-    simp only [cStar, hB, hG]
-  have hR : resStar mat tr σ f ν = resStar mat tr σ g ν := by
-    funext x
-    simp only [resStar, hB, hc, hi]
-  have hq : qStar mat tr σ f ν = qStar mat tr σ g ν := by
-    simp only [qStar, hR]
-  have hd : dStar mat tr σ f θ ν = dStar mat tr σ g θ ν := by
-    simp only [dStar, hB, hG, hR]
-  funext w
-  simp only [stepRow, meanStar, hB, hc, hd, hq, hi]
+  apply stepRow_congr_inp
+  funext a
+  unfold inp
+  split_ifs with h
+  · rw [hf a h]
+  · rfl
 
 /-- The interleaved population law agrees with the frozen-gate law on every finite prefix. -/
 lemma pop_law_of_frozen (p : Scales) (f : (j : ℕ) → Row j → ℝ) {k : ℕ}
@@ -227,8 +210,10 @@ def Program.rankEvent (p : Scales) (v : Convention) (n : PosProfile C) (k : ℕ)
   P.run v n k ⁻¹' {G | P.rowRankWith p v n (fun _ => none) G}
 
 /-- The bad-event tails at every inverse minimum-width power, along the indicated filter. -/
-def Rate (F : Filter (PosProfile C)) (b : PosProfile C → ℝ≥0∞) : Prop :=
-  ∀ s : ℕ, ∃ A : ℝ≥0∞, A ≠ ⊤ ∧ ∀ᶠ n in F, b n ≤ A / (minDim n.1 : ℝ≥0∞) ^ s
+def Rate (F : Filter (PosProfile C)) := Rate.FilterRate F (fun n => minDim n.1)
+
+lemma rateClosed_profile (F : Filter (PosProfile C)) : Rate.RateClosed (Rate F) :=
+  Rate.rateClosed_filterRate F _
 
 /-- Test and scalar tails on a possibly restricted event, with a profile-dependent centre. -/
 def Program.Tails (F : Filter (PosProfile C)) (v : Convention) (k : ℕ) (c : C)

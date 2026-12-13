@@ -1,5 +1,6 @@
-import TensorEngine.Proofs.VardimPL.Transfer
+import TensorEngine.Proofs.Average
 import TensorEngine.Proofs.VardimRate.BetaStar.MomentError
+import TensorEngine.Proofs.VardimReal.Propagate
 
 open Finset
 open scoped InnerProductSpace
@@ -42,7 +43,7 @@ theorem pl_average_uniform {N d q : ℕ} (hN : 0 < N) {L M δ : ℝ} (hL : 0 ≤
       _ ≤ ∑ _ : Fin d, δ := sum_le_sum fun j _ => hr j
       _ = _ := by simp
   calc
-    _ ≤ ((∑ i, |f (g i+r i)-f (g i)|)/N) := abs_avg_sub_avg_le _ _
+    _ ≤ ((∑ i, |f (g i+r i)-f (g i)|)/N) := abs_avg_sub_le (fun _ => le_rfl)
     _ ≤ _ := pl_average_error hN q L hL f hf g r
     _ ≤ (6:ℝ)^q*L*((d:ℝ)*δ)*(1+d*M^q+d) := by
       apply mul_le_mul

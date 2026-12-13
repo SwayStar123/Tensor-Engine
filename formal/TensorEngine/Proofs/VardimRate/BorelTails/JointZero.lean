@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.Programs.Measurable.RateSucc
 import TensorEngine.Proofs.VardimRate.BorelTails.JointSection
 import TensorEngine.Proofs.VardimRate.BorelTails.StructuralStops
 

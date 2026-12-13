@@ -14,14 +14,14 @@ variable {P : Program C M L} {F : Filter (PosProfile C)} {v : Convention} {p : S
     {q : StagePolicy L} {D : WindowFamily C L}
 
 /-- Restrict a support certificate to a second measurable good event with a family-rate complement. -/
-def family_support_refine (hD : WindowRateAlgebra D)
+def family_support_refine (hD : Rate.RateClosed D.rate)
     (S : WindowSupportFor (D := D) (P := P) (v := v) (p := p) q k)
     (B : ∀ z : D.Index, Set (Fin (Width (D.profile z)) → Row k))
     (hB : ∀ z, MeasurableSet (B z)) (hRate : familyResRate D (fun z => S.good z \ B z)) :
     WindowSupportFor (D := D) (P := P) (v := v) (p := p) q k := by
   refine ⟨fun z => S.good z ∩ B z,fun z => (S.measurable z).inter (hB z),
     fun z => Set.inter_subset_left.trans (S.subset z),?_,?_⟩
-  · apply family_resRate_mono hD _ (family_resRate_union hD S.rare hRate)
+  · apply hD.subset _ (hD.union S.rare hRate)
     intro z E hE
     by_cases he : E ∈ S.good z
     · exact Or.inr ⟨he,fun hb => hE.2 ⟨he,hb⟩⟩
@@ -33,13 +33,13 @@ def family_support_refine (hD : WindowRateAlgebra D)
 
 /-- A zero pivot admits no new retained coordinate in any class. Null avoidance therefore
     carries over by prefix projection, independently of how the singular slot is reconstructed. -/
-def family_zero_support (hD : WindowRateAlgebra D) (hB : P.jointBorel K) (hk : k < K)
+def family_zero_support (hD : Rate.RateClosed D.rate) (hB : P.jointBorel K) (hk : k < K)
     (hz : P.pivot p k = 0) (S : WindowSupportFor (D := D) (P := P) (v := v) (p := p) q k) :
     WindowSupportFor (D := D) (P := P) (v := v) (p := p) q (k+1) := by
   let A (z : D.Index) := initCol ⁻¹' S.good z ∩ familyRestrict (P := P) (v := v) (p := p) D q z (k+1)
   refine ⟨A,fun z => ((measurable_initCol (Width (D.profile z)) k) (S.measurable z)).inter
     (measurableSet_family_restrict D hB (Nat.succ_le_iff.2 hk) z),fun _ => Set.inter_subset_right,?_,?_⟩
-  · apply family_resRate_mono hD _ (family_resRate_init hD S.rare)
+  · apply hD.subset _ (family_resRate_init hD S.rare)
     intro z E hE
     exact ⟨family_restrict_init D z hE.1,fun h => hE.2 ⟨h,hE.1⟩⟩
   · intro z c N hN hN0 i
@@ -71,7 +71,7 @@ def family_zero_support (hD : WindowRateAlgebra D) (hB : P.jointBorel K) (hk : k
 /-- A zero step off the designated dead set is exact: the finite input relation
     gives the output relation, without any stability of matrix pseudoinverses. -/
 lemma family_live_zero_reconstruction {T : (d : ℕ) → (Row d → ℝ) → Prop} {dead : Set ℕ} {b : Coefficients L}
-    (hD : WindowRateAlgebra D) (h : WindowFacts P p (.hybrid dead b) K) (hk : k < K)
+    (hD : Rate.RateClosed D.rate) (h : WindowFacts P p (.hybrid dead b) K) (hk : k < K)
     (hz : P.pivot p k = 0) (hd : k ∉ dead)
     (hs : FamilyInvariant (D := D) P v p T (.hybrid dead b) k) :
     ∃ S' : WindowSupportFor (D := D) P v p (.hybrid dead b) (k+1),
@@ -152,7 +152,7 @@ lemma family_live_zero_reconstruction {T : (d : ℕ) → (Row d → ℝ) → Pro
       exact hh.trans (Finset.sum_congr rfl fun j hj => by
         rw [hInput j ((mem_retained_iff.1 hj).1.le.trans ha')])
   · intro c m hm ε hε
-    apply family_resRate_mono hD _ (family_resRate_init hD (hS.2 c m hm ε hε))
+    apply hD.subset _ (family_resRate_init hD (hS.2 c m hm ε hε))
     intro z E hE
     simp only [Set.mem_preimage,Set.mem_setOf_eq] at hE ⊢
     rw [← family_resampled_init D z E]

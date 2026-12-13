@@ -149,8 +149,8 @@ lemma witness_transfer :
     refine ⟨C,hC, Eventually.of_forall fun (z : ℕ) => ?_⟩
     change matsLaw 1 (z+1) (Set.univ ∩
         {W | η ≤ |(avg fun i => g (exactWitness.run (z+1) 1 W i)) -
-          ∫ u, g u ∂(exactWitness.pop 1).law|}) ≤ C / ((max 1 (z+1) : ℕ) : ℝ≥0∞)^s
-    rw [Set.univ_inter, max_eq_right (by omega : 1 ≤ z+1)]
+          ∫ u, g u ∂(exactWitness.pop 1).law|}) ≤ C / ((z+1 : ℕ) : ℝ≥0∞)^s
+    rw [Set.univ_inter]
     simpa [Program.stat, Program.center] using h (z+1) (by omega)
   · intro δ hδ s
     have hsrate := ((borel_feedback_constant.{0} hconst).2 (fun _ => 0) measurable_const (PolyBounded.const 0)).2.1
@@ -167,7 +167,7 @@ lemma witness_transfer :
       refine ⟨Set.mem_univ _, ?_⟩
       change δ ≤ ‖exactWitness.evalScalars (exactWitness.run (z+1) 1 W) - (exactWitness.pop 1).θ‖
       exact le_of_lt (show δ < ‖transferWitness.param z W - (exactWitness.pop 1).θ‖ from hW.2)
-    simpa [rateDesign, max_eq_right (by omega : 1 ≤ z+1)] using hsmall.trans hz
+    exact hsmall.trans hz
   · simpa only [one_mul] using h1_linear
       (h1_parameterFree (measurable_pi_apply (0 : Fin 1))
         ⟨1,1,fun u => by

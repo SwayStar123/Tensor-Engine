@@ -16,11 +16,7 @@ open Programs.GenX.NonSmooth (LocReg)
 theorem avg_tail_pow {k : ℕ} {f : (Fin k → ℝ) → ℝ} (hf : Measurable f) {C : ℝ} {p : ℕ}
     (h : ∀ e, |f e| ≤ C * (1 + ‖e‖) ^ p) {ε : ℝ} (hε : 0 < ε) :
     FastRate fun n => Limits.weightLaw n k {E | ε ≤ |(∑ i, f (E i)) / n - ∫ ξ, f ξ ∂(stdPi k)|} := by
-  intro s
-  rcases Nat.eq_zero_or_pos s with rfl | hs
-  · refine ⟨1, ENNReal.one_ne_top, fun n _ => ?_⟩
-    rw [pow_zero, div_one]
-    exact prob_le_one
+  refine FastRate.of_pos (fun _ => prob_le_one) fun s hs => ?_
   have hL : MemLp f (2 * (s : ℝ≥0∞)) (stdPi k) := by
     simpa only [Nat.cast_mul, Nat.cast_ofNat] using memLp_stdPi_of_growth (by positivity : 0 < 2 * s) hf h
   refine ⟨ENNReal.ofReal ((4 * (s : ℝ)) ^ (2 * s) * (∫ y, |f y| ^ (2 * s) ∂stdPi k) / ε ^ (2 * s)),
@@ -66,7 +62,7 @@ theorem lln_param_reg_I {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : Rate
     (hθ : ∀ δ > 0, I fun n => Limits.weightLaw n k {E | δ ≤ ‖θ n E - θ₀‖}) :
     CvI I (fun n => Limits.weightLaw n k) (fun n E => (∑ i, F (θ n E) (E i)) / n) (∫ ξ, F θ₀ ξ ∂(stdPi k)) := by
   obtain ⟨hm, C, p, D, -, hgr, hDm, hDb, hD, hlim⟩ := hF
-  exact lln_envelope hI (μ := fun n => Limits.weightLaw n k) hD
+  exact lln_envelope hI.toRateClosed (N := id) (μ := fun n => Limits.weightLaw n k) hD
     (tendsto_integral_stdPi_of_growth hDm hDb hlim) (fun _ E => E) θ
     (avg_cvI_of_growth hI hm (C := C) (p := p) fun e => hgr θ₀ e (by simp))
     (fun j => avg_cvI_of_growth hI (hDm j) (hDb j)) hθ

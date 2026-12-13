@@ -145,10 +145,12 @@ theorem vardim_borel_stretched_forward (P : Observable C) (q b : ℝ) (hq : 1 �
   have hm := measurable_rowGate P.spec hP.1
   let A := allPositiveDesign P hP.1 hf
   have hb₀ := div_nonneg zero_le_two hβ.1.le
-  have hi := joint_prefix A hβ hb₀ (div_mul_cancel₀ _ hβ.1.ne').le plan hm hg P.D le_rfl
+  have hcal : A.polyRates := vardim_poly_rates (tr := fun _ => false) (fun k hk => (hf k hk).symm)
+    hP.1 (fun _ => one_pos) (allPositiveLimits P.spec) hg
+  have hi := joint_prefix A hβ hb₀ (div_mul_cancel₀ _ hβ.1.ne').le plan hm hg hcal P.D le_rfl
   obtain ⟨Z,hZ⟩ := hi.tests
   exact forward_transfer P hP.1 hf (polyClass hm hg) hP.2.2.1 _ _ _ _
-    ⟨hi.good,hZ.tracking hβ hb₀ plan.row hm hg⟩ ht ε hε
+    ⟨hi.good,hZ.tracking hβ hb₀ plan.row hcal⟩ ht ε hε
 
 /-- Controlled forward upper bound at every positive profile. -/
 theorem vardim_borel_controlled_log_rate (P : Observable C) (h : ℝ) (hh : 0 < h) (hh₂ : h < 2)
