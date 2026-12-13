@@ -7,7 +7,7 @@
    event (`close_fwd_event`), h2_t, v_t, the output f_t (an average of a product of two unbounded close factors,
    `RowsLLN.avg_mul_close`; it tends to the limit m* the frozen ideal events read, `mStar_oI`), ℓ'(f_t) act(h2_t),
    δh2_t = ℓ'(f_t) (v_t act'(h2_t)), the transposed outer event and δx1_t. Then every G-var column is close
-   (`gvars_close`) and the executed outputs approach the ideal ones (`out_close`). act need not be bounded. -/
+   (`gvars_close`). act need not be bounded. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.Adam.CloseBase
 
@@ -206,13 +206,6 @@ theorem input_close {k : ℕ} (hk : k < K T) (hcol : ColsClose c T Fs Gs k) :
 theorem gvars_close : ColsClose c T Fs Gs (K T) :=
   rows_close (aMat T) aTr (phiRow c) (fun Ws _ hk j => xin_Xexec c T Ws hk.le j)
     (fun Ws _ hk j => xin_ideal c T Fs Gs Ws hk j) fun _ hk hcol => input_close H hcons hk hcol
-
-/-- **The executed output moments approach the ideal ones.** -/
-theorem out_close {t : ℕ} (ht : t ≤ T) : ToZero fun n Ws => outE c T t n Ws - outI c T Fs Gs t n Ws := by
-  have hcols := gvars_close H hcons
-  have hS := steps_close H hcons t ht fun s hs => hcols s (by unfold fI K at *; omega)
-  have hx := step_h1 H ht hS fun s hs => hcols s (by unfold fI K at *; omega)
-  exact (step_mid H hcons ht hS (fun s hs => hcols s (by unfold oI K at *; omega)) hx).2.2.2.1
 
 end Ind
 

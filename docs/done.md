@@ -2717,6 +2717,11 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   the column-sum defect; `sinkhorn_defect.gradient_moment` bounds it absolutely (n=4, T≥20, ≈1e-58 at eps 1e-6,
   σ 0.05), read as a zero step for every optimizer whose sub-damping degree is ≥ 1 (`_check_sub_damping`, from the
   transform descriptors; Lion, LAMB refuse). The residue propagates and is checked where it meets a signal.
+- **Adam MLP limits through AdamBatch (2026-12-13).** `adam_mlp_pw_limit`, `adam_mlp_t_steps_limit` and the nine relu
+  claims are the batch limit at B = d = 1 read on K T coordinates (`AdamNet/Horizon.lean`: the K-horizon lemma, the
+  trailing batch use is unread; `Programs/Adam/{BatchRows,NetBridge,Limit}`); `AdamRelu/{Ideal0,PivPos,PivRelu,
+  NullRelu,NullMom,Momentum}` and the bespoke Limit proofs are deleted, the Monte Carlo tests of Lean-proved limits
+  too. `adam_relu_null_h1` runs to r <= T (batch `null_h1` strengthened).
 - **Master theorem on compiled programs (2026-12-13, O34 stage 1).** `Core/Netsor.lean` compiles a certificate's
   bound graph at x* into a NETSOR program (square Gaussian/zero-init layers, relu/tanh/silu, μP gauges; refuses the
   rest). `compile_sound` ties every op, the loss inputs and every gradient row to `Ops/`; `rows_converge` gives each
