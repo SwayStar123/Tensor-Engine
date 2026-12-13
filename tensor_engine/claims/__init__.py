@@ -121,9 +121,13 @@ from . import tp4b_mu
 from . import tp_cor
 from . import tp4b_dich
 from . import vardim_zdot
-from . import dyck_converse
 from . import vardim_stretched
 from . import char_support
+from . import dyck_region
+from . import width_region
+from . import zero_pivot_exec
+from . import zero_pivot_nogo
+from . import dyck_converse
 from .act_lower import *         # noqa: F401,F403
 from .adam_limit import *        # noqa: F401,F403
 from .attention import *          # noqa: F401,F403  (the claims by name, e.g. ATTEND_MEAN_PLUS_NOISE)
@@ -242,7 +246,6 @@ from .tp_rmt import *  # noqa: F401,F403
 from .tp4b_mu import *  # noqa: F401,F403
 from .tp_cor import *  # noqa: F401,F403
 from .tp4b_dich import *  # noqa: F401,F403
-from .dyck_converse import *     # noqa: F401,F403
 from .vardim_zdot import (CLASS_ZDOT_IDENTIFICATION as CLASS_ZDOT_IDENTIFICATION,
                           LOCAL_FEEDBACK_ZDOT_IDENTIFICATION as LOCAL_FEEDBACK_ZDOT_IDENTIFICATION)
 from .vardim_modes import (EVERY_COUPLING_EQUIVALENCE as EVERY_COUPLING_EQUIVALENCE,
@@ -256,6 +259,18 @@ from .vardim_stretched import (
     VARDIM_LIPSCHITZ_BALANCED_RATE as VARDIM_LIPSCHITZ_BALANCED_RATE,
     VARDIM_LIPSCHITZ_STRETCHED_IFF as VARDIM_LIPSCHITZ_STRETCHED_IFF)
 from .char_support import C2_CHARACTER_SUPPORT as C2_CHARACTER_SUPPORT
+from .dyck_region import (DYCK_PRIMITIVE_BLOCK as DYCK_PRIMITIVE_BLOCK,
+                          DYCK_REFOCUSING_PATH_SUM as DYCK_REFOCUSING_PATH_SUM,
+                          DYCK_STRUCTURAL_PIVOT as DYCK_STRUCTURAL_PIVOT)
+from .width_region import TWO_USE_WIDTH_REGION as TWO_USE_WIDTH_REGION
+from .zero_pivot_exec import BOREL_FEEDBACK_EXEC_IFF as BOREL_FEEDBACK_EXEC_IFF
+from .zero_pivot_nogo import (BOREL_FEEDBACK_SUPPORT as BOREL_FEEDBACK_SUPPORT,
+                              ZERO_PIVOT_NO_PROGRAM_IFF as ZERO_PIVOT_NO_PROGRAM_IFF)
+from .dyck_converse import (
+    VARDIM_STEIN_DOWNSTREAM_CONVERSE as VARDIM_STEIN_DOWNSTREAM_CONVERSE,
+    VARDIM_STEIN_INNER_CONVERSE as VARDIM_STEIN_INNER_CONVERSE,
+    VARDIM_STEIN_INNER_VARIANCE as VARDIM_STEIN_INNER_VARIANCE,
+    VARDIM_STEIN_MOVING_CENTRE_CONVERSE as VARDIM_STEIN_MOVING_CENTRE_CONVERSE)
 from .core import DEFAULT_LIBRARY, Claim  # noqa: F401  (after the star imports, which also bind these names)
 
 AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates, calculus, schedules, solver,
@@ -276,8 +291,9 @@ AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates
                              route_flips, filter_kernels, filter_witnesses, filter_states, spread_attention, head_scores,
                              step_share, sign_stein, transpose_bounds,
                              grown_map, gate_level, attention_scale, sign_laws, routed_count, sign_flip, fixpoint_rules,
-                             tp4_class, tp4_class_cert, tp_rmt, tp4b_mu, tp_cor, tp4b_dich, dyck_converse, vardim_zdot,
-                             vardim_modes, vardim_stretched, char_support)}
+                             tp4_class, tp4_class_cert, tp_rmt, tp4b_mu, tp_cor, tp4b_dich, vardim_zdot,
+                             vardim_modes, vardim_stretched, char_support, dyck_region, width_region, zero_pivot_exec,
+                             zero_pivot_nogo, dyck_converse)}
 CLAIMS = {c.name: c for m in AREAS.values() for c in m.CLAIMS}
 # an area may classify the terms its primitives' rules return (`positivity.ATTAINS`, the attainment bookkeeping)
 for _m in AREAS.values():
