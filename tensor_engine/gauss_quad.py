@@ -4,7 +4,7 @@
 core computes every enclosure (midpoint and flat rules per cell, the Gaussian tails from a growth bound). An
 activation's program equals the executed function by test, up to `Activation.program_excess` (softplus: torch's
 threshold), which the enclosures of its moments do not include; its derivative program (`Program.derivative`) is the
-program's exact derivative, which differs from the executed backward where the program differs from the executed
+program's derivative away from kinks, which differs from the executed backward where the program differs from the executed
 function (softplus above its threshold: torch's backward is exactly 1 there)."""
 from __future__ import annotations
 
@@ -89,12 +89,18 @@ class Program:
     def softplus(self, i: int) -> int:
         return self._push("softplus", i)
 
+    def abs(self, i: int) -> int:
+        return self._push("abs", i)
+
+    def sign(self, i: int) -> int:
+        return self._push("sign", i)
+
     def scaled(self, q, i: int) -> int:
         return self.mul(self.rat(q), i)
 
     def derivative(self, slot: int, wrt: int) -> int:
         """The slot of d(``slot``)/d(slot ``wrt``) by forward-mode differentiation, every other slot (``x`` too) held
-        fixed: one rule per instruction kind. `inv` of a vanishing `sqrt` (a kink) makes the core refuse the cell."""
+        fixed: one rule per instruction kind, with zero tangent for sign and sign(0) = 0 for abs."""
         tangents: dict[int, int | None] = {}
 
         def tangent(k: int) -> int | None:
@@ -108,7 +114,7 @@ class Program:
     def _tangent(self, k: int, tangent) -> int | None:
         """The slot of d(slot k)/d(wrt), given the memoised ``tangent`` of earlier slots; None where it is 0."""
         op, *args = self.instructions[k].split()
-        if op in ("r", "pi", "p", "x"):
+        if op in ("r", "pi", "p", "x", "sign"):
             return None
         i, *rest = map(int, args)
         ti = tangent(i)
@@ -125,6 +131,7 @@ class Program:
             return None
         half = Fraction(1, 2)
         slope = {"neg": lambda: self.rat(-1),
+                 "abs": lambda: self.sign(i),
                  "sq": lambda: self.scaled(2, i),
                  "inv": lambda: self.neg(self.sq(k)),
                  "sqrt": lambda: self.inv(self.scaled(2, k)),
@@ -283,7 +290,7 @@ def _function(fn: str, b: Program, rms: Range, derivative: bool) -> tuple[int, F
 
 def act_moment_bound(fn: str, p: int, input_rms, tolerance: float = TOLERANCE, size: float = 0.0,
                      derivative: bool = False) -> tuple[Fraction, Fraction]:
-    """A certified enclosure of E g(x)^p, x ~ N(0, r^2), g = fn (``derivative``: fn', the program's exact derivative),
+    """A certified enclosure of E g(x)^p, x ~ N(0, r^2), g = fn (``derivative``: fn', off kinks),
     for every r in the range of ``input_rms`` (`rms_range`), refined to ``tolerance`` (`expectations`; ``size`` in
     units of `moment_unit`^p): exact where p = 2 and the core decides the activation's second moment
     (`constants.exact_second_moment`). Below input RMS 1 the program of an fn with fn(0) = 0 is (fn(rZ) / u)^p,

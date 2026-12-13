@@ -23,9 +23,10 @@ inductive Instr
   | erf (i : Nat)
   | sin (i : Nat)
   | softplus (i : Nat)
+  | abs (i : Nat)
+  | sign (i : Nat)
 
-/-- An evaluation algebra; `inv` and `sqrt` refuse (`none`) where their enclosure is not proved sound, `sin` and
-    `softplus` where the algebra has no rule for them (the LRT 4-jets `jet4Ops`, `jxyOps`). -/
+/-- Partial operations refuse (`none`) when no enclosure or jet rule applies. -/
 structure Ops (α : Type) where
   rat : Rat → α
   pi : α
@@ -43,6 +44,8 @@ structure Ops (α : Type) where
   erf : α → α
   sin : α → Option α
   softplus : α → Option α
+  abs : α → Option α
+  sign : α → Option α
 
 /-- The k-th entry of a list, `d` past its end. -/
 def nth {α : Type} (d : α) : List α → Nat → α
@@ -109,6 +112,8 @@ def step (o : Ops α) (st : Slots α) (n : Nat) : Instr → Option α
   | .erf i => some (o.erf (o.slot st n i))
   | .sin i => o.sin (o.slot st n i)
   | .softplus i => o.softplus (o.slot st n i)
+  | .abs i => o.abs (o.slot st n i)
+  | .sign i => o.sign (o.slot st n i)
 
 /-- Runs a program, pushing each slot. -/
 def run (o : Ops α) : List Instr → Slots α → Nat → Option (Slots α)
@@ -120,6 +125,12 @@ def outs (o : Ops α) (p : List Instr) (ks : List Nat) : Option (List α) :=
   (o.run p [] 0).map fun st => ks.map (o.slot st p.length)
 
 end Ops
+
+def Ival.abs (A : Ival) : Ival :=
+  if A.pos then A else if A.neg.pos then A.neg else ⟨0, A.mag⟩
+
+def Ival.sign (A : Ival) : Ival :=
+  ⟨(ofInt A.lo.sign).lo, (ofInt A.hi.sign).hi⟩
 
 /-- Interval values of the slots for parameters in `box` and x in `X`. -/
 def ivalOps (box : List Ival) (X : Ival) : Ops Ival where
@@ -139,6 +150,8 @@ def ivalOps (box : List Ival) (X : Ival) : Ops Ival where
   erf := Ival.erf
   sin A := some A.sin
   softplus A := some A.softplus
+  abs A := some A.abs
+  sign A := some A.sign
 
 /-- Intervals for a value, its first derivative and half its second derivative. -/
 structure IJ where
@@ -194,5 +207,8 @@ def jetIOps (box : List Ival) (X : Ival) : Ops IJ where
   softplus A :=
     let S := IJ.half.mul (Ival.one.add (IJ.half.mul A.v).tanh)
     some (A.comp A.v.softplus S ((S.mul (Ival.one.sub S)).mul IJ.half))
+  -- No smoothness claim even when zero is an endpoint.
+  abs A := bif A.v.invOk then some (A.comp A.v.abs A.v.sign Ival.zero) else none
+  sign A := bif A.v.invOk then some (A.comp A.v.sign Ival.zero Ival.zero) else none
 
 end TensorEngine.Core.Interval
