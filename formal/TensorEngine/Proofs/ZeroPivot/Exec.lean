@@ -38,4 +38,24 @@ lemma badRate_execExact (h : Standing P K)
   by_contra hrn
   exact Nat.find_min hex hr ⟨hr.trans hkK, hrz, hrn⟩
 
+lemma polyBounded_pick {g : Row (Fintype.card ↑(P.pos K)) → ℝ} (hp : PolyBounded g) :
+    PolyBounded fun u : Row K => g (pick (P.pos K) u) := by
+  obtain ⟨A, p, hA⟩ := hp
+  refine ⟨|A|, p, fun u => (hA _).trans ?_⟩
+  exact mul_le_mul (le_abs_self A)
+    (pow_le_pow_left₀ (by positivity) (by linarith [norm_pick_le_reduced (P.pos K) u]) p)
+    (by positivity) (abs_nonneg _)
+
+/-- Execution-level characterisation: every (H1) test and every scalar converge at rate exactly when the
+executed inputs are exact with the limit coefficients at every zero pivot except on a fast-rate event,
+the positive-pivot coordinates concentrate at rate, and the scalars converge at rate. -/
+theorem borel_feedback_exec_iff (h : Standing P K) :
+    ((∀ F : Row K × Row L → ℝ, H1 (P.pop K).law (P.pop K).θ F → TestRate P (fun _ => Set.univ) F) ∧
+      ScalarRate (k := K) P (fun _ => Set.univ)) ↔
+    (P.badRate K (fun _ => {G | ¬ P.execExact G}) ∧ P.PRate K ∧
+      ScalarRate (k := K) P (fun _ => Set.univ)) :=
+  ⟨fun ⟨hT, hS⟩ => ⟨badRate_execExact h hT,
+    fun g hg hp => hT _ (h1_parameterFree (hg.comp (measurable_pick _)) (polyBounded_pick hp) _ _), hS⟩,
+   fun ⟨hex, hP, hS⟩ => ⟨fun _ hF => testRate_of_exec_exact h hex hP hS hF, hS⟩⟩
+
 end TensorEngine.BorelFeedback
