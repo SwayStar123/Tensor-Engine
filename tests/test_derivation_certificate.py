@@ -732,7 +732,8 @@ def test_a_choice_between_agreeing_branches_reads_nothing():
 def test_an_attends_overlap_is_decided_by_the_core_from_its_carries_and_draws():
     """`Overlap.decide`: attention_block's attend reads its overlap from the graph (P36's shape: rows of a contraction
     of two maps of one norm's output, values a third, distinct fresh draws), so no replay of it is refused as decided
-    across overlap; a softmax whose carry is undeclared, or two maps sharing one parameter, bring the refusal back."""
+    across overlap; a softmax whose carry is undeclared, or two maps sharing one parameter, bring the refusal back; a
+    lookup zero at init (`Node.zero`, `derive`'s init override) leaves the Gram undecided."""
     lines = plants._attention().text.split("\n")
 
     def refused(edited):
@@ -745,6 +746,11 @@ def test_an_attends_overlap_is_decided_by_the_core_from_its_carries_and_draws():
     assert not refused(lines)
     assert refused(edit(" out=probs ", " ov=R ", " ov=_ "))
     assert refused(edit(" pname=W_k ", " pname=W_k ", " pname=W_q "))
+    from tests.models_coverage import self_masked_attention
+    decided = lambda g, zero: core.overlaps("\n".join(certificate.overlap_lines(g, zero)))  # noqa: E731
+    attention, masked = M.attention_block(), self_masked_attention("blocks", False, grown=False)
+    assert decided(attention, frozenset())["attn"][0] == Mono() and "attn" not in decided(attention, {"embed"})
+    assert decided(masked, frozenset())["scores"][0] == Mono() and "scores" not in decided(masked, {"W_in"})
 
 
 @needs_core

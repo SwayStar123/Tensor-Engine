@@ -1536,7 +1536,7 @@
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.copies:centered]": [-0.0, 0.0],
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.core:_load]": [-0.0, 0.0],
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.core:_name]": [-0.0, 0.0],
-  "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.core:_rank_mono]": [-0.0, 0.0],
+  "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.core:_exp_mono]": [-0.0, 0.0],
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.core:_truth]": [-0.0, 0.0],
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.core:ask]": [-0.0, 0.0],
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.core:half_line_moments]": [-0.0, 0.0],

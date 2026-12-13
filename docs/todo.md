@@ -86,6 +86,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   Attend's attained change is refused (its lower replay reads `mul_delta`'s two upper-only first-order terms): rest it
   only on the attained `dx0·dx1` term, the other two dropped (`dropOver`) and `change terms not anticorrelated`
   stated (739046c6).
+  The overlap decision's P36 shape check (`Core/Overlap.lean`'s `shared`) is one bespoke pattern: migrate it into a calculus.
   → `research/derivation_certificates.md`
 - **R3 The complete Tensor Programs Master Theorems in Lean (task 136).** Remaining G5 questions: general necessity
   with zero pivots and transposes, and the sharp width region beyond bounded Stein ratios. For G9 the sharp

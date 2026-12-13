@@ -1,10 +1,14 @@
-/- Verifies the core's score-value overlap decision (`Core/Overlap.lean`): a decided average has P36's shape in the
-   bound graph. The weights are rows of a pairwise contraction over the same coordinates; its two operands and the
-   values are maps of one norm's output over exactly the contracted coordinates; the three maps are distinct draws,
-   each `Dependence.Independent` of what it is applied to (across layers too); every op walked is declared and none
-   is a stream's start. The value is the lookup law's max(pi, 1 / |contracted|) read from the trusted collision
-   exponent, or Theta(1) for a dense input of fixed size. Trusted: the declared carries, the collision exponent, the
-   fixed dense inputs and the dims' sizes, and the draws' independence (`Proofs/Core/Dependence.lean`). -/
+/- Verifies the core's overlap decision (`Core/Overlap.lean`) structurally: a decided average has P36's shape in the
+   bound graph, and a decided contraction the shape its Gram is read at. The weights are rows of a pairwise contraction
+   over the same coordinates; its two operands and the values are maps of one norm's output over exactly the
+   contracted coordinates; the three maps are distinct draws, each `Dependence.Independent` of what it is applied to
+   (across layers too); every op walked is declared and none is a stream's start. The Gram's value is the lookup law's
+   max(pi, 1 / |contracted|) read from the trusted collision exponent through a lookup that is nonzero at init, or
+   Theta(1) for a dense input of fixed size through maps that are. What is not proved: that P^1/2 is the exponent
+   those shapes read (P36's law, `claims.attention_score_scale_moment`; `claims.keymask_hidden_diagonal`). Trusted: the
+   declared carries, the collision exponent, the fixed dense inputs and the dims' sizes, and the draws' independence
+   (`Proofs/Core/Dependence.lean`). -/
+import Mathlib.Logic.Relation
 import TensorEngine.Core.Overlap
 import TensorEngine.Proofs.Core.Dependence
 
@@ -62,14 +66,35 @@ theorem lookupGram_spec {c : Option Exp} {over e : Exp} (h : lookupGram c over =
       exact .inr ⟨hp, rfl⟩
     · cases h
 
-/-- The Gram's exponent is a lookup's rows read through its collision law, or a dense input of fixed size's. -/
+/-- Following maps from a tensor walks only maps that are nonzero at init. -/
+theorem source_sound : ∀ (n : Nat) (a x : String), source ops cs n a = some x →
+    ∃ a', Relation.ReflTransGen (fun u v => ∃ m, mapBehind ops cs u = some m ∧ ¬ m.op.node.zero = true ∧
+        m.op.node.ins[0]? = some v) a a' ∧ (x = a' ∨ x = through ops cs ops.length a')
+  | 0, a, x, h => by
+    simp only [source, Option.some.injEq] at h
+    exact ⟨a, .refl, .inl h.symm⟩
+  | n + 1, a, x, h => by
+    unfold source at h
+    split at h
+    · rename_i m hm
+      split at h
+      · cases h
+      · rename_i hz
+        obtain ⟨y, hy, hs⟩ := Option.bind_eq_some_iff.mp h
+        obtain ⟨a', hr, he⟩ := source_sound n y x hs
+        exact ⟨a', .head ⟨m, hm, hz, hy⟩ hr, he⟩
+    · simp only [Option.some.injEq] at h
+      exact ⟨a, .refl, .inr h.symm⟩
+
+/-- The Gram's exponent is a lookup's rows read through its collision law, through a lookup nonzero at init, or a dense
+    input of fixed size's, through nonzero maps (`source_sound`). -/
 theorem gram_sound {s : Shared} {e : Exp} (h : gram ops cs s = some e) :
     (∃ lk ids, behind ops cs s.input = some (lk, [Role.lookup]) ∧ lk ∈ ops ∧ (∀ c ∈ cs, c.start ≠ lk.node.out) ∧
-        lk.node.ins[0]? = some ids ∧ (∀ x ∈ ops, x.node.out ≠ ids) ∧
+        ¬ lk.node.zero = true ∧ lk.node.ins[0]? = some ids ∧ (∀ x ∈ ops, x.node.out ≠ ids) ∧
         ((s.over.neg.le (lk.data.collision.getD s.over.neg) = true ∧
             e = (lk.data.collision.getD s.over.neg).smul (1 / 2)) ∨
           ((lk.data.collision.getD s.over.neg).le s.over.neg = true ∧ e = s.over.neg.smul (1 / 2)))) ∨
-    (e = Exp.one ∧ fixedInput ops (source ops cs ops.length s.input) = true) := by
+    (e = Exp.one ∧ ∃ x, source ops cs ops.length s.input = some x ∧ fixedInput ops x = true) := by
   unfold gram at h
   split at h
   · rename_i lk heq
@@ -79,14 +104,18 @@ theorem gram_sound {s : Shared} {e : Exp} (h : gram ops cs s = some e) :
       split at h
       · cases h
       · rename_i hn
-        refine .inl ⟨lk, ids, heq, hm, hs, hids, ?_, lookupGram_spec h⟩
+        simp only [Bool.or_eq_true, not_or] at hn
+        refine .inl ⟨lk, ids, heq, hm, hs, hn.1, hids, ?_, lookupGram_spec h⟩
         intro x hx hxe
-        exact hn (List.any_eq_true.mpr ⟨x, hx, by simp [hxe]⟩)
+        exact hn.2 (List.any_eq_true.mpr ⟨x, hx, by simp [hxe]⟩)
     · cases h
   · split at h
-    · rename_i hf
-      cases h
-      exact .inr ⟨rfl, hf⟩
+    · rename_i x hx
+      split at h
+      · rename_i hf
+        cases h
+        exact .inr ⟨rfl, x, hx, hf⟩
+      · cases h
     · cases h
 
 /-- P36's shape at `o`: what its decided shared input says of the bound graph. -/
@@ -133,5 +162,34 @@ theorem decide_sound {j : Nat} {d : Decision} (h : (decide ops cs)[j]? = some (s
   obtain ⟨s, hs, he⟩ := Option.map_eq_some_iff.mp h
   cases he
   exact ⟨o, s, ho, hs, rfl, rfl⟩
+
+/-- A contraction's operand is the first of a declared pairwise contraction, over the coordinates it sizes, none of which
+    a map behind it keeps. -/
+theorem pairShared_sound {s : Shared} (h : pairShared ops cs o = some s) :
+    ∃ qa ka h0 sizes, o.declared = some [Role.queries qa, Role.keys ka] ∧ o.node.ins[0]? = some h0 ∧
+      s.input = h0 ∧ (∀ m, mapBehind ops cs h0 = some m → ∀ i ∈ qa, m.kept[i]? = some none) ∧
+      qa.mapM (o.data.sizes[·]?) = some sizes ∧ s.over = sizes.foldl (· + ·) Exp.one := by
+  unfold pairShared at h
+  split at h
+  · rename_i qa ka h0 hd he
+    obtain ⟨sizes, hsz, hc⟩ := Option.bind_eq_some_iff.mp h
+    split at hc
+    · rename_i hf
+      cases hc
+      refine ⟨qa, ka, h0, sizes, hd, he, rfl, ?_, hsz, rfl⟩
+      intro m hm i hi
+      unfold freshCoords at hf
+      rw [hm] at hf
+      simpa using List.all_eq_true.mp hf i hi
+    · cases hc
+  · cases h
+
+/-- A decided contraction's value is the Gram of the first operand `pairShared_sound` describes. -/
+theorem grams_sound {j : Nat} {e : Exp} (h : (grams ops cs)[j]? = some (some e)) :
+    ∃ o s, ops[j]? = some o ∧ pairShared ops cs o = some s ∧ gram ops cs s = some e := by
+  simp only [grams, List.getElem?_map] at h
+  obtain ⟨o, ho, h⟩ := Option.map_eq_some_iff.mp h
+  obtain ⟨s, hs, hg⟩ := Option.bind_eq_some_iff.mp h
+  exact ⟨o, s, ho, hs, hg⟩
 
 end TensorEngine.Core.Overlap

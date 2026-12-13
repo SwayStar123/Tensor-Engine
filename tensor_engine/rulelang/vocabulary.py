@@ -146,7 +146,7 @@ def _across_effective_count(env):
 
 def _hidden_diagonal(env):
     from ..primitives.keymask import hidden_diagonal
-    return hidden_diagonal(env.op)
+    return hidden_diagonal(env.op, env.a)
 
 
 def fixes_sums(op, index: int, attr: str) -> bool:
