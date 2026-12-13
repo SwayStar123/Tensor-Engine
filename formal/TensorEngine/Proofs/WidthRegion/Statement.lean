@@ -25,24 +25,23 @@ def missB (a b : ℕ) (h v : ℝ → ℝ) (ε : ℝ) : ℝ≥0∞ :=
     {ω | ε ≤ |(∑ j, v (secondUse h ω j)) / b - centre h v (√((a : ℝ) / b))|}
 
 /-- The class-b miss probability in the exact conditional model: g, z iid standard. -/
-lemma missB_eq (ha : 0 < a) (hb : 0 < b) {h v : ℝ → ℝ} (hh : Measurable h) (hv : Measurable v) (ε : ℝ) :
+lemma missB_eq {a b : ℕ} (ha : 0 < a) (hb : 0 < b) {h v : ℝ → ℝ} (hh : Measurable h) (hv : Measurable v) (ε : ℝ) :
     missB a b h v ε = ((stdPi a).prod (stdPi b))
       {p | ε ≤ |(∑ j, v (mixture h p.1 p.2 j)) / b - centre h v (√((a : ℝ) / b))|} := by
   let S : Set ((Fin a → ℝ) × (Fin b → ℝ)) :=
     {q | ε ≤ |(∑ j, v (q.2 j)) / b - centre h v (√((a : ℝ) / b))|}
   have hS : MeasurableSet S := by
-    refine measurableSet_le measurable_const (Measurable.abs ?_)
+    refine measurableSet_le measurable_const (continuous_abs.measurable.comp ?_)
     fun_prop
-  have hmeas : Measurable (fun ω : Fin a × Fin b → ℝ => (firstUse b ω, secondUse h ω)) := by
-    unfold firstUse secondUse
-    fun_prop
-  have h1 := congrArg (fun μ => μ S) (two_use_law ha hb hh)
-  simp only at h1
-  rw [Measure.map_apply hmeas hS] at h1
+  have hmeas : Measurable (fun ω : Fin a × Fin b → ℝ => (firstUse b ω, secondUse h ω)) :=
+    measurable_firstUse.prodMk (measurable_secondUse hh)
   have hmeas' : Measurable (fun p : (Fin a → ℝ) × (Fin b → ℝ) => (p.1, mixture h p.1 p.2)) := by
     unfold mixture meanProd meanSq
     fun_prop
-  rw [Measure.map_apply hmeas' hS] at h1
+  have h1 : ((stdG (Fin a × Fin b)).map (fun ω => (firstUse b ω, secondUse h ω))) S =
+      (((stdPi a).prod (stdPi b)).map (fun p => (p.1, mixture h p.1 p.2))) S := by
+    rw [two_use_law ha hb hh]
+  rw [Measure.map_apply hmeas hS, Measure.map_apply hmeas' hS] at h1
   exact h1
 
 end TensorEngine.WidthRegion

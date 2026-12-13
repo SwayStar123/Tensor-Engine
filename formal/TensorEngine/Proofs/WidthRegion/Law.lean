@@ -68,12 +68,17 @@ private lemma rowPerpMat_apply (ω : Fin a × Fin b → ℝ) :
   · simp
 
 
-private lemma measurable_firstUse : Measurable (firstUse (a := a) b) := by
+lemma measurable_firstUse : Measurable (firstUse (a := a) b) := by
   unfold firstUse
   fun_prop
 
-private lemma measurable_rowPerp : Measurable (rowPerp (a := a) b) := by
+lemma measurable_rowPerp : Measurable (rowPerp (a := a) b) := by
   unfold rowPerp
+  fun_prop
+
+lemma measurable_secondUse {h : ℝ → ℝ} (hh : Measurable h) : Measurable (secondUse (a := a) (b := b) h) := by
+  have := measurable_firstUse (a := a) (b := b)
+  unfold secondUse
   fun_prop
 
 /-- The class-a vector g is standard Gaussian. -/
