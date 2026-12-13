@@ -192,7 +192,12 @@ theorem failRate (h : Standing P K)
             rw [← avg_eq_inv_sum]
             change avg (fun i => normFour S (P.run n K W i)) ≤ M₄
             linarith
-      _ ≤ _ := sorry
+      _ ≤ _ := by
+          refine (measure_union_le _ _).trans ?_
+          refine (add_le_add_right ((measure_union_le _ _).trans
+            (add_le_add_right (measure_union_le _ _) _)) _).trans ?_
+          rw [hZ, zero_add]
+          exact add_le_add_right (add_le_add_right (measure_biUnion_finset_le _ _) _) _
   · rw [if_pos (not_le.1 hn)]
     exact (prob_le_one).trans le_add_self
 
