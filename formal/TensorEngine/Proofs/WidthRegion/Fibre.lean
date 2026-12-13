@@ -123,9 +123,10 @@ lemma lastCoord_tail (n : ℕ) {K₀ : ℝ} (hK₀ : 0 ≤ K₀) (p k : ℕ) {T 
     have := (integrable_map_measure hGm.aestronglyMeasurable (measurable_lastCentred n).aemeasurable).1
       (by rw [lastCentred_law]; exact hGint)
     exact this
-  have hnonneg : 0 ≤ fun z => G (lastCentred n z) := fun z => by
-    simp only [G]
-    positivity
+  have hnonneg : 0 ≤ᵐ[stdPi (n + 1)] fun z => G (lastCentred n z) :=
+    Filter.Eventually.of_forall fun z => by
+      simp only [Pi.zero_apply, G]
+      positivity
   have hmean : ∫ z, G (lastCentred n z) ∂stdPi (n + 1) ≤ K₀ ^ k * kap (p * k) := by
     rw [← integral_map (measurable_lastCentred n).aemeasurable hGm.aestronglyMeasurable,
       lastCentred_law]
