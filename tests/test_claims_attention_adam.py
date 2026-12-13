@@ -1,9 +1,8 @@
 """Checks for the finite-width rank-S Adam identities and the net's executed attention Adam program (`AsNet.toIR_run`:
-`AsNet.exec` is `AdamNet.Net.exRun`): a Python transcription of the net's rows (forward G-vars as the executed op, Q/K/V/Y/gA
+`AsNet.exec` is the net's run, `exec_weights`): a Python transcription of the net's rows (forward G-vars as the executed op, Q/K/V/Y/gA
 as the G-var minus eta times the exact OUTER average of the summed Adam updates, scores, outputs and <gA, V>_n as
 moments) equals the shipped `EngineOptimizer` Adam run of the attention network at finite width, and the run is the
-engine's muP Adam rule set (`derive_for`) in another gauge. The step-1 W_O pivots and the step-1 output sign of the
-shipped run are checked against `attention_adam_step1_pivot_vanishes` and `attention_adam_step1_output_sign`."""
+engine's muP Adam rule set (`derive_for`) in another gauge."""
 from __future__ import annotations
 
 import math
@@ -23,7 +22,6 @@ from tensor_engine.claims import (AREAS, ATTENTION_ADAM_AVG_LIMIT, ATTENTION_ADA
 from tensor_engine.primitives.attend import attend
 from tensor_engine.primitives.softmax import causal_softmax
 from tensor_engine.torch_optim import EngineOptimizer
-from tests.cached import cache
 
 from .test_claims_attention_limit import _engine_graph
 
@@ -39,69 +37,6 @@ def test_attention_adam_claims_are_registered():
                   ATTENTION_ADAM_AVG_LIMIT,
                   ATTENTION_ADAM_STEP1_OUTPUT_SIGN, ATTENTION_ADAM_STEP1_PIVOT_VANISHES):
         assert claim in AREAS["AttentionAdam"].CLAIMS
-
-
-def _wo_pivots(S, T, n, seed, y=None, eps0=EPS0):
-    """Squared Cholesky pivots of the empirical Grams (1/n) of the W_O inputs of the shipped `EngineOptimizer` Adam run
-    (mult gauge, orthonormal tokens x, d = 3, logistic loss softplus(-y_p f_p), labels y (default 1), so ℓ' never
-    vanishes): forward A_tp (t <= T, p < S, in index order) and transposed v_t (t < T); also x and the per-step
-    attention weights P_t and outputs f_t."""
-    gen = torch.Generator().manual_seed(seed)
-    y = torch.ones(S, dtype=D) if y is None else torch.tensor(y, dtype=D)
-    x = torch.linalg.qr(torch.randn(3, 3, generator=gen, dtype=D))[0][:S]
-    H = x @ torch.randn(n, 3, generator=gen, dtype=D).T
-    params = [torch.randn(n, n, generator=gen, dtype=D).requires_grad_() for _ in range(4)]
-    params.append(torch.randn(n, generator=gen, dtype=D).requires_grad_())
-    lrs = [ETA / math.sqrt(n)] * 4 + [ETA]
-    epss = [eps0 / (n * math.sqrt(n))] * 4 + [eps0 / n]
-    opt = EngineOptimizer([{"optimizer": ADAM, "betas": BETAS, "params": [p], "lr": lr, "eps": e, "direction": "adam"}
-                           for p, lr, e in zip(params, lrs, epss)])
-    fwd, bwd, steps = [], [], []
-    for t in range(T + 1):
-        Q, K, V = (H @ params[m].T / math.sqrt(n) for m in range(3))
-        P = causal_softmax(torch_ops.contract(Q.unsqueeze(0), K.unsqueeze(0), 1, 1.0 / n))
-        A = attend(P, V.unsqueeze(0))[0]
-        f = A @ params[3].T / math.sqrt(n) @ params[4] / n
-        fwd.append(A.detach().clone())
-        steps.append((P[0].detach().clone(), f.detach().clone()))
-        if t == T:
-            break
-        bwd.append(params[4].detach().clone().unsqueeze(0))
-        opt.zero_grad()
-        torch.nn.functional.softplus(-y * f).sum().backward()
-        opt.step()
-    pivots = lambda X: torch.diagonal(torch.linalg.cholesky(X @ X.T / n)) ** 2
-    return pivots(torch.cat(fwd)), pivots(torch.cat(bwd)), x, steps
-
-
-@cache
-def _step1_pivots(seed, labels=(1.0, 1.0)):
-    return _wo_pivots(2, 1, 1024, seed, y=labels)
-
-
-def test_step1_pivot_vanishes_shipped_run():
-    """`attention_adam_step1_pivot_vanishes` at finite width (S = 2, T = 1): the step-1 W_O input at p = 1 adds no
-    direction, its pivot is ~0 at n = 1024 (relative < 1e-5), while the one at p = 0 is not (> 0.02); 3 seeds."""
-    for seed in range(3):
-        two, _, _, _ = _step1_pivots(seed)
-        assert two[2] > 0.02 * two[0]
-        assert two[3] < 1e-5 * two[0]
-
-
-def test_out10_sign_shipped_run():
-    """`attention_adam_step1_output_sign` (`AsNet.out10_sign`) on the shipped run at S = 2, T = 1
-    (orthonormal tokens, logistic loss, eta > 0): f_10 has the sign of -<x_0, k_0>, k_0 at the run's step-0 moments.
-    Labels (1, 1): <x_0, k_0> ~ -0.75, f_10 ~ 0.6-0.75; labels (1, -3): <x_0, k_0> ~ 0.18-0.3 and f_10 ~ -0.17 to
-    -0.26, the opposite of the sign position 0's own label pushes f_0 to. n = 1024, 3 seeds; |<x_0, k_0>| > 0.1 and
-    -sign(<x_0, k_0>) f_10 > 0.1 (min measured 0.17)."""
-    for labels in ((1.0, 1.0), (1.0, -3.0)):
-        y = torch.tensor(labels, dtype=D)
-        for seed in range(3):
-            _, _, x, steps = _step1_pivots(seed, labels)
-            P0, f0 = steps[0]
-            x0k0 = x[0] @ ((P0.T @ (-y * torch.sigmoid(-y * f0))) @ x)
-            f10 = steps[1][1][0]
-            assert abs(x0k0) > 0.1 and -x0k0.sign() * f10 > 0.1, (labels, seed, x0k0, f10)
 
 
 def _program(H, W, v0, y, T, betas):

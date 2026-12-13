@@ -156,14 +156,17 @@ ATTENTION_ADAM_LIMIT = Claim(
     statement=("Probabilistic. Under `AsNet.Reg` only (every ℓ_p' Lipschitz, 0 < β₂ < 1, ε > 0), for every S, d, T, "
                "tokens x_p and loss with Lipschitz ℓ': the outputs, scores, attention weights and attendBackP after "
                "t ≤ T steps of the shipped Adam run (`AsNet.exec`: lr η/√n, eps ε/(n√n) on the matrices, lr η, eps "
-               "ε/n on v, the engine's μP Adam rules in this gauge, but W_Q, W_K, W_V's eps, which the shipped engine sizes at their init reading, below these by seq^-1/2 n^-1/2, seq^-1/2 n^-1/2 and seq^-1/2: not covered; the Lean update reads x/0 as 0; the run from the net's arrays is the net's "
-               "executed run, `AsNet.toIR_run`) converge in probability (n → ∞, the arrays iid N(0, 1)) to the "
+               "ε/n on v, the engine's μP Adam rules in this gauge, but W_Q, W_K, W_V's eps, which the shipped "
+               "engine sizes at their init reading, below these by seq^-1/2 n^-1/2, seq^-1/2 n^-1/2 and "
+               "seq^-1/2: not covered; the embedding U is not trained, its gradient is zero in the Lean run; "
+               "the Lean update reads x/0 as 0 (torch's update when 1 − β^t ≠ 0); the run from the net's "
+               "arrays is the net's executed run, `AsNet.toIR_run`) converge in probability (n → ∞, the arrays iid N(0, 1)) to the "
                "net's limit moments `AsNet.momLim` (the attention weights to the causal softmax of the limit "
                "scores). No pivot or rank hypothesis: the generic AdamNet limit (`Net.mom_limit`) compares the "
                "executed program with the frozen ideal program, whose inputs read the limit moments in place of "
                "its own, so it is moment-free and obeys the master theorem. The ideal program that reads its own "
-               "moments is not rank stable: at the frozen-token uses (their rows repeat at every step, so their pivots "
-               "vanish, `Net.pRow_repeat`, `Net.not_piv_of_comb`) and, beyond duplicates, at "
+               "moments is not rank stable: at the frozen-token uses (their inputs repeat at every step, so their "
+               "pivots vanish, `Net.pRow_repeat`, `Net.not_piv_of_comb`) and, beyond duplicates, at "
                "the step-1 W_O uses for S ≥ 2 (`attention_adam_step1_pivot_vanishes`). This is why the frozen one "
                "is used."),
     terms=(),
@@ -207,8 +210,7 @@ ATTENTION_ADAM_STEP1_OUTPUT_SIGN = Claim(
                "`momLim c T 1 (.f 0)`, the limit of the executed f_10 (`attention_adam_limit`). f*_10 = E[v_1 Y_10] "
                "is a sum of three terms of that sign: the Onsager term of Ŷ_10 = W_O A_10/√n, which runs through the "
                "step-0 transposed use of W_O (`bO`, with bA_p = ℓ'_p(f_0p)·bO, whose G-var is v̂_0), the step-1 W_O "
-               "event at position 0 and the step-0 readout update (`AsNet.out10_sign`). Checked on the shipped run "
-               "in tests/test_claims_attention_adam.py. First conjunct: the hypotheses hold at every S ≥ 1 for "
+               "event at position 0 and the step-0 readout update (`AsNet.out10_sign`). First conjunct: the hypotheses hold at every S ≥ 1 for "
                "d = S, the standard-basis tokens, the logistic loss with label 1 at every position (then "
                "⟨x_0, k_0⟩ = κ_0,0 < 0), η = 1, β = (0.9, 0.999), ε = 10⁻³."),
     terms=(),
@@ -228,17 +230,16 @@ ATTENTION_ADAM_STEP1_PIVOT_VANISHES = Claim(
     used_by="statement quality: why `attention_adam_limit` uses the frozen ideal program",
     statement=("For every configuration with `AsNet.Reg`, every T ≥ 1 and any two distinct positions p ≠ p' (so "
                "S ≥ 2), the limit pivots (`Net.piv`) of the step-1 forward uses of W_O at p and p' are not both "
-               "nonzero. In the net encoding the frozen-token uses of W_Q, W_K, W_V repeat at every step, so their "
-               "pivots vanish (`Net.pRow_repeat`, `Net.not_piv_of_comb`; not part of this claim). This claim is about the W_O forward class, which has no duplicates: for "
-               "S ≥ 2 and T ≥ 1 the step-1 inputs A_1p = Σ_q P_1,pq (V_0q − η λ_q g(v̂_0)) add at most one direction "
+               "nonzero. In the net encoding the inputs of the frozen-token uses of W_Q, W_K, W_V repeat at every "
+               "step, so their pivots vanish (`Net.pRow_repeat`, `Net.not_piv_of_comb`; not part of this claim). "
+               "This claim is about the W_O forward class, which has no duplicates: for S ≥ 2 and T ≥ 1 the step-1 inputs A_1p = Σ_q P_1,pq (V_0q − η λ_q g(v̂_0)) add at most one direction "
                "to span{A_0q}, so at most one step-1 W_O pivot is nonzero, in any order of the step-1 uses. The step-0 "
                "W_V gradient is rank one (every position's backward signal is ℓ'_p(f_0p) times the transposed G-var "
                "v̂_0 = W_Oᵀ v_0/√n), so the step-1 W_V event at q is G_q(κ v̂_0) with G_q(a) = E[ψ(Σ_p a_p H_p) H_q]; "
                "H_q − λ_q c is uncorrelated with c = Σ_p κ_p H_p, hence averages out (reflection symmetry of the "
                "Gaussian image law), so G_q(κ y) = λ_q g(y) for one g (`AsNet.Ostar_prop`); span{V_0q} = span{A_0q} "
                "since P_0 is lower triangular with positive diagonal. The ideal program is therefore not rank stable "
-               "even after removing duplicate uses. Checked on the shipped run in "
-               "tests/test_claims_attention_adam.py."),
+               "even after removing duplicate uses."),
     terms=(),
     lean_identity=f"""
 ∀ {{S d : ℕ}} (c : {_P}.Cfg S d) (T : ℕ), 1 ≤ T → {_P}.Reg c → ∀ p p' : Fin S, p ≠ p' →
