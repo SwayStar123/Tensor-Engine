@@ -137,4 +137,74 @@ private lemma tauHead_law (hn : 0 < n) :
   rw [hf, hs] at h
   exact h
 
+
+/-- Dropping the last centred coordinate makes the centred Gaussian vector absolutely continuous:
+    its law is dominated by √(n+1) times the iid law. -/
+lemma centredHead_dominated (hn : 0 < n) :
+    (stdPi (n + 1)).map (centredHead n) ≤ ENNReal.ofReal (√((n : ℝ) + 1)) • stdPi n := by
+  have hn' : (n : ℝ) ≠ 0 := Nat.cast_ne_zero.2 hn.ne'
+  let W : (Fin (n + 1) → ℝ) → (Fin n → ℝ) := (headMat n).mulVecLin
+  let U : (Fin (n + 1) → ℝ) → (Fin 2 → ℝ) := (lastMat n).mulVecLin
+  have hind : IndepFun W U (stdPi (n + 1)) := indepFun_linear _ _ (headMat_lastMat hn)
+  have hWm : Measurable W := (LinearMap.continuous_of_finiteDimensional _).measurable
+  have hmH : mHead n = (fun u : Fin 2 → ℝ => u 0) ∘ U := funext fun z => (lastMat_zero n z).symm
+  have htH : tauHead n = (fun u : Fin 2 → ℝ => (u 0 - u 1) / ((n + 1 : ℕ) : ℝ)) ∘ U :=
+    funext fun z => by simp [tauHead, U, lastMat_zero, lastMat_one]
+  have hmm : Measurable (mHead n) := by
+    rw [hmH]
+    exact (measurable_pi_apply 0).comp (LinearMap.continuous_of_finiteDimensional _).measurable
+  have htm : Measurable (tauHead n) := by
+    rw [htH]
+    exact (by fun_prop : Measurable fun u : Fin 2 → ℝ => (u 0 - u 1) / ((n + 1 : ℕ) : ℝ)).comp
+      (LinearMap.continuous_of_finiteDimensional _).measurable
+  have hIm : IndepFun W (mHead n) (stdPi (n + 1)) := by
+    rw [hmH]
+    exact hind.comp measurable_id (measurable_pi_apply 0)
+  have hIt : IndepFun W (tauHead n) (stdPi (n + 1)) := by
+    rw [htH]
+    exact hind.comp measurable_id (by fun_prop)
+  let Θ : (Fin n → ℝ) × ℝ → (Fin n → ℝ) := fun p j => p.1 j + p.2
+  have hΘ : Measurable Θ := by fun_prop
+  have hsum (z : Fin (n + 1) → ℝ) : ∑ k, z k = n * mHead n z + z (Fin.last n) := by
+    rw [Fin.sum_univ_castSucc]
+    unfold mHead
+    field_simp
+  have h1 : centredHead n = Θ ∘ (fun z => (W z, tauHead n z)) := by
+    funext z j
+    simp only [Function.comp, Θ, centredHead, W, headMat_apply, tauHead, hsum]
+    field_simp
+    ring
+  have h2 : (fun (z : Fin (n + 1) → ℝ) (j : Fin n) => z j.castSucc) =
+      Θ ∘ (fun z => (W z, mHead n z)) := by
+    funext z j
+    simp only [Function.comp, Θ, W, headMat_apply]
+    ring
+  have hdom := gaussianReal_le_smul (v₁ := (1 / (n : ℝ)).toNNReal)
+    (v₂ := (1 / ((n : ℝ) * (n + 1))).toNNReal) (by simp [hn.ne'; positivity]) (by
+      apply Real.toNNReal_le_toNNReal
+      rw [div_le_div_iff₀ (by positivity) (by positivity)]
+      nlinarith [Nat.cast_nonneg (α := ℝ) n])
+  have hc : √(((1 / (n : ℝ)).toNNReal : ℝ) / ((1 / ((n : ℝ) * (n + 1))).toNNReal : ℝ)) =
+      √((n : ℝ) + 1) := by
+    rw [Real.coe_toNNReal _ (by positivity), Real.coe_toNNReal _ (by positivity)]
+    congr 1
+    field_simp
+  rw [hc, ← mHead_law hn, ← tauHead_law hn] at hdom
+  have hprodτ := hIt.map_prod_eq_prod_map_map hWm.aemeasurable htm.aemeasurable
+  have hprodm := hIm.map_prod_eq_prod_map_map hWm.aemeasurable hmm.aemeasurable
+  calc (stdPi (n + 1)).map (centredHead n)
+      = ((stdPi (n + 1)).map (fun z => (W z, tauHead n z))).map Θ := by
+        rw [Measure.map_map hΘ (hWm.prodMk htm), h1]
+    _ = (((stdPi (n + 1)).map W).prod ((stdPi (n + 1)).map (tauHead n))).map Θ := by rw [hprodτ]
+    _ ≤ (((stdPi (n + 1)).map W).prod
+          (ENNReal.ofReal (√((n : ℝ) + 1)) • (stdPi (n + 1)).map (mHead n))).map Θ :=
+        Measure.map_mono (Measure.prod_mono le_rfl hdom) hΘ
+    _ = ENNReal.ofReal (√((n : ℝ) + 1)) •
+          (((stdPi (n + 1)).map W).prod ((stdPi (n + 1)).map (mHead n))).map Θ := by
+        rw [Measure.prod_smul_right, Measure.map_smul]
+    _ = ENNReal.ofReal (√((n : ℝ) + 1)) • stdPi n := by
+        rw [← hprodm, Measure.map_map hΘ (hWm.prodMk hmm), ← h2]
+        congr 1
+        exact stdG_map_comp (g := Fin.castSucc) (Fin.castSucc_injective n)
+
 end TensorEngine.WidthRegion
