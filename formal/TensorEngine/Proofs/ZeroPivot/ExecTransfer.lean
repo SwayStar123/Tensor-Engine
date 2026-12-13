@@ -31,7 +31,7 @@ lemma h1_rate_transfer {α : ℕ → Type*} [∀ n, MeasurableSpace (α n)] (μ 
     have h0 := hb 0 θ (by simpa using hr₁.le)
     simpa using (abs_nonneg _).trans h0
   obtain ⟨r, hr, hrr, hmean, hDm, hpoly⟩ :=
-    (hD.mono (lt_min hD.positive hr₁) (min_le_left _ _)).small_slice (show 0 < ε / 8 by positivity)
+    (hD.mono (lt_min hD.positive hr₁) (min_le_left _ _)).small_slice (Y := fun _ => 0) tendsto_const_nhds (show 0 < ε / 8 by positivity)
   have hrr₀ : r ≤ r₀ := hrr.trans (min_le_left _ _)
   have hrr₁ : r ≤ r₁ := hrr.trans (min_le_right _ _)
   let gN : Row d → ℝ := N.indicator fun u => 2 * C * (1 + ‖u‖) ^ p
