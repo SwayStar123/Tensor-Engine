@@ -332,13 +332,13 @@ theorem tau_pos (hμ : μ ≠ -1) {w : ℕ} (hw : w < T) : 0 < tauM T μ MN w :=
   have hpb : ∀ t ≤ w, cholRec c Γb (bIdx T t) (bIdx T t) ≠ 0 := by
     intro t ht
     rcases ht.lt_or_eq with h | rfl
-    · rw [hΓb, mu_piv_stage hφ (bIdx_lt_bIdx T h)]
+    · rw [hΓb, chol_stage _ _ _ _ hφ (bIdx_lt_bIdx T h)]
       exact (hpiv t (h.trans hw)).2
     · exact (hpiv t hw).2
   have hpf : ∀ t ≤ w, cholRec c Γf (fIdx T t) (fIdx T t) ≠ 0 := by
     intro t ht
     rcases ht.lt_or_eq with h | rfl
-    · rw [hΓf, mu_piv_stage hφ (fIdx_lt_fIdx T h)]
+    · rw [hΓf, chol_stage _ _ _ _ hφ (fIdx_lt_fIdx T h)]
       exact (hpiv t (h.trans hw)).1
     · exact (hpiv t hw).1
   -- the Gram matrices as ℓ ℓᵀ and m mᵀ

@@ -2174,6 +2174,7 @@ formal/TensorEngine/Proofs/Programs/General/X/MlpTDefs.lean
 formal/TensorEngine/Proofs/Programs/General/X/MlpTExec.lean
 formal/TensorEngine/Proofs/Programs/General/X/MlpTanh.lean
 formal/TensorEngine/Proofs/Programs/General/X/MomentFree.lean
+formal/TensorEngine/Proofs/Programs/General/X/PivotRow.lean
 formal/TensorEngine/Proofs/Programs/General/X/Reuse.lean
 formal/TensorEngine/Proofs/Programs/General/X/RowWise.lean
 formal/TensorEngine/Proofs/Programs/General/X/Step.lean

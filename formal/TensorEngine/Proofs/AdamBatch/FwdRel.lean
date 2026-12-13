@@ -227,7 +227,7 @@ theorem fwd_rel {t b : ℕ} (htT : t ≤ T) (hbB : b < c.B)
       unfold bI fI; omega
     have hJm : StrictMono (fun a => bI c.B d t0 a) := fun a a' h => by show bI c.B d t0 a < bI c.B d t0 a'; unfold bI; omega
     have hsl : ∀ a < c.B, GenX.pg (pTh c T Fs Gs (fI c.B d (t0 + 1) b)) 0 (bI c.B d t0 a) (bI c.B d t0 a) ≠ 0 :=
-      fun a ha => piv_slope_ne hφ (hJu a ha) (hslope t0 rfl a ha)
+      fun a ha => slope_ne _ _ _ _ hφ (hJu a ha) (hslope t0 rfl a ha)
     obtain ⟨R1, hR1⟩ := hh_dev hc (c := c) t0
     obtain ⟨C, -, hC⟩ := AdamMlp.adS_bound (c := c.ad) hc.β₂pos hc.β₂lt hc.εpos (t0 + 1)
     refine ⟨R1 + |c.η| * C, fun Z => ?_⟩
