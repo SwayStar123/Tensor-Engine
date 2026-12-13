@@ -20,7 +20,7 @@ variable {φ' : (k : ℕ) → Row k × ({j : Fin L // P.time j ≤ k} → ℝ) �
 
 lemma popScalars_withInput {k : ℕ} (μ : Measure (Row k)) (t : Row L) :
     (P.withInput φ').popScalars μ t = P.popScalars μ t := by
-  simp only [Program.popScalars, Program.lawFold, Program.withInput]
+  cases P
   rfl
 
 /-- Inputs agreeing on the frozen population scalars give the same population. -/
