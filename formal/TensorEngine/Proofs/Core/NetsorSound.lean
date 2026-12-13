@@ -86,34 +86,6 @@ def readoutOf (g : GOp) (q : String) : Prop :=
 
 
 
-theorem Prog.exec_stage {a : ℕ} (ha : a < (p.denote μ).K) (i : Fin n) :
-    (p.denote μ).rows (p.denote μ).K n W i ⟨a, ha⟩ =
-      (if (p.denote μ).tr a then
-        Ops.linearT (1 / Real.sqrt n) (blk W ((p.denote μ).mat a))
-          (fun j => (p.denote μ).σ a * (p.denote μ).φ a (fun b : Fin a => (p.denote μ).moment a b n W)
-            ((p.denote μ).rows a n W j)) i
-      else Ops.linear (1 / Real.sqrt n) (blk W ((p.denote μ).mat a))
-          (fun j => (p.denote μ).σ a * (p.denote μ).φ a (fun b : Fin a => (p.denote μ).moment a b n W)
-            ((p.denote μ).rows a n W j)) i) := by
-  have h := congrFun (congrFun (GenX.gvarsT_restrictD (p.denote μ).mat (p.denote μ).tr
-    (GenX.xM (p.denote μ).σ (p.denote μ).φ (p.denote μ).ψ) (Nat.succ_le_of_lt ha) W) i) (Fin.last a)
-  have h2 : (⟨a, ha⟩ : Fin (p.denote μ).K) = Fin.castLE (Nat.succ_le_of_lt ha) (Fin.last a) := rfl
-  rw [h2]
-  show GenX.gvarsT _ _ _ n _ W i (Fin.castLE _ (Fin.last a)) = _
-  rw [h]
-  show Fin.snoc (α := fun _ => ℝ) _ _ (Fin.last a) = _
-  rw [Fin.snoc_last]
-  have hx : GenX.xin (GenX.xM (p.denote μ).σ (p.denote μ).φ (p.denote μ).ψ)
-      (GenX.gvarsT (p.denote μ).mat (p.denote μ).tr (GenX.xM (p.denote μ).σ (p.denote μ).φ (p.denote μ).ψ) n a W) a =
-      fun j => (p.denote μ).σ a * (p.denote μ).φ a (fun b : Fin a => (p.denote μ).moment a b n W)
-        ((p.denote μ).rows a n W j) := by
-    funext j
-    unfold GenX.xin
-    rw [dite_eq_left le_rfl]
-    rfl
-  rw [hx]
-  split_ifs <;> rfl
-
 /-- A compiled row reading only G-vars below `gb`, vectors below `vb` and the seed if `sd` lowers to a term below the
     stage `a` they precede. -/
 theorem Prog.lower_below (p : Prog) (μ : Model) {gb vb : ℕ} {sd : Bool} {a : ℕ} (hg : ∀ j < gb, p.gStage μ j < a)
@@ -130,38 +102,6 @@ theorem Prog.lower_below (p : Prog) (μ : Model) {gb vb : ℕ} {sd : Bool} {a : 
     simp only [Prog.lower, Term.Below, Prog.vectors] at this ⊢
     exact ⟨⟨trivial, by omega⟩, by omega⟩
 
-theorem Prog.coord_rows (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) {a : ℕ}
-    (ha : a ≤ (p.denote μ).K) (i : Fin n) {x : ℕ} (hx : x < a) :
-    coord ((p.denote μ).rows a n W i) x = coord ((p.denote μ).rows (p.denote μ).K n W i) x := by
-  have h := congrFun (congrFun (GenX.gvarsT_restrictD (p.denote μ).mat (p.denote μ).tr
-    (GenX.xM (p.denote μ).σ (p.denote μ).φ (p.denote μ).ψ) ha W) i) ⟨x, hx⟩
-  unfold coord
-  rw [dite_eq_left hx, dite_eq_left (hx.trans_le ha)]
-  exact h.symm
-
-theorem Prog.coord_moment (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) {a : ℕ}
-    (ha : a ≤ (p.denote μ).K) {x : ℕ} (hx : x < a) :
-    coord (fun b : Fin a => (p.denote μ).moment a b n W) x =
-      coord (fun b : Fin ((p.denote μ).K + 1) => (p.denote μ).moment (p.denote μ).K b n W) x := by
-  unfold coord
-  rw [dite_eq_left hx, dite_eq_left (by omega)]
-  show GenX.momF _ ((p.denote μ).rows a n W) x = GenX.momF _ ((p.denote μ).rows (p.denote μ).K n W) x
-  rw [← GenX.momF_restrict _ _ ha x hx.le]
-  congr 1
-  exact (GenX.gvarsT_restrictD (p.denote μ).mat (p.denote μ).tr
-    (GenX.xM (p.denote μ).σ (p.denote μ).φ (p.denote μ).ψ) ha W).symm
-
-/-- A row map read at the stage-`a` arrays is its reading at the horizon, if it reads only what is before `a`. -/
-theorem Prog.rowMap_stage (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) {e : Expr} {gb vb : ℕ}
-    {sd : Bool} {a : ℕ} (ha : a ≤ (p.denote μ).K) (i : Fin n) (hb : e.Below gb vb sd)
-    (hg : ∀ j < gb, p.gStage μ j < a) (hv : vb ≤ a) (hs : sd = true → p.vectors μ + p.forward + μ.dOut ≤ a) :
-    p.rowMap μ e (fun b : Fin a => (p.denote μ).moment a b n W) ((p.denote μ).rows a n W i) =
-      p.rowMap μ e (fun b : Fin ((p.denote μ).K + 1) => (p.denote μ).moment (p.denote μ).K b n W)
-        ((p.denote μ).rows (p.denote μ).K n W i) := by
-  unfold Prog.rowMap
-  exact Term.eval_congr (fun j hj => Prog.coord_rows p μ W ha i hj) (fun j hj => Prog.coord_moment p μ W ha hj) _
-    (Prog.lower_below p μ hg hv hs e hb) 0 one_pos
-
 /-- The compiled program's instructions and readout, as the semantic lemmas read them: the forward ones
     (G-vars below `forward`) apply a matrix, the rest its transpose. -/
 structure Prog.Good (p : Prog) : Prop where
@@ -173,49 +113,14 @@ structure Prog.Good (p : Prog) : Prop where
 /-- The row map `e` at coordinate `i` of the executed program. -/
 def Prog.ev (e : Expr) (i : Fin n) : ℝ := p.rowMap μ e (p.moments μ W) (p.exec μ W i)
 
-theorem Ops.linear_scale {m k : ℕ} (f a : ℝ) (w : Fin m → Fin k → ℝ) (y : Fin k → ℝ) (i : Fin m) :
-    Ops.linear f w (fun j => a * y j) i = Ops.linear (a * f) w y i := by
-  simp only [Ops.linear_apply, Finset.sum_mul]
-  exact Finset.sum_congr rfl fun j _ => by ring
-
-theorem Ops.linearT_scale {m k : ℕ} (f a : ℝ) (w : Fin m → Fin k → ℝ) (y : Fin m → ℝ) (i : Fin k) :
-    Ops.linearT f w (fun j => a * y j) i = Ops.linearT (a * f) w y i := by
-  simp only [Ops.linearT_apply, Finset.sum_mul]
-  exact Finset.sum_congr rfl fun j _ => by ring
-
 theorem Prog.ev_g (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (hg : p.Good) {k m sc : ℕ}
     {e : Expr} (hk : p.instrs[k]? = some (Instr.mk m (decide (p.forward ≤ k)) sc e)) (hm : m < p.matrices μ)
     (hb : e.Below k p.vecs.length (decide (p.forward ≤ k))) (i : Fin n) :
     p.ev μ W (.g k) i =
       if p.forward ≤ k then Ops.linearT (μ.κ sc * (1 / Real.sqrt n)) (blk W ⟨m, hm⟩) (fun j => p.ev μ W e j) i
       else Ops.linear (μ.κ sc * (1 / Real.sqrt n)) (blk W ⟨m, hm⟩) (fun j => p.ev μ W e j) i := by
-  have hkl : k < p.instrs.length := (List.getElem?_eq_some_iff.1 hk).1
-  have hFl := hg.fwd
-  have haK : p.gStage μ k < (p.denote μ).K := by
-    rw [p.K_eq μ hFl]
-    unfold Prog.gStage Prog.horizon Prog.vectors
-    split_ifs <;> omega
-  have hI := p.stage_gvar μ hFl hk
-  have htr : (p.denote μ).tr (p.gStage μ k) = decide (p.forward ≤ k) := by
-    simp [Prog.denote, Tape.denote, hI]
-  have hmat : (p.denote μ).mat (p.gStage μ k) = ⟨m, hm⟩ := by
-    have hm2 : m < (p.tape μ.dOut).mats + 1 := hm
-    apply Fin.ext
-    simp [Prog.denote, Tape.denote, hI, Stage.mat, Nat.mod_eq_of_lt hm2]
-  have hσ : (p.denote μ).σ (p.gStage μ k) = μ.κ sc := by
-    simp [Prog.denote, Tape.denote, hI]
-  have hφ : ∀ (m' u : Fin (p.gStage μ k) → ℝ), (p.denote μ).φ (p.gStage μ k) m' u = p.rowMap μ e m' u := by
-    intro m' u
-    simp [Prog.denote, Tape.denote, hI, Prog.rowMap]
-  have hev : p.ev μ W (.g k) i = (p.denote μ).rows (p.denote μ).K n W i ⟨p.gStage μ k, haK⟩ := by
-    show coord (p.exec μ W i) (p.gStage μ k) = _
-    unfold coord
-    rw [dite_cond_eq_true (eq_true haK)]
-    rfl
-  have hrow : ∀ j, p.rowMap μ e (fun b : Fin (p.gStage μ k) => (p.denote μ).moment (p.gStage μ k) b n W)
-      ((p.denote μ).rows (p.gStage μ k) n W j) = p.ev μ W e j := by
-    intro j
-    refine Prog.rowMap_stage p μ W haK.le j hb ?_ ?_ ?_
+  have hb' : (p.lower μ.dOut e).Below μ.dOut 1 (p.gStage μ k) := by
+    refine Prog.lower_below p μ ?_ ?_ ?_ e hb
     · intro j' hj'
       unfold Prog.gStage
       by_cases hkF : k < p.forward
@@ -230,13 +135,13 @@ theorem Prog.ev_g (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n �
       unfold Prog.gStage Prog.vectors
       rw [ite_eq_right (by omega)]
       omega
-  rw [hev, Prog.exec_stage p μ W haK i, htr, hmat, hσ]
-  simp only [hφ, hrow]
+  have h := (p.tape μ.dOut).row_gvar μ W (p.stage_gvar μ hg.fwd hk) hb' hm i
+  refine h.trans ?_
   by_cases hF : p.forward ≤ k
   · simp only [hF, decide_true, ite_true]
-    exact Ops.linearT_scale _ _ _ _ _
+    rfl
   · simp only [hF, decide_false, ite_false, Bool.false_eq_true]
-    exact Ops.linear_scale _ _ _ _ _
+    rfl
 
 theorem find_rows (l : List (String × Expr)) (b : Bool) (t : String) :
     (l.map fun (u, e) => Row.mk u b e).find? (fun r => r.tensor == t && r.backward == b) =
@@ -374,46 +279,18 @@ theorem Prog.moment_y (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ)
     (hr' : r' < μ.dOut) :
     coord (fun b : Fin ((p.denote μ).K + 1) => (p.denote μ).moment (p.denote μ).K b n W) (p.yStage μ r') =
       (∑ j, p.readRows μ W ⟨r', hr'⟩ j * p.ev μ W p.readout j) / n := by
-  have hFl := hg.fwd
-  have hb : p.yStage μ r' < (p.denote μ).K := by
-    rw [p.K_eq μ hFl]
-    unfold Prog.yStage Prog.horizon Prog.vectors
-    omega
-  unfold coord
-  rw [dite_eq_left (by omega)]
-  show GenX.momF (p.denote μ).ψ ((p.denote μ).rows (p.denote μ).K n W) (p.yStage μ r') = _
-  unfold GenX.momF
-  rw [dite_eq_left hb.le]
-  congr 1
-  refine Finset.sum_congr rfl fun j _ => ?_
-  have hψ : ∀ (m u : Fin (p.yStage μ r') → ℝ), (p.denote μ).ψ (p.yStage μ r') m u =
-      coord u (p.vecs.length + r') * p.rowMap μ p.readout m u := by
-    intro m u
-    simp [Prog.denote, Tape.denote, p.stage_y μ hr' hFl, Prog.rowMap, Term.eval]
-  have hU : (fun c : Fin (p.yStage μ r') => (p.denote μ).rows (p.denote μ).K n W j (Fin.castLE hb.le c)) =
-      (p.denote μ).rows (p.yStage μ r') n W j :=
-    congrFun (GenX.gvarsT_restrictD (p.denote μ).mat (p.denote μ).tr
-      (GenX.xM (p.denote μ).σ (p.denote μ).φ (p.denote μ).ψ) hb.le W) j
-  have hM : (fun c : Fin (p.yStage μ r') => GenX.momF (p.denote μ).ψ ((p.denote μ).rows (p.denote μ).K n W) c) =
-      fun c : Fin (p.yStage μ r') => (p.denote μ).moment (p.yStage μ r') c n W := by
-    funext c
-    show _ = GenX.momF _ ((p.denote μ).rows (p.yStage μ r') n W) c
-    rw [← GenX.momF_restrict _ _ hb.le c c.2.le]
-    congr 1
-    exact GenX.gvarsT_restrictD (p.denote μ).mat (p.denote μ).tr
-      (GenX.xM (p.denote μ).σ (p.denote μ).φ (p.denote μ).ψ) hb.le W
-  rw [hψ, hU, hM]
-  have hrd : p.rowMap μ p.readout (fun c : Fin (p.yStage μ r') => (p.denote μ).moment (p.yStage μ r') c n W)
-      ((p.denote μ).rows (p.yStage μ r') n W j) = p.ev μ W p.readout j := by
-    refine Prog.rowMap_stage p μ W hb.le j hg.readout ?_ ?_ (fun h => by cases h)
+  have hb : (Term.mul (.row (p.vecs.length + r')) (p.lower μ.dOut p.readout)).Below μ.dOut 1 (p.yStage μ r') := by
+    refine ⟨?_, Prog.lower_below p μ ?_ ?_ (fun h => by cases h) _ hg.readout⟩
+    · show p.vecs.length + r' < p.yStage μ r'
+      unfold Prog.yStage Prog.vectors
+      omega
     · intro j' hj'
       unfold Prog.gStage Prog.yStage Prog.vectors
       rw [ite_eq_left hj']
       omega
     · unfold Prog.yStage Prog.vectors
       omega
-  rw [hrd, Prog.coord_rows p μ W hb.le j (by unfold Prog.yStage Prog.vectors; omega)]
-  rfl
+  exact (p.tape μ.dOut).mom_at μ W (p.stage_y μ hr' hg.fwd) hb
 
 theorem sizeAt_ok (c : Cert) (g : GOp) (key : String) {a : Rat} (h : size c g key = .ok a) : sizeAt c g key = a := by
   unfold sizeAt

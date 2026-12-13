@@ -157,6 +157,142 @@ theorem Term.eval_congr {a : ℕ} {u u' m m' : ℕ → ℝ} (hu : ∀ j < a, u j
   | loss y _ =>
     exact fun h r _ => by simp only [Term.eval]; split_ifs <;> simp only [fun r' : Fin μ.dOut => hm' y h r' r'.2]
 
+/-! ### A tape's rows at the horizon -/
+
+theorem Ops.linear_scale {m k : ℕ} (f a : ℝ) (w : Fin m → Fin k → ℝ) (y : Fin k → ℝ) (i : Fin m) :
+    Ops.linear f w (fun j => a * y j) i = Ops.linear (a * f) w y i := by
+  simp only [Ops.linear_apply, Finset.sum_mul]
+  exact Finset.sum_congr rfl fun j _ => by ring
+
+theorem Ops.linearT_scale {m k : ℕ} (f a : ℝ) (w : Fin m → Fin k → ℝ) (y : Fin m → ℝ) (i : Fin k) :
+    Ops.linearT f w (fun j => a * y j) i = Ops.linearT (a * f) w y i := by
+  simp only [Ops.linearT_apply, Finset.sum_mul]
+  exact Finset.sum_congr rfl fun j _ => by ring
+
+
+section Exec
+
+variable {M n : ℕ} (S : Spec M) (W : Idx M n → ℝ)
+
+theorem Spec.exec_stage {a : ℕ} (ha : a < S.K) (i : Fin n) :
+    S.rows S.K n W i ⟨a, ha⟩ =
+      (if S.tr a then
+        Ops.linearT (1 / Real.sqrt n) (blk W (S.mat a))
+          (fun j => S.σ a * S.φ a (fun b : Fin a => S.moment a b n W) (S.rows a n W j)) i
+      else Ops.linear (1 / Real.sqrt n) (blk W (S.mat a))
+          (fun j => S.σ a * S.φ a (fun b : Fin a => S.moment a b n W) (S.rows a n W j)) i) := by
+  have h := congrFun (congrFun (GenX.gvarsT_restrictD S.mat S.tr (GenX.xM S.σ S.φ S.ψ) (Nat.succ_le_of_lt ha) W) i)
+    (Fin.last a)
+  have h2 : (⟨a, ha⟩ : Fin S.K) = Fin.castLE (Nat.succ_le_of_lt ha) (Fin.last a) := rfl
+  rw [h2]
+  show GenX.gvarsT _ _ _ n _ W i (Fin.castLE _ (Fin.last a)) = _
+  rw [h]
+  show Fin.snoc (α := fun _ => ℝ) _ _ (Fin.last a) = _
+  rw [Fin.snoc_last]
+  have hx : GenX.xin (GenX.xM S.σ S.φ S.ψ) (GenX.gvarsT S.mat S.tr (GenX.xM S.σ S.φ S.ψ) n a W) a =
+      fun j => S.σ a * S.φ a (fun b : Fin a => S.moment a b n W) (S.rows a n W j) := by
+    funext j
+    unfold GenX.xin
+    rw [dite_eq_left le_rfl]
+    rfl
+  rw [hx]
+  split_ifs <;> rfl
+
+theorem Spec.coord_rows {a : ℕ} (ha : a ≤ S.K) (i : Fin n) {x : ℕ} (hx : x < a) :
+    coord (S.rows a n W i) x = coord (S.rows S.K n W i) x := by
+  have h := congrFun (congrFun (GenX.gvarsT_restrictD S.mat S.tr (GenX.xM S.σ S.φ S.ψ) ha W) i) ⟨x, hx⟩
+  unfold coord
+  rw [dite_eq_left hx, dite_eq_left (hx.trans_le ha)]
+  exact h.symm
+
+theorem Spec.coord_moment {a : ℕ} (ha : a ≤ S.K) {x : ℕ} (hx : x < a) :
+    coord (fun b : Fin a => S.moment a b n W) x = coord (fun b : Fin (S.K + 1) => S.moment S.K b n W) x := by
+  unfold coord
+  rw [dite_eq_left hx, dite_eq_left (by omega)]
+  show GenX.momF _ (S.rows a n W) x = GenX.momF _ (S.rows S.K n W) x
+  rw [← GenX.momF_restrict _ _ ha x hx.le]
+  congr 1
+  exact (GenX.gvarsT_restrictD S.mat S.tr (GenX.xM S.σ S.φ S.ψ) ha W).symm
+
+theorem Spec.coord_moment_eq {b : ℕ} (hb : b < S.K) :
+    coord (fun c : Fin (S.K + 1) => S.moment S.K c n W) b =
+      (∑ j, S.ψ b (fun c : Fin b => S.moment b c n W) (S.rows b n W j)) / n := by
+  unfold coord
+  rw [dite_eq_left (by omega)]
+  show GenX.momF S.ψ (S.rows S.K n W) b = _
+  conv_lhs => unfold GenX.momF
+  rw [dite_eq_left hb.le]
+  congr 1
+  refine Finset.sum_congr rfl fun j _ => ?_
+  have hU : (fun c : Fin b => S.rows S.K n W j (Fin.castLE hb.le c)) = S.rows b n W j :=
+    congrFun (GenX.gvarsT_restrictD S.mat S.tr (GenX.xM S.σ S.φ S.ψ) hb.le W) j
+  have hM : (fun c : Fin b => GenX.momF S.ψ (S.rows S.K n W) c) = fun c : Fin b => S.moment b c n W := by
+    funext c
+    show _ = GenX.momF _ (S.rows b n W) c
+    rw [← GenX.momF_restrict _ _ hb.le c c.2.le]
+    congr 1
+    exact GenX.gvarsT_restrictD S.mat S.tr (GenX.xM S.σ S.φ S.ψ) hb.le W
+  rw [hU, hM]
+
+end Exec
+
+section Exec
+
+variable (t μ) {n : ℕ} (W : Idx (t.mats + 1) n → ℝ)
+
+/-- `e` read at the horizon's row of coordinate `i` and moments, at readout coordinate `r`. -/
+def Tape.ev (e : Term) (i : Fin n) (r : ℕ := 0) : ℝ :=
+  e.eval μ (coord ((t.denote μ).rows (t.denote μ).K n W i))
+    (coord fun b : Fin ((t.denote μ).K + 1) => (t.denote μ).moment (t.denote μ).K b n W) r
+
+/-- A term below stage `a` reads the same at the stage-`a` arrays as at the horizon. -/
+theorem Tape.eval_stage {a R r : ℕ} (ha : a ≤ (t.denote μ).K) {e : Term} (hb : e.Below μ.dOut R a) (hr : r < R)
+    (i : Fin n) :
+    e.eval μ (coord ((t.denote μ).rows a n W i)) (coord fun b : Fin a => (t.denote μ).moment a b n W) r =
+      t.ev μ W e i r :=
+  Term.eval_congr (fun _ hj => Spec.coord_rows _ W ha i hj) (fun _ hj => Spec.coord_moment _ W ha hj) e hb r hr
+
+/-- A G-var stage's row at the horizon. -/
+theorem Tape.row_gvar {a m sc : ℕ} {tr : Bool} {e : Term} (h : t.stages[a]? = some (.gvar m tr sc e))
+    (hb : e.Below μ.dOut 1 a) (hm : m < t.mats + 1) (i : Fin n) :
+    coord ((t.denote μ).rows (t.denote μ).K n W i) a =
+      if tr then Ops.linearT (μ.κ sc * (1 / Real.sqrt n)) (blk W ⟨m, hm⟩) (fun j => t.ev μ W e j) i
+      else Ops.linear (μ.κ sc * (1 / Real.sqrt n)) (blk W ⟨m, hm⟩) (fun j => t.ev μ W e j) i := by
+  have haK : a < (t.denote μ).K := (List.getElem?_eq_some_iff.1 h).1
+  have hmat : (t.denote μ).mat a = ⟨m, hm⟩ := Fin.ext (by simp [Tape.denote, h, Stage.mat, Nat.mod_eq_of_lt hm])
+  have hφ : ∀ j, (t.denote μ).φ a (fun b : Fin a => (t.denote μ).moment a b n W) ((t.denote μ).rows a n W j) =
+      t.ev μ W e j := fun j => by
+    simp only [Tape.denote, h]
+    exact t.eval_stage μ W haK.le hb one_pos j
+  unfold coord
+  rw [dite_cond_eq_true (eq_true haK), Spec.exec_stage _ W haK i, hmat]
+  simp only [hφ, show (t.denote μ).σ a = μ.κ sc by simp [Tape.denote, h],
+    show (t.denote μ).tr a = tr by simp [Tape.denote, h]]
+  cases tr
+  · exact Ops.linear_scale _ _ _ _ _
+  · exact Ops.linearT_scale _ _ _ _ _
+
+/-- An initial vector's row at the horizon. -/
+theorem Tape.row_vec {a m : ℕ} (h : t.stages[a]? = some (.vec m)) (hm : m < t.mats + 1) (i : Fin n) :
+    coord ((t.denote μ).rows (t.denote μ).K n W i) a = Ops.linear (1 / Real.sqrt n) (blk W ⟨m, hm⟩) (fun _ => 1) i := by
+  have haK : a < (t.denote μ).K := (List.getElem?_eq_some_iff.1 h).1
+  have hmat : (t.denote μ).mat a = ⟨m, hm⟩ := Fin.ext (by simp [Tape.denote, h, Stage.mat, Nat.mod_eq_of_lt hm])
+  unfold coord
+  rw [dite_cond_eq_true (eq_true haK), Spec.exec_stage _ W haK i, hmat]
+  simp [Tape.denote, h]
+
+/-- A moment stage's moment at the horizon. -/
+theorem Tape.mom_at {b m : ℕ} {e : Term} (h : t.stages[b]? = some (.mom m e)) (hb : e.Below μ.dOut 1 b) :
+    coord (fun c : Fin ((t.denote μ).K + 1) => (t.denote μ).moment (t.denote μ).K c n W) b = (∑ j, t.ev μ W e j) / n := by
+  have hbK : b < (t.denote μ).K := (List.getElem?_eq_some_iff.1 h).1
+  rw [Spec.coord_moment_eq _ W hbK]
+  congr 1
+  refine Finset.sum_congr rfl fun j _ => ?_
+  simp only [Tape.denote, h]
+  exact t.eval_stage μ W hbK.le hb one_pos j
+
+end Exec
+
 /-! ### A compiled program's init tape -/
 
 variable (p : Prog) (μ)
