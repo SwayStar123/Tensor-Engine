@@ -2728,6 +2728,11 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   the column-sum defect; `sinkhorn_defect.gradient_moment` bounds it absolutely (n=4, T≥20, ≈1e-58 at eps 1e-6,
   σ 0.05), read as a zero step for every optimizer whose sub-damping degree is ≥ 1 (`_check_sub_damping`, from the
   transform descriptors; Lion, LAMB refuse). The residue propagates and is checked where it meets a signal.
+- **Shampoo and AdEMAMix beta domains (2026-12-13, todo B1 C4 analogues).** `check_betas` refuses Kronecker at
+  b1 >= b2^min(e, 1/2) for every total exponent e > 0 (`power_direction_bound`, `BetaPowerStep`; the e = 1/2 case
+  reading `adam_direction_bound` is folded in) and AdEMAMix at alpha > 0 at beta3^2 >= beta2 (`ademamix_slow_moment`
+  (e), (f), `BetaSlowStep`), the paper's defaults included. Hypotheses read their transform through `at`. Plants on
+  each; release rules unchanged.
 - **Adam MLP limits through AdamBatch (2026-12-13).** `adam_mlp_pw_limit`, `adam_mlp_t_steps_limit` and the nine relu
   claims are the batch limit at B = d = 1 read on K T coordinates (`AdamNet/Horizon.lean`: the K-horizon lemma, the
   trailing batch use is unread; `Programs/Adam/{BatchRows,NetBridge,Limit}`); `AdamRelu/{Ideal0,PivPos,PivRelu,
@@ -2746,3 +2751,12 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - O34: the checker discharges the forward independence premises at a compiled square relu layer through the master
   theorem (`Core/NetsorLimit.lean`, `limitOps_sound`), resting it on the stated premise "Gaussian init draws"; the
   emitter writes the `law` and `square` op fields.
+
+- **Pivot lemmas shared** (2026-12-13, R10): `chol_stage`, `slope_ne`, `eg_zG_update_lt/self` are stated once in
+  `GenX/PivotRow.lean`; the AdamBatch, NormAdam, Adam, Muon, MuonBatch, MlpT, AdamNet and StableDegree stage / slope
+  copies are deleted, the row-update lemmas of the families kept as one-line instances.
+- **Certain reads at two levels** (2026-12-14, P470): the core no longer certifies a gradient that executes to zero
+  (cat then crop, roll, negative pad, regroups, unbind, stack slices, position folds, adaptive pools: 14 on the grid,
+  0 now). EVERY / SOMEWHERE reads, `whole`, `moves`, `covers`, fixed and scaled `regroups`; soundness proved against
+  a support model (`Proofs/Core/ReadsLevels.lean`, `ReadsTransfer.lean`, `ReadsRegroup.lean`), Allowed / Covers
+  deleted. Release coefficients unchanged; three premises newly cited.

@@ -659,7 +659,7 @@ lemma pCov_Y10 [NeZero S] (hc : Reg c) (hT : 1 ≤ T) :
   have hb : Plx fun ξ : Fin ((net c).K T) → ℝ => ξ (boK c T) := plx_coord _
   have h0 : ∫ ξ, ξ (boK c T) * V ξ ∂(stdPi ((net c).K T)) = 0 := by
     obtain ⟨_, _, hpl⟩ := hV.pl
-    exact integral_coord_mul_eq_zero _ hpl fun ξ x => Net.pRow_update_lt ξ _ x (slot_v0_lt_bO 0)
+    exact integral_coord_mul_eq_zero _ hpl fun ξ x => GenX.eg_zG_update_lt _ _ _ _ ξ _ x (slot_v0_lt_bO 0)
   have hs : ∀ ξ, ξ (boK c T) * A ξ = ξ (boK c T) * V ξ - ξ (boK c T) * (V ξ - A ξ) := fun ξ => by ring
   have hd : ∀ ξ, ξ (boK c T) * (V ξ - A ξ) = c.adam.η * lam c (kap0 c T) 0 * (ξ (boK c T) *
       gStep c T (kap0 c T) ((net c).pL T ((net c).slot .bO 0) ((net c).slot .bO 0) * ξ (boK c T))) := fun ξ => by

@@ -9,6 +9,7 @@ import scipy.stats
 import torch
 import torch.nn as nn
 
+from tests.beta_domains import domain_betas
 from tensor_engine import Graph, derive_for, parameterize, validate
 from tensor_engine.assumptions import LIMITING_MEMBER_TAIL, SPREAD_POOLING
 from tensor_engine.calculus import (Chain, ADAM, EIGENBASIS_DIAGONAL_GRADIENT, LION, MUON, SHAMPOO, SOAP, Elementwise,
@@ -94,8 +95,8 @@ def _sizes(transform, c: float, steps: int = 3) -> list[float]:
     torch.manual_seed(0)
     gradients = [torch.randn(6, 5, dtype=torch.double) for _ in range(steps)]
     weight = nn.Parameter(torch.randn(6, 5, dtype=torch.double))
-    opt = EngineOptimizer([{"optimizer": Chain(transform), "params": [weight], "transform": transform, "betas": BETAS, "eps": 1e-14, "lr": 1e-3}],
-                          record_damping=True)
+    opt = EngineOptimizer([{"optimizer": Chain(transform), "params": [weight], "transform": transform,
+                            "betas": domain_betas(transform), "eps": 1e-14, "lr": 1e-3}], record_damping=True)
     for g in gradients:
         weight.grad = c * g
         opt.step()
@@ -436,7 +437,7 @@ def test_the_damped_rows_hold_their_error_rate_under_the_null(step):
     rows' share of that rate (underpowered rows are no rejection: the planted test holds their power at the fault's
     size); the rows across an eps crossover (SOAP's matrices past step one) are undetermined, naming their premise."""
     families = list(FAMILIES.values())
-    runs = [(optimizer, conformance(mlp(), optimizer, "width", **MLP, step=step,
+    runs = [(optimizer, conformance(mlp(), optimizer, "width", **MLP, step=step, base_betas=domain_betas(optimizer.transform),
                                     seed_offset=MLP["seeds"] * (SEED_SETS * i + k + 1)))
             for i, (optimizer, _) in enumerate(families) for k in range(SEED_SETS)]
     for optimizer, checks in runs:
@@ -476,7 +477,7 @@ def test_a_planted_eps_fault_fires_on_exactly_the_parameters_it_moves(monkeypatc
     planted = parameterize(derive_for(graph, optimizer), optimizer)
     moved = {name for name, rule in planted.items() if rule.eps != clean[name].eps}
     assert moved
-    checks = conformance(graph, optimizer, "width", **MLP, step=step)
+    checks = conformance(graph, optimizer, "width", **MLP, step=step, base_betas=domain_betas(optimizer.transform))
     assert all(c.bound is None for c in _damped(checks))
     assert _gated(checks)[2] <= crossed and _gated(checks)[0] == moved - crossed
     level = ERROR_RATE / n_tests(checks)

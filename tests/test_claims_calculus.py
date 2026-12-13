@@ -660,11 +660,12 @@ def test_executed_shampoo_with_fresh_roots_is_within_adams_constant(b1, b2):
     assert 0.9 < worst <= 1 + 1e-6
 
 
+@pytest.mark.parametrize("total", [Fraction(1, 2), Fraction(1, 4), Fraction(1)])
 @pytest.mark.parametrize("rows, cols, b1, b2", [(3, 3, 0.9, 0.99), (5, 3, 0.9, 0.99), (2, 4, 0.9, 0.99), (4, 4, 0.0, 0.0),
                                                  (3, 5, 0.5, 0.1)])
-def test_executed_shampoo_on_commuting_gradients_is_adam_with_eps_inside_the_root(rows, cols, b1, b2):
-    """`shampoo_step_bound`'s Lean model: gradients U diag(d_t) V^T in a common basis give the step
-    U diag(m^ / sqrt(v^ + eps)) V^T (the bias corrections and eps inside the root as in the claim)."""
+def test_executed_shampoo_on_commuting_gradients_is_the_power_step(rows, cols, b1, b2, total):
+    """`shampoo_step_bound`'s and `power_direction_bound`'s Lean model (`powerDir`): with fresh roots, gradients
+    U diag(d_t) V^T in a common basis give the step U diag(m^ / (v^ + eps)^e) V^T at total exponent e."""
     gen = torch.Generator().manual_seed(41)
     rank, eps = min(rows, cols), 1e-3
     u = torch.linalg.qr(torch.randn(rows, rows, generator=gen, dtype=torch.float64))[0][:, :rank]
@@ -673,9 +674,9 @@ def test_executed_shampoo_on_commuting_gradients_is_adam_with_eps_inside_the_roo
     state = {}
     for t in range(1, 8):
         d = torch.randn(rank, generator=gen, dtype=torch.float64)
-        step = _shampoo(1).execute(u @ torch.diag(d) @ v.T, state, t, (b1, b2), eps)
+        step = Kronecker(total / 2, total / 2, every=1).execute(u @ torch.diag(d) @ v.T, state, t, (b1, b2), eps)
         mom, second = b1 * mom + (1 - b1) * d, b2 * second + (1 - b2) * d ** 2
-        slots = (mom / (1 - b1 ** t)) / (second / (1 - b2 ** t) + eps).sqrt()
+        slots = (mom / (1 - b1 ** t)) / (second / (1 - b2 ** t) + eps) ** float(total)
         assert torch.allclose(step, u @ torch.diag(slots) @ v.T, rtol=1e-8, atol=1e-10), t
 
 

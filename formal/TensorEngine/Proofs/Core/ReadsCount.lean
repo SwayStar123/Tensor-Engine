@@ -9,7 +9,7 @@ namespace TensorEngine.Core.Reads
 /-! ### The count arithmetic -/
 
 /-- Count induction also reaches the expressions stored in argument lists. -/
-private theorem countInd {P : CExpr → Prop}
+theorem countInd {P : CExpr → Prop}
     (step : ∀ e, (∀ a, sizeOf a < sizeOf e → P a) → P e) (e : CExpr) : P e :=
   step e fun a _ => countInd step a
 termination_by sizeOf e

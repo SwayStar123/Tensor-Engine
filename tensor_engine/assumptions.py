@@ -2448,6 +2448,27 @@ VISIBLE_TOKEN_VARIATION = Stated(
     "identical keys and cancel the query gradient.")
 
 
+DROPOUT_EVAL_SUPPORT = Stated(
+    "dropout read in eval mode",
+    "a read through a dropout map is of the eval-mode network: each dropped entry is read as if kept. A training step "
+    "zeroes the gradient of the entries a fresh mask drops, which no read the analysis states places.")
+
+SCALED_REGROUP_DIVISIBLE = Stated(
+    "grown regroup cells divide",
+    "a growing dim a feature regroup merges or splits (its major) has at every shape an extent that is a multiple "
+    "of the gcd of its extents over the traced builds, the cells the regroup declares; a shape off the builds' lattice (build "
+    "widths 8 and 16, width 9) breaks it.")
+
+READER_TOUCHES_SHOWN = Stated(
+    "reader touches a shown slot",
+    "a read certain through a masked score rests on its downstream reader touching, in each row it reads, a slot the "
+    "mask shows (a row-wide use: a softmax, a weighted sum), not only masked ones: `ReadsMask.mask_shows`'s `hneed`.")
+
+EXTENTS_AT_LEAST_ONE = Stated(
+    "input extents at least one",
+    "an input whose position count is not derived (`index_maps._Count`) has at least one position: a read certain to "
+    "reach some position rests on it, and holds from the length `index_maps.certified_from` on.")
+
 FIXED_ID_LAW = Stated(
     "fixed id law",
     "Every size in the sweep trains on the same tokenizer and data mix, so each lookup row's token frequency is the "
