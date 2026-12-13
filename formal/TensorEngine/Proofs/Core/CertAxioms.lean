@@ -1,5 +1,6 @@
 /- Axiom checks of the certificate checker's soundness (`Proofs/Core/Cert.lean`), apart from `Proofs/Core/Axioms.lean`
    so that one does not rebuild with the rule model (`tests/test_core.py` reads both). -/
+import TensorEngine.Proofs.Core.Carries
 import TensorEngine.Proofs.Core.Chain
 
 namespace TensorEngine.Core.Cert
@@ -18,5 +19,8 @@ namespace TensorEngine.Core.Cert
 #print axioms certified_maximal
 #print axioms accepts_strict
 #print axioms exactOf_average
+#print axioms exists_peak
+#print axioms carries_dominates
+#print axioms carries_peak
 
 end TensorEngine.Core.Cert

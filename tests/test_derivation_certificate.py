@@ -538,29 +538,57 @@ def test_the_core_decides_lookup_input_whatever_the_op_line_says():
     assert any(verdict == "certified" for verdict in report.verdicts.values())
 
 
+_NONCANCELLING = "change terms not anticorrelated"
+_UNREAD = r"call \d+: \S+'s reading is not shown attained"
+
+
+def _unread(report):
+    return {m for why in report.rejected.values() for m in re.findall(_UNREAD, why)}
+
+
 @needs_core
-def test_an_exact_claims_upper_only_role_is_no_lower_witness():
-    """`sign_update_coherence` is an exact claim, but a dense layer's update acts on a sum: its roles there are upper
-    only. A lower replay reading it is refused for every step, whatever the claim's exactness."""
-    _, (e,) = certificate.emit(lambda: derive_for(M.mlp(), ADAM))
-    report, = certificate.check([e], certificate.DECIDED)
-    assert not any(verdict == "certified" for verdict in report.verdicts.values())
+def test_a_lower_change_replay_keeps_its_attained_terms_only_on_the_noncancellation_premise():
+    """A dense layer's update acts on a changed input: the grown part's roles have no attained row, so its lower
+    replay keeps the own update's term alone, resting on `change terms not anticorrelated`. Unstated, the replay is
+    refused for every step."""
+    _, e = _emitted()
+    stated, = certificate.check([e], certificate.DECIDED)
+    assert not _unread(stated) and all(verdict == "certified" for verdict in stated.verdicts.values())
+    assert _NONCANCELLING in e.text.replace("%20", " ")
+    lines = [line for line in e.text.split("\n") if line != "stated " + _NONCANCELLING.replace(" ", "%20")]
+    assert len(lines) < len(e.text.split("\n"))
+    bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
+    unstated, = certificate.check([replace(e, text="\n".join(lines), bound_digest=bound)], certificate.DECIDED)
+    assert any("sign_update_coherence's reading is not shown attained" in why for why in unstated.rejected.values())
+    assert not any(verdict == "certified" for verdict in unstated.verdicts.values())
+
+
+@needs_core
+def test_a_dropped_role_carrying_the_scale_at_x_star_keeps_the_refusal():
+    """The kept own update must be at least the dropped grown part at x*: an input forward scale below the input's
+    change scale puts the dropped term above it, and the replay is refused again."""
+    _, e = _emitted()
+    names = [str(v) for v in e.variables]
+    lines = e.text.split("\n")
+    k = names.index("F[h0]")
+    low = [" ".join(w if i != 1 + k else "-2" for i, w in enumerate(line.split())) if line.startswith("point ") else line
+           for line in lines]
+    report, = certificate.check([replace(e, text="\n".join(low))], certificate.DECIDED)
     assert any("sign_update_coherence's reading is not shown attained" in why for why in report.rejected.values())
 
 
 @needs_core
 @pytest.mark.parametrize("encoding", [ONE_HOT, DENSE])
-def test_a_sign_update_on_an_unchanged_input_is_attained_and_on_a_changed_one_is_not(encoding):
-    """The own update dW x on an input with no change is attained under the stated conditional Gaussian coherence
-    (one-hot or dense), so the first layer's desideratum is covered; the next layer's input changes, its grown roles
-    stay upper only and its replay is refused."""
+def test_a_sign_update_on_an_unchanged_or_a_changed_input_is_attained(encoding):
+    """The own update dW x is attained under the stated conditional Gaussian coherence (one-hot or dense input), so the
+    first layer's desideratum is covered; the next layer's input changes, and its replay keeps the own update alone."""
     g = Graph()
     d, n = g.dim("in"), g.dim("hidden", width=1)
     g.loss(g.linear(g.act(g.linear(g.input("x", d, encoding=encoding), n, "W"), "relu"), g.dim("out"), "V"), MSE)
     _, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
     report, = certificate.check([e], certificate.DECIDED)
     assert "W" in report.covered, report.rejected
-    assert any("sign_update_coherence's reading is not shown attained" in why for why in report.rejected.values())
+    assert not _unread(report) and all(verdict == "certified" for verdict in report.verdicts.values())
 
 
 @needs_core

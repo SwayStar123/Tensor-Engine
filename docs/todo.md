@@ -87,7 +87,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - Time (`time_calculus/`): exposure, filter orders and the schedule program are in the core (done.md). Open: a graft
     whose direction damps its own first moment refuses eps (per-site filters through the codec); clocks whose order
     crosses 1/K have no uniform exponent (refused with the witness batch); the onset's tier-3 readings (stage 1b).
-- **R0 Certified derivations (owner, 2026-12-09).** Strict: the zoo certifies 2 steps (attention_block, deep_transformer: one each; mlp's 9 and lookup_mlp's 6 went with the full attained guard).
+- **R0 Certified derivations (owner, 2026-12-09).** Strict: the zoo certifies 17 steps (mlp 9, lookup_mlp 6, attention_block 1, deep_transformer 1).
   Remaining gaps in the recipe rebuild: deep_transformer's shared
   delta call reading a parameter `mu` other than its variable; checking `reads` against the rule set's ranking and
   logits reads; split forward reads, `M`/`T` variables, unit tensors, copy deviations, inherited-only and carried
@@ -100,9 +100,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   reading the core's rank cap requires no rank premise in `Rests`, polar Muon states none and a declared cap states no
   `CAPPED_RANK_GRADIENT`: state and require them before such rows count as certified. Union pieces; the replay lemma
   beyond `Expr.substFrag`; credit following certification; then DeepSeek-V4.1 and K3 on the same emitter.
-  Attend's attained change is refused (its lower replay reads `mul_delta`'s two upper-only first-order terms): rest it
-  only on the attained `dx0·dx1` term, the other two dropped (`dropOver`) and `change terms not anticorrelated`
-  stated (739046c6).
+  A lower change replay keeps its attained roles only (`Expr.dropRoles`, `Cert.replay`'s `lowered`) on `change terms not
+  anticorrelated`, where the kept terms carry each channel's scale at x* (`carries`) and every role is known: a claim
+  read with arguments has no role yet (attend's `mul_delta`, `routed_effective_positions`, route_flip's plant) and
+  `position_reduce`'s only role is unattained (`test_a_direct_gradient_needs_a_passthrough_witness[mean]`).
   The overlap decision's P36 shape check (`Core/Overlap.lean`'s `shared`) is one bespoke pattern: migrate it into a calculus.
   Likewise a norm's attained change through its gain's own change (`norm` delta passthrough `mu`,
   unattained in its table): attention's frozen ln_f rows are refused.

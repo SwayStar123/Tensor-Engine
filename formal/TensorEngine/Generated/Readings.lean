@@ -672,11 +672,11 @@ def readings : List Reading := [
   ⟨"linear", "delta", "sign_update_coherence", "", 0, "dx0+factor+gain+grown", "", ["0"], false, []⟩,
   ⟨"linear", "delta", "sign_update_coherence", "", 0, "emit prop_grown: dx0+factor+gain+grown", "", ["0"], false, []⟩,
   ⟨"linear", "delta", "sign_update_coherence", "", 0, "emit shared: dx0+factor+gain+grown", "", ["0"], false, []⟩,
-  ⟨"linear", "delta", "sign_update_coherence", "", 0, "factor+gain+mu+x0", "", ["0"], true, ["conditionally Gaussian update coherence"]⟩,
+  ⟨"linear", "delta", "sign_update_coherence", "", 0, "factor+gain+mu+x0", "", ["0"], true, ["conditionally Gaussian update coherence", "change terms not anticorrelated"]⟩,
   ⟨"linear", "delta", "sign_update_coherence", "", 1, "dx0+factor+gain+grown", "", ["0"], false, []⟩,
   ⟨"linear", "delta", "sign_update_coherence", "", 1, "emit prop_grown: dx0+factor+gain+grown", "", ["0"], false, []⟩,
   ⟨"linear", "delta", "sign_update_coherence", "", 1, "emit shared: dx0+factor+gain+grown", "", ["0"], false, []⟩,
-  ⟨"linear", "delta", "sign_update_coherence", "", 1, "factor+gain+mu+x0", "", ["0"], true, ["conditionally Gaussian update coherence"]⟩,
+  ⟨"linear", "delta", "sign_update_coherence", "", 1, "factor+gain+mu+x0", "", ["0"], true, ["conditionally Gaussian update coherence", "change terms not anticorrelated"]⟩,
   ⟨"linear", "forward", "aligned_update_action", "", 0, "factor+gain+grown+x0", "", ["0"], false, []⟩,
   ⟨"linear", "forward", "equicorrelated_sum", "", 0, "factor+gain+grown+x0", "", ["0"], false, []⟩,
   ⟨"linear", "forward", "equicorrelated_sum", "", 0, "factor+gain+sigma+x0", "", ["0"], false, []⟩,
@@ -1093,5 +1093,8 @@ def upperClaims : List (String × Nat) := [
 ]
 
 def unattainedClaims : List String := ["coefficient_gradient", "l2_norm_backward", "layer_norm_backward", "rms_norm_backward", "route_flip", "sinkhorn_step_derivative"]
+
+/-- The premise under which a lower replay of a change may keep its attained terms only. -/
+def noncancellingChange : String := "change terms not anticorrelated"
 
 end TensorEngine.Generated

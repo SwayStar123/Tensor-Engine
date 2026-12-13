@@ -4,8 +4,11 @@
 
    The bound graph, assumptions and generated rules are trusted. Replays justify listed rows; the core also
    rebuilds the recipe rows and checks feasibility. `Proofs/Core/Cert.lean` proves maximality holding justified pins;
-   the replay link to substitution (`Proofs/Core/Replay.lean`) is not proved. Lean core only. -/
+   the replay link to substitution (`Proofs/Core/Replay.lean`) is not proved, nor that the parts a lower replay drops
+   (`Expr.dropOver`, `Expr.dropRoles`) are summands of the change it reads (`Proofs/Core/Carries.lean` proves what the
+   x* comparison gives). Lean core only. -/
 import TensorEngine.Core.Attained
+import TensorEngine.Core.Carries
 import TensorEngine.Core.Divisor
 import TensorEngine.Core.Verdict
 import TensorEngine.Generated.Desiderata
@@ -60,6 +63,52 @@ def _root_.TensorEngine.Rules.Expr.dropOver (env : Env) (own : Own) : Expr → E
     .cat (if overPart env own a then .none else a.dropOver env own)
       (if overPart env own b then .none else b.dropOver env own)
   | e => e
+
+/-- `e` has routes, all of them in `gone`. -/
+def Routing.covers (rt : Routing) (gone : List String) (lets : List (String × List String)) (e : Expr) : Bool :=
+  let rs := directRoutes rt lets e
+  !rs.isEmpty && rs.all gone.contains
+
+/-- Parts `i` on of an acting rule, each dropped (`none`) whose routes are all in `gone`. -/
+def dropParts (rt : Routing) (gone : List String) (lets : List (String × List String)) (init grown : List Nat)
+    (toInit toGrown : Option String) (i : Nat) : Parts → Parts
+  | .nil => .nil
+  | .cons e rest =>
+    let rs := routeTo (partTarget init grown toInit toGrown i) (directRoutes rt lets e)
+    .cons (if !rs.isEmpty && rs.all gone.contains then .none else e)
+      (dropParts rt gone lets init grown toInit toGrown (i + 1) rest)
+
+/-- `e` with each part whose routes are all in `gone` (`Routing.gains`: the roles the attainment table names) dropped,
+    through the positions where the rule's result is the sum of its terms (the result, a `let` body, a `cat`, an
+    acting rule's parts, an emission ahead of it): a lower replay of a change reads what is left, where the dropped terms are summands of it
+    (trusted, unproved, as `dropOver`'s). -/
+def _root_.TensorEngine.Rules.Expr.dropRoles (rt : Routing) (gone : List String) :
+    List (String × List String) → Expr → Expr
+  | lets, .letE n a b => .letE n a (b.dropRoles rt gone ((n, directRoutes rt lets a) :: lets))
+  | lets, .seq (.emit ch a) b =>
+    .seq (if rt.covers gone lets (.emit ch a) then .none else .emit ch a) (b.dropRoles rt gone lets)
+  | lets, .seq a b => .seq a (b.dropRoles rt gone lets)
+  | lets, .cat a b =>
+    .cat (if rt.covers gone lets a then .none else a.dropRoles rt gone lets)
+      (if rt.covers gone lets b then .none else b.dropRoles rt gone lets)
+  | lets, .acting parts init grown dec =>
+    let (toInit, toGrown) := actingRoutes rt.channel dec
+    .acting (dropParts rt gone lets init grown toInit toGrown 0 parts) init grown dec
+  | _, e => e
+
+/-- Every route of `e` is known and none is in `gone`. -/
+def Expr.avoids (rt : Routing) (gone : List String) (e : Expr) : Bool :=
+  (directRoutes rt [] e).all fun r => !r.contains '?' && !gone.contains r
+
+/-- The value of `x` at the certificate's point (`none`: not along the axis). -/
+def Cert.valueAt (c : Cert) (x : Exp) : Option Rat :=
+  (termRow c.axis x []).map fun r => Solver.eval r.form c.lp.at - r.bound
+
+/-- Each term's value at x*, the lesser of its pair, tagged with its channel. -/
+def Cert.taggedValues (c : Cert) (ts : List (String × (Exp × Exp))) : Option (List (String × Rat)) :=
+  ts.mapM fun (ch, (a, b)) => do
+    let (x, y) := (← c.valueAt a, ← c.valueAt b)
+    pure (ch, if x ≤ y then x else y)
 
 /-- A grown part's emissions also count as forward terms (`Rules.withEmits`). -/
 def pairedRuns (runs : List (Env × Expr)) : Except String (List (Exp × Exp)) :=
@@ -161,20 +210,46 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
           let dxs := (Protocol.optList f "dxs").toOption.getD []
           (List.range dxs.length).filter fun i => (dxs[i]?).any (·.isNone)
         else [] }
-    let witness := if blocked then Option.none else witnesses c rt call.fn taken (branchClaims branches ++ used)
     let read := (branchClaims branches ++ used).eraseDups
+    let channel := if call.fn == "forward" then "forward" else ctx.channel
+    -- a lower change replay may leave out the parts of roles no attained row covers (`Expr.dropRoles`), reading the
+    -- change terms as not anticorrelated (so the change is at least each kept term), where the kept terms carry
+    -- every channel's scale at x* (`carries`) and no unknown role is left
+    let lowered : Option (List (Env × Expr) × List String × List (Exp × Exp) × Effects) := do
+      guard (lower && call.fn == "delta" && !blocked && kept.length == 1)
+      guard (c.statedFor g.out Generated.noncancellingChange && (c.decided.lookup Generated.noncancellingChange).isNone)
+      let gone ← unattainedRoles c g call.fn read Option.none rt.unchanged
+      guard (!gone.isEmpty)
+      let rg := { rt with gains := true }
+      let es := kept.map fun (env, e) => (env, e.dropRoles rg gone [])
+      guard (es.all fun (_, e) => Expr.avoids rg gone e)
+      let [(env, e)] := es | Option.none
+      let (ts', eff') ← ((pairedTerms env e).run {}).toOption
+      let tag := fun (ts : List (Exp × Exp)) (eff : Effects) =>
+        ts.map (channel, ·) ++ eff.emits.map fun (ch, t) => (ch, (t, t))
+      guard (carries (← c.taggedValues (tag terms eff)) (← c.taggedValues (tag ts' eff')))
+      pure (es, gone, ts', eff')
+    let (exprs, skip, terms, eff) : List Expr × List String × List (Exp × Exp) × Effects := match lowered with
+      | some (es, gone, ts', eff') => (es.map (·.2), gone, ts', eff')
+      | Option.none => (taken, [], terms, eff)
+    let read := match lowered with
+      | some (es, _, _, _) => (branchClaims branches ++ (es.flatMapM fun (env, e) => (usedExpr env [] e).all).getD []).eraseDups
+      | Option.none => read
+    let extra := if lowered.isSome then [Generated.noncancellingChange] else []
+    let witness := if blocked then Option.none else (witnesses c rt call.fn exprs read Option.none skip).map (· ++ extra)
     let regimes ← (runs.zip taken).flatMapM fun ((env, _), e) => regimeReads c.axis env e
     let rp : Replayed :=
-      { op := call.op, channel := if call.fn == "forward" then "forward" else ctx.channel, terms,
+      { op := call.op, channel, terms,
         effects := eff, claims, frag := runs.all (·.2.substFrag),
         attained := witness.isSome, premises := witness.getD [],
         upperOn := if blocked then Except.error "a CLT reading over blocks" else do
-          let direct ← directPremises c rt call.fn Option.none taken
+          let direct ← directPremises c rt call.fn Option.none exprs
           let claims ← read.flatMapM fun cl =>
-            (attainedAt c g call.fn cl Option.none rt.unchanged).elim (Except.error cl) Except.ok
-          pure (direct ++ claims).eraseDups,
+            (attainedAt c g call.fn cl Option.none rt.unchanged skip).elim (Except.error cl) Except.ok
+          pure (direct ++ claims ++ extra).eraseDups,
         regimes,
-        over := (kept.flatMap fun (env, e) => e.minimumReads.overstated env over).eraseDups, dropped := drops }
+        over := (kept.flatMap fun (env, e) => e.minimumReads.overstated env over).eraseDups,
+        dropped := drops || lowered.isSome }
     -- a `lower` replay's terms bound a lower-bound row: an over-stated read not dropped is refused unless accepted
     if let some why := if lower then boundRead c rp else Option.none then throw (why.prefixed s!"call {k} ")
     pure rp
@@ -402,7 +477,7 @@ def regimeAssessment (c : Cert) (ex : List (String × Exact)) (ss : Scales) (g :
     | .ok (some ([], _)) => { rows := [.error (.other s!"{what}: no exact form")] }
     -- a lower bound on the scale: its largest form at x* (each form is one; the checker's point picks the row)
     | .ok (some (xs, ps)) =>
-      let valueAt := fun (x : Exp) => ((termRow c.axis x []).map fun r => Solver.eval r.form c.lp.at - r.bound).getD 0
+      let valueAt := fun (x : Exp) => (c.valueAt x).getD 0
       let x := xs.foldl (fun m x => if valueAt x > valueAt m then x else m) (xs.headD Exp.one)
       match nondegenerateRow c r x with
       | some row => { rows := [.ok (what, row)], assumed := ps }

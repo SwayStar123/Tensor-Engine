@@ -796,9 +796,12 @@ SCORE_SCALE_READINGS = {
     ('attend', 'forward', 'attention_score_scale_moment', 1, 'x0+x1+x2'): ATTAINED_SCORE_SCALE,
 }
 # a linear's own sign update dW x on the input its gradient was built on (G = c x + R): the claim's identity
-# E y^2 = n^2 mu^2 + n (1 - mu^2) is exact under the stated coherence, so both terms are attained
+# E y^2 = n^2 mu^2 + n (1 - mu^2) is exact under the stated coherence, so both terms are attained. A lower replay of the
+# layer's change keeps this term alone (`Cert.replay`: the grown part's roles have no row), the change at least it
+# where its terms are not anticorrelated
 SIGN_OWN_UPDATE_READINGS = {
-    ('linear', 'delta', 'sign_update_coherence', term, 'factor+gain+mu+x0'): CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE
+    ('linear', 'delta', 'sign_update_coherence', term, 'factor+gain+mu+x0'):
+        (CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, NONCANCELLING_CHANGE_TERMS)
     for term in (0, 1)}
 # a sum's or product's change terms, attained unless anticorrelated terms tie (`NONCANCELLING_CHANGE_TERMS`)
 TIES_CONDITIONAL = f"conditional: noncancel_sum given {NONCANCELLING_CHANGE_TERMS.name}"
@@ -976,7 +979,7 @@ ATTAINS: dict[tuple[str, str, str, int, str], str] = {
     # the mean terms and their common part's size: attained under the alignment reading the rule states (`Under`,
     # `Claim.regime`)
     **{key: f'conditional: {key[2]} given {reading.name}' for key, reading in ALIGNED_MEAN_READINGS.items()},
-    **{key: f'conditional: {key[2]} given {reading.name}' for key, reading in SIGN_OWN_UPDATE_READINGS.items()},
+    **{key: f'conditional: {key[2]} given {CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE.name}' for key in SIGN_OWN_UPDATE_READINGS},
     # ----- dropout -----
     # forward: claims.DROPOUT_FORWARD, E[y^2] = (1 + r^2) E[x^2] = E[x^2] + r^2 E[x^2] exactly (mask independent of x,
     # which holds at init: the mask is drawn independently of every input and weight), both summands nonnegative
