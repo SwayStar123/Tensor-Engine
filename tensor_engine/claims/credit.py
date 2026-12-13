@@ -15,7 +15,7 @@ BRIDGES = {
     'act_exp_subgaussian_forward': 'conditional',
     'act_hardsigmoid_forward': 'conditional',
     'act_leaky_relu_forward': 'rule',
-    'act_lipschitz': 'conditional',
+    'act_lipschitz': 'one-sided',
     'act_relu_forward': 'rule',
     'act_sigmoid_forward': 'rule',
     'act_softplus_backward': 'one-sided',

@@ -1321,7 +1321,8 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
     step (a measured update leaves the parameters and the RNG as an unmeasured one; a float64 rerun through the last
     step at roundoff gives each such step its prefix; a step's error is raised once the earlier steps are complete).
     ``init_law``: how the random parameters are drawn (`init_law`). ``base_eps``: as the module docstring's;
-    ``base_betas``: the optimizer's (`param_groups`). Without a ``derivation`` it derives and runs the graph at the
+    ``base_betas``: the optimizer's (`param_groups`), inside every group's beta domain (`calculus.check_betas` refuses
+    the rest; `DEFAULT_BETAS` need not be). Without a ``derivation`` it derives and runs the graph at the
     measurement's counts (`at_measurement`). The declared use count of every parameter whose rules rest on it (a
     first-step lift, a rank read off the counts: `counted_uses`) is checked against the recorded matrix inputs at every
     size and seed; mismatched or uncountable executed uses raise. ``nulls``: an earlier measurement's null check
@@ -4305,9 +4306,9 @@ def module_conformance(build: Callable, example: Callable, traced, derivation: D
     Quantities neither an FX node nor a reference observes (``Traced.unobservable``: SDPA with dropout,
     nn.MultiheadAttention's scores) fail explicitly, or with ``allow_unobservable`` are listed in the result's
     ``unobservable``; any other missing quantity always fails. ``init_law``: how `Traced.init_` draws the random
-    parameters. ``base_betas``: the executed steps' (`Traced.param_groups`). Seeds run from ``first_seed``. ``seq_len``:
-    a unit gauge's (`Traced.apply_multipliers`). ``gradient_scale``: the derivation's reading the gradients are
-    compared with. They are measured at the first step, so the default is its init reading (CLT sums, activations at
+    parameters. ``base_betas``: the executed steps' (`Traced.param_groups`), inside each group's beta domain. Seeds run
+    from ``first_seed``. ``seq_len``: a unit gauge's (`Traced.apply_multipliers`). ``gradient_scale``: the
+    derivation's reading the gradients are compared with. They are measured at the first step, so the default is its init reading (CLT sums, activations at
     their init sizes), which `ParamResult.eps_gradient` sizes an onset eps at; the training reading (grown
     activations, sums training correlates) is one a first step cannot confirm. ``axes``: the traced axes measured
     (default: all). The gradients and updates read the declared objective (`_HeldObjective`; ``data_law``: a squared

@@ -299,29 +299,14 @@ section Piv
 
 variable {c : Cfg} {T : ℕ} {Fs Gs : OuterFns}
 
-lemma piv_stage (hφ : JointPL (idealPhi c Fs Gs)) {s u : ℕ} (hsu : s < u) :
-    cholRec (cls (aMat T) aTr) (GenX.gramG (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) u (pTh c T Fs Gs u)) s s
-      = cholRec (cls (aMat T) aTr) (GenX.gramG (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) s (pTh c T Fs Gs s))
-        s s :=
-  cholRec_congr (cls (aMat T) aTr) s
-    (fun _ _ hc hd => gramGM_stage (aMat T) aTr (fun _ => 1) hφ hsu.le hc hd) s
-
-lemma piv_slope_ne (hφ : JointPL (idealPhi c Fs Gs)) {j u : ℕ} (hju : j < u) (hp : Piv c T Fs Gs j) :
-    GenX.pg (pTh c T Fs Gs u) 0 j j ≠ 0 := by
-  rw [pg_star_chol (aMat T) aTr (fun _ => 1) (idealPsi c Fs Gs) hφ hju le_rfl, piv_stage hφ hju]
-  exact hp
-
 lemma piv_row_update_lt {u : ℕ} (ξ : Fin u → ℝ) (j : Fin u) (x : ℝ) {i : ℕ} (hi : i < j) :
-    pRow c T Fs Gs u (Function.update ξ j x) i = pRow c T Fs Gs u ξ i := by
-  have hiu : i < u := hi.trans j.isLt
-  simp only [eg, dite_eq_left hiu]
-  exact stG_update_lt _ _ _ _ _ ξ j x ⟨i, hiu⟩ hi 0
+    pRow c T Fs Gs u (Function.update ξ j x) i = pRow c T Fs Gs u ξ i :=
+  eg_zG_update_lt _ _ _ _ ξ j x hi
 
 lemma piv_row_update_self {u : ℕ} (ξ : Fin u → ℝ) (j : Fin u) (x : ℝ) :
     pRow c T Fs Gs u (Function.update ξ j x) j
-      = pRow c T Fs Gs u ξ j + GenX.pg (pTh c T Fs Gs u) 0 j j * (x - ξ j) := by
-  simp only [eg, dite_eq_left j.isLt]
-  exact zG_update_self _ _ _ _ _ ξ j x
+      = pRow c T Fs Gs u ξ j + GenX.pg (pTh c T Fs Gs u) 0 j j * (x - ξ j) :=
+  eg_zG_update_self _ _ _ _ ξ j x
 
 lemma mvRow_lt {u t : ℕ} (hj : bI t < u) (ξ : Fin u → ℝ) (y : ℝ) {i : ℕ} (hi : i < bI t) :
     pRow c T Fs Gs u (mvRow c T Fs Gs t hj ξ y) i = pRow c T Fs Gs u ξ i :=
@@ -379,7 +364,7 @@ lemma zeroRow_spec {u t : ℕ} (hu : muI t ≤ u) (hP : ∀ r < t, Piv c T Fs Gs
   | succ t ih =>
       have hbt : bI t < u := by unfold bI muI at *; omega
       obtain ⟨h0, hdx⟩ := ih (by unfold muI at *; omega) fun r hr => hP r (by omega)
-      have hL := piv_slope_ne (T := T) hφ hbt (hP t (by omega))
+      have hL := slope_ne _ _ _ _ hφ hbt (hP t (by omega))
       have hstep : ∀ l, zeroRow (c := c) (T := T) (Fs := Fs) (Gs := Gs) u l (t + 1) = mvRow c T Fs Gs t hbt
           (zeroRow u l t) (c.η * idealZ c Fs Gs (pRow c T Fs Gs u (zeroRow u l t)) mo (5 * t + 3)) := fun l => by
         rw [zeroRow, dite_eq_left hbt]
@@ -421,7 +406,7 @@ theorem piv_all : ∀ t ≤ T, Piv c T Fs Gs (fI t) ∧ (t < T → Piv c T Fs Gs
       have hcs := piv_cls_fI T (hs.trans hFK) hcl
       have hst : s = fI ((s - 3) / 5) := by unfold fI; omega
       have ht' : (s - 3) / 5 < t := by unfold fI at hs; omega
-      rw [piv_stage hφ hs, hst]
+      rw [chol_stage _ _ _ _ hφ hs, hst]
       exact (ih _ ht' (by omega)).1
     cases t with
     | zero =>
@@ -439,7 +424,7 @@ theorem piv_all : ∀ t ≤ T, Piv c T Fs Gs (fI t) ∧ (t < T → Piv c T Fs Gs
         have hj : bI t' < fI (t' + 1) := by unfold bI fI; omega
         have hBp : Piv c T Fs Gs (bI t') := (ih t' (Nat.lt_succ_self t') (by omega)).2 (by omega)
         set u := fI (t' + 1) with hu
-        have hLne : GenX.pg (pTh c T Fs Gs u) 0 (bI t') (bI t') ≠ 0 := piv_slope_ne hφ hj hBp
+        have hLne : GenX.pg (pTh c T Fs Gs u) 0 (bI t') (bI t') ≠ 0 := slope_ne _ _ _ _ hφ hj hBp
         set mo := pMom c T Fs Gs u
         -- x1_(t'+1) = g_(t'+1) act(h1_(t'+1)) s(μ_(t'+1)) moves with the row value y of bI t' at some row
         suffices key : ∃ (ξ : Fin u → ℝ) (y1 y2 : ℝ),
@@ -574,7 +559,7 @@ theorem piv_all : ∀ t ≤ T, Piv c T Fs Gs (fI t) ∧ (t < T → Piv c T Fs Gs
     have hcs := piv_cls_bI T (hs.trans hBK) hcl
     have hst : s = bI ((s - 3) / 5) := by unfold bI; omega
     have ht' : (s - 3) / 5 < t := by unfold bI at hs; omega
-    rw [piv_stage hφ hs, hst]
+    rw [chol_stage _ _ _ _ hφ hs, hst]
     exact (ih _ ht' (by omega)).2 (by omega)
   have hjs : ∀ s < bI t, cls (aMat T) aTr s = cls (aMat T) aTr (bI t) → s < fI t := by
     intro s hs hcl
@@ -587,7 +572,7 @@ theorem piv_all : ∀ t ≤ T, Piv c T Fs Gs (fI t) ∧ (t < T → Piv c T Fs Gs
   set R : ℝ := 1 + |c.η| * B with hR
   set ξ0 : Fin u → ℝ := fun i => if (i : ℕ) = 1 then R else 0 with hξ0
   set L := GenX.pg (pTh c T Fs Gs u) 0 (fI t) (fI t) with hL
-  have hLne : L ≠ 0 := piv_slope_ne hφ hj hF'
+  have hLne : L ≠ 0 := slope_ne _ _ _ _ hφ hj hF'
   set r0 := pRow c T Fs Gs u ξ0
   set a := h2 c r0 (idealZ c Fs Gs r0 mo) t with ha
   obtain ⟨y1, y2, hy⟩ := hdact2

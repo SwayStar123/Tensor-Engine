@@ -2811,6 +2811,7 @@
   "tests/test_primcheck_coverage_c.py": [13.1, 1],
   "tests/test_primcheck_coverage_d.py": [1499.7, 1],
   "tests/test_primchecked.py": [5.8, 2],
+  "tests/test_primitive_hooks.py": [6.0, 4],
   "tests/test_primitive_isolation.py": [13.1, 2],
   "tests/test_primitives.py": [251.8, 340],
   "tests/test_private_docs.py": [5.9, 13],
