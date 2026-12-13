@@ -78,9 +78,15 @@ private lemma measurable_rowPerp : Measurable (rowPerp (a := a) b) := by
 
 /-- The class-a vector g is standard Gaussian. -/
 lemma firstUse_law (hb : 0 < b) : (stdG (Fin a × Fin b)).map (firstUse b) = stdPi a := by
+  have hs : (√(b : ℝ)) ^ 2 = b := Real.sq_sqrt (Nat.cast_nonneg b)
   have h := map_linear_orthonormal (rowSumMat a b).mulVecLin fun i j => by
     simp only [coefOf_mulVecLin, rowSumMat, Matrix.of_apply]
-    sorry
-  simpa only [funext rowSumMat_apply] using h
+    rw [Fintype.sum_prod_type]
+    by_cases hij : i = j
+    · subst hij
+      simp [Finset.sum_ite_eq, ← sq, hs, hb.ne']
+    · simp [hij, Finset.sum_ite_eq, ite_mul, mul_ite]
+  rw [funext rowSumMat_apply] at h
+  exact h
 
 end TensorEngine.WidthRegion
