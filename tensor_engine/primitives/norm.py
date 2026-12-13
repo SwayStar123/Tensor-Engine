@@ -226,9 +226,42 @@ def _labels(op) -> tuple[tuple, tuple, tuple, tuple]:
     """A norm's input labels in executed axis order, those its statistic reduces, the executed axis naming each, and
     one label per executed axis. A reduced position axis has a label of its own, bound by the axis it names; the
     other position axes are one run. The axes are the recorded layout's, else, where the reduction names axes that
-    place every label, theirs (unreduced dims on the others), else the engine's (batch, positions, *dims) (a module's
-    axes, an image's, name its own layout, not the executed one; `tests/test_defn.py` runs each against its kernel).
-    An extent its named axis does not hold is refused."""
+    place every label, theirs (unreduced dims on the others), else the engine's (batch, positions, *dims). Where the
+    named axes are not those (a module's axes, an image's, name its own layout, not the executed one;
+    `tests/test_defn.py` runs each against its kernel), `_by_extent`."""
+    try:
+        return _by_axis(op)
+    except ValueError:
+        return _by_extent(op)
+
+
+def _by_extent(op) -> tuple[tuple, tuple, tuple, tuple]:
+    """The labels where the named axes place nothing: each extent its own label by what it is (the batch, the one
+    position run, a dim occurring once); a repeated dim has no axis to read its occurrence from: refused."""
+    x, reduction = op.inputs[0], op.attrs["over"]
+    if len(set(x.dims)) != len(x.dims):
+        raise ValueError(f"{op.output.name}: the axes the reduction names do not place the occurrences of {x.dims}")
+    features = term.features(x.dims)
+    positions = [e.scale for e in reduction.extents if isinstance(e, Count) and e.expr != "batch"]
+    b = term.Label("b", term.BATCH, count=next((e.scale for e in reduction.extents
+                                                if isinstance(e, Count) and e.expr == "batch"), None))
+    p = term.Label("p", term.POSITION, count=sum(positions, ONE) if positions else None)
+    layout = x.physical_layout
+    axes = reduction.executed(len(x.dims) + 2 if layout is None else len(layout))
+    named: dict = {}
+    for e, a in zip(reduction.extents, axes):
+        counted = b if isinstance(e, Count) and e.expr == "batch" else p
+        lab = counted if isinstance(e, Count) else features[x.dims.index(e)]
+        held = layout is not None and isinstance(e, Dim) and a < len(layout) and layout[a] == e
+        named.setdefault(lab, a if held else None)
+    order = term.laid_out(x, features, b, p)
+    placed = _placed(op, features, b, lambda k: p) if layout is None and reduction.axes is not None else None
+    if placed:
+        order = tuple(lab for k, lab in enumerate(placed) if k == 0 or lab != placed[k - 1])
+    return order, tuple(named), tuple(named.values()), order
+
+
+def _by_axis(op) -> tuple[tuple, tuple, tuple, tuple]:
     x, reduction = op.inputs[0], op.attrs["over"]
     features = term.features(x.dims)
     layout = x.physical_layout
