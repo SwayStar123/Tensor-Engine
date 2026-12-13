@@ -315,9 +315,10 @@ def hermite_coefficients(fn: str, input_rms, degree: int = DEGREE, derivative: b
     """Certified enclosures (totals, coefficients), for every r in the range of ``input_rms`` (`rms_range`), of
     M_j = E (r^j g^(j)(rZ))^2, j < `ORDERS` (the Parseval totals `mehler_tail` reads; from the first the core refuses,
     e.g. inv of a vanishing sqrt, None: the rest stands) and of c_k = E g(rZ) He_k(Z), k = 0..degree (probabilists'
-    Hermite polynomials), g = fn (``derivative``: fn', `Program.derivative`), one core request per refinement, each c_k
-    refined to `TOLERANCE` of sqrt(k! E g(rZ)^2); c_k = 0 exactly where the core certifies g(rZ) He_k(Z) odd
-    (`parities`). fn(rZ) is read as fn(rZ) / `moment_unit`, scaled back exactly (fn' is not scaled)."""
+    Hermite polynomials), g = fn (``derivative``: fn', `Program.derivative`), one core request per refinement. The core
+    reads g - a, a = g(0) (`_centre`), added back exactly, so each c_k is refined to `TOLERANCE` of sqrt(k! E (g - a)^2),
+    not of the offset; c_k = 0 exactly where the core certifies (g - a)(rZ) He_k(Z) odd (`parities`). fn(rZ) is read as
+    fn(rZ) / `moment_unit`, scaled back exactly (fn' is not scaled)."""
     return _hermite(fn, rms_range(input_rms), degree, derivative)
 
 
@@ -332,7 +333,6 @@ def _hermite(fn: str, rms: Range, degree: int, derivative: bool) -> tuple:
     r = b.param(0)
     x = b.mul(r, z)
     g = b.derivative(_activation(fn, b, x), x) if derivative else b.scaled(1 / unit, _activation(fn, b, x))
-    # read g - a, a ~ g(0): the core refines to a tolerance of its own size, not the offset's
     a = _centre(fn, derivative) / unit
     if a:
         g = b.sub(g, b.rat(a))
@@ -370,10 +370,9 @@ def _hermite(fn: str, rms: Range, degree: int, derivative: bool) -> tuple:
 
 
 def _centre(fn: str, derivative: bool) -> Fraction:
-    """A rational near fn(0) (``derivative``: fn'(0)); any value is exact (`_hermite` adds it back), this one tight."""
+    """fn(0) (``derivative``: fn'(0)); any rational is exact (added back), this one keeps g - a small."""
     act = ACTIVATIONS[fn]
-    value = act.derivative_at_zero if derivative else float(act.numpy(np.float64(0.0)))
-    return Fraction(value) if math.isfinite(value) else Fraction(0)
+    return Fraction(act.derivative_at_zero if derivative else float(act.numpy(np.float64(0.0))))
 
 
 def act_corr_bound(fn: str, input_rms, rho, degree: int = DEGREE,
