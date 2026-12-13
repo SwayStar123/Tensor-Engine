@@ -137,32 +137,10 @@ def exact_second_moment(fn: str) -> Fraction | None:
     return moments[2] if holds_at_zero and len(moments) == 3 and not moments[0] and not moments[1] else None
 
 
-def _abs_breaks(g, r: float, breaks: tuple[float, ...]) -> tuple[float, ...]:
-    """``breaks`` plus the sign changes of g(r z) between consecutive quadrature nodes (the kinks of |g|), each
-    refined by bisection to machine precision."""
-    z, _ = _panel_nodes(_panel_edges(1.0 / r, breaks))
-    with np.errstate(over="ignore", invalid="ignore"):
-        values = np.asarray(g(r * z), dtype=float)
-    roots = []
-    for i in np.flatnonzero(np.sign(values[:-1]) * np.sign(values[1:]) < 0):
-        a, b = z[i], z[i + 1]
-        while True:
-            mid = 0.5 * (a + b)
-            if mid in (a, b):
-                break
-            a, b = (mid, b) if np.sign(g(np.array(r * mid))) == np.sign(values[i]) else (a, mid)
-        roots.append(float(a))
-    return breaks + tuple(roots)
-
-
-def _quadrature(g, r: float, points: tuple[float, ...], absolute: bool = False) -> float:
-    """E[g(r z)] (``absolute``: E|g(r z)|) for z ~ N(0, 1) by `gaussian_mean` at g's length scale 1 / r, panels split
-    at g's kinks ``points`` (in g's input) and, for |g|, at its sign changes."""
-    breaks = tuple(x / r for x in points)
-    if absolute:
-        breaks = _abs_breaks(g, r, breaks)
-        return gaussian_mean(lambda z: np.abs(g(r * z)), feature=1.0 / r, breaks=breaks)
-    return gaussian_mean(lambda z: g(r * z), feature=1.0 / r, breaks=breaks)
+def _quadrature(g, r: float, points: tuple[float, ...]) -> float:
+    """E[g(r z)] for z ~ N(0, 1) by `gaussian_mean` at g's length scale 1 / r, panels split at g's kinks ``points`` (in
+    g's input)."""
+    return gaussian_mean(lambda z: g(r * z), feature=1.0 / r, breaks=tuple(x / r for x in points))
 
 
 def act_rms(fn: str, input_rms: float = 1.0) -> float:
@@ -176,45 +154,56 @@ def act_rms(fn: str, input_rms: float = 1.0) -> float:
 MOMENT_TOLERANCE = 1e-4     # relative width of the certified activation moments the engine reads (`act_moment_range`)
 
 
-def act_moment_range(fn: str, p: int, input_rms: float = 1.0) -> tuple[float, float]:
-    """An enclosure of E fn(x)^p, x ~ N(0, input_rms^2), of the activation's program (`gauss_quad.act_moment_bound`;
-    not of its `program_excess`) rounded outward to floats: at most `MOMENT_TOLERANCE` of max(|E fn(x)^p|,
-    `gauss_quad.moment_unit`^p) wide, else refused, as is input RMS beyond the core's range (above 2^12, or below 2^-32
-    where fn(0) = 0); fn(0)^p at input RMS 0."""
+def _checked(what: str, low: Fraction, high: Fraction, unit) -> tuple[Fraction, Fraction]:
+    """[low, high], refused wider than `MOMENT_TOLERANCE` of max(|low|, |high|, ``unit``)."""
+    if high - low > MOMENT_TOLERANCE * max(abs(low), abs(high), unit):
+        raise DerivationError(f"{what} is certified only to [{float(low):.9g}, {float(high):.9g}], wider than "
+                              f"{MOMENT_TOLERANCE:g} relative")
+    return low, high
+
+
+def _name(fn: str, derivative: bool) -> str:
+    return fn + "'" * derivative
+
+
+def _midpoint(bounds: tuple[Fraction, Fraction]) -> float:
+    return float((bounds[0] + bounds[1]) / 2)
+
+
+def _moment_bound(fn: str, p: int, r: float, derivative: bool = False) -> tuple[Fraction, Fraction]:
+    """The verified core's enclosure of E g(x)^p, x ~ N(0, r^2), g = fn (``derivative``: fn'), r > 0
+    (`gauss_quad.act_moment_bound`; of the activation's program, not of its `program_excess`), `_checked` against
+    `gauss_quad.moment_unit`^p (1 for fn'); refused beyond the core's range (input RMS above 2^12, or below 2^-32 where
+    fn(0) = 0) and without the core."""
     from .gauss_quad import act_moment_bound, moment_unit
     _gaussian(fn)
+    bounds = act_moment_bound(fn, p, r, MOMENT_TOLERANCE, size=1.0, derivative=derivative)
+    unit = 1 if derivative else moment_unit(fn, r) ** p
+    return _checked(f"{_name(fn, derivative)}: E g(x)^{p} at input RMS {r:g}", *bounds, unit)
+
+
+def act_moment_range(fn: str, p: int, input_rms: float = 1.0) -> tuple[float, float]:
+    """`_moment_bound` rounded outward to floats; fn(0)^p at input RMS 0."""
     if input_rms == 0:
         value = float(_numpy(fn)(np.array(0.0))) ** p
         return value, value
-    low, high = act_moment_bound(fn, p, input_rms, MOMENT_TOLERANCE, size=1.0)
-    scale = max(abs(low), abs(high), moment_unit(fn, input_rms) ** p)
-    if high - low > MOMENT_TOLERANCE * scale:
-        raise DerivationError(f"{fn}: E fn(x)^{p} at input RMS {input_rms:g} is certified only to "
-                              f"[{float(low):.9g}, {float(high):.9g}], wider than {MOMENT_TOLERANCE:g} relative")
+    low, high = _moment_bound(fn, p, abs(input_rms))
     return math.nextafter(float(low), -math.inf), math.nextafter(float(high), math.inf)
 
 
 def act_moment(fn: str, p: int, input_rms: float = 1.0) -> float:
     """E[fn(x)^p] for x ~ N(0, input_rms^2): exactly fn(0)^p at input RMS 0; the second moment as decided by the core
     where it is quadratic in the input RMS (`exact_second_moment`, relu's 1/2); else the closed form
-    (`Activation.gaussian`); else the float of composite Gauss-Legendre quadrature at the activation's own length scale
-    (`gaussian_mean`), which the verified core certifies only to lie in its enclosure (`act_moment_range`, refused
-    outside it)."""
+    (`Activation.gaussian`); else the midpoint of the core's enclosure (`_moment_bound`)."""
     r = abs(input_rms)
-    f = _numpy(fn)
     if r == 0:
-        return float(f(np.array(0.0))) ** p
+        return float(_numpy(fn)(np.array(0.0))) ** p
     if p == 2 and (c := exact_second_moment(fn)) is not None:
         return r * r * c
     forms = _forms(fn)
     if forms is not None and (value := forms.moment(p, r * r)) is not None:
         return value
-    value = _quadrature(lambda x: f(x) ** p, r, _gaussian(fn).breakpoints)
-    low, high = act_moment_range(fn, p, r)
-    if not low <= value <= high:
-        raise DerivationError(f"{fn}: the quadrature's E fn(x)^{p} = {value!r} at input RMS {r:g} is outside its "
-                              f"certified enclosure [{low!r}, {high!r}]")
-    return value
+    return _midpoint(_moment_bound(fn, p, r))
 
 
 def act_corr(fn: str, input_rms: float, rho: float) -> float:
@@ -406,29 +395,32 @@ def act_corr_map(fn: str, input_rms: float, derivative: bool = False):
 def act_abs(fn: str, input_rms: float = 1.0) -> float:
     """E|fn(x)| for x ~ N(0, input_rms^2): the mean absolute value of an activation's output, which a sign step's gain on
     the next layer's weights reads (`step_constants`). The closed form where there is one, else the midpoint of the
-    verified core's certified enclosure (`gauss_quad.act_abs_bound`, `TOLERANCE` wide), else (no core) quadrature
-    split at the sign changes."""
+    verified core's enclosure (`_abs`)."""
     r = abs(input_rms)
     if r == 0:
         return abs(float(_numpy(fn)(np.array(0.0))))
-    activation = _gaussian(fn)
     forms = _forms(fn)
     if forms is not None and (value := forms.abs_mean(r * r)) is not None:
         return value
-    if core.available():
-        from .gauss_quad import act_abs_bound
-        low, high = act_abs_bound(fn, r)
-        return float((low + high) / 2)
-    return _quadrature(_numpy(fn), r, activation.breakpoints, absolute=True)
+    return _abs(fn, r, derivative=False)
+
+
+def _abs(fn: str, r: float, derivative: bool) -> float:
+    """The midpoint of the core's enclosure of E |g(x)|, g = fn (``derivative``: fn'), `_checked` against
+    `gauss_quad.moment_unit` (1 for fn'; `gauss_quad.act_abs_bound`); refused without the core."""
+    from .gauss_quad import act_abs_bound, moment_unit
+    _gaussian(fn)
+    unit = 1 if derivative else moment_unit(fn, r)
+    return _midpoint(_checked(f"{_name(fn, derivative)}: E |g(x)| at input RMS {r:g}",
+                              *act_abs_bound(fn, r, derivative=derivative), unit))
 
 
 def _derivative_moment(fn: str, p: int, r: float) -> float:
-    """E[fn'(x)^p] for x ~ N(0, r^2), closed form or quadrature of the analytic derivative."""
+    """E[fn'(x)^p] for x ~ N(0, r^2): the closed form, else the midpoint of the core's enclosure (`_moment_bound`)."""
     forms = _forms(fn, derivative=True)
     if forms is not None and (value := forms.moment(p, r * r)) is not None:
         return value
-    g = _derivative(fn)
-    return _quadrature(lambda x: g(x) ** p, r, _gaussian(fn).breakpoints)
+    return _midpoint(_moment_bound(fn, p, r, derivative=True))
 
 
 def act_derivative_rms(fn: str, input_rms: float = 1.0) -> float:
@@ -464,23 +456,41 @@ def act_derivative_abs(fn: str, input_rms: float = 1.0) -> float:
     forms = _forms(fn, derivative=True)
     if forms is not None and (value := forms.abs_mean(r * r)) is not None:
         return value
-    return _quadrature(_derivative(fn), r, _gaussian(fn).breakpoints, absolute=True)
+    return _abs(fn, r, derivative=True)
+
+
+def _kurtosis(fn: str, r: float, derivative: bool) -> float:
+    """E g^4 / (E g^2)^2, g = fn (``derivative``: fn'), at x ~ N(0, r^2), r > 0: from closed forms in floats, else the
+    midpoint of the quotient of the moments' enclosures (`_moment_bound`); refused where E g^2 is not certified
+    positive."""
+    forms = _forms(fn, derivative)
+    closed = forms is not None and None not in (m := (forms.moment(2, r * r), forms.moment(4, r * r)))
+    if not derivative and (c := exact_second_moment(fn)) is not None and closed:
+        m = (r * r * c, m[1])
+    if closed:
+        if m[0] <= 0:
+            raise DerivationError(f"{_name(fn, derivative)}: kurtosis undefined: E g(x)^2 = 0 at input RMS {r:g}")
+        return m[1] / m[0] ** 2
+    (lo2, hi2), (lo4, hi4) = (_moment_bound(fn, p, r, derivative) for p in (2, 4))
+    if lo2 <= 0:
+        raise DerivationError(f"{_name(fn, derivative)}: kurtosis undefined: E g(x)^2 is not certified positive at "
+                              f"input RMS {r:g}")
+    return _midpoint((lo4 / hi2 ** 2, hi4 / lo2 ** 2))
 
 
 def act_kurtosis(fn: str, input_rms: float = 1.0) -> float:
-    """E fn(x)^4 / (E fn(x)^2)^2 for x ~ N(0, input_rms^2): the kurtosis of an activation's output (3 for the identity)."""
+    """E fn(x)^4 / (E fn(x)^2)^2 for x ~ N(0, input_rms^2): the kurtosis of an activation's output (3 for the identity),
+    `_kurtosis`; at input RMS 0 1 where fn(0) != 0, else the input's 3."""
     r = abs(input_rms)
     if r == 0:
         return 1.0 if float(_numpy(fn)(np.array(0.0))) else 3.0
-    m2 = act_moment(fn, 2, r)
-    return act_moment(fn, 4, r) / m2 ** 2 if m2 > 0 else 3.0
+    return _kurtosis(fn, r, derivative=False)
 
 
 def act_derivative_kurtosis(fn: str, input_rms: float = 1.0) -> float:
     """E fn'(x)^4 / (E fn'(x)^2)^2 for x ~ N(0, input_rms^2): the kurtosis factor a gradient picks up passing back through
-    an activation (independent factors multiply kurtoses; relu's 0/1 mask has 2)."""
+    an activation (independent factors multiply kurtoses; relu's 0/1 mask has 2), `_kurtosis`; 1 at input RMS 0."""
     r = abs(input_rms)
     if r == 0:
         return 1.0
-    m2 = _derivative_moment(fn, 2, r)
-    return _derivative_moment(fn, 4, r) / m2 ** 2 if m2 > 0 else 1.0
+    return _kurtosis(fn, r, derivative=True)
