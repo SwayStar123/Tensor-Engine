@@ -28,7 +28,7 @@ from tests.plants import certificate as plants
 from tools.derivation_certificate import ZOO, checked
 
 CREDIT = ("credit propagation_split", True)
-UNCREDITED = frozenset({CREDIT[0]})  # what-if: the rows read propagation_split, whose canonical built part no fixture states
+ACCEPTED_CREDIT = frozenset({CREDIT[0]})  # what-if: the rows read propagation_split, credited only under its unstated canonical built part
 needs_core = pytest.mark.skipif(not core.available(), reason="the verified core is not built (tools/build_core.py)")
 
 
@@ -782,7 +782,7 @@ def test_a_sum_of_uncorrelated_addends_has_an_exact_scale(same, edit, certified)
         lines = [line.replace(*edit) if " out=embed " in line else line for line in e.text.split("\n")]
         bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
         emitted = [certificate.Emitted("\n".join(lines), e.variables, bound, e.solution), *emitted[1:]]
-    verdicts = [v for r in checked(emitted, UNCREDITED) for v in r.verdicts.values()]
+    verdicts = [v for r in checked(emitted, ACCEPTED_CREDIT) for v in r.verdicts.values()]
     refused = [v for v in verdicts if "covers ln through" in v and "without exact divisor inputs" in v]
     assert verdicts and (all(v == "certified" for v in verdicts) if certified else refused == verdicts), verdicts
 
@@ -820,7 +820,7 @@ def test_a_sum_of_independent_lookups_is_sliced_by_their_joint_flip(second, join
                  for line in e.text.split("\n")]
         bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
         emitted = [certificate.Emitted("\n".join(lines), e.variables, bound, e.solution), *emitted[1:]]
-    verdicts = [v for r in checked(emitted, UNCREDITED) for v in r.verdicts.values()]
+    verdicts = [v for r in checked(emitted, ACCEPTED_CREDIT) for v in r.verdicts.values()]
     refused = [v for v in verdicts if "without exact divisor inputs" in v]
     assert verdicts and (all(v == "certified" for v in verdicts) if certified else refused == verdicts), verdicts
 
@@ -970,7 +970,7 @@ def test_an_average_decided_from_both_sides_has_its_values_exact_scale(dense_val
     """`Cert.exactOf`: a lookup-built average (both sides) passes its values' exact scale on, so the norm of the
     residual sum it joins is shown non-lazy; one over a dense input (above only) has none."""
     emitted = certificate.emit(lambda: derive_for(_summed_attention(dense_values=dense_values), ADAM))[1]
-    verdicts = [v for r in checked(emitted, UNCREDITED) for v in r.verdicts.values()]
+    verdicts = [v for r in checked(emitted, ACCEPTED_CREDIT) for v in r.verdicts.values()]
     refused = [v for v in verdicts if "covers ln_f through" in v and "without exact divisor inputs" in v]
     assert bool(refused) == dense_values, verdicts
 
@@ -1052,6 +1052,6 @@ def test_an_added_zero_init_parameter_passes_its_input_exact_scale(passes):
         lines = [re.sub(r" passes=\S+", " passes=-", line) if line.startswith("op ") else line for line in lines]
     bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
     emitted = [certificate.Emitted("\n".join(lines), e.variables, bound, e.solution)]
-    verdicts = [v for r in checked(emitted, UNCREDITED) for v in r.verdicts.values()]
+    verdicts = [v for r in checked(emitted, ACCEPTED_CREDIT) for v in r.verdicts.values()]
     refused = [v for v in verdicts if "covers ln_res through" in v and "without exact divisor inputs" in v]
     assert verdicts and (not refused if passes else refused == verdicts), verdicts

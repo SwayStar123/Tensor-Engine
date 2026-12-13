@@ -95,10 +95,8 @@ def _linked(op, before: tuple, after: tuple, pairs) -> list[list]:
     return links
 
 
-def _features(t, layout: tuple | None) -> dict[int, int]:
+def _features(t, layout: tuple) -> dict[int, int]:
     """Executed axis -> feature axis of ``t``: the layout's feature entries are its dims in order (else refused)."""
-    if layout is None:
-        raise UnlinkedAxes(f"{t.name}: no recorded executed layout")
     at = [i for i, a in enumerate(layout) if isinstance(a, Dim)]
     if tuple(layout[i] for i in at) != t.dims:
         raise UnlinkedAxes(f"{t.name}: layout {layout} does not hold its dims {t.dims} in order")
@@ -552,8 +550,7 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
             return tuple(held[p] for p in order) if order is not None else None
         try:
             if "physical_shape" in op.attrs:
-                _features(x, x.physical_layout)
-                _features(y, op.attrs["physical_shape"])
+                self.axis_links(op)         # an unrecorded layout reads as canonical where `axis_links` allows it
         except UnlinkedAxes:
             return None                     # an executed layout the links cannot read: no exact map
         pairs = row_major_kept(x.dims, y.dims)
