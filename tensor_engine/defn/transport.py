@@ -88,20 +88,25 @@ def mixing_bound(mixing, axis, depth):
     return None if op is None else of(op).mixing_bound(op, axis.name, depth)
 
 
-def bounded(op, source, count):
+def _certificate(op):
+    """The producer's evidence at this horizon. A ray changes both the defect and its statement."""
     from ..claims.core import attributing, shifted, unlogged
-    if source.dim != op.attrs["copy_axis"]:
-        return False
-    # Replay the producer's certificate, not a term of the consumer's exponent or its perturbation.
+    # Rechecking a producer is not a term of the consumer's exponent or its perturbation.
     with unlogged(), attributing(None), shifted(None):
-        bound = mixing_bound(op.inputs[1], source.dim, count)
+        return mixing_bound(op.inputs[1], op.attrs["copy_axis"], op.attrs["depth"])
+
+
+def bounded(op, source, count):
+    if source.dim != op.attrs["copy_axis"] or count != op.attrs["depth"]:
+        return False
+    bound = _certificate(op)
     return (bound is not None and bound.defect == op.attrs["defect"]
-            and bound.stated == op.attrs["mixing_bound"] and bound.doubly_stochastic == op.attrs["doubly_stochastic"])
+            and bound.doubly_stochastic == op.attrs["doubly_stochastic"])
 
 
 def _stated(self, op, assumptions=None):
     from ..primitives.hyper_residual import STREAM_CONSENSUS
-    return self.assumes + (STREAM_CONSENSUS,) + op.attrs["mixing_bound"]
+    return self.assumes + (STREAM_CONSENSUS,) + _certificate(op).stated
 
 
 def writes(stream, matrix, gate, branch):
