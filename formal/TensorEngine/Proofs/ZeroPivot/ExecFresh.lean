@@ -20,8 +20,12 @@ lemma card_zero_rows_le {k : ℕ} (G : Fin n → Fin k → ℝ) (c : Fin (2 * M)
   let Z := univ.filter fun i : Fin n => ∀ l, piPerp (cls mat tr) X G c i l = 0
   have hmem (i : Fin n) (hi : i ∈ Z) : (Pi.single i 1 : Fin n → ℝ) ∈ Submodule.span ℝ (q '' (U : Set (Fin k))) := by
     sorry
-  have hli : LinearIndependent ℝ (fun i : Z => (Pi.single (i : Fin n) 1 : Fin n → ℝ)) := by
+  have hli : LinearIndependent ℝ (fun i : Z => (Pi.single (i : Fin n) 1 : Fin n → ℝ)) :=
+    (Pi.basisFun ℝ (Fin n)).linearIndependent.comp _ Subtype.val_injective
+  have h1 : Fintype.card Z ≤ Module.finrank ℝ (Submodule.span ℝ (q '' (U : Set (Fin k)))) :=
     sorry
-  sorry
+  have h2 : Module.finrank ℝ (Submodule.span ℝ (q '' (U : Set (Fin k)))) ≤ k := by
+    sorry
+  simpa using h1.trans h2
 
 end TensorEngine.BorelFeedback
