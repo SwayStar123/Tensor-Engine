@@ -445,3 +445,20 @@ def test_a_join_preserves_its_new_feature_and_sums_the_peers_cotangent():
     assert scales.grad["first"] == scales.grad["joined"] + length
     total, = of(joined.producer).accumulations(joined.producer, scales)
     assert not total.forward and total.length == total.gain == length
+
+
+def test_transport_rechecks_the_producer_without_claiming_its_forward_bound_in_the_adjoint():
+    from tensor_engine import Assumptions
+    from tensor_engine.claims import COLUMN_SUBSTOCHASTIC_TRANSPORT, SINKHORN_EXECUTED
+    from tensor_engine.claims.core import claims_computed, claims_used
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.hyper_residual import conformance_graph
+
+    op = conformance_graph(eps=0.1).tensors["res"].producer
+    with claims_computed() as checked, claims_used() as used:
+        of(op).backward(op, [Mono()] * len(op.inputs), Mono(), None, Mono(), Assumptions())
+    assert SINKHORN_EXECUTED.name in checked
+    assert COLUMN_SUBSTOCHASTIC_TRANSPORT in used and SINKHORN_EXECUTED not in used
+    op.attrs["defect"] = None
+    with pytest.raises(DerivationError, match="theorem's actual labelled arguments"):
+        of(op)._rules(op)
