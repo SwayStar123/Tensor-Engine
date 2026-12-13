@@ -1,7 +1,6 @@
-/- `#check_credits`: every entry of the credit table the verified core reads (`Generated/Credit.lean`,
-   `Core/Credit.lean`) names theorems that exist, each stating exactly its claim's generated statement and using only
-   `propext`, `Classical.choice` and `Quot.sound`. Run by the package root (`TensorEngine.lean`), which imports every
-   claim's proofs. -/
+/- `#check_credits`: every entry of the credit table (`Generated/Credit.lean`) names theorems that exist, each stating
+   exactly its claim's generated statement and using only `propext`, `Classical.choice` and `Quot.sound`.
+   Run by the package root (`TensorEngine.lean`), which imports every claim's proofs. -/
 import Lean
 import TensorEngine.Generated.Credit
 

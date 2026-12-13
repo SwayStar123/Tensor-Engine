@@ -2732,8 +2732,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   Lean-credited for the row's side and its own conditions (`Core/Credit.lean`, `certified_credited`), from a generated
   table (`Generated/Credit.lean`, 274 claims) that `#check_credits` in `TensorEngine.lean` checks against each claim's
   `_holds` theorems (present, stating its generated statement, standard axioms only). Blocker family `credit <claim>`;
-  `tools/cert_whatif.py` ranks the credit targets. Strict 9 → 3: mlp's and lookup_mlp's six weight coefficients wait on
-  `propagation_split`, whose `identity_under` (`canonical built part`) is stated but no row's premise (`Rests`).
+  `tools/cert_whatif.py` ranks the credit targets. Strict 15 → 11: mlp's `mu[W_in]`, `sigma[W_out]` and
+  lookup_mlp's `mu[embed]`, `sigma[W_out]` wait on `propagation_split`, whose `identity_under` (`canonical built
+  part`) is stated but no row's premise (`Rests`).
 - **Adam MLP limits through AdamBatch (2026-12-13).** `adam_mlp_pw_limit`, `adam_mlp_t_steps_limit` and the nine relu
   claims are the batch limit at B = d = 1 read on K T coordinates (`AdamNet/Horizon.lean`: the K-horizon lemma, the
   trailing batch use is unread; `Programs/Adam/{BatchRows,NetBridge,Limit}`); `AdamRelu/{Ideal0,PivPos,PivRelu,

@@ -1,4 +1,4 @@
-"""The credit table the certificate checker reads (`Core/Credit.lean`), generated into `Generated/Credit.lean`.
+"""The claims' credit table for the certificate checker, generated into `Generated/Credit.lean`.
 Side and conditions come from the claim's declaration, not from Lean; `#check_credits` checks only the theorems."""
 from __future__ import annotations
 
