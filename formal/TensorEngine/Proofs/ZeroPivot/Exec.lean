@@ -59,7 +59,8 @@ lemma h1_coordinate (ν : Measure (Row K)) [IsProbabilityMeasure ν] (θ : Row L
   · have := hcoord t
     calc |t j| ≤ |t j - θ j| + |θ j| := by simpa using abs_add_le (t j - θ j) (θ j)
       _ ≤ _ := by simp only [pow_zero, mul_one]; linarith
-  · simp only [integral_const, measure_univ, ENNReal.toReal_one, smul_eq_mul, one_mul]
+  · have hu : ν.real Set.univ = 1 := by simp
+    simp only [integral_const, smul_eq_mul, hu, one_mul]
     exact (continuous_id.tendsto 0).mono_left nhdsWithin_le_nhds
   · exact (hcoord t).trans ht
 
