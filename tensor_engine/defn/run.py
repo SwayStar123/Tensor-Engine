@@ -152,8 +152,8 @@ def _spread(tensor, labels) -> _Value:
     """``tensor`` read with ``labels``: one axis each but a run of positions (a position label with no dim), which
     holds what the others leave."""
     run = [lab.sort == POSITION and lab.dim is None and lab.width is None for lab in labels]
-    rest = tensor.dim() - (len(labels) - sum(run))
-    return _Value(tensor, [(lab, rest if r else 1) for lab, r in zip(labels, run)])
+    rest = tensor.dim() - sum(lab.width or 1 for lab, r in zip(labels, run) if not r)
+    return _Value(tensor, [(lab, rest if r else lab.width or 1) for lab, r in zip(labels, run)])
 
 
 def _flat(x: _Value) -> list:

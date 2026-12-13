@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from tensor_engine.defn import counts, term
 from tensor_engine.graph import DENSE, Graph, Reduction
-from tensor_engine.primitives import of
+from tensor_engine.primitives import norm, of
 from tests.plants import guards
 
 
@@ -38,16 +38,29 @@ def _linear(rank: int):
     return of(op).defn(op)
 
 
-def _norm(axis: int = 3, gain: str = "e"):
-    """`Norm.defn` of a norm over ``e`` of an input (batch, positions, e, e), the reduction naming executed ``axis`` and
-    the gain's dim ``gain``."""
+def _norm(axis: int = 3, gain: str = "e", repeated: bool = True):
+    """A norm over ``e`` of an input (batch, positions, e[, e]), its reduction naming executed ``axis`` and its gain's
+    dim ``gain``."""
     g = Graph()
     e, other = g.dim("e"), g.dim("other")
-    x = g.input("x", (e, e), encoding=DENSE)
-    x.layout = ("batch", g.seq, e, e)
-    op = g.norm(x, "n", over=Reduction.of(g, (e,), "n", ((axis,), 4)), gain_dims=(e,)).producer
+    dims = (e, e) if repeated else (e,)
+    x = g.input("x", dims, encoding=DENSE)
+    x.layout = ("batch", g.seq, *dims)
+    op = g.norm(x, "n", over=Reduction.of(g, (e,), "n", ((axis,), len(dims) + 2)), gain_dims=(e,)).producer
     op.param.out_dims = ({"e": e, "other": other}[gain],)
-    return of(op).defn(op)
+    return op
+
+
+def _defn(axis: int = 3, gain: str = "e"):
+    return of(op := _norm(axis, gain)).defn(op)
+
+
+def _by_axis(axis: int):
+    return norm._by_axis(_norm(axis))
+
+
+def _by_extent(repeated: bool):
+    return norm._by_extent(_norm(3 if repeated else 2, repeated=repeated))
 
 
 # a layout placing a dim twice or not at all has no labelling (an unplaced feature would go unread)
@@ -55,8 +68,10 @@ PLANTS = {"tensor_engine.defn.term:laid_out": guards(_laid_out, ("dg",), [("dd",
           # a summed feature label naming no input or parameter slot has no coordinate to anchor
           "tensor_engine.defn.counts:forward_sums.<locals>.total": guards(_forward_sums, ("d",), [("g",)]),
           # a repeated dim's occurrence the reduction's named axis does not place has no labelling
-          "tensor_engine.primitives.norm:_labels": guards(_norm, (3,), [(1,)]),
+          "tensor_engine.primitives.norm:_by_axis": guards(_by_axis, (3,), [(1,)]),
+          # a repeated dim has no axis to read its occurrence from
+          "tensor_engine.primitives.norm:_by_extent": guards(_by_extent, (False,), [(True,)]),
           # a gain over dims the executed axes it broadcasts along do not hold has no labelling
-          "tensor_engine.primitives.norm:_gain_labels": guards(_norm, (3, "e"), [(3, "other")]),
+          "tensor_engine.primitives.norm:_gain_labels": guards(_defn, (3, "e"), [(3, "other")]),
           # an input with fewer dims than the parameter side it reads has no labelling of that side
           "tensor_engine.primitives.linear:Linear.defn": guards(_linear, (2,), [(1,)])}

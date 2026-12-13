@@ -262,6 +262,8 @@ def _by_extent(op) -> tuple[tuple, tuple, tuple, tuple]:
 
 
 def _by_axis(op) -> tuple[tuple, tuple, tuple, tuple]:
+    """`_labels` where the named axes are the executed ones: a run of adjacent reduced position axes is one label, any
+    other position axis its own."""
     x, reduction = op.inputs[0], op.attrs["over"]
     features = term.features(x.dims)
     layout = x.physical_layout
@@ -269,13 +271,22 @@ def _by_axis(op) -> tuple[tuple, tuple, tuple, tuple]:
     scales = {a: e.scale for e, a in zip(reduction.extents, axes) if isinstance(e, Count) and e.expr != "batch"}
     batch = next((e.scale for e in reduction.extents if isinstance(e, Count) and e.expr == "batch"), None)
     b = term.Label("b", term.BATCH, count=batch)
+    groups: list[list[int]] = []
+    for a in sorted(scales):
+        if groups and a == groups[-1][-1] + 1:
+            groups[-1].append(a)
+        else:
+            groups.append([a])
+    runs = {a: term.Label(f"p{g[0]}", term.POSITION, count=sum((scales[k] for k in g), ONE), width=len(g))
+            for g in groups for a in g}
 
     def position(k: int) -> "term.Label":
-        return term.Label(f"p{k}", term.POSITION, count=scales.get(k), width=1)
+        return runs.get(k) or term.Label(f"p{k}", term.POSITION, width=1)
     placed = None if layout is not None or reduction.axes is None else _placed(op, features, b, position)
     entries = placed or term.laid_out(x, features, b, position(1), position)
-    order = entries if scales or placed else term.laid_out(x, features, b)
-    over, named = [], []
+    merged = tuple(lab for k, lab in enumerate(entries) if k == 0 or lab != entries[k - 1])
+    order = merged if scales or placed else term.laid_out(x, features, b)
+    over, named = {}, {}
     for e, a in zip(reduction.extents, axes):
         lab = entries[a] if a < len(entries) else None
         held = lab is not None and (lab.sort == term.BATCH if isinstance(e, Count) and e.expr == "batch" else
@@ -283,9 +294,9 @@ def _by_axis(op) -> tuple[tuple, tuple, tuple, tuple]:
                                     lab.dim == e and lab.sort == term.FEATURE)
         if not held:
             raise ValueError(f"{op.output.name}: the executed axis {a} the reduction names does not hold {e}")
-        over.append(lab)
-        named.append(a if isinstance(e, Dim) and layout is not None else None)
-    return order, tuple(over), tuple(named), entries
+        over[lab] = None
+        named.setdefault(lab, a if isinstance(e, Dim) and layout is not None else None)
+    return order, tuple(over), tuple(named.values()), entries
 
 
 def _placed(op, features, b, position) -> tuple | None:
