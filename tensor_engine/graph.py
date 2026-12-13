@@ -36,6 +36,7 @@ class Dim:
     name: str
     size: Mono  # how the dimension grows, e.g. Mono.of(width=1)
     base_size: int | None = None  # exact size at the reference point (frontend traces record this)
+    built_gcd: int | None = field(default=None, repr=False, compare=False)    # a growing dim's extents' gcd over builds
 
     @property
     def extent(self) -> int | None:
@@ -473,7 +474,7 @@ class Graph:
         self.init_constants: dict[str, float] = {}      # a traced "const" base init's entry value
 
     # ----- declarations -------------------------------------------------------------
-    def dim(self, name: str, *, base_size: int | None = None, **axes: Number) -> Dim:
+    def dim(self, name: str, *, base_size: int | None = None, built_gcd: int | None = None, **axes: Number) -> Dim:
         """A feature dimension; ``dim("hidden", width=1)`` grows with width, ``dim("vocab")`` is fixed."""
         if name in self.dims:
             raise ValueError(f"duplicate dim {name!r}")
@@ -482,7 +483,7 @@ class Graph:
         if base_size is not None and (isinstance(base_size, bool) or not isinstance(base_size, int) or base_size <= 0):
             raise ValueError(f"dimension {name!r}: base_size must be a positive integer")
         _unreserved(f"dimension {name!r}", axes)
-        d = Dim(name, Mono.from_dict(axes), base_size)
+        d = Dim(name, Mono.from_dict(axes), base_size, built_gcd)
         self.dims[name] = d
         return d
 

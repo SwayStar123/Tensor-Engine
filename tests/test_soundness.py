@@ -331,7 +331,7 @@ def test_keyed_mix_reads_only_the_selected_pair_and_retained_feature():
     query_hits = (dv != 0).any(dim=(0, 2, 3, 4)).nonzero().flatten().tolist()
     feature_hits = (dv != 0).any(dim=(0, 1, 2, 3)).nonzero().flatten().tolist()
     got = pulled(site.model.graph, site.op, read)[1]
-    assert replace(got, features=()) == exactly(frozenset(query_hits))
+    assert replace(got, features=()) == replace(exactly(frozenset(query_hits)), every=False)
     assert got.features == ((rest, ((Fraction(feature_hits[0], dv.shape[-1]),
                                      Fraction(feature_hits[-1] + 1, dv.shape[-1])),)),)
 

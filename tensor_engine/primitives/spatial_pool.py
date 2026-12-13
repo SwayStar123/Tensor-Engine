@@ -6,7 +6,7 @@ from .. import provenance, rulelang
 from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..lipschitz import OpBound, const, feature_axes, least, no_rule, scaled
 from ..physical_layout import PhysicalLayout, factors, fixed_extent
-from ..index_maps import IndexMap, Map
+from ..index_maps import IndexMap, Map, keys_of
 from .base import first_order, Dependence, Primitive, Sums, passes, rescaled, same_axes
 from .position_reduce import fixed_reduction_dims, reduction_shape
 
@@ -148,7 +148,7 @@ class SpatialPool(Primitive):
         # backward reaches only each window's argmax, so only an average's windows cover
         config = op.attrs["spatial_pool"]
         covered = "max" not in config["kind"] and covers(config, op.attrs["input_shape"][2:])
-        return IndexMap((Map(("window", covered), "top"),), None)
+        return IndexMap((Map(("window", covered), keys_of(op), passes=True),), None)
 
     def axis_links(self, op):
         return same_axes(op, [0])

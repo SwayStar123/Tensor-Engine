@@ -100,12 +100,16 @@ class SpatialTransform(Gather, Primitive):
             return unknown(op)
         positions, keys = lead_axes(op.inputs[0], shape)
         if transform[0] != "roll":      # a pad (a crop) of trailing axes, a resize of the spatial ones (2 on)
-            return IndexMap((Map(_relation(transform, len(shape), positions), "top"),), None)
+            moved = set(_moved_axes(transform, len(shape)))
+            return IndexMap((Map(_relation(transform, len(shape), positions),
+                                 "top" if moved & set(keys) else "identity", passes=moved <= {*positions, *keys}),),
+                            None)
         rolled = set(_moved_axes(transform, len(shape)))
         if not rolled & {*positions, *keys}:
             return position_wise(op)
         return IndexMap((Map("permute" if rolled & set(positions) else "identity",
-                             "permute" if rolled & set(keys) else "identity"),), None)
+                             "permute" if rolled & set(keys) else "identity", passes=rolled <= {*positions, *keys}),),
+                        None)
 
     def layout_map(self, op, layout):
         # a constant resize, or a pad or crop by fixed amounts, shifts an extent by a constant factor or offset: the

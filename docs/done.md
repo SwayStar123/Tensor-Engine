@@ -2752,3 +2752,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Pivot lemmas shared** (2026-12-13, R10): `chol_stage`, `slope_ne`, `eg_zG_update_lt/self` are stated once in
   `GenX/PivotRow.lean`; the AdamBatch, NormAdam, Adam, Muon, MuonBatch, MlpT, AdamNet and StableDegree stage / slope
   copies are deleted, the row-update lemmas of the families kept as one-line instances.
+- **Certain reads at two levels** (2026-12-14, P470): the core no longer certifies a gradient that executes to zero
+  (cat then crop, roll, negative pad, regroups, unbind, stack slices, position folds, adaptive pools: 14 on the grid,
+  0 now). EVERY / SOMEWHERE reads, `whole`, `moves`, `covers`, fixed and scaled `regroups`; soundness proved against
+  a support model (`Proofs/Core/ReadsLevels.lean`, `ReadsTransfer.lean`, `ReadsRegroup.lean`), Allowed / Covers
+  deleted. Release coefficients unchanged; three premises newly cited.
