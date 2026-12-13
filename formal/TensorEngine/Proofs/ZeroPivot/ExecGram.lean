@@ -1,6 +1,7 @@
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Analysis.SpecialFunctions.Pow.Real
 import Mathlib.Data.Fintype.Card
+import Mathlib.Algebra.Order.Chebyshev
 
 open Finset
 
@@ -46,9 +47,21 @@ lemma sum_sq_eq_zero_of_few_violations (S : Finset ℕ) (u : Fin n → ℕ → �
     have := mul_le_mul_of_nonneg_left h4 hn'.le
     rwa [← mul_assoc, mul_inv_cancel₀ hn'.ne', one_mul] at this
   have h5 : (lam / 2) * B * n ≤ ∑ i, y i ^ 2 := by
-    have := mul_le_mul_of_nonneg_left hG hn'.le
-    rwa [← mul_assoc, mul_comm (n : ℝ) (lam / 2 * B), mul_assoc, ← mul_assoc, mul_comm (n : ℝ),
-      ← mul_assoc, mul_inv_cancel₀ hn'.ne', one_mul, mul_comm] at this
-  sorry
+    calc (lam / 2) * B * n ≤ ((n : ℝ)⁻¹ * ∑ i, y i ^ 2) * n := mul_le_mul_of_nonneg_right hG hn'.le
+      _ = ∑ i, y i ^ 2 := by field_simp
+  have h6 : ((lam / 2) * B * n) ^ 2 ≤ V.card * (B ^ 2 * (n * M)) := by
+    calc ((lam / 2) * B * n) ^ 2 ≤ (∑ i, y i ^ 2) ^ 2 :=
+          pow_le_pow_left₀ (by positivity) h5 2
+      _ = (∑ i ∈ V, y i ^ 2) ^ 2 := by rw [hsupp]
+      _ ≤ V.card * ∑ i ∈ V, (y i ^ 2) ^ 2 := h1
+      _ ≤ V.card * (B ^ 2 * (n * M)) := by
+          refine mul_le_mul_of_nonneg_left (h2.trans ?_) (Nat.cast_nonneg _)
+          exact mul_le_mul_of_nonneg_left h3 (by positivity)
+  have h7 : lam ^ 2 / 4 ≤ V.card / n * M := by
+    have hB2 : 0 < B ^ 2 * n := by positivity
+    have : (lam ^ 2 / 4) * (B ^ 2 * n * n) ≤ (V.card * M) * (B ^ 2 * n) := by nlinarith [h6]
+    rw [div_mul_eq_mul_div, le_div_iff₀ hn']
+    nlinarith [this, hB2]
+  linarith
 
 end TensorEngine.BorelFeedback
