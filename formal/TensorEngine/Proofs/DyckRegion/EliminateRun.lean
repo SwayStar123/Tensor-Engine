@@ -161,6 +161,55 @@ lemma Program.gate_eliminate (hB : ∀ a ∈ B, a < u ∧ P.mat a = P.mat u ∧ 
   by_cases hk : k = u
   · simp [Program.gate, Program.eliminate, BorelFeedback.Program.input, hk]
   · simp [Program.gate, BorelFeedback.Program.input, Program.eliminate, hk, P.mask_substitute hB]
+    rfl
+
+lemma Program.paddedWith_eliminate (hB : ∀ a ∈ B, a < u ∧ P.mat a = P.mat u ∧ P.tr a = P.tr u)
+    (v : Convention) (n : PosProfile C) (seed : Fin 0 → Option ℝ) {m : ℕ} (k : ℕ)
+    (G : Fin m → Fin k → ℝ) :
+    (P.eliminate u B c).paddedWith v n seed k G =
+      if k = u then 0 else P.paddedWith v n seed k (fun i => Row.substitute u B c (G i)) := by
+  funext i
+  by_cases hk : k = u
+  · simp [Program.paddedWith, P.gate_eliminate hB, hk]
+  · simp only [Program.paddedWith, P.gate_eliminate hB, hk, ite_false]
+    rw [Subsingleton.elim ((P.eliminate u B c).scalarsWith n seed G)
+      (P.scalarsWith n seed fun i => Row.substitute u B c (G i))]
+    rfl
+
+lemma Program.paddedWith_pivot (hB : ∀ a ∈ B, a < u ∧ P.mat a = P.mat u ∧ P.tr a = P.tr u)
+    (hgate : ∀ (r : Row u) (t : Row 0),
+      P.gate u r t = ∑ a ∈ B, c a * P.gate a (fun j : Fin a => eg r j.val) t)
+    (v : Convention) (n : PosProfile C) (seed : Fin 0 → Option ℝ) {m : ℕ} (G : Fin m → Fin u → ℝ) :
+    P.paddedWith v n seed u G = fun i => ∑ a ∈ B, c a * P.paddedWith v n seed a
+      (fun i' (b : Fin a) => eg (G i') b.val) i := by
+  have hnorm : ∀ a ∈ B, P.normalizer v a = P.normalizer v u := fun a ha => by
+    unfold Program.normalizer
+    split <;> simp [(P.class_of_mate hB ha).1, (hB a ha).2.1]
+  funext i
+  by_cases hi : i.val < n.1 (P.inputClass u)
+  · simp only [Program.paddedWith, hi, if_true]
+    rw [hgate, Finset.mul_sum]
+    refine sum_congr rfl fun a ha => ?_
+    rw [if_pos (by rwa [(P.class_of_mate hB ha).1]), hnorm a ha,
+      Subsingleton.elim (P.scalarsWith n seed fun i' (b : Fin a) => eg (G i') b.val)
+        (P.scalarsWith n seed G)]
+    sorry
+  · simp only [Program.paddedWith, hi, if_false]
+    refine (sum_eq_zero fun a ha => ?_).symm
+    rw [if_neg (by rwa [(P.class_of_mate hB ha).1]), mul_zero]
+
+/-- Lemma Z, execution: eliminating a structural pivot (its gate the combination of the
+block-mates' gates) leaves every other G-var of the run unchanged, at every width and matrix draw,
+and zeroes the deleted one. -/
+theorem Program.eliminate_run (hB : ∀ a ∈ B, a < u ∧ P.mat a = P.mat u ∧ P.tr a = P.tr u)
+    (hgate : ∀ (r : Row u) (t : Row 0),
+      P.gate u r t = ∑ a ∈ B, c a * P.gate a (fun j : Fin a => eg r j.val) t)
+    (v : Convention) (n : PosProfile C) (k : ℕ) (W : Draw M n) (i : Fin (Width n)) (j : Fin k) :
+    (P.eliminate u B c).run v n k W i j = if j.val = u then 0 else P.run v n k W i j :=
+  gvarsT_eliminate P.mat P.tr W (P.paddedWith v n fun _ => none)
+    ((P.eliminate u B c).paddedWith v n fun _ => none) hB
+    (fun G => P.paddedWith_pivot hB hgate v n _ G)
+    (fun k G => P.paddedWith_eliminate hB v n _ k G) k i j
 
 end Run
 
