@@ -68,20 +68,16 @@ lemma fresh_count {k : ℕ} (G : Fin n → Fin k → ℝ) (c : Fin (2 * M)) (p �
       let f : (Fin n → ℝ) → ℝ := fun e => ∑ l, e l * a l
       have hf : Measurable f := Finset.measurable_sum _ fun l _ => (measurable_pi_apply l).mul_const _
       have hlaw : (stdPi n).map f = gaussianReal 0 (∑ l, a l ^ 2).toNNReal := Stab.map_sum_gaussian a
-      letI : NullSingletonClass (gaussianReal 0 (∑ l, a l ^ 2).toNNReal) :=
+      let _ : NullSingletonClass (gaussianReal 0 (∑ l, a l ^ 2).toNNReal) :=
         nullSingletonClass_gaussianReal (Real.toNNReal_pos.2 hpos).ne'
       apply ae_iff.2
       have hset : {e | ¬ p i + L * projOut mat tr X G c k e i ≠ β i} = f ⁻¹' {(β i - p i) / L} := by
         ext e
-        simp only [Set.mem_setOf_eq, not_not, Set.mem_preimage, Set.mem_singleton_iff, f, a,
-          projOut_eq_piPerp]
-        constructor
-        · intro h
-          field_simp
-          linarith [h]
-        · intro h
-          field_simp at h
-          sorry
+        have hcomm : ∑ l, piPerp (cls mat tr) X G c i l * e l = f e :=
+          Finset.sum_congr rfl fun l _ => mul_comm _ _
+        simp only [Set.mem_ofPred_eq, not_not, Set.mem_preimage, Set.mem_singleton_iff,
+          projOut_eq_piPerp, hcomm, eq_div_iff hL]
+        constructor <;> intro h <;> linarith
       rw [hset, ← Measure.map_apply hf (measurableSet_singleton _), hlaw, measure_singleton]
   filter_upwards [hae] with e he
   refine (card_le_card fun i hi => ?_).trans (card_zero_rows_le mat tr X G c)
