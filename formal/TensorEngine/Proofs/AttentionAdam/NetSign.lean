@@ -125,4 +125,109 @@ lemma pL_vslot {a : Tg S} {t : ℕ} {k : Mt} {e : RE (Tg S) (Vc d)}
     rw [Net.pMat_not_use (Net.not_useAt_vslot v), Net.pMat_slot_use h] at hm
     exact Net.matIdx_ne_freshIdx _ _ hm.symm
 
+/-! ### The step-0 rows -/
+
+lemma plx_pRow (hc : Reg c) (u b : ℕ) : Plx fun ξ : Fin u → ℝ => (net c).pRow T u ξ b := by
+  dsimp only [Net.pRow, eg]
+  by_cases hb : b < u
+  · simp only [hb, ↓reduceDIte]
+    obtain ⟨L, p, hpl⟩ := LocPL.pl_at (locPL_comp_zGM ((net c).pMat T) (net c).pTr (fun _ => 1)
+      ((net c).idealPhi ((net c).Ostar T)) (jpl hc) ((net c).pTh T u) (Programs.pseudoLipschitz_coord ⟨b, hb⟩))
+    exact LocPL.of_pl hpl
+  · simp only [hb, ↓reduceDIte]
+    exact plx_const 0
+
+variable (c T) in
+/-- The readout coordinate of the limit row. -/
+abbrev rdK : Fin ((net c).K T) := ⟨(net c).vslot rdV, Net.vslot_lt_K T rdV⟩
+
+/-- A free init's limit row is its Gaussian coordinate. -/
+lemma pRow_vslot (v : Vc d) (ξ : Fin ((net c).K T) → ℝ) :
+    (net c).pRow T ((net c).K T) ξ ((net c).vslot v) = ξ ⟨(net c).vslot v, Net.vslot_lt_K T v⟩ :=
+  Net.uStar_vslot (Of := (net c).Ostar T) v ξ
+
+lemma reR_Hs_lim {Of : (net c).OuterFns} (t : ℕ) (p : Fin S) (ξ : Fin ((net c).K T) → ℝ) :
+    (net c).reR ((net c).uStar T Of ξ) ((net c).zStar T Of ξ) t (Hs c p) = tokLim c T p ξ :=
+  (reR_Hs _ _ t p).trans (sum_congr rfl fun a _ => by rw [Net.uStar_vslot])
+
+/-- The limit input of the step-0 transposed use is the readout coordinate: v_0 = ξ_rd. -/
+lemma inp_bO0 (ξ : Fin ((net c).K T) → ℝ) :
+    (net c).pInp T ((net c).K T) ((net c).slot .bO 0) ξ = ξ (rdK c T) := by
+  rw [Net.pInp, Net.inpM_stage net_wf (Net.slot_lt_K (Nat.zero_le T) _).le, Net.phiR_bwd ins_bO, Net.reR_vpar,
+    Net.vparR_zero]
+  exact pRow_vslot rdV ξ
+
+/-- The limit input of the step-0 W_V use at q is the token H_q. -/
+lemma inp_V (q : Fin S) (ξ : Fin ((net c).K T) → ℝ) :
+    (net c).pInp T ((net c).K T) ((net c).slot (.v q) 0) ξ = tokLim c T q ξ := by
+  rw [Net.pInp, Net.inpM_stage net_wf (Net.slot_lt_K (Nat.zero_le T) _).le, Net.phiR_fwd (ins_v q), reR_Hs]
+  exact sum_congr rfl fun a _ => by rw [pRow_vslot]
+
+lemma row_V (hc : Reg c) (q : Fin S) (ξ : Fin ((net c).K T) → ℝ) :
+    (net c).pRow T ((net c).K T) ξ ((net c).slot (.v q) 0) =
+      ∑ j : Fin ((net c).K T), (net c).pL T ((net c).slot (.v q) 0) j * ξ j :=
+  Net.pRow_chol_none (jpl hc) (Net.slot_lt_K (Nat.zero_le T) _) (no_opp_v q) ξ
+
+lemma row_Y0 (hc : Reg c) (p : Fin S) (ξ : Fin ((net c).K T) → ℝ) :
+    (net c).pRow T ((net c).K T) ξ ((net c).slot (.Y p) 0) =
+      ∑ j : Fin ((net c).K T), (net c).pL T ((net c).slot (.Y p) 0) j * ξ j :=
+  Net.pRow_chol_none (jpl hc) (Net.slot_lt_K (Nat.zero_le T) _) (no_opp_Y0 p) ξ
+
+/-- The step-1 W_O row at p: the linear part and one Onsager term through the step-0 transposed use. -/
+lemma row_Y1 (hc : Reg c) (hT : 1 ≤ T) (p : Fin S) (ξ : Fin ((net c).K T) → ℝ) :
+    (net c).pRow T ((net c).K T) ξ ((net c).slot (.Y p) 1) =
+      ∑ j : Fin ((net c).K T), (net c).pL T ((net c).slot (.Y p) 1) j * ξ j +
+        (net c).pCov T ((net c).slot (.Y p) 1) ((net c).slot .bO 0) * (net c).pDir T ξ ((net c).slot .bO 0) :=
+  Net.pRow_chol_one (jpl hc) (Net.slot_lt_K hT _) (slot_bO_lt_Y1 p) (cls_bO_opp_Y1 p) (opp_Y1 p) ξ
+
+lemma slot_lt_K0 (a : Tg S) : (net c).slot a 0 < (net c).K T := Net.slot_lt_K (Nat.zero_le T) a
+
+/-- E[ξ_t v_0] = 0 off the readout coordinate: the covariance of the transposed use with any other coordinate. -/
+lemma pCov_bO0 {t : ℕ} (ht : t < (net c).K T) (hne : t ≠ (net c).vslot rdV) :
+    (net c).pCov T ((net c).slot .bO 0) t = 0 := by
+  change ∫ ξ, eg ξ t * (net c).pInp T ((net c).K T) ((net c).slot .bO 0) ξ ∂(stdPi ((net c).K T)) = 0
+  simp_rw [inp_bO0, GenX.eg_fin _ ht]
+  rw [integral_coord_mul, ite_eq_right fun h => hne (congrArg Fin.val h)]
+
+/-- **The step-0 transposed row is its own coordinate**: v̂_0 = L ξ_(bO 0). -/
+lemma row_bO0 (hc : Reg c) (ξ : Fin ((net c).K T) → ℝ) :
+    (net c).pRow T ((net c).K T) ξ ((net c).slot .bO 0) =
+      (net c).pL T ((net c).slot .bO 0) ((net c).slot .bO 0) * ξ ⟨_, slot_lt_K0 .bO⟩ := by
+  rw [Net.pRow_chol (jpl hc) (slot_lt_K0 .bO)]
+  have h2 : (∑ t : Fin ((net c).K T), if cls ((net c).pMat T) (net c).pTr t =
+      oppClass ((net c).pMat T) (net c).pTr ((net c).slot .bO 0) then
+        (net c).pCov T ((net c).slot .bO 0) t * (net c).pDir T ξ t else 0) = 0 := sum_eq_zero fun t _ => by
+    split_ifs with h
+    · obtain ⟨hm, -⟩ := (cls_eq_opp_iff _ _).1 h
+      rw [pCov_bO0 t.isLt (fun e => ?_), zero_mul]
+      rw [e, Net.pMat_not_use (Net.not_useAt_vslot _), Net.pMat_bwd T ins_bO] at hm
+      exact Net.matIdx_ne_freshIdx _ _ hm.symm
+    · rfl
+  rw [h2, add_zero, sum_eq_single (⟨_, slot_lt_K0 .bO⟩ : Fin ((net c).K T)) (fun j _ hj => ?_) (by simp)]
+  have hj' : (j : ℕ) ≠ (net c).slot .bO 0 := fun e => hj (Fin.ext e)
+  rcases lt_or_gt_of_ne hj' with h | h
+  · rw [Net.pL, cholRec_lt_ne _ _ h (cls_bO_first _ h), zero_mul]
+  · rw [Net.pL, cholRec_gt _ _ h, zero_mul]
+
+/-- dir_(bO 0) = λ v_0. -/
+lemma dir_bO0 (hc : Reg c) (ξ : Fin ((net c).K T) → ℝ) :
+    (net c).pDir T ξ ((net c).slot .bO 0) =
+      GenX.pg ((net c).thStar T ((net c).Ostar T)) 3 ((net c).slot .bO 0) ((net c).slot .bO 0) * ξ (rdK c T) := by
+  unfold Net.pDir
+  rw [GenX.sg_eq_lam_resU _ _ _ _ _ (jpl hc) (slot_lt_K0 .bO)]
+  unfold resU
+  change _ * ((net c).pInp T ((net c).K T) ((net c).slot .bO 0) ξ - _) = _
+  rw [inp_bO0]
+  congr 1
+  rw [sub_eq_self]
+  exact sum_eq_zero fun v _ => ite_eq_right fun h => cls_bO_first _ v.isLt h
+
+/-- λ_(bO 0) = 1/L_(bO 0). -/
+lemma lam_bO0 (hc : Reg c) (hT : 1 ≤ T) (p : Fin S) :
+    GenX.pg ((net c).thStar T ((net c).Ostar T)) 3 ((net c).slot .bO 0) ((net c).slot .bO 0) =
+      ((net c).pL T ((net c).slot .bO 0) ((net c).slot .bO 0))⁻¹ := by
+  rw [Net.pg_lam (jpl hc) (slot_lt_K0 .bO),
+    ite_eq_left ⟨(net c).slot (.Y p) 1, mem_Ioo.2 ⟨slot_bO_lt_Y1 p, Net.slot_lt_K hT _⟩,
+      by rw [Net.pMat_fwd T (ins_Y p), Net.pMat_bwd T ins_bO]⟩]
+
 end TensorEngine.Programs.AttentionAdam.AsNet

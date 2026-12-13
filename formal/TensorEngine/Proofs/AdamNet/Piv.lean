@@ -228,6 +228,13 @@ lemma pL_diag (hφ : JointPL (net.idealPhi (net.Ostar T))) {a : ℕ} (ha : a < n
     net.pL T a a = GenX.pg (net.thStar T (net.Ostar T)) 0 a a :=
   (GenX.pg_star_chol _ _ _ _ hφ ha le_rfl).symm
 
+/-- The stored inverse slope of a slot: 1/L when a later slot uses its matrix, else 0. -/
+lemma pg_lam (hφ : JointPL (net.idealPhi (net.Ostar T))) {s : ℕ} (hs : s < net.K T) :
+    GenX.pg (net.thStar T (net.Ostar T)) 3 s s =
+      if usedLater (net.pMat T) (net.K T) s then (net.pL T s s)⁻¹ else 0 := by
+  rw [pL_diag hφ hs]
+  exact GenX.pg_star_lam _ _ _ _ _ hφ hs
+
 /-- **The Cholesky identity at the top stage**: Σ_j L_aj L_bj = Γ_ab within a class, the earlier pivot nonzero. -/
 lemma pL_inner {a b : ℕ} (ha : a < net.K T) (hb : b < net.K T)
     (hcl : cls (net.pMat T) net.pTr a = cls (net.pMat T) net.pTr b) (hp : net.pL T (min a b) (min a b) ≠ 0) :
