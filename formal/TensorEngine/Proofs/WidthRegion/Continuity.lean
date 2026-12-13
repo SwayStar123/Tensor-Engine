@@ -280,4 +280,56 @@ lemma stilt_sq_integral_le (m : ℝ) {σ2 σ2' : ℝ≥0} (hσ' : σ2' ≠ 0) (h
         rw [integral_const_mul, hpoly]
         ring
 
+
+/-- Shrinking the variance moves the Gaussian average by at most √(3/2)(σ²/σ'² - 1) times the second moment
+    taken under the wider law. -/
+lemma psi_scale {v : ℝ → ℝ} {m : ℝ} {σ2 σ2' : ℝ≥0} (hσ' : σ2' ≠ 0) (hle : σ2' ≤ σ2)
+    (hv : MemLp v 2 (gaussianReal m σ2)) :
+    |Psi v m σ2' - Psi v m σ2| ≤
+      √(∫ x, v x ^ 2 ∂gaussianReal m σ2) * (√(3 / 2) * ((σ2 : ℝ) / σ2' - 1)) := by
+  have hσ : σ2 ≠ 0 := fun h0 => hσ' (le_antisymm (h0 ▸ hle) bot_le)
+  have h2' : (0 : ℝ) < σ2' := NNReal.coe_pos.2 (pos_iff_ne_zero.2 hσ')
+  have hle' : (σ2' : ℝ) ≤ σ2 := hle
+  have htr := gaussian_density_transfer hσ hσ' (stilt_pdf m hσ hσ') v
+  unfold Psi
+  rw [htr]
+  have hbound : ∀ x, ‖stilt m σ2 σ2' x‖ ≤ √((σ2 : ℝ) / σ2') := by
+    intro x
+    have hb : Real.exp (-((x - m) ^ 2 * (1 / (σ2' : ℝ) - 1 / σ2) / 2)) ≤ 1 := by
+      apply Real.exp_le_one_iff.2
+      have : 0 ≤ 1 / (σ2' : ℝ) - 1 / σ2 := sub_nonneg.2 (one_div_le_one_div_of_le h2' hle')
+      have : 0 ≤ (x - m) ^ 2 * (1 / (σ2' : ℝ) - 1 / σ2) / 2 := by positivity
+      linarith
+    unfold stilt
+    rw [Real.norm_eq_abs, abs_of_nonneg (by positivity)]
+    calc √((σ2 : ℝ) / σ2') * Real.exp _ ≤ √((σ2 : ℝ) / σ2') * 1 :=
+          mul_le_mul_of_nonneg_left hb (Real.sqrt_nonneg _)
+      _ = _ := mul_one _
+  have hSm : MemLp (stilt m σ2 σ2') 2 (gaussianReal m σ2) :=
+    MemLp.of_bound (measurable_stilt m σ2 σ2').aestronglyMeasurable _
+      (Filter.Eventually.of_forall hbound)
+  have hρv : Integrable (fun x => stilt m σ2 σ2' x * v x) (gaussianReal m σ2) := hSm.integrable_mul hv
+  have hvi : Integrable v (gaussianReal m σ2) := hv.integrable one_le_two
+  have hdiff : ∫ x, stilt m σ2 σ2' x * v x ∂gaussianReal m σ2 - ∫ x, v x ∂gaussianReal m σ2 =
+      ∫ x, (stilt m σ2 σ2' x - 1) * v x ∂gaussianReal m σ2 := by
+    rw [← integral_sub hρv hvi]
+    congr 1
+    funext x
+    ring
+  rw [hdiff]
+  have hcs := integral_mul_le_sqrt (f := fun x => stilt m σ2 σ2' x - 1) (g := v)
+    (hSm.sub (memLp_const 1)) hv
+  refine hcs.trans ?_
+  rw [mul_comm]
+  refine mul_le_mul_of_nonneg_left ?_ (Real.sqrt_nonneg _)
+  have hr : 0 ≤ (σ2 : ℝ) / σ2' - 1 := by
+    have : 1 ≤ (σ2 : ℝ) / σ2' := by
+      rw [le_div_iff₀ h2']
+      linarith
+    linarith
+  calc √(∫ x, (stilt m σ2 σ2' x - 1) ^ 2 ∂gaussianReal m σ2)
+      ≤ √(3 / 2 * ((σ2 : ℝ) / σ2' - 1) ^ 2) := Real.sqrt_le_sqrt (stilt_sq_integral_le m hσ' hle)
+    _ = √(3 / 2) * ((σ2 : ℝ) / σ2' - 1) := by
+        rw [Real.sqrt_mul (by norm_num), Real.sqrt_sq hr]
+
 end TensorEngine.WidthRegion
