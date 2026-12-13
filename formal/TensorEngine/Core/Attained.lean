@@ -224,7 +224,9 @@ end
     nonzero, nothing to cancel (`Proofs/Core/Lookup.lean`), so every term of the claim's bound is attained. -/
 def oneHotUpdate (c : Cert) (g : GOp) (r : Generated.Reading) : Bool :=
   let factors := ((r.role.splitOn ": ").getLast?.getD r.role).splitOn "+"
-  let some name := (operandNames g).head? | false
+  match (operandNames g).head? with
+  | none => false
+  | some name =>
   let input := "x" ++ name
   r.claim == Claims.SIGN_UPDATE_COHERENCE.name && r.direction == "delta" &&
     Lookup.selects (produced c) g.ins g.encs &&
