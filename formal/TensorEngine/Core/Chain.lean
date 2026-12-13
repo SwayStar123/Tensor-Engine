@@ -1,5 +1,6 @@
 /- Checking a derivation in solve order: the row checker (`Core/Cert.lean`) and pin checker (`Core/Pins.lean`). -/
 import TensorEngine.Core.Cert
+import TensorEngine.Core.NetsorLimit
 import TensorEngine.Core.Pins
 
 namespace TensorEngine.Core.Cert
@@ -24,7 +25,7 @@ def answer (text : String) (whatIf : List String := []) : Except String String :
     throw s!"cert-whatif: no what-if accepts family '{f}'"
   let cs ← (text.splitOn "\nsolve\n").mapM fun block => do
     let c := { (← parse block) with whatIf }
-    pure { c with updated := attainedUpdates c }
+    pure (Netsor.withLimit { c with updated := attainedUpdates c })
   return "\nsolve\n".intercalate ((chain cs).map fun s => "\n".intercalate (report s))
 
 end TensorEngine.Core.Cert

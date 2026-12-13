@@ -401,7 +401,7 @@ private theorem termRow_deduct {a : String} {t : Exp} (i : ℕ) (h : termRow a t
 private theorem forward_demand {j i : ℕ} {g : GOp} {ps : List (Row × Row)} {p : Row × Row}
     (ht : forwardTerms c rs j g = .ok ps) (hp : p ∈ ps) :
     ∃ k ∈ recipeCalls c "F" j "forward", ∃ what rp,
-      .ok ⟨what, rp, some i, deduct p.1 i, deduct p.2 i, []⟩ ∈ demands lower c rs i "F" k := by
+      .ok ⟨what, rp, some i, true, deduct p.1 i, deduct p.2 i, []⟩ ∈ demands lower c rs i "F" k := by
   simp only [forwardTerms, bind, Except.bind] at ht
   split at ht
   · cases ht
