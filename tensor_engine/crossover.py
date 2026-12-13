@@ -22,12 +22,18 @@ from .exponents import Mono
 from .graph import Dim, Op, Tensor
 from .intervals import DOWN, INF, ONE, UP, ZERO, I, exp, exp_bounds, expm1_bounds, ln_bounds, neg_log1m_bounds
 
+_UNIT_READING = ("where a claim does not fix its terms' constants (no `Claim.term_constants`), or its leading and "
+                 "dropped terms differ in an argument that is not a count (a scale, a built share), that part of the "
+                 "crossover is read at 1: the terms are taken equal where their exponent readings are, with every "
+                 "count at its base value and every other argument at 1")
 UNIT_CROSSOVER_CONSTANT = Stated(
     "unit crossover constant",
-    "Where a claim does not fix its terms' constants (no `Claim.term_constants`), or its leading and dropped terms "
-    "differ in an argument that is not a count (a scale, a built share), that part of a crossover is read at 1: the "
-    "terms are taken equal where their exponent readings are, with every count at its base value and every other "
-    "argument at 1. It locates where a derived exponent is measurable, not the exponent.")
+    "For a floored divisor's crossover, " + _UNIT_READING + ". That location decides at which sizes the coefficients "
+    "its rows feed are emitted. It is stated derivation-wide, not on the rules whose fields it gates.")
+DIAGNOSTIC_CROSSOVER_CONSTANT = Stated(
+    "diagnostic crossover constant",
+    "For any other crossover, " + _UNIT_READING + ": it locates where a derived exponent is measurable, not the "
+    "exponent.", convention=True)
 
 Key = tuple[str, str]      # (quantity, tensor): a derivation row
 FLOORED_DIVISOR = "floored divisor"     # `Crossover.claim` of a divisor's branch change (`solve._eps_crossovers`)
@@ -65,7 +71,7 @@ class Crossover:
     to the base build where they are equal (None: unknown; inf: saturated, past the largest float);
     ``kind``: `Claim.terms_kind` or "coverage"; ``constant``: the terms' constants' ratio there (the rank reading's:
     the lag lift L, `calculus.LAG_LIFT`; None: not derived, read as 1); ``unit``: the non-count arguments the terms
-    differ in, read at 1 (both `UNIT_CROSSOVER_CONSTANT`); ``under``: what it rests on; ``conservative``: ``crossover`` is an
+    differ in, read at 1 (both `unit_constant`); ``under``: what it rests on; ``conservative``: ``crossover`` is an
     upper bound; ``regime``: the optimizer steps it bounds (`REGIMES`, `applies`); ``span``: a finite law's step-one
     interval for it (`finite_width.declare`; (0, inf): undetermined, ``crossover`` None, else its upper end), ratios
     before which are crossed (`crossed_by`); ``others``: the other counts its location reads (moving along ``axis``,
@@ -204,9 +210,21 @@ class Crossover:
         return any(s.check in PREMISE_CHECKS for s in self.under)
 
     @property
+    def unit_constant(self) -> Stated | None:
+        """What locating it with undetermined constants at 1 rests on: a premise for a floored divisor, whose location
+        gates emission, else a convention (None: its constants are derived)."""
+        if self.span is not None or (self.constant is not None and not self.unit):
+            return None
+        return UNIT_CROSSOVER_CONSTANT if self.claim == FLOORED_DIVISOR else DIAGNOSTIC_CROSSOVER_CONSTANT
+
+    @property
     def stated(self) -> tuple[Stated, ...]:
-        unit = self.span is None and (self.constant is None or self.unit)
-        return self.under + ((UNIT_CROSSOVER_CONSTANT,) if unit else ())
+        return self.under + tuple(s for s in (self.unit_constant,) if s and not s.convention)
+
+    @property
+    def conventions(self) -> tuple[Stated, ...]:
+        """The engine conventions its location reads (`Stated.convention`): no premise on the model."""
+        return tuple(s for s in (self.unit_constant,) if s and s.convention)
 
     def __str__(self) -> str:
         def base(c):
@@ -246,16 +264,16 @@ PROBE = Fraction(1, 1024)     # the infinitesimal probe's share of a crossover's
 CROSSOVER_PROBE = Stated(
     "crossover probe",
     "A crossover's reach (`Derivation.crossover_reach`) is read off the derivation's sweep with the claim's value "
-    "probed down and up by 1/1024 of its gap and down by the whole gap: a row's response is taken monotone between "
+    f"probed down and up by {PROBE} of its gap and down by the whole gap: a row's response is taken monotone between "
     "the probes and linear over the small ones, so their signs give its direction and their common slope its "
     "coefficient; a raised sweep that does not settle is hopped (`CYCLE_RATE`), or, where its rows do not grow "
-    "periodically, read for its sign only. Where the two small probes move a row by different amounts (a breakpoint), "
-    "the coefficient is not derived.")
+    "periodically, read for its sign only. Where the two small probes move a row by different amounts (a "
+    "breakpoint), the coefficient is not derived.", convention=True)
 CYCLE_RATE = Stated(
     "crossover cycle rate",
     "A raised probe lifting a cycle of gain 1 has no fixed point; hopped from the derived one, a row on the cycle "
     "grows by mu per hop, recorded by convention as its coefficient. The row sums its passes through the cycle "
-    "(`PATH_MIX`), whose law reads the gaps, not mu.")
+    "(`PATH_MIX`), whose law reads the gaps, not mu.", convention=True)
 PATH_MIX = Stated(
     "crossover path mix",
     "A tied or cyclic row (`Reach.mixed`) sums paths V_i, each reading every crossover k reaching the row (a tie's "
@@ -582,6 +600,11 @@ def coverage_max_ratio(c: Crossover, tolerance: float) -> float | None:
 def stated(found: Iterable[Crossover]) -> tuple[Stated, ...]:
     """The assumptions the crossovers ``found`` rest on."""
     return tuple(dict.fromkeys(s for c in found for s in c.stated))
+
+
+def conventions(found: Iterable[Crossover]) -> tuple[Stated, ...]:
+    """The conventions the crossovers ``found`` are located under (`Crossover.conventions`)."""
+    return tuple(dict.fromkeys(s for c in found for s in c.conventions))
 
 
 def crossovers(tensor: str, quantity: str, reads, counts: tuple[BaseCount, ...]) -> list[Crossover]:

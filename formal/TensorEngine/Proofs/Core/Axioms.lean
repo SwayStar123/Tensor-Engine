@@ -1,17 +1,20 @@
 /- Axiom checks of the verified core's soundness (`tests/test_core.py` reads them: only `propext`,
    `Classical.choice`, `Quot.sound`). -/
 import TensorEngine.Proofs.Core.Cert
+import TensorEngine.Proofs.Core.Box
 import TensorEngine.Proofs.Core.Coherence
 import TensorEngine.Proofs.Core.Divisor
 import TensorEngine.Proofs.Core.Gradient
 import TensorEngine.Proofs.Core.Lookup
-import TensorEngine.Proofs.Core.Meaning
 import TensorEngine.Proofs.Core.MomentActs
 import TensorEngine.Proofs.Core.Orthogonal
 import TensorEngine.Proofs.Core.Overlap
+import TensorEngine.Proofs.Core.NetsorPivots
+import TensorEngine.Proofs.Core.NetsorSound
 import TensorEngine.Proofs.Core.Parity
 import TensorEngine.Proofs.Core.Product
 import TensorEngine.Proofs.Core.Prune
+import TensorEngine.Proofs.Core.ReadsMask
 import TensorEngine.Proofs.Core.ReadsPull
 import TensorEngine.Proofs.Core.Separable
 import TensorEngine.Proofs.Core.Share
@@ -40,6 +43,12 @@ namespace TensorEngine.Orthogonal
 #print axioms convex_gram_lower
 
 end TensorEngine.Orthogonal
+namespace TensorEngine.Core.Box
+
+#print axioms corner_sound
+#print axioms corner_init
+
+end TensorEngine.Core.Box
 
 namespace TensorEngine.Core.Scale
 
@@ -75,6 +84,10 @@ end TensorEngine.Core.Scale
 
 namespace TensorEngine.Core.Time
 
+#print axioms sval_stepOrder
+#print axioms sval_compact
+#print axioms sval_merge
+#print axioms round_roundTrip
 #print axioms sval_unitShift
 #print axioms wf_unitShift
 #print axioms unitShift_ops
@@ -192,6 +205,14 @@ namespace TensorEngine.Core.Product
 #print axioms decide_sound
 
 end TensorEngine.Core.Product
+namespace TensorEngine.Core.Netsor
+
+#print axioms compile_sound
+#print axioms Prog.rows_converge
+#print axioms Prog.pivots
+#print axioms Prog.noKink
+
+end TensorEngine.Core.Netsor
 
 namespace TensorEngine.Core.Coherence
 
@@ -297,6 +318,10 @@ namespace TensorEngine.Core.Reads
 #print axioms floorCmp_atLeast
 #print axioms floorCmp_values
 #print axioms atLeastAt_sound
+#print axioms maskLag_sound
+#print axioms flow_sound
+#print axioms demand_sound
+#print axioms weights_sound
 #print axioms join_sound
 #print axioms combine_sound
 #print axioms seedAt_sound

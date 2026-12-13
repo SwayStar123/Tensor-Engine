@@ -1,4 +1,14 @@
 # Done
+- **Raised box corner (2026-12-12).** The interval read's lower corner is max(init, the attained change) where the
+  input passes `onset.rows_recur`, decided in the core (`Core/Box.lean`, `corner_sound`); copy-sum
+  `readout_norm` derives, Model C keeps its n^1/2.
+- **Master reds after #750 (2026-12-12).** `setup_plan` raises a rule's own branch refusal instead of asking for
+  `apply_multipliers` on a build past an underived crossover (from #733; fixes `test_depthmix`). A change's
+  verification short of the whole suite now includes `tests/test_behaviour_dump.py` (the release replicas' goldens).
+  Demos predictions regenerated: no prediction moves; the dense Engine arm states 19 more premises (#670, O1, R0
+  floor bound). The frozen execution record holds `Rule.assumes` and `memory_class` (#749 reads them) and is
+  re-frozen; the root import no longer loads scipy.optimize (#692). The schedule program's explicit fixed-memory
+  statements (stationary undetermined, skew below sqrt(D)) again win over its reading-derived refusals (lost in #749).
 - **G5 VarDim Borel feedback (2026-12-12).** Balanced and directed width limits, rank stability, controlled and
   linear/quadratic rank-free forms, and the square case via one class (`Proofs/BorelFeedback/VarDim/`).
 - **G9 Borel VarDim rates (2026-12-12).** Moment-free polynomial tails with transposes, forward controlled tails,
@@ -2551,8 +2561,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   Q = 2^18, n_out >= 4096: eps = 0.177 at failure 10^-6 (smallest certified 0.17693). Read by no rule yet.
 - **Undecided is not failed (2026-12-13).** `Decision.UNDECIDED` (product-scale budgets, Theorem 8's boundary
   avoidance) emits no `decided` line, so the statement stands; a FAILED (refuted) record still overrides it (plant).
-  A lower replay's upper-only and op-unattained claims must be shown attained (`Replayed.upperOn`), which refuses
-  attend's attained change (R0 todo). mlp strict 9 of 9.
+  A lower replay's upper-only and op-unattained claims and its passthrough rows must be shown attained
+  (`Replayed.upperOn`; plants: a re-selecting route, a crop), which refuses attend's attained change (R0 todo); a
+  premise refuted at its op gets no `stated` line there. mlp strict 9 of 9.
 - **Certificate premise bugs (2026-12-11, assumption-calculus §6/§7 stage 0).** The core reads gain helpers' claims
   (refusing a helper that does not evaluate) and scopes premises an op's own hooks state to that op (`stated <p>
   <op>`; a parameter's set to its uses). New links: `propagation_split` → `SPLIT_DRAW_LAW` (restated for
@@ -2677,6 +2688,19 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Channels-first index maps (2026-12-12, P0.14).** Pool, crop, roll, nearest resize and spatial unfold read
   positions over the grid (`counts.position_axes`, one reading with the oracle); window cover proved at every shape
   (`spatial_pool.covers`, differential test against executed pools). `test_soundness` REFUTED: pool, crop, roll gone.
+- **P475 refereed and implemented; pool's shared-Gram stream stays refused (2026-12-12, O17(a)).** P471's reduction
+  evaluated by P475's certificate (C1-C3) encloses W_z's E tr(JCJC) to ≤ 2e-4 in 1-2 s and passes execution (commit
+  4e00843), but SGD's W_v / W_out / W_in gains read 0.85-0.87 at logit RMS ≥ 1:
+  they need E pᵀCp and mixed-level Gram moments (P476). Not shipped.
+- **Sinkhorn's first step certified (2026-12-12, O17(a)).** `sinkhorn_moments` encloses the executed map's
+  moments over Gaussian logits (n = 4, T ≥ 20, eps ≤ 1e-6, RMS ≤ 0.05): exact σ^2k (k ≤ 5) by P474's integer-node
+  cubature plus its majorant and Gaussian-complement remainder, in arb; E[J^T S J] for any cotangent S, E√q and E q²
+  for invariant S. Matches execution (Adam: W_res 0.98, E_r 1.03, embed 0.99; SGD within 3 %); 11 s per (T, eps),
+  cached. Muon still refuses there: the logits' gradient is correlated along the streams (`_law_entries`).
+- **The onset recurrence's state crosses rounds unchanged, proved (2026-12-13, `hN`).** Python echoes the core's own
+  state text, and parse ∘ show is the identity on every state a round emits (`round_roundTrip`), so `staircase_feedback`
+  no longer assumes it; carried orders are compacted in the core by certified equalities (`sval_compact`,
+  `sval_stepOrder`), 1.5x to over 100x faster per round on multi-term histories. Release rules unchanged (182).
 - **Adam's betas refused at b2 <= b1^2 (2026-12-12, todo B1 C4).** `check_betas` refuses
   0 < b2 <= b1^2 (exactly) for the Adam family (AdEMAMix and Graft through their inner step), Shampoo (total
   exponent 1/2) and SOAP (`adam_direction_bound` (a), `BetaUniformStep`), also on stock groups (their rule's
@@ -2706,3 +2730,36 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   change of an operand with none is absent; an acting rule's parts and emissions are classified by their route
   (`directRoutes`). gpt's wte / wpe calls are attained; they now stop at `ownPaths` (their update's gradient path is
   not shown attained), and the first blocker is `ln2_0`'s non-lazy row.
+- **DeepSeek-V4.1's Adam eps all sized, its derivation in the staircase class (2026-12-12).** A key mask's visible keys
+  are a proved lag (`maskLag_sound`) and a masked score places its operands only through whole-row readers with live,
+  separate operands (`flow_sound`, `demand_sound`): 83 of 83 eps sized (was 68), eight of them smaller (findings
+  2026-12-12, orders derived twice and measured), `core.time_class` true on both brackets. No eps master sized is lost
+  (1,472 parameter readings over the zoo, grid, community and release models).
+- **`NoAtom` takes gradient sites at t < T (2026-12-13, R10).** Instruction sites stay at t ≤ T; `RowCalc.reR_all`,
+  `close_sreR`, `svdirQ_c` take the row sites at their step separately, so AdamBatch's `KinkFree` / `NullTop` are back
+  to r < T.
+- **AttentionAdam on `AdamNet` (2026-12-13, R10).** The attention network is an `AdamNet.Net` (`AttentionAdam/Net*.lean`); limit, avg_limit, outer_consistent and network_law are its generic limit, the step-1 sign and an order-free step-1 pivot theorem are proved on it over the generic Cholesky-stage API (`AdamNet/Piv.lean`); the bespoke Layout/Rows/.../OutOne chain and `attention_adam_t_steps_executed` are deleted.
+- **NormAdam on `AdamNet` (2026-12-13, R10).** The normalised network with a trained gain is an `AdamNet.Net`
+  (`NormAdam/Net*.lean`, `NetBridge`, `Layout`); its executed run is the net's (`AsNet.toIR_run`, per-state `ScaleOK`),
+  the limit, avg_limit, eps0 and relu claims are the generic net limit, `norm_mlp_adam_t_steps_executed` is dropped and
+  the bespoke Exec/Close/Exist/Limit chain deleted. `norm_mlp_adam_outer_consistent` now assumes act' bounded and
+  `e.LipWF` (the net's limit theory reads them); `K T = 5T + 8`.
+- **Sinkhorn first step from copied streams (2026-12-13, O17).** mHC's n identical streams leave the Sinkhorn logits only
+  the column-sum defect; `sinkhorn_defect.gradient_moment` bounds it absolutely (n=4, T≥20, ≈1e-58 at eps 1e-6,
+  σ 0.05), read as a zero step for every optimizer whose sub-damping degree is ≥ 1 (`_check_sub_damping`, from the
+  transform descriptors; Lion, LAMB refuse). The residue propagates and is checked where it meets a signal.
+- **Adam MLP limits through AdamBatch (2026-12-13).** `adam_mlp_pw_limit`, `adam_mlp_t_steps_limit` and the nine relu
+  claims are the batch limit at B = d = 1 read on K T coordinates (`AdamNet/Horizon.lean`: the K-horizon lemma, the
+  trailing batch use is unread; `Programs/Adam/{BatchRows,NetBridge,Limit}`); `AdamRelu/{Ideal0,PivPos,PivRelu,
+  NullRelu,NullMom,Momentum}` and the bespoke Limit proofs are deleted, the Monte Carlo tests of Lean-proved limits
+  too. `adam_relu_null_h1` runs to r <= T (batch `null_h1` strengthened).
+- **Master theorem on compiled programs (2026-12-13, O34 stage 1).** `Core/Netsor.lean` compiles a certificate's
+  bound graph at x* into a NETSOR program (square Gaussian/zero-init layers, relu/tanh/silu, μP gauges; refuses the
+  rest). `compile_sound` ties every op, the loss inputs and every gradient row to `Ops/`; `rows_converge` gives each
+  row's limit under `pivots` and no relu kink. Not yet read by the checker.
+- **Activation moments certified by the core (2026-12-13, R10 stage 2).** `constants.act_moment`, `act_abs`, the
+  derivative moments and kurtosis now read the verified `quad` enclosure (relative check at 1e-4; kurtosis from inputs
+  at 1e-4/4) instead of uncertified float Gauss-Legendre, which is deleted with its accuracy tests. `Core/Gauss` grows
+  through exp(−u²), 1/√·, abs and sign, so gelu′, sqrt_softplus′ and bounded_decay′ certify; a derivative through the
+  sign of a varying slot raises `NoWeakDerivative` (it had read as zero) and Hermite totals stop there. The quad table,
+  stale since #754 so every request ran live, is regenerated. Derivation goldens byte-identical.

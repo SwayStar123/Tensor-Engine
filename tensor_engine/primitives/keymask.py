@@ -38,12 +38,12 @@ from .. import provenance, rules, rulelang
 from ..assumptions import BALANCED_EXPOSURE, Decided, Decision, Stated
 from ..claims import KEYMASK_ATTENDING_COUNTS, KEYMASK_VISIBLE_COUNTS, ROUTED_EFFECTIVE_POSITIONS
 from ..exponents import ONE, Mono, is_mono, mono_max, mono_min
-from ..graph import DENSE, Dim, Graph, Op, Tensor
+from ..graph import DENSE, Dim, Graph, Op, Tensor, exact_count
 from ..objectives import CROSS_ENTROPY, Objective
 from ..lipschitz import no_rule, scaled
 from ..overlap import Role, positions, producer, through
 from ..rulelang import DX, G, X, Absent, If, Var, claim, present
-from ..index_maps import IndexMap, Map
+from ..index_maps import FREE, IndexMap, Map, RowSupport, entry, extents, mask_lag
 from .base import (first_order, MASKED, Dependence, KeyRestriction, PairCounts, Primitive, Sums, contracted_pairs,
                    key_position_count, own_first, visible_counts, visible_keys, same_axes)
 from ..errors import DerivationError
@@ -129,10 +129,8 @@ class Keymask(Primitive):
         return ((0, 1),) if len(op.inputs) > 1 else ()        # the selector's top-k gates the scores
 
     def index_map(self, op):
-        # masks keys of each query by a position table, a row it may empty read unsure (`shows_every_row`); a selector
-        # sends no gradient (`backward_zero`)
-        scores = Map(unsure=not shows_every_row(op))
-        return IndexMap((scores,) + (Map(detached=True),) * (len(op.inputs) - 1), None)
+        scores = Map(unsure=True, passes=True)
+        return IndexMap((scores,) + (Map(detached=True),) * (len(op.inputs) - 1), None, mask=_support(op))
 
     def axis_links(self, op):
         links = same_axes(op, [0])                       # the other inputs' dims prefix the scores'
@@ -229,8 +227,8 @@ class Keymask(Primitive):
                 raise ValueError(f"keymask {name}: mode 'blocks' needs the block dim (its size r)")
             default = KEYMASK_VISIBLE_COUNTS.exponent(seq=graph.seq, ratio=block.size)[0]
         else:
-            if count is None:
-                raise ValueError(f"keymask {name}: mode {mode!r} needs a count")
+            if not isinstance(count, Dim) and (type(count) is not int or count < 1):
+                raise ValueError(f"keymask {name}: mode {mode!r} needs a count (a positive integer or Dim)")
             if block is not None and mode != "topk":
                 raise ValueError(f"keymask {name}: a block dim groups the keys of modes 'blocks' and 'topk' only")
             default = count.size if isinstance(count, Dim) else ONE
@@ -258,8 +256,10 @@ class Keymask(Primitive):
         if not all(is_mono(count) for count in (keys, queries)):
             raise DerivationError(f"keymask {name}: its counts ({keys}, {queries}) grow differently by direction")
         inputs = (scores,) if selector is None else (scores, selector)
+        ranked = {} if selector is None else {"selector_axes": score_axes(graph, selector)}
         return graph._op(Keymask.kind, inputs, scores.dims, name, mode=mode, keys=keys, queries=queries, count=count,
-                         block=block, **({"given": given} if any(given) else {}))
+                         block=block, score_axes=score_axes(graph, scores), **ranked,
+                         **({"given": given} if any(given) else {}))
 
     # ----- theory: the identity on the visible scores ----------------------------------------------------------------
     # the change: the visible scores' (the selection is held fixed over a step, SELECTION_FIXED); the gradient: the
@@ -274,11 +274,10 @@ class Keymask(Primitive):
 
     @staticmethod
     def own_position(op: Op) -> bool | None:
-        """Whether every query sees its own position, keys and queries indexing the same positions (None: value
-        dependent, or an empty window)."""
-        mode, count = op.attrs["mode"], op.attrs["count"]
-        if mode == "window":            # k = q is visible: q <= q < q + w for a count w >= 1
-            return True if isinstance(count, Dim) or count >= 1 else None
+        """Whether every query sees its own position on matching axes (None: value dependent)."""
+        mode = op.attrs["mode"]
+        if mode == "window":
+            return True
         if mode == "blocks":            # k < q // r <= q: never k = q
             return False
         return None                     # top-k: the selector decides
@@ -287,11 +286,16 @@ class Keymask(Primitive):
         return self.pair_restriction(op)
 
     def pair_restriction(self, op):
+        own = shows_every_row(op)
         return KeyRestriction(PairCounts(op.attrs["keys"], op.attrs["queries"], op.attrs.get("given", (False, False))),
-                              MASKED, empty=not shows_every_row(op))
+                              MASKED, empty=not own, diagonal=own)
 
     def visible_key_extent(self, op):
+        if _support(op).singleton:
+            return 1
         count, block = op.attrs["count"], op.attrs["block"]
+        if op.attrs["mode"] == "blocks":
+            return None
         return ("mul", count, block) if op.attrs["mode"] == "topk" and block is not None else count
 
     def pair_inputs(self, op):
@@ -427,9 +431,12 @@ class Keymask(Primitive):
             raise FrontendError(f"{node.name}: keymask needs (..., queries, keys) position axes last")
         mode = builder.literal(node, 1, "mode")[0]
         counts = builder.literal(node, 2, "count")
-        count = None if counts[0] is None else (int(counts[0]) if len(set(counts)) == 1 else builder.dim(*counts))
         blocks = builder.literal(node, 3, "block")
-        block = None if blocks[0] is None else builder.dim(*(int(b) for b in blocks))
+        for values in (counts, blocks):
+            if not all(v is None for v in values) and not all(type(v) is int and v > 0 for v in values):
+                raise FrontendError(f"{node.name}: keymask counts and block sizes must be positive integers")
+        count = counts[0] if len(set(counts)) == 1 else builder.dim(*counts)
+        block = None if blocks[0] is None else builder.dim(*blocks)
         selector = builder.argument(node, "selector", 4)
         out = builder.g.keymask(scores.tensor, node.name, mode, selector=None if selector is None else selector.tensor,
                                 count=count, block=block)
@@ -509,7 +516,7 @@ def conformance_graph() -> Graph:
     earlier blocks (DeepSeek-V3.2's indexer loss, `objective`)."""
     g = Graph()
     feats, d, heads, hd = g.dim("feats"), g.dim("d", width=1), g.dim("heads", width=1), g.dim("head_dim")
-    di, block = g.dim("index_dim"), g.dim("block")
+    di, block = g.dim("index_dim"), g.dim("block", base_size=2)
     h = g.linear(g.input("x", feats, encoding=DENSE), d, "W_in")
     q, kv = g.linear(h, (heads, hd), "W_q"), g.linear(h, (heads, hd), "W_kv")
     kv_pooled = g.pool(kv, g.linear(h, (heads, hd), "W_z", zero_init=True), block, "kv_pooled")
@@ -534,25 +541,77 @@ def conformance_graph() -> Graph:
 def shows_every_row(op) -> bool:
     """Whether every query row of a keymask shows a key: a window's (`visible`: query t sees keys t - count < k <= t)
     over unmasked scores whose queries and keys are a contraction's own positions (`Graph.contract` with no key count),
-    reached through ops keeping both (an identity index map), so key t exists; anything else (an empty window, a window
-    over other keys or over masked scores, queries joined or shifted on the way, a blocks or top-k mask) may show a row
-    none."""
-    return (Keymask.own_position(op) is True and visible_keys(op.inputs[0]) is None
-            and _own_pairs(op.inputs[0]))
+    reached through ops keeping both. The matching extents ensure key t exists."""
+    axes = op.attrs["score_axes"]
+    return Keymask.own_position(op) is True and axes is not None and axes[0] == axes[1] and _own_pairs(op.inputs[0])
+
+
+def _unchanged_pairs(t) -> tuple[Op, ...]:
+    """The contractions behind unchanged (query, key) axes. No inference through a join or a shift."""
+    from . import of
+    sources, seen, pending = [], set(), [t]
+    while pending:
+        x = pending.pop()
+        if x in seen:
+            continue
+        seen.add(x)
+        if (op := x.producer) is None:
+            return ()
+        if of(op).contracts_pairs:
+            sources.append(op)
+            continue
+        maps, passed = of(op).index_map(op), of(op).pair_pullback_inputs(op)
+        if not (maps.pairs or maps.mask is not None or entry(op, maps)[0]) or not passed:
+            return ()
+        pending.extend(op.inputs[i] for i in passed)
+    return tuple(sources)
 
 
 def _own_pairs(t) -> bool:
-    """Whether the (query, key) pairs of ``t`` are its contractions' own: through pair-passing ops whose index maps keep
-    both positions (anything not derived: possibly not)."""
-    from . import of
-    op = t.producer
-    if op is None:
-        return False
-    if of(op).contracts_pairs:
-        return key_position_count(op) is None
-    maps, passed = of(op).index_map(op).inputs, of(op).pair_pullback_inputs(op)
-    return bool(passed) and all(maps[i].kind == "identity" and maps[i].keys == "identity" and _own_pairs(op.inputs[i])
-                                for i in passed)
+    sources = _unchanged_pairs(t)
+    return bool(sources) and all(key_position_count(op) is None for op in sources)
+
+
+def score_axes(graph, scores):
+    """Physical query and key extents of unrestricted pairs, not the visible-count growth exponents."""
+    if visible_keys(scores) is not None or not (sources := _unchanged_pairs(scores)):
+        return None
+    spans = extents(graph, building=True)
+    keys = {spans[op.inputs[1]].axis for op in sources}
+    if len(keys) != 1 or keys.intersection((None, FREE)) or spans[scores].axis in (None, FREE):
+        return None
+    return spans[scores].axis, keys.pop()
+
+
+def _support(op: Op) -> RowSupport:
+    """A rank selection preserves the selector's finite slots up to its cap, not its gradient."""
+    axes = op.attrs["score_axes"]
+    group_dim = op.attrs["block"] if op.attrs["mode"] == "topk" else None
+    group = 1 if group_dim is None else group_dim.extent
+    if axes is None or type(group) is not int:
+        return RowSupport()
+    mask, count = op, axes[1]
+    if op.attrs["mode"] == "topk":
+        mask, count = op.inputs[1].producer, op.attrs["count"]
+        keys = axes[1] if group_dim is None else ("floordiv", axes[1], group_dim)
+        if mask is None or mask.kind != Keymask.kind:
+            matched = op.attrs["selector_axes"] == (axes[0], keys)
+            return RowSupport(singleton=matched and group == 1 and exact_count(count) == 1)
+        if mask.attrs["score_axes"] != (axes[0], keys):
+            return RowSupport()
+        axes = mask.attrs["score_axes"]
+    unknown = RowSupport(singleton=group == 1 and exact_count(count) == 1)
+    if mask.attrs["mode"] == "blocks":
+        ratio, width = mask.attrs["block"].extent, axes[1]
+        if type(ratio) is not int:
+            return unknown
+    elif shows_every_row(mask):
+        ratio, width = None, mask.attrs["count"]
+    else:
+        return unknown
+    one, _ = mask_lag(*axes, count, width, ratio, group, 1)
+    two, short = mask_lag(*axes, count, width, ratio, group, 2)
+    return RowSupport(one, two, short)
 
 
 def visible(mode: str, Tq: int, Tk: int, count: int | None = None, block: int | None = None, selector=None,

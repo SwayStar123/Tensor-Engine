@@ -55,79 +55,39 @@ section SameLimit
 
 variable {K : ℕ}
 
-lemma inpM_frozen {m k' a : ℕ} (θ θ' : ParG m) (ha : a < K)
-    (h4 : ∀ b < a, pg θ 4 b b = momStar mat tr σ φ ψ K b) (u : Fin k' → ℝ) :
-    inpM σ (phiFrozen mat tr σ φ ψ K) θ' k' a u = inpM σ φ θ k' a u := by
-  unfold inpM phiFrozen
-  split_ifs with h1
-  · congr 2
-    funext b
-    exact (h4 b b.isLt).symm
-  · rfl
-
-lemma stG_frozen : ∀ (k : ℕ), k ≤ K → ∀ (θ : ParG k), (∀ b < k, pg θ 4 b b = momStar mat tr σ φ ψ K b) →
-    ∀ e, stG mat tr σ (phiFrozen mat tr σ φ ψ K) k θ e = stG mat tr σ φ k θ e
-  | 0, _, _, _, _ => funext fun c => c.elim0
-  | k + 1, hk, θ, h4, e => by
-      have h4' : ∀ b < k, pg (restP θ) 4 b b = momStar mat tr σ φ ψ K b := fun b hb => by
-        rw [pg_restP θ 4 hb hb]
-        exact h4 b (hb.trans (Nat.lt_succ_self k))
-      show Fin.snoc (α := fun _ => Fin 2 → ℝ) (stG mat tr σ (phiFrozen mat tr σ φ ψ K) k (restP θ) (Fin.init e)) _
-        = Fin.snoc (α := fun _ => Fin 2 → ℝ) (stG mat tr σ φ k (restP θ) (Fin.init e)) _
-      rw [stG_frozen k (Nat.le_of_succ_le hk) (restP θ) h4' (Fin.init e)]
-      congr 2
-      unfold newD
-      rw [inpM_frozen mat tr σ φ ψ θ θ (Nat.lt_of_succ_le hk) (fun b hb => h4 b (hb.trans (Nat.lt_succ_self k)))]
+private lemma phiFrozen_at {a k : ℕ} (ha : a < K) (θ : ParG k)
+    (h4 : ∀ b < a, pg θ 4 b b = momStar mat tr σ φ ψ K b) (u : Fin a → ℝ) :
+    phiFrozen mat tr σ φ ψ K a (fun b => pg θ 4 b b) u = φ a (fun b => pg θ 4 b b) u := by
+  rw [phiFrozen, ite_eq_left ha]
+  exact congrArg (fun m => φ a m u) (funext fun b => (h4 b b.isLt).symm)
 
 lemma zG_frozen {k : ℕ} (hk : k ≤ K) (θ : ParG k) (h4 : ∀ b < k, pg θ 4 b b = momStar mat tr σ φ ψ K b) :
-    zG mat tr σ (phiFrozen mat tr σ φ ψ K) k θ = zG mat tr σ φ k θ := by
-  funext e c
-  unfold zG
-  rw [stG_frozen mat tr σ φ ψ k hk θ h4 e]
+    zG mat tr σ (phiFrozen mat tr σ φ ψ K) k θ = zG mat tr σ φ k θ :=
+  zG_congr_phi mat tr σ θ fun _ ha =>
+    phiFrozen_at mat tr σ φ ψ (ha.trans_le hk) θ fun b hb => h4 b (hb.trans ha)
 
 lemma gramG_frozen {k : ℕ} (hk : k < K) (θ : ParG k) (h4 : ∀ b < k, pg θ 4 b b = momStar mat tr σ φ ψ K b) :
-    gramG mat tr σ (phiFrozen mat tr σ φ ψ K) k θ = gramG mat tr σ φ k θ := by
-  funext a b
-  unfold gramG
-  rw [zG_frozen mat tr σ φ ψ hk.le θ h4]
-  have hin : ∀ c u, inpM σ (phiFrozen mat tr σ φ ψ K) θ k c u = inpM σ φ θ k c u := fun c u => by
-    by_cases hc : c ≤ k
-    · exact inpM_frozen mat tr σ φ ψ θ θ (lt_of_le_of_lt hc hk) (fun b hb => h4 b (lt_of_lt_of_le hb hc)) u
-    · unfold inpM
-      rw [dif_neg hc, dif_neg hc]
-  simp only [hin]
+    gramG mat tr σ (phiFrozen mat tr σ φ ψ K) k θ = gramG mat tr σ φ k θ :=
+  gramG_congr_phi mat tr σ θ fun _ ha =>
+    phiFrozen_at mat tr σ φ ψ (ha.trans_lt hk) θ fun b hb => h4 b (hb.trans_le ha)
 
 theorem thetaStar_frozen : ∀ k, k ≤ K →
-    thetaStarG mat tr σ (phiFrozen mat tr σ φ ψ K) ψ K k = thetaStarG mat tr σ φ ψ K k
-  | 0, _ => rfl
-  | k + 1, hk => by
-      have hkK : k < K := Nat.lt_of_succ_le hk
-      have ih := thetaStar_frozen k hkK.le
-      set θ := thetaStarG mat tr σ φ ψ K k with hθ
-      have h4 : ∀ b < k, pg θ 4 b b = momStar mat tr σ φ ψ K b := fun b hb => pg_star4_eq mat tr σ φ ψ hb
-      show growP (thetaStarG mat tr σ (phiFrozen mat tr σ φ ψ K) ψ K k)
-          (newRowStar mat tr σ (phiFrozen mat tr σ φ ψ K) ψ K k
-            (thetaStarG mat tr σ (phiFrozen mat tr σ φ ψ K) ψ K k))
-        = growP θ (newRowStar mat tr σ φ ψ K k θ)
-      rw [ih]
-      congr 1
-      funext t q
-      have hz := zG_frozen mat tr σ φ ψ hkK.le θ h4
-      have hs := stG_frozen mat tr σ φ ψ k hkK.le θ h4
-      have hg := gramG_frozen mat tr σ φ ψ hkK θ h4
-      have hi : ∀ u, inpM σ (phiFrozen mat tr σ φ ψ K) θ k k u = inpM σ φ θ k k u := fun u =>
-        inpM_frozen mat tr σ φ ψ θ θ hkK h4 u
-      fin_cases q <;> simp [newRowStar, hz, hs, hg, hi]
+    thetaStarG mat tr σ (phiFrozen mat tr σ φ ψ K) ψ K k = thetaStarG mat tr σ φ ψ K k :=
+  fun k hk => thetaStarG_congr_at mat tr σ K k fun a ha u =>
+    ⟨(phiFrozen_at mat tr σ φ ψ (ha.trans_le hk) (thetaStarG mat tr σ φ ψ K a)
+      (fun _ hb => pg_star4_eq mat tr σ φ ψ hb) u).symm, rfl⟩
 
 /-- The limit Gram-Schmidt residual of the frozen program is that of the program. -/
 lemma resStar_frozen {k : ℕ} (hk : k < K) :
     resStar mat tr σ (phiFrozen mat tr σ φ ψ K) ψ K k = resStar mat tr σ φ ψ K k := by
-  have h4 : ∀ b < k, pg (thetaStarG mat tr σ φ ψ K k) 4 b b = momStar mat tr σ φ ψ K b :=
-    fun b hb => pg_star4_eq mat tr σ φ ψ hb
+  let θ := thetaStarG mat tr σ φ ψ K k
+  have ha : AgreeAt (phiFrozen mat tr σ φ ψ K) φ θ k := fun _ h =>
+    phiFrozen_at mat tr σ φ ψ (h.trans_lt hk) θ fun _ hb => pg_star4_eq mat tr σ φ ψ (hb.trans_le h)
+  have he := fun a (h : a < k) => ha a h.le
   funext ξ
   unfold resStar
-  rw [thetaStar_frozen mat tr σ φ ψ k hk.le, gramG_frozen mat tr σ φ ψ hk _ h4, zG_frozen mat tr σ φ ψ hk.le _ h4,
-    stG_frozen mat tr σ φ ψ k hk.le _ h4, inpM_frozen mat tr σ φ ψ _ _ hk h4]
+  rw [thetaStar_frozen mat tr σ φ ψ k hk.le, gramG_congr_phi mat tr σ θ ha, zG_congr_phi mat tr σ θ he,
+    stG_congr_phi mat tr σ k θ he, inpM_congr_phi σ θ ha]
 
 end SameLimit
 

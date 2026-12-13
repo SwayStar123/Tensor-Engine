@@ -25,8 +25,8 @@ from .graph import Dim
 from .lipschitz import feature_axes, feature_entries
 from .physical_layout import holds_features
 from .primitives import of
-from .primitives.base import (HELD, HOLDS, KEPT, NONNEGATIVE, PARAM, RELEASED, entry_ceiling, entry_floor,
-                              kept_inputs, laid_out_pairwise, visible_keys)
+from .primitives.base import (HELD, HOLDS, KEPT, NONNEGATIVE, PARAM, RELEASED, backward_cuts, entry_ceiling,
+                              entry_floor, kept_inputs, laid_out_pairwise, visible_keys)
 from .uniform_value import DTYPES, Uniform
 
 # float64 identities hold to rounding: an entry may differ by TOL of its own size, floored at FLOOR of the largest
@@ -251,7 +251,7 @@ def _supported_key_rows(x, m):
 def check_index_map(site: Site):
     """`Primitive.index_map` (`index_maps.pulled`): with the loss reading one output position (its first or last in
     row-major order over `grid_axes`; either half of its last feature dim there) or every one, the executed backward
-    (autograd of `run`, at finite inputs: an upstream mask's -inf is a value no rule sees) reaches each input only at
+    (autograd of `run`, at finite inputs except detached controls, whose masks govern selection) reaches inputs only at
     positions the pulled read ``may`` hold, at every one it ``must`` (every one but its ``missing``, where it reads
     every one), and only within the feature parts it reads. All-key and causal relations are also probed, one output
     key at a time when keys are kept."""
@@ -265,15 +265,19 @@ def check_index_map(site: Site):
     if (out_axes := grid_axes(op.output, out)) is None:
         return _key_reads(site, w, g, out) or None
     found, through = [], False
+    cut, _ = backward_cuts(op)
+    # A detached row map can depend on the actual mask (a single visible class).
+    fixed = [stop or m.detached for stop, m in zip(cut, of(op).index_map(op).inputs)]
     dims = op.output.dims
     halves = [(dims[-1], ((lo, lo + Fraction(1, 2)),)) for lo in (Fraction(0), Fraction(1, 2))] if dims and \
         dims.count(dims[-1]) == 1 and out.shape[-1] >= 2 and lead(op.output, out) is not None else []
     for k, half in [(0, None), (-1, None), (None, None), *((k, h) for k in (0, -1) for h in halves)]:  # None: every
         read = exactly(None if k is None else frozenset({k}))
-        expected = pulled(site.model.graph, op, read if half is None else Reads(read.must, read.may, True, (half,)))
+        query = read if half is None else Reads(read.must, read.may, True, (half,))
+        expected = pulled(site.model.graph, op, query, whole_row=True)
         with torch.enable_grad():
-            xs = tuple(torch.where(x.isfinite(), x, noise_like(x, g)).requires_grad_() if x.is_floating_point() else
-                       x.clone() for x in site.xs)
+            xs = tuple((x.clone() if stopped else torch.where(x.isfinite(), x, noise_like(x, g))).requires_grad_()
+                       if x.is_floating_point() else x.clone() for x, stopped in zip(site.xs, fixed))
             y = site.run(xs, w)
             read_at = torch.zeros_like(flat(y, out_axes))
             at, where = (slice(None), "every") if k is None else (k, k)

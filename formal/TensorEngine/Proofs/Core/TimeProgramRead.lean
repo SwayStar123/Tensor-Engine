@@ -255,6 +255,8 @@ private theorem prepare_result (i : Input) : prepResult i (prepare i) := by
   simp at ht
   refine test (fun _ => ⟨True.intro,src,ps⟩) fun batch => ?_
   refine test (fun _ => ⟨True.intro,src,ps⟩) fun eps => ?_
+  refine test (fun _ => ⟨True.intro,src,qs⟩) fun stat => ?_
+  refine test (fun _ => ⟨True.intro,src,qs⟩) fun skew => ?_
   refine test (fun _ => ⟨True.intro,src,ps⟩) fun hdom => ?_
   generalize ha : (if i.fixed then Except.ok i.mean else dominant i.toDemand (moment_candidate i.noise i.tokens)) = a
   generalize hb : dominant i.toDemand i.stepNoise = b
@@ -273,8 +275,6 @@ private theorem prepare_result (i : Input) : prepResult i (prepare i) := by
       dsimp only [Except.toOption, Option.getD_some]
       refine skip_clocks src ps fun cmp => ?_
       refine test (fun _ => ⟨True.intro,src,ps⟩) fun custom => ?_
-      refine test (fun _ => ⟨True.intro,src,qs⟩) fun stat => ?_
-      refine test (fun _ => ⟨True.intro,src,qs⟩) fun skew => ?_
       have guards : Guards i b := by
         constructor
         · simpa [List.any_eq_false] using batch

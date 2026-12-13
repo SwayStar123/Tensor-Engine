@@ -112,7 +112,8 @@ lemma quadratic_squared_increment {F : Row d × Row l → ℝ}
     exact pow_le_pow_left₀ (abs_nonneg _) (hO δ hδ hδr u hu w t hw ht) 2
 
 /-- Abstract active-window transfer for quadratic H-cont tests with an L² row coupling. -/
-lemma rankfree_increment_transfer (hD : WindowRateAlgebra D₀)
+lemma rankfree_increment_transfer (hD : Rate.RateClosed D₀.rate)
+    (hR : ∀ z, MeasurableSet (R z))
     (hFrozen : ∀ g : Row d → ℝ, Measurable g → PolyBounded g → ∀ δ > (0 : ℝ),
       D₀.rate fun z => S.P z (R z ∩ {w | δ ≤
         |avg (fun i => g (S.row z i w)) - ∫ u, g u ∂ν|}))
@@ -126,79 +127,24 @@ lemma rankfree_increment_transfer (hD : WindowRateAlgebra D₀)
     D₀.rate fun z => S.P z (R z ∩ {w | ε ≤ avg fun i =>
       Δ (V z i w) (S.row z i w) (S.param z w)}) := by
   obtain ⟨r₀,A,hA,D,hEnv,hG,N,hNm,hN,hO⟩ := hΔ
-  obtain ⟨B,p,hD'⟩ := hEnv.bound
-  have hpos : ∀ᶠ r : ℝ in 𝓝[Set.Ioi 0] 0, 0 < r := self_mem_nhdsWithin
-  have hle : ∀ᶠ r : ℝ in 𝓝[Set.Ioi 0] 0, r ≤ r₀ := nhdsWithin_le_nhds (Iic_mem_nhds hEnv.positive)
-  obtain ⟨r,⟨hr,hrr⟩,hm⟩ := ((hpos.and hle).and
-    ((tendsto_order.1 hEnv.vanishes).2 (ε/8) (by positivity))).exists
-  let H (u : Row d) := (1+‖u‖)^4
-  let B₀ := 1+|∫ u, H u ∂ν|
-  let η := ε/(8*(1+A)*B₀)
-  have hB₀ : 0 < B₀ := by dsimp [B₀]; positivity
-  have hη : 0 < η := by dsimp [η]; positivity
-  let K₀ := A+A/(r^2*η)
-  have hK₀ : 0 ≤ K₀ := by dsimp [K₀]; positivity
-  let τ := ε/(8*(1+K₀))
-  have hτ : 0 < τ := by dsimp [τ]; positivity
-  let A₁ z := R z ∩ {w | r < ‖S.param z w-θ‖}
-  let A₂ z := R z ∩ {w | ε/8 ≤ |avg (fun i => D r (S.row z i w)) - ∫ u, D r u ∂ν|}
-  let A₃ z := R z ∩ {w | 1 ≤ |avg (fun i => H (S.row z i w)) - ∫ u, H u ∂ν|}
-  let A₄ z := R z ∩ {w | τ ≤ avg (fun i => ‖V z i w-S.row z i w‖^2)}
-  let Z z := R z ∩ ⋃ i : Fin (S.size z), (S.row z i) ⁻¹' N
-  have hZ : D₀.rate (fun z => S.P z (Z z)) := hNull N hNm hN
-  have hDP : PolyBounded (D r) := ⟨B,p,fun u => by
-    rw [abs_of_nonneg ((hD' r hr hrr).2 u).1]
-    exact ((hD' r hr hrr).2 u).2⟩
-  have hHP : PolyBounded H := ⟨1,4,fun u => by
-    rw [one_mul, abs_of_nonneg (by dsimp [H]; positivity)]⟩
-  have hHm : Measurable H := by fun_prop
-  apply hD.mono _ (hD.add (hD.add (hD.add (hD.add (hscalar r hr)
-    (hFrozen (D r) (hD' r hr hrr).1 hDP (ε/8) (by positivity)))
-    (hFrozen H hHm hHP 1 one_pos)) (hV τ hτ)) hZ)
-  intro z
-  have hSub : R z ∩ {w | ε ≤ avg fun i => Δ (V z i w) (S.row z i w) (S.param z w)} ⊆
-      ((((A₁ z ∪ A₂ z) ∪ A₃ z) ∪ A₄ z) ∪ Z z) := by
-    rintro w ⟨hw,hBig⟩
-    by_contra hno
-    have ht : ‖S.param z w-θ‖ ≤ r := le_of_not_gt fun hn =>
-      hno (Or.inl (Or.inl (Or.inl (Or.inl ⟨hw,hn⟩))))
-    have hu (i : Fin (S.size z)) : S.row z i w ∉ N := fun hn =>
-      hno (Or.inr ⟨hw,Set.mem_iUnion.2 ⟨i,hn⟩⟩)
-    have hDsmall : avg (fun i => D r (S.row z i w)) < ε/4 := by
-      have hh : |avg (fun i => D r (S.row z i w)) - ∫ u, D r u ∂ν| < ε/8 :=
-        lt_of_not_ge fun hn => hno (Or.inl (Or.inl (Or.inl (Or.inr ⟨hw,hn⟩))))
-      linarith [le_abs_self (avg (fun i => D r (S.row z i w)) - ∫ u, D r u ∂ν)]
-    have hHsmall : avg (fun i => H (S.row z i w)) ≤ B₀ := by
-      have hh : |avg (fun i => H (S.row z i w)) - ∫ u, H u ∂ν| < 1 :=
-        lt_of_not_ge fun hn => hno (Or.inl (Or.inl (Or.inr ⟨hw,hn⟩)))
-      dsimp only [B₀]
-      linarith [le_abs_self (avg (fun i => H (S.row z i w)) - ∫ u, H u ∂ν),le_abs_self (∫ u, H u ∂ν)]
-    have hVsmall : avg (fun i => ‖V z i w-S.row z i w‖^2) ≤ τ :=
-      le_of_lt (lt_of_not_ge fun hn => hno (Or.inl (Or.inr ⟨hw,hn⟩)))
-    have hp (i : Fin (S.size z)) : Δ (V z i w) (S.row z i w) (S.param z w) ≤
-        D r (S.row z i w)+(A)*η*H (S.row z i w)+K₀*‖V z i w-S.row z i w‖^2 :=
-      quadratic_increment_estimate hA hr hη _ _ ((hD' r hr hrr).2 _).1
-        (hG _ _ _ (ht.trans hrr)) (fun hi => hO r hr hrr _ (hu i) _ _ hi ht)
-    have hAv : avg (fun i => Δ (V z i w) (S.row z i w) (S.param z w)) ≤
-        avg (fun i => D r (S.row z i w))+(A)*η*avg (fun i => H (S.row z i w))+
-          K₀*avg (fun i => ‖V z i w-S.row z i w‖^2) := by
-      unfold avg
-      rw [← winAvg_const_mul_window,← winAvg_const_mul_window,← winAvg_add_window,← winAvg_add_window]
-      exact winAvg_mono _ fun i _ => hp i
-    have he : (A)*η*avg (fun i => H (S.row z i w)) ≤ ε/8 := by
-      refine (mul_le_mul_of_nonneg_left hHsmall (by positivity)).trans ?_
-      dsimp only [η]
-      field_simp [(show 0 < 1+A by positivity).ne',hB₀.ne']
-      nlinarith
-    have hτ' : K₀*avg (fun i => ‖V z i w-S.row z i w‖^2) ≤ ε/8 := by
-      refine (mul_le_mul_of_nonneg_left hVsmall hK₀).trans ?_
-      dsimp only [τ]
-      field_simp [(show 0 < 1+K₀ by positivity).ne']
-      nlinarith
-    exact (not_lt_of_ge hBig) (hAv.trans_lt (by linarith))
-  exact (measure_mono hSub).trans ((measure_union_le (μ := S.P z) _ _).trans
-    (add_le_add ((measure_union_le (μ := S.P z) _ _).trans (add_le_add
-      ((measure_union_le (μ := S.P z) _ _).trans
-        (add_le_add (measure_union_le (μ := S.P z) _ _) le_rfl)) le_rfl)) le_rfl))
+  let X z w := avg (fun i => ‖V z i w-S.row z i w‖^2)
+  let K (r : ℝ) := A+A/(r^2*r)
+  obtain ⟨r,hr,hrr,ht⟩ := perturbation_rate (S := S) hD hR hFrozen hEnv 4 A K X
+    (fun z w => winAvg_nonneg _ fun _ => sq_nonneg _) hV hε
+  obtain ⟨_,_,hb⟩ := hEnv.bound
+  refine hD.subset ?_ (hD.union (hD.union (hscalar r hr) (hNull N hNm hN)) ht)
+  rintro z w ⟨hw,hBig⟩
+  by_cases hs : r < ‖S.param z w-θ‖
+  · exact Or.inl (Or.inl ⟨hw,hs⟩)
+  by_cases hu : ∃ i, S.row z i w ∈ N
+  · exact Or.inl (Or.inr ⟨hw,Set.mem_iUnion.2 hu⟩)
+  refine Or.inr ⟨hw,?_⟩
+  simp only [Set.mem_ofPred_eq] at hBig ⊢
+  refine hBig.trans ?_
+  unfold X avg
+  rw [← winAvg_const_mul_window,← winAvg_const_mul_window,← winAvg_add_window,← winAvg_add_window]
+  have hθ := le_of_not_gt hs
+  exact winAvg_mono _ fun i _ => quadratic_increment_estimate hA hr hr _ _ ((hb r hr hrr).2 _).1
+    (hG _ _ _ (hθ.trans hrr)) (fun hi => hO r hr hrr _ (fun h => hu ⟨i,h⟩) _ _ hi hθ)
 
 end TensorEngine.BorelFeedback.VarDim

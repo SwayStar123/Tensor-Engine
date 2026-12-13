@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.ScalarRates
 import TensorEngine.Proofs.BorelFeedback.VarDim.WindowCore
 import TensorEngine.Proofs.BorelFeedback.VarDim.WindowSeedData
 
@@ -14,39 +13,11 @@ variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K k : ℕ}
 variable {P : Program C M L} {v : Convention} {p : Scales} {F : Filter (PosProfile C)}
 variable {q : StagePolicy L}
 
-lemma family_resRate_mono {D : WindowFamily C L} (hD : WindowRateAlgebra D)
-    {A B : ∀ z : D.Index, Set (Fin (Width (D.profile z)) → Row k)}
-    (h : ∀ z, A z ⊆ B z) (hB : familyResRate D B) : familyResRate D A :=
-  hD.mono (fun z => measure_mono (h z)) hB
-
-lemma family_resRate_union {D : WindowFamily C L} (hD : WindowRateAlgebra D)
-    {A B : ∀ z : D.Index, Set (Fin (Width (D.profile z)) → Row k)}
-    (hA : familyResRate D A) (hB : familyResRate D B) : familyResRate D (fun z => A z ∪ B z) :=
-  hD.mono (fun _ => measure_union_le _ _) (hD.add hA hB)
-
-/-- Outer probabilities preserve inclusion, with no measurability requirement. -/
-lemma resRate_mono {A B : ∀ n : PosProfile C, Set (Fin (Width n) → Row k)}
-    (h : ∀ n, A n ⊆ B n) (hB : resRate F B) : resRate F A := by
-  intro s
-  obtain ⟨D,hD,ht⟩ := hB s
-  exact ⟨D,hD,ht.mono fun n hn => (measure_mono (h n)).trans hn⟩
-
 /-- Profiles whose minimum width lies below a fixed cutoff cost only a finite rate constant. -/
 lemma resRate_small_min (m : ℕ) :
     resRate F (fun n => {E : Fin (Width n) → Row k | minDim n.1 < m}) := by
-  intro s
-  refine ⟨(m : ℝ≥0∞)^s, ENNReal.pow_ne_top (by simp), Filter.Eventually.of_forall fun n => ?_⟩
-  by_cases hn : minDim n.1 < m
-  · calc
-      _ ≤ 1 := prob_le_one
-      _ ≤ (m : ℝ≥0∞)^s / (minDim n.1 : ℝ≥0∞)^s := by
-        have h₀ : (minDim n.1 : ℝ≥0∞)^s ≠ 0 :=
-          pow_ne_zero _ (Nat.cast_ne_zero.2 (minDim_pos n.2).ne')
-        have htop : (minDim n.1 : ℝ≥0∞)^s ≠ ⊤ := ENNReal.pow_ne_top (by simp)
-        apply (ENNReal.le_div_iff_mul_le (Or.inl h₀) (Or.inl htop)).2
-        simpa only [one_mul] using pow_le_pow_left' (by exact_mod_cast hn.le) s
-  · change Limits.weightLaw (Width n) k {E | minDim n.1 < m} ≤ _
-    simp [hn]
+  exact Rate.FilterRate.of_ge (fun n => minDim_pos n.2) m (fun _ => prob_le_one) fun n hn => by
+    simp [not_lt.mpr hn]
 
 lemma measurable_family_resampled (D : WindowFamily C L) (hB : P.jointBorel K) (hk : k ≤ K)
     (z : D.Index) : Measurable (familyResampled (P := P) (v := v) D z (k := k)) := by
@@ -68,7 +39,7 @@ lemma measurable_window_resampled (hB : P.jointBorel K) (hk : k ≤ K) (n : PosP
   measurable_family_resampled (WindowFamily.fixed (L := L) (⊤ : Filter (PosProfile C))) hB hk n
 
 /-- Intersect finitely many active Gram, cross and moment tolerances before the rank update. -/
-lemma exists_family_seed_cutoff {D : WindowFamily C L} (hD : WindowRateAlgebra D)
+lemma exists_family_seed_cutoff {D : WindowFamily C L} (hD : Rate.RateClosed D.rate)
     (h : P.jointBorel K) (hk : k ≤ K) (hs : FamilySeedRates P v p D q k)
     {ι : Type*} (J : Finset ι) (S : ι → C × (Row k × Row L → ℝ))
     (hS : ∀ j ∈ J, Measurable (S j).2 ∧ S j ∈ SeedTests P p k) (δ : ℝ) (hδ : 0 < δ) :
@@ -98,8 +69,8 @@ lemma exists_family_seed_cutoff {D : WindowFamily C L} (hD : WindowRateAlgebra D
           (D.profile z) (D.seed z) (Width (D.profile z)) k).comp hme))
   refine ⟨T, fun z => ⟨(hR z).diff (MeasurableSet.biUnion (Finset.countable_toSet J) (hbad z)),
     Set.diff_subset⟩, ?_, ?_⟩
-  · apply family_resRate_mono hD _
-      (family_rate_biUnion hD (fun z => Limits.weightLaw (Width (D.profile z)) k) J bad
+  · apply hD.subset _
+      (hD.biUnion (μ := (fun z => Limits.weightLaw (Width (D.profile z)) k)) J (A := bad)
         (fun j hj => hs (S j) (hS j hj).2 δ hδ))
     intro z E hE
     exact not_not.1 (fun hn => hE.2 ⟨hE.1,hn⟩)

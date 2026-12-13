@@ -102,10 +102,8 @@ theorem feedback_average_cvp [Fintype C] (P : FeedbackPLProgram S T L p) (hρ : 
       empiricalAverage S (n m) (execute F (n m) W T) c ψ) 0 := by
     apply cvp_zero_of_le_on (G := fun _ => Set.univ) hrow (by simp)
     refine Eventually.of_forall fun m W _ => ?_
-    simpa only [Spec.feedbackAverage, empiricalAverage, rowGap, pow_one, ψ] using
-      (abs_avg_sub_avg_le
-        (fun i : Fin (n m c) => f (fun b => outMoment S (n m) W b) (history S c (execute S (n m) W T) i))
-        (fun i => ψ (history S c (execute F (n m) W T) i)))
+    simp only [Spec.feedbackAverage, empiricalAverage, rowGap, pow_one, ψ]
+    exact abs_avg_sub_le fun _ => le_rfl
   -- Freezing the registers leaves a PL row test for the moment-free master theorem.
   have hψ := pseudoLipschitz_freeze (f := f) hf.abs_const (abs_nonneg _) (fun b => S.alpha ρ b)
   have hF := (netsor_master_vardim_real_pl F (P.freeze_pl _) c ψ hψ ρ hρ n hn).1

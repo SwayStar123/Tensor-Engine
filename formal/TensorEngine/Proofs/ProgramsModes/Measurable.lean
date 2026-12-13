@@ -6,8 +6,6 @@
    (1/n)Σ_i(1 + ‖row_i‖)^p is (`PolyRowMoments`), so the row-model theorems give every mode (`measurable_modes_of_moments`). -/
 import TensorEngine.Proofs.Programs.Measurable.Master
 import TensorEngine.Proofs.ProgramsModes.Exchange
-import TensorEngine.Proofs.ProgramsModes.Models
-import TensorEngine.Proofs.ProgramsModes.RowLimits
 
 open MeasureTheory Filter Topology Finset
 

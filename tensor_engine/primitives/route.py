@@ -318,20 +318,19 @@ UNCORRELATED_OWN_CHANGES = Stated(
 
 ALIGNED_ROUTED_PRODUCT = Stated(
     "aligned routed product",
-    "the k selected members' products (weights' change x values' change) are read as adding aligned (gain k, "
-    "`route.PRODUCT`), an upper bound: their count 1 + rho (k - 1) lies in [0, k] exactly, k iff they are equal. "
-    "Under SGD or any other update only this bound is derived. After one sign step (first Adam step as eps -> 0; "
-    "fixed-eps Adam on raw scores is not derived) from Gaussian init, selection held, eta -> 0, i.i.d. tokens and "
-    "labels (D the stream width, F the members' hidden width): "
-    "attained (count Theta(k)) by a trained stream into scores and values as k grows (P117 Thm 6B; P = 1 proved); "
-    "a fraction K / (K + J) T_V of k at fixed k by muP rates, D, F -> inf at fixed F / D (P117 4A/4B; P = 1, frozen); "
-    "sqrt(k), count bounded, with a frozen stream as k grows: count -> 1 + C, C in [-1, D T - 1], T tokens (P107); "
-    "equal steps at fixed F as D -> inf: rho = c(F) / D, c(F) = F c_1 + O(1), count 1 + O(k F / D) (P106); "
-    "c_1 has either sign (c_1 < 0 at V = P = 2, kappa = 1: numerical), so the count may fall below 1; "
-    "normalised scores: two experts give rho < 0 exactly (D = P = 1, V = 2, N = 2, frozen; P117 (69)); "
-    "sign updates and a trained stream give rho_inf > 0; with fixed-eps Adam rho -> 0 once k eps >> 1, no rate; "
-    "finite eta is not controlled (under muP a trained embedding gives the router a sqrt(D) tangent, P117 9.1). "
-    "No rule reads rho; where the gain is not attained the coefficients that read the product are conservative")
+    "The k selected members' products (weights' change x values' change) are read as adding aligned (gain k, "
+    "`route.PRODUCT`), an upper bound: their count 1 + rho (k - 1) lies in [0, k] exactly, k iff they are equal. Under "
+    "SGD or any other update only this bound is derived. After one sign step (first Adam step as eps -> 0; fixed-eps "
+    "Adam on raw scores is not derived) from Gaussian init, selection held, eta -> 0, i.i.d. tokens and labels (D the "
+    "stream width, F the members' hidden width): attained (count Theta(k)) by a trained stream into scores and values "
+    "as k grows (on paper; P = 1 proved); a fraction K / (K + J) T_V of k at fixed k by muP rates, D, F -> inf at "
+    "fixed F / D (on paper; P = 1, frozen); sqrt(k), count bounded, with a frozen stream as k grows: count -> 1 + C, C "
+    "in [-1, D T - 1], T tokens (on paper); equal steps at fixed F as D -> inf: rho = c(F) / D, c(F) = F c_1 + O(1), "
+    "count 1 + O(k F / D) (on paper); c_1 has either sign (c_1 < 0 at V = P = 2, kappa = 1: numerical), so the count "
+    "may fall below 1; normalised scores: two experts give rho < 0 exactly (D = P = 1, V = 2, N = 2, frozen; on "
+    "paper); sign updates and a trained stream give rho_inf > 0; with fixed-eps Adam rho -> 0 once k eps >> 1, no "
+    "rate; finite eta is not controlled (under muP a trained embedding gives the router a sqrt(D) tangent, on paper). "
+    "No rule reads rho; where the gain is not attained the coefficients that read the product are conservative.")
 
 NORMALIZER_EPS = Stated(
     "normaliser eps",
@@ -401,6 +400,12 @@ def _flips(op, assumptions) -> bool:
     return not op.attrs["selects_all"] and (assumptions is None or not assumptions.held_selection)
 
 
+def _run(op, xs, ctx):
+    from .. import torch_ops        # the torch side: only on execution, so a derivation runs without torch
+    return torch_ops.route(xs[0], xs[1], executed_k(op, ctx), op.attrs["normalize"], executed_scale(op, ctx),
+                           bias=executed_bias(op, ctx.buffer), eps=op.attrs["eps"])
+
+
 class Route(Primitive):
     kind = "route"
     sums_operands = False
@@ -426,7 +431,6 @@ class Route(Primitive):
     def defn(self, op):
         """c sum over the k members of the largest scores (plus a selection bias) of their score (over eps plus the
         selected scores' sum, normalised) times their value."""
-        from .. import torch_ops
         scores, values = op.inputs
         n = term.feature(scores.dims[0])
         d = tuple(map(term.feature, values.dims[1:]))
@@ -443,9 +447,7 @@ class Route(Primitive):
         out = term.ein(term.laid_out(op.output, d), weights, term.Input(term.laid_out(values, (n, *d)), 1),
                        name="forward", grads=("score gradient", None))
         scale = term.co("mul", term.Const((), lambda ctx: op.attrs["base_scale"]), term.Fac())
-        return term.Defn(term.co("mul", out, scale), lambda xs, w, ctx: torch_ops.route(
-            xs[0], xs[1], executed_k(op, ctx), op.attrs["normalize"], executed_scale(op, ctx),
-            bias=executed_bias(op, ctx.buffer), eps=op.attrs["eps"]))
+        return term.Defn(term.co("mul", out, scale), lambda xs, w, ctx: _run(op, xs, ctx))
 
     rule_set = rulelang.RuleSet(
         "route",
@@ -505,7 +507,7 @@ class Route(Primitive):
             return shrinking
         replaced = () if op.attrs["selection_bias"] else (Decided(
             BOUNDARY_AVOIDANCE.name, Decision.UNDECIDED, f"{op.output.name}: two-scale selection would order its "
-            "vanishing margin's ties (p34 Theorem 8, not formalised)"),)
+            "vanishing margin's ties (not formalised)"),)
         return shrinking + (BOUNDARY_AVOIDANCE, TWO_SCALE_SELECTION) + replaced
 
     @staticmethod

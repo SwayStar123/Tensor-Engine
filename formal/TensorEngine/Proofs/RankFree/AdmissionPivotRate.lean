@@ -1,9 +1,7 @@
 import TensorEngine.Proofs.Blocks.RectZdot.ClassGauss
-import TensorEngine.Proofs.Programs.Measurable.IdentifyChol
 import TensorEngine.Proofs.RankFree.AdmissionDefs
 import TensorEngine.Proofs.RankFree.FrozenStats
 import TensorEngine.Proofs.RankFree.ModeRate
-import TensorEngine.Proofs.RankFree.PivotRates
 
 open Finset MeasureTheory
 open scoped Classical
@@ -30,9 +28,7 @@ lemma inverse_pivots_bdd {k : ℕ} (hk : k < K) {S : Set ℕ} (h : P.Mixed S)
   have hΓ (a b : ℕ) : Conv Rate.FastRate (fun n W => Γ n W a b) (Γ₀ a b) := by
     by_cases h : P.opp a k ∧ P.opp b k
     · simpa only [Γ, if_pos h] using hg a b h.1 h.2
-    · intro ε hε
-      simp only [Γ, if_neg h, sub_self, abs_zero]
-      exact Rate.FastRate.mono (fun n _ => by simp [not_le.mpr hε]) Rate.FastRate.zero
+    · simpa only [Γ, ite_eq_right h] using Rate.CvI.const (μ := matsLaw M) Rate.rateClosed_fastRate (Γ₀ a b)
   have hpop (j : ℕ) (hj : j < k) :
       P.pivot j = cholRec c Γ₀ j j ^ 2 := by
     let φ := P.frozen K
@@ -64,9 +60,9 @@ lemma inverse_pivots_bdd {k : ℕ} (hk : k < K) {S : Set ℕ} (h : P.Mixed S)
       simpa only [hactual _ _ j hj, Program.pivotStable] using hs j hj hp0
     · exact Or.inl h0
   refine bdd_of_mode_cv .fast (c := (cholRec c Γ₀ t t)⁻¹) ?_
-  have hcv := cholRec_cv_fast (μ := matsLaw M) c Γ Γ₀ hΓ t
+  have hcv := Rate.cholRec_cvI_deg c Rate.rateClosed_fastRate Γ Γ₀ hΓ t
     (fun j hj he => hz j ⟨hj.trans ht.1, he.trans ht.2⟩) t
-  apply (inv_pivot_cv_fast hcv (hz t ht)).congr
+  apply (Rate.inv_pivot_cvI_deg Rate.rateClosed_fastRate hcv (hz t ht)).congr
   intro n W
   rw [hactual n W t ht]
   congr 1

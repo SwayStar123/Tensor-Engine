@@ -317,8 +317,8 @@ structure Replayed where
   frag : Bool
   attained : Bool
   premises : List String                 -- premises of the selected attainment witnesses
-  /-- The upper and op-unattained claims it reads, each shown attained (`attainedAt`): their witnesses' premises, else
-      the first not. -/
+  /-- Its direct terms' passthrough rows and the upper and op-unattained claims it reads, each shown attained
+      (`passthroughOn`, `attainedAt`): their premises, else the first not. -/
   upperOn : Except String (List String)
   regimes : List RegimeRead
   over : List String

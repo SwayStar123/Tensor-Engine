@@ -143,6 +143,16 @@ def test_an_ops_own_premise_is_stated_for_that_op_only():
                 assert uses <= scoped[name] and None not in scoped[name], name
 
 
+def test_a_premise_refuted_at_its_op_is_not_stated_there():
+    """`Derivation.refuted_premises`: an op's own premise refuted at that op gets no `stated` line for it; its other
+    stating ops keep theirs."""
+    derivation, _ = _emitted()
+    line = f"stated {certificate.token(plants.FORWARD)} W_h1"
+    assert line in certificate._premise_lines(derivation)
+    lines = certificate._premise_lines(replace(derivation, refuted_premises=frozenset({("W_h1", plants.FORWARD)})))
+    assert line not in lines and f"stated {certificate.token(plants.FORWARD)} W_out" in lines
+
+
 def test_only_an_undecided_record_leaves_its_stated_premise_undecided():
     """`Decision.UNDECIDED` (the engine could not decide: the premise stays stated) emits no decided line; a failed
     record (refuted) emits one, which the core reads over the statement."""
@@ -239,13 +249,17 @@ def test_every_premise_with_a_consequence_is_in_the_cores_table():
 
 @needs_core
 def test_the_emitted_norm_rows_replay():
-    """The solver's frozen norm rows have ordinary rule and bound justifications in the certificate."""
+    """The solver's frozen norm rows have ordinary rule and bound justifications in the certificate; they replay but for
+    the lower ones resting on a norm passthrough its table leaves unattained or does not classify (docs/todo.md, R0)."""
     lex = sc.capture(lambda: derive_for(M.attention_block(), ADAM))[0]
     frozen = {i for i, (_, why) in enumerate(lex.rows) if isinstance(why, solve.Frozen)}
     emitted = plants._attention()
     whys = [line.split()[1] for line in emitted.text.splitlines() if line.startswith("why ")]
     assert {whys[i] for i in frozen} == {"rule", "bound"}
-    assert frozen.isdisjoint(certificate.check([emitted])[0].rejected)
+    rejected = certificate.check([emitted])[0].rejected
+    assert frozen - set(rejected) and all(
+        re.fullmatch(r"call \d+: passthrough \S+'s reading is not shown attained", rejected[i])
+        for i in frozen & set(rejected))
 
 
 def _members(e, accept, *, zero=False, drop=(), add=(), failed=()):

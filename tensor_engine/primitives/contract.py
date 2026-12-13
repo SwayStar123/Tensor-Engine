@@ -66,8 +66,9 @@ class Contract(Primitive):
         return False
 
     def index_map(self, op):
-        # at the queries, every key's position read
-        return IndexMap((Map(), Map("all")), None)
+        # A visible query under a key restriction witnesses some key, not which one.
+        keys = Map(("window", False), unlocated=True) if op.attrs.get("restricted_keys") else Map("all")
+        return IndexMap((Map(), keys), None)
 
     def axis_links(self, op):
         free = len(op.output.dims)                       # a, b: (*free, *over); the output: free
@@ -361,8 +362,8 @@ class Contract(Primitive):
                         sc.state(softmax.QUERY_SHARED_INPUT)
                         reason = None
                     if reason is not None:
-                        detail = f"{op.output.name} drops the shared-input Gram term because {reason}."
-                        sc.state(replace(rows.stated, statement=detail))
+                        sc.state(replace(rows.stated, statement="The contraction drops the shared-input Gram term.",
+                                         at=(op.output.name,), reasons=(f"{op.output.name}: {reason}",)))
             q = sc.uses_of(a).within
             return (through_rows(g, 0, b, query, sizes[0]),
                     through_rows(g, 1, a, lambda lam: rows.source(lam * q), sizes[1]))

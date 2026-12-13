@@ -76,7 +76,7 @@ from ..exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
 from ..netsor import Outside
 from ..overlap import Carry
 from ..graph import AVERAGED, DENSE, Dim
-from ..index_maps import POSITION_WISE, IndexMap, Map, position_map, unknown
+from ..index_maps import POSITION_WISE, IndexMap, position_map, unknown
 from ..defn.reads import axis_links as derived_axis_links, reads as derived_reads
 from ..uniform_value import ZERO_VALUE
 from ..param_geometry import is_lookup_input
@@ -136,6 +136,7 @@ class KeyRestriction:
     hidden: str
     why: str = ""
     empty: bool = False
+    diagonal: bool = False      # each query sees its own key on matching axes
 
     @property
     def keys(self) -> Mono | None:
@@ -559,7 +560,8 @@ class Primitive:
 
     def defn(self, op: Op) -> "Defn | None":
         """The op as one term (`defn.term`), from which its execution and reads derive (`run`, `index_map`,
-        `local_along`, `key_consumed`, `axis_links`, `forward_sums`). Top: none, each of those at its own top."""
+        `local_along`, `key_consumed`, `axis_links`, `forward_sums`).
+        Top: none, each of those at its own top."""
         return None
 
     def index_map(self, op: Op) -> IndexMap:
@@ -1850,7 +1852,7 @@ def product_sum(what: str, term: Scale, op: Op, d: Derivation, assumes: tuple[St
 
 
 # how an `eps_moment`'s base value bounds the quantity's: it is the value, the quantity is at most it, at least it;
-# `UNIT`: not derived, read at 1 (a crossover's magnitude, `crossover.UNIT_CROSSOVER_CONSTANT`: it proves no side)
+# `UNIT`: not derived, read at 1 (a crossover's magnitude, `crossover.Crossover.unit_constant`: it proves no side)
 EXACT, AT_MOST, AT_LEAST, UNIT = "exact", "at most", "at least", "unit"
 PREMISED = "premised"       # a lower bound under its premises only (`Base.lower`): no unconditional side
 
@@ -2330,11 +2332,17 @@ def own_sum(inexact: str | None = None) -> OwnGains:
 MOVES_COORDINATES = "its output's coordinates are not its input's, which the own rows' are read at"
 
 
+def init_gain(op: Op, ctx) -> float | None:
+    """A constant-init parameter's stored entries at init before its parameter map: the rule's scale times its traced
+    base value (`base_std`'s override, else 1) times its multiplier; None at a zero init."""
+    value = ctx.init_scale(op)
+    return None if value is None else value * ctx.base_std.get(op.param.name, 1.0) * ctx.multiplier(op)
+
+
 def init_value(op: Op, ctx) -> float:
     """The effective value of a constant-init parameter's entries at init (gains start at their scale; 0 at a zero
     init), through its parameter map."""
-    value = ctx.init_scale(op)
-    value = None if value is None else value * ctx.multiplier(op)
+    value = init_gain(op, ctx)
     if "parameter_map" in op.attrs:
         value, _ = mapped_parameter(op.attrs["parameter_map"], value)
     return 0.0 if value is None else value
@@ -2498,9 +2506,10 @@ def refuse_unknown_gain(op: Op) -> None:
 
 
 def constant_start(op: Op, shape, scale, ctx):
-    """A constant-param primitive's start: ones times ``scale``, or, under a traced "normal" law, `draw`n at that
-    RMS."""
+    """A constant-param primitive's start: ones times ``scale`` times its base value (`base_std`'s override, else 1),
+    or, under a traced "normal" law, `draw`n at that RMS."""
     import torch
+    scale *= ctx.base_std.get(op.param.name, 1.0)
     return draw(op, shape, scale, ctx) if op.param.init_law == "normal" else torch.ones(shape) * scale
 
 
@@ -2575,13 +2584,6 @@ def loaded_table_tail(self, op: Op, tails) -> Tail | None:
 
 
 _VISIBLE: contextvars.ContextVar = contextvars.ContextVar("visible_keys", default=None)
-
-
-def shown_values(weights) -> Map:
-    """How a sum over keys weighted by ``weights`` reads its values (`index_map`): at every key position where each row
-    shows every key, else at those a row shows (some, none certain where a row may show none)."""
-    shown = visible_keys(weights)
-    return Map("all") if shown is None else Map(("window", False), unsure=shown.empty or shown.pairs is None)
 
 
 def emptied_rows(op: Op) -> bool:
@@ -2854,16 +2856,16 @@ def union_restrictions(parts: list[KeyRestriction], hidden: str, along_keys: boo
 def _reached(t):
     """Pull a read of ``t`` back to its contractions, tightening pair restrictions and stopping at cut edges."""
     from . import of
-    seen, stack = set(), [(t, None)]
+    seen, stack = set(), [(t, None, False)]
     while stack:
-        x, shown = stack.pop()
+        x, shown, partial = stack.pop()
         op = x.producer
-        if op is None or (id(op), shown) in seen:
+        if op is None or (id(op), shown, partial) in seen:
             continue
-        seen.add((id(op), shown))
+        seen.add((id(op), shown, partial))
         primitive = of(op)
         if primitive.contracts_pairs:
-            yield op, shown
+            yield op, shown, partial
             continue
         passed = primitive.pair_pullback_inputs(op)
         if not passed:
@@ -2872,7 +2874,8 @@ def _reached(t):
         restricted = primitive.pair_restriction(op)
         if restricted is not None:
             shown = _tighter(shown, restricted.pairs, op)
-        stack.extend((op.inputs[i], shown) for i in passed if not stopped[i])
+            partial = partial or not restricted.diagonal
+        stack.extend((op.inputs[i], shown, partial) for i in passed if not stopped[i])
 
 
 def backward_cuts(op) -> tuple[list[bool], bool | None]:
@@ -2976,11 +2979,20 @@ def unmasked(t: Tensor) -> bool:
     return restriction is None or restriction.hidden != MASKED
 
 
+def score_source(t):
+    """The logits behind unary entry maps preserving masked entries."""
+    from . import of
+    from ..index_maps import entry
+    while (op := t.producer) is not None and entry(op, of(op).index_map(op))[0]:
+        t = op.inputs[0]
+    return op
+
+
 def loss_key_count(t: Tensor) -> tuple[CountExpr, tuple[Mono, ...]]:
     """The finite key count or cap and the per-row growth of a pairwise loss input (none: not derived)."""
     from . import of
 
-    op = t.producer
+    op = score_source(t)
     extent = None if op is None else of(op).visible_key_extent(op)
     restriction = visible_keys(t)
     if restriction is not None and restriction.hidden == MASKED:
@@ -3003,7 +3015,9 @@ def read_by(op) -> None:
 def read_pairs(t) -> None:
     """Record a read of ``t``: each contraction behind it sums its gradient over the union of the pairs its reads see
     (the largest counts; through key masks their pairs, capped by the contraction's own, else all of them)."""
-    for op, shown in _reached(t):
+    for op, shown, partial in _reached(t):
+        if partial:
+            op.attrs["restricted_keys"] = True       # counts alone don't identify the keys a read reaches
         shown = _capped(shown, own_counts(op), op)
         current = shown if op.own_pairs is None else PairCounts(mono_max([op.attrs["keys"], shown.keys]),
                                                                 mono_max([op.attrs["queries"], shown.queries]))

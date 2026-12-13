@@ -169,9 +169,10 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
       { op := call.op, channel := if call.fn == "forward" then "forward" else ctx.channel, terms,
         effects := eff, claims, frag := runs.all (·.2.substFrag),
         attained := witness.isSome, premises := witness.getD [],
-        upperOn := if blocked then Except.error "a CLT reading over blocks" else
-          (upper.flatMapM (m := Except String) fun cl =>
-            (attainedAt c g call.fn cl Option.none rt.unchanged).elim (Except.error cl) Except.ok).map List.eraseDups,
+        upperOn := if blocked then Except.error "a CLT reading over blocks" else do
+          let direct ← passthroughOn c g call.fn taken
+          let claims ← upper.flatMapM fun cl => (attainedAt c g call.fn cl Option.none rt.unchanged).elim (Except.error cl) Except.ok
+          pure (direct ++ claims).eraseDups,
         regimes,
         over := (kept.flatMap fun (env, e) => e.minimumReads.overstated env over).eraseDups, dropped := drops }
     -- a `lower` replay's terms bound a lower-bound row: an over-stated read not dropped is refused unless accepted

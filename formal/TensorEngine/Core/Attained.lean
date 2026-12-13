@@ -247,6 +247,17 @@ def directPremises (c : Cert) (rt : Routing) (direction : String) (slot : Option
       r.role == expected && readingAttained c g r
   pure (used.flatMap (·.premises))
 
+/-- A lower replay's direct terms, where the op's table classifies them (has passthrough rows): each role matches a
+    row, attained, giving its premises; else the first role that does not. Kinds without such rows: docs/todo.md R0. -/
+def passthroughOn (c : Cert) (g : GOp) (direction : String) (taken : List Expr) : Except String (List String) :=
+  let roles := (taken.flatMap (directRoutes g [])).eraseDups
+  let table := claimRows g direction "passthrough"
+  let rows := (variants g).flatMap fun v => readingRows g table v Option.none
+  let missed := roles.find? fun role => !rows.any fun r => r.role == role && readingAttained c g r
+  match table.isEmpty, missed with
+  | false, some role => .error s!"passthrough {role}"
+  | _, _ => .ok (rows.filter (roles.contains ·.role) |>.flatMap (·.premises)).eraseDups
+
 /-- The op's own unattainment decision is not discharged here. Otherwise every possible role of the
     reading needs a witness of that role, in each applicable variant. An upper bound additionally needs a
     row for every term. Only where this use has no rows do we rely on an exact or lower claim alone:

@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.Model
 import TensorEngine.Proofs.Programs.Measurable.WitnessLimit
 
 open MeasureTheory

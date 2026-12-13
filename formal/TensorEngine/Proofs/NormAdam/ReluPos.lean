@@ -8,6 +8,7 @@
    * `pos_h1_R`: P(h1_s > R) > 0 for every R, when the transposed uses before s have nonzero pivots (Fubini along
      the coordinate of the transposed use: Adam's update is bounded). -/
 import TensorEngine.Proofs.NormAdam.Pivots
+import TensorEngine.Proofs.NormAdam.RowPW
 import TensorEngine.Proofs.Programs.NonSmooth.StagePW
 
 open MeasureTheory

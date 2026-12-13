@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.Programs.Univ.Layered.Split
 import TensorEngine.Proofs.RankFree.SpikeMoment
 import TensorEngine.Proofs.RankFree.SpikeReadout
 
@@ -134,7 +133,7 @@ private lemma spike_extra_expReadout :
   have hc := fresh_expReadout_cv μ x hx hdiv
   have hp (n : ℕ) : MeasurePreserving (fun W => ((S n W).2, (S n W).1)) (matsLaw 2 n)
       ((μ n).prod (Limits.weightLaw n n)) := Measure.measurePreserving_swap.comp (hsplit n)
-  apply Rate.CvI.congr _ (hc.transport Rate.rateIdeal_probRate (fun n => (hp n).measurable) (fun n => (hp n).map_eq))
+  apply Rate.CvI.congr _ (hc.transport Rate.rateClosed_probRate (fun n => (hp n).measurable) (fun n => (hp n).map_eq))
   intro n W
   have he : Univ.join 1 (S n W).1 (S n W).2 = W := by
     rw [← Univ.splitEquiv_symm_apply]

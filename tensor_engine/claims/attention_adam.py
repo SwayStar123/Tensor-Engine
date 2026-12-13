@@ -4,15 +4,13 @@ from __future__ import annotations
 from .core import Claim
 
 AREA = "AttentionAdam"
-LEAN_IMPORTS = ("TensorEngine.Proofs.AttentionAdam.Bridge",
-                "TensorEngine.Proofs.AttentionAdam.Limit",
-                "TensorEngine.Proofs.AttentionAdam.PivotVanish",
-                "TensorEngine.Proofs.Programs.General.X.YLogistic")
+LEAN_IMPORTS = ("TensorEngine.Proofs.AttentionAdam.Bridge", "TensorEngine.Proofs.AttentionAdam.NetSign",
+                "TensorEngine.Proofs.AttentionAdam.OuterRegular")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 ATTENTION_ADAM_RANK_S_OUTER = Claim(
     name="attention_adam_rank_s_outer",
-    used_by="standalone finite-width identity (the execution proof uses `Prog`'s own step lemmas)",
+    used_by="standalone finite-width identity",
     statement=("For rank-S gradient histories and a valid Adam configuration, the finite-width trained matrix's "
                "forward and transposed actions equal the initial actions minus the summed Adam corrections."),
     terms=(),
@@ -61,7 +59,7 @@ ATTENTION_ADAM_MATRIX_INVARIANT = Claim(
 
 ATTENTION_ADAM_RUN_EXECUTED = Claim(
     name="attention_adam_run_executed",
-    used_by="`attention_adam_t_steps_executed` and `attention_adam_weights_rank_s`: per-matrix Adam runs",
+    used_by="`attention_adam_weights_rank_s`: per-matrix Adam runs",
     statement=("For valid shared beta values and supplied positive epsilons, all five finite-width attention "
                "parameters equal independent Adam runs on their preceding executed gradient histories."),
     terms=(),
@@ -91,7 +89,7 @@ ATTENTION_ADAM_RUN_EXECUTED = Claim(
 
 ATTENTION_ADAM_WEIGHTS_RANK_S = Claim(
     name="attention_adam_weights_rank_s",
-    used_by="standalone finite-width identity (not used by `attention_adam_t_steps_executed`)",
+    used_by="standalone finite-width identity",
     statement=("For valid shared beta values and supplied positive epsilons, all five finite-width attention "
                "parameters equal their rank-S Adam weight-history formulas."),
     terms=(),
@@ -118,103 +116,60 @@ ATTENTION_ADAM_WEIGHTS_RANK_S = Claim(
 )
 
 
-_A = "Programs.AttentionAdam.Prog.aA c T Ws"
-_Z = "Programs.AttentionAdam.Prog.aZ c T Ws"
-
-ATTENTION_ADAM_T_STEPS_EXECUTED = Claim(
-    name="attention_adam_t_steps_executed",
-    used_by="`attention_adam_limit`: the executed run is a GenX program",
-    statement=("Exact, every width n and every weight value. The attention network of `attention_limit` (frozen tokens "
-               "H_p = Σ_c x_pc u_c, one causal head, W_Q, W_K, W_V, W_O with multiplier 1/√n, outputs f_p = ⟨v, "
-               "Y_p⟩_n, loss derivatives `dl p`) trained by `AttentionAdam.run` (the shipped Adam) with lr η/√n, eps "
-               "ε/(n√n) on the matrices and lr η, eps ε/n on v (`Prog.lrv`, `Prog.epsv`: the engine's μP Adam rules in "
-               "this gauge, tests/test_claims_attention_adam.py, but W_Q, W_K, W_V's eps, which the shipped engine "
-               "sizes at their init reading, below these by seq^-1/2 n^-1/2, seq^-1/2 n^-1/2 and seq^-1/2: not "
-               "covered) is the GenX program `Prog.Xexec`: every G-var is the "
-               "executed op on its input, every event is its exact average over the rows (the outer averages of the "
-               "rank-S Adam updates and the moments), and after t ≤ T steps the outputs and scores are the program's "
-               "moments, the attention weights their causal softmax, Y_tp and v_t its rows, and (t < T) attendBackP "
-               "the moment ⟨gA_tp, V_tq⟩_n. The program's arrays (`Prog.W0`, `Prog.Htok`) are the weights; the "
-               "network's own iid N(0, 1) initialization is `attention_adam_network_law`. The Lean update reads x/0 "
-               "as 0 (torch's update when 1 − β^t ≠ 0)."),
-    terms=(),
-    lean_identity=f"""
-∀ {{S d : ℕ}} (c : Programs.AttentionAdam.Prog.Cfg S d) (T : ℕ) {{n : ℕ}}
-  (Ws : Programs.Idx (Programs.AttentionAdam.Prog.K S d T + 4) n → ℝ),
-  (∀ k, k < Programs.AttentionAdam.Prog.K S d T → ∀ i : Fin n,
-    {_A} i k = (if Programs.AttentionAdam.Prog.aTr S d k then
-        Ops.linearT (1 / Real.sqrt n) (Programs.blk Ws (Programs.AttentionAdam.Prog.aMat S d T k))
-          (fun j => Programs.AttentionAdam.Prog.phiRow c k ({_A} j) ({_Z} j))
-      else Ops.linear (1 / Real.sqrt n) (Programs.blk Ws (Programs.AttentionAdam.Prog.aMat S d T k))
-          (fun j => Programs.AttentionAdam.Prog.phiRow c k ({_A} j) ({_Z} j))) i) ∧
-  (∀ (s : Programs.AttentionAdam.Prog.Slot S d) (i : Fin n),
-    {_Z} i (Programs.AttentionAdam.Prog.idx s) = Programs.AttentionAdam.Prog.evSlot c ({_A}) ({_Z}) s i) ∧
-  ∀ t ≤ T, let W := (Programs.AttentionAdam.Prog.exRun c T Ws t).weights
-    let H := Programs.AttentionAdam.Prog.Htok c T Ws
-    (∀ p, Programs.AttnNet.nF W H p = (∑ l, Programs.AttentionAdam.Prog.vR c ({_A} l) ({_Z} l) t
-        * Programs.AttentionAdam.Prog.yR c ({_A} l) ({_Z} l) t p) / n) ∧
-    (∀ p q, Programs.AttnNet.nSc W H p q = (∑ l, Programs.AttentionAdam.Prog.xR c ({_A} l) ({_Z} l) 0 t p
-        * Programs.AttentionAdam.Prog.xR c ({_A} l) ({_Z} l) 1 t q) / n) ∧
-    (∀ p q, Programs.AttnNet.nP W H p q = Ops.causalSoftmaxRow p (fun k =>
-        (∑ l, Programs.AttentionAdam.Prog.xR c ({_A} l) ({_Z} l) 0 t p
-          * Programs.AttentionAdam.Prog.xR c ({_A} l) ({_Z} l) 1 t k) / n) q) ∧
-    (∀ p i, Programs.AttnNet.nY W H p i = Programs.AttentionAdam.Prog.yR c ({_A} i) ({_Z} i) t p) ∧
-    (∀ i, W.v i = Programs.AttentionAdam.Prog.vR c ({_A} i) ({_Z} i) t) ∧
-    (t < T → ∀ p q, Programs.AttnNet.bPm c.dl W H p q = (∑ l, Programs.AttentionAdam.Prog.gAR c ({_A} l) ({_Z} l) t p
-        * Programs.AttentionAdam.Prog.xR c ({_A} l) ({_Z} l) 2 t q) / n)
-""",
-)
+_P = "Programs.AttentionAdam.AsNet"
 
 ATTENTION_ADAM_OUTER_CONSISTENT = Claim(
     name="attention_adam_outer_consistent",
     used_by="the ideal program of `attention_adam_limit` exists",
-    statement=("If every ℓ_p' is Lipschitz, 0 < β₂ < 1 and ε > 0 (`Prog.Reg`), the family `Prog.Ostar` of limit outer "
-               "functions (one per outer event: the forward uses of W_Q, W_K, W_V, W_O at each step and position, the "
-               "transposed use of W_O at each step; each a function of the row's history in ℝ^(tS)) is Lipschitz "
-               "(`Prog.OuterPL`) and consistent (`Prog.Consistent`): each is the expectation of its rank-S Adam outer "
-               "form under the limit law of the ideal NETSOR⊤+ program it defines."),
+    statement=("If every ℓ_p' is Lipschitz, 0 < β₂ < 1 and ε > 0 (`AsNet.Reg`), the net's limit outer functions "
+               "`Net.Ostar` (one per outer event: the forward uses of W_Q, W_K, W_V, W_O at each step and position, "
+               "the transposed use of W_O at each step; each a function of the row's history in ℝ^(tS)) are Lipschitz "
+               "(`Net.OuterPL`) and consistent (`Net.Consistent`): each is the expectation of its rank-S Adam outer "
+               "form under the limit law of the ideal NETSOR⊤+ program it defines. The net (`AsNet.net`) is the "
+               "attention network as an `AdamNet.Net`: matrices W_Q, W_K, W_V, W_O, the embedding columns (zero "
+               "gradient: frozen) and the readout v."),
     terms=(),
-    lean_identity="""
-∀ {S d : ℕ} (c : Programs.AttentionAdam.Prog.Cfg S d) (T : ℕ), Programs.AttentionAdam.Prog.Reg c →
-  Programs.AttentionAdam.Prog.OuterPL (Programs.AttentionAdam.Prog.Ostar c T) ∧
-    Programs.AttentionAdam.Prog.Consistent c T (Programs.AttentionAdam.Prog.Ostar c T)
+    lean_identity=f"""
+∀ {{S d : ℕ}} (c : {_P}.Cfg S d) (T : ℕ), {_P}.Reg c →
+  ({_P}.net c).OuterPL (({_P}.net c).Ostar T) ∧ ({_P}.net c).Consistent T (({_P}.net c).Ostar T)
 """,
 )
-
-_P = "Programs.AttentionAdam.Prog"
 
 
 def _limits(T: str) -> str:
     """The conclusion of the limit theorems after t ≤ T steps."""
     return f"""
-    (∀ p, Programs.InProb.ToConst (fun _ Ws => Programs.AttnNet.nF
-        ({_P}.exRun c {T} Ws t).weights ({_P}.Htok c {T} Ws) p) ({_P}.momLim c {T} (.fm t p))) ∧
-    (∀ p q, Programs.InProb.ToConst (fun _ Ws => Programs.AttnNet.nSc
-        ({_P}.exRun c {T} Ws t).weights ({_P}.Htok c {T} Ws) p q) ({_P}.momLim c {T} (.sc t p q))) ∧
-    (∀ p q, Programs.InProb.ToConst (fun _ Ws => Programs.AttnNet.nP
-        ({_P}.exRun c {T} Ws t).weights ({_P}.Htok c {T} Ws) p q)
-      (Ops.causalSoftmaxRow p (fun k => {_P}.momLim c {T} (.sc t p k)) q)) ∧
-    (t < {T} → ∀ p q, Programs.InProb.ToConst (fun _ Ws => Programs.AttnNet.bPm c.dl
-        ({_P}.exRun c {T} Ws t).weights ({_P}.Htok c {T} Ws) p q) ({_P}.momLim c {T} (.dp t p q)))"""
+    (∀ p, Programs.InProb.ToConst (M := ({_P}.net c).nMat {T}) (fun _ Ws => Programs.AttnNet.nF
+        ({_P}.exec c {T} Ws t).weights ({_P}.Htok c {T} Ws) p) ({_P}.momLim c {T} t (.f p))) ∧
+    (∀ p q, Programs.InProb.ToConst (M := ({_P}.net c).nMat {T}) (fun _ Ws => Programs.AttnNet.nSc
+        ({_P}.exec c {T} Ws t).weights ({_P}.Htok c {T} Ws) p q) ({_P}.momLim c {T} t (.s p q))) ∧
+    (∀ p q, Programs.InProb.ToConst (M := ({_P}.net c).nMat {T}) (fun _ Ws => Programs.AttnNet.nP
+        ({_P}.exec c {T} Ws t).weights ({_P}.Htok c {T} Ws) p q)
+      (Ops.causalSoftmaxRow p (fun k => {_P}.momLim c {T} t (.s p k)) q)) ∧
+    (∀ p q, Programs.InProb.ToConst (M := ({_P}.net c).nMat {T}) (fun _ Ws => Programs.AttnNet.bPm c.dl
+        ({_P}.exec c {T} Ws t).weights ({_P}.Htok c {T} Ws) p q) ({_P}.momLim c {T} t (.dp p q)))"""
 
-
-def _converge(T: str) -> str:
-    """The prose of `_limits(T)`."""
-    return (f"the executed outputs, scores and attention weights after t ≤ {T} steps and attendBackP for t < {T} of "
-            "`attention_adam_t_steps_executed` converge in probability (n → ∞, the program's arrays iid N(0, 1)) "
-            "to `Prog.momLim` (the attention weights to the causal softmax of the limit scores)")
 
 ATTENTION_ADAM_LIMIT = Claim(
     name="attention_adam_limit",
     used_by="the infinite-width limit of the attention Adam program (every S, T and loss with Lipschitz ℓ')",
-    statement=("Probabilistic. Under `Prog.Reg` only (every ℓ_p' Lipschitz, 0 < β₂ < 1, ε > 0), for every S, d, T, "
-               "tokens x_p and loss with Lipschitz ℓ', " + _converge("T") + ". No pivot or rank hypothesis: the executed "
-               "program is compared with the frozen ideal program, whose inputs read the limit moments m* "
-               "(`Prog.mStar`) in place of its own (`GenX.phiFrozen`), so it is moment-free and obeys the master "
-               "theorem with no rank hypothesis (`GenX.good_frozen_of_jointPL`), with the same limit rows; every "
-               "executed column, event and moment is close to the frozen one, the executed moments converging to "
-               "m* (`Prog.good_all`). The ideal program that reads its own moments is not rank stable for S ≥ 2 "
-               "(`attention_adam_step1_pivot_vanishes`), which is why the frozen one is used."),
+    statement=("Probabilistic. Under `AsNet.Reg` only (every ℓ_p' Lipschitz, 0 < β₂ < 1, ε > 0), for every S, d, T, "
+               "tokens x_p and loss with Lipschitz ℓ': the outputs, scores, attention weights and attendBackP after "
+               "t ≤ T steps of the shipped Adam run (`AsNet.exec`: lr η/√n, eps ε/(n√n) on the matrices, lr η, eps "
+               "ε/n on v, the engine's μP Adam rules in this gauge, but W_Q, W_K, W_V's eps, which the shipped "
+               "engine sizes at their init reading, below these by seq^-1/2 n^-1/2, seq^-1/2 n^-1/2 and "
+               "seq^-1/2: not covered; the embedding U is not trained, its gradient is zero in the Lean run; "
+               "the Lean update reads x/0 as 0 (torch's update when 1 − β^t ≠ 0); the run from the net's "
+               "arrays is the net's executed run, `AsNet.toIR_run`) converge in probability (n → ∞, the arrays "
+               "iid N(0, 1)) to the "
+               "net's limit moments `AsNet.momLim` (the attention weights to the causal softmax of the limit "
+               "scores). No pivot or rank hypothesis: the generic AdamNet limit (`Net.mom_limit`) compares the "
+               "executed program with the frozen ideal program, whose inputs read the limit moments in place of "
+               "its own, so it is moment-free and obeys the master theorem. The ideal program that reads its own "
+               "moments is not rank stable: at the frozen-token uses (their inputs repeat at every step, so their "
+               "pivots vanish, `Net.pRow_repeat`, `Net.not_piv_of_comb`) and, beyond duplicates, at "
+               "the step-1 W_O uses for S ≥ 2 (`attention_adam_step1_pivot_vanishes`). This is why the frozen one "
+               "is used."),
     terms=(),
     lean_identity=f"""
 ∀ {{S d : ℕ}} (c : {_P}.Cfg S d) (T : ℕ), {_P}.Reg c →
@@ -225,75 +180,78 @@ ATTENTION_ADAM_LIMIT = Claim(
 ATTENTION_ADAM_AVG_LIMIT = Claim(
     name="attention_adam_avg_limit",
     used_by="the infinite-width limit of the attention Adam program: the trained rows, not only the moments",
-    statement=("Probabilistic. Under `Prog.Reg` only (every ℓ_p' Lipschitz, 0 < β₂ < 1, ε > 0), for every S, d, T, "
-               "tokens x_p and loss with Lipschitz ℓ': every degree-1 pseudo-Lipschitz average (1/n) Σ_i f(q_i) of the "
-               "executed NETWORK's fields (`Prog.netFld`: Q_tp, K_tp, V_tp, A_tp, Y_tp and v_t for t ≤ T, and n times "
-               "the backward signals ∂L/∂Y_tp, ∂L/∂A_tp, ∂L/∂V_tp, ∂L/∂Q_tp, ∂L/∂K_tp for t < T, `Prog.Fld.InRange`; "
-               "same run as `attention_adam_t_steps_executed`) converges in probability (n → ∞, the program's arrays "
-               "iid N(0, 1)) to its expectation over the limit rows (`Prog.fldR` at `Prog.uStar`, `Prog.zStar` of "
-               "`Prog.Ostar`, ξ ~ N(0, I_K)), e.g. the feature change ms(Q_tp − Q_0p). No pivot or rank hypothesis. "
+    statement=("Probabilistic. Under `AsNet.Reg` only (every ℓ_p' Lipschitz, 0 < β₂ < 1, ε > 0), for every S, d, T, "
+               "tokens x_p and loss with Lipschitz ℓ': every degree-1 pseudo-Lipschitz average (1/n) Σ_i f(q_i) of "
+               "the executed network's fields (`AsNet.fldW`: Q_tp, K_tp, V_tp, A_tp, Y_tp and v_t, and n times the "
+               "backward signals ∂L/∂Y_tp, ∂L/∂A_tp, ∂L/∂V_tp, ∂L/∂Q_tp, ∂L/∂K_tp, for t ≤ T; same run as "
+               "`attention_adam_limit`) converges in probability (n → ∞, the arrays iid N(0, 1)) to its "
+               "expectation over the net's limit rows (`AsNet.fldLim`: `Net.reR` at `Net.uStar`, `Net.zStar` of "
+               "`Net.Ostar`, ξ ~ N(0, I_K)), e.g. the feature change ms(Q_tp − Q_0p). No pivot or rank hypothesis. "
                "Not covered: test functions of degree > 1. Under the network's own iid initialization: "
                "`attention_adam_network_law`."),
     terms=(),
     lean_identity=f"""
 ∀ {{S d : ℕ}} (c : {_P}.Cfg S d) (T : ℕ), {_P}.Reg c →
-  ∀ {{D : ℕ}} (sel : Fin D → {_P}.Fld × ℕ × Fin S), (∀ k, (sel k).1.InRange T (sel k).2.1) →
+  ∀ {{D : ℕ}} (sel : Fin D → {_P}.Fld × ℕ × Fin S), (∀ k, (sel k).2.1 ≤ T) →
   ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ), Limits.PseudoLipschitz f L 1 →
-  Programs.InProb.ToConst (M := {_P}.K S d T + 4)
-    (fun n Ws => (∑ i, f fun k => {_P}.netFld c T Ws (sel k).1 (sel k).2.1 (sel k).2.2 i) / n)
-    (∫ ξ, f (fun k => {_P}.fldR c (sel k).1 (sel k).2.1 (sel k).2.2 ({_P}.uStar c T ({_P}.Ostar c T) ξ)
-      ({_P}.zStar c T ({_P}.Ostar c T) ξ)) ∂(Programs.stdPi ({_P}.K S d T)))
+  Programs.InProb.ToConst (M := ({_P}.net c).nMat T)
+    (fun n Ws => (∑ i, f fun k => {_P}.fldW c ({_P}.exec c T Ws (sel k).2.1).weights ({_P}.Htok c T Ws)
+      (sel k).1 (sel k).2.2 i) / n)
+    ({_P}.fldLim c T sel f)
 """,
 )
 
 ATTENTION_ADAM_STEP1_OUTPUT_SIGN = Claim(
     name="attention_adam_step1_output_sign",
     used_by="a sign law of the limit of `attention_adam_limit` (the step-1 output at position 0)",
-    statement=("For every S ≥ 1, d, T ≥ 1 and every loss with Lipschitz ℓ', under `Prog.Reg`, linearly independent tokens, "
-               "0 ≤ β₁ < 1 and η⟨x_0, k_0⟩ ≠ 0 (k_0 = Σ_q κ_0,q x_q, κ_0,q = Σ_p P_0,pq ℓ'_p(f_0p) at the limit "
-               "moments `Prog.mStar`: `Prog.kTok`, `Prog.kapW`), the "
-               "step-1 limit output at position 0 has the sign of −η⟨x_0, k_0⟩: η⟨x_0, k_0⟩ f*_10 < 0. "
-               "f*_10 = E[v_1 Y_10] is a sum of three terms of that sign: the Onsager term of Ŷ_10 = W_O A_10/√n "
-               "through the step-0 transposed use of W_O, the step-1 W_O event at position 0 and the step-0 readout "
-               "update (`Prog.out10_sign`). Checked on the shipped run in tests/test_claims_attention_adam.py. First "
-               "conjunct: the hypotheses hold at every S ≥ 1 for d = S, the standard-basis tokens, the logistic loss "
-               "with label 1 at every position (then ⟨x_0, k_0⟩ = κ_0,0 < 0), η = 1, β = (0.9, 0.999), ε = 10⁻³."),
+    statement=("For every S ≥ 1, d, T ≥ 1 and every loss with Lipschitz ℓ', under `AsNet.Reg`, linearly independent "
+               "tokens, 0 ≤ β₁ < 1 and η⟨x_0, k_0⟩ ≠ 0 (κ_0,q = Σ_p P_0,pq ℓ'_p(f_0p) at the net's step-0 limit "
+               "scores and outputs (`kap0`, from `momLim`), k_0 = Σ_q κ_0,q x_q (`kTok`)), the step-1 limit output at "
+               "position 0 has the sign of −η⟨x_0, k_0⟩: η⟨x_0, k_0⟩ f*_10 < 0. The conclusion is about "
+               "`momLim c T 1 (.f 0)`, the limit of the executed f_10 (`attention_adam_limit`). f*_10 = E[v_1 Y_10] "
+               "is a sum of three terms of that sign: the Onsager term of Ŷ_10 = W_O A_10/√n, which runs through the "
+               "step-0 transposed use of W_O (`bO`, with bA_p = ℓ'_p(f_0p)·bO, whose G-var is v̂_0), the step-1 W_O "
+               "event at position 0 and the step-0 readout update (`AsNet.out10_sign`). First conjunct: the "
+               "hypotheses hold at every S ≥ 1 for "
+               "d = S, the standard-basis tokens, the logistic loss with label 1 at every position (then "
+               "⟨x_0, k_0⟩ = κ_0,0 < 0), η = 1, β = (0.9, 0.999), ε = 10⁻³."),
     terms=(),
     lean_identity=f"""
 (∀ (S : ℕ) [NeZero S], ∃ c : {_P}.Cfg S S, (∀ p, c.dl p = Programs.GenX.ylogistic 1) ∧ {_P}.Reg c ∧
   LinearIndependent ℝ c.x ∧ 0 ≤ c.adam.β₁ ∧ c.adam.β₁ < 1 ∧ c.adam.η ≠ 0 ∧
-  ∀ T, c.adam.η * ∑ b, c.x 0 b * {_P}.kTok c ({_P}.kapW c ({_P}.mStar c T ({_P}.Ostar c T)) 0) b ≠ 0) ∧
+  ∀ T, c.adam.η * ∑ b, c.x 0 b * {_P}.kTok c ({_P}.kap0 c T) b ≠ 0) ∧
 ∀ {{S d : ℕ}} [NeZero S] (c : {_P}.Cfg S d) (T : ℕ), {_P}.Reg c → LinearIndependent ℝ c.x → 0 ≤ c.adam.β₁ →
   c.adam.β₁ < 1 → 1 ≤ T →
-  c.adam.η * ∑ b, c.x 0 b * {_P}.kTok c ({_P}.kapW c ({_P}.mStar c T ({_P}.Ostar c T)) 0) b ≠ 0 →
-  c.adam.η * (∑ b, c.x 0 b * {_P}.kTok c ({_P}.kapW c ({_P}.mStar c T ({_P}.Ostar c T)) 0) b)
-    * {_P}.momLim c T (.fm 1 0) < 0
+  c.adam.η * ∑ b, c.x 0 b * {_P}.kTok c ({_P}.kap0 c T) b ≠ 0 →
+  c.adam.η * (∑ b, c.x 0 b * {_P}.kTok c ({_P}.kap0 c T) b) * {_P}.momLim c T 1 (.f 0) < 0
 """,
 )
 
 ATTENTION_ADAM_STEP1_PIVOT_VANISHES = Claim(
     name="attention_adam_step1_pivot_vanishes",
-    used_by="statement quality: why `attention_adam_limit` uses the frozen ideal program for S ≥ 2",
-    statement=("For every configuration with `Prog.Reg`, at least two positions (S ≥ 2) and every T (for T ≥ 1 these "
-               "uses are in the program), the limit pivots of the step-1 forward uses of W_O at positions 0 and 1 are "
-               "not both nonzero. The step-0 W_V gradient is "
-               "rank one (every position's backward signal is ℓ'_p(f_0p) times the transposed G-var v̂_0 = W_Oᵀ "
-               "v_0/√n), so the step-1 W_V event at q is G_q(κ v̂_0) with G_q(a) = E[ψ(Σ_p a_p H_p) H_q]; H_q − λ_q "
-               "c is uncorrelated with c = Σ_p κ_p H_p, hence averages out (reflection symmetry of the Gaussian image "
-               "law), so G_q(κ y) = λ_q g(y) for one g. The inputs A_1p = Σ_q P_1,pq (V_0q − η λ_q g(v̂_0)) then "
-               "add at most one direction to span{V_0q} = span{A_0q}: A_10 or A_11 is a fixed combination of "
-               "earlier inputs of the class, a zero pivot (`GenX.pivot_zero_of_comb`). Checked on the shipped run "
-               "in tests/test_claims_attention_adam.py."),
+    used_by="statement quality: why `attention_adam_limit` uses the frozen ideal program",
+    statement=("For every configuration with `AsNet.Reg`, every T ≥ 1 and any two distinct positions p ≠ p' (so "
+               "S ≥ 2), the limit pivots (`Net.piv`) of the step-1 forward uses of W_O at p and p' are not both "
+               "nonzero. In the net encoding the inputs of the frozen-token uses of W_Q, W_K, W_V repeat at every "
+               "step, so their pivots vanish (`Net.pRow_repeat`, `Net.not_piv_of_comb`; not part of this claim). "
+               "This claim is about the W_O forward class, which has no duplicates: for S ≥ 2 and T ≥ 1 the "
+               "step-1 inputs A_1p = Σ_q P_1,pq (V_0q − η λ_q g(v̂_0)) add at most one direction "
+               "to span{A_0q}, so at most one step-1 W_O pivot is nonzero, in any order of the step-1 uses. The step-0 "
+               "W_V gradient is rank one (every position's backward signal is ℓ'_p(f_0p) times the transposed G-var "
+               "v̂_0 = W_Oᵀ v_0/√n), so the step-1 W_V event at q is G_q(κ v̂_0) with G_q(a) = E[ψ(Σ_p a_p H_p) H_q]; "
+               "H_q − λ_q c is uncorrelated with c = Σ_p κ_p H_p, hence averages out (reflection symmetry of the "
+               "Gaussian image law), so G_q(κ y) = λ_q g(y) for one g (`AsNet.Ostar_prop`); span{V_0q} = span{A_0q} "
+               "since P_0 is lower triangular with positive diagonal. The ideal program is therefore not rank stable "
+               "even after removing duplicate uses."),
     terms=(),
     lean_identity=f"""
-∀ {{S d : ℕ}} (c : {_P}.Cfg S d) (T : ℕ) (hS : 2 ≤ S), {_P}.Reg c →
-  ¬ ({_P}.pPiv c T ({_P}.idx (.fo 1 ⟨0, by omega⟩ : {_P}.Slot S d)) ∧
-    {_P}.pPiv c T ({_P}.idx (.fo 1 ⟨1, by omega⟩ : {_P}.Slot S d)))
+∀ {{S d : ℕ}} (c : {_P}.Cfg S d) (T : ℕ), 1 ≤ T → {_P}.Reg c → ∀ p p' : Fin S, p ≠ p' →
+  ¬ (({_P}.net c).piv T (({_P}.net c).slot (.Y p) 1) ∧ ({_P}.net c).piv T (({_P}.net c).slot (.Y p') 1))
 """,
 )
 
 CLAIMS = (ATTENTION_ADAM_RANK_S_OUTER, ATTENTION_ADAM_RANK_S_OUTER_REGULAR,
           ATTENTION_ADAM_MATRIX_INVARIANT, ATTENTION_ADAM_RUN_EXECUTED,
-          ATTENTION_ADAM_WEIGHTS_RANK_S, ATTENTION_ADAM_T_STEPS_EXECUTED,
+          ATTENTION_ADAM_WEIGHTS_RANK_S,
           ATTENTION_ADAM_OUTER_CONSISTENT, ATTENTION_ADAM_LIMIT, ATTENTION_ADAM_AVG_LIMIT,
           ATTENTION_ADAM_STEP1_OUTPUT_SIGN, ATTENTION_ADAM_STEP1_PIVOT_VANISHES)

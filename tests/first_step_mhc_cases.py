@@ -5,6 +5,7 @@ import math
 import numpy as np
 
 from tensor_engine import ADAM, MUON, SGD, Graph, derive_for, parameterize
+from tensor_engine.exponents import ONE
 from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
@@ -111,6 +112,34 @@ def _gated_mix(reshaped=False, normalised=False):
     return g
 
 
+def _sinkhorn_mix(alpha=0.03, streams="n"):
+    """Independent streams (one linear onto (n, d)) mixed by a 20-iteration Sinkhorn (eps 1e-6) of logits alpha times a
+    linear of a normalised second embedding (logit RMS alpha), read out with no later normalisation."""
+    g = Graph()
+    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim(streams)
+    tokens = g.input("tokens", vocab)
+    x = g.linear(tokens, (n, d), "embed")
+    logits = g.scale(g.linear(g.norm(g.linear(tokens, d, "E_r"), "xh", gain=False), (n, n), "W_res"), ONE, "alpha",
+                     base_factor=alpha)
+    g.loss(g.linear(g.mix(g.sinkhorn(logits, n, n, "B", iters=20, eps=1e-6), x, n, "mixed"), vocab, "head"),
+           CROSS_ENTROPY)
+    return g
+
+
+def _copied_streams():
+    """The mix of `_sinkhorn_mix` over copies of one embedding: the logits' gradient sees one cotangent per column,
+    only through the column sums' defect (`sinkhorn_defect`)."""
+    g = Graph()
+    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
+    tokens = g.input("tokens", vocab)
+    x = g.expand(g.linear(tokens, d, "embed"), (n, d), "copies", new=(0,))
+    logits = g.scale(g.linear(g.norm(g.linear(tokens, d, "E_r"), "xh", gain=False), (n, n), "W_res"), ONE, "alpha",
+                     base_factor=0.03)
+    g.loss(g.linear(g.mix(g.sinkhorn(logits, n, n, "B", iters=20, eps=1e-6), x, n, "mixed"), vocab, "head"),
+           CROSS_ENTROPY)
+    return g
+
+
 GQA_BASE = {"vocab": 32, "d": 32, "heads": 4, "kv": 2, "hd": 8}
 CASES = {
     "gqa_fixed": (_heads_from_fixed_kv, GQA_BASE, {}),
@@ -119,6 +148,9 @@ CASES = {
     "summed_sigmoids": (_summed_sigmoids, BASE, {}),
     "norm_stack": (_norm_stack, BASE, {}),
     "norm_stack_vocab4": (_norm_stack, {**BASE, "vocab": 4}, {}),
+    "sinkhorn_mix": (_sinkhorn_mix, BASE, {}),
+    "sinkhorn_mix_edge": (lambda: _sinkhorn_mix(0.05), BASE, {}),
+    "sinkhorn_copies": (_copied_streams, BASE, {}),
 }
 
 

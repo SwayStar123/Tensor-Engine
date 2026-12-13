@@ -3,8 +3,6 @@ import TensorEngine.Proofs.BorelFeedback.C3Decoder
 import TensorEngine.Proofs.BorelFeedback.GaussianColumn
 import TensorEngine.Proofs.BorelFeedback.VarDim.BoundaryModel
 import TensorEngine.Proofs.BorelFeedback.VarDim.BoundarySwitch
-import TensorEngine.Proofs.BorelFeedback.VarDim.RankFreeOperators
-import TensorEngine.Proofs.BorelFeedback.VarDim.ScalarEvaluation
 
 open Set Filter MeasureTheory ProbabilityTheory
 open scoped ENNReal Topology Classical

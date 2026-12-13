@@ -3,6 +3,7 @@
 import TensorEngine.Proofs.AdamBatch.NetRun
 import TensorEngine.Proofs.AdamNet.Limit
 import TensorEngine.Proofs.AdamNet.Meas
+import TensorEngine.Proofs.NetLaw.Transport
 
 open Finset MeasureTheory
 
@@ -154,8 +155,8 @@ theorem adam_pw_out_limit {t b : ℕ} (ht : t ≤ T) (hb : b < c.B) :
     obtain ⟨hu, hz⟩ := star_ab hde ξ ξ' hξ
     rw [psiR_eq, hu, hz, psiRow_oI c hb]
   rw [← hL]
-  refine toConst_reindex (ι_injective c e T) (fun n Ws => ?_) (fun n => AdamNet.Net.measurable_exMom hreg T t (oT c b'))
-    (AdamNet.Net.mom_limit hreg net_wf hno ht (oT c b'))
+  refine toConst_reindex (AdamNet.Net.embedMat_injective (K_eq (e := e) T)) (fun n Ws => ?_)
+    (fun n => AdamNet.Net.measurable_exMom hreg T t (oT c b')) (AdamNet.Net.mom_limit hreg net_wf hno ht (oT c b'))
   show BatchLimit.netOut c.act (run c (init c T (res c e T Ws)) t).W _ _ _ = _
   rw [← run_toIR hde Ws t]
   exact (momW_o _ b').symm
@@ -187,7 +188,8 @@ theorem adam_pw_net_avg_limit {D : ℕ} (sel : Fin D → Fin 5 × ℕ × ℕ) (h
     (fun e' => sitesSel hde hk (hsel e') _ _) hf
   rw [integral_stdPi_cast (K_eq (e := e) T) _ (fun ξ' => f fun e' => trainQ c (sel e').1 (sel e').2.1 (sel e').2.2
       (uStar c T (Fstar c T) (Gstar c T) ξ') (zStar c T (Fstar c T) (Gstar c T) ξ')) (fun ξ ξ' hξ => ?_)] at hlim
-  · refine toConst_reindex (ι_injective c e T) (fun n Ws => ?_) (fun n => ?_) hlim
+  · refine toConst_reindex (AdamNet.Net.embedMat_injective (K_eq (e := e) T)) (fun n Ws => ?_)
+      (fun n => ?_) hlim
     · refine congrArg (· / (n : ℝ)) (sum_congr rfl fun i _ => congrArg f (funext fun e' => ?_))
       show netQState c (run c (init c T (res c e T Ws)) (sel e').2.1) (sel e').1 (sel e').2.2 i =
         (net c e).reW ((net c e).exRun T Ws (sel e').2.1).W ((net c e).exRun T Ws (sel e').2.1).w

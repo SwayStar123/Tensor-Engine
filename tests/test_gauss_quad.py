@@ -34,6 +34,7 @@ def _run(instructions, x, ops):
         slots.append({"r": lambda: ops["rat"](Fraction(int(args[0]), int(args[1]))), "x": lambda: x,
                       "pi": lambda: ops["pi"], "+": lambda: a[0] + a[1], "-": lambda: a[0] - a[1],
                       "*": lambda: a[0] * a[1], "neg": lambda: -a[0], "sq": lambda: a[0] * a[0],
+                      "abs": lambda: abs(a[0]), "sign": lambda: ops["sign"](a[0]),
                       "inv": lambda: 1 / a[0], "sqrt": lambda: ops["sqrt"](a[0]), "exp": lambda: ops["exp"](a[0]),
                       "tanh": lambda: ops["tanh"](a[0]), "erf": lambda: ops["erf"](a[0]),
                       "sin": lambda: ops["sin"](a[0]), "softplus": lambda: ops["softplus"](a[0])}[op]())
@@ -41,10 +42,10 @@ def _run(instructions, x, ops):
 
 
 FLOAT = {"rat": float, "pi": math.pi, "sqrt": math.sqrt, "exp": math.exp, "tanh": math.tanh, "erf": math.erf,
-         "sin": math.sin, "softplus": lambda v: math.log1p(math.exp(v))}
+         "sign": np.sign, "sin": math.sin, "softplus": lambda v: math.log1p(math.exp(v))}
 MP = {"rat": lambda q: mpmath.mpf(q.numerator) / q.denominator, "pi": mpmath.pi, "sqrt": mpmath.sqrt,
       "exp": mpmath.exp, "tanh": mpmath.tanh, "erf": mpmath.erf, "sin": mpmath.sin,
-      "softplus": lambda v: mpmath.log(1 + mpmath.exp(v))}
+      "sign": mpmath.sign, "softplus": lambda v: mpmath.log(1 + mpmath.exp(v))}
 
 
 def _program(fn):
@@ -124,20 +125,18 @@ CASES = ((2, 0.25), (1, 1.0), (4, 3.0))
 
 @pytest.mark.parametrize(("fn", "p", "r"), [*((fn, *CASES[k % 3]) for k, fn in enumerate(SMOOTH)), ("exp", 2, 0.25)])
 def test_enclosures_contain_the_reference_and_are_tight(fn, p, r):
-    """The certified enclosure of E fn(rZ)^p contains a 30-digit reference and the engine's own quadrature
-    (`constants.act_moment`, composite Gauss-Legendre, no bound of its own), and reaches `gauss_quad.TOLERANCE` (of
-    1 where a zero moment leaves no relative scale)."""
+    """The certified enclosure of E fn(rZ)^p contains a 30-digit reference and reaches `gauss_quad.TOLERANCE` (of 1
+    where a zero moment leaves no relative scale)."""
     lo, hi = act_moment_bound(fn, p, r)
     reference = _reference(fn, p, r)
     assert mpmath.mpf(lo.numerator) / lo.denominator <= reference <= mpmath.mpf(hi.numerator) / hi.denominator
-    assert lo <= Fraction(constants.act_moment(fn, p, r)) <= hi
     assert hi - lo <= gauss_quad.TOLERANCE * max(abs(lo), abs(hi), Fraction(1)), float(hi - lo)
 
 
 @pytest.mark.parametrize("fn", KINKED)
 def test_kinked_and_other_programs_enclose_their_reference(fn):
-    """Programs with a kink (|x| = sqrt(x^2)) enclose the reference within 1e-6 relative, not `TOLERANCE`: the cell
-    holding a kink takes the flat rule (sqrt has no jet at 0), and kinks away from 0 (relu6, hardswish) sit where f is
+    """Programs with a kink enclose the reference within 1e-6 relative, not `TOLERANCE`: the cell
+    holding a kink takes the flat rule (abs has no jet at 0), and kinks away from 0 (relu6, hardswish) sit where f is
     not small."""
     for p in (2, 4) if constants.exact_second_moment(fn) is None else (4,):
         lo, hi = act_moment_bound(fn, p, 1.0)
@@ -191,6 +190,13 @@ def test_hermite_coefficients_of_an_activation_nonzero_at_zero_are_read_unscaled
     (energy, *_), (c0, c1) = gauss_quad.hermite_coefficients("sigmoid", Fraction(1, 2 ** 40), 1)
     assert energy[0] <= Fraction(1, 4) + Fraction(1, 2 ** 84) <= energy[1] and energy[1] - energy[0] < 1e-6
     assert c0[0] <= Fraction(1, 2) <= c0[1]
+
+
+def test_a_small_rms_sigmoid_correlation_is_certified_tight():
+    """Hermite reads are centred on fn(0) (`_centre`), so sigmoid's 1/2 offset no longer sets the refinement tolerance:
+    at the V4.1 gate's input RMS the correlation enclosure is certified within the core's tolerance (it was refused)."""
+    lo, hi = act_corr_bound("sigmoid", 0.0057442, 0.0039)
+    assert 0 < lo <= hi <= 1 and hi - lo < 1e-9, (float(lo), float(hi))
 
 
 def _hermite_reference(fn, r, k):
@@ -283,12 +289,12 @@ def test_derivative_mehler_enclosure_contains_the_reference(fn, rho, width):
     assert constants.act_corr_map(fn, 1.0, derivative=True)(rho) == float((lo + hi) / 2)
 
 
-@pytest.mark.parametrize(("fn", "master"), [("sqrt_softplus", 0.94984), ("bounded_decay", 0.71169)])
-def test_an_activation_whose_slope_is_refused_keeps_its_correlation_without_the_slope_tail(fn, master):
-    """The slope's program (inv of a vanishing sqrt) is refused, the request without the derivatives' instructions is
-    not: the value map stands on the Parseval upper tail alone (0.94984 / 0.71169 before the slope slot existed)."""
-    (energy, *derivatives), coefficients = gauss_quad.hermite_coefficients(fn, Fraction(1))
-    assert energy is not None and derivatives == [None] * (gauss_quad.ORDERS - 1)
+def test_a_kinked_activation_keeps_its_correlation_on_the_totals_before_the_jump():
+    """bounded_decay's min has a kink: its slope has a jump, so the totals stop at M_1 (`NoWeakDerivative`) and the
+    value map stands on them (0.71169 before the slope slot existed)."""
+    fn, master = "bounded_decay", 0.71169
+    (energy, slope, *higher), coefficients = gauss_quad.hermite_coefficients(fn, Fraction(1))
+    assert energy is not None and slope is not None and higher == [None] * (gauss_quad.ORDERS - 2)
     lo, hi = act_corr_bound(fn, 1.0, 0.5)
     assert lo <= Fraction(master) + Fraction(5, 10 ** 6) and Fraction(master) - Fraction(5, 10 ** 6) <= hi
     assert constants.act_corr(fn, 1.0, 0.5) == pytest.approx(master, abs=5e-6)
@@ -366,7 +372,7 @@ def test_derivative_programs_match_the_declared_derivatives(fn):
     activation's declared numpy derivative (`Activation.derivative`) to float rounding."""
     b, out = _program(fn)
     slope = b.derivative(out, 0)
-    declared = constants._derivative(fn)
+    declared = constants.REGISTRY[fn].derivative
     xs = np.linspace(-6.0137, 5.9871, 241)
     computed = np.array([_run(b.instructions, float(x), FLOAT)[slope] for x in xs])
     np.testing.assert_allclose(computed, declared(xs), rtol=1e-9, atol=1e-9)
@@ -374,11 +380,13 @@ def test_derivative_programs_match_the_declared_derivatives(fn):
 
 def test_derivative_rules_of_every_instruction_kind_match_a_numerical_derivative():
     """Each rule of `Program.derivative` against mpmath's numerical derivative of the program, on a program using
-    neg, inv, -, * and sq besides the activations' kinds; a slot other than var as the variable holds var fixed."""
+    abs, neg, inv, -, * and sq (a sign of a varying slot has none: `NoWeakDerivative`). Differentiating with respect
+    to another slot holds var fixed."""
     b = Program()
     x = b.var()
     t = b.add(x, b.rat(2))
-    out = b.sub(b.mul(b.neg(b.inv(t)), b.sq(x)), b.sqrt(t))
+    smooth = b.sub(b.mul(b.neg(b.inv(t)), b.sq(x)), b.sqrt(t))
+    out = b.add(smooth, b.abs(x))
     slope = b.derivative(out, x)
     y = b.scaled(3, x)
     inner = b.derivative(b.sin(y), y)

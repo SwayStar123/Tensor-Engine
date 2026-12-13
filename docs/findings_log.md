@@ -28,6 +28,53 @@ export is where over-statement lives. A rule's logged regimes reached no paramet
 each row now carries them. Dropout's mask-independent gradient link holds but is kept for the backward replay.
 Zoo what-if against master: mlp 6 -> 7 of 9, gpt 34 -> 41 of 57 (master stopped them at linear_init_forward's unstated
 unbuilt change independence, now stated where `propagation_gain` reads it); strict verdicts unchanged.
+## 2026-12-12 — The interval box's lower corner rises to the attained change where the rows recur
+
+Copy-sum `readout_norm` (tok -> E -> copies -> W_c -> tanh -> W_out -> norm): step 1 moves the norm's input to Θ(1),
+attained, but the box kept its lower corner at the init order n^-1/2, so step 2 read the norm's Jacobian at n^1/2 and
+E's step over-stepped by n^1/2; one executed run (one seed, an observation) showed E's step-2 update relative to a
+steady step falling with width (2.36 -> 1.18 over width ratios 1..16). The corner is now max(init, the change attained
+at the state, none where its unattained part is not shown below it), computed in the core (`Core/Box.lean`,
+`corner_sound`), behind a structural filter (`onset.rows_recur`: no dense input or ids over a growing dim upstream)
+and the stated `UPDATE_INPUT_ALIGNMENT`, `FIXED_ID_LAW`, `ROW_MEMORY`. Model C's fresh dense input fails the filter
+and keeps its n^1/2 (measured n^0.417 ± 0.049). The raise's premises reach only parameters whose readings differ from the run with no raise (`onset._raise_bears`), less the staircase drop.
+
+## 2026-12-12 — Eight smaller Adam eps in V4.1
+
+In reduced DeepSeek-V4.1 the unknown reads of earlier-block scores left 15 of 83 Adam eps unsized.
+Query q sees min(keys, floor(q/r)) slots. A positive top-k preserves a survivor, not its location.
+A whole-row read through a sink needs one survivor; the selector loss needs two competing classes
+(q ≥ 2r here), live branches and nondegenerate error. All 15 now size at init. The six selector
+weights keep their old orders under visible token variation: the competing tokens or token blocks
+are not all identical. This data premise cannot rescue structural copies. The encoder pooled value
+projection also keeps its order. The aligned and lower staircase checks pass on these gradient
+readings; they do not prove attainment. All 15 state dense gradient support: the row witnesses
+do not establish a nonzero gradient at every parameter coordinate.
+
+The other eight eps, before the common batch factor. Old: trained-gradient fallback. Powers are
+(width n, depth L). Measured init per-entry gradient RMS: next-byte CE plus summed layer indexer KL,
+batch 8 × 64, four experts, granularity one. Log-log slopes on n = 64,128,256,512 × L = 2,4,8;
+means and marginal 95% Student intervals over 16 seeds. E = enc.0.attn.body, W = weight.
+
+|parameter|old|new|n slope [95%]|L slope [95%]|
+|---|---|---|---|---|
+|E.wgate_c.W|0,−1|−½,−1|−.470 [−.508,−.431]|−.997 [−1.029,−.965]|
+|E.c_norm.W|0,−1|−½,−1|−.469 [−.516,−.422]|−.974 [−1.022,−.926]|
+|enc_collapse.fn.W|0,−1|−1,−1.5|−1.058 [−1.131,−.985]|−1.222 [−1.388,−1.056]|
+|enc_collapse.alpha|0,−1|−1.5,−1.5|−1.686 [−1.873,−1.499]|−1.104 [−1.444,−.764]|
+|enc_collapse.base|0,−1|−1,−1.5|−1.062 [−1.197,−.927]|−1.204 [−1.431,−.978]|
+|enc_norm.W|−1,0|−1,−½|−1.055 [−1.112,−.999]|−.414 [−.483,−.345]|
+|wkv_global.W|0,0|0,−½|−.059 [−.112,−.007]|−.418 [−.480,−.356]|
+|kv_global_norm.W|0,0|−½,−½|−.522 [−.580,−.464]|−.462 [−.529,−.395]|
+
+The init sums over heads and decoder reuses gain √n and √L, not n and L. Collapse sees the transverse
+stream difference 1/(L√n), not the common radial direction. The global projection's width miss did not
+repeat (64 seeds, L = 2, batch 2: +.005 [−.033,.043]). Five depth intervals miss. A matched 64-seed CE
+probe at n = 128 found the reuse gain (+.503) but a falling encoder collapse RMS (2.23 → 2.06).
+Residual variance of order 1/L on top of the initial stream makes inverse RMS gains vary at small L.
+Scaling residual outputs by 0.1 flattened that RMS (2.01 → 2.00) and brought all five intervals over the
+predictions. This supports a finite-depth effect, not a change of power. The readings assume negligible
+norm floors.
 ## 2026-12-12 — Attainment in derivation certificates
 
 The checker certified six steps on a graph whose only gradient path crossed a `spatial_transform`: it treated a

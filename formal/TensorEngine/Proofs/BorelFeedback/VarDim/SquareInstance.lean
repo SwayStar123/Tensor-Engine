@@ -68,6 +68,7 @@ lemma square_rate (b : ℕ → ℝ≥0∞) :
   · intro h s
     obtain ⟨B,hB,h⟩ := h s
     refine ⟨B,hB,Filter.Eventually.of_forall fun n => ?_⟩
+    dsimp only
     rw [square_minDim]
     exact h (Width n) ((square_minDim n) ▸ minDim_pos n.2)
 
@@ -129,7 +130,7 @@ lemma square_tails (q : StagePolicy L) (f : Row K × Row L → ℝ) :
   · rintro ⟨ht,hs⟩ ε hε
     simp only [hU]
     apply (hRate ε).2
-    apply TensorEngine.Rate.FastRate.mono _ (TensorEngine.Rate.FastRate.add (ht ε hε) (hs ε hε))
+    apply TensorEngine.Rate.FastRate.mono _ (TensorEngine.Rate.rateClosed_fastRate.add (ht ε hε) (hs ε hε))
     intro n _
     exact measure_union_le _ _
 

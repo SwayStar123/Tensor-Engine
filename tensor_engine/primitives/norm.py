@@ -27,8 +27,8 @@ from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag,
                         Str, Sub, Sum, Term, Var, broadcast_pick, claim, str_eq)
 from ..rulelang import semantics
 from ..defn import term
-from .base import (first_order, ANY, AT_LEAST, AT_MOST, EXACT, FEATURES, MAPS, NORMALISED, PARAM, POSITION, SCALE,
-                   UNIT, Base, BaseValue, Dependence, FloorRows, InitRows, OwnGains, Premise,
+from .base import (first_order, init_gain, ANY, AT_LEAST, AT_MOST, EXACT, FEATURES, MAPS, NORMALISED, PARAM, POSITION,
+                   SCALE, UNIT, Base, BaseValue, Dependence, FloorRows, InitRows, OwnGains, Premise,
                    Primitive, RowMultiple, Sums, Tail, UnsupportedFirstStepError, backward_sum, bounding,
                    constant_start, couples_slots, floor_bound, floor_ratio, floor_read, gradient_formed,
                    mapped_parameter, passes, per_entry_support, refuse_unknown_gain, rescaled, undeclared,
@@ -300,7 +300,11 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         reduction, kind = op.attrs["over"], op.attrs["norm_kind"]
         labels, over, axes = _labels(op)
         y = xs = term.Input(labels, 0)
+        centres = None
         if kind == "layer":
+            x = op.inputs[0]
+            centres = (frozenset(reduction.executed(len(x.dims))) if reduction.axes is None
+                       else _copy_statistic_axes(x, reduction))
             mean = term.red("mean", over, xs, "mean", reduction.groups, axes)
             y = term.co("sub", xs, mean, grads=(None, "mean gradient"))
         eps = term.Const((), lambda ctx: _eps(op, ctx))
@@ -315,9 +319,11 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
             gain = tuple(_occurrence(labels, d, k, op.param.out_dims) for k, d in enumerate(op.param.out_dims))
             y = term.co("mul", y, term.Param(gain, tuple(("out_dims", j) for j in range(len(gain)))),
                         grads=(None, "weight gradient"))
-        if "constant_gain" in op.attrs:
-            y = term.co("mul", y, term.Const((), lambda ctx: op.attrs["constant_gain"]))
-        return term.Defn(y, lambda xs_, w, ctx: _normalise(op, xs_[0], w, ctx))
+        constant_gain = op.attrs.get("constant_gain")         # absent for a unit gain
+        if constant_gain is not None:
+            y = term.co("mul", y, term.Const((), lambda ctx: constant_gain))
+        return term.Defn(y, lambda xs_, w, ctx: _normalise(op, xs_[0], w, ctx),
+                         origins=() if _centred_single(op) else (0,), centres=centres)
 
     rule_set = rulelang.RuleSet(
         "norm",
@@ -797,9 +803,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         else:
             denominator = n * ms + eps if kind == "l2" else ms + eps
             attenuation = math.sqrt(ms / denominator) if ms else 0.0
-        parameter_gain = ctx.init_scale(op) if op.param is not None else 1.0
-        if parameter_gain is not None and op.param is not None:
-            parameter_gain *= ctx.multiplier(op)
+        parameter_gain = init_gain(op, ctx) if op.param is not None else 1.0
         if op.param is not None and "parameter_map" in op.attrs:
             parameter_gain, _ = mapped_parameter(op.attrs["parameter_map"], parameter_gain)
         parameter_gain = 0.0 if parameter_gain is None else parameter_gain
@@ -827,12 +831,10 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         r = ms / (ms + eps)
         fixed_gain = abs(op.attrs.get("constant_gain", 1.0))
         parameter_map = op.attrs.get("parameter_map")
-        init_gain = ctx.init_scale(op) if op.param is not None else 1.0
-        if init_gain is not None and op.param is not None:
-            init_gain *= ctx.multiplier(op)
-        init_gain = 0.0 if init_gain is None else init_gain
-        mapped_gain, map_derivative = (mapped_parameter(parameter_map, init_gain)
-                                       if parameter_map is not None else (init_gain, 1.0))
+        start = init_gain(op, ctx) if op.param is not None else 1.0
+        start = 0.0 if start is None else start
+        mapped_gain, map_derivative = (mapped_parameter(parameter_map, start)
+                                       if parameter_map is not None else (start, 1.0))
         mapped_gain = abs(mapped_gain)
         # one statistic per position divides every entry alike, keeping the correlation along fixed axes it reduces
         # over; LayerNorm's centring removes the mean (of independent entries: they stay so; a correlation about a
@@ -917,7 +919,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
             raise UnsupportedFirstStepError(
                 self.kind, op, f"{name}: its rows' mean square carries per-use factors (`Stat.gated`) and varies per "
                 "use, so the step is an expectation over the per-use latent, with no closed form or certified "
-                "enclosure derived (todo O17(f))")
+                "enclosure derived")
         def floor(atom):
             return 0.0 if kind == "layer" else atom.floor       # centring removes a constant row
 

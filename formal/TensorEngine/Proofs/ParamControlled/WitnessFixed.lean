@@ -2,7 +2,6 @@ import Mathlib.Probability.Independence.InfinitePi
 import TensorEngine.Proofs.ParamControlled.NoRank
 import TensorEngine.Proofs.Programs.General.Example
 import TensorEngine.Proofs.Programs.NoRank.Opp
-import TensorEngine.Proofs.Programs.Resampling.RankChart
 import TensorEngine.Proofs.ProgramsAS.YangWitness
 
 open Filter MeasureTheory ProbabilityTheory Topology

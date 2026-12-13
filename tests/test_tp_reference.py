@@ -189,7 +189,7 @@ def test_a_recurrence_refusing_a_state_leaves_every_attainment_undetermined():
         orders(d, ADAM)
     trained = [name for name, r in d.params.items() if r.mu is not None]
     stated = REFUSED_RECURRENCE.refused_by(refused.value)
-    assert str(refused.value) in stated.statement
+    assert str(refused.value) in stated.reasons[-1]
     assert trained and all(stated in d.param_stated[name] for name in trained)
     assert not any(s.name == TRAINED_ALIGNMENT.name for stated in d.param_stated.values() for s in stated)
 
@@ -206,7 +206,7 @@ def test_a_recurrence_state_outgrowing_the_scale_cap_leaves_every_attainment_und
     d = derive_for(mlp(2), ADAM)
     trained = [name for name, r in d.params.items() if r.mu is not None]
     stated = REFUSED_RECURRENCE.refused_by(_CAP)
-    assert str(_CAP) in stated.statement and REFUSED_RECURRENCE not in d.stated
+    assert str(_CAP) in stated.reasons[-1] and REFUSED_RECURRENCE not in d.stated
     assert trained and all(stated in d.param_stated[name] for name in trained)
 
 
@@ -225,7 +225,7 @@ def test_an_unaligned_recurrence_outgrowing_the_scale_cap_has_no_order_to_compar
     monkeypatch.setattr(onset, "_recurrence", recurrence)
     out = onset._orders(d, ADAM, True, None, {})
     assert out.trained_alignment and TRAINED_ALIGNMENT.refused_by(refusal) in out.stated
-    assert str(refusal) in out.stated[-1].statement and TRAINED_ALIGNMENT not in out.stated
+    assert str(refusal) in out.stated[-1].reasons[-1] and TRAINED_ALIGNMENT not in out.stated
     assert out.trained_alignment["update"] == {n for n, v in out.update[-1].items() if v is not None}
 
 
@@ -303,7 +303,7 @@ def test_nondegeneracy_needs_a_stated_part_a_test_at_that_step_and_the_engines_o
     assert judged(Fraction(-1, 2), tested, told={("tensor", "scalar@0", 2): engine}).kind == "nondegeneracy"
     part = next(p for p in common_parts(d) if p.stated == f"{COPY_COMMON_PREFIX}gate_d")
     without = orders(d, SGD, True, reading=part.without)        # what the mean-zero reading adds, each cited
-    added = "".join(f"; {s.name}: {s.statement}" for s in without.stated[1:] if s.name != TRAINED_ALIGNMENT.name)
+    added = "".join(f"; {s.line}" for s in without.stated[1:] if s.name != TRAINED_ALIGNMENT.name)
     assert judged(Fraction(-1, 2), tested).note == (f"open: rests on '{COPY_COMMON_PREFIX}gate_d'; the limit does not "
                                                      f"tell its mean from zero below 0.26 sd at this step{added}")
     assert "cannot resolve any mean" in judged(Fraction(-1, 2), {("tensor", "scalar@0", 1): math.inf}).note

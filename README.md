@@ -100,7 +100,7 @@ relative scaling laws; tune the remaining O(1) base constants on a small model, 
 
 Only names in `tensor_engine.__all__` are public API; every other module is internal (importable by path for the
 repository's tests, tools and experiments, with no stability promise). Every python block of this section runs
-as a test (`tests/test_library_api.py`, fast tier).
+as a test (`tests/test_library_api.py`).
 
 ### Quickstart
 
@@ -111,7 +111,8 @@ section.
 ```python
 import torch
 from torch import nn
-from tensor_engine import ADAM, MSE, EngineOptimizer, derive_for, factor_branches, format_table, parameterize, trace
+from tensor_engine import (ADAM, MSE, EngineOptimizer, derive_for, factor_branches, format_stated, format_table,
+                           parameterize, trace)
 
 class MLP(nn.Module):
     def __init__(self, width):
@@ -129,8 +130,8 @@ traced = trace(MLP, example, widths=(4, 8), layouts={"x": "BF"}, objective=MSE) 
 derivation = derive_for(traced.graph, ADAM)
 rules = parameterize(derivation, ADAM)
 print(format_table(rules))                      # init std, multiplier, lr, eps, wd, betas per parameter
-for assumption in derivation.stated:            # what the coefficients rest on
-    print(f"{assumption.name}: {assumption.statement}")
+print(format_stated(derivation.stated))         # what the coefficients rest on, and how to check each
+print(format_stated(derivation.conventions))    # the engine's conventions it read: no premises on the model
 
 model, scale = MLP(64), {"width": 64}           # the target, built at its scale
 traced.apply_multipliers(model, rules, scale, factors=derivation.factors,

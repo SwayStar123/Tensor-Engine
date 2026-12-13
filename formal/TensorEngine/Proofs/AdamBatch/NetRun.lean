@@ -171,43 +171,21 @@ theorem toIR_step (t : ℕ) : toIR (AdamBatch.step c S t) = (net c e).step t (to
 
 /-! ### The initial state -/
 
-/-- Matrix k of the program is the net's matrix k. -/
-def ι (c : Cfg d) (e : NonSmooth.PExpr 1) (T : ℕ) (w : Fin (K c.B d T + 1)) : Fin ((net c e).nMat T) :=
-  ⟨w, by
-    have := K_eq (c := c) (e := e) T
-    have := w.isLt
-    simp only [AdamNet.Net.nMat]
-    omega⟩
+/-- Matrix w of the program is the net's matrix w. -/
+abbrev ι (c : Cfg d) (e : NonSmooth.PExpr 1) (T : ℕ) : Fin (K c.B d T + 1) → Fin ((net c e).nMat T) :=
+  AdamNet.Net.embedMat (K_eq (c := c) (e := e) T)
 
 /-- The program's array read from the net's. -/
-def res (c : Cfg d) (e : NonSmooth.PExpr 1) (T : ℕ) (Ws : Idx ((net c e).nMat T) n → ℝ) : Idx (K c.B d T + 1) n → ℝ :=
-  fun x => Ws (ι c e T x.1, x.2.1, x.2.2)
-
-omit he in
-lemma ι_injective (c : Cfg d) (e : NonSmooth.PExpr 1) (T : ℕ) : Function.Injective (ι c e T) :=
-  fun _ _ h => Fin.ext (by
-    have := congrArg Fin.val h
-    exact this)
-
-omit he in
-lemma ι_zero : ι c e T ⟨0, by omega⟩ = (net c e).matIdx T () :=
-  Fin.ext (by simp [ι, AdamNet.Net.matIdx])
-
-omit he in
-lemma ι_fresh {k : ℕ} (hk : k ≤ d) (hK : k + 1 < K c.B d T + 1) :
-    ι c e T ⟨k + 1, hK⟩ = (net c e).freshIdx T k :=
-  Fin.ext (by
-    have := K_eq (c := c) (e := e) T
-    simp only [ι, AdamNet.Net.freshIdx, Fintype.card_unit]
-    rw [min_eq_left (by omega)]
-    omega)
+abbrev res (c : Cfg d) (e : NonSmooth.PExpr 1) (T : ℕ) (Ws : Idx ((net c e).nMat T) n → ℝ) :
+    Idx (K c.B d T + 1) n → ℝ :=
+  AdamNet.Net.embedArr (K_eq (c := c) (e := e) T) Ws
 
 omit he in
 theorem toIR_init (Ws : Idx ((net c e).nMat T) n → ℝ) :
     toIR (init c T (res c e T Ws)) = (net c e).init ((net c e).W0 T Ws) ((net c e).g0 T Ws) := by
   refine congrArg₂ AdamNet.State.mk (funext fun _ => ?_) (funext fun v => ?_)
   · show (⟨blk (res c e T Ws) 0, 0, 0⟩ : MatrixState n n) = matrixInit (blk Ws ((net c e).matIdx T ()))
-    rw [← ι_zero]
+    rw [← AdamNet.Net.embedMat_zero (K_eq (c := c) (e := e) T)]
     rfl
   · rcases vc_cases v with ⟨j, rfl⟩ | rfl
     · have hc : (Fintype.equivFin (Vc d) (colV j) : ℕ) < d := by simp [colV]
@@ -217,7 +195,7 @@ theorem toIR_init (Ws : Idx ((net c e).nMat T) n → ℝ) :
         unfold K
         omega⟩ = (net c e).freshIdx T ((net c e).vslot (colV j)) := by
         rw [vslot_col]
-        exact ι_fresh (by omega) _
+        exact AdamNet.Net.embedMat_succ _ _
       simp only [toIR, hc, hj, ↓reduceDIte, AdamNet.Net.init, AdamNet.Net.initVec, net]
       show _ = matrixInit fun i _ => Ops.linear (1 / Real.sqrt n)
         (blk Ws ((net c e).freshIdx T ((net c e).vslot (colV j)))) (fun _ => 1) i
@@ -228,7 +206,7 @@ theorem toIR_init (Ws : Idx ((net c e).nMat T) n → ℝ) :
         unfold K
         omega⟩ = (net c e).freshIdx T ((net c e).vslot rdV) := by
         rw [vslot_rd]
-        exact ι_fresh le_rfl _
+        exact AdamNet.Net.embedMat_succ _ _
       simp only [toIR, hc, ↓reduceDIte, AdamNet.Net.init, AdamNet.Net.initVec, net]
       show _ = matrixInit fun i _ => Ops.linear (1 / Real.sqrt n)
         (blk Ws ((net c e).freshIdx T ((net c e).vslot rdV))) (fun _ => 1) i

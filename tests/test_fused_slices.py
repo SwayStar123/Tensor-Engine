@@ -344,7 +344,7 @@ def test_a_sliced_parameter_that_cannot_be_split_is_stated(build, reason):
     _, d = derived(build)
     assert ("qkv.weight", reason) in [(s.param, s.reason) for s in sliced(d.graph)]
     (statement,) = [s for s in d.stated if s.name == "slice maximality unchecked"]
-    assert f"qkv.weight ({reason})" in statement.statement
+    assert f"qkv.weight: {reason}" in statement.reasons
 
 
 def _coefficients(rule) -> dict:
@@ -451,7 +451,7 @@ def test_a_gapped_matrix_keeps_its_whole_matrix_step():
     """Rows no slice reads are left in the one matrix: a row-coupled step over it (Muon) is read as moving each slice at
     the rule, stated, not split into slices that drop the gap from its geometry."""
     d = derive_for(_halved("gapped"), MUON)
-    assert any(s.name == "row-block step unchecked" and "W0" in s.statement for s in d.stated)
+    assert any(s.name == "row-block step unchecked" and "W0" in s.at for s in d.stated)
     assert not d.issues
 
 
@@ -1037,7 +1037,7 @@ def test_an_unsplit_slice_states_its_step_unchecked():
     for every step whose share reads them, not for sign descent."""
     for optimizer, stated in ((MUON, True), (SGD, True), (ADAM, True), (LION, False)):
         _, d = derived(lambda w: Packed(w, "normed"), optimizer)
-        assert any(s.name == "row-block step unchecked" and "qkv.weight" in s.statement
+        assert any(s.name == "row-block step unchecked" and "qkv.weight" in s.at
                    for s in d.stated) == stated, optimizer.name
 
 

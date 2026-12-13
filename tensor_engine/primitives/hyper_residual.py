@@ -37,11 +37,10 @@ STREAM_GRADIENT_INDEPENDENCE = Stated(
 
 STREAM_CONSENSUS = Stated(
     "stream consensus",
-    "the mixing's entry floor (its mixing bound) gives a contraction gap bounded below, so the streams' disagreement "
+    "The mixing's entry floor (its mixing bound) gives a contraction gap bounded below, so the streams' disagreement "
     "stays within O(one block's write) plus the column sums' spread times the mean (geometric memory, "
     "claims.HYPER_STREAM_DEVIATION), not accumulated over depth; at leading order in depth the mixing's parameters "
-    "then reach the consensus only through its column and row sums' defects (gpt-6-pro p21 Theorem 8, unverified, "
-    "task 85)")
+    "then reach the consensus only through its column and row sums' defects (a theorem on paper, not verified).")
 
 
 STREAM, WRITE, BRANCH = Input(0), Input(2), Input(3)
@@ -149,7 +148,7 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
     sums = Sums.DECLARED
 
     def index_map(self, op):
-        return position_wise(op)  # mixes the streams of one position
+        return position_wise(op, origins=(0,))  # mixes the streams of one position
 
     def multiplicative_inputs(self, op):
         return ((0, 1), (3, 2))

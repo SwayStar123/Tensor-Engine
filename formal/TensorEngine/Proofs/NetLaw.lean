@@ -1,5 +1,5 @@
 import TensorEngine.Generated.NetLaw
-import TensorEngine.Proofs.AdamRelu.Momentum
+import TensorEngine.Proofs.AdamRelu.Final
 import TensorEngine.Proofs.NetLaw.AdamBatchRelu
 import TensorEngine.Proofs.NetLaw.AdamDegree
 import TensorEngine.Proofs.NetLaw.MuonEps0
@@ -101,7 +101,7 @@ theorem adam_relu_t_steps_network_law_identity_holds : adam_relu_t_steps_network
   refine ⟨fun dl η β₁ β₂ ε T hl hne hη hb0 hb1 hb2 hb2' hε => ?_,
     Programs.GenX.lip_dlogistic, Programs.GenX.tanh_logistic_T_hyps.2.2.2.1⟩
   intro c
-  obtain ⟨hout, havg⟩ := Programs.AdamRelu.relu_adam_limit_momentum hl T hne hη hb0 hb1 hb2 hb2' hε
+  obtain ⟨hout, havg⟩ := Programs.AdamRelu.relu_adam_limit hl T hne hη hb0 hb1 hb2 hb2' hε
   have hr : Measurable (Ops.relu : ℝ → ℝ) := by unfold Ops.relu; fun_prop
   have hd := hl.continuous.measurable
   exact ⟨fun t ht => Programs.AdamMlp.out_netLaw hr measurable_heav hd (hout t ht),
@@ -170,7 +170,7 @@ theorem muon_eps0_network_law_identity_holds : muon_eps0_network_law_identity :=
 
 theorem attention_adam_network_law_identity_holds : attention_adam_network_law_identity := by
   intro S d c T hc
-  exact ⟨fun t ht => Programs.AttentionAdam.Prog.limits_netLaw hc t ht,
-    fun sel hsel f L hf => Programs.AttentionAdam.Prog.avg_netLaw hc sel hsel hf⟩
+  exact ⟨fun t ht => Programs.AttentionAdam.AsNet.limits_netLaw hc t ht,
+    fun sel hsel f L hf => Programs.AttentionAdam.AsNet.avg_netLaw hc sel hsel hf⟩
 
 end TensorEngine

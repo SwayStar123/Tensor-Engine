@@ -30,13 +30,13 @@ lemma propagate_scalars (mode : Mode) (S : Set ℕ) {k : ℕ} (hk : k ≤ K) (h 
       | inr f =>
         rw [hf] at hadm
         exact Rate.CvI.congr (fun n W => by rw [emp_eq_of_lt P _ hl, hf])
-          (mode.cv_map_tuple _ _ hθ f hadm.2)
+          (Rate.CvI.comp_pi mode.rateClosed hθ f hadm.2)
       | inl f =>
         rw [hf] at hadm
         have hr (u : Row (P.stage l)) : read u (P.stage l) = u := read_eq_restrRow le_rfl u
         simp only [hr]
         refine Rate.CvI.congr ?_
-          (transfer_readout P mode S hk (frozen_stats P hk (frozen_poly P S h)) hg hm hθ f hadm)
+          (transfer_readout P mode S (frozen_stats P hk (frozen_poly P S h)) hg hm hθ f hadm)
         intro n W
         rw [emp_eq_of_lt P _ hl, hf]
         simp only [hr]
