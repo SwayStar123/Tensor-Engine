@@ -48,7 +48,7 @@ theorem mu_pivots : ∀ p, p + 1 < C.lay.nb →
       have hp' : p' < p := by
         by_contra h
         exact absurd hs (not_lt.2 (C.lay.fIdx_le_fIdx (not_lt.1 h)))
-      rw [mu_piv_stage hφ hs]
+      rw [chol_stage _ _ _ _ hφ hs]
       exact (ih p' hp' (by omega)).1
     have hsl : ∀ t', p / C.B = t' + 1 → ∀ a < C.B,
         pg (muTh C μ ks nz act dact dl η lam (C.lay.fIdx p)) 0 (C.lay.bIdx (t' * C.B + a))
@@ -69,7 +69,7 @@ theorem mu_pivots : ∀ p, p + 1 < C.lay.nb →
         have : (t' + 1) * C.B = t' * C.B + C.B := by ring
         show t' * C.B + a < C.T * C.B
         omega
-      exact mu_slope_ne hφ (C.lay.bIdx_lt_fIdx hcp)
+      exact slope_ne _ _ _ _ hφ (C.lay.bIdx_lt_fIdx hcp)
         ((ih (t' * C.B + a) hcp (by omega)).2 hcS)
     rcases hin with ⟨hK, hinj⟩ | ⟨hsep, hact⟩
     swap
@@ -100,7 +100,7 @@ theorem mu_pivots : ∀ p, p + 1 < C.lay.nb →
     have hp' : p' < p := by
       by_contra h
       exact absurd hs (not_lt.2 (C.lay.bIdx_le_bIdx (not_lt.1 h)))
-    rw [mu_piv_stage hφ hs]
+    rw [chol_stage _ _ _ _ hφ hs]
     exact (ih p' hp' (by omega)).2 hp'S
   have hjs : ∀ s < C.lay.bIdx p, cls C.lay.tMat C.lay.tTr s = cls C.lay.tMat C.lay.tTr (C.lay.bIdx p) →
       s < C.lay.fIdx p := by
@@ -120,7 +120,7 @@ theorem mu_pivots : ∀ p, p + 1 < C.lay.nb →
   set R : ℝ := 1 + |η| / C.B * ∑ q : Fin ((p / C.B) * C.B), |dl ((q : ℕ) % C.B) (mo (C.lay.outIdx q))| * Bd with hR
   set ξ0 : Fin u → ℝ := fun i => if (i : ℕ) = C.d then R else 0 with hξ0
   set L := pg (muTh C μ ks nz act dact dl η lam u) 0 (C.lay.fIdx p) (C.lay.fIdx p) with hL
-  have hLne : L ≠ 0 := mu_slope_ne hφ hj hF
+  have hLne : L ≠ 0 := slope_ne _ _ _ _ hφ hj hF
   set a := h2B C μ ks nz act dact dl η lam (muRow C μ ks nz act dact dl η lam u ξ0) mo p with ha
   obtain ⟨y1, y2, hy⟩ := hdact2
   obtain ⟨y, hya⟩ : ∃ y, dact y ≠ dact a := by
@@ -151,13 +151,13 @@ theorem mu_pivots : ∀ p, p + 1 < C.lay.nb →
   have hagree : ∀ i, i < C.lay.fIdx p → muRow C μ ks nz act dact dl η lam u ξ0 i
       = muRow C μ ks nz act dact dl η lam u
         (Function.update ξ0 ⟨C.lay.fIdx p, hj⟩ (ξ0 ⟨C.lay.fIdx p, hj⟩ + (y - a) / L)) i :=
-    fun i hi => (muRow_update_lt C μ ks nz act dact dl η lam ξ0 ⟨C.lay.fIdx p, hj⟩ _ hi).symm
+    fun i hi => (eg_zG_update_lt _ _ _ _ ξ0 ⟨C.lay.fIdx p, hj⟩ _ hi).symm
   have hsh := h2B_shift (C := C) (μ := μ) (ks := ks) (nz := nz) (act := act) (dact := dact) (dl := dl) (η := η)
     (lam := lam) (muRow C μ ks nz act dact dl η lam u ξ0)
     (muRow C μ ks nz act dact dl η lam u
       (Function.update ξ0 ⟨C.lay.fIdx p, hj⟩ (ξ0 ⟨C.lay.fIdx p, hj⟩ + (y - a) / L)))
     mo p (L * (ξ0 ⟨C.lay.fIdx p, hj⟩ + (y - a) / L - ξ0 ⟨C.lay.fIdx p, hj⟩)) hagree
-    (muRow_update_self C μ ks nz act dact dl η lam ξ0 ⟨C.lay.fIdx p, hj⟩ _)
+    (eg_zG_update_self _ _ _ _ ξ0 ⟨C.lay.fIdx p, hj⟩ _)
   have hval : h2B C μ ks nz act dact dl η lam
       (muRow C μ ks nz act dact dl η lam u
         (Function.update ξ0 ⟨C.lay.fIdx p, hj⟩ (ξ0 ⟨C.lay.fIdx p, hj⟩ + (y - a) / L))) mo p = y := by

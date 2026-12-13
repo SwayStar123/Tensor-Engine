@@ -541,6 +541,7 @@ formal/TensorEngine/Generated/CoefficientReadoutBrackets.lean
 formal/TensorEngine/Generated/Coefficients.lean
 formal/TensorEngine/Generated/Composition.lean
 formal/TensorEngine/Generated/Compression.lean
+formal/TensorEngine/Generated/Credit.lean
 formal/TensorEngine/Generated/Decay.lean
 formal/TensorEngine/Generated/DepthMix.lean
 formal/TensorEngine/Generated/DepthRay.lean
@@ -1484,6 +1485,7 @@ formal/TensorEngine/Proofs/Core/Cert.lean
 formal/TensorEngine/Proofs/Core/CertAxioms.lean
 formal/TensorEngine/Proofs/Core/Chain.lean
 formal/TensorEngine/Proofs/Core/Coherence.lean
+formal/TensorEngine/Proofs/Core/CreditCheck.lean
 formal/TensorEngine/Proofs/Core/Dependence.lean
 formal/TensorEngine/Proofs/Core/Divisor.lean
 formal/TensorEngine/Proofs/Core/Dyadic.lean
@@ -1499,6 +1501,7 @@ formal/TensorEngine/Proofs/Core/Moment.lean
 formal/TensorEngine/Proofs/Core/MomentActs.lean
 formal/TensorEngine/Proofs/Core/NetsorCompile.lean
 formal/TensorEngine/Proofs/Core/NetsorDenote.lean
+formal/TensorEngine/Proofs/Core/NetsorPivots.lean
 formal/TensorEngine/Proofs/Core/NetsorReg.lean
 formal/TensorEngine/Proofs/Core/NetsorSound.lean
 formal/TensorEngine/Proofs/Core/Parity.lean
@@ -2171,6 +2174,7 @@ formal/TensorEngine/Proofs/Programs/General/X/MlpTDefs.lean
 formal/TensorEngine/Proofs/Programs/General/X/MlpTExec.lean
 formal/TensorEngine/Proofs/Programs/General/X/MlpTanh.lean
 formal/TensorEngine/Proofs/Programs/General/X/MomentFree.lean
+formal/TensorEngine/Proofs/Programs/General/X/PivotRow.lean
 formal/TensorEngine/Proofs/Programs/General/X/Reuse.lean
 formal/TensorEngine/Proofs/Programs/General/X/RowWise.lean
 formal/TensorEngine/Proofs/Programs/General/X/Step.lean
@@ -4261,6 +4265,7 @@ tensor_engine/claims/grown_map.py
 tensor_engine/claims/head_scores.py
 tensor_engine/claims/hyper_depth.py
 tensor_engine/claims/hyper_feedback.py
+tensor_engine/claims/lean_credit.py
 tensor_engine/claims/limits.py
 tensor_engine/claims/linear.py
 tensor_engine/claims/lipschitz.py
@@ -4696,6 +4701,7 @@ tests/prenorm_scaffolding.py
 tests/primcheck_audit.py
 tests/primcheck_replay.py
 tests/primchecked.py
+tests/primitive_hooks.json
 tests/primitive_leaks.py
 tests/propagation_cases.py
 tests/propagation_prereg_shared.py
@@ -5053,6 +5059,7 @@ tests/test_primcheck_coverage_b.py
 tests/test_primcheck_coverage_c.py
 tests/test_primcheck_coverage_d.py
 tests/test_primchecked.py
+tests/test_primitive_hooks.py
 tests/test_primitive_isolation.py
 tests/test_primitives.py
 tests/test_probes.py

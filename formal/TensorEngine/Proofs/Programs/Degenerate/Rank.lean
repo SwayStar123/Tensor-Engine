@@ -3,6 +3,7 @@
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.Degenerate.Exact
 import TensorEngine.Proofs.Programs.Rate.Master
+import TensorEngine.Proofs.Programs.General.X.PivotRow
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 
@@ -202,7 +203,7 @@ theorem rows_mem_range_stage (hφ : JointPL φ) (hψ : JointPL ψ) {K u : ℕ} (
       = cholRec (cls mat tr) (gramG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k)) k k := by
     intro k hk
     rw [hθ, pg_star_chol mat tr σ ψ hφ hk le_rfl]
-    exact cholRec_congr (cls mat tr) k (fun c d hc hd => gramGM_stage mat tr σ hφ hk.le hc hd) k
+    exact chol_stage mat tr σ ψ hφ hk
   -- 2. an exact earlier use: the same linear relation for the executed G-vars and for the limit row map
   have hβ : ∀ k < u, pg θ 0 k k = 0 → ∃ β : ℕ → ℝ,
       (∀ ξ, eg (zG mat tr σ φ u θ ξ) k
