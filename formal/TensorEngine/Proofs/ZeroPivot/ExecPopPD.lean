@@ -7,6 +7,7 @@ noncomputable section
 namespace TensorEngine.BorelFeedback
 
 open TensorEngine.Programs
+open TensorEngine.Programs.Measurable (abs_eg_le measurable_eg)
 
 variable {M L K : ℕ} {P : Program M L}
 
@@ -14,19 +15,13 @@ variable {M L K : ℕ} {P : Program M L}
 def popGramEntry (P : Program M L) (K a b : ℕ) : ℝ :=
   ∫ u, eg u a * eg u b ∂(P.pop K).law
 
-lemma measurable_eg' (k a : ℕ) : Measurable fun u : Row k => eg u a := by
-  unfold eg
-  split_ifs with h
-  · exact measurable_pi_apply _
-  · exact measurable_const
-
 lemma integrable_eg_mul (h : Standing P K) (a b : ℕ) :
     Integrable (fun u : Row K => eg u a * eg u b) (P.pop K).law := by
   obtain ⟨-, hpoly⟩ := probability_moments_pop h K le_rfl
-  refine hpoly.integrable ((measurable_eg' K a).mul (measurable_eg' K b)).aestronglyMeasurable
+  refine hpoly.integrable ((measurable_eg K a).mul (measurable_eg K b)).aestronglyMeasurable
     ⟨1, 2, fun u => ?_⟩
   rw [abs_mul, one_mul, sq]
-  exact mul_le_mul ((abs_eg_le_norm' u a).trans (by linarith)) ((abs_eg_le_norm' u b).trans (by linarith))
+  exact mul_le_mul ((abs_eg_le u a).trans (by linarith)) ((abs_eg_le u b).trans (by linarith))
     (abs_nonneg _) (by positivity)
 
 lemma integral_combo_sq (h : Standing P K) (S : Finset ℕ) (v : ℕ → ℝ) :

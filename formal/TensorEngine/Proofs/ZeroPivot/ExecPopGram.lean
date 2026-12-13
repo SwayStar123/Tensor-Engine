@@ -11,6 +11,7 @@ noncomputable section
 namespace TensorEngine.BorelFeedback
 
 open TensorEngine.Programs
+open TensorEngine.Programs.Measurable (abs_eg_le measurable_eg)
 
 /-- An appended Gaussian innovation adds its variance to the second moment of any combination. -/
 lemma sq_innovation_le_integral {m : ℕ} (ν : Measure (Row m)) [IsProbabilityMeasure ν] (A : Row m → ℝ)
@@ -83,12 +84,6 @@ lemma measurable_pop_step (h : Standing P K) {m : ℕ} (hm : m < K) :
     simp [clipFrozen, lt_of_le_of_lt ha hm]]
   exact Programs.Measurable.measurable_stepRow h.measurable_clip _
 
-lemma abs_eg_le_norm' {k : ℕ} (u : Row k) (a : ℕ) : |eg u a| ≤ ‖u‖ := by
-  by_cases h : a < k
-  · rw [eg_of_lt u ⟨a, h⟩, ← Real.norm_eq_abs]
-    exact norm_le_pi_norm _ _
-  · simpa only [eg, dif_neg h, abs_zero] using norm_nonneg u
-
 lemma abs_combo_le (S : Finset ℕ) (v : ℕ → ℝ) {k : ℕ} (u : Row k) :
     |combo S v u| ≤ (∑ a ∈ S, |v a|) * ‖u‖ := by
   unfold combo
@@ -96,14 +91,10 @@ lemma abs_combo_le (S : Finset ℕ) (v : ℕ → ℝ) {k : ℕ} (u : Row k) :
   rw [Finset.sum_mul]
   exact Finset.sum_le_sum fun a _ => by
     rw [abs_mul]
-    exact mul_le_mul_of_nonneg_left (abs_eg_le_norm' u a) (abs_nonneg _)
+    exact mul_le_mul_of_nonneg_left (abs_eg_le u a) (abs_nonneg _)
 
-lemma measurable_combo (S : Finset ℕ) (v : ℕ → ℝ) (k : ℕ) : Measurable (combo S v (k := k)) := by
-  refine Finset.measurable_sum _ fun a _ => Measurable.const_mul ?_ _
-  unfold eg
-  split_ifs with h
-  · exact measurable_pi_apply _
-  · exact measurable_const
+lemma measurable_combo (S : Finset ℕ) (v : ℕ → ℝ) (k : ℕ) : Measurable (combo S v (k := k)) :=
+  Finset.measurable_sum _ fun a _ => (measurable_eg k a).const_mul _
 
 lemma integrable_combo_sq (S : Finset ℕ) (v : ℕ → ℝ) {k : ℕ} {ν : Measure (Row k)}
     (hν : Programs.Measurable.PolyMoments ν) : Integrable (fun u => combo S v u ^ 2) ν := by
