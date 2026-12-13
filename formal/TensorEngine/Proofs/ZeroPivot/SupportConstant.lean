@@ -116,6 +116,8 @@ lemma patch_integrands (h : SupportHyp P K E) :
       rw [he]
       exact hA
   · have hj := h.integrands.2 j
+    beta_reduce
+    beta_reduce at hj
     rw [pop_patch h.mem]
     revert hj
     dsimp only [Program.patch, Program.withInput]
