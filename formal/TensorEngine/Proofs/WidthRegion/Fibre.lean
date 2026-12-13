@@ -117,7 +117,7 @@ lemma lastCoord_tail (n : ℕ) {K₀ : ℝ} (hK₀ : 0 ≤ K₀) (p k : ℕ) {T 
     rw [div_le_one (by positivity)]
     linarith
   have hGint : Integrable G (gaussianReal 0 ((n : ℝ) / (n + 1)).toNNReal) := by
-    simp_rw [hG]
+    rw [show G = fun x => K₀ ^ k * (1 + |x|) ^ (p * k) from funext hG]
     exact (Limits.integrable_one_add_abs_pow (p * k) _).const_mul _
   have hint : Integrable (fun z => G (lastCentred n z)) (stdPi (n + 1)) := by
     have := (integrable_map_measure hGm.aestronglyMeasurable (measurable_lastCentred n).aemeasurable).1
