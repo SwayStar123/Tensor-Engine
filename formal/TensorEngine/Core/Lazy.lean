@@ -123,7 +123,7 @@ def lazyCheck (lazyRead : LazyRead) (c : Cert) (replays : List Replay) (r : Row)
     throw (Rejection.mk "unstated premise" s!"the desideratum rests on {premise}, not stated or decided")
   let read := l.calls.filterMap (fun k => (replays.getD k (.error (.other ""))).toOption) ++ l.reruns
   let claims := (read.flatMap (·.claims)).eraseDups
-  if let some e := unstated c (restsOn c j claims) then throw e
+  if let some e := unstated c j (restsOn c j claims) then throw e
   let premises := (restsOn c j claims).map (·.2) ++ read.flatMap (·.premises)
   pure (claims, premise :: premises ++ l.exactPremises ++ (ownPaths c l).getD [], read.all (·.frag))
 

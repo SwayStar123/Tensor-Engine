@@ -22,7 +22,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 
-from . import core, primitives, rules, solve
+from . import core, measurable, primitives, rules, solve
 from .assumptions import Assumptions, Decision, ExactRank, non_lazy_tensor
 from .claims import solver_certificates as sc
 from .desiderata import lazy_along
@@ -177,7 +177,7 @@ class Report:
     accepted: frozenset
     rows: tuple[int, int] | None
     assume: str
-    stated: tuple[str, ...]
+    stated: tuple[str, ...]                 # premise names, whether stated for the whole derivation or one op
     verdicts: dict
     rejected: dict = field(default_factory=dict)
     reads: dict = field(default_factory=dict)
@@ -218,6 +218,25 @@ def _whys(lex: sc.LexSolve, cert, build, calls: dict[Call, int]) -> list[str]:
     return whys
 
 
+def _premise_lines(d) -> list[str]:
+    """The `stated` lines: a premise an op's own hooks state (`measurable.stated`) is stated for those ops, one only a
+    parameter's set holds (`Derivation.param_stated`) for that parameter's uses, any other for the whole derivation."""
+    facts = measurable.analyse(d.graph)
+    scopes: dict = {}
+    for op in d.graph.ops:
+        for s in measurable.stated(op, facts, d.assumptions):
+            if (op.output.name, s.name) not in d.refuted_premises:      # refuted at its op: never stated there
+                scopes.setdefault(s, []).append(op.output.name)
+    for name, held in d.param_stated.items():
+        uses = [op.output.name for op in d.graph.ops if op.param is not None and op.param.name == name]
+        for s in held:
+            if s not in d.stated:
+                scopes.setdefault(s, []).extend(uses)
+    every = dict.fromkeys([*d.stated, *(s for ss in d.param_stated.values() for s in ss)])
+    return list(dict.fromkeys(f"stated {token(s.name)}" + ("" if s not in scopes else f" {token(out)}")
+                              for s in every for out in dict.fromkeys(scopes.get(s, [None]))))
+
+
 def _rank_source(a: Assumptions) -> None:
     """Every parameter with a descriptor has its core rank as its `update_ranks` entry (an exact rank: an `ExactRank`):
     a manually set entry has no descriptor, else the certificate would read the descriptor's in its place."""
@@ -246,6 +265,8 @@ def _decisions(d, lexes):
                 if (name := non_lazy_tensor(t).name) in scoped:
                     scoped[name].append(token(mono(Mono.from_dict(rates))))
     for item in d.decided:
+        if item.outcome is Decision.UNDECIDED:      # not decided: the premise stays stated
+            continue
         if item.outcome is not Decision.FAILED:
             yield item.name, _deciders(item.reason)
         elif item.name in scoped:
@@ -263,7 +284,7 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
     _rank_source(derivation.assumptions)
     graph = derivation.graph
     _, zeros = zero_at_init(graph, zero_init_params(derivation))
-    stated = tuple(dict.fromkeys([*derivation.stated, *(s for ss in derivation.param_stated.values() for s in ss)]))
+    stated = _premise_lines(derivation)
     decided = list(_decisions(derivation, lexes))
     ops = {id(op): i for i, op in enumerate(graph.ops)}
     out = []
@@ -285,7 +306,7 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
         if isinstance(lex.axis, str):
             lines += _given(derivation, axis, enc.index)
         pins = [f"pin {i}" for i in cert.pins]
-        premises = [f"stated {token(s.name)}" for s in stated]
+        premises = list(stated)
         premises += [f"decided {token(name)} {token(why)}" for name, why in decided]
         bound = digest(lines + pins + premises)
         lines += [f"row {b} {_form(form)}" for form, b in cert.rows]
@@ -406,8 +427,9 @@ def _report(emitted: Emitted, accept: frozenset, reply: str) -> Report:
     for line in lines:
         fields = line.split(" ")
         match fields if all(fields) else []:
-            case ["stated", name] if indep is None:
-                stated.append(_decode(name))
+            case ["stated", name, *_] if indep is None:     # for the whole derivation or one op
+                if (premise := _decode(name)) not in stated:
+                    stated.append(premise)
                 continue
             case ["indep", names] if indep is None:
                 indep = _names(names)
