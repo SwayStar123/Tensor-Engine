@@ -755,13 +755,13 @@ PLANTS = {
         Plant(lambda: _premises(drop=f"{FORWARD} @ W_h1"), _premises,
               fired=_uncertified("sigma[W_h1]", f"{FORWARD}, not stated for W_h1 (only for other ops)"),
               silent=lambda r: FORWARD not in _verdict(r, "sigma[W_h1]"), core=True),
-        # an attained change's lower replay is shown attained on its READINGS rows' premises (the gate's)
         # a lower replay's op-unattained claims must be shown attained: a re-selecting route's `route_flip` is not
         Plant(lambda: _routed_change(1), lambda: _routed_change(2), fired=_route_flip_refused,
               silent=lambda r: not _route_flip_refused(r), core=True),
         # a lower replay's passthrough terms must be attained: a crop's change is not
         Plant(lambda: _cropped_change(True), lambda: _cropped_change(False), fired=_crop_refused,
               silent=lambda r: all(v == "certified" for v in r.verdicts.values()), core=True),
+        # an attained change's lower replay is shown attained on its READINGS rows' premises (the gate's)
         Plant(lambda: _gate_checked(False), lambda: _gate_checked(True), fired=_gate_change_refused,
               silent=lambda r: not _gate_change_refused(r), core=True),
         # E1: a gain helper's claims rest on their premises (mlp's change rows read the propagation split; no step's

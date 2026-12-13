@@ -87,6 +87,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   only on the attained `dx0·dx1` term, the other two dropped (`dropOver`) and `change terms not anticorrelated`
   stated (739046c6). Likewise a norm's attained change through its gain's own change (`norm` delta passthrough `mu`,
   unattained in its table): attention's frozen ln_f rows are refused.
+- The attained guard (`Replayed.upperOn`) checks upper-only and op-unattained claims and the passthrough rows of
+  kinds that have them; it does not yet check upper-only readings of exact claims (`rms_norm_output`'s saturated
+  change) nor direct terms of kinds without passthrough rows (`linear`'s `.acting`, whose update-action readings are
+  unattained): checking them refuses mlp's 9. Classify those terms, then check every reading.
   → `research/derivation_certificates.md`
 - **R3 The complete Tensor Programs Master Theorems in Lean (task 136).** Remaining G5 questions: general necessity
   with zero pivots and transposes, and the sharp width region beyond bounded Stein ratios. For G9 the sharp

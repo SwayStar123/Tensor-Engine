@@ -255,8 +255,9 @@ def test_the_emitted_norm_rows_replay():
     whys = [line.split()[1] for line in emitted.text.splitlines() if line.startswith("why ")]
     assert {whys[i] for i in frozen} == {"rule", "bound"}
     rejected = certificate.check([emitted])[0].rejected
-    assert all(re.fullmatch(r"call \d+: passthrough mu's reading is not shown attained", rejected[i])
-               for i in frozen & set(rejected))
+    assert frozen - set(rejected) and all(
+        re.fullmatch(r"call \d+: passthrough mu's reading is not shown attained", rejected[i])
+        for i in frozen & set(rejected))
 
 
 def _members(e, accept, *, zero=False, drop=(), add=(), failed=()):
