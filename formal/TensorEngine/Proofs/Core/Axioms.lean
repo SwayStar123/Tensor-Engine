@@ -5,6 +5,7 @@ import TensorEngine.Proofs.Core.Coherence
 import TensorEngine.Proofs.Core.Gradient
 import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.MomentActs
+import TensorEngine.Proofs.Core.NetsorLimit
 import TensorEngine.Proofs.Core.NetsorPivots
 import TensorEngine.Proofs.Core.NetsorSound
 import TensorEngine.Proofs.Core.Parity
@@ -189,6 +190,8 @@ namespace TensorEngine.Core.Netsor
 #print axioms Prog.rows_converge
 #print axioms Prog.pivots
 #print axioms Prog.noKink
+#print axioms Expr.eval_homog
+#print axioms limitOps_sound
 
 end TensorEngine.Core.Netsor
 

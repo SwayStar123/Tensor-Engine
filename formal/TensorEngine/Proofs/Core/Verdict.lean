@@ -8,12 +8,24 @@ namespace TensorEngine.Core.Cert
 
 open TensorEngine.Solver
 
-/-- A call keeps every claim premise except the two forward premises at a use shown independent. -/
+/-- A call keeps every claim premise except the two forward premises at a use shown independent or read by the master
+    theorem; at the latter it rests on `limitPremise` for each claim that rested on one of them. -/
 theorem restsOn_iff (c : Cert) (op : Nat) (claims : List String) (claim premise : String) :
-    (claim, premise) ∈ restsOn c op claims ↔ (claim, premise) ∈ claimRests c op claims ∧
-      ¬(c.indep.getD op false = true ∧ (premise = "random forward independence" ∨ premise = "vanishing Z-dot")) := by
-  simp only [restsOn, List.mem_filter, Bool.not_eq_true', ← Bool.not_eq_true, Bool.and_eq_true,
-    List.contains_iff_mem, independentPremises, List.mem_cons, List.not_mem_nil, or_false]
+    (claim, premise) ∈ restsOn c op claims ↔
+      ((claim, premise) ∈ claimRests c op claims ∧
+        ¬((c.indep.getD op false = true ∨ c.limit.getD op false = true) ∧ premise ∈ independentPremises)) ∨
+      (c.indep.getD op false = false ∧ c.limit.getD op false = true ∧ premise = limitPremise ∧
+        claim ∈ claims ∧ ∃ q ∈ independentPremises, (claim, q) ∈ claimRests c op claims) := by
+  simp only [restsOn, List.mem_append, List.mem_filter]
+  generalize c.indep.getD op false = i
+  generalize c.limit.getD op false = l
+  cases i <;> cases l <;> simp [List.mem_map, List.mem_eraseDups, List.mem_filter, Prod.ext_iff]
+  refine or_congr_right ?_
+  constructor
+  · rintro ⟨⟨h1, b, h2, h3⟩, rfl⟩
+    exact ⟨rfl, h1, b, h3, h2⟩
+  · rintro ⟨rfl, h1, q, h2, h3⟩
+    exact ⟨⟨h1, q, h3, h2⟩, rfl⟩
 
 /-- Each row of a masked LP is `0 ≤ 0` or the row at its index, whose rejection is `none`. -/
 theorem masked_row (rows : List Row) (errs : List (Option Rejection)) (i : Nat) (r : Row)

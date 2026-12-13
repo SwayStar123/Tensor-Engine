@@ -2743,3 +2743,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   through exp(−u²), 1/√·, abs and sign, so gelu′, sqrt_softplus′ and bounded_decay′ certify; a derivative through the
   sign of a varying slot raises `NoWeakDerivative` (it had read as zero) and Hermite totals stop there. The quad table,
   stale since #754 so every request ran live, is regenerated. Derivation goldens byte-identical.
+- O34: the checker discharges the forward independence premises at a compiled square relu layer through the master
+  theorem (`Core/NetsorLimit.lean`, `limitOps_sound`), resting it on the stated premise "Gaussian init draws"; the
+  emitter writes the `law` and `square` op fields.

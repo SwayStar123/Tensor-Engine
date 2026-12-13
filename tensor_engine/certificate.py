@@ -31,6 +31,7 @@ from .graph import Op
 from .lp import Inexact, Polyhedron
 from .onset import gradient_reach, zero_at_init, zero_init_params
 from .primitives.base import backward_cuts, sign_symmetric_draw
+from .primitives.linear import drawn
 from .provenance import local_sources
 from .roles import blocks, stream_maps
 from .rulecheck_fields import Along, assumption_fields, deviations, mono, monos, op_fields, param_fields, token, untoken
@@ -103,7 +104,20 @@ def _param_sums(op) -> bool:
             and not primitives.of(op).count_dims(op))
 
 
-def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zeros: dict[str, bool]) -> list[str]:
+def _square(p) -> bool:
+    """The parameter's fan-in and fan-out are one and the same dim."""
+    return len(p.in_dims) == 1 and p.in_dims == p.out_dims
+
+
+def init_law(op, zero_params: frozenset[str]) -> str:
+    """How the op's parameter is initialised: `zero`, an i.i.d. draw (`gaussian`, the engine's default law) or an
+    `undrawn` constant or kept tensor; `-` for an op with no parameter."""
+    p = op.param
+    return "-" if p is None else "zero" if p.name in zero_params else "gaussian" if drawn(p) else "undrawn"
+
+
+def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params: frozenset[str],
+                zeros: dict[str, bool]) -> list[str]:
     """Bound graph IR (`Core/CertData.lean`'s `op`, `stream` and `var` lines): each op's fields (`op_fields`
     under the derivation's assumptions), inputs, the operands its rules read past them (`rules.operands`), the inputs'
     declared encodings, output, stream (`-`: none), factor (`_` none, `free` the engine derives it),
@@ -140,7 +154,8 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zeros: dict[
                                   for stopped in backward_cuts(op)[0]) or "-",
                 "csum": "1" if op.output.name in inputs else "0",
                 "osum": "1" if op.output.name in own else "0",
-                "live": "1" if op.output.name in live_uses else "0"}
+                "live": "1" if op.output.name in live_uses else "0",
+                "law": init_law(op, zero_params), "square": "1" if op.param is not None and _square(op.param) else "0"}
         fields = {**head, **op_fields(op, a, enc)}
         lines.append(f"op {i} " + " ".join(f"{k}={v}" for k, v in fields.items()))
     for name, block in blocks(graph).items():
@@ -173,7 +188,8 @@ class Report:
     family of that rejection (`Cert.Rejection`) with whether a what-if may accept it. Certified steps list their
     pins, claims, premises and whether every replay stays in the proved fragment (`Expr.substFrag`); certified pins
     give their justification. ``covered``: the tensors shown covered by the non-laziness desideratum. ``indep``:
-    the outputs of uses shown forward independent."""
+    the outputs of uses shown forward independent. ``limit``: the outputs whose forward rows the core reads through the
+    master theorem (`Core/NetsorLimit.lean`)."""
     accepted: frozenset
     rows: tuple[int, int] | None
     assume: str
@@ -185,6 +201,7 @@ class Report:
     blockers: dict = field(default_factory=dict)
     covered: tuple[str, ...] = ()
     indep: tuple[str, ...] = ()
+    limit: tuple[str, ...] = ()
     pins: dict = field(default_factory=dict)       # per certified step, the variables held at their pinned values
     justified: dict = field(default_factory=dict)  # per certified pin: given or product
 
@@ -283,7 +300,7 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
     derivation = box["d"]
     _rank_source(derivation.assumptions)
     graph = derivation.graph
-    _, zeros = zero_at_init(graph, zero_init_params(derivation))
+    zero_params, zeros = zero_at_init(graph, zero_init_params(derivation))
     stated = _premise_lines(derivation)
     decided = list(_decisions(derivation, lexes))
     ops = {id(op): i for i, op in enumerate(graph.ops)}
@@ -298,7 +315,7 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
         axis = lex.axis if isinstance(lex.axis, str) else "ray"
         weights = {lex.axis: Fraction(1)} if isinstance(lex.axis, str) else lex.axis
         enc = Along(axis, weights, {v: i for i, v in enumerate(lex.variables)})
-        lines = graph_lines(graph, lex.variables, enc, derivation.assumptions, zeros)
+        lines = graph_lines(graph, lex.variables, enc, derivation.assumptions, zero_params, zeros)
         lines += [f"axis {axis}" if isinstance(lex.axis, str) else f"axis {axis} {mono(Mono.from_dict(weights))}",
                   f"assume {_assume(derivation.assumptions, enc)}",
                   *(f"xf {token(n)} {d}" for n, d in derivation.assumptions.transforms),
@@ -420,7 +437,7 @@ def _report(emitted: Emitted, accept: frozenset, reply: str) -> Report:
     if bound != emitted.bound_digest:
         raise core.CoreError(f"cert: the core read bound lines of digest {bound}, not the derivation's")
     targets = {str(i): emitted.variables[i] for i in emitted.solution}
-    stated, indep, covered, rejected, blocked = [], None, None, {}, []
+    stated, indep, limit, covered, rejected, blocked = [], None, None, None, {}, []
     verdicts, reads, fragment, pins, justified_pins = {}, {}, {}, {}, {}
     step = 0
     rational = re.compile(r"-?[0-9]+(?:/[1-9][0-9]*)?")
@@ -434,7 +451,10 @@ def _report(emitted: Emitted, accept: frozenset, reply: str) -> Report:
             case ["indep", names] if indep is None:
                 indep = _names(names)
                 continue
-            case ["covered", names] if indep is not None and covered is None:
+            case ["limit", names] if indep is not None and limit is None:
+                limit = _names(names)
+                continue
+            case ["covered", names] if limit is not None and covered is None:
                 covered = _names(names)
                 continue
             case ["rejected", i, why] if i.isdecimal() and int(i) < int(total) and int(i) not in rejected:
@@ -475,4 +495,4 @@ def _report(emitted: Emitted, accept: frozenset, reply: str) -> Report:
     if len(blocked) != len(blockers) or blockers.keys() != uncertified:
         raise core.CoreError("cert: blocker lines not one per uncertified exponent")
     return Report(accept, (int(justified), int(total)), _decode(assume.removeprefix("assume ")), tuple(stated),
-                  verdicts, rejected, reads, fragment, blockers, covered, indep, pins, justified_pins)
+                  verdicts, rejected, reads, fragment, blockers, covered, indep, limit, pins, justified_pins)

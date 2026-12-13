@@ -79,6 +79,7 @@ structure Cert where
   whatIf : List String := []              -- the blocker families a what-if accepts (`accepts`, `acceptsDecided`)
   streams : List Dependence.Carry := []    -- the repeated blocks and their local parameters
   indep : List Bool := []                 -- per op, whether the core discharges the forward independence premises
+  limit : List Bool := []                 -- per op, whether the master theorem reads its forward row (`limitOps`)
   clt : List Bool := []                   -- per op, whether the core reads its sums CLT (`Coherence.decide`, `parse`)
   updated : List (String × List String) := []  -- parameter and attained gradient path premises
 
@@ -309,6 +310,9 @@ def sameRow (r s : Row) : Bool :=
 /-- The premises discharged at a use with a fresh draw and no zero upstream. -/
 def independentPremises : List String := ["random forward independence", "vanishing Z-dot"]
 
+/-- The premise at a use whose forward row the master theorem reads, in place of `independentPremises`. -/
+def limitPremise : String := "Gaussian init draws"
+
 /-- The (claim, premise) pairs `claims`, read by a call of op `op`, rest on: the table's (`Generated.rests`), and each
     per-op family's premise at the op (`Generated.restsAt`, and `Generated.readingsAt` for a rule reading no claim
     carries: `<family> at <op's output>`). -/
@@ -318,10 +322,15 @@ def claimRests (c : Cert) (op : Nat) (claims : List String) : List (String × St
     (Generated.restsAt ++ Generated.readingsAt).filterMap fun (claim, family) =>
       if claims.contains claim then some (claim, s!"{family} at {out}") else Option.none
 
-/-- Only the two forward premises can be discharged, and only at a use shown independent. -/
+/-- The two forward premises are discharged at a use shown independent, and replaced by `limitPremise` (once per
+    claim) at one whose forward row the master theorem reads. -/
 def restsOn (c : Cert) (op : Nat) (claims : List String) : List (String × String) :=
-  (claimRests c op claims).filter fun (_, premise) =>
-    !(c.indep.getD op false && independentPremises.contains premise)
+  let rests := claimRests c op claims
+  let indep := c.indep.getD op false
+  let limit := !indep && c.limit.getD op false
+  let swapped := claims.eraseDups.filter fun cl => rests.any fun (k, q) => k == cl && independentPremises.contains q
+  rests.filter (fun (_, premise) => !((indep || limit) && independentPremises.contains premise)) ++
+    (if limit then swapped.map (·, limitPremise) else [])
 
 /-- Why the (claim, premise) pairs a replay of op `op` rests on are not all stated for it (`none`: they are). A
     premise the engine's Python decided is not stated, even if also listed stated, unless discharged at this use. -/

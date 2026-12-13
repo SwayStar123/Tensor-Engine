@@ -14,7 +14,7 @@ import pytest
 from tensor_engine import (ADAM, MUON, Graph, Mono, assumptions, certificate, core, derive_for, measurable,
                            param_geometry, provenance, rules, solve)
 from tensor_engine.assumptions import Assumptions, Structure, attained_divisors
-from tensor_engine.calculus import SHAMPOO
+from tensor_engine.calculus import SGD, SHAMPOO
 from tensor_engine.claims import rests
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Var
@@ -461,6 +461,24 @@ def test_the_cores_forward_independence_premises_are_the_engines():
     listed = re.search(r"def independentPremises : List String := \[(.*?)\]", source).group(1)
     assert set(re.findall(r'"([^"]+)"', listed)) == {
         assumptions.RANDOM_FORWARD_INDEPENDENCE.name, assumptions.VANISHING_Z_DOT.name}
+
+
+def test_the_cores_limit_premise_is_the_engines():
+    source = (Path(__file__).parents[1] / "formal/TensorEngine/Core/CertData.lean").read_text(encoding="utf-8")
+    assert re.search(r'def limitPremise : String := "([^"]+)"', source).group(1) == assumptions.GAUSSIAN_INIT_DRAWS.name
+
+
+@needs_core
+def test_the_limit_route_replaces_the_forward_premises_at_a_compiled_square_relu_layer():
+    forward = {assumptions.RANDOM_FORWARD_INDEPENDENCE.name, assumptions.VANISHING_Z_DOT.name}
+    _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), SGD))
+    report, = certificate.check([e], accept=certificate.DECIDED)
+    assert report.limit == ("W_h1", "b_h1")
+    for variable in ("sigma[W_h1]", "mu[W_h1]"):
+        premises = next(p for v, (_, p) in report.reads.items() if str(v) == variable)
+        assert assumptions.GAUSSIAN_INIT_DRAWS.name in premises and not forward & set(premises), variable
+    _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_unitbias"](), SGD))
+    assert not certificate.check([e], accept=certificate.DECIDED)[0].limit
 
 
 def test_the_cores_lookup_encodings_are_the_engines():
