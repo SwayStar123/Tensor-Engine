@@ -1,6 +1,4 @@
 import TensorEngine.Proofs.DyckRegion.Eliminate
-import TensorEngine.OpsReal
-import TensorEngine.Proofs.Programs.General.X.MlpNet
 
 open Finset
 open scoped Classical

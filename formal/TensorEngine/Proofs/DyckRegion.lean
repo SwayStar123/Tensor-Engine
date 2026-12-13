@@ -1,5 +1,6 @@
 /- Proof of the DyckRegion claims (`tensor_engine/claims/dyck_region.py`): `Proofs/DyckRegion/`. -/
 import TensorEngine.Generated.DyckRegion
+import TensorEngine.Proofs.DyckRegion.EliminateRun
 
 namespace TensorEngine
 
