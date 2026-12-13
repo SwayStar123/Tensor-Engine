@@ -213,7 +213,7 @@ private lemma fluctuation_tail_pi {A : Type*} [MeasurableSpace A] (ν : Measure 
   · simp only [fluctuation, Nat.cast_zero, Real.sqrt_zero, inv_zero, zero_mul]
     simp [not_le.mpr hε]
   let P := Measure.pi (fun _ : Fin n => ν)
-  obtain ⟨hA, hm, hv⟩ := pi_avg_gen ν hf hn
+  obtain ⟨hA, hm, hv⟩ := Limits.pi_avg ν hf hn
   have hfl : fluctuation ν f n =
       fun z => Real.sqrt n * ((∑ i, f (z i)) / n - ∫ x, f x ∂ν) := by
     funext z

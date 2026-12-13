@@ -11,6 +11,7 @@
    A NETSOR⊤+ program with piecewise nonlinearities: φ_a(m; u) = eval (eφ a) (m ++ u), ψ_b likewise (`pwFun`),
    with the moments m_(<a) and the row u = (g^0_j, ..., g^(a-1)_j) concatenated (`Fin.append`), as in `GenX.JointPL`. -/
 import Mathlib.Probability.Moments.Basic
+import TensorEngine.Proofs.Limits.Defs
 import TensorEngine.Proofs.Programs.General.X.MDefs
 
 open MeasureTheory ProbabilityTheory
@@ -84,8 +85,5 @@ def KinksOK {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → �
 /-- The diagonal row (ℓ_0 ξ_0, ..., ℓ_(k-1) ξ_(k-1)): independent centred Gaussians with standard deviations ℓ_c
     when ξ ~ N(0, I_k). -/
 def diagRow (ℓ : ℕ → ℝ) {k : ℕ} (ξ : Fin k → ℝ) : Fin k → ℝ := fun c => ℓ c * ξ c
-
-/-- No moments: ψ ≡ 0. -/
-abbrev psi0 : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ := fun _ _ _ => 0
 
 end TensorEngine.Programs.GenX.NonSmooth

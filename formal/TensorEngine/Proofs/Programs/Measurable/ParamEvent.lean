@@ -183,7 +183,7 @@ theorem exists_param_event {k : ℕ} (hI : PrefixInvariant D T k)
       (hκ a (mem_range.2 ha)) (hΓ' a ha b hb hc))
     fun t ht a ha hct hca => by
       have hex : ∃ j < k, cls mat tr j = oppClass mat tr k := ⟨t, lt_of_le_of_ne (Nat.lt_succ_iff.1 ht)
-        fun h => ((GenX.cls_eq_opp_iff mat tr).1 (h ▸ hct)).2 rfl, hct⟩
+        fun h => ((cls_eq_opp_iff mat tr).1 (h ▸ hct)).2 rfl, hct⟩
       have hw := lt_of_not_mem_devEvent (Set.mem_iInter₂.1 hΞ (t, a)
         (mem_filter.2 ⟨mem_product.2 ⟨mem_range.2 ht, mem_range.2 ha⟩, hct, hca⟩))
       rw [D.ip_colOf z G t a, D.oIn_eq hca, hca, show ∀ c d e : ℝ, ωU * (c * d / D.N z * e)

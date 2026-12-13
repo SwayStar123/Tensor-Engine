@@ -4,7 +4,6 @@
    and residual are `bDir` and `bRes / √(dI w)`. The pairs (t; b, a) of an opposite use t are the channel-a copy of
    t's class. -/
 import TensorEngine.Proofs.Blocks.RectZdot.Index
-import TensorEngine.Proofs.Programs.General.X.MCalc
 
 open MeasureTheory ProbabilityTheory
 

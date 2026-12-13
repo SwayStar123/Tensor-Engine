@@ -6,6 +6,7 @@ import Mathlib.Analysis.Real.Sqrt
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
+import TensorEngine.Proofs.Limits.EmpiricalMean
 import TensorEngine.Proofs.GaussMoments
 import TensorEngine.Proofs.Limits.Gaussian
 import TensorEngine.Proofs.Rates.Defs

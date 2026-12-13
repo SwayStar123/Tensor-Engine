@@ -66,7 +66,6 @@ theorem netsorGen_rank_stability (hφ : ∀ k, ∃ (L : ℝ) (p : ℕ), PseudoLi
       = ∑ i, b i * f i (zG mat tr σ φ K (thetaStarG mat tr σ φ K K) ξ))
     (n : ℕ) (Ws : Idx M n → ℝ) (j : Fin n) :
     y (gvarsT mat tr σ φ n K Ws j) = ∑ i, b i * f i (gvarsT mat tr σ φ n K Ws j) := by
-  rw [zG_eq_genX mat tr σ φ K] at hZ
   rw [gvarsT_eq_genX mat tr σ φ n]
   exact GenX.rank_stability_any mat tr σ (jointPL_phiMF φ hφ) jointPL_psi0
     (GenX.degMomentFree_of_momentFree mat tr σ _ _ (momentFree_phiMF φ) K) y f b hy hf hZ n Ws j

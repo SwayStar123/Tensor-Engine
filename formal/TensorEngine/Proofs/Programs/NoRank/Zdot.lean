@@ -6,8 +6,7 @@
    of every Ż term ⟨a_t, x̃^k⟩_n q_t of the executed program bounded in probability) give `MomBdd`
    (`momBdd_of_zdotMom`). `ZdotMom` is implied by `StableDeg.gvar_mom_bdd`'s direction hypothesis (`zdotMom_of_dir`) and holds when no
    matrix is used in both orientations (`zdotMom_of_oneOrientation`, hence `momBdd_oneOrientation`). It is observed
-   numerically to hold where the direction bounds fail (spiky q_t with a vanishing coefficient,
-   `tests/test_claims_no_rank.py`); strictness is not proved. -/
+   numerically to hold where the direction bounds fail (spiky q_t with a vanishing coefficient); strictness is not proved. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.NoRank.Defs
 import TensorEngine.Proofs.Programs.NoRank.ZdotSplit
@@ -206,7 +205,7 @@ end Prob
 /-- No matrix used in both orientations before K: there are no Ż terms. -/
 lemma zdotMom_of_oneOrientation {K : ℕ} (hone : ∀ u j, u < j → j < K → mat u = mat j → tr u = tr j) :
     ZdotMom mat tr X K := fun k hk t ht hc => by
-  obtain ⟨hm, hne⟩ := (GenX.cls_eq_opp_iff mat tr).1 hc
+  obtain ⟨hm, hne⟩ := (cls_eq_opp_iff mat tr).1 hc
   exact absurd (hone t k ht hk hm) hne
 
 /-- **One orientation per matrix: bounded input mean squares give bounded moments of every order**, for any

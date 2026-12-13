@@ -634,7 +634,8 @@ def _hidden(optimizer):
 CALCULUS = {
     "tensor_engine.calculus:check_betas": guards(
         check_betas, (Elementwise(), (0.9, 0.99), "W"),
-        [(Elementwise(), (0.9, 0.0), "W"), (SOAP.transform, (0.9, 0.0), "W"), (SHAMPOO.transform, (0.9, 0.0), "W")]),
+        [(t, betas, "W") for betas in ((0.9, 0.0), (0.9, 0.5), (0.75, 0.5625))
+         for t in (Elementwise(), SOAP.transform, SHAMPOO.transform)]),
     "tensor_engine.calculus:check_rank_one": (
         Plant(lambda: _rank_one(_counted(FEW), "W_in"), lambda: _rank_one(_counted(1), "W"), raises=DerivationError),
         Plant(lambda: _rank_one(_counted(1, Mono.of(batch=1)), "W_in"), lambda: _rank_one(_counted(1), "W"),

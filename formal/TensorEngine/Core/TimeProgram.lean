@@ -174,7 +174,8 @@ def clockBound (i : Input) : Bound :=
     if !i.positiveEps || i.zeroEps || !i.adamForm || x != y || !(0 < a && a ≤ 1 && 0 < b && b ≤ 1) then .assumed
     else if a > b then .clock
     else if a == b then .equal
-    else if x == H && b ≤ 1/2 then .run else .assumed
+    -- b1^2 < b2: `check_betas`' refusal (`adam_direction_bound` (a)), not a premise of `adam_horizon_bound`
+    else if x == H && b ≤ 1/2 && (1 - a) ^ 2 < 1 - b then .run else .assumed
   | none => .assumed
 
 def clockPremises (i : Input) : List Premise :=
@@ -456,6 +457,10 @@ def prepare (i : Input) : Except Failure Reading := do
   if i.exposure.get "tokens" != 0 || i.tokens.get "tokens" != 1 then throw ⟨.tokenExposure, src, ps⟩
   if i.gaps.any (fun x => classify x == .batch) then throw ⟨.batchClock, src, ps⟩
   if i.zeroEps && !i.damping.isEmpty && i.dominant == some true then throw ⟨.zeroDominant, src, ps⟩
+  -- the user's explicit fixed-memory statements win over every reading-derived refusal below
+  let qs := ps ++ whenP (!i.executable) .filter
+  if i.fixed && i.stationary == .undetermined then throw ⟨.stationary, src, qs⟩
+  if i.fixed && i.stationary == .below then throw ⟨.skew, src, qs⟩
   if i.dominant.isNone then throw ⟨.uncertain, src, ps⟩
   if let some e := err then throw ⟨(if mode == .off then .off else e), src, ps⟩
   if i.uncorrected then
@@ -463,9 +468,7 @@ def prepare (i : Input) : Except Failure Reading := do
       if let .error e := top x .horizon then throw ⟨.filter e, src, ps⟩
     if i.gaps.any (fun x => classify x == .read .beyond .horizon) then throw ⟨.beyond, src, ps⟩
   if i.custom && mode != .weak && !i.declared then throw ⟨.custom, src, ps⟩
-  let ps := ps ++ whenP (!i.executable) .filter
-  if i.fixed && i.stationary == .undetermined then throw ⟨.stationary, src, ps⟩
-  if i.fixed && i.stationary == .below then throw ⟨.skew, src, ps⟩
+  let ps := qs
   let some g := i.grade | throw ⟨.heterogeneous, src, ps⟩
   let weak := mode == .weak
   let sized := g.1 != 0 || (i.dominant != some true && i.damping.any (·.1 != 0))

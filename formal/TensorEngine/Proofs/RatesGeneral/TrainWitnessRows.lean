@@ -3,7 +3,6 @@
    map `zG`, `sg`, the Gram matrix and the Cholesky pivots), including the limit moments. Instructions 0, 1, 2, 4, 5, 7,
    9, 10, 11 have their own matrix and input 1 (pivot 1); 3 and 8 are W forward on g0 and on g0 − η Wᵀ δh2_0; 6 is Wᵀ
    on δh2_0 = −y g1. -/
-import TensorEngine.Proofs.Programs.General.X.MCalc
 import TensorEngine.Proofs.Programs.General.X.MlpTExec
 
 open MeasureTheory Finset

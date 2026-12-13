@@ -1,3 +1,4 @@
+import Mathlib.MeasureTheory.Order.Group.Lattice
 import TensorEngine.Proofs.Rates.UsedOnceRepr
 import TensorEngine.Proofs.Rates.UsedOnceIdeal
 import TensorEngine.Proofs.Rates.UsedOnceOrtho

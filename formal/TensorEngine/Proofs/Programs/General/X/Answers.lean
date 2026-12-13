@@ -1,4 +1,3 @@
-/- (copy for the abstract input map X, namespace `GenX`) -/
 /- General NETSOR⊤: the executed program is `Fprog` of its answers (`gvarsT_eq_Fprog`), and the algebra of the
    unrevealed parts Π_Y W Π_X (`Umat`) under one more use. -/
 import Mathlib.Probability.Moments.Basic
@@ -128,7 +127,7 @@ lemma projOut_eq_piPerp {k : ℕ} (G : Fin n → Fin k → ℝ) (c : Fin (2 * M)
   rw [sum_comm]
   refine sum_congr rfl fun t _ => ?_
   split_ifs
-  · simp only [Pi.smul_apply, smul_eq_mul, dot]
+  · simp only [Pi.smul_apply, smul_eq_mul, dotProduct]
     rw [sum_mul]
     exact sum_congr rfl fun l _ => by ring
   · simp
@@ -142,6 +141,6 @@ lemma piPerp_qd_self {k : ℕ} (G : Fin n → Fin k → ℝ) (m : Fin n) :
 
 lemma projOut_zero {k : ℕ} (G : Fin n → Fin k → ℝ) (c : Fin (2 * M)) (m : ℕ) :
     projOut mat tr X G c m 0 = 0 := by
-  simp [projOut, dot]
+  simp [projOut, dotProduct]
 
 end TensorEngine.Programs.GenX

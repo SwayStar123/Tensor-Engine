@@ -13,7 +13,7 @@ noncomputable section
 namespace TensorEngine.Programs.Measurable
 
 open TensorEngine.Programs
-open TensorEngine.Programs.GenX (restrRow oppClass_eq_of_cls)
+open TensorEngine.Programs.GenX (restrRow)
 
 /-! ### L² functions of a standard Gaussian row -/
 

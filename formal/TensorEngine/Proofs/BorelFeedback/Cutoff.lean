@@ -11,7 +11,7 @@ open TensorEngine.Programs.Measurable (PolyMoments)
 
 variable {d e l : ℕ} {ν : Measure (Row d)} {θ : Row l}
 
-/-- A moving cutoff separates small perturbations from the polynomial tail. -/
+/-- Split the local oscillation at radius √δ from the polynomial tail beyond 1 / √δ. -/
 def cutoff {d e : ℕ} (A : Row d →L[ℝ] Row e) (C : ℝ) (p : ℕ) (D : ℝ → Row d → ℝ)
     (δ : ℝ) (u : Row d) : ℝ :=
   D (Real.sqrt δ) u +

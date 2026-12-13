@@ -1,18 +1,8 @@
-/- Proofs of the generated claim statements of area Limits (`TensorEngine/Generated/Limits.lean`, generated
-   from `tensor_engine/claims/limits.py`). One `<claim>_identity_holds` (and `<claim>_scaling_holds`
-   when the claim has an exponent reading) per claim; `TensorEngine/Axioms/Limits.lean` checks they use no
-   `sorry`.
-
-   The lemmas: `Limits/Gaussian.lean` (Gaussian integrability and continuity in the variance, the law of
-   `Ops.linear` with Gaussian weights, the iid law of large numbers with Chebyshev's rate, E Z⁴ = 3 v²),
-   `Limits/MLP.lean` (one layer exactly at finite width; one layer of the limit, conditioning on the previous
-   layers through the product structure of the weight law; the induction over depth), `Limits/Netsor.lean`
-   (pseudo-Lipschitz test functions; one instruction of a program in which every matrix is used once;
-   the induction over instructions). -/
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
+/- Gaussian layer limits and the used-once Tensor Programs theorem. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.Limits
-import TensorEngine.Proofs.Limits.Netsor
+import TensorEngine.Proofs.Limits.MLP
+import TensorEngine.Proofs.Programs.UsedOnceMaster
 
 open MeasureTheory ProbabilityTheory
 
