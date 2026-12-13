@@ -4167,6 +4167,7 @@ tensor_engine/activations.py
 tensor_engine/affine_lineage.py
 tensor_engine/along.py
 tensor_engine/assumptions.py
+tensor_engine/attributes.py
 tensor_engine/backward_scale.py
 tensor_engine/bitmask.py
 tensor_engine/bound_types.py
@@ -4337,6 +4338,7 @@ tensor_engine/defn/laws.py
 tensor_engine/defn/layout.py
 tensor_engine/defn/mask.py
 tensor_engine/defn/matrix.py
+tensor_engine/defn/memo.py
 tensor_engine/defn/movement.py
 tensor_engine/defn/normalise.py
 tensor_engine/defn/pointwise.py

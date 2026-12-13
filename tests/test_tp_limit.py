@@ -106,14 +106,17 @@ def test_an_init_on_another_generator_is_drawn_once_and_is_random_by_its_declare
 
 
 @pytest.mark.parametrize("transpose", [False, True])
-def test_a_lookup_gathers_the_one_hot_products_rows(transpose):
+@pytest.mark.parametrize("kept", [(2, 3), ()])
+def test_a_lookup_gathers_the_one_hot_products_rows(transpose, kept):
     """`torch_ops.lookup` is `torch_ops.linear` of the one-hot ids, bit for bit (each row sums one product); its weight
     gradient equals the one-hot product's up to summation order."""
     ids = torch.randint(0, 7, (3, 5), generator=torch.Generator().manual_seed(0))
-    w = torch.randn((7, 2, 3) if transpose else (2, 3, 7), dtype=torch.float64, requires_grad=True)
+    w = torch.randn((7, *kept) if transpose else (*kept, 7), dtype=torch.float64, requires_grad=True)
     one_hot = torch.nn.functional.one_hot(ids, 7).double()
-    dense = torch_ops.linear(one_hot, w, 1 if transpose else 2, 2 if transpose else 1, 0.5, transpose=transpose)
-    gathered = torch_ops.lookup(ids, w, 1 if transpose else 2, 0.5, transpose=transpose)
+    n_out, n_in = (1, len(kept)) if transpose else (len(kept), 1)
+    dense = torch_ops.linear(one_hot, w, n_out, n_in, 0.5, transpose=transpose)
+    gathered = torch_ops.lookup(ids, w, n_out, 0.5, transpose=transpose)
+    assert dense.shape == (*ids.shape, *kept)
     assert torch.equal(gathered, dense)
     g = torch.randn(dense.shape, dtype=torch.float64)
     torch.testing.assert_close(torch.autograd.grad(gathered, w, g)[0], torch.autograd.grad(dense, w, g)[0],

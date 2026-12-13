@@ -120,6 +120,13 @@ def _movement(ix):
     return interpret(term.Defn(out), None, [torch.ones(2)], None, None)
 
 
+def _multiple(width):
+    g = Graph()
+    d = g.dim("features", width=1)
+    g.counts.multiples[d.name] = 4
+    g.counts.check_multiple(d, width)
+
+
 def _extent(known):
     from tensor_engine.defn.run import _Interpreter
     axis = term.Label("row", term.POSITION, extent=2 if known else "infer")
@@ -131,7 +138,8 @@ NOT_CHECKS = {"tensor_engine.defn.bases:_extent.<locals>.leaf":
 
 
 # a layout placing a dim twice or not at all has no labelling (an unplaced feature would go unread)
-PLANTS = {"tensor_engine.defn.term:walk": guards(_cycle, (False,), [(True,)], raises=DerivationError),
+PLANTS = {"tensor_engine.graph:CountContext.check_multiple": guards(_multiple, (8,), [(9,)]),
+          "tensor_engine.defn.term:walk": guards(_cycle, (False,), [(True,)], raises=DerivationError),
           "tensor_engine.defn.reads:_encode.<locals>.node": guards(
               _direction, (False,), [(True,), (None,)], raises=(DerivationError, TypeError)),
           "tensor_engine.defn.run:_Interpreter._shape": guards(_extent, (True,), [(False,)]),

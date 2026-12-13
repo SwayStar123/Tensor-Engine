@@ -80,7 +80,7 @@ from .primitives.base import (AT_LEAST, AT_MOST, EXACT, DepthScales, declared_ba
                               premised_base, backward_cuts, loss_key_count, pairwise_contractions,
                               positions_stated, sum_growth_limits, unknown_value, use_positions)
 from .primitives.concat import contracts_joined_axis
-from .primitives.base import ForwardSum, StreamHorizon, UndeclaredSums, refresh_use_attrs
+from .primitives.base import ForwardSum, StreamHorizon, UndeclaredSums, refresh_use_attrs, term_for
 from .primitives.route import refresh_routed_support, selection_crossovers, support_stated
 from .desiderata import (MAX_CASES, Below, Desideratum, DesiderataReport, Read, SearchRows, desideratum_level,
                          enforce as _enforce, violates as _violates)
@@ -115,6 +115,7 @@ from .counts import CountAnalysis, absolute, count_scale, layout_lead, position_
 from .graph import AVERAGED, Dim, Graph, Op, Param, Tensor, along_scale, batch_factor, total_size
 from .objectives import seed as objective_seed, seed_attained
 from .lp import Certificate as SolveCertificate
+from .defn import memo as structural
 from .lp import Polyhedron, SearchCertificate, SearchNode, highs_status
 from .lp import (FeasibleRows, Inexact, Row, adjusted, exact_dual, farkas_support, infeasibility_witness,
                  rational_point, recession, witness_on)
@@ -3759,6 +3760,7 @@ def _warning_without_core(entry):
 
 
 @_warning_without_core
+@structural.scope()
 def derive_for(graph: Graph, optimizer, assumptions: Assumptions = Assumptions(),
                init_independent_of: tuple[str, ...] = (), init: dict[str, Mono | str] | None = None) -> Derivation:
     """Derive scales using an optimizer's per-parameter update structure.
@@ -5064,6 +5066,7 @@ def steps_grow_with_gradient(graph: Graph, optimizer, geometry=None) -> bool:
 
 
 @_warning_without_core
+@structural.scope()
 def derive(graph: Graph, assumptions: Assumptions = Assumptions(),
            init_independent_of: tuple[str, ...] = (),
            init: dict[str, Mono | str] | None = None, optimizer=None) -> Derivation:
@@ -6151,7 +6154,7 @@ def _growth_limits(graph: Graph) -> tuple[RayLimit, ...]:
             unknown = ()
             if not core_available():
                 from .defn import term
-                defn = primitives.of(op).defn(op)
+                defn = term_for(primitives.of(op), op)
                 # No normaliser proof: an exponential may require fixed sums on any of its inputs.
                 if any(isinstance(t, term.Co) and t.fn == "exp" for t in term.walk(defn.out)):
                     unknown = op.inputs

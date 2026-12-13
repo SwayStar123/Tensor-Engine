@@ -532,7 +532,7 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
                 known_size = math.prod(value for value in shape if value != -1)
                 if -1 not in shape and known_size != xs[0].numel():
                     raise ValueError(
-                        f"{op.output.name}: input has {xs[0].numel()} entries, shape needs {known_size}")
+                        f"{op.output.name}: input has {xs[0].numel()} elements, but traced reshape requires {known_size}")
                 return xs[0].reshape(*shape)
             value = xs[0]
             if "physical_index" in op.attrs:
@@ -543,6 +543,9 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
                 # Feature indices are recorded in the original executor layout; slice them before an integer
                 # position selector can remove an axis and shift those indices.
                 lead = value.dim() - len(op.inputs[0].dims)       # batch and position axes in front of the features
+                if op.counts is not None:
+                    for k in select:
+                        op.counts.check_multiple(op.inputs[0].dims[k], value.shape[lead + k])
                 kept = [slice(round(select[k][0] * n), round(select[k][1] * n)) if k in select else slice(None)
                         for k, n in enumerate(value.shape[lead:])]
                 value = value[(*[slice(None)] * lead, *kept)]
