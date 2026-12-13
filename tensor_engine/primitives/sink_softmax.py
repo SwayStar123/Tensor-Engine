@@ -43,7 +43,7 @@ class SinkSoftmax(Primitive):
     kind = "sink_softmax"
     def defn(self, op):
         dims = term.features(op.param.out_dims)
-        sink = term.Param(dims, tuple(("out_dims", k) for k in range(len(dims))))
+        sink = term.parameter(dims)
 
         def execute(xs, w, ctx):
             scores = xs[0].movedim((1, 2), (-2, -1))

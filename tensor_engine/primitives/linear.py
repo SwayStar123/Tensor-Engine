@@ -247,8 +247,7 @@ class MatrixUse(Primitive):
             routed = not p.group_dims or side == "group_dims"
             sides[side] = tuple(term.feature(d, f"/{side}{j}", op.attrs["support"] if routed and d == over else None)
                                 for j, d in enumerate(ds))
-        w = term.Param(sum(sides.values(), ()), tuple((side, j) for side, labels in sides.items()
-                                                      for j in range(len(labels))))
+        w = term.parameter(**sides)
         read, other = (sides["out_dims"], sides["in_dims"]) if transpose else (sides["in_dims"], sides["out_dims"])
         group = sides["group_dims"] if "batched" in op.attrs else ()
         if kernel is not None:          # (batch, channels, *space): each position's window of the kernel's taps

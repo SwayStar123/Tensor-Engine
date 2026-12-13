@@ -142,20 +142,73 @@ def test_a_row_cannot_swap_two_equal_input_slots(monkeypatch):
 
 
 @pytest.mark.parametrize("op", ["gain", "bias", "lerp", "norm"])
-def test_a_repeated_parameter_axis_cannot_move_to_the_last_occurrence(op):
+def test_a_repeated_parameter_axis_cannot_move_to_the_last_occurrence(op, monkeypatch):
+    from tensor_engine.primitives import of
     graph, inputs, a = _repeated()
-    w = t.Param((a.labels[2],))
-    if op == "lerp":
-        b = t.Input(a.labels, 1)
-        out = t.co("add", a, t.co("mul", w, t.co("sub", b, a)))
-    elif op == "norm":
-        square = t.red("mean", a.labels[2:], t.co("sq", a))
-        out = t.co("mul", t.co("mul", a, t.co("rsqrt", t.co("add", square, t.Const((), 1e-5)))), w)
-    else:
-        out = t.co("mul" if op == "gain" else "add", a, w)
+
+    def expression(axis, slots=()):
+        w = t.Param((a.labels[axis],), slots)
+        if op == "lerp":
+            b = t.Input(a.labels, 1)
+            return t.co("add", a, t.co("mul", w, t.co("sub", b, a)))
+        if op == "norm":
+            square = t.red("mean", a.labels[2:], t.co("sq", a))
+            return t.co("mul", t.co("mul", a, t.co("rsqrt", t.co("add", square, t.Const((), 1e-5)))), w)
+        return t.co("mul" if op == "gain" else "add", a, w)
+
     with pytest.raises(DerivationError, match="axis occurrences"):
-        graph.define(t.Defn(out), inputs, "wrong")
+        graph.define(t.Defn(expression(2)), inputs, "wrong")
     assert not graph.params and not graph.ops
+    valid = graph.define(t.Defn(expression(3)), inputs, "right").producer
+    primitive = of(valid)
+    assert primitive._rules(valid) is primitive.rule_set
+    wrong = t.Defn(expression(2, (("out_dims", 0),)))
+    monkeypatch.setattr(primitive, "defn", lambda _: wrong)
+    with pytest.raises(DerivationError, match="theorem's actual labelled arguments"):
+        primitive._rules(valid)
+
+
+def test_the_noise_ratio_must_belong_to_the_executed_draw(monkeypatch):
+    from tensor_engine.primitives import of
+    graph, (x, _), _ = _repeated()
+    fixed = graph.dropout(x, 0.5, "fixed").producer
+    scaled = graph.dropout(x, 0.5, "scaled", ratio=Mono.of(width=-1)).producer
+    primitive = of(scaled)
+    assert primitive._rules(scaled) is primitive.rule_set
+    wrong = primitive.defn(fixed)
+    monkeypatch.setattr(primitive, "defn", lambda _: wrong)
+    with pytest.raises(DerivationError, match="theorem's actual labelled arguments"):
+        primitive._rules(scaled)
+
+
+def test_a_shift_preserves_the_slice_and_the_stored_axis():
+    from fractions import Fraction
+    g = Graph()
+    part, full = g.dim("part", base_size=3), g.dim("full", base_size=6)
+    x = g.input("x", part, encoding="dense")
+    i, j = t.feature(part), t.feature(full)
+    cut = t.Aff(j, i, lo=("round", j, Fraction(-1, 2)), hi=("round", j, 0))
+    out = t.co("add", t.Input((t.B, t.P, i), 0), t.move((i,), cut, t.Param((j,))))
+    op = g.define(t.Defn(out), [x], "shift").producer
+    assert op.param.out_dims == (full,) and op.attrs["param_slice"] == (Fraction(1, 2), 1)
+
+
+def test_a_shift_binds_the_table_to_the_ordered_query_and_key(monkeypatch):
+    g = Graph()
+    d, rows = g.dim("d"), g.dim("rows", base_size=2)
+    q, k = (g.input(name, d, encoding="dense") for name in ("q", "k"))
+    scores = g.contract(q, k, d, "scores")
+    key, row = t.Label("key", t.KEY), t.feature(rows)
+    table = ((0, -1), (1, 0))
+    read = t.pred(("=", row, ("table", table, t.P, key)))
+    b = t.ein((t.P, key), read, t.Param((row,)))
+    definition = t.Defn(t.co("add", t.Input((t.B, t.P, key), 0), b))
+    op = g.define(definition, [scores], "shift").producer
+    assert op.param.out_dims == (rows,) and op.attrs["index_table"] == table
+    build = g.score_bias
+    monkeypatch.setattr(g, "score_bias", lambda x, n, r, index, dims: build(x, n, r, tuple(zip(*index)), dims))
+    with pytest.raises(DerivationError, match="labelled axes"):
+        g.define(definition, [scores], "transposed")
 
 
 @pytest.mark.parametrize("root", ["sqrt", "sqrt0"])

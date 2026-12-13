@@ -174,7 +174,7 @@ class Pool(BaseValue, Primitive):
         labels = (term.B, blocks, slot, *lead[2:], *dims)
         v, z = (term.move(labels, windows, term.Input((*lead, *dims), i)) for i in range(2))
         if op.param is not None:
-            bias = term.Param(labels[-len(dims) - 1:], tuple(("out_dims", k) for k in range(len(dims) + 1)))
+            bias = term.parameter(labels[-len(dims) - 1:])
             z = term.co("add", z, bias)
         if overlap:
             channel = term.feature(op.output.dims[-1], "/half")

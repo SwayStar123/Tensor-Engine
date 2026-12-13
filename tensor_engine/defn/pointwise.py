@@ -157,29 +157,44 @@ def broadcast_layout(defn, layouts):
     return tuple(result)
 
 
-def parameter_labels(x, dims, channel_axis=None, *, name):
+def parameter_labels(x, dims, channel_axis=None, *, name, labels=None):
     """Match logical occurrences to the axes the executor will broadcast against, not just to equal sizes."""
-    features = term.features(x.dims)
-    labels = _labels(x, channel_axis)
+    if labels is None:
+        labels = _labels(x, channel_axis)
     if channel_axis is not None:
         if len(dims) == 1 and -len(labels) <= channel_axis < len(labels):
             channel = labels[channel_axis]
             before = labels[:channel_axis] if channel_axis >= 0 else labels[channel_axis:]
-            if term.UNPLACED not in before and channel.sort == term.FEATURE and channel.dim == dims[0]:
+            if (term.UNPLACED not in before and channel.sort == term.FEATURE and not channel.packed
+                    and channel.dim == dims[0]):
                 return (channel,)
         raise DerivationError(f"{name}: channel axis {channel_axis} does not bind the parameter's feature")
     # Gain inserts singleton axes among the logical features; bias and lerp only allow a suffix.
     axes = parameter_axes(x.dims, dims, name)
-    start = len(labels) - len(features)
-    if any(start + k < 0 or labels[start + k] != features[k] for k in axes):
+    start = len(labels) - len(x.dims)
+    if any(start + k < 0 or labels[start + k].sort != term.FEATURE
+           or labels[start + k].packed or labels[start + k].dim != x.dims[k] for k in axes):
         raise DerivationError(f"{name}: parameter broadcast would not read the declared feature axes "
                               "in the executed layout")
-    return tuple(features[k] for k in axes)
+    return tuple(labels[start + k] for k in axes)
 
 
-def weight(op) -> term.Param:
-    labels = parameter_labels(op.inputs[0], op.param.out_dims, op.attrs.get("channel_axis"), name=op.param.name)
-    return term.Param(labels, tuple(("out_dims", j) for j in range(len(labels))))
+def weight(op, labels=None) -> term.Param:
+    labels = parameter_labels(op.inputs[0], op.param.out_dims, op.attrs.get("channel_axis"),
+                              name=op.param.name, labels=labels)
+    return term.parameter(labels)
+
+
+def stores(op, w):
+    """A plain, one-sided parameter, possibly indexed by the slots of a block."""
+    dims = tuple(l.extent if l.sort == term.ENTRIES else l.dim for l in w.labels)
+    return (op.param is not None and w.differential is None and not op.param.in_dims and not op.param.group_dims
+            and dims == op.param.out_dims and w.slots == term.parameter_slots(w.labels))
+
+
+def binds_weight(op, x, w):
+    """A plain broadcast uses the stored slots in order, at the exact input occurrences."""
+    return stores(op, w) and w.labels == weight(op, x.labels).labels
 
 
 def same_coordinates(out: term.Term, *, layout=False) -> bool:

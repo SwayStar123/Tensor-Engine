@@ -8,7 +8,7 @@ from ..exponents import ONE
 from ..primitives.base import Primitive
 from ..rulelang import (NOTHING, ONE_, UPDATE, Absent, Cat, Do, Flag, If, Input, Let, Need, Ref, Regime, Saturate,
                         Str, Sub, Sum, Term, Var, claim, str_eq)
-from . import contractions, term
+from . import contractions, pointwise, term
 from .rules import Transfer, broadcast
 from .structure import projection
 
@@ -59,6 +59,7 @@ def applies(op, parts_):
     reduction = op.attrs["over"]
     axes = tuple(x.labels.index(l) for l in square.over if l in x.labels)
     return (matches(op.attrs["norm_kind"], parts_) and (gain is not None) == (op.param is not None)
+            and (gain is None or pointwise.binds_weight(op, x, gain))
             and square.groups == reduction.groups and axes == reduction.executed(len(x.labels))
             and len(axes) == len(square.over) and sum((l.terms for l in square.over), ONE) == reduction.size
             and bool(op.attrs.get("clamp")) == clamp

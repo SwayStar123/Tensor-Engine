@@ -44,7 +44,7 @@ def sides(dot):
             ins = tuple(l for l in rest if l not in dot.labels)
             read = (group, *ins) if group in a.labels else ins
             free = tuple(l for l in a.labels if l not in w.labels)
-            if (ins and w.slots == matrix.slots(outs, ins, (group,)) and w.labels == (group, *outs, *ins)
+            if (ins and w.slots == term.parameter_slots(outs, ins, (group,)) and w.labels == (group, *outs, *ins)
                     and all(l.sort == term.FEATURE and l.dim is not None for l in w.labels)
                     and len(set(w.labels)) == len(w.labels)
                     and tuple(l for l in a.labels if l in w.labels) == read

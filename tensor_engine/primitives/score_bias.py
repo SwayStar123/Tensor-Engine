@@ -34,7 +34,7 @@ class ScoreBias(AddedParameter):
         rows, *dims = op.param.out_dims
         row = term.feature(rows, "#row")
         suffix = features[len(features) - len(dims):]
-        table = term.Param((row, *suffix), tuple(("out_dims", k) for k in range(len(op.param.out_dims))))
+        table = term.parameter((row, *suffix))
         selected = term.pred(("=", row, ("table", index, query, key)))
         bias = term.ein((query, key, *suffix), selected, table)
 

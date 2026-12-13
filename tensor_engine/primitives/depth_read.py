@@ -206,7 +206,7 @@ class DepthRead(Primitive):
         _, values = appended(op)
         entries, *over = values.labels[2:]
         dims = tuple(lab for lab in over if lab.sort == term.FEATURE)
-        query = term.Param(dims, tuple(("out_dims", j) for j in range(len(dims))))
+        query = term.parameter(dims)
         query = term.move((term.P, *dims), term.Bc(term.P, term.P), query)
         query = term.move((term.B, term.P, *dims), term.Bc(term.B, term.B), query)
         square = term.red("mean", tuple(over), term.co("sq", values), "key mean square")

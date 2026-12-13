@@ -2,7 +2,7 @@
 from .. import rules
 from ..assumptions import COEFFICIENT_GRADIENT_INDEPENDENCE
 from ..primitives.depth_read import KEY_EPS, ORTHOGONAL_KEYS, QUERY_UPDATE, RANDOM_QUERY
-from . import contractions, fold, matrix, normalise, term
+from . import contractions, fold, matrix, normalise, pointwise, term
 from .rules import Transfer, summary
 from .program import Reading
 from ..rulelang import (DX, INIT_COHERENT, NOTHING, ONE_, TRAINING, UPDATE, X, Absent, Acting, Cat, Do, Each, Expr,
@@ -109,12 +109,12 @@ def read(t, visit):
             or values.labels[:3] != (term.B, term.P, axis) or logits.labels != values.labels[:3]
             or t.labels != (term.B, term.P, *features) or b != bs or b != term.B or p != ps or p != term.P
             or query.labels != dims or timed.labels != (p, *dims) or batched.labels != (b, p, *dims)
-            or query.slots and query.slots != tuple(("out_dims", i) for i in range(len(dims)))):
+            or query.slots and query.slots != term.parameter_slots(dims)):
         return None
     inputs = fold.appended(values) or (values,)
 
     def applies(op):
-        return (axis.count == stack_depth(op.inputs[0]) and op.param.out_dims == tuple(l.dim for l in dims)
+        return (axis.count == stack_depth(op.inputs[0]) and pointwise.stores(op, query)
                 and op.attrs.get("positions") is not None)
 
     def build(g, name, factor, stack, *partial):

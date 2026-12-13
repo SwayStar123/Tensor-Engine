@@ -2,7 +2,7 @@
 from ..assumptions import NORMALIZED_STREAM_TRANSPORT
 from ..rulelang import (K, NOTHING, ONE_, UPDATE, And, Attr, Cat, Change, Do, Expr, Flag, If, Input, Let, MaxOf, Need, Ref,
                         Require, Str, StrIn, Sub, Sum, SumGains, Term, Var, claim, present_, str_eq)
-from . import term
+from . import pointwise, term
 from .structure import projection
 from .rules import Transfer, broadcast
 
@@ -39,9 +39,8 @@ def applies(op, t, branch, weight):
         return False
     square = parts[2]
     features = tuple(l for l in t.labels if l.sort == term.FEATURE)
-    return (normalise.plain_rms(parts, NORMALIZED_EPS)
-            and features == square.over == weight.labels and tuple(l.dim for l in features) == op.param.out_dims
-            and weight.slots == tuple(("out_dims", k) for k in range(len(features))))
+    return (normalise.plain_rms(parts, NORMALIZED_EPS) and features == square.over == weight.labels
+            and pointwise.stores(op, weight))
 
 
 STREAM, BRANCH, DEPTH, NORMALIZED = Input(0), Input(1), Attr("depth"), Flag("normalized")

@@ -18,7 +18,7 @@ from ..errors import DerivationError
 from ..exponents import ONE
 from ..assumptions import MULTIPLIER_SCALE_BOUNDS, PRODUCT_CHANGE_MOMENTS, UNCORRELATED_COPY_GRADIENTS
 from ..rulelang import G, ONE_, SIGMA, Acting, Cat, MaxOf, Var, claim, present
-from . import contractions, program, structure, term
+from . import contractions, pointwise, program, structure, term
 from .mask import Inverted
 from .program import Reading, dims, require
 
@@ -177,21 +177,6 @@ def _port(i):
     return Transfer(r.Input(i), r.Change(i), lambda g: ((i, g),))
 
 
-def _broadcast_parameter(b):
-    """Broadcast one entry, possibly from a same-scale crop or a fixed row table."""
-    match b:
-        case term.Param():
-            return True
-        case term.Move(ix=term.Aff(tap=None, stride=1, kernel=1), args=(term.Param(labels=(stored,)),),
-                       labels=(target,)):
-            return stored.dim.size == target.dim.size
-        case term.Ein(args=(term.Pred(pred=("=", row, ("table", _, q, k))),
-                            term.Param(labels=(first, *suffix)))):
-            return (row == first and not row.dim.size.powers and q.sort == term.POSITION and k.sort == term.KEY
-                    and b.labels == (q, k, *suffix))
-    return False
-
-
 @cache
 def summary(transfer, arity):
     """Intern the closed program for an instruction family; only the port bindings vary."""
@@ -319,15 +304,16 @@ def _row(t, x, axis, sink, visit):
 
     def applies(op):
         return (op.attrs["mask"] == mask and op.attrs["keys"] == axis.count
-                and op.attrs["queries"] == query.count and (op.param is None) == (sink is None))
+                and op.attrs["queries"] == query.count
+                and (op.param is None if sink is None else pointwise.stores(op, sink)))
 
     if sink is None:
         return Reading(t, (visit(x),), lambda g, n, k, a: g.softmax(a, n, mask=mask),
                        probabilities(term.KEY), domain=applies)
     from .row_rules import with_sink
     features = tuple(l for l in x.labels if l.sort == term.FEATURE)
-    require(isinstance(sink, term.Param) and sink.labels == features and
-            (not sink.slots or sink.slots == tuple(("out_dims", i) for i in range(len(features)))),
+    require(isinstance(sink, term.Param) and sink.labels == features
+            and (not sink.slots or sink.slots == term.parameter_slots(features)),
             t, "one learned sink logit per retained feature entry")
     return Reading(t, (visit(x),), lambda g, n, k, a: g.sink_softmax(a, n, sink=n, mask=mask),
                    summary(with_sink, 1), sink, domain=applies)
@@ -459,7 +445,7 @@ def _coordinate(t, visit):
             from .mask import masked
             per = "coordinate" if draw.labels == x.labels else "example"
             return Reading(t, (visit(x),), program.mask(t, law, per), summary(masked, 1), draw,
-                           domain=lambda op: op.attrs.get("per") == per)
+                           domain=lambda op: op.attrs.get("per") == per and law == Inverted.of(op))
         case "mul", (term.Co(fn="mul" | "div" as op, args=(x, c)), term.Fac()) if (
                 all(isinstance(a, (term.Const, term.Buf, term.Co)) for a in term.walk(c))):
             return Reading(t, (visit(x),), program.constant(t, c, op, scaled=True), summary(fixed, 1))
@@ -468,11 +454,13 @@ def _coordinate(t, visit):
         case "add", (a, term.Co(fn="mul", args=(term.Param() as w, term.Co(fn="sub", args=(b, start))))) if (
                 start is a and a.labels == b.labels and set(w.labels) <= set(a.labels)):
             return Reading(t, (visit(a), visit(b)), lambda g, n, k, x, y: g.lerp(x, y, n, n, dims(w)),
-                           summary(interpolate, 2), w)
+                           summary(interpolate, 2), w, domain=lambda op: pointwise.binds_weight(op, a, w))
         case "mul", (x, term.Param() as w) | (term.Param() as w, x) if set(w.labels) <= set(x.labels):
-            return Reading(t, (visit(x),), lambda g, n, k, a: g.gain(a, n, dims(w)), summary(diagonal, 1), w)
-        case "add", (x, w) if set(w.labels) <= set(x.labels) and _broadcast_parameter(w):
-            return Reading(t, (visit(x),), program.shift(t, w), shift(), w)
+            return Reading(t, (visit(x),), lambda g, n, k, a: g.gain(a, n, dims(w)), summary(diagonal, 1), w,
+                           domain=lambda op: pointwise.binds_weight(op, x, w))
+        case "add", (x, w) if set(w.labels) <= set(x.labels) and (binding := program.shift(x, w)):
+            build, stored, applies = binding
+            return Reading(t, (visit(x),), build, shift(), stored, domain=applies)
         case "add", (x, (term.Const() | term.Buf()) as c):
             return Reading(t, (visit(x),), program.constant(t, c, t.fn), offset())
         case "mul", (term.Const() as c, x):
@@ -543,8 +531,7 @@ def _instruction(t, visit):
 
 def _operand(t):
     """The local derivative acts on the source; the pullback sums the copies."""
-    from .pointwise import peer_source
-    while source := peer_source(t):
+    while source := pointwise.peer_source(t):
         require(t.ix.axis.count is not None, t, "a bound extent for the peer broadcast")
         t = source
     return t
@@ -585,7 +572,6 @@ def instantiate(op, out, declared, *, requested=None):
         if requested is not None:
             require(requested.transfer is None, out, "the declared hand rule, not an instruction transfer")
         return declared, None
-    from . import pointwise
     from .correspondence import labelled
     nodes = term.walk(out)
     require(all(map(labelled, nodes)), out, "a claim for these labelled axes")

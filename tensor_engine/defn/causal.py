@@ -1,7 +1,7 @@
 """A diagonal channel action with an ordered causal tap contraction."""
 from ..assumptions import ACTIVATION_ALIGNMENT, BACKWARD_ALIGNMENT
 from ..primitives.shortconv import TAP_INDEPENDENCE
-from . import matrix, term
+from . import matrix, pointwise, term
 from .program import Reading, require
 from .rules import Transfer, summary
 from ..rulelang import (DX, G, NOTHING, X, Acting, And, Cat, Expr, If, Let, OnTestedInput, Ref, Str, Sum, Term, Under,
@@ -63,7 +63,5 @@ def read(t, patches, w, visit):
             and w.labels == (*channels, tap) and t.labels == x.labels and x.labels[1:2] == (term.P,)
             and patches.ix == term.Aff(term.P, term.P, tap, lo=("add", tap.dim, -1), kernel=tap.dim, reverse=True),
             t, "a causal reversed window on independent retained channels")
-    slots = tuple(("out_dims", i) for i in range(len(w.labels)))
     return Reading(t, (visit(x),), lambda g, n, k, a: g.shortconv(a, tap.dim, n), summary(filtering, 1), w,
-                   domain=lambda op: (op.attrs["kernel"] == tap.dim and w.slots == slots
-                                      and op.param.out_dims == tuple(l.dim for l in w.labels)))
+                   domain=lambda op: op.attrs["kernel"] == tap.dim and pointwise.stores(op, w))

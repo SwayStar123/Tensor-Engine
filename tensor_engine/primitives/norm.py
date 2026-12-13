@@ -19,7 +19,7 @@ from ..graph import Count, Dim, Graph, Reduction, Tensor, count_value
 from ..tp import MOVED_TOL
 from ..overlap import Carry, Role
 from ..defn.scalar import machine_epsilon
-from ..defn import accumulate, normalise as radial, term
+from ..defn import accumulate, normalise as radial, pointwise, term
 from ..defn import rules as exponents
 from .base import BaseValue, Dependence, FloorRows, InitRows, Primitive, RowMultiple, constant_start, couples_slots
 
@@ -208,13 +208,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         or eps added to the square), over the reduction's entries (one statistic per group), times the gain."""
         reduction, kind = op.attrs["over"], op.attrs["norm_kind"]
         labels, over, axes = _labels(op)
-        gain = None
-        if op.param is not None:
-            channel = op.attrs.get("channel_axis")
-            dims = labels[-len(op.param.out_dims):] if channel is None else (labels[channel],)
-            if channel is not None and tuple(lab.dim for lab in dims) != op.param.out_dims:
-                raise DerivationError(f"{op.output.name}: the executed gain axes do not match its weight")
-            gain = term.Param(dims, tuple(("out_dims", j) for j in range(len(dims))))
+        gain = None if op.param is None else pointwise.weight(op, labels)
         y = _expression(kind, term.Input(labels, 0), over, reduction.groups, axes, gain,
                         term.Const((), machine_epsilon if op.attrs.get("default_eps") else _eps(op)),
                         _eps(op) if op.attrs.get("clamp") else None)

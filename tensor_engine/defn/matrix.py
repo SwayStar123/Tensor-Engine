@@ -13,11 +13,6 @@ from . import structure, term
 from .rules import Transfer
 
 
-def slots(outs, ins, groups=()):
-    sides = (("group_dims", groups), ("out_dims", outs), ("in_dims", ins))
-    return tuple((side, i) for side, labels in sides for i in range(len(labels)))
-
-
 def contracts(product):
     """Contract one complete side and introduce the other, possibly empty (one output)."""
     x, w = product.args
@@ -25,8 +20,8 @@ def contracts(product):
     written = tuple(l for l in product.labels if l not in x.labels)
     if not read or any(l.sort != term.FEATURE or l.dim is None for l in w.labels):
         return False
-    return (w.labels == written + read and (not w.slots or w.slots == slots(written, read))
-            or w.labels == read + written and w.slots == slots(read, written))
+    return (w.labels == written + read and (not w.slots or w.slots == term.parameter_slots(written, read))
+            or w.labels == read + written and w.slots == term.parameter_slots(read, written))
 
 
 def window(x, tap):
@@ -57,7 +52,7 @@ def matches_lookup(op, source, windowed):
 
 def applies(op, product, source):
     x, w = product.args
-    if (w.slots != slots(op.param.out_dims, op.param.in_dims)
+    if (w.slots != term.parameter_slots(op.param.out_dims, op.param.in_dims)
             or structure.transposed(product) != bool(op.attrs.get("transpose"))
             or not matches_lookup(op, source, x is not source)):
         return False

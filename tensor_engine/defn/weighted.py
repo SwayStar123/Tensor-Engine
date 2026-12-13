@@ -5,7 +5,7 @@ from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, CONTRACT_FORWARD_M
 from ..exponents import ONE
 from ..graph import Dim
 from ..primitives.base import SCALE, coherent_sum
-from . import contractions, term
+from . import contractions, pointwise, term
 from .rules import Transfer, summary
 from .program import Reading, require
 from ..rulelang import (COHERENT_SIZE, DX, INIT_COHERENT, K, NOTHING, X, Absent, Attr, Cat, Change, DeviatingAlong, Flag,
@@ -207,8 +207,7 @@ def window(t, visit):
 
     def applies(op):
         return (op.attrs["block"] == block and op.attrs["overlap"] == overlap
-                and (op.param is None) == (bias is None)
-                and (bias is None or bias.slots == tuple(("out_dims", i) for i in range(len(op.param.out_dims)))))
+                and (op.param is None if bias is None else pointwise.stores(op, bias)))
 
     def build(g, name, factor, values, scores):
         from .program import dims

@@ -8,12 +8,13 @@ from __future__ import annotations
 import math
 from collections.abc import Callable
 from dataclasses import dataclass
+from numbers import Rational
 from typing import TYPE_CHECKING
 
 from ..errors import DerivationError
 from ..exponents import ONE
-from ..graph import Dim, conv_extent, graph_inputs, parameter_axes
-from . import contractions, term
+from ..graph import Dim, conv_extent, graph_inputs
+from . import contractions, pointwise, term
 from .correspondence import agrees, coefficient, features_of, labelled, placed
 
 if TYPE_CHECKING:
@@ -77,14 +78,6 @@ class Reading:
             if cell.resource is not None:
                 require(cell.resource not in resources, t, "a joint action law for a repeated parameter or draw")
                 resources.add(cell.resource)
-                product = t.args[0] if isinstance(t, term.Co) and isinstance(t.args[1], term.Fac) else t
-                if isinstance(cell.resource, term.Param) and not isinstance(product, (term.Ein, term.Red, term.Move)):
-                    axes = parameter_axes(xs[0].dims, dims(cell.resource), name)
-                    features = tuple(l for l in cell.operands[0].node.labels if l.sort == term.FEATURE)
-                    labels = cell.operands[0].node.labels
-                    require((not axes or labels[-len(features):] == features)
-                            and tuple(features[i] for i in axes) == cell.resource.labels, t,
-                            "the parameter's exact executed axis occurrences")
             label = name if cell is self else f"{name}_{number}"
             number += 1
             require(not isinstance(cell.resource, term.Param) or label not in graph.params, t,
@@ -94,7 +87,8 @@ class Reading:
             op = y.producer
             definition = of(op).defn(op)
             require(op.inputs == xs and y.dims == dims(t) and agrees(cell, definition.out, op, factor),
-                    t, "the same computation and labelled axes in the expanded definition")
+                    t, "the same computation and labelled axes in the expanded definition"
+                    + (", including parameter axis occurrences" if op.param is not None else ""))
             from .rules import instantiate
             instantiate(op, definition.out, of(op).rule_set, requested=cell)
             values[cell] = y
@@ -250,11 +244,34 @@ def unroll(t, transition):
     return build
 
 
-def shift(t, w):
-    def build(g, name, factor, x):
-        require(isinstance(w, term.Param), t, "a storage declaration for an indexed parameter")
-        return g.bias(x, name, dims(w))
-    return build
+def shift(x, read):
+    """A broadcast shift reads one stored entry, directly, through a crop or through a fixed row table."""
+    match read:
+        case term.Param() as w:
+            return (lambda g, n, k, a: g.bias(a, n, dims(w)), w, lambda op: pointwise.binds_weight(op, x, w))
+        case term.Move(labels=(target,), args=(term.Param(labels=(stored,)) as w,),
+                       ix=term.Aff(lo=("round", _, lo), hi=("round", _, hi)) as ix) if (
+                isinstance(lo, Rational) and isinstance(hi, Rational) and 0 <= -lo < 1 + hi <= 1
+                and stored.sort == target.sort == term.FEATURE
+                and stored.dim is not None and target.dim is not None and stored.dim.size == target.dim.size
+                and ix == term.Aff(stored, target, lo=("round", stored, lo), hi=("round", stored, hi))):
+            part = (-lo, 1 + hi)
+
+            def window(op):
+                return (pointwise.stores(op, w) and op.attrs.get("param_slice") == part
+                        and op.attrs.get("bias_dims") == (target.dim,)
+                        and x.labels[op.attrs.get("channel_axis", -1)] == target)
+
+            return (lambda g, n, k, a: g.bias(a, n, (target.dim,), param_slice=part, param_dims=(stored.dim,)),
+                    w, window)
+        case term.Ein(args=(term.Pred(pred=("=", row, ("table", table, q, k))),
+                            term.Param(labels=(first, *suffix)) as w)) if (
+                row == first and row.dim is not None and not row.dim.size.powers
+                and x.labels[1:3] == (q, k) and (q.sort, k.sort) == (term.POSITION, term.KEY)
+                and read.labels == (q, k, *suffix) and x.labels[len(x.labels) - len(suffix):] == tuple(suffix)):
+            return (lambda g, n, factor, a: g.score_bias(a, n, row.dim, table, dims(w)[1:]), w,
+                    lambda op: pointwise.stores(op, w) and op.attrs.get("index_table") == table)
+    return None
 
 
 def constant(t, c, op, scaled=False):

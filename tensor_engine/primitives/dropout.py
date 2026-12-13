@@ -47,7 +47,7 @@ class Dropout(Primitive):
     def defn(self, op):
         x, = pointwise.inputs(op)
         per_example = op.attrs["per"] == "example"
-        law = Inverted(op.attrs["p"], bool(op.attrs.get("attention_layout")), op)
+        law = Inverted.of(op)
         out = _expression(x, law, per_example)
 
         def execute(xs, w, ctx):

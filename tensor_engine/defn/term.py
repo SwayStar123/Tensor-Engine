@@ -166,6 +166,16 @@ class Param(Term):
     differential: Term | None = None
 
 
+def parameter_slots(out_dims, in_dims=(), group_dims=()):
+    """Stored coordinates in execution order, independent of the direction of a use."""
+    sides = (("group_dims", group_dims), ("out_dims", out_dims), ("in_dims", in_dims))
+    return tuple((side, j) for side, labels in sides for j in range(len(labels)))
+
+
+def parameter(out_dims, in_dims=(), group_dims=()) -> Param:
+    return Param((*group_dims, *out_dims, *in_dims), parameter_slots(out_dims, in_dims, group_dims))
+
+
 @dataclass(frozen=True, eq=False)
 class Fac(Term):
     """The engine's multiplier (`ctx.factor`)."""

@@ -17,6 +17,10 @@ class Inverted:
     attention_layout: bool = False
     ratio: Op | None = None
 
+    @classmethod
+    def of(cls, op):
+        return cls(op.attrs["p"], bool(op.attrs.get("attention_layout")), op)
+
     def _scaled(self, factor):
         r = math.sqrt(self.rate / (1 - self.rate)) * factor
         return r * r / (1 + r * r)

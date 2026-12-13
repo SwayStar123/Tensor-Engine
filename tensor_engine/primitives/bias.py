@@ -76,7 +76,7 @@ class Bias(AddedParameter):
             b = pointwise.weight(op)
         else:
             stored = term.feature(op.param.out_dims[0], "/stored")
-            w = term.Param((stored,), (("out_dims", 0),))
+            w = term.parameter((stored,))
             target = term.feature(op.attrs["bias_dims"][0], attr=("bias_dims", 0))
             axis, = pointwise.parameter_labels(op.inputs[0], op.attrs["bias_dims"],
                                                 op.attrs.get("channel_axis"), name=op.param.name)
