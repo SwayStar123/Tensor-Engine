@@ -24,8 +24,8 @@ OPTIMIZERS = {"adam": ADAM, "sgd": SGD}
 # allowances on top of the seeds' k SE (`assert_gains_within`). Adam: the budget master applied to this shared pool graph
 # (9c0bad2d9c^:tests/test_first_step_pool.py, `BUDGETS[opt, True]`), inherited, not computed: the sign step's
 # E ||G||_1 reads W_z's coupled gradient at one use's kurtosis, measured 6.0-6.7, over-reading it by 9.5-10.6 %
-# (findings 2026-12-13; its law needs the coupling's fourth moment). SGD: no model error is left at READOUT (each map
-# within 1 % at 1000-2000 seeds, findings 2026-12-13); its allowance must exceed its seeds' k SE (0.03, 0.039)
+# (findings 2026-12-13; its law needs the coupling's fourth moment). SGD: at READOUT K = 2 reads 0.995-1.005, K = 3
+# 0.974-0.991 (960 seeds, SE 0.01; findings 2026-12-13); its allowance must exceed its seeds' k SE (0.03, 0.039)
 BUDGETS = {("adam", False): 0.12, ("adam", True): 0.12, ("sgd", False): 0.03, ("sgd", True): 0.04}   # (optimizer, chain)
 SEEDS = {"adam": 120, "sgd": 960}
 RMS = (0.5, 1.0, 2.0)

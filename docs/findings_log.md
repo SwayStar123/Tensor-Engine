@@ -23,7 +23,7 @@ Adam 0.83 / 0.87 -> 1.03-1.06. The coherent part has rank below V, so a spectral
 `ln_f` (whose SGD gain reads 0.47). A gradient coupled to its input (the pool's) refuses where the bound
 (K - 1) c E|z|^2 sqrt(kurt_z kurt_x) / E|g|^2 exceeds 5 % (softmax 1/2-Lipschitz, c = 1/4; `coupled_population`):
 0.33-0.70 at readout 0.05, under 5 % at 0.01. The same bound is 60-150 on the MLP and ~1500 on the GPT, so a uniform
-refusal would refuse both. Adam's W_z at 1.10-1.12 is its sign gain's E ||G||_1: W_z's coupled entries have
+refusal would refuse both. Adam's W_z at 1.09-1.14 (readout 0.01) is its sign gain's E ||G||_1: W_z's coupled entries have
 kurtosis 6.0-6.7, and the law's scale mixture over-reads E|G| / sqrt(E G^2) by 9.5-10.6 % (SGD's E ||G||^2 within
 2 %). This answers findings 2026-11-14's open "0.92-0.96 on every variant".
 
