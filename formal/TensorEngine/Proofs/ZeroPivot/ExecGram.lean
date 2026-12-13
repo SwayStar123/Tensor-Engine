@@ -78,12 +78,12 @@ lemma gram_lower_of_entries (S : Finset ℕ) (u : Fin n → ℕ → ℝ) (Gm : �
       rw [sq, Finset.sum_mul_sum]
       exact Finset.sum_congr rfl fun a _ => Finset.sum_congr rfl fun b _ => by ring
     simp_rw [this]
-    rw [Finset.sum_comm, Finset.mul_sum]
+    rw [Finset.mul_sum, Finset.sum_comm]
     refine Finset.sum_congr rfl fun a _ => ?_
-    rw [Finset.sum_comm, Finset.mul_sum]
+    rw [Finset.sum_comm]
     refine Finset.sum_congr rfl fun b _ => ?_
-    rw [Finset.mul_sum, Finset.mul_sum]
-    exact Finset.sum_congr rfl fun i _ => by ring
+    rw [← Finset.mul_sum, Finset.mul_sum (s := Finset.univ) (a := v a * v b), ← Finset.mul_sum]
+    ring
   rw [hexp]
   have hdiff : |∑ a ∈ S, ∑ b ∈ S, v a * v b * ((n : ℝ)⁻¹ * ∑ i, u i a * u i b - Gm a b)| ≤
       lam / (2 * S.card) * ((∑ a ∈ S, |v a|) ^ 2) := by
