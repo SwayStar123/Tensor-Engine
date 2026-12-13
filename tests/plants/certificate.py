@@ -307,14 +307,82 @@ def _infeasible():
     return _checked([f"row {value - 1} {form}" if k == rows[i] else line for k, line in enumerate(lines)])
 
 
-GATE = "attained gate change"      # the premise `sigma[W_out]`'s first rejected row rests on, unstated
-UNSTATED = (GATE, "unbuilt change independence", "non-lazy tensor at W_in")
+FORWARD = "random forward independence"     # stated for W_h1 and W_out; `sigma[W_h1]`'s row 14 rests on it at W_h1
+UNSTATED = ("non-lazy tensor at W_in",)     # the premise mlp's rows rest on, unstated
+PROPAGATION = "propagation split's draw law"      # the premise of the propagation split a gain helper reads
 
 
-def _gate(decided: bool):
-    """The certificate with `GATE` stated, and also listed decided when ``decided``."""
-    token = quote(GATE, safe="")
-    return _checked(_lines() + [f"stated {token}"] + [f"decided {token} planted"] * decided, rebound=True)
+def _forward(how: str = ""):
+    """The certificate with `FORWARD` (stated for W_h1) also listed decided ``how``, when given."""
+    return _checked(_lines() + [f"decided {quote(FORWARD, safe='')} {how}"] * bool(how), rebound=True)
+
+
+GATE = "attained gate change"      # a decay gate's attained change: its READINGS row's premise
+
+
+@cache
+def _gate_emitted() -> certificate.Emitted:
+    return certificate.emit(lambda: derive_for(M.mlp(2, "bounded_decay"), ADAM))[1][0]
+
+
+def _gate_checked(stated: bool):
+    """The decay-gate mlp's certificate with `GATE`'s stated line, or without it."""
+    e, token = _gate_emitted(), quote(GATE, safe="")
+    lines = [line for line in e.text.split("\n") if stated or line != f"stated {token}"]
+    bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
+    return certificate.check([certificate.Emitted("\n".join(lines), e.variables, bound, e.solution)], certificate.DECIDED)[0]
+
+
+def _gate_change_refused(report) -> bool:
+    """A rule row (the gate's attained change) refused for reading `act_lipschitz` not shown attained."""
+    return any(why.startswith("call ") and why.endswith("act_lipschitz's reading is not shown attained")
+               for why in report.rejected.values())
+
+
+@cache
+def _cropped_change(crop: bool) -> certificate.Report:
+    """A linear into the loss, through a crop (`spatial_transform`) or not: the crop's attained change is a lower replay
+    of its passthrough, which its table leaves unattained."""
+    g = Graph()
+    a = g.linear(g.input("x", g.dim("d", base_size=4), encoding="dense"), g.dim("w", width=1), "a")
+    b = g.linear(a, g.dim("o", base_size=4), "b")
+    g.loss(g.spatial_transform(b, "z", ("pad", (-1, 0), 0)) if crop else b)
+    return certificate.check([certificate.emit(lambda: derive_for(g, ADAM))[1][0]], certificate.DECIDED)[0]
+
+
+def _crop_refused(report) -> bool:
+    return bool(report.verdicts) and all(re.search(r"call \d+: passthrough dx0's reading is not shown attained$", v)
+                                         for v in report.verdicts.values())
+
+
+@cache
+def _routed_change(top: int) -> certificate.Report:
+    """A top-``top`` route of two experts into the loss: below every expert it re-selects, so its attained change is a
+    lower replay reading `route_flip`, an op-unattained claim; selecting both it reads none."""
+    g = Graph()
+    d, experts = g.dim("d", width=1), g.dim("experts", base_size=2)
+    x = g.linear(g.input("x", g.dim("i", base_size=4), encoding="dense"), d, "a")
+    scores = g.act(g.linear(x, experts, "gate"), "sigmoid", "scores")
+    routed = g.route(scores, g.grouped(x, experts, d, "up"), experts, g.dim("topk", base_size=top), "routed")
+    g.loss(routed, MSE)
+    return certificate.check([certificate.emit(lambda: derive_for(g, ADAM))[1][0]], certificate.DECIDED | {"kind M"})[0]
+
+
+def _route_flip_refused(report) -> bool:
+    return any(v.endswith("route_flip's reading is not shown attained") for v in report.verdicts.values())
+
+
+def _premises(drop: str = "", add: str = ""):
+    """The certificate with the `stated` line ``drop`` (a premise, or a premise and its op) left out and the line
+    ``add`` added."""
+    token = " ".join(quote(part, safe="") for part in drop.split(" @ "))
+    return _checked([line for line in _lines() if not (drop and line == f"stated {token}")] + [add] * bool(add),
+                    rebound=True)
+
+
+def _split_unstated(report) -> bool:
+    """Some row rejected for reading the propagation split without its premise stated."""
+    return any(f"propagation_split rests on {PROPAGATION}, not stated" in why for why in report.rejected.values())
 
 
 def _graph_edited():
@@ -625,7 +693,7 @@ PLANTS = {
         # break-it: the axis, assumptions and premises are bound too; the assumptions set no call or op field
         Plant(lambda: _assume("ic=-", "ic=_", rebound=False), _clean, raises=core.CoreError, silent=_certified(CLEAN),
               core=True),
-        Plant(lambda: _checked(_lines() + [f"stated {quote(GATE, safe='')}"]), _clean, raises=core.CoreError,
+        Plant(lambda: _checked(_lines() + [f"stated {quote(FORWARD, safe='')}"]), _clean, raises=core.CoreError,
               silent=_certified(CLEAN), core=True),
         # break-it: a call's parameter scales and input changes are its op's, in its channel
         Plant(lambda: _added(_call_of(4, "local", f"${_v('Dlocal[W_h1]')}:1").replace("mu=_",
@@ -679,9 +747,27 @@ PLANTS = {
         Plant(lambda: _op("loss", "0", frozenset(), op=7), lambda: _op("loss", "1", frozenset(), op=7),
               fired=_uncertified(CLEAN, "update as attained, decided by the engine"), silent=_certified(CLEAN),
               core=True),
-        Plant(lambda: _gate(True), lambda: _gate(False),
-              fired=_uncertified("sigma[W_out]", f"{GATE}, decided by the engine"),
-              silent=lambda r: GATE not in _verdict(r, "sigma[W_out]"), core=True),
+        # a failed decision (refuted at its op: `Decision.FAILED`) wins over the premise's statement
+        Plant(lambda: _forward("failed"), _forward,
+              fired=_uncertified("sigma[W_h1]", f"{FORWARD}, decided by the engine (failed), and listed stated"),
+              silent=lambda r: FORWARD not in _verdict(r, "sigma[W_h1]"), core=True),
+        # E2: a premise stated for some ops is not stated for another op's rows (W_h1's forward reads it)
+        Plant(lambda: _premises(drop=f"{FORWARD} @ W_h1"), _premises,
+              fired=_uncertified("sigma[W_h1]", f"{FORWARD}, not stated for W_h1 (only for other ops)"),
+              silent=lambda r: FORWARD not in _verdict(r, "sigma[W_h1]"), core=True),
+        # a lower replay's op-unattained claims must be shown attained: a re-selecting route's `route_flip` is not
+        Plant(lambda: _routed_change(1), lambda: _routed_change(2), fired=_route_flip_refused,
+              silent=lambda r: not _route_flip_refused(r), core=True),
+        # a lower replay's passthrough terms must be attained: a crop's change is not
+        Plant(lambda: _cropped_change(True), lambda: _cropped_change(False), fired=_crop_refused,
+              silent=lambda r: all(v == "certified" for v in r.verdicts.values()), core=True),
+        # an attained change's lower replay is shown attained on its READINGS rows' premises (the gate's)
+        Plant(lambda: _gate_checked(False), lambda: _gate_checked(True), fired=_gate_change_refused,
+              silent=lambda r: not _gate_change_refused(r), core=True),
+        # E1: a gain helper's claims rest on their premises (mlp's change rows read the propagation split; no step's
+        # LP needs those rows, so only the rows are refused)
+        Plant(lambda: _premises(drop=PROPAGATION), _premises, fired=_split_unstated,
+              silent=lambda r: not _split_unstated(r), core=True),
         # hole 10: x* satisfies every row, masked ones included
         Plant(_infeasible, _clean, fired=_uncertified(CLEAN, "x* violates"), silent=_certified(CLEAN), core=True),
         # M2: a call leaves out no change its input has; what the engine decides is no call field in the strict check

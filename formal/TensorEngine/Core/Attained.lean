@@ -181,8 +181,9 @@ def directRoutes (g : GOp) (lets : List (String × List String)) : Expr → List
   | .propagationGain .. => []
   | _ => ["?"]
 
-def readingAttained (c : Cert) (r : Generated.Reading) : Bool :=
-  r.attained && (r.premise.isEmpty || c.stated.contains r.premise && (c.decided.lookup r.premise).isNone)
+/-- Row `r` is attained for op `g` on premises each stated for it and not decided by the engine. -/
+def readingAttained (c : Cert) (g : GOp) (r : Generated.Reading) : Bool :=
+  r.attained && r.premises.all fun p => c.statedFor g.out p && (c.decided.lookup p).isNone
 
 /-- Every passthrough needs a witness of the same role in each variant. Explicit emissions and
     unclassified acting parts can supply additional results (`withEmits`), not just the returned terms. -/
@@ -198,8 +199,19 @@ def directPremises (c : Cert) (g : GOp) (direction : String) (slot : Option Nat)
     let rows := readingRows g table v slot
     roles.mapM fun role => rows.find? fun r =>
       let expected := if slot.isSome then s!"in{r.slot}: {role}" else role
-      r.role == expected && readingAttained c r
-  pure ((used.map (·.premise)).filter (!·.isEmpty))
+      r.role == expected && readingAttained c g r
+  pure (used.flatMap (·.premises))
+
+/-- A lower replay's direct terms, where the op's table classifies them (has passthrough rows): each role matches a
+    row, attained, giving its premises; else the first role that does not. Kinds without such rows: docs/todo.md R0. -/
+def passthroughOn (c : Cert) (g : GOp) (direction : String) (taken : List Expr) : Except String (List String) :=
+  let roles := (taken.flatMap (directRoutes g [])).eraseDups
+  let table := claimRows g direction "passthrough"
+  let rows := (variants g).flatMap fun v => readingRows g table v Option.none
+  let missed := roles.find? fun role => !rows.any fun r => r.role == role && readingAttained c g r
+  match table.isEmpty, missed with
+  | false, some role => .error s!"passthrough {role}"
+  | _, _ => .ok (rows.filter (roles.contains ·.role) |>.flatMap (·.premises)).eraseDups
 
 /-- The op's own unattainment decision is not discharged here. Otherwise every possible role of the
     reading needs a witness of that role, in each applicable variant. An upper bound additionally needs a
@@ -214,10 +226,10 @@ def attainedAt (c : Cert) (g : GOp) (direction claim : String) (slot : Option Na
   let used ← (variants g).flatMapM fun v => do
     let rows := readingRows g table v slot
     guard ((List.range required).all fun i => rows.any (·.term == i))
-    let reached := rows.filter (readingAttained c)
+    let reached := rows.filter (readingAttained c g)
     (rows.map (·.role)).eraseDups.mapM fun role => reached.find? (·.role == role)
   guard (!used.isEmpty)
-  pure ((used.map (·.premise)).filter (!·.isEmpty))
+  pure (used.flatMap (·.premises))
 
 /-- The selected witnesses' premises, or none if a result reading lacks a witness. -/
 def witnesses (c : Cert) (g : GOp) (direction : String) (taken : List Expr) (used : List String)
@@ -241,7 +253,7 @@ def attainedRun (c : Cert) (j : Nat) (g : GOp) (own : Own) (direction : String) 
     match Generated.gradientCounts.lookup (env.op.kind, direction, claim, premise) with
     | none => true
     | some count => ((eval env count).run' {}).toOption != some [Exp.one]
-  guard (unstated c rests).isNone
+  guard (unstated c j rests).isNone
   let ps ← witnesses c g direction [body] claims slot
   pure (ps ++ rests.map (·.2)).eraseDups
 
