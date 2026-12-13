@@ -244,12 +244,18 @@ def spatial(op, ctx) -> dict:
     return {key: ctx.size(value) if isinstance(value, Dim) else value for key, value in attrs.items()}
 
 
+def _convolve(op, x, w, ctx):
+    from .. import torch_ops        # the torch side: only on execution, so a derivation runs without torch
+    return torch_ops.convolution(x, w, ctx.factor(op), **spatial(op, ctx))
+
+
 def _matmul(op, x, w, ctx):
     """A position-wise use's kernel: `torch_ops.embedding` (its recorded options), else `torch_ops.linear`."""
     from .. import torch_ops
     transpose = bool(op.attrs.get("execution_transpose", op.attrs.get("transpose")))
-    if "embedding" in op.attrs:
-        return torch_ops.embedding(x, w, ctx.factor(op), transpose=transpose, **op.attrs["embedding"])
+    options = op.attrs.get("embedding")
+    if options is not None:
+        return torch_ops.embedding(x, w, ctx.factor(op), transpose=transpose, **options)
     assert executes_plain_linear(op)
     return torch_ops.linear(x, w, len(op.param.out_dims), len(op.param.in_dims), ctx.factor(op), transpose=transpose)
 
@@ -661,7 +667,6 @@ class Linear(BaseValue, InitRows, MatrixUse):
     def defn(self, op):
         """factor W x over the side it reads (a transposed use: its out dims), a convolution's over each output
         position's window; a routed member's group label counts its selected members."""
-        from .. import torch_ops
         p, x = op.param, op.inputs[0]
         over = op.attrs.get("support_over")
         transpose = bool(op.attrs.get("transpose"))
@@ -684,7 +689,7 @@ class Linear(BaseValue, InitRows, MatrixUse):
             y = term.ein((term.B, *other, term.P), patches, w, name="forward",
                          grads=("input gradient", "weight gradient"))
             return term.Defn(term.co("mul", y, term.Fac()),
-                             lambda xs, w_, ctx: torch_ops.convolution(xs[0], w_, ctx.factor(op), **spatial(op, ctx)))
+                             lambda xs, w_, ctx: _convolve(op, xs[0], w_, ctx))
         prefix = tuple(term.feature(d, f"@{k}") for k, d in enumerate(x.dims[:len(x.dims) - len(read)]))
         lookup = is_lookup_input(x)
         ins, outs = term.laid_out(x, prefix + read), term.laid_out(op.output, prefix + other)

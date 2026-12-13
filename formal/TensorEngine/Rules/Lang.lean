@@ -192,7 +192,7 @@ def Env.var (env : Env) : Var → RuleM (List Exp)
   | .coherentSize => pure [coherentSizeOf env.op env.ctx.assumptions]
   | .hiddenDiagonal => pure env.op.hiddenDiagonal.toList
 
-/-- `Context.deviation(inputs[input], attrs[axis])` as the protocol carries it (`Rules/Protocol.lean`): the context's
+/-- `Context.deviation(inputs[input], attrs[axis])` as the protocol carries it (`Rules/Query.lean`): the context's
     copy deviation of each input along the op's recorded `copy_axis` (`OpInfo.copyAxis`) in every channel; `none`
     absent, `some []` exact copies. Another attribute is not carried, and an op without a copy axis has none: errors. -/
 def Env.copyDeviation (env : Env) (input : Nat) (axis : String) : RuleM (Option (List Exp)) := do

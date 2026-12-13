@@ -44,8 +44,9 @@ from ..assumptions import (JOINT_CAPTURE_INDEPENDENCE, POOL_OUTPUT_CHECK, PRODUC
 from ..capture import Law, averaged
 from ..graph import DENSE, Dim, Graph, Tensor, as_dims
 from ..lipschitz import OpBound, extent, least
-from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, UPDATE, X, Cat, Change, Do, Expr, Flag, If, Prune, Regime,
-                        Require, Str, Sum, Term, Var, averaged_product_delta, claim, common_part, present, semantics)
+from ..rulelang import (COHERENT_AVERAGE, DX, G, NOTHING, UPDATE, X, Absent, And, Cat, Change, Do, Expr, Flag, If, Not,
+                        Prune, Regime, Require, Str, Sum, Term, Var, averaged_product_delta, claim, common_part, present,
+                        semantics)
 from ..index_maps import IndexMap, Map
 from .base import (AT_LEAST, EXACT, PARAM, PREMISED, Accumulation, Base, BaseValue, Dependence, Premise, Primitive,
                    Sums, UnsupportedFirstStepError, backward_coherence, rescaled, sign_symmetric_draw, stored_std,
@@ -113,6 +114,10 @@ def _fresh_map(t: Tensor):
         return None
     x = op.inputs[0]
     return op if not is_lookup_input(x) and set(summed_side(op)) == set(x.dims) else None
+
+
+# an owned bias with an init or grown part: one frozen at zero (`solve.unstepped_graph`, a one-slot pool) reads nothing
+LIVE_BIAS = And(Flag("owns_param"), Not(And(Absent(Var("sigma")), Absent(Var("grown")))))
 
 
 class Pool(BaseValue, Primitive):
@@ -254,7 +259,7 @@ class Pool(BaseValue, Primitive):
         # the whole scale where the logits meet the values, `rules.average_coherence`, the bound of
         # claims.ATTEND_COHERENT_BOUND per channel) is kept, the rest averages down by n^-1/2
         # (claims.CONVEX_MEAN_PLUS_NOISE)
-        forward=Do(Regime(1, "logits"), Do(If(Flag("owns_param"), Regime(None, "positional bias"), NOTHING), Prune(
+        forward=Do(Regime(1, "logits"), Do(If(LIVE_BIAS, Regime(None, "positional bias"), NOTHING), Prune(
             claim("CONVEX_MEAN_PLUS_NOISE", size=SIZE, noise=X,
                   mean=Sum(X, If(COHERENT_AVERAGE, common_part(SIZE, "aligned"),
                                  common_part(SIZE, Str("value_independence")))))))),

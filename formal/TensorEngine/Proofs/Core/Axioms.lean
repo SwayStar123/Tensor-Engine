@@ -59,6 +59,10 @@ end TensorEngine.Core.Scale
 
 namespace TensorEngine.Core.Time
 
+#print axioms sval_stepOrder
+#print axioms sval_compact
+#print axioms sval_merge
+#print axioms round_roundTrip
 #print axioms sval_unitShift
 #print axioms wf_unitShift
 #print axioms unitShift_ops
@@ -293,6 +297,7 @@ end TensorEngine.Core.Separable
 namespace TensorEngine.Core.Interval
 
 #print axioms expectMany_sound
+#print axioms expectRat_sound
 #print axioms parity_sound
 #print axioms parity_odd_expectation
 #print axioms vanish_none

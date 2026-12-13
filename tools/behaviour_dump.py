@@ -5,9 +5,10 @@ Two sections, compared with their golden files by `tests/test_behaviour_dump.py`
 * ``derivation`` (tests/golden/derivation/, one file per shard): per derivation-grid graph
   (`tests/derivation_grid.py`, ``<graph>.txt``), derived exponents and rendered rules for its optimizers x
   assumption sets x gauges x training scales; ``calculus.txt``, the optimizer calculus on its own, the
-  batch / duration schedules and the rule helpers; ``rank_auto.txt``, the rank="auto" cases. Changes whenever a
-  rule changes (rules.py, calculus.py, solve.py): regenerate it after an intended change. A change shows which
-  models moved, and changes to different models never conflict.
+  batch / duration schedules and the rule helpers; ``rank_auto.txt``, the rank="auto" cases; ``preconditioners.txt``,
+  a grid graph under the execution cases' preconditioning optimizers. Changes whenever a rule changes (rules.py,
+  calculus.py, solve.py): regenerate it after an intended change. A change shows which models moved, and changes to
+  different models never conflict.
 * ``execution`` (tests/golden/execution.txt): what the torch side executes. Traced graphs (frontend)
   and their stream sides, param-group configs, fixed-seed optimizer steps (`EngineOptimizer`:
   every direction x sphere x per / side x step combination, every kind's settings), the transforms' momentum
@@ -62,9 +63,10 @@ def derivation_shards() -> dict:
     shards = {name: partial(_graph_dump, name) for name in GRAPHS}
     replicas = {f"replica_{model}_{optimizer}": partial(_replica_dump, model, optimizer)
                 for model, optimizer in REPLICA_GOLDENS}
-    assert not (shards.keys() | replicas.keys()) & {"calculus", "rank_auto"} and not shards.keys() & replicas.keys(), (
+    extra = {"calculus": _calculus_dump, "rank_auto": _rank_auto_dump, "preconditioners": _preconditioner_dump}
+    assert not (shards.keys() | replicas.keys()) & extra.keys() and not shards.keys() & replicas.keys(), (
         "a grid graph or replica shadows another shard")
-    return {**shards, **replicas, "calculus": _calculus_dump, "rank_auto": _rank_auto_dump}
+    return {**shards, **replicas, **extra}
 
 
 def _graph_dump(graph: str, default_case=None) -> str:
@@ -196,6 +198,24 @@ def _rank_auto_dump() -> str:
     return "\n".join(out) + "\n"
 
 
+# the execution cases' preconditioning optimizers (`_optimizers`), which no default-rank grid case derives
+PRECONDITIONERS = ("shampoo", "shampoo2", "shampoo_asym", "sphere_shampoo", "soap", "adafactor")
+PRECONDITIONED_GRAPH = "attn_norm_unit"
+
+
+def _preconditioner_dump() -> str:
+    """The grid's `PRECONDITIONED_GRAPH` under each of `PRECONDITIONERS`, default assumptions, as a grid case."""
+    from tensor_engine import derive_for, parameterize
+    from tests.derivation_grid import GRAPHS, RULE_SETTINGS, format_derivation_case
+    optimizers, buf = _optimizers(), []
+    for oname in PRECONDITIONERS:
+        opt = optimizers[oname]
+        d = derive_for(GRAPHS[PRECONDITIONED_GRAPH](), opt)
+        buf.append(format_derivation_case(f"{PRECONDITIONED_GRAPH} / {oname} / default", d,
+                                          (parameterize(d, opt, gauge, ts) for gauge, ts in RULE_SETTINGS)))
+    return "\n".join(buf) + "\n"
+
+
 # ======================================================================================================
 # execution
 # ======================================================================================================
@@ -294,6 +314,11 @@ def _verification(raw):
     return None if raw is None else {c: Verification(Level(level)) for c, level in raw.items()}
 
 
+def _assumes(raw) -> tuple:
+    from tensor_engine.assumptions import Stated
+    return tuple(Stated(**s) for s in raw)
+
+
 def _same(x):
     return x
 
@@ -323,6 +348,8 @@ RULE_RECORD = {
     "past_crossover": (_none_json, tuple),
     "verification": (lambda found: None if found is None else {c: v.level.value for c, v in found.items()},
                      _verification),
+    "assumes": (lambda found: [{"name": s.name, "statement": s.statement} for s in found], _assumes),    # names read
+    "memory_class": (_same, _same),
 }
 
 
