@@ -2600,6 +2600,31 @@ def test_trailing_norm_executes_over_features_with_implicit_ir_positions(layout,
     trace(Norm, example, (5, 9), {"x": layout}, check=True, objective=CROSS_ENTROPY)
 
 
+@pytest.mark.parametrize("kind", ["layer", "l2"])
+def test_a_feature_norm_after_a_permute_between_position_axes_traces(kind):
+    """x: BHWC -> Linear -> (B, H, 2, W, w) by view and permute, normalised over w: the layout has two position runs, so
+    the reduction records the executed rank."""
+    class Permuted(nn.Module):
+        def __init__(self, width):
+            super().__init__()
+            self.width = width
+            self.p = nn.Linear(3, 2 * width, bias=False)
+            self.ln = nn.LayerNorm(width)
+
+        def forward(self, x):
+            h = self.p(x)
+            h = h.view(*h.shape[:3], 2, self.width).permute(0, 1, 3, 2, 4)
+            return self.ln(h) if kind == "layer" else F.normalize(h, dim=-1)
+
+    def example(model):
+        return (torch.randn(4, 5, 6, 3),)
+
+    traced = trace(Permuted, example, None, {"x": "BHWC"}, axes={"width": (4, 8)}, check=True,
+                   objective=CROSS_ENTROPY)
+    norm = next(op for op in traced.graph.ops if op.kind == "norm")
+    assert norm.attrs["over"].rank == 5
+
+
 @pytest.mark.parametrize("dim", [1, 2])
 def test_l2_over_one_of_several_stored_position_axes_reduces_that_axis(dim):
     """The natural layout is unambiguous: each position axis is reduced at its own stored axis and extent."""

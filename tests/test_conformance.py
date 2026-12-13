@@ -44,7 +44,6 @@ from tensor_engine.validate import (SMALL_SIZES, Check, Deviation, _classes, _in
 from tensor_engine.frontend import trace
 from tensor_engine.onset import orders
 from tensor_engine.errors import DerivationError, UnsupportedMeasurementError
-from tensor_engine.graph import Count
 from tensor_engine.norm_ball import NormBall
 from tensor_engine.assumptions import (FIXED_ID_LAW, GROWN_MAP_ATTAINMENT, GradientScale, bounded_input_range,
                                        nonpositive_input, positive_input_floor, subgaussian_input)
@@ -1275,23 +1274,6 @@ def test_frontend_l2_reduction_uses_physical_axis_count(axis, dim):
     name = _l2_norm(traced).output.name
     assert checks["forward", name].engine == pytest.approx(-0.5)
     assert off(list(checks.values()), L2_SIZES) == []
-
-
-@pytest.mark.parametrize(("axis", "dim", "wrong_count"),
-                         (("batch", 0, lambda: Count(Mono.of(position=1))),
-                          ("position", 1, lambda: Count(Mono.of(batch=1)))))
-def test_frontend_l2_norm_with_the_other_axes_count_is_refused(axis, dim, wrong_count):
-    """A count taken from the other axis (swapped reduced axis) is refused: a position count does not hold the batch
-    axis, a batch-scaled count is the expression 'batch' alone."""
-    module, example = _physical_l2(dim)
-    traced = trace(module, example, None, {"x": "BTF"},
-                   axes={"batch": (4, 8), "position": (4, 8)}, check=True, objective=CROSS_ENTROPY)
-    normalized = _l2_norm(traced)
-    correct_count = Mono.of(batch=1) if axis == "batch" else Mono.of(position=1)
-    assert normalized.attrs["over"].size == correct_count
-    with pytest.raises(ValueError, match="does not hold|is the expression"):
-        normalized.attrs["over"] = replace(normalized.attrs["over"], extents=(wrong_count(),))
-        _l2_checks(module, example, traced, axis)
 
 
 def test_attention_sequence_gradients():

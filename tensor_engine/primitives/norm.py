@@ -228,7 +228,7 @@ def _labels(x, reduction, channel: int | None, name: str) -> tuple[tuple, tuple,
     reduces exactly the reduction's executed axes (`Reduction.executed`): a named axis that does not hold its extent
     refuses."""
     features, layout = term.features(x.dims), x.physical_layout
-    rank = reduction.rank
+    rank = reduction.rank if reduction.axes is not None else None
     if rank is None:
         rank = len(x.dims) + 2 if layout is None else len(layout)
     axes = reduction.executed(rank)
@@ -247,13 +247,14 @@ def _labels(x, reduction, channel: int | None, name: str) -> tuple[tuple, tuple,
     def position(k: int) -> "term.Label":
         return runs.get(k) or term.Label(f"p{k}", term.POSITION, width=1)
     entries = _entries(x, reduction, channel, name, features, b, position, rank, axes)
-    if reduction.rank is None:
-        order = term.laid_out(x, features, b)
-        if sum(lab.sort == term.POSITION and lab.dim is None for lab in order) > 1:
+    order = tuple(lab for k, lab in enumerate(entries) if k == 0 or lab != entries[k - 1])
+    if reduction.axes is None:
+        generic = term.laid_out(x, features, b)         # one position run absorbs the axes the layout leaves
+        if sum(lab.sort == term.POSITION and lab.dim is None for lab in generic) <= 1:
+            order = generic
+        elif reduction.rank != rank:
             raise ValueError(f"{name}: a layout with several runs of position axes needs the executed rank of the "
                              "reduction (which of them the tensor keeps is unknown)")
-    else:
-        order = tuple(lab for k, lab in enumerate(entries) if k == 0 or lab != entries[k - 1])
     over = {}
     for e, a in zip(reduction.extents, axes):
         lab = entries[a]
@@ -269,8 +270,8 @@ def _labels(x, reduction, channel: int | None, name: str) -> tuple[tuple, tuple,
 def _entries(x, reduction, channel: int | None, name: str, features, b, position, rank: int, axes: tuple) -> tuple:
     """One label per executed axis: the recorded layout's (without its size-1 entries, the default ``g.seq`` among
     them, where a module's tensor drops them and its rank is shorter), else the engine's (batch, positions, *dims) as
-    the reduction's and the channel's named axes place them. Refused where the record leaves the batch or the
-    features unplaced."""
+    the reduction's and the channel's named axes place them (a tensor of one position axis is the canonical one).
+    Refused where the record leaves the batch or the features unplaced."""
     layout = x.physical_layout
     if layout is not None:
         fixed = [k for k, e in enumerate(layout) if not isinstance(e, (Dim, str)) and e in (1, ONE)]
@@ -279,7 +280,7 @@ def _entries(x, reduction, channel: int | None, name: str, features, b, position
             raise ValueError(f"{name}: the layout {layout} does not place the {rank} executed axes")
         kept = tuple(e for k, e in enumerate(layout) if not (dropped and k in fixed))
         return term.laid_out(x, features, b, axis=position, layout=kept)
-    if reduction.axes is None:
+    if reduction.axes is None or rank == len(features) + 2:        # the canonical (batch, positions, *dims)
         return (b, position(1), *features)
     at = {}
     for e, a in zip(reduction.extents, axes):
@@ -304,7 +305,7 @@ def _entries(x, reduction, channel: int | None, name: str, features, b, position
 
 def _gain_labels(dims: tuple, channel: int | None, name: str, order: tuple, entries: tuple) -> tuple:
     """The labels of the axes the kernel multiplies the gain along: the trailing ones, or the channel axis."""
-    gain = order[len(order) - len(dims):] if channel is None else entries[channel % len(entries):][:1]
+    gain = order[len(order) - len(dims):] if channel is None else (entries[channel % len(entries)],)
     if len(gain) != len(dims) or any(lab.dim != d for lab, d in zip(gain, dims)):
         raise ValueError(f"{name}: the axes the gain broadcasts along do not hold its dims {dims}")
     return gain

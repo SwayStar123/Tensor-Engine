@@ -161,15 +161,13 @@ def _norm_with_a_trailing_position_axis():
     return g.norm(x, "n", gain=False, over=Reduction.of(g, (d,), "n", ((2,), 4))).producer, [_draw(1, 2, 3, 2)], None
 
 
-def _norm_between_position_axes(over: str = "ranked"):
-    """A norm over d of (batch, positions, c, positions, d), its reduction naming the five executed axes or (``over``
-    "default") the trailing dim only."""
+def _norm_between_position_axes():
+    """A norm over d of (batch, positions, c, positions, d), its reduction naming the five executed axes."""
     g = Graph()
     c, d = g.dim("c", base_size=3), g.dim("d", base_size=4)
     x = g.input("x", (c, d), encoding=DENSE)
     x.layout = ("batch", g.seq, c, g.seq, d)
-    reduction = Reduction.of(g, (d,), "n", ((4,), 5)) if over == "ranked" else (d,)
-    return g.norm(x, "n", gain=False, over=reduction, eps=0.0).producer, [_draw(1, 2, 3, 2, 4)], None
+    return g.norm(x, "n", gain=False, over=Reduction.of(g, (d,), "n", ((4,), 5)), eps=0.0).producer, [_draw(1, 2, 3, 2, 4)], None
 
 
 def _norm_of_a_tensor_without_its_size_one_axes():
@@ -251,21 +249,6 @@ def _zero_row():
     return op, xs, w
 
 
-def _contradicted_layout():
-    """A layout (batch, positions, e, f) and a reduction over e naming executed axis 3, which holds f."""
-    g = Graph()
-    e, f = g.dim("e"), g.dim("f")
-    x = g.input("x", (e, f), encoding=DENSE)
-    x.layout = ("batch", g.seq, e, f)
-    return g.norm(x, "n", gain=False, over=Reduction.of(g, (e,), "n", ((3,), 4)))
-
-
-def _gain_off_the_trailing_axis():
-    """The channel at axis 1 of (batch, c, h, w) reduced with the positions, its gain multiplied along the last axis
-    by the kernel (no channel axis recorded)."""
-    return _norm_over_positions((2, 3, 2, 2), (1, 2, 3), 2, gain=True)[0]
-
-
 ADVERSARIAL = {"norm_between_position_axes_by_layout": _norm_between_position_axes,
                "norm_dropping_the_size_one_axes": _norm_of_a_tensor_without_its_size_one_axes,
                "norm_one_of_two_position_axes": _norm_over_one_position_axis, "norm_before_a_position_axis":
@@ -282,33 +265,6 @@ ADVERSARIAL = {"norm_between_position_axes_by_layout": _norm_between_position_ax
 divisor or a custom backward, run by `tests/test_defn.py` against their kernels."""
 
 
-def _features_out_of_order():
-    """No layout: a reduction over the first of two dims naming the last axis, where the engine's order puts it."""
-    g = Graph()
-    c, d = g.dim("c"), g.dim("d")
-    x = g.input("x", (c, d), encoding=DENSE)
-    x.layout = None
-    return g.norm(x, "n", gain=False, over=Reduction.of(g, (c,), "n", ((2,), 3)))
-
-
-def _batch_unplaced():
-    """No layout: a reduction over the channel at axis 0, where the engine's order puts the batch."""
-    g = Graph()
-    c = g.dim("c")
-    x = g.input("x", c, encoding=DENSE)
-    x.layout = None
-    return g.norm(x, "n", gain=False, over=Reduction.of(g, (c,), "n", ((0,), 3)))
-
-
-def _features_among_free_axes():
-    """No layout: d could lie at either of the two axes the reduction over c at axis 1 leaves free."""
-    g = Graph()
-    c, d = g.dim("c"), g.dim("d")
-    x = g.input("x", (c, d), encoding=DENSE)
-    x.layout = None
-    return g.norm(x, "n", gain=False, over=Reduction.of(g, (c,), "n", ((1,), 4)))
-
-
 def _channel_first_default_reduction():
     """The default reduction (the trailing dim) of a channel-first (batch, c, 4), whose last axis is not c."""
     g = Graph()
@@ -318,13 +274,6 @@ def _channel_first_default_reduction():
     return g.norm(x, "ln")
 
 
-REFUSING = {"two_position_runs_without_a_rank": (lambda: _norm_between_position_axes("default")[0],
-                                                 "needs the executed rank"),
-            "layout_contradicts_the_reduction": (_contradicted_layout, "does not hold"),
-            "features_out_of_order": (_features_out_of_order, "do not hold the dims"),
-            "batch_unplaced": (_batch_unplaced, "nothing places the batch"),
-            "features_among_free_axes": (_features_among_free_axes, "do not determine where the features"),
-            "channel_first_default_reduction": (_channel_first_default_reduction, "does not hold"),
-            "gain_off_the_trailing_axis": (_gain_off_the_trailing_axis, "gain broadcasts")}
-"""name -> (a builder of a norm, the message of its refusal): norms whose named axes do not hold what they name
-(refused at build) or whose gain the kernel multiplies along other axes (at its term)."""
+REFUSING = {"channel_first_default_reduction": (_channel_first_default_reduction, "does not hold")}
+"""name -> (a builder of a norm, the message of its refusal): a norm refused at build that no plant in
+`tests/plants/defn.py` covers."""

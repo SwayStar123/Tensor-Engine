@@ -81,15 +81,14 @@ PLANTS = {"tensor_engine.defn.term:laid_out": guards(_laid_out, ("dg",), [("dd",
           # dims, place no features
           "tensor_engine.primitives.norm:_entries": guards(_norm, (), [("e", True), ("e", False, "ee", (2, 3)),
                                                                        ("ef", False, "e", (2,), 3, "f"),
-                                                                       ("e", False, "e", (0,)),
-                                                                       ("ef", False, "e", (1,), 4, "f")]),
+                                                                       ("e", False, "e", (0,), 5),
+                                                                       ("ef", False, "e", (1,), 5, "f")]),
           # a gain over dims the trailing executed axes do not hold has no labelling
           "tensor_engine.primitives.norm:_gain_labels": guards(_norm, (), [("ee", True, "e", (3,), 4, "o")]),
           # a tensor with more or fewer axes than the labels it is read with (no run among them, or two) has no reading
           "tensor_engine.defn.run:_spread": guards(_spread, (2,), [(3,), (1,), (4, 2)]),
-          # reduction axes of no recorded rank, out of its range or not one per extent, or a rank without axes, name
-          # no executed axes
-          "tensor_engine.graph:Reduction.__post_init__": guards(_ranked, (3,), [(None,), (0,), (3, (0, 1)), (3, None)]),
+          # reduction axes of no recorded rank, out of its range or not one per extent name no executed axes
+          "tensor_engine.graph:Reduction.__post_init__": guards(_ranked, (3,), [(None,), (0,), (3, (0, 1))]),
           # a count scaling with the batch that is not the batch's expression is no position count
           "tensor_engine.graph:Count.__post_init__": guards(Count, (Mono.of(position=1),),
                                                             [(Mono.of(batch=1),)]),

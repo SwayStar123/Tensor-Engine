@@ -91,7 +91,7 @@ def test_inconsistent_reductions_are_rejected():
     layout = _layout(graph, x)
     for axes, executed, message in (((2,), (3,), "of rank 3"), ((2,), (-1,), "of rank 3"),
                                     ((0, 1), (1, 1), "do not match"), ((0, 1), (0,), "do not match")):
-        with pytest.raises(ValueError, match=f"norm: executed axes.*{message}"):
+        with pytest.raises(ValueError, match=f"reduction axes.*{message}"):
             _reduce(graph, layout, axes, executed)
     with pytest.raises(ValueError, match="norm: reduction extents.*neither feature dims nor counts"):
         Reduction.of(graph, (3,), "norm", ((1,), 3))

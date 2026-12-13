@@ -2,7 +2,7 @@
 output its `executes_as` kernel does, on every op of a kind with a term in `defn_corpus`'s graphs, at float64
 (rounding of a different summation order only: 1e-12 of the output's scale); and, on ops with two position axes, a
 repeated dim, a zero divisor or embedding options (`ADVERSARIAL`), the same value and `axis_links` against the executed
-op; a norm whose named axes do not hold its extents or its gain is refused (`REFUSING`)."""
+op; a default reduction over a channel-first layout is refused (`REFUSING`; the plants cover the other refusals)."""
 from dataclasses import replace
 from types import SimpleNamespace
 

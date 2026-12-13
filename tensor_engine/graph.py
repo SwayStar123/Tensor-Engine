@@ -143,25 +143,24 @@ class Reduction:
     extents: tuple[Dim | Count, ...]
     axes: tuple[int, ...] | None = None
     groups: int = 1
-    rank: int | None = None         # the executed tensor's rank, where ``axes`` name its axes
+    rank: int | None = None         # the executed tensor's rank (required where ``axes`` name its axes)
 
     def __post_init__(self):
         if self.axes is None:
-            if self.rank is not None:
-                raise ValueError(f"a reduction of the trailing dims has no axes in a tensor of rank {self.rank}")
-        elif self.rank is None:
+            return
+        if self.rank is None:
             raise ValueError(f"reduction axes {self.axes} name the axes of a tensor of no recorded rank")
-        elif (len(self.axes) != len(self.extents) or len(set(self.axes)) != len(self.axes)
-              or any(not 0 <= a < self.rank for a in self.axes)):
+        if (len(self.axes) != len(self.extents) or len(set(self.axes)) != len(self.axes)
+                or any(not 0 <= a < self.rank for a in self.axes)):
             raise ValueError(f"reduction axes {self.axes} of rank {self.rank} do not match the {len(self.extents)} "
                              "reduced axes")
 
     @staticmethod
     def of(graph: "Graph", extents: tuple[Dim | Count, ...], name: str,
-           executed: tuple[tuple[int, ...], int] | None = None, groups: int = 1) -> "Reduction":
+           executed: tuple[tuple[int, ...], int] | None = None, groups: int = 1, rank: int | None = None) -> "Reduction":
         """A checked reduction: every count evaluable from ``graph``'s recorded input extents; ``executed``: the
         (axes, rank) of the executed tensor holding the extents, one distinct axis per extent (None: the extents are
-        the trailing feature dims)."""
+        the trailing feature dims of a tensor of ``rank`` axes, where known)."""
         if any(not isinstance(extent, (Dim, Count)) for extent in extents):
             raise ValueError(f"{name}: reduction extents {extents} are neither feature dims nor counts")
         if type(groups) is not int or groups < 1:
@@ -180,12 +179,8 @@ class Reduction:
         if executed is None:
             if any(not isinstance(extent, Dim) for extent in extents):
                 raise ValueError(f"{name}: a reduction over the trailing dims reduces feature dims only")
-            return Reduction(tuple(extents), groups=groups)
-        axes, rank = executed
-        if len(axes) != len(extents) or len(set(axes)) != len(axes) or any(not 0 <= a < rank for a in axes):
-            raise ValueError(f"{name}: executed axes {axes} of rank {rank} do not match the {len(extents)} reduced "
-                             "axes")
-        return Reduction(tuple(extents), tuple(axes), groups, rank)
+            return Reduction(tuple(extents), groups=groups, rank=rank)
+        return Reduction(tuple(extents), tuple(executed[0]), groups, executed[1])
 
     def executed(self, rank: int) -> tuple[int, ...]:
         """The executed axes of a rank-``rank`` tensor that hold the extents."""
