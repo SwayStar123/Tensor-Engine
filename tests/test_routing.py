@@ -1824,15 +1824,15 @@ def test_a_margin_kept_at_its_trained_scale_or_no_selection_is_not_reported(grap
 
 
 def _replaced(d):
-    """The derivation's failed replacements of boundary avoidance by two-scale selection (`Route.upstream_stated`)."""
-    return [o for o in d.decided if o.name == BOUNDARY_AVOIDANCE.name and o.outcome is Decision.FAILED]
+    """The derivation's undecided replacements of boundary avoidance by two-scale selection (`Route.upstream_stated`)."""
+    return [o for o in d.decided if o.name == BOUNDARY_AVOIDANCE.name and o.outcome is Decision.UNDECIDED]
 
 
 @pytest.mark.parametrize("pinned", [False, True], ids=["engine router", "pinned gap"])
 def test_a_vanishing_init_margin_states_the_two_scale_selection(pinned):
     """`route_flips`' MoE under the engine's router (init n^-1): its logits' init vanishes against their change, so a
     member never selected keeps coarse score 0 and the derivation states p34 Theorem 8's lexicographic selection beside
-    boundary avoidance, which stays (Theorem 8 is not formalised: its replacement is recorded failed); pinned to a
+    boundary avoidance, which stays (Theorem 8 is not formalised: its replacement is recorded undecided); pinned to a
     Theta(1) gap the init does not vanish and the router's rule carries boundary avoidance alone (the route states it,
     by dependency: todo O32). The trigger is the derivation's own forward and change at the ranking tensor."""
     _, d, rendered = route_flips.traced_rules(pinned=pinned)

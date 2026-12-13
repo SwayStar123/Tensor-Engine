@@ -200,10 +200,8 @@ lemma cls_fwd_lt {t r : ℕ} (hc : cls c.tMat c.tTr t = cls c.tMat c.tTr (c.fIdx
 /-- The G-vars below the updated row coordinate are unchanged. -/
 lemma eg_zG_update_lt {a : ℕ} (θ : GenX.ParG a) (ξ : Fin a → ℝ) (j : Fin a) (x : ℝ) {i : ℕ} (hi : i < j) :
     eg (zG c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) a θ (Function.update ξ j x)) i
-      = eg (zG c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) a θ ξ) i := by
-  have hia : i < a := hi.trans j.isLt
-  simp only [eg, dite_eq_left hia]
-  exact stG_update_lt c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) θ ξ j x ⟨i, hia⟩ hi 0
+      = eg (zG c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) a θ ξ) i :=
+  GenX.eg_zG_update_lt _ _ _ θ ξ j x hi
 
 include hact hdact in
 /-- The input of a forward use of W is relu of h1, which reads the G-vars below the block of its cut only (all of

@@ -138,16 +138,13 @@ lemma mu_inp (u : ℕ) (ξ : Fin u → ℝ) :
   rfl
 
 lemma muRow_update_lt {u : ℕ} (ξ : Fin u → ℝ) (j : Fin u) (x : ℝ) {i : ℕ} (hi : i < j) :
-    muRow T μ ks nz act dact dl η lam u (Function.update ξ j x) i = muRow T μ ks nz act dact dl η lam u ξ i := by
-  have hiu : i < u := hi.trans j.isLt
-  simp only [eg, dif_pos hiu]
-  exact stG_update_lt _ _ _ _ _ ξ j x ⟨i, hiu⟩ hi 0
+    muRow T μ ks nz act dact dl η lam u (Function.update ξ j x) i = muRow T μ ks nz act dact dl η lam u ξ i :=
+  eg_zG_update_lt _ _ _ _ ξ j x hi
 
 lemma muRow_update_self {u : ℕ} (ξ : Fin u → ℝ) (j : Fin u) (x : ℝ) :
     muRow T μ ks nz act dact dl η lam u (Function.update ξ j x) j
-      = muRow T μ ks nz act dact dl η lam u ξ j + pg (muTh T μ ks nz act dact dl η lam u) 0 j j * (x - ξ j) := by
-  simp only [eg, dif_pos j.isLt]
-  exact zG_update_self _ _ _ _ _ ξ j x
+      = muRow T μ ks nz act dact dl η lam u ξ j + pg (muTh T μ ks nz act dact dl η lam u) 0 j j * (x - ξ j) :=
+  eg_zG_update_self _ _ _ _ ξ j x
 
 lemma muPhi_lt_two {k : ℕ} (hk : k < 2) (m u : Fin k → ℝ) : muPhi T μ ks nz act dact dl η lam k m u = 1 := by
   unfold muPhi
@@ -184,20 +181,6 @@ section Piv
 
 variable {T : ℕ} {μ : ℝ} {ks : ℕ} {nz : ℝ → ℝ} {act dact dl : ℝ → ℝ} {η lam : ℝ}
 
-lemma mu_piv_stage (hφ : JointPL (muPhi T μ ks nz act dact dl η lam)) {s u : ℕ} (hsu : s < u) :
-    cholRec (cls (tMat T) (tTr T)) (gramG (tMat T) (tTr T) (fun _ => 1) (muPhi T μ ks nz act dact dl η lam) u
-        (muTh T μ ks nz act dact dl η lam u)) s s
-      = cholRec (cls (tMat T) (tTr T)) (gramG (tMat T) (tTr T) (fun _ => 1) (muPhi T μ ks nz act dact dl η lam) s
-        (muTh T μ ks nz act dact dl η lam s)) s s :=
-  cholRec_congr (cls (tMat T) (tTr T)) s
-    (fun c d hc hd => gramGM_stage (tMat T) (tTr T) (fun _ => 1) hφ hsu.le hc hd) s
-
-lemma mu_slope_ne (hφ : JointPL (muPhi T μ ks nz act dact dl η lam)) {j u : ℕ} (hju : j < u)
-    (hp : muPiv T μ ks nz act dact dl η lam j) : pg (muTh T μ ks nz act dact dl η lam u) 0 j j ≠ 0 := by
-  rw [pg_star_chol (tMat T) (tTr T) (fun _ => 1) (muPsi T μ ks nz act dact dl η lam) hφ hju le_rfl,
-    mu_piv_stage hφ hju]
-  exact hp
-
 variable (hφ : JointPL (muPhi T μ ks nz act dact dl η lam)) (hη : η ≠ 0) (hinj : Function.Injective act)
   (hdact : ∀ x, dact x ≠ 0) (hdact2 : ∃ y1 y2, dact y1 ≠ dact y2) (hdl : ∀ f, dl f ≠ 0)
   (hbd : ∃ B, ∀ x, |act x| ≤ B)
@@ -224,7 +207,7 @@ theorem mu_pivots : ∀ t < T, muPiv T μ ks nz act dact dl η lam (fIdx T t) �
           rcases (not_lt.1 h).lt_or_eq with h | h
           · exact (fIdx_lt_fIdx T h).le
           · rw [h]))
-      rw [mu_piv_stage hφ hs]
+      rw [chol_stage _ _ _ _ hφ hs]
       exact (ih t' ht' (ht'.trans htT)).1
     cases t with
     | zero =>
@@ -262,7 +245,7 @@ theorem mu_pivots : ∀ t < T, muPiv T μ ks nz act dact dl η lam (fIdx T t) �
             exact fIdx_lt_bIdx_of_le T (Nat.lt_succ_iff.1 this)) ⟨fun _ => 0, 1, ?_⟩
         rw [mu_inp, mu_inp, muPhi_fIdx, muPhi_fIdx]
         set L := pg (muTh T μ ks nz act dact dl η lam (fIdx T (t' + 1))) 0 (bIdx T t') (bIdx T t') with hL
-        have hLne : L ≠ 0 := mu_slope_ne hφ hj hBp
+        have hLne : L ≠ 0 := slope_ne _ _ _ _ hφ hj hBp
         have hsh := h1M_shift (T := T) (μ := μ) (ks := ks) (nz := nz) (act := act) (dact := dact) (η := η)
           (lam := lam)
           (muRow T μ ks nz act dact dl η lam (fIdx T (t' + 1)) (fun _ => 0))
@@ -296,7 +279,7 @@ theorem mu_pivots : ∀ t < T, muPiv T μ ks nz act dact dl η lam (fIdx T t) �
         rcases (not_lt.1 h).lt_or_eq with h | h
         · exact (bIdx_lt_bIdx T h).le
         · rw [h]))
-    rw [mu_piv_stage hφ hs]
+    rw [chol_stage _ _ _ _ hφ hs]
     exact (ih t' ht' ht'T).2
   have hjs : ∀ s < bIdx T t, cls (tMat T) (tTr T) s = cls (tMat T) (tTr T) (bIdx T t) → s < fIdx T t := by
     intro s hs hc
@@ -314,7 +297,7 @@ theorem mu_pivots : ∀ t < T, muPiv T μ ks nz act dact dl η lam (fIdx T t) �
   set R : ℝ := 1 + |η| * ∑ s : Fin t, |dl (mo (outIdx T s))| * B with hR
   set ξ0 : Fin u → ℝ := fun i => if (i : ℕ) = 1 then R else 0 with hξ0
   set L := pg (muTh T μ ks nz act dact dl η lam u) 0 (fIdx T t) (fIdx T t) with hL
-  have hLne : L ≠ 0 := mu_slope_ne hφ hj hF
+  have hLne : L ≠ 0 := slope_ne _ _ _ _ hφ hj hF
   set a := h2M T μ ks nz act dact dl η lam (muRow T μ ks nz act dact dl η lam u ξ0) mo t with ha
   obtain ⟨y1, y2, hy⟩ := hdact2
   obtain ⟨y, hya⟩ : ∃ y, dact y ≠ dact a := by

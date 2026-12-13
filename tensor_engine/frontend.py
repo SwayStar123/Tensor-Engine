@@ -4874,7 +4874,7 @@ class _Builder:
         while name in self.g.dims:
             i += 1
             name = f"{stem}_{i}"
-        d = self.g.dim(name, base_size=sizes[0], **exps)
+        d = self.g.dim(name, base_size=sizes[0], built_gcd=math.gcd(*sizes) if exps else None, **exps)
         self.dims[sizes] = d
         if exps:
             self.built(name, sizes)

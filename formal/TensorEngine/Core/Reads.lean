@@ -257,13 +257,16 @@ def norm (l : List Int) : List Int := (l.mergeSort (· ≤ ·)).eraseDups
 def normNat (l : List Nat) : List Nat := (l.mergeSort (· ≤ ·)).eraseDups
 
 /-- `index_maps.Reads` without its blocks: `must` / `may` positions (none: every one, `must` but the `missing`),
-    `some`, per feature dim its read parts (absent: all of it). -/
+    `some`, per feature dim its read parts (absent: all of it), and the certainty level: `every` (EVERY), each certain
+    position read at every point of the box and, with `some`, every point read at some position; else (SOMEWHERE)
+    each certain position read at some point and, with `some`, some entry read. -/
 structure Flat where
   must : Option (List Int)
   may : Option (List Int)
   anyRead : Bool
   features : List (String × Parts) := []
   missing : List Nat := []
+  every : Bool := true
   deriving Repr, BEq, Inhabited
 
 /-- `index_maps.Reads`: its fields, and where readers pair different positions with different features the product
@@ -276,15 +279,15 @@ def Flat.unread (r : Flat) : Bool := r.may == some [] || r.features.any (·.2.is
 
 def Flat.exact (r : Flat) : Bool := r.must == r.may && r.missing.isEmpty
 
-def NONE : Flat := ⟨some [], some [], false, [], []⟩
-def ALL : Flat := ⟨none, none, true, [], []⟩
-def TOP : Flat := ⟨some [], none, false, [], []⟩
-def SOME : Flat := ⟨some [], none, true, [], []⟩
+def NONE : Flat := ⟨some [], some [], false, [], [], true⟩
+def ALL : Flat := ⟨none, none, true, [], [], true⟩
+def TOP : Flat := ⟨some [], none, false, [], [], true⟩
+def SOME : Flat := ⟨some [], none, true, [], [], true⟩
 
 def exactly : Option (List Int) → Flat
   | none => ALL
   | some [] => NONE
-  | some ks => ⟨some (norm ks), some (norm ks), true, [], []⟩
+  | some ks => ⟨some (norm ks), some (norm ks), true, [], [], true⟩
 
 def unionPos : Option (List Int) → Option (List Int) → Option (List Int)
   | some a, some b => some (norm (a ++ b))
@@ -332,26 +335,31 @@ def Flat.certain (r : Flat) : Option (List Int) × List Nat × Bool := (r.must, 
 /-- `_product`: two product reads as one. -/
 def product (a b : Flat) : Flat :=
   let features := featuresJoined a b
+  let every := a.every && b.every
   match a.must, b.must with
-  | some am, some bm => ⟨some (norm (am ++ bm)), unionPos a.may b.may, a.anyRead || b.anyRead, features, []⟩
-  | none, none => ⟨none, unionPos a.may b.may, a.anyRead || b.anyRead, features, a.missing.filter (b.missing.contains)⟩
+  | some am, some bm => ⟨some (norm (am ++ bm)), unionPos a.may b.may, a.anyRead || b.anyRead, features, [], every⟩
+  | none, none => ⟨none, unionPos a.may b.may, a.anyRead || b.anyRead, features,
+      a.missing.filter (b.missing.contains), every⟩
   | none, some om => ⟨none, unionPos a.may b.may, a.anyRead || b.anyRead, features,
-      a.missing.filter fun k => !om.contains (k : Int)⟩
+      a.missing.filter fun k => !om.contains (k : Int), every⟩
   | some om, none => ⟨none, unionPos a.may b.may, a.anyRead || b.anyRead, features,
-      b.missing.filter fun k => !om.contains (k : Int)⟩
+      b.missing.filter fun k => !om.contains (k : Int), every⟩
 
 /-- `_common`: two reads as one product certain only where both are; nothing certain where their parts differ on two
     dims (their union is no box). -/
 def common (a b : Flat) : Flat :=
   let features := featuresJoined a b
-  if differing a b > 1 then ⟨some [], unionPos a.may b.may, false, features, []⟩ else
+  let every := a.every && b.every
+  if differing a b > 1 then ⟨some [], unionPos a.may b.may, false, features, [], every⟩ else
   match a.must, b.must with
-  | none, none => ⟨none, unionPos a.may b.may, a.anyRead && b.anyRead, features, normNat (a.missing ++ b.missing)⟩
-  | some am, some bm => ⟨some (am.filter bm.contains), unionPos a.may b.may, a.anyRead && b.anyRead, features, []⟩
+  | none, none => ⟨none, unionPos a.may b.may, a.anyRead && b.anyRead, features,
+      normNat (a.missing ++ b.missing), every⟩
+  | some am, some bm => ⟨some (am.filter bm.contains), unionPos a.may b.may, a.anyRead && b.anyRead, features, [],
+      every⟩
   | none, some listed => ⟨some (listed.filter fun k => 0 ≤ k && !a.missing.contains k.toNat),
-      unionPos a.may b.may, a.anyRead && b.anyRead, features, []⟩
+      unionPos a.may b.may, a.anyRead && b.anyRead, features, [], every⟩
   | some listed, none => ⟨some (listed.filter fun k => 0 ≤ k && !b.missing.contains k.toNat),
-      unionPos a.may b.may, a.anyRead && b.anyRead, features, []⟩
+      unionPos a.may b.may, a.anyRead && b.anyRead, features, [], every⟩
 
 /-- Merge `block` into `blocks` while one reads its features, or its certain positions with parts differing on one dim
     at most (`join`'s inner loop; Python merged on any certain positions, over-claiming where two dims differ). -/
@@ -433,7 +441,23 @@ structure Feature where
   hi : Rat
   deriving Repr, Inhabited, BEq
 
-/-- `index_maps.Map`. -/
+/-- A row-major regroup of feature dims: `joint` holds cells of `major`, each the whole of `minor`. `split`: the
+    input names `joint` and the output `major` and `minor`; else the reverse (a merge). The cell count is `cells` at
+    every shape, or (`scaled`) a positive multiple of it (a major extent that grows with width). -/
+structure Regroup where
+  joint : String
+  major : String
+  minor : String
+  cells : Nat
+  split : Bool
+  scaled : Bool := false
+  deriving Repr, Inhabited, BEq
+
+/-- `index_maps.Map`; `whole`: the input dims each output entry reads in full (a contraction over them). An input
+    dim neither related by a feature or a regroup, passed (`passes`) nor whole is read at some coordinate, which is
+    not known. `moves`: an output entry reads one related position, which depends on its other coordinates (a fold or
+    unfold between positions and features). With `covers`, each input point has an output point where every shown
+    entry reads it. -/
 structure Map where
   rel : Rel
   features : List Feature := []
@@ -441,6 +465,10 @@ structure Map where
   detached : Bool := false
   lag : Nat := 0
   unsure : Bool := false
+  whole : List String := []
+  moves : Bool := false
+  covers : Bool := false
+  regroups : List Regroup := []
   deriving Repr, Inhabited, BEq
 
 /-- One input of an op as the transfer reads it: its map, span, `_floors` bound (none: no positions) and dims. -/
@@ -497,10 +525,10 @@ def exists_ (must : List Int) (extent : Span) : m Bool :=
 /-- `_caused`: a causal read of `found`. -/
 def caused (found : Flat) (extent : Span) : m Flat := do
   if found.must.isSome || found.missing.isEmpty then
-    return ⟨found.must, before found.may, found.anyRead, [], []⟩
+    return ⟨found.must, before found.may, found.anyRead, [], [], true⟩
   let missing ← found.missing.filterM fun q => do
     return !(← C.atLeast extent.bound (q + run found.missing q + 1 : Nat))
-  return ⟨none, before found.may, found.anyRead, [], missing⟩
+  return ⟨none, before found.may, found.anyRead, [], missing, true⟩
 
 /-- `_tabled`: the input positions a fixed table's output rows read. -/
 def tabled (supports : List (List Int)) (out : Flat) : Flat :=
@@ -513,7 +541,7 @@ def tabled (supports : List (List Int)) (out : Flat) : Flat :=
     | none => columns (every.filter fun k => !out.missing.contains k.toNat)
     | some ks => columns ks
   let may := columns (out.may.getD every)
-  if may.isEmpty then NONE else ⟨some must, some may, out.anyRead && !must.isEmpty, [], []⟩
+  if may.isEmpty then NONE else ⟨some must, some may, out.anyRead && !must.isEmpty, [], [], true⟩
 
 /-- `_sliced`: the input positions a slice of the position axis reads. -/
 def sliced (start stop step : Bound) (out : Flat) (extent : Span) : m Flat := do
@@ -525,7 +553,7 @@ def sliced (start stop step : Bound) (out : Flat) (extent : Span) : m Flat := do
       match out.must with
       | some must =>
           let kept ← must.filterM fun q => if 0 ≤ q then pure true else C.atLeast extent.bound (k - q)
-          return ⟨some (moved kept), out.may.map moved, out.anyRead, out.features, []⟩
+          return ⟨some (moved kept), out.may.map moved, out.anyRead, out.features, [], true⟩
       | none =>
           let shifted := out.missing.map fun q => q + k.toNat
           match extent.exact with
@@ -534,7 +562,7 @@ def sliced (start stop step : Bound) (out : Flat) (extent : Span) : m Flat := do
               if ex ≤ maxListed then
                 let kept := (List.range (ex - k).toNat).map fun (j : Nat) => (j : Int) + k
                 let certain := kept.filter fun q => !shifted.contains q.toNat
-                return ⟨some certain, some kept, out.anyRead && !certain.isEmpty, out.features, []⟩
+                return ⟨some certain, some kept, out.anyRead && !certain.isEmpty, out.features, [], true⟩
               return { out with may := out.may.map moved, missing := normNat ((List.range k.toNat) ++ shifted) }
           | none => return { out with may := out.may.map moved, missing := normNat ((List.range k.toNat) ++ shifted) }
     else picks
@@ -557,12 +585,12 @@ where
               let some_ ← exists_ C (if picked.len == 0 then [] else [picked.get 0, picked.get (picked.len - 1)])
                 extent
               if picked.len > maxListed.toNat then return if some_ then SOME else TOP
-              return ⟨some (norm picked.toList), some (norm picked.toList), some_, [], []⟩
+              return ⟨some (norm picked.toList), some (norm picked.toList), some_, [], [], true⟩
       | some must =>
           if must.any (· < 0) || (picked.len > 0 && picked.start < 0) then
             return if out.anyRead then SOME else TOP
           let found := norm (must.filterMap fun (q : Int) => if q < (picked.len : Int) then some (picked.get q.toNat) else none)
-          return ⟨some found, some found, out.anyRead && !found.isEmpty, [], []⟩
+          return ⟨some found, some found, out.anyRead && !found.isEmpty, [], [], true⟩
 
 /-- `_lagged`: `read` without its positions before `lag`. -/
 def lagged (read : Flat) (lag : Nat) (extent : Span) : m Flat := do
@@ -575,7 +603,7 @@ def lagged (read : Flat) (lag : Nat) (extent : Span) : m Flat := do
     if may == some [] then return NONE
     let keep := read.anyRead && read.may.isSome && (read.may.getD []).all ((lag : Int) ≤ ·)
     let some_ ← if keep then pure true else exists_ C kept extent
-    return ⟨some kept, may, some_, [], []⟩
+    return ⟨some kept, may, some_, [], [], true⟩
 
 /-- `_place`: (part, index there, certainly exists) where a positions concat's anchored index `k` falls. -/
 def place (k : Int) (parts : List Span) : m (Option (Nat × Int × Bool)) := do
@@ -601,8 +629,8 @@ def partWhole (i : Nat) (missing : List Nat) (parts : List Span) : m Flat := do
       C.values (.add (.const 0 :: exprs)) ((missing.foldl Max.max 0 : Nat) : Int) else pure none
   match offsets with
   | none => return TOP
-  | some os => return ⟨none, none, true, [],
-      normNat (missing.flatMap fun (k : Nat) => os.filterMap fun o => if o ≤ (k : Int) then some ((k : Int) - o).toNat else none)⟩
+  | some os => return ⟨none, none, true, [], normNat (missing.flatMap fun (k : Nat) =>
+      os.filterMap fun o => if o ≤ (k : Int) then some ((k : Int) - o).toNat else none), true⟩
 
 /-- `_part`: part `i`'s positions of a positions concat read for the output's `out`. -/
 def part (i : Nat) (out : Flat) (parts : List Span) : m Flat := do
@@ -611,7 +639,8 @@ def part (i : Nat) (out : Flat) (parts : List Span) : m Flat := do
   | some must =>
     if !out.exact then return TOP
     let rec go : List Int → List Int → Bool → m Flat
-      | [], found, some_ => pure (if found.isEmpty then NONE else ⟨some (norm found), some (norm found), some_, [], []⟩)
+      | [], found, some_ =>
+          pure (if found.isEmpty then NONE else ⟨some (norm found), some (norm found), some_, [], [], true⟩)
       | k :: ks, found, some_ => do
           match ← place C k parts with
           | none => return TOP
@@ -636,8 +665,8 @@ def positions (mp : Map) (out : Flat) (extent outExtent : Span) (parts : List Sp
         let one : List Int := match out.may with
           | none => [] | some ks => if ks.contains 0 || ks.contains (-1) then [] else [0]
         let may := unionPos out.may (some one)
-        if out.anyRead then ⟨out.must.map (·.filter fun q => q == 0 || q == -1), may, true, [], out.missing⟩
-        else ⟨some [], may, false, [], []⟩
+        if out.anyRead then ⟨out.must.map (·.filter fun q => q == 0 || q == -1), may, true, [], out.missing, true⟩
+        else ⟨some [], may, false, [], [], true⟩
       if rel == .identity then return found
       return (← caused C found extent)
     let covers := match rel with | .permute | .regroup | .window true => true | _ => false
@@ -645,7 +674,7 @@ def positions (mp : Map) (out : Flat) (extent outExtent : Span) (parts : List Sp
     match rel with
     | .permute | .regroup | .gather | .window _ | .block => return if out.anyRead then SOME else TOP
     | .table supports => return tabled supports out
-    | .pick k => return if out.anyRead then exactly (some [k]) else ⟨some [], some [k], false, [], []⟩
+    | .pick k => return if out.anyRead then exactly (some [k]) else ⟨some [], some [k], false, [], [], true⟩
     | .slice a b c => sliced C a b c out extent
     | .part i => part C i out parts
     | _ => return TOP
@@ -682,6 +711,110 @@ def features (mp : Map) (out : Flat) (xDims yDims : List String) : List (String 
 def Map.active (mp : Map) (xDims yDims : List String) : List Feature :=
   mp.features.filter fun f => xDims.count f.inDim == 1 && yDims.count f.outDim == 1
 
+def floorQ (q : Rat) : Int := Int.fdiv q.num q.den
+
+def ceilQ (q : Rat) : Int := -Int.fdiv (-q.num) q.den
+
+/-- The cells (of `n` in [0, 1)) the parts meet, end to end. -/
+def cover (n : Rat) (ps : Parts) : Parts :=
+  merged (ps.map fun (lo, hi) => ((floorQ (n * lo) : Rat) / n, (ceilQ (n * hi) : Rat) / n))
+
+def Regroup.inputs (g : Regroup) : List String := if g.split then [g.joint] else [g.major, g.minor]
+
+def Regroup.outputs (g : Regroup) : List String := if g.split then [g.major, g.minor] else [g.joint]
+
+/-- Each of its dims named once on its side, none on the other. -/
+def Regroup.fits (g : Regroup) (xDims yDims : List String) : Bool :=
+  let (ins, outs) := if g.split then ([g.joint], [g.major, g.minor]) else ([g.major, g.minor], [g.joint])
+  g.cells > 0 && g.major != g.minor && ins.all (fun d => xDims.count d == 1 && yDims.count d == 0) &&
+    outs.all fun d => yDims.count d == 1 && xDims.count d == 0
+
+/-- The regroups a map applies: fitting, on input dims no feature relates and no other regroup names, and onto output
+    dims no feature or other regroup constrains (else the read points are no product of independent cells). -/
+def Map.regrouped (mp : Map) (xDims yDims : List String) : List Regroup :=
+  let named := mp.regroups.flatMap (·.inputs)
+  let made := mp.regroups.flatMap (·.outputs)
+  mp.regroups.filter fun g => g.fits xDims yDims &&
+    g.inputs.all (fun d => !mp.features.any (·.inDim == d) && named.count d == 1) &&
+    g.outputs.all fun d => !mp.features.any (·.outDim == d) && made.count d == 1
+
+/-- `g`'s input parts for the output's `out`, and whether they are exact (every point of them read through a point of
+    `out`'s box): a split reads the cells its major parts meet, each at its minor parts (listed where at most
+    `maxListed` cells); a merge reads the major parts of a merged read on cell ends, or one cell's minor parts. -/
+def Regroup.pull (g : Regroup) (out : Flat) : List (String × Parts) × Bool :=
+  let n : Rat := g.cells
+  let parts (d : String) : Parts := merged ((partsOf out.features d).map fun (a, b) => (Max.max a 0, Min.min b 1))
+  if g.split then
+    let pa := cover n (parts g.major)
+    let pb := parts g.minor
+    if pb == [(0, 1)] then ([(g.joint, pa)], true) else
+    let ks := pa.flatMap fun (lo, hi) =>
+      (List.range (ceilQ (n * hi) - floorQ (n * lo)).toNat).map fun (j : Nat) => floorQ (n * lo) + j
+    if ks.length > maxListed.toNat then ([(g.joint, pa)], false) else
+    ([(g.joint, merged (ks.flatMap fun k => pb.map fun (lo, hi) => (((k : Rat) + lo) / n, ((k : Rat) + hi) / n)))],
+      true)
+  else
+    let pm := parts g.joint
+    if pm.all fun (lo, hi) => (floorQ (n * lo) : Rat) == n * lo && (ceilQ (n * hi) : Rat) == n * hi then
+      ([(g.major, pm)], true)
+    else
+      let k := floorQ (n * ((pm.head?.map (·.1)).getD 0))
+      if pm.all fun (lo, hi) => floorQ (n * lo) == k && n * hi ≤ (k : Rat) + 1 then
+        ([(g.major, [((k : Rat) / n, ((k : Rat) + 1) / n)]),
+          (g.minor, merged (pm.map fun (lo, hi) => (n * lo - k, n * hi - k)))], true)
+      else ([(g.major, cover n pm)], false)
+
+/-- A scaled regroup's pull (its cell count any positive multiple `c` of `cells`): parts on ends of `1 / cells` are on
+    ends of `1 / c` at every `c`, so a split of such major parts with the minor whole, or a merge of such joint parts,
+    is exact; anything else reads the covering `1 / cells` cells (with the minor whole) and is inexact. -/
+def Regroup.pullScaled (g : Regroup) (out : Flat) : List (String × Parts) × Bool :=
+  let n : Rat := g.cells
+  let parts (d : String) : Parts := merged ((partsOf out.features d).map fun (a, b) => (Max.max a 0, Min.min b 1))
+  let onEnds (ps : Parts) : Bool :=
+    ps.all fun (lo, hi) => (floorQ (n * lo) : Rat) == n * lo && (ceilQ (n * hi) : Rat) == n * hi
+  if g.split then ([(g.joint, cover n (parts g.major))], parts g.minor == [(0, 1)] && onEnds (parts g.major))
+  else if onEnds (parts g.joint) then ([(g.major, parts g.joint)], true)
+  else ([(g.major, cover n (parts g.joint))], false)
+
+/-- `g`'s input parts and exactness: `pullScaled` for a scaled regroup, else `pull`. -/
+def Regroup.read (g : Regroup) (out : Flat) : List (String × Parts) × Bool :=
+  if g.scaled then g.pullScaled out else g.pull out
+
+/-- Input dim `d` is placed: named once and related by an applied feature or regroup, passed at its own coordinate,
+    or whole. -/
+def Map.placed (mp : Map) (xDims yDims : List String) (d : String) : Bool :=
+  xDims.count d == 1 && ((mp.active xDims yDims).any (·.inDim == d) || mp.whole.contains d ||
+    (mp.regrouped xDims yDims).any (·.inputs.contains d) ||
+    (mp.passes && yDims.count d == 1 && !mp.features.any (·.inDim == d)))
+
+/-- Every input dim whole, none related, regrouped or passed: any one output entry reads every point of the input. -/
+def Map.dense (mp : Map) (xDims yDims : List String) : Bool :=
+  xDims.all fun d => xDims.count d == 1 && mp.whole.contains d && !mp.features.any (·.inDim == d) &&
+    !(mp.regrouped xDims yDims).any (·.inputs.contains d) && !(mp.passes && yDims.count d == 1)
+
+/-- A place the read is not located in: a feature placing the input at part of an output dim, not applied, or applied
+    to a SOMEWHERE read whose parts of that dim reach outside it (the read entry may be another input's). -/
+def Map.unlocated (mp : Map) (out : Flat) (xDims yDims : List String) : Bool :=
+  mp.features.any fun f => f.kind == "place" && !(f.lo == 0 && f.hi == 1) &&
+    (!(xDims.count f.inDim == 1 && yDims.count f.outDim == 1) || !out.every &&
+      !((partsOf out.features f.outDim).all fun (a, b) => f.lo ≤ Max.max a 0 && Min.min b 1 ≤ f.hi))
+
+/-- EVERY at all positions over the whole feature box. This need not assert that a position exists. -/
+def Flat.full (r : Flat) : Bool :=
+  r.every && r.must.isNone && r.missing.isEmpty && r.features.all fun dp => merged dp.2 == [(0, 1)]
+
+/-- A covering move pulls a full output back to the full input, keeping the proven existence flag.
+    Other moves lose EVERY. For stationary maps EVERY needs density or an EVERY output, each input dim
+    placed and each regroup exact. Empty parts and unlocated reads clear the lower claims. -/
+def leveled (mp : Map) (out read : Flat) (xDims yDims : List String) : Flat :=
+  if read.unread then read else
+  if mp.moves && mp.covers && out.full then { ALL with anyRead := read.anyRead } else
+  let read := { read with
+    features := features mp out xDims yDims ++ (mp.regrouped xDims yDims).flatMap fun (g : Regroup) => (g.read out).1 }
+  if read.unread || mp.unlocated out xDims yDims then { read with must := some [], anyRead := false, missing := [] }
+  else { read with every := !mp.moves && (mp.dense xDims yDims || out.every && xDims.all (mp.placed xDims yDims) &&
+    (mp.regrouped xDims yDims).all fun (g : Regroup) => (g.read out).2) }
+
 /-- `_proven`: `read` claiming some position only where one is proven (a position-free tensor's one position). -/
 def proven (read : Flat) (least : Option CExpr) : m Flat := do
   match read.must, read.anyRead with
@@ -699,7 +832,7 @@ def pullFlat (ins : List Input) (outSpan : Span) (yDims : List String) (out : Fl
   ins.mapM fun x => do
     let mp := x.map
     let mut reads ← lagged C (← positions C mp out x.span outSpan parts (positioned == 1)) mp.lag x.span
-    if mp.unsure && !reads.unread then reads := ⟨some [], reads.may, false, [], []⟩
+    if mp.unsure && !reads.unread then reads := ⟨some [], reads.may, false, [], [], true⟩
     let rotated := match out.may with | none => true | some ks => ks.any (· != 0)
     if !reads.unread && mp.features.any (·.kind == "rotate") && rotated then
       let l ← lagged C reads 1 x.span
@@ -709,7 +842,10 @@ def pullFlat (ins : List Input) (outSpan : Span) (yDims : List String) (out : Fl
     let crossed := mp.passes && (mp.active x.dims yDims).any fun f =>
       x.dims.count f.outDim == 1 && yDims.count f.outDim == 1 && !mp.features.any (·.inDim == f.outDim)
     if crossed && !reads.unread then reads := { reads with must := some [], anyRead := false, missing := [] }
-    return if reads.unread then reads else { reads with features := features mp out x.dims yDims }
+    -- a moved read is at some related position: none certain, and none at all where the lag may exclude it
+    if mp.moves && !reads.unread then
+      reads := { reads with must := some [], missing := [], anyRead := reads.anyRead && mp.lag == 0 }
+    return leveled mp out reads x.dims yDims
 
 /-- `_pulled`: per input what the op reads of it for the output's `out`, each product block pulled on its own. -/
 def pull (ins : List Input) (outSpan : Span) (yDims : List String) (out : Reads) : m (List Reads) := do
@@ -787,7 +923,7 @@ def within (p c : Flat) : Bool :=
 def combine (p c : Reads) : Reads :=
   if p.blocks.isEmpty && c.blocks.isEmpty && !c.unread &&
       decide (c.features.map (·.1)).Nodup && within p.toFlat c.toFlat then
-    .ofFlat ⟨c.must, p.may, c.anyRead, p.features, c.missing⟩
+    .ofFlat ⟨c.must, p.may, c.anyRead, p.features, c.missing, c.every⟩
   else p
 
 end TensorEngine.Core.Reads

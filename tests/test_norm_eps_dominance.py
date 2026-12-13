@@ -24,6 +24,8 @@ from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.frontend import canonical_graph, trace
 from tensor_engine.graph import Graph
+from tensor_engine.kernel_regularity import two_sided_hidden
+from tensor_engine.param_geometry import param_geometry
 from tensor_engine.model_zoo.models import deep_transformer, tied_roundtrip
 from tensor_engine.primitives import PRIMITIVES, depth_read, of
 from tensor_engine.primitives.base import Primitive
@@ -1336,15 +1338,17 @@ def test_a_relu_of_a_fresh_draw_keeps_its_declared_base_value_and_the_branch_it_
     """Break-it A2. A ReLU of a sign-symmetric draw has E relu(y)^2 = E y^2 / 2 (claims.ACT_RELU_FORWARD): the base
     value passes through it (7.07e-5, the executed RMS), so the norm reads the floor-bound branch its moment (~5e-9)
     is on, as without the ReLU, and the measured slopes are the derived ones (not the eps-free reading's -1). The rules
-    are those without the ReLU but for its own premises and the rank-stable limit of the hidden matrix."""
+    are those without the ReLU but for its own premises their rows read (`assert_only_inserted_premises_added`) and,
+    the kink making the program non-PL, `RANK_STABLE_LIMIT` on its two-sided hidden matrices alone (b7f6a471, #669)."""
     d = derive_for(_relu_feed(True), ADAM)
     op = _norm(d, "norm")
     base = declared_base(op.inputs[0])
     assert base[:2] == (pytest.approx(1e-4 * 0.5 ** 0.5), EXACT) and floor_bound(op)
-    rules = parameterize(d, ADAM)
-    assert {name for name, rule in rules.items() if RANK_STABLE_LIMIT in rule.assumes} == {"W_mid"}
-    assert_only_inserted_premises_added(d, "act", rules, parameterize(derive_for(_relu_feed(False), ADAM), ADAM),
-                                       also=(RANK_STABLE_LIMIT.name,))
+    with_relu, without = parameterize(d, ADAM), parameterize(derive_for(_relu_feed(False), ADAM), ADAM)
+    assert_only_inserted_premises_added(d, "act", with_relu, without, also=(RANK_STABLE_LIMIT.name,))
+    hidden = two_sided_hidden(d.graph, param_geometry(d.graph))
+    assert hidden and {name for name, rule in with_relu.items() if RANK_STABLE_LIMIT in rule.assumes} == hidden
+    assert not any(RANK_STABLE_LIMIT in rule.assumes for rule in without.values())
     assert _within(base, _executed_squares(d, op.inputs[0].name))
     assert not _slope_failures(op, _passes(d, op, batch=4, seq=4), _derived(d, op))
 

@@ -108,7 +108,7 @@ class Softmax(Primitive):
         many = nonshrinking or (keys >= 2 if keys is not None else extent is not None and at_least(extent, 2))
         causal = _mask(op) == "causal"
         support = None if plain and many else (2, TWO_VISIBLE_KEYS)
-        return IndexMap((Map(keys="prefix" if causal else "all", lag=int(causal), key_support=support,
+        return IndexMap((Map(keys="prefix" if causal else "all", passes=True, lag=int(causal), key_support=support,
                              row_use="" if causal else "normalize"),), None)
 
     def axis_links(self, op):

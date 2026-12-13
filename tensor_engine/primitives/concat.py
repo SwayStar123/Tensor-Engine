@@ -139,11 +139,11 @@ class Concat(Gather, Primitive):
         if op.attrs["along"] == "positions":
             axis = _joined_axis(op, _rank(op.inputs[0]))
             if axis == 1:
-                return IndexMap(tuple(Map(("part", i)) for i in range(n)), None)
-            return IndexMap((Map(keys="part", row_use="partition" if axis == 2 else ""),) * n, None)
+                return IndexMap(tuple(Map(("part", i), passes=True) for i in range(n)), None)
+            return IndexMap((Map(keys="part", passes=True, row_use="partition" if axis == 2 else ""),) * n, None)
         placed = _placed(self, op)
         if placed is None:
-            return IndexMap((Map(),) * n)
+            return IndexMap((Map(unsure=True),) * n)      # where each part sits is not known: no read is certain
         return IndexMap(tuple(Map(features=(relation,), passes=True) for relation in placed), uniform=True,
                         origins=tuple(range(n)))
 
