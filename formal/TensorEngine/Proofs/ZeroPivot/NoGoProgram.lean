@@ -271,4 +271,46 @@ lemma nogo_run_two (W : Idx 3 n → ℝ) (i : Fin n) :
   simp only [nogo_X_early (c := c) (g := g) (k := 1) (by omega)] at this
   simpa [nogo_mat, gaussianColumn, Finset.mul_sum, mul_comm] using this
 
+lemma nogo_eg_run_two {w : Fin 3} (hw : (w : ℕ) = c) (hc : c < 2) (W : Idx 3 n → ℝ) (i : Fin n) :
+    eg ((nogo c g).run n 2 W i) c = gaussianColumn w W i := by
+  obtain ⟨h0, h1⟩ := nogo_run_two (c := c) (g := g) W i
+  interval_cases c
+  · obtain rfl : w = 0 := Fin.ext hw
+    simpa [eg] using h0
+  · obtain rfl : w = 1 := Fin.ext hw
+    simpa [eg] using h1
+
+/-- The scalars of any executed prefix of length at least two are the mean and code of column `w`. -/
+lemma nogo_scalars {w : Fin 3} (hw : (w : ℕ) = c) (hc : c < 2) {K : ℕ} (hK : 2 ≤ K)
+    (W : Idx 3 n → ℝ) (G : Fin n → Row K)
+    (hG : ∀ i, GenX.restrRow hK (G i) = (nogo c g).run n 2 W i) :
+    (nogo c g).evalScalars G 0 = avg (gaussianColumn w W) ∧
+      (nogo c g).evalScalars G 1 = sampleCode (gaussianColumn w W) := by
+  have he (i : Fin n) : eg (GenX.restrRow hK (G i)) c = gaussianColumn w W i := by
+    rw [hG i]
+    exact nogo_eg_run_two hw hc W i
+  constructor
+  · rw [evalScalars_instruction (P := nogo c g) G 0 ((nogo_time 0).le.trans hK)]
+    change (avg fun i => eg (GenX.restrRow hK (G i)) c) = _
+    simp only [he]
+  · rw [evalScalars_instruction (P := nogo c g) G 1 ((nogo_time 1).le.trans hK)]
+    change (avg fun i => independentMoment (eg (GenX.restrRow hK (G i)) c)) = _
+    simp [he, avg, Programs.Measurable.winAvg, sampleCode, div_eq_mul_inv, mul_comm]
+
+lemma nogo_X_two {w : Fin 3} (hw : (w : ℕ) = c) (hc : c < 2) (W : Idx 3 n → ℝ) (j : Fin n) :
+    (nogo c g).X 2 ((nogo c g).run n 2 W) j =
+      g (gaussianColumn 0 W j) (avg (gaussianColumn w W)) (sampleCode (gaussianColumn w W)) := by
+  obtain ⟨h0, h1⟩ := nogo_scalars (g := g) hw hc le_rfl W ((nogo c g).run n 2 W) fun _ => rfl
+  change (nogo c g).input 2 ((nogo c g).run n 2 W j) ((nogo c g).evalScalars ((nogo c g).run n 2 W)) = _
+  rw [nogo_input le_rfl, h0, h1]
+  congr 1
+  simpa [eg] using (nogo_run_two (c := c) (g := g) W j).1
+
+lemma nogo_run_three {w : Fin 3} (hw : (w : ℕ) = c) (hc : c < 2) (W : Idx 3 n → ℝ) (i : Fin n) :
+    (nogo c g).run n 3 W i 2 = (1 / Real.sqrt n) * ∑ j, W (2, i, j) *
+      g (gaussianColumn 0 W j) (avg (gaussianColumn w W)) (sampleCode (gaussianColumn w W)) := by
+  have h := nogo_run_last (c := c) (g := g) (k := 2) W i
+  simp only [nogo_X_two hw hc] at h
+  exact h
+
 end TensorEngine.BorelFeedback
