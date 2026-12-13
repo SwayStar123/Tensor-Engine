@@ -742,12 +742,15 @@ def test_a_coherent_average_rests_on_its_stated_premise():
 
 @needs_core
 def test_a_choice_between_agreeing_branches_reads_nothing():
-    """`branchesAgree`: transformer's attend averages a count its width axis does not grow, so the coherent and
-    incoherent readings give the same terms and its init coherence is no read; the coherent branch's reads stay.
-    Attention_block's count grows with its positions, its branches disagree, and the decided read is charged."""
-    _, emitted = certificate.emit(lambda: derive_for(M.transformer(), ADAM))
-    verdicts = _rejections(certificate.check(emitted)[0])
-    assert verdicts and not any("attend reads init coherence" in v for v in verdicts)
+    """`branchesAgree`: an attend over a fixed number of positions with values of their own (no score-value overlap)
+    gives the same terms read coherent or not, so its init coherence is no read, though its replay is reached (it is
+    refused for its across-overlap read). Attention_block's count grows with its positions, its branches disagree,
+    and the decided read is charged."""
+    _, emitted = certificate.emit(lambda: derive_for(M.attention_block(own_values=True, seq=Mono()), ADAM))
+    reports = certificate.check(emitted)
+    whys = [why for r in reports for why in [*r.verdicts.values(), *r.rejected.values()]]
+    assert any("attend reads across overlap" in why for why in whys)
+    assert not any("attend reads init coherence" in why for why in whys)
     lines = [line for line in plants._attention().text.split("\n") if line != "stated coherent%20averages"]
     report = plants._checked(lines, frozenset(), rebound=True, of=plants._attention)
     assert any("attend reads init coherence" in v for v in _rejections(report))
