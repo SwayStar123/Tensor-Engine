@@ -407,8 +407,6 @@ lemma reW_sum2 (e₁ e₂ : RE Tag Vec) (i : Fin n) :
 lemma reW_scl {k : ℕ} (σ : (Fin k → ℝ) → ℝ) (ms : Fin k → Tag) (e : RE Tag Vec) (i : Fin n) :
     net.reW W w (.scl σ ms e) i = σ (fun j => net.momW W w (ms j)) * net.reW W w e i := rfl
 
-lemma reW_vmul (v : Vec) (e : RE Tag Vec) (i : Fin n) : net.reW W w (.vmul v e) i = w v i * net.reW W w e i := rfl
-
 lemma reW_cst (r : ℝ) (i : Fin n) : net.reW W w (.cst r) i = r := rfl
 
 variable (hwf : net.WF) {a : Tag}

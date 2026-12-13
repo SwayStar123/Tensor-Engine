@@ -4,6 +4,7 @@
    master theorem's class 𝒜 asks (`Programs/Resampling/Spec.lean`). -/
 import TensorEngine.Core.Tape
 import TensorEngine.OpsReal.Elementwise
+import TensorEngine.Core.Netsor
 import TensorEngine.Proofs.ActLower.Pointwise
 import TensorEngine.Proofs.Programs.Resampling.Spec
 
