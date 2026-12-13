@@ -61,7 +61,7 @@ theorem clock_bound_spec (i : Input) :
   | some p =>
     rcases p with ⟨a,b⟩
     simp only
-    split_ifs <;> simp_all [Certified,Discharged]
+    split_ifs <;> simp_all [Certified,Discharged] <;> grind
 
 /-- The decided clock is claim `adam_clock_bound` (d) at κ = b / a, h₀ = a: on the gaps the one clock gives every
     step (batch B ≥ 1, counts K_n ≥ 1), Adam's corrected step is at most √(clockK κ h₀). The executed step is
@@ -80,7 +80,7 @@ theorem certified_clock_bound {i : Input} (h : Certified i .clock) :
   have hst' : (1 - (a : ℝ)) ^ 2 < 1 - b := by exact_mod_cast hst
   have hκ : (b : ℝ) = (b / a) * a := by field_simp
   have hκ0 : (0 : ℝ) < b / a := div_pos hb ha
-  have hph : b / a * a < 1 := by rw [← hκ]; exact hb1'
+  have hph : (b : ℝ) / a * a < 1 := by rw [← hκ]; exact hb1'
   have hsta : (a : ℝ) < 2 - b / a := by
     by_contra hn
     nlinarith [mul_nonneg ha.le (show 0 ≤ (a : ℝ) - (2 - b / a) by linarith)]
@@ -92,12 +92,16 @@ theorem certified_clock_bound {i : Input} (h : Certified i .clock) :
     hph hsta hε ht (fun n hn => ⟨mul_pos ha (hv n hn).1, by nlinarith [(hv n hn).2]⟩)
     (fun _ _ => ⟨le_rfl, le_rfl⟩) g
   rw [max_self] at key
-  convert key using 4
-  · funext n
+  have e1 : (fun n => 1 - (i.clocks.gaps (a, b) B (K n)).1) = fun n => 1 - a * i.clocks.first.val B (K n) := by
+    funext n
     simp [Clocks.gaps]
-  · funext n
+  have e2 : (fun n => 1 - (i.clocks.gaps (a, b) B (K n)).2) =
+      fun n => 1 - b / a * (a * i.clocks.first.val B (K n)) := by
+    funext n
     simp only [Clocks.gaps, ← hcl]
-    nlinarith
+    rw [← mul_assoc, div_mul_cancel₀ _ ha.ne']
+  rw [e1, e2]
+  exact key
 
 theorem granted_clock (i : Input) : Granted i (clockPremises i) := by
   have hb := clock_bound_spec i
