@@ -47,6 +47,7 @@ lemma h1_piecewise {S : Set (Row l)} (hS : MeasurableSet S) (hθ : θ ∈ S) {A 
       mul_le_mul (by linarith) hpA (by positivity) (by positivity)
     have h2 : CB * (1 + ‖u‖) ^ pB ≤ (CA + CB) * (1 + ‖u‖) ^ (pA + pB) :=
       mul_le_mul (by linarith) hpB (by positivity) (by positivity)
+    dsimp only
     split_ifs
     · exact hA'.trans h1
     · exact hB'.trans h2
