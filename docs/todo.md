@@ -255,9 +255,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     with a Parseval tail) and E Σ√w (binomial series) are enclosures under `softmax_moments`' float bound, refused
     where wider than their tolerance: E Σ√w at n = 2 for score RMS ≥ 1, n = 4 for RMS ≥ 2, n ≤ 16 for RMS ≥ 3 (the
     series' tail at a peaked row decays like degree^-1/2; a moment-problem sandwich on the exact moments of w is the
-    way past), ρ near 1 at RMS ≥ 2. Refused until certified (refereed answers exact, their bounds not usable):
-    pool's shared-Gram stream at logit RMS > 0 (P471's reduction; certificate P475), Sinkhorn's first step (P472's σ²
-    coefficients; a remainder uniform in the iterations, P474). Open: score RMS > 48
+    way past), ρ near 1 at RMS ≥ 2. Refused until certified: the pool's shared-Gram stream at logit RMS > 0 (W_z's
+    E tr(JCJC) certified by P471 + P475, implemented at 4e00843; the value / output readings need E pᵀCp, W_in
+    mixed-level Gram moments: P476). Sinkhorn's first step is certified (`sinkhorn_moments`, P474) only at n = 4,
+    T ≥ 20, eps ≤ 1e-6, logit RMS ≤ 0.05; open: other n, larger RMS, a cotangent J(0) annihilates (copied streams:
+    the logits' gradient is the eps defect alone), its accept decision in the verified core. Open: score RMS > 48
     (refused); top-k `Visibility.mask` → hypergeometric weights. `offset`'s E|x + c| off a Gaussian law is a triangle / Jensen enclosure read at its
     midpoint within `ENCLOSURE_TOLERANCE`, refused wider (tanh + 0.05, shifted sigmoid sums).
     (b) `DRAWN_STEP` (one seeded gradient and its SVD for Muon, polar, Shampoo, SOAP, row / column steps, sign
@@ -680,8 +682,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     hand-scaled norm inputs. `solve._corners` enumerates 2^#free corners where the sign split needs 2^#mixed (F8).
   - Labels: `INIT_KINK_DENSITY` narrowed to singular laws, regime (a) / (b), `FALLING_STEP`'s C_m per filter pair;
     fuzz 34's first-block zero.
-  - Staircase class (stage 1b): `BOX_CORNER_PEAK` reaches no coefficient (`onset.interval_params`), resting on
-    `staircase_feedback`'s `hN` (Verification, onset recurrence in the core).
+  - Staircase class (stage 1b): `BOX_CORNER_PEAK` reaches no coefficient (`onset.interval_params`, `staircase_feedback`).
     DeepSeek-V4.1 is outside the class (H2: 10 eps unsized, e.g. `wgate_c`, `c_norm`, `enc_collapse.fn`): size them.
     B1 C4 analogues of the refused 0 < b2 <= b1^2 (`BetaUniformStep`): Kronecker at total exponent e != 1/2 grows
     at b2^e <= b1; AdEMAMix's slow term at beta3^2 >= beta2 is stated (`ADEMAMIX_SLOW_BOUND`), not refused. Decide each.
@@ -1283,8 +1284,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 Detail: `formalization.md` "Open work by todo item", one heading per number.
 - **Onset recurrence in the core (time-calculus stage 1).** `staircase_feedback` (`Proofs/Core/TimeStep.lean`):
-  - prove `hN`, that the engine's decode and re-encode of a state between rounds leaves every state `round` produces
-    unchanged (stated, not proved);
   - extend `staircase_collapse`'s closure conjunct (grown, history, update) to the upper / attained / bounded marks,
     which the engine's full-state convergence test reads.
 - **Shampoo step bound, general matrices.** `shampoo_step_bound` is proved for gradients diagonal in a common basis;

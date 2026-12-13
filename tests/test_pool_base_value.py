@@ -455,7 +455,8 @@ def test_a_downstream_location_clipped_to_the_pool_premised_end_is_read_as_under
 
 
 def test_random_logits_of_a_shared_input_are_refused():
-    """The first step of values and logits read from one input has no closed form: refused, not read independent."""
-    refusal = "values and logits of one input: the joint law .* no closed form"
+    """The value, output and input-map readings of values and logits read from one input are not derived at random
+    logits: refused, not read independent."""
+    refusal = r"values and logits of one input: random logits: .*E p\^T C p.*none derived"
     with pytest.raises(UnsupportedFirstStepError, match=refusal):
         predict(pool_graph(shared=True), SGD, {"feats": 16, "d": 32, "d2": 64, "block": 4, "classes": 8}, {}, 4, 16)

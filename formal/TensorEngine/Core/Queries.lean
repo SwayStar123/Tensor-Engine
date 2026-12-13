@@ -53,7 +53,8 @@ def proved : List (String × List String) :=
      "Program.schedule_coupled", "Program.schedule_update", "Program.schedule_diffusion", "Program.schedule_eps",
      "Program.schedule_damping", "Program.schedule_premises", "Program.schedule_offset", "Program.offset_sound"]),
    ("time.class", time ["staircase_collapse", "staircase_feedback"]),
-   ("time.round", scale ["sval_neg", "wf_neg", "sval_smul", "wf_smul", "sval_sub", "wf_sub"]),
+   ("time.round", time ["sval_stepOrder", "sval_compact", "sval_merge", "round_roundTrip"] ++
+     scale ["sval_neg", "wf_neg", "sval_smul", "wf_smul", "sval_sub", "wf_sub"]),
    ("time.clock", time ["clock_average", "clock_class", "clock_growing", "clock_batch", "clock_crossing",
      "clock_crossing_moves", "clock_no_average"]),
    ("time.filter", time ["Filter.report_defined", "Filter.report_total", "Filter.report_ratio",
@@ -62,7 +63,7 @@ def proved : List (String × List String) :=
    ("parity", interval ["parity_sound", "parity_odd_expectation"])]
 
 def query (request : String) : Except String String :=
-  let tokens : List String := (request.splitOn " ").filter (!·.isEmpty)
+  let tokens : List String := Protocol.tokens request
   match tokens.head? with
     | some "time.schedule" | some "time.dominant" | some "time.clip" => TimeProgramApi.run.run' tokens
     | some "unit-shift" => ScaleApi.shift.run' tokens.tail

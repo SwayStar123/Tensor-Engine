@@ -10,7 +10,8 @@ readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.11"
-dependencies = ["numpy", "scipy", "highspy==1.15.1"]  # solver certificates record HiGHS pivots; 1.16 changes them
+# solver certificates record HiGHS pivots (1.16 changes them); python-flint: `sinkhorn_moments`' ball arithmetic
+dependencies = ["numpy", "scipy", "highspy==1.15.1", "python-flint==0.9.0"]
 
 [project.optional-dependencies]
 torch = ["torch"]
