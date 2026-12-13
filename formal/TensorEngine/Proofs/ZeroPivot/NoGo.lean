@@ -89,16 +89,16 @@ lemma nogoPlus_run (n : ℕ) : ∀ᵐ W ∂matsLaw 3 n, (nogoPlus.withInput nogo
 
 lemma nogoPlus_success :
     (∀ F : Row 3 × Row 2 → ℝ, H1 (nogoPlus.pop 3).law (nogoPlus.pop 3).θ F →
-      TestRate nogoPlus (fun _ => Set.univ) F ∧ ScalarRate nogoPlus (fun _ => Set.univ) ∧
+      TestRate nogoPlus (fun _ => Set.univ) F ∧ ScalarRate (k := 3) nogoPlus (fun _ => Set.univ) ∧
         ASLimit.{u} nogoPlus F) ∧
     ∀ g : Row 3 → ℝ, Measurable g → PolyBounded g →
       TestRate nogoPlus (fun _ => Set.univ) (fun x => g x.1) ∧
-        ScalarRate nogoPlus (fun _ => Set.univ) ∧ ASLimit.{u} nogoPlus (fun x => g x.1) := by
+        ScalarRate (k := 3) nogoPlus (fun _ => Set.univ) ∧ ASLimit.{u} nogoPlus (fun x => g x.1) := by
   have hc := borel_feedback_constant.{u} nogoZero_constantHyp
   have key (F : Row 3 × Row 2 → ℝ) :
-      (TestRate nogoZero (fun _ => Set.univ) F ∧ ScalarRate nogoZero (fun _ => Set.univ) ∧
+      (TestRate nogoZero (fun _ => Set.univ) F ∧ ScalarRate (k := 3) nogoZero (fun _ => Set.univ) ∧
         ASLimit.{u} nogoZero F) →
-      TestRate nogoPlus (fun _ => Set.univ) F ∧ ScalarRate nogoPlus (fun _ => Set.univ) ∧
+      TestRate nogoPlus (fun _ => Set.univ) F ∧ ScalarRate (k := 3) nogoPlus (fun _ => Set.univ) ∧
         ASLimit.{u} nogoPlus F := fun h =>
     ⟨(testRate_withInput nogoPlus_run nogoPlus_pop _ F).1 h.1,
       (scalarRate_withInput nogoPlus_run nogoPlus_pop _).1 h.2.1,
