@@ -1,5 +1,4 @@
-import TensorEngine.Proofs.Programs.ClipMom.Seed
-import TensorEngine.Proofs.Programs.General.Special
+import TensorEngine.Proofs.Programs.General.X.Reuse
 import TensorEngine.Proofs.Programs.Measurable.RegressionForm
 import TensorEngine.Proofs.StableDegree.Moments.GVar
 import TensorEngine.Proofs.TransposeBounds.Chronology
@@ -373,7 +372,7 @@ theorem measurable_execute {T : ℕ} {n : C → ℕ} (hX : GenX.Meas (paddedInpu
       cropHistory S n ∘ GenX.gvarsT S.mat S.tr (paddedInput S T n) (outerWidth n) k ∘ padWeights S n := funext fun W => by
     simp only [Function.comp, crop_execution S (tr := S.tr) (fun _ _ => rfl) hk n hn, cropWeights_padWeights]
   rw [h]
-  exact (measurable_cropHistory S n).comp ((ClipMom.measurable_gvarsT (mat := S.mat) (tr := S.tr) hX k).comp hpad)
+  exact (measurable_cropHistory S n).comp ((GenX.measurable_gvarsX (mat := S.mat) (tr := S.tr) hX k).comp hpad)
 
 /-- P72 Lemma 6, (21), with the transposes tr of S below T, including singular empirical histories. -/
 theorem resampled_law {T k : ℕ} {n : C → ℕ} (hX : GenX.Meas (paddedInput S T n)) {tr : ℕ → Bool}
@@ -384,7 +383,7 @@ theorem resampled_law {T k : ℕ} {n : C → ℕ} (hX : GenX.Meas (paddedInput S
   let X : GenX.InMap := paddedInput S T n
   let g := GenX.gvarsT S.mat tr X q k
   let r := GenX.resGen S.mat tr X (n := q) k
-  have hg : Measurable g := ClipMom.measurable_gvarsT (mat := S.mat) (tr := tr) hX k
+  have hg : Measurable g := GenX.measurable_gvarsX (mat := S.mat) (tr := tr) hX k
   have hr : Measurable r := GenX.measurable_resGen S.mat tr X hX k
   have hw : Measurable (cropWeights S n) := measurable_pi_iff.2 fun _ => measurable_pi_apply _
   have hexec : Measurable (fun W => execute S n W k) := measurable_execute S hX hn hk

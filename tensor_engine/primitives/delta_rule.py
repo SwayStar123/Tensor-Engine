@@ -38,6 +38,7 @@ from ..graph import AVERAGED, DENSE, Dim, Graph, Tensor
 from ..objectives import CROSS_ENTROPY
 from ..defn import rules as exponents
 from ..defn import term
+from .base import term_for
 from .base import (Accumulation, Dependence, Primitive, backward_cuts,
                    kept_inputs, read_through, upstream_fact)
 from ..errors import DerivationError
@@ -405,7 +406,7 @@ class DeltaRule(Primitive):
         from ..defn.contractions import summed
         from .base import backward_coherence, backward_sum, gradient_formed
 
-        definition = self.defn(op)
+        definition = term_for(self, op)
         scan = definition.out
         memory = self.dependence(op).averaged
         forward, backward = accumulate.sites(self, op, d, definition, gradient_formed)

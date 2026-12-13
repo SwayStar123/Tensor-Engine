@@ -12,7 +12,7 @@
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.Limits.Netsor
+import TensorEngine.Proofs.Limits.GaussianRows
 import TensorEngine.Proofs.Programs.Transpose.LocPL
 import TensorEngine.Proofs.StableDegree.Transfer
 

@@ -92,7 +92,8 @@ class Reading:
             y = cell.build(graph, label, factor, *xs)
             from ..primitives import of
             op = y.producer
-            definition = of(op).defn(op)
+            from ..primitives.base import term_for
+            definition = term_for(of(op), op)
             require(op.inputs == xs and y.dims == dims(t) and agrees(cell, definition.out, op, factor),
                     t, "the same computation and labelled axes in the expanded definition")
             from .rules import instantiate

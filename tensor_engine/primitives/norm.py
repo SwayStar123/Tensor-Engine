@@ -21,6 +21,7 @@ from ..overlap import Carry, Role
 from ..defn.scalar import machine_epsilon
 from ..defn import accumulate, normalise as radial, term
 from ..defn import rules as exponents
+from .base import term_for
 from .base import BaseValue, Dependence, FloorRows, InitRows, Primitive, RowMultiple, constant_start, couples_slots
 
 
@@ -235,7 +236,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
             why, ray = reason
             where = f" on ray {ray}" if ray else ""
             undeclared(op.kind, f"{BOUNDED_CENTRED_SHARE.name}{where}: {why}")
-        forward, backward = accumulate.sites(self, op, d, self.defn(op), gradient_formed)
+        forward, backward = accumulate.sites(self, op, d, term_for(self, op), gradient_formed)
         sums = []
         for t, site in forward:
             law = accumulate.coherence(t)

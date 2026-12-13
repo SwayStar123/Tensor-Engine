@@ -553,6 +553,12 @@ def place (t : Term) (out i : Nat) (axes : List Nat) : Option (Rat × Rat) := do
   let offset : Nat := ((parts.take i).map (·.base)).sum
   return ((offset : Rat) / d.base, ((offset + own.base : Nat) : Rat) / d.base)
 
+/-- A size recorded as an integer number of groups with the same divisor in both endpoints. -/
+def wholeCut (s : Size) (lo hi : Rat) : Bool :=
+  match s with
+  | .mul (.lit k) _ => 0 < k && (lo * k).den == 1 && (hi * k).den == 1
+  | _ => false
+
 /-- Equal-width sibling crops tile the whole source. At any shape where all those crops
     execute, their rounded boundaries telescope to the input length. -/
 def tiled (parts : List (Rat × Rat)) (lo hi : Rat) : Bool :=
@@ -569,7 +575,7 @@ def feature (t : Term) (r : Reach) (y : Dims) (d : String) (l : Nat) : Option Fe
       let (a,b) ← cut l f
       let axis := labelOf t l
       guard ((axis.scale == 1 && axis.base > 0 &&
-              (a * axis.base).den == 1 && (b * axis.base).den == 1) || tiled axis.tiles a b)
+              (a * axis.base).den == 1 && (b * axis.base).den == 1) || wholeCut axis.extent a b || tiled axis.tiles a b)
       pure ("take", w, a, b)
     | [.apply _ (.part w i axes) (.output v)] => do
       guard (w == v)

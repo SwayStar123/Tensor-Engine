@@ -65,7 +65,7 @@ lemma resRows_agree_outside_pivot {S : Set ℕ} {t k n : ℕ}
             GenX.ansStepS P.mat P.tr P.input H (lastCol E') := by
         have hlast : lastCol E = lastCol E' := funext fun i => hE i (Fin.last j) hne
         have hM : P.mat j ≠ P.mat t := by
-          rw [((GenX.cls_eq_opp_iff P.mat P.tr).1 hs.opposite.2).1]
+          rw [((cls_eq_opp_iff P.mat P.tr).1 hs.opposite.2).1]
           exact hs.noReuse j (lt_of_le_of_ne (not_lt.mp hjt) hne.symm) hj
         have hstepAns : GenX.ansStepS P.mat P.tr P.input G (lastCol E) =
             GenX.ansStepS P.mat P.tr P.input H (lastCol E') := by
@@ -95,10 +95,10 @@ lemma resRows_agree_outside_pivot {S : Set ℕ} {t k n : ℕ}
       · intro l
         refine Fin.lastCases ?_ (fun a => ?_) l
         · intro hne i
-          simp only [Program.resRows, StableDeg.resGen_succ, Fin.snoc_last]
+          simp only [Program.resRows, GenX.resGen_succ, Fin.snoc_last]
           exact congrFun (hstep hne).1 i
         · intro hne i
-          simp only [Program.resRows, StableDeg.resGen_succ, Fin.snoc_castSucc]
+          simp only [Program.resRows, GenX.resGen_succ, Fin.snoc_castSucc]
           exact hpref.1 a hne i
       · intro l
         refine Fin.lastCases ?_ (fun a => ?_) l
@@ -121,7 +121,7 @@ lemma resGen_firstCols {n j k : ℕ} (hjk : j ≤ k) (E : Fin n → Row k) :
         StableDeg.firstCols h (initCol E) := rfl
     rw [hf, ← ih (initCol E)]
     funext i a
-    simp only [Program.resRows, StableDeg.resGen_succ]
+    simp only [Program.resRows, GenX.resGen_succ]
     exact Fin.snoc_castSucc _ _ (Fin.castLE h a)
 
 /-- The answer at any earlier use is its fresh Gaussian column, projected and pivot-masked. -/
@@ -163,7 +163,7 @@ private lemma newCoord_sub_pivot_congr {n t : ℕ} (G : Fin n → Row t) (a b : 
   let coef := cholRec c (GenX.empGram P.input G) t
   let rest (v : ℕ → Row n) (j : ℕ) : Row n :=
     ∑ i : Fin j, if c i = oppClass P.mat P.tr j then
-      dot (v i) (GenX.qd c P.input G j) • GenX.qd c P.input G i else 0
+      dotProduct (v i) (GenX.qd c P.input G j) • GenX.qd c P.input G i else 0
   have hrest (j : ℕ) (hj : j ≤ t) : rest a j = rest b j := by
     unfold rest
     exact Finset.sum_congr rfl fun i _ => by rw [h i (i.isLt.trans_le hj)]
@@ -233,12 +233,12 @@ lemma checkColumn_omit {k n t : ℕ} (ht : t < k) (E E' : Fin n → Row k)
     have hrow : GenX.colOf (P.resRows (t + 1) n U) t =
         GenX.newCoord P.mat P.tr P.input (P.resRows t n (initCol U)) (P.resAnswer U) := by
       funext i
-      simp only [Program.resRows, StableDeg.resGen_succ, GenX.colOf, dite_eq_left (Nat.lt_succ_self t)]
+      simp only [Program.resRows, GenX.resGen_succ, GenX.colOf, dite_eq_left (Nat.lt_succ_self t)]
       exact Fin.snoc_last _ _
     have hp := (gs_congr (cls P.mat P.tr)
       (x := GenX.xin P.input (P.resRows (t + 1) n U))
       (x' := GenX.xin P.input (P.resRows t n (initCol U))) t
-        fun a ha => StableDeg.xin_resGen_succ P.mat P.tr ha U).2.2.1
+        fun a ha => GenX.xin_resGen_succ P.mat P.tr ha U).2.2.1
     unfold Program.checkColumn Program.resPivot
     rw [hrow, hp]
   rw [he F, he H, ← hinit]

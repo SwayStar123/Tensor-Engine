@@ -10,7 +10,6 @@
    `RankStableOpp` fails too (`not_rankStableOpp`); only the jointly pseudo-Lipschitz theorem covers that program. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.NoRank.Opp
-import TensorEngine.Proofs.Programs.NonSmooth.NoAtom
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset
 

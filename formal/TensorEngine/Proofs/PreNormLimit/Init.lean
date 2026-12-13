@@ -12,16 +12,11 @@
    Scope. (E1) holds for l < L: the instruction `iM L T L 0` is the output moment `iO 0` (the program has no norm moment
    at the readout), whose limit is E v_0 x_L^0 = 0, not q_L. The law of the stream (E2) holds for every l ≤ L and every
    MEASURABLE test function (no integrability or growth needed: both sides are integrals against the same law). -/
-import Mathlib.Analysis.Real.Sqrt
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
+import TensorEngine.Proofs.Limits.MLP
 import TensorEngine.Proofs.PreNormLimit.Depth
 import TensorEngine.Proofs.PreNormLimit.Order
 import TensorEngine.Proofs.PreNormLimit.Prog
-import TensorEngine.Proofs.Programs.Degenerate.FrozenDefs
-import TensorEngine.Proofs.Programs.General.Algebra
-import TensorEngine.Proofs.Programs.General.X.MlpStep
 import TensorEngine.Proofs.Programs.Stability.Tail
 
 open MeasureTheory ProbabilityTheory

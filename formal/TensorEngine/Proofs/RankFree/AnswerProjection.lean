@@ -52,7 +52,7 @@ lemma projection_exp_bound {r : ℕ} (hr : 0 < r) (hn : 0 < n) (p : ℕ)
 lemma projection_coefficient_tail (hX : GenX.Meas X) {s t r : ℕ} (ht : t < s) (hs : s < K)
     (hr : 0 < r) (hn : 0 < n) (p : ℕ) :
     Limits.weightLaw n K {E |
-      (n : ℝ) < |dot (GenX.qd (cls mat tr) X
+      (n : ℝ) < |dotProduct (GenX.qd (cls mat tr) X
         (GenX.resGen mat tr X s (fun i j => eg (E i) j)) t) (GenX.colOf E s)| ^ (2 * r)} ≤
       (2 * 2 ^ (p * r) * (Nat.factorial (p * r) : ℝ≥0∞)) / (n : ℝ≥0∞) ^ p := by
   let R : ℝ := (n : ℝ) ^ (((2 * r : ℕ) : ℝ)⁻¹)
@@ -61,7 +61,7 @@ lemma projection_coefficient_tail (hX : GenX.Meas X) {s t r : ℕ} (ht : t < s) 
   have hRp : R ^ (2 * r) = n := Real.rpow_inv_natCast_pow hnR.le (by omega)
   let take := StableDeg.firstCols (n := n) (Nat.succ_le_of_lt hs)
   let u (E : Fin n → Row s) := GenX.qd (cls mat tr) X (GenX.resGen mat tr X s E) t
-  let S : Set (Fin n → Row (s + 1)) := {E | R ≤ |dot (u (initCol E)) (lastCol E)|}
+  let S : Set (Fin n → Row (s + 1)) := {E | R ≤ |dotProduct (u (initCol E)) (lastCol E)|}
   have hu : Measurable u := StableDeg.measurable_qd_resGen mat tr hX s t
   have hS : MeasurableSet S := measurableSet_le measurable_const
     (GenX.measurable_dot_of (hu.comp (measurable_initCol n s)) (StableDeg.measurable_lastCol n s)).abs
@@ -75,7 +75,7 @@ lemma projection_coefficient_tail (hX : GenX.Meas X) {s t r : ℕ} (ht : t < s) 
       funext i
       simp only [take, lastCol, StableDeg.firstCols, GenX.colOf, dite_eq_left hs]
       rfl
-    change R ≤ |dot (u (initCol (take E))) (lastCol (take E))|
+    change R ≤ |dotProduct (u (initCol (take E))) (lastCol (take E))|
     rw [ha, hb]
     apply le_of_lt
     apply lt_of_pow_lt_pow_left₀ (2 * r) (abs_nonneg _)
@@ -90,7 +90,7 @@ lemma projection_coefficient_tail (hX : GenX.Meas X) {s t r : ℕ} (ht : t < s) 
 lemma step_unmasked_answer_moments {s r : ℕ} (G : Fin n → Row s) (e : Row n) (hr : 0 < r) :
     mom (2 * r) (GenX.projOut mat tr X G (oppClass mat tr s) s e) ≤
       ((s : ℝ) + 1) ^ (2 * r - 1) * (mom (2 * r) e +
-        ∑ t ∈ Finset.range s, dot (GenX.qd (cls mat tr) X G t) e ^ (2 * r) / n) := by
+        ∑ t ∈ Finset.range s, dotProduct (GenX.qd (cls mat tr) X G t) e ^ (2 * r) / n) := by
   unfold GenX.projOut
   refine (StableDeg.mom_sub_sum_le_sharp e Finset.univ _ hr).trans ?_
   rw [Finset.card_univ, Fintype.card_fin, Finset.sum_range]

@@ -1,6 +1,7 @@
 import Mathlib.Probability.StrongLaw
 import TensorEngine.Proofs.CLT.VectorDelta
 import TensorEngine.Proofs.Coefficients.ActSups
+import TensorEngine.Proofs.Programs.Rate.DominatedEnvelope
 import TensorEngine.Proofs.Routing
 import TensorEngine.Proofs.TP4bLimits.Mu.ShallowRecursion
 
@@ -829,118 +830,6 @@ theorem relative_first_error (c : AdamMlp.Cfg) (he : c.ε = 0) (hη : 0 < c.η)
   filter_upwards [eventually_gt_atTop (0 : ℕ)] with n hn
   exact ae_of_all _ fun ω => mul_div_mul_left _ _ (Real.sqrt_pos.mpr (Nat.cast_pos.mpr hn)).ne'
 
-/-- An iid average can use a shared vanishing scalar, even when it is computed from the same sample. -/
-private theorem parametric_avg (f : ℝ × Seed 2 → ℝ) (hf : Measurable f)
-    (H : Seed 2 → ℝ) (hH : Measurable H) (hI : Integrable H (stdPi 2))
-    (hb : ∀ r z, |f (r,z)| ≤ H z) (hc : ∀ᵐ z ∂stdPi 2, Continuous (fun r => f (r,z)))
-    (r : ℕ → (ℕ → Seed 2) → ℝ) (hrm : ∀ n, Measurable (r n))
-    (hr : TendstoInMeasure nestedLaw r atTop (fun _ => 0)) :
-    TendstoInMeasure nestedLaw (fun n ω => avg (fun z => f (r n ω,z)) n ω) atTop
-      (fun _ => ∫ z, f (0,z) ∂stdPi 2) := by
-  classical
-  let F (ω : ℕ → Seed 2) (n : ℕ) := avg (fun z => f (r n ω,z)) n ω
-  have hme (n : ℕ) : Measurable (fun ω => F ω n) :=
-    (Finset.measurable_sum _ fun (i : Fin n) _ => hf.comp
-      ((hrm n).prodMk (measurable_pi_apply (i : ℕ)))).div_const _
-  let u (m : ℕ) : ℝ := 1 / ((m : ℝ) + 1)
-  have hu : Tendsto u atTop (𝓝 0) := tendsto_one_div_add_atTop_nhds_zero_nat
-  let B (j m : ℕ) : Set (Seed 2) := {z | ∃ q : ℚ, |(q : ℝ)| < u m ∧
-    u j < |f (q,z) - f (0,z)|}
-  have hB (j m : ℕ) : MeasurableSet (B j m) := by
-    change MeasurableSet {z | ∃ q : ℚ, _}
-    simp only [Set.ofPred_exists]
-    refine MeasurableSet.iUnion fun q => ?_
-    by_cases hq : |(q : ℝ)| < u m
-    · simp only [hq, true_and]
-      exact measurableSet_lt measurable_const
-        ((hf.comp (measurable_const.prodMk measurable_id)).sub
-          (hf.comp (measurable_const.prodMk measurable_id))).abs
-    · simp [hq]
-  let tail (j m : ℕ) := (B j m).indicator (fun z => 2 * H z)
-  have ht (j m : ℕ) : Integrable (tail j m) (stdPi 2) := (hI.const_mul 2).indicator (hB j m)
-  have htm (j m : ℕ) : Measurable (tail j m) := (hH.const_mul 2).indicator (hB j m)
-  have hnon (z : Seed 2) : 0 ≤ H z := (abs_nonneg _).trans (hb 0 z)
-  have hlim (j : ℕ) : Tendsto (fun m => ∫ z, tail j m z ∂stdPi 2) atTop (𝓝 0) := by
-    have hj : 0 < u j := by dsimp [u]; positivity
-    have hbound (m : ℕ) : ∀ᵐ z ∂stdPi 2, ‖tail j m z‖ ≤ 2 * H z := by
-      refine ae_of_all _ fun z => ?_
-      by_cases hz : z ∈ B j m
-      · simp only [tail, Set.indicator_of_mem hz, Real.norm_eq_abs]
-        rw [abs_of_nonneg (mul_nonneg (by norm_num) (hnon z))]
-      · simp only [tail, Set.indicator_of_notMem hz, norm_zero]
-        exact mul_nonneg (by norm_num) (hnon z)
-    have ha : ∀ᵐ z ∂stdPi 2, Tendsto (fun m => tail j m z) atTop (𝓝 0) := by
-      filter_upwards [hc] with z hcz
-      obtain ⟨δ,hδ,hcδ⟩ := (Metric.continuousAt_iff.mp (hcz.continuousAt (x := 0))) (u j) hj
-      apply (tendsto_const_nhds (x := (0 : ℝ))).congr'
-      filter_upwards [hu.eventually_lt_const hδ] with m hm
-      have hz : z ∉ B j m := by
-        rintro ⟨q,hq,hbad⟩
-        have hq' : dist (q : ℝ) 0 < δ := by
-          rw [Real.dist_eq, sub_zero]
-          exact hq.trans hm
-        exact (not_lt_of_ge (le_of_lt (hcδ hq'))) (by simpa [Real.dist_eq] using hbad)
-      simp [tail, hz]
-    simpa using tendsto_integral_of_dominated_convergence (fun z => 2*H z)
-      (fun m => (htm j m).aestronglyMeasurable) (hI.const_mul 2) hbound ha
-  have hfm : Measurable (fun z : Seed 2 => f (0,z)) := hf.comp (measurable_const.prodMk measurable_id)
-  have hfi : Integrable (fun z : Seed 2 => f (0,z)) (stdPi 2) :=
-    hI.mono' hfm.aestronglyMeasurable (ae_of_all _ fun z => by simpa only [Real.norm_eq_abs] using hb 0 z)
-  have hcoord : ∀ᵐ ω ∂nestedLaw, ∀ k : ℕ, Continuous (fun t => f (t,ω k)) :=
-    ae_all_iff.2 fun k => by
-      have h := (measurePreserving_eval_infinitePi (fun _ : ℕ => stdPi 2) k).quasiMeasurePreserving.ae hc
-      exact h
-  have hLL := ae_all_iff.2 fun j => ae_all_iff.2 fun m => avg_ae _ (htm j m) (ht j m)
-  apply (exists_seq_tendstoInMeasure_atTop_iff (fun n => (hme n).aestronglyMeasurable)).2
-  intro ns hns
-  obtain ⟨ks,hks,hrk⟩ := (exists_seq_tendstoInMeasure_atTop_iff
-    (fun n => (hrm n).aestronglyMeasurable)).1 hr ns hns
-  refine ⟨ks,hks,?_⟩
-  filter_upwards [hrk, hLL, hcoord, avg_ae _ hfm hfi] with ω hw hll hcont hav
-  let N := fun i => ns (ks i)
-  have hN : Tendsto N atTop atTop := hns.tendsto_atTop.comp hks.tendsto_atTop
-  apply Metric.tendsto_atTop.mpr
-  intro ε hε
-  have hε4 : 0 < ε/4 := by linarith
-  obtain ⟨j,hj⟩ := (hu.eventually_lt_const hε4).exists
-  obtain ⟨m,hm⟩ := ((hlim j).eventually_lt_const hε4).exists
-  have hu' : 0 < u m := by dsimp [u]; positivity
-  have hr' : ∀ᶠ i in atTop, |r (N i) ω| < u m := by
-    have hw' : Tendsto (fun i => |r (N i) ω|) atTop (𝓝 0) := by simpa using hw.abs
-    exact hw'.eventually_lt_const hu'
-  have ha' := ((hll j m).comp hN).eventually_lt_const (lt_trans hm (by linarith : ε/4 < ε/2))
-  have hf' := Metric.tendsto_nhds.mp (hav.comp hN) (ε/4) hε4
-  apply Filter.eventually_atTop.1
-  filter_upwards [hr', ha', hf', hN.eventually (eventually_gt_atTop 0)] with i hi ha hf0 hn
-  have hdiff (k : Fin (N i)) : |f (r (N i) ω, ω k) - f (0,ω k)| ≤ u j + tail j m (ω k) := by
-    by_cases hk : ω k ∈ B j m
-    · have hpos : 0 ≤ u j := by dsimp [u]; positivity
-      simp only [tail, Set.indicator_of_mem hk]
-      linarith [abs_sub (f (r (N i) ω,ω k)) (f (0,ω k)),
-        hb (r (N i) ω) (ω k), hb 0 (ω k)]
-    · simp only [tail, Set.indicator_of_notMem hk, add_zero]
-      by_contra! hbad
-      let O : Set ℝ := {x | |x| < u m ∧ u j < |f (x,ω k) - f (0,ω k)|}
-      have hop : IsOpen O := (isOpen_lt continuous_abs continuous_const).inter
-        (isOpen_lt continuous_const (((hcont k).sub continuous_const).abs))
-      obtain ⟨q,hq⟩ := Rat.denseRange_cast.exists_mem_open hop
-        (show O.Nonempty from ⟨r (N i) ω, hi, hbad⟩)
-      exact hk ⟨q,hq⟩
-  have hnr : 0 < (N i : ℝ) := Nat.cast_pos.mpr hn
-  have habs : |F ω (N i) - avg (fun z => f (0,z)) (N i) ω| ≤ u j + avg (tail j m) (N i) ω := by
-    simp only [F, avg, ← sub_div, ← Finset.sum_sub_distrib, abs_div, abs_of_pos hnr]
-    apply (div_le_iff₀ hnr).2
-    calc
-      _ ≤ _ := Finset.abs_sum_le_sum_abs _ _
-      _ ≤ _ := Finset.sum_le_sum fun k _ => hdiff k
-      _ = _ := by
-        simp only [Finset.sum_add_distrib, Finset.sum_const, Finset.card_univ, Fintype.card_fin,
-          nsmul_eq_mul]
-        field_simp [hnr.ne'] <;> ring
-  rw [Real.dist_eq] at hf0 ⊢
-  simp only [Function.comp_apply] at ha hf0
-  exact (abs_sub_le (F ω (N i)) (avg (fun z => f (0,z)) (N i) ω) _).trans_lt (by linarith)
-
 private theorem two_bound (c : AdamMlp.Cfg) (he : c.ε = 0) (h₂ : 0 < c.β₂) (h₂' : c.β₂ < 1) :
     ∃ K : ℝ, 0 ≤ K ∧ ∀ g : Fin 2 → ℝ, |AdamMlp.adS c g| ≤ K := by
   let C := ∑ j, |AdamMlp.wa c 2 j| / Real.sqrt (AdamMlp.wd c 2 j)
@@ -965,7 +854,7 @@ private def template (c : AdamMlp.Cfg) (s : ℝ) (p : ℝ × Seed 2) : ℝ :=
 private theorem template_avg (c : AdamMlp.Cfg) (he : c.ε = 0)
     (h₁ : 0 ≤ c.β₁) (h₁' : c.β₁ < 1) (h₂ : 0 < c.β₂) (h₂' : c.β₂ < 1)
     (hη : 0 < c.η) (s : ℝ) (hs : s = 1 ∨ s = -1) (r : ℕ → (ℕ → Seed 2) → ℝ)
-    (hrm : ∀ n, Measurable (r n)) (hr : TendstoInMeasure nestedLaw r atTop (fun _ => 0)) :
+    (hr : TendstoInMeasure nestedLaw r atTop (fun _ => 0)) :
     TendstoInMeasure nestedLaw (fun n ω => avg (fun z => template c s (r n ω,z)) n ω) atTop
       (fun _ => center c.η (c.η * lastGain c * s)) := by
   have hsp := softplus_diff.continuous.measurable
@@ -1047,8 +936,24 @@ private theorem template_avg (c : AdamMlp.Cfg) (he : c.ε = 0)
       (r := fun _ => 0) (t := fun _ => 1) tendsto_const_nhds (Eventually.of_forall fun _ => zero_lt_one)
       s hs (z 0,z 1) hne
     simpa [template, contribution] using (tendsto_nhds_unique tendsto_const_nhds h)
-  rw [← hmean]
-  exact parametric_avg _ hf _ hH.1 hi bound hc r hrm hr
+  have hm (t : ℝ) : Measurable (fun z : Seed 2 => template c s (t,z)) :=
+    hf.comp (measurable_const.prodMk measurable_id)
+  obtain ⟨D, hDm, hDi, hdom, hd⟩ := Rate.exists_integrable_envelope
+    (F := fun t z => template c s (t,z)) hm hH.1 hi bound hc 0
+  have ll (g : Seed 2 → ℝ) (hg : Measurable g) (hgi : Integrable g (stdPi 2)) :
+      CvP (fun _ => nestedLaw) (avg g) (∫ z, g z ∂stdPi 2) := by
+    have h := tendstoInMeasure_of_tendsto_ae (fun n =>
+      ((Finset.measurable_sum _ fun i _ => hg.comp (measurable_pi_apply (i : Fin n).val)).div_const
+        (n : ℝ)).aestronglyMeasurable) (avg_ae g hg hgi)
+    simpa only [CvP, avg, Real.dist_eq, Function.comp_apply] using tendstoInMeasure_iff_dist.mp h
+  have hbase := ll _ (hm 0) (hi.mono' (hm 0).aestronglyMeasurable
+    (ae_of_all _ fun z => by simpa only [Real.norm_eq_abs] using bound 0 z))
+  rw [← hmean, tendstoInMeasure_iff_dist]
+  simp only [Real.dist_eq]
+  refine Rate.lln_envelope Rate.rateIdeal_probRate (μ := fun _ => nestedLaw)
+    (F := fun t z => template c s (t,z)) (θ₀ := 0) (D := D) hdom hd (fun _ ω i => ω i) r
+    hbase (fun j => ll _ (hDm j) (hDi j)) ?_
+  simpa only [Rate.ProbRate, dist_eq_norm] using tendstoInMeasure_iff_dist.mp hr
 
 private def branchPrediction (c : AdamMlp.Cfg) (n : ℕ) (ω : ℕ → Seed 2) : ℝ :=
   let a := c.η * lastGain c
@@ -1063,18 +968,13 @@ theorem second_tracks_branch (c : AdamMlp.Cfg) (he : c.ε = 0) (hη : 0 < c.η)
   let a := c.η * lastGain c
   let χ := errorAt c.η
   let r (n : ℕ) (ω : ℕ → Seed 2) := χ (prediction c 0 n ω) / χ (prediction c 1 n ω)
-  have herr : Measurable χ := by
-    show Measurable fun z : ℝ => z^2 * (z - center 0 c.η)
-    fun_prop
-  have hm (n : ℕ) : Measurable (r n) := (herr.comp (measurable_prediction c n 0)).div
-    (herr.comp (measurable_prediction c n 1))
   have ht := template_avg c he h₁.le h₁' h₂ h₂' hη
   have hr := relative_first_error c he hη h₁'.ne h₂'.ne
   let P (s : ℝ) (n : ℕ) (ω : ℕ → Seed 2) := avg (fun z => template c s (r n ω,z)) n ω
   have hP : TendstoInMeasure nestedLaw (P 1) atTop (fun _ => center c.η a) := by
-    simpa only [P, a, mul_one] using ht 1 (Or.inl rfl) r hm hr
+    simpa only [P, a, mul_one] using ht 1 (Or.inl rfl) r hr
   have hM : TendstoInMeasure nestedLaw (P (-1)) atTop (fun _ => center c.η (-a)) := by
-    simpa only [P, a, mul_neg_one] using ht (-1) (Or.inr rfl) r hm hr
+    simpa only [P, a, mul_neg_one] using ht (-1) (Or.inr rfl) r hr
   have hmB (n : ℕ) : Measurable (branchPrediction c n) := Measurable.ite
     (measurableSet_lt measurable_const ((Finset.measurable_sum _ fun i _ =>
       (contribution_pb 0 c.η).1.comp (measurable_pi_apply (i : Fin n).val)).div_const _))

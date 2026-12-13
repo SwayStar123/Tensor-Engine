@@ -12,6 +12,7 @@ from ..assumptions import Stated
 from ..errors import DerivationError
 from ..exponents import leading
 from ..graph import Dim, Graph, Op, Tensor
+from .base import term_for
 from .base import MOVES_COORDINATES, Dependence, Primitive, attr_axes, own_sum, pairwise_contractions
 from .dependence import Gather
 
@@ -44,7 +45,7 @@ def _lead_source(t):
     """Trace a trailing-feature map to the tensor supplying its leading axes."""
     from . import of
     while (op := t.producer) is not None and len(op.inputs) == 1:
-        defn = of(op).defn(op)
+        defn = term_for(of(op), op)
         nodes = term.walk(defn.out)
         inputs = [n for n in nodes if isinstance(n, term.Input)]
         if len(inputs) != 1:

@@ -16,6 +16,7 @@ from fractions import Fraction
 from .. import constants
 from ..assumptions import Stated
 from ..init_law import InitLaw
+from .memo import fact
 from ..exponents import ONE
 from ..primitives.base import finite_keys, fresh_use, init_value, unknown_value, weight_std
 from . import contractions, term as t
@@ -185,6 +186,7 @@ class Radial:
             not op.param.zero_init and unknown_value(op) is None)
 
 
+@fact
 def radial(y) -> Radial | None:
     r = statistic(y)
     return r if r and isinstance(r.source, t.Input) else None

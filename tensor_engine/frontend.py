@@ -9152,14 +9152,18 @@ class _Builder:
             tensor = self.g.reshape(tensor, tensor.dims, n.name + "_tokens", order=order)
         return Value(self.g.reshape(tensor, self.feat_dims(axes), n.name), axes)
 
-    def kept_fraction(self, n, src, k: int, starts: tuple, stops: tuple) -> tuple[Fraction, Fraction]:
+    def kept_fraction(self, n, src, k: int, dim: Dim, starts: tuple, stops: tuple) -> tuple[Fraction, Fraction]:
         """Require identical fractional slice bounds across builds."""
         sizes = self.sizes(src, k)
         fractions = {(Fraction(a, s), Fraction(b, s)) for a, b, s in zip(starts, stops, sizes)}
         if len(fractions) != 1:
             raise FrontendError(f"{n.name}: the slice keeps a different part of its axis in different builds "
                                 f"({sorted(fractions)}); only a fixed fraction of the axis is supported")
-        return fractions.pop()
+        lo, hi = fractions.pop()
+        if dim is not None and dim.size.powers:
+            units = self.g.counts.multiples
+            units[dim.name] = math.lcm(units.get(dim.name, 1), lo.denominator, hi.denominator)
+        return lo, hi
 
     def standard_layout(self, x: Value) -> bool:
         """Whether x is laid out as the executor's arrays: (batch, positions, *features)."""
@@ -9772,7 +9776,7 @@ class _Builder:
                         raise FrontendError(f"{n.name}: a strided slice of a feature axis is not supported")
                     executor_axis = sum(axis.role == "feat" for axis in x.axes[:i])
                     select[executor_axis] = self.kept_fraction(
-                        n, n.args[0], i, tuple(a for a, _, _ in bounds), tuple(b for _, b, _ in bounds))
+                        n, n.args[0], i, x.axes[i].dim, tuple(a for a, _, _ in bounds), tuple(b for _, b, _ in bounds))
                 i += 1
             else:
                 if x.axes[i].role == "feat":
@@ -10178,7 +10182,7 @@ class _Builder:
             nonsingleton_positions = sum(
                 axis.role == "pos" and any(size != 1 for size in self.sizes(source, k))
                 for k, axis in enumerate(src.axes))
-            kept = {executor_axis: self.kept_fraction(n, source, dim, starts, stops)}
+            kept = {executor_axis: self.kept_fraction(n, source, dim, src.axes[dim].dim, starts, stops)}
             if nonsingleton_positions <= 1:
                 select = kept
             elif src.physical_axes is not None and src.physical_axes[-1] != "feat":

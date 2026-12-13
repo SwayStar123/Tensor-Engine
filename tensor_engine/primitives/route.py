@@ -58,6 +58,7 @@ from ..defn import reads, selection, term
 from ..defn import rules as exponents
 from ..rulelang import semantics
 from ..sde import Exposure
+from .base import term_for
 from .base import (ALL, LOCAL, PARAM, POSITIVE, Dependence, Primitive,
                    entry_floor)
 
@@ -381,7 +382,7 @@ class Route(Primitive):
         from .base import Accumulation, backward_sum, derived_factor, gradient_formed
 
         scores, values = (x.name for x in op.inputs)
-        forward, backward = accumulate.sites(self, op, d, self.defn(op), gradient_formed)
+        forward, backward = accumulate.sites(self, op, d, term_for(self, op), gradient_formed)
         sums = []
         for t, site in forward:
             if isinstance(t, term.Red):
@@ -926,7 +927,7 @@ def carried_selections(graph: Graph, over: Dim) -> dict[int, Op | str]:
                 local = prim.local_along(user, over, index)
                 if isinstance(local, str):
                     local = local in unseen[user.output.name]
-                if local is False and not reads.covers_members(user, prim.defn(user), index, over):
+                if local is False and not reads.covers_members(user, term_for(prim, user), index, over):
                     local = None
                 if local is None:
                     raise DerivationError(f"{user.output.name}: {user.kind} does not determine whether its input {index} "

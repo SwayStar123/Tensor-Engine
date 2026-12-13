@@ -1,5 +1,4 @@
 """Physical output layouts of labelled terms."""
-from ..graph import conv_extent
 from ..physical_layout import factors, fixed_extent
 from . import contractions, pointwise, term
 
@@ -180,8 +179,6 @@ def _windows(ix, source):
             result.append(fixed_extent(_extent(ix.window.extent, {ix.axis: (n,)})))
         elif lo != hi:
             return None
-        elif len(frames) == 1:
-            result.append(conv_extent(n, k, s, lo, d))
         else:
             result.append(("conv", n, k, s, lo, d))
     return tuple(result)

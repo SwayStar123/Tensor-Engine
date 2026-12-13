@@ -1,7 +1,7 @@
 /- The zero-set op's protocol (`Core/Api.lean` dispatches `vanish` here; `Core/Vanish.lean` checks).
 
    `vanish <ninstr> <instr>… <k> <G> <npts> <n_0> … <n_(npts-1)>` answers `none`, `simple` or `undecided <n_i>…`:
-   slot k's zeros on [−8, 8] over the cells [n_i, n_(i+1)]·2^−G, the program as in `quad` (`Core/GaussApi.lean`);
+   slot k's zeros on [−8, 8] over the cells [n_i, n_(i+1)]·2^−G, the program as in `quad` (`Core/GaussApi.lean`) without parameters;
    `undecided` lists the left ends of the cells neither enclosure decided (where the caller refines). -/
 import TensorEngine.Core.GaussApi
 import TensorEngine.Core.Vanish
@@ -18,7 +18,7 @@ def openCells (G : Nat) (p : List Instr) (k : Nat) : Int → List Int → List I
 def run : Parser String := do
   let op ← token
   if op != "vanish" then throw s!"unknown op '{op}'"
-  let prog ← program
+  let prog ← program 0
   let k ← slot prog
   let (G, pts) ← grid
   match ← StateT.lift (vanish prog k G pts), pts with

@@ -176,6 +176,8 @@ Builds, tests, Lean, derivations, benchmarks and long jobs run in a Boat sandbox
   the current one is in `docs/todo.md`); `tests/test_file_times.py` fails a scheduling unit above 1,200 s and a
   projected `-n 14` run above 1 h. Splitting
   work into scheduling units within that one run (per test, per case, the rulecheck corpus's shards) is not sharding.
+  A change's verification short of the whole suite is its touched test files plus `tests/test_behaviour_dump.py`
+  (every derivation golden, the release replicas' included), at the head that merges.
 - Every test names the shipped behaviour it protects (coefficients, refusals, stated assumptions, public API, generated
   Lean/claims currency) and no cheaper test protects it already; otherwise it is deleted. Not tests: tests of test-only
   code no rule here relies on (the scheduler and caches the suite runs on keep theirs), audits of `experiments/` code,

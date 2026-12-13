@@ -90,7 +90,7 @@ theorem exec_le {n : ℕ} (hφ : ∀ a, Measurable fun p : (Fin a → ℝ) × (F
         · exact Or.inr hb
         · exact Or.inl (by rw [← hag Ws hb]; exact hWs)
     _ = (Programs.matsLaw M n).map (gvarsT mat tr (xM σ φ ψ) n K) {G | t ≤ |T G - c| ∨ Bad Θ K ψ G} :=
-        (Measure.map_apply (measurable_gvarsTM mat tr σ hX K) hS).symm
+        (Measure.map_apply (measurable_gvarsX mat tr hX K) hS).symm
     _ = _ := by
         rw [resampleGen_law mat tr _ hX K, Measure.map_apply (measurable_resGen mat tr _ hX K) hS]
         rfl

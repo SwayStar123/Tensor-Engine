@@ -292,7 +292,7 @@ theorem lawConv_snoc {Φ : (Fin j → ℝ) → Fin k → ℝ} (hΦ : CoordPL Φ)
           exact prob_le_one.trans (le_add_of_nonneg_right zero_le)
         · rw [Set.indicator_of_notMem hω, zero_add]
           have hch := Limits.cheb_pi (gaussianReal 0 1) (fun i z => f (Fin.snoc (α := fun _ => ℝ) (b n ω i) z))
-            (fun i => Limits.memLp_snoc hf (b n ω i) 1) hn hε
+            (fun i => Limits.memLp_snoc hf (b n ω i) 1) hε
           have hsum : ∑ i, ∫ z, f (Fin.snoc (α := fun _ => ℝ) (b n ω i) z) ^ 2 ∂gaussianReal 0 1
               ≤ K * (n * (A + 1)) :=
             calc _ ≤ ∑ i, K * (1 + ‖b n ω i‖) ^ (2 * p + 1 + 1) := sum_le_sum fun i _ => hK _

@@ -3,6 +3,7 @@
    empirical pivot only on events in I (`cholRec_cvI_deg`, `inv_pivot_cvI_deg`) and entrywise `CvI` of parameter
    arrays giving convergence in norm (`cvI_norm_parGM`). Their in-probability versions are the instances
    I = `ProbRate` (`lln_param`, `cholRec_cvp_deg`, `cholRec_cvp`, `inv_pivot_cvp_deg`, at the end). -/
+import TensorEngine.Proofs.Programs.Plumbing
 import TensorEngine.Proofs.Programs.Rate.MomentLLN
 
 open MeasureTheory Filter Topology Finset
