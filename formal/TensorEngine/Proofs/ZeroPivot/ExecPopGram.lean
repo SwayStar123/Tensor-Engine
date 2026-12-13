@@ -1,3 +1,5 @@
+import TensorEngine.Proofs.Programs.Measurable.CtrlClass
+import TensorEngine.Proofs.Programs.Measurable.Limit
 import TensorEngine.Proofs.BorelFeedback.FrozenPopulation
 import TensorEngine.Proofs.ZeroPivot.ExecEmbed
 
