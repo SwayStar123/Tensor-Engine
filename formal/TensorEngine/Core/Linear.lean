@@ -219,6 +219,8 @@ structure Own where
   floorPremised : Bool := false
   /-- The engine reads only the op's averaged count coherent, on its stated premise (`Cert.averagePremised`). -/
   averaged : Bool := false
+  /-- The decided-read families the check accepts (`Cert.acceptsDecided`): such a read is noted, never charged. -/
+  accepts : String → Bool := fun _ => false
 
 /-- Init coherence read where the engine derived it (`Assumptions.init_coherent` set, the op's entry not the core's;
     unset, the recipe's default reads every sum incoherent). -/
@@ -538,9 +540,10 @@ partial def Expr.specialize (env : Env) (own : Own) (tainted : List String) : Ex
     if !c.linear tainted then throw "a branch condition compares an unknown"
     noteClaims env c.claims
     let (taken, other) := if ← holds env c then (a, b) else (b, a)
-    -- a decided choice between branches that agree is no read; the other's own reads and claims stay
+    -- a decided choice between branches that agree is no read; the other's own reads and claims stay (unless the
+    -- read is accepted: noting it is then the weaker charge)
     let read := c.decided env own
-    if !read.isEmpty && branchesAgree env a b then
+    if !read.isEmpty && !read.all (own.accepts ∘ label) && branchesAgree env a b then
       noteDecided (other.decided env own)
       noteClaims env other.claims
     else noteDecided read

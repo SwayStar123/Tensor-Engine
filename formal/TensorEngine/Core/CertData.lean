@@ -267,7 +267,7 @@ def fieldsOf (c : Cert) (k : Nat) (call : Call) : Checked (GOp × Protocol.Field
   let some global := c.assume.lookup "aa" | throw (Rejection.other "the assumptions name no activation alignment (aa)")
   let f := callFields c g call factor (own.getD global)
   let n := Protocol.str f "pname" "_"
-  pure (g, f, { aa := own.isSome, xf := c.xfs.any (·.1 == n), rank := c.coreRank n,
+  pure (g, f, { accepts := c.acceptsDecided, aa := own.isSome, xf := c.xfs.any (·.1 == n), rank := c.coreRank n,
                 coherent := c.coreCoherent call.op, floorPremised := c.floorPremised g f })
 
 /-- A regime read at an ordinary operand (none: the op's parameter). -/
