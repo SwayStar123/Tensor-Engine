@@ -363,9 +363,18 @@ def test_a_packed_in_proj_is_split_as_the_fused_projection(optimizer):
     assert {names.get(n, n): _coefficients(rule) for n, rule in a.items()} == {
         n: _coefficients(rule) for n, rule in b.items()}
     # its q and k are two uses of one tensor, not two slices of one use: `contract._distinct_sources` keeps their
-    # product law stated
-    assert {s.name for s in mha.stated} - {s.name for s in fused.stated} == {"contraction forward product law"}
-    assert {s.name for s in fused.stated} <= {s.name for s in mha.stated}
+    # product law stated. Premises are per member since 098d3409; the in_proj's three uses are one member, as the fused
+    # projection is, so the writings' members agree once their tensors are renamed
+    proj = {op.output.name: "qkv.weight" for op in mha.graph.ops
+            if op.param is not None and op.param.name == "attn.in_proj_weight"}
+    rename = names | proj | {"attn_attended": "scaled_dot_product_attention",
+                             "attn_scores": "scaled_dot_product_attention_scores"}
+
+    def members(d, rename):
+        return {(s.family or s.name, tuple(rename.get(t, t) for t in s.at) if s.family else ()) for s in d.stated}
+
+    assert members(mha, rename) - members(fused, {}) == {("contraction forward product law", ())}
+    assert members(fused, {}) <= members(mha, rename)
 
 
 @pytest.mark.parametrize("optimizer, exact", [

@@ -1203,6 +1203,13 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
       monomial.
       `dyck_structural_pivot`: eliminating a structural zero pivot maps every refocusing tree of the eliminated usage
       to one of the original with the same monomial, gives `g^u = Σ c_a g^a`, and leaves the run unchanged off `u`.
+      `vardim_stein_inner_variance`: cutting before closure gives a 2M²/n variance floor if the root is unused inside.
+      `vardim_stein_downstream_converse`: polynomial gain in downstream width: the admissible chain's power test
+      misses every deterministic centre at tolerance ½.
+      `vardim_stein_moving_centre_converse`: the same for polynomial gain in closing width.
+      `vardim_stein_inner_converse`: the same for any inner width if the root matrix is unused inside;
+      `vardim_stein_inner_witness` is a growing cut where it holds and the closing-width hypothesis fails for all δ > 0.
+      Each converse also misses every centre by √floor/2 with probability ≥ (3/4)²/9^d at every profile, gain-free.
     - **Width region (P479, paper).** For moment-free Borel programs ∪_R {max_T M_T ≤ R} is exactly the region of
       uniform every-order tracking with tight centres, under arbitrary reuse with structural zero pivots; tracking
       beyond it is iff log(1+M_T) = o(log ν) for polynomial gates and lies between iterated logarithms for Borel gates.

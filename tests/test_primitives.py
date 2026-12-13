@@ -1319,11 +1319,15 @@ def test_per_op_keys_and_positions_override_the_graph_defaults():
     d = g.dim("d", width=1)
     x = g.stream(g.linear(g.input("x", g.dim("in")), d, "embed"), "s", depth=Mono.of(depth=1))
     q = g.linear(x, d, "W_q", positions=Mono.of(batch=1))
-    g.softmax(g.contract(q, q, over=d, name="scores", keys=Mono.of(window=1)), "probs")
+    scores = g.contract(q, q, over=d, name="scores", keys=Mono.of(window=1))
+    with pytest.raises(DerivationError, match="causal key count grows differently by direction"):
+        g.softmax(scores, "causal_probs")   # cb7da2fc: a causal softmax reads min(queries, keys) of the contract's pairs
+    g.softmax(scores, "probs", mask="none")
+    g.softmax(scores, "causal_probs", keys=Mono.of(window=1))
     g.linear(x, d, "W_v")
     ops = {op.output.name: op for op in g.ops}
     assert ops["W_q"].attrs["positions"] == Mono.of(batch=1) and ops["W_v"].attrs["positions"] == g.positions
-    assert ops["scores"].attrs["keys"] == Mono.of(window=1) and ops["probs"].attrs["keys"] == g.seq
+    assert all(ops[name].attrs["keys"] == Mono.of(window=1) for name in ("scores", "probs", "causal_probs"))
     assert ops["embed"].attrs["positions"] == g.positions
 
 

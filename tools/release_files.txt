@@ -359,6 +359,7 @@ formal/TensorEngine/Axioms/Decay.lean
 formal/TensorEngine/Axioms/DepthMix.lean
 formal/TensorEngine/Axioms/DepthRay.lean
 formal/TensorEngine/Axioms/Dropout.lean
+formal/TensorEngine/Axioms/DyckConverse.lean
 formal/TensorEngine/Axioms/DyckRegion.lean
 formal/TensorEngine/Axioms/Elementwise.lean
 formal/TensorEngine/Axioms/ErfBridge.lean
@@ -462,6 +463,7 @@ formal/TensorEngine/Core/Cert.lean
 formal/TensorEngine/Core/CertData.lean
 formal/TensorEngine/Core/Chain.lean
 formal/TensorEngine/Core/Coherence.lean
+formal/TensorEngine/Core/Credit.lean
 formal/TensorEngine/Core/Dependence.lean
 formal/TensorEngine/Core/Divisor.lean
 formal/TensorEngine/Core/Dyadic.lean
@@ -547,6 +549,7 @@ formal/TensorEngine/Generated/DepthMix.lean
 formal/TensorEngine/Generated/DepthRay.lean
 formal/TensorEngine/Generated/Desiderata.lean
 formal/TensorEngine/Generated/Dropout.lean
+formal/TensorEngine/Generated/DyckConverse.lean
 formal/TensorEngine/Generated/DyckRegion.lean
 formal/TensorEngine/Generated/Elementwise.lean
 formal/TensorEngine/Generated/ErfBridge.lean
@@ -1485,6 +1488,7 @@ formal/TensorEngine/Proofs/Core/Cert.lean
 formal/TensorEngine/Proofs/Core/CertAxioms.lean
 formal/TensorEngine/Proofs/Core/Chain.lean
 formal/TensorEngine/Proofs/Core/Coherence.lean
+formal/TensorEngine/Proofs/Core/Credit.lean
 formal/TensorEngine/Proofs/Core/CreditCheck.lean
 formal/TensorEngine/Proofs/Core/Dependence.lean
 formal/TensorEngine/Proofs/Core/Divisor.lean
@@ -1592,6 +1596,14 @@ formal/TensorEngine/Proofs/DiscreteGronwall.lean
 formal/TensorEngine/Proofs/Dropout.lean
 formal/TensorEngine/Proofs/Dropout/Basic.lean
 formal/TensorEngine/Proofs/Dropout/Pair.lean
+formal/TensorEngine/Proofs/DyckConverse.lean
+formal/TensorEngine/Proofs/DyckConverse/Converse.lean
+formal/TensorEngine/Proofs/DyckConverse/Cut.lean
+formal/TensorEngine/Proofs/DyckConverse/Floors.lean
+formal/TensorEngine/Proofs/DyckConverse/Stein.lean
+formal/TensorEngine/Proofs/DyckConverse/Variance.lean
+formal/TensorEngine/Proofs/DyckConverse/Walk.lean
+formal/TensorEngine/Proofs/DyckConverse/Wick.lean
 formal/TensorEngine/Proofs/DyckRegion.lean
 formal/TensorEngine/Proofs/DyckRegion/Eliminate.lean
 formal/TensorEngine/Proofs/DyckRegion/EliminateRun.lean
@@ -3628,6 +3640,7 @@ formal/TensorEngine/Proofs/UpdateActions/Entries.lean
 formal/TensorEngine/Proofs/UpdateActions/EntriesRule.lean
 formal/TensorEngine/Proofs/UpdateActions/Muon.lean
 formal/TensorEngine/Proofs/UpdateActions/NewtonSchulz.lean
+formal/TensorEngine/Proofs/UpdateActions/Power.lean
 formal/TensorEngine/Proofs/UpdateActions/Sgd.lean
 formal/TensorEngine/Proofs/UpdateActions/SignCoherence.lean
 formal/TensorEngine/Proofs/UpdateActions/SignGaussian.lean
@@ -4255,6 +4268,7 @@ tensor_engine/claims/decay.py
 tensor_engine/claims/depth_ray.py
 tensor_engine/claims/depthmix.py
 tensor_engine/claims/dropout.py
+tensor_engine/claims/dyck_converse.py
 tensor_engine/claims/dyck_region.py
 tensor_engine/claims/elementwise.py
 tensor_engine/claims/erf_bridge.py
@@ -4566,6 +4580,7 @@ tests/__init__.py
 tests/adam_programs.py
 tests/bands.py
 tests/bert_model.py
+tests/beta_domains.py
 tests/branch_coverage.py
 tests/cached.py
 tests/child_process.py
