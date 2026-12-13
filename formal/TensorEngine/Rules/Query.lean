@@ -1,0 +1,140 @@
+/- Text protocol of the `rulecheck` executable (`formal/RuleCheckExe.lean`): one query per stdin line, one answer
+   line per query. Used by `tests/test_rulecheck_differential.py`.
+
+   Query: `<function> key=value key=value ...` (keys in any order; absent keys take the defaults below).
+   Values:
+     mono      `width:1/2,depth:-1` (axis:rational pairs, sorted or not), `1` for the empty monomial
+     opt       a mono, or `_` for None
+     rank      a mono (a cap R), `=` and a mono (an exact rank r, `assumptions.ExactRank`), or `_` for None
+     list      `;`-separated monos, `-` for the empty list (optList: items may be `_`)
+     bool      `0` / `1`;  str: a token without spaces
+     boolList  `;`-separated bools, `-` for the empty list
+     devList   `;`-separated items, each `_` (absent), `exact` (exact copies) or a mono; `-` for the empty list
+   Functions and the keys they read (besides the op, parameter, context and assumption keys below):
+     forward            xs                     -> rules.forward(op, xs, p, ctx)
+     delta              xs dxs (optList)       -> rules.delta(op, xs, dxs, p, ctx)
+     delta_terms        xs dxs_s dxs_l dxs_p dxs_g  -> solve._delta_terms (the four channels' terms (shared, local,
+                                                  prop, prop_grown), `_`-separated; req and emit are not reported)
+     backward           xs g                   -> rules.backward(op, xs, g, p, factor, assumptions)
+     param_activation   xs                     -> rules.param_activation(op, xs, assumptions, factor or ONE)
+     sum_gains          size how diluted       -> rules.sum_gains(size, how, diluted)
+     update_gains       fi fo how positions rank (rank)  -> rules.update_gains(fi, fo, how, positions, rank)
+     propagation_gain   fi fo share (opt)      -> [rules.propagation_gain(fi, fo, share)]
+     effective_count    size how diluted       -> [rules._effective_count(size, how, diluted)]
+     init_gain          size                   -> [rules.init_gain(size)]
+     eval_regime        xs saturates           -> evaluate Regime with xs[0] as operand and xs[1] as gain
+     prune              terms                  -> rules._prune(terms)
+     flags              names                  -> each named `rulelang.FLAGS` entry (camel case, `|`-separated) as
+                                                  the rules read it: `ok flags=<name>:<0|1>|...`
+     sweep              n_in strict ops        -> solve.evaluate's propagation (`Sweep.lean`): `ops` is the ops'
+                                                  field strings (the keys above plus `in`: the operands' tensor
+                                                  indices, `rules.operands`: the inputs, then a further tensor a
+                                                  delta reads, which forward rules never read (chosen by
+                                                  Python's `rules.ranking_tensor` walk, not checked here),
+                                                  `.`-separated or `-`, `stream`: the stream's name or `_`), each
+                                                  percent-encoded, `,`-separated (`-`: none); `n_in` graph inputs;
+                                                  `strict=1`: fail on a violated `require_le`; `cap`: the
+                                                  number of sweeps (solve's `MAX_STREAM_ITERATIONS`, default
+                                                  `Rules.MAX_STREAM_ITERATIONS` = 20).
+                                                  Answer: `ok iters=<sweeps> conv=<0|1> vals=<f~s~l~p~g;...>
+                                                  streams=<name>opt~opt|...|->` (a stream's prop and prop_grown
+                                                  changes) or `error <message>`.
+     sweep_builtin      name strict (cap)      -> the same for a graph defined in Lean (`Rules/Examples.lean`):
+                                                  name `mlp2_relu_adam` (`Mlp2.ops`, one input) or
+                                                  `attn_plain_adam` (`Attn.ops`, one input) or `deep_adam`
+                                                  (`Deep.ops`, one input), or (`Rules/ExamplesMore.lean`)
+                                                  `mlp2_relu_muon` (`MlpMuon.ops`), `mlp2_relu_muon_rank`
+                                                  (`MlpMuon.opsRank`), `ngpt_sphere` (`Ngpt.ops`),
+                                                  `slow_stream` (`SlowStream.ops (-5)`), `cat_norm_adam`
+                                                  (`CatNorm.ops`), `parallel_block_adam` (`Parallel.ops`,
+                                                  `Rules/ExamplesParallel.lean`), `attn_head_dim_adam` (`AttnHd.ops`,
+                                                  `Rules/AttnHeadDim.lean`), or (`Rules/PreNormStack.lean`)
+                                                  `prenorm_stack_adam` (`PreNorm.ops`), `prenorm_stack_half_adam`
+                                                  (`PreNorm.opsHalf`), one input each
+     Optional `node` on either sweep returns that operation's actual input indices/scales, collision floor,
+     effective count and forward terms instead of the final envelopes (zero-based operation index).
+   Op keys (`OpInfo`; opt: a mono or `_` absent; bool: `1` / `0`):
+     kind, fn (attrs["fn"], `-` none), oname (op.output.name), outsize (op.output.size), insizes (list: each input's
+     size), infeat (optList: each input's last dim's size, `_` without dims), same (bool: inputs[0] is inputs[1]);
+     pname (the parameter's name, `_` none), pin / pout (its fan_in / fan_out, `1` without one), selects (bool:
+     input 0 is a one-hot graph input, so a linear map of it is a column lookup), read_share (opt:
+     `linear.read_share`, a lookup row's share of the uses), mean_collision (opt: the certified shared lookup's
+     mean-square floor), hidden_diagonal (opt: `keymask.hidden_diagonal`), transpose (bool);
+     positions, action_positions, backward_action_positions, keys, queries, depth, size, top, memory, defect
+     (opt: the attribute's mono); over (opt: total_size(attrs["over"])), rows (opt: attrs["rows"]'s size), block,
+     kernel (opt: attrs["block"] / attrs["kernel"]'s size), copy_axis (attrs["copy_axis"].name, `-` none) and
+     copy_axis_size (opt: its size), stack_depth (opt: `vocabulary._stack_depth`, `_` if input 0 is no stream),
+     norm_kind (`-` none), per
+     (`coordinate` or `example`, `-` none), slots (attrs["slots"] joined by `|`, `-` none); normalized, normalize,
+     batched, erase (bool), inserts_constant (bool, computed for an op with a transform: its padding inserts
+     a nonzero constant); fixed_sums (boolList, sent for an op with a copy axis, `-` otherwise: per input, whether its
+     producer fixes its sums over the copy axis exactly, `vocabulary.fixes_sums`); targets (opt:
+     total_size(attrs["targets"]));
+     group (opt: the parameter's matrix count, `_` without one); support, support_over (opt: the active routed
+     blocks; attrs["support_over"].size); for an op with a parameter and a route, routed_group (`0` no route, `1`
+     routed over the parameter's group, `2` over another dim: `vocabulary._active_members` raises) and routed_output
+     (opt: `vocabulary._routed_output`, the routed dim's size where the route is over the map's output);
+     member_values (bool: a route whose values are a member-private matrix use), private_input (bool: a routed
+     linear / grouped use whose input is member-private), coherent_members (bool: a broadcast use whose members'
+     input-gradient sum is read coherent), selects_all (bool: a route selecting every member at every
+     size), zero_gain (bool: a norm's constant_gain is 0), subgaussian_input (bool: `act.subgaussian_read`),
+     nonpositive_input (bool: `act.nonpositive_read`),
+     floor_bound (bool: `primitives.base.floor_bound`), selects_entries (bool: a reshape's attrs["slice"], a selection).
+   Parameter keys: p (bool: ParamScales present), sigma, mu, grown (opt).
+   Context keys: channel (`shared`, `local`, `prop`, `prop_grown`, `deviation`, or a noise channel `noise`,
+     `example_noise`), factor (opt: ctx.factor(op), or the `factor` argument), exact (opt: ctx.exact(op, xs[0])),
+     deviation_axis (`ctx.deviation_axis`, the axis a `deviation`-channel call propagates along, `-` none: read only by
+     `DeviatingAlong`) and deviations (devList, sent for an op with a copy axis, `-` otherwise: per input i,
+     `ctx.deviation(inputs[i], attrs["copy_axis"])` in any channel: read by `Deviation` and `OnCopies`).
+   Assumption keys: ua (update_alignment), st (structures: `name>how|name>how`, `-` empty), pr (propagation shares:
+     `use>share|use>share`, a share a mono or `_` (no built part), `-` empty), prd (the default share, a mono or `_`,
+     absent: the whole change built, `1`),
+     aa (activation_alignment), gs (gradient_scale), dt (depth-tied output names), cc (common-copy output names),
+     vi (value_independence), dc (depth_coherence), ur (update_ranks: `name>rank|...`, `-` empty), ic (init_coherent:
+     `name>dim~mono;...|...`, the dims each is coherent along, percent-encoded, with their sizes, `-` empty, `_` None),
+     bm (broadcast_means: `use>mono-or-_>0-or-1` (exponent, `_` exactly zero; training only), `-` empty), hs
+     (held_selection: `1` held, else `0`), rme (route_margin_exponent, a rational).
+   Answer: `ok terms=<optList> req=<expr<=bound;...|-> emit=<channel>mono;...|->` (the result, the
+     `ctx.require_le` calls and the `ctx.emit` calls in order), or `error <message>` (Python raised). -/
+import TensorEngine.Rules.Lang
+
+namespace TensorEngine.Rules.Protocol
+
+open TensorEngine.Rules
+
+/-- A `Flag` by its constructor's name (`rulelang.lean.camel` of its `FLAGS` key). -/
+def flagOf : String → Except String Flag
+  | "hasParam" => pure .hasParam | "zeroGain" => pure .zeroGain | "ownsParam" => pure .ownsParam
+  | "sameInputs" => pure .sameInputs
+  | "factorUnknown" => pure .factorUnknown | "initCoherent" => pure .initCoherent
+  | "coherentAverage" => pure .coherentAverage | "depthTied" => pure .depthTied | "selects" => pure .selects
+  | "transpose" => pure .transpose | "normalized" => pure .normalized | "erase" => pure .erase
+  | "normalize" => pure .normalize | "batched" => pure .batched | "copyCommon" => pure .copyCommon
+  | "insertsConstant" => pure .insertsConstant | "privateInput" => pure .privateInput
+  | "coherentMembers" => pure .coherentMembers
+  | "memberValues" => pure .memberValues | "heldSelection" => pure .heldSelection | "selectsAll" => pure .selectsAll
+  | "subgaussianInput" => pure .subgaussianInput | "nonpositiveInput" => pure .nonpositiveInput
+  | "floorBound" => pure .floorBound | "selectsEntries" => pure .selectsEntries
+  | n => throw s!"unknown flag '{n}'"
+
+def showOpt : Option Exp → String
+  | some e => e.toStr
+  | none => "_"
+
+def showOptList (xs : List (Option Exp)) : String :=
+  if xs.isEmpty then "-" else ";".intercalate (xs.map showOpt)
+
+def showEffects (s : Effects) : String :=
+  let req := if s.requires.isEmpty then "-"
+    else ";".intercalate (s.requires.map fun (e, b) => s!"{e.toStr}<={b.toStr}")
+  let em := if s.emits.isEmpty then "-" else ";".intercalate (s.emits.map fun (c, e) => s!"{c}>{e.toStr}")
+  s!"req={req} emit={em}"
+
+def runRule (m : RuleM (List (Option Exp))) : String :=
+  match m.run {} with
+  | .ok (out, s) => s!"ok terms={showOptList out} {showEffects s}"
+  | .error e => s!"error {e}"
+
+def some' (m : RuleM (List Exp)) : RuleM (List (Option Exp)) := (·.map some) <$> m
+
+end TensorEngine.Rules.Protocol

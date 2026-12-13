@@ -242,6 +242,7 @@ ASSUMPTION_DISPOSITIONS = {
     "first return is the loss": "modelling statement about the user's module, not derivable from the graph: of several returned tensors only the first is differentiated",
     "gradient-cut parameter": "exact-arithmetic fact — every gradient path from the loss is cut or passes a use or tensor the loss is invariant to (`onset.gradient_free`), so the gradient is zero up to a float residue no step reads (the parameter is not stepped); one cut by the graph's structure alone (`onset.gradient_cut`) states nothing",
     "mars approximate correction":"conditional modelling assumption — the approximate form's gain is the invariant; the exact form and global clip are not executed",
+    "filter reading": "filter orders and signs certified at the rendered group's base betas",
     "moving-beta step bound": "conditional modelling assumption: a step sized by a running second moment stays O(1) as b2 "
                               "moves; decided at the use (adam_clock_bound) for Adam's step on one clock from base "
                               "betas 0 <= b1 < b2 < 1 and eps > 0 given to schedule(betas=, eps=), and through the "
@@ -717,10 +718,10 @@ ASSUMPTION_DISPOSITIONS = {
                                "the built shares; where they do not settle it reads the whole change as built and "
                                "says so on the reference's row (`tp.compare._nondegeneracy`)"),
     "mixing independent of the writes": "conditional modelling assumption — learned mixing can correlate with the values it combines",
-    "non-lazy tensors": ("solver obligation, checked on the derived point (`solve.Derivation.lazy`; unmet: "
-                         "`desiderata.DesiderataReport.unmet`)"),
-    "nondegenerate reads": ("solver obligation, checked on the derived point (`desiderata.DesiderataReport.regimes`; "
-                            "unmet: `desiderata.DesiderataReport.unmet`)"),
+    "non-lazy tensor at " + PREFIX_MARK: "solver obligation checked by `solve.Derivation.lazy`; "
+                                         "open members are stated separately",
+    "nondegenerate read at " + PREFIX_MARK: "solver obligation checked by `desiderata.DesiderataReport.regimes`; "
+                                            "open members are stated separately",
     "normalised-stream transport": ("conditional pathwise hypothesis — the engine's clause is stated, not proved. "
                                     "For the additive pre-norm stream the MLP and attention sublayer bounds and the "
                                     "stream recursion are proved (`claims.MLP_SUBLAYER_BOUNDS`, "
@@ -930,8 +931,8 @@ ASSUMPTION_DISPOSITIONS = {
     "vanishing Z-dot": "conditional modelling assumption — the relevant Tensor Programs derivative coefficient need not vanish",
     "undrawn init read as a draw": ("conditional modelling approximation — a constant or kept init is read with the "
                                     "random-matrix readings of an i.i.d. zero-mean draw, which it does not satisfy"),
-    "attained divisors": ("conditional modelling assumption — a rule dividing by a forward scale whose claim is an "
-                          "unattained upper bound reads it as attained (`solve._unattained_divisors`)"),
+    "attained divisors at " + PREFIX_MARK: ("conditional modelling assumption — a divisor's upper bound is read as "
+                                             "attained (`solve._unattained_divisors`)"),
     "attained change not cancelled": ("conditional modelling assumption — a read met through the attained part of a "
                                       "change reads it as a lower bound of the whole, whose unattained part is not "
                                       "shown strictly below it, assuming it does not cancel it "
@@ -1102,6 +1103,10 @@ ASSUMPTION_DISPOSITIONS = {
                                      "exponents are unchanged; whether it clips at the base sizes is not determined"),
     "norm ball inactive": ("derived from the exponents (the column norm shrinks along every axis, or the table is "
                            "zero); whether it clips at the base sizes is not determined"),
+    "general hybrid limit": "conditional joint limit outside the positive-eps linear theorem",
+    "declared response convergence": "conditional convergence on the stated response law",
+    "own batch domain": "domain of the filter bounds — effective batch at least one as steps grow",
+    "joint limit on nonstandard clocks": "conditional modelling assumption — limit for the declared memory clocks",
     "optimizer memory class": "transform declaration — the memory class (slow, hybrid or fixed) that selects the clock rules is declared, not derived",
     "orthogonal init law": ("conditional modelling assumption — the Gaussian init's limits are proved for orthogonal "
                             "init only on square layered forward passes (`init_law.stated`); Jacobians' anisotropy "
@@ -1193,7 +1198,8 @@ ASSUMPTION_DISPOSITIONS = {
 # Group (d) of the stated assumptions: not an assumption a derivation rule rests on (review decisions).
 OUTSIDE_THE_DERIVATION = frozenset({
     "loss reads every output entry",
-    "validation-only spectra", "non-lazy tensors", "nondegenerate reads", "independent summed coordinates",
+    "validation-only spectra", "non-lazy tensor at " + PREFIX_MARK, "nondegenerate read at " + PREFIX_MARK,
+    "independent summed coordinates",
     "joint buffer law", "normaliser input tail", "fixed-eps particles", "clamp branch particles",
     "delta-rule output rows",
     "unsettled built shares", "constant-key rows unconfirmed", "masked-row effects unconfirmed",

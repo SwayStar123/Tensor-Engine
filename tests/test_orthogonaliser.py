@@ -230,7 +230,7 @@ def test_the_limit_core_is_the_polar_factor_on_the_span():
 def test_fixed_memory_muon_states_the_quintics_refutation_and_derives_the_exact_polar_factor():
     """Fixed-memory Muon at the weak force: with the quintic its response stays underived and its schedule states why
     no monotone-map certificate derives it (its refutation); with the exact polar factor the certificate derives it,
-    resting on its monotonicity (`sde._readout_certificate`)."""
+    resting on its monotonicity (`core.schedule`)."""
     from tensor_engine import sde
     scale = sde.TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))
     quintic, exact = (sde.schedule(Orthogonal(orthogonaliser=o), scale) for o in Orthogonaliser)

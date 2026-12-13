@@ -7,25 +7,6 @@ open scoped ENNReal
 
 noncomputable section
 
-namespace TensorEngine.Rate.RateIdeal
-
-/-- A geometric tail lies in every rate ideal. -/
-theorem of_geometric {I : (ℕ → ℝ≥0∞) → Prop} {k : ℕ} (hI : RateIdeal I k) {a : ℕ → ℝ≥0∞} {r : ℝ} (hr₀ : 0 ≤ r)
-    (hr : r < 1) (h : ∀ n, a n ≤ ENNReal.ofReal (r ^ n)) : I a := by
-  have hr' : |r| < 1 := by rwa [abs_of_nonneg hr₀]
-  have h1 (n : ℕ) : a n ≤ 1 :=
-    (h n).trans (ENNReal.ofReal_le_one.2 (pow_le_one₀ hr₀ hr.le))
-  obtain ⟨C, hC⟩ := (tendsto_pow_const_mul_const_pow_of_abs_lt_one k hr').bddAbove_range
-  refine hI.of_le_div_pow h1 (C := ENNReal.ofReal C) ENNReal.ofReal_ne_top fun n hn => (h n).trans ?_
-  have hn' : (0 : ℝ) < n := Nat.cast_pos.mpr hn
-  rw [← ENNReal.ofReal_natCast, ← ENNReal.ofReal_pow (Nat.cast_nonneg n),
-    ← ENNReal.ofReal_div_of_pos (pow_pos hn' _)]
-  refine ENNReal.ofReal_le_ofReal ((le_div_iff₀ (pow_pos hn' _)).2 ?_)
-  rw [mul_comm]
-  exact hC ⟨n, rfl⟩
-
-end TensorEngine.Rate.RateIdeal
-
 namespace TensorEngine.Programs.OuterRate
 
 /-- A rate ideal of any order, bundled: the classes the moving-threshold rates below are stated in. `summable` is P74's

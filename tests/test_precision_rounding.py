@@ -173,7 +173,7 @@ def _filters(betas):
     for transform in executed_transforms():
         try:
             filters.append((transform, transform.momentum_filter(betas)))
-        except UnsupportedMeasurementError:     # declares no executed filter, so `_filter_gain` leaves it undetermined
+        except UnsupportedMeasurementError:     # declares no executed filter, so `core.schedule` leaves it undetermined
             continue
     return filters
 

@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.BorelFeedback.Program
-import TensorEngine.Proofs.Programs.Rate.Fast
 
 open Finset Filter MeasureTheory
 open scoped ENNReal Topology Classical
@@ -14,13 +13,15 @@ open TensorEngine.Rate (FastRate)
 
 variable {M L K : ℕ} {P : Program M L}
 
-/-- The genuine positive innovation coordinates in a row prefix. -/
-def Program.pos (P : Program M L) (k : ℕ) : Finset (Fin k) :=
-  univ.filter fun j => 0 < P.pivot j.val
+/-- The positive and selected zero slots determined by the reference pivot sequence. -/
+def positiveSlots (pivot : ℕ → ℝ) (k : ℕ) : Finset (Fin k) :=
+  univ.filter fun j => 0 < pivot j.val
 
-/-- The width-independent list of zero coordinates (including both exact and dead coordinates). -/
-def Program.zeros (P : Program M L) (k : ℕ) : Finset (Fin k) :=
-  univ.filter fun j => P.pivot j.val = 0
+def zeroSlots (pivot : ℕ → ℝ) (dead : Set ℕ) (k : ℕ) : Finset (Fin k) :=
+  univ.filter fun j => pivot j.val = 0 ∧ j.val ∈ dead
+
+/-- The genuine positive innovation coordinates in a row prefix. -/
+def Program.pos (P : Program M L) := positiveSlots P.pivot
 
 /-- Coordinate restriction, in the fixed enumeration of the selected coordinate set. -/
 def pick {k : ℕ} (S : Finset (Fin k)) (u : Row k) : Row (Fintype.card ↑S) :=
@@ -44,28 +45,35 @@ def Program.Causal (P : Program M L) (c : Coefficients L) (K : ℕ) : Prop :=
   ∀ k < K, ∀ t t' : Row L, (∀ j : Fin L, P.time j ≤ k → t j = t' j) → c k t = c k t'
 
 /-- A static set of dead zero instructions, restricted to the current prefix. -/
-def Program.deadAt (P : Program M L) (dead : Set ℕ) (k : ℕ) : Finset (Fin k) :=
-  (P.zeros k).filter fun j => j.val ∈ dead
+def Program.deadAt (P : Program M L) := zeroSlots P.pivot
 
-/-- The reconstructed row: positive and dead coordinates are inserted, exact coordinates are regressions. -/
-def Program.embed (P : Program M L) (dead : Set ℕ) (c : Coefficients L) (k : ℕ) (t : Row L)
-    (u : Row (Fintype.card ↑(P.pos k))) (v : Row (Fintype.card ↑(P.deadAt dead k))) : Row k :=
-  fun j =>
-    if j ∈ P.pos k then picked (P.pos k) u j.val
-    else if j ∈ P.deadAt dead k then picked (P.deadAt dead k) v j.val
-    else ∑ a ∈ P.same j.val, c j.val t a * picked (P.pos k) u a
+/-- Insert free slots verbatim and use the retained regressors on every remaining slot. -/
+def rebuildRow {k : ℕ} (S T : Finset (Fin k)) (keep : ℕ → Finset ℕ) (a : ℕ → ℕ → ℝ)
+    (u : Row (Fintype.card ↑S)) (v : Row (Fintype.card ↑T)) : Row k :=
+  fun i =>
+    if i ∈ S then picked S u i
+    else if i ∈ T then picked T v i
+    else ∑ j ∈ keep i, a i j * picked S u j
+
+/-- Linear map from retained coordinates to the selected singular coordinates. -/
+def regressionMap {k : ℕ} (S T : Finset (Fin k)) (keep : ℕ → Finset ℕ) (coef : ℕ → ℕ → ℝ) :
+    Row (Fintype.card ↑S) →L[ℝ] Row (Fintype.card ↑T) :=
+  LinearMap.toContinuousLinearMap (Matrix.toLin' (Matrix.of fun i j =>
+    let m := ((Fintype.equivFin ↑T).symm i).val.val
+    let a := ((Fintype.equivFin ↑S).symm j).val.val
+    if a ∈ keep m then coef m a else 0))
+
+/-- The square reconstruction uses the full-width retained bases. -/
+def Program.embed (P : Program M L) (dead : Set ℕ) (c : Coefficients L) (k : ℕ) (t : Row L) :=
+  rebuildRow (P.pos k) (P.deadAt dead k) P.same (fun i => c i t)
 
 /-- The frozen population reconstruction, with no free zero coordinates. -/
 def Program.frozenEmbed (P : Program M L) (k : ℕ) (u : Row (Fintype.card ↑(P.pos k))) : Row k :=
   P.embed ∅ (fun j _ => P.coef j) k 0 u 0
 
 /-- The population linear surrogate restricted to an arbitrary collection of zero coordinates. -/
-def Program.surrogate (P : Program M L) (dead : Set ℕ) (k : ℕ) :
-    Row (Fintype.card ↑(P.pos k)) →L[ℝ] Row (Fintype.card ↑(P.deadAt dead k)) :=
-  LinearMap.toContinuousLinearMap (Matrix.toLin' (Matrix.of fun i j =>
-    let m := ((Fintype.equivFin ↑(P.deadAt dead k)).symm i).val
-    let a := ((Fintype.equivFin ↑(P.pos k)).symm j).val
-    if a.val ∈ P.same m.val then P.coef m.val a.val else 0))
+def Program.surrogate (P : Program M L) (dead : Set ℕ) (k : ℕ) :=
+  regressionMap (P.pos k) (P.deadAt dead k) P.same P.coef
 
 /-- A terminal full-vector observable composed with the exact reconstruction. -/
 def Program.comp (P : Program M L) (c : Coefficients L) {k : ℕ} (F : Row k × Row L → ℝ) :
@@ -131,7 +139,7 @@ structure HybridHyp (P : Program M L) (K : ℕ) (dead : Set ℕ) (c : Coefficien
 /-- With no dead coordinates, joint oscillation is exactly composed parameter control. -/
 lemma deadOsc_empty_iff (P : Program M L) (c : Coefficients L) {k : ℕ} (F : Row k × Row L → ℝ) :
     P.deadOsc ∅ c F ↔ H1 (P.reducedLaw k) (P.pop k).θ (P.comp c F) := by
-  have hdead : P.deadAt (∅ : Set ℕ) k = ∅ := by simp [Program.deadAt]
+  have hdead : P.deadAt (∅ : Set ℕ) k = ∅ := by simp [Program.deadAt, zeroSlots]
   have hcard : Fintype.card ↑(P.deadAt (∅ : Set ℕ) k) = 0 := by simp [hdead]
   letI : Subsingleton (Row (Fintype.card ↑(P.deadAt (∅ : Set ℕ) k))) := by
     rw [hcard]
@@ -174,7 +182,7 @@ def Program.inSpan (P : Program M L) {n k : ℕ} (G : Fin n → Row k) (j : ℕ)
 
 /-- Prefix rank event on rows (each zero input belongs to the span of earlier retained inputs). -/
 def Program.rankEvent (P : Program M L) {n k : ℕ} : Set (Fin n → Row k) :=
-  {G | ∀ j < k, P.pivot j = 0 → P.inSpan G j}
+  {G | rowRank P.X P.pivot P.same G}
 
 /-- Matrix-law bad-event rate for a statistic of the executed G-prefix. -/
 def Program.badRate (P : Program M L) (k : ℕ) (B : ∀ n, Set (Fin n → Row k)) : Prop :=

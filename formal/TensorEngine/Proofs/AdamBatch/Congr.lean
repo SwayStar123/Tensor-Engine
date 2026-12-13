@@ -30,11 +30,6 @@ lemma hh_succ (u z : ℕ → ℝ) (t : ℕ) (j : Fin d) :
       (∑ b ∈ range c.B, d1 c u z r b * c.dact (h1of c (hh c u z r) b) * c.xs b j) / c.B) := by
   rw [hh]
 
-lemma execZ_unfold {n : ℕ} (A : Fin n → ℕ → ℝ) (e : ℕ) :
-    execZ c A e = evExec c A (fun i e' => if e' < e then execZ c A e' i else 0) e := by
-  rw [execZ]
-  simp only [dite_eq_ite]
-
 lemma idealZ_unfold (Fs Gs : OuterFns c.B) (u m : ℕ → ℝ) (e : ℕ) :
     idealZ c Fs Gs u m e = evIdeal c Fs Gs u m (fun e' => if e' < e then idealZ c Fs Gs u m e' else 0) e := by
   rw [idealZ]
@@ -155,83 +150,6 @@ lemma psiRow_congr (k : ℕ) (u u' z z' : ℕ → ℝ) (hu : ∀ i < k, u i = u'
 end Row
 
 /-! ### Events -/
-
-section Events
-
-variable {c} {n : ℕ}
-
-lemma qW_congr (A A' Z Z' : Fin n → ℕ → ℝ) (i j : Fin n) (s : ℕ) (hA : ∀ l, ∀ b < sI c.B d (s + 1), A l b = A' l b)
-    (hZ : ∀ l, ∀ e < 3 * ((s + 1) * c.B), Z l e = Z' l e) : qW c A Z i j s = qW c A' Z' i j s := by
-  unfold qW
-  congr 1
-  funext r
-  congr 1
-  refine sum_congr rfl fun b hb => ?_
-  have hbB : b < c.B := mem_range.1 hb
-  have hrs := r.isLt
-  have hlt := slot_lt (B := c.B) (r := r) (t := s + 1) (b := b) (by omega) hbB
-  have hsm := sI_mono (B := c.B) (d := d) (s := r) (t := s + 1) (by omega)
-  have hmm := slot_succ_le (B := c.B) (s := r) (t := s + 1) (by omega)
-  rw [dd_congr _ _ _ _ r b (fun i' hi => hA i i' (lt_of_lt_of_le hi (by unfold fI sI at *; omega)))
-      (fun e he => hZ i e (by unfold eO at he; omega)),
-    x1_congr _ _ _ _ r b (fun i hi => hA j i (lt_of_lt_of_le hi hsm))
-      (fun e he => hZ j e (by omega))]
-
-lemma evExec_congr (A A' Z Z' : Fin n → ℕ → ℝ) (e : ℕ) (hA : ∀ l, ∀ b < d + 1 + e, A l b = A' l b)
-    (hZ : ∀ l, ∀ e' < e, Z l e' = Z' l e') : evExec c A Z e = evExec c A' Z' e := by
-  funext i
-  have hdec := slot_decomp c.B (e / 3)
-  have hle := tOf_mul_le c.B (e / 3)
-  have hbB := bOf_lt c.Bpos (e / 3)
-  set t := tOf c.B (e / 3) with ht
-  set b := bOf c.B (e / 3) with hb
-  have hq : ∀ l m : Fin n, ∀ s : Fin t, qW c A Z l m s = qW c A' Z' l m s := fun l m s => by
-    have := s.isLt
-    have hm := slot_succ_le (B := c.B) (s := s) (t := t) this
-    exact qW_congr A A' Z Z' l m s (fun l b hb => hA l b (by unfold sI at hb; omega))
-      (fun l e' he => hZ l e' (by omega))
-  have hs := sI_le_fI (B := c.B) (d := d) t b
-  unfold evExec
-  rw [← ht, ← hb]
-  by_cases h0 : e % 3 = 0
-  · rw [if_pos h0, if_pos h0]
-    congr 1
-    refine Finset.sum_congr rfl fun j _ => ?_
-    simp only [hq]
-    rw [x1_congr _ _ _ _ _ _ (fun b' hb' => hA j b' (by unfold sI at hb'; omega)) (fun e' he' => hZ j e' (by omega))]
-  rw [if_neg h0, if_neg h0]
-  by_cases h1 : e % 3 = 1
-  · rw [if_pos h1, if_pos h1]
-    congr 1
-    refine Finset.sum_congr rfl fun l _ => ?_
-    rw [vv_congr _ _ _ _ _ (fun b' hb' => hA l b' (by unfold sI at hb'; omega)) (fun e' he' => hZ l e' (by omega)),
-      h2_congr _ _ _ _ _ _ (fun b' hb' => hA l b' (by unfold fI at hb'; omega))
-        (fun e' he' => hZ l e' (by unfold eF at he'; omega))]
-  rw [if_neg h1, if_neg h1]
-  congr 1
-  refine Finset.sum_congr rfl fun l _ => ?_
-  simp only [hq]
-  rw [dd_congr _ _ _ _ _ _ (fun b' hb' => hA l b' (by unfold fI at hb'; omega))
-    (fun e' he' => hZ l e' (by unfold eO at he'; omega))]
-
-/-- Event e of the executed program reads the columns below ω + e only. -/
-lemma execZ_congr (A A' : Fin n → ℕ → ℝ) :
-    ∀ e, (∀ l, ∀ b < d + 1 + e, A l b = A' l b) → execZ c A e = execZ c A' e := by
-  intro e
-  induction e using Nat.strong_induction_on with
-  | _ e ih =>
-  intro hA
-  rw [execZ_unfold, execZ_unfold]
-  refine evExec_congr _ _ _ _ e hA fun l e' he => ?_
-  rw [if_pos he, if_pos he, ih e' he fun l b hb => hA l b (by omega)]
-
-/-- The executed events in terms of the full event array. -/
-lemma execZ_eq (A : Fin n → ℕ → ℝ) (e : ℕ) :
-    execZ c A e = evExec c A (fun i e' => execZ c A e' i) e := by
-  rw [execZ_unfold]
-  exact evExec_congr _ _ _ _ e (fun _ _ _ => rfl) fun l e' he => by rw [if_pos he]
-
-end Events
 
 section Ideal
 

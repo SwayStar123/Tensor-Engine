@@ -9,6 +9,7 @@
    R_α as parameter the convergence holds in mean square over α (`ms_vstat`). `vlim` is the integral against the
    product of r copies of the row law (`vlim_eq_integral_pi`). -/
 import TensorEngine.Proofs.Programs.Outer.Kernel
+import TensorEngine.Proofs.Programs.Plumbing
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset
 

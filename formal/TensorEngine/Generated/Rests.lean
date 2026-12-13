@@ -4,6 +4,8 @@
    (reading, family), a rule reading no claim carries, resting on that premise at its op.
    Compiled into the verified core (`Core/CertData.lean`). Lean core only. -/
 
+import TensorEngine.Rules.Lang
+
 namespace TensorEngine.Generated
 
 def rests : List (String × String) := [
@@ -63,8 +65,6 @@ def rests : List (String × String) := [
   ("dropout_forward", "mask-independent gradient"),
   ("dropout_fresh_pair", "fresh masks"),
   ("dropout_noise", "fresh masks"),
-  ("equicorrelated_sum", "feature-reduction init mean"),
-  ("equicorrelated_sum", "feature-reduction trained-change coherence"),
   ("equicorrelated_sum", "position-reduction initialization independence and trained-change coherence"),
   ("exact_law_level", "Gaussian gate seeds"),
   ("flat_singular_value", "flat_gradient_spectrum"),
@@ -83,7 +83,6 @@ def rests : List (String × String) := [
   ("linear_init_forward", "random forward independence"),
   ("linear_init_forward", "unbuilt change independence"),
   ("linear_init_forward", "vanishing Z-dot"),
-  ("mul_delta", "aligned routed product"),
   ("muon_operator_norm", "orthogonal_flat_spectrum"),
   ("muon_rank_cap", "orthogonal saturated Newton-Schulz branch"),
   ("muon_rank_cap", "orthogonal_flat_spectrum"),
@@ -164,7 +163,36 @@ def restsAt : List (String × String) := [
 
 def readingsAt : List (String × String) := [
   ("floor_bound=0", "floored divisor eps-free branch"),
-  ("floor_bound=1", "floored divisor floor-bound branch")
+  ("floor_bound=1", "floored divisor floor-bound branch"),
+  ("divisor", "attained divisors"),
+  ("non_lazy", "non-lazy tensor"),
+  ("nondegenerate", "nondegenerate read")
+]
+
+/-- (kind, direction, claim, premise) and the count whose growth needs that premise. -/
+def gradientCounts : List ((String × String × String × String) × Rules.Expr) := [
+  (("bias", "param_activation", "broadcast_backward_sum", "uncorrelated copy gradients"),
+   (.sub (.var .outputSize) (.var .paramFanOut))),
+  (("expand", "backward", "broadcast_backward_sum", "uncorrelated copy gradients"),
+   (.sub (.var .outputSize) (.var .inputSize))),
+  (("gain", "param_activation", "gain_param_gradient", "uncorrelated copy gradients"),
+   (.sub (.var .outputSize) (.var .paramFanOut))),
+  (("grouped", "backward", "grouped_member_sum", "uncorrelated copy gradients"),
+   (.need (.var .group) "the parameter's group")),
+  (("grouped", "param_activation", "broadcast_backward_sum", "uncorrelated copy gradients"),
+   (.sub (.sub (.var .outputSize) (.ite (.flag .transpose) (.var .paramFanIn) (.var .paramFanOut))) (.var .group))),
+  (("lerp", "param_activation", "gain_param_gradient", "uncorrelated copy gradients"),
+   (.sub (.var .outputSize) (.var .paramFanOut))),
+  (("linear", "param_activation", "broadcast_backward_sum", "uncorrelated copy gradients"),
+   (.sub (.sub (.var .outputSize) (.ite (.flag .transpose) (.var .paramFanIn) (.var .paramFanOut))) (.var .group))),
+  (("norm", "param_activation", "gain_param_gradient", "uncorrelated copy gradients"),
+   (.sub (.var .outputSize) (.var .paramFanOut))),
+  (("residual", "param_activation", "gain_param_gradient", "uncorrelated copy gradients"),
+   (.sub (.var .outputSize) (.var .paramFanOut))),
+  (("score_bias", "param_activation", "broadcast_backward_sum", "uncorrelated copy gradients"),
+   (.sub (.var .outputSize) (.var .paramFanOut))),
+  (("sink_softmax", "param_activation", "convex_mean_plus_noise", "uncorrelated copy gradients"),
+   (.need (.attr .keys) "attrs[keys]"))
 ]
 
 end TensorEngine.Generated

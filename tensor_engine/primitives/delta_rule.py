@@ -44,10 +44,10 @@ from ..rulelang import (COHERENT_AVERAGE, G, NOTHING, ONE_, Attr, Case, Cat, Cla
                         Item, Let, Need, Or, Ref, Regime, Require, Str, Sub, Sum, Term, Under,
                         activation_gain, aligned_gain, claim, present, present_, str_eq)
 from ..rulelang import semantics
-from ..index_maps import IndexMap, Map
-from .base import (first_order, Accumulation, Dependence, ForwardSum, Primitive, Sums, backward_coherence,
-                   backward_cuts, backward_sum, forward_accumulation, gradient_formed, kept_inputs, read_through,
-                   rescaled, upstream_fact)
+from ..defn import term
+from .base import (first_order, Accumulation, Dependence, Primitive, Sums, backward_coherence, backward_cuts,
+                   backward_sum, forward_accumulation, gradient_formed, kept_inputs, read_through, rescaled,
+                   upstream_fact)
 from ..errors import DerivationError, FirstStepRefused
 
 UNCORRELATED_SCORES = Stated(
@@ -494,6 +494,21 @@ def _state(op, step):
     return nonzero, held, torch.cat([torch.zeros_like(held[:, :1]), held[:, :-1]], 1)
 
 
+def _scan(op, xs, ctx):
+    """`torch_ops.delta_rule`, refused where a short memory's unit keys do not round to unit in the executed dtype."""
+    from ..torch_ops import delta_rule
+    from .norm import _eps
+    s = dict(zip(op.attrs["slots"], xs))
+    if op.attrs["erase"] and _short_memory(op):
+        root = _held(op.inputs[op.attrs["slots"].index("k")])[0].producer
+        eps = _eps(root, ctx)
+        if not _rounds_to_unit(root, s["k"].shape[-1], ctx.dtype, eps):
+            raise DerivationError(f"{op.output.name}: delta_rule's short memory rests on unit keys, which "
+                                  f"{root.output.name} (eps {eps:g}, {s['k'].shape[-1]} entries) does not round to "
+                                  f"in {ctx.dtype}: the erasure may amplify")
+    return delta_rule(s["q"], s["k"], s["v"], s.get("decay"), s.get("beta"), erase=op.attrs["erase"])
+
+
 class DeltaRule(Primitive):
     kind = "delta_rule"
     sums_operands = False
@@ -507,12 +522,6 @@ class DeltaRule(Primitive):
 
     def keeps_entries(self, op):
         return False
-
-    def index_map(self, op):
-        # o_t reads q_t, and k, v, beta up to t through the state; a decay scales the state, zero before the first
-        # position, so its first is never read
-        return IndexMap(tuple(Map() if slot == "q" else Map("prefix", lag=int(slot == "decay"))
-                              for slot in op.attrs["slots"]), None)
 
     def vanishing_order(self, op, orders, n):
         return 1    # o_0 = beta_0 (q_0 . k_0) v_0 from the zero state: zero on the hyperplane q_0 . k_0 = 0
@@ -534,15 +543,36 @@ class DeltaRule(Primitive):
             radial.add("decay")
         return tuple(i for i, s in enumerate(slots) if s in radial)
 
-    def axis_links(self, op):
-        # q, k: (*lead, dk); v and the output: (*lead, dv); beta: lead; decay: (*lead, dk) or lead
-        slots = dict(zip(op.attrs["slots"], range(len(op.inputs))))
-        lead = len(op.inputs[slots["q"]].dims) - 1
-        links = [[("out", k), *(("in", i, k) for i in slots.values())] for k in range(lead)]
-        dk = [("in", slots["q"], lead), ("in", slots["k"], lead)]
-        if "decay" in slots and len(op.inputs[slots["decay"]].dims) > lead:
-            dk.append(("in", slots["decay"], lead))
-        return links + [dk, [("out", lead), ("in", slots["v"], lead)]]
+    def defn(self, op):
+        """A recurrence along the positions from a zero state S (lead x dk x dv): S <- decay S (per channel or head),
+        minus, erasing, beta k (k . S), plus beta k v; the output q . S."""
+        slots = op.attrs["slots"]
+        ins = dict(zip(slots, op.inputs))
+        lead = tuple(map(term.feature, ins["q"].dims[:-1]))
+        dk, dv = term.feature(ins["q"].dims[-1], "/k"), term.feature(ins["v"].dims[-1], "/v")
+        shapes = {"q": (*lead, dk), "k": (*lead, dk), "v": (*lead, dv), "beta": lead}
+        if "decay" in ins:      # per channel or per head
+            shapes["decay"] = lead + (dk,) * (len(ins["decay"].dims) > len(lead))
+        args = tuple(term.Input((term.B, term.P, *shapes[slot]), i) for i, slot in enumerate(slots))
+        state = (term.B, *lead, dk, dv)
+        memory = op.attrs["memory" if _short_memory(op) else "span"]
+
+        def step(s, *at):
+            a = dict(zip(slots, at))
+            if "decay" in a:
+                per_head = len(a["decay"].labels) == 1 + len(lead)
+                s = term.co("mul", a["decay"], s, grads=("decay gradient" if per_head else "value-channel gradient",
+                                                         None))
+            write = term.co("mul", a["beta"], a["k"], grads=("key-channel gradient", None)) if "beta" in a else a["k"]
+            if op.attrs["erase"]:
+                erased = term.ein((term.B, *lead, dv), a["k"], s, name="erasure",
+                                  grads=("value-channel gradient", None))
+                s = term.co("sub", s, term.co("mul", write, erased,
+                                              grads=("value-channel gradient", "key-channel gradient")))
+            s = term.co("add", s, term.co("mul", write, a["v"], grads=("value-channel gradient", "key-channel gradient")))
+            return s, term.ein((term.B, *lead, dv), a["q"], s, name="read", grads=("value-channel gradient", None))
+        out = term.recurrence(args, state, (term.B, term.P, *lead, dv), memory, step, "memory", "state gradient")
+        return term.Defn(out, lambda xs, w, ctx: _scan(op, xs, ctx))
 
     builders = ("delta_rule",)
 
@@ -667,16 +697,6 @@ class DeltaRule(Primitive):
     def coherence_count_dims(self, op):
         # The moment rule's effective memory remains a premise even when the executed horizon grows like the span.
         return super().count_dims(op)
-
-    def forward_sums(self, op):
-        # the memory's positions where the whole transition contracts (`_short_memory`); else every position, which a
-        # transition of norm 1 keeps (the erasure's dk horizon is stated, `EFFECTIVE_MEMORY`, not certified)
-        key = semantics.quantity(KEY_SIZE, op)
-        memory = op.attrs["memory" if _short_memory(op) else "span"]
-        q = op.attrs["slots"].index("q")
-        axes = (("in", q, len(op.inputs[q].dims) - 1),)
-        sums = (ForwardSum("memory", memory, False, None), ForwardSum("read", key, False, axes))
-        return sums + ((ForwardSum("erasure", key, False, axes),) if op.attrs["erase"] else ())
 
     def _self_read_issues(self, op):
         # q and k hold one root's coordinates by equal exact maps, erasing, no write strength, and k's last axis holds
@@ -825,18 +845,6 @@ class DeltaRule(Primitive):
         return zero_unless(held & nonzero["q"].any(-1, keepdim=True), step.out_shape)
 
     # ----- execution -----------------------------------------------------------------------------------------------
-    def run(self, op, xs, w, ctx):
-        from ..torch_ops import delta_rule
-        from .norm import _eps
-        s = dict(zip(op.attrs["slots"], xs))
-        if op.attrs["erase"] and _short_memory(op):
-            root = _held(op.inputs[op.attrs["slots"].index("k")])[0].producer
-            eps = _eps(root, ctx)
-            if not _rounds_to_unit(root, s["k"].shape[-1], ctx.dtype, eps):
-                raise DerivationError(f"{op.output.name}: delta_rule's short memory rests on unit keys, which "
-                                      f"{root.output.name} (eps {eps:g}, {s['k'].shape[-1]} entries) does not round to "
-                                      f"in {ctx.dtype}: the erasure may amplify")
-        return delta_rule(s["q"], s["k"], s["v"], s.get("decay"), s.get("beta"), erase=op.attrs["erase"])
 
     def limit(self, op, model, xs, layer, name):
         """The scan unrolled exactly (claims.DELTA_RULE_UNROLL) into series operations, so the matrix state (dk x dv, two

@@ -431,7 +431,7 @@ NETSOR_MOMENT_MASTER_ZDOT = Claim(
                "inductively. (e) For jointly pseudo-Lipschitz φ and ψ, `RankStableOpp` gives ZdotMom through the "
                "direction bounds of (b). Where those bounds fail (a spiky normalised vanishing residual q_t), "
                "ZdotMom is not implied: it is observed "
-               "numerically in one spike program with pseudo-Lipschitz maps (`tests/test_claims_no_rank.py`), and "
+               "numerically in one spike program with pseudo-Lipschitz maps, and "
                "refuted for kernels that are not pseudo-Lipschitz on vectors whose support fraction vanishes with n, "
                "where the engine states rank stability instead (`assumptions.RANK_STABLE_LIMIT`). "
                "`all_degree_reduction` characterizes boundedness of the total correction, not its terms. "

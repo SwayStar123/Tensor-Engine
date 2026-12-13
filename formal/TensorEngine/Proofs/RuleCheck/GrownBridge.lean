@@ -49,8 +49,8 @@ theorem filterMap_sublist_map {α β : Type} (l : List α) (f : α → Option β
 theorem prune_sublist (ts : List Exp) : (prune ts).Sublist ts := by
   unfold prune
   have := filterMap_sublist_map ((List.range ts.length).zip ts) (fun (it : Nat × Exp) =>
-    if ((List.range ts.length).zip ts).any (fun (ju : Nat × Exp) => ju.1 != it.1 && Exp.one.le (ju.2.sub it.2) &&
-      (decide (ju.1 < it.1) || !Exp.one.le (it.2.sub ju.2))) then none else some it.2) Prod.snd (by
+    if ((List.range ts.length).zip ts).any (fun (ju : Nat × Exp) => ju.1 != it.1 && pruneBelow it.2 ju.2 &&
+      (decide (ju.1 < it.1) || !pruneBelow ju.2 it.2)) then none else some it.2) Prod.snd (by
       intro a b hab
       split_ifs at hab
       exact (Option.some.inj hab).symm)

@@ -7,11 +7,9 @@
    resampled program on the iid array (`GenX.resampleGen_law`); the invariant at every prefix length for the test
    class on the square design (`prefixInvariant_all` with `polyClass` or `ctrlClass`, `squareDesign`) gives the rate
    there (`rate_of_prefixInvariant`). -/
-import TensorEngine.Proofs.Programs.Degenerate.Bridge
 import TensorEngine.Proofs.Programs.Measurable.CtrlClass
 import TensorEngine.Proofs.Programs.Measurable.PolyClass
 import TensorEngine.Proofs.Programs.Measurable.RateSucc
-import TensorEngine.Proofs.Programs.Rate.Fast
 
 open MeasureTheory
 
@@ -22,10 +20,6 @@ namespace TensorEngine.Programs.Measurable
 open TensorEngine.Programs
 
 variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ)
-
-/-- The executed program is the row-wise GenX program. -/
-lemma gvarsT_eq_rowX (n k : ℕ) : gvarsT mat tr σ φ n k = GenX.gvarsT mat tr (rowX σ φ) n k :=
-  gvarsT_eq_genX mat tr σ φ n k
 
 variable {mat tr σ φ}
 

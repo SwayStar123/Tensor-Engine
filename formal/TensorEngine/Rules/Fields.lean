@@ -1,4 +1,4 @@
-/- The rulecheck protocol's fields (`Rules/Protocol.lean`'s header gives their syntax): parsed into the rule model's
+/- The rulecheck protocol's fields (`Rules/Query.lean`'s header gives their syntax): parsed into the rule model's
    op, parameter, context and assumptions. Shared by the `rulecheck` executable and the verified core's derivation
    certificates (`Core/Cert.lean`). Lean core only. -/
 import TensorEngine.Rules.Op
@@ -112,25 +112,28 @@ def hexDigit (c : Char) : Option Nat :=
   else if 'A' ≤ c && c ≤ 'F' then some (c.toNat - 'A'.toNat + 10)
   else none
 
-/-- Undo Python's `urllib.parse.quote` (UTF-8 bytes as `%XX`). -/
+/-- Decode a protocol token (`%_` for empty, `%XX` for UTF-8 bytes). -/
 def pctDecode (s : String) : Except String String := do
+  if s == "%_" then return ""
   let rec go : List Char → List UInt8 → Except String (List UInt8)
     | [], acc => pure acc.reverse
     | '%' :: a :: b :: rest, acc => match hexDigit a, hexDigit b with
       | some x, some y => go rest ((16 * x + y).toUInt8 :: acc)
       | _, _ => throw s!"bad escape in '{s}'"
+    | '%' :: _, _ => throw s!"short escape in '{s}'"
     | c :: rest, acc => go rest ((String.singleton c).toUTF8.toList.reverse ++ acc)
   let bytes ← go s.toList []
   match String.fromUTF8? (ByteArray.mk bytes.toArray) with
   | some t => pure t
   | none => throw s!"bad UTF-8 in '{s}'"
 
-/-- Python's `urllib.parse.quote(s, safe="")`: every byte but ASCII letters, digits and `_.-~` as `%XX`. -/
+/-- Python's `rulecheck_fields.token`: never a separator, empty field or sentinel. -/
 def pctEncode (s : String) : String :=
+  if s.isEmpty then "%_" else
   let hex := "0123456789ABCDEF".toList
   s.toUTF8.foldl (fun out b =>
     let c := Char.ofNat b.toNat
-    if b < 128 && (c.isAlphanum || "_.-~".contains c) then out.push c
+    if b < 128 && (c.isAlphanum || c == '.' || (s != "-" && s != "_" && "_-".contains c)) then out.push c
     else out ++ "%" ++ String.ofList [hex.getD (b.toNat / 16) '0', hex.getD (b.toNat % 16) '0']) ""
 
 /-- `name>dim~mono;dim~mono` (`init_coherent`: an op's coherent dims, each percent-encoded, with its size). -/
@@ -193,7 +196,8 @@ def opInfo (f : Fields) : Except String OpInfo := do
            outputSize := ← mono f "outsize", outputName := str f "oname", per := str f "per" "coordinate",
            selects := bool f "selects", readShare := ← opt f "read_share", meanCollision := ← opt f "mean_collision",
            hiddenDiagonal := ← opt f "hidden_diagonal",
-           slots := let s := str f "slots" "-"; if s == "-" then [] else s.splitOn "|",
+           slots := ← (if str f "slots" "-" == "-" then pure [] else
+             ((str f "slots").splitOn "|").mapM pctDecode),
            memory := ← opt f "memory", erase := bool f "erase",
            copyAxis := (let axis := str f "copy_axis" "-"; if axis == "-" then "" else axis),
            copyAxisSize := ← opt f "copy_axis_size", fixedSums := ← boolList f "fixed_sums",

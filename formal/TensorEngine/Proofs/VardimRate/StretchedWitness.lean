@@ -47,7 +47,7 @@ private lemma iid_average_ge_half {Ω : Type*} [MeasurableSpace Ω] (μ : Measur
     rw [ENNReal.ofReal_div_of_pos zero_lt_two, ENNReal.ofReal_one, ENNReal.ofReal_eq_ofNat.2 rfl]
   have htail : (Measure.pi fun _ : Fin n => μ) Bᶜ ≤ 1 / 2 := by
     refine (measure_mono hsub).trans
-      ((Forward.iid_average_tail_even μ f one_pos hf h2' ht hn_pos).trans ?_)
+      ((Rate.iid_average_tail_even μ f one_pos h2' ht hn_pos).trans ?_)
     rw [pow_one, ← div_div, ← hhalf]
     exact ENNReal.ofReal_le_ofReal hM_le
   have hadd : (1 / 2 : ℝ≥0∞) + 1 / 2 = 1 := by
