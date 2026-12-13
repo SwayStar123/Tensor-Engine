@@ -200,6 +200,7 @@ lemma Program.paddedWith_pivot (hB : ∀ a ∈ B, a < u ∧ P.mat a = P.mat u �
     rw [if_pos (by rwa [(P.class_of_mate hB ha).1]), hnorm a ha,
       Subsingleton.elim (P.scalarsWith n seed fun i' (b : Fin a) => eg (G i') b.val)
         (P.scalarsWith n seed G)]
+    trace_state
     sorry
   · simp only [Program.paddedWith, hi, if_false]
     refine (sum_eq_zero fun a ha => ?_).symm
