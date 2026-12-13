@@ -8,7 +8,7 @@ from __future__ import annotations
 from .core import Claim, claim_exports
 
 AREA = "ZeroPivotNoGo"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.BorelFeedback.Master", "TensorEngine.Proofs.ZeroPivot.Support")
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.ZeroPivot.SupportPatch",)
 LEAN_OPENS: tuple[str, ...] = ("MeasureTheory",)
 LEAN_UNIVERSES = ("u",)
 EXTRA_THEOREMS: tuple[str, ...] = ()
