@@ -44,4 +44,80 @@ lemma pop_withInput (h : ∀ k < K, ∀ u, (P.withInput φ').input k u (P.pop k)
     simp only [hg', popScalars_withInput]
     rfl
 
+lemma evalScalars_withInput {n k : ℕ} (G : Fin n → Row k) :
+    (P.withInput φ').evalScalars G = P.evalScalars G := by
+  simp only [Program.evalScalars, Program.sampleFold, Program.withInput]
+  congr 1
+  funext t j
+  rcases P.scalar j with Φ | ψ <;> dsimp only <;> congr!
+
+lemma gvarsT_congr_input {mat : ℕ → Fin M} {tr : ℕ → Bool} {X X' : GenX.InMap} {n : ℕ}
+    (W : Idx M n → ℝ) (k : ℕ)
+    (h : ∀ j < k, X' j (GenX.gvarsT mat tr X n j W) = X j (GenX.gvarsT mat tr X n j W)) :
+    GenX.gvarsT mat tr X' n k W = GenX.gvarsT mat tr X n k W := by
+  induction k with
+  | zero => rfl
+  | succ k ih =>
+    have hprev := ih fun j hj => h j (by omega)
+    have hx : GenX.xin X' (GenX.gvarsT mat tr X n k W) k = GenX.xin X (GenX.gvarsT mat tr X n k W) k := by
+      rw [ClipMom.xin_self, ClipMom.xin_self]
+      exact h k (by omega)
+    funext i
+    simp only [GenX.gvarsT, hprev, hx]
+
+/-- Inputs agreeing along the executed prefixes give the same execution. -/
+lemma run_withInput {n k : ℕ} (W : Idx M n → ℝ)
+    (h : ∀ j < k, (P.withInput φ').X j (P.run n j W) = P.X j (P.run n j W)) :
+    (P.withInput φ').run n k W = P.run n k W :=
+  gvarsT_congr_input W k h
+
+lemma badRate_withInput {k : ℕ}
+    (hrun : ∀ n, ∀ᵐ W ∂matsLaw M n, (P.withInput φ').run n k W = P.run n k W)
+    (B : ∀ n, Set (Fin n → Row k)) : (P.withInput φ').badRate k B ↔ P.badRate k B := by
+  unfold Program.badRate
+  have h : (fun n => matsLaw M n ((P.withInput φ').run n k ⁻¹' B n)) =
+      fun n => matsLaw M n (P.run n k ⁻¹' B n) := by
+    funext n
+    refine measure_congr (Filter.eventuallyEq_set.2 ?_)
+    filter_upwards [hrun n] with W hW
+    simp only [Set.mem_preimage, hW]
+  rw [h]
+
+/-- A test converges at rate in `P` exactly when it does in the program with agreeing executions. -/
+lemma testRate_withInput {k : ℕ}
+    (hrun : ∀ n, ∀ᵐ W ∂matsLaw M n, (P.withInput φ').run n k W = P.run n k W)
+    (hpop : (P.withInput φ').pop k = P.pop k) (R : ∀ n, Set (Fin n → Row k)) (F : Row k × Row L → ℝ) :
+    TestRate (P.withInput φ') R F ↔ TestRate P R F := by
+  have hc : (P.withInput φ').center F = P.center F := by simp only [Program.center, hpop]
+  have hs (n : ℕ) (G : Fin n → Row k) : (P.withInput φ').stat F G = P.stat F G := by
+    simp only [Program.stat, evalScalars_withInput]
+  simp only [TestRate, hc, hs]
+  exact forall₂_congr fun _ _ => badRate_withInput hrun _
+
+lemma scalarRate_withInput {k : ℕ}
+    (hrun : ∀ n, ∀ᵐ W ∂matsLaw M n, (P.withInput φ').run n k W = P.run n k W)
+    (hpop : (P.withInput φ').pop k = P.pop k) (R : ∀ n, Set (Fin n → Row k)) :
+    ScalarRate (P.withInput φ') R ↔ ScalarRate P R := by
+  simp only [ScalarRate, hpop, evalScalars_withInput]
+  exact forall₂_congr fun _ _ => badRate_withInput hrun _
+
+lemma asLimit_withInput {k : ℕ}
+    (hrun : ∀ n, ∀ᵐ W ∂matsLaw M n, (P.withInput φ').run n k W = P.run n k W)
+    (hpop : (P.withInput φ').pop k = P.pop k) (F : Row k × Row L → ℝ) :
+    ASLimit (P.withInput φ') F ↔ ASLimit P F := by
+  have hc : (P.withInput φ').center F = P.center F := by simp only [Program.center, hpop]
+  have hs (n : ℕ) (G : Fin n → Row k) : (P.withInput φ').stat F G = P.stat F G := by
+    simp only [Program.stat, evalScalars_withInput]
+  have key {Ω : Type*} [MeasurableSpace Ω] (μ : Measure Ω) (W : ∀ n, Ω → Idx M n → ℝ)
+      (hW : Coupled μ W) : ∀ᵐ w ∂μ, ∀ n, (P.withInput φ').run n k (W n w) = P.run n k (W n w) :=
+    ae_all_iff.2 fun n => ae_of_ae_map (hW.1 n).aemeasurable (by rw [hW.2 n]; exact hrun n)
+  simp only [ASLimit, hc, hs, hpop, evalScalars_withInput]
+  constructor
+  · intro h Ω _ μ W hW
+    filter_upwards [h μ W hW, key μ W hW] with w hw hk
+    simpa only [hk] using hw
+  · intro h Ω _ μ W hW
+    filter_upwards [h μ W hW, key μ W hW] with w hw hk
+    simpa only [hk] using hw
+
 end TensorEngine.BorelFeedback
