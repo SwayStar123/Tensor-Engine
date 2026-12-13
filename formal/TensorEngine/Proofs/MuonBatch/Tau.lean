@@ -60,13 +60,13 @@ theorem tau_pos (hμ : μ ≠ -1) {w : ℕ} (hw : w < C.T) : 0 < tauB C μ MN w 
   have hpb : ∀ t ≤ c, cholRec cl Γb (C.lay.bIdx t) (C.lay.bIdx t) ≠ 0 := by
     intro t ht
     rcases ht.lt_or_eq with h | rfl
-    · rw [hΓb, mu_piv_stage hφ (C.lay.bIdx_lt_bIdx h)]
+    · rw [hΓb, chol_stage _ _ _ _ hφ (C.lay.bIdx_lt_bIdx h)]
       exact (hpiv t (by omega)).2 (by omega)
     · exact (hpiv c (by omega)).2 hcS
   have hpf : ∀ t ≤ c, cholRec cl Γf (C.lay.fIdx t) (C.lay.fIdx t) ≠ 0 := by
     intro t ht
     rcases ht.lt_or_eq with h | rfl
-    · rw [hΓf, mu_piv_stage hφ (C.lay.fIdx_lt_fIdx h)]
+    · rw [hΓf, chol_stage _ _ _ _ hφ (C.lay.fIdx_lt_fIdx h)]
       exact (hpiv t (by omega)).1
     · exact (hpiv c (by omega)).1
   -- the Gram matrices as ℓ ℓᵀ and m mᵀ

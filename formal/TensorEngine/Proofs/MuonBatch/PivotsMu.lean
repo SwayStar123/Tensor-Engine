@@ -51,16 +51,13 @@ lemma mu_inp (u : ℕ) (ξ : Fin u → ℝ) :
   rfl
 
 lemma muRow_update_lt {u : ℕ} (ξ : Fin u → ℝ) (j : Fin u) (x : ℝ) {i : ℕ} (hi : i < j) :
-    muRow C μ ks nz act dact dl η lam u (Function.update ξ j x) i = muRow C μ ks nz act dact dl η lam u ξ i := by
-  have hiu : i < u := hi.trans j.isLt
-  simp only [eg, dif_pos hiu]
-  exact stG_update_lt _ _ _ _ _ ξ j x ⟨i, hiu⟩ hi 0
+    muRow C μ ks nz act dact dl η lam u (Function.update ξ j x) i = muRow C μ ks nz act dact dl η lam u ξ i :=
+  eg_zG_update_lt _ _ _ _ ξ j x hi
 
 lemma muRow_update_self {u : ℕ} (ξ : Fin u → ℝ) (j : Fin u) (x : ℝ) :
     muRow C μ ks nz act dact dl η lam u (Function.update ξ j x) j
-      = muRow C μ ks nz act dact dl η lam u ξ j + pg (muTh C μ ks nz act dact dl η lam u) 0 j j * (x - ξ j) := by
-  simp only [eg, dif_pos j.isLt]
-  exact zG_update_self _ _ _ _ _ ξ j x
+      = muRow C μ ks nz act dact dl η lam u ξ j + pg (muTh C μ ks nz act dact dl η lam u) 0 j j * (x - ξ j) :=
+  eg_zG_update_self _ _ _ _ ξ j x
 
 lemma muRow_congr_lt {u : ℕ} (ξ ξ' : Fin u → ℝ) (j : ℕ) (h : ∀ i : Fin u, (i : ℕ) < j → ξ' i = ξ i)
     {i : ℕ} (hi : i < j) :
@@ -112,20 +109,6 @@ end Stage
 section Piv
 
 variable {C : Cfg} {μ : ℝ} {ks : ℕ} {nz : ℝ → ℝ} {act dact : ℝ → ℝ} {dl : ℕ → ℝ → ℝ} {η lam : ℝ}
-
-lemma mu_piv_stage (hφ : JointPL (muPhi C μ ks nz act dact dl η lam)) {s u : ℕ} (hsu : s < u) :
-    cholRec (cls C.lay.tMat C.lay.tTr) (gramG C.lay.tMat C.lay.tTr (fun _ => 1) (muPhi C μ ks nz act dact dl η lam) u
-        (muTh C μ ks nz act dact dl η lam u)) s s
-      = cholRec (cls C.lay.tMat C.lay.tTr) (gramG C.lay.tMat C.lay.tTr (fun _ => 1)
-        (muPhi C μ ks nz act dact dl η lam) s (muTh C μ ks nz act dact dl η lam s)) s s :=
-  cholRec_congr (cls C.lay.tMat C.lay.tTr) s
-    (fun c d hc hd => gramGM_stage C.lay.tMat C.lay.tTr (fun _ => 1) hφ hsu.le hc hd) s
-
-lemma mu_slope_ne (hφ : JointPL (muPhi C μ ks nz act dact dl η lam)) {j u : ℕ} (hju : j < u)
-    (hp : muPiv C μ ks nz act dact dl η lam j) : pg (muTh C μ ks nz act dact dl η lam u) 0 j j ≠ 0 := by
-  rw [pg_star_chol C.lay.tMat C.lay.tTr (fun _ => 1) (muPsi C μ ks nz act dact dl η lam) hφ hju le_rfl,
-    mu_piv_stage hφ hju]
-  exact hp
 
 /-- The input of the forward use at column p, read at any stage u ≥ fIdx p, is act(h1_p) of the stage-u row. -/
 lemma inpM_fIdx {u p : ℕ} (hp : p < C.lay.nb) (hu : C.lay.fIdx p ≤ u) (ξ : Fin u → ℝ) :

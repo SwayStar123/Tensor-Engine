@@ -303,7 +303,7 @@ lemma stage_piv (hφ : JointPL (net.idealPhi (net.Ostar T))) {s u : ℕ} (hsu : 
         (GenX.gramG (net.pMat T) net.pTr (fun _ => 1) (net.idealPhi (net.Ostar T)) u (net.pTh T u)) s s
       = cholRec (cls (net.pMat T) net.pTr)
         (GenX.gramG (net.pMat T) net.pTr (fun _ => 1) (net.idealPhi (net.Ostar T)) s (net.pTh T s)) s s :=
-  cholRec_congr _ s (fun _ _ ha hb => gramGM_stage _ _ _ hφ hsu.le ha hb) s
+  GenX.chol_stage _ _ _ _ hφ hsu
 
 /-- **A slot whose limit input, at its own or a later stage u, is a fixed combination of the inputs of earlier slots of
     its class has a zero pivot at its own stage.** -/
@@ -373,10 +373,8 @@ lemma idealZ_use_zero (hwf : net.WF) (u m : ℕ → ℝ) {b : Tag} {k : Mat} {e 
 
 /-- A row does not read the Gaussian coordinates after its own index. -/
 lemma pRow_update_lt {u : ℕ} (ξ : Fin u → ℝ) (j : Fin u) (x : ℝ) {i : ℕ} (hi : i < j) :
-    net.pRow T u (Function.update ξ j x) i = net.pRow T u ξ i := by
-  have hiu : i < u := hi.trans j.isLt
-  simp only [pRow, eg, hiu, ↓reduceDIte]
-  exact GenX.stG_update_lt _ _ _ _ _ ξ j x ⟨i, hiu⟩ hi 0
+    net.pRow T u (Function.update ξ j x) i = net.pRow T u ξ i :=
+  GenX.eg_zG_update_lt _ _ _ _ ξ j x hi
 
 end Net
 
