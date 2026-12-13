@@ -114,8 +114,8 @@ lemma classA_fast {a b : ℕ → ℕ} (ha : ∀ j, 0 < a j) (hb : ∀ j, 0 < b j
     have := kap_nonneg (p * (2 * s))
     have := nonneg_of_growth hC
     positivity
-  rw [mul_comm (ε ^ (2 * s)), ← div_div]
-  exact div_le_div_of_nonneg_left (div_nonneg hK (by positivity)) (by positivity)
-    (pow_le_pow_left₀ hν.le hνa s)
+  rw [div_div]
+  exact div_le_div_of_nonneg_left hK (by positivity)
+    (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ hν.le hνa s) (by positivity))
 
 end TensorEngine.WidthRegion
