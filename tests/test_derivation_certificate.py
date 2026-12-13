@@ -550,17 +550,17 @@ def test_an_exact_claims_upper_only_role_is_no_lower_witness():
 
 @needs_core
 @pytest.mark.parametrize("encoding", [ONE_HOT, DENSE])
-def test_a_lookups_sign_update_is_attained_and_a_dense_layers_is_not(encoding):
-    """A sign update on a one-hot input is one term (`Proofs/Core/Lookup.lean`'s `sign_update_onehot`): the lookup's
-    delta replay is attained and the desideratum covers it. A dense input's update acts on a sum, its roles stay
-    upper only."""
+def test_a_sign_update_on_an_unchanged_input_is_attained_and_on_a_changed_one_is_not(encoding):
+    """The own update dW x on an input with no change is attained under the stated conditional Gaussian coherence
+    (one-hot or dense), so the first layer's desideratum is covered; the next layer's input changes, its grown roles
+    stay upper only and its replay is refused."""
     g = Graph()
     d, n = g.dim("in"), g.dim("hidden", width=1)
     g.loss(g.linear(g.act(g.linear(g.input("x", d, encoding=encoding), n, "W"), "relu"), g.dim("out"), "V"), MSE)
     _, (e,) = certificate.emit(lambda: derive_for(g, ADAM))
     report, = certificate.check([e], certificate.DECIDED)
-    unread = [why for why in report.rejected.values() if "W: call" in why and "claim readings are not shown" in why]
-    assert ("W" in report.covered) == (encoding == ONE_HOT) and bool(unread) == (encoding == DENSE), report.rejected
+    assert "W" in report.covered, report.rejected
+    assert any("sign_update_coherence's reading is not shown attained" in why for why in report.rejected.values())
 
 
 @needs_core
