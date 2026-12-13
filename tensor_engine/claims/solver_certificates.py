@@ -1,4 +1,4 @@
-"""A derivation's solver data: its lexicographic solves, certified exactly, and the verified core's check of all of it."""
+"""A derivation's solver data: its lexicographic solves, certified exactly, and the verified core's check of it."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -7,10 +7,8 @@ from fractions import Fraction
 from .. import core, frozen_reads, solve
 from ..assumptions import DESIDERATA
 from ..exponents import Affine, Envelope, Mono, Var, is_envelope, is_mono
-from ..errors import CertificateValidationError
-from ..lp import TOL, Inexact, combination, infeasibility_witness, rational, rational_point, solve_exact
-from ..lp import exact_dual as lp_exact_dual
-from ..lp import Certificate, Polyhedron, Row, SearchCertificate, SearchNode
+from ..lp import (Certificate, NoAlternatives, Polyhedron, Row, SearchCertificate, SearchNode, bounding_dual, carriers,
+                  complete_point, dual_value)
 
 
 @dataclass
@@ -31,6 +29,11 @@ class LexSolve:
     pruning: solve.Pruning | None = None
     # the final solve's formal build and build where `frozen_reads.greatest` certified its frozen reads
     fixed_point: tuple[frozen_reads.Formal, solve.Build] | None = None
+
+    def shift(self, level: Fraction) -> Mono:
+        """The constant that adds ``level`` to a row's weighted exponent along the solve's axis (or ray)."""
+        axis, weight = next((a, w) for a, w in _weights(self).items() if w > 0)
+        return Mono.from_dict({axis: level / weight})
 
 
 # ----- capture -------------------------------------------------------------------------------------
@@ -126,7 +129,7 @@ def pruning_witnesses(call: LexSolve) -> list[PruningWitness]:
         for source_expr, target_expr in step.implications:
             source = None if source_expr is None else _row_of(source_expr, index, _weights(call))
             target = _row_of(target_expr, index, _weights(call))
-            dual = exact_dual(poly, {}, target[0], [] if source is None else [source])
+            dual = bounding_dual(poly, {}, target[0], [] if source is None else [source])
             assumptions = rows + ([] if source is None else [source])
             if dual is None or dual_value(assumptions, dual, target[0], [Fraction(0)] * len(index)) > target[1]:
                 raise ValueError(f"{step.kind} pruning witness is not implied on {call.axis}: {target_expr}")
@@ -137,12 +140,6 @@ def pruning_witnesses(call: LexSolve) -> list[PruningWitness]:
 def _exact_rows(call: LexSolve, index: dict[Var, int]) -> list[Row]:
     weights = _weights(call)
     return [_row_of(expr, index, weights) for expr, _ in call.rows]
-
-
-def _shift(call: LexSolve, level: Fraction) -> Mono:
-    """The constant that adds ``level`` to a row's weighted exponent along the solve's axis (or ray)."""
-    axis, weight = next((a, w) for a, w in _weights(call).items() if w > 0)
-    return Mono.from_dict({axis: level / weight})
 
 
 def _levels(call: LexSolve) -> list[Fraction]:
@@ -158,7 +155,7 @@ def _levels(call: LexSolve) -> list[Fraction]:
     fixed = {**{v: call.solution[v] for v in call.order if v in call.solution}, **call.pinned}
     for step, k in enumerate(order):
         slack = Var("slack", str(k))
-        held = [d.mapped(lambda alt, shift=_shift(call, levels[j]): alt + shift, frozen=False)
+        held = [d.mapped(lambda alt, shift=call.shift(levels[j]): alt + shift, frozen=False)
                 for j in order[:step] for d in [call.desiderata[j]]]
         this = call.desiderata[k]
         pending = held + [this.mapped(lambda alt: alt + Affine.var(slack), frozen=False)]
@@ -185,107 +182,6 @@ def _desiderata_rows(call: LexSolve, index: dict[Var, int], levels: list[Fractio
     return plain, whys, disjunctions, reasons
 
 
-class NoAlternatives(ValueError):
-    """No choice of the desiderata's alternatives is feasible at the point (`_carriers`)."""
-
-
-def _carriers(rows: list[Row], n: int, fixed: dict[int, Fraction], disjunctions: list[list[Row]]) -> list[Row]:
-    """One alternative of each disjunction such that the rows with the fixed variables fixed and these alternatives
-    are feasible (depth-first): where x*'s bound variables can sit. Each feasibility is decided exactly (an exact point
-    or an exact Farkas witness); CertificateValidationError where neither is found."""
-    poly = Polyhedron(rows, n)
-    chosen: list[Row] = []
-    stuck = False       # a dead end seen: from then on, look ahead
-
-    def feasible(alts: list[Row]) -> bool:
-        piece = rows + chosen + alts
-        result = poly.maximize({}, fixed, chosen + alts)
-        if result.optimal:
-            try:
-                rational_point(piece, fixed, result.x)
-                return True
-            except Inexact:
-                pass        # HiGHS's rows are the exact ones rounded: the exact ones may be infeasible
-        try:
-            infeasibility_witness(piece, n, fixed)
-        except ValueError as error:
-            raise CertificateValidationError(f"a desideratum's alternatives: HiGHS's {result.status} is not made exact "
-                                             f"({error})") from error
-        return False
-
-    def fits_ahead(k: int) -> bool:
-        """Forward checking: every later disjunction has an alternative that fits the choice so far (it prunes only
-        branches without a solution, so the first solution found is the plain search's)."""
-        return all(any(feasible([alt]) for alt in d) for d in disjunctions[k + 1:])
-
-    def go(k: int) -> bool:
-        nonlocal stuck
-        if k == len(disjunctions):
-            return True
-        for alt in disjunctions[k]:
-            chosen.append(alt)
-            if feasible([]) and (not stuck or fits_ahead(k)) and go(k + 1):
-                return True
-            chosen.pop()
-        stuck = True
-        return False
-
-    if not go(0):
-        raise NoAlternatives("no choice of alternatives of the desiderata is feasible at the engine's point")
-    return chosen
-
-
-def _feasible(rows, x) -> bool:
-    return all(sum(c * x[i] for i, c in form.items()) <= bound for form, bound in rows)
-
-
-def _complete_point(rows, n, fixed: dict[int, Fraction]) -> list[Fraction]:
-    """x* with the fixed values, the other (auxiliary) variables from a feasibility solve; exact."""
-    # the auxiliary variables are upper bounds: take them as small as allowed (a vertex, simple rationals); where some
-    # has no row bounding it below there is no smallest point, and any feasible one serves
-    poly = Polyhedron(rows, n)
-    result = poly.maximize({i: -1.0 for i in range(n) if i not in fixed}, fixed)  # boundary: float — HiGHS objective handoff
-    if result.status == "unbounded":
-        result = poly.maximize({}, fixed)
-    if not result.optimal:
-        raise ValueError(f"the engine's solution is infeasible for its own LP ({result.status})")
-    x = [fixed[i] if i in fixed else rational(result.x[i]) for i in range(n)]
-    if _feasible(rows, x):
-        return x
-    # rounding broke a row: recompute the free coordinates exactly from the rows tight at the float vertex
-    slack = [float(bound) - sum(float(c) * result.x[i] for i, c in form.items()) for form, bound in rows]  # boundary: float — HiGHS point read back
-    tight = [row for row, s in zip(rows, slack) if abs(s) < TOL]
-    free = [i for i in range(n) if i not in fixed]
-    eqs = [({i: c for i, c in form.items() if i not in fixed},
-            bound - sum(c * fixed[i] for i, c in form.items() if i in fixed)) for form, bound in tight]
-    sol = solve_exact(eqs, free)
-    if sol is None:
-        raise ValueError("could not reconstruct an exact feasible point")
-    x = [fixed[i] if i in fixed else sol[i] for i in range(n)]
-    if not _feasible(rows, x):
-        raise ValueError("reconstructed point is infeasible")
-    return x
-
-
-def exact_dual(poly: Polyhedron, fixed: dict[int, Fraction],
-               form: dict[int, Fraction], extra: list[Row] = ()) -> dict[int, Fraction] | None:
-    """Multipliers y >= 0 (by row, ``extra`` rows after the polyhedron's) bounding ``form`` over the rows with the fixed
-    variables fixed: HiGHS's, made exact by `lp.exact_dual`. None: the form is unbounded above (or the rows
-    infeasible)."""
-    result = poly.maximize({i: float(c) for i, c in form.items()}, fixed, extra)  # boundary: float — HiGHS objective handoff
-    if not result.optimal:
-        return None
-    return lp_exact_dual(poly.rows + list(extra), fixed, form, result.dual)
-
-
-def _residual_of(rows, dual, fixed, form) -> dict[int, Fraction]:
-    """Coefficients of sum_r y_r form_r - ``form`` off the fixed variables that are not zero."""
-    out = combination(rows, dual)
-    for i, c in form.items():
-        out[i] = out.get(i, Fraction(0)) - c
-    return {i: c for i, c in out.items() if c != 0 and i not in fixed}
-
-
 def _name(v: Var) -> str:
     return f"{v.kind}[{v.owner}]"
 
@@ -302,7 +198,7 @@ def certify(call: LexSolve, label: str) -> Certificate:
         plain, plain_whys, disjunctions, reasons = _desiderata_rows(call, index, levels)
         held = Polyhedron(_exact_rows(call, index) + plain, n).maximize({}, fixed).optimal
         if held:
-            _carriers(_exact_rows(call, index) + plain, n, fixed, disjunctions)
+            carriers(_exact_rows(call, index) + plain, n, fixed, disjunctions)
     except NoAlternatives:      # no alternative of some desideratum holds at x*
         held = False
     if not held:
@@ -310,13 +206,13 @@ def certify(call: LexSolve, label: str) -> Certificate:
         plain, plain_whys, disjunctions, reasons = _desiderata_rows(call, index, levels)
     rows = _exact_rows(call, index) + plain
     base_row_count = len(rows)
-    carriers = _carriers(rows, n, fixed, disjunctions)
-    rows += carriers
-    point = _complete_point(rows, n, fixed)
+    chosen = carriers(rows, n, fixed, disjunctions)     # the core decides acceptance; these only select candidates
+    rows += chosen
+    point = complete_point(rows, n, fixed)
     steps, prefix = [], {i: fixed[i] for i in pins}
     poly = Polyhedron(rows, n)
     for t in order:
-        y = exact_dual(poly, prefix, {t: Fraction(1)})
+        y = bounding_dual(poly, prefix, {t: Fraction(1)})
         if y is not None and dual_value(rows, y, {t: Fraction(1)}, point) > point[t]:
             y = None
         if y is None:
@@ -335,8 +231,8 @@ def certify(call: LexSolve, label: str) -> Certificate:
 # ----- uniqueness certificates ------------------------------------------------------------------------
 
 # A bound proof (as Lean's `Solver.Proof`): ("leaf", multipliers over the rows reached so far), ("empty", multipliers
-# showing the rows reached so far inconsistent with the fixing) or ("split", disjunction index, one proof per alternative
-# of that disjunction, each with the alternative's row added).
+# showing the rows reached so far inconsistent with the fixing) or ("split", disjunction index, one proof per
+# alternative of that disjunction, each with the alternative's row added).
 Proof = tuple
 
 
@@ -369,43 +265,12 @@ class UniquenessCertificate:
     """Exact data of one solve's uniqueness analysis (field meanings as in Lean's `Solver.Uniqueness`)."""
     label: str
     lp: Certificate                                   # its ``disjunctions`` are the solve's desiderata
-    lex: list[Bnd]                                    # per objective k: bounded by x* given the pins and objectives 0..k-1
+    lex: list[Bnd]                                    # per objective k: bounded by x* given the pins, objectives < k
     pivots: list[int]
     bounds: list[Bnd]
     gauge: list[Gauge]
     tradeoffs: list[TradeoffData]
     face: list[tuple[dict[int, Fraction], dict[int, Fraction]]]    # (form, duals): an upper bound over the face
-
-
-def _bound_problems(rows: list[Row], x: list[Fraction], fixed: set[int], form: dict[int, Fraction],
-                    dual: dict[int, Fraction], what: str) -> list[str]:
-    """Problems with multipliers ``dual`` over ``rows`` bounding ``form`` by its value at ``x`` with ``fixed`` fixed
-    (Lean's `boundOk`, and `stepOk` for the form e_target)."""
-    problems = []
-    if any(y < 0 for y in dual.values()):
-        problems.append(f"{what}: negative multiplier")
-    combined = combination(rows, dual)
-    for i, c in form.items():
-        combined[i] = combined.get(i, Fraction(0)) - c
-    residual = {i: c for i, c in combined.items() if c != 0 and i not in fixed}
-    if residual:
-        problems.append(f"{what}: multipliers leave free coefficients {residual}")
-    bound = sum(y * rows[r][1] for r, y in dual.items()) - sum(c * x[i] for i, c in combined.items())
-    if bound > sum(c * x[i] for i, c in form.items()):
-        problems.append(f"{what}: bound {bound} exceeds the value at x*")
-    return problems
-
-
-def dual_value(rows: list[Row], dual: dict[int, Fraction], form: dict[int, Fraction], x: list[Fraction]) -> Fraction:
-    """The bound on ``form`` the multipliers give: sum y_r b_r - (sum y_r form_r - form) . x (as Lean's `boundOk`)."""
-    f = combination(rows, dual)
-    for i, c in form.items():
-        f[i] = f.get(i, Fraction(0)) - c
-    return sum((y * rows[r][1] for r, y in dual.items()), Fraction(0)) - sum(c * x[i] for i, c in f.items())
-
-
-def _holds(row: Row, x: list[Fraction]) -> bool:
-    return sum(c * x[i] for i, c in row[0].items()) <= row[1]
 
 
 @dataclass
@@ -484,10 +349,6 @@ class FixedPointCertificate:
     def formal_rows(self) -> list[FRow]:
         return self.rows + [q for _, pieces, _ in self.minima for q in pieces]
 
-    @property
-    def formal_splits(self) -> list[list[FRow]]:
-        return self.splits + [[q.neg() for q in pieces] for _, pieces, _ in self.minima]
-
     def substitute(self, r: FRow) -> FRow:
         for m, pieces, substituted in self.minima:
             if substituted and pieces:
@@ -549,7 +410,7 @@ def fixed_point(system: frozen_reads.Formal, built: solve.Build) -> FixedPointCe
 
 # ----- the core's `solver` request (`Core/SolverData.lean` gives its lines) ----------------------------
 
-def _form(entries: dict[int, Fraction]) -> str:
+def form_text(entries: dict[int, Fraction]) -> str:
     return ",".join(f"{i}:{q}" for i, q in sorted(entries.items()) if q != 0) or "-"
 
 
@@ -558,23 +419,23 @@ def _nats(indices) -> str:
 
 
 def _rows(rows: list[Row]) -> str:
-    return " ".join(f"{bound} {_form(form)}" for form, bound in rows)
+    return " ".join(f"{bound} {form_text(form)}" for form, bound in rows)
 
 
 def _proof(proof: Proof) -> str:
     if proof[0] == "split":
         return f"S {proof[1]} {len(proof[2])} " + " ".join(_proof(child) for child in proof[2])
-    return f"{'L' if proof[0] == 'leaf' else 'E'} {_form(proof[1])}"
+    return f"{'L' if proof[0] == 'leaf' else 'E'} {form_text(proof[1])}"
 
 
 def _certificate_lines(cert: Certificate, base: int) -> list[str]:
     """The certificate's lines; ``base``: how many of its rows the pruning and uniqueness data are about."""
-    lines = [f"row {bound} {_form(form)}" for form, bound in cert.rows]
+    lines = [f"row {bound} {form_text(form)}" for form, bound in cert.rows]
     lines += [f"base {base}", *(f"pin {i}" for i in cert.pins)]
     lines += [f"{key} {_nats(value)}" for key, value in (("frozen", cert.frozen), ("loss", cert.loss)) if value]
-    lines += ["point " + " ".join(map(str, cert.point)), *(f"step {t} {_form(dual)}" for t, dual in cert.steps)]
+    lines += ["point " + " ".join(map(str, cert.point)), *(f"step {t} {form_text(dual)}" for t, dual in cert.steps)]
     if cert.infeasible:
-        lines.append(f"infeasible {_form(cert.infeasible)}")
+        lines.append(f"infeasible {form_text(cert.infeasible)}")
     return lines
 
 
@@ -607,12 +468,12 @@ def _pruning_lines(call: LexSolve) -> list[str]:
             else:
                 witness = next(witnesses)
                 target = before.index(step.implications[0][1])
-                steps.append(f"prune alternative {step.position} {source} {target} {_form(witness.dual)}")
+                steps.append(f"prune alternative {step.position} {source} {target} {form_text(witness.dual)}")
             current[step.position] = step.target
         elif step.kind == "always":
             witness = next(witnesses)
             target = step.source.alternatives.index(step.implications[0][1])
-            steps.append(f"prune always {step.position} {target} {_form(witness.dual)}")
+            steps.append(f"prune always {step.position} {target} {form_text(witness.dual)}")
             current.pop(step.position)
         elif step.kind == "desideratum":
             source_position = next((i for i, value in enumerate(current)
@@ -620,8 +481,9 @@ def _pruning_lines(call: LexSolve) -> list[str]:
             if source_position is None:
                 raise ValueError("desideratum pruning witness does not match its current state")
             targets = [step.source.alternatives.index(target) for _, target in step.implications]
-            duals = [_form(next(witnesses).dual) for _ in step.implications]
-            steps.append(f"prune desideratum {step.position} {source_position} {_nats(targets)} {';'.join(duals) or '-'}")
+            duals = [form_text(next(witnesses).dual) for _ in step.implications]
+            joined = ";".join(duals) or "-"
+            steps.append(f"prune desideratum {step.position} {source_position} {_nats(targets)} {joined}")
             current.pop(step.position)
         else:
             raise ValueError(f"unknown pruning step kind {step.kind!r}")
@@ -632,15 +494,14 @@ def _pruning_lines(call: LexSolve) -> list[str]:
 def _solve_lines(call: LexSolve, u: UniquenessCertificate) -> list[str]:
     """One lexicographic solve: its certificate (the pruning's base: the exact rows), uniqueness data and pruning."""
     cert = u.lp
-    exact = len(_exact_rows(call, {v: i for i, v in enumerate(call.variables)}))
-    lines = ["solve", *_certificate_lines(cert, exact), f"union {cert.base_row_count}"]
+    lines = ["solve", *_certificate_lines(cert, len(call.rows)), f"union {cert.base_row_count}"]
     lines += [f"disj {_rows(alternatives)}" for alternatives in cert.disjunctions]
-    lines += [f"{kind} {_form(b.form)} {_nats(b.extra)} {_proof(b.proof)}"
+    lines += [f"{kind} {form_text(b.form)} {_nats(b.extra)} {_proof(b.proof)}"
               for kind, group in (("lex", u.lex), ("bound", u.bounds)) for b in group]
     lines.append(f"pivots {_nats(u.pivots)}")
-    lines += [f"gauge {g.pivot} {_form(dict(enumerate(g.dir)))}" for g in u.gauge]
-    lines += [f"tradeoff {w.pivot} {w.partner} {_form(dict(enumerate(w.point)))}" for w in u.tradeoffs]
-    lines += [f"face {_form(form)} {_form(dual)}" for form, dual in u.face]
+    lines += [f"gauge {g.pivot} {form_text(dict(enumerate(g.dir)))}" for g in u.gauge]
+    lines += [f"tradeoff {w.pivot} {w.partner} {form_text(dict(enumerate(w.point)))}" for w in u.tradeoffs]
+    lines += [f"face {form_text(form)} {form_text(dual)}" for form, dual in u.face]
     return lines + _pruning_lines(call)
 
 
@@ -654,9 +515,10 @@ def _search_lines(search: SearchCertificate) -> list[str]:
             return ["L"]
         return ["S", _nats(node.split), str(len(node.children)), *(t for child in node.children for t in tree(child))]
 
-    lines = ["search", *(f"row {bound} {_form(form)}" for form, bound in search.rows)]
+    lines = ["search", *(f"row {bound} {form_text(form)}" for form, bound in search.rows)]
     lines += [f"pin {i} {q}" for i, q in sorted(search.pin_values.items())]
-    lines += [f"obj {_nats(search.objectives)}", *(f"disj {_rows(alternatives)}" for alternatives in search.disjunctions)]
+    lines.append(f"obj {_nats(search.objectives)}")
+    lines += [f"disj {_rows(alternatives)}" for alternatives in search.disjunctions]
     lines.append("result " + ("none" if search.result is None else " ".join(map(str, search.result))))
     lines.append("tree " + " ".join(tree(search.tree)))
     for leaf in leaves:
@@ -671,7 +533,7 @@ def _envelope_lines(env: EnvelopeRule) -> list[str]:
 
 
 def _frow(r: FRow) -> str:
-    return " ".join(_form(part) for part in (r.form, r.base, r.reads, r.kappa))
+    return " ".join(form_text(part) for part in (r.form, r.base, r.reads, r.kappa))
 
 
 def _fixed_point_lines(c: FixedPointCertificate) -> list[str]:

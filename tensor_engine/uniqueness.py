@@ -63,8 +63,9 @@ from . import provenance, rule_memo, solve
 from .claims import solver_certificates as sc
 from .errors import CaseSplitLimitError, CertificateValidationError, DerivationError
 from .exponents import Mono, Var
-from .lp import (Inexact, Polyhedron, Row, dot, exact_dual, infeasibility_witness, rational, rational_point, recession,
-                 solve_exact, vertex)
+from .lp import (Inexact, Polyhedron, Row, bound_problems, bounding_dual, complete_point, dot, dual_value, exact_dual,
+                 infeasibility_witness, rational, rational_point, recession, residual_of, satisfies, solve_exact,
+                 vertex)
 
 REPORTED = ("sigma", "mu", "alpha")     # the quantities `derive` reports per parameter / multiplier
 TOL = 1e-9
@@ -276,7 +277,7 @@ class Space:
         multipliers on the rows tight at one attaining it (complementary slackness); (None, None) if none is exact."""
         def leaf(multipliers):
             dual = _exact_dual(rows, fixed, form, multipliers)
-            if dual is not None and not sc._bound_problems(rows, self.x, set(fixed), form, dual, "leaf"):
+            if dual is not None and not bound_problems(rows, self.x, set(fixed), form, dual, "leaf"):
                 return ("leaf", dual)
             return None
 
@@ -316,7 +317,7 @@ class Space:
         if not result.optimal or result.value < TOL:
             raise CertificateValidationError("an infeasible case has no Farkas certificate")
         y = {r: rational(v) for r, v in enumerate(result.x) if v > TOL}
-        if sc._residual_of(rows, y, fixed, {}) or not sum(v * gap[r] for r, v in y.items()) < 0:
+        if residual_of(rows, y, fixed, {}) or not sum(v * gap[r] for r, v in y.items()) < 0:
             support = sorted(y)
             equations = [({r: rows[r][0][i] for r in support if i in rows[r][0]}, Fraction(0)) for i in free]
             equations.append(({r: gap[r] for r in support}, Fraction(-1)))
@@ -339,7 +340,7 @@ def _direction(space: Space, pivots: list[int], p: int, reads: list[int]) -> lis
     at x* kept: HiGHS's least-l1 proposal made exact (no minimality is claimed). None if exact Farkas witnesses show
     there is none."""
     n, cert, x = space.n, space.cert, space.x
-    held = [[row for row in d if sc._holds(row, x)] for d in cert.disjunctions]
+    held = [[row for row in d if satisfies([row], x)] for d in cert.disjunctions]
     rows: list[Row] = []
 
     def split(form: dict[int, Fraction]) -> dict[int, Fraction]:    # d = u - v with u = columns 0..n-1, v = n..2n-1
@@ -403,7 +404,7 @@ def _witness(space: Space, unproved: Unproved, fixed_extra, piece: list[Row]) ->
     ``fixed_extra``, close to the float point; ValueError if rationalising it breaks a row."""
     free = set(space.cert.order) - set(fixed_extra)
     fixed = {**space.fixed(fixed_extra), **{i: rational(unproved.near[i]) for i in free}}
-    return sc._complete_point(space.rows + piece, space.n, fixed)
+    return complete_point(space.rows + piece, space.n, fixed)
 
 
 def analyse(call: sc.LexSolve, cert: sc.Certificate | None = None) -> SolveUniqueness:
@@ -503,7 +504,7 @@ def _tradeoff(space: Space, call: sc.LexSolve, pivots: list[int], p: int,
         piece = [next(row for row in alternatives if dot(row[0], point) <= row[1])
                  for alternatives in cert.disjunctions]
     change = {names[t]: point[t] - x[t] for t in cert.order}
-    pending = tuple(d.mapped(lambda alt, shift=sc._shift(call, level): alt + shift, frozen=False)
+    pending = tuple(d.mapped(lambda alt, shift=call.shift(level): alt + shift, frozen=False)
                     for d, level in zip(call.desiderata, cert.levels))
     fixed = {names[i]: value for i, value in space.fixed(others).items()}
     gain, unchecked = None, ""
@@ -550,8 +551,8 @@ def _face(space: Space, call: sc.LexSolve):
             if set(form) <= set(fixed):
                 dual = {}
             else:
-                dual = sc.exact_dual(space.poly, fixed, form)
-            value = sc.dual_value(cert.rows, dual, form, space.x)
+                dual = bounding_dual(space.poly, fixed, form)
+            value = dual_value(cert.rows, dual, form, space.x)
             ends.append(value)
             if value <= sign * space.x[i]:
                 bounds.append((form, dual))

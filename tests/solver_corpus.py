@@ -3,9 +3,9 @@
 
 The derivations: the MLPs under SGD / Adam / Muon, an MLP with a positions axis, the deep transformer on width and depth
 (also tied, with nGPT's normalised stream, and with grouped-query attention), a shallow transformer, and an attention
-block over a growing sequence; and a pre-norm stack with an imposed alpha < 1, where the solver enforced the desiderata on
-depth (`desiderata.enforce`): the certified point is the one `derive` returns, the maximum over the union the desiderata
-make.
+block over a growing sequence; and a pre-norm stack with an imposed alpha < 1, where the solver enforced the
+desiderata on depth (`desiderata.enforce`): the certified point is the one `derive` returns, the maximum over the
+union the desiderata make.
 """
 from __future__ import annotations
 
@@ -53,8 +53,8 @@ def derivations():
         "DeepGqaAdam": ("derive_for(deep_transformer(kv_groups=True), ADAM, init_independent_of=('depth',))",
                         lambda: derive_for(deep_transformer(kv_groups=True), ADAM, init_independent_of=("depth",))),
         # solves over the desiderata (`desiderata.enforce`): the certified point is the maximum over their union
-        "PrenormTanhHalfSgd": ("derive_for(prenorm_tanh_stack(1/2), SGD) (the imposed alpha = 1/2 is lazy under the pure "
-                               "order: non-laziness enforced on depth)",
+        "PrenormTanhHalfSgd": ("derive_for(prenorm_tanh_stack(1/2), SGD) (the imposed alpha = 1/2 is lazy under the "
+                               "pure order: non-laziness enforced on depth)",
                                lambda: derive_for(prenorm_tanh_stack(Fraction(1, 2)), SGD)),
         # the desiderata cannot all hold (the scores' unit init makes the stream lazy): the enforced search fails
         # and the order's point is kept, so its tree has infeasible leaves

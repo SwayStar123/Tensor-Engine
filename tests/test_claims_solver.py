@@ -35,26 +35,54 @@ def test_core_accepts_the_certified_derivations(name):
     searches = sum(isinstance(c, SearchCertificate) for c in derivation.certificates)
     envelopes = len(sc.envelope_rules(derivation, calls))
     fixed = int(bool(calls[0].fixed_point))
+    assert calls
     assert verdict(name) == f"ok solves={len(calls)} searches={searches} envelopes={envelopes} fixed={fixed}"
-    assert calls and all(call.pruning is not None and call.pruning.after == derivation.desiderata for call in calls)
 
 
-def test_core_rejects_mangled_solver_data():
-    """The core refuses each kind of datum when mangled: pivots, an envelope piece, garbage (the soundness is
-    `Core.SolverData.answer_sound`; this is the boundary the Python serialization crosses)."""
+def _mangled_request():
+    """The `MlpPositionsAdam` request (accepted unmangled) as its lines."""
     _, derivation, calls, _ = certificates("MlpPositionsAdam")
     request = sc.solver_request(derivation, calls, list(uniqueness("MlpPositionsAdam")))
     assert core.request(request).startswith("ok")
-    lines = request.split("\n")
-    for prefix in ("pivots ", "piece "):
-        k = next(k for k, line in enumerate(lines) if line.startswith(prefix))
-        mangled = [*lines[:k], f"{prefix}9 9", *lines[k + 1:]]
-        assert core.request("\n".join(mangled)).startswith("error"), prefix
-    assert core.request("solver\nsolve\nrow 1 1").startswith("error")
+    return request.split("\n")
 
 
-def _core_rejects(fixed_point):
-    return core.request("solver\n" + "\n".join(sc._fixed_point_lines(fixed_point))).startswith("error")
+def _line(lines, prefix):
+    return next(k for k, line in enumerate(lines) if line.startswith(prefix))
+
+
+@pytest.mark.parametrize("prefix, new, error", [
+    ("point ", None, "solve 0: the LP certificate is rejected"),     # a shifted coordinate of x*
+    ("pivots ", "pivots 9,9", "solve 0: the uniqueness data is rejected"),
+    ("piece ", "piece 9 9", "envelope 0 is rejected")])
+def test_core_checks_reject_well_formed_but_wrong_solver_data(prefix, new, error):
+    """Data that parses but is wrong (a shifted point, out-of-range pivots, a wrong envelope piece) is refused by the
+    checker, not the parser (the soundness is `Core.SolverData.answer_sound`)."""
+    lines = _mangled_request()
+    k = _line(lines, prefix)
+    if new is None:
+        head, *values = lines[k].split()
+        new = " ".join([head, str(F(values[0]) + 1), *values[1:]])
+    mangled = [*lines[:k], new, *lines[k + 1:]]
+    assert core.request("\n".join(mangled)) == f"error {error}"
+
+
+@pytest.mark.parametrize("text, error", [
+    ("solver\nsolve\nrow 1 1", "bad entry '1'"),
+    ("solver\nsolve\nbase 1\nbase 2", "a repeated line that sets one value"),
+    ("solver\nsearch\nobj 0\nobj 1", "a repeated line that sets one value"),
+    ("solver\nfixed\nbounds -\nbounds -", "a repeated line that sets one value"),
+    ("solver\nfixed\nmin 0 2", "bad flag '2'")])
+def test_core_parser_refuses_malformed_solver_text(text, error):
+    """The parser refuses what is not a request: a short row, a value line given twice, a flag that is not 0 or 1."""
+    assert core.request(text) == f"error {error}"
+
+
+REJECTED = "error the fixed point is rejected"
+
+
+def _core_verdict(fixed_point):
+    return core.request("solver\n" + "\n".join(sc._fixed_point_lines(fixed_point)))
 
 
 @pytest.mark.parametrize("name", tp4_fixture.CERTIFIED)
@@ -159,7 +187,8 @@ def test_every_search_collection_is_nondegenerate():
         assert any(any(len(alternatives) >= 2 for alternatives in search.disjunctions) for search in searches), name
         assert all(verify(search) == [] and search_check(search) for search in searches), name
         # a rejected search is the emptiness case of `SearchSound`: every leaf of its tree is infeasible
-        assert all(leaf.infeasible for search in searches if search.result is None for leaf in leaves(search.tree)), name
+        assert all(leaf.infeasible for search in searches if search.result is None
+                   for leaf in leaves(search.tree)), name
     assert any(search.result is None for name in advertised for search in _derivation(name).certificates
                if isinstance(search, SearchCertificate))
 
@@ -383,15 +412,16 @@ def _assert_formal_at_zero(system, built, call):
     variables = sorted({v for e in (*rows, *(a for d in splits for a in d)) for v, _ in e.coeffs}
                        | set(call.solution), key=str)
     desiderata = tuple(solve.Desideratum("formal", tuple(d), "formal") for d in splits)
-    point = solve._enforce([*call.rows, *((e, "formal") for e in rows)], variables, call.order, call.axis, call.pinned, desiderata)
-    assert all(point[v] == x for v, x in call.solution.items())     # the formal set is inside the call's: equal iff it holds x
+    point = solve._enforce([*call.rows, *((e, "formal") for e in rows)], variables, call.order, call.axis,
+                           call.pinned, desiderata)
+    assert all(point[v] == x for v, x in call.solution.items())     # the formal set is inside the call's: equal iff x
 
 
 @pytest.mark.parametrize("name", CERTIFIED)
 def test_fixed_point_certificates_are_greatests(name):
-    """Where `frozen_reads.greatest` certified the final solve's frozen reads (the derivation then states no fixed
-    point; uncertified frozen reads are stated), the emitted data is its formal build and final build, the data is the certified LP's rows and splits, the lowered minimums are no solve's
-    variables, and the returned point is in the formal system at t = 0."""
+    """Where `frozen_reads.greatest` certified the final solve's frozen reads (else they are stated), the emitted data
+    is the formal and final builds, the certified LP's rows and splits; its lowered minimums are no solve's variables
+    and the returned point is in the formal system at t = 0."""
     _, derivation, calls, _ = certificates(name)
     found = _fixed_point(name)
     assert (found is not None) == (name in WITH_FIXED_POINTS)
@@ -427,9 +457,10 @@ def test_fixed_point_certificates_are_greatests(name):
 
 @pytest.mark.parametrize("name", ["AttentionScaledAdam", "AttentionUnitScoresAdam"])
 def test_a_flipped_read_sign_is_rejected(name):
-    """Negative controls: a piece that shrinks as its read falls fails `greatest`'s sign table and the core's fixed-point check
-    (Lean: `fixed_point_rejects_flipped`); so does a solved row pointed at the wrong formal row."""
+    """A piece that shrinks as its read falls fails `greatest`'s sign table and the core's fixed-point check (sound by
+    `Core.SolverData.answer_sound`); so does a solved row pointed at the wrong formal row."""
     cert, system, _ = _fixed_point(name)
+    assert _core_verdict(cert).startswith("ok")      # the unmutated data is accepted: a rejection below is the fault's
     formal, axes = system.build, system.axes
     m, pieces = next((m, pieces) for m, pieces in system.touched.items()
                      if any(frozen_reads._moves(p, axes) for p in pieces))
@@ -445,7 +476,7 @@ def test_a_flipped_read_sign_is_rejected(name):
     k = next(k for k, (v, _, _) in enumerate(cert.minima) if cert.names[v] == sc._name(m))
     v, qs, s = cert.minima[k]
     bad = (v, [dataclasses.replace(q, reads={i: -e for i, e in q.reads.items()}) for q in qs], s)
-    assert _core_rejects(dataclasses.replace(cert, minima=cert.minima[:k] + [bad] + cert.minima[k + 1:]))
+    assert _core_verdict(dataclasses.replace(cert, minima=cert.minima[:k] + [bad] + cert.minima[k + 1:])) == REJECTED
     r, index = next((r, i) for r, i in cert.solved_rows if i is not None)
     wrong = [(s, i + 1) if (s, i) == (r, index) else (s, i) for s, i in cert.solved_rows]
-    assert _core_rejects(dataclasses.replace(cert, solved_rows=wrong))
+    assert _core_verdict(dataclasses.replace(cert, solved_rows=wrong)) == REJECTED

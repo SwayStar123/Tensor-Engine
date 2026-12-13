@@ -209,7 +209,7 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
   alters it, say so in the PR and list which lines change and why.
 - **Regenerate the other generated files** when your change needs it, and commit them:
   - `python -m tensor_engine.claims --write`
-  - `python -m tensor_engine.claims.solver_certificates --write`
+  - `python -m tensor_engine.claims.tp4_fixture --write`
   - `python -m tensor_engine.claims.coefficient_certificates --write`
   - `python -m tests.gen_rulecheck_claims`
   - `python tools/behaviour_dump.py derivation --update [--only SHARD ...]`, only when every diff line is explained.

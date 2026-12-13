@@ -28,7 +28,7 @@ from .claims import solver_certificates as sc
 from .desiderata import lazy_along
 from .exponents import Mono
 from .graph import Op
-from .lp import Inexact, Polyhedron
+from .lp import Inexact, Polyhedron, bounding_dual, dual_value
 from .onset import gradient_reach, zero_at_init, zero_init_params
 from .primitives.base import backward_cuts, sign_symmetric_draw
 from .provenance import local_sources
@@ -86,10 +86,6 @@ def _assume(a: Assumptions, enc: Along) -> str:
               "aas": "|".join(f"{token(n)}>{how}" for n, how in a.activation_alignments) or "-",
               "ds": "|".join(a.desiderata) or "-"}
     return " ".join(f"{k}={v}" for k, v in fields.items())
-
-
-def _form(entries: dict[int, Fraction]) -> str:
-    return ",".join(f"{i}:{q}" for i, q in sorted(entries.items()) if q != 0) or "-"
 
 
 def _deciders(reason: str) -> str:
@@ -288,20 +284,20 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
         premises = [f"stated {token(s.name)}" for s in stated]
         premises += [f"decided {token(name)} {token(why)}" for name, why in decided]
         bound = digest(lines + pins + premises)
-        lines += [f"row {b} {_form(form)}" for form, b in cert.rows]
+        lines += [f"row {b} {sc.form_text(form)}" for form, b in cert.rows]
         lines += pins
         lines.append("point " + " ".join(str(q) for q in cert.point))
         tail = [f"call {ops[id(call.op)]} {call.direction} {_fields(call, enc)}" for call in calls]
         tail += [f"why {w}" for w in _whys(lex, cert, build, calls)]
         solution = {i: lex.solution[lex.variables[i]] for i in cert.pins + cert.order}
 
-        text = "\n".join(lines + [f"step {t} {_form(y)}" for t, y in cert.steps] + tail + premises)
+        text = "\n".join(lines + [f"step {t} {sc.form_text(y)}" for t, y in cert.steps] + tail + premises)
         out.append(Emitted(text, list(lex.variables), bound, solution))
     return derivation, redual(out)
 
 
 def entries(text: str) -> dict[int, Fraction]:
-    """The entries `_form` wrote."""
+    """The entries `sc.form_text` wrote."""
     return {} if text == "-" else {int(i): Fraction(q) for i, q in (e.split(":") for e in text.split(","))}
 
 
@@ -341,12 +337,12 @@ def _redual(emitted: Emitted, report: Report) -> Emitted:
         _, target, form = line.split()
         t = int(target)
         try:
-            z = sc.exact_dual(poly, accepted, {t: Fraction(1)})
+            z = bounding_dual(poly, accepted, {t: Fraction(1)})
         except Inexact:
             z = None
-        if z is not None and sc.dual_value(kept, z, {t: Fraction(1)}, point) <= point[t]:
+        if z is not None and dual_value(kept, z, {t: Fraction(1)}, point) <= point[t]:
             accepted[t] = point[t]
-            form = _form({keep[r]: q for r, q in z.items()})
+            form = sc.form_text({keep[r]: q for r, q in z.items()})
         out.append(f"step {t} {form}")
     return replace(emitted, text="\n".join(out))
 

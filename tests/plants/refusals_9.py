@@ -15,6 +15,7 @@ import torch
 from torch import nn
 
 from tensor_engine import ADAM, LION, SGD, Coherence, Mono, bounds, depth_law, derive_for, desiderata, seeded, solve
+from tensor_engine import lp
 from tensor_engine import sinkhorn_moments as moments
 from tensor_engine.sinkhorn_defect import gradient_moment
 from tensor_engine.along import INDEPENDENT, Along
@@ -986,9 +987,9 @@ ONE_X = [({0: Fraction(1001)}, Fraction(1)), ({0: Fraction(-1001)}, Fraction(-1)
 
 
 def _complete_point(rows, solved=None):
-    """`_complete_point` of x over ``rows``, its exact reconstruction replaced by ``solved``."""
-    with mock.patch.object(SC, "solve_exact", return_value=solved) if solved else contextlib.nullcontext():
-        return SC._complete_point(rows, 1, {})
+    """`complete_point` of x over ``rows``, its exact reconstruction replaced by ``solved``."""
+    with mock.patch.object(lp, "solve_exact", return_value=solved) if solved else contextlib.nullcontext():
+        return lp.complete_point(rows, 1, {})
 
 
 @functools.cache
@@ -1018,9 +1019,9 @@ SOLVER_CERTIFICATES = {
         lambda: SC.pruning_witnesses(FIRST_CALL()),
         (lambda: SC.pruning_witnesses(dataclasses.replace(FIRST_CALL(), pruning=None)), ValueError),
         (lambda: SC.pruning_witnesses(_pruned("MlpSgd", "always", _unimplied)), ValueError)),
-    "tensor_engine.claims.solver_certificates:_carriers": guards(SC._carriers, (ONE_X, 1, {}, [ONE_X[:1]]), [
+    "tensor_engine.lp:carriers": guards(lp.carriers, (ONE_X, 1, {}, [ONE_X[:1]]), [
         (ONE_X, 1, {}, [[({0: Fraction(-1)}, Fraction(-1))]])]),
-    "tensor_engine.claims.solver_certificates:_complete_point": guards(_complete_point, (ONE_X,), [
+    "tensor_engine.lp:complete_point": guards(_complete_point, (ONE_X,), [
         ([({0: Fraction(1)}, Fraction(0)), ({0: Fraction(-1)}, Fraction(-1))],),
         ([ONE_X[0], ({0: Fraction(-1001)}, Fraction(-1) - Fraction(1, 10 ** 9))],), (ONE_X, {0: Fraction(5)})]),
     "tensor_engine.claims.solver_certificates:certify": guards(

@@ -56,7 +56,8 @@ structure Bundle where
 def Solve.base (s : Solve) : List Row := s.lp.rows.take s.lp.baseRowCount
 
 def Solve.accepts (s : Solve) : Bool :=
-  check s.lp && uniqueOk s.unique && pruningCheck s.base s.lp s.trace
+  decide (s.lp.baseRowCount ≤ s.unionRows) && decide (s.unionRows ≤ s.lp.rows.length) &&
+    check s.lp && uniqueOk s.unique && pruningCheck s.base s.lp s.trace
 
 def Bundle.accepts (b : Bundle) : Bool :=
   b.solves.all Solve.accepts && b.searches.all searchCheck &&
@@ -65,7 +66,9 @@ def Bundle.accepts (b : Bundle) : Bool :=
 /-- The first item a rejected bundle fails (documentary: `answer` replies it only where `accepts` is false). -/
 def Bundle.diagnosis (b : Bundle) : String :=
   let solve := b.solves.zipIdx.findSome? fun (s, i) =>
-    if !check s.lp then some s!"solve {i}: the LP certificate is rejected"
+    if !(decide (s.lp.baseRowCount ≤ s.unionRows) && decide (s.unionRows ≤ s.lp.rows.length)) then
+      some s!"solve {i}: the base and union row counts are out of order"
+    else if !check s.lp then some s!"solve {i}: the LP certificate is rejected"
     else if !uniqueOk s.unique then some s!"solve {i}: the uniqueness data is rejected"
     else if !pruningCheck s.base s.lp s.trace then some s!"solve {i}: the pruning trace is rejected"
     else none
@@ -108,6 +111,15 @@ def frowsOf : List String → Except String (List FRow)
   | [] => pure []
   | f :: b :: r :: k :: rest => do pure (⟨← pairs f, ← pairs b, ← pairs r, ← pairs k⟩ :: (← frowsOf rest))
   | _ => throw "a fixed-point row is four forms"
+
+/-- A 0/1 flag. -/
+def flag (s : String) : Except String Bool :=
+  if s == "0" then pure false else if s == "1" then pure true else throw s!"bad flag '{s}'"
+
+/-- No line of `body` starts with a tag of `singles` twice (each is a value, not a list). -/
+def distinct (singles : List String) (body : List (List String)) : Except String Unit :=
+  let tags := (body.filterMap (·.head?)).filter singles.contains
+  if tags.eraseDups.length == tags.length then pure () else throw "a repeated line that sets one value"
 
 def tok : TokenParser String := do
   match ← get with
@@ -165,6 +177,8 @@ def pruneStep : List String → Except String PruningStep
   | ["desideratum", p, s, ts, ds] => do
     pure (.desideratum (← nat p) (← nat s) (← nats ts) (← (ds.splitOn ";").mapM pairs))
   | _ => throw "bad pruning step"
+
+def solveSingles : List String := ["base", "union", "frozen", "loss", "point", "infeasible", "pivots"]
 
 def solveLine (s : Solve) (l : List String) : Except String Solve := do
   if let some lp ← certLine s.lp l then return { s with lp }
@@ -224,8 +238,15 @@ def searchLine (b : SearchBuild) (l : List String) : Except String SearchBuild :
     | "tree" :: ts => pure { b with tree := ts }
     | t => throw s!"bad search line {t.take 2}"
 
+/-- The lines after each `leaf` line, up to the next. -/
+def leafBlocks (ls : List (List String)) : List (List (List String)) :=
+  ls.foldl (fun acc l => if l == ["leaf"] then acc ++ [[]] else
+    match acc.getLast? with | some g => acc.dropLast ++ [g ++ [l]] | none => acc) []
+
 /-- A search block (its header line first): `result none` and an absent result both read as none. -/
 def search (ls : List (List String)) : Except String SearchCertificate := do
+  distinct ["obj", "result", "tree"] ls
+  for leaf in leafBlocks ls do distinct solveSingles leaf
   let b ← ls.foldlM searchLine {}
   let (tree, left) ← (leafTree (b.tree.length + 1)).run (b.tree, b.leaves)
   if !left.1.isEmpty || !left.2.isEmpty then throw "a search tree that does not use its tokens and leaves exactly"
@@ -237,12 +258,14 @@ def envelopeLine (e : EnvelopeRule) (l : List String) : Except String EnvelopeRu
   | "sample" :: c :: i :: qs => do pure { e with samples := e.samples ++ [(← nat c, ← nat i, ← qs.mapM rat)] }
   | t => throw s!"bad envelope line {t.take 2}"
 
+def fixedSingles : List String := ["bounds"]
+
 def fixedLine (c : FixedPoint) (l : List String) : Except String FixedPoint := do
   match l with
   | "row" :: ts => do pure { c with rows := c.rows ++ (← frowsOf ts) }
   | "split" :: ts => do pure { c with splits := c.splits ++ [← frowsOf ts] }
   | ["bounds", is] => do pure { c with bounds := ← nats is }
-  | "min" :: v :: s :: ts => do pure { c with minima := c.minima ++ [⟨← nat v, ← frowsOf ts, s == "1"⟩] }
+  | "min" :: v :: s :: ts => do pure { c with minima := c.minima ++ [⟨← nat v, ← frowsOf ts, ← flag s⟩] }
   | "solved" :: k :: ts => do
     let k ← if k == "-" then pure none else some <$> nat k
     match ← frowsOf ts with
@@ -266,13 +289,16 @@ def parse (text : String) : Except String Bundle := do
   let mut b : Bundle := ⟨[], [], [], none⟩
   for (header, body) in ← blocks ls do
     match header with
-    | ["solve"] => b := { b with solves := b.solves ++ [← body.foldlM solveLine emptySolve] }
+    | ["solve"] =>
+      distinct solveSingles body
+      b := { b with solves := b.solves ++ [← body.foldlM solveLine emptySolve] }
     | ["search"] => b := { b with searches := b.searches ++ [← search body] }
     | ["envelope", kind] =>
       if kind != "min" && kind != "max" then throw s!"bad envelope kind '{kind}'"
       b := { b with envelopes := b.envelopes ++ [← body.foldlM envelopeLine ⟨kind == "min", [], []⟩] }
     | ["fixed"] =>
       if b.fixed.isSome then throw "two fixed points"
+      distinct fixedSingles body
       b := { b with fixed := some (← body.foldlM fixedLine ⟨[], [], [], [], [], [], []⟩) }
     | h => throw s!"bad block header {h}"
   pure b

@@ -552,7 +552,7 @@ Since done (`docs/done.md`):
 - [x] Per derivation, emit an LP certificate (primal solution + dual multipliers) and check it in
   Lean with rational arithmetic: every constraint satisfied, objective optimal (maximality)
 - [x] Envelope extraction: a piece set reproduces every sampled ray (certificate per derivation; `lp_certificate`, `envelope_certificate`, kernel-checked for 10 derivations since 2026-10-03, 400+ LPs verified exactly in Python)
-- [x] Uniqueness (2026-10-03, `uniqueness_certificate`, `Solver.uniqueOk`, `Solver.<Name>.unique` for the 10 derivations):
+- [x] Uniqueness (2026-10-03, `uniqueness_certificate`, `Solver.uniqueOk`; since 2026-12-13 run by the core's `solver` request for every derivation):
   per solve, each objective either at its maximum with only the pins fixed (a dual step) or
   competing (a witness point: any order maximising it first ends above x*; unbounded ones with a recession ray); the
   reported sigma / mu / alpha bounded on the lexicographic optimal face; if no objective competes, every priority
@@ -566,7 +566,7 @@ Since done (`docs/done.md`):
   `Proofs/Solver/Check.lean` (`Controls`: `rejects_raised`, `rejects_lowered`, `rejects_self_witness`,
   `rejects_lex_dual`). Python still rejects the same controls for every derivation when it renders a file. The
   `maxHeartbeats 0` pragmas are no longer needed. Statements (`lex_max`, `sampled_envelopes_match`, `unique`,
-  `*_identity_holds`) are unchanged. Generator: `python -m tensor_engine.claims.solver_certificates --write`.
+  `*_identity_holds`) are unchanged. The per-model files are deleted (2026-12-13): the core checks each derivation's data.
 
 - [x] Wave 2 (T8, 2026-10-04): uniqueness over the rows PLUS the stated desiderata (`Uniqueness` with `lex`, `Solver.uniqueOk`,
   `Uniqueness.Sound`). The feasible set S is the union an enforced solve makes (the rows and, for each desideratum, a disjunction of
@@ -576,7 +576,8 @@ Since done (`docs/done.md`):
   every objective in any order has x* as its lexicographic maximum over S and no other values), `lexMaxS_order_free` (pivots fixed),
   the orbit lemmas (`orbitFrom_eval`, `orbit_sum_le`, ...: x* plus nonnegative multiples of all the gauge directions together stays
   in S, keeps the pins and the loss's tensors and the slack of every exact row), `bndOk_sound`, `uniqueOk_sound`, and per derivation
-  `Solver.<Name>.lex_max` / `.sampled_envelopes_match` (both over S) / `.unique` (12 derivations, 52 solves, `decide +kernel`;
+  the core's `solver` request over S (`Core.SolverData.answer_sound`, every derivation's solves, replacing the per-model
+  `lex_max` / `.sampled_envelopes_match` / `.unique`;
   `PrenormTanhHalfSgd` is an enforced solve with imposed alpha = 1/2 under SGD, `AttentionUnitScoresAdam` a failed
   enforcement whose search tree has infeasible leaves); `envelope_certificate_identity_holds` restated over
   `Uniqueness`. Controls (`Proofs/Solver/Check.lean`): `branched` (accepted; `check` rejects it) with `rejects_branched_missing_case`,
@@ -597,8 +598,8 @@ Since done (`docs/done.md`):
   solve holds bound variables at their terms (`solve._term_splits`): unproved, and true only at the fixed point's divisor
   scales where a split rests on a `Frozen` term (the conflict text then says so). Todo P0.7.5 follow-ups.
 - [x] Previous-solve fixed point (task 117, 2026-11-10; statement and gaps: claim `fixed_point_certificate`):
-  `lower_feasible`, `contains_sound` (`Proofs/Solver/FixedPoint.lean`); per certified derivation
-  `Solver.<Name>.fixed_point_greatest` and `fixed_point_rejects_flipped`.
+  `lower_feasible`, `contains_sound` (`Proofs/Solver/FixedPoint.lean`); the core's `solver` request checks each
+  certified derivation's fixed point (`Core.SolverData.answer_sound`).
 
 ## Rule fixes from the Tensor Programs limit (round 2)
 - [x] Init coherence under weight reuse: `Assumptions.init_coherent` defaults to `provenance.init_coherence` (derived
@@ -853,7 +854,7 @@ Both real engine bugs so far were rules.py applying a correct fact wrongly; the 
 - [x] Round 6 (T5), rule-model drift in the pretrained forward rule: closed by T14 E (`Rules.forward`'s grown-part delta,
   its soundness, the branch-coverage gate). Todo P0.8.5.
 - [ ] Round 6 (T5), pinned multipliers / per-parameter structures: `derive`'s overrides (`pinned_factors`, the structures and rank caps taken from
-  the pretraining derivation) are solver-level (Python only). Certify the pinned LP sequences (`claims/solver_certificates.py`) for the adapter
+  the pretraining derivation) are solver-level (Python only). Send the pinned LP sequences (`claims/solver_certificates.py`, to the core's `solver` request) for the adapter
   stack with the residual multiplier frozen.
 - Findings acted on (round 2, dump unchanged): norm delta no longer takes a componentwise min of power laws (it
   under-estimates on rays where both axes grow; now the saturated bound unless ordered); lerp backward to the start is

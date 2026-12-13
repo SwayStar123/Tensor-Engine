@@ -135,8 +135,8 @@ def Uniqueness.Sound (u : Uniqueness) : Prop :=
 `max x₀` then `max x₁` over `x₀ ≤ 1`, `x₀ + x₁ ≤ 2` (no pins): `x* = (1, 1)`. The checker of a certificate accepts it, and
 rejects each way of making the data wrong. Two small solves for the uniqueness checker: one with a gauge (a chain
 `x₀ ≤ 0`, `x₀ + x₁ ≤ 0`: `x₁` is unbounded alone, but not once the pivot `x₀` is fixed) and one that needs a case split
-(`x₀ ≤ 0`, `x₀ + x₁ ≤ 0`, and `x₀ ≥ 0` or `x₁ ≤ 0`: `x₁` is at most 0 in each case). (The generated files hold only the
-data of their derivations; the controls are run here once, on the generic checkers.) -/
+(`x₀ ≤ 0`, `x₀ + x₁ ≤ 0`, and `x₀ ≥ 0` or `x₁ ≤ 0`: `x₁` is at most 0 in each case). (The controls are run here once, on
+the generic checkers; a derivation's own data is checked at run time by the core.) -/
 
 namespace Controls
 

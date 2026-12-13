@@ -21,7 +21,7 @@ from tensor_engine import uniqueness as uq
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.errors import CaseSplitLimitError, CertificateValidationError
 from tensor_engine.exponents import Affine, Var
-from tensor_engine.lp import verify
+from tensor_engine.lp import carriers, complete_point, satisfies, verify
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tests.cached import cache
 from tests.witnessed_rows import witnessed
@@ -33,7 +33,7 @@ F = Fraction
 def _in_space(cert, point):
     """``point`` is in S: the rows of the solve (not the desiderata's carriers) and one alternative of each disjunction."""
     rows = cert.rows[:cert.base_row_count] if cert.base_row_count is not None else cert.rows
-    return sc._feasible(rows, point) and all(any(sc._holds(r, point) for r in d) for d in cert.disjunctions)
+    return satisfies(rows, point) and all(any(satisfies([r], point) for r in d) for d in cert.disjunctions)
 
 
 # ----- every certified derivation --------------------------------------------------------------------
@@ -127,8 +127,8 @@ def test_gauge_directions_are_symmetries_of_the_rows(name):
                 assert value <= 0 and (len(form) < 2 or r in cert.frozen or value == 0), cert.whys[r]
             for t in (1, 1000):
                 moved = [xi + t * di for xi, di in zip(x, d)]
-                assert sc._feasible(cert.rows, moved)
-                assert all(any(sc._holds(r, moved) for r in alternatives) for alternatives in cert.disjunctions)
+                assert satisfies(cert.rows, moved)
+                assert all(any(satisfies([r], moved) for r in alternatives) for alternatives in cert.disjunctions)
 
 
 def _direction(a, g) -> dict[Var, F]:
@@ -473,8 +473,8 @@ def test_S_contains_every_exact_solution_so_its_bounds_hold_on_the_exact_set(nam
             fixed = {i: call.solution[v] for v, i in index.items() if v in call.pinned}
             fixed.update({index[v]: moved.get(v, call.solution[v]) for v in call.order if v not in call.pinned})
             rows = cert.rows[:cert.base_row_count]
-            carriers = sc._carriers(rows, len(cert.names), fixed, cert.disjunctions)          # raises if not in S
-            sc._complete_point(rows + carriers, len(cert.names), fixed)
+            carriers = carriers(rows, len(cert.names), fixed, cert.disjunctions)          # raises if not in S
+            complete_point(rows + carriers, len(cert.names), fixed)
             tested += 1
     assert tested >= 3, tested
 
@@ -701,6 +701,14 @@ def test_a_forced_violation_is_held_to_its_level():
     cert = sc.certify(call, "lp")
     assert cert.levels == [-1] and verify(cert) == []
     assert uq.analyse(call, cert).has_no_tradeoffs
+
+
+def test_a_violation_is_per_desideratum():
+    """One forced violation does not excuse the others: each is held to its own level."""
+    forced = witnessed("nondegenerate", (_alt({B: -1}),), "b >= 0")
+    met = witnessed("nondegenerate", (_alt({A: -1}),), "a >= 0")
+    call = _lp([A, B], [({A: 1}, 0), ({B: 1}, -1)], [forced, met])
+    assert sc.certify(call, "lp").levels == [-1, 0]
 
 
 # ----- the derivation's report ---------------------------------------------------------------------------

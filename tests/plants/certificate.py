@@ -10,9 +10,8 @@ from urllib.parse import quote
 
 from tensor_engine import ADAM, MUON, Assumptions, Graph, certificate, core, derive_for, rulecheck_fields
 from tensor_engine.assumptions import GradientScale
-from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Envelope, Mono
-from tensor_engine.lp import Polyhedron
+from tensor_engine.lp import Polyhedron, bounding_dual, complete_point, dual_value
 from tensor_engine.model_zoo import models as M
 from tensor_engine.objectives import MSE
 from tests.plants import Plant
@@ -176,9 +175,9 @@ def _without_rows(drop: set[int]) -> certificate.Emitted:
     n, fixed, steps = len(emitted.variables), {}, {}
     poly = Polyhedron(kept, n)
     for t in order:
-        steps[t] = sc.exact_dual(poly, fixed, {t: Fraction(1)})
-        fixed[t] = sc.dual_value(kept, steps[t], {t: Fraction(1)}, [fixed.get(i, Fraction(0)) for i in range(n)])
-    point = sc._complete_point(kept, n, fixed)
+        steps[t] = bounding_dual(poly, fixed, {t: Fraction(1)})
+        fixed[t] = dual_value(kept, steps[t], {t: Fraction(1)}, [fixed.get(i, Fraction(0)) for i in range(n)])
+    point = complete_point(kept, n, fixed)
     rows_at = [i for i, line in enumerate(lines) if line.startswith("row ")]
     whys_at = [i for i, line in enumerate(lines) if line.startswith("why ")]
     gone = {rows_at[k] for k in drop} | {whys_at[k] for k in drop}
