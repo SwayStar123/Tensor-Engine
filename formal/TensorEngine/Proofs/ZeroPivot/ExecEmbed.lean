@@ -45,7 +45,7 @@ lemma run_coord_of_exec (h : Standing P K) {n : ℕ} (W : Idx M n → ℝ) {k : 
     rw [Fin.sum_univ_eq_sum_range (fun s => if cls P.mat P.tr s = cls P.mat P.tr k then β s * f s else 0)]
     rw [← Finset.sum_subset (s₁ := P.same k) (s₂ := range k)]
     · refine Finset.sum_congr rfl fun a ha => ?_
-      simp only [(hmem ha).2.1, if_true, β, ha]
+      simp only [(hmem ha).2.1, ite_true, β, ha]
     · intro a ha
       exact mem_range.2 (hmem ha).1
     · intro a _ ha
@@ -65,6 +65,7 @@ lemma run_coord_of_exec (h : Standing P K) {n : ℕ} (W : Idx M n → ℝ) {k : 
     rw [hstage a (hmem ha).1.le]
     rfl
   have := GenX.gvar_rel_of_input_rel P.mat P.tr P.X hk W β hin i
+  change eg (GenX.gvarsT P.mat P.tr P.X n K W i) k = _
   rw [this]
   exact hrange (eg (GenX.gvarsT P.mat P.tr P.X n K W i))
 
