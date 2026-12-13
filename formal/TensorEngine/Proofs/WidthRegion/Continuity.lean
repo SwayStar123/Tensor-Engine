@@ -235,4 +235,49 @@ lemma integral_centred_poly (m : ℝ) (σ2 : ℝ≥0) :
   field_simp
   norm_num
 
+
+lemma centred_poly_integrable (m : ℝ) (σ2 : ℝ≥0) :
+    Integrable (fun x => (1 + (x - m) ^ 2 / σ2) ^ 2) (gaussianReal m σ2) := by
+  have hmap : gaussianReal m σ2 = (gaussianReal 0 σ2).map (fun y => y + m) := by
+    rw [gaussianReal_map_add_const, zero_add]
+  rw [hmap]
+  refine (integrable_map_measure ?_ (by fun_prop)).2 ?_
+  · exact (by fun_prop : Measurable fun x : ℝ => (1 + (x - m) ^ 2 / σ2) ^ 2).aestronglyMeasurable
+  · have i2 : Integrable (fun y : ℝ => y ^ 2) (gaussianReal 0 σ2) :=
+      Limits.integrable_of_growth (by fun_prop) (C := 1) (p := 2) (fun y => by simp [abs_pow]) σ2
+    have i4 : Integrable (fun y : ℝ => y ^ 4) (gaussianReal 0 σ2) :=
+      Limits.integrable_of_growth (by fun_prop) (C := 1) (p := 4) (fun y => by simp [abs_pow]) σ2
+    have e : ∀ y : ℝ, (1 + y ^ 2 / σ2) ^ 2 = 1 + (2 / (σ2 : ℝ)) * y ^ 2 + (1 / (σ2 : ℝ) ^ 2) * y ^ 4 := by
+      intro y
+      by_cases h : (σ2 : ℝ) = 0
+      · simp [h]
+      · field_simp
+        ring
+    simp only [Function.comp_def, add_sub_cancel_right, e]
+    exact ((integrable_const 1).add (i2.const_mul _)).add (i4.const_mul _)
+
+lemma stilt_sq_integral_le (m : ℝ) {σ2 σ2' : ℝ≥0} (hσ' : σ2' ≠ 0) (hle : σ2' ≤ σ2) :
+    ∫ x, (stilt m σ2 σ2' x - 1) ^ 2 ∂gaussianReal m σ2 ≤ 3 / 2 * ((σ2 : ℝ) / σ2' - 1) ^ 2 := by
+  have hσ : σ2 ≠ 0 := fun h0 => hσ' (le_antisymm (h0 ▸ hle) bot_le)
+  have hpoly := integral_centred_poly m σ2
+  rw [if_neg hσ] at hpoly
+  have hbd : ∀ x, (stilt m σ2 σ2' x - 1) ^ 2 ≤
+      (((σ2 : ℝ) / σ2' - 1) / 2) ^ 2 * (1 + (x - m) ^ 2 / σ2) ^ 2 := by
+    intro x
+    rw [← mul_pow]
+    exact sq_le_sq' (by linarith [(abs_le.1 (stilt_abs_sub_one m hσ' hle x)).1, abs_nonneg (stilt m σ2 σ2' x - 1)])
+      (le_trans (le_abs_self _) (stilt_abs_sub_one m hσ' hle x))
+  have hint1 : Integrable (fun x => (stilt m σ2 σ2' x - 1) ^ 2) (gaussianReal m σ2) := by
+    refine Integrable.mono' ((centred_poly_integrable m σ2).const_mul ((((σ2 : ℝ) / σ2' - 1) / 2) ^ 2))
+      (((measurable_stilt m σ2 σ2').sub_const 1).pow_const 2).aestronglyMeasurable
+      (Filter.Eventually.of_forall fun x => ?_)
+    rw [Real.norm_eq_abs, abs_of_nonneg (sq_nonneg _)]
+    exact hbd x
+  calc ∫ x, (stilt m σ2 σ2' x - 1) ^ 2 ∂gaussianReal m σ2
+      ≤ ∫ x, (((σ2 : ℝ) / σ2' - 1) / 2) ^ 2 * (1 + (x - m) ^ 2 / σ2) ^ 2 ∂gaussianReal m σ2 :=
+        integral_mono hint1 ((centred_poly_integrable m σ2).const_mul _) hbd
+    _ = 3 / 2 * ((σ2 : ℝ) / σ2' - 1) ^ 2 := by
+        rw [integral_const_mul, hpoly]
+        ring
+
 end TensorEngine.WidthRegion
