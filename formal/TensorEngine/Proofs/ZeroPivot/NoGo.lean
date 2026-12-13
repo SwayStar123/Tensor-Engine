@@ -187,8 +187,8 @@ lemma nogo_evalScalars_three {c : ℕ} {w : Fin 3} (hw : (w : ℕ) = c) (hc : c 
     (nogo c nogoGate).evalScalars ((nogo c nogoGate).run n 3 W) = nogoScalars (gaussianColumn w W) := by
   have hG : ∀ i, GenX.restrRow (show 2 ≤ 3 by decide) ((nogo c nogoGate).run n 3 W i) =
       (nogo c nogoGate).run n 2 W i := fun i =>
-    congrFun (congrFun (GenX.gvarsT_restrict (nogo c nogoGate).mat (nogo c nogoGate).tr
-      (nogo c nogoGate).X W (show 2 ≤ 3 by decide)) i) |> fun h => h
+    congrFun (GenX.gvarsT_restrict (nogo c nogoGate).mat (nogo c nogoGate).tr
+      (nogo c nogoGate).X W (show 2 ≤ 3 by decide)) i
   obtain ⟨h0, h1⟩ := nogo_scalars (g := nogoGate) hw hc (show 2 ≤ 3 by decide) W _ hG
   funext j
   fin_cases j
@@ -240,6 +240,8 @@ theorem zero_pivot_no_program_iff :
   exact h1_parameterFree (F := fun u : Row 3 => if u 2 = 0 then (0 : ℝ) else 1)
     (Measurable.ite (measurableSet_eq_fun (measurable_pi_apply 2) measurable_const)
       measurable_const measurable_const)
-    ⟨1, 0, fun u => by split_ifs <;> simp⟩ _ _
+    ⟨1, 0, fun u => by
+      dsimp only
+      split_ifs <;> simp⟩ _ _
 
 end TensorEngine.BorelFeedback
