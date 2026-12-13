@@ -217,6 +217,9 @@ structure Own where
   coherent : Bool := false
   /-- The core decides the op's score-value overlap and collision floor (`Core/Overlap.lean`): the replay reads them. -/
   overlap : Bool := false
+  /-- The core decides the op's average over a width-free count has its values' scale (`Overlap.averages`): both sides
+      (`some true`) or above only. Read where the engine's flag is false, the incoherent arm. -/
+  fixedAverage : Option Bool := none
   /-- The op's floored-divisor branch rests on its stated per-op premise (`Cert.floorPremised`). -/
   floorPremised : Bool := false
   /-- The engine reads only the op's averaged count coherent, on its stated premise (`Cert.averagePremised`). -/
@@ -271,7 +274,8 @@ def Flag.decided (env : Env) (own : Own) : Flag → Option String
   | .floorBound => if own.floorPremised then none else some "floor bound (base.floor_bound)"
   | .privateInput => some "private input (route.member_private)"
   | .initCoherent => env.coherenceDecided own
-  | .coherentAverage => if own.averaged then none else env.coherenceDecided own
+  | .coherentAverage =>
+    if own.averaged || (own.fixedAverage.isSome && !env.flag .coherentAverage) then none else env.coherenceDecided own
   | .depthTied => some "depth tying (Assumptions.depth_tied)"
   | .copyCommon => if env.ctx.assumptions.copyCommon.isSome then some "copy common part (Assumptions.copy_common)"
     else none

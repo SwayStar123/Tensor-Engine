@@ -258,7 +258,8 @@ def gradNode (c : Cert) (j : Nat) (g : GOp) : Gradient.Node :=
   let built : Except String Gradient.Node := do
     let (_, f, own) ← (fieldsOf c 0 ⟨j, "backward", [("channel", "shared")]⟩).mapError Rejection.text
     -- attainment needs lower bounds: a CLT reading over blocks is an upper bound only (`replay` blocks its witnesses)
-    let own := { own with coherent := own.coherent && !c.coreUpperOnly j }
+    let own := { own with coherent := own.coherent && !c.coreUpperOnly j,
+                          fixedAverage := own.fixedAverage.filter (· == true) }
     let op ← Protocol.opInfo f
     let ctx ← Protocol.context f
     let a := c.withRanks (c.withStructures ctx.assumptions)

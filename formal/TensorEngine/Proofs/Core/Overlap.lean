@@ -8,7 +8,13 @@
    init scales the checker finds equal at x*), or Theta(1) for a dense input of fixed size through maps that are. What is not proved: that P^1/2 is the exponent
    those shapes read (P36's law, `claims.attention_score_scale_moment`; `claims.keymask_hidden_diagonal`). Trusted: the
    declared carries, the collision exponent, the fixed dense inputs and the dims' sizes, and the draws' independence
-   (`Proofs/Core/Dependence.lean`). -/
+   (`Proofs/Core/Dependence.lean`).
+
+   An average of softmax rows over width-free counts (`averages`): the structural shape is proved (`averages_sound`,
+   `lookupBuilt_sound`): softmax-row weights, counts of size one, values a map of a fresh draw that neither the
+   weights nor the map's input read, and for both sides a lookup or sum of lookups behind that input. Not proved: the
+   Gram law, E_{W_v}|out|^2 = sigma_v^2 p^T G p with G = sum_k s_k B_k + O(n^-1/2), and the upper side's convex bound
+   |out_e| <= max_j |v_je|; the Gram bound p^T G p >= 1/m for p >= 0, sum p = 1 is `Orthogonal.convex_gram_lower`. -/
 import Mathlib.Logic.Relation
 import TensorEngine.Core.Overlap
 import TensorEngine.Proofs.Core.Dependence
@@ -256,6 +262,49 @@ theorem decide_sound {j : Nat} {d : Decision} (h : (decide ops cs)[j]? = some (s
   obtain ⟨s, hs, he⟩ := Option.map_eq_some_iff.mp h
   cases he
   exact ⟨o, s, ho, hs, rfl, rfl, rfl⟩
+
+/-- A lookup-built input is a lookup or sum of lookups (`lookupsAt_sound`), behind a norm over the map's coordinates
+    or not. -/
+theorem lookupBuilt_sound {a : Analysis} {m : MapAt} {h : String} (hb : lookupBuilt a ops cs m h = true) :
+    (∃ ls, lookupsAt a ops cs h = some ls) ∨
+    ∃ n x ls, normBehind ops cs h = some n ∧ sameAxes n.axes m.axes = true ∧ n.op.node.ins[0]? = some x ∧
+      lookupsAt a ops cs x = some ls := by
+  unfold lookupBuilt at hb
+  split at hb
+  · rename_i n hn
+    simp only [Bool.and_eq_true, Option.isSome_iff_exists] at hb
+    obtain ⟨hs, ls, hls⟩ := hb
+    obtain ⟨x, hx, hl⟩ := Option.bind_eq_some_iff.mp hls
+    exact .inr ⟨n, x, ls, hn, hs, hx, hl⟩
+  · exact .inl (Option.isSome_iff_exists.mp hb)
+
+/-- An average's values' scale is decided at a softmax-row average over a width-free count whose values are a map of
+    a draw that neither the weights nor the map's input read; `true` (both sides) at a lookup-built input. -/
+theorem averageAt_sound {a : Analysis} {e : Bool} (ha : a = analyse (ops.map (·.node)) cs)
+    (h : averageAt a ops cs o = some e) :
+    o.data.roles = [some Role.weights, some Role.values] ∧ o.data.sizes.isEmpty = false ∧ (∀ x ∈ o.data.sizes, x = Exp.one) ∧
+    ∃ (w r v : String) (m : MapAt) (p h0 : String), o.node.ins[0]? = some w ∧ rowsBehind ops cs w = some r ∧ o.node.ins[1]? = some v ∧
+      mapBehind ops cs v = some m ∧ m.op.node.param = some p ∧ m.op.node.ins[0]? = some h0 ∧
+      Independent.{u, v} (ops.map (·.node)) cs m.op.node p ∧
+      Independent.{u, v} (ops.map (·.node)) cs { o.node with ins := [w] } p ∧
+      lookupBuilt a ops cs m h0 = e := by
+  subst ha
+  simp only [averageAt, bind, Option.bind_eq_some_iff] at h
+  obtain ⟨w, hw, v, hv, r, hr, m, hm, p, hp, h0, hh, hc⟩ := h
+  split at hc
+  · rename_i hcond
+    cases hc
+    simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true, Bool.not_eq_true'] at hcond
+    obtain ⟨⟨⟨⟨hroles, hne⟩, hsz⟩, hf1⟩, hf2⟩ := hcond
+    exact ⟨hroles, by simpa using hne, hsz, w, r, v, m, p, h0, hw, hr, hv, hm, hp, hh, fresh_independent hf1, fresh_independent hf2, rfl⟩
+  · cases hc
+
+/-- A decided op is an average `averageAt_sound` describes. -/
+theorem averages_sound {j : Nat} {e : Bool} (h : (averages ops cs)[j]? = some (some e)) :
+    ∃ o, ops[j]? = some o ∧ averageAt (analyse (ops.map (·.node)) cs) ops cs o = some e := by
+  simp only [averages, List.getElem?_map] at h
+  obtain ⟨o, ho, h⟩ := Option.map_eq_some_iff.mp h
+  exact ⟨o, ho, h⟩
 
 /-- A contraction's operand is the first of a declared pairwise contraction, over the coordinates it sizes, none of which
     a map behind it keeps. -/

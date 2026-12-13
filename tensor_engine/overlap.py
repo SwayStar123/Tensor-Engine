@@ -32,6 +32,7 @@ class Carry:
     role: Role
     axes: tuple[int, ...] = ()
     kept: tuple[int | None, ...] = ()   # MAP: per output axis, the input axis it keeps (None: a new coordinate)
+    counts: tuple[Mono, ...] = ()       # WEIGHTS: what the average sums over: keys per query, queries per key, value coordinates
 
 
 def _declared(op: Op) -> tuple[Carry, ...] | None:
@@ -97,17 +98,20 @@ def _token(carry: Carry | None) -> str:
 def fields(op: Op, enc=None) -> dict[str, str]:
     """The overlap data of ``op``'s certificate line (`Core/Overlap.lean`'s `Data`): ``ov`` each input's carry; ``ovc``
     a lookup's collision exponent (`_`: never); ``ovf`` the inputs that are dense graph inputs of fixed size; ``ovs`` the
-    sizes of the dims the carry's axes index: a norm's output dims, a pairwise contraction's first operand's."""
+    sizes of the dims the carry's axes index: a norm's output dims, a pairwise contraction's first operand's, or an
+    average's counts."""
     from .primitives import of
     from .rulecheck_fields import mono, opt
     carries = [of(op).overlap_carry(op, i) for i in range(len(op.inputs))]
     roles = {c.role for c in carries if c is not None}
     fixed = [_fixed(t) for t in op.inputs]
     dims = op.inputs[0].dims if Role.QUERIES in roles else op.output.dims
+    sizes = [mono(d.size, enc) for d in dims] if {Role.NORM, Role.QUERIES} & roles else \
+        [mono(n, enc) for c in carries if c is not None for n in c.counts]
     return {"ov": ";".join(map(_token, carries)) or "-",
             "ovc": opt(_collision(op.inputs[0]), enc) if Role.LOOKUP in roles else "_",
             "ovf": ";".join("1" if f else "0" for f in fixed) if any(fixed) else "-",
-            "ovs": ";".join(mono(d.size, enc) for d in dims) if {Role.NORM, Role.QUERIES} & roles else "-"}
+            "ovs": ";".join(sizes) if sizes else "-"}
 
 
 def decide(graph, zero: frozenset[str]) -> dict[str, tuple[Mono | None, Mono | None]]:

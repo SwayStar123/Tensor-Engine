@@ -19,6 +19,7 @@ from tensor_engine.claims import rests
 from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Var
 from tensor_engine.frontend import ParameterMap
+from tensor_engine.primitives.position_reduce import INDEPENDENT_POSITIONS
 from tensor_engine.graph import POSITION_INDEX
 from tensor_engine.objectives import CROSS_ENTROPY, MSE
 from tensor_engine.model_zoo import models as M
@@ -287,8 +288,6 @@ def test_a_regime_needs_its_own_premise_only_without_an_attained_forward_witness
 @needs_core
 @pytest.mark.parametrize("crop", [True, False])
 def test_exact_inputs_need_their_direct_route_or_sum_premises(crop):
-    from tensor_engine.primitives.position_reduce import INDEPENDENT_POSITIONS
-
     g = Graph()
     d, w = g.dim("d", base_size=4), g.dim("w", width=1)
     a = g.linear(g.input("x", d, encoding="dense"), w, "a")
@@ -454,6 +453,12 @@ def test_the_cores_product_premise_is_the_engines():
     source = (Path(__file__).parents[1] / "formal/TensorEngine/Core/CertData.lean").read_text(encoding="utf-8")
     listed = re.search(r'def productPremise : String := "([^"]+)"', source).group(1)
     assert listed == assumptions.CONTRACT_FORWARD_PRODUCT_LAW.name
+
+
+def test_the_cores_position_premise_is_the_engines():
+    source = (Path(__file__).parents[1] / "formal/TensorEngine/Core/CertData.lean").read_text(encoding="utf-8")
+    listed = re.search(r'def positionPremise : String := "([^"]+)"', source).group(1)
+    assert listed == INDEPENDENT_POSITIONS.name
 
 
 def _product_law_refused(lines) -> bool:
@@ -843,15 +848,18 @@ def test_an_attends_overlap_is_decided_by_the_core_from_its_carries_and_draws():
     assert decided(masked, frozenset())["scores"][0] == Mono() and "scores" not in decided(masked, {"W_in"})
 
 
-def _summed_attention() -> Graph:
-    """One pre-norm attention block over the normed sum of a token and a position lookup."""
-    g = Graph()
-    vocab, ctx, d = g.dim("vocab"), g.dim("ctx"), g.dim("d_model", width=1)
+def _summed_attention(growing: bool = False, dense_values: bool = False) -> Graph:
+    """One pre-norm attention block over the normed sum of a token and a position lookup; ``growing``: over a growing
+    number of positions; ``dense_values``: its values a map of a normed dense input of their own."""
+    g = Graph(seq=Mono.of(seq=1)) if growing else Graph()
+    vocab, ctx, d = g.dim("vocab"), g.dim("ctx", **({"seq": 1} if growing else {})), g.dim("d_model", width=1)
     heads, head_dim = g.dim("heads", width=1), g.dim("head_dim")
     h = g.add(g.linear(g.input("tokens", vocab), d, "wte"),
               g.linear(g.input("positions", ctx, encoding=POSITION_INDEX), d, "wpe"), "embed")
     a = g.norm(h, "ln")
-    q, k, v = (g.linear(a, (heads, head_dim), f"W_{c}") for c in "qkv")
+    own = g.norm(g.linear(g.input("feat", vocab, encoding="dense"), d, "W_f"), "ln_v") if dense_values else a
+    q, k = (g.linear(a, (heads, head_dim), f"W_{c}") for c in "qk")
+    v = g.linear(own, (heads, head_dim), "W_v")
     scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
     o = g.reshape(g.attend(g.softmax(scores, "probs"), v, "attn"), (d,), "merge")
     g.loss(g.linear(g.norm(g.add(h, g.linear(o, d, "W_o"), "res"), "ln_f"), vocab, "head"), CROSS_ENTROPY)
@@ -885,6 +893,35 @@ def test_a_normed_sum_of_lookups_has_the_colliding_lookups_overlap_where_the_che
     assert not refused(lines)
     # the position table renamed to W_o, whose init scale at x* differs from the token table's
     assert refused([line.replace(" pname=wpe", " pname=W_o") for line in lines])
+
+
+def _attend_rejections(graph=None, edit=None) -> str:
+    """The rejections at attend's calls of ``graph``'s certificate (its lines edited by ``edit``), joined."""
+    emitted = _summed() if graph is None else certificate.emit(lambda: derive_for(graph, ADAM))[1][0]
+    lines = emitted.text.split("\n")
+    lines = lines if edit is None else [edit(line) for line in lines]
+    bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
+    report, = certificate.check([certificate.Emitted("\n".join(lines), emitted.variables, bound, emitted.solution)])
+    attend = {line.split()[1] for line in plants._of(lines, "op ") if " kind=attend " in line}
+    calls = {f"call {k}" for k, line in enumerate(plants._of(lines, "call ")) if line.split()[1] in attend}
+    return "\n".join(why for why in report.rejected.values() if why.split(":")[0] in calls)
+
+
+@needs_core
+def test_an_average_of_softmax_rows_over_width_free_counts_is_decided_by_the_core():
+    """`Overlap.averageAt`: gpt's attend (values a map of the normed lookups' sum) reads neither init coherence nor the
+    position premise (`Cert.discharged`). A values map sharing its draw with the keys', a growing count and values
+    of a dense input each leave a read: across overlap, the premise, and (a lookup-free input has the upper side only,
+    `Cert.coreUpperOnly`) a CLT reading over blocks that no witness rests on."""
+    premise = "position-reduction initialization"
+    exact = _attend_rejections()
+    assert "init coherence" not in exact and premise not in exact and "over blocks" not in exact
+    shared = _attend_rejections(edit=lambda line: line.replace(" pname=W_v ", " pname=W_k ") if " pname=W_v " in line
+                                else line)
+    assert "across overlap" in shared
+    assert premise in _attend_rejections(_summed_attention(growing=True))
+    upper = _attend_rejections(_summed_attention(dense_values=True))
+    assert "over blocks" in upper and "init coherence" not in upper and premise not in upper
 
 
 @needs_core

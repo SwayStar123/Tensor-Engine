@@ -95,6 +95,7 @@ structure Cert where
   exact : List Bool := []                 -- per op, whether that reading also bounds them from below
   uncorr : List Bool := []                -- per op, whether its inputs are pairwise uncorrelated at init
   overlaps : List (Option Overlap.Decision) := []  -- per op, the score-value overlap the core reads (`Overlap.decide`)
+  averages : List (Option Bool) := []    -- per op, an average's values' scale over a width-free count (`Overlap.averages`)
   product : List Bool := []               -- per op, whether the core decides its contraction product law (`Product.decide`)
   updated : List (String × List String) := []  -- parameter and attained gradient path premises
 
@@ -235,8 +236,14 @@ def GOp.overlapOp (g : GOp) (c : Cert) : Overlap.Op := ⟨g.node c, { g.overlap 
 /-- Op `j`'s score-value overlap, where the core decides it (`Core/Overlap.lean`). -/
 def Cert.coreOverlap (c : Cert) (j : Nat) : Option Overlap.Decision := (c.overlaps.getD j none)
 
-/-- Op `j`'s CLT reading bounds its sums from above only: a block of terms may cancel inside. -/
-def Cert.coreUpperOnly (c : Cert) (j : Nat) : Bool := c.coreCoherent j && !c.exact.getD j false
+/-- Op `j`'s average over a width-free count, where the core decides its values' scale: both sides (`some true`) or
+    from above only. -/
+def Cert.coreAverage (c : Cert) (j : Nat) : Option Bool := c.averages.getD j none
+
+/-- Op `j`'s CLT reading bounds its sums from above only: a block of terms may cancel inside. So does a fixed-count
+    average whose values are not a lookup's map. -/
+def Cert.coreUpperOnly (c : Cert) (j : Nat) : Bool :=
+  (c.coreCoherent j && !c.exact.getD j false) || c.coreAverage j == some false
 
 /-- Op `j` adds its inputs (and parameter) with constant weights, each term odd in its own addend, pairwise
     uncorrelated at init (`Slices.uncorrelated`). -/
@@ -287,6 +294,7 @@ def fieldsOf (c : Cert) (k : Nat) (call : Call) : Checked (GOp × Protocol.Field
   let n := Protocol.str f "pname" "_"
   pure (g, f, { accepts := c.acceptsDecided, aa := own.isSome, xf := c.xfs.any (·.1 == n), rank := c.coreRank n,
                 coherent := c.coreCoherent call.op, overlap := (c.coreOverlap call.op).isSome,
+                fixedAverage := c.coreAverage call.op,
                 floorPremised := c.floorPremised g f })
 
 /-- A regime read at an ordinary operand (none: the op's parameter). -/
@@ -353,10 +361,15 @@ def independentPremises : List String := ["random forward independence", "vanish
 /-- The premise discharged at a contraction whose operands' own draws are fresh and apart (`Core/Product.lean`). -/
 def productPremise : String := "contraction forward product law"
 
-/-- Whether the core shows `premise` at op `op` (`indep`, `product`). -/
+/-- The premise about reductions over a growing count of positions (`position_reduce.INDEPENDENT_POSITIONS`): vacuous
+    where the core decides an average's counts width-free (`averages`). -/
+def positionPremise : String := "position-reduction initialization independence and trained-change coherence"
+
+/-- Whether the core shows `premise` at op `op` (`indep`, `product`, `averages`). -/
 def Cert.discharged (c : Cert) (op : Nat) (premise : String) : Bool :=
   (c.indep.getD op false && independentPremises.contains premise) ||
-    (c.product.getD op false && premise == productPremise)
+    (c.product.getD op false && premise == productPremise) ||
+    ((c.coreAverage op).isSome && premise == positionPremise)
 
 /-- The (claim, premise) pairs `claims`, read by a call of op `op`, rest on: the table's (`Generated.rests`), and each
     per-op family's premise at the op (`Generated.restsAt`, and `Generated.readingsAt` for a rule reading no claim
@@ -367,8 +380,8 @@ def claimRests (c : Cert) (op : Nat) (claims : List String) : List (String × St
     (Generated.restsAt ++ Generated.readingsAt).filterMap fun (claim, family) =>
       if claims.contains claim then some (claim, s!"{family} at {out}") else Option.none
 
-/-- Only the two forward independence premises and the product law can be discharged, each only where the core shows
-    it. -/
+/-- Only the two forward independence premises, the product law and the position premise can be discharged, each only
+    where the core shows it. -/
 def restsOn (c : Cert) (op : Nat) (claims : List String) : List (String × String) :=
   (claimRests c op claims).filter fun (_, premise) => !c.discharged op premise
 
@@ -381,7 +394,7 @@ def unstated (c : Cert) (op : Nat) (rests : List (String × String)) : Option Re
     match c.decided.lookup premise with
     | some how =>
       let also := if c.statedFor out premise then ", and listed stated" else ""
-      let why := if independentPremises.contains premise || premise == productPremise then
+      let why := if independentPremises.contains premise || premise == productPremise || premise == positionPremise then
           "not shown by the core at this use"
         else "no core fact checker"
       ⟨"decided premise", s!"{claim} rests on {premise}, decided by the engine ({how}){also}: {why}"⟩
@@ -699,7 +712,8 @@ def parse (text : String) : Except String Cert := do
   let (clt, exact, indep) := Coherence.decide (c.ops.map (·.node c)) c.streams
   let uncorr := Coherence.uncorrelated (c.ops.map (·.node c)) c.streams
   let overlaps := Overlap.decide (c.ops.map (·.overlapOp c)) c.streams
+  let averages := Overlap.averages (c.ops.map (·.overlapOp c)) c.streams
   let product := Product.decide (c.ops.map (·.productOp c)) c.streams
-  pure { c with lp.baseRowCount := c.lp.rows.length, clt, exact, indep, uncorr, overlaps, product }
+  pure { c with lp.baseRowCount := c.lp.rows.length, clt, exact, indep, uncorr, overlaps, averages, product }
 
 end TensorEngine.Core.Cert

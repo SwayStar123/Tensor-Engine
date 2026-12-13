@@ -74,4 +74,26 @@ theorem block_second_moment {T : ι → Ω → ℝ} (hL : ∀ j ∈ s, MemLp (T 
     _ = s.card * ∑ j ∈ s, ∫ ω, T j ω ^ 2 ∂μ := by
         rw [integral_const_mul, integral_finsetSum _ hsq]
 
+/-- An average's second moment over a lookup-built input (`Core/Overlap.lean`'s `averages`): the weights `p` are
+    nonnegative and sum to one over `m` positions, the Gram is a convex combination `sum_k s_k B_k` of equality
+    indicators (each with ones on its diagonal), so `p^T G p >= 1 / m`. -/
+theorem convex_gram_lower {m : ℕ} {κ : Type*} (L : Finset κ) (s : κ → ℝ) (p : Fin m → ℝ) (B : κ → Fin m → Fin m → Bool)
+    (hp : ∀ i, 0 ≤ p i) (hs : ∑ i, p i = 1) (hk : ∀ k, 0 ≤ s k) (h1 : ∑ k ∈ L, s k = 1) (hB : ∀ k i, B k i i = true) :
+    1 / (m : ℝ) ≤ ∑ k ∈ L, s k * ∑ i, ∑ j, p i * p j * (if B k i j then 1 else 0) := by
+  have hdiag : ∑ i, p i ^ 2 ≤ ∑ k ∈ L, s k * ∑ i, ∑ j, p i * p j * (if B k i j then 1 else 0) := by
+    calc ∑ i, p i ^ 2 = ∑ k ∈ L, s k * ∑ i, p i ^ 2 := by rw [← Finset.sum_mul, h1, one_mul]
+      _ ≤ _ := Finset.sum_le_sum fun k _ => mul_le_mul_of_nonneg_left (Finset.sum_le_sum fun i _ => ?_) (hk k)
+    calc p i ^ 2 = p i * p i * (if B k i i then 1 else 0) := by simp [hB k i, sq]
+      _ ≤ ∑ j, p i * p j * (if B k i j then 1 else 0) :=
+        Finset.single_le_sum (f := fun j => p i * p j * (if B k i j then 1 else 0))
+          (fun j _ => by have := hp i; have := hp j; split_ifs <;> positivity) (Finset.mem_univ i)
+  have hm : (1 : ℝ) ≤ m * ∑ i, p i ^ 2 := by
+    simpa [hs] using (sq_sum_le_card_mul_sum_sq (s := (Finset.univ : Finset (Fin m))) (f := p))
+  rcases Nat.eq_zero_or_pos m with rfl | hpos
+  · simp at hs
+  · have : (0 : ℝ) < m := by exact_mod_cast hpos
+    refine le_trans ?_ hdiag
+    rw [div_le_iff₀ this]
+    linarith
+
 end TensorEngine.Orthogonal

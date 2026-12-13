@@ -15,7 +15,15 @@
    What the decision's soundness is: structural. The shape it decided is present in the bound graph
    (`Proofs/Core/Overlap.lean`). That P^1/2 is the exponent read at that shape is the claims' law (P36 for the average,
    `keymask_hidden_diagonal` for the contraction), not proved here. Trusted: the per-op declared carries and zero-parameter passes, the ids'
-   collision exponent (a fixed law of the ids' encoding), the dense inputs of fixed size and the dims' sizes. -/
+   collision exponent (a fixed law of the ids' encoding), the dense inputs of fixed size and the dims' sizes.
+
+   An average of softmax rows whose counts are width-free (`averages`) has its values' scale: out = sum_j p_j v_j with
+   p >= 0, sum p = 1 is a convex combination, so |out_e| <= max_j |v_je|, and over m = Theta(1) positions
+   RMS(out)^2 <= m max RMS(v)^2 (the upper side, no premise). For v = W_v h with W_v a fresh draw neither p nor h
+   reads, E_{W_v}|out|^2 = sigma_v^2 p^T G p, G the Gram of h over the positions; h a lookup, or a sum of lookups
+   (normed over the map's coordinates), has G = sum_k s_k B_k + O(n^-1/2), B_k the indicator of equal ids, s_k >= 0,
+   sum s_k = 1, so p^T G p >= sum_k s_k / m = 1/m (the lower side, `Proofs/Core/Overlap.lean`'s `convex_gram_lower`
+   for the inequality). The Gram law is trusted like the others. Any other h gives the upper side only. -/
 import TensorEngine.Core.Dependence
 import TensorEngine.Rules.Exp
 
@@ -34,7 +42,7 @@ deriving DecidableEq
 
 /-- Per op: each input's carry (none: undeclared), a lookup's collision exponent (none: never), per input whether it is
     a dense graph input of fixed size, the sizes of the dims its carry's axes index (a norm's output dims, a
-    pairwise contraction's first operand's) and the input it equals at init by adding an exactly zero parameter. -/
+    pairwise contraction's first operand's, an average's counts) and the input it equals at init by adding an exactly zero parameter. -/
 structure Data where
   roles : List (Option Role) := []
   collision : Option Exp := none
@@ -215,6 +223,34 @@ def tied (a : Analysis) (ops : List Op) (cs : List Carry) (s : Shared) : List St
 def decide (ops : List Op) (cs : List Carry) : List (Option Decision) :=
   let a := analyse (ops.map (·.node)) cs
   ops.map fun o => (shared a ops cs o).map fun s => ⟨gram a ops cs s, collision a ops cs s, tied a ops cs s⟩
+
+/-- `h` is a lookup or a sum of them, or such a sum normed over the coordinates `m` contracts: its Gram across
+    positions is a nonnegative combination, shares summing to one, of the ids' equality indicators. -/
+def lookupBuilt (a : Analysis) (ops : List Op) (cs : List Carry) (m : MapAt) (h : String) : Bool :=
+  match normBehind ops cs h with
+  | some n => sameAxes n.axes m.axes && ((n.op.node.ins[0]?).bind (lookupsAt a ops cs)).isSome
+  | none => (lookupsAt a ops cs h).isSome
+
+/-- An attention average over width-free counts (the keys per query, queries per key and value coordinates it sums
+    over) of softmax rows whose values are a map of a fresh draw that neither
+    the weights nor the map's input read: it has its values' scale from above (none: not that shape), and from below
+    (`some true`) where the map's input is `lookupBuilt`. -/
+def averageAt (a : Analysis) (ops : List Op) (cs : List Carry) (o : Op) : Option Bool := do
+  let w ← o.node.ins[0]?
+  let v ← o.node.ins[1]?
+  let _ ← rowsBehind ops cs w
+  let m ← mapBehind ops cs v
+  let p ← m.op.node.param
+  let h ← m.op.node.ins[0]?
+  if o.data.roles == [some Role.weights, some Role.values] && !o.data.sizes.isEmpty &&
+      o.data.sizes.all (· == Exp.one) && a.fresh m.op.node p && a.fresh { o.node with ins := [w] } p then
+    some (lookupBuilt a ops cs m h)
+  else none
+
+/-- Per op: whether its average has its values' scale from both sides (`some true`) or above only, none: undecided. -/
+def averages (ops : List Op) (cs : List Carry) : List (Option Bool) :=
+  let a := analyse (ops.map (·.node)) cs
+  ops.map (averageAt a ops cs)
 
 /-- No map behind `h` keeps one of the coordinates `qa` (they are fresh coordinates, not ones of the map's input). -/
 def freshCoords (ops : List Op) (cs : List Carry) (qa : List Nat) (h : String) : Bool :=
