@@ -7620,6 +7620,8 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
         refresh_use_attrs(graph)
         d = _evaluate(graph, scales, assumptions, factors, unsettled)
     d.ray_limits = limits
+    if d.outside_domain is None and not d.unsettled:     # the premises its rows rest on, as a derivation exports them
+        _export_premises(d, d.gradient_sized)
     return d
 
 

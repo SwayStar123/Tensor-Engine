@@ -85,7 +85,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   beyond `Expr.substFrag`; credit following certification; then DeepSeek-V4.1 and K3 on the same emitter.
   Attend's attained change is refused (its lower replay reads `mul_delta`'s two upper-only first-order terms): rest it
   only on the attained `dx0·dx1` term, the other two dropped (`dropOver`) and `change terms not anticorrelated`
-  stated (739046c6).
+  stated (739046c6). Likewise a norm's attained change through its gain's own change (`norm` delta passthrough `mu`,
+  unattained in its table): attention's frozen ln_f rows are refused.
   → `research/derivation_certificates.md`
 - **R3 The complete Tensor Programs Master Theorems in Lean (task 136).** Remaining G5 questions: general necessity
   with zero pivots and transposes, and the sharp width region beyond bounded Stein ratios. For G9 the sharp
