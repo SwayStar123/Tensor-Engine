@@ -307,15 +307,14 @@ def _placed(op, features, b, position) -> tuple | None:
 
 
 def _gain_labels(op, order: tuple, entries: tuple) -> tuple:
-    """The labels of the axes the gain broadcasts along: the trailing ones, or the channel axis (the one label of its
-    dim, else the executed axis ``entries`` place)."""
-    dims, channel = op.param.out_dims, op.attrs.get("channel_axis")
-    if channel is None:
-        gain = order[len(order) - len(dims):]
-    elif op.inputs[0].dims.count(dims[0]) == 1:
-        gain = tuple(lab for lab in order if lab.dim == dims[0])
-    else:
-        gain = entries[channel:channel + 1] if op.inputs[0].physical_layout is None else ()
+    """The labels of the axes the gain broadcasts along: the trailing ones, or the channel axis; where the layout
+    places the gain's dims elsewhere, each dim's one label (a repeated dim has none: refused)."""
+    dims, x, channel = op.param.out_dims, op.inputs[0], op.attrs.get("channel_axis")
+    unique = all(x.dims.count(d) == 1 for d in dims)
+    by_dim = tuple(next(lab for lab in order if lab.dim == d) for d in dims) if unique else ()
+    gain = order[len(order) - len(dims):] if channel is None else by_dim or entries[channel:channel + 1]
+    if channel is None and by_dim and any(lab.dim != d for lab, d in zip(gain, dims)):
+        gain = by_dim
     if len(gain) != len(dims) or any(lab.dim != d for lab, d in zip(gain, dims)):
         raise ValueError(f"{op.output.name}: the executed axes the gain broadcasts along do not hold its dims {dims}")
     return gain
