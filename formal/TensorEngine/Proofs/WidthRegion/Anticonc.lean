@@ -102,7 +102,7 @@ lemma meanAbs_anticonc : ∃ p c : ℝ, 0 < p ∧ 0 < c ∧ ∀ a : ℕ, 0 < a �
     exact hσ.symm
   have hYfour : ∀ g : Fin a → ℝ, Y g ^ 2 = (a : ℝ) ^ 2 * |avg g - absMean| ^ (2 * 2) := fun g => by
     simp only [Y]
-    rw [mul_pow, ← pow_mul, show 2 * 2 = 2 * 2 from rfl, pow_mul, sq_abs]
+    rw [mul_pow, pow_mul, sq_abs]
   have hYint : Integrable (fun g => Y g ^ 2) (stdPi a) := by
     simp_rw [hYfour]
     exact hint4.const_mul _
@@ -118,6 +118,7 @@ lemma meanAbs_anticonc : ∃ p c : ℝ, 0 < p ∧ 0 < c ∧ ∀ a : ℕ, 0 < a �
           push_cast
           field_simp
           norm_num
+          ring
   have hYsq : σ2 ^ 2 ≤ ∫ g, Y g ^ 2 ∂(stdPi a) := by
     have h1 := variance_eq_sub (μ := stdPi a) hY2
     have h2 := variance_nonneg Y (stdPi a)
@@ -126,17 +127,22 @@ lemma meanAbs_anticonc : ∃ p c : ℝ, 0 < p ∧ 0 < c ∧ ∀ a : ℕ, 0 < a �
     simp only [Pi.pow_apply] at h2
     rw [h3] at h2
     linarith
-  have hpz := paley_zygmund_identity_holds (Y : StdSpace a → ℝ) (1 / 2) hYm.stronglyMeasurable hY2
-    (fun g => by positivity) (by change 0 < ∫ g, Y g ∂(stdPi a); rw [hYmean]; exact hσ0)
-    (by norm_num) (by norm_num)
-  change (1 - 1 / 2) ^ 2 * (∫ g, Y g ∂(stdPi a)) ^ 2 / (∫ g, Y g ^ 2 ∂(stdPi a)) ≤
-    (stdPi a {g | 1 / 2 * ∫ g, Y g ∂(stdPi a) ≤ Y g}).toReal at hpz
-  rw [hYmean] at hpz
+  let Ys : StdSpace a → ℝ := fun g => Y g
+  have hpos : 0 < ∫ g, Ys g := by
+    change 0 < ∫ g, Y g ∂(stdPi a)
+    rw [hYmean]
+    exact hσ0
+  have hpz := paley_zygmund_identity_holds Ys (1 / 2) hYm.stronglyMeasurable hY2
+    (fun g => by positivity) hpos (by norm_num) (by norm_num)
+  have hpz' : (1 - 1 / 2) ^ 2 * (∫ g, Y g ∂(stdPi a)) ^ 2 / (∫ g, Y g ^ 2 ∂(stdPi a)) ≤
+      (stdPi a {g | 1 / 2 * ∫ g, Y g ∂(stdPi a) ≤ Y g}).toReal := hpz
+  clear hpz
+  rw [hYmean] at hpz'
   have hν : 0 < ∫ g, Y g ^ 2 ∂(stdPi a) := lt_of_lt_of_le (by positivity) hYsq
   have hlow : σ2 ^ 2 / (4 * (256 * M + 1)) ≤ (1 - 1 / 2) ^ 2 * σ2 ^ 2 / (∫ g, Y g ^ 2 ∂(stdPi a)) := by
     rw [show (1 - 1 / 2 : ℝ) ^ 2 * σ2 ^ 2 = σ2 ^ 2 / 4 by ring, div_div]
     exact div_le_div_of_nonneg_left (by positivity) hν (by nlinarith)
-  refine hlow.trans (hpz.trans (ENNReal.toReal_mono (measure_ne_top _ _) (measure_mono ?_)))
+  refine hlow.trans (hpz'.trans (ENNReal.toReal_mono (measure_ne_top _ _) (measure_mono ?_)))
   intro g hg
   simp only [Set.mem_setOf_eq] at hg ⊢
   have hle : σ2 / 2 / a ≤ (avg g - absMean) ^ 2 := by
