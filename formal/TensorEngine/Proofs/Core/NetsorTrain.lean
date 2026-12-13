@@ -608,4 +608,213 @@ theorem Prog.ev_g_sgd (hg : p.Good) (hfu : ∀ k < p.instrs.length, p.firstUse k
       linear_combination (μ.κ sc * p.ev μ (p.sgd c μ W s) o.input j *
         ∑ a, p.ev μ (p.sgd c μ W s) e a * p.ev μ (p.sgd c μ W t) e a) * h
 
+/-! ### The trained tape's stages -/
+
+theorem Prog.gS_zero (k : ℕ) : p.gS μ.dOut T 0 k = p.gStage μ k := by
+  simp only [Prog.gS, Prog.gStage, Prog.vectors, ite_true]
+
+theorem Prog.train_gvar (hg : p.Good) {t k : ℕ} {i : Instr} (htT : t < T) (hk : p.instrs[k]? = some i) :
+    (p.train μ.dOut T).stages[p.gS μ.dOut T t k]? = some (.gvar i.mat i.tr i.scale (p.exprAt μ.dOut T t i.input)) := by
+  have hF := hg.fwd
+  have hkl := (List.getElem?_eq_some_iff.1 hk).1
+  by_cases ht : t = 0
+  · subst ht
+    have hl := p.tape_length μ.dOut hF
+    rw [p.gS_zero, p.train_pre μ.dOut T (by unfold Prog.gStage Prog.vectors; split_ifs <;> omega), p.stage_gvar μ hF hk,
+      p.exprAt_zero]
+  · rw [Prog.gS, ite_eq_right ht, p.train_slot μ.dOut T (by omega) htT (p.islot_lt μ.dOut T hkl (by omega) hF),
+      p.slot_instr μ.dOut T (by omega)]
+    simp [Prog.instrStage, hk]
+
+theorem Prog.train_mom (hg : p.Good) (hfu : ∀ k < p.instrs.length, p.firstUse k = true) {t k s : ℕ} {i : Instr}
+    (htT : t < T) (hst : s < t) (hk : p.instrs[k]? = some i) :
+    (p.train μ.dOut T).stages[p.mS μ.dOut T t k s]? =
+      some (.mom (p.momMat μ.dOut) (.mul (p.exprAt μ.dOut T s i.input) (p.exprAt μ.dOut T t i.input))) := by
+  have hkl := (List.getElem?_eq_some_iff.1 hk).1
+  rw [Prog.mS, p.train_slot μ.dOut T (by omega) htT (p.islot_lt μ.dOut T hkl (by omega) hg.fwd),
+    p.slot_instr μ.dOut T (by omega)]
+  simp [Prog.instrStage, hk, Prog.useOf_self (hfu k hkl) hk, show s ≠ T - 1 by omega, hst]
+
+theorem Prog.train_y (hg : p.Good) {t r : ℕ} (htT : t < T) (hr : r < μ.dOut) : ∃ M,
+    (p.train μ.dOut T).stages[p.yS μ.dOut T t + r]? =
+      some (.mom M (.mul (.row (p.vecs.length + r)) (p.exprAt μ.dOut T t p.readout))) := by
+  have hF := hg.fwd
+  by_cases ht : t = 0
+  · subst ht
+    have hl := p.tape_length μ.dOut hF
+    refine ⟨p.mats.length + p.vectors μ, ?_⟩
+    rw [p.train_pre μ.dOut T (by simp only [Prog.yS, ite_true]; omega), p.exprAt_zero]
+    exact p.stage_y μ hr hF
+  · refine ⟨p.momMat μ.dOut, ?_⟩
+    rw [Prog.yS, ite_eq_right ht, add_assoc, p.train_slot μ.dOut T (by omega) htT ?_, p.slot_y μ.dOut T hr]
+    have := p.slots_le (d := μ.dOut) (T := T) le_rfl hF
+    unfold Prog.block at *
+    omega
+
+theorem Prog.train_x (hg : p.Good) {t s : ℕ} (htT : t < T) (hst : s < t) : ∃ M,
+    (p.train μ.dOut T).stages[p.xS μ.dOut T t s]? =
+      some (.mom M (.mul (p.exprAt μ.dOut T s p.readout) (p.exprAt μ.dOut T t p.readout))) := by
+  refine ⟨p.momMat μ.dOut, ?_⟩
+  rw [Prog.xS, add_assoc, add_assoc, p.train_slot μ.dOut T (by omega) htT ?_, ← add_assoc, p.slot_x μ.dOut T hst htT]
+  have := p.slots_le (d := μ.dOut) (T := T) le_rfl hg.fwd
+  unfold Prog.block at *
+  omega
+
+/-! ### Agreement, step by step -/
+
+variable {μ} (W : Idx (p.matrices μ) n → ℝ) (T)
+
+/-- The trained tape's moments at the horizon. -/
+def Prog.trainMom : ℕ → ℝ :=
+  coord fun b : Fin (((p.train μ.dOut T).denote μ).K + 1) =>
+    ((p.train μ.dOut T).denote μ).moment ((p.train μ.dOut T).denote μ).K b n W
+
+/-- Row map `e` read at step `t` of the trained tape is the network's at the t-th iterate, at every readout
+    coordinate. -/
+def Prog.Agrees (t : ℕ) (e : Expr) : Prop :=
+  ∀ i r, (p.train μ.dOut T).ev μ W (p.exprAt μ.dOut T t e) i r = p.ev μ (p.sgd c μ W t) e i
+
+/-- The readout's moments at step `t` are the network's outputs at the t-th iterate. -/
+def Prog.OutAgrees (t : ℕ) : Prop :=
+  ∀ u (r : Fin μ.dOut), (p.yv μ.dOut T t).eval μ u (p.trainMom T W) r = p.out μ (p.sgd c μ W t) r
+
+/-- Every step before `t` agrees. -/
+def Prog.Past (t : ℕ) : Prop :=
+  ∀ s < t, p.OutAgrees c T W s ∧ ∀ e, e.Below p.instrs.length p.vecs.length true → p.Agrees c T W s e
+
+variable {W T}
+
+theorem Prog.sqrt_stepAt {q : ℕ} (hq : p.lrExp c q = 1) (hn : 0 < n) :
+    Real.sqrt n * p.stepAt c μ n q = -(μ.η q * μ.κ q) := by
+  have hs0 : Real.sqrt n ≠ 0 := by positivity
+  have hn0 : (n : ℝ) ≠ 0 := by positivity
+  rw [Prog.stepAt, hq, Real.rpow_one]
+  field_simp
+
+theorem Prog.vecGrad_scale {j k : ℕ} {g : Expr} (hj : j < p.vecs.length) (h : p.vecGrad j = some (k, g)) :
+    k ∈ p.lrScales := by
+  simp only [Prog.lrScales, List.cons_append, List.mem_cons, List.mem_append, List.mem_filterMap, List.mem_range]
+  exact Or.inr (Or.inr ⟨j, hj, by simp [h]⟩)
+
+theorem Prog.agrees_v (hg : p.Good) (hr : ∀ q ∈ p.lrScales, p.lrExp c q = 1) {t : ℕ} (hP : p.Past c T W t)
+    {j : ℕ} (hj : j < p.vecs.length) : p.Agrees c T W t (.v j) := by
+  intro i r
+  have hF := hg.fwd
+  have hn : 0 < n := Nat.lt_of_le_of_lt (Nat.zero_le _) i.2
+  have hjd : j < p.vecs.length + μ.dOut := by omega
+  by_cases ht : t = 0
+  · subst ht
+    rw [p.exprAt_zero]
+    exact p.train_vec μ hF W hjd i
+  · show _ = coord (p.exec μ (p.sgd c μ W t) i) j
+    rw [p.exec_sgd_vec c μ W t hjd i, Prog.exprAt, ite_eq_right ht]
+    have hδ : ∀ s, p.delta c μ (p.sgd c μ W s) (⟨_, p.vec_lt μ hjd⟩, i, i) = match p.vecGrad j with
+        | some (k, g) => p.stepAt c μ n k * p.ev μ (p.sgd c μ W s) g i
+        | none => 0 := fun s => by
+      rw [p.delta_vec c μ _ hjd, dite_eq_left_of_eq_true (eq_true hj)]
+    simp only [hδ]
+    rcases hv : p.vecGrad j with _ | ⟨k, g⟩
+    · simp only [mul_zero, Finset.sum_const_zero, add_zero]
+      exact p.train_vec μ hF W hjd i
+    · obtain ⟨row, hrow, rfl⟩ := Prog.vecGrad_mem hv
+      simp only [Tape.ev, eval_addAll_ofFn]
+      rw [Finset.sum_range (fun s => Real.sqrt n * (p.stepAt c μ n k * p.ev μ (p.sgd c μ W s) row.expr i))]
+      congr 1
+      · exact p.train_vec μ hF W hjd i
+      · refine Finset.sum_congr rfl fun s _ => ?_
+        have h := (hP s s.2).2 _ (hg.rows row hrow) i r
+        simp only [Tape.ev] at h
+        simp only [Term.eval, rate2, h, ← mul_assoc, p.sqrt_stepAt c (hr _ (p.vecGrad_scale hj hv)) hn]
+
+theorem Prog.bnd_le_islot {t k s : ℕ} (ht : t ≠ 0) :
+    p.bnd μ.dOut T t k (decide (p.forward ≤ k)) ≤ p.off μ.dOut T t + p.islot μ.dOut T k s := by
+  unfold Prog.bnd Prog.islot
+  rw [ite_eq_right ht]
+  by_cases hF : p.forward ≤ k
+  · simp only [hF, decide_true, ite_true, show ¬ k < p.forward by omega, ite_false]
+    omega
+  · simp only [hF, decide_false, ite_false, Bool.false_eq_true, show k < p.forward by omega, ite_true]
+    omega
+
+theorem Prog.bnd_le_gS {t k : ℕ} : p.bnd μ.dOut T t k (decide (p.forward ≤ k)) ≤ p.gS μ.dOut T t k := by
+  by_cases ht : t = 0
+  · subst ht
+    unfold Prog.bnd Prog.gS
+    by_cases hF : p.forward ≤ k
+    · simp only [hF, decide_true, ite_true, show ¬ k < p.forward by omega, ite_false]
+      omega
+    · simp only [hF, decide_false, ite_false, Bool.false_eq_true, show k < p.forward by omega, ite_true]
+      omega
+  · rw [Prog.gS, ite_eq_right ht]
+    exact p.bnd_le_islot ht
+
+/-- An instruction's input, as `Good` reads it. -/
+theorem Prog.input_below (hg : p.Good) {k : ℕ} {i : Instr} (hk : p.instrs[k]? = some i) :
+    k ≤ p.instrs.length ∧ i.input.Below k p.vecs.length (decide (p.forward ≤ k)) ∧ i.mat < p.mats.length ∧
+      i.tr = decide (p.forward ≤ k) := by
+  have hkl := (List.getElem?_eq_some_iff.1 hk).1
+  obtain ⟨m, sc, e, hie, hml, hbe⟩ := hg.instr k hkl
+  obtain rfl : i = Instr.mk m (decide (p.forward ≤ k)) sc e := Option.some.inj (hk.symm.trans hie)
+  exact ⟨hkl.le, hbe, hml, rfl⟩
+
+theorem Prog.input_exprAt_below (hg : p.Good) {t k : ℕ} {i : Instr} (htT : t < T) (hk : p.instrs[k]? = some i)
+    {a : ℕ} (ha : p.bnd μ.dOut T t k (decide (p.forward ≤ k)) ≤ a) (R : ℕ) :
+    (p.exprAt μ.dOut T t i.input).Below μ.dOut R a := by
+  obtain ⟨hkl, hbe, -, -⟩ := p.input_below hg hk
+  refine (p.exprAt_below μ hg t _ htT hkl (fun h => by simpa using h) (fun h => ?_) hbe R).mono ha
+  simp only [decide_eq_false_iff_not, not_le] at h
+  exact h.le
+
+theorem Prog.agrees_g (hg : p.Good) (hfu : ∀ k < p.instrs.length, p.firstUse k = true)
+    (hr : ∀ q ∈ p.lrScales, p.lrExp c q = 1) {t : ℕ} (htT : t < T) (hP : p.Past c T W t) {k : ℕ} {i : Instr}
+    (hk : p.instrs[k]? = some i) (hin : p.Agrees c T W t i.input) : p.Agrees c T W t (.g k) := by
+  intro j r
+  have hF := hg.fwd
+  obtain ⟨hkl, hbe, hml, -⟩ := p.input_below hg hk
+  have hm : i.mat < p.matrices μ := by
+    simp only [Prog.matrices, Prog.tape]
+    omega
+  have hrow := (p.train μ.dOut T).row_gvar μ W (p.train_gvar μ hg htT hk)
+    (p.input_exprAt_below hg htT hk p.bnd_le_gS 1) hm j
+  have hin' : (fun b => (p.train μ.dOut T).ev μ W (p.exprAt μ.dOut T t i.input) b) =
+      fun b => p.ev μ (p.sgd c μ W t) i.input b := funext fun b => hin b 0
+  rw [hin'] at hrow
+  rw [p.ev_g_sgd c μ hg hfu hr W t hk hm j]
+  by_cases ht : t = 0
+  · subst ht
+    rw [p.exprAt_zero]
+    have hrow0 : (p.train μ.dOut T).ev μ W (p.lower μ.dOut (.g k)) j r =
+        coord (((p.train μ.dOut T).denote μ).rows ((p.train μ.dOut T).denote μ).K n W j) (p.gS μ.dOut T 0 k) := by
+      simp only [Prog.lower, Prog.gS, ite_true]
+      rfl
+    rw [hrow0, hrow]
+    simp only [Finset.range_zero, Finset.sum_empty]
+    cases p.useOf i.mat (!i.tr) <;> exact (add_zero _).symm
+  · rw [Prog.exprAt, ite_eq_right ht]
+    simp only [hk]
+    rcases ho : p.useOf i.mat (!i.tr) with _ | o
+    · simp only [add_zero]
+      exact hrow
+    · obtain ⟨k', hk'⟩ := Prog.useOf_mem ho
+      obtain ⟨hk'l, hbo, -, -⟩ := p.input_below hg hk'
+      simp only [Tape.ev, eval_addAll_ofFn]
+      rw [Finset.sum_range (fun s => -(μ.η (if i.tr = true then o.scale else i.scale) *
+          μ.κ (if i.tr = true then o.scale else i.scale)) * μ.κ i.scale *
+          ((∑ b, p.ev μ (p.sgd c μ W s) i.input b * p.ev μ (p.sgd c μ W t) i.input b) / n) *
+          p.ev μ (p.sgd c μ W s) o.input j)]
+      congr 1
+      refine Finset.sum_congr rfl fun s _ => ?_
+      have hmom := (p.train μ.dOut T).mom_at μ W (p.train_mom μ hg hfu htT s.2 hk)
+        ⟨(p.input_exprAt_below hg (s.2.trans htT) hk ((p.bnd_le_off hF s.2 hkl (fun h => by simpa using h)).trans
+          (Nat.le_add_right _ _)) 1), p.input_exprAt_below hg htT hk (p.bnd_le_islot ht) 1⟩
+      have hs := (hP s s.2).2 _ (hbe.mono hkl le_rfl (fun _ => rfl))
+      have ho' := (hP s s.2).2 _ (hbo.mono hk'l le_rfl (fun _ => rfl)) j r
+      simp only [Tape.ev] at ho'
+      simp only [Term.eval, rate3, rate2, ho']
+      have hsum : ∑ b, (p.train μ.dOut T).ev μ W ((p.exprAt μ.dOut T s i.input).mul (p.exprAt μ.dOut T t i.input)) b =
+          ∑ b, p.ev μ (p.sgd c μ W s) i.input b * p.ev μ (p.sgd c μ W t) i.input b :=
+        Finset.sum_congr rfl fun b _ => congrArg₂ (· * ·) (hs b 0) (hin b 0)
+      rw [hmom, hsum]
+      ring
+
 end TensorEngine.Core.Netsor
