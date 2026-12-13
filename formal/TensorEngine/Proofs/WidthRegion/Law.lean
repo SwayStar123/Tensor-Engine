@@ -103,4 +103,25 @@ private lemma indep_first_perp (hb : 0 < b) :
   rw [funext rowSumMat_apply, funext rowPerpMat_apply] at h
   exact h
 
+
+private def colMat (a b : ℕ) (c : Fin a → ℝ) : Matrix (Fin b) (Fin a × Fin b) ℝ :=
+  Matrix.of fun j p => if p.2 = j then c p.1 else 0
+
+private lemma colMat_apply (c : Fin a → ℝ) (ω : Fin a × Fin b → ℝ) :
+    (colMat a b c).mulVecLin ω = fun j => ∑ i, c i * ω (i, j) := by
+  funext j
+  simp only [colMat, Matrix.mulVecLin_apply, Matrix.mulVec, dotProduct, Matrix.of_apply,
+    Fintype.sum_prod_type, ite_mul, zero_mul]
+  exact Finset.sum_congr rfl fun i _ => by simp
+
+private lemma perp_sum (c : Fin a → ℝ) (ω : Fin a × Fin b → ℝ) (j : Fin b) :
+    ∑ i, c i * rowPerp b ω (i, j) =
+      ∑ i, c i * ω (i, j) - (∑ k, ∑ i, c i * ω (i, k)) / b := by
+  simp only [rowPerp, mul_sub, Finset.sum_sub_distrib]
+  congr 1
+  rw [Finset.sum_comm, Finset.sum_div]
+  refine Finset.sum_congr rfl fun k _ => ?_
+  rw [Finset.sum_div]
+  sorry
+
 end TensorEngine.WidthRegion
