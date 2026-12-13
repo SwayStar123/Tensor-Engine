@@ -397,4 +397,144 @@ lemma pL_bO0_ne (hc : Reg c) : (net c).pL T ((net c).slot .bO 0) ((net c).slot .
   obtain ⟨rfl, -⟩ := bwd_tag ha
   exact hne
 
+/-! ### The step-1 input A_10 and its Gram entries -/
+
+variable (c T) in
+/-- The step-0 limit loss derivatives ℓ_p'(f_0p). -/
+abbrev dl0 (p : Fin S) : ℝ := c.dl p (momLim c T 0 (.f p))
+
+variable (c T) in
+/-- κ_q = Σ_p P_0,pq ℓ_p'(f_0p) at the net's step-0 limit moments. -/
+def kap0 : Fin S → ℝ := kap c ((net c).mStar T ((net c).Ostar T))
+
+variable (c T) in
+/-- The Gaussian coordinate of the first transposed use of W_O. -/
+abbrev boK : Fin ((net c).K T) := ⟨(net c).slot .bO 0, slot_lt_K0 .bO⟩
+
+lemma momLim_eq (t : ℕ) (a : Tg S) : momLim c T t a = (net c).momR ((net c).pMom T ((net c).K T)) t a := by
+  rw [momLim, Net.mStar_eq_pMom]
+
+/-- A causal row at position 0 reads position 0 only. -/
+lemma sum_softmax_zero {p₀ : Fin S} (h₀ : (p₀ : ℕ) = 0) (s : Fin S → ℝ) (F : Fin S → ℝ) :
+    ∑ q, causalSoftmaxRow p₀ s q * F q = F p₀ := by
+  have key : ∀ F : Fin S → ℝ, ∑ q, causalSoftmaxRow p₀ s q * F q = causalSoftmaxRow p₀ s p₀ * F p₀ := fun F =>
+    Fintype.sum_eq_single p₀ fun q hq => by
+      rw [causalSoftmaxRow_masked _ _ _ fun h => hq (Fin.ext (by have := Fin.le_def.1 h; omega)), zero_mul]
+  have h1 : causalSoftmaxRow p₀ s p₀ = 1 := by
+    simpa [causalSoftmaxRow_sum] using (key fun _ => 1).symm
+  rw [key, h1, one_mul]
+
+lemma inp_Y0_P0 (q : Fin S) (ξ : Fin ((net c).K T) → ℝ) :
+    (net c).pInp T ((net c).K T) ((net c).slot (.Y q) 0) ξ =
+      ∑ r, P0 c T q r * (net c).pRow T ((net c).K T) ξ ((net c).slot (.v r) 0) := by
+  rw [inp_Y0 ξ q (slot_lt_K0 _).le]
+  simp only [P0, momLim_eq]
+  rfl
+
+/-- **The limit input A_10 = V_00 − η λ_0 g(v̂_0).** -/
+lemma inp_Y10 [NeZero S] (hc : Reg c) (hT : 1 ≤ T) (ξ : Fin ((net c).K T) → ℝ) :
+    (net c).pInp T ((net c).K T) ((net c).slot (.Y 0) 1) ξ = (net c).pRow T ((net c).K T) ξ ((net c).slot (.v 0) 0)
+      - c.adam.η * (lam c (kap0 c T) 0 * gStep c T (kap0 c T)
+        ((net c).pRow T ((net c).K T) ξ ((net c).slot .bO 0))) := by
+  rw [inp_Y1 ξ hc (jpl hc) 0 (Net.slot_lt_K hT _).le le_rfl, sum_softmax_zero (Fin.val_zero S)]
+  rw [kap0, Net.mStar_eq_pMom]
+
+lemma gStep_neg (κ : Fin S → ℝ) (y : ℝ) : gStep c T κ (-y) = -gStep c T κ y := by
+  unfold gStep
+  rw [← integral_neg]
+  refine integral_congr_ae (Filter.Eventually.of_forall fun ξ => ?_)
+  simp only [neg_mul]
+  rw [AdamMlp.adS_neg c.adam (fun _ : Fin 1 => y * cLim c T κ ξ), neg_mul]
+
+lemma plx_pInp (hc : Reg c) (a : ℕ) : Plx fun ξ : Fin ((net c).K T) → ℝ => (net c).pInp T ((net c).K T) a ξ := by
+  obtain ⟨L, p, hpl⟩ := LocPL.pl_at (GenX.locPL_inp_zGM ((net c).pMat T) (net c).pTr (fun _ => 1)
+    ((net c).idealPhi ((net c).Ostar T)) (jpl hc) ((net c).pTh T ((net c).K T)) a)
+  exact LocPL.of_pl hpl
+
+lemma row_V_flip (hc : Reg c) (q : Fin S) (ξ : Fin ((net c).K T) → ℝ) :
+    (net c).pRow T ((net c).K T) (flipA {boK c T} ξ) ((net c).slot (.v q) 0) =
+      (net c).pRow T ((net c).K T) ξ ((net c).slot (.v q) 0) := by
+  rw [row_V hc, row_V hc]
+  exact lin_flipA _ (cholRec_gt _ _ (slot_v0_lt_bO q)) ξ
+
+lemma row_bO0_flip (hc : Reg c) (ξ : Fin ((net c).K T) → ℝ) :
+    (net c).pRow T ((net c).K T) (flipA {boK c T} ξ) ((net c).slot .bO 0) =
+      -(net c).pRow T ((net c).K T) ξ ((net c).slot .bO 0) := by
+  rw [row_bO0 hc, row_bO0 hc]
+  simp [flipA]
+
+/-- **The W_V correction of A_10 is odd in the transposed coordinate**: E[F (V_00 − A_10)] = 0 for F even in it. -/
+lemma int_corr_zero [NeZero S] (hc : Reg c) (hT : 1 ≤ T) {F : (Fin ((net c).K T) → ℝ) → ℝ} (hF : Continuous F)
+    (hev : ∀ ξ, F (flipA {boK c T} ξ) = F ξ) :
+    ∫ ξ, F ξ * ((net c).pRow T ((net c).K T) ξ ((net c).slot (.v 0) 0) -
+      (net c).pInp T ((net c).K T) ((net c).slot (.Y 0) 1) ξ) ∂(stdPi ((net c).K T)) = 0 := by
+  obtain ⟨_, _, hV⟩ := (plx_pRow hc (T := T) ((net c).K T) ((net c).slot (.v 0) 0)).pl
+  obtain ⟨_, _, hA⟩ := (plx_pInp hc (T := T) ((net c).slot (.Y 0) 1)).pl
+  refine integral_odd_zero {boK c T} (hF.mul (hV.continuous.sub hA.continuous)) fun ξ => ?_
+  rw [hev, inp_Y10 hc hT, inp_Y10 hc hT, row_V_flip hc, row_bO0_flip hc]
+  simp only [gStep_neg]
+  ring
+
+/-- E[V_0a V_0b] = ⟨x_a, x_b⟩. -/
+lemma int_V_V (hc : Reg c) (hx : LinearIndependent ℝ c.x) (a b : Fin S) :
+    ∫ ξ, (net c).pRow T ((net c).K T) ξ ((net c).slot (.v a) 0) *
+      (net c).pRow T ((net c).K T) ξ ((net c).slot (.v b) 0) ∂(stdPi ((net c).K T)) = ∑ e, c.x a e * c.x b e := by
+  simp_rw [row_V hc]
+  exact (integral_lin_mul_lin (e := id) Function.injective_id _ _).trans (inner_V hc hx a b)
+
+/-- **The Gram entry of A_10 with A_0p**: E[A_10 A_0p] = Σ_q P_0,pq ⟨x_0, x_q⟩. -/
+lemma gram_Y10_Y0 [NeZero S] (hc : Reg c) (hx : LinearIndependent ℝ c.x) (hT : 1 ≤ T) (p : Fin S) :
+    GenX.gramG ((net c).pMat T) (net c).pTr (fun _ => 1) ((net c).idealPhi ((net c).Ostar T)) ((net c).K T)
+      ((net c).pTh T ((net c).K T)) ((net c).slot (.Y 0) 1) ((net c).slot (.Y p) 0) =
+      ∑ q, P0 c T p q * ∑ e, c.x 0 e * c.x q e := by
+  set A : (Fin ((net c).K T) → ℝ) → ℝ := fun ξ => (net c).pInp T ((net c).K T) ((net c).slot (.Y 0) 1) ξ
+  set V : Fin S → (Fin ((net c).K T) → ℝ) → ℝ := fun q ξ => (net c).pRow T ((net c).K T) ξ ((net c).slot (.v q) 0)
+  have hA : Plx A := plx_pInp hc _
+  have hV : ∀ q, Plx (V q) := fun q => plx_pRow hc _ _
+  have hAV : ∀ q, ∫ ξ, A ξ * V q ξ ∂(stdPi ((net c).K T)) = ∑ e, c.x 0 e * c.x q e := fun q => by
+    have h0 := int_corr_zero hc hT (F := V q) ((hV q).pl.choose_spec.choose_spec.continuous)
+      fun ξ => row_V_flip hc q ξ
+    have hs : ∀ ξ, A ξ * V q ξ = V 0 ξ * V q ξ - V q ξ * (V 0 ξ - A ξ) := fun ξ => by ring
+    simp_rw [hs]
+    rw [integral_sub (integrable_mul_plx (hV 0) (hV q)) (integrable_mul_plx (hV q) ((hV 0).sub hA)), h0, sub_zero,
+      int_V_V hc hx]
+  unfold GenX.gramG
+  change ∫ ξ, A ξ * (net c).pInp T ((net c).K T) ((net c).slot (.Y p) 0) ξ ∂(stdPi ((net c).K T)) = _
+  simp_rw [inp_Y0_P0]
+  have hs : ∀ ξ, A ξ * ∑ q, P0 c T p q * V q ξ = ∑ q, P0 c T p q * (A ξ * V q ξ) := fun ξ => by
+    rw [mul_sum]
+    exact sum_congr rfl fun _ _ => by ring
+  rw [integral_congr_ae (Filter.Eventually.of_forall hs),
+    integral_finsetSum _ fun q _ => (integrable_mul_plx hA (hV q)).const_mul _]
+  exact sum_congr rfl fun q _ => by rw [integral_const_mul, hAV q]
+
+variable (c T) in
+/-- The coefficients of the step-0 readout gradient Σ_p ℓ_p'(f_0p) Ŷ_0p. -/
+def cG (j : ℕ) : ℝ := ∑ p, dl0 c T p * (net c).pL T ((net c).slot (.Y p) 0) j
+
+/-- **The Gaussian part of Ŷ_10 against the step-0 readout gradient**: ⟨L_(Y_10), cG⟩ = ⟨x_0, k_0⟩. -/
+lemma inner_cG [NeZero S] (hc : Reg c) (hx : LinearIndependent ℝ c.x) (hT : 1 ≤ T) :
+    ∑ j : Fin ((net c).K T), cG c T j * (net c).pL T ((net c).slot (.Y 0) 1) j =
+      ∑ e, c.x 0 e * kTok c (kap0 c T) e := by
+  have h1 : ∀ p : Fin S, ∑ j : Fin ((net c).K T), (net c).pL T ((net c).slot (.Y 0) 1) j *
+      (net c).pL T ((net c).slot (.Y p) 0) j = ∑ q, P0 c T p q * ∑ e, c.x 0 e * c.x q e := fun p => by
+    rw [Net.pL_inner (Net.slot_lt_K hT _) (slot_lt_K0 _)
+      ((cls_eq_iff _ _).2 ⟨by rw [Net.pMat_fwd T (ins_Y 0), Net.pMat_fwd T (ins_Y p)],
+        by rw [Net.pTr_fwd (ins_Y 0), Net.pTr_fwd (ins_Y p)]⟩)
+      (by rw [min_eq_right (slot_Y0_lt_Y1 p 0).le]; exact pL_Y0_ne hc hx p), gram_Y10_Y0 hc hx hT]
+  calc ∑ j : Fin ((net c).K T), cG c T j * (net c).pL T ((net c).slot (.Y 0) 1) j
+      = ∑ p, dl0 c T p * ∑ j : Fin ((net c).K T), (net c).pL T ((net c).slot (.Y 0) 1) j *
+          (net c).pL T ((net c).slot (.Y p) 0) j := by
+        simp only [cG, sum_mul, mul_sum]
+        rw [Finset.sum_comm]
+        exact sum_congr rfl fun _ _ => sum_congr rfl fun _ _ => by ring
+    _ = ∑ p, dl0 c T p * ∑ q, P0 c T p q * ∑ e, c.x 0 e * c.x q e := by simp_rw [h1]
+    _ = _ := by
+        have hk : ∀ q, kap0 c T q = ∑ p, P0 c T p q * dl0 c T p := fun _ => rfl
+        have hc3 : ∀ F : Fin d → Fin S → Fin S → ℝ, ∑ e, ∑ q, ∑ p, F e q p = ∑ p, ∑ q, ∑ e, F e q p := fun F =>
+          (sum_comm).trans ((sum_congr rfl fun _ _ => sum_comm).trans sum_comm)
+        simp only [kTok, hk, mul_sum, sum_mul]
+        rw [hc3]
+        exact sum_congr rfl fun _ _ => sum_congr rfl fun _ _ => sum_congr rfl fun _ _ => by ring
+
 end TensorEngine.Programs.AttentionAdam.AsNet
