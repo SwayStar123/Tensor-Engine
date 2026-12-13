@@ -39,17 +39,16 @@ lemma twoUseUniform : TwoUseUniform := by
     rw [div_div]
     exact div_le_div_of_nonneg_left hK (by positivity)
       (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ hν.le hνa t) (by positivity))
-  · have hh' := hh
-    obtain ⟨hhm, Ch, ph, hhC⟩ := hh
+  · obtain ⟨hhm, Ch, ph, hhC⟩ := id hh
     obtain ⟨hvm, Cv, pv, hvC⟩ := hv
     rcases (varCoeff_nonneg h).eq_or_lt with h0 | hpos
     · refine ⟨0, 0, 1, le_rfl, fun n hN _ => ?_⟩
-      rw [programMiss_one n hh' hvm, missB_zero_var (lt_of_lt_of_le one_pos (hN.trans (min_le_left _ _)))
+      rw [programMiss_one n hh hvm, missB_zero_var (lt_of_lt_of_le one_pos (hN.trans (min_le_left _ _)))
         (lt_of_lt_of_le one_pos (hN.trans (min_le_right _ _))) hhm hvm hhC h0.symm hε]
       exact bot_le
     · obtain ⟨K, m, N₀, hK, hmain⟩ := classB_rate hhm hvm hhC hvC hpos hε ht
       exact ⟨K, m, N₀, hK, fun n hN hm => by
-        rw [programMiss_one n hh' hvm]
+        rw [programMiss_one n hh hvm]
         exact hmain (n.1 0) (n.1 1) hN hm⟩
 
 end TensorEngine.WidthRegion

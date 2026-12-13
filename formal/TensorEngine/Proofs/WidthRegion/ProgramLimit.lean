@@ -37,7 +37,7 @@ theorem two_use_limit_a (hh : Measurable h) (hf : Measurable f) :
   rw [← hprefix, integral_map (GenX.measurable_restrRow _).aemeasurable hm.aestronglyMeasurable]
   rfl
 
-lemma polyBounded_gate (hh : PolyBdd h) : PolyBounded fun u : Row 1 => h (u 0) := by
+private lemma polyBounded_gate (hh : PolyBdd h) : PolyBounded fun u : Row 1 => h (u 0) := by
   obtain ⟨-, C, q, hC⟩ := hh
   refine ⟨2 * |C|, q, fun u => ?_⟩
   have hu : |u 0| ≤ ‖u‖ := norm_le_pi_norm u 0
