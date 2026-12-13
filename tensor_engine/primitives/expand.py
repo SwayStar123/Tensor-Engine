@@ -65,7 +65,10 @@ class Expand(BaseValue, Gather, Primitive):
         return bases[0]._replace(centred=frozenset(), mean_over=frozenset(new | kept))
 
     def index_map(self, op):
-        return position_wise(op, origins=(0,))  # copies features within a position
+        decl = position_wise(op, origins=(0,))  # copies features within a position; a dim it keeps passes by coordinate
+        x, y = op.inputs[0].dims, op.output.dims
+        kept = all(op.attrs["sources"][y.index(d)] == x.index(d) for d in x if d in y and x.count(d) == y.count(d) == 1)
+        return replace(decl, inputs=tuple(replace(m, passes=kept) for m in decl.inputs))
 
     def forward_sums(self, op):
         return ()                           # its gradient sums the copies; the forward copies
