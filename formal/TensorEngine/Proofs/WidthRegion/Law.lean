@@ -37,7 +37,7 @@ private def rowSumMat (a b : ℕ) : Matrix (Fin a) (Fin a × Fin b) ℝ :=
 private def rowPerpMat (a b : ℕ) : Matrix (Fin a × Fin b) (Fin a × Fin b) ℝ :=
   Matrix.of fun q p => (if p = q then 1 else 0) - (if p.1 = q.1 then 1 / (b : ℝ) else 0)
 
-private lemma coefOf_mulVecLin {A ι : Type*} [Fintype A] [DecidableEq A] (M : Matrix ι A ℝ) (i : ι) (x : A) :
+lemma coefOf_mulVecLin {A ι : Type*} [Fintype A] [DecidableEq A] (M : Matrix ι A ℝ) (i : ι) (x : A) :
     coefOf M.mulVecLin i x = M i x := by
   simp [coefOf, Matrix.mulVec, dotProduct, Pi.single_apply, mul_ite]
 

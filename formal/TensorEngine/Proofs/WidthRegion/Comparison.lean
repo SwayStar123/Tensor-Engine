@@ -40,4 +40,27 @@ lemma gaussianReal_le_smul {v₁ v₂ : ℝ≥0} (h₂ : v₂ ≠ 0) (h : v₂ �
   rw [hc, mul_assoc]
   exact mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_left hexp (by positivity)) (by positivity) |>.trans_eq (by ring)
 
+
+/-- The first n coordinates of the centred vector z - mean z, for z ∈ ℝ^(n+1). -/
+def centredHead (n : ℕ) (z : Fin (n + 1) → ℝ) : Fin n → ℝ :=
+  fun j => z j.castSucc - (∑ k, z k) / ((n + 1 : ℕ) : ℝ)
+
+private def headMat (n : ℕ) : Matrix (Fin n) (Fin (n + 1)) ℝ :=
+  Matrix.of fun j p => (if p = j.castSucc then 1 else 0) - (if p.val < n then 1 / (n : ℝ) else 0)
+
+private def lastMat (n : ℕ) : Matrix (Fin 2) (Fin (n + 1)) ℝ :=
+  Matrix.of fun r p => if r = 0 then (if p.val < n then 1 / (n : ℝ) else 0)
+    else (if p = Fin.last n then 1 else 0)
+
+private lemma headMat_lastMat (hn : 0 < n) (j : Fin n) (r : Fin 2) :
+    ∑ p, coefOf (headMat n).mulVecLin j p * coefOf (lastMat n).mulVecLin r p = 0 := by
+  have hn' : (n : ℝ) ≠ 0 := Nat.cast_ne_zero.2 hn.ne'
+  simp only [coefOf_mulVecLin, headMat, lastMat, Matrix.of_apply]
+  rw [Fin.sum_univ_castSucc]
+  fin_cases r
+  · simp [Finset.sum_ite_eq, Fin.ext_iff, mul_sub, Finset.sum_sub_distrib]
+    field_simp
+    sorry
+  · simp [Fin.ext_iff]
+
 end TensorEngine.WidthRegion
