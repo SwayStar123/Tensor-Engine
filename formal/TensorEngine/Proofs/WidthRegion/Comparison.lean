@@ -60,8 +60,8 @@ private lemma headMat_lastMat (hn : 0 < n) (j : Fin n) (r : Fin 2) :
   rw [Fin.sum_univ_castSucc]
   fin_cases r
   · simp [Finset.sum_ite_eq, Fin.ext_iff, hlt, mul_sub, Finset.sum_sub_distrib, hn']
-    trace_state
-    sorry
+    rw [← Finset.sum_mul, Finset.sum_sub_distrib]
+    simp [Fin.val_inj, hn']
   · simp [Fin.ext_iff, hlt, j.isLt.ne']
 
 end TensorEngine.WidthRegion
