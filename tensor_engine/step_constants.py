@@ -1350,7 +1350,7 @@ class ParamStep:
     share: float = 1.0                  # correlation between two uses' Jacobians to the logits (`Stat.share`)
     coherence: Coherence | None = None
     spectral: bool = False              # the transform is U f(S) V^T (`Transform.spectral`)
-    moment: float | None = 1.0          # V tr(H^2) / tr(H)^2 of the Gram matrix H of its Jacobian to the logits (`logit_moment`)
+    moment: float | None = 1.0          # V tr(H^2) / tr(H)^2 of the Gram H of its Jacobian to the logits (`logit_moment`)
     anisotropic: bool = False           # that Jacobian passed a random map (`Stat.inv_width` > 0): moment reads a ratio
     losses: tuple[str, ...] = ()        # the loss inputs whose cotangents reach it
 

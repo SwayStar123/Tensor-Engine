@@ -6664,8 +6664,9 @@ def measure_first_step(graph, optimizer, base: dict, ratios: Mapping, *, batch: 
                        base_betas: tuple[float, float] = DEFAULT_BETAS, data=None, derivation: Derivation | None = None,
                        init_independent_of=("depth",), init_law: InitLaw | str = InitLaw.GAUSSIAN) -> StepMeasure:
     """Measure the first optimizer step of a graph at one shape with the shipped path (`GraphModel`,
-    `EngineOptimizer`), in float64 on the mean loss in absolute counts (`_record_pass`, as `step_constants` reads it). ``data``: the data's laws
-    (`assumptions.DataLaw`: the tokens' unigram law and the targets' law, default uniform); ``groups``: group name ->
+    `EngineOptimizer`), in float64 on the mean loss in absolute counts (`_record_pass`, as `step_constants` reads it).
+    ``data``: the data's laws (`assumptions.DataLaw`: the tokens' unigram law and the targets' law, default uniform);
+    ``groups``: group name ->
     engine parameter names, whose function-space steps are measured (one group stepped at a time). ``eta``: the base
     lr of the measured steps, small enough that the loss is linear in it (the gains are then its first-order
     coefficients). ``base_eps``: the optimizer's damping (times each rule's eps exponent); ``base_betas``: its betas

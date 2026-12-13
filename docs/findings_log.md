@@ -3,6 +3,16 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-13 — A row-count reading of the readout's sign gain waits on Linear's population part
+
+The lookup readout's Adam gain (V = 64, K = 8) stays 1.323 (SE 0.009) high, from its one-hot cotangent's row scale
+(entry below). Reading each row from its Binomial(K, 1/V) target count, with the input's pair correlation and
+`sum_root`'s shape (branch `cl-onehot-rows`), brings it to 0.969 and matches Monte Carlo within 1% (equicorrelated
+Gaussian inputs), but moves the pinned norm_stack_vocab4 head miss 0.665 -> 0.396 (b 8, q 16) and 0.731 -> 0.528
+(b 2, q 32). That miss is not token collisions, as listed, but the readout's population part over 4 classes at O(1)
+logits, which Linear does not apply: measured E|G|_1 11.05 vs 4.17 predicted at (8, 16), 11.77 vs 5.89 at (2, 32).
+The "first-step misses" pins are unchecked: `first_step_mhc_cases._assert_listed_misses` is called nowhere.
+
 ## 2026-12-13 — The readout's sign gain misreads a one-hot cotangent summed over few uses
 
 Adam's first-step gain of a cross-entropy readout is predicted high when the classes outnumber the uses: tokens or a

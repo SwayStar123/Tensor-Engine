@@ -228,18 +228,6 @@ def two_heads(shared: bool, second=CROSS_ENTROPY):
     return g
 
 
-LOOKUP_READOUT_BASE = {"vocab": 64, "d": 32}
-
-
-def lookup_readout():
-    """A token lookup, tanh, and a cross-entropy readout over the vocabulary (V = 64 classes)."""
-    g = Graph()
-    vocab, d = g.dim("vocab"), g.dim("d", width=1)
-    g.loss(g.linear(g.act(g.linear(g.input("tokens", vocab), d, "E_a"), "tanh", name="a"), vocab, "head_a"),
-           CROSS_ENTROPY)
-    return g
-
-
 def _expand_graph():
     g = Graph()
     vocab, d, n, c = g.dim("vocab"), g.dim("d", width=1), g.dim("n"), g.dim("c", width=1)
