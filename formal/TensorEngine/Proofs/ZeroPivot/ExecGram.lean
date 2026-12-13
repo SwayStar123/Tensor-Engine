@@ -34,6 +34,21 @@ lemma sum_sq_eq_zero_of_few_violations (S : Finset ℕ) (u : Fin n → ℕ → �
     rw [Finset.sum_filter_of_ne]
     · intro i _ hi
       exact fun h => hi (by simp [h])
+  have h1 : (∑ i ∈ V, y i ^ 2) ^ 2 ≤ V.card * ∑ i ∈ V, (y i ^ 2) ^ 2 := sq_sum_le_card_mul_sum_sq
+  have h2 : ∑ i ∈ V, (y i ^ 2) ^ 2 ≤ B ^ 2 * ∑ i, (∑ a ∈ S, u i a ^ 2) ^ 2 := by
+    rw [Finset.mul_sum]
+    refine (Finset.sum_le_sum_of_subset_of_nonneg (subset_univ V) fun _ _ _ => sq_nonneg _).trans ?_
+    refine Finset.sum_le_sum fun i _ => ?_
+    calc (y i ^ 2) ^ 2 ≤ (B * ∑ a ∈ S, u i a ^ 2) ^ 2 :=
+          pow_le_pow_left₀ (sq_nonneg _) (hcs i) 2
+      _ = B ^ 2 * (∑ a ∈ S, u i a ^ 2) ^ 2 := by ring
+  have h3 : ∑ i, (∑ a ∈ S, u i a ^ 2) ^ 2 ≤ n * M := by
+    have := mul_le_mul_of_nonneg_left h4 hn'.le
+    rwa [← mul_assoc, mul_inv_cancel₀ hn'.ne', one_mul] at this
+  have h5 : (lam / 2) * B * n ≤ ∑ i, y i ^ 2 := by
+    have := mul_le_mul_of_nonneg_left hG hn'.le
+    rwa [← mul_assoc, mul_comm (n : ℝ) (lam / 2 * B), mul_assoc, ← mul_assoc, mul_comm (n : ℝ),
+      ← mul_assoc, mul_inv_cancel₀ hn'.ne', one_mul, mul_comm] at this
   sorry
 
 end TensorEngine.BorelFeedback
