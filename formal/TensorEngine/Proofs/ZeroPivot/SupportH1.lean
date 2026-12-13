@@ -1,6 +1,7 @@
 import TensorEngine.Proofs.BorelFeedback.EnvelopeAlgebra
 
 open Finset MeasureTheory
+open scoped Classical
 
 noncomputable section
 
