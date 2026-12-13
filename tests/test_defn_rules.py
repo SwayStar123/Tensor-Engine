@@ -114,11 +114,15 @@ def test_a_scalar_contraction_has_one_output_but_must_read_the_entire_input_side
 
 
 def test_one_scalar_projection_per_member():
+    from tensor_engine.primitives import of
     graph, inputs, a = _repeated()
     member = t.feature(graph.dim("members", base_size=3))
     w = t.Param((member, *a.labels[2:]), (("group_dims", 0), ("in_dims", 0), ("in_dims", 1)))
     scores = graph.define(t.Defn(t.ein((t.B, t.P, member), a, w)), inputs, "scores")
     assert scores.dims == (member.dim,) and scores.producer.param.out_dims == ()
+    op = scores.producer
+    fans = {c.input: c.base for c in of(op).base_counts(op, graph) if c.input.startswith("fan_")}
+    assert fans == {"fan_in": 4, "fan_out": 1}
 
 
 def test_a_row_cannot_swap_two_equal_input_slots(monkeypatch):
