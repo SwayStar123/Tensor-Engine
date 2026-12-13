@@ -30,7 +30,9 @@ lemma gaussianReal_le_smul {v₁ v₂ : ℝ≥0} (h₂ : v₂ ≠ 0) (h : v₂ �
       exact div_le_div_of_nonneg_left (sq_nonneg _) (by positivity) (by linarith)
     exact this
   have hc : (√(2 * Real.pi * v₂))⁻¹ = √((v₁ : ℝ) / v₂) * (√(2 * Real.pi * v₁))⁻¹ := by
-    rw [Real.sqrt_div hv₁.le, Real.sqrt_mul (by positivity), Real.sqrt_mul (by positivity)]
+    have e1 : ∀ w : ℝ, 0 ≤ w → √(2 * Real.pi * w) = √(2 * Real.pi) * √w := fun w hw =>
+      Real.sqrt_mul (by positivity) w
+    rw [Real.sqrt_div hv₁.le, e1 _ hv₂.le, e1 _ hv₁.le]
     have : 0 < √(v₁ : ℝ) := Real.sqrt_pos.2 hv₁
     have : 0 < √(v₂ : ℝ) := Real.sqrt_pos.2 hv₂
     have : 0 < √(2 * Real.pi) := Real.sqrt_pos.2 (by positivity)
