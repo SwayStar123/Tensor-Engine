@@ -11,25 +11,9 @@ open TensorEngine.Programs
 open TensorEngine.Programs.Measurable (PolyBounded)
 open TensorEngine.Rate (FastRate rateClosed_fastRate)
 
-/-- Finite sums of fast rates are fast. -/
-lemma fastRate_finset_sum {ι : Type*} (S : Finset ι) {a : ι → ℕ → ℝ≥0∞} (h : ∀ i ∈ S, FastRate (a i)) :
-    FastRate fun n => ∑ i ∈ S, a i n := by
-  classical
-  induction S using Finset.induction_on with
-  | empty => simpa using rateClosed_fastRate.zero
-  | insert j S hj ih =>
-    simp only [Finset.sum_insert hj]
-    exact rateClosed_fastRate.add (h j (Finset.mem_insert_self j S)) (ih fun i hi => h i (Finset.mem_insert_of_mem hi))
-
-/-- Shrinking the radius keeps an envelope. -/
-lemma Envelope.mono {d : ℕ} {ν : Measure (Row d)} {r₀ r : ℝ} {D : ℝ → Row d → ℝ}
-    (h : Envelope ν r₀ D) (hr : 0 < r) (hle : r ≤ r₀) : Envelope ν r D := by
-  obtain ⟨C, p, hb⟩ := h.bound
-  exact ⟨hr, ⟨C, p, fun s hs hsr => hb s hs (hsr.trans hle)⟩,
-    fun s hs hsr => h.integrable s hs (hsr.trans hle), h.vanishes⟩
-
 /-- An (H1) test transfers from parameter-free rates on the sample and a rate for the parameter. -/
-lemma h1_rate_transfer {α : ℕ → Type*} [∀ n, MeasurableSpace (α n)] (μ : ∀ n, Measure (α n)) {d l : ℕ} {ν : Measure (Row d)}
+lemma h1_rate_transfer {α : ℕ → Type*} [∀ n, MeasurableSpace (α n)] (μ : ∀ n, Measure (α n))
+    {d l : ℕ} {ν : Measure (Row d)}
     {θ : Row l} (y : ∀ n, α n → Fin n → Row d) (t : ∀ n, α n → Row l)
     (hy : ∀ g : Row d → ℝ, Measurable g → PolyBounded g → ∀ η > 0,
       FastRate fun n => μ n {a | η ≤ |avg (fun i => g (y n a i)) - ∫ u, g u ∂ν|})
@@ -41,7 +25,8 @@ lemma h1_rate_transfer {α : ℕ → Type*} [∀ n, MeasurableSpace (α n)] (μ 
     have h0 := hb 0 θ (by simpa using hr₁.le)
     simpa using (abs_nonneg _).trans h0
   obtain ⟨r, hr, hrr, hmean, hDm, hpoly⟩ :=
-    (hD.mono (lt_min hD.positive hr₁) (min_le_left _ _)).small_slice (Y := fun _ => 0) tendsto_const_nhds (show 0 < ε / 8 by positivity)
+    (hD.shrink (lt_min hD.positive hr₁) (min_le_left _ _)).small_slice (Y := fun _ => 0)
+      tendsto_const_nhds (show 0 < ε / 8 by positivity)
   have hrr₀ : r ≤ r₀ := hrr.trans (min_le_left _ _)
   have hrr₁ : r ≤ r₁ := hrr.trans (min_le_right _ _)
   let gN : Row d → ℝ := N.indicator fun u => 2 * C * (1 + ‖u‖) ^ p
@@ -69,7 +54,8 @@ lemma h1_rate_transfer {α : ℕ → Type*} [∀ n, MeasurableSpace (α n)] (μ 
   have h2 := hy _ hgNm hgNp (ε / 4) (by positivity)
   have h3 := hy _ hFθm hFθp (ε / 2) (by positivity)
   have h0 := ht r hr
-  refine FastRate.mono (fun n _ => ?_) (rateClosed_fastRate.add (rateClosed_fastRate.add (rateClosed_fastRate.add h0 h1) h2) h3)
+  refine FastRate.mono (fun n _ => ?_)
+    (rateClosed_fastRate.add (rateClosed_fastRate.add (rateClosed_fastRate.add h0 h1) h2) h3)
   refine (measure_mono ?_).trans (measure_union_le _ _ |>.trans
     (add_le_add ((measure_union_le _ _).trans (add_le_add (measure_union_le _ _) le_rfl)) le_rfl))
   intro a ha

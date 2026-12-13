@@ -28,7 +28,7 @@ lemma badRate_execExact (h : Standing P K)
     · refine FastRate.mono (fun n _ => ?_) rateClosed_fastRate.zero
       rw [show P.run n K ⁻¹' F k n = ∅ from Set.eq_empty_of_forall_notMem fun W hW => hz hW.1]
       simp
-  refine FastRate.mono (fun n _ => ?_) (fastRate_finset_sum (range K) fun k hk => hF k (mem_range.1 hk))
+  refine FastRate.mono (fun n _ => ?_) (rateClosed_fastRate.finset_sum (range K) fun k hk => hF k (mem_range.1 hk))
   refine (measure_mono ?_).trans (measure_biUnion_finset_le (range K) fun k => P.run n K ⁻¹' F k n)
   intro W hW
   have hex : ∃ k, k < K ∧ P.pivot k = 0 ∧ ¬ P.ExactAt (P.run n K W) k := by
@@ -48,14 +48,57 @@ lemma polyBounded_pick {g : Row (Fintype.card ↑(P.pos K)) → ℝ} (hp : PolyB
     (pow_le_pow_left₀ (by positivity) (by linarith [norm_pick_le_reduced (P.pos K) u]) p)
     (by positivity) (abs_nonneg _)
 
-/-- Every (H1) test and scalar converge at rate iff executed zero pivots are fast-exact, positive pivots concentrate and scalars converge. -/
+/-- The coordinate maps t ↦ t j are (H1) tests, with envelope r. -/
+lemma h1_coordinate (ν : Measure (Row K)) [IsProbabilityMeasure ν] (θ : Row L) (j : Fin L) :
+    H1 ν θ (fun x : Row K × Row L => x.2 j) := by
+  have hcoord (t : Row L) : |t j - θ j| ≤ ‖t - θ‖ := by
+    simpa using norm_le_pi_norm (t - θ) j
+  refine ⟨⟨measurable_snd.eval, 1, one_pos, |θ j| + 1, 0, fun u t ht => ?_⟩, 1,
+    fun r _ => r, ⟨one_pos, ⟨1, 0, fun r hr hrr => ⟨measurable_const, fun u => ⟨hr.le, by simpa using hrr⟩⟩⟩,
+      fun r _ _ => integrable_const _, ?_⟩, ∅, MeasurableSet.empty, measure_empty, fun r _ _ u _ t ht => ?_⟩
+  · have := hcoord t
+    calc |t j| ≤ |t j - θ j| + |θ j| := by simpa using abs_add_le (t j - θ j) (θ j)
+      _ ≤ _ := by simp only [pow_zero, mul_one]; linarith
+  · simpa using (continuous_id.tendsto 0).mono_left nhdsWithin_le_nhds
+  · exact (hcoord t).trans ht
+
+/-- Rate for every (H1) test gives the scalar rate, by the coordinate tests. -/
+lemma scalarRate_of_testRate (h : Standing P K)
+    (hT : ∀ F : Row K × Row L → ℝ, H1 (P.pop K).law (P.pop K).θ F → TestRate P (fun _ => Set.univ) F) :
+    ScalarRate (k := K) P fun _ => Set.univ := by
+  classical
+  haveI := (probability_moments_pop h K le_rfl).1
+  intro ε hε
+  let E : Fin L → ∀ n, Set (Idx M n → ℝ) := fun j n => P.run n K ⁻¹'
+    (Set.univ ∩ {G | ε ≤ |P.stat (fun x : Row K × Row L => x.2 j) G - P.center (fun x : Row K × Row L => x.2 j)|})
+  have hj : ∀ j ∈ (univ : Finset (Fin L)), FastRate fun n => matsLaw M n (E j n) :=
+    fun j _ => hT _ (h1_coordinate (P.pop K).law (P.pop K).θ j) ε hε
+  refine FastRate.mono (fun n hn => ?_) (rateClosed_fastRate.finset_sum univ hj)
+  refine (measure_mono fun W hW => ?_).trans (measure_iUnion_fintype_le _ fun j => E j n)
+  obtain ⟨-, hW⟩ := hW
+  have hn' : (n : ℝ) ≠ 0 := by exact_mod_cast Nat.one_le_iff_ne_zero.1 hn
+  by_contra hnot
+  have hlt (j : Fin L) : |P.evalScalars (P.run n K W) j - (P.pop K).θ j| < ε := by
+    have h1 : ¬ (ε ≤ |P.stat (fun x : Row K × Row L => x.2 j) (P.run n K W) -
+        P.center (fun x : Row K × Row L => x.2 j)|) := fun hle => hnot (Set.mem_iUnion.2 ⟨j, trivial, hle⟩)
+    have h2 : P.stat (fun x : Row K × Row L => x.2 j) (P.run n K W) = P.evalScalars (P.run n K W) j := by
+      simp only [Program.stat, avg, Programs.Measurable.winAvg_self, sum_const, card_univ, Fintype.card_fin,
+        nsmul_eq_mul]
+      field_simp
+    have h3 : P.center (fun x : Row K × Row L => x.2 j) = (P.pop K).θ j := by simp [Program.center]
+    rw [h2, h3] at h1
+    exact not_le.1 h1
+  have := (pi_norm_lt_iff hε).2 fun j => by simpa [Real.norm_eq_abs] using hlt j
+  exact absurd hW (not_le.2 this)
+
+/-- Every (H1) test converges at rate iff zero-pivot inputs are fast-exact, positive pivots concentrate and scalars do. -/
 theorem borel_feedback_exec_iff (h : Standing P K) :
-    ((∀ F : Row K × Row L → ℝ, H1 (P.pop K).law (P.pop K).θ F → TestRate P (fun _ => Set.univ) F) ∧
-      ScalarRate (k := K) P (fun _ => Set.univ)) ↔
+    (∀ F : Row K × Row L → ℝ, H1 (P.pop K).law (P.pop K).θ F → TestRate P (fun _ => Set.univ) F) ↔
     (P.badRate K (fun _ => {G | ¬ P.execExact G}) ∧ P.PRate K ∧
       ScalarRate (k := K) P (fun _ => Set.univ)) :=
-  ⟨fun ⟨hT, hS⟩ => ⟨badRate_execExact h hT,
-    fun _ hg hp => hT _ (h1_parameterFree (hg.comp (measurable_pick _)) (polyBounded_pick hp) _ _), hS⟩,
-   fun ⟨hex, hP, hS⟩ => ⟨fun _ hF => testRate_of_exec_exact h hex hP hS hF, hS⟩⟩
+  ⟨fun hT => ⟨badRate_execExact h hT,
+    fun _ hg hp => hT _ (h1_parameterFree (hg.comp (measurable_pick _)) (polyBounded_pick hp) _ _),
+    scalarRate_of_testRate h hT⟩,
+   fun ⟨hex, hP, hS⟩ _ hF => testRate_of_exec_exact h hex hP hS hF⟩
 
 end TensorEngine.BorelFeedback

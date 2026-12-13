@@ -42,7 +42,8 @@ theorem testRate_of_exec_exact (h : Standing P K) (hex : P.badRate K fun _ => {G
     refine FastRate.mono (fun n _ => measure_mono ?_) this
     intro W hW
     exact ⟨trivial, by simpa [hc, Program.stat] using hW⟩
-  have ht : ∀ δ > 0, FastRate fun n => matsLaw M n {W | δ ≤ ‖P.evalScalars (P.run n K W) - (P.pop K).θ‖} := by
+  have ht : ∀ δ > 0, FastRate fun n => matsLaw M n
+      {W | δ ≤ ‖P.evalScalars (P.run n K W) - (P.pop K).θ‖} := by
     intro δ hδ
     have := hS δ hδ
     unfold Program.badRate at this

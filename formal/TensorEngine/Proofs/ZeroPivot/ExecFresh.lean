@@ -19,7 +19,8 @@ lemma card_zero_rows_le {k : ℕ} (G : Fin n → Fin k → ℝ) (c : Fin (2 * M)
   let U : Finset (Fin k) := univ.filter fun s => cls mat tr s = c
   let q : Fin k → Fin n → ℝ := fun s => qd (cls mat tr) X G s
   let Z := univ.filter fun i : Fin n => ∀ l, piPerp (cls mat tr) X G c i l = 0
-  have hmem (i : Fin n) (hi : i ∈ Z) : (Pi.single i 1 : Fin n → ℝ) ∈ Submodule.span ℝ (q '' (U : Set (Fin k))) := by
+  have hmem (i : Fin n) (hi : i ∈ Z) :
+      (Pi.single i 1 : Fin n → ℝ) ∈ Submodule.span ℝ (q '' (U : Set (Fin k))) := by
     have hl := (mem_filter.1 hi).2
     have heq : (Pi.single i 1 : Fin n → ℝ) = ∑ s ∈ U, q s i • q s := by
       funext l
@@ -152,7 +153,8 @@ lemma resGen_count_ae (hX : Meas X) {k : ℕ} (β : (Fin n → Fin k → ℝ) �
     (measurable_resGen mat tr X hX k).comp (measurable_initCol n k)
   have hR : ∀ i, Measurable fun E : Fin n → Fin (k + 1) → ℝ => resGen mat tr X (k + 1) E i (Fin.last k) :=
     fun i => (measurable_pi_apply _).comp ((measurable_pi_apply i).comp (measurable_resGen mat tr X hX (k + 1)))
-  have hset : MeasurableSet {E : Fin n → Fin (k + 1) → ℝ | gsNrm (cls mat tr) (xin X (resGen mat tr X k (initCol E))) k ≠ 0 →
+  have hset : MeasurableSet {E : Fin n → Fin (k + 1) → ℝ |
+      gsNrm (cls mat tr) (xin X (resGen mat tr X k (initCol E))) k ≠ 0 →
         (univ.filter fun i : Fin n =>
           resGen mat tr X (k + 1) E i (Fin.last k) = β (resGen mat tr X k (initCol E)) i).card ≤ k} := by
     refine MeasurableSet.imp ?_ ?_

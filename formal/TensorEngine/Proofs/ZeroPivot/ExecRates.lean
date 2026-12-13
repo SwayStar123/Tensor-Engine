@@ -143,7 +143,8 @@ theorem failRate (h : Standing P K)
   have hSK : ∀ a ∈ S, a < K ∧ 0 < P.pivot a := fun a ha =>
     ⟨((mem_same_iff h hk).1 ha).1.trans hk, ((mem_same_iff h hk).1 ha).2.2⟩
   obtain ⟨lam, hlam, hpd'⟩ := pop_gram_lower h hSK
-  have hpd : ∀ v : ℕ → ℝ, lam * ∑ a ∈ S, v a ^ 2 ≤ ∑ a ∈ S, ∑ b ∈ S, v a * v b * popGramEntry P K a b :=
+  have hpd : ∀ v : ℕ → ℝ, lam * ∑ a ∈ S, v a ^ 2 ≤
+      ∑ a ∈ S, ∑ b ∈ S, v a * v b * popGramEntry P K a b :=
     fun v => by
       rw [← integral_combo_sq h]
       exact hpd' v
@@ -165,7 +166,8 @@ theorem failRate (h : Standing P K)
   have r3 := rate_of_testRate hT (measurable_normFour S K) (polyBounded_normFour S) one_pos
   have hbelow := FastRate.below (2 * k + 1)
   refine FastRate.mono (fun n hn1 => ?_)
-    (rateClosed_fastRate.add (rateClosed_fastRate.add (rateClosed_fastRate.add r1 (fastRate_finset_sum (S ×ˢ S) r2)) r3) hbelow)
+    (rateClosed_fastRate.add (rateClosed_fastRate.add (rateClosed_fastRate.add r1
+      (rateClosed_fastRate.finset_sum (S ×ˢ S) r2)) r3) hbelow)
   by_cases hn : 2 * k + 1 ≤ n
   · simp only [not_lt.2 hn, ↓reduceIte, add_zero]
     let Z : Set (Idx M n → ℝ) := {W | ¬ (gsNrm (cls P.mat P.tr) (GenX.xin P.X (P.run n K W)) k ≠ 0 →

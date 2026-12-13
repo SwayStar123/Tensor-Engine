@@ -11,9 +11,13 @@ open TensorEngine.Programs.Measurable (PolyBounded)
 
 variable {M L K : ℕ} {P : Program M L}
 
+/-- The executed input at instruction k satisfies its limit relation. -/
+def Program.ExactAt (P : Program M L) {n K : ℕ} (G : Fin n → Row K) (k : ℕ) : Prop :=
+  GenX.xin P.X G k = ∑ a ∈ P.same k, P.coef k a • GenX.xin P.X G a
+
 /-- The executed inputs satisfy every zero-pivot relation with the limit coefficients. -/
 def Program.execExact (P : Program M L) {n K : ℕ} (G : Fin n → Row K) : Prop :=
-  ∀ k < K, P.pivot k = 0 → GenX.xin P.X G k = ∑ a ∈ P.same k, P.coef k a • GenX.xin P.X G a
+  ∀ k < K, P.pivot k = 0 → P.ExactAt G k
 
 /-- Parameter-free polynomially bounded Borel functions of the positive-pivot coordinates concentrate at rate. -/
 def Program.PRate (P : Program M L) (K : ℕ) : Prop :=

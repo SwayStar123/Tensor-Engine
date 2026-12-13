@@ -11,10 +11,6 @@ open TensorEngine.Programs
 
 variable {M L K : ℕ} {P : Program M L}
 
-/-- The executed input at a zero pivot satisfies its limit relation. -/
-def Program.ExactAt (P : Program M L) {n K : ℕ} (G : Fin n → Row K) (k : ℕ) : Prop :=
-  GenX.xin P.X G k = ∑ a ∈ P.same k, P.coef k a • GenX.xin P.X G a
-
 /-- Few violating rows, a Gram lower bound and a fourth-moment bound force exactness at a zero-scale step. -/
 lemma exactAt_of_few_violations (h : Standing P K) {k : ℕ} (hk : k < K) {n : ℕ} (W : Idx M n → ℝ)
     {lam M₄ : ℝ} (hn : 0 < n) (hlam : 0 < lam)
