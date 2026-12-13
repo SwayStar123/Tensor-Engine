@@ -252,42 +252,58 @@ def Expr.vjpFree : Expr → Bool
   | .add a b | .mul a b => a.vjpFree && b.vjpFree
   | _ => true
 
-/-- `e` has a centred Gaussian limit with a free coordinate: a G-var below `b`, a column of one of `nv` initial vectors,
-    or the two summed. -/
-def Expr.gauss (nv b : Nat) : Expr → Bool
-  | .g j => decide (j < b)
-  | .mul (.c _) (.v i) => decide (i < nv)
-  | .add (.g j) (.mul (.c _) (.v i)) => decide (j < b) && decide (i < nv)
-  | _ => false
+/-- The leaf terms of a sum of G-vars below `b` and columns `c q * v i` (`q < np`, `i < nv`); none for anything else. -/
+def Expr.leaves (np nv b : Nat) : Expr → Option (List Expr)
+  | .g j => if j < b then some [.g j] else none
+  | .mul (.c q) (.v i) => if q < np && i < nv then some [.mul (.c q) (.v i)] else none
+  | .add x y => match x.leaves np nv b, y.leaves np nv b with
+    | some l, some m => some (l ++ m)
+    | _, _ => none
+  | _ => none
 
-/-- A forward instruction's input: a Gaussian pre-activation, through at most one map. -/
-def Expr.pre (nv b : Nat) : Expr → Bool
-  | .act _ e => e.gauss nv b
-  | e => e.gauss nv b
+/-- A leaf's identity: which G-var or which column. -/
+def Expr.key : Expr → Bool × Nat
+  | .g j => (false, j)
+  | .mul _ (.v i) => (true, i)
+  | _ => (false, 0)
 
-/-- Every relu VJP in `e` reads a Gaussian pre-activation below `b`. -/
-def Expr.kinkFree (nv b : Nat) : Expr → Bool
-  | .act _ e => e.kinkFree nv b
-  | .vjp k dy x => dy.kinkFree nv b && x.kinkFree nv b && (match k with | .relu => x.gauss nv b | _ => true)
-  | .add x y | .mul x y => x.kinkFree nv b && y.kinkFree nv b
+/-- `e` is a sum of pairwise distinct leaves (`Expr.leaves`): nondegenerate Gaussian for nonzero base constants. -/
+def Expr.gauss (np nv b : Nat) (e : Expr) : Bool :=
+  match e.leaves np nv b with
+  | some l => decide (l.map Expr.key).Nodup
+  | none => false
+
+/-- A Gaussian pre-activation, through at most one map. -/
+def Expr.pre (np nv b : Nat) : Expr → Bool
+  | .act _ e => e.gauss np nv b
+  | e => e.gauss np nv b
+
+/-- Every relu VJP in `e` reads a Gaussian pre-activation (`Expr.gauss`). -/
+def Expr.kinkFree (np nv b : Nat) : Expr → Bool
+  | .act _ e => e.kinkFree np nv b
+  | .vjp k dy x =>
+    dy.kinkFree np nv b && x.kinkFree np nv b && (match k with | .relu => x.gauss np nv b | _ => true)
+  | .add x y | .mul x y => x.kinkFree np nv b && y.kinkFree np nv b
   | _ => true
 
-/-- At most one forward and at most one transposed use per matrix; every instruction's matrix is one of `mats`. -/
+/-- Every matrix is used at most once forward and at most once backward, the forward use first; its index is one of `mats`, and `forward ≤ instrs.length`. -/
 def Prog.unshared (p : Prog) : Bool :=
   decide (p.forward ≤ p.instrs.length) && p.instrs.all (fun i => decide (i.mat < p.mats.length)) &&
   (List.finRange p.instrs.length).all fun i => (List.finRange p.instrs.length).all fun j =>
     !decide (i.val < j.val ∧ p.instrs[i].mat = p.instrs[j].mat) || decide (i.val < p.forward ∧ p.forward ≤ j.val)
 
-/-- Every forward instruction reads a Gaussian pre-activation of the earlier forward G-vars and initial vectors. -/
+/-- Every forward instruction has a `scale` below `params.length` and reads a Gaussian pre-activation, through at most one map. -/
 def Prog.gaussFwd (p : Prog) : Bool :=
   (List.finRange p.instrs.length).all fun i =>
-    decide (p.forward ≤ i.val) || p.instrs[i].input.pre p.vecs.length i
+    decide (p.forward ≤ i.val) ||
+      (decide (p.instrs[i].scale < p.params.length) && p.instrs[i].input.pre p.params.length p.vecs.length i)
 
-/-- Every relu VJP of the program reads a Gaussian pre-activation of a forward G-var, the forward pass is `gaussFwd`
-    and the readout reads no VJP. -/
+/-- The forward pass is `gaussFwd`, the readout reads no VJP, and every relu VJP reads a Gaussian pre-activation
+    (a forward G-var or an initial-vector column, or a sum of distinct ones). -/
 def Prog.kinkFree (p : Prog) : Bool :=
   p.gaussFwd && p.readout.vjpFree &&
-  (List.finRange p.instrs.length).all (fun i => p.instrs[i].input.kinkFree p.vecs.length (min i p.forward)) &&
-  p.rows.all fun r => r.expr.kinkFree p.vecs.length p.forward
+  (List.finRange p.instrs.length).all
+    (fun i => p.instrs[i].input.kinkFree p.params.length p.vecs.length (min i p.forward)) &&
+  p.rows.all fun r => r.expr.kinkFree p.params.length p.vecs.length p.forward
 
 end TensorEngine.Core.Netsor

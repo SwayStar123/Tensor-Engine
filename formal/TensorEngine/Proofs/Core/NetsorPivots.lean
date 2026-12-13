@@ -106,47 +106,124 @@ theorem Spec.row_fresh {M : ℕ} (S : Spec M) {s a : ℕ} (hs : s < a) (hf : ∀
 
 
 
-theorem Expr.gauss_cases {nv b : ℕ} {e : Expr} (h : e.gauss nv b = true) :
-    (∃ j, j < b ∧ e = .g j) ∨ (∃ q i, i < nv ∧ e = .mul (.c q) (.v i)) ∨
-      ∃ j q i, j < b ∧ i < nv ∧ e = .add (.g j) (.mul (.c q) (.v i)) := by
-  unfold Expr.gauss at h
-  split at h
-  · rename_i j
-    exact Or.inl ⟨j, by simpa using h, rfl⟩
-  · rename_i q i
-    exact Or.inr (Or.inl ⟨q, i, by simpa using h, rfl⟩)
-  · rename_i j q i
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at h
-    exact Or.inr (Or.inr ⟨j, q, i, h.1, h.2, rfl⟩)
-  · exact absurd h (by simp)
+theorem Expr.leaves_valid {np nv b : ℕ} {e : Expr} {l : List Expr} (h : e.leaves np nv b = some l) :
+    l ≠ [] ∧ ∀ x ∈ l, (∃ j < b, x = .g j) ∨ ∃ q < np, ∃ i < nv, x = .mul (.c q) (.v i) := by
+  fun_induction Expr.leaves np nv b e generalizing l with
+  | case1 j hj =>
+    cases h
+    simp [hj]
+  | case2 j hj => simp at h
+  | case3 q i hq =>
+    cases h
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hq
+    simp [hq]
+  | case4 q i hq => simp at h
+  | case5 x y l1 l2 h1 h2 ih1 ih2 =>
+    cases h
+    obtain ⟨n1, v1⟩ := ih1 h2
+    obtain ⟨-, v2⟩ := ih2 h1
+    refine ⟨by simp [n1], fun z hz => ?_⟩
+    rcases List.mem_append.1 hz with hz | hz
+    exacts [v1 z hz, v2 z hz]
+  | _ => simp at h
 
-theorem Expr.gauss_lin {a nv b : ℕ} {e : Expr} (he : e.gauss nv b = true) (g : ℕ → ℕ) (ℓ κ : ℕ → ℝ)
-    (hκ : ∀ q, κ q ≠ 0) (hj : ∀ j < b, g j < a ∧ ℓ (g j) ≠ 0) (hi : ∀ i < nv, i < a ∧ ℓ i ≠ 0)
-    (hgi : ∀ j < b, ∀ i < nv, g j ≠ i) (U : (Fin a → ℝ) → ℕ → ℝ)
-    (hU : ∀ ξ c, (c < nv ∨ ∃ j < b, g j = c) → U ξ c = ℓ c * coord ξ c) :
+theorem Expr.leaves_eval {np nv b : ℕ} {G V C : ℕ → ℝ} {s : ℝ} {e : Expr} {l : List Expr}
+    (h : e.leaves np nv b = some l) : e.eval G V C s = (l.map fun x => x.eval G V C s).sum := by
+  fun_induction Expr.leaves np nv b e generalizing l with
+  | case1 j hj =>
+    cases h
+    simp [Expr.eval]
+  | case3 q i hq =>
+    cases h
+    simp [Expr.eval]
+  | case5 x y l1 l2 h1 h2 ih1 ih2 =>
+    cases h
+    simp [Expr.eval, ih1 h2, ih2 h1]
+  | _ => simp at h
+
+/-- The coordinate a leaf reads. -/
+def Expr.crd (g : ℕ → ℕ) : Expr → ℕ
+  | .g j => g j
+  | .mul _ (.v i) => i
+  | _ => 0
+
+/-- The coefficient of a leaf's coordinate in its Gaussian limit. -/
+def Expr.coef (g : ℕ → ℕ) (ℓ κ : ℕ → ℝ) : Expr → ℝ
+  | .g j => ℓ (g j)
+  | .mul (.c q) (.v i) => κ q * ℓ i
+  | _ => 0
+
+theorem sum_coord_mul {a : ℕ} (ξ : Fin a → ℝ) {α : Type*} (l : List α) (c : α → ℕ) (r : α → ℝ)
+    (hc : ∀ x ∈ l, c x < a) :
+    ∑ k : Fin a, (l.map fun x => if c x = k.val then r x else 0).sum * ξ k =
+      (l.map fun x => r x * coord ξ (c x)).sum := by
+  induction l with
+  | nil => simp
+  | cons x t ih =>
+    have hx := hc x (by simp)
+    simp only [List.map_cons, List.sum_cons, add_mul, Finset.sum_add_distrib]
+    rw [ih fun y hy => hc y (by simp [hy])]
+    congr 1
+    rw [Finset.sum_eq_single ⟨c x, hx⟩]
+    · simp [coord, hx]
+    · intro k _ hk
+      simp [Ne.symm (Fin.val_ne_of_ne hk)]
+    · simp
+
+theorem Expr.gauss_lin {a np nv b : ℕ} {e : Expr} (he : e.gauss np nv b = true) (g : ℕ → ℕ) (ℓ κ : ℕ → ℝ)
+    (hκ : ∀ q < np, κ q ≠ 0) (hj : ∀ j < b, g j < a ∧ ℓ (g j) ≠ 0) (hi : ∀ i < nv, i < a ∧ ℓ i ≠ 0)
+    (hgg : ∀ j < b, ∀ j' < b, g j = g j' → j = j') (hgi : ∀ j < b, ∀ i < nv, g j ≠ i)
+    (U : (Fin a → ℝ) → ℕ → ℝ) (hU : ∀ ξ c, (c < nv ∨ ∃ j < b, g j = c) → U ξ c = ℓ c * coord ξ c) :
     ∃ w : Fin a → ℝ, (∃ k, w k ≠ 0) ∧
       ∀ (ξ : Fin a → ℝ) (s : ℝ), e.eval (fun j => U ξ (g j)) (U ξ) κ s = ∑ k, w k * ξ k := by
-  rcases Expr.gauss_cases he with ⟨j, hjb, rfl⟩ | ⟨q, i, hiv, rfl⟩ | ⟨j, q, i, hjb, hiv, rfl⟩
-  · obtain ⟨hga, hℓ⟩ := hj j hjb
-    refine ⟨Pi.single ⟨g j, hga⟩ (ℓ (g j)), ⟨⟨g j, hga⟩, by simpa using hℓ⟩, fun ξ s => ?_⟩
-    simp [Expr.eval, hU ξ (g j) (Or.inr ⟨j, hjb, rfl⟩), coord, hga, Pi.single_apply]
-  · obtain ⟨hia, hℓ⟩ := hi i hiv
-    refine ⟨Pi.single ⟨i, hia⟩ (κ q * ℓ i), ⟨⟨i, hia⟩, by simpa using mul_ne_zero (hκ q) hℓ⟩, fun ξ s => ?_⟩
-    simp [Expr.eval, hU ξ i (Or.inl hiv), coord, hia, Pi.single_apply, mul_assoc]
-  · obtain ⟨hga, hℓ⟩ := hj j hjb
-    obtain ⟨hia, hℓi⟩ := hi i hiv
-    have hne : (⟨g j, hga⟩ : Fin a) ≠ ⟨i, hia⟩ := fun h => hgi j hjb i hiv (Fin.mk.inj h)
-    refine ⟨Pi.single ⟨g j, hga⟩ (ℓ (g j)) + Pi.single ⟨i, hia⟩ (κ q * ℓ i),
-      ⟨⟨g j, hga⟩, by simpa [Pi.single_apply, hne] using hℓ⟩, fun ξ s => ?_⟩
-    simp [Expr.eval, hU ξ (g j) (Or.inr ⟨j, hjb, rfl⟩), hU ξ i (Or.inl hiv), coord, hga, hia, Pi.single_apply,
-      add_mul, Finset.sum_add_distrib, mul_assoc]
+  unfold Expr.gauss at he
+  split at he
+  · rename_i l hl
+    obtain ⟨hne, hv⟩ := Expr.leaves_valid hl
+    have hkey := of_decide_eq_true he
+    have hcrd : ∀ x ∈ l, Expr.crd g x < a ∧ Expr.coef g ℓ κ x ≠ 0 := by
+      intro x hx
+      rcases hv x hx with ⟨j, hjb, rfl⟩ | ⟨q, hq, i, hiv, rfl⟩
+      · exact hj j hjb
+      · exact ⟨(hi i hiv).1, mul_ne_zero (hκ q hq) (hi i hiv).2⟩
+    have hinj : (l.map (Expr.crd g)).Nodup := by
+      rw [List.Nodup, List.pairwise_map] at hkey ⊢
+      refine hkey.imp_of_mem fun {x y} hx hy hxy h => hxy ?_
+      rcases hv x hx with ⟨j, hjb, rfl⟩ | ⟨q, hq, i, hiv, rfl⟩ <;>
+        rcases hv y hy with ⟨j', hjb', rfl⟩ | ⟨q', hq', i', hiv', rfl⟩
+      · simp [Expr.crd] at h
+        simp [Expr.key, hgg j hjb j' hjb' h]
+      · exact absurd h (hgi j hjb i' hiv')
+      · exact absurd h.symm (hgi j' hjb' i hiv)
+      · simp [Expr.crd] at h
+        simp [Expr.key, h]
+    have hev : ∀ ξ s, ∀ x ∈ l, x.eval (fun j => U ξ (g j)) (U ξ) κ s = Expr.coef g ℓ κ x * coord ξ (Expr.crd g x) := by
+      intro ξ s x hx
+      rcases hv x hx with ⟨j, hjb, rfl⟩ | ⟨q, hq, i, hiv, rfl⟩
+      · simp [Expr.eval, Expr.crd, Expr.coef, hU ξ (g j) (Or.inr ⟨j, hjb, rfl⟩)]
+      · simp [Expr.eval, Expr.crd, Expr.coef, hU ξ i (Or.inl hiv), mul_assoc]
+    refine ⟨fun k => (l.map fun x => if Expr.crd g x = k.val then Expr.coef g ℓ κ x else 0).sum, ?_, fun ξ s => ?_⟩
+    · obtain ⟨x0, t, rfl⟩ := List.exists_cons_of_ne_nil hne
+      obtain ⟨hlt, hc0⟩ := hcrd x0 (by simp)
+      refine ⟨⟨Expr.crd g x0, hlt⟩, ?_⟩
+      have ht : ∀ y ∈ t, Expr.crd g y ≠ Expr.crd g x0 := fun y hy =>
+        fun h => (List.nodup_cons.1 hinj).1 (List.mem_map.2 ⟨y, hy, h⟩)
+      simp only [List.map_cons, List.sum_cons, ite_true]
+      rw [List.sum_eq_zero fun z hz => ?_, add_zero]
+      · exact hc0
+      · obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hz
+        simp [ht y hy]
+    · rw [Expr.leaves_eval hl, sum_coord_mul ξ l (Expr.crd g) (Expr.coef g ℓ κ) fun x hx => (hcrd x hx).1]
+      exact congrArg List.sum (List.map_congr_left fun x hx => hev ξ s x hx)
+  · exact absurd he (by simp)
 
 /-- A program with every relu VJP at a Gaussian pre-activation reads no kink at almost every row. -/
-theorem Expr.ae_not_kinked {a nv b : ℕ} (g : ℕ → ℕ) (ℓ κ : ℕ → ℝ) (hκ : ∀ q, κ q ≠ 0)
-    (hj : ∀ j < b, g j < a ∧ ℓ (g j) ≠ 0) (hi : ∀ i < nv, i < a ∧ ℓ i ≠ 0) (hgi : ∀ j < b, ∀ i < nv, g j ≠ i)
+theorem Expr.ae_not_kinked {a np nv b : ℕ} (g : ℕ → ℕ) (ℓ κ : ℕ → ℝ) (hκ : ∀ q < np, κ q ≠ 0)
+    (hj : ∀ j < b, g j < a ∧ ℓ (g j) ≠ 0) (hi : ∀ i < nv, i < a ∧ ℓ i ≠ 0)
+    (hgg : ∀ j < b, ∀ j' < b, g j = g j' → j = j') (hgi : ∀ j < b, ∀ i < nv, g j ≠ i)
     (U : (Fin a → ℝ) → ℕ → ℝ) (hU : ∀ ξ c, (c < nv ∨ ∃ j < b, g j = c) → U ξ c = ℓ c * coord ξ c)
     (s : (Fin a → ℝ) → ℝ) :
-    ∀ e : Expr, e.kinkFree nv b = true → ∀ᵐ ξ ∂(stdPi a), ¬ e.Kinked (fun j => U ξ (g j)) (U ξ) κ (s ξ) := by
+    ∀ e : Expr, e.kinkFree np nv b = true → ∀ᵐ ξ ∂(stdPi a), ¬ e.Kinked (fun j => U ξ (g j)) (U ξ) κ (s ξ) := by
   intro e
   induction e with
   | g j => exact fun _ => ae_of_all _ fun ξ h => h
@@ -171,7 +248,7 @@ theorem Expr.ae_not_kinked {a nv b : ℕ} (g : ℕ → ℕ) (ℓ κ : ℕ → �
     have h3 : ∀ᵐ ξ ∂(stdPi a), k = .relu → x.eval (fun j => U ξ (g j)) (U ξ) κ (s ξ) ≠ 0 := by
       cases k with
       | relu =>
-        obtain ⟨w, hw, hev⟩ := Expr.gauss_lin hk g ℓ κ hκ hj hi hgi U hU
+        obtain ⟨w, hw, hev⟩ := Expr.gauss_lin hk g ℓ κ hκ hj hi hgg hgi U hU
         rw [ae_iff]
         refine measure_mono_null (fun ξ hξ => ?_) (NonSmooth.stdPi_lin_null (X := w) hw)
         simp only [Set.mem_ofPred_eq, not_forall, not_not] at hξ ⊢
@@ -284,8 +361,8 @@ theorem Prog.fresh (hU : p.unshared = true) {s : ℕ} (hs : s < p.vectors μ + p
 
 
 
-theorem Expr.pre_cases {nv b : ℕ} {e : Expr} (h : e.pre nv b = true) :
-    (∃ k x, e = .act k x ∧ x.gauss nv b = true) ∨ e.gauss nv b = true := by
+theorem Expr.pre_cases {np nv b : ℕ} {e : Expr} (h : e.pre np nv b = true) :
+    (∃ k x, e = .act k x ∧ x.gauss np nv b = true) ∨ e.gauss np nv b = true := by
   unfold Expr.pre at h
   split at h
   · rename_i k x
@@ -293,9 +370,9 @@ theorem Expr.pre_cases {nv b : ℕ} {e : Expr} (h : e.pre nv b = true) :
   · exact Or.inr h
 
 /-- The gauss-reading data of a forward stage's pre-activation: its limit is a nonzero Gaussian linear form. -/
-theorem Prog.fwd_lin (hU : p.unshared = true) (hκ : ∀ q, μ.κ q ≠ 0) {k : ℕ}
+theorem Prog.fwd_lin (hU : p.unshared = true) (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) {k : ℕ}
     (ih : ∀ t < p.vectors μ + k, 0 < (p.denote μ).pivotStar t) (hk : k < p.forward) {e : Expr}
-    (he : e.gauss p.vecs.length k = true) (s : ℕ) (hs : s = p.vectors μ + k) :
+    (he : e.gauss p.params.length p.vecs.length k = true) (s : ℕ) (hs : s = p.vectors μ + k) :
     ∃ w : Fin s → ℝ, (∃ j, w j ≠ 0) ∧ ∀ (ξ : Fin s → ℝ) (s0 : ℝ),
       e.eval (fun j => coord ((p.denote μ).row s ξ) (p.gStage μ j)) (coord ((p.denote μ).row s ξ)) μ.κ s0 =
         ∑ j, w j * ξ j := by
@@ -305,8 +382,12 @@ theorem Prog.fwd_lin (hU : p.unshared = true) (hκ : ∀ q, μ.κ q ≠ 0) {k : 
   have hgl : ∀ j < k, p.gStage μ j < s ∧ p.vectors μ ≤ p.gStage μ j := fun j hj => by
     rw [hg j hj]
     omega
-  refine Expr.gauss_lin (a := s) (nv := p.vecs.length) (b := k) he (p.gStage μ) (p.denote μ).pivotStar μ.κ hκ
+  refine Expr.gauss_lin (a := s) (np := p.params.length) (nv := p.vecs.length) (b := k) he (p.gStage μ)
+    (p.denote μ).pivotStar μ.κ hκ
     (fun j hj => ⟨(hgl j hj).1, (ih _ ((hgl j hj).1.trans_eq hs)).ne'⟩) (fun i hi => ⟨by omega, (ih i (by omega)).ne'⟩)
+    (fun j hj j' hj' h => by
+      rw [hg j hj, hg j' hj'] at h
+      omega)
     (fun j hj i hi => (lt_of_lt_of_le (lt_of_lt_of_le hi hV) (hgl j hj).2).ne')
     (fun ξ c => coord ((p.denote μ).row s ξ) c) (fun ξ c hc => ?_)
   refine Spec.coord_row _ (fun t ht => Prog.fresh (μ := μ) hU (s := c) ?_ t ht) s ξ
@@ -317,7 +398,7 @@ theorem Prog.fwd_lin (hU : p.unshared = true) (hκ : ∀ q, μ.κ q ≠ 0) {k : 
 
 
 /-- The forward and vector stages' pivots are positive: the first use of a fresh matrix reads a Gaussian input. -/
-theorem Prog.pivot_pos (hU : p.unshared = true) (hG : p.gaussFwd = true) (hκ : ∀ q, μ.κ q ≠ 0) :
+theorem Prog.pivot_pos (hU : p.unshared = true) (hG : p.gaussFwd = true) (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) :
     ∀ s, s < p.vectors μ + p.forward → 0 < (p.denote μ).pivotStar s := by
   intro s
   induction s using Nat.strong_induction_on with
@@ -342,7 +423,7 @@ theorem Prog.pivot_pos (hU : p.unshared = true) (hG : p.gaussFwd = true) (hκ : 
     have hk : k < p.forward := by omega
     obtain ⟨hl, hi, -⟩ := Prog.fwd_stage (μ := μ) hU hk
     obtain ⟨hσ, -, hφ, -⟩ := Prog.denote_some hi
-    have hpre : (p.instrs[k]).input.pre p.vecs.length k = true := by
+    have hpre : p.instrs[k].scale < p.params.length ∧ (p.instrs[k]).input.pre p.params.length p.vecs.length k = true := by
       simp only [Prog.gaussFwd, List.all_eq_true, List.mem_finRange, true_implies] at hG
       simpa [show ¬ p.forward ≤ k by omega] using hG ⟨k, hl⟩
     have hinp : ∀ ξ : Fin (p.vectors μ + k) → ℝ, inpM (p.denote μ).σ (p.denote μ).φ ((p.denote μ).star (p.vectors μ + k))
@@ -355,8 +436,8 @@ theorem Prog.pivot_pos (hU : p.unshared = true) (hG : p.gaussFwd = true) (hκ : 
       intro ξ
       simp only [inpM, le_refl, ↓reduceDIte, hσ, hφ]
       rfl
-    have hc : μ.κ p.instrs[k].scale ≠ 0 := hκ _
-    rcases Expr.pre_cases hpre with ⟨kk, x, hx, hxg⟩ | hxg
+    have hc : μ.κ p.instrs[k].scale ≠ 0 := hκ _ hpre.1
+    rcases Expr.pre_cases hpre.2 with ⟨kk, x, hx, hxg⟩ | hxg
     · obtain ⟨w, hw, hev⟩ := Prog.fwd_lin hU hκ (fun t ht => ih t ht (by omega)) hk hxg _ rfl
       have := integral_sq_lin_pos (kk.fn_continuous) (kk.fn_abs) (kk.fn_one_ne) hc hw
       refine lt_of_lt_of_eq this (integral_congr_ae (ae_of_all _ fun ξ => ?_))
@@ -383,9 +464,9 @@ theorem Expr.not_kinked_of_vjpFree {g v c : ℕ → ℝ} {s : ℝ} : ∀ {e : Ex
   | .vjp .., h => by simp [Expr.vjpFree] at h
 
 /-- The kink-free expressions read no kink at almost every row of a stage that has all the stages they read. -/
-theorem Prog.ae_not_kinked (hU : p.unshared = true) (hG : p.gaussFwd = true) (hκ : ∀ q, μ.κ q ≠ 0) {a b : ℕ}
+theorem Prog.ae_not_kinked (hU : p.unshared = true) (hG : p.gaussFwd = true) (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) {a b : ℕ}
     (hb : b ≤ p.forward) (hba : ∀ j < b, p.gStage μ j < a) (hva : p.vecs.length ≤ a) {e : Expr}
-    (he : e.kinkFree p.vecs.length b = true) (s : (Fin a → ℝ) → ℝ) :
+    (he : e.kinkFree p.params.length p.vecs.length b = true) (s : (Fin a → ℝ) → ℝ) :
     ∀ᵐ ξ ∂(stdPi a), ¬ e.Kinked (fun j => coord ((p.denote μ).row a ξ) (p.gStage μ j))
       (coord ((p.denote μ).row a ξ)) μ.κ (s ξ) := by
   have hV : p.vecs.length ≤ p.vectors μ := by simp [Prog.vectors]
@@ -394,9 +475,13 @@ theorem Prog.ae_not_kinked (hU : p.unshared = true) (hG : p.gaussFwd = true) (h�
   have hgl : ∀ j < b, p.gStage μ j < p.vectors μ + p.forward ∧ p.vectors μ ≤ p.gStage μ j := fun j hj => by
     rw [hg j hj]
     omega
-  refine Expr.ae_not_kinked (a := a) (nv := p.vecs.length) (b := b) (p.gStage μ) (p.denote μ).pivotStar μ.κ hκ
+  refine Expr.ae_not_kinked (a := a) (np := p.params.length) (nv := p.vecs.length) (b := b) (p.gStage μ)
+    (p.denote μ).pivotStar μ.κ hκ
     (fun j hj => ⟨hba j hj, (Prog.pivot_pos hU hG hκ _ (hgl j hj).1).ne'⟩)
     (fun i hi => ⟨by omega, (Prog.pivot_pos hU hG hκ i (by omega)).ne'⟩)
+    (fun j hj j' hj' h => by
+      rw [hg j hj, hg j' hj'] at h
+      omega)
     (fun j hj i hi => (lt_of_lt_of_le (lt_of_lt_of_le hi hV) (hgl j hj).2).ne')
     (fun ξ c => coord ((p.denote μ).row a ξ) c) (fun ξ c hc => ?_) s e he
   refine Spec.coord_row _ (fun t ht => Prog.fresh (μ := μ) hU (s := c) ?_ t ht) a ξ
@@ -406,7 +491,7 @@ theorem Prog.ae_not_kinked (hU : p.unshared = true) (hG : p.gaussFwd = true) (h�
     omega
 
 /-- A compiled program with every relu VJP at a Gaussian pre-activation reads no kink in the limit. -/
-theorem Prog.noKink (hU : p.unshared = true) (hK : p.kinkFree = true) (hκ : ∀ q, μ.κ q ≠ 0) : p.NoKink μ := by
+theorem Prog.noKink (hU : p.unshared = true) (hK : p.kinkFree = true) (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) : p.NoKink μ := by
   simp only [Prog.kinkFree, Bool.and_eq_true, List.all_eq_true, List.mem_finRange, true_implies] at hK
   obtain ⟨⟨⟨hG, hro⟩, hins⟩, hrows⟩ := hK
   have hfl := Prog.unshared_forward hU
@@ -492,7 +577,7 @@ theorem Prog.empPivot_mom {a : ℕ} (h1 : p.vectors μ + p.forward ≤ a) (h2 : 
 
 /-- **The pivots premise of the master theorem for a compiled program**: every pivot a later use of the same matrix
     divides by is nonzero in the limit, or (a readout moment's stage) zero at every width. -/
-theorem Prog.pivots (hU : p.unshared = true) (hG : p.gaussFwd = true) (hκ : ∀ q, μ.κ q ≠ 0)
+theorem Prog.pivots (hU : p.unshared = true) (hG : p.gaussFwd = true) (hκ : ∀ q < p.params.length, μ.κ q ≠ 0)
     {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s) : (p.denote μ).pivots I (p.denote μ).K := by
   intro u j huj hjK hu hmat
   have h' := congrArg Fin.val hmat
