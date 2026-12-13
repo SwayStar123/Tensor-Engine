@@ -64,7 +64,8 @@ theorem uniform_scaled_rate (p q : ℕ) (hp : P.Valid p q) {R β K : ℝ} (hK : 
     s n * (P.rowAverage n x c (F θ) - P.rowMean c (F θ))
   suffices h : P.EventRate R β (fun n => G n ∩ {x | ∃ θ : P.Params, θ.Bounded K ∧ δ n < |D n x θ|}) by
     refine P.eventRate_mono (P.eventRate_union (P.rowEnvelope_rate p q hp c hr hβ) h) fun n x hx => ?_
-    exact or_iff_not_imp_left.mpr fun he => ⟨le_of_not_gt he,hx⟩
+    exact or_iff_not_imp_left.mpr fun he =>
+      ⟨show P.rowAverage n x c W ≤ I + 1 from le_of_not_gt he, hx⟩
   let L := 1 + H.lip * (2 * I + 1)
   have hI : 0 ≤ I := integral_nonneg fun _ => by positivity
   have hL : 0 < L := by
@@ -87,7 +88,9 @@ theorem uniform_scaled_rate (p q : ℕ) (hp : P.Valid p q) {R β K : ℝ} (hK : 
     change P.sampleLaw n ((fun x => P.gaussianRow n x c) ⁻¹' {z | u ≤ |A z|}) ≤ _
     rw [P.gaussian_row_event n p q hp hn.pos c _ (measurableSet_le measurable_const hm.abs)]
     have hc : (n c : ℝ) ≠ 0 := (Nat.cast_pos.mpr (hn.pos c)).ne'
-    simpa only [sum_sub_distrib,sum_const,card_univ,Fintype.card_fin,nsmul_eq_mul,sub_div,
-      mul_div_cancel_left₀ _ hc] using htail _ ((H.masked P c).measurable θ hθ) ((H.masked P c).envelope θ hθ)
+    have ht := htail _ ((H.masked P c).measurable θ hθ) ((H.masked P c).envelope θ hθ)
+    simp only [sum_sub_distrib,sum_const,card_univ,Fintype.card_fin,nsmul_eq_mul,sub_div,
+      mul_div_cancel_left₀ _ hc] at ht
+    exact ht
 
 end TensorEngine.VardimReal.BetaStar.Program

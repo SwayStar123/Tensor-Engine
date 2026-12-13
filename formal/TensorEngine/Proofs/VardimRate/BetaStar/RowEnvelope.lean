@@ -10,6 +10,7 @@ namespace TensorEngine.VardimReal.BetaStar.Program
 
 variable {C : Type} [Fintype C] [Nonempty C] [DecidableEq C] (P : Program C)
 
+omit [DecidableEq C] in
 /-- A Gaussian average in any class has the stretched rate at the minimum width. -/
 theorem gaussian_average_balanced {R β : ℝ} (c : C) {r : ℕ} (hr : 0 < r)
     (hβ : β ≤ min 1 (2 / (r : ℝ))) (A δ : ℝ) (hδ : 0 < δ) (hδ₁ : δ ≤ 1) :

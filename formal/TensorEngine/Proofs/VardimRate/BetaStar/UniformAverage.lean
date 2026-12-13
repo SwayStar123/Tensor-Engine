@@ -54,8 +54,7 @@ theorem uniformAverage_probability (p q : ℕ) (hp : P.Valid p q) (hD : 1 ≤ P.
   have hmax : 0 < r := h₁.trans_le (le_max_left _ _)
   obtain ⟨hβ₁,hβ₂,hβ⟩ := P.envelope_exponents p q
   refine ⟨1,zero_lt_one,?_⟩
-  intro M hM δ c₀ hδ hδ₁ _
-  intro _
+  intro M hM δ c₀ hδ hδ₁ _ _
   classical
   let I := Fin P.T × Fin P.T
   let J := {t : Fin P.T // P.keptMoment t}

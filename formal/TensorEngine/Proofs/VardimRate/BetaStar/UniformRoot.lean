@@ -106,7 +106,6 @@ theorem uniformRoot_rate (p q : ℕ) (hp : P.Valid p q) {R β K : ℝ} (hR : 1 �
     have hh := mul_le_mul_of_nonneg_left hlog (by positivity : (0:ℝ) ≤ 8*d)
     rw [← Real.exp_log hm,← Real.exp_nat_mul,← Real.exp_add]
     apply Real.exp_le_exp.mpr
-    change ((d:ℝ)*Real.log (m:ℝ) + -Y/2) ≤ -Y/4
     nlinarith only [h,hh,hY₀,hC₀,hY₁]
   refine ⟨ε,hε,L₀*Real.sqrt Y,C₀*Real.exp (-Y/2),Real.sqrt_nonneg _,?_,by positivity,?_,?_⟩
   · have hy := Real.sqrt_le_sqrt hY₁
@@ -122,12 +121,12 @@ theorem uniformRoot_rate (p q : ℕ) (hp : P.Valid p q) {R β K : ℝ} (hR : 1 �
         ring
       _ ≤ (Z^d*C₀)*Real.exp (-Y/4) := mul_le_mul_of_nonneg_left hePow (by positivity)
       _ = _ := by
-        unfold Y
+        unfold Y ν
         ring_nf
-  · have he (x : ℝ) : Real.sqrt m * (x / m) = x / Real.sqrt m := by
+  · have he (x : ℝ) : Real.sqrt (n c) * (x / n c) = x / Real.sqrt (n c) := by
       rw [← mul_div_assoc, mul_comm, mul_div_assoc, Real.sqrt_div_self, ← div_eq_mul_inv]
     intro f hf hdom
     simp only [he]
-    simpa only [neg_div] using hroot m hNn Y hYm hYh f hf hdom
+    simpa only [neg_div,m] using hroot m hNn Y hYm hYh f hf hdom
 
 end TensorEngine.VardimReal.BetaStar.Program
