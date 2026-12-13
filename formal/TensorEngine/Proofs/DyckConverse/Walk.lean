@@ -69,20 +69,13 @@ lemma mean_eq (T : Refocusing U k r) :
   simpa only [chainPower, pow_one, chainMean, Refocusing.chain] using
     congrFun (execution U n T.derive.chain k 1 (refocusing_chain_order U T).2.2) W
 
-omit [Fintype C] [DecidableEq C] [Nonempty C] in
-lemma monomial_pos (T : Refocusing U k r) : 0 < T.monomial U n := by
-  apply List.prod_pos
-  intro x hx
-  obtain ⟨j,_,rfl⟩ := List.mem_map.1 hx
-  exact Real.sqrt_pos.2 (div_pos (Nat.cast_pos.2 (n.2 _)) (Nat.cast_pos.2 (n.2 _)))
-
 lemma moment_lower (T : Refocusing U k r) (p : ℕ) :
     (T.monomial U n)^p ≤ ∫ W, moment n (U.skeleton.outputClass k) (output U n T.chain) p W ∂law M n := by
   have hm := refocusing_wick U T n
   rw [mean_eq U n T, moment_integral n (output_poly U n _)] at hm
   simp only [pow_one] at hm
   rw [moment_integral n (output_poly U n _)]
-  exact PosPoly.avg_power (n.2 _) (fun i => output_poly U n _ _) (monomial_pos U n T).le hm p
+  exact PosPoly.avg_power (n.2 _) (fun i => output_poly U n _ _) (T.monomial_pos U n).le hm p
 
 omit [DecidableEq C] [Nonempty C] in
 /-- Pair the last entries across two walks, keeping identical input indices. No freshness is needed. -/

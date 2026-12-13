@@ -152,7 +152,7 @@ lemma inner (T : Refocusing U k r)
   rw [show T.chain = (s ++ [u]) ++ a :: b by simp [hl], h] at hm
   rw [hclass, h]
   refine le_trans (div_le_div_of_nonneg_right (mul_le_mul_of_nonneg_left
-    (pow_le_pow_left₀ (pow_nonneg (monomial_pos U n T).le _) hm 2) (by norm_num)) (by positivity)) ?_
+    (pow_le_pow_left₀ (pow_nonneg (T.monomial_pos U n).le _) hm 2) (by norm_num)) (by positivity)) ?_
   exact PosPoly.variance_cut (X := windowRows n (U.skeleton.inputClass a) (output U n (s ++ [u])))
     (fun _ => output_poly U n _ _) hY (fun _ => prefix_centred U n T hr he _)
 

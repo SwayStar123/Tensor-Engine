@@ -41,12 +41,7 @@ lemma refocusing_lower_tail {k r : ℕ} (T : Refocusing U k r) (n : PosProfile C
     have hr : 0 < T.right.length := by simp [Refocusing.right]
     omega
   rw [hl,hlen] at hf
-  have hp : 0 < Refocusing.monomial U T n := by
-    apply List.prod_pos
-    intro x hx
-    obtain ⟨j,_,rfl⟩ := List.mem_map.1 hx
-    exact Real.sqrt_pos.2 (div_pos (Nat.cast_pos.2 (n.2 _)) (Nat.cast_pos.2 (n.2 _)))
-  exact poly_lower_tail hf hp hm
+  exact poly_lower_tail hf (T.monomial_pos U n) hm
 
 /-- An unbounded monomial and its positive lower tail rule out tightness, not moving-centre tracking. -/
 lemma refocusing_not_tight {k r : ℕ} (T : Refocusing U k r) (n : ℕ → PosProfile C)
