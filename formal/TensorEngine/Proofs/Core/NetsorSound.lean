@@ -4,7 +4,6 @@
    zero bias; only the latter two are loss ops. The bound graph's `law` and `square` fields are trusted. -/
 import TensorEngine.Proofs.Core.NetsorCompile
 import TensorEngine.Proofs.Core.NetsorDenote
-import TensorEngine.Proofs.Core.NetsorReg
 
 open TensorEngine.Programs TensorEngine.Programs.GenX.ParamControlled
 

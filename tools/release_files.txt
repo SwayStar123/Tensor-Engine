@@ -737,6 +737,7 @@ formal/TensorEngine/Proofs/AdamNet/FwdKink.lean
 formal/TensorEngine/Proofs/AdamNet/FwdParity.lean
 formal/TensorEngine/Proofs/AdamNet/FwdReg.lean
 formal/TensorEngine/Proofs/AdamNet/FwdTags.lean
+formal/TensorEngine/Proofs/AdamNet/Horizon.lean
 formal/TensorEngine/Proofs/AdamNet/Ideal.lean
 formal/TensorEngine/Proofs/AdamNet/IdealPW.lean
 formal/TensorEngine/Proofs/AdamNet/IdealProg.lean
@@ -767,12 +768,6 @@ formal/TensorEngine/Proofs/AdamPositions/Witness.lean
 formal/TensorEngine/Proofs/AdamRelu.lean
 formal/TensorEngine/Proofs/AdamRelu/Cfg.lean
 formal/TensorEngine/Proofs/AdamRelu/Final.lean
-formal/TensorEngine/Proofs/AdamRelu/Ideal0.lean
-formal/TensorEngine/Proofs/AdamRelu/Momentum.lean
-formal/TensorEngine/Proofs/AdamRelu/NullMom.lean
-formal/TensorEngine/Proofs/AdamRelu/NullRelu.lean
-formal/TensorEngine/Proofs/AdamRelu/PivPos.lean
-formal/TensorEngine/Proofs/AdamRelu/PivRelu.lean
 formal/TensorEngine/Proofs/AdamSde.lean
 formal/TensorEngine/Proofs/AdamSde/Basic.lean
 formal/TensorEngine/Proofs/AdamSde/Bounds.lean
@@ -2048,6 +2043,7 @@ formal/TensorEngine/Proofs/Precision.lean
 formal/TensorEngine/Proofs/Precision/Defs.lean
 formal/TensorEngine/Proofs/Programs.lean
 formal/TensorEngine/Proofs/Programs/Adam/AdamMap.lean
+formal/TensorEngine/Proofs/Programs/Adam/BatchRows.lean
 formal/TensorEngine/Proofs/Programs/Adam/CloseBase.lean
 formal/TensorEngine/Proofs/Programs/Adam/CloseInd.lean
 formal/TensorEngine/Proofs/Programs/Adam/Congr.lean
@@ -2069,6 +2065,7 @@ formal/TensorEngine/Proofs/Programs/Adam/IdealProg.lean
 formal/TensorEngine/Proofs/Programs/Adam/LimOut.lean
 formal/TensorEngine/Proofs/Programs/Adam/Limit.lean
 formal/TensorEngine/Proofs/Programs/Adam/Meas.lean
+formal/TensorEngine/Proofs/Programs/Adam/NetBridge.lean
 formal/TensorEngine/Proofs/Programs/Adam/OuterClose.lean
 formal/TensorEngine/Proofs/Programs/Adam/OuterDefs.lean
 formal/TensorEngine/Proofs/Programs/Adam/OuterRec.lean
