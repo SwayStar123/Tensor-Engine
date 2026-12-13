@@ -196,10 +196,6 @@ def toIR (U : Fin d → Fin n → ℝ) (M : AttentionAdam.State n) : AdamNet.Sta
 
 variable (U : Fin d → Fin n → ℝ) (M : AttentionAdam.State n)
 
-lemma toIR_nw : wNW (toIR U M).W (toIR U M).w = M.weights := rfl
-
-lemma toIR_tk : wTok c (toIR U M).w = tokU c U := rfl
-
 lemma matrixStep_zero (a : AdamMlp.Cfg) (lr : ℝ) (s : ℕ) (W : Fin n → Fin 1 → ℝ) :
     matrixStep a lr s (fun _ _ => 0) (matrixInit W) = matrixInit W := by
   simp [matrixStep, matrixInit, Training.adamUpd]

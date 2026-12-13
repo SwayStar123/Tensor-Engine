@@ -209,9 +209,6 @@ abbrev pDir (ξ : Fin (net.K T) → ℝ) (t : ℕ) : ℝ :=
 
 variable {net T}
 
-/-- The limit rows of the whole program are those of its top stage. -/
-lemma uStar_eq_pRow (ξ : Fin (net.K T) → ℝ) : net.uStar T (net.Ostar T) ξ = net.pRow T (net.K T) ξ := rfl
-
 /-- The stored limit moments of the whole program are those of its top stage. -/
 lemma mStar_eq_pMom : net.mStar T (net.Ostar T) = net.pMom T (net.K T) := funext fun b => by
   by_cases hb : b < net.K T
@@ -375,12 +372,6 @@ lemma idealZ_use_zero (hwf : net.WF) (u m : ℕ → ℝ) {b : Tag} {k : Mat} {e 
     exact (congrArg (net.Ostar T _ k 0) (hx _)).trans (Ostar_zero hwf (Or.inl ⟨h, rfl⟩) 0)
   · rw [idealZ_bwd _ u m 0 h]
     exact (congrArg (net.Ostar T _ k 0) (hx _)).trans (Ostar_zero hwf (Or.inr ⟨h, rfl⟩) 0)
-
-/-- The moment of a moment instruction at the ideal events is the stored moment. -/
-lemma momR_ideal (Of : net.OuterFns) (u m : ℕ → ℝ) (t : ℕ) {b : Tag} {e e' : RE Tag Vec}
-    (h : net.ins b = .mom e e') : net.momR (net.idealZ Of u m) t b = m (net.slot b t) := by
-  simp only [momR, h]
-  exact idealZ_mom h t u m
 
 /-- A row does not read the Gaussian coordinates after its own index. -/
 lemma pRow_update_lt {u : ℕ} (ξ : Fin u → ℝ) (j : Fin u) (x : ℝ) {i : ℕ} (hi : i < j) :

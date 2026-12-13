@@ -42,8 +42,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - Limit (`limit_calculus/`): the Master Theorem is one theorem, parametric in kernel class, rank, rate ideal and syntax
     (`Programs/Resampling/Master.lean`, done.md); every new architecture or optimizer limit is a `Net` instance. Done: B1,
     G3 (Transformer), the Transformer on the generated net, X1 (limit theorems under `RegPW` + `NoAtom`). Open: G1
-    (transport, on `cl-lc-g1`, held until a caller), G2, the four Adam copies through AdamNet (stage B, with the
-    relu' `NoAtom` witnesses), and the two families with their own proof route:
+    (transport, on `cl-lc-g1`, held until a caller), G2, the Adam copies through AdamNet (stage B, with the
+    relu' `NoAtom` witnesses; AdamBatch and AttentionAdam done, `Programs/Adam` and `NormAdam` open), and the two
+    families with their own proof route:
     - Consolidate `BorelFeedback.VarDim.active_prefix_of_steps` (the `FamilyInvariant` induction) with
       `Programs.Measurable.PrefixInvariant`; derive `netsor_measurable_master_rate` and
       `netsor_measurable_gram_rank_stability` as corollaries. The square `linear_rank_free_rate` and VarDim
