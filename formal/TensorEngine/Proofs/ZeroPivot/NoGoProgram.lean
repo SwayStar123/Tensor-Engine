@@ -253,6 +253,7 @@ lemma nogo_run_last {n k : ℕ} (W : Idx 3 n → ℝ) (i : Fin n) :
     ClipMom.act (nogo c g).mat (nogo c g).tr W k ((nogo c g).X k ((nogo c g).run n k W)) i at h
   rw [h]
   simp [ClipMom.act, nogo_tr, Ops.linear_apply, blk]
+  exact mul_comm _ _
 
 lemma nogo_X_early {n k : ℕ} (hk : k < 2) (G : Fin n → Row k) (i : Fin n) : (nogo c g).X k G i = 1 :=
   nogo_input_early hk _ _
@@ -261,13 +262,13 @@ lemma nogo_run_two (W : Idx 3 n → ℝ) (i : Fin n) :
     (nogo c g).run n 2 W i 0 = gaussianColumn 0 W i ∧ (nogo c g).run n 2 W i 1 = gaussianColumn 1 W i := by
   have h0 (i : Fin n) : (nogo c g).run n 1 W i 0 = gaussianColumn 0 W i := by
     have := first_run_const (nogo c g) rfl (fun G i => nogo_X_early (by omega) G i) W i
-    simpa [nogo_mat] using this
+    simpa [nogo_mat, gaussianColumn] using this
   have hG : (fun i (j : Fin 1) => (nogo c g).run n 2 W i (Fin.castLE (show 1 ≤ 2 by decide) j)) =
       (nogo c g).run n 1 W :=
     GenX.gvarsT_restrict (nogo c g).mat (nogo c g).tr (nogo c g).X W (show 1 ≤ 2 by decide)
   refine ⟨(congrFun (congrFun hG i) 0).trans (h0 i), ?_⟩
   have := nogo_run_last (c := c) (g := g) (k := 1) W i
-  rw [nogo_X_early (by omega)] at this
+  simp only [nogo_X_early (c := c) (g := g) (k := 1) (by omega)] at this
   simpa [nogo_mat, gaussianColumn, Finset.mul_sum, mul_comm] using this
 
 end TensorEngine.BorelFeedback
