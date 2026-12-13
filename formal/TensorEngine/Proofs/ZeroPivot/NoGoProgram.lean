@@ -181,7 +181,7 @@ lemma nogo_pivot (hc : c < 2) (hg0 : ∀ u t₁, g u 0 t₁ = 0) :
     simp [Program.pivot, qStar, Programs.Measurable.resStar, h1, Programs.inp,
       nogo_freeze_two hc hg0]
 
-lemma nogo_integrands (hc : c < 2)
+lemma nogo_integrands
     (hH : H1 ((nogo c g).pop 2).law ((nogo c g).pop 2).θ ((nogo c g).inputTest 2)) :
     (nogo c g).integrands 3 fun k F => H1 ((nogo c g).pop k).law ((nogo c g).pop k).θ F := by
   refine ⟨fun k hk => ?_, fun j => ?_⟩
@@ -206,7 +206,7 @@ abbrev nogoZero : Program 3 2 := nogo 0 fun _ _ _ => 0
 
 lemma nogoZero_constantHyp : ConstantHyp nogoZero 3 := by
   have hs := nogo_standing (c := 0) (g := fun _ _ _ => 0) (by omega) measurable_const fun _ _ => rfl
-  refine ⟨hs, nogo_integrands (by omega) ?_, fun k hk hz => ?_⟩
+  refine ⟨hs, nogo_integrands ?_, fun k hk hz => ?_⟩
   · rw [show nogoZero.inputTest 2 = fun _ => 0 from
       funext fun x => nogo_input le_rfl _ _]
     exact h1_const _ _ _
@@ -243,5 +243,31 @@ lemma h1_of_bound_coord {d l : ℕ} (ν : Measure (Row d)) [IsProbabilityMeasure
   · intro r _ _ u _ t ht
     rw [hF0 u, sub_zero]
     exact (hb (u, t)).trans ((hnorm t).trans ht)
+
+/-- The last executed column reads the matrix of its instruction on the executed input. -/
+lemma nogo_run_last {n k : ℕ} (W : Idx 3 n → ℝ) (i : Fin n) :
+    (nogo c g).run n (k + 1) W i (Fin.last k) =
+      (1 / Real.sqrt n) * ∑ j, W ((nogo c g).mat k, i, j) * (nogo c g).X k ((nogo c g).run n k W) j := by
+  have h := congrFun (ClipMom.gvarsT_last (mat := (nogo c g).mat) (tr := (nogo c g).tr) (nogo c g).X (k := k) W) i
+  change (nogo c g).run n (k + 1) W i (Fin.last k) =
+    ClipMom.act (nogo c g).mat (nogo c g).tr W k ((nogo c g).X k ((nogo c g).run n k W)) i at h
+  rw [h]
+  simp [ClipMom.act, nogo_tr, Ops.linear_apply, blk]
+
+lemma nogo_X_early {n k : ℕ} (hk : k < 2) (G : Fin n → Row k) (i : Fin n) : (nogo c g).X k G i = 1 :=
+  nogo_input_early hk _ _
+
+lemma nogo_run_two (W : Idx 3 n → ℝ) (i : Fin n) :
+    (nogo c g).run n 2 W i 0 = gaussianColumn 0 W i ∧ (nogo c g).run n 2 W i 1 = gaussianColumn 1 W i := by
+  have h0 (i : Fin n) : (nogo c g).run n 1 W i 0 = gaussianColumn 0 W i := by
+    have := first_run_const (nogo c g) rfl (fun G i => nogo_X_early (by omega) G i) W i
+    simpa [nogo_mat] using this
+  have hG : (fun i (j : Fin 1) => (nogo c g).run n 2 W i (Fin.castLE (show 1 ≤ 2 by decide) j)) =
+      (nogo c g).run n 1 W :=
+    GenX.gvarsT_restrict (nogo c g).mat (nogo c g).tr (nogo c g).X W (show 1 ≤ 2 by decide)
+  refine ⟨(congrFun (congrFun hG i) 0).trans (h0 i), ?_⟩
+  have := nogo_run_last (c := c) (g := g) (k := 1) W i
+  rw [nogo_X_early (by omega)] at this
+  simpa [nogo_mat, gaussianColumn, Finset.mul_sum, mul_comm] using this
 
 end TensorEngine.BorelFeedback
