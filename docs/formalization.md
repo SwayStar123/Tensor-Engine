@@ -2870,9 +2870,10 @@ forward-only reuse, one forward/backward pair per matrix and fresh matrices foll
   AdamBatch's `run_toIR`). For relu with a trained gain the shared gain g_t moves with every example's backward
   coordinate, so earlier same-step forward inputs move along every candidate coordinate; missing is a no-atom argument
   for h2*_(t,b) that avoids a fresh Cholesky coordinate (cf. the ξ_d-section argument under Adam + ReLU above).
-- **Unify the Adam program forks onto `AdamNet`** (task 44's generic IR, the target; `AdamBatch` and `AttentionAdam` ported; not yet:
-  `Programs/Adam`, `NormAdam`: `Consistent` up to 79% identical; `zV`, `PairHyp`,
-  `pw_idealZ`, `KinksBelow`, `kinkFree_step_iff` / `NullTop`, `genPW_rowF/G`, `piv_all` ×3, the rowF / rowG by-cases)
+- **Unify the Adam program forks onto `AdamNet`** (task 44's generic IR, the target; `AdamBatch`, `AttentionAdam` and
+  `NormAdam` ported; not yet: `Programs/Adam`, and NormAdam's relu/pivot layer: RowPW `KinksBelow` / `pw_idealZ` /
+  `PairHyp`, `zV` (ReluPos), `kinkFree_step_iff` (ReluLimit), `piv_all` (Pivots); also `NullTop`, `genPW_rowF/G`,
+  the rowF / rowG by-cases)
   and the `InProb` `ToZero` / `ToConst` / `SCl` against the `CvP` algebra. Pre-existing forks; the relu work added
   `RowPW` to each.
 - **Universality beyond Gaussian init** (done: "L4 — universality"). Open, each with its first missing lemma there:

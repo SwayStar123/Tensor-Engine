@@ -123,7 +123,7 @@ NORM_MLP_ADAM_OUTER_CONSISTENT = Claim(
                "average of the net's program replaced by Fs_t / Gs_t of the row, each average μ_t, f_t, "
                "τ_t by the program's moment); x1_r is the NORMALISED limit activation g_r act(h1_r) s(μ*_r) with the "
                "limit row's trained gain g_r and s = `NormNet.sN ε_norm`, Lipschitz for ε_norm > 0. Consistency holds "
-               "with no hypothesis on Fs, Gs or the inputs. act need not be bounded."),
+               "with no hypothesis on Fs or Gs. act need not be bounded."),
     terms=(),
     lean_identity=f"""
 ∀ (c : Programs.NormAdam.Cfg) (T : ℕ) (e : Programs.GenX.NonSmooth.PExpr 1), Programs.AdamMlp.RegA c.adam →

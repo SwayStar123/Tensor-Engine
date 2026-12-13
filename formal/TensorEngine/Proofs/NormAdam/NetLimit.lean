@@ -49,17 +49,6 @@ abbrev ι (c : Cfg) (e : NonSmooth.PExpr 1) (T : ℕ) : Fin (K T + 1) → Fin ((
 abbrev res (c : Cfg) (e : NonSmooth.PExpr 1) (T : ℕ) (Ws : Idx ((net c e).nMat T) n → ℝ) : Idx (K T + 1) n → ℝ :=
   AdamNet.Net.embedArr (K_eq (c := c) (e := e) T) Ws
 
-lemma ι_zero : ι c e T ⟨0, by omega⟩ = (net c e).matIdx T () :=
-  Fin.ext (by simp [ι, AdamNet.Net.embedMat, AdamNet.Net.matIdx])
-
-lemma ι_fresh {k : ℕ} (_hk : k < 3) (hK : k + 1 < K T + 1) :
-    ι c e T ⟨k + 1, hK⟩ = (net c e).freshIdx T k :=
-  Fin.ext (by
-    have := K_eq (c := c) (e := e) T
-    simp only [ι, AdamNet.Net.embedMat, AdamNet.Net.freshIdx, Fintype.card_unit]
-    rw [min_eq_left (by omega)]
-    omega)
-
 /-- The net's run from the program's arrays. -/
 def progRun (c : Cfg) (e : NonSmooth.PExpr 1) (T : ℕ) (Ws : Idx (K T + 1) n → ℝ) (t : ℕ) : AdamNet.State Unit Vc n :=
   (net c e).run (fun _ => (initUWv T Ws).2.1) (initV (c := c) (initUWv T Ws).1 (initUWv T Ws).2.2) t
@@ -70,11 +59,11 @@ lemma initVec_res (Ws : Idx ((net c e).nMat T) n → ℝ) :
   funext w
   have hn (w : Vc) (h : w ≠ gP) : (net c e).vinit w = none := by simp [net, h]
   rcases vc_cases w with rfl | rfl | rfl
-  · have hf := ι_fresh (c := c) (e := e) (T := T) (k := 0) (by omega) (by unfold K; omega)
+  · have hf := AdamNet.Net.embedMat_succ (K_eq (c := c) (e := e) T) (k := 0) (by unfold K; omega)
     simp only [AdamNet.Net.initVec, hn _ uP_ne_gP, initV, ite_true, AdamNet.Net.g0, vslot_u, initUWv]
     rw [← hf]
     rfl
-  · have hf := ι_fresh (c := c) (e := e) (T := T) (k := 1) (by omega) (by unfold K; omega)
+  · have hf := AdamNet.Net.embedMat_succ (K_eq (c := c) (e := e) T) (k := 1) (by unfold K; omega)
     simp only [AdamNet.Net.initVec, hn _ vP_ne_gP, initV, uP_ne_vP.symm, ite_true, ite_false, AdamNet.Net.g0, vslot_v,
       initUWv]
     rw [← hf]
@@ -87,7 +76,7 @@ lemma init_res (Ws : Idx ((net c e).nMat T) n → ℝ) :
       (net c e).init ((net c e).W0 T Ws) ((net c e).g0 T Ws) := by
   refine congrArg₂ AdamNet.State.mk (funext fun k => ?_) (funext fun w => ?_)
   · show matrixInit (blk (res c e T Ws) 0) = matrixInit (blk Ws ((net c e).matIdx T ()))
-    rw [← ι_zero]
+    rw [← AdamNet.Net.embedMat_zero (K_eq (c := c) (e := e) T)]
     rfl
   · exact congrArg (fun g => matrixInit fun i (_ : Fin 1) => g i) (congrFun (initVec_res Ws) w)
 

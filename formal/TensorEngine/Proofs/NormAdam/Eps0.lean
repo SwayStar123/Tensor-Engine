@@ -4,10 +4,9 @@
    NETSOR⊤+ program. The clipped program `clip c δ` (scale 1/sqrt(max μ δ + ε_norm), Lipschitz for δ > 0,
    `reg_clip`) has the executed scale wherever its moments μ_t are ≥ δ (`scaleOK_clip`), and there the network is
    its program (`toIR_run`, with `ScaleOK` at the states of the run). What the transfer needs is a lower bound on the
-   moments uniform in δ; a sufficient
-   proof device is act bounded away from 0 on a half-line: Adam moves h1_t at most R from the Gaussian h1_0
-   (`h1_sub_le`: Adam's updates are bounded), so every moment is at least the average of a ramp φ(±h1_0) ≤
-   act(h1_t)² (`ramp_le_aa`), which converges to I = E φ(±ξ₀) > 0 for every clip. For every δ ≤ I/2,
+   moments uniform in δ; a sufficient proof device is act bounded away from 0 on a half-line: Adam moves h1_t at most
+   R from the Gaussian h1_0 (`h1_sub_le`: Adam's updates are bounded), so every moment is at least the average of a
+   ramp φ(±h1_0) ≤ act(h1_t)² (`ramp_le_aa`), which converges to I = E φ(±ξ₀) > 0 for every clip. For every δ ≤ I/2,
    P(some μ_t < δ) → 0 and the network's output and degree-1 averages converge to the limit of `clip c δ`, whose
    moments μ*_t ≥ I exceed δ (`norm_adam_eps0_limit`). -/
 import TensorEngine.Proofs.NormAdam.Tanh

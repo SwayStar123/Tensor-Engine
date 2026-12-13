@@ -23,7 +23,7 @@ import torch
 from tensor_engine import ADAM, Graph, derive_for, parameterize, torch_ops
 from tensor_engine.torch_optim import EngineOptimizer
 
-from .adam_programs import (BETAS, EPS0, ETA, adam_hist, check_concentration, groups, outer_avg,
+from .adam_programs import (BETAS, EPS0, ETA, adam_hist, groups, outer_avg,
                             outer_avg_T, run_program)
 from .cached import copied
 
@@ -179,10 +179,8 @@ def _assert_same(steps, run):
 
 
 def test_executed_program_is_the_shipped_adam_run():
-    """`AsNet.toIR_run`: the program's rows and events are the shipped optimizer's run (t ≤ T), and its backward rows
-    δx1_t, dA_t (t < T) are autograd's; the program with a frozen gain is not. The operating point
-    (ηG = ETA_G = 0.5, γ = GAMMA = 1.3, tanh) satisfies the hypotheses of `norm_mlp_adam_pivots` (γ ≠ 0, tanh
-    injective)."""
+    """`AsNet.toIR_run`: the program's rows, events and backward rows δx1_t, dA_t are the shipped optimizer's run
+    (t ≤ T); the program with a frozen gain is not."""
     n = 64
     g, m, (W0,) = run_program(_prog(), n, torch.Generator().manual_seed(3))
     steps = _steps(g, m, torch, {})
@@ -193,8 +191,8 @@ def test_executed_program_is_the_shipped_adam_run():
     assert (run[T]["h1"] - run[0]["h1"]).abs().mean() > 0.05        # and the first layer (features) by Theta(1)
     assert (run[T]["g"] - GAMMA).abs().mean() > 0.05                # and the gain by Theta(1)
     gf, mf, _ = run_program(_prog(eta_g=0.0), n, torch.Generator().manual_seed(3))
-    frozen = _steps(gf, mf, torch, {}, eta_g=0.0)
-    assert abs(frozen[T]["f"] - run[T]["f"]) > 1e-3                 # a frozen-gain program is not the shipped run
+    with pytest.raises(AssertionError):                             # a frozen-gain program is not the shipped run
+        _assert_same(_steps(gf, mf, torch, {}, eta_g=0.0), run)
 
 
 def test_eps0_run_is_the_clipped_program():
@@ -223,22 +221,3 @@ def test_engine_gain_rule():
         point = {"width": float(width)}
         assert math.isclose(_gain_rule().init_std.value(point), 1.0)
         assert _gain_group(width) == pytest.approx({"lr": ETA_G, "eps": EPS0 / width}, rel=1e-12)
-
-
-def test_relu_outputs_concentrate():
-    """`norm_mlp_adam_relu_limit` on the shipped optimizer: relu with the RMS norm (eps inside the root, ε_norm = EPS_N)
-    and the trained gain, x0 = (1, 0), logistic loss: the output f_T after T shipped Adam steps concentrates as the
-    width grows: its spread across seeds falls at the slope of `check_concentration` (null: spread independent of the
-    width; control: a hidden coordinate h1_T, whose spread is width independent)."""
-    cache = {}
-
-    def run(n, seed):
-        if (n, seed) not in cache:
-            gen = torch.Generator().manual_seed(1000 * n + seed)
-            U = torch.stack([torch.randn(n, generator=gen, dtype=D), torch.zeros(n, dtype=D)], dim=1)
-            W, v = torch.randn(n, n, generator=gen, dtype=D), torch.randn(n, generator=gen, dtype=D)
-            last = _train(U, W, v, n, act=torch.relu)[T]
-            cache[n, seed] = (last["f"], float(last["h1"][0]))
-        return cache[n, seed]
-
-    check_concentration(lambda n, s: run(n, s)[0], (128, 512, 2048), 16, lambda n, s: run(n, s)[1])

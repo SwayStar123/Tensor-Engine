@@ -402,6 +402,17 @@ lemma exists_embedArr (hK : net.K T = K') (Ws' : Idx (K' + 1) n → ℝ) : ∃ W
   exact ⟨Function.extend (fun x : Idx (K' + 1) n => (embedMat hK x.1, x.2.1, x.2.2)) Ws' 0,
     funext fun x => hinj.extend_apply Ws' 0 x⟩
 
+/-- For a net with one matrix, matrix 0 is the initial matrix and matrix k + 1 the fresh slot k. -/
+lemma embedMat_zero {N : Net Tag Unit Vec} (hK : N.K T = K') : embedMat hK 0 = N.matIdx T () :=
+  Fin.ext (by simp [embedMat, matIdx])
+
+lemma embedMat_succ {N : Net Tag Unit Vec} (hK : N.K T = K') {k : ℕ} (hk : k + 1 < K' + 1) :
+    embedMat hK ⟨k + 1, hk⟩ = N.freshIdx T k :=
+  Fin.ext (by
+    simp only [embedMat, freshIdx, Fintype.card_unit]
+    rw [min_eq_left (by omega)]
+    omega)
+
 end Arrays
 
 end Net
