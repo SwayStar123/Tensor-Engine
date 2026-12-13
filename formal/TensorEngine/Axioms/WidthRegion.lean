@@ -11,5 +11,9 @@ namespace TensorEngine
 #print axioms WidthRegion.width_necessity
 #print axioms WidthRegion.classA_fast
 #print axioms WidthRegion.classB_fast
+#print axioms WidthRegion.programMiss_zero
+#print axioms WidthRegion.programMiss_one
+#print axioms WidthRegion.two_use_limit_a
+#print axioms WidthRegion.two_use_limit_b
 
 end TensorEngine

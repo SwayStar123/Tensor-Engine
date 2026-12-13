@@ -2,7 +2,6 @@ import Mathlib.Probability.IdentDistrib
 import TensorEngine.Proofs.BorelFeedback.VarDim.DirectCore
 import TensorEngine.Proofs.BorelFeedback.VarDim.MomentFreeBasic
 import TensorEngine.Proofs.BorelFeedback.VarDim.RankFreeOperators
-import TensorEngine.Proofs.Programs.UsedOnce
 import TensorEngine.Proofs.WidthRegion.Law
 
 open MeasureTheory ProbabilityTheory
