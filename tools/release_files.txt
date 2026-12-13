@@ -480,6 +480,7 @@ formal/TensorEngine/Core/Lp.lean
 formal/TensorEngine/Core/Moment.lean
 formal/TensorEngine/Core/MomentApi.lean
 formal/TensorEngine/Core/Netsor.lean
+formal/TensorEngine/Core/NetsorLimit.lean
 formal/TensorEngine/Core/Parity.lean
 formal/TensorEngine/Core/ParityApi.lean
 formal/TensorEngine/Core/Pins.lean
@@ -1510,6 +1511,7 @@ formal/TensorEngine/Proofs/Core/Moment.lean
 formal/TensorEngine/Proofs/Core/MomentActs.lean
 formal/TensorEngine/Proofs/Core/NetsorCompile.lean
 formal/TensorEngine/Proofs/Core/NetsorDenote.lean
+formal/TensorEngine/Proofs/Core/NetsorLimit.lean
 formal/TensorEngine/Proofs/Core/NetsorPivots.lean
 formal/TensorEngine/Proofs/Core/NetsorReg.lean
 formal/TensorEngine/Proofs/Core/NetsorSound.lean
@@ -4053,8 +4055,12 @@ formal/TensorEngine/Proofs/WidthRegion/Moments.lean
 formal/TensorEngine/Proofs/WidthRegion/NecCore.lean
 formal/TensorEngine/Proofs/WidthRegion/NecTail.lean
 formal/TensorEngine/Proofs/WidthRegion/Necessity.lean
+formal/TensorEngine/Proofs/WidthRegion/Program.lean
+formal/TensorEngine/Proofs/WidthRegion/ProgramLimit.lean
+formal/TensorEngine/Proofs/WidthRegion/ProgramMiss.lean
 formal/TensorEngine/Proofs/WidthRegion/PsiClose.lean
 formal/TensorEngine/Proofs/WidthRegion/Rates.lean
+formal/TensorEngine/Proofs/WidthRegion/Region.lean
 formal/TensorEngine/Proofs/WidthRegion/Statement.lean
 formal/TensorEngine/Proofs/WidthRegion/Uniform.lean
 formal/TensorEngine/Proofs/ZeroPivot/Exec.lean
@@ -4803,6 +4809,7 @@ tests/propagation_prereg_shared.py
 tests/quadrature.py
 tests/rank_counts.py
 tests/read_levels_grid.py
+tests/read_stamp.py
 tests/references.py
 tests/release_coord.py
 tests/release_fixtures.py
@@ -4826,6 +4833,7 @@ tests/test_adam_batch_feature_counterexample.py
 tests/test_adam_sde_limit.py
 tests/test_adam_sde_variants.py
 tests/test_adam_uniform_constants.py
+tests/test_affected.py
 tests/test_assumption_reach.py
 tests/test_assumptions.py
 tests/test_attained_step.py
@@ -5052,6 +5060,7 @@ tests/test_geometry.py
 tests/test_grades.py
 tests/test_gradient_checks.py
 tests/test_gradient_peak.py
+tests/test_grown_map.py
 tests/test_hdepth_adversary.py
 tests/test_hdit.py
 tests/test_hdit_tables.py
@@ -5071,6 +5080,7 @@ tests/test_kernel_regularity.py
 tests/test_keymask_diagonal.py
 tests/test_known_misses.py
 tests/test_lag_count.py
+tests/test_land.py
 tests/test_lean_cache.py
 tests/test_lean_differential.py
 tests/test_lean_differential_attention.py
@@ -5315,6 +5325,7 @@ tests/witnessed_rows.py
 tools/absint_deps.lean
 tools/absint_queue.py
 tools/adam_uniform_constants.py
+tools/affected.py
 tools/assumption_reach.py
 tools/axis_rule_diff.py
 tools/behaviour_dump.py
@@ -5329,6 +5340,7 @@ tools/derivation_certificate.py
 tools/desiderata_scan.py
 tools/formalization_map.py
 tools/golden_diff.py
+tools/land.py
 tools/lean_artifact.py
 tools/lean_cache.py
 tools/lean_decl_deps.lean
