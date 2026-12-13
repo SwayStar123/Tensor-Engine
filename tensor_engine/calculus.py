@@ -2645,7 +2645,7 @@ class Kronecker(Transform):
         # the roots lack; a diagonal gradient's entry m^ / (v^ + eps)^e of degree 1 - 2e != 0 is bounded over the run
         # for b1 < b2^min(e, 1/2); at e = 1/2 (degree 0) `check_betas`' step bound decides it
         total = self.e_left + self.e_right
-        return (SHAMPOO_STEP_BOUND, *((POWER_DIRECTION_BOUND,) if total != Fraction(1, 2) else ())) if total > 0 else ()
+        return (SHAMPOO_STEP_BOUND, *((POWER_DIRECTION_BOUND,) if step_degree(self, None) != 0 else ())) if total > 0 else ()
 
     def second_moment_statistics(self, geometry):
         return GRAM_STATISTICS
@@ -3354,9 +3354,10 @@ def check_betas(transform: Transform, betas: tuple[float, float], name: str) -> 
                                  f"{r.describe(betas)} (a step reading {transform.name} rests on holds only there)")
     if not all(0 <= b < 1 for b in betas):
         return      # the range is the beta-domain claims' (above); the core decides at betas in [0, 1)
-    if transform.step_size_fixed or step_degree(transform, None) != 0:
+    bounds = () if transform.step_size_fixed else transform.step_bounds(Gaps.betas())
+    if bounds and step_degree(transform, None) != 0:
         return      # a step of gradient degree d != 0 is bounded against the history's scale M^d: its beta domain carries it
-    for numerator, denominator in transform.step_bounds(Gaps.betas()):
+    for numerator, denominator in bounds:
         bound = core.step_bound(tuple(betas), numerator, denominator)
         if bound.verdict == "unavailable":
             raise DerivationError(f"param group {name!r}: {core.UNAVAILABLE.name}: {transform.name}'s step bound "
