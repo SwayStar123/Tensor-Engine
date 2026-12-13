@@ -3960,6 +3960,7 @@ formal/TensorEngine/Proofs/WidthRegion/NecCore.lean
 formal/TensorEngine/Proofs/WidthRegion/NecTail.lean
 formal/TensorEngine/Proofs/WidthRegion/Necessity.lean
 formal/TensorEngine/Proofs/WidthRegion/Program.lean
+formal/TensorEngine/Proofs/WidthRegion/ProgramLimit.lean
 formal/TensorEngine/Proofs/WidthRegion/PsiClose.lean
 formal/TensorEngine/Proofs/WidthRegion/Rates.lean
 formal/TensorEngine/Proofs/WidthRegion/Statement.lean
