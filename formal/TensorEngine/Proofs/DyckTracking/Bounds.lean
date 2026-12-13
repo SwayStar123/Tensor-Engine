@@ -59,6 +59,16 @@ lemma pivot_bounds (hu : RegularLaws (laws U K R k)) : PivotBounds U K R k := by
 variable (ht : U.Opp t k)
 include ht
 
+omit h hk [Fintype C] [Nonempty C] [DecidableEq C] in
+lemma budget_close (n : PosProfile C) :
+  U.edgeRatio k n * budget U n k t (touched U k) = U.refocusSum n k t := by
+  rw [Usage.refocusSum, ← refocusing_path_sum U ht, budget]
+  apply congrArg (U.edgeRatio k n * ·)
+  have hs : U.reads k ⊆ range k := fun j hj => mem_range.mpr (U.causal _ _ hj).1
+  rw [← sum_subset hs]
+  · exact sum_congr rfl fun j hj => by simp [touched, hj]
+  · exact fun j _ hj => by simp [touched, hj]
+
 lemma relative_bound (hu : Cancellation U (fun i : Region U K R => i.val) (laws U K R k))
     (hq : PivotBounds U K R t) : SteinBound U K R k t := by
   obtain ⟨A,p,_,hg⟩ := h.gate_osc hk
@@ -73,13 +83,7 @@ lemma relative_bound (hu : Cancellation U (fun i : Region U K R => i.val) (laws 
   · rw [H.1 hz, abs_zero]
     exact mul_nonneg (by positivity) hm
   have hlow : l ≤ pivot U n t := (hp.resolve_right fun he => hz.ne' (he i)) i
-  have he : U.edgeRatio k n * budget U n k t (touched U k) = U.refocusSum n k t := by
-    rw [Usage.refocusSum, ← refocusing_path_sum U ht, budget]
-    apply congrArg (U.edgeRatio k n * ·)
-    have hs : U.reads k ⊆ range k := fun j hj => mem_range.mpr (U.causal _ _ hj).1
-    rw [← sum_subset hs]
-    · exact sum_congr rfl fun j hj => by simp [touched, hj]
-    · exact fun j _ hj => by simp [touched, hj]
+  have he := budget_close ht n
   have hγ : 0 ≤ U.edgeRatio k n := sqrt_nonneg _
   have hc := hb i t ht.1 (partner_first U h.simple hk ht) _ _ _ hg
   rw [div_mul_eq_mul_div, le_div_iff₀ hl, mul_comm]
@@ -110,7 +114,7 @@ lemma transfer_single (n : PosProfile C) (ht : U.partners k = {t}) (j) :
   simp [transfer, ht, touched]
 
 omit h hk ht [Fintype C] [Nonempty C] in
-private lemma osc_restrict {A : ℝ} {d : ℕ} (htk : t ≤ k)
+lemma osc_restrict {A : ℝ} {d : ℕ} (htk : t ≤ k)
     (hg : Osc A d (touched U t) (gate U t)) :
     Osc A d (touched U t) (fun u : Row k => gate U t (GenX.restrRow htk u)) := by
   have hn (u : Row k) : ‖GenX.restrRow htk u‖ ≤ ‖u‖ :=
