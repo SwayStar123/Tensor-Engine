@@ -62,7 +62,8 @@ def test_a_request_in_the_quad_table_is_read_without_the_core():
     """The built library's stamp names it and the table's sources, so a table cell's Hermite requests make no core
     `quad` request (its parity request is not tabled)."""
     assert quad_table.entries(), "the built library's stamp does not name it and the table's sources"
-    _, fn, r, degree, derivative = next(c for c in json.loads(quad_table.TABLE.read_text())["cells"] if c[0] == "hermite")
+    cells = json.loads(quad_table.TABLE.read_text())["cells"]
+    _, fn, r, degree, derivative = next(c for c in cells if c[0] == "hermite" and Fraction(c[2]) == 1)
     gauss_quad._request.cache_clear()
     gauss_quad._hermite.cache_clear()
     gauss_quad.parities.__wrapped__.cache_clear()
@@ -73,6 +74,10 @@ def test_a_request_in_the_quad_table_is_read_without_the_core():
         return real(text)
     with mock.patch.object(core, "request", request):
         totals, coefficients = gauss_quad.hermite_coefficients(fn, Fraction(r), degree, derivative)
+        for neighbour in (math.nextafter(1., 0.), math.nextafter(1., 2.)):
+            gauss_quad._request.cache_clear()
+            gauss_quad._hermite.cache_clear()
+            assert gauss_quad.hermite_coefficients(fn, neighbour, degree, derivative) == (totals, coefficients)
     assert totals[0] is not None and len(coefficients) == degree + 1
 
 
@@ -153,6 +158,18 @@ def test_a_claimed_second_moment_is_exact():
     assert act_moment_bound("relu", 2, 3.0) == (Fraction(9, 2), Fraction(9, 2))
     leaky = 4 * (1 + Fraction(0.2) ** 2) / 2
     assert act_moment_bound("leaky_relu@0.2", 2, 2.0) == (leaky, leaky)
+
+
+@pytest.mark.parametrize("shift", [0, 2, 4, 5])
+def test_the_coarsest_requested_grid_can_advance(shift):
+    """Refuse the old zero-step grid before entering _points; also check valid shifts stay coarse."""
+    b, slot = _program("tanh")
+    with mock.patch.object(gauss_quad, "_request", return_value=((Fraction(0), Fraction(0)),)) as request:
+        gauss_quad.expectations(b, [slot], scale=2 ** shift, tolerance=1.)
+    level, used = request.call_args.args[2:4]
+    assert used == shift and level == max(0, 4 - shift)
+    points = gauss_quad._points(1., level, used)
+    assert all(0 < y - x <= (1 << (level + used + 2)) // 16 for x, y in zip(points, points[1:]))
 
 
 def test_several_slots_answer_as_one_request_per_slot():
