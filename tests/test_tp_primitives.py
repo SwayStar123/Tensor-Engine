@@ -1191,7 +1191,8 @@ def test_copy_deviation_reports_unavailable_fixed_point_dependency(monkeypatch):
             (quantity, name), 1 if name not in {"settled"} else None)
 
     ahead = SimpleNamespace(first=first, stated=(TRANSIENT_PROPAGATION,),
-                            rests_on_alignment=lambda quantity, name: False)
+                            rests_on_alignment=lambda quantity, name: False,
+                            bounded_only=lambda quantity, name: False)
     dims = [SimpleNamespace(name="width")]
     required = SimpleNamespace(name="required")
     unrelated_op = SimpleNamespace(inputs=(), param=required)
