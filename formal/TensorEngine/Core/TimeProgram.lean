@@ -1,6 +1,7 @@
 /- Schedule instructions. Orders of filters live on batch and step count; the rows, damping and decay read
    monomials after exposure. The linear forms are generated from the claims in claims/schedules.py. -/
 import TensorEngine.Core.SignLog
+import TensorEngine.Core.StepBound
 import TensorEngine.Core.TimeFilter
 import TensorEngine.Core.TimeForms
 import TensorEngine.Core.TimeUnits
@@ -20,7 +21,7 @@ deriving Repr
 inductive Premise where
   | iso | convergence | hybridGeneral | dominance | sameOrders | memory | forgetting | displacement | kept | moving
   | units | ownBatch | customLimit | filterBase
-  | clock | equal | run | within | representable
+  | stepBound | clock | representable
   | filter | fixed | declared | slow | hybrid | fast | exponents | degree | centred | gaussian | law | susceptibility
   | monotonicity | sign | norm | innovations | mehler | negative | unknown
   | exactOffset | cumulants | noBetas | noInputs | noRanges (axes : List String) | noSums | badSums | openOffset
@@ -60,13 +61,13 @@ structure Input extends Demand where
   clocks : Clocks
   momentum : Option Filter
   step : Option Filter
+  bounds : List (Filter × Filter)  -- (numerator, denominator) of each step bound, on one sequence
   separateDamping : Bool
   secondCorrected : Bool
   zeroEps : Bool
   corrected : Bool
   executable : Bool
   sized : Bool
-  adamForm : Bool
   positiveEps : Bool
   uncorrected : Bool
   grade : Option Grade
@@ -160,9 +161,19 @@ def regime (i : Input) (b : Exp) : Regime :=
 
 def whenP (b : Bool) (p : Premise) : List Premise := if b then [p] else []
 
+/-- `ema`: a bias-corrected EMA over an EMA; `bounded`: a step whose numerator is bounded by its denominator. -/
 inductive Bound where
-  | none | assumed | clock | equal | run
+  | none | assumed | bounded | ema
 deriving DecidableEq
+
+/-- One pair, the EMA in g₁ over the EMA in g₂. -/
+def Input.emas (i : Input) : Bool :=
+  match i.bounds with
+  | [(m, d)] => m.isEma 0 && d.isEma 1
+  | _ => false
+
+def Input.stepBounded (i : Input) (g : Rat × Rat) : Bool :=
+  !i.bounds.isEmpty && i.bounds.all fun p => Filter.homogeneous p && Filter.boundedAt g p
 
 /-- At most one bound can be discharged. The base pair consists of gaps, not betas. -/
 def clockBound (i : Input) : Bound :=
@@ -171,11 +182,12 @@ def clockBound (i : Input) : Bound :=
   if !i.sized || y == [] then .none else
   match i.clocks.base with
   | some (a, b) =>
-    if !i.positiveEps || i.zeroEps || !i.adamForm || x != y || !(0 < a && a ≤ 1 && 0 < b && b ≤ 1) then .assumed
-    else if a > b then .clock
-    else if a == b then .equal
-    -- b1^2 < b2: `check_betas`' refusal (`adam_direction_bound` (a)), not a premise of `adam_horizon_bound`
-    else if x == H && b ≤ 1/2 && (1 - a) ^ 2 < 1 - b then .run else .assumed
+    if !i.positiveEps || i.zeroEps || x != y || !(0 < a && a ≤ 1 && 0 < b && b < 1) then .assumed
+    else if !i.corrected && !i.secondCorrected then if i.stepBounded (a, b) then .bounded else .assumed
+    else if i.corrected && i.secondCorrected then
+      -- claim `adam_clock_bound` (d) at kappa = b / a, h0 = a
+      if i.emas && (1 - a) ^ 2 < 1 - b then .ema else .assumed
+    else .assumed
   | none => .assumed
 
 def clockPremises (i : Input) : List Premise :=
@@ -185,9 +197,8 @@ def clockPremises (i : Input) : List Premise :=
     whenP (i.gaps.any (·.batch != 0)) .ownBatch ++ match clockBound i with
       | .none => []
       | .assumed => [.moving]
-      | .clock => [.clock, .representable]
-      | .equal => [.equal, .representable]
-      | .run => [.run, .within, .representable]
+      | .bounded => [.stepBound, .representable]
+      | .ema => [.clock, .representable]
 
 def checkMemory (i : Input) (r : Filter.Report) : Except Reason Unit := do
   for moves in (if r.moves.isEmpty then [some false] else r.moves) do
@@ -401,7 +412,8 @@ def finish (i : Input) (r : Reading) (source : Source) (ps : List Premise) : Out
 
 def movingLimit (i : Input) (r : Reading) (l : Limit) : Premise :=
   if l == .slow then .slow
-  else if r.g.1 == 1 && i.secondCorrected && i.adamForm && !i.zeroEps && i.dominant == some false &&
+  else if r.g.1 == 1 && i.secondCorrected && i.damping == [(0, 1)] && i.emas && i.momentum.any (·.isEma 0) &&
+      !i.zeroEps && i.dominant == some false &&
       regime i r.b != .drift then .hybrid
   else .hybridGeneral
 

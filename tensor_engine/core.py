@@ -26,7 +26,7 @@ from functools import lru_cache, wraps
 from pathlib import Path
 
 from .assumptions import Stated, Structure
-from .errors import DerivationError
+from .errors import DerivationError, UnsupportedMeasurementError
 from .exponents import Mono, Scale, _exact, is_mono, normal, representation
 
 LIBRARY = Path(__file__).parent / "_core" / {"win32": "tecore.dll", "darwin": "libtecore.dylib"}.get(
@@ -581,10 +581,19 @@ def dominant(scale, noise: Mono, axis: Mono):
     return _time_reply(f"time.dominant {_demand(scale)} {_mono(noise)} {_mono(axis)}")
 
 
+def _step_bounds(data) -> tuple[tuple[str, str], ...]:
+    """The transform's step-bound pairs at symbolic betas, encoded; none where a filter has no symbolic reading."""
+    from .calculus import Gaps
+    from .symbolic_betas import NotEvaluated
+    try:
+        return tuple((encode_filter(n), encode_filter(d)) for n, d in data.transform.step_bounds(Gaps.betas()))
+    except (NotEvaluated, UnsupportedMeasurementError):
+        return ()
+
+
 def schedule(data, scale, batch, tokens, exposure, unit, clocks, betas, eps, parameter, zero_init, output, filters,
              dominant_eps, stationary, entries, gaussian, window, sums):
     """The schedule instruction stream's reply, including the premises in order (Core/TimeProgramApi.lean)."""
-    from .calculus import StepForm
     from .claims.core import log_computed
     from .claims.schedules import PROGRAM_FORMS
 
@@ -598,15 +607,16 @@ def schedule(data, scale, batch, tokens, exposure, unit, clocks, betas, eps, par
         return pair((g.first, g.second))
 
     t = data.transform
+    bounds = _step_bounds(data) if data.entrywise and t.matched_memory() else ()
     damped = [g for quantity in data.damping or () for g in quantity.grades]
     skew = (scale.rho3, scale.eps_bias)
     text = " ".join([
         "time.schedule", _demand(scale), _mono(scale.token_noise), _mono(scale.displacement), _mono(batch),
         _mono(tokens), _mono(exposure.scale), _optional(unit, _mono), str(data.memory_class),
         _mono(clocks.first), _mono(clocks.second),
-        _optional(betas, _base_gaps), *filters,
+        _optional(betas, _base_gaps), *filters, str(len(bounds)), *(" ".join(pair) for pair in bounds),
         flags(t.separate_damping, data.second_moment_bias_corrected, eps == 0,
-              data.bias_corrected, t.executable, data.second_moment_sized, t.step_form is StepForm.ADAM,
+              data.bias_corrected, t.executable, data.second_moment_sized,
               eps is not None and eps > 0, data.uncorrected_damped_moment),
         grade(output.grade) if output.homogeneous else "_", str(len(damped)), *map(grade, damped),
         flags(dominant_eps), stationary or "_", _optional(scale.stationary_mean_response, _mono),

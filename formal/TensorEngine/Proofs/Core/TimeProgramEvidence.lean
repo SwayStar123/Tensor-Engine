@@ -19,17 +19,23 @@ theorem law_of_gaussian {i : Input} (h : gaussian i) : Law i := by
   split_ifs at h
   grind
 
-/-- Conditions for an Adam bound, with gap coordinates a = 1 - β₁, b = 1 - β₂. -/
+/-- What a moving-beta bound rests on, with gap coordinates a = 1 - β₁, b = 1 - β₂. -/
 def Discharged (i : Input) (condition : Rat → Rat → Prop) : Prop :=
-  i.sized ∧ i.positiveEps ∧ ¬i.zeroEps ∧ i.adamForm ∧
+  i.sized ∧ i.positiveEps ∧ ¬i.zeroEps ∧
   i.seen i.clocks.first = i.seen i.clocks.second ∧ i.seen i.clocks.second ≠ [] ∧
-  ∃ a b, i.clocks.base = some (a,b) ∧ 0 < a ∧ a ≤ 1 ∧ 0 < b ∧ b ≤ 1 ∧ condition a b
+  ∃ a b, i.clocks.base = some (a,b) ∧ 0 < a ∧ a ≤ 1 ∧ 0 < b ∧ b < 1 ∧ condition a b
+
+/-- The decided step bound of every pair (claim `step_bound` (d)), at the base gaps. -/
+def StepBounded (i : Input) (a b : Rat) : Prop :=
+  i.bounds ≠ [] ∧ ∀ p ∈ i.bounds, Filter.homogeneous p = true ∧ Filter.boundedAt (a, b) p = true
+
+/-- The bias-corrected EMA over an EMA of claim `adam_clock_bound` (d): κ = b / a, h₀ = a. -/
+def CorrectedEmas (i : Input) (a b : Rat) : Prop :=
+  i.emas = true ∧ i.corrected ∧ i.secondCorrected ∧ (1 - a) ^ 2 < 1 - b
 
 def Certified (i : Input) : Premise → Prop
-  | .clock => Discharged i (fun a b => b < a)
-  | .equal => Discharged i (fun a b => a = b)
-  -- (1 - a)^2 < 1 - b is b1^2 < b2: `check_betas`' domain, not a premise of `adam_horizon_bound`
-  | .run => Discharged i (fun a b => i.seen i.clocks.first = H ∧ a < b ∧ b ≤ 1/2 ∧ (1 - a) ^ 2 < 1 - b)
+  | .stepBound => Discharged i fun a b => ¬i.corrected ∧ ¬i.secondCorrected ∧ StepBounded i a b
+  | .clock => Discharged i (CorrectedEmas i)
   | .gaussian => Law i
   | .offset pass lhs => offset i = .offset pass lhs
   | .filterBase => i.clocks.base.isSome
@@ -54,9 +60,8 @@ theorem clock_bound_spec (i : Input) :
     match clockBound i with
     | .none => ¬i.sized ∨ i.seen i.clocks.second = []
     | .assumed => True
-    | .clock => Certified i .clock
-    | .equal => Certified i .equal
-    | .run => Certified i .run := by
+    | .bounded => Certified i .stepBound
+    | .ema => Certified i .clock := by
   simp only [clockBound]
   cases he : i.clocks.base with
   | none => split_ifs <;> simp_all

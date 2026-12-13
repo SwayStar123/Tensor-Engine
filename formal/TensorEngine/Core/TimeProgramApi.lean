@@ -1,8 +1,9 @@
 /- time.dominant <demand> <noise> <axis> answers whether orders tie, then the dominance result.
    time.clip <bounded?> <rms?> checks whether a cap may bind.
    time.schedule <demand> <noise> <delta> <batch> <tokens> <exposure> <unit?> <memory> <clock pair> <base gaps?>
-     <momentum filter?> <step filter?> <separateDamping> <secondCorrected> <zeroEps>
-     <corrected> <executable> <sized> <adamForm> <positiveEps>
+     <momentum filter?> <step filter?> <step bounds: count, then (numerator, denominator) filters>
+     <separateDamping> <secondCorrected> <zeroEps>
+     <corrected> <executable> <sized> <positiveEps>
      <uncorrected> <grade?> <damping grades> <dominant?> <stationary> <meanResponse?> <covariance?>
      <centred> <monotone?> <entryBall?> <gaussian?> <window?> <change> <relative> <boundedClip?>
      <duration?> <parameter?> <zeroInit?> <centring> <entrywise> <exposure constant> <rho3 and eps_bias?> <S3 S2?>
@@ -59,7 +60,7 @@ def input : Parser Input := do
     momentum := ← optional TimeFilterApi.filter, step := ← optional TimeFilterApi.filter
     separateDamping := ← flag, secondCorrected := ← flag, zeroEps := ← flag
     corrected := ← flag, executable := ← flag, sized := ← flag
-    adamForm := ← flag, positiveEps := ← flag, uncorrected := ← flag
+    positiveEps := ← flag, uncorrected := ← flag
     grade := ← optional pair, damping := ← repeatP pair (← nat), dominant := ← optional flag
     stationary := ← stationary, meanResponse := ← optional mono, covariance := ← optional mono
     centred := ← flag, monotone := ← optional flag, entryBall := ← optional flag
