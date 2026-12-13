@@ -198,6 +198,16 @@ class Reshape(BaseValue, InitRows, Gather, Primitive):
             raise UnlinkedAxes(f"{why}would not keep every feature (a conv's output, e.g., is not canonical)")
         return links
 
+    def regroups(self, op):
+        # `run`'s feature reshape splitting one input axis row-major: each output axis between the kept ends reads a
+        # digit of that axis's coordinate
+        if {"order", "physical_shape", "physical_index", "physical_identity", "select", "slice"} & set(op.attrs):
+            return ()
+        x, y = op.inputs[0].dims, op.output.dims
+        kept = row_major_kept(x, y)
+        split = [p for p in range(len(x)) if p not in {p for p, _ in kept}]
+        return tuple((q, 0, split[0]) for q in range(len(y)) if q not in {q for _, q in kept}) if len(split) == 1 else ()
+
     def _executed_links(self, op, before: tuple) -> list[list]:
         """`axis_links` of a permutation, a select or a traced regroup, on the executed input layout ``before``."""
         y = op.output

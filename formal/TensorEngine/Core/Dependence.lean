@@ -16,6 +16,8 @@ structure Node where
   odd : List (Option Nat) := []                  -- slots the output is odd in at init: an input, or its parameter
   carry : List (Nat × Option (Nat × Nat)) := []  -- output axis ← its parameter's slice (none) or input slot's axis
   sums : List (List (Nat × Nat)) := []            -- per summed coordinate, the input slots' axes it indexes
+  blocks : List (Nat × Nat) := []                 -- output axis ← size of the coordinate classes it mixes (absent: 1)
+  regroup : List Nat := []                        -- output axes whose carry regroups an input axis's coordinates
 
 structure Carry where
   start : String

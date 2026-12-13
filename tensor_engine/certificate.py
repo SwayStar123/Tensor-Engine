@@ -111,8 +111,9 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zeros: dict[
     (`Graph.fixed_inits`), whether its forward reads are split (`solve.reads_own_row`, `solve._mean_parts`), whether
     its parameter is a sign-symmetric draw and every coordinate it sums over has a parameter axis (`_param_sums`: the
     core's init-coherence decision, `Core/Coherence.lean`), the slots it is odd in at init, the input axes or parameter
-    each output axis carries a slice of and its summed coordinates' input slots (`measurable.init_odd_slots`,
-    `measurable.slice_carries`, `rules.summed_slots`: the core's slice facts, `Core/Slices.lean`), and what the core's
+    each output axis carries a slice of (in coordinate classes of what size, or regrouped) and its summed coordinates'
+    input slots (`measurable.init_odd_slots`, `measurable.slice_carries`, `measurable.slice_blocks`,
+    `measurable.slice_regroups`, `rules.summed_slots`: the core's slice facts, `Core/Slices.lean`), and what the core's
     update-attainment decision reads
     (`Core/Gradient.lean`): whether its output is a loss input, per input whether it sends a gradient there
     (`backward_cuts`, `onset.gradient_reach`), whether a bounded copy sum cuts its inputs' gradients or its parameter's
@@ -143,6 +144,8 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zeros: dict[
                                   for k, src in measurable.slice_carries(op)) or "-",
                 "sums": "?" if (sums := rules.summed_slots(op)) is None else
                         ";".join(",".join(f"{i}.{a}" for i, a in c) for c in sums) or "-",
+                "blocks": ";".join(f"{k}.{b}" for k, b in measurable.slice_blocks(op)) or "-",
+                "regroup": ";".join(map(str, measurable.slice_regroups(op))) or "-",
                 "loss": "1" if op.output.name in losses else "0",
                 "sends": ";".join("0" if stopped or op.output.name not in gradients else "1"
                                   for stopped in backward_cuts(op)[0]) or "-",

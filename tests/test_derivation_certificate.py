@@ -622,15 +622,45 @@ def test_accepting_coverage_does_not_waive_a_nondegenerate_inputs_replay_error()
 
 
 @needs_core
-def test_attention_scores_read_clt_by_a_projections_slice():
-    """`Slices.sumAt`: attention_block's scores sum head_dim coordinates that W_q's and W_k's slices index, draws the
-    other operand does not read, so the core reads the sum CLT; without those carries it is the engine's reading."""
-    lines = plants._attention().text.split("\n")
-    def refused(lines, rebound):
-        report = plants._checked(lines, frozenset(), rebound=rebound, of=plants._attention)
-        return any("contract reads init coherence" in v for v in _rejections(report))
-    assert not refused(lines, False)
-    assert refused([line.replace(" carry=0.p;1.p ", " carry=0.p ") for line in lines], True)
+def _heads_split() -> Graph:
+    """Attention whose q and k are split into heads (a reshape) and rotated (rope) before the scores."""
+    g = Graph(seq=Mono.of(seq=1))
+    vocab, d = g.dim("vocab"), g.dim("d_model", width=1)
+    heads, head_dim = g.dim("heads", width=1), g.dim("head_dim")
+    h = g.linear(g.input("tokens", vocab), d, "embed")
+    q, k = (g.rope(g.reshape(g.linear(h, d, f"W_{c}"), (heads, head_dim), f"{c}_heads"), f"{c}_rope", over=head_dim)
+            for c in "qk")
+    scores = g.contract(q, k, over=head_dim, name="scores", scale=None, free_axes=("width",))
+    o = g.reshape(g.attend(g.softmax(scores, "probs"), g.linear(h, (heads, head_dim), "W_v"), "attn"), (d,), "merge")
+    g.loss(g.linear(g.add(h, g.linear(o, d, "W_o"), "res"), vocab, "unembed"), CROSS_ENTROPY)
+    return g
+
+
+@cache
+def _heads_split_emitted() -> list:
+    return certificate.emit(lambda: derive_for(_heads_split(), ADAM))[1]
+
+
+@needs_core
+@pytest.mark.parametrize("edit, refused", [
+    (lambda line: line, False),
+    # W_q's and W_k's slices carried no further than the head split
+    (lambda line: re.sub(r" carry=\S+", " carry=-", line) if re.search(r" out=[qk]_heads ", line) else line, True),
+    # the head split would regroup pairs: only one-coordinate slices pass a regroup
+    (lambda line: line.replace(" blocks=- ", " blocks=0.2 ") if re.search(r" out=W_[qk] ", line) else line, True),
+    # pairs before rope's pairs: two partitions meet only where one is trivial
+    (lambda line: line.replace(" blocks=- ", " blocks=1.2 ") if re.search(r" out=[qk]_heads ", line) else line, True),
+])
+def test_split_rotated_scores_read_clt_by_slices(edit, refused):
+    """`Slices`: W_q's row slices pass the head split (a regroup) and rope (pairs), so the scores' head_dim sum is
+    a sum of orthogonal pairs, read CLT; each edit breaks that chain and leaves the engine's reading refused."""
+    emitted = _heads_split_emitted()
+    e = emitted[0]
+    lines = [edit(line) if line.startswith("op ") else line for line in e.text.split("\n")]
+    bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
+    report = certificate.check([certificate.Emitted("\n".join(lines), e.variables, bound, e.solution),
+                                *emitted[1:]])[0]
+    assert any("contract reads init coherence" in v for v in report.rejected.values()) == refused
 
 
 @needs_core
