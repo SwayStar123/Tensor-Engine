@@ -106,7 +106,7 @@ private lemma mHead_law (hn : 0 < n) :
     rw [Fin.sum_univ_castSucc]
     simp only [mHead, Fin.coe_castSucc, Fin.is_lt, if_true, Fin.val_last, lt_self_iff_false, if_false,
       mul_zero, add_zero, Finset.sum_div, one_div]
-    exact Finset.sum_congr rfl fun x _ => mul_comm _ _
+    exact Finset.sum_congr rfl fun x _ => (div_eq_mul_inv _ _).symm
   have hs : ∑ k : Fin (n + 1), (if k.val < n then 1 / (n : ℝ) else 0) ^ 2 = 1 / (n : ℝ) := by
     rw [Fin.sum_univ_castSucc]
     simp
@@ -127,6 +127,7 @@ private lemma tauHead_law (hn : 0 < n) :
       if_false, Nat.cast_add, Nat.cast_one]
     rw [← Finset.sum_mul]
     field_simp
+    ring
   have hs : ∑ k : Fin (n + 1), (if k.val < n then 1 / ((n : ℝ) * (n + 1)) else -(1 / ((n : ℝ) + 1))) ^ 2 =
       1 / ((n : ℝ) * (n + 1)) := by
     rw [Fin.sum_univ_castSucc]
