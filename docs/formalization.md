@@ -1191,6 +1191,11 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
       failures of tightness, not of moving-centre tracking. The cosine comparison assumes the phase subsequences.
       `vardim_counterexample_6a`, `vardim_counterexample_6b` and `vardim_counterexample_76` respectively isolate
       moving rank events, growth above quadratic and scalar feedback missed by vector reads.
+      `dyck_refocusing_path_sum` (P479 Lemma 1): closing ratio times the path weights of the reads of a return is
+      its refocusing trees' monomial sum, for arbitrary reuse. `dyck_primitive_block` (A15 fix): a primitive balanced
+      block on a read path is a refocusing tree with its matched pairs' monomial. `dyck_structural_pivot` (Lemma Z):
+      eliminating a structural zero pivot maps every refocusing tree to one of the original with the same monomial
+      (region inclusion), and the run is unchanged off the pivot.
   - **Rank-free feedback (square).** For maps with integrated joint oscillation (H-cont),
     `linear_rank_free_rate`: inputs of at most linear growth, moments and tests of at most quadratic growth, O(n⁻ˢ) for
     every s without a rank hypothesis. Every degree holds iff the total opposite-class correction has bounded moments (`all_degree_reduction`); sufficient: gates jointly Lipschitz near the
