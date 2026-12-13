@@ -189,6 +189,8 @@ namespace TensorEngine.Core.Netsor
 #print axioms compile_sound
 #print axioms Prog.rows_converge
 #print axioms train_sound
+#print axioms train_out_sound
+#print axioms Prog.delta_spec
 #print axioms train_converge
 #print axioms Prog.pivots
 #print axioms Prog.noKink

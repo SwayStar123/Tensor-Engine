@@ -49,7 +49,8 @@ def Tape.NoKink : Prop :=
 
 theorem measurable_stacked {a : ℕ} {f : (Fin a → ℝ) → (Fin a → ℝ) → ℝ} (h : Measurable (Function.uncurry f)) :
     Measurable (GenX.NonSmooth.stacked f) := by
-  have hs : Measurable fun v : Fin (a + a) → ℝ => ((fun b : Fin a => v (Fin.castAdd a b)), fun c : Fin a => v (Fin.natAdd a c)) :=
+  have hs : Measurable fun v : Fin (a + a) → ℝ => ((fun b : Fin a => v (Fin.castAdd a b)), fun c : Fin a => v
+      (Fin.natAdd a c)) :=
     (Measurable.of_eval fun _ => measurable_pi_apply _).prodMk (Measurable.of_eval fun _ => measurable_pi_apply _)
   exact h.comp hs
 
@@ -76,7 +77,8 @@ theorem Tape.measurable_ψ (hℓ : Continuous fun q : Fin μ.dOut → ℝ => μ.
 /-- A tape is in the master theorem's class. -/
 theorem Tape.classALoc (hℓ : Continuous fun q : Fin μ.dOut → ℝ => μ.loss q) (hk : t.NoKink μ) :
     ClassALoc (t.denote μ) := by
-  refine ⟨fun a _ => measurable_stacked (Tape.measurable_φ hℓ a), fun b _ => measurable_stacked (Tape.measurable_ψ hℓ b),
+  refine ⟨fun a _ => measurable_stacked (Tape.measurable_φ hℓ a), fun b _ => measurable_stacked (Tape.measurable_ψ hℓ
+      b),
     fun a ha => ?_, fun b hb => ?_⟩
   · rcases h : t.stages[a]? with _ | s
     · simp only [Tape.denote, h]
@@ -134,18 +136,19 @@ theorem Term.eval_congr {a : ℕ} {m m' : ℕ → ℝ} (hm : ∀ j < a, m j = m'
   intro e
   induction e with
   | row j => exact fun hu h _ _ => hu j h
-  | rowR j => exact fun hu h r hr => hu _ (by simp only [Term.Below] at h; omega)
+  | rowR j => exact fun hu h r hr => hu _ (by simp only [Term.Below] at h <;> omega)
   | mom j => exact fun _ h _ _ => hm j h
-  | momR j => exact fun _ h r hr => hm _ (by simp only [Term.Below] at h; omega)
+  | momR j => exact fun _ h r hr => hm _ (by simp only [Term.Below] at h <;> omega)
   | c _ | lr _ => exact fun _ _ _ _ => rfl
   | act k e ih | neg e ih => exact fun hu h r hr => by simp only [Term.eval, ih hu h r hr]
   | vjp k x y ihx ihy | add x y ihx ihy | mul x y ihx ihy =>
     exact fun hu h r hr => by simp only [Term.eval, ihx hu h.1 r hr, ihy hu h.2 r hr]
   | sum e ih =>
-    exact fun hu h _ _ => by simp only [Term.eval]; exact Finset.sum_congr rfl fun r' _ => ih hu h r' r'.2
+    exact fun hu h _ _ => Finset.sum_congr rfl fun r' _ => ih hu h r' r'.2
   | loss y ih =>
     intro _ _ _ _ h r _
-    have hy : (fun r' : Fin μ.dOut => y.eval μ (fun _ => 0) m r') = fun r' : Fin μ.dOut => y.eval μ (fun _ => 0) m' r' :=
+    have hy : (fun r' : Fin μ.dOut => y.eval μ (fun _ => 0) m r') = fun r' : Fin μ.dOut => y.eval μ (fun _ => 0) m' r'
+        :=
       funext fun r' => ih (fun _ _ => rfl) h r' r'.2
     simp only [Term.eval, hy]
 
@@ -275,7 +278,8 @@ theorem Tape.row_vec {a m : ℕ} (h : t.stages[a]? = some (.vec m)) (hm : m < t.
 
 /-- A moment stage's moment at the horizon. -/
 theorem Tape.mom_at {b m : ℕ} {e : Term} (h : t.stages[b]? = some (.mom m e)) (hb : e.Below μ.dOut 1 b) :
-    coord (fun c : Fin ((t.denote μ).K + 1) => (t.denote μ).moment (t.denote μ).K c n W) b = (∑ j, t.ev μ W e j) / n := by
+    coord (fun c : Fin ((t.denote μ).K + 1) => (t.denote μ).moment (t.denote μ).K c n W) b = (∑ j, t.ev μ W e j) / n
+        := by
   have hbK : b < (t.denote μ).K := (List.getElem?_eq_some_iff.1 h).1
   rw [Spec.coord_moment_eq _ W hbK]
   congr 1
@@ -311,7 +315,8 @@ theorem Prog.rowMap_seed {k a : ℕ} (m : Fin a → ℝ) (u : Fin k → ℝ) : p
   refine Finset.sum_congr rfl fun r _ => ?_
   rw [dite_cond_eq_true (eq_true r.2)]
 
-/-- No map the program reads hits a relu VJP's kink under the limit law: its tape's terms and each row at the horizon. -/
+/-- No map the program reads hits a relu VJP's kink under the limit law: its tape's terms and each row at the horizon.
+-/
 def Prog.NoKink : Prop :=
   (p.tape μ.dOut).NoKink μ ∧ ∀ r ∈ p.rows, ∀ᵐ ξ ∂(stdPi (p.denote μ).K), ¬ (p.lower μ.dOut r.expr).Kinked μ
     (coord ((p.denote μ).row (p.denote μ).K ξ)) (coord fun b : Fin ((p.denote μ).K + 1) => (p.denote μ).mstar b) 0
@@ -322,9 +327,9 @@ theorem Prog.stage_gvar (hF : p.forward ≤ p.instrs.length) {k : ℕ} {i : Inst
   simp only [Prog.tape, Prog.gStage]
   by_cases hkF : k < p.forward
   · rw [ite_eq_left hkF, List.append_assoc, List.append_assoc, List.getElem?_append_right (by simp),
-      List.getElem?_append_left (by simp; omega)]
+      List.getElem?_append_left (by simp <;> omega)]
     simp [List.getElem?_take, hkF, hk]
-  · rw [ite_eq_right hkF, List.getElem?_append_right (by simp; omega)]
+  · rw [ite_eq_right hkF, List.getElem?_append_right (by simp <;> omega)]
     simp only [List.length_append, List.length_map, List.length_range, List.length_take, List.getElem?_map,
       List.getElem?_drop]
     rw [show p.forward + (p.vecs.length + μ.dOut + μ.dOut + k - (p.vecs.length + μ.dOut + min p.forward
@@ -335,7 +340,7 @@ theorem Prog.stage_y {r : ℕ} (hr : r < μ.dOut) (hF : p.forward ≤ p.instrs.l
     (p.tape μ.dOut).stages[p.yStage μ.dOut r]? = some (.mom (p.mats.length + p.vectors μ)
       (.mul (.row (p.vecs.length + r)) (p.lower μ.dOut p.readout))) := by
   simp only [Prog.tape, Prog.yStage, Prog.vectors]
-  rw [List.getElem?_append_left (by simp; omega), List.getElem?_append_right (by simp; omega)]
+  rw [List.getElem?_append_left (by simp <;> omega), List.getElem?_append_right (by simp <;> omega)]
   simp only [List.length_append, List.length_map, List.length_range, List.length_take, List.getElem?_map]
   rw [show p.vecs.length + μ.dOut + p.forward + r - (p.vecs.length + μ.dOut + min p.forward p.instrs.length) = r by
     omega, List.getElem?_range hr]
@@ -371,7 +376,8 @@ theorem Prog.rows_converge {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : R
     (hℓ : Continuous fun q : Fin μ.dOut → ℝ => μ.loss q) (hk : p.NoKink μ)
     (hP : (p.denote μ).pivots I (p.denote μ).K) {r₁ r₂ : Row} (h₁ : r₁ ∈ p.rows) (h₂ : r₂ ∈ p.rows) :
     CvI I (matsLaw (p.matrices μ))
-      (fun n W => (∑ i, p.rowMap μ r₁.expr (fun b : Fin ((p.denote μ).K + 1) => (p.denote μ).moment (p.denote μ).K b n W)
+      (fun n W => (∑ i, p.rowMap μ r₁.expr (fun b : Fin ((p.denote μ).K + 1) => (p.denote μ).moment (p.denote μ).K b n
+          W)
         ((p.denote μ).rows (p.denote μ).K n W i) *
         p.rowMap μ r₂.expr (fun b : Fin ((p.denote μ).K + 1) => (p.denote μ).moment (p.denote μ).K b n W)
         ((p.denote μ).rows (p.denote μ).K n W i)) / n)

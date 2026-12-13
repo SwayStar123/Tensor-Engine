@@ -476,6 +476,7 @@ formal/TensorEngine/Core/Lp.lean
 formal/TensorEngine/Core/Moment.lean
 formal/TensorEngine/Core/MomentApi.lean
 formal/TensorEngine/Core/Netsor.lean
+formal/TensorEngine/Core/NetsorTrain.lean
 formal/TensorEngine/Core/Parity.lean
 formal/TensorEngine/Core/ParityApi.lean
 formal/TensorEngine/Core/Pins.lean
@@ -497,6 +498,7 @@ formal/TensorEngine/Core/SignLogApi.lean
 formal/TensorEngine/Core/Structure.lean
 formal/TensorEngine/Core/Support.lean
 formal/TensorEngine/Core/SupportApi.lean
+formal/TensorEngine/Core/Tape.lean
 formal/TensorEngine/Core/Term.lean
 formal/TensorEngine/Core/Ties.lean
 formal/TensorEngine/Core/TiesApi.lean
@@ -1502,6 +1504,7 @@ formal/TensorEngine/Proofs/Core/NetsorDenote.lean
 formal/TensorEngine/Proofs/Core/NetsorPivots.lean
 formal/TensorEngine/Proofs/Core/NetsorReg.lean
 formal/TensorEngine/Proofs/Core/NetsorSound.lean
+formal/TensorEngine/Proofs/Core/NetsorTrain.lean
 formal/TensorEngine/Proofs/Core/Parity.lean
 formal/TensorEngine/Proofs/Core/Pins.lean
 formal/TensorEngine/Proofs/Core/Program.lean

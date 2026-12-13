@@ -89,7 +89,7 @@ theorem Prog.vec_stage {a : ℕ} (ha : a < p.vectors μ) :
   refine ⟨h1, h2, ?_⟩
   rw [h3]
   have hm : p.matrices μ = p.mats.length + (p.vecs.length + μ.dOut) + 1 := rfl
-  exact Nat.mod_eq_of_lt (by unfold Prog.vectors at ha; omega)
+  exact Nat.mod_eq_of_lt (by unfold Prog.vectors at ha <;> omega)
 
 /-- No earlier stage shares the matrix of a vector or forward stage. -/
 theorem Prog.fresh (hU : p.unshared = true) {s : ℕ} (hs : s < p.vectors μ + p.forward) :
@@ -348,7 +348,7 @@ theorem Prog.lin (hU : p.unshared = true) (hκ : ∀ q < p.params.length, μ.κ 
   have hg : ∀ j < b, p.gStage μ.dOut j = p.vectors μ + j := fun j hj => by
     simp [Prog.gStage, Prog.vectors, show j < p.forward by omega]
   refine Prog.gauss_lin μ.dOut he (p.denote μ).pivotStar hκ
-    (fun j hj => ⟨hba j hj, (hpos _ (by rw [hg j hj]; omega)).ne'⟩) (fun i hi => ⟨by omega, (hpos i (by omega)).ne'⟩)
+    (fun j hj => ⟨hba j hj, (hpos _ (by rw [hg j hj] <;> omega)).ne'⟩) (fun i hi => ⟨by omega, (hpos i (by omega)).ne'⟩)
     (fun j hj j' hj' h => by
       rw [hg j hj, hg j' hj'] at h
       omega)
@@ -388,7 +388,8 @@ theorem Prog.pivot_pos (hU : p.unshared = true) (hG : p.gaussFwd = true) (hκ : 
     have hk : k < p.forward := by omega
     obtain ⟨hl, hst, -⟩ := Prog.fwd_stage (μ := μ) hU hk
     obtain ⟨hσ, hφ, -⟩ := Prog.denote_gvar hst
-    have hpre : p.instrs[k].scale < p.params.length ∧ (p.instrs[k]).input.pre p.params.length p.vecs.length k = true := by
+    have hpre : p.instrs[k].scale < p.params.length ∧ (p.instrs[k]).input.pre p.params.length p.vecs.length k = true
+        := by
       simp only [Prog.gaussFwd, List.all_eq_true, List.mem_finRange, true_implies] at hG
       simpa [show ¬ p.forward ≤ k by omega] using hG ⟨k, hl⟩
     have hc : μ.κ p.instrs[k].scale ≠ 0 := hκ _ hpre.1

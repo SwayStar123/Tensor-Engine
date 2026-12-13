@@ -1,4 +1,5 @@
-/- `compile`'s soundness for one example and one width n for every size: each compiled tensor's row solves its op's `Ops`
+/- `compile`'s soundness for one example and one width n for every size: each compiled tensor's row solves its op's
+`Ops`
    equation (weights are the program's draw, scaled by their base constant times n^gauge) and each gradient row is the
    sum of its consumers' VJPs, seeded by ℓ' at the readout. Every op is plain and is a row, the readout or the readout's
    zero bias; only the latter two are loss ops. The bound graph's `law` and `square` fields are trusted. -/
@@ -363,7 +364,7 @@ theorem Prog.val_false (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ
   rfl
 
 theorem rpow_neg_half (n : ℕ) : (n : ℝ) ^ (((-1 / 2 : ℚ)) : ℝ) = 1 / Real.sqrt n := by
-  rw [show (((-1 / 2 : ℚ)) : ℝ) = -(1 / 2) by push_cast; ring, Real.rpow_neg (Nat.cast_nonneg n),
+  rw [show (((-1 / 2 : ℚ)) : ℝ) = -(1 / 2) by push_cast <;> ring, Real.rpow_neg (Nat.cast_nonneg n),
     ← Real.sqrt_eq_rpow]
   simp
 
@@ -546,7 +547,7 @@ theorem Done.cls {c : Cert} {j r : ℕ} {s : State} {g g₀ : GOp} {t0 : String}
     (List.cons.inj (h.symm.trans h')).1
   cases hd with
   | act h1 h2 h3 h4 h5 h6 =>
-    exact ⟨Or.inl (by rw [h6]; rfl), fun h => by rw [hin h1 h, hfw0] at h5; cases h5⟩
+    exact ⟨Or.inl (by rw [h6] <;> rfl), fun h => by rw [hin h1 h, hfw0] at h5 <;> cases h5⟩
   | biasOut h1 h2 h3 h4 h5 =>
     obtain ⟨⟨r', t'⟩, hr', hrt⟩ := (Option.any_eq_true _ _).1 h5
     rw [hro] at hr'
@@ -556,13 +557,14 @@ theorem Done.cls {c : Cert} {j r : ℕ} {s : State} {g g₀ : GOp} {t0 : String}
     have hz : ZeroBias g g₀ := ⟨h2, by rw [h1, (by simpa using hrt' : g₀.out = _)], h4⟩
     exact ⟨Or.inr (Or.inr hz), fun _ => Or.inr hz⟩
   | biasZero h1 h2 h3 h4 h5 h6 h7 =>
-    exact ⟨Or.inl (by rw [h7]; rfl), fun h => by rw [hin h2 h, hfw0] at h6; cases h6⟩
+    exact ⟨Or.inl (by rw [h7] <;> rfl), fun h => by rw [hin h2 h, hfw0] at h6 <;> cases h6⟩
   | biasDrawn h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 =>
-    exact ⟨Or.inl (by rw [h10]; rfl), fun h => by rw [hin h2 h, hfw0] at h9; cases h9⟩
+    exact ⟨Or.inl (by rw [h10] <;> rfl), fun h => by rw [hin h2 h, hfw0] at h9 <;> cases h9⟩
   | input h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 =>
-    exact ⟨Or.inl (by rw [h10]; rfl), fun h => by rw [hin h2 h] at h6; exact absurd (hp0.symm.trans h6) (by decide)⟩
+    exact ⟨Or.inl (by rw [h10] <;> rfl), fun h => by rw [hin h2 h] at h6 <;> exact absurd (hp0.symm.trans h6) (by
+        decide)⟩
   | square h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 =>
-    exact ⟨Or.inl (by rw [h9]; rfl), fun h => by rw [hin h2 h, hfw0] at h8; cases h8⟩
+    exact ⟨Or.inl (by rw [h9] <;> rfl), fun h => by rw [hin h2 h, hfw0] at h8 <;> cases h8⟩
   | readout h =>
     obtain ⟨p, t, e, -, -, -, -, -, -, -, -, -, h10, -⟩ := h
     rw [hro] at h10
@@ -579,7 +581,8 @@ theorem compile_sound (hc : compile c = .ok p) :
       ∀ i, p.Forward c μ W g t (g.param.getD "") i) ∧
     ∃ g₀ q₀, readoutOf c g₀ q₀ ∧ (∀ g ∈ c.ops, Guarded g) ∧
       (∀ g ∈ c.ops, g = g₀ ∨ (p.rows.any fun r => r.tensor == g.out && !r.backward) = true ∨ ZeroBias g g₀) ∧
-      (∀ g ∈ c.ops, g.loss = true → g = g₀ ∨ ZeroBias g g₀) ∧ ∀ t, (p.rows.any fun r => r.tensor == t && r.backward) → ∀ i,
+      (∀ g ∈ c.ops, g.loss = true → g = g₀ ∨ ZeroBias g g₀) ∧ ∀ t, (p.rows.any fun r => r.tensor == t && r.backward) →
+          ∀ i,
       p.val μ W t true i = ((c.ops.filter (·.ins.contains t)).map fun g =>
         p.vjp c μ W (gaugeAt c g₀ q₀) g t (g.param.getD "") i).sum := by
   obtain ⟨hnd, sF, r, t0, s, hf, hro, hgd, hloss, hB, hp⟩ := compile_spec hc
@@ -591,9 +594,9 @@ theorem compile_sound (hc : compile c = .ok p) :
   have hins' : p.instrs = s.prog.instrs := by rw [hp]
   have hG := Prog.good_of_compile hc
   have hfwS : ∀ {j g}, Done c j sF g → Done c j s g := fun hd =>
-    hd.mono hi0.le fun h => by rw [hi0.fw]; exact h
+    hd.mono hi0.le fun h => by rwa [hi0.fw]
   obtain ⟨g, hg, hrN, hrd⟩ := hf.readout r t0 hro
-  have hrdS : RdDone c r s g := hrd.mono hi0.le fun h => by rw [hi0.fw]; exact h
+  have hrdS : RdDone c r s g := hrd.mono hi0.le fun h => by rwa [hi0.fw]
   refine ⟨fun g' hg' t hins hrow i => ?_, ?_⟩
   · obtain ⟨j, hj⟩ := List.mem_iff_getElem?.1 hg'
     have hd := hfwS (hf.done j g' (List.getElem?_eq_some_iff.1 hj).1 hj)
@@ -612,7 +615,7 @@ theorem compile_sound (hc : compile c = .ok p) :
       fun x hx => ?_, fun x hx hl => ?_, ?_⟩
     · obtain ⟨j, hj⟩ := List.mem_iff_getElem?.1 hx
       rcases (hcls j x hj).1 with h | h | h
-      · exact Or.inr (Or.inl (by rw [Prog.rows_any_fw p s hr]; exact h))
+      · exact Or.inr (Or.inl (by rwa [Prog.rows_any_fw p s hr]))
       · exact Or.inl h
       · exact Or.inr (Or.inr h)
     · obtain ⟨j, hj⟩ := List.mem_iff_getElem?.1 hx

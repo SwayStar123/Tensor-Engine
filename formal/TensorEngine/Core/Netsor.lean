@@ -18,8 +18,8 @@ def Kernel.ofName : String → Option Kernel
   | "silu" => some .silu
   | _ => none
 
-/-- A row's coordinate map over G-vars, initial vectors and base constants (an O(1) scale per parameter), through the
-    catalogue's maps and VJPs. `seed` is the readout's backward Σ_r ℓ'_r(κy) u_r (y_r the moments of its rows u_r). -/
+/-- A row's coordinate map over G-vars, initial vectors and base constants, through the catalogue's maps and VJPs;
+    `seed` is the readout's backward Σ_r ℓ'_r(κy) u_r. -/
 inductive Expr
   | g (j : Nat)
   | v (i : Nat)
@@ -287,13 +287,15 @@ def Expr.kinkFree (np nv b : Nat) : Expr → Bool
   | .add x y | .mul x y => x.kinkFree np nv b && y.kinkFree np nv b
   | _ => true
 
-/-- Every matrix is used at most once forward and at most once backward, the forward use first; its index is one of `mats`, and `forward ≤ instrs.length`. -/
+/-- Every matrix is used at most once forward and at most once backward, the forward use first; its index is one of
+`mats`, and `forward ≤ instrs.length`. -/
 def Prog.unshared (p : Prog) : Bool :=
   decide (p.forward ≤ p.instrs.length) && p.instrs.all (fun i => decide (i.mat < p.mats.length)) &&
   (List.finRange p.instrs.length).all fun i => (List.finRange p.instrs.length).all fun j =>
     decide (i.val < j.val → p.instrs[i].mat = p.instrs[j].mat → i.val < p.forward ∧ p.forward ≤ j.val)
 
-/-- Every forward instruction has a `scale` below `params.length` and reads a Gaussian pre-activation, through at most one map. -/
+/-- Every forward instruction has a `scale` below `params.length` and reads a Gaussian pre-activation, through at most
+one map. -/
 def Prog.gaussFwd (p : Prog) : Bool :=
   (List.finRange p.instrs.length).all fun i =>
     decide (p.forward ≤ i.val) ||

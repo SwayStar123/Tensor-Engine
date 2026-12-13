@@ -1,8 +1,6 @@
-/- T SGD steps of a compiled program as one tape (O34 stage 2). The network a compiled program computes, at parameters
-   θ (the draw: square matrices, and initial vectors as their matrices' row sums over √n), its SGD run (step sizes
-   η_q n^ρ_q, ρ_q the certificate's `sgdRate`; gradients from the program's backward rows, which `compile_sound`
-   proves are the VJPs), `train_sound`: `Prog.train`'s rows at step t are the network's at the t-th iterate, for every
-   width and draw, and `train_converge`: the master theorem for them. -/
+/- T steps of single-example full-batch gradient descent on the network a compiled program computes (`Prog.sgd`):
+   `train_sound` (the tape's rows are the network's at each iterate), `delta_spec` (the step is the gradient step of
+   `compile_sound`'s network) and `train_converge` (the master theorem for cross-moments of rows at any two steps). -/
 import TensorEngine.Core.NetsorTrain
 import TensorEngine.Proofs.Core.NetsorSound
 
@@ -35,7 +33,8 @@ theorem Prog.useOf_self {p : Prog} {k : ℕ} {i : Instr} (hf : p.firstUse k = tr
 theorem Prog.useOf_mem {p : Prog} {m : ℕ} {tr : Bool} {o : Instr} (h : p.useOf m tr = some o) :
     ∃ k : ℕ, p.instrs[k]? = some o := List.mem_iff_getElem?.1 (List.mem_of_find?_eq_some h)
 
-theorem Prog.vecGrad_mem {p : Prog} {j k : ℕ} {g : Expr} (h : p.vecGrad j = some (k, g)) : ∃ r ∈ p.rows, r.expr = g := by
+theorem Prog.vecGrad_mem {p : Prog} {j k : ℕ} {g : Expr} (h : p.vecGrad j = some (k, g)) : ∃ r ∈ p.rows, r.expr = g :=
+    by
   simp only [Prog.vecGrad, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
   obtain ⟨q, -, t, -, r, hr, h⟩ := h
   exact ⟨r, List.mem_of_find?_eq_some hr, by simpa using (Prod.mk.inj (Option.some.inj h)).2⟩
@@ -94,10 +93,8 @@ def Prog.out (θ : Idx (p.matrices μ) n → ℝ) (r : Fin μ.dOut) : ℝ :=
     gradient row. -/
 def Model.stepAt (μ : Model) (n q : ℕ) : ℝ := -(μ.η q * n * μ.κ q / (n * Real.sqrt n))
 
-/-- One step of single-example full-batch gradient descent at θ, entry `x`: -η_q n ∂L/∂x with ∂L from the program's rows
-    (a gradient row is n times the derivative) and output cotangent ℓ′(κy): a square matrix's from its forward use's
-    input and its transposed use's, an initial vector's (its matrix's row sum over √n) from its tensor's backward row,
-    a readout row's from ℓ'_r(κy) x̃. -/
+/-- One gradient step at θ, entry `x`: -η n ∂L/∂x (a gradient row is n times the derivative; the output cotangent is
+    ℓ′(κy)); an initial vector's entry is its matrix's row sum over √n. -/
 def Prog.delta (θ : Idx (p.matrices μ) n → ℝ) (x : Idx (p.matrices μ) n) : ℝ :=
   if _ : x.1.val < p.mats.length then
     match p.useOf x.1 false, p.useOf x.1 true with
@@ -108,7 +105,8 @@ def Prog.delta (θ : Idx (p.matrices μ) n → ℝ) (x : Idx (p.matrices μ) n) 
     | some (k, g) => μ.stepAt n k * p.ev μ θ g x.2.1
     | none => 0
   else if h : x.1.val < p.mats.length + p.vecs.length + μ.dOut then
-    μ.stepAt n p.scale * μ.loss (fun r => μ.κ p.scale * p.out μ θ r) ⟨x.1.val - p.mats.length - p.vecs.length, by omega⟩ *
+    μ.stepAt n p.scale * μ.loss (fun r => μ.κ p.scale * p.out μ θ r) ⟨x.1.val - p.mats.length - p.vecs.length, by
+        omega⟩ *
       p.ev μ θ p.readout x.2.1
   else 0
 
@@ -121,7 +119,9 @@ theorem Prog.sgd_eq (W : Idx (p.matrices μ) n → ℝ) (t : ℕ) (x : Idx (p.ma
     p.sgd μ W t x = W x + ∑ s ∈ Finset.range t, p.delta μ (p.sgd μ W s) x := by
   induction t with
   | zero => simp [Prog.sgd]
-  | succ t ih => rw [Finset.sum_range_succ, ← add_assoc, ← ih]; rfl
+  | succ t ih =>
+    rw [Finset.sum_range_succ, ← add_assoc, ← ih]
+    rfl
 
 /-! ### Stages -/
 
@@ -283,7 +283,8 @@ theorem Prog.yv_below (hF : p.forward ≤ p.instrs.length) :
 theorem Prog.exprAt_zero (e : Expr) : p.exprAt d T 0 e = p.lower d e := by
   cases e <;> simp [Prog.exprAt]
 
-theorem Prog.slot_lt_bnd {t k k' s : ℕ} {sd : Bool} (ht : t ≠ 0) (hk' : k' < k) (hsd : sd = true → p.forward ≤ k) (hsd' : sd = false → k ≤ p.forward) (hs : s < T) :
+theorem Prog.slot_lt_bnd {t k k' s : ℕ} {sd : Bool} (ht : t ≠ 0) (hk' : k' < k) (hsd : sd = true → p.forward ≤ k)
+    (hsd' : sd = false → k ≤ p.forward) (hs : s < T) :
     p.off d T t + p.islot d T k' s < p.bnd d T t k sd := by
   unfold Prog.bnd Prog.islot
   rw [ite_eq_right ht]
@@ -466,7 +467,8 @@ theorem Prog.delta_vec (θ : Idx (p.matrices μ) n → ℝ) {a : ℕ} (ha : a < 
   rw [dite_eq_right_of_eq_false (by simp)]
   by_cases hj : a < p.vecs.length
   · rw [dite_eq_left_of_eq_true (by simp [hj]), dite_eq_left_of_eq_true (eq_true hj)]
-  · rw [dite_eq_right_of_eq_false (by simp [hj]), dite_eq_left_of_eq_true (by simp; omega), dite_eq_right_of_eq_false (eq_false hj)]
+  · rw [dite_eq_right_of_eq_false (by simp [hj]), dite_eq_left_of_eq_true (by simp <;> omega),
+      dite_eq_right_of_eq_false (eq_false hj)]
 
 /-- An initial vector's row at the t-th iterate: its init row plus each step's change, √n times its draw rows'. -/
 theorem Prog.exec_sgd_vec (W : Idx (p.matrices μ) n → ℝ) (t : ℕ) {a : ℕ} (ha : a < p.vecs.length + μ.dOut)
@@ -583,7 +585,7 @@ theorem Prog.train_gvar (hg : p.Good) {t k : ℕ} {i : Instr} (htT : t < T) (hk 
   by_cases ht : t = 0
   · subst ht
     have hl := p.tape_length μ.dOut hF
-    rw [Prog.gS, if_pos rfl, p.train_pre μ.dOut T (by unfold Prog.gStage; split_ifs <;> omega), p.stage_gvar μ hF hk,
+    rw [Prog.gS, if_pos rfl, p.train_pre μ.dOut T (by unfold Prog.gStage <;> split_ifs <;> omega), p.stage_gvar μ hF hk,
       p.exprAt_zero]
   · rw [Prog.gS, ite_eq_right ht, p.train_slot μ.dOut T (by omega) htT (p.islot_lt μ.dOut T hkl (by omega) hF),
       p.slot_instr μ.dOut T (by omega)]
@@ -606,7 +608,7 @@ theorem Prog.train_y (hg : p.Good) {t r : ℕ} (htT : t < T) (hr : r < μ.dOut) 
   · subst ht
     have hl := p.tape_length μ.dOut hF
     refine ⟨p.mats.length + p.vectors μ, ?_⟩
-    rw [p.train_pre μ.dOut T (by simp only [Prog.yS, Prog.yStage, ite_true]; omega), p.exprAt_zero]
+    rw [p.train_pre μ.dOut T (by simp only [Prog.yS, Prog.yStage, ite_true] <;> omega), p.exprAt_zero]
     exact p.stage_y μ hr hF
   · refine ⟨p.momMat μ.dOut, ?_⟩
     rw [Prog.yS, ite_eq_right ht, add_assoc, p.train_slot μ.dOut T (by omega) htT ?_, p.slot_y μ.dOut T hr]
@@ -1047,7 +1049,7 @@ theorem compile_ctx (hc : compile c = .ok p) : ∃ s : State, p = { s.prog with 
   obtain ⟨hnd, sF, r, t0, s, hf, hro, hgd, hloss, hB, hp⟩ := compile_spec hc
   have hi0 := hB (Wts.zero 0)
   refine ⟨s, hp, fun j g hj => ?_, fun g hg d hd => ?_⟩
-  · exact (hf.done j g (List.getElem?_eq_some_iff.1 hj).1 hj).mono hi0.le fun h => by rw [hi0.fw]; exact h
+  · exact (hf.done j g (List.getElem?_eq_some_iff.1 hj).1 hj).mono hi0.le fun h => by rwa [hi0.fw]
   · obtain ⟨j, hj⟩ := List.mem_iff_getElem?.1 hg
     obtain ⟨j', hj', hjo⟩ := hi0.keys2 g.out d (lookup_mem hd)
     have hjj : j' = j := out_inj hnd hjo (k := j) (by simp [hj])
@@ -1105,7 +1107,7 @@ theorem Prog.delta_spec (hc : compile c = .ok p) (hk : trainCheck c p = .ok ()) 
         exact hk'
       have hu1 := Prog.useOf_self (trainCheck_first hk (List.getElem?_eq_some_iff.1 hfl).1) hfl
       have hu2 := Prog.useOf_self (trainCheck_first hk (List.getElem?_eq_some_iff.1 hbl).1) hbl
-      rw [p.delta_mat μ θ (List.idxOf_lt_length_iff.2 (by rw [hma]; exact hmq)) a b]
+      rw [p.delta_mat μ θ (List.idxOf_lt_length_iff.2 (by rwa [hma])) a b]
       simp only [hu1, hu2, Prog.val_eq p μ θ s hr, ite_true, Bool.false_eq_true, ite_false, hdl, h8]
     | act h1 h2 => exact absurd (h2.symm.trans hkind) (by decide)
     | biasOut h1 h2 => exact absurd (h2.symm.trans hkind) (by decide)
@@ -1145,7 +1147,7 @@ theorem Prog.delta_spec (hc : compile c = .ok p) (hk : trainCheck c p = .ok ()) 
         rcases hkind with ⟨-, -, k3⟩ | ⟨k1, -⟩
         · exact absurd (h5.symm.trans k3) (by simp)
         · exact absurd (h3.symm.trans k1) (by decide)
-    have hqv' : q ∈ p.vecs := by rw [hvec]; exact hqv
+    have hqv' : q ∈ p.vecs := by rwa [hvec]
     have hlt : p.vecs.idxOf q < p.vecs.length := List.idxOf_lt_length_iff.2 hqv'
     have hfs : (p.rows.find? fun r => r.backward && r.tensor == g.out).isSome = true := by
       rw [List.find?_isSome]
@@ -1158,7 +1160,7 @@ theorem Prog.delta_spec (hc : compile c = .ok p) (hk : trainCheck c p = .ok ()) 
       funext r
       simp [Bool.and_comm]
     have hvg : p.vecGrad (p.vecs.idxOf q) = some (p.params.idxOf q, r0.expr) := by
-      simp [Prog.vecGrad, List.getElem?_idxOf hqv', show p.vecOut.lookup q = some g.out by rw [hvo]; exact hvo', hr0]
+      simp [Prog.vecGrad, List.getElem?_idxOf hqv', show p.vecOut.lookup q = some g.out by rwa [hvo], hr0]
     unfold Prog.delta
     dsimp only
     rw [dif_neg (by omega), dif_pos (by omega)]
@@ -1171,13 +1173,13 @@ theorem Prog.delta_spec (hc : compile c = .ok p) (hk : trainCheck c p = .ok ()) 
       obtain rfl : q' = q := Option.some.inj (h1.symm.trans hq)
       obtain rfl : t' = t := (List.cons.inj (h2.symm.trans hins)).1
       have hsc' : p.scale = p.params.idxOf q' := by rw [hsc, hpar, h13]
-      have hro : p.readout = e := by rw [hp]; exact h11
+      have hro : p.readout = e := by rwa [hp]
       unfold Prog.delta
       dsimp only
       rw [dif_neg (by omega), dif_neg (by omega), dif_pos (by omega)]
       simp only [Prog.val_eq p μ θ s hr, ite_true, Bool.false_eq_true, ite_false, h8, hsc', hro]
       have hrr : (⟨p.mats.length + p.vecs.length + r - p.mats.length - p.vecs.length, by omega⟩ : Fin μ.dOut) = r :=
-        Fin.ext (by simp only; omega)
+        Fin.ext (by simp only <;> omega)
       rw [hrr]
     | act h1 h2 => exact absurd (h2.symm.trans hkind) (by decide)
     | biasOut h1 h2 => exact absurd (h2.symm.trans hkind) (by decide)

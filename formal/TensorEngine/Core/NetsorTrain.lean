@@ -7,8 +7,7 @@ namespace TensorEngine.Core.Netsor
 
 open TensorEngine.Rules Cert
 
-/-- Parameter `q` of op `g` takes plain steps of the maximal update: its entries are n^(μ + factor), its gradient is
-    summed over a fan-in n^pin, so the step moves `g`'s output by Θ(1) iff μ + factor = -pin. -/
+/-- Parameter `q` of op `g` takes plain steps of the maximal update: μ + factor = -pin. -/
 def sgdOp (c : Cert) (g : GOp) (q : String) : Except Refusal Unit := do
   if c.xfOf q != some .plain then throw s!"{q}: not a plain step"
   let some mu := varOf c "mu" q | throw s!"{q}: no update size"
@@ -85,9 +84,8 @@ def Prog.yv (t : Nat) : Term :=
 termination_by t
 decreasing_by exact s.2
 
-/-- A compiled row at step `t`: the init tape's at `t = 0`; after it each G-var is its G-var of the init matrix plus the
-    earlier steps' rank-one changes (-η κ κ' times the other orientation's input at step `s` times the moment of this
-    orientation's inputs), each initial vector its init plus -η κ times its gradients, the seed Σ_r ℓ'_r(κ y_t) u_{t,r}. -/
+/-- A compiled row at step `t`: the init tape's at `t = 0`, then each G-var, initial vector and seed plus the earlier
+    steps' changes. -/
 def Prog.exprAt (t : Nat) (e : Expr) : Term :=
   if t = 0 then p.lower d e else match e with
   | .g k => match p.instrs[k]? with
@@ -109,7 +107,7 @@ def Prog.exprAt (t : Nat) (e : Expr) : Term :=
       (addAll (.rowR p.vecs.length) (List.ofFn fun s : Fin t =>
         .mul (rate2 p.scale) (.mul (.loss (.mul (.c p.scale) (p.yv d T s))) (Prog.exprAt s p.readout)))))
 termination_by (t, e)
-decreasing_by all_goals first | exact Prod.Lex.left _ _ s.2 | (apply Prod.Lex.right; simp_wf; omega)
+decreasing_by all_goals first | exact Prod.Lex.left _ _ s.2 | (apply Prod.Lex.right <;> simp_wf <;> omega)
 
 /-- The moment stages' matrix (the init tape's). -/
 def Prog.momMat : Nat := p.mats.length + p.vecs.length + d
