@@ -1889,7 +1889,8 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
                                   moment if g.mixed else 1.0, g.mixed and g.inv_width > 0.0,
                                   tuple(read.name for read in losses))
     for start, bound in residues:
-        _sub_damping(model, instances, rules_, totals, groups, start, bound, sc)
+        reached = tuple(reads[i] for i in sorted(reach[start]))
+        _sub_damping(model, instances, rules_, totals, groups, start, replace(bound, losses=reached), sc)
     return _Composition(sc, inputs, forward, backward, entries, {read.name: read for read in reads.values()})
 
 
@@ -1943,7 +1944,7 @@ def _sub_damping(model, instances, rules_, totals, groups, start: int, bound: St
         if iid not in signals:
             continue
         op, layer, ins = instances[iid]
-        g = replace(_total(signals.pop(iid)), below=bound.below)    # every part of one residue: one relative bound
+        g = replace(_total(signals.pop(iid)), below=bound.below, losses=bound.losses)  # one residue, one bound
         rule = rules_[iid]
         if op.param is not None and rule.gradient is not None:
             group = groups.get(model.key(op.param.name, layer))
