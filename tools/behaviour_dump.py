@@ -660,7 +660,11 @@ def optimizer_section() -> list[str]:
     def run(label, cfg, steps=5, betas=(0.9, 0.99), **kwargs):
         torch.manual_seed(0)
         params, groups = _engine_groups(cfg, betas)
-        opt = EngineOptimizer(groups, **kwargs)
+        try:
+            opt = EngineOptimizer(groups, **kwargs)
+        except ValueError as refused:       # a refused group is pinned as its refusal
+            out.append(f"{label}: refused: {refused}")
+            return
         for s in range(steps):
             _grads(params, s)
             opt.step()
