@@ -51,7 +51,7 @@ lemma gauss_exp_integral (α β m : ℝ) (σ2 : ℝ≥0) :
   have h := congrFun (mgf_fun_id_gaussianReal (μ := m) (v := σ2)) α
   simp only [mgf] at h
   simp_rw [Real.exp_add]
-  rw [integral_mul_const, h, ← Real.exp_add, ← Real.exp_add]
+  rw [integral_mul_const, h, ← Real.exp_add]
   congr 1
   ring
 
