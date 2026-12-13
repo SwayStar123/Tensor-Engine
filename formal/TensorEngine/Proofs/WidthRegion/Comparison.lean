@@ -85,11 +85,14 @@ private lemma lastMat_one (n : ℕ) (z : Fin (n + 1) → ℝ) : (lastMat n).mulV
 
 private lemma headMat_apply (n : ℕ) (z : Fin (n + 1) → ℝ) (j : Fin n) :
     (headMat n).mulVecLin z j = z j.castSucc - mHead n z := by
-  simp only [headMat, Matrix.mulVecLin_apply, Matrix.mulVec, dotProduct, Matrix.of_apply, mHead, sub_mul,
+  simp only [headMat, Matrix.mulVecLin_apply, Matrix.mulVec, dotProduct, Matrix.of_apply, sub_mul,
     Finset.sum_sub_distrib]
-  rw [Fin.sum_univ_castSucc]
-  simp [Finset.sum_div, div_eq_mul_inv, mul_comm, Fin.ext_iff]
-  trace_state
-  sorry
+  have hA : ∑ p : Fin (n + 1), (if p = j.castSucc then (1 : ℝ) else 0) * z p = z j.castSucc := by simp
+  have hB : ∑ p : Fin (n + 1), (if p.val < n then 1 / (n : ℝ) else 0) * z p = mHead n z := by
+    rw [Fin.sum_univ_castSucc]
+    simp only [mHead, Fin.coe_castSucc, Fin.is_lt, if_true, Fin.val_last, lt_self_iff_false, if_false,
+      zero_mul, add_zero, Finset.sum_div, one_div]
+    exact Finset.sum_congr rfl fun x _ => mul_comm _ _
+  rw [hA, hB]
 
 end TensorEngine.WidthRegion
