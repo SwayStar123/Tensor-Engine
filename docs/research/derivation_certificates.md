@@ -185,7 +185,7 @@ sum is read CLT from above only (`slicedSum true` reads both sides: a pair may c
 `Cert.coreUpperOnly`). A head split (a regroup: a row-major split of one axis) carries one-coordinate slices only,
 and two nontrivial class partitions never compose, so a class never outgrows the largest op's. A sum of pairwise uncorrelated addends (all
 but one flip alone: `Slices.uncorrelated`; `Primitive.sums_operands` or `adds_param` declare it) has exact scale its
-largest term (`Cert.exactOf`; an added zero-init parameter, the trusted `passes` field, leaves its input's): a nondegenerate read takes the form largest at x*, a non-lazy row is imposed at every
+largest term (`Cert.exactOf`; an added zero-init parameter, the trusted `passes` field, leaves its input's; an average decided from both sides, its values' operand's): a nondegenerate read takes the form largest at x*, a non-lazy row is imposed at every
 choice of the inputs' forms (`choices`). A sum whose addends may cancel (x - x) has none. A decided choice between branches that evaluate to the same terms, with no
 effects, is no read; the untaken branch's reads and claims stay (`branchesAgree_eval`: transformer's attend, a count
 the axis does not grow). An averaged count the engine reads coherent rests on `coherent averages` stated

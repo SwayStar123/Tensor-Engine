@@ -216,14 +216,17 @@ def inputExacts (known : List (String × Exact)) (g : GOp) : Checked (Option (Li
   pure (some (choices (inputs.map (·.1)), (inputs.flatMap (·.2)).eraseDups))
 
 /-- The exact-input reruns must themselves be attained, never just a divisor assumption. One form at every choice
-    of an op that adds nothing; or a sum of uncorrelated addends (`Cert.uncorrelatedSum`), whose square is its terms'
-    squares summed, so its scale is their largest (each term grows with its input, so a choice below the true one adds
-    no larger term). -/
+    of an op that adds nothing; an average the core decides from both sides (`Cert.coreAverage`), its values' scale; or
+    a sum of uncorrelated addends (`Cert.uncorrelatedSum`), whose square is its terms' squares summed, so its scale is
+    their largest (each term grows with its input, so a choice below the true one adds no larger term). -/
 def exactOf (c : Cert) (known : List (String × Exact)) (j : Nat) (g : GOp) : Exact := do
   if let some i := g.passes then
     -- x + 0 = x at init: the input's exact scale, no replay
     if !g.zero && !g.split then
       return ← (g.ins[i]?).elim (pure Option.none) (exactInput known)
+  -- an average decided from both sides has its values' scale (`Overlap.averageAt`): the values' exact scale, no replay
+  if c.coreAverage j == some true && !g.split && !(g.node c).zero then
+    return ← (g.ins[1]?).elim (pure Option.none) (exactInput known)
   let some (choices, ps) ← inputExacts known g | return Option.none
   if g.split || (g.node c).zero then return Option.none
   let some k := (recipeCalls c "F" j "forward").head? |

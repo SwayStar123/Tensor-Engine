@@ -946,6 +946,17 @@ def test_an_average_of_softmax_rows_over_width_free_keys_is_decided_by_the_core(
 
 
 @needs_core
+@pytest.mark.parametrize("dense_values", [False, True])
+def test_an_average_decided_from_both_sides_has_its_values_exact_scale(dense_values):
+    """`Cert.exactOf`: a lookup-built average (both sides) passes its values' exact scale on, so the norm of the
+    residual sum it joins is shown non-lazy; one over a dense input (above only) has none."""
+    emitted = certificate.emit(lambda: derive_for(_summed_attention(dense_values=dense_values), ADAM))[1]
+    verdicts = [v for r in certificate.check(emitted) for v in r.verdicts.values()]
+    refused = [v for v in verdicts if "covers ln_f through" in v and "without exact divisor inputs" in v]
+    assert bool(refused) == dense_values, verdicts
+
+
+@needs_core
 def test_attends_prune_over_unknowns_replays():
     """`pruneKept`: no replay of attend's prune over its values' unknowns, at its forward or exact scales, is refused
     for comparing an unknown."""

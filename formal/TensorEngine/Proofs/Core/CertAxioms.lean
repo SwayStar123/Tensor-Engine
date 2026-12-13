@@ -17,5 +17,6 @@ namespace TensorEngine.Core.Cert
 #print axioms entry_spec
 #print axioms certified_maximal
 #print axioms accepts_strict
+#print axioms exactOf_average
 
 end TensorEngine.Core.Cert

@@ -600,4 +600,11 @@ theorem certified_maximal (c : Cert) (k : ℕ) {step : Step} (hk : c.lp.steps[k]
   have hb := hmax.2 _ (List.idxOf_lt_length_of_mem hm) y feasible hfix
   simpa only [List.getElem_idxOf] using! hb
 
+/-- An average the core decides from both sides has its values' exact scale (`Overlap.averageAt`: its values' scale from
+    above and below), whatever its replay attains: the exact scale of its values' operand. -/
+theorem exactOf_average (c : Cert) (known : List (String × Exact)) (j : Nat) (g : GOp) (hp : g.passes = none)
+    (ha : c.coreAverage j = some true) (hs : g.split = false) (hz : (g.node c).zero = false) :
+    exactOf c known j g = (g.ins[1]?).elim (pure Option.none) (exactInput known) := by
+  simp [exactOf, hp, ha, hs, hz]
+
 end TensorEngine.Core.Cert
