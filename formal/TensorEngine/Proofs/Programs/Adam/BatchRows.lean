@@ -18,13 +18,8 @@ variable (c : Cfg)
 /-- The batch configuration of the Adam MLP: one input x_0 = (1) in dimension one. -/
 abbrev toBatch : AdamBatch.Cfg 1 := ⟨1, one_pos, c.act, c.dact, fun _ => c.dl, fun _ _ => 1, c.η, c.β₁, c.β₂, c.ε⟩
 
-/-- Outer functions of the batch program from those of the Adam MLP (histories flat, B = 1). -/
-def toB (Fs : OuterFns) : AdamBatch.OuterFns 1 := fun t _ x => Fs t fun r => x ⟨r, by have := r.isLt; omega⟩
-
-/-- Outer functions of the Adam MLP from those of the batch program. -/
+/-- Outer functions of the Adam MLP from those of the batch program (histories flat, B = 1). -/
 def ofB (Fs : AdamBatch.OuterFns 1) : OuterFns := fun t x => Fs t 0 fun r => x ⟨r, by have := r.isLt; omega⟩
-
-lemma ofB_toB (Fs : OuterFns) : ofB (toB Fs) = Fs := rfl
 
 lemma adS_toBatch {t : ℕ} (g : Fin t → ℝ) : AdamBatch.adS (toBatch c) g = adS c g := rfl
 
@@ -91,31 +86,31 @@ lemma phiRow_toBatch (k : ℕ) : AdamBatch.phiRow (toBatch c) k u z = phiRow c k
 lemma psiRow_toBatch (k : ℕ) : AdamBatch.psiRow (toBatch c) k u z = psiRow c k u z := by
   simp [AdamBatch.psiRow, psiRow, vv_toBatch, h2_toBatch]
 
-variable (Fs Gs : OuterFns)
+variable (Fs Gs : AdamBatch.OuterFns 1)
 
 lemma evIdeal_toBatch (m : ℕ → ℝ) (e : ℕ) :
-    AdamBatch.evIdeal (toBatch c) (toB Fs) (toB Gs) u m z e = evIdeal c Fs Gs u m z e := by
-  simp only [AdamBatch.evIdeal, evIdeal, AdamBatch.histD, AdamBatch.histX, toB, AdamBatch.tOf, AdamBatch.bOf,
+    AdamBatch.evIdeal (toBatch c) Fs Gs u m z e = evIdeal c (ofB Fs) (ofB Gs) u m z e := by
+  simp only [AdamBatch.evIdeal, evIdeal, ofB, AdamBatch.tOf, AdamBatch.bOf,
     toBatch_B, Nat.div_one, Nat.mod_one]
   split_ifs
   · rw [Nat.div_one]
-    exact congrArg (Fs (e / 3)) (funext fun r => dd_toBatch c u z r)
+    exact congrArg (Fs (e / 3) 0) (funext fun r => by simp only [AdamBatch.histD, toBatch_B, Nat.div_one, Nat.mod_one]; exact dd_toBatch c u z r)
   · simp
   · rw [Nat.div_one]
-    exact congrArg (Gs (e / 3)) (funext fun r => x1_toBatch c u z r)
+    exact congrArg (Gs (e / 3) 0) (funext fun r => by simp only [AdamBatch.histX, toBatch_B, Nat.div_one, Nat.mod_one]; exact x1_toBatch c u z r)
 
 lemma idealZ_toBatch (m : ℕ → ℝ) (e : ℕ) :
-    AdamBatch.idealZ (toBatch c) (toB Fs) (toB Gs) u m e = idealZ c Fs Gs u m e := by
+    AdamBatch.idealZ (toBatch c) Fs Gs u m e = idealZ c (ofB Fs) (ofB Gs) u m e := by
   induction e using Nat.strong_induction_on with
   | _ e ih =>
   rw [AdamBatch.idealZ_eq, idealZ_eq, evIdeal_toBatch]
-  exact evIdeal_congr Fs Gs _ _ _ _ _ _ e (fun _ _ => rfl) (fun _ _ => rfl) fun e' he => ih e' he
+  exact evIdeal_congr (ofB Fs) (ofB Gs) _ _ _ _ _ _ e (fun _ _ => rfl) (fun _ _ => rfl) fun e' he => ih e' he
 
-lemma idealPhi_toBatch (k : ℕ) : AdamBatch.idealPhi (toBatch c) (toB Fs) (toB Gs) k = idealPhi c Fs Gs k := by
+lemma idealPhi_toBatch (k : ℕ) : AdamBatch.idealPhi (toBatch c) Fs Gs k = idealPhi c (ofB Fs) (ofB Gs) k := by
   funext m u
   simp only [AdamBatch.idealPhi, idealPhi, phiRow_toBatch, funext (idealZ_toBatch c _ Fs Gs _)]
 
-lemma idealPsi_toBatch (k : ℕ) : AdamBatch.idealPsi (toBatch c) (toB Fs) (toB Gs) k = idealPsi c Fs Gs k := by
+lemma idealPsi_toBatch (k : ℕ) : AdamBatch.idealPsi (toBatch c) Fs Gs k = idealPsi c (ofB Fs) (ofB Gs) k := by
   funext m u
   simp only [AdamBatch.idealPsi, idealPsi, psiRow_toBatch, funext (idealZ_toBatch c _ Fs Gs _)]
 
