@@ -294,7 +294,7 @@ lemma fibre_bound (hvm : Measurable v) (hv : ∀ t, |v t| ≤ C * (1 + |t| ^ p))
         ENNReal.ofReal (K * R ^ (p * (2 * (s + 1))) / ((n : ℝ) + 1) ^ s) := by
   set c₁ : ℝ := (4 * ((s + 1 : ℕ) : ℝ)) ^ (2 * (s + 1)) * ((2 * C) ^ (2 * (s + 1)) *
     kap (p * (2 * (s + 1)))) / (ε / 2) ^ (2 * (s + 1)) with hc₁
-  set c₂ : ℝ := (8 * C / ε) ^ s * kap (p * s) with hc₂
+  set c₂ : ℝ := (2 * C * 4 / ε) ^ s * kap (p * s) with hc₂
   have hc₁0 : 0 ≤ c₁ := by
     have := kap_nonneg (p * (2 * (s + 1)))
     positivity
@@ -307,9 +307,17 @@ lemma fibre_bound (hvm : Measurable v) (hv : ∀ t, |v t| ≤ C * (1 + |t| ^ p))
   have hb : (0 : ℝ) < (n : ℝ) + 1 := by positivity
   have hraw := fibre_bound_raw hvm hv hC (s := s + 1) (Nat.succ_pos s) hε hn M V R hV hR s hΨ
   refine hraw.trans ?_
-  rw [← ENNReal.ofReal_mul (Real.sqrt_nonneg _), ← ENNReal.ofReal_add (by positivity) (by
+  have hB1 : 0 ≤ ((4 * ((s + 1 : ℕ) : ℝ)) ^ (2 * (s + 1)) *
+      ((2 * C) ^ (2 * (s + 1)) * R ^ (p * (2 * (s + 1))) * kap (p * (2 * (s + 1))))) /
+        ((ε / 2) ^ (2 * (s + 1)) * (n : ℝ) ^ (s + 1)) := by
+    have := kap_nonneg (p * (2 * (s + 1)))
+    have : 0 ≤ R := by linarith
+    positivity
+  have hB2 : 0 ≤ (2 * C * R ^ p) ^ s * kap (p * s) / (ε * ((n : ℝ) + 1) / 4) ^ s := by
     have := kap_nonneg (p * s)
-    positivity)]
+    have : 0 ≤ R := by linarith
+    positivity
+  rw [← ENNReal.ofReal_mul (Real.sqrt_nonneg _), ← ENNReal.ofReal_add (mul_nonneg (Real.sqrt_nonneg _) hB1) hB2]
   refine ENNReal.ofReal_le_ofReal ?_
   have hRp : R ^ (p * (2 * (s + 1))) = R ^ (p * (2 * (s + 1))) := rfl
   -- first term
@@ -336,9 +344,8 @@ lemma fibre_bound (hvm : Measurable v) (hv : ∀ t, |v t| ≤ C * (1 + |t| ^ p))
       pow_le_pow_right₀ hR1 (Nat.mul_le_mul_left p (by omega))
     have : (2 * C * R ^ p) ^ s * kap (p * s) / (ε * ((n : ℝ) + 1) / 4) ^ s =
         c₂ * R ^ (p * s) / ((n : ℝ) + 1) ^ s := by
-      rw [hc₂, mul_pow, ← pow_mul, div_pow, mul_pow]
+      rw [hc₂, mul_pow, ← pow_mul, div_pow, mul_pow, mul_pow, div_pow]
       field_simp
-      ring
     rw [this]
     exact div_le_div_of_nonneg_right (mul_le_mul_of_nonneg_left hRle hc₂0) (by positivity)
   calc _ ≤ c₁ * 2 ^ (s + 1) * R ^ (p * (2 * (s + 1))) / ((n : ℝ) + 1) ^ s +
