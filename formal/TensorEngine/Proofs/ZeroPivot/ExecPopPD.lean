@@ -77,10 +77,56 @@ lemma pop_gram_lower (h : Standing P K) {S : Finset ℕ} (hS : ∀ a ∈ S, a < 
         Finset.le_max' _ a (mem_filter.2 ⟨ha, hv⟩)
       have := pop_sq_lower h (fun a ha => (hS a ha).1) hmS hmax
       rw [← hqq] at this
-      exact lt_of_lt_of_le (mul_pos (pow_pos_of_ne_zero (mem_filter.1 hmT).2) (hS m hmS).2) this
-    sorry
+      exact lt_of_lt_of_le (mul_pos (sq_pos_of_ne_zero (mem_filter.1 hmT).2) (hS m hmS).2) this
+    have hsph : (Metric.sphere (0 : S → ℝ) 1).Nonempty := by
+      obtain ⟨a, ha⟩ := hne
+      refine ⟨Pi.single ⟨a, ha⟩ 1, ?_⟩
+      simp [Pi.norm_def]
+    obtain ⟨x, hx, hmin⟩ := (isCompact_sphere (0 : S → ℝ) 1).exists_isMinOn hsph hcont.continuousOn
+    have hlam0 : 0 < qq x := hpos x hx
+    have hcard : (0 : ℝ) < S.card := by exact_mod_cast hne.card_pos
+    refine ⟨qq x / S.card, div_pos hlam0 hcard, fun v => ?_⟩
+    let w : S → ℝ := fun a => v a
+    have hcombo : combo S v = combo S (ext w) := by
+      funext u
+      unfold combo
+      refine Finset.sum_congr rfl fun a ha => ?_
+      simp [ext, w, ha]
+    rw [hcombo, ← hqq]
+    by_cases hw0 : w = 0
+    · have : ∑ a ∈ S, v a ^ 2 = 0 := by
+        refine Finset.sum_eq_zero fun a ha => ?_
+        have := congrFun hw0 ⟨a, ha⟩
+        simp [w] at this
+        simp [this]
+      rw [this, mul_zero]
+      have : qq w = 0 := by simp [qq, hw0]
+      rw [this]
+    · have ht : 0 < ‖w‖ := norm_pos_iff.2 hw0
+      have hunit : ‖‖w‖⁻¹ • w‖ = 1 := by
+        rw [norm_smul, norm_inv, norm_norm, inv_mul_cancel₀ ht.ne']
+      have h1 : qq x ≤ qq (‖w‖⁻¹ • w) := hmin (by simpa using hunit)
+      have h2 : qq w = ‖w‖ ^ 2 * qq (‖w‖⁻¹ • w) := by
+        unfold qq
+        rw [Finset.mul_sum]
+        refine Finset.sum_congr rfl fun a _ => ?_
+        rw [Finset.mul_sum]
+        refine Finset.sum_congr rfl fun b _ => ?_
+        simp only [Pi.smul_apply, smul_eq_mul]
+        field_simp
+      have h3 : ∑ a ∈ S, v a ^ 2 ≤ S.card * ‖w‖ ^ 2 := by
+        calc ∑ a ∈ S, v a ^ 2 ≤ ∑ _a ∈ S, ‖w‖ ^ 2 := Finset.sum_le_sum fun a ha => by
+              have := norm_le_pi_norm w ⟨a, ha⟩
+              rw [← sq_abs]
+              exact pow_le_pow_left₀ (abs_nonneg _) (by simpa [w] using this) 2
+          _ = S.card * ‖w‖ ^ 2 := by simp
+      calc qq x / S.card * ∑ a ∈ S, v a ^ 2 ≤ qq x / S.card * (S.card * ‖w‖ ^ 2) :=
+            mul_le_mul_of_nonneg_left h3 (div_pos hlam0 hcard).le
+        _ = ‖w‖ ^ 2 * qq x := by field_simp
+        _ ≤ ‖w‖ ^ 2 * qq (‖w‖⁻¹ • w) := mul_le_mul_of_nonneg_left h1 (sq_nonneg _)
+        _ = qq w := h2.symm
   · refine ⟨1, one_pos, fun v => ?_⟩
-    rw [Finset.not_nonempty_iff_eq_empty.1 hne]
-    simp
+    rw [Finset.not_nonempty_iff_eq_empty.1 hne, Finset.sum_empty, mul_zero]
+    exact integral_nonneg fun _ => sq_nonneg _
 
 end TensorEngine.BorelFeedback
