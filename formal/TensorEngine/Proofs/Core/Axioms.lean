@@ -5,6 +5,7 @@ import TensorEngine.Proofs.Core.Gradient
 import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.Meaning
 import TensorEngine.Proofs.Core.MomentActs
+import TensorEngine.Proofs.Core.Overlap
 import TensorEngine.Proofs.Core.Parity
 import TensorEngine.Proofs.Core.Prune
 import TensorEngine.Proofs.Core.ReadsPull
@@ -177,6 +178,17 @@ namespace TensorEngine.Core.Coherence
 #print axioms initCoherent_decided
 
 end TensorEngine.Core.Coherence
+
+namespace TensorEngine.Core.Overlap
+
+#print axioms producerOf_sound
+#print axioms behind_sound
+#print axioms lookupGram_spec
+#print axioms gram_sound
+#print axioms shared_sound
+#print axioms decide_sound
+
+end TensorEngine.Core.Overlap
 
 namespace TensorEngine.Core.Slices
 

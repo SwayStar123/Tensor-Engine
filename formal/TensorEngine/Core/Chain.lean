@@ -4,6 +4,8 @@ import TensorEngine.Core.Pins
 
 namespace TensorEngine.Core.Cert
 
+open TensorEngine.Rules
+
 def settle (prior : List Solved) (c : Cert) : Solved :=
   let errs := errors c
   let recipe := unmet c
@@ -26,5 +28,13 @@ def answer (text : String) (whatIf : List String := []) : Except String String :
     let c := { (← parse block) with whatIf }
     pure { c with updated := attainedUpdates c }
   return "\nsolve\n".intercalate ((chain cs).map fun s => "\n".intercalate (report s))
+
+/-- The overlap decision (`Core/Overlap.lean`) of a bound graph's `op`, `stream` and `var` lines: `<output> <P^1/2's
+    exponent|_> <collision|_>` for each op it decides. -/
+def overlapAnswer (text : String) : Except String String := do
+  let c ← parse text
+  let render := fun (e : Option Exp) => (e.map Exp.toStr).getD "_"
+  pure ("\n".intercalate ((c.ops.zip c.overlaps).filterMap fun (g, d) => d.map fun d =>
+    s!"{Protocol.pctEncode g.out} {render d.overlap} {render d.collision}"))
 
 end TensorEngine.Core.Cert

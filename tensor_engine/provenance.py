@@ -62,7 +62,7 @@ from .errors import DerivationError, ScaleTooComplex, SearchExhausted, UnlinkedA
 from .exponents import ONE, Envelope, Mono, Scale, _groups, is_mono, message, mono_max
 from .bitmask import Registry
 from .graph import AVERAGED, DENSE, LAW_RHO, Dim, Graph, Op, Param, Tensor, along_scale, graph_inputs, total_size
-from .overlap import overlap
+from .overlap import decide
 from .param_geometry import is_lookup_input
 
 # ----- parity algebra (absent = even, -1 odd, 0 mixed) ------------------------------------------
@@ -955,7 +955,7 @@ class Correlated:
     ``repeated_ids``: through ids that may repeat, whose Gram stays Theta(1) where the values do not decorrelate
     (value_independence 0), which settles it; ``logits``: an across meeting's `Dependence.logits`, over ``count``;
     ``across``: a meeting only across positions (not at the same ones); ``overlap``: there, the exponent of P^1/2 of
-    its shared input (`overlap.overlap`), None where not derived; ``along``: (operand, dim) of a reading of one
+    its shared input (`overlap.decide`), None where not derived; ``along``: (operand, dim) of a reading of one
     operand's entries along a dim as uncorrelated; ``law_mean``: averaged terms that may share a mean across positions
     (`Dependence.means`), carried by the op's `Dependence.across_moment` rule through its inputs' law rho
     (`graph.LAW_RHO`)."""
@@ -1078,7 +1078,7 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                          "count^-beta (value_independence; position ids: count^-1); past it the operands meet only "
                          "through their maps' overlap, ~ max(1 / vocab, 1 / width): read coherent, exact along the count at a fixed "
                          "width past the crossover, an upper bound below it and where the width grows with the count "
-                         "(a rule reading the score-value covariance decides it where `overlap.overlap` derives P: "
+                         "(a rule reading the score-value covariance decides it where `overlap.decide` derives P: "
                          "every op from one normed shared input declares its carry, `Primitive.overlap_carry`)")
             across = dict(issue=issue, repeated_ids=repeats, count=averaged,
                           logits=None if dependence.logits is None else dependence.logits.name)
@@ -1092,7 +1092,7 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
             else:
                 record(f"reads {a.name} and {b.name} as uncorrelated across positions at init, but both read "
                        f"{_names(shared)}: the products of their covariances across positions do not cancel", shared,
-                       across=True, overlap=overlap(op), **across)
+                       across=True, overlap=core_overlaps(graph).get(op.output.name, (None, None))[0], **across)
             gram.append(op.output.name)
         means = tuple(op.inputs[i] for i in dependence.means)
         read_coherent = any(c.op == op.output.name and c.growing for c in found)   # one coherent record per average
@@ -1159,6 +1159,11 @@ def score_readers(graph: Graph) -> tuple[str, ...]:
     from .primitives import of
     return tuple(name for name in averages(graph)
                  if (rule_set := of(graph.tensors[name].producer).rule_set) is not None and rule_set.reads_logits)
+
+
+def core_overlaps(graph: Graph) -> dict[str, tuple[Mono | None, Mono | None]]:
+    """The core's overlap decision for ``graph`` (`overlap.decide`), once per graph within a `memoized` scope."""
+    return once_in_scope("overlaps", id(graph), graph, lambda: decide(graph))
 
 
 def across_overlaps(graph: Graph) -> tuple[tuple[str, Mono], ...]:

@@ -1,13 +1,16 @@
 """Overlaps read through exact carries (`Primitive.overlap_carry`): P36's score-value covariance of an average
 (claims.attention_score_scale_moment) and the Gram behind a self-contraction's off-diagonal scores
 (claims.keymask_hidden_diagonal) are read only where every op from the shared input declares that it carries the
-input's values and positions exactly; an op that declares nothing refuses, and the read stays stated."""
+input's values and positions exactly; an op that declares nothing refuses, and the read stays stated. The average's
+read is decided in the core from the carries `fields` writes (`Core/Overlap.lean`); the self-contraction's Gram by
+`gram` here."""
 from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum, auto
 from fractions import Fraction
 
+from . import core
 from .exponents import ONE, Mono
 from .graph import DENSE, Op, Tensor, total_size
 from .param_geometry import LOOKUP_ENCODINGS, lookup_ids
@@ -94,6 +97,11 @@ def _lookup(ids: Tensor, over: tuple) -> Mono | None:
     return rows * Fraction(1, 2) if p.le(rows) else None
 
 
+def _fixed(t: Tensor) -> bool:
+    """Whether ``t`` is a dense graph input of fixed size."""
+    return t.producer is None and t.encoding == DENSE and not any(t.size.get(axis) > 0 for axis in t.size.axes)
+
+
 def gram(t: Tensor, over: tuple) -> Mono | None:
     """The exponent of P^1/2, P = max(E[C^2], 1 / |over|) for C the normalised Gram across positions of ``t``'s
     rows over ``over``: a fresh lookup's rows (`_lookup`); a dense input of fixed size through fresh maps, of
@@ -102,49 +110,42 @@ def gram(t: Tensor, over: tuple) -> Mono | None:
         return _lookup(looked[0].inputs[0], over)
     while (mapped := producer(t, Role.MAP)) is not None:
         t = mapped[0].inputs[0]
-    t = through(t)
-    fixed = t.producer is None and t.encoding == DENSE and not any(t.size.get(axis) > 0 for axis in t.size.axes)
-    return ONE if fixed else None
+    return ONE if _fixed(through(t)) else None
 
 
-def _shared_input(op: Op) -> tuple[Tensor, tuple] | None:
-    """The average ``op``'s certified shared input H and contracted coordinates: its weights a row-normalised pairwise
-    contraction of two fresh maps of H, its values a third (distinct parameters, the same contracted coordinates, every
-    kept coordinate in place), H normed exactly over those coordinates, every op from H's Gram source declared; None
-    otherwise."""
-    if (carries := _declared(op)) is None or tuple(c.role for c in carries) != (Role.WEIGHTS, Role.VALUES):
-        return None
-    rows = producer(op.inputs[0], Role.ROWS)
-    scores = None if rows is None else producer(rows[0].inputs[0], Role.QUERIES, Role.KEYS)
-    if scores is None:
-        return None
-    pairs, _ = scores
-    maps = [producer(t, Role.MAP) for t in (*pairs.inputs, op.inputs[1])]
-    if None in maps or len({id(m.param) for m, _ in maps}) != 3 or len({c for _, (c,) in maps}) != 1:
-        return None
-    (carry,) = maps[0][1]
-    if contracted(pairs) is None:
-        return None
-    norms = [producer(m.inputs[0], Role.NORM) for m, _ in maps]
-    if None in norms or len({id(n) for n, _ in norms}) != 1:
-        return None
-    norm, (normed,) = norms[0]
-    if set(normed.axes) != set(carry.axes):
-        return None                         # P36's |h|^2 = n holds over the contracted coordinates only
-    return norm.inputs[0], tuple(norm.output.dims[a] for a in carry.axes)
+_LETTERS = {Role.SAME: "S", Role.LOOKUP: "L", Role.ROWS: "R", Role.WEIGHTS: "W", Role.VALUES: "V",
+            Role.NORM: "N", Role.QUERIES: "Q", Role.KEYS: "K", Role.MAP: "M"}
 
 
-def overlap(op: Op) -> Mono | None:
-    """P^1/2 of the certified shared input's Gram, absent where its law is underived.
+def _token(carry: Carry | None) -> str:
+    """One input's declared carry (`Core/CertData.lean`'s `roleOf`; `_`: undeclared)."""
+    if carry is None:
+        return "_"
+    letter, axes = _LETTERS[carry.role], ",".join(map(str, carry.axes)) or "-"
+    if carry.role is Role.MAP:
+        return f"{letter}:{axes}:{','.join('_' if k is None else str(k) for k in carry.kept) or '-'}"
+    return f"{letter}:{axes}" if carry.role in (Role.NORM, Role.QUERIES, Role.KEYS) else letter
 
-    This certifies the Gram only; the exact-output comparison also assumes `GAUSSIAN_SCORE_MOMENT_REGIME`.
-    """
-    shared = _shared_input(op)
-    return None if shared is None else gram(*shared)
+
+def fields(op: Op, enc=None) -> dict[str, str]:
+    """The overlap data of ``op``'s certificate line (`Core/Overlap.lean`'s `Data`): ``ov`` each input's carry; ``ovc``
+    a lookup's collision exponent (`_`: never); ``ovf`` the inputs that are dense graph inputs of fixed size; ``ovs`` a
+    norm's output dims' sizes."""
+    from .primitives import of
+    from .rulecheck_fields import mono, opt
+    carries = [of(op).overlap_carry(op, i) for i in range(len(op.inputs))]
+    roles = {c.role for c in carries if c is not None}
+    fixed = [_fixed(t) for t in op.inputs]
+    return {"ov": ";".join(map(_token, carries)) or "-",
+            "ovc": opt(_collision(op.inputs[0]), enc) if Role.LOOKUP in roles else "_",
+            "ovf": ";".join("1" if f else "0" for f in fixed) if any(fixed) else "-",
+            "ovs": ";".join(mono(d.size, enc) for d in op.output.dims) if Role.NORM in roles else "-"}
 
 
-def mean_collision(op: Op) -> Mono | None:
-    """The mean-square collision floor pi in m = w^T C w, through the same exact carries as P."""
-    shared = _shared_input(op)
-    looked = None if shared is None else producer(shared[0], Role.LOOKUP)
-    return None if looked is None else _collision(looked[0].inputs[0])
+def decide(graph) -> dict[str, tuple[Mono | None, Mono | None]]:
+    """The core's decision (`Core/Overlap.lean`) per average of ``graph`` reading its score-value covariance (P36): the
+    exponent of P^1/2 of its shared input's Gram (None: not derived) and its shared lookup's collision floor, under
+    the enclosing derivation's zero set; an average it cannot decide has no entry."""
+    from . import certificate, provenance
+    zero = provenance.zero_params(graph, (provenance.memoized_state() or {}).get("init", {}))
+    return core.overlaps("\n".join(certificate.overlap_lines(graph, zero)))

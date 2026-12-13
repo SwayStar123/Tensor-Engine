@@ -2646,6 +2646,9 @@ class Assumptions:
         P^1/2 of its input's Gram (P36, `provenance.GRAM_ACROSS_POSITIONS`). None (default): derived
         (`provenance.across_overlaps`); a tuple overrides it (an average not read coherent refuses).
         Exact-output reads retain the stated remainder and Gaussian head-bound hypotheses; the Gram is not their proof.
+    mean_collisions: per average whose shared input is a lookup of ids (`overlap.decide`), the exponent of the chance two
+        positions hold one id, which caps the mean term of its overlap read from below (`across_overlaps`). None
+        (default): derived by the core (`Core/Overlap.lean`); a tuple overrides it.
     held_selection: the change rules read every top-k selection held over the step, as conformance's measured passes
         execute them (`validate.HeldSelection`): no re-selection, so no flip term (claims.ROUTE_FLIP). Default: a step
         re-selects.
@@ -2679,6 +2682,7 @@ class Assumptions:
     fraction_steps: tuple[str, ...] = field(default=(), metadata={"names": "param"})
     init_coherent: tuple[tuple[Tensor, tuple[str, ...]], ...] | None = field(default=None, metadata={"names": "random"})
     across_overlaps: tuple[tuple[str, Mono], ...] | None = field(default=None, metadata={"names": "tensor"})
+    mean_collisions: tuple[tuple[str, Mono], ...] | None = field(default=None, metadata={"names": "tensor"})
     depth_tied: tuple[str, ...] | None = field(default=None, metadata={"names": "tensor"})
     copy_common: tuple[str, ...] | None = field(default=None, metadata={"names": "tensor"})
     grown_starts: tuple[str, ...] | None = field(default=None, metadata={"names": "tensor"})
@@ -2722,7 +2726,7 @@ class Assumptions:
             if any(not dims or not all(isinstance(d, str) for d in dims) for _, dims in entries):
                 raise ValueError("init_coherent entries name an output tensor and a nonempty tuple of dim names")
             put("init_coherent", entries)
-        for name in ("across_overlaps", "broadcast_means", "init_coherent"):    # one entry per output (as Lean reads)
+        for name in ("across_overlaps", "mean_collisions", "broadcast_means", "init_coherent"):    # one entry per output (as Lean reads)
             names = [getattr(output, "name", output) for output, _ in getattr(self, name) or ()]
             duplicates = sorted(output for output in set(names) if names.count(output) > 1)
             if duplicates:

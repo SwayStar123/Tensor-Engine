@@ -215,6 +215,8 @@ structure Own where
   lower : Bool := false
   /-- The core decides the op's init coherence (`Core/Coherence.lean`): its replay reads its sums CLT. -/
   coherent : Bool := false
+  /-- The core decides the op's score-value overlap and collision floor (`Core/Overlap.lean`): the replay reads them. -/
+  overlap : Bool := false
   /-- The op's floored-divisor branch rests on its stated per-op premise (`Cert.floorPremised`). -/
   floorPremised : Bool := false
   /-- The engine reads only the op's averaged count coherent, on its stated premise (`Cert.averagePremised`). -/
@@ -243,7 +245,7 @@ def Var.decided (env : Env) (own : Own) : Var → Option String
   | .share => some env.shareDecided
   | .broadcastMean => some "broadcast mean (Assumptions.broadcast_means)"
   | .acrossOverlap | .acrossEffectiveCount =>
-    some "across overlap (Assumptions.across_overlaps, overlap.mean_collision)"
+    if own.overlap then none else some "across overlap (Assumptions.across_overlaps, Assumptions.mean_collisions)"
   | .coherentSize => env.coherenceDecided own
   | _ => none
 
