@@ -79,14 +79,14 @@ lemma pop_gram_lower (h : Standing P K) {S : Finset ℕ} (hS : ∀ a ∈ S, a < 
       rw [← hqq] at this
       exact lt_of_lt_of_le (mul_pos (sq_pos_of_ne_zero (mem_filter.1 hmT).2) (hS m hmS).2) this
     have hsph : (Metric.sphere (0 : S → ℝ) 1).Nonempty := by
-      haveI : Nonempty S := hne.to_subtype
+      have : Nonempty S := hne.to_subtype
       exact NormedSpace.sphere_nonempty.2 zero_le_one
     obtain ⟨x, hx, hmin⟩ := (isCompact_sphere (0 : S → ℝ) 1).exists_isMinOn hsph hcont.continuousOn
     have hlam0 : 0 < qq x := hpos x hx
     have hcard : (0 : ℝ) < S.card := by exact_mod_cast hne.card_pos
     refine ⟨qq x / S.card, div_pos hlam0 hcard, fun v => ?_⟩
     let w : S → ℝ := fun a => v a
-    have hcombo : combo S v = combo S (ext w) := by
+    have hcombo : (combo S v : Row K → ℝ) = combo S (ext w) := by
       funext u
       unfold combo
       refine Finset.sum_congr rfl fun a ha => ?_
