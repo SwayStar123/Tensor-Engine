@@ -18,6 +18,9 @@ from tensor_engine.objectives import MSE
 from tests.plants import Plant
 
 CLEAN = "mu[b_h1]"      # certified strictly
+# The credit the solve-duals certificate's rows lack, accepted so each plant reaches the check it plants (credit has
+# its own: `uncredited_sound`, `tests/test_claim_credit.py`).
+CREDIT = frozenset({"credit propagation_split", "credit add_bound", "credit gain_delta"})
 
 
 def _stand_in(reply: str, accept: frozenset = frozenset(), solution: dict | None = None):
@@ -65,12 +68,12 @@ def _lookup_row() -> int:
 
 def _lookup_checked(enc: str):
     """lookup_mlp's certificate with its embedding's input declared ``enc``, as the bound lines of a derivation, in a
-    what-if (its decided reads accepted)."""
+    what-if (its decided reads and `CREDIT` accepted)."""
     e = _lookup_emitted()
     lines = [line.replace("enc=one_hot", enc) if line.startswith("op ") else line for line in e.text.split("\n")]
     bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
     emitted = certificate.Emitted("\n".join(lines), e.variables, bound, e.solution)
-    return certificate.check([emitted], certificate.DECIDED)[0]
+    return certificate.check([emitted], certificate.DECIDED | CREDIT)[0]
 
 
 def _lines() -> list[str]:
@@ -78,12 +81,13 @@ def _lines() -> list[str]:
 
 
 def _checked(lines: list[str], accept: frozenset = certificate.DECIDED, rebound: bool = False, of=_emitted):
-    """``lines`` checked as ``of()``'s; ``rebound``: as a derivation whose bound lines they are (their digest
-    recomputed)."""
+    """``lines`` checked as ``of()``'s, a what-if also accepting `CREDIT` (the strict check stays strict);
+    ``rebound``: as a derivation whose bound lines they are (their digest recomputed)."""
     e = of()
     bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)]) if rebound \
         else e.bound_digest
-    return certificate.check([certificate.Emitted("\n".join(lines), e.variables, bound, e.solution)], accept)[0]
+    emitted = certificate.Emitted("\n".join(lines), e.variables, bound, e.solution)
+    return certificate.check([emitted], accept | CREDIT if accept else accept)[0]
 
 
 def _index(name: str) -> int:
@@ -210,12 +214,11 @@ def missing() -> set[int]:
 
 def _missing(drop: set[int]):
     """Hole M1: rows ``drop`` left out under the same bound lines, the premises the rest of its rows rest on stated
-    (`UNSTATED`), checked in a what-if accepting `credit add_bound` (the rows left read it on the lower side)."""
+    (`UNSTATED`), checked in a what-if."""
     emitted = _without_rows(drop)
     text = emitted.text + "".join(f"\nstated {quote(p, safe='')}" for p in UNSTATED)
     bound = certificate.digest([line for line in text.split("\n") if line.startswith(certificate.BOUND)])
-    accept = certificate.DECIDED | {"credit add_bound"}
-    return certificate.check([replace(emitted, text=text, bound_digest=bound)], accept)[0]
+    return certificate.check([replace(emitted, text=text, bound_digest=bound)], certificate.DECIDED | CREDIT)[0]
 
 
 def _emitted_term(report) -> bool:
@@ -676,8 +679,9 @@ PLANTS = {
               silent=lambda r: _certified("mu[a]")(r) and all(
                   {"attained divisors at z", "unbuilt change independence"} <= set(ps) and
                   "attained divisors at b" not in ps for _, ps in r.reads.values()), core=True),
-        # the update-attainment decision reads the bound loss inputs: none, no update is shown attained
-        Plant(lambda: _op("loss", "0", frozenset(), op=7), lambda: _op("loss", "1", frozenset(), op=7),
+        # the update-attainment decision reads the bound loss inputs: none, no update is shown attained (decided reads
+        # refused, as in the strict check)
+        Plant(lambda: _op("loss", "0", CREDIT, op=7), lambda: _op("loss", "1", CREDIT, op=7),
               fired=_uncertified(CLEAN, "update as attained, decided by the engine"), silent=_certified(CLEAN),
               core=True),
         Plant(lambda: _gate(True), lambda: _gate(False),
