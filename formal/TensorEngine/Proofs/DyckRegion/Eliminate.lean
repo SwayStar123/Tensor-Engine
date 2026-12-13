@@ -72,9 +72,63 @@ lemma Usage.Pivot.Sim.opp {h : U.Pivot u B} {t s t₁ s₀ : ℕ} (ho : U.Opp t 
   rw [hc, ho.2]
   simp only [oppClass, hs.matTr.1, hs.matTr.2]
 
-lemma Usage.Pivot.reads_sim (h : U.Pivot u B) (c : ℕ → ℕ → ℝ) {k k₀ s : ℕ}
-    (hs : s ∈ (U.eliminate u B (c 0) h).reads k) (hk : h.Sim k k₀) :
+lemma Usage.Pivot.reads_sim (h : U.Pivot u B) (c : ℕ → ℝ) {k k₀ s : ℕ}
+    (hs : s ∈ (U.eliminate u B c h).reads k) (hk : h.Sim k k₀) :
     ∃ s₀, h.Sim s s₀ ∧ s₀ ∈ U.reads k₀ := by
-  sorry
+  by_cases hku : k = u
+  · simp [Usage.eliminate, hku] at hs
+  simp only [Usage.eliminate, hku, if_false, mem_union, mem_erase] at hs
+  rcases hk with rfl | ⟨hkB, rfl⟩
+  · rcases hs with ⟨_, hm⟩ | hs
+    · exact ⟨s, h.Sim.refl s, hm⟩
+    · split_ifs at hs with hu
+      · exact ⟨u, Or.inr ⟨hs, rfl⟩, hu⟩
+      · simp at hs
+  · rcases hs with ⟨_, hm⟩ | hs
+    · exact ⟨s, h.Sim.refl s, h.reads_le k hkB hm⟩
+    · split_ifs at hs with hu
+      · exact absurd (h.earlier k hkB) (by have := (U.causal k u hu).1; omega)
+      · simp at hs
+
+/-- A derivation of the eliminated usage is matched by one of the original through the pivot, with
+the same weight: a read of a block-mate becomes a read of `u`. -/
+theorem Usage.Pivot.derivation (h : U.Pivot u B) (c : ℕ → ℝ) {k r : ℕ}
+    (D' : Derivation (U.eliminate u B c h) k r) :
+    ∀ k₀, h.Sim k k₀ → ∃ r₀, h.Sim r r₀ ∧ ∃ D : Derivation U k₀ r₀,
+      ∀ n, D.weight U n = D'.weight (U.eliminate u B c h) n := by
+  induction D' with
+  | leaf hr =>
+    intro k₀ hk
+    obtain ⟨r₀, hr₀, hm⟩ := h.reads_sim c hr hk
+    exact ⟨r₀, hr₀, .leaf hm, fun n => by
+      rw [Derivation.weight_leaf, Derivation.weight_leaf]⟩
+  | @node k r s t hs ho D₁' D₂' ih₁ ih₂ =>
+    intro k₀ hk
+    obtain ⟨s₀, hss, hs₀⟩ := h.reads_sim c hs hk
+    obtain ⟨t₁, htt, D₁, hw₁⟩ := ih₁ s₀ hss
+    obtain ⟨r₀, hrr, D₂, hw₂⟩ := ih₂ t₁ htt
+    refine ⟨r₀, hrr, .node hs₀ (hss.opp ho htt D₁.lt) D₁ D₂, fun n => ?_⟩
+    rw [Derivation.weight_node, Derivation.weight_node, hw₁, hw₂, hss.edgeRatio]
+    rfl
+
+/-- Every refocusing tree of the eliminated usage is matched by a refocusing tree of the original
+with the same monomial. -/
+theorem Usage.Pivot.refocusing (h : U.Pivot u B) (c : ℕ → ℝ) {k r : ℕ}
+    (T' : Refocusing (U.eliminate u B c h) k r) :
+    ∃ r₀, h.Sim r r₀ ∧ ∃ T : Refocusing U k r₀,
+      ∀ n, T.monomial U n = T'.monomial (U.eliminate u B c h) n := by
+  obtain ⟨r₀, hr, D, hw⟩ := h.derivation c T'.derive k (h.Sim.refl k)
+  refine ⟨r₀, hr, ⟨hr.opp T'.root (h.Sim.refl k) D.lt, D⟩, fun n => ?_⟩
+  rw [Refocusing.monomial_eq, Refocusing.monomial_eq]
+  exact congrArg₂ _ rfl (hw n)
+
+/-- Lemma Z, region form: the Dyck region of the original usage lies in that of the eliminated one. -/
+theorem Usage.Pivot.dyck_region (h : U.Pivot u B) (c : ℕ → ℝ) (R : ℝ) (n : PosProfile C)
+    (hn : ∀ {k r : ℕ} (T : Refocusing U k r), T.monomial U n ≤ R) :
+    ∀ {k r : ℕ} (T' : Refocusing (U.eliminate u B c h) k r),
+      T'.monomial (U.eliminate u B c h) n ≤ R := by
+  intro k r T'
+  obtain ⟨_, _, T, hT⟩ := h.refocusing c T'
+  exact (hT n).symm ▸ hn T
 
 end TensorEngine.BorelFeedback.VarDim
