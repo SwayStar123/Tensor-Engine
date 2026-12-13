@@ -110,7 +110,7 @@ lemma classB_raw (hhm : Measurable h) (hvm : Measurable v) (hh : ∀ t, |h t| �
     refine (measure_mono hsub).trans ((measure_union_le _ _).trans (add_le_add ?_ ?_))
     · exact class_tail (v := fun x => x * h x) (by have := hhm; fun_prop) (growth_mean hh) hs hθ ha
     · exact class_tail (v := fun x => h x ^ 2) (hhm.pow_const 2) (growth_sq_h hh) hs hθ ha
-  exact add_le_add_right hGc _
+  exact add_le_add hGc le_rfl
 
 end
 
