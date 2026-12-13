@@ -34,12 +34,15 @@ def showInstr : Instr → String
   | .sub i j => s!"sub {{i}} {{j}}"
   | .mul i j => s!"mul {{i}} {{j}}"
   | .neg i => s!"neg {{i}}"
+  | .abs i => s!"abs {{i}}"
   | .sq i => s!"sq {{i}}"
   | .inv i => s!"inv {{i}}"
   | .sqrt i => s!"sqrt {{i}}"
   | .exp i => s!"exp {{i}}"
   | .tanh i => s!"tanh {{i}}"
   | .erf i => s!"erf {{i}}"
+  | .sin i => s!"sin {{i}}"
+  | .softplus i => s!"softplus {{i}}"
 
 def fmtL (l : List Ival) : String := " ".intercalate (l.map fmt)
 
