@@ -30,7 +30,7 @@ from tensor_engine.fixpoint import Unsolved, check_monotone
 from tensor_engine.graph import AVERAGED, SUMMED, Reduction
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.model_zoo.models import mlp, transformer
-from tensor_engine.onset import DegenerateInit, onset
+from tensor_engine.onset import DegenerateInit, onset, rows_recur
 from tensor_engine.param_geometry import Share, param_geometry
 from tensor_engine.primitives import (PRIMITIVES, check_forward_homogeneity, check_rule_sets, of,
                                       forward_homogeneity_theorem)
@@ -863,7 +863,17 @@ def _copied_ranking(copied: bool, zero: bool = False) -> Graph:
     return g
 
 
+def _normed_rows(encoding: str = "one_hot", growing: bool = False) -> bool:
+    """`rows_recur` at M of u -> M -> norm -> loss (Model C's norm input; u over a growing dim where ``growing``)."""
+    g = Graph()
+    u = g.input("u", g.dim("u", width=int(growing)), encoding=encoding)
+    g.loss(g.norm(g.linear(u, g.dim("d", width=1), "M"), "norm", gain=False), CROSS_ENTROPY)
+    return rows_recur(g, "M")
+
+
 STRUCTURE = {
+    "tensor_engine.onset:rows_recur": (Plant(lambda: _normed_rows("dense"), _normed_rows),
+                                       Plant(lambda: _normed_rows(growing=True), _normed_rows)),
     "tensor_engine.onset:Onset.check": (
         Plant(lambda: onset(_saddle()), lambda: onset(_saddle(False)), raises=DegenerateInit),
         Plant(lambda: onset(_copied_ranking(True)), lambda: onset(_copied_ranking(False)), raises=DegenerateInit),

@@ -192,6 +192,13 @@ def test_hermite_coefficients_of_an_activation_nonzero_at_zero_are_read_unscaled
     assert c0[0] <= Fraction(1, 2) <= c0[1]
 
 
+def test_a_small_rms_sigmoid_correlation_is_certified_tight():
+    """Hermite reads are centred on fn(0) (`_centre`), so sigmoid's 1/2 offset no longer sets the refinement tolerance:
+    at the V4.1 gate's input RMS the correlation enclosure is certified within the core's tolerance (it was refused)."""
+    lo, hi = act_corr_bound("sigmoid", 0.0057442, 0.0039)
+    assert 0 < lo <= hi <= 1 and hi - lo < 1e-9, (float(lo), float(hi))
+
+
 def _hermite_reference(fn, r, k):
     """E fn(rZ) He_k(Z) to 30 digits (mpmath, the program's real semantics)."""
     b, out = _program(fn)

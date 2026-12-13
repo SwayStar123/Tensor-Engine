@@ -359,6 +359,7 @@ formal/TensorEngine/Axioms/Decay.lean
 formal/TensorEngine/Axioms/DepthMix.lean
 formal/TensorEngine/Axioms/DepthRay.lean
 formal/TensorEngine/Axioms/Dropout.lean
+formal/TensorEngine/Axioms/DyckRegion.lean
 formal/TensorEngine/Axioms/Elementwise.lean
 formal/TensorEngine/Axioms/ErfBridge.lean
 formal/TensorEngine/Axioms/FilterKernels.lean
@@ -455,6 +456,7 @@ formal/TensorEngine/Axioms/ZeroPivotNoGo.lean
 formal/TensorEngine/BroadMathlibImports.txt
 formal/TensorEngine/Core/Api.lean
 formal/TensorEngine/Core/Attained.lean
+formal/TensorEngine/Core/Box.lean
 formal/TensorEngine/Core/Cell.lean
 formal/TensorEngine/Core/Cert.lean
 formal/TensorEngine/Core/CertData.lean
@@ -543,6 +545,7 @@ formal/TensorEngine/Generated/DepthMix.lean
 formal/TensorEngine/Generated/DepthRay.lean
 formal/TensorEngine/Generated/Desiderata.lean
 formal/TensorEngine/Generated/Dropout.lean
+formal/TensorEngine/Generated/DyckRegion.lean
 formal/TensorEngine/Generated/Elementwise.lean
 formal/TensorEngine/Generated/ErfBridge.lean
 formal/TensorEngine/Generated/FilterKernels.lean
@@ -1479,6 +1482,7 @@ formal/TensorEngine/Proofs/Composition3/ReuseRound3.lean
 formal/TensorEngine/Proofs/Composition3/StepsBound.lean
 formal/TensorEngine/Proofs/Compression.lean
 formal/TensorEngine/Proofs/Core/Axioms.lean
+formal/TensorEngine/Proofs/Core/Box.lean
 formal/TensorEngine/Proofs/Core/Cell.lean
 formal/TensorEngine/Proofs/Core/Cert.lean
 formal/TensorEngine/Proofs/Core/CertAxioms.lean
@@ -1582,6 +1586,12 @@ formal/TensorEngine/Proofs/DiscreteGronwall.lean
 formal/TensorEngine/Proofs/Dropout.lean
 formal/TensorEngine/Proofs/Dropout/Basic.lean
 formal/TensorEngine/Proofs/Dropout/Pair.lean
+formal/TensorEngine/Proofs/DyckRegion.lean
+formal/TensorEngine/Proofs/DyckRegion/Eliminate.lean
+formal/TensorEngine/Proofs/DyckRegion/EliminateRun.lean
+formal/TensorEngine/Proofs/DyckRegion/PathSum.lean
+formal/TensorEngine/Proofs/DyckRegion/PrimitiveBlock.lean
+formal/TensorEngine/Proofs/DyckRegion/Unfold.lean
 formal/TensorEngine/Proofs/Elementwise.lean
 formal/TensorEngine/Proofs/ElementwiseBasic.lean
 formal/TensorEngine/Proofs/ElementwiseClaims.lean
@@ -4239,6 +4249,7 @@ tensor_engine/claims/decay.py
 tensor_engine/claims/depth_ray.py
 tensor_engine/claims/depthmix.py
 tensor_engine/claims/dropout.py
+tensor_engine/claims/dyck_region.py
 tensor_engine/claims/elementwise.py
 tensor_engine/claims/erf_bridge.py
 tensor_engine/claims/filter_kernels.py
