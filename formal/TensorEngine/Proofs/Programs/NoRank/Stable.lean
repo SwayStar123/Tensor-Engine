@@ -40,40 +40,18 @@ lemma bddInProb_ms_xin_stable {K : ℕ}
   have hGk := GenX.good_frozen mat tr σ hφS hψS hk.le
   have cols := Stab.cols_restrict mat tr (fun _ _ => GenX.xM σ (GenX.phiFrozen mat tr σ φ ψ K) ψ)
     (fun _ _ => GenX.xM σ φ ψ) hk.le fun s _ => hcl s
-  have hmk : ∀ b ≤ k, CvP (fun n => matsLaw M n)
-      (fun n Ws => GenX.momF ψ (GenX.gvarsT mat tr (GenX.xM σ φ ψ) n k Ws) b) (GenX.momStar mat tr σ φ ψ K b) := by
-    intro b hb
-    have e : ∀ (n : ℕ) (Ws : Idx M n → ℝ), GenX.momF ψ (GenX.gvarsT mat tr (GenX.xM σ φ ψ) n k Ws) b
-        = GenX.momF ψ (GenX.gvarsT mat tr (GenX.xM σ φ ψ) n K Ws) b := fun n Ws => by
-      rw [← GenX.gvarsT_restrictD mat tr (GenX.xM σ φ ψ) hk.le Ws]
-      exact GenX.momF_restrict ψ _ hk.le b hb
-    simp_rw [e]
-    exact hm b (hb.trans hk.le)
   have h := (hφS k hk).2 _ _ hGk (fun n Ws => GenX.gvarsT mat tr (GenX.xM σ φ ψ) n k Ws)
     (fun n Ws (c : Fin k) => GenX.momF ψ (GenX.gvarsT mat tr (GenX.xM σ φ ψ) n k Ws) c) cols
-    fun c => hmk c c.isLt.le
+    fun c => CvP.congr (fun _ W =>
+      (ProgramsAS.momF_gvarsT_restrict mat tr σ φ ψ hk.le W c c.isLt.le).symm) (hm c (c.isLt.trans hk).le)
   -- the executed input is close to the frozen input in mean square
   have hd := Stab.msToZero_comm.1 (GenX.msToZero_xin_close mat tr σ (fun _ _ => φ) (fun _ _ => ψ) hk h)
   -- the frozen input has a convergent mean square
   have hF := hGk.cvp (F := fun u => (σ k * φ k (fun c : Fin k => GenX.momStar mat tr σ φ ψ K c) u) ^ 2)
     (GenX.plx_sq ((GenX.plx_const (σ k)).mul (hφS k hk).plx))
-  have hFb : Stab.BddInProb fun n Ws => Stab.ms (GenX.xin (GenX.xM σ (GenX.phiFrozen mat tr σ φ ψ K) ψ)
-      (GenX.gvarsT mat tr (GenX.xM σ (GenX.phiFrozen mat tr σ φ ψ K) ψ) n k Ws) k) :=
-    Stab.bddInProb_of_tendsto _ fun ε hε => by
-      simpa [Stab.ms, GenX.xin_frozen mat tr σ hk] using hF ε hε
-  have hdb : Stab.BddInProb fun n Ws => Stab.ms (GenX.xin (GenX.xM σ φ ψ)
-      (GenX.gvarsT mat tr (GenX.xM σ φ ψ) n k Ws) k - GenX.xin (GenX.xM σ (GenX.phiFrozen mat tr σ φ ψ K) ψ)
-        (GenX.gvarsT mat tr (GenX.xM σ (GenX.phiFrozen mat tr σ φ ψ K) ψ) n k Ws) k) :=
-    Stab.bddInProb_of_tendsto 0 fun ε hε => by
-      simpa [abs_of_nonneg (Stab.ms_nonneg _)] using hd ε hε
-  refine Tight.mono (Eventually.of_forall fun n Ws => ?_)
-    ((hFb.const_mul (a := 2) zero_le_two).add (hdb.const_mul (a := 2) zero_le_two))
-  have := Stab.ms_add_le (GenX.xin (GenX.xM σ (GenX.phiFrozen mat tr σ φ ψ K) ψ)
-      (GenX.gvarsT mat tr (GenX.xM σ (GenX.phiFrozen mat tr σ φ ψ K) ψ) n k Ws) k)
-    (GenX.xin (GenX.xM σ φ ψ) (GenX.gvarsT mat tr (GenX.xM σ φ ψ) n k Ws) k
-      - GenX.xin (GenX.xM σ (GenX.phiFrozen mat tr σ φ ψ K) ψ)
-        (GenX.gvarsT mat tr (GenX.xM σ (GenX.phiFrozen mat tr σ φ ψ K) ψ) n k Ws) k)
-  rwa [add_sub_cancel] at this
+  refine InProb.MsBdd.of_close hd ?_
+  simpa only [InProb.MsBdd, Stab.ms, ProgramsAS.xin_self, GenX.phiFrozen, ite_eq_left hk] using
+    Stab.bddInProb_of_tendsto _ hF
 
 /-- **The stable master theorem at every degree for programs using each matrix in one orientation**, with no rank
     and no moment hypothesis; the input map is assumed measurable (not implied by stability at one moment vector,
