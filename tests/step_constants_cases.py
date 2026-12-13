@@ -6,7 +6,7 @@ import math
 import numpy as np
 import torch
 
-from tensor_engine.objectives import CROSS_ENTROPY
+from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine import ADAM, Graph, Mono, derive_for, parameterize
 from tensor_engine.assumptions import DataLaw
 from tensor_engine.step_constants import step_constants
@@ -211,6 +211,22 @@ def _law(uses=8, rows=16, cols=16):
 def _head(g):
     vocab, d = g.dim("vocab"), g.dim("d", width=1)
     return vocab, d, g.norm(g.linear(g.input("tokens", vocab), d, "embed"), "ln", gain=False)
+
+
+TWO_HEADS_BASE = {"in": 16, "d": 32, "a": 8, "b": 4}
+SUMMED_MSE = Objective("mse", "sum", "mean", "mean")      # in absolute counts as executed (`validate._objective`)
+
+
+def two_heads(shared: bool, second=CROSS_ENTROPY):
+    """Two loss inputs on a dense input: heads ``a`` (cross-entropy) and ``b`` (``second``) reading one tanh trunk
+    (``shared``) or a trunk each (disjoint parameters)."""
+    g = Graph()
+    i, d, a, b = g.dim("in"), g.dim("d", width=1), g.dim("a"), g.dim("b")
+    x = g.input("x", i, encoding="dense")
+    trunks = [g.act(g.linear(x, d, f"W_{k}"), "tanh", name=f"h_{k}") for k in (("h",) if shared else ("a", "b"))]
+    g.loss(g.linear(trunks[0], a, "head_a"), CROSS_ENTROPY)
+    g.loss(g.linear(trunks[-1], b, "head_b"), second)
+    return g
 
 
 def _expand_graph():

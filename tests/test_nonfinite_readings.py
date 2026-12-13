@@ -98,9 +98,10 @@ def test_a_nan_loss_gradient_is_not_called_zero(monkeypatch):
     record = validate._record_pass
 
     def nan_gradient(*args, **kwargs):
-        logits, rec, t_out = record(*args, **kwargs)
-        rec[t_out.name][0].grad.fill_(math.nan)
-        return logits, rec, t_out
+        outputs, rec, targets = record(*args, **kwargs)
+        (t,) = targets
+        rec[t.name][0].grad.fill_(math.nan)
+        return outputs, rec, targets
     monkeypatch.setattr(validate, "_record_pass", nan_gradient)
     with pytest.raises(UnsupportedMeasurementError, match="loss gradient's norm measured nan"):
         validate.measure_first_step(dropout_mlp(), ADAM, BASE, {}, batch=4, seq=4, groups={"readout": ["W_out"]})

@@ -6,11 +6,12 @@ carrying per-use factors (`Stat.gated`) is refused: its step is an expectation o
 
 * Forward: each op's init statistics (RMS, cross-position correlation: `Primitive.predict`; mean absolute value and the
   rest of its first-step rule: `Primitive.first_step`) from its inputs'.
-* Backward: the mean square of every gradient from the loss (its objective's law at the boundary, times its seed:
+* Backward: the mean square of every gradient from each loss input (its objective's law at the boundary, times its seed:
   `constants.cross_entropy_gradient_ms` for a cross-entropy, 4 (ms(y) + ms(targets)) for a squared error) back through
   each op's `StepRule.backward`; gradients of a tensor read by several ops add in mean square (their paths are
-  uncorrelated at init). A feature slice's zero padding gives its gradient a per-coordinate scale fixed across uses
-  (`Stat.profile`), which the gradient law reads per row.
+  uncorrelated at init), as do several loss inputs' cotangents (`SUMMED_LOSS_COTANGENTS`). A feature slice's zero
+  padding gives its gradient a per-coordinate scale fixed across uses (`Stat.profile`), which the gradient law reads per
+  row.
 * Parameter: each parameter use reports the law of its summed gradient (`GradientLaw`: G_ij = k Sum_u delta_ui x_uj over K
   uses, Gaussian given the forward values), and its transform (`Transform.first_step`) the first-order gain
   <G, T(G)> and the step size ||T(G)||_F per unit lr. A parameter on a normalised sphere takes steps of length lr
@@ -62,8 +63,8 @@ import numpy as np
 from scipy.special import gammaln
 
 from . import constants
-from .assumptions import (FIRST_STEP_COHERENCE_RATIOS, GAUSSIAN_BACKWARD_LAW, USE_TRACE_ROUNDING, DataLaw,
-                          SpectralProbe, Stated)
+from .assumptions import (FIRST_STEP_COHERENCE_RATIOS, GAUSSIAN_BACKWARD_LAW, SUMMED_LOSS_COTANGENTS,
+                          USE_TRACE_ROUNDING, DataLaw, SpectralProbe, Stated)
 from . import init_law, measurable
 from .along import INDEPENDENT, Along, structured
 from .exponents import ONE, Mono
@@ -178,6 +179,8 @@ class Stat:
     # a parameter's gradient only: the Jacobian's Gram matrix across uses, the i.i.d.-law sweep's signal covariance (None:
     # ``uses``); intermediate gradients carry none, so merges and position maps need not combine it
     gram: Uses | None = field(default=None, compare=False, repr=False)
+    # a parameter's gradient only, as ``gram``: the loss inputs whose cotangents reach it (`LossRead`)
+    losses: tuple = field(default=(), compare=False, repr=False)
     # the eigenvalues of the second-moment matrix of its feature vectors, descending (`assumptions.SpectralProbe`); None: flat
     spectrum: object = field(default=None, compare=False, repr=False)
     # Number of positions represented by ``uses``. This is distinct from the loss/query length for tensors on a
@@ -734,18 +737,23 @@ def sign_function_space(rows: float, sigma: float, ell: Sequence[float], v: int)
     return mean, rows * (rows - 1) * c ** 2 * sigma ** 2 * ell[v] ** 2 / norm_sq + rows * sigma ** 2
 
 
-def population_gradient(sc: "StepContext", g: Stat, energy_derivative: float, multiplier: float) -> float:
+def population_gradient(g: Stat, energy_derivative: float, multiplier: float) -> float:
     """The mean over the targets of a parameter entry's gradient at init: the loss gradient's mean is p - pi, not 0
     (`_loss_stat`), and with the logits' dependence on the op's output y through a Jacobian J (entries of mean square
     sigma_J^2 per unit loss gradient, J^T J ~ V sigma_J^2 on the outputs) and the softmax linearised at its uniform point, the
-    mean of y's backward signal is sigma_J^2 y / R (R: `StepContext.loss_rows` over its `loss_seed`): the gradient of
-    the expected loss is that of (sigma_J^2 / 2R) Sum_u |y_u|^2. A cross-entropy's softmax: other laws raise.
+    mean of y's backward signal is sigma_J^2 y / R (R: the loss's rows over its seed, `LossRead`): the gradient of
+    the expected loss is that of (sigma_J^2 / 2R) Sum_u |y_u|^2. One cross-entropy reaching ``g`` (`Stat.losses`):
+    other laws raise, as do several loss inputs, whose summed signal does not separate their Jacobians.
     ``energy_derivative``: d Sum_u |y_u|^2 / d theta_entry / 2 at init (an op's own rule: for a lerp's weight, the skip path's
     energy, -K ms(a) per output coordinate it scales); ``multiplier``: the parameter's forward multiplier."""
-    if sc.law != "cross_entropy":
-        raise FirstStepRefused(f"a population gradient under law {sc.law!r}: its linearisation reads a softmax")
-    rows = sc.loss_rows / sc.loss_seed
-    sigma2 = g.rms ** 2 * rows ** 2 / sc.loss_energy if sc.loss_energy else 0.0
+    if len(g.losses) != 1:
+        raise FirstStepRefused(f"a population gradient of a signal from the loss inputs {[t.name for t in g.losses]}: "
+                               "its linearisation reads one loss's softmax and Jacobian")
+    (loss,) = g.losses
+    if loss.law != "cross_entropy":
+        raise FirstStepRefused(f"a population gradient under law {loss.law!r}: its linearisation reads a softmax")
+    rows = loss.rows / loss.seed
+    sigma2 = g.rms ** 2 * rows ** 2 / loss.energy if loss.energy else 0.0
     return multiplier * sigma2 * energy_derivative / rows
 
 
@@ -885,10 +893,6 @@ class StepContext:
     coherent: frozenset[str] = frozenset()              # sums over copies read coherent at init (`coherent_copy_sums`)
     bounded: Mapping[str, Stated] = field(default_factory=dict)  # of those, sums over copies not identical: a bound
     token_probs: Sequence[float] | None = None          # unigram probabilities of a one-hot token input (None: uniform)
-    loss_energy: float = 0.0                            # E |p - onehot|^2 of one use (`_loss_stat`'s energy)
-    loss_rows: int = 1                                  # the loss's rows, batch x its positions: the mean loss's divisor
-    loss_seed: float | None = None                      # its objective's seed at the shape (`objectives.at_shape`)
-    law: str | None = None                              # its objective's law (`objectives.law`); None: not read
     stated: dict = field(default_factory=dict)          # the assumptions the rules applied (`state`), in order
     graph_inputs: dict = field(default_factory=dict)    # graph input tensor -> its statistics
     overridden_inputs: frozenset[str] = frozenset()      # graph inputs supplied through input_stats
@@ -1183,7 +1187,7 @@ def muon_rank_cap_range(law: GradientLaw, steps: int = NEWTON_SCHULZ_STEPS,
     """The bracket lo sqrt(#{d_j >= delta^2}) <= ||NS(G)||_F <= hi sqrt(rank G) of claim `muon_rank_cap` (any gradient;
     the lower bound needs its ``steps``, else 0), d_j = (s_j / (||G||_F + eps))^2, ``steps`` and ``eps`` by default
     `newton_schulz.orthogonalise`'s, on `gradient_spectrum`'s draw. Its ||G||_F is sqrt(`law.grad_f2()`), the executed
-    gradient's norm: the backward is seeded with the mean loss's gradient (loss_ms = raw / (loss_rows D)^2, as
+    gradient's norm: the backward is seeded with the mean loss's gradient (`LossRead.ms`, as
     `torch_model.loss_fn`), so eps is added in its units."""
     hi, lo, delta = (float(MUON_RANK_CAP.value(k)) for k in ("hi", "lo", "delta"))
     s, frob = gradient_spectrum(law)
@@ -1311,11 +1315,25 @@ def drawn_action(law: GradientLaw, transform, betas) -> float:
 # ----- the composition -------------------------------------------------------------------------------------------------
 
 @dataclass(frozen=True)
+class LossRead:
+    """One loss input's cotangent at the shape: its objective law, classes V, ``rows`` K (batch x its positions: the mean
+    loss's divisor), objective ``seed`` (`objectives.at_shape`), the gradient's mean square per logit and use ``ms``, and
+    ``energy`` E |p - onehot|^2 of one use before the mean's normalisation (`_loss_stat`)."""
+    name: str
+    law: str
+    classes: int
+    rows: int
+    seed: float
+    ms: float
+    energy: float
+
+
+@dataclass(frozen=True)
 class ParamStep:
     """One parameter's first step per unit BASE lr: ``lr`` the engine's per-parameter lr factor, ``response`` its transform's
     step on its gradient law, ``sphere`` whether it is kept on a normalised sphere (the step then has length lr ||W||_F),
     ``jacobian_ms``: sigma_J^2, the mean square of the loss-gradient-to-parameter-output Jacobian per unit loss gradient
-    (so a backward signal has mean square sigma_J^2 |l|^2)."""
+    (so a backward signal has mean square sigma_J^2 |l|^2; None: several loss inputs reach it, ``losses``)."""
     name: str
     layer: int
     law: GradientLaw
@@ -1323,14 +1341,15 @@ class ParamStep:
     lr: float
     sphere: bool
     transform: str
-    jacobian_ms: float = 0.0
+    jacobian_ms: float | None = 0.0
     action_ratio: float = 1.0
     mixed: bool = False                 # the Jacobian to the logits is a random matrix (False: the identity, e.g. a readout)
     share: float = 1.0                  # correlation between two uses' Jacobians to the logits (`Stat.share`)
     coherence: Coherence | None = None
     spectral: bool = False              # the transform is U f(S) V^T (`Transform.spectral`)
-    logit_moment: float = 1.0           # V tr(H^2) / tr(H)^2 of the Gram matrix H of its Jacobian to the logits (`logit_moment`)
+    logit_moment: float | None = 1.0    # V tr(H^2) / tr(H)^2 of the Gram matrix H of its Jacobian to the logits (`logit_moment`)
     anisotropic: bool = False           # that Jacobian passed a random map (`Stat.inv_width` > 0): logit_moment reads a ratio
+    losses: tuple[str, ...] = ()        # the loss inputs whose cotangents reach it
 
     @property
     def coupling(self) -> float:
@@ -1413,25 +1432,20 @@ class ParamStep:
 
 @dataclass
 class StepConstants:
-    """The result: every parameter use's first step, the forward / backward statistics and the loss gradient's statistics:
-    ``loss_gradient_ms`` the mean square of the cross-entropy gradient per logit and use (the mean loss over the batch and
-    positions), ``classes`` the logits V, ``loss_rows`` the uses the loss reads (batch x the logits' positions)."""
+    """The result: every parameter use's first step, the forward / backward statistics and each loss input's cotangent
+    (``losses``, by name: `LossRead`)."""
     params: dict[tuple[str, int], ParamStep]
     forward: dict[str, list[Stat]] = field(default_factory=dict)
     backward: dict[str, list[float]] = field(default_factory=dict)
-    loss_gradient_ms: float = 0.0
     batch: int = 1
     seq_len: int = 1
-    classes: int = 1
     data: DataLaw = field(default_factory=DataLaw)
     input_laws: Mapping[str, Stat] = field(default_factory=dict)
     validation_probe: bool = False
     theory: StepConstants | None = field(default=None, repr=False)
     overridden_inputs: frozenset[str] = field(default_factory=frozenset)
     betas: tuple[float, float] = field(kw_only=True)        # the betas the first steps were rendered at
-    loss_rows: int = field(kw_only=True)
-    loss_seed: float = field(kw_only=True)      # the loss's objective seed at the shape (`StepContext`)
-    law: str = field(kw_only=True)              # the loss's objective law (`StepContext`)
+    losses: dict[str, LossRead] = field(kw_only=True)
     init_stated: tuple[Stated, ...] = ()         # what the init law's limits assume (`init_law.stated`)
     rules_stated: tuple[Stated, ...] = ()        # the assumptions the first-step rules applied (`StepContext.state`)
 
@@ -1466,12 +1480,17 @@ class StepConstants:
                        "step reads them")
         return self.data.statements() + self.rules_stated + ratios + inputs + probes + self.init_stated + (betas,)
 
-    @property
-    def uses(self) -> float:
-        return float(self.loss_rows)
-
     def _selected(self, names):
         return [p for key, p in self.params.items() if names is None or key[0] in names]
+
+    def loss(self, names=None) -> LossRead:
+        """The one loss input whose logits the parameters ``names`` (default all) move: refused where they reach several
+        (a function-space reading is over one loss's logits)."""
+        reached = {n for p in self._selected(names) for n in p.losses} or set(self.losses)
+        if len(reached) != 1:
+            raise FirstStepRefused(f"a function-space reading of a step reaching the loss inputs {sorted(reached)}: "
+                                   "it reads one loss's logits")
+        return self.losses[reached.pop()]
 
     def gain(self, names=None) -> float:
         """Total first-order loss decrease per unit base lr of the parameters ``names`` (default all)."""
@@ -1479,10 +1498,10 @@ class StepConstants:
 
     def function_space(self, names=None) -> dict[str, float]:
         """The function-space step of the parameters ``names`` stepped together, per unit base lr, over the K uses and V
-        logits of the batch. ``gain``: the first-order loss decrease. ``aligned`` = gain / ||dL/df||: the part of the
-        change of the logits along -dL/df (exact to first order, `first_step_descent`; validated). ``rms``: the RMS of
-        the whole change over uses and logits, from the aligned part and the incoherent parts of the parameters
-        (`ParamStep.incoherent`: independent uses; a LOWER bound where the uses are correlated, which they are across
+        logits of the batch of the one loss input they reach (`loss`). ``gain``: the first-order loss decrease.
+        ``aligned`` = gain / ||dL/df||: the part of the change of the logits along -dL/df (exact to first order,
+        `first_step_descent`; validated). ``rms``: the RMS of the whole change over uses and logits, from the aligned
+        part and the incoherent parts of the parameters (`ParamStep.incoherent`: independent uses; a LOWER bound where the uses are correlated, which they are across
         positions and for repeated inputs: measured up to 3x low for matrices that feed attention or are fed by repeated
         tokens, 0.9 for the readout and the vector parameters). ``curvature``: the Gauss-Newton second-order term of the
         loss along the step, per unit lr squared, at the logits the gain reads (the mean cross-entropy's Hessian on them
@@ -1491,10 +1510,10 @@ class StepConstants:
         squared error's is 2 s / K, so 2 V s rms^2; a lower bound on that term, as rms is. ``greedy``: gain / curvature,
         the lr that minimises this quadratic model: the best one-step lr of the group alone, an upper bound by the same
         lower bound (the dropped term dL/df . d2f[u, u] has either sign)."""
-        params = self._selected(names)
-        k, v = self.uses, self.classes
+        params, loss = self._selected(names), self.loss(names)
+        k, v = float(loss.rows), loss.classes
         gain = sum(p.gain for p in params)
-        grad_sq = k * v * self.loss_gradient_ms                          # ||dL/df||^2 over the batch
+        grad_sq = k * v * loss.ms                                        # ||dL/df||^2 over the batch
         aligned_sq = gain ** 2 / grad_sq if grad_sq else 0.0
         # the coherent part: parameters with a random Jacobian add their aligned changes and the parts shared by all uses
         # (aligned energy x shared_factor), along H l rather than l itself: H, the Gram matrix of the Jacobian to the logits,
@@ -1518,11 +1537,11 @@ class StepConstants:
         # the seed s multiplies the gradient (its mean square by s^2) and the Hessian: a squared error's is 2 s / K per
         # use; a cross-entropy's (diag p - pp') s / K, E |p|^2 from the loss gradient's mean square per use,
         # (E |p|^2 - 2 / V + 1) / V (`cross_entropy_gradient_ms`)
-        if self.law == "mse":
-            curvature = 2 * v * rms_sq * self.loss_seed
+        if loss.law == "mse":
+            curvature = 2 * v * rms_sq * loss.seed
         else:
-            p_sq = v * self.loss_gradient_ms * (self.loss_rows / self.loss_seed) ** 2 - 1 + 2 / v
-            curvature = (1 - p_sq) * rms_sq * self.loss_seed if v > 1 else 0.0
+            p_sq = v * loss.ms * (loss.rows / loss.seed) ** 2 - 1 + 2 / v
+            curvature = (1 - p_sq) * rms_sq * loss.seed if v > 1 else 0.0
         return dict(gain=gain, aligned=math.sqrt(aligned_sq), rms=math.sqrt(rms_sq), curvature=curvature,
                     greedy=gain / curvature if curvature else math.inf)
 
@@ -1579,19 +1598,20 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
     unknown = input_stats.keys() - input_names
     if unknown:
         raise ValueError(f"unknown graph input names in input_stats: {sorted(unknown)}")
-    if len(graph.loss_inputs) != 1:
-        raise FirstStepRefused("first-step coefficients compose one loss input; none exist for a graph with several")
-    (t,) = graph.loss_inputs
-    law = objective_law(graph, t)
-    if law not in ("cross_entropy", "mse"):
-        raise FirstStepRefused(f"first-step coefficients of loss input {t.name} under law {law!r}: its moments are "
-                               "derived for cross_entropy and mse")
-    if pairwise_contractions(t):
-        raise FirstStepRefused(f"first-step coefficients of the pairwise (query, key) loss input {t.name}: its "
-                               "cross-entropy over the keys has no derived gradient law")
-    if law == "cross_entropy" and ctx.numel(t.dims) == 1:
-        raise FirstStepRefused(f"first-step coefficients of loss input {t.name}: cross-entropy over one class has an "
-                               "identically zero gradient, so there is no first step")
+    if len(graph.loss_inputs) > 1 and data.targets is not None:
+        raise FirstStepRefused("first-step coefficients of several loss inputs under a skewed target law: each loss's "
+                               "gradient then has a shared part, whose cross term between the losses is not derived")
+    laws = {t: objective_law(graph, t) for t in graph.loss_inputs}
+    for t, law in laws.items():
+        if law not in ("cross_entropy", "mse"):
+            raise FirstStepRefused(f"first-step coefficients of loss input {t.name} under law {law!r}: its moments "
+                                   "are derived for cross_entropy and mse")
+        if pairwise_contractions(t):
+            raise FirstStepRefused(f"first-step coefficients of the pairwise (query, key) loss input {t.name}: its "
+                                   "cross-entropy over the keys has no derived gradient law")
+        if law == "cross_entropy" and ctx.numel(t.dims) == 1:
+            raise FirstStepRefused(f"first-step coefficients of loss input {t.name}: cross-entropy over one class has "
+                                   "an identically zero gradient, so there is no first step")
     tracked = frozenset(name for name, flag in gradient_tracked(graph).items() if flag)
     with scoped(model.derivation_init):
         bounded = {c.site: coherent_copies_stated(c) for c in copy_sums(graph) if c.site in model.bounded_copies}
@@ -1601,8 +1621,9 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
                                                             base_betas=betas)}
 
     sc = StepContext(ctx, batch, seq_len, tracked=tracked, coherent=model.coherent_copies, bounded=bounded,
-                     token_probs=data.tokens, facts=facts, overridden_inputs=overridden_inputs, law=law)
-    composed = _compose(model, instances, state[t], sc, input_stats, data, probe, groups, base_lr)
+                     token_probs=data.tokens, facts=facts, overridden_inputs=overridden_inputs)
+    composed = _compose(model, instances, {state[t]: (t, law) for t, law in laws.items()}, sc, input_stats, data,
+                        probe, groups, base_lr)
     for entry in composed.entries.values():
         _law_entries(entry.op, entry.law, entry.transform.entrywise)
     out = {key: entry.step(key, entry.law, sc) for key, entry in composed.entries.items()}
@@ -1610,10 +1631,10 @@ def step_constants(model, optimizer, *, betas: tuple[float, float], batch: int =
                        if not is_lookup_input(t) or t.name in input_stats}
     theory = None if probe is None else step_constants(model, optimizer, betas=betas, batch=batch, seq_len=seq_len,
                                                        data=data, base_lr=base_lr, input_stats=input_stats)
-    return StepConstants(out, composed.forward, composed.backward, composed.loss_ms, batch, seq_len, composed.classes,
-                         data, reported_inputs, probe is not None, theory, overridden_inputs=overridden_inputs,
+    return StepConstants(out, composed.forward, composed.backward, batch, seq_len, data, reported_inputs,
+                         probe is not None, theory, overridden_inputs=overridden_inputs,
                          init_stated=init_law.stated(model.ctx.init_law, model.graph), rules_stated=tuple(sc.stated),
-                         betas=tuple(betas), loss_rows=sc.loss_rows, loss_seed=sc.loss_seed, law=sc.law)
+                         betas=tuple(betas), losses=composed.losses)
 
 
 @dataclass(frozen=True)
@@ -1625,11 +1646,12 @@ class _Entry:
     betas: object
     lr: float
     sphere: bool
-    jacobian: float
+    jacobian: float | None
     mixed: bool
     share: float
-    logit_moment: float
+    logit_moment: float | None
     anisotropic: bool
+    losses: tuple[str, ...]
 
     def response(self, law: GradientLaw, sc: StepContext) -> tuple[StepResponse, float]:
         """The transform's first step on ``law`` and its action ratio (a step read on a draw states it in ``sc``)."""
@@ -1640,20 +1662,19 @@ class _Entry:
         response, ratio = self.response(law, sc)
         return ParamStep(key[0], key[1], law, response, self.lr, self.sphere, self.transform.name, self.jacobian, ratio,
                          self.mixed, self.share, law.coherence, self.transform.spectral, self.logit_moment,
-                         self.anisotropic)
+                         self.anisotropic, self.losses)
 
 
 @dataclass(frozen=True)
 class _Composition:
     """One composition of the first step through the graph: its context, input laws, forward statistics, backward mean
-    squares, each parameter use's `_Entry`, the loss gradient's mean square and the logits' count."""
+    squares, each parameter use's `_Entry` and each loss input's `LossRead`."""
     sc: StepContext
     inputs: dict
     forward: dict[str, list[Stat]]
     backward: dict[str, list[float]]
     entries: dict[tuple[str, int], _Entry]
-    loss_ms: float
-    classes: int
+    losses: dict[str, LossRead]
 
 
 def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataLaw, probe, groups,
@@ -1687,34 +1708,22 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
         stats.append(stat)
         rules_.append(rule)
         forward.setdefault(op.output.name, []).append(stat)
-    classes = ctx.numel(instances[logits][0].output.dims)
-    logit_stat = stats[logits]
-    sc.loss_rows = sc.batch * (sc.seq_len if logit_stat.positions is None else logit_stat.positions)
-    sc.loss_seed = objective_at_shape(model.graph, instances[logits][0].output, classes,
-                                      sc.loss_rows // sc.batch, sc.batch)
-    rows = sc.loss_rows / sc.loss_seed
-    if sc.law == "mse":
-        sc.state(data.mse_targets())
-        raw = 4 * (logit_stat.rms ** 2 + data.gaussian_target_rms ** 2)      # E (2 (y - t))^2 per entry
+    reads, loss_stats = {}, {}
+    for iid, (t, law) in logits.items():
+        reads[iid], loss_stats[iid] = _loss_read(model.graph, t, law, stats[iid], sc, data)
+    if len({read.rows for read in reads.values()}) > 1:
+        raise FirstStepRefused(f"first-step coefficients of loss inputs of different rows "
+                               f"{ {read.name: read.rows for read in reads.values()} }: the mean loss's divisor "
+                               "is ambiguous (`validate._mean`)")
 
-        def loss_stat(uses):
-            return _mse_stat(raw / rows ** 2, rows, logit_stat, data.gaussian_target_rms, uses)
-    else:
-        raw = constants.cross_entropy_gradient_ms(classes, logit_stat.rms)
-
-        def loss_stat(uses):
-            # claim `cross_entropy_uniform_gradient`: mean |p - onehot(y)| per class is 2 (V - 1) / V^2 whatever p
-            return _loss_stat(classes, raw / rows ** 2, rows, logit_stat.positions,
-                              None if uses is None else data.targets, classes * raw,
-                              None if uses is None else logit_stat, uses)
-    loss_ms = raw / rows ** 2
-    seed = loss_stat(sc.uses_of(logit_stat))
-    sc.loss_energy = classes * raw
-
-    def sweep(seed_stat: Stat) -> list[Stat]:
-        """The gradient statistics of every op instance's output, from the loss backwards."""
+    def sweep(seeds: Mapping[int, Stat]) -> tuple[list[Stat], list[frozenset[int]]]:
+        """The gradient statistics of every op instance's output from the loss inputs' ``seeds`` backwards, and the loss
+        inputs each one's nonzero gradient comes from."""
         grads: list[list[Stat]] = [[] for _ in instances]
-        grads[logits].append(seed_stat)
+        reach: list[set[int]] = [set() for _ in instances]
+        for iid, seed in seeds.items():
+            grads[iid].append(seed)
+            reach[iid].add(iid)
         totals: list[Stat] = []
         for iid in range(len(instances) - 1, -1, -1):
             op, layer, ins = instances[iid]
@@ -1726,15 +1735,19 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
                 if i is not None:
                     grads[i].append(gi if rules_[iid].structured else
                                     replace(gi, along=None if structured(g.along) else INDEPENDENT, **UNPROJECTED))
-        return totals[::-1]
-    totals = sweep(seed)
+                    if gi.rms > 0.0:
+                        reach[i] |= reach[iid]
+        return totals[::-1], [frozenset(r) for r in reach]
+    seeds = {iid: loss_stat(sc.uses_of(stats[iid])) for iid, loss_stat in loss_stats.items()}
+    totals, reach = sweep(seeds)
+    if any(len(r) > 1 for r in reach):
+        sc.state(SUMMED_LOSS_COTANGENTS)
     # the Jacobian's Gram matrix across uses is the backward structure of an i.i.d. loss gradient; it differs from the signals'
     # when the targets' law is skewed (the signals then share a part)
-    iid_seed = loss_stat(None)
-    grams = sweep(iid_seed) if (seed.rho > 0 or seed.rho_across > 0) else totals
+    correlated = any(seed.rho > 0 or seed.rho_across > 0 for seed in seeds.values())
+    grams = sweep({iid: loss_stat(None) for iid, loss_stat in loss_stats.items()})[0] if correlated else totals
     entries: dict[tuple[str, int], _Entry] = {}
     backward: dict[str, list[float]] = {}
-    loss_unit = loss_ms * classes                       # |l|^2 of one use: a backward signal has mean square sigma_J^2 |l|^2
     for iid in range(len(instances) - 1, -1, -1):
         op, layer, ins = instances[iid]
         g = totals[iid]
@@ -1749,20 +1762,51 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
             group = groups.get(model.key(op.param.name, layer))
             if group is None:                    # frozen
                 continue
-            law = rule.gradient(replace(g, gram=grams[iid].uses if grams is not totals else None,
+            losses = tuple(reads[i] for i in sorted(reach[iid]))
+            law = rule.gradient(replace(g, gram=grams[iid].uses if grams is not totals else None, losses=losses,
                                         spectrum=None if probe is None else probe.backward.get((op.output.name, layer))))
             if group["step"] == "tangent":
                 raise FirstStepRefused(f"{op.param.name}: a tangent step's first step is not its transform's "
                                           "(`Transform.first_step`)")
             transform = group["transform"]
-            jacobian = g.rms ** 2 * model.op_scale.get((op, layer), 1.0) ** 2 / loss_unit if loss_unit else 0.0
+            # one loss's |l|^2 of one use: a backward signal has mean square sigma_J^2 |l|^2 (several: not separated)
+            single = losses[0] if len(losses) == 1 else None
+            jacobian, moment = None, None
+            if single is not None:
+                unit = single.ms * single.classes
+                jacobian = g.rms ** 2 * model.op_scale.get((op, layer), 1.0) ** 2 / unit if unit else 0.0
+                moment = logit_moment(g, single.classes)
             if law.delta.coupled is not None and not transform.entrywise:
                 raise FirstStepRefused(f"{op.param.name}: a gradient coupled to its input (`Stat.coupled`) under "
                                        f"{transform.name}: its coherent part's spectrum is not derived, only its energy")
             entries[key] = _Entry(op, law, transform, group["betas"], group["lr"] / base_lr,
                                   bool(group["sphere"]) and group["step"] == "normalized", jacobian, g.mixed, g.share,
-                                  logit_moment(g, classes) if g.mixed else 1.0, g.mixed and g.inv_width > 0.0)
-    return _Composition(sc, inputs, forward, backward, entries, loss_ms, classes)
+                                  moment if g.mixed else 1.0, g.mixed and g.inv_width > 0.0,
+                                  tuple(read.name for read in losses))
+    return _Composition(sc, inputs, forward, backward, entries, {read.name: read for read in reads.values()})
+
+
+def _loss_read(graph, t, law: str, logit_stat: Stat, sc: StepContext, data: DataLaw) -> tuple[LossRead, Callable]:
+    """Loss input ``t``'s `LossRead` and its cotangent's statistics given its logits' use structure (None: i.i.d.)."""
+    classes = sc.ctx.numel(t.dims)
+    rows = sc.batch * sc.extent(logit_stat)
+    seed = objective_at_shape(graph, t, classes, rows // sc.batch, sc.batch)
+    per = rows / seed
+    if law == "mse":
+        sc.state(data.mse_targets())
+        raw = 4 * (logit_stat.rms ** 2 + data.gaussian_target_rms ** 2)      # E (2 (y - t))^2 per entry
+
+        def loss_stat(uses):
+            return _mse_stat(raw / per ** 2, per, logit_stat, data.gaussian_target_rms, uses)
+    else:
+        raw = constants.cross_entropy_gradient_ms(classes, logit_stat.rms)
+
+        def loss_stat(uses):
+            # claim `cross_entropy_uniform_gradient`: mean |p - onehot(y)| per class is 2 (V - 1) / V^2 whatever p
+            return _loss_stat(classes, raw / per ** 2, per, logit_stat.positions,
+                              None if uses is None else data.targets, classes * raw,
+                              None if uses is None else logit_stat, uses)
+    return LossRead(t.name, law, classes, rows, seed, raw / per ** 2, classes * raw), loss_stat
 
 
 def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, layer) -> tuple[StepRule, Stat]:

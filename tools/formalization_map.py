@@ -379,6 +379,9 @@ ASSUMPTION_DISPOSITIONS = {
     "its derived scale through training, and 0 < lr wd < 1",
     "first-step coherence ratios": "conditional modelling assumption, not proved: ratio-of-expectations closures and "
     "the matrix Daleckii-Krein step of the first-step diagnostics",
+    "summed loss cotangents": "conditional modelling assumption, not proved — two loss inputs' cotangents meeting at a "
+    "tensor add in mean square: the overlap of their population parts is read as 0 (exact on disjoint paths and at "
+    "vanishing logits)",
     "write/erasure path noncancellation": "conditional modelling assumption — the two gradient paths are bounded "
     "separately (dk^2 <= 2 (write^2 + erase^2)); their noncancellation is not derived",
     "loss reads every output entry": "diagnostic convention, not proved, documented in the liveness module docstring (`liveness.LOSS_READS_ALL`, not reported per result): the default roots (a loss ignoring an entry would make more entries dead); checked against autograd with random roots",

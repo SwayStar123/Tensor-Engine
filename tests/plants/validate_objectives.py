@@ -73,7 +73,7 @@ def _held(law=CROSS_ENTROPY, data=None) -> V._HeldObjective:
 
 def _targets(law=CROSS_ENTROPY, data=None):
     g, _ = _boundary(law)
-    return V.draw_targets(g, data, LOGITS, 2, 3)
+    return V.draw_targets(g, data, [LOGITS], 2, 3)
 
 
 TARGETS = DataLaw(gaussian_target_rms=1.0)

@@ -333,7 +333,7 @@ def test_first_step_constants_bind_the_mse_law_in_absolute_counts():
                                    data=TARGETS) for f in ("mean", "sum")}
     spaces = {f: c.function_space() for f, c in constants.items()}
     v, v0, ratio = 32, BASE_SIZES["hidden"], 4
-    assert constants["mean"].loss_gradient_ms == pytest.approx(constants["sum"].loss_gradient_ms / v ** 2, rel=1e-12)
+    assert constants["mean"].loss().ms == pytest.approx(constants["sum"].loss().ms / v ** 2, rel=1e-12)
     assert spaces["mean"]["gain"] == pytest.approx(spaces["sum"]["gain"] * ratio / v ** 2, rel=1e-12)
     assert spaces["mean"]["curvature"] == pytest.approx(spaces["sum"]["curvature"] * ratio ** 2 / v ** 3, rel=1e-12)
     assert spaces["mean"]["greedy"] == pytest.approx(spaces["sum"]["greedy"] * v0, rel=1e-12)
@@ -342,8 +342,8 @@ def test_first_step_constants_bind_the_mse_law_in_absolute_counts():
     (t,) = model.graph.loss_inputs
     predicted = constants["mean"].forward[t.name][0].rms ** 2
     law = 4 / (rows * v) ** 2
-    assert constants["mean"].loss_gradient_ms == pytest.approx(law * (predicted + TARGETS.gaussian_target_rms ** 2),
-                                                               rel=1e-12)
+    assert constants["mean"].loss().ms == pytest.approx(law * (predicted + TARGETS.gaussian_target_rms ** 2),
+                                                         rel=1e-12)
     misses = []         # per seed: the executed gradient's ms minus the law at the executed ms(y)
     for seed in range(200):
         torch.manual_seed(seed)
@@ -354,7 +354,7 @@ def test_first_step_constants_bind_the_mse_law_in_absolute_counts():
         misses.append(y.grad.double().square().mean().item() - law * (ms_y + TARGETS.gaussian_target_rms ** 2))
     assert abs(np.mean(misses)) <= bands.mean(misses)
     ce = step_constants(_models(CROSS_ENTROPY), SGD, betas=(0.9, 0.99), batch=4)
-    assert ce.law == "cross_entropy" and ce.loss_gradient_ms != pytest.approx(constants["sum"].loss_gradient_ms)
+    assert ce.loss().law == "cross_entropy" and ce.loss().ms != pytest.approx(constants["sum"].loss().ms)
     fixed = _hand_built(Objective("mse", None, "mean", "mean"), lambda g: g.dim("out"))     # derives undeclared
     derivation = derive_for(fixed, SGD)
     model = GraphModel(fixed, derivation, parameterize(derivation, SGD),

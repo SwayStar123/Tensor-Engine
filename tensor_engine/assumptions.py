@@ -1954,6 +1954,13 @@ FIRST_STEP_COHERENCE_RATIOS = Stated(
     "not proved, not exact at a fixed number of uses.",
     consequence=("step_function_space_coherent", "readout_coherence"))
 
+SUMMED_LOSS_COTANGENTS = Stated(
+    "summed loss cotangents",
+    "Two loss inputs' cotangents meet at a tensor (the loss is their sum; each draws its own targets): their gradients' "
+    "cross term there is E[(p_a - E y_a)^T M (p_b - E y_b)] (M the two Jacobians' product), the overlap of their "
+    "population parts, read as 0, as one loss's uses are at uniform targets; so they add in mean square. Exact where "
+    "their paths share no tensor and at vanishing logits.")
+
 
 # stated by the concat primitive (its training backward)
 INPUT_PROPORTIONAL_UPDATE = Stated(

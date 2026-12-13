@@ -49,7 +49,7 @@ def _offset_rule(x, c):
     op = graph.offset(graph.input("a", width, encoding="dense"), "off", value=c).producer
     ctx = SimpleNamespace(size=lambda dim: 4, numel=lambda dims: 4 ** len(dims), init_scale=lambda op: 1.0,
                           multiplier=lambda op: 1.0, init_op=None, base_std={}, unit=True)
-    sc = StepContext(ctx, batch=2, seq_len=3, tracked=frozenset(), law="cross_entropy", loss_seed=1.0)
+    sc = StepContext(ctx, batch=2, seq_len=3, tracked=frozenset())
     return PRIMITIVES["offset"].first_step(op, [x], None, sc)
 
 

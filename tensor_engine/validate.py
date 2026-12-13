@@ -6396,16 +6396,17 @@ first_step_alignment.checks = CHECKS[first_step_alignment.__name__]
 class StepMeasure:
     """One seed's first step, measured: per parameter use (name, layer) the first-order loss decrease per unit base lr
     (``gain`` = <G, -dW> / eta, exact), the gradient's l1 norm and squared Frobenius norm, the step's Frobenius norm
-    per unit lr; per group of parameters the function-space change of the logits for a step of that group alone:
-    ``aligned`` (the part along -dL/df, per unit lr, divided by |dL/df|), ``rms`` (RMS of the whole change over
-    positions and logits, per unit lr); and the loss gradient's mean square per logit."""
+    per unit lr; per group of parameters the function-space change of the logits for a step of that group alone (one
+    loss input's): ``aligned`` (the part along -dL/df, per unit lr, divided by |dL/df|), ``rms`` (RMS of the whole change
+    over positions and logits, per unit lr); and the summed loss's gradient mean square per entry of each loss input, by
+    name."""
     gain: dict
     grad_l1: dict
     grad_f2: dict
     step_fro: dict
     aligned: dict
     rms: dict
-    loss_gradient_ms: float
+    loss_gradient_ms: dict
 
 
 def draw_inputs(model, batch: int, T: int, data=None) -> dict:
@@ -6462,43 +6463,48 @@ def _model_and_inputs(graph, optimizer, base: dict, ratios: Mapping, *, batch: i
 
 
 def _record_pass(graph, model, inputs, *, batch: int, seq: int, data) -> tuple:
-    """One recorded forward and backward pass on random targets (``data``'s laws; the mean loss, `mean_loss`):
-    (logits, recording, loss input), the recording holding every activation with its gradient."""
-    (logits,), rec = model(None, record=True, retain_grad=True, inputs=inputs)
-    (t_out,) = graph.loss_inputs
-    mean_loss(graph, [logits], draw_targets(graph, data, logits, batch, seq), batch, model.shape.ratios).backward()
-    return logits, rec, t_out
+    """One recorded forward and backward pass on random targets (``data``'s laws, each loss input's own, `draw_targets`;
+    the summed mean loss, `_mean`): (each loss input's value, recording, targets), the recording holding every
+    activation with its gradient."""
+    outputs, rec = model(None, record=True, retain_grad=True, inputs=inputs)
+    targets = draw_targets(graph, data, outputs, batch, seq)
+    _mean(graph, outputs, batch, lambda t, y: _objective(graph, t, y, targets[t], batch), model.shape.ratios).backward()
+    return outputs, rec, targets
 
 
 def _backward_pass(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, seq: int, seed: int,
                    base_depth: dict | None, data, derivation: Derivation | None, init_independent_of,
                    init_law: InitLaw | str = InitLaw.GAUSSIAN) -> tuple:
-    """`_model_and_inputs` and one `_record_pass`: (model, inputs, logits, recording, loss input)."""
+    """`_model_and_inputs` and one `_record_pass`: (model, inputs, outputs, recording, targets)."""
     model, inputs = _model_and_inputs(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seed,
                                       base_depth=base_depth, data=data, derivation=derivation,
                                       init_independent_of=init_independent_of, init_law=init_law)
     return (model, inputs, *_record_pass(graph, model, inputs, batch=batch, seq=seq, data=data))
 
 
-def draw_targets(graph, data, logits: torch.Tensor, batch: int, seq: int) -> torch.Tensor | None:
-    """Random targets for the loss input's law (`objectives.law`): (batch, seq) classes from ``data.targets`` (uniform
-    over the logits' last dim by default) for a cross-entropy, real ones of the logits' shape and ``data``'s declared
-    RMS for a squared error, none for the value; a supplied law's are not drawn."""
-    (t,) = graph.loss_inputs
-    law = objective_law(graph, t)
-    if law == "mse":
-        if data is None:
-            raise ValueError("a squared error reads its targets' law: pass a DataLaw(gaussian_target_rms=...)")
-        data.mse_targets()
-        return torch.randn(logits.shape, dtype=logits.dtype) * data.gaussian_target_rms
-    if law == "value":
-        return None
-    if law != "cross_entropy":
-        raise UnsupportedMeasurementError(f"{t.name}: a supplied cotangent law's targets are not drawn")
-    if data is None or data.targets is None:
-        return torch.randint(0, logits.shape[-1], (batch, seq))
-    law = torch.as_tensor(data.targets, dtype=torch.float64)
-    return torch.multinomial(law, batch * seq, True).view(batch, seq)
+def draw_targets(graph, data, outputs: Sequence[torch.Tensor], batch: int, seq: int) -> dict:
+    """Random targets for each loss input's law (`objectives.law`), by loss input, drawn independently in its order
+    (``outputs``: their values): (batch, seq) classes from ``data.targets`` (uniform over the logits' last dim by
+    default) for a cross-entropy, real ones of the logits' shape and ``data``'s declared RMS for a squared error, none
+    for the value; a supplied law's are not drawn."""
+    out = {}
+    for t, logits in zip(graph.loss_inputs, outputs, strict=True):
+        law = objective_law(graph, t)
+        if law == "mse":
+            if data is None:
+                raise ValueError("a squared error reads its targets' law: pass a DataLaw(gaussian_target_rms=...)")
+            data.mse_targets()
+            out[t] = torch.randn(logits.shape, dtype=logits.dtype) * data.gaussian_target_rms
+        elif law == "value":
+            out[t] = None
+        elif law != "cross_entropy":
+            raise UnsupportedMeasurementError(f"{t.name}: a supplied cotangent law's targets are not drawn")
+        elif data is None or data.targets is None:
+            out[t] = torch.randint(0, logits.shape[-1], (batch, seq))
+        else:
+            law = torch.as_tensor(data.targets, dtype=torch.float64)
+            out[t] = torch.multinomial(law, batch * seq, True).view(batch, seq)
+    return out
 
 
 def measure_signals(graph, optimizer, base: dict, ratios: Mapping, *, batch: int, seq: int, seed: int = 0,
@@ -6526,7 +6532,7 @@ def measure_signals_batched(graph, optimizer, base: dict, ratios: Mapping, *, ba
     inputs)."""
     d = derivation or derive_for(graph, optimizer, init_independent_of=init_independent_of)
     # one pass: which outputs `measure_signals` reports, their shapes and the class count
-    _, _, logits, rec, _ = _backward_pass(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seeds[0],
+    _, _, outputs, rec, _ = _backward_pass(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seeds[0],
                                              base_depth=base_depth, data=data, derivation=d,
                                              init_independent_of=init_independent_of)
     signals = [(name, layer, x.shape) for name, values in rec.items() for layer, x in enumerate(values)
@@ -6538,19 +6544,20 @@ def measure_signals_batched(graph, optimizer, base: dict, ratios: Mapping, *, ba
         torch.default_generator.manual_seed(int(seed))    # the CPU's alone: a caller's CUDA draws stay as they are
         params = model.initial_params()
         inputs = draw_inputs(model, batch, seq, data)
-        drawn.append((params, inputs, draw_targets(graph, data, logits, batch, seq)))
+        drawn.append((params, inputs, draw_targets(graph, data, outputs, batch, seq)))
     model.double()
     params = {f"params.{key.replace('.', _Params.DOT)}": torch.stack([p[key] for p, _, _ in drawn]).detach().double()
               for key in drawn[0][0]}
     inputs = {name: torch.stack([x[name] for _, x, _ in drawn]) for name in drawn[0][1]}
     # the value's law reads no targets: a stand-in batched alike
-    targets = torch.stack([torch.zeros(()) if t is None else t for _, _, t in drawn])
+    targets = [torch.stack([torch.zeros(()) if d[t] is None else d[t] for _, _, d in drawn]) for t in graph.loss_inputs]
     probes = {(name, layer): torch.zeros(len(drawn), *shape, dtype=torch.float64) for name, layer, shape in signals}
 
     def loss(params, inputs, targets, probes) -> torch.Tensor:
         model.probes = probes
-        (logits,), _ = torch.func.functional_call(model, params, (None,), {"inputs": inputs})
-        return mean_loss(graph, [logits], targets, batch, model.shape.ratios)
+        outputs, _ = torch.func.functional_call(model, params, (None,), {"inputs": inputs})
+        by_loss = dict(zip(graph.loss_inputs, targets))
+        return _mean(graph, outputs, batch, lambda t, y: _objective(graph, t, y, by_loss[t], batch), model.shape.ratios)
     try:
         grads = torch.func.vmap(torch.func.grad(loss, argnums=3))(params, inputs, targets, probes)
     finally:
@@ -6605,13 +6612,17 @@ def measure_first_step(graph, optimizer, base: dict, ratios: Mapping, *, batch: 
     engine parameter names, whose function-space steps are measured (one group stepped at a time). ``eta``: the base
     lr of the measured steps, small enough that the loss is linear in it (the gains are then its first-order
     coefficients). ``base_eps``: the optimizer's damping (times each rule's eps exponent); ``base_betas``: its betas
-    (an uncorrected moment's first step reads them). ``init_law``: as `measure`'s."""
+    (an uncorrected moment's first step reads them). ``init_law``: as `measure`'s. Several loss inputs: the summed loss,
+    each with its own targets; the function-space readings (``groups``) read one loss input's logits and refuse."""
+    if groups and len(graph.loss_inputs) > 1:
+        raise UnsupportedMeasurementError(f"the first step's function-space change over {len(graph.loss_inputs)} loss "
+                                          "inputs: it reads one loss input's logits")
     model, inputs = _model_and_inputs(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seed,
                                       base_depth=base_depth, data=data, derivation=derivation,
                                       init_independent_of=init_independent_of, init_law=init_law)
     masks = _rng_states()
-    logits, rec, t_out = _record_pass(graph, model, inputs, batch=batch, seq=seq, data=data)
-    dl = rec[t_out.name][0].grad.detach()
+    outputs, rec, _ = _record_pass(graph, model, inputs, batch=batch, seq=seq, data=data)
+    dls = {t.name: rec[t.name][0].grad.detach() for t in graph.loss_inputs}
     keys = {key: p for key, p in model.params.items() if p.grad is not None}
     grads = {key: p.grad.detach().clone() for key, p in keys.items()}
 
@@ -6624,12 +6635,12 @@ def measure_first_step(graph, optimizer, base: dict, ratios: Mapping, *, batch: 
         EngineOptimizer(pgroups).step()
         _set_rng_states(masks)                      # the same dropout masks as the recorded forward
         with torch.no_grad():
-            (after,), _ = model(None, inputs=inputs)
+            after, _ = model(None, inputs=inputs)
         moved = {key: saved[key] - p.detach() for key, p in keys.items()}
         with torch.no_grad():
             for key, p in keys.items():
                 p.copy_(saved[key])
-        return moved, after.detach()
+        return moved, after[0].detach()
     moved, _ = step(set(keys))
     split = lambda key: tuple([key.rsplit("__", 1)[0], int(key.rsplit("__", 1)[1])])  # noqa: E731
     gain = {split(k): float((grads[k] * moved[k]).sum()) / eta for k in keys}
@@ -6637,7 +6648,7 @@ def measure_first_step(graph, optimizer, base: dict, ratios: Mapping, *, batch: 
     f2 = {split(k): float(grads[k].pow(2).sum()) for k in keys}
     fro = {split(k): float(moved[k].norm()) / eta for k in keys}
     aligned, rms = {}, {}
-    before = logits.detach()
+    before, dl = outputs[0].detach(), dls[graph.loss_inputs[0].name]
     dl_norm = float(dl.norm())
     _finite_reading(dl_norm, "the loss gradient's norm")
     if groups and dl_norm == 0:
@@ -6652,7 +6663,8 @@ def measure_first_step(graph, optimizer, base: dict, ratios: Mapping, *, batch: 
                             (fro, "step norm"), (aligned, "aligned change"), (rms, "function-space step RMS")):
         for key, value in table.items():
             _finite_reading(value, f"the first step's {quantity} of {key}")
-    return StepMeasure(gain, l1, f2, fro, aligned, rms, _finite_reading(float(dl.pow(2).mean()), "the loss gradient"))
+    loss_ms = {name: _finite_reading(float(d.pow(2).mean()), "the loss gradient") for name, d in dls.items()}
+    return StepMeasure(gain, l1, f2, fro, aligned, rms, loss_ms)
 
 
 def _ratios_of(ratios: Mapping) -> dict:

@@ -50,7 +50,7 @@ from tensor_engine.torch_optim import DEFAULT_BETAS, EngineOptimizer, layout_ite
 from tensor_engine.use_kernels import Uses, _variance
 from tests.plants import Plant, calls, guards
 from tests.plants.refusals_3 import context
-from tests.step_constants_cases import _contract_head, _law as case_law, predict
+from tests.step_constants_cases import TWO_HEADS_BASE, _contract_head, _law as case_law, predict, two_heads
 from tests.derivation_grid import BASE as TRANSFORMER_BASE
 
 NOT_CHECKS = {
@@ -770,12 +770,22 @@ def _identical_bias_copies():
     return g, {"d": 8, "f": 8, "one": 1, "classes": 8}
 
 
-def _two_losses():
+def _two_losses(targets=None):
+    """Two cross-entropy heads on one trunk (`step_constants_cases.two_heads`) under the target law ``targets``."""
+    return _step(two_heads(True), TWO_HEADS_BASE, batch=2, seq_len=4, data=DataLaw(targets=targets))
+
+
+_two_losses_once = cache(_two_losses)
+
+
+def _sliced_second():
+    """`_two_losses`' graph with its second head reading the first position alone: the losses' rows differ."""
     g = Graph()
-    x = g.input("x", g.dim("in"), encoding="dense")
-    g.loss(g.linear(x, g.dim("out"), "A"))
-    g.loss(g.linear(x, g.dim("out2"), "B"))
-    return g, {"in": 8, "out": 4, "out2": 4}
+    i, d, a, b = g.dim("in"), g.dim("d", width=1), g.dim("a"), g.dim("b")
+    h = g.act(g.linear(g.input("x", i, encoding="dense"), d, "W_h"), "tanh", name="h_h")
+    g.loss(g.linear(h, a, "head_a"), CROSS_ENTROPY)
+    g.loss(g.linear(g.slice(h, (d,), "first", position_index=(1, slice(0, 1))), b, "head_b"), CROSS_ENTROPY)
+    return _step(g, TWO_HEADS_BASE, batch=2, seq_len=4)
 
 
 def _tied_depth():
@@ -940,13 +950,15 @@ STEP = {
     "tensor_engine.step_constants:step_constants": (
         Plant(_tied_depth, _clean_step, raises=FirstStepRefused),
         Plant(lambda: _step(*_readout(), input_stats={"ghost": None}), _clean_step, raises=ValueError),
-        Plant(lambda: _step(*_two_losses()), _clean_step, raises=FirstStepRefused),
+        Plant(lambda: _two_losses((0.7, 0.1, 0.1, 0.1)), _two_losses, raises=FirstStepRefused),
         Plant(lambda: _step(*_valued()), _clean_step, raises=FirstStepRefused),
         Plant(lambda: _step(_contract_head(), {"in": 8, "head": 16}), _clean_step, raises=FirstStepRefused),
         Plant(lambda: _step(*_readout(1)), _clean_step, raises=FirstStepRefused)),
     "tensor_engine.step_constants:_compose": tuple(Plant(fault, _clean_step, raises=FirstStepRefused) for fault in (
         _own_rows, _correlated_product, lambda: _step(*_series()),
-        lambda: _step(*_readout(), optimizer=TANGENT_MUON), _coupled_under_muon)),
+        lambda: _step(*_readout(), optimizer=TANGENT_MUON), _coupled_under_muon, _sliced_second)),
+    "tensor_engine.step_constants:StepConstants.loss": guards(lambda names: _two_losses_once().loss(names), ({"head_a"},),
+                                                              [(None,)], FirstStepRefused),
     "tensor_engine.step_constants:_rule": (
         *guards(_scaled_probs, (1.0,), [(2.0,)], FirstStepRefused),
         Plant(lambda: _step(*_identical_bias_copies()), lambda: _step(transformer(), TRANSFORMER_BASE),
