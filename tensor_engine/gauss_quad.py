@@ -240,6 +240,20 @@ def parities(instructions: tuple[str, ...], slots: tuple[int, ...]) -> tuple[str
 def nested(inner, outer: Program, slot: int, *, left, right, grid: int, z_grid: int, start: int,
            blocks, box: tuple[Range, ...] = (), shift: bool = False) -> Range:
     """Enclose ∫ outer(v, means..., θ) dv over box; shift shares an expansion for kernels of Z + v."""
+    text = _nest_request(inner, outer, slot, left=left, right=right, grid=grid, z_grid=z_grid, start=start,
+                         blocks=blocks, box=box, shift=shift)
+    try:
+        answer = quad_table.ask(text)
+    except core.CoreError as error:
+        raise DerivationError(f"no certified integral: {error}") from error
+    try:
+        a, b, c, d = map(int, answer.split())
+    except ValueError as error:
+        raise DerivationError("unreadable integral enclosure; refine the grid") from error
+    return Fraction(a, b), Fraction(c, d)
+
+
+def _nest_request(inner, outer, slot, *, left, right, grid, z_grid, start, blocks, box=(), shift=False):
     # Inner tuples: (program, slot, uniform, left, right), reading x=Z and parameters (v, θ...).
     # Positive slope hints select affine minorants of exp; nonpositive selects zero.
     # A block (z_points, v_stops) shares the Z grid, coordinates in units of 2^-{z_grid,grid}.
@@ -257,18 +271,13 @@ def nested(inner, outer: Program, slot: int, *, left, right, grid: int, z_grid: 
     header.extend(map(str, (grid, z_grid, start)))
     if shift and z_grid != grid:
         raise ValueError("the translated rule uses one grid exponent")
-    lines = ["nest-shift" if shift else "nest", " ".join(header)]
-    for zs, stops in blocks:
-        lines.append(" ".join([str(len(zs)), *map(str, zs), str(len(stops)), *map(str, stops)]))
-    try:
-        answer = core.ask("\n".join(lines))
-    except core.CoreError as error:
-        raise DerivationError(f"no certified integral: {error}") from error
-    try:
-        a, b, c, d = map(int, answer.split())
-    except ValueError as error:
-        raise DerivationError("unreadable integral enclosure; refine the grid") from error
-    return Fraction(a, b), Fraction(c, d)
+    return "\n".join(["nest-shift" if shift else "nest", " ".join(header), *(_block_line((tuple(z), tuple(v))) for z, v in blocks)])
+
+
+@lru_cache(maxsize=16384)
+def _block_line(block):
+    zs, stops = block
+    return " ".join([str(len(zs)), *map(str, zs), str(len(stops)), *map(str, stops)])
 
 
 def expectations(program: Program, slots, scale: float = 1.0, sizes=None, tolerance: float = TOLERANCE,
@@ -459,3 +468,84 @@ def act_corr_bound(fn: str, input_rms, rho, degree: int = DEGREE,
     weights = [square(c) for c in coefficients]
     return correlation([(lo / math.factorial(k), hi / math.factorial(k)) for k, (lo, hi) in enumerate(weights)],
                        totals, rho)
+
+
+@lru_cache(maxsize=64)
+def _mesh(scale: float, left: int, right: int, level: int):
+    """Translated blocks for a feature in scale*(z+v); resolve both the Gaussian and a nested exponential.
+    Steps keep the exponent changes small on the bulk of each, grading out into the tails."""
+    unit = 1 << 24
+    step = (0.25, 0.13, 0.065)[level]
+    radius = 10 if level == 0 else 16
+    blocks = []
+    a = -left * unit
+    while a < right * unit:
+        v = a / unit
+        far = v < -6 - 10 / scale or v > 5 + 3 / scale
+        h = 5 / radius if far else min(5 / radius, step * max(1, (abs(v) - 2 / scale) / 4))
+        b = min(right * unit, a + round(unit * h))
+        z = -radius
+        points = [-radius * unit]
+        while z < radius:
+            x = scale * (v + z)
+            dz = min(2 * step, 3.5 * step / (abs(z) + 0.5))
+            if abs(z) >= 7 + level:
+                dz = 0.8
+            if level and abs(z) >= 9:
+                dz = 1.
+            elif x < -16 - 4 * level:
+                dz = min(2., (-15 - 4 * level - x) / scale)
+            elif x < 4.3:
+                dz = min(dz, 1.65 * step / (scale * max(1., math.exp(x) / 5)))
+            if far:
+                dz = max(dz, min(0.5, 0.6 / scale))
+            z = min(radius, z + dz)
+            points.append(round(z * unit))
+        blocks.append((tuple(dict.fromkeys(points)), (b,)))
+        a = b
+    return blocks
+
+
+def translated_grid(scale, level):
+    """Search geometry for a kernel in scale*(Z+v), with tail slopes supplied by the program."""
+    if scale < 1 / 64:
+        raise DerivationError(f"translated grid for scale {scale} too large")
+    left = math.ceil(8 + (19 + 6 * level) / scale)
+    stop = math.ceil(7 + (7 + 14 * level) / scale)
+    return dict(left=0, grid=24, z_grid=24, start=-left << 24, blocks=_mesh(scale, left, stop, level), shift=True)
+
+
+def integral(b: Program, slot: int, centre, spread, right, level: int, slope=0) -> Range:
+    """A log-coordinate integral with unit-scale shoulders around [centre, centre + spread]."""
+    unit = 1 << 20
+    a = min(0, math.floor(centre) - 24 - 5 * level)
+    stop = max(0, math.ceil(right) + 5 * level)
+    points = []
+    for i in range(a, stop):
+        distance = max(0, centre - i - 1, i - centre - spread)
+        shift = min(6, int(distance / 3))
+        step = unit >> (9 + level - shift)
+        points.extend(range(i * unit + step, (i + 1) * unit + 1, step))
+    return nested([], b, slot, left=0, right=slope, grid=20, z_grid=0, start=a * unit, blocks=[([], points)])
+
+
+def linear_range(terms) -> Range:
+    """Rational linear combination of interval entries; coefficients may have either sign."""
+    low = high = Fraction(0)
+    for coefficient, (a, b) in terms:
+        x, y = Fraction(coefficient) * a, Fraction(coefficient) * b
+        low += min(x, y)
+        high += max(x, y)
+    return low, high
+
+
+def refined(what, enclosure) -> float:
+    """Refine the entries of a failed read, not the tolerance."""
+    from .constants import _checked, _midpoint
+    for level in range(2):
+        bounds = enclosure(level)
+        try:
+            return _midpoint(_checked(what, *bounds, 0))
+        except DerivationError:
+            pass
+    return _midpoint(_checked(what, *enclosure(2), 0))

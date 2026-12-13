@@ -41,7 +41,7 @@ def test_uncorrelated_rows_overlap_by_the_mean_weights_and_equal_ones_by_one():
     (p fixed) and one key give the constant map 1 at every rho."""
     n = 8
     series = MehlerSeries(n, 1.0, FORWARD)
-    unit = n * row_moments(n, 0, 1.0, 2).table[((2,), 0)]
+    unit = sum(row_moments(n, 0, 1.0, 2).bounds({((2,), 0): n}, 1)) / 2
     low, high = series.correlation(Fraction(0), 8)
     assert low <= Fraction(1 / (n * unit)) <= high
     assert series.correlation(Fraction(1), 8) == (1, 1)
@@ -88,5 +88,5 @@ def test_the_root_enclosure_holds_equal_weights_exactly():
 
 
 def test_a_root_the_series_cannot_resolve_is_refused():
-    with pytest.raises(DerivationError, match="only enclosed in"):
+    with pytest.raises(DerivationError, match="certified only"):
         feature_softmax.member_moments(4, 2.0)

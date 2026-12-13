@@ -421,31 +421,29 @@ def softmax(scores, mask: str = "causal"):
 DEGREE = 4              # the highest weight moment `ScoreRows` reads (E[A V A] is quartic in the weights)
 
 
-def row_moments(gaussian: int, constant: int, score_rms: float, degree: int, sink: float | None = None) -> dict:
-    """E[q_1^l_1 ... q_s^l_s c^e] up to ``degree``, keyed (l descending, e): q the weights of distinct Gaussian keys,
-    c the constant keys' common weight (equal scores); 0 where a row has fewer than s Gaussian keys or no constant key
-    (`softmax_moments.row_moments`: exact, each entry within `TOLERANCE` relative)."""
-    return softmax_moments.row_moments(gaussian, constant, score_rms, degree, sink).table
-
-
 def _pattern_coefficients(gaussian: int, constant: int, score_rms: float, degree: int, sink: float | None) -> dict:
     """kappa(sizes, e) = Sum_{pi <= sigma} mu(pi, sigma) m(pi, e) for sigma a partition of Gaussian positions into blocks of
     ``sizes``: the weight `RowLaw.expect` gives the sum with sigma's equalities and no distinctness."""
-    m = row_moments(gaussian, constant, score_rms, degree, sink)
-    return {(sizes, e): sum(mobius(split) * m[tuple(sorted((len(b) for r in split for b in r), reverse=True)), e]
-                            for split in itertools.product(*(tuple(set_partitions(tuple(range(s)))) for s in sizes)))
-            for sizes, e in m}
+    m = softmax_moments.row_moments(gaussian, constant, score_rms, degree, sink)
+    result = {}
+    for sizes, e in m.keys():
+        terms = {}
+        for split in itertools.product(*(tuple(set_partitions(tuple(range(s)))) for s in sizes)):
+            parts = tuple(sorted((len(b) for r in split for b in r), reverse=True))
+            terms[parts, e] = terms.get((parts, e), 0) + mobius(split)
+        result[sizes, e] = m.read(terms)
+    return result
 
 
 @lru_cache(maxsize=None)
 def _mean_row_energy(gaussian: int, constant: int, score_rms: float, sink: float | None, row_energy) -> float:
     """``row_energy`` (the claim's E Sum dS^2 of fixed weights) averaged over the row law, exactly (`softmax_moments`)."""
-    return expect(row_energy(KEY), gaussian, constant, score_rms, sink)[0]
+    return expect(row_energy(KEY), gaussian, constant, score_rms, sink)
 
 
 def mean_sum_p2(keys: int, score_rms: float) -> float:
     """E Sum p^2 over a row of ``keys`` i.i.d. Gaussian scores."""
-    return keys * row_moments(keys, 0, score_rms, 2)[(2,), 0]
+    return softmax_moments.row_moments(keys, 0, score_rms, 2).read({((2,), 0): keys})
 
 
 def _union(pairs):
@@ -465,8 +463,7 @@ def _union(pairs):
 class RowLaw:
     """Independent softmax rows over each query row's visible keys in two classes, each exchangeable: Gaussian keys (scores
     i.i.d. N(0, score_rms_t^2)) and constant keys (score exactly 0, so one common weight); a sink logit's weight is
-    dropped. Every expectation is exact under this law, its moment tables within `softmax_moments.TOLERANCE`
-    relative per entry (`row_moments`). Built by `row_law`."""
+    dropped. Each pattern coefficient is read after checking its full Möbius sum. Built by `row_law`."""
     visible: np.ndarray             # (rows, keys) bool
     score_rms: tuple                # per row
     constant: np.ndarray            # (keys,) bool

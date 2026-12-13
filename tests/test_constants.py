@@ -351,7 +351,10 @@ def test_cross_entropy_gradient_ms_is_exact():
     sd = rms * math.sqrt(2)
     nodes, weights = np.polynomial.hermite_e.hermegauss(200)
     square = float((weights * (1 / (1 + np.exp(-sd * nodes))) ** 2).sum() / math.sqrt(2 * math.pi))
-    assert constants.cross_entropy_gradient_ms(2, rms) == pytest.approx(square, rel=1e-12)
+    from tensor_engine.softmax_moments import row_moments
+    low, high = row_moments(2, 0, rms, 2).bounds({((2,), 0): 1})
+    assert low <= square <= high
+    assert constants.cross_entropy_gradient_ms(2, rms) == float((low + high) / 2)
     assert constants.cross_entropy_gradient_ms(classes) == (classes - 1) / classes ** 2
 
 

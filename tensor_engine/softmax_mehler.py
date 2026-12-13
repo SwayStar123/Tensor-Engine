@@ -1,4 +1,4 @@
-"""Enclosures (under `softmax_moments`' float bound) of E <F(s), F(t)> for two softmax rows of n i.i.d. N(0, sigma^2) logits correlated by rho.
+"""Enclosures of E <F(s), F(t)> for two softmax rows of n i.i.d. N(0, sigma^2) logits correlated by rho.
 
 With p = softmax(s), F a vector or matrix of polynomials in p (`Component`s), Mehler's formula and Stein's lemma give
 h(rho) = sum_k a_k rho^k, a_k >= 0 (Hermite basis of L2(N(0, 1)); classical, cited, not formalised), with
@@ -9,8 +9,7 @@ The sum over the n^k index tuples is grouped by exchangeability: which derivativ
 the integer partition of the others, counted in closed form.
 
 Parseval gives sum_k a_k = h(1) = E |F|^2 and sum_k k a_k = sigma^2 E sum_j |d_j F|^2 (cited), which bound the tail
-(`mehler_tail`). Enclosures hold under `softmax_moments`' float bound on the row moments (a Python error analysis
-assuming libm within one ulp), not the verified core.
+(`mehler_tail`). The row moments are certified integrals; the series identities are external to the core.
 """
 from __future__ import annotations
 
@@ -86,12 +85,12 @@ def _patterns(n: int, letters: int, order: int):
 
 def _expectation(poly: dict, moments) -> Interval:
     """E of a polynomial in the weights of distinct keys, as an interval from the row moments' bounds."""
-    value = error = Fraction(0)
+    terms = {}
     for exponents, c in poly.items():
         key = (tuple(sorted((e for e in exponents if e), reverse=True)), 0)
-        value += c * Fraction(moments.table[key])
-        error += abs(c) * Fraction(moments.bound[key])
-    return value - error, value + error
+        terms[key] = terms.get(key, 0) + c
+    # Factorial derivative coefficients amplify interval widths at high order.
+    return moments.bounds(terms, 1)
 
 
 def _energy(n: int, components, order: int, moments, squared: bool) -> Interval:

@@ -1,10 +1,10 @@
-"""The verified core's replies to the `quad` requests the engine makes at the table's cells (an activation's Hermite,
-|act| or moment request at one input RMS range), generated once so a process reads them instead of recomputing them
-(~35 s per Hermite request).
+"""The verified core's replies to the quadrature requests the engine makes at the table's cells (an activation's Hermite,
+|act| or moment at one RMS range, a softmax integral or a chi² integral), generated once instead of recomputed
+by every process.
 
 A reply is read only for the very request it answers (r inside the same `gauss_quad.rms_range`, the same program, grid
 and level; keyed by the request's SHA-256), so every value read is the core's enclosure for it, never a snapped point;
-any other request goes to the core. The table records the digest of the `quad` op's Lean sources it was generated
+any other request goes to the core. The table records the digest of the quadrature ops' Lean sources it was generated
 from (`tools/build_core.py`'s `sources_digest`) and is read only when the stamp `build_core` writes names that digest
 and the library's own; `tests/test_gauss_quad.py` checks the digest and that the core reproduces sampled replies.
 
@@ -47,7 +47,7 @@ def entries() -> dict[str, str]:
 
 
 def ask(text: str) -> str:
-    """The core's answer to a `quad` request: the table's reply for it, else the core's; a refusal raises."""
+    """The core's answer to a quadrature request: the table's reply for it, else the core's; a refusal raises."""
     reply = None if _recorded is not None else entries().get(_digest(text))
     if reply is None:
         reply = core.request(text)
@@ -55,23 +55,44 @@ def ask(text: str) -> str:
             _recorded[_digest(text)] = reply
     status, _, answer = reply.partition(" ")
     if status != "ok":
-        raise core.CoreError(f"quad: {answer}")
+        raise core.CoreError(f"{text.split(maxsplit=1)[0]}: {answer}")
     return answer
+
+
+def _shift_replies(sigma, level, requests):
+    """Batch equal-grid headers in the core; replies are keyed by the individual requests, as at runtime."""
+    from . import gauss_quad, softmax_moments
+    grid = gauss_quad.translated_grid(sigma, level)
+    headers, keys = [], []
+    for g, c, sink, parts, e in requests:
+        request = gauss_quad._nest_request(**softmax_moments._program(g, c, sigma, sink, parts, e), **grid)
+        op, header, blocks = request.split("\n", 2)
+        keys.append(_digest(request))
+        headers.append(header)
+    answers = core.ask("\n".join((op, "|".join(headers), blocks))).splitlines()
+    return {key: "ok " + answer for key, answer in zip(keys, answers, strict=True)}
 
 
 def _run(cell: list) -> dict[str, str]:
     """The replies of every request a cell makes, from the core (the table unread, the caches cleared). A cell is
     ["hermite", fn, r, degree, derivative], ["abs", fn, r, tolerance, derivative] or
-    ["moment", fn, p, r, tolerance, size, derivative], r an exact rational "n/d"."""
+    ["moment", fn, p, r, tolerance, size, derivative], r an exact rational "n/d"; also
+    ["chi", k, damping, j, level] or ["softmax", sigma, level, requests]."""
     global _recorded
     from . import gauss_quad
     kind, fn, *args = cell
+    if kind == "softmax":
+        return _shift_replies(fn, *args)
     gauss_quad._request.cache_clear()
     gauss_quad._hermite.cache_clear()
     gauss_quad._abs_bound.cache_clear()
     _recorded = {}
     try:
-        if kind == "hermite":
+        if kind == "chi":
+            from .step_constants import _chi2_entry
+            damping, j, level = args
+            _chi2_entry.__wrapped__(Fraction(fn), Fraction(damping), j, level)
+        elif kind == "hermite":
             r, degree, derivative = args
             gauss_quad.hermite_coefficients(fn, Fraction(r), degree, derivative)
         elif kind == "abs":

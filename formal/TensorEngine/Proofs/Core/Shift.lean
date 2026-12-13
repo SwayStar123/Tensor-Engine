@@ -45,21 +45,14 @@ lemma tracked {I : Ival} (h : I.Mem x) : Tracks t δ x (Moving.fixed [I]) := by
   obtain rfl := Option.some.inj hu
   simpa using single (x := t) h
 
-lemma moving_sound {θ : ℕ → ℝ} {box : List Ival} {M : Ival}
-    (ht : Series.unit.Mem t) (hθ : InBox box θ) (hm : M.Mem m) (hz : Fits t z x) :
-    Ops.Sound (Tracks t δ) (valOps (push [m + δ] θ) (x - δ)) (movingOps z M box) where
+lemma moving_slots {ρ : ℕ → ℝ} {Y : Option Moving} {B : ℕ → Option Moving}
+    {box : List Ival} {M : Ival} {X : Series} (ht : Series.unit.Mem t)
+    (hy : Tracks t δ y Y) (hb : ∀ i, Tracks t δ (ρ i) (B i)) :
+    Ops.Sound (Tracks t δ) (valOps ρ y) { movingOps X M box with var := Y, param := B } where
   rat q := tracked (Ival.mem_rat q)
   pi := tracked Ival.mem_pi
-  param i := by
-    cases i with
-    | zero =>
-      intro a h
-      obtain rfl := Option.some.inj h
-      simpa [valOps, push] using single (x := t) hm
-    | succ i => exact tracked (hθ i)
-  var a h := by
-    obtain rfl := Option.some.inj h
-    simpa [valOps, sub_eq_add_neg] using hz
+  param := hb
+  var := hy
   add {x y A B} ha hb a h := by
     obtain ⟨u, hu, h⟩ := Option.bind_eq_some_iff.mp h
     obtain ⟨w, hw, rfl⟩ := Option.map_eq_some_iff.mp h
@@ -89,6 +82,26 @@ lemma moving_sound {θ : ℕ → ℝ} {box : List Ival} {M : Ival}
   softplus _ h := by contradiction
   abs _ h := by contradiction
   sign _ h := by contradiction
+
+lemma moving_sound {θ : ℕ → ℝ} {box : List Ival} {M : Ival}
+    (ht : Series.unit.Mem t) (hθ : InBox box θ) (hm : M.Mem m) (hz : Fits t z x) :
+    Ops.Sound (Tracks t δ) (valOps (push [m + δ] θ) (x - δ)) (movingOps z M box) := by
+  refine moving_slots (X := z) (M := M) (box := box) ht ?_ ?_
+  · intro a h
+    obtain rfl := Option.some.inj h
+    simpa [valOps, sub_eq_add_neg] using hz
+  · intro i
+    cases i with
+    | zero =>
+      intro a h
+      obtain rfl := Option.some.inj h
+      simpa [valOps, push] using single (x := t) hm
+    | succ i => exact tracked (hθ i)
+
+lemma fixed_tracked {p : Series} (h : Fits t p x) : Tracks t 0 x (Moving.fixed p) := by
+  intro u hu
+  obtain rfl := Option.some.inj hu
+  simpa using h
 
 lemma moving_mem {θ : ℕ → ℝ} {box : List Ival} {M : Ival} {g : Inner}
     (ht : Series.unit.Mem t) (hθ : InBox box θ) (hm : M.Mem m) (hz : Fits t z x)

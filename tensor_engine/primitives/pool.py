@@ -655,7 +655,7 @@ def _slot_kurtoses(law, variances: np.ndarray, kappa: float) -> tuple[float, flo
     moments = np.zeros((3, 2))      # (output, weight, logit factor) x (second, fourth moment), summed over the rows
     rows = collections.Counter((c, tuple(sorted(variances[seen]))) for c, seen in zip(law.compositions, law.visible))
     for ((gaussian, constant, rms), row_variances), count in rows.items():
-        moments += count * np.array([[expect(poly, gaussian, constant, rms, v=row_variances)[0] for poly in pair]
+        moments += count * np.array([[expect(poly, gaussian, constant, rms, v=row_variances) for poly in pair]
                                      for pair in polys])
     keys = law.visible.shape[1]
     return tuple(float(n * m4 / m2 ** 2) for n, (m2, m4) in zip((len(law.compositions), keys, keys), moments))

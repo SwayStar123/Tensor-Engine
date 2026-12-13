@@ -430,15 +430,13 @@ def act_derivative_rms(fn: str, input_rms: float = 1.0) -> float:
 def cross_entropy_gradient_ms(classes: int, logit_rms: float = 0.0) -> float:
     """Mean square per logit of the cross-entropy gradient p - onehot(y) at logits that are i.i.d. N(0, logit_rms^2) with a
     target independent of them: (E |p|^2 - 2 / V + 1) / V. At zero logits (a muP readout at init: the logit scale tends
-    to 0) p is uniform and it is exactly (V - 1) / V^2 (claim `cross_entropy_uniform_gradient`); otherwise E |p|^2 exactly
-    (`softmax_moments.row_moments`, within its `TOLERANCE`)."""
+    to 0) p is uniform and it is exactly (V - 1) / V^2 (claim `cross_entropy_uniform_gradient`); otherwise a certified row moment."""
     from .softmax_moments import row_moments
     if classes == 1:
         return 0.0
     if logit_rms == 0:
         return (classes - 1) / classes ** 2
-    sum_p2 = classes * row_moments(classes, 0, logit_rms, 2).table[(2,), 0]
-    return (sum_p2 - 2.0 / classes + 1.0) / classes
+    return row_moments(classes, 0, logit_rms, 2).read({((2,), 0): 1, ((), 0): Fraction(classes - 2, classes ** 2)})
 
 
 def act_derivative_abs(fn: str, input_rms: float = 1.0) -> float:

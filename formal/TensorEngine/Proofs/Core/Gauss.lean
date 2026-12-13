@@ -1334,9 +1334,74 @@ lemma shiftCell_sound (hb : Ranges q.box θ) (hθ : InBox (ratBox q.box) θ)
   exact he.imp (fun _ _ h => line_mem (Ival.memAt_sub hm (point_mem hG start))
     (Ival.memAt_sub hv (point_mem hG start)) h)
 
+lemma polynomial_sound (hb : Ranges q.box θ) (hθ : InBox (ratBox q.box) θ)
+    (hG : G < P) {a b : ℤ} {Z : List ℤ} {Ps : List Series}
+    (hp : q.ins.mapM (fun g => expansion g q.box G a (b - a) Z) = some Ps)
+    (hab : a < b) {C : Ival} (h : polynomial q G a b Ps = some C) :
+    C.Mem (∫ v in point G a..point G b, integrand q θ v) ∧
+    IntervalIntegrable (integrand q θ) volume (point G a) (point G b) := by
+  obtain ⟨U, hU, h1⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨A, hA, h2⟩ := Option.bind_eq_some_iff.mp h1
+  subst U
+  obtain ⟨K, hK, h3⟩ := Option.bind_eq_some_iff.mp h2
+  obtain rfl := Option.some.inj h3
+  obtain ⟨St, hSt, hslot⟩ := Option.map_eq_some_iff.mp hU
+  let w := point G (b - a)
+  let W := grid G (b - a) (b - a)
+  let z := fun t => point G a + w * t
+  let X := [grid G a a, W]
+  let box := ratBox q.box
+  let B := Ps.map (Series.horner [W]) ++ box.map (fun x => [x])
+  have hw : w = point G b - point G a := point_sub G a b
+  have hw0 : 0 < w := by
+    unfold w point
+    have := sub_pos.mpr hab
+    positivity
+  have hf : ∀ t ∈ Icc (0 : ℝ) 1, Fits t K (integrand q θ (z t)) := by
+    intro t ht
+    have hu := Series.mem_unit ht
+    have hx : Fits t X (z t) :=
+      ⟨_, _, point_mem hG a, Series.single (point_mem hG (b - a)), by unfold z w; ring⟩
+    have hd : t * w ∈ Icc 0 (point G (b - a)) :=
+      ⟨mul_nonneg ht.1 hw0.le, mul_le_of_le_one_left hw0.le ht.2⟩
+    have he := map_ok (g := fun g : Inner => g.mean θ (z t))
+      (R := fun y S => Fits (t * w) S y) hp (fun g _ h => by
+        simpa only [z, mul_comm t w] using expansion_sound hb hθ hG h hd)
+    have hps : List.Forall₂ (fun y S => Fits t S y) (q.ins.map (·.mean θ (z t)))
+        (Ps.map (Series.horner [W])) := by
+      apply List.forall₂_map_right_iff.mpr
+      exact he.imp fun _ _ h => (Series.single (point_mem hG (b - a))).compose h hu
+    have hbox (i : ℕ) : Fits t (nth [Ival.zero] (box.map (fun x => [x])) i) (θ i) := by
+      have e : nth [Ival.zero] (box.map (fun x => [x])) i = [nth Ival.zero box i] := by
+        generalize box = xs
+        induction xs generalizing i <;> cases i <;> simp [nth, *]
+      rw [e]
+      exact Series.single (hθ i)
+    have hs := moving_slots (X := X) (M := .zero) (box := box)
+      (B := fun i => Moving.fixed (nth [.zero] B i))
+      (ρ := push (q.ins.map (·.mean θ (z t))) θ) hu (fixed_tracked hx)
+      (fun i => fixed_tracked (push_rel hps hbox i))
+    obtain ⟨st, hr, hrel⟩ := Ops.slot_rel hs hSt
+    simpa only [integrand, denote, hr, Option.elim_some] using stationary (hrel q.k) hslot hK
+  have hm := measurable_integrand q θ
+  constructor
+  · have H := Ival.mem_mul (point_mem hG (b - a))
+      (Series.integral_mem (hm.comp (show Measurable z by unfold z; fun_prop)) hf)
+    have eq := intervalIntegral.smul_integral_comp_add_mul (integrand q θ) (a := (0 : ℝ)) (b := 1) w (point G a)
+    simp only [smul_eq_mul, mul_zero, add_zero, mul_one, show point G a + w = point G b by linarith] at eq
+    rw [← eq]
+    exact H
+  · apply intervalIntegrable_of_mem hm (point_mono hab.le) (J := Series.eval Series.unit K)
+    intro v hv
+    let t := (v - point G a) / w
+    have ht : t ∈ Icc (0 : ℝ) 1 :=
+      ⟨div_nonneg (sub_nonneg.mpr hv.1) hw0.le, (div_le_one hw0).mpr (by linarith [hv.2])⟩
+    have hh := (hf t ht).eval_mem (Series.mem_unit ht)
+    rwa [show z t = v by unfold z t; rw [mul_div_cancel₀ _ hw0.ne']; ring] at hh
+
 lemma blocks_sound (hb : Ranges q.box θ) (hθ : InBox (ratBox q.box) θ) (hG : G < P)
     {ps : List Block} {a b : ℤ} {A C : Ival} {y : ℝ}
-    (h : blocks q G A a ps = some (C, b)) (ha : A.Mem y) :
+    (h : blocks expansion q G A a ps = some (C, b)) (ha : A.Mem y) :
     C.Mem (y + ∫ v in point G a..point G b, integrand q θ v) ∧
     IntervalIntegrable (integrand q θ) volume (point G a) (point G b) := by
   induction ps generalizing a A y with
@@ -1347,8 +1412,23 @@ lemma blocks_sound (hb : Ranges q.box θ) (hθ : InBox (ratBox q.box) θ) (hG : 
     simp only [blocks] at h
     obtain ⟨Ps, hp, h1⟩ := Option.bind_eq_some_iff.mp h
     obtain ⟨D, hD, h2⟩ := Option.bind_eq_some_iff.mp h1
-    obtain ⟨hm, hi⟩ := walk_sound (R := Ival.Mem) (f := integrand q θ) hD ha
-      (fun hu hv => Ival.memAt_add hu hv) (fun hl hab hu => shiftCell_sound hb hθ hG hp hl hab hu)
+    have aux : D.Mem (y + ∫ v in point G a..point G (p.stops.getLastD a), integrand q θ v) ∧
+        IntervalIntegrable (integrand q θ) volume (point G a) (point G (p.stops.getLastD a)) := by
+      unfold panel at hD
+      split at hD
+      · rename_i z hz
+        rw [hz] at hp ⊢
+        obtain ⟨_, hg, hD⟩ := Option.bind_eq_some_iff.mp hD
+        obtain ⟨E, hE, hD⟩ := Option.bind_eq_some_iff.mp hD
+        obtain rfl := Option.some.inj hD
+        have hlt : a < z := by
+          by_contra hn
+          simp [guard, hn] at hg
+        obtain ⟨hc, hi⟩ := polynomial_sound hb hθ hG hp hlt hE
+        exact ⟨Ival.memAt_add ha hc, hi⟩
+      · exact walk_sound (R := Ival.Mem) (f := integrand q θ) hD ha
+          (fun hu hv => Ival.memAt_add hu hv) (fun hl hab hu => shiftCell_sound hb hθ hG hp hl hab hu)
+    obtain ⟨hm, hi⟩ := aux
     obtain ⟨hc, hj⟩ := ih h2 hm
     rw [← intervalIntegral.integral_add_adjacent_intervals hi hj, ← add_assoc]
     exact ⟨hc, hi.trans hj⟩

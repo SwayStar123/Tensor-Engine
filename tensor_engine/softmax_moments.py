@@ -1,48 +1,26 @@
-"""Exact moments of softmax weights over i.i.d. Gaussian scores, with an error bound.
+"""Certified softmax moments over i.i.d. Gaussian scores.
 
 A row has G Gaussian keys (scores i.i.d. N(0, sigma^2)), C constant keys (score 0, common weight c) and an optional sink
 logit b whose weight is dropped, so Z = sum_i e^(s_i) + K with K = C + e^b. For distinct Gaussian keys 1..k and
 L = sum_j l_j + e >= 1, Z^-L = Gamma(L)^-1 int_0^inf t^(L-1) e^(-tZ) dt and independence give
     E[q_1^l_1 ... q_k^l_k c^e] = Gamma(L)^-1 int_0^inf t^(L-1) prod_j phi_l_j(t) phi_0(t)^(G-k) e^(-tK) dt,
     phi_l(t) = E exp(l s - t e^s),
-a 1-D integral of 1-D Gaussian integrals whose cost does not grow with G.
+a 1-D integral of 1-D Gaussian integrals independent in number of G.
 
-With t = e^v the integrand is e^(e v - K t) prod_j E g_l_j(s + v) (1 - psi(v))^(G-k) / Gamma(L), g_l(x) = e^(l x - e^x)
-and psi(v) = E[1 - exp(-e^(s + v))]. Both levels are trapezoid sums on R, whose error for an integrand analytic in the
-strip |Im| < a is at most 2 M / (e^(2 pi a / h) - 1), M bounding its L1 norm on the strip lines (Trefethen and
-Weideman, SIAM Rev. 56 (2014), Thm 5.1): inside (`_inner`) g_l is analytic for |Im x| < pi / 2; outside,
-|phi_l(t)| <= phi_l(Re t) bounds a strip line by cos(b)^-L times the moment. Explicit tail bounds cover
-the truncations, the inner errors carry through each node's product as an interval, and float64 roundoff enters as
-(n + 8) u per sum of n terms plus u |argument| per exp, which assumes libm's exp / expm1 / log1p within one ulp.
-`Moments.bound` is the sum.
+The program substitutes t = exp(sigma v), absorbing one factor t per power into each key's kernel.
+The Laplace identity is external to the core; both quadrature levels are certified by Nest.translated_sound.
 """
 from __future__ import annotations
 
 import itertools
 import math
 from dataclasses import dataclass
+from fractions import Fraction
 from functools import lru_cache
 
 import numpy as np
-from scipy.special import exp1, gammainc, gammaincc, gammaln, log_ndtr, ndtr
 
 from .errors import DerivationError
-
-U = 2.0 ** -53
-TOLERANCE = 1e-10       # relative bound each entry must reach
-REFINEMENTS = 4         # step halvings and range widenings before refusing
-INNER_STRIP = 1.0       # the inner strip's half-width in score units (cos 1 > 0)
-OUTER_STRIP = math.pi / 3
-SCORE_RMS_LIMIT = 48.0
-SINK_LIMIT = 30.0        # the largest sink logit the quadrature's range covers
-
-
-@dataclass(frozen=True)
-class Moments:
-    """E[q_1^l_1 ... q_k^l_k c^e] keyed (l descending, e) up to `degree`, each within `bound` of the exact value."""
-    table: dict
-    bound: dict
-    degree: int
 
 
 def integer_partitions(n: int, largest: int | None = None):
@@ -60,178 +38,117 @@ def _keys(degree: int):
             for parts in integer_partitions(total - e)]
 
 
-def _log_tail(x):
-    """log P(N(0, 1) > x)."""
-    return log_ndtr(-np.asarray(x, dtype=float))
+@dataclass(frozen=True)
+class Moments:
+    """Lazy row table: (descending powers of distinct Gaussian keys, constant power) → rational endpoints."""
+    gaussian: int
+    constant: int
+    sigma: float
+    degree: int
+    sink: float | None
 
+    def keys(self):
+        return _keys(self.degree)
 
-def _tail(x):
-    return np.exp(_log_tail(x))
+    def bounds(self, terms, level=0):
+        """Enclose a linear combination before making any midpoint read."""
+        from .gauss_quad import linear_range
+        return linear_range((coefficient, _entry(self.gaussian, self.constant, self.sigma, self.sink, parts, e, level))
+                            for (parts, e), coefficient in terms.items() if coefficient)
 
-
-@lru_cache(maxsize=64)
-def _inner(sigma: float, degree: int, lo: int, hi: int, h_v: float, sharp: int):
-    """On the nodes v = k h_v (lo <= k <= hi): psi(v) = E[1 - exp(-e^(s + v))] and, for l = 1..degree,
-    E g_l(s + v) with g_l(x) = exp(l x - e^x) (= e^(l v) phi_l(e^v), at most (l / e)^l), with absolute error bounds:
-    (values (degree + 1, nodes), bounds (degree + 1, nodes)), row 0 holding psi.
-
-    Each is a trapezoid sum in z = (x - v) / sigma over |z| <= zt and x in [x_lo, x_hi] (one node at least). g_l is
-    analytic for |Im x| < 1 with |g_l(x + iy)| <= exp(l x - e^x cos y); psi is Phi(v / sqrt(1 + sigma^2)) (the smoothed
-    probit step Phi(x)) plus the sum over r(x) = 1 - exp(-e^x) - Phi(x), with |r| <= 3 + e^(y^2/2) on the strip. A
-    discarded side's nodes sum to at most sup |integrand| times the Gaussian mass beyond the edge node (plus one node's
-    worth past the mode), or, where the integrand is monotone there, the integral beyond the edge."""
-    a_z = min(INNER_STRIP / sigma, 6.0)             # the strip in z: |Im x| = sigma |Im z| <= INNER_STRIP
-    h_z = 2 * math.pi * a_z / (120.0 * 2 ** sharp + a_z * a_z / 2)
-    width = math.ceil(min(70.0 + 22 * sharp, 2 * sigma * (12.0 + 4 * sharp)) / (sigma * h_z)) + 1   # most nodes a row reads
-    rows = max(1, (1 << 22) // width)
-    blocks = [_inner_rows(np.arange(k, min(k + rows, hi + 1))[:, None] * h_v, sigma, degree, sharp, a_z, h_z)
-              for k in range(lo, hi + 1, rows)]
-    return np.concatenate([b[0] for b in blocks], axis=1), np.concatenate([b[1] for b in blocks], axis=1)
-
-
-def _inner_rows(v, sigma, degree, sharp, a_z, h_z):
-    a_x = sigma * a_z
-    x_lo, x_hi, zt = -60.0 - 20 * sharp, 10.0 + 2 * sharp, 12.0 + 4 * sharp
-    start = np.maximum(-zt, (x_lo - v) / sigma)
-    count = np.floor(np.maximum(np.minimum(zt, (x_hi - v) / sigma) - start, 0.0) / h_z).astype(int) + 1
-    z = start + np.arange(int(count.max())) * h_z
-    inside = np.arange(z.shape[1]) < count
-    last = start + (count - 1) * h_z
-    a_edge, b_edge = sigma * start + v, sigma * last + v
-    x = sigma * z + v
-    weight = np.where(inside, h_z * np.exp(-0.5 * z * z) / math.sqrt(2 * math.pi), 0.0)
-    gauss = math.exp(a_z * a_z / 2) * 2.0 * math.exp(-2 * math.pi * a_z / h_z) / -math.expm1(-2 * math.pi * a_z / h_z)
-    lead = 1.0 / (sigma * math.sqrt(2 * math.pi))       # sup of the density of x
-    mode = h_z / math.sqrt(2 * math.pi)
-    left_mass = ndtr(start) + np.where(start > 0, mode, 0.0)
-    right_mass = _tail(last) + np.where(last < 0, mode, 0.0)
-    n = count[:, 0]
-    values, bounds = np.zeros((degree + 1, len(v))), np.zeros((degree + 1, len(v)))
-    with np.errstate(over="ignore"):
-        rise = -np.expm1(-np.exp(x))
-    step = ndtr(x)
-    terms = weight * (rise - step)
-    left = np.minimum(1.0, np.exp(np.minimum(a_edge, 0.0)) + ndtr(a_edge)) * left_mass
-    right = np.minimum(1.0, np.exp(-np.exp(np.minimum(b_edge, 700.0))) + _tail(b_edge)) * right_mass
-    with np.errstate(invalid="ignore"):
-        left = np.minimum(left, np.where(a_edge <= 0, lead * (np.exp(a_edge) + np.exp(-a_edge * a_edge / 2) / math.sqrt(
-            2 * math.pi) + a_edge * ndtr(a_edge)), np.inf))
-        right = np.minimum(right, np.where(b_edge >= 0, lead * (exp1(np.exp(np.minimum(b_edge, 700.0))) + np.exp(
-            -b_edge * b_edge / 2) / math.sqrt(2 * math.pi) - b_edge * _tail(b_edge)), np.inf))
-    smooth = ndtr(v / math.sqrt(1 + sigma * sigma))[:, 0]
-    psi = smooth + terms.sum(axis=1)
-    values[0] = np.clip(psi, 0.0, 1.0)
-    # relative to each part, so the cancellation in r costs u times its parts, not times psi
-    rounding = (n + 8) * U * (weight * (rise + step + np.abs(rise - step))).sum(axis=1) + 4 * U * smooth
-    bounds[0] = gauss * (3 + math.exp(a_x * a_x / 2)) + (left + right)[:, 0] + rounding
-    for l in range(1, degree + 1):
-        with np.errstate(over="ignore"):
-            exponent = l * x - np.exp(x)
-        terms = weight * np.exp(exponent)
-        crest = math.log(l)                         # g_l rises below it, falls above
-        peak_strip = l * math.log(l / (math.e * math.cos(a_x)))
-        strip = gauss * np.exp(np.minimum(peak_strip, l * v + l * l * sigma * sigma / 2))
-        left_sup = l * np.minimum(a_edge, crest) - np.exp(np.minimum(a_edge, crest))
-        right_sup = l * np.maximum(b_edge, crest) - np.exp(np.minimum(np.maximum(b_edge, crest), 700.0))
-        left = np.exp(left_sup) * left_mass
-        left = np.minimum(left, np.where(a_edge <= crest, lead * math.gamma(l) * gammainc(l, np.exp(a_edge)), np.inf))
-        right = np.exp(right_sup) * right_mass
-        right = np.minimum(right, np.where(b_edge >= crest, lead * math.gamma(l) * gammaincc(
-            l, np.exp(np.minimum(b_edge, 700.0))), np.inf))
-        values[l] = terms.sum(axis=1)
-        rounding = (n + 8) * U * values[l] + U * (terms * (np.abs(exponent) + 8)).sum(axis=1)
-        bounds[l] = strip[:, 0] + (left + right)[:, 0] + rounding
-    return values, bounds
-
-
-def _upper_tail(parts, e, others, constant_mass, sigma, v_hi):
-    """A bound on int_(v_hi)^inf of the outer integrand (Gamma(L) times it)."""
-    t_hi = math.exp(v_hi)
-    # phi_l(t) <= (m / (e t))^m e^((l - m)^2 sigma^2 / 2) for every m >= 0
-    log_c0 = sum(l * math.log(l / math.e) for l in parts)
-    best = math.inf             # the log of the bound
-    if constant_mass > 0:       # t^e e^(-K t) <= (2e / (e K))^e e^(-K t / 2)
-        log_shift = e * math.log(2 * e / (math.e * constant_mass)) if e else 0.0
-        y = constant_mass * t_hi / 2            # E1(y) <= e^-y log(1 + 1 / y)
-        decay = math.log1p(1 / y)
-        best = log_c0 + log_shift - y + math.log(decay) if decay > 0 else -math.inf
-    for delta in (0.25, 0.5, 1.0, 2.0, 4.0):
-        if others:              # each of the G - k other keys' phi_0 gives t^-delta
-            log_c = log_c0 + others * (delta * math.log(delta / math.e) + delta * delta * sigma * sigma / 2)
-            decay = others * delta - e
-        elif parts:             # key 1's phi_l raised to m = l + delta
-            l = parts[0]
-            log_c = (log_c0 - l * math.log(l / math.e) + (l + delta) * math.log((l + delta) / math.e)
-                     + delta * delta * sigma * sigma / 2)
-            decay = delta - e
-        else:
-            continue
-        if decay > 0:
-            best = min(best, log_c - decay * v_hi - math.log(decay))
-    return math.exp(min(best, 700.0))
-
-
-def _attempt(gaussian: int, constant: int, constant_mass: float, sigma: float, degree: int, sharp: int):
-    h_v = 2 * math.pi * OUTER_STRIP / (45.0 * 2 ** sharp + degree * math.log(2))
-    v_lo = -(degree * sigma * sigma / 2 + 45.0 + math.log(gaussian + constant_mass + 1)) - 40.0 * sharp
-    v_hi = min(40.0 + 12 * sigma + 40.0 * sharp, 700.0)    # t = e^v stays finite
-    lo, hi = math.floor(v_lo / h_v / 64) * 64, math.ceil(v_hi / h_v / 64) * 64
-    v = np.arange(lo, hi + 1) * h_v
-    t = np.exp(v)
-    g, delta = _inner(sigma, degree, lo, hi, h_v, sharp)
-    with np.errstate(divide="ignore"):
-        logs = [(np.log1p(-g[0]), np.log1p(-np.maximum(g[0] - delta[0], 0.0)),
-                 np.log1p(-np.minimum(g[0] + delta[0], 1.0)))]
-        logs += [(np.log(g[l]), np.log(g[l] + delta[l]), np.log(np.maximum(g[l] - delta[l], 0.0)))
-                 for l in range(1, degree + 1)]
-    table, bound = {}, {}
-    for parts, e in _keys(degree):
-        if len(parts) > gaussian or (e and not constant):
-            table[parts, e], bound[parts, e] = 0.0, 0.0
-            continue
-        total = sum(parts) + e
-        if total == 0:
-            table[parts, e], bound[parts, e] = 1.0, 0.0
-            continue
-        others = gaussian - len(parts)
-        base = e * v - constant_mass * t - gammaln(total)
-        log_f, log_hi, log_lo = (base + sum(logs[l][i] for l in parts) + (others * logs[0][i] if others else 0.0)
-                                 for i in range(3))
-        f = np.exp(log_f)
-        value = h_v * f.sum()
-        carried = h_v * np.maximum(np.exp(log_hi) - f, f - np.exp(log_lo)).sum()
-        scale = np.abs(base) + sum(np.abs(logs[l][0]) for l in parts) + (others * np.abs(logs[0][0]) if others else 0.0)
-        with np.errstate(invalid="ignore"):
-            roundoff = (len(v) + 8) * U * value + h_v * np.nan_to_num((16 + scale) * U * f).sum()
-        lower = math.exp(total * v[0] + sigma * sigma * sum(l * l for l in parts) / 2) / (total * math.gamma(total))
-        upper = _upper_tail(parts, e, others, constant_mass, sigma, v[-1] - h_v) / math.gamma(total)
-        rest = lower + upper + carried + roundoff
-        strip = 2.0 * math.cos(OUTER_STRIP) ** -total * math.exp(-2 * math.pi * OUTER_STRIP / h_v) / -math.expm1(
-            -2 * math.pi * OUTER_STRIP / h_v)
-        table[parts, e], bound[parts, e] = value, rest + strip * (value + rest) / (1 - strip)
-    return table, bound
+    def read(self, terms) -> float:
+        from .gauss_quad import refined
+        return refined(f"{self}: {terms}", lambda level: self.bounds(terms, level))
 
 
 @lru_cache(maxsize=4096)
 def row_moments(gaussian: int, constant: int, sigma: float, degree: int, sink: float | None = None) -> Moments:
-    """The `Moments` of a row of ``gaussian`` N(0, sigma^2) scores, ``constant`` zero scores and a dropped ``sink``
-    logit; refused above `SCORE_RMS_LIMIT` (the cost grows like sigma^2) or where the bound does not reach `TOLERANCE`."""
-    if not sigma <= SCORE_RMS_LIMIT or (sink is not None and sink > SINK_LIMIT):
-        raise DerivationError(f"softmax moments at score RMS {sigma:.4g}, sink {sink}: beyond the exact quadrature's "
-                              f"range (score RMS <= {SCORE_RMS_LIMIT:g}, sink logit <= {SINK_LIMIT:g})")
-    mass = constant + (math.exp(sink) if sink is not None else 0.0)
-    if sigma == 0 or gaussian == 0 or gaussian + mass == 1:      # equal scores, or one key: p fixed
-        weight = 1.0 / (gaussian + mass) if gaussian + mass else 0.0
-        table = {(parts, e): (0.0 if len(parts) > gaussian or (e and not constant) else weight ** (sum(parts) + e))
-                 for parts, e in _keys(degree)}
-        return Moments(table, dict.fromkeys(table, 0.0), degree)
-    for sharp in range(REFINEMENTS):
-        table, bound = _attempt(gaussian, constant, mass, sigma, degree, sharp)
-        if all(bound[k] <= TOLERANCE * table[k] for k in table if table[k] or bound[k]):
-            return Moments(table, bound, degree)
-    worst = max(table, key=lambda k: bound[k] - TOLERANCE * table[k])
-    raise DerivationError(f"softmax moment {worst} of {gaussian} + {constant} keys at score RMS {sigma}: bound "
-                          f"{bound[worst]:.3g} on {table[worst]:.3g} after {REFINEMENTS} refinements")
+    # Limit the size of the exact integers in the inner and outer exponentials.
+    if not abs(sigma) <= 128 or (sink is not None and not abs(sink) <= 1024):
+        raise DerivationError(f"softmax RMS {sigma} or sink {sink} exceeds the nested exponential budget")
+    return Moments(gaussian, constant, abs(float(sigma)), degree, sink)
+
+
+@lru_cache(maxsize=32768)
+def _entry(g, c, s, sink, parts, e, level):
+    if len(parts) > g or (e and not c):
+        return Fraction(0), Fraction(0)
+    degree = sum(parts) + e
+    if not degree:
+        return Fraction(1), Fraction(1)
+    if not s or not g or (g == 1 and not c and sink is None):
+        weight = _fixed_weight(g + c, sink)
+        return weight[0] ** degree, weight[1] ** degree
+    if sink is None and degree == 1 and parts:
+        # Keep the two means on the simplex. Independent midpoints would move even an exact row sum.
+        low, high = _entry(g, c, s, sink, (), 1, level) if c else (0, 0)
+        return (1 - c * high) / Fraction(g), (1 - c * low) / Fraction(g)
+    return _laplace(g, c, s, sink, parts, e, level)
+
+
+@lru_cache(maxsize=256)
+def _fixed_weight(n, sink):
+    if not sink:
+        value = Fraction(1, n + int(sink is not None))
+        return value, value
+    from .gauss_quad import Program, expectations
+    b = Program()
+    mass, = expectations(b, [b.exp(b.rat(sink))])
+    return 1 / (n + mass[1]), 1 / (n + mass[0])
+
+
+def _boost(g, c, sink, parts, e):
+    """Bits to move a tiny product up from the core's 2^-64 floor (uniform-weight scale)."""
+    mass = max(math.log2(g + c), (sink or 0) / math.log(2))
+    bits = math.ceil((mass - 4) * (sum(parts) + e))
+    return 0 if bits <= 24 else min(128, 2 ** (bits - 24).bit_length())
+
+
+def _kernel(j, s, boost):
+    from .gauss_quad import Program
+    b = Program()
+    y = b.scaled(s, b.add(b.var(), b.param(0)))
+    w = b.exp(y)
+    if not j:
+        return b, b.sub(b.rat(1), b.power(b.exp(b.scaled(Fraction(-1, 4), w)), 4)), 0, 0, 0
+    delta = min(j, Fraction(1, math.ceil(s / 7)) if s > 7 else int(7 / s))
+    # Split the outer exp to keep its argument variation within the series rule's radius.
+    power = boost or 2 ** max(2, (j - 1).bit_length())
+    root = b.exp(b.scaled(Fraction(1, power), b.sub(b.scaled(j, y), w)))
+    return b, b.power(b.scaled(2, root) if boost else root, power), j, j - delta, j + delta
+
+
+def _program(g, c, s, sink, parts, e):
+    from .gauss_quad import Program
+    b = Program()
+    boost = _boost(g, c, sink, parts, e)
+    inner = []
+    slot = None
+    others = g - len(parts)
+    for j in sorted(set(parts)) + ([0] if others else []):
+        x = b.param(len(inner))
+        inner.append(_kernel(j, s, boost if parts and j == parts[0] else 0))
+        factor = b.power(x, parts.count(j)) if j else b.power(b.sub(b.rat(1), x), others)
+        slot = factor if slot is None else b.mul(slot, factor)
+    if c or sink is not None:
+        y = b.scaled(s, b.var())
+        u = b.scaled(e, y)
+        if c:
+            u = b.sub(u, b.scaled(c, b.exp(y)))
+        if sink is not None:
+            u = b.sub(u, b.exp(b.add(y, b.rat(sink))))
+        power = boost if boost and not parts else 8
+        root = b.exp(b.scaled(Fraction(1, power), u))
+        slot = b.mul(slot, b.power(b.scaled(2, root) if boost and not parts else root, power))
+    return dict(inner=inner, outer=b, slot=slot, right=e + 2 if c else 0)
+
+
+def _laplace(g, c, s, sink, parts, e, level):
+    from .gauss_quad import nested, translated_grid
+    bits = _boost(g, c, sink, parts, e) * (parts.count(parts[0]) if parts else 1)
+    scale = Fraction(s) / (math.factorial(sum(parts) + e - 1) << bits)
+    lo, hi = nested(**_program(g, c, s, sink, parts, e), **translated_grid(s, level))
+    return lo * scale, hi * scale
 
 
 def set_partitions(items: tuple):
@@ -304,35 +221,44 @@ VARIANCE = KeyPoly({((0, 1), ()): 1.0})
 
 
 def expect(poly: KeyPoly, gaussian: int, constant: int, sigma: float, sink: float | None = None,
-           v: np.ndarray | None = None) -> tuple[float, float]:
-    """(E, its bound) of a summed `KeyPoly` over a row of ``gaussian`` N(0, sigma^2) keys then ``constant`` zero keys
-    (per-key ``v``, ones if None)."""
-    keys = gaussian + constant
-    v = np.ones(keys) if v is None else np.asarray(v, dtype=float)
+           v: np.ndarray | None = None) -> float:
+    """Read the expectation of a summed polynomial after cancellation."""
+    if not poly.terms:
+        return 0.0
+    terms = coefficients(poly, gaussian, constant, v)
+    degree = max((sum(parts) + e for parts, e in terms), default=0)
+    return row_moments(gaussian, constant, sigma, degree, sink).read(terms)
+
+
+def coefficients(poly: KeyPoly, gaussian: int, constant: int, v=None) -> dict:
+    """Distinct-key coefficients of a summed polynomial. Gaussian keys precede constant keys in ``v``."""
+    @lru_cache(maxsize=None)
+    def power_sum(is_constant, j):
+        if not j or v is None:
+            return constant if is_constant else gaussian
+        values = v[gaussian:] if is_constant else v[:gaussian]
+        return sum(Fraction(float(x)) ** j for x in values)
+
+    @lru_cache(maxsize=None)
+    def injective(powers, is_constant):
+        # Möbius inversion over coarsenings; exact even when large terms cancel.
+        return sum(mobius(partition) * math.prod(power_sum(is_constant, sum(powers[i] for i in block))
+                                                  for block in partition)
+                   for partition in set_partitions(tuple(range(len(powers)))))
+
     if any(key[0] != (0, 0) for key in poly.terms):
         raise ValueError("expect reads a polynomial summed over the keys")
-    degree = max((sum(factor[0] for factor in key[1]) for key in poly.terms), default=0)
-    moments = row_moments(gaussian, constant, sigma, degree, sink)
-    value = error = 0.0
+    terms = {}
+    choices = ([False] if gaussian else []) + ([True] if constant else [])
     for key, coefficient in poly.terms.items():
         sums = key[1]
         for blocks in set_partitions(tuple(range(len(sums)))):
-            for classes in itertools.product((False, True), repeat=len(blocks)):
+            for classes in itertools.product(choices, repeat=len(blocks)):
                 merged = [(sum(sums[i][0] for i in b), sum(sums[i][1] for i in b), c) for b, c in zip(blocks, classes)]
                 parts = tuple(sorted((r for r, _, c in merged if not c and r), reverse=True))
                 e = sum(r for r, _, c in merged if c)
-                count = (_injective([j for _, j, c in merged if not c], v[:gaussian])
-                         * _injective([j for _, j, c in merged if c], v[gaussian:]))
+                count = (injective(tuple(j for _, j, c in merged if not c), False)
+                         * injective(tuple(j for _, j, c in merged if c), True))
                 if count:
-                    value += coefficient * count * moments.table[parts, e]
-                    error += abs(coefficient * count) * moments.bound[parts, e]
-    return value, error
-
-
-def _injective(powers, v) -> float:
-    """Sum over injective maps of blocks to the keys of prod over blocks of v^power at the block's key (Moebius
-    inversion over coarsenings)."""
-    total = 0.0
-    for merged in set_partitions(tuple(range(len(powers)))):
-        total += mobius(merged) * math.prod(float((v ** sum(powers[i] for i in m)).sum()) for m in merged)
-    return total
+                    terms[parts, e] = terms.get((parts, e), 0) + Fraction(coefficient) * count
+    return terms
