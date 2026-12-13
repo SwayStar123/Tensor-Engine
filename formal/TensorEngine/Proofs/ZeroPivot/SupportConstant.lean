@@ -1,5 +1,8 @@
-import TensorEngine.Proofs.ZeroPivot.SupportPatch
+import TensorEngine.Proofs.BorelFeedback.FeedbackInputGrowth
+import TensorEngine.Proofs.BorelFeedback.FrozenPopulation
+import TensorEngine.Proofs.BorelFeedback.H1Projection
 import TensorEngine.Proofs.ZeroPivot.SupportH1
+import TensorEngine.Proofs.ZeroPivot.SupportPatch
 
 open Finset Filter MeasureTheory
 open scoped Topology ENNReal Classical

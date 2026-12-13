@@ -1,5 +1,5 @@
+import TensorEngine.Proofs.BorelFeedback.PopulationScalars
 import TensorEngine.Proofs.ZeroPivot.NoGoTransfer
-import TensorEngine.Proofs.BorelFeedback.LiftedInputH1
 
 open Finset Filter MeasureTheory
 open scoped Topology ENNReal Classical

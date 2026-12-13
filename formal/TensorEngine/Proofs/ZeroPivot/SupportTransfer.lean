@@ -1,5 +1,5 @@
+import TensorEngine.Proofs.ProgramsAS.Coupling
 import TensorEngine.Proofs.ZeroPivot.NoGoTransfer
-import TensorEngine.Proofs.ProgramsAS.InvSq
 
 open Filter MeasureTheory
 open scoped Topology ENNReal

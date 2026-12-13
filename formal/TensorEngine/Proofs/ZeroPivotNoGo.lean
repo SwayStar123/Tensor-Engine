@@ -1,7 +1,6 @@
 /- Proof of the ZeroPivotNoGo claim (`tensor_engine/claims/zero_pivot_nogo.py`): `Proofs/ZeroPivot/NoGo.lean` and `Proofs/ZeroPivot/Support.lean`. -/
 import TensorEngine.Generated.ZeroPivotNoGo
 import TensorEngine.Proofs.ZeroPivot.NoGo
-import TensorEngine.Proofs.ZeroPivot.Support
 
 namespace TensorEngine
 

@@ -1,6 +1,6 @@
+import TensorEngine.Proofs.BorelFeedback.ExactReduction
+import TensorEngine.Proofs.BorelFeedback.FirstColumn
 import TensorEngine.Proofs.ZeroPivot.NoGoDecode
-import TensorEngine.Proofs.ZeroPivot.NoGoTransfer
-import TensorEngine.Proofs.BorelFeedback.G4
 
 open Finset Filter MeasureTheory ProbabilityTheory
 open scoped Topology ENNReal Classical
