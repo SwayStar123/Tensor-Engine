@@ -71,17 +71,4 @@ lemma rowG_iB (t : ℕ) (u z : ℕ → ℝ) (s : Fin t) : rowG c t u z (iB t s) 
 lemma rowG_iC (t : ℕ) (u z : ℕ → ℝ) : rowG c t u z (iC t) = dd c u z t := by
   unfold rowG iC; simp
 
-/-- The accumulated W update of entry (i, j) is Uf of the products δh2_r,i x1_r,j. -/
-lemma sum_qW {n : ℕ} (A Z : Fin n → ℕ → ℝ) (i j : Fin n) (t : ℕ) :
-    ∑ s : Fin t, qW c A Z i j s
-      = Uf c.adam t (fun s => rowF c t (A i) (Z i) (iA t s) * rowF c t (A j) (Z j) (iB t s)) := by
-  unfold Uf qW
-  simp only [rowF_iA, rowF_iB]
-
-lemma sum_qW' {n : ℕ} (A Z : Fin n → ℕ → ℝ) (i j : Fin n) (t : ℕ) :
-    ∑ s : Fin t, qW c A Z i j s
-      = Uf c.adam t (fun s => rowG c t (A i) (Z i) (iA t s) * rowG c t (A j) (Z j) (iB t s)) := by
-  unfold Uf qW
-  simp only [rowG_iA, rowG_iB]
-
 end TensorEngine.Programs.NormAdamExec

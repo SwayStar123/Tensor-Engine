@@ -11,7 +11,7 @@ open Finset MeasureTheory
 
 noncomputable section
 
-namespace TensorEngine.Programs.NormAdam.AsNet
+namespace TensorEngine.Programs.NormAdamExec.AsNet
 
 open AdamNet GenX InProb
 open Limits (PseudoLipschitz)
@@ -61,10 +61,10 @@ def fldS (c : Cfg) {n : ℕ} (S : NormAdam.Net n) : Fld → Fin n → ℝ
 /-- A field as a row expression of the net. -/
 def fldRE (c : Cfg) (e : NonSmooth.PExpr 1) : Fld → RE Tg Vc
   | .h1 => .vpar .u
-  | .x1 => x1 c
+  | .x1 => X1 c
   | .h2 => .row .h2
   | .v => .vpar .v
-  | .d2 => dd c e
+  | .d2 => DD c e
   | .g => .vpar .g
 
 lemma reW_fld (he : ∀ x, e.eval ![x] = c.dact x) {n : ℕ} (S : NormAdam.Net n) (f : Fld) (i : Fin n) :
@@ -122,4 +122,4 @@ theorem avg_limit {D : ℕ} (sel : Fin D → Fld × ℕ) (hsel : ∀ d, (sel d).
 
 end Limit
 
-end TensorEngine.Programs.NormAdam.AsNet
+end TensorEngine.Programs.NormAdamExec.AsNet
