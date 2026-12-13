@@ -24,7 +24,6 @@ from tensor_engine.primitives import PRIMITIVES, of
 from tensor_engine.parameterization import Status
 from tensor_engine.primitives.act import range_claims
 from tensor_engine.primitives.route import moe_block
-from tensor_engine.primitives.base import Primitive
 from tensor_engine.torch_model import GraphModel
 from tensor_engine.validate import draw_inputs
 from tests.cached import cache
@@ -142,11 +141,6 @@ def test_activation_constants_hold_on_a_grid(name):
 
 
 # ----- every primitive has a rule, checked numerically --------------------------------------------------------------
-
-def test_every_primitive_states_a_rule():
-    missing = [kind for kind, p in PRIMITIVES.items() if type(p).lipschitz is Primitive.lipschitz]
-    assert not missing, f"primitives without a Lipschitz rule: {missing}"
-
 
 def fixed_maps():
     """The fixed entrywise maps (a scale, scalar and table multipliers and offsets), a learned gain and a lerp."""
@@ -659,7 +653,9 @@ UNBOUNDED = {
 
 
 def test_exactly_these_rules_are_unbounded():
-    found = {name: {reason for _, reasons in survey(name) for reason in reasons} for name in CASES}
+    measured = {name: survey(name) for name in CASES}
+    assert {op.kind for ops in measured.values() for op, _ in ops} == set(PRIMITIVES)
+    found = {name: {reason for _, reasons in ops for reason in reasons} for name, ops in measured.items()}
     assert {name: reasons for name, reasons in found.items() if reasons} == UNBOUNDED
 
 
