@@ -1,0 +1,111 @@
+# Train 2's 104 red nodes (o/train-2 1387dfbeab) rerun on unmodified master 79c64a0086 (core + full Lean build).
+# Result: 62 failed, 9 errors (red on master); 32 passed, 1 skipped (red only on train 2). Box run 2026-12-13.
+# Errors are the last traceback location line (--tb=line); test ids with ' - ' would be cut.
+
+## Red on master 79c64a0086 (node<TAB>one-line error)
+tests/test_backward_scale.py::test_without_the_core_a_use_keeps_its_query_budget	FAILED: tests/test_backward_scale.py:482: AssertionError: assert False
+tests/test_behaviour_dump_execution.py::test_execution_behaviour_matches_golden	FAILED: tests/test_behaviour_dump.py:27: Failed: execution.txt dump differs from its golden (6500 lines); regenerate with `python tools/behaviour_dump.py execution --update` if intended:
+tests/test_conformance.py::test_transformer_width_head_change_is_seen	FAILED: /usr/lib/python3.12/inspect.py:3157: TypeError: missing a required argument: 'init_law'
+tests/test_consumers.py::test_a_perturbed_field_changes_every_consumer_executing_it[Rule-past_crossover]	FAILED: tensor_engine/core.py:152: AttributeError: 'float' object has no attribute 'numerator'
+tests/test_consumers.py::test_every_field_is_executable_or_a_record[Derivation]	FAILED: tests/test_consumers.py:148: AssertionError: {'eps_unsettled', 'face_readings', 'outside_domain', 'ray_limits', 'refusal_only_attainment', 'refuted_premises'}
+tests/test_consumers.py::test_every_field_is_executable_or_a_record[Rule]	FAILED: tests/test_consumers.py:148: AssertionError: {'ray_limits'}
+tests/test_copy_sum.py::test_identical_copies_sum_coherently_and_separated_ones_as_clt_executed[readout_norm]	FAILED: tensor_engine/parameterization.py:542: tensor_engine.errors.DerivationError: coefficients not derived: the derivation's fixed points did not settle (a step over-steps in the damped recurrence: orders: transient update order for parameter E 
+tests/test_damped.py::test_the_first_step_records_what_its_eps_is_added_to[0.5-adafactor]	FAILED: tensor_engine/calculus.py:3308: ValueError: param group '': betas (0.9, 0.5) are outside claim adam_direction_bound's hypothesis (b1^2 < b2) ∨ (b2 = 0) (a step reading adam_factored rests on holds only there)
+tests/test_damped.py::test_the_first_step_records_what_its_eps_is_added_to[0.5-adam]	FAILED: tensor_engine/calculus.py:3308: ValueError: param group '': betas (0.9, 0.5) are outside claim adam_direction_bound's hypothesis (b1^2 < b2) ∨ (b2 = 0) (a step reading adam rests on holds only there)
+tests/test_damped.py::test_the_first_step_records_what_its_eps_is_added_to[0.5-entry square]	FAILED: tensor_engine/calculus.py:3308: ValueError: param group '': betas (0.9, 0.5) are outside claim adam_direction_bound's hypothesis (b1^2 < b2) ∨ (b2 = 0) (a step reading adam_power2 rests on holds only there)
+tests/test_damped.py::test_the_first_step_records_what_its_eps_is_added_to[0.5-shampoo]	FAILED: tensor_engine/calculus.py:3308: ValueError: param group '': betas (0.9, 0.5) are outside claim adam_direction_bound's hypothesis (b1^2 < b2) ∨ (b2 = 0) (a step reading shampoo rests on holds only there)
+tests/test_demos_seeds.py::test_seed_designs_block_is_current	FAILED: tests/test_demos_seeds.py:223: AssertionError: stale code key: python -m experiments.demos.seed_design rekey (neutral change) or generate (reference machine)
+tests/test_disk_cache.py::test_the_keyed_third_party_modules_are_those_the_default_sources_import	FAILED: tests/test_disk_cache.py:197: AssertionError: assert {'_pytest', '... 'scipy', ...} == {'_pytest', '...'pytest', ...}
+tests/test_executor.py::test_a_convolution_is_not_executed	FAILED: tensor_engine/primitives/linear.py:249: AttributeError: 'NoneType' object has no attribute 'factor'
+tests/test_file_times.py::test_no_unit_takes_longer_than_its_share_of_the_run	FAILED: tests/test_file_times.py:78: AssertionError: assert not {'tests/test_claims_positivity.py': 1304.4, 'tests/test_conformance_coverage.py': 1232.9, 'tests/test_disk_cache.py': 1215.3, 'tests/test_feature_softmax.py': 2474.1, ...}
+tests/test_file_times.py::test_the_full_suite_fits_one_box_in_an_hour	FAILED: tests/test_file_times.py:83: assert 9583.30000000002 <= 3600.0
+tests/test_frontend_cases_broadcast.py::test_mamba2s_ssd_write_in_its_faithful_forms_is_the_conceded_one[stepwise]	FAILED: tests/test_frontend_cases_broadcast.py:93: AssertionError: assert ({'encoder.we.....}, ...}, {}) == ({'encoder.we.....}, ...}, {})
+tests/test_frontend_moe.py::test_selection_within_one_group_derives_as_the_route_it_computes[batched]	FAILED: tests/test_frontend_moe.py:363: AssertionError: assert ([('act', Non...idance', ...}) == ([('act', Non...idance', ...})
+tests/test_frontend_moe.py::test_selection_within_one_group_derives_as_the_route_it_computes[scattered]	FAILED: tests/test_frontend_moe.py:363: AssertionError: assert ([('act', Non...idance', ...}) == ([('act', Non...idance', ...})
+tests/test_fused_slices.py::test_a_packed_in_proj_is_split_as_the_fused_projection[adam]	FAILED: tests/test_fused_slices.py:367: AssertionError: assert {'contraction...in_proj', ...} == {'contraction... product law'}
+tests/test_fused_slices.py::test_a_packed_in_proj_is_split_as_the_fused_projection[lion]	FAILED: tests/test_fused_slices.py:367: AssertionError: assert {'contraction...in_proj', ...} == {'contraction... product law'}
+tests/test_fused_slices.py::test_a_packed_in_proj_is_split_as_the_fused_projection[muon]	FAILED: tests/test_fused_slices.py:367: AssertionError: assert {'contraction...in_proj', ...} == {'contraction... product law'}
+tests/test_fused_slices.py::test_a_packed_in_proj_is_split_as_the_fused_projection[sgd]	FAILED: tests/test_fused_slices.py:367: AssertionError: assert {'contraction...in_proj', ...} == {'contraction... product law'}
+tests/test_gauss_quad.py::test_a_request_in_the_quad_table_is_read_without_the_core	FAILED: tests/test_gauss_quad.py:62: AssertionError: the built library's stamp does not name it and the table's sources
+tests/test_gauss_quad.py::test_the_quad_table_was_generated_from_the_quad_ops_sources	FAILED: tests/test_gauss_quad.py:56: AssertionError: assert '9a0623ba3708...35d572d625673' == '7965c4639ad2...a87b6b561226e'
+tests/test_lineage.py::test_an_unknown_spatial_transform_is_refused	FAILED: tensor_engine/primitives/spatial_transform.py:46: ValueError: unknown spatial transform 'shear'
+tests/test_lookup_growth.py::test_growing_position_table_and_tied_head[adam]	FAILED: tests/test_primitives.py:380: AssertionError: (('position table', 'embed'), {'init kinks at bounded density', 'random forward independence', 'vanishing Z-dot'})
+tests/test_lookup_growth.py::test_growing_position_table_and_tied_head[muon]	FAILED: tests/test_primitives.py:380: AssertionError: (('position table', 'embed'), {'init kinks at bounded density', 'random forward independence', 'vanishing Z-dot'})
+tests/test_lookup_growth.py::test_growing_position_table_and_tied_head[sgd]	FAILED: tests/test_primitives.py:380: AssertionError: (('position table', 'embed'), {'init kinks at bounded density', 'random forward independence', 'vanishing Z-dot'})
+tests/test_min_width.py::test_engine_path_mean_square_bound_smoke[sigmoid]	FAILED: tests/test_min_width.py:1000: AttributeError: 'Undetermined' object has no attribute 'certificates'
+tests/test_min_width.py::test_kernel_prediction_is_accurate[sigmoid]	FAILED: tensor_engine/constants.py:263: tensor_engine.errors.DerivationError: sigmoid: the correlation map at input RMS 0.0001, rho 0 is enclosed only in [0.99999999, 1] (width 1.03e-08), wider than 0.0001 of its least |h|, |1 - h|
+tests/test_min_width.py::test_kernel_prediction_is_accurate[silu]	FAILED: tensor_engine/constants.py:263: tensor_engine.errors.DerivationError: silu: the correlation map at input RMS 0.0001, rho 0 is enclosed only in [2.4995687e-09, 2.50043127e-09] (width 8.63e-13), wider than 0.0001 of its least |h|, |1 - h|
+tests/test_muon_rank.py::test_a_counted_rank_under_slow_memory_derives_along_the_graph_and_is_refused_along_the_horizon[auto]	FAILED: tests/test_muon_rank.py:520: AssertionError: Regex pattern did not match.
+tests/test_muon_rank.py::test_a_counted_rank_under_slow_memory_derives_along_the_graph_and_is_refused_along_the_horizon[one]	FAILED: tests/test_muon_rank.py:520: AssertionError: Regex pattern did not match.
+tests/test_muon_rank.py::test_a_counted_rank_under_slow_memory_derives_along_the_graph_and_is_refused_along_the_horizon[rank2]	FAILED: tests/test_muon_rank.py:520: AssertionError: Regex pattern did not match.
+tests/test_muon_rank.py::test_a_counted_rank_under_slow_memory_derives_along_the_graph_and_is_refused_along_the_horizon[rank3]	FAILED: tests/test_muon_rank.py:520: AssertionError: Regex pattern did not match.
+tests/test_op_order.py::test_ops_that_only_carry_a_scale_do_not_move_the_tie[read_twice-on_u1-on_w1]	FAILED: tests/test_primitives.py:380: AssertionError: (('carried relu', 'u'), set())
+tests/test_op_order.py::test_ops_that_only_carry_a_scale_do_not_move_the_tie[read_twice-on_u2-on_w2]	FAILED: tests/test_primitives.py:380: AssertionError: (('carried relu', 'u'), set())
+tests/test_op_order.py::test_ops_that_only_carry_a_scale_do_not_move_the_tie[read_twice-on_u3-on_w3]	FAILED: tests/test_primitives.py:380: AssertionError: (('carried relu', 'w'), set())
+tests/test_op_order.py::test_ops_that_only_carry_a_scale_do_not_move_the_tie[read_twice-on_u4-on_w4]	FAILED: tests/test_primitives.py:380: AssertionError: (('carried relu', 'u'), set())
+tests/test_op_order.py::test_ops_that_only_carry_a_scale_do_not_move_the_tie[tied-on_u1-on_w1]	FAILED: tests/test_primitives.py:380: AssertionError: (('carried relu', 'u'), set())
+tests/test_op_order.py::test_ops_that_only_carry_a_scale_do_not_move_the_tie[tied-on_u2-on_w2]	FAILED: tests/test_primitives.py:380: AssertionError: (('carried relu', 'u'), set())
+tests/test_op_order.py::test_ops_that_only_carry_a_scale_do_not_move_the_tie[tied-on_u3-on_w3]	FAILED: tests/test_primitives.py:380: AssertionError: (('carried relu', 'w'), set())
+tests/test_op_order.py::test_ops_that_only_carry_a_scale_do_not_move_the_tie[tied-on_u4-on_w4]	FAILED: tests/test_primitives.py:380: AssertionError: (('carried relu', 'u'), set())
+tests/test_primitives.py::test_per_op_keys_and_positions_override_the_graph_defaults	FAILED: tensor_engine/primitives/softmax.py:397: tensor_engine.errors.DerivationError: softmax of scores: the causal key count grows differently by direction; give keys
+tests/test_regimes.py::test_a_biased_pool_cannot_be_evaluated_with_its_scale_entry_missing	FAILED: tensor_engine/rulelang/vocabulary.py:20: AttributeError: pool pooled: no parameter scales (sigma)
+tests/test_regimes.py::test_identical_operand_scales_keep_the_declared_input	FAILED: tests/test_regimes.py:411: AssertionError: assert [(0, 'first', True, 1)] == [(Tensor(firs...st', True, 1)]
+tests/test_rulecheck_differential_attributes_core.py::test_attribute_corpus_preserves_mutated_query_owners	ERROR: RuntimeError: building witnesses with tests.rulecheck_differential_shared:_build_witness_payload failed:
+tests/test_rulecheck_differential_attributes_core.py::test_attribute_discovery_query_paths_cover_corpus_assumptions	ERROR: RuntimeError: building witnesses with tests.rulecheck_differential_shared:_build_witness_payload failed:
+tests/test_rulecheck_differential_attributes_core.py::test_corpus_with_shared_copies_equals_the_corpus_with_a_fresh_deepcopy_per_version	FAILED: tests/rulecheck_differential_shared.py:3660: AssertionError
+tests/test_rulecheck_differential_attributes_core.py::test_every_branch_of_a_modelled_rule_is_exercised	ERROR: RuntimeError: building witnesses with tests.rulecheck_differential_shared:_build_witness_payload failed:
+tests/test_rulecheck_differential_attributes_core.py::test_every_rule_set_branch_is_exercised	ERROR: RuntimeError: building witnesses with tests.rulecheck_differential_shared:_build_witness_payload failed:
+tests/test_rulecheck_differential_attributes_core.py::test_the_queries_reach_every_kind_channel_and_reading	ERROR: RuntimeError: building witnesses with tests.rulecheck_differential_shared:_build_witness_payload failed:
+tests/test_rulecheck_differential_attributes_helpers_d.py::test_every_attribute_witness_pair_is_consumed_by_protocol	ERROR: RuntimeError: building witnesses with tests.rulecheck_differential_shared:_build_witness_payload failed:
+tests/test_rulecheck_differential_attributes_helpers_d.py::test_every_modelled_rule_attribute_has_a_protocol_encoding	ERROR: RuntimeError: building witnesses with tests.rulecheck_differential_shared:_build_witness_payload failed:
+tests/test_rulecheck_differential_attributes_helpers_d.py::test_every_scale_a_rule_reads_is_moved	ERROR: RuntimeError: building witnesses with tests.rulecheck_differential_shared:_build_witness_payload failed:
+tests/test_rulecheck_differential_attributes_mutation.py::test_a_mutated_corpus_stream_leaves_later_streams_untouched	ERROR: RuntimeError: building witnesses with tests.rulecheck_differential_shared:_build_witness_payload failed:
+tests/test_stream_fixed_point.py::test_a_ceiling_is_not_read_on_a_sweep_that_is_not_monotone	FAILED: tensor_engine/solve.py:8177: AttributeError: 'SweepContext' object has no attribute 'unsolved'
+tests/test_stream_fixed_point.py::test_a_ceiling_with_a_change_the_iterate_lacks_is_not_read	FAILED: tensor_engine/solve.py:8177: AttributeError: 'SweepContext' object has no attribute 'unsolved'
+tests/test_stream_fixed_point.py::test_a_non_monotone_held_channel_does_not_move_the_least_fixed_point_to_a_lower_one	FAILED: tensor_engine/solve.py:8177: AttributeError: 'SweepContext' object has no attribute 'unsolved'
+tests/test_stream_fixed_point.py::test_a_refused_solve_reads_the_streams_at_a_pre_fixed_ceiling_inside_bounded_only[a ceiling below the iterates]	FAILED: tensor_engine/solve.py:8177: AttributeError: 'SweepContext' object has no attribute 'unsolved'
+tests/test_stream_fixed_point.py::test_a_refused_solve_reads_the_streams_at_a_pre_fixed_ceiling_inside_bounded_only[outside bounded]	FAILED: tensor_engine/solve.py:8177: AttributeError: 'SweepContext' object has no attribute 'unsolved'
+tests/test_stream_fixed_point.py::test_a_sweep_not_the_engine_s_propagation_is_refused_not_solved	FAILED: tensor_engine/solve.py:8177: AttributeError: 'SweepContext' object has no attribute 'unsolved'
+tests/test_stream_fixed_point.py::test_an_iterate_above_its_sweep_is_refused_not_solved	FAILED: tensor_engine/solve.py:8177: AttributeError: 'SweepContext' object has no attribute 'unsolved'
+tests/test_stream_fixed_point.py::test_moves_halving_into_a_capping_piece_are_solved_at_its_fixed_point	FAILED: tensor_engine/solve.py:8177: AttributeError: 'SweepContext' object has no attribute 'unsolved'
+tests/test_stream_fixed_point.py::test_the_solver_finds_the_least_fixed_point_the_sweeps_reach_only_after_69	FAILED: tensor_engine/solve.py:8177: AttributeError: 'SweepContext' object has no attribute 'unsolved'
+tests/test_stream_fixed_point.py::test_the_solver_s_refusal_refuses_a_nested_proof_and_only_marks_a_plain_run_unsettled	FAILED: tensor_engine/solve.py:8177: AttributeError: 'SweepContext' object has no attribute 'unsolved'
+tests/test_stream_sweeps.py::test_the_engine_tells_mono_from_envelope_only_through_the_guarded_test	FAILED: tests/test_stream_sweeps.py:514: AssertionError: assert not {('onset.py', 'isinstance(change, Mono)'), ('onset.py', 'isinstance(x0, Mono)'), ('solve.py', 'isinstance(free[i], Mono)'), ('solve.py', 'isinstance(x, Mono)')}
+tests/test_tp_primitives.py::test_copy_deviation_reports_unavailable_fixed_point_dependency	FAILED: tensor_engine/tp/compare.py:178: AttributeError: 'types.SimpleNamespace' object has no attribute 'bounded_only'
+tests/test_tp_transpose_reuse.py::test_tp_limit_matches_finite_width_on_transpose_reuse	FAILED: tests/test_tp_transpose_reuse.py:55: TypeError: tanh(): argument 'input' (position 1) must be Tensor, not NoneType
+tests/test_typed_refusals.py::test_a_batch_ratio_that_renders_a_beta_below_zero_is_a_derivation_error	FAILED: tensor_engine/errors.py:70: ValueError: W_in: transform Elementwise(power=1, damped=True, memory_class='slow', moment='entry'): memory_clocks: clock B: a gap must not grow along the run's path (batch and steps >= 1)
+
+## Green on master 79c64a0086: train-2-only reds
+tests/test_behaviour_dump.py::test_derivation_behaviour_matches_golden[replica_deepseek_v41_adam]	PASSED
+tests/test_behaviour_dump.py::test_derivation_behaviour_matches_golden[replica_deepseek_v41_dual]	PASSED
+tests/test_behaviour_dump.py::test_derivation_behaviour_matches_golden[replica_deepseek_v41_headwise_deepseek_v41]	PASSED
+tests/test_behaviour_dump.py::test_derivation_behaviour_matches_golden[replica_deepseek_v41_muon]	PASSED
+tests/test_community_model_corpus.py::test_community_model_corpus[hf_gemma3]	PASSED
+tests/test_community_model_corpus.py::test_community_model_corpus[hf_mistral_sliding]	PASSED
+tests/test_community_model_corpus.py::test_gemma3_eps_dominated_norms_read_width_constant_moments	PASSED
+tests/test_community_model_corpus.py::test_tied_head_resolves_through_every_setup_entry[hf_gemma3]	PASSED
+tests/test_conformance_coverage_replica.py::test_a_declared_p_eff_decides_each_open_lrs_branch[deepseek_v41]	PASSED
+tests/test_conformance_coverage_replica.py::test_a_refuted_premise_refuses_the_locations_resting_on_it[deepseek_v41]	PASSED
+tests/test_conformance_coverage_replica.py::test_the_derived_p_eff_puts_the_width_sweep_across_each_open_lrs_crossover[deepseek_v41]	PASSED
+tests/test_conformance_coverage_replica.py::test_the_gate_fails_a_missing_listed_cell_and_an_unlisted_row_lost_across_a_crossover	PASSED
+tests/test_conformance_coverage_replica.py::test_the_tests_cover_every_parameter_and_every_listed_cell[deepseek_v41]	PASSED
+tests/test_conformance_coverage_replica.py::test_width_targets_apply_once_their_premises_hold[16-deepseek_v41]	PASSED
+tests/test_conformance_coverage_replica.py::test_width_targets_apply_once_their_premises_hold[32-deepseek_v41]	PASSED
+tests/test_conformance_coverage_replica.py::test_width_targets_apply_once_their_premises_hold[8-deepseek_v41]	PASSED
+tests/test_disk_cache.py::test_a_build_in_runs_equals_one_run[graphs1-True]	PASSED
+tests/test_file_times.py::test_every_collected_unit_has_a_time_and_a_memory_row	SKIPPED
+tests/test_formalization_map.py::test_release_rules_render_every_release_model	PASSED
+tests/test_module_conformance.py::test_module_conformance_measures_the_change_of_window_and_top_k_masked_scores	PASSED
+tests/test_nonfinite_readings.py::test_a_key_masked_tensors_masked_entries_are_not_a_non_finite_reading	PASSED
+tests/test_rulecheck_differential_corpus.py::test_lean_rule_model_equals_rules_py[11]	PASSED
+tests/test_stream_sweeps.py::test_a_real_graph_s_streams_are_derived_to_diverge	PASSED
+tests/test_tp_parity.py::test_a_selection_decided_by_monte_carlo_noise_is_reported[add]	PASSED
+tests/test_tp_parity.py::test_a_top_k_reads_its_selectors_refusals	PASSED
+tests/test_tp_reference.py::test_reading_the_derivations_own_assumptions_reproduces_its_orders	PASSED
+tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[parallel_block-adam]	PASSED
+tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[parallel_block-hyperp]	PASSED
+tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[parallel_block-lion]	PASSED
+tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[parallel_block-muon]	PASSED
+tests/test_typed_refusals.py::test_zoo_models_derive_or_refuse_with_a_reason[parallel_block-sgd]	PASSED
+tests/test_update_row.py::test_own_at_sixteen_rows_is_undecided_on_the_alignment	PASSED
+tests/test_update_row.py::test_own_reads_first_step_mu	PASSED
