@@ -10,7 +10,7 @@ from ..capture import (BOUNDED_LOGITS, Law, averaged, factor_scale, join, join_s
 from ..exponents import ONE, Scale, mono_max
 from . import contractions, fold, movement, normalise, pointwise, scan, selection, structure, term as t
 from .key_sum import over_keys
-from .laws import Law as TensorLaw, fan_product
+from .laws import Law as TensorLaw
 from .scalar import powers as product_powers
 
 
@@ -146,7 +146,7 @@ def capture(op, out, laws, scales) -> Population:
                 return None if movement.selects_positions(y) else read(y.args[0])
             if isinstance(y.ix, t.Mod) and isinstance(y.ix.extent, tuple) and y.ix.extent[0] == "broadcast":
                 return read(y.args[0])
-            if isinstance(y.ix, t.Radix) and fan_product(y.args[0]):
+            if isinstance(y.ix, t.Radix) and structure.matrix(y):
                 return read(y.args[0])
             if copies := movement.repeated_axes(y):
                 return read(copies[0])
@@ -230,7 +230,7 @@ def _contract(y, read):
         return None
     a, b = y.args
     if isinstance(b, t.Param):
-        fan = fan_product(y)
+        fan = structure.matrix(y) is y
         if fan or movement.window(a):
             sources = [x for x in t.walk(a) if isinstance(x, t.Input)]
             if len(sources) == 1:
