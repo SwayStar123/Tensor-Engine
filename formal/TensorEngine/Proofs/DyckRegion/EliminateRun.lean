@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.DyckRegion.Eliminate
-import TensorEngine.Proofs.Programs.ClipMom.Seed
 
 open Finset
 open scoped Classical
