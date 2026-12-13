@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.AttnBall.SmallBall
 import TensorEngine.Proofs.BorelFeedback.VarDim.DirectNecessity
 import TensorEngine.Proofs.BorelFeedback.VarDim.GaussianFourth
 import TensorEngine.Proofs.BorelFeedback.VarDim.WickWalk
@@ -19,52 +18,16 @@ variable (U : Usage C M)
 private lemma poly_lower_tail {ι : Type} [Fintype ι] {d : ℕ} {f : (ι → ℝ) → ℝ}
     (hf : PosPoly (d+1) f) {b : ℝ} (hb : 0 < b) (hm : b ≤ ∫ x, f x ∂stdG ι) :
     (1 : ℝ≥0∞) / (16 * 9 ^ d) ≤ stdG ι {x | b / 2 ≤ |f x|} := by
-  let μ := stdG ι
-  letI : MeasureSpace (ι → ℝ) := ⟨μ⟩
-  have : IsProbabilityMeasure (volume : Measure (ι → ℝ)) :=
-    inferInstanceAs (IsProbabilityMeasure (stdG ι))
-  let Y (x : ι → ℝ) := f x ^ 2
-  have hmf : Measurable f := by
-    have aux {k} {g : (ι → ℝ) → ℝ} (h : PosPoly k g) : Measurable g := by
-      induction h with
-      | zero => exact measurable_const
-      | one => exact measurable_const
-      | step i _ ih => exact (measurable_pi_apply i).mul ih
-      | add _ _ h₁ h₂ => exact h₁.add h₂
-      | scale _ _ ih => exact measurable_const.mul ih
-    exact aux hf
-  have hmy : Measurable Y := hmf.pow_const 2
-  have hL : MemLp f 2 μ := (memLp_two_iff_integrable_sq hmf.aestronglyMeasurable).2 hf.sq.integrable
-  have hY : MemLp Y 2 μ := (memLp_two_iff_integrable_sq hmy.aestronglyMeasurable).2 hf.sq.sq.integrable
-  let m := ∫ x, Y x ∂μ
-  let v := ∫ x, Y x ^ 2 ∂μ
-  have hm' : b^2 ≤ m := (pow_le_pow_left₀ hb.le hm 2).trans (L2.sq_integral_le hL)
-  have hpos : 0 < m := (sq_pos_of_pos hb).trans_le hm'
-  have hv : 0 < v := (sq_pos_of_pos hpos).trans_le (L2.sq_integral_le hY)
-  have h4 : v ≤ 9^(d+1)*m^2 := by
-    unfold v m Y
-    simp only [← pow_mul,show 2*2 = 4 from rfl]
-    exact hf.fourth
-  let T := {x : ι → ℝ | (1/4:ℝ)*m ≤ Y x}
-  have hp : (1-1/4)^2 * m^2 / v ≤ (μ T).toReal :=
-    paley_zygmund_identity_holds Y (1/4) hmy.stronglyMeasurable hY
-      (fun x => sq_nonneg _) hpos (by norm_num) (by norm_num)
-  have ht : T ⊆ {x | b / 2 ≤ |f x|} := by
-    intro x hx
-    change (1/4:ℝ)*m ≤ f x ^ 2 at hx
-    change b / 2 ≤ |f x|
-    apply le_of_sq_le_sq _ (abs_nonneg _)
-    rw [sq_abs]
-    linarith
-  refine le_trans ?_ (measure_mono (μ := μ) ht)
-  apply (ENNReal.toReal_le_toReal (ENNReal.div_ne_top (by norm_num) (by positivity))
-    (measure_ne_top _ _)).1
-  refine le_trans ?_ hp
-  rw [ENNReal.toReal_div,ENNReal.toReal_mul,ENNReal.toReal_pow]
-  norm_num
-  rw [← div_eq_inv_mul,div_le_div_iff₀ (by positivity) hv]
-  rw [pow_succ] at h4
-  linarith
+  have h₂ : b^2 ≤ ∫ x, (f x - 0)^2 ∂stdG ι := by
+    simp only [sub_zero]
+    exact (pow_le_pow_left₀ hb.le hm 2).trans (L2.sq_integral_le hf.memLp_two)
+  have he : ENNReal.ofReal ((3/4)^2 / 9^(d+1)) = (1 : ℝ≥0∞) / (16 * 9 ^ d) := by
+    rw [show (3/4 : ℝ)^2 / 9^(d+1) = 1 / (16 * 9 ^ d) by
+      rw [pow_succ]
+      ring]
+    rw [ENNReal.ofReal_div_of_pos (by positivity)]
+    simp [ENNReal.ofReal_mul, ENNReal.ofReal_pow]
+  simpa only [he, sub_zero] using hf.deviation 0 hb h₂
 
 /-- Gaussian polynomial hypercontractivity plus Paley–Zygmund gives the uniform lower tail. -/
 lemma refocusing_lower_tail {k r : ℕ} (T : Refocusing U k r) (n : PosProfile C)
@@ -78,12 +41,7 @@ lemma refocusing_lower_tail {k r : ℕ} (T : Refocusing U k r) (n : PosProfile C
     have hr : 0 < T.right.length := by simp [Refocusing.right]
     omega
   rw [hl,hlen] at hf
-  have hp : 0 < Refocusing.monomial U T n := by
-    apply List.prod_pos
-    intro x hx
-    obtain ⟨j,_,rfl⟩ := List.mem_map.1 hx
-    exact Real.sqrt_pos.2 (div_pos (Nat.cast_pos.2 (n.2 _)) (Nat.cast_pos.2 (n.2 _)))
-  exact poly_lower_tail hf hp hm
+  exact poly_lower_tail hf (T.monomial_pos U n) hm
 
 /-- An unbounded monomial and its positive lower tail rule out tightness, not moving-centre tracking. -/
 lemma refocusing_not_tight {k r : ℕ} (T : Refocusing U k r) (n : ℕ → PosProfile C)
