@@ -194,13 +194,16 @@ lemma fibre_bound_raw (hvm : Measurable v) (hv : ∀ t, |v t| ≤ C * (1 + |t| ^
   set Ψ := Psi v M V.toNNReal with hΨdef
   have hn' : (0 : ℝ) < n := Nat.cast_pos.2 hn
   set T : ℝ := ε * ((n : ℝ) + 1) / 4 with hT
-  have hT0 : 0 < T := by positivity
+  have hR1 : 1 ≤ R := by linarith [abs_nonneg M, Real.sqrt_nonneg V]
+  have hR0 : 0 ≤ R := by linarith
+  have hT0 : 0 < T := by rw [hT]; positivity
   set E' : Set (Fin n → ℝ) := {x | ε / 2 ≤ |(∑ j, v (M + √V * x j)) / n - Ψ|} with hE'
   set EL : Set (Fin (n + 1) → ℝ) := {z | T ≤ (2 * C * R ^ p) * (1 + |lastCentred n z|) ^ p} with hEL
   have hE'm : MeasurableSet E' := by
-    refine measurableSet_le measurable_const (continuous_abs.measurable.comp ?_)
-    have : Measurable v := hvm
-    fun_prop
+    have hm : Measurable fun x : Fin n → ℝ => (∑ j, v (M + √V * x j)) / n - Ψ := by
+      have : Measurable v := hvm
+      fun_prop
+    exact measurableSet_le measurable_const (continuous_abs.measurable.comp hm)
   have hΨle : |Ψ| ≤ T := (abs_psi_le hvm hv hC M V R hV hR).trans hΨ
   have hsub : {z | ε ≤ |Yavg v (n + 1) M V z - Ψ|} ⊆ (centredHead n) ⁻¹' E' ∪ EL := by
     intro z hz
@@ -257,7 +260,7 @@ lemma fibre_bound_raw (hvm : Measurable v) (hv : ∀ t, |v t| ≤ C * (1 + |t| ^
     rw [← Measure.map_apply hch hE'm]
     refine (centredHead_dominated hn E').trans ?_
     rw [Measure.smul_apply, smul_eq_mul]
-    exact mul_le_mul_left' (iid_fibre_tail hvm hv hC hs (half_pos hε) hn M V R hV hR) _
+    exact ENNReal.mul_le_mul le_rfl (iid_fibre_tail hvm hv hC hs (half_pos hε) hn M V R hV hR)
   have hL := lastCoord_tail n (K₀ := 2 * C * R ^ p) (by positivity) p k hT0
   refine (measure_mono hsub).trans ((measure_union_le _ _).trans (add_le_add hmapA hL))
 
