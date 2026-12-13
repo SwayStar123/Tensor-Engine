@@ -10,7 +10,6 @@ import math
 from fractions import Fraction
 
 import numpy as np
-from scipy.integrate import quad
 
 from . import core
 from .activations import ACTIVATIONS as REGISTRY
@@ -331,6 +330,7 @@ def _act_corr_value(label: str, g, r: float, rho: float, points: tuple[float, ..
 def _scaled_corr(operation: str, label: str, points, f, r: float, rho: float, conditional: float,
                  rms: float) -> float:
     """Integrate in activation coordinates, where every activation feature has O(1) width."""
+    from scipy.integrate import quad
     bound = r * TAIL
     landmarks = {0.0}
     for point in points:
