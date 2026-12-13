@@ -9,6 +9,8 @@ namespace TensorEngine.BorelFeedback
 
 open TensorEngine.Programs
 
+universe u
+
 variable {M L K : ℕ} {P : Program M L}
 
 /-- The same program with other G-instruction inputs. -/
@@ -101,7 +103,7 @@ lemma scalarRate_withInput {k : ℕ}
   simp only [ScalarRate, hpop, evalScalars_withInput]
   exact forall₂_congr fun _ _ => badRate_withInput hrun _
 
-lemma ae_run_withInput {Ω : Type*} [MeasurableSpace Ω] {k : ℕ}
+lemma ae_run_withInput {Ω : Type u} [MeasurableSpace Ω] {k : ℕ}
     (hrun : ∀ n, ∀ᵐ W ∂matsLaw M n, (P.withInput φ').run n k W = P.run n k W)
     (μ : Measure Ω) (W : ∀ n, Ω → Idx M n → ℝ) (hW : Coupled μ W) :
     ∀ᵐ w ∂μ, ∀ n, (P.withInput φ').run n k (W n w) = P.run n k (W n w) :=
@@ -110,7 +112,7 @@ lemma ae_run_withInput {Ω : Type*} [MeasurableSpace Ω] {k : ℕ}
 lemma asLimit_withInput {k : ℕ}
     (hrun : ∀ n, ∀ᵐ W ∂matsLaw M n, (P.withInput φ').run n k W = P.run n k W)
     (hpop : (P.withInput φ').pop k = P.pop k) (F : Row k × Row L → ℝ) :
-    ASLimit (P.withInput φ') F ↔ ASLimit P F := by
+    ASLimit.{u} (P.withInput φ') F ↔ ASLimit.{u} P F := by
   have hc : (P.withInput φ').center F = P.center F := by simp only [Program.center, hpop]
   have hs (n : ℕ) (G : Fin n → Row k) : (P.withInput φ').stat F G = P.stat F G := by
     simp only [Program.stat, evalScalars_withInput]
