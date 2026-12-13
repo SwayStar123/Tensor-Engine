@@ -1,5 +1,3 @@
-import TensorEngine.Proofs.Programs.Measurable.PolyClass
-import TensorEngine.Proofs.Programs.Measurable.RateSucc
 import TensorEngine.Proofs.VardimRate.BorelTails.Calibration
 import TensorEngine.Proofs.VardimRate.BorelTails.ConditionalCost
 import TensorEngine.Proofs.VardimRate.BorelTails.JointTests
@@ -22,7 +20,7 @@ variable {B : ℝ} {d : ℕ → ℝ} {Z : Predictor k}
 
 /-- Fixed-reference stops follow from the joint estimate: order-one convergence identifies the centre. -/
 lemma JointTests.fixed (h : JointTests A β d B k Z) (hβ : (TailScale.power β).Valid)
-    (hd : ∀ j, 1 ≤ d j) (hφ : ∀ j, Measurable (φ j)) (hg : ∀ j, PolyBounded (φ j))
+    (hd : ∀ j, 1 ≤ d j) (hcal : A.polyRates)
     {f : (Fin k → ℝ) → ℝ} (hf : Measurable f) (hw : WeightedTest d B k f)
     {o : A.O} (ha : A.Adm o f) {ε : ℝ} (hε : 0 < ε) :
     Cheap A (.power β) fun z => Limits.weightLaw (A.N z) k (devEvent A k z o f ε) := by
@@ -36,8 +34,8 @@ lemma JointTests.fixed (h : JointTests A β d B k Z) (hβ : (TailScale.power β)
   have hq' : Cheap A (.power β) (fun z =>
       Limits.weightLaw (A.N z) k (movingEvent A k Z z o f t)) := by
     simpa only [Typical,not_lt,movingEvent] using hq
-  have hpoly := (prefixInvariant_all A hφ (polyClass hφ hg) k).rate f hf (hw.poly hd) o ha t ht
-  obtain ⟨L,hL⟩ := hpoly.small
+  have hpoly := hcal k f hf (hw.poly hd) o ha t ht
+  obtain ⟨L,hL⟩ := Design.Rate.small (A := A) hpoly
   obtain ⟨N,hN⟩ := hq'.small hβ.1
   have hc : Typical A (.power β) k fun z _ =>
       |Z (A.factors z) f - ∫ u, f u ∂limLaw mat tr σ φ θ k| < 2*t := by

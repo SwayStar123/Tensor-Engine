@@ -53,9 +53,10 @@ lemma calibrate_ray (hp : MeasProgram P.spec P.D) (hr : ∀ c, 0 < r c)
     have hb : JointRate A' β (fun w t => ENNReal.ofReal (K*Real.exp (-(a*twoScale β (minDim w.1) t)))) :=
       ⟨K,hK,a,ha',Eventually.of_forall fun _ _ _ _ => le_rfl⟩
     obtain ⟨L,hL⟩ := (hb.fixed hβ.2 ht ht₁).small hβ.1
-    have hm := measurable_rowGate P.spec hp
-    have hpoly := (prefixInvariant_all A' hm (polyClass hm hφ) k).rate f hf hg o ha t ht
-    obtain ⟨N,hN⟩ := hpoly.small
+    have hpoly := vardim_poly_rates (tr := P.spec.tr) (fun _ _ => rfl) hp
+      (localScale_pos (positive_minimum_ratios z.2)) (localLimits (positive_minimum_ratios z.2)) hφ
+      k f hf hg o ha t ht
+    obtain ⟨N,hN⟩ := Design.Rate.small (A := A') hpoly
     obtain ⟨w,hw,hsize⟩ := large_on_ray z (max L N)
     have h₁ := on_ray (z := z) hL rfl hw ((le_max_left _ _).trans hsize)
     have h₂ := on_ray (z := z) hN rfl hw ((le_max_right _ _).trans hsize)
