@@ -35,7 +35,7 @@ lemma nogoGate_zero (u t₁ : ℝ) : nogoGate u 0 t₁ = 0 := by
 lemma abs_nogoGate_le (u t₀ t₁ : ℝ) : |nogoGate u t₀ t₁| ≤ |t₀| := by
   unfold nogoGate
   split_ifs
-  · exact abs_nonneg _
+  · simp
   · exact le_rfl
 
 lemma nogo_gate_standing {c : ℕ} (hc : c < 2) : Standing (nogo c nogoGate) 3 :=
