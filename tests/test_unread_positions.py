@@ -899,3 +899,21 @@ def test_a_key_row_needs_a_key_before_it_certifies_any_operand():
             assert not read.some and read.must == frozenset()
     assert certified_from(g) == pool.attrs["block"].base_size
     assert _reads_at(g, frozenset(), 4)[0][contract.inputs[0]].some
+
+
+def test_a_growing_feature_cut_needs_the_other_tiles_to_place_its_rounded_boundaries():
+    from fractions import Fraction
+
+    g = Graph()
+    d, piece = g.dim("d", width=1, base_size=12), g.dim("piece", width=1, base_size=4)
+    x = g.input("x", d, encoding="dense")
+
+    def cut(i):
+        return g.slice(x, (piece,), f"tile{i}", {0: (Fraction(i, 3), Fraction(i + 1, 3))}).producer
+
+    middle = cut(1)
+    cut(2)
+    assert pulled(g, middle, ALL)[0].unknown
+    cut(0)
+    read, = pulled(g, middle, ALL)
+    assert read.some and dict(read.features)[d] == ((Fraction(1, 3), Fraction(2, 3)),)

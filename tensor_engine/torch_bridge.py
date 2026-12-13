@@ -119,8 +119,10 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
             raise ValueError(f"{name}: its rule scales eps ({rule.eps}); pass base_eps")
         rendered_eps = None if eps is None else eps.value(ratios, base_eps)
         positive = rendered_eps is not None and rendered_eps > 0
-        if not positive and any(p.name in (HYBRID_LIMIT.name, DOMINANT_EPS) for p in rule.assumes):
-            raise ValueError(f"{name}: its hybrid limit or dominant eps premise needs positive base_eps")
+        if not positive and (eps is not None or executed is None
+                             or executed.has_eps(graph.params[name], geometry[name])):
+            if any(p.name in (HYBRID_LIMIT.name, DOMINANT_EPS) for p in rule.assumes):
+                raise ValueError(f"{name}: its hybrid limit or dominant eps premise needs positive base_eps")
         # Exact-base decisions bind to the same inputs on render. Unbound filter proofs use the open box.
         for obligation, constructors in BASE_RECORDS.items():
             found = [o for o in rule.decided if o.name == obligation]
@@ -128,9 +130,9 @@ def param_groups(params: Mapping[str, torch.Tensor], rules: Mapping[str, Rule], 
             if found and (missing_eps or not any(found == [make(base_betas)] for make in constructors.values())):
                 raise ValueError(f"{name}: its rule's {obligation} was decided at other betas or eps "
                                  f"({found[0].reason}) than base_betas {base_betas} and base_eps {base_eps}")
-            if obligation == FILTER_BASE.name and not found and rule.memory_class is not None:
-                if not all(0 < beta < 1 for beta in base_betas):
-                    raise ValueError(f"{name}: filter orders without a base require both base betas in (0, 1)")
+            if (obligation == FILTER_BASE.name and not found and not all(0 < beta < 1 for beta in base_betas)
+                    and rule.memory_class is not None):
+                raise ValueError(f"{name}: filter orders without a base require both base betas in (0, 1)")
         horizon = horizon_bound_record(base_betas)
         on_run_clock = horizon in rule.decided
         group = {"params": [p], "name": key, "lr": lr.value(ratios, base_lr)}
