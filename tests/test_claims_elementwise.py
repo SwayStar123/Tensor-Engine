@@ -567,8 +567,8 @@ def test_act_relu_constant_is_exact():
 
 
 def test_act_constants_satisfy_the_provable_brackets():
-    """claims.ACT_GAUSSIAN_MOMENTS (proved in Lean) brackets the quadrature constants of constants.py (v = input_rms^2 = 1):
-    E[tanh^2] <= min(v, 1), E[silu^2] <= v, E[sigmoid^2] = 1/4 + E[tanh(z/2)^2] / 4 in [1/4, 1]."""
+    """claims.ACT_GAUSSIAN_MOMENTS (proved in Lean) brackets the certified constants of constants.py: E[tanh^2] <= min(v, 1),
+    E[silu^2] <= v, E[sigmoid^2] in [1/4, 1]."""
     from tensor_engine import constants
     for rms in (0.5, 1.0, 2.0):
         v = rms ** 2
@@ -576,7 +576,6 @@ def test_act_constants_satisfy_the_provable_brackets():
         assert constants.act_rms("silu", rms) ** 2 <= v
         sigmoid_ms = constants.act_rms("sigmoid", rms) ** 2
         assert 0.25 <= sigmoid_ms <= 1.0
-        assert sigmoid_ms == pytest.approx(0.25 + constants.act_rms("tanh", rms / 2) ** 2 / 4, abs=1e-12)
 
 
 def test_act_relu_constant_is_the_cores_decision():

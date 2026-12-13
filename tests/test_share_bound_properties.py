@@ -104,7 +104,7 @@ def _pinned_note_and_carriers(use, monkeypatch):
     (note,) = [n for n in d.joint_optimality_unchecked if n.reason.startswith(f"built share of {use}:")]
     carriers = set()
     for name, rule in parameterize(d, ADAM).items():
-        carried = [s for s in rule.qualified_by if note.reason in s.statement]
+        carried = [s for s in rule.qualified_by if note.reason in s.line]
         assert all(s in rule.assumes for s in carried), name
         if carried:
             carriers.add(name)
@@ -142,4 +142,4 @@ def test_a_pinned_share_of_a_tied_weight_qualifies_the_rules_its_other_uses_reac
     assert d.capped_shares == {"Wf": "forced"}
     (note,) = [n for n in d.joint_optimality_unchecked if n.reason.startswith("built share of Wf:")]
     assert set(note.owners) == {"W", "V0", "V1", "R"}
-    assert any(note.reason in s.statement for s in parameterize(d, optimizer)["R"].qualified_by)
+    assert any(note.reason in s.line for s in parameterize(d, optimizer)["R"].qualified_by)

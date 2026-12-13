@@ -1,5 +1,5 @@
-"""Hypotheses the P40 / P41 statements need: each counterexample runs through the shipped transform or probe and
-breaks the identity or bound once the hypothesis is dropped; the statement must name it."""
+"""Hypotheses the sign-coherence and step-attainment statements need: each counterexample runs through the shipped
+transform or probe and breaks the identity or bound once the hypothesis is dropped; the statement must name it."""
 import itertools
 import math
 from fractions import Fraction
@@ -111,7 +111,7 @@ def test_damped_entry_share_is_the_bias_corrected_step():
     assert "bias-corrected first step" in DAMPED_ENTRY_SHARE.statement
 
 
-def test_band_criterion_is_labelled_unformalised_gpt_pro_answer():
+def test_band_criterion_is_labelled_unformalised_and_unverified():
     """Finite form of P40 2(c): G = U V^T, tested x, m = V^T x, A = U^T U. The shipped polar factor of the damped
     G / (|G|_F + eps) carries tested energy |O x|^2 = sum over positive singular directions of (p.x)^2, which is
     at least |G x|^2 / s_max^2 >= m^T A m / |G|_F^2 and 0 when m^T A m = 0: a positive band exactly when m^T A m > 0."""
@@ -132,6 +132,6 @@ def test_band_criterion_is_labelled_unformalised_gpt_pro_answer():
         outcomes.add(criterion > 0)
     assert outcomes == {True, False}
     text = ATTAINED_STEP_MAGNITUDE.statement
-    assert "band criterion is an unformalised gpt-pro answer (P40" in text
+    assert "band criterion is unformalised and not verified" in text
     assert "band criterion is not formalised (the reconciliation proves it)" not in text   # old, wrong status
     assert "`entry_attainment_criterion`" in text
