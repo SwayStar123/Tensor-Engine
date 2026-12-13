@@ -24,9 +24,12 @@ lemma popScalars_withInput {k : ℕ} (μ : Measure (Row k)) (t : Row L) :
   congr 1
   funext t j
   split
-  · congr 2
+  · rename_i h
+    rw [dif_pos h]
+    congr 2
     rcases P.scalar j with Φ | ψ <;> rfl
-  · rfl
+  · rename_i h
+    rw [dif_neg h]
 
 /-- Inputs agreeing on the frozen population scalars give the same population. -/
 lemma pop_withInput (h : ∀ k < K, ∀ u, (P.withInput φ').input k u (P.pop k).θ = P.input k u (P.pop k).θ) :
