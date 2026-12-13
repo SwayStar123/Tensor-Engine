@@ -135,7 +135,7 @@ lemma classB_fast {a b : ℕ → ℕ} (ha : ∀ j, 0 < a j) (hb : ∀ j, 0 < b j
   rcases (varCoeff_nonneg h).eq_or_lt with h0 | hpos
   · refine ⟨0, 0, le_rfl, fun j _ => ?_⟩
     rw [missB_zero_var (ha j) (hb j) hhm hvm hhC h0.symm hε]
-    exact zero_le _
+    exact bot_le
   · obtain ⟨K, m, N₀, hK, hmain⟩ := classB_rate hhm hvm hhC hvC hpos hε hs
     have hev := (hν.eventually_ge_atTop N₀).and (region_subpoly hν hr m)
     obtain ⟨J, hJ⟩ := eventually_atTop.1 hev
