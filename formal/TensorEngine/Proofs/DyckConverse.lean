@@ -1,6 +1,7 @@
-import TensorEngine.Proofs.BorelFeedback.VarDim.Witness
 import TensorEngine.Generated.DyckConverse
 import TensorEngine.Proofs.DyckConverse.Converse
+import TensorEngine.Proofs.DyckConverse.Cut
+import TensorEngine.Proofs.DyckConverse.Floors
 
 open Filter MeasureTheory ProbabilityTheory
 open scoped ENNReal Topology

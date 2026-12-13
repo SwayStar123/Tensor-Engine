@@ -4,7 +4,7 @@ from __future__ import annotations
 from .core import Bounds, Claim, claim_exports
 
 AREA = "DyckConverse"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.DyckConverse.Walk",)
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.BorelFeedback.VarDim.Refocusing",)
 LEAN_OPENS: tuple[str, ...] = (
     "TensorEngine.BorelFeedback.VarDim", "TensorEngine.Programs", "TensorEngine.VardimReal",
     "TensorEngine.VardimReal.Forward", "MeasureTheory", "ProbabilityTheory", "Filter", "Topology",

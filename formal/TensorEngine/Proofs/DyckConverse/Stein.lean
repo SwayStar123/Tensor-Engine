@@ -1,5 +1,5 @@
 import TensorEngine.Proofs.Blocks.PLx
-import TensorEngine.Proofs.BorelFeedback.VarDim.GaussianFourth
+import TensorEngine.Proofs.BorelFeedback.VarDim.PositivePolynomial
 
 open MeasureTheory ProbabilityTheory
 open scoped Classical

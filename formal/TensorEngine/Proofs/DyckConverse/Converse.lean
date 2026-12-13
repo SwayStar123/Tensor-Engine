@@ -1,6 +1,6 @@
 import TensorEngine.Proofs.BorelFeedback.VarDim.DirectNecessity
-import TensorEngine.Proofs.DyckConverse.Cut
-import TensorEngine.Proofs.DyckConverse.Floors
+import TensorEngine.Proofs.BorelFeedback.VarDim.GaussianFourth
+import TensorEngine.Proofs.DyckConverse.Walk
 
 open Filter MeasureTheory ProbabilityTheory
 open scoped ENNReal Topology Classical
