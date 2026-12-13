@@ -34,12 +34,8 @@ lemma active_master (h : Valid P p q K) (hl : ActiveLimits P v p F K)
   have hr := active_window_transfer h le_rfl hs c hf
   have hB := valid_jointBorel h
   by
-    cases q with
-    | restricted =>
-      exact family_matrix_terminal_rate (q := .restricted) (p := p) (v := v)
-        (rateClosed_profile F) hB c hf.1 hr hs.2.2
-    | hybrid dead b =>
-      exact family_matrix_terminal_rate (q := .hybrid dead b) (p := p) (v := v)
-        (rateClosed_profile F) hB c hf.1 hr hs.2.2
+    have ht := family_matrix_terminal_rate (D := WindowFamily.fixed F) (q := q) (p := p) (v := v)
+      (rateClosed_profile F) hB c (f := f) (by cases q <;> exact hf.1) hr hs.2.2
+    cases q <;> exact ht
 
 end TensorEngine.BorelFeedback.VarDim

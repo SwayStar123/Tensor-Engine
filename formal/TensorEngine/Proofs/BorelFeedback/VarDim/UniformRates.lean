@@ -38,7 +38,7 @@ lemma uniformSeedRate_initial {d : ℕ} {B : Set (Row L)} {x₀ : Row L} {g : Ro
   have ht : Tendsto (fun z : PosProfile C × Row L => g z.2) (F ×ˢ 𝓝[B] x₀) (𝓝 (g x₀)) :=
     hg.tendsto.comp (tendsto_snd.mono_right nhdsWithin_le_nhds)
   filter_upwards [Metric.tendsto_nhds.1 ht ε hε] with z hz
-  exact if_neg (not_le.mpr (by simpa only [dist_eq_norm] using hz))
+  exact ite_eq_right (not_le.mpr (by simpa only [dist_eq_norm] using hz))
 
 /-- Substituting a convergent deterministic schedule preserves every order. -/
 lemma uniformSeedRate_schedule {B : Set (Row L)} {x₀ : Row L} {b : PosProfile C × Row L → ℝ≥0∞}
