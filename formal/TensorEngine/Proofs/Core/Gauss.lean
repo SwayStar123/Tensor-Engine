@@ -1,7 +1,5 @@
 import Mathlib.Analysis.Convex.SpecificFunctions.Basic
-import TensorEngine.Core.Gauss
-import TensorEngine.Proofs.Core.Cell
-import TensorEngine.Proofs.Core.Program
+import TensorEngine.Proofs.Core.NestLine
 
 /-! Soundness of the Gaussian expectation checker (`Core/Gauss.lean`): `expectMany_sound`. Measurability comes from the
 program's structure, integrability and the tails from the growth bound (`growOps`, a Chernoff bound through the
@@ -15,21 +13,6 @@ noncomputable section
 namespace TensorEngine.Core.Interval
 
 /-! ### Measurability -/
-
-/-- The algebra with one value, total everywhere. -/
-def unitOps : Ops Unit :=
-  ⟨fun _ => (), (), fun _ => (), (), fun _ _ => (), fun _ _ => (), fun _ _ => (), fun _ => (), fun _ => (),
-    fun _ => some (), fun _ => some (), fun _ => (), fun _ => (), fun _ => (), fun _ => some (), fun _ => some (),
-    fun _ => some (), fun _ => some ()⟩
-
-lemma unitOps_run : ∀ (p : List Instr) (st : Slots Unit) (n : ℕ), ∃ st', unitOps.run p st n = some st'
-  | [], st, _ => ⟨st, rfl⟩
-  | ins :: p, st, n => by
-    obtain ⟨a, ha⟩ : ∃ a, unitOps.step st n ins = some a := by cases ins <;> exact ⟨(), rfl⟩
-    simpa only [Ops.run, ha, Option.bind_some] using unitOps_run p (st.push a) (n + 1)
-
-lemma continuous_softplusR : Continuous softplusR :=
-  (continuous_const.add Real.continuous_exp).log fun t => (add_pos one_pos (Real.exp_pos t)).ne'
 
 lemma measurable_sound (ρ : ℕ → ℝ) :
     Ops.Sound (fun (F : ℝ → RJ) (_ : Unit) => Measurable fun z => (F z).v) (jetOps ρ) unitOps where
@@ -901,4 +884,234 @@ theorem expectRat_sound {p : List Instr} {ks : List ℕ} {bs : List (ℚ × ℚ)
       Integrable (denote p ks[i] θ) (gaussianReal 0 1) ∧ Is[i].Mem (∫ z, denote p ks[i] θ z ∂(gaussianReal 0 1)) :=
   expectMany_sound h (inBox_ratBox hθ h0)
 
+namespace Nest
+
+variable {V M : Ival} {m v : ℝ} {q : Request} {Z : ℕ}
+
+variable {θ : ℕ → ℝ} {g : Inner} {G : ℕ} {box : List Ival}
+
+lemma piece_sound (hG : G < P) (hθ : InBox box θ) (hm : V.Mem m) (hm' : M.Mem m) (hv : V.Mem v)
+    (hi : Integrable (g.fn θ v) (gaussianReal 0 1)) {a b : ℤ} (hab : a < b) {A : Line}
+    (h : piece g box V M G a b = some A) :
+    Holds (v - m) (∫ z in (a : ℝ) / 2 ^ G..(b : ℝ) / 2 ^ G, g.fn θ v z * φ z) A := by
+  obtain ⟨D, hD, h⟩ := Option.bind_eq_some_iff.mp h
+  split at h
+  · obtain ⟨Cs, hC, h⟩ := Option.bind_eq_some_iff.mp h
+    match Cs with
+    | [] | _ :: _ :: _ => contradiction
+    | [C] =>
+      obtain rfl := Option.some.inj h
+      have hbox : InBox (V :: box) (push [v] θ) := by
+        rintro (_|i)
+        · exact hv
+        · exact hθ i
+      obtain ⟨F, hF, hc⟩ := cellInt_mem hG hbox hab hC
+      obtain rfl : C = F g.k := by simpa using hF
+      refine ⟨_, _, (hc g.k (by simp)).1, Ival.mem_zero, ?_⟩
+      unfold Inner.fn
+      ring
+  · obtain ⟨Cs, hC, h⟩ := Option.bind_eq_some_iff.mp h
+    match Cs with
+    | [] | _ :: _ :: _ => contradiction
+    | [C] =>
+      obtain ⟨T, hT, h⟩ := Option.bind_eq_some_iff.mp h
+      obtain rfl := Option.some.inj h
+      have hbox : InBox (M :: box) (push [m] θ) := by
+        rintro (_|i)
+        · exact hm'
+        · exact hθ i
+      obtain ⟨F, hF, hc⟩ := cellInt_mem hG hbox hab hC
+      obtain rfl : C = F g.k := by simpa using hF
+      have hi' := integrable_mul_pdf hi
+      have hc' := hc g.k (by simp)
+      refine integrated hab.le hi'.intervalIntegrable hc'.2 hc'.1 ?_
+      intro z hz
+      have hZ : (grid G a b).Mem z := mem_grid hG.le hz
+      have ht := value inBox_pdf hZ hT
+      rw [denote_pdf] at ht
+      let ρ := push [axis] (fun i _ => RJ.const (θ i))
+      have hp : ∀ i, JetRel V (ρ i)
+          (nth (IJ.const Ival.zero) (variableJet V :: box.map IJ.const) i) := by
+        rintro (_|i)
+        · exact axis_rel V
+        · exact consts hθ V i
+      obtain ⟨d, hde, he⟩ := slope (jetRel_const hZ) hp hD hm hv
+      have eq (t : ℝ) : (fun i => (ρ i t).v) = push [t] θ := by
+        funext i
+        cases i <;> rfl
+      simp only [eq, RJ.const] at he
+      refine ⟨_, Ival.mem_mul hde ht, ?_⟩
+      unfold Inner.fn
+      rw [he]
+      ring
+
+lemma innerCells_sound (hG : G < P) (hθ : InBox box θ) (hm : V.Mem m) (hm' : M.Mem m) (hv : V.Mem v)
+    (hi : Integrable (g.fn θ v) (gaussianReal 0 1)) :
+    ∀ (ps : List ℤ) (a : ℤ) {A B : Line} {y : ℝ},
+      innerCells g box V M G A a ps = some B → Holds (v - m) y A →
+      Holds (v - m) (y + ∫ z in (a : ℝ) / 2 ^ G..((ps.getLastD a : ℤ) : ℝ) / 2 ^ G, g.fn θ v z * φ z) B
+  | [], a, A, B, y, h, hA => by
+    obtain rfl : A = B := by simpa [innerCells] using h
+    simpa using hA
+  | b :: ps, a, A, B, y, h, hA => by
+    simp only [innerCells] at h
+    have hab : a < b := by
+      by_contra hn
+      simp [guard, hn] at h
+    obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨L, hL, h⟩ := Option.bind_eq_some_iff.mp h
+    have hd := piece_sound hG hθ hm hm' hv hi hab hL
+    have hi' := integrable_mul_pdf hi
+    rw [List.getLastD_cons, ← intervalIntegral.integral_add_adjacent_intervals
+      (hi'.intervalIntegrable (a := (a : ℝ) / 2 ^ G) (b := (b : ℝ) / 2 ^ G)) hi'.intervalIntegrable, ← add_assoc]
+    exact innerCells_sound hG hθ hm hm' hv hi ps b h (hA.add hd)
+
+lemma inner_sound {bs : List (ℚ × ℚ)} (hb : Ranges bs θ) (hθ : InBox (ratBox bs) θ)
+    (hG : G < P) (hm : V.Mem m) (hm' : M.Mem m) (hv : V.Mem v)
+    {ps : List ℤ} {B : Line} (h : inner g bs V M G ps = some B) :
+    Holds (v - m) (g.mean θ v) B := by
+  obtain ⟨n, hn, h⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨_, hp, h⟩ := Option.bind_eq_some_iff.mp h
+  obtain rfl := Option.some.inj hp
+  cases ps with
+  | nil => contradiction
+  | cons a ps =>
+    obtain ⟨l, hl, h⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨r, hr, h⟩ := Option.bind_eq_some_iff.mp h
+    have hi : Integrable (g.fn θ v) (gaussianReal 0 1) :=
+      (integrable_const (Real.exp n)).mono' (measurable_denote _ _ _).aestronglyMeasurable
+        (ae_of_all _ fun z => by simpa using uniform_bound hb hn v z)
+    have hF := integrable_mul_pdf hi
+    have hbound : ∀ z, |g.fn θ v z| ≤ Real.exp n * Real.exp (0 * |z|) := fun z => by
+      simpa using uniform_bound hb hn v z
+    obtain ⟨h1, h2⟩ := gaussianTail_sound hl
+    obtain ⟨h3, h4⟩ := gaussianTail_sound hr
+    rw [Int.cast_neg, neg_div] at h1 h2
+    let x := (a : ℝ) / 2 ^ G
+    let y := (ps.getLastD a : ℝ) / 2 ^ G
+    let L := ∫ z in Iic x, g.fn θ v z * φ z
+    let R := ∫ z in Ioi y, g.fn θ v z * φ z
+    have hL : |L| ≤ (l : ℝ) / 2 ^ P := (tail_left hF (by positivity) h1 hbound).trans h2
+    have hR : |R| ≤ (r : ℝ) / 2 ^ P := (tail_right hF (by positivity) h3 hbound).trans h4
+    have hLR : Ival.Mem ⟨-(l + r), l + r⟩ (L + R) := by
+      simpa only [Ival.Mem, Ival.MemAt, Int.cast_add, Int.cast_natCast, Int.cast_neg, neg_div, add_div] using
+        abs_le.mp ((abs_add_le L R).trans (add_le_add hL hR))
+    have he : g.mean θ v = L + R + ∫ z in x..y, g.fn θ v z * φ z := by
+      rw [Inner.mean, integral_eq_mul_pdf,
+        ← intervalIntegral.integral_Iic_add_Ioi (b := y) hF.integrableOn hF.integrableOn,
+        ← intervalIntegral.integral_Iic_sub_Iic (a := x) hF.integrableOn hF.integrableOn]
+      unfold L R
+      ring
+    rw [he]
+    exact innerCells_sound hG hθ hm hm' hv hi ps a h ⟨_, _, hLR, Ival.mem_zero, by ring⟩
+
+/-- A constant slope integrates away on a symmetric cell. -/
+lemma centered_int {f : ℝ → ℝ} (hf : Measurable f) {a b : ℤ} (hab : a ≤ b) (G : ℕ) {I : Ival} (d : ℝ)
+    (h : ∀ v ∈ Icc ((a : ℝ) / 2 ^ G) ((b : ℝ) / 2 ^ G), I.Mem (f v - d * (v - ((a : ℝ) / 2 ^ G+b/2 ^ G) / 2))) :
+    (flatOf G (b - a) I).Mem (∫ v in (a : ℝ) / 2 ^ G..(b : ℝ) / 2 ^ G, f v) ∧
+    IntervalIntegrable f volume ((a : ℝ) / 2 ^ G) ((b : ℝ) / 2 ^ G) := by
+  let m := ((a : ℝ) / 2 ^ G+b/2 ^ G) / 2
+  let L := fun v => d * (v - m)
+  have hlr : (a : ℝ) / 2 ^ G ≤ (b : ℝ) / 2 ^ G := div_le_div_of_nonneg_right (by exact_mod_cast hab) (by positivity)
+  have hc : Continuous L := by
+    unfold L
+    fun_prop
+  have hi := intervalIntegrable_of_mem (hf.sub hc.measurable) hlr h
+  have hl := hc.intervalIntegrable (μ := volume) ((a : ℝ) / 2 ^ G) ((b : ℝ) / 2 ^ G)
+  have hfi : IntervalIntegrable f volume ((a : ℝ) / 2 ^ G) ((b : ℝ) / 2 ^ G) := by
+    simpa using hi.add hl
+  have ht := flatOf_mem hab hi h
+  have he : ∫ v in (a : ℝ) / 2 ^ G..(b : ℝ) / 2 ^ G, L v = 0 := by
+    simp [L, intervalIntegral.integral_const_mul, integral_id, m]
+    right
+    ring
+  simp only [Pi.sub_apply] at ht
+  rw [intervalIntegral.integral_sub hfi hl, he, sub_zero] at ht
+  exact ⟨ht, hfi⟩
+
+lemma cell_sound (hb : Ranges q.box θ) (hθ : InBox (ratBox q.box) θ)
+    (hG : G < P) (hZ : Z < P) {a : ℤ} {b : Panel} (hab : a < b.stop)
+    {I : Ival} (h : cell q G Z a b = some I) :
+    I.Mem (∫ v in (a : ℝ) / 2 ^ G..(b.stop : ℝ) / 2 ^ G, integrand q θ v) ∧
+    IntervalIntegrable (integrand q θ) volume ((a : ℝ) / 2 ^ G) ((b.stop : ℝ) / 2 ^ G) := by
+  obtain ⟨As, hs, h⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨C, hC, h⟩ := Option.bind_eq_some_iff.mp h
+  obtain ⟨D, hD, h⟩ := Option.bind_eq_some_iff.mp h
+  obtain rfl := Option.some.inj h
+  set V := grid G a b.stop
+  set M := mid G a b.stop
+  let m := ((a : ℝ) / 2 ^ G+b.stop/2 ^ G) / 2
+  have hlr : (a : ℝ) / 2 ^ G ≤ (b.stop : ℝ) / 2 ^ G := div_le_div_of_nonneg_right (by exact_mod_cast hab.le) (by positivity)
+  have hm : V.Mem m := mem_grid hG.le (by constructor <;> unfold m <;> linarith)
+  have hm' : M.Mem m := ⟨(mid_div hG a b.stop).le, (mid_div hG a b.stop).ge⟩
+  apply centered_int (measurable_integrand q θ) hab.le G (center D.d1)
+  intro v hv
+  have hv' : V.Mem v := mem_grid hG.le hv
+  have hAs := map_ok (g := fun g : Inner => g.mean θ v) (R := Holds (v - m)) hs
+    (fun _ _ h => inner_sound hb hθ hZ hm hm' hv' h)
+  obtain ⟨ρ, he, hρ, hj⟩ := lines hm' hAs hθ V
+  have hc := value hρ hm' hC
+  obtain ⟨d, hd, hd'⟩ := slope (axis_rel V) hj hD hm hv'
+  simp only [he, axis] at hd'
+  unfold integrand
+  rw [hd']
+  exact centered_mem hc hd (Ival.memAt_sub hv' hm')
+
+lemma cells_sound (hb : Ranges q.box θ) (hθ : InBox (ratBox q.box) θ) (hG : G < P) (hZ : Z < P) :
+    ∀ (ps : List Panel) (a : ℤ) {A C : Ival} {y : ℝ}, cells q G Z A a ps = some C → A.Mem y →
+    C.Mem (y + ∫ v in (a : ℝ) / 2 ^ G..((ps.map Panel.stop).getLastD a : ℝ) / 2 ^ G, integrand q θ v) ∧
+    IntervalIntegrable (integrand q θ) volume ((a : ℝ) / 2 ^ G) (((ps.map Panel.stop).getLastD a : ℝ) / 2 ^ G)
+  | [], a, A, C, y, h, ha => by
+    obtain rfl : A = C := by simpa [cells] using h
+    simpa using ha
+  | b :: ps, a, A, C, y, h, ha => by
+    simp only [cells] at h
+    have hab : a < b.stop := by
+      by_contra hn
+      simp [guard, hn] at h
+    obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨B, hB, h⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨hm, hi⟩ := cell_sound hb hθ hG hZ hab hB
+    obtain ⟨hc, hj⟩ := cells_sound hb hθ hG hZ ps b.stop h (Ival.memAt_add ha hm)
+    simp only [List.map_cons, List.getLastD_cons]
+    rw [← intervalIntegral.integral_add_adjacent_intervals hi hj, ← add_assoc]
+    exact ⟨hc, hi.trans hj⟩
+
+/-- Every Gaussian slot is integrable at every v. The outer integrand is integrable
+    and its integral belongs to the answer for every parameter vector in the box. -/
+theorem integrate_sound {a : ℤ} {ps : List Panel} {I : Ival} (h : integrate q G Z a ps = some I)
+    (hθ : Ranges q.box θ) (h0 : ∀ i, q.box.length ≤ i → θ i = 0) :
+    (∀ g ∈ q.ins, ∀ v, Integrable (g.fn θ v) (gaussianReal 0 1)) ∧
+    Integrable (integrand q θ) ∧ I.Mem (∫ v, integrand q θ v) := by
+  unfold integrate at h
+  split at h
+  · rename_i hcond
+    obtain ⟨hG, hZ, hu⟩ := hcond
+    obtain ⟨L, hL, h⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨R, hR, h⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨C, hC, h⟩ := Option.bind_eq_some_iff.mp h
+    obtain rfl := Option.some.inj h
+    have hl := tail_sound hθ hL
+    have hr := tail_sound hθ hR
+    simp only [side, Bool.false_eq_true, ite_false, ite_true, Rat.cast_div, Rat.cast_intCast,
+      Rat.cast_pow, Rat.cast_ofNat] at hl hr
+    obtain ⟨hc, hi⟩ := cells_sound hθ (inBox_ratBox hθ h0) hG hZ ps a hC Ival.mem_zero
+    rw [zero_add] at hc
+    have hj := (hi.1.union hr.1).mono_set Ioi_subset_Ioc_union_Ioi
+    have hf := hl.1.union hj
+    rw [Iic_union_Ioi, integrableOn_univ] at hf
+    refine ⟨?_, hf, ?_⟩
+    · intro g hg v
+      obtain ⟨n, hn⟩ := Option.isSome_iff_exists.mp (List.all_eq_true.mp hu g hg)
+      exact (integrable_const (Real.exp n)).mono' (measurable_denote _ _ _).aestronglyMeasurable
+        (ae_of_all _ fun z => by simpa using uniform_bound hθ hn v z)
+    · have hsum := Ival.memAt_add (Ival.memAt_add hl.2 hc) hr.2
+      rw [← intervalIntegral.integral_Iic_sub_Iic hl.1 hf.integrableOn, add_sub_cancel,
+        intervalIntegral.integral_Iic_add_Ioi hf.integrableOn hr.1] at hsum
+      exact hsum
+  · contradiction
+
+#print axioms TensorEngine.Core.Interval.Nest.integrate_sound
+
+end Nest
 end TensorEngine.Core.Interval

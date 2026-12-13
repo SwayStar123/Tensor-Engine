@@ -229,6 +229,38 @@ def parities(instructions: tuple[str, ...], slots: tuple[int, ...]) -> tuple[str
     return verdicts
 
 
+def nested(inner, outer: Program, slot: int, *, left, right, grid: int, z_grid: int, start: int,
+           blocks, box: tuple[Range, ...] = ()) -> Range:
+    """Enclose the integral over v of outer(v, means..., θ), θ in box (`Nest.integrate_sound`).
+
+    Each inner is (program, slot, uniform, left, right), reading x = Z and parameters (v, θ...).
+    Slopes t select affine lower bounds on exp (zero for t ≤ 0) in each
+    program's uniform or tail bound. Each (z_points, v_stops) block shares one inner grid.
+    Integer coordinates, units 2^-grid in v and 2^-z_grid in Z. Refuses without a certificate.
+    """
+    if not core.available():
+        raise DerivationError(f"no certified integral: {core.UNAVAILABLE.name}")
+
+    def code(program, k, *slopes):
+        return [str(len(program.instructions)), *program.instructions, str(k),
+                *(f"{q.numerator} {q.denominator}" for q in map(Fraction, slopes))]
+
+    header = [*_box(box), str(len(inner))]
+    for spec in inner:
+        header.extend(code(*spec))
+    header.extend(code(outer, slot, left, right))
+    header.extend(map(str, (grid, z_grid, start)))
+    lines = ["nest", " ".join(header)]
+    for zs, stops in blocks:
+        lines.append(" ".join([str(len(zs)), *map(str, zs), str(len(stops)), *map(str, stops)]))
+    try:
+        answer = core.ask("\n".join(lines))
+    except core.CoreError as error:
+        raise DerivationError(f"no certified integral: {error}") from error
+    a, b, c, d = map(int, answer.split())
+    return Fraction(a, b), Fraction(c, d)
+
+
 def expectations(program: Program, slots, scale: float = 1.0, sizes=None, tolerance: float = TOLERANCE,
                  box: tuple[Range, ...] = ()) -> tuple[tuple[Fraction, Fraction], ...]:
     """Certified enclosures of E g_k(Z), g_k = slot k of ``program`` at var = Z, for each of ``slots``, valid for every
