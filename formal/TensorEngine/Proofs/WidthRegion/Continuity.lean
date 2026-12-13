@@ -146,4 +146,63 @@ lemma psi_mean_shift {v : ℝ → ℝ} {m δ : ℝ} {σ2 : ℝ≥0} (hσ : σ2 �
   rw [hsq, mul_comm] at hcs
   exact hcs
 
+
+/-- The density ratio of N(m, σ2') to the wider N(m, σ2). -/
+def stilt (m : ℝ) (σ2 σ2' : ℝ≥0) (x : ℝ) : ℝ :=
+  √((σ2 : ℝ) / σ2') * Real.exp (-((x - m) ^ 2 * (1 / σ2' - 1 / σ2) / 2))
+
+lemma stilt_pdf (m : ℝ) {σ2 σ2' : ℝ≥0} (hσ : σ2 ≠ 0) (hσ' : σ2' ≠ 0) (x : ℝ) :
+    gaussianPDFReal m σ2' x = gaussianPDFReal m σ2 x * stilt m σ2 σ2' x := by
+  have h2 : (0 : ℝ) < σ2 := NNReal.coe_pos.2 (pos_iff_ne_zero.2 hσ)
+  have h2' : (0 : ℝ) < σ2' := NNReal.coe_pos.2 (pos_iff_ne_zero.2 hσ')
+  have e1 : ∀ w : ℝ, 0 ≤ w → √(2 * Real.pi * w) = √(2 * Real.pi) * √w := fun w hw =>
+    Real.sqrt_mul (by positivity) w
+  have hexp : Real.exp (-(x - m) ^ 2 / (2 * σ2')) =
+      Real.exp (-(x - m) ^ 2 / (2 * σ2)) * Real.exp (-((x - m) ^ 2 * (1 / σ2' - 1 / σ2) / 2)) := by
+    rw [← Real.exp_add]
+    congr 1
+    field_simp
+    ring
+  unfold gaussianPDFReal stilt
+  rw [hexp, e1 _ h2.le, e1 _ h2'.le, Real.sqrt_div h2.le]
+  have : 0 < √(2 * Real.pi) := Real.sqrt_pos.2 (by positivity)
+  have : 0 < √(σ2 : ℝ) := Real.sqrt_pos.2 h2
+  have : 0 < √(σ2' : ℝ) := Real.sqrt_pos.2 h2'
+  field_simp
+
+lemma measurable_stilt (m : ℝ) (σ2 σ2' : ℝ≥0) : Measurable (stilt m σ2 σ2') := by
+  unfold stilt
+  fun_prop
+
+lemma stilt_abs_sub_one (m : ℝ) {σ2 σ2' : ℝ≥0} (hσ' : σ2' ≠ 0) (hle : σ2' ≤ σ2) (x : ℝ) :
+    |stilt m σ2 σ2' x - 1| ≤ ((σ2 / σ2' - 1) / 2) * (1 + (x - m) ^ 2 / σ2) := by
+  have h2' : (0 : ℝ) < σ2' := NNReal.coe_pos.2 (pos_iff_ne_zero.2 hσ')
+  have hle' : (σ2' : ℝ) ≤ σ2 := hle
+  have h2 : (0 : ℝ) < σ2 := lt_of_lt_of_le h2' hle'
+  set r : ℝ := σ2 / σ2' with hr
+  have hr1 : 1 ≤ r := by
+    rw [hr, le_div_iff₀ h2']
+    linarith
+  set w : ℝ := (x - m) ^ 2 * (1 / σ2' - 1 / σ2) / 2 with hw
+  have hw0 : 0 ≤ w := by
+    have : 0 ≤ 1 / (σ2' : ℝ) - 1 / σ2 := sub_nonneg.2 (one_div_le_one_div_of_le h2' hle')
+    positivity
+  have hwr : w = (r - 1) * ((x - m) ^ 2 / σ2) / 2 := by
+    rw [hw, hr]
+    field_simp
+  have hsq : √r - 1 ≤ (r - 1) / 2 := by
+    have h1 : 1 ≤ √r := Real.one_le_sqrt.2 hr1
+    have h2 : √r * √r = r := Real.mul_self_sqrt (by linarith)
+    nlinarith
+  have hsq0 : 0 ≤ √r - 1 := by linarith [Real.one_le_sqrt.2 hr1]
+  have he : Real.exp (-w) ≤ 1 := Real.exp_le_one_iff.2 (by linarith)
+  have he0 : 0 < Real.exp (-w) := Real.exp_pos _
+  have he1 : 1 - w ≤ Real.exp (-w) := by linarith [Real.add_one_le_exp (-w)]
+  unfold stilt
+  rw [← hr, ← hw]
+  rw [abs_le]
+  constructor
+  · nlinarith [mul_nonneg hsq0 he0.le]
+  · nlinarith [mul_nonneg hsq0 (sub_nonneg.2 he)]
+
 end TensorEngine.WidthRegion
