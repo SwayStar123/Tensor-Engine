@@ -47,7 +47,9 @@ private lemma rowSumMat_apply (ω : Fin a × Fin b → ℝ) :
   simp only [rowSumMat, Matrix.mulVecLin_apply, Matrix.mulVec, dotProduct, Matrix.of_apply,
     firstUse, Fintype.sum_prod_type]
   rw [Finset.sum_eq_single i]
-  · simp [div_eq_mul_inv, Finset.sum_mul, mul_comm]
+  · simp only [if_true, one_div, div_eq_mul_inv, Finset.sum_mul, mul_comm, ite_mul, one_mul, zero_mul]
+    rw [Finset.mul_sum]
+    exact Finset.sum_congr rfl fun x _ => mul_comm _ _
   · intro k _ hk
     simp [hk]
   · simp
