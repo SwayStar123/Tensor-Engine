@@ -754,4 +754,144 @@ lemma momLim_f10 [NeZero S] (hc : Reg c) (hT : 1 ≤ T) :
   rw [Net.psiR_mom (show (net c).ins (.f 0) = .mom (.vpar rdV) (.row (.Y 0)) from rfl), reR_rd1 hc, reR_Y10, row_Y1 hc hT, dir_bO0 hc]
   ring
 
+/-! ### Signs -/
+
+lemma plx_linK (a : ℕ → ℝ) : Plx fun ξ : Fin ((net c).K T) → ℝ => ∑ j : Fin ((net c).K T), a j * ξ j :=
+  LocPL.finset_sum (F := fun (j : Fin ((net c).K T)) _ ξ => a j * ξ j) _ fun _ _ => (plx_const _).mul (plx_coord _)
+
+lemma cG_rd : cG c T ((net c).vslot rdV) = 0 :=
+  sum_eq_zero fun p _ => by rw [pL_vslot (Or.inl (ins_Y p)), mul_zero]
+
+lemma stepReg_adam (hc : Reg c) (hβ0 : 0 ≤ c.adam.β₁) (hβ1 : c.adam.β₁ < 1) : AdamNet.StepReg c.adam :=
+  ⟨hβ0, hβ1, hc.β₂pos.le, hc.β₂lt, hc.εpos⟩
+
+/-- x ψ(x) > 0 for x ≠ 0, ψ Adam's first step. -/
+lemma adS1_mul_pos (hc : Reg c) (hβ0 : 0 ≤ c.adam.β₁) (hβ1 : c.adam.β₁ < 1) {x : ℝ} (hx : x ≠ 0) :
+    0 < x * AdamMlp.adS c.adam (fun _ : Fin 1 => x) :=
+  AdamNet.mul_adS₁_pos c.adam (stepReg_adam hc hβ0 hβ1) hx
+
+lemma adS1_mul_nonneg (hc : Reg c) (hβ0 : 0 ≤ c.adam.β₁) (hβ1 : c.adam.β₁ < 1) (x : ℝ) :
+    0 ≤ x * AdamMlp.adS c.adam (fun _ : Fin 1 => x) :=
+  AdamNet.mul_adS₁_nonneg c.adam (stepReg_adam hc hβ0 hβ1) x
+
+/-- E[ψ(y X) y X] ≥ 0. -/
+lemma integral_adS1_mul_nonneg (hc : Reg c) (hβ0 : 0 ≤ c.adam.β₁) (hβ1 : c.adam.β₁ < 1) (y : ℝ)
+    (X : (Fin ((net c).K T) → ℝ) → ℝ) :
+    0 ≤ y * ∫ ξ, AdamMlp.adS c.adam (fun _ : Fin 1 => y * X ξ) * X ξ ∂(stdPi ((net c).K T)) := by
+  rw [← integral_const_mul]
+  refine integral_nonneg fun ξ => ?_
+  rw [Pi.zero_apply, show y * (AdamMlp.adS c.adam (fun _ : Fin 1 => y * X ξ) * X ξ)
+    = y * X ξ * AdamMlp.adS c.adam (fun _ : Fin 1 => y * X ξ) by ring]
+  exact adS1_mul_nonneg hc hβ0 hβ1 _
+
+/-- **The step-1 limit output at position 0 has the sign of −η⟨x_0, k_0⟩**, for every loss and every S ≥ 1:
+    f*_10 = −η λ_0 (E[ξ g(L ξ)]/L + E[v_0 g_V(v_0)]) − η ⟨x_0, k_0⟩ E[ψ(G) G]/‖G‖², G = Σ_p ℓ_p'(f_0p) Ŷ_0p,
+    from the Onsager term of Ŷ_10 (through the step-0 transposed use), the step-1 W_O event and the step-0 readout
+    update; each term has the sign of −η⟨x_0, k_0⟩. -/
+theorem out10_sign [NeZero S] (hc : Reg c) (hx : LinearIndependent ℝ c.x) (hβ0 : 0 ≤ c.adam.β₁)
+    (hβ1 : c.adam.β₁ < 1) (hT : 1 ≤ T)
+    (h : c.adam.η * ∑ b, c.x 0 b * kTok c (kap0 c T) b ≠ 0) :
+    c.adam.η * (∑ b, c.x 0 b * kTok c (kap0 c T) b) * momLim c T 1 (.f 0) < 0 := by
+  set X := ∑ b, c.x 0 b * kTok c (kap0 c T) b with hXdef
+  set N := ∑ b, kTok c (kap0 c T) b * kTok c (kap0 c T) b
+  set η := c.adam.η
+  set bo : Fin ((net c).K T) := boK c T
+  set rd : Fin ((net c).K T) := rdK c T
+  set L := (net c).pL T ((net c).slot .bO 0) ((net c).slot .bO 0)
+  set Q := ∑ j : Fin ((net c).K T), cG c T j * cG c T j
+  set v : (Fin ((net c).K T) → ℝ) → ℝ := fun ξ => ξ rd
+  set G : (Fin ((net c).K T) → ℝ) → ℝ := fun ξ => ∑ j : Fin ((net c).K T), cG c T j * ξ j
+  set A : (Fin ((net c).K T) → ℝ) → ℝ := fun ξ => AdamMlp.adS c.adam (fun _ : Fin 1 => G ξ)
+  set Lin : (Fin ((net c).K T) → ℝ) → ℝ := fun ξ => ∑ j : Fin ((net c).K T), (net c).pL T ((net c).slot (.Y 0) 1) j * ξ j
+  set C := (net c).pCov T ((net c).slot (.Y 0) 1) ((net c).slot .bO 0) *
+    GenX.pg ((net c).thStar T ((net c).Ostar T)) 3 ((net c).slot .bO 0) ((net c).slot .bO 0)
+  set Φ : (Fin ((net c).K T) → ℝ) → ℝ := fun ξ => evO c T (v ξ)
+  have hv : Plx v := plx_coord _
+  have hG : Plx G := plx_linK _
+  have hA : Plx A := plx_adS1 hc hG
+  have hLin : Plx Lin := plx_linK _
+  have hΦ : Plx Φ := by
+    obtain ⟨LΦ, hLΦ⟩ := (outer_consistent (T := T) hc).1 (.Y 0) 3 1
+    exact LocPL.comp_pl hLΦ (F := fun k _ ξ => dl0 c T (finProdFinEquiv.symm k).2 * ξ rd) fun _ =>
+      (plx_const _).mul (plx_coord _)
+  have hf : momLim c T 1 (.f 0) = ∫ ξ, (v ξ * Lin ξ + C * (v ξ * v ξ) - η * (v ξ * Φ ξ) - η * (A ξ * Lin ξ)
+      - η * C * (v ξ * A ξ) + η ^ 2 * (A ξ * Φ ξ)) ∂(stdPi ((net c).K T)) := by
+    rw [momLim_f10 hc hT]
+    refine integral_congr_ae (Filter.Eventually.of_forall fun ξ => ?_)
+    show _ = _
+    ring
+  have j1 : Integrable (fun ξ => v ξ * Lin ξ) (stdPi ((net c).K T)) := integrable_mul_plx hv hLin
+  have j2 : Integrable (fun ξ => v ξ * Lin ξ + C * (v ξ * v ξ)) (stdPi ((net c).K T)) :=
+    j1.add ((integrable_mul_plx hv hv).const_mul C)
+  have j3 : Integrable (fun ξ => v ξ * Lin ξ + C * (v ξ * v ξ) - η * (v ξ * Φ ξ)) (stdPi ((net c).K T)) :=
+    j2.sub ((integrable_mul_plx hv hΦ).const_mul η)
+  have j4 : Integrable (fun ξ => v ξ * Lin ξ + C * (v ξ * v ξ) - η * (v ξ * Φ ξ) - η * (A ξ * Lin ξ))
+      (stdPi ((net c).K T)) := j3.sub ((integrable_mul_plx hA hLin).const_mul η)
+  have j5 : Integrable (fun ξ => v ξ * Lin ξ + C * (v ξ * v ξ) - η * (v ξ * Φ ξ) - η * (A ξ * Lin ξ)
+      - η * C * (v ξ * A ξ)) (stdPi ((net c).K T)) := j4.sub ((integrable_mul_plx hv hA).const_mul (η * C))
+  rw [hf, integral_add j5 ((integrable_mul_plx hA hΦ).const_mul _),
+    integral_sub j4 ((integrable_mul_plx hv hA).const_mul _),
+    integral_sub j3 ((integrable_mul_plx hA hLin).const_mul _),
+    integral_sub j2 ((integrable_mul_plx hv hΦ).const_mul _), integral_add j1 ((integrable_mul_plx hv hv).const_mul _),
+    integral_const_mul, integral_const_mul, integral_const_mul, integral_const_mul, integral_const_mul]
+  have i1 : ∫ ξ, v ξ * Lin ξ ∂(stdPi ((net c).K T)) = 0 :=
+    integral_coord_lin _ (pL_vslot (Or.inl (ins_Y 0)) rdV) id hLin
+  have i5 : ∫ ξ, v ξ * A ξ ∂(stdPi ((net c).K T)) = 0 :=
+    integral_coord_lin _ cG_rd (fun x => AdamMlp.adS c.adam (fun _ : Fin 1 => x)) hA
+  have i6 : ∫ ξ, A ξ * Φ ξ ∂(stdPi ((net c).K T)) = 0 := by
+    obtain ⟨_, _, hpl⟩ := (hA.mul hΦ).pl
+    refine integral_odd_zero {rd} hpl.continuous fun ξ => ?_
+    have hG' : G (flipA {rd} ξ) = G ξ := lin_flipA _ cG_rd ξ
+    simp only [A, Φ, v, hG']
+    rw [show flipA {rd} ξ rd = -ξ rd by simp [flipA], evO_eq hc hx hT, evO_eq hc hx hT, gV_neg]
+    ring
+  have i2 : ∫ ξ, v ξ * v ξ ∂(stdPi ((net c).K T)) = 1 := by
+    rw [integral_coord_mul, ite_eq_left rfl]
+  set E2 := ∫ ξ, v ξ * gV c T (v ξ) ∂(stdPi ((net c).K T))
+  set E3 := ∫ ξ, A ξ * G ξ ∂(stdPi ((net c).K T))
+  set E1 := ∫ ξ, ξ bo * gStep c T (kap0 c T) (L * ξ bo) ∂(stdPi ((net c).K T))
+  have i3 : ∫ ξ, v ξ * Φ ξ ∂(stdPi ((net c).K T)) = lam c (kap0 c T) 0 * E2 := by
+    simp only [Φ, evO_eq hc hx hT, E2]
+    rw [← integral_const_mul]
+    exact integral_congr_ae (Filter.Eventually.of_forall fun ξ => by ring)
+  have hXG : ∑ j : Fin ((net c).K T), cG c T j * (net c).pL T ((net c).slot (.Y 0) 1) j = X := inner_cG hc hx hT
+  have hX : X ≠ 0 := right_ne_zero_of_mul h
+  have hQ : Q ≠ 0 := fun h0 => hX (by
+    have hcG : ∀ j : Fin ((net c).K T), cG c T j = 0 := fun j => mul_self_eq_zero.1
+      ((sum_eq_zero_iff_of_nonneg fun (i : Fin ((net c).K T)) _ => mul_self_nonneg (cG c T i)).1 h0 j (mem_univ _))
+    rw [← hXG]
+    exact sum_eq_zero fun j _ => by rw [hcG j, zero_mul])
+  have i4 : ∫ ξ, A ξ * Lin ξ ∂(stdPi ((net c).K T)) = X / Q * E3 :=
+    integral_proj_lin Function.injective_id ![fun j => cG c T j] (fun v => AdamMlp.adS c.adam (fun _ : Fin 1 => v 0))
+      ((continuous_adS1 hc).comp (continuous_apply 0)).measurable hA _ fun i => by
+        rw [Subsingleton.elim i 0, Matrix.cons_val_zero, sum_mul_sub_smul, hXG, div_mul_cancel₀ _ hQ, sub_self]
+  have hC : C = -(η * lam c (kap0 c T) 0 * (L⁻¹ * E1)) := by
+    simp only [C, pCov_Y10 hc hT, lam_bO0 hc hT 0]
+    ring
+  rw [i1, i2, i3, i4, i5, i6]
+  have hL : L ≠ 0 := pL_bO0_ne hc
+  have hE1 : 0 ≤ L⁻¹ * E1 := by
+    rw [← integral_const_mul]
+    refine integral_nonneg fun ξ => ?_
+    rw [Pi.zero_apply, show L⁻¹ * (ξ bo * gStep c T (kap0 c T) (L * ξ bo))
+      = L⁻¹ ^ 2 * (L * ξ bo * gStep c T (kap0 c T) (L * ξ bo)) by field_simp]
+    exact mul_nonneg (sq_nonneg _) (integral_adS1_mul_nonneg hc hβ0 hβ1 _ _)
+  have hE2 : 0 ≤ E2 := integral_nonneg fun ξ => integral_adS1_mul_nonneg hc hβ0 hβ1 _ _
+  have hE3 : 0 < E3 := by
+    refine GenX.integral_plx_pos (hA.mul hG) (fun ξ => ?_) (ξ₀ := fun j => cG c T j) ?_
+    · rw [mul_comm]
+      exact adS1_mul_nonneg hc hβ0 hβ1 _
+    · rw [mul_comm]
+      exact (adS1_mul_pos hc hβ0 hβ1 hQ).ne'
+  have hN : 0 ≤ N := sum_nonneg fun b _ => mul_self_nonneg _
+  have hQp : 0 < Q := lt_of_le_of_ne (sum_nonneg fun j _ => mul_self_nonneg _) (Ne.symm hQ)
+  have hlam : lam c (kap0 c T) 0 = X / N := rfl
+  have key : η * X * (0 + C * 1 - η * (lam c (kap0 c T) 0 * E2) - η * (X / Q * E3) - η * C * 0 + η ^ 2 * 0)
+      = -((η * X) ^ 2 * ((L⁻¹ * E1 + E2) / N + E3 / Q)) := by
+    rw [hC, hlam]
+    ring
+  rw [key, neg_lt_zero]
+  exact mul_pos (sq_pos_of_ne_zero h) (add_pos_of_nonneg_of_pos (div_nonneg (add_nonneg hE1 hE2) hN)
+    (div_pos hE3 hQp))
+
 end TensorEngine.Programs.AttentionAdam.AsNet
