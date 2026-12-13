@@ -7,6 +7,7 @@ import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.Meaning
 import TensorEngine.Proofs.Core.MomentActs
 import TensorEngine.Proofs.Core.NetsorSound
+import TensorEngine.Proofs.Core.NetsorTrain
 import TensorEngine.Proofs.Core.Parity
 import TensorEngine.Proofs.Core.Prune
 import TensorEngine.Proofs.Core.ReadsMask
@@ -187,6 +188,8 @@ namespace TensorEngine.Core.Netsor
 
 #print axioms compile_sound
 #print axioms Prog.rows_converge
+#print axioms train_sound
+#print axioms train_converge
 
 end TensorEngine.Core.Netsor
 

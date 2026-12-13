@@ -6,7 +6,8 @@
 import TensorEngine.Core.NetsorTrain
 import TensorEngine.Proofs.Core.NetsorSound
 
-open MeasureTheory TensorEngine.Programs TensorEngine.Programs.GenX.ParamControlled
+open MeasureTheory TensorEngine.Programs TensorEngine.Rate TensorEngine.Programs.GenX.ParamControlled
+open scoped ENNReal
 
 noncomputable section
 
@@ -960,5 +961,116 @@ theorem Prog.agrees_seed (hg : p.Good) (hr : ∀ q ∈ p.lrScales, p.lrExp c q =
       rw [dite_eq_left_of_eq_true (eq_true r'.2), Fin.eta, hl s (hP s s.2).1, hs]
       simp only [rate2, Term.eval]
       ring
+
+section Shape
+
+variable (d T t : ℕ)
+
+theorem Prog.exprAt_c (q : ℕ) : p.exprAt d T t (.c q) = .c q := by
+  cases t <;> simp [Prog.exprAt, Prog.lower]
+
+theorem Prog.exprAt_act (f : Kernel) (x : Expr) : p.exprAt d T t (.act f x) = .act f (p.exprAt d T t x) := by
+  cases t <;> simp [Prog.exprAt, Prog.lower, Prog.exprAt_zero]
+
+theorem Prog.exprAt_vjp (f : Kernel) (dy x : Expr) :
+    p.exprAt d T t (.vjp f dy x) = .vjp f (p.exprAt d T t dy) (p.exprAt d T t x) := by
+  cases t <;> simp [Prog.exprAt, Prog.lower, Prog.exprAt_zero]
+
+theorem Prog.exprAt_add (a b : Expr) : p.exprAt d T t (.add a b) = .add (p.exprAt d T t a) (p.exprAt d T t b) := by
+  cases t <;> simp [Prog.exprAt, Prog.lower, Prog.exprAt_zero]
+
+theorem Prog.exprAt_mul (a b : Expr) : p.exprAt d T t (.mul a b) = .mul (p.exprAt d T t a) (p.exprAt d T t b) := by
+  cases t <;> simp [Prog.exprAt, Prog.lower, Prog.exprAt_zero]
+
+end Shape
+
+/-- A row map agrees at step `t` if the G-vars and the seed it reads do. -/
+theorem Prog.agrees_expr (hg : p.Good) (hr : ∀ q ∈ p.lrScales, p.lrExp c q = 1) {t : ℕ} (hP : p.Past c T W t)
+    {k : ℕ} {sd : Bool} (hG : ∀ k' < k, p.Agrees c T W t (.g k')) (hS : sd = true → p.Agrees c T W t .seed) :
+    ∀ e : Expr, e.Below k p.vecs.length sd → p.Agrees c T W t e
+  | .g _, h => hG _ h
+  | .v _, h => p.agrees_v c hg hr hP h
+  | .c q, _ => fun i r => by
+    rw [p.exprAt_c]
+    rfl
+  | .act f x, h => fun i r => by
+    rw [p.exprAt_act]
+    exact congrArg f.fn (Prog.agrees_expr hg hr hP hG hS x h i r)
+  | .vjp f dy x, h => fun i r => by
+    rw [p.exprAt_vjp]
+    exact congrArg₂ f.vjp (Prog.agrees_expr hg hr hP hG hS dy h.1 i r) (Prog.agrees_expr hg hr hP hG hS x h.2 i r)
+  | .add a b, h => fun i r => by
+    rw [p.exprAt_add]
+    exact congrArg₂ (· + ·) (Prog.agrees_expr hg hr hP hG hS a h.1 i r) (Prog.agrees_expr hg hr hP hG hS b h.2 i r)
+  | .mul a b, h => fun i r => by
+    rw [p.exprAt_mul]
+    exact congrArg₂ (· * ·) (Prog.agrees_expr hg hr hP hG hS a h.1 i r) (Prog.agrees_expr hg hr hP hG hS b h.2 i r)
+  | .seed, h => hS h
+
+/-- Every step before `T` agrees: the induction over steps, and within a step over instructions. -/
+theorem Prog.train_agrees (hg : p.Good) (hfu : ∀ k < p.instrs.length, p.firstUse k = true)
+    (hr : ∀ q ∈ p.lrScales, p.lrExp c q = 1) : ∀ t < T, p.OutAgrees c T W t ∧
+      ∀ e, e.Below p.instrs.length p.vecs.length true → p.Agrees c T W t e := by
+  intro t
+  induction t using Nat.strong_induction_on with
+  | _ t ih =>
+    intro htT
+    have hP : p.Past c T W t := fun s hs => ih s hs (by omega)
+    have hupto : ∀ K ≤ p.instrs.length, (∀ k < K, p.forward ≤ k → p.Agrees c T W t .seed) →
+        ∀ k < K, p.Agrees c T W t (.g k) := by
+      intro K
+      induction K with
+      | zero => exact fun _ _ k hk => absurd hk (Nat.not_lt_zero k)
+      | succ K ihK =>
+        intro hK hS k hk
+        rcases Nat.lt_succ_iff_lt_or_eq.1 hk with hk | rfl
+        · exact ihK (by omega) (fun k hk => hS k (by omega)) k hk
+        · obtain ⟨i, hi⟩ : ∃ i, p.instrs[k]? = some i := ⟨_, List.getElem?_eq_getElem (by omega)⟩
+          obtain ⟨-, hbe, -, -⟩ := p.input_below hg hi
+          exact p.agrees_g c hg hfu hr htT hP hi (p.agrees_expr c hg hr hP (ihK (by omega) fun k hk => hS k (by omega))
+            (fun h => hS k (by omega) (by simpa using h)) _ hbe)
+    have hro := p.agrees_expr c hg hr hP (hupto _ hg.fwd fun k hk h => absurd h (by omega)) (fun h => by cases h) _
+      hg.readout
+    have hout := p.out_agrees c hg hr htT hP hro
+    have hseed := p.agrees_seed c hg hr htT hP hro hout
+    exact ⟨hout, p.agrees_expr c hg hr hP (hupto _ le_rfl fun _ _ _ => hseed) fun _ => hseed⟩
+
+/-! ### Soundness and convergence of the trained tape -/
+
+variable {c}
+
+/-- **`Prog.train` is T SGD steps of the network the program computes.** For a compiled program whose certificate
+    passes `trainCheck` (every parameter trained by plain SGD at learning-rate exponent 1 in its units), at every width
+    `n` and draw `W`, each compiled row read at step `t < T` of the trained tape is that row of the network at the
+    t-th SGD iterate from `W` (`Prog.sgd`), at every coordinate. -/
+theorem train_sound (hc : compile c = .ok p) (hk : trainCheck c p = .ok ()) (W : Idx (p.matrices μ) n → ℝ)
+    {t : ℕ} (htT : t < T) {row : Row} (hrow : row ∈ p.rows) (i : Fin n) :
+    (p.train μ.dOut T).ev μ W (p.exprAt μ.dOut T t row.expr) i = p.ev μ (p.sgd c μ W t) row.expr i := by
+  have hg := Prog.good_of_compile hc
+  exact ((p.train_agrees c hg (fun k hk' => trainCheck_first hk hk')
+    (fun q hq => Prog.lrExp_one (trainCheck_lr hk) hq) t htT).2 _ (hg.rows row hrow)) i 0
+
+/-- **The master theorem for T SGD steps**: under the pivot premise and `NoKink` of the trained tape, continuity of
+    ℓ' and no kink in the row at step `t`, each compiled row's mean square at the t-th SGD iterate converges, at rate
+    ideal `I`, to its limit's. -/
+theorem train_converge (hc : compile c = .ok p) (hk : trainCheck c p = .ok ()) {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ}
+    (hI : RateIdeal I s) (hℓ : Continuous fun q : Fin μ.dOut → ℝ => μ.loss q) (hnk : (p.train μ.dOut T).NoKink μ)
+    (hP : ((p.train μ.dOut T).denote μ).pivots I ((p.train μ.dOut T).denote μ).K) {t : ℕ} (htT : t < T)
+    {row : Row} (hrow : row ∈ p.rows)
+    (he : ∀ᵐ ξ ∂(stdPi ((p.train μ.dOut T).denote μ).K), ¬ (p.exprAt μ.dOut T t row.expr).Kinked μ
+      (coord (((p.train μ.dOut T).denote μ).row ((p.train μ.dOut T).denote μ).K ξ))
+      (coord fun b : Fin (((p.train μ.dOut T).denote μ).K + 1) => ((p.train μ.dOut T).denote μ).mstar b) 0) :
+    CvI I (matsLaw (p.matrices μ)) (fun n W => (∑ i, p.ev μ (p.sgd c μ W t) row.expr i ^ 2) / n)
+      (∫ ξ, (p.exprAt μ.dOut T t row.expr).eval μ
+        (coord (((p.train μ.dOut T).denote μ).row ((p.train μ.dOut T).denote μ).K ξ))
+        (coord fun b : Fin (((p.train μ.dOut T).denote μ).K + 1) => ((p.train μ.dOut T).denote μ).mstar b) 0 ^ 2
+        ∂(stdPi ((p.train μ.dOut T).denote μ).K)) := by
+  have h := Tape.converge hI hℓ hnk hP _ he
+  have hf : (fun (n : ℕ) (W : Idx (p.matrices μ) n → ℝ) => (∑ i, p.ev μ (p.sgd c μ W t) row.expr i ^ 2) / (n : ℝ)) =
+      fun (n : ℕ) (W : Idx (p.matrices μ) n → ℝ) =>
+        (∑ i, (p.train μ.dOut T).ev μ W (p.exprAt μ.dOut T t row.expr) i ^ 2) / (n : ℝ) :=
+    funext fun n => funext fun W => by simp only [train_sound hc hk W htT hrow]
+  rw [hf]
+  exact h
 
 end TensorEngine.Core.Netsor
