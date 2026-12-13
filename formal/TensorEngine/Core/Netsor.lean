@@ -69,16 +69,18 @@ def size (c : Cert) (g : GOp) (key : String) : Except Refusal Rat := do
   let e ← (Protocol.parseMono (Protocol.str g.fields key "_")).mapError fun _ => s!"{g.out}: no {key}"
   (along c e).elim (throw s!"{g.out}: {key} grows along another axis") pure
 
+/-- The exponent at x* of op `g`'s factor (its multiplier). -/
+def factor (c : Cert) (g : GOp) : Except Refusal Rat := match g.factor with
+  | Option.none => pure 0
+  | some (some e) => (along c e).elim (throw s!"{g.out}: its factor grows along another axis") pure
+  | some Option.none => match varOf c "alpha" g.out with
+    | some a => pure (c.lp.at a)
+    | Option.none => throw s!"{g.out}: no multiplier variable"
+
 /-- The exponent at x* of a parameter's init scale times its op's factor. -/
 def gauge (c : Cert) (g : GOp) (p : String) : Except Refusal Rat := do
   let some s := varOf c "sigma" p | throw s!"{g.out}: {p} has no init scale (an undrawn init)"
-  let f ← match g.factor with
-    | Option.none => pure 0
-    | some (some e) => (along c e).elim (throw s!"{g.out}: its factor grows along another axis") pure
-    | some Option.none => match varOf c "alpha" g.out with
-      | some a => pure (c.lp.at a)
-      | Option.none => throw s!"{g.out}: no multiplier variable"
-  pure (c.lp.at s + f)
+  pure (c.lp.at s + (← factor c g))
 
 /-- The compiler's state: the program so far and each width tensor's forward (and gradient) coordinate map. -/
 structure State where
