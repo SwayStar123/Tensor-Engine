@@ -1,7 +1,4 @@
-import TensorEngine.Proofs.BorelFeedback.Master
-import TensorEngine.Proofs.GaussMoments
-import TensorEngine.Proofs.ActLower.Gaussian
-import TensorEngine.Proofs.Programs.Resampling.FreshColumn
+import TensorEngine.Proofs.BorelFeedback.FrozenPopulation
 import TensorEngine.Proofs.ZeroPivot.ExecEmbed
 
 open Finset MeasureTheory ProbabilityTheory

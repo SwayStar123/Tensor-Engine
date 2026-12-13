@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.BorelFeedback.ProgramMeasurability
 import TensorEngine.Proofs.ZeroPivot.ExecEmbed
 import TensorEngine.Proofs.ZeroPivot.ExecFresh
 

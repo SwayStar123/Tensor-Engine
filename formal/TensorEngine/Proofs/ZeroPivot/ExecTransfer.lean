@@ -1,6 +1,4 @@
 import TensorEngine.Proofs.BorelFeedback.Transfer
-import TensorEngine.Proofs.BorelFeedback.EnvelopeAlgebra
-import TensorEngine.Proofs.Programs.Rate.Fast
 
 open Filter MeasureTheory
 open scoped Topology ENNReal

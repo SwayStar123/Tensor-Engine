@@ -1,7 +1,5 @@
-import TensorEngine.Proofs.ZeroPivot.ExecCount
-import TensorEngine.Proofs.ZeroPivot.ExecSpan
 import TensorEngine.Proofs.ZeroPivot.ExecGram
-import TensorEngine.Proofs.ZeroPivot.ExecPopPD
+import TensorEngine.Proofs.ZeroPivot.ExecSpan
 
 open Finset MeasureTheory
 

@@ -1,5 +1,7 @@
+import TensorEngine.Proofs.BorelFeedback.ExactReduction
+import TensorEngine.Proofs.ZeroPivot.ExecCount
 import TensorEngine.Proofs.ZeroPivot.ExecNecessity
-import TensorEngine.Proofs.ZeroPivot.ExecSufficiency
+import TensorEngine.Proofs.ZeroPivot.ExecPopPD
 
 open Finset MeasureTheory
 open scoped ENNReal

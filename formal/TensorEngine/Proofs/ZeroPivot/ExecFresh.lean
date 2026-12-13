@@ -1,5 +1,6 @@
-import TensorEngine.Proofs.BorelFeedback.Master
+import Mathlib.Algebra.Order.Star.Real
 import TensorEngine.Proofs.Programs.General.X.Step
+import TensorEngine.Proofs.Programs.Stability.Tail
 
 open Finset MeasureTheory ProbabilityTheory
 
