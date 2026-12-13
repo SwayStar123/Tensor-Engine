@@ -198,9 +198,8 @@ lemma classB_rate (hhm : Measurable h) (hvm : Measurable v) (hh : ∀ t, |h t| �
   have hn0 : 0 < n := by omega
   set ν : ℝ := ((min a (n + 1) : ℕ) : ℝ) with hν
   have hν2 : (2 : ℝ) ≤ ν := by
-    have := (Nat.cast_le (α := ℝ)).2 hN2
-    norm_num at this
-    exact this
+    show (2 : ℝ) ≤ ((min a (n + 1) : ℕ) : ℝ)
+    exact_mod_cast hN2
   have hν1 : (1 : ℝ) ≤ ν := by linarith
   have hνa : ν ≤ (a : ℝ) := Nat.cast_le.2 (min_le_left _ _)
   have hνb : ν ≤ ((n : ℝ) + 1) :=
