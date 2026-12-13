@@ -1,5 +1,5 @@
 """Checks for the finite-width rank-S Adam identities and the net's executed attention Adam program
-(`AsNet.toIR_run`; `AsNet.exec` is the net's run by `runW_weights`): a Python transcription of the net's rows
+(`AsNet.toIR_run`; `AsNet.exec` is the net's run by `toIR_run`): a Python transcription of the net's rows
 (forward G-vars as the executed op, Q/K/V/Y/gA as the G-var minus eta times the exact OUTER average of the summed
 Adam updates, scores, outputs and <gA, V>_n as moments) equals the shipped `EngineOptimizer` Adam run of the
 attention network at finite width, and the run is the engine's muP Adam rule set (`derive_for`) in another gauge."""
@@ -27,7 +27,7 @@ from .test_claims_attention_limit import _engine_graph
 
 
 D = torch.float64
-ETA, EPS0, BETAS = 0.5, 0.3, (0.9, 0.99)
+ETA, EPS0 = 0.5, 0.3
 
 
 def test_attention_adam_claims_are_registered():

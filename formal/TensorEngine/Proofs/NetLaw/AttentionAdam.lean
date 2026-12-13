@@ -121,18 +121,12 @@ lemma measurable_irg (n : ℕ) (v : Vc d) (i : Fin n) : Measurable fun θ : Attn
 
 section Meas
 
-section Obs
-
-variable (n t : ℕ)
-
 /-- An observable of the run from θ that is a measurable function G of θ is measurable. -/
-lemma measurable_obs (F : NW n → (Fin S → Fin n → ℝ) → ℝ) {G : AttnW d n → ℝ} (hG : Measurable G)
+lemma measurable_obs (n t : ℕ) (F : NW n → (Fin S → Fin n → ℝ) → ℝ) {G : AttnW d n → ℝ} (hG : Measurable G)
     (hF : ∀ θ, F (netRun c θ t).weights (wTok c (irg θ)) = G θ) :
     Measurable fun θ : AttnW d n => F (netRun c θ t).weights (wTok c (irg θ)) := by
   rw [funext hF]
   exact hG
-
-end Obs
 
 variable (hc : Reg c) (n t : ℕ)
 include hc
