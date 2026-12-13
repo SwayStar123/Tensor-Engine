@@ -49,8 +49,9 @@ lemma combo_snoc {S : Finset ℕ} {v : ℕ → ℝ} {m : ℕ} (hm : m ∈ S) (hm
       (if a < m then v a * eg u a else 0) + (if a = m then v m * x else 0) := by
     intro a ha
     rcases lt_trichotomy a m with h | rfl | h
-    · rw [if_pos h, if_neg h.ne, add_zero, ← eg_of_lt u ⟨a, h⟩, ← eg_snoc_lt u x ⟨a, h⟩]
-    · simp [eg_snoc_last]
+    · rw [if_pos h, if_neg h.ne, add_zero, eg_of_lt u ⟨a, h⟩]
+      exact congrArg (v a * ·) (GenX.NonSmooth.eg_snoc_lt u x ⟨a, h⟩)
+    · simp [GenX.NonSmooth.eg_snoc_last]
     · have : v a = 0 := by
         by_contra hv
         exact absurd (hmax a ha hv) (not_le.2 h)
