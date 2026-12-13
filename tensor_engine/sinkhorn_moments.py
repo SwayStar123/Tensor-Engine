@@ -50,9 +50,11 @@ def _arb():
 def premises(iters: int, eps: float, sigma: float) -> None:
     """Refuses an executed map or logit RMS outside P474's certificate."""
     if iters < MIN_ITERS:
-        raise FirstStepRefused(f"sinkhorn moments: {iters} iterations; the certified majorant is uniform from {MIN_ITERS}")
+        raise FirstStepRefused(f"sinkhorn moments: {iters} iterations; the refereed majorant is uniform from "
+                               f"{MIN_ITERS}")
     if not 0.0 <= eps <= EPS_MAX:
-        raise FirstStepRefused(f"sinkhorn moments: eps {eps:g} outside [0, {EPS_MAX:g}] (the certificate's defect bound)")
+        raise FirstStepRefused(f"sinkhorn moments: eps {eps:g} outside [0, {EPS_MAX:g}] "
+                               "(the certificate's defect bound)")
     if not 0.0 <= sigma <= SIGMA_MAX:
         raise FirstStepRefused(f"sinkhorn moments: logit RMS {sigma:g} outside the certified [0, {SIGMA_MAX:g}]")
 
