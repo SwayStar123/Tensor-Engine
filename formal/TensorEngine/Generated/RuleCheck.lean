@@ -2,7 +2,6 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/RuleCheck.lean. -/
 import Mathlib.MeasureTheory.Measure.MeasureSpaceDef
 import TensorEngine.Proofs.RuleCheck.SweepConv
-import TensorEngine.Proofs.RuleCheck.LangSound
 import TensorEngine.Proofs.RuleCheck.WitnessGrown
 open MeasureTheory
 

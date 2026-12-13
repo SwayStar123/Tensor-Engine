@@ -2716,3 +2716,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   envelope and fixed-point checkers run on any derivation's data through the core's `solver` request
   (`Core/SolverData.lean`; `answer_sound`, `accepts_sound`); the 13 per-model certificates and their generator are
   deleted, the Python side only serialises (`claims/solver_certificates.py`) and selects candidates (`lp.py`).
+- **RuleCheck activations through the language proof (2026-12-13, O39).** `Reads`/`reads_sound` and `GenFwdHyp`
+  (`RuleCheck/LangReads.lean`, `LangAct.lean`) cover the generated forward rules of the activations and stream;
+  their per-op `FwdHypPrim` constructors, `forward_*_sound` and `_of_claim` copies are deleted.

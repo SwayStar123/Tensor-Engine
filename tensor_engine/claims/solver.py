@@ -138,11 +138,9 @@ FIXED_POINT_CERTIFICATE = Claim(
 
 CLAIMS: tuple[Claim, ...] = (LP_CERTIFICATE, ENVELOPE_CERTIFICATE, UNIQUENESS_CERTIFICATE, FIXED_POINT_CERTIFICATE)
 
-# further Lean theorems whose axioms the tests check: the core's soundness over a derivation's data, the pruning and
-# search checkers' soundness and the checkers' controls
-AXIOM_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Core.Solver",)
+# further Lean theorems whose axioms the tests check: the pruning and search checkers' soundness and their controls
+# (the core's `answer_sound` is printed by `Proofs/Core/Axioms.lean`)
 EXTRA_THEOREMS: tuple[str, ...] = (
-    "Core.SolverData.answer_sound",
     "Solver.pruningCheck_sound",
     "Solver.searchCheck_sound",
     "Solver.lower_feasible",

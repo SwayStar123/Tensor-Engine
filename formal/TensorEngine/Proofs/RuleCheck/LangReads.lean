@@ -8,12 +8,10 @@
    terms the rule evaluates to bound `q` (an upper bound along every ray), once for the whole language: a rule's per-op
    obligation is a `Reads` derivation, whose leaves are its claims' real inequalities (hypotheses here, as in the
    per-op theorems). `GenFwdHyp` is such a derivation for a generated forward rule; `FwdHyp.gen` lifts it to a graph. -/
-import TensorEngine.Proofs.RuleCheck.BridgeRule
 import TensorEngine.Proofs.RuleCheck.Forward2Basic
 import TensorEngine.Proofs.RuleCheck.Present
 import TensorEngine.Proofs.RuleCheck.RequiresMono
 import TensorEngine.Rules.Forward
-import TensorEngine.Rules.Gen
 
 namespace TensorEngine.Rules
 

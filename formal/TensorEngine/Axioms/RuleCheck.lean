@@ -4,6 +4,7 @@
    declared axiom; `tests/test_claims.py` checks this. -/
 import TensorEngine.Proofs.RuleCheck
 import TensorEngine.Generated.RuleCheckHomogeneity
+import TensorEngine.Proofs.RuleCheck.LangSound
 
 namespace TensorEngine
 

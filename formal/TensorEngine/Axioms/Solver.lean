@@ -3,7 +3,6 @@
    `Classical.choice`, `Quot.sound`): no `sorryAx`, no `Lean.ofReduceBool` (`native_decide`) and no
    declared axiom; `tests/test_claims.py` checks this. -/
 import TensorEngine.Proofs.Solver
-import TensorEngine.Proofs.Core.Solver
 
 namespace TensorEngine
 
@@ -11,7 +10,6 @@ namespace TensorEngine
 #print axioms envelope_certificate_identity_holds
 #print axioms uniqueness_certificate_identity_holds
 #print axioms fixed_point_certificate_identity_holds
-#print axioms Core.SolverData.answer_sound
 #print axioms Solver.pruningCheck_sound
 #print axioms Solver.searchCheck_sound
 #print axioms Solver.lower_feasible

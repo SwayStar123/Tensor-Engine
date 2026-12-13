@@ -3,7 +3,6 @@
    upper bounds read (the MGF bounds at λ = 2 and 4, the change's kurtosis, the gradient's independence of the
    input, integrability) are hypotheses entry by entry at every N ≥ 1. -/
 import TensorEngine.Proofs.RuleCheck.Bridge3Rule
-import TensorEngine.Proofs.RuleCheck.BridgeRule
 import TensorEngine.Proofs.RuleCheck.ChannelBridgeRule
 import TensorEngine.Proofs.RuleCheck.LangAct
 import TensorEngine.Proofs.RuleCheck.Link5Basic
