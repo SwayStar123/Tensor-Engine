@@ -10,8 +10,7 @@ import numpy as np
 from .. import measurable
 from ..assumptions import BACKWARD_CLT_CONSTANT, Stated
 from ..errors import FirstStepRefused
-from ..primitives.base import (UnsupportedFirstStepError, mapped_parameter, refuse_unknown_gain, stored_std,
-                               weight_std)
+from ..primitives.base import UnsupportedFirstStepError, init_action, refuse_unknown_gain, stored_std, weight_std
 from . import laws, structure, term as t
 from .step_pointwise import broadcast_uses, dense_gradient
 
@@ -119,15 +118,10 @@ def radial(d, projection):
     row = source.rows.get(projection.dims)
     ms = projection.energy(source.rms ** 2, n)
     r = ms / (ms + eps)
+    # The Jacobian needs the gain before epsilon attenuation.
     fixed_gain = abs(math.prod(g.resolve(ctx) for g in projection.gains if isinstance(g, t.Const)))
-    parameter_map = op.attrs.get("parameter_map")
-    init_gain = ctx.init_scale(op) if op.param is not None else 1.0
-    if init_gain is not None and op.param is not None:
-        init_gain *= ctx.multiplier(op)
-    init_gain = 0.0 if init_gain is None else init_gain
-    mapped_gain, map_derivative = (mapped_parameter(parameter_map, init_gain)
-                                   if parameter_map is not None else (init_gain, 1.0))
-    mapped_gain = abs(mapped_gain)
+    value, slope = init_action(op, ctx) if op.param is not None else (1., 0.)
+    gain = fixed_gain * abs(value)
     # one statistic per position divides every entry alike, keeping the correlation along fixed axes it reduces
     # over; LayerNorm's centring removes the mean (of independent entries: they stay so; a correlation about a
     # nonzero mean is not derived); fixed axes it does not reduce over get statistics of their own, which change a
@@ -139,9 +133,6 @@ def radial(d, projection):
         along = None
     else:
         along = Along(0.0) if kind == "layer" and x.along.mean else x.along
-    # y includes epsilon attenuation.  The input Jacobian needs the gains,
-    # not that attenuation a second time.
-    gain = fixed_gain * mapped_gain
     dims = frozenset(projection.dims)
     grouped = projection.square.groups == 1 and len(dims) == len(projection.dims)
     # the statistic's degrees of freedom over Gaussian entries: n, centred n (1 - 1/n) (claim `centred_mean_square`)
@@ -172,14 +163,14 @@ def radial(d, projection):
             sc.state(NORM_STATISTIC_AT_MEAN)
         if g.profile is not None:
             sc.state(NORM_PROFILE_FLOOR)
-            out = with_profile(scaled(g, abs(gain)), _profile_floor(op, g, kind, expected, n))
+            out = with_profile(scaled(g, gain), _profile_floor(op, g, kind, expected, n))
         else:
             done = already_removed(g, op.output.name, dims)
             radial_part = 0.0 if "radial" in done else _radial_share(op, g, whole)
             centre = 1.0 / n if kind == "layer" and "constant" not in done else 0.0
             kept = expected(1 - centre, -2 * radial_part / n, radial_part / n)
             directions = frozenset({"radial", "constant"} if kind == "layer" else {"radial"})
-            out = replace(scaled(g, abs(gain) * math.sqrt(kept)),
+            out = replace(scaled(g, gain * math.sqrt(kept)),
                           removed=(op.inputs[0].name, dims, directions) if settled else None)
         # the input gradient is orthogonal to the input at every use, up to the eps share (1 - r) of the radial
         # part; one statistic per fixed-axis group makes it orthogonal per group, which one share does not
@@ -195,7 +186,7 @@ def radial(d, projection):
         uses = broadcast_uses(op, x, sc)
         xhat = Stat(math.sqrt(r), x.rho, kurt=kurt, rho_across=x.rho_across,
                     uses=x.uses, positions=x.positions, along=along)
-        return dense_gradient(op, sc, xhat, g, uses, fixed_gain * map_derivative)
+        return dense_gradient(op, sc, xhat, g, uses, fixed_gain * slope)
     return StepRule(backward, gradient=None if op.param is None else gradient, kurt=kurt, inherit=True,
                     row=dims if settled else None, structured=True, along=along)
 
@@ -226,7 +217,6 @@ def projection(d):
     rows = ctx.numel(d.summed(0))
     fan_in = ctx.numel(spec.fan)
     stored = stored_std(op, ctx)
-    copies = ctx.numel(d.summed(None))
     row = x.law(spec.fan, fan_in).rows.get(spec.fan)
 
     def backward(g):
@@ -242,13 +232,17 @@ def projection(d):
         if g.profile is None:
             return (mixed,)
         # the same sum per prefix coordinate: its outputs' mean profile, alike over the contracted inputs
+        copies = ctx.numel(d.summed(None))
         return (with_profile(mixed, np.repeat(g.profile.reshape(copies, rows).mean(axis=1), fan_in)),)
 
     def gradient(g):
+        if not isinstance(d.adjoint[None], t.Ein):
+            raise UnsupportedFirstStepError(op.kind, op, "a reweighted parameter adjoint: the summed column law "
+                                            "and first-order gain assume the unmodified contraction")
         uses = sc.uses(op, x)
         columns = sc.lookup_columns(op.inputs[0], uses, g) if selects else dense_columns(fan_in, uses, x)
         if g.profile is not None:
-            g = with_profile(g, _row_profile(op, g.profile, copies, rows))
+            g = with_profile(g, _row_profile(op, g.profile, ctx.numel(d.summed(None)), rows))
         if g.coupled is not None:       # its energy against this input, F times the independent reading's
             if g.coupled.input is not op.inputs[0]:
                 raise UnsupportedFirstStepError(op.kind, op, f"a gradient coupled to {g.coupled.input.name}, not "

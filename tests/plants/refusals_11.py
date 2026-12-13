@@ -536,7 +536,8 @@ SELECT_A = {"select": {0: (0, 0.5)}}
 def _kept(attrs, after=(DA, DB), layout=None):
     from tensor_engine.defn import step_moves, term
     op = reshape_op(attrs, (DA, DB), after, layout)
-    return step_moves._kept_features(op, SELECTION, term.walk(RESHAPE.defn(op).out))
+    path = [node for node in term.walk(RESHAPE.defn(op).out) if isinstance(node, term.Move)]
+    return step_moves._kept_features(op, SELECTION, path)
 
 
 def _first_step(attrs, after=(DA, DB), positions=4, uses=SELECTION):

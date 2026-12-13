@@ -771,6 +771,19 @@ def _scale_limit(table: bool):
 
 
 STAT = SimpleNamespace(along=None, abs=1.0, kurt=3.0)
+
+
+def _peer_add(broadcast):
+    g = Graph(seq=ONE, positions=ONE)
+    d = g.dim("d", base_size=2)
+    x, y = (g.input(name, d, encoding="dense") for name in ("x", "y"))
+    if broadcast:
+        y = g.slice(y, (d,), "first", position_index=(1, slice(0, 1)))
+    op = g.add(x, y, "sum").producer
+    xs = [Stat(1., positions=3), Stat(1., positions=1 if broadcast else 3)]
+    return of(op).first_step(op, xs, None, StepContext(None, 1, 3, frozenset()))
+
+
 def _grouped_weights(grouped):
     g = Graph()
     d = g.dim("features")
@@ -784,8 +797,9 @@ def _grouped_weights(grouped):
 
 
 SCALE_PLANTS = {
-    "tensor_engine.defn.step:rule": guards(_grouped_weights, (False,), [(True,), (None,)],
-                                           (UnsupportedFirstStepError, FirstStepRefused)),
+    "tensor_engine.defn.step:rule": (
+        *guards(_grouped_weights, (False,), [(True,), (None,)], (UnsupportedFirstStepError, FirstStepRefused)),
+        *guards(_peer_add, (False,), [(True,)], UnsupportedFirstStepError)),
     "tensor_engine.defn.step_pointwise:scale": guards(
         lambda table: SCALE.first_step(_scale_op(table), [STAT], None, SimpleNamespace(
             ctx=SimpleNamespace(factor=lambda op: 2.0))), (False,), [(True,)], FirstStepRefused),

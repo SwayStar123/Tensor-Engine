@@ -351,13 +351,13 @@ def rotated_axis(out):
 def window_rows(defn, op, x, size):
     """Read the activation factor of the parameter adjoint, one row per window and group."""
     from types import SimpleNamespace
+    from . import matrix
     from .run import interpret
     gradient = diff.adjoint(defn).get(None)
-    # The parameter cotangent is the output signal contracted against the entire patch,
-    # including the final radix combining tap axes into storage order.
-    window = gradient.args[1] if isinstance(gradient, t.Ein) else None
-    frames = [] if window is None else [a.ix for a in t.walk(window)
-                                        if isinstance(a, t.Move) and isinstance(a.ix, t.Aff) and a.ix.tap]
+    frames = ()
+    if isinstance(gradient, t.Ein) and gradient.labels:
+        window = gradient.args[1]
+        _, frames = matrix.window(window, gradient.labels[-1])
     if not frames or any(f.axis == t.UNPLACED for f in frames):
         return f"{op.output.name}: no convolution's spatial attributes recorded"
     rank = len(frames)

@@ -11,7 +11,7 @@ from ..along import Along, cancelled, fluctuation, of_second
 from ..assumptions import Stated
 from ..errors import FirstStepRefused
 from ..primitives.base import UnsupportedFirstStepError, weights_logits
-from . import contractions, term
+from . import contractions, term, transport
 
 
 STREAM_MOMENTS = Stated(
@@ -54,10 +54,8 @@ def product(out, w, x):
 
 
 def reads(out, op, xs):
-    if isinstance(out, term.Fold) and isinstance(out.step, term.Co) and out.step.fn == "add":
-        left = out.step.args[0]
-        if isinstance(left, term.Ein):
-            return frozenset((out.stream.index, l.dim.name) for l in contractions.summed(left))
+    if isinstance(out, term.Fold) and (parts := transport.parts(out)):
+        return frozenset({(out.stream.index, parts[0].dim.name)})
     if isinstance(out, term.Co) and out.fn == "mul" and isinstance(out.args[0], term.Ein):
         contraction = out.args[0]
         w, x = contraction.args
@@ -166,10 +164,7 @@ def weighted(d, contraction):
     if any(l.sort == term.KEY for l in contraction.labels):
         raise FirstStepRefused("first-step coefficients of mix over pair values: the weights are shared over the keys")
     if eligible(op, axes, xs):
-        from ..primitives import of
-        producer = op.inputs[0].producer
-        if axes.targets and (producer is None or of(producer).mixing_bound(
-                producer, axes.over[0].name) is None):
+        if axes.targets and transport.mixing_bound(op.inputs[axes.weight.index], axes.over[0], None) is None:
             raise UnsupportedFirstStepError(op.kind, op, "streams mixed by weights whose sums over the sources "
                                             "are not bounded (`Primitive.mixing_bound`): the streams' coefficients "
                                             "vary per use, and a later normalisation's orthogonality reaches the "
@@ -187,7 +182,7 @@ def weighted(d, contraction):
     return step_pointwise.product(d, axes.over, gated=gated, random_gram=x.random_gram)
 
 
-def write(d, left, right):
+def write(d, matrix, gate, value):
     """Split the cotangent at the addition, then apply both weighted-sum adjoints."""
     from ..step_constants import StepRule, mix_uses, sum_flags, sum_kurtosis, summand_gradient
     from ..along import sum_rms, summand_cosines, summed
@@ -196,9 +191,8 @@ def write(d, left, right):
         raise UnsupportedFirstStepError(op.kind, op, "an operand's second moments along the streams are not "
                                                    "derived")
     sc.state(STREAM_MOMENTS)
-    stream, mixing = left.args
-    carry = product(left, mixing, stream)
-    branch = product(right, *right.args)
+    carry = product(d.out.step.args[0], matrix, d.out.stream)
+    branch = product(d.out.step, gate, value)
     mixed, mix_back = carry.apply(op, xs, sc, 1.)
     written, write_back = branch.apply(op, xs, sc, sc.ctx.factor(op))
     parts = [(mixed, mixed.rms ** 2), (written, written.rms ** 2)]

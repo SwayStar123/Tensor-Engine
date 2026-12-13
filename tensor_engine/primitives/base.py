@@ -2632,14 +2632,17 @@ def own_sum(inexact: str | None = None) -> OwnGains:
 MOVES_COORDINATES = "its output's coordinates are not its input's, which the own rows' are read at"
 
 
-def init_value(op: Op, ctx) -> float:
-    """The effective value of a constant-init parameter's entries at init (gains start at their scale; 0 at a zero
-    init), through its parameter map."""
+def init_action(op: Op, ctx) -> tuple[float, float]:
+    """Value and slope of the parameter map at the effective constant init, before the chain to storage."""
     value = ctx.init_scale(op)
-    value = None if value is None else value * ctx.multiplier(op)
+    value = 0.0 if value is None else value * ctx.multiplier(op)
     if "parameter_map" in op.attrs:
-        value, _ = mapped_parameter(op.attrs["parameter_map"], value)
-    return 0.0 if value is None else value
+        return mapped_parameter(op.attrs["parameter_map"], value)
+    return value, 1.0
+
+
+def init_value(op: Op, ctx) -> float:
+    return init_action(op, ctx)[0]
 
 
 def draw(op: Op, shape, std: float, ctx):

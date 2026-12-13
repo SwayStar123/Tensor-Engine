@@ -1583,6 +1583,10 @@ def test_tensor_parameter_map_prediction_and_gradient_match_model():
     assert torch.allclose(torch.full_like(effective_grad, law.multiplier), 3 * effective_grad / x.detach()[0])
     assert law.grad_f2() == pytest.approx((3 * effective_grad).square().sum().item())
     assert rule.backward(Stat(1.0))[0].rms == pytest.approx(input_grad.square().mean().sqrt().item())
+    zero = torch.zeros_like(x, requires_grad=True)
+    zero_grad, = torch.autograd.grad(model(zero).sum(), zero)
+    rule = Gain().first_step(op, [Stat(0.0)], Gain().predict(op, [(0.0, 0.0)], ctx), sc)
+    assert rule.backward(Stat(1.0))[0].rms == pytest.approx(zero_grad.square().mean().sqrt().item())
 
 
 @pytest.mark.parametrize("caller_mode", [torch.enable_grad, torch.no_grad, torch.inference_mode])

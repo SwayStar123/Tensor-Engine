@@ -10,7 +10,7 @@ import numpy as np
 
 from ..along import INDEPENDENT, Along, checked_entries, fixed_dims, structured, summand_cosines
 from ..errors import DerivationError, FirstStepRefused
-from ..primitives.base import entry_ceiling, entry_floor, mapped_parameter, refuse_unknown_gain, weight_std
+from ..primitives.base import entry_ceiling, entry_floor, init_action, refuse_unknown_gain, weight_std
 from ..step_constants import (Column, GradientLaw, Stat, StepRule, dense_columns, mix_uses, scaled, sum_flags,
                               sum_kurtosis, summand_gradient, summand_scales)
 from . import structure, term as t
@@ -70,11 +70,11 @@ def scale(d):
                     inherit=True, structured=True, along=along)
 
 
-def residual(d):
-    if isinstance(d.out.step, t.Co) and d.out.step.fn == "mul":
+def residual(d, branch, weight):
+    if weight is not None:
         raise FirstStepRefused(f"first-step coefficients of {d.op.output.name}: a normalised residual")
-    a, b = d.xs
-    k, _ = d.scalar(1)
+    a, b = d.xs[d.out.stream.index], d.xs[branch.index]
+    k, _ = d.scalar(branch.index)
     return independent_sum(d.op, d.sc, (a, scaled(b, k)), factor=k)
 
 
@@ -350,13 +350,11 @@ def translate(op, x, sc):
 
 def diagonal(op, x, y, sc):
     refuse_unknown_gain(op)
-    w = y[0] / x.rms if x.rms else 0.
+    # A zero primal hides the multiplier but does not kill its input tangent.
+    value, derivative = init_action(op, sc.ctx)
+    w = y[0] / x.rms if x.rms else abs(value)
 
     def gradient(g):
-        init = sc.ctx.init_scale(op)
-        if init is not None:
-            init *= sc.ctx.multiplier(op)
-        derivative = mapped_parameter(op.attrs["parameter_map"], init)[1] if "parameter_map" in op.attrs else 1.
         return dense_gradient(op, sc, x, g, broadcast_uses(op, x, sc), derivative)
     return StepRule(lambda g: (scaled(g, w),), gradient=gradient, kurt=x.kurt, inherit=True,
                     structured=True, along=x.along)
@@ -441,6 +439,10 @@ def coordinate(d):
         return image(op, xs, sc, d.out)
     if (ends := structure.interpolation(d.out)) and all(isinstance(x, t.Input) for x in ends[:2]):
         return affine_mixture(d)
+    if shifted := structure.shift(d.out):
+        x, bias, _ = shifted
+        if not isinstance(bias, t.Ein):
+            return translate(op, xs[x.index], sc)
     match d.out:
         case t.Co(fn="add", args=(t.Input(), t.Input())):
             return independent_sum(op, sc, xs)
@@ -452,8 +454,6 @@ def coordinate(d):
             return diagonal(op, xs[0], d.predicted, sc)
         case t.Co(fn="mul", args=(_, t.Fac())):
             return scale(d)
-        case t.Co(fn="add", args=(t.Input(), t.Param() | t.Move(args=(t.Param(),)))):
-            return translate(op, xs[0], sc)
         case t.Co(fn="add", args=(t.Input(), t.Const(labels=()) as constant)) if "value" in op.attrs:
             return shift(op, xs[0], sc, constant.resolve(sc.ctx))
         case t.Co(fn="add", args=(t.Input(), t.Const() | t.Buf())):

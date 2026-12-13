@@ -7,7 +7,6 @@ same input in two summands) must be combined before taking moments.
 """
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass, replace
 from functools import cached_property
 
@@ -51,31 +50,25 @@ class Direction:
 
     def scalar(self, i):
         """The constant and parameter coefficients of a local multiplier (unit incident direction)."""
-        return affine(self.tangent(i), self.op, self.sc.ctx)
-
-
-def affine(node, op, ctx):
-    match node:
-        case t.Slot():
-            return 1., 0.
-        case t.Const(labels=()):
-            return node.resolve(ctx), 0.
-        case t.Fac():
-            return ctx.factor(op), 0.
-        case t.Param():
-            return 0., 1.
-        case t.Co(fn="add" | "sub", args=(x, y)):
-            a, b = affine(x, op, ctx)
-            c, d = affine(y, op, ctx)
-            return (a + c, b + d) if node.fn == "add" else (a - c, b - d)
-        case t.Co(fn="ones_like"):
-            return 1., 0.
-        case t.Ein(args=(x, y)) | t.Co(fn="mul", args=(x, y)):
-            a, b = affine(x, op, ctx)
-            c, d = affine(y, op, ctx)
-            if b == 0 or d == 0:
-                return a * c, b * c + a * d
-    raise NotImplementedError("no affine action for this tangent")
+        def affine(node, read):
+            match node:
+                case t.Slot() | t.Co(fn="ones_like"):
+                    return 1., 0.
+                case t.Const(labels=()):
+                    return node.resolve(self.sc.ctx), 0.
+                case t.Fac():
+                    return self.sc.ctx.factor(self.op), 0.
+                case t.Param():
+                    return 0., 1.
+                case t.Co(fn="add" | "sub", args=(x, y)):
+                    (a, b), (c, e) = read(x), read(y)
+                    return (a + c, b + e) if node.fn == "add" else (a - c, b - e)
+                case t.Ein(args=(x, y)) | t.Co(fn="mul", args=(x, y)):
+                    (a, b), (c, e) = read(x), read(y)
+                    if (not b or not e) and not contractions.summed(node):
+                        return a * c, b * c + a * e
+            raise NotImplementedError("no affine action for this tangent")
+        return laws.Law.project(self.tangent(i), affine)
 
 
 def _zero(g):
@@ -99,7 +92,7 @@ def mask(op, condition):
 def _source(node):
     """The operand before a row's visibility predicate."""
     match node:
-        case t.Co(fn="where", args=(t.Pred(), source, t.Const(value=value))) if isinstance(value, float) and math.isinf(value) and value < 0:
+        case t.Co(fn="where", args=(t.Pred(), source, t.Const(value=value))) if contractions.masked(value):
             return source
     return node
 
@@ -109,8 +102,6 @@ def _ein(d, product):
     from .key_sum import over_keys
     a, b = product.args
     if isinstance(b, t.Param):
-        if any(slot and slot[0] == "group_dims" for slot in b.slots):
-            return None
         if isinstance(a, t.Move) and isinstance(a.ix, t.Aff) and a.ix.reverse:
             return step_projection.causal_window(d.op, d.xs[0], d.sc, a.ix)
         return step_projection.projection(d)
@@ -124,27 +115,28 @@ def _ein(d, product):
 
 
 def _read(d):
-    from . import step_moves, step_pointwise, step_projection, step_rows, step_weighted
+    from . import fold, step_moves, step_pointwise, step_projection, step_rows, step_weighted
+    from .transport import parts
     out = d.out
     if projection := laws.radial(out):
         return step_projection.radial(d, projection)
     if row := contractions.row(out):
         axis, logits, extra = row
-        if isinstance(_source(logits), t.Input):
+        if isinstance(source := _source(logits), t.Input):
             if axis.sort == t.KEY and (extra is None or isinstance(extra, t.Param)):
                 return step_rows.key_rows(d, extra)
             if axis.sort == t.FEATURE and extra is None:
-                return step_rows.members(axis, d.xs[logits.index], d.sc)
+                return step_rows.members(axis, d.xs[source.index], d.sc)
     if axis := step_moves.rotated_axis(out):
         return step_moves.rotation(d.op, d.sc, axis)
     match out:
         case t.Fold(step=t.Input(index=i)):
             return transport(d, d.xs[i], inherit=True)
-        case t.Fold(step=t.Co(fn="add", args=(t.Ein() as left,
-                t.Co(fn="mul", args=(t.Fac(), t.Co(fn="mul") as right))))):
-            return step_weighted.write(d, left, right)
-        case t.Fold(step=t.Co()):
-            return step_pointwise.residual(d)
+        case t.Fold() if (mixed := parts(out)):
+            _, matrix, gate, branch = mixed
+            return step_weighted.write(d, matrix, gate, branch)
+        case t.Fold() if (write := fold.write(out)):
+            return step_pointwise.residual(d, *write)
         case t.Stop(arg=t.Input(index=i)):
             return transport(d, d.xs[i])
         case t.Const(like=t.Input(), value=0):
@@ -173,7 +165,10 @@ def _read(d):
 
 def excluded(out):
     """Where the propagated law lacks a statistic required by the instruction."""
+    from .pointwise import peer_source
     nodes = t.walk(out)
+    if any(peer_source(n) for n in nodes):
+        return "a singleton expanded to a peer: its adjoint sums signals over copies with no joint gradient law"
     if isinstance(out, t.Rec):
         return ('a causal matrix-state recurrence: its read is a contraction through products of '
                 'data-dependent transition matrices (claims.DELTA_RULE_UNROLL), for which the engine has '
@@ -206,10 +201,8 @@ def excluded(out):
                 'certified enclosure: their sigma^2 coefficients are exact (results/pro_answers/P472, '
                 'refereed) but the proved remainder grows like 2^(4 x iterations), vacuous at any logit '
                 'RMS in use; a remainder uniform in the iterations is open (results/pro_prompts/P474)')
-    if isinstance(out, t.Red) and isinstance(out.arg, t.Co) and out.arg.fn == "where":
-        p = out.arg.args[0]
-        if isinstance(p, t.Pred) and p.pred[0] == "<=":
-            return 'scan requires first-step gradient statistics along its axis'
+    if contractions.triangle(out):
+        return 'scan requires first-step gradient statistics along its axis'
     if isinstance(out, (t.Move, t.Input)):
         for n in nodes:
             if isinstance(n, t.Move) and isinstance(n.ix, t.Aff) and n.ix.tap is not None:

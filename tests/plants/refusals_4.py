@@ -735,6 +735,17 @@ def _linear_gradient(coupled_elsewhere: bool):
     return gradient(replace(g, coupled=Coupling(op.output, 1.0)) if coupled_elsewhere else g)
 
 
+def _lookup_gradient(weighted):
+    from tests.defn_corpus import lookup
+    from tests.lipschitz_harness import build
+    graph = lookup()
+    if not weighted:
+        next(o for o in graph.ops if "embedding" in o.attrs).attrs.pop("embedding")
+    base = {name: dim.base_size for name, dim in graph.dims.items() if dim.base_size is not None}
+    model = build(graph, base=base, derivation=derive_for(graph, ADAM))
+    return step_constants(model, ADAM, betas=DEFAULT_BETAS, batch=2, seq_len=4)
+
+
 def _tied():
     """An embedding E and its transposed (tied) readout U."""
     g = Graph()
@@ -772,8 +783,9 @@ PRIMITIVES = {
                                                                  raises=FirstStepRefused),
     "tensor_engine.defn.step_projection:projection": Plant(lambda: _linear_first_step(_tied()[3].producer),
                                                                _linear_first_step, raises=FirstStepRefused),
-    "tensor_engine.defn.step_projection:projection.<locals>.gradient": Plant(
-        lambda: _linear_gradient(True), lambda: _linear_gradient(False), raises=FirstStepRefused),
+    "tensor_engine.defn.step_projection:projection.<locals>.gradient": (
+        *guards(_linear_gradient, (False,), [(True,)], FirstStepRefused),
+        *guards(_lookup_gradient, (False,), [(True,)], FirstStepRefused)),
     "tensor_engine.primitives.linear:Linear.linear": Plant(
         lambda: (t := _tied())[0].linear(t[1], t[2], "V", over=(t[2],)),
         lambda: (t := _tied())[0].linear(t[1], t[2], "V"), raises=ValueError),

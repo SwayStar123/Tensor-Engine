@@ -295,7 +295,8 @@ def _radial_share(projected: bool, whole: bool = False, radial: float | None = 0
 
 def _profile_floor(groups: int):
     _, op = _normed(groups=groups)
-    return step_projection._profile_floor(op, _stat(profile=np.ones(4)), "rms", lambda f: f(1.0), 4)
+    # Unit statistic, no damping: every power of m / (m + eps) is one.
+    return step_projection._profile_floor(op, _stat(profile=np.ones(4)), "rms", lambda *c: sum(c), 4)
 
 
 def _norm_of(**options):
