@@ -835,6 +835,21 @@ BACKWARD_CLT_CONSTANT = Stated(
     "puts it at 1 + rho in the width limit; the exponent-level init reading does not imply equality.",
 )
 
+TARGET_MEAN_INDEPENDENCE = Stated(
+    "target mean independence",
+    "Where the coherent sum over the uses of the loss gradient's target mean is not derived, a first-step gain drops "
+    "it, which reads 0.65-1.09 of the measured SGD gain on the relu MLP preset and 0.47 on a small GPT's final norm "
+    "gain, and a gradient coupled to its input refuses where a bound on it, conditional on the engine's predicted "
+    "kurtoses and its Jacobian-independence reading, exceeds 5%.",
+)
+
+TARGET_MEAN_COHERENCE = Stated(
+    "target mean coherence",
+    "The loss gradient's target mean summed over a map's uses is linear in the logits through a Jacobian no input "
+    "moves, with a Gaussian input, the softmax Jacobian's mean at its init average and Gaussian maps' second moments, "
+    "and a sign step reads each entry as a Gaussian of the noise's and that sum's variance.",
+)
+
 GAUSSIAN_BACKWARD_LAW = Stated(
     "gaussian backward law",
     "A formed gradient read as a Gaussian law in a step constant (a Gaussian's E|x| and kurtosis; "

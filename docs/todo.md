@@ -328,9 +328,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     with a Parseval tail) and E Σ√w (binomial series) are enclosures under `softmax_moments`' float bound, refused
     where wider than their tolerance: E Σ√w at n = 2 for score RMS ≥ 1, n = 4 for RMS ≥ 2, n ≤ 16 for RMS ≥ 3 (the
     series' tail at a peaked row decays like degree^-1/2; a moment-problem sandwich on the exact moments of w is the
-    way past), ρ near 1 at RMS ≥ 2. Refused until certified: the pool's shared-Gram stream at logit RMS > 0 (W_z's
-    E tr(JCJC) certified by P471 + P475, implemented at 4e00843; the value / output readings need E pᵀCp, W_in
-    mixed-level Gram moments: P476). Sinkhorn's first step is certified (`sinkhorn_moments`, P474) only at n = 4,
+    way past), ρ near 1 at RMS ≥ 2. The pool's shared-Gram stream at logit RMS > 0 is certified
+    (`gram_softmax`: P476's reduction, P475's certificate; m ≤ 16, chain widths 4..64, ≤ 3 widths, RMS ≤ 4); open:
+    the overlap's two channel halves (C4); the loss gradient's target mean through activations and the pool (needs
+    the input covariance's second moment there; lerp's and sink_softmax's `population_gradient` still read the
+    isotropic sigma_J^2 linearisation, not `Population`; findings 2026-12-13); W_z's coupled gradient's entry kurtosis
+    (6.0-6.7: about 10 points of Adam's W_z 1.09-1.14; the rest open, inside an inherited 12 % allowance). Sinkhorn's first step is certified (`sinkhorn_moments`, P474) only at n = 4,
     T ≥ 20, eps ≤ 1e-6, logit RMS ≤ 0.05; copied streams' column defect is an absolute bound read as a zero step under
     sub-damping degree ≥ 1 (`sinkhorn_defect`, refereed). Open: other n, larger RMS, both procedures' accept decisions
     in the verified core (`sinkhorn_defect` is Python arb). Open: score RMS > 48
