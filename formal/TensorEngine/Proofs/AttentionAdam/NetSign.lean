@@ -624,8 +624,8 @@ lemma evO_eq [NeZero S] (hc : Reg c) (hx : LinearIndependent ℝ c.x) (hT : 1 �
   refine (integral_congr_ae (Filter.Eventually.of_forall h1)).trans ?_
   rw [integral_sub (integrable_mul_plx hF hV) (integrable_mul_plx hF (hV.sub hA)),
     int_corr_zero hc hT hF.pl.choose_spec.choose_spec.continuous fun ξ => by
-      change AdamMlp.adS c.adam (fun _ : Fin 1 => y * uV c T (flipA _ ξ)) = AdamMlp.adS c.adam (fun _ : Fin 1 =>
-          y * uV c T ξ)
+      change AdamMlp.adS c.adam (fun _ : Fin 1 => y * uV c T (flipA _ ξ)) =
+          AdamMlp.adS c.adam (fun _ : Fin 1 => y * uV c T ξ)
       simp only [uV, row_V_flip hc], sub_zero]
   have hlin : ∀ ξ, uV c T ξ = ∑ j : Fin ((net c).K T), cV c T (kap0 c T) j * ξ (id j) := row_V_comb hc (kap0 c T)
   have e1 : ∫ ξ, F ξ * V ξ ∂(stdPi ((net c).K T)) = ∫ ξ, AdamMlp.adS c.adam

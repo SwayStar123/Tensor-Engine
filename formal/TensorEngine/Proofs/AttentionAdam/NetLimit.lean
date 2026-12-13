@@ -1,6 +1,6 @@
 /- The attention Adam limit from the generic AdamNet limit of `net c`: the executed outputs, scores, attention weights
    and attendBackP converge to the net's limit moments, and every degree-1 pseudo-Lipschitz average of the executed
-   fields to its expectation over the net's limit rows (`mom_limit`, `avg_limit`, through `exec_weights`). -/
+   fields to its expectation over the net's limit rows (`mom_limit`, `avg_limit`, through `runW_weights`). -/
 import TensorEngine.Proofs.AdamNet.Limit
 import TensorEngine.Proofs.AdamNet.Meas
 import TensorEngine.Proofs.AttentionAdam.NetRun
@@ -42,7 +42,7 @@ lemma obs_f (p : Fin S) :
       (t ≤ T → ToConst (M := (net c).nMat T) (fun _ Ws => nF (exec c T Ws t).weights (Htok c T Ws) p)
         (momLim c T t (.f p))) :=
   obs_mom hc (.f p) fun _ Ws => by
-    rw [exec_weights, ← exec_tok]
+    rw [runW_weights, Htok, ← runW_tok]
     exact (momW_f _ _ p).symm
 
 lemma obs_sc (p q : Fin S) :
@@ -50,7 +50,7 @@ lemma obs_sc (p q : Fin S) :
       (t ≤ T → ToConst (M := (net c).nMat T) (fun _ Ws => nSc (exec c T Ws t).weights (Htok c T Ws) p q)
         (momLim c T t (.s p q))) :=
   obs_mom hc (.s p q) fun _ Ws => by
-    rw [exec_weights, ← exec_tok]
+    rw [runW_weights, Htok, ← runW_tok]
     exact (momW_s _ _ p q).symm
 
 lemma obs_dp (p q : Fin S) :
@@ -58,7 +58,7 @@ lemma obs_dp (p q : Fin S) :
       (t ≤ T → ToConst (M := (net c).nMat T) (fun _ Ws => bPm c.dl (exec c T Ws t).weights (Htok c T Ws) p q)
         (momLim c T t (.dp p q))) :=
   obs_mom hc (.dp p q) fun _ Ws => by
-    rw [exec_weights, ← exec_tok]
+    rw [runW_weights, Htok, ← runW_tok]
     exact (momW_dp _ _ p q).symm
 
 /-- The attention weights: the causal softmax of the executed scores. -/
@@ -148,7 +148,7 @@ lemma fldW_eq {n : ℕ} (W : Mt → Fin n → Fin n → ℝ) (w : Vc d → Fin n
 lemma fldW_exec {n : ℕ} (Ws : Idx ((net c).nMat T) n → ℝ) (t : ℕ) (f : Fld) (p : Fin S) (i : Fin n) :
     fldW c (exec c T Ws t).weights (Htok c T Ws) f p i =
       (net c).reW ((net c).exRun T Ws t).W ((net c).exRun T Ws t).w (fldRE f p) i := by
-  rw [exec_weights, ← exec_tok]
+  rw [runW_weights, Htok, ← runW_tok]
   exact fldW_eq _ _ f p i
 
 /-- The limit of a field average: the expectation of f over the net's limit rows. -/

@@ -269,20 +269,12 @@ lemma runW_tok (W : Mt → Fin n → Fin n → ℝ) (w : Vc d → Fin n → ℝ)
 variable (c)
 
 /-- The tokens read from the net's arrays. -/
-def Htok (T : ℕ) (Ws : Idx ((net c).nMat T) n → ℝ) : Fin S → Fin n → ℝ := wTok c ((net c).g0 T Ws)
+abbrev Htok (T : ℕ) (Ws : Idx ((net c).nMat T) n → ℝ) : Fin S → Fin n → ℝ := wTok c ((net c).g0 T Ws)
 
 /-- **The executed attention Adam run from the net's arrays.** -/
-def exec (T : ℕ) (Ws : Idx ((net c).nMat T) n → ℝ) (t : ℕ) : AttentionAdam.State n :=
+abbrev exec (T : ℕ) (Ws : Idx ((net c).nMat T) n → ℝ) (t : ℕ) : AttentionAdam.State n :=
   runW c ((net c).W0 T Ws) ((net c).g0 T Ws) t
 
 variable {c}
-
-lemma exec_weights (T : ℕ) (Ws : Idx ((net c).nMat T) n → ℝ) (t : ℕ) :
-    (exec c T Ws t).weights = wNW ((net c).exRun T Ws t).W ((net c).exRun T Ws t).w :=
-  runW_weights _ _ t
-
-lemma exec_tok (T : ℕ) (Ws : Idx ((net c).nMat T) n → ℝ) (t : ℕ) :
-    wTok c ((net c).exRun T Ws t).w = Htok c T Ws :=
-  runW_tok _ _ t
 
 end TensorEngine.Programs.AttentionAdam.AsNet

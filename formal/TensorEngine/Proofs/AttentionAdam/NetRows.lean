@@ -155,12 +155,13 @@ lemma kTok_perp (κ : Fin S → ℝ) (q : Fin S) : ∑ b, kTok c κ b * (c.x q b
     rw [h2, sub_eq_zero]
     exact sum_congr rfl fun _ _ => mul_comm _ _
 
-lemma plx_lin (v : Fin d → ℝ) : Plx fun ξ : Fin ((net c).K T) → ℝ => ∑ b, v b * ξ ⟨(net c).vslot (.inl b),
-    Net.vslot_lt_K T _⟩ :=
-  LocPL.finset_sum (F := fun b _ ξ => v b * ξ ⟨_, Net.vslot_lt_K T _⟩) _ fun _ _ => (plx_const _).mul (plx_coord _)
+lemma plx_lin (v : Fin d → ℝ) :
+    Plx fun ξ : Fin ((net c).K T) → ℝ => ∑ b, v b * ξ ⟨(net c).vslot (.inl b), Net.vslot_lt_K T _⟩ :=
+  LocPL.finset_sum (F := fun b _ ξ => v b * ξ ⟨_, Net.vslot_lt_K T _⟩) _ fun _ _ =>
+    (plx_const _).mul (plx_coord _)
 
-lemma emb_inj : Function.Injective fun b : Fin d => (⟨(net c).vslot (.inl b),
-    Net.vslot_lt_K T _⟩ : Fin ((net c).K T)) :=
+lemma emb_inj :
+    Function.Injective fun b : Fin d => (⟨(net c).vslot (.inl b), Net.vslot_lt_K T _⟩ : Fin ((net c).K T)) :=
   fun b b' h => by
     have := Fin.mk.inj h
     exact Sum.inl_injective ((Fintype.equivFin (Fin d ⊕ Unit)).injective (Fin.ext this))

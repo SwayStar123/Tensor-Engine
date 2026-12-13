@@ -4,8 +4,8 @@
    Matrices: W_Q, W_K, W_V, W_O = 0, 1, 2, 3. Vector parameters: the embedding columns u_c (zero gradient: frozen) and
    the readout v. Tags: forward q, k, v (matrix uses on H_p), s (score moment ⟨Q_p, K_q⟩_n), A (attention output), Y
    (W_O use), f (output moment ⟨v, Y_p⟩_n); backward bY, bO (the W_Oᵀ use on the readout v, once per step), bA
-   (ℓ_p'(f_p) bO), dp (attendBackP moment), bV, bQ, bK. The
-   backward rows are n times the executed backward maps (`AttnNet.bY` ...), so every row is Θ(1). -/
+   (ℓ_p'(f_p) bO), dp (attendBackP moment), bV, bQ, bK. The backward rows are n times the executed backward maps
+   (`AttnNet.bY` ...), so every row is Θ(1). -/
 import TensorEngine.Proofs.AdamNet.Defs
 import TensorEngine.Proofs.AttentionLimit.Classes
 import TensorEngine.Proofs.AttentionLimit.SoftmaxPlx

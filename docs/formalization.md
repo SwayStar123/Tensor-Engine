@@ -1985,9 +1985,9 @@ network form is restated for every MLP instance, batch programs included (`*_net
   1/(p+1) (`attention_init_uniform`). Numeric: the limit scores are still 0 after one SGD step and nonzero after two
   (dP_0 is a contraction of independent Gaussians), so W_Q / W_K reach the engine's maximal-update envelope one step
   late (step 1 and 2 proved for any tokens: `attention_step2_tokens`). Adam: outputs, scores, attention weights and
-  attendBackP converge for every S, d, T, tokens and loss with Lipschitz ℓ' under `AsNet.Reg` alone (`attention_adam_limit`, T2
-  below); the step-1 output has the sign of −η⟨x_0, k_0⟩ (`attention_adam_step1_output_sign`). Not covered: S → ∞ (the −keys reading assumes spread attention); several heads with a
-  trained embedding at step 2: `heads_step2_tokens`
+  attendBackP converge for every S, d, T, tokens and loss with Lipschitz ℓ' under `AsNet.Reg` alone
+  (`attention_adam_limit`, T2 below); the step-1 output has the sign of −η⟨x_0, k_0⟩ (`attention_adam_step1_output_sign`). Not covered: S → ∞
+  (the −keys reading assumes spread attention); several heads with a trained embedding at step 2: `heads_step2_tokens`
 
 ## L4 — round 5: pre-norm blocks, several heads, a trained embedding
 Width-only limits as in round 4 (Gaussian initialization and executed ops; no iid-network-law corollaries here).
@@ -2175,8 +2175,7 @@ T2 (attention):
   bounded and Lipschitz for positive epsilon. The attention network is an `AdamNet.Net` (`AttentionAdam/NetDefs.lean`);
   its executed run is the net's (`AsNet.toIR_run`). Consistent outer functions (`attention_adam_outer_consistent`) and
   the limit of outputs, scores, attention weights and attendBackP for every S, d, T, tokens (dependent included) and
-  loss with Lipschitz ℓ' under
-  `AsNet.Reg` only (`attention_adam_limit`): the generic AdamNet limit compares the executed program with the frozen
+  loss with Lipschitz ℓ' under `AsNet.Reg` only (`attention_adam_limit`): the generic AdamNet limit compares the executed program with the frozen
   ideal program (inputs read the limit moments), moment-free and so with no rank hypothesis. The moment-reading ideal
   program is not rank stable: its step-1 W_O pivots of two positions are never both nonzero, in any order
   (`attention_adam_step1_pivot_vanishes`). Sign law: η⟨x_0, k_0⟩ f*_10 < 0, witnessed at every S

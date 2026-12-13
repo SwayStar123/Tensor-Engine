@@ -1,8 +1,8 @@
-"""Checks for the finite-width rank-S Adam identities and the net's executed attention Adam program (`AsNet.toIR_run`:
-`AsNet.exec` is the net's run, `exec_weights`): a Python transcription of the net's rows (forward G-vars as the executed op, Q/K/V/Y/gA
-as the G-var minus eta times the exact OUTER average of the summed Adam updates, scores, outputs and <gA, V>_n as
-moments) equals the shipped `EngineOptimizer` Adam run of the attention network at finite width, and the run is the
-engine's muP Adam rule set (`derive_for`) in another gauge."""
+"""Checks for the finite-width rank-S Adam identities and the net's executed attention Adam program
+(`AsNet.toIR_run`; `AsNet.exec` is the net's run by `runW_weights`): a Python transcription of the net's rows
+(forward G-vars as the executed op, Q/K/V/Y/gA as the G-var minus eta times the exact OUTER average of the summed
+Adam updates, scores, outputs and <gA, V>_n as moments) equals the shipped `EngineOptimizer` Adam run of the
+attention network at finite width, and the run is the engine's muP Adam rule set (`derive_for`) in another gauge."""
 from __future__ import annotations
 
 import math
@@ -40,11 +40,12 @@ def test_attention_adam_claims_are_registered():
 
 
 def _program(H, W, v0, y, T, betas):
-    """The net's executed program (`AsNet.toIR_run`): per step the rows Q/K/V = W H/sqrt(n) - eta zf, scores <Q_p, K_q>_n,
-    A = P V, Y = g^fo - eta zf_3, f = <v, Y>_n, gA_p = l'(f_p) (g^bo - eta za) with g^bo = W_O^T v/sqrt(n), <gA_p, V_q>_n,
-    dS, gV, gQ, gK; zf_i = (1/n) sum_j Dsum_ij x_j and za_j = (1/n) sum_l Dsum_lj v_l with Dsum the summed base-eps Adam
-    updates of the scaled gradient histories; v_t = v_0 - eta sum adS(sum_p l'(f_rp) Y_rp). Returns per step
-    (f, scores, P, Y, v, <gA, V>_n, Q, K, V, A) and, for t < T, n times dL/dY, dL/dA, dL/dV, dL/dQ, dL/dK."""
+    """The net's executed program (`AsNet.toIR_run`): per step the rows Q/K/V = W H/sqrt(n) - eta zf, scores <Q_p,
+    K_q>_n, A = P V, Y = g^fo - eta zf_3, f = <v, Y>_n, gA_p = l'(f_p) (g^bo - eta za) with g^bo = W_O^T v/sqrt(n),
+    <gA_p, V_q>_n, dS, gV, gQ, gK; zf_i = (1/n) sum_j Dsum_ij x_j and za_j = (1/n) sum_l Dsum_lj v_l with Dsum the
+    summed base-eps Adam updates of the scaled gradient histories; v_t = v_0 - eta sum adS(sum_p l'(f_rp) Y_rp).
+    Returns per step (f, scores, P, Y, v, <gA, V>_n, Q, K, V, A) and, for t < T, n times dL/dY, dL/dA, dL/dV, dL/dQ,
+    dL/dK."""
     n = H.shape[1]
     rs = 1 / math.sqrt(n)
     states = [{} for _ in range(5)]
@@ -116,14 +117,14 @@ def _torch_run(H, W, v0, y, T, gauge, rules, betas, eps=None):
 
 @pytest.mark.parametrize("S,dim,betas", [(3, 2, (0.9, 0.99)), (2, 3, (0.9, 0.99)), (3, 4, (0.5, 0.9))])
 def test_executed_program_is_the_shipped_adam_run(S, dim, betas):
-    """The net's executed program (transcribed): outputs, scores, attention weights, Y_tp, v_t, <gA_tp, V_tq>_n (= dL/dP,
-    autograd) and the fields of `attention_adam_avg_limit` (`fldW`: Q, K, V, A at every t ≤ T; the backward rows gy, gA,
-    gV, gQ, gK = n times the autograd gradients of Y, A, V, Q, K only for t < T, not the claim's t = T ones) equal the
-    shipped run in both gauges; the engine's muP Adam rules are
-    W_q/k/v/o init n^-1/2, lr and eps ~ 1/n, readout init 1/n, lr ~ 1/n, eps Theta(1), but W_q / W_k / W_v's eps: the
-    engine sizes them at their init reading (seq^-1/2 n^-1/2, seq^-1/2 n^-1/2 and seq^-1/2 below their training
-    gradient), where `AsNet.epsv` puts every matrix's (the Lean claims do not cover the shipped W_q / W_k / W_v eps). The
-    engine run reads theirs at the training gradient, and with the shipped ones it differs (negative control)."""
+    """The net's executed program (transcribed): outputs, scores, attention weights, Y_tp, v_t, <gA_tp, V_tq>_n (=
+    dL/dP, autograd) and the fields of `attention_adam_avg_limit` (`fldW`: Q, K, V, A at every t ≤ T; the backward
+    rows gy, gA, gV, gQ, gK = n times the autograd gradients of Y, A, V, Q, K only for t < T, not the claim's t = T
+    ones) equal the shipped run in both gauges; the engine's muP Adam rules are W_q/k/v/o init n^-1/2, lr and eps ~
+    1/n, readout init 1/n, lr ~ 1/n, eps Theta(1), but W_q / W_k / W_v's eps: the engine sizes them at their init
+    reading (seq^-1/2 n^-1/2, seq^-1/2 n^-1/2 and seq^-1/2 below their training gradient), where `AsNet.epsv` puts
+    every matrix's (the Lean claims do not cover the shipped W_q / W_k / W_v eps). The engine run reads theirs at the
+    training gradient, and with the shipped ones it differs (negative control)."""
     d = derive_for(_engine_graph(), ADAM)
     rules = parameterize(d, ADAM)
     trained = {k: ADAM.eps(replace(d.params[k], eps_gradient=None), rules[k].multiplier) for k in rules
