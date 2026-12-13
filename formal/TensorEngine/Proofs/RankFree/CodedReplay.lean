@@ -1,6 +1,6 @@
 import TensorEngine.Proofs.Programs.ClipMom.Seed
+import TensorEngine.Proofs.Programs.General.X.Step
 import TensorEngine.Proofs.RankFree.Program
-import TensorEngine.Proofs.StableDegree.Moments.GVar
 
 open Finset
 open scoped Classical
@@ -74,7 +74,7 @@ lemma resGen_all_fresh {M n k : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (
       funext i
       exact Fin.snoc_init_self (E i)
     refine ⟨?_, hA⟩
-    rw [StableDeg.resGen_succ]
+    rw [GenX.resGen_succ]
     change (fun i => Fin.snoc (α := fun _ => ℝ) (G i)
         (GenX.newCoord mat tr X G (GenX.colOf (GenX.ansS mat tr X (k+1) E)) i)) = E
     rw [hu.2, hA]
@@ -155,7 +155,7 @@ lemma replay_repeat_last {M n k : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool)
       rw [sum_eq_zero (fun (j : Fin (k+1)) _ => if_neg (hop₁ j j.isLt)), sub_zero]
     rw [hAns]
   refine ⟨?_, hA⟩
-  rw [StableDeg.resGen_succ, GenX.colOf_snoc_last, hF.1]
+  rw [GenX.resGen_succ, GenX.colOf_snoc_last, hF.1]
   let a := GenX.colOf (GenX.ansS mat tr X (k+2) E)
   change GenX.newCoord mat tr X G a = _
   unfold GenX.newCoord
@@ -251,7 +251,7 @@ lemma replay_flip_last_two {M n k : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Boo
       (if c (k+1) = oppClass mat tr (k+2) then ip (gsDir c x (k+1)) ξ * gsDir c x (k+1) i else 0)) = _
     rw [if_pos h₀, if_pos h₁, hd₀, hd₁]
     simp [ip, avg]
-  rw [StableDeg.resGen_succ, GenX.colOf_snoc_last]
+  rw [GenX.resGen_succ, GenX.colOf_snoc_last]
   change GenX.newCoord mat tr X G A = _
   funext i
   rw [GenX.newCoord_apply, Fin.sum_univ_castSucc]

@@ -251,7 +251,7 @@ theorem readout_bad_le (hn : 0 < n) :
   have hset : MeasurableSet {v : Fin n → ℝ | 16 < (∑ i, v i ^ 4) / n} :=
     measurableSet_lt measurable_const (by fun_prop)
   rw [hnorm, ← Measure.map_apply measurable_v hset, readout_law]
-  have hb := lln_pi_gen (gaussianReal 0 1) (gaussian_pow_memLp 1 4) hn (by norm_num : (0 : ℝ) < 13)
+  have hb := Limits.lln_pi (gaussianReal 0 1) (gaussian_pow_memLp 1 4) hn (by norm_num : (0 : ℝ) < 13)
   apply (measure_mono ?_).trans (hb.trans ?_)
   · intro v hv
     change 16 < (∑ i, v i ^ 4) / n at hv
@@ -343,7 +343,7 @@ private lemma feature_variance_le (q : ℝ) : Var[feature q; gaussianReal 0 1] �
 private lemma feature_bad_le {q c δ : ℝ} (hq : 0 ≤ q) (hq1 : q ≤ 1)
     (hδ : 0 < δ) (hc : c + δ ≤ q / 48) (hn : 0 < n) :
     stdPi n {v | (∑ i, feature q (v i)) / n < c} ≤ ENNReal.ofReal (1 / (n * δ ^ 2)) := by
-  have hb := lln_pi_gen (gaussianReal 0 1) (feature_memLp q) hn hδ
+  have hb := Limits.lln_pi (gaussianReal 0 1) (feature_memLp q) hn hδ
   apply le_trans (measure_mono ?_) (hb.trans ?_)
   · intro v hv
     change (∑ i, feature q (v i)) / n < c at hv

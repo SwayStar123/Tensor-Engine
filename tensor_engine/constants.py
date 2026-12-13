@@ -11,7 +11,6 @@ from dataclasses import dataclass, replace
 from fractions import Fraction
 
 import numpy as np
-from scipy.integrate import quad
 from scipy.special import log_ndtr, ndtr
 
 from . import core
@@ -559,6 +558,7 @@ def _act_corr_value(label: str, g, r: float, rho: float, points: tuple[float, ..
 def _scaled_corr(operation: str, label: str, points, f, r: float, rho: float, conditional: float,
                  rms: float) -> float:
     """Integrate in activation coordinates, where every activation feature has O(1) width."""
+    from scipy.integrate import quad    # scipy.integrate loads scipy.optimize: not at the root import
     bound = r * TAIL
     landmarks = {0.0}
     for point in points:

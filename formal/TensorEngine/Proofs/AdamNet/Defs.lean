@@ -100,6 +100,9 @@ def eval (u m : Tag → ℝ) (w : Vec → ℝ) : RE Tag Vec → ℝ
   | bmul p e e' => p.eval ![e.eval u m w] * e'.eval u m w
   | vmul v e => w v * e.eval u m w
 
+/-- The scalar multiple r e. -/
+def smul (r : ℝ) (e : RE Tag Vec) : RE Tag Vec := .lip (fun z => r * z) e
+
 /-- Every row and moment read is of a tag in P. -/
 def Reads (P : Tag → Prop) : RE Tag Vec → Prop
   | row a => P a

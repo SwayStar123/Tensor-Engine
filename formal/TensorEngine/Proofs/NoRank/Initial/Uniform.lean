@@ -114,7 +114,7 @@ private lemma measurable_sampleAverage (n : ℕ) (c : Fin r → ℝ) : Measurabl
   let G := gS mat tr σ φ ψ c n K
   have hψc := jointPL_atS hψ c
   have hG : Measurable G :=
-    GenX.measurable_gvarsTM mat tr σ (GenX.meas_xM σ (jointPL_atS hφ c) hψc) K
+    GenX.measurable_gvarsX mat tr (GenX.meas_xM σ (jointPL_atS hφ c) hψc) K
   have hm : Measurable fun W => ProgramsAS.momV (atS ψ c) (G W) :=
     measurable_pi_iff.2 fun b => (GenX.measurable_momF hψc b).comp hG
   have hc : Measurable fun W => coefS ψ c (G W) :=

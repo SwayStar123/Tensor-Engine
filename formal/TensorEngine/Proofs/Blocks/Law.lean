@@ -2,7 +2,7 @@
    Gaussian family), the executed dense program is a measurable function of the dense weights. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Blocks.Meas
-import TensorEngine.Proofs.Programs.General.X.MRowCvp
+import TensorEngine.Proofs.Programs.General.X.Measurable
 
 open MeasureTheory ProbabilityTheory
 
@@ -115,6 +115,6 @@ lemma measurable_bvars (hX : Meas (xM (eσ S) (eφ S) (eψ S))) (m k : ℕ) :
     rw [emb_eq_dense, restrictW_extW]
   rw [e]
   exact (measurable_asmArr k).comp
-    ((measurable_gvarsTM (eMat S) (eTr S) (eσ S) hX (n := m) (k * (D * D))).comp (measurable_extW S))
+    ((measurable_gvarsX (eMat S) (eTr S) hX (n := m) (k * (D * D))).comp (measurable_extW S))
 
 end TensorEngine.Blocks

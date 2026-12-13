@@ -59,16 +59,31 @@ lemma fresh_variance_cvp (G : ∀ n, Ω n → Fin n → Fin k → ℝ) (T : ((Fi
     CvP μ (fun n ω => (∑ i, ∫ z, freshNoise ψ (G n ω i, vh n ω) z ^ 2 ∂gaussianReal 0 1) / n)
       (T (fun u => scaleVar ψ u (Real.sqrt q))) := by
   obtain ⟨K, hK0, hK⟩ := scaleVar_sub_le hψ (R := Real.sqrt q + 1) (by positivity)
-  have h := cvp_avg_param G T hLLN (fun u x => scaleVar ψ u x) (fun n ω => Real.sqrt (vh n ω))
-    hvh.sqrt (isPL_scaleVar ⟨L, p, hψ⟩ hq.le) (K := K) (q := 2 * p) (fun u x hx => by
-      refine hK u x (Real.sqrt q) ?_ ?_
-      · have := abs_lt.1 hx
-        rw [abs_le]
-        constructor <;> linarith [Real.sqrt_nonneg q]
-      · rw [abs_of_nonneg (Real.sqrt_nonneg q)]
-        linarith)
+  let w := fun u : Fin k → ℝ => (1 + ‖u‖) ^ (2 * p + 1)
+  let a := fun j : ℕ => 1 / ((j : ℝ) + 1)
+  have hd : Tendsto (fun j => K * a j * T w) atTop (𝓝 0) := by
+    simpa only [a, mul_zero, zero_mul] using
+      (tendsto_one_div_add_atTop_nhds_zero_nat.const_mul K).mul_const (T w)
+  have hbase := hLLN _ (isPL_scaleVar (ψ := ψ) ⟨L, p, hψ⟩ hq.le)
   simp only [integral_freshNoise_sq hψ]
-  exact h
+  refine Rate.lln_envelope Rate.rateIdeal_probRate (μ := μ) (F := fun x u => scaleVar ψ u x)
+    (θ₀ := Real.sqrt q) (D := fun j u => K * a j * w u) ?_ hd G (fun n ω => Real.sqrt (vh n ω))
+    hbase ?_ ?_
+  · intro j x u hx
+    rw [Real.norm_eq_abs] at hx
+    have h1 : a j ≤ 1 := (div_le_one (by positivity)).2 (by simp)
+    have hq' := abs_of_nonneg (Real.sqrt_nonneg q)
+    have hx' : |x| ≤ Real.sqrt q + 1 := by
+      linarith only [abs_sub_abs_le_abs_sub x (Real.sqrt q), hx.trans h1, hq']
+    refine (hK u x _ hx' (by linarith only [hq'])).trans ?_
+    rw [mul_right_comm K (a j)]
+    exact mul_le_mul_of_nonneg_left hx (by positivity)
+  · intro j
+    simp only [← Finset.mul_sum, mul_div_assoc]
+    exact (CvP.const (μ := μ) (K * a j)).mul (hLLN _ (PLx.norm_pow (2 * p)))
+  · intro δ hδ
+    simp only [Real.norm_eq_abs]
+    exact hvh.sqrt δ hδ
 
 /-- The fourth moments of the fresh noise are negligible at scale n². -/
 lemma fresh_four_cvp (G : ∀ n, Ω n → Fin n → Fin k → ℝ) (T : ((Fin k → ℝ) → ℝ) → ℝ)

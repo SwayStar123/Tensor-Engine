@@ -46,6 +46,18 @@ theorem vardim_beta_star_stretched_iff (D p q out : ℕ) (hD : 1 ≤ D) (hout : 
       (hsum (linear c D (out != q)) hv hd ho 1 zero_lt_one) ?_
     intro a' ha'
     obtain ⟨P, hc, hp, hdepth, hout', ε, hε, _, hl⟩ := local_sharp c D p q out hD hout ha'
-    simpa only [hc] using normalize_lower P n hl (hsum P hp hdepth hout' ε hε)
+    -- Width zero off the positive domain keeps the original cutoff hypothesis.
+    let width := fun z : C → ℕ => if ∀ i, 0 < z i then z P.testClass else 0
+    have low : VardimRate.ScaleLocalLower width (fun x => x ^ β) a' (P.tail ε) := by
+      obtain ⟨k, hk, N, ht⟩ := hl
+      refine ⟨k, hk, max 1 N, fun z hz => ?_⟩
+      unfold width at hz ⊢
+      split_ifs at hz ⊢ with h
+      · exact ht z h ((le_max_right _ _).trans hz)
+      · omega
+    obtain ⟨bad, N, _, hs, ht⟩ := low.normalize (fun _ => measure_ne_top _ _) n
+      (hsum P hp hdepth hout' ε hε)
+    refine ⟨bad, N, hs, fun z hz hN => ?_⟩
+    simpa [width, hz, hc] using ht z (by simpa [width, hz, hc] using hN)
 
 end TensorEngine.VardimReal.BetaStar

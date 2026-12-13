@@ -3,6 +3,8 @@ import TensorEngine.Proofs.Programs.OuterRate.Projection
 
 open MeasureTheory ProbabilityTheory
 
+open TensorEngine.Programs.GenX (psi0)
+
 noncomputable section
 
 namespace TensorEngine.Programs.OuterRate
@@ -74,8 +76,8 @@ theorem gaussianMean_scaled_law {n : ℕ} (hn : 0 < n) :
 
 private lemma gaussianMean_center : avgInputProgram.encoded.ketAvg (K := 1) firstColumn 0 = 0 := by
   let P := avgInputProgram.encoded
-  let φ := Outer.phiH (Outer.frz P.mat P.tr P.scale P.order (P.kernel 0) 1)
-  let θ := GenX.thetaStarG P.mat P.tr P.scale φ Outer.psi0 1 1
+  let φ := phiMF (Outer.frz P.mat P.tr P.scale P.order (P.kernel 0) 1)
+  let θ := GenX.thetaStarG P.mat P.tr P.scale φ psi0 1 1
   have hz (ξ : Fin 1 → ℝ) : firstColumn (P.ketRow 0 1 1 ξ) = GenX.pg θ 0 0 0 * ξ 0 := by
     unfold firstColumn ScalarProgram.ketRow Outer.ket Outer.rowF
     rw [Fin.append_left]

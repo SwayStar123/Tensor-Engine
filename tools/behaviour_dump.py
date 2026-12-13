@@ -295,6 +295,11 @@ def _verification(raw):
     return None if raw is None else {c: Verification(Level(level)) for c, level in raw.items()}
 
 
+def _assumes(raw) -> tuple:
+    from tensor_engine.assumptions import Stated
+    return tuple(Stated(**s) for s in raw)
+
+
 def _same(x):
     return x
 
@@ -324,6 +329,8 @@ RULE_RECORD = {
     "past_crossover": (_none_json, tuple),
     "verification": (lambda found: None if found is None else {c: v.level.value for c, v in found.items()},
                      _verification),
+    "assumes": (lambda found: [{"name": s.name, "statement": s.statement} for s in found], _assumes),    # names read
+    "memory_class": (_same, _same),
 }
 
 

@@ -5,6 +5,7 @@
    by smooth g_i = c² + ψ_i, ψ_i a mollified clipped compactly supported continuous function
    (`exists_smooth_approx`), the smooth case `prodIneq_smooth` is applied to g, and both sides pass to the limit
    through the standard Gaussian marginals of T (telescoping products, `abs_prod_sub_prod_le`). -/
+import Mathlib.MeasureTheory.Order.Group.Lattice
 import TensorEngine.Proofs.Programs.Measurable.FlowSign
 import Mathlib.Analysis.Calculus.BumpFunction.Convolution
 import Mathlib.MeasureTheory.Function.ContinuousMapDense

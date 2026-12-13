@@ -120,7 +120,7 @@ def ask(text: str) -> str:
 
 @lru_cache(maxsize=None)
 def proved() -> dict[str, tuple[str, ...]]:
-    """Only the listed theorems' conclusions are guaranteed, not every property of an op. Empty without the core."""
+    """Only the conclusions listed in `Core/Queries.lean` are guaranteed. Empty without the core."""
     if _LIB is None:
         return {}
     return {op: tuple(theorems) for op, *theorems in (line.split() for line in ask("proved").split("\n"))}

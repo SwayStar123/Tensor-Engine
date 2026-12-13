@@ -94,7 +94,7 @@ theorem readout_exp_bad_le {n : ℕ} (hn : 0 < n) :
       (∑ i, Real.exp (v i ^ 2 / 8)) / n) by fun_prop) measurable_const).compl
   change weightsLaw n (Weights.v ⁻¹' {v : Fin n → ℝ | ¬ (∑ i, Real.exp (v i ^ 2 / 8)) / n ≤ 2}) ≤ _
   rw [← Measure.map_apply measurable_v hm, readout_law]
-  have hb := lln_pi_gen (gaussianReal 0 1) gaussian_exp_eighth_memLp hn (by norm_num : (0 : ℝ) < 4 / 5)
+  have hb := Limits.lln_pi (gaussianReal 0 1) gaussian_exp_eighth_memLp hn (by norm_num : (0 : ℝ) < 4 / 5)
   apply (measure_mono ?_).trans (hb.trans ?_)
   · intro v hv
     change ¬ (∑ i, Real.exp (v i ^ 2 / 8)) / n ≤ 2 at hv
@@ -134,7 +134,7 @@ theorem readout_norm_bad_le {n : ℕ} (hn : 0 < n) :
   have hm : MeasurableSet {v : Fin n → ℝ | 25 / 16 < (∑ i, v i ^ 2) / n} :=
     measurableSet_lt measurable_const (by fun_prop)
   rw [he, ← Measure.map_apply measurable_v hm, readout_law]
-  have hb := lln_pi_gen (gaussianReal 0 1) (gaussian_pow_memLp 1 2) hn (by norm_num : (0 : ℝ) < 9 / 16)
+  have hb := Limits.lln_pi (gaussianReal 0 1) (gaussian_pow_memLp 1 2) hn (by norm_num : (0 : ℝ) < 9 / 16)
   apply (measure_mono ?_).trans (hb.trans ?_)
   · intro v hv
     change 25 / 16 < (∑ i, v i ^ 2) / n at hv

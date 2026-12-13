@@ -230,7 +230,7 @@ lemma memLp_row {h : (Fin 2 → ℝ) → ℝ} (hh : MemLp h 2 (stdG (Fin 2))) (i
 /-- **L² LLN for row averages:** E[(avg_i h(row_i) − E h)²] ≤ E[h²]/n. -/
 theorem lln_L2 (hn : 0 < n) {h : (Fin 2 → ℝ) → ℝ} (hh : MemLp h 2 (stdG (Fin 2))) :
     ∫ X, ((∑ i, h (X i)) / n - ∫ g, h g ∂stdG (Fin 2)) ^ 2 ∂rowLaw n ≤ (∫ g, h g ^ 2 ∂stdG (Fin 2)) / n := by
-  obtain ⟨hm, hE, hV⟩ := Programs.pi_avg_gen (stdG (Fin 2)) hh hn
+  obtain ⟨hm, hE, hV⟩ := Limits.pi_avg (stdG (Fin 2)) hh hn
   have h2 := variance_le_expectation_sq (μ := stdG (Fin 2)) hh.aestronglyMeasurable
   simp only [Pi.pow_apply] at h2
   calc _ = Var[fun X : Fin n → Fin 2 → ℝ => (∑ i, h (X i)) / n; rowLaw n] := by

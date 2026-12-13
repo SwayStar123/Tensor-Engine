@@ -6,7 +6,6 @@
    one exists for differentiable inputs (a generalised inverse of A recovers ξ_(<d) from Z^v up to ker A). -/
 import Mathlib.Analysis.Calculus.LineDeriv.Basic
 import TensorEngine.Proofs.NoRank.Initial.Program
-import TensorEngine.Proofs.Programs.Degenerate.FrozenLimit
 import TensorEngine.Proofs.Programs.General.X.MZdotId
 import TensorEngine.Proofs.Programs.Initial.BPLike
 import TensorEngine.Proofs.Programs.Initial.Law

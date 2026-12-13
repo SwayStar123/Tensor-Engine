@@ -4,6 +4,7 @@ quadrature, the several-slot request answers as one request per slot, the parity
 Mehler's series encloses the correlation map."""
 from __future__ import annotations
 
+import json
 import math
 from fractions import Fraction
 from unittest import mock
@@ -13,9 +14,10 @@ import numpy as np
 import pytest
 import torch
 
-from tensor_engine import constants, gauss_quad, torch_ops
+from tensor_engine import constants, core, gauss_quad, mehler_tail, quad_table, torch_ops
 from tensor_engine.activations import ACTIVATIONS
 from tensor_engine.errors import DerivationError
+from tools import build_core
 from tensor_engine.gauss_quad import Program, act_corr_bound, act_moment_bound
 
 PROGRAMS = sorted(name for name, entry in ACTIVATIONS.items() if entry.program is not None)
@@ -50,6 +52,45 @@ MP = {"rat": lambda q: mpmath.mpf(q.numerator) / q.denominator, "pi": mpmath.pi,
 def _program(fn):
     b = Program()
     return b, ACTIVATIONS[fn].program(b, b.var())
+
+
+def test_the_quad_table_was_generated_from_the_quad_ops_sources():
+    assert json.loads(quad_table.TABLE.read_text())["core"] == build_core.sources_digest()
+
+
+def test_a_request_in_the_quad_table_is_read_without_the_core():
+    """The built library's stamp names it and the table's sources, so a table cell's Hermite requests make no core
+    `quad` request (its parity request is not tabled)."""
+    assert quad_table.entries(), "the built library's stamp does not name it and the table's sources"
+    _, fn, r, degree, derivative = next(c for c in json.loads(quad_table.TABLE.read_text())["cells"] if c[0] == "hermite")
+    gauss_quad._request.cache_clear()
+    gauss_quad._hermite.cache_clear()
+    gauss_quad.parities.__wrapped__.cache_clear()
+    real = core.request
+
+    def request(text):
+        assert not text.startswith("quad "), "asked the core"
+        return real(text)
+    with mock.patch.object(core, "request", request):
+        totals, coefficients = gauss_quad.hermite_coefficients(fn, Fraction(r), degree, derivative)
+    assert totals[0] is not None and len(coefficients) == degree + 1
+
+
+@pytest.mark.parametrize("stamp, read", [("{library} d", True), ("{library} e", False), ("0 d", False), (None, False)])
+def test_the_quad_table_is_read_only_under_a_stamp_naming_the_library_and_its_sources(tmp_path, stamp, read):
+    table, mark = tmp_path / "table.json", tmp_path / "stamp"
+    table.write_text(json.dumps({"core": "d", "cells": [], "replies": {"k": "ok 1 1"}}))
+    if stamp is not None:
+        mark.write_text(stamp.format(library=quad_table._file_digest(core.LIBRARY)) + "\n")
+    with mock.patch.multiple(quad_table, TABLE=table, STAMP=mark):
+        assert quad_table.entries.__wrapped__() == ({"k": "ok 1 1"} if read else {})
+
+
+def test_the_core_reproduces_the_quad_tables_replies_at_every_hundredth_cell():
+    """A spot check of the generated replies (the whole table: `python -m tensor_engine.quad_table --write` and git)."""
+    table = json.loads(quad_table.TABLE.read_text())
+    replies = quad_table.generate(table["cells"][::100], 1)
+    assert replies and all(table["replies"][key] == reply for key, reply in replies.items())
 
 
 @pytest.mark.parametrize("fn", [*PROGRAMS, "leaky_relu@0.2"])
@@ -126,8 +167,8 @@ def test_several_slots_answer_as_one_request_per_slot():
     assert together == tuple(gauss_quad._request(instructions, (slot,), 4, 0, 12.0)[0] for slot in slots)
 
 
-@pytest.mark.parametrize("text", ["quad 1 x 0 4 2 -1 1", "parity 1 x 0", "quad 1 x 1 1 4 2 -1 1", "parity 1 x 1 1",
-                                     "vanish 1 x 1 4 2 -1 1"])
+@pytest.mark.parametrize("text", ["quad 0 1 x 0 4 2 -1 1", "parity 0 1 x 0", "quad 0 1 x 1 1 4 2 -1 1",
+                                     "parity 0 1 x 1 1", "vanish 1 x 1 4 2 -1 1"])
 def test_the_core_refuses_a_missing_output_slot(text):
     """`quad` and `parity` read at least one slot, and every op only slots of the program (`GaussApi.slot`)."""
     assert gauss_quad.core.request(text) in ("error no output slot", "error no such output slot")
@@ -149,7 +190,7 @@ def test_parity_verdicts_tie_the_registry_odd_flag_and_hold_at_floats(fn):
 def test_hermite_coefficients_of_an_activation_nonzero_at_zero_are_read_unscaled():
     """sigmoid(0) = 1/2: fn(rZ) is O(1) at any input RMS (`moment_unit` 1), so r = 2^-40 is certified, not refused:
     E sigmoid(rZ)^2 = 1/4 + r^2/16 + O(r^4) and c_0 = 1/2."""
-    energy, _, (c0, c1) = gauss_quad.hermite_coefficients("sigmoid", Fraction(1, 2 ** 40), 1)
+    (energy, *_), (c0, c1) = gauss_quad.hermite_coefficients("sigmoid", Fraction(1, 2 ** 40), 1)
     assert energy[0] <= Fraction(1, 4) + Fraction(1, 2 ** 84) <= energy[1] and energy[1] - energy[0] < 1e-6
     assert c0[0] <= Fraction(1, 2) <= c0[1]
 
@@ -172,7 +213,7 @@ def _mp(q):
 def test_hermite_coefficients_contain_their_references(fn, r):
     """Every certified c_k (k <= `DEGREE`) and E fn(rZ)^2 contain 30-digit references; an odd activation's even c_k are
     exactly 0."""
-    energy, _, coefficients = gauss_quad.hermite_coefficients(fn, Fraction(r))
+    (energy, *_), coefficients = gauss_quad.hermite_coefficients(fn, Fraction(r))
     with mpmath.workdps(30):
         assert _mp(energy[0]) <= _reference(fn, 2, r) <= _mp(energy[1])
         for k, (lo, hi) in enumerate(coefficients):
@@ -248,26 +289,77 @@ def test_derivative_mehler_enclosure_contains_the_reference(fn, rho, width):
 def test_an_activation_whose_slope_is_refused_keeps_its_correlation_without_the_slope_tail(fn, master):
     """The core lacks a growth bound for a nonconstant inverse (of sqrt or abs). Without the slope the
     value map stands on the Parseval upper tail alone (0.94984 / 0.71169 before the slope slot existed)."""
-    energy, slope, coefficients = gauss_quad.hermite_coefficients(fn, Fraction(1))
-    assert slope is None
+    (energy, *derivatives), coefficients = gauss_quad.hermite_coefficients(fn, Fraction(1))
+    assert energy is not None and derivatives == [None] * (gauss_quad.ORDERS - 1)
     lo, hi = act_corr_bound(fn, 1.0, 0.5)
     assert lo <= Fraction(master) + Fraction(5, 10 ** 6) and Fraction(master) - Fraction(5, 10 ** 6) <= hi
     assert constants.act_corr(fn, 1.0, 0.5) == pytest.approx(master, abs=5e-6)
 
 
-def test_the_parseval_lower_tail_tightens_a_near_one_rho_and_keeps_the_reference():
-    """At rho = 0.99 the Mehler tail's lower bound R0 - (1 - rho) R1 (derivative Parseval) narrows the enclosure below the
-    bare Parseval one (no slope: rho^(d+1) R0 above, 0 below) and still contains the 30-digit reference."""
-    rho = 0.99
-    lo, hi = act_corr_bound("tanh", 1.0, rho)
-    energy, slope, coefficients = gauss_quad.hermite_coefficients("tanh", Fraction(1))
-    assert slope is not None
-    with mock.patch.object(gauss_quad, "hermite_coefficients", lambda *a: (energy, None, coefficients)):
-        bare_lo, bare_hi = act_corr_bound("tanh", 1.0, rho)
-    reference = _corr_reference(_program_function("tanh"), 1.0, rho)
-    with mpmath.workdps(30):
-        assert _mp(lo) <= reference <= _mp(hi)
-    assert hi - lo < bare_hi - bare_lo and lo >= bare_lo and hi <= bare_hi
+# the derivative maps O17(h) refused near rho = 1 on the slope tail alone (width past `MOMENT_TOLERANCE`)
+NEAR_ONE = [("tanh", 1.0, 0.9), ("tanh", 1.0, 0.99), ("silu", 2.0, 0.9), ("gelu_tanh", 2.0, 0.99),
+            ("sigmoid", 2.0, 0.99)]
+
+
+@pytest.mark.parametrize(("fn", "r", "rho"), NEAR_ONE)
+def test_the_higher_totals_certify_derivative_maps_near_one(fn, r, rho):
+    """Near rho = 1 the interpolant tails from M_2 and M_3 narrow the derivative map's enclosure over 10-fold past the
+    slope tail alone, enough for `constants.act_corr_map` to read it, and it holds a 30-digit reference."""
+    lo, hi = act_corr_bound(fn, r, rho, derivative=True)
+    totals, coefficients = gauss_quad.hermite_coefficients(fn, r, derivative=True)
+    assert None not in totals
+    sloped = (*totals[:2], None, None)
+    with mock.patch.object(gauss_quad, "hermite_coefficients", lambda *a: (sloped, coefficients)):
+        sloped_lo, sloped_hi = act_corr_bound(fn, r, rho, derivative=True)
+    assert lo >= sloped_lo and hi <= sloped_hi and hi - lo < (sloped_hi - sloped_lo) / 10
+    assert constants.act_corr_map(fn, r, derivative=True)(rho) == float((lo + hi) / 2)
+    if fn in DERIVATIVES:
+        reference = _corr_reference(DERIVATIVES[fn], r, rho)
+        with mpmath.workdps(30):
+            assert _mp(lo) <= reference <= _mp(hi), (fn, rho, float(lo), float(hi))
+
+
+@pytest.mark.parametrize("lam", [Fraction(1, 2), Fraction(10), Fraction(30)])
+def test_the_mehler_tails_hold_a_poisson_series(lam):
+    """For a_k = e^-lam lam^k / k! (h(rho) = e^(lam (rho - 1)), sum_k k^(j) a_k = lam^j), truncated at d = 20 with each
+    a_k in a 1e-9 relative interval, the enclosure holds h(rho) at every rho of a grid of [-1, 1] with 1 to 4 totals,
+    and where the tail carries mass (lam >= 10) the totals past the slope narrow it at rho = 0.99 over 10-fold."""
+    with mpmath.workdps(40):
+        weights = [mpmath.exp(-_mp(lam)) * _mp(lam) ** k / mpmath.factorial(k) for k in range(21)]
+        coefficients = [(Fraction(str(w * (1 - mpmath.mpf(10) ** -9))), Fraction(str(w * (1 + mpmath.mpf(10) ** -9))))
+                        for w in weights]
+        for rho in [Fraction(k, 20) for k in range(-20, 20)] + [Fraction(99, 100), Fraction(999, 1000)]:
+            widths = []
+            for count in range(1, 5):
+                lo, hi = mehler_tail.enclose(coefficients, [(lam ** j, lam ** j) for j in range(count)], rho)
+                assert _mp(lo) <= mpmath.exp(_mp(lam) * (_mp(rho) - 1)) <= _mp(hi), (lam, rho, count, float(lo))
+                widths.append(hi - lo)
+            if rho == Fraction(99, 100) and lam >= 10:
+                assert widths[3] < widths[1] / 10
+
+
+def test_float_noise_in_the_input_rms_shares_one_request():
+    """r = 1 and its float-noise variants read one range (`rms_range`, holding each), so one certified enclosure,
+    which holds the 30-digit references at both ends of the range."""
+    variants = (1.0, 1.0000000000000002, 0.9999999999999999, 0.9999999999995, 1.0000000000004)
+    ranges = {gauss_quad.rms_range(r) for r in variants}
+    assert len(ranges) == 1
+    (low, high), = ranges
+    assert all(low <= Fraction(r) <= high for r in variants) and high - low <= Fraction(1, 2 ** 34)
+    enclosures = {act_moment_bound("tanh", 4, r) for r in variants}
+    assert len(enclosures) == 1
+    (lo, hi), = enclosures
+    for end in (low, high):
+        assert _mp(lo) <= _reference("tanh", 4, end) <= _mp(hi)
+
+
+def test_an_rms_range_holds_its_input():
+    """Every input RMS lies in its range, 2^(1 - `RMS_BITS`) wide relative at most, across 2^-40 .. 2^12."""
+    rng = np.random.default_rng(0)
+    for r in np.exp2(rng.uniform(-40, 12, 2000)):
+        low, high = gauss_quad.rms_range(float(r))
+        assert 0 < low <= Fraction(float(r)) <= high
+        assert high - low <= Fraction(2) ** (1 - gauss_quad.RMS_BITS) * Fraction(float(r)) * (1 + Fraction(1, 2 ** 30))
 
 
 @pytest.mark.parametrize("fn", [*PROGRAMS, "leaky_relu@0.2"])

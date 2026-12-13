@@ -1,6 +1,6 @@
-"""Planted faults of the certified Gaussian expectations' refusals (`tensor_engine.gauss_quad`) and of the engine's
-activation moments and correlations checked against them (`constants.act_moment_range`, `constants.act_moment`,
-`constants.correlation_midpoint`)."""
+"""Planted faults of the certified Gaussian expectations' refusals (`tensor_engine.gauss_quad`, `quad_table`) and of
+the engine's activation moments and correlations checked against them (`constants.act_moment_range`,
+`constants.act_moment`, `constants.correlation_midpoint`)."""
 from __future__ import annotations
 
 from fractions import Fraction
@@ -8,7 +8,7 @@ from unittest import mock
 
 import numpy as np
 
-from tensor_engine import constants, gauss_quad
+from tensor_engine import constants, gauss_quad, quad_table
 from tensor_engine.errors import DerivationError
 from tensor_engine.gauss_quad import (Program, act_abs_bound, act_corr_bound, act_moment_bound, expectations,
                                       hermite_coefficients)
@@ -49,6 +49,20 @@ def _certified(low, high):
     """`constants.correlation_midpoint` of an enclosure [low, high] in place of tanh's."""
     with mock.patch.object(gauss_quad, "act_corr_bound", lambda *a, **k: (Fraction(low), Fraction(high))):
         return constants._certified_correlation("tanh", 1.0, 0.5, False)
+
+
+def _quad_refused(run):
+    """``run()`` with every `quad` request refused by the core (a fresh request: the caches cleared)."""
+    real = gauss_quad.core.request
+    gauss_quad._request.cache_clear()
+    with mock.patch.object(gauss_quad.core, "request", lambda text: "error planted" if text.startswith("quad ")
+                           else real(text)):
+        return run()
+
+
+def _table_without_core():
+    with mock.patch.object(quad_table.core, "available", lambda: False):
+        return quad_table.generate([], 1)
 
 
 def _without_core():
@@ -102,15 +116,22 @@ PLANTS = {
     "tensor_engine.gauss_quad:act_moment_bound": Plant(lambda: act_moment_bound("tanh", 2, 2.0 ** -40),
                                                        lambda: act_moment_bound("tanh", 2, 2.0 ** -20),
                                                        raises=DerivationError, core=True),
-    "tensor_engine.gauss_quad:act_abs_bound": Plant(lambda: act_abs_bound("silu", 2.0 ** -40),
-                                                    lambda: act_abs_bound("silu", 1.0, 2.0 ** -10),
-                                                    raises=DerivationError, core=True),
+    "tensor_engine.gauss_quad:_abs_bound": Plant(lambda: act_abs_bound("silu", 2.0 ** -40),
+                                                 lambda: act_abs_bound("silu", 1.0, 2.0 ** -10),
+                                                 raises=DerivationError, core=True),
     "tensor_engine.gauss_quad:_activation": Plant(lambda: gauss_quad._activation("sqrt", Program(), 0),
                                                   lambda: gauss_quad._activation("tanh", Program(), 0),
                                                   raises=DerivationError),
-    "tensor_engine.gauss_quad:hermite_coefficients": Plant(
-        lambda: hermite_coefficients("tanh", Fraction(1, 2 ** 40), 1),
-        lambda: hermite_coefficients("tanh", Fraction(1, 2 ** 20), 1), raises=DerivationError, core=True),
+    "tensor_engine.gauss_quad:_hermite": (
+        Plant(lambda: hermite_coefficients("tanh", Fraction(1, 2 ** 40), 1),
+              lambda: hermite_coefficients("tanh", Fraction(1, 2 ** 20), 1), raises=DerivationError, core=True),
+        Plant(lambda: _quad_refused(lambda: hermite_coefficients("tanh", Fraction(6, 7), 1)),
+              lambda: hermite_coefficients("tanh", Fraction(5, 7), 1), raises=DerivationError, core=True)),
+    "tensor_engine.quad_table:ask": Plant(lambda: _answered("error planted", lambda: quad_table.ask("quad planted")),
+                                          lambda: _answered("ok 1 1 1 1", lambda: quad_table.ask("quad planted")),
+                                          raises=gauss_quad.core.CoreError),
+    "tensor_engine.quad_table:generate": Plant(_table_without_core, lambda: quad_table.generate([], 1),
+                                               raises=gauss_quad.core.CoreError, core=True),
     "tensor_engine.gauss_quad:act_corr_bound": (
         Plant(lambda: act_corr_bound("tanh", 1.0, 1.5), lambda: act_corr_bound("tanh", 1.0, 0.5), raises=ValueError,
               core=True),

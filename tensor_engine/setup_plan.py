@@ -148,8 +148,8 @@ def setup_plan(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mappi
 
 def _unapplied(traced, rules, ratios, writes, confirmed) -> list[str]:
     """What `apply_multipliers` may set that a model without it lacks: numeric writes, free modules' factors, each
-    parameter's non-unit multiplier (taken as non-unit where unresolvable here: off its branch, or under a unit gauge,
-    whose factors need the derivation); rules with `refused` set are skipped."""
+    parameter's non-unit multiplier (taken as non-unit where unresolvable here, or under a unit gauge, whose factors need
+    the derivation; a build off its branch is refused); rules with `refused` set are skipped."""
     found = []
     if writes:
         found.append(f"numeric constants {sorted(path for path, *_ in writes)}")
@@ -164,10 +164,10 @@ def _unapplied(traced, rules, ratios, writes, confirmed) -> list[str]:
 
 
 def _may_move(rule, ratios, confirmed) -> bool:
-    """Whether ``rule``'s multiplier may differ from 1 at ``ratios``: it does, or it cannot be told (a refusal, which
-    `apply_multipliers` raises)."""
+    """Whether ``rule``'s multiplier may differ from 1 at ``ratios``: it does, or its value cannot be told here (which
+    `apply_multipliers` resolves or refuses). A build off the branch it rests on is refused here, with its reason."""
+    require_branch(rule, ratios, ("multiplier",), confirmed)
     try:
-        require_branch(rule, ratios, ("multiplier",), confirmed)
         return moved(rule.multiplier, ratios, f"{rule.param}.multiplier") != 1
     except DerivationError:
         return True
