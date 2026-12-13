@@ -100,7 +100,7 @@ lemma vardim_window_rate (htr : ∀ k < T, tr k = S.tr k) (P : MeasProgram S T)
         exact BorelFeedback.h1_parameterFree hm hf _ _
       obtain ⟨dead,b,hCore,hi,hf'⟩ := comp_to_hybrid (constant_to_exact hC ht)
       have hv : Valid Q p (.hybrid dead b) k := ⟨hCore,hi⟩
-      exact ⟨dead,b,family_window_transfer fixed_window_rate_algebra hv le_rfl
+      exact ⟨dead,b,family_window_transfer (rateClosed_profile F) hv le_rfl
         (active_prefix_induction hv hl k le_rfl) c hf'⟩
     · have hp : p = unitScales := by simp [p,hσ',hθ,unitScales,Pi.one_def]
       rw [hp] at hl ⊢
@@ -112,7 +112,7 @@ lemma vardim_window_rate (htr : ∀ k < T, tr k = S.tr k) (P : MeasProgram S T)
         exact ctrl_parameter_free Q hm hf
       have hs : InvariantFor Q .source unitScales F ctrlGrowth (ctrlPolicy b) k :=
         active_prefix_of_steps active_empty (fun _ hk => hc.step hl hk) k le_rfl
-      exact ⟨∅,b,hc.terminal fixed_window_rate_algebra le_rfl hs c ht⟩
+      exact ⟨∅,b,hc.terminal (rateClosed_profile F) le_rfl hs c ht⟩
   obtain ⟨dead,b,hr⟩ := hr
   have hpop : (Q.pop p k).law = limLaw S.mat tr p.σ (rowGate S T) θ k :=
     pop_law_of_frozen Q p _ (fun j _ => funext fun u => (hgate j u _).symm)

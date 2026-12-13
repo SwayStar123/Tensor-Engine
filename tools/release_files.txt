@@ -2192,7 +2192,6 @@ formal/TensorEngine/Proofs/Programs/Measurable/Controlled.lean
 formal/TensorEngine/Proofs/Programs/Measurable/ControlledSmoothing.lean
 formal/TensorEngine/Proofs/Programs/Measurable/CtrlClass.lean
 formal/TensorEngine/Proofs/Programs/Measurable/Design.lean
-formal/TensorEngine/Proofs/Programs/Measurable/EventSucc.lean
 formal/TensorEngine/Proofs/Programs/Measurable/Flow.lean
 formal/TensorEngine/Proofs/Programs/Measurable/FlowSign.lean
 formal/TensorEngine/Proofs/Programs/Measurable/GSRegress.lean
@@ -2212,14 +2211,12 @@ formal/TensorEngine/Proofs/Programs/Measurable/Master.lean
 formal/TensorEngine/Proofs/Programs/Measurable/Moments.lean
 formal/TensorEngine/Proofs/Programs/Measurable/PLLimit.lean
 formal/TensorEngine/Proofs/Programs/Measurable/ParamError.lean
-formal/TensorEngine/Proofs/Programs/Measurable/ParamEvent.lean
 formal/TensorEngine/Proofs/Programs/Measurable/ParamSplit.lean
 formal/TensorEngine/Proofs/Programs/Measurable/PolyClass.lean
 formal/TensorEngine/Proofs/Programs/Measurable/PopGS.lean
 formal/TensorEngine/Proofs/Programs/Measurable/ProductIneq.lean
 formal/TensorEngine/Proofs/Programs/Measurable/Projected.lean
 formal/TensorEngine/Proofs/Programs/Measurable/RankStability.lean
-formal/TensorEngine/Proofs/Programs/Measurable/RateSucc.lean
 formal/TensorEngine/Proofs/Programs/Measurable/RegressionForm.lean
 formal/TensorEngine/Proofs/Programs/Measurable/RestrictedStep.lean
 formal/TensorEngine/Proofs/Programs/Measurable/RowConcentration.lean
@@ -2228,7 +2225,6 @@ formal/TensorEngine/Proofs/Programs/Measurable/SeedGood.lean
 formal/TensorEngine/Proofs/Programs/Measurable/SmoothStar.lean
 formal/TensorEngine/Proofs/Programs/Measurable/Smoothing.lean
 formal/TensorEngine/Proofs/Programs/Measurable/Square.lean
-formal/TensorEngine/Proofs/Programs/Measurable/StructuralEvent.lean
 formal/TensorEngine/Proofs/Programs/Measurable/Subquad.lean
 formal/TensorEngine/Proofs/Programs/Measurable/TestClass.lean
 formal/TensorEngine/Proofs/Programs/Measurable/Witness.lean

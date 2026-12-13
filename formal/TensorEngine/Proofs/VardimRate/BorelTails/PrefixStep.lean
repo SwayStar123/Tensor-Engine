@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.Programs.Measurable.RateSucc
 import TensorEngine.Proofs.VardimRate.BorelTails.BoundedCenter
 import TensorEngine.Proofs.VardimRate.BorelTails.BoundedSection
 import TensorEngine.Proofs.VardimRate.BorelTails.ConditionalCost

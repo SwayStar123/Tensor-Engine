@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.Programs.Measurable.TestClass
 import TensorEngine.Proofs.VardimRate.BorelTails.MaxLeverage
 import TensorEngine.Proofs.VardimRate.BorelTails.SeedTracking
 

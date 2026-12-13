@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.Programs.Measurable.ParamEvent
+import TensorEngine.Proofs.Programs.Measurable.Invariant
 import TensorEngine.Proofs.VardimRate.BorelTails.BoundedSmoothing
 import TensorEngine.Proofs.VardimRate.BorelTails.ParameterStops
 import TensorEngine.Proofs.VardimRate.BorelTails.StageBudget

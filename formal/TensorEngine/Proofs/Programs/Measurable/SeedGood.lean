@@ -4,8 +4,7 @@
    Gram function δ-close to the population one below k + 1 has invertible retained Grams, positive innovation
    variance and ‖D⁻¹‖ ≤ 2H (`exists_seed_tol`, continuity in place of Lemma 3.1's explicit constants). Finite-width
    side: a prefix whose rows satisfy the population zero-pivot relations (`relRes`), with invertible retained Grams,
-   q_n > 0 and leverages < 1, is a `GoodPrefix` (`goodPrefix_of_seeds`); leverages are ≤ ½ once ‖D_n⁻¹‖ ≤ 2H, the
-   average fourth moment of U is ≤ M and n ≥ N_str (`projU_le_half`, P76 Lemma 3.2). -/
+   q_n > 0 and leverages < 1, is a `GoodPrefix` (`goodPrefix_of_seeds`). -/
 import TensorEngine.Proofs.Programs.Measurable.ACStep
 import TensorEngine.Proofs.Programs.Measurable.PopGS
 import TensorEngine.Proofs.Programs.Measurable.SeedCont
@@ -166,10 +165,6 @@ include hinv hM
     leverage ≤ J₀/√n, J₀ = 2H√M. -/
 lemma projU_le (i : Fin n) : projU x S i i ≤ 2 * H * √Mf / √n :=
   leverage_le (colMat x S) (invNorm_colMat_le x S hinv) (rowMoment_colMat_le x S hM) i
-
-/-- P76 (3.15): every leverage is ≤ ½ once n ≥ N_str. -/
-lemma projU_le_half (hn : max 1 ⌈4 * (2 * H * √Mf) ^ 2⌉₊ ≤ n) (i : Fin n) : projU x S i i ≤ 1 / 2 :=
-  leverage_le_half (colMat x S) (invNorm_colMat_le x S hinv) (rowMoment_colMat_le x S hM) hn i
 
 end Leverage
 

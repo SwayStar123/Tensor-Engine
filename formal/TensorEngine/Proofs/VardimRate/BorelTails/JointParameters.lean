@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.Programs.Measurable.TestClass
 import TensorEngine.Proofs.VardimRate.BorelTails.MovingSeeds
 import TensorEngine.Proofs.VardimRate.BorelTails.ScaledRegression
 

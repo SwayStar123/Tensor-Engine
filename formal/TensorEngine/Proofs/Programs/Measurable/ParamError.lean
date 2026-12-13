@@ -3,13 +3,9 @@
    The coefficients a = (c, d) are one function of two Gram functions: Γ (inputs × inputs) and the cross Gram Ξ
    (G-vars × inputs): c = (Γ|_SX)⁻¹Γ_·k and d = (Γ|_SU)⁻¹(Ξ_·k − Σ_j c_j Ξ_·j) (`coefF`). Empirically
    a_n = coefF(Γ_n, w Ξ_n) with w the weight of the opposite-class inputs (`regCoefN_eq_coefF`), in the population
-   a_* = coefF(Γ_*, θ_k Ξ_*) (`regCoef_star_eq_coefF`): the scalar multiplies the right-hand side of the d-solve.
-   coefF and √q are continuous at the population Grams, so seed tests within some δ > 0 on the same-class and on
-   the (opposite class of k) × (class of k) pairs give ‖a_n − a_*‖ < ε′ and |√q_n − √q_*| < ε′ (`exists_param_tol`,
-   continuity in place of Lemma 3.1's explicit constants). -/
+   a_* = coefF(Γ_*, θ_k Ξ_*) (`regCoef_star_eq_coefF`): the scalar multiplies the right-hand side of the d-solve. -/
 import TensorEngine.Proofs.Programs.Measurable.ParamSplit
 import TensorEngine.Proofs.Programs.Measurable.SeedGood
-import TensorEngine.Proofs.Programs.Measurable.TestClass
 
 open Finset Matrix MeasureTheory Filter Topology
 
@@ -131,8 +127,7 @@ lemma continuousAt_coefF {Γ₀ Ξ₀ : ℕ → ℕ → ℝ} (hX : detF (retaine
   refine continuous_regCoef_of hc fun t => continuousAt_solveMat_of hfst hU (fun i => ?_) t
   exact (hΞ i k).sub (tendsto_finsetSum _ fun j _ => (hc j).mul (hΞ i j))
 
-variable {θ : ℕ → ℝ} {T : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop} (hφm : ∀ a, Measurable (φ a))
-  (hT : TestClass mat tr σ φ θ T)
+variable {θ : ℕ → ℝ}
 
 /-- Population coefficients use the Stein multiplier on the cross block only. -/
 lemma regCoef_star_eq_coefF (hint : ∀ t a, Integrable (fun u => eg u t * inp σ φ k a u) ν) :
@@ -200,54 +195,5 @@ lemma coefF_block (Γ Ξ Ξ₀ : ℕ → ℕ → ℝ) :
   by_cases hj : j ∈ SX
   · rw [blockCross, if_pos ⟨htU, (mem_retained_iff.1 hj).2.1⟩]
   · rw [solveMat_of_not_mem hj, zero_mul, zero_mul]
-
-include hφm hT in
-/-- **The parameter tolerance** (P76 (5.33), by continuity): same-class Grams within some δ > 0 of the population
-    ones and (opposite class of k) × (class of k) cross Grams within δ of θ_k times the population ones, below k + 1,
-    give ‖a(Γ, Ξ) − a_*‖ < ε′ and |√q(Γ) − √q_*| < ε′. -/
-theorem exists_param_tol (k : ℕ) {ε' : ℝ} (hε' : 0 < ε') :
-    ∃ δ > 0, ∀ Γ Ξ : ℕ → ℕ → ℝ,
-      (∀ a < k + 1, ∀ b < k + 1, cls mat tr a = cls mat tr b →
-        |Γ a b - popGram σ φ (limLaw mat tr σ φ θ k) a b| < δ) →
-      (∀ t < k + 1, ∀ a < k + 1, cls mat tr t = oppClass mat tr k → cls mat tr a = cls mat tr k →
-        |Ξ t a - θ k * crossGram σ φ (limLaw mat tr σ φ θ k) t a| < δ) →
-      ‖coefF mat tr σ φ (limLaw mat tr σ φ θ k) Γ Ξ - regCoef mat tr σ φ (limLaw mat tr σ φ θ k)
-        (cStar mat tr σ φ (limLaw mat tr σ φ θ k)) (dStar mat tr σ φ θ (limLaw mat tr σ φ θ k))‖ < ε' ∧
-      |√(qF (retained mat tr σ φ (limLaw mat tr σ φ θ k) (cls mat tr k)) k Γ)
-        - √(qStar mat tr σ φ (limLaw mat tr σ φ θ k))| < ε' := by
-  set ν := limLaw mat tr σ φ θ k
-  set SX := retained mat tr σ φ ν (cls mat tr k)
-  have hL2 := hT.memLp_inp (k := k) hφm
-  have hk : ∀ w, retained mat tr σ φ ν w ⊆ range (k + 1) := fun w =>
-    (retained_subset_range w).trans (range_subset_range.2 k.le_succ)
-  have hdet : ∀ w, detF (retained mat tr σ φ ν w) (gramExt (k + 1) (gramRestr (k + 1) (popGram σ φ ν))) ≠ 0 :=
-    fun w => by
-      rw [detF, gramMat_ext_restr _ (hk w)]
-      exact (isUnit_det_gramMat_retained hL2 subset_rfl).ne_zero
-  obtain ⟨δ₁, hδ₁, h₁⟩ := exists_delta_of_continuousAt₂ (K := k + 1) (F := coefF mat tr σ φ ν)
-    (fun _ _ _ _ h => coefF_congr h) (continuousAt_coefF (hdet _) (hdet _)) hε'
-  obtain ⟨δ₂, hδ₂, h₂⟩ := exists_delta_of_continuousAt (K := k + 1) (F := fun Γ => √(qF SX k Γ))
-    (fun Γ Γ' h => congrArg Real.sqrt (readsBelow_qF SX (retained_subset_range _) Γ Γ' h))
-    (Real.continuous_sqrt.continuousAt.comp (continuousAt_qF SX (hdet _) k)) hε'
-  refine ⟨min δ₁ δ₂, lt_min hδ₁ hδ₂, fun Γ Ξ hΓ hΞ => ?_⟩
-  -- the pairs the coefficients and q do not read enter at their population values
-  set Ξ₀ : ℕ → ℕ → ℝ := fun t a => θ k * crossGram σ φ ν t a
-  have hblk : ∀ a < k + 1, ∀ b < k + 1, |blockGram mat tr σ φ ν Γ a b - popGram σ φ ν a b| < min δ₁ δ₂ ∧
-      |blockCross mat tr k Ξ Ξ₀ a b - Ξ₀ a b| < min δ₁ δ₂ := fun a ha b hb => by
-    refine ⟨?_, ?_⟩
-    · by_cases hc : cls mat tr a = cls mat tr b
-      · simpa only [blockGram, hc, ite_true] using hΓ a ha b hb hc
-      · simpa only [blockGram, hc, ite_false, sub_self, abs_zero] using lt_min hδ₁ hδ₂
-    · by_cases hc : cls mat tr a = oppClass mat tr k ∧ cls mat tr b = cls mat tr k
-      · simpa only [blockCross, hc, and_self, ite_true] using hΞ a ha b hb hc.1 hc.2
-      · simpa only [blockCross, hc, ite_false, sub_self, abs_zero] using lt_min hδ₁ hδ₂
-  refine ⟨?_, ?_⟩
-  · have hi (t a : ℕ) : Integrable (fun u => eg u t * inp σ φ k a u) ν :=
-      hT.integrable ((measurable_eg k t).mul (measurable_inp hφm k a)) (hT.mul_mem (hT.eg_mem t) (hT.inp_mem a))
-    rw [regCoef_star_eq_coefF hi, ← dist_eq_norm, ← coefF_block Γ Ξ Ξ₀]
-    exact h₁ _ _ fun a ha b hb => ⟨(hblk a ha b hb).1.trans_le (min_le_left _ _),
-      (hblk a ha b hb).2.trans_le (min_le_left _ _)⟩
-  · rw [qStar_eq_qF hL2, ← qF_blockGram Γ]
-    exact h₂ _ fun a ha b hb => (hblk a ha b hb).1.trans_le (min_le_right _ _)
 
 end TensorEngine.Programs.Measurable
