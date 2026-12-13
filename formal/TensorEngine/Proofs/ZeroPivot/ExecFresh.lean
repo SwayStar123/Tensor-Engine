@@ -23,10 +23,14 @@ lemma card_zero_rows_le {k : ℕ} (G : Fin n → Fin k → ℝ) (c : Fin (2 * M)
     have hl := (mem_filter.1 hi).2
     have heq : (Pi.single i 1 : Fin n → ℝ) = ∑ s ∈ U, q s i • q s := by
       funext l
-      have := hl l
-      simp only [piPerp] at this
-      simp only [Finset.sum_apply, Pi.smul_apply, smul_eq_mul, Pi.single_apply, U, q, sum_filter]
-      split_ifs at this ⊢ <;> simp_all <;> linarith
+      have h0 : (if i = l then (1:ℝ) else 0) = ∑ s : Fin k, if cls mat tr s = c then q s i * q s l else 0 := by
+        have := hl l
+        unfold piPerp at this
+        linarith
+      rw [Pi.single_apply, Finset.sum_apply]
+      simp only [Pi.smul_apply, smul_eq_mul, U, sum_filter]
+      rw [← h0]
+      simp only [eq_comm]
     rw [heq]
     exact Submodule.sum_mem _ fun s hs => Submodule.smul_mem _ _ (Submodule.subset_span ⟨s, hs, rfl⟩)
   have hli : LinearIndependent ℝ (fun i : Z => (Pi.single (i : Fin n) 1 : Fin n → ℝ)) :=
