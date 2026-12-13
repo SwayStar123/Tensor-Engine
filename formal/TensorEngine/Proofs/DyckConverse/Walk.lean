@@ -35,7 +35,8 @@ lemma moment_poly {d} {X : WalkRow M n} (h : ∀ i, PosPoly d (X i)) (c : C) (p 
 
 omit [DecidableEq C] [Nonempty C] in
 lemma moment_integral {d} {X : WalkRow M n} (h : ∀ i, PosPoly d (X i)) (c : C) (p : ℕ) :
-    (∫ W, moment n c X p W ∂matsLaw M (Width n)) = (n.1 c : ℝ)⁻¹ * ∑ i, ∫ W, windowRows n c X i W ^ p ∂matsLaw M (Width n) := by
+    (∫ W, moment n c X p W ∂matsLaw M (Width n)) =
+      (n.1 c : ℝ)⁻¹ * ∑ i, ∫ W, windowRows n c X i W ^ p ∂matsLaw M (Width n) := by
   unfold moment windowRows
   rw [integral_const_mul]
   congr 1
@@ -49,7 +50,8 @@ lemma power_eq (s : List ℕ) (k p : ℕ) (hc : (s ++ [k]).IsChain fun a b => a 
 variable {r k : ℕ}
 
 lemma moment_lower (T : Refocusing U k r) (p : ℕ) :
-    (T.monomial U n)^p ≤ ∫ W, moment n (U.skeleton.outputClass k) (output U n T.chain) p W ∂matsLaw M (Width n) := by
+    (T.monomial U n)^p ≤
+      ∫ W, moment n (U.skeleton.outputClass k) (output U n T.chain) p W ∂matsLaw M (Width n) := by
   have hm : T.monomial U n ≤ ∫ W, chainPower U T.chain k 1 n W ∂matsLaw M (Width n) :=
     refocusing_wick U T n
   rw [show chainPower U T.chain k 1 n = _ from power_eq U n T.derive.chain k 1

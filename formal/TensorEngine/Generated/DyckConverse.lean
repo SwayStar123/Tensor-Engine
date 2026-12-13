@@ -47,7 +47,7 @@ def vardim_stein_moving_centre_converse_identity : Prop :=
   ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M : ℕ} (U : Usage C M) {k r : ℕ}
       (T : Refocusing U k r),
       ChainAdmissible U T.chain k ∧
-      (∀ p : ℕ, 0 < p → ∀ (n : PosProfile C) (L : ℝ),
+      (∀ p : ℕ, ∀ (n : PosProfile C) (L : ℝ),
         ENNReal.ofReal ((3/4)^2 / 9^(T.chain.length * (p+1))) ≤
           matsLaw M (Width n) {W | √(((T.monomial U n)^2)^p / n.1 (U.skeleton.outputClass k)) / 2 ≤ |chainPower U T.chain k (p+1) n W - L|}) ∧
       ∀ (δ : ℝ) (p : ℕ), 1 ≤ 2 * δ * p →

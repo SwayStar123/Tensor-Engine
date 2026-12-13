@@ -34,13 +34,13 @@ lemma floor_pos {m : ℕ} (hm : 0 < m) {b : ℝ} (hb : 0 < b) (p : ℕ) :
   div_pos (pow_pos (pow_pos hb 2) p) (Nat.cast_pos.2 hm)
 
 /-- Any floor on the variance of the chain's power test forces a pointwise deviation at every centre. -/
-lemma failure (s : List ℕ) (a : ℕ) (q : ℕ → ℕ) (floor : ℕ → PosProfile C → ℝ)
+lemma failure (s : List ℕ) (a : ℕ) (q : ℕ → ℕ) (R : ℕ → Prop) (floor : ℕ → PosProfile C → ℝ)
     (hc : (s ++ [a]).IsChain fun i j => i ∈ U.reads j)
-    (hpos : ∀ p, 0 < p → ∀ n, 0 < floor p n)
-    (hv : ∀ p, 0 < p → ∀ n : PosProfile C,
+    (hpos : ∀ p, R p → ∀ n, 0 < floor p n)
+    (hv : ∀ p, R p → ∀ n : PosProfile C,
       floor p n ≤ Var[moment n (U.skeleton.outputClass a) (output U n (s ++ [a])) (q p); matsLaw M (Width n)]) :
     ChainAdmissible U (s ++ [a]) a ∧
-    ∀ p, 0 < p → ∀ (n : PosProfile C) (L : ℝ),
+    ∀ p, R p → ∀ (n : PosProfile C) (L : ℝ),
       ENNReal.ofReal ((3/4)^2 / 9^((s ++ [a]).length * q p)) ≤
         matsLaw M (Width n) {W | √(floor p n) / 2 ≤ |chainPower U (s ++ [a]) a (q p) n W - L|} := by
   have ho : (s ++ [a]).Pairwise (· < ·) :=

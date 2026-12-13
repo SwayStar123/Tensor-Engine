@@ -19,11 +19,11 @@ _CUT = """
     (u : ℕ), u ∈ T.derive.chain →"""
 
 
-def _failure(chain: str, end: str, cut: str, power: str, floor: str) -> str:
+def _failure(chain: str, end: str, cut: str, power: str, floor: str, guard: str = "0 < p → ") -> str:
     """The same admissibility, hypothesis-free deviation and schedule obstruction at each class."""
     return f"""
     ChainAdmissible U {chain} {end} ∧
-    (∀ p : ℕ, 0 < p → ∀ (n : PosProfile C) (L : ℝ),
+    (∀ p : ℕ, {guard}∀ (n : PosProfile C) (L : ℝ),
       ENNReal.ofReal ((3/4)^2 / 9^({chain}.length * {power})) ≤
         matsLaw M (Width n) {{W | √({floor}) / 2 ≤ |chainPower U {chain} {end} {power} n W - L|}}) ∧
     ∀ (δ : ℝ) (p : ℕ), 1 ≤ 2 * δ * p →
@@ -68,7 +68,7 @@ VARDIM_STEIN_MOVING_CENTRE_CONVERSE = Claim(
     statement="P479 2: M ≥ n^δ: admissible closing power p+1 (2δp ≥ 1), for every deterministic centre L, fails to track L at tolerance ½.",
     terms=(),
     lean_identity=_TREE + "," + _failure(
-        "T.chain", "k", "k", "(p+1)", "((T.monomial U n)^2)^p / n.1 (U.skeleton.outputClass k)"),
+        "T.chain", "k", "k", "(p+1)", "((T.monomial U n)^2)^p / n.1 (U.skeleton.outputClass k)", ""),
 )
 
 VARDIM_STEIN_INNER_CONVERSE = Claim(

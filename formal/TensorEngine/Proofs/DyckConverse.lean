@@ -22,7 +22,7 @@ theorem vardim_stein_downstream_converse_identity_holds : vardim_stein_downstrea
     simpa only [Refocusing.chain, List.append_assoc] using
       List.IsChain.append_overlap (l₁ := T.derive.chain) (l₂ := [k]) (l₃ := t ++ [a])
         (refocusing_chain_order U T).2.2 hc (by simp)
-  obtain ⟨hadm, hpt⟩ := Dyck.failure U _ a id
+  obtain ⟨hadm, hpt⟩ := Dyck.failure U _ a id (0 < ·)
     (fun p n => ((T.monomial U n)^2)^p / n.1 (U.skeleton.outputClass a)) h
     (fun p _ n => Dyck.floor_pos (n.2 _) (T.monomial_pos U n) p)
     (fun p hp n => Dyck.downstream U n T t a p hp hc)
@@ -32,17 +32,17 @@ theorem vardim_stein_downstream_converse_identity_holds : vardim_stein_downstrea
 theorem vardim_stein_moving_centre_converse_identity_holds :
     vardim_stein_moving_centre_converse_identity := by
   intro C _ _ _ M U k r T
-  obtain ⟨hadm, hpt⟩ := Dyck.failure U T.derive.chain k (· + 1)
+  obtain ⟨hadm, hpt⟩ := Dyck.failure U T.derive.chain k (· + 1) (fun _ => True)
     (fun p n => ((T.monomial U n)^2)^p / n.1 (U.skeleton.outputClass k))
     (refocusing_chain_order U T).2.2
     (fun p _ n => Dyck.floor_pos (n.2 _) (T.monomial_pos U n) p)
     (fun p _ n => Dyck.closing U n T p)
-  exact ⟨hadm, hpt, fun δ p hp => Dyck.tracking (by positivity) (hpt p (Dyck.power_pos hp))
+  exact ⟨hadm, fun p => hpt p trivial, fun δ p hp => Dyck.tracking (by positivity) (hpt p trivial)
     (fun n hn => Dyck.unit_gain (n.2 _) hp hn)⟩
 
 theorem vardim_stein_inner_converse_identity_holds : vardim_stein_inner_converse_identity := by
   intro C _ _ _ M U k r T hr u hu
-  obtain ⟨hadm, hpt⟩ := Dyck.failure U T.derive.chain k id
+  obtain ⟨hadm, hpt⟩ := Dyck.failure U T.derive.chain k id (0 < ·)
     (fun p n => 2 * ((T.monomial U n)^p)^2 / n.1 (U.skeleton.outputClass u))
     (refocusing_chain_order U T).2.2
     (fun p _ n => div_pos (mul_pos two_pos (pow_pos (pow_pos (T.monomial_pos U n) p) 2))
