@@ -23,8 +23,8 @@ import torch.nn.functional as F
 
 from .errors import FrontendError
 from .fx_rewrites import inherit_meta
-from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENTITY_METHODS, VALUE_FREE, fixed_extent,
-                     identity_root, node_argument, op_key, size_read, storages)
+from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENTITY_METHODS, VALUE_FREE, decided_on,
+                     fixed_extent, identity_root, node_argument, op_key, size_read)
 from .primitives.grouped import grouped_linear
 from .primitives.route import route
 
@@ -142,7 +142,7 @@ def off_members(selection: fx.Node, record) -> tuple[fx.Node, int] | None:
     source = tensor_input(selection)
     rank = record[source.name].dim()
     dim = node_argument(selection, "dim", 2 if op_key(selection) == "topk" else 1, -1)
-    dim = (record[dim.name] if isinstance(dim, fx.Node) else dim) % rank
+    dim = (decided_on(dim, record) if isinstance(dim, fx.Node) else dim) % rank
     found = router_axis(source, dim, rank)
     return (found[0], dim) if found and not found[1] else None
 
@@ -223,7 +223,7 @@ class _Region:
     def number(self, node: fx.Node, index: int, key: str, default=None):
         """A non-tensor argument as this build executed it (a size read from a shape is a node)."""
         value = node_argument(node, key, index, default)
-        return self.record[value.name] if isinstance(value, fx.Node) else value
+        return decided_on(value, self.record) if isinstance(value, fx.Node) else value
 
     def shape(self, node) -> tuple:
         return tuple(self.record[node.name].shape)
@@ -273,7 +273,7 @@ class _Region:
         """Whether ``mask`` is false everywhere whatever the input and its shape: the negation of a `full` one, false
         everywhere as recorded (a cast or the target's dtype may zero the scattered constant)."""
         if op_key(mask) in ("invert", "logical_not", "bitwise_not") and self.full(tensor_input(mask)) \
-                and not self.record[mask.name].any():
+                and not decided_on(mask, self.record).any():
             self.owned.add(mask)
             return True
         return False
@@ -285,7 +285,7 @@ class _Region:
         if key in IDENTITY_METHODS | SHAPES | {"bool", "expand"}:
             ok = self.full(tensor_input(node))
         elif key in ZEROS:              # every write to its storage, through any view (`frontend._Recorder`)
-            held = storages(self.record[node.name])
+            held = self.record.held(node.name)
             writes = [other for other in self.gm.graph.nodes if other.meta.get("writes", frozenset()) & held]
             ok = len(writes) == 1 and self.scatters_everywhere(writes[0], node)
         else:
@@ -309,7 +309,7 @@ class _Region:
         over, k = node_argument(selector, "dim", 2, -1), node_argument(selector, "k", 1)
         if any(type(number) is not int for number in (dim, over, k)) or over % rank != dim % rank \
                 or k != self.shape(target)[dim] or not fixed_extent(target, dim, self.record) \
-                or any(node.meta.get("writes", frozenset()) & storages(self.record[index.name])
+                or any(node.meta.get("writes", frozenset()) & self.record.held(index.name)
                        for node in self.gm.graph.nodes):
             return False
         self.fresh_target(write, target)
@@ -514,7 +514,7 @@ class _Region:
         order = index.order
         value = self.values.get(source) if isinstance(source, fx.Node) else None
         if value is None and isinstance(source, fx.Node) and op_key(source) == "arange" and \
-                torch.equal(self.record[source.name], torch.arange(self.slots)):
+                torch.equal(decided_on(source, self.record), torch.arange(self.slots)):
             value = Slots(SLOT)
         if not isinstance(value, Slots) or value.tokens is not None:
             raise self.reject(node, "a scatter of something other than flat slot rows")

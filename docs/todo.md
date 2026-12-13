@@ -56,7 +56,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (`Programs/Resampling/Master.lean`, done.md); every new architecture or optimizer limit is a `Net` instance. Done: B1,
     G3 (Transformer), the Transformer on the generated net, X1 (limit theorems under `RegPW` + `NoAtom`). Open: G1
     (transport, on `cl-lc-g1`, held until a caller), G2, the Adam copies through AdamNet (stage B, with the
-    relu' `NoAtom` witnesses; AdamBatch, AttentionAdam and NormAdam done, `Programs/Adam` open). One rate
+    relu' `NoAtom` witnesses; AdamBatch, AttentionAdam, NormAdam and `Programs/Adam` limits routed: the Adam MLP is
+    the batch net at B = d = 1 read on K T coordinates, `AdamNet/Horizon.lean`; residual `Programs/Adam` chain,
+    each piece read by a claim outside the limits: `Exist` / `Consistent` (`adam_outer_consistent`, OuterPL over
+    all t, past the horizon), `Pivots` (`adam_transposed_pivots`, `adam_mlp_tanh_logistic`), `Exec` / `Close*` /
+    `IdealPW` / `RowPW` (StableDegree, Eps0), `Eps0*`). One rate
     calculus (`Rate.RateClosed`, `CvI.of_approx`, `lln_envelope`), one frozen prefix driver (`Rate.frozen_feedback_prefix`) and one Borel induction (`FamilyInvariant`) remain. Families kept apart:
     - Borel kernels (`BorelFeedback/VarDim`, Theorems A, B): necessary; tests may be discontinuous on limit-null sets,
       and Theorem B's growth is not polynomial.
@@ -152,7 +156,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     the 137 demoted read claims become targets.
   - **O34 Limits from the master theorem.** The TP family (~403k Lean lines, 79% of formal growth since 11-15) reaches
     the engine through three constants in a validation tool, while 43 kinds hand-write `limit`. Traced graphs as `Net`
-    instances; kinds' limits derived from `master`. Research plan first.
+    instances; kinds' limits derived from `master`. Plan: `docs/research/limits_from_master.md` (on
+    `claude/tensor-limits-master-theorem-k3zdqj`). Stage 1: compiler and proofs landed (`Core/Netsor.lean`); not yet
+    called by the engine. Next: emit `law`/`square` op fields, the checker's step-0 forward discharge (relu-homogeneous
+    chains; readout n^-1/2 and `gs=training` backward reads stay out), proof cleanups the review left (`Std.Do`, one
+    forward outcome relation, W-free `InvB`).
   - **O35 One certified expectation evaluator.** 11 per-op moment modules (~3.3k lines, own tolerances), 137
     first-step / limit refusals: folded into stage 2's law object and evaluator (primitive-moments).
   - **O36 Premises derived (assumption calculus stage 1).** 469 `Stated(`, 821 distinct golden premise names (four
@@ -809,17 +817,22 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   accepting an envelope whose one piece moves would be. The V4 damping case (one 3-core cloud thread, profiled): its
   Adam derivation ~2,600 s, now shared with the replica's own tests; `step_damping.damping` 586 s (98 exact solves
   over 33 distinct states: a memo would cut them).
-- **P0.12 Engine and test speed.** The full suite at `-n 14` on one xlarge projects 9,583 s, 6,881 s without the
-  memory budget (8,987 s one master merge earlier: the memory-bound tail swings on small row changes; the 2026-12-12
+- **P0.12 Engine and test speed.** The full suite at `-n 14` on one xlarge projects 9,337 s, 6,761 s without the
+  memory budget (9,583 s before the grouped-softmax carrier; 8,987 s one master merge earlier: the memory-bound tail swings on small row changes; the 2026-12-12
   run stopped at 1 h with 13 % of items done). Most of the gap: workers keep their units' retained memory, so the
   high-increase units (formalization_map 11.3 GiB, typed_refusals, tp_primitives, core) only fit once others shut down
   and run last on one worker; a memory-first order helps only at a hand-picked threshold. Units whose item count
   changed in the 2026-12-12 merges keep their earlier seconds. Interim time rows until a complete reference run:
   unfinished units are their old row times that run's measured 2.76x; the corpus shards split the readers' 3 x 2,704 s setup by cold-run
   share, plus their old compare rows scaled the same way (that setup held the witness build and waits too, which the
-  readers' rows now lack). Units above 1,200 s: feature_softmax (#602's LP split), primcheck_coverage_d (`lean_cache`
-  lists the whole R2 prefix, ~200 s, in its setup), claims_positivity, conformance_coverage, routing, disk_cache;
-  grouped-softmax conformance ~1,050 s x 3 (per-seed fx interpretation and fold checks).
+  readers' rows now lack). Grouped-softmax conformance rows: master's times x the paired 1-thread ratio (0.46-0.48)
+  of a carried build's canonical graphs (`validate._Carrier`). Units above 1,200 s and what dominates each (cProfile,
+  loaded box): feature_softmax (#602's LP split); claims_positivity (rule evaluation; fixture `distinct_ops` resolves
+  default assumptions per op key, ~60 % of its fixtures); conformance_coverage (the SOAP planted-rank test, two full
+  width conformance runs, 47 %); routing (solve rule deltas; one 430 s router-exponent test); disk_cache (four
+  determinism tests rebuild the rulecheck corpus 2+ times and replay its 1.2M calls); replica refuted-premise
+  (`base._bases` re-walks the upstream graph per call, ~200k calls, 42 %); `test_damped[1/3]` (the null simulated:
+  a conformance run per damped family and seed set).
   `_couplings` (30-60 % of each small derivation: the sampled fallback's ray solves, the atlas), HiGHS ~12-20 %.
   The replica width-coverage test stays slow: alpha_pre's own reading holds a continuous stream equation (96 keys,
   5 axes) whose envelope needs every cell (> 250k); its exact cell split is no longer the cost elsewhere.
