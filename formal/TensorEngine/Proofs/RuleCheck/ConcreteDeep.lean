@@ -9,6 +9,7 @@
    bounds of their inputs, propagated from the embedding through the stream and the residual sums. -/
 import TensorEngine.Proofs.RuleCheck.ConcreteAttn
 import TensorEngine.Proofs.RuleCheck.ConcreteDeepRule
+import TensorEngine.Proofs.RuleCheck.LangAct
 
 set_option linter.unusedSimpArgs false
 set_option linter.deprecated false
@@ -26,8 +27,8 @@ theorem nodeHyp_stream {op : OpInfo} {i : Nat} {p : Option ParamScales} {ctx : C
     {q : Nat → ChangeQ} {qy : ChangeQ} (hk : op.kind = "stream") (hc : StreamClaims A r (q i) qy) (hng : pretrainedShape p = false := by rfl) :
     NodeHyp A r ⟨op, [i], p, ctx, some s⟩ [q i] qy := by
   obtain ⟨qv, K, hF, hv, ⟨nv, nyP, nyG⟩, hzero, hP, hG⟩ := hc
-  exact ⟨FwdHyp.prim (FwdHypPrim.stream hk hF) hng, qv, K, DeltaHyp.stream hk hv, nv 0, nv 1, nv 2, nv 3, nyP, nyG,
-    hzero, hP, hG⟩
+  exact ⟨FwdHyp.gen (genFwdHyp_identity op p ctx (by simp [hk, identityKinds]) _ _ [] (fun N hN => (hF N hN).le)) hng,
+    qv, K, DeltaHyp.stream hk hv, nv 0, nv 1, nv 2, nv 3, nyP, nyG, hzero, hP, hG⟩
 
 theorem nodeHyp_residual {op : OpInfo} {i j : Nat} {ctx : Ctx} {s : String} {k d : Exp} {ods : Fin 4 → List Exp}
     {q : Nat → ChangeQ} {qz : ChangeQ} (hk : op.kind = "residual") (hn : op.normalized = false)
@@ -41,12 +42,14 @@ theorem nodeHyp_residual {op : OpInfo} {i j : Nat} {ctx : Ctx} {s : String} {k d
 
 /-- A bounded activation (tanh, SiLU, GELU, ReLU6, hardswish): claims.ACT_BOUNDED_FORWARD and claims.ACT_LIPSCHITZ,
     in the shape of `ReluClaims`. -/
-theorem nodeHyp_actBounded {op : OpInfo} {i : Nat} {p : Option ParamScales} {ctx : Ctx} {q : Nat → ChangeQ}
+theorem nodeHyp_actBounded (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {i : Nat} {p : Option ParamScales} {ctx : Ctx}
+    {q : Nat → ChangeQ}
     {qy : ChangeQ} (hk : op.kind = "act")
-    (hf : op.fn = "tanh" ∨ op.fn = "silu" ∨ op.fn = "gelu" ∨ op.fn = "relu6" ∨ op.fn = "hardswish")
+    (hsel : Cases.select op.fn actForwardCases = some (actClaimOf ACT_BOUNDED_FORWARD))
     (hc : ReluClaims A r (q i) qy) (hng : pretrainedShape p = false := by rfl) : NodeHyp A r ⟨op, [i], p, ctx, none⟩ [q i] qy := by
   obtain ⟨K, ⟨nx, nxc⟩, nyc, hF, hc⟩ := hc
-  exact ⟨FwdHyp.prim (FwdHypPrim.actBounded hk hf nx K hF) hng, DeltaHyp.act hk nxc K hc, nyc 0, nyc 1, nyc 2, nyc 3⟩
+  exact ⟨FwdHyp.gen (genFwdHyp_act_linear hr hk (c := ACT_BOUNDED_FORWARD) rfl hsel nx K hF) hng,
+    DeltaHyp.act hk nxc K hc, nyc 0, nyc 1, nyc 2, nyc 3⟩
 
 /-! ### the deep transformer -/
 
@@ -256,8 +259,8 @@ theorem deep_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
           · rfl)
         (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hW_up rfl
     | 16, _ =>
-      exact nodeHyp_actBounded (op := (Deep.ops[16]'(by decide)).op) (ctx := (Deep.ops[16]'(by decide)).ctx)
-        (p := none) rfl (Or.inr (Or.inr (Or.inl rfl))) hact
+      exact nodeHyp_actBounded hr (op := (Deep.ops[16]'(by decide)).op) (ctx := (Deep.ops[16]'(by decide)).ctx)
+        (p := none) rfl rfl hact
     | 17, _ =>
       exact nodeHyp_linearInit (op := (Deep.ops[17]'(by decide)).op) (ctx := (Deep.ops[17]'(by decide)).ctx)
         rfl rfl rfl rfl rfl
