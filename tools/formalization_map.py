@@ -1230,6 +1230,7 @@ RESEARCH_AREA_REASONS = {
     "Solver": "certificate metatheory; the generated per-name modules are credited via CERTIFICATE_BRIDGES",
     "DepthRay": "joint width-depth research verifying the derived depth exponents (tested against derive_for); no rule reads it",
     "DyckRegion": "combinatorics of the Dyck region on refocusing trees (P479 Lemma 1, A15 fix, Lemma Z); no rule reads it",
+    "DyckTower": "VarDim moving-centre obstructions and pivot floors for the TP calculator, not a shipped rule",
     "Steps": "worked training-step theory, not a shipped rule",
     "Gaussian": "probability infrastructure, not a shipped rule",
     "StepShare": "special cases of the step-one attainment, damping-floor and rank-window assumptions (P40); no rule reads them",
