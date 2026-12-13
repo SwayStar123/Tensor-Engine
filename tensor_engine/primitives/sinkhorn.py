@@ -405,11 +405,11 @@ def _conformance_graph() -> Graph:
 
 SMALL_LOGITS = Stated(
     "small gaussian sinkhorn logits",
-    "first-step Sinkhorn (n = 4, iters >= 20, 0 <= eps <= 1e-6, logit RMS sigma <= 0.05): each position's 16 logits "
+    "First-step Sinkhorn (n = 4, iters >= 20, 0 <= eps <= 1e-6, logit RMS sigma <= 0.05): each position's 16 logits "
     "i.i.d. N(0, sigma^2) at their predicted RMS, two uses' logits Z' = c Z + sqrt(1 - c^2) Y with c their predicted "
     "correlation; the output's gradient independent of the logits and, where its law is read, Gaussian of zero mean "
     "given them. Every moment is a certified enclosure (`sinkhorn_moments`: exact sigma^(2k), k <= 5, by cubature, "
-    "P474's majorant and Gaussian-complement remainder) read at its midpoint")
+    "a refereed majorant and Gaussian-complement remainder) read at its midpoint.")
 
 
 def _logit_rms(op, x, sc) -> float:
@@ -421,7 +421,7 @@ def _logit_rms(op, x, sc) -> float:
     if n != moments.STREAMS or fixed_size(op.output.dims, sc.ctx) != moments.CELLS:
         raise UnsupportedFirstStepError(op.kind, op, f"{n} x {n} logits beside {fixed_size(op.output.dims, sc.ctx)} "
                                         "fixed entries: the certified moments are for one 4 x 4 matrix per position "
-                                        "(P474's cubature and constants)")
+                                        "(the certificate's cubature and constants)")
     if x.along is None or x.along.mean is None or abs(x.along.mean) > 0.0 or x.along.cov is not None:
         raise UnsupportedFirstStepError(op.kind, op, "logits whose entries are not derived independent of zero mean")
     moments.premises(op.attrs["iters"], float(sc.ctx.numeric(op, "eps")), x.rms)
