@@ -355,6 +355,23 @@ def _crop_refused(report) -> bool:
                                          for v in report.verdicts.values())
 
 
+@cache
+def _routed_change(top: int) -> certificate.Report:
+    """A top-``top`` route of two experts into the loss: below every expert it re-selects, so its attained change is a
+    lower replay reading `route_flip`, an op-unattained claim; selecting both it reads none."""
+    g = Graph()
+    d, experts = g.dim("d", width=1), g.dim("experts", base_size=2)
+    x = g.linear(g.input("x", g.dim("i", base_size=4), encoding="dense"), d, "a")
+    scores = g.act(g.linear(x, experts, "gate"), "sigmoid", "scores")
+    routed = g.route(scores, g.grouped(x, experts, d, "up"), experts, g.dim("topk", base_size=top), "routed")
+    g.loss(routed, MSE)
+    return certificate.check([certificate.emit(lambda: derive_for(g, ADAM))[1][0]], certificate.DECIDED | {"kind M"})[0]
+
+
+def _route_flip_refused(report) -> bool:
+    return any(v.endswith("route_flip's reading is not shown attained") for v in report.verdicts.values())
+
+
 def _premises(drop: str = "", add: str = ""):
     """The certificate with the `stated` line ``drop`` (a premise, or a premise and its op) left out and the line
     ``add`` added."""
@@ -739,6 +756,9 @@ PLANTS = {
               fired=_uncertified("sigma[W_h1]", f"{FORWARD}, not stated for W_h1 (only for other ops)"),
               silent=lambda r: FORWARD not in _verdict(r, "sigma[W_h1]"), core=True),
         # an attained change's lower replay is shown attained on its READINGS rows' premises (the gate's)
+        # a lower replay's op-unattained claims must be shown attained: a re-selecting route's `route_flip` is not
+        Plant(lambda: _routed_change(1), lambda: _routed_change(2), fired=_route_flip_refused,
+              silent=lambda r: not _route_flip_refused(r), core=True),
         # a lower replay's passthrough terms must be attained: a crop's change is not
         Plant(lambda: _cropped_change(True), lambda: _cropped_change(False), fired=_crop_refused,
               silent=lambda r: all(v == "certified" for v in r.verdicts.values()), core=True),
