@@ -1,8 +1,8 @@
-"""Checks for the finite-width rank-S Adam identities and the executed attention Adam program
-(`attention_adam_t_steps_executed`): the Python transcription of the program (`Programs.AttentionAdam.Prog`: G-vars
-by the executed op, Q/K/V/Y/gA as G-var minus eta times the exact OUTER average of the summed Adam updates, scores,
-outputs and <gA, V>_n as moments) equals the shipped `EngineOptimizer` Adam run of the attention network at finite
-width, and the run is the engine's muP Adam rule set (`derive_for`) in another gauge. `AttnProg` is the same program
+"""Checks for the finite-width rank-S Adam identities and the executed attention Adam program (`AsNet.exec`, the net's
+executed run): the Python transcription of the program (G-vars by the executed op, Q/K/V/Y/gA as G-var minus eta
+times the exact OUTER average of the summed Adam updates, scores, outputs and <gA, V>_n as moments) equals the shipped
+`EngineOptimizer` Adam run of the attention network at finite width, and the run is the engine's muP Adam rule set
+(`derive_for`) in another gauge. `AttnProg` is the same program
 as a spec for `_limit_m`: the proved limit (`attention_adam_limit`) at one position (S = 1, T = 2) and after one step at
 two positions (S = d = 2) is checked against a Monte Carlo of the ideal program; the step-1 W_O pivots and the step-1
 output sign of the shipped run are checked against `attention_adam_step1_pivot_vanishes` and
@@ -23,8 +23,7 @@ from tensor_engine.claims import (AREAS, ATTENTION_ADAM_AVG_LIMIT, ATTENTION_ADA
                                   ATTENTION_ADAM_MATRIX_INVARIANT, ATTENTION_ADAM_OUTER_CONSISTENT,
                                   ATTENTION_ADAM_RANK_S_OUTER, ATTENTION_ADAM_RANK_S_OUTER_REGULAR,
                                   ATTENTION_ADAM_RUN_EXECUTED, ATTENTION_ADAM_STEP1_OUTPUT_SIGN,
-                                  ATTENTION_ADAM_STEP1_PIVOT_VANISHES, ATTENTION_ADAM_T_STEPS_EXECUTED,
-                                  ATTENTION_ADAM_WEIGHTS_RANK_S)
+                                  ATTENTION_ADAM_STEP1_PIVOT_VANISHES, ATTENTION_ADAM_WEIGHTS_RANK_S)
 from tensor_engine.primitives.attend import attend
 from tensor_engine.primitives.softmax import causal_softmax
 from tensor_engine.torch_optim import EngineOptimizer
@@ -41,8 +40,8 @@ ETA, EPS0, BETAS = 0.5, 0.3, (0.9, 0.99)
 def test_attention_adam_claims_are_registered():
     for claim in (ATTENTION_ADAM_RANK_S_OUTER, ATTENTION_ADAM_RANK_S_OUTER_REGULAR,
                   ATTENTION_ADAM_MATRIX_INVARIANT, ATTENTION_ADAM_RUN_EXECUTED,
-                  ATTENTION_ADAM_WEIGHTS_RANK_S, ATTENTION_ADAM_T_STEPS_EXECUTED,
-                  ATTENTION_ADAM_OUTER_CONSISTENT, ATTENTION_ADAM_LIMIT, ATTENTION_ADAM_AVG_LIMIT,
+                  ATTENTION_ADAM_WEIGHTS_RANK_S, ATTENTION_ADAM_OUTER_CONSISTENT, ATTENTION_ADAM_LIMIT,
+                  ATTENTION_ADAM_AVG_LIMIT,
                   ATTENTION_ADAM_STEP1_OUTPUT_SIGN, ATTENTION_ADAM_STEP1_PIVOT_VANISHES):
         assert claim in AREAS["AttentionAdam"].CLAIMS
 
@@ -95,7 +94,7 @@ def test_step1_pivot_vanishes_shipped_run():
 
 
 def test_out10_sign_shipped_run():
-    """`attention_adam_step1_output_sign` (`Prog.out10_sign`) on the shipped run at S = 2, T = 1
+    """`attention_adam_step1_output_sign` (`AsNet.out10_sign`) on the shipped run at S = 2, T = 1
     (orthonormal tokens, logistic loss, eta > 0): f_10 has the sign of -<x_0, k_0>, k_0 at the run's step-0 moments.
     Labels (1, 1): <x_0, k_0> ~ -0.75, f_10 ~ 0.6-0.75; labels (1, -3): <x_0, k_0> ~ 0.18-0.3 and f_10 ~ -0.17 to
     -0.26, the opposite of the sign position 0's own label pushes f_0 to. n = 1024, 3 seeds; |<x_0, k_0>| > 0.1 and
@@ -111,7 +110,7 @@ def test_out10_sign_shipped_run():
 
 
 def _program(H, W, v0, y, T, betas):
-    """`Prog`, transcribed: per step the rows Q/K/V = W H/sqrt(n) - eta zf, scores <Q_p, K_q>_n, A = P V,
+    """The executed program: per step the rows Q/K/V = W H/sqrt(n) - eta zf, scores <Q_p, K_q>_n, A = P V,
     Y = g^fo - eta zf_3, f = <v, Y>_n, gA_p = l'(f_p) (g^bo - eta za) with g^bo = W_O^T v/sqrt(n), <gA_p, V_q>_n, dS,
     gV, gQ, gK; zf_i = (1/n) sum_j Dsum_ij x_j and za_j = (1/n) sum_l Dsum_lj v_l with Dsum the summed base-eps Adam
     updates of the scaled gradient histories sum_p lft_p,i rgt_p,j (`qM`); v_t = v_0 - eta sum adS(sum_p l'(f_rp) Y_rp).
@@ -188,13 +187,13 @@ def _torch_run(H, W, v0, y, T, gauge, rules, betas, eps=None):
 
 @pytest.mark.parametrize("S,dim,betas", [(3, 2, (0.9, 0.99)), (2, 3, (0.9, 0.99)), (3, 4, (0.5, 0.9))])
 def test_executed_program_is_the_shipped_adam_run(S, dim, betas):
-    """`attention_adam_t_steps_executed` (transcribed): outputs, scores, attention weights, Y_tp, v_t and
+    """`AsNet.exec` (transcribed): outputs, scores, attention weights, Y_tp, v_t and
     <gA_tp, V_tq>_n (= dL/dP, autograd) equal the shipped run in both gauges, and so do the fields of
     `attention_adam_avg_limit` (`fldW`: Q, K, V, A, and for t < T the rows gy, gA, gV, gQ, gK = n times the autograd
     gradients of Y, A, V, Q, K); the engine's muP Adam rules are
     W_q/k/v/o init n^-1/2, lr and eps ~ 1/n, readout init 1/n, lr ~ 1/n, eps Theta(1), but W_q / W_k / W_v's eps: the
     engine sizes them at their init reading (seq^-1/2 n^-1/2, seq^-1/2 n^-1/2 and seq^-1/2 below their training
-    gradient), where `Prog.epsv` puts every matrix's (the Lean claims do not cover the shipped W_q / W_k / W_v eps). The
+    gradient), where `AsNet.epsv` puts every matrix's (the Lean claims do not cover the shipped W_q / W_k / W_v eps). The
     engine run reads theirs at the training gradient, and with the shipped ones it differs (negative control)."""
     d = derive_for(_engine_graph(), ADAM)
     rules = parameterize(d, ADAM)
@@ -235,7 +234,7 @@ class _Missing(Exception):
 
 
 class AttnProg:
-    """`Programs.AttentionAdam.Prog` for tokens x (S x d), targets y (loss 0.5 (f - y)^2) and T steps, transcribed: the
+    """The executed program (`AsNet.exec`) for tokens x (S x d), targets y (loss 0.5 (f - y)^2) and T steps: the
     slot layout (`idx`, `K`), `aMat` / `aTr`, `phiRow` / `psiRow`, and the row functions (`xR`, `pR`, `aR`, `yR`, `vR`,
     `gAR`, `dSR`, `lft`, `rgt`), the outer events zf / za as averages over the given rows (`qM`: the summed base-eps
     Adam updates of the histories sum_p lft_p rgt_p)."""
