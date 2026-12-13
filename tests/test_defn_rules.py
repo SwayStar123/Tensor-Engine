@@ -454,11 +454,15 @@ def test_transport_rechecks_the_producer_without_claiming_its_forward_bound_in_t
     from tensor_engine.primitives import of
     from tensor_engine.primitives.hyper_residual import conformance_graph
 
-    op = conformance_graph(eps=0.1).tensors["res"].producer
+    op = conformance_graph(eps=0.1).along({"depth": 1}).tensors["res"].producer
     with claims_computed() as checked, claims_used() as used:
         of(op).backward(op, [Mono()] * len(op.inputs), Mono(), None, Mono(), Assumptions())
     assert SINKHORN_EXECUTED.name in checked
-    assert COLUMN_SUBSTOCHASTIC_TRANSPORT in used and SINKHORN_EXECUTED not in used
+    names = {claim.name for claim in used}
+    assert COLUMN_SUBSTOCHASTIC_TRANSPORT.name in names and SINKHORN_EXECUTED.name not in names
+    mixing = op.inputs[1].producer
+    bound = of(mixing).mixing_bound(mixing, op.attrs["copy_axis"].name, op.attrs["depth"])
+    assert set(bound.stated) <= set(of(op).own_stated(op))
     op.attrs["defect"] = None
     with pytest.raises(DerivationError, match="theorem's actual labelled arguments"):
         of(op)._rules(op)

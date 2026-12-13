@@ -86,7 +86,7 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
                 "non-cancelling")
         return graph._op(HyperResidual.kind, (stream, mixing, write, branch), stream.dims, name, factor=scale,
                          free_axes=free_axes, stream=start.name, copy_axis=n, depth=depth, defect=bound.defect,
-                         mixing_bound=bound.stated, doubly_stochastic=bound.doubly_stochastic)
+                         doubly_stochastic=bound.doubly_stochastic)
 
     def keeps_stream_moment(self, op, base):
         """The stream's mean over its copy axis where the mixing is exactly doubly stochastic (its producer's
