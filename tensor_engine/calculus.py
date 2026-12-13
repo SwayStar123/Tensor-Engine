@@ -594,7 +594,7 @@ class Transform:
     # (`clip_binds`); None: no clip, or each step is divided by its own RMS (`UnitRMS` "actual", normalised `Relative`).
     # A composite exposes each part's whose clip reaches the step's size (`Wrapper`'s inner, `Grafted`'s norm)
     clip_premise: Stated | None = None
-    # the transform itself fixes or clips its step's size, so no whole-run bound on its `step_bounds` is owed (`check_betas`)
+    # it fixes or clips its step's size, so `check_betas` owes no whole-run bound
     step_size_fixed = False
     keeps_second_moment = False     # executes a running second moment, whatever sizes the final step
     second_moment_sized = False     # a running second moment sets the step size
@@ -3332,8 +3332,7 @@ class Grafted(Transform):
 
 def check_betas(transform: Transform, betas: tuple[float, float], name: str) -> None:
     """Refuse ``betas`` outside any interval of `Transform.beta_domain`, naming the claim and its hypothesis, and where
-    the core proves the step unbounded over the run (claim `step_bound`), naming the witness; a transform fixing or clipping
-    its step's size (`Transform.step_size_fixed`) owes none."""
+    the core proves the step unbounded over the run (claim `step_bound`), naming the witness."""
     for claim, hypotheses in transform.beta_domain().items():
         for r in hypotheses:
             if not r.holds(betas):
@@ -3356,9 +3355,9 @@ def check_betas(transform: Transform, betas: tuple[float, float], name: str) -> 
                        "gradient a_k / b_k at lag k)")
         else:
             continue        # bounded, or undecided: the step's stated bound carries it
+        reading = "" if transform.entrywise else ", on a one-entry gradient, where its second moment is the entry's"
         raise ValueError(f"param group {name!r}: betas {tuple(betas)}: {transform.name}'s step is unbounded over the "
-                         f"run (claim {STEP_BOUND.name} (e), carried to a bias-corrected or partly corrected step by (i)): "
-                         f"{witness}")
+                         f"run (claim {STEP_BOUND.name} (e){reading}): {witness}")
 
 
 def executed_transforms() -> tuple[Transform, ...]:

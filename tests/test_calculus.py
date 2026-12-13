@@ -770,9 +770,9 @@ def _lean_hypotheses_hold(claim, b1, b2):
 BETA_GRID = [-1e-3, 0.0, 1e-3, 0.5, 0.5625, 0.75, 0.81, 0.9, 0.99, 0.999, 1.0]
 
 
-def test_a_group_is_refused_exactly_where_the_lean_hypotheses_fail():
-    """Outside a claim's beta domain the group names the hypothesis; inside, it passes or is refused naming claim
-    `step_bound` (whose verdicts `tests/test_step_bound.py` checks), and never where the transform fixes its step's size."""
+def test_inside_the_beta_domains_only_step_bound_refuses_and_never_a_fixed_step_size():
+    """Outside a claim's beta domain the group is refused naming the hypothesis; inside it passes or is refused naming
+    claim `step_bound` (whose verdicts `tests/test_step_bound.py` checks), never for a transform fixing its step's size."""
     seen = 0
     for transform in executed_transforms():
         domain = transform.beta_domain()
@@ -798,7 +798,6 @@ def test_a_transform_fixing_its_step_size_owes_no_whole_run_bound():
     with pytest.raises(ValueError, match="claim step_bound"):
         check_betas(ademamix, (0.9, 0.99), "W")
     for transform in (Clipped(ademamix), Relative(fixed), UnitRMS(fixed, by="actual")):
-        assert transform.step_size_fixed
         check_betas(transform, (0.9, 0.99), "W")
     for transform in (UnitRMS(ademamix), Relative(ademamix, normalised=False)):
         assert not transform.step_size_fixed

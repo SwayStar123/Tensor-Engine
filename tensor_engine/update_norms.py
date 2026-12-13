@@ -642,6 +642,7 @@ class PostSecondMoment(Wrapper):
     centred_response = False
     weight_relative = False         # the division removes a weight-relative inner's scale
     spectral = False                # D Q is not U f(S) V^T
+    step_size_fixed = True          # its own division bounds each entry by (1 - beta)^-1/2 whatever the inner's step
 
     def sign_type(self, eps_vanishing):
         return eps_vanishing or self.inner.sign_type(eps_vanishing)     # Q over its own entry's or row's RMS
@@ -814,7 +815,7 @@ class PostSecondMoment(Wrapper):
         if len(filt.tails) > 1:
             raise DerivationError(f"transform {self.name}: a shared beta needs at most one geometric tail in the "
                                   f"inner's filter, which has {len(filt.tails)}")
-        return filt.slowest
+        return filt.tails[0][1] if filt.tails else 0.0      # its ratio (|r| = r for an EMA's), symbolic betas too
 
     def unit_ball(self):
         """None: dividing by a running second moment is a preconditioner, not a norm."""
