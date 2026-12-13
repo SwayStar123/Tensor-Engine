@@ -12,7 +12,7 @@ from .assumptions import (BATCH_COUPLED_STATISTICS, IN_BATCH_SCORES, LIMITING_ME
                           Choice, Decided, Decision, GradientScale, Stated)
 from .calculus import (DECLARED_MOMENTUM_FILTER, SHARED_DAMPING, GapOrder, MemoryClass, MemoryClocks, Optimizer,
                        ResponseScope, Transform, TransformRuleData, checked_memory_class, transform_rule_data)
-from .claims import SDE_MOMENT_CANDIDATE, STEP_BOUND
+from .claims import ADAM_CLOCK_BOUND, SDE_MOMENT_CANDIDATE, STEP_BOUND
 from . import certified, core
 from .errors import DerivationError, UnsupportedMeasurementError, reraise_prefixed
 from .exponents import Mono
@@ -728,11 +728,20 @@ def filter_record(betas) -> Decided:
 
 
 def step_bound_record(betas: tuple[float, float]) -> Decided:
-    """`schedule`'s decision of `MOVING_BETA_STEP_BOUND` on one clock from base ``betas`` and positive eps (claim
-    `step_bound`), which `torch_bridge.param_groups` requires its rendered base betas to match and eps to be positive."""
+    """`schedule`'s decision of `MOVING_BETA_STEP_BOUND` for an uncorrected step on one clock from base ``betas`` and
+    positive eps (claim `step_bound` (h)), which `torch_bridge.param_groups` requires its rendered base betas to match
+    and eps to be positive."""
     return Decided(MOVING_BETA_STEP_BOUND.name, Decision.DERIVED,
-                   f"{STEP_BOUND.name}: the step on one clock from base betas {betas[0]}, {betas[1]} and eps > 0, "
-                   "bounded over every gradient history, the run and the sizes at and above the base")
+                   f"{STEP_BOUND.name} (h): the uncorrected step on one clock from base betas {betas[0]}, {betas[1]} "
+                   "and eps > 0, bounded over every gradient history, the run and the sizes at and above the base")
+
+
+def clock_bound_record(betas: tuple[float, float]) -> Decided:
+    """The same decision for a bias-corrected EMA over an EMA (claim `adam_clock_bound` (d))."""
+    return Decided(MOVING_BETA_STEP_BOUND.name, Decision.DERIVED,
+                   f"{ADAM_CLOCK_BOUND.name} (d): the corrected EMA over an EMA on one clock from base betas "
+                   f"{betas[0]}, {betas[1]} and eps > 0, bounded over every gradient history, the run and the sizes at "
+                   "and above the base")
 
 
 def _symbolic(data, orders, betas):
@@ -786,7 +795,7 @@ _PREMISES = {
                       "The user states that the fixed-memory stationary response is centred."),
 }
 BASE_RECORDS = {
-    MOVING_BETA_STEP_BOUND.name: {"stepBound": step_bound_record},
+    MOVING_BETA_STEP_BOUND.name: {"stepBound": step_bound_record, "clock": clock_bound_record},
     FILTER_BASE.name: {"filterBase": filter_record},
 }
 _DECISIONS = {tag: record for choices in BASE_RECORDS.values() for tag, record in choices.items()}

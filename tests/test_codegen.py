@@ -361,7 +361,7 @@ def test_generated_groups_render_the_given_base_betas():
 def test_stock_groups_refuse_betas_outside_the_rules_update_domain():
     """A stock group checks its rendered betas against the claims its class's transform reads."""
     traced, _, rules = _mlp_setup()
-    with pytest.raises(DerivationError, match="adam_direction_bound"):
+    with pytest.raises(DerivationError, match="claim step_bound"):
         traced.param_groups(MLP(128), rules, {"width": 128}, 3e-3, 1e-8, base_betas=(0.9, 0.5),
                             reference=traced.bases, stock=True)
 
