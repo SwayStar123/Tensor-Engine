@@ -10,6 +10,7 @@ from urllib.parse import quote
 
 from tensor_engine import ADAM, MUON, Assumptions, Graph, certificate, core, derive_for, rulecheck_fields
 from tensor_engine.assumptions import GradientScale
+from tensor_engine.claims import solver_certificates as sc
 from tensor_engine.exponents import Envelope, Mono
 from tensor_engine.lp import Polyhedron, bounding_dual, complete_point, dual_value
 from tensor_engine.model_zoo import models as M
@@ -189,7 +190,7 @@ def _without_rows(drop: set[int]) -> certificate.Emitted:
             line = "point " + " ".join(map(str, point))
         elif line.startswith("step "):
             t = int(line.split()[1])
-            line = f"step {t} {certificate._form(steps[t])}"
+            line = f"step {t} {sc.form_text(steps[t])}"
         out.append(line)
     return certificate.Emitted("\n".join(out), emitted.variables, emitted.bound_digest, fixed)
 

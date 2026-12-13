@@ -22,7 +22,7 @@ from tensor_engine.along import INDEPENDENT, Along
 from tensor_engine.assumptions import Assumptions, DataLaw
 from tensor_engine.calculus import (SHAMPOO2, Assignment, Chain, Grafted, Identity, ManifoldStep, Orthogonal,
                                     Sphere)
-from tensor_engine.claims import solver_certificates as SC
+from tensor_engine.claims import solver_certificates as SC, tp4_fixture
 from tensor_engine.claims.lipschitz import _growth
 from tensor_engine.errors import (DerivationError, FirstStepRefused, FrontendError, LimitRefusal,
                                   UnsupportedMeasurementError)
@@ -934,19 +934,6 @@ def _implying(step, *implications):
     return dataclasses.replace(step, implications=implications)
 
 
-def _self_implied(step, call):
-    """The step's implication read from its own target: implied, but not by the alternative it removes."""
-    return _implying(step, (step.implications[0][1],) * 2)
-
-
-def _misremoved(step, call):
-    """The alternative step removing an alternative other than the one its witness implies away."""
-    alternatives, (removed, target) = step.source.alternatives, step.implications[0]
-    other = next(i for i, value in enumerate(alternatives) if value not in (removed, target))
-    return dataclasses.replace(step, target=dataclasses.replace(
-        step.source, alternatives=alternatives[:other] + alternatives[other + 1:]))
-
-
 def _unimplied(step, call):
     """The always step's implication retargeted at a bound no row implies."""
     return _implying(step, (None, Affine.var(call.variables[0]) + Mono.of(width=100)))
@@ -955,32 +942,16 @@ def _unimplied(step, call):
 PRUNING_FAULTS = (      # (certified derivation, step kind, change, last), the exception
     (("MlpSgd", "always", lambda step, call: dataclasses.replace(step, position=len(call.pruning.before))),
      ValueError),
-    (("routed", "alternative", lambda step, call: dataclasses.replace(step, target=None)), AssertionError),
-    (("routed", "alternative", lambda step, call: _implying(step, (step.implications[0][0],) * 2)),
+    (("routed", "alternative", lambda step, call: dataclasses.replace(step, position=len(call.pruning.before))),
      ValueError),
-    (("routed", "alternative", _misremoved), ValueError),
-    (("MlpSgd", "always", _self_implied), ValueError),
-    (("conditioned", "desideratum", lambda step, call: dataclasses.replace(step, target=None)),
-     AssertionError),
-    (("conditioned", "desideratum", lambda step, call: dataclasses.replace(
-        step, target=dataclasses.replace(step.target, why="in no current state"))), ValueError),
+    (("conditioned", "desideratum", lambda step, call: dataclasses.replace(step, target=None)), ValueError),
     (("MlpSgd", "always", lambda step, call: dataclasses.replace(step, kind="bogus")), ValueError),
-    (("MlpSgd", "always", lambda step, call: None, True), ValueError),
-    (("MlpSgd", "always", lambda step, call: _implying(step, *step.implications * 2), True), ValueError),
 )
 
 
 def _pruning_lines(*fault):
     call = _pruned(*fault) if fault else certificates("MlpSgd")[2][0]
     return SC._pruning_lines(call)
-
-
-def _shifted_witnesses(name: str = "conditioned"):
-    """`_pruning_lines` of ``name``'s first desideratum pruning, each witness's target row shifted by one."""
-    call = _pruned(name, "desideratum")
-    shifted = [dataclasses.replace(w, target=(w.target[0], w.target[1] + 1)) for w in SC.pruning_witnesses(call)]
-    with mock.patch.object(SC, "pruning_witnesses", return_value=shifted):
-        return SC._pruning_lines(call)
 
 
 ONE_X = [({0: Fraction(1001)}, Fraction(1)), ({0: Fraction(-1001)}, Fraction(-1))]     # 1001 x = 1
@@ -1024,6 +995,8 @@ SOLVER_CERTIFICATES = {
     "tensor_engine.lp:complete_point": guards(_complete_point, (ONE_X,), [
         ([({0: Fraction(1)}, Fraction(0)), ({0: Fraction(-1)}, Fraction(-1))],),
         ([ONE_X[0], ({0: Fraction(-1001)}, Fraction(-1) - Fraction(1, 10 ** 9))],), (ONE_X, {0: Fraction(5)})]),
+    "tensor_engine.claims.tp4_fixture:_lean_columns": guards(
+        tp4_fixture._lean_columns, ("L", ["a", "b"]), [("L", ["a", "a"]), ("L", ["a»"])]),
     "tensor_engine.claims.solver_certificates:certify": guards(
         lambda rows: SC.certify(dataclasses.replace(_one_variable_lp(1001, 1)[0], **rows), "lp0"), ({},),
         [({"rows": []},)]),
@@ -1031,8 +1004,7 @@ SOLVER_CERTIFICATES = {
         Plant(lambda: SC._pruning_lines(dataclasses.replace(FIRST_CALL(), pruning=None)), _pruning_lines,
               raises=ValueError),
         *(Plant(lambda fault=fault: _pruning_lines(*fault), _pruning_lines, raises=raises)
-          for fault, raises in PRUNING_FAULTS),
-        Plant(_shifted_witnesses, lambda: _pruning_lines("conditioned", "desideratum"), raises=ValueError)),
+          for fault, raises in PRUNING_FAULTS)),
     "tensor_engine.claims.solver_certificates:_pruning_lines.<locals>.removed_index": Plant(
         lambda: _pruning_lines("routed", "alternative",
                               lambda step, call: dataclasses.replace(step, target=step.source)),

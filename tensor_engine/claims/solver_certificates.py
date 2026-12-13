@@ -1,10 +1,10 @@
-"""A derivation's solver data: its lexicographic solves, certified exactly, and the verified core's check of it."""
+"""A derivation's solver data: its lexicographic solves, certified exactly, and the core's `solver` request for it."""
 from __future__ import annotations
 
 from dataclasses import dataclass
 from fractions import Fraction
 
-from .. import core, frozen_reads, solve
+from .. import frozen_reads, solve
 from ..assumptions import DESIDERATA
 from ..exponents import Affine, Envelope, Mono, Var, is_envelope, is_mono
 from ..lp import (Certificate, NoAlternatives, Polyhedron, Row, SearchCertificate, SearchNode, bounding_dual, carriers,
@@ -557,8 +557,3 @@ def solver_request(derivation, calls: list[LexSolve], uniqueness: list[Uniquenes
         lines += _fixed_point_lines(fixed_point(*calls[0].fixed_point))
     return "solver\n" + "\n".join(lines)
 
-
-def check(derivation, calls: list[LexSolve], uniqueness: list[UniquenessCertificate]) -> str:
-    """The verified core's verdict on a derivation's solver data: `ok` and the counts of what it checked, or `error` and
-    the first item it rejects (`Core/SolverData.lean`)."""
-    return core.request(solver_request(derivation, calls, uniqueness))

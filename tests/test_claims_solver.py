@@ -1,8 +1,8 @@
 """Solver certificates (claim `lp_certificate`, `tensor_engine/claims/solver_certificates.py`).
 
 The engine's exponents come from float LP solves (HiGHS); each lexicographic stage takes the exact bound of its
-rationalised dual. For the certified derivations (`tests/solver_corpus.py`), `solver_certificates.check` sends every
-solve's certificate, uniqueness data and pruning trace, the retained searches, the envelope samples and the
+rationalised dual. For the certified derivations (`tests/solver_corpus.py`), `solver_certificates.solver_request`
+sends every solve's certificate, uniqueness data and pruning trace, the retained searches, the envelope samples and the
 fixed point to the verified core's `solver` request, which accepts them (`Core/Solver.lean`, proved sound in
 `Proofs/Core/Solver.lean`). Here: the core accepts the corpus and rejects mangled data, the certified optima are the
 engine's (per solve, and `derive`'s returned rules, envelopes included, along each solved axis or ray), perturbed

@@ -1497,6 +1497,7 @@
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.claims.solver_certificates:pruning_witnesses]": [0.0, 0.0],
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.claims.solver_certificates:solver_request]": [0.0, 0.0],
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.claims.step_constants:quintic_divided_difference]": [-0.0, 0.0],
+  "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.claims.tp4_fixture:_lean_columns]": [0.0, 0.0],
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.compounding:_block]": [-0.0, 0.0],
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.compounding:_regularized_gamma]": [-0.0, 0.0],
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.compounding:entry_root_law]": [-0.0, 0.0],

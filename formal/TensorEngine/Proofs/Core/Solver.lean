@@ -61,6 +61,6 @@ theorem answer_sound (text reply : String) (h : answer text = .ok reply) :
       simp [hp, bind, Except.bind, hb] at h
     refine ⟨b, rfl, accepts_sound b hb, ?_⟩
     simp [hp, bind, Except.bind, hb] at h
-    exact h.symm
+    exact (Except.ok.inj h).symm
 
 end TensorEngine.Core.SolverData

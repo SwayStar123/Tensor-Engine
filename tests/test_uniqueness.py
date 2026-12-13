@@ -473,8 +473,8 @@ def test_S_contains_every_exact_solution_so_its_bounds_hold_on_the_exact_set(nam
             fixed = {i: call.solution[v] for v, i in index.items() if v in call.pinned}
             fixed.update({index[v]: moved.get(v, call.solution[v]) for v in call.order if v not in call.pinned})
             rows = cert.rows[:cert.base_row_count]
-            carriers = carriers(rows, len(cert.names), fixed, cert.disjunctions)          # raises if not in S
-            complete_point(rows + carriers, len(cert.names), fixed)
+            chosen = carriers(rows, len(cert.names), fixed, cert.disjunctions)          # raises if not in S
+            complete_point(rows + chosen, len(cert.names), fixed)
             tested += 1
     assert tested >= 3, tested
 

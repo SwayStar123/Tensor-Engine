@@ -14,7 +14,7 @@ from fractions import Fraction
 from functools import lru_cache
 
 from tensor_engine import core, solve
-from tensor_engine.claims.solver_certificates import _solve_lines, capture, certify, check
+from tensor_engine.claims.solver_certificates import _solve_lines, capture, certify, solver_request
 from tensor_engine.uniqueness import analyse
 
 CERTIFIED = ("MlpSgd", "MlpAdam", "MlpMuon", "MlpPositionsAdam", "DeepTransformerAdam", "TransformerAdam",
@@ -92,7 +92,7 @@ def uniqueness(name: str) -> tuple:
 def verdict(name: str) -> str:
     """The verified core's reply to one certified derivation's solver data."""
     _, derivation, calls, _ = certificates(name)
-    return check(derivation, calls, list(uniqueness(name)))
+    return core.request(solver_request(derivation, calls, list(uniqueness(name))))
 
 
 NEGATIVE_DELTA = Fraction(1, 4)
