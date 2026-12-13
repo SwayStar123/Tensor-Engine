@@ -49,7 +49,12 @@ lemma exists_comb_of_gsNrm_zero {k : ℕ} {S : Finset ℕ} (hnrm : gsNrm c x k =
       exact hspan r (hr.trans_lt hsk) (hcr.trans hc)
     · rw [gsCoef_of_ne c x hc, zero_smul]
       exact Submodule.zero_mem _
-  obtain ⟨b, hb⟩ := (Submodule.mem_span_image_iff_exists_fun).1 hmem
-  sorry
+  obtain ⟨t, hts, c', hc'⟩ := (Submodule.mem_span_image_iff_exists_fun ℝ).1 hmem
+  classical
+  refine ⟨fun a => if h : a ∈ t then c' ⟨a, h⟩ else 0, ?_⟩
+  rw [← hc', ← Finset.sum_subset (s₁ := t) (fun a ha => hts ha)
+    (fun a _ ha => by simp [ha]), ← Finset.sum_coe_sort t]
+  refine Finset.sum_congr rfl fun a _ => ?_
+  simp [a.2]
 
 end TensorEngine.BorelFeedback
