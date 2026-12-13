@@ -23,7 +23,7 @@ lemma iid_fibre_tail (hvm : Measurable v) (hv : ∀ t, |v t| ≤ C * (1 + |t| ^ 
         ((2 * C) ^ (2 * s) * R ^ (p * (2 * s)) * kap (p * (2 * s)))) / (ε ^ (2 * s) * (n : ℝ) ^ s)) := by
   let f : ℝ → ℝ := fun t => v (M + √V * t)
   have hsq : ((NNReal.sqrt V.toNNReal : ℝ≥0) : ℝ) = √V := by
-    rw [NNReal.coe_sqrt, Real.coe_toNNReal _ hV]
+    rw [Real.coe_sqrt, Real.coe_toNNReal _ hV]
   have hmean : ∫ t, f t ∂gaussianReal 0 1 = Psi v M V.toNNReal := by
     rw [psi_eq v M V.toNNReal hvm, hsq]
   obtain ⟨hI, hB⟩ := poly_moment_bound hvm hv hC (2 * s) M (√V) (Real.sqrt_nonneg _)
@@ -33,7 +33,8 @@ lemma iid_fibre_tail (hvm : Measurable v) (hv : ∀ t, |v t| ≤ C * (1 + |t| ^ 
     rw [h2s]
     refine (integrable_norm_rpow_iff hfm.aestronglyMeasurable (by exact_mod_cast (by omega : 2 * s ≠ 0))
       (ENNReal.natCast_ne_top _)).1 ?_
-    simpa [Real.norm_eq_abs, Real.rpow_natCast, f] using hI
+    simp only [ENNReal.toReal_natCast, Real.rpow_natCast, Real.norm_eq_abs]
+    exact hI
   have h := TensorEngine.Rate.iid_average_tail_even (gaussianReal 0 1) f hs hL hε hn
   rw [hmean] at h
   refine h.trans (ENNReal.ofReal_le_ofReal ?_)
