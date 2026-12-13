@@ -6,7 +6,7 @@ noncomputable section
 
 namespace TensorEngine.Programs.GenX.ParamControlled
 
-open Rate
+open Rate NoRank
 
 variable {M : ℕ} (p : Spec M)
 
@@ -97,9 +97,9 @@ lemma mixedStage_of_noExternal (hA : ClassALoc p) {a : ℕ} {S : Set ℕ} (ha : 
     · simp only [phiFrozen, if_neg hk]
       exact measurable_const
   have hG (n : ℕ) : Measurable (p.rows a n) :=
-    measurable_gvarsTM p.mat p.tr p.σ (meas_xM_of_meas p.σ hφ hψ) a
+    measurable_gvarsX p.mat p.tr (meas_xM_of_meas p.σ hφ hψ) a
   have hF (n : ℕ) : Measurable (p.frozenRows a n) :=
-    measurable_gvarsTM p.mat p.tr p.σ (meas_xM_of_meas p.σ hφf hψ) a
+    measurable_gvarsX p.mat p.tr (meas_xM_of_meas p.σ hφf hψ) a
   refine ⟨?_, ?_, ?_⟩
   · intro b hb
     exact cvI_of_product_marginals (fun n => (measurable_momF_of_meas hψ b).comp (hG n)) (h.1 b hb)

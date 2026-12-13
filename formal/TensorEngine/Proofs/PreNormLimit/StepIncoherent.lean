@@ -18,7 +18,6 @@
    backward bound D uniform in L (worst case: exp(8 S B_d K)). -/
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.Algebra.Field.GeomSum
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Algebra.Order.Chebyshev
 import TensorEngine.Proofs.PreNormLimit.DepthTheta
 import TensorEngine.Proofs.PreNormLimit.OneStep

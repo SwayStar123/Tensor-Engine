@@ -1230,8 +1230,10 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
     under `RankStableG` for class 𝒜 (Borel, jointly polynomially bounded, continuous at the
     limit a.e.); parameter control plus a.e. continuity of the frozen map gives the continuity, and piecewise
     programs without kink atoms are in 𝒜. Growth is needed only near the limit moments (𝒜_loc:
-    `netsor_pc_local_master_prob`, `netsor_pc_local_master_rate`). Yang's rank stability gives convergence in
-    probability under any coupling (`netsor_pc_yang_probability`), complete and a.s. convergence under the product
+    `netsor_pc_local_master_prob`, `netsor_pc_local_master_rate`). If each zero-pivot input and all earlier
+    inputs in its class ignore moments, rank failures belong to every polynomial rate ideal
+    (`netsor_pc_rankstablei_of_degmomentfree_a`). Yang's rank stability gives convergence in probability
+    under any coupling (`netsor_pc_yang_probability`), complete and a.s. convergence under the product
     coupling (`netsor_pc_yang_product_modes`). External parameters: `netsor_pc_internal_independent_rate`,
     `netsor_pc_internal_independent_as` (independent), `netsor_pc_external_readout_as` (dependent, readout only).
     Without rank stability: linear inputs with quadratic moments and tests (`netsor_pc_linquad_master`), and mixed growth
@@ -1483,30 +1485,31 @@ See TP4b §9a (docs/papers/tp4b.md) for the positivity, scalar update and dampin
 - [x] Stage 2: NETSOR with matrix reuse, no transposes (`claims/programs.py`): exact resampling at every width n of
   the joint law of all G-vars by an iid Gaussian array with Gram–Schmidt coefficients (`netsor_resample_law`; any
   number of uses per matrix, inputs may depend on the matrix's own earlier outputs); master theorem in probability
-  for pseudo-Lipschitz φ, ψ with no nondegeneracy hypothesis (round 3; round 2 assumed `NonDegenerate`, nonzero limit
-  pivots): repeated inputs, x and −x, zero inputs and linear dependences are included, a zero pivot read as 0⁻¹ = 0
+  for pseudo-Lipschitz φ, ψ with no nondegeneracy hypothesis: repeated inputs, x and −x, zero inputs and
+  linear dependences are included, a zero pivot read as 0⁻¹ = 0
   (`netsor_reuse_master_theorem`, via the general theorem); the limit covariance is Yang's kernel ([same matrix] E x̃^a x̃^b), incl.
   the cross-input kernel of an MLP on two inputs (`netsor_reuse_limit_kernel`). Gaussian, square n×n matrices, no
   rate; fixed-fan-in inputs are encodable as initial G-vars (fresh matrices, constant φ); 1/√n readouts not covered
 - [x] Stage 3, minimal class (`FwdThenBwd`: every matrix used at most once forward, then at most once transposed:
   one forward + one backward pass at init): exact resampling at every n, a transposed use is g = b̂ x̃^s + â e (b̂ x̃^s
   = Yang's Ż term) (`netsor_transpose_resample_law`); limit in probability Z_t = b*_t x̃^s(Z) + a*_t ξ_t, in general not
-  jointly Gaussian, with no nondegeneracy hypothesis (round 3; round 2 assumed `NonDegenerateT`; a zero forward input gives
-  b* = 0) (`netsor_transpose_master_theorem`); gradient independence (GIA: independent
+  jointly Gaussian, with no nondegeneracy hypothesis (a zero forward input gives b* = 0)
+  (`netsor_transpose_master_theorem`); gradient independence (GIA: independent
   Gaussians) holds when every b* = 0 (proved: e.g. backward seeded by a fresh zero-mean readout), and fails otherwise
   (converse not formalized; numeric: loss ½‖h‖², b* = σ). Single input only (a batch uses each matrix twice forward)
 - [x] Stein's lemma (univariate, any v ≥ 0; standard Gaussian vector) and Yang's Ż formula for the FwdThenBwd class:
   b*_t = E[∂x̃^t/∂Ẑ_s] (total derivative; differentiable pseudo-Lipschitz φ, so relu excluded); GIA at t iff that
   expectation vanishes; = 0 for a backward signal not depending on the forward output, = σ_t for loss ½‖h‖²
   (`gaussian_stein`, `netsor_transpose_zdot`)
-- [x] K4: the round-2 used-once theorem (`Limits.netsor_master`) is a corollary of the reuse theorem (law equality of
+- [x] The used-once theorem (`Limits.netsor_master`) is a corollary of the reuse theorem (law equality of
   the nested and flat presentations; limStage diagonal = √progVar) (`netsor_used_once_from_reuse`)
 - [x] Stage 3, general NETSOR⊤ part I: exact resampling at every width for any forward and transposed uses in any order
-  (only measurable φ) (`netsor_general_resample_law`)
+  (only measurable φ) by `GenX.resampleGen_law` at `rowX` (`netsor_general_resample_law`); the no-transpose and
+  FwdThenBwd laws follow by pointwise identification of the resampled programs
 - [x] Stage 3, general NETSOR⊤ part II: master theorem in probability for any forward / transposed uses in any order
   (`netsor_general_master_theorem`), exact row-map identity at every n, limit = a pseudo-Lipschitz map of a standard
   Gaussian with Ż coefficients c*_tk = E[ξ_t res_k(Z)] (in general not jointly Gaussian; a nonzero c* alone does not make it non-Gaussian, P39), with no nondegeneracy
-  hypothesis (round 3; round 2 assumed `NonDegenerateG`): the moment-free case of NETSOR⊤+, which is rank stable;
+  hypothesis: the moment-free case of NETSOR⊤+, which is rank stable;
   stage 2 is a special case (tr ≡ false) and the FwdThenBwd limit agrees, both as pointwise identities of the limit row
   maps, zero pivots included (`netsor_general_special_cases`);
   satisfiability witnesses incl. a formal GIA failure (`netsor_hypotheses_satisfiable`). The Stein form of c* for
@@ -1563,8 +1566,12 @@ See TP4b §9a (docs/papers/tp4b.md) for the positivity, scalar update and dampin
   (`netsor_moment_factor_rewrite`); with it one μP SGD step holds at every degree with act, act', ℓ' Lipschitz only,
   ℓ'(f*) = 0 included (`netsor_mlp_sgd_step_all_degrees`)
 - [x] Almost-sure convergence (`claims/programs_as.py`, `Proofs/ProgramsAS/`; rate ideals in `Proofs/Programs/Rate/`):
-  an even-moment LLN gives fixed-threshold tails O(n⁻ˢ) at every order for general NETSOR⊤
-  (`netsor_general_master_fast`) and for NETSOR⊤+ with the same pivot control (`netsorGenM_master_fast`).
+  for pseudo-Lipschitz maps and tests, fixed-threshold tails are O(n⁻ˢ) at every order for general NETSOR⊤
+  (`netsor_general_master_fast`). For NETSOR⊤+, `netsor_pc_master` accepts any polynomial rate ideal under
+  pivot control at the corresponding stage (`Programs/Resampling/Pivots`). In particular, `netsorGenM_master_fast`
+  gives all orders for jointly pseudo-Lipschitz maps under `PivotsOKI FastRate`. For jointly PL programs
+  the rank-free theorem `master_complete_of_momBdd` holds in every `RateIdeal I s`;
+  `netsor_moment_master_complete` states its O(n⁻²) specialization.
   Order 2 gives a.s. convergence under every coupling of widths (`netsor_general_master_as`).
   Summability is equivalent to a.s. convergence under Yang's product coupling (`as_coupling`).
   NETSOR⊤+ under rank stability in the same rate ideal
@@ -1692,10 +1699,10 @@ probability, no rate. Source: `docs/papers/nongaussian_tp.md` (Golikov–Yang).
 - [x] Piecewise master theorem: NETSOR⊤+ with piecewise pseudo-Lipschitz expressions (unit steps 1[κ > 0], relu' as in
   torch, steps nested in preactivations as in training), under `RankStableG` and `KinksOK` (no atom of each kink
   argument under the stage's limit law); averages (also of piecewise tests with no atom at their kinks) and moments
-  converge. Direct proof by local regularity (`LocReg`) and an LLN with a random parameter; no smoothing of relu', no
+  converge. An instance of `ParamControlled.master` via `classA_of_pw`, without smoothing relu' or using an
   operator-norm bound (`netsor_piecewise_master_theorem`). Task 12: a moment-free piecewise program with
   `KinksOK` is rank stable, no `NonDegenerateG` needed (`netsor_piecewise_rank_stable`: a zero-limit-pivot input is
-  an a.e. combination of the earlier ones, exact at finite width off the kinks), so the frozen route applies
+  an a.e. combination of the earlier ones, exact at finite width with probability tending to one), so the frozen route applies
   (`netsor_piecewise_master_frozen`, degree-1 averages and moments). Witness: inputs 1[g0 > 0], 1[g0 ≥ 0] of one
   matrix, equal off {g0 = 0}, zero pivot, `NonDegenerateG` false (`rankStableG_pw_ae`). GIA programs have a diagonal limit (`netsor_gia_diagonal_limit`)
 - [x] Deep relu MLP at init, forward and backward, every hypothesis discharged (s0, σw ≠ 0): kernels s0²(σw²/2)^l and
@@ -2735,17 +2742,19 @@ Done parts (rounds 1-6, wave 2 T9) are in `docs/done.md` and the sections above.
 
 ### P0.4 Tensor Programs Master Theorem, staged (workstream D)
 
-Stages: (1) single-matrix Gaussian conditioning (completed; the original Monte Carlo failure remains unreproduced, its
-root cause is unverified); (2) NETSOR in probability; (3) NETSOR⊤; (4) training (TP4). Plus the remaining L2 / L3
-items above. Rounds 4-6 are done (`docs/done.md`). Open:
+For square Gaussian programs, `GenX.resampleGen_joint` gives the finite-width law. One induction
+(`uniform_stage_off_rank`) controls every prefix away from rank failures. `ParamControlled.master`
+combines local class 𝒜 regularity with pivot control in a rate ideal: joint PL and piecewise maps with
+atom-free kinks, nondegenerate or rank-stable, in probability, with summable tails or at any polynomial order.
+Summable tails give almost-sure convergence. Moment-free inputs are rank stable; row-wise NETSOR⊤,
+forward-only reuse, one forward/backward pair per matrix and fresh matrices follow by specialization.
 
-- **Almost-sure convergence** (task 39, `claims/programs_as.py`; fixed-tolerance tails O(n⁻ˢ) at every order
-  for general NETSOR⊤ and jointly PL NETSOR⊤+ without a rank hypothesis; see G8). Open:
-  (i) a.s. for the other frozen-route and piecewise limits (Adam, Muon, batch, NormAdam, attention,
-  `netsor_piecewise_master_theorem`, the fixed-fan-in `training_*`) and a rank-free block analogue;
-  (ii) the remaining copies of the in-probability induction (`General/RowCvp`, `General/X/MRowCvp`, `Transpose`,
-  `NonSmooth`, `cvp_norm_parG(M)`, `Stab.gvars_msApprox`) are not yet `ProbRate` instances, and
-  `Exec.netLawD_run_bad` repeats `NetLaw/Transport.netLaw_tendsto_unused`'s read-off.
+- **Almost-sure convergence** (`claims/programs_as.py`). The rank-free fixed-tolerance bounds for
+  pseudo-Lipschitz tests are O(n⁻ˢ) for every s in NETSOR⊤ and jointly PL NETSOR⊤+
+  (frozen comparison and execution stability, `master_complete_of_momBdd`).
+  Local class 𝒜 gives complete convergence under summable pivot failures, including piecewise programs
+  with no kink atoms. Open: rank-free a.s. limits for the other frozen-route and piecewise applications
+  (Adam, Muon, batch, NormAdam, attention, the fixed-fan-in `training_*`) and a rank-free block analogue.
 - **Engine soundness** (task 43, `Soundness/`; "Engine soundness", whose "Open (todo P0.4)" holds the short form).
   Proved at every depth (`stage1_all`) for strictly increasing C¹ φ, odd or one-signed, one step, plus the shipped-lr
   facts at x* (`shipped_xstar`). Open:
@@ -3223,6 +3232,13 @@ regenerates it, ~20 min; `docs/done.md` "P0.8.4 formalization map"). (a), (b) do
 Completed; see `done.md` ("P0.8.5 Rule-model drift").
 
 ## Open Lean refactors and tooling
+
+The parametric LLN uses one envelope estimate (`Rate.lln_envelope`, `envelope_bad_subset`).
+Separate arguments handle frozen comparisons, Borel kernels by restricted absolute continuity,
+non-Gaussian entries and outer products. For square programs, only `OuterRate/Shadow` and
+`RatesGeneral/ParamMain` also induct on empirical parameters, to track explicit error bounds.
+For rectangular programs, `VardimRate/Forward` inducts on empirical Cholesky factors
+(`sampleFactor_tendsto_of`).
 
 ### Lean helper duplicates (trains 7 and 9 audits)
 - tanh: `hasDerivAt_tanh'` / `GenX.hasDerivAt_tanh` / `Univ.hasDerivAt_tanh` / `UniformInTime.Tanh.tanh_deriv`; private

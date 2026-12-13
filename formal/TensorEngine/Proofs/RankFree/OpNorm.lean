@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.Programs.Gauss
 import TensorEngine.Proofs.Programs.Rate.Fast
 import TensorEngine.Proofs.Programs.Rate.Stab
 

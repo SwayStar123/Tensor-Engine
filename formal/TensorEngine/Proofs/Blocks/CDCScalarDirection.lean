@@ -48,7 +48,7 @@ theorem embedded_chol_eq_scalar (hPL : BlockPL S.blocks) (hMF : BlockMomentFree 
   have haj : a.val < S.blocks.outD j := by rwa [hdj.1]
   have hbi : b.val < S.blocks.inD i := by rwa [hdi.2]
   have hbj : b.val < S.blocks.inD j := by rwa [hdj.2]
-  have hij := (TensorEngine.Programs.GenX.cls_eq_iff S.mat S.tr).mp (hic.trans hjc.symm)
+  have hij := (TensorEngine.Programs.cls_eq_iff S.mat S.tr).mp (hic.trans hjc.symm)
   dsimp only [Γ, θ, subIndex]
   rw [embedded_gram S hPL hMF (hi.trans_lt hk) (hj.trans_lt hk) a b a hai hbi haj hbj hij.1 hij.2]
   rw [scalarGram, dif_pos (hi.trans_lt hk), dif_pos (hj.trans_lt hk)]
@@ -127,11 +127,11 @@ theorem embeddedDirection_eq_scalar (hPL : BlockPL S.blocks) (hMF : BlockMomentF
       · have hdim := dims_of_cls S hc
         have hat : a.val < S.blocks.outD t := by rwa [hdim.1]
         have hbt : b.val < S.blocks.inD t := by rwa [hdim.2]
-        have hmt : S.mat l = S.mat t := hm.trans ((TensorEngine.Programs.GenX.cls_eq_iff S.mat S.tr).mp hc).1.symm
+        have hmt : S.mat l = S.mat t := hm.trans ((TensorEngine.Programs.cls_eq_iff S.mat S.tr).mp hc).1.symm
         have hd := ih t t.isLt (t.isLt.trans hkl) hmt hat hbt
         have hL := embedded_chol_eq_scalar S hPL hMF hkK t.isLt.le a b ha hb
         have hclass : S.inputClass t = S.inputClass k := by
-          obtain ⟨hm', ht'⟩ := (TensorEngine.Programs.GenX.cls_eq_iff S.mat S.tr).mp hc
+          obtain ⟨hm', ht'⟩ := (TensorEngine.Programs.cls_eq_iff S.mat S.tr).mp hc
           simp only [Spec.inputClass, hm', ht']
         change pg θ 0 _ _ * embeddedDirection S K t a b ξ = _
         rw [hL, hd, hclass]

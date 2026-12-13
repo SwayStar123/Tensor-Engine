@@ -25,7 +25,7 @@ theorem netsor_measurable_zero_stability (hφm : ∀ a, Measurable (φ a)) (hφ 
     (prefixInvariant_all (squareDesign (mat := mat) (tr := tr) (σ := σ) hφm) hφm (polyClass hφm hφ) K).event
   obtain ⟨C, hC, h⟩ := hrate s
   refine ⟨C, hC, fun f hf n hn => ?_⟩
-  set row : Fin n → (Fin n → Fin K → ℝ) → Fin K → ℝ := fun i E => GenX.resGen mat tr (rowX σ φ) K E i
+  set row : Fin n → (Fin n → Fin K → ℝ) → Fin K → ℝ := fun i E => resGen mat tr σ φ K E i
   set A : Set (Fin n → Fin K → ℝ) := Ω ⟨n, hn⟩
   have hacA : RestrictedAC (Limits.weightLaw n K) (limLaw mat tr σ φ 1 K) A row := hac ⟨n, hn⟩
   have hAc : Limits.weightLaw n K Aᶜ ≤ C / (n : ENNReal) ^ s := Filter.eventually_top.1 h ⟨n, hn⟩
@@ -36,8 +36,8 @@ theorem netsor_measurable_zero_stability (hφm : ∀ a, Measurable (φ a)) (hφ 
   have hSm : MeasurableSet S := MeasurableSet.iUnion fun i => (measurable_pi_apply i) hBm
   have hsub : {Ws | ∃ i, f (gvarsT mat tr σ φ n K Ws i) ≠ 0} ⊆ gvarsT mat tr σ φ n K ⁻¹' S := fun Ws ⟨i, hi⟩ =>
     Set.mem_iUnion.2 ⟨i, subset_toMeasurable (limLaw mat tr σ φ 1 K) {u | f u ≠ 0} hi⟩
-  have hzero : Limits.weightLaw n K (A ∩ GenX.resGen mat tr (rowX σ φ) K ⁻¹' S) = 0 := by
-    have heq : A ∩ GenX.resGen mat tr (rowX σ φ) K ⁻¹' S = ⋃ i : Fin n, A ∩ row i ⁻¹' B := by
+  have hzero : Limits.weightLaw n K (A ∩ resGen mat tr σ φ K ⁻¹' S) = 0 := by
+    have heq : A ∩ resGen mat tr σ φ K ⁻¹' S = ⋃ i : Fin n, A ∩ row i ⁻¹' B := by
       ext E
       simp only [S, row, Set.mem_inter_iff, Set.mem_preimage, Set.mem_iUnion]
       exact ⟨fun ⟨h1, i, h2⟩ => ⟨i, h1, h2⟩, fun ⟨i, h1, h2⟩ => ⟨h1, i, h2⟩⟩
@@ -45,11 +45,12 @@ theorem netsor_measurable_zero_stability (hφm : ∀ a, Measurable (φ a)) (hφ 
     exact fun i => hacA B hBm hB0 i
   calc matsLaw M n {Ws | ∃ i, f (gvarsT mat tr σ φ n K Ws i) ≠ 0}
       ≤ matsLaw M n (gvarsT mat tr σ φ n K ⁻¹' S) := measure_mono hsub
-    _ = Limits.weightLaw n K (GenX.resGen mat tr (rowX σ φ) K ⁻¹' S) := by
-        rw [← Measure.map_apply (measurable_gvarsT hφm K) hSm, gvarsT_eq_rowX,
-          GenX.resampleGen_law mat tr (rowX σ φ) (meas_rowX hφm) K,
-          Measure.map_apply (GenX.measurable_resGen mat tr _ (meas_rowX hφm) K) hSm]
-    _ ≤ Limits.weightLaw n K (A ∩ GenX.resGen mat tr (rowX σ φ) K ⁻¹' S) + Limits.weightLaw n K Aᶜ :=
+    _ = Limits.weightLaw n K (resGen mat tr σ φ K ⁻¹' S) := by
+        have hm : Measurable (resGen mat tr σ φ (n := n) K) :=
+          GenX.measurable_resGen mat tr _ (meas_rowX hφm) K
+        rw [← Measure.map_apply (measurable_gvarsT hφm K) hSm, resampleGen_law mat tr σ φ hφm K,
+          Measure.map_apply hm hSm]
+    _ ≤ Limits.weightLaw n K (A ∩ resGen mat tr σ φ K ⁻¹' S) + Limits.weightLaw n K Aᶜ :=
         (measure_mono fun E hE => (em (E ∈ A)).imp (fun hEA => ⟨hEA, hE⟩) id).trans (measure_union_le _ _)
     _ ≤ C / (n : ENNReal) ^ s := by
         rw [hzero, zero_add]

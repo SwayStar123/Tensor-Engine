@@ -1,13 +1,8 @@
-/- The limit row law of Theorem A is the PL theory's limit for pseudo-Lipschitz programs (gap G5a).
-
-   For pseudo-Lipschitz φ both `netsor_measurable_master_rate` and `netsor_general_master_as` give the O(n⁻²) rate
-   for the same averages of a pseudo-Lipschitz test, so the two limits agree (`eq_of_invSqRate`):
-   E_μ_K ψ = E ψ(Z) with Z = `zG K θ*` ξ (`integral_limLaw_eq_zG`). Thickened indicators of closed sets are
-   Lipschitz, so the laws agree: μ_K = law of `zG K θ*` ξ (`limLaw_eq_map_zG`). -/
+/- The measurable and pseudo-Lipschitz master theorems identify the same limit by uniqueness
+   in probability. Lipschitz approximations of closed sets then identify the row laws. -/
 import Mathlib.MeasureTheory.Measure.HasOuterApproxClosed
+import TensorEngine.Proofs.Programs.Degenerate.Bridge
 import TensorEngine.Proofs.Programs.Measurable.Master
-import TensorEngine.Proofs.Programs.General.RowCvp
-import TensorEngine.Proofs.Programs.Rate.Rank
 
 open MeasureTheory Filter Topology
 open scoped ENNReal
@@ -17,24 +12,6 @@ noncomputable section
 namespace TensorEngine.Programs.Measurable
 
 open TensorEngine.Programs
-
-/-- Limits in the n⁻² rate are unique. -/
-lemma eq_of_invSqRate {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] (μ : ∀ n, Measure (Ω n))
-    [∀ n, IsProbabilityMeasure (μ n)] (X : ∀ n, Ω n → ℝ) {c d : ℝ}
-    (hc : ∀ ε, 0 < ε → Rate.InvSqRate fun n => μ n {x | ε ≤ |X n x - c|})
-    (hd : ∀ ε, 0 < ε → Rate.InvSqRate fun n => μ n {x | ε ≤ |X n x - d|}) : c = d := by
-  by_contra h
-  have hε : 0 < |c - d| / 2 := by
-    have := abs_pos.2 (sub_ne_zero.2 h)
-    positivity
-  have hlim := Rate.rateIdeal_invSqRate.null (Rate.rateIdeal_invSqRate.add (hc _ hε) (hd _ hε))
-  have hle : ∀ n, (1 : ℝ≥0∞) ≤ μ n {x | |c - d| / 2 ≤ |X n x - c|} + μ n {x | |c - d| / 2 ≤ |X n x - d|} :=
-      fun n => by
-    refine (measure_univ (μ := μ n)).symm.le.trans ((measure_mono fun x _ => ?_).trans (measure_union_le _ _))
-    by_contra hx
-    simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_le] at hx
-    linarith [hx.1, hx.2, abs_sub_le c (X n x) d, abs_sub_comm c (X n x)]
-  exact absurd (ge_of_tendsto' hlim hle) (by simp)
 
 /-- A pseudo-Lipschitz function is polynomially bounded. -/
 lemma PolyBounded.of_pseudoLipschitz {k : ℕ} {f : (Fin k → ℝ) → ℝ} {L : ℝ} {p : ℕ}
@@ -62,10 +39,11 @@ theorem integral_limLaw_eq_zG (hφ : ∀ k, ∃ (L : ℝ) (p : ℕ), Limits.Pseu
     (Exists.choose_spec (Exists.choose_spec (hφ k))).continuous.measurable
   have hφb : ∀ k, PolyBounded (φ k) := fun k =>
     PolyBounded.of_pseudoLipschitz (Exists.choose_spec (Exists.choose_spec (hφ k)))
-  exact eq_of_invSqRate (fun n => matsLaw M n) (fun n Ws => (∑ i, ψ (gvarsT mat tr σ φ n K Ws i)) / n)
-    (fun ε hε => (netsor_measurable_master_rate hφm hφb hψ.continuous.measurable
-      (PolyBounded.of_pseudoLipschitz hψ) hε).invSqRate)
-    (Rate.netsor_general_master_invSq mat tr σ hφ K hψ)
+  refine CvP.unique (μ := fun n => matsLaw M n) (X := fun n Ws => (∑ i, ψ (gvarsT mat tr σ φ n K Ws i)) / n)
+    ?_ (netsorGen_master_free mat tr σ φ hφ K ψ L p hψ)
+  intro ε hε
+  exact Rate.rateIdeal_invSqRate.null (netsor_measurable_master_rate hφm hφb hψ.continuous.measurable
+    (PolyBounded.of_pseudoLipschitz hψ) hε).invSqRate
 
 /-- **μ_K is the law of Z = `zG K θ*` ξ** for pseudo-Lipschitz φ. -/
 theorem limLaw_eq_map_zG (hφ : ∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (φ k) L p) (K : ℕ) :
@@ -73,7 +51,7 @@ theorem limLaw_eq_map_zG (hφ : ∀ k, ∃ (L : ℝ) (p : ℕ), Limits.PseudoLip
   have hφm : ∀ k, Measurable (φ k) := fun k =>
     (Exists.choose_spec (Exists.choose_spec (hφ k))).continuous.measurable
   have := isProbabilityMeasure_limLaw (mat := mat) (tr := tr) (σ := σ) (θ := 1) hφm K
-  have hz := (continuous_zG mat tr σ φ hφ (thetaStarG mat tr σ φ K K)).measurable
+  have hz := (GenX.continuous_zGM mat tr σ (jointPL_phiMF φ hφ) (thetaStarG mat tr σ φ K K)).measurable
   have : IsProbabilityMeasure ((stdPi K).map (zG mat tr σ φ K (thetaStarG mat tr σ φ K K))) :=
     (Measure.isProbabilityMeasure_map_iff hz.aemeasurable).2 inferInstance
   -- the two laws agree on closed sets: thickened indicators are Lipschitz tests

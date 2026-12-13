@@ -33,7 +33,7 @@ lemma admitted_col (S : Set ℕ) {k : ℕ} (hk : k < K) (h : P.Mixed S)
       exact zdot_single_pivot P S hk h hp ht₀
     · have hh : t < t₀ := by
         by_contra! hge
-        have hm := (GenX.cls_eq_opp_iff P.mat P.tr).mp ht.2
+        have hm := (cls_eq_opp_iff P.mat P.tr).mp ht.2
         exact ht₀.noReuse t (lt_of_le_of_ne hge (Ne.symm he)) ht.1 hm.1
       exact zdot_flat P hX hk ht hx (ht₀.earlierFlat t hh ht)
 

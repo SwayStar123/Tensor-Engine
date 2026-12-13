@@ -43,7 +43,7 @@ lemma positive_window_bias (hD : WindowRateAlgebra D) (hLift : ProfileRatesLift 
   have hF (u : Row (Fintype.card ↑(featureWindow P p k))) (z : ℝ) :
       |F' (u,z)| ≤ A*(1+‖u‖+|z|)^d :=
     (hG _).trans (mul_le_mul_of_nonneg_left
-      (pow_le_pow_left₀ (by positivity) (by linarith [norm_snoc_le u z]) _) hA)
+      (pow_le_pow_left₀ (by positivity) (by linarith [Limits.norm_snoc_le u z]) _) hA)
   have hf := referenceWindowTest_admitted h hk hp hgm hgp
   have hCenter := referenceWindowTest_limit (valid_jointBorel h) hk hp hm
     ((valid_polynomial_population h (Nat.succ_le_iff.2 hk)).integrable

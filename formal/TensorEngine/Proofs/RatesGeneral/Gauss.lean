@@ -1,8 +1,8 @@
 /- Gaussian moment bounds `gm` and the rate law of large numbers with a random parameter (`lln_rate`):
    the probabilistic half of the non-asymptotic master theorem (verifies the constants `gm`, `rLLN`). -/
 import Mathlib.Algebra.Order.Chebyshev
+import TensorEngine.Proofs.Limits.EmpiricalMean
 import TensorEngine.Proofs.Programs.GaussianGrowth
-import TensorEngine.Proofs.Programs.Plumbing
 import TensorEngine.Proofs.RatesGeneral.Defs
 
 open MeasureTheory ProbabilityTheory Finset
@@ -185,7 +185,7 @@ lemma cheb_tail {f : (Fin m → ℝ) → ℝ} (hf : Continuous f) {C : ℝ} {g :
     exact pow_le_pow_left₀ (abs_nonneg _) (h e) 2
   have hmem : MemLp f 2 (stdPi m) :=
     (memLp_two_iff_integrable_sq hf.aestronglyMeasurable).2 (Programs.integrable_stdPi_of_growth (hf.pow 2).aestronglyMeasurable hsq)
-  refine (Programs.lln_pi_gen (stdPi m) hmem hn hε).trans (ENNReal.ofReal_le_ofReal ?_)
+  refine (Limits.lln_pi (stdPi m) hmem hn hε).trans (ENNReal.ofReal_le_ofReal ?_)
   gcongr
   exact (variance_le_expectation_sq hf.aestronglyMeasurable).trans
     (integral_le_of_bound (hf.pow 2) (sq_nonneg C) hsq)

@@ -2,6 +2,8 @@
    every matrix is ≤ 8 off an event in I (`opNorm_I`, from the exponential tail `opNorm_bad_le`) and the induction over
    instructions (`gvars_msClose_I`, domination off such an event is `CvI.of_dom`), the I-version of
    `Stab.gvars_msApprox` at θ = 0. -/
+import Mathlib.Analysis.SpecificLimits.Normed
+import TensorEngine.Proofs.Programs.Rate.CvI
 import TensorEngine.Proofs.Programs.Stability.OpNorm
 import TensorEngine.Proofs.Programs.Stability.Perturb
 

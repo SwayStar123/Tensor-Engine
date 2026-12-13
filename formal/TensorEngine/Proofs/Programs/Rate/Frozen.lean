@@ -4,9 +4,8 @@
    averages converge to the limit moments (`frozen_mom_I`) and so do the weight averages the stability estimates
    use (`frozen_weights_I`). The in-probability `good_frozen_of_jointPL`, `good_frozen`, `frozen_mom_lln` are the
    instances I = `ProbRate`. -/
-import TensorEngine.Proofs.Programs.Degenerate.FrozenLimit
-import TensorEngine.Proofs.Programs.Stability.Transfer
 import TensorEngine.Proofs.Programs.Rate.Rank
+import TensorEngine.Proofs.Programs.Stability.Transfer
 
 open MeasureTheory
 

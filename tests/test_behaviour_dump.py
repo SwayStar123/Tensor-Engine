@@ -111,8 +111,8 @@ def test_frozen_rules_round_trip(monkeypatch, tmp_path, stock):
     limits = (RayLimit("o", Mono.of(width=1, depth=-1), "grows"),)
     rule = Rule("w", "n", Mono(), Mono(), Mono(), None, role=role, stock=stock, status=Status.STEPPED,
                 ray_limits=limits, refused=("why",), decided=(Decided("obligation", "bounded", "a bound", "n"),),
-                memory_class="hybrid", assumes=(Stated("premise", ""),),
-                verification={"lr": Verification(Level.STATED, stated=("unrecorded",))})
+                verification={"lr": Verification(Level.STATED, stated=("unrecorded",))},
+                assumes=(Stated("premise", "what it says"),), memory_class="slow")
     monkeypatch.setattr(behaviour_dump, "GOLDEN", tmp_path)
     monkeypatch.setattr(behaviour_dump, "FROZEN_RULES", tmp_path / "rules.json")
     monkeypatch.setattr(behaviour_dump, "_model_cases", lambda: {"model": (lambda: None, None, None)})
