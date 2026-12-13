@@ -23,7 +23,7 @@ import torch.nn.functional as F
 from scipy import stats
 from torch import nn
 
-from tests.test_calculus import domain_betas
+from tests.beta_domains import domain_betas
 from tensor_engine import ADAMUON, DUAL, NORMUON, Graph, Mono, derive, parameterize
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine.exponents import ONE, mono_max

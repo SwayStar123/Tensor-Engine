@@ -9,7 +9,7 @@ import scipy.stats
 import torch
 import torch.nn as nn
 
-from tests.test_calculus import domain_betas
+from tests.beta_domains import domain_betas
 from tensor_engine import Graph, derive_for, parameterize, validate
 from tensor_engine.assumptions import LIMITING_MEMBER_TAIL, SPREAD_POOLING
 from tensor_engine.calculus import (Chain, ADAM, EIGENBASIS_DIAGONAL_GRADIENT, LION, MUON, SHAMPOO, SOAP, Elementwise,

@@ -605,8 +605,8 @@ class Transform:
     # in its execution (`grades.Formed`); None: undamped
     damped_quantities: tuple[tuple[Expression, Formed], ...] | None = None
     separate_damping = False    # a first-grade damping site may read another filter than step_scale_filter
-    # claims its executed step rests on beyond those its entry and eps read (`beta_domain`): SOAP's flat model reads
-    # none of its own, yet its step is Adam in the rotated slots (`rotated_damping`'s bound)
+    # claims its own executed step rests on beyond those its entry and eps read (`beta_domain`; a held transform
+    # declares its own): SOAP's flat model reads none, yet its step is Adam in the rotated slots (`rotated_damping`)
     also_reads: tuple[Claim, ...] = ()
     # its fixed-memory response follows the stated centred law, of its output's gradient grade (`sde.schedule`)
     centred_response = False
@@ -718,13 +718,23 @@ class Transform:
         return None
 
     def beta_domain(self) -> dict[str, tuple[BetaHypothesis, ...]]:
-        """The beta hypotheses (`Claim.betas`, each read at this transform: `at`) of every claim its entry and eps read
-        at a unit gradient and unit fans, and its `also_reads`, by claim name."""
+        """The beta hypotheses (`Claim.betas`) of every claim its entry and eps read at a unit gradient and unit fans,
+        and of the `also_reads` of it and of every transform it holds, each bound (`at`) at the transform declaring
+        it, by claim name."""
         probe = Mono.of(gradient=1)
         with claims_used() as read:
             self.entry(probe, ONE, ONE)
             self.eps(probe, ONE, ONE)
-        return {claim.name: tuple(h.at(self) for h in claim.betas) for claim in (*read, *self.also_reads) if claim.betas}
+        domain: dict[str, dict] = {}
+        for claim, owner in (*((claim, self) for claim in read), *self._owned_reads()):
+            domain.setdefault(claim.name, {}).update(dict.fromkeys(h.at(owner) for h in claim.betas))
+        return {name: tuple(hypotheses) for name, hypotheses in domain.items() if hypotheses}
+
+    def _owned_reads(self) -> tuple[tuple[Claim, Transform], ...]:
+        """(claim, owner): the `also_reads` of this transform and of every transform it holds, with its declarer."""
+        parts = (getattr(self, f.name) for f in dataclasses.fields(self))
+        return (*((claim, self) for claim in self.also_reads),
+                *(read for part in parts if isinstance(part, Transform) for read in part._owned_reads()))
 
     def eps_crossovers(self, tensor: str, geometry: ParamGeometry) -> tuple[Crossover, ...]:
         """Where the reading its eps is sized on (`eps`) holds only past a size, at parameter ``tensor``: none."""
@@ -949,7 +959,6 @@ class Wrapper(Transform):
     covariant = False       # not the inner's: a wrapper whose own map is exactly homogeneous declares it
 
     executable = _inner("executable")
-    also_reads = _inner("also_reads")
     entrywise = _inner("entrywise")
     bias_corrected = _inner("bias_corrected")
     second_moment_bias_corrected = _inner("second_moment_bias_corrected")
@@ -3098,10 +3107,6 @@ class Grafted(Transform):
         return self.norm.weight_relative
 
     @property
-    def also_reads(self):
-        return (*self.norm.also_reads, *self.direction.also_reads)
-
-    @property
     def keeps_second_moment(self):
         return self.norm.keeps_second_moment or self.direction.keeps_second_moment
 
@@ -3304,7 +3309,7 @@ def check_betas(transform: Transform, betas: tuple[float, float], name: str) -> 
         for r in hypotheses:
             if not r.holds(betas):
                 raise ValueError(f"param group {name!r}: betas {tuple(betas)} are outside claim {claim}'s hypothesis "
-                                 f"{r} (a step reading {transform.name} rests on holds only there)")
+                                 f"{r.describe(betas)} (a step reading {transform.name} rests on holds only there)")
 
 
 def executed_transforms() -> tuple[Transform, ...]:

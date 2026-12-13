@@ -22,8 +22,10 @@ from tensor_engine.exponents import ONE
 from tensor_engine.solve import BROADCAST_MEAN_PREFIX
 from tensor_engine.param_geometry import ParamGeometry, param_geometry
 from tensor_engine.claims.core import beta_hypotheses
+from tests.beta_domains import domain_betas
 from tensor_engine.relative import Relative
-from tensor_engine.update_norms import ADAFACTOR, Clipped, SignOrthogonal
+from tensor_engine.update_norms import ADAFACTOR, Clipped, SignOrthogonal, UnitRMS
+from tensor_engine.filter_transforms import AdEMAMix
 
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tests import references as ref
@@ -127,7 +129,6 @@ def test_keeps_sign_settings_that_would_flip_a_sign_are_refused():
     """`Transform.keeps_sign` rests on positive factors: UnitRMS's gamma and AdEMAMix's alpha (its first numerator is
     (1 + alpha (1 - beta3)) g) cannot be negative, nor Balanced's relative threshold tau (`keeps_sign` is tau == 0)
     (the executed declarations: `tests/step_constants_cases.py`)."""
-    from tensor_engine.filter_transforms import AdEMAMix
     from tensor_engine.update_norms import Balanced, UnitRMS
     for bad in (lambda: UnitRMS(gamma=0.0), lambda: UnitRMS(gamma=-0.2), lambda: AdEMAMix(alpha=-1.0),
                 lambda: Balanced(tau=-0.1)):
@@ -775,49 +776,63 @@ def test_kronecker_refuses_b1_at_or_above_b2_to_its_capped_total_exponent(total,
 
 
 def test_ademamix_refuses_beta3_squared_at_or_above_beta2_only_with_a_slow_term():
-    from tensor_engine.filter_transforms import AdEMAMix
     for betas in ((0.9, 0.999), (0.9, 0.99)):       # beta3 = 0.9999 at memory 1000: the paper's betas included
-        with pytest.raises(ValueError, match=r"claim ademamix_slow_moment's hypothesis beta3\^2 < b2"):
+        with pytest.raises(ValueError, match=r"claim ademamix_slow_moment's hypothesis b2 > beta3\^2 = 0\.99980001 "
+                                             r"\(beta3 = 0\.9999"):
             check_betas(AdEMAMix(), betas, "W")
     check_betas(AdEMAMix(), (0.9, 0.9999), "W")
     check_betas(AdEMAMix(memory=10.0), (0.9, 0.99), "W")       # beta3 = 0.99
     check_betas(AdEMAMix(alpha=0.0), (0.9, 0.99), "W")         # no slow term
 
 
-def _settings(transform) -> dict[str, Fraction]:
-    """The claims' own variables a transform fixes: e (Kronecker's total exponent) and c's maker (AdEMAMix's beta3,
-    as executed: 1 - (1 - b1) / memory)."""
-    from tensor_engine.filter_transforms import AdEMAMix
-    if isinstance(transform, Kronecker):
-        return {"e": transform.e_left + transform.e_right}
-    if isinstance(transform, AdEMAMix):
-        return {"memory": transform.memory}
-    parts = (getattr(transform, f.name) for f in dataclasses.fields(transform))
-    return {k: v for part in parts if isinstance(part, Transform) for k, v in _settings(part).items()}
+def _settings(transform) -> dict[str, list]:
+    """The claims' own variables each transform it holds fixes: e (each Kronecker's total exponent) and memory (each
+    AdEMAMix's, whose beta3 is 1 - (1 - b1) / memory as executed), read from the fields, not from `beta_domain`."""
+    found = {"e": [], "memory": []}
+    if isinstance(transform, Kronecker) and transform.e_left + transform.e_right > 0:
+        found["e"].append(transform.e_left + transform.e_right)
+    if isinstance(transform, AdEMAMix) and transform.alpha > 0:
+        found["memory"].append(transform.memory)
+    for f in dataclasses.fields(transform):
+        if isinstance(part := getattr(transform, f.name), Transform):
+            for k, v in _settings(part).items():
+                found[k] += v
+    return found
 
 
 def _lean_hypotheses_hold(claim, b1, b2, settings):
-    """The claim's Lean beta hypotheses (the text its proof assumes), evaluated at (b1, b2) and the transform's
-    ``settings``: an oracle independent of the hypotheses' `holds`, which `check_betas` calls. A claim's own variable
-    (`b`) is read as b2, `c` as beta3; b1 < b2 ^ e is compared exactly as b1^q < b2^p (e = p/q, b1 >= 0)."""
-    text = beta_hypotheses(CLAIMS[claim].betas)
-    if "e" in settings:
-        e = min(settings["e"], Fraction(1, 2))
-        text = text.replace("b1 < b2 ^ min e (1 / 2)", f"b1 ^ {e.denominator} < b2 ^ {e.numerator}")
-    text = (text.replace("≤", "<=").replace("∨", " or ").replace("∧", " and ").replace("^", "**"))
-    text = re.sub(r"(?<![<>=])=(?!=)", "==", text)
+    """The claim's Lean beta hypotheses (the text its proof assumes), evaluated at (b1, b2) and at each of the
+    ``settings`` it reads: an oracle independent of the hypotheses' `holds`, which `check_betas` calls. A claim's own
+    variable (`b`) is read as b2, `c` as beta3; b1 < b2 ^ e is compared exactly as b1^q < b2^p (e = p/q, b1 >= 0)."""
+    base = beta_hypotheses(CLAIMS[claim].betas)
+    texts = [base]
+    if "min e" in base:
+        texts = [base.replace("b1 < b2 ^ min e (1 / 2)", f"b1 ^ {m.denominator} < b2 ^ {m.numerator}")
+                 for m in (min(e, Fraction(1, 2)) for e in settings["e"])]
     names = {"b1": Fraction(b1), "b2": Fraction(b2), "b": Fraction(b2)}     # exact, as the core compares
-    if "memory" in settings:
-        names["c"] = Fraction(1 - (1 - b1) / settings["memory"])
-    return all(eval(part, names) for part in text.split(" → "))
+    cs = [Fraction(1 - (1 - b1) / memory) for memory in settings["memory"]] if " c " in f" {base} " else [None]
+    for text in texts:
+        text = text.replace("≤", "<=").replace("∨", " or ").replace("∧", " and ").replace("^", "**")
+        text = re.sub(r"(?<![<>=])=(?!=)", "==", text)
+        for c in cs:
+            if not all(eval(part, {**names, "c": c}) for part in text.split(" → ")):
+                return False
+    return True
 
 
 BETA_GRID = [-1e-3, 0.0, 1e-3, 0.0625, 0.1, 0.5, 0.5625, 0.75, 0.81, 0.9, 0.99, 0.999, 0.9999, 1.0]
 
 
+WRAPPED = [Grafted(Identity(), Kronecker("1/2", "1/2")), Grafted(Elementwise(), Kronecker("1/8", "1/8")),
+           UnitRMS(Kronecker("1/8", "1/8")), Grafted(Kronecker("1/8", "1/8"), Kronecker("1/2", "1/2")),
+           Grafted(AdEMAMix(), Elementwise()), Grafted(Elementwise(), AdEMAMix()), UnitRMS(AdEMAMix())]
+
+
 def test_a_group_is_refused_exactly_where_the_lean_hypotheses_fail():
+    """Every executed transform and wrapped or grafted Kronecker / AdEMAMix steps: each claim a held transform declares
+    is read at that transform's settings."""
     seen = 0
-    for transform in executed_transforms():
+    for transform in (*executed_transforms(), *WRAPPED):
         domain, settings = transform.beta_domain(), _settings(transform)
         for betas in itertools.product(BETA_GRID, repeat=2):
             inside = all(_lean_hypotheses_hold(claim, *betas, settings) for claim in domain)
@@ -846,20 +861,9 @@ def test_every_transform_running_a_damped_adam_step_refuses_b2_zero_with_momentu
             check_betas(transform, (0.9, 0.0), "W")
 
 
-def domain_betas(transform, b1: float = 0.9) -> tuple[float, float]:
-    """(b1, b2) with b2 the first of 0.99, 0.999, 0.9999 inside ``transform``'s beta domain (`check_betas`)."""
-    for b2 in (0.99, 0.999, 0.9999):
-        try:
-            check_betas(transform, (b1, b2), "W")
-            return b1, b2
-        except ValueError:
-            continue
-    raise ValueError(f"{transform}: no b2 of 0.99, 0.999, 0.9999 inside its beta domain at b1 = {b1}")
-
-
-def test_betas_inside_every_domain_pass_every_transform():
+def test_every_transform_passes_at_its_domain_betas():
     for transform in executed_transforms():
-        check_betas(transform, (0.9, 0.9999), "W")
+        check_betas(transform, domain_betas(transform), "W")
 
 
 def test_param_groups_refuse_betas_outside_the_claims_naming_the_claim():

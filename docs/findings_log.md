@@ -12,8 +12,9 @@ M^(1-2e) for b1 < b2^e; one unit gradient then zeros gives (1 - b1)(b1/b2^e)^(t-
 no bound against the largest gradient (a shrinking gradient grows the step); against the smallest, mu, Adam's bound
 times mu^(1-2e) for b1^2 < b2. So the domain is b1 < b2^min(e, 1/2): Adam's at e = 1/2 (the special case is folded),
 wider below it ((0.5, 0.1) passes at e = 1/4). The boundary b1 = b2^e at e < 1/2 is bounded on paper, unproved,
-refused. The bound transfers to Kronecker factors only on the diagonal slice (L, R both diag(v));
-the witness is on that slice, so the refusal holds for every gradient.
+refused. The bound transfers to Kronecker factors only on the diagonal slice (L, R both diag(v)) with fresh roots.
+The witness is on that slice, so the refusal of b1 > b2^e is sound for every gradient; at e > 1/2 the refusal of
+b2^(1/2) <= b1 is conservative (unboundedness against the smallest gradient is not proved there).
 
 AdEMAMix: the slow term |m2| / (sqrt(v^) + eps) is bounded iff beta3^2 < beta2 (`ademamix_slow_moment` (e), (f),
 unbounded proved at eps = 0), now refused at alpha > 0 on the executed beta3 = 1 - (1 - beta1)/memory. The paper's

@@ -5,7 +5,7 @@ import io
 import pytest
 import torch
 
-from tests.test_calculus import domain_betas
+from tests.beta_domains import domain_betas
 from tensor_engine.torch_optim import DEFAULT_EPS
 from tensor_engine import derive_for, parameterize
 from tensor_engine.calculus import SGD, Chain, Elementwise, Grafted, Identity, Kronecker, Orthogonal, executed_transforms

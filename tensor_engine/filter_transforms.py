@@ -32,10 +32,10 @@ ADEMAMIX_SLOW_BOUND = Stated(
     "produces (carried for alpha > 0; alpha = 0 is Adam's step). Decided at fixed betas for the per-entry second moment "
     "(`ademamix_slow_moment` (e), (f): bounded uniformly over time and histories iff beta3^2 < beta2; `check_betas` "
     "refuses the rest, the paper's (0.9, 0.999, 0.9999) included). Stated, not decided: the alpha / beta3 warmup "
-    "(beta3 moving below its final value, which the refusal checks), and the factored and block estimators (whose "
-    "denominator at an entry reads other entries' history: beta3^2 < beta2 does not bound the slow term; the refusal "
-    "applies to them unproved). On a slow "
-    "clock the bound's constant grows as the gaps shrink, Adam's too (`ADEMAMIX_CLOCK`).",
+    "(beta3 moving below its final value, which the refusal checks), and the factored and block estimators, whose "
+    "denominator at an entry reads other entries' history (beta3^2 < beta2 does not bound the slow term there; the "
+    "refusal applies to them unproved). On a slow clock the bound's constant grows as the gaps shrink, Adam's too "
+    "(`ADEMAMIX_CLOCK`).",
     special_cases=("ademamix_slow_moment",),
 )
 MARS_APPROXIMATE = Stated(
@@ -69,7 +69,7 @@ class AdEMAMix(Wrapper):
     def also_reads(self):
         # the slow term is bounded over the run iff beta3^2 < beta2 (beta2 > 0 since beta3 >= beta1; only at memory = 1,
         # beta1 = 0 is beta3 = 0 and the term bounded at beta2 = 0 too, so the refusal there is conservative)
-        return (*self.inner.also_reads, *((ADEMAMIX_SLOW_MOMENT,) if self.alpha > 0 else ()))
+        return (ADEMAMIX_SLOW_MOMENT,) if self.alpha > 0 else ()
 
     def __post_init__(self):
         if not (isinstance(self.inner, Elementwise) and self.inner.damped):

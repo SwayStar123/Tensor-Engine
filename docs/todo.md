@@ -698,7 +698,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     fuzz 34's first-block zero.
   - Staircase class (stage 1b): `BOX_CORNER_PEAK` reaches no coefficient (`onset.interval_params`, `staircase_feedback`).
     DeepSeek-V4.1 is in the class; ten of its coefficients (four hyper-connection fn weights, both collapses) keep it.
-    Shampoo's beta boundary b1 = b2^e at e < 1/2 is bounded on paper and refused: prove it (`power_direction_bound`).
+    `power_direction_bound`: Shampoo's boundary b1 = b2^e at e < 1/2 is bounded on paper and refused (prove it), and
+    the refusal of b2^(1/2) <= b1 at e > 1/2 lacks an unboundedness proof against the smallest gradient.
   Next (P450
   §2, §5, refining P448 §8.4 / §8.5): (4) K_S, the set of good steps, in place of "aligned from step 2": the structural-zero pass on each
   sum's support per step and region. Width / position / batch mean sums under sign / Lion / Adam: k_S ≥ 3, never 2;

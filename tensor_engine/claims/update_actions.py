@@ -159,7 +159,8 @@ ADAM_DIRECTION_BOUND = Claim(
 POWER_DIRECTION_BOUND = Claim(
     name="power_direction_bound",
     conditional_on=("gradients diagonal in a common basis (the slice on which Shampoo's step is this entrywise one, as "
-                    "for `shampoo_step_bound`)",),
+                    "for `shampoo_step_bound`)",
+                    "fresh roots (`every` = 1; the default 10 reuses roots, `EIGENBASIS_DIAGONAL_GRADIENT`)"),
     used_by=("`calculus.Kronecker.also_reads` at every total exponent e = e_left + e_right > 0: its beta domain "
              "(`BetaPowerStep`, e from the step's gradient degree 1 - 2e)"),
     statement=("The executed Shampoo step with fresh roots on gradients diagonal in a common basis is, per entry, "
@@ -169,14 +170,16 @@ POWER_DIRECTION_BOUND = Claim(
                "and b1 < b2^e (or b2 = 0): |step| <= powerBound M^(1 - 2e), M the history's largest |g|, powerBound = "
                "(1 - b1) / ((1 - b1/b2^e)(1 - b2)^e) (each |g_k| <= M^(1 - 2e) (g_k^2)^e and (g_k^2)^e <= (v / ((1 - "
                "b2) b2^(t-1-k)))^e: an l1 sum of (b1/b2^e)^j); (b) e >= 1/2 and b1^2 < b2 (or b2 = 0): |step| <= "
-               "adamBound mu^(1 - 2e), mu the history's smallest |g| > 0 (Adam's ratio times (v^ + eps)^(1/2 - e) "
+               "adamBound mu^(1 - 2e) when every |g_k| >= mu > 0 (no zeros; Adam's ratio times (v^ + eps)^(1/2 - e) "
                "with v^ >= mu^2; `adam_direction_bound` (a)); against the largest gradient no bound exists at e > 1/2 "
                "(a shrinking gradient grows the step); (c) b2^e < b1 (0 < b2 < 1, any e > 0): one unit gradient then "
                "zeros (largest gradient 1) give a step of at least (1 - b1)(b1/b2^e)^(t-1) at eps = 0, unbounded; (d) "
                "powerBound at e = 1/2 is adamBound, so the domain b1 < b2^min(e, 1/2) is Adam's (a) at e = 1/2. Not "
                "proved: the boundary b1 = b2^e at e < 1/2 (bounded on paper: split the sum at the lag where M^2 b2^j "
                "falls below v^), the general-matrix step, roots reused over `every` > 1 "
-               "steps. Lean reads x / 0 as 0 (torch: nan at eps = 0 and a zero state)."),
+               "steps, and necessity at e > 1/2 (the witness's zero tail is outside (b)), so b2^(1/2) <= b1 is refused there "
+               "conservatively. `powerDir` mirrors `Kronecker.execute` on that slice, checked only in Python "
+               "(tests/test_claims_calculus.py). Lean reads x / 0 as 0 (torch: nan at eps = 0 and a zero state)."),
     terms=(),
     betas=(*ADAM_BOUND_BETAS, BetaPowerStep()),
     lean_identity=f"""

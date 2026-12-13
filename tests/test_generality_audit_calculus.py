@@ -4,7 +4,7 @@ from fractions import Fraction
 import pytest
 import torch
 
-from tests.test_calculus import domain_betas
+from tests.beta_domains import domain_betas
 from tensor_engine import ADAM, Mono, Sphere, TrainingScale, derive_for, parameterize, validate
 from tensor_engine.assumptions import MOVING_BETA_STEP_BOUND
 from tensor_engine.calculus import (SHAMPOO2, Chain, Elementwise, Grafted, Identity, MemoryClass, Orthogonal,
