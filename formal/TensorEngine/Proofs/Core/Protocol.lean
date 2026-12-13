@@ -256,9 +256,29 @@ theorem natural (n : Nat) : Encoding nat [toString n] n := by
   apply thenPure (one (clean_nat n))
   erw [Nat.toNat?_repr]
 
+/-- A printed integer is never a decimal token, so `int`'s decimal branch passes it to the hex reader. -/
+private theorem showInt_toInt (z : Int) : (showInt z).toInt? = none := by
+  have hex (s : String) : ("0x" ++ s).isNat = false := by
+    rcases h : ("0x" ++ s).isNat with _ | _
+    · rfl
+    · exact absurd ((String.isNat_iff.mp h).2.1 'x' (by simp [String.toList_append])) (by decide)
+  unfold showInt
+  split
+  · rw [show "-0x" = "-" ++ "0x" from rfl, String.append_assoc, String.toInt?_minus_append,
+      String.toNat?_eq_none (hex _)]
+    rfl
+  · rw [String.toInt?_eq_none_iff]
+    rcases h : ("0x" ++ _).isInt with _ | _
+    · rfl
+    · rcases String.isInt_iff.mp h with h | ⟨t, ht, _⟩
+      · rw [hex] at h
+        cases h
+      · simpa [String.toList_append] using congrArg String.toList ht
+
 theorem integer (z : Int) : Encoding int [showInt z] z := by
   unfold int
   apply thenPure (one (clean_int z))
+  simp only [showInt_toInt]
   have starts (p s : String) : (p ++ s).startsWith p = true := by
     rw [String.startsWith_string_iff, String.toList_append]
     exact List.prefix_append _ _
