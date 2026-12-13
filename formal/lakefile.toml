@@ -17,6 +17,7 @@ name = "TensorEngine"
 roots = ["TensorEngine", "TensorEngine.OpsReal.Recurrence", "TensorEngine.OpsReal.Sinkhorn",
          "TensorEngine.OpsReal.HyperResidual",
          "TensorEngine.Proofs.RuleCheck.ClassifierFixtures",
+         "TensorEngine.Proofs.Gaussian.CameronMartin", "TensorEngine.Proofs.Gaussian.ShiftLemma",
          "TensorEngine.Rules.Protocol",
          "TensorEngine.Core.Api"]  # the verified core's entry point (`tools/build_core.py`)
 
