@@ -2,12 +2,17 @@
    Do not edit: change the claim in Python and regenerate. Proofs live in Proofs/DyckTracking.lean. -/
 import TensorEngine.Proofs.DyckTracking.Fluctuation
 import TensorEngine.Proofs.DyckTracking.Backward
+import TensorEngine.Proofs.DyckTracking.Source
 open MeasureTheory
 open ProbabilityTheory
 open Matrix
 open TensorEngine.Programs
 open TensorEngine.DyckTracking
 open TensorEngine.BorelFeedback.VarDim
+open TensorEngine.Programs.Measurable
+open TensorEngine.VardimReal
+open TensorEngine.VardimReal.Forward
+open TensorEngine.VardimRate
 
 namespace TensorEngine
 
@@ -51,5 +56,19 @@ def dyck_projected_floor_identity : Prop :=
 def dyck_population_identity : Prop :=
   ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {R : ℝ} {U : Usage C M},
     Admissible U K → 0 ≤ R → ∀ k ≤ K, Population U K R k ∧ ∀ t (ht : t < k), Backward U K R k t ht
+
+/-- Simplicity must be restricted to the executed prefix: Usage.Simple would inject the infinite instruction stream into a finite set. Even for a simple one-step prefix the source-normalized executedAverage cannot satisfy the Dyck rate. For one transpose applied to ones at widths m and m squared, there is no return but the output average is standard normal for every m. The order-one bound fails at threshold one, even with the exact moving realLimit. This is not a counterexample to input normalization.
+    Used by: No rule reads it: distinguishes the source-normalized evaluator from P479 Convention II. -/
+def dyck_source_obstruction_identity : Prop :=
+  (∀ {C : Type} {M : ℕ} (U : Usage C M), ¬ U.Simple) ∧
+    Admissible oneUsage 1 ∧ MeasProgram oneTranspose 1 ∧
+    (∀ k < 1, PolyBounded fun u => oneTranspose.σ k * oneTranspose.φ k 0 u) ∧
+    Measurable firstRead ∧ PolyBounded firstRead ∧
+    (∀ j, wideTarget j ∈ DyckRegion oneUsage 1 1 ∧ minDim (stepProfile j) = j+1 ∧
+      (law oneTranspose (stepProfile j)).map (executedAverage oneTranspose (stepProfile j) false firstRead) =
+        gaussianReal 0 1) ∧
+    ¬ ∃ B : ℝ, ∀ n ∈ DyckRegion oneUsage 1 1, law oneTranspose n.val
+      {W | 1 ≤ |executedAverage oneTranspose n.val false firstRead W -
+        oneTranspose.realLimit (minimumRatios n.val) false firstRead|} ≤ ENNReal.ofReal (B / minDim n.val)
 
 end TensorEngine

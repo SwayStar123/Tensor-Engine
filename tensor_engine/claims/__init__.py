@@ -257,6 +257,7 @@ from .vardim_stretched import (
     VARDIM_LIPSCHITZ_STRETCHED_IFF as VARDIM_LIPSCHITZ_STRETCHED_IFF)
 from .char_support import C2_CHARACTER_SUPPORT as C2_CHARACTER_SUPPORT
 from .dyck_tracking import (DYCK_POPULATION as DYCK_POPULATION,
+                            DYCK_SOURCE_OBSTRUCTION as DYCK_SOURCE_OBSTRUCTION,
                             DYCK_PROJECTED_CUBE as DYCK_PROJECTED_CUBE,
                             DYCK_PROJECTED_FLOOR as DYCK_PROJECTED_FLOOR,
                             DYCK_PROJECTED_EXPONENTIAL as DYCK_PROJECTED_EXPONENTIAL,
