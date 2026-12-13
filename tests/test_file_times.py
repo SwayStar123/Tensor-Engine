@@ -259,6 +259,14 @@ def test_a_worker_refused_beside_a_drained_one_waits_for_its_removal():
     assert {unit for _, _, unit in decisions} - {None} == units.keys()
 
 
+def test_the_last_worker_is_never_shut_down_for_its_leftover():
+    """test_e.py leaves 3 GiB on a lone worker, beside which test_c.py (8.5 GiB) does not fit at the 10 GiB budget; it
+    fits beside no other worker, so it runs there (shutting the worker down would leave it queued for ever)."""
+    times = {"seconds": {"test_e.py": [4.0, 1], "test_c.py": [2.0, 1]}}
+    memory = {"fresh": 1.0, "units": {"test_e.py": [2.3, 3.0], "test_c.py": [8.5, 0.0]}}
+    assert by_worker(projected_run(times, memory, 1, 10.0)[1]) == [["test_e.py", "test_c.py"]]
+
+
 def by_worker(decisions):
     sequences = {}
     for _, worker, unit in decisions:
@@ -267,15 +275,15 @@ def by_worker(decisions):
     return sorted(sequences.values())
 
 
-def _real_run(tmp_path, times, memory, *options, **env):
-    """The synthetic suite under xdist on two workers at the 12.25 GiB budget: each worker's units in order."""
+def _real_run(tmp_path, times, memory, *options, units=SYNTHETIC, **env):
+    """A synthetic suite under xdist on two workers at the 12.25 GiB budget: each worker's units in order."""
     for name, table in (("times.json", times), ("memory.json", memory)):
         (tmp_path / name).write_text(json.dumps(table))
     suite = tmp_path / "suite"
     suite.mkdir(exist_ok=True)
     (suite / "pytest.ini").write_text("[pytest]\n")
     (suite / "conftest.py").write_text(SYNTHETIC_CONFTEST)
-    for unit, (seconds, tests, _, held) in SYNTHETIC.items():
+    for unit, (seconds, tests, _, held) in units.items():
         body = SYNTHETIC_TEST.replace("{tests}", str(tests)).replace("{seconds}", str(seconds / tests))
         (suite / unit).write_text(body.replace("{held}", str(held)))
     log = tmp_path / "decisions.log"
@@ -311,6 +319,22 @@ def test_the_replay_makes_the_decisions_of_a_real_run(tmp_path):
     for other in (projected_run(times, memory, 2, float("inf")), projected_run(times, childless, 2, 12.25),
                   projected_run(two_items, memory, 2, 12.25)):
         assert by_worker(other[1]) != by_worker(replayed)
+
+
+def test_a_worker_whose_leftover_blocks_the_next_unit_is_shut_down_in_a_real_run(tmp_path):
+    """test_e.py leaves a 2 GiB child on its worker, which test_x.py (9.5 GiB) then cannot join beside the other worker
+    (it fits beside a fresh one): the worker is shut down and the other runs test_x.py, as in the replay; with no
+    leftover the same worker runs it."""
+    units = {"test_e.py": (4.0, 1, 2.3, HELD), "test_x.py": (2.4, 2, 9.5, 0.0), "test_y.py": (3.6, 2, 0.5, 0.0),
+             "test_c.py": (6.0, 1, 0.0, 0.0)}
+    times = {"seconds": {unit: [seconds, tests] for unit, (seconds, tests, _, _) in units.items()}}
+    memory = {"fresh": 0.5, "units": {unit: [increase, held] for unit, (_, _, increase, held) in units.items()}}
+    replayed = by_worker(projected_run(times, memory, 2, 12.25)[1])
+    assert replayed == [["test_c.py", "test_y.py", "test_x.py"], ["test_e.py"]]
+    assert _real_run(tmp_path, times, memory, units=units) == replayed
+    kept = {**memory, "units": {**memory["units"], "test_e.py": [2.3, 0.0]}}
+    unrecycled = [["test_c.py", "test_y.py"], ["test_e.py", "test_x.py"]]
+    assert by_worker(projected_run(times, kept, 2, 12.25)[1]) == unrecycled
 
 
 @pytest.mark.parametrize("workers, suite", [(WORKERS, []), (WORKERS - 1, []), (WORKERS, ["tests/test_unrun.py"])],

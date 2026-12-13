@@ -127,7 +127,8 @@ or stated, never filled in empirically. Results resting on an approximation say 
   differential check, measurement, a reviewer); Opus only for leads and unverifiable judgement calls. Every Agent call
   and pool dispatch names its model.
 - **Git:** other sessions share this checkout. Do agent work in `git worktree`s, commit with explicit paths
-  (`git commit -- <paths>`), squash-merge to master, push freely (never force-push).
+  (`git commit -- <paths>`), land only with `python tools/land.py <branch>` in a sandbox or cloud session (see its
+  docstring); push branches freely (never force-push).
   `docs/done.md` and `docs/findings_log.md` are append-only and `merge=union` (`.gitattributes`); `todo.md` and
   `findings.md` are edited in place, never union-merged.
 
@@ -176,8 +177,9 @@ Builds, tests, Lean, derivations, benchmarks and long jobs run in a Boat sandbox
   the current one is in `docs/todo.md`); `tests/test_file_times.py` fails a scheduling unit above 1,200 s and a
   projected `-n 14` run above 1 h. Splitting
   work into scheduling units within that one run (per test, per case, the rulecheck corpus's shards) is not sharding.
-  A change's verification short of the whole suite is its touched test files plus `tests/test_behaviour_dump.py`
-  (every derivation golden, the release replicas' included), at the head that merges.
+  A change's verification short of the whole suite is `python tools/affected.py` at the head that merges: the test
+  files whose recorded reads and module-level imports intersect the diff, plus
+  `tests/test_behaviour_dump.py` (every derivation golden, the release replicas' included); `tests` means all of it.
 - Every test names the shipped behaviour it protects (coefficients, refusals, stated assumptions, public API, generated
   Lean/claims currency) and no cheaper test protects it already; otherwise it is deleted. Not tests: tests of test-only
   code no rule here relies on (the scheduler and caches the suite runs on keep theirs), audits of `experiments/` code,
@@ -234,7 +236,8 @@ paper's rule from memory.
   --update` (Windows only). `docs/formalization_map.md` is train-only (`python -m tools.formalization_map --write` on a
   train's verified head); task PRs never edit it.
 - Tests: `python -m pytest -n 14 --dist loadfile --basetemp=<dir>` (README); `--record-times LOG` refreshes
-  `tests/file_times.json`.
+  `tests/file_times.json`, and `--record-reads tests/file_reads.json` (the train's full run) the reads
+  `tools/affected.py` selects on (without that record it selects `tests`).
   Lean builds: always `python tools/lean_cache.py build [targets]` (fetches the shared module cache, builds, uploads;
   uses the `R2_*` variables, without them it warns and builds locally), so a fresh VM rebuilds only what changed. `--no-cache` for release verification.
   On Windows set `PYTHONUTF8=1` for scripts that edit docs.

@@ -362,6 +362,7 @@ formal/TensorEngine/Axioms/Dropout.lean
 formal/TensorEngine/Axioms/DyckConverse.lean
 formal/TensorEngine/Axioms/DyckRegion.lean
 formal/TensorEngine/Axioms/DyckTower.lean
+formal/TensorEngine/Axioms/DyckTracking.lean
 formal/TensorEngine/Axioms/Elementwise.lean
 formal/TensorEngine/Axioms/ErfBridge.lean
 formal/TensorEngine/Axioms/FilterKernels.lean
@@ -479,6 +480,7 @@ formal/TensorEngine/Core/Lp.lean
 formal/TensorEngine/Core/Moment.lean
 formal/TensorEngine/Core/MomentApi.lean
 formal/TensorEngine/Core/Netsor.lean
+formal/TensorEngine/Core/NetsorLimit.lean
 formal/TensorEngine/Core/Parity.lean
 formal/TensorEngine/Core/ParityApi.lean
 formal/TensorEngine/Core/Pins.lean
@@ -555,6 +557,7 @@ formal/TensorEngine/Generated/Dropout.lean
 formal/TensorEngine/Generated/DyckConverse.lean
 formal/TensorEngine/Generated/DyckRegion.lean
 formal/TensorEngine/Generated/DyckTower.lean
+formal/TensorEngine/Generated/DyckTracking.lean
 formal/TensorEngine/Generated/Elementwise.lean
 formal/TensorEngine/Generated/ErfBridge.lean
 formal/TensorEngine/Generated/FilterKernels.lean
@@ -1509,6 +1512,7 @@ formal/TensorEngine/Proofs/Core/Moment.lean
 formal/TensorEngine/Proofs/Core/MomentActs.lean
 formal/TensorEngine/Proofs/Core/NetsorCompile.lean
 formal/TensorEngine/Proofs/Core/NetsorDenote.lean
+formal/TensorEngine/Proofs/Core/NetsorLimit.lean
 formal/TensorEngine/Proofs/Core/NetsorPivots.lean
 formal/TensorEngine/Proofs/Core/NetsorReg.lean
 formal/TensorEngine/Proofs/Core/NetsorSound.lean
@@ -1644,6 +1648,44 @@ formal/TensorEngine/Proofs/DyckTower/Slice.lean
 formal/TensorEngine/Proofs/DyckTower/Stable.lean
 formal/TensorEngine/Proofs/DyckTower/Theorem.lean
 formal/TensorEngine/Proofs/DyckTower/Witness.lean
+formal/TensorEngine/Proofs/DyckTracking.lean
+formal/TensorEngine/Proofs/DyckTracking/Active.lean
+formal/TensorEngine/Proofs/DyckTracking/Adaptive.lean
+formal/TensorEngine/Proofs/DyckTracking/Advance.lean
+formal/TensorEngine/Proofs/DyckTracking/Backward.lean
+formal/TensorEngine/Proofs/DyckTracking/Band.lean
+formal/TensorEngine/Proofs/DyckTracking/Bounds.lean
+formal/TensorEngine/Proofs/DyckTracking/Budget.lean
+formal/TensorEngine/Proofs/DyckTracking/Cancellation.lean
+formal/TensorEngine/Proofs/DyckTracking/Coefficients.lean
+formal/TensorEngine/Proofs/DyckTracking/Convolve.lean
+formal/TensorEngine/Proofs/DyckTracking/Cube.lean
+formal/TensorEngine/Proofs/DyckTracking/Family.lean
+formal/TensorEngine/Proofs/DyckTracking/Feature.lean
+formal/TensorEngine/Proofs/DyckTracking/Fluctuation.lean
+formal/TensorEngine/Proofs/DyckTracking/Grid.lean
+formal/TensorEngine/Proofs/DyckTracking/High.lean
+formal/TensorEngine/Proofs/DyckTracking/Increment.lean
+formal/TensorEngine/Proofs/DyckTracking/Kernel.lean
+formal/TensorEngine/Proofs/DyckTracking/Link.lean
+formal/TensorEngine/Proofs/DyckTracking/Menu.lean
+formal/TensorEngine/Proofs/DyckTracking/Movement.lean
+formal/TensorEngine/Proofs/DyckTracking/Noise.lean
+formal/TensorEngine/Proofs/DyckTracking/Nondegenerate.lean
+formal/TensorEngine/Proofs/DyckTracking/Opening.lean
+formal/TensorEngine/Proofs/DyckTracking/Ordinary.lean
+formal/TensorEngine/Proofs/DyckTracking/Paths.lean
+formal/TensorEngine/Proofs/DyckTracking/Population.lean
+formal/TensorEngine/Proofs/DyckTracking/Probe.lean
+formal/TensorEngine/Proofs/DyckTracking/Projected.lean
+formal/TensorEngine/Proofs/DyckTracking/Regression.lean
+formal/TensorEngine/Proofs/DyckTracking/Skip.lean
+formal/TensorEngine/Proofs/DyckTracking/Source.lean
+formal/TensorEngine/Proofs/DyckTracking/Support.lean
+formal/TensorEngine/Proofs/DyckTracking/Theorem.lean
+formal/TensorEngine/Proofs/DyckTracking/Tracking.lean
+formal/TensorEngine/Proofs/DyckTracking/Variance.lean
+formal/TensorEngine/Proofs/DyckTracking/Witness.lean
 formal/TensorEngine/Proofs/Elementwise.lean
 formal/TensorEngine/Proofs/ElementwiseBasic.lean
 formal/TensorEngine/Proofs/ElementwiseClaims.lean
@@ -4147,6 +4189,7 @@ tensor_engine/claims/dropout.py
 tensor_engine/claims/dyck_converse.py
 tensor_engine/claims/dyck_region.py
 tensor_engine/claims/dyck_tower.py
+tensor_engine/claims/dyck_tracking.py
 tensor_engine/claims/elementwise.py
 tensor_engine/claims/erf_bridge.py
 tensor_engine/claims/filter_kernels.py
@@ -4289,6 +4332,7 @@ tensor_engine/gaussian_quadrature.py
 tensor_engine/geometry.py
 tensor_engine/grades.py
 tensor_engine/gradient_spectrum.py
+tensor_engine/gram_softmax.py
 tensor_engine/graph.py
 tensor_engine/index_maps.py
 tensor_engine/init_law.py
@@ -4605,6 +4649,7 @@ tests/propagation_prereg_shared.py
 tests/quadrature.py
 tests/rank_counts.py
 tests/read_levels_grid.py
+tests/read_stamp.py
 tests/references.py
 tests/release_coord.py
 tests/release_fixtures.py
@@ -4630,6 +4675,7 @@ tests/test_adam_clock_bound.py
 tests/test_adam_sde_limit.py
 tests/test_adam_sde_variants.py
 tests/test_adam_uniform_constants.py
+tests/test_affected.py
 tests/test_assumption_reach.py
 tests/test_assumptions.py
 tests/test_attained_step.py
@@ -4813,6 +4859,7 @@ tests/test_first_step_concat_slice.py
 tests/test_first_step_lerp_offset.py
 tests/test_first_step_mhc.py
 tests/test_first_step_norm_statistic.py
+tests/test_first_step_population.py
 tests/test_first_step_reading.py
 tests/test_fixpoint.py
 tests/test_fixpoint_cells.py
@@ -4855,6 +4902,7 @@ tests/test_geometry.py
 tests/test_grades.py
 tests/test_gradient_checks.py
 tests/test_gradient_peak.py
+tests/test_grown_map.py
 tests/test_hdepth_adversary.py
 tests/test_hdit.py
 tests/test_hdit_tables.py
@@ -4874,6 +4922,7 @@ tests/test_kernel_regularity.py
 tests/test_keymask_diagonal.py
 tests/test_known_misses.py
 tests/test_lag_count.py
+tests/test_land.py
 tests/test_lean_cache.py
 tests/test_lean_differential.py
 tests/test_lean_differential_attention.py
@@ -4941,6 +4990,7 @@ tests/test_physical_layouts.py
 tests/test_piecewise.py
 tests/test_plants.py
 tests/test_pool_base_value.py
+tests/test_pool_shared_gram.py
 tests/test_position_means.py
 tests/test_position_reduce.py
 tests/test_position_wise.py
@@ -5115,6 +5165,7 @@ tests/witnessed_rows.py
 tools/absint_deps.lean
 tools/absint_queue.py
 tools/adam_uniform_constants.py
+tools/affected.py
 tools/assumption_reach.py
 tools/axis_rule_diff.py
 tools/behaviour_dump.py
@@ -5129,6 +5180,7 @@ tools/derivation_certificate.py
 tools/desiderata_scan.py
 tools/formalization_map.py
 tools/golden_diff.py
+tools/land.py
 tools/lean_artifact.py
 tools/lean_cache.py
 tools/lean_decl_deps.lean

@@ -234,16 +234,18 @@ one or more PRs against `master`. Start a lead with "do docs/cloud_leads/N.md".
   the PR and never claim verification you didn't run. No `sorry`, and no new axioms unless the task asks for one.
 - **Python tests.** One suite, one command (README "Running the tests"): `python -m pytest -n 14 --dist loadfile
   --basetemp=<dir>`, at the final head, for a task PR, a train and the release alike; paste the real summary lines into
-  the PR. A run short of the whole suite is every touched test file plus `tests/test_behaviour_dump.py` (every
-  derivation golden, the release replicas' included), at the head that merges. A change to a frontier replica also
+  the PR. A run short of the whole suite is `python tools/affected.py` (CLAUDE.md), at the head that merges. A train's
+  full run adds `--record-reads tests/file_reads.json` and commits it. A change to a frontier replica also
   runs `python -m experiments.release.replica_gate` (README).
   Install the pinned corpus packages first (`pip install -r tests/requirements-corpus.txt`): other versions fail
   `tests/test_community_model_corpus.py` by design.
 - **Git.**
   - Work on a branch `cl-<short-name>` from origin/master, or on the branch the task names.
   - Commit in small pieces and push often.
-  - Never force-push, reset or rebase pushed history. Merge origin/master in; never rebase.
-  - Never push to master. The main session merges PRs.
+  - Never force-push, reset or rebase pushed history. Merge origin/master in only to resolve a conflict `land.py`
+    reports; never rebase.
+  - Never push to master directly. Landing is `python tools/land.py <branch>`, run by the main session's cloud or
+    sandbox lead or the train lead.
 - **Docs, each entry as short as its content allows:**
   - `docs/todo.md`: remove or shrink what you finished; record what's open, with the reason.
   - `docs/done.md`: one short entry.
