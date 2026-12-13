@@ -9,9 +9,9 @@
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.Degenerate.FrozenStab
 import TensorEngine.Proofs.Programs.Rate.Frozen
+import TensorEngine.Proofs.Programs.Rate.Prefix
 import TensorEngine.Proofs.Programs.Stability.OpNorm
 import TensorEngine.Proofs.ProgramsAS.ExecArrays
-import TensorEngine.Proofs.RankFree.RateAdapter
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 
@@ -102,18 +102,18 @@ theorem frozen_close_upto (φn ψn : ∀ n, (Idx M n → ℝ) → (k : ℕ) → 
     refine Stab.tendsto_measure_zero_of_subset' (fun n W hw => ?_) (h ε hε)
     have hle : d k n W s ≤ D k n W := single_le_sum (f := d k n W) (fun _ _ => Stab.ms_nonneg _) (mem_univ s)
     simpa only [Set.mem_ofPred_eq, sub_zero] using (le_trans hw (hle.trans (le_abs_self _)))
-  suffices (∀ _ : ℕ, CvP P (D k0) 0) ∧ scalars k0 ∧ True from ⟨cols (this.1 0), this.2.1⟩
-  refine Rate.frozen_feedback_prefix Rate.rateIdeal_probRate (fun _ => P) D (scalars := scalars)
+  suffices CvP P (D k0) 0 ∧ scalars k0 ∧ True from ⟨cols this.1, this.2.1⟩
+  refine Rate.frozen_feedback_prefix Rate.rateClosed_probRate P D (scalars := scalars)
     (extra := fun _ => True) (input := fun _ => True) (fun _ _ => by simp [D]) trivial ?_
     (fun _ _ _ _ _ _ _ => trivial) ?_
   · intro k hk he hm _
     obtain ⟨C, hC⟩ := hM
     have hx := msToZero_xin_close mat tr σ φn ψn (hk.trans_le hk0)
-      (hφS k hk _ (cols (he 0)) fun c => hm c c.isLt.le)
+      (hφS k hk _ (cols he) fun c => hm c c.isLt.le)
     have hc := Stab.gvar_step_msApprox mat tr (fun _ _ => XF) XP (Nat.lt_succ_self k) hC
       (Stab.msApprox_zero_iff.mpr hx)
     rw [mul_zero, Stab.msApprox_zero_iff] at hc
-    refine ⟨fun _ ε hε => ?_, trivial⟩
+    refine ⟨fun ε hε => ?_, trivial⟩
     simpa only [Rate.ProbRate, D, d, Fin.sum_univ_castSucc, gvarsT, Fin.snoc_castSucc, Fin.last, add_sub_cancel_left,
       sub_zero, abs_of_nonneg (Stab.ms_nonneg _)] using hc ε hε
   · intro k hk hs he _
@@ -124,7 +124,7 @@ theorem frozen_close_upto (φn ψn : ∀ n, (Idx M n → ℝ) → (k : ℕ) → 
     · exact prev b hb
     subst b
     have hA := hψS k hk (fun n W => ProgramsAS.momV (ψn n W) (gvarsT mat tr (XP n W) n k W))
-      (cols (he 0)) fun c => prev c c.isLt
+      (cols he) fun c => prev c c.isLt
     refine CvP.congr_lim (zero_add _) (CvP.congr (fun n W => ?_) (hA.add (hψL k hk)))
     rw [sub_add_cancel, ProgramsAS.momF_self]
 
