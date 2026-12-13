@@ -12,7 +12,7 @@ from unittest import mock
 import pytest
 
 from tensor_engine import (ADAM, MUON, Graph, Mono, assumptions, certificate, core, derive_for, measurable,
-                           param_geometry, provenance, rules, solve)
+                           param_geometry, rules, solve)
 from tensor_engine.assumptions import Assumptions, Structure, attained_divisors
 from tensor_engine.calculus import SHAMPOO
 from tensor_engine.claims import rests
@@ -514,7 +514,7 @@ def test_the_cores_coverage_and_forward_independence_are_within_the_engines(mode
     graph = getattr(M, model)()
     lexes = sc.capture(lambda: derive_for(graph, ADAM), returned_only=True)
     derivation, emitted = certificate.emit(lambda: derive_for(graph, ADAM))
-    facts = measurable.analyse(derivation.graph, provenance.zero_set(derivation))
+    facts = measurable.analyse(derivation.graph)
     independent = {op.output.name for op in derivation.graph.ops
                    if op.param is not None and measurable.independent_where_read(facts, op)}
     assert len(lexes) == len(emitted)
