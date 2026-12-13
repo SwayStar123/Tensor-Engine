@@ -398,6 +398,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Now: the library path and the release
 
+- **Counterfactual premise reach (readout-norm review).** `onset._raise_bears` (a premise reaches p iff p's readings differ without it) is one shadow run for one premise group: make it a shared rule or fold it away. W_out in copy-sum `readout_norm` lists 'attained change not cancelled' twice (the derivation's and the raised corner's): merge same-named statements.
 - **Routed experts' late sqrt(v) along N (findings 2026-11-30).** It falls faster than N^-1/2 late in training
   (eps / sqrt(v) ~ N^0.42 for w_up), with the unrouted embedding drifting too. Separate the N-dependent trajectory
   (per-token sigma) and a within-sequence centred covariance of the selected tokens from the exposure law, e.g.

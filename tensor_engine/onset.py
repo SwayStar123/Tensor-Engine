@@ -802,7 +802,7 @@ class Orders:
     # reading it at a possibly singular density (`_singular_kinks`)
     interval_inputs: dict[str, tuple[Stated, ...]] = field(default_factory=dict)
     # by input tensor, the premises of a box read at a raised lower corner (`_lower_corners`): they reach a parameter
-    # only where the box's peak does (`interval_params`)
+    # only where the raise changes its readings (`interval_params`)
     raised: dict[str, tuple[Stated, ...]] = field(default_factory=dict)
     # the parameters whose readings a raised corner changes (`_raise_bears`)
     raise_bears: set[str] = field(default_factory=set)
@@ -1260,7 +1260,8 @@ def _orders(derivation, optimizer, damping: bool, reading, peak: dict[str, Scale
 
 def _raise_bears(out: Orders, unraised: Callable[[], Orders]) -> set[str]:
     """The parameters whose readings in ``out`` differ from those of the run with no corner raised (``unraised``;
-    refused: all), the only ones a raise's premises reach (`interval_params`)."""
+    refused: all), the only ones a raise's premises reach (`interval_params`). Gradients, layer readings and updates
+    are all a raise can move: the core's time state reads only them, and the tensor gradient is read at step 1 only."""
     try:
         other = unraised()
     except DerivationError:
@@ -1528,14 +1529,17 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
         if aligned and raising and k > 1 and recur & kept.keys():
             attained = {p: None if (p, 0) in prev.inflated else prev.attained.get((p, 0)) for p in trained}
             dead = frozenset(t for t, j in on.grad.items() if j is None or j > k - 1)
-            key = (tuple(attained.items()), id(forward), dead, tuple(kept))
-            if key not in corners_at:
-                corners_at[key] = _lower_corners(derivation, kept, recur, attained,
-                                                 built_by(k - 1, GradientScale.TRAINING), forward)
+            key = (tuple(attained.items()), dead, tuple(kept))     # cached at the plain forward only: others vary
+            corners = corners_at.get(key) if plain else None
+            if corners is None:
+                corners = _lower_corners(derivation, kept, recur, attained, built_by(k - 1, GradientScale.TRAINING),
+                                         forward)
+                if plain:
+                    corners_at[key] = corners
             low.clear()
-            low.update(corners_at[key][0])
+            low.update(corners[0])
             raised.clear()
-            raised.update(corners_at[key][1])
+            raised.update(corners[1])
 
         def forward_at(a, held):        # the same state's forward at a block's earliest layer (`solve.earliest_layer`)
             return _forward_at(derivation, now_early, a, still_zero | dormant, nonzero, held, checked=False)

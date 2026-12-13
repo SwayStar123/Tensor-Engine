@@ -12,7 +12,7 @@ steady step falling with width (2.36 -> 1.18 over width ratios 1..16). The corne
 at the state, none where its unattained part is not shown below it), computed in the core (`Core/Box.lean`,
 `corner_sound`), behind a structural filter (`onset.rows_recur`: no dense input or ids over a growing dim upstream)
 and the stated `UPDATE_INPUT_ALIGNMENT`, `FIXED_ID_LAW`, `ROW_MEMORY`. Model C's fresh dense input fails the filter
-and keeps its n^1/2 (measured n^0.417 ± 0.049). The raise's premises reach coefficients only where the box's peak does.
+and keeps its n^1/2 (measured n^0.417 ± 0.049). The raise's premises reach only parameters whose readings differ from the run with no raise (`onset._raise_bears`), less the staircase drop.
 
 ## 2026-12-12 — Eight smaller Adam eps in V4.1
 
