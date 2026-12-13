@@ -197,12 +197,15 @@ lemma classB_rate (hhm : Measurable h) (hvm : Measurable v) (hh : ∀ t, |h t| �
   obtain ⟨n, rfl⟩ : ∃ n, b = n + 1 := ⟨b - 1, by omega⟩
   have hn0 : 0 < n := by omega
   set ν : ℝ := ((min a (n + 1) : ℕ) : ℝ) with hν
-  have hν2 : (2 : ℝ) ≤ ν := by exact_mod_cast hN2
+  have hν2 : (2 : ℝ) ≤ ν := by
+    have := (Nat.cast_le (α := ℝ)).2 hN2
+    norm_num at this
+    exact this
   have hν1 : (1 : ℝ) ≤ ν := by linarith
   have hνa : ν ≤ (a : ℝ) := Nat.cast_le.2 (min_le_left _ _)
-  have hνb : ν ≤ ((n : ℝ) + 1) := by
-    have := Nat.cast_le (α := ℝ) |>.2 (min_le_right a (n + 1))
-    simpa using this
+  have hνb : ν ≤ ((n : ℝ) + 1) :=
+    calc ν ≤ ((n + 1 : ℕ) : ℝ) := Nat.cast_le.2 (min_le_right a (n + 1))
+      _ = (n : ℝ) + 1 := by push_cast; ring
   set γ : ℝ := √((a : ℝ) / ((n + 1 : ℕ) : ℝ)) with hγ
   have hγ0 : 0 ≤ γ := Real.sqrt_nonneg _
   set ρ : ℝ := 1 + γ with hρdef
