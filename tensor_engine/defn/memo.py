@@ -10,6 +10,7 @@ class _Scope:
         self.intrinsic = {}
         self.terms = {}
         self.objects = set()
+        self.alive = []
         self.keys = set()
         self.binding = False
 
@@ -20,9 +21,11 @@ class _Scope:
             x = pending.pop()
             if id(x) in self.objects:
                 continue
-            self.objects.update(map(id, (x, x.attrs, x.param, x.output, *x.inputs)))
+            seen = [x, x.attrs, x.param, x.output, *x.inputs]
             if x.counts is not None:
-                self.objects.update((id(x.counts), id(x.counts.position_extents)))
+                seen += [x.counts, x.counts.position_extents]
+            self.objects.update(map(id, seen))
+            self.alive += seen       # a freed object's id must not be reused while the scope trusts it
             if x.param is not None and x.param.init_use is not None:
                 pending.append(x.param.init_use)
             pending.extend(t.producer for t in x.inputs if t.producer is not None)
@@ -51,6 +54,7 @@ def bases(t):
         return {}, {}
     if id(t) not in state.objects:
         state.objects.add(id(t))
+        state.alive.append(t)
         if t.producer is not None:
             state.observe(t.producer)
     return state.facts.setdefault("base values", ({}, {}))
@@ -116,3 +120,4 @@ def invalidate(owner=None, key=None):
         state.terms.clear()
         state.keys.clear()
         state.objects.clear()
+        state.alive.clear()

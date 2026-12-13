@@ -874,6 +874,21 @@ def test_a_changed_binding_is_visible_inside_a_rule_scope():
     assert term_for(act, op) is not placed
 
 
+def test_a_scope_shares_entry_floors_and_sees_an_edit_between_readings():
+    """Inside one structural scope a repeated floor reading is one computation, and an edited operation changes the
+    next reading (a reader's scope, `validate.build_readings`, cannot answer from before an edit)."""
+    from tensor_engine.defn import memo
+    from tensor_engine.primitives.base import entry_floor
+    g = Graph()
+    d = g.dim("d", base_size=4)
+    out = g.act(g.input("x", d, encoding="dense"), "relu", "a")
+    with memo.scope():
+        first = entry_floor(out)
+        assert memo.table("entry floors")[out.producer] == first
+        out.producer.attrs["fn"] = "tanh"
+        assert entry_floor(out) is None and first is not None
+
+
 def test_a_changed_index_table_changes_the_executed_term():
     from tensor_engine.defn import term
     from tensor_engine.primitives import of
