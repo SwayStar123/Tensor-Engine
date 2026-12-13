@@ -1256,8 +1256,12 @@ def coherence_disagreements(graph: Graph, init_coherent: tuple[tuple[Tensor, tup
                              ) -> list[Contraction]:
     """Growing contractions whose derived init coherence differs from the engine's per-dim override."""
     from .assumptions import Assumptions
-    from .rules import coherent_dims
+    from .rules import canonical_coherence_dims, coherent_dims
 
+    if init_coherent is not None:       # as `solve.resolve_assumptions` would canonicalise them
+        init_coherent = tuple((output, canonical_coherence_dims(graph.tensors[output.name].producer, dims))
+                              for output, dims in init_coherent if output.name in graph.tensors
+                              and graph.tensors[output.name].producer is not None)
     assumptions = Assumptions(init_coherent=init_coherent)
     out = []
     for c in init_coherence(graph):

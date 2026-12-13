@@ -6110,9 +6110,9 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
         assumptions = replace(assumptions, init_coherent=coherent_reads(graph))
     else:
         _check_coherent_tensors(graph, assumptions)
-        assumptions = replace(assumptions, init_coherent=tuple(
-            (output, rules.canonical_coherence_dims(output.producer, dims))
-            for output, dims in assumptions.init_coherent))
+    # canonical once here, so rules read the entries without the layout their aliases are found from
+    assumptions = replace(assumptions, init_coherent=tuple(
+        (output, rules.canonical_coherence_dims(output.producer, dims)) for output, dims in assumptions.init_coherent))
     _check_assumed_names(graph, assumptions)
     _check_sign_positions(graph, assumptions)
     coherent = set(rules.coherent_average_names(assumptions))
