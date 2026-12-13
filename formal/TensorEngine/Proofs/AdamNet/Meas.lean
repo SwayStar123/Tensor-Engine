@@ -1,7 +1,6 @@
 /- Measurability of the AdamNet IR: for a regular net, the executed run, its row expressions, moments and
    own updates are measurable in the program's array (every map of an instruction is continuous). -/
 import TensorEngine.Proofs.AdamNet.Exec
-import TensorEngine.Proofs.AttentionAdam.MatrixInvariant
 import TensorEngine.Proofs.NetLaw.Lemmas
 
 open MeasureTheory Finset

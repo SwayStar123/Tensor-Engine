@@ -3,8 +3,6 @@
    signal along the tokens (`Ostar_v1`). Its events at ξ are proportional across positions: G_q(κ y) = λ_q g(y)
    (`Ostar_prop`, from the reflection symmetry of the Gaussian row through `integral_proj_lin`). -/
 import TensorEngine.Proofs.AdamNet.Piv
-import TensorEngine.Proofs.AdamNet.Parity
-import TensorEngine.Proofs.AdamNet.Support
 import TensorEngine.Proofs.AttentionAdam.NetDefs
 import TensorEngine.Proofs.Blocks.GaussLin
 

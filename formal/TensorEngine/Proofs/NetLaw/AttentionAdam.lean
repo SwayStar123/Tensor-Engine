@@ -4,7 +4,6 @@
    W_V, W_O the net's matrix blocks, U's columns and v the net's Gaussian columns) is the reindexing `ι` of the
    `d + 5` blocks of `stdAttnD`, so `toConst_reindex` and `attnLawD_tendsto` transport the limits; the observables are
    measurable in the weights (`Net.measurable_run`). -/
-import TensorEngine.Proofs.AdamNet.Meas
 import TensorEngine.Proofs.AttentionAdam.NetLimit
 import TensorEngine.Proofs.NetLaw.AttnLaw
 

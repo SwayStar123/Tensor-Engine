@@ -7,7 +7,6 @@
    backward rows are n times the executed backward maps (`AttnNet.bY` ...), so every row is Θ(1). -/
 import TensorEngine.Proofs.AdamNet.Defs
 import TensorEngine.Proofs.AttentionLimit.Classes
-import TensorEngine.Proofs.AttentionLimit.Grad
 import TensorEngine.Proofs.AttentionLimit.SoftmaxPlx
 
 open Finset

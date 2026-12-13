@@ -6,10 +6,10 @@
    (`zG_prop`).
    AdamNet (`Net.piv`): the pivot of slot u at stage u; the limit input of a slot at a later stage is the net's input
    on that stage's row (`inpM_stage`); a use of a frozen row expression repeats at every step (`pRow_repeat`). -/
-import TensorEngine.Proofs.AdamNet.Consistent
 import TensorEngine.Proofs.AdamNet.Parity
-import TensorEngine.Proofs.AdamNet.SupportGram
+import TensorEngine.Proofs.AdamNet.Support
 import TensorEngine.Proofs.Programs.Degenerate.Kernel
+import TensorEngine.Proofs.Programs.General.X.MlpTExec
 
 open MeasureTheory Finset
 
@@ -125,11 +125,6 @@ theorem zG_prop (hφ : JointPL φ) {K u i j : ℕ} (hu : u ≤ K) (hi : i < u) (
       rw [this]
       ring
     · simp
-
-lemma eg_castLE {k K : ℕ} (h : k ≤ K) (w : Fin K → ℝ) {i : ℕ} (hi : i < k) :
-    eg (fun c : Fin k => w (Fin.castLE h c)) i = eg w i := by
-  simp only [eg, hi, lt_of_lt_of_le hi h, ↓reduceDIte]
-  rfl
 
 /-- **The Cholesky identity**: Σ_j L_aj L_bj = Γ_ab within a class when the pivot of the earlier use is nonzero. -/
 lemma cholRec_inner_gram {K u a b : ℕ} (ha : a < u) (hb : b < u) (hcl : cls mat tr a = cls mat tr b)
