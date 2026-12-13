@@ -1,6 +1,6 @@
 /- `rulecheck`: evaluates the Lean model of the engine's exponent rules (`TensorEngine/Rules/Model.lean`) on
    queries read from stdin, one per line, printing one answer line each. Protocol (query keys, value syntax,
-   answer format): `TensorEngine/Rules/Protocol.lean`. Used by `tests/test_rulecheck_differential.py`, which
+   answer format): `TensorEngine/Rules/Query.lean`. Used by `tests/test_rulecheck_differential.py`, which
    compares the answers with `tensor_engine/rules.py` on every op of real derivations. -/
 import TensorEngine.Rules.Protocol
 

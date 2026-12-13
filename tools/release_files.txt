@@ -1507,6 +1507,7 @@ formal/TensorEngine/Proofs/Core/MomentActs.lean
 formal/TensorEngine/Proofs/Core/Parity.lean
 formal/TensorEngine/Proofs/Core/Pins.lean
 formal/TensorEngine/Proofs/Core/Program.lean
+formal/TensorEngine/Proofs/Core/Protocol.lean
 formal/TensorEngine/Proofs/Core/Prune.lean
 formal/TensorEngine/Proofs/Core/Rank.lean
 formal/TensorEngine/Proofs/Core/Reads.lean
@@ -1523,6 +1524,7 @@ formal/TensorEngine/Proofs/Core/Support.lean
 formal/TensorEngine/Proofs/Core/Term.lean
 formal/TensorEngine/Proofs/Core/Ties.lean
 formal/TensorEngine/Proofs/Core/TimeBernstein.lean
+formal/TensorEngine/Proofs/Core/TimeCodec.lean
 formal/TensorEngine/Proofs/Core/TimeFilter.lean
 formal/TensorEngine/Proofs/Core/TimeGeometric.lean
 formal/TensorEngine/Proofs/Core/TimeHeads.lean
@@ -1536,6 +1538,7 @@ formal/TensorEngine/Proofs/Core/TimeProgramOutput.lean
 formal/TensorEngine/Proofs/Core/TimeProgramPremises.lean
 formal/TensorEngine/Proofs/Core/TimeProgramRead.lean
 formal/TensorEngine/Proofs/Core/TimeProgramTrace.lean
+formal/TensorEngine/Proofs/Core/TimeRound.lean
 formal/TensorEngine/Proofs/Core/TimeStep.lean
 formal/TensorEngine/Proofs/Core/TimeTails.lean
 formal/TensorEngine/Proofs/Core/TimeUnits.lean
@@ -1598,6 +1601,7 @@ formal/TensorEngine/Proofs/ErfBridge/Moments.lean
 formal/TensorEngine/Proofs/ErfBridge/Numeric.lean
 formal/TensorEngine/Proofs/ErfBridge/Series.lean
 formal/TensorEngine/Proofs/ErfBridge/Total.lean
+formal/TensorEngine/Proofs/Except.lean
 formal/TensorEngine/Proofs/FilterKernels.lean
 formal/TensorEngine/Proofs/FilterStates.lean
 formal/TensorEngine/Proofs/FilterWitnesses.lean
