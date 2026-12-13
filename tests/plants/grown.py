@@ -1,5 +1,5 @@
-"""Plants of the grown-input refusals (`measurable.Facts.grown`) and of reading a stream's start as executed
-(`Graph.executed`)."""
+"""Plants of the grown-input refusals (`measurable.Facts.grown`), of a reshape's injective selection
+(`measurable.selects_once`) and of reading a stream's start as executed (`Graph.executed`)."""
 from __future__ import annotations
 
 from tensor_engine import Mono, measurable
@@ -29,6 +29,15 @@ def _contract(grown: bool):
     return _distinct_sources(measurable.analyse(g), scores.producer)
 
 
+def _selection(index):
+    """`measurable.selects_once` at a position selection by ``index`` of a dense input."""
+    g = Graph()
+    width = g.dim("width")
+    picked = g.slice(g.input("x", width, encoding="dense"), (width,), "selected", position_index=(1, index))
+    g.loss(picked)
+    return measurable.selects_once(measurable.analyse(g), picked.producer)
+
+
 def _stream(both: bool):
     """The executed graph of a stream whose start is a loss (and, where ``both``, its block's output too)."""
     g = Graph()
@@ -48,6 +57,7 @@ PLANTS = {
     "tensor_engine.measurable:symmetric_input": Plant(
         lambda: _read(measurable.symmetric_input, True, lambda g, h: g.act(h, "relu", name="a")),
         lambda: _read(measurable.symmetric_input, False, lambda g, h: g.act(h, "relu", name="a"))),
+    "tensor_engine.measurable:selects_once": Plant(lambda: _selection((0, 1, 1)), lambda: _selection((0, 1))),
     "tensor_engine.primitives.contract:_distinct_sources": Plant(lambda: _contract(True), lambda: _contract(False)),
     "tensor_engine.graph:Graph._executed": Plant(lambda: _stream(True), lambda: _stream(False), raises=ValueError),
 }

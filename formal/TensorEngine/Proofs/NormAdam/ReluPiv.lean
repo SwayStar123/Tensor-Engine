@@ -2,7 +2,7 @@
    `ReluNull.lean`.
 
    The tanh proof (`Pivots.lean`) used continuity of the residual (act injective, act' never 0), which relu violates.
-   As for relu with Adam (`AdamRelu.PivRelu`) the pivot is the L² norm of the Gram-Schmidt residual
+   The pivot is the L² norm of the Gram-Schmidt residual
    (`NonSmooth.pivot_ne_pw`), nonzero as soon as the residual is nonzero on a set of positive Gaussian measure, which
    Fubini (`stdPi_pos_of_sections`) reduces to sections along the coordinate of the previous use:
    * forward use of W at step t ≥ 1: along the coordinate of the transposed use at step t − 1, on the event

@@ -97,7 +97,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, n
 from tensor_engine import claim_readers
 from tensor_engine.claims import AREAS, CLAIMS, DEFAULT_LIBRARY, axiom_modules, libraries, proof_module, proof_stem
 from tensor_engine.claims import credit
-from tensor_engine.claims.core import TERMS_BOUNDS, History
+from tensor_engine.claims.core import TERMS_BOUNDS, degenerate_witness
 from tensor_engine.verification import CREDITED
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -493,6 +493,15 @@ ASSUMPTION_DISPOSITIONS = {
     "repeated selection": ("conditional modelling assumption — a position table repeating a position accumulates "
                            "its copies' gradients: the injective scatter's exponent is an upper bound (Cauchy-Schwarz "
                            "over the table's fixed multiplicity), read as attained (the copies do not cancel)"),
+    "injective selection": ("decided from the op's fixed table (`primitives.reshape.repeats_positions`) — the "
+                            "injectivity hypothesis of reshape_backward_scatter; a repeating table is read "
+                            "under repeated selection"),
+    "propagation split's draw law": ("conditional modelling assumption — propagation_split proves its "
+                                     "operator-norm tail and CLT term for i.i.d. Gaussian init entries; a uniform or "
+                                     "orthogonal init is an unproved extension (restated by `init_law`)"),
+    "activation gradient independence": ("conditional modelling assumption, not proved — the G, X independence "
+                                         "hypothesis of the activation backward lower bounds; a real backward pass "
+                                         "computes G through the forward"),
     "uncorrelated copy gradients": ("conditional modelling assumption — a copy sum read CLT needs pairwise "
                                     "uncorrelated copies; read where a random weight or data separates them and "
                                     "a readout reads them (`provenance.copy_sums`); identical copies are derived "
@@ -1187,6 +1196,9 @@ ASSUMPTION_DISPOSITIONS = {
         "`sinkhorn_moments` arb enclosures) for n = 4, iters >= 20, eps <= 1e-6, sigma <= 0.05 — i.i.d. Gaussian "
         "logits at their predicted RMS with use correlation c, the output's gradient independent of them (Gaussian of "
         "zero mean where its law is read); the read uses the enclosure's midpoint"),
+    "sub-damping Sinkhorn column defect": ("bound, not Lean-proved — the copied-stream defect gradient's moment is an "
+        "arb enclosure (`sinkhorn_defect`, n = 4, iters >= 20) under exact arithmetic, read as a zero step for "
+        "sub-damping degree >= 1; rounding residue not modelled"),
     "pooled first-step law": "conditional modelling assumption, not proved — a pool's output a softmax row with values independent of logits, kurtoses at values independent across slots; unequal-variance slots at their mean law (a sign step's gain high by the Jensen gap)",
     "pooled values and logits of one input": ("conditional modelling assumption, the moments certified (P476, P475; "
         "`gram_softmax`) — see the statement"),
@@ -2117,9 +2129,8 @@ def stated_conditions() -> dict[str, tuple[str, ...]]:
 def conditions(claim) -> tuple[str, ...]:
     """What a claim's engine reading rests on that no use discharges: its ``conditional_on``, a zero or
     draw-independent witness history, and `stated_conditions`."""
-    degenerate = (f"a {claim.witness.value} witness history",) if claim.witness in (
-        History.ZERO, History.DRAW_INDEPENDENT) else ()
-    return tuple(dict.fromkeys(claim.conditional_on + degenerate + stated_conditions().get(claim.name, ())))
+    stated = stated_conditions().get(claim.name, ())
+    return tuple(dict.fromkeys(claim.conditional_on + degenerate_witness(claim) + stated))
 
 
 def claim_conditions() -> dict[str, tuple[str, ...]]:

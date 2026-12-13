@@ -397,7 +397,8 @@ class Decision(Choice):
     """How the engine decided an obligation in place of stating it (`Decided`)."""
     DERIVED = "derived"     # derived from the graph and descriptors
     BOUNDED = "bounded"     # replaced by a sound bound, the rules reported not maximal
-    FAILED = "failed"       # the decision failed: counted unchecked
+    UNDECIDED = "undecided" # the engine could not decide it: it stays stated, counted unchecked
+    FAILED = "failed"       # refuted, or failed where it may be false: counted unchecked
 
 
 @dataclass(frozen=True)
@@ -727,13 +728,21 @@ RANDOM_FORWARD_INDEPENDENCE = Stated(
     consequence=("linear_init_forward",),
 )
 
+SPLIT_DRAW_LAW = Stated(
+    "propagation split's draw law",
+    "A matrix whose action on an input change is read split into a part built through its transpose and the rest "
+    "(claims.PROPAGATION_SPLIT) has the split's operator-norm tail and CLT term under its init law: proved for i.i.d. "
+    "Gaussian entries; for a uniform or orthogonal init (`init_law`, restated there) an unproved extension.",
+    consequence=("propagation_split",),
+)
+
 UNBUILT_CHANGE_INDEPENDENCE = Stated(
     "unbuilt change independence",
-    "A change no part of which is built through W^T (a `Propagation` share of None, declared or derived; a dropout "
-    "mask's noise) is read as independent of W, so W's init acts on it with the CLT gain over a growing fan-in. Exact "
-    "for a fresh mask on an input independent of W at init; in training the change's history depends on W through the "
-    "forward pass.",
-    consequence=("linear_init_forward",),
+    "A change's part not built through W^T (all of it at a `Propagation` share of None, declared or derived; a "
+    "dropout mask's noise) is read as independent of W, so W's init acts on it with the CLT gain over a growing "
+    "fan-in (claims.PROPAGATION_SPLIT's `e`). Exact for a fresh mask on an input independent of W at init; in "
+    "training the change's history depends on W through the forward pass.",
+    consequence=("linear_init_forward", "propagation_split"),
 )
 
 VANISHING_Z_DOT = Stated(
@@ -784,8 +793,8 @@ TRAINED_RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "At training gradient scale, the backward product W0^T g of a random init matrix is read at its CLT size over "
     "fan-out (claims.LINEAR_BACKWARD_RANDOM) with g the trained gradient, which training correlates with W0. Stated "
     "where `backward_scale` does not certify the use (`Derivation.decided` gives the reason). Past the query budget at "
-    "fan_out / fan_in >= 1 it is refuted in general (a construction on paper: constructed losses drive the gain to "
-    "d^-2 or into W0^T's kernel); natural training kept it within [0.58, 3.6] (measured, unproved).",
+    "fan_out / fan_in >= 1 nothing implies it: constructed losses violate it (a construction on paper: the gain driven "
+    "to d^-2 or into W0^T's kernel); natural training kept it within [0.58, 3.6] (measured, unproved).",
     summed=SUMMED_BACKWARD_NONCANCELLATION,
 )
 
@@ -813,6 +822,7 @@ RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "(`product scale coefficient`). At training gradient scale: `trained random backward independence`.",
     special_cases=("netsor_transpose_master_theorem", "netsor_transpose_zdot", "propagation_zdot",
                    "transpose_sandwich_limit", "transpose_event_program"),
+    consequence=("linear_backward_random",),
     trained=TRAINED_RANDOM_BACKWARD_INDEPENDENCE,
     summed=SUMMED_BACKWARD_NONCANCELLATION,
 )
@@ -850,9 +860,17 @@ GAUSSIAN_BACKWARD_LAW = Stated(
 REPEATED_SELECTION = Stated(
     "repeated selection",
     "A position selection whose fixed table repeats a position accumulates the copies' gradients there (`Ops.scatter`, "
-    "the executed backward): at most r times the injective scatter's mean square (Cauchy-Schwarz, r the table's "
-    "largest multiplicity, fixed), so the scatter's exponent is an upper bound, read as attained: the copies' "
-    "gradients are read as not cancelling.",
+    "the executed backward): at most r times the injective scatter's mean square (Cauchy-Schwarz, r the table's largest "
+    "multiplicity, fixed), so the scatter's exponent is an upper bound, read as attained: the copies' gradients are read "
+    "as not cancelling.",
+)
+
+INJECTIVE_SELECTION = Stated(
+    "injective selection",
+    "A reshape's backward scatters the output gradient into the input entries its selection reads, each at most once "
+    "(claims.RESHAPE_BACKWARD_SCATTER: `Function.Injective`): a plain regroup, a slice or a position table naming no "
+    "position twice. Decided from the op's fixed table (`primitives.reshape.repeats_positions`); a repeating table is "
+    "outside the claim and read under `repeated selection`.",
     consequence=("reshape_backward_scatter",),
 )
 
@@ -888,8 +906,9 @@ UNCORRELATED_COPY_GRADIENTS = Stated(
 BACKWARD_ALIGNMENT = Stated(
     "backward alignment",
     "A grown weight part's W^T g is read with the update's declared structure acting on the backward signal g as it "
-    "acts on its tested input, the fans swapped (claims.LINEAR_BACKWARD_ALIGNED). It fails if the update's output side "
-    "does not relate to g as its input side relates to the tested input.",
+    "acts on its tested input, the fans swapped (claims.LINEAR_BACKWARD_ALIGNED). It fails if the update's output "
+    "side does not relate to g as its input side relates to the tested input.",
+    consequence=("linear_backward_aligned",),
 )
 
 MULTIPLIER_SCALE_BOUNDS = Stated(
@@ -2281,6 +2300,14 @@ SYMMETRIC_ACT_INPUT = Stated(
     "grows along, so a width average reads the symmetric law (`measurable.symmetric_input`).",
     consequence=("act_hardsigmoid_forward",))
 
+ACT_GRADIENT_INDEPENDENCE = Stated(
+    "activation gradient independence",
+    "An activation's incoming gradient G is read as independent of its pre-activation X at init, so its backward "
+    "dy * phi'(x) has E[vjp(G, X)^2] = E[G^2] E[phi'(X)^2] (the `IndepFun G X` hypothesis of the backward lower "
+    "bounds): a real backward pass computes G through the forward, so this is a premise, not a fact.",
+    consequence=("act_backward_lower", "act_gelu_backward_lower"),
+)
+
 NONCANCELLING_CHANGE_TERMS = Stated(
     "change terms not anticorrelated",
     "The terms a sum's or a product's change rule adds (an input's change beside another's, a factor's change on the "
@@ -2302,8 +2329,7 @@ ATTAINED_GATE_CHANGE = Stated(
     "A decay gate's change exp(-5 sigmoid(x + dx)) - exp(-5 sigmoid(x)) reaches its Lipschitz bound (|dx| / 4 times 5, "
     "claims.act_lipschitz) up to a constant, uniformly along the ray: a fixed fraction of the input change's mean "
     "square sits on entries where x and x + dx lie in [-2, 2], where the gate's slope is at least 5 e^-5 / 11 "
-    "(act_bounded_decay_backward_lower's bound; mean value theorem).",
-    consequence=("act_lipschitz",))
+    "(act_bounded_decay_backward_lower's bound; mean value theorem)")    # read on the gate's change row (READINGS)
 
 ATTAINED_GATE_GRADIENT = Stated(
     "attained gate gradient",
