@@ -1181,6 +1181,10 @@ ASSUMPTION_DISPOSITIONS = {
         "Gaussian key and value maps of one input and an independent output cotangent with zero between-sequence covariance"),
     "sink rows": "conditional modelling assumption, the backward second moment proved (claim sink_softmax_backward_second_moment) — the sink logit's gradient read Gaussian at the row law; its population part's linearised softmax and isotropic Jacobian are derived, not proved",
     "stream second moments": "approximation, not proved — a weighted sum over correlated values read from second moments (separable along fixed axes, a Gaussian sum, a gradient orthogonal to the read); exact for copies and independent entries",
+    "sub-damping Sinkhorn column defect": (
+        "first-step approximation, not proved in Lean — the copied-stream column defect is bounded in real "
+        "arithmetic (`sinkhorn_defect.gradient_moment`) and read as zero where `step_constants._check_sub_damping` "
+        "accepts the step bound; rounding residue is not modelled"),
 }
 
 # Group (d) of the stated assumptions: not an assumption a derivation rule rests on (review decisions).
