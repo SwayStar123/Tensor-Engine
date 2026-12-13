@@ -131,4 +131,39 @@ theorem gvarsT_eliminate (hB : ∀ a ∈ B, a < u ∧ mat a = mat u ∧ tr a = t
 
 end Exec
 
+section Run
+
+variable {C : Type} {M : ℕ} [DecidableEq C] (P : Program C M 0) {u : ℕ} {B : Finset ℕ} {c : ℕ → ℝ}
+
+/-- The classes of the block-mates of `u` are its own. -/
+lemma Program.class_of_mate (hB : ∀ a ∈ B, a < u ∧ P.mat a = P.mat u ∧ P.tr a = P.tr u) {a : ℕ}
+    (ha : a ∈ B) : P.inputClass a = P.inputClass u ∧ P.outputClass a = P.outputClass u := by
+  simp only [inputClass_eq, outputClass_eq, (hB a ha).2.1, (hB a ha).2.2, and_self]
+
+/-- Substituting the pivot commutes with the class mask. -/
+lemma Program.mask_substitute (hB : ∀ a ∈ B, a < u ∧ P.mat a = P.mat u ∧ P.tr a = P.tr u) (d : C)
+    {k : ℕ} (r : Row k) :
+    P.mask d (Row.substitute u B c r) = Row.substitute u B c (P.mask d r) := by
+  funext j
+  by_cases hj : j.val = u
+  · have hu : u < k := hj ▸ j.isLt
+    have hterm : ∀ a ∈ B, eg (P.mask d r) a = if P.outputClass u = d then eg r a else 0 := fun a ha => by
+      have hak : a < k := (hB a ha).1.trans hu
+      simp only [eg, dif_pos hak, Program.mask, (P.class_of_mate hB ha).2]
+      split_ifs <;> rfl
+    simp only [Program.mask, Row.substitute, hj, if_true]
+    rw [sum_congr rfl fun a ha => by rw [hterm a ha]]
+    by_cases ho : P.outputClass u = d <;> simp [ho]
+  · simp [Program.mask, Row.substitute, hj]
+
+lemma Program.gate_eliminate (hB : ∀ a ∈ B, a < u ∧ P.mat a = P.mat u ∧ P.tr a = P.tr u) (k : ℕ)
+    (r : Row k) (t : Row 0) :
+    (P.eliminate u B c).gate k r t = if k = u then 0 else P.gate k (Row.substitute u B c r) t := by
+  by_cases hk : k = u
+  · simp [Program.gate, Program.eliminate, BorelFeedback.Program.input, hk]
+  · simp only [Program.gate, hk, if_false, P.mask_substitute hB]
+    rfl
+
+end Run
+
 end TensorEngine.BorelFeedback.VarDim
