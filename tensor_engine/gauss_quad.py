@@ -4,7 +4,7 @@
 core computes every enclosure (midpoint and flat rules per cell, the Gaussian tails from a growth bound). An
 activation's program equals the executed function by test, up to `Activation.program_excess` (softplus: torch's
 threshold), which the enclosures of its moments do not include; its derivative program (`Program.derivative`) is the
-program's derivative away from kinks, which differs from the executed backward where the program differs from the executed
+program's weak derivative, which differs from the executed backward where the program differs from the executed
 function (softplus above its threshold: torch's backward is exactly 1 there)."""
 from __future__ import annotations
 
@@ -134,7 +134,7 @@ class Program:
             if tj is None or ti is None:
                 return ti if tj is None else tj if op == "+" else self.neg(tj)
             return self._push(op, ti, tj)
-        if ti is None or op == "sign":
+        if ti is None:
             return None
         half = Fraction(1, 2)
         slope = {"neg": lambda: self.rat(-1),
@@ -331,9 +331,9 @@ def _abs_bound(fn: str, rms: Range, tolerance: float, derivative: bool) -> tuple
 
 def hermite_coefficients(fn: str, input_rms, degree: int = DEGREE, derivative: bool = False) -> tuple:
     """Certified enclosures (totals, coefficients), for every r in the range of ``input_rms`` (`rms_range`), of
-    M_j = E (r^j g^(j)(rZ))^2, j < `ORDERS` (the Parseval totals `mehler_tail` reads; from the first the core refuses,
-    e.g. inv of a vanishing sqrt, or whose g^(j) has a jump (`NoWeakDerivative`), None: the rest stands) and of c_k = E g(rZ) He_k(Z), k = 0..degree (probabilists'
-    Hermite polynomials), g = fn (``derivative``: fn', `Program.derivative`), one core request per refinement, each c_k
+    M_j = E (r^j g^(j)(rZ))^2, j < `ORDERS` (the Parseval totals `mehler_tail` reads; from the first the core refuses
+    (inv of a vanishing sqrt) or whose g^(j) has a jump (`NoWeakDerivative`), None: the rest stands) and of
+    c_k = E g(rZ) He_k(Z), k = 0..degree (probabilists' Hermite polynomials), g = fn (``derivative``: fn', `Program.derivative`), one core request per refinement, each c_k
     refined to `TOLERANCE` of sqrt(k! E g(rZ)^2); c_k = 0 exactly where the core certifies g(rZ) He_k(Z) odd
     (`parities`). fn(rZ) is read as fn(rZ) / `moment_unit`, scaled back exactly (fn' is not scaled)."""
     return _hermite(fn, rms_range(input_rms), degree, derivative)

@@ -15,7 +15,7 @@ from scipy.integrate import quad
 
 from fractions import Fraction
 
-from tensor_engine import closed_forms, constants, core
+from tensor_engine import closed_forms, constants, core, gauss_quad
 from tensor_engine.activations import ACTIVATIONS, resolve
 from tensor_engine.errors import DerivationError
 
@@ -197,5 +197,6 @@ def test_the_constants_come_from_the_core(monkeypatch):
     monkeypatch.setattr(core, "_LIB", None)
     assert constants.exact_second_moment(member) is None
     assert constants.act_rms(member, 2.0) == pytest.approx(2.0 * math.sqrt((1 + 0.04) / 2), rel=1e-12)
+    gauss_quad._abs_bound.cache_clear()
     with pytest.raises(DerivationError, match="no certified Gaussian expectation"):
-        constants.act_abs("silu", 1.4)
+        constants.act_abs("silu", 1.3)

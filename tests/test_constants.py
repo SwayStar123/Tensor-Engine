@@ -7,8 +7,6 @@ import numpy as np
 import pytest
 import mpmath as mp
 import torch
-
-
 from tensor_engine import constants, derive_for, parameterize
 from tensor_engine.constants import act_corr, act_rms
 from tensor_engine.errors import DerivationError
@@ -76,8 +74,6 @@ def test_zero_input_derivative_constants_match_executed_autograd(fn):
 
 
 # ----- gaussian_mean / act_rms: composite Gauss-Legendre, accurate at every input scale -------------------------------
-
-ACTIVATIONS_BY_QUADRATURE = ("tanh", "sigmoid", "silu", "gelu", "sin")
 
 
 @cache

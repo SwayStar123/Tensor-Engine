@@ -74,16 +74,20 @@ def lower (I : Ival) (u : Nat) : Option (Nat × Nat) :=
 def ofBound (b : Option (Nat × Nat)) (lo up : Option Int := none) (low : Option (Nat × Nat) := none) : Grow :=
   { bound := b, aff := b.bind fun a => bif a.2 == 0 then some (a.1, 0) else none, lo, up, low }
 
+/-- A slot enclosed by I for every z. -/
 def ofIval (I : Ival) : Grow :=
   ⟨some (I.mag.toNat, 0), some (I.mag.toNat, 0), some I, some I.lo, some I.hi, lower I 0⟩
 
+/-- A slot within [−1, 1] for every z. -/
 def unit : Grow := ofIval ⟨-Ival.pow2 P, Ival.pow2 P⟩
 
+/-- A unary operation: f on enclosures, else `other`. -/
 def lift1 (f : Ival → Ival) (A other : Grow) : Grow :=
   match A.cst with
   | some I => ofIval (f I)
   | none => other
 
+/-- A binary operation: f on enclosures, b on growth bounds, a on affine bounds. -/
 def lift2 (f : Ival → Ival → Ival) (b : Nat × Nat → Nat × Nat → Nat × Nat)
     (a : Nat × Nat → Nat × Nat → Option (Nat × Nat)) (A B : Grow)
     (lo up : Option Int := none) (low : Option (Nat × Nat) := none) : Grow :=
@@ -92,11 +96,13 @@ def lift2 (f : Ival → Ival → Ival) (b : Nat × Nat → Nat × Nat → Nat ×
   | _, _ => { bound := A.bound.bind fun u => B.bound.map (b u), aff := A.aff.bind fun u => B.aff.bind (a u),
               lo, up, low }
 
+/-- A growth bound of exp from an upper bound of its argument, else from an affine one. -/
 def expBound (A : Grow) : Option (Nat × Nat) :=
   match A.up with
   | some t => some ((Ival.exp ⟨t, t⟩).hi.toNat, 0)
   | none => A.aff.map fun a => ((Ival.exp ⟨a.1, a.1⟩).hi.toNat, a.2)
 
+/-- C e^{−c − r|z|}, a positive lower bound of C·exp from the argument's affine bound (c, r). -/
 def expLow (C : Ival) (A : Grow) : Option (Nat × Nat) :=
   A.aff.bind fun a => lower (C.mul (Ival.exp ⟨-a.1, -a.1⟩)) a.2
 

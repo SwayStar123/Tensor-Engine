@@ -69,11 +69,11 @@ def _without_core():
         return expectations(_tanh_program(), [1])
 
 
-def _slope_of(kind: str):
-    """`Program.derivative` of kind(sign(var)) wrt var: through a jump for "sign"."""
+def _sign_slope(varying: bool):
+    """`Program.derivative` wrt var of sign(var), or of sign(1)."""
     b = Program()
     x = b.var()
-    return b.derivative(b._push(kind, b.sign(x)) if kind != "abs" else b.abs(x), x)
+    return b.derivative(b.sign(x if varying else b.rat(1)), x)
 
 
 def _wide_range():
@@ -89,8 +89,8 @@ def _kurtosis(m2, enclosure=None):
         with mock.patch.object(constants, "_forms", return_value=forms):
             return constants._kurtosis("tanh", 1.0, False)
     real = constants._moment_bound
-    with mock.patch.object(constants, "_moment_bound", lambda fn, p, r, d=False: (
-            tuple(map(Fraction, enclosure)) if p == 2 else real(fn, p, r, d))):
+    with mock.patch.object(constants, "_moment_bound", lambda fn, p, *rest: (
+            tuple(map(Fraction, enclosure)) if p == 2 else real(fn, p, *rest))):
         return constants._kurtosis("tanh", 1.0, False)
 
 
@@ -99,7 +99,7 @@ PLANTS = {
                                               raises=DerivationError, core=True),
     "tensor_engine.constants:_kurtosis": (
         Plant(lambda: _kurtosis(0.0), lambda: _kurtosis(0.5), raises=DerivationError),
-        Plant(lambda: _kurtosis(None, ("-1/10", "1/2")), lambda: _kurtosis(None, ("39/100", "2/5")),
+        Plant(lambda: _kurtosis(None, ("-1/10", "1/2")), lambda: _kurtosis(None, ("197/500", "197/500")),
               raises=DerivationError, core=True)),
     "tensor_engine.gauss_quad:_request": (
         Plant(lambda: _fresh_request(5), lambda: _fresh_request(0), raises=gauss_quad.core.CoreError, core=True),
@@ -127,7 +127,7 @@ PLANTS = {
               raises=DerivationError, core=True),
         Plant(lambda: act_abs_bound("silu", 2.0 ** -40), lambda: act_abs_bound("silu", 1.0, 2.0 ** -10),
               raises=DerivationError, core=True)),
-    "tensor_engine.gauss_quad:Program._tangent": Plant(lambda: _slope_of("neg"), lambda: _slope_of("abs"),
+    "tensor_engine.gauss_quad:Program._tangent": Plant(lambda: _sign_slope(True), lambda: _sign_slope(False),
                                                        raises=gauss_quad.NoWeakDerivative),
     "tensor_engine.gauss_quad:_activation": Plant(lambda: gauss_quad._activation("sqrt", Program(), 0),
                                                   lambda: gauss_quad._activation("tanh", Program(), 0),
