@@ -109,8 +109,10 @@ lemma integrable_combo_sq (S : Finset ℕ) (v : ℕ → ℝ) {k : ℕ} {ν : Mea
     (hν : Programs.Measurable.PolyMoments ν) : Integrable (fun u => combo S v u ^ 2) ν := by
   refine hν.integrable ((measurable_combo S v k).pow_const 2).aestronglyMeasurable
     ⟨(∑ a ∈ S, |v a|) ^ 2, 2, fun u => ?_⟩
-  rw [abs_of_nonneg (sq_nonneg _), ← sq_abs]
-  calc |combo S v u| ^ 2 ≤ ((∑ a ∈ S, |v a|) * ‖u‖) ^ 2 :=
+  show |combo S v u ^ 2| ≤ _
+  rw [abs_of_nonneg (sq_nonneg _)]
+  calc combo S v u ^ 2 = |combo S v u| ^ 2 := (sq_abs _).symm
+    _ ≤ ((∑ a ∈ S, |v a|) * ‖u‖) ^ 2 :=
         pow_le_pow_left₀ (abs_nonneg _) (abs_combo_le S v u) 2
     _ ≤ (∑ a ∈ S, |v a|) ^ 2 * (1 + ‖u‖) ^ 2 := by
         rw [mul_pow]
