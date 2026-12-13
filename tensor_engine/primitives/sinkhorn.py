@@ -325,6 +325,8 @@ class Sinkhorn(Primitive):
 
         def backward(g):
             s = _cotangent(op, g)
+            if _row_constant(s):
+                return (_column_defect(sc, g, z, s, iters, eps, sigma),)
             ms_g, g_along = of_second(moments.backward(iters, eps, sigma, s), 0.0)
             abs_mean, kurt = None, 3.0                  # unread (`StepContext.reads`)
             if sc.reads(op.inputs[0], g):
@@ -412,6 +414,14 @@ SMALL_LOGITS = Stated(
     "P474's majorant and Gaussian-complement remainder) read at its midpoint")
 
 
+COPIED_COTANGENT = Stated(
+    "sub-damping Sinkhorn column defect",
+    "a cotangent constant along the rows of the Sinkhorn output (copied source streams) reaches its logits only "
+    "through the column sums' defect, certified (`sinkhorn_defect`, P477's referee) below an RMS read as 0 at the "
+    "first step (`Stat.below`); a parameter it reaches steps by at most (bound / eps)^k of a step under a transform "
+    "of sub-damping degree k >= 1, and its executed rounding residue is assumed below that eps too")
+
+
 def _logit_rms(op, x, sc) -> float:
     """sigma of logits P474's certificate covers (`SMALL_LOGITS`), else refused."""
     from .. import sinkhorn_moments as moments
@@ -436,6 +446,33 @@ def _cotangent(op, g):
         raise UnsupportedFirstStepError(op.kind, op, "an output gradient whose second moments over the entries are "
                                         "not derived")
     return g.along.second(CELLS)
+
+
+def _row_constant(s) -> bool:
+    """Whether the cotangent's second moments over the n x n entries (row-major) depend only on the entries' columns:
+    G_ij = c_j (copied source streams), which the logits see only through the column sums."""
+    import numpy as np
+    from ..sinkhorn_moments import STREAMS
+    cols = np.arange(STREAMS * STREAMS) % STREAMS
+    s = np.asarray(s, dtype=float)
+    return bool(np.all(s == s[np.ix_(cols, cols)]))
+
+
+def _column_defect(sc, g, z, s, iters: int, eps: float, sigma: float):
+    """The logits' gradient of a row-constant cotangent: the column sums' gradient, enclosed in an RMS of at most
+    sqrt(||S||_2 E max_j |g_j|^2) g.rms (`sinkhorn_defect`), read as 0 with that bound (`Stat.below`); its uses read
+    fully coherent, the largest their sum can be."""
+    import numpy as np
+    from ..sinkhorn_defect import gradient_moment
+    from ..step_constants import mapped_signal
+    from ..use_kernels import Uses
+    sc.state(COPIED_COTANGENT)
+    norm = float(np.max(np.abs(np.asarray(s, dtype=float)).sum(axis=1)))       # ||S||_2 <= ||S||_inf, S symmetric
+    bound = math.sqrt(norm * gradient_moment(iters, eps, sigma)) * g.rms
+    signal = mapped_signal(sc, g, z, lambda c: np.ones_like(np.asarray(c, dtype=float)), 1.0, None, 3.0)
+    coherent = Uses(np.ones_like(signal.uses.within), np.ones_like(signal.uses.across_matrix))
+    return replace(signal, rms=0.0, uses=coherent, rho=1.0, rho_across=1.0, along=None, radial=None, projected=True,
+                   oblique=False, below=bound)
 
 
 def _centred_cotangent(op, g) -> None:
