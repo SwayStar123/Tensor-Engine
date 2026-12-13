@@ -49,7 +49,7 @@ lemma Kc_nonneg (l : ℕ) : 0 ≤ Kc l := by
 lemma cmom_close (hb : 0 < b) (z : Fin b → ℝ) {τ : ℝ} (hτ0 : 0 ≤ τ) (hτ : τ ≤ 1) {l : ℕ}
     (hz : ∀ m ≤ l, |emom b z m - gmom m| ≤ τ) : |cmom b z l - gmom l| ≤ τ * Kc l := by
   rcases Nat.eq_zero_or_pos l with rfl | hl
-  · simp [cmom_zero hb, gmom_zero]
+  · simpa [cmom_zero hb, gmom_zero] using mul_nonneg hτ0 (Kc_nonneg 0)
   have he1 : |emom b z 1| ≤ τ := by
     simpa [gmom_one] using hz 1 hl
   have he1' : |emom b z 1| ≤ 1 := he1.trans hτ
@@ -90,7 +90,7 @@ lemma qemp_eq (hb : 0 < b) (d : ℕ) (x : ℝ) (z : Fin b → ℝ) :
   simp_rw [add_pow]
   rw [Finset.sum_comm, Finset.sum_div]
   refine Finset.sum_congr rfl fun m _ => ?_
-  rw [← Finset.mul_sum, ← Finset.sum_mul]
+  rw [← Finset.sum_mul, ← Finset.mul_sum]
   ring
 
 lemma qemp_error (hb : 0 < b) {d : ℕ} (hd : 2 ≤ d) (z : Fin b → ℝ) {τ : ℝ} (hτ : 0 ≤ τ)
