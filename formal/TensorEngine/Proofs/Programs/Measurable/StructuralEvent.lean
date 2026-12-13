@@ -27,25 +27,25 @@ def RateEvent (S : ∀ z, Set (Fin (D.N z) → Fin k → ℝ)) : Prop :=
 lemma RateEvent.biInter {ι : Type*} (Q : Finset ι) {S : ι → ∀ z, Set (Fin (D.N z) → Fin k → ℝ)}
     (h : ∀ j ∈ Q, RateEvent D k (S j)) : RateEvent D k fun z => ⋂ j ∈ Q, S j z := by
   refine ⟨fun z => Finset.measurableSet_biInter Q fun j hj => (h j hj).1 z,
-    (Design.Rate.sum Q fun j hj => (h j hj).2).mono fun z => ?_⟩
-  rw [Set.compl_iInter₂]
-  exact measure_biUnion_finset_le Q _
+    by
+      simp_rw [Set.compl_iInter₂]
+      exact D.rateClosed.biUnion Q (A := fun j z => (S j z)ᶜ) fun j hj => (h j hj).2⟩
 
 lemma RateEvent.inter {S₁ S₂ : ∀ z, Set (Fin (D.N z) → Fin k → ℝ)} (h₁ : RateEvent D k S₁)
     (h₂ : RateEvent D k S₂) : RateEvent D k fun z => S₁ z ∩ S₂ z :=
-  ⟨fun z => (h₁.1 z).inter (h₂.1 z), (h₁.2.add h₂.2).mono fun z => by
-    rw [Set.compl_inter]
-    exact measure_union_le _ _⟩
+  ⟨fun z => (h₁.1 z).inter (h₂.1 z), by
+    simp_rw [Set.compl_inter]
+    exact D.rateClosed.union h₁.2 h₂.2⟩
 
 variable (D k) in
 /-- **{m_z ≥ N}** is a rate event. -/
 lemma rateEvent_ge (N : ℕ) : RateEvent D k fun z => {_f | N ≤ D.m z} :=
-  ⟨fun _ => MeasurableSet.const _, D.rate_of_ge N (fun _ => prob_le_one) fun z hz => by simp [hz]⟩
+  ⟨fun _ => MeasurableSet.const _, Rate.FilterRate.of_ge D.m_pos N (fun _ => prob_le_one) fun z hz => by simp [hz]⟩
 
 variable (D k) in
 /-- **A condition holding eventually along F** is a rate event. -/
 lemma rateEvent_of_eventually {p : D.ι → Prop} (h : ∀ᶠ z in D.F, p z) : RateEvent D k fun z => {_f | p z} :=
-  ⟨fun _ => MeasurableSet.const _, D.rate_of_eventually (h.mono fun z hz => by simp [hz])⟩
+  ⟨fun _ => MeasurableSet.const _, Rate.FilterRate.of_eventually (h.mono fun z hz => by simp [hz])⟩
 
 lemma measurableSet_devEvent (z : D.ι) (o : D.O) {f : (Fin k → ℝ) → ℝ} (hf : Measurable f) (ε : ℝ) :
     MeasurableSet (devEvent D k z o f ε) :=

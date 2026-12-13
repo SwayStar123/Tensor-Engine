@@ -79,7 +79,7 @@ lemma gram_retained_coeff_tol (hL : ∀ j, MemLp (inp p.σ (P.freeze p) k j) 2 (
     exact ((le_add_of_nonneg_left (abs_nonneg _) : _ ≤ g Γ).trans_lt hclose).trans_le (min_le_right _ _)
 
 /-- A retained Gram and same-orientation coefficient cutoff is valid even at a zero pivot. -/
-lemma family_zero_coefficient_cutoff (hD : WindowRateAlgebra D) (hLift : ProfileRatesLift F D)
+lemma family_zero_coefficient_cutoff (hD : Rate.RateClosed D.rate) (hLift : ProfileRatesLift F D)
     (h : Valid P p q K) (hl : ActiveLimits P v p F K) (hk : k < K)
     (hb : FamilySeedRates P v p D q k) (S : WindowSupportFor (D := D) P v p q k)
     (ε : ℝ) (hε : 0 < ε) :

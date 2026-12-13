@@ -27,7 +27,7 @@ lemma step (h : CtrlData P b K) (hl : ActiveLimits P v unitScales F K) (hk : k <
     (hs : InvariantFor P v unitScales F ctrlGrowth (ctrlPolicy b) k) :
     InvariantFor P v unitScales F ctrlGrowth (ctrlPolicy b) (k+1) := by
   let D := WindowFamily.fixed (L := L) F
-  have hd : WindowRateAlgebra D := fixed_window_rate_algebra
+  have hd : Rate.RateClosed D.rate := rateClosed_profile F
   have hu : ProfileRatesLift F D := fixed_lifts_profile_rates
   have hb := h.seeds hd hk hs
   have hrow : (∃ S : WindowSupportFor (D := D) P v unitScales (ctrlPolicy b) (k+1),
@@ -62,7 +62,7 @@ lemma tails (h : CtrlData P b K) (hfan : ∀ j < K, P.normalizer v j = P.inputCl
   have hs : InvariantFor P v unitScales F ctrlGrowth (ctrlPolicy b) K :=
     active_prefix_of_steps active_empty (fun _ hk => h.step hl hk) K le_rfl
   exact family_matrix_terminal_rate (q := ctrlPolicy b) (p := unitScales) (v := v)
-    (fixed_window_rate_algebra (F := F)) h.borel c hf.1
-    (h.terminal fixed_window_rate_algebra le_rfl hs c hf) hs.2.2
+    (rateClosed_profile F) h.borel c hf.1
+    (h.terminal (rateClosed_profile F) le_rfl hs c hf) hs.2.2
 
 end TensorEngine.BorelFeedback.VarDim.CtrlData

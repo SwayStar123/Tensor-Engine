@@ -32,7 +32,7 @@ private lemma inputClass_eq_of_opposite {a b : ℕ} (h : cls P.mat P.tr a = oppC
 
 /-- The positive-window structural event uses the active fourth moment and the two
     seed Gram blocks before taking the positive rank update. -/
-lemma family_frame_window_event_of_seeds {D : WindowFamily C L} (hD : WindowRateAlgebra D)
+lemma family_frame_window_event_of_seeds {D : WindowFamily C L} (hD : Rate.RateClosed D.rate)
     (hLift : ProfileRatesLift F D) (h : WindowFacts P p q K) (hl : ActiveLimits P v p F K)
     (hk : k < K) {η : ℝ} (hη : 0 < η)
     (S : WindowSupportFor (D := D) (P := P) (p := p) (v := v) q k)
@@ -122,8 +122,8 @@ lemma family_frame_window_event_of_seeds {D : WindowFamily C L} (hD : WindowRate
     · simp only [Set.mem_setOf_eq,if_neg hz]
       exact prob_le_one
   have hRare : familyResRate D (fun z => familyRestrict (P := P) (p := p) (v := v) D q z k \ G z) := by
-    apply family_resRate_mono hD _ (family_resRate_union hD S.rare (family_resRate_union hD rS₁
-      (family_resRate_union hD rS₂ (family_resRate_union hD rS₄ (family_resRate_union hD hSmall hFail)))))
+    apply hD.subset _ (hD.union S.rare (hD.union rS₁
+      (hD.union rS₂ (hD.union rS₄ (hD.union hSmall hFail)))))
     rintro z E ⟨hR,hE⟩
     by_contra H'
     apply hE
@@ -264,7 +264,7 @@ lemma family_frame_window_event_of_seeds {D : WindowFamily C L} (hD : WindowRate
     fun _ _ h => h.1⟩
 
 /-- Positive conditional densities use the common frame event and require nonzero innovation. -/
-lemma family_positive_window_event_of_seeds {D : WindowFamily C L} (hD : WindowRateAlgebra D)
+lemma family_positive_window_event_of_seeds {D : WindowFamily C L} (hD : Rate.RateClosed D.rate)
     (hLift : ProfileRatesLift F D) (h : WindowFacts P p q K) (hl : ActiveLimits P v p F K)
     (hk : k < K) (hp : 0 < P.pivot p k)
     (S : WindowSupportFor (D := D) (P := P) (v := v) (p := p) q k)

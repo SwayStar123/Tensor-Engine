@@ -155,7 +155,7 @@ theorem exists_struct_event {k : ℕ} (hI : PrefixInvariant D T k) (hq : 0 < qSt
       ((hrelm s).comp ((measurable_pi_apply i).comp (GenX.measurable_resGen mat tr _ (D.meas z) k)))
         (MeasurableSet.singleton 0).compl
   have hS0 : RateEvent D k fun z => Ω z ∩ (Nrel z)ᶜ := by
-    refine ⟨fun z => (hΩm z).inter (hNm z).compl, hΩ.mono fun z => ?_⟩
+    refine ⟨fun z => (hΩm z).inter (hNm z).compl, D.rateClosed.mono (fun z => ?_) hΩ⟩
     have hsub : (Ω z ∩ (Nrel z)ᶜ)ᶜ ⊆ (Ω z)ᶜ ∪ (Ω z ∩ Nrel z) := fun f hf => by
       by_cases h : f ∈ Ω z
       · exact Or.inr ⟨h, by simpa [h] using hf⟩
@@ -215,12 +215,12 @@ theorem prefixEvent_succ {k : ℕ} (hI : PrefixInvariant D T k) : PrefixEvent D 
   have hint := hT.integrable_resStar_sq (k := k) hφm
   by_cases hq : 0 < qStar mat tr σ φ (limLaw mat tr σ φ θ k)
   · obtain ⟨S, J₀, ⟨hSm, hS⟩, hac, hgood⟩ := exists_struct_event hφm hT hI hq
-    refine ⟨fun z => initCol ⁻¹' S z, fun z => measurable_initCol _ k (hSm z), hS.mono fun z => ?_, fun z =>
+    refine ⟨fun z => initCol ⁻¹' S z, fun z => measurable_initCol _ k (hSm z), D.rateClosed.mono (fun z => ?_) hS, fun z =>
       restrictedAC_succ hφm (D.meas z) (D.rowWeighted z) (hSm z) subset_rfl (hac z) hint
         fun _ f hf => (hgood z f hf).1⟩
     rw [weightLaw_initCol_compl (hSm z)]
   obtain ⟨Ω, hΩm, hΩ, hac⟩ := hI.event
-  refine ⟨fun z => initCol ⁻¹' Ω z, fun z => measurable_initCol _ k (hΩm z), hΩ.mono fun z => ?_, fun z =>
+  refine ⟨fun z => initCol ⁻¹' Ω z, fun z => measurable_initCol _ k (hΩm z), D.rateClosed.mono (fun z => ?_) hΩ, fun z =>
     restrictedAC_succ hφm (D.meas z) (D.rowWeighted z) (hΩm z) subset_rfl (hac z) hint fun h => absurd h hq⟩
   rw [weightLaw_initCol_compl (hΩm z)]
 

@@ -70,7 +70,7 @@ lemma borel_tail_bounded_succ (h1 : OneOrientation mat tr) (hall : A.F = ⊤) (h
   let D := fun z (e : Fin (A.N z) → Fin (k+1) → ℝ) =>
     ∀ f, A.Adm o f → ∀ i, f (prefixRows A (k+1) z e i) = F f (prefixRows A k z (initCol e) i)
   by_cases hd : Typical A H (k+1) D
-  · refine ⟨_,(Cheap.add hd hp),fun z f hf had hl => ?_⟩
+  · refine ⟨_,(rateClosed_cheap A H).add hd hp,fun z f hf had hl => ?_⟩
     let T := devEvent A k z o (F f) η
     have hm := measurableSet_devEvent (D := A) (f := F f) z o (measurable_smoothStar hφ hf) η
     refine le_trans (measure_mono (t := {e | ¬ D z e} ∪ initCol ⁻¹' T) ?_)
@@ -103,7 +103,7 @@ lemma borel_tail_bounded_succ (h1 : OneOrientation mat tr) (hall : A.F = ⊤) (h
   have hcost := Cheap.exponential A hH (by
     unfold b
     positivity : 0 < b)
-  refine ⟨_,(hs.add hp).add hcost,fun z f hf had hl => ?_⟩
+  refine ⟨_,(rateClosed_cheap A H).add ((rateClosed_cheap A H).add hs hp) hcost,fun z f hf had hl => ?_⟩
   let U := ENNReal.ofReal (2*Real.exp (-(b*A.m z)))
   have : IsProbabilityMeasure (Limits.weightLaw (A.N z) k) := by
     unfold Limits.weightLaw
@@ -146,7 +146,7 @@ lemma borel_tail_remove_clip (hall : A.F = ⊤) (hH : H.Valid) {k : ℕ}
   have hw := cheap_window_tail hH (fun z => A.r z o) (fun z => A.m_le z o)
     (fun z => A.r_le z o) Y hY hY₀ ht W (hY.indicator hV) hW δ hδ (min_le_right _ _)
   obtain ⟨p,hp,hpred⟩ := (hbounded n).cost o hδ
-  refine ⟨_,(hS.add hp).add hw,fun z f hf hadm henv => ?_⟩
+  refine ⟨_,(rateClosed_cheap A H).add ((rateClosed_cheap A H).add hS hp) hw,fun z f hf hadm henv => ?_⟩
   let U := {u | (n:ℝ) < |f u|}
   let g := Uᶜ.indicator f
   have hU : MeasurableSet U := measurableSet_lt measurable_const hf.abs

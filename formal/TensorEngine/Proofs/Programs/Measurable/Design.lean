@@ -17,6 +17,39 @@ open scoped ENNReal Topology
 
 noncomputable section
 
+namespace TensorEngine.Rate.FilterRate
+
+variable {ι : Type*} {F : Filter ι} {m : ι → ℕ} {a : ι → ℝ≥0∞}
+
+/-- The exceptional set and fluctuation constant may depend on the moment order. -/
+lemma of_le_add_div_pow (h : ∀ s : ℕ, ∃ b, FilterRate F m b ∧ ∃ A : ℝ≥0∞, A ≠ ∞ ∧
+    ∀ z, a z ≤ b z + A / (m z : ℝ≥0∞)^s) : FilterRate F m a := by
+  intro s
+  obtain ⟨b,hb,A,hA,hAB⟩ := h s
+  obtain ⟨B,hB,hBt⟩ := hb s
+  exact ⟨B+A, ENNReal.add_ne_top.2 ⟨hB,hA⟩, hBt.mono fun z hz =>
+    (hAB z).trans ((add_le_add hz le_rfl).trans_eq ENNReal.add_div.symm)⟩
+
+lemma of_eventually (h : ∀ᶠ z in F, a z = 0) : FilterRate F m a :=
+  fun _ => ⟨0, ENNReal.zero_ne_top, h.mono fun z hz => by simp [hz]⟩
+
+lemma subset_eventually {Ω : ι → Type*} [∀ z, MeasurableSpace (Ω z)] {μ : ∀ z, Measure (Ω z)}
+    {A B : ∀ z, Set (Ω z)} (h : ∀ᶠ z in F, A z ⊆ B z) (hB : FilterRate F m fun z => μ z (B z)) :
+    FilterRate F m fun z => μ z (A z) :=
+  fun s => (hB s).imp fun _ ⟨hC,hb⟩ =>
+    ⟨hC, (h.and hb).mono fun _ hz => (measure_mono hz.1).trans hz.2⟩
+
+lemma of_ge (hm : ∀ z, 0 < m z) (N : ℕ) (h1 : ∀ z, a z ≤ 1) (h0 : ∀ z, N ≤ m z → a z = 0) :
+    FilterRate F m a := fun s => by
+  refine ⟨(N : ℝ≥0∞) ^ s, by simp, Eventually.of_forall fun z => ?_⟩
+  by_cases hz : N ≤ m z
+  · simp [h0 z hz]
+  · refine (h1 z).trans ((ENNReal.le_div_iff_mul_le (by simp [(hm z).ne']) (by simp)).2 ?_)
+    rw [one_mul]
+    exact_mod_cast pow_le_pow_left₀ (Nat.zero_le _) (not_le.1 hz).le s
+
+end TensorEngine.Rate.FilterRate
+
 namespace TensorEngine.Programs.Measurable
 
 open TensorEngine.Programs
@@ -142,12 +175,10 @@ open Classical in
 /-- The coordinates of window o, the others set to 0. -/
 def Design.mask {k : ℕ} (o : D.O) (u : Fin k → ℝ) : Fin k → ℝ := fun j => if D.oOut j = o then u j else 0
 
-/-- Failure probabilities bounded by C/m_zˢ eventually along F. -/
-def Design.RateAt (s : ℕ) (bad : D.ι → ℝ≥0∞) : Prop :=
-  ∃ C : ℝ≥0∞, C ≠ ∞ ∧ ∀ᶠ z in D.F, bad z ≤ C / (D.m z : ℝ≥0∞) ^ s
-
 /-- Failure probabilities O(m_z⁻ˢ) for every s, eventually along F. -/
-def Design.Rate (bad : D.ι → ℝ≥0∞) : Prop := ∀ s, D.RateAt s bad
+def Design.Rate := Rate.FilterRate D.F D.m
+
+lemma Design.rateClosed : Rate.RateClosed D.Rate := Rate.rateClosed_filterRate D.F D.m
 
 lemma Design.N_pos (z : D.ι) : 0 < D.N z :=
   ((D.m_pos z).trans_le (D.m_le z (D.oIn 0))).trans_le (D.r_le z _)
@@ -169,58 +200,6 @@ lemma Design.oIn_opp {t k : ℕ} (h : cls mat tr t = oppClass mat tr k) : D.oIn 
 
 lemma Design.oOut_opp {t k : ℕ} (h : cls mat tr t = oppClass mat tr k) : D.oOut t = D.oIn k := by
   rw [Design.oOut, Design.oIn, ← opp_of_opp mat tr h]
-
-variable {D}
-
-lemma Design.RateAt.mono {s : ℕ} {a b : D.ι → ℝ≥0∞} (h : ∀ z, a z ≤ b z) (hb : D.RateAt s b) : D.RateAt s a :=
-  let ⟨C, hC, hb⟩ := hb
-  ⟨C, hC, hb.mono fun z hz => (h z).trans hz⟩
-
-lemma Design.RateAt.add {s : ℕ} {a b : D.ι → ℝ≥0∞} (ha : D.RateAt s a) (hb : D.RateAt s b) :
-    D.RateAt s fun z => a z + b z :=
-  let ⟨A, hA, ha⟩ := ha
-  let ⟨B, hB, hb⟩ := hb
-  ⟨A + B, ENNReal.add_ne_top.2 ⟨hA, hB⟩, (ha.and hb).mono fun _ h =>
-    (add_le_add h.1 h.2).trans_eq ENNReal.add_div.symm⟩
-
-lemma Design.Rate.mono {a b : D.ι → ℝ≥0∞} (h : ∀ z, a z ≤ b z) (hb : D.Rate b) : D.Rate a :=
-  fun s => (hb s).mono h
-
-lemma Design.Rate.add {a b : D.ι → ℝ≥0∞} (ha : D.Rate a) (hb : D.Rate b) : D.Rate fun z => a z + b z :=
-  fun s => (ha s).add (hb s)
-
-lemma Design.Rate.sum {κ : Type*} (Q : Finset κ) {a : κ → D.ι → ℝ≥0∞} (h : ∀ j ∈ Q, D.Rate (a j)) :
-    D.Rate fun z => ∑ j ∈ Q, a j z := by
-  classical
-  induction Q using Finset.induction_on with
-  | empty => exact fun s => ⟨0, ENNReal.zero_ne_top, Eventually.of_forall fun _ => by simp⟩
-  | insert j Q hj ih =>
-    simp only [sum_insert hj]
-    exact (h j (mem_insert_self j Q)).add (ih fun i hi => h i (mem_insert_of_mem hi))
-
-/-- Probabilities that vanish eventually along F cost nothing. -/
-lemma Design.rate_of_eventually {a : D.ι → ℝ≥0∞} (h : ∀ᶠ z in D.F, a z = 0) : D.Rate a :=
-  fun _ => ⟨0, ENNReal.zero_ne_top, h.mono fun z hz => by simp [hz]⟩
-
-lemma Design.rateAt_ofReal (s : ℕ) (c : ℝ) {r : D.ι → ℕ} (hr : ∀ z, D.m z ≤ r z) :
-    D.RateAt s fun z => ENNReal.ofReal (c / r z ^ s) := by
-  refine ⟨ENNReal.ofReal c, ENNReal.ofReal_ne_top, Eventually.of_forall fun z => ?_⟩
-  have hr0 : (0 : ℝ) < r z := Nat.cast_pos.2 ((D.m_pos z).trans_le (hr z))
-  dsimp only
-  rw [ENNReal.ofReal_div_of_pos (by positivity), ENNReal.ofReal_pow hr0.le, ENNReal.ofReal_natCast]
-  exact ENNReal.div_le_div_left (pow_le_pow_left₀ (Nat.cast_nonneg _) (Nat.cast_le.2 (hr z)) s) _
-
-/-- Probabilities that vanish once m_z ≥ N₀ cost N₀ˢ/m_zˢ. -/
-lemma Design.rate_of_ge (N₀ : ℕ) {a : D.ι → ℝ≥0∞} (h1 : ∀ z, a z ≤ 1) (h0 : ∀ z, N₀ ≤ D.m z → a z = 0) :
-    D.Rate a := fun s => by
-  refine ⟨(N₀ : ℝ≥0∞) ^ s, by simp, Eventually.of_forall fun z => ?_⟩
-  by_cases hz : N₀ ≤ D.m z
-  · simp [h0 z hz]
-  · refine (h1 z).trans ((ENNReal.le_div_iff_mul_le (by simp [(D.m_pos z).ne']) (by simp)).2 ?_)
-    rw [one_mul]
-    exact_mod_cast pow_le_pow_left₀ (Nat.zero_le _) (not_le.1 hz).le s
-
-variable (D)
 
 /-- Same-class inputs: ip(x_a, x_b) = κ_a · the window average of x̃_a x̃_b over a's class window. -/
 lemma Design.ip_xin (z : D.ι) {k : ℕ} (G : Fin (D.N z) → Fin k → ℝ) {a b : ℕ} (hab : cls mat tr a = cls mat tr b) :

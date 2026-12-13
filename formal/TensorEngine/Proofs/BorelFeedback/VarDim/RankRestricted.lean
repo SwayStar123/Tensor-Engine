@@ -90,13 +90,9 @@ lemma restricted_box_corollaries {A : ∀ n : PosProfile C, Set (Draw M n)} (h :
     · exact Or.inl ⟨hxa,hx⟩
     · exact Or.inr hxa
   constructor
-  · intro hb ε hε s
-    obtain ⟨D,hD,hd⟩ := h ε hε s
-    obtain ⟨D',hD',hd'⟩ := hb s
-    refine ⟨D+D',ENNReal.add_ne_top.2 ⟨hD,hD'⟩, ?_⟩
-    filter_upwards [hd,hd'] with n hn hn'
-    rw [ENNReal.add_div]
-    simpa only [allDraws, Set.univ_inter] using (hsplit ε n).trans (add_le_add hn hn')
+  · intro hb ε hε
+    have hI := rateClosed_profile (Filter.principal (widthBox R))
+    exact hI.mono (fun n => by simpa only [allDraws, Set.univ_inter] using hsplit ε n) (hI.add (h ε hε) hb)
   · intro n hn hm ha ε hε
     obtain ⟨D,hD,hd⟩ := h ε hε 1
     have ht := ENNReal.Tendsto.const_div (ENNReal.tendsto_nat_nhds_top.comp hm) (Or.inr hD)

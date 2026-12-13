@@ -53,7 +53,8 @@ lemma JointTests.fixed (h : JointTests A β d B k Z) (hβ : (TailScale.power β)
         (h₂ hn) (h₁ hl)
     exact (he.and ((Typical.large A k hβ L).and (Typical.large A k hβ N))).mono
       fun _ _ he => he.1 he.2.1 he.2.2
-  refine Cheap.mono (hq.and hc) fun z => measure_mono fun e he hgood => ?_
+  apply (rateClosed_cheap A (.power β)).subset _ (hq.and hc)
+  intro z e he hgood
   let y := winAvg (A.r z o) (fun i => f (prefixRows A k z e i))
   let a := Z (A.factors z) f
   let b := ∫ u, f u ∂limLaw mat tr σ φ θ k

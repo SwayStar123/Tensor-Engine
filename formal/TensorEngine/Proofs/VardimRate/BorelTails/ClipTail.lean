@@ -15,26 +15,6 @@ variable {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {σ : ℕ → ℝ}
     {φ : (k : ℕ) → (Fin k → ℝ) → ℝ} {θ : ℕ → ℝ} {A : Design mat tr σ φ θ}
     {H : TailScale}
 
-lemma Cheap.mono {f g : A.ι → ℝ≥0∞} (h : Cheap A H f) (hle : ∀ z, g z ≤ f z) :
-    Cheap A H g := by
-  obtain ⟨K,hK,a,ha,he⟩ := h
-  exact ⟨K,hK,a,ha,he.mono fun z hz => (hle z).trans hz⟩
-
-lemma Cheap.add {f g : A.ι → ℝ≥0∞} (hf : Cheap A H f) (hg : Cheap A H g) :
-    Cheap A H fun z => f z + g z := by
-  obtain ⟨K,hK,a,ha,he⟩ := hf
-  obtain ⟨L,hL,b,hb,he'⟩ := hg
-  refine ⟨K+L, by positivity, min a b, lt_min ha hb, ?_⟩
-  filter_upwards [he,he'] with z hz hz'
-  have hp := H.nonneg (Nat.cast_nonneg (α := ℝ) (A.m z))
-  refine (add_le_add hz hz').trans ?_
-  rw [← ENNReal.ofReal_add (by positivity) (by positivity), add_mul]
-  exact ENNReal.ofReal_le_ofReal (add_le_add
-    (mul_le_mul_of_nonneg_left (Real.exp_le_exp.2
-      (neg_le_neg (mul_le_mul_of_nonneg_right (min_le_left _ _) hp))) hK.le)
-    (mul_le_mul_of_nonneg_left (Real.exp_le_exp.2
-      (neg_le_neg (mul_le_mul_of_nonneg_right (min_le_right _ _) hp))) hL.le))
-
 /-- Uniform integrability of a single integrable envelope at integer cutoffs. -/
 lemma cutoff_mean {Ω : Type} [MeasurableSpace Ω] {μ : Measure Ω}
     {f : Ω → ℝ} (hf : Measurable f) (hi : Integrable f μ) {δ : ℝ} (hδ : 0 < δ) :

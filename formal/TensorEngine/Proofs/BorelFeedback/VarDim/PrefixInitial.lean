@@ -13,30 +13,21 @@ variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K k : ℕ}
 variable {P : Program C M L} {v : Convention} {p : Scales} {F : Filter (PosProfile C)}
 variable {q : StagePolicy L}
 
-/-- An empty exceptional event satisfies every-order bounds. -/
-private lemma resRate_empty {j : ℕ} {A : ∀ n : PosProfile C, Set (Fin (Width n) → Row j)}
-    (h : ∀ n, A n = ∅) : resRate F A := by
-  intro s
-  refine ⟨0, ENNReal.zero_ne_top, Filter.Eventually.of_forall fun n => ?_⟩
-  change Limits.weightLaw (Width n) j (A n) ≤ _
-  rw [h n, measure_empty]
-  exact bot_le
-
 private lemma classPosLaw_zero (c : C) :
     classPosLaw P p 0 c = Measure.dirac (pick (classPos P p 0 c) (Fin.elim0 : Row 0)) := by
   unfold classPosLaw
   change (Measure.dirac (Fin.elim0 : Row 0)).map (pick (classPos P p 0 c)) = _
   rw [Measure.map_dirac]
 
-private lemma family_resRate_empty {D : WindowFamily C L} (hD : WindowRateAlgebra D)
+private lemma family_resRate_empty {D : WindowFamily C L} (hD : Rate.RateClosed D.rate)
     {j : ℕ} {A : ∀ z : D.Index, Set (Fin (Width (D.profile z)) → Row j)}
     (h : ∀ z, A z = ∅) : familyResRate D A := by
-  apply hD.mono _ hD.zero
+  apply hD.of_eq_zero
   intro z
   rw [h z,measure_empty]
 
 /-- The empty support event is universal and its reconstruction is the unique empty row. -/
-lemma family_empty_support {D : WindowFamily C L} (hD : WindowRateAlgebra D) (q : StagePolicy L) :
+lemma family_empty_support {D : WindowFamily C L} (hD : Rate.RateClosed D.rate) (q : StagePolicy L) :
     ∃ S : WindowSupportFor (D := D) (P := P) (v := v) (p := p) q 0,
       ReconstructionFor (D := D) (P := P) (v := v) (p := p) q S := by
   have hr (z : D.Index) : familyRestrict (P := P) (p := p) (v := v) D q z 0 = Set.univ := by
@@ -88,7 +79,7 @@ lemma family_empty_support {D : WindowFamily C L} (hD : WindowRateAlgebra D) (q 
         hε.not_ge, Set.setOf_false]
 
 /-- Every reduced test agrees exactly with its mean on the empty prefix. -/
-lemma family_empty_reduced {D : WindowFamily C L} (hD : WindowRateAlgebra D)
+lemma family_empty_reduced {D : WindowFamily C L} (hD : Rate.RateClosed D.rate)
     (T : (j : ℕ) → (Row j → ℝ) → Prop) (q : StagePolicy L) :
     FamilyReducedRates (D := D) (P := P) (v := v) (p := p) T q 0 := by
   intro c g hm hg ε hε
@@ -100,7 +91,7 @@ lemma family_empty_reduced {D : WindowFamily C L} (hD : WindowRateAlgebra D)
   simp [he, winAvg_const ((D.profile z).2 c) (le_outerWidth (D.profile z).1 c), integral_dirac, hε.not_ge]
 
 /-- Empty rows are exact under any seed law; only the deterministic initial scalar block remains. -/
-lemma family_empty_of_scalars {D : WindowFamily C L} (hD : WindowRateAlgebra D)
+lemma family_empty_of_scalars {D : WindowFamily C L} (hD : Rate.RateClosed D.rate)
     {T : (j : ℕ) → (Row j → ℝ) → Prop}
     (hs : FamilyScalarRates (D := D) (P := P) (v := v) (p := p) q 0) :
     FamilyInvariant (D := D) (P := P) (v := v) (p := p) T q 0 :=
@@ -111,7 +102,7 @@ lemma active_empty_uniform (h : Valid P p q K) {J : Finset (Fin L)} {B : Set (Ro
     (hseed : InitialSeedSlots P J x₀) :
     FamilyInvariant (D := WindowFamily.seeded F J B x₀) (P := P) (v := v) (p := p)
       (fun _ => PolyBounded) q 0 :=
-  family_empty_of_scalars (seeded_window_rate_algebra J B x₀) (uniform_stageZero_scalar_rates h hseed)
+  family_empty_of_scalars (rateClosed_uniformSeed F B x₀) (uniform_stageZero_scalar_rates h hseed)
 
 /-- The ordinary initial scalar block is the empty-slot instance of stage-zero continuity. -/
 lemma window_scalars_at_zero (n : PosProfile C) (G : Fin (Width n) → Row 0) :
@@ -122,9 +113,9 @@ lemma window_scalars_at_zero (n : PosProfile C) (G : Fin (Width n) → Row 0) :
 
 /-- Empty G-prefix and the initial scalar block. -/
 lemma active_empty {T : (d : ℕ) → (Row d → ℝ) → Prop} : InvariantFor P v p F T q 0 := by
-  apply family_empty_of_scalars fixed_window_rate_algebra
+  apply family_empty_of_scalars (rateClosed_profile F)
   intro ε hε
-  apply resRate_empty
+  apply family_resRate_empty (D := WindowFamily.fixed (L := L) F) (rateClosed_profile F)
   intro n
   ext E
   change (E ∈ restrict P v p q n 0 ∧

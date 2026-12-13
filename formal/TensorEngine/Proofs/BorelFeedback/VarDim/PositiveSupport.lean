@@ -105,7 +105,7 @@ lemma family_positive_window_ac (h : WindowFacts P p q K) (hk : k < K) (hp : 0 <
     exact hb
 
 /-- A positive step keeps the earlier Borel event and intersects the next rank event. -/
-def family_positive_extended_support (hD : WindowRateAlgebra D) (h : WindowFacts P p q K)
+def family_positive_extended_support (hD : Rate.RateClosed D.rate) (h : WindowFacts P p q K)
     (hk : k < K) (hp : 0 < P.pivot p k)
     {S : WindowSupportFor (D := D) P v p q k} (T : FamilyPositiveWindow D P v p q k)
     (hT : ∀ n, T.event n ⊆ S.good n) : WindowSupportFor (D := D) P v p q (k+1) := by
@@ -114,7 +114,7 @@ def family_positive_extended_support (hD : WindowRateAlgebra D) (h : WindowFacts
   refine ⟨A,fun n => ((measurable_initCol (Width (D.profile n)) k) (T.measurable n)).inter
     (measurableSet_family_restrict D hB (Nat.succ_le_iff.2 hk) n),
     fun _ => Set.inter_subset_right,?_,?_⟩
-  · apply family_resRate_mono hD _ (family_resRate_init hD T.rare)
+  · apply hD.subset _ (family_resRate_init hD T.rare)
     intro n E hE
     exact ⟨family_restrict_init D n hE.1,fun hn => hE.2 ⟨hn,hE.1⟩⟩
   · intro n c N hN h0 i
@@ -124,7 +124,7 @@ def family_positive_extended_support (hD : WindowRateAlgebra D) (h : WindowFacts
 
 /-- The exact part of hybrid reconstruction is preserved under a newly live coordinate. -/
 lemma family_positive_hybrid_exact_reconstruction {dead : Set ℕ} {b : Coefficients L}
-    (hD : WindowRateAlgebra D) (h : WindowFacts P p (.hybrid dead b) K) (hk : k < K) (hp : 0 < P.pivot p k)
+    (hD : Rate.RateClosed D.rate) (h : WindowFacts P p (.hybrid dead b) K) (hk : k < K) (hp : 0 < P.pivot p k)
     {S : WindowSupportFor (D := D) P v p (.hybrid dead b) k} (hS : ReconstructionFor (D := D) P v p (.hybrid dead b) S)
     (T : FamilyPositiveWindow D P v p (.hybrid dead b) k) (hT : ∀ n, T.event n ⊆ S.good n) :
     let S' := family_positive_extended_support hD h hk hp T hT
@@ -174,7 +174,7 @@ lemma family_positive_hybrid_exact_reconstruction {dead : Set ℕ} {b : Coeffici
     exact h.trans (Finset.sum_congr rfl fun a ha => by rw [he a ((mem_retained_iff.1 ha).1.trans hj').le])
 
 /-- The event-restricted linear surrogate extends by a live block without changing old residuals. -/
-lemma family_positive_restricted_reconstruction (hD : WindowRateAlgebra D)
+lemma family_positive_restricted_reconstruction (hD : Rate.RateClosed D.rate)
     (h : WindowFacts P p .restricted K) (hk : k < K) (hp : 0 < P.pivot p k)
     {S : WindowSupportFor (D := D) P v p .restricted k} (hS : ReconstructionFor (D := D) P v p .restricted S)
     (T : FamilyPositiveWindow D P v p .restricted k) (hT : ∀ n, T.event n ⊆ S.good n) :
@@ -255,7 +255,7 @@ lemma family_positive_restricted_reconstruction (hD : WindowRateAlgebra D)
     exact (embed_all_picks _ _ _).symm
   · intro ε hε
     have hOld := family_resRate_init hD (hRate ε hε)
-    apply family_resRate_mono hD _ hOld
+    apply hD.subset _ hOld
     intro n E hE
     refine ⟨family_restrict_init D n hE.1,?_⟩
     let A₀ := A n (fun j => GenX.restrRow (Nat.sub_le k 1) (initCol E j))
@@ -276,7 +276,7 @@ lemma family_positive_restricted_reconstruction (hD : WindowRateAlgebra D)
             _ = _ := by simp [A₀])))
 
 /-- Append the new live coordinate without changing the old exact or empirical singular map. -/
-lemma family_positive_window_reconstruction (hD : WindowRateAlgebra D) (h : WindowFacts P p q K)
+lemma family_positive_window_reconstruction (hD : Rate.RateClosed D.rate) (h : WindowFacts P p q K)
     (hk : k < K) (hp : 0 < P.pivot p k)
     {S : WindowSupportFor (D := D) P v p q k} (hS : ReconstructionFor (D := D) P v p q S)
     (T : FamilyPositiveWindow D P v p q k) (hT : ∀ n, T.event n ⊆ S.good n) :
@@ -287,7 +287,7 @@ lemma family_positive_window_reconstruction (hD : WindowRateAlgebra D) (h : Wind
     refine ⟨family_positive_hybrid_exact_reconstruction hD h hk hp hS T hT,?_⟩
     intro c q hq ε hε
     have hR := family_resRate_init hD (hS.2 c q hq ε hε)
-    apply family_resRate_mono hD _ hR
+    apply hD.subset _ hR
     intro n E hE
     have hEg (i : Fin (Width (D.profile n))) :
         (∑ j ∈ P.deadAt p dead k, if P.outputClass j = c then
@@ -303,7 +303,7 @@ lemma family_positive_window_reconstruction (hD : WindowRateAlgebra D) (h : Wind
     simpa only [Set.mem_preimage, Set.mem_setOf_eq, hEg] using hE
 
 /-- Conditional row densities extend restricted AC, and the old reconstruction is unchanged. -/
-lemma family_positive_window_support (hD : WindowRateAlgebra D) (h : WindowFacts P p q K)
+lemma family_positive_window_support (hD : Rate.RateClosed D.rate) (h : WindowFacts P p q K)
     (hk : k < K) (hp : 0 < P.pivot p k)
     {S : WindowSupportFor (D := D) P v p q k} (hS : ReconstructionFor (D := D) P v p q S)
     (T : FamilyPositiveWindow D P v p q k) (hT : ∀ n, T.event n ⊆ S.good n) :

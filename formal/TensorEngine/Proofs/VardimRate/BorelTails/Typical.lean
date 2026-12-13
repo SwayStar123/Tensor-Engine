@@ -24,12 +24,12 @@ namespace Typical
 variable {P Q : ∀ z, (Fin (A.N z) → Fin k → ℝ) → Prop}
 
 lemma mono (hp : Typical A H k P) (h : ∀ z e, P z e → Q z e) : Typical A H k Q :=
-  Cheap.mono hp fun z => measure_mono fun e => mt (h z e)
+  (rateClosed_cheap A H).subset (fun z e => mt (h z e)) hp
 
 lemma and (hp : Typical A H k P) (hq : Typical A H k Q) :
     Typical A H k fun z e => P z e ∧ Q z e := by
-  refine (Cheap.add hp hq).mono fun z => le_trans (measure_mono ?_) (measure_union_le _ _)
-  exact fun _ h => not_and_or.mp h
+  have hI := rateClosed_cheap A H
+  exact hI.subset (fun _ _ h => not_and_or.mp h) (hI.union hp hq)
 
 lemma of_eventually (h : ∀ᶠ z in A.F, ∀ e, P z e) : Typical A H k P := by
   refine ⟨1,one_pos,1,one_pos,?_⟩
@@ -38,12 +38,9 @@ lemma of_eventually (h : ∀ᶠ z in A.F, ∀ e, P z e) : Typical A H k P := by
 
 lemma all_finset {ι : Type} (s : Finset ι) {P : ι → ∀ z, (Fin (A.N z) → Fin k → ℝ) → Prop}
     (h : ∀ i ∈ s, Typical A H k (P i)) : Typical A H k (fun z e => ∀ i ∈ s, P i z e) := by
-  classical
-  induction s using Finset.induction_on with
-  | empty => exact of_eventually (Eventually.of_forall fun _ _ => by simp)
-  | @insert i s hi ih =>
-    exact ((h i (mem_insert_self _ _)).and (ih (fun l hl => h l (mem_insert_of_mem hl)))).mono
-      fun _ _ h => by simpa using h
+  apply (rateClosed_cheap A H).subset _ ((rateClosed_cheap A H).biUnion s
+    (A := fun i z => {e | ¬ P i z e}) h)
+  exact fun _ _ he => Set.mem_iUnion₂.2 (by simpa only [Set.mem_ofPred_eq, not_forall, Classical.not_imp] using he)
 
 lemma measurable (hp : Typical A H k P) :
     ∃ S : ∀ z, Set (Fin (A.N z) → Fin k → ℝ),
@@ -60,7 +57,7 @@ end Typical
 lemma Typical.init {P : ∀ z, (Fin (A.N z) → Fin k → ℝ) → Prop} (hp : Typical A H k P) :
     Typical A H (k+1) fun z e => P z (initCol e) := by
   obtain ⟨S,hm,hc,hs⟩ := hp.measurable
-  refine hc.mono fun z => ?_
+  refine (rateClosed_cheap A H).mono (fun z => ?_) hc
   rw [← weightLaw_initCol_compl (hm z)]
   exact measure_mono fun e => mt (hs z (initCol e))
 
