@@ -13,6 +13,7 @@ import TensorEngine.Proofs.BorelFeedback.VarDim.Companion
 import TensorEngine.Proofs.BorelFeedback.VarDim.MomentFreeRank
 import TensorEngine.Proofs.BorelFeedback.VarDim.RankContinuity
 import TensorEngine.Proofs.Programs.Measurable.GramStability
+import TensorEngine.Proofs.Programs.Measurable.RankStability
 import TensorEngine.Proofs.TPCor.BorelMaster
 import TensorEngine.Proofs.TPCor.BorelZInit
 

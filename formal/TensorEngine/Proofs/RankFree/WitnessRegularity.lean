@@ -111,7 +111,7 @@ lemma oscillation_of_modulus {k l p : ℕ} {f : Kernel k l} {ν : Measure (Row k
 lemma dirFlat_zero_of_ones {M K L : ℕ} (P : Program M K L)
     (h : ∀ n (W : Draw M n), GenX.xin P.input (P.rows K n W) 0 = fun _ => 1) : P.dirFlat 0 := by
   intro r hr
-  refine ⟨1, Rate.FastRate.mono (fun n hn => ?_) Rate.FastRate.zero⟩
+  refine ⟨1, Rate.FastRate.mono (fun n hn => ?_) Rate.rateClosed_fastRate.zero⟩
   have he : {W : Draw M n | 1 < StableDeg.mom (2 * r) (gsDir (cls P.mat P.tr)
       (GenX.xin P.input (P.rows K n W)) 0)} = ∅ := by
     apply Set.eq_empty_iff_forall_notMem.mpr

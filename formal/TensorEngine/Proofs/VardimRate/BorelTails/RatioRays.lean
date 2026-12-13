@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.VardimRate.BorelBox
+import TensorEngine.Proofs.VardimRate.BorelLocal
 import TensorEngine.Proofs.VardimRate.BorelTails.JointTests
 
 open Filter MeasureTheory Finset

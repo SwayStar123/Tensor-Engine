@@ -1985,9 +1985,10 @@ network form is restated for every MLP instance, batch programs included (`*_net
   1/(p+1) (`attention_init_uniform`). Numeric: the limit scores are still 0 after one SGD step and nonzero after two
   (dP_0 is a contraction of independent Gaussians), so W_Q / W_K reach the engine's maximal-update envelope one step
   late (step 1 and 2 proved for any tokens: `attention_step2_tokens`). Adam: outputs, scores, attention weights and
-  attendBackP converge for every S, d, T, tokens and loss with Lipschitz ℓ' under `Prog.Reg` alone (`attention_adam_limit`, T2
-  below); the step-1 output has the sign of −η⟨x_0, k_0⟩ (`attention_adam_step1_output_sign`). Not covered: S → ∞ (the −keys reading assumes spread attention); several heads with a
-  trained embedding at step 2: `heads_step2_tokens`
+  attendBackP converge for every S, d, T, tokens and loss with Lipschitz ℓ' under `AsNet.Reg` alone
+  (`attention_adam_limit`, T2 below); the step-1 output has the sign of −η⟨x_0, k_0⟩
+  (`attention_adam_step1_output_sign`). Not covered: S → ∞
+  (the −keys reading assumes spread attention); several heads with a trained embedding at step 2: `heads_step2_tokens`
 
 ## L4 — round 5: pre-norm blocks, several heads, a trained embedding
 Width-only limits as in round 4 (Gaussian initialization and executed ops; no iid-network-law corollaries here).
@@ -2172,13 +2173,13 @@ T2 (attention):
   Under `0 ≤ β₁ < 1`, `0 < β₂ < 1`, and supplied positive epsilon, `attention_adam_rank_s_outer`,
   `attention_adam_matrix_invariant`, `attention_adam_run_executed`, and `attention_adam_weights_rank_s` prove the
   finite-width matrix-action, recurrence, complete-history, and rank-S weight identities. The associated rank-S map is
-  bounded and Lipschitz for positive epsilon. Task 12: the outer-event GenX program and its execution induction
-  (`attention_adam_t_steps_executed`, engine μP Adam rates), consistent outer functions (`attention_adam_outer_consistent`),
-  and the limit of outputs, scores, attention weights and attendBackP for every S, d, T, tokens (dependent included)
-  and loss with Lipschitz ℓ' under `Prog.Reg` only (`attention_adam_limit`): the executed program is compared with the frozen
-  ideal program (inputs read the limit moments `Prog.mStar`), moment-free and so with no rank hypothesis
-  (`Prog.good_all`). The moment-reading ideal program is not rank stable for S ≥ 2: a step-1 W_O pivot is 0 in the
-  limit (`attention_adam_step1_pivot_vanishes`). Sign law: η⟨x_0, k_0⟩ f*_10 < 0, witnessed at every S
+  bounded and Lipschitz for positive epsilon. The attention network is an `AdamNet.Net` (`AttentionAdam/NetDefs.lean`);
+  its executed run is the net's (`AsNet.toIR_run`). Consistent outer functions (`attention_adam_outer_consistent`) and
+  the limit of outputs, scores, attention weights and attendBackP for every S, d, T, tokens (dependent included) and
+  loss with Lipschitz ℓ' under `AsNet.Reg` only, embedding untrained (`attention_adam_limit`): the generic AdamNet
+  limit compares the executed program with the frozen ideal program (inputs read the limit moments), moment-free and so with no rank hypothesis. The moment-reading ideal
+  program is not rank stable: its step-1 W_O pivots of two positions are never both nonzero, in any order
+  (`attention_adam_step1_pivot_vanishes`). Sign law: η⟨x_0, k_0⟩ f*_10 < 0, witnessed at every S
   (`attention_adam_step1_output_sign`). Row averages of every executed field, Q/K/V/A/Y/v and n·backward signals
   (`attention_adam_avg_limit`), and both under the iid network law (`attention_adam_network_law`, `attnLawD`).
   Caveats: ε > 0; degree-1 tests and moments.
@@ -2858,8 +2859,8 @@ forward-only reuse, one forward/backward pair per matrix and fresh matrices foll
   AdamBatch's `run_toIR`). For relu with a trained gain the shared gain g_t moves with every example's backward
   coordinate, so earlier same-step forward inputs move along every candidate coordinate; missing is a no-atom argument
   for h2*_(t,b) that avoids a fresh Cholesky coordinate (cf. the ξ_d-section argument under Adam + ReLU above).
-- **Unify the Adam program forks onto `AdamNet`** (task 44's generic IR, the target; `AdamBatch` ported; not yet:
-  `Programs/Adam`, `NormAdam`, `AttentionAdam`: `Consistent` up to 79% identical; `zV`, `PairHyp`,
+- **Unify the Adam program forks onto `AdamNet`** (task 44's generic IR, the target; `AdamBatch` and `AttentionAdam` ported; not yet:
+  `Programs/Adam`, `NormAdam`: `Consistent` up to 79% identical; `zV`, `PairHyp`,
   `pw_idealZ`, `KinksBelow`, `kinkFree_step_iff` / `NullTop`, `genPW_rowF/G`, `piv_all` ×3, the rowF / rowG by-cases)
   and the `InProb` `ToZero` / `ToConst` / `SCl` against the `CvP` algebra. Pre-existing forks; the relu work added
   `RowPW` to each.

@@ -54,7 +54,7 @@ lemma extLocal_of_readoutOnly (θ₀ : Fin l → ℝ) (hA : ClassALoc p) :
 
 variable {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ}
 
-lemma resampledRank_rate (hI : RateIdeal I s) (hA : ClassALoc p)
+lemma resampledRank_rate (hI : RateClosed I) (hA : ClassALoc p)
     {k : ℕ} (hk : k ≤ p.K) (hP : p.pivots I k) :
     I (fun n => Limits.weightLaw n k (resampledRank (p.withReadoutParam (0 : Fin 0 → ℝ)) 0 k n)) := by
   let e := p.withReadoutParam (0 : Fin 0 → ℝ)

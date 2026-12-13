@@ -190,15 +190,15 @@ _ROW = "Programs.gvarsT mat tr σ φ n K {0} i"
 NETSOR_MEASURABLE_RANK_STABILITY = Claim(
     name="netsor_measurable_rank_stability",
     used_by=("No rule reads it: TP3's rank stability (`thm:rankstabilitymain` [PS:129-130]) and zero stability "
-             "(`lemma:zerofunStability` [P:2395], via `netsor_measurable_master_rate`) for the Borel polynomially "
+             "(`lemma:zerofunStability` [P:2395], via exact reconstruction) for the Borel polynomially "
              "bounded φ of `netsor_measurable_master_rate` on NETSOR⊤, beyond the pseudo-Lipschitz φ and continuous y, f_i of "
              "`netsor_rank_stability_general`"),
     statement=("Zero stability with C independent of f (f needs no measurability or growth bound), at rate "
                "n⁻ˢ and eventually a.s. under any coupling. TP3's rank stability is f = y − Σ_j b_j y^j, each "
                "vector a function of the G-row; μ_K is the law of TP3's Z "
-               "(`netsor_measurable_zdot_identification`). On the prefix event, restricted "
-               "absolute continuity (5.2) keeps every row out of a μ_K-null Borel set containing {f ≠ 0}; first "
-               "Borel–Cantelli."),
+               "(`netsor_measurable_zdot_identification`). Restricted absolute continuity on positive-pivot "
+               "coordinates and exact reconstruction keep every row out of a μ_K-null Borel set containing "
+               "{f ≠ 0} on the prefix event; first Borel–Cantelli."),
     terms=(),
     lean_identity=f"""
 ∀ {{M : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ),
@@ -230,9 +230,8 @@ NETSOR_MEASURABLE_GRAM_RANK_STABILITY = Claim(
                "images; TP3's part (2) is `netsor_measurable_rank_stability` with f = ψ_i − Σ_j F_ij ψ_j "
                "(E f² = 0). For Borel ψ without growth bounds, the constant branch of "
                "`borel_feedback_rank_stability` uses the a.e. relation kernel instead: K* need not be finite. "
-               "The inclusion ker K* ⊆ ker K_n follows by "
-               "zero stability of Σ_a (v_aᵀψ)² over a basis v_a of ker K*; ker K_n ⊆ ker K* once K_n is entrywise "
-               "close to K* (`netsor_measurable_master_rate` on ψ_aψ_b)."),
+               "The square, moment-free instance of the constant branch gives the empirical kernel. "
+               "Square integrability identifies the a.e. relation space with ker K*."),
     terms=(),
     lean_identity=f"""
 ∀ {{M : ℕ}} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ),

@@ -117,16 +117,9 @@ lemma scalar_cube_fast {k : ℕ} (h : P.scalarCv Rate.FastRate k) {ρ : ℝ} (h�
     Rate.FastRate fun n => matsLaw M n {W |
       ρ < ‖(fun l : Fin (count L P.stage k) => P.emp (P.rows k n W) l) -
         (fun l : Fin (count L P.stage k) => P.star k l)‖} := by
-  let c : Row (count L P.stage k) := fun l => P.star k l
-  let θ (n : ℕ) (W : Draw M n) : Row (count L P.stage k) := fun l => P.emp (P.rows k n W) l
-  have hc := Mode.fast.cv_map_tuple θ c (fun j => h j j.isLt) (fun a => ‖a - c‖)
-    ((continuous_id.sub continuous_const).norm.continuousAt)
-  apply Rate.FastRate.mono _ (hc ρ hρ)
-  intro n _
-  apply measure_mono
-  intro W hW
-  change ρ < ‖θ n W - c‖ at hW
-  change ρ ≤ |‖θ n W - c‖ - ‖c - c‖|
-  simpa only [sub_self, norm_zero, sub_zero, abs_of_nonneg (norm_nonneg _)] using hW.le
+  have hc := Rate.CvI.norm_pi Rate.rateClosed_fastRate fun j : Fin (count L P.stage k) => h j j.isLt
+  refine Rate.rateClosed_fastRate.subset (fun n W hW => ?_) (hc ρ hρ)
+  simp only [Set.mem_ofPred_eq, sub_zero, abs_of_nonneg (norm_nonneg _)]
+  exact le_of_lt hW
 
 end TensorEngine.Programs.RankFree

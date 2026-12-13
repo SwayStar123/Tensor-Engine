@@ -3,6 +3,7 @@
 import TensorEngine.Proofs.AdamBatch.NetRun
 import TensorEngine.Proofs.AdamNet.Limit
 import TensorEngine.Proofs.AdamNet.Meas
+import TensorEngine.Proofs.NetLaw.Transport
 
 open Finset MeasureTheory
 

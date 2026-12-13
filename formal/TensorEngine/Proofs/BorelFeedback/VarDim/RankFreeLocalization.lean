@@ -184,24 +184,20 @@ lemma rankfree_increment_window {F : Filter (PosProfile C)} (c : C)
     rw [winAvg_self, winAvg_eq (J n)]
   intro ε hε
   have hR := rankfree_increment_transfer (D₀ := D) (S := S) (R := fun _ => Set.univ)
-    (fixed_window_rate_algebra (F := F)) (ν := P.classLaw p k c) (θ := (P.pop p k).θ)
+    (rateClosed_profile F) (fun _ => MeasurableSet.univ) (ν := P.classLaw p k c) (θ := (P.pop p k).θ)
     (fun f hm hp δ hδ => by
       have ht := hmom f hm hp δ hδ
       simp only [S,Set.univ_inter]
       simp only [← hCrop] at ht
       exact ht)
     (fun N hN hn => by
-      apply (fixed_window_rate_algebra (F := F) (L := L)).mono _ (hnull N hN hn)
-      intro n
-      apply measure_mono
-      rintro W ⟨_,hw⟩
+      apply (rateClosed_profile F).subset _ (hnull N hN hn)
+      rintro n W ⟨_,hw⟩
       obtain ⟨i,hi⟩ := Set.mem_iUnion.1 hw
       exact ⟨Fin.castLE (J n) i,i.isLt,hi⟩)
     (fun δ hδ => by
-      apply (fixed_window_rate_algebra (F := F) (L := L)).mono _ (hθ δ hδ)
-      intro n
-      apply measure_mono
-      rintro W ⟨_,hw⟩
+      apply (rateClosed_profile F).subset _ (hθ δ hδ)
+      rintro n W ⟨_,hw⟩
       exact le_of_lt (show δ < ‖t n W-(P.pop p k).θ‖ from hw))
     V (fun δ hδ => by
       have ht := hG δ hδ

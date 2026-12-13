@@ -89,35 +89,6 @@ theorem encRow_growth (k : ℕ) :
     _ ≤ (‖μ‖ + B + 1) * (1 + ‖u‖) := by
       nlinarith [norm_nonneg μ, norm_nonneg u, mul_nonneg (norm_nonneg μ) (norm_nonneg u)]
 
-/-- A linear growth bound on the argument preserves the subquadratic exponent. -/
-theorem controlled_comp_of_growth {a b : ℕ} {f : (Fin b → ℝ) → ℝ} {r : (Fin a → ℝ) → Fin b → ℝ}
-    (hf : Programs.Measurable.Controlled f) {C : ℝ} (hC : 0 ≤ C)
-    (hr : ∀ u, ‖r u‖ ≤ C * (1 + ‖u‖)) :
-    Programs.Measurable.Controlled (fun u => f (r u)) := by
-  obtain ⟨β, h0, h2, hbound⟩ := hf.exists_bound
-  obtain ⟨A, B, hA, hB, hb⟩ := hbound β le_rfl
-  let D := B * C ^ β * Programs.Measurable.cBeta β
-  refine ⟨A * Real.exp D, D, β, h0, h2, fun u => ?_⟩
-  have hp : ‖r u‖ ^ β ≤ C ^ β * (Programs.Measurable.cBeta β * (1 + ‖u‖ ^ β)) := by
-    calc
-      ‖r u‖ ^ β ≤ (C * (1 + ‖u‖)) ^ β := Real.rpow_le_rpow (norm_nonneg _) (hr u) h0.le
-      _ = C ^ β * (1 + ‖u‖) ^ β := Real.mul_rpow hC (by positivity)
-      _ ≤ _ := mul_le_mul_of_nonneg_left
-        (by simpa only [Real.one_rpow] using
-          Programs.Measurable.add_rpow_le_cBeta zero_le_one (norm_nonneg u) h0.le)
-        (Real.rpow_nonneg hC β)
-  calc
-    |f (r u)| ≤ A * Real.exp (B * ‖r u‖ ^ β) := hb _
-    _ ≤ A * Real.exp (D + D * ‖u‖ ^ β) := by
-      apply mul_le_mul_of_nonneg_left _ hA
-      apply Real.exp_le_exp.2
-      apply (mul_le_mul_of_nonneg_left hp hB).trans_eq
-      dsimp [D]
-      ring
-    _ = A * Real.exp D * Real.exp (D * ‖u‖ ^ β) := by
-      rw [Real.exp_add]
-      ring
-
 /-- A linear growth bound on the argument preserves polynomial growth. -/
 theorem polynomial_comp_of_growth {a b : ℕ} {f : (Fin b → ℝ) → ℝ} {r : (Fin a → ℝ) → Fin b → ℝ}
     (hf : Programs.Measurable.PolyBounded f) {C : ℝ} (hC : 0 ≤ C)
@@ -154,7 +125,7 @@ theorem encPhiP_controlled {k : ℕ} (hφ : ∀ j < k, Programs.Measurable.Contr
   · obtain ⟨a, rfl⟩ := Nat.exists_eq_add_of_le (not_lt.mp hd)
     rw [funext (IV.encPhiP_add φ μ A a)]
     obtain ⟨C, hC, hrow⟩ := encRow_growth μ A a
-    exact controlled_comp_of_growth (hφ a (by omega)) hC hrow
+    exact Programs.Measurable.Controlled.comp_growth (hφ a (by omega)) hC hrow
 
 /-- The seed instructions and the executed gates retain polynomial growth. -/
 theorem encPhiP_polynomial {k : ℕ} (hφ : ∀ j < k, Programs.Measurable.PolyBounded (φ j)) (j : ℕ)
@@ -389,7 +360,7 @@ theorem controlled_test_rate {k : ℕ} {tr' : ℕ → Bool} (h1 : Programs.Measu
     (Programs.Measurable.netsor_controlled_master_rate (mat := P.encMat) (σ := P.encScale) h1
       (prefixGate_measurable (encPhiP_measurable P.μ (CFC.sqrt P.S) P.borel)) (P.prefixGate_controlled hφ)
       (hm.comp (measurable_encRow P.μ (CFC.sqrt P.S) k))
-      (controlled_comp_of_growth (r := fun u => IV.encRow P.μ (CFC.sqrt P.S) u k) hf hC hrow) hε).invSqRate
+      (Programs.Measurable.Controlled.comp_growth (r := fun u => IV.encRow P.μ (CFC.sqrt P.S) u k) hf hC hrow) hε).invSqRate
 
 /-- TP2 [F:157-165] with joint-flip parity and a centred readout block independent of the other inputs. -/
 structure BackpropLike (ro : Fin d → Bool) (k : ℕ) : Prop where
@@ -451,7 +422,7 @@ theorem encoded_moments {k : ℕ} (hφ : ∀ j < k, Programs.Measurable.Controll
     positivity
   have hrow (z : Fin j → ℝ) : ‖mv L z‖ ≤ C * (1 + ‖z‖) :=
     (Programs.norm_mv_le L z).trans (by nlinarith)
-  have hf := controlled_comp_of_growth hinp hC hrow
+  have hf := Programs.Measurable.Controlled.comp_growth hinp hC hrow
   exact controlled_integrable_stdPi ((hm.comp hL).pow_const 2)
     (by
       have h := hf.mul hf
