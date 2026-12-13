@@ -1,6 +1,6 @@
 /- Causality of the NormAdam programs (`Construction.lean`): every row function at step t reads only earlier
-   G-vars and events, every event e reads the columns below e + 2 and the events below e (ideal: the moments below
-   e + 3), and instruction k reads the columns below k and the events e with e + 2 < k.
+   G-vars and events, every event e reads the columns below e + 3 and the events below e (ideal: the moments below
+   e + 4), and instruction k reads the columns below k and the events e with e + 3 < k.
 
    Reading bounds: h1_t, the gain g_t, act(h1_t), v_t read u below `muI t` and z below 5t; x1_t also z (5t); h2_t,
    f_t read u below `oI t` and z below 5t + 2; δh2_t z below 5t + 3; δx1_t, dA_t read u below `tauI t` and z below
@@ -35,11 +35,6 @@ lemma h1_succ (u z : ℕ → ℝ) (t : ℕ) :
 lemma gm_succ (u z : ℕ → ℝ) (t : ℕ) :
     gm c u z (t + 1) = gm c u z t - c.ηG * adS c (fun r : Fin (t + 1) => gG c u z r) := by
   rw [gm, hg_succ]
-
-lemma execZ_unfold {n : ℕ} (A : Fin n → ℕ → ℝ) (e : ℕ) :
-    execZ c A e = evExec c A (fun i e' => if e' < e then execZ c A e' i else 0) e := by
-  rw [execZ]
-  simp only [dite_eq_ite]
 
 lemma idealZ_unfold (Fs Gs : OuterFns) (u m : ℕ → ℝ) (e : ℕ) :
     idealZ c Fs Gs u m e = evIdeal c Fs Gs u m (fun e' => if e' < e then idealZ c Fs Gs u m e' else 0) e := by
@@ -151,31 +146,31 @@ lemma dd_congr (u u' z z' : ℕ → ℝ) (t : ℕ) (hu : ∀ i < oI t, u i = u' 
       (fun e he => hz e (by omega)),
     h2_congr u u' z z' t hu (fun e he => hz e (by omega))]
 
-lemma phiRow_congr (k : ℕ) (u u' z z' : ℕ → ℝ) (hu : ∀ i < k, u i = u' i) (hz : ∀ e, e + 2 < k → z e = z' e) :
+lemma phiRow_congr (k : ℕ) (u u' z z' : ℕ → ℝ) (hu : ∀ i < k, u i = u' i) (hz : ∀ e, e + 3 < k → z e = z' e) :
     phiRow c k u z = phiRow c k u' z' := by
   unfold phiRow
-  by_cases h1 : 2 ≤ k ∧ (k - 2) % 5 = 1
+  by_cases h1 : 3 ≤ k ∧ (k - 3) % 5 = 1
   · rw [ite_eq_left h1, ite_eq_left h1]
     exact x1_congr u u' z z' _ (fun i hi => hu i (by unfold muI at hi; omega)) (fun e he => hz e (by omega))
   rw [ite_eq_right h1, ite_eq_right h1]
-  by_cases h3 : 2 ≤ k ∧ (k - 2) % 5 = 3
+  by_cases h3 : 3 ≤ k ∧ (k - 3) % 5 = 3
   · rw [ite_eq_left h3, ite_eq_left h3]
     exact dd_congr u u' z z' _ (fun i hi => hu i (by unfold oI at hi; omega)) (fun e he => hz e (by omega))
   rw [ite_eq_right h3, ite_eq_right h3]
 
-lemma psiRow_congr (k : ℕ) (u u' z z' : ℕ → ℝ) (hu : ∀ i < k, u i = u' i) (hz : ∀ e, e + 2 < k → z e = z' e) :
+lemma psiRow_congr (k : ℕ) (u u' z z' : ℕ → ℝ) (hu : ∀ i < k, u i = u' i) (hz : ∀ e, e + 3 < k → z e = z' e) :
     psiRow c k u z = psiRow c k u' z' := by
   unfold psiRow
-  by_cases h0 : 2 ≤ k ∧ (k - 2) % 5 = 0
+  by_cases h0 : 3 ≤ k ∧ (k - 3) % 5 = 0
   · rw [ite_eq_left h0, ite_eq_left h0,
       aa_congr u u' z z' _ (fun i hi => hu i (by unfold muI at hi; omega)) (fun e he => hz e (by omega))]
   rw [ite_eq_right h0, ite_eq_right h0]
-  by_cases h2 : 2 ≤ k ∧ (k - 2) % 5 = 2
+  by_cases h2 : 3 ≤ k ∧ (k - 3) % 5 = 2
   · rw [ite_eq_left h2, ite_eq_left h2,
       vv_congr u u' z z' _ (fun i hi => hu i (by unfold muI at hi; omega)) (fun e he => hz e (by omega)),
       h2_congr u u' z z' _ (fun i hi => hu i (by unfold oI at hi; omega)) (fun e he => hz e (by omega))]
   rw [ite_eq_right h2, ite_eq_right h2]
-  by_cases h4 : 2 ≤ k ∧ (k - 2) % 5 = 4
+  by_cases h4 : 3 ≤ k ∧ (k - 3) % 5 = 4
   · rw [ite_eq_left h4, ite_eq_left h4,
       gm_congr u u' z z' _ (fun i hi => hu i (by unfold muI at hi; omega)) (fun e he => hz e (by omega)),
       dx_congr u u' z z' _ (fun i hi => hu i (by unfold tauI at hi; omega)) (fun e he => hz e (by omega)),
@@ -184,89 +179,12 @@ lemma psiRow_congr (k : ℕ) (u u' z z' : ℕ → ℝ) (hu : ∀ i < k, u i = u'
 
 end Row
 
-/-! ### Events -/
-
-section Events
-
-variable {c} {n : ℕ}
-
-lemma qW_congr (A A' Z Z' : Fin n → ℕ → ℝ) (i j : Fin n) (s : ℕ) (hA : ∀ l, ∀ b < oI s, A l b = A' l b)
-    (hZ : ∀ l, ∀ e < 5 * s + 3, Z l e = Z' l e) : qW c A Z i j s = qW c A' Z' i j s := by
-  unfold qW
-  congr 1
-  funext r
-  have := r.isLt
-  rw [dd_congr _ _ _ _ _ (fun b hb => hA i b (by unfold oI at hb ⊢; omega)) (fun e he => hZ i e (by omega)),
-    x1_congr _ _ _ _ _ (fun b hb => hA j b (by unfold muI oI at *; omega)) (fun e he => hZ j e (by omega))]
-
-lemma evExec_congr (A A' Z Z' : Fin n → ℕ → ℝ) (e : ℕ) (hA : ∀ l, ∀ b < e + 2, A l b = A' l b)
-    (hZ : ∀ l, ∀ e' < e, Z l e' = Z' l e') : evExec c A Z e = evExec c A' Z' e := by
-  funext i
-  have := Nat.div_mul_le_self e 5
-  have := Nat.mod_add_div e 5
-  have hq : ∀ l m : Fin n, ∀ s : Fin (e / 5), qW c A Z l m s = qW c A' Z' l m s := fun l m s => by
-    have := s.isLt
-    exact qW_congr A A' Z Z' l m s (fun l b hb => hA l b (by unfold oI at hb; omega))
-      (fun l e' he => hZ l e' (by omega))
-  unfold evExec
-  by_cases h0 : e % 5 = 0
-  · rw [ite_eq_left h0, ite_eq_left h0]
-    congr 1
-    refine Finset.sum_congr rfl fun j _ => ?_
-    rw [aa_congr _ _ _ _ _ (fun b hb => hA j b (by unfold muI at hb; omega)) (fun e' he => hZ j e' (by omega))]
-  rw [ite_eq_right h0, ite_eq_right h0]
-  by_cases h1 : e % 5 = 1
-  · rw [ite_eq_left h1, ite_eq_left h1]
-    congr 1
-    refine Finset.sum_congr rfl fun j _ => ?_
-    simp only [hq]
-    rw [x1_congr _ _ _ _ _ (fun b hb => hA j b (by unfold muI at hb; omega)) (fun e' he => hZ j e' (by omega))]
-  rw [ite_eq_right h1, ite_eq_right h1]
-  by_cases h2 : e % 5 = 2
-  · rw [ite_eq_left h2, ite_eq_left h2]
-    congr 1
-    refine Finset.sum_congr rfl fun l _ => ?_
-    rw [vv_congr _ _ _ _ _ (fun b hb => hA l b (by unfold muI at hb; omega)) (fun e' he => hZ l e' (by omega)),
-      h2_congr _ _ _ _ _ (fun b hb => hA l b (by unfold oI at hb; omega)) (fun e' he => hZ l e' (by omega))]
-  rw [ite_eq_right h2, ite_eq_right h2]
-  by_cases h3 : e % 5 = 3
-  · rw [ite_eq_left h3, ite_eq_left h3]
-    congr 1
-    refine Finset.sum_congr rfl fun l _ => ?_
-    simp only [hq]
-    rw [dd_congr _ _ _ _ _ (fun b hb => hA l b (by unfold oI at hb; omega)) (fun e' he => hZ l e' (by omega))]
-  rw [ite_eq_right h3, ite_eq_right h3]
-  congr 1
-  refine Finset.sum_congr rfl fun j _ => ?_
-  rw [gm_congr _ _ _ _ _ (fun b hb => hA j b (by unfold muI at hb; omega)) (fun e' he => hZ j e' (by omega)),
-    dx_congr _ _ _ _ _ (fun b hb => hA j b (by unfold tauI at hb; omega)) (fun e' he => hZ j e' (by omega)),
-    aa_congr _ _ _ _ _ (fun b hb => hA j b (by unfold muI at hb; omega)) (fun e' he => hZ j e' (by omega))]
-
-/-- Event e of the executed program reads the columns below e + 2 only. -/
-lemma execZ_congr (A A' : Fin n → ℕ → ℝ) :
-    ∀ e, (∀ l, ∀ b < e + 2, A l b = A' l b) → execZ c A e = execZ c A' e := by
-  intro e
-  induction e using Nat.strong_induction_on with
-  | _ e ih =>
-  intro hA
-  rw [execZ_unfold, execZ_unfold]
-  refine evExec_congr _ _ _ _ e hA fun l e' he => ?_
-  rw [ite_eq_left he, ite_eq_left he, ih e' he fun l b hb => hA l b (by omega)]
-
-/-- The executed events in terms of the full event array. -/
-lemma execZ_eq (A : Fin n → ℕ → ℝ) (e : ℕ) :
-    execZ c A e = evExec c A (fun i e' => execZ c A e' i) e := by
-  rw [execZ_unfold]
-  exact evExec_congr _ _ _ _ e (fun _ _ _ => rfl) fun l e' he => by rw [ite_eq_left he]
-
-end Events
-
 section Ideal
 
 variable {c} (Fs Gs : OuterFns)
 
-lemma evIdeal_congr (u u' m m' z z' : ℕ → ℝ) (e : ℕ) (hu : ∀ b < e + 2, u b = u' b)
-    (hm : ∀ b < e + 3, m b = m' b) (hz : ∀ e' < e, z e' = z' e') :
+lemma evIdeal_congr (u u' m m' z z' : ℕ → ℝ) (e : ℕ) (hu : ∀ b < e + 3, u b = u' b)
+    (hm : ∀ b < e + 4, m b = m' b) (hz : ∀ e' < e, z e' = z' e') :
     evIdeal c Fs Gs u m z e = evIdeal c Fs Gs u' m' z' e := by
   unfold evIdeal
   have := Nat.div_mul_le_self e 5
@@ -292,9 +210,9 @@ lemma evIdeal_congr (u u' m m' z z' : ℕ → ℝ) (e : ℕ) (hu : ∀ b < e + 2
     exact x1_congr _ _ _ _ _ (fun b hb => hu b (by unfold muI at hb; omega)) (fun e' he => hz e' (by omega))
   rw [ite_eq_right h3, ite_eq_right h3, hm _ (by unfold tauI; omega)]
 
-/-- Event e of an ideal row reads the row below e + 2 and the moments below e + 3 only. -/
+/-- Event e of an ideal row reads the row below e + 3 and the moments below e + 4 only. -/
 lemma idealZ_congr (u u' m m' : ℕ → ℝ) :
-    ∀ e, (∀ b < e + 2, u b = u' b) → (∀ b < e + 3, m b = m' b) →
+    ∀ e, (∀ b < e + 3, u b = u' b) → (∀ b < e + 4, m b = m' b) →
       idealZ c Fs Gs u m e = idealZ c Fs Gs u' m' e := by
   intro e
   induction e using Nat.strong_induction_on with

@@ -718,8 +718,7 @@ def _shared_input(op, sc, keys: _SlotKeys, logit_rms: float) -> _Shared:
     if keys.halves != 1:
         raise UnsupportedFirstStepError("pool", op, "values and logits of one input at random logits: the overlap "
                                         "pools two channel halves, slot groups of their own random Gram scales; the "
-                                        "certified moments cover one block of slots per output "
-                                        "(results/pro_answers/P475, C4)")
+                                        "certified moments cover one block of slots per output")
     m, K = keys.ratio, len(widths)
     if reason := gram_softmax.scope_failure(m, widths, logit_rms):
         refuse(f"random logits: the certified moments do not cover {reason}")

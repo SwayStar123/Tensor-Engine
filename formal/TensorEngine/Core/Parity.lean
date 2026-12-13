@@ -51,5 +51,7 @@ def parityOps : Ops Parity where
   erf a := a
   sin a := some a
   softplus a := some a.apply
+  abs a := some (a.mul a)
+  sign a := some a
 
 end TensorEngine.Core.Interval
