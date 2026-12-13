@@ -68,9 +68,9 @@ lemma Usage.Pivot.sim_opp (h : U.Pivot u B) {t s t₁ s₀ : ℕ} (ho : U.Opp t 
     (hs : h.Sim s s₀) (hlt : t₁ < s₀) : U.Opp t₁ s₀ := by
   refine ⟨hlt, ?_⟩
   have hc : cls U.skeleton.mat U.skeleton.tr t₁ = cls U.skeleton.mat U.skeleton.tr t :=
-    (cls_eq_iff U.skeleton.mat U.skeleton.tr).2 ⟨h.sim_matTr ht.1.symm, h.sim_matTr ht.2.symm⟩
+    (cls_eq_iff U.skeleton.mat U.skeleton.tr).2 ⟨(h.sim_matTr ht).1.symm, (h.sim_matTr ht).2.symm⟩
   rw [hc, ho.2]
-  simp only [oppClass, h.sim_matTr hs.1, h.sim_matTr hs.2]
+  simp only [oppClass, (h.sim_matTr hs).1, (h.sim_matTr hs).2]
 
 lemma Usage.Pivot.reads_sim (h : U.Pivot u B) (c : ℕ → ℝ) {k k₀ s : ℕ}
     (hs : s ∈ (U.eliminate u B c h).reads k) (hk : h.Sim k k₀) :
