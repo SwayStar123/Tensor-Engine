@@ -64,7 +64,7 @@ lemma abs_pow_sub_pow_ge {d : ℕ} (hd : 1 ≤ d) {x y : ℝ} (hx : 0 ≤ x) (hy
     obtain ⟨n, rfl⟩ : ∃ n, d = n + 1 := ⟨d - 1, by omega⟩
     rw [Finset.sum_range_succ']
     simp only [pow_zero, one_mul, Nat.add_sub_cancel, Nat.sub_zero]
-    have : 0 ≤ ∑ i ∈ range n, x ^ (i + 1) * y ^ (n + 1 - 1 - (i + 1)) :=
+    have : 0 ≤ ∑ i ∈ range n, x ^ (i + 1) * y ^ (n - (i + 1)) :=
       Finset.sum_nonneg fun i _ => mul_nonneg (pow_nonneg hx _) (pow_nonneg hy _)
     linarith
   rw [← geom_sum₂_mul, abs_mul, abs_of_nonneg hs]
