@@ -64,4 +64,29 @@ private lemma headMat_lastMat (hn : 0 < n) (j : Fin n) (r : Fin 2) :
     simp [Fin.val_inj, hn']
   · simp [Fin.ext_iff, hlt, j.isLt.ne']
 
+
+/-- The mean of the first n coordinates. -/
+private def mHead (n : ℕ) (z : Fin (n + 1) → ℝ) : ℝ := (∑ k : Fin n, z k.castSucc) / n
+
+/-- The shift between the head-centred and the fully centred head coordinates. -/
+private def tauHead (n : ℕ) (z : Fin (n + 1) → ℝ) : ℝ :=
+  (mHead n z - z (Fin.last n)) / ((n + 1 : ℕ) : ℝ)
+
+private lemma lastMat_zero (n : ℕ) (z : Fin (n + 1) → ℝ) : (lastMat n).mulVecLin z 0 = mHead n z := by
+  simp only [lastMat, Matrix.mulVecLin_apply, Matrix.mulVec, dotProduct, Matrix.of_apply, mHead]
+  rw [Fin.sum_univ_castSucc]
+  simp [Finset.sum_div, div_eq_mul_inv, mul_comm]
+
+private lemma lastMat_one (n : ℕ) (z : Fin (n + 1) → ℝ) : (lastMat n).mulVecLin z 1 = z (Fin.last n) := by
+  simp only [lastMat, Matrix.mulVecLin_apply, Matrix.mulVec, dotProduct, Matrix.of_apply]
+  simp
+
+private lemma headMat_apply (n : ℕ) (z : Fin (n + 1) → ℝ) (j : Fin n) :
+    (headMat n).mulVecLin z j = z j.castSucc - mHead n z := by
+  simp only [headMat, Matrix.mulVecLin_apply, Matrix.mulVec, dotProduct, Matrix.of_apply, mHead, sub_mul,
+    Finset.sum_sub_distrib]
+  rw [Fin.sum_univ_castSucc]
+  simp [Finset.sum_div, div_eq_mul_inv, mul_comm, Fin.ext_iff]
+  sorry
+
 end TensorEngine.WidthRegion
