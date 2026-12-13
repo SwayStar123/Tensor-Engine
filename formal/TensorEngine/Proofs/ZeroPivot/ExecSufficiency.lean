@@ -14,16 +14,16 @@ open TensorEngine.Rate (FastRate)
 
 variable {M L K : ℕ} {P : Program M L}
 
-/-- Fast exactness of the executed inputs, positive-pivot concentration and scalar rate give every (H1) test. -/
 /-- The population mean of an (H1) test is its mean after the frozen reconstruction of the reduced law. -/
 lemma center_eq_comp (h : Standing P K) {F : Row K × Row L → ℝ} (hF : Measurable F) :
     P.center F = ∫ x, P.comp (fun j _ => P.coef j) F (x, (P.pop K).θ) ∂P.reducedLaw K := by
   unfold Program.center
   rw [← reduced_frozen_pushforward h K le_rfl,
-    integral_map (measurable_frozen_embed P K).aemeasurable
+    integral_map (f := fun u => F (u, (P.pop K).θ)) (measurable_frozen_embed P K).aemeasurable
       (hF.comp (measurable_id.prodMk measurable_const)).aestronglyMeasurable]
   rfl
 
+/-- Fast exactness of the executed inputs, positive-pivot concentration and scalar rate give every (H1) test. -/
 theorem testRate_of_exec_exact (h : Standing P K) (hex : P.badRate K fun _ => {G | ¬ P.execExact G})
     (hP : P.PRate K) (hS : ScalarRate (k := K) P fun _ => Set.univ)
     {F : Row K × Row L → ℝ} (hF : H1 (P.pop K).law (P.pop K).θ F) :
@@ -62,6 +62,7 @@ theorem testRate_of_exec_exact (h : Standing P K) (hex : P.badRate K fun _ => {G
       rw [run_row_eq_frozenEmbed h W hx i]
     have hW' : ε ≤ |P.stat F (P.run n K W) - P.center F| := hW.2
     rw [center_eq_comp h hF.1.1] at hW'
+    change ε ≤ _
     simpa only [Program.stat, hrow] using hW'
   · exact Or.inl hx
 
