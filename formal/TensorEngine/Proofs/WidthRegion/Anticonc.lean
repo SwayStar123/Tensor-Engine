@@ -31,7 +31,7 @@ lemma one_sub_absMean_sq_pos : 0 < 1 - absMean ^ 2 := by
 
 lemma memLp_abs_gauss : MemLp (fun t : ℝ => |t|) 2 (gaussianReal 0 1) :=
   Limits.memLp_two_of_growth (f := fun t : ℝ => |t|) (by fun_prop) (C := 1) (p := 1)
-    (fun x => by simp [abs_abs]; linarith [abs_nonneg x]) 1
+    (fun x => by simp [abs_abs]) 1
 
 lemma variance_abs_gauss : variance (fun t : ℝ => |t|) (gaussianReal 0 1) = 1 - absMean ^ 2 := by
   have h := variance_eq_sub (μ := gaussianReal 0 1) memLp_abs_gauss
@@ -39,5 +39,23 @@ lemma variance_abs_gauss : variance (fun t : ℝ => |t|) (gaussianReal 0 1) = 1 
   simp only [Pi.pow_apply, sq_abs]
   rw [TensorEngine.integral_sq_gaussianReal_zero]
   simp [absMean]
+
+
+/-- Σ |g_i| has mean a E|G| and variance a Var|G| under the standard law. -/
+lemma sumAbs_second_moment (a : ℕ) :
+    ∫ g, ((∑ i, |g i|) - a * absMean) ^ 2 ∂(stdPi a) = a * (1 - absMean ^ 2) := by
+  have hv := variance_sum_pi (ι := Fin a) (Ω := fun _ => ℝ) (μ := fun _ => gaussianReal 0 1)
+    (X := fun _ x => |x|) (fun _ => memLp_abs_gauss)
+  rw [variance_abs_gauss] at hv
+  have hm : ∫ g, (∑ i, |g i|) ∂(stdPi a) = a * absMean := by
+    rw [integral_finset_sum _ fun i _ => ?_]
+    · simp only [fun i => TensorEngine.Programs.integral_stdPi_coord i (f := fun x : ℝ => |x|)
+        (by fun_prop)]
+      simp [absMean]
+    · exact (Integrable.abs (memLp_id_gaussianReal 1 |>.integrable le_rfl)).comp_measurePreserving
+        (measurePreserving_eval (fun _ : Fin a => gaussianReal 0 1) i)
+  rw [variance_eq_integral (by fun_prop)] at hv
+  simp only [Finset.sum_apply, Finset.sum_const, Finset.card_univ, Fintype.card_fin, nsmul_eq_mul] at hv
+  sorry
 
 end TensorEngine.WidthRegion
