@@ -120,4 +120,44 @@ private lemma nogo_pop_two_mean_aux (hc : c < 2) :
 lemma nogo_pop_two_mean (hc : c < 2) : ∫ u, eg u c ∂((nogo c g).pop 2).law = 0 :=
   nogo_pop_two_mean_aux hc
 
+lemma nogo_theta_zero (hc : c < 2) : ((nogo c g).pop 2).θ 0 = 0 := by
+  rw [population_instruction (P := nogo c g) (k := 2) (0 : Fin 2) rfl]
+  change ∫ u, eg u c ∂((nogo c g).pop 2).law = 0
+  exact nogo_pop_two_mean hc
+
+lemma nogo_freeze_two (hc : c < 2) (hg0 : ∀ u t₁, g u 0 t₁ = 0) (u : Row 2) :
+    (nogo c g).freeze 2 u = 0 := by
+  rw [Program.freeze, nogo_input le_rfl, nogo_theta_zero hc]
+  exact hg0 _ _
+
+lemma nogo_standing (hc : c < 2) (hgm : Measurable fun p : ℝ × ℝ × ℝ => g p.1 p.2.1 p.2.2)
+    (hg0 : ∀ u t₁, g u 0 t₁ = 0) : Standing (nogo c g) 3 := by
+  refine ⟨?_, ?_, fun _ => by decide, ?_⟩
+  · intro k hk
+    by_cases h2 : 2 ≤ k
+    · have hk2 : k = 2 := by omega
+      subst hk2
+      refine hgm.comp (((measurable_eg 2 0).comp measurable_fst).prodMk
+        ((measurable_pi_apply (⟨0, le_rfl⟩ : {j : Fin 2 // (nogo c g).time j ≤ 2})).comp measurable_snd |>.prodMk
+          ((measurable_pi_apply (⟨1, le_rfl⟩ : {j : Fin 2 // (nogo c g).time j ≤ 2})).comp measurable_snd)))
+    · simp only [nogo, h2, dite_false]
+      exact measurable_const
+  · intro k hk
+    by_cases h2 : 2 ≤ k
+    · have hk2 : k = 2 := by omega
+      subst hk2
+      rw [show (nogo c g).freeze 2 = fun _ => 0 from funext (nogo_freeze_two hc hg0)]
+      exact PolyBounded.const 0
+    · rw [show (nogo c g).freeze k = fun _ => 1 from funext (nogo_freeze_early (by omega))]
+      exact PolyBounded.const 1
+  · intro j
+    fin_cases j
+    · change Measurable (fun x : Row 2 × Row 0 => eg x.1 c) ∧ PolyBounded (fun u : Row 2 => eg u c)
+      exact ⟨(measurable_eg 2 c).comp measurable_fst, polyBounded_eg c⟩
+    · change Measurable (fun x : Row 2 × Row 1 => independentMoment (eg x.1 c)) ∧
+        PolyBounded (fun u : Row 2 => independentMoment (eg u c))
+      exact ⟨code_borel.comp ((measurable_eg 2 c).comp measurable_fst), ⟨1, 0, fun u => by
+        have h := code_bounded (eg u c)
+        simpa only [pow_zero, mul_one, abs_of_nonneg h.1] using h.2⟩⟩
+
 end TensorEngine.BorelFeedback
