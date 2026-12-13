@@ -5,6 +5,7 @@ import TensorEngine.Generated.UpdateActions
 import TensorEngine.OpsReal.Elementwise
 import TensorEngine.Proofs.UpdateActions.AdamHorizon
 import TensorEngine.Proofs.UpdateActions.SignGaussian
+import TensorEngine.Proofs.UpdateActions.StepBound
 import TensorEngine.Proofs.UpdateActions.Witness
 
 open MeasureTheory ProbabilityTheory
@@ -77,6 +78,19 @@ theorem ademamix_slow_moment_identity_holds : ademamix_slow_moment_identity :=
     fun _ _ _ _ _ hc0 hc1 hb0 hb1 hε ht hg => Rules.Actions.slowDir_latest_le hc0 hc1 hb0 hb1 hε ht hg,
     fun _ _ _ _ _ ha0 hc0 hab hcb hb1 hα hε g _ ht => Rules.Actions.ademamixDir_bound ha0 hc0 hab hcb hb1 hα hε g ht,
     Rules.Actions.ademamix_defaults_unbounded⟩
+
+theorem step_bound_identity_holds : step_bound_identity :=
+  ⟨fun _ _ _ _ hb hs => Rules.Actions.stepSum_sq_le hb hs, fun _ _ _ hb => Rules.Actions.stepSum_sharp hb,
+    fun _ _ _ _ _ hb hs hε => Rules.Actions.abs_step_div_le hb hs hε,
+    fun _ _ _ _ _ _ hb hs hε he hV => Rules.Actions.abs_step_rpow_le hb hs hε he hV,
+    fun _ _ _ _ _ _ hpq hb hs => Rules.Actions.abs_stepSum_holder hpq hb hs,
+    fun _ _ _ _ _ _ hk ha hb hε => Rules.Actions.step_unbounded_support _ hk ha hb hε,
+    fun _ _ _ hb hε hS M => Rules.Actions.step_unbounded_sum hb hε hS M,
+    fun _ _ _ _ _ ha hb' hbb => Rules.Actions.stepSum_mono ha hb' hbb,
+    fun _ _ _ _ _ hb hα => Rules.Actions.sqrt_stepSum_add_le hb hα,
+    fun _ _ _ _ _ _ _ hL hγ0 hγ1 hs0 hs1 hα t => Rules.Actions.clock_bound hL hγ0 hγ1 hs0 hs1 hα t,
+    Rules.Actions.adamDir_eq_adamUpdate,
+    fun _ _ _ hb1 hb1' hb2 hb2' hε g _ ht => Rules.Actions.abs_adamDir_le_cs hb1 hb1' hb2 hb2' hε g ht⟩
 
 theorem sign_row_action_identity_holds : sign_row_action_identity := by
   intro Ω _ _ n X W b P hP hX hWm hW hind hcoh

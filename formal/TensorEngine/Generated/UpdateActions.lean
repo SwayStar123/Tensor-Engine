@@ -112,6 +112,48 @@ def ademamix_slow_moment_identity : Prop :=
       ≤ Real.sqrt (Rules.Actions.adamK a b) + α * Real.sqrt (Rules.Actions.adamK c b)) ∧
   (∀ M : ℝ, ∃ t g, 1 ≤ t ∧ M < |Rules.Actions.ademamixDir (9 / 10) (9999 / 10000) (999 / 1000) 5 0 g t|)
 
+/-- A step N / D with N = Sum_k a_k x_k (a linear filter of the gradient history x, weights a : N -> R) and V = Sum_k b_k x_k^2 (a running second moment, b_k >= 0, a_k != 0 => b_k > 0), S = Sum_k a_k^2 / b_k. (a) N^2 <= S V for every x (Cauchy-Schwarz, no assumption on the gradients); (b) equality at x = a/b (sharp); (c) |N| / (sqrt V + eps) <= sqrt S, and with eps on V or on V^e (Adam's form) |N| / D <= sqrt S V^(1/2 - e): eps only lowers the step, and a total exponent e reads V^(1/2 - e); (d) for a statistic Sum_k b_k |x_k|^p (p, q Hoelder conjugate) |N| <= (Sum_k |a_k|^q b_k^(1-q))^(1/q) (Sum_k b_k |x_k|^p)^(1/p); (e) a support failure (a_k != 0, b_k = 0, eps > 0) or a diverging S (b > 0, eps >= 0) gives unbounded steps, the witnesses of the refusals; (f) S is monotone in the weights (|a| <= a', 0 < b' <= b): bias correction's majorant is uniform in t; (g) two numerator filters a1 + alpha a2 (alpha >= 0) have sqrt S <= sqrt S(a1) + alpha sqrt S(a2), the triangle inequality's constant (Minkowski); (h) one clock: an EMA denominator gamma s (1 - gamma s)^k and a numerator with L head coefficients eta_k s and a tail sum_j sigma_j s (1 - alpha_j s)^k (2 alpha_j - gamma - alpha_j^2 > 0) have S at most its value at s = 1 plus m times the tail sums, uniformly over s in (0, 1]; (i) Adam's instance: `Rules.Actions.adamDir` is the executed `Ops.adamUpdate` and |adamDir| <= `adamCS`, the constant S of its weights. Not covered: stochastic gradients, a statistic that is not a weighted sum of squares or |x|^p.
+    Used by: the executed step bounds (`adam_direction_bound`, `adam_clock_bound`, `ademamix_slow_moment`) and the refusals of unbounded steps: one Cauchy-Schwarz constant for any step dividing a linear filter of the gradient history by a power of a running second moment. -/
+def step_bound_identity : Prop :=
+  (∀ (t : ℕ) (a b x : ℕ → ℝ), (∀ k < t, 0 ≤ b k) → (∀ k < t, a k ≠ 0 → 0 < b k) →
+    (∑ k ∈ Finset.range t, a k * x k) ^ 2
+      ≤ (∑ k ∈ Finset.range t, a k ^ 2 / b k) * ∑ k ∈ Finset.range t, b k * x k ^ 2) ∧
+  (∀ (t : ℕ) (a b : ℕ → ℝ), (∀ k < t, 0 < b k) →
+    (∑ k ∈ Finset.range t, a k * (a k / b k)) ^ 2
+      = (∑ k ∈ Finset.range t, a k ^ 2 / b k) * ∑ k ∈ Finset.range t, b k * (a k / b k) ^ 2) ∧
+  (∀ (t : ℕ) (a b x : ℕ → ℝ) (ε : ℝ), (∀ k < t, 0 ≤ b k) → (∀ k < t, a k ≠ 0 → 0 < b k) → 0 ≤ ε →
+    |(∑ k ∈ Finset.range t, a k * x k) / (Real.sqrt (∑ k ∈ Finset.range t, b k * x k ^ 2) + ε)|
+      ≤ Real.sqrt (∑ k ∈ Finset.range t, a k ^ 2 / b k)) ∧
+  (∀ (t : ℕ) (a b x : ℕ → ℝ) (ε e : ℝ), (∀ k < t, 0 ≤ b k) → (∀ k < t, a k ≠ 0 → 0 < b k) → 0 ≤ ε → 0 < e →
+    0 < ∑ k ∈ Finset.range t, b k * x k ^ 2 →
+    |∑ k ∈ Finset.range t, a k * x k| / (∑ k ∈ Finset.range t, b k * x k ^ 2 + ε) ^ e
+        ≤ Real.sqrt (∑ k ∈ Finset.range t, a k ^ 2 / b k) * (∑ k ∈ Finset.range t, b k * x k ^ 2) ^ (1 / 2 - e) ∧
+    |∑ k ∈ Finset.range t, a k * x k| / ((∑ k ∈ Finset.range t, b k * x k ^ 2) ^ e + ε)
+        ≤ Real.sqrt (∑ k ∈ Finset.range t, a k ^ 2 / b k) * (∑ k ∈ Finset.range t, b k * x k ^ 2) ^ (1 / 2 - e)) ∧
+  (∀ (t : ℕ) (a b x : ℕ → ℝ) (p q : ℝ), p.HolderConjugate q → (∀ k < t, 0 ≤ b k) → (∀ k < t, a k ≠ 0 → 0 < b k) →
+    |∑ k ∈ Finset.range t, a k * x k|
+      ≤ (∑ k ∈ Finset.range t, |a k| ^ q * b k ^ (1 - q)) ^ (1 / q) * (∑ k ∈ Finset.range t, b k * |x k| ^ p) ^ (1 / p)) ∧
+  (∀ (t k : ℕ) (a b : ℕ → ℝ) (ε M : ℝ), k < t → a k ≠ 0 → b k = 0 → 0 < ε → ∃ x : ℕ → ℝ,
+    M < |(∑ j ∈ Finset.range t, a j * x j) / (Real.sqrt (∑ j ∈ Finset.range t, b j * x j ^ 2) + ε)|) ∧
+  (∀ (a b : ℕ → ℝ) (ε : ℝ), (∀ k, 0 < b k) → 0 ≤ ε → (∀ M : ℝ, ∃ t, M < ∑ k ∈ Finset.range t, a k ^ 2 / b k) →
+    ∀ M : ℝ, ∃ (t : ℕ) (x : ℕ → ℝ),
+      M < |(∑ k ∈ Finset.range t, a k * x k) / (Real.sqrt (∑ k ∈ Finset.range t, b k * x k ^ 2) + ε)|) ∧
+  (∀ (t : ℕ) (a a' b b' : ℕ → ℝ), (∀ k < t, |a k| ≤ a' k) → (∀ k < t, 0 < b' k) → (∀ k < t, b' k ≤ b k) →
+    ∑ k ∈ Finset.range t, a k ^ 2 / b k ≤ ∑ k ∈ Finset.range t, a' k ^ 2 / b' k) ∧
+  (∀ (t : ℕ) (a₁ a₂ b : ℕ → ℝ) (α : ℝ), (∀ k < t, 0 < b k) → 0 ≤ α →
+    Real.sqrt (∑ k ∈ Finset.range t, (a₁ k + α * a₂ k) ^ 2 / b k)
+      ≤ Real.sqrt (∑ k ∈ Finset.range t, a₁ k ^ 2 / b k) + α * Real.sqrt (∑ k ∈ Finset.range t, a₂ k ^ 2 / b k)) ∧
+  (∀ (L m : ℕ) (η : ℕ → ℝ) (σ α : Fin m → ℝ) (γ s : ℝ), 1 ≤ L → 0 < γ → γ < 1 → 0 < s → s ≤ 1 →
+    (∀ j, 0 < 2 * α j - γ - α j ^ 2) → ∀ t : ℕ,
+    ∑ k ∈ Finset.range t,
+        (if k < L then η k * s else ∑ j, σ j * s * (1 - α j * s) ^ k) ^ 2 / (γ * s * (1 - γ * s) ^ k)
+      ≤ ∑ k ∈ Finset.range L, η k ^ 2 / (γ * (1 - γ) ^ k)
+        + (m : ℝ) * ∑ j, σ j ^ 2 / (γ * (1 - γ) ^ (L - 1) * (2 * α j - γ - α j ^ 2))) ∧
+  (∀ (b1 b2 ε : ℝ) (g : ℕ → ℝ) (t : ℕ),
+    Rules.Actions.adamDir b1 b2 ε g t = Ops.adamUpdate b1 b2 ε (fun k => g (k - 1)) t) ∧
+  (∀ (b1 b2 ε : ℝ), 0 ≤ b1 → b1 < 1 → 0 < b2 → b2 < 1 → 0 ≤ ε → ∀ (g : ℕ → ℝ) (t : ℕ), 1 ≤ t →
+    |Rules.Actions.adamDir b1 b2 ε g t| ≤ Rules.Actions.adamCS b1 b2 t)
+
 /-- One output row of a step with bounded entries (the sign structure's action, from a coherence hypothesis, without Gaussianity): entries W_j with |W_j| <= b for every draw (measurable), inputs x_j in L^2, the pairs (x_j, W_j) independent across j (the positions enter through the pairs' law), and each input coordinate only weakly correlated with the entry it drives, (E W_j x_j)^2 <= (b^2 / P) E x_j^2 with P > 0 the effective number of positions (the engine's P_eff). Then E (Sum_j W_j x_j)^2 <= b^2 (1 + n/P) Sum_j E x_j^2, i.e. E ms(W x) <= b^2 (n + n^2/P) E ms(x) per row: the engine's sign gain n^2/P + n. Proof: expand the square; the diagonal terms give E W_j^2 x_j^2 <= b^2 E x_j^2, the cross terms factor by independence and are bounded by (Sum_j |E W_j x_j|)^2 <= n Sum_j (E W_j x_j)^2. The Gaussian sign model of `sign_update_coherence` (x_j ~ N(0,1), W_j = sign(c x_j + R_j)) satisfies the hypotheses with b = 1 and P = (pi/2) P_eff (`sign_stein_identity`: E x sign(c x + R) = sqrt(2/pi) c / sqrt(c^2 + v)); this P_eff is the covariance one only for Gaussian inputs (`sign_response_sum`). Not derived: that the hypotheses hold for a network trained by backpropagation (independence across positions and weak correlation are assumptions of the sign reading); without them the worst case is the aligned gain n^2.
     Used by: `sign_coherent_actions` (rules.update_gains 'sign': the diluted gain n^2/P + n); generalises `sign_update_coherence`'s Gaussian model. -/
 def sign_row_action_identity : Prop :=
