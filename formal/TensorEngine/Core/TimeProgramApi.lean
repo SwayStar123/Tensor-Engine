@@ -24,7 +24,7 @@ def pair : Parser (Rat × Rat) := do return (← rat, ← rat)
 def demand : Parser Demand := do
   let mean ← mono
   let ratio ← optional rat
-  let ranges ← repeatP (do return (← TimeApi.name, ← pair)) (← nat)
+  let ranges ← repeatP (do return (← ScaleCodec.name, ← pair)) (← nat)
   return { mean, ratio, ranges }
 
 def memory : Parser Memory := do
