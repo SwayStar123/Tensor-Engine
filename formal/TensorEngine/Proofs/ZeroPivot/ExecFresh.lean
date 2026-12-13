@@ -178,4 +178,40 @@ lemma resGen_count_ae (hX : Meas X) {k : ℕ} (β : (Fin n → Fin k → ℝ) �
     simp only [resGen_last_eq, initCol_snocCol, hs, ite_false, hlast]
     exact he
 
+lemma initCol_resGen_succ {k : ℕ} (E : Fin n → Fin (k + 1) → ℝ) :
+    initCol (resGen mat tr X (k + 1) E) = resGen mat tr X k (initCol E) := by
+  funext i
+  rw [resGen_succ]
+  exact Fin.init_snoc _ _
+
+lemma initCol_gvarsT_succ {k : ℕ} (W : Idx M n → ℝ) :
+    initCol (gvarsT mat tr X n (k + 1) W) = gvarsT mat tr X n k W := by
+  funext i
+  exact Fin.init_snoc _ _
+
+/-- Executed program: a nonzero fresh scale gives at most k rows equal to any past-measurable target, almost surely. -/
+lemma gvarsT_count_ae (hX : Meas X) (k : ℕ) (β : (Fin n → Fin k → ℝ) → Fin n → ℝ)
+    (hβ : ∀ i, Measurable fun G => β G i) :
+    ∀ᵐ W ∂matsLaw M n, gsNrm (cls mat tr) (xin X (gvarsT mat tr X n k W)) k ≠ 0 →
+      (univ.filter fun i : Fin n =>
+        gvarsT mat tr X n (k + 1) W i (Fin.last k) = β (gvarsT mat tr X n k W) i).card ≤ k := by
+  let q : (Fin n → Fin (k + 1) → ℝ) → Prop := fun G =>
+    gsNrm (cls mat tr) (xin X (initCol G)) k ≠ 0 →
+      (univ.filter fun i : Fin n => G i (Fin.last k) = β (initCol G) i).card ≤ k
+  have hG : Measurable fun G : Fin n → Fin (k + 1) → ℝ => initCol G := measurable_initCol n k
+  have hq : MeasurableSet {G | q G} := by
+    refine MeasurableSet.imp ?_ ?_
+    · exact (measurableSet_singleton (0 : ℝ)).compl.preimage (measurable_gsNrm_of mat tr X hX hG)
+    · exact measurableSet_le (measurable_card_agree (fun i => (measurable_pi_apply _).comp
+        (measurable_pi_apply i)) fun i => (hβ i).comp hG) measurable_const
+  have h1 := resGen_count_ae mat tr X hX β hβ
+  have h2 : ∀ᵐ G ∂(Limits.weightLaw n (k + 1)).map (resGen mat tr X (k + 1)), q G := by
+    rw [ae_map_iff (measurable_resGen mat tr X hX (k + 1)).aemeasurable hq]
+    filter_upwards [h1] with E hE
+    simp only [q, initCol_resGen_succ]
+    exact hE
+  rw [← resampleGen_law mat tr X hX (k + 1), ae_map_iff (measurable_gvarsX mat tr hX (k + 1)).aemeasurable hq] at h2
+  filter_upwards [h2] with W hW
+  simpa only [q, initCol_gvarsT_succ] using hW
+
 end TensorEngine.BorelFeedback
