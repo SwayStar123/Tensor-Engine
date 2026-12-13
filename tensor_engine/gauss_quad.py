@@ -269,43 +269,49 @@ def _scaled(fn: str, b: Program, unit: Fraction) -> int:
     return b.scaled(1 / unit, _activation(fn, b, b.mul(b.param(0), b.var())))
 
 
-def act_moment_bound(fn: str, p: int, input_rms, tolerance: float = TOLERANCE,
-                     size: float = 0.0) -> tuple[Fraction, Fraction]:
-    """A certified enclosure of E fn(x)^p, x ~ N(0, r^2), for every r in the range of ``input_rms`` (`rms_range`),
-    refined to ``tolerance`` (`expectations`; ``size`` in units of `moment_unit`^p): exact where p = 2 and the core
-    decides the activation's second moment (`constants.exact_second_moment`). Below input RMS 1 the program of an fn
-    with fn(0) = 0 is (fn(rZ) / u)^p, u = `moment_unit`, and the enclosure is scaled by u^p, so the core's absolute
-    precision stays relative."""
+def _function(fn: str, b: Program, rms: Range, derivative: bool) -> tuple[int, Fraction]:
+    """(slot, unit): fn(r Z) / `_unit`, or fn'(r Z) unscaled (`Program.derivative`), r parameter 0."""
+    if derivative:
+        x = b.mul(b.param(0), b.var())
+        return b.derivative(_activation(fn, b, x), x), Fraction(1)
+    unit = _unit(fn, rms)
+    if unit < MIN_RMS:
+        raise DerivationError(f"{fn}: no certified expectation at input RMS {float(_mid(rms)):g} < 2^-32: the core's "
+                              "precision is absolute (2^-64)")
+    return _scaled(fn, b, unit), unit
+
+
+def act_moment_bound(fn: str, p: int, input_rms, tolerance: float = TOLERANCE, size: float = 0.0,
+                     derivative: bool = False) -> tuple[Fraction, Fraction]:
+    """A certified enclosure of E g(x)^p, x ~ N(0, r^2), g = fn (``derivative``: fn', the program's exact derivative),
+    for every r in the range of ``input_rms`` (`rms_range`), refined to ``tolerance`` (`expectations`; ``size`` in
+    units of `moment_unit`^p): exact where p = 2 and the core decides the activation's second moment
+    (`constants.exact_second_moment`). Below input RMS 1 the program of an fn with fn(0) = 0 is (fn(rZ) / u)^p,
+    u = `moment_unit`, and the enclosure is scaled by u^p, so the core's absolute precision stays relative."""
     r = Fraction(abs(input_rms))
-    if p == 2 and (c := exact_second_moment(fn)) is not None:
+    if p == 2 and not derivative and (c := exact_second_moment(fn)) is not None:
         second = r * r * c
         return second, second
     rms = rms_range(r)
-    unit = _unit(fn, rms)
-    if unit < MIN_RMS:
-        raise DerivationError(f"{fn}: no certified moment at input RMS {float(r):g} < 2^-32: the core's precision is "
-                              "absolute (2^-64)")
     b = Program()
-    out = b.power(_scaled(fn, b, unit), p)
-    (low, high), = expectations(b, [out], float(_mid(rms)), lambda bounds: [size], tolerance, (rms,))
+    slot, unit = _function(fn, b, rms, derivative)
+    (low, high), = expectations(b, [b.power(slot, p)], float(_mid(rms)), lambda bounds: [size], tolerance, (rms,))
     return low * unit ** p, high * unit ** p
 
 
-def act_abs_bound(fn: str, input_rms, tolerance: float = TOLERANCE) -> tuple[Fraction, Fraction]:
-    """A certified enclosure of E |fn(x)|, x ~ N(0, r^2), for every r in the range of ``input_rms`` (`rms_range`), of
-    |fn| = sqrt(fn^2) refined to ``tolerance`` (`expectations`); scaled like `act_moment_bound` below input RMS 1."""
-    return _abs_bound(fn, rms_range(input_rms), tolerance)
+def act_abs_bound(fn: str, input_rms, tolerance: float = TOLERANCE,
+                  derivative: bool = False) -> tuple[Fraction, Fraction]:
+    """A certified enclosure of E |g(x)|, x ~ N(0, r^2), g = fn (``derivative``: fn'), for every r in the range of
+    ``input_rms`` (`rms_range`), of |g| = sqrt(g^2) refined to ``tolerance`` (`expectations`); scaled like
+    `act_moment_bound` below input RMS 1."""
+    return _abs_bound(fn, rms_range(input_rms), tolerance, derivative)
 
 
 @lru_cache(maxsize=None)
-def _abs_bound(fn: str, rms: Range, tolerance: float) -> tuple[Fraction, Fraction]:
-    unit = _unit(fn, rms)
-    if unit < MIN_RMS:
-        raise DerivationError(f"{fn}: no certified mean absolute value at input RMS {float(_mid(rms)):g} < 2^-32: the "
-                              "core's precision is absolute (2^-64)")
+def _abs_bound(fn: str, rms: Range, tolerance: float, derivative: bool) -> tuple[Fraction, Fraction]:
     b = Program()
-    out = b.sqrt(b.sq(_scaled(fn, b, unit)))
-    (low, high), = expectations(b, [out], float(_mid(rms)), lambda bounds: [0.0], tolerance, (rms,))
+    slot, unit = _function(fn, b, rms, derivative)
+    (low, high), = expectations(b, [b.sqrt(b.sq(slot))], float(_mid(rms)), lambda bounds: [0.0], tolerance, (rms,))
     return low * unit, high * unit
 
 
