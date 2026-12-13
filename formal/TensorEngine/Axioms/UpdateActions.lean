@@ -12,6 +12,7 @@ namespace TensorEngine
 #print axioms adam_clock_bound_identity_holds
 #print axioms adam_horizon_bound_identity_holds
 #print axioms ademamix_slow_moment_identity_holds
+#print axioms step_bound_identity_holds
 #print axioms sign_row_action_identity_holds
 #print axioms sign_gaussian_model_identity_holds
 #print axioms update_gains_cover_identity_holds
