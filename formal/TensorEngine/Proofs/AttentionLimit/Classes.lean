@@ -69,6 +69,13 @@ lemma Numbering.ofKey_idx_lt_iff (a b : Tag) :
 
 end OfKey
 
+/-- Instructions of a finite label type numbered by rank first, ties broken by `Fintype.equivFin`. -/
+def Numbering.ofRank {Tag : Type} [Fintype Tag] (rk : Tag → ℕ) : Numbering Tag :=
+  Numbering.ofKey rk (enc := fun a => (Fintype.equivFin Tag a : ℕ))
+    (Fin.val_injective.comp (Fintype.equivFin Tag).injective)
+
+@[simp] lemma Numbering.ofRank_rk {Tag : Type} [Fintype Tag] (rk : Tag → ℕ) : (Numbering.ofRank rk).rk = rk := rfl
+
 section Generic
 
 /-- The numbering is onto the first |Tag| positions. -/

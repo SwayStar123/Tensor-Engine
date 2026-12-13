@@ -1,7 +1,7 @@
 /- The outer nonlinearities of the NormAdam program are the Adam forms of `AdamMlp` (`QF`, `QG` of `c.adam`) on the
    normalised rows: the forward row (δh2_r)_(r<t), (x1_r)_(r<t), x1_t (`rowF`) and the transposed row with δh2_t last
    (`rowG`), x1 now the normalised activation γ act(h1) s(μ). -/
-import TensorEngine.Proofs.NormAdam.IdealPL
+import TensorEngine.Proofs.NormAdam.Congr
 import TensorEngine.Proofs.Programs.Adam.OuterDefs
 
 open MeasureTheory Finset
@@ -70,18 +70,5 @@ lemma rowG_iB (t : ℕ) (u z : ℕ → ℝ) (s : Fin t) : rowG c t u z (iB t s) 
   unfold rowG iB; simp
 lemma rowG_iC (t : ℕ) (u z : ℕ → ℝ) : rowG c t u z (iC t) = dd c u z t := by
   unfold rowG iC; simp
-
-/-- The accumulated W update of entry (i, j) is Uf of the products δh2_r,i x1_r,j. -/
-lemma sum_qW {n : ℕ} (A Z : Fin n → ℕ → ℝ) (i j : Fin n) (t : ℕ) :
-    ∑ s : Fin t, qW c A Z i j s
-      = Uf c.adam t (fun s => rowF c t (A i) (Z i) (iA t s) * rowF c t (A j) (Z j) (iB t s)) := by
-  unfold Uf qW
-  simp only [rowF_iA, rowF_iB]
-
-lemma sum_qW' {n : ℕ} (A Z : Fin n → ℕ → ℝ) (i j : Fin n) (t : ℕ) :
-    ∑ s : Fin t, qW c A Z i j s
-      = Uf c.adam t (fun s => rowG c t (A i) (Z i) (iA t s) * rowG c t (A j) (Z j) (iB t s)) := by
-  unfold Uf qW
-  simp only [rowG_iA, rowG_iB]
 
 end TensorEngine.Programs.NormAdamExec
