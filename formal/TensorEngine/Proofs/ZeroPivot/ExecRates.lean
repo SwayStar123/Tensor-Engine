@@ -73,7 +73,7 @@ lemma polyBounded_eg_mul {K : ℕ} (a b : ℕ) : PolyBounded fun u : Row K => eg
 lemma exactAt_of_good (h : Standing P K) {k : ℕ} (hk : k < K) {n : ℕ} (W : Idx M n → ℝ)
     {lam M₄ εf εG : ℝ} (hn : 2 * k + 1 ≤ n) (hlam : 0 < lam) (hM4 : 0 < M₄)
     (hεf : εf ≤ 1 / 2) (hεf' : εf ≤ lam ^ 2 / (4 * M₄))
-    (hεG : εG ≤ lam / (2 * (P.same k).card))
+    (hεG : (P.same k).card ≠ 0 → εG ≤ lam / (2 * (P.same k).card))
     (hpd : ∀ v : ℕ → ℝ, lam * ∑ a ∈ P.same k, v a ^ 2 ≤
       ∑ a ∈ P.same k, ∑ b ∈ P.same k, v a * v b * popGramEntry P K a b)
     (hex : ∀ r < k, P.pivot r = 0 → P.ExactAt (P.run n K W) r)
@@ -94,7 +94,7 @@ lemma exactAt_of_good (h : Standing P K) {k : ℕ} (hk : k < K) {n : ℕ} (W : I
       · rw [Finset.card_eq_zero.1 hS]
         simp
       · exact gram_lower_of_entries (P.same k) (fun i a => eg (P.run n K W i) a) _ hn0
-          (Nat.pos_of_ne_zero hS) hlam hpd (fun a ha b hb => (hent a ha b hb).trans hεG) v
+          (Nat.pos_of_ne_zero hS) hlam hpd (fun a ha b hb => (hent a ha b hb).trans (hεG hS)) v
     · have := mul_lt_mul_of_pos_right (hf.trans_le hεf') hM4
       have he : lam ^ 2 / (4 * M₄) * M₄ = lam ^ 2 / 4 := by field_simp
       rwa [he] at this
@@ -105,5 +105,17 @@ lemma exactAt_of_good (h : Standing P K) {k : ℕ} (hk : k < K) {n : ℕ} (W : I
     have h3 : (2 * k + 1 : ℝ) ≤ n := by exact_mod_cast hn
     have h4' := (div_lt_iff₀ hn').1 (hf.trans_le hεf)
     linarith
+
+/-- Deviation events of a parameter-free test concentrate at rate. -/
+lemma rate_of_testRate (hT : ∀ F : Row K × Row L → ℝ, H1 (P.pop K).law (P.pop K).θ F →
+      TestRate P (fun _ => Set.univ) F)
+    {g : Row K → ℝ} (hg : Measurable g) (hp : PolyBounded g) {ε : ℝ} (hε : 0 < ε) :
+    FastRate fun n => matsLaw M n
+      {W | ε ≤ |avg (fun i => g (P.run n K W i)) - ∫ u, g u ∂(P.pop K).law|} := by
+  have := hT (fun x : Row K × Row L => g x.1) (h1_parameterFree hg hp _ _) ε hε
+  unfold Program.badRate at this
+  refine FastRate.mono (fun n _ => measure_mono ?_) this
+  intro W hW
+  exact ⟨trivial, by simpa [Program.stat, Program.center] using hW⟩
 
 end TensorEngine.BorelFeedback
