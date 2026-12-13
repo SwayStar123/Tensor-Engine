@@ -51,9 +51,9 @@ engine's LP; the op lines' `reads` (operands past the inputs, `rules.operands`),
 A justified row counts only if every claim it reads is Lean-credited for it (`Core/Credit.lean`, `uncredited_sound`).
 The credit table (`Generated/Credit.lean`, from `tensor_engine/claims/lean_credit.py`) lists each claim whose
 conclusion has a side (`Claim.bounds`, or Lean's totality verdict: exact), the conditions it carries itself
-(`conditional_on`, a degenerate witness history, `regime`, `identity_under`) and its `_holds` theorems; the build of
-`Axioms/Credit.lean` fails unless each exists, states exactly its generated statement and uses only the standard axioms
-(`Proofs/Core/CreditCheck.lean`). A claim the table lacks is undeclared. A one-sided claim backs rows of its side only:
+(`conditional_on`, a degenerate witness history, `regime`, `identity_under`) and its `_holds` theorems; the package
+root's build (`#check_credits`, `Proofs/Core/CreditCheck.lean`) fails unless each exists, states exactly its generated
+statement and uses only the standard axioms. A claim the table lacks is undeclared. A one-sided claim backs rows of its side only:
 an attained change's and a desideratum's rows bound below, the rest above. A claim's own conditions must be premises of
 the row (its `Generated.rests` premises are). A rule reading no claim carries rests on its stated premise instead.
 The family is `credit <claim>`: `cert-whatif` accepts it per claim, and `tools/cert_whatif.py` ranks the claims by the

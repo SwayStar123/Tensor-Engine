@@ -1,5 +1,5 @@
 """The claims' Lean credit the engine reads at runtime (`tensor_engine/claims/credit.py`) is current, a totality
-verdict holds only for the statements Lean judged, and the check of the core's credit table (`Axioms/Credit.lean`)
+verdict holds only for the statements Lean judged, and the check of the core's credit table (`#check_credits`)
 refuses planted faults."""
 from dataclasses import replace
 
@@ -29,14 +29,15 @@ theorem plantedClean : plantedStatement := trivial
 theorem plantedSorry : plantedStatement := sorry
 theorem plantedOther : True := trivial
 run_cmd do
-  for (thm, faulty) in [(`plantedClean, false), (`plantedSorry, true), (`plantedOther, true), (`plantedMissing, true)] do
+  let planted := [(`plantedClean, false), (`plantedSorry, true), (`plantedOther, true), (`plantedMissing, true)]
+  for (thm, faulty) in planted do
     if (← fault thm `plantedStatement).isSome != faulty then throwError "{thm}: fault {!faulty}"
 """
 
 
 @requires_lean
 def test_the_credit_table_check_refuses_a_sorry_another_statement_and_a_missing_theorem(tmp_path):
-    """`#check_credits` (`Axioms/Credit.lean`, built by `lake build`) passes a theorem of its statement from the
+    """`#check_credits` (in `TensorEngine.lean`, built by `lake build`) passes a theorem of its statement from the
     standard axioms and faults each planted one."""
     assert lake("build", "TensorEngine.Proofs.Core.CreditCheck").returncode == 0
     (tmp_path / "Planted.lean").write_text(PLANTED, encoding="utf-8")

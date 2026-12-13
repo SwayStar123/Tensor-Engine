@@ -355,7 +355,6 @@ formal/TensorEngine/Axioms/CharSupport.lean
 formal/TensorEngine/Axioms/Coefficients.lean
 formal/TensorEngine/Axioms/Composition.lean
 formal/TensorEngine/Axioms/Compression.lean
-formal/TensorEngine/Axioms/Credit.lean
 formal/TensorEngine/Axioms/Decay.lean
 formal/TensorEngine/Axioms/DepthMix.lean
 formal/TensorEngine/Axioms/DepthRay.lean

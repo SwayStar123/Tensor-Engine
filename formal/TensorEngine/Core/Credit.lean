@@ -1,7 +1,7 @@
 /- Whether a justified row's claims are Lean-credited for the side and conditions it reads them on: the credit table
-   (`Generated/Credit.lean`, checked against each claim's `_holds` theorems by `Axioms/Credit.lean`). A claim the table
-   lacks is undeclared; a one-sided claim backs rows of its side only; a claim's own conditions must be premises of
-   the row (its `Generated.rests` premises are already, `unstated`). Lean core only. -/
+   (`Generated/Credit.lean`, checked against each claim's `_holds` theorems by `#check_credits` in `TensorEngine.lean`).
+   A claim the table lacks is undeclared; a one-sided claim backs rows of its side only; a claim's own conditions must
+   be premises of the row (its `Generated.rests` premises are already, `unstated`). Lean core only. -/
 import TensorEngine.Core.Lazy
 import TensorEngine.Generated.Credit
 
