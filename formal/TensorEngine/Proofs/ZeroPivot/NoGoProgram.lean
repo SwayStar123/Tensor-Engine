@@ -196,9 +196,10 @@ lemma nogo_integrands (hc : c < 2)
       exact h1_parameterFree (measurable_eg 2 c) (polyBounded_eg c) _ _
     · change H1 ((nogo c g).pop 2).law ((nogo c g).pop 2).θ
         (fun x : Row 2 × Row 2 => independentMoment (eg x.1 c))
-      exact h1_parameterFree (code_borel.comp (measurable_eg 2 c)) ⟨1, 0, fun u => by
-        have h := code_bounded (eg u c)
-        simpa only [pow_zero, mul_one, abs_of_nonneg h.1] using h.2⟩ _ _
+      exact h1_parameterFree (F := fun u : Row 2 => independentMoment (eg u c))
+        (code_borel.comp (measurable_eg 2 c)) ⟨1, 0, fun u => by
+          have h := code_bounded (eg u c)
+          simpa only [pow_zero, mul_one, abs_of_nonneg h.1] using h.2⟩ _ _
 
 /-- The program whose third input is identically zero: the frozen comparison program. -/
 abbrev nogoZero : Program 3 2 := nogo 0 fun _ _ _ => 0
