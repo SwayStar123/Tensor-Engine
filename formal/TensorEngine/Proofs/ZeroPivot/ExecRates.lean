@@ -150,6 +150,34 @@ theorem failRate (h : Standing P K)
   have hbelow := FastRate.below (2 * k + 1)
   refine FastRate.mono (fun n hn1 => ?_)
     (((r1.add (FastRate.finset_sum (S ×ˢ S) r2)).add r3).add hbelow)
-  sorry
+  by_cases hn : 2 * k + 1 ≤ n
+  · rw [if_neg (not_lt.2 hn), add_zero]
+    have hZ : matsLaw M n {W | ¬ (gsNrm (cls P.mat P.tr) (GenX.xin P.X (P.run n K W)) k ≠ 0 →
+        n ≤ k + (univ.filter fun i : Fin n =>
+          eg (P.run n K W i) k ≠ P.regressed k (P.run n K W i)).card)} = 0 :=
+      ae_iff.1 (run_count_ae h hk n)
+    have hint0 := center_violation h hk hz
+    calc matsLaw M n (P.run n K ⁻¹' {G | ¬ P.ExactAt G k ∧ ∀ r < k, P.pivot r = 0 → P.ExactAt G r})
+        ≤ matsLaw M n (({W | ¬ (gsNrm (cls P.mat P.tr) (GenX.xin P.X (P.run n K W)) k ≠ 0 →
+              n ≤ k + (univ.filter fun i : Fin n =>
+                eg (P.run n K W i) k ≠ P.regressed k (P.run n K W i)).card)} ∪
+            {W | εf ≤ |avg (fun i => violation P k (P.run n K W i)) -
+              ∫ u, violation P k u ∂(P.pop K).law|}) ∪
+            (⋃ p ∈ S ×ˢ S, {W | εG ≤ |avg (fun i => eg (P.run n K W i) p.1 * eg (P.run n K W i) p.2) -
+              popGramEntry P K p.1 p.2|}) ∪
+            {W | 1 ≤ |avg (fun i => normFour S (P.run n K W i)) - ∫ u, normFour S u ∂(P.pop K).law|}) := by
+          refine measure_mono fun W hW => ?_
+          by_contra hnot
+          simp only [Set.mem_union, Set.mem_iUnion, Set.mem_ofPred_eq, not_or, not_le, not_not] at hnot
+          obtain ⟨⟨⟨hZ', hE1⟩, hE2⟩, hE3⟩ := hnot
+          refine hW.1 (exactAt_of_good h hk W hn hlam hM4 (min_le_left _ _) (min_le_right _ _) hεG' hpd
+            hW.2 hZ' ?_ ?_ ?_)
+          · rw [hint0, sub_zero, abs_of_nonneg (by positivity)] at hE1
+            sorry
+          · sorry
+          · sorry
+      _ ≤ _ := sorry
+  · rw [if_pos (not_le.1 hn)]
+    exact (prob_le_one).trans le_add_self
 
 end TensorEngine.BorelFeedback
