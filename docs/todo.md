@@ -48,7 +48,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (`Programs/Resampling/Master.lean`, done.md); every new architecture or optimizer limit is a `Net` instance. Done: B1,
     G3 (Transformer), the Transformer on the generated net, X1 (limit theorems under `RegPW` + `NoAtom`). Open: G1
     (transport, on `cl-lc-g1`, held until a caller), G2, the Adam copies through AdamNet (stage B, with the
-    relu' `NoAtom` witnesses; AdamBatch, AttentionAdam and NormAdam done, `Programs/Adam` open). One rate
+    relu' `NoAtom` witnesses; AdamBatch, AttentionAdam, NormAdam and `Programs/Adam` limits routed: the Adam MLP is
+    the batch net at B = d = 1 read on K T coordinates, `AdamNet/Horizon.lean`; residual `Programs/Adam` chain,
+    each piece read by a claim outside the limits: `Exist` / `Consistent` (`adam_outer_consistent`, OuterPL over
+    all t, past the horizon), `Pivots` (`adam_transposed_pivots`, `adam_mlp_tanh_logistic`), `Exec` / `Close*` /
+    `IdealPW` / `RowPW` (StableDegree, Eps0), `Eps0*`). One rate
     calculus (`Rate.RateClosed`, `CvI.of_approx`, `lln_envelope`), one frozen prefix driver (`Rate.frozen_feedback_prefix`) and one Borel induction (`FamilyInvariant`) remain. Families kept apart:
     - Borel kernels (`BorelFeedback/VarDim`, Theorems A, B): necessary; tests may be discontinuous on limit-null sets,
       and Theorem B's growth is not polynomial.

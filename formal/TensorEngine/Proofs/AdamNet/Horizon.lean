@@ -40,12 +40,6 @@ lemma AgreeS.sg_eq {j : ℕ} {S S' : Fin j → Fin 2 → ℝ} (h : AgreeS k0 S S
   · exact h ⟨t, hj⟩ q (Or.inl ht)
   · rfl
 
-lemma AgreeS.sg0_eq {j : ℕ} {S S' : Fin j → Fin 2 → ℝ} (h : AgreeS k0 S S') (t : ℕ) : sg S 0 t = sg S' 0 t := by
-  unfold sg
-  split_ifs with hj
-  · exact h ⟨t, hj⟩ 0 (Or.inr rfl)
-  · rfl
-
 lemma Quiet.mono {k k' : ℕ} (h : Quiet mat tr k0 k') (hk : k ≤ k') : Quiet mat tr k0 k := fun c h1 h2 => h c h1 (by omega)
 
 

@@ -1,17 +1,16 @@
 """Adam training limits with relu (non-smooth) activations on n x n hidden matrices.
 
 Lean: statements generated into `formal/TensorEngine/Generated/AdamRelu.lean`; proofs in
-`formal/TensorEngine/Proofs/AdamRelu.lean` (lemmas under `formal/TensorEngine/Proofs/AdamRelu/`).
-Formalization round 4.
+`formal/TensorEngine/Proofs/AdamRelu.lean` (`AdamRelu/Final.lean`: every limit claim is the relu batch limit
+`AdamBatch.adam_batch_relu_limit_disjoint` at B = d = 1, read on this network by the bridge of `Programs/Adam/Limit.lean`).
 
 The network is that of `adam_limit.py` (x -> <v, act(W act(U x)/sqrt(n))>_n, readout multiplier 1/n, trained on one
 input by the shipped Adam with the muP learning rates / epsilons of that gauge) with act = relu and act' = 1[. > 0]
 (torch's backward, relu'(0) = 0): the configuration `Programs.AdamRelu.rcfg dl eta b1 b2 eps` of
 `Programs.AdamMlp.Cfg`. The executed identity of `adam_mlp_t_steps_executed` holds for every configuration, so
 it is the identity of this network too (tests/test_claims_adam_relu.py checks it against the shipped optimizer).
-Round 5: the no-atom hypothesis on the limit first-layer pre-activations is discharged for every 0 <= beta1 < 1
-(momentum): `adam_relu_null_h1`, `adam_relu_t_steps_limit_momentum`, `adam_relu_logistic` (lemmas in
-`Proofs/AdamRelu/MomZero.lean`, `NullMom.lean`, `Momentum.lean`).
+The no-atom hypothesis on the limit first-layer pre-activations is discharged for every 0 <= beta1 < 1 (momentum):
+`adam_relu_null_h1`, `adam_relu_t_steps_limit_momentum`, `adam_relu_logistic`.
 """
 from __future__ import annotations
 
@@ -86,7 +85,7 @@ ADAM_RELU_NULL_H2 = Claim(
                "the constructed pair (Fstar, Gstar) (`adam_relu_outer_pair`) and every t ≤ T the limit pre-activation "
                "h2*_t = Z_(fI t) − η Fs_t(…) has no atom at 0 (P(h2*_t = 0) = 0 under the limit law): it is affine in "
                "the coordinate of the forward use of W at step t with slope its limit pivot, nonzero by "
-               "`AdamRelu.relu_piv_all`."),
+               "`AdamBatch.relu_piv_all`."),
     terms=(),
     lean_identity=f"""
 ∀ (dl : ℝ → ℝ) (η β₁ β₂ ε : ℝ) (T : ℕ), {_HYP} →
@@ -123,8 +122,7 @@ ADAM_RELU_T_STEPS_LIMIT = Claim(
     used_by=("validation (tests/test_claims_adam_relu.py): the infinite-width limit of T executed μP Adam steps "
              "(entrywise, with ε) of a relu MLP with an n x n hidden matrix exists and is the ideal NETSOR⊤+ "
              "program's limit (Tensor Programs IVb with the non-smooth activation): under the engine's μP Adam "
-             "rules the training dynamics of a hidden matrix have a finite width-independent limit; that the limit "
-             "moves is checked numerically"),
+             "rules the training dynamics of a hidden matrix have a finite width-independent limit"),
     statement=(_NET_REF + " Hypotheses: ℓ' Lipschitz and " + _DL_TEXT + "; η ≠ 0; 0 ≤ β₁ < 1; 0 < β₂ < 1; ε > 0; and NO "
                "ATOM AT 0 of the limit first-layer pre-activations: P(h1*_r = 0) = 0 for every r < T under the limit "
                "law of the ideal program of the constructed pair (proved for every 0 ≤ β₁ < 1 by "
@@ -146,9 +144,8 @@ ADAM_RELU_T_STEPS_LIMIT_BETA0 = Claim(
              "moment with bias correction) on the relu MLP, no atom hypothesis (the remaining limit condition is "
              "ℓ'(f*_t) ≠ 0, t < T: automatic for ℓ' never 0, at T = 1 it is ℓ'(0) ≠ 0)"),
     statement=(_NET_REF + " Hypotheses: ℓ' Lipschitz and " + _DL_TEXT + "; η ≠ 0; β₁ = 0; 0 < β₂ < 1; ε > 0. Then the "
-               "conclusions of `adam_relu_t_steps_limit` hold with no atom hypothesis (`NullRelu.null_h1_beta0`: with "
-               "β₁ = 0, h1* is frozen on {h1* ≤ 0} and strictly monotone in the Gaussian coordinate of the transposed "
-               "use on {h1* > 0}, `ratio_inj`). " + _CONCL_TEXT),
+               "conclusions of `adam_relu_t_steps_limit` hold with no atom hypothesis (the momentum "
+               "claim `adam_relu_null_h1` at β₁ = 0). " + _CONCL_TEXT),
     terms=(),
     lean_identity=f"""
 ∀ (dl : ℝ → ℝ) (η β₁ β₂ ε : ℝ) (T : ℕ), Programs.GenX.Lip dl → {_DL_STAR} → η ≠ 0 → β₁ = 0 →
@@ -184,7 +181,7 @@ ADAM_RELU_NULL_H1 = Claim(
                "has no atom at 0: P(h1*_r = 0) = 0 under ξ ~ N(0, I_(K T)). With momentum h1* keeps moving after its "
                "row became inactive (the first moment is nonzero while relu'(h1) = 0), so the β₁ = 0 argument "
                "(`adam_relu_t_steps_limit_beta0`) does not apply; the proof uses the frozen-history trajectory "
-               "(`AdamRelu.traj`, `frz_null`) and relu' ∈ {0, 1} with relu'(0) = 0 (torch's convention). Not covered: "
+               "(`AdamBatch.null_h1`) and relu' ∈ {0, 1} with relu'(0) = 0 (torch's convention). Not covered: "
                "ε = 0 (pure sign; ε > 0 keeps each denominator analytic and positive); β₁ = 1."),
     terms=(),
     lean_identity=f"""

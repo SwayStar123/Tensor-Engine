@@ -114,9 +114,6 @@ variable (c : Cfg)
 /-- A batch row of length t * 1 + t * 1 + 1 as an MLP row. -/
 def cv {t : ℕ} (x : Fin (t * 1 + t * 1 + 1) → ℝ) : Fin (t + t + 1) → ℝ := fun i => x (Fin.cast (by omega) i)
 
-lemma iA_cv (t : ℕ) (s : Fin t) : (⟨s * 1 + 0, by have := s.isLt; omega⟩ : Fin (t * 1 + t * 1 + 1)) =
-    Fin.cast (by omega) (iA t s) := Fin.ext (by simp [iA])
-
 lemma QF_b (t : ℕ) (u w : Fin (t * 1 + t * 1 + 1) → ℝ) :
     AdamBatch.QF (toBatch c) t u w = QF c t (cv u) (cv w) := by
   unfold AdamBatch.QF QF AdamBatch.pairP

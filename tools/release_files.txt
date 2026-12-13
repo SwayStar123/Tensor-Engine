@@ -766,12 +766,6 @@ formal/TensorEngine/Proofs/AdamPositions/Witness.lean
 formal/TensorEngine/Proofs/AdamRelu.lean
 formal/TensorEngine/Proofs/AdamRelu/Cfg.lean
 formal/TensorEngine/Proofs/AdamRelu/Final.lean
-formal/TensorEngine/Proofs/AdamRelu/Ideal0.lean
-formal/TensorEngine/Proofs/AdamRelu/Momentum.lean
-formal/TensorEngine/Proofs/AdamRelu/NullMom.lean
-formal/TensorEngine/Proofs/AdamRelu/NullRelu.lean
-formal/TensorEngine/Proofs/AdamRelu/PivPos.lean
-formal/TensorEngine/Proofs/AdamRelu/PivRelu.lean
 formal/TensorEngine/Proofs/AdamSde.lean
 formal/TensorEngine/Proofs/AdamSde/Basic.lean
 formal/TensorEngine/Proofs/AdamSde/Bounds.lean
