@@ -19,7 +19,6 @@ inductive Instr
   | inv (i : Nat)
   | sqrt (i : Nat)
   | exp (i : Nat)
-  | expm1 (i : Nat)
   | log1p (i : Nat)
   | tanh (i : Nat)
   | erf (i : Nat)
@@ -111,8 +110,6 @@ def step (o : Ops α) (st : Slots α) (n : Nat) : Instr → Option α
   | .inv i => o.inv (o.slot st n i)
   | .sqrt i => o.sqrt (o.slot st n i)
   | .exp i => some (o.exp (o.slot st n i))
-  -- Subtraction of one is exact on the dyadic lattice, even for an output close to zero.
-  | .expm1 i => some (o.neg (o.sub (o.rat 1) (o.exp (o.slot st n i))))
   | .log1p i => o.log1p (o.slot st n i)
   | .tanh i => some (o.tanh (o.slot st n i))
   | .erf i => some (o.erf (o.slot st n i))

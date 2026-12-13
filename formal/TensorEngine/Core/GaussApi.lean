@@ -4,8 +4,9 @@
    <n_(npts-1)>` answers `<lo_num> <lo_den> <hi_num> <hi_den>` per slot k_i: an enclosure of E g(Z), Z ~ N(0, 1),
    g = slot k_i at var = Z, valid for every parameter i in [lo_i, hi_i] (`expectRat_sound`), over the cells
    [n_i, n_(i+1)]·2^−G and the tails beyond (`expectMany`: the program runs once per cell).
+   Real.sqrt maps negative inputs to zero in the tails (cells refuse them); require nonnegative inputs for torch.
    An instruction is `r <num> <den>`, `pi`, `p <i>` (parameter i < nparams), `x`, `+ <i> <j>`, `- <i> <j>`,
-   `* <i> <j>`, `neg <i>`, `sq <i>`, `inv <i>`, `sqrt <i>`, `exp <i>`, `expm1 <i>`, `log1p <i>`, `tanh <i>`, `erf <i>`, `sin <i>`,
+   `* <i> <j>`, `neg <i>`, `sq <i>`, `inv <i>`, `sqrt <i>`, `exp <i>`, `log1p <i>`, `tanh <i>`, `erf <i>`, `sin <i>`,
    `softplus <i>`, `abs <i>` or `sign <i>` (`Instr`'s constructors in order), its slots earlier ones. -/
 import TensorEngine.Core.Gauss
 import TensorEngine.Core.Protocol
@@ -32,7 +33,6 @@ def instr (params : Nat) : Parser Instr := do
   | "inv" => .inv <$> nat
   | "sqrt" => .sqrt <$> nat
   | "exp" => .exp <$> nat
-  | "expm1" => .expm1 <$> nat
   | "log1p" => .log1p <$> nat
   | "tanh" => .tanh <$> nat
   | "erf" => .erf <$> nat
@@ -45,7 +45,7 @@ def instr (params : Nat) : Parser Instr := do
 /-- The slots an instruction reads. -/
 def reads : Instr → List Nat
   | .add i j | .sub i j | .mul i j => [i, j]
-  | .neg i | .sq i | .inv i | .sqrt i | .exp i | .expm1 i | .log1p i | .tanh i | .erf i | .sin i | .softplus i | .abs i | .sign i => [i]
+  | .neg i | .sq i | .inv i | .sqrt i | .exp i | .log1p i | .tanh i | .erf i | .sin i | .softplus i | .abs i | .sign i => [i]
   | _ => []
 
 /-- Every instruction reads earlier slots only. -/

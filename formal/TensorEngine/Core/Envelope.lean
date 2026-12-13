@@ -23,7 +23,7 @@ def zero : Plane := { c := 0 }
 end Plane
 
 /-- The slot is ≥ lo, ≤ hi, bounded in magnitude by exp(cap), equal to num,
-    or in [0, 1], respectively, when the corresponding field is set. -/
+    in [0, 1] (unit) or in [−1, 0] (negUnit) when the corresponding field is set. -/
 structure Bound where
   lo : Option Plane := none
   hi : Option Plane := none
@@ -48,7 +48,9 @@ def neg (a : Bound) : Bound :=
     unit := a.negUnit, negUnit := a.unit }
 
 def sub (a b : Bound) : Bound :=
-  if a.num = some 1 ∧ b.unit then { cap := some .zero, unit := true } else a.add b.neg
+  if a.unit && b.unit then
+    { cap := some .zero, unit := decide (a.num = some 1), negUnit := decide (b.num = some 1) }
+  else a.add b.neg
 
 def scaledCap (q : Rat) (a : Bound) : Option Plane :=
   a.cap.map fun u => u.plus { c := q.abs - 1 }
@@ -74,9 +76,26 @@ def exponential (t : Rat) (a : Bound) : Bound :=
 
 def avg (a : Bound) : Bound := { cap := a.cap.map Plane.avg, unit := a.unit }
 
+/-- A constant lower bound over the whole (v, z) plane. -/
+def constantLower (a : Bound) : Option Rat :=
+  if let some c := a.num then some c else if a.unit then some 0 else do
+    let l ← a.lo
+    guard (l.v = 0 ∧ l.z = 0)
+    return l.c
+
+def reciprocal (a : Bound) : Option Bound := do
+  let l ← a.constantLower
+  guard (0 < l)
+  return { cap := some { c := if 1 ≤ l then 0 else shift l⁻¹ } }
+
+def logarithm (a : Bound) : Option Bound := do
+  let l ← a.constantLower
+  guard (-1 < l)
+  return if 0 ≤ l then { lo := some .zero } else {}
+
 end Bound
 
-/-- Select the minorant 0 or x for softplus. Unsupported operations lose information. -/
+/-- Select the minorant 0 or x for softplus. Refuse inv and log1p outside certified domains. -/
 def bounds (t : Rat) (right : Bool) (ρ : Nat → Bound) (x : Bound) : Ops Bound where
   rat := Bound.point
   pi := { lo := some { c := 3 }, hi := some { c := 4 } }
@@ -86,17 +105,16 @@ def bounds (t : Rat) (right : Bool) (ρ : Nat → Bound) (x : Bound) : Ops Bound
   sub := Bound.sub
   mul := Bound.mul
   neg := Bound.neg
-  sq a := if a.unit then { unit := true, cap := some .zero } else a.mul a
-  inv a := some { cap := a.lo.bind fun l =>
-    if l.v = 0 ∧ l.z = 0 ∧ 1 ≤ l.c then some .zero else none }
-  sqrt a := some { cap := a.cap.map (.scale (1 / 2)) }
+  sq a := if a.unit then { unit := true, cap := some .zero } else { a.mul a with lo := some .zero }
+  inv := Bound.reciprocal
+  sqrt a := some { lo := some .zero, cap := a.cap.map (.scale (1 / 2)) }
   exp := Bound.exponential t
-  log1p a := some (if a.unit then { lo := some .zero } else {})
+  log1p := Bound.logarithm
   tanh _ := { cap := some .zero }
   erf _ := { cap := some .zero }
   sin _ := some { cap := some .zero }
   softplus a := some { lo := if right then a.lo else some .zero }
-  abs a := some { cap := a.cap }
+  abs a := some { lo := some .zero, cap := a.cap }
   sign _ := some { cap := some .zero }
 
 def output {α : Type} (o : Ops α) (p : List Instr) (k : Nat) : Option α :=

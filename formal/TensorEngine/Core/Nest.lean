@@ -1,6 +1,6 @@
 /- Nested quadrature. A Gaussian program reads x = Z and parameters v :: θ.
    The outer program reads x = v and parameters (inner means) ++ θ.
-   Soundness: Proofs/Core/Gauss.lean. -/
+   Soundness: Proofs/Core/Nest.lean. -/
 import TensorEngine.Core.Envelope
 import TensorEngine.Core.Gauss
 
@@ -35,11 +35,14 @@ def Inner.uniform (g : Inner) (bs : List (Rat × Rat)) : Option Rat := do
   guard (a.z = 0 ∧ a.v = 0)
   return a.c
 
+/-- Refuse an enormous positive exponent before constructing the tail integer. -/
+def maxTailExponent : Rat := 4096
+
 /-- Combine exponents before rounding; a large uniform bound need not cost tail precision. -/
 def gaussianTail (G : Nat) (c : Rat) (n : Int) : Option Int :=
   if 0 ≤ n then
     let x := c - ((n : Rat) / 2 ^ G)^2 / 2
-    some (Ival.exp (Ival.ofRat x x)).hi
+    if x ≤ maxTailExponent then some (Ival.exp (Ival.ofRat x x)).hi else none
   else none
 
 def Inner.tail (g : Inner) (bs : List (Rat × Rat)) (r : Bool) : Option Bound :=
@@ -53,13 +56,63 @@ def tail (q : Request) (r : Bool) (x : Rat) : Option Ival := do
   let rate := if r then -a.v else a.v
   guard (0 < rate)
   let e := a.c + a.v * x
+  guard (e ≤ maxTailExponent)
   let u := ((Ival.exp (Ival.ofRat e e)).mul (Ival.ofRat rate⁻¹ rate⁻¹)).hi
   return ⟨-u, u⟩
 
-/-- One grid of z points per outer cell. -/
-structure Panel where
-  stop : Int
+/-- One z grid shared by all the outer cells ending at stops. -/
+structure Block where
   pts : List Int
+  stops : List Int
+
+abbrev Check := Except String
+abbrev Cell := Int → Int → Check Ival
+abbrev Rule := Int → Block → Check Cell
+
+def requireSome {α : Type} (msg : String) : Option α → Check α
+  | none => .error msg
+  | some a => .ok a
+
+/-- Accumulate a partition, adding context only on a refusal. -/
+def walk {α : Type} (axis : String) (f : Int → Int → Check α) (add : α → α → α) :
+    α → Int → List Int → Check α
+  | acc, _, [] => .ok acc
+  | acc, a, b :: ps =>
+    if a < b then
+      match f a b with
+      | .ok L => walk axis f add (add acc L) b ps
+      | .error msg => .error s!"{axis} [{a}, {b}]: {msg}"
+    else .error s!"{axis} points are not strictly increasing: {a}, {b}"
+
+def lastStop : Int → List Block → Int
+  | a, [] => a
+  | a, b :: ps => lastStop (b.stops.getLastD a) ps
+
+def blocks (rule : Rule) : Ival → Int → List Block → Check Ival
+  | acc, _, [] => .ok acc
+  | acc, a, b :: ps => do
+    let f ← rule a b
+    let C ← walk "outer" f Ival.add acc a b.stops
+    blocks rule C (b.stops.getLastD a) ps
+
+/-- Sum of stops × z-points × inner programs, counting an absent dimension as one. -/
+def work (q : Request) (ps : List Block) : Nat :=
+  max 1 q.ins.length * ps.foldl (fun cost p => cost + p.stops.length * max 1 p.pts.length) 0
+
+def workLimit : Nat := 2 ^ 24
+
+def integrateWith (q : Request) (G Z : Nat) (rule : Rule) (a : Int) (ps : List Block) : Check Ival := do
+  let b := lastStop a ps
+  if P ≤ G ∨ P ≤ Z then throw s!"grid exponents must be below {P}"
+  if ¬(a < 0 ∧ 0 < b) then throw "outer points must straddle zero"
+  if ps.any (·.stops.isEmpty) then throw "empty outer block"
+  if workLimit < work q ps then throw s!"nested grid work exceeds {workLimit}"
+  if !q.ins.all (fun g => (g.uniform q.box).isSome) then
+    throw "inner program lacks a certified domain or uniform bound"
+  let l ← requireSome "no certified domain or representable left tail bound" (tail q false ((a : Rat) / 2 ^ G))
+  let u ← requireSome "no certified domain or representable right tail bound" (tail q true ((b : Rat) / 2 ^ G))
+  let C ← blocks rule Ival.zero a ps
+  return (l.add C).add u
 
 def grid (G : Nat) (a b : Int) : Ival :=
   ⟨a * Ival.pow2 (P - G), b * Ival.pow2 (P - G)⟩
@@ -93,22 +146,16 @@ def piece (g : Inner) (box : List Ival) (V M : Ival) (G : Nat) (a b : Int) : Opt
     let B ← output (ivalOps [pdfC] Z) pdf 6
     return ⟨C, flatOf G (b - a) (D.d1.mul B)⟩
 
-/-- Midpoint-in-v Gaussian quadrature, plus the v-slope integrated with flat cells in z. -/
-def innerCells (g : Inner) (box : List Ival) (V M : Ival) (G : Nat) :
-    Line → Int → List Int → Option Line
-  | acc, _, [] => some acc
-  | acc, a, b :: pts => do
-    guard (a < b)
-    let L ← piece g box V M G a b
-    innerCells g box V M G ⟨acc.c.add L.c, acc.d.add L.d⟩ b pts
+def Line.add (A B : Line) : Line := ⟨A.c.add B.c, A.d.add B.d⟩
 
-def inner (g : Inner) (bs : List (Rat × Rat)) (V M : Ival) (G : Nat) (pts : List Int) : Option Line := do
-  let n ← g.uniform bs
-  let a :: rest ← some pts | none
-  let l ← gaussianTail G n (-a)
-  let u ← gaussianTail G n (rest.getLastD a)
-  let t : Int := l + u
-  innerCells g (ratBox bs) V M G ⟨⟨-t, t⟩, Ival.zero⟩ a rest
+def inner (g : Inner) (bs : List (Rat × Rat)) (V M : Ival) (G : Nat) (pts : List Int) : Check Line := do
+  let n ← requireSome "no uniform bound" (g.uniform bs)
+  let a :: rest := pts | throw "missing Gaussian grid"
+  let l ← requireSome "invalid left Gaussian cutoff or tail exponent" (gaussianTail G n (-a))
+  let u ← requireSome "invalid right Gaussian cutoff or tail exponent" (gaussianTail G n (rest.getLastD a))
+  let t := l + u
+  let f := fun x y => requireSome "no Gaussian enclosure or slope" (piece g (ratBox bs) V M G x y)
+  walk "Gaussian" f Line.add ⟨⟨-t, t⟩, Ival.zero⟩ a rest
 
 /-- Subtract a constant slope (its linear term integrates to zero), then integrate the residual. -/
 def centered (C D H : Ival) : Ival :=
@@ -124,25 +171,11 @@ def window (q : Request) (G : Nat) (a b : Int) (As : List Line) : Option Ival :=
   let D ← output (jets (variableJet V) (As.map (·.jet H) ++ box.map IJ.const)) q.outer q.k
   return flatOf G (b - a) (centered C D.d1 H)
 
-def cell (q : Request) (G Z : Nat) (a : Int) (b : Panel) : Option Ival := do
-  let V := grid G a b.stop
-  let M := mid G a b.stop
-  let As ← q.ins.mapM (fun g => inner g q.box V M Z b.pts)
-  window q G a b.stop As
+def cell (q : Request) (G Z : Nat) (pts : List Int) (a b : Int) : Check Ival := do
+  let As ← q.ins.mapM fun g => inner g q.box (grid G a b) (mid G a b) Z pts
+  requireSome "no outer enclosure or slope" (window q G a b As)
 
-def cells (q : Request) (G Z : Nat) : Ival → Int → List Panel → Option Ival
-  | acc, _, [] => some acc
-  | acc, a, b :: ps => do
-    guard (a < b.stop)
-    let C ← cell q G Z a b
-    cells q G Z (acc.add C) b.stop ps
-
-def integrate (q : Request) (G Z : Nat) (a : Int) (ps : List Panel) : Option Ival := do
-  if G < P ∧ Z < P ∧ q.ins.all (fun g => (g.uniform q.box).isSome) then
-    let l ← tail q false ((a : Rat) / 2 ^ G)
-    let u ← tail q true (((ps.map Panel.stop).getLastD a : Rat) / (2 ^ G : Rat))
-    let C ← cells q G Z Ival.zero a ps
-    return (l.add C).add u
-  else none
+def integrate (q : Request) (G Z : Nat) : Int → List Block → Check Ival :=
+  integrateWith q G Z (fun _ p => .ok (cell q G Z p.pts))
 
 end TensorEngine.Core.Interval.Nest

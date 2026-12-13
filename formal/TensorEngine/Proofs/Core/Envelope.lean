@@ -1,7 +1,6 @@
 import TensorEngine.Core.Envelope
 import TensorEngine.Proofs.Core.Program
 
-
 noncomputable section
 namespace TensorEngine.Core.Interval.Nest
 
@@ -56,12 +55,17 @@ lemma Rel.sub (ha : Rel v z x a) (hb : Rel v z y b) : Rel v z (x - y) (a.sub b) 
   unfold Bound.sub
   split
   · rename_i h
-    have hx : x = 1 := by simpa using ha.num 1 h.1
-    have hy := hb.unit h.2
-    have h0 : 0 ≤ x - y := by linarith
-    have h1 : x - y ≤ 1 := by linarith
-    constructor <;> simp [abs_of_nonneg h0, h0, h1]
-    linarith
+    obtain ⟨hu, hv⟩ := Bool.and_eq_true_iff.mp h
+    obtain ⟨hx, hx'⟩ := ha.unit hu
+    obtain ⟨hy, hy'⟩ := hb.unit hv
+    constructor <;> simp
+    · exact abs_le.mpr ⟨by linarith, by linarith⟩
+    · intro he
+      have h1 : x = 1 := by simpa using ha.num 1 he
+      constructor <;> linarith
+    · intro he
+      have h1 : y = 1 := by simpa using hb.num 1 he
+      constructor <;> linarith
   · exact ha.add hb.neg
 
 lemma Rel.scale (ha : Rel v z x a) (q : ℚ) : Rel v z (q * x) (a.scale q) := by
@@ -162,8 +166,57 @@ lemma Rel.exp (ha : Rel v z x a) (t : ℚ) : Rel v z (Real.exp x) (a.exponential
   · simp only [Bound.exponential, decide_eq_true_eq]
     intro h
     exact ⟨(Real.exp_pos _).le, Real.exp_le_one_iff.mpr (by simpa using ha.hi _ h)⟩
-
   · simp [Bound.exponential]
+
+lemma Rel.lower {l : ℚ} (ha : Rel v z x a) (h : a.constantLower = some l) : (l : ℝ) ≤ x := by
+  unfold Bound.constantLower at h
+  split at h
+  · rename_i h1
+    obtain rfl := Option.some.inj h
+    exact (ha.num _ h1).symm.le
+  split at h
+  · rename_i hu
+    obtain rfl := Option.some.inj h
+    simpa using (ha.unit hu).1
+  obtain ⟨p, hp, h⟩ := Option.bind_eq_some_iff.mp h
+  by_cases e : p.v = 0 ∧ p.z = 0
+  · obtain rfl : p.c = l := by simpa [guard, e] using h
+    simpa [Plane.atR, e.1, e.2] using ha.lo p hp
+  · simp [guard, e] at h
+
+lemma Rel.logarithm {y : ℝ} {A D : Bound} (ha : Rel v z y A) (h : A.logarithm = some D) :
+    0 < 1 + y ∧ Rel v z (Real.log (1 + y)) D := by
+  obtain ⟨l, hl, h⟩ := Option.bind_eq_some_iff.mp h
+  have hc : -1 < l := by
+    by_contra hn
+    simp [guard, hn] at h
+  simp [guard, hc] at h
+  subst D
+  have hp : (-1 : ℝ) < l := by exact_mod_cast hc
+  refine ⟨by linarith [ha.lower hl], ?_⟩
+  split
+  · rename_i h
+    have h0 := (show (0 : ℝ) ≤ l by exact_mod_cast h).trans (ha.lower hl)
+    constructor <;> simp [Real.log_nonneg (show 1 ≤ 1 + y by linarith)]
+  · exact unknown _ _ _
+
+lemma Rel.reciprocal {y : ℝ} {A D : Bound} (ha : Rel v z y A) (h : A.reciprocal = some D) :
+    0 < y ∧ Rel v z y⁻¹ D := by
+  obtain ⟨l, hl, h⟩ := Option.bind_eq_some_iff.mp h
+  have hc : 0 < l := by
+    by_contra hn
+    simp [guard, hn] at h
+  simp [guard, hc] at h
+  subst D
+  have hpos : (0 : ℝ) < l := by exact_mod_cast hc
+  have hy := ha.lower hl
+  refine ⟨hpos.trans_le hy, ?_⟩
+  constructor <;> simp [Plane.atR, abs_of_pos (hpos.trans_le hy)]
+  split
+  · rename_i h
+    simpa using inv_le_one_of_one_le₀ ((show (1 : ℝ) ≤ l by exact_mod_cast h).trans hy)
+  · have hle : y⁻¹ ≤ (l : ℝ)⁻¹ := by simpa using one_div_le_one_div_of_le hpos hy
+    exact hle.trans (by simpa using shift_bound l⁻¹)
 
 lemma bounds_sound {ρ : ℕ → ℝ} {B : ℕ → Bound} (hp : ∀ i, Rel v z (ρ i) (B i)) (hx : Rel v z x a)
     (t : ℚ) (r : Bool) : Ops.Sound (Rel v z) (valOps ρ x) (bounds t r B a) where
@@ -189,33 +242,15 @@ lemma bounds_sound {ρ : ℕ → ℝ} {B : ℕ → Bound} (hp : ∀ i, Rel v z (
       obtain ⟨h0, h1⟩ := h.unit hu
       have h2 : y ^ 2 ≤ 1 := by nlinarith
       constructor <;> simp [abs_of_nonneg (sq_nonneg y), sq_nonneg, h2]
-    · simpa only [pow_two] using h.mul h
-  log1p {y A D} ha h := by
-    obtain rfl := Option.some.inj h
-    refine ⟨_, rfl, ?_⟩
-    split
-    · rename_i h
-      have h0 := (ha.unit h).1
-      constructor <;> simp [Real.log_nonneg (show 1 ≤ 1+y by linarith)]
-    · exact unknown _ _ _
-  inv {y A D} ha h := by
-    obtain rfl := Option.some.inj h
-    refine ⟨_, rfl, ?_⟩
-    constructor <;> simp
-    intro p hp
-    obtain ⟨l, hl, e⟩ := Option.bind_eq_some_iff.mp hp
-    split at e
-    · rename_i he
-      obtain rfl := Option.some.inj e
-      have hy : 1 ≤ y := by
-        have hc : (1 : ℝ) ≤ l.c := by exact_mod_cast he.2.2
-        exact hc.trans (by simpa [Plane.atR, he.1, he.2.1] using ha.lo l hl)
-      simpa using inv_le_one_of_one_le₀ (hy.trans (le_abs_self y))
-    · contradiction
+    · rw [pow_two]
+      have h' := h.mul h
+      exact ⟨by simp [mul_self_nonneg], h'.hi, h'.cap, h'.num, h'.unit, h'.negUnit⟩
+  log1p ha h := ⟨_, rfl, (ha.logarithm h).2⟩
+  inv ha h := ⟨_, rfl, (ha.reciprocal h).2⟩
   sqrt {y A D} ha h := by
     obtain rfl := Option.some.inj h
     refine ⟨_, rfl, ?_⟩
-    constructor <;> simp
+    constructor <;> simp [Real.sqrt_nonneg]
     intro p hp
     rw [abs_of_nonneg (Real.sqrt_nonneg _)]
     refine (Real.sqrt_le_sqrt ((le_abs_self y).trans (ha.cap p hp))).trans_eq ?_
@@ -230,7 +265,7 @@ lemma bounds_sound {ρ : ℕ → ℝ} {B : ℕ → Bound} (hp : ∀ i, Rel v z (
   abs {y A D} ha h := by
     obtain rfl := Option.some.inj h
     refine ⟨_, rfl, ?_⟩
-    constructor <;> simp
+    constructor <;> simp [abs_nonneg]
     exact ha.cap
   sign _ h := ⟨_, rfl, Option.some.inj h ▸ bounded (abs_sign_le_one _)⟩
   softplus {y A D} ha h := by
