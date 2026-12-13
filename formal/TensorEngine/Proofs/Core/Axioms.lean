@@ -4,8 +4,8 @@ import TensorEngine.Proofs.Core.Box
 import TensorEngine.Proofs.Core.Coherence
 import TensorEngine.Proofs.Core.Gradient
 import TensorEngine.Proofs.Core.Lookup
-import TensorEngine.Proofs.Core.Meaning
 import TensorEngine.Proofs.Core.MomentActs
+import TensorEngine.Proofs.Core.NetsorPivots
 import TensorEngine.Proofs.Core.NetsorSound
 import TensorEngine.Proofs.Core.Parity
 import TensorEngine.Proofs.Core.Prune
@@ -187,6 +187,8 @@ namespace TensorEngine.Core.Netsor
 
 #print axioms compile_sound
 #print axioms Prog.rows_converge
+#print axioms Prog.pivots
+#print axioms Prog.noKink
 
 end TensorEngine.Core.Netsor
 

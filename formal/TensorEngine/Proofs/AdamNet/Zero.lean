@@ -7,7 +7,7 @@
    Adam update of an entry is t times its first step `adS₁` (`kern_static`, Align's `adS_const_hist`).
    Limit: the executed identity and the averaged limit (`AvgLimit`, `Net.avg_limit`) force the limit rows of the frozen
    ideal program to be static a.e. (`static_ae`), and the limit event of a use at step t to be t times the step-1
-   direction `dir` a.e. (`zStar_static`), `dir` being Align's `ownVec` for a forward use (`dir_fwd_eq_ownVec`). -/
+   direction `dir` a.e. (`zStar_static`), `dir` being Align's `ownVec` for a forward use. -/
 import TensorEngine.Proofs.AdamNet.Align
 import TensorEngine.Proofs.AdamNet.Consistent
 
@@ -318,16 +318,6 @@ theorem exists_ownVec_sq_pos {P : ℕ} {fl fr : Fin P → RE Tag Vec} (hfl : ∀
   by_contra hne
   simp only [not_exists, not_lt] at hne
   exact absurd hsum (not_lt.2 (sum_nonpos fun p _ => hne p))
-
-omit hreg hO hz hA in
-/-- **A forward use on the input r_p: its step-1 direction is Align's own-update vector** of the gradient factors
-    L = (l_q at step 0), R = (r_q at step 0), at coordinate p. -/
-theorem dir_fwd_eq_ownVec (k : Mat) (p : Fin (net.oP k)) (ξ : Fin (net.K T) → ℝ) :
-    net.dir T Of k false ((net.mgrad k).r p) ξ = ownVec (net.acfg (net.meps k)) (stdPi (net.K T))
-      (net.rowsAt T Of 0 (net.mgrad k).l) (net.rowsAt T Of 0 (net.mgrad k).r) ξ p := by
-  unfold dir ownVec
-  simp only [Bool.false_eq_true, ↓reduceIte]
-  rfl
 
 end Limit
 

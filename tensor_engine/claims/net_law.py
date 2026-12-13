@@ -12,7 +12,7 @@ from .norm_adam import EPS0_FLOOR, EPS0_HYPS, RELU_HYP_L, RELU_HYP_L0
 AREA = "NetLaw"
 LEAN_IMPORTS = ("TensorEngine.Proofs.NetLaw.Adam",
                 "TensorEngine.Proofs.NetLaw.NormNet",
-                "TensorEngine.Proofs.NetLaw.AdamBatch", "TensorEngine.Proofs.AdamBatch.ReluLimit",
+                "TensorEngine.Proofs.AdamBatch.ReluLimit",
                 "TensorEngine.Proofs.NetLaw.Batch",
                 "TensorEngine.Proofs.NetLaw.MuonBatch", "TensorEngine.Proofs.NetLaw.AttentionAdam",
                 "TensorEngine.Proofs.NormAdam.Eps0",

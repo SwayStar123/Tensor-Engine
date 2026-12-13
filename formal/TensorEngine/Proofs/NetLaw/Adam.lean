@@ -7,7 +7,6 @@
    * U's second column is unused (x0 = (1, 0)): filling it from the unused block 3 changes no trained quantity
      (`run_replace_second`);
    * the run is a measurable function of the weights (`measurable_run`), and `netLaw_tendsto_cols` transports. -/
-import TensorEngine.Proofs.NetLaw.Transport
 import TensorEngine.Proofs.Programs.Adam.Limit
 
 open MeasureTheory Filter Topology Finset

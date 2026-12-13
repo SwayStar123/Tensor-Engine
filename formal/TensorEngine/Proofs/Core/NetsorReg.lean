@@ -3,7 +3,6 @@
    (`Expr.Kinked`). So a row map is `LocalRegAt` at the limit wherever the limit law puts no mass on a kink, as the
    master theorem's class 𝒜 asks (`Programs/Resampling/Spec.lean`). -/
 import TensorEngine.Core.Netsor
-import TensorEngine.OpsReal.Elementwise
 import TensorEngine.Proofs.ActLower.Pointwise
 import TensorEngine.Proofs.Programs.Resampling.Spec
 
@@ -60,6 +59,15 @@ theorem Kernel.fn_abs (k : Kernel) (x : ℝ) : |k.fn x| ≤ 1 + |x| := by
   · simp only [Kernel.fn, Ops.silu_real]
     rw [abs_mul, abs_of_pos (Real.sigmoid_pos x)]
     nlinarith [Real.sigmoid_lt_one x, Real.sigmoid_pos x]
+
+theorem Kernel.fn_one_ne (k : Kernel) : k.fn 1 ≠ 0 := by
+  cases k
+  · simp [Kernel.fn]
+  · simp only [Kernel.fn, Ops.tanhAct_real]
+    rw [Real.tanh_eq_sinh_div_cosh]
+    exact (div_pos (Real.sinh_pos_iff.2 one_pos) (Real.cosh_pos 1)).ne'
+  · simp only [Kernel.fn, Ops.silu_real]
+    exact mul_ne_zero one_ne_zero (Real.sigmoid_pos 1).ne'
 
 theorem Kernel.vjp_abs (k : Kernel) (dy x : ℝ) : |k.vjp dy x| ≤ |dy| * (1 + |x|) := by
   have hd := abs_nonneg dy
