@@ -23,13 +23,9 @@ lemma matrix_rate_of_resampled {q : StagePolicy L} (h : Valid P p q K) (hk : k �
     (hRare : resRate F (fun n => (P.resampled v n) ⁻¹' Evt n)) :
     Rate F fun n => matsLaw M (Width n) ((P.run v n k) ⁻¹' Evt n) := by
   have hB := valid_jointBorel h
-  intro s
-  obtain ⟨A,hA,ht⟩ := hRare s
-  refine ⟨A,hA,ht.mono fun n hn => ?_⟩
-  change matsLaw M (Width n) ((P.run v n k) ⁻¹' Evt n) ≤ _
+  refine (rateClosed_profile F).mono (fun n => ?_) hRare
   rw [← Measure.map_apply (measurable_window_run (v := v) hB hk n) (hEm n),padded_resampled_law (v := v) h hk n,
     Measure.map_apply (measurable_window_resampled (v := v) hB hk n) (hEm n)]
-  exact hn
 
 /-- A reference positive pivot makes the corresponding finite-width zero
     regression unlikely on the reference restricted event. -/
@@ -39,9 +35,9 @@ lemma active_positive_zero_tail {q : StagePolicy L} (h : Valid P p q K) (hl : Ac
       (restrictDraw P v p q k n ∩ {W |
         gsNrm (cls P.mat P.tr) (GenX.xin (P.paddedWith v n (fun _ => none)) (P.run v n k W)) k = 0})) := by
   have hs := active_prefix_induction h hl k hk.le
-  have hb := family_seed_rates fixed_window_rate_algebra h hk hs
+  have hb := family_seed_rates (rateClosed_profile F) h hk hs
   obtain ⟨S,hS⟩ := hs.1
-  obtain ⟨T,hT⟩ := family_positive_window_event_of_seeds fixed_window_rate_algebra
+  obtain ⟨T,hT⟩ := family_positive_window_event_of_seeds (rateClosed_profile F)
     fixed_lifts_profile_rates h.facts hl hk hp S hS hb
   have hB := valid_jointBorel h
   let R (n : PosProfile C) : Set (Fin (Width n) → Row k) :=
@@ -66,7 +62,7 @@ lemma active_positive_zero_tail {q : StagePolicy L} (h : Valid P p q K) (hl : Ac
       | hybrid _ _ => exact MeasurableSet.univ
     exact hR.inter (measurableSet_eq_fun hm measurable_const)
   have hRare : resRate F (fun n => (P.resampled v n) ⁻¹' Evt n) := by
-    apply resRate_mono _ T.rare
+    apply (rateClosed_profile F).subset _ T.rare
     rintro n E ⟨hE,hz⟩
     refine ⟨by cases q <;> exact hE,?_⟩
     intro hBad

@@ -1,7 +1,6 @@
 import TensorEngine.Proofs.BorelFeedback.VarDim.ClassFactor
 import TensorEngine.Proofs.BorelFeedback.VarDim.GramCore
 import TensorEngine.Proofs.BorelFeedback.VarDim.RankData
-import TensorEngine.Proofs.BorelFeedback.VarDim.ScalarRates
 
 open Set Finset Filter MeasureTheory ProbabilityTheory
 open scoped ENNReal Topology
@@ -75,15 +74,12 @@ lemma matrix_rate_of_entries {d : ℕ} {F : Filter (PosProfile C)} {δ : ℝ} (h
     (hEntry : ∀ i j, Rate F (fun n =>
       matsLaw M (Width n) {W | δ ≤ |Emp n W i j - Pop n i j|})) :
     Rate F (fun n => matsLaw M (Width n) {W | δ ≤ ‖Emp n W - Pop n‖}) := by
-  let D := WindowFamily.fixed (L := 0) F
-  have hD : WindowRateAlgebra D := fixed_window_rate_algebra
-  apply hD.mono _ (family_rate_biUnion hD (fun n => matsLaw M (Width n))
+  have hD := rateClosed_profile F
+  apply hD.subset _ (hD.biUnion (μ := fun n => matsLaw M (Width n))
     (Finset.univ : Finset (Fin d × Fin d))
-    (fun j n => {W | δ ≤ |Emp n W j.1 j.2 - Pop n j.1 j.2|})
+    (A := fun j n => {W | δ ≤ |Emp n W j.1 j.2 - Pop n j.1 j.2|})
     (fun j _ => hEntry j.1 j.2))
-  intro n
-  apply measure_mono
-  intro W hW
+  intro n W hW
   by_contra H
   have H' (i j : Fin d) : |Emp n W i j - Pop n i j| < δ :=
     lt_of_not_ge fun h => H (Set.mem_iUnion₂.2 ⟨(i,j),Finset.mem_univ _,h⟩)
@@ -167,22 +163,16 @@ lemma gram_from_box_of_null {α : Type*} [TopologicalSpace α] {G : Set α} {B :
     (gram_rank_of_kernel_eq (Pop x) N (hPop x hx)).ge)
   have hEntry (i j : Fin d) : Rate (Filter.principal B) (fun n =>
       matsLaw M (Width n) {W | δ ≤ |Emp n W i j - Pop (r n) i j|}) := by
-    intro s
-    obtain ⟨A,hA,htail⟩ := (ht (g i j) (hg i j) (hgB i j)).2 δ hδ s
-    refine ⟨A,hA,htail.mono fun n hn => (measure_mono ?_).trans hn⟩
+    apply (rateClosed_profile (Filter.principal B)).subset _ ((ht (g i j) (hg i j) (hgB i j)).2 δ hδ)
+    intro n
     intro W hW
     refine ⟨Set.mem_univ _,Or.inl ?_⟩
     rw [hLim]
     exact hW
   have hLower := matrix_rate_of_entries (F := Filter.principal B) hδ Emp (Pop ∘ r) hEntry
   refine ⟨N,rfl,?_⟩
-  intro s
-  obtain ⟨A,hA,hN⟩ := gram_kernel_inclusion_of_zero P v c hz Y hY s
-  obtain ⟨A',hA',hL⟩ := hLower s
-  refine ⟨A+A',ENNReal.add_ne_top.2 ⟨hA,hA'⟩,?_⟩
-  filter_upwards [hN,hL,(Filter.mem_principal.2 (Set.Subset.rfl : B ⊆ B))] with n h1 h2 hn
-  rw [ENNReal.add_div]
-  refine (measure_mono ?_).trans ((measure_union_le _ _).trans (add_le_add h1 h2))
+  refine Rate.FilterRate.subset_eventually (Filter.eventually_principal.2 fun n hn => ?_)
+    ((rateClosed_profile (Filter.principal B)).union (gram_kernel_inclusion_of_zero P v c hz Y hY) hLower)
   intro W hW
   by_contra H
   have hinc : N ≤ matrixKer (gram P v c (Y ∘ Prod.fst) n W) := by

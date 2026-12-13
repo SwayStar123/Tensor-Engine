@@ -16,7 +16,7 @@ variable (P : Program C M L) (v : Convention) (p : Scales) (F : Filter (PosProfi
 variable {P v p F} {q : StagePolicy L} {D : WindowFamily C L}
 
 /-- Six-term smoothing transfer of the conditional mean, using the class-masked oscillation bounds. -/
-lemma positive_window_bias (hD : WindowRateAlgebra D) (hLift : ProfileRatesLift F D)
+lemma positive_window_bias (hD : Rate.RateClosed D.rate) (hLift : ProfileRatesLift F D)
     (h : Valid P p q K) (hl : ActiveLimits P v p F K)
     (hk : k < K) (hp : 0 < P.pivot p k) (hs : FamilyInvariant (D := D) P v p (fun _ =>
         PolyBounded) q k) (hb : FamilySeedRates P v p D q k)
@@ -76,8 +76,8 @@ lemma positive_window_bias (hD : WindowRateAlgebra D) (hLift : ProfileRatesLift 
   have hup : familyResRate D (fun z => R z ∩ {E | ε/2 ≤ |Z z E-μ|}) :=
     family_window_transfer hD h hk.le hs c hf (ε/2) (half_pos hε)
   rw [← hCenter]
-  apply family_resRate_mono hD _ (family_resRate_union hD (family_resRate_union hD
-    (family_resRate_union hD B.rare hT₁r) hT₀r) hup)
+  apply hD.subset _ (hD.union (hD.union
+    (hD.union B.rare hT₁r) hT₀r) hup)
   rintro z E ⟨hE,hBad⟩
   by_contra hno
   have hE_B : E ∈ B.event z := by

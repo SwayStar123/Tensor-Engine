@@ -227,8 +227,10 @@ def Program.rankEvent (p : Scales) (v : Convention) (n : PosProfile C) (k : ℕ)
   P.run v n k ⁻¹' {G | P.rowRankWith p v n (fun _ => none) G}
 
 /-- The bad-event tails at every inverse minimum-width power, along the indicated filter. -/
-def Rate (F : Filter (PosProfile C)) (b : PosProfile C → ℝ≥0∞) : Prop :=
-  ∀ s : ℕ, ∃ A : ℝ≥0∞, A ≠ ⊤ ∧ ∀ᶠ n in F, b n ≤ A / (minDim n.1 : ℝ≥0∞) ^ s
+def Rate (F : Filter (PosProfile C)) := Rate.FilterRate F (fun n => minDim n.1)
+
+lemma rateClosed_profile (F : Filter (PosProfile C)) : Rate.RateClosed (Rate F) :=
+  Rate.rateClosed_filterRate F _
 
 /-- Test and scalar tails on a possibly restricted event, with a profile-dependent centre. -/
 def Program.Tails (F : Filter (PosProfile C)) (v : Convention) (k : ℕ) (c : C)

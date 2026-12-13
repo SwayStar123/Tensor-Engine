@@ -14,7 +14,7 @@ variable {P : Program C M L} {v : Convention} {p : Scales} {F : Filter (PosProfi
 variable {q : StagePolicy L}
 
 /-- All seed tails are instances of the one terminal transfer applied before narrowing the rank event. -/
-lemma family_seed_rates {D : WindowFamily C L} (hD : WindowRateAlgebra D)
+lemma family_seed_rates {D : WindowFamily C L} (hD : Rate.RateClosed D.rate)
     (h : Valid P p q K) (hk : k < K)
     (hs : FamilyInvariant (D := D) (P := P) (v := v) (p := p) (fun _ => PolyBounded) q k) :
     FamilySeedRates P v p D q k := by

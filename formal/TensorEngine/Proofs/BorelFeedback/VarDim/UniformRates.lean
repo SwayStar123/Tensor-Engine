@@ -30,57 +30,24 @@ lemma seeded_onlyInitial {J : Finset (Fin L)} {B : Set (Row L)} {x₀ : Row L}
   · exact (h j hJ).1
   · simp [WindowFamily.seeded,hJ] at hj
 
-/-- Uniform bounds are downward closed without shrinking their seed neighbourhoods. -/
-lemma uniformSeedRate_mono {B : Set (Row L)} {x₀ : Row L} {a b : PosProfile C × Row L → ℝ≥0∞}
-    (hab : ∀ z, a z ≤ b z) (hb : UniformSeedRate F B x₀ b) : UniformSeedRate F B x₀ a := by
-  intro s
-  obtain ⟨r,hr,A,hA,ht⟩ := hb s
-  exact ⟨r,hr,A,hA,ht.mono fun n hn x hx hxR => (hab (n,x)).trans (hn x hx hxR)⟩
-
-/-- Adding two uniform rates takes a common smaller radius and adds their finite constants. -/
-lemma uniformSeedRate_add {B : Set (Row L)} {x₀ : Row L} {a b : PosProfile C × Row L → ℝ≥0∞}
-    (ha : UniformSeedRate F B x₀ a) (hb : UniformSeedRate F B x₀ b) :
-    UniformSeedRate F B x₀ (fun z => a z + b z) := by
-  intro s
-  obtain ⟨r,hr,A,hA,h⟩ := ha s
-  obtain ⟨r',hr',A',hA',h'⟩ := hb s
-  refine ⟨min r r',lt_min hr hr',A+A',ENNReal.add_ne_top.2 ⟨hA,hA'⟩,?_⟩
-  filter_upwards [h,h'] with n hn hn' x hx hR
-  rw [ENNReal.add_div]
-  exact add_le_add (hn x hx (hR.trans (min_le_left _ _))) (hn' x hx (hR.trans (min_le_right _ _)))
-
 /-- A continuous stage-zero scalar block contributes no bad probability near the reference seed. -/
 lemma uniformSeedRate_initial {d : ℕ} {B : Set (Row L)} {x₀ : Row L} {g : Row L → Row d}
     (hg : ContinuousAt g x₀) {ε : ℝ} (hε : 0 < ε) :
     UniformSeedRate F B x₀ (fun z => if ε ≤ ‖g z.2 - g x₀‖ then 1 else 0) := by
-  obtain ⟨r,hr,hn⟩ := Metric.continuousAt_iff.1 hg ε hε
-  intro s
-  refine ⟨r/2,half_pos hr,0,ENNReal.zero_ne_top,Filter.Eventually.of_forall fun n x _ hx => ?_⟩
-  have hdist : dist x x₀ < r := by
-    rw [dist_eq_norm]
-    exact hx.trans_lt (half_lt_self hr)
-  have he : ‖g x - g x₀‖ < ε := by simpa only [dist_eq_norm] using hn hdist
-  exact (if_neg he.not_ge).trans_le bot_le
+  apply Rate.FilterRate.of_eventually
+  have ht : Tendsto (fun z : PosProfile C × Row L => g z.2) (F ×ˢ 𝓝[B] x₀) (𝓝 (g x₀)) :=
+    hg.tendsto.comp (tendsto_snd.mono_right nhdsWithin_le_nhds)
+  filter_upwards [Metric.tendsto_nhds.1 ht ε hε] with z hz
+  exact if_neg (not_le.mpr (by simpa only [dist_eq_norm] using hz))
 
-/-- Evaluate a uniform rate at the reference seed, keeping its common rate constant. -/
-lemma uniformSeedRate_reference {B : Set (Row L)} {x₀ : Row L} {b : PosProfile C × Row L → ℝ≥0∞}
-    (h : UniformSeedRate F B x₀ b) (hx₀ : x₀ ∈ B) : Rate F (fun n => b (n,x₀)) := by
-  intro s
-  obtain ⟨r,hr,A,hA,ht⟩ := h s
-  exact ⟨A,hA,ht.mono fun n hn => hn x₀ hx₀ (by simpa using hr.le)⟩
-
-/-- Substituting a convergent deterministic schedule into a uniform rate changes no exponent. -/
+/-- Substituting a convergent deterministic schedule preserves every order. -/
 lemma uniformSeedRate_schedule {B : Set (Row L)} {x₀ : Row L} {b : PosProfile C × Row L → ℝ≥0∞}
     (h : UniformSeedRate F B x₀ b) {x : PosProfile C → Row L}
     (hB : ∀ᶠ n in F, x n ∈ B) (hx : Tendsto x F (𝓝 x₀)) :
     Rate F (fun n => b (n,x n)) := by
   intro s
-  obtain ⟨r,hr,A,hA,h⟩ := h s
-  refine ⟨A,hA,?_⟩
-  have hnear : ∀ᶠ n in F, ‖x n - x₀‖ < r :=
-    (Metric.tendsto_nhds.1 hx r hr).mono fun n hn => by simpa only [dist_eq_norm] using hn
-  filter_upwards [h,hB,hnear] with n hn hnB hnR
-  exact hn (x n) hnB hnR.le
+  obtain ⟨A,hA,h⟩ := h s
+  exact ⟨A,hA,(tendsto_id.prodMk (tendsto_nhdsWithin_iff.2 ⟨hx,hB⟩)).eventually h⟩
 
 /-- The unit closed ball is a compact choice for every convergent seed schedule. -/
 lemma uniformSeedRate_schedule_closedBall {x₀ : Row L} {b : PosProfile C × Row L → ℝ≥0∞}
@@ -108,11 +75,5 @@ def UniformWindowTails (P : Program C M L) (v : Convention) (p : Scales)
         | .hybrid _ _ => True) ∧
       (ε ≤ |winAvg (z.1.1 c) (fun i => f (P.mask c (G W i), t W)) - P.realLimit p c f| ∨
       ε ≤ ‖t W - (P.pop p K).θ‖)})
-
-/-- The compact-seed specification supports the same rate calculus as fixed widths. -/
-lemma seeded_window_rate_algebra (J : Finset (Fin L)) (B : Set (Row L)) (x₀ : Row L) :
-    WindowRateAlgebra (WindowFamily.seeded F J B x₀) :=
-  ⟨fun h hu => uniformSeedRate_mono h hu, fun ha hb => uniformSeedRate_add ha hb,
-    fun _ => ⟨1,one_pos,0,ENNReal.zero_ne_top,Filter.Eventually.of_forall fun _ _ _ _ => bot_le⟩⟩
 
 end TensorEngine.BorelFeedback.VarDim

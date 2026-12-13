@@ -20,7 +20,7 @@ lemma active_master_uniform {J : Finset (Fin L)} {B : Set (Row L)} {x₀ : Row L
     (c : C) {f : Row K × Row L → ℝ} (hf : Admitted P p q (P.classTest c f)) :
     UniformWindowTails P v p F q J B x₀ K c f := by
   have hs := active_prefix_induction_uniform hB hx₀ hseed h hl K le_rfl
-  have hD := seeded_window_rate_algebra (F := F) J B x₀
+  have hD := rateClosed_uniformSeed F B x₀
   have hr := family_window_transfer hD h le_rfl hs c hf
   have hm : Measurable (P.classTest c f) := by
     cases q <;> exact hf.1
@@ -37,9 +37,9 @@ lemma active_master (h : Valid P p q K) (hl : ActiveLimits P v p F K)
     cases q with
     | restricted =>
       exact family_matrix_terminal_rate (q := .restricted) (p := p) (v := v)
-        (fixed_window_rate_algebra (F := F)) hB c hf.1 hr hs.2.2
+        (rateClosed_profile F) hB c hf.1 hr hs.2.2
     | hybrid dead b =>
       exact family_matrix_terminal_rate (q := .hybrid dead b) (p := p) (v := v)
-        (fixed_window_rate_algebra (F := F)) hB c hf.1 hr hs.2.2
+        (rateClosed_profile F) hB c hf.1 hr hs.2.2
 
 end TensorEngine.BorelFeedback.VarDim
