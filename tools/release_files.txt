@@ -4496,6 +4496,7 @@ tensor_engine/gaussian_quadrature.py
 tensor_engine/geometry.py
 tensor_engine/grades.py
 tensor_engine/gradient_spectrum.py
+tensor_engine/gram_softmax.py
 tensor_engine/graph.py
 tensor_engine/index_maps.py
 tensor_engine/init_law.py
@@ -5019,6 +5020,7 @@ tests/test_first_step_concat_slice.py
 tests/test_first_step_lerp_offset.py
 tests/test_first_step_mhc.py
 tests/test_first_step_norm_statistic.py
+tests/test_first_step_population.py
 tests/test_first_step_reading.py
 tests/test_fixpoint.py
 tests/test_fixpoint_cells.py
@@ -5147,6 +5149,7 @@ tests/test_physical_layouts.py
 tests/test_piecewise.py
 tests/test_plants.py
 tests/test_pool_base_value.py
+tests/test_pool_shared_gram.py
 tests/test_position_means.py
 tests/test_position_reduce.py
 tests/test_position_wise.py

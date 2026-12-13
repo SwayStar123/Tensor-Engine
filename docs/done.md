@@ -2718,6 +2718,15 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **`NoAtom` takes gradient sites at t < T (2026-12-13, R10).** Instruction sites stay at t ≤ T; `RowCalc.reR_all`,
   `close_sreR`, `svdirQ_c` take the row sites at their step separately, so AdamBatch's `KinkFree` / `NullTop` are back
   to r < T.
+- **Pool's shared-Gram first step at logit RMS > 0 certified (2026-12-13, O17(a)).** `gram_softmax`: P476's reduction
+  (refereed, F1; P471's Q one of its term lists) by P475's certificate: E tr(JCJC) (W_z), E pᵀCp (W_v, the output's
+  power), E (pᵀCp)² (its kurtosis), each chain map's energy E_l / w_l (W_in, passed down by `Coupling.below`), each
+  summed per chi law, its width checked where read. Refused: overlap halves (C4), widths outside 4..64, m > 16, > 3
+  widths, RMS > 4. SGD's gains are within 1 % at a small readout. At the default readout the remaining gap is the
+  loss gradient's target mean, coherent over the uses (findings 2026-12-13). It is derived on a linear chain
+  (`Population`: SGD 0.66 → 0.99; a step that is not entrywise refuses it, `coherent_mean`), stated elsewhere
+  (`TARGET_MEAN_INDEPENDENCE`), and refused on coupled gradients past a |x|^2-weighted Cauchy-Schwarz bound
+  (`coupled_population`). The release replicas compute no first step (several losses, or an undeclared objective).
 - **AttentionAdam on `AdamNet` (2026-12-13, R10).** The attention network is an `AdamNet.Net` (`AttentionAdam/Net*.lean`); limit, avg_limit, outer_consistent and network_law are its generic limit, the step-1 sign and an order-free step-1 pivot theorem are proved on it over the generic Cholesky-stage API (`AdamNet/Piv.lean`); the bespoke Layout/Rows/.../OutOne chain and `attention_adam_t_steps_executed` are deleted.
 - **NormAdam on `AdamNet` (2026-12-13, R10).** The normalised network with a trained gain is an `AdamNet.Net`
   (`NormAdam/Net*.lean`, `NetBridge`, `Layout`); its executed run is the net's (`AsNet.toIR_run`, per-state `ScaleOK`),
