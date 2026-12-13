@@ -2777,3 +2777,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   (`claims/lean_credit.py`, which `formalization_map.conditions` now reads): a one-sided claim's Lean statement proves
   its side without it, and `propagation_split_identity_holds` bounds above for any built part. Strict 11 → 15 (mlp 9
   of 9, lookup_mlp 6 of 6); no credit target left.
+- **Verification scales with the change** (2026-12-13, O37): `tests/disk_cache.py` entries stamp the files their build
+  read (`tests/read_stamp.py`), so an unrelated merge keeps them; `tools/affected.py` maps a diff to the tests whose
+  recorded reads or module-level imports it touches, plus the behaviour dump; `tools/land.py` squashes a branch onto
+  master, runs that set on the combined tree and pushes only if master did not move. The scheduler shuts down a
+  worker whose leftover memory blocks the next unit (projection 9,337 -> 8,605 s); `_bases` and `resolve_assumptions`
+  read their graph once per scope; `test_grown_map.py` restored (the grown-operator decisions nothing else checked).

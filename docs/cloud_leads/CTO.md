@@ -65,10 +65,10 @@ transfer, reached by keeping the engine general and principled.
    > 6. **Speed and memory.** New code and tests are no slower or heavier than they need to be: shared fixtures,
    >    the smallest sizes that exercise the same path and assertion, no unbounded caches. Report the times of the
    >    heaviest new tests.
-   > 7. **No regressions.** Merge current origin/master. If that merge or this round changed any code, rerun every
-   >    touched test file and `tests/test_behaviour_dump.py` (the release replicas' goldens) at the final head (a train
-   >    reruns the full suite); if nothing changed since your last run, that run stands. If Lean is touched, build
-   >    the touched modules, their importers and `rulecheck`. Against master: no newly failing, skipped or markedly
+   > 7. **No regressions.** Merge current origin/master. If that merge or this round changed any code, rerun
+   >    `python tools/affected.py`'s test files at the final head (a train reruns the full suite); if nothing
+   >    changed since your last run, that run stands. If Lean is touched, build the touched modules, their importers
+   >    and `rulecheck`. Against master: no newly failing, skipped or markedly
    >    slower tests; no golden line changes except the ones you predict and explain; every generated file
    >    regenerated and committed.
    > 8. **Docs.** todo / done / findings / README entries, docstrings and comments are as short as their content
@@ -82,16 +82,16 @@ transfer, reached by keeping the engine general and principled.
    - Expected failures on Linux: the execution golden (it is Windows-generated) and OOM-killed workers that are
      rerun.
    - Anything else blocks the merge.
-2. **Overlapping PRs land through one integration train,** like tasks 9 and 19: one cloud lead merges them in order,
-   integrates them semantically, and runs the full suite and the Lean build once. Per-PR merges of overlapping work
-   have broken master before. Before committing each squash (`git merge --squash`), it runs the touched test files
-   and `tests/test_behaviour_dump.py` on the combined tree.
+2. **Overlapping PRs land through one integration train,** like tasks 9 and 19: one cloud lead merges them in order
+   onto one train branch, integrates them semantically, runs the full suite and the Lean build once, and lands the branch
+   with `python tools/land.py <branch>` (its selection always includes `tests/test_behaviour_dump.py`). Per-PR merges of
+   overlapping work have broken master before.
    Its last step, on the verified head with a clean tree, is
    `python -m tools.formalization_map --write` (after `lake build TwoStepCert`), committed alone: the map is a
    whole-repo aggregate no task PR touches. Generated files are never hand-merged: `python tools/regen.py` rewrites
    them on the combined tree.
 3. **On the Windows machine,** run `tools/behaviour_dump.py execution --update`. Regenerate only if every diff line
-   matches the PR's prediction. Commit it to the PR branch, then squash-merge.
+   matches the PR's prediction. Commit it to the PR branch; landing then runs from a sandbox or cloud session.
 4. **Keep `docs/cloud_leads/state.md` current** after every merge or launch.
 
 ## Codex (CLAUDE.md "Agents")

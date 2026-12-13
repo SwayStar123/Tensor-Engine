@@ -37,3 +37,4 @@ tensor_engine/_core/
 
 formal/core/.lake/
 formal/core/lake-manifest.json
+*.parts/

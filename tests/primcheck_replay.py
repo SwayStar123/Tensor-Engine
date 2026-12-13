@@ -91,8 +91,6 @@ if status == 0:
     if replay.passed != expected:
         raise AssertionError(f"Unexpected replay reports: missing passes {{sorted(expected - replay.passed)}}, "
                              f"extra passes {{sorted(replay.passed - expected)}}")
-    from tests.disk_cache import check_keyed
-    check_keyed()
 sys.exit(status)
 """
     env = os.environ | {"TE_PRIMCHECK_CASES_DIR": str(recorded)}

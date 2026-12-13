@@ -4801,6 +4801,7 @@ tests/propagation_prereg_shared.py
 tests/quadrature.py
 tests/rank_counts.py
 tests/read_levels_grid.py
+tests/read_stamp.py
 tests/references.py
 tests/release_coord.py
 tests/release_fixtures.py
@@ -4825,6 +4826,7 @@ tests/test_adam_clock_bound.py
 tests/test_adam_sde_limit.py
 tests/test_adam_sde_variants.py
 tests/test_adam_uniform_constants.py
+tests/test_affected.py
 tests/test_assumption_reach.py
 tests/test_assumptions.py
 tests/test_attained_step.py
@@ -5051,6 +5053,7 @@ tests/test_geometry.py
 tests/test_grades.py
 tests/test_gradient_checks.py
 tests/test_gradient_peak.py
+tests/test_grown_map.py
 tests/test_hdepth_adversary.py
 tests/test_hdit.py
 tests/test_hdit_tables.py
@@ -5070,6 +5073,7 @@ tests/test_kernel_regularity.py
 tests/test_keymask_diagonal.py
 tests/test_known_misses.py
 tests/test_lag_count.py
+tests/test_land.py
 tests/test_lean_cache.py
 tests/test_lean_differential.py
 tests/test_lean_differential_attention.py
@@ -5312,6 +5316,7 @@ tests/witnessed_rows.py
 tools/absint_deps.lean
 tools/absint_queue.py
 tools/adam_uniform_constants.py
+tools/affected.py
 tools/assumption_reach.py
 tools/axis_rule_diff.py
 tools/behaviour_dump.py
@@ -5326,6 +5331,7 @@ tools/derivation_certificate.py
 tools/desiderata_scan.py
 tools/formalization_map.py
 tools/golden_diff.py
+tools/land.py
 tools/lean_artifact.py
 tools/lean_cache.py
 tools/lean_decl_deps.lean
