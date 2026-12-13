@@ -86,7 +86,19 @@ lemma firstUse_law (hb : 0 < b) : (stdG (Fin a × Fin b)).map (firstUse b) = std
     · subst hij
       simp [Finset.sum_ite_eq, ← sq, hs, hb.ne']
     · simp [hij, Finset.sum_ite_eq, ite_mul, mul_ite]
+      exact fun h => absurd h.symm hij
   rw [funext rowSumMat_apply] at h
+  exact h
+
+
+private lemma indep_first_perp (hb : 0 < b) :
+    IndepFun (firstUse (a := a) b) (rowPerp b) (stdG (Fin a × Fin b)) := by
+  have hs : (√(b : ℝ)) ^ 2 = b := Real.sq_sqrt (Nat.cast_nonneg b)
+  have h := indepFun_linear (rowSumMat a b).mulVecLin (rowPerpMat a b).mulVecLin fun i q => by
+    simp only [coefOf_mulVecLin, rowSumMat, rowPerpMat, Matrix.of_apply]
+    rw [Fintype.sum_prod_type]
+    sorry
+  rw [funext rowSumMat_apply, funext rowPerpMat_apply] at h
   exact h
 
 end TensorEngine.WidthRegion
