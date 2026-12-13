@@ -33,6 +33,10 @@ import uuid
 from contextlib import contextmanager
 from pathlib import Path
 
+from tests import read_stamp
+
+read_stamp.install()     # first: the stamps of the shared caches cover every file this process reads (`tests.disk_cache`)
+
 # An xdist worker gets its share of the cores (every worker with every core's threads oversubscribes the machine);
 # torch and OpenBLAS read OMP_NUM_THREADS at import, so set it first; the user's own setting wins.
 if "PYTEST_XDIST_WORKER" in os.environ:
@@ -74,8 +78,8 @@ def rulecheck_corpus():
 
 @pytest.fixture(scope="session")
 def primcheck_replays():
-    def read(args, sources):
-        return disk_cache.payload("primcheck-replays", "tests.primcheck_replay:build_replays", args, sources)
+    def read(args):
+        return disk_cache.payload("primcheck-replays", "tests.primcheck_replay:build_replays", args)
     return read
 
 
@@ -112,7 +116,6 @@ def pytest_configure(config):
         config.stash[disk_cache.RUN_NONCE] = config.workerinput["run_nonce"]
     else:
         config.stash[disk_cache.RUN_NONCE] = uuid.uuid4().hex
-        os.environ["DISK_CACHE_SOURCE_KEY"] = disk_cache.build_key(disk_cache.default_sources())
         if config.getoption("record_times"):     # under xdist only the controller sees every report
             recorder = schedule.RecordTimes(config.getoption("record_times"), config.getoption("record_only"))
             config.pluginmanager.register(recorder, "record times")
@@ -413,8 +416,8 @@ def _primitive_instances_unchanged():
 
 @pytest.fixture(autouse=True, scope="session")
 def _disk_cache_root(pytestconfig):
-    """Where the processes of this run share `tests.disk_cache` entries (`disk_cache.cache_root`; entries are keyed on
-    their sources, so a ``DISK_CACHE_ROOT`` directory may outlive the run)."""
+    """Where the processes of this run share `tests.disk_cache` entries (`disk_cache.cache_root`; an entry's stamp
+    says which repository files it depends on, so a ``DISK_CACHE_ROOT`` directory may outlive the run)."""
     if disk_cache.ROOT is None:
         disk_cache.ROOT = disk_cache.cache_root(pytestconfig)
 

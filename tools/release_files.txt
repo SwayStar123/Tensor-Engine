@@ -4801,6 +4801,7 @@ tests/propagation_prereg_shared.py
 tests/quadrature.py
 tests/rank_counts.py
 tests/read_levels_grid.py
+tests/read_stamp.py
 tests/references.py
 tests/release_coord.py
 tests/release_fixtures.py
