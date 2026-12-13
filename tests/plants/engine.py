@@ -26,6 +26,7 @@ from tensor_engine.calculus import (SHAMPOO, SHAMPOO2, SOAP, Chain, Elementwise,
 from tensor_engine import contract
 from tensor_engine.desiderata import Desideratum
 from tensor_engine.errors import CertificateValidationError, CoherentCopySum, DerivationError, OpenBranchConstants
+from tensor_engine.claims.core import BetaPowerStep, BetaSlowStep
 from tensor_engine.exponents import ONE
 from tensor_engine.filter_transforms import AdEMAMix
 from tensor_engine.fixpoint import Unsolved, check_monotone
@@ -646,6 +647,10 @@ CALCULUS = {
         *guards(check_betas, (Grafted(Identity(), Kronecker("1/2", "1/2")), (0.9, 0.99), "W"),
                 [(Grafted(Identity(), Kronecker("1/2", "1/2")), (0.99, 0.9), "W"),
                  (UnitRMS(AdEMAMix()), (0.9, 0.999), "W")])),
+    "tensor_engine.claims.core:BetaPowerStep._exponent": guards(
+        lambda h: h.holds((0.9, 0.99)), (BetaPowerStep(Fraction(1, 2)),), [(BetaPowerStep(),)]),
+    "tensor_engine.claims.core:BetaSlowStep._beta3": guards(
+        lambda h: h.holds((0.9, 0.99)), (BetaSlowStep(lambda b1: b1),), [(BetaSlowStep(),)]),
     "tensor_engine.calculus:check_rank_one": (
         Plant(lambda: _rank_one(_counted(FEW), "W_in"), lambda: _rank_one(_counted(1), "W"), raises=DerivationError),
         Plant(lambda: _rank_one(_counted(1, Mono.of(batch=1)), "W_in"), lambda: _rank_one(_counted(1), "W"),

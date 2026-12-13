@@ -457,7 +457,7 @@ def test_ademamix_slow_bound_is_not_claimed_at_beta2_zero():
         assert torch.allclose(_slow_part(transform, spike, betas, 1.0),
                               torch.tensor([[scale / 4]], dtype=torch.float64))
     with pytest.raises(ValueError, match="ademamix_slow_moment"):
-        check_betas(transform, (0.5, 0.0), "W")
+        check_betas(transform, (0.0, 0.0), "W")
 
 
 def test_ademamix_slow_bound_does_not_cover_the_factored_estimator():

@@ -726,15 +726,15 @@ class Transform:
             self.entry(probe, ONE, ONE)
             self.eps(probe, ONE, ONE)
         domain: dict[str, dict] = {}
-        for claim, owner in (*((claim, self) for claim in read), *self._owned_reads()):
+        for claim, owner in (*((claim, self) for claim in read), *self.owned_reads()):
             domain.setdefault(claim.name, {}).update(dict.fromkeys(h.at(owner) for h in claim.betas))
         return {name: tuple(hypotheses) for name, hypotheses in domain.items() if hypotheses}
 
-    def _owned_reads(self) -> tuple[tuple[Claim, Transform], ...]:
+    def owned_reads(self) -> tuple[tuple[Claim, Transform], ...]:
         """(claim, owner): the `also_reads` of this transform and of every transform it holds, with its declarer."""
         parts = (getattr(self, f.name) for f in dataclasses.fields(self))
         return (*((claim, self) for claim in self.also_reads),
-                *(read for part in parts if isinstance(part, Transform) for read in part._owned_reads()))
+                *(read for part in parts if isinstance(part, Transform) for read in part.owned_reads()))
 
     def eps_crossovers(self, tensor: str, geometry: ParamGeometry) -> tuple[Crossover, ...]:
         """Where the reading its eps is sized on (`eps`) holds only past a size, at parameter ``tensor``: none."""
