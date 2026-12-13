@@ -33,6 +33,47 @@ lemma closeConst_nonneg (C : ℝ) (p : ℕ) (d : ℝ) {v₀ : ℝ} (hv₀ : 0 < 
   have := kap_nonneg (p * 2)
   positivity
 
+/-- The mean-shift factor of the closeness estimate. -/
+lemma sqrt_exp_le {γ θ D V d v₀ : ℝ} (hv₀ : 0 < v₀) (hγ : 0 ≤ γ) (hθ0 : 0 < θ) (hγθ : γ * θ ≤ √v₀ / 2)
+    (hD : |D - d| < θ) (hVpos : 0 < V) (hVlow : v₀ / 2 ≤ V) :
+    √(Real.exp ((γ * D - γ * d) ^ 2 / V) - 1) ≤ 2 * (γ * θ) / √v₀ := by
+  have hsq : (γ * D - γ * d) ^ 2 ≤ (γ * θ) ^ 2 := by
+    rw [← mul_sub, mul_pow]
+    have : (D - d) ^ 2 ≤ θ ^ 2 := by nlinarith [abs_lt.1 hD, sq_abs (D - d)]
+    nlinarith [sq_nonneg γ]
+  have hu : (γ * D - γ * d) ^ 2 / V ≤ 1 / 2 := by
+    have h2 : (γ * θ) ^ 2 ≤ v₀ / 4 := by
+      have := Real.sq_sqrt hv₀.le
+      nlinarith [mul_nonneg hγ hθ0.le, Real.sqrt_nonneg v₀]
+    rw [div_le_iff₀ hVpos]
+    nlinarith
+  have hu0 : 0 ≤ (γ * D - γ * d) ^ 2 / V := by positivity
+  have h1 := exp_sub_one_le hu0 hu
+  have h2 : (γ * D - γ * d) ^ 2 / V ≤ 2 * (γ * θ) ^ 2 / v₀ := by
+    rw [div_le_div_iff₀ hVpos hv₀]
+    nlinarith [sq_nonneg (γ * θ)]
+  calc √(Real.exp ((γ * D - γ * d) ^ 2 / V) - 1) ≤ √(4 * (γ * θ) ^ 2 / v₀) :=
+        Real.sqrt_le_sqrt (by
+          have : 4 * (γ * θ) ^ 2 / v₀ = 2 * (2 * (γ * θ) ^ 2 / v₀) := by ring
+          rw [this]
+          linarith)
+    _ = 2 * (γ * θ) / √v₀ := by
+        rw [Real.sqrt_div (by positivity), Real.sqrt_mul (by norm_num), Real.sqrt_sq (by positivity)]
+        rw [show (4 : ℝ) = 2 ^ 2 by norm_num, Real.sqrt_sq (by norm_num)]
+
+/-- The variance-ratio factor of the closeness estimate. -/
+lemma ratio_le {θ V v₀ : ℝ} (hv₀ : 0 < v₀) (hV : |V - v₀| < θ) (hVlow : v₀ / 2 ≤ V) :
+    max V v₀ / min V v₀ - 1 ≤ 2 * θ / v₀ := by
+  have hminge : v₀ / 2 ≤ min V v₀ := le_min hVlow (by linarith)
+  have hminpos : 0 < min V v₀ := by linarith
+  have h1 : max V v₀ - min V v₀ = |V - v₀| := by
+    rcases le_total V v₀ with h | h
+    · rw [max_eq_right h, min_eq_left h, abs_of_nonpos (by linarith)]
+      ring
+    · rw [max_eq_left h, min_eq_right h, abs_of_nonneg (by linarith)]
+  rw [div_sub_one hminpos.ne', h1, div_le_div_iff₀ hminpos hv₀]
+  nlinarith [abs_nonneg (V - v₀)]
+
 /-- The second-moment envelope at the limit mean is polynomial in 1 + γ. -/
 lemma sqrt_secEnv_le (C : ℝ) (p : ℕ) (d : ℝ) {v₀ γ : ℝ} (hv₀ : 0 < v₀) (hγ : 0 ≤ γ) (W : ℝ≥0)
     (hW : (W : ℝ) ≤ v₀ + 1) :
@@ -97,47 +138,15 @@ lemma psi_close_empirical (hvm : Measurable v) (hv : ∀ t, |v t| ≤ C * (1 + |
     rw [hmax]
     exact hmaxle)
   -- the mean-shift term
-  have hu : (γ * D - γ * d) ^ 2 / V ≤ 1 / 2 := by
-    have h1 : (γ * D - γ * d) ^ 2 ≤ (γ * θ) ^ 2 := by
-      rw [← mul_sub, mul_pow]
-      have : (D - d) ^ 2 ≤ θ ^ 2 := by
-        nlinarith [abs_lt.1 hD, sq_abs (D - d)]
-      nlinarith [sq_nonneg γ]
-    have h2 : (γ * θ) ^ 2 ≤ v₀ / 4 := by
-      have := Real.sq_sqrt hv₀.le
-      nlinarith [mul_nonneg hγ hθ0.le, Real.sqrt_nonneg v₀]
-    rw [div_le_iff₀ hVpos]
-    nlinarith
   have hexp : √(Real.exp ((γ * D - γ * d) ^ 2 / ((V.toNNReal : ℝ≥0) : ℝ)) - 1) ≤ 2 * (γ * θ) / √v₀ := by
     rw [hVn]
-    have hu0 : 0 ≤ (γ * D - γ * d) ^ 2 / V := by positivity
-    have h1 := exp_sub_one_le hu0 hu
-    have h2 : (γ * D - γ * d) ^ 2 / V ≤ 2 * (γ * θ) ^ 2 / v₀ := by
-      have : (γ * D - γ * d) ^ 2 ≤ (γ * θ) ^ 2 := by
-        rw [← mul_sub, mul_pow]
-        have : (D - d) ^ 2 ≤ θ ^ 2 := by nlinarith [abs_lt.1 hD, sq_abs (D - d)]
-        nlinarith [sq_nonneg γ]
-      rw [div_le_div_iff₀ hVpos hv₀]
-      nlinarith [sq_nonneg (γ * θ)]
-    calc √(Real.exp ((γ * D - γ * d) ^ 2 / V) - 1) ≤ √(4 * (γ * θ) ^ 2 / v₀) :=
-          Real.sqrt_le_sqrt (by
-            have : 4 * (γ * θ) ^ 2 / v₀ = 2 * (2 * (γ * θ) ^ 2 / v₀) := by ring
-            rw [this]
-            linarith)
-      _ = 2 * (γ * θ) / √v₀ := by
-          rw [Real.sqrt_div (by positivity), Real.sqrt_mul (by norm_num), Real.sqrt_sq (by positivity)]
-          rw [show (4 : ℝ) = 2 ^ 2 by norm_num, Real.sqrt_sq (by norm_num)]
+    exact sqrt_exp_le hv₀ hγ hθ0 hγθ hD hVpos hVlow
+  -- the variance-ratio term
   -- the variance-ratio term
   have hratio : ((max V.toNNReal v₀.toNNReal : ℝ≥0) : ℝ) / ((min V.toNNReal v₀.toNNReal : ℝ≥0) : ℝ) - 1 ≤
       2 * θ / v₀ := by
     rw [hmax, hmin]
-    have h1 : max V v₀ - min V v₀ = |V - v₀| := by
-      rcases le_total V v₀ with h | h
-      · rw [max_eq_right h, min_eq_left h, abs_of_nonpos (by linarith)]
-        ring
-      · rw [max_eq_left h, min_eq_right h, abs_of_nonneg (by linarith)]
-    rw [div_sub_one hminpos.ne', h1, div_le_div_iff₀ hminpos hv₀]
-    nlinarith [abs_nonneg (V - v₀)]
+    exact ratio_le hv₀ hV hVlow
   have hratio0 : 0 ≤ ((max V.toNNReal v₀.toNNReal : ℝ≥0) : ℝ) / ((min V.toNNReal v₀.toNNReal : ℝ≥0) : ℝ) - 1 := by
     rw [hmax, hmin, sub_nonneg, le_div_iff₀ hminpos, one_mul]
     exact min_le_max
