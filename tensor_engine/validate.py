@@ -2053,6 +2053,7 @@ def _off_branch(d: Derivation, axis: str, dtype, measured: frozenset[str]) -> di
     return rests_on(d.graph, own, d.assumptions, d.gradient_sized)
 
 
+@structural.scope()
 def conformance(graph, optimizer, axis: str, ratios=DEFAULT_RATIOS, base: dict | None = None,
                 base_depth: dict | None = None, gradient_scale: GradientScale | str = GradientScale.TRAINING,
                 step: int = 1, allowance: float = SMALL_SIZES, own_row_budget: float | None = None,
@@ -2223,6 +2224,7 @@ def first_updates(d: Derivation, optimizer, damping: bool = True) -> dict:
             for name, s in d.scales.items()}
 
 
+@structural.scope()
 def first_step_reading(d: Derivation, optimizer, damping: bool = True) -> tuple[dict, Derivation]:
     """(`first_updates`, ``d``'s change rows read at them, `held_reading`), memoised on ``d``."""
     key = ("first step", optimizer, damping)
@@ -2232,6 +2234,7 @@ def first_step_reading(d: Derivation, optimizer, damping: bool = True) -> tuple[
     return d.orders_memo[key]
 
 
+@structural.scope()
 def first_step_eps_crossed(d: Derivation, optimizer, axis: str, ratios) -> dict[tuple[str, str], str]:
     """The first step's change rows whose slope along ``axis`` over ``ratios`` differs between its step-1 updates
     damped by the eps the executed rules size and undamped (`first_step_reading`), why, by row: a step-1 gradient
@@ -4005,6 +4008,7 @@ def damped_crossings(d: Derivation, name: str, optimizer: Optimizer, axis: str, 
                if tail.crossed_by(axis, ratios, step, held)])
 
 
+@structural.scope()
 def first_step_crossings(d: Derivation, name: str, optimizer: Optimizer, axis: str, ratios,
                          held: Mapping[str, float] = MappingProxyType({})) -> list:
     """The crossovers ``name``'s first step crosses along ``axis`` over ``ratios``, the other axes at ``held``
@@ -4220,6 +4224,7 @@ def executed_extents(traced) -> tuple[list[str], frozenset[str], str | None]:
     return found, frozenset(compared), None if compared else "no tensor's extent is derived at the executed sizes"
 
 
+@structural.scope()
 def module_conformance(build: Callable, example: Callable, traced, derivation: Derivation, rules: Mapping,
                        optimizer, ratios: Sequence[float] | Mapping[str, Sequence[float]] = DEFAULT_RATIOS, *,
                        base_lr: float = 1e-3, base_eps: float = BASE_EPS, base_betas: tuple[float, float] = DEFAULT_BETAS,

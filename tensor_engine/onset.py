@@ -26,6 +26,7 @@ import math
 from typing import Callable, Collection, Iterable, NamedTuple
 
 from . import copies as copy_sets, core, provenance, roles, rule_memo, rules
+from .defn import memo as structural
 from .assumptions import (BOX_CORNER_PEAK, CROSS_ENTROPY_SHIFT, EXACT_COPIES, INIT_KINK_DENSITY,
                           NESTED_BUILT_SHARE, NORMALISER_ATTAINED, NORMALISER_INIT_ATTAINED, NORMALISER_INIT_ROWS,
                           NORMALISER_NO_CANCELLATION, ZERO_PRODUCTS,
@@ -703,6 +704,7 @@ def zero_at_init(graph: Graph, zero: Iterable[str] = ()) -> tuple[frozenset[str]
     return params, _zeros(graph, {p: p in params for p in graph.params})
 
 
+@structural.scope()
 def onset(graph: Graph, zero: Iterable[str] = (), strict: bool = True, stepping: Collection[str] = ()) -> Onset:
     """Structural onset analysis, with the parameters `zero_params` zero at init. ``strict``: raise `DegenerateInit` on
     an exact saddle (else it is listed in ``Onset.never``). ``stepping``: the parameters whose step is nonzero on a
@@ -769,6 +771,7 @@ def _step_changes(graph: Graph, pz0: dict[str, bool], z0: dict[str, bool], z1: d
                          lambda x, previous, start, ops: x or any(previous[r.output.name] for r in ops))
 
 
+@structural.scope()
 def changed_alone(graph: Graph, param: str, zero: Iterable[str] = ()) -> frozenset[str]:
     """The tensors a first step moving ``param`` alone changes, every other parameter at its init (a class's own
     step, or its decay, as `validate` probes it); a zero-initialised ``param`` is nonzero after it."""
