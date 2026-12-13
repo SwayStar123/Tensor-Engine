@@ -87,7 +87,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - Time (`time_calculus/`): exposure, filter orders and the schedule program are in the core (done.md). Open: a graft
     whose direction damps its own first moment refuses eps (per-site filters through the codec); clocks whose order
     crosses 1/K have no uniform exponent (refused with the witness batch); the onset's tier-3 readings (stage 1b).
-- **R0 Certified derivations (owner, 2026-12-09).** Strict: 9 of 355 (`tools/cert_whatif.py --strict`).
+- **R0 Certified derivations (owner, 2026-12-09).** Strict: the zoo certifies 2 steps (attention_block, deep_transformer: one each; mlp's 9 and lookup_mlp's 6 went with the full attained guard).
   Remaining gaps in the recipe rebuild: deep_transformer's shared
   delta call reading a parameter `mu` other than its variable; checking `reads` against the rule set's ranking and
   logits reads; split forward reads, `M`/`T` variables, unit tensors, copy deviations, inherited-only and carried
@@ -106,10 +106,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   The overlap decision's P36 shape check (`Core/Overlap.lean`'s `shared`) is one bespoke pattern: migrate it into a calculus.
   Likewise a norm's attained change through its gain's own change (`norm` delta passthrough `mu`,
   unattained in its table): attention's frozen ln_f rows are refused.
-- The attained guard (`Replayed.upperOn`) checks upper-only and op-unattained claims and the passthrough rows of
-  kinds that have them; it does not yet check upper-only readings of exact claims (`rms_norm_output`'s saturated
-  change) nor direct terms of kinds without passthrough rows (`linear`'s `.acting`, whose update-action readings are
-  unattained): checking them refuses mlp's 9. Classify those terms, then check every reading.
+- The attained guard (`Replayed.upperOn`) checks every claim a lower replay reads and every direct term's passthrough
+  row (`directPremises`); what it refuses is the remaining attainment gaps above.
   → `research/derivation_certificates.md`
 - **R3 The complete Tensor Programs Master Theorems in Lean (task 136).** G5 necessity with zero pivots and transposes
   is settled (P478): an execution-level iff, no program-level iff, a program-level iff on determining classes (Lean:

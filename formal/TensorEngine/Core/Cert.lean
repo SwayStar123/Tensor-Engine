@@ -162,16 +162,15 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
           (List.range dxs.length).filter fun i => (dxs[i]?).any (·.isNone)
         else [] }
     let witness := if blocked then Option.none else witnesses c rt call.fn taken (branchClaims branches ++ used)
-    let upper := (branchClaims branches ++ used).eraseDups.filter fun cl =>
-      (Generated.upperClaims.lookup cl).isSome || Generated.unattainedClaims.contains cl
+    let read := (branchClaims branches ++ used).eraseDups
     let regimes ← (runs.zip taken).flatMapM fun ((env, _), e) => regimeReads c.axis env e
     let rp : Replayed :=
       { op := call.op, channel := if call.fn == "forward" then "forward" else ctx.channel, terms,
         effects := eff, claims, frag := runs.all (·.2.substFrag),
         attained := witness.isSome, premises := witness.getD [],
         upperOn := if blocked then Except.error "a CLT reading over blocks" else do
-          let direct ← passthroughOn c rt call.fn taken
-          let claims ← upper.flatMapM fun cl => (attainedAt c g call.fn cl Option.none rt.unchanged).elim (Except.error cl) Except.ok
+          let direct ← directPremises c rt call.fn Option.none taken
+          let claims ← read.flatMapM fun cl => (attainedAt c g call.fn cl Option.none rt.unchanged).elim (Except.error cl) Except.ok
           pure (direct ++ claims).eraseDups,
         regimes,
         over := (kept.flatMap fun (env, e) => e.minimumReads.overstated env over).eraseDups, dropped := drops }

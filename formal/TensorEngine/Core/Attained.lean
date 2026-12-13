@@ -2,8 +2,9 @@
    (`attainedAt`; `Core/Cert.lean`'s `replay` reads both), and the nodes of the update-attainment decision
    (`gradNode`, `Core/Gradient.lean`).
 
-   Every direct term needs an attained passthrough row for its direction, role and result slot (`directPremises`); an
-   acting rule's parts are routed as `actOn` routes them, and a part reading the change of an operand with none is absent.
+   Every direct term needs an attained passthrough row for its direction, role and result slot (`directPremises`; a kind
+   without such rows has none to give: refused); an acting rule's parts are routed as `actOn` routes them, and a part
+   reading the change of an operand with none is absent. Every claim a replay reads is checked, exact ones too.
    Every classified role needs an attainment witness, even for an exact claim. A witness matches the kind,
    direction, variant and result slot, names only the operands and has no unresolved structural gate
    (`Generated/Readings.lean`; trusted: role and slot fix the value). One row the table cannot grant is decided at the
@@ -230,34 +231,24 @@ def oneHotUpdate (c : Cert) (g : GOp) (r : Generated.Reading) : Bool :=
 def readingAttained (c : Cert) (g : GOp) (r : Generated.Reading) : Bool :=
   (r.attained && r.premises.all fun p => c.statedFor g.out p && (c.decided.lookup p).isNone) || oneHotUpdate c g r
 
-/-- Every passthrough needs a witness of the same role in each variant, the role of an emission or acting part
-    carrying the channel it reaches (`withEmits`). -/
+/-- Every direct term needs an attained passthrough row in each variant, the role of an emission or acting part
+    carrying the channel it reaches (`withEmits`); a role with no row, as in a kind without passthrough rows, is the
+    error. -/
 def directPremises (c : Cert) (rt : Routing) (direction : String) (slot : Option Nat) (taken : List Expr) :
-    Option (List String) := do
+    Except String (List String) := do
   let g := rt.g
   let roles := (taken.flatMap (directRoutes rt [])).eraseDups
   if roles.isEmpty then return []
   let vs := variants g
-  guard (!vs.isEmpty)
+  if vs.isEmpty then throw "passthrough: no variant"
   let table := claimRows g direction "passthrough"
   let used ← vs.flatMapM fun v => do
     let rows := readingRows g table v slot
-    roles.mapM fun role => rows.find? fun r =>
-      let expected := if slot.isSome then s!"in{r.slot}: {role}" else role
-      r.role == expected && readingAttained c g r
+    roles.mapM fun role =>
+      (rows.find? fun r =>
+        let expected := if slot.isSome then s!"in{r.slot}: {role}" else role
+        r.role == expected && readingAttained c g r).elim (throw s!"passthrough {role}") pure
   pure (used.flatMap (·.premises))
-
-/-- A lower replay's direct terms, where the op's table classifies them (has passthrough rows): each role matches a
-    row, attained, giving its premises; else the first role that does not. Kinds without such rows: docs/todo.md R0. -/
-def passthroughOn (c : Cert) (rt : Routing) (direction : String) (taken : List Expr) : Except String (List String) :=
-  let g := rt.g
-  let roles := (taken.flatMap (directRoutes rt [])).eraseDups
-  let table := claimRows g direction "passthrough"
-  let rows := (variants g).flatMap fun v => readingRows g table v Option.none
-  let missed := roles.find? fun role => !rows.any fun r => r.role == role && readingAttained c g r
-  match table.isEmpty, missed with
-  | false, some role => .error s!"passthrough {role}"
-  | _, _ => .ok (rows.filter (roles.contains ·.role) |>.flatMap (·.premises)).eraseDups
 
 /-- The op's own unattainment decision is not discharged here. Otherwise every possible role of the
     reading needs a witness of that role, in each applicable variant. An upper bound additionally needs a
@@ -283,7 +274,7 @@ def attainedAt (c : Cert) (g : GOp) (direction claim : String) (slot : Option Na
 /-- The selected witnesses' premises, or none if a result reading lacks a witness. -/
 def witnesses (c : Cert) (rt : Routing) (direction : String) (taken : List Expr) (used : List String)
     (slot : Option Nat := Option.none) : Option (List String) := do
-  let direct ← directPremises c rt direction slot taken
+  let direct ← (directPremises c rt direction slot taken).toOption
   let claims ← used.eraseDups.flatMapM (fun claim => attainedAt c rt.g direction claim slot rt.unchanged)
   pure (direct ++ claims).eraseDups
 

@@ -539,6 +539,16 @@ def test_the_core_decides_lookup_input_whatever_the_op_line_says():
 
 
 @needs_core
+def test_an_exact_claims_upper_only_role_is_no_lower_witness():
+    """`sign_update_coherence` is an exact claim, but a dense layer's update acts on a sum: its roles there are upper
+    only. A lower replay reading it is refused for every step, whatever the claim's exactness."""
+    _, (e,) = certificate.emit(lambda: derive_for(M.mlp(), ADAM))
+    report, = certificate.check([e], certificate.DECIDED)
+    assert not any(verdict == "certified" for verdict in report.verdicts.values())
+    assert any("sign_update_coherence's reading is not shown attained" in why for why in report.rejected.values())
+
+
+@needs_core
 @pytest.mark.parametrize("encoding", [ONE_HOT, DENSE])
 def test_a_lookups_sign_update_is_attained_and_a_dense_layers_is_not(encoding):
     """A sign update on a one-hot input is one term (`Proofs/Core/Lookup.lean`'s `sign_update_onehot`): the lookup's
