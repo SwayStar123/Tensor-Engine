@@ -39,7 +39,7 @@ theorem good_frozen_I_of_jointPL {s : ℕ} (hI : RateIdeal I s) (hψ : JointPL �
     GoodI I (fun n Ws => gvarsT mat tr (xM σ (phiFrozen mat tr σ φ ψ K) ψ) n k Ws)
       (zG mat tr σ φ k (thetaStarG mat tr σ φ ψ K k)) := by
   have hOK := pivotsOKI_of_rankStableI mat tr σ
-    (rankStableI_of_degMomentFree mat tr σ hI.zero hφF hψ
+    (rankStableI_of_degMomentFree mat tr σ hI.toRateClosed hφF hψ
       (degMomentFree_of_momentFree mat tr σ _ ψ (momentFree_phiFrozen mat tr σ φ ψ K) K)) k
   have h4 : ∀ b < k, pg (thetaStarG mat tr σ φ ψ K k) 4 b b = momStar mat tr σ φ ψ K b := fun b hb =>
     pg_star4_eq mat tr σ φ ψ hb

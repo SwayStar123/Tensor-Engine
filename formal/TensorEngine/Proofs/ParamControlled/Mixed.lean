@@ -61,9 +61,9 @@ lemma bad_rows_mixed (hq : q = 1 ∨ q = 2) (hf : Admissible S q f m₀ z)
   classical
   let B (n : ℕ) (ω : Ω n) := Finset.univ.filter fun i => r ≤ ‖G n ω i - F n ω i‖
   have hB : CvI ProbRate μ (fun n ω => ((B n ω).card : ℝ) / n) 0 := by
-    have hf := (CvI.const (μ := μ) rateIdeal_probRate (1 / r^2)).mul rateIdeal_probRate hGF
+    have hf := (CvI.const (μ := μ) rateClosed_probRate (1 / r^2)).mul rateClosed_probRate hGF
     rw [mul_zero] at hf
-    refine CvI.zero_of_abs_le rateIdeal_probRate hf fun n ω => ?_
+    refine CvI.zero_of_abs_le rateClosed_probRate hf fun n ω => ?_
     rw [abs_of_nonneg (by positivity)]
     calc
       _ = (∑ i ∈ B n ω, (1 : ℝ)) / n := by simp
@@ -89,11 +89,11 @@ lemma bad_rows_mixed (hq : q = 1 ∨ q = 2) (hf : Admissible S q f m₀ z)
     simpa only [← pow_mul, V] using tight_of_cvI_prob
       (hF _ (pb_one_add_norm_pow (d*2)))
   have hD : CvI ProbRate μ (selectedAvg B (fun n ω i => D n ω i^2)) 0 := by
-    have h2 := CvI.const (μ := μ) rateIdeal_probRate 2
-    have hsum := (h2.mul rateIdeal_probRate (hV 2)).add rateIdeal_probRate
-      (h2.mul rateIdeal_probRate hGF)
+    have h2 := CvI.const (μ := μ) rateClosed_probRate 2
+    have hsum := (h2.mul rateClosed_probRate (hV 2)).add rateClosed_probRate
+      (h2.mul rateClosed_probRate hGF)
     simp only [mul_zero, add_zero] at hsum
-    refine CvI.zero_of_abs_le rateIdeal_probRate hsum fun n ω => ?_
+    refine CvI.zero_of_abs_le rateClosed_probRate hsum fun n ω => ?_
     rw [abs_of_nonneg (by unfold selectedAvg; positivity)]
     have hi (i : Fin n) : D n ω i^2 ≤ 2 * (V n ω i)^2 + 2 * ‖G n ω i - F n ω i‖^2 := by
       have hmask : maskedNorm Sᶜ (G n ω i) ≤ ‖G n ω i‖ := by
@@ -180,12 +180,12 @@ lemma bad_rows_mixed (hq : q = 1 ∨ q = 2) (hf : Admissible S q f m₀ z)
         dsimp only [C', a, b, c] at *
         rw [mul_assoc]
         exact mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_left hfinal (by norm_num)) hCmax
-  have H := ((((hA (u*q)).add rateIdeal_probRate (hA N)).add rateIdeal_probRate hD).add
-    rateIdeal_probRate hD).add rateIdeal_probRate (hV (d₀*q))
+  have H := ((((hA (u*q)).add rateClosed_probRate (hA N)).add rateClosed_probRate hD).add
+    rateClosed_probRate hD).add rateClosed_probRate (hV (d₀*q))
   simp only [add_zero] at H
-  have H' := (CvI.const (μ := μ) rateIdeal_probRate C').mul rateIdeal_probRate H
+  have H' := (CvI.const (μ := μ) rateClosed_probRate C').mul rateClosed_probRate H
   rw [mul_zero] at H'
-  refine CvI.of_dom rateIdeal_probRate (hm δ hδ) H' fun n ω hnear => ?_
+  refine CvI.of_dom rateClosed_probRate (hm δ hδ) H' fun n ω hnear => ?_
   have hnear' : ‖m n ω - m₀‖ ≤ δ := (lt_of_not_ge hnear).le
   rw [abs_of_nonneg (by unfold readError; positivity)]
   calc
@@ -213,9 +213,9 @@ lemma combine_row_split
     have hh := hb r hr _ hε'
     change ProbRate (fun n => μ n {ω | ε/2 ≤ |B n ω - 0|}) at hh
     simpa only [sub_zero, abs_of_nonneg (hB _ _)] using hh
-  refine rateIdeal_probRate.mono (fun n =>
+  refine rateClosed_probRate.mono (fun n =>
     (measure_mono (t := {ω | ε/2 ≤ A n ω} ∪ {ω | ε/2 ≤ B n ω}) ?_).trans (measure_union_le _ _))
-    (rateIdeal_probRate.add hR hTail)
+    (rateClosed_probRate.add hR hTail)
   intro ω hd
   have hsum : (∑ i, readError q f m m₀ G F n ω i) / n = A n ω + B n ω := by
     unfold A B
@@ -248,12 +248,12 @@ lemma admissible_average_cvI (hf : Admissible S 1 f m₀ z)
   have herr := goodBad_split_mixed (Or.inl rfl) hf hF hMom hm hGF hS
   have hd : CvI ProbRate μ
       (fun n ω => (∑ i, f (m n ω) (G n ω i)) / n - (∑ i, f m₀ (F n ω i)) / n) 0 := by
-    refine CvI.zero_of_abs_le rateIdeal_probRate herr fun n ω => ?_
+    refine CvI.zero_of_abs_le rateClosed_probRate herr fun n ω => ?_
     have hn : (0 : ℝ) ≤ n := Nat.cast_nonneg n
     rw [← sub_div, abs_div, abs_of_nonneg hn, ← Finset.sum_sub_distrib]
     simp only [readError, pow_one]
     exact div_le_div_of_nonneg_right (Finset.abs_sum_le_sum_abs _ _) hn
-  have ha := hd.add rateIdeal_probRate (hF _ hp)
+  have ha := hd.add rateClosed_probRate (hF _ hp)
   rw [zero_add] at ha
   exact ha.congr fun n ω => sub_add_cancel _ _
 

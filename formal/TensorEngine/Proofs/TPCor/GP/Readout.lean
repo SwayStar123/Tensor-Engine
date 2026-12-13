@@ -98,10 +98,10 @@ theorem gram_rate (a b' : Fin b) (ε : ℝ) (hε : 0 < ε) :
     unfold RowProgram.TestRate at hrate
     have hscale : Continuous (fun x : ℝ => R.scale (R.reader a) ^ 2 * x) :=
       continuous_const.mul continuous_id
-    have hscaled := Rate.CvI.comp Rate.rateIdeal_invSqRate hrate _ hscale.continuousAt
+    have hscaled := Rate.CvI.comp Rate.rateIdeal_invSqRate.toRateClosed hrate _ hscale.continuousAt
     simpa only [gram_entry, kernel, if_pos hr, f] using hscaled ε hε
   · have hzero : Rate.CvI Rate.InvSqRate (fun n => IV.ivLaw M n P.μ P.S)
-        (fun _ _ => 0) 0 := Rate.CvI.const Rate.rateIdeal_invSqRate 0
+        (fun _ _ => 0) 0 := Rate.CvI.const Rate.rateIdeal_invSqRate.toRateClosed 0
     simpa only [gram_entry, kernel, if_neg hr] using hzero ε hε
 
 /-- TP1 `cor:GPConv` [L:518-535], almost-sure convergence of the entire conditional kernel. -/

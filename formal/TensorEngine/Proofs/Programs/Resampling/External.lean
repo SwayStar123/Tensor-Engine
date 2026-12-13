@@ -9,8 +9,6 @@ noncomputable section
 
 namespace TensorEngine.Programs.GenX.ParamControlled
 
-variable {order : ℕ}
-
 open Rate NonSmooth
 
 /-- A.s. convergence to a constant on the given space. -/
@@ -29,7 +27,7 @@ variable {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasur
 variable (d : TestData Ω k l)
 
 /-- Transfer via a countable family of envelopes, for either a rate ideal or pathwise convergence. -/
-lemma transfer_test_envelopes (hI : RateIdeal I order)
+lemma transfer_test_envelopes (hI : RateClosed I)
     (f : (Fin l → ℝ) → (Fin k → ℝ) → ℝ)
     (hF : Measurable (f d.center) ∧ RegAt (f d.center) d.limit)
     (hE : ∀ η > 0, ∃ r > 0, ∃ U : (Fin k → ℝ) → ℝ, Measurable U ∧ RegAt U d.limit ∧
@@ -44,14 +42,12 @@ lemma transfer_test_envelopes (hI : RateIdeal I order)
       ConvergesAS P d.Θ d.center → ConvergesAS P (d.readExt f)
         (∫ ξ, f d.center (d.limit ξ) ∂(stdPi k))) := by
   constructor
-  · intro hbase hθ ε hε
-    have ht : 0 < ε / 3 := by positivity
-    obtain ⟨r, hr, U, hm, hu, hd, hU⟩ := hE _ ht
-    refine hI.mono (fun n => ?_) (hI.add (hθ _ (half_pos hr))
-      (hI.add (hbase U hm hu _ ht) (hbase _ hF.1 hF.2 _ ht)))
-    exact (measure_mono (envelope_bad_subset (F := f) (θ₀ := d.center)
-      (fun θ u h => hU θ u (h.trans_lt (half_lt_self hr))) hd.le (d.rows n) (d.Θ n))).trans
-      ((measure_union_le _ _).trans (add_le_add le_rfl (measure_union_le _ _)))
+  · intro hbase hθ
+    refine CvI.of_approx hI fun ε hε => ?_
+    obtain ⟨r, hr, U, hm, hu, hd, hU⟩ := hE ε hε
+    refine ⟨_, _, _, hθ r hr, (hbase U hm hu).add hI (hbase _ hF.1 hF.2).abs_sub,
+      by simpa only [add_zero] using hd, fun n ω hω => ?_⟩
+    exact abs_avg_sub_le_add (fun i => hU (d.Θ n ω) (d.rows n ω i) (not_le.mp hω)) _
   · intro hbase hθ
     have hEv (j : ℕ) : ∀ᵐ ω ∂P, ∀ᶠ n in atTop,
         |d.readExt f n ω - (∫ ξ, f d.center (d.limit ξ) ∂(stdPi k))| < 1 / ((j : ℝ)+1) := by
@@ -129,7 +125,7 @@ lemma ext_envelopes (f : (Fin l → ℝ) → (Fin k → ℝ) → ℝ)
     exact ⟨r, hr, _, hPB.1, ⟨hPB.2, ae_of_all _ fun _ => hc.continuousAt⟩, hrs, hdom⟩
 
 /-- Transfer to external-parameter tests given integrable polynomial bounds on the limiting rows. -/
-theorem external_test_transfer (hI : RateIdeal I order) (f : (Fin l → ℝ) → (Fin k → ℝ) → ℝ)
+theorem external_test_transfer (hI : RateClosed I) (f : (Fin l → ℝ) → (Fin k → ℝ) → ℝ)
     (hMom : ∀ q : ℕ, Integrable (fun ξ => (1 + ‖d.limit ξ‖)^q) (stdPi k))
     (hf : (ParamControl f d.center ∧ Measurable (f d.center) ∧ RegAt (f d.center) d.limit) ∨
       LocalRegAt f d.center d.limit) :
