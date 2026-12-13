@@ -4,7 +4,7 @@ import TensorEngine.Proofs.Blocks.GaussRows
 import TensorEngine.Proofs.CLT.GaussianCovDerivative
 import TensorEngine.Proofs.CLT.GaussianMatrix
 import TensorEngine.Proofs.CLT.IidVector
-import TensorEngine.Proofs.Programs.Master
+import TensorEngine.Proofs.Programs.PLRows
 
 open MeasureTheory ProbabilityTheory Matrix Filter Topology
 open scoped MatrixOrder

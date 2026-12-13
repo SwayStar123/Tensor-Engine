@@ -1,5 +1,5 @@
-import TensorEngine.Proofs.ParamControlled.ExternalDefs
 import TensorEngine.Proofs.ParamControlled.FrozenExecution
+import TensorEngine.Proofs.Programs.Resampling.ExtSpec
 
 open MeasureTheory ProbabilityTheory
 

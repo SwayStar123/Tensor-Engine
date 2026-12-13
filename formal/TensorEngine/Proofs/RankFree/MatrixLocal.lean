@@ -1,4 +1,5 @@
-import TensorEngine.Proofs.Programs.General.X.Algebra
+import TensorEngine.Proofs.Programs.General.Algebra
+import TensorEngine.Proofs.Programs.General.X.Defs
 
 open Finset
 open scoped Classical
@@ -34,7 +35,7 @@ private lemma dir_eq_of_matrix_inputs {j s : ℕ} (hs : s ≤ j) (hmat : mat s =
     (hx : ∀ a ≤ j, mat a = mat j → GenX.xin X G a = GenX.xin X H a) :
     gsDir (cls mat tr) (GenX.xin X G) s = gsDir (cls mat tr) (GenX.xin X H) s :=
   (gs_local_congr (cls mat tr) _ _ s fun a ha hc =>
-    hx a (ha.trans hs) (((GenX.cls_eq_iff mat tr).1 hc).1.trans hmat)).1
+    hx a (ha.trans hs) (((cls_eq_iff mat tr).1 hc).1.trans hmat)).1
 
 private lemma qd_eq_of_matrix_inputs {j s : ℕ} (hs : s ≤ j) (hmat : mat s = mat j)
     (hx : ∀ a ≤ j, mat a = mat j → GenX.xin X G a = GenX.xin X H a) :
@@ -47,7 +48,7 @@ lemma ansStepS_matrix_congr (e : (Fin n → ℝ))
     (hx : ∀ a ≤ k, mat a = mat k → GenX.xin X G a = GenX.xin X H a) :
     GenX.ansStepS mat tr X G e = GenX.ansStepS mat tr X H e := by
   have hn := (gs_local_congr (cls mat tr) (GenX.xin X G) (GenX.xin X H) k
-    (fun a ha hc => hx a ha ((GenX.cls_eq_iff mat tr).1 hc).1)).2
+    (fun a ha hc => hx a ha ((cls_eq_iff mat tr).1 hc).1)).2
   unfold GenX.ansStepS
   rw [hn]
   split_ifs
@@ -56,7 +57,7 @@ lemma ansStepS_matrix_congr (e : (Fin n → ℝ))
     congr 1
     refine sum_congr rfl fun t _ => ?_
     split_ifs with ht
-    · rw [qd_eq_of_matrix_inputs mat tr X G H t.isLt.le ((GenX.cls_eq_opp_iff mat tr).1 ht).1 hx]
+    · rw [qd_eq_of_matrix_inputs mat tr X G H t.isLt.le ((cls_eq_opp_iff mat tr).1 ht).1 hx]
     · rfl
 
 /-- The output recursion for one matrix only uses that matrix's inputs and answers. -/
@@ -69,7 +70,7 @@ lemma newCoord_matrix_congr (a b : ℕ → (Fin n → ℝ))
   let c := cls mat tr
   have hsk : (s : ℕ) ≤ k := Nat.le_of_lt_succ s.isLt
   by_cases hclass : c s = c k
-  · have hm : mat s = mat k := ((GenX.cls_eq_iff mat tr).1 hclass).1
+  · have hm : mat s = mat k := ((cls_eq_iff mat tr).1 hclass).1
     have hcoeff :
         cholRec c (GenX.empGram X G) k s = cholRec c (GenX.empGram X H) k s := by
       rw [GenX.empGram_eq_ip, GenX.empGram_eq_ip]
@@ -79,7 +80,7 @@ lemma newCoord_matrix_congr (a b : ℕ → (Fin n → ℝ))
           gsCoef_of_lt c _ hlt hclass, gsCoef_of_lt c _ hlt hclass,
           hx k le_rfl rfl, dir_eq_of_matrix_inputs mat tr X G H hsk hm hx]
       · rw [hEq, ← (gs_chol c (GenX.xin X G) k).2, ← (gs_chol c (GenX.xin X H) k).2]
-        exact (gs_local_congr c _ _ k (fun j hj hc => hx j hj ((GenX.cls_eq_iff mat tr).1 hc).1)).2
+        exact (gs_local_congr c _ _ k (fun j hj hc => hx j hj ((cls_eq_iff mat tr).1 hc).1)).2
     rw [hcoeff]
     congr 1
     unfold GenX.gam
@@ -87,7 +88,7 @@ lemma newCoord_matrix_congr (a b : ℕ → (Fin n → ℝ))
     congr 1
     refine sum_congr rfl fun t _ => ?_
     split_ifs with ht
-    · have hms : mat t = mat s := ((GenX.cls_eq_opp_iff mat tr).1 ht).1
+    · have hms : mat t = mat s := ((cls_eq_opp_iff mat tr).1 ht).1
       have hmk := hms.trans hm
       rw [ha t (t.isLt.le.trans hsk) hmk, qd_eq_of_matrix_inputs mat tr X G H hsk hm hx,
         qd_eq_of_matrix_inputs mat tr X G H (t.isLt.le.trans hsk) hmk hx]

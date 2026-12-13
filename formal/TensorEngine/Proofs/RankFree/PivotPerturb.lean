@@ -190,7 +190,7 @@ lemma zdot_of_resampled_parts {k t r : ℕ} (hk : k < K) (ht : t < k) (hr : 0 < 
   simp only [hR]
   change matsLaw M n (GenX.ansR P.mat P.tr P.input k ⁻¹' S) ≤ _
   rw [← Measure.map_apply (GenX.measurable_ansR P.mat P.tr P.input hX k) hSm,
-    answer_law_eq P.mat P.tr P.input hX, Measure.map_apply (GenX.measurable_ansS P.mat P.tr P.input hX k) hSm]
+    GenX.ansR_law P.mat P.tr P.input hX k, Measure.map_apply (GenX.measurable_ansS P.mat P.tr P.input hX k) hSm]
   refine (measure_mono (t := {E | B <
       mom (2 * r) (ip (P.resAnswer E t) (P.checkInput ht E) • P.resDir E t)} ∪
     {E | C < mom (2 * r)

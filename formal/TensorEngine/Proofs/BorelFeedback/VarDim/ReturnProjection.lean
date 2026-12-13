@@ -1,6 +1,6 @@
 import Mathlib.Algebra.Order.Star.Real
 import TensorEngine.Proofs.BorelFeedback.Envelope
-import TensorEngine.Proofs.Programs.K4
+import TensorEngine.Proofs.Programs.UsedOnce
 import TensorEngine.Proofs.Programs.Stability.Tail
 import TensorEngine.Proofs.Programs.Univ.Layered.Interp
 

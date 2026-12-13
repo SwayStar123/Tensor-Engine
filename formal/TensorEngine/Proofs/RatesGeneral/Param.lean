@@ -12,7 +12,7 @@ noncomputable section
 namespace TensorEngine.RatesGen
 
 open TensorEngine.Programs.GenX
-open TensorEngine.Programs (cls oppClass sg eg usedLater cholRec cholRec_congr initCol stdPi)
+open TensorEngine.Programs (cls cls_eq_iff oppClass sg eg usedLater cholRec cholRec_congr initCol stdPi)
 
 lemma QPL.continuous {Ξ : Type*} [SeminormedAddCommGroup Ξ] {m : ℕ} {F : Ξ → (Fin m → ℝ) → ℝ} {θ₀ : Ξ} {c : QC}
     (hF : QPL F θ₀ c) : Continuous (F θ₀) :=

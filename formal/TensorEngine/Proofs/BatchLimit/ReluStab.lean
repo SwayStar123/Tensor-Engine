@@ -7,7 +7,6 @@
    factor (`regAlong_frozen`), come from the no-atom hypothesis `KinksOK` of the instruction: each factor and each
    step is a sub-expression of the instruction's expression (`Cfg.h1E`, `h2E`, `vE`, `d2E`). -/
 import TensorEngine.Proofs.BatchLimit.ReluEval
-import TensorEngine.Proofs.Programs.General.RowBasic
 import TensorEngine.Proofs.Programs.NonSmooth.FrozenPW
 
 noncomputable section

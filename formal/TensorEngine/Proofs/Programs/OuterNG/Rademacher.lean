@@ -3,6 +3,8 @@ import TensorEngine.Proofs.Programs.OuterNG.Feedback
 
 open MeasureTheory Filter Topology
 
+open TensorEngine.Programs.GenX (psi0)
+
 noncomputable section
 
 namespace TensorEngine.Programs.OuterNG
@@ -31,17 +33,17 @@ theorem signMatMul_ket {r : ℕ} (i : Fin r) (s : ℝ) (c : Fin r → ℝ) (ξ :
     signColumn ((signMatMul i s).encoded.ketRow c 1 1 ξ) = |s * (1 + c i)| * ξ 0 := by
   let P := (signMatMul i s).encoded
   let H := Outer.frz P.mat P.tr P.scale P.order (P.kernel c) 1
-  let φ := Outer.phiH H
+  let φ := phiMF H
   have hH (u : Fin 0 → ℝ) : H 0 u = 1 + c i := (Outer.frz_eq _ _ _ _ _).trans rfl
   have hg : GenX.gramG P.mat P.tr P.scale φ 0
-      (GenX.thetaStarG P.mat P.tr P.scale φ Outer.psi0 1 0) 0 0 = (s * (1 + c i)) ^ 2 := by
+      (GenX.thetaStarG P.mat P.tr P.scale φ psi0 1 0) 0 0 = (s * (1 + c i)) ^ 2 := by
     unfold GenX.gramG GenX.inpM
-    simp only [dite_eq_left le_rfl, φ, Outer.phiH, hH]
+    simp only [dite_eq_left le_rfl, φ, phiMF, hH]
     change (∫ _ : Fin 0 → ℝ, s * (1 + c i) * (s * (1 + c i)) ∂stdPi 0) = (s * (1 + c i)) ^ 2
     simp [pow_two]
-  let θ := GenX.thetaStarG P.mat P.tr P.scale φ Outer.psi0 1 1
+  let θ := GenX.thetaStarG P.mat P.tr P.scale φ psi0 1 1
   have hp : GenX.pg θ 0 0 0 = |s * (1 + c i)| := by
-    rw [GenX.pivotStar_first P.mat P.tr P.scale φ Outer.psi0 (by norm_num : 0 < 1)
+    rw [GenX.pivotStar_first P.mat P.tr P.scale φ psi0 (by norm_num : 0 < 1)
       (fun j hj => absurd hj (Nat.not_lt_zero j)), hg, Real.sqrt_sq_eq_abs]
   change signColumn (P.ketRow c 1 1 ξ) = _
   unfold signColumn ScalarProgram.ketRow Outer.ket Outer.rowF
@@ -99,20 +101,20 @@ theorem squareMatMul_ket (ξ : Fin 2 → ℝ) :
     squareRegister (squareMatMul.encoded.ketRow 0 2 2 ξ) = 1 + ξ 0 ^ 2 := by
   let P := squareMatMul.encoded
   let H := Outer.frz P.mat P.tr P.scale P.order (P.kernel 0) 2
-  let φ := Outer.phiH H
+  let φ := phiMF H
   have hH (u : Fin 0 → ℝ) : H 0 u = 1 := by
     refine (Outer.frz_eq _ _ _ _ _).trans ?_
     change 1 + Outer.rd _ 0 ^ 2 = 1
     simp [Outer.rd]
   have hg : GenX.gramG P.mat P.tr P.scale φ 0
-      (GenX.thetaStarG P.mat P.tr P.scale φ Outer.psi0 2 0) 0 0 = 1 := by
+      (GenX.thetaStarG P.mat P.tr P.scale φ psi0 2 0) 0 0 = 1 := by
     unfold GenX.gramG GenX.inpM
-    simp only [dite_eq_left le_rfl, φ, Outer.phiH, hH, mul_one]
+    simp only [dite_eq_left le_rfl, φ, phiMF, hH, mul_one]
     change (∫ _ : Fin 0 → ℝ, (1 : ℝ) * 1 ∂stdPi 0) = 1
     simp
-  let θ := GenX.thetaStarG P.mat P.tr P.scale φ Outer.psi0 2 2
+  let θ := GenX.thetaStarG P.mat P.tr P.scale φ psi0 2 2
   have hp : GenX.pg θ 0 0 0 = 1 := by
-    rw [GenX.pivotStar_first P.mat P.tr P.scale φ Outer.psi0 (by norm_num : 0 < 2)
+    rw [GenX.pivotStar_first P.mat P.tr P.scale φ psi0 (by norm_num : 0 < 2)
       (fun j hj => absurd hj (Nat.not_lt_zero j)), hg, Real.sqrt_one]
   have hz : GenX.zG P.mat P.tr P.scale φ 2 θ ξ ⟨0, by norm_num⟩ = ξ 0 := by
     rw [GenX.zG_first_use P.mat P.tr P.scale φ (k := 0)

@@ -92,17 +92,17 @@ theorem blockZ_direction_congr_of_blockHat (hPL : BlockPL S.blocks)
         sg_dir_rec _ _ _ _ (subIndex_lt hk b a), hi]
       congr 2
       rw [(classReindex_subIndex S b a).sum (subIndex_strictMono b a) k k
-          (fun t => pg θ 0 (subIndex k b a) t * sg state 1 t),
+          (fun t => GenX.pg θ 0 (subIndex k b a) t * sg state 1 t),
         (classReindex_subIndex S b a).sum (subIndex_strictMono b a) k k
-          (fun t => pg θ 0 (subIndex k b a) t * sg state' 1 t)]
+          (fun t => GenX.pg θ 0 (subIndex k b a) t * sg state' 1 t)]
       refine Finset.sum_congr rfl fun t _ => ?_
       split_ifs with hcl
       · have htc : S.inputClass t = c := (inputClass_of_cls S hcl).trans hc
         have hbt : b.val < S.blocks.outD t := by
           rw [(dims_of_cls S hcl).1]
           exact hb
-        change pg θ 0 _ _ * embeddedDirection S K t b a ξ =
-          pg θ 0 _ _ * embeddedDirection S K t b a ξ'
+        change GenX.pg θ 0 _ _ * embeddedDirection S K t b a ξ =
+          GenX.pg θ 0 _ _ * embeddedDirection S K t b a ξ'
         rw [(ih t t.isLt (t.isLt.trans hk)).2 htc b hbt]
       · rfl
 

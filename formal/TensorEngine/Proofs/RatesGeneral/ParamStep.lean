@@ -170,7 +170,7 @@ lemma hs_cvr (hΘ0 : 0 ≤ Θ) (hΘ : ∀ s t q, |thetaStarG mat tr σ φ ψ K K
     (qpl_sg (qSt_L_nonneg σ cφ Θ cm k) (S := fun θ e => stG mat tr σ φ k θ e) hS 1 t).continuous
   have h := lln_rate (qpl_hs mat tr σ φ hφ hcm hk.le hb t) (fun n E => thk mat tr σ φ ψ K k E)
     (rPar_nonneg σ cφ cψ lam Θ cm k) (cvr_init ih)
-  rwa [integral_init_mul_last hcf] at h
+  rwa [integral_init_mul_last hcf.measurable] at h
 
 include hlam hpiv hcont hrk in
 /-- The Ż entries of row k (opposite class). -/

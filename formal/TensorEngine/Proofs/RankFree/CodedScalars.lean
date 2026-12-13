@@ -171,7 +171,7 @@ lemma coded_decoded_cv (code : Row 7 → ℝ) (decode : ℝ → ℝ → ℝ) (te
     change matsLaw 7 n {W | ε ≤ |decode (P.emp (P.rows 9 n W) 0) (P.emp (P.rows 9 n W) 1) - 0|} = 0
     simp_rw [heq, sub_zero]
     change matsLaw 7 n ((P.rows 8 n) ⁻¹' S) = 0
-    rw [← Measure.map_apply (ClipMom.measurable_gvarsT (mat := P.mat) (tr := P.tr) hX 8) hS,
+    rw [← Measure.map_apply (GenX.measurable_gvarsX (mat := P.mat) (tr := P.tr) hX 8) hS,
       GenX.resampleGen_law P.mat P.tr P.input hX,
       Measure.map_apply (GenX.measurable_resGen P.mat P.tr P.input hX 8) hS]
     have hAE : ∀ᵐ E ∂(Limits.weightLaw n 8), E ∉ (GenX.resGen P.mat P.tr P.input 8) ⁻¹' S := by

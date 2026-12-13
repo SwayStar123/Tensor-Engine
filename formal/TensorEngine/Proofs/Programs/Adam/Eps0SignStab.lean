@@ -8,7 +8,6 @@
    moved to stage k by `kink_lift`. Averages of a degree-1 pseudo-Lipschitz function of stable regular functions are
    stable (`avgStabAlong_pl`, Cauchy–Schwarz). -/
 import TensorEngine.Proofs.Programs.Adam.Eps0SignProg
-import TensorEngine.Proofs.Programs.General.RowBasic
 
 open MeasureTheory Finset Filter Topology
 

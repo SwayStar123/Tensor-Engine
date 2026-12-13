@@ -86,7 +86,7 @@ lemma coded_coordinate_spike :
     exact MeasurableSet.iUnion fun i => measurableSet_le measurable_const
       (((measurable_pi_apply (8 : Fin 9)).comp (measurable_pi_apply i)).abs)
   change p ≤ matsLaw 7 n ((P.rows 9 n) ⁻¹' R)
-  rw [← Measure.map_apply (ClipMom.measurable_gvarsT (mat := P.mat) (tr := P.tr) hX 9) hR,
+  rw [← Measure.map_apply (GenX.measurable_gvarsX (mat := P.mat) (tr := P.tr) hX 9) hR,
     GenX.resampleGen_law P.mat P.tr P.input hX,
     Measure.map_apply (GenX.measurable_resGen P.mat P.tr P.input hX 9) hR]
   refine hnGood.trans (measure_mono ?_)

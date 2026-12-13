@@ -2,13 +2,10 @@
    ℓ(f) = log(1 + e^(−f)) (ℓ'(f) = −(1 + e^f)⁻¹), or the squared loss ℓ(f) = (f − y)²/2 with y ≠ 0. Every hypothesis of
    `mlp_step_limit` and of the gradient theorems is discharged (`tanh_logistic_hyps`), and the EXECUTED network's
    output after one μP SGD step converges in probability to its limit (`tanh_logistic_out_after_limit`). -/
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Analysis.SpecialFunctions.Trigonometric.DerivHyp
 import Mathlib.Analysis.SpecialFunctions.Artanh
-import TensorEngine.Proofs.Programs.General.X.MlpNet
-import TensorEngine.Proofs.Programs.General.X.MlpStep
+import TensorEngine.Proofs.Programs.General.X.MRowCvp
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 
@@ -132,6 +129,41 @@ theorem tanh_logistic_hyps :
     (∃ y, 1 - Real.tanh y ^ 2 ≠ 0) ∧ dlogistic 0 ≠ 0 :=
   ⟨hasDerivAt_tanh, hasDerivAt_logistic, lip_tanh, lip_dtanh, lip_dlogistic, tanh_ne_zero_somewhere,
     dtanh_ne_zero_somewhere, dlogistic_zero⟩
+
+section
+
+variable {act dact dl : ℝ → ℝ} (ρ s η : ℝ)
+
+/-- **One μP SGD step of an MLP with an n x n hidden matrix, in the limit.** For act, act', ℓ' Lipschitz with
+    act ≢ 0, act' ≢ 0 and ℓ'(0) ≠ 0 (tanh, gelu, silu; logistic loss, squared loss with target y ≠ 0; the limit output
+    at initialisation is 0, `mlp_m4_zero`), the program is nondegenerate, so every
+    pseudo-Lipschitz average of its seven G-vars (e.g. the first-layer feature change on ξ̄,
+    h̄1' − h̄1 = −η ρ g5 act'(g0)) and each of its moments (f, ms(δh2), ⟨act(h1), act(h̄1')⟩_n, and the output after
+    the step f') converge in probability to their limits. -/
+theorem mlp_step_limit (ha : Lip act) (hd : Lip dact) (hl : Lip dl) (hact : ∃ x, act x ≠ 0)
+    (hdact : ∃ y, dact y ≠ 0) (hdl : dl 0 ≠ 0) :
+    NonDegenerateG mlpMat mlpTr (fun _ => 1) (mlpPhi act dact dl ρ s η) (mlpPsi act dact dl ρ s η) 7 ∧
+    (∀ (f : (Fin 7 → ℝ) → ℝ) (L : ℝ) (p : ℕ), PseudoLipschitz f L p → ∀ ε > 0,
+      Tendsto (fun n => matsLaw 5 n {Ws | ε ≤ |(∑ i, f (gvarsT mlpMat mlpTr
+          (xM (fun _ => 1) (mlpPhi act dact dl ρ s η) (mlpPsi act dact dl ρ s η)) n 7 Ws i)) / n
+        - ∫ ξ, f (zG mlpMat mlpTr (fun _ => 1) (mlpPhi act dact dl ρ s η) 7
+            (thetaStarG mlpMat mlpTr (fun _ => 1) (mlpPhi act dact dl ρ s η) (mlpPsi act dact dl ρ s η) 7 7) ξ)
+          ∂(stdPi 7)|}) atTop (𝓝 0)) ∧
+    (∀ b ≤ 7, ∀ ε > 0, Tendsto (fun n => matsLaw 5 n {Ws | ε ≤ |momF (mlpPsi act dact dl ρ s η)
+        (gvarsT mlpMat mlpTr (xM (fun _ => 1) (mlpPhi act dact dl ρ s η) (mlpPsi act dact dl ρ s η)) n 7 Ws) b
+        - ∫ ξ, mlpPsi act dact dl ρ s η b
+            (fun c : Fin b => pg (thetaStarG mlpMat mlpTr (fun _ => 1) (mlpPhi act dact dl ρ s η)
+              (mlpPsi act dact dl ρ s η) 7 b) 4 c c)
+            (zG mlpMat mlpTr (fun _ => 1) (mlpPhi act dact dl ρ s η) b
+              (thetaStarG mlpMat mlpTr (fun _ => 1) (mlpPhi act dact dl ρ s η) (mlpPsi act dact dl ρ s η) 7 b) ξ)
+          ∂(stdPi b)|}) atTop (𝓝 0)) := by
+  have hφ := jointPL_mlpPhi ρ s η ha hd hl
+  have hψ := jointPL_mlpPsi ρ s η ha hd hl
+  have hND := mlp_nonDegenerate ρ s η ha hd hl hact hdact hdl
+  exact ⟨hND, netsorGenM_master mlpMat mlpTr (fun _ => 1) hφ hψ 7 hND,
+    fun b hb => netsorGenM_moments mlpMat mlpTr (fun _ => 1) hφ hψ 7 hND hb⟩
+
+end
 
 section Exec
 

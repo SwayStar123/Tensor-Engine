@@ -4,6 +4,7 @@
    φ_k, ms x^H_k is bounded by the moments of order 2(d+1) of the earlier G-vars (`ms_xin_le`): induction over the
    instructions bounds EVERY empirical moment of EVERY G-var in probability (`bddInProb_mom_coupled`), with no
    convergence input. -/
+import TensorEngine.Proofs.Limits.PseudoLipschitz
 import TensorEngine.Proofs.Programs.Stability.Transfer
 import TensorEngine.Proofs.Programs.Univ.Haar.Moment
 
