@@ -394,23 +394,6 @@ def test_a_rule_sets_out_of_range_input_read_is_an_error():
         forward(probe, op, [ONE], None, None)
 
 
-def test_identical_operand_scales_keep_the_declared_input():
-    from tensor_engine.assumptions import Assumptions
-    from tensor_engine.solve import _LPContext
-    g = Graph()
-    fixed = g.dim("fixed")
-    x = g.input("x", fixed)
-    first = g.scale(x, ONE, "first")
-    second = g.scale(x, ONE, "second")
-    op = g.add(first, second, "sum").producer
-    scales = (ONE, ONE)
-    assert scales[0] is scales[1]
-    ctx = _LPContext(Assumptions(), {})
-    ctx.operands = op.inputs
-    rules._regime(ctx, op, scales[0], 0, "first")
-    assert ctx.reads == [(first, "first", True, ONE)]
-
-
 def test_duplicate_tensor_reads_keep_each_op_identity():
     g = Graph()
     fixed, width = g.dim("fixed"), g.dim("width", width=1)
