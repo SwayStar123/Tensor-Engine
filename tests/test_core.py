@@ -17,7 +17,7 @@ from scipy.integrate import quad
 from tensor_engine import (ADAM, MUON, CoreUnavailableWarning, copies, core, derive_for, gauss_quad, index_maps, lint,
                            rule_memo, separable, solve, vanish)
 from tensor_engine.assumptions import ExactRank, Structure
-from tensor_engine.calculus import SHAMPOO, SOAP, Chain, Identity
+from tensor_engine.calculus import SHAMPOO, SOAP, Chain, Elementwise, Identity, check_betas
 from tensor_engine.claims import BALANCED_RANK_ONE_SIGN
 from tensor_engine.defn import reads as defn_reads
 from tensor_engine.errors import DerivationError
@@ -220,7 +220,9 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
         Exposure(Mono.of(experts=-1)).seen(batch)
     assert core.clock_reading(Mono()) == ("unavailable", core.UNAVAILABLE.name)
     assert core.filter_report((Mono(), Mono()), None, None) == core.UNAVAILABLE.name
-    assert core.step_bound((0.9, 0.99), None, None) == core.StepBound("undecided")
+    assert core.step_bound((0.9, 0.99), None, None) == core.StepBound("unavailable")
+    with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
+        check_betas(Elementwise(), (0.9, 0.99), "W")
     refused = schedule(Identity(), TrainingScale.noise_dominated(duration_exponent=None))
     assert refused.assumes == (core.UNAVAILABLE,)
     assert all(getattr(refused, field) == Undetermined(core.UNAVAILABLE.statement)

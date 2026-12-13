@@ -22,11 +22,9 @@ from tensor_engine.exponents import ONE
 from tensor_engine.solve import BROADCAST_MEAN_PREFIX
 from tensor_engine.param_geometry import ParamGeometry, param_geometry
 from tensor_engine.claims.core import beta_hypotheses
-from tensor_engine import core
 from tensor_engine.filter_transforms import AdEMAMix
-from tensor_engine.symbolic_betas import Gaps
 from tensor_engine.relative import Relative
-from tensor_engine.update_norms import ADAFACTOR, Clipped, SignOrthogonal
+from tensor_engine.update_norms import ADAFACTOR, Clipped, SignOrthogonal, UnitRMS
 
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tests import references as ref
@@ -772,31 +770,38 @@ def _lean_hypotheses_hold(claim, b1, b2):
 BETA_GRID = [-1e-3, 0.0, 1e-3, 0.5, 0.5625, 0.75, 0.81, 0.9, 0.99, 0.999, 1.0]
 
 
-def _unbounded_step(transform, betas):
-    """Whether the core proves one of the transform's step-bound pairs unbounded over the run at ``betas`` (it decides
-    in [0, 1))."""
-    return all(0 <= b < 1 for b in betas) and any(core.step_bound(betas, *pair).verdict in ("growing", "unsupported")
-               for pair in transform.step_bounds(Gaps.betas()))
-
-
 def test_a_group_is_refused_exactly_where_the_lean_hypotheses_fail():
-    """Outside a claim's beta domain the group names the hypothesis; inside, it is refused only where the core proves
-    the step unbounded over the run (claim `step_bound`)."""
+    """Outside a claim's beta domain the group names the hypothesis; inside, it passes or is refused naming claim
+    `step_bound` (whose verdicts `tests/test_step_bound.py` checks), and never where the transform fixes its step's size."""
     seen = 0
     for transform in executed_transforms():
         domain = transform.beta_domain()
         for betas in itertools.product(BETA_GRID, repeat=2):
             inside = all(_lean_hypotheses_hold(claim, *betas) for claim in domain)
             seen += 1
-            if inside and _unbounded_step(transform, betas):
-                with pytest.raises(ValueError, match="claim step_bound"):
-                    check_betas(transform, betas, "W")
-            elif inside:
-                check_betas(transform, betas, "W")
-            else:
+            if not inside:
                 with pytest.raises(ValueError, match="hypothesis"):
                     check_betas(transform, betas, "W")
+                continue
+            try:
+                check_betas(transform, betas, "W")
+            except ValueError as refusal:
+                assert "claim step_bound" in str(refusal) and not transform.step_size_fixed
     assert seen
+
+
+def test_a_transform_fixing_its_step_size_owes_no_whole_run_bound():
+    """A clip, a trust-ratio normalisation or a measured-RMS rescale sets the step's size itself: AdEMAMix's refused betas
+    pass under them."""
+    ademamix = AdEMAMix()
+    fixed = AdEMAMix(Elementwise(memory_class="fixed"))     # the normalisations impose fixed memory
+    with pytest.raises(ValueError, match="claim step_bound"):
+        check_betas(ademamix, (0.9, 0.99), "W")
+    for transform in (Clipped(ademamix), Relative(fixed), UnitRMS(fixed, by="actual")):
+        assert transform.step_size_fixed
+        check_betas(transform, (0.9, 0.99), "W")
+    for transform in (UnitRMS(ademamix), Relative(ademamix, normalised=False)):
+        assert not transform.step_size_fixed
 
 
 def _runs_damped_adam_step(transform):

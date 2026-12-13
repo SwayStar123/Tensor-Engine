@@ -165,37 +165,78 @@ theorem step_unbounded_sum {a b : ℕ → ℝ} {ε : ℝ} (hb : ∀ k, 0 ≤ b k
     nlinarith
   exact lt_of_le_of_lt (by linarith [le_abs_self M]) (this.trans_le (le_abs_self _))
 
-/-- (i) per-step factors in [m, M] on the numerator and the root second moment keep an unbounded step unbounded. -/
-theorem step_unbounded_scaled {a b c e : ℕ → ℝ} {m M ε : ℝ} (hm : 0 < m) (hM : 1 ≤ M) (hε : 0 ≤ ε)
-    (hc : ∀ t, m ≤ c t ∧ c t ≤ M) (he : ∀ t, m ≤ e t ∧ e t ≤ M)
-    (hS : ∀ B : ℝ, ∃ (t : ℕ) (x : ℕ → ℝ),
-      B < |(∑ k ∈ range t, a k * x k) / (Real.sqrt (∑ k ∈ range t, b k * x k ^ 2) + ε)|) (B : ℝ) :
+/-- (i) per-weight numerator `a'ₜₖ aₖ ≥ m aₖ²` and denominator `0 ≤ b'ₜₖ ≤ M bₖ` (positive where `bₖ` is) keep a
+    diverging `S = Σ aₖ²/bₖ` unbounded, on `x = l a/b`. -/
+theorem step_unbounded_scaled {a b : ℕ → ℝ} {a' b' : ℕ → ℕ → ℝ} {m M ε : ℝ} (hm : 0 < m) (hM : 0 < M)
+    (hε : 0 ≤ ε) (hb : ∀ k, 0 ≤ b k) (ha : ∀ t k, k < t → m * a k ^ 2 ≤ a' t k * a k)
+    (hb' : ∀ t k, k < t → 0 ≤ b' t k ∧ b' t k ≤ M * b k) (hpos : ∀ t k, k < t → 0 < b k → 0 < b' t k)
+    (hS : ∀ B : ℝ, ∃ t, B < ∑ k ∈ range t, a k ^ 2 / b k) (B : ℝ) :
     ∃ (t : ℕ) (x : ℕ → ℝ),
-      B < |c t * (∑ k ∈ range t, a k * x k) / (e t * Real.sqrt (∑ k ∈ range t, b k * x k ^ 2) + ε)| := by
-  have hM0 : 0 < M := by linarith
-  obtain ⟨t, x, h⟩ := hS ((|B| + 1) * M / m)
-  refine ⟨t, x, ?_⟩
-  set N := ∑ k ∈ range t, a k * x k
-  set R := Real.sqrt (∑ k ∈ range t, b k * x k ^ 2)
-  have hR : 0 ≤ R := Real.sqrt_nonneg _
-  have hw : 0 < (|B| + 1) * M / m := by positivity
-  have hP : 0 < R + ε := by
-    by_contra hn
-    have : R + ε = 0 := le_antisymm (not_lt.1 hn) (by linarith)
-    rw [this, div_zero, abs_zero] at h
+      B < |(∑ k ∈ range t, a' t k * x k) / (Real.sqrt (∑ k ∈ range t, b' t k * x k ^ 2) + ε)| := by
+  have hr : 0 < Real.sqrt M := Real.sqrt_pos.2 hM
+  obtain ⟨t, ht⟩ := hS (((|B| + 1) * Real.sqrt M / m) ^ 2)
+  have hw : 0 < (|B| + 1) * Real.sqrt M / m := by positivity
+  have hS0 : 0 < ∑ k ∈ range t, a k ^ 2 / b k := lt_of_le_of_lt (sq_nonneg _) ht
+  have hs : (|B| + 1) * Real.sqrt M / m < Real.sqrt (∑ k ∈ range t, a k ^ 2 / b k) := (Real.lt_sqrt hw.le).2 ht
+  have hsS : Real.sqrt (∑ k ∈ range t, a k ^ 2 / b k) ^ 2 = ∑ k ∈ range t, a k ^ 2 / b k := Real.sq_sqrt hS0.le
+  set S := ∑ k ∈ range t, a k ^ 2 / b k with hSdef
+  set s := Real.sqrt S
+  have hs0 : 0 < s := hw.trans hs
+  have hms : (|B| + 1) * Real.sqrt M < m * s := by
+    rw [div_lt_iff₀ hm] at hs
     linarith
-  have hem : 0 < e t := hm.trans_le (he t).1
-  have hQ : 0 < e t * R + ε := by
-    by_contra hn
-    nlinarith [mul_nonneg hem.le hR, mul_le_mul_of_nonneg_right (he t).1 hR]
-  rw [abs_div, abs_of_pos hP, lt_div_iff₀ hP, div_mul_eq_mul_div, div_lt_iff₀ hm] at h
-  rw [abs_div, abs_of_pos hQ, lt_div_iff₀ hQ, abs_mul, abs_of_pos (hm.trans_le (hc t).1)]
-  have hQP : e t * R + ε ≤ M * (R + ε) := by nlinarith [mul_le_mul_of_nonneg_right (he t).2 hR]
-  have h1 : B * (e t * R + ε) ≤ |B| * (M * (R + ε)) :=
-    calc B * (e t * R + ε) ≤ |B| * (e t * R + ε) := mul_le_mul_of_nonneg_right (le_abs_self B) hQ.le
-      _ ≤ |B| * (M * (R + ε)) := mul_le_mul_of_nonneg_left hQP (abs_nonneg B)
-  have h3 : m * |N| ≤ c t * |N| := mul_le_mul_of_nonneg_right (hc t).1 (abs_nonneg N)
-  nlinarith [mul_pos hM0 hP]
+  obtain ⟨l, hl0, hl⟩ : ∃ l, 0 < l ∧ l * (s * Real.sqrt M) = |B| * ε + 1 :=
+    ⟨(|B| * ε + 1) / (s * Real.sqrt M), by positivity, div_mul_cancel₀ _ (by positivity)⟩
+  refine ⟨t, fun k => l * (a k / b k), ?_⟩
+  have hN : l * m * S ≤ ∑ k ∈ range t, a' t k * (l * (a k / b k)) := by
+    rw [hSdef, mul_sum]
+    refine sum_le_sum fun k hk => ?_
+    by_cases hbk : b k = 0
+    · simp [hbk]
+    · have hbp : 0 < b k := lt_of_le_of_ne (hb k) (Ne.symm hbk)
+      have h := ha t k (mem_range.1 hk)
+      have e1 : l * m * (a k ^ 2 / b k) = l * (m * a k ^ 2) / b k := by ring
+      have e2 : a' t k * (l * (a k / b k)) = l * (a' t k * a k) / b k := by ring
+      rw [e1, e2]
+      gcongr
+  have hV : ∑ k ∈ range t, b' t k * (l * (a k / b k)) ^ 2 ≤ M * l ^ 2 * S := by
+    rw [hSdef, mul_sum]
+    refine sum_le_sum fun k hk => ?_
+    by_cases hbk : b k = 0
+    · simp [hbk]
+    · calc b' t k * (l * (a k / b k)) ^ 2 ≤ M * b k * (l * (a k / b k)) ^ 2 :=
+            mul_le_mul_of_nonneg_right (hb' t k (mem_range.1 hk)).2 (sq_nonneg _)
+        _ = M * l ^ 2 * (a k ^ 2 / b k) := by field_simp
+  have hVpos : 0 < ∑ k ∈ range t, b' t k * (l * (a k / b k)) ^ 2 := by
+    obtain ⟨k, hk, hpk⟩ : ∃ k ∈ range t, 0 < a k ^ 2 / b k := by
+      by_contra hn
+      push Not at hn
+      exact absurd (sum_nonpos hn) (not_le.2 hS0)
+    have hbk : 0 < b k := by
+      by_contra hn
+      have : b k = 0 := le_antisymm (not_lt.1 hn) (hb k)
+      simp [this] at hpk
+    have hak : a k ≠ 0 := by
+      intro h
+      simp [h] at hpk
+    have hx : l * (a k / b k) ≠ 0 := mul_ne_zero hl0.ne' (div_ne_zero hak hbk.ne')
+    calc 0 < b' t k * (l * (a k / b k)) ^ 2 := mul_pos (hpos t k (mem_range.1 hk) hbk) (by positivity)
+      _ ≤ _ := single_le_sum (f := fun k => b' t k * (l * (a k / b k)) ^ 2)
+          (fun j hj => mul_nonneg (hb' t j (mem_range.1 hj)).1 (sq_nonneg _)) hk
+  set N := ∑ k ∈ range t, a' t k * (l * (a k / b k))
+  set V := ∑ k ∈ range t, b' t k * (l * (a k / b k)) ^ 2
+  have hR : Real.sqrt V ≤ Real.sqrt M * l * s :=
+    calc Real.sqrt V ≤ Real.sqrt (M * l ^ 2 * S) := Real.sqrt_le_sqrt hV
+      _ = Real.sqrt M * l * s := by
+        rw [Real.sqrt_mul (mul_nonneg hM.le (sq_nonneg l)), Real.sqrt_mul hM.le, Real.sqrt_sq hl0.le]
+  have hD : 0 < Real.sqrt V + ε := add_pos_of_pos_of_nonneg (Real.sqrt_pos.2 hVpos) hε
+  have hNpos : 0 < N := lt_of_lt_of_le (by positivity) hN
+  rw [abs_of_pos (div_pos hNpos hD), lt_div_iff₀ hD]
+  have h1 : l * s * ((|B| + 1) * Real.sqrt M) < l * s * (m * s) := mul_lt_mul_of_pos_left hms (by positivity)
+  calc B * (Real.sqrt V + ε) ≤ |B| * (Real.sqrt V + ε) := mul_le_mul_of_nonneg_right (le_abs_self B) hD.le
+    _ ≤ |B| * (Real.sqrt M * l * s + ε) := mul_le_mul_of_nonneg_left (by linarith) (abs_nonneg B)
+    _ < l * m * S := by rw [← hsS]; nlinarith [hl, h1]
+    _ ≤ N := hN
 
 /-- (f) monotone in the weights. -/
 theorem stepSum_mono {t : ℕ} {a a' b b' : ℕ → ℝ} (ha : ∀ k < t, |a k| ≤ a' k) (hb' : ∀ k < t, 0 < b' k)

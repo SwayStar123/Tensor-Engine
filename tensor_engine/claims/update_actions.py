@@ -191,10 +191,10 @@ STEP_BOUND = Claim(
                "unbounded steps, the witnesses of the refusals; (f) S is monotone in the weights (|a| <= a', 0 < b' <= b): bias "
                "correction's majorant is uniform in t; (g) two numerator filters a1 + alpha a2 (alpha >= 0) have "
                "sqrt S <= sqrt S(a1) + alpha sqrt S(a2), the triangle inequality's constant (Minkowski); (h) Adam's instance: `Rules.Actions.adamDir` "
-               "is the executed `Ops.adamUpdate` and |adamDir| <= `adamCS`, the constant S of its weights; (i) per-step "
-               "factors c_t, e_t in [m, M] (0 < m, 1 <= M; bias corrections) on the numerator and on sqrt V keep an "
-               "unbounded step c_t N / (e_t sqrt V + eps) unbounded when N / (sqrt V + eps) is, so (e)'s refusals "
-               "cover the corrected step. Not covered: "
+               "is the executed `Ops.adamUpdate` and |adamDir| <= `adamCS`, the constant S of its weights; "
+               "(i) per-weight numerators a'_tk (a'_tk a_k >= m a_k^2, 0 < m) and denominators 0 <= b'_tk <= M b_k (0 < M, positive where b_k is) at step t keep a diverging S "
+               "unbounded: N'_t / (sqrt V'_t + eps) is, so (e)'s refusals cover bias-corrected and partly corrected "
+               "numerators (AdEMAMix's). Not covered: "
                "stochastic gradients, a statistic that is not a weighted sum of squares or |x|^p."),
     terms=(),
     lean_identity="""
@@ -231,11 +231,11 @@ STEP_BOUND = Claim(
   Rules.Actions.adamDir b1 b2 ε g t = Ops.adamUpdate b1 b2 ε (fun k => g (k - 1)) t) ∧
 (∀ (b1 b2 ε : ℝ), 0 ≤ b1 → b1 < 1 → 0 < b2 → b2 < 1 → 0 ≤ ε → ∀ (g : ℕ → ℝ) (t : ℕ), 1 ≤ t →
   |Rules.Actions.adamDir b1 b2 ε g t| ≤ Rules.Actions.adamCS b1 b2 t) ∧
-(∀ (a b c e : ℕ → ℝ) (m M ε : ℝ), 0 < m → 1 ≤ M → 0 ≤ ε → (∀ t, m ≤ c t ∧ c t ≤ M) → (∀ t, m ≤ e t ∧ e t ≤ M) →
-  (∀ B : ℝ, ∃ (t : ℕ) (x : ℕ → ℝ),
-    B < |(∑ k ∈ Finset.range t, a k * x k) / (Real.sqrt (∑ k ∈ Finset.range t, b k * x k ^ 2) + ε)|) →
+(∀ (a b : ℕ → ℝ) (a' b' : ℕ → ℕ → ℝ) (m M ε : ℝ), 0 < m → 0 < M → 0 ≤ ε → (∀ k, 0 ≤ b k) →
+  (∀ t k, k < t → m * a k ^ 2 ≤ a' t k * a k) → (∀ t k, k < t → 0 ≤ b' t k ∧ b' t k ≤ M * b k) →
+  (∀ t k, k < t → 0 < b k → 0 < b' t k) → (∀ B : ℝ, ∃ t, B < ∑ k ∈ Finset.range t, a k ^ 2 / b k) →
   ∀ B : ℝ, ∃ (t : ℕ) (x : ℕ → ℝ),
-    B < |c t * (∑ k ∈ Finset.range t, a k * x k) / (e t * Real.sqrt (∑ k ∈ Finset.range t, b k * x k ^ 2) + ε)|)
+    B < |(∑ k ∈ Finset.range t, a' t k * x k) / (Real.sqrt (∑ k ∈ Finset.range t, b' t k * x k ^ 2) + ε)|)
 """,
 )
 

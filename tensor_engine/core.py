@@ -508,14 +508,15 @@ def _filter_report(clocks, betas, filt):
 class StepBound:
     """Whether a step's numerator is bounded by its denominator: (sum_k a_k x_k)^2 <= constant sum_k b_k x_k^2 for every
     history. ``verdict``: ``bounded`` (with ``constant``), ``unsupported`` (a_lag != 0 = b_lag), ``growing`` (``ratios``:
-    a numerator ratio r and the denominator's rho with r^2 >= rho), ``undecided`` or ``pole``."""
+    a numerator ratio r and the denominator's rho with r^2 >= rho), ``undecided``, ``pole`` or ``unavailable`` (no
+    compiled core)."""
     verdict: str
     constant: Fraction | None = None
     lag: int | None = None
     ratios: tuple[Fraction, Fraction] | None = None
 
 
-@verified(lambda betas, numerator, denominator: StepBound("undecided"))
+@verified(lambda betas, numerator, denominator: StepBound("unavailable"))
 def step_bound(betas, numerator, denominator) -> StepBound:
     """The step bound of two symbolic filters (numerator over denominator) at base betas in [0, 1)."""
     return _step_bound(tuple(betas), numerator, denominator)
@@ -583,8 +584,7 @@ def dominant(scale, noise: Mono, axis: Mono):
 
 def _step_bounds(data) -> tuple[tuple[str, str], ...]:
     """The transform's step-bound pairs at symbolic betas, encoded; none where a filter has no symbolic reading."""
-    from .calculus import Gaps
-    from .symbolic_betas import NotEvaluated
+    from .symbolic_betas import Gaps, NotEvaluated
     try:
         return tuple((encode_filter(n), encode_filter(d)) for n, d in data.transform.step_bounds(Gaps.betas()))
     except (NotEvaluated, UnsupportedMeasurementError):
@@ -607,7 +607,7 @@ def schedule(data, scale, batch, tokens, exposure, unit, clocks, betas, eps, par
         return pair((g.first, g.second))
 
     t = data.transform
-    bounds = _step_bounds(data) if data.entrywise else ()
+    bounds = _step_bounds(data)
     damped = [g for quantity in data.damping or () for g in quantity.grades]
     skew = (scale.rho3, scale.eps_bias)
     text = " ".join([

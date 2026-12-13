@@ -165,10 +165,10 @@ inductive Bound where
   | none | assumed | ema
 deriving DecidableEq
 
-/-- One pair, the EMA in g₁ over the EMA in g₂. -/
+/-- One pair, the EMA in g₁ over the EMA in g₂, of an entrywise step. -/
 def Input.emas (i : Input) : Bool :=
   match i.bounds with
-  | [(m, d)] => m.isEma 0 && d.isEma 1
+  | [(m, d)] => i.entrywise && m.isEma 0 && d.isEma 1
   | _ => false
 
 /-- At most one bound can be discharged. The base pair consists of gaps, not betas. -/

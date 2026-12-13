@@ -101,6 +101,10 @@ class UnitRMS(Wrapper):
         return None if self.by == "actual" else self.inner.clip_premise    # "actual" divides the clipped RMS out
 
     @property
+    def step_size_fixed(self):
+        return self.by == "actual" or self.inner.step_size_fixed     # "actual" pins the step's RMS to gamma
+
+    @property
     def lag_lift(self):
         """The inner's for "shape" (a fixed per-shape rescale); none for "actual" (each step renormalised)."""
         return self.inner.lag_lift if self.by == "shape" else None
@@ -239,12 +243,10 @@ class Clipped(Wrapper):
     entrywise = False
     own_assumptions = (UPDATE_CLIPPING,)
     clip_premise = UPDATE_CLIPPING
+    step_size_fixed = True      # the clip bounds the step's RMS by d at every betas
     scalar_multiple = True
     scalar_reads_step = True
     covariant = False       # RMS(U) is compared with the fixed d
-
-    def step_bounds(self, betas):
-        return ()       # the clip bounds the step's RMS by d at every betas
 
     def __post_init__(self):
         super().__post_init__()

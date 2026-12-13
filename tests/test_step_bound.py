@@ -58,8 +58,10 @@ def _witness_steps(transform, numerator, denominator, betas, T):
 def _decided(betas, verdict):
     """(transform, numerator, denominator) for each executed transform's step-bound pair on the gradient itself (its
     numerator the momentum filter; a pair on a transformed sequence, MARS's or a post-moment's, reads that sequence)
-    with that core verdict."""
+    with that core verdict, over the transforms `check_betas` holds to it (not those fixing their step's size)."""
     for transform in executed_transforms():
+        if transform.step_size_fixed:
+            continue
         for symbolic, (numerator, denominator) in zip(transform.step_bounds(Gaps.betas()),
                                                       transform.step_bounds(betas)):
             bound = core.step_bound(betas, *symbolic)

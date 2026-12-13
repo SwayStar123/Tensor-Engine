@@ -62,8 +62,9 @@ class Relative(Wrapper):
             raise ValueError(f"transform {self.name}: a relative step over a weight-relative one scales by RMS(W) "
                              "twice")
 
-    def step_bounds(self, betas):
-        return () if self.normalised else self.inner.step_bounds(betas)    # the trust ratio sets RMS(step) = s
+    @property
+    def step_size_fixed(self):
+        return self.normalised or self.inner.step_size_fixed    # the trust ratio sets RMS(step) = s
 
     @property
     def clip_premise(self):

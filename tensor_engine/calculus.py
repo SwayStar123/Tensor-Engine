@@ -35,8 +35,8 @@ from fractions import Fraction
 from typing import TYPE_CHECKING, Callable
 
 
-from ._scalar import full_rank_rms_width
 from . import certified, core
+from ._scalar import full_rank_rms_width
 from .assumptions import (ATTAINED_STEP_MAGNITUDE, BALANCED_EXPOSURE,
                           CONDITIONAL_GAUSSIAN_UPDATE_COHERENCE, ROUTED_SELECTION, Choice, Deduplicated, ExactRank,
                           Monotonicity, Stated, Structure)
@@ -63,10 +63,10 @@ from .gradient_spectrum import GAUSSIAN_GRADIENT, spread_exponent
 from .intervals import INF, ONE as DECIMAL_ONE, I, exp, ln_bounds
 from .lag_enclosure import LagLift, float_bound, meetings
 from .linear_filter import Filter
-from .symbolic_betas import Gaps
 from .newton_schulz import Orthogonaliser
 from .param_geometry import (UNRECORDED, ParamGeometry, both_fans_grow, fixed_fan_in, is_matrix, is_vector,
                              use_terms)
+from .symbolic_betas import Gaps
 from .unit_ball import UnitBall
 from .working_precision import working_dtype
 
@@ -594,6 +594,8 @@ class Transform:
     # (`clip_binds`); None: no clip, or each step is divided by its own RMS (`UnitRMS` "actual", normalised `Relative`).
     # A composite exposes each part's whose clip reaches the step's size (`Wrapper`'s inner, `Grafted`'s norm)
     clip_premise: Stated | None = None
+    # the transform itself fixes or clips its step's size, so no whole-run bound on its `step_bounds` is owed (`check_betas`)
+    step_size_fixed = False
     keeps_second_moment = False     # executes a running second moment, whatever sizes the final step
     second_moment_sized = False     # a running second moment sets the step size
     # its real update formula is the homogeneous map its records grade (`homogeneity`): it compares no magnitude with
@@ -977,6 +979,7 @@ class Wrapper(Transform):
     descriptor = _inner("descriptor")
     cap = _inner("cap")
     clip_premise = _inner("clip_premise")
+    step_size_fixed = _inner("step_size_fixed")
     unresolved_rank = _inner("unresolved_rank")
     spectral = _inner("spectral")
     input_law = _inner("input_law")
@@ -3309,6 +3312,10 @@ class Grafted(Transform):
     def step_bounds(self, betas):
         return self.norm.step_bounds(betas)      # its size is the norm part's
 
+    @property
+    def step_size_fixed(self):
+        return self.norm.step_size_fixed
+
     def zero_state_term(self, betas):
         return self.direction.zero_state_term(betas)
 
@@ -3325,7 +3332,8 @@ class Grafted(Transform):
 
 def check_betas(transform: Transform, betas: tuple[float, float], name: str) -> None:
     """Refuse ``betas`` outside any interval of `Transform.beta_domain`, naming the claim and its hypothesis, and where
-    the core proves the step unbounded over the run (claim `step_bound`), naming the witness."""
+    the core proves the step unbounded over the run (claim `step_bound`), naming the witness; a transform fixing or clipping
+    its step's size (`Transform.step_size_fixed`) owes none."""
     for claim, hypotheses in transform.beta_domain().items():
         for r in hypotheses:
             if not r.holds(betas):
@@ -3333,8 +3341,13 @@ def check_betas(transform: Transform, betas: tuple[float, float], name: str) -> 
                                  f"{r} (a step reading {transform.name} rests on holds only there)")
     if not all(0 <= b < 1 for b in betas):
         return      # the range is the beta-domain claims' (above); the core decides at betas in [0, 1)
+    if transform.step_size_fixed:
+        return
     for numerator, denominator in transform.step_bounds(Gaps.betas()):
         bound = core.step_bound(tuple(betas), numerator, denominator)
+        if bound.verdict == "unavailable":
+            raise DerivationError(f"param group {name!r}: {core.UNAVAILABLE.name}: {transform.name}'s step bound "
+                                  f"(claim {STEP_BOUND.name}) is decided {core.NOT_BUILT}")
         if bound.verdict == "unsupported":
             witness = f"its numerator weighs lag {bound.lag}, which its second moment does not (one gradient there)"
         elif bound.verdict == "growing":
@@ -3344,7 +3357,8 @@ def check_betas(transform: Transform, betas: tuple[float, float], name: str) -> 
         else:
             continue        # bounded, or undecided: the step's stated bound carries it
         raise ValueError(f"param group {name!r}: betas {tuple(betas)}: {transform.name}'s step is unbounded over the "
-                         f"run (claim {STEP_BOUND.name} (e), carried to a bias-corrected step by (i)): {witness}")
+                         f"run (claim {STEP_BOUND.name} (e), carried to a bias-corrected or partly corrected step by (i)): "
+                         f"{witness}")
 
 
 def executed_transforms() -> tuple[Transform, ...]:

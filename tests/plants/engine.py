@@ -9,6 +9,7 @@ from dataclasses import replace
 from fractions import Fraction
 from functools import cache
 from types import SimpleNamespace
+from unittest import mock
 
 import pytest
 import torch
@@ -22,7 +23,7 @@ from tensor_engine.backward_scale import _outgrown, _refusal, _tall, _uncounted,
 from tensor_engine.bounds import _damping_change
 from tensor_engine.calculus import (SHAMPOO, SHAMPOO2, SOAP, Chain, Elementwise, Identity, Orthogonal, Orthogonaliser, Sphere,
                                     _check_spectral_cap, _checked_rank, check_betas, check_rank_one, clip_binds)
-from tensor_engine import contract
+from tensor_engine import contract, core
 from tensor_engine.desiderata import Desideratum
 from tensor_engine.errors import CertificateValidationError, CoherentCopySum, DerivationError, OpenBranchConstants
 from tensor_engine.exponents import ONE
@@ -632,12 +633,20 @@ def _hidden(optimizer):
     return derive_for(mlp(2), optimizer).params["W_h1"]
 
 
+def _unbuilt(check, *args):
+    """``check`` with no compiled core."""
+    with mock.patch.object(core, "_LIB", None):
+        return check(*args)
+
+
 CALCULUS = {
     "tensor_engine.calculus:check_betas": guards(
         check_betas, (Elementwise(), (0.9, 0.99), "W"),
         [(t, betas, "W") for betas in ((0.9, 0.0), (0.9, 0.5), (0.75, 0.5625))
          for t in (Elementwise(), SOAP.transform, SHAMPOO.transform, SHAMPOO2.transform)]
-        + [(AdEMAMix(), (0.9, 0.999), "W")]),     # the paper's beta3 = 0.9999: beta3^2 > beta2
+        + [(AdEMAMix(), (0.9, 0.999), "W")]) + (      # the paper's beta3 = 0.9999: beta3^2 > beta2
+        Plant(lambda: _unbuilt(check_betas, Elementwise(), (0.9, 0.99), "W"),
+              lambda: check_betas(Elementwise(), (0.9, 0.99), "W"), raises=DerivationError, core=True),),
     "tensor_engine.calculus:check_rank_one": (
         Plant(lambda: _rank_one(_counted(FEW), "W_in"), lambda: _rank_one(_counted(1), "W"), raises=DerivationError),
         Plant(lambda: _rank_one(_counted(1, Mono.of(batch=1)), "W_in"), lambda: _rank_one(_counted(1), "W"),
