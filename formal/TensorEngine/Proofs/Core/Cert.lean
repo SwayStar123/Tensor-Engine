@@ -5,7 +5,7 @@
    the families the rebuild refuses present: `Rebuilt`), and its bound rests on its masked LP, every row of which is
    `0 ≤ 0` or a listed row whose justification checked (`rowError` none). The rebuild is the checker's own, from the
    bound lines and the rule model, not proved equal to the engine's LP, and `Imposed` is relative to the bound operands:
-   the op lines' `reads`, `budget`, `unit`, `zero`, `mapped` and `split` are Python analyses it trusts.
+   the op lines' `reads`, `budget`, `unit`, `zero`, `passes`, `mapped` and `split` are Python analyses it trusts.
    `Desired` and `Rebuilt` account for each member by rows, an attained scale or a reported premise.
    `certified_maximal` also compares against points satisfying the recipe at arbitrary capped divisor scales.
    Not proved: that a checked replay is the rule model's term at every point

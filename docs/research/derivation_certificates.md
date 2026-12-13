@@ -111,7 +111,7 @@ unstated or decided claim premises fail where needed. Even an exact claim needs 
 role in `Generated.readings`; an unchecked structural condition cannot witness a role. Direct returns need an attained
 `passthrough` row for the op, forward variant and role taken (`Core/Attained.lean`); a crop or unfold need not attain
 its input's scale. An unrecognized claim-free term, a call not shown attained, an exactly zero output or
-a parameter without a `sigma` variable needs `attained divisors at <output>`. Divisor premises, including the selected
+a parameter without a `sigma` variable (unless it is added at zero init: `passes`) needs `attained divisors at <output>`. Divisor premises, including the selected
 attainment witnesses' premises, are reported for every certified coefficient in the solve.
 For a non-lazy lower bound (`Core/Lazy.lean`) one own term must suffice: both
 arms of its minimum must meet the bound and both rows enter the rebuild. Unresolved divisor inputs are refused.
@@ -185,7 +185,7 @@ sum is read CLT from above only (`slicedSum true` reads both sides: a pair may c
 `Cert.coreUpperOnly`). A head split (a regroup: a row-major split of one axis) carries one-coordinate slices only,
 and two nontrivial class partitions never compose, so a class never outgrows the largest op's. A sum of pairwise uncorrelated addends (all
 but one flip alone: `Slices.uncorrelated`; `Primitive.sums_operands` or `adds_param` declare it) has exact scale its
-largest term (`Cert.exactOf`): a nondegenerate read takes the form largest at x*, a non-lazy row is imposed at every
+largest term (`Cert.exactOf`; an added zero-init parameter, the trusted `passes` field, leaves its input's): a nondegenerate read takes the form largest at x*, a non-lazy row is imposed at every
 choice of the inputs' forms (`choices`). A sum whose addends may cancel (x - x) has none. A decided choice between branches that evaluate to the same terms, with no
 effects, is no read; the untaken branch's reads and claims stay (`branchesAgree_eval`: transformer's attend, a count
 the axis does not grow). An averaged count the engine reads coherent rests on `coherent averages` stated

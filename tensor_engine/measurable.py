@@ -266,15 +266,20 @@ def _carries(op: Op, prim, slot: int, axis: int) -> bool:
     return prim.local_along(op, dim, slot) is True or slot == 0 and dim in prim.sign_equivariant(op)
 
 
+def init_passes(op: Op) -> int | None:
+    """The input a zero-initialised added parameter passes (x + 0 = x at init), else None."""
+    from .primitives import of
+    p = op.param
+    ok = p is not None and of(op).adds_param and p.zero_init and p.pretrained is None and not op.value_mapped
+    return 0 if ok else None
+
+
 def init_odd_slots(op: Op) -> tuple:
     """The slots (input indices, `PARAM`) the output is odd in at init, each alone (`Primitive.odd_slots`), and the
-    input a zero-initialised added parameter passes (x + 0)."""
+    input a zero-initialised added parameter passes."""
     from .primitives import of
-    prim = of(op)
-    p = op.param
-    passes = (p is not None and prim.adds_param and p.zero_init and p.pretrained is None and not op.value_mapped
-              and 0 not in prim.odd_slots(op))
-    return tuple(prim.odd_slots(op)) + ((0,) if passes else ())
+    odd = tuple(of(op).odd_slots(op))
+    return odd + ((0,) if init_passes(op) == 0 and 0 not in odd else ())
 
 
 def _pairs(op: Op, prim, slot: int, axis: int) -> bool:

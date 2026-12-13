@@ -178,8 +178,8 @@ def fallback (c : Cert) (name : String) (rows : List Entry) (used : List String 
     { assumed := ps, rows := rows.map fun r => r.mapError fun e =>
         { e with text := s!"{e.text}; needs {name}, not stated or decided" } }
 
-/-- An exact scale: the largest of a few attained affine forms (one; a sum of uncorrelated inputs has its terms'),
-    and its transitive premises. Missing evidence is not a model error. -/
+/-- An exact scale: the largest of a few attained affine forms (one; a sum of uncorrelated inputs has its terms'; an
+    added zero-init parameter's input's), and its transitive premises. Missing evidence is not a model error. -/
 abbrev Exact := Checked (Option (List Exp × List String))
 
 def exactInput (known : List (String × Exact)) (t : String) : Exact :=
@@ -200,6 +200,10 @@ def inputExacts (known : List (String × Exact)) (g : GOp) : Checked (Option (Li
     squares summed, so its scale is their largest (each term grows with its input, so a choice below the true one adds
     no larger term). -/
 def exactOf (c : Cert) (known : List (String × Exact)) (j : Nat) (g : GOp) : Exact := do
+  if let some i := g.passes then
+    -- x + 0 = x at init: the input's exact scale, no replay
+    if !g.zero && !g.split then
+      return ← (g.ins[i]?).elim (pure Option.none) (exactInput known)
   let some (choices, ps) ← inputExacts known g | return Option.none
   if g.split || (g.node c).zero then return Option.none
   let some k := (recipeCalls c "F" j "forward").head? |
