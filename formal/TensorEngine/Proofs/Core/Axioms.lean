@@ -1,6 +1,8 @@
 /- Axiom checks of the verified core's soundness (`tests/test_core.py` reads them: only `propext`,
    `Classical.choice`, `Quot.sound`). -/
+import TensorEngine.Proofs.Core.Cert
 import TensorEngine.Proofs.Core.Coherence
+import TensorEngine.Proofs.Core.Divisor
 import TensorEngine.Proofs.Core.Gradient
 import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.Meaning
@@ -352,5 +354,10 @@ namespace TensorEngine.Core.Cert
 
 #print axioms averagePremised_stated
 #print axioms choices_complete
+#print axioms rowCheck_implied
+#print axioms lazyEntries_covered
+#print axioms imposed
+#print axioms imposed_holds
+#print axioms certified_maximal
 
 end TensorEngine.Core.Cert
