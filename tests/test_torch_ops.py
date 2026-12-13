@@ -168,7 +168,7 @@ def test_l2_executed_axes_follow_the_execution_layout():
     feature = graph.dim("feature")
     x = graph.input("x", feature, encoding="dense")
     layout = ("batch", graph.seq, Count(Mono(), 5), feature)
-    x.layout = layout
+    x.layout = ("batch", Count(Mono(), 5), feature, graph.seq)       # as stored
     y = graph.norm(x, "height_l2", gain=False, kind="l2", eps=0.0, over=_reduce(graph, layout, (1,), executed=(3,)))
     assert y.producer.attrs["over"].size == Mono.of(height=1)
     assert y.producer.attrs["over"].axes == (3,)
