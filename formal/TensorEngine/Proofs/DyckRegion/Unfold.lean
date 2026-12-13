@@ -9,7 +9,7 @@ namespace TensorEngine.BorelFeedback.VarDim
 
 open Programs
 
-variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M : ℕ}
+variable {C : Type} {M : ℕ}
 variable (U : Usage C M)
 
 /-- Every matrix is used at most once in each orientation. -/
@@ -33,7 +33,7 @@ lemma Usage.Simple.opp_unique (hU : U.Simple) {t t' k : ℕ} (h : U.Opp t k) (h'
     simp_all
 
 /-- The one-step unfolding of a derivation tree: a leaf, or its last node with both subtrees. -/
-def Derivation.Unfold (k r : ℕ) : Type :=
+abbrev Derivation.Unfold (k r : ℕ) : Type :=
   PLift (r ∈ U.reads k) ⊕
     Σ s : U.reads k, Σ t : U.partners s.1, Derivation U s.1 t.1 × Derivation U t.1 r
 
@@ -57,7 +57,7 @@ lemma Derivation.lt {k r : ℕ} (D : Derivation U k r) : r < k := by
 instance Derivation.finite (k r : ℕ) : Finite (Derivation U k r) := by
   induction k using Nat.strong_induction_on generalizing r with
   | _ k ih =>
-    haveI : ∀ s : U.reads k, ∀ t : U.partners s.1,
+    have : ∀ s : U.reads k, ∀ t : U.partners s.1,
         Finite (Derivation U s.1 t.1 × Derivation U t.1 r) := fun s t => by
       have hs := (U.causal k s.1 s.2).1
       have h₁ := ih s.1 hs t.1
