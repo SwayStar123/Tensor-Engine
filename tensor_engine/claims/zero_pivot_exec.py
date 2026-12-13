@@ -7,7 +7,7 @@ from __future__ import annotations
 from .core import Claim
 
 AREA = "ZeroPivotExec"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.ZeroPivot.Exec",)
+LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.ZeroPivot.ExecEmbed",)
 LEAN_OPENS: tuple[str, ...] = ()
 EXTRA_THEOREMS: tuple[str, ...] = ()
 

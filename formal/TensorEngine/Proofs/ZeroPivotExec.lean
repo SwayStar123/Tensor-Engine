@@ -1,6 +1,7 @@
 /- Proof of the ZeroPivotExec claim (`tensor_engine/claims/zero_pivot_exec.py`): the execution-level characterisation
    `BorelFeedback.borel_feedback_exec_iff` (`Proofs/ZeroPivot/Exec.lean`). -/
 import TensorEngine.Generated.ZeroPivotExec
+import TensorEngine.Proofs.ZeroPivot.Exec
 
 namespace TensorEngine
 
