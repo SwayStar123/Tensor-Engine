@@ -88,7 +88,8 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
   -- an op whose score-value overlap the core decides reads the core's value in place of the engine's
   let (op, a) : OpInfo × Assumptions := match c.coreOverlap call.op with
     | some d => ({ op with meanCollision := d.collision },
-        { a with acrossOverlaps := a.acrossOverlaps.filter (·.1 != op.outputName) ++ d.overlap.toList.map (op.outputName, ·) })
+        { a with acrossOverlaps :=
+            a.acrossOverlaps.filter (·.1 != op.outputName) ++ d.overlap.toList.map (op.outputName, ·) })
     | Option.none => (op, a)
   let ctx := { ctx with assumptions := a }
   let own := { own with averaged := c.averagePremised g a }
@@ -195,8 +196,9 @@ def inputExacts (known : List (String × Exact)) (g : GOp) : Checked (Option (Li
   pure (some (choices (inputs.map (·.1)), (inputs.flatMap (·.2)).eraseDups))
 
 /-- The exact-input reruns must themselves be attained, never just a divisor assumption. One form at every choice
-    of an op that adds nothing; or a sum of uncorrelated addends (`Cert.uncorrelatedSum`), whose square is its terms' squares summed, so its scale
-    is their largest (each term grows with its input, so a choice below the true one adds no larger term). -/
+    of an op that adds nothing; or a sum of uncorrelated addends (`Cert.uncorrelatedSum`), whose square is its terms'
+    squares summed, so its scale is their largest (each term grows with its input, so a choice below the true one adds
+    no larger term). -/
 def exactOf (c : Cert) (known : List (String × Exact)) (j : Nat) (g : GOp) : Exact := do
   let some (choices, ps) ← inputExacts known g | return Option.none
   if g.split || (g.node c).zero then return Option.none
@@ -368,6 +370,7 @@ def regimeAssessment (c : Cert) (ex : List (String × Exact)) (ss : Scales) (g :
     let what := s!"the nondegenerate read of {t} at {g.out}"
     match regimeExact c ex rp r t with
     | .error e => { rows := [.error (e.prefixed s!"{what}: ")] }
+    | .ok (some ([], _)) => { rows := [.error (.other s!"{what}: no exact form")] }
     -- a lower bound on the scale: its largest form at x* (each form is one; the checker's point picks the row)
     | .ok (some (xs, ps)) =>
       let valueAt := fun (x : Exp) => ((termRow c.axis x []).map fun r => Solver.eval r.form c.lp.at - r.bound).getD 0

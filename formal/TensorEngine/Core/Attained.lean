@@ -249,14 +249,16 @@ def attainedRun (c : Cert) (j : Nat) (g : GOp) (own : Own) (direction : String) 
 /-- What the update-attainment decision reads of op `j` (`Gradient.Node`): its gradient edges and parameter use at unit
     scales, its parameter zero at init without a `sigma` variable. An edge is attained where the op sends a gradient
     there outside a bounded copy sum and its backward rule gives one there on attained claims (`attainedRun`); its use
-    where it passes its parameter a gradient outside a bounded copy sum and its `param_activation` rule does. What does
-    not evaluate is not attained. -/
+    where it passes its parameter a gradient outside a bounded copy sum and its `param_activation` rule does, neither
+    reading a sum CLT where that is an upper bound only. What does not evaluate is not attained. -/
 def gradNode (c : Cert) (j : Nat) (g : GOp) : Gradient.Node :=
   let base : Gradient.Node :=
     { ins := g.ins, out := g.out, loss := g.loss, pass := [], attains := none,
       param := g.param }
   let built : Except String Gradient.Node := do
     let (_, f, own) ← (fieldsOf c 0 ⟨j, "backward", [("channel", "shared")]⟩).mapError Rejection.text
+    -- attainment needs lower bounds: a CLT reading over blocks is an upper bound only (`replay` blocks its witnesses)
+    let own := { own with coherent := own.coherent && !c.coreUpperOnly j }
     let op ← Protocol.opInfo f
     let ctx ← Protocol.context f
     let a := c.withRanks (c.withStructures ctx.assumptions)

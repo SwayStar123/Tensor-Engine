@@ -75,7 +75,7 @@ def ForwardAt (c : Cert) (rs : List Replay) (r : RegimeRead) (t : String) (q : �
 /-- Exact operands contribute their row and its premises. Only without one may the point or a premise suffice. -/
 def RegimeMember (c : Cert) (rs : List Replay) (rows : List Row) (g : GOp) (rp : Replayed) (r : RegimeRead) : Prop :=
   ∃ t, r.tensor g = some t ∧
-    ((∃ xs ps x row, regimeExact c (exacts c) rp r t = .ok (some (xs, ps)) ∧ (x ∈ xs ∨ (xs = [] ∧ x = Exp.one)) ∧
+    ((∃ xs ps x row, regimeExact c (exacts c) rp r t = .ok (some (xs, ps)) ∧ x ∈ xs ∧
         nondegenerateRow c r x = some row ∧
         row ∈ rows ∧ ∀ p ∈ ps, p ∈ solvePremises c rs) ∨
       (regimeExact c (exacts c) rp r t = .ok none ∧
@@ -178,16 +178,15 @@ private theorem foldl_pick_aux {α : Type} [LT α] [DecidableRel (α := α) (· 
       by_cases hlt : v m < v x <;> simp [hlt]
     · exact Or.inr (List.mem_cons_of_mem _ h)
 
-/-- The checker's pick of the largest form lies in the list (or is the default of an empty one). -/
-private theorem foldl_pick_mem {α : Type} [LT α] [DecidableRel (α := α) (· < ·)] (v : Exp → α) (xs : List Exp) :
-    xs.foldl (fun m x => if v m < v x then x else m) (xs.headD Exp.one) ∈ xs ∨
-      (xs = [] ∧ xs.foldl (fun m x => if v m < v x then x else m) (xs.headD Exp.one) = Exp.one) := by
+/-- The checker's pick of the largest form of a nonempty list lies in it. -/
+private theorem foldl_pick_mem {α : Type} [LT α] [DecidableRel (α := α) (· < ·)] (v : Exp → α) {xs : List Exp}
+    (hxs : xs ≠ []) : xs.foldl (fun m x => if v m < v x then x else m) (xs.headD Exp.one) ∈ xs := by
   cases xs with
-  | nil => exact Or.inr ⟨rfl, rfl⟩
+  | nil => exact absurd rfl hxs
   | cons a xs =>
     rcases foldl_pick_aux v (a :: xs) a with h | h
-    · exact Or.inl (by simpa only [List.headD_cons, h] using List.mem_cons_self ..)
-    · exact Or.inl h
+    · simpa only [List.headD_cons, h] using List.mem_cons_self ..
+    · exact h
 
 private theorem regime_sound {c : Cert} {rs : List Replay} {g : GOp} {r : RegimeRead} {rp : Replayed}
     {rows : List Row} (hm : regimeAssessment c (exacts c) (scales c (witnessed c rs)) g rp r ∈ assessments c rs)
@@ -202,12 +201,14 @@ private theorem regime_sound {c : Cert} {rs : List Replay} {g : GOp} {r : Regime
     split at hm
     · obtain ⟨_, _, he, _⟩ := valid _ hm _ (List.mem_singleton_self _)
       cases he
-    · rename_i xs ps hex
+    · obtain ⟨_, _, he, _⟩ := valid _ hm _ (List.mem_singleton_self _)
+      cases he
+    · rename_i xs ps hne hex
       split at hm
       · rename_i row hr
         obtain ⟨_, _, he, hrow⟩ := valid _ hm _ (List.mem_singleton_self _)
         cases he
-        refine Or.inl ⟨xs, ps, _, row, hex, foldl_pick_mem _ xs, hr, hrow, fun p hp => ?_⟩
+        refine Or.inl ⟨xs, ps, _, row, hex, foldl_pick_mem _ (fun h => hne h), hr, hrow, fun p hp => ?_⟩
         unfold solvePremises
         exact List.mem_eraseDups.mpr (List.mem_append_left _ (List.mem_append_left _
           (List.mem_flatMap.mpr ⟨_, hm, hp⟩)))

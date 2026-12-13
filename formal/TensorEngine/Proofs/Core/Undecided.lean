@@ -1,8 +1,13 @@
 /- Two init-coherence reads the replay does not name decided (`Linear.lean`). A decided condition whose branches
    agree (`branchesAgree`) is no read: either branch gives the same terms and neither has effects
-   (`branchesAgree_eval`); the other branch's own reads and claims stay. An averaged count the engine reads coherent
-   on its stated premise (`Cert.averagePremised`) is named nowhere (`averaged_read`): its entry is that count alone
-   (`averagedPremised_entry`), its premise stated and not decided (`averagePremised_stated`). -/
+   (`branchesAgree_eval`, `branchesAgree_pure`). Not proved: that `Expr.specialize`'s shortcut for it (it drops exactly
+   the condition's decided read and keeps the other branch's reads and claims) applies only there. `specialize` is a
+   `partial def` with no equations, so this is read from the code, where `branchesAgree` itself guards it.
+   `eval ... |>.run' {}` runs from an empty effect state: `eval` only appends effects and never reads the state (no
+   `get` in `Rules/Lang.lean`), so its terms do not depend on it; also by inspection, not proved.
+   An averaged count the engine reads coherent on its stated premise (`Cert.averagePremised`) is named nowhere
+   (`averaged_read`): its entry is that count alone (`averagedPremised_entry`), its premise stated and not decided
+   (`averagePremised_stated`). -/
 import TensorEngine.Core.Cert
 import TensorEngine.Core.CertData
 
@@ -21,14 +26,9 @@ theorem branchesAgree_eval {env : Env} {a b : Expr} (h : branchesAgree env a b =
     rw [hm]
   · rfl
 
-/-- An effect: what a branch would add beyond its terms. -/
-def isEffect : Expr → Bool
-  | .emit .. | .require .. | .regime .. | .acting .. | .actingClaim .. => true
-  | _ => false
-
 /-- Neither branch has an effect. -/
 theorem branchesAgree_pure {env : Env} {a b : Expr} (h : branchesAgree env a b = true) :
-    a.has isEffect = false ∧ b.has isEffect = false := by
+    a.has Expr.effect = false ∧ b.has Expr.effect = false := by
   unfold branchesAgree at h
   simp only [Bool.and_eq_true, Bool.not_eq_true'] at h
   exact h.1

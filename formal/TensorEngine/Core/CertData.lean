@@ -560,7 +560,8 @@ private def roleOf (s : String) : Except String (Option Overlap.Role) :=
   | ["Q", ax] => do pure (some (.queries (← nats ax)))
   | ["K", ax] => do pure (some (.keys (← nats ax)))
   | ["M", ax, kept] => do
-    let kept ← if kept == "-" then pure [] else (kept.splitOn ",").mapM fun k => if k == "_" then pure none else some <$> nat k
+    let kept ← if kept == "-" then pure [] else
+      (kept.splitOn ",").mapM fun k => if k == "_" then pure none else some <$> nat k
     pure (some (.map (← nats ax) kept))
   | _ => throw s!"bad overlap carry {s}"
 
@@ -578,7 +579,8 @@ private def oddSlots (s : String) : Except String (List (Option Nat)) :=
 /-- An `op` line's tokens: `in=a;b reads=c|- enc=e;_ out=t stream=s|- factor=_|free|<mono> budget=<mono>
     unit=0|1 mapped=0|1 split=0|1 zero=0|1 draw=0|1 psum=0|1 odd=p;i|- carry=k.p;k.i.a|- sums=i.a,i.a;..|?|-
     blocks=k.b;..|- regroup=k;..|- addends=0|1 ov=<carry>;..|- ovc=_|<mono> ovf=0;1|- ovs=<mono>;..|- loss=0|1
-    sends=0;1|- csum=0|1 osum=0|1 live=0|1` and its op fields, all free of unknowns; a `selects` field is dropped (`fieldsOf` decides it). -/
+    sends=0;1|- csum=0|1 osum=0|1 live=0|1` and its op fields, all free of unknowns; a `selects` field is dropped
+    (`fieldsOf` decides it). -/
 def gop (tokens : List String) : Except String GOp := do
   let f := Protocol.parseFields tokens
   if let some (key, _) := f.find? (hasDollar ·.2) then throw s!"an unknown in the graph's field {key}"
@@ -608,8 +610,8 @@ def gop (tokens : List String) : Except String GOp := do
          sends := (← names (Protocol.str f "sends" "-")).map (· == "1"), csum := Protocol.str f "csum" "0" == "1",
          osum := Protocol.str f "osum" "0" == "1", live := Protocol.str f "live" "0" == "1",
          fields := f.filter fun (k, _) => !["in", "reads", "enc", "out", "stream", "factor", "budget", "unit", "mapped",
-           "split", "zero", "draw", "psum", "odd", "carry", "sums", "blocks", "regroup", "addends", "ov", "ovc", "ovf", "ovs",
-           "loss", "sends", "csum", "osum", "live",
+           "split", "zero", "draw", "psum", "odd", "carry", "sums", "blocks", "regroup", "addends", "ov", "ovc", "ovf",
+           "ovs", "loss", "sends", "csum", "osum", "live",
            "selects"].contains k }
 
 def line (c : Cert) (l : String) : Except String Cert := do

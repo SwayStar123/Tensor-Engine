@@ -1,6 +1,13 @@
-/- Verifies the core's slice facts and `slicedSum`: a listed fact is a draw's slice along an axis, in classes of `b`
-   coordinates, read through odd slots and carries; `passes` makes a carry keep a class size at most the op's own.
-   Trusted: per-op odd slots, carries, class sizes, regroups and summed coordinates, and the flip symmetry of a draw. -/
+/- The core's slice facts and `slicedSum`/`uncorrelated` decisions equal the inductive predicates they mirror (`Sliced`,
+   `FlipsAlone`): a listed fact is a draw's slice along an axis, in classes of `b` coordinates, read through odd slots
+   and carries; `passes` makes a carry keep a class size at most the op's own. This is the decision-level half only.
+   The semantic half is `Proofs/Core/Orthogonal.lean`: if a measure-preserving involution of a draw negates one term
+   and fixes the others (`Negates`), the cross moments vanish, so a sum of blocks, one per flip class, has second
+   moment the sum of the blocks' (`blocks_orthogonal`), and for pairwise-uncorrelated addends the sum of the addends'
+   (`sum_second_moment`). `Sliced` and `FlipsAlone` say which term flips alone under which draw: exactly `Negates`'
+   hypotheses once each term is read as the block or addend, and `Independent`/`Drawn` as the other terms being fixed.
+   Trusted, not proved: that the bound graph's declared flips (`draw`, `odd`, carries, blocks, regroups, summed
+   coordinates) are such measure-preserving involutions, so that `Sliced`/`FlipsAlone` entail `Negates`. -/
 import TensorEngine.Core.Slices
 import TensorEngine.Proofs.Core.Dependence
 

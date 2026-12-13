@@ -78,8 +78,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   nondegenerate reads when the forward scale falls short. A member premise is stated, not derived.
   Remaining decisions: exact scales past attention (every zoo transformer's next norm reads the attention residual:
   attend's exact scale), a bias's (its trained part's forward term is unattained; its input needs a joint flip of
-  several draws, the norm of an add), across overlaps (attend's forward reads
-  `overlap.mean_collision`: port the exact carries), a contraction's share in an
+  several draws, the norm of an add), a contraction's share in an
   upper-bound row, update attainment's witnesses (`bound_types.typed_run`) and per-input claim reading. A flat row
   reading the core's rank cap requires no rank premise in `Rests`, polar Muon states none and a declared cap states no
   `CAPPED_RANK_GRADIENT`: state and require them before such rows count as certified. Union pieces; the replay lemma

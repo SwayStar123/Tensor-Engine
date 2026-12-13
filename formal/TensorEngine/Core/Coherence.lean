@@ -17,8 +17,8 @@ def decide (ns : List Node) (cs : List Carry) : List Bool × List Bool × List B
   let a := analyse ns cs
   let fs := Slices.facts ns cs a
   let ops := List.range ns.length
-  (ops.map fun j => cltAt ns a j || (ns[j]?).any (Slices.sumAt a fs),
-   ops.map fun j => cltAt ns a j || (ns[j]?).any (Slices.exactAt a fs),
+  (ops.map fun j => cltAt ns a j || (ns[j]?).any (Slices.slicedSum false a fs),
+   ops.map fun j => cltAt ns a j || (ns[j]?).any (Slices.slicedSum true a fs),
    ops.map (independentAt ns a))
 
 /-- Per op, whether its inputs are pairwise uncorrelated at init (`Slices.uncorrelated`). -/

@@ -632,7 +632,6 @@ def test_accepting_coverage_does_not_waive_a_nondegenerate_inputs_replay_error()
                for k, v in report.verdicts.items())
 
 
-@needs_core
 def _heads_split() -> Graph:
     """Attention whose q and k are split into heads (a reshape) and rotated (rope) before the scores."""
     g = Graph(seq=Mono.of(seq=1))
@@ -719,10 +718,14 @@ def test_a_coherent_average_rests_on_its_stated_premise():
 @needs_core
 def test_a_choice_between_agreeing_branches_reads_nothing():
     """`branchesAgree`: transformer's attend averages a count its width axis does not grow, so the coherent and
-    incoherent readings give the same terms and its init coherence is no read; the coherent branch's reads stay."""
+    incoherent readings give the same terms and its init coherence is no read; the coherent branch's reads stay.
+    Attention_block's count grows with its positions, its branches disagree, and the decided read is charged."""
     _, emitted = certificate.emit(lambda: derive_for(M.transformer(), ADAM))
     verdicts = _rejections(certificate.check(emitted)[0])
-    assert not any("attend reads init coherence" in v for v in verdicts)
+    assert verdicts and not any("attend reads init coherence" in v for v in verdicts)
+    lines = [line for line in plants._attention().text.split("\n") if line != "stated coherent%20averages"]
+    report = plants._checked(lines, frozenset(), rebound=True, of=plants._attention)
+    assert any("attend reads init coherence" in v for v in _rejections(report))
 
 
 @needs_core
