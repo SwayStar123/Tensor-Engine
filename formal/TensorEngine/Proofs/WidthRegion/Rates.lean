@@ -118,4 +118,64 @@ lemma classA_fast {a b : ℕ → ℕ} (ha : ∀ j, 0 < a j) (hb : ∀ j, 0 < b j
   exact div_le_div_of_nonneg_left hK (by positivity)
     (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ hν.le hνa s) (by positivity))
 
+
+lemma varCoeff_nonneg (h : ℝ → ℝ) : 0 ≤ varCoeff h := integral_nonneg fun t => sq_nonneg _
+
+/-- Class-b tracking is fast on the width region. -/
+lemma classB_fast {a b : ℕ → ℕ} (ha : ∀ j, 0 < a j) (hb : ∀ j, 0 < b j)
+    (hν : Tendsto (fun j => min (a j) (b j)) atTop atTop)
+    (hr : Tendsto (fun j => regionRatio (a j) (b j)) atTop (𝓝 0)) {h v : ℝ → ℝ} (hh : PolyBdd h)
+    (hv : PolyBdd v) {ε : ℝ} (hε : 0 < ε) :
+    FastRate (fun j => min (a j) (b j)) (fun j => missB (a j) (b j) h v ε) := by
+  obtain ⟨hhm, Ch, ph, hhC⟩ := hh
+  obtain ⟨hvm, Cv, pv, hvC⟩ := hv
+  refine fastRate_of_eventually (fun j => lt_min (ha j) (hb j)) (fun j => missB_le_one _ _ _ _ _) fun s => ?_
+  rcases Nat.eq_zero_or_pos s with rfl | hs
+  · exact ⟨1, 0, zero_le_one, fun j _ => by simpa using missB_le_one (a j) (b j) h v ε⟩
+  rcases (varCoeff_nonneg h).eq_or_lt with h0 | hpos
+  · refine ⟨0, 0, le_rfl, fun j _ => ?_⟩
+    rw [missB_zero_var (ha j) (hb j) hhm hvm hhC h0.symm hε]
+    exact zero_le _
+  · obtain ⟨K, m, N₀, hK, hmain⟩ := classB_rate hhm hvm hhC hvC hpos hε hs
+    have hev := (hν.eventually_ge_atTop N₀).and (region_subpoly hν hr m)
+    obtain ⟨J, hJ⟩ := eventually_atTop.1 hev
+    exact ⟨K, J, hK, fun j hj => hmain (a j) (b j) (hJ j hj).1 (hJ j hj).2⟩
+
+/-- Every fixed polynomial test tracks at every polynomial rate. -/
+def TwoUseFast (a b : ℕ → ℕ) : Prop :=
+  ∀ h f v : ℝ → ℝ, PolyBdd h → PolyBdd f → PolyBdd v → ∀ ε : ℝ, 0 < ε →
+    FastRate (fun j => min (a j) (b j)) (fun j => missA (a j) (b j) f ε) ∧
+    FastRate (fun j => min (a j) (b j)) (fun j => missB (a j) (b j) h v ε)
+
+/-- Every fixed polynomial test tracks in probability. -/
+def TwoUseProb (a b : ℕ → ℕ) : Prop :=
+  ∀ h f v : ℝ → ℝ, PolyBdd h → PolyBdd f → PolyBdd v → ∀ ε : ℝ, 0 < ε →
+    Tendsto (fun j => missA (a j) (b j) f ε) atTop (𝓝 0) ∧
+    Tendsto (fun j => missB (a j) (b j) h v ε) atTop (𝓝 0)
+
+lemma polyBdd_hSign : PolyBdd hSign :=
+  ⟨measurable_hSign, 1, 0, fun t => by
+    unfold hSign
+    split_ifs <;> simp⟩
+
+lemma polyBdd_pow (k : ℕ) : PolyBdd (fun x : ℝ => x ^ k) :=
+  ⟨by fun_prop, 1, k, fun t => by simp [abs_pow]⟩
+
+lemma polyBdd_zero : PolyBdd (fun _ : ℝ => (0 : ℝ)) := ⟨measurable_const, 0, 0, fun t => by simp⟩
+
+/-- The width region: tracking of every Borel polynomially bounded test holds at every polynomial rate iff
+    it holds in probability iff log(1 + γ) = o(log ν), where γ = √(a/b) and ν = min(a, b) → ∞. -/
+theorem width_region {a b : ℕ → ℕ} (ha : ∀ j, 0 < a j) (hb : ∀ j, 0 < b j)
+    (hν : Tendsto (fun j => min (a j) (b j)) atTop atTop) :
+    List.TFAE [TwoUseFast a b, TwoUseProb a b,
+      Tendsto (fun j => regionRatio (a j) (b j)) atTop (𝓝 0)] := by
+  tfae_have 1 → 2 := fun hf h f v hh hfm hv ε hε =>
+    ⟨tendsto_of_fastRate hν (hf h f v hh hfm hv ε hε).1, tendsto_of_fastRate hν (hf h f v hh hfm hv ε hε).2⟩
+  tfae_have 2 → 3 := fun hp =>
+    width_necessity ha hb hν fun n =>
+      (hp hSign _ _ polyBdd_hSign polyBdd_zero (polyBdd_pow (n + 2)) 1 one_pos).2
+  tfae_have 3 → 1 := fun hr h f v hh hfm hv ε hε =>
+    ⟨classA_fast ha hb hfm hε, classB_fast ha hb hν hr hh hv hε⟩
+  tfae_finish
+
 end TensorEngine.WidthRegion
