@@ -297,6 +297,15 @@ ASSUMPTION_DISPOSITIONS = {
     "product change moments": "conditional modelling assumption, not proved: a product's change terms have ms "
                               "within constant factors of the factors' (no magnitude conspiracy)",
     "degenerate eigenbasis": "conditional modelling assumption — eigh's basis choice within a degenerate eigenspace re-mixes a per-coordinate normalisation by O(1); the mechanism is tested on an exact basis rotation",
+    "dropout read in eval mode": ("conditional modelling assumption, not proved — a read through a dropout map reads "
+                                  "the eval-mode network; a training step's fresh mask zeroes the dropped entries' "
+                                  "gradients"),
+    "grown regroup cells divide": ("conditional modelling assumption, not proved — a growing dim a feature regroup "
+                                   "merges or splits has, at every shape, an extent the traced builds' cells divide"),
+    "reader touches a shown slot": ("conditional modelling assumption, not proved — a read certain through a masked "
+                                    "score rests on its reader touching, in each row, a slot the mask shows"),
+    "input extents at least one": ("conditional modelling assumption, not proved — an input whose position count is "
+                                   "not derived has at least one position (from `index_maps.certified_from` on)"),
     "shared damping tracks the smallest quantity": "conditional modelling assumption — one group eps serves quantities of different scales (a post-moment's and its inner's, a graft's parts') and tracks the smallest (min envelope, on the width and the batch/duration sides); executed homogeneity checked",
     "relative step weight scale": "conditional modelling assumption, not proved: the weight keeps its init scale; zero-init and outgrowing weights are undetermined",
     "second-moment blocks are dense": "conditional modelling assumption, not proved: a block's gradient entries are comparable; lookups use per-index blocks (tested)",
