@@ -6,8 +6,8 @@
    entry. A trained gain is taken at a row whose earlier gain gradients vanish (`zeroRow`) and whose h1 lies where the bounded injective
    act is nearly a nonzero constant (`window_of_inj`): there the newest gain update separates two row values. -/
 import Mathlib.Analysis.Real.Sqrt
-import TensorEngine.Proofs.NormAdam.Exist
-import TensorEngine.Proofs.NormAdam.Exec
+import TensorEngine.Proofs.NormAdam.Layout
+import TensorEngine.Proofs.NormAdam.NetLimit
 import TensorEngine.Proofs.NormAdam.PivDefs
 import TensorEngine.Proofs.Programs.Adam.Pivots
 
@@ -27,7 +27,7 @@ variable (T : ℕ)
 
 /-- The class of instruction k (< K T) equals that of bI t iff k is a transposed use of W. -/
 lemma piv_cls_bI {k t : ℕ} (hk : k < K T) (hc : cls (aMat T) aTr k = cls (aMat T) aTr (bI t)) :
-    2 ≤ k ∧ (k - 2) % 5 = 3 := by
+    3 ≤ k ∧ (k - 3) % 5 = 3 := by
   obtain ⟨hm, htr⟩ := (cls_eq_iff (aMat T) aTr).1 hc
   rw [aMat_bI, aTr_bI] at *
   by_cases hW : IsW k
@@ -40,7 +40,7 @@ lemma piv_cls_bI {k t : ℕ} (hk : k < K T) (hc : cls (aMat T) aTr k = cls (aMat
 
 /-- The class of instruction k (< K T) equals that of fI t iff k is a forward use of W. -/
 lemma piv_cls_fI {k t : ℕ} (hk : k < K T) (hc : cls (aMat T) aTr k = cls (aMat T) aTr (fI t)) :
-    2 ≤ k ∧ (k - 2) % 5 = 1 := by
+    3 ≤ k ∧ (k - 3) % 5 = 1 := by
   obtain ⟨hm, htr⟩ := (cls_eq_iff (aMat T) aTr).1 hc
   rw [aMat_fI, aTr_fI] at *
   by_cases hW : IsW k
@@ -53,7 +53,7 @@ lemma piv_cls_fI {k t : ℕ} (hk : k < K T) (hc : cls (aMat T) aTr k = cls (aMat
     rw [hm] at this
     simp at this
 
-lemma piv_first_two {k : ℕ} (hk : k < 2) : ∀ s < k, cls (aMat T) aTr s ≠ cls (aMat T) aTr k := by
+lemma piv_first_init {k : ℕ} (hk : k < 3) : ∀ s < k, cls (aMat T) aTr s ≠ cls (aMat T) aTr k := by
   intro s hs hc
   obtain ⟨hm, -⟩ := (cls_eq_iff (aMat T) aTr).1 hc
   have h1 := aMat_notW (T := T) (show s < K T by unfold K; omega) (by unfold IsW; omega)
@@ -156,25 +156,25 @@ lemma piv_inp (u : ℕ) (ξ : Fin u → ℝ) :
   rw [dite_eq_left le_rfl, one_mul]
   rfl
 
-lemma piv_phi_lt_two {k : ℕ} (hk : k < 2) (m u : Fin k → ℝ) : idealPhi c Fs Gs k m u = 1 := by
+lemma piv_phi_lt_three {k : ℕ} (hk : k < 3) (m u : Fin k → ℝ) : idealPhi c Fs Gs k m u = 1 := by
   unfold idealPhi phiRow
   rw [ite_eq_right (fun h => by omega), ite_eq_right (fun h => by omega)]
 
-lemma piv_gram_one {k : ℕ} (hk : k < 2) :
+lemma piv_gram_one {k : ℕ} (hk : k < 3) :
     GenX.gramG (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) k (pTh c T Fs Gs k) k k = 1 := by
   unfold GenX.gramG GenX.inpM
-  simp only [dite_eq_left le_rfl, piv_phi_lt_two c Fs Gs hk, mul_one]
+  simp only [dite_eq_left le_rfl, piv_phi_lt_three c Fs Gs hk, mul_one]
   simp
 
-/-- The first two G-vars (h1_0 and v_0) are the Gaussian coordinates ξ_0, ξ_1 at every later stage. -/
-lemma piv_row_first {u k : ℕ} (hk : k < 2) (hu : k < u) (ξ : Fin u → ℝ) :
+/-- The first G-vars (h1_0, v_0 and the gain's unused input) are the Gaussian coordinates ξ_0, ξ_1, ξ_2 at every later stage. -/
+lemma piv_row_first {u k : ℕ} (hk : k < 3) (hu : k < u) (ξ : Fin u → ℝ) :
     pRow c T Fs Gs u ξ k = ξ ⟨k, hu⟩ := by
   simp only [eg, dite_eq_left hu]
   have hfirst : ∀ s < k, aMat T s ≠ aMat T k := fun s hs hm =>
-    piv_first_two T hk s hs ((cls_eq_iff _ _).2 ⟨hm, by unfold aTr; simp only [decide_eq_decide]; omega⟩)
+    piv_first_init T hk s hs ((cls_eq_iff _ _).2 ⟨hm, by unfold aTr; simp only [decide_eq_decide]; omega⟩)
   rw [show (⟨k, hu⟩ : Fin u) = ⟨k, Nat.succ_le_of_lt hu⟩ from rfl,
     GenX.zG_first_use (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) hfirst u (Nat.succ_le_of_lt hu),
-    GenX.pivotStar_first _ _ _ _ _ hu (piv_first_two T hk), piv_gram_one c T Fs Gs hk, Real.sqrt_one, one_mul]
+    GenX.pivotStar_first _ _ _ _ _ hu (piv_first_init T hk), piv_gram_one c T Fs Gs hk, Real.sqrt_one, one_mul]
 
 /-- The row ξ with the G-var of bI t moved so that its row value g^(bI t) is y (affine in the coordinate with the
     pivot slope). -/
@@ -418,8 +418,8 @@ theorem piv_all : ∀ t ≤ T, Piv c T Fs Gs (fI t) ∧ (t < T → Piv c T Fs Gs
           (pTh c T Fs Gs (fI t))) s s ≠ 0 := by
       intro s hs hcl
       have hcs := piv_cls_fI T (hs.trans hFK) hcl
-      have hst : s = fI ((s - 2) / 5) := by unfold fI; omega
-      have ht' : (s - 2) / 5 < t := by unfold fI at hs; omega
+      have hst : s = fI ((s - 3) / 5) := by unfold fI; omega
+      have ht' : (s - 3) / 5 < t := by unfold fI at hs; omega
       rw [piv_stage hφ hs, hst]
       exact (ih _ ht' (by omega)).1
     cases t with
@@ -571,8 +571,8 @@ theorem piv_all : ∀ t ≤ T, Piv c T Fs Gs (fI t) ∧ (t < T → Piv c T Fs Gs
         (pTh c T Fs Gs (bI t))) s s ≠ 0 := by
     intro s hs hcl
     have hcs := piv_cls_bI T (hs.trans hBK) hcl
-    have hst : s = bI ((s - 2) / 5) := by unfold bI; omega
-    have ht' : (s - 2) / 5 < t := by unfold bI at hs; omega
+    have hst : s = bI ((s - 3) / 5) := by unfold bI; omega
+    have ht' : (s - 3) / 5 < t := by unfold bI at hs; omega
     rw [piv_stage hφ hs, hst]
     exact (ih _ ht' (by omega)).2 (by omega)
   have hjs : ∀ s < bI t, cls (aMat T) aTr s = cls (aMat T) aTr (bI t) → s < fI t := by
@@ -638,7 +638,8 @@ theorem allPivots_star {c : Cfg} (hc : Reg c) (T : ℕ) (hη : c.η ≠ 0) (hγ 
     (hinj : Function.Injective c.act) (hdact : ∀ x, c.dact x ≠ 0) (hdact2 : ∃ y1 y2, c.dact y1 ≠ c.dact y2)
     (hdl : ∀ t < T, c.dl (fLim c T (Fstar c T) (Gstar c T) t) ≠ 0) (hβ0 : 0 ≤ c.β₁) (hβ1 : c.β₁ < 1) :
     AllPivots c T (Fstar c T) (Gstar c T) :=
-  have hF := outerPL_star hc.regA (AdamMlp.lipWF_fnE hc.dact).wf (fun _ => rfl) T
+  have hF := AsNet.outerPL_star (e := NonSmooth.fnE c.dact (.var 0)) (T := T) hc.regA hc.dactB (AdamMlp.lipWF_fnE hc.dact)
+    (fun _ => rfl)
   have h := piv_all hc hF.1 hF.2 hη hγ hinj hdact hdact2 hdl hβ0 hβ1
   ⟨fun t ht => (h t ht).1, fun t ht => (h t ht.le).2 ht⟩
 

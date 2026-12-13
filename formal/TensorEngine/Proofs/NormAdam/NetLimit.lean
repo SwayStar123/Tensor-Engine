@@ -136,15 +136,51 @@ lemma toIR_progRun (he : ∀ x, e.eval ![x] = c.dact x) (Ws : Idx (K T + 1) n �
     toIR (run c.toCfg (init c.toCfg T Ws) t) = progRun c e T Ws t :=
   toIR_run he _ _ _ t hs
 
+/-- The u-parameter row of a state is its h1. -/
+lemma reW_h1 (S : NormAdam.Net n) (i : Fin n) :
+    (net c e).reW (toIR S).W (toIR S).w (selRE c e 0) i = netH1 S.U x0 i :=
+  (w_u S i).trans (h1_x0 S i).symm
+
 lemma reW_sel (he : ∀ x, e.eval ![x] = c.dact x) (S : NormAdam.Net n) (hs : ScaleOK c S) (k : Fin 6) (i : Fin n) :
     (net c e).reW (toIR S).W (toIR S).w (selRE c e k) i = stateQ c.toCfg S k i := by
   fin_cases k
-  · exact (w_u S i).trans (h1_x0 S i).symm
+  · exact reW_h1 S i
   · exact reW_x1 S hs i
   · exact congrFun (reW_h2 S hs) i
   · exact w_v S i
   · exact reW_dd S hs he i
   · exact w_g S i
+
+lemma exists_res (Ws' : Idx (K T + 1) n → ℝ) : ∃ Ws : Idx ((net c e).nMat T) n → ℝ, res c e T Ws = Ws' := by
+  classical
+  have hinj : Function.Injective fun x : Idx (K T + 1) n => (ι c e T x.1, x.2.1, x.2.2) := fun x y h => by
+    simp only [Prod.mk.injEq] at h
+    exact Prod.ext (ι_injective c e T h.1) (Prod.ext h.2.1 h.2.2)
+  exact ⟨Function.extend (fun x : Idx (K T + 1) n => (ι c e T x.1, x.2.1, x.2.2)) Ws' 0,
+    funext fun x => hinj.extend_apply Ws' 0 x⟩
+
+/-- The program's trained quantity of the net's run is the trained quantity of the program row of its executed
+    arrays. -/
+lemma progQ_res (he : ∀ x, e.eval ![x] = c.dact x) {t : ℕ} (ht : t ≤ T) (Ws : Idx ((net c e).nMat T) n → ℝ)
+    (k : Fin 6) (i : Fin n) :
+    progQ c e T (res c e T Ws) k t i = trainQ c k t ((net c e).aA T Ws i) (zs ((net c e).aZ T Ws i)) := by
+  rw [progQ, progRun_res, AdamNet.Net.reW_exRun net_wf ht, reR_sel he]
+
+/-- The executed h1 is the program's wherever the program's scale is the executed one at the earlier states. -/
+lemma netH1_prog (he : ∀ x, e.eval ![x] = c.dact x) (Ws : Idx (K T + 1) n → ℝ) (t : ℕ)
+    (hs : ∀ s < t, ScaleOK c (run c.toCfg (init c.toCfg T Ws) s)) (i : Fin n) :
+    netH1 (run c.toCfg (init c.toCfg T Ws) t).U x0 i = progQ c e T Ws 0 t i := by
+  rw [progQ, ← toIR_progRun he Ws t hs]
+  exact (reW_h1 _ i).symm
+
+/-- The moment of the activations of a net state is the average of the squares of its h1 row's activations. -/
+lemma momW_mu_prog (R : AdamNet.State Unit Vc n) :
+    (net c e).momW R.W R.w .mu = (∑ i, c.act ((net c e).reW R.W R.w (selRE c e 0) i) ^ 2) / n := by
+  rw [AdamNet.Net.momW_mom _ _ net_wf (a := .mu) (e := A1 c) (e' := A1 c) rfl]
+  refine congrArg (· / (n : ℝ)) (sum_congr rfl fun i _ => ?_)
+  show c.act (R.w uP i) * c.act (R.w uP i) = _
+  rw [sq]
+  rfl
 
 section Limit
 
@@ -179,32 +215,76 @@ lemma star_ab (ξ : Fin ((net c e).K T) → ℝ) (ξ' : Fin (K T) → ℝ) (hξ 
   rw [← ofPair_star hde T]
   exact ⟨(limit_ab hde T _ _ ξ ξ' hξ).1, zStar_ab hde T _ _ ξ ξ' hξ⟩
 
+omit hc hdb hl hk in
+lemma mStar_eq : (net c e).mStar T ((net c e).Ostar T) = mStar c T (Fstar c T) (Gstar c T) := by
+  rw [← ofPair_star hde T]
+  exact (limit_ab hde T (Fstar c T) (Gstar c T) (fun _ => 0) (fun _ => 0) (funext fun b => by simp [eg])).2
+
+omit hk in
+/-- The net's stored limit moment of instruction j is E[ψ_j] over the program's limit rows. -/
+lemma mStar_net {j : ℕ} (hj : j < K T) :
+    (net c e).mStar T ((net c e).Ostar T) j =
+      ∫ ξ, psiRow c j (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) ∂(stdPi (K T)) := by
+  have hreg := reg_net hc hdb hl hde
+  have hj' : j < (net c e).K T := by
+    rw [K_eq (e := e) T]
+    exact hj
+  rw [AdamNet.Net.mStar_int net_wf hreg (AdamNet.Net.outerPL_star T hreg) hj']
+  refine integral_stdPi_cast (K_eq (e := e) T) _ _ fun ξ ξ' hξ => ?_
+  obtain ⟨hu, hz⟩ := star_ab hde ξ ξ' hξ
+  rw [psiR_eq _ _ hde, hu, hz]
+
+omit hk in
+/-- **The stored limit moment of instruction j** is E[ψ_j] over the program's limit rows. -/
+lemma mStar_psi {j : ℕ} (hj : j < K T) :
+    mStar c T (Fstar c T) (Gstar c T) j =
+      ∫ ξ, psiRow c j (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) ∂(stdPi (K T)) := by
+  rw [← mStar_eq hde, mStar_net hc hdb hl hde hj]
+
+omit hk in
+/-- The stored limit moment of the output instruction is E[v*_t act(h2*_t)]. -/
+lemma mStar_out {t : ℕ} (ht : t ≤ T) :
+    mStar c T (Fstar c T) (Gstar c T) (oI t) =
+      ∫ ξ, vv c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t
+        * c.act (h2 c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t)
+          ∂(stdPi (K T)) := by
+  rw [mStar_psi hc hdb hl hde (oI_lt_K ht)]
+  simp_rw [psiRow_oI]
+
+omit hk in
+/-- The stored limit moment μ*_t (what the limit program's scale reads) is E[act(h1*_t)²]. -/
+lemma mStar_mu {t : ℕ} (ht : t ≤ T) :
+    mStar c T (Fstar c T) (Gstar c T) (muI t)
+      = ∫ ξ, aa c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t ^ 2 ∂(stdPi (K T)) := by
+  rw [mStar_psi hc hdb hl hde (muI_lt_K ht)]
+  simp_rw [psiRow_muI]
+
+/-- **The program's moment of instruction b after t ≤ T steps converges in probability** to its stored limit. -/
+theorem prog_mom_limit {t : ℕ} (ht : t ≤ T) (b : Tg) :
+    ToConst (M := K T + 1) (fun _ Ws => (net c e).momW (progRun c e T Ws t).W (progRun c e T Ws t).w b)
+      ((net c e).momR ((net c e).mStar T ((net c e).Ostar T)) t b) := by
+  have hreg := reg_net hc hdb hl hde
+  have hno := noAtom_star hde hk
+  refine toConst_reindex (ι_injective c e T) (fun n Ws => ?_) (fun n => AdamNet.Net.measurable_exMom hreg T t b)
+    (AdamNet.Net.mom_limit hreg net_wf hno ht b)
+  show (net c e).momW (progRun c e T (res c e T Ws) t).W (progRun c e T (res c e T Ws) t).w b = _
+  rw [progRun_res]
+
 /-- **The program's output after t ≤ T steps converges in probability** to E[v*_t act(h2*_t)]. -/
 theorem prog_pw_out_limit {t : ℕ} (ht : t ≤ T) :
     ToConst (M := K T + 1) (fun _ Ws => progOut c e T Ws t)
       (∫ ξ, vv c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t
         * c.act (h2 c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t)
           ∂(stdPi (K T))) := by
-  have hreg := reg_net hc hdb hl hde
-  have hno := noAtom_star hde hk
-  have hO := AdamNet.Net.outerPL_star T hreg
-  have hL : (net c e).momR ((net c e).mStar T ((net c e).Ostar T)) t .f =
-      ∫ ξ, vv c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t
-        * c.act (h2 c (uStar c T (Fstar c T) (Gstar c T) ξ) (zStar c T (Fstar c T) (Gstar c T) ξ) t)
-          ∂(stdPi (K T)) := by
-    have hj : oI t < (net c e).K T := by
-      rw [K_eq (e := e) T]
-      exact oI_lt_K ht
-    simp only [AdamNet.Net.momR, ins_f, slot_f]
-    rw [AdamNet.Net.mStar_int net_wf hreg hO hj]
-    refine integral_stdPi_cast (K_eq (e := e) T) _ _ fun ξ ξ' hξ => ?_
-    obtain ⟨hu, hz⟩ := star_ab hde ξ ξ' hξ
-    rw [psiR_eq _ _ hde, hu, hz, psiRow_oI]
-  rw [← hL]
-  refine toConst_reindex (ι_injective c e T) (fun n Ws => ?_) (fun n => AdamNet.Net.measurable_exMom hreg T t .f)
-    (AdamNet.Net.mom_limit hreg net_wf hno ht .f)
-  show (net c e).momW (progRun c e T (res c e T Ws) t).W (progRun c e T (res c e T Ws) t).w .f = _
-  rw [progRun_res]
+  rw [← mStar_out hc hdb hl hde ht, ← mStar_eq hde]
+  simpa only [AdamNet.Net.momR, ins_f, slot_f, progOut] using prog_mom_limit hc hdb hl hde hk ht .f
+
+/-- **The program's activation moment μ_t (t ≤ T) converges in probability** to the stored limit moment μ*_t. -/
+theorem prog_mu_limit {t : ℕ} (ht : t ≤ T) :
+    ToConst (M := K T + 1) (fun n Ws => (∑ i, c.act (progQ c e T Ws 0 t i) ^ 2) / n)
+      (mStar c T (Fstar c T) (Gstar c T) (muI t)) := by
+  rw [← mStar_eq hde]
+  simpa only [AdamNet.Net.momR, ins_mu, slot_mu, momW_mu_prog, progQ] using prog_mom_limit hc hdb hl hde hk ht .mu
 
 omit hc hdb hl in
 lemma sitesSel {t : ℕ} (ht : t ≤ T) (k : Fin 6) :
@@ -285,18 +365,21 @@ section Net
 
 variable {c : NormAdam.Cfg} {T : ℕ} {n : ℕ} {e : NonSmooth.PExpr 1}
 
-/-- The executed network's trained quantities are the program's, for the network's program. -/
-lemma netQ_prog (he : ∀ x, e.eval ![x] = c.dact x) (Ws : Idx (K T + 1) n → ℝ) (k : Fin 6) (t : ℕ) (i : Fin n) :
-    netQ c T Ws k t i = AsNet.progQ (c : Cfg) e T Ws k t i := by
-  have h := AsNet.toIR_progRun (c := (c : Cfg)) (e := e) he Ws t fun s _ => scaleOK_ofNet c _
+/-- The executed network's trained quantities are the program's, where the program's scale is the executed one at
+    the states up to t. -/
+lemma netQ_prog {p : Cfg} (he : ∀ x, e.eval ![x] = p.dact x) (Ws : Idx (K T + 1) n → ℝ) (k : Fin 6) (t : ℕ) (i : Fin n)
+    (hs : ∀ s ≤ t, AsNet.ScaleOK p (run p.toCfg (init p.toCfg T Ws) s)) :
+    netQ p.toCfg T Ws k t i = AsNet.progQ p e T Ws k t i := by
+  have h := AsNet.toIR_progRun (c := p) (e := e) he Ws t fun s hst => hs s hst.le
   rw [AsNet.progQ, ← h]
-  exact (AsNet.reW_sel he _ (scaleOK_ofNet c _) k i).symm
+  exact (AsNet.reW_sel he _ (hs t le_rfl) k i).symm
 
-lemma outN_prog (he : ∀ x, e.eval ![x] = c.dact x) (Ws : Idx (K T + 1) n → ℝ) (t : ℕ) :
-    NormAdam.outN c (run c (init c T Ws) t) = AsNet.progOut (c : Cfg) e T Ws t := by
-  have h := AsNet.toIR_progRun (c := (c : Cfg)) (e := e) he Ws t fun s _ => scaleOK_ofNet c _
+lemma outN_prog {p : Cfg} (he : ∀ x, e.eval ![x] = p.dact x) (Ws : Idx (K T + 1) n → ℝ) (t : ℕ)
+    (hs : ∀ s ≤ t, AsNet.ScaleOK p (run p.toCfg (init p.toCfg T Ws) s)) :
+    NormAdam.outN p.toCfg (run p.toCfg (init p.toCfg T Ws) t) = AsNet.progOut p e T Ws t := by
+  have h := AsNet.toIR_progRun (c := p) (e := e) he Ws t fun s hst => hs s hst.le
   rw [AsNet.progOut, ← h]
-  exact (AsNet.momW_f _ (scaleOK_ofNet c _)).symm
+  exact (AsNet.momW_f _ (hs t le_rfl)).symm
 
 variable (hc : AdamMlp.RegA c.adam) (hb : ∃ B, ∀ x, |c.dact x| ≤ B) (he : e.LipWF)
   (hde : ∀ x, e.eval ![x] = c.dact x) (hd : Lip c.dact) (hεN : 0 < c.εNorm)
@@ -311,7 +394,7 @@ theorem norm_adam_pw_out_limit {t : ℕ} (ht : t ≤ T) :
           ∂(stdPi (K T))) := by
   have h := AsNet.prog_pw_out_limit (regA_ofNet hc hεN) hb he hde hk ht
   have hf : (fun (n : ℕ) (Ws : Idx (K T + 1) n → ℝ) => NormAdam.outN c (run c (init c T Ws) t)) =
-      fun _ Ws => AsNet.progOut (c : Cfg) e T Ws t := funext fun n => funext fun Ws => outN_prog hde Ws t
+      fun _ Ws => AsNet.progOut (c : Cfg) e T Ws t := funext fun n => funext fun Ws => outN_prog (p := (c : Cfg)) hde Ws t fun s _ => scaleOK_ofNet c _
   rw [hf]
   exact h
 
@@ -325,7 +408,8 @@ theorem norm_adam_pw_net_avg_limit {D : ℕ} (sel : Fin D → Fin 6 × ℕ) (hse
   have h := AsNet.prog_pw_avg_limit (regA_ofNet hc hεN) hb he hde hk sel hsel hf
   have hf' : (fun (n : ℕ) (Ws : Idx (K T + 1) n → ℝ) => (∑ i, f fun d => netQ c T Ws (sel d).1 (sel d).2 i) / n) =
       fun (n : ℕ) (Ws : Idx (K T + 1) n → ℝ) => (∑ i, f fun d => AsNet.progQ (c : Cfg) e T Ws (sel d).1 (sel d).2 i) / n :=
-    funext fun n => funext fun Ws => by simp only [netQ_prog hde]
+    funext fun n => funext fun Ws => congrArg (· / (n : ℝ)) (sum_congr rfl fun i _ => congrArg f (funext fun d =>
+      netQ_prog (p := (c : Cfg)) hde Ws _ _ i fun s _ => scaleOK_ofNet c _))
   rw [hf']
   exact h
 
