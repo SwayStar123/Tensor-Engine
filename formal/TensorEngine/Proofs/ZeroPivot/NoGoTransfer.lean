@@ -18,14 +18,18 @@ def Program.withInput (P : Program M L)
 
 variable {φ' : (k : ℕ) → Row k × ({j : Fin L // P.time j ≤ k} → ℝ) → ℝ}
 
+lemma popScalars_congr {P P' : Program M L} (ht : P'.time = P.time) (hs : HEq P'.scalar P.scalar)
+    {k : ℕ} (μ : Measure (Row k)) (t : Row L) : P'.popScalars μ t = P.popScalars μ t := by
+  obtain ⟨m, r, T, o, s, f⟩ := P
+  obtain ⟨m', r', T', o', s', f'⟩ := P'
+  dsimp only at ht hs
+  subst ht
+  cases hs
+  rfl
+
 lemma popScalars_withInput {k : ℕ} (μ : Measure (Row k)) (t : Row L) :
-    (P.withInput φ').popScalars μ t = P.popScalars μ t := by
-  simp only [Program.popScalars, Program.lawFold, Program.withInput]
-  congr 1
-  funext t j
-  split
-  · congr 2
-  · rfl
+    (P.withInput φ').popScalars μ t = P.popScalars μ t :=
+  popScalars_congr rfl HEq.rfl μ t
 
 /-- Inputs agreeing on the frozen population scalars give the same population. -/
 lemma pop_withInput (h : ∀ k < K, ∀ u, (P.withInput φ').input k u (P.pop k).θ = P.input k u (P.pop k).θ) :
