@@ -169,4 +169,77 @@ lemma nogoMinus_not_testRate : ¬ TestRate nogoMinus (fun _ => Set.univ) nogoTes
         hW, nogoMinus_center]
       norm_num)
 
+/-! ### Equal scalar laws -/
+
+/-- The scalars of a program reading column `w`: its mean and its code. -/
+def nogoScalars {n : ℕ} (x : Row n) : Row 2 := fun j => if j = 0 then avg x else sampleCode x
+
+lemma measurable_nogoScalars (n : ℕ) : Measurable (@nogoScalars n) := by
+  refine measurable_pi_iff.2 fun j => ?_
+  by_cases hj : j = 0
+  · simp only [nogoScalars, hj, if_true, avg, Programs.Measurable.winAvg, Fin.is_lt, if_true]
+    exact measurable_const.mul (Finset.measurable_sum _ fun i _ => measurable_pi_apply i)
+  · simp only [nogoScalars, hj, if_false, sampleCode]
+    exact (Finset.measurable_sum _ fun i _ => code_borel.comp (measurable_pi_apply i)).div_const _
+
+lemma nogo_evalScalars_three {c : ℕ} {w : Fin 3} (hw : (w : ℕ) = c) (hc : c < 2) {n : ℕ}
+    (W : Idx 3 n → ℝ) :
+    (nogo c nogoGate).evalScalars ((nogo c nogoGate).run n 3 W) = nogoScalars (gaussianColumn w W) := by
+  have hG : ∀ i, GenX.restrRow (show 2 ≤ 3 by decide) ((nogo c nogoGate).run n 3 W i) =
+      (nogo c nogoGate).run n 2 W i := fun i =>
+    congrFun (congrFun (GenX.gvarsT_restrict (nogo c nogoGate).mat (nogo c nogoGate).tr
+      (nogo c nogoGate).X W (show 2 ≤ 3 by decide)) i) |> fun h => h
+  obtain ⟨h0, h1⟩ := nogo_scalars (g := nogoGate) hw hc (show 2 ≤ 3 by decide) W _ hG
+  funext j
+  fin_cases j
+  · exact h0
+  · exact h1
+
+lemma column_law_eq (n : ℕ) :
+    (matsLaw 3 n).map (gaussianColumn 0) = (matsLaw 3 n).map (gaussianColumn 1) := by
+  rcases Nat.eq_zero_or_pos n with rfl | hn
+  · have : (gaussianColumn (M := 3) (n := 0) 0) = gaussianColumn 1 := funext fun W => funext fun i => i.elim0
+    rw [this]
+  · rw [gaussianColumn_law 0 hn, gaussianColumn_law 1 hn]
+
+lemma nogo_scalar_laws (n : ℕ) :
+    (matsLaw 3 n).map (fun W => nogoPlus.evalScalars (nogoPlus.run n 3 W)) =
+      (matsLaw 3 n).map (fun W => nogoMinus.evalScalars (nogoMinus.run n 3 W)) := by
+  have h0 : (fun W => nogoPlus.evalScalars (nogoPlus.run n 3 W)) =
+      nogoScalars ∘ gaussianColumn (M := 3) 0 :=
+    funext fun W => nogo_evalScalars_three (w := 0) rfl (by omega) W
+  have h1 : (fun W => nogoMinus.evalScalars (nogoMinus.run n 3 W)) =
+      nogoScalars ∘ gaussianColumn (M := 3) 1 :=
+    funext fun W => nogo_evalScalars_three (w := 1) rfl (by omega) W
+  rw [h0, h1, ← Measure.map_map (measurable_nogoScalars n) (measurable_gaussianColumn 0),
+    ← Measure.map_map (measurable_nogoScalars n) (measurable_gaussianColumn 1), column_law_eq]
+
+/-! ### The theorem -/
+
+/-- No program-level criterion decides success: two programs with the same matrices, transposes, times
+and inputs and the same scalar laws at every width, both standing with `H1` integrands, where one
+satisfies every conclusion of the constant-coefficient theorem and the other fails a bounded Borel test. -/
+theorem zero_pivot_no_program_iff :
+    ∃ Qp Qm : Program 3 2, Qp.mat = Qm.mat ∧ Qp.tr = Qm.tr ∧ Qp.time = Qm.time ∧ Qp.input = Qm.input ∧
+      (∀ n, (matsLaw 3 n).map (fun W => Qp.evalScalars (Qp.run n 3 W)) =
+        (matsLaw 3 n).map (fun W => Qm.evalScalars (Qm.run n 3 W))) ∧
+      Standing Qp 3 ∧ Standing Qm 3 ∧
+      Qp.integrands 3 (fun k F => H1 (Qp.pop k).law (Qp.pop k).θ F) ∧
+      Qm.integrands 3 (fun k F => H1 (Qm.pop k).law (Qm.pop k).θ F) ∧
+      ((∀ F : Row 3 × Row 2 → ℝ, H1 (Qp.pop 3).law (Qp.pop 3).θ F →
+        TestRate Qp (fun _ => Set.univ) F ∧ ScalarRate (k := 3) Qp (fun _ => Set.univ) ∧
+          ASLimit.{u} Qp F) ∧
+      ∀ g : Row 3 → ℝ, Measurable g → PolyBounded g →
+        TestRate Qp (fun _ => Set.univ) (fun x => g x.1) ∧ ScalarRate (k := 3) Qp (fun _ => Set.univ) ∧
+          ASLimit.{u} Qp (fun x => g x.1)) ∧
+      ∃ F : Row 3 × Row 2 → ℝ, (∀ x, F x = if x.1 2 = 0 then 0 else 1) ∧
+        H1 (Qm.pop 3).law (Qm.pop 3).θ F ∧ ¬ TestRate Qm (fun _ => Set.univ) F := by
+  refine ⟨nogoPlus, nogoMinus, rfl, rfl, rfl, rfl, nogo_scalar_laws, nogo_gate_standing (by omega),
+    nogo_gate_standing (by omega), nogo_gate_integrands (by omega), nogo_gate_integrands (by omega),
+    nogoPlus_success.{u}, nogoTest, fun _ => rfl, ?_, nogoMinus_not_testRate⟩
+  exact h1_parameterFree (F := fun u : Row 3 => if u 2 = 0 then (0 : ℝ) else 1)
+    (Measurable.ite (measurableSet_eq_fun (measurable_pi_apply 2) measurable_const)
+      measurable_const measurable_const)
+    ⟨1, 0, fun u => by split_ifs <;> simp⟩ _ _
+
 end TensorEngine.BorelFeedback
