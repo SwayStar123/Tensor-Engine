@@ -68,11 +68,6 @@ def fixedAlong (p : Program) (g : Given) (vs : Array (List Nat)) (i l : Nat) : B
     return true
   | _ => pure ()
   return x.operands.all constant
-where
-  nonpositive : Size → Bool
-    | .lit n => n ≤ 0
-    | .round _ q => q ≤ 0
-    | _ => false
 
 def identical (p : Program) (given : Given) : List Nat := Id.run do
   if p.storage then return []

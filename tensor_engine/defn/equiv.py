@@ -294,7 +294,9 @@ def inherit(op, out, direct, own, rule):
 
 @core.verified(lambda op, dims: None)
 def coordinate(op, dims):
-    answer = _ask(_program(op) + " coordinate " + _list([core._name(d.name) for d in dims]))
+    # No named coordinates requested: one common factor, not independent channel scales.
+    axes = () if dims is None else dims
+    answer = _ask(_program(op) + " coordinate " + _list([core._name(d.name) for d in axes]))
     return None if answer == "_" else int(answer)
 
 
@@ -336,8 +338,11 @@ def initial(op, xs, sweep):
     """Apply the term to the sweep's generators, including the opposite-side history."""
     from .. import provenance
     from ..primitives.base import sign_symmetric_draw
-    obs = observation(op)
     p = op.param
+    if sweep is None:
+        # Without a distribution or history only the supplied slot flips are available.
+        return signs(op, xs, None) if p is None else _unknown(op, xs, provenance.source(p.name))
+    obs = observation(op)
     zero = p is not None and p.name in sweep.out.zero
     reread = p is not None and p.name in sweep.out.reread
     symmetric = obs.source == "addition" and not zero and sign_symmetric_draw(op)

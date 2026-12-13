@@ -377,6 +377,14 @@ theorem constant_digit (cells : Array Rat) (n step : ℕ)
   simp only [List.all_eq_true, List.mem_range, beq_iff_eq] at same
   exact (same a ha).trans ((congrArg (fun i => cells.getD i 0) fibre).trans (same b hb).symm)
 
+/-- The window and tap lie in the padded interval. For nonpositive
+    margins the selected index therefore lies in the original interval. -/
+theorem crop_inside (n lo hi start tap extent : ℤ)
+    (left : lo ≤ 0) (right : hi ≤ 0) (first : 0 ≤ start)
+    (offset : 0 ≤ tap) (last : tap < extent) (window : start + extent ≤ n + lo + hi) :
+    0 ≤ start + tap - lo ∧ start + tap - lo < n := by
+  omega
+
 /-- Repacking a tuple without changing its digits preserves every copy,
     not just a tensor constant on the entire packed axis. -/
 theorem packed_copy {X Y V : Type*} (pack : X ≃ Y) (change : X → X) (x : X → V)

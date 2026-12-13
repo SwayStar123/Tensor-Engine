@@ -400,6 +400,7 @@ def spatial_moves():
     image = g.reshape(x, (c,), "image")
     image.producer.attrs.update(physical_shape=("batch", c, 5, 4), source_batch_axis=0)
     cropped = g.spatial_transform(image, "crop", ("pad", (-1, 0, 0, -1), 0.))
+    g.loss(g.spatial_transform(image, "pure_crop", ("pad", (-1, 0), 0.25)), MSE)
     resized = g.spatial_transform(cropped, "nearest", ("interpolate", (1.5, 2)))
     y = g.unfold(resized, (c, taps), "patches", dict(kind="spatial", kernel_size=2, stride=2, padding=1, dilation=2))
     y = g.reshape(y, (flat,), "packed")
