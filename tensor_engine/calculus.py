@@ -51,7 +51,7 @@ from .claims import (ADAM_DAMPING, ADAM_DIRECTION_BOUND, ADAM_FIRST_STEP_PAIRING
                      ADAM_SDE_NEG_MOMENT, ADAM_SDE_SCALE_INVARIANCE, ADAM_SDE_SUSCEPTIBILITY,
                      ADAM_SDE_SUSCEPTIBILITY_BOUNDS, ADAM_SDE_VAR_M_LOWER, ADAM_STEP_BOUND, SHAMPOO_STEP_BOUND, FLAT_SINGULAR_VALUE,
                      GRAFT_NORM, GRAM_EIGENVALUE, KRONECKER_DAMPING, KRONECKER_RANK_ONE, KRONECKER_SINGULAR_MAP,
-                     ORTHOGONAL_DAMPING, ORTHOGONAL_FULL_RANK_RMS, RANK_ONE_FROBENIUS,
+                     ORTHOGONAL_DAMPING, ORTHOGONAL_FULL_RANK_RMS, POWER_DIRECTION_BOUND, RANK_ONE_FROBENIUS,
                      ROTATED_DAMPING, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE,
                      WEIGHT_DECAY_EQUILIBRIUM)
 from .claims.core import BetaHypothesis, Claim, claims_used
@@ -718,13 +718,13 @@ class Transform:
         return None
 
     def beta_domain(self) -> dict[str, tuple[BetaHypothesis, ...]]:
-        """The beta hypotheses (`Claim.betas`) of every claim its entry and eps read at a unit gradient and unit fans,
-        and its `also_reads`, by claim name."""
+        """The beta hypotheses (`Claim.betas`, each read at this transform: `at`) of every claim its entry and eps read
+        at a unit gradient and unit fans, and its `also_reads`, by claim name."""
         probe = Mono.of(gradient=1)
         with claims_used() as read:
             self.entry(probe, ONE, ONE)
             self.eps(probe, ONE, ONE)
-        return {claim.name: claim.betas for claim in (*read, *self.also_reads) if claim.betas}
+        return {claim.name: tuple(h.at(self) for h in claim.betas) for claim in (*read, *self.also_reads) if claim.betas}
 
     def eps_crossovers(self, tensor: str, geometry: ParamGeometry) -> tuple[Crossover, ...]:
         """Where the reading its eps is sized on (`eps`) holds only past a size, at parameter ``tensor``: none."""
@@ -2609,10 +2609,8 @@ class Kronecker(Transform):
     @property
     def also_reads(self):
         # its momentum is Adam's: where the statistics keep only the current gradient (b2 = 0) it holds directions
-        # the roots lack; at total exponent 1/2 a diagonal gradient's entry is at most Adam's at eps 0, bounded over the
-        # run by (a) (other totals: todo)
-        total = self.e_left + self.e_right
-        return (SHAMPOO_STEP_BOUND, *((ADAM_DIRECTION_BOUND,) if total == Fraction(1, 2) else ())) if total > 0 else ()
+        # the roots lack; a diagonal gradient's entry m^ / (v^ + eps)^e is bounded over the run for b1 < b2^min(e, 1/2)
+        return (SHAMPOO_STEP_BOUND, POWER_DIRECTION_BOUND) if self.e_left + self.e_right > 0 else ()
 
     def second_moment_statistics(self, geometry):
         return GRAM_STATISTICS

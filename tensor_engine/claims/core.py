@@ -350,8 +350,15 @@ class Enclosure:
             raise ValueError(f"an enclosure needs rational 0 < lo < hi, not {self.lo}, {self.hi}")
 
 
+class FixedHypothesis:
+    """A beta hypothesis that reads nothing of the transform stepping under it."""
+
+    def at(self, transform) -> FixedHypothesis:
+        return self
+
+
 @dataclass(frozen=True)
-class BetaRange:
+class BetaRange(FixedHypothesis):
     """The interval of one optimizer beta (``index`` 0: b1, 1: b2) a claim's Lean hypotheses state; ``high`` None:
     unbounded above."""
     index: int
@@ -390,7 +397,7 @@ class BetaRange:
 
 
 @dataclass(frozen=True)
-class BetaEither:
+class BetaEither(FixedHypothesis):
     """A hypothesis on both betas holding when any of its ``alternatives`` does (b2 > 0 unless b1 = 0)."""
     alternatives: tuple[BetaRange, ...]
 
@@ -405,7 +412,7 @@ class BetaEither:
 
 
 @dataclass(frozen=True)
-class BetaUniformStep:
+class BetaUniformStep(FixedHypothesis):
     """b1^2 < b2 or b2 = 0: Adam's step bounded uniformly in the step count (`adam_direction_bound` (a))."""
 
     def holds(self, betas: tuple[float, float]) -> bool:
@@ -418,7 +425,49 @@ class BetaUniformStep:
         return "(b1^2 < b2) ∨ (b2 = 0)"
 
 
-BetaHypothesis = BetaRange | BetaEither | BetaUniformStep
+@dataclass(frozen=True)
+class BetaPowerStep:
+    """b1 < b2^min(e, 1/2) or b2 = 0, at the step m^ / (v^ + eps)^e of gradient degree 1 - 2e (`power_direction_bound`):
+    bounded against the history's largest (e <= 1/2) or smallest (e >= 1/2) gradient uniformly in the step count."""
+    power: Fraction | None = None       # e, read from the transform (`at`); None: the claim's own variable
+
+    def at(self, transform) -> BetaPowerStep:
+        return replace(self, power=(1 - transform.entry(Mono.of(gradient=1), ONE, ONE).get("gradient")) / 2)
+
+    @property
+    def _exponent(self) -> Fraction:
+        return min(self.power, Fraction(1, 2))
+
+    def holds(self, betas: tuple[float, float]) -> bool:
+        b1, b2, e = Fraction(betas[0]), Fraction(betas[1]), self._exponent     # exact: b1 < b2^(p/q) iff b1^q < b2^p
+        return b2 == 0 or (b2 > 0 and (b1 < 0 or b1 ** e.denominator < b2 ** e.numerator))
+
+    def lean(self) -> str:
+        return "(b1 < b2 ^ min e (1 / 2) ∨ b2 = 0)"
+
+    def __str__(self) -> str:
+        return f"(b1 < b2^({self._exponent})) ∨ (b2 = 0)"
+
+
+@dataclass(frozen=True)
+class BetaSlowStep:
+    """c^2 < b2 with c the slow EMA's beta3 (`ademamix_slow_moment`): the slow term bounded uniformly in the step count."""
+    slow: Callable[[float], float] | None = None    # b1 -> the executed beta3, read from the transform (`at`)
+
+    def at(self, transform) -> BetaSlowStep:
+        return replace(self, slow=transform.slow_beta)
+
+    def holds(self, betas: tuple[float, float]) -> bool:
+        return Fraction(self.slow(betas[0])) ** 2 < Fraction(betas[1])        # exact, as the core compares
+
+    def lean(self) -> str:
+        return "c ^ 2 < b"
+
+    def __str__(self) -> str:
+        return "beta3^2 < b2 (beta3: the slow EMA's beta)"
+
+
+BetaHypothesis = BetaRange | BetaEither | BetaUniformStep | BetaPowerStep | BetaSlowStep
 
 
 def beta_hypotheses(hypotheses: tuple[BetaHypothesis, ...]) -> str:
