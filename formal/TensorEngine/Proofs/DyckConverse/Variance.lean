@@ -15,31 +15,31 @@ variable {ι : Type} [Fintype ι] {d e m : ℕ} {f g : (ι → ℝ) → ℝ}
 variable {X Y : Fin m → (ι → ℝ) → ℝ}
 
 /-- Discard off-diagonal Wick crossings. -/
-lemma diagonal (h : ∀ i, PosPoly d (X i)) :
+lemma variance_diagonal (h : ∀ i, PosPoly d (X i)) :
     ∑ i, Var[X i; stdG ι] ≤ Var[fun x => ∑ i, X i x; stdG ι] := by
-  rw [variance_fun_sum fun i => (h i).lp]
+  rw [variance_fun_sum fun i => (h i).memLp_two]
   refine sum_le_sum fun i _ => ?_
-  rw [← covariance_self (h i).lp.aemeasurable]
+  rw [← covariance_self (h i).memLp_two.aemeasurable]
   exact single_le_sum (fun j _ => (h i).cov_nonneg (h j)) (mem_univ i)
 
 /-- The two Wick crossings of a centred factor yield twice the squared mean of the product. -/
 lemma two_crossings (hf : PosPoly d f) (hg : PosPoly e g) (h0 : (∫ x, f x ∂stdG ι) = 0) :
     2 * (∫ x, f x * g x ∂stdG ι)^2 ≤ Var[fun x => f x * g x; stdG ι] := by
-  have h := hf.cross hg hf hg
-  rw [covariance_eq_sub hf.lp hf.lp, covariance_eq_sub hf.lp hg.lp, h0, zero_mul,
-    zero_mul, sub_zero, sub_zero, covariance_self (hf.mul hg).lp.aemeasurable] at h
-  have hc := pow_le_pow_left₀ (hf.mul hg).integral_nonneg (DepthRay.integral_mul_le_sqrt hf.lp hg.lp) 2
+  have h := hf.cov_products hg hf hg
+  rw [covariance_eq_sub hf.memLp_two hf.memLp_two, covariance_eq_sub hf.memLp_two hg.memLp_two, h0, zero_mul,
+    zero_mul, sub_zero, sub_zero, covariance_self (hf.mul hg).memLp_two.aemeasurable] at h
+  have hc := pow_le_pow_left₀ (hf.mul hg).integral_nonneg (DepthRay.integral_mul_le_sqrt hf.memLp_two hg.memLp_two) 2
   rw [mul_pow, Real.sq_sqrt hf.sq.integral_nonneg, Real.sq_sqrt hg.sq.integral_nonneg] at hc
   simp only [Pi.mul_apply, mul_comm (g _) (f _), ← pow_two] at h
   linarith only [h,hc]
 
 /-- Cut a scalar polynomial at a window of m centred coordinates, with arbitrary positive polynomial weights. -/
-lemma cut (hx : ∀ i, PosPoly d (X i)) (hy : ∀ i, PosPoly e (Y i))
+lemma variance_cut (hx : ∀ i, PosPoly d (X i)) (hy : ∀ i, PosPoly e (Y i))
     (h0 : ∀ i, (∫ x, X i x ∂stdG ι) = 0) :
     2 * (∫ x, ∑ i, X i x * Y i x ∂stdG ι)^2 / m ≤
       Var[fun x => ∑ i, X i x * Y i x; stdG ι] := by
   rw [integral_finsetSum _ fun i _ => ((hx i).mul (hy i)).integrable]
-  refine le_trans ?_ (diagonal fun i => (hx i).mul (hy i))
+  refine le_trans ?_ (variance_diagonal fun i => (hx i).mul (hy i))
   refine le_trans ?_ (sum_le_sum (s := univ) fun i _ => (hx i).two_crossings (hy i) (h0 i))
   rw [← Finset.mul_sum, mul_div_assoc]
   apply mul_le_mul_of_nonneg_left _ (by norm_num)
@@ -78,8 +78,8 @@ lemma avg_power (hm : 0 < m) (h : ∀ i, PosPoly d (X i)) {b : ℝ} (hb : 0 ≤ 
 /-- A power test retains the variance of one copy multiplied by the other copies' second moments. -/
 lemma power_floor (hf : PosPoly d f) (p : ℕ) :
     Var[f; stdG ι] * (∫ x, (f x ^ 2)^p ∂stdG ι) ≤ Var[fun x => f x ^ (p+1); stdG ι] := by
-  have h := hf.cross_one (hf.power p) hf (hf.power p)
-  rw [covariance_self hf.lp.aemeasurable, covariance_self (hf.mul (hf.power p)).lp.aemeasurable] at h
+  have h := hf.cov_products_one (hf.power p) hf (hf.power p)
+  rw [covariance_self hf.memLp_two.aemeasurable, covariance_self (hf.mul (hf.power p)).memLp_two.aemeasurable] at h
   simpa only [← pow_two, ← pow_mul, mul_comm p 2, pow_succ' _ p] using h
 
 lemma readout_floor (hm : 0 < m) (h : ∀ i, PosPoly d (X i)) {a b : ℝ} (ha : 0 ≤ a)
@@ -90,7 +90,7 @@ lemma readout_floor (hm : 0 < m) (h : ∀ i, PosPoly d (X i)) {a b : ℝ} (ha : 
   rw [variance_const_mul]
   have hi (i) : a * (∫ x, (X i x ^ 2)^p ∂stdG ι) ≤ Var[fun x => X i x ^ (p+1); stdG ι] :=
     (mul_le_mul_of_nonneg_right (hv i) ((h i).sq.power p).integral_nonneg).trans ((h i).power_floor p)
-  have hs := (sum_le_sum (s := univ) fun i _ => hi i).trans (diagonal fun i => (h i).power (p+1))
+  have hs := (sum_le_sum (s := univ) fun i _ => hi i).trans (variance_diagonal fun i => (h i).power (p+1))
   rw [← Finset.mul_sum] at hs
   refine le_trans ?_ (mul_le_mul_of_nonneg_left hs (sq_nonneg _))
   refine le_trans (div_le_div_of_nonneg_right (mul_le_mul_of_nonneg_left

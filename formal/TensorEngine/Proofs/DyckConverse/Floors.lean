@@ -17,7 +17,7 @@ private lemma terminal {a b : ℝ} (l : List ℕ) (c : C) (p : ℕ) (ha : 0 ≤ 
     (hl : b ≤ ∫ W, moment n c (output U n l) 2 W ∂law M n) :
     a * b^p / n.1 c ≤ Var[moment n c (output U n l) (p+1); law M n] := by
   rw [moment_integral n (output_poly U n _)] at hl
-  exact PosPoly.readout_floor (X := crop n c (output U n l)) (n.2 _)
+  exact PosPoly.readout_floor (X := windowRows n c (output U n l)) (n.2 _)
     (fun _ => output_poly U n _ _) ha (fun _ => hv _) hb hl p
 
 /-- At the closing class one copy supplies the ladder and the remaining p copies supply the gain. -/

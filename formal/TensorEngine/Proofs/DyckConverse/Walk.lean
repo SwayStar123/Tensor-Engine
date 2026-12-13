@@ -22,8 +22,6 @@ namespace Dyck
 
 variable (n : PosProfile C)
 
-abbrev law (M : ℕ) (n : PosProfile C) := matsLaw M (Width n)
-
 def output (l : List ℕ) : WalkRow M n := walk U n l fun _ _ => 1
 
 lemma output_poly (l : List ℕ) (i) : PosPoly l.length (output U n l i) := by
@@ -32,10 +30,8 @@ lemma output_poly (l : List ℕ) (i) : PosPoly l.length (output U n l i) := by
 lemma output_append (s t : List ℕ) :
     output U n (s ++ t) = walk U n t (output U n s) := walk_append U n s t _
 
-def crop (c : C) (X : WalkRow M n) (i : Fin (n.1 c)) := X (Fin.castLE (le_outerWidth n.1 c) i)
-
 def moment (c : C) (X : WalkRow M n) (p : ℕ) (W : Draw M n) :=
-  (n.1 c : ℝ)⁻¹ * ∑ i, crop n c X i W ^ p
+  (n.1 c : ℝ)⁻¹ * ∑ i, windowRows n c X i W ^ p
 
 omit [DecidableEq C] [Nonempty C] in
 lemma moment_poly {d} {X : WalkRow M n} (h : ∀ i, PosPoly d (X i)) (c : C) (p : ℕ) :
@@ -44,8 +40,8 @@ lemma moment_poly {d} {X : WalkRow M n} (h : ∀ i, PosPoly d (X i)) (c : C) (p 
 
 omit [DecidableEq C] [Nonempty C] in
 lemma moment_integral {d} {X : WalkRow M n} (h : ∀ i, PosPoly d (X i)) (c : C) (p : ℕ) :
-    (∫ W, moment n c X p W ∂law M n) = (n.1 c : ℝ)⁻¹ * ∑ i, ∫ W, crop n c X i W ^ p ∂law M n := by
-  unfold moment crop
+    (∫ W, moment n c X p W ∂law M n) = (n.1 c : ℝ)⁻¹ * ∑ i, ∫ W, windowRows n c X i W ^ p ∂law M n := by
+  unfold moment windowRows
   rw [integral_const_mul]
   congr 1
   exact integral_finsetSum _ fun i _ => ((h _).power p).integrable
@@ -100,12 +96,12 @@ lemma ladder {d} {X : WalkRow M n} (hx : ∀ i, PosPoly d (X i)) (a : ℕ) (i) :
   have hi (j : Fin (n.1 c)) : (∫ W, X (l j) W ^ 2 ∂law M n) ≤ Var[F j; law M n] := by
     let b := walkIndex U n a i (l j)
     have h : PosPoly 1 (fun W : Draw M n => W b) := by simpa using PosPoly.step b .one
-    have hh := h.cross_one (hx (l j)) h (hx (l j))
-    rw [cov_coord, ite_eq_left rfl, one_mul, covariance_self (h.mul (hx _)).lp.aemeasurable] at hh
+    have hh := h.cov_products_one (hx (l j)) h (hx (l j))
+    rw [cov_coord, ite_eq_left rfl, one_mul, covariance_self (h.mul (hx _)).memLp_two.aemeasurable] at hh
     simpa only [pow_two] using! hh
   unfold walkStep
   rw [moment_integral n hx, variance_const_mul, Real.sq_sqrt (by positivity)]
-  exact mul_le_mul_of_nonneg_left ((sum_le_sum (s := univ) fun j _ => hi j).trans (PosPoly.diagonal hF))
+  exact mul_le_mul_of_nonneg_left ((sum_le_sum (s := univ) fun j _ => hi j).trans (PosPoly.variance_diagonal hF))
     (by positivity)
 
 omit [DecidableEq C] [Nonempty C] in
@@ -113,8 +109,8 @@ lemma energy {d} {X : WalkRow M n} (hx : ∀ i, PosPoly d (X i)) (c : C) {b : �
     (h : ∀ i, b ≤ Var[X i; law M n]) :
     b ≤ ∫ W, moment n c X 2 W ∂law M n := by
   rw [moment_integral n hx]
-  have hi (i : Fin (n.1 c)) : b ≤ ∫ W, crop n c X i W ^ 2 ∂law M n :=
-    (h _).trans (variance_le_expectation_sq (hx _).lp.aestronglyMeasurable)
+  have hi (i : Fin (n.1 c)) : b ≤ ∫ W, windowRows n c X i W ^ 2 ∂law M n :=
+    (h _).trans (variance_le_expectation_sq (hx _).memLp_two.aestronglyMeasurable)
   have hs := sum_le_sum (s := univ) fun i _ => hi i
   rw [sum_const, card_univ, Fintype.card_fin, nsmul_eq_mul] at hs
   rwa [le_inv_mul_iff₀ (Nat.cast_pos.2 (n.2 c))]
@@ -123,7 +119,7 @@ lemma unit_floor (s : List ℕ) (a : ℕ) (i) : 1 ≤ Var[output U n (s ++ [a]) 
   induction s using List.reverseRecOn generalizing a i with
   | nil =>
     refine le_trans ?_ (ladder U n (output_poly U n []) a i)
-    simp [moment, crop, output, walk, (Nat.cast_pos (α := ℝ)).2 (n.2 _ ) |>.ne']
+    simp [moment, windowRows, output, walk, (Nat.cast_pos (α := ℝ)).2 (n.2 _ ) |>.ne']
   | append_singleton s b ih =>
     rw [output_append U n (s ++ [b])]
     exact (energy n (output_poly U n _) _ (ih b)).trans (ladder U n (output_poly U n _) a i)

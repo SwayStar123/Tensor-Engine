@@ -10,5 +10,6 @@ namespace TensorEngine
 #print axioms vardim_stein_downstream_converse_identity_holds
 #print axioms vardim_stein_moving_centre_converse_identity_holds
 #print axioms vardim_stein_inner_converse_identity_holds
+#print axioms vardim_stein_inner_witness
 
 end TensorEngine

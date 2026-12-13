@@ -33,20 +33,20 @@ private lemma split_output (s : List ℕ) (a : ℕ) (t : List ℕ) :
     ∃ B : Fin (n.1 (U.skeleton.inputClass a)) → WalkRow M n,
       (∀ j i, PosPoly (1+t.length) (B j i)) ∧
       ∀ i W, output U n (s ++ a :: t) i W =
-        ∑ j, crop n (U.skeleton.inputClass a) (output U n s) j W * B j i W := by
+        ∑ j, windowRows n (U.skeleton.inputClass a) (output U n s) j W * B j i W := by
   let c := U.skeleton.inputClass a
   let A (j : Fin (n.1 c)) (i : Fin (Width n)) (W : Draw M n) :=
     √((n.1 c : ℝ)⁻¹) * W (walkIndex U n a i (Fin.castLE (le_outerWidth n.1 c) j))
   have hA (j i) : PosPoly 1 (A j i) := by
     apply PosPoly.scale (Real.sqrt_nonneg _)
     simpa using PosPoly.step (walkIndex U n a i (Fin.castLE (le_outerWidth n.1 c) j)) .one
-  let X := crop n c (output U n s)
+  let X := windowRows n c (output U n s)
   have he : walkStep U n (output U n s) a = fun i W => ∑ j, X j W * A j i W := by
     funext i W
     unfold walkStep
     rw [Finset.mul_sum]
     refine sum_congr rfl fun j _ => ?_
-    dsimp only [A, X, crop, c]
+    dsimp only [A, X, windowRows, c]
     ring
   refine ⟨fun j => walk U n t (A j), fun j => walk_poly U n (hA j) t, ?_⟩
   rw [output_append]
@@ -60,7 +60,7 @@ private lemma split_moment (s : List ℕ) (a : ℕ) (t : List ℕ) (o : C) (p : 
     let c := U.skeleton.inputClass a
     ∃ Y : Fin (n.1 c) → Draw M n → ℝ, (∀ j, PosPoly (1+t.length+l.length*p) (Y j)) ∧
       moment n o (output U n l) (p+1) =
-        fun W => ∑ j, crop n c (output U n s) j W * Y j W := by
+        fun W => ∑ j, windowRows n c (output U n s) j W * Y j W := by
   intro l c
   obtain ⟨B,hB,he⟩ := split_output U n s a t
   let I := Fin.castLE (le_outerWidth n.1 o)
@@ -101,7 +101,7 @@ private lemma centred (r : ℕ) (s : List ℕ)
       change walkStep U n (output U n (r :: s)) a i _ = -walkStep U n (output U n (r :: s)) a i _
       simp only [walkStep, flipBlk_off W (hne _ _), h, mul_neg, sum_neg_distrib]
   have h := integral_map (μ := matsLaw M (Width n)) (flipBlk_mp b).measurable.aemeasurable
-    (output_poly U n (r :: s) i).diff.continuous.aestronglyMeasurable
+    (output_poly U n (r :: s) i).differentiable.continuous.aestronglyMeasurable
   rw [(flipBlk_mp b).map_eq] at h
   simp only [ho, integral_neg] at h
   exact eq_zero_of_neg_eq h.symm
@@ -153,7 +153,7 @@ lemma inner (T : Refocusing U k r)
   rw [hclass, h]
   refine le_trans (div_le_div_of_nonneg_right (mul_le_mul_of_nonneg_left
     (pow_le_pow_left₀ (pow_nonneg (monomial_pos U n T).le _) hm 2) (by norm_num)) (by positivity)) ?_
-  exact PosPoly.cut (X := crop n (U.skeleton.inputClass a) (output U n (s ++ [u])))
+  exact PosPoly.variance_cut (X := windowRows n (U.skeleton.inputClass a) (output U n (s ++ [u])))
     (fun _ => output_poly U n _ _) hY (fun _ => prefix_centred U n T hr he _)
 
 end Dyck

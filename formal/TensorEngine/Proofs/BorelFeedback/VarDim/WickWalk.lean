@@ -19,7 +19,13 @@ private def factorAt (a : ℕ) :=
 private lemma factor_pos (a : ℕ) : 0 < factorAt U n a :=
   Real.sqrt_pos.2 (div_pos (Nat.cast_pos.2 (n.2 _)) (Nat.cast_pos.2 (n.2 _)))
 
-private abbrev law (M : ℕ) (n : PosProfile C) := matsLaw M (Width n)
+abbrev Dyck.law (M : ℕ) (n : PosProfile C) := matsLaw M (Width n)
+
+open Dyck
+
+/-- Restrict a padded walk to the active rows without evaluating the matrix draw. -/
+abbrev Dyck.windowRows (c : C) (X : WalkRow M n) (i : Fin (n.1 c)) :=
+  X (Fin.castLE (le_outerWidth n.1 c) i)
 
 private lemma step_integral {x : WalkRow M n} {d e : ℕ} (hx : ∀ i, PosPoly d (x i))
     {f : Draw M n → ℝ} (hf : PosPoly e f) (a : ℕ) (i : Fin (Width n)) :
@@ -162,7 +168,8 @@ lemma refocusing_wick {k r : ℕ} (T : Refocusing U k r) (n : PosProfile C) :
   let y := walk U n T.chain x
   let d := n.1 (U.skeleton.outputClass k)
   let i₀ := Fin.castLE (le_outerWidth n.1 (U.skeleton.outputClass k))
-  have hi (j : Fin d) : T.monomial U n ≤ ∫ W, y (i₀ j) W ∂law M n := by
+  let z := windowRows n (U.skeleton.outputClass k) y
+  have hi (j : Fin d) : T.monomial U n ≤ ∫ W, z j W ∂law M n := by
     have hpos : 0 ≤ (T.derive.right.map (factorAt U n)).prod := by
       apply List.prod_nonneg
       intro a ha
@@ -174,13 +181,13 @@ lemma refocusing_wick {k r : ℕ} (T : Refocusing U k r) (n : PosProfile C) :
     change ((T.right.map (factorAt U n)).prod) ≤ _
     unfold Refocusing.right
     rw [List.map_append,List.map_singleton,List.prod_append,List.prod_singleton]
-    unfold y Refocusing.chain
+    unfold z windowRows y Refocusing.chain
     rw [walk_append]
     exact h
   obtain ⟨ho,_,hc⟩ := refocusing_chain_order U T
   rw [show T.chain = T.derive.chain ++ [k] from rfl,chain_average U n T.derive.chain ho hc]
-  change _ ≤ ∫ W, (d:ℝ)⁻¹ * ∑ i : Fin d, y (i₀ i) W ∂law M n
-  have hy (j : Fin d) : Integrable (y (i₀ j)) (law M n) := (walk_poly U n hx T.chain (i₀ j)).integrable
+  change _ ≤ ∫ W, (d:ℝ)⁻¹ * ∑ i : Fin d, z i W ∂law M n
+  have hy (j : Fin d) : Integrable (z j) (law M n) := (walk_poly U n hx T.chain (i₀ j)).integrable
   rw [integral_const_mul,integral_finsetSum _ (fun j _ => hy j)]
   refine le_trans ?_ (mul_le_mul_of_nonneg_left (Finset.sum_le_sum (s := Finset.univ)
     (fun j _ => hi j)) (by positivity : 0 ≤ (d:ℝ)⁻¹))

@@ -1,7 +1,6 @@
 import TensorEngine.Proofs.BorelFeedback.VarDim.DirectNecessity
 import TensorEngine.Proofs.DyckConverse.Cut
 import TensorEngine.Proofs.DyckConverse.Floors
-import TensorEngine.Proofs.DyckConverse.Signed
 
 open Filter MeasureTheory ProbabilityTheory
 open scoped ENNReal Topology Classical
@@ -32,30 +31,46 @@ private lemma unit_gain {m : ℕ} (hm : 0 < m) {b δ : ℝ} {p : ℕ}
   rw [← Real.rpow_mul_natCast (by positivity), Nat.cast_mul, Nat.cast_ofNat]
   exact (Real.rpow_one _).symm.le.trans (Real.rpow_le_rpow_of_exponent_le hm' (by linarith))
 
-private lemma failure (s : List ℕ) (a q : ℕ) (bad : PosProfile C → Prop)
+private lemma failure (s : List ℕ) (a : ℕ) (q : ℕ → ℕ) (c : C)
     (hc : (s ++ [a]).IsChain fun i j => i ∈ U.reads j)
-    (hv : ∀ n : PosProfile C, bad n →
-      1 ≤ Var[moment n (U.skeleton.outputClass a) (output U n (s ++ [a])) q; law M n]) :
+    (hv : ∀ (δ : ℝ) (p : ℕ), 1 ≤ 2 * δ * p → ∀ n : PosProfile C, (n.1 c : ℝ)^δ ≤ T.monomial U n →
+      1 ≤ Var[moment n (U.skeleton.outputClass a) (output U n (s ++ [a])) (q p); law M n]) :
     ChainAdmissible U (s ++ [a]) a ∧
-    ∀ n : ℕ → PosProfile C, (∃ᶠ j in atTop, bad (n j)) → ∀ L : ℕ → ℝ,
-      ¬ Tendsto (fun j => matsLaw M (Width (n j))
-        {W | 1/2 ≤ |chainPower U (s ++ [a]) a q (n j) W - L j|}) atTop (𝓝 0) := by
+    ∀ (δ : ℝ) (p : ℕ), 1 ≤ 2 * δ * p →
+    (∀ n : PosProfile C, (n.1 c : ℝ)^δ ≤ T.monomial U n → ∀ L : ℝ,
+      ENNReal.ofReal ((3/4)^2 / 9^((s ++ [a]).length * q p)) ≤
+        law M n {W | 1/2 ≤ |chainPower U (s ++ [a]) a (q p) n W - L|}) ∧
+    ∀ n : ℕ → PosProfile C, (∃ᶠ j in atTop, ((n j).1 c : ℝ)^δ ≤ T.monomial U (n j)) → ∀ L : ℕ → ℝ,
+      ¬ Tendsto (fun j => law M (n j)
+        {W | 1/2 ≤ |chainPower U (s ++ [a]) a (q p) (n j) W - L j|}) atTop (𝓝 0) := by
   have ho : (s ++ [a]).Pairwise (· < ·) :=
     List.isChain_iff_pairwise.1 (hc.imp fun i j h => (U.causal j i h).1)
   refine ⟨chain_admissible U _ _ hc ho.nodup, ?_⟩
+  intro δ p hp
+  let d := (s ++ [a]).length * q p
+  have h (n : PosProfile C) (hn : (n.1 c : ℝ)^δ ≤ T.monomial U n) (L : ℝ) :
+      ENNReal.ofReal ((3/4)^2 / 9^d) ≤ law M n {W | 1/2 ≤ |chainPower U (s ++ [a]) a (q p) n W - L|} := by
+    rw [execution U _ _ _ _ hc]
+    have hf := moment_poly n (output_poly U n (s ++ [a])) (U.skeleton.outputClass a) (q p)
+    have hvar := hv δ p hp n hn
+    erw [← variance_sub_const hf.memLp_two.aestronglyMeasurable L] at hvar
+    refine hf.deviation L zero_lt_one ?_
+    rw [one_pow]
+    exact hvar.trans (variance_le_expectation_sq (hf.memLp_two.sub (memLp_const L)).aestronglyMeasurable)
+  refine ⟨h, ?_⟩
   intro n hn L ht
-  let d := (s ++ [a]).length * q
-  have hpos : 0 < ENNReal.ofReal ((1 - 1/4)^2 / 9^d) :=
-    ENNReal.ofReal_pos.mpr (div_pos (by norm_num) (by positivity))
+  have hpos : 0 < ENNReal.ofReal ((3/4)^2 / 9^d) := by positivity
   obtain ⟨j,hj,hlt⟩ := (hn.and_eventually (ht.eventually (gt_mem_nhds hpos))).exists
-  rw [execution U _ _ _ _ hc] at hlt
-  exact hlt.not_ge ((moment_poly (n j) (output_poly U (n j) (s ++ [a])) _ q).miss (hv _ hj) (L j))
+  exact hlt.not_ge (h _ hj (L j))
 
 /-- P479 Theorem 2b: the terminal power alone fails, even on a downstream read path with reuse. -/
 theorem vardim_stein_downstream_converse
-    (t : List ℕ) (a : ℕ) (hc : (k :: (t ++ [a])).IsChain fun i j => i ∈ U.reads j)
-    (δ : ℝ) (p : ℕ) (hp : 1 ≤ 2 * δ * p) :
+    (t : List ℕ) (a : ℕ) (hc : (k :: (t ++ [a])).IsChain fun i j => i ∈ U.reads j) :
     ChainAdmissible U ((T.chain ++ t) ++ [a]) a ∧
+    ∀ (δ : ℝ) (p : ℕ), 1 ≤ 2 * δ * p →
+    (∀ n : PosProfile C, (n.1 (U.skeleton.outputClass a) : ℝ)^δ ≤ T.monomial U n → ∀ L : ℝ,
+      ENNReal.ofReal ((3/4)^2 / 9^(((T.chain ++ t) ++ [a]).length * p)) ≤
+        matsLaw M (Width n) {W | 1/2 ≤ |chainPower U ((T.chain ++ t) ++ [a]) a p n W - L|}) ∧
     ∀ n : ℕ → PosProfile C, (∃ᶠ j in atTop,
       ((n j).1 (U.skeleton.outputClass a) : ℝ)^δ ≤ T.monomial U (n j)) → ∀ L : ℕ → ℝ,
       ¬ Tendsto (fun j => matsLaw M (Width (n j))
@@ -64,39 +79,45 @@ theorem vardim_stein_downstream_converse
     simpa only [Refocusing.chain, List.append_assoc] using
       List.IsChain.append_overlap (l₁ := T.derive.chain) (l₂ := [k]) (l₃ := t ++ [a])
         (refocusing_chain_order U T).2.2 hc (by simp)
-  refine failure U (T.chain ++ t) a p
-    (fun n => (n.1 (U.skeleton.outputClass a) : ℝ)^δ ≤ T.monomial U n) h ?_
-  intro n hn
+  refine failure U T (T.chain ++ t) a id (U.skeleton.outputClass a) h ?_
+  intro δ p hp n hn
   have hpos : 0 < p := Nat.pos_of_ne_zero (by
     rintro rfl
     norm_num at hp)
   exact (unit_gain (n.2 _) hp hn).trans (downstream U n T t a p hpos hc)
 
 /-- P479 Theorem 2: the closing power fails without a bound on any proper subtree. -/
-theorem vardim_stein_moving_centre_converse (δ : ℝ) (p : ℕ) (hp : 1 ≤ 2 * δ * p) :
+theorem vardim_stein_moving_centre_converse :
     ChainAdmissible U T.chain k ∧
+    ∀ (δ : ℝ) (p : ℕ), 1 ≤ 2 * δ * p →
+    (∀ n : PosProfile C, (n.1 (U.skeleton.outputClass k) : ℝ)^δ ≤ T.monomial U n → ∀ L : ℝ,
+      ENNReal.ofReal ((3/4)^2 / 9^(T.chain.length * (p+1))) ≤
+        matsLaw M (Width n) {W | 1/2 ≤ |chainPower U T.chain k (p+1) n W - L|}) ∧
     ∀ n : ℕ → PosProfile C, (∃ᶠ j in atTop,
       ((n j).1 (U.skeleton.outputClass k) : ℝ)^δ ≤ T.monomial U (n j)) → ∀ L : ℕ → ℝ,
       ¬ Tendsto (fun j => matsLaw M (Width (n j))
         {W | 1/2 ≤ |chainPower U T.chain k (p+1) (n j) W - L j|}) atTop (𝓝 0) := by
-  refine failure U T.derive.chain k (p+1)
-    (fun n => (n.1 (U.skeleton.outputClass k) : ℝ)^δ ≤ T.monomial U n)
+  refine failure U T T.derive.chain k (· + 1) (U.skeleton.outputClass k)
     (refocusing_chain_order U T).2.2 ?_
-  exact fun n hn => (unit_gain (n.2 _) hp hn).trans (closing U n T p)
+  intro δ p hp n hn
+  exact (unit_gain (n.2 _) hp hn).trans (closing U n T p)
 
 /-- P479 Theorem 2c: any proper cut suffices, without comparing its width to the closing width. -/
 theorem vardim_stein_inner_converse
     (hr : ∀ j ∈ T.derive.chain.tail, U.skeleton.mat j ≠ U.skeleton.mat r)
-    (u : ℕ) (hu : u ∈ T.derive.chain) (δ : ℝ) (p : ℕ) (hp : 1 ≤ 2 * δ * p) :
+    (u : ℕ) (hu : u ∈ T.derive.chain) :
     ChainAdmissible U T.chain k ∧
+    ∀ (δ : ℝ) (p : ℕ), 1 ≤ 2 * δ * p →
+    (∀ n : PosProfile C, (n.1 (U.skeleton.outputClass u) : ℝ)^δ ≤ T.monomial U n → ∀ L : ℝ,
+      ENNReal.ofReal ((3/4)^2 / 9^(T.chain.length * p)) ≤
+        matsLaw M (Width n) {W | 1/2 ≤ |chainPower U T.chain k p n W - L|}) ∧
     ∀ n : ℕ → PosProfile C, (∃ᶠ j in atTop,
       ((n j).1 (U.skeleton.outputClass u) : ℝ)^δ ≤ T.monomial U (n j)) → ∀ L : ℕ → ℝ,
       ¬ Tendsto (fun j => matsLaw M (Width (n j))
         {W | 1/2 ≤ |chainPower U T.chain k p (n j) W - L j|}) atTop (𝓝 0) := by
-  refine failure U T.derive.chain k p
-    (fun n => (n.1 (U.skeleton.outputClass u) : ℝ)^δ ≤ T.monomial U n)
+  refine failure U T T.derive.chain k id (U.skeleton.outputClass u)
     (refocusing_chain_order U T).2.2 ?_
-  intro n hn
+  intro δ p hp n hn
   cases p with
   | zero => norm_num at hp
   | succ p =>

@@ -1195,7 +1195,7 @@ OUTSIDE_THE_DERIVATION = frozenset({
 
 # Includes proof-only areas whose claims, if any, are registered elsewhere.
 RESEARCH_AREA_REASONS = {
-    "DyckConverse": "moving-centre obstructions for VarDim refocusing chains (P479); no rule consumes them",
+    "DyckConverse": "VarDim transpose reuse: tracking limits under Gaussian init; research, not a shipped rule",
     "AttnBall": "the attention averaging's claims are handed to `Averaging`, which only checks their facts (`named`)",
     "SinkhornSensitivity": "the copy rule only checks the claim's fact; the claim is an upper bound (one-sided)",
     "ResidualLimit": "residual-stack limit research; the theorems that used its lemmas conclude upper bounds",
