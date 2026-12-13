@@ -196,7 +196,7 @@ def test_the_constants_come_from_the_core(monkeypatch):
     """act_abs of silu is the midpoint of the core's certified enclosure, which holds E|silu(z)| = E|z| / 2 (the
     symmetry `act_abs_mean` proves); act_rms of a leaky relu member is its decided second moment (1 + s^2) / 2. Without
     the core the closed forms and the generated quadrature table, checked by the core when built, answer."""
-    from tensor_engine.gauss_quad import act_abs_bound
+    from tensor_engine.gauss_quad import TOLERANCE, act_abs_bound
     exact = 1.3 * math.sqrt(2 / math.pi) / 2
     low, high = act_abs_bound("silu", 1.3)
     assert low <= Fraction(exact) <= high
@@ -206,4 +206,4 @@ def test_the_constants_come_from_the_core(monkeypatch):
     monkeypatch.setattr(core, "_LIB", None)
     assert constants.exact_second_moment(member) is None
     assert constants.act_rms(member, 2.0) == pytest.approx(2.0 * math.sqrt((1 + 0.04) / 2), rel=1e-12)
-    assert constants.act_abs("silu", 1.3) == pytest.approx(exact, rel=1e-12)     # the core-checked generated table
+    assert constants.act_abs("silu", 1.3) == pytest.approx(exact, rel=TOLERANCE)     # the table's certified midpoint
