@@ -183,7 +183,6 @@ private theorem momentFree_rowPivot_null (hφ : GenX.JointPL φ) (hm : GenX.Mome
     exact hWs (GenX.empPivot_eq_zero_of_rel mat tr σ φ psi0 Ws β (hβ n Ws))
   rw [he, measure_empty]
 
-set_option maxHeartbeats 1000000 in
 /-- The locally PL tests and moment-free pivots give all five new slots. -/
 private lemma momentFree_newRow (hφ : GenX.JointPL φ) (hm : GenX.MomentFree φ)
     {K k : ℕ} (hk : k < K) (ih : parameterRate mat tr σ φ I K k) :
@@ -205,59 +204,51 @@ private lemma momentFree_newRow (hφ : GenX.JointPL φ) (hm : GenX.MomentFree φ
       m.Pivot (fun n E => cholRec (cls mat tr) (G n E) u u) (cholRec (cls mat tr) S u u) := by
     refine or_iff_not_imp_left.mpr fun h => I.ideal.of_eq_zero fun n => ?_
     exact momentFree_rowPivot_null mat tr σ φ hφ hm hk hu (not_not.mp h) (n + 1)
-  have hi := GenX.locPL_inp_zGM mat tr σ φ hφ θs
-  have hL := m.chol (cls mat tr) G S (fun a b => avg ((hi a).mul (hi b))) k
-    (fun u hu _ => hp u hu.le) (.inr (hp k le_rfl))
   let dir (u : ℕ) (p : GenX.ParG k) (e : Fin k → ℝ) := sg (GenX.stG mat tr σ φ k p e) 1 u
   have hS := GenX.locPL_stGM mat tr σ φ hφ k θs
   have hD (u : ℕ) : LocPL (dir u) θs := locPL_sg hS 1 u
+  have noise (t : ℕ) : m.Cv (fun n E =>
+      (∑ i, dir t (T n E) (Fin.init (E i)) * E i (Fin.last k)) / n) 0 := by
+    have hd := (hD t).comp_lip (g := id) rfl (fun _ _ => le_rfl)
+      (r := fun e : Fin (k+1) → ℝ => Fin.init e) norm_init_sub_le norm_init_le
+    have h := locPL_mean_rootRate (θ := T)
+      (hd.mul (LocPL.of_pl (pseudoLipschitz_coord (Fin.last k))))
+      (rootRate_initCol (X := fun n E => ‖θ n E - θs‖) ih)
+    simp only [id_eq] at h
+    rw [integral_init_mul_last (hD t).continuous_at₀.measurable] at h
+    exact h
+  change ∀ t q, m.Cv (fun n E => GenX.newRowHat mat tr σ φ psi0 K k (T n E) E t q)
+    (GenX.newRowStar mat tr σ φ psi0 K k θs t q)
+  -- The remaining slot calculations use only the mode laws.
+  clear_value m
+  have hi := GenX.locPL_inp_zGM mat tr σ φ hφ θs
+  have hL := m.chol (cls mat tr) G S (fun a b => avg ((hi a).mul (hi b))) k
+    (fun u hu _ => hp u hu.le) (.inr (hp k le_rfl))
+  have masked (p : Prop) [Decidable p] {X : ∀ n, Rows n (k+1) → ℝ} {a : ℝ} (h : m.Cv X a) :
+      m.Cv (fun n E => if p then X n E else 0) (if p then a else 0) := by
+    by_cases hp : p
+    · simpa only [ite_eq_left hp] using h
+    · simpa only [ite_eq_right hp] using m.const 0
   intro t q
   fin_cases q
   · exact hL t
-  · change m.Cv (fun n E => if cls mat tr t = oppClass mat tr k then
-      (∑ i, dir t (T n E) (Fin.init (E i)) * E i (Fin.last k)) / n else 0) 0
-    by_cases ht : cls mat tr t = oppClass mat tr k
-    · simp only [ite_eq_left ht]
-      have hd := (hD t).comp_lip (g := id) rfl (fun _ _ => le_rfl)
-        (r := fun e : Fin (k+1) → ℝ => Fin.init e) norm_init_sub_le norm_init_le
-      have h := locPL_mean_rootRate (θ := T)
-        (hd.mul (LocPL.of_pl (pseudoLipschitz_coord (Fin.last k))))
-        (rootRate_initCol (X := fun n E => ‖θ n E - θs‖) ih)
-      simp only [id_eq] at h
-      rw [integral_init_mul_last (hD t).continuous_at₀.measurable] at h
-      exact h
-    · simpa only [ite_eq_right ht] using m.const 0
+  · have hn := masked (cls mat tr t = oppClass mat tr k) (noise t)
+    rw [ite_self] at hn
+    exact hn
   · let row (p : GenX.ParG k) (e : Fin k → ℝ) :=
       GenX.aRow mat tr p (GenX.stG mat tr σ φ k p e) (eg e) t
-    let F (p : GenX.ParG k) (e : Fin k → ℝ) :=
-      row p e * GenX.inpM σ φ p k k (GenX.zG mat tr σ φ k p e)
+    have ha : LocPL row θs :=
+      GenX.locPL_aRowM mat tr (P := id) (fun q a b => GenX.locPL_pgM (m := k) θs q a b)
+        hS (fun s => locPL_eg s) t
     let D (u : Fin k) (p : GenX.ParG k) (e : Fin k → ℝ) := row p e * dir u p e
     let U (u : Fin k) (n : ℕ) (E : Rows n (k+1)) :=
       if cls mat tr u = cls mat tr k then cholRec (cls mat tr) (G n E) k u * emp (D u) n E else 0
     let B (u : Fin k) := if cls mat tr u = cls mat tr k then cholRec (cls mat tr) S k u * pop (D u) else 0
-    change m.Cv (fun n E => if cls mat tr t = oppClass mat tr k then emp F n E - ∑ u, U u n E else 0)
-      (if cls mat tr t = oppClass mat tr k then pop F - ∑ u, B u else 0)
-    by_cases ht : cls mat tr t = oppClass mat tr k
-    · simp only [ite_eq_left ht]
-      have ha : LocPL row θs :=
-        GenX.locPL_aRowM mat tr (P := id) (fun q a b => GenX.locPL_pgM (m := k) θs q a b)
-          hS (fun s => locPL_eg s) t
-      refine m.sub (avg (ha.mul (hi k))) (m.sum (Z := U) (z := B) ?_)
-      intro u
-      by_cases hu : cls mat tr u = cls mat tr k
-      · simp only [U, B, ite_eq_left hu]
-        exact m.mul (hL u) (avg (ha.mul (hD u)))
-      · simpa only [U, B, ite_eq_right hu] using m.const 0
-    · simpa only [ite_eq_right ht] using m.const 0
-  · change m.Cv (fun n E => if (t : ℕ) = k ∧ usedLater mat K k then
-      (cholRec (cls mat tr) (G n E) k k)⁻¹ else 0)
-      (if (t : ℕ) = k ∧ usedLater mat K k then (cholRec (cls mat tr) S k k)⁻¹ else 0)
-    by_cases ht : (t : ℕ) = k ∧ usedLater mat K k
-    · simpa only [ite_eq_left ht] using m.inv (hL k) (hp k le_rfl)
-    · simpa only [ite_eq_right ht] using m.const 0
-  · change m.Cv (fun n E => if (t : ℕ) = k then emp (fun _ _ => 0) n E else 0)
-      (if (t : ℕ) = k then pop (fun _ _ => 0) else 0)
-    simpa only [emp, pop, Finset.sum_const_zero, zero_div, integral_zero, ite_self] using m.const 0
+    have hu (u : Fin k) : m.Cv (U u) (B u) :=
+      masked (cls mat tr u = cls mat tr k) (m.mul (hL u) (avg (ha.mul (hD u))))
+    exact masked (cls mat tr t = oppClass mat tr k) (m.sub (avg (ha.mul (hi k))) (m.sum hu))
+  · exact masked ((t : ℕ) = k ∧ usedLater mat K k) (m.inv (hL k) (hp k le_rfl))
+  · exact masked ((t : ℕ) = k) (avg (LocPL.const 0))
 
 /-- P74 §4, empirical parameters and their deterministic counterparts on the same innovations. -/
 theorem momentFree_parameters_rate (hφ : GenX.JointPL φ) (hm : GenX.MomentFree φ) (K : ℕ) :
