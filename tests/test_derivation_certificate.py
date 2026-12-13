@@ -141,6 +141,16 @@ def test_an_ops_own_premise_is_stated_for_that_op_only():
                 assert uses <= scoped[name] and None not in scoped[name], name
 
 
+def test_a_premise_refuted_at_its_op_is_not_stated_there():
+    """`Derivation.refuted_premises`: an op's own premise refuted at that op gets no `stated` line for it; its other
+    stating ops keep theirs."""
+    derivation, _ = _emitted()
+    line = f"stated {certificate.token(plants.FORWARD)} W_h1"
+    assert line in certificate._premise_lines(derivation)
+    lines = certificate._premise_lines(replace(derivation, refuted_premises=frozenset({("W_h1", plants.FORWARD)})))
+    assert line not in lines and f"stated {certificate.token(plants.FORWARD)} W_out" in lines
+
+
 def test_only_an_undecided_record_leaves_its_stated_premise_undecided():
     """`Decision.UNDECIDED` (the engine could not decide: the premise stays stated) emits no decided line; a failed
     record (refuted) emits one, which the core reads over the statement."""

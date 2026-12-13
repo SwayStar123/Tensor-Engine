@@ -339,6 +339,22 @@ def _gate_change_refused(report) -> bool:
                for why in report.rejected.values())
 
 
+@cache
+def _cropped_change(crop: bool) -> certificate.Report:
+    """A linear into the loss, through a crop (`spatial_transform`) or not: the crop's attained change is a lower replay
+    of its passthrough, which its table leaves unattained."""
+    g = Graph()
+    a = g.linear(g.input("x", g.dim("d", base_size=4), encoding="dense"), g.dim("w", width=1), "a")
+    b = g.linear(a, g.dim("o", base_size=4), "b")
+    g.loss(g.spatial_transform(b, "z", ("pad", (-1, 0), 0)) if crop else b)
+    return certificate.check([certificate.emit(lambda: derive_for(g, ADAM))[1][0]], certificate.DECIDED)[0]
+
+
+def _crop_refused(report) -> bool:
+    return bool(report.verdicts) and all(re.search(r"call \d+: passthrough dx0's reading is not shown attained$", v)
+                                         for v in report.verdicts.values())
+
+
 def _premises(drop: str = "", add: str = ""):
     """The certificate with the `stated` line ``drop`` (a premise, or a premise and its op) left out and the line
     ``add`` added."""
@@ -714,9 +730,6 @@ PLANTS = {
         Plant(lambda: _op("loss", "0", frozenset(), op=7), lambda: _op("loss", "1", frozenset(), op=7),
               fired=_uncertified(CLEAN, "update as attained, decided by the engine"), silent=_certified(CLEAN),
               core=True),
-        Plant(lambda: _forward("planted"), _forward,
-              fired=_uncertified("sigma[W_h1]", f"{FORWARD}, decided by the engine"),
-              silent=lambda r: FORWARD not in _verdict(r, "sigma[W_h1]"), core=True),
         # a failed decision (refuted at its op: `Decision.FAILED`) wins over the premise's statement
         Plant(lambda: _forward("failed"), _forward,
               fired=_uncertified("sigma[W_h1]", f"{FORWARD}, decided by the engine (failed), and listed stated"),
@@ -726,6 +739,9 @@ PLANTS = {
               fired=_uncertified("sigma[W_h1]", f"{FORWARD}, not stated for W_h1 (only for other ops)"),
               silent=lambda r: FORWARD not in _verdict(r, "sigma[W_h1]"), core=True),
         # an attained change's lower replay is shown attained on its READINGS rows' premises (the gate's)
+        # a lower replay's passthrough terms must be attained: a crop's change is not
+        Plant(lambda: _cropped_change(True), lambda: _cropped_change(False), fired=_crop_refused,
+              silent=lambda r: all(v == "certified" for v in r.verdicts.values()), core=True),
         Plant(lambda: _gate_checked(False), lambda: _gate_checked(True), fired=_gate_change_refused,
               silent=lambda r: not _gate_change_refused(r), core=True),
         # E1: a gain helper's claims rest on their premises (mlp's change rows read the propagation split; no step's

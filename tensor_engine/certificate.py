@@ -225,7 +225,8 @@ def _premise_lines(d) -> list[str]:
     scopes: dict = {}
     for op in d.graph.ops:
         for s in measurable.stated(op, facts, d.assumptions):
-            scopes.setdefault(s, []).append(op.output.name)
+            if (op.output.name, s.name) not in d.refuted_premises:      # refuted at its op: never stated there
+                scopes.setdefault(s, []).append(op.output.name)
     for name, held in d.param_stated.items():
         uses = [op.output.name for op in d.graph.ops if op.param is not None and op.param.name == name]
         for s in held:
