@@ -1903,15 +1903,20 @@ def _state_restored(model: nn.Module):
 
 
 def owned_inputs(inputs: tuple, module: nn.Module) -> tuple:
-    """``inputs`` on copies of their storages (views of one storage views of its copy), but those of ``module``'s
-    tensors: a run writing into its inputs leaves the caller's as they were. A tensor inside a container pytree cannot
-    flatten (a dataclass) is left as it is (no carrier holds such inputs: `input_signature`)."""
+    """``inputs`` on copies of their storages (views of one storage views of its copy, one tensor one copy), but those
+    of ``module``'s tensors: a run writing into its inputs leaves the caller's as they were. A tensor inside a
+    container pytree cannot flatten (a dataclass) is left as it is (no carrier holds such inputs: `input_signature`)."""
     kept = storages([*module.parameters(), *module.buffers()])
-    copies: dict = {}
+    copies, made = {}, {}
 
     def owned(x):
         if not isinstance(x, torch.Tensor):
             return x
+        if id(x) not in made:      # the inputs hold ``x``: its id is not reused meanwhile
+            made[id(x)] = copied(x)
+        return made[id(x)]
+
+    def copied(x):
         if type(x) not in (torch.Tensor, nn.Parameter) or x.layout != torch.strided or x.is_conj() or x.is_neg() \
                 or x.is_quantized:
             return x.detach().clone().requires_grad_(x.requires_grad)

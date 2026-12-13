@@ -214,8 +214,9 @@ def _traced_calls(module: torch.nn.Module, raw: fx.GraphModule, inputs: tuple, p
     ``points`` (an observed call's) making its value, an executor's giving its output (`_escaping`); and each point's
     arguments as `_Calls.leaves`."""
     calls, escaping, arguments = _Calls(), _escaping(raw, executors), {}
+    owned = owned_inputs(inputs, module)      # copied outside the observation, named as the inputs
     calls.bind(module)
-    calls.inputs(inputs)
+    calls.inputs(owned)
 
     class Run(fx.Interpreter):
         def run_node(self, node):
@@ -228,7 +229,6 @@ def _traced_calls(module: torch.nn.Module, raw: fx.GraphModule, inputs: tuple, p
             if node.name in escaping:
                 calls.mark(out, escaping[node.name])
             return out
-    owned = owned_inputs(inputs, module)      # copied outside the observation
     with torch.no_grad(), _state_restored(module), calls:
         Run(raw).run(*owned)
     return calls.made, arguments
