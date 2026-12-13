@@ -2701,3 +2701,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   its terms' largest as exact scale; non-lazy rows are imposed at every choice of the inputs' forms, a nondegenerate
   read takes the form largest at x*. gpt's `ln1_0` is covered (its rows now stop at `ln2_0`, past attention); a
   cancelling sum (x - x) no longer gets an exact scale.
+- **A lookup's delta replay is attained (2026-12-13, R0).** A sign update on a lookup's one-hot input is one term
+  (`sign_update_onehot`), so its `sign_update_coherence` roles are exact there (`oneHotUpdate`); a role reading the
+  change of an operand with none is absent; an acting rule's parts and emissions are classified by their route
+  (`directRoutes`). gpt's wte / wpe calls are attained; they now stop at `ownPaths` (their update's gradient path is
+  not shown attained), and the first blocker is `ln2_0`'s non-lazy row.
