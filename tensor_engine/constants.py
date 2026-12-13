@@ -129,12 +129,6 @@ def exact_second_moment(fn: str) -> Fraction | None:
     return moments[2] if holds_at_zero and len(moments) == 3 and not moments[0] and not moments[1] else None
 
 
-def _quadrature(g, r: float, points: tuple[float, ...]) -> float:
-    """E[g(r z)] for z ~ N(0, 1) by `gaussian_mean` at g's length scale 1 / r, panels split at g's kinks ``points`` (in
-    g's input)."""
-    return gaussian_mean(lambda z: g(r * z), feature=1.0 / r, breaks=tuple(x / r for x in points))
-
-
 def act_rms(fn: str, input_rms: float = 1.0) -> float:
     """RMS of fn(x) for x ~ N(0, input_rms^2): |r| sqrt(c) for a decided second moment E fn(x)^2 = c r^2
     (`exact_second_moment`), else `act_moment`'s square root."""
@@ -143,7 +137,7 @@ def act_rms(fn: str, input_rms: float = 1.0) -> float:
     return math.sqrt(act_moment(fn, 2, input_rms))
 
 
-MOMENT_TOLERANCE = 1e-4     # relative width of the certified activation moments the engine reads (`act_moment_range`)
+MOMENT_TOLERANCE = 1e-4     # relative width of certified Gaussian moments read by the engine
 
 
 def _checked(what: str, low: Fraction, high: Fraction, unit,
@@ -249,10 +243,18 @@ def correlation_midpoint(what: str, low, high) -> float:
     return float((low + high) / 2)
 
 
-def scalar_moments(label: str, f, input_rms: float, rho: float, points: tuple[float, ...] = (),
-                   ms: float | None = None) -> tuple[float, float]:
-    """RMS and `act_corr` of a vectorised scalar function ``f`` (``label`` names it in errors) not smooth at the inputs
-    ``points``, by `act_rms`'s quadrature unless its mean square ``ms`` is given."""
+def program_moments(what: str, b, slots, box, scale: float = 1.0) -> tuple[float, ...]:
+    """The checked midpoints of a Gaussian program's expectations, relative to each moment itself."""
+    from .gauss_quad import expectations
+    bounds = expectations(b, slots, scale, tolerance=MOMENT_TOLERANCE, box=box)
+    return tuple(_midpoint(_checked(f"{what} (slot {k})", *interval, 0))
+                 for k, interval in zip(slots, bounds, strict=True))
+
+
+def scalar_moments(label: str, f, input_rms: float, rho: float, program, points=()) -> tuple[float, float]:
+    """RMS and correlation of a scalar map. Only a nondegenerate Gaussian pair needs the executor f and kink
+    locations ``points`` for quadrature; one-dimensional expectations read the map's program."""
+    from .gauss_quad import ODD, Program, parities, rms_range
     if not -1.0 <= rho <= 1.0:
         raise ValueError(f"{label}: rho must be in [-1, 1], got {rho}")
     r = abs(input_rms)
@@ -261,11 +263,33 @@ def scalar_moments(label: str, f, input_rms: float, rho: float, points: tuple[fl
         if value == 0:
             raise DerivationError(f"{label}: the correlation is undefined at zero input RMS")
         return value, 1.0
-    if ms is None:
-        ms = _quadrature(lambda x: f(x) ** 2, r, points)
+
+    b = Program()
+    x = b.mul(b.param(0), b.var())
+    y = program(b, x)
+    box = (rms_range(r),)
+    what = f"{label} at input RMS {r:g}"
+
+    # Refine the second moment independently: its midpoint must not depend on rho.
+    def moment(name, slot):
+        value, = program_moments(f"{what}: {name}", b, [slot], box, r)
+        return value
+
+    ms = moment("second moment", b.sq(y))
     if ms == 0:
         raise DerivationError(f"{label}: the correlation is undefined: second moment zero")
-    return math.sqrt(ms), _act_corr_value(label, f, r, rho, points, ms)
+    if rho == 0:
+        odd = parities(tuple(b.instructions), (y,)) == (ODD,)
+        mean = 0.0 if odd else moment("mean", y)
+        corr = mean ** 2 / ms
+    elif rho == -1:
+        cross = b.mul(y, program(b, b.neg(x)))
+        corr = moment("reflected product", cross) / ms
+    elif rho == 1:
+        corr = 1.0
+    else:
+        corr = _act_corr_value(label, f, r, rho, points, ms)
+    return math.sqrt(ms), corr
 
 
 def _act_corr_value(label: str, g, r: float, rho: float, points: tuple[float, ...], norm: float,
@@ -274,15 +298,6 @@ def _act_corr_value(label: str, g, r: float, rho: float, points: tuple[float, ..
     w' = rho z + c W runs on panels around rho z of width min(c, 1 / r) split at g's kinks ``points`` (in g's
     input), so no panel straddles the kink line of the second factor; the outer panels resolve where it crosses one."""
     breaks = tuple(x / r for x in points)
-    mean = gaussian_mean(lambda z: g(r * z), feature=1.0 / r, breaks=breaks)
-    if rho == 0:
-        return mean ** 2 / norm
-    if rho == 1:
-        return 1.0
-    if rho == -1:
-        cross = gaussian_mean(lambda z: g(r * z) * g(-r * z), feature=1.0 / r, breaks=breaks)
-        return cross / norm
-
     conditional = math.sqrt(1.0 - rho * rho)
     # the inner integral moves across a kink b of the second factor within c / |rho| of z = b / rho: geometric edges
     # there resolve the crossing whatever c is

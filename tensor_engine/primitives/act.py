@@ -381,6 +381,10 @@ class Act(BaseValue, ConditionalMean, Primitive):
             return tails[0] if bounded(tails[0]) else None
         return tails[0]
 
+    def scalar_program(self, op, b, xs, ctx):
+        from ..gauss_quad import _activation
+        return _activation(executed(op), b, xs[0])
+
     def scalar_function(self, op):
         return ACTIVATIONS[op.attrs["fn"]].breakpoints
 

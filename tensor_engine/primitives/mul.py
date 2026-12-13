@@ -155,6 +155,9 @@ class Mul(Primitive):
         a, b = step.constants
         return (a * b).where((a != 0) & (b != 0), 0.0)
 
+    def scalar_program(self, op, b, xs, ctx):
+        return b.mul(*xs)
+
     def scalar_function(self, op):
         return ()
 

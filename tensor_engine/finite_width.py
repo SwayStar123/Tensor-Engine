@@ -19,15 +19,15 @@ from fractions import Fraction
 from functools import cached_property
 from typing import ClassVar, NamedTuple
 
-from scipy import integrate
-
 from . import crossover, primitives, provenance
 from .assumptions import Stated
 from .claims import SIGN_UPDATE_COHERENCE
+from .constants import program_moments
 from .crossover import BaseCount, Crossover
 from .effective_positions import EffectivePositions, routed
 from .errors import DerivationError, OpenBranchConstants, StraddledCrossover
 from .exponents import ONE, Mono, Scale, is_envelope, joint
+from .formats import floor_log2
 
 FIRST_STEP_SIGN_LAW = Stated(
     "first-step sign action law",
@@ -43,10 +43,34 @@ UNDECLARED = Stated("P_eff undeclared", "no input law (P_eff) is declared for th
                     "sign-coherence crossover is unlocated, so the rows resting on its update are undetermined")
 
 
-def _moment(f, u: float) -> float:
-    """E f(|Z|, u) over Z ~ N(0, 1), by quadrature."""
-    value, _ = integrate.quad(lambda z: f(z, u) * math.exp(-z * z / 2), 0, math.inf, epsabs=0, epsrel=1e-13)
-    return value * math.sqrt(2 / math.pi)
+def _damped_moments(u: float) -> tuple[float, float, float]:
+    """Change half-normal variable to x = u (exp(h(z)) - 1), so F = 1 - exp(-h) needs no reciprocal
+    (the core has no tail bound for 1/(|z| + u)). Weight by x' exp((z² - x²)/2).
+    For a = 2^e <= u the lower dyadic scale and n = max(0, -e), h = z/max(1,a) + 0.7 n tanh z
+    increases from 0 to infinity. For z >= 3, x >= z: exp(t) >= 1 + t and 0.7 tanh 3 > log 2,
+    so for a < 1, x >= a (2^n exp(z) - 1). Thus z² - x² <= 9 everywhere: write the exponent as
+    9/2 - |(9 + x² - z²)/2| to expose its upper bound to the core."""
+    from .gauss_quad import Program, rms_range
+    low, high = rms_range(u)
+    e = floor_log2(low)
+    n, scale = max(0, -e), 2 ** max(0, e)
+    # Normalise u below 1 and F above it: the core's precision is absolute.
+    box = ((low * 2 ** n, high * 2 ** n),)
+    b = Program()
+    z = b.abs(b.var())
+    h = b.scaled(Fraction(1, scale), z)
+    if n:
+        h = b.add(h, b.scaled(Fraction(7 * n, 10), b.tanh(z)))
+    one = b.rat(1)
+    x = b.mul(b.param(0), b.scaled(Fraction(1, 2 ** n), b.sub(b.exp(h), one)))
+    f = b.scaled(scale, b.sub(one, b.exp(b.neg(b.abs(h)))))
+    cap = b.rat(Fraction(9, 2))
+    gap = b.add(cap, b.scaled(Fraction(1, 2), b.sub(b.sq(x), b.sq(z))))
+    weight = b.mul(b.derivative(x, z), b.exp(b.add(cap, b.neg(b.abs(gap)))))
+    xf = b.mul(x, f)
+    slots = [b.mul(weight, v) for v in (xf, b.sq(f), b.sq(xf))]
+    m1, m2, m3 = program_moments(f"sign action at damping u = {u:g}", b, slots, box)
+    return m1 / scale, m2 / scale ** 2, m3 / scale ** 2
 
 
 class Onsets(NamedTuple):
@@ -77,9 +101,7 @@ class SignAction:
         """(m1, m2, m3) = (E[Z F], E[F^2], E[Z^2 F^2])."""
         if self.damping == 0:
             return math.sqrt(2 / math.pi), 1.0, 1.0
-        return (_moment(lambda z, u: z * z / (z + u), self.damping),
-                _moment(lambda z, u: (z / (z + u)) ** 2, self.damping),
-                _moment(lambda z, u: z ** 4 / (z + u) ** 2, self.damping))
+        return _damped_moments(self.damping)
 
     @property
     def coherent(self) -> float:

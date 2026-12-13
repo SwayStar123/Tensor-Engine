@@ -200,6 +200,9 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
         out = self.run(op, [c.nan_to_num(0.0)], None, step.ctx).where(c.isfinite(), float("nan"))
         return out.where(_multiplier(self, op, step) != 0, 0.0)
 
+    def scalar_program(self, op, b, xs, ctx):
+        return b.scaled(ctx.factor(op), xs[0])
+
     def scalar_function(self, op):
         return None if "buffer" in op.attrs or "table_value" in op.attrs else ()
 

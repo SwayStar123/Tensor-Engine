@@ -92,9 +92,11 @@ def test_onsets_invert_the_two_term_law():
     assert 1 - secant(a, n * (1 - step), n * (1 + step)) == pytest.approx(tol, rel=1e-6)
 
 
-def test_a_damped_first_adam_step_reads_p300_10():
-    """u = eps / sqrt(Var G) > 0: A^2 = n D + n (n - 1) C from (10)'s three moments, by an independent quadrature; the
-    sign limit is u = 0 and no overlap gives no meeting."""
+def test_a_damped_first_adam_step_reads_p300_10(monkeypatch):
+    """u = eps / sqrt(Var G) > 0: A^2 = n D + n (n - 1) C from (10)'s moments. The changed-variable program's
+    enclosures contain the direct integrals, and the step reads their midpoints."""
+    from tests.quadrature import certified_reads
+    bounds = certified_reads(monkeypatch)
     u, p = 0.5, 170.5
     a = law(p, u)
 
@@ -102,7 +104,10 @@ def test_a_damped_first_adam_step_reads_p300_10():
         return integrate.quad(lambda z: f(z) * math.exp(-z * z / 2) / math.sqrt(2 * math.pi), -math.inf, math.inf,
                               epsabs=0, epsrel=1e-12)[0]
     step = lambda z: z / (abs(z) + u)                                           # noqa: E731
-    zf, f2, z2f2 = mean(lambda z: z * step(z)), mean(lambda z: step(z) ** 2), mean(lambda z: (z * step(z)) ** 2)
+    direct = mean(lambda z: z * step(z)), mean(lambda z: step(z) ** 2), mean(lambda z: (z * step(z)) ** 2)
+    assert a.moments == tuple(float((lo + hi) / 2) for lo, hi in bounds)
+    assert all(lo <= value <= hi for value, (lo, hi) in zip(direct, bounds, strict=True))
+    zf, f2, z2f2 = a.moments
     c, d = zf ** 2 / p, (1 - 1 / p) * f2 + z2f2 / p
     for n in (4, 300, 5000):
         assert a.action_sq(n) == pytest.approx(n * d + n * (n - 1) * c, rel=1e-10)

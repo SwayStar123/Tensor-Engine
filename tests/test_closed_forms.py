@@ -133,15 +133,16 @@ def test_closed_kernels_match_nested_quadrature(fn, derivative):
 @pytest.mark.parametrize("fn", PIECEWISE)
 @pytest.mark.parametrize("r", [0.3, 1.0, 4.0])
 def test_kink_aligned_quadrature_matches_closed_kernels(fn, r):
-    """The quadrature that serves activations without a closed form (`constants.scalar_moments`), its panels aligned
+    """The 2-D scalar-map quadrature (`constants._act_corr_value`), its panels aligned
     with the moving kink line, agrees with the closed kernels up to |rho| = 0.99999 (it was ~1e-3 off for relu' with
     panels straddling the line)."""
     activation = ACTIVATIONS[fn]
     for derivative in (False, True):
         g = activation.derivative if derivative else activation.numpy
+        norm = (activation.gaussian.derivative() if derivative else activation.gaussian).moment(2, r * r)
         for rho in (-0.99999, -0.9, 0.3, 0.95, 0.99999):
             exact = float(constants.act_corr_map(fn, r, derivative)(rho))
-            assert constants.scalar_moments(fn, g, r, rho, activation.breakpoints)[1] == pytest.approx(
+            assert constants._act_corr_value(fn, g, r, rho, activation.breakpoints, norm) == pytest.approx(
                 exact, abs=2e-13), (derivative, rho)
 
 

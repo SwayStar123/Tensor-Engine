@@ -207,8 +207,10 @@ def test_a_stacked_optimizer_state_has_no_adam_metric():
 
 
 @pytest.mark.parametrize("call, message", [
-    (lambda c, f: c.scalar_moments("f", f, 0.0, 0.5), "f: the correlation is undefined at zero input RMS"),
-    (lambda c, f: c.scalar_moments("f", f, 1.0, 0.5), "f: the correlation is undefined: second moment zero"),
+    (lambda c, f: c.scalar_moments("f", f, 0.0, 0.5, lambda b, x: b.rat(0)),
+     "f: the correlation is undefined at zero input RMS"),
+    (lambda c, f: c.scalar_moments("f", f, 1.0, 0.5, lambda b, x: b.rat(0)),
+     "f: the correlation is undefined: second moment zero"),
     (lambda c, f: c.act_corr_map("relu", 0.0, derivative=True)(0.5),
      "act_corr_map is undefined for relu at zero input RMS"),
     (lambda c, f: c.act_corr_map("abs", 1e-200, derivative=True)(0.5),
