@@ -87,4 +87,86 @@ lemma nogoPlus_run (n : ℕ) : ∀ᵐ W ∂matsLaw 3 n, (nogoPlus.withInput nogo
   · change nogoZero.X j _ i = nogoPlus.X j _ i
     rw [nogo_X_early (by omega), nogo_X_early (by omega)]
 
+lemma nogoPlus_success :
+    (∀ F : Row 3 × Row 2 → ℝ, H1 (nogoPlus.pop 3).law (nogoPlus.pop 3).θ F →
+      TestRate nogoPlus (fun _ => Set.univ) F ∧ ScalarRate nogoPlus (fun _ => Set.univ) ∧
+        ASLimit.{u} nogoPlus F) ∧
+    ∀ g : Row 3 → ℝ, Measurable g → PolyBounded g →
+      TestRate nogoPlus (fun _ => Set.univ) (fun x => g x.1) ∧
+        ScalarRate nogoPlus (fun _ => Set.univ) ∧ ASLimit.{u} nogoPlus (fun x => g x.1) := by
+  have hc := borel_feedback_constant.{u} nogoZero_constantHyp
+  have key (F : Row 3 × Row 2 → ℝ) :
+      (TestRate nogoZero (fun _ => Set.univ) F ∧ ScalarRate nogoZero (fun _ => Set.univ) ∧
+        ASLimit.{u} nogoZero F) →
+      TestRate nogoPlus (fun _ => Set.univ) F ∧ ScalarRate nogoPlus (fun _ => Set.univ) ∧
+        ASLimit.{u} nogoPlus F := fun h =>
+    ⟨(testRate_withInput nogoPlus_run nogoPlus_pop _ F).1 h.1,
+      (scalarRate_withInput nogoPlus_run nogoPlus_pop _).1 h.2.1,
+      (asLimit_withInput.{u} nogoPlus_run nogoPlus_pop F).1 h.2.2⟩
+  refine ⟨fun F hF => key F (hc.1 F ?_), fun g hg hp => key _ (hc.2 g hg hp)⟩
+  rw [show nogoZero.pop 3 = nogoPlus.pop 3 from nogoPlus_pop]
+  exact hF
+
+/-! ### The independent column fails -/
+
+lemma not_fastRate_of_one_le {a : ℕ → ℝ≥0∞} (h : ∀ n, 1 ≤ n → 1 ≤ a n) : ¬ FastRate a := by
+  intro hf
+  obtain ⟨C, hC, hb⟩ := hf 1
+  obtain ⟨m, hm⟩ := ENNReal.exists_nat_gt hC
+  have h1 := (h (m + 1) (by omega)).trans (hb (m + 1) (by omega))
+  rw [ENNReal.le_div_iff_mul_le (Or.inl (by simp)) (Or.inl (by simp)), one_mul, pow_one] at h1
+  have : ((m + 1 : ℕ) : ℝ≥0∞) ≤ C := h1
+  exact absurd (hm.trans_le (by exact_mod_cast Nat.le_succ m)) (not_lt.2 this)
+
+lemma nogoMinus_exec {n : ℕ} (hn : 0 < n) : ∀ᵐ W ∂matsLaw 3 n, ∀ i, nogoMinus.run n 3 W i 2 ≠ 0 := by
+  have h2 : ∀ᵐ W ∂matsLaw 3 n, ∀ i j, gaussianColumn 0 W i ≠ gaussianColumn 1 W j :=
+    ae_all_iff.2 fun i => ae_all_iff.2 fun j => ae_column_ne hn (by decide) i j
+  have h4 : ∀ᵐ W ∂matsLaw 3 n, ∀ i, gaussianColumn 2 W i ≠ 0 :=
+    ae_all_iff.2 fun i => ae_column_entry_ne_zero 2 i
+  filter_upwards [gaussianColumn_injective_ae (M := 3) (n := n) 1, h2, h4,
+    gaussianColumn_mean_ne_zero (M := 3) (n := n) 1 hn] with W hinj h2 h4 hm i
+  rw [nogo_run_three (c := 1) (g := nogoGate) (w := 1) rfl (by omega) W i]
+  have hgate (j : Fin n) : nogoGate (gaussianColumn 0 W j) (avg (gaussianColumn 1 W))
+      (sampleCode (gaussianColumn 1 W)) = avg (gaussianColumn 1 W) := by
+    unfold nogoGate
+    rw [if_neg]
+    rw [decoded_sampleCode hn hinj]
+    rintro ⟨k, hk⟩
+    exact h2 j k hk.symm
+  simp only [hgate]
+  have hsum : (1 / Real.sqrt n) * ∑ j, W (2, i, j) * avg (gaussianColumn 1 W) =
+      avg (gaussianColumn 1 W) * gaussianColumn 2 W i := by
+    rw [← Finset.sum_mul]
+    unfold gaussianColumn
+    ring
+  rw [hsum]
+  exact mul_ne_zero hm (h4 i)
+
+lemma nogoMinus_center : nogoMinus.center nogoTest = 0 := by
+  have h := nogo_pop_three_last (c := 1) (g := nogoGate) (by omega) measurable_nogoGate nogoGate_zero
+  unfold Program.center
+  calc (∫ x, nogoTest (x, (nogoMinus.pop 3).θ) ∂(nogoMinus.pop 3).law) = ∫ _ : Row 3, (0 : ℝ) ∂(nogoMinus.pop 3).law :=
+        integral_congr_ae (by filter_upwards [h] with x hx; simp [nogoTest, hx])
+    _ = 0 := integral_zero _ _
+
+lemma nogoMinus_stat {n : ℕ} (hn : 0 < n) :
+    ∀ᵐ W ∂matsLaw 3 n, nogoMinus.stat nogoTest (nogoMinus.run n 3 W) = 1 := by
+  filter_upwards [nogoMinus_exec hn] with W hW
+  unfold Program.stat
+  rw [show (fun i => nogoTest ((nogoMinus.run n 3 W) i, nogoMinus.evalScalars (nogoMinus.run n 3 W))) =
+    fun _ => 1 from funext fun i => by simp [nogoTest, hW i]]
+  exact Programs.Measurable.winAvg_const hn le_rfl 1
+
+lemma nogoMinus_not_testRate : ¬ TestRate nogoMinus (fun _ => Set.univ) nogoTest := by
+  intro h
+  have h' := h (1 / 2) (by norm_num)
+  unfold Program.badRate at h'
+  refine not_fastRate_of_one_le (fun n hn => ?_) h'
+  calc (1 : ℝ≥0∞) = matsLaw 3 n Set.univ := measure_univ.symm
+    _ ≤ _ := measure_mono_ae (by
+      filter_upwards [nogoMinus_stat hn] with W hW _
+      simp only [Set.mem_preimage, Set.mem_inter_iff, Set.mem_univ, true_and, Set.mem_setOf_eq,
+        hW, nogoMinus_center]
+      norm_num)
+
 end TensorEngine.BorelFeedback
