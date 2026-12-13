@@ -20,9 +20,20 @@ lemma gaussian_density_transfer {m m' : ℝ} {σ2 σ2' : ℝ≥0} (h : σ2 ≠ 0
   simp only [smul_eq_mul, hρ]
   ring
 
-/-- Cauchy-Schwarz for a probability measure. -/
+/-- Cauchy-Schwarz for square integrable functions. -/
 lemma integral_mul_le_sqrt {μ : Measure ℝ} {f g : ℝ → ℝ} (hf : MemLp f 2 μ) (hg : MemLp g 2 μ) :
     |∫ x, f x * g x ∂μ| ≤ √(∫ x, f x ^ 2 ∂μ) * √(∫ x, g x ^ 2 ∂μ) := by
-  sorry
+  have hfa : MemLp (fun x => |f x|) (ENNReal.ofReal 2) μ := by simpa using hf.abs
+  have hga : MemLp (fun x => |g x|) (ENNReal.ofReal 2) μ := by simpa using hg.abs
+  have h := integral_mul_le_Lp_mul_Lq_of_nonneg Real.HolderConjugate.two_two
+    (Filter.Eventually.of_forall fun x => abs_nonneg (f x))
+    (Filter.Eventually.of_forall fun x => abs_nonneg (g x)) hfa hga
+  calc |∫ x, f x * g x ∂μ| ≤ ∫ x, |f x * g x| ∂μ := abs_integral_le_integral_abs
+    _ = ∫ x, |f x| * |g x| ∂μ := by simp only [abs_mul]
+    _ ≤ _ := h
+    _ = _ := by
+      simp only [Real.rpow_two, sq_abs, one_div]
+      rw [Real.sqrt_eq_rpow, Real.sqrt_eq_rpow]
+      simp [one_div]
 
 end TensorEngine.WidthRegion
