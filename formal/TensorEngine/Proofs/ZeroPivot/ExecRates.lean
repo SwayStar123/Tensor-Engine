@@ -197,7 +197,8 @@ theorem failRate (h : Standing P K)
           refine (add_le_add_right ((measure_union_le _ _).trans
             (add_le_add_right (measure_union_le _ _) _)) _).trans ?_
           rw [hZ, zero_add]
-          exact add_le_add_right (add_le_add_right (measure_biUnion_finset_le _ _) _) _
+          gcongr
+          exact measure_biUnion_finset_le _ _
   · rw [if_pos (not_le.1 hn)]
     exact (prob_le_one).trans le_add_self
 
