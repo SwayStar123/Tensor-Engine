@@ -30,11 +30,15 @@ def answer (text : String) (whatIf : List String := []) : Except String String :
   return "\nsolve\n".intercalate ((chain cs).map fun s => "\n".intercalate (report s))
 
 /-- The overlap decision (`Core/Overlap.lean`) of a bound graph's `op`, `stream` and `var` lines: `<output> <P^1/2's
-    exponent|_> <collision|_>` for each op it decides. -/
+    exponent|_> <collision|_>` for each average it decides, `<output> <Gram's P^1/2|_> _` for each pairwise
+    contraction whose first operand's Gram it decides. -/
 def overlapAnswer (text : String) : Except String String := do
   let c ← parse text
   let render := fun (e : Option Exp) => (e.map Exp.toStr).getD "_"
-  pure ("\n".intercalate ((c.ops.zip c.overlaps).filterMap fun (g, d) => d.map fun d =>
-    s!"{Protocol.pctEncode g.out} {render d.overlap} {render d.collision}"))
+  let row := fun (g : GOp) (value floor : Option Exp) => s!"{Protocol.pctEncode g.out} {render value} {render floor}"
+  let averages := (c.ops.zip c.overlaps).filterMap fun (g, d) => d.map fun d => row g d.overlap d.collision
+  let pairs := (c.ops.zip (Overlap.grams (c.ops.map (·.overlapOp c)) c.streams)).filterMap fun (g, e) =>
+    e.map fun e => row g (some e) none
+  pure ("\n".intercalate (averages ++ pairs))
 
 end TensorEngine.Core.Cert

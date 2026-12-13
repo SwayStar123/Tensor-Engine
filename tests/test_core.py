@@ -208,7 +208,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert set(core.FALLBACKS) == {
         "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "at_least", "_combined", "ties",
         "zero_set", "parities", "separable", "structure", "update_rank", "time_class", "time_round",
-        "half_line_moments", "clock_reading", "filter_report", "reads",
+        "half_line_moments", "clock_reading", "filter_report", "reads", "overlaps",
     }
     pairs = list(product(_scales()[4:], repeat=2))
     built = [(core.scale_max(x, y), core.scale_add(x, y)) for x, y in pairs]
@@ -250,6 +250,9 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert gauss_quad.parities(("x",), (0, 0)) == (gauss_quad.UNKNOWN,) * 2
     assert separable.separable(transformer(), "W_up1") is False
     assert core.half_line_moments("pow relu 2") is None
+    assert core.overlaps("op 0") == {}
+    with pytest.raises(DerivationError, match=f"{core.UNAVAILABLE.name}: the score-value overlap"):
+        derive_for(transformer(), ADAM)
     assert {core.structure(d) for d in ("elementwise", "spectral _", "balanced 1 1")} == {Structure.ALIGNED}
     assert {core.update_rank(d) for d in ("spectral 1:1", "spectral exact", "balanced 1 2")} == {None}
     g = Graph()

@@ -6074,10 +6074,17 @@ def resolve_assumptions(graph: Graph, assumptions: Assumptions) -> Assumptions:
     _check_assumed_names(graph, assumptions)
     _check_sign_positions(graph, assumptions)
     coherent = set(rules.coherent_average_names(assumptions))
+    decided = core_overlaps(graph) if None in (assumptions.mean_collisions, assumptions.hidden_diagonals) else {}
+    if not core_available() and (readers := score_readers(graph)) and None in (
+            assumptions.mean_collisions, assumptions.across_overlaps):
+        raise DerivationError(f"{UNAVAILABLE.name}: the score-value overlap of {list(readers)} and its lookup's "
+                              "collision floor are decided in the core; supply across_overlaps and mean_collisions")
     if assumptions.mean_collisions is None:
-        decided = core_overlaps(graph)
         assumptions = replace(assumptions, mean_collisions=tuple(
             sorted((name, floor) for name, (_, floor) in decided.items() if floor is not None)))
+    if assumptions.hidden_diagonals is None:
+        from .primitives.keymask import derived_diagonals
+        assumptions = replace(assumptions, hidden_diagonals=derived_diagonals(graph, decided))
     if assumptions.across_overlaps is None:
         derived = tuple(entry for entry in across_overlaps(graph) if entry[0] in coherent)
         assumptions = replace(assumptions, across_overlaps=derived)
@@ -6266,6 +6273,8 @@ def _along_assumptions(assumptions: Assumptions, rates: dict[str, Fraction],
                        (name, along_scale(m, rates)) for name, m in assumptions.across_overlaps),
                    mean_collisions=None if assumptions.mean_collisions is None else tuple(
                        (name, along_scale(m, rates)) for name, m in assumptions.mean_collisions),
+                   hidden_diagonals=None if assumptions.hidden_diagonals is None else tuple(
+                       (name, along_scale(m, rates)) for name, m in assumptions.hidden_diagonals),
                    broadcast_means=means)
 
 

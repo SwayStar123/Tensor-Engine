@@ -1092,7 +1092,7 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
             else:
                 record(f"reads {a.name} and {b.name} as uncorrelated across positions at init, but both read "
                        f"{_names(shared)}: the products of their covariances across positions do not cancel", shared,
-                       across=True, overlap=core_overlaps(graph).get(op.output.name, (None, None))[0], **across)
+                       across=True, overlap=core_overlaps(graph, init).get(op.output.name, (None, None))[0], **across)
             gram.append(op.output.name)
         means = tuple(op.inputs[i] for i in dependence.means)
         read_coherent = any(c.op == op.output.name and c.growing for c in found)   # one coherent record per average
@@ -1161,9 +1161,10 @@ def score_readers(graph: Graph) -> tuple[str, ...]:
                  if (rule_set := of(graph.tensors[name].producer).rule_set) is not None and rule_set.reads_logits)
 
 
-def core_overlaps(graph: Graph) -> dict[str, tuple[Mono | None, Mono | None]]:
-    """The core's overlap decision for ``graph`` (`overlap.decide`), once per graph within a `memoized` scope."""
-    return once_in_scope("overlaps", id(graph), graph, lambda: decide(graph))
+def core_overlaps(graph: Graph, init: dict | None = None) -> dict[str, tuple[Mono | None, Mono | None]]:
+    """The core's overlap decision for ``graph`` (`overlap.decide`; ``init``: as for `init_provenance`), once per graph
+    and zero set within a `memoized` scope."""
+    return _cached("overlaps", graph, init, lambda given: decide(graph, zero_params(graph, given)))
 
 
 def across_overlaps(graph: Graph) -> tuple[tuple[str, Mono], ...]:

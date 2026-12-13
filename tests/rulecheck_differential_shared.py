@@ -2811,10 +2811,10 @@ def _attribute_accesses(active_reads):
     def snapshot(certificate):
         # a structural certificate the protocol carries in one field; its source mutations are checked by
         # tests/test_keymask_diagonal.py::test_hidden_diagonal_is_encoded_and_the_lean_rule_uses_it
-        def read(op):
+        def read(op, assumptions):
             saved, active_reads[0] = active_reads[0], None
             try:
-                return certificate(op)
+                return certificate(op, assumptions)
             finally:
                 active_reads[0] = saved
         return read
