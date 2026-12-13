@@ -289,6 +289,9 @@ def scalar_moments(label: str, f, input_rms: float, rho: float, program, points=
         corr = 1.0
     else:
         corr = _act_corr_value(label, f, r, rho, points, ms)
+    if not -1 <= corr <= 1:
+        raise DerivationError(f"{what}, rho {rho}: correlation {corr} outside [-1, 1] after normalising "
+                              "by the certified second moment's midpoint")
     return math.sqrt(ms), corr
 
 

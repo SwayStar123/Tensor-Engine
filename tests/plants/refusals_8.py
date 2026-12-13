@@ -262,6 +262,11 @@ def _scalar(r=1.0, rho=0.5, zero=False):
                                     lambda b, x: b.rat(0) if zero else b.tanh(x))
 
 
+def _invalid_correlation():
+    with mock.patch.object(constants, "_act_corr_value", return_value=1.00001):
+        return _scalar()
+
+
 NUMERICS = {
     "tensor_engine.constants:_correlation": (
         *guards(_closed_correlation, ("relu", 0.5), [("relu", 1.5)]),
@@ -276,7 +281,8 @@ NUMERICS = {
     "tensor_engine.constants:scalar_moments": (
         Plant(lambda: _scalar(rho=1.5), _scalar, raises=ValueError, core=True),
         Plant(lambda: _scalar(r=0), _scalar, raises=DerivationError, core=True),
-        Plant(lambda: _scalar(zero=True), _scalar, raises=DerivationError, core=True)),
+        Plant(lambda: _scalar(zero=True), _scalar, raises=DerivationError, core=True),
+        Plant(_invalid_correlation, _scalar, raises=DerivationError, core=True)),
     "tensor_engine.compounding:_block": guards(compounding._block, (STATISTIC,), [(replace(STATISTIC, mean=True),)],
                                                DerivationError),
     "tensor_engine.compounding:flushed_fraction": guards(
