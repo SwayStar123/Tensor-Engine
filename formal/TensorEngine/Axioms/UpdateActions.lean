@@ -9,6 +9,7 @@ namespace TensorEngine
 #print axioms bounded_matrix_action_identity_holds
 #print axioms muon_operator_norm_identity_holds
 #print axioms adam_direction_bound_identity_holds
+#print axioms power_direction_bound_identity_holds
 #print axioms adam_clock_bound_identity_holds
 #print axioms adam_horizon_bound_identity_holds
 #print axioms ademamix_slow_moment_identity_holds

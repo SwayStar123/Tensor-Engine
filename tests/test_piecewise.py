@@ -332,7 +332,8 @@ def test_zero_writes_into_a_grown_stream_are_bounded_at_its_trained_scale(optimi
     has no outer factor (against the init scale: L^1/2 outer^-1/2 times the inner rule); the stream's init scale, and
     so every gradient through it, stay at init."""
     d = _readout_stack_derivation(optimizer, final_norm)
-    inexact = [s for s in d.stated if s.name == "previous-solve fixed point" and "not exact for" in s.statement]
+    inexact = [s for s in d.stated if s.name == "previous-solve fixed point"
+               and any(r.startswith("not exact") for r in s.reasons)]
     assert bool(inexact) == final_norm and not d.issues     # (tests/test_frozen_reads.py)
     assert d.unresolved == [] and d.assumptions.grown_starts == ("mid",)
     assert d.forward["mid"] == d.forward["merge"] and d.forward["merge"].get("outer") == Fraction(-1, 2)
@@ -349,9 +350,9 @@ def test_a_step_growing_with_the_gradient_keeps_the_init_reading(gradient_scale)
     d = derive_for(readout_into_stack(final_norm=True), SGD, Assumptions(gradient_scale=gradient_scale))
     assert d.unresolved == [] and d.assumptions.grown_starts == ()
     assert d.params["mid.down"].mu.get("outer") == Fraction(-1, 2)
-    names = {s.name: s.statement for s in d.stated}
+    names = {s.name: s.at for s in d.stated}
     assert "streams read at their start's change" not in names
-    assert names["streams not read at their start's change"].startswith("stream mid:")
+    assert names["streams not read at their start's change"] == ("mid",)
 
 
 def test_a_diagonal_that_floated_a_held_init_does_not_certify_the_held_rules():
@@ -619,7 +620,7 @@ def test_dividing_by_an_exact_unattained_scale_is_stated(monkeypatch):
     divided = solve.build(graph(), solve.resolve_assumptions(graph(), Assumptions()), {}, set(), {}).divided
     assert exact_reads and not any(exact_reads) and "n1" in divided
     (stated,) = [s for s in derive_for(graph(), ADAM).stated if s.family == "attained divisors"]
-    assert "n1" in stated.statement
+    assert stated.at == ("n1",)
 
 
 def test_dividing_by_an_upper_only_forward_term_is_stated(monkeypatch):
@@ -631,7 +632,7 @@ def test_dividing_by_an_upper_only_forward_term_is_stated(monkeypatch):
     g.loss(g.norm(h, "read_divisor", gain=False), CROSS_ENTROPY)
 
     (stated,) = [s for s in derive_for(g, ADAM).stated if s.family == "attained divisors"]
-    assert "res" in stated.statement
+    assert stated.at == ("res",)
 
     from tensor_engine.claims import positivity
     monkeypatch.setitem(positivity.ATTAINS,
@@ -648,7 +649,7 @@ def test_dividing_by_a_normalized_residual_without_its_side_conditions_is_stated
     h = g.residual(h, branch, "res", normalized="step")
     g.loss(g.norm(h, "read_divisor", gain=False), CROSS_ENTROPY)
     (stated,) = [s for s in derive_for(g, ADAM).stated if s.family == "attained divisors"]
-    assert "res" in stated.statement
+    assert stated.at == ("res",)
 
 
 @pytest.mark.parametrize(("transform", "roles"), [
@@ -664,7 +665,7 @@ def test_dividing_by_an_upper_only_passthrough_term_is_stated(monkeypatch, trans
     g.loss(g.norm(transformed, "read_divisor", gain=False), CROSS_ENTROPY)
 
     (stated,) = [s for s in derive_for(g, ADAM).stated if s.family == "attained divisors"]
-    assert "z" in stated.statement
+    assert stated.at == ("z",)
 
     from tensor_engine.claims import positivity
     for role in roles:
@@ -769,7 +770,7 @@ def test_dividing_only_by_attained_forward_terms_is_not_stated(monkeypatch):
     monkeypatch.setitem(positivity.ATTAINS,
                         ("norm", "forward", "rms_norm_output", 0, "sigma"), "upper_only: mutation")
     (stated,) = [s for s in derive_for(g, ADAM).stated if s.family == "attained divisors"]
-    assert "n1" in stated.statement
+    assert stated.at == ("n1",)
 
 
 @pytest.mark.parametrize("weight_scale", [-N, ONE], ids=["strictly_subleading", "tied"])

@@ -133,7 +133,7 @@ def test_returned_rule_evaluation_outgrowing_the_scale_cap_keeps_the_product(mon
     rules = parameterize(d, ADAM)
     assert {name: [s.name for s in r.qualified_by] for name, r in rules.items() if r.qualified_by} == {
         "W_h": ["per-axis product kept"], "W_out": ["per-axis product kept"]}
-    assert all("outgrew the scale cap" in r.qualified_by[0].statement for r in rules.values() if r.qualified_by)
+    assert all("outgrew the scale cap" in r.qualified_by[0].line for r in rules.values() if r.qualified_by)
     assert [line.split()[0] for line in format_table(rules).splitlines()[2:]] == ["W_in", "W_h*", "W_out*", "*"]
     data = json.loads(json.dumps(export_rules(d, rules, optimizer=ADAM, base_sizes={"width": 32, "positions": 16})))
     # only the coefficients computed from sigma / mu / alpha are qualified; the 1 - beta clocks stay exponents

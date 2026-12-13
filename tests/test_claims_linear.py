@@ -570,7 +570,7 @@ def test_gated_rows_add_coherently_unless_the_gate_is_mean_zero(gate, init, cohe
     depth = d.graph.tensors["r"].producer.attrs["depth"]
     assert d.forward["embed"] + (depth if coherent else rules.init_gain(depth)) == d.forward["r"]
     assert d.own_fractions["head"].fraction.le(ONE) and not d.issues
-    stated = next((s.statement for s in d.stated if s.name == "writes mean zero over depth"), "")
+    stated = next(("; ".join(s.reasons) for s in d.stated if s.name == "writes mean zero over depth"), "")
     assert ("gate, whose value differs per block" in stated) == (gate is _pretrained_gain)
 
 

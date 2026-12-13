@@ -297,14 +297,6 @@ lemma inpM_stage (hwf : net.WF) {u s : ℕ} (hs : s ≤ u) (ξ : Fin u → ℝ) 
   · have hi'' : i' < s := lt_of_le_of_lt hi' hi
     simp only [eg, hi'', hi''.trans_le hs, ↓reduceDIte]
 
-/-- The pivot of an earlier slot at a later stage is its pivot at its own stage. -/
-lemma stage_piv (hφ : JointPL (net.idealPhi (net.Ostar T))) {s u : ℕ} (hsu : s < u) :
-    cholRec (cls (net.pMat T) net.pTr)
-        (GenX.gramG (net.pMat T) net.pTr (fun _ => 1) (net.idealPhi (net.Ostar T)) u (net.pTh T u)) s s
-      = cholRec (cls (net.pMat T) net.pTr)
-        (GenX.gramG (net.pMat T) net.pTr (fun _ => 1) (net.idealPhi (net.Ostar T)) s (net.pTh T s)) s s :=
-  cholRec_congr _ s (fun _ _ ha hb => gramGM_stage _ _ _ hφ hsu.le ha hb) s
-
 /-- **A slot whose limit input, at its own or a later stage u, is a fixed combination of the inputs of earlier slots of
     its class has a zero pivot at its own stage.** -/
 lemma not_piv_of_comb (hφ : JointPL (net.idealPhi (net.Ostar T))) {s u m : ℕ} (hsu : s ≤ u) (F : Fin m → ℕ)
@@ -313,7 +305,7 @@ lemma not_piv_of_comb (hφ : JointPL (net.idealPhi (net.Ostar T))) {s u m : ℕ}
   have h0 := GenX.pivot_zero_of_comb (net.pMat T) net.pTr (fun _ => 1) hφ (net.pTh T u) F hF hcl γ h
   rcases hsu.eq_or_lt with rfl | hlt
   · exact fun hp => hp h0
-  · exact fun hp => hp ((stage_piv hφ hlt).symm.trans h0)
+  · exact fun hp => hp ((GenX.chol_stage _ _ _ _ hφ hlt).symm.trans h0)
 
 /-- **A use of a frozen row expression repeats at every step**: the use of a at step t of an expression that is the
     same at steps t and 0 has the limit G-var of its step-0 use (zero pivot, same input). -/
@@ -370,13 +362,6 @@ lemma idealZ_use_zero (hwf : net.WF) (u m : ℕ → ℝ) {b : Tag} {k : Mat} {e 
     exact (congrArg (net.Ostar T _ k 0) (hx _)).trans (Ostar_zero hwf (Or.inl ⟨h, rfl⟩) 0)
   · rw [idealZ_bwd _ u m 0 h]
     exact (congrArg (net.Ostar T _ k 0) (hx _)).trans (Ostar_zero hwf (Or.inr ⟨h, rfl⟩) 0)
-
-/-- A row does not read the Gaussian coordinates after its own index. -/
-lemma pRow_update_lt {u : ℕ} (ξ : Fin u → ℝ) (j : Fin u) (x : ℝ) {i : ℕ} (hi : i < j) :
-    net.pRow T u (Function.update ξ j x) i = net.pRow T u ξ i := by
-  have hiu : i < u := hi.trans j.isLt
-  simp only [pRow, eg, hiu, ↓reduceDIte]
-  exact GenX.stG_update_lt _ _ _ _ _ ξ j x ⟨i, hiu⟩ hi 0
 
 end Net
 

@@ -475,6 +475,7 @@ formal/TensorEngine/Core/Lookup.lean
 formal/TensorEngine/Core/Lp.lean
 formal/TensorEngine/Core/Moment.lean
 formal/TensorEngine/Core/MomentApi.lean
+formal/TensorEngine/Core/Netsor.lean
 formal/TensorEngine/Core/Parity.lean
 formal/TensorEngine/Core/ParityApi.lean
 formal/TensorEngine/Core/Pins.lean
@@ -540,6 +541,7 @@ formal/TensorEngine/Generated/CoefficientReadoutBrackets.lean
 formal/TensorEngine/Generated/Coefficients.lean
 formal/TensorEngine/Generated/Composition.lean
 formal/TensorEngine/Generated/Compression.lean
+formal/TensorEngine/Generated/Credit.lean
 formal/TensorEngine/Generated/Decay.lean
 formal/TensorEngine/Generated/DepthMix.lean
 formal/TensorEngine/Generated/DepthRay.lean
@@ -736,6 +738,7 @@ formal/TensorEngine/Proofs/AdamNet/FwdKink.lean
 formal/TensorEngine/Proofs/AdamNet/FwdParity.lean
 formal/TensorEngine/Proofs/AdamNet/FwdReg.lean
 formal/TensorEngine/Proofs/AdamNet/FwdTags.lean
+formal/TensorEngine/Proofs/AdamNet/Horizon.lean
 formal/TensorEngine/Proofs/AdamNet/Ideal.lean
 formal/TensorEngine/Proofs/AdamNet/IdealPW.lean
 formal/TensorEngine/Proofs/AdamNet/IdealProg.lean
@@ -766,12 +769,6 @@ formal/TensorEngine/Proofs/AdamPositions/Witness.lean
 formal/TensorEngine/Proofs/AdamRelu.lean
 formal/TensorEngine/Proofs/AdamRelu/Cfg.lean
 formal/TensorEngine/Proofs/AdamRelu/Final.lean
-formal/TensorEngine/Proofs/AdamRelu/Ideal0.lean
-formal/TensorEngine/Proofs/AdamRelu/Momentum.lean
-formal/TensorEngine/Proofs/AdamRelu/NullMom.lean
-formal/TensorEngine/Proofs/AdamRelu/NullRelu.lean
-formal/TensorEngine/Proofs/AdamRelu/PivPos.lean
-formal/TensorEngine/Proofs/AdamRelu/PivRelu.lean
 formal/TensorEngine/Proofs/AdamSde.lean
 formal/TensorEngine/Proofs/AdamSde/Basic.lean
 formal/TensorEngine/Proofs/AdamSde/Bounds.lean
@@ -1488,6 +1485,7 @@ formal/TensorEngine/Proofs/Core/Cert.lean
 formal/TensorEngine/Proofs/Core/CertAxioms.lean
 formal/TensorEngine/Proofs/Core/Chain.lean
 formal/TensorEngine/Proofs/Core/Coherence.lean
+formal/TensorEngine/Proofs/Core/CreditCheck.lean
 formal/TensorEngine/Proofs/Core/Dependence.lean
 formal/TensorEngine/Proofs/Core/Divisor.lean
 formal/TensorEngine/Proofs/Core/Dyadic.lean
@@ -1501,6 +1499,11 @@ formal/TensorEngine/Proofs/Core/Meaning.lean
 formal/TensorEngine/Proofs/Core/Midpoint.lean
 formal/TensorEngine/Proofs/Core/Moment.lean
 formal/TensorEngine/Proofs/Core/MomentActs.lean
+formal/TensorEngine/Proofs/Core/NetsorCompile.lean
+formal/TensorEngine/Proofs/Core/NetsorDenote.lean
+formal/TensorEngine/Proofs/Core/NetsorPivots.lean
+formal/TensorEngine/Proofs/Core/NetsorReg.lean
+formal/TensorEngine/Proofs/Core/NetsorSound.lean
 formal/TensorEngine/Proofs/Core/Parity.lean
 formal/TensorEngine/Proofs/Core/Pins.lean
 formal/TensorEngine/Proofs/Core/Program.lean
@@ -2043,6 +2046,7 @@ formal/TensorEngine/Proofs/Precision.lean
 formal/TensorEngine/Proofs/Precision/Defs.lean
 formal/TensorEngine/Proofs/Programs.lean
 formal/TensorEngine/Proofs/Programs/Adam/AdamMap.lean
+formal/TensorEngine/Proofs/Programs/Adam/BatchRows.lean
 formal/TensorEngine/Proofs/Programs/Adam/CloseBase.lean
 formal/TensorEngine/Proofs/Programs/Adam/CloseInd.lean
 formal/TensorEngine/Proofs/Programs/Adam/Congr.lean
@@ -2064,6 +2068,7 @@ formal/TensorEngine/Proofs/Programs/Adam/IdealProg.lean
 formal/TensorEngine/Proofs/Programs/Adam/LimOut.lean
 formal/TensorEngine/Proofs/Programs/Adam/Limit.lean
 formal/TensorEngine/Proofs/Programs/Adam/Meas.lean
+formal/TensorEngine/Proofs/Programs/Adam/NetBridge.lean
 formal/TensorEngine/Proofs/Programs/Adam/OuterClose.lean
 formal/TensorEngine/Proofs/Programs/Adam/OuterDefs.lean
 formal/TensorEngine/Proofs/Programs/Adam/OuterRec.lean
@@ -2169,6 +2174,7 @@ formal/TensorEngine/Proofs/Programs/General/X/MlpTDefs.lean
 formal/TensorEngine/Proofs/Programs/General/X/MlpTExec.lean
 formal/TensorEngine/Proofs/Programs/General/X/MlpTanh.lean
 formal/TensorEngine/Proofs/Programs/General/X/MomentFree.lean
+formal/TensorEngine/Proofs/Programs/General/X/PivotRow.lean
 formal/TensorEngine/Proofs/Programs/General/X/Reuse.lean
 formal/TensorEngine/Proofs/Programs/General/X/RowWise.lean
 formal/TensorEngine/Proofs/Programs/General/X/Step.lean
@@ -4259,6 +4265,7 @@ tensor_engine/claims/grown_map.py
 tensor_engine/claims/head_scores.py
 tensor_engine/claims/hyper_depth.py
 tensor_engine/claims/hyper_feedback.py
+tensor_engine/claims/lean_credit.py
 tensor_engine/claims/limits.py
 tensor_engine/claims/linear.py
 tensor_engine/claims/lipschitz.py
@@ -4510,6 +4517,7 @@ tensor_engine/seeded.py
 tensor_engine/separable.py
 tensor_engine/setup_plan.py
 tensor_engine/setup_runtime.py
+tensor_engine/sinkhorn_defect.py
 tensor_engine/sinkhorn_moments.py
 tensor_engine/softmax_mehler.py
 tensor_engine/softmax_moments.py
@@ -4694,6 +4702,7 @@ tests/prenorm_scaffolding.py
 tests/primcheck_audit.py
 tests/primcheck_replay.py
 tests/primchecked.py
+tests/primitive_hooks.json
 tests/primitive_leaks.py
 tests/propagation_cases.py
 tests/propagation_prereg_shared.py
@@ -5052,6 +5061,7 @@ tests/test_primcheck_coverage_b.py
 tests/test_primcheck_coverage_c.py
 tests/test_primcheck_coverage_d.py
 tests/test_primchecked.py
+tests/test_primitive_hooks.py
 tests/test_primitive_isolation.py
 tests/test_primitives.py
 tests/test_probes.py

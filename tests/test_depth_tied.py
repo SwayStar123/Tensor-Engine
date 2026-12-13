@@ -108,7 +108,7 @@ def test_the_tied_weights_gradient_sums_coherently_over_depth_and_the_reading_is
     assert off.params["W_q"].grad == Mono.of(width=-1)
     assert not any(s.name == "depth-tied blocks" for s in off.stated)
     (use,) = [op.output.name for op in off.graph.ops if op.param is not None and op.param.name == "W_q"]
-    assert f"coherent copies at {use}" in {s.name for s in off.stated}
+    assert ("coherent copies", (use,)) in {(s.name, s.at) for s in off.stated}
 
 
 def test_a_tied_stream_is_read_per_stream_not_by_one_global_flag():
@@ -125,7 +125,7 @@ def test_a_tied_stream_is_read_per_stream_not_by_one_global_flag():
         assert tied.params[name].grad == untied.params[name].grad
     assert tied.factors == untied.factors
     stated = [s for s in tied.stated if s.name == "depth-tied blocks"]
-    assert len(stated) == 1 and "mid" in stated[0].statement and "enc" not in stated[0].statement
+    assert len(stated) == 1 and "mid" in stated[0].at and "enc" not in stated[0].at
 
 
 def _added_every_block(write: str, scale: Mono) -> Graph:
@@ -229,9 +229,9 @@ def test_a_per_layer_buffer_or_noise_draw_makes_writes_differ(source):
     reading = tuple(o.param.name for o in g.ops if o.param is not None and roles.depends_on(o.output, h_res))
     assert [issue.params for issue in coherent] == ([reading] if source == "buffer" else [])
     # ln_f divides by the stream the coherent sum sets: an attained reading of it, stated
-    attained = [s.statement for s in d.stated if s.name == "per-layer buffers coincide"]
-    assert [a.split(":")[0] for a in attained] == (["res_c"] if source == "buffer" else [])
-    assert source != "buffer" or "divisor" in attained[0]
+    attained = [s for s in d.stated if s.name == "per-layer buffers coincide"]
+    assert [a.at for a in attained] == ([("res_c",)] if source == "buffer" else [])
+    assert source != "buffer" or "divisor" in attained[0].statement
     if source == "buffer":
         clt = derive_for(g, ADAM, Assumptions(depth_tied=()))
         assert "per-layer buffers differ" in [item.name for item in clt.stated]
@@ -422,8 +422,8 @@ def test_a_mean_zero_write_through_a_per_layer_buffer_states_its_independence():
     assert roles.mean_zero_writes(g) == ["res"] and d.factors["res"] == Mono.of(depth=Fraction(-1, 2))
     assert _scaled_sum_slope(g, d, False) < engine + 0.1
     assert _scaled_sum_slope(g, d, True) > engine + 0.4
-    stated = [s.statement for s in d.stated if s.name == "writes mean zero over depth"]
-    assert len(stated) == 1 and "per-layer buffers w_buf" in stated[0]
+    stated = [s for s in d.stated if s.name == "writes mean zero over depth"]
+    assert len(stated) == 1 and "per-layer buffers w_buf" in "; ".join(stated[0].reasons)
     plain = _buffer_scaled_branch(False)
     assert roles.mean_zero_writes(plain) == ["res"] and roles.unproved_writes(plain) == {}
     assert "writes mean zero over depth" not in [s.name for s in derive_for(plain, ADAM).stated]
@@ -978,8 +978,8 @@ def test_a_shared_parameters_gradient_adds_over_depth_as_its_copies_do(kind, fro
         how = "aligned" if identical or bounded else "independent"
         d, u = _at_scale(tied, scale), _at_scale(untied, scale)
         assert _shared_gain(kind, frozen, zero, scale) == mono_max(rules.sum_gains(Mono.of(depth=1), how))
-        own = {s.name for s in d.param_stated.get(SHARED[kind], ())}
-        assert (f"common part of depth copies at {SHARED[kind]}" in own) == bounded
+        own = {(s.name, s.at) for s in d.param_stated.get(SHARED[kind], ())}
+        assert (("common part of depth copies", (SHARED[kind],)) in own) == bounded
         assert (SHARED[kind] in unattained_paths(tied, d.assumptions, set()).uses) == bounded     # one-sided
         assert d.params[SHARED[kind]].grad == u.params[SHARED[kind]].grad + _shared_gain(kind, frozen, zero, scale)
 
@@ -1016,10 +1016,10 @@ def test_a_depth_tied_source_is_decided_by_its_steps_gradient_degree(order, opti
     assert degree == {"ADAM": 0, "SHAMPOO2": -1, "SGD": 1}[optimizer]      # the cases cover e = 0, e < 0, e > 0
     refused = degree > 0
     d = derive_for(g, opt, Assumptions(gradient_scale=GradientScale.TRAINING))
-    stated = [s.statement for s in d.param_stated["s"] if s.name == "depth-tied source of degree at most 0 at s"]
+    stated = [s.reasons for s in d.param_stated["s"] if s.name == "depth-tied source of degree at most 0 at s"]
     unresolved = [i.params for i in d.issues if isinstance(i, NotDerived) and f"depth-tied {source} " in i]
     assert (unresolved, stated == []) == (([("s",)], True) if refused else ([], False))
-    assert refused or f"{source} (gradient degree {degree})" in stated[0]
+    assert refused or f"{source}: gradient degree {degree}" in stated[0]
 
 
 def test_a_trainable_gain_after_the_shared_one_makes_its_depth_sum_a_stated_bound():
@@ -1037,7 +1037,7 @@ def test_a_trainable_gain_after_the_shared_one_makes_its_depth_sum_a_stated_boun
     (c, _), = provenance.depth_copy_sums(g)
     assert "gain a's Jacobian reads values that differ per block" in c.bound and not c.identical
     for scale in GradientScale:
-        assert "coherent copies at s" in {s.name for s in _at_scale(g, scale).param_stated["s"]}
+        assert ("coherent copies", ("s",)) in {(s.name, s.at) for s in _at_scale(g, scale).param_stated["s"]}
 
 
 def test_a_shared_gain_reading_the_stream_is_read_coherent_as_a_bound_and_stated():
@@ -1058,9 +1058,10 @@ def test_a_shared_gain_reading_the_stream_is_read_coherent_as_a_bound_and_stated
         derived = _at_scale(g, scale)
         assert _tied_gradient_gains(g, derived.assumptions)["s"] == mono_max(rules.sum_gains(Mono.of(depth=1),
                                                                                             "aligned"))
-        (stated,) = [s.statement for s in derived.stated if s.name == "coherent copies at s"]
-        assert "an upper bound" in stated and "evolves with depth" in stated and BOUND_ERRS in stated
-        assert "coherent copies at s" in {s.name for s in derived.param_stated["s"]}
+        (stated,) = [s for s in derived.stated if s.name == "coherent copies" and s.at == ("s",)]
+        assert "an upper bound" in stated.statement and BOUND_ERRS in stated.statement
+        assert "evolves with depth" in stated.reasons[0]
+        assert ("coherent copies", ("s",)) in {(s.name, s.at) for s in derived.param_stated["s"]}
         assert "s" in unattained_paths(g, derived.assumptions, set()).uses
 
 

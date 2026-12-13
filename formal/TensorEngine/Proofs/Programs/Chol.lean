@@ -69,6 +69,22 @@ lemma cholRec_of_pivot_zero {s : ℕ} (h0 : cholRec c Γ s s = 0) (a : ℕ) : ch
   · exact h0
   · exact cholRec_gt c Γ h
 
+/-- A row of the Gram matrix that vanishes leaves a zero pivot. -/
+theorem cholRec_row_zero {N : ℕ} (c : ℕ → Fin N) (Γ : ℕ → ℕ → ℝ) (k : ℕ) (h : ∀ t, Γ k t = 0) :
+    cholRec c Γ k k = 0 := by
+  have hl : ∀ s < k, cholRec c Γ k s = 0 := by
+    intro s
+    induction s using Nat.strong_induction_on with
+    | _ s ih =>
+    intro hsk
+    by_cases hm : c s = c k
+    · rw [cholRec_lt_same c Γ hsk hm, h s, Finset.sum_eq_zero fun t _ => by
+        simp [ih t t.isLt (t.isLt.trans hsk)]]
+      simp
+    · exact cholRec_lt_ne c Γ hsk hm
+  rw [cholRec_diag, h k, Finset.sum_eq_zero fun t _ => by simp [hl t t.isLt]]
+  simp
+
 theorem measurable_cholRec {Ω : Type*} [MeasurableSpace Ω] {Γ : Ω → ℕ → ℕ → ℝ}
     (hΓ : ∀ a b, Measurable fun ω => Γ ω a b) : ∀ k s, Measurable fun ω => cholRec mat (Γ ω) k s := by
   intro k

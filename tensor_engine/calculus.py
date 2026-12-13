@@ -51,7 +51,7 @@ from .claims import (ADAM_DAMPING, ADAM_DIRECTION_BOUND, ADAM_FIRST_STEP_PAIRING
                      ADAM_SDE_NEG_MOMENT, ADAM_SDE_SCALE_INVARIANCE, ADAM_SDE_SUSCEPTIBILITY,
                      ADAM_SDE_SUSCEPTIBILITY_BOUNDS, ADAM_SDE_VAR_M_LOWER, ADAM_STEP_BOUND, SHAMPOO_STEP_BOUND, FLAT_SINGULAR_VALUE,
                      GRAFT_NORM, GRAM_EIGENVALUE, KRONECKER_DAMPING, KRONECKER_RANK_ONE, KRONECKER_SINGULAR_MAP,
-                     ORTHOGONAL_DAMPING, ORTHOGONAL_FULL_RANK_RMS, RANK_ONE_FROBENIUS,
+                     ORTHOGONAL_DAMPING, ORTHOGONAL_FULL_RANK_RMS, POWER_DIRECTION_BOUND, RANK_ONE_FROBENIUS,
                      ROTATED_DAMPING, SGD_MOMENTUM, SIGN_STEP, SPECTRAL_ENTRY_SCALE,
                      WEIGHT_DECAY_EQUILIBRIUM)
 from .claims.core import BetaHypothesis, Claim, claims_used
@@ -605,8 +605,8 @@ class Transform:
     # in its execution (`grades.Formed`); None: undamped
     damped_quantities: tuple[tuple[Expression, Formed], ...] | None = None
     separate_damping = False    # a first-grade damping site may read another filter than step_scale_filter
-    # claims its executed step rests on beyond those its entry and eps read (`beta_domain`): SOAP's flat model reads
-    # none of its own, yet its step is Adam in the rotated slots (`rotated_damping`'s bound)
+    # claims its own executed step rests on beyond those its entry and eps read (`beta_domain`; a held transform
+    # declares its own): SOAP's flat model reads none, yet its step is Adam in the rotated slots (`rotated_damping`)
     also_reads: tuple[Claim, ...] = ()
     # its fixed-memory response follows the stated centred law, of its output's gradient grade (`sde.schedule`)
     centred_response = False
@@ -719,12 +719,22 @@ class Transform:
 
     def beta_domain(self) -> dict[str, tuple[BetaHypothesis, ...]]:
         """The beta hypotheses (`Claim.betas`) of every claim its entry and eps read at a unit gradient and unit fans,
-        and its `also_reads`, by claim name."""
+        and of the `also_reads` of it and of every transform it holds, each bound (`at`) at the transform declaring
+        it, by claim name. A claim its own entry or eps reads is bound at this transform."""
         probe = Mono.of(gradient=1)
         with claims_used() as read:
             self.entry(probe, ONE, ONE)
             self.eps(probe, ONE, ONE)
-        return {claim.name: claim.betas for claim in (*read, *self.also_reads) if claim.betas}
+        domain: dict[str, dict] = {}
+        for claim, owner in (*((claim, self) for claim in read), *self.owned_reads()):
+            domain.setdefault(claim.name, {}).update(dict.fromkeys(h.at(owner) for h in claim.betas))
+        return {name: tuple(hypotheses) for name, hypotheses in domain.items() if hypotheses}
+
+    def owned_reads(self) -> tuple[tuple[Claim, Transform], ...]:
+        """(claim, owner): the `also_reads` of this transform and of every transform it holds, with its declarer."""
+        parts = (getattr(self, f.name) for f in dataclasses.fields(self))
+        return (*((claim, self) for claim in self.also_reads),
+                *(read for part in parts if isinstance(part, Transform) for read in part.owned_reads()))
 
     def eps_crossovers(self, tensor: str, geometry: ParamGeometry) -> tuple[Crossover, ...]:
         """Where the reading its eps is sized on (`eps`) holds only past a size, at parameter ``tensor``: none."""
@@ -838,8 +848,8 @@ class Transform:
         """The finite-width law of its first step's action on its own input (read by `finite_width`: its claim, the
         count it replaces, meeting, sides, drift) at the input the user ``declared`` for a read (a sign step's P_eff,
         `effective_positions`) and declared ``options``; None: no law derived for that input (its crossover keeps the
-        hard count and `crossover.UNIT_CROSSOVER_CONSTANT`). A law's ``fixed_rms``: whether it fixes the step's RMS
-        (`Wrapper.scalar_reads_step`)."""
+        hard count and `crossover.DIAGNOSTIC_CROSSOVER_CONSTANT`). A law's ``fixed_rms``: whether it fixes the step's
+        RMS (`Wrapper.scalar_reads_step`)."""
         return None
 
     # whether the step is a function of the gradient's singular values on its own singular vectors, U f(S) V^T (Muon, Shampoo,
@@ -949,7 +959,6 @@ class Wrapper(Transform):
     covariant = False       # not the inner's: a wrapper whose own map is exactly homogeneous declares it
 
     executable = _inner("executable")
-    also_reads = _inner("also_reads")
     entrywise = _inner("entrywise")
     bias_corrected = _inner("bias_corrected")
     second_moment_bias_corrected = _inner("second_moment_bias_corrected")
@@ -1075,21 +1084,21 @@ def falling_step_cap(degree: int, power: int, k: float) -> float:  # boundary: f
 
 FALLING_STEP = Stated(
     "step falling with the gradient",
-    "an update of gradient degree d < 0 is sized by the training-scale gradient, but is largest at a smaller one. "
+    "An update of gradient degree d < 0 is sized by the training-scale gradient, but is largest at a smaller one. "
     "Where its damped statistic carries every gradient its momentum does (`Transform.matched_memory`), its damping "
-    "caps it where that quantity (degree p) meets eps: |Q| <= C_m K(d, p) eps^(d / p) (P452 onset Thm O10.1 (ii)), at "
-    "most C_m `falling_step_cap(d, p, k)` over the training-scale step for one damped like Shampoo's, k = eps over the"
-    " damped quantity per direction there; C_m^2 = sum a_l^2 / b_l over the bias-corrected momentum and statistic "
-    "filters (1 iff they match, O(1) at a fixed step for beta2 bounded below). Without matched memory (a root reused "
-    "between refreshes, beta2 = 0 < beta1) only |Q| <= max |G| eps^((d - 1) / p) holds (Thm O10.1 (i)): the step is "
-    "read at its window's largest gradient (`TimeStep.lean` `stepOrder`). A cap read is an upper reading unless the gradient "
-    "sits at eps's size")
+    "caps it where that quantity (degree p) meets eps: |Q| <= C_m K(d, p) eps^(d / p) (a theorem from a referee "
+    "report), at most C_m `falling_step_cap(d, p, k)` over the training-scale step for one damped like Shampoo's, k = "
+    "eps over the damped quantity per direction there; C_m^2 = sum a_l^2 / b_l over the bias-corrected momentum and "
+    "statistic filters (1 iff they match, O(1) at a fixed step for beta2 bounded below). Without matched memory (a "
+    "root reused between refreshes, beta2 = 0 < beta1) only |Q| <= max |G| eps^((d - 1) / p) holds (the same theorem): "
+    "the step is read at its window's largest gradient (`TimeStep.lean` `stepOrder`). A cap read is an upper reading "
+    "unless the gradient sits at eps's size.")
 
 HYBRID_FALLING_STEP = Stated(
     "falling step's memory constant under hybrid memory",
-    "under hybrid memory (1 - beta2 ~ 1/H, beta1 fixed) `FALLING_STEP`'s C_m grows to C_inf ~ H^(1/2) "
-    "(C_inf^2 = (1 - beta1) / ((1 + beta1) (1 - beta2))), attained by a spike after a quiet stretch: the exponents "
-    "along the horizon hold only up to that H^(1/2) factor (onset referee B, O10 (c))")
+    "Under hybrid memory (1 - beta2 ~ 1/H, beta1 fixed) `FALLING_STEP`'s C_m grows to C_inf ~ H^(1/2) (C_inf^2 = (1 - "
+    "beta1) / ((1 + beta1) (1 - beta2))), attained by a spike after a quiet stretch: the exponents along the horizon "
+    "hold only up to that H^(1/2) factor (a theorem from a referee report).")
 
 
 @dataclass(frozen=True)
@@ -1665,7 +1674,7 @@ class Elementwise(Transform):
             raise ValueError(f"{self.name}'s first step is damped by eps: declare damping=u, u = eps / sqrt(Var G) of "
                              "each row's gradient entries at init (0 declares the sign limit, eps negligible)")
         if damping and not (self.damped and self.power == 1 and self.second_moment_bias_corrected):
-            raise ValueError(f"damping {damping} on {self.name}: P300 (10) is the first step of bias-corrected Adam "
+            raise ValueError(f"damping {damping} on {self.name}: its law is the first step of bias-corrected Adam "
                              "with eps on sqrt(V); a sign step has no eps, eps on g^2 or an uncorrected V another law")
         return SignAction(declared, damping or 0.0)
 
@@ -2609,10 +2618,8 @@ class Kronecker(Transform):
     @property
     def also_reads(self):
         # its momentum is Adam's: where the statistics keep only the current gradient (b2 = 0) it holds directions
-        # the roots lack; at total exponent 1/2 a diagonal gradient's entry is at most Adam's at eps 0, bounded over the
-        # run by (a) (other totals: todo)
-        total = self.e_left + self.e_right
-        return (SHAMPOO_STEP_BOUND, *((ADAM_DIRECTION_BOUND,) if total == Fraction(1, 2) else ())) if total > 0 else ()
+        # the roots lack; a diagonal gradient's entry m^ / (v^ + eps)^e is bounded over the run for b1 < b2^min(e, 1/2)
+        return (SHAMPOO_STEP_BOUND, POWER_DIRECTION_BOUND) if self.e_left + self.e_right > 0 else ()
 
     def second_moment_statistics(self, geometry):
         return GRAM_STATISTICS
@@ -3100,10 +3107,6 @@ class Grafted(Transform):
         return self.norm.weight_relative
 
     @property
-    def also_reads(self):
-        return (*self.norm.also_reads, *self.direction.also_reads)
-
-    @property
     def keeps_second_moment(self):
         return self.norm.keeps_second_moment or self.direction.keeps_second_moment
 
@@ -3306,7 +3309,7 @@ def check_betas(transform: Transform, betas: tuple[float, float], name: str) -> 
         for r in hypotheses:
             if not r.holds(betas):
                 raise ValueError(f"param group {name!r}: betas {tuple(betas)} are outside claim {claim}'s hypothesis "
-                                 f"{r} (a step reading {transform.name} rests on holds only there)")
+                                 f"{r.describe(betas)} (a step reading {transform.name} rests on holds only there)")
 
 
 def executed_transforms() -> tuple[Transform, ...]:

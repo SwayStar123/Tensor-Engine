@@ -15,7 +15,9 @@ from tensor_engine.objectives import CROSS_ENTROPY
 from tests import bands
 from tensor_engine.init_law import InitLaw, plan_stated, stated, vector_like
 from tensor_engine.setup_runtime import orthogonal_, uniform_
-from tensor_engine.assumptions import RANDOM_BACKWARD_INDEPENDENCE, TRAINED_RANDOM_BACKWARD_INDEPENDENCE
+from tensor_engine.assumptions import (
+    RANDOM_BACKWARD_INDEPENDENCE, SPLIT_DRAW_LAW, TRAINED_RANDOM_BACKWARD_INDEPENDENCE,
+)
 from tensor_engine.model_zoo.models import mlp
 from tensor_engine.step_constants import haar_inv_width, step_constants
 from tensor_engine.torch_optim import DEFAULT_BETAS
@@ -347,16 +349,17 @@ def test_stated_names_what_each_law_covers_and_the_vector_like_set():
     assert stated(InitLaw.GAUSSIAN, graph) == ()
     uniform, *regimes = stated("uniform", graph)
     orthogonal, *again = stated(InitLaw.ORTHOGONAL, graph)
-    # `backward_scale` certifies Gaussian draws only: the backward regimes it replaces are stated again
-    assert regimes == again == [RANDOM_BACKWARD_INDEPENDENCE, TRAINED_RANDOM_BACKWARD_INDEPENDENCE]
+    # `backward_scale` and `propagation_split` certify Gaussian draws only: the regimes they replace are stated again
+    assert regimes == again == [RANDOM_BACKWARD_INDEPENDENCE, TRAINED_RANDOM_BACKWARD_INDEPENDENCE,
+                                SPLIT_DRAW_LAW]
     assert "netsor_general_master_univ" in uniform.statement and "netsor_layered_haar" in orthogonal.statement
-    for claim in ("square hidden matrices", "not covered: rectangular", "formalised for tanh only",
+    for claim in ("Square hidden matrices", "not covered: rectangular", "formalised for tanh only",
                   "netsor_layered_univ", "`uniform_` draws them uniform: not covered"):
         assert claim in uniform.statement
     for claim in ("square matrices, any pseudo-Lipschitz nonlinearity", "not covered: rectangular members",
                   "can differ"):
         assert claim in orthogonal.statement
-    for statement in (uniform.statement, orthogonal.statement):
-        assert "vector-like parameters (W_in, W_out, b_h1, b_in, b_out)" in statement
-        assert "W_h1" not in statement
+    for statement in (uniform, orthogonal):
+        assert "the listed vector-like parameters" in statement.statement
+        assert statement.at == ("W_in", "W_out", "b_h1", "b_in", "b_out")
     assert "vector-like" not in stated("uniform", _hidden_only())[0].statement
