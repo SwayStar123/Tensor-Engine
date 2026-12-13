@@ -2426,6 +2426,7 @@ formal/TensorEngine/Proofs/Programs/Rate/Ideal.lean
 formal/TensorEngine/Proofs/Programs/Rate/Master.lean
 formal/TensorEngine/Proofs/Programs/Rate/MomentLLN.lean
 formal/TensorEngine/Proofs/Programs/Rate/Param.lean
+formal/TensorEngine/Proofs/Programs/Rate/Prefix.lean
 formal/TensorEngine/Proofs/Programs/Rate/Rank.lean
 formal/TensorEngine/Proofs/Programs/Rate/Rows.lean
 formal/TensorEngine/Proofs/Programs/Rate/Stab.lean
@@ -2693,7 +2694,6 @@ formal/TensorEngine/Proofs/RankFree/PivotDependency.lean
 formal/TensorEngine/Proofs/RankFree/PivotGaussian.lean
 formal/TensorEngine/Proofs/RankFree/PivotGrowth.lean
 formal/TensorEngine/Proofs/RankFree/PivotPerturb.lean
-formal/TensorEngine/Proofs/RankFree/PivotRates.lean
 formal/TensorEngine/Proofs/RankFree/PivotReplay.lean
 formal/TensorEngine/Proofs/RankFree/PivotTail.lean
 formal/TensorEngine/Proofs/RankFree/PivotTransport.lean
@@ -2701,7 +2701,6 @@ formal/TensorEngine/Proofs/RankFree/PivotWitness.lean
 formal/TensorEngine/Proofs/RankFree/PrefixLaw.lean
 formal/TensorEngine/Proofs/RankFree/PrefixRestrict.lean
 formal/TensorEngine/Proofs/RankFree/Program.lean
-formal/TensorEngine/Proofs/RankFree/RateAdapter.lean
 formal/TensorEngine/Proofs/RankFree/Reduction.lean
 formal/TensorEngine/Proofs/RankFree/RowTransfer.lean
 formal/TensorEngine/Proofs/RankFree/ScalarTransfer.lean

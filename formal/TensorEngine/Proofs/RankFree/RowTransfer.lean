@@ -7,21 +7,6 @@ noncomputable section
 
 namespace TensorEngine.Programs.RankFree
 
-/-- Apply the perturbation bound at each polynomial order. -/
-private lemma gvar_step_fast {M k : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (X Y : GenX.InMap)
-    (hx : Conv Rate.FastRate (fun n W => Stab.ms
-      (GenX.xin X (GenX.gvarsT mat tr X n k W) k - GenX.xin Y (GenX.gvarsT mat tr Y n k W) k)) 0) :
-    Conv Rate.FastRate (fun n W => Stab.ms fun i =>
-      GenX.gvarsT mat tr X n (k + 1) W i (Fin.last k) -
-        GenX.gvarsT mat tr Y n (k + 1) W i (Fin.last k)) 0 := by
-  intro ε hε s
-  rcases Nat.eq_zero_or_pos s with rfl | hs
-  · refine ⟨1, ENNReal.one_ne_top, fun n _ => ?_⟩
-    rw [pow_zero, div_one]
-    exact prob_le_one
-  exact Rate.gvar_step_I mat tr X Y (Rate.rateIdeal_invPow hs) (Nat.lt_succ_self k)
-    (fun δ hδ => hx δ hδ s) ε hε
-
 variable {M K L : ℕ} (P : Program M K L)
 
 /-- The input comparison also supplies the moment bootstrap's mean-square bound. -/
@@ -32,7 +17,7 @@ lemma prefix_input (mode : Mode) (S : Set ℕ) {k : ℕ} (hk : k < K)
     mode.bdd (fun n W => Stab.ms (GenX.xin P.input (P.rows k n W) k)) := by
   have hpoly := frozen_poly P S h
   have hstats := frozen_stats P hk.le hpoly
-  have hclose := mixed_transfer P mode S hk.le (Or.inr rfl) hstats hp.1 hp.2.2
+  have hclose := mixed_transfer P mode S (Or.inr rfl) hstats hp.1 hp.2.2
     (fun n W l => P.emp (P.rows k n W) l) (fun l => P.star k l)
     (fun l => hp.2.1 l l.isLt) (P.φ k) (h.gate k hk)
   let X' : GenX.InMap := rowX 1 (P.frozen K)
@@ -77,9 +62,7 @@ lemma propagate_row (mode : Mode) (S : Set ℕ) {k : ℕ} (hk : k < K)
   obtain ⟨hd, hb⟩ := prefix_input P mode S hk h hp
   refine ⟨?_, hb⟩
   let Y : GenX.InMap := rowX 1 (P.frozen K)
-  cases mode with
-  | probability =>
-    exact Rate.gvar_step_I P.mat P.tr P.input Y Rate.rateIdeal_probRate (Nat.lt_succ_self k) hd
-  | fast => exact gvar_step_fast P.mat P.tr P.input Y hd
+  exact Rate.gvar_step_I P.mat P.tr P.input Y mode.rateClosed (Nat.lt_succ_self k)
+    (mode.of_fast (Rate.opNorm_fast (P.mat k))) hd
 
 end TensorEngine.Programs.RankFree

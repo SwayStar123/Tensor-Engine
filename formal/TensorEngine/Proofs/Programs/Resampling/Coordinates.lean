@@ -9,8 +9,6 @@ noncomputable section
 
 namespace TensorEngine.Programs.GenX.ParamControlled
 
-variable {order : ℕ}
-
 open Rate
 
 variable {M : ℕ} (p : Spec M) (I : (ℕ → ℝ≥0∞) → Prop)
@@ -21,7 +19,7 @@ abbrev Spec.hat (k n : ℕ) (E : Fin n → Fin k → ℝ) : ParG k :=
 
 /-- Assemble the old entries, the new row, and zero padding under any width laws. -/
 lemma cvI_growP {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)]
-    {μ : ∀ n, Measure (Ω n)} (hI : RateIdeal I order) {k : ℕ}
+    {μ : ∀ n, Measure (Ω n)} (hI : RateClosed I) {k : ℕ}
     {T : ∀ n, Ω n → ParG k} {T₀ : ParG k}
     {R : ∀ n, Ω n → Fin (k+1) → Fin 5 → ℝ} {R₀ : Fin (k+1) → Fin 5 → ℝ}
     (h : ∀ s t q, CvI I μ (fun n E => T n E s t q) (T₀ s t q))

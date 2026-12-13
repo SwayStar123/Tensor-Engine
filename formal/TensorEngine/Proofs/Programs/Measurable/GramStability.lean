@@ -315,7 +315,7 @@ theorem netsor_measurable_gram_rank_stability_rate (hφm : ∀ a, Measurable (φ
       ((hψm p.1).mul (hψm p.2)) ((hψ p.1).mul (hψ p.2)) hδ
   have hrate : Rate.FastRate fun n => matsLaw M n (bad n) :=
     Rate.FastRate.mono (fun n _ => hmeas_le n)
-      (hrate0.add (Rate.FastRate.finset_sum Finset.univ fun p _ => hrateE p))
+      (Rate.rateClosed_fastRate.add hrate0 (Rate.rateClosed_fastRate.finset_sum Finset.univ fun p _ => hrateE p))
   exact hrate s
 
 /-- **Gram rank stability, a.s.**: under any coupling, ker K_n = ker K* for all large n. -/
