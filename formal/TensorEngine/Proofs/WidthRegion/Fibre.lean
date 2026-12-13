@@ -51,4 +51,39 @@ lemma iid_fibre_tail (hvm : Measurable v) (hv : ∀ t, |v t| ≤ C * (1 + |t| ^ 
 
 end
 
+/-- The last coordinate of the centred vector z - mean z. -/
+def lastCentred (n : ℕ) (z : Fin (n + 1) → ℝ) : ℝ := z (Fin.last n) - (∑ k, z k) / ((n + 1 : ℕ) : ℝ)
+
+lemma measurable_lastCentred (n : ℕ) : Measurable (lastCentred n) := by
+  unfold lastCentred
+  fun_prop
+
+lemma lastCentred_law (n : ℕ) :
+    (stdPi (n + 1)).map (lastCentred n) = gaussianReal 0 ((n : ℝ) / (n + 1)).toNNReal := by
+  have h := TensorEngine.Programs.Stab.map_sum_gaussian (ι := Fin (n + 1))
+    (fun p => if p = Fin.last n then 1 - 1 / ((n : ℝ) + 1) else -(1 / ((n : ℝ) + 1)))
+  have hf : (fun z : Fin (n + 1) → ℝ => ∑ k, z k *
+      (if k = Fin.last n then 1 - 1 / ((n : ℝ) + 1) else -(1 / ((n : ℝ) + 1)))) = lastCentred n := by
+    funext z
+    unfold lastCentred
+    rw [Fin.sum_univ_castSucc]
+    simp only [Fin.castSucc_ne_last, if_false, if_true]
+    have : ∑ i : Fin n, z i.castSucc * (-(1 / ((n : ℝ) + 1))) =
+        -((∑ i : Fin n, z i.castSucc) / ((n : ℝ) + 1)) := by
+      rw [Finset.sum_div, ← Finset.sum_neg_distrib]
+      exact Finset.sum_congr rfl fun i _ => by ring
+    rw [this, Fin.sum_univ_castSucc]
+    push_cast
+    ring
+  have hs : ∑ k : Fin (n + 1),
+      (if k = Fin.last n then 1 - 1 / ((n : ℝ) + 1) else -(1 / ((n : ℝ) + 1))) ^ 2 =
+        (n : ℝ) / (n + 1) := by
+    rw [Fin.sum_univ_castSucc]
+    simp only [Fin.castSucc_ne_last, if_false, if_true, Finset.sum_const, Finset.card_univ,
+      Fintype.card_fin, nsmul_eq_mul]
+    field_simp
+    ring
+  rw [hf, hs] at h
+  exact h
+
 end TensorEngine.WidthRegion
