@@ -8,8 +8,10 @@
    Every classified role needs an attainment witness, even for an exact claim. A witness matches the kind,
    direction, variant and result slot, names only the operands and has no unresolved structural gate
    (`Generated/Readings.lean`; trusted: role and slot fix the value). One row the table cannot grant is decided at the
-   call (`oneHotUpdate`): a sign update on a lookup's one-hot input, exact by `Proofs/Core/Lookup.lean`; trusted: the
-   claim `sign_update_coherence` is the engine's Adam / sign update model the rule reads (`dW = rho * sign(G)`). -/
+   call (`oneHotUpdate`), in place of the row's own premises: a sign update on a lookup's one-hot input. Trusted: the
+   claim `sign_update_coherence` is the engine's Adam / sign update model (`dW = rho * sign(G)`), the row's `mu` is
+   this op's parameter, and `G_iJ != 0` (the gradient path, `ownPaths`); `Proofs/Core/Lookup.lean` proves the one-term
+   identity only. -/
 import TensorEngine.Core.CertData
 import TensorEngine.Core.Gradient
 import TensorEngine.Core.Lookup
@@ -190,7 +192,9 @@ def directRoutes (rt : Routing) (lets : List (String × List String)) : Expr →
   | .var .grown => ["grown"]
   | .var .mu => ["mu"]
   | .var .sigma => ["sigma"]
-  | .cat a b | .ite _ a b | .orElse a b | .seq a b => directRoutes rt lets a ++ directRoutes rt lets b
+  | .cat a b | .ite _ a b | .orElse a b => directRoutes rt lets a ++ directRoutes rt lets b
+  -- `a`'s value is discarded: only its emissions reach a result
+  | .seq a b => (directRoutes rt lets a).filter (·.startsWith "emit ") ++ directRoutes rt lets b
   | .need b _ | .prune b | .maxOf b | .term b _ _ => directRoutes rt lets b
   | .letE n a b => directRoutes rt ((n, directRoutes rt lets a) :: lets) b
   | .ref n => (lets.lookup n).getD ["?"]
@@ -221,7 +225,10 @@ end
     nonzero, nothing to cancel (`Proofs/Core/Lookup.lean`), so every term of the claim's bound is attained. -/
 def oneHotUpdate (c : Cert) (g : GOp) (r : Generated.Reading) : Bool :=
   let factors := ((r.role.splitOn ": ").getLast?.getD r.role).splitOn "+"
-  let input := "x" ++ (operandNames g).headD "0"
+  match (operandNames g).head? with
+  | none => false
+  | some name =>
+  let input := "x" ++ name
   r.claim == Claims.SIGN_UPDATE_COHERENCE.name && r.direction == "delta" &&
     Lookup.selects (produced c) g.ins g.encs &&
     Generated.readings.any (fun s => s.kind == r.kind && s.claim == Claims.LINEAR_LOOKUP.name) &&
@@ -310,6 +317,7 @@ def gradNode (c : Cert) (j : Nat) (g : GOp) : Gradient.Node :=
     let (_, f, own) ← (fieldsOf c 0 ⟨j, "backward", [("channel", "shared")]⟩).mapError Rejection.text
     -- attainment needs lower bounds: a CLT reading over blocks is an upper bound only (`replay` blocks its witnesses)
     let own := { own with coherent := own.coherent && !c.coreUpperOnly j,
+                          -- an above-only average has no lower bound to attain through
                           fixedAverage := own.fixedAverage.filter (· == true) }
     let op ← Protocol.opInfo f
     let ctx ← Protocol.context f

@@ -170,7 +170,8 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
         attained := witness.isSome, premises := witness.getD [],
         upperOn := if blocked then Except.error "a CLT reading over blocks" else do
           let direct ← directPremises c rt call.fn Option.none taken
-          let claims ← read.flatMapM fun cl => (attainedAt c g call.fn cl Option.none rt.unchanged).elim (Except.error cl) Except.ok
+          let claims ← read.flatMapM fun cl =>
+            (attainedAt c g call.fn cl Option.none rt.unchanged).elim (Except.error cl) Except.ok
           pure (direct ++ claims).eraseDups,
         regimes,
         over := (kept.flatMap fun (env, e) => e.minimumReads.overstated env over).eraseDups, dropped := drops }
@@ -218,11 +219,12 @@ def inputExacts (known : List (String × Exact)) (g : GOp) : Checked (Option (Li
 /-- The exact-input reruns must themselves be attained, never just a divisor assumption. One form at every choice
     of an op that adds nothing; an average the core decides from both sides (`Cert.coreAverage`), its values' scale; or
     a sum of uncorrelated addends (`Cert.uncorrelatedSum`), whose square is its terms' squares summed, so its scale is
-    their largest (each term grows with its input, so a choice below the true one adds no larger term). -/
+    their largest (each term grows with its input, so a choice below the true one adds no larger term). Trusted: the
+    average's Gram law and that input 1 is its values (`Core/Overlap.lean`). -/
 def exactOf (c : Cert) (known : List (String × Exact)) (j : Nat) (g : GOp) : Exact := do
   if let some i := g.passes then
-    -- x + 0 = x at init: the input's exact scale, no replay
-    if !g.zero && !g.split then
+    -- x + 0 = x at init: the input's exact scale, no replay; the core checks the parameter has no init scale
+    if !g.zero && !g.split && g.param.any (fun p => !c.vars.contains ("sigma", p)) then
       return ← (g.ins[i]?).elim (pure Option.none) (exactInput known)
   -- an average decided from both sides has its values' scale (`Overlap.averageAt`): the values' exact scale, no replay
   if c.coreAverage j == some true && !g.split && !(g.node c).zero then
