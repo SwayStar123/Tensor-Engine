@@ -483,10 +483,10 @@ def test_the_limit_route_replaces_the_forward_premises_at_the_init_forward_row_o
     reads = {str(v): set(premises) for v, (_, premises) in report.reads.items()}
     for variable in ("sigma[W_h1]", "mu[W_h1]", "mu[W_out]"):
         assert variable in reads, variable
-    # sigma[W_h1] and mu[W_out] read the layer only through its forward scale; mu[W_h1] also reads its change calls
-    for variable in ("sigma[W_h1]", "mu[W_out]"):
-        assert law in reads[variable] and not forward & reads[variable], variable
-    assert forward <= reads["mu[W_h1]"] and law not in reads["mu[W_h1]"]
+    # sigma[W_h1] reads the layer only through its init forward row; the updates also read its non-forward calls
+    assert law in reads["sigma[W_h1]"] and not forward & reads["sigma[W_h1]"]
+    for variable in ("mu[W_h1]", "mu[W_out]"):
+        assert forward <= reads[variable] and law not in reads[variable], variable
     verdicts = {str(v): verdict for v, verdict in report.verdicts.items()}
     assert "sigma[W_h1]" in verdicts and verdicts["sigma[W_h1]"] == "certified"
     _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_unitbias"](), SGD))
