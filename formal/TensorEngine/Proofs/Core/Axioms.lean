@@ -143,6 +143,8 @@ namespace TensorEngine.Core.Time
 #print axioms stepBound_bounded
 #print axioms stepBound_unsupported
 #print axioms stepBound_growing
+#print axioms stepBound_growing_unbounded
+#print axioms stepBound_unsupported_unbounded
 
 end TensorEngine.Core.Time
 

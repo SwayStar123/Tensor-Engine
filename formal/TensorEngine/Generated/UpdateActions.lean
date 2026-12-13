@@ -65,7 +65,7 @@ def adam_clock_bound_identity : Prop :=
   (∀ M : ℝ, ∃ (L t : ℕ) (g : ℕ → ℝ), 1 ≤ t ∧ t ≤ L ∧ Monotone (fun i : ℕ => if i < L then (1 / 2 : ℝ) else 999 / 1000) ∧
     M < |Rules.Actions.adamDirS (fun _ => 9 / 10) (fun i => if i < L then 1 / 2 else 999 / 1000) 0 g t|)
 
-/-- A step N / D with N = Sum_k a_k x_k (a linear filter of the gradient history x, weights a : N -> R) and V = Sum_k b_k x_k^2 (a running second moment, b_k >= 0, a_k != 0 => b_k > 0), S = Sum_k a_k^2 / b_k. (a) N^2 <= S V for every x (Cauchy-Schwarz, no assumption on the gradients); (b) equality at x = a/b (sharp); (c) |N| / (sqrt V + eps) <= sqrt S, and with eps on V or on V^e (Adam's form) |N| / D <= sqrt S V^(1/2 - e): eps only lowers the step, and a total exponent e reads V^(1/2 - e); (d) for a statistic Sum_k b_k |x_k|^p (p, q Hoelder conjugate) |N| <= (Sum_k |a_k|^q b_k^(1-q))^(1/q) (Sum_k b_k |x_k|^p)^(1/p); (e) a support failure (a_k != 0, b_k = 0, eps > 0) or a diverging S (b_k >= 0, eps >= 0) gives unbounded steps, the witnesses of the refusals; (f) S is monotone in the weights (|a| <= a', 0 < b' <= b): bias correction's majorant is uniform in t; (g) two numerator filters a1 + alpha a2 (alpha >= 0) have sqrt S <= sqrt S(a1) + alpha sqrt S(a2), the triangle inequality's constant (Minkowski); (h) Adam's instance: `Rules.Actions.adamDir` is the executed `Ops.adamUpdate` and |adamDir| <= `adamCS`, the constant S of its weights; (i) per-weight numerators a'_tk (a'_tk a_k >= m a_k^2, 0 < m) and denominators 0 <= b'_tk <= M b_k (0 < M, positive where b_k is) at step t keep a diverging S unbounded: N'_t / (sqrt V'_t + eps) is, so (e)'s refusals cover bias-corrected and partly corrected numerators (AdEMAMix's). Not covered: stochastic gradients, a statistic that is not a weighted sum of squares or |x|^p.
+/-- A step N / D with N = Sum_k a_k x_k (a linear filter of the gradient history x, weights a : N -> R) and V = Sum_k b_k x_k^2 (a running second moment, b_k >= 0, a_k != 0 => b_k > 0), S = Sum_k a_k^2 / b_k. (a) N^2 <= S V for every x (Cauchy-Schwarz, no assumption on the gradients); (b) equality at x = a/b (sharp); (c) |N| / (sqrt V + eps) <= sqrt S, and with eps on V or on V^e (Adam's form) |N| / D <= sqrt S V^(1/2 - e): eps only lowers the step, and a total exponent e reads V^(1/2 - e); (d) for a statistic Sum_k b_k |x_k|^p (p, q Hoelder conjugate) |N| <= (Sum_k |a_k|^q b_k^(1-q))^(1/q) (Sum_k b_k |x_k|^p)^(1/p); (e) the refusals' witnesses, for per-weight numerators and denominators at step t (b >= 0): a'_tk a_k >= m a_k^2 (0 < m) from lag K on, 0 <= b'_tk <= M b_k (0 < M), b'_tk > 0 where b_k > 0, step N' / (sqrt(V' + eps1) + eps2), eps1, eps2 >= 0. A diverging S makes N'_t / (sqrt(V'_t + eps1) + eps2) unbounded, and so does a support failure (a_k != 0 = b_k, K <= k, with some b_j > 0), at eps = 0 too (a mixed history: large at k, one at j). Plain weights are a' = a, b' = b; bias-corrected and partly corrected numerators (AdEMAMix's; MARS's Corrected past its first lags) are covered. The core's growing and unsupported verdicts imply these hypotheses (`Core.Time.stepBound_growing_unbounded`, `stepBound_unsupported_unbounded`), at constant betas; (f) S is monotone in the weights (|a| <= a', 0 < b' <= b): bias correction's majorant is uniform in t; (g) two numerator filters a1 + alpha a2 (alpha >= 0) have sqrt S <= sqrt S(a1) + alpha sqrt S(a2), the triangle inequality's constant (Minkowski); (h) Adam's instance: `Rules.Actions.adamDir` is the executed `Ops.adamUpdate` and |adamDir| <= `adamCS`, the constant S of its weights; Not covered: stochastic gradients, a statistic that is not a weighted sum of squares or |x|^p.
     Used by: the executed step bounds (`adam_clock_bound`) and the refusals of unbounded steps: one Cauchy-Schwarz constant for any step dividing a linear filter of the gradient history by a power of a running second moment.
     Mentioned, not read, by (generated): calculus.check_betas. -/
 def step_bound_identity : Prop :=
@@ -87,12 +87,12 @@ def step_bound_identity : Prop :=
   (∀ (t : ℕ) (a b x : ℕ → ℝ) (p q : ℝ), p.HolderConjugate q → (∀ k < t, 0 ≤ b k) → (∀ k < t, a k ≠ 0 → 0 < b k) →
     |∑ k ∈ Finset.range t, a k * x k|
       ≤ (∑ k ∈ Finset.range t, |a k| ^ q * b k ^ (1 - q)) ^ (1 / q) * (∑ k ∈ Finset.range t, b k * |x k| ^ p) ^ (1 / p)) ∧
-  (∀ (t k : ℕ) (a b : ℕ → ℝ) (ε M : ℝ), k < t → a k ≠ 0 → b k = 0 → 0 < ε → ∃ x : ℕ → ℝ,
-    M < |(∑ j ∈ Finset.range t, a j * x j) / (Real.sqrt (∑ j ∈ Finset.range t, b j * x j ^ 2) + ε)|) ∧
-  (∀ (a b : ℕ → ℝ) (ε : ℝ), (∀ k, 0 ≤ b k) → 0 ≤ ε →
-    (∀ M : ℝ, ∃ t, M < ∑ k ∈ Finset.range t, a k ^ 2 / b k) →
-    ∀ M : ℝ, ∃ (t : ℕ) (x : ℕ → ℝ),
-      M < |(∑ k ∈ Finset.range t, a k * x k) / (Real.sqrt (∑ k ∈ Finset.range t, b k * x k ^ 2) + ε)|) ∧
+  (∀ (a b : ℕ → ℝ) (a' b' : ℕ → ℕ → ℝ) (m M ε₁ ε₂ : ℝ) (K : ℕ), 0 < m → 0 < M → 0 ≤ ε₁ → 0 ≤ ε₂ → (∀ k, 0 ≤ b k) →
+    (∀ t k, K ≤ k → k < t → m * a k ^ 2 ≤ a' t k * a k) → (∀ t k, k < t → 0 ≤ b' t k ∧ b' t k ≤ M * b k) →
+    (∀ t k, k < t → 0 < b k → 0 < b' t k) →
+    ((∀ B : ℝ, ∃ t, B < ∑ k ∈ Finset.range t, a k ^ 2 / b k) ∨ ∃ k j, K ≤ k ∧ a k ≠ 0 ∧ b k = 0 ∧ 0 < b j) →
+    ∀ B : ℝ, ∃ (t : ℕ) (x : ℕ → ℝ),
+      B < |(∑ k ∈ Finset.range t, a' t k * x k) / (Real.sqrt (∑ k ∈ Finset.range t, b' t k * x k ^ 2 + ε₁) + ε₂)|) ∧
   (∀ (t : ℕ) (a a' b b' : ℕ → ℝ), (∀ k < t, |a k| ≤ a' k) → (∀ k < t, 0 < b' k) → (∀ k < t, b' k ≤ b k) →
     ∑ k ∈ Finset.range t, a k ^ 2 / b k ≤ ∑ k ∈ Finset.range t, a' k ^ 2 / b' k) ∧
   (∀ (t : ℕ) (a₁ a₂ b : ℕ → ℝ) (α : ℝ), (∀ k < t, 0 < b k) → 0 ≤ α →
@@ -101,12 +101,7 @@ def step_bound_identity : Prop :=
   (∀ (b1 b2 ε : ℝ) (g : ℕ → ℝ) (t : ℕ),
     Rules.Actions.adamDir b1 b2 ε g t = Ops.adamUpdate b1 b2 ε (fun k => g (k - 1)) t) ∧
   (∀ (b1 b2 ε : ℝ), 0 ≤ b1 → b1 < 1 → 0 < b2 → b2 < 1 → 0 ≤ ε → ∀ (g : ℕ → ℝ) (t : ℕ), 1 ≤ t →
-    |Rules.Actions.adamDir b1 b2 ε g t| ≤ Rules.Actions.adamCS b1 b2 t) ∧
-  (∀ (a b : ℕ → ℝ) (a' b' : ℕ → ℕ → ℝ) (m M ε : ℝ), 0 < m → 0 < M → 0 ≤ ε → (∀ k, 0 ≤ b k) →
-    (∀ t k, k < t → m * a k ^ 2 ≤ a' t k * a k) → (∀ t k, k < t → 0 ≤ b' t k ∧ b' t k ≤ M * b k) →
-    (∀ t k, k < t → 0 < b k → 0 < b' t k) → (∀ B : ℝ, ∃ t, B < ∑ k ∈ Finset.range t, a k ^ 2 / b k) →
-    ∀ B : ℝ, ∃ (t : ℕ) (x : ℕ → ℝ),
-      B < |(∑ k ∈ Finset.range t, a' t k * x k) / (Real.sqrt (∑ k ∈ Finset.range t, b' t k * x k ^ 2) + ε)|)
+    |Rules.Actions.adamDir b1 b2 ε g t| ≤ Rules.Actions.adamCS b1 b2 t)
 
 /-- One output row of a step with bounded entries (the sign structure's action, from a coherence hypothesis, without Gaussianity): entries W_j with |W_j| <= b for every draw (measurable), inputs x_j in L^2, the pairs (x_j, W_j) independent across j (the positions enter through the pairs' law), and each input coordinate only weakly correlated with the entry it drives, (E W_j x_j)^2 <= (b^2 / P) E x_j^2 with P > 0 the effective number of positions (the engine's P_eff). Then E (Sum_j W_j x_j)^2 <= b^2 (1 + n/P) Sum_j E x_j^2, i.e. E ms(W x) <= b^2 (n + n^2/P) E ms(x) per row: the engine's sign gain n^2/P + n. Proof: expand the square; the diagonal terms give E W_j^2 x_j^2 <= b^2 E x_j^2, the cross terms factor by independence and are bounded by (Sum_j |E W_j x_j|)^2 <= n Sum_j (E W_j x_j)^2. The Gaussian sign model of `sign_update_coherence` (x_j ~ N(0,1), W_j = sign(c x_j + R_j)) satisfies the hypotheses with b = 1 and P = (pi/2) P_eff (`sign_stein_identity`: E x sign(c x + R) = sqrt(2/pi) c / sqrt(c^2 + v)); this P_eff is the covariance one only for Gaussian inputs (`sign_response_sum`). Not derived: that the hypotheses hold for a network trained by backpropagation (independence across positions and weak correlation are assumptions of the sign reading); without them the worst case is the aligned gain n^2.
     Used by: `sign_coherent_actions` (rules.update_gains 'sign': the diluted gain n^2/P + n); generalises `sign_update_coherence`'s Gaussian model. -/

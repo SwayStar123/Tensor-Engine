@@ -4,6 +4,7 @@ import Mathlib.Analysis.SpecificLimits.Normed
 import Mathlib.Algebra.Order.Field.GeomSum
 import Mathlib.Data.Rat.BigOperators
 import TensorEngine.Core.StepBound
+import TensorEngine.Proofs.UpdateActions.StepBound
 
 namespace TensorEngine.Core.Time
 
@@ -571,6 +572,13 @@ theorem verdict_growing {a b : RFilter} {r ρ : Rat} (h : verdict a b = .growing
     nlinarith
   exact h4.trans (h3.trans h2)
 
+/-- A tail bounded below by `δ` makes the partial sums of nonnegative terms grow by `δ` a lag. -/
+theorem sum_ge_of_tail {f : ℕ → ℝ} (hf : ∀ k, 0 ≤ f k) {δ : ℝ} {N : ℕ} (hN : ∀ k ≥ N, δ ≤ f k) (n : ℕ) :
+    n * δ ≤ ∑ k ∈ range (N + n), f k :=
+  calc (n : ℝ) * δ = ∑ k ∈ Ico N (N + n), δ := by simp [mul_comm]
+    _ ≤ ∑ k ∈ Ico N (N + n), f k := sum_le_sum fun k hk => hN k (mem_Ico.1 hk).1
+    _ ≤ _ := sum_le_sum_of_subset_of_nonneg (fun k hk => mem_range.2 (mem_Ico.1 hk).2) fun k _ _ => hf k
+
 theorem grow (a b : ℕ → ℝ) (hb : ∀ k, 0 ≤ b k) (hab : ∀ k, a k ≠ 0 → 0 < b k) (δ : ℝ) (hδ : 0 < δ) (N : ℕ)
     (hN : ∀ k ≥ N, δ ≤ a k ^ 2 / b k) (M : ℝ) :
     ∃ (t : ℕ) (x : ℕ → ℝ), M * ∑ k ∈ range t, b k * x k ^ 2 < (∑ k ∈ range t, a k * x k) ^ 2 := by
@@ -585,11 +593,7 @@ theorem grow (a b : ℕ → ℝ) (hb : ∀ k, 0 ≤ b k) (hab : ∀ k, a k ≠ 0
     · have := (hab k ha).ne'
       field_simp
   rw [h1, h2]
-  have hf : ∀ k, 0 ≤ a k ^ 2 / b k := fun k => div_nonneg (sq_nonneg _) (hb k)
-  have hS : n * δ ≤ ∑ k ∈ range (N + n), a k ^ 2 / b k := by
-    calc (n : ℝ) * δ = ∑ k ∈ Ico N (N + n), δ := by simp [mul_comm]
-      _ ≤ ∑ k ∈ Ico N (N + n), a k ^ 2 / b k := sum_le_sum fun k hk => hN k (mem_Ico.1 hk).1
-      _ ≤ _ := sum_le_sum_of_subset_of_nonneg (fun k hk => mem_range.2 (mem_Ico.1 hk).2) fun k _ _ => hf k
+  have hS := sum_ge_of_tail (fun k => div_nonneg (sq_nonneg (a k)) (hb k)) hN n
   have hnδ : |M| + 1 < n * δ := by rwa [div_lt_iff₀ hδ] at hn
   generalize ∑ k ∈ range (N + n), a k ^ 2 / b k = S at hS ⊢
   nlinarith [le_abs_self M, abs_nonneg M]
@@ -608,10 +612,20 @@ theorem stepBound_bounded {a b : RFilter} {c : Rat} (h : stepBound a b = .bounde
   push_cast at this
   exact this
 
+theorem verdict_unsupported_nonneg {a b : RFilter} {k : Nat} (h : verdict a b = .unsupported k) (j : Nat) :
+    0 ≤ b.weight j := by
+  unfold verdict at h
+  dsimp only at h
+  by_cases hp : (!b.positive) = true
+  · simp [hp] at h
+  exact RFilter.weight_nonneg (by simpa using hp) j
+
 theorem stepBound_unsupported {a b : RFilter} {k : Nat} (h : stepBound a b = .unsupported k) :
-    a.weight k ≠ 0 ∧ b.weight k = 0 := by
+    (∀ j, 0 ≤ (b.weight j : ℝ)) ∧ a.weight k ≠ 0 ∧ b.weight k = 0 := by
   have := verdict_unsupported h
-  simpa only [RFilter.weight_normal] using this
+  have hn := verdict_unsupported_nonneg h
+  simp only [RFilter.weight_normal] at this hn
+  exact ⟨fun j => by exact_mod_cast hn j, this⟩
 
 theorem stepBound_growing {a b : RFilter} {r ρ : Rat} (h : stepBound a b = .growing r ρ) :
     (∀ k, 0 ≤ (b.weight k : ℝ)) ∧ ∀ M : ℝ, ∃ (t : ℕ) (x : ℕ → ℝ),
@@ -621,5 +635,42 @@ theorem stepBound_growing {a b : RFilter} {r ρ : Rat} (h : stepBound a b = .gro
   have hb' : ∀ k, 0 ≤ (b.weight k : ℝ) := fun k => by exact_mod_cast hb k
   exact ⟨hb', grow (fun k => (a.weight k : ℝ)) (fun k => (b.weight k : ℝ)) hb'
     (fun k ha => by exact_mod_cast hab k (by exact_mod_cast ha)) δ hδ N hN⟩
+
+/-! ### The refusals: the verdict, then claim `step_bound` (e) -/
+
+theorem stepBound_growing_diverges {a b : RFilter} {r ρ : Rat} (h : stepBound a b = .growing r ρ) :
+    (∀ k, 0 ≤ (b.weight k : ℝ)) ∧ ∀ B : ℝ, ∃ t, B < ∑ k ∈ range t, (a.weight k : ℝ) ^ 2 / (b.weight k : ℝ) := by
+  obtain ⟨hb, -, δ, N, hδ, hN⟩ := verdict_growing h (RFilter.normal_coeff a)
+  simp only [RFilter.weight_normal] at hb hN
+  have hb' : ∀ k, 0 ≤ (b.weight k : ℝ) := fun k => by exact_mod_cast hb k
+  refine ⟨hb', fun B => ?_⟩
+  obtain ⟨n, hn⟩ := exists_nat_gt (|B| / δ)
+  refine ⟨N + n, lt_of_le_of_lt (le_abs_self B) (lt_of_lt_of_le ?_
+    (sum_ge_of_tail (fun k => div_nonneg (sq_nonneg _) (hb' k)) hN n))⟩
+  rwa [div_lt_iff₀ hδ] at hn
+
+/-- A growing verdict makes the step unbounded for per-weight numerators and denominators (`step_unbounded`). -/
+theorem stepBound_growing_unbounded {a b : RFilter} {r ρ : Rat} (h : stepBound a b = .growing r ρ)
+    {a' b' : ℕ → ℕ → ℝ} {m M ε₁ ε₂ : ℝ} {K : ℕ} (hm : 0 < m) (hM : 0 < M) (hε₁ : 0 ≤ ε₁) (hε₂ : 0 ≤ ε₂)
+    (ha : ∀ t k, K ≤ k → k < t → m * (a.weight k : ℝ) ^ 2 ≤ a' t k * (a.weight k : ℝ))
+    (hb' : ∀ t k, k < t → 0 ≤ b' t k ∧ b' t k ≤ M * (b.weight k : ℝ))
+    (hpos : ∀ t k, k < t → 0 < (b.weight k : ℝ) → 0 < b' t k) (B : ℝ) :
+    ∃ (t : ℕ) (x : ℕ → ℝ),
+      B < |(∑ k ∈ range t, a' t k * x k) / (Real.sqrt (∑ k ∈ range t, b' t k * x k ^ 2 + ε₁) + ε₂)| := by
+  obtain ⟨hb, hS⟩ := stepBound_growing_diverges h
+  exact Rules.Actions.step_unbounded hm hM hε₁ hε₂ hb ha hb' hpos (Or.inl hS) B
+
+/-- An unsupported verdict at a lag from `K` on, with a supported lag `j`, makes it unbounded (`step_unbounded`). -/
+theorem stepBound_unsupported_unbounded {a b : RFilter} {k : Nat} (h : stepBound a b = .unsupported k)
+    {a' b' : ℕ → ℕ → ℝ} {m M ε₁ ε₂ : ℝ} {K j : ℕ} (hm : 0 < m) (hM : 0 < M) (hε₁ : 0 ≤ ε₁) (hε₂ : 0 ≤ ε₂)
+    (hK : K ≤ k) (hj : 0 < (b.weight j : ℝ))
+    (ha : ∀ t k, K ≤ k → k < t → m * (a.weight k : ℝ) ^ 2 ≤ a' t k * (a.weight k : ℝ))
+    (hb' : ∀ t k, k < t → 0 ≤ b' t k ∧ b' t k ≤ M * (b.weight k : ℝ))
+    (hpos : ∀ t k, k < t → 0 < (b.weight k : ℝ) → 0 < b' t k) (B : ℝ) :
+    ∃ (t : ℕ) (x : ℕ → ℝ),
+      B < |(∑ k ∈ range t, a' t k * x k) / (Real.sqrt (∑ k ∈ range t, b' t k * x k ^ 2 + ε₁) + ε₂)| := by
+  obtain ⟨hb, hak, hbk⟩ := stepBound_unsupported h
+  exact Rules.Actions.step_unbounded hm hM hε₁ hε₂ hb ha hb' hpos
+    (Or.inr ⟨k, j, hK, by exact_mod_cast hak, by exact_mod_cast hbk, hj⟩) B
 
 end TensorEngine.Core.Time

@@ -60,7 +60,8 @@ def proved : List (String × List String) :=
      "clock_crossing_moves", "clock_no_average"]),
    ("time.filter", time ["Filter.report_defined", "Filter.report_total", "Filter.report_ratio",
      "Filter.report_nonneg", "Filter.report_negative", "Filter.report_moves", "Filter.report_carried"]),
-   ("time.stepbound", time ["stepBound_bounded", "stepBound_unsupported", "stepBound_growing"]),
+   ("time.stepbound", time ["stepBound_bounded", "stepBound_unsupported", "stepBound_growing",
+     "stepBound_growing_unbounded", "stepBound_unsupported_unbounded"]),
    ("quad", interval ["expectRat_sound"]), ("vanish", interval ["vanish_none", "vanish_simple"]),
    ("parity", interval ["parity_sound", "parity_odd_expectation"])]
 

@@ -42,14 +42,12 @@ theorem step_bound_identity_holds : step_bound_identity :=
     fun _ _ _ _ _ hb hs hε => Rules.Actions.abs_step_div_le hb hs hε,
     fun _ _ _ _ _ _ hb hs hε he hV => Rules.Actions.abs_step_rpow_le hb hs hε he hV,
     fun _ _ _ _ _ _ hpq hb hs => Rules.Actions.abs_stepSum_holder hpq hb hs,
-    fun _ _ _ _ _ _ hk ha hb hε => Rules.Actions.step_unbounded_support _ hk ha hb hε,
-    fun _ _ _ hb hε hS M => Rules.Actions.step_unbounded_sum hb hε hS M,
+    fun _ _ _ _ _ _ _ _ _ hm hM hε₁ hε₂ hb ha hb' hpos hS B =>
+      Rules.Actions.step_unbounded hm hM hε₁ hε₂ hb ha hb' hpos hS B,
     fun _ _ _ _ _ ha hb' hbb => Rules.Actions.stepSum_mono ha hb' hbb,
     fun _ _ _ _ _ hb hα => Rules.Actions.sqrt_stepSum_add_le hb hα,
     Rules.Actions.adamDir_eq_adamUpdate,
-    fun _ _ _ hb1 hb1' hb2 hb2' hε g _ ht => Rules.Actions.abs_adamDir_le_cs hb1 hb1' hb2 hb2' hε g ht,
-    fun _ _ _ _ _ _ _ hm hM hε hb ha hb' hpos hS B =>
-      Rules.Actions.step_unbounded_scaled hm hM hε hb ha hb' hpos hS B⟩
+    fun _ _ _ hb1 hb1' hb2 hb2' hε g _ ht => Rules.Actions.abs_adamDir_le_cs hb1 hb1' hb2 hb2' hε g ht⟩
 
 theorem sign_row_action_identity_holds : sign_row_action_identity := by
   intro Ω _ _ n X W b P hP hX hWm hW hind hcoh
