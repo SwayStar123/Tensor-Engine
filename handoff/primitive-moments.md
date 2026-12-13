@@ -27,10 +27,10 @@ primitive-calc's pc/all (`defn/laws.py` derives predict for 44 kinds, first_step
   `Nest.integrate_sound`, `Nest.translated_sound`, `complement_power`), expm1/log1p, translated Gaussian blocks with
   interval Taylor moments. Probes: all 27 softmax points (G 2/64/131072, sigma .5/3/48, l 2/(1,1)/4) <= 8.9e-5
   relative, ~29 s/request; chi^2 E[m^j/(m+eps)^l] and E sqrt(S) to 1e-5. No engine caller wired. Lean build 7,384
-  jobs ok, test_gauss_quad 106 passed, test_claims 409 passed (worker's logs). STATE: REVIEWS_PLACEHOLDER
-- `pm/m2a`: damped first-step Adam moments (`finite_width.SignAction`) from the core. STATE: M2A_PLACEHOLDER
+  jobs ok, test_gauss_quad 106 passed, test_claims 409 passed (worker's logs). STATE: fixed at 80a397116 after one statement review + one code review (both CHANGES, all items fixed: tail domains for log1p/inv, axioms in Axioms.lean, smoke tests, expm1 opcode removed, one walker, typed refusals, work caps). Merge gate on master+nest (1763f7cd5): core, full Lean build, generators clean; the test run OOMed under its own 14G cap and a rerun at -n 4 was cut by the wind-down: rerun the gate tests, then land.
+- `pm/m2a`: damped first-step Adam moments (`finite_width.SignAction`) from the core. STATE: m2a is fixed at 2b58731cb (every decade 1e-20..1e14 certifies, continuity with the sign limit restored) and waits on pm/nest. Generic Grow rule: positive constant lower bounds through abs/sq/mul/exp/add, reciprocal of a positive floor (statement review APPROVE). Scalar-map part dropped (per-primitive hooks). After pm/nest lands: merge master (conflicts likely in Core/Gauss.lean, Proofs/Core/Gauss.lean grow_sound, quad_table.json digest), rebuild core, regenerate the table, gate, land.
 - `pm/wire` (from pm/nest): softmax_moments + step_constants.chi2_mean onto `gauss_quad.nested`, float code deleted,
-  nest requests recorded in the quad table. STATE: WIRE_PLACEHOLDER
+  nest requests recorded in the quad table. STATE: 3c03f84a4 (also pm/wire-wip), contains reviewed pm/nest. Lean part (translated outer-series rule, batch path) reviewed APPROVE; Python review CHANGES, all items addressed (smaller-share simplex, small-RMS heat expansion, Bernstein root brackets, signed RowLaw/sink/sandwich interval propagation, boundary tests, 679 more table replies); goldens unchanged, claims 409 passed; final combined rerun not done. Remaining refusals: feature_softmax roots (4,2) and (8,3). Uncredited: the Gamma/Laplace and chi^2 log-coordinate identities. Land after pm/nest (merge master, gate).
 - `pm/m1` (merged as 4e402363c4; delete once nothing branches from it).
 
 ## Next, in priority order
