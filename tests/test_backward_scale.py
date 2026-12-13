@@ -301,7 +301,8 @@ def test_a_stream_block_feeds_back_into_every_later_layer():
 @pytest.mark.parametrize("graph", [
     lambda: separated(lambda g, h, n: g.attend(g.softmax(g.contract(h, h, over=n, name="scores", scale=None),
                                                          "probs"), h, "attn")),
-    lambda: separated(lambda g, h, n: g.norm(h, "bn", gain=False, over=Reduction.of(g, (Count(Mono()), n), "bn", ((0, 2), 3)))),
+    lambda: separated(lambda g, h, n: g.norm(
+        h, "bn", gain=False, over=Reduction.of(g, (Count(Mono.of(batch=1), "batch"), n), "bn", ((0, 2), 3)))),
     lambda: separated(lambda g, h, n: g.scan(h, "cumsum", "sum", 1)),
     lambda: separated(lambda g, h, n: g.shortconv(h, g.dim("kernel", base_size=3), "conv")),
 ], ids=["attention", "batch_norm", "scan", "shortconv"])

@@ -1432,7 +1432,8 @@ def test_the_norm_carry_follows_the_normed_axis_and_declines_where_dims_repeat()
     carry (the maps contracting the other axis would otherwise gain an overlap); groups name no one statistic."""
     from tensor_engine.graph import Reduction
     assert _normed_axes(lambda g, d: (d,), lambda d, h: (h, d)) == (1,)
-    assert _normed_axes(lambda g, d: Reduction.of(g, (d,), "ln", ((1,), 2)), lambda d, h: (d, d)) is None
+    with pytest.raises(ValueError, match="does not place"):     # one axis of (d, d): the layout holds four
+        _normed_axes(lambda g, d: Reduction.of(g, (d,), "ln", ((1,), 2)), lambda d, h: (d, d))
     assert _normed_axes(lambda g, d: Reduction.of(g, (d,), "ln", None, groups=2), lambda d, h: (h, d)) is None
 
 

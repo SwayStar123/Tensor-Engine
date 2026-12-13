@@ -61,6 +61,11 @@ def _spread(axes: int, runs: int = 0):
     return spread(torch.zeros((2,) * axes), labels)
 
 
+def _ranked(rank):
+    """A `Reduction` naming axis 0 of a tensor of ``rank`` axes."""
+    return Reduction((Graph().dim("d"),), (0,), 1, rank)
+
+
 # a layout placing a dim twice or not at all has no labelling (an unplaced feature would go unread)
 PLANTS = {"tensor_engine.defn.term:laid_out": guards(_laid_out, ("dg",), [("dd",), ("d",)]),
           # a summed feature label naming no input or parameter slot has no coordinate to anchor
@@ -76,5 +81,7 @@ PLANTS = {"tensor_engine.defn.term:laid_out": guards(_laid_out, ("dg",), [("dd",
           "tensor_engine.primitives.norm:_gain_labels": guards(_norm, (), [("ee", True, "e", (3,), 4, "o")]),
           # a tensor with more or fewer axes than the labels it is read with (no run among them, or two) has no reading
           "tensor_engine.defn.run:_spread": guards(_spread, (2,), [(3,), (1,), (4, 2)]),
+          # reduction axes of no recorded rank name no executed axis
+          "tensor_engine.graph:Reduction.__post_init__": guards(_ranked, (3,), [(None,)]),
           # an input with fewer dims than the parameter side it reads has no labelling of that side
           "tensor_engine.primitives.linear:Linear.defn": guards(_linear, (2,), [(1,)])}

@@ -109,6 +109,10 @@ def test_exact_copies_must_cover_the_whole_statistic(axis, layout, mixed):
     if not layout:
         tiled.layout = None
     statistic = (over,) if axis is None else Reduction.of(g, (over,), "explicit", executed=((axis,), 4))
+    if axis == 2:       # the executed axis 2 holds h, not the reduced dim: no term labels it
+        with pytest.raises(ValueError, match="do(es)? not hold|do not hold the dims"):
+            g.norm(tiled, "y", kind="layer", over=statistic, eps=1e-6)
+        return
     y = g.norm(tiled, "y", kind="layer", over=statistic, eps=1e-6)
     g.loss(g.linear(g.reshape(y, (flat,), "flat"), k, "W_out"), CROSS_ENTROPY)
     d = derive_for(g, ADAM)
