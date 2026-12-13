@@ -155,7 +155,8 @@ The 38 remaining kinds ported, on master `a30fbb6c31` plus stage 1. Frozen as th
 ### blind-diff (`local_3e200f7d…`, read-witness soundness)
 - **Owns:** `Core/Reads*.lean`, ReadsApi.lean's record and protocol and their proofs, crop arithmetic, premise tracking,
   and fixes to master's index_map declarations (no 44-kind audit).
-- **Landed on master as `68dd2335e0` (2026-12-14); rebase wave1 onto it.** Its two `Core/Term.lean` edits are now
+- **Landed on master as `68dd2335e0`, plus its release-manifest follow-up `1ddbbc9149` (2026-12-14); rebase wave1
+  over both.** Its two `Core/Term.lean` edits are now
   ours, and blind-diff won't touch Term or Defn again:
   - `Term.reading` sets `whole := wholeDims ctx x`
   - every label a `sel` selects along below a multi-operand node is cut, never whole (`selsBelow`; route's top-k)
@@ -168,8 +169,10 @@ The 38 remaining kinds ported, on master `a30fbb6c31` plus stage 1. Frozen as th
 - **Our Defn-derived reads must emit:**
   - `whole`, with the cut
   - `moves`
-  - `covers`, at point level
-  - `regroups`
+  - `covers`, at point level: for each input point, some output point every shown entry of which reads it
+  - `regroups`; with `scaled`, cells is the gcd of the major's extents across builds and the read cites
+    SCALED_REGROUP_DIVISIBLE
+  - no crop floor: the (source, start, stop) floor was cut from scope and deleted
   - `unsure` whenever keys are part or top
   - a lag only on identity and prefix maps
   - a covering map is never unsure and never has part/top keys (the encoder asserts it)
