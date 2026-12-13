@@ -886,6 +886,7 @@ ASSUMPTION_DISPOSITIONS = {
                                     "not checked from exponents or base constants, and not proved by the "
                                     "bounded-score Lean theorem",
     "at least two visible keys": "conditional read premise — used for epsilon sizing when a softmax row's nonzero logit read is not proved by its declared key extent",
+    "visible token variation": "data premise — visible IDs or blocks differ where a masked read needs competition",
     "spread attention": "checked at init on the base build (`validate.spread_attention`) — the scores' within-row variance need not stay at the derived score mean square",
     "spread attention beyond the sample": "conditional modelling assumption — sharp heads and attention sinks violate effective-key growth; `claims.SOFTMAX_DERIVATIVE`'s two-sided bound needs every weight Theta(1/keys), more than K_eff = Theta(keys), at every size and through training, and a noncancelling output gradient (`claims.SOFTMAX_DERIVATIVE_NONCANCELLATION`)",
     "key-count score rate": "conditional modelling assumption — the logit lr along a growing count depends on the input Gram and the loss (P42)",
@@ -1183,6 +1184,10 @@ ASSUMPTION_DISPOSITIONS = {
     "feature softmax logit law": "conditional modelling assumption, the gradient's second moment proved (claims sink_softmax_backward_second_moment, softmax_backward_second_moment) — i.i.d. Gaussian logits at their predicted RMS and a Gaussian weight gradient; moments by fixed-seed quadrature, its error not bounded",
     "normalisation statistic at its mean": "approximation, not proved — m's Jensen gap derived, the backward factors' covariance with the entries' squares not (see the statement)",
     "normalisation's profile floor": "approximation, not proved — a profiled gradient's backward floor p_i (1 - a) + b is exact to O(1/n^2) and its product-of-Gaussians entries are read with the gradient's own shape law",
+    "small gaussian sinkhorn logits": ("conditional modelling assumption, the moments certified (P474, refereed; "
+        "`sinkhorn_moments` arb enclosures) for n = 4, iters >= 20, eps <= 1e-6, sigma <= 0.05 — i.i.d. Gaussian "
+        "logits at their predicted RMS with use correlation c, the output's gradient independent of them (Gaussian of "
+        "zero mean where its law is read); the read uses the enclosure's midpoint"),
     "pooled first-step law": "conditional modelling assumption, not proved — a pool's output a softmax row with values independent of logits, kurtoses at values independent across slots; unequal-variance slots at their mean law (a sign step's gain high by the Jensen gap)",
     "pooled values and logits of one input": ("conditional modelling assumption — the logit map's gradient energy uses "
         "the conditional Gaussian-chain Gram law against the rounded-RMS score-row baseline, with equal, uncorrelated "

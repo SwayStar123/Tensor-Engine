@@ -39,11 +39,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - Assumption (`assumption_calculus/`): stage 0 premise fixes E1-E10 running; then stage 1 (`Claim.rests`, premise lint).
   - Axis (`axis_calculus/`): stage 0 frontend fixes A1-A10 running; prototypes `Ext.lean`, `Axes.lean`, shadow gate
     (< 5% unproved traced extents) before stages 2-4; stage 2's core-less refusals need an owner decision.
-  - Limit (`limit_calculus/`): one Master Theorem parametric in kernel class, rank, ideal, entry law and syntax replaces
-    its ~10 re-proofs (stage F); every new architecture or optimizer limit is a `Net` instance. Done: B1, G3
-    (Transformer), the Transformer on the generated net, X1 (limit theorems under `RegPW` + `NoAtom`). Open: G1
+  - Limit (`limit_calculus/`): the Master Theorem is one theorem, parametric in kernel class, rank, rate ideal and syntax
+    (`Programs/Resampling/Master.lean`, done.md); every new architecture or optimizer limit is a `Net` instance. Done: B1,
+    G3 (Transformer), the Transformer on the generated net, X1 (limit theorems under `RegPW` + `NoAtom`). Open: G1
     (transport, on `cl-lc-g1`, held until a caller), G2, the four Adam copies through AdamNet (stage B, with the
-    relu' `NoAtom` witnesses).
+    relu' `NoAtom` witnesses), and the two families with their own proof route:
     - Consolidate `BorelFeedback.VarDim.active_prefix_of_steps` (the `FamilyInvariant` induction) with
       `Programs.Measurable.PrefixInvariant`; derive `netsor_measurable_master_rate` and
       `netsor_measurable_gram_rank_stability` as corollaries. The square `linear_rank_free_rate` and VarDim
@@ -51,6 +51,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       and quadratic moments and tests.
     - Derive `Programs.NoRank.close_of_momBdd` and `Programs.Degenerate` frozen transfer from the RankFree prefix driver
       (`Rate.frozen_feedback_prefix`).
+    - Reuse `Rate.lln_envelope` and `Rate.rateIdeal_invPow` where a stronger copy remains: `BorelFeedback/Transfer`
+      (exceptional null sets), `RankFree/{RateAdapter, ModeRate, PivotRates, OscTransfer}` (weighted rates),
+      `BetaStar/{UniformAverage, UniformRoot}`.
   - Moment (`moment_calculus/`): Gram library and half-line decider landed (done.md). Open: the normal-form copies in
     `Common` (`second_moment_weighted`, `mean_plus_noise_weighted`), `Composition/Lemmas` (`integral_sum_mul_sum`,
     `second_moment_of_cross`) and `Compression` (`sum_sq_integral`); three `uncorrelated_of_iIndepFun` copies; E z^2 in
@@ -265,9 +268,11 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     with a Parseval tail) and E Σ√w (binomial series) are enclosures under `softmax_moments`' float bound, refused
     where wider than their tolerance: E Σ√w at n = 2 for score RMS ≥ 1, n = 4 for RMS ≥ 2, n ≤ 16 for RMS ≥ 3 (the
     series' tail at a peaked row decays like degree^-1/2; a moment-problem sandwich on the exact moments of w is the
-    way past), ρ near 1 at RMS ≥ 2. Refused until certified (refereed answers exact, their bounds not usable):
-    pool's shared-Gram stream at logit RMS > 0 (P471's reduction; certificate P475), Sinkhorn's first step (P472's σ²
-    coefficients; a remainder uniform in the iterations, P474). Open: score RMS > 48
+    way past), ρ near 1 at RMS ≥ 2. Refused until certified: the pool's shared-Gram stream at logit RMS > 0 (W_z's
+    E tr(JCJC) certified by P471 + P475, implemented at 4e00843; the value / output readings need E pᵀCp, W_in
+    mixed-level Gram moments: P476). Sinkhorn's first step is certified (`sinkhorn_moments`, P474) only at n = 4,
+    T ≥ 20, eps ≤ 1e-6, logit RMS ≤ 0.05; open: other n, larger RMS, a cotangent J(0) annihilates (copied streams:
+    the logits' gradient is the eps defect alone), its accept decision in the verified core. Open: score RMS > 48
     (refused); top-k `Visibility.mask` → hypergeometric weights. `offset`'s E|x + c| off a Gaussian law is a triangle / Jensen enclosure read at its
     midpoint within `ENCLOSURE_TOLERANCE`, refused wider (tanh + 0.05, shifted sigmoid sums).
     (b) `DRAWN_STEP` (one seeded gradient and its SVD for Muon, polar, Shampoo, SOAP, row / column steps, sign
@@ -282,14 +287,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     conditional expectation given the common draw is derived. (h) Certified activation
     moments (`gauss_quad`, `Core/Gauss.lean`) cover activations with an `Activation.program`; open: programs for sin,
     softplus, sqrt, bounded_decay, exp (exp(affine) needs a growth bound the core lacks); Mehler / Parseval cited, not
-    formalised; `act_corr` refuses where `act_corr_bound` is wider than `MOMENT_TOLERANCE` of h or 1 - h (tanh at
-    r = 1, rho = 0.99: 8e-6; r = 10, rho = 0.9: 6e-3; degree 20 is the core's limit); the derivative-Parseval lower
-    tail is in, the upper tail rho^(d+1) R0 now binds near rho = 1 (next: R2 = Σ k(k-1) a_k from the second
-    derivative program).
-    Cost (2026-12-12): the derivation grid makes no core quadrature request; tests pay ~35 s per (fn, r) Hermite
-    request (`_energies`, degree 20), ~9.5 s per `act_abs_bound`, per process, and float-noise r (1 ± ulps) repeats
-    them (gate set: 3.1 ks of 16.3 ks). Next: certified enclosures on a fixed r grid, generated once and checked by
-    the core at build, with an enclosure over an r interval (the core taking an interval scale) for r off the grid.
+    formalised; `act_corr` refuses where `act_corr_bound` is wider than `MOMENT_TOLERANCE` of h or 1 - h; the
+    Mehler tails read the Parseval totals M_0..M_3 (`mehler_tail`), so tanh (r = 1) and silu, gelu_tanh, sigmoid
+    (r = 2) certify their derivative maps at rho = 0.9, 0.99; tanh at r = 10, rho = 0.9 still refuses (4.5e-3 wide:
+    degree 20 is the core's limit).
+    Cost (2026-12-12): the core's `quad` takes an interval of r (`expectRat_sound`), so float-noise r shares one
+    request (`rms_range`); `quad_table.json` holds the core's replies at the gate set's cells, read under the quad
+    sources' digest. Gate set (36 files): quad 70 s of 6.9 ks test-seconds, 1.0 % (was 7.0 ks of 13.8 ks), the rest planted faults' fresh r.
   - **O19 Duration law off the matched horizon.** √B holds inside its regime; the lr's D power is an asserted γ_D
     (P135, findings 2026-11-19), undetermined without it. Measured local γ_D drifts (−0.37 → −0.11), so an assertion
     holds over a short range only. Next: B's §6 measurable (G^T H G / |G|² along tuned runs) to separate the two
@@ -691,9 +695,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     hand-scaled norm inputs. `solve._corners` enumerates 2^#free corners where the sign split needs 2^#mixed (F8).
   - Labels: `INIT_KINK_DENSITY` narrowed to singular laws, regime (a) / (b), `FALLING_STEP`'s C_m per filter pair;
     fuzz 34's first-block zero.
-  - Staircase class (stage 1b): `BOX_CORNER_PEAK` reaches no coefficient (`onset.interval_params`), resting on
-    `staircase_feedback`'s `hN` (Verification, onset recurrence in the core).
-    DeepSeek-V4.1 is outside the class (H2: 10 eps unsized, e.g. `wgate_c`, `c_norm`, `enc_collapse.fn`): size them.
+  - Staircase class (stage 1b): `BOX_CORNER_PEAK` reaches no coefficient (`onset.interval_params`, `staircase_feedback`).
+    DeepSeek-V4.1 is in the class; ten of its coefficients (four hyper-connection fn weights, both collapses) keep it.
     B1 C4 analogues of the refused 0 < b2 <= b1^2 (`BetaUniformStep`): Kronecker at total exponent e != 1/2 grows
     at b2^e <= b1; AdEMAMix's slow term at beta3^2 >= beta2 is stated (`ADEMAMIX_SLOW_BOUND`), not refused. Decide each.
   Next (P450
@@ -980,6 +983,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   defaults left in `tools/code_check_allow.py`, sinkhorn's undeclared eps (findings 2026-11-26), the lint's
   constant computed from a default argument (a strict xfail). Stage 3: results carry provenance. Open defaults:
   `research/primitive_defaults.md`.
+  - We size an unrotated key bias even though a common key shift has zero softmax or cross-entropy gradient.
+  - A score bias under an own-position window has no eps size yet; its table rows on visible pairs are computable.
   - A concat of a parameter (`param_tensor`, torch order) with float parts stored otherwise (laid out channels-first,
     an unstored inserted axis, the batch off dim 0) crashes in the graph check: lay the parameter out too or refuse.
 - Kinked simple zeros (leaky_relu, abs): an `abs` core instruction with one-sided jets would certify c|x| <= |f x|
@@ -1293,8 +1298,6 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 Detail: `formalization.md` "Open work by todo item", one heading per number.
 - **Onset recurrence in the core (time-calculus stage 1).** `staircase_feedback` (`Proofs/Core/TimeStep.lean`):
-  - prove `hN`, that the engine's decode and re-encode of a state between rounds leaves every state `round` produces
-    unchanged (stated, not proved);
   - extend `staircase_collapse`'s closure conjunct (grown, history, update) to the upper / attained / bounded marks,
     which the engine's full-state convergence test reads.
 - **Shampoo step bound, general matrices.** `shampoo_step_bound` is proved for gradients diagonal in a common basis;

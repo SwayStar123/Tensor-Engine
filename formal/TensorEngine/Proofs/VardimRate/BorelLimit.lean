@@ -39,7 +39,7 @@ lemma localTheta_pos (hρ : ∀ c, 0 < ρ c) (k : ℕ) : 0 < localTheta S tr ρ 
 
 lemma localTheta_congr {a b : ℕ} (h : cls S.mat tr a = cls S.mat tr b) :
     localTheta S tr ρ a = localTheta S tr ρ b := by
-  rw [localTheta, localTheta, h, GenX.oppClass_eq_of_cls S.mat tr h]
+  rw [localTheta, localTheta, h, oppClass_eq_of_cls S.mat tr h]
 
 variable [Fintype C] [DecidableEq C]
 

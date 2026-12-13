@@ -35,9 +35,10 @@ def proved : List (String × List String) :=
    ("max", scale ["sval_max", "wf_max"]), ("add", scale ["sval_add", "wf_add"]),
    ("unit-shift", time ["sval_unitShift", "wf_unitShift"]),
    ("reads.pull", reads "pullAt_sound"), ("reads.pullev", reads "pullEventually_sound"),
+   ("reads.flow", reads "flow_sound"), ("reads.demand", reads "demand_sound"),
    ("reads.join", reads "join_sound"), ("reads.combine", reads "combine_sound"),
    ("reads.seed", reads "seedAt_sound"), ("reads.seedev", reads "seedEventually_sound"),
-   ("reads.atleast", reads "atLeastAt_sound"),
+   ("reads.atleast", reads "atLeastAt_sound"), ("reads.mask", reads "maskLag_sound"),
    ("support", ["TensorEngine.Core.Support.check_sound", "TensorEngine.Core.Support.check_average"]),
    ("ties", ["TensorEngine.Core.Ties.tie_invariant", "TensorEngine.Core.Ties.tied_trajectory"]),
    ("structure", ["TensorEngine.Core.Structure.Desc.decide_sound", "TensorEngine.Core.Structure.Spec.deterministic"]),
@@ -53,16 +54,17 @@ def proved : List (String × List String) :=
      "Program.schedule_coupled", "Program.schedule_update", "Program.schedule_diffusion", "Program.schedule_eps",
      "Program.schedule_damping", "Program.schedule_premises", "Program.schedule_offset", "Program.offset_sound"]),
    ("time.class", time ["staircase_collapse", "staircase_feedback"]),
-   ("time.round", scale ["sval_neg", "wf_neg", "sval_smul", "wf_smul", "sval_sub", "wf_sub"]),
+   ("time.round", time ["sval_stepOrder", "sval_compact", "sval_merge", "round_roundTrip"] ++
+     scale ["sval_neg", "wf_neg", "sval_smul", "wf_smul", "sval_sub", "wf_sub"]),
    ("time.clock", time ["clock_average", "clock_class", "clock_growing", "clock_batch", "clock_crossing",
      "clock_crossing_moves", "clock_no_average"]),
    ("time.filter", time ["Filter.report_defined", "Filter.report_total", "Filter.report_ratio",
      "Filter.report_nonneg", "Filter.report_negative", "Filter.report_moves", "Filter.report_carried"]),
-   ("quad", interval ["expectMany_sound"]), ("vanish", interval ["vanish_none", "vanish_simple"]),
+   ("quad", interval ["expectRat_sound"]), ("vanish", interval ["vanish_none", "vanish_simple"]),
    ("parity", interval ["parity_sound", "parity_odd_expectation"])]
 
 def query (request : String) : Except String String :=
-  let tokens : List String := (request.splitOn " ").filter (!·.isEmpty)
+  let tokens : List String := Protocol.tokens request
   match tokens.head? with
     | some "time.schedule" | some "time.dominant" | some "time.clip" => TimeProgramApi.run.run' tokens
     | some "unit-shift" => ScaleApi.shift.run' tokens.tail

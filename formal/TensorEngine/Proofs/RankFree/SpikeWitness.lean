@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.Programs.Measurable.PLLimit
 import TensorEngine.Proofs.Programs.Univ.Layered.Split
 import TensorEngine.Proofs.RankFree.SpikeMoment
 import TensorEngine.Proofs.RankFree.SpikeReadout
@@ -105,7 +104,7 @@ private lemma spike_extra_expReadout :
     apply measurable_pi_iff.2
     intro i
     exact (((measurable_pi_apply (2 : Fin 3)).comp ((measurable_pi_apply i).comp
-      (ClipMom.measurable_gvarsT (mat := Q.mat) (tr := Q.tr) hX 3))).comp (hjoin n)).pow_const _
+      (GenX.measurable_gvarsX (mat := Q.mat) (tr := Q.tr) hX 3))).comp (hjoin n)).pow_const _
   have hdiv (B : ℝ) : Rate.ProbRate fun n => μ n {b | Stab.ms (x n b) ≤ B} := by
     have htail := spike_diverges (p := 4) (γ := 1 / 4) (by norm_num) (by norm_num) (by norm_num) B
     have hprob (n : ℕ) : μ n {b | Stab.ms (x n b) ≤ B} =
@@ -232,9 +231,8 @@ lemma extra_bounded_test_fails :
       have hz (i : Fin n) : P.frozenRows 4 n W i 3 = 0 := congrFun (h₃ n W) i
       have hn' : (n : ℝ) ≠ 0 := by exact_mod_cast (show n ≠ 0 by omega)
       simp [f, hz, avg, nsmul_eq_mul, div_self hn']
-    apply Measurable.eq_of_invSqRate (matsLaw 2) (fun n W => avg (fun i => f (P.frozenRows 4 n W i)))
-    · exact fun ε hε => (hAvg ε hε).invSqRate
-    · intro ε hε
-      exact (Rate.FastRate.mono (fun n hn => by simp [hOne hn, not_le_of_gt hε]) Rate.FastRate.zero).invSqRate
+    refine CvP.unique (hAvg.of_subset Mode.probability.of_fast) (CvP.congr_ae ?_ (CvP.const 1))
+    filter_upwards [eventually_ge_atTop 1] with n hn
+    exact ae_of_all _ fun W => (hOne hn W).symm
 
 end TensorEngine.Programs.RankFree

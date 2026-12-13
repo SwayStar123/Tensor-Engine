@@ -5,6 +5,7 @@
    the class-𝒜 master theorem (`ThmA.lean`) via `classA_of_pw`. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.NonSmooth.ThmA
+import TensorEngine.Proofs.Programs.Resampling.Rank
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 
@@ -13,6 +14,21 @@ noncomputable section
 namespace TensorEngine.Programs.GenX.NonSmooth
 
 open Limits (PseudoLipschitz)
+
+section
+open ParamControlled
+
+variable {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {σ : ℕ → ℝ} {eφ eψ : (a : ℕ) → PExpr (a + a)} {K : ℕ}
+variable (hφ : PWF eφ) (hψ : PWF eψ) (hKO : KinksOK mat tr σ eφ eψ K)
+include hφ hψ hKO
+
+theorem rankStableG_pw (hMF : DegMomentFree mat tr σ (pwFun eφ) (pwFun eψ) K) :
+    RankStableG mat tr σ (pwFun eφ) (pwFun eψ) K := by
+  let p : Spec M := ⟨mat, tr, σ, pwFun eφ, pwFun eψ, K⟩
+  exact rankStableI_of_degMomentFree_A p Rate.rateIdeal_probRate
+    (global_to_local p (classA_of_pw mat tr σ hφ hψ hKO)) hMF
+
+end
 
 variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) {eφ eψ : (a : ℕ) → PExpr (a + a)}
 variable (hφ : PWF eφ) (hψ : PWF eψ)

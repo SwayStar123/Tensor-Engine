@@ -26,7 +26,7 @@ def _string(s: str) -> str:
 
 def _modelled_axis(axis: str) -> None:
     """The protocol carries each input's copy deviation and fixed sums along the op's `copy_axis` only
-    (`Rules/Protocol.lean`): a read along another attribute cannot be run by the Lean model."""
+    (`Rules/Query.lean`): a read along another attribute cannot be run by the Lean model."""
     if axis != "copy_axis":
         raise ValueError(f"the Lean model reads copies along attrs[copy_axis], not along attrs[{axis}]")
 

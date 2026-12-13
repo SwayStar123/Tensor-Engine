@@ -78,7 +78,7 @@ lemma Ready.next_law (h : T.Ready a k) (hk : k < K) : LawSweep (T.law a (k+1)) a
     rw [hy]
     refine Sweep.fixed (hm.comp ((measurable_snoc _).comp (measurable_id.prodMk measurable_const)))
       (hpoly.comp _ fun u => ?_)
-    simpa using norm_snoc_le u 0
+    simpa using Limits.norm_snoc_le u 0
   have eq (b : I) : (∫ u, g u ∂T.law a (k+1) b) = ∫ u, Y b u ∂T.law a k b := by
     let p := T.scale b
     let μ := (P.pop p k).law

@@ -268,6 +268,7 @@ def test_an_inherited_only_norm_needs_its_non_lazy_member():
     accept = certificate.DECIDED | {"kind M", "decided premise"}
     # The residual claims' premises, stated so that only the member varies.
     residual = tuple(sorted({p for c, p in rests.pairs() if c in ("residual_forward", "residual_depth_bound")}))
+    assert member not in residual
     known = _members(es[0], accept, add=residual)
     assert known.reads and all(member in ps for _, ps in known.reads.values())
     missing = _members(es[0], accept, drop=(member,), add=residual)

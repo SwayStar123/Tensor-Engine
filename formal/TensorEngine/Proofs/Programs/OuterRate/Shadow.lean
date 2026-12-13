@@ -6,6 +6,8 @@ import TensorEngine.Proofs.RatesGeneral.TailRank
 
 open MeasureTheory
 
+open TensorEngine.Programs.GenX (psi0)
+
 noncomputable section
 
 namespace TensorEngine.Programs.OuterRate
@@ -263,15 +265,15 @@ variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ)
 
 abbrev parameterRate (I : TailIdeal) (K k : ℕ) :=
   RootRate I (fun n => Limits.weightLaw n k) fun _ E =>
-    ‖GenX.thetaHatG mat tr σ φ Outer.psi0 K k E - GenX.thetaStarG mat tr σ φ Outer.psi0 K k‖
+    ‖GenX.thetaHatG mat tr σ φ psi0 K k E - GenX.thetaStarG mat tr σ φ psi0 K k‖
 
 /-- A single slot of the new row in the exact conditional Gaussian simulation. -/
 abbrev newSlotRate (I : TailIdeal) (K k : ℕ) (t : Fin (k + 1)) (q : Fin 5) :=
   RootRate I (fun n => Limits.weightLaw n (k + 1)) fun _ E =>
-    GenX.newRowHat mat tr σ φ Outer.psi0 K k
-      (GenX.thetaHatG mat tr σ φ Outer.psi0 K k (initCol E)) E t q -
-    GenX.newRowStar mat tr σ φ Outer.psi0 K k
-      (GenX.thetaStarG mat tr σ φ Outer.psi0 K k) t q
+    GenX.newRowHat mat tr σ φ psi0 K k
+      (GenX.thetaHatG mat tr σ φ psi0 K k (initCol E)) E t q -
+    GenX.newRowStar mat tr σ φ psi0 K k
+      (GenX.thetaStarG mat tr σ φ psi0 K k) t q
 
 private theorem rootRate_initCol {k : ℕ} {X : ∀ n, Rows n k → ℝ}
     (h : RootRate I (fun n => Limits.weightLaw n k) X) :
@@ -288,32 +290,32 @@ private theorem rootRate_initCol {k : ℕ} {X : ∀ n, Rows n k → ℝ}
 private theorem momentFree_rowPivot_null (hφ : GenX.JointPL φ) (hm : GenX.MomentFree φ)
     {K k u : ℕ} (hk : k < K) (hu : u ≤ k)
     (h0 : cholRec (cls mat tr)
-      (GenX.gramG mat tr σ φ k (GenX.thetaStarG mat tr σ φ Outer.psi0 K k)) u u = 0) (n : ℕ) :
+      (GenX.gramG mat tr σ φ k (GenX.thetaStarG mat tr σ φ psi0 K k)) u u = 0) (n : ℕ) :
     Limits.weightLaw n (k + 1) {E |
-      let θ := GenX.thetaHatG mat tr σ φ Outer.psi0 K k (initCol E)
+      let θ := GenX.thetaHatG mat tr σ φ psi0 K k (initCol E)
       cholRec (cls mat tr) (GenX.empGramM σ φ θ
         (fun i => GenX.zG mat tr σ φ k θ (Fin.init (E i)))) u u ≠ 0} = 0 := by
   -- Restrict the limit Gram block to the stage where the pivot was introduced.
   rw [cholRec_congr (cls mat tr) u
     (fun a b ha hb => GenX.gramGM_stage mat tr σ hφ hu ha hb) u] at h0
-  have hdeg := GenX.degMomentFree_of_momentFree mat tr σ φ Outer.psi0 hm K
-  have hψ : GenX.JointPL Outer.psi0 := fun a => ⟨0, 0, fun u v => by simp [Outer.psi0]⟩
+  have hdeg := GenX.degMomentFree_of_momentFree mat tr σ φ psi0 hm K
+  have hψ : GenX.JointPL psi0 := jointPL_psi0
   obtain ⟨β, hβ⟩ := GenX.exact_of_momentFree mat tr σ hφ hψ hdeg
     u (hu.trans_lt hk) h0
   -- At every width the executed inputs satisfy the exact linear relation.
   rw [GenX.rowPivot_measure_init mat tr σ hφ hψ hk.le hu]
-  have he : {Ws : Idx M n → ℝ | GenX.empPivot mat tr σ φ Outer.psi0 n u Ws ≠ 0} = ∅ := by
+  have he : {Ws : Idx M n → ℝ | GenX.empPivot mat tr σ φ psi0 n u Ws ≠ 0} = ∅ := by
     apply Set.eq_empty_iff_forall_notMem.mpr
     intro Ws hWs
-    exact hWs (GenX.empPivot_eq_zero_of_rel mat tr σ φ Outer.psi0 Ws β (hβ n Ws))
+    exact hWs (GenX.empPivot_eq_zero_of_rel mat tr σ φ psi0 Ws β (hβ n Ws))
   rw [he, measure_empty]
 
 /-- The empirical Cholesky slots of the new resampling row use only moment-free pivots. -/
 theorem momentFree_cholesky_slots (hφ : GenX.JointPL φ) (hm : GenX.MomentFree φ)
     {K k : ℕ} (hk : k < K) (ih : parameterRate mat tr σ φ I K k) :
     ∀ t, newSlotRate mat tr σ φ I K k t 0 := by
-  let θ (n : ℕ) (E : Rows n k) := GenX.thetaHatG mat tr σ φ Outer.psi0 K k E
-  let θs := GenX.thetaStarG mat tr σ φ Outer.psi0 K k
+  let θ (n : ℕ) (E : Rows n k) := GenX.thetaHatG mat tr σ φ psi0 K k E
+  let θs := GenX.thetaStarG mat tr σ φ psi0 K k
   let G (n : ℕ) (E : Rows n (k + 1)) := GenX.empGramM σ φ (θ n (initCol E))
     (fun i => GenX.zG mat tr σ φ k (θ n (initCol E)) (Fin.init (E i)))
   let S := GenX.gramG mat tr σ φ k θs
@@ -399,8 +401,8 @@ theorem opposite_class_slots_rate (hφ : GenX.JointPL φ) {K k : ℕ}
     (ih : parameterRate mat tr σ φ I K k) (hc : ∀ t, newSlotRate mat tr σ φ I K k t 0) :
     ∀ t q, q = 1 ∨ q = 2 → newSlotRate mat tr σ φ I K k t q := by
   let μ := fun n => Limits.weightLaw n (k + 1)
-  let θ (n : ℕ) (E : Rows n k) := GenX.thetaHatG mat tr σ φ Outer.psi0 K k E
-  let θs := GenX.thetaStarG mat tr σ φ Outer.psi0 K k
+  let θ (n : ℕ) (E : Rows n k) := GenX.thetaHatG mat tr σ φ psi0 K k E
+  let θs := GenX.thetaStarG mat tr σ φ psi0 K k
   let dir (u : ℕ) (p : GenX.ParG k) (e : Fin k → ℝ) := sg (GenX.stG mat tr σ φ k p e) 1 u
   have hS := GenX.locPL_stGM mat tr σ φ hφ k θs
   have hdir (u : ℕ) : LocPL (dir u) θs := locPL_sg hS 1 u
@@ -415,7 +417,7 @@ theorem opposite_class_slots_rate (hφ : GenX.JointPL φ) {K k : ℕ}
       have hθ := rootRate_initCol (X := fun n E => ‖θ n E - θs‖) ih
       have h := locPL_mean_rootRate (θ := fun n E => θ n (initCol E))
         (hp.mul (LocPL.of_pl (pseudoLipschitz_coord (Fin.last k)))) hθ
-      rw [integral_init_mul_last (hdir t).continuous_at₀] at h
+      rw [integral_init_mul_last (hdir t).continuous_at₀.measurable] at h
       simpa only [if_pos ht] using h
     · simpa only [if_neg ht, sub_self] using rootRate_zero I μ
   · let row (p : GenX.ParG k) (e : Fin k → ℝ) :=
@@ -428,8 +430,8 @@ theorem opposite_class_slots_rate (hφ : GenX.JointPL φ) {K k : ℕ}
     let pop (f : GenX.ParG k → (Fin k → ℝ) → ℝ) := ∫ ξ, f θs ξ ∂(stdPi k)
     -- Slot zero at the embedded index is the Cholesky coefficient in each correction.
     let L (u : Fin k) (n : ℕ) (E : Rows n (k + 1)) :=
-      GenX.newRowHat mat tr σ φ Outer.psi0 K k (θ n (initCol E)) E u.castSucc 0
-    let l (u : Fin k) := GenX.newRowStar mat tr σ φ Outer.psi0 K k θs u.castSucc 0
+      GenX.newRowHat mat tr σ φ psi0 K k (θ n (initCol E)) E u.castSucc 0
+    let l (u : Fin k) := GenX.newRowStar mat tr σ φ psi0 K k θs u.castSucc 0
     let Y (u : Fin k) (n : ℕ) (E : Rows n (k + 1)) :=
       if cls mat tr u = cls mat tr k then L u n E * emp (G u) n E else 0
     let y (u : Fin k) := if cls mat tr u = cls mat tr k then l u * pop (G u) else 0
@@ -528,11 +530,11 @@ theorem momentFree_parameters_succ (hφ : GenX.JointPL φ) (hm : GenX.MomentFree
     (hc : ∀ t, newSlotRate mat tr σ φ I K k t 0)
     (ho : ∀ t q, q = 1 ∨ q = 2 → newSlotRate mat tr σ φ I K k t q) :
     parameterRate mat tr σ φ I K (k + 1) := by
-  let θs := GenX.thetaStarG mat tr σ φ Outer.psi0 K k
-  let θ (n : ℕ) (E : Rows n k) := GenX.thetaHatG mat tr σ φ Outer.psi0 K k E
+  let θs := GenX.thetaStarG mat tr σ φ psi0 K k
+  let θ (n : ℕ) (E : Rows n k) := GenX.thetaHatG mat tr σ φ psi0 K k E
   let p := cholRec (cls mat tr) (GenX.gramG mat tr σ φ k θs) k k
   let P (n : ℕ) (E : Rows n (k + 1)) :=
-    GenX.newRowHat mat tr σ φ Outer.psi0 K k (θ n (initCol E)) E (Fin.last k) 0
+    GenX.newRowHat mat tr σ φ psi0 K k (θ n (initCol E)) E (Fin.last k) 0
   have hp : 0 ≤ p := by
     dsimp only [p]
     rw [cholRec_diag]
@@ -543,8 +545,8 @@ theorem momentFree_parameters_succ (hφ : GenX.JointPL φ) (hm : GenX.MomentFree
   -- Carry the old array through the innovation marginal and append all five slots.
   apply rootRate_growP (μ := fun n => Limits.weightLaw n (k + 1))
     (θ := fun n E => θ n (initCol E)) (θs := θs)
-    (r := fun n E => GenX.newRowHat mat tr σ φ Outer.psi0 K k (θ n (initCol E)) E)
-    (rs := GenX.newRowStar mat tr σ φ Outer.psi0 K k θs)
+    (r := fun n E => GenX.newRowHat mat tr σ φ psi0 K k (θ n (initCol E)) E)
+    (rs := GenX.newRowStar mat tr σ φ psi0 K k θs)
     (rootRate_initCol (X := fun n E => ‖θ n E - θs‖) ih)
   intro t q
   fin_cases q
@@ -584,19 +586,19 @@ theorem momentFree_parameters_rate (hφ : GenX.JointPL φ) (hm : GenX.MomentFree
 theorem resampled_trace_of_parameterRate (hφ : GenX.JointPL φ) (K : ℕ)
     (hθ : parameterRate mat tr σ φ I K K) :
     TraceRate I (fun n => Limits.weightLaw n K)
-      (fun _ E => GenX.resGen mat tr (GenX.xM σ φ Outer.psi0) K E)
-      (fun _ E i => GenX.zG mat tr σ φ K (GenX.thetaStarG mat tr σ φ Outer.psi0 K K) (E i)) := by
+      (fun _ E => GenX.resGen mat tr (GenX.xM σ φ psi0) K E)
+      (fun _ E i => GenX.zG mat tr σ φ K (GenX.thetaStarG mat tr σ φ psi0 K K) (E i)) := by
   classical
-  let t := GenX.thetaStarG mat tr σ φ Outer.psi0 K K
-  let θ (n : ℕ) (E : Rows n K) := GenX.thetaHatG mat tr σ φ Outer.psi0 K K E
+  let t := GenX.thetaStarG mat tr σ φ psi0 K K
+  let θ (n : ℕ) (E : Rows n K) := GenX.thetaHatG mat tr σ φ psi0 K K E
   let err (n : ℕ) (E : Rows n K) := ‖θ n E - t‖
   let Z := GenX.zG mat tr σ φ K
   let gap (n : ℕ) (E : Rows n K) := traceDistance
     (fun i => Z (θ n E) (E i)) (fun i => Z t (E i))
   change RootRate I (fun n => Limits.weightLaw n K) err at hθ
   -- Each simulated column uses the same innovation as its limiting column.
-  have hrow (n : ℕ) (E : Rows n K) : GenX.resGen mat tr (GenX.xM σ φ Outer.psi0) K E =
-      fun i => Z (θ n E) (E i) := funext (GenX.resGenM_eq_rowmap mat tr σ φ Outer.psi0 K E)
+  have hrow (n : ℕ) (E : Rows n K) : GenX.resGen mat tr (GenX.xM σ φ psi0) K E =
+      fun i => Z (θ n E) (E i) := funext (GenX.resGenM_eq_rowmap mat tr σ φ psi0 K E)
   simp only [TraceRate, hrow]
   change RootRate I (fun n => Limits.weightLaw n K) gap
   choose L p hL hloc using fun c : Fin K => (GenX.locPL_stGM mat tr σ φ hφ K t c 0).abs
@@ -691,8 +693,8 @@ theorem resampled_trace_of_parameterRate (hφ : GenX.JointPL φ) (K : ℕ)
 /-- P74 Prop 5.2 and Lem 4.3 give the shadow coupling for TP4b Thm 4.7.2 (`thm:scalarless_vMT`). -/
 theorem momentFree_resampled_trace_rate (hφ : GenX.JointPL φ) (hm : GenX.MomentFree φ) (K : ℕ) :
     TraceRate I (fun n => Limits.weightLaw n K)
-      (fun _ E => GenX.resGen mat tr (GenX.xM σ φ Outer.psi0) K E)
-      (fun _ E i => GenX.zG mat tr σ φ K (GenX.thetaStarG mat tr σ φ Outer.psi0 K K) (E i)) :=
+      (fun _ E => GenX.resGen mat tr (GenX.xM σ φ psi0) K E)
+      (fun _ E i => GenX.zG mat tr σ φ K (GenX.thetaStarG mat tr σ φ psi0 K K) (E i)) :=
   resampled_trace_of_parameterRate mat tr σ φ hφ K
     (momentFree_parameters_rate mat tr σ φ hφ hm K K le_rfl)
 

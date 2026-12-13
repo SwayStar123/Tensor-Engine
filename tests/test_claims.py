@@ -224,8 +224,8 @@ _GAUSSIAN_INIT = ("Gaussian weights: the default init law; the others are stated
 _ASSUMED_EXEMPT = {      # reviewed (claim, the prose matched: statement, used_by or a Stated's name): its uses meet
     # the hypothesis, or it is outside the claim's scope
     **{(name, "statement"): _GAUSSIAN_INIT for name in (
-        "mlp_gaussian_process_limit", "transpose_reuse_spectral", "mlp_layer_concentration", "netsor_resample_law",
-        "netsor_reuse_master_theorem", "netsor_general_resample_law", "trained_gaussian_event",
+        "mlp_gaussian_process_limit", "transpose_reuse_spectral", "mlp_layer_concentration",
+        "netsor_reuse_master_theorem", "trained_gaussian_event",
         "trained_attention_gaussian_event", "residual_init_limit", "prenorm_init_limit")},
     ("norm_mlp_init_eps0", "statement"): "'not derived' is about steps t >= 1, which the claim does not cover",
     ("prenorm_gain_adam_trained_alpha_one", "statement"): "'not derived' is about alpha = 1/2, outside this alpha = 1 "

@@ -40,6 +40,9 @@ def cellInt (G : Nat) (box : List Ival) (p : List Instr) (ks : List Nat) (a b : 
     | none => some (Cs.map fun C => flatOf G (b - a) C.v)
   | none => (densAt box p ks X).map (·.map (flatOf G (b - a)))
 
+/-- A box of rational ranges [lo, hi], each enclosed outward. -/
+def ratBox (bs : List (Rat × Rat)) : List Ival := bs.map fun b => Ival.ofRat b.1 b.2
+
 /-- `accs` (one per slot of ks) plus the cell enclosures over the consecutive points a, pts. -/
 def cellsInt (G : Nat) (box : List Ival) (p : List Instr) (ks : List Nat) :
     List Ival → Int → List Int → Except String (List Ival)

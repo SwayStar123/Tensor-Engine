@@ -19,6 +19,7 @@
    * `momStar … K b`: the limit moment m*_b = E ψ_b(m*_(<b); Z^(b)). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.General.X.MDefs
+import TensorEngine.Proofs.Programs.Plumbing
 
 open MeasureTheory ProbabilityTheory Filter Topology
 

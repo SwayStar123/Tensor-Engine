@@ -209,6 +209,9 @@ class Rec(Term):
 class Defn:
     out: Term
     executes_as: Callable       # (xs, w, ctx) -> the output
+    # Value contracts, used only when the term derives a position-wise map.
+    origins: tuple[int, ...] = ()
+    centres: frozenset[int] | None = None
 
 
 def recurrence(args: tuple[Term, ...], state: tuple[Label, ...], out: tuple[Label, ...], memory: Mono,
