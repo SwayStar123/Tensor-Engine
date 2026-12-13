@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.WidthRegion.PsiClose
+import TensorEngine.Proofs.WidthRegion.Growth
 import TensorEngine.Proofs.WidthRegion.Comparison
 import TensorEngine.Proofs.Programs.Rate.IID
 

@@ -1,4 +1,4 @@
-import TensorEngine.Proofs.WidthRegion.Statement
+import TensorEngine.Proofs.WidthRegion.Law
 import TensorEngine.Proofs.Programs.UsedOnce
 import TensorEngine.Proofs.Programs.Stability.Tail
 

@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.WidthRegion.Statement
 import TensorEngine.Proofs.Limits.Gaussian
 import TensorEngine.Proofs.GaussMoments
 

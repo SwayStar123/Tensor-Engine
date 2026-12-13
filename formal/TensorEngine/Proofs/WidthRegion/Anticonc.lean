@@ -1,8 +1,6 @@
-import TensorEngine.Proofs.WidthRegion.Empirical
 import TensorEngine.Proofs.GaussMoments
 import TensorEngine.Proofs.ActLower.HomMean
 import TensorEngine.Proofs.AttnBall.SmallBall
-import TensorEngine.Proofs.Programs.Rate.IID
 
 open MeasureTheory ProbabilityTheory Finset
 open scoped ENNReal
