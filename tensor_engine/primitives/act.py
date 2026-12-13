@@ -226,6 +226,11 @@ def _registered() -> rulelang.RuleSet:
     return _Registry.rules
 
 
+def _run(op, x):
+    from .. import torch_ops        # the torch side: only on execution, so a derivation runs without torch
+    return torch_ops.act(x, executed(op))
+
+
 class Act(BaseValue, ConditionalMean, Primitive):
     kind = "act"
     assumes = ()
@@ -270,10 +275,9 @@ class Act(BaseValue, ConditionalMean, Primitive):
         return math.inf if verdict == NONE else orders.of(op.inputs[0], n)
 
     def defn(self, op):
-        from .. import torch_ops
         x = op.inputs[0]
         out = term.co(executed(op), term.Input(term.laid_out(x, term.features(x.dims)), 0))
-        return term.Defn(out, lambda xs, w, ctx: torch_ops.act(xs[0], executed(op)))
+        return term.Defn(out, lambda xs, w, ctx: _run(op, xs[0]))
 
     @property
     def rule_set(self):

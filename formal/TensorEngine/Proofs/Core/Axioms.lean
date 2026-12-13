@@ -59,6 +59,10 @@ end TensorEngine.Core.Scale
 
 namespace TensorEngine.Core.Time
 
+#print axioms sval_stepOrder
+#print axioms sval_compact
+#print axioms sval_merge
+#print axioms round_roundTrip
 #print axioms sval_unitShift
 #print axioms wf_unitShift
 #print axioms unitShift_ops
