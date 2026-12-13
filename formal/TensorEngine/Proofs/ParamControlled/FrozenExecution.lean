@@ -8,7 +8,7 @@ noncomputable section
 
 namespace TensorEngine.Programs.GenX.ParamControlled
 
-open Rate
+open Rate NoRank
 
 variable {M : ℕ} (p : Spec M)
 

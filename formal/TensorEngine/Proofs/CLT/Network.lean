@@ -58,7 +58,7 @@ include hφ hψ hF
 
 lemma measurable_readoutCoefficients (n : ℕ) :
     Measurable (fun Ws a i => readoutCoefficients mat tr σ φ ψ F n Ws a i) := by
-  have hG := measurable_gvarsTM mat tr σ (meas_xM σ hφ hψ) K (n := n)
+  have hG := measurable_gvarsX mat tr (meas_xM σ hφ hψ) K (n := n)
   refine measurable_pi_iff.2 fun a => measurable_pi_iff.2 fun i => ?_
   obtain ⟨L, p, hf⟩ := hF a
   exact (hf.continuous.measurable.comp ((measurable_pi_apply i).comp hG)).div_const _
@@ -104,7 +104,7 @@ theorem network_readout_clt (hRS : RankStableG mat tr σ φ ψ K) (a : β) :
     obtain ⟨L, p, hf⟩ := hF a
     exact measurable_pi_iff.2 fun i =>
       hf.continuous.measurable.comp ((measurable_pi_apply i).comp
-        (measurable_gvarsTM mat tr σ (meas_xM σ hφ hψ) K))
+        (measurable_gvarsX mat tr (meas_xM σ hφ hψ) K))
   have hnonneg : 0 ≤ readoutCovariance mat tr σ φ ψ F a a :=
     integral_nonneg fun _ => mul_self_nonneg _
   have hc : CvP (matsLaw M) (fun n Ws => (∑ i, h n Ws i ^ 2) / n)

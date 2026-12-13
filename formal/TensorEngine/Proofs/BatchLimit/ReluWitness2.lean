@@ -13,7 +13,7 @@ noncomputable section
 
 namespace TensorEngine.BatchLimit
 
-open TensorEngine.Programs
+open TensorEngine.Programs hiding pg
 open TensorEngine.Programs.GenX
 open TensorEngine.Programs.GenX.NonSmooth
 

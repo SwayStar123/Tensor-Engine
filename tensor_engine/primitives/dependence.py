@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Callable
 if TYPE_CHECKING:
     import torch
 
+
 @dataclass(frozen=True)
 class Step:
     op: object
@@ -22,6 +23,10 @@ class Step:
     constants: list         # the inputs' structural constants (float64 tensors of their shapes; NaN: varies)
     run: Callable           # (inputs, parameter) -> the op's output, the executor's own function
     sources: tuple          # per input: the tape entry that computed its executed tensor (None: a graph input)
+
+    def same(self, i: int, j: int) -> bool:
+        """One tape producer identifies the same operand in a differential, not two unknown inputs."""
+        return self.sources[i] is not None and self.sources[i] == self.sources[j]
 
 
 def varying(shape) -> torch.Tensor:

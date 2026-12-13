@@ -36,7 +36,7 @@ theorem momBdd_of_clippable (h : Clippable X Xc T Λ P) :
     ((eventually_ge_atTop 1).mono fun n hn => ?_)
   refine integrable_integral_le ?_ (fun _ => StableDeg.mom_nonneg _ _) (le_max_right B 0) ?_
   · exact (Finset.measurable_sum _ fun i _ => ((measurable_pi_apply k).comp ((measurable_pi_apply i).comp
-      (measurable_gvarsT h.meas T))).abs.pow_const _).div_const _
+      (GenX.measurable_gvarsX mat tr h.meas T))).abs.pow_const _).div_const _
   · have hT : MeasurePreserving (toIdx (S0 mat tr) n) (law (S0 mat tr) (wd n)) (matsLaw M n) :=
       toIdx_measurePreserving (S0 mat tr) n
     refine le_trans ?_ (ENNReal.ofReal_le_ofReal (le_max_left B 0))

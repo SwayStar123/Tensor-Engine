@@ -66,7 +66,7 @@ lemma regressionInput_gram (hPL : BlockPL S.blocks) (hMF : BlockMomentFree S.blo
     {K i j : ℕ} (hi : i < K) (hj : j < K) (hc : cls S.mat S.tr i = cls S.mat S.tr j) :
     l2Form (K * (D * D)) (regressionInput S hPL K i) (regressionInput S hPL K j) =
       (S.size (S.source (S.mat i)) : ℝ)⁻¹ * inputCov S i j hi.le hj.le := by
-  obtain ⟨hm, ht⟩ := (GenX.cls_eq_iff S.mat S.tr).mp hc
+  obtain ⟨hm, ht⟩ := (cls_eq_iff S.mat S.tr).mp hc
   exact embedded_gram S hPL hMF hi hj ⟨0, S.hD⟩ ⟨0, S.hD⟩ ⟨0, S.hD⟩
     (cdc_outD_pos S i) (cdc_inD_pos S i) (cdc_outD_pos S j) (cdc_inD_pos S j) hm ht
 

@@ -3,6 +3,7 @@
    almost surely constant at any width n ≥ 1. -/
 import Mathlib.MeasureTheory.Order.Group.Lattice
 import TensorEngine.Proofs.Programs.PL
+import TensorEngine.Proofs.Programs.Plumbing
 import TensorEngine.Proofs.ProgramsAS.ScalarDefs
 
 open MeasureTheory ProbabilityTheory Filter Topology

@@ -21,6 +21,7 @@ from ..overlap import Carry, Role
 from ..defn.scalar import machine_epsilon
 from ..defn import accumulate, normalise as radial, term
 from ..defn import rules as exponents
+from .base import term_for
 from .base import BaseValue, Dependence, FloorRows, InitRows, Primitive, RowMultiple, constant_start, couples_slots
 
 
@@ -130,14 +131,6 @@ def _centred_share_failure(op, d) -> Annotated[tuple[str, str | None] | None, Re
     return None
 
 
-def _centred_single(op, shape=None) -> bool:
-    """A layer norm whose statistic is over one entry: x - mean(x) is the constant 0."""
-    reduction = op.attrs["over"]
-    entries = (_fixed_entries(op) if shape is None else
-               math.prod(shape[a] for a in reduction.executed(len(shape))) // reduction.groups)
-    return op.attrs.get("norm_kind") == "layer" and entries == 1
-
-
 def _eps(op, ctx=None) -> float:
     """The executed eps: the dtype's machine eps where it is the default (the traced dtype's without ``ctx``)."""
     if op.attrs.get("default_eps") and ctx is not None:
@@ -243,7 +236,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
             why, ray = reason
             where = f" on ray {ray}" if ray else ""
             undeclared(op.kind, f"{BOUNDED_CENTRED_SHARE.name}{where}: {why}")
-        forward, backward = accumulate.sites(self, op, d, self.defn(op), gradient_formed)
+        forward, backward = accumulate.sites(self, op, d, term_for(self, op), gradient_formed)
         sums = []
         for t, site in forward:
             law = accumulate.coherence(t)

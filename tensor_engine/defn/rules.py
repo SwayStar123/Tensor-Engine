@@ -346,14 +346,7 @@ def _contraction(t, product, visit):
             return member.read(t, product, visit)
         if not scaled and (tap := causal.read(t, a, b, visit)):
             return tap
-        if not b.slots:
-            sides = ["out_dims" if lab in product.labels else "in_dims" for lab in b.labels]
-            slots = tuple((side, sides[:i].count(side)) for i, side in enumerate(sides))
-            weight = replace(b, slots=slots)
-        else:
-            weight = b
-        local = replace(product, args=(a, weight))
-        require(matrix.contracts(local), t, "a full input and output side for the matrix action")
+        require(matrix.contracts(product), t, "a complete ordered side for the matrix action")
         source, frames = matrix.window(a, b.labels[-1])
         return Reading(t, (visit(source),), program.matmul(product, scaled, frames), summary(matrix.contraction, 1), b,
                        domain=lambda op: matrix.applies(op, product, source))

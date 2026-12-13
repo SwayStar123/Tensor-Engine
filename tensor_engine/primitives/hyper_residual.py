@@ -68,8 +68,7 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
                              f"{stream.dims[1:]}")
         start = graph.stream_of(stream)
         depth = of(start.producer).stream_depth(start.producer)
-        producer = mixing.producer
-        bound = None if producer is None else of(producer).mixing_bound(producer, n.name, depth)
+        bound = transport.mixing_bound(mixing, n, depth)
         if bound is None:
             raise DerivationError(
                 f"hyper_residual {name}: mixing {mixing.name} lacks a product bound across depth, so constrain it "
@@ -87,7 +86,7 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
                 "non-cancelling")
         return graph._op(HyperResidual.kind, (stream, mixing, write, branch), stream.dims, name, factor=scale,
                          free_axes=free_axes, stream=start.name, copy_axis=n, depth=depth, defect=bound.defect,
-                         mixing_bound=bound.stated, doubly_stochastic=bound.doubly_stochastic)
+                         doubly_stochastic=bound.doubly_stochastic)
 
     def keeps_stream_moment(self, op, base):
         """The stream's mean over its copy axis where the mixing is exactly doubly stochastic (its producer's
@@ -123,19 +122,12 @@ class HyperResidual(BaseValue, KeepsStreamMoment, Primitive):
     def _retaining(op):
         """The mixing's bound where the update keeps a share (`retains_along`), else None."""
         stream, mixing, write, branch = op.inputs
-        bound = HyperResidual._mixing_bound(op)
+        bound = transport.mixing_bound(mixing, op.attrs["copy_axis"], op.attrs["depth"])
         if (op.attrs["doubly_stochastic"] or bound is None or bound.retention is None
                 or entry_floor(write) not in (POSITIVE, NONNEGATIVE)
                 or centred_write(branch, stream, mixing, write) is None):
             return None
         return bound
-
-    @staticmethod
-    def _mixing_bound(op):
-        from . import of
-        mixing = op.inputs[1]
-        return None if mixing.producer is None else of(mixing.producer).mixing_bound(
-            mixing.producer, op.attrs["copy_axis"].name, op.attrs["depth"])
 
     @staticmethod
     def _bounds_mean(op, base) -> bool:

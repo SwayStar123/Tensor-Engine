@@ -682,7 +682,7 @@ def test_every_configuration_with_a_downstream_divisor_derives(name):
             derive_for(CONFIGURATIONS[name](), ADAM)
         return
     if name.startswith("act-"):
-        stated = {s.name for s in _activation_statements(name)}
+        stated = {s.family for s in _activation_statements(name)}
         # stated exactly where the activation's forward rows are upper bounds only
         fn = name[len("act-"):]
         rows = {how for key, (how, _) in attainment.attains_table().items()
@@ -691,7 +691,7 @@ def test_every_configuration_with_a_downstream_divisor_derives(name):
         return
     d = derive_for(CONFIGURATIONS[name](), ADAM)
     if name.startswith("delta_rule-"):
-        assert "attained divisors" in {s.name for s in d.stated}  # the unrolled read is an upper bound
+        assert "attained divisors" in {s.family for s in d.stated}  # the unrolled read is an upper bound
         uncertified = "linear_channel" in name
         assert any("(`EFFECTIVE_MEMORY`) is not certified" in i for i in d.issues) == uncertified, d.issues
         if uncertified:      # reported, not refused: the decay's own coefficients are still derived
@@ -1494,8 +1494,9 @@ def test_solver_reads_the_normalized_residual_as_attained_only_where_derived():
         graph = M.deep_transformer(stream="normalized", logit_scale=True, **kw)
         return {s.name: s.statement for s in derive_for(graph, ADAM, init_independent_of=("depth",)).stated}
     derived, tied = stated(), stated(tied_depth=True)
-    assert "attained divisors" not in derived and "init stream/branch orthogonality" in derived
-    assert "forward scales of W_down," in tied["attained divisors"]
+    assert not any(k.startswith("attained divisors at ") for k in derived)
+    assert "init stream/branch orthogonality" in derived
+    assert "forward scale of W_down," in tied["attained divisors at W_down"]
     assert "init stream/branch orthogonality" not in tied
 
 

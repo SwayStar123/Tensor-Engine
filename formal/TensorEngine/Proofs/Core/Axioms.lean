@@ -171,6 +171,7 @@ end TensorEngine.Core.Time
 
 namespace TensorEngine.Core.Cert
 
+#print axioms restsOn_iff
 #print axioms verdict_none_lexMax
 #print axioms masked_row
 #print axioms feasible_masked
@@ -192,6 +193,14 @@ namespace TensorEngine.Core.Cert
 #print axioms floorPremised_stated
 
 end TensorEngine.Core.Cert
+
+namespace TensorEngine.Core.Dependence
+
+#print axioms independent_own
+#print axioms independent_shared
+#print axioms independent_draw
+
+end TensorEngine.Core.Dependence
 
 namespace TensorEngine.Core.Coherence
 
@@ -247,6 +256,10 @@ namespace TensorEngine.Rules
 #print axioms Exp.subst_plain
 #print axioms Exp.eq_of_canon
 #print axioms eval_subst
+#print axioms projectMin_eval
+#print axioms projectMin_map
+#print axioms pairedTerms_min
+#print axioms eval_min_iff
 
 end TensorEngine.Rules
 
@@ -314,6 +327,7 @@ namespace TensorEngine.Core.Interval
 
 #print axioms cellsInt_mem
 #print axioms expectMany_sound
+#print axioms expectRat_sound
 #print axioms parity_sound
 #print axioms parity_odd_expectation
 #print axioms vanish_none
@@ -339,6 +353,8 @@ namespace TensorEngine.Core.Term
 #print axioms Test.coversPair_sound
 #print axioms analyse_upper
 #print axioms readings_sound
+#print axioms tiled_sound
+#print axioms wholeCut_sound
 #print axioms aligned_sound
 #print axioms analyse_certain
 #print axioms analyse_position

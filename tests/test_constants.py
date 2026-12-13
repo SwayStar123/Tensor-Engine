@@ -235,14 +235,18 @@ def test_tanh_derivative_correlation_matches_independent_scaled_reference(
     r, negative_endpoint, interior, positive_endpoint
 ):
     """References use nested SciPy integration of the exact derivative sech(x)^2 in activation coordinates; they lie in
-    the certified enclosures (~1e-8 slack), and the map matches them to `MOMENT_TOLERANCE` where its gate accepts
-    (rho = 0.5 up to r = 100; at r = 1000 the width 5e-7 exceeds `MOMENT_TOLERANCE` of h = 1.4e-3) and refuses
-    elsewhere."""
-    mapped = constants.act_corr_map("tanh", r, derivative=True)
-    for rho, expected in zip((-0.99, 0.5, 0.99), (negative_endpoint, interior, positive_endpoint)):
-        lo, hi = act_corr_bound("tanh", r, rho, derivative=True)
+    the certified enclosures (~1e-8 slack), and the map matches them to `MOMENT_TOLERANCE` exactly where its gate
+    (`correlation_midpoint`) accepts the enclosure, and refuses elsewhere."""
+    _matches_where_the_gate_accepts(r, (negative_endpoint, interior, positive_endpoint), derivative=True)
+
+
+def _matches_where_the_gate_accepts(r, references, derivative):
+    mapped = constants.act_corr_map("tanh", r, derivative=derivative)
+    for rho, expected in zip((-0.99, 0.5, 0.99), references):
+        lo, hi = act_corr_bound("tanh", r, rho, derivative=derivative)
         assert lo - 2e-8 <= expected <= hi + 2e-8, (r, rho)
-        if rho == 0.5 and r < 1000:
+        resolved = not lo <= 0 <= hi and hi - lo <= constants.MOMENT_TOLERANCE * min(abs(lo), abs(hi), 1 - hi)
+        if resolved:
             assert mapped(rho) == pytest.approx(expected, rel=constants.MOMENT_TOLERANCE), (r, rho)
         else:
             with pytest.raises(DerivationError, match="not resolved|enclosed only in"):
@@ -262,17 +266,8 @@ def test_tanh_value_correlation_matches_independent_scaled_reference(
     r, negative_endpoint, interior, positive_endpoint
 ):
     """References (nested SciPy integration in activation coordinates, ~1e-8) lie in the certified enclosures; the map
-    matches them to `MOMENT_TOLERANCE` where its gate accepts (rho = 0.5; -0.99 at r = 1) and refuses elsewhere (near
-    |rho| = 1 the enclosure is wider than `MOMENT_TOLERANCE` of 1 - h)."""
-    mapped = constants.act_corr_map("tanh", r)
-    for rho, expected in zip((-0.99, 0.5, 0.99), (negative_endpoint, interior, positive_endpoint)):
-        lo, hi = act_corr_bound("tanh", r, rho)
-        assert lo - 2e-8 <= expected <= hi + 2e-8, (r, rho)
-        if rho == 0.5 or (r, rho) == (1.0, -0.99):
-            assert mapped(rho) == pytest.approx(expected, rel=constants.MOMENT_TOLERANCE), (r, rho)
-        else:
-            with pytest.raises(DerivationError, match="enclosed only in"):
-                mapped(rho)
+    matches them to `MOMENT_TOLERANCE` exactly where its gate accepts the enclosure, and refuses elsewhere."""
+    _matches_where_the_gate_accepts(r, (negative_endpoint, interior, positive_endpoint), derivative=False)
 
 
 def test_act_corr_at_large_scale_approaches_the_sign_kernel():

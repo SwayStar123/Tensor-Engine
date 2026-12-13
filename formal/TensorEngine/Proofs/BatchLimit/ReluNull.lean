@@ -10,7 +10,7 @@ noncomputable section
 
 namespace TensorEngine.BatchLimit
 
-open TensorEngine.Programs
+open TensorEngine.Programs hiding pg
 open TensorEngine.Programs.GenX
 open TensorEngine.Programs.GenX.NonSmooth
 
@@ -166,7 +166,7 @@ lemma batch_invariant {s a : ℕ} (hs : s < c.nb) (ha : c.fIdx s < a) (w : ℕ �
     rw [zG_add_dir c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) (c.thE a) (fun s t => pg_thetaStarG_one c.tMat c.tTr (fun _ => 1) _ _ a s t) ξ
         (fwdDir c w a) x ⟨c.fIdx q, hqa⟩ (fun j hj => c.fwdDir_cls hj q)
         (fun j hjk hjc => inv_or_zero hl hqa hjk (c.fIdx_lt_K (hqs'.trans hs))
-          ((GenX.cls_eq_iff _ _).1 hjc).1.symm)
+          ((cls_eq_iff _ _).1 hjc).1.symm)
         (fun t htk htc hne => absurd (by
           obtain ⟨q', ht, -, hq'B⟩ := c.bwd_of_opp_fwd htc
           have hq'q : q' < q := c.lt_of_bIdx_lt_fIdx (ht ▸ htk)
@@ -353,7 +353,7 @@ lemma null_h2 (hX : ∀ b < c.P, ∃ j : Fin c.d, c.X b j ≠ 0) (hF : c.FwdFres
     unfold zE
     rw [zG_add_dir c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) (c.thE a) (fun s t => pg_thetaStarG_one c.tMat c.tTr (fun _ => 1) _ _ a s t) ξ
         (fwdDir c w a) x ⟨c.fIdx s, ha⟩ (fun j hj => c.fwdDir_cls hj s)
-        (fun j hjk hjc => inv_or_zero hl ha hjk (c.fIdx_lt_K hs) ((GenX.cls_eq_iff _ _).1 hjc).1.symm)
+        (fun j hjk hjc => inv_or_zero hl ha hjk (c.fIdx_lt_K hs) ((cls_eq_iff _ _).1 hjc).1.symm)
         (fun t htk htc hne => ?_), hsum]
     obtain ⟨q, ht, hqN, hqB⟩ := c.bwd_of_opp_fwd htc
     have hqs : q < s := c.lt_of_bIdx_lt_fIdx (ht ▸ htk)
@@ -458,7 +458,7 @@ lemma zE_bwd_update {a q q' : ℕ} (hq : q < c.N) (hqB : c.ex q < c.B) (hq' : q'
           exact hi (by simp [h])
         subst this
         exact c.cls_bIdx hq' hq'B hq hqB)
-      (fun i hik hic => inv_or_zero hl hqa hik (c.bIdx_lt_K hqnb) ((GenX.cls_eq_iff _ _).1 hic).1.symm)
+      (fun i hik hic => inv_or_zero hl hqa hik (c.bIdx_lt_K hqnb) ((cls_eq_iff _ _).1 hic).1.symm)
       (fun t htk htc hne => absurd (by
         obtain ⟨r, ht⟩ := c.fwd_of_opp_bwd hq hqB htc
         have hrq : r ≤ q := by

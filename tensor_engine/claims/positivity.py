@@ -1442,7 +1442,7 @@ LINEAR_EMITTED = {
     "emit prop: dx0+factor+gain+sigma": (("linear_init_forward", 0), ("propagation_split", 0),
                                          ("propagation_split", 1)),
 }
-# a broadcast stack's shared emission (its stacked rows, `grouped.PROPAGATION_FAN_OUT`) returns both PROPAGATION_SPLIT terms
+# a broadcast stack's shared emission (its stacked rows, `member.PROPAGATION_FAN_OUT`) returns both PROPAGATION_SPLIT terms
 GROUPED_EMITTED = {**LINEAR_EMITTED, "emit local: dx0+factor+gain+grown": (("sign_update_coherence", 1),),
                    "emit local: factor+gain+mu+x0": (("sign_update_coherence", 1),),
                    "emit shared: dx0+factor+gain+sigma": (("propagation_split", 0), ("propagation_split", 1))}

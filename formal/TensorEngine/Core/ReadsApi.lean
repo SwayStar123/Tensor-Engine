@@ -175,11 +175,14 @@ def label : Parser Label := do
   let tag ← token
   let sort ← match tag with
     | "s" => pure Kind.storage
-    | "b" => pure Kind.batch | "p" => pure .position | "k" | "pair" => pure .key | "f" => pure .feature | "e" => pure .entries
+    | "b" => pure Kind.batch | "p" => pure .position | "k" | "pair" => pure .key | "f" | "tiles" => pure .feature | "e" => pure .entries
     | t => throw s!"expected a label sort, got '{t}'"
   let base ← nat
   let scale ← nat
   let extent ← size
+  if tag == "tiles" then
+    let tiles ← repeatP (do pure (← rat, ← rat)) (← nat)
+    return {sort, base, scale, extent, tiles}
   if tag == "pair" then
     let plain ← bit
     let nonempty ← bit

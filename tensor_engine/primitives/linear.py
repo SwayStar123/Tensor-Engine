@@ -16,6 +16,7 @@ from ..overlap import Carry, Role
 from ..rulelang import semantics
 from ..defn import matrix, term
 from ..defn import rules as exponents
+from .base import term_for
 from .base import (Accumulation, BaseValue, Dependence,
                    InitRows, Primitive, declared_positions, derived_factor,
                    linked_slots, use_positions, weight_gradient)
@@ -212,7 +213,7 @@ class MatrixUse(Primitive):
         from ..defn import accumulate
         from .base import gradient_formed
 
-        definition = self.defn(op)
+        definition = term_for(self, op)
         forward, backward = accumulate.sites(self, op, d, definition, gradient_formed)
         sums = []
         for _, site in forward:

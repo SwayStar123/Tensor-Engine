@@ -152,7 +152,7 @@ private lemma unread_first_uses (k : ℕ) (hk : k < 2) :
   intro t ht
   have ht₂ : t ≠ 2 := (ht.1.trans hk).ne
   have hk₂ : k ≠ 2 := hk.ne
-  have htr := ((GenX.cls_eq_opp_iff unreadPivotWitness.mat unreadPivotWitness.tr).1 ht.2).2
+  have htr := ((cls_eq_opp_iff unreadPivotWitness.mat unreadPivotWitness.tr).1 ht.2).2
   exact htr (by simp [unreadPivotWitness, ht₂, hk₂])
 
 private lemma unread_test :

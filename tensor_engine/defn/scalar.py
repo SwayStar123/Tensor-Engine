@@ -13,6 +13,7 @@ from .. import core
 from ..errors import DerivationError
 from ..activations import ACTIVATIONS
 from . import contractions, term
+from .memo import dependent
 
 
 # A replacement executor under an old registry key does not inherit the original function's guarantees.
@@ -55,19 +56,15 @@ def _number(x):
 
 def program(op, defn, floors=None, ceilings=None, precision="exact"):
     """Reuse the wire DAG while the graph is immutable, never across derivations."""
-    from ..primitives.base import scoped_memo
-    memo = scoped_memo("scalar programs")
-    key = op, defn.out, tuple(floors or ()), tuple(ceilings or ()), precision
-    if key not in memo:
-        nodes = term.walk(defn.out)
-        memo[key] = _encode(op, nodes, floors, ceilings, precision)
-    return memo[key]
+    return _encode(op, defn.out, tuple(floors or ()), tuple(ceilings or ()), precision)
 
 
-def _encode(op, nodes, floors, ceilings, precision):
+@dependent
+def _encode(op, out, floors, ceilings, precision):
     from ..primitives import of
     from ..primitives.base import every_entry, unknown_value
     from .mask import Inverted
+    nodes = term.walk(out)
     index = {x: j for j, x in enumerate(nodes)}
     slots = {s: a for t in nodes if isinstance(t, term.Rec) for s, a in zip(t.at, t.args)}
     labels = {lab: i for i, lab in enumerate(dict.fromkeys(l for t in nodes for l in t.labels))}
@@ -312,7 +309,12 @@ def _top(*args):
 
 @core.verified(_top)
 def scalar(op, defn, floors=None, ceilings=None, zeros=(), precision="exact"):
-    nodes, wire, _ = program(op, defn, floors, ceilings, precision)
+    return _scalar(op, defn, tuple(floors or ()), tuple(ceilings or ()), tuple(zeros), precision)
+
+
+@dependent
+def _scalar(op, defn, floors, ceilings, zeros, precision):
+    nodes, wire, _ = _encode(op, defn.out, floors, ceilings, precision)
     return _reply(f"scalar {precision} {_list(map(int, zeros))} {wire} {_visibility(op, nodes)} 0 0")
 
 
@@ -513,7 +515,6 @@ def _window_guard(op, logits, axis, step):
 
 
 def divisor(op, defn, z, step):
-    from ..primitives.base import entry_floor
     if step is None:
         require_scalar()
     if not core.available():
@@ -524,19 +525,23 @@ def divisor(op, defn, z, step):
         scores, axis, _ = contractions.normalized(out.arg.args[0])
         if out.over == (axis,):
             return _window_guard(op, scores, axis, step)
-    ctx = step.ctx if step else None
-    precision = str(getattr(ctx, "dtype", "exact")).split(".")[-1]
+    precision = str(getattr(step.ctx, "dtype", "exact")).split(".")[-1] if step else "exact"
+    nodes, request, global_facts = _guard(op, defn, tuple(map(bool, z)), precision)
+    if step is None or global_facts.floor:
+        return global_facts.safe
+    return _measure(request, nodes, step)
+
+
+@dependent
+def _guard(op, defn, z, precision):
+    from ..primitives.base import entry_floor
     nodes, wire, _ = program(op, defn, precision=precision)
     signs = any(isinstance(t, term.Sel) or isinstance(t, term.Co) and t.fn == "sqrt" and
                 isinstance(t.args[0], term.Input) for t in nodes)
     if signs:
         _, wire, _ = program(op, defn, [entry_floor(t, precision) for t in op.inputs], precision=precision)
-    request = f"scalar {precision} {_list(map(lambda v: int(bool(v)), z))} {wire} "
-    request += _visibility(op, nodes) + " "
-    global_facts = _reply(request + "0 0")
-    if step is None or global_facts.floor:
-        return global_facts.safe
-    return _measure(request, nodes, step)
+    request = f"scalar {precision} {_list(map(int, z))} {wire} {_visibility(op, nodes)} "
+    return nodes, request, _reply(request + "0 0")
 
 
 @dataclass(frozen=True)
@@ -554,8 +559,13 @@ def _jet(request):
 
 def jet(op, defn, z, pz, d=(), z1=(), dp=False):
     """The first differential and finite step, conditional on both divisor guards."""
-    start = [*z, *([bool(pz)] if op.param else [])]
     require_scalar()
+    return _step(op, defn, tuple(z), pz, tuple(d), tuple(z1), dp)
+
+
+@dependent
+def _step(op, defn, z, pz, d, z1, dp):
+    start = [*z, *([bool(pz)] if op.param else [])]
     finish = [*z1, *([bool(pz) and not dp] if op.param else [])] if z1 else start
     moved = [*d, *([dp] if op.param else [])] if d else [False] * len(start)
     _, wire, _ = program(op, defn)

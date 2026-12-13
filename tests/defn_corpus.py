@@ -446,6 +446,21 @@ def broadcast_join():
     return g
 
 
+def copied_sum(length, traced=False, uses=ONE):
+    """The first position passes through an alias before broadcasting back into every row."""
+    g = Graph(seq=length, positions=length, uses=uses)
+    d = g.dim("d", width=1)
+    data = g.input("data", g.dim("in"), encoding=DENSE)
+    if traced:
+        g.position_extents["data", 1] = (2, length)
+        data.layout = ("batch", ("input", "data", 1), *data.dims)
+    x = g.linear(data, d, "x")
+    first = g.slice(x, (d,), "first", position_index=(1, slice(0, 1)))
+    y = g.add(x, g.act(first, "identity", "alias"), "sum")
+    g.loss(g.linear(y, g.dim("out"), "readout"), MSE)
+    return g
+
+
 def scalar_read():
     """A sum with a copied position and a contraction with no free output feature."""
     g = Graph()

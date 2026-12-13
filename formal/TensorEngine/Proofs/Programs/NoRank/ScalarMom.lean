@@ -83,7 +83,7 @@ theorem integral_rowMom_le (hφ : GenX.JointPL φ) (hψ : GenX.JointPL ψ) {K : 
     (integrable_const 1).add (integrable_finsetSum _ fun k _ => (hk k).1)
   have hm : Measurable fun Ws => (∑ i, ‖GenX.gvarsT mat tr (GenX.xM σ φ ψ) n K Ws i‖ ^ q) / n :=
     (measurable_sum _ fun i _ => ((measurable_pi_apply i).comp
-      (GenX.measurable_gvarsTM mat tr σ (GenX.meas_xM σ hφ hψ) K)).norm.pow_const q).div_const _
+      (GenX.measurable_gvarsX mat tr (GenX.meas_xM σ hφ hψ) K)).norm.pow_const q).div_const _
   have hf : Integrable (fun Ws => (∑ i, ‖GenX.gvarsT mat tr (GenX.xM σ φ ψ) n K Ws i‖ ^ q) / n) (matsLaw M n) :=
     hg.mono' hm.aestronglyMeasurable (ae_of_all _ fun Ws => by
       rw [Real.norm_of_nonneg (by positivity)]

@@ -299,8 +299,9 @@ def recorded_index(t: Tensor) -> int | None:
     bare number or scale there may be a size the trace saw, not an extent at every shape): the entry after the batch,
     else (a channels-first layout) its one entry besides the batch and its features (`physical_layout.holds_features`);
     None where it states none."""
+    from .counts import _example_axis
     layout = t.physical_layout
-    if layout is None or len(layout) < 2 or layout[0] != "batch":
+    if layout is None or len(layout) < 2 or not _example_axis(layout[0]):
         return None
     rest = [i for i in range(1, len(layout)) if not holds_features(layout[i])]
     if len(rest) != 1 and rest[:1] != [1]:
@@ -582,7 +583,8 @@ def _key_floors(op: Op, spans: dict, floors: dict, at):
 
 def _pull(op: Op, out: Reads, spans: dict, floors: dict, at) -> tuple[list[Reads], tuple]:
     from .primitives import of
-    maps = of(op).index_map(op).inputs
+    from .defn.reads import with_siblings
+    maps = with_siblings(op, spans, of(op).index_map(op).inputs)
     thresholds = ()
     # No key means no weight entry and no query gradient. This guard applies to every operand.
     for least in dict.fromkeys(_key_floors(op, spans, floors, at)) if not out.unread else ():

@@ -22,17 +22,17 @@ lemma hybrid_embed_center_of_coefficients (h : P.Causal c K) (hk : k ≤ K)
   classical
   funext i
   by_cases hp : i ∈ P.pos k
-  · simp only [Program.embed,Program.frozenEmbed,hp,if_true]
+  · simp only [Program.embed, rebuildRow,Program.frozenEmbed,hp,if_true]
   · have hz : P.pivot i.val = 0 := le_antisymm
       (le_of_not_gt fun hh => hp (mem_filter.2 ⟨mem_univ _, hh⟩))
       (integral_nonneg fun _ => sq_nonneg _)
-    have hempty : i ∉ P.deadAt (∅ : Set ℕ) k := by simp [Program.deadAt]
+    have hempty : i ∉ P.deadAt (∅ : Set ℕ) k := by simp [Program.deadAt, zeroSlots]
     by_cases hd : i.val ∈ dead
-    · have hi : i ∈ P.deadAt dead k := by simp [Program.deadAt,Program.zeros,hz,hd]
-      simp only [Program.frozenEmbed,Program.embed,hp,hi,hempty,if_false,if_true]
+    · have hi : i ∈ P.deadAt dead k := by simp [Program.deadAt, zeroSlots,hz,hd]
+      simp only [Program.frozenEmbed,Program.embed, rebuildRow,hp,hi,hempty,if_false,if_true]
       exact surrogate_picked_eq_sum P dead k u i hi
-    · have hi : i ∉ P.deadAt dead k := by simp [Program.deadAt,hd]
-      simp only [Program.frozenEmbed,Program.embed,hp,hi,hempty,if_false]
+    · have hi : i ∉ P.deadAt dead k := by simp [Program.deadAt, zeroSlots,hd]
+      simp only [Program.frozenEmbed,Program.embed, rebuildRow,hp,hi,hempty,if_false]
       have hclip : c i.val (P.pop k).θ = c i.val (P.pop i.val).θ := by
         rw [← clipScalars_pop P i.isLt.le]
         exact h i.val (i.isLt.trans_le hk) _ _ (fun j hj => by simp [clipScalars,hj])

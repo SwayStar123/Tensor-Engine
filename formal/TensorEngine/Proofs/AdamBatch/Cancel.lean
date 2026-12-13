@@ -16,7 +16,6 @@ import Mathlib.Analysis.Complex.ExponentialBounds
 import TensorEngine.Proofs.AdamBatch.DedupThm
 import TensorEngine.Proofs.AdamBatch.LimOut
 import TensorEngine.Proofs.AdamBatch.SepThm
-import TensorEngine.Proofs.Programs.General.RowBasic
 
 open MeasureTheory Finset
 

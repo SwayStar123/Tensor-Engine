@@ -4,10 +4,7 @@
    its limit row map is diagonal (Yang's gradient-independence form, `NonSmooth.zG_star_diag`): Z_c = ℓ_c ξ_c with ℓ_c² the limit mean
    square of the input of square instruction c (`bell`, defined by recursion on c), for ANY measurable nonlinearities,
    piecewise ones included (`zG_singleUse`). -/
-import Mathlib.Analysis.Real.Sqrt
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.Blocks.PwBlock
 import TensorEngine.Proofs.Programs.NonSmooth.Diag
 
@@ -93,7 +90,7 @@ theorem zG_singleUse {K : ℕ} (h : SingleUse S K) (hΨ : ∀ k m u, S.Ψ k m u 
   rw [eψ_eq_psi0 hΨ]
   refine zG_star_diag _ _ _ _ (bell S) (fun a b ha hb hc => ?_) (fun c _ => ?_) (fun k _ t ht => ?_)
   · by_contra hne
-    have hm := ((GenX.cls_eq_iff (eMat S) (eTr S)).1 hc).1
+    have hm := ((cls_eq_iff (eMat S) (eTr S)).1 hc).1
     rcases lt_or_gt_of_ne hne with hlt | hlt
     · exact h.eMat_ne hlt hb hm
     · exact h.eMat_ne hlt ha hm.symm

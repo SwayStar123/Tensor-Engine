@@ -10,6 +10,7 @@ from ..exponents import ONE, mono_max
 from ..primitives import base
 from ..graph import exact_count
 from . import contractions, diff
+from .memo import dependent, fact
 from .term import (ENTRIES, FEATURE, KEY, Co, Const, Ein, Fac, Fold, Input, Mod, Move, Param, Rec, Red, Sel, Slot, Stop, walk)
 
 
@@ -50,6 +51,7 @@ def interpolation(out):
     return None
 
 
+@fact
 def scalar(out):
     if act := activation(out):
         return act.breakpoints
@@ -118,6 +120,7 @@ def _degree(out, env):
     return env[out]
 
 
+@dependent
 def linear_inputs(op, out):
     leaves = {t: t.index if isinstance(t, Input) else base.PARAM for t in walk(out) if isinstance(t, (Input, Param))}
     return tuple(i for i in sorted(set(leaves.values()), key=lambda i: (i == base.PARAM, i))
@@ -125,6 +128,7 @@ def linear_inputs(op, out):
                  and _degree(out, {t: int(j == i) for t, j in leaves.items()}) == 1)
 
 
+@fact
 def _inputs(out):
     return sorted({x.index for x in walk(out) if isinstance(x, Input)})
 
@@ -252,6 +256,7 @@ def multiplicative_inputs(out, carried):
     return tuple(pairs)
 
 
+@fact
 def multiplied(out):
     """An entrywise parameter gate on the varying branch, excluding the stream it updates."""
     ports = _value_ports(out)
@@ -265,18 +270,22 @@ def multiplied(out):
     return tuple(sorted(result))
 
 
+@fact
 def _parameter_contraction(out):
     return next((t for t in walk(out) if isinstance(t, Ein) and _inputs(t)
                  and any(isinstance(a, Param) for a in walk(t))), None)
 
 
+@fact
 def matrix(out):
     """A diagonal filter can contract a tap without writing a new axis."""
     from .matrix import contracts
+    from .member import sides
     mat = _parameter_contraction(out)
-    if mat and len(mat.args) == 2 and isinstance(mat.args[1], Param) and contracts(mat):
-        return mat
-    return mat if mat and {"in", "out"} <= set(roles(out)) else None
+    if mat and len(mat.args) == 2 and isinstance(mat.args[1], Param):
+        if contracts(mat) or sides(mat):
+            return mat
+    return None
 
 
 def query(out):
@@ -287,6 +296,7 @@ def query(out):
     return None
 
 
+@fact
 def outer_product(defn):
     """Each factor of a per-use adjoint product holds a disjoint side of the stored matrix."""
     grad = diff.adjoint(defn).get(None)
@@ -296,6 +306,7 @@ def outer_product(defn):
     return bool(grad.labels and a.isdisjoint(b) and a | b == set(grad.labels))
 
 
+@fact
 def roles(out):
     mat = _parameter_contraction(out)
     w = next(t for t in walk(out) if isinstance(t, Param))
@@ -340,11 +351,13 @@ def support(op, out):
     return base.per_entry_support(op, known)
 
 
+@fact
 def transposed(out):
     w = next(t for t in walk(out) if isinstance(t, Param))
     return any(slot and slot[0] == "out_dims" and role == "in" for role, slot in zip(roles(out), w.slots))
 
 
+@fact
 def projection(out):
     """Identify the radial subtraction: a value divided by the root of its own reduced square."""
     while _is(out, "mul") and isinstance(out.args[1], (Param, Const)):

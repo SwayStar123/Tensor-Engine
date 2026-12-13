@@ -1,6 +1,7 @@
 import TensorEngine.Proofs.Blocks.CDCZdotReindex
 import TensorEngine.Proofs.ParamControlled.DrivenPath
 import TensorEngine.Proofs.ParamControlled.DrivenTightAux
+import TensorEngine.Proofs.Programs.Rate.Param
 import TensorEngine.Proofs.StableDegree.Moments.GVar
 
 open MeasureTheory ProbabilityTheory Filter Topology
@@ -17,7 +18,7 @@ variable {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} [IsProbabilityMeasur
 
 open DrivenTightAux
 
-set_option maxHeartbeats 1800000 in
+set_option maxHeartbeats 1000000 in
 /-- Exact resampling of the parameter-free selected prefix supplies the new tight coordinate. -/
 lemma driven_grow_tight (he : ExtLocal e) (hΘ : ParamCvI ProbRate P Θ e.center)
     {a : ℕ} (ha : a < e.K) {S : Set ℕ} (h : DrivenStage e W Θ S a)
@@ -54,12 +55,12 @@ lemma driven_grow_tight (he : ExtLocal e) (hΘ : ParamCvI ProbRate P Θ e.center
     change Measurable (Function.uncurry (p.φ t) ∘ split)
     exact (hφ t).comp hs
   have hY (n t : ℕ) : Measurable fun w => Y n w t :=
-    measurable_xin_of hX (measurable_gvarsTM p.mat p.tr p.σ hX a) t
+    measurable_xin_of hX (measurable_gvarsX p.mat p.tr hX a) t
   have hΓ (n i j : ℕ) : Measurable fun w => Γ n w i j :=
-    measurable_empGram_of _ hX (measurable_gvarsTM p.mat p.tr p.σ hX a) i j
+    measurable_empGram_of _ hX (measurable_gvarsX p.mat p.tr hX a) i j
   have hpivm (n t : ℕ) : Measurable fun w => p.pivot n t w :=
     measurable_cholRec Cl (Γ := fun w => empGram X (p.rows t n w))
-      (fun i j => measurable_empGram_of _ hX (measurable_gvarsTM p.mat p.tr p.σ hX t) i j) t t
+      (fun i j => measurable_empGram_of _ hX (measurable_gvarsX p.mat p.tr hX t) i j) t t
   have hrow (k : ℕ) (hk : k ≤ a+1) (n : ℕ) (ω : Ω) :
       (e.atParam (Θ n ω)).rows k n (W.weights n ω) = p.rows k n (W.weights n ω) :=
     prefixFree_rows e hf ha hj (Θ n ω) hk (W.weights n ω)
@@ -289,7 +290,7 @@ lemma driven_grow_tight (he : ExtLocal e) (hΘ : ParamCvI ProbRate P Θ e.center
       (fun i => p.rows (a+1) n w i (Fin.last a))
     have hm : Measurable F :=
       StableDeg.measurable_mom _ (measurable_pi_iff.2 fun i =>
-        (measurable_pi_apply _).comp ((measurable_pi_apply i).comp (measurable_gvarsTM p.mat p.tr p.σ hX (a+1))))
+        (measurable_pi_apply _).comp ((measurable_pi_apply i).comp (measurable_gvarsX p.mat p.tr hX (a+1))))
     refine (measure_mono (t := W.weights n ⁻¹' {w | B < F w}) ?_).trans
       ((width_preimage W n (measurableSet_lt measurable_const hm)).le.trans hn)
     intro ω hω
