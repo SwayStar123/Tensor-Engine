@@ -2954,8 +2954,10 @@ def _row_premises(d: Derivation, structure: InitStructure, gradient_sized,
             for row in _entry_rows(d, key, op):
                 if not gated or _matches(reading, logging.get((id(op), row), set())):
                     own[row] = _union(own.get(row, ()), (reading,))
+    held = {id(op): measurable.discharged(op, facts) for op in d.graph.ops}
     for (at, row), regimes in logging.items():
-        placed = (r for r in regimes.values() if r.name not in HELD_KINDS and (at, r) not in decided)
+        placed = (r for r in regimes.values()
+                  if r.name not in HELD_KINDS and (at, r) not in decided and r not in held.get(at, ()))
         own[row] = _union(own.get(row, ()), tuple(placed))
     for op in d.graph.ops:
         rows = [("forward", op.output.name), ("delta", op.output.name)] + [("grad", t.name) for t in op.inputs] + (
@@ -3007,13 +3009,13 @@ def _count_gated(op: Op) -> set[str]:
     return gated | {c.regime.name for c in read if c.regime is not None and c.over is not None}
 
 
-def _export_premises(d: Derivation, gradient_sized, decided: frozenset = frozenset()) -> None:
-    """Adds each rule's `_premises_by_rule` to `param_stated` and `stated`, under the derivation's zero set, and
-    `BROAD_PREMISE_EXPORT` to `stated` where some rule reads a premise placed on all its op's rows;
-    ``gradient_sized``: the parameters whose step reads its gradient's scale (`rests_on`); ``decided``: the op premises
-    the derivation decided (`_premises_by_rule`)."""
+def _export_premises(d: Derivation, gradient_sized, decided: frozenset = frozenset(), zero: dict | None = None) -> None:
+    """Adds each rule's `_premises_by_rule` to `param_stated` and `stated`, under the derivation's zero set (``zero``
+    for an evaluation's), and `BROAD_PREMISE_EXPORT` to `stated` where some rule reads a premise placed on all its op's
+    rows; ``gradient_sized``: the parameters whose step reads its gradient's scale (`rests_on`); ``decided``: the op
+    premises the derivation decided (`_premises_by_rule`)."""
     from .provenance import scoped, zero_set     # cycle: provenance imports solve
-    with scoped(zero_set(d)):
+    with scoped(zero_set(d) if zero is None else zero):
         zero = {name for name, s in d.scales.items() if s.sigma is None}
         structure = _init_structure(d.graph, zero, d.assumptions)
         for name, found in _premises_by_rule(d, structure, gradient_sized, decided).items():
@@ -7615,13 +7617,14 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
     graph = graph.executed()                # a stream start read after its block is its final stream
     # a parameter given no init scale is zero at init (as `_resolved` reads it): the evaluation's zero set, which the
     # refreshes' copy sums read too
-    with _scoped({name: "zero" for name, s in scales.items() if s.sigma is None}):
+    zero = {name: "zero" for name, s in scales.items() if s.sigma is None}
+    with _scoped(zero):
         absorption.refresh(graph)
         refresh_use_attrs(graph)
         d = _evaluate(graph, scales, assumptions, factors, unsettled)
+    if d.outside_domain is None and not d.unsettled:     # the premises its rows rest on, as a derivation's
+        _export_premises(d, d.gradient_sized, zero=zero)
     d.ray_limits = limits
-    if d.outside_domain is None and not d.unsettled:     # the premises its rows rest on, as a derivation exports them
-        _export_premises(d, d.gradient_sized)
     return d
 
 
