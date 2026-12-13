@@ -264,6 +264,87 @@ lemma fibre_bound_raw (hvm : Measurable v) (hv : ∀ t, |v t| ≤ C * (1 + |t| ^
   have hL := lastCoord_tail n (K₀ := 2 * C * R ^ p) (by positivity) p k hT0
   refine (measure_mono hsub).trans ((measure_union_le _ _).trans (add_le_add hmapA hL))
 
+
+lemma sqrt_div_pow_le {n s : ℕ} (hn : 0 < n) :
+    √((n : ℝ) + 1) / (n : ℝ) ^ (s + 1) ≤ 2 ^ (s + 1) / ((n : ℝ) + 1) ^ s := by
+  have hn' : (0 : ℝ) < n := Nat.cast_pos.2 hn
+  have hn1 : (1 : ℝ) ≤ n := by exact_mod_cast hn
+  have hb : (0 : ℝ) < (n : ℝ) + 1 := by positivity
+  have hsq : √((n : ℝ) + 1) ≤ (n : ℝ) + 1 := by
+    have h1 : (1 : ℝ) ≤ (n : ℝ) + 1 := by linarith
+    calc √((n : ℝ) + 1) ≤ √(((n : ℝ) + 1) ^ 2) := Real.sqrt_le_sqrt (by nlinarith)
+      _ = (n : ℝ) + 1 := Real.sqrt_sq hb.le
+  have hhalf : ((n : ℝ) + 1) / 2 ≤ n := by linarith
+  have hpow : (((n : ℝ) + 1) / 2) ^ (s + 1) ≤ (n : ℝ) ^ (s + 1) :=
+    pow_le_pow_left₀ (by positivity) hhalf _
+  rw [div_le_div_iff₀ (by positivity) (by positivity)]
+  calc √((n : ℝ) + 1) * ((n : ℝ) + 1) ^ s ≤ ((n : ℝ) + 1) * ((n : ℝ) + 1) ^ s :=
+        mul_le_mul_of_nonneg_right hsq (by positivity)
+    _ = ((n : ℝ) + 1) ^ (s + 1) := by ring
+    _ = 2 ^ (s + 1) * (((n : ℝ) + 1) / 2) ^ (s + 1) := by
+        rw [div_pow, mul_div_cancel₀ _ (by positivity)]
+    _ ≤ 2 ^ (s + 1) * (n : ℝ) ^ (s + 1) := mul_le_mul_of_nonneg_left hpow (by positivity)
+
+/-- A polynomial fibre bound: with R ≥ 1 + |M| + √V, the miss probability is at most K R^N / b^s. -/
+lemma fibre_bound (hvm : Measurable v) (hv : ∀ t, |v t| ≤ C * (1 + |t| ^ p)) (hC : 0 ≤ C) (s : ℕ)
+    {ε : ℝ} (hε : 0 < ε) :
+    ∃ K : ℝ, 0 ≤ K ∧ ∀ (n : ℕ), 0 < n → ∀ M V R : ℝ, 0 ≤ V → 1 + |M| + √V ≤ R →
+      2 * C * R ^ p * kap p ≤ ε * ((n : ℝ) + 1) / 4 →
+      stdPi (n + 1) {z | ε ≤ |Yavg v (n + 1) M V z - Psi v M V.toNNReal|} ≤
+        ENNReal.ofReal (K * R ^ (p * (2 * (s + 1))) / ((n : ℝ) + 1) ^ s) := by
+  set c₁ : ℝ := (4 * ((s + 1 : ℕ) : ℝ)) ^ (2 * (s + 1)) * ((2 * C) ^ (2 * (s + 1)) *
+    kap (p * (2 * (s + 1)))) / (ε / 2) ^ (2 * (s + 1)) with hc₁
+  set c₂ : ℝ := (8 * C / ε) ^ s * kap (p * s) with hc₂
+  have hc₁0 : 0 ≤ c₁ := by
+    have := kap_nonneg (p * (2 * (s + 1)))
+    positivity
+  have hc₂0 : 0 ≤ c₂ := by
+    have := kap_nonneg (p * s)
+    positivity
+  refine ⟨c₁ * 2 ^ (s + 1) + c₂, by positivity, fun n hn M V R hV hR hΨ => ?_⟩
+  have hR1 : 1 ≤ R := by linarith [abs_nonneg M, Real.sqrt_nonneg V]
+  have hn' : (0 : ℝ) < n := Nat.cast_pos.2 hn
+  have hb : (0 : ℝ) < (n : ℝ) + 1 := by positivity
+  have hraw := fibre_bound_raw hvm hv hC (s := s + 1) (Nat.succ_pos s) hε hn M V R hV hR s hΨ
+  refine hraw.trans ?_
+  rw [← ENNReal.ofReal_mul (Real.sqrt_nonneg _), ← ENNReal.ofReal_add (by positivity) (by
+    have := kap_nonneg (p * s)
+    positivity)]
+  refine ENNReal.ofReal_le_ofReal ?_
+  have hRp : R ^ (p * (2 * (s + 1))) = R ^ (p * (2 * (s + 1))) := rfl
+  -- first term
+  have hA : √((n : ℝ) + 1) * (((4 * ((s + 1 : ℕ) : ℝ)) ^ (2 * (s + 1)) *
+      ((2 * C) ^ (2 * (s + 1)) * R ^ (p * (2 * (s + 1))) * kap (p * (2 * (s + 1))))) /
+        ((ε / 2) ^ (2 * (s + 1)) * (n : ℝ) ^ (s + 1))) ≤
+      c₁ * 2 ^ (s + 1) * R ^ (p * (2 * (s + 1))) / ((n : ℝ) + 1) ^ s := by
+    have hs1 := sqrt_div_pow_le (s := s) hn
+    have : √((n : ℝ) + 1) * (((4 * ((s + 1 : ℕ) : ℝ)) ^ (2 * (s + 1)) *
+        ((2 * C) ^ (2 * (s + 1)) * R ^ (p * (2 * (s + 1))) * kap (p * (2 * (s + 1))))) /
+          ((ε / 2) ^ (2 * (s + 1)) * (n : ℝ) ^ (s + 1))) =
+        c₁ * R ^ (p * (2 * (s + 1))) * (√((n : ℝ) + 1) / (n : ℝ) ^ (s + 1)) := by
+      rw [hc₁]
+      field_simp
+    rw [this]
+    calc c₁ * R ^ (p * (2 * (s + 1))) * (√((n : ℝ) + 1) / (n : ℝ) ^ (s + 1))
+        ≤ c₁ * R ^ (p * (2 * (s + 1))) * (2 ^ (s + 1) / ((n : ℝ) + 1) ^ s) :=
+          mul_le_mul_of_nonneg_left hs1 (by positivity)
+      _ = _ := by ring
+  -- second term
+  have hB : (2 * C * R ^ p) ^ s * kap (p * s) / (ε * ((n : ℝ) + 1) / 4) ^ s ≤
+      c₂ * R ^ (p * (2 * (s + 1))) / ((n : ℝ) + 1) ^ s := by
+    have hRle : R ^ (p * s) ≤ R ^ (p * (2 * (s + 1))) :=
+      pow_le_pow_right₀ hR1 (Nat.mul_le_mul_left p (by omega))
+    have : (2 * C * R ^ p) ^ s * kap (p * s) / (ε * ((n : ℝ) + 1) / 4) ^ s =
+        c₂ * R ^ (p * s) / ((n : ℝ) + 1) ^ s := by
+      rw [hc₂, mul_pow, ← pow_mul, div_pow, mul_pow]
+      field_simp
+      ring
+    rw [this]
+    exact div_le_div_of_nonneg_right (mul_le_mul_of_nonneg_left hRle hc₂0) (by positivity)
+  calc _ ≤ c₁ * 2 ^ (s + 1) * R ^ (p * (2 * (s + 1))) / ((n : ℝ) + 1) ^ s +
+        c₂ * R ^ (p * (2 * (s + 1))) / ((n : ℝ) + 1) ^ s := add_le_add hA hB
+    _ = _ := by ring
+
 end
 
 end TensorEngine.WidthRegion
