@@ -1,4 +1,5 @@
 /- A law of large numbers for row averages evaluated at random parameters. -/
+import TensorEngine.Proofs.Average
 import TensorEngine.Proofs.Programs.Rate.CvI
 
 open MeasureTheory Filter Topology Finset
@@ -9,9 +10,7 @@ namespace TensorEngine.Rate
 /-- Rows within D of reference rows move the average by at most the average of D. -/
 lemma abs_avg_sub_le_add {n : ℕ} {f g D : Fin n → ℝ} (h : ∀ i, |f i - g i| ≤ D i) (c : ℝ) :
     |(∑ i, f i) / n - c| ≤ (∑ i, D i) / n + |(∑ i, g i) / n - c| := by
-  refine (abs_sub_le _ ((∑ i, g i) / n) _).trans (add_le_add_left ?_ _)
-  rw [← sub_div, abs_div, abs_of_nonneg (Nat.cast_nonneg n : (0 : ℝ) ≤ n), ← sum_sub_distrib]
-  exact div_le_div_of_nonneg_right ((abs_sum_le_sum_abs _ _).trans (sum_le_sum fun i _ => h i)) (Nat.cast_nonneg n)
+  exact (abs_sub_le _ ((∑ i, g i) / n) _).trans (add_le_add_left (abs_avg_sub_le h) _)
 
 /-- A bad average requires a distant parameter, a large envelope average or a bad reference average. -/
 lemma envelope_bad_subset {Ω X Θ : Type*} [SeminormedAddCommGroup Θ] {F : Θ → X → ℝ} {θ₀ : Θ}

@@ -167,13 +167,11 @@ theorem convDeg_of_weakTailUI (hZ : ∀ c, ∃ (L : ℝ) (p : ℕ), PseudoLipsch
   have hq : p + 1 ≠ 0 := Nat.succ_ne_zero p
   have hemp : |(∑ i, f (G n Ws i)) / n - (∑ i, f (clip R (G n Ws i))) / n|
       ≤ c * tailPow (p + 1) (R ^ (p + 1)) (G n Ws) := by
-    have := abs_avg_sub_le (fun i => f (G n Ws i)) (fun i => f (clip R (G n Ws i)))
-      (fun i => c * (if R < ‖G n Ws i‖ then ‖G n Ws i‖ ^ (p + 1) else 0)) (fun i => by
-        have h := tail_bound hf hR1' (G n Ws i)
-        refine h.trans (le_of_eq ?_)
-        split_ifs <;> simp [hc])
-    refine this.trans (le_of_eq ?_)
-    rw [tailPow_pow_eq hq hR0, ← mul_sum, mul_div_assoc]
+    rw [tailPow_pow_eq hq hR0, ← mul_div_assoc, mul_sum]
+    apply abs_avg_sub_le
+    intro i
+    refine (tail_bound hf hR1' (G n Ws i)).trans_eq ?_
+    split_ifs <;> simp [hc]
   -- limit side
   have hfi := integrable_comp_Z hZ hf
   have hfRi := integrable_comp_Z hZ (pseudoLipschitz_clip hf hR0)
