@@ -391,8 +391,8 @@ def test_codegen_refuses_what_it_cannot_express(optimizer):
     d = derive_for(traced.graph, optimizer)
     rules = parameterize(d, optimizer)
     with pytest.raises(UnsupportedMeasurementError, match="no torch.optim class executes"):
-        generate(traced, MLP(128), rules, {"width": 128}, 3e-3, 1e-8,
-                 premises=coefficient_premises(d), base_betas=(0.9, 0.99), reference=traced.bases)
+        generate(traced, MLP(128), rules, {"width": 128}, 3e-3, 1e-8,     # betas AdEMAMix's step bound accepts
+                 premises=coefficient_premises(d), base_betas=(0.9, 0.9999), reference=traced.bases)
 
 
 @pytest.mark.parametrize("generated", [False, True])

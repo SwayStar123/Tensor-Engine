@@ -12,6 +12,7 @@ from unittest import mock
 import pytest
 
 from tensor_engine import core, index_maps, separable
+from tensor_engine.calculus import Elementwise
 from tensor_engine.defn import reads
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono
@@ -19,8 +20,19 @@ from tensor_engine.graph import DENSE, Graph
 from tensor_engine.linear_filter import Filter
 from tensor_engine.model_zoo.models import deep_transformer, transformer
 from tensor_engine.primitives import of
+from tensor_engine.symbolic_betas import Gaps
 from tests.conftest import check_core_built
 from tests.plants import Plant
+
+
+def _step_bound(betas, reply=None):
+    """`core._step_bound` of Adam's pair at ``betas``, the library's reply replaced by ``reply`` when given."""
+    pair = Elementwise().step_bounds(Gaps.betas())[0]
+    core._step_bound.cache_clear()
+    if reply is None:
+        return core._step_bound(betas, *pair)
+    with mock.patch.object(core, "ask", return_value=reply):
+        return core._step_bound(betas, *pair)
 
 
 class _Library:
@@ -133,6 +145,12 @@ PLANTS = {
         lambda: core.TimeState("0 0 0 0 0 0 0 1"), core.TimeState, raises=core.CoreError),
     "tensor_engine.core:half_line_moments": Plant(
         lambda: _moments("1 3 0 1 0 1 1"), lambda: _moments("1 3 0 1 0 1 1 2"), raises=core.CoreError, core=True),
+    "tensor_engine.core:_step_bound": (
+        Plant(lambda: _step_bound((0.9, 1.0)), lambda: _step_bound((0.9, 0.99)), raises=ValueError, core=True),
+        Plant(lambda: _step_bound((0.9, 0.99), "invalid"), lambda: _step_bound((0.9, 0.99), "pole"),
+              raises=core.CoreError),
+        Plant(lambda: _step_bound((0.9, 0.99), "pole trailing"), lambda: _step_bound((0.9, 0.99), "pole"),
+              raises=core.CoreError)),
     "tensor_engine.core:replay": Plant(lambda: _replayed(False), lambda: _replayed(True), raises=core.CoreError),
     "tensor_engine.core:_rank_mono": Plant(lambda: core._rank_mono("width"), lambda: core._rank_mono("width:1/2"),
                                          raises=core.CoreError),
