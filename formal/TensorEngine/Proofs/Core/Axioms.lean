@@ -187,6 +187,7 @@ end TensorEngine.Core.Dependence
 namespace TensorEngine.Core.Product
 
 #print axioms producers_iff
+#print axioms common_reads_no_one_sided
 #print axioms decide_sound
 
 end TensorEngine.Core.Product
