@@ -5,8 +5,8 @@
    Every direct term needs an attained passthrough row for its direction, role and result slot (`directPremises`); an
    acting rule's parts are routed as `actOn` routes them, and a part reading the change of an operand with none is absent.
    Every classified role needs an attainment witness, even for an exact claim. A witness matches the kind,
-   direction, variant and result slot, names only the operands and has no unresolved structural gate
-   (`Generated/Readings.lean`; trusted: role and slot fix the value). One row the table cannot grant is decided at the
+   direction, variant and result slot, names only the operands and meets its structural gates
+   (`gateHolds`; `Generated/Readings.lean`; trusted: role and slot fix the value). One row the table cannot grant is decided at the
    call (`oneHotUpdate`): a sign update on a lookup's one-hot input, exact by `Proofs/Core/Lookup.lean`; trusted: the
    claim `sign_update_coherence` is the engine's Adam / sign update model the rule reads (`dW = rho * sign(G)`). -/
 import TensorEngine.Core.CertData
@@ -226,9 +226,18 @@ def oneHotUpdate (c : Cert) (g : GOp) (r : Generated.Reading) : Bool :=
     Generated.readings.any (fun s => s.kind == r.kind && s.claim == Claims.LINEAR_LOOKUP.name) &&
     factors.contains "mu" && factors.contains input && factors.all (["factor", "gain", "mu", input].contains)
 
+/-- The structural gate `gate` (`positivity.STRUCTURAL`) the core decides at op `g`. A norm's backward passes a
+    tangential direction (two entries per statistic, three when centred, `norm.backward_entries`) where its statistic
+    grows on every axis it moves on (`over`), so has two or more entries at large size; a fixed group is not decided. -/
+def gateHolds (g : GOp) (gate : String) : Bool :=
+  ["two entries", "three centred entries"].contains gate &&
+    match Protocol.parseMono (Protocol.str g.fields "over" "_") with
+    | .ok over => over.any (·.2 != 0) && over.all (·.2 ≥ 0)
+    | .error _ => false
+
 /-- Row `r` is attained for op `g` on premises each stated for it and not decided by the engine. -/
 def readingAttained (c : Cert) (g : GOp) (r : Generated.Reading) : Bool :=
-  (r.attained && r.premises.all fun p => c.statedFor g.out p && (c.decided.lookup p).isNone) || oneHotUpdate c g r
+  (r.attained && r.gates.all (gateHolds g) && r.premises.all fun p => c.statedFor g.out p && (c.decided.lookup p).isNone) || oneHotUpdate c g r
 
 /-- Every passthrough needs a witness of the same role in each variant, the role of an emission or acting part
     carrying the channel it reaches (`withEmits`). -/
@@ -253,8 +262,9 @@ def directPremises (c : Cert) (rt : Routing) (direction : String) (slot : Option
     its bound already supplies the lower reading under the claim's premises, with no role-specific gate. -/
 def attainedAt (c : Cert) (g : GOp) (direction claim : String) (slot : Option Nat := Option.none)
     (unchanged : List Nat := []) : Option (List String) := do
-  guard (!Generated.unattainedClaims.contains claim)
   let listed := claimRows g direction claim
+  -- an op-decided unattainment is read only through gated rows, which the core decides
+  guard (!Generated.unattainedClaims.contains claim || (!listed.isEmpty && listed.all (!·.gates.isEmpty)))
   let table := listed.filter (!readsChange g unchanged ·.role)
   let required := (Generated.upperClaims.lookup claim).getD 0
   -- every listed role reads an absent change: the claim has no term here

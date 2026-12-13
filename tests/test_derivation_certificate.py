@@ -651,6 +651,15 @@ def test_the_cores_coverage_and_forward_independence_are_within_the_engines(mode
             assert core_ == {"W_in"}
 
 
+@needs_core
+def test_a_growing_norms_backward_passes_an_attained_gradient_to_the_embeddings():
+    """gpt's embeddings sit behind its pre-norm stream's norms, whose backward the core reads attained where the
+    statistic grows (`Attained.gateHolds`): no update row is left without a gradient path."""
+    _, emitted = certificate.emit(lambda: derive_for(M.gpt(), ADAM))
+    reports = certificate.check(emitted, certificate.DECIDED)
+    assert not [why for r in reports for why in r.rejected.values() if "reads its update as attained" in why]
+
+
 @cache
 def _tanh():
     return certificate.emit(lambda: derive_for(M.mlp(act="tanh", biases=False), ADAM))[1][0]
