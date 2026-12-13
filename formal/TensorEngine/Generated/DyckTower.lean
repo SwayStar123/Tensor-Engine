@@ -26,7 +26,7 @@ def vardim_borel_tower_identity : Prop :=
       W.program.realLimit (W.scales n) W.out W.nonzeroTest = 1 ∧
       c ≤ matsLaw M (Width n) (W.bad n)
 
-/-- Widths (m, m·3(⌊log₂ m⌋+1)): M_T² ≍ log ν, so log(1+M_T) = o(log ν) and polynomial gates track (Corollary (i)), yet the Borel window after the two-use slice fails with probability ≥ c.
+/-- Widths (m, m·3(⌊log₂ m⌋+1)): M_T² ≍ log ν, so log(1+M_T) = o(log ν) and polynomial gates track (by P479 Corollary (i), paper only), yet the Borel window after the two-use slice fails with probability ≥ c.
     Used by: Limits of the TP calculator’s moving-centre prediction for transposes, not a shipped rule. -/
 def vardim_borel_slice_identity : Prop :=
   open BorelFeedback.VarDim BorelFeedback.VarDim.Tower Programs in
@@ -57,7 +57,7 @@ def vardim_shifted_variance_identity : Prop :=
   ∀ {m : ℕ}, 0 < m → ∀ p : ℝ[X], p.natDegree ≤ m → ∀ b q : ℝ, 0 < q →
     (p.coeff m)^2 * m.factorial * q^m ≤ variance (fun x => p.eval (b + √q * x)) (gaussianReal 0 1)
 
-/-- Polynomial gates before K, all nonzero (no zero pivots; weaker than P479 Lemma 2(2′)(a), which allows them), on a simple graph have a common pivot floor at all ratios.
+/-- Polynomial gates before K, all nonzero (no zero pivots, which P479 Lemma 2(2′)(a) allows), on a simple graph have a common pivot floor at all ratios.
     Used by: Limits of the TP calculator’s moving-centre prediction for transposes, not a shipped rule. -/
 def vardim_polynomial_pivot_floor_identity : Prop :=
   open BorelFeedback.VarDim BorelFeedback.VarDim.Tower Programs Programs.Measurable in
@@ -67,7 +67,7 @@ def vardim_polynomial_pivot_floor_identity : Prop :=
     (∀ j < K, Leading (fun u => P.gate j u 0)) →
     ∃ c : ℝ, 0 < c ∧ ∀ γ j, j < K → c ≤ P.pivot ⟨1, γ⟩ j
 
-/-- P479 Lemma 2(2′)(b), conditional: on a simple graph whose gates before K are all live Borel gates (no zero pivots; weaker than Lemma 2(2′)(b), which allows them), if every Stein coefficient is ≤ (2Λ·max(1, earlier 1/π))^a then every pivot is positive with 1/π ≤ a height-K tower in Λ. Lemma 2(1)'s Stein bound is assumed, not proved; Λ is free, not 1+max_T M_T, so 1/π_n ≤ T_K(Λ_n) is not established.
+/-- P479 Lemma 2(2′)(b), conditional: on a simple graph whose gates before K are all live Borel gates (no zero pivots, which (b) allows), if every Stein coefficient is ≤ (2Λ·max(1, earlier 1/π))^a then every pivot is positive with 1/π ≤ a height-K tower in Λ. Lemma 2(1)'s Stein bound is assumed, not proved; Λ is free, not 1+max_T M_T, so 1/π_n ≤ T_K(Λ_n) is not established.
     Used by: Limits of the TP calculator’s moving-centre prediction for transposes, not a shipped rule. -/
 def vardim_borel_pivot_floor_identity : Prop :=
   open BorelFeedback.VarDim BorelFeedback.VarDim.Tower Programs Programs.Measurable in

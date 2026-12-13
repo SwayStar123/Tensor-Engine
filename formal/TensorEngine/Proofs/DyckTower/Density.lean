@@ -60,7 +60,8 @@ variable {M K : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {φ : (j : ℕ) �
 variable {γ : ℕ → ℝ}
 
 /-- Population shift in the simple-use regression. -/
-abbrev shift (mat : ℕ → Fin M) (tr : ℕ → Bool) (φ : (j : ℕ) → Row j → ℝ) (γ : ℕ → ℝ) (i : ℕ) :=
+abbrev shift (mat : ℕ → Fin M) (tr : ℕ → Bool) (φ : (j : ℕ) → Row j → ℝ) (γ : ℕ → ℝ)
+    (i : ℕ) :=
   meanStar mat tr 1 φ γ (law mat tr φ γ i)
 
 /-- Compare the triangular row law with iid standard normals on a bounded box. -/

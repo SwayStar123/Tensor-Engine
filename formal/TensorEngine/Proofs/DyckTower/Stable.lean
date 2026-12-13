@@ -42,7 +42,8 @@ private lemma combine {c d e : ℝ≥0∞} {G H Q S : ℝ}
 
 /-- One-sided A15 substitute: a uniform joint energy cap and a width-scaled angle estimate. -/
 lemma stable {M k r : ℕ} {U : Usage C M} (F : Derivation U k r) (hR : 0 ≤ R) (ha : 1 < α) :
-    ∃ c : ℝ≥0∞, 0 < c ∧ ∃ B : ℝ, 0 ≤ B ∧ ∀ᶠ N : ℕ in atTop, ∀ n : PosProfile C, (∀ i, N ≤ n.1 i) →
+    ∃ c : ℝ≥0∞, 0 < c ∧ ∃ B : ℝ, 0 ≤ B ∧ ∀ᶠ N : ℕ in atTop, ∀ n : PosProfile C,
+      (∀ i, N ≤ n.1 i) →
       ∀ o, U.skeleton.inputClass k = o → bounded n R F → F.weight U n ≤ B ∧ power n F ≤ B ∧
         c ≤ ((forest F).draws n o).μ {z | Good α B (F.weight U n) (power n F) ((forest F).run n o z)} := by
   induction F generalizing α with

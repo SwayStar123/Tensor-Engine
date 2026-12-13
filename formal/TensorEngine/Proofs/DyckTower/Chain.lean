@@ -29,7 +29,8 @@ lemma swapClass {i j : ℕ} (ho : U.Opp i j) : U.skeleton.inputClass i = U.skele
   obtain ⟨hm,htr⟩ := (cls_eq_opp_iff ..).mp ho.2
   cases h₁ : U.skeleton.tr i <;> cases h₂ : U.skeleton.tr j <;> simp_all [inputClass_eq,outputClass_eq]
 
-/-- Population second moment: innovation plus the input transported by a matched return. -/
+/-- Pivot (innovation variance, not an uncentred second moment): the matched return's squared transport plus the
+inner pivot, times the rest's. -/
 def power {k r : ℕ} : Derivation U k r → ℝ
   | .leaf _ => 1
   | .node (s := s) _ _ l p => ((U.edgeRatio s n * l.weight U n)^2 + power l) * power p

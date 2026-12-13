@@ -1205,13 +1205,13 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
       to one of the original with the same monomial, gives `g^u = Σ c_a g^a`, and leaves the run unchanged off `u`.
       `vardim_borel_tower` proves failure past the iterated-log margin at the gate evaluation width.
       `vardim_borel_slice` exhibits the failure on widths (m, m·3(⌊log₂ m⌋+1)): M_T² ≍ log ν, so polynomial gates track
-      (Corollary (i)) yet the Borel window after a two-use slice fails with probability ≥ c.
+      (by P479 Corollary (i), paper only) yet the Borel window after a two-use slice fails with probability ≥ c.
       `vardim_tower_window` gives the recursive window criterion using e²p caps and a last-hit bound of 1/2.
       `vardim_shifted_variance` bounds shifted polynomial variance by its top Hermite term.
       `vardim_polynomial_pivot_floor` gives a uniform floor for nonzero polynomial gates on simple graphs (no zero
-      pivots; weaker than Lemma 2(2′)(a), which allows them).
+      pivots, which Lemma 2(2′)(a) allows).
       `vardim_borel_pivot_floor`: P479 Lemma 2(2′)(b), conditional: on a simple graph whose gates before K are all
-      live Borel gates (no zero pivots; weaker than Lemma 2(2′)(b)), if every Stein coefficient is
+      live Borel gates (no zero pivots, which (b) allows), if every Stein coefficient is
       ≤ (2Λ·max(1, earlier 1/π))^a then every pivot is positive with 1/π ≤ a height-K tower in Λ. Lemma 2(1)'s Stein
       bound is assumed, not proved; Λ is free, not 1 + max_T M_T, so 1/π_n ≤ T_K(Λ_n) is not established.
       The Lean constant c in `vardim_borel_tower` comes from crude ½ caps; the paper gives P(bad) → 1.

@@ -42,14 +42,15 @@ private lemma liveBox {i : ℕ} {f : Row i → ℝ} (hf : Measurable f) (hl : ¬
   · exact (h₂ (h₁.trans hB)).elim
   all_goals exact bot_le
 
-/-- Uniform pivot floor at arbitrary ratios for nonzero polynomial gates (no zero pivots; weaker than P479 Lemma 2(2′)(a)). -/
+/-- Uniform pivot floor at arbitrary ratios for nonzero polynomial gates (no zero pivots, which
+P479 Lemma 2(2′)(a) allows). -/
 theorem polynomial_floor {C : Type} [Fintype C] [DecidableEq C] [Nonempty C]
     (P : Program C M 0) (hs : Once P.mat P.tr K)
     (hm : ∀ i, Measurable fun u => P.gate i u 0) (hp : ∀ i, PolyBounded fun u => P.gate i u 0)
     (hl : ∀ j < K, Leading (fun u => P.gate j u 0)) :
     ∃ c : ℝ, 0 < c ∧ ∀ γ j, j < K → c ≤ P.pivot ⟨1, γ⟩ j := by
   simp_rw [pivot_program]
-  exact polynomial_pivot_floor hs hm hp hl
+  exact polynomial_pivot_floor_of_leading hs hm hp hl
 
 private lemma uniformBox (K : ℕ) (hm : ∀ i, Measurable (φ i))
     (hl : ∀ i < K, ¬ φ i =ᵐ[stdPi i] 0) :
@@ -75,7 +76,7 @@ lemma shiftFloor (hs : Once mat tr K) (hm : ∀ i, Measurable (φ i)) (hp : ∀ 
   have hb : 1 ≤ B := hR.trans hr
   have hb' : 0 < B := by linarith
   refine ⟨(K*3+1)*B^3, by positivity, (d+a+1)*3, fun γ Λ hΛ h => ?_⟩
-  apply borel_pivot_floor hs hm hp hr hb (by omega : 1 ≤ d+a+1) hΛ _ γ
+  apply borel_pivot_floor_of_envelopes hs hm hp hr hb (by omega : 1 ≤ d+a+1) hΛ _ γ
   · intro k hk T hT ht j hj
     have hu := h k hk T hT ht
     have hx : 1 ≤ Λ*T := one_le_mul_of_one_le_of_one_le hΛ hT
@@ -149,7 +150,8 @@ private lemma previous_le {q : ℕ → ℝ} {T : ℝ} (ht : 1 ≤ T) {k : ℕ} (
   | zero => exact ht
   | succ k ih => exact max_le (ih fun i hi => h i (by omega)) (h k (by omega))
 
-/-- P479 Lemma 2(2′)(b), conditional: live Borel gates, no zero pivots (weaker than Lemma 2(2′)(b)); Lemma 2(1)'s Stein bound is assumed, Λ is free, so 1/π ≤ T_K(Λ_n) is not established. -/
+/-- P479 Lemma 2(2′)(b), conditional, with no zero pivots (which (b) allows): live Borel gates, Stein bound assumed.
+Λ is free, so 1/π ≤ T_K(Λ_n) is not established. -/
 theorem borel_floor {C : Type} [Fintype C] [DecidableEq C] [Nonempty C]
     (P : Program C M 0) (hs : Once P.mat P.tr K)
     (hm : ∀ i, Measurable fun u => P.gate i u 0) (hp : ∀ i, PolyBounded fun u => P.gate i u 0)

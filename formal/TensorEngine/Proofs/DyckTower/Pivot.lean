@@ -24,7 +24,8 @@ abbrev law (mat : ℕ → Fin M) (tr : ℕ → Bool) (φ : (j : ℕ) → Row j �
 def pivot (mat : ℕ → Fin M) (tr : ℕ → Bool) (φ : (j : ℕ) → Row j → ℝ) (γ : ℕ → ℝ) (j : ℕ) :=
   qStar mat tr 1 φ (law mat tr φ γ j)
 
-lemma pivot_program {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] (P : Program C M 0) (γ : ℕ → ℝ) (j : ℕ) :
+lemma pivot_program {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] (P : Program C M 0) (γ : ℕ → ℝ)
+    (j : ℕ) :
     P.pivot ⟨1, γ⟩ j = pivot P.mat P.tr (fun i u => P.gate i u 0) γ j := by
   let f := fun i u => P.gate i u 0
   have he : P.freeze ⟨1, γ⟩ = f := funext (moment_free_freeze P _)
@@ -103,7 +104,7 @@ private lemma uniformEnergy (hm : ∀ i, Measurable (φ i)) (hp : ∀ i, PolyBou
       shiftedEnergy m (p u) (hd u) (meanStar mat tr 1 φ γ μ u) _ (hc.trans_le h)
 
 /-- P479 Lemma 2(2′)(a) without zero pivots: one constant works for every profile and every step before K. -/
-theorem polynomial_pivot_floor (hs : Once mat tr K) (hm : ∀ i, Measurable (φ i))
+theorem polynomial_pivot_floor_of_leading (hs : Once mat tr K) (hm : ∀ i, Measurable (φ i))
     (hp : ∀ i, PolyBounded (φ i)) (hl : ∀ j < K, Leading (φ j)) :
     ∃ c : ℝ, 0 < c ∧ ∀ γ j, j < K → c ≤ pivot mat tr φ γ j := by
   induction K with

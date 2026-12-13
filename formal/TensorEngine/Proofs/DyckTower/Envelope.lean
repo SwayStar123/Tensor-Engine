@@ -28,7 +28,8 @@ private lemma enlarge {x : ℝ} (hx : 2 ≤ x) (a b : ℕ) :
   have hl := one_le_pow₀ (n := a+b) hx'
   have ha := pow_le_pow_right₀ hx' (Nat.le_add_right a b)
   have hb : √(x^b) ≤ x^(a+b) :=
-    sqrt_le_iff.mpr ⟨by linarith, (pow_le_pow_right₀ hx' (Nat.le_add_left _ _)).trans (le_self_pow₀ hl two_ne_zero)⟩
+    sqrt_le_iff.mpr ⟨by linarith,
+      (pow_le_pow_right₀ hx' (Nat.le_add_left _ _)).trans (le_self_pow₀ hl two_ne_zero)⟩
   rw [pow_add]
   nlinarith [mul_le_mul_of_nonneg_left (by nlinarith : 4 ≤ x^2) (by linarith : 0 ≤ x^(a+b))]
 

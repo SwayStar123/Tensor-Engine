@@ -66,7 +66,7 @@ def terminal (n : PosProfile C) :=
 abbrev block := forest W.tree.derive
 abbrev source (W : Witness U k r) := W.program.inputClass k
 
-/-- The root's innovation variance (not its uncentred second moment). -/
+/-- The root's pivot, `power` of its derivation: an innovation variance, not an uncentred second moment. -/
 def qStar (n : PosProfile C) := power n W.tree.derive
 
 def shiftStar (n : PosProfile C) :=

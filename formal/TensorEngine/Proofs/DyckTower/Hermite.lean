@@ -1,5 +1,6 @@
 import TensorEngine.Proofs.Programs.Stein
 import Mathlib.Analysis.Calculus.Deriv.Polynomial
+import Mathlib.RingTheory.Polynomial.Hermite.Basic
 
 open MeasureTheory ProbabilityTheory Finset Polynomial
 
@@ -26,26 +27,15 @@ private lemma polyInt (p : ℝ[X]) : Integrable (fun x => p.eval x) (gaussianRea
   ((Limits.integrable_one_add_abs_pow p.natDegree 1).const_mul (size p)).mono'
     p.continuous.aestronglyMeasurable (ae_of_all _ fun x => growth le_rfl le_rfl x)
 
-/-- Probabilists' monic Hermites over the real coefficient ring. -/
-def H : ℕ → ℝ[X]
-  | 0 => 1
-  | m + 1 => X * H m - derivative (H m)
+/-- Mathlib's probabilists' Hermite polynomial over the real coefficient ring. -/
+private abbrev hermiteR (m : ℕ) : ℝ[X] := (hermite m).map (Int.castRingHom ℝ)
 
-private lemma top (m : ℕ) : (H m).natDegree ≤ m ∧ (H m).coeff m = 1 := by
-  induction m with
-  | zero => simp [H]
-  | succ m ih =>
-    rw [H]
-    have h := ih.1
-    constructor
-    · apply (natDegree_sub_le ..).trans
-      apply max_le (natDegree_mul_le.trans ?_)
-      · rw [natDegree_derivative]
-        omega
-      rw [natDegree_X]
-      omega
-    rw [coeff_sub, coeff_X_mul, coeff_derivative, ih.2, coeff_eq_zero_of_natDegree_lt (by omega)]
-    ring
+private lemma hermiteR_succ (m : ℕ) : hermiteR (m + 1) = X * hermiteR m - derivative (hermiteR m) := by
+  simp [hermiteR, hermite_succ, derivative_map]
+
+private lemma hermiteR_top (m : ℕ) : (hermiteR m).natDegree = m ∧ (hermiteR m).coeff m = 1 := by
+  refine ⟨(natDegree_map_eq_of_injective Int.cast_injective _).trans natDegree_hermite, ?_⟩
+  simp [hermiteR, coeff_map, coeff_hermite_self]
 
 private lemma raisePair (p g : ℝ[X]) :
     (∫ x, p.eval x * (X * g - derivative g).eval x ∂gaussianReal 0 1) =
@@ -63,16 +53,16 @@ private lemma raisePair (p g : ℝ[X]) :
   rw [integral_add hk hj] at he
   rw [integral_sub hi hj, he, add_sub_cancel_right]
 
-/-- Pairing with H_m extracts m! times the top coefficient, even if it happens to vanish. -/
-lemma pairing (m : ℕ) (p : ℝ[X]) (hp : p.natDegree ≤ m) :
-    (∫ x, p.eval x * (H m).eval x ∂gaussianReal 0 1) = m.factorial * p.coeff m := by
+/-- Pairing with the m-th Hermite extracts m! times the top coefficient, even if it happens to vanish. -/
+private lemma pairing (m : ℕ) (p : ℝ[X]) (hp : p.natDegree ≤ m) :
+    (∫ x, p.eval x * (hermiteR m).eval x ∂gaussianReal 0 1) = m.factorial * p.coeff m := by
   induction m generalizing p with
   | zero =>
     have he := eq_C_of_natDegree_eq_zero (Nat.eq_zero_of_le_zero hp)
     have e (x : ℝ) : p.eval x = p.coeff 0 := by rw [he, eval_C, coeff_C_zero]
-    simp [e, H]
+    simp [e, hermiteR, hermite_zero]
   | succ m ih =>
-    rw [H, raisePair, ih _ (by
+    rw [hermiteR_succ, raisePair, ih _ (by
       rw [natDegree_derivative]
       omega), coeff_derivative, Nat.factorial_succ]
     push_cast
@@ -81,17 +71,17 @@ lemma pairing (m : ℕ) (p : ℝ[X]) (hp : p.natDegree ≤ m) :
 private lemma energy (m : ℕ) (p : ℝ[X]) (hp : p.natDegree ≤ m) :
     (p.coeff m)^2 * m.factorial ≤ ∫ x, (p.eval x)^2 ∂gaussianReal 0 1 := by
   have i₁ := polyInt (p^2)
-  have i₂ := (polyInt (p * H m)).const_mul (2 * p.coeff m)
-  have i₃ := (polyInt (H m * H m)).const_mul ((p.coeff m)^2)
+  have i₂ := (polyInt (p * hermiteR m)).const_mul (2 * p.coeff m)
+  have i₃ := (polyInt (hermiteR m * hermiteR m)).const_mul ((p.coeff m)^2)
   simp only [eval_pow, eval_mul] at i₁ i₂ i₃
-  have h : 0 ≤ ∫ x, (p.eval x)^2 - 2 * p.coeff m * (p.eval x * (H m).eval x) +
-      (p.coeff m)^2 * ((H m).eval x * (H m).eval x) ∂gaussianReal 0 1 := by
+  have h : 0 ≤ ∫ x, (p.eval x)^2 - 2 * p.coeff m * (p.eval x * (hermiteR m).eval x) +
+      (p.coeff m)^2 * ((hermiteR m).eval x * (hermiteR m).eval x) ∂gaussianReal 0 1 := by
     apply integral_nonneg
     intro x
     simp only [Pi.zero_apply]
-    nlinarith [sq_nonneg (p.eval x - p.coeff m * (H m).eval x)]
+    nlinarith [sq_nonneg (p.eval x - p.coeff m * (hermiteR m).eval x)]
   rw [integral_add (i₁.sub' i₂) i₃, integral_sub i₁ i₂, integral_const_mul, integral_const_mul,
-    pairing m p hp, pairing m _ (top m).1, (top m).2] at h
+    pairing m p hp, pairing m _ (hermiteR_top m).1.le, (hermiteR_top m).2] at h
   linarith
 
 /-- Only the scale, not the translation, affects the highest Hermite coordinate. -/
@@ -114,7 +104,7 @@ lemma shiftedEnergy (m : ℕ) (p : ℝ[X]) (hp : p.natDegree ≤ m) (b q : ℝ) 
   rw [hc, mul_pow, pow_right_comm (√q), Real.sq_sqrt hq.le, mul_right_comm] at h
   simpa only [eval_comp, g, eval_add, eval_mul, eval_C, eval_X] using h
 
-/-- P479 Lemma 2(2′)(a), conditional variance version. -/
+/-- Per-step variance ingredient of P479 Lemma 2(2′)(a): shifted variance is at least the top Hermite term. -/
 theorem shifted_variance {m : ℕ} (hm : 0 < m) (p : ℝ[X]) (hp : p.natDegree ≤ m) (b q : ℝ) (hq : 0 < q) :
     (p.coeff m)^2 * m.factorial * q^m ≤
       variance (fun x => p.eval (b + √q * x)) (gaussianReal 0 1) := by

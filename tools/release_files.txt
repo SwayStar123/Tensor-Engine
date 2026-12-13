@@ -1595,7 +1595,6 @@ formal/TensorEngine/Proofs/DyckRegion/Unfold.lean
 formal/TensorEngine/Proofs/DyckTower/Borel.lean
 formal/TensorEngine/Proofs/DyckTower/Chain.lean
 formal/TensorEngine/Proofs/DyckTower/Claims.lean
-formal/TensorEngine/Proofs/DyckTower/Converse.lean
 formal/TensorEngine/Proofs/DyckTower/Counts.lean
 formal/TensorEngine/Proofs/DyckTower/Density.lean
 formal/TensorEngine/Proofs/DyckTower/Envelope.lean
@@ -1606,7 +1605,6 @@ formal/TensorEngine/Proofs/DyckTower/Hermite.lean
 formal/TensorEngine/Proofs/DyckTower/Identify.lean
 formal/TensorEngine/Proofs/DyckTower/Innovation.lean
 formal/TensorEngine/Proofs/DyckTower/Interior.lean
-formal/TensorEngine/Proofs/DyckTower/Margin.lean
 formal/TensorEngine/Proofs/DyckTower/Matrix.lean
 formal/TensorEngine/Proofs/DyckTower/Moments.lean
 formal/TensorEngine/Proofs/DyckTower/Padding.lean

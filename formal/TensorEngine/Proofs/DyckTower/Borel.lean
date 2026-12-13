@@ -65,8 +65,9 @@ private lemma nextCost {B Λ T : ℝ} {a : ℕ} (K : ℕ) (hB : 1 ≤ B) (hΛ : 
   have h₀ : 0 ≤ (K : ℝ) * (3*D^3) := by positivity
   exact ⟨h₁,h₂,by linarith, (by linarith : D ≤ K * (3*D^3) + D^3 + 1).trans (add_one_le_exp _)⟩
 
-/-- P479 Lemma 2(2′)(b), given polynomial upper envelopes for q and the shifts on the gate box. -/
-theorem borel_pivot_floor (hs : Once mat tr K) (hm : ∀ i, Measurable (φ i)) (hp : ∀ i, PolyBounded (φ i))
+/-- Height-K tower floor on the pivots, given polynomial upper envelopes for q and the shifts on the gate box. -/
+theorem borel_pivot_floor_of_envelopes (hs : Once mat tr K) (hm : ∀ i, Measurable (φ i))
+    (hp : ∀ i, PolyBounded (φ i))
     {R B Λ : ℝ} {a : ℕ} (hR : R ≤ B) (hB : 1 ≤ B) (ha : 1 ≤ a) (hΛ : 1 ≤ Λ)
     (hl : ∀ j < K, ENNReal.ofReal (exp (-B)) ≤ ∫⁻ u, boxEnergy (φ j) R u ∂stdPi j)
     (γ : ℕ → ℝ) (hu : ∀ k ≤ K, ∀ T : ℝ, 1 ≤ T →

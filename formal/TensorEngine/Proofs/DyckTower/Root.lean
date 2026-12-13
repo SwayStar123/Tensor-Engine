@@ -106,7 +106,8 @@ lemma actualMean :
 
 lemma standardized {o : C} (ho : U.skeleton.outputClass k = o) (hm : 2 ≤ n.1 o) :
     takeCol n (W.rows n Z) o k = fun i => W.dHat n Z +
-      (√(W.qHat n Z) * √(1 - (n.1 (U.skeleton.outputClass k):ℝ)⁻¹)) * standardize true (takeCol n Z o k) i := by
+      (√(W.qHat n Z) * √(1 - (n.1 (U.skeleton.outputClass k):ℝ)⁻¹)) *
+        standardize true (takeCol n Z o k) i := by
   rw [W.rootRows n Z ho,ho]
   funext i
   rw [mul_assoc, restore hm]
