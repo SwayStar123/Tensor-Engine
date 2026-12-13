@@ -953,28 +953,67 @@ def _forms_of_a_dropped_model():
     """(a weak reference to a model, the `trace_form` of a graph whose call takes the model, with the model and graph
     dropped, and two of the same graph built on a live model)."""
     import gc
-    import weakref
 
-    from tensor_engine.frontend import trace_form
-
-    def form(model):
-        graph = torch.fx.Graph()
-        graph.output(graph.call_function(callable, (model,)))
-        return trace_form(SimpleNamespace(graph=graph))
     model = Viewed()
-    dropped, held = weakref.ref(model), form(model)
+    dropped, held = weakref.ref(model), _call_form(model)
     del model
     gc.collect()
     live = Viewed()
-    return dropped, held, (form(live), form(live))
+    return dropped, held, (_call_form(live), _call_form(live))
+
+
+def _call_form(argument):
+    """The `trace_form` of a graph calling a function on ``argument``."""
+    from tensor_engine.frontend import trace_form
+
+    graph = torch.fx.Graph()
+    graph.output(graph.call_function(callable, (argument,)))
+    return trace_form(SimpleNamespace(graph=graph))
 
 
 def test_a_trace_form_holds_no_model_alive():
     """`frontend.trace_form` compares an argument object by identity without holding it (`frontend._Same`): a carried
-    or passed form keeps no seed's model alive, a form of it then equals no other, and one of a live object equals
-    itself."""
+    or passed form keeps no seed's model alive, a form of it then equals no other nor itself (`same_form`), and one of
+    a live object equals itself."""
+    from tensor_engine.frontend import same_form
+
     dropped, held, (first, again) = _forms_of_a_dropped_model()
-    assert dropped() is None and held != first and first == again
+    assert dropped() is None and held != first and not same_form(held, held) and same_form(first, again)
+
+
+def test_two_collected_objects_of_one_id_compare_unequal():
+    """A form's collected argument equals nothing, not even one of another collected object that had its id."""
+    import gc
+
+    from tensor_engine.frontend import _Same
+
+    objects = [Viewed(), Viewed()]
+    one, other = map(_Same, objects)
+    del objects
+    gc.collect()
+    other.id = one.id
+    assert one != other
+
+
+def test_an_argument_that_cannot_be_weakly_referenced_is_compared_by_identity():
+    """A descriptor or a range (no weak reference) is held, so forms of it equal each other; distinct ones differ."""
+    from tensor_engine.frontend import same_form
+
+    shape, steps = torch.Tensor.shape, range(3)
+    assert same_form(_call_form(shape), _call_form(shape)) and same_form(_call_form(steps), _call_form(steps))
+    assert _call_form(steps) != _call_form(range(3))
+
+
+def test_tensors_of_distinct_classes_sharing_a_name_differ_in_signature():
+    """`frontend.input_signature` reads a tensor's class itself, not its name."""
+    from tensor_engine.frontend import input_signature
+
+    def subclass():
+        class Tensor(torch.Tensor):
+            pass
+        return Tensor
+    x = torch.zeros(2)
+    assert input_signature((x.as_subclass(subclass()),)) != input_signature((x.as_subclass(subclass()),))
 
 
 def test_an_input_sharing_a_parameter_storage_holds_no_carrier():

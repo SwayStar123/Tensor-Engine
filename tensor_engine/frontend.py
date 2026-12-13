@@ -54,8 +54,7 @@ import weakref
 from collections import Counter
 from dataclasses import dataclass, field, fields, replace
 from fractions import Fraction
-from types import (CellType, ClassMethodDescriptorType, CodeType, FunctionType, MethodDescriptorType, ModuleType,
-                   SimpleNamespace, WrapperDescriptorType)
+from types import CellType, CodeType, FunctionType, ModuleType, SimpleNamespace
 from typing import Any, Callable, Mapping, Sequence
 
 import numpy as np
@@ -985,7 +984,7 @@ class Traced:
         trace = (trace_form(gm), recorded_form(gm, isolated, inputs), graph_reads(isolated, fetched([gm])),
                  input_signature(inputs), tuple(recorded_form(folded, folded, placed) for _, folded in folds))
         passed = self.passed.setdefault(key, [])
-        if trace not in passed:
+        if not any(same_form(trace, held) for held in passed):
             try:   # the folds draw their own selections, outside any caller's chooser (e.g. `validate.HeldSelection`)
                 with _fixed_rng(0), torch.inference_mode(False), torch.enable_grad(), ops.selection_chooser(None):
                     decided = self._check_folds(folds, placed, scale)
@@ -1905,7 +1904,7 @@ def _state_restored(model: nn.Module):
 
 def owned_inputs(inputs: tuple, module: nn.Module) -> tuple:
     """``inputs`` on copies of their storages (views of one storage views of its copy), but those of ``module``'s
-    tensors: a run writing into its inputs leaves the caller's as they were. A tensor inside a container pytree does not
+    tensors: a run writing into its inputs leaves the caller's as they were. A tensor inside a container pytree cannot
     flatten (a dataclass) is left as it is (no carrier holds such inputs: `input_signature`)."""
     kept = storages([*module.parameters(), *module.buffers()])
     copies: dict = {}
@@ -2781,28 +2780,40 @@ def _setup_state(model: nn.Module) -> tuple:
     return _state_of(found)
 
 
-_UNOWNED = (MethodDescriptorType, WrapperDescriptorType, ClassMethodDescriptorType)
-
-
 class _Same:
-    """An object compared by identity, held weakly so a form pins no model; a class's own descriptor (it can pin none)
-    held; any other object that cannot be weakly referenced equal to nothing (its id alone could be reused)."""
+    """An object compared by identity: held weakly where it can be, so a form pins no model (a module can be), else
+    held; a collected one equals nothing (its id could be reused)."""
 
     def __init__(self, value):
         self.id = id(value)
         try:
             self.ref = weakref.ref(value)
         except TypeError:
-            self.ref = (lambda: value) if isinstance(value, _UNOWNED) else None
+            self.ref = lambda: value
 
     def __eq__(self, other):
-        if not isinstance(other, _Same) or self.ref is None or other.ref is None:
-            return False
+        if not isinstance(other, _Same):
+            return NotImplemented
         held = self.ref()
         return held is not None and held is other.ref()
 
     def __hash__(self):
         return self.id
+
+
+def same_form(form, other) -> bool:
+    """Whether two forms (`trace_form`, `record_form`) are equal with every object ``form`` compares by identity
+    alive: a container's identity shortcut finds a collected one equal to itself."""
+    return form == other and _alive(form)
+
+
+def _alive(form) -> bool:
+    if isinstance(form, _Same):
+        return form.ref() is not None
+    if isinstance(form, slice):
+        return all(map(_alive, (form.start, form.stop, form.step)))
+    return all(map(_alive, form.values() if isinstance(form, dict) else form)) if isinstance(
+        form, (tuple, list, dict, set, frozenset)) else True
 
 
 _BY_VALUE = (str, bytes, type(None), type(Ellipsis), torch.dtype, torch.device, torch.layout, torch.memory_format)
@@ -2812,6 +2823,7 @@ def _form_leaf(value):
     """A trace's argument or target as `trace_form` compares it: a node by name, a number by type and bits (-0.0 is
     not 0.0, nor 1 1.0 or True; a NaN by its payload), a tensor or array by `_state_of`, a string or torch enum by
     value, any other object by identity."""
+    # a number's type by name, not identity: `_encoded` digests its repr
     if isinstance(value, fx.Node):
         return "node", value.name
     if isinstance(value, (bool, int)):
@@ -2834,7 +2846,7 @@ def tensor_metadata(x: torch.Tensor) -> tuple:
     """What a trace or rewrite may read of a (fake) tensor but its entries: its type, dtype, layout, shape, strides and
     offset (a strided one's; symbolic ones by name), device, grad flag, and conjugate and negative bits."""
     strided = x.layout == torch.strided
-    return (type(x).__qualname__, x.dtype, x.layout, tuple(map(str, x.shape)),
+    return (type(x), x.dtype, x.layout, tuple(map(str, x.shape)),
             tuple(map(str, x.stride())) if strided else None, str(x.storage_offset()) if strided else None,
             str(x.device), x.requires_grad, x.is_conj(), x.is_neg())
 
