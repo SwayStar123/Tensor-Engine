@@ -129,7 +129,7 @@ lemma square_tails (q : StagePolicy L) (f : Row K × Row L → ℝ) :
   · rintro ⟨ht,hs⟩ ε hε
     simp only [hU]
     apply (hRate ε).2
-    apply TensorEngine.Rate.FastRate.mono _ (TensorEngine.Rate.FastRate.add (ht ε hε) (hs ε hε))
+    apply TensorEngine.Rate.FastRate.mono _ (TensorEngine.Rate.rateClosed_fastRate.add (ht ε hε) (hs ε hε))
     intro n _
     exact measure_union_le _ _
 
