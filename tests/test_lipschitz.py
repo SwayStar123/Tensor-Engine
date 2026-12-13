@@ -717,14 +717,12 @@ def test_rules_reading_trailing_features_refuse_another_layout():
     """An op whose rule reads features on the trailing axes gets no bound when its input's layout puts them elsewhere
     (here channel-first), with the reason; an entrywise op keeps its bound."""
     from tensor_engine import Graph
-    from tensor_engine.graph import Reduction
     graph = Graph()
     channels, out = graph.dim("c", width=1), graph.dim("out")
     x = graph.input("x", channels, encoding="dense")
     x.layout = ("batch", channels, 4)
-    # the norm names the channel axis it reduces (over the trailing axes it would have no term: `tests/test_defn.py`)
-    norm = graph.norm(x, "ln", gain=False, over=Reduction.of(graph, (channels,), "ln", ((1,), 3)))
-    ops = [graph.rope(x, "rot", over=channels), graph.linear(x, out, "W"), norm, graph.bias(x, "b")]
+    ops = [graph.rope(x, "rot", over=channels), graph.linear(x, out, "W"), graph.norm(x, "ln"),
+           graph.bias(x, "b")]
     for t in (*ops, graph.act(x, "tanh", name="y")):
         graph.loss(t, CROSS_ENTROPY)
     tensors = L.certify(build(graph, {"c": 4}), SEQ).tensors
