@@ -69,4 +69,25 @@ lemma run_coord_of_exec (h : Standing P K) {n : ℕ} (W : Idx M n → ℝ) {k : 
   rw [this]
   exact hrange (eg (GenX.gvarsT P.mat P.tr P.X n K W i))
 
+/-- Exact executed zero pivots make each executed row the frozen reconstruction of its positive coordinates. -/
+lemma run_row_eq_frozenEmbed (h : Standing P K) {n : ℕ} (W : Idx M n → ℝ)
+    (hex : P.execExact (P.run n K W)) (i : Fin n) :
+    P.frozenEmbed K (pick (P.pos K) (P.run n K W i)) = P.run n K W i := by
+  funext c
+  have hT : P.deadAt (∅ : Set ℕ) K = ∅ := by simp [Program.deadAt, zeroSlots]
+  by_cases hp : c ∈ P.pos K
+  · simp [Program.frozenEmbed, Program.embed, rebuildRow, hp, picked_pick_of_mem _ _ c hp, hT]
+  · have hz : P.pivot c.val = 0 :=
+      pivot_eq_zero_of_not_pos P _ (fun hpos => hp (by simp [Program.pos, positiveSlots, hpos]))
+    have hrel := run_coord_of_exec h W c.isLt (hex c.val c.isLt hz) i
+    have hc : eg (P.run n K W i) c.val = P.run n K W i c := eg_of_lt _ c
+    simp only [Program.frozenEmbed, Program.embed, rebuildRow, hp, hT, Finset.notMem_empty, if_false]
+    rw [← hc, hrel]
+    refine Finset.sum_congr rfl fun a ha => ?_
+    obtain ⟨ha1, -, ha3⟩ := (mem_same_iff h c.isLt).1 ha
+    have haK : a < K := ha1.trans c.isLt
+    have hap : (⟨a, haK⟩ : Fin K) ∈ P.pos K := by simp [Program.pos, positiveSlots, ha3]
+    rw [show picked (P.pos K) (pick (P.pos K) (P.run n K W i)) a = P.run n K W i ⟨a, haK⟩ from
+      picked_pick_of_mem _ _ ⟨a, haK⟩ hap, eg_of_lt _ ⟨a, haK⟩]
+
 end TensorEngine.BorelFeedback
