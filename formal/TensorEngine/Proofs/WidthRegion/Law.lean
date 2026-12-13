@@ -247,7 +247,8 @@ theorem two_use_law (ha : 0 < a) (hb : 0 < b) {h : ℝ → ℝ} (hh : Measurable
   have hfib := perp_fiber_law hb ha fun i => h (g i)
   calc (Measure.map (rowPerp b) (stdG (Fin a × Fin b))).map (fun B => F (g, B))
       = ((stdG (Fin a × Fin b)).map X).map T := by
-        rw [Measure.map_map hT hXm, Measure.map_map (hF.comp measurable_prodMk_left) measurable_rowPerp]
+        have hFg : Measurable fun B => F (g, B) := hF.comp measurable_prodMk_left
+        rw [Measure.map_map hT hXm, Measure.map_map hFg measurable_rowPerp]
         rfl
     _ = ((stdPi b).map Y).map T := by rw [hfib]
     _ = (stdPi b).map (fun z => (g, mixture h g z)) := by
