@@ -61,6 +61,56 @@ lemma measurableSet_badProd (hhm : Measurable h) (hvm : Measurable v) (a b : ℕ
   have := hvm
   fun_prop
 
+
+/-- The raw bound: tails of the empirical mean coefficient and variance, plus the fibre bound. -/
+lemma classB_raw (hhm : Measurable h) (hvm : Measurable v) (hh : ∀ t, |h t| ≤ Ch * (1 + |t| ^ ph))
+    (hv : ∀ t, |v t| ≤ Cv * (1 + |t| ^ pv)) (hv₀ : 0 < varCoeff h) {ε : ℝ} (hε : 0 < ε) (s : ℕ)
+    (hs : 0 < s) :
+    ∃ c Kf : ℝ, 0 < c ∧ 0 ≤ Kf ∧ ∀ (a n : ℕ), 0 < a → 0 < n → ∀ (θ R : ℝ), 0 < θ →
+      θ ≤ c / (1 + √((a : ℝ) / (n + 1 : ℕ))) ^ (pv + 1) →
+      (2 + |meanCoeff h| + varCoeff h) * (1 + √((a : ℝ) / (n + 1 : ℕ))) ≤ R →
+      2 * Cv * R ^ pv * kap pv ≤ ε / 2 * ((n : ℝ) + 1) / 4 →
+      missB a (n + 1) h v ε ≤
+        ENNReal.ofReal (((4 * (s : ℝ)) ^ (2 * s) * ((2 * (2 * Ch)) ^ (2 * s) * 2 ^ ((ph + 1) * (2 * s)) *
+          kap ((ph + 1) * (2 * s)))) / (θ ^ (2 * s) * (a : ℝ) ^ s)) +
+        ENNReal.ofReal (((4 * (s : ℝ)) ^ (2 * s) * ((2 * (2 * Ch ^ 2)) ^ (2 * s) * 2 ^ ((ph * 2) * (2 * s)) *
+          kap ((ph * 2) * (2 * s)))) / (θ ^ (2 * s) * (a : ℝ) ^ s)) +
+        ENNReal.ofReal (Kf * R ^ (pv * (2 * (2 * s + 1))) / ((n : ℝ) + 1) ^ (2 * s)) := by
+  obtain ⟨c, Kf, hc, hKf0, hfib⟩ := fibre_good (h := h) hvm hv hv₀ (2 * s) hε
+  refine ⟨c, Kf, hc, hKf0, fun a n ha hn θ R hθ hθc hR hΨ => ?_⟩
+  have hb : 0 < n + 1 := Nat.succ_pos n
+  rw [missB_eq ha hb hhm hvm]
+  set d := meanCoeff h with hd
+  set v₀ := varCoeff h with hv₀def
+  let G : Set (Fin a → ℝ) := {g | |meanProd h g - d| < θ ∧ |meanSq h g - v₀| < θ}
+  have hG : MeasurableSet G := by
+    refine MeasurableSet.inter ?_ ?_
+    · exact measurableSet_lt ((measurable_meanProd hhm a).sub_const _).abs measurable_const
+    · exact measurableSet_lt ((measurable_meanSq hhm a).sub_const _).abs measurable_const
+  have hfibre : ∀ g ∈ G, stdPi (n + 1) (Prod.mk g ⁻¹' {p : (Fin a → ℝ) × (Fin (n + 1) → ℝ) |
+      ε ≤ |(∑ j, v (mixture h p.1 p.2 j)) / (n + 1 : ℕ) - centre h v (√((a : ℝ) / (n + 1 : ℕ)))|}) ≤
+      ENNReal.ofReal (Kf * R ^ (pv * (2 * (2 * s + 1))) / ((n : ℝ) + 1) ^ (2 * s)) := by
+    intro g hg
+    exact hfib a n g θ R hθ hθc hg.1 hg.2 hn hR hΨ
+  refine (prod_le_of_fibre (measurableSet_badProd hhm hvm a (n + 1) ε) hG hfibre).trans ?_
+  have hGc : stdPi a Gᶜ ≤
+      ENNReal.ofReal (((4 * (s : ℝ)) ^ (2 * s) * ((2 * (2 * Ch)) ^ (2 * s) * 2 ^ ((ph + 1) * (2 * s)) *
+          kap ((ph + 1) * (2 * s)))) / (θ ^ (2 * s) * (a : ℝ) ^ s)) +
+        ENNReal.ofReal (((4 * (s : ℝ)) ^ (2 * s) * ((2 * (2 * Ch ^ 2)) ^ (2 * s) * 2 ^ ((ph * 2) * (2 * s)) *
+          kap ((ph * 2) * (2 * s)))) / (θ ^ (2 * s) * (a : ℝ) ^ s)) := by
+    have hsub : Gᶜ ⊆ {g | θ ≤ |(∑ i, (fun x => x * h x) (g i)) / a - ∫ x, (fun x => x * h x) x ∂gaussianReal 0 1|} ∪
+        {g | θ ≤ |(∑ i, (fun x => h x ^ 2) (g i)) / a - ∫ x, (fun x => h x ^ 2) x ∂gaussianReal 0 1|} := by
+      intro g hg
+      simp only [G, Set.mem_compl_iff, Set.mem_setOf_eq, not_and_or, not_lt] at hg
+      rcases hg with hg | hg
+      · exact Or.inl hg
+      · exact Or.inr hg
+    refine (measure_mono hsub).trans ((measure_union_le _ _).trans (add_le_add ?_ ?_))
+    · exact class_tail (v := fun x => x * h x) (by have := hhm; fun_prop) (growth_mean hh) hs hθ ha
+    · exact class_tail (v := fun x => h x ^ 2) (hhm.pow_const 2) (growth_sq_h hh) hs hθ ha
+  calc stdPi a Gᶜ + _ ≤ _ := add_le_add_right hGc _
+    _ = _ := by rw [add_assoc]
+
 end
 
 end TensorEngine.WidthRegion
