@@ -45,8 +45,9 @@ theorem exp_sq_eq (z : ℝ) : Ops.Scalar.exp z ^ 2 = Real.exp (2 * z) := by
   ring_nf
 
 /-- exp on a sub-Gaussian input, from claims.ACT_EXP_SUBGAUSSIAN_FORWARD's upper bound: every entry with E e^(2x) ≤
-    e^(2v) has E exp(x)² ≤ e^(2v), so ms(exp x) ≤ e^(2v) ≤ e^(2v) (ms x + 1) in expectation. -/
-theorem fwdHyp_act_exp_subgaussian_of_claim (hr : ∀ a, 0 ≤ r a) {op : OpInfo} (hk : op.kind = "act") (hf : op.fn = "exp")
+    e^(2v) has E exp(x)² ≤ e^(2v), so ms(exp x) ≤ e^(2v) in expectation. -/
+theorem genFwdHyp_act_exp_subgaussian_of_claim (hr : ∀ a, 0 ≤ r a) {op : OpInfo} (hk : op.kind = "act")
+    (hf : op.fn = "exp")
     {p : Option ParamScales} {ctx : Ctx} {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ) (v : ℝ)
     (hE : ∀ N : ℝ, 1 ≤ N → ∀ i, Integrable fun ω => Real.exp (2 * X N ω i))
     (hmgf : ∀ N : ℝ, 1 ≤ N → ∀ i, mgf (fun ω => X N ω i) volume 2 ≤ Real.exp (2 * v)) :

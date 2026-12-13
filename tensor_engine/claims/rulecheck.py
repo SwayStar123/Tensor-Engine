@@ -211,20 +211,9 @@ RULE_MODEL_FORWARD_GRAPH_FROM_CLAIMS = Claim(
         "`FwdHyp` has three constructors. `prim`: the per-op hypotheses for the primitive's own forward rule "
         "(`FwdHypPrim`, one constructor per covered op kind and case) at a parameter without a grown part acting at "
         "init (`pretrainedShape p = false`: a trainable weight, a fresh frozen one, or a zero-initialised one). "
-        "`gen`: at such a parameter, an op whose forward rule is generated (Gen.forwardRules) and read by it through "
-        "the rule language (rule_language_sound): `GenFwdHyp`, for any input scales its inputs' quantities have, the "
-        "output's quantity is `Reads` from the rule, whose leaves are the claims' real inequalities on the real "
-        "quantities. Instances: genFwdHyp_act reads every activation of the generated act rule (exp on a sub-Gaussian "
-        "input included: its flagged arm cites ACT_EXP_SUBGAUSSIAN_FORWARD) from the real reading `hid` of the claim "
-        "that rule selects for it (under the input-law branches, only the arm the op's flags take), a hypothesis (no "
-        "activation is named, so one added to the registry needs no new theorem here, only that reading), which the "
-        "Link3, LinkExpSubgaussian and LinkExpNonpositive theorems derive from the claims for every activation but "
-        "leaky_relu (its slope is not in `OpInfo`): exp from ACT_EXP_FORWARD (entries in [-R, R]) or "
-        "ACT_EXP_SUBGAUSSIAN_FORWARD (per entry E e^(2x) <= e^(2v)); a constant claim (sigmoid, softplus, ...) is read "
-        "on the input the rule checks bounded; genFwdHyp_identity covers a rule that is its input (stream, "
-        "stop_gradient, spatial_pool, depth_stack); genFwdHyp_linear_init the linear op at init; "
-        "genFwdHyp_contract_coherent a coherent contraction; exGraph_bounds runs the theorem on a linear, relu, linear "
-        "chain with explicit positive quantities. The other ported rules are covered by their `FwdHypPrim` theorems. "
+        "`gen`: at such a parameter, an op whose forward rule is generated (Gen.forwardRules): `GenFwdHyp`, its "
+        "output's quantity is `Reads` from the rule (rule_language_sound), whose leaves are the claims' real "
+        "inequalities on the real quantities (instances: the genFwdHyp_* theorems, in Lean docstrings). "
         "`grown`: for a pretrained weight with a random part (p = (sigma, none, grown)), where rules.forward adds the "
         "primitive's delta terms for a live update of the grown size with no input changing, read in the shared "
         "channel (a parameter update's, whichever channel the context was left in): the primitive's "
@@ -272,10 +261,10 @@ RULE_LANGUAGE_SOUND = Claim(
         "all N >= 1 (upper bounds along every ray). The soundness is generic; a rule's own obligation is a `Reads` "
         "derivation, whose leaves are its claims' real inequalities on the real quantities (hypotheses, as in the "
         "per-op theorems, not derived here from the claims' probabilistic identities). Instance: the forward "
-        "rules (`FwdHyp.gen`, rule_model_forward_graph_from_claims). Preconditions of the `claim` constructor: an argument is one term or "
-        "absent (an absent one has a zero quantity), and a present-style claim reads only its named arguments. Not "
-        "covered: subtraction, a negative scale and multi-term claim arguments other than through a leaf (e.g. a "
-        "zero-initialised linear's update gains), and the solver's symbolic pass."),
+        "rules (`FwdHyp.gen`, rule_model_forward_graph_from_claims). Preconditions of the `claim` constructor: an "
+        "argument is one term or absent (an absent one has a zero quantity), and a present-style claim reads only its "
+        "named arguments. Not covered: subtraction, a negative scale and multi-term claim arguments other than "
+        "through a leaf (e.g. a zero-initialised linear's update gains), and the solver's symbolic pass."),
     terms=(),
     lean_identity="""∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
   ∀ (env : Rules.Env) (e : Rules.Expr) (q : ℝ → ℝ), Rules.Reads A r env e q →
@@ -560,12 +549,12 @@ EXTRA_THEOREMS: tuple[str, ...] = ("rule_model_certified_forward_homogeneity",) 
     # LinkBundles)
     "EQ_le_two", "EQ_le_one", "EQ_eq_mul", "EQ_le_const", "EQ_le_add_const", "fwdHyp_bias_of_claim",
     "fwdHyp_biasZero_of_claim", "fwdHyp_add_of_claim", "fwdHyp_offset_of_claim", "fwdHyp_scale_of_claim",
-    "fwdHyp_gain_of_claim", "fwdHyp_act_relu_of_claim", "fwdHyp_act_tanh_of_claim", "fwdHyp_act_silu_of_claim",
-    "fwdHyp_act_sigmoid_of_claim", "fwdHyp_act_gelu_of_claim", "fwdHyp_act_relu6_of_claim",
-    "fwdHyp_act_hardswish_of_claim", "fwdHyp_act_pass_of_claim", "fwdHyp_act_softplus_of_claim",
-    "fwdHyp_act_sqrt_softplus_of_claim", "fwdHyp_act_abs_of_claim", "fwdHyp_act_exp_of_claim",
-    "fwdHyp_act_sqrt_of_claim",
-    "fwdHyp_act_hardsigmoid_of_claim", "fwdHyp_act_bounded_decay_of_claim", "fwdHyp_normRms_of_claim",
+    "fwdHyp_gain_of_claim", "genFwdHyp_act_relu_of_claim", "genFwdHyp_act_tanh_of_claim", "genFwdHyp_act_silu_of_claim",
+    "genFwdHyp_act_sigmoid_of_claim", "genFwdHyp_act_gelu_of_claim", "genFwdHyp_act_relu6_of_claim",
+    "genFwdHyp_act_hardswish_of_claim", "genFwdHyp_act_pass_of_claim", "genFwdHyp_act_softplus_of_claim",
+    "genFwdHyp_act_sqrt_softplus_of_claim", "genFwdHyp_act_abs_of_claim", "genFwdHyp_act_exp_of_claim",
+    "genFwdHyp_act_sqrt_of_claim",
+    "genFwdHyp_act_hardsigmoid_of_claim", "genFwdHyp_act_bounded_decay_of_claim", "fwdHyp_normRms_of_claim",
     "fwdHyp_normRmsNoGain_of_claim", "fwdHyp_normL2_of_claim", "fwdHyp_normL2NoGain_of_claim",
     "fwdHyp_reshape_of_claim", "fwdHyp_expand_of_claim", "fwdHyp_rope_of_claim",
     "fwdHyp_residualNormalized_of_claim", "fwdHyp_lerp_of_claim", "fwdHyp_mul_of_claim",
@@ -584,8 +573,8 @@ EXTRA_THEOREMS: tuple[str, ...] = ("rule_model_certified_forward_homogeneity",) 
     "bwdHyp_softmax_of_claim", "bwdHyp_gain_of_claim",
     "bwdHyp_lerp_of_claim", "act_vjp_le", "bwdHyp_act_of_claim", "bwdHyp_act_exp_of_claim",
     "bwdHyp_act_sqrt_of_claim", "EQ_le_of_entries", "integrable_sq_of_four", "exp_sq_eq",
-    "fwdHyp_act_exp_subgaussian_of_claim", "deltaHyp_act_exp_subgaussian_of_claim",
-    "bwdHyp_act_exp_subgaussian_of_claim", "fwdHyp_act_exp_nonpositive_of_claim",
+    "genFwdHyp_act_exp_subgaussian_of_claim", "deltaHyp_act_exp_subgaussian_of_claim",
+    "bwdHyp_act_exp_subgaussian_of_claim", "genFwdHyp_act_exp_nonpositive_of_claim",
     "deltaHyp_act_exp_nonpositive_of_claim", "bwdHyp_act_exp_nonpositive_of_claim", "bwdHyp_identity_of_claim", "bwdHyp_add_of_claim",
     "bwdHyp_residual_of_claim", "bwdHyp_reshape_of_claim", "bwdHyp_mul_of_claim",
     "lowHyp_linearInit_of_claim", "lowHyp_relu_of_claim", "lowHyp_normRms_of_claim", "lowHyp_gain_of_claim",

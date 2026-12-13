@@ -14,8 +14,9 @@ variable {A : Finset String} {r : String → ℝ}
 variable {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
 
 /-- exp on a nonpositive input, from claims.ACT_EXP_NONPOSITIVE_FORWARD's upper bound: exp z ≤ 1 on z ≤ 0, so every
-    entry has E exp(x)² ≤ 1 and ms(exp x) ≤ 1 ≤ ms x + 1 in expectation. -/
-theorem fwdHyp_act_exp_nonpositive_of_claim (hr : ∀ a, 0 ≤ r a) {op : OpInfo} (hk : op.kind = "act") (hf : op.fn = "exp")
+    entry has E exp(x)² ≤ 1 and ms(exp x) ≤ 1 in expectation. -/
+theorem genFwdHyp_act_exp_nonpositive_of_claim (hr : ∀ a, 0 ≤ r a) {op : OpInfo} (hk : op.kind = "act")
+    (hf : op.fn = "exp")
     {p : Option ParamScales} {ctx : Ctx} {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ)
     (hm : ∀ N : ℝ, 1 ≤ N → ∀ i, AEMeasurable fun ω => X N ω i)
     (hx : ∀ N : ℝ, 1 ≤ N → ∀ i ω, X N ω i ≤ 0) :

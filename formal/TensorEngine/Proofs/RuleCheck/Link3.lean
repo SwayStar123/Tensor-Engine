@@ -7,7 +7,7 @@
    integrated (`E_le`: only the bound side needs to be integrable); a claim about expectations is used as stated.
    What remains as hypotheses are the claim's own hypotheses (independence, orthogonality, bounded scores, ...), the
    integrability of the inputs' mean squares, and the scales of the parameters and sizes. Each theorem produces an
-   `FwdHyp` constructor, so it plugs into the graph theorems directly. -/
+   `FwdHypPrim` or `GenFwdHyp` (the generated rule's reading), so it plugs into `FwdHyp.prim` / `FwdHyp.gen`. -/
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Independence.Basic
 import Mathlib.Probability.Moments.Basic
@@ -111,38 +111,43 @@ theorem fwdHyp_gain_of_claim {op : OpInfo} (hk : op.kind = "gain") {σ : Exp} {�
       (X N ω)).2.2.2 (hw N ω)) |>.trans_eq (by ring))
 
 /-- ReLU, from claims.ACT_LIPSCHITZ at the base point 0 (relu 0 = 0): ms(relu x) ≤ ms x for every input. -/
-theorem fwdHyp_act_relu_of_claim (hr : ∀ a, 0 ≤ r a) {op : OpInfo} (hk : op.kind = "act") (hf : op.fn = "relu")
+theorem genFwdHyp_act_relu_of_claim (hr : ∀ a, 0 ≤ r a) {op : OpInfo} (hk : op.kind = "act") (hf : op.fn = "relu")
     {p : Option ParamScales} {ctx : Ctx} {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ)
     (hX : MsInt Ω n X) :
     GenFwdHyp A r op p ctx (EQ Ω n X :: rest) (EQ Ω n fun N ω i => Ops.relu (X N ω i)) :=
-  genFwdHyp_act_linear hr hk (c := ACT_RELU_FORWARD) rfl (by rw [hf]; rfl) (EQ_nonneg n X) 1 (fun N _ => EQ_le_one _ X hX 1 N (fun ω => by
+  genFwdHyp_act_linear hr hk (c := ACT_RELU_FORWARD) rfl (by rw [hf]; rfl) (EQ_nonneg n X) 1
+    (fun N _ => EQ_le_one _ X hX 1 N (fun ω => by
     have h := (act_lipschitz_identity_holds (n N) 0 (X N ω)).1
     simpa [Ops.relu] using h))
 
 /-- tanh, from claims.ACT_BOUNDED_FORWARD: ms(tanh x) ≤ ms x for every input. -/
-theorem fwdHyp_act_tanh_of_claim (hr : ∀ a, 0 ≤ r a) {op : OpInfo} (hk : op.kind = "act") (hf : op.fn = "tanh")
+theorem genFwdHyp_act_tanh_of_claim (hr : ∀ a, 0 ≤ r a) {op : OpInfo} (hk : op.kind = "act") (hf : op.fn = "tanh")
     {p : Option ParamScales} {ctx : Ctx} {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ)
     (hX : MsInt Ω n X) :
     GenFwdHyp A r op p ctx (EQ Ω n X :: rest) (EQ Ω n fun N ω i => Ops.tanhAct (X N ω i)) :=
-  genFwdHyp_act_linear hr hk (c := ACT_BOUNDED_FORWARD) rfl (by rw [hf]; rfl) (EQ_nonneg n X) 1 (fun N _ => EQ_le_one _ X hX 1 N (fun ω => by
+  genFwdHyp_act_linear hr hk (c := ACT_BOUNDED_FORWARD) rfl (by rw [hf]; rfl) (EQ_nonneg n X) 1
+    (fun N _ => EQ_le_one _ X hX 1 N (fun ω => by
     rw [one_mul]
     exact (act_bounded_forward_identity_holds.2.2.2.2.2 (n N) _ (X N ω) (abs_le_sum_abs (X N ω))).1))
 
 /-- SiLU, from claims.ACT_BOUNDED_FORWARD: ms(silu x) ≤ ms x for every input. -/
-theorem fwdHyp_act_silu_of_claim (hr : ∀ a, 0 ≤ r a) {op : OpInfo} (hk : op.kind = "act") (hf : op.fn = "silu")
+theorem genFwdHyp_act_silu_of_claim (hr : ∀ a, 0 ≤ r a) {op : OpInfo} (hk : op.kind = "act") (hf : op.fn = "silu")
     {p : Option ParamScales} {ctx : Ctx} {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ)
     (hX : MsInt Ω n X) :
     GenFwdHyp A r op p ctx (EQ Ω n X :: rest) (EQ Ω n fun N ω i => Ops.silu (X N ω i)) :=
-  genFwdHyp_act_linear hr hk (c := ACT_BOUNDED_FORWARD) rfl (by rw [hf]; rfl) (EQ_nonneg n X) 1 (fun N _ => EQ_le_one _ X hX 1 N (fun ω => by
+  genFwdHyp_act_linear hr hk (c := ACT_BOUNDED_FORWARD) rfl (by rw [hf]; rfl) (EQ_nonneg n X) 1
+    (fun N _ => EQ_le_one _ X hX 1 N (fun ω => by
     rw [one_mul]
     exact (act_bounded_forward_identity_holds.2.2.2.2.2 (n N) _ (X N ω) (abs_le_sum_abs (X N ω))).2.2.2.1))
 
 /-- The sigmoid, from claims.ACT_SIGMOID_FORWARD: ms(σ(x)) ≤ 1 (an empty vector has mean square 0). -/
-theorem fwdHyp_act_sigmoid_of_claim (hr : ∀ a, 0 ≤ r a) [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {op : OpInfo}
+theorem genFwdHyp_act_sigmoid_of_claim (hr : ∀ a, 0 ≤ r a) [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
+    {op : OpInfo}
     (hk : op.kind = "act") (hf : op.fn = "sigmoid") {p : Option ParamScales} {ctx : Ctx} {qx : ℝ → ℝ}
     {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ) (hq : Nonneg qx) :
     GenFwdHyp A r op p ctx (qx :: rest) (EQ Ω n fun N ω i => Ops.sigmoid (X N ω i)) :=
-  genFwdHyp_act_bound hr hk (c := ACT_SIGMOID_FORWARD) rfl (by rw [hf]; rfl) hq fun _ => ⟨1, fun N _ => EQ_le_const _ 1 N (fun ω => by
+  genFwdHyp_act_bound hr hk (c := ACT_SIGMOID_FORWARD) rfl (by rw [hf]; rfl) hq fun _ =>
+    ⟨1, fun N _ => EQ_le_const _ 1 N (fun ω => by
     rcases Nat.eq_zero_or_pos (n N) with h0 | h0
     · rw [Ops.meanSquare_eq]; simp [h0]
     · exact (act_sigmoid_forward_identity_holds.2.1 (n N) _ (X N ω) h0 (abs_le_sum_abs (X N ω))).2)⟩
@@ -339,16 +344,17 @@ theorem fwdHyp_mul_of_claim [∀ N, IsProbabilityMeasure (volume : Measure (Ω N
   field_simp
 
 /-- Exact GELU, from claims.ACT_BOUNDED_FORWARD: ms(gelu x) ≤ ms x for every input. -/
-theorem fwdHyp_act_gelu_of_claim (hr : ∀ a, 0 ≤ r a) {op : OpInfo} (hk : op.kind = "act") (hf : op.fn = "gelu")
+theorem genFwdHyp_act_gelu_of_claim (hr : ∀ a, 0 ≤ r a) {op : OpInfo} (hk : op.kind = "act") (hf : op.fn = "gelu")
     {p : Option ParamScales} {ctx : Ctx} {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ)
     (hX : MsInt Ω n X) :
     GenFwdHyp A r op p ctx (EQ Ω n X :: rest) (EQ Ω n fun N ω i => Ops.gelu (X N ω i)) :=
-  genFwdHyp_act_linear hr hk (c := ACT_BOUNDED_FORWARD) rfl (by rw [hf]; rfl) (EQ_nonneg n X) 1 (fun N _ => EQ_le_one _ X hX 1 N (fun ω => by
+  genFwdHyp_act_linear hr hk (c := ACT_BOUNDED_FORWARD) rfl (by rw [hf]; rfl) (EQ_nonneg n X) 1
+    (fun N _ => EQ_le_one _ X hX 1 N (fun ω => by
     rw [one_mul]
     exact (act_bounded_forward_identity_holds.2.2.2.2.2 (n N) _ (X N ω) (abs_le_sum_abs (X N ω))).2.2.2.2.2.1))
 
 /-- ReLU6, from claims.ACT_BOUNDED_FORWARD: ms(relu6 x) ≤ ms x for every input. -/
-theorem fwdHyp_act_relu6_of_claim (hr : ∀ a, 0 ≤ r a) {op : OpInfo} (hk : op.kind = "act") (hf : op.fn = "relu6")
+theorem genFwdHyp_act_relu6_of_claim (hr : ∀ a, 0 ≤ r a) {op : OpInfo} (hk : op.kind = "act") (hf : op.fn = "relu6")
     {p : Option ParamScales} {ctx : Ctx} {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ)
     (hX : MsInt Ω n X) :
     GenFwdHyp A r op p ctx (EQ Ω n X :: rest) (EQ Ω n fun N ω i => Ops.relu6 (X N ω i)) :=
@@ -359,7 +365,8 @@ theorem fwdHyp_act_relu6_of_claim (hr : ∀ a, 0 ≤ r a) {op : OpInfo} (hk : op
         (abs_le_sum_abs (X N ω))).2.2.2.2.2.2.2.1))
 
 /-- Hardswish, from claims.ACT_BOUNDED_FORWARD: ms(hardswish x) ≤ ms x for every input. -/
-theorem fwdHyp_act_hardswish_of_claim (hr : ∀ a, 0 ≤ r a) {op : OpInfo} (hk : op.kind = "act") (hf : op.fn = "hardswish")
+theorem genFwdHyp_act_hardswish_of_claim (hr : ∀ a, 0 ≤ r a) {op : OpInfo} (hk : op.kind = "act")
+    (hf : op.fn = "hardswish")
     {p : Option ParamScales} {ctx : Ctx} {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ)
     (hX : MsInt Ω n X) :
     GenFwdHyp A r op p ctx (EQ Ω n X :: rest) (EQ Ω n fun N ω i => Ops.hardswish (X N ω i)) :=
@@ -371,12 +378,13 @@ theorem fwdHyp_act_hardswish_of_claim (hr : ∀ a, 0 ≤ r a) {op : OpInfo} (hk 
 
 /-- An activation the act rule reads without a forward claim (identity, gelu_tanh, sin: output ~ input), from
     claims.ACT_LIPSCHITZ at the base point 0 (φ(0) = 0): ms(φ x) ≤ (7/4)² ms x for every input. -/
-theorem fwdHyp_act_pass_of_claim (hr : ∀ a, 0 ≤ r a) {op : OpInfo} (hk : op.kind = "act")
+theorem genFwdHyp_act_pass_of_claim (hr : ∀ a, 0 ≤ r a) {op : OpInfo} (hk : op.kind = "act")
     (hf : op.fn = "identity" ∨ op.fn = "gelu_tanh" ∨ op.fn = "sin")
     {p : Option ParamScales} {ctx : Ctx} {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ)
     (hX : MsInt Ω n X) :
     GenFwdHyp A r op p ctx (EQ Ω n X :: rest) (EQ Ω n fun N ω i => actFn op.fn (X N ω i)) :=
-  genFwdHyp_act_input hr hk (by rcases hf with hf | hf | hf <;> rw [hf] <;> rfl) (EQ_nonneg n X) ((7 / 4) ^ 2) (fun N _ =>
+  genFwdHyp_act_input hr hk (by rcases hf with hf | hf | hf <;> rw [hf] <;> rfl) (EQ_nonneg n X) ((7 / 4) ^ 2)
+    (fun N _ =>
     EQ_le_one _ X hX ((7 / 4) ^ 2) N (fun ω => by
       have key : ∀ {c : ℝ} (φ : ℝ → ℝ), φ 0 = 0 → 0 ≤ c → c ≤ 7 / 4 →
           Ops.meanSquare (n N) (fun i => φ ((fun _ => (0 : ℝ)) i + X N ω i) - φ ((fun _ => (0 : ℝ)) i))
@@ -392,28 +400,33 @@ theorem fwdHyp_act_pass_of_claim (hr : ∀ a, 0 ≤ r a) {op : OpInfo} (hk : op.
       · exact key Ops.Scalar.sin (by simp) (by norm_num) (by norm_num) h11))
 
 /-- Hard-sigmoid, from claims.ACT_HARDSIGMOID_FORWARD: 0 ≤ hardsigmoid ≤ 1 entrywise, so ms ≤ 1 for every input. -/
-theorem fwdHyp_act_hardsigmoid_of_claim (hr : ∀ a, 0 ≤ r a) [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {op : OpInfo}
+theorem genFwdHyp_act_hardsigmoid_of_claim (hr : ∀ a, 0 ≤ r a) [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
+    {op : OpInfo}
     (hk : op.kind = "act") (hf : op.fn = "hardsigmoid") {p : Option ParamScales} {ctx : Ctx} {qx : ℝ → ℝ}
     {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ) (hq : Nonneg qx) :
     GenFwdHyp A r op p ctx (qx :: rest) (EQ Ω n fun N ω i => Ops.hardSigmoid (X N ω i)) :=
-  genFwdHyp_act_bound hr hk (c := ACT_HARDSIGMOID_FORWARD) rfl (by rw [hf]; rfl) hq fun _ => ⟨1, fun N _ => EQ_le_const _ 1 N (fun ω =>
+  genFwdHyp_act_bound hr hk (c := ACT_HARDSIGMOID_FORWARD) rfl (by rw [hf]; rfl) hq fun _ =>
+    ⟨1, fun N _ => EQ_le_const _ 1 N (fun ω =>
     meanSquare_le_one _ fun i => by
       obtain ⟨h0, h1⟩ := act_hardsigmoid_forward_identity_holds.1 (X N ω i)
       nlinarith)⟩
 
 /-- The decay gate, from claims.BOUNDED_DECAY_FORWARD: exp(-5) ≤ bounded_decay ≤ 1 entrywise, so ms ≤ 1 for every
     input. -/
-theorem fwdHyp_act_bounded_decay_of_claim (hr : ∀ a, 0 ≤ r a) [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {op : OpInfo}
+theorem genFwdHyp_act_bounded_decay_of_claim (hr : ∀ a, 0 ≤ r a) [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
+    {op : OpInfo}
     (hk : op.kind = "act") (hf : op.fn = "bounded_decay") {p : Option ParamScales} {ctx : Ctx} {qx : ℝ → ℝ}
     {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ) (hq : Nonneg qx) :
     GenFwdHyp A r op p ctx (qx :: rest) (EQ Ω n fun N ω i => Ops.boundedDecay (X N ω i)) :=
-  genFwdHyp_act_bound hr hk (c := BOUNDED_DECAY_FORWARD) rfl (by rw [hf]; rfl) hq fun _ => ⟨1, fun N _ => EQ_le_const _ 1 N (fun ω =>
+  genFwdHyp_act_bound hr hk (c := BOUNDED_DECAY_FORWARD) rfl (by rw [hf]; rfl) hq fun _ =>
+    ⟨1, fun N _ => EQ_le_const _ 1 N (fun ω =>
     meanSquare_le_one _ fun i => by
       obtain ⟨h0, h1⟩ := bounded_decay_forward_identity_holds.1 (X N ω i)
       nlinarith [Real.exp_pos (-5)])⟩
 
 /-- Softplus, from claims.ACT_SOFTPLUS_FORWARD: ms(softplus x) ≤ 2 (log 2)² + 2 ms x ≤ 2 (ms x + 1) for every input. -/
-theorem fwdHyp_act_softplus_of_claim (hr : ∀ a, 0 ≤ r a) [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {op : OpInfo}
+theorem genFwdHyp_act_softplus_of_claim (hr : ∀ a, 0 ≤ r a) [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
+    {op : OpInfo}
     (hk : op.kind = "act") (hf : op.fn = "softplus") {p : Option ParamScales} {ctx : Ctx} {rest : List (ℝ → ℝ)}
     (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ) (hX : MsInt Ω n X) :
     GenFwdHyp A r op p ctx (EQ Ω n X :: rest) (EQ Ω n fun N ω i => Ops.softplus (X N ω i)) :=
@@ -426,7 +439,8 @@ theorem fwdHyp_act_softplus_of_claim (hr : ∀ a, 0 ≤ r a) [∀ N, IsProbabili
 
 /-- sqrt_softplus, from claims.ACT_SOFTPLUS_FORWARD: ms(sqrt_softplus x) ≤ log 2 + (1 + ms x)/2 ≤ 2 (ms x + 1) for
     every input. -/
-theorem fwdHyp_act_sqrt_softplus_of_claim (hr : ∀ a, 0 ≤ r a) [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {op : OpInfo}
+theorem genFwdHyp_act_sqrt_softplus_of_claim (hr : ∀ a, 0 ≤ r a) [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
+    {op : OpInfo}
     (hk : op.kind = "act") (hf : op.fn = "sqrt_softplus") {p : Option ParamScales} {ctx : Ctx}
     {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ) (hX : MsInt Ω n X) :
     GenFwdHyp A r op p ctx (EQ Ω n X :: rest) (EQ Ω n fun N ω i => Ops.sqrtSoftplus (X N ω i)) :=
@@ -439,7 +453,7 @@ theorem fwdHyp_act_sqrt_softplus_of_claim (hr : ∀ a, 0 ≤ r a) [∀ N, IsProb
 
 /-- abs, from claims.ACT_ABS_FORWARD: positively homogeneous with |±1| = 1, so abs(z)² = z² and ms(abs x) = ms x for
     every input. -/
-theorem fwdHyp_act_abs_of_claim (hr : ∀ a, 0 ≤ r a) {op : OpInfo} (hk : op.kind = "act") (hf : op.fn = "abs")
+theorem genFwdHyp_act_abs_of_claim (hr : ∀ a, 0 ≤ r a) {op : OpInfo} (hk : op.kind = "act") (hf : op.fn = "abs")
     {p : Option ParamScales} {ctx : Ctx} {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ)
     (hX : MsInt Ω n X) :
     GenFwdHyp A r op p ctx (EQ Ω n X :: rest) (EQ Ω n fun N ω i => Ops.absAct (X N ω i)) := by
@@ -452,12 +466,14 @@ theorem fwdHyp_act_abs_of_claim (hr : ∀ a, 0 ≤ r a) {op : OpInfo} (hk : op.k
     · have e := h (-z) (-1) (by linarith)
       rw [neg_mul_neg, mul_one, show Ops.absAct (-1 : ℝ) = 1 by simp [Ops.absAct_real], mul_one] at e
       rw [e, neg_sq]
-  exact genFwdHyp_act_linear hr hk (c := ACT_ABS_FORWARD) rfl (by rw [hf]; rfl) (EQ_nonneg n X) 1 (fun N _ => EQ_le_one _ X hX 1 N (fun ω => by
+  exact genFwdHyp_act_linear hr hk (c := ACT_ABS_FORWARD) rfl (by rw [hf]; rfl) (EQ_nonneg n X) 1
+    (fun N _ => EQ_le_one _ X hX 1 N (fun ω => by
     simp only [one_mul, Ops.meanSquare_eq, hsq, le_refl]))
 
-/-- exp, from claims.ACT_EXP_FORWARD: ms(exp x) ≤ e^(2R) ≤ e^(2R) (ms x + 1), given every input entry in [-R, R] at
+/-- exp, from claims.ACT_EXP_FORWARD: ms(exp x) ≤ e^(2R), given every input entry in [-R, R] at
     every N ≥ 1 (`hR`: assumptions.bounded_input_range, as the engine states; an empty vector has mean square 0). -/
-theorem fwdHyp_act_exp_of_claim (hr : ∀ a, 0 ≤ r a) [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {op : OpInfo}
+theorem genFwdHyp_act_exp_of_claim (hr : ∀ a, 0 ≤ r a) [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
+    {op : OpInfo}
     (hk : op.kind = "act") (hf : op.fn = "exp") {p : Option ParamScales} {ctx : Ctx} {rest : List (ℝ → ℝ)}
     (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ) (R : ℝ) (hR : ∀ N : ℝ, 1 ≤ N → ∀ ω i, |X N ω i| ≤ R) :
     GenFwdHyp A r op p ctx (EQ Ω n X :: rest) (EQ Ω n fun N ω i => actFn op.fn (X N ω i)) :=
@@ -471,7 +487,8 @@ theorem fwdHyp_act_exp_of_claim (hr : ∀ a, 0 ≤ r a) [∀ N, IsProbabilityMea
 /-- sqrt, from claims.ACT_SQRT_FORWARD: ms(sqrt x)² ≤ ms x, so ms(sqrt x) ≤ ms x + 1, given every input entry at least
     m > 0 at every N ≥ 1 (`hm`: assumptions.positive_input_floor, as the engine states; an empty vector has mean
     square 0). -/
-theorem fwdHyp_act_sqrt_of_claim (hr : ∀ a, 0 ≤ r a) [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))] {op : OpInfo}
+theorem genFwdHyp_act_sqrt_of_claim (hr : ∀ a, 0 ≤ r a) [∀ N, IsProbabilityMeasure (volume : Measure (Ω N))]
+    {op : OpInfo}
     (hk : op.kind = "act") (hf : op.fn = "sqrt") {p : Option ParamScales} {ctx : Ctx} {rest : List (ℝ → ℝ)}
     (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ) (hX : MsInt Ω n X) (m : ℝ) (hm0 : 0 < m)
     (hm : ∀ N : ℝ, 1 ≤ N → ∀ ω i, m ≤ X N ω i) :

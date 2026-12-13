@@ -42,14 +42,14 @@ theorem nodeHyp_residual {op : OpInfo} {i j : Nat} {ctx : Ctx} {s : String} {k d
 
 /-- A bounded activation (tanh, SiLU, GELU, ReLU6, hardswish): claims.ACT_BOUNDED_FORWARD and claims.ACT_LIPSCHITZ,
     in the shape of `ReluClaims`. -/
-theorem nodeHyp_actBounded (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {i : Nat} {p : Option ParamScales} {ctx : Ctx} {q : Nat → ChangeQ}
+theorem nodeHyp_actBounded (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {i : Nat} {p : Option ParamScales} {ctx : Ctx}
+    {q : Nat → ChangeQ}
     {qy : ChangeQ} (hk : op.kind = "act")
-    (hf : op.fn = "tanh" ∨ op.fn = "silu" ∨ op.fn = "gelu" ∨ op.fn = "relu6" ∨ op.fn = "hardswish")
+    (hsel : Cases.select op.fn actForwardCases = some (actClaimOf ACT_BOUNDED_FORWARD))
     (hc : ReluClaims A r (q i) qy) (hng : pretrainedShape p = false := by rfl) : NodeHyp A r ⟨op, [i], p, ctx, none⟩ [q i] qy := by
   obtain ⟨K, ⟨nx, nxc⟩, nyc, hF, hc⟩ := hc
-  exact ⟨FwdHyp.gen (genFwdHyp_act_linear hr hk (c := ACT_BOUNDED_FORWARD) rfl
-    (by rcases hf with hf | hf | hf | hf | hf <;> rw [hf] <;> rfl) nx K hF) hng, DeltaHyp.act hk nxc K hc, nyc 0, nyc 1,
-    nyc 2, nyc 3⟩
+  exact ⟨FwdHyp.gen (genFwdHyp_act_linear hr hk (c := ACT_BOUNDED_FORWARD) rfl hsel nx K hF) hng,
+    DeltaHyp.act hk nxc K hc, nyc 0, nyc 1, nyc 2, nyc 3⟩
 
 /-! ### the deep transformer -/
 
@@ -260,7 +260,7 @@ theorem deep_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
         (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hW_up rfl
     | 16, _ =>
       exact nodeHyp_actBounded hr (op := (Deep.ops[16]'(by decide)).op) (ctx := (Deep.ops[16]'(by decide)).ctx)
-        (p := none) rfl (Or.inr (Or.inr (Or.inl rfl))) hact
+        (p := none) rfl rfl hact
     | 17, _ =>
       exact nodeHyp_linearInit (op := (Deep.ops[17]'(by decide)).op) (ctx := (Deep.ops[17]'(by decide)).ctx)
         rfl rfl rfl rfl rfl

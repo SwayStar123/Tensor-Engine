@@ -43,11 +43,12 @@ theorem nodeHyp_biasZero {op : OpInfo} {i : Nat} {μ gr : Exp} {ctx : Ctx} {q : 
   | 2 => simpa [muQ] using hrest 2 (by decide) N hN
   | 3 => simpa [muQ] using hrest 3 (by decide) N hN
 
-theorem nodeHyp_relu (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {i : Nat} {p : Option ParamScales} {ctx : Ctx} {q : Nat → ChangeQ}
-    {qy : ChangeQ} (hk : op.kind = "act") (hf : op.fn = "relu") (hc : ReluClaims A r (q i) qy) (hng : pretrainedShape p = false := by rfl) :
+theorem nodeHyp_relu (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {i : Nat} {p : Option ParamScales} {ctx : Ctx}
+    {q : Nat → ChangeQ} {qy : ChangeQ} (hk : op.kind = "act")
+    (hsel : Cases.select op.fn actForwardCases = some (actClaimOf ACT_RELU_FORWARD)) (hc : ReluClaims A r (q i) qy) (hng : pretrainedShape p = false := by rfl) :
     NodeHyp A r ⟨op, [i], p, ctx, none⟩ [q i] qy := by
   obtain ⟨K, ⟨nx, nxc⟩, nyc, hF, hD⟩ := hc
-  refine ⟨FwdHyp.gen (genFwdHyp_act_linear hr hk (c := ACT_RELU_FORWARD) rfl (by rw [hf]; rfl) nx K hF) hng, ?_,
+  refine ⟨FwdHyp.gen (genFwdHyp_act_linear hr hk (c := ACT_RELU_FORWARD) rfl hsel nx K hF) hng, ?_,
     nyc 0, nyc 1, nyc 2, nyc 3⟩
   exact DeltaHyp.act hk nxc K hD
 

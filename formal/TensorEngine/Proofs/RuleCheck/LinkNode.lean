@@ -89,7 +89,7 @@ theorem nodeHyp_relu_real (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {i : Nat} {p : O
   have e : actFn op.fn = Ops.relu := by rw [hf]; unfold actFn; simp
   refine ⟨?_, deltaHyp_act_of_claim hk (Or.inl hf) n X DX hDX, CQ_nonneg n _ _ 0, CQ_nonneg n _ _ 1,
     CQ_nonneg n _ _ 2, CQ_nonneg n _ _ 3⟩
-  have h := fwdHyp_act_relu_of_claim hr (A := A) (r := r) (p := p) (ctx := ctx) (rest := []) hk hf n X hX
+  have h := genFwdHyp_act_relu_of_claim hr (A := A) (r := r) (p := p) (ctx := ctx) (rest := []) hk hf n X hX
   simp only [List.map_cons, List.map_nil, CQ_fst]
   rw [e]
   exact FwdHyp.gen h hng

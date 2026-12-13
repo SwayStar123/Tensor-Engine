@@ -3,7 +3,6 @@
    new theorem here; the Link3 theorems derive the reading from the claims. -/
 import TensorEngine.Proofs.RuleCheck.ActBounded
 import TensorEngine.Proofs.RuleCheck.LangReads
-import TensorEngine.Proofs.RuleCheck.PerOp7
 
 namespace TensorEngine.Rules
 
@@ -106,6 +105,18 @@ theorem actTree_reads {op : OpInfo} {xs : List Exp} {p : Option ParamScales} {ct
       rcases hf with rfl | rfl <;> simp only [opFlag] at hv <;> simp [holds, Env.flag, hv] at h <;>
         exact (Prod.mk.inj (ok_pure_inj h)).1.symm
 
+/-- A quantity of a scale that is at most O(1) is bounded. -/
+theorem bounded_of_upper (hr : ∀ a, 0 ≤ r a) {q : ℝ → ℝ} {x : Exp} (hx : Upper A r q x) (hle : x.le Exp.one = true) :
+    ∃ C, ∀ N : ℝ, 1 ≤ N → q N ≤ C := by
+  obtain ⟨C, hC⟩ := hx
+  have hv : val A r x ≤ 0 := by simpa using val_mono A r hr ((le_true_iff x Exp.one).mp hle)
+  refine ⟨max C 0, fun N hN => (hC N hN).trans ?_⟩
+  have h1 : N ^ (2 * val A r x) ≤ 1 := Real.rpow_le_one_of_one_le_of_nonpos hN (by linarith)
+  have h2 : 0 ≤ N ^ (2 * val A r x) := Real.rpow_nonneg (by linarith) _
+  calc C * N ^ (2 * val A r x) ≤ max C 0 * N ^ (2 * val A r x) := mul_le_mul_of_nonneg_right (le_max_left _ _) h2
+    _ ≤ max C 0 * 1 := mul_le_mul_of_nonneg_left h1 (le_max_right _ _)
+    _ = max C 0 := mul_one _
+
 theorem act_forward_shape : Gen.act.forward
     = .seq (.ite (.strIn (.var .fn) actBoundedFns) (.regime (.input 0) .unit true "input") .none)
       (.case (.var .fn) actForwardCases) :=
@@ -155,8 +166,6 @@ theorem act_forward_reads (hr : ∀ a, 0 ≤ r a) (op : OpInfo) (x : Exp) (rest 
     obtain ⟨rfl, -⟩ := hrun
     exact upperSum_of_le (upperSum_single hx) K (hK1 rfl) h0
   exact actTree_reads hclaim htree fun c hc => hc
-
-
 
 /-- **`GenFwdHyp` for every activation, given its claim's reading.** An act op is read by its generated rule from
     `act_forward_reads`' hypotheses (`hid`), which concern the real quantities only. -/

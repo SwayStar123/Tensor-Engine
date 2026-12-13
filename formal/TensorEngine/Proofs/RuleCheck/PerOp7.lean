@@ -1,5 +1,5 @@
-/- The forward cases the bridges did not cover yet: the unit-L2 norm without a gain, a zero-initialised linear op
-   with any update structure, and a quantity whose scale the rule's O(1) requirement bounds. -/
+/- The forward cases the bridges did not cover yet: the unit-L2 norm without a gain and a zero-initialised linear op
+   with any update structure. -/
 import TensorEngine.Proofs.RuleCheck.Delta4Basic
 import TensorEngine.Proofs.RuleCheck.Forward2Basic
 import TensorEngine.Proofs.RuleCheck.GenRules
@@ -15,18 +15,6 @@ namespace TensorEngine.Rules
 open Exp Claims
 
 variable {A : Finset String} {r : String → ℝ}
-
-/-- A quantity of a scale that is at most O(1) is bounded. -/
-theorem bounded_of_upper (hr : ∀ a, 0 ≤ r a) {q : ℝ → ℝ} {x : Exp} (hx : Upper A r q x) (hle : x.le Exp.one = true) :
-    ∃ C, ∀ N : ℝ, 1 ≤ N → q N ≤ C := by
-  obtain ⟨C, hC⟩ := hx
-  have hv : val A r x ≤ 0 := by simpa using val_mono A r hr ((le_true_iff x Exp.one).mp hle)
-  refine ⟨max C 0, fun N hN => (hC N hN).trans ?_⟩
-  have h1 : N ^ (2 * val A r x) ≤ 1 := Real.rpow_le_one_of_one_le_of_nonpos hN (by linarith)
-  have h2 : 0 ≤ N ^ (2 * val A r x) := Real.rpow_nonneg (by linarith) _
-  calc C * N ^ (2 * val A r x) ≤ max C 0 * N ^ (2 * val A r x) := mul_le_mul_of_nonneg_right (le_max_left _ _) h2
-    _ ≤ max C 0 * 1 := mul_le_mul_of_nonneg_left h1 (le_max_right _ _)
-    _ = max C 0 := mul_one _
 
 /-- `forward` of a unit-L2 norm without a gain: claims.L2_NORM_OUTPUT with g = 1, Σ_i out_i² ≤ 1, so the mean square
     over the D = n entries is ≤ 1/n (`hid`: qy · n ≤ K). -/

@@ -73,14 +73,6 @@ def test_link8_uniform_backward_bound_covers_every_constant():
     assert max(value for _, value in ACT_BACKWARD.constants) <= Fraction(int(num), int(den))
 
 
-def test_lean_act_forward_case_names_are_the_routed_set():
-    """The activations the deep node hypothesis for a bounded activation admits (`hf : op.fn = ... ∨ ...`) are the ones
-    the act rule routes to ACT_BOUNDED_FORWARD (the generated rule's reading, `genFwdHyp_act`, names none)."""
-    text = _lean_source("TensorEngine/Proofs/RuleCheck/ConcreteDeep.lean")
-    hf = re.search(r"\(hf : (op\.fn = .+?)\)", text.split("theorem nodeHyp_actBounded ", 1)[1], re.S).group(1)
-    assert sorted(re.findall(r'op\.fn = "(\w+)"', hf)) == sorted(_routed("forward", "ACT_BOUNDED_FORWARD"))
-
-
 def _hf(text: str, anchor: str) -> list[str]:
     """The activations a Lean theorem's `(hf : <f> = "a" ∨ ...)` hypothesis admits."""
     hf = re.search(r"\(hf : (\S+ = .+?)\)", text.split(anchor, 1)[1], re.S).group(1)
@@ -133,10 +125,10 @@ def _covered(links, claim, direction_claims, fns) -> list[str]:
 
 @pytest.mark.parametrize("claim, fns", list(_forward_routes().items()))
 def test_lean_forward_links_cover_each_forward_route(claim, fns):
-    """Each forward route of the act rule (a claim, or none) is covered by the `fwdHyp_act_*_of_claim` theorems,
+    """Each forward route of the act rule (a claim, or none) is covered by the `genFwdHyp_act_*_of_claim` theorems,
     none of which mixes activations of different routes: a new activation without a forward link fails here."""
     paths = ("Link3.lean", "LinkExpSubgaussian.lean", "LinkExpNonpositive.lean")
-    links = _link_fns([f"TensorEngine/Proofs/RuleCheck/{p}" for p in paths], r"fwdHyp_act_\w+_of_claim")
+    links = _link_fns([f"TensorEngine/Proofs/RuleCheck/{p}" for p in paths], r"genFwdHyp_act_\w+_of_claim")
     assert all(set(hf) <= set(fns) or not set(hf) & set(fns) for _, hf in links)
     assert _covered(links, claim, set(_forward_routes()) - {None}, fns) == _expect_covered(f"forward:{claim}", fns)
 
