@@ -4,9 +4,12 @@ from __future__ import annotations
 from .core import Claim, claim_exports
 
 AREA = "DyckTracking"
-LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.DyckTracking.Fluctuation",)
+LEAN_IMPORTS: tuple[str, ...] = (
+    "TensorEngine.Proofs.DyckTracking.Fluctuation",
+    "TensorEngine.Proofs.DyckTracking.Backward",
+)
 LEAN_OPENS: tuple[str, ...] = ("MeasureTheory", "ProbabilityTheory", "Matrix", "TensorEngine.Programs",
-                               "TensorEngine.DyckTracking")
+                               "TensorEngine.DyckTracking", "TensorEngine.BorelFeedback.VarDim")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 DYCK_PROJECTED_EXPONENTIAL = Claim(
@@ -77,6 +80,24 @@ DYCK_PROJECTED_FLOOR = Claim(
 """,
 )
 
-CLAIMS = (DYCK_PROJECTED_EXPONENTIAL, DYCK_PROJECTED_VARIANCE, DYCK_PROJECTED_CUBE, DYCK_PROJECTED_FLOOR)
+DYCK_POPULATION = Claim(
+    name="dyck_population",
+    used_by="No rule reads it: uniform population bounds for moment-free variable-width programs (P479 Lemma 2)",
+    statement=(
+        "On a simple executed prefix with polynomially bounded Borel gates respecting the declared reads, at the "
+        "exact Convention II ratios, every pivot is uniformly bounded and either identically zero or uniformly "
+        "positive on the Dyck region. Every return coefficient is bounded by a constant times its refocusing sum. "
+        "For a test with polynomially weighted oscillations, the cross moment with a first use and the oscillation "
+        "of its conditional expectation in that coordinate are controlled by the read-path budget. Constants may "
+        "depend on the gates. The conditional expectation is specified by pairing with all bounded Borel tests."),
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {R : ℝ} {U : Usage C M},
+  Admissible U K → 0 ≤ R → ∀ k ≤ K, Population U K R k ∧ ∀ t (ht : t < k), Backward U K R k t ht
+""",
+)
+
+CLAIMS = (DYCK_PROJECTED_EXPONENTIAL, DYCK_PROJECTED_VARIANCE, DYCK_PROJECTED_CUBE, DYCK_PROJECTED_FLOOR,
+          DYCK_POPULATION)
 
 __all__ = claim_exports(globals())

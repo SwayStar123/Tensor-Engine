@@ -1200,6 +1200,7 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
       `dyck_projected_variance`: the Mehler bound with constant 2 for square-integrable tests, any rank.
       `dyck_projected_cube` (P479 Lemma 3): uniform fluctuations on a cube with absolutely continuous sections.
       `dyck_projected_floor`: every order at the class-specific CLT floor, without a width ratio bound.
+      `dyck_population` (P479 Lemma 2): pivot separation, relative Stein bounds and path-weighted cancellation.
   - **Rank-free feedback (square).** For maps with integrated joint oscillation (H-cont),
     `linear_rank_free_rate`: inputs of at most linear growth, moments and tests of at most quadratic growth, O(n⁻ˢ) for
     every s without a rank hypothesis. Every degree holds iff the total opposite-class correction has bounded moments (`all_degree_reduction`); sufficient: gates jointly Lipschitz near the
