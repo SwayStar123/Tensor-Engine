@@ -116,8 +116,8 @@ The 38 remaining kinds ported, on master `a30fbb6c31` plus stage 1. Frozen as th
      helpers the shared modules import (softmax, scale, linear, delta_rule, route).
    - Then the families: elementwise, matrices, attention, depth, moves.
    - For each group:
-     1. Rebase onto master. The stage-1 fixes and blind-diff's read record will conflict; port their semantics (see
-        ownership below).
+     1. Rebase onto master (blind-diff's read record is in, `68dd2335e0`). The stage-1 fixes and the read record will
+        conflict; port their semantics (see ownership below). Group 0 also adds the `wholeDims`/cut theorem.
      2. Run the adversarial differential for its kinds.
      3. Fix the suite failures above for its kinds.
      4. Delete the hooks its Defns replace, their primitive_hooks.json entries, and the tests they make redundant.
@@ -155,18 +155,26 @@ The 38 remaining kinds ported, on master `a30fbb6c31` plus stage 1. Frozen as th
 ### blind-diff (`local_3e200f7d…`, read-witness soundness)
 - **Owns:** `Core/Reads*.lean`, ReadsApi.lean's record and protocol and their proofs, crop arithmetic, premise tracking,
   and fixes to master's index_map declarations (no 44-kind audit).
-- **Lands first:** two `Core/Term.lean` edits on master, and we rebase over them:
-  - `Map.whole` from `wholeDims`
-  - the `sel` cut below multi-operand instructions (route's top-k)
-- **Fields our groups' Defn-derived reads must emit in its record:**
+- **Landed on master as `68dd2335e0` (2026-12-14); rebase wave1 onto it.** Its two `Core/Term.lean` edits are now
+  ours, and blind-diff won't touch Term or Defn again:
+  - `Term.reading` sets `whole := wholeDims ctx x`
+  - every label a `sel` selects along below a multi-operand node is cut, never whole (`selsBelow`; route's top-k)
+  - Missing: a theorem for `wholeDims` and the cut (in blind-diff's todo under P470).
+- **Record:** `Flat.every` (EVERY / SOMEWHERE); `Map` has `whole`, `moves`, `covers` and `regroups` (joint, major,
+  minor, cells, split, scaled). `Allowed` and `Covers` are deleted; soundness is proved against `Declared` in
+  `Proofs/Core/Reads.lean`, `ReadsLevels.lean`, `ReadsTransfer.lean` and `ReadsRegroup.lean`.
+- **Protocol (pull/pullev):** after `<unsure>`: `<moves> <covers 0|1> <regroupCount> …`, each regroup ending
+  `<split 0|1> <scaled 0|1>`; in term readings `covers` comes before `keys`. The `C` crop-floor token is gone.
+- **Our Defn-derived reads must emit:**
   - `whole`, with the cut
   - `moves`
-  - `regroups` (joint, major, minor, cells, split)
-  - the crop's (source, start, stop)
-  - `unsure` when keys are part or top
+  - `covers`, at point level
+  - `regroups`
+  - `unsure` whenever keys are part or top
   - a lag only on identity and prefix maps
-- **Reuse its oracle** in our differential: `tensor_engine.soundness.check_index_map` and `tests/read_levels_grid.py`
-  (origin/cl-p470-levels-py).
+  - a covering map is never unsure and never has part/top keys (the encoder asserts it)
+- **Reuse its oracle** in our differential: `tensor_engine/soundness.py` (`check_index_map` and the point-level
+  `_covers`), with the grid in `tests/read_levels_grid.py` and `tests/test_read_levels.py` (now on master).
 
 ### primitive-moments, stage 2 (`local_6fb915d8…`)
 - **Owns:** constants.py, gauss_quad.py, mehler_tail.py, softmax_moments.py, sinkhorn_moments.py, scalar_maps.py (our
