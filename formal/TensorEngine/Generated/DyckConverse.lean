@@ -22,13 +22,16 @@ def vardim_stein_inner_variance_identity : Prop :=
       ∀ n : PosProfile C, 2 * (T.monomial U n)^2 / n.1 (U.skeleton.outputClass u) ≤
         Var[chainMean U T.chain k n; matsLaw M (Width n)]
 
-/-- P479 2b: M ≥ n^δ: admissible downstream power p (2δp ≥ 1) fails to track every deterministic centre.
+/-- P479 2b: M ≥ n^δ: admissible downstream power p (2δp ≥ 1), for every deterministic centre L, fails to track L at tolerance ½.
     Used by: No rule reads it: a downstream obstruction to VarDim tracking. -/
 def vardim_stein_downstream_converse_identity : Prop :=
   ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M : ℕ} (U : Usage C M) {k r : ℕ}
       (T : Refocusing U k r)
       (t : List ℕ) (a : ℕ), (k :: (t ++ [a])).IsChain (fun i j => i ∈ U.reads j) →
       ChainAdmissible U ((T.chain ++ t) ++ [a]) a ∧
+      (∀ p : ℕ, 0 < p → ∀ (n : PosProfile C) (L : ℝ),
+        ENNReal.ofReal ((3/4)^2 / 9^(((T.chain ++ t) ++ [a]).length * p)) ≤
+          matsLaw M (Width n) {W | √(((T.monomial U n)^2)^p / n.1 (U.skeleton.outputClass a)) / 2 ≤ |chainPower U ((T.chain ++ t) ++ [a]) a p n W - L|}) ∧
       ∀ (δ : ℝ) (p : ℕ), 1 ≤ 2 * δ * p →
       (∀ n : PosProfile C, (n.1 (U.skeleton.outputClass a) : ℝ)^δ ≤ T.monomial U n → ∀ L : ℝ,
         ENNReal.ofReal ((3/4)^2 / 9^(((T.chain ++ t) ++ [a]).length * p)) ≤
@@ -38,12 +41,15 @@ def vardim_stein_downstream_converse_identity : Prop :=
         ¬ Tendsto (fun j => matsLaw M (Width (n j))
           {W | 1/2 ≤ |chainPower U ((T.chain ++ t) ++ [a]) a p (n j) W - L j|}) atTop (𝓝 0)
 
-/-- P479 2: M ≥ n^δ: admissible closing power p+1 (2δp ≥ 1) fails to track every deterministic centre.
+/-- P479 2: M ≥ n^δ: admissible closing power p+1 (2δp ≥ 1), for every deterministic centre L, fails to track L at tolerance ½.
     Used by: No rule reads it: a closing-class obstruction to VarDim tracking. -/
 def vardim_stein_moving_centre_converse_identity : Prop :=
   ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M : ℕ} (U : Usage C M) {k r : ℕ}
       (T : Refocusing U k r),
       ChainAdmissible U T.chain k ∧
+      (∀ p : ℕ, 0 < p → ∀ (n : PosProfile C) (L : ℝ),
+        ENNReal.ofReal ((3/4)^2 / 9^(T.chain.length * (p+1))) ≤
+          matsLaw M (Width n) {W | √(((T.monomial U n)^2)^p / n.1 (U.skeleton.outputClass k)) / 2 ≤ |chainPower U T.chain k (p+1) n W - L|}) ∧
       ∀ (δ : ℝ) (p : ℕ), 1 ≤ 2 * δ * p →
       (∀ n : PosProfile C, (n.1 (U.skeleton.outputClass k) : ℝ)^δ ≤ T.monomial U n → ∀ L : ℝ,
         ENNReal.ofReal ((3/4)^2 / 9^(T.chain.length * (p+1))) ≤
@@ -53,14 +59,17 @@ def vardim_stein_moving_centre_converse_identity : Prop :=
         ¬ Tendsto (fun j => matsLaw M (Width (n j))
           {W | 1/2 ≤ |chainPower U T.chain k (p+1) (n j) W - L j|}) atTop (𝓝 0)
 
-/-- P479 2c: M ≥ n^δ, root unused inside: power p (2δp ≥ 1) fails to track every deterministic centre.
-    Used by: Admissible chain: a probability lower bound, not an engine scaling rule. -/
+/-- P479 2c: M ≥ n^δ, root unused inside: admissible power p (2δp ≥ 1), for every deterministic centre L, fails to track L at tolerance ½.
+    Used by: No rule reads it: an inner-cut obstruction to VarDim tracking. -/
 def vardim_stein_inner_converse_identity : Prop :=
   ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M : ℕ} (U : Usage C M) {k r : ℕ}
       (T : Refocusing U k r)
       (_ : ∀ j ∈ T.derive.chain.tail, U.skeleton.mat j ≠ U.skeleton.mat r)
       (u : ℕ), u ∈ T.derive.chain →
       ChainAdmissible U T.chain k ∧
+      (∀ p : ℕ, 0 < p → ∀ (n : PosProfile C) (L : ℝ),
+        ENNReal.ofReal ((3/4)^2 / 9^(T.chain.length * p)) ≤
+          matsLaw M (Width n) {W | √(2 * ((T.monomial U n)^p)^2 / n.1 (U.skeleton.outputClass u)) / 2 ≤ |chainPower U T.chain k p n W - L|}) ∧
       ∀ (δ : ℝ) (p : ℕ), 1 ≤ 2 * δ * p →
       (∀ n : PosProfile C, (n.1 (U.skeleton.outputClass u) : ℝ)^δ ≤ T.monomial U n → ∀ L : ℝ,
         ENNReal.ofReal ((3/4)^2 / 9^(T.chain.length * p)) ≤

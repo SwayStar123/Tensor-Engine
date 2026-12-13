@@ -78,29 +78,6 @@ open SignCube
 
 variable {ι : Type} [Fintype ι] {d e : ℕ} {f g : (ι → ℝ) → ℝ}
 
-omit [Fintype ι] in
-lemma power (hf : PosPoly d f) (p : ℕ) : PosPoly (d*p) (fun x => f x ^ p) := by
-  induction p with
-  | zero => simpa using (PosPoly.one (ι := ι))
-  | succ p ih =>
-    simp only [Nat.mul_succ, pow_succ]
-    exact ih.mul hf
-
-omit [Fintype ι] in
-lemma sq (hf : PosPoly d f) : PosPoly (d+d) (fun x => f x ^ 2) := by
-  simpa only [Nat.mul_two] using hf.power 2
-
-lemma differentiable (hf : PosPoly d f) : Differentiable ℝ f := by
-  induction hf with
-  | zero => exact differentiable_const _
-  | one => exact differentiable_const _
-  | step i _ ih => exact (differentiable_apply i).mul ih
-  | scale _ _ ih => exact ih.const_mul _
-  | add _ _ h₁ h₂ => exact h₁.add h₂
-
-lemma memLp_two (hf : PosPoly d f) : MemLp f 2 (stdG ι) :=
-  (memLp_two_iff_integrable_sq hf.differentiable.continuous.aestronglyMeasurable).2 hf.sq.integrable
-
 private lemma signed_moments (hf : PosPoly d f) (hg : PosPoly e g) (c : ℝ) (p : ℕ) :
     Integrable (fun x => (f x + c * g x)^p) (stdG ι) ∧
     Tendsto (fun n => av (fun x : Cube (ι × Fin n) => (f (blocks n x) + c * g (blocks n x))^p))

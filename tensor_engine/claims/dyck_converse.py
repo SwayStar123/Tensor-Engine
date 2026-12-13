@@ -19,10 +19,13 @@ _CUT = """
     (u : ℕ), u ∈ T.derive.chain →"""
 
 
-def _failure(chain: str, end: str, cut: str, power: str) -> str:
-    """The same admissibility, pointwise lower bound and schedule obstruction at each class."""
+def _failure(chain: str, end: str, cut: str, power: str, floor: str) -> str:
+    """The same admissibility, hypothesis-free deviation and schedule obstruction at each class."""
     return f"""
     ChainAdmissible U {chain} {end} ∧
+    (∀ p : ℕ, 0 < p → ∀ (n : PosProfile C) (L : ℝ),
+      ENNReal.ofReal ((3/4)^2 / 9^({chain}.length * {power})) ≤
+        matsLaw M (Width n) {{W | √({floor}) / 2 ≤ |chainPower U {chain} {end} {power} n W - L|}}) ∧
     ∀ (δ : ℝ) (p : ℕ), 1 ≤ 2 * δ * p →
     (∀ n : PosProfile C, (n.1 (U.skeleton.outputClass {cut}) : ℝ)^δ ≤ T.monomial U n → ∀ L : ℝ,
       ENNReal.ofReal ((3/4)^2 / 9^({chain}.length * {power})) ≤
@@ -50,29 +53,32 @@ VARDIM_STEIN_DOWNSTREAM_CONVERSE = Claim(
     name="vardim_stein_downstream_converse",
     bounds=Bounds.LOWER,
     used_by="No rule reads it: a downstream obstruction to VarDim tracking",
-    statement="P479 2b: M ≥ n^δ: admissible downstream power p (2δp ≥ 1) fails to track every deterministic centre.",
+    statement="P479 2b: M ≥ n^δ: admissible downstream power p (2δp ≥ 1), for every deterministic centre L, fails to track L at tolerance ½.",
     terms=(),
     lean_identity=_TREE + """
     (t : List ℕ) (a : ℕ), (k :: (t ++ [a])).IsChain (fun i j => i ∈ U.reads j) →""" + _failure(
-        "((T.chain ++ t) ++ [a])", "a", "a", "p"),
+        "((T.chain ++ t) ++ [a])", "a", "a", "p",
+        "((T.monomial U n)^2)^p / n.1 (U.skeleton.outputClass a)"),
 )
 
 VARDIM_STEIN_MOVING_CENTRE_CONVERSE = Claim(
     name="vardim_stein_moving_centre_converse",
     bounds=Bounds.LOWER,
     used_by="No rule reads it: a closing-class obstruction to VarDim tracking",
-    statement="P479 2: M ≥ n^δ: admissible closing power p+1 (2δp ≥ 1) fails to track every deterministic centre.",
+    statement="P479 2: M ≥ n^δ: admissible closing power p+1 (2δp ≥ 1), for every deterministic centre L, fails to track L at tolerance ½.",
     terms=(),
-    lean_identity=_TREE + "," + _failure("T.chain", "k", "k", "(p+1)"),
+    lean_identity=_TREE + "," + _failure(
+        "T.chain", "k", "k", "(p+1)", "((T.monomial U n)^2)^p / n.1 (U.skeleton.outputClass k)"),
 )
 
 VARDIM_STEIN_INNER_CONVERSE = Claim(
     name="vardim_stein_inner_converse",
     bounds=Bounds.LOWER,
-    used_by="Admissible chain: a probability lower bound, not an engine scaling rule",
-    statement="P479 2c: M ≥ n^δ, root unused inside: power p (2δp ≥ 1) fails to track every deterministic centre.",
+    used_by="No rule reads it: an inner-cut obstruction to VarDim tracking",
+    statement="P479 2c: M ≥ n^δ, root unused inside: admissible power p (2δp ≥ 1), for every deterministic centre L, fails to track L at tolerance ½.",
     terms=(),
-    lean_identity=_TREE + _CUT + _failure("T.chain", "k", "u", "p"),
+    lean_identity=_TREE + _CUT + _failure(
+        "T.chain", "k", "u", "p", "2 * ((T.monomial U n)^p)^2 / n.1 (U.skeleton.outputClass u)"),
 )
 
 CLAIMS = (

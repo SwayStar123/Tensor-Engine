@@ -13,11 +13,6 @@ open Programs Programs.Measurable VardimReal VardimReal.Forward
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M : ℕ}
 variable (U : Usage C M)
 
-/-- The empirical power test at the last instruction of the actual chain program. -/
-def chainPower (l : List ℕ) (k p : ℕ) (n : PosProfile C) (W : Draw M n) : ℝ :=
-  (chainProgram U l).average .input n (U.skeleton.outputClass k)
-    (fun x : Row (k+1) × Row 0 => x.1 (Fin.last k) ^ p) W
-
 namespace Dyck
 
 variable (n : PosProfile C)
@@ -40,39 +35,25 @@ lemma moment_poly {d} {X : WalkRow M n} (h : ∀ i, PosPoly d (X i)) (c : C) (p 
 
 omit [DecidableEq C] [Nonempty C] in
 lemma moment_integral {d} {X : WalkRow M n} (h : ∀ i, PosPoly d (X i)) (c : C) (p : ℕ) :
-    (∫ W, moment n c X p W ∂law M n) = (n.1 c : ℝ)⁻¹ * ∑ i, ∫ W, windowRows n c X i W ^ p ∂law M n := by
+    (∫ W, moment n c X p W ∂matsLaw M (Width n)) = (n.1 c : ℝ)⁻¹ * ∑ i, ∫ W, windowRows n c X i W ^ p ∂matsLaw M (Width n) := by
   unfold moment windowRows
   rw [integral_const_mul]
   congr 1
   exact integral_finsetSum _ fun i _ => ((h _).power p).integrable
 
-lemma execution (s : List ℕ) (k p : ℕ)
-    (hc : (s ++ [k]).IsChain fun a b => a ∈ U.reads b) :
-    chainPower U (s ++ [k]) k p n = moment n (U.skeleton.outputClass k) (output U n (s ++ [k])) p := by
-  have ho : (s ++ [k]).Pairwise (· < ·) :=
-    List.isChain_iff_pairwise.1 (hc.imp fun a b h => (U.causal b a h).1)
-  funext W
-  let P := chainProgram U (s ++ [k])
-  change winAvg (n.1 (P.outputClass k))
-    (fun i => (P.mask (P.outputClass k) (P.run .input n (k+1) W i) (Fin.last k)) ^ p) = _
-  have he : P.outputClass (Fin.last k) = P.outputClass k := rfl
-  rw [winAvg_eq (le_outerWidth n.1 _)]
-  simp only [Program.mask,he,ite_true]
-  exact congrArg (_ * ·) (sum_congr rfl fun i _ => congrArg (· ^ p)
-    (chain_execution U n ho hc s k [] rfl W _ i.isLt))
+/-- The chain's power test is the class moment of its walk output. -/
+lemma power_eq (s : List ℕ) (k p : ℕ) (hc : (s ++ [k]).IsChain fun a b => a ∈ U.reads b) :
+    chainPower U (s ++ [k]) k p n = moment n (U.skeleton.outputClass k) (output U n (s ++ [k])) p :=
+  chain_average U n s (List.isChain_iff_pairwise.1 (hc.imp fun a b h => (U.causal b a h).1)) hc p
 
 variable {r k : ℕ}
 
-lemma mean_eq (T : Refocusing U k r) :
-    chainMean U T.chain k n = moment n (U.skeleton.outputClass k) (output U n T.chain) 1 := by
-  funext W
-  simpa only [chainPower, pow_one, chainMean, Refocusing.chain] using
-    congrFun (execution U n T.derive.chain k 1 (refocusing_chain_order U T).2.2) W
-
 lemma moment_lower (T : Refocusing U k r) (p : ℕ) :
-    (T.monomial U n)^p ≤ ∫ W, moment n (U.skeleton.outputClass k) (output U n T.chain) p W ∂law M n := by
-  have hm := refocusing_wick U T n
-  rw [mean_eq U n T, moment_integral n (output_poly U n _)] at hm
+    (T.monomial U n)^p ≤ ∫ W, moment n (U.skeleton.outputClass k) (output U n T.chain) p W ∂matsLaw M (Width n) := by
+  have hm : T.monomial U n ≤ ∫ W, chainPower U T.chain k 1 n W ∂matsLaw M (Width n) :=
+    refocusing_wick U T n
+  rw [show chainPower U T.chain k 1 n = _ from power_eq U n T.derive.chain k 1
+    (refocusing_chain_order U T).2.2, moment_integral n (output_poly U n _)] at hm
   simp only [pow_one] at hm
   rw [moment_integral n (output_poly U n _)]
   exact PosPoly.avg_power (n.2 _) (fun i => output_poly U n _ _) (T.monomial_pos U n).le hm p
@@ -80,18 +61,19 @@ lemma moment_lower (T : Refocusing U k r) (p : ℕ) :
 omit [DecidableEq C] [Nonempty C] in
 /-- Pair the last entries across two walks, keeping identical input indices. No freshness is needed. -/
 lemma ladder {d} {X : WalkRow M n} (hx : ∀ i, PosPoly d (X i)) (a : ℕ) (i) :
-    (∫ W, moment n (U.skeleton.inputClass a) X 2 W ∂law M n) ≤
-      Var[walkStep U n X a i; law M n] := by
+    (∫ W, moment n (U.skeleton.inputClass a) X 2 W ∂matsLaw M (Width n)) ≤
+      Var[walkStep U n X a i; matsLaw M (Width n)] := by
   let c := U.skeleton.inputClass a
   let l := Fin.castLE (le_outerWidth n.1 c)
   let F (j : Fin (n.1 c)) (W : Draw M n) := W (walkIndex U n a i (l j)) * X (l j) W
   have hF (j) : PosPoly (d+1) (F j) := .step _ (hx _)
-  have hi (j : Fin (n.1 c)) : (∫ W, X (l j) W ^ 2 ∂law M n) ≤ Var[F j; law M n] := by
+  have hi (j : Fin (n.1 c)) : (∫ W, X (l j) W ^ 2 ∂matsLaw M (Width n)) ≤ Var[F j; matsLaw M (Width n)] := by
     let b := walkIndex U n a i (l j)
     have h : PosPoly 1 (fun W : Draw M n => W b) := by simpa using PosPoly.step b .one
     have hh := h.cov_products_one (hx (l j)) h (hx (l j))
     rw [cov_coord, ite_eq_left rfl, one_mul, covariance_self (h.mul (hx _)).memLp_two.aemeasurable] at hh
-    simpa only [pow_two] using! hh
+    have hh' : (∫ W, X (l j) W * X (l j) W ∂matsLaw M (Width n)) ≤ Var[F j; matsLaw M (Width n)] := hh
+    simpa only [pow_two] using hh'
   unfold walkStep
   rw [moment_integral n hx, variance_const_mul, Real.sq_sqrt (by positivity)]
   exact mul_le_mul_of_nonneg_left ((sum_le_sum (s := univ) fun j _ => hi j).trans (PosPoly.variance_diagonal hF))
@@ -99,16 +81,16 @@ lemma ladder {d} {X : WalkRow M n} (hx : ∀ i, PosPoly d (X i)) (a : ℕ) (i) :
 
 omit [DecidableEq C] [Nonempty C] in
 lemma energy {d} {X : WalkRow M n} (hx : ∀ i, PosPoly d (X i)) (c : C) {b : ℝ}
-    (h : ∀ i, b ≤ Var[X i; law M n]) :
-    b ≤ ∫ W, moment n c X 2 W ∂law M n := by
+    (h : ∀ i, b ≤ Var[X i; matsLaw M (Width n)]) :
+    b ≤ ∫ W, moment n c X 2 W ∂matsLaw M (Width n) := by
   rw [moment_integral n hx]
-  have hi (i : Fin (n.1 c)) : b ≤ ∫ W, windowRows n c X i W ^ 2 ∂law M n :=
+  have hi (i : Fin (n.1 c)) : b ≤ ∫ W, windowRows n c X i W ^ 2 ∂matsLaw M (Width n) :=
     (h _).trans (variance_le_expectation_sq (hx _).memLp_two.aestronglyMeasurable)
   have hs := sum_le_sum (s := univ) fun i _ => hi i
   rw [sum_const, card_univ, Fintype.card_fin, nsmul_eq_mul] at hs
   rwa [le_inv_mul_iff₀ (Nat.cast_pos.2 (n.2 c))]
 
-lemma unit_floor (s : List ℕ) (a : ℕ) (i) : 1 ≤ Var[output U n (s ++ [a]) i; law M n] := by
+lemma unit_floor (s : List ℕ) (a : ℕ) (i) : 1 ≤ Var[output U n (s ++ [a]) i; matsLaw M (Width n)] := by
   induction s using List.reverseRecOn generalizing a i with
   | nil =>
     refine le_trans ?_ (ladder U n (output_poly U n []) a i)

@@ -34,8 +34,9 @@ private lemma wickInduction (P : ∀ {d : ℕ} {f : (ι → ℝ) → ℝ}, PosPo
 lemma cov_nonneg (hf : PosPoly d f) (hg : PosPoly e g) : 0 ≤ cov[f, g; stdG ι] := by
   induction hf using wickInduction with
   | hz | ho => simp [covariance_const_left]
-  | ha a b h k =>
-    erw [covariance_add_left a.memLp_two b.memLp_two hg.memLp_two]
+  | @ha _ f₁ g₁ a b h k =>
+    rw [show (fun x => f₁ x + g₁ x : (ι → ℝ) → ℝ) = f₁ + g₁ from rfl,
+      covariance_add_left a.memLp_two b.memLp_two hg.memLp_two]
     exact add_nonneg h k
   | hs _ hc h =>
     rw [covariance_const_mul_left]
@@ -59,8 +60,9 @@ private lemma cov_three (hf : PosPoly d f) (hg : PosPoly e g) (hu : PosPoly j u)
   have ht := hg.mul (hu.mul hv)
   induction hf using wickInduction with
   | hz | ho => simp [covariance_const_left]
-  | ha a b ih ik =>
-    erw [covariance_add_left a.memLp_two b.memLp_two hg.memLp_two,
+  | @ha _ f₁ g₁ a b ih ik =>
+    rw [show (fun x => f₁ x + g₁ x : (ι → ℝ) → ℝ) = f₁ + g₁ from rfl,
+      covariance_add_left a.memLp_two b.memLp_two hg.memLp_two,
       covariance_add_left a.memLp_two b.memLp_two hu.memLp_two,
       covariance_add_left a.memLp_two b.memLp_two hv.memLp_two,
       covariance_add_left a.memLp_two b.memLp_two ht.memLp_two]

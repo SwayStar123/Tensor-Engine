@@ -82,7 +82,7 @@ private lemma split_moment (s : List ℕ) (a : ℕ) (t : List ℕ) (o : C) (p : 
 
 private lemma centred (r : ℕ) (s : List ℕ)
     (hs : ∀ a ∈ s, U.skeleton.mat a ≠ U.skeleton.mat r) (i) :
-    (∫ W, output U n (r :: s) i W ∂law M n) = 0 := by
+    (∫ W, output U n (r :: s) i W ∂matsLaw M (Width n)) = 0 := by
   let b := (U.skeleton.mat r).val
   have hi (a i j) : (walkIndex U n a i j).1 = U.skeleton.mat a := by
     unfold walkIndex
@@ -111,7 +111,7 @@ variable {k r : ℕ}
 private lemma prefix_centred (T : Refocusing U k r)
     (hr : ∀ j ∈ T.derive.chain.tail, U.skeleton.mat j ≠ U.skeleton.mat r)
     {s t : List ℕ} {u : ℕ} (he : T.derive.chain = s ++ u :: t) (i) :
-    (∫ W, output U n (s ++ [u]) i W ∂law M n) = 0 := by
+    (∫ W, output U n (s ++ [u]) i W ∂matsLaw M (Width n)) = 0 := by
   have hh {k r} (D : Derivation U k r) : D.chain.head? = some r := by
     induction D with
     | leaf => rfl
@@ -138,7 +138,7 @@ lemma inner (T : Refocusing U k r)
     (hr : ∀ j ∈ T.derive.chain.tail, U.skeleton.mat j ≠ U.skeleton.mat r)
     (u : ℕ) (hu : u ∈ T.derive.chain) (p : ℕ) :
     2 * ((T.monomial U n)^(p+1))^2 / n.1 (U.skeleton.outputClass u) ≤
-      Var[moment n (U.skeleton.outputClass k) (output U n T.chain) (p+1); law M n] := by
+      Var[moment n (U.skeleton.outputClass k) (output U n T.chain) (p+1); matsLaw M (Width n)] := by
   obtain ⟨s,t,he⟩ := List.append_of_mem hu
   obtain ⟨a,b,hab⟩ : ∃ a b, t ++ [k] = a :: b := by
     cases t <;> simp
