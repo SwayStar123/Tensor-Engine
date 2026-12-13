@@ -165,7 +165,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     the engine through three constants in a validation tool, while 43 kinds hand-write `limit`. Traced graphs as `Net`
     instances; kinds' limits derived from `master`. Plan: `docs/research/limits_from_master.md` (on
     `claude/tensor-limits-master-theorem-k3zdqj`). Stage 1: compiler and proofs landed (`Core/Netsor.lean`); the
-    checker reads a compiled square layer's forward row through it (`limitOps`, premise "Gaussian init draws"). Next:
+    checker reads the init forward row of a square layer (homogeneous relu / linear chain) through it (`limitOps`, premise
+    "Gaussian init draws", forward calls only). Next:
     the same for the step-0 backward and the readout (n^-1/2 and `gs=training` reads stay out), proof cleanups the
     review left (`Std.Do`, one forward outcome relation, W-free `InvB`).
   - **O35 One certified expectation evaluator.** 11 per-op moment modules (~3.3k lines, own tolerances), 137

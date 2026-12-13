@@ -31,7 +31,7 @@ from .graph import Op
 from .lp import Inexact, Polyhedron
 from .onset import gradient_reach, zero_at_init, zero_init_params
 from .primitives.base import backward_cuts, sign_symmetric_draw
-from .primitives.linear import drawn
+from .primitives.linear import drawn, limit_square
 from .provenance import local_sources
 from .roles import blocks, stream_maps
 from .rulecheck_fields import Along, assumption_fields, deviations, mono, monos, op_fields, param_fields, token, untoken
@@ -104,14 +104,9 @@ def _param_sums(op) -> bool:
             and not primitives.of(op).count_dims(op))
 
 
-def _square(p) -> bool:
-    """The parameter's fan-in and fan-out are one and the same dim."""
-    return len(p.in_dims) == 1 and p.in_dims == p.out_dims
-
-
-def init_law(op, zero_params: frozenset[str]) -> str:
-    """How the op's parameter is initialised: `zero`, an i.i.d. draw (`gaussian`, the engine's default law) or an
-    `undrawn` constant or kept tensor; `-` for an op with no parameter."""
+def _law(op, zero_params: frozenset[str]) -> str:
+    """How the op's parameter is initialised: `zero`, `gaussian` (an i.i.d. draw: the engine's default law, a stated
+    premise of the certificate, not a fact it proves) or `undrawn` (a constant or kept tensor); `-` without a parameter."""
     p = op.param
     return "-" if p is None else "zero" if p.name in zero_params else "gaussian" if drawn(p) else "undrawn"
 
@@ -155,7 +150,7 @@ def graph_lines(graph, variables: list, enc: Along, a: Assumptions, zero_params:
                 "csum": "1" if op.output.name in inputs else "0",
                 "osum": "1" if op.output.name in own else "0",
                 "live": "1" if op.output.name in live_uses else "0",
-                "law": init_law(op, zero_params), "square": "1" if op.param is not None and _square(op.param) else "0"}
+                "law": _law(op, zero_params), "square": "1" if op.param is not None and limit_square(op.param) else "0"}
         fields = {**head, **op_fields(op, a, enc)}
         lines.append(f"op {i} " + " ".join(f"{k}={v}" for k, v in fields.items()))
     for name, block in blocks(graph).items():
@@ -189,7 +184,7 @@ class Report:
     pins, claims, premises and whether every replay stays in the proved fragment (`Expr.substFrag`); certified pins
     give their justification. ``covered``: the tensors shown covered by the non-laziness desideratum. ``indep``:
     the outputs of uses shown forward independent. ``limit``: the outputs whose forward rows the core reads through the
-    master theorem (`Core/NetsorLimit.lean`)."""
+    master theorem (`Core/NetsorLimit.lean`); ``limit_why``: why none is, when none is."""
     accepted: frozenset
     rows: tuple[int, int] | None
     assume: str
@@ -202,6 +197,7 @@ class Report:
     covered: tuple[str, ...] = ()
     indep: tuple[str, ...] = ()
     limit: tuple[str, ...] = ()
+    limit_why: str = ""
     pins: dict = field(default_factory=dict)       # per certified step, the variables held at their pinned values
     justified: dict = field(default_factory=dict)  # per certified pin: given or product
 
@@ -437,7 +433,7 @@ def _report(emitted: Emitted, accept: frozenset, reply: str) -> Report:
     if bound != emitted.bound_digest:
         raise core.CoreError(f"cert: the core read bound lines of digest {bound}, not the derivation's")
     targets = {str(i): emitted.variables[i] for i in emitted.solution}
-    stated, indep, limit, covered, rejected, blocked = [], None, None, None, {}, []
+    stated, indep, limit, limit_why, covered, rejected, blocked = [], None, None, "", None, {}, []
     verdicts, reads, fragment, pins, justified_pins = {}, {}, {}, {}, {}
     step = 0
     rational = re.compile(r"-?[0-9]+(?:/[1-9][0-9]*)?")
@@ -451,8 +447,9 @@ def _report(emitted: Emitted, accept: frozenset, reply: str) -> Report:
             case ["indep", names] if indep is None:
                 indep = _names(names)
                 continue
-            case ["limit", names] if indep is not None and limit is None:
+            case ["limit", names, *why] if indep is not None and limit is None and len(why) <= 1:
                 limit = _names(names)
+                limit_why = _decode(why[0]) if why else ""
                 continue
             case ["covered", names] if limit is not None and covered is None:
                 covered = _names(names)
@@ -495,4 +492,4 @@ def _report(emitted: Emitted, accept: frozenset, reply: str) -> Report:
     if len(blocked) != len(blockers) or blockers.keys() != uncertified:
         raise core.CoreError("cert: blocker lines not one per uncertified exponent")
     return Report(accept, (int(justified), int(total)), _decode(assume.removeprefix("assume ")), tuple(stated),
-                  verdicts, rejected, reads, fragment, blockers, covered, indep, limit, pins, justified_pins)
+                  verdicts, rejected, reads, fragment, blockers, covered, indep, limit, limit_why, pins, justified_pins)

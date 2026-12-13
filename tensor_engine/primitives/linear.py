@@ -309,14 +309,13 @@ class MatrixUse(Primitive):
         rows += (SPAN_RANK_POSITIONS,) if op.attrs.get("span_rank") else ()
         if provenance.zero_at_init(op.param):
             return self.assumes + update + rows
-        forward = () if _selects(op) else (VANISHING_Z_DOT, RANDOM_FORWARD_INDEPENDENCE) + (
-            (GAUSSIAN_INIT_DRAWS,) if drawn(op.param) else ())
-        undrawn = () if drawn(op.param) else (UNDRAWN_INIT_READING,)
+        law, undrawn = (((GAUSSIAN_INIT_DRAWS,) if limit_square(op.param) else ()), ()) if drawn(op.param) else (
+            (), (UNDRAWN_INIT_READING,))
+        forward = () if _selects(op) else (VANISHING_Z_DOT, RANDOM_FORWARD_INDEPENDENCE) + law
         return self.assumes + forward + undrawn + update + rows
 
     def certificates(self, op):
-        return {s: measurable.independent_where_read
-                for s in (VANISHING_Z_DOT, RANDOM_FORWARD_INDEPENDENCE, GAUSSIAN_INIT_DRAWS)}
+        return {s: measurable.independent_where_read for s in (VANISHING_Z_DOT, RANDOM_FORWARD_INDEPENDENCE)}
 
     def propagation_fans(self, op) -> tuple:
         """(fan_in, fan-out) of the matrix whose init action on an input change the change rule reads."""
@@ -923,6 +922,12 @@ class Linear(BaseValue, InitRows, MatrixUse):
 def drawn(p) -> bool:
     """Whether ``p``'s init is an i.i.d. zero-mean draw: not a constant or a module's kept tensor (`init_law.base_law`)."""
     return p.init_law in (None, "normal")
+
+
+def limit_square(p) -> bool:
+    """Whether the certificate checker may read ``p``'s init forward row through the master theorem: one ungrouped square
+    matrix (its fan-in and fan-out one and the same dim)."""
+    return len(p.in_dims) == 1 and p.in_dims == p.out_dims and not p.group_dims
 
 
 def _gain(op) -> float | None:

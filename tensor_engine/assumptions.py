@@ -730,10 +730,10 @@ RANDOM_FORWARD_INDEPENDENCE = Stated(
 
 GAUSSIAN_INIT_DRAWS = Stated(
     "Gaussian init draws",
-    "Every drawn weight's init is i.i.d. Gaussian (the default `InitLaw.GAUSSIAN`; a uniform or orthogonal init is an "
-    "unproved extension) and every base constant is nonzero: where the certificate checker compiles the init pass to "
-    "a NETSOR program (`Core/Netsor.lean`), it reads a square layer's init forward rows through the master theorem "
-    "under that law.",
+    "At a square ungrouped drawn matrix, every draw the compiled init program (`Core/Netsor.lean`) reads is i.i.d. "
+    "Gaussian (the default `InitLaw.GAUSSIAN`; a uniform or orthogonal init is an unproved extension) with a nonzero "
+    "base constant: the weights, the input embedding's column and any drawn bias; a zero-law bias reads as identically "
+    "zero. The certificate checker then reads that op's init forward row through the master theorem, and no other call.",
 )
 
 SPLIT_DRAW_LAW = Stated(

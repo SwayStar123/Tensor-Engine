@@ -153,6 +153,7 @@ end TensorEngine.Core.Time
 namespace TensorEngine.Core.Cert
 
 #print axioms restsOn_iff
+#print axioms restsOn_limit
 #print axioms verdict_none_lexMax
 #print axioms masked_row
 #print axioms feasible_masked
@@ -189,7 +190,10 @@ namespace TensorEngine.Core.Netsor
 #print axioms Prog.rows_converge
 #print axioms Prog.pivots
 #print axioms Prog.noKink
+#print axioms Expr.eval_gain
+#print axioms Prog.ev_gain
 #print axioms limitOps_sound
+#print axioms limitOps_gauge
 
 end TensorEngine.Core.Netsor
 

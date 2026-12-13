@@ -469,16 +469,25 @@ def test_the_cores_limit_premise_is_the_engines():
 
 
 @needs_core
-def test_the_limit_route_replaces_the_forward_premises_at_a_compiled_square_relu_layer():
+def test_the_limit_route_replaces_the_forward_premises_at_the_init_forward_row_of_a_square_relu_layer():
     forward = {assumptions.RANDOM_FORWARD_INDEPENDENCE.name, assumptions.VANISHING_Z_DOT.name}
+    law = assumptions.GAUSSIAN_INIT_DRAWS.name
     _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_relu"](), SGD))
-    report, = certificate.check([e], accept=certificate.DECIDED)
-    assert report.limit == ("W_h1", "b_h1")
-    for variable in ("sigma[W_h1]", "mu[W_h1]"):
-        premises = next(p for v, (_, p) in report.reads.items() if str(v) == variable)
-        assert assumptions.GAUSSIAN_INIT_DRAWS.name in premises and not forward & set(premises), variable
+    report, = certificate.check([e])
+    assert report.limit == ("W_h1", "b_h1") and not report.limit_why
+    assert not set(report.limit) & set(report.indep)
+    reads = {str(v): set(premises) for v, (_, premises) in report.reads.items()}
+    for variable in ("sigma[W_h1]", "mu[W_h1]", "mu[W_out]"):
+        assert variable in reads, variable
+    # sigma[W_h1] and mu[W_out] read the layer only through its forward scale; mu[W_h1] also reads its change calls
+    for variable in ("sigma[W_h1]", "mu[W_out]"):
+        assert law in reads[variable] and not forward & reads[variable], variable
+    assert forward <= reads["mu[W_h1]"] and law not in reads["mu[W_h1]"]
+    verdicts = {str(v): verdict for v, verdict in report.verdicts.items()}
+    assert "sigma[W_h1]" in verdicts and verdicts["sigma[W_h1]"] == "certified"
     _, (e,) = certificate.emit(lambda: derive_for(GRAPHS["mlp2_unitbias"](), SGD))
-    assert not certificate.check([e], accept=certificate.DECIDED)[0].limit
+    report, = certificate.check([e])
+    assert report.limit == () and report.limit_why == "b_out: a drawn readout bias"
 
 
 def test_the_cores_lookup_encodings_are_the_engines():
