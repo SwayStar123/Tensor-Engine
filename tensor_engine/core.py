@@ -215,6 +215,7 @@ def clear_cache() -> None:
     clock_reading.__wrapped__.cache_clear()
     encode_filter.cache_clear()
     _filter_report.cache_clear()
+    _step_bound.cache_clear()
 
 
 @lru_cache(maxsize=1 << 12)
@@ -500,6 +501,53 @@ def _filter_report(clocks, betas, filt):
     answer = filter_reply(tokens, clocks)
     if next(tokens, None) is not None:
         raise CoreError("time.filter: trailing reply")
+    return answer
+
+
+@dataclass(frozen=True)
+class StepBound:
+    """Whether a step's numerator is bounded by its denominator: (sum_k a_k x_k)^2 <= constant sum_k b_k x_k^2 for every
+    history. ``verdict``: ``bounded`` (with ``constant``), ``unsupported`` (a_lag != 0 = b_lag), ``growing`` (``ratios``:
+    a numerator ratio r and the denominator's rho with r^2 >= rho), ``undecided`` or ``pole``."""
+    verdict: str
+    constant: Fraction | None = None
+    lag: int | None = None
+    ratios: tuple[Fraction, Fraction] | None = None
+
+
+@verified(lambda betas, numerator, denominator: StepBound("undecided"))
+def step_bound(betas, numerator, denominator) -> StepBound:
+    """The step bound of two symbolic filters (numerator over denominator) at base betas in [0, 1)."""
+    return _step_bound(tuple(betas), numerator, denominator)
+
+
+@lru_cache(maxsize=4096)
+def _step_bound(betas, numerator, denominator):
+    if len(betas) != 2 or not all(0 <= b < 1 for b in betas):
+        raise ValueError(f"base betas {betas} are not in [0, 1)")
+    from .symbolic_betas import NotEvaluated
+    try:
+        filters = encode_filter(numerator), encode_filter(denominator)
+    except NotEvaluated:
+        return StepBound("undecided")
+    tokens = iter(ask(" ".join(["time.stepbound", _base_gaps(betas), *filters])).split())
+
+    def fraction():
+        return Fraction(int(next(tokens)), int(next(tokens)))
+
+    match verdict := next(tokens):
+        case "bounded":
+            answer = StepBound(verdict, constant=fraction())
+        case "unsupported":
+            answer = StepBound(verdict, lag=int(next(tokens)))
+        case "growing":
+            answer = StepBound(verdict, ratios=(fraction(), fraction()))
+        case "undecided" | "pole":
+            answer = StepBound(verdict)
+        case _:
+            raise CoreError(f"time.stepbound: unexpected reply {verdict!r}")
+    if next(tokens, None) is not None:
+        raise CoreError("time.stepbound: trailing reply")
     return answer
 
 

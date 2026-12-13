@@ -3333,9 +3333,16 @@ def check_betas(transform: Transform, betas: tuple[float, float], name: str) -> 
                                  f"{r} (a step reading {transform.name} rests on holds only there)")
     for numerator, denominator in transform.step_bounds(Gaps.betas()):
         bound = core.step_bound(tuple(betas), numerator, denominator)
-        if bound.verdict in ("unsupported", "growing"):     # undecided: the step's stated bound carries it
-            raise ValueError(f"param group {name!r}: betas {tuple(betas)}: {transform.name}'s step is not bounded "
-                             f"over the run (claim {STEP_BOUND.name}): {bound.witness}")
+        if bound.verdict == "unsupported":      # undecided: the step's stated bound carries it
+            witness = f"its numerator weighs lag {bound.lag}, which its second moment does not (one gradient there)"
+        elif bound.verdict == "growing":
+            r, rho = bound.ratios
+            witness = (f"a numerator ratio {float(r):.6g} with r^2 >= the second moment's {float(rho):.6g} (the "
+                       "gradient a_k / b_k at lag k)")
+        else:
+            continue
+        raise ValueError(f"param group {name!r}: betas {tuple(betas)}: {transform.name}'s step is unbounded over the "
+                         f"run (claim {STEP_BOUND.name}): {witness}")
 
 
 def executed_transforms() -> tuple[Transform, ...]:

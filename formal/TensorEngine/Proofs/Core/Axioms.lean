@@ -11,6 +11,7 @@ import TensorEngine.Proofs.Core.ReadsMask
 import TensorEngine.Proofs.Core.ReadsPull
 import TensorEngine.Proofs.Core.Separable
 import TensorEngine.Proofs.Core.Share
+import TensorEngine.Proofs.Core.StepBound
 import TensorEngine.Proofs.Core.Support
 import TensorEngine.Proofs.Core.Term
 import TensorEngine.Proofs.Core.Ties
@@ -138,6 +139,9 @@ namespace TensorEngine.Core.Time
 #print axioms Filter.report_moves
 #print axioms Filter.report_carried
 #print axioms Filter.ema_ratio
+#print axioms stepBound_bounded
+#print axioms stepBound_unsupported
+#print axioms stepBound_growing
 
 end TensorEngine.Core.Time
 
