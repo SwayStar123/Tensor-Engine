@@ -7,9 +7,8 @@ outside `primitives/` that name a kind (comparing an `.kind`, an alias of one or
 A hook is every public, non-dunder name of `Primitive` or of any class in a registered kind's MRO (the kind classes,
 their bases and their mixins) except: the annotation-only declarations of `Primitive` (assumes, sums, rule_set, ...),
 which every new kind sets; a kind's own builders (a static method it lists in `builders`, taking the graph first, which
-`Graph` installs); `defn` (the target);
-`claims` (the registry tying rules to Lean claims); `conformance_case` (every primitive has one). A new kind declares
-those plus its `defn`; everything else comes from the Defn or refuses.
+`Graph` installs); `defn` (the target); `claims` (the registry tying rules to Lean claims); `conformance_case` (every
+primitive has one). A new kind declares those plus its `defn`; everything else comes from the Defn or refuses.
 No registered primitive has an instance attribute (`tests/primitive_leaks.py` resets them before each test)."""
 import ast
 import inspect
