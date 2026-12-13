@@ -23,14 +23,19 @@ lemma pop_withInput (h : ∀ k < K, ∀ u, (P.withInput φ').input k u (P.pop k)
     ∀ k ≤ K, (P.withInput φ').pop k = P.pop k := by
   intro k
   induction k with
-  | zero => intro _; rfl
+  | zero =>
+    intro _
+    simp only [Program.pop, Program.evolve]
+    rfl
   | succ k ih =>
     intro hk
     have hold := ih (by omega)
     have hg := h k (by omega)
     simp only [Program.pop, Program.evolve] at hold ⊢
     rw [hold]
-    trace_state
-    sorry
+    have hg' : ∀ u, (P.withInput φ').input k u (P.evolve 1 1 P.input (fun {k} μ t => P.popScalars μ t) k).θ =
+        P.input k u (P.evolve 1 1 P.input (fun {k} μ t => P.popScalars μ t) k).θ := hg
+    simp only [hg']
+    rfl
 
 end TensorEngine.BorelFeedback
