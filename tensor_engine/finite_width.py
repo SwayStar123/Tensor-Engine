@@ -22,7 +22,7 @@ from typing import ClassVar, NamedTuple
 from . import crossover, primitives, provenance
 from .assumptions import Stated
 from .claims import SIGN_UPDATE_COHERENCE
-from .constants import program_moments
+from .constants import MOMENT_TOLERANCE, moment_midpoint
 from .crossover import BaseCount, Crossover
 from .effective_positions import EffectivePositions, routed
 from .errors import DerivationError, OpenBranchConstants, StraddledCrossover
@@ -43,34 +43,22 @@ UNDECLARED = Stated("P_eff undeclared", "no input law (P_eff) is declared for th
                     "sign-coherence crossover is unlocated, so the rows resting on its update are undetermined")
 
 
-def _damped_moments(u: float) -> tuple[float, float, float]:
-    """Change half-normal variable to x = u (exp(h(z)) - 1), so F = 1 - exp(-h) needs no reciprocal
-    (the core has no tail bound for 1/(|z| + u)). Weight by x' exp((z² - x²)/2).
-    For a = 2^e <= u the lower dyadic scale and n = max(0, -e), h = z/max(1,a) + 0.7 n tanh z
-    increases from 0 to infinity. For z >= 3, x >= z: exp(t) >= 1 + t and 0.7 tanh 3 > log 2,
-    so for a < 1, x >= a (2^n exp(z) - 1). Thus z² - x² <= 9 everywhere: write the exponent as
-    9/2 - |(9 + x² - z²)/2| to expose its upper bound to the core."""
-    from .gauss_quad import Program, rms_range
-    low, high = rms_range(u)
-    e = floor_log2(low)
-    n, scale = max(0, -e), 2 ** max(0, e)
-    # Normalise u below 1 and F above it: the core's precision is absolute.
-    box = ((low * 2 ** n, high * 2 ** n),)
+def _damped_bounds(u: float) -> tuple[tuple[Fraction, Fraction], ...]:
+    """The core reads Z F, F² and (Z F)² together. Scale F up by a power of two for large damping:
+    the core's precision is absolute, and F is of order 1/u there."""
+    from .gauss_quad import MAX_SHIFT, Program, expectations, rms_range
+    box = rms_range(u)
+    unit = 2 ** max(0, floor_log2(box[0]))
     b = Program()
-    z = b.abs(b.var())
-    h = b.scaled(Fraction(1, scale), z)
-    if n:
-        h = b.add(h, b.scaled(Fraction(7 * n, 10), b.tanh(z)))
-    one = b.rat(1)
-    x = b.mul(b.param(0), b.scaled(Fraction(1, 2 ** n), b.sub(b.exp(h), one)))
-    f = b.scaled(scale, b.sub(one, b.exp(b.neg(b.abs(h)))))
-    cap = b.rat(Fraction(9, 2))
-    gap = b.add(cap, b.scaled(Fraction(1, 2), b.sub(b.sq(x), b.sq(z))))
-    weight = b.mul(b.derivative(x, z), b.exp(b.add(cap, b.neg(b.abs(gap)))))
-    xf = b.mul(x, f)
-    slots = [b.mul(weight, v) for v in (xf, b.sq(f), b.sq(xf))]
-    m1, m2, m3 = program_moments(f"sign action at damping u = {u:g}", b, slots, box)
-    return m1 / scale, m2 / scale ** 2, m3 / scale ** 2
+    z = b.var()
+    f = b.mul(z, b.inv(b.add(b.abs(z), b.param(0))))
+    if unit > 1:
+        f = b.scaled(unit, f)
+    zf = b.mul(z, f)
+    slots = (zf, b.sq(f), b.sq(zf))
+    scale = min(2 ** MAX_SHIFT, 1 / u)  # resolve the transition at zero as finely as the grid allows
+    bounds = expectations(b, slots, scale, tolerance=MOMENT_TOLERANCE, box=(box,))
+    return tuple((lo / s, hi / s) for (lo, hi), s in zip(bounds, (unit, unit ** 2, unit ** 2), strict=True))
 
 
 class Onsets(NamedTuple):
@@ -101,7 +89,8 @@ class SignAction:
         """(m1, m2, m3) = (E[Z F], E[F^2], E[Z^2 F^2])."""
         if self.damping == 0:
             return math.sqrt(2 / math.pi), 1.0, 1.0
-        return _damped_moments(self.damping)
+        return tuple(moment_midpoint(f"sign action m{i} at damping u = {self.damping:g}", bounds)
+                     for i, bounds in enumerate(_damped_bounds(self.damping), 1))
 
     @property
     def coherent(self) -> float:

@@ -478,6 +478,63 @@ lemma inv_bound {x : ℝ} {m u : ℕ} (hm : 0 < m) (z : ℝ) (hx : lb m u z ≤ 
   rw [lb, mul_inv, Real.exp_neg, inv_inv]
   exact mul_le_mul_of_nonneg_right hi.2 (Real.exp_pos _).le
 
+private lemma mem_int_point (i : ℤ) : Ival.Mem ⟨i, i⟩ (i / 2 ^ P) := ⟨le_rfl, le_rfl⟩
+
+lemma GrowRel.absLo {F : ℝ → RJ} {A : Grow} (h : GrowRel F A) (z : ℝ) :
+    (A.absLo : ℝ) / 2 ^ P ≤ |(F z).v| := by
+  have hp := Ival.two_pow_pos P
+  rw [Grow.absLo, div_le_iff₀ hp]
+  push_cast
+  have hz := mul_nonneg (abs_nonneg (F z).v) hp.le
+  refine max_le hz (max_le ?_ ?_)
+  · cases e : A.lo with
+    | none => simp
+    | some i => exact (div_le_iff₀ hp).mp ((h.sides.lo_le i e z).trans (le_abs_self _))
+  · cases e : A.up with
+    | none => simp
+    | some i =>
+      apply (div_le_iff₀ hp).mp
+      rw [neg_div]
+      exact (neg_le_neg (h.sides.le_up i e z)).trans (neg_le_abs _)
+
+lemma GrowRel.mulLo {F G : ℝ → RJ} {A B : Grow} (ha : GrowRel F A) (hb : GrowRel G B)
+    (t : ℤ) (e : A.mulLo B = some t) (z : ℝ) : (t : ℝ) / 2 ^ P ≤ (F z).v * (G z).v := by
+  obtain ⟨i, hi, e⟩ := Option.bind_eq_some_iff.mp e
+  obtain ⟨j, hj, e⟩ := Option.bind_eq_some_iff.mp e
+  split at e
+  · rename_i h
+    obtain rfl := Option.some_inj.mp e
+    apply (Ival.mem_mul (mem_int_point i) (mem_int_point j)).1.trans
+    have h₁ := ha.sides.lo_le i hi z
+    exact mul_le_mul h₁ (hb.sides.lo_le j hj z)
+      (div_nonneg (by exact_mod_cast h.2) (Ival.two_pow_pos P).le)
+      ((div_nonneg (by exact_mod_cast h.1) (Ival.two_pow_pos P).le).trans h₁)
+  · cases e
+
+lemma GrowRel.expLo {F : ℝ → RJ} {A : Grow} (h : GrowRel F A) (z : ℝ) :
+    (A.expLo : ℝ) / 2 ^ P ≤ Real.exp (F z).v := by
+  unfold Grow.expLo
+  split
+  · simpa using (Real.exp_pos (F z).v).le
+  · rename_i i hi
+    apply (Ival.mem_exp (mem_int_point (min i 0))).1.trans
+    exact Real.exp_le_exp.mpr ((div_le_div_of_nonneg_right (Int.cast_le.mpr (min_le_left i 0))
+      (Ival.two_pow_pos P).le).trans (h.sides.lo_le i hi z))
+
+lemma GrowRel.positive {F : ℝ → RJ} {A : Grow} (h : GrowRel F A) : LowRel F A.positive := by
+  unfold Grow.positive
+  split
+  · rename_i i hi
+    split
+    · rename_i hp
+      intro m u e
+      obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some_inj.mp e)
+      refine ⟨by omega, fun z => ?_⟩
+      have he : (i.toNat : ℝ) = i := by exact_mod_cast Int.toNat_of_nonneg hp.le
+      simpa [lb, he] using h.sides.lo_le i hi z
+    · exact h.sides.lower
+  · exact h.sides.lower
+
 lemma grow_sound {box : List Ival} {ρ : ℕ → ℝ} (hρ : InBox box ρ) {v : ℕ × ℕ} (hv : ∀ z, |z| ≤ gb v.1 v.2 z) :
     Ops.Sound GrowRel (jetOps ρ) (growOps box v) where
   rat q := ofIval_rel fun _ => Ival.mem_rat q
@@ -518,7 +575,7 @@ lemma grow_sound {box : List Ival} {ρ : ℕ → ℝ} (hρ : InBox box ρ) {v : 
     (fun c₁ r₁ c₂ r₂ w z h h₁ h₂ => by
       rw [abs_mul]
       exact (mul_le_mul h₁ h₂ (abs_nonneg _) ((abs_nonneg _).trans h₁)).trans (ab_mul h z)) (fun _ => rfl) (by
-      refine ⟨by simp, by simp, fun m u e => ?_⟩
+      refine ⟨ha.mulLo hb, by simp, fun m u e => ?_⟩
       obtain ⟨⟨i, r⟩, hi, e⟩ := Option.bind_eq_some_iff.mp e
       obtain ⟨⟨j, s⟩, hj, he⟩ := Option.bind_eq_some_iff.mp e
       refine lower_rel (fun _ => Ival.mem_mul (mem_point i) (mem_point j)) (fun z => ?_) m u he
@@ -540,7 +597,7 @@ lemma grow_sound {box : List Ival} {ρ : ℕ → ℝ} (hρ : InBox box ρ) {v : 
     · obtain ⟨i, hi, rfl⟩ := Option.map_eq_some_iff.mp e
       rw [Int.cast_neg, neg_div]
       exact neg_le_neg (ha.sides.lo_le i hi z))
-  sq ha := lift1_rel ha (fun _ _ => Ival.mem_sq) (fun _ => rfl) (ofBound_rel (fun m u h z => by
+  sq {a A} ha := lift1_rel ha (fun _ _ => Ival.mem_sq) (fun _ => rfl) (ofBound_rel (fun m u h z => by
     obtain ⟨⟨m', u'⟩, h', he⟩ := Option.map_eq_some_iff.mp h
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj he
     have h₁ := ha.bound m' u' h' z
@@ -548,7 +605,12 @@ lemma grow_sound {box : List Ival} {ρ : ℕ → ℝ} (hρ : InBox box ρ) {v : 
     rw [abs_pow, pow_two]
     refine (mul_le_mul h₁ h₁ (abs_nonneg _) (gb_nonneg _ _ _)).trans ?_
     simpa only [two_mul] using gb_mul m' u' m' u' z) (by
-    constructor <;> simp [jetOps, LowRel, sq_nonneg]))
+    refine ⟨fun t e z => ?_, by simp, by simp [LowRel]⟩
+    obtain rfl := Option.some_inj.mp e
+    refine (Ival.mem_sq (mem_int_point A.absLo)).1.trans (sq_le_sq.mpr ?_)
+    have h0 : (0 : ℝ) ≤ A.absLo := by exact_mod_cast (show 0 ≤ A.absLo from le_max_left _ _)
+    rw [abs_of_nonneg (div_nonneg h0 (Ival.two_pow_pos P).le)]
+    exact ha.absLo z))
   inv {a A B} ha hB := by
     simp only [growOps] at hB
     split at hB
@@ -557,7 +619,7 @@ lemma grow_sound {box : List Ival} {ρ : ℕ → ℝ} (hρ : InBox box ρ) {v : 
         Option.some_inj] at hB
       exact ⟨_, rfl, hB ▸ ofIval_rel fun z => Ival.mem_inv (ha.cst I hI z) hok⟩
     · obtain ⟨⟨m, u⟩, he, rfl⟩ := Option.map_eq_some_iff.mp hB
-      obtain ⟨hp, hl⟩ := ha.sides.lower m u he
+      obtain ⟨hp, hl⟩ := ha.positive m u he
       refine ⟨_, rfl, ofBound_rel (fun n r h z => ?_) (by constructor <;> simp [LowRel])⟩
       obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some_inj.mp h)
       exact inv_bound hp z (hl z)
@@ -581,20 +643,19 @@ lemma grow_sound {box : List Ival} {ρ : ℕ → ℝ} (hρ : InBox box ρ) {v : 
         _ ≤ _ := mul_le_mul hs.2 (Real.exp_le_exp.mpr (mul_le_mul_of_nonneg_right (rate_half u') (abs_nonneg z)))
             (Real.exp_pos _).le ((Real.sqrt_nonneg _).trans hs.2)
     · obtain ⟨i, hi, rfl⟩ := Option.map_eq_some_iff.mp e
-      exact (Real.sqrt_le_sqrt (ha.sides.le_up i hi z)).trans (Ival.mem_sqrt
-        (show Ival.Mem ⟨i, i⟩ (i / 2 ^ P) from ⟨le_rfl, le_rfl⟩)).2
+      exact (Real.sqrt_le_sqrt (ha.sides.le_up i hi z)).trans (Ival.mem_sqrt (mem_int_point i)).2
     · obtain ⟨⟨n, r⟩, hn, he⟩ := Option.bind_eq_some_iff.mp e
       exact lower_rel (fun _ => Ival.mem_sqrt (mem_point n)) (fun z =>
         (sqrt_lb n r z).trans (Real.sqrt_le_sqrt ((ha.sides.lower n r hn).2 z))) m u he
   exp {a A} ha := by
     refine lift1_rel ha (fun _ _ => Ival.mem_exp) (fun _ => rfl)
-      (ofBound_rel (fun m u h z => ?_) ⟨by simp [jetOps, RJ.comp, (Real.exp_pos _).le], by simp, ?_⟩)
+      (ofBound_rel (fun m u h z => ?_) ⟨fun t e => Option.some_inj.mp e ▸ ha.expLo, by simp, ?_⟩)
     · simp only [jetOps, RJ.comp, abs_of_pos (Real.exp_pos _)]
       unfold Grow.expBound at h
       split at h
       · rename_i t ht
         obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some_inj.mp h)
-        have hE := Ival.mem_exp (show Ival.Mem ⟨t, t⟩ (t / 2 ^ P) from ⟨le_rfl, le_rfl⟩)
+        have hE := Ival.mem_exp (mem_int_point t)
         simp only [gb, toNat_hi hE (Real.exp_pos _).le, Nat.cast_zero, zero_div, zero_mul,
           Real.exp_zero, mul_one]
         exact (Real.exp_le_exp.mpr (ha.sides.le_up t ht z)).trans hE.2
@@ -635,9 +696,12 @@ lemma grow_sound {box : List Ival} {ρ : ℕ → ℝ} (hρ : InBox box ρ) {v : 
       exact (Ival.abs_softplusR_le (a z).v).trans (by linarith [ha.aff c' r' h' z])
   abs ha hB := by
     refine ⟨_, rfl, Option.some_inj.mp hB ▸ lift1_rel ha (fun _ _ => Ival.mem_abs) (fun _ => rfl)
-      ⟨by simp, fun m u h z => ?_, fun c r h z => ?_, by simp [RJ.comp], by simp, by simp [LowRel]⟩⟩
+      ⟨by simp, fun m u h z => ?_, fun c r h z => ?_, fun t e => Option.some_inj.mp e ▸ ha.absLo,
+        by simp, fun m u e => ?_⟩⟩
     · simpa only [RJ.comp, abs_abs] using ha.bound m u h z
     · simpa only [RJ.comp, abs_abs] using ha.aff c r h z
+    · obtain ⟨hp, hl⟩ := ha.sides.lower m u e
+      exact ⟨hp, fun z => (hl z).trans (le_abs_self _)⟩
   sign ha hB := ⟨_, rfl, Option.some_inj.mp hB ▸ lift1_rel ha (fun _ _ => Ival.mem_sign) (fun _ => rfl)
     (unit_rel fun _ => abs_sign_le_one _)⟩
 

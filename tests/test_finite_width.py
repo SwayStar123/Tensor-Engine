@@ -92,12 +92,12 @@ def test_onsets_invert_the_two_term_law():
     assert 1 - secant(a, n * (1 - step), n * (1 + step)) == pytest.approx(tol, rel=1e-6)
 
 
-def test_a_damped_first_adam_step_reads_p300_10(monkeypatch):
-    """u = eps / sqrt(Var G) > 0: A^2 = n D + n (n - 1) C from (10)'s moments. The changed-variable program's
-    enclosures contain the direct integrals, and the step reads their midpoints."""
-    from tests.quadrature import certified_reads
-    bounds = certified_reads(monkeypatch)
-    u, p = 0.5, 170.5
+@pytest.mark.parametrize("u", [0.5, 1e6])
+def test_a_damped_first_adam_step_reads_p300_10(u):
+    """The program encloses (10)'s direct integrals, including after scaling F back down for large u.
+    The step uses the midpoints in n D + n (n - 1) C."""
+    p = 170.5
+    bounds = fw._damped_bounds(u)
     a = law(p, u)
 
     def mean(f):
@@ -112,11 +112,15 @@ def test_a_damped_first_adam_step_reads_p300_10(monkeypatch):
     for n in (4, 300, 5000):
         assert a.action_sq(n) == pytest.approx(n * d + n * (n - 1) * c, rel=1e-10)
     assert a.meeting == pytest.approx((d - c) / c, rel=1e-10)
-    assert law(p, 1e-9).meeting == pytest.approx(law(p).meeting, rel=1e-7)
+
+
+def test_sign_action_refuses_uncertified_damping_and_has_no_meeting_without_overlap():
+    with pytest.raises(DerivationError, match="wider than"):
+        law(170.5, 1e-9).meeting
     free = fw.SignAction(declared(math.inf, "no overlap"))
     assert free.meeting == math.inf and free.deficit(10 ** 9) == 0.5 and secant(free, 4, 64) == pytest.approx(0.5)
     with pytest.raises(ValueError, match="damping"):
-        law(p, -1.0)
+        law(170.5, -1.0)
 
 
 def head(base_uses=200, **counts):

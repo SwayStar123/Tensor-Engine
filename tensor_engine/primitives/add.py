@@ -156,9 +156,6 @@ class Add(BaseValue, InitRows, Primitive):
     def constants(self, op, step):
         return step.constants[0] + step.constants[1]
 
-    def scalar_program(self, op, b, xs, ctx):
-        return b.add(*xs)
-
     def scalar_function(self, op):
         return ()
 

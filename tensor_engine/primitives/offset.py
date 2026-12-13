@@ -114,9 +114,6 @@ class Offset(ConditionalMean, Primitive):
     def added_table(self, op):
         return op.attrs.get("table")
 
-    def scalar_program(self, op, b, xs, ctx):
-        return b.add(xs[0], b.rat(_constant(op)))
-
     def scalar_function(self, op):
         return () if "value" in op.attrs else None        # a scalar c, not a table
 

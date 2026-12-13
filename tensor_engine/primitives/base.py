@@ -83,14 +83,9 @@ from ..param_geometry import is_lookup_input
 from ..physical_layout import factors
 
 if TYPE_CHECKING:
-    import torch
-
-    from ..assumptions import NotDerived
-    from ..crossover import BaseCount
     from ..defn.term import Defn
     from ..effective_positions import EffectivePositions
-    from ..gauss_quad import Program
-    from ..graph import CountExpr, Graph, Op, Tensor
+    from ..graph import CountExpr, Dim, Graph, Op, Tensor
     from ..provenance import Parity
     from ..solve import Derivation
 
@@ -1131,10 +1126,6 @@ class Primitive:
         executed pullback included); None where no exact expansion is stated.
         Top: no exact expansion; its readers refuse."""
         return None
-
-    def scalar_program(self, op: Op, b: Program, xs: list[int], ctx) -> int:
-        """For a `scalar_function` op, append its forward map to the Gaussian program b and return its slot."""
-        raise NotImplementedError(self.kind)
 
     def scalar_function(self, op: Op) -> tuple[float, ...] | None:
         """If the output is one fixed scalar function of the inputs' entries at the same place, the same at every place

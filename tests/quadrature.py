@@ -1,4 +1,4 @@
-"""Gaussian quadrature references and certified engine reads."""
+"""Gauss-Hermite quadrature for the Gaussian expectations the tests compute (probabilists' weight exp(-x²/2))."""
 import math
 
 import numpy as np
@@ -34,18 +34,3 @@ def gauss_pair_avg(f, a, c, b, nodes=60):
     alpha = c / math.sqrt(a) if a > 1e-14 else 0.0
     u2 = alpha * z0 + math.sqrt(max(b - alpha ** 2, 0.0)) * z1
     return float(np.sum(w2 * f(u, u2)))
-
-
-def certified_reads(monkeypatch):
-    """Record the core's enclosures in request order, before midpoint and scale conversion."""
-    from tensor_engine import gauss_quad
-    request = gauss_quad.expectations
-    bounds = []
-
-    def record(*args, **kwargs):
-        result = request(*args, **kwargs)
-        bounds.extend(result)
-        return result
-
-    monkeypatch.setattr(gauss_quad, "expectations", record)
-    return bounds

@@ -117,9 +117,6 @@ class StopGradient(BaseValue, Primitive):
     def lipschitz(self, op, xs, weight, ctx):
         return scaled(xs[0])                          # the identity forward
 
-    def scalar_program(self, op, b, xs, ctx):
-        return xs[0]
-
     def scalar_function(self, op):
         return ()
 

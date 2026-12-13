@@ -73,30 +73,6 @@ def test_zero_input_derivative_constants_match_executed_autograd(fn):
     assert constants.act_derivative_abs(fn, 0.0) == pytest.approx(expected)
 
 
-def test_scalar_map_reads_the_certified_one_dimensional_moments(monkeypatch):
-    """F(x) = x(x + 2): the core encloses the known second moment, mean and reflected product; the init pass
-    reads their midpoints. Without the core the same request refuses."""
-    from tensor_engine import Graph, core
-    from tensor_engine.scalar_maps import ScalarMap
-    from tests.quadrature import certified_reads
-    graph = Graph()
-    x = graph.input("x", graph.dim("n"), encoding="dense")
-    graph.mul(x, graph.offset(graph.stop_gradient(x), "shift", value=2))
-    scalar = ScalarMap(x, tuple(graph.ops))
-    bounds = certified_reads(monkeypatch)
-    for rho, exact in [(0, 1), (-1, -1)]:
-        bounds.clear()
-        rms, corr = scalar.moments((1.0, rho), None, lambda o: 1.0)
-        (a, b), (c, d) = bounds
-        assert a <= 7 <= b and c <= exact <= d
-        ms, other = float((a + b) / 2), float((c + d) / 2)
-        assert rms == math.sqrt(ms)
-        assert corr == (other ** 2 if rho == 0 else other) / ms
-    monkeypatch.setattr(core, "available", lambda: False)
-    with pytest.raises(DerivationError, match="no certified Gaussian expectation"):
-        scalar.moments((1.0, 0.0), None, lambda o: 1.0)
-
-
 # ----- gaussian_mean / act_rms: composite Gauss-Legendre, accurate at every input scale -------------------------------
 
 
