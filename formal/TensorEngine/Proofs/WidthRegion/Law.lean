@@ -204,7 +204,33 @@ lemma secondUse_eq (ha : 0 < a) (hb : 0 < b) (h : ℝ → ℝ) (ω : Fin a × Fi
   rw [hD, Real.sqrt_div (Nat.cast_nonneg a)]
   have hsa2 : √(a : ℝ) * √(a : ℝ) = a := Real.mul_self_sqrt (Nat.cast_nonneg a)
   field_simp
-  trace_state
+  rw [Real.sq_sqrt (Nat.cast_nonneg a)]
+  ring
+
+
+/-- The exact two-use law: g is standard, and given g the vector y is γ D(g) 1 + √V(g) (z - mean z), z fresh. -/
+theorem two_use_law (ha : 0 < a) (hb : 0 < b) {h : ℝ → ℝ} (hh : Measurable h) :
+    (stdG (Fin a × Fin b)).map (fun ω => (firstUse b ω, secondUse h ω)) =
+      ((stdPi a).prod (stdPi b)).map (fun p => (p.1, mixture h p.1 p.2)) := by
+  let F : (Fin a → ℝ) × (Fin a × Fin b → ℝ) → (Fin a → ℝ) × (Fin b → ℝ) := fun p =>
+    (p.1, fun j => √((a : ℝ) / b) * meanProd h p.1 + (∑ i, h (p.1 i) * p.2 (i, j)) / √(a : ℝ))
+  have hF : Measurable F := by
+    unfold F meanProd
+    fun_prop
+  have hsplit : (fun ω => (firstUse b ω, secondUse h ω)) =
+      F ∘ fun ω => (firstUse b ω, rowPerp b ω) := by
+    funext ω
+    exact Prod.ext rfl (funext fun j => secondUse_eq ha hb h ω j)
+  have hΦ : (stdG (Fin a × Fin b)).map (fun ω => (firstUse b ω, rowPerp b ω)) =
+      (stdPi a).prod ((stdG (Fin a × Fin b)).map (rowPerp b)) := by
+    rw [← firstUse_law hb]
+    exact (indep_first_perp hb).map_prod_eq_prod_map_map measurable_firstUse.aemeasurable
+      measurable_rowPerp.aemeasurable
+  rw [hsplit, ← Measure.map_map hF (measurable_firstUse.prodMk measurable_rowPerp), hΦ]
+  have hF' : Measurable (fun p : (Fin a → ℝ) × (Fin b → ℝ) => (p.1, mixture h p.1 p.2)) := by
+    unfold mixture meanProd meanSq
+    fun_prop
+  refine map_prod_congr (stdPi a) _ _ hF hF' fun g => ?_
   sorry
 
 end TensorEngine.WidthRegion
