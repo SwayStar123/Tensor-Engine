@@ -214,8 +214,8 @@ def test_fold_dedup_does_not_change_the_fresh_verdict(name, monkeypatch):
 
 
 def test_a_passed_state_serves_another_model_and_a_changed_state_is_checked_afresh(monkeypatch):
-    """`Traced.passed`: a second build of the passed state (other parameter values) skips the trace and fold check; one
-    whose buffer differs (planted: a forward the fresh check refuses) is checked afresh and refused."""
+    """`Traced.passed`: a second build of the passed state (other parameter values) tracing alike skips the fold check;
+    one whose buffer differs (planted: a forward the fresh check refuses) is checked afresh and refused."""
     traced, _ = _stack()
     first = Stack(*SCALE.values())
     traced.check_forward(first, SCALE)
@@ -233,8 +233,8 @@ def test_a_passed_state_serves_another_model_and_a_changed_state_is_checked_afre
 
 
 def test_a_passed_state_still_refuses_a_hook_of_the_model_it_serves(monkeypatch):
-    """`Traced.passed` skips the trace, not the per-model checks: a second build of the passed state with a hook is
-    refused without a trace, as the fresh check refuses it."""
+    """`Traced.passed` skips the fold check, not the per-model checks: a second build of the passed state with a hook
+    is refused without it, as the fresh check refuses it."""
     traced, _ = _stack()
     traced.check_forward(Stack(*SCALE.values()), SCALE)
     model = Stack(*SCALE.values())
@@ -330,3 +330,45 @@ def test_a_patched_library_method_moves_the_digest(monkeypatch):
     before = frontend._forward_state(model)
     monkeypatch.setattr(nn.Linear, "forward", lambda self, x: 2 * x)
     assert frontend._forward_state(model) != before
+
+
+class Signed(nn.Module):
+    """A forward baking in its first weight's sign as a gain (2 where positive, else 1), positive in every traced
+    build."""
+
+    def __init__(self, width, depth):
+        super().__init__()
+        self.inp, self.head = nn.Linear(8, width), nn.Linear(width, 8)
+        with torch.no_grad():
+            self.inp.weight[0, 0] = 1.0
+
+    def forward(self, x):
+        gain = 2.0 if float(list(self.parameters())[0][0, 0]) > 0 else 1.0
+        return self.head(self.inp(x) * gain)
+
+
+def test_a_passed_state_is_not_served_to_a_build_whose_trace_differs(monkeypatch):
+    """Planted: a second build of the passed state whose weight's sign changes the gain its trace bakes in is checked
+    afresh and refused, as the fresh check refuses it; clean: one of the same sign passes from the cache."""
+    traced = trace(Signed, lambda _: (torch.randn(4, 8),), None, {"x": "BF"}, axes={"width": (8, 16), "depth": (1, 2)})
+    scale = {"width": 16, "depth": 1}
+    traced.check_forward(Signed(16, 1), scale)
+    clean, planted = Signed(16, 1), Signed(16, 1)
+    with torch.no_grad():
+        planted.inp.weight[0, 0] = -1.0
+    calls = []
+    checked_blocks = frontend.Traced._checked_blocks
+    monkeypatch.setattr(frontend.Traced, "_checked_blocks", lambda self, *args: calls.append(args) or
+                        checked_blocks(self, *args))
+    verdicts = [_verdict_at(traced, model, scale) for model in (clean, planted)]
+    traced.passed.clear()
+    assert verdicts[0] is None and len(calls) == 1
+    assert verdicts[1] is not None and verdicts[1] == _verdict_at(traced, planted, scale)
+
+
+def _verdict_at(traced, model, scale) -> str | None:
+    try:
+        traced.check_forward(model, scale)
+    except FrontendError as error:
+        return str(error)
+    return None

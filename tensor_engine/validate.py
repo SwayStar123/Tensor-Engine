@@ -105,9 +105,9 @@ from .torch_model import AxisRatios, GraphModel, Shape, _Params, _measuring_para
 from .torch_ops import selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
 from .forward_check import qualified
-from .frontend import (_MULTIPLIERS, _canonical, _symbolic_trace, canonical_graph, child_path, generator_fingerprint,
-                       graph_reads, input_signature, node_block, original_parameter_name, stack_member, stack_stream,
-                       stream_inputs, tensor_layout, trace, trace_form)
+from .frontend import (_MULTIPLIERS, _canonical, _symbolic_trace, canonical_graph, child_path, fetched,
+                       generator_fingerprint, graph_reads, input_signature, node_block, original_parameter_name,
+                       stack_member, stack_stream, stream_inputs, tensor_layout, trace, trace_form)
 from .fused_reference import module_call, module_parameters, reference
 from .fx_ops import VARYING_READS
 
@@ -3316,43 +3316,41 @@ class _Carried:
     model: torch.nn.Module
     graphs: tuple            # canonical (eval, training)
     forms: tuple             # the raw traces' `trace_form`s
-    targets: frozenset       # what the raw and canonical graphs fetch or call
+    targets: frozenset       # `fetched` of the raw and canonical graphs
     reads: tuple             # `graph_reads` of ``targets``
     signature: tuple         # `input_signature`
 
 
 class _Carrier:
-    """A measured size's traced build, run in place of a later seed's fresh build. Each seed's forward is traced
-    afresh; where both traces equal the carrier's (`frontend.trace_form`) on inputs of its signature, and the graphs
-    read the same of either build (`frontend.graph_reads`; parameters' entries aside), the seed's parameters and
-    buffers are loaded into the carrier and its canonical graphs reused. Held only where canonicalising drew no random
-    number and decided no rewrite on an input's or parameter's value (`fx_ops.decided_on`), so that it would rewrite
-    an equal trace alike."""
+    """A measured size's traced build, its canonical graphs reused for a later seed whose two traces, input signature
+    and graph reads (parameters' entries aside) equal its own, with that seed's tensors loaded."""
 
     def __init__(self, traced, base_structure: Mapping):
         self.traced, self.base_structure, self.held = traced, base_structure, None
 
     def graphs(self, model, inputs: tuple, what: str) -> tuple:
         """(the build to measure, its canonical eval graph, its training graph) for ``model`` set up and initialised,
-        each graph's nodes checked to be the traced build's (`_corresponds`)."""
+        each graph's nodes checked to be the traced build's (`_corresponds`). Held only where canonicalising drew no
+        random number and decided no rewrite on an input's or parameter's value (`fx_ops.decided_on`)."""
         held, signature, drawn = self.held, input_signature(inputs), generator_fingerprint()
         raws = []
         for training in (False, True):      # a forward reading ``self.training`` traces per mode
             self._mode(model, training)
             raws.append(_symbolic_trace(model, inputs, use_export=self.traced.use_export))
         forms = tuple(map(trace_form, raws))
-        self._mode(model, False)            # read, and returned, in eval mode
+        self._mode(model, False)            # read in eval mode
         if held is not None and signature is not None and (signature, forms) == (held.signature, held.forms) \
                 and graph_reads(model, held.targets) == held.reads and self._loaded(model):
             return held.model, *held.graphs
-        traced_targets = _fetched(raws)
+        traced_targets = fetched(raws)
         for training, raw in zip((False, True), raws):     # rewritten in place in its mode, eval first as traced
-            self._mode(model, training)
+            if training:
+                self._mode(model, True)
             _canonical(raw, model, inputs)
             _corresponds(_node_layout(raw, self.traced.stack_outside)[1], self.base_structure,
                          f"{what}, {'training' if training else 'eval'} mode")
         self._mode(model, False)
-        targets = traced_targets | _fetched(raws)
+        targets = traced_targets | fetched(raws)
         reads = graph_reads(model, targets)
         self.held = _Carried(model, tuple(raws), forms, targets, reads, signature) if (
             signature is not None and reads is not None and drawn == generator_fingerprint()
@@ -3363,9 +3361,8 @@ class _Carrier:
         self.traced.hold_modes(model.train(training))
 
     def _loaded(self, model) -> bool:
-        """Load ``model``'s parameters and buffers into the carrier (refused unless named, laid out and shared alike:
-        `tensor_layout`), gradients cleared: whether its graphs then read of it what they read at its trace (a constant
-        or a module's state a run changed: not)."""
+        """Load ``model``'s tensors into the carrier, in eval mode, gradients cleared, if laid out and shared alike
+        (`tensor_layout`): whether its graphs then read of it what they read at its trace."""
         carrier = self.held.model
         self._mode(carrier, False)
         if tensor_layout(carrier) != tensor_layout(model):
@@ -3374,13 +3371,8 @@ class _Carrier:
             for own, fresh in zip([*carrier.parameters(), *carrier.buffers()], [*model.parameters(), *model.buffers()]):
                 own.copy_(fresh)
                 own.grad = None
+        # False: a constant or module state a run changed; `graphs` then replaces the overwritten carrier
         return graph_reads(carrier, self.held.targets) == self.held.reads
-
-
-def _fetched(graphs) -> frozenset:
-    """The (op, target) of every attribute ``graphs`` fetch or module they call."""
-    return frozenset((node.op, node.target) for graph in graphs for node in graph.graph.nodes
-                     if node.op in ("get_attr", "call_module"))
 
 
 def _module_measure(build: Callable, example: Callable, traced, d: Derivation, rules, optimizer, axis: str, ratios,

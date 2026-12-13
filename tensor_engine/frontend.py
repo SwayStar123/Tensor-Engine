@@ -768,7 +768,8 @@ class Traced:
     # target module -> the scale its forward was checked at (`check_forward`; setup's own parametrizations come after)
     checked: weakref.WeakKeyDictionary = field(default_factory=weakref.WeakKeyDictionary, init=False, repr=False,
                                                compare=False)
-    # (scale, `_forward_state`) -> the executed blocks of the targets passed there (the check reads no parameter value)
+    # (scale, `_forward_state`) -> [(the check's trace's `trace_form`, its `graph_reads`, its inputs' `_state_of`, the
+    # executed blocks)] of the targets passed there
     passed: dict = field(default_factory=dict, init=False, repr=False, compare=False)
     # engine name -> (the base build's value before any forward, each axis' extent: fixed, a graph dim's name, or None
     # growing as no dim) of each module buffer the graph loads from outside every stack
@@ -960,9 +961,9 @@ class Traced:
         operations and wiring, every registered block run once (`forward_check.check`), and every value the trace's
         builder consumes continuing the probes' power laws on the target folded to one block per stack
         (`_check_folds`). Traced on a copy (`_isolated`); repeated when the model's own state (`_forward_state`) or
-        the scale changes, not when only a global its forward reads does, nor for another model of a passed state and
-        scale (`passed`: the check reads no parameter value; hooks and sharing checked on each). ``scale`` names every
-        traced axis."""
+        the scale changes, not when only a global its forward reads does; its trace only for another model of a passed
+        state and scale whose trace equals the passed one's (`passed`; hooks and sharing checked on each). ``scale``
+        names every traced axis."""
         if self.forward is None:
             raise FrontendError("this Traced records no traced forward to check a target against: trace the model")
         self.ratios(scale, set(self.forward.probes.axes) | set(self.stacks.values()))
@@ -978,23 +979,30 @@ class Traced:
         def refuse(problem: str):
             raise FrontendError(f"at {dict(scale)}, the target's forward is not the traced graph: {problem}; {REMEDY}")
 
-        # the builder reads module settings, literals, grad flags and sharing, and a fold's records only to match a
-        # fixed table (`_rotary_candidates`: a buffer's or literal's): another model of this state passes alike
-        if key not in self.passed:
-            self.passed[key] = self._checked_blocks(model, scale, refuse)
+        isolated = _isolated(model)
+        with _fixed_rng(0), torch.inference_mode(False), torch.enable_grad():   # grad mode as the probes traced
+            inputs = self.forward.example(isolated)
+            gm = _symbolic_trace(isolated, inputs, use_export=self.forward.use_export)
+        # the check reads the trace (its literals included), module settings, grad flags and sharing, and the folds'
+        # records only to match a fixed table (`_rotary_candidates`): an equal trace and its reads pass alike
+        trace = (trace_form(gm), graph_reads(isolated, fetched([gm])), _state_of(inputs))
+        passed = self.passed.setdefault(key, [])
+        blocks = next((held for *seen, held in passed if seen == list(trace)), None)
+        if blocks is None:
+            blocks = self._checked_blocks(isolated, inputs, gm, scale, refuse)
+            if trace[1] is not None:
+                passed.append((*trace, blocks))
         try:       # a fold holds one block per stack, and the copy one Parameter per Parameter: checked on the target
             _check_parameter_sharing({"the base build": self.forward.probes.models[0], "the target": model},
                                      self.forward.probes.outside)
         except FrontendError as error:
             refuse(str(error))
-        self.checked[model] = (key, self.passed[key])
+        self.checked[model] = (key, blocks)
 
-    def _checked_blocks(self, model: nn.Module, scale: Mapping[str, float], refuse: Callable) -> dict:
-        """`check_forward`'s trace of ``model`` and its folds' check: each stack's executed blocks, or ``refuse``."""
-        isolated = _isolated(model)
-        with _fixed_rng(0), torch.inference_mode(False), torch.enable_grad():   # grad mode as the probes traced
-            inputs = self.forward.example(isolated)
-            gm = _symbolic_trace(isolated, inputs, use_export=self.forward.use_export)
+    def _checked_blocks(self, isolated: nn.Module, inputs: tuple, gm: fx.GraphModule, scale: Mapping[str, float],
+                        refuse: Callable) -> dict:
+        """`check_forward`'s check of the target's copy ``isolated`` traced as ``gm`` on ``inputs``, and its folds':
+        each stack's executed blocks, or ``refuse``."""
         def block_of(node):
             return node_block(node, self.stack_outside)
 
@@ -2748,7 +2756,8 @@ class _Same:
     def __eq__(self, other):
         return isinstance(other, _Same) and other.value is self.value
 
-    __hash__ = None
+    def __hash__(self):
+        return id(self.value)
 
 
 _BY_VALUE = (str, bytes, type(None), type(Ellipsis), torch.dtype, torch.device, torch.layout, torch.memory_format)
@@ -2771,10 +2780,40 @@ def _form_leaf(value):
     return value if type(value) in _BY_VALUE else _Same(value)
 
 
-def trace_form(gm: fx.GraphModule) -> list:
-    """``gm``'s nodes as two traces compare (`_form_leaf`): each one's op, name, target and arguments."""
-    return [(n.op, n.name, _form_leaf(n.target), fx.node.map_aggregate(n.args, _form_leaf),
-             fx.node.map_aggregate(n.kwargs, _form_leaf)) for n in gm.graph.nodes]
+# the node meta the rewrites and layouts read: module paths (`node_block`, `observed`), Dynamo's example values and
+# stack traces; the rest the rewrites write themselves (``writes``, `fx_rewrites.SUMMED_STACK`)
+FORM_META = ("nn_module_stack", "example_value", "val", "stack_trace")
+
+
+def _meta_leaf(value):
+    """A meta value as `trace_form` compares it: a (fake) tensor by type, dtype, shape and strides, a symbol by name."""
+    if isinstance(value, torch.Tensor):
+        return type(value).__qualname__, value.dtype, tuple(map(str, value.shape)), tuple(map(str, value.stride()))
+    if isinstance(value, (torch.SymInt, torch.SymFloat, torch.SymBool)):
+        return type(value).__qualname__, str(value)
+    return _form_leaf(value)
+
+
+def trace_form(gm: fx.GraphModule) -> tuple:
+    """``gm``'s nodes as two traces compare (`_form_leaf`): each one's op, name, target, arguments and `FORM_META`
+    (Dynamo's module ids, keys of ``nn_module_stack``, by their order of appearance)."""
+    ids: dict = {}
+
+    def meta(key, value):
+        if key == "nn_module_stack":
+            value = {("module", ids.setdefault(k, len(ids))) if k.isdigit() else k: v for k, v in value.items()}
+        return key, fx.node.map_aggregate(value, _meta_leaf)
+    return tuple((n.op, n.name, _form_leaf(n.target), fx.node.map_aggregate(n.args, _form_leaf),
+                  fx.node.map_aggregate(n.kwargs, _form_leaf),
+                  tuple(meta(key, n.meta[key]) for key in FORM_META if key in n.meta)) for n in gm.graph.nodes)
+
+
+def fetched(graphs) -> frozenset:
+    """What ``graphs`` read beyond their nodes, as (op, target): each attribute fetched, module called and function of
+    the user's called (`_library`)."""
+    return frozenset((node.op, node.target) for graph in graphs for node in graph.graph.nodes
+                     if node.op in ("get_attr", "call_module") or node.op == "call_function"
+                     and not _library(node.target))
 
 
 def tensor_layout(root: nn.Module) -> tuple:
@@ -2788,6 +2827,7 @@ def tensor_layout(root: nn.Module) -> tuple:
 
 
 def _groups(tensors: list, identity: Callable) -> dict:
+    """The names of ``tensors`` by ``identity``."""
     groups: dict = {}
     for name, tensor in tensors:
         groups.setdefault(identity(tensor), []).append(name)
@@ -2795,11 +2835,17 @@ def _groups(tensors: list, identity: Callable) -> dict:
 
 
 def graph_reads(root: nn.Module, targets) -> tuple | None:
-    """What graphs whose nodes have ``targets`` ((op, target) pairs) read of ``root`` beyond their nodes (`trace_form`):
-    its tensors' layout and sharing (`tensor_layout`), each fetched value (a parameter's entries aside) and each called
-    module's state (`_forward_state`, `_setup_state`). None where one is missing or unreadable."""
+    """What graphs reading ``targets`` (`fetched`) read of ``root``: `tensor_layout`, and each target's value (a
+    parameter's entries aside) or state (`_forward_state`, `_setup_state`; a function's `_state_of`); None if unread."""
     found = [tensor_layout(root)]
-    for op, target in sorted((op, target) for op, target in targets if op in ("get_attr", "call_module")):
+    for op, target in sorted(targets, key=lambda pair: (pair[0], pair[1] if isinstance(pair[1], str)
+                                                         else qualified(pair[1]))):
+        if op == "call_function":
+            try:
+                found.append((qualified(target), _state_of(target)))
+            except FrontendError:       # a state hidden from its attributes
+                return None
+            continue
         value = functools.reduce(lambda owner, atom: getattr(owner, atom, _UNSET_SLOT), target.split("."), root)
         if value is _UNSET_SLOT:
             return None

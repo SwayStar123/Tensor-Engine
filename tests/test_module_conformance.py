@@ -769,6 +769,83 @@ class Scaled(nn.Module):
         return self.lin(x) * scale
 
 
+class _Relu(nn.Module):
+    def forward(self, x):
+        return torch.relu(x)
+
+
+class Placed(nn.Module):
+    """A stack's one block, its output's activation made by a parameterless module inside the block or outside it: the
+    same operations, at another layout position."""
+
+    def __init__(self, inner):
+        super().__init__()
+        self.inp, self.layers, self.act, self.inner = nn.Linear(16, 16, bias=False), nn.ModuleList(
+            [nn.Linear(16, 16, bias=False)]), _Relu(), inner
+        self.layers[0].act = _Relu()
+
+    def forward(self, x):
+        h = self.layers[0](self.inp(x))
+        return (self.layers[0].act if self.inner else self.act)(h)
+
+
+def _stub(build, inputs, stacks=None):
+    """A `validate._Carrier` over ``build()``'s layout without a trace (the stacks' members all inside)."""
+    from tensor_engine import validate
+    outside = {prefix: frozenset() for prefix in stacks or ()}
+    return validate._Carrier(SimpleNamespace(use_export=False, stack_outside=outside, hold_modes=lambda model: None),
+                             _node_layout(canonical_graph(build(), inputs)[0], outside)[1])
+
+
+def test_a_seed_whose_operations_run_in_another_module_is_not_carried():
+    """Planted: seed 1 makes the same operations in a module outside the stack (another `nn_module_stack`), so it is
+    traced itself and its layout refused, not carried onto the carrier's; clean: seed 2, as the carrier, is carried."""
+    inputs = (torch.randn(3, 16),)
+    carrier = _stub(lambda: Placed(True), inputs, ["layers"])
+    carrier.graphs(Placed(True), inputs, "seed 0")
+    with pytest.raises(UnsupportedMeasurementError, match="node positions differ"):
+        carrier.graphs(Placed(False), inputs, "seed 1")
+    fresh = Placed(True)
+    assert carrier.graphs(fresh, inputs, "seed 2")[0] is not fresh
+
+
+OPAQUE = {"gain": 1.0}
+
+
+def _opaque(h):
+    return h * OPAQUE["gain"]
+
+
+torch.fx.wrap("_opaque")
+
+
+class Opaque(nn.Module):
+    """A forward calling a wrapped function of the user's, which the trace calls without reading what it reads."""
+
+    def __init__(self):
+        super().__init__()
+        self.lin = nn.Linear(16, 16, bias=False)
+
+    def forward(self, x):
+        return _opaque(self.lin(x))
+
+
+def test_a_seed_whose_opaque_function_reads_other_state_is_not_carried(monkeypatch):
+    """Planted: a global the wrapped function reads changes before seed 1, which traces and runs its own graphs; clean:
+    seed 2, as seed 1, is carried. Each runs as its fresh trace."""
+    inputs = (torch.randn(3, 16),)
+    carrier = _stub(Opaque, inputs)
+    for seed in (0, 1, 2):
+        if seed == 1:
+            monkeypatch.setitem(OPAQUE, "gain", 2.0)
+        torch.manual_seed(seed)
+        fresh, alone = Opaque(), Opaque()
+        alone.load_state_dict(fresh.state_dict())
+        model, graph, _ = carrier.graphs(fresh, inputs, f"seed {seed}")
+        assert (model is fresh) == (seed < 2)
+        assert torch.equal(graph(*inputs), canonical_graph(alone.eval(), inputs)[0](*inputs))
+
+
 class CastMLP(BiaslessMLP):
     """Two inputs, cast to the weights' dtype: builds that trace alike for each input's dtype, grad flag and aliasing."""
 
@@ -873,6 +950,67 @@ def test_a_top_k_dispatch_reading_a_value_its_input_computes_notes_it(site, read
     (node,) = [n for n in gm.graph.nodes if n.target in (torch.topk, torch.where)]
     read(gm, record, node)
     assert gm.meta[VARYING_READS] == {noted}
+
+
+# value reads of a canonical rewrite's record that are not `decided_on`'s: each bound for its type, rank or shape alone
+METADATA_READS = {("fx_ops", "extent_term", "value = record[node.name]"),
+                  ("fx_ops", "extent_term", "record[operand.name] if isinstance(operand, fx.Node) else None"),
+                  ("fx_ops", "fixed_extent", "value = record[source.name]"),
+                  ("fx_rewrites", "parameter_splits_as_indexing", "pieces = record[node.name]"),
+                  ("fx_rewrites", "summed_stacks_promote_nothing", "record.get(a.name) if isinstance(a, fx.Node) else a")}
+METADATA = {"shape", "dtype", "ndim", "device", "layout", "is_floating_point", "is_complex", "dim", "size", "stride",
+            "numel", "storage_offset", "is_contiguous", "element_size"}
+
+
+def _value_reads(source: str):
+    """(function, expression) of each read of a ``record`` (or ``self.record``) in ``source`` but a metadata read."""
+    import ast
+    tree = ast.parse(source)
+    parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
+
+    def is_record(node):
+        return isinstance(node, ast.Name) and node.id == "record" or isinstance(node, ast.Attribute) \
+            and node.attr == "record"
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.Subscript) and is_record(node.value) or isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute) and node.func.attr == "get" and is_record(node.func.value)):
+            continue
+        parent = parents[node]
+        if isinstance(parent, ast.Attribute) and parent.attr in METADATA or isinstance(parent, ast.Call) \
+                and isinstance(parent.func, ast.Name) and parent.func.id in ("storages", "isinstance", "len"):
+            continue
+        function = node
+        while not isinstance(function, ast.FunctionDef):
+            function = parents[function]
+        yield function.name, ast.unparse(parent if isinstance(parent, (ast.Assign, ast.IfExp)) else node)
+
+
+def _canonical_sources():
+    """(module, source) of each canonical rewrite: the rewrite modules, and frontend's functions `_canonical` reaches."""
+    import ast
+    import inspect
+    from tensor_engine import frontend, fx_ops, fx_rewrites, topk_dispatch
+    yield from ((module.__name__.rsplit(".", 1)[1], inspect.getsource(module))
+                for module in (fx_ops, fx_rewrites, topk_dispatch))
+    defined = {node.name: node for node in ast.parse(inspect.getsource(frontend)).body
+               if isinstance(node, ast.FunctionDef)}
+    reached, pending = set(), ["_canonical"]
+    while pending:
+        name = pending.pop()
+        if name in defined and name not in reached:
+            reached.add(name)
+            pending.extend(node.id for node in ast.walk(defined[name]) if isinstance(node, ast.Name))
+    yield from (("frontend", ast.unparse(defined[name])) for name in sorted(reached))
+
+
+def test_a_canonical_rewrite_reads_a_recorded_value_only_through_decided_on():
+    """A rewrite deciding on a recorded value reads it through `fx_ops.decided_on`, which notes what a carrier may not
+    rest on: every other read of its record is of metadata or listed (`METADATA_READS`). Planted: a value read is
+    found; clean: a shape read is not."""
+    found = {(module, *read) for module, source in _canonical_sources() for read in _value_reads(source)}
+    assert found - {("fx_ops", "decided_on", "record[node.name]")} == METADATA_READS
+    planted = "def rewrite(gm, record):\n    n = record['k'].shape[0]\n    return record['k'].any()\n"
+    assert list(_value_reads(planted)) == [("rewrite", "record['k']")]
 
 
 class UnitBiased(nn.Module):
