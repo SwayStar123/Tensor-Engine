@@ -17,7 +17,7 @@ private def sameOp (g h : GOp) : Bool :=
 
 /-- The same bound graph and assumptions on two axes or rays, apart from projected exponents. -/
 def sameGraph (c d : Cert) : Bool :=
-  c.vars == d.vars && (c.streams == d.streams && c.xfs == d.xfs && c.stated == d.stated &&
+  c.vars == d.vars && (c.streams == d.streams && c.xfs == d.xfs && c.stated == d.stated && c.statedAt == d.statedAt &&
     c.decided == d.decided &&
     c.ops.length == d.ops.length && (c.ops.zip d.ops).all (fun (g, h) => sameOp g h) && sameFields c.assume d.assume)
 
@@ -101,6 +101,7 @@ def Solved.lines (s : Solved) (covered : List String)
     | .ok how => [s!"pin {i} certified {c.lp.at i} {how}"]
     | .error e => [s!"pin {i} uncertified: {Protocol.pctEncode e.text}", blocker i e.family]
   head :: s!"assume {Protocol.pctEncode assume}" :: c.stated.map (s!"stated {Protocol.pctEncode ·}") ++
+    c.statedAt.map (fun (p, out) => s!"stated {Protocol.pctEncode p} {Protocol.pctEncode out}") ++
     s!"indep {encode indep}" :: s!"covered {encode covered}" :: rejected ++ steps ++ pins
 
 end TensorEngine.Core.Cert

@@ -255,6 +255,21 @@ def module_key(module: str) -> str:
     return f"{lean_cache.scope()}/modules/{lean_cache.closure_digests()[module]}.jsonl"
 
 
+def gc_after_publish(store, art, also=lambda: None) -> list:
+    """Arms ``store`` so a GC deletes ``art`` (then runs ``also``) at the second head of it, verify's read after the
+    upload's; returns the heads seen."""
+    heads = []
+
+    def gc_strikes(kind, key):
+        if kind == "head" and key == art:
+            heads.append(key)
+            if len(heads) == 2:
+                store.delete(art)
+                also()
+    store.on = gc_strikes
+    return heads
+
+
 def uploaded(store, tmp_path) -> list[str]:
     """Upload the fake build; the warnings."""
     return lean_cache.upload(store, lean_cache.scope(), mapping_path(tmp_path), lean_cache.closure_digests())[1]
@@ -506,18 +521,11 @@ def test_gc_race_an_uploader_publishing_between_the_age_check_and_the_delete_lea
 
 def test_the_uploader_restores_an_artifact_a_gc_deleted_after_it_published(project, store, tmp_path):
     art = art_key('a1')
-    lists = []
-
-    def gc_strikes(kind, key):
-        if kind == "head" and key == art:          # verify's read of it, after the upload's
-            lists.append(key)
-            if len(lists) == 2:                                 # the check after publishing
-                store.delete(art)
     uploaded(store, tmp_path)
     store.delete(module_key("Fake.A"))
     store.delete(art)
     store.puts.clear()
-    store.on = gc_strikes
+    lists = gc_after_publish(store, art)
     uploaded(store, tmp_path)
     assert len(lists) == 2 and store.puts.count(art) == 2       # put, deleted by the "gc", put back by the check
     assert store.read(art) == BODIES[A1] and store.read(module_key("Fake.A")) is not None
@@ -544,15 +552,7 @@ def test_verify_reports_no_drop_for_an_artifact_restored_between_its_listing_and
 def test_a_module_object_loses_the_entry_whose_artifact_vanished_and_is_not_local(project, store, tmp_path):
     art = art_key('a1')
     project.mappings = '"2026-03-17"\n' + json.dumps([h("a1"), A1]) + "\n"
-    heads = []
-
-    def gc_strikes(kind, key):     # between the publish and verify's read of the artifact
-        if kind == "head" and key == art:
-            heads.append(key)
-            if len(heads) == 2:
-                store.delete(art)
-                (project.cache / "artifacts" / A1).unlink()
-    store.on = gc_strikes
+    gc_after_publish(store, art, (project.cache / "artifacts" / A1).unlink)
     notes = uploaded(store, tmp_path)
     assert lean_cache.read_object(store.read(module_key("Fake.A")))[1] == {}
     assert [f"{module_key('Fake.A')} dropped its entry for {art}" in note for note in notes] == [True]
@@ -664,7 +664,7 @@ def test_a_module_object_other_writers_keep_changing_is_reported_and_the_others_
 
 @pytest.mark.parametrize("failure", ["conflict", "unreadable artifact"])
 def test_a_failing_module_does_not_stop_the_others_from_being_verified(project, store, tmp_path, monkeypatch, failure):
-    art, lists, real = art_key('b1'), [], store.put_if
+    art, real = art_key('b1'), store.put_if
 
     def put_if(name, data, etag):
         return False if name == module_key("Fake.A") else real(name, data, etag)
@@ -674,13 +674,8 @@ def test_a_failing_module_does_not_stop_the_others_from_being_verified(project, 
             raise PermissionError(errno.EACCES, "unreadable")
         return real(directory, name)
 
-    def gc_strikes(kind, key):
-        if kind == "head" and key == art:          # verify's read of it, after the upload's
-            lists.append(key)
-            if len(lists) == 2:                                 # the check after publishing
-                store.delete(art)
+    lists = gc_after_publish(store, art)
     monkeypatch.setattr(*(store, "put_if", put_if) if failure == "conflict" else (lean_cache, "local_artifact", unreadable))
-    store.on = gc_strikes
     notes = uploaded(store, tmp_path)
     assert len(lists) == 2 and store.read(art) == BODIES[B1]
     assert [note for note in notes if "could not be published: Fake.A (" in note]
@@ -1495,14 +1490,7 @@ def test_a_planted_stored_entry_never_makes_an_upload_read_a_local_artifact_it_d
 
 def test_a_listed_planted_entry_stays_but_verify_never_restores_it_from_the_local_cache(project, store, tmp_path):
     art, key = plant(store, project, tmp_path, listed=True)
-    lists = []
-
-    def gc_strikes(kind, name):
-        if kind == "head" and name == art:          # verify's read of it, after the upload's
-            lists.append(name)
-            if len(lists) == 2:
-                store.delete(art)
-    store.on = gc_strikes
+    gc_after_publish(store, art)
     notes = uploaded(store, tmp_path)
     assert store.read(art) is None
     assert set(lean_cache.read_object(store.read(key))[1]) == {h("a1")}      # the planted entry is dropped, ours stays
@@ -2002,15 +1990,8 @@ def test_a_lake_env_without_a_toolchain_directory_is_a_cache_error(project):
 
 
 def test_a_restored_artifact_is_checked_before_it_is_put_back(project, store, tmp_path):
-    art, lists = art_key("a1"), []
-
-    def gc_strikes(kind, key):
-        if kind == "head" and key == art:          # verify's read of it, after the upload's
-            lists.append(key)
-            if len(lists) == 2:                                 # the check after publishing
-                store.delete(art)
-                (project.cache / "artifacts" / A1).write_bytes(b"changed through a hardlink")
-    store.on = gc_strikes
+    art = art_key("a1")
+    lists = gc_after_publish(store, art, lambda: (project.cache / "artifacts" / A1).write_bytes(b"changed through a hardlink"))
     notes = uploaded(store, tmp_path)
     assert len(lists) == 3 and store.read(art) is None     # the upload's read, verify's and the repair's
     assert h("a1") not in entries_of(store, "Fake.A")

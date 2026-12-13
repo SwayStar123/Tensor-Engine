@@ -41,7 +41,21 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       - Sliced weight, fan-in 16, the contraction sums 8 of its rows; the unit-scaling constant reads fan-in 16
         (1/√16); the sum's 8 terms (1/√8, √2 larger), unless the derivation shows the other 8 enter. A count:
         the linear port's projection law reads the summed labels' extent in the term, not the parameter's slots.
-  - Assumption (`assumption_calculus/`): stage 0 premise fixes E1-E10 running; then stage 1 (`Claim.rests`, premise lint).
+      - Mamba-2 (blind case g-mamba, Adam): `in_bc.weight`, `conv_bc.bias` ε ship L^-1, correct L^-1 n^-1/2;
+        `conv_bc.weight` ships L^-1, correct L^-1 n^-1 (blind referees; the copy sum is decided CLT at init,
+        6f4ec5b8d). The causal conv's `[..., :T]` crop must be derived to pass a gradient at every length.
+      - Reference Mamba-2: one projection split into blocks of different growth (per-slice init, storage, optimizer
+        rules); `masked_fill(mask, -inf).exp()` (fixed support through forward, change and backward); exp of a causal
+        prefix-sum difference (for x_i <= 0, S_t = sum_{i<=t} x_i, M_ts >= 0 zero for s > t: M_ts (S_t - S_s) <= 0).
+  - Assumption (`assumption_calculus/`): stage 0 premise fixes E1-E10 done; then stage 1 (`Claim.rests`, premise lint).
+    Open from stage 0: `decided` premises are matched across ops (not scoped like `stated`); the core's `rests`
+    charges `random forward independence` on every `linear_init_forward` read, lookups of a graph input included,
+    where it holds by construction (Python states none): needs a core checker (graph input, drawn weight) and scoped
+    `decided` lines; blocks mlp's `sigma[W_in]`; linear's `FORWARD` `Flag("selects")` coherent disjunct is unreachable
+    since cd51f3c (a lookup takes no `init_coherent`): delete it with its `Rules/Gen.lean` counterpart;
+    hyper_residual's rule drops `FIXED_MIXING` when depth-tied while its hook keeps it (review: still needed).
+    A premise in `d.stated` that some op's own hooks also state is emitted for those ops only, even when it came
+    from a graph-wide source (conservative: other ops' rows refused).
   - Axis (`axis_calculus/`): stage 0 frontend fixes A1-A10 running; prototypes `Ext.lean`, `Axes.lean`, shadow gate
     (< 5% unproved traced extents) before stages 2-4; stage 2's core-less refusals need an owner decision.
   - Limit (`limit_calculus/`): the Master Theorem is one theorem, parametric in kernel class, rank, rate ideal and syntax
@@ -63,8 +77,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     - Rectangular forward programs (`VardimRate/Forward.sampleFactor_tendsto_of`): not necessary, not done; needs the
       master theorem on rectangular designs.
     - `NoRank.close_of_momBdd` stays on `frozen_close_upto`: the `RankFree.transfer_prefix` route adds lines.
-  - Adam pivots: migrate the `pTh` / `pPiv` forks in `AdamBatch`, `NormAdam` and `Programs/Adam` Pivots onto
-    `AdamNet/Piv.lean`.
+  - Adam pivots: the stage / slope / row-update lemmas are shared (`GenX/PivotRow.lean`). Open: the family `pTh` /
+    `pPiv` onto `AdamNet/Piv.lean`, which needs the pivot objects generalised over outer functions (Fs Gs), not just
+    `Ostar`.
   - Moment (`moment_calculus/`): Gram library and half-line decider landed (done.md). Open: the normal-form copies in
     `Common` (`second_moment_weighted`, `mean_plus_noise_weighted`), `Composition/Lemmas` (`integral_sum_mul_sum`,
     `second_moment_of_cross`) and `Compression` (`sum_sq_integral`); three `uncorrelated_of_iIndepFun` copies; E z^2 in
@@ -86,11 +101,18 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   desideratum terms, and partial inputs' attained changes (`mul`'s `Ashared`). Use attained changes as witnesses for
   nondegenerate reads when the forward scale falls short. A member premise is stated, not derived.
   Remaining decisions: init coherence beyond parameter-side sums
-  (attention scores' `contract`), the premise bugs E1/E2 holding mlp's sigmas, a contraction's share in an
-  upper-bound row, update attainment's witnesses (`bound_types.typed_run`) and per-input claim reading. A flat row
+  (attention scores' `contract`), a contraction's share in an upper-bound row, update attainment's witnesses (`bound_types.typed_run`) and per-input claim reading. A flat row
   reading the core's rank cap requires no rank premise in `Rests`, polar Muon states none and a declared cap states no
   `CAPPED_RANK_GRADIENT`: state and require them before such rows count as certified. Union pieces; the replay lemma
   beyond `Expr.substFrag`; credit following certification; then DeepSeek-V4.1 and K3 on the same emitter.
+  Attend's attained change is refused (its lower replay reads `mul_delta`'s two upper-only first-order terms): rest it
+  only on the attained `dx0·dx1` term, the other two dropped (`dropOver`) and `change terms not anticorrelated`
+  stated (739046c6). Likewise a norm's attained change through its gain's own change (`norm` delta passthrough `mu`,
+  unattained in its table): attention's frozen ln_f rows are refused.
+- The attained guard (`Replayed.upperOn`) checks upper-only and op-unattained claims and the passthrough rows of
+  kinds that have them; it does not yet check upper-only readings of exact claims (`rms_norm_output`'s saturated
+  change) nor direct terms of kinds without passthrough rows (`linear`'s `.acting`, whose update-action readings are
+  unattained): checking them refuses mlp's 9. Classify those terms, then check every reading.
   → `research/derivation_certificates.md`
 - **R3 The complete Tensor Programs Master Theorems in Lean (task 136).** G5 necessity with zero pivots and transposes
   is settled (P478): an execution-level iff, no program-level iff, a program-level iff on determining classes (Lean:
@@ -742,8 +764,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     fuzz 34's first-block zero.
   - Staircase class (stage 1b): `BOX_CORNER_PEAK` reaches no coefficient (`onset.interval_params`, `staircase_feedback`).
     DeepSeek-V4.1 is in the class; ten of its coefficients (four hyper-connection fn weights, both collapses) keep it.
-    B1 C4 analogues of the refused 0 < b2 <= b1^2 (`BetaUniformStep`): Kronecker at total exponent e != 1/2 grows
-    at b2^e <= b1; AdEMAMix's slow term at beta3^2 >= beta2 is stated (`ADEMAMIX_SLOW_BOUND`), not refused. Decide each.
+    `power_direction_bound`: Shampoo's boundary b1 = b2^e at e < 1/2 is bounded on paper and refused (prove it), and
+    the refusal of b2^(1/2) <= b1 at e > 1/2 lacks an unboundedness proof against the smallest gradient.
   Next (P450
   §2, §5, refining P448 §8.4 / §8.5): (4) K_S, the set of good steps, in place of "aligned from step 2": the structural-zero pass on each
   sum's support per step and region. Width / position / batch mean sums under sign / Lion / Adam: k_S ≥ 3, never 2;
@@ -896,21 +918,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **Blind wave P470: open after the fix pass (2026-12-12).** Evidence: `results/blind/P470_*`, `results/blind/astra63/`
   (a newer model's blind runs on all 14 cases flip no verdict). Fixed: GQA and routed MoE ε;
   the LoRA and Gated DeltaNet cells were no engine error (findings 2026-12-12).
-  - **A certain read loses its feature restriction (soundness, on master).** `cat([p(x), q(x)], -1)[:, 1:][:, 0, :w].sum()`
-    certifies that q gets a gradient, executed exactly zero; also rolls, negative pads, adaptive average pools,
-    regroups. `cl-p470-reads-core` (unmerged) is incomplete: stacks, position folds and crops of concats still pass.
-    Needs a second certainty level in `Core/Reads.lean`, "some entry is read", which no concat, stack or split hands to
-    one branch, proved against executed dependencies (700-1,200 lines; after `tc-v41fix`, which edits the same files).
-  - Mamba-2 `in_bc`, `conv_bc` ε (L^-1 for n^-1/2 L^-1; taps n^-1 L^-1): the copy sum is decided CLT at init (6f4ec5b8d);
-    ε waits for the causal conv's `[..., :T]` crop to be certified to pass a gradient, on the branch above.
+  - Read levels (EVERY / SOMEWHERE) landed; open: grid cases for a key-axis stack slot, `stack(..., -1)[..., 0]`,
+    masks and `where`; a theorem for Term's `wholeDims` / `cut` (primitive-calc owns `Core/Term.lean`).
   - Routed ε in the sparse regime (under one routed token per member and step): E^0 B^-1, stated as a crossover, not
     emitted. `sde.schedule` refuses a co-scaled ε of gradient degree zero where only the exposure unit is missing.
   - Kimi K3: terminal-projection σ / η / λ, router σ / η, `f_down` / `wkv_a` σ, `f_up` / `wkv_a` ε lose to the local
     order-one init reading; the engine's hold in its coherent small-branch regime (referee: joint rates undetermined).
-  - Reach, reference Mamba-2: one projection split into blocks of different growth (needs per-slice init, storage and
-    optimizer rules); `masked_fill(mask, -inf).exp()` (needs a primitive carrying the fixed support through its forward,
-    change and backward rules); exp of a causal prefix-sum difference (needs a core decision: for x_i <= 0,
-    S_t = sum_{i<=t} x_i and fixed M_ts >= 0 zero for s > t, M_ts (S_t - S_s) <= 0).
   - Frontend, wrong on a replay at other lengths: `x + y` of two inputs whose traced lengths coincide; samples coupled
     through `cat([x[:1], x[:1]], 0)`; a lerp weight of higher rank; an unknown layout's class axis read as trailing; a
     reduced singleton through a reshape.

@@ -541,6 +541,7 @@ formal/TensorEngine/Generated/CoefficientReadoutBrackets.lean
 formal/TensorEngine/Generated/Coefficients.lean
 formal/TensorEngine/Generated/Composition.lean
 formal/TensorEngine/Generated/Compression.lean
+formal/TensorEngine/Generated/Credit.lean
 formal/TensorEngine/Generated/Decay.lean
 formal/TensorEngine/Generated/DepthMix.lean
 formal/TensorEngine/Generated/DepthRay.lean
@@ -1487,6 +1488,7 @@ formal/TensorEngine/Proofs/Core/Cert.lean
 formal/TensorEngine/Proofs/Core/CertAxioms.lean
 formal/TensorEngine/Proofs/Core/Chain.lean
 formal/TensorEngine/Proofs/Core/Coherence.lean
+formal/TensorEngine/Proofs/Core/CreditCheck.lean
 formal/TensorEngine/Proofs/Core/Dependence.lean
 formal/TensorEngine/Proofs/Core/Divisor.lean
 formal/TensorEngine/Proofs/Core/Dyadic.lean
@@ -1514,8 +1516,11 @@ formal/TensorEngine/Proofs/Core/Rank.lean
 formal/TensorEngine/Proofs/Core/Reads.lean
 formal/TensorEngine/Proofs/Core/ReadsCount.lean
 formal/TensorEngine/Proofs/Core/ReadsJoin.lean
+formal/TensorEngine/Proofs/Core/ReadsLevels.lean
 formal/TensorEngine/Proofs/Core/ReadsMask.lean
 formal/TensorEngine/Proofs/Core/ReadsPull.lean
+formal/TensorEngine/Proofs/Core/ReadsRegroup.lean
+formal/TensorEngine/Proofs/Core/ReadsTransfer.lean
 formal/TensorEngine/Proofs/Core/Replay.lean
 formal/TensorEngine/Proofs/Core/Scale.lean
 formal/TensorEngine/Proofs/Core/Separable.lean
@@ -2175,6 +2180,7 @@ formal/TensorEngine/Proofs/Programs/General/X/MlpTDefs.lean
 formal/TensorEngine/Proofs/Programs/General/X/MlpTExec.lean
 formal/TensorEngine/Proofs/Programs/General/X/MlpTanh.lean
 formal/TensorEngine/Proofs/Programs/General/X/MomentFree.lean
+formal/TensorEngine/Proofs/Programs/General/X/PivotRow.lean
 formal/TensorEngine/Proofs/Programs/General/X/Reuse.lean
 formal/TensorEngine/Proofs/Programs/General/X/RowWise.lean
 formal/TensorEngine/Proofs/Programs/General/X/Step.lean
@@ -3625,6 +3631,7 @@ formal/TensorEngine/Proofs/UpdateActions/Entries.lean
 formal/TensorEngine/Proofs/UpdateActions/EntriesRule.lean
 formal/TensorEngine/Proofs/UpdateActions/Muon.lean
 formal/TensorEngine/Proofs/UpdateActions/NewtonSchulz.lean
+formal/TensorEngine/Proofs/UpdateActions/Power.lean
 formal/TensorEngine/Proofs/UpdateActions/Sgd.lean
 formal/TensorEngine/Proofs/UpdateActions/SignCoherence.lean
 formal/TensorEngine/Proofs/UpdateActions/SignGaussian.lean
@@ -4269,6 +4276,7 @@ tensor_engine/claims/grown_map.py
 tensor_engine/claims/head_scores.py
 tensor_engine/claims/hyper_depth.py
 tensor_engine/claims/hyper_feedback.py
+tensor_engine/claims/lean_credit.py
 tensor_engine/claims/limits.py
 tensor_engine/claims/linear.py
 tensor_engine/claims/lipschitz.py
@@ -4520,6 +4528,7 @@ tensor_engine/seeded.py
 tensor_engine/separable.py
 tensor_engine/setup_plan.py
 tensor_engine/setup_runtime.py
+tensor_engine/sinkhorn_defect.py
 tensor_engine/sinkhorn_moments.py
 tensor_engine/softmax_mehler.py
 tensor_engine/softmax_moments.py
@@ -4565,6 +4574,7 @@ tests/__init__.py
 tests/adam_programs.py
 tests/bands.py
 tests/bert_model.py
+tests/beta_domains.py
 tests/branch_coverage.py
 tests/cached.py
 tests/child_process.py
@@ -4710,6 +4720,7 @@ tests/propagation_cases.py
 tests/propagation_prereg_shared.py
 tests/quadrature.py
 tests/rank_counts.py
+tests/read_levels_grid.py
 tests/references.py
 tests/release_coord.py
 tests/release_fixtures.py
@@ -5074,6 +5085,7 @@ tests/test_quickstart_errors.py
 tests/test_qwen_flash_next.py
 tests/test_rank_reading.py
 tests/test_read_capture.py
+tests/test_read_levels.py
 tests/test_readout_coherence.py
 tests/test_recurrence.py
 tests/test_references_completep.py
@@ -5228,7 +5240,6 @@ tools/code_check.py
 tools/code_check_allow.py
 tools/coefficient_certificates.py
 tools/core_differential.py
-tools/core_reads_differential.py
 tools/derivation_certificate.py
 tools/desiderata_scan.py
 tools/formalization_map.py

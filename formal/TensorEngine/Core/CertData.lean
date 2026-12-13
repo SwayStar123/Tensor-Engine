@@ -72,7 +72,8 @@ structure Cert where
   calls : List Call
   whys : List Why
   assume : Protocol.Fields                -- the derivation's assumptions (rulecheck fields, `aas` per op), echoed
-  stated : List String
+  stated : List String                    -- premises stated for the whole derivation
+  statedAt : List (String × String) := [] -- (premise, op output): stated for that op only
   decided : List (String × String)        -- (premise, how): decided by the engine's Python, not stated
   xfs : List (String × Structure.Desc) := []  -- each parameter's transform descriptor (`xf`), by its `st` token
   whatIf : List String := []              -- the blocker families a what-if accepts (`accepts`, `acceptsDecided`)
@@ -207,13 +208,16 @@ def GOp.node (g : GOp) (c : Cert) : Dependence.Node :=
 /-- Whether the core decides op `j`'s init coherence: its sums CLT (`Core/Coherence.lean`). -/
 def Cert.coreCoherent (c : Cert) (j : Nat) : Bool := c.clt.getD j false
 
+/-- Premise `p` is stated where op output `out` reads it: for the whole derivation or for that op. -/
+def Cert.statedFor (c : Cert) (out p : String) : Bool := c.stated.contains p || c.statedAt.contains (p, out)
+
 /-- Whether op `g`'s floored-divisor branch (`floorReading` of its `floor_bound` field) rests on its per-op premise
     (`Generated.readingsAt`'s family for the reading, `<family> at <op>`), stated and not decided by the engine. -/
 def Cert.floorPremised (c : Cert) (g : GOp) (f : Protocol.Fields) : Bool :=
   let reading := floorReading (Protocol.str f "floor_bound" "0" == "1")
   Generated.readingsAt.any fun (key, family) => key == reading &&
     let premise := s!"{family} at {g.out}"
-    c.stated.contains premise && (c.decided.lookup premise).isNone
+    c.statedFor g.out premise && (c.decided.lookup premise).isNone
 
 /-- The call's op and fields (`callFields`: its factor the graph's, its activation alignment the op's own entry, else
     the global setting); and whether the op has an own entry, its parameter an `xf` line and a rank the core decides,
@@ -263,6 +267,9 @@ structure Replayed where
   frag : Bool
   attained : Bool
   premises : List String                 -- premises of the selected attainment witnesses
+  /-- Its direct terms' passthrough rows and the upper and op-unattained claims it reads, each shown attained
+      (`passthroughOn`, `attainedAt`): their premises, else the first not. -/
+  upperOn : Except String (List String)
   regimes : List RegimeRead
   over : List String
   /-- An over-stated part was dropped (`Expr.dropOver`): its terms are a lower bound, not the change. -/
@@ -316,18 +323,21 @@ def restsOn (c : Cert) (op : Nat) (claims : List String) : List (String × Strin
   (claimRests c op claims).filter fun (_, premise) =>
     !(c.indep.getD op false && independentPremises.contains premise)
 
-/-- Why the (claim, premise) pairs a replay rests on are not all stated (`none`: they are). A premise the engine's
-    Python decided is not stated, even if also listed stated, unless discharged at this use. -/
-def unstated (c : Cert) (rests : List (String × String)) : Option Rejection :=
-  let missing := rests.find? fun (_, premise) => !c.stated.contains premise || (c.decided.lookup premise).isSome
+/-- Why the (claim, premise) pairs a replay of op `op` rests on are not all stated for it (`none`: they are). A
+    premise the engine's Python decided is not stated, even if also listed stated, unless discharged at this use. -/
+def unstated (c : Cert) (op : Nat) (rests : List (String × String)) : Option Rejection :=
+  let out := ((c.ops[op]?).map (·.out)).getD ""
+  let missing := rests.find? fun (_, premise) => !c.statedFor out premise || (c.decided.lookup premise).isSome
   missing.map fun (claim, premise) =>
     match c.decided.lookup premise with
     | some how =>
-      let also := if c.stated.contains premise then ", and listed stated" else ""
+      let also := if c.statedFor out premise then ", and listed stated" else ""
       let why := if independentPremises.contains premise then "not shown by the core at this use"
         else "no core fact checker"
       ⟨"decided premise", s!"{claim} rests on {premise}, decided by the engine ({how}){also}: {why}"⟩
-    | Option.none => ⟨"unstated premise", s!"{claim} rests on {premise}, not stated"⟩
+    | Option.none =>
+      let elsewhere := if c.statedAt.any (·.1 == premise) then s!" for {out} (only for other ops)" else ""
+      ⟨"unstated premise", s!"{claim} rests on {premise}, not stated{elsewhere}"⟩
 
 /-- The channels whose terms a variable of this kind bounds: `F` a forward scale, `D<c>` / `A<c>` a change in `c`, a
     stream's `Sprop` its init-map change, `S` its grown-map and own changes (`solve`'s stream rows). -/
@@ -545,6 +555,10 @@ def line (c : Cert) (l : String) : Except String Cert := do
       throw s!"the assumptions set {key}, a field of a call or op"
     pure { c with graph := c.graph ++ [l], assume := f }
   | ["stated", n] => pure { c with graph := c.graph ++ [l], stated := c.stated ++ [← Protocol.pctDecode n] }
+  | ["stated", n, out] => do
+    let out ← Protocol.pctDecode out
+    if !c.ops.any (·.out == out) then throw s!"a stated line for {out}, no op's output"
+    pure { c with graph := c.graph ++ [l], statedAt := c.statedAt ++ [(← Protocol.pctDecode n, out)] }
   | "xf" :: n :: d => do
     if n == "_" then throw "an xf line of no parameter (_)"
     if c.xfs.any (·.1 == n) then throw s!"two xf lines of {n}"

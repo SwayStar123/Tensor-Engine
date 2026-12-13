@@ -397,7 +397,8 @@ class Decision(Choice):
     """How the engine decided an obligation in place of stating it (`Decided`)."""
     DERIVED = "derived"     # derived from the graph and descriptors
     BOUNDED = "bounded"     # replaced by a sound bound, the rules reported not maximal
-    FAILED = "failed"       # the decision failed: counted unchecked
+    UNDECIDED = "undecided" # the engine could not decide it: it stays stated, counted unchecked
+    FAILED = "failed"       # refuted, or failed where it may be false: counted unchecked
 
 
 @dataclass(frozen=True)
@@ -727,13 +728,21 @@ RANDOM_FORWARD_INDEPENDENCE = Stated(
     consequence=("linear_init_forward",),
 )
 
+SPLIT_DRAW_LAW = Stated(
+    "propagation split's draw law",
+    "A matrix whose action on an input change is read split into a part built through its transpose and the rest "
+    "(claims.PROPAGATION_SPLIT) has the split's operator-norm tail and CLT term under its init law: proved for i.i.d. "
+    "Gaussian entries; for a uniform or orthogonal init (`init_law`, restated there) an unproved extension.",
+    consequence=("propagation_split",),
+)
+
 UNBUILT_CHANGE_INDEPENDENCE = Stated(
     "unbuilt change independence",
-    "A change no part of which is built through W^T (a `Propagation` share of None, declared or derived; a dropout "
-    "mask's noise) is read as independent of W, so W's init acts on it with the CLT gain over a growing fan-in. Exact "
-    "for a fresh mask on an input independent of W at init; in training the change's history depends on W through the "
-    "forward pass.",
-    consequence=("linear_init_forward",),
+    "A change's part not built through W^T (all of it at a `Propagation` share of None, declared or derived; a "
+    "dropout mask's noise) is read as independent of W, so W's init acts on it with the CLT gain over a growing "
+    "fan-in (claims.PROPAGATION_SPLIT's `e`). Exact for a fresh mask on an input independent of W at init; in "
+    "training the change's history depends on W through the forward pass.",
+    consequence=("linear_init_forward", "propagation_split"),
 )
 
 VANISHING_Z_DOT = Stated(
@@ -784,8 +793,8 @@ TRAINED_RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "At training gradient scale, the backward product W0^T g of a random init matrix is read at its CLT size over "
     "fan-out (claims.LINEAR_BACKWARD_RANDOM) with g the trained gradient, which training correlates with W0. Stated "
     "where `backward_scale` does not certify the use (`Derivation.decided` gives the reason). Past the query budget at "
-    "fan_out / fan_in >= 1 it is refuted in general (a construction on paper: constructed losses drive the gain to "
-    "d^-2 or into W0^T's kernel); natural training kept it within [0.58, 3.6] (measured, unproved).",
+    "fan_out / fan_in >= 1 nothing implies it: constructed losses violate it (a construction on paper: the gain driven "
+    "to d^-2 or into W0^T's kernel); natural training kept it within [0.58, 3.6] (measured, unproved).",
     summed=SUMMED_BACKWARD_NONCANCELLATION,
 )
 
@@ -813,6 +822,7 @@ RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "(`product scale coefficient`). At training gradient scale: `trained random backward independence`.",
     special_cases=("netsor_transpose_master_theorem", "netsor_transpose_zdot", "propagation_zdot",
                    "transpose_sandwich_limit", "transpose_event_program"),
+    consequence=("linear_backward_random",),
     trained=TRAINED_RANDOM_BACKWARD_INDEPENDENCE,
     summed=SUMMED_BACKWARD_NONCANCELLATION,
 )
@@ -852,6 +862,15 @@ REPEATED_SELECTION = Stated(
     consequence=("select_backward_scatter",),
 )
 
+INJECTIVE_SELECTION = Stated(
+    "injective selection",
+    "A reshape's backward scatters the output gradient into the input entries it reads, each at most once "
+    "(`Function.Injective`: claims.RESHAPE_BACKWARD_SCATTER for a bijection, SELECT_BACKWARD_SCATTER's exact case for "
+    "a selection): a regroup, a permutation, or a selection taking no entry twice. Decided from the op's index map "
+    "(`primitives.reshape.repeats_entries`); one that may repeat an entry is read under `repeated selection`.",
+    consequence=("reshape_backward_scatter", "select_backward_scatter"),
+)
+
 UNDERIVED_DEPTH_SUM = Stated(
     "underived depth sum",
     "A history stream's update keeps no depth sum of its writes (a renormalised stream, `Primitive.depth_share`), so a "
@@ -884,8 +903,9 @@ UNCORRELATED_COPY_GRADIENTS = Stated(
 BACKWARD_ALIGNMENT = Stated(
     "backward alignment",
     "A grown weight part's W^T g is read with the update's declared structure acting on the backward signal g as it "
-    "acts on its tested input, the fans swapped (claims.LINEAR_BACKWARD_ALIGNED). It fails if the update's output side "
-    "does not relate to g as its input side relates to the tested input.",
+    "acts on its tested input, the fans swapped (claims.LINEAR_BACKWARD_ALIGNED). It fails if the update's output "
+    "side does not relate to g as its input side relates to the tested input.",
+    consequence=("linear_backward_aligned",),
 )
 
 MULTIPLIER_SCALE_BOUNDS = Stated(
@@ -2323,8 +2343,7 @@ ATTAINED_GATE_CHANGE = Stated(
     "A decay gate's change exp(-5 sigmoid(x + dx)) - exp(-5 sigmoid(x)) reaches its Lipschitz bound (|dx| / 4 times 5, "
     "claims.act_lipschitz) up to a constant, uniformly along the ray: a fixed fraction of the input change's mean "
     "square sits on entries where x and x + dx lie in [-2, 2], where the gate's slope is at least 5 e^-5 / 11 "
-    "(act_bounded_decay_backward_lower's bound; mean value theorem).",
-    consequence=("act_lipschitz",))
+    "(act_bounded_decay_backward_lower's bound; mean value theorem)")    # read on the gate's change row (READINGS)
 
 ATTAINED_GATE_GRADIENT = Stated(
     "attained gate gradient",
@@ -2466,6 +2485,27 @@ VISIBLE_TOKEN_VARIATION = Stated(
     "are not all equal on the rows used to place the gradient. Repeated IDs can make distinct slots give "
     "identical keys and cancel the query gradient.")
 
+
+DROPOUT_EVAL_SUPPORT = Stated(
+    "dropout read in eval mode",
+    "a read through a dropout map is of the eval-mode network: each dropped entry is read as if kept. A training step "
+    "zeroes the gradient of the entries a fresh mask drops, which no read the analysis states places.")
+
+SCALED_REGROUP_DIVISIBLE = Stated(
+    "grown regroup cells divide",
+    "a growing dim a feature regroup merges or splits (its major) has at every shape an extent that is a multiple "
+    "of the gcd of its extents over the traced builds, the cells the regroup declares; a shape off the builds' lattice (build "
+    "widths 8 and 16, width 9) breaks it.")
+
+READER_TOUCHES_SHOWN = Stated(
+    "reader touches a shown slot",
+    "a read certain through a masked score rests on its downstream reader touching, in each row it reads, a slot the "
+    "mask shows (a row-wide use: a softmax, a weighted sum), not only masked ones: `ReadsMask.mask_shows`'s `hneed`.")
+
+EXTENTS_AT_LEAST_ONE = Stated(
+    "input extents at least one",
+    "an input whose position count is not derived (`index_maps._Count`) has at least one position: a read certain to "
+    "reach some position rests on it, and holds from the length `index_maps.certified_from` on.")
 
 FIXED_ID_LAW = Stated(
     "fixed id law",

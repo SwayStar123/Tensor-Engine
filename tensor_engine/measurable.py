@@ -296,10 +296,16 @@ def stated(op: Op, facts: Facts, assumptions=None) -> tuple:
     """``op``'s stated readings (`Primitive.stated`, and given ``assumptions`` its trained parameter's own gradient
     reading's, `provenance.own_reading`) without those its certificates discharge at this use."""
     from .primitives import of
-    found = {s for s, holds in of(op).certificates(op).items() if holds(facts, op)}
+    found = discharged(op, facts)
     trained = assumptions is not None and op.param is not None and op.param.trainable
     own = provenance.own_reading(op, assumptions)[1] if trained else ()
     return tuple(s for s in dict.fromkeys(of(op).stated(op, assumptions) + own) if s not in found)
+
+
+def discharged(op: Op, facts: Facts) -> set:
+    """The readings ``op``'s certificates discharge at this use."""
+    from .primitives import of
+    return {s for s, holds in of(op).certificates(op).items() if holds(facts, op)}
 
 
 def decided(op: Op, facts: Facts, assumptions=None) -> tuple:
@@ -333,6 +339,12 @@ def symmetric_input(facts: Facts, op: Op) -> Passed:
     """The op's input is symmetric entry by entry (`Facts.symmetric`) and not grown: a grown part (a bias) may shift
     it."""
     return op.inputs[0].name not in facts.grown and facts.symmetric(op.inputs[0])
+
+
+def selects_once(facts: Facts, op: Op) -> Passed:
+    """A reshape takes no input entry twice (`primitives.reshape.repeats_entries`): its scatter is injective."""
+    from .primitives.reshape import repeats_entries   # cycle: primitives import measurable
+    return not repeats_entries(op)
 
 
 # ----- row floors at init (`primitives.base.floor_certificate`) -------------------------------------------------------

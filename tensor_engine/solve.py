@@ -90,7 +90,7 @@ from .claims.attainment import (SYM, InitStructure, Symbolic, Unattained, attain
                                 operand_names, role_prefix, sym)
 from .assumptions import (ASSERTED_DEPTH_COHERENCE, AUXILIARY_SELECTOR_OBJECTIVE, BLOCKS_FIT, BROAD_PREMISE_EXPORT,
                           BUILT_READ_COHERENCE, COPY_TIE_PAIRING, CROSSED_FAN_INITS, DECAYED_UPDATE_OPERATOR,
-                          DEPTH_COHERENCE, DESIDERATA, EPS_BELOW_TRAINED_GRADIENT, EPS_DAMPED_ONSET,
+                          DEPTH_COHERENCE, DESIDERATA, EPS_BELOW_TRAINED_GRADIENT, EPS_DAMPED_ONSET, EXTENTS_AT_LEAST_ONE,
                           EXACT_CANCELLATION, GRADIENT_CUT_PARAMETER, GROWN_MAP_ATTAINMENT, GROWN_MAP_NEAR_IDENTITY,
                           GROWN_UPDATE_OPERATOR, INIT_SIZED_STEP,
                           INPUT_PROPORTIONAL_UPDATE, LOSS_INVARIANT_PARAMETER, NESTED_BUILT_SHARE, PEAK_STEP_ONSET,
@@ -1581,7 +1581,10 @@ def _proven_grads(graph: Graph, acts: dict, scales: dict, ctx, symmetry, full: d
 
 def _conditional_read_edges(graph: Graph) -> dict[Stated, frozenset]:
     """Live index-map reads whose certainty rests on the same premise."""
-    from .assumptions import DENSE_GRADIENT_SUPPORT, VISIBLE_TOKEN_VARIATION
+    from .assumptions import DENSE_GRADIENT_SUPPORT, READER_TOUCHES_SHOWN, VISIBLE_TOKEN_VARIATION
+
+    def certain(read):
+        return read.some or read.must is None or bool(read.must)
 
     def find():
         _, reads = position_reads(graph)
@@ -1590,12 +1593,16 @@ def _conditional_read_edges(graph: Graph) -> dict[Stated, frozenset]:
             groups[VISIBLE_TOKEN_VARIATION].update(varied)
         for op in graph.ops:
             decl = primitives.of(op).index_map(op)
-            if decl.mask is not None and reads[id(op), 0].some:
+            if decl.mask is not None and certain(reads[id(op), 0]):
                 groups[DENSE_GRADIENT_SUPPORT].add((id(op), 0))
+                groups[READER_TOUCHES_SHOWN].add((id(op), 0))
             for i, m in enumerate(decl.inputs):
                 edge = id(op), i
-                if m.key_support is not None and reads[edge].some:
+                if m.key_support is not None and certain(reads[edge]):
                     groups[m.key_support[1]].add(edge)
+                if certain(reads[edge]):
+                    for premise in m.assumes:
+                        groups[premise].add(edge)
         return {premise: frozenset(edges) for premise, edges in groups.items()}
     return rule_memo.once(("conditional index reads", graph), graph, find)
 
@@ -2915,7 +2922,7 @@ def _premises_by_rule(d: Derivation, structure: InitStructure, gradient_sized,
     """Per trainable parameter, the premises under the rows its rule reads (`rests_on` at the training gradient scale, a
     superset of the init one's reads, ``gradient_sized`` its changes reading their parameters' gradients): its uses'
     forward and change rows and its gradient row, and the premises on the change rows its uses feed (where its change
-    is attained; their closure is the other steps', not its own). On the rows: each
+    is attained; their closure is the other steps', not its own). On the rows: the regimes each row's rule logs, each
     charged entry's reading (`InitStructure.charged`), only where its op's rule reads it if its rules gate it on a
     count (`_count_gated`), and each reading an op's certificates leave undischarged (`measurable.stated`) on the rows
     whose rule logs it (`_op_rows_logging`), on all its rows where none does (its op's declared scope, marked
@@ -2963,6 +2970,11 @@ def _row_premises(d: Derivation, structure: InitStructure, gradient_sized,
             for row in _entry_rows(d, key, op):
                 if not gated or _matches(reading, logging.get((id(op), row), set())):
                     own[row] = _union(own.get(row, ()), (reading,))
+    held = {id(op): measurable.discharged(op, facts) for op in d.graph.ops}
+    for (at, row), regimes in logging.items():
+        placed = (r for r in regimes.values()
+                  if r.name not in HELD_KINDS and (at, r) not in decided and r not in held.get(at, ()))
+        own[row] = _union(own.get(row, ()), tuple(placed))
     for op in d.graph.ops:
         rows = [("forward", op.output.name), ("delta", op.output.name)] + [("grad", t.name) for t in op.inputs] + (
             [] if op.param is None else [("param", op.param.name)])
@@ -2980,16 +2992,16 @@ def _matches(premise: Stated, logged) -> bool:
     return premise.name in logged or (premise.trained is not None and premise.trained.name in logged)
 
 
-def _op_rows_logging(d: Derivation, assumptions: Assumptions) -> dict[tuple[int, tuple[str, str]], set[str]]:
-    """By (id(op), row) the names of the regimes op's rule for that row logged (`claims.core.regimes_read`, gated by
+def _op_rows_logging(d: Derivation, assumptions: Assumptions) -> dict[tuple[int, tuple[str, str]], dict[str, Stated]]:
+    """By (id(op), row) the regimes op's rule for that row logged, by name (`claims.core.regimes_read`, gated by
     the count each sums over): its forward and change rules' in the derivation's passes (`Derivation.row_regimes`),
     its backward's per input gradient and its parameter's own gradient reading's (`provenance._gradient_flow`)."""
     from .provenance import _gradient_flow      # cycle: provenance imports solve
     flows, own_readings, _, _, _ = _gradient_flow(d.graph, assumptions, d.scales)
-    out: dict[tuple[int, tuple[str, str]], set[str]] = {}
+    out: dict[tuple[int, tuple[str, str]], dict[str, Stated]] = {}
 
     def add(op, row, regimes):
-        out.setdefault((id(op), row), set()).update(r.name for r in regimes)
+        out.setdefault((id(op), row), {}).update((r.name, r) for r in regimes)
     for op in d.graph.ops:
         for quantity in ("forward", "delta"):
             add(op, (quantity, op.output.name), d.row_regimes.get((quantity, op.output.name), ()))
@@ -3013,13 +3025,13 @@ def _count_gated(op: Op) -> set[str]:
     return gated | {c.regime.name for c in read if c.regime is not None and c.over is not None}
 
 
-def _export_premises(d: Derivation, gradient_sized, decided: frozenset = frozenset()) -> None:
-    """Adds each rule's `_premises_by_rule` to `param_stated` and `stated`, under the derivation's zero set, and
-    `BROAD_PREMISE_EXPORT` to `conventions` where some rule reads a premise placed on all its op's rows;
-    ``gradient_sized``: the parameters whose step reads its gradient's scale (`rests_on`); ``decided``: the op premises
-    the derivation decided (`_premises_by_rule`)."""
+def _export_premises(d: Derivation, gradient_sized, decided: frozenset = frozenset(), zero: dict | None = None) -> None:
+    """Adds each rule's `_premises_by_rule` to `param_stated` and `stated`, under the derivation's zero set (``zero``
+    for an evaluation's), and `BROAD_PREMISE_EXPORT` to `conventions` where some rule reads a premise placed on all its
+    op's rows; ``gradient_sized``: the parameters whose step reads its gradient's scale (`rests_on`); ``decided``: the
+    op premises the derivation decided (`_premises_by_rule`)."""
     from .provenance import scoped, zero_set     # cycle: provenance imports solve
-    with scoped(zero_set(d)):
+    with scoped(zero_set(d) if zero is None else zero):
         zero = {name for name, s in d.scales.items() if s.sigma is None}
         structure = _init_structure(d.graph, zero, d.assumptions)
         for name, found in _premises_by_rule(d, structure, gradient_sized, decided).items():
@@ -4500,15 +4512,16 @@ def _deduplicate(d: Derivation, by_param: dict[str, tuple[Stated, ...]]) -> None
 
 
 def _decide_product_scales(d: Derivation, added: frozenset[str] | None = None) -> None:
-    """The product scale certificates' records (`backward_scale.decided`), a failure only where its regime is stated;
-    ``added``: the regimes stated since they were recorded (`eps_sized_for`), whose failures alone are added."""
+    """The product scale certificates' records (`backward_scale.decided`), an undecided one only where its regime is
+    stated; ``added``: the regimes stated since they were recorded (`eps_sized_for`), whose undecided ones alone are
+    added."""
     from .provenance import scoped, zero_set     # cycle: provenance imports solve
     stated = {s.name for s in d.stated}
     with scoped(zero_set(d)):       # the derive's own zero set, as `_gradient_flow` read it
         found = backward_scale.decided(d.graph, d.assumptions)
-    failed = [o for o in found if o.outcome is Decision.FAILED]
-    d.decided += (tuple(o for o in failed if o.name in added) if added is not None
-                  else tuple(o for o in found if o.outcome is not Decision.FAILED or o.name in stated))
+    undecided = [o for o in found if o.outcome is Decision.UNDECIDED]
+    d.decided += (tuple(o for o in undecided if o.name in added) if added is not None
+                  else tuple(o for o in found if o.outcome is not Decision.UNDECIDED or o.name in stated))
 
 
 def _descriptor_operators(d: Derivation, optimizer, geometry) -> None:
@@ -7627,10 +7640,13 @@ def evaluate(graph: Graph, scales: dict[str, ParamScales], assumptions: Assumpti
     graph = graph.executed()                # a stream start read after its block is its final stream
     # a parameter given no init scale is zero at init (as `_resolved` reads it): the evaluation's zero set, which the
     # refreshes' copy sums read too
-    with _scoped({name: "zero" for name, s in scales.items() if s.sigma is None}):
+    zero = {name: "zero" for name, s in scales.items() if s.sigma is None}
+    with _scoped(zero):
         absorption.refresh(graph)
         refresh_use_attrs(graph)
         d = _evaluate(graph, scales, assumptions, factors, unsettled)
+    if d.outside_domain is None and not d.unsettled:     # the premises its rows rest on, as a derivation's
+        _export_premises(d, d.gradient_sized, zero=zero)
     d.ray_limits = limits
     return d
 
@@ -9243,13 +9259,13 @@ def _entries(graph: Graph, assumptions: Assumptions) -> dict:
 
 
 def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict], required: dict) -> tuple:
-    """The stated assumptions of the graph (`Graph.stated`) and of its ops (`Primitive.stated`), each once, in graph
-    order, then those the ops reading correlated operands as independent rest on (`provenance.correlated_operands`);
-    ``required``: the requirements each rule applied and met (`_EvalContext.required`)."""
+    """The stated assumptions of the graph (`Graph.stated`), each once, then those the ops reading correlated operands
+    as independent rest on (`provenance.correlated_operands`); an op's own (`Primitive.stated`) are stated where its
+    rows read them (`_export_premises`). ``required``: the requirements each rule applied and met
+    (`_EvalContext.required`)."""
     copied = (copies.COPY_DEVIATION, copies.CENTERED_BUILT) if copies.flows(graph) else ()
-    facts = measurable.analyse(graph)
-    stated = [*graph.stated, *copied, *(s for op in graph.ops for s in measurable.stated(op, facts, assumptions)),
-              *correlated_operands(graph)[1], *entrywise_cones.stated(summed_cones(graph, assumptions)[1]),
+    stated = [*graph.stated, *copied, *correlated_operands(graph)[1],
+              *entrywise_cones.stated(summed_cones(graph, assumptions)[1]),
               *((stated_for(COHERENT_AVERAGE, [(name, None) for name in read]),)
                 if (read := rules.coherent_average_names(assumptions)) else ()),
               *_diluted_reads(graph, assumptions),
@@ -9281,6 +9297,8 @@ def _stated(graph: Graph, assumptions: Assumptions, change: dict[Tensor, dict], 
         stated.append(_built_below_certified(below))
     if index_maps.rests_on_fitted(graph, _branched(graph)):
         stated.append(BLOCKS_FIT)
+    if index_maps.rests_on_counts(graph, _branched(graph)):
+        stated.append(EXTENTS_AT_LEAST_ONE)
     return tuple(dict.fromkeys(stated))
 
 

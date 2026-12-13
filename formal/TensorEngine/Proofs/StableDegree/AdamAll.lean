@@ -186,16 +186,6 @@ lemma cls_opp_fI {u t : ℕ} (hu : u < fI t) (ht : t ≤ T)
   · unfold bI
     omega
 
-/-- The limit pivot of bI r from the top-stage Gram matrix is the one at stage bI r. -/
-lemma pivot_stage (hc : Reg c) {r : ℕ} (hr : r < T) :
-    cholRec (cls (aMat T) aTr) (GenX.gramG (aMat T) aTr (fun _ => 1) (idealPhi c (Fstar c T) (Gstar c T)) (K T)
-        (pTh c T (Fstar c T) (Gstar c T) (K T))) (bI r) (bI r)
-      = cholRec (cls (aMat T) aTr) (GenX.gramG (aMat T) aTr (fun _ => 1) (idealPhi c (Fstar c T) (Gstar c T)) (bI r)
-        (pTh c T (Fstar c T) (Gstar c T) (bI r))) (bI r) (bI r) :=
-  cholRec_congr (cls (aMat T) aTr) (bI r) (fun _ _ ha hb =>
-    GenX.gramGM_stage (aMat T) aTr (fun _ => 1) (jointPL_idealPhi hc (hc.pwHyp (T := T)).hF (hc.pwHyp (T := T)).hG)
-      (bI_lt_K hr).le ha hb) (bI r)
-
 /-- **The executed pivot of the transposed use bI s has a bounded inverse**, when the limit pivots of the transposed
     uses up to bI s are nonzero. -/
 theorem inv_pivot_bI_bdd (hc : Reg c) {s : ℕ} (hs : s < T)
@@ -203,6 +193,7 @@ theorem inv_pivot_bI_bdd (hc : Reg c) {s : ℕ} (hs : s < T)
         (idealPhi c (Fstar c T) (Gstar c T)) (bI r) (pTh c T (Fstar c T) (Gstar c T) (bI r))) (bI r) (bI r) ≠ 0) :
     Stab.BddInProb fun n (Ws : Idx (K T + 1) n → ℝ) =>
       (gsNrm (cls (aMat T) aTr) (GenX.xin (Xexec c) (aG c T Ws)) (bI s))⁻¹ := by
+  have hφ := jointPL_idealPhi hc (hc.pwHyp (T := T)).hF (hc.pwHyp (T := T)).hG
   have hlim := cholRec_cvp (cls (aMat T) aTr) (μ := fun n => matsLaw (K T + 1) n)
     (fun n Ws => GenX.empGram (Xexec c) (aG c T Ws))
     (GenX.gramG (aMat T) aTr (fun _ => 1) (idealPhi c (Fstar c T) (Gstar c T)) (K T)
@@ -212,14 +203,14 @@ theorem inv_pivot_bI_bdd (hc : Reg c) {s : ℕ} (hs : s < T)
       have hrs : r < s := by
         unfold bI at hu
         omega
-      rw [pivot_stage hc (hrs.trans hs)]
+      rw [GenX.chol_stage _ _ _ _ hφ (bI_lt_K (hrs.trans hs))]
       exact hpiv r hrs.le) (bI s)
   have hP : CvP (matsLaw (K T + 1)) (fun n Ws => gsNrm (cls (aMat T) aTr) (GenX.xin (Xexec c) (aG c T Ws))
       (bI s)) (cholRec (cls (aMat T) aTr) (GenX.gramG (aMat T) aTr (fun _ => 1)
         (idealPhi c (Fstar c T) (Gstar c T)) (K T) (pTh c T (Fstar c T) (Gstar c T) (K T))) (bI s) (bI s)) :=
     CvP.congr (fun n Ws => ((gs_chol (cls (aMat T) aTr) (GenX.xin (Xexec c) (aG c T Ws)) (bI s)).2).symm) hlim
   have hne := hpiv s le_rfl
-  rw [← pivot_stage hc hs] at hne
+  rw [← GenX.chol_stage _ _ _ _ hφ (bI_lt_K hs)] at hne
   exact Stab.bddInProb_of_tendsto _ fun ε hε => (hP.comp (fun x => x⁻¹) (continuousAt_inv₀ hne)) ε hε
 
 end Pivots

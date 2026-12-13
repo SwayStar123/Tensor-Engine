@@ -23,7 +23,7 @@ from dataclasses import replace
 from typing import Literal, get_args
 
 from .. import rulelang, rules
-from ..assumptions import Stated
+from ..assumptions import DROPOUT_EVAL_SUPPORT, Stated
 from ..capture import averaged
 from ..errors import FirstStepRefused, LimitRefusal
 from ..exponents import ONE, Mono
@@ -72,7 +72,8 @@ class Dropout(Primitive):
         return False
 
     def index_map(self, op):
-        return position_wise(op, rows=None, origins=(0,))      # a fresh mask per entry
+        decl = position_wise(op, rows=None, origins=(0,))      # a fresh mask per entry
+        return replace(decl, inputs=tuple(replace(m, assumes=(DROPOUT_EVAL_SUPPORT,)) for m in decl.inputs))
 
     def axis_links(self, op):
         return same_axes(op, [0])
