@@ -372,9 +372,9 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
         |h|^2 >= ((1 - c)^2 |x|^2 + c^2 |b|^2)(1 - |cos(x, b)|) and min_c (1 - c)^2 X + c^2 B = X B / (X + B) >=
         min(X, B) / 2 (cos bounded below 1: `UNCORRELATED_WRITES`), at least their per-axis minimum as the axis
         grows. Its base value is not derived (it reads the write, the step and the blocks before): read at unit RMS."""
-        from ..torch_ops import NORMALIZED_EPS
         if not _normalized(op):
             return None
+        from ..torch_ops import NORMALIZED_EPS
         least = Mono.from_dict({axis: min(x.get(axis) for x in ins) for axis in ins[0].axes | ins[1].axes})
         return least * 2, NORMALIZED_EPS, UNIT
 
