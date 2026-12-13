@@ -517,3 +517,27 @@ def test_an_entrywise_op_keeps_a_row_atom(after, eps, mass, optimizer):
     with pytest.raises(UnsupportedFirstStepError, match=ROW_ATOM_REFUSAL + f" with probability {mass}"):
         predicted_gain(row_atom_after(2, after, eps), optimizer, {**MLP_BASE, "hidden": 2})
     assert predicted_gain(row_atom_after(32, after, eps), optimizer, {**MLP_BASE, "hidden": 32}) > 0
+
+
+@pytest.mark.parametrize("dof", [1, 100000000])
+@pytest.mark.parametrize("j", [1, 2])
+def test_chi2_powers_enclose_independent_log_density(dof, j):
+    """The one-entry singularity and a density peak narrower than the Laplace quadrature mesh."""
+    import mpmath as mp
+    k = Fraction(dof, 2)
+    low, high = step_constants._chi2_entry(k, k, j, 0)
+    with mp.workdps(40):
+        shape = mp.mpf(dof) / 2
+
+        def density(x):
+            w = x / mp.sqrt(shape)
+            return mp.exp(shape * (w - mp.expm1(w)))
+
+        def integrand(x):
+            m = mp.exp(x / mp.sqrt(shape))
+            return density(x) * m ** j / (1 + m) ** (j + 1)
+
+        grid = [-160, -12, -3, 0, 3, 12, 24]
+        reference = mp.quad(integrand, grid) / mp.quad(density, grid)
+        assert mp.mpf(low.numerator) / low.denominator <= reference <= mp.mpf(high.numerator) / high.denominator
+    assert chi2_mean([0.] * j + [1.], 1., dof, 1.) == float((low + high) / 2)

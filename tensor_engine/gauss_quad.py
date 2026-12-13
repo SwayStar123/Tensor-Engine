@@ -11,6 +11,7 @@ from __future__ import annotations
 import math
 from fractions import Fraction
 from functools import lru_cache
+from types import MappingProxyType
 
 import numpy as np
 
@@ -243,6 +244,8 @@ def nested(inner, outer: Program, slot: int, *, left, right, grid: int, z_grid: 
     Outer reads v and (inner means..., θ...). Lean extends sqrt by zero on negative arguments.
     The grid must straddle zero and total at most 2^24 stops × z-points × inner programs.
     """
+    if not core.available():
+        raise DerivationError(f"no certified integral: {core.UNAVAILABLE.name}")
     text = _nest_request(inner, outer, slot, left=left, right=right, grid=grid, z_grid=z_grid, start=start,
                          blocks=blocks, box=box, shift=shift)
     try:
@@ -260,8 +263,6 @@ def _nest_request(inner, outer, slot, *, left, right, grid, z_grid, start, block
     # Inner tuples: (program, slot, uniform, left, right), reading x=Z and parameters (v, θ...).
     # Positive slope hints select affine minorants of exp; nonpositive selects zero.
     # A block (z_points, v_stops) shares the Z grid, coordinates in units of 2^-{z_grid,grid}.
-    if not core.available():
-        raise DerivationError(f"no certified integral: {core.UNAVAILABLE.name}")
 
     def code(program, k, *slopes):
         return [str(len(program.instructions)), *program.instructions, str(k),
@@ -471,18 +472,19 @@ def act_corr_bound(fn: str, input_rms, rho, degree: int = DEGREE,
                        totals, rho)
 
 
+# Mesh sizes and slope hints affect cost, width and refusals only. Nest checks both tails and every cell.
 def exp_slopes(rate, scale):
     """Minorants for exp(rate*y - exp(y)): constant cap and opposite slopes tilted by ≤7 Gaussian widths."""
     delta = min(rate, Fraction(1, math.ceil(scale / 7)) if scale > 7 else int(7 / scale))
     return rate, rate - delta, rate + delta
 
 
-@lru_cache(maxsize=64)
+@lru_cache(maxsize=256)
 def translated_grid(scale, level, peak=None):
     """Blocks in v for kernels of scale*(Z+v). Integrate a series on each block, or for steep products use
     the line rule with subdivisions near the predicted peak (centre, spread)."""
-    if scale < 1 / 64:
-        raise DerivationError(f"translated grid for scale {scale} too large")
+    if not 1 / 32 <= scale <= 128:
+        raise DerivationError(f"translated grid needs scale in [1/32, 128], got {scale}; smaller scales use a series")
     unit = 1 << 24
     if peak:
         centre, spread = peak
@@ -535,7 +537,7 @@ def translated_grid(scale, level, peak=None):
             points.append(round(z * unit))
         blocks.append((tuple(dict.fromkeys(points)), stops))
         a = b
-    return dict(left=0, grid=24, z_grid=24, start=-left << 24, blocks=blocks, shift=True)
+    return MappingProxyType(dict(left=0, grid=24, z_grid=24, start=-left << 24, blocks=tuple(blocks), shift=True))
 
 
 def integral(b: Program, slot: int, centre, spread, right, level: int, slope=0) -> Range:
@@ -562,13 +564,18 @@ def linear_range(terms) -> Range:
     return low, high
 
 
-def refined(what, enclosure) -> float:
-    """Refine the entries of a failed read, not the tolerance."""
-    from .constants import _checked, _midpoint
-    for level in range(2):
+def refined(what, enclosure, *, levels=range(3), read=None):
+    """Retry the final read with finer enclosures. A failed integral is not a request for a midpoint."""
+    from .constants import checked, midpoint
+
+    def scalar(label, bounds):
+        return midpoint(checked(label, *bounds, 0))
+
+    reader = read or scalar
+    for level in levels[:-1]:
         bounds = enclosure(level)
         try:
-            return _midpoint(_checked(what, *bounds, 0))
+            return reader(what, bounds)
         except DerivationError:
             pass
-    return _midpoint(_checked(what, *enclosure(2), 0))
+    return reader(what, enclosure(levels[-1]))

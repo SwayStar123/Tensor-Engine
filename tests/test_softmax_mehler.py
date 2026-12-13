@@ -1,6 +1,6 @@
 """Boundary tests of the softmax correlation enclosures (`softmax_mehler`, `feature_softmax.pair_correlation`,
 `feature_softmax._root_enclosure`): they hold closed-form and independently quadratured values, and refuse where the
-series cannot reach the tolerance."""
+brackets cannot reach the tolerance."""
 from fractions import Fraction
 
 import numpy as np
@@ -70,24 +70,40 @@ def test_one_key_has_no_backward_map():
         MehlerSeries(1, 1.0, BACKWARD)
 
 
-def test_a_correlation_the_series_cannot_resolve_is_refused():
-    """Near rho = 1 at a large logit RMS the tail bound stalls above the tolerance at the largest degree."""
-    with pytest.raises(DerivationError, match="enclosed only in"):
-        feature_softmax.pair_correlation(8, 2.0, 0.99)
+def test_near_one_uses_the_differentiated_parseval_totals():
+    """The first two totals alone miss M1 at n=8. Check the Taylor bracket independently at n=2."""
+    series = MehlerSeries(8, 2.0, FORWARD)
+    low, high = series.at_one(Fraction(0.99))
+    assert feature_softmax.pair_correlation(8, 2., 0.99) == float((low + high) / 2)
+    assert high - low <= MOMENT_TOLERANCE * (1 - high)
+    for backward, components in ((True, BACKWARD), (False, FORWARD)):
+        low, high = MehlerSeries(2, 1., components).at_one(Fraction(.99))
+        value = _two_key_value(1., .99, backward) / _two_key_value(1., 1., backward)
+        assert low <= value <= high
     reference = _two_key_value(2.0, 0.5, False) / _two_key_value(2.0, 1.0, False)
-    assert feature_softmax.pair_correlation(2, 2.0, 0.5) == pytest.approx(reference, abs=MOMENT_TOLERANCE * min(reference, 1 - reference))
+    assert feature_softmax.pair_correlation(2, 2.0, 0.5) == pytest.approx(
+        reference, abs=MOMENT_TOLERANCE * min(reference, 1 - reference))
 
 
-def test_the_root_enclosure_holds_equal_weights_exactly():
-    """sigma = 0: p = 1/n, w_e = (1 - 1/n) / n^2, E Sum sqrt(w) = sqrt(1 - 1/n); the series tail constants are 1/2 and
-    5/16 at degrees 1 and 3."""
-    assert [feature_softmax._sqrt_series_tail(d) for d in (1, 3)] == [Fraction(1, 2), Fraction(5, 16)]
+def test_root_brackets_on_equal_and_two_key_rows():
     for n in (2, 8):
-        assert feature_softmax._root(n, 0.0) == np.sqrt(1 - 1 / n)
-        low, high = feature_softmax._root_enclosure(n, 0.0, 3)
-        assert low <= Fraction(np.sqrt(1 - 1 / n)) + Fraction(1e-15) and Fraction(np.sqrt(1 - 1 / n)) - Fraction(1e-15) <= high
+        assert feature_softmax._root(n, 0.) == np.sqrt(1 - 1 / n)
+    (low, high), _ = feature_softmax._root_enclosure(2, 1., 8, 1)
+    value = np.sqrt(2.) * (1 - _two_key_value(1., 1., False))
+    assert low <= value <= high
 
 
-def test_a_root_the_series_cannot_resolve_is_refused():
+def test_eight_unit_logits_read_the_root_after_bracketing():
+    (low, high), _ = feature_softmax._root_enclosure(8, 1., 8, 1)
+    assert high - low <= MOMENT_TOLERANCE * low
+    assert feature_softmax.member_moments(8, 1.).root == float((low + high) / 2)
+
+
+def test_peaked_root_uses_the_higher_degree_bracket():
+    (low, high), _ = feature_softmax._root_enclosure(8, 2., 16, 1)
+    assert 0 < low < high and high - low <= MOMENT_TOLERANCE * low
+
+
+def test_a_root_the_polynomials_cannot_resolve_is_refused():
     with pytest.raises(DerivationError, match="certified only"):
         feature_softmax.member_moments(4, 2.0)

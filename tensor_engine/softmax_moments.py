@@ -8,7 +8,8 @@ L = sum_j l_j + e >= 1, Z^-L = Gamma(L)^-1 int_0^inf t^(L-1) e^(-tZ) dt and inde
 a 1-D integral with one Gaussian mean per distinct power, independent of G in number.
 
 The program substitutes t = exp(sigma v), absorbing one factor t per power into each key's kernel.
-The Laplace identity is external to the core; both quadrature levels are certified by Nest.translated_sound.
+The Gamma integral (DLMF 5.2.1) and the small-variance heat expansion are classical, not formalised.
+Nest.translated_sound certifies both quadrature levels of the program.
 """
 from __future__ import annotations
 
@@ -75,25 +76,25 @@ class Moments:
         return linear_range((coefficient, _entry(self.gaussian, self.constant, self.sigma, self.sink, parts, e, level))
                             for (parts, e), coefficient in terms.items() if coefficient)
 
+    def enclosure(self, terms, level):
+        if level and not self.constant and self.sink is None:
+            # Use the simplex relation to cancel terms before paying for finer entries.
+            raised = homogeneous({p: c for (p, e), c in terms.items() if not e}, self.gaussian)
+            if raised.keys() <= terms.keys():
+                return self.bounds(raised, level)
+        return self.bounds(terms, level)
+
     def read(self, terms) -> float:
         from .gauss_quad import refined
-
-        def enclosure(level):
-            if level and not self.constant and self.sink is None:
-                # Use the simplex relation to cancel terms before paying for finer entries.
-                raised = homogeneous({p: c for (p, e), c in terms.items() if not e}, self.gaussian)
-                if raised.keys() <= terms.keys():
-                    return self.bounds(raised, level)
-            return self.bounds(terms, level)
-
-        return refined(f"{self}: {terms}", enclosure)
+        return refined(lambda: f"{self}: {terms}", lambda level: self.enclosure(terms, level))
 
 
 @lru_cache(maxsize=4096)
 def row_moments(gaussian: int, constant: int, sigma: float, degree: int, sink: float | None = None) -> Moments:
     # Limit the size of the exact integers in the inner and outer exponentials.
     varies = gaussian and (gaussian + constant > 1 or sink is not None)
-    if not math.isfinite(sigma) or (varies and abs(sigma) > 128) or (sink is not None and not abs(sink) <= 1024):
+    if (not math.isfinite(sigma) or (varies and abs(sigma) > 128)
+            or (sink is not None and (not math.isfinite(sink) or sink > 1024))):
         raise DerivationError(f"softmax RMS {sigma} or sink {sink} exceeds the nested exponential budget")
     return Moments(gaussian, constant, abs(float(sigma)), degree, sink)
 
@@ -105,14 +106,75 @@ def _entry(g, c, s, sink, parts, e, level):
     degree = sum(parts) + e
     if not degree:
         return Fraction(1), Fraction(1)
+    if sink is not None and sink < -1024:
+        # Monotone in sink mass. Bound extremely negative logits without constructing exp(sink).
+        return _entry(g, c, s, -1024., parts, e, level)[0], _entry(g, c, s, None, parts, e, level)[1]
     if not s or not g or (g == 1 and not c and sink is None):
         weight = _fixed_weight(g + c, sink)
         return weight[0] ** degree, weight[1] ** degree
-    if sink is None and degree == 1 and parts:
-        # Keep the two means on the simplex. Independent midpoints would move even an exact row sum.
-        low, high = _entry(g, c, s, sink, (), 1, level) if c else (0, 0)
-        return (1 - c * high) / Fraction(g), (1 - c * low) / Fraction(g)
+    if sink is None and degree == 1:
+        # Integrate the smaller class directly. Subtracting its mass from one preserves the simplex
+        # without amplifying error in a small residual. Switch sides if the scores outweigh the counts.
+        if not c:
+            return Fraction(1, g), Fraction(1, g)
+        q, fixed = _means(g, c, s, level)
+        return q if parts else fixed
+    if s <= 1 / 32:
+        return _heat(g, c, s, sink, parts, e, level)
     return _laplace(g, c, s, sink, parts, e, level)
+
+
+@lru_cache(maxsize=4096)
+def _means(g, c, s, level):
+    integral = _heat if s <= 1 / 32 else _laplace
+    gaussian = g < c
+    for _ in range(2):
+        n, m = (g, c) if gaussian else (c, g)
+        lo, hi = integral(g, c, s, None, (1,) if gaussian else (), 0 if gaussian else 1, level)
+        other = ((1 - n * hi) / m, (1 - n * lo) / m)
+        pair = ((lo, hi), other) if gaussian else (other, (lo, hi))
+        if n * lo <= Fraction(1, 2):
+            break
+        gaussian = not gaussian
+    return pair
+
+
+def _heat(g, c, s, sink, parts, e, level):
+    """Gaussian heat expansion at equal scores. For M of degree L, a its Gaussian exponents:
+    ΔM = M (sum a² - L sum (2a+1)q + L(L+1) sum q²). Each application raises degree by ≤2
+    and costs ≤4L²+2L in the absolute majorant (sum q² ≤ sum q ≤ 1). Taylor's integral
+    remainder uses E M(u) ≤ M(0) exp(L²u) at variance u: Jensen on log Z bounds the ratio
+    by exp((a-Lp(0))·scores), with squared slope ≤2L².
+    """
+    from .gauss_quad import linear_range
+    variance = Fraction(s) ** 2
+    order = (5, 8, 12)[level]
+    lo, hi = _fixed_weight(g + c, sink)
+    degree = sum(parts) + e
+    derivative = {parts: 1}
+    coefficients = {}
+    factor = Fraction(1)
+    cost = 1
+    for k in range(order):
+        following = {}
+        for powers, a in derivative.items():
+            total = sum(powers) + e
+            coefficients[total] = coefficients.get(total, 0) + factor * a
+            if k + 1 == order:
+                continue
+            following[powers] = following.get(powers, 0) + a * sum(p * p for p in powers)
+            for i, p in enumerate(powers + (0,) if len(powers) < g else powers):
+                count = 1 if p else g - len(powers)
+                for r, b in ((1, -total * (2 * p + 1)), (2, total * (total + 1))):
+                    key = tuple(sorted(powers[:i] + (p + r,) + powers[i + 1:], reverse=True))
+                    following[key] = following.get(key, 0) + count * a * b
+        derivative = following
+        limit = degree + 2 * k
+        cost *= 4 * limit ** 2 + 2 * limit
+        factor *= variance / (2 * (k + 1))
+    low, high = linear_range((a, (lo ** j, hi ** j)) for j, a in coefficients.items())
+    error = cost * factor * hi ** degree * 2 ** math.ceil(2 * degree ** 2 * variance)
+    return low - error, high + error
 
 
 @lru_cache(maxsize=256)
@@ -120,17 +182,21 @@ def _fixed_weight(n, sink):
     if not sink:
         value = Fraction(1, n + int(sink is not None))
         return value, value
-    from .gauss_quad import Program, expectations
-    b = Program()
-    mass, = expectations(b, [b.exp(b.rat(sink))])
+    from .certified import Arithmetic, START
+    arithmetic = Arithmetic(START)
+    mass = tuple(map(Fraction, arithmetic.exp(arithmetic.value(Fraction(sink)))))
     return 1 / (n + mass[1]), 1 / (n + mass[0])
 
 
 def _boost(g, c, s, sink, parts, e):
     """Bits to move a tiny product up from the core's 2^-64 floor (uniform-weight scale)."""
     mass = max(math.log2(g + c), (sink or 0) / math.log(2))
+    if not parts:
+        mass = max(mass, s * math.sqrt(2 * math.log(g)) / math.log(2))
     bits = math.ceil((mass - 4) * (sum(parts) + e) - sum(j * (j - 1) for j in parts) * s ** 2 / (2 * math.log(2)))
-    return 0 if bits <= 24 else min(128, 2 ** (bits - 24).bit_length())
+    if bits <= 24:
+        return 0
+    return min(128, 2 ** max(2, (bits - 24).bit_length(), (max(parts, default=1) - 1).bit_length()))
 
 
 def _kernel(j, s, boost):
@@ -157,7 +223,7 @@ def _program(g, c, s, sink, parts, e):
         x = b.param(len(inner))
         inner.append(_kernel(j, s, boost if parts and j == parts[0] else 0))
         if not j and others >= 256:
-            # Nest.complement_power. Split the product to avoid rounding a tiny power before rescaling.
+            # (1-x)^n = (1-x²)^n exp(-n log(1+x)); split to avoid rounding a tiny power.
             base = b.sub(b.rat(1), b.sq(x))
             log = b.log1p(x)
             for n in (others // 2, others - others // 2):
@@ -172,7 +238,10 @@ def _program(g, c, s, sink, parts, e):
         if c:
             u = b.sub(u, b.scaled(c, b.exp(y)))
         if sink is not None:
-            u = b.sub(u, b.exp(b.add(y, b.rat(sink))))
+            z = b.add(y, b.rat(sink))
+            # The constant class already supplies right-tail decay. Use a zero minorant for a tiny sink.
+            mass = b.sq(b.exp(b.scaled(Fraction(1, 2), z))) if c and sink < 0 else b.exp(z)
+            u = b.sub(u, mass)
         power = boost if boost and not parts else 8
         root = b.exp(b.scaled(Fraction(1, power), u))
         slot = b.mul(slot, b.power(b.scaled(2, root) if boost and not parts else root, power))
@@ -181,10 +250,13 @@ def _program(g, c, s, sink, parts, e):
 
 def _grid(g, c, s, sink, parts, e, level):
     from .gauss_quad import translated_grid
-    if s < 1 / 64 or (g - len(parts) < 256 and s < 6):
+    if g - len(parts) < 256 and s < 6 and c < 256:
         return translated_grid(s, level)
     # Centre log t near minus the typical log normalizer (sum or maximum regime).
-    if s < 1:
+    if c >= 256:
+        centre = math.log((sum(parts) + e) / (g + c)) / s
+        spread = 1 / s
+    elif s < 1:
         centre = math.log((sum(parts) + e) / (g + c)) / s - s / 2
         spread = 1 / s
     else:
@@ -223,7 +295,7 @@ def mobius(groups) -> int:
 
 class KeyPoly:
     """A polynomial in one key's weight p (and a per-key weight v) times products of row sums sum_k v_k^j p_k^r: the
-    claims' fixed-weight formulas run on it unchanged (`KEY`, `VARIANCE`), and `expect` averages a summed one exactly.
+    claims' fixed-weight formulas run on it unchanged (`KEY`, `VARIANCE`), and `expect` encloses a summed one.
     Terms are keyed ((r, j) of the key's p^r v^j, sorted (r, j) of each row sum)."""
 
     __array_ufunc__ = None      # numpy scalars defer to the reflected operators

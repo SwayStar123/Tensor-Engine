@@ -8,7 +8,8 @@ any other request goes to the core. The table records the digest of the quadratu
 from (`tools/build_core.py`'s `sources_digest`) and is read only when the stamp `build_core` writes names that digest
 and the library's own; `tests/test_gauss_quad.py` checks the digest and that the core reproduces sampled replies.
 
-    python -m tensor_engine.quad_table --write    # regenerate the replies of the table's cells from the built core
+    python -m tensor_engine.quad_table --write                    # regenerate from the built core
+    python -m tensor_engine.quad_table --write --add cells.json   # extend a current table
 """
 from __future__ import annotations
 
@@ -53,10 +54,7 @@ def ask(text: str) -> str:
         reply = core.request(text)
         if _recorded is not None:
             _recorded[_digest(text)] = reply
-    status, _, answer = reply.partition(" ")
-    if status != "ok":
-        raise core.CoreError(f"{text.split(maxsplit=1)[0]}: {answer}")
-    return answer
+    return core.decode_reply(text, reply)
 
 
 def _shift_replies(sigma, level, requests):
@@ -73,6 +71,7 @@ def _shift_replies(sigma, level, requests):
         answers = core.ask("\n".join((op, "|".join(headers.values()), blocks))).splitlines()
         replies.update((key, "ok " + answer) for key, answer in zip(headers, answers, strict=True))
     return replies
+
 
 def _run(cell: list) -> dict[str, str]:
     """The replies of every request a cell makes, from the core (the table unread, the caches cleared). A cell is
@@ -121,11 +120,24 @@ def generate(cells: list, workers: int | None = None) -> dict[str, str]:
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--write", action="store_true", required=True, help="regenerate the replies from the built core")
+    parser.add_argument("--add", type=Path, help="extend a current table with cells from this JSON array")
     parser.add_argument("--workers", type=int, help="parallel processes (default: one per CPU)")
     args = parser.parse_args(argv)
     from tools.build_core import sources_digest
-    cells = json.loads(TABLE.read_text())["cells"]
-    table = {"core": sources_digest(), "cells": cells, "replies": generate(cells, args.workers)}
+    previous = json.loads(TABLE.read_text())
+    digest = sources_digest()
+    if not STAMP.exists() or STAMP.read_text().split() != [_file_digest(core.LIBRARY), digest]:
+        parser.error("build the core from these sources before generating replies")
+    cells = previous["cells"]
+    if args.add:
+        if previous["core"] != digest:
+            parser.error("regenerate the table before extending it with a different core")
+        extra = [c for c in json.loads(args.add.read_text()) if c not in cells]
+        replies = previous["replies"] | generate(extra, args.workers)
+        cells.extend(extra)
+    else:
+        replies = generate(cells, args.workers)
+    table = {"core": digest, "cells": cells, "replies": dict(sorted(replies.items()))}
     TABLE.write_text(json.dumps(table, indent=0) + "\n")
     print(f"{TABLE.name}: {len(table['replies'])} replies for {len(cells)} cells")
     return 0

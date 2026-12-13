@@ -4,12 +4,12 @@ With p = softmax(s), F a vector or matrix of polynomials in p (`Component`s), Me
 h(rho) = sum_k a_k rho^k, a_k >= 0 (Hermite basis of L2(N(0, 1)); classical, cited, not formalised), with
 a_k = sigma^(2k) / k! sum_{j_1..j_k} sum_components (E d_j1..jk F_comp)^2.
 d_j p_i = p_i (delta_ij - p_j), so d_j of a monomial M of degree |a| is M (a_j - |a| p_j): every derivative is a
-polynomial in p, whose expectation is an exact row moment (`softmax_moments.row_moments`, each within its bound).
+polynomial in p, whose expectation is an enclosed row moment (`softmax_moments.row_moments`, each within its bound).
 The sum over the n^k index tuples is grouped by exchangeability: which derivative letters equal a component's letters, and
 the integer partition of the others, counted in closed form.
 
 Parseval gives sum_k a_k = h(1) = E |F|^2 and sum_k k a_k = sigma^2 E sum_j |d_j F|^2 (cited), which bound the tail
-(`mehler_tail`). The row moments are certified integrals; the series identities are external to the core.
+(`mehler_tail`). The Gamma/Laplace identity (DLMF 5.2.1) and the series identities are external to the core.
 """
 from __future__ import annotations
 
@@ -83,16 +83,16 @@ def _patterns(n: int, letters: int, order: int):
                    taken + rest)
 
 
-def _expectation(poly: dict, moments) -> Interval:
+def _expectation(poly: dict, moments, level) -> Interval:
     """Homogenise by sum p = 1 before reading; unraised pure powers can nearly cancel."""
     terms = {}
     for exponents, c in poly.items():
         key = tuple(sorted((e for e in exponents if e), reverse=True))
         terms[key] = terms.get(key, 0) + c
-    return moments.bounds(homogeneous(terms, moments.gaussian), 1)
+    return moments.bounds(homogeneous(terms, moments.gaussian), level)
 
 
-def _energy(n: int, components, order: int, moments, squared: bool) -> Interval:
+def _energy(n: int, components, order: int, moments, level, squared: bool) -> Interval:
     """sum over the components' keys and the ``order``-tuples of keys of (d^order F_comp's expectation)^2 / order!
     (``squared`` False: the expectation of its square)."""
     low = high = Fraction(0)
@@ -103,7 +103,8 @@ def _energy(n: int, components, order: int, moments, squared: bool) -> Interval:
             for letter, count in enumerate(counts):
                 for _ in range(count):
                     poly = _derivative(poly, letter)
-            lo, hi = square(_expectation(poly, moments)) if squared else _expectation(_product(poly, poly), moments)
+            lo, hi = (square(_expectation(poly, moments, level)) if squared else
+                      _expectation(_product(poly, poly), moments, level))
             scale = weight * _falling(n, component.letters)
             low, high = low + scale * lo, high + scale * hi
     return low, high
@@ -113,14 +114,15 @@ class MehlerSeries:
     """The coefficient intervals a_k of h(rho), extended on demand, with h(1) = `unit` and sum_k k a_k = `slope`
     (sigma^2 E sum_j |d_j F|^2)."""
 
-    def __init__(self, n: int, sigma: float, components: tuple):
+    def __init__(self, n: int, sigma: float, components: tuple, level=1):
+        self.level = level
         self.n, self.sigma, self.components = n, sigma, components
         self.variance = Fraction(sigma) ** 2
         self.top = max(sum(e) for c in components for e, _ in c.poly)         # F's degree in the weights
         self.coefficients: list[Interval] = []
         moments = row_moments(n, 0, sigma, 2 * (self.top + 1))
-        self.unit = _energy(n, components, 0, moments, squared=False)
-        slope = _energy(n, components, 1, moments, squared=False)
+        self.unit = _energy(n, components, 0, moments, self.level, squared=False)
+        slope = _energy(n, components, 1, moments, self.level, squared=False)
         self.slope = (self.variance * slope[0], self.variance * slope[1])
         if self.unit[0] <= 0:
             raise DerivationError(f"E |F|^2 of two softmax rows of {n} logits at RMS {sigma:g} is not certified positive: "
@@ -132,10 +134,24 @@ class MehlerSeries:
             return
         moments = row_moments(self.n, 0, self.sigma, max(2 * (self.top + 1), self.top + degree))
         for k in range(len(self.coefficients), degree + 1):
-            lo, hi = _energy(self.n, self.components, k, moments, squared=True)
+            lo, hi = _energy(self.n, self.components, k, moments, self.level, squared=True)
             self.coefficients.append((self.variance ** k * lo, self.variance ** k * hi))
 
     def correlation(self, rho: Fraction, degree: int) -> Interval:
         """E <F(s), F(t)> / E |F|^2 (`mehler_tail.correlation`) at the leading ``degree`` + 1 coefficients."""
         self.extend(degree)
         return correlation(self.coefficients[:degree + 1], (self.unit, self.slope), rho)
+
+    def at_one(self, rho: Fraction) -> Interval:
+        """For 0 ≤ rho ≤ 1 bound rho^k by the cubic and quartic Taylor sums at one.
+        Sum the falling factorials against a_k by Parseval on the differentiated components."""
+        delta = 1 - rho
+        moments = row_moments(self.n, 0, self.sigma, 2 * (self.top + 4))
+        low, high = -delta * self.slope[1], -delta * self.slope[0]
+        for j in (2, 3, 4):
+            a, b = _energy(self.n, self.components, j, moments, self.level, squared=False)
+            factor = (-delta * self.variance) ** j
+            if j < 4:
+                low += min(a * factor, b * factor)
+            high += max(a * factor, b * factor)
+        return 1 + low / self.unit[0], min(Fraction(1), 1 + high / self.unit[1])
