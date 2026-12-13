@@ -12,5 +12,7 @@ namespace TensorEngine
 #print axioms dyck_projected_floor_identity_holds
 #print axioms dyck_population_identity_holds
 #print axioms dyck_source_obstruction_identity_holds
+#print axioms dyck_profile_rate_identity_holds
+#print axioms vardim_dyck_moment_free_rate_identity_holds
 
 end TensorEngine

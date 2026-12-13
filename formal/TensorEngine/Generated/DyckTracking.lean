@@ -3,6 +3,7 @@
 import TensorEngine.Proofs.DyckTracking.Fluctuation
 import TensorEngine.Proofs.DyckTracking.Backward
 import TensorEngine.Proofs.DyckTracking.Source
+import TensorEngine.Proofs.DyckTracking.Theorem
 open MeasureTheory
 open ProbabilityTheory
 open Matrix
@@ -57,7 +58,7 @@ def dyck_population_identity : Prop :=
   ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {R : ℝ} {U : Usage C M},
     Admissible U K → 0 ≤ R → ∀ k ≤ K, Population U K R k ∧ ∀ t (ht : t < k), Backward U K R k t ht
 
-/-- For a simple one-step prefix the source-normalized executedAverage cannot satisfy the Dyck rate. For one transpose applied to ones at widths m and m squared, there is no return but the output average is standard normal for every m. The order-one bound fails at threshold one, even with the exact moving realLimit. This is not a counterexample to input normalization.
+/-- Source normalization (Convention I), not P479 Theorem 1. On a simple one-step prefix executedAverage cannot satisfy the Dyck rate. For one transpose applied to ones at widths m and m squared, there is no return but the output average is standard normal for every m. The order-one bound fails at threshold one, even with the exact moving realLimit. This is not a counterexample to input normalization.
     Used by: No rule reads it: distinguishes the source-normalized evaluator from P479 Convention II. -/
 def dyck_source_obstruction_identity : Prop :=
   Admissible oneUsage 1 ∧ MeasProgram oneTranspose 1 ∧
@@ -69,5 +70,26 @@ def dyck_source_obstruction_identity : Prop :=
     ¬ ∃ B : ℝ, ∀ n ∈ DyckRegion oneUsage 1 1, law oneTranspose n.val
       {W | 1 ≤ |executedAverage oneTranspose n.val false firstRead W -
         oneTranspose.realLimit (minimumRatios n.val) false firstRead|} ≤ ENNReal.ofReal (B / minDim n.val)
+
+/-- Convention II on a simple finite prefix with moment-free, polynomially bounded Borel gates respecting the declared reads. After choosing the tolerance, one may select a different Borel test for each profile in the Dyck region, subject to a common polynomial envelope. At each inverse minimum-width order a single constant bounds the deviation probabilities across the region.
+    Used by: No rule reads it: the family version of P479 Theorem 1 with input normalization. -/
+def dyck_profile_rate_identity : Prop :=
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {R : ℝ} {U : Usage C M},
+    Admissible U K → 0 ≤ R → ∀ (c : C) {ε : ℝ}, 0 < ε → ∀ F : PosProfile C → Observable K,
+    (∀ n ∈ DyckRegion U K R, Measurable fun u => F n (u,0)) →
+    (∃ A : ℝ, 0 ≤ A ∧ ∃ p : ℕ, ∀ n ∈ DyckRegion U K R, ∀ u, |F n (u,0)| ≤ A * (1 + ‖u‖)^p) →
+    ∀ s : ℕ, ∃ B : ℝ, 0 ≤ B ∧ ∀ n ∈ DyckRegion U K R, matsLaw M (Width n)
+      {W | ε ≤ |U.skeleton.average .input n c (F n) W - U.skeleton.realLimit (moving U n) c (F n)|} ≤
+        ENNReal.ofReal (B / (minDim n.val : ℝ)^s)
+
+/-- P479 Theorem 1 (Convention II). On simple usages with moment-free, polynomially bounded Borel gates respecting the declared reads, every polynomially bounded Borel class average tracks its population centre at the exact input/output ratios. For each positive tolerance and every order s, the failure probability is at most B times the minimum width to power -s uniformly over the Dyck region. B may depend on the gates, but not on the width profile. Individual Stein ratios need not be bounded.
+    Used by: No rule reads it: P479 Theorem 1 on the executed rectangular Borel program. -/
+def vardim_dyck_moment_free_rate_identity : Prop :=
+  ∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {R : ℝ} {U : Usage C M},
+    Admissible U K → 0 ≤ R → ∀ (c : C) (f : Observable K),
+    (Measurable fun u => f (u,0)) → (PolyBounded fun u => f (u,0)) →
+    ∀ {ε : ℝ}, 0 < ε → ∀ s : ℕ, ∃ B : ℝ, 0 ≤ B ∧ ∀ n ∈ DyckRegion U K R, matsLaw M (Width n)
+      {W | ε ≤ |U.skeleton.average .input n c f W - U.skeleton.realLimit (moving U n) c f|} ≤
+        ENNReal.ofReal (B / (minDim n.val : ℝ)^s)
 
 end TensorEngine

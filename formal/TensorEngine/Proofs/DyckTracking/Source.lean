@@ -1,4 +1,4 @@
-/- The literal source-normalised executedAverage is not the Convention II observable in P479. -/
+/- Source normalization (Convention I), not the input-normalized theorem of P479. -/
 import TensorEngine.Proofs.DyckTracking.Regression
 import TensorEngine.Proofs.Programs.Measurable.WitnessLimit
 import TensorEngine.Proofs.VardimRate.BorelWitness
@@ -97,7 +97,7 @@ private lemma source_deviation (j : ℕ) (a : ℝ) :
     change 1 ≤ |x-a|
     exact le_abs.mpr (.inl (by linarith [show 1 < x from hx]))
 
-/-- The order-one source-normalised rate fails even though the graph has no return. -/
+/-- Convention I (source normalization), not P479 Theorem 1: even order one can fail with no return. -/
 theorem source_obstruction :
     Admissible oneUsage 1 ∧ MeasProgram oneTranspose 1 ∧
     (∀ k < 1, PolyBounded fun u => oneTranspose.σ k * oneTranspose.φ k 0 u) ∧

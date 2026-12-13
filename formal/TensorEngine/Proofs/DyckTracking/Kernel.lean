@@ -95,14 +95,15 @@ private lemma snoc_pair (u v : Row k) {y z : ℝ} (hz : |z| ≤ |y|) :
 variable (h : Channel V d l S b m s) (hf : Osc A p w f)
 include h hf
 
-private lemma direct_change {j : ℕ} (hj : j < k) {u v : Row k} (hu : apart j u v) :
-    |kernel m s f u - ∫ z, f (append v (m u + s*z)) ∂gaussianReal 0 1| ≤
-      A * w j * kernelCost V S p * (1 + ‖(u,v)‖)^(d*p) := by
-  let g := fun x : Row k × Row k => fun y =>
-    if apart j x.1 x.2 then f (append x.1 y) - f (append x.2 y) else 0
-  have hg (x : Row k × Row k) (y) : |g x y| ≤ A * w j * (1 + ‖x‖ + |y|)^p := by
+omit h hf in
+def pairDiff (f : Row (k+1) → ℝ) (j : ℕ) (x : Row k × Row k) (y : ℝ) :=
+  if apart j x.1 x.2 then f (append x.1 y) - f (append x.2 y) else 0
+
+omit h in
+lemma Osc.pair_bound {j : ℕ} (hj : j < k) (x : Row k × Row k) (y : ℝ) :
+    |pairDiff f j x y| ≤ A * w j * (1 + ‖x‖ + |y|)^p := by
     have hn := mul_nonneg hf.nonneg (hf.weights j)
-    unfold g
+    unfold pairDiff
     split_ifs with hx
     · have ha : apart j (append x.1 y) (append x.2 y) := by
         intro i hi
@@ -115,20 +116,24 @@ private lemma direct_change {j : ℕ} (hj : j < k) {u v : Row k} (hu : apart j u
       exact add_le_add le_rfl (snoc_pair _ _ le_rfl)
     · rw [abs_zero]
       positivity
+
+private lemma direct_change {j : ℕ} (hj : j < k) {u v : Row k} (hu : apart j u v) :
+    |kernel m s f u - ∫ z, f (append v (m u + s*z)) ∂gaussianReal 0 1| ≤
+      A * w j * kernelCost V S p * (1 + ‖(u,v)‖)^(d*p) := by
   have hv (x : Row k × Row k) : ‖m x.1‖ ≤ V * (1 + ‖x‖)^d := by
     rw [norm_eq_abs]
     exact (h.growth _).trans (mul_le_mul_of_nonneg_left
       (pow_le_pow_left₀ (by positivity) (add_le_add le_rfl (le_max_left _ _)) _) h.nonneg)
-  have H := abs_smoothK_le (v := fun x => m x.1) hg h.degree h.nonneg hv
+  have H := abs_smoothK_le (v := fun x => m x.1) (hf.pair_bound hj) h.degree h.nonneg hv
     (a := 1) (B := 1) (by simp) h.scale h.high (u,v)
   have hp : PolyBounded f := ⟨A,p,hf.growth⟩
   rw [kernel, ← integral_sub (fiber_integrable hf.meas hp _ _ _) (fiber_integrable hf.meas hp _ _ _)]
-  simpa only [smoothK, inner_apply, g, ite_eq_left hu, one_mul, kernelCost, mul_assoc] using H
+  simpa only [smoothK, inner_apply, pairDiff, ite_eq_left hu, one_mul, kernelCost, mul_assoc] using H
 
 omit h hf in
 def shiftCost (V S l : ℝ) (p : ℕ) : ℝ := (1 + V + S)^p * 2 * gaussAbsMoment (p+2) / l
 
-private lemma shift_change {j : ℕ} (hj : j < k) {u v : Row k} (hu : apart j u v) :
+lemma shift_change {j : ℕ} (hj : j < k) {u v : Row k} (hu : apart j u v) :
     |(∫ z, f (append v (m u + s*z)) ∂gaussianReal 0 1) - kernel m s f v| ≤
       A * w k * shiftCost V S l p * (1 + ‖(u,v)‖)^(d*(p+1)) * (V * b j) := by
   have hn := mul_nonneg hf.nonneg (hf.weights k)

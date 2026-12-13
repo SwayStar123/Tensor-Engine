@@ -1,4 +1,4 @@
-"""P479: projected fluctuations for Borel tracking with variable widths."""
+"""P479: Borel moment-free tracking on the Dyck region under input normalization."""
 from __future__ import annotations
 
 from .core import Claim, claim_exports
@@ -8,6 +8,7 @@ LEAN_IMPORTS: tuple[str, ...] = (
     "TensorEngine.Proofs.DyckTracking.Fluctuation",
     "TensorEngine.Proofs.DyckTracking.Backward",
     "TensorEngine.Proofs.DyckTracking.Source",
+    "TensorEngine.Proofs.DyckTracking.Theorem",
 )
 LEAN_OPENS: tuple[str, ...] = ("MeasureTheory", "ProbabilityTheory", "Matrix", "TensorEngine.Programs",
                                "TensorEngine.DyckTracking", "TensorEngine.BorelFeedback.VarDim",
@@ -104,7 +105,7 @@ DYCK_SOURCE_OBSTRUCTION = Claim(
     name="dyck_source_obstruction",
     used_by="No rule reads it: distinguishes the source-normalized evaluator from P479 Convention II",
     statement=(
-        "For a simple one-step prefix the source-normalized executedAverage cannot "
+        "Source normalization (Convention I), not P479 Theorem 1. On a simple one-step prefix executedAverage cannot "
         "satisfy the Dyck rate. For one transpose applied to ones at widths m and m squared, there is no return "
         "but the output average is standard normal for every m. The order-one bound fails at threshold one, "
         "even with the exact moving realLimit. This is not a counterexample to input normalization."),
@@ -122,7 +123,47 @@ Admissible oneUsage 1 ∧ MeasProgram oneTranspose 1 ∧
 """,
 )
 
+DYCK_PROFILE_RATE = Claim(
+    name="dyck_profile_rate",
+    used_by="No rule reads it: the family version of P479 Theorem 1 with input normalization",
+    statement=(
+        "Convention II on a simple finite prefix with moment-free, polynomially bounded Borel gates respecting "
+        "the declared reads. After choosing the tolerance, one may select a different Borel test for each "
+        "profile in the Dyck region, subject to a common polynomial envelope. At each inverse minimum-width "
+        "order a single constant bounds the deviation probabilities across the region."),
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {R : ℝ} {U : Usage C M},
+  Admissible U K → 0 ≤ R → ∀ (c : C) {ε : ℝ}, 0 < ε → ∀ F : PosProfile C → Observable K,
+  (∀ n ∈ DyckRegion U K R, Measurable fun u => F n (u,0)) →
+  (∃ A : ℝ, 0 ≤ A ∧ ∃ p : ℕ, ∀ n ∈ DyckRegion U K R, ∀ u, |F n (u,0)| ≤ A * (1 + ‖u‖)^p) →
+  ∀ s : ℕ, ∃ B : ℝ, 0 ≤ B ∧ ∀ n ∈ DyckRegion U K R, matsLaw M (Width n)
+    {W | ε ≤ |U.skeleton.average .input n c (F n) W - U.skeleton.realLimit (moving U n) c (F n)|} ≤
+      ENNReal.ofReal (B / (minDim n.val : ℝ)^s)
+""",
+)
+
+VARDIM_DYCK_MOMENT_FREE_RATE = Claim(
+    name="vardim_dyck_moment_free_rate",
+    used_by="No rule reads it: P479 Theorem 1 on the executed rectangular Borel program",
+    statement=(
+        "P479 Theorem 1 (Convention II). On simple usages with moment-free, polynomially bounded Borel gates "
+        "respecting the declared reads, every polynomially bounded Borel class average tracks its population "
+        "centre at the exact input/output ratios. For each positive tolerance and every order s, the failure "
+        "probability is at most B times the minimum width to power -s uniformly over the Dyck region. B may "
+        "depend on the gates, but not on the width profile. Individual Stein ratios need not be bounded."),
+    terms=(),
+    lean_identity="""
+∀ {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M K : ℕ} {R : ℝ} {U : Usage C M},
+  Admissible U K → 0 ≤ R → ∀ (c : C) (f : Observable K),
+  (Measurable fun u => f (u,0)) → (PolyBounded fun u => f (u,0)) →
+  ∀ {ε : ℝ}, 0 < ε → ∀ s : ℕ, ∃ B : ℝ, 0 ≤ B ∧ ∀ n ∈ DyckRegion U K R, matsLaw M (Width n)
+    {W | ε ≤ |U.skeleton.average .input n c f W - U.skeleton.realLimit (moving U n) c f|} ≤
+      ENNReal.ofReal (B / (minDim n.val : ℝ)^s)
+""",
+)
+
 CLAIMS = (DYCK_PROJECTED_EXPONENTIAL, DYCK_PROJECTED_VARIANCE, DYCK_PROJECTED_CUBE, DYCK_PROJECTED_FLOOR,
-          DYCK_POPULATION, DYCK_SOURCE_OBSTRUCTION)
+          DYCK_POPULATION, DYCK_SOURCE_OBSTRUCTION, DYCK_PROFILE_RATE, VARDIM_DYCK_MOMENT_FREE_RATE)
 
 __all__ = claim_exports(globals())

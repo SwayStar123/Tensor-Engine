@@ -271,7 +271,9 @@ from .dyck_tracking import (DYCK_POPULATION as DYCK_POPULATION,
                             DYCK_PROJECTED_EXPONENTIAL as DYCK_PROJECTED_EXPONENTIAL,
                             DYCK_PROJECTED_FLOOR as DYCK_PROJECTED_FLOOR,
                             DYCK_PROJECTED_VARIANCE as DYCK_PROJECTED_VARIANCE,
-                            DYCK_SOURCE_OBSTRUCTION as DYCK_SOURCE_OBSTRUCTION)
+                            DYCK_SOURCE_OBSTRUCTION as DYCK_SOURCE_OBSTRUCTION,
+                            DYCK_PROFILE_RATE as DYCK_PROFILE_RATE,
+                            VARDIM_DYCK_MOMENT_FREE_RATE as VARDIM_DYCK_MOMENT_FREE_RATE)
 from .core import DEFAULT_LIBRARY, Claim  # noqa: F401  (after the star imports, which also bind these names)
 
 AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates, calculus, schedules, solver,
