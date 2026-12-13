@@ -3,9 +3,7 @@
    Moments: m_b = (1/n) Σ_i ψ_b(m_0, ..., m_(b-1); g^0_i, ..., g^(b-1)_i) (a moment may use earlier moments). The
    input of instruction a is x̃^a_j = σ_a φ_a(m_0, ..., m_(a-1); g^0_j, ..., g^(a-1)_j): the earlier moments enter
    as coefficients. As an input map (`xM`) this is a general NETSOR⊤ program with an abstract input map (`GenX`),
-   so exact resampling is `resampleGen_law`. For the limit the row map of `General/Defs.lean` gets a fifth
-   parameter slot holding the moments (`pg θ 4 s s`); the inputs read the moments from the parameters
-   (`inpM`). -/
+   so exact resampling is `resampleGen_law`. The limit row map reads moments from slot 4 via `inpM`. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.General.Defs
 import TensorEngine.Proofs.Programs.General.X.Base
@@ -17,6 +15,9 @@ noncomputable section
 namespace TensorEngine.Programs.GenX
 
 variable {M : ℕ} {n : ℕ}
+
+/-- No moments: ψ ≡ 0. -/
+abbrev psi0 : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ := fun _ _ _ => 0
 
 /-- The empirical moments of a stage-a array: m_b = (1/n) Σ_i ψ_b(m_(<b); g_i^(<b)) for b ≤ a (0 beyond). -/
 def momF (ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) {a : ℕ} (G : Fin n → Fin a → ℝ) (b : ℕ) : ℝ :=

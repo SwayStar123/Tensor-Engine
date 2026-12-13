@@ -13,7 +13,6 @@
    * `unwinding_exists`: for φ differentiable in the row such a Φ exists (Z_<k is a function of Ẑ_<k, `zG_congr`;
      Φ = x̃^k ∘ R with R a linear generalised inverse of ξ ↦ Ẑ_<k). -/
 import TensorEngine.Proofs.Programs.General.X.MZdotDefs
-import TensorEngine.Proofs.Programs.General.X.MCalc
 import TensorEngine.Proofs.Programs.General.X.MLinPivot
 import TensorEngine.Proofs.Programs.Degenerate.Kernel
 import TensorEngine.Proofs.Programs.ClassIndep

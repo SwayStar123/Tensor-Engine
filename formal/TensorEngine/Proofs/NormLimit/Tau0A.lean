@@ -3,7 +3,8 @@
    Gaussian coordinate (`zG_coord_free`; `zG_first_use` is the case of a first use). The limit parameters have h* = 0
    (`pgStar_one`). -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.Programs.General.X.MRowCvp
+import TensorEngine.Proofs.Programs.General.RowBasic
+import TensorEngine.Proofs.Programs.Resampling.Arrays
 
 open MeasureTheory ProbabilityTheory Finset
 
@@ -47,7 +48,7 @@ lemma zG_coord_free {k : ℕ} (h1 : ∀ s < k, cls mat tr s ≠ cls mat tr k) :
         split_ifs with h
         · rw [hθ2 t t.isLt h, zero_mul]
         · rfl
-      simp only [hs, if_false, Finset.sum_const_zero, zero_add, e1, e2, sub_zero, add_zero, GenX.eg_last]
+      simp only [hs, if_false, Finset.sum_const_zero, zero_add, e1, e2, sub_zero, add_zero, eg_last]
   | succ m hm ih =>
       intro θ e hθ1 hθ2
       have hc : (⟨k, Nat.lt_of_lt_of_le (Nat.lt_succ_self k) (hm.trans (Nat.le_succ m))⟩ : Fin (m + 1))

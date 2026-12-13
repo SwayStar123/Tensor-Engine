@@ -76,7 +76,7 @@ lemma smooth_window_oscillation {μ : Measure (Row k)} (hμ : PolyMoments μ)
   have hFm : Measurable F := hgm.comp (measurable_snoc d)
   have hF (u : Row d) (z : ℝ) : |F (u,z)| ≤ C*(1+‖u‖+|z|)^q := by
     refine (hg _).trans (mul_le_mul_of_nonneg_left (pow_le_pow_left₀ (by positivity) ?_ _) hC)
-    linarith [norm_snoc_le u z]
+    linarith [Limits.norm_snoc_le u z]
   have hB : 0 ≤ B := by
     exact (abs_nonneg _).trans (by simpa using hO.growth 0 0 θ (by simpa using hO.envelope.positive.le))
   let M := B*(2+‖A‖)^p

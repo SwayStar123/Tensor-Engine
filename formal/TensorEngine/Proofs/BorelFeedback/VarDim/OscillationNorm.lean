@@ -1,3 +1,4 @@
+import Mathlib.MeasureTheory.Order.Group.Lattice
 import TensorEngine.Proofs.BorelFeedback.EnvelopeAlgebra
 
 open Filter MeasureTheory Finset

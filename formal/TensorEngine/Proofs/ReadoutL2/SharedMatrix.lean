@@ -4,6 +4,7 @@
    independent matrices give E F² = 1 (`fresh_second_moment`): the shared matrix adds the cross-row covariance 1/n
    of the products (Wu)_i (Wv)_i, which a fresh-reader (independent-particle) calculation misses. -/
 import Mathlib.Probability.Independence.Integration
+import TensorEngine.Proofs.Limits.Gaussian
 import TensorEngine.Proofs.ReadoutL2.FirstChaos
 
 open MeasureTheory ProbabilityTheory Finset

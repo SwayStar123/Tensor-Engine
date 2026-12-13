@@ -348,7 +348,7 @@ lemma spike_diverges {p γ : ℝ} (hp : 2 < p) (hγ : 0 < γ) (hγp : γ < (p - 
     (weightLaw_column n 3 j).measure_preimage hm.nullMeasurableSet
   have hLaw : matsLaw 2 n ((P.rows 3 n) ⁻¹' S n) =
       Limits.weightLaw n 3 ((GenX.resGen P.mat P.tr P.input 3) ⁻¹' S n) := by
-    rw [← Measure.map_apply (ClipMom.measurable_gvarsT (mat := P.mat) (tr := P.tr) hX 3) (hS n),
+    rw [← Measure.map_apply (GenX.measurable_gvarsX (mat := P.mat) (tr := P.tr) hX 3) (hS n),
       GenX.resampleGen_law P.mat P.tr P.input hX,
       Measure.map_apply (GenX.measurable_resGen P.mat P.tr P.input hX 3) (hS n)]
   change matsLaw 2 n ((P.rows 3 n) ⁻¹' S n) ≤ _

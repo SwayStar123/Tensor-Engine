@@ -1,5 +1,5 @@
 import TensorEngine.Proofs.BorelFeedback.Envelope
-import TensorEngine.Proofs.Limits.Netsor
+import TensorEngine.Proofs.Limits.GaussianRows
 import TensorEngine.Proofs.Programs.Measurable.GaussShift
 
 open MeasureTheory ProbabilityTheory

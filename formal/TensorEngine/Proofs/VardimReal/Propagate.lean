@@ -1,7 +1,6 @@
 import TensorEngine.Proofs.VardimReal.Coupling
 import TensorEngine.Proofs.ElementwiseBasic
 import Mathlib.Analysis.Calculus.MeanValue
-import Mathlib.Tactic.FinCases
 
 /-! Pseudo-Lipschitz growth requires the source's §2 moments and is outside this Lipschitz setting. -/
 
