@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from tensor_engine.defn import counts, term
-from tensor_engine.graph import DENSE, Graph
+from tensor_engine.graph import DENSE, Graph, Reduction
 from tensor_engine.primitives import of
 from tests.plants import guards
 
@@ -38,9 +38,25 @@ def _linear(rank: int):
     return of(op).defn(op)
 
 
+def _norm(axis: int = 2, gain: tuple[str, ...] = ("e",)):
+    """`Norm.defn` of a norm over ``e`` of an input (batch, positions, d, e), the reduction naming executed ``axis`` and
+    the gain's dims (a gain of ``d`` over ``e``'s axis: `gain` "d")."""
+    g = Graph()
+    d, e = g.dim("d"), g.dim("e")
+    x = g.input("x", (d, e), encoding=DENSE)
+    x.layout = ("batch", g.seq, d, e)
+    op = g.norm(x, "n", over=Reduction.of(g, (e,), "n", ((axis,), 4)), gain_dims=(e,)).producer
+    op.param.out_dims = tuple(g.dims[name] for name in gain)
+    return of(op).defn(op)
+
+
 # a layout placing a dim twice or not at all has no labelling (an unplaced feature would go unread)
 PLANTS = {"tensor_engine.defn.term:laid_out": guards(_laid_out, ("dg",), [("dd",), ("d",)]),
           # a summed feature label naming no input or parameter slot has no coordinate to anchor
           "tensor_engine.defn.counts:forward_sums.<locals>.total": guards(_forward_sums, ("d",), [("g",)]),
+          # a reduced extent the executed axis it names does not hold has no labelling
+          "tensor_engine.primitives.norm:_labels": guards(_norm, (3,), [(2,)]),
+          # a gain over dims the executed axes it broadcasts along do not hold has no labelling
+          "tensor_engine.primitives.norm:_gain_labels": guards(_norm, (3, ("e",)), [(3, ("d",))]),
           # an input with fewer dims than the parameter side it reads has no labelling of that side
           "tensor_engine.primitives.linear:Linear.defn": guards(_linear, (2,), [(1,)])}
