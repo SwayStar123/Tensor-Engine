@@ -865,6 +865,8 @@ class Linear(BaseValue, InitRows, MatrixUse):
                                    orthogonal_rows)
             if sc.reads(op.inputs[0], mixed):
                 sc.state(BACKWARD_CLT_CONSTANT)
+            if g.coupled is not None and g.coupled.input is op.inputs[0]:
+                mixed = replace(mixed, coupled=g.coupled.passed())
             if g.profile is None:
                 return (mixed,)
             # the same sum per prefix coordinate: its outputs' mean profile, alike over the contracted inputs

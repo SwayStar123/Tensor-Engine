@@ -2796,6 +2796,7 @@
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tests.softmax_change_audit:own_change_misses]": [0.03, -0.0],
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tests.tp_checks:Family.check]": [-0.0, -0.0],
   "tests/test_pool_base_value.py": [0.01, -0.0],
+  "tests/test_pool_shared_gram.py": [0.18, 0.05],
   "tests/test_position_means.py": [0.42, 0.0],
   "tests/test_position_reduce.py": [0.0, 0.0],
   "tests/test_position_wise.py": [0.0, -0.0],

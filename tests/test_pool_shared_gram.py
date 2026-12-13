@@ -1,0 +1,125 @@
+"""The pool's values and logits read through fresh Gaussian maps of one input at logit RMS > 0 (`pool._shared_input`):
+the certified moments (`gram_softmax`: P476's reduction, P475's certificate), their Stein tables and zero-logit limits,
+the first-step gains against execution (`validate.measure_first_step`, float64, hashed seeds) and the refusals."""
+import dataclasses
+import functools
+import itertools
+import math
+
+import numpy as np
+import pytest
+
+from tensor_engine import ADAM, SGD, derive_for
+from tensor_engine.errors import FirstStepRefused
+from tensor_engine.gram_softmax import moment, stein
+from tensor_engine.primitives import pool as pool_module
+from tensor_engine.primitives.gaussian_input import covariance_moments
+from tensor_engine.validate import measure_first_step
+from tests.first_step_graphs import BASE, BATCH, SEQ, pool_graph
+from tests.step_constants_cases import assert_gains_within, hashed_seeds, predict
+
+SEED_BLOCK = 23                     # `hashed_seeds` block of this file
+OPTIMIZERS = {"adam": ADAM, "sgd": SGD}
+# the gain budgets of the shared pool (findings 2026-11-12, 2026-11-14): Adam's Gamma root at one use's kurtosis and the
+# sign step's Jensen gap; SGD's W_v / W_in / W_out at 0.92-0.96 on every pool variant, shared or not, zero logits
+# included (not derived); SGD's 480 seeds resolve its 0.09
+BUDGETS, SEEDS = {"adam": 0.12, "sgd": 0.09}, {"adam": 120, "sgd": 480}
+RMS = (0.5, 1.0, 2.0)
+
+
+def _graph(rms: float, **kw):
+    """`pool_graph`'s values and logits of h = W_in x (widths 16, 32; blocks of 4), the logits at RMS ``rms``."""
+    g = pool_graph(shared=True, **kw)
+    g.tensors["pooled"].producer.inputs[1].producer.attrs["base_factor"] = rms
+    return g
+
+
+@functools.cache
+def _measured(optimizer: str, rms: float):
+    g = _graph(rms)
+    derivation = derive_for(g, OPTIMIZERS[optimizer], init_independent_of=("depth",))
+    return [measure_first_step(g, OPTIMIZERS[optimizer], BASE, {}, batch=BATCH, seq=SEQ, seed=s, derivation=derivation,
+                               groups={"all": list(g.params)}) for s in hashed_seeds(SEEDS[optimizer], SEED_BLOCK)]
+
+
+def _symmetric(table: dict, p: np.ndarray) -> float:
+    """A canonical-monomial table {partition: coefficient} as the symmetric polynomial's value at ``p``."""
+    def monomial(lam):
+        repeats = math.prod(math.factorial(lam.count(x)) for x in set(lam))
+        return sum(math.prod(p[i] ** e for i, e in zip(idx, lam))
+                   for idx in itertools.permutations(range(len(p)), len(lam))) / repeats
+    return sum(float(c) * monomial(lam) for lam, c in table.items())
+
+
+def test_the_stein_tables_are_p476s_power_sum_forms_and_keep_the_two_slot_identities():
+    """`stein`'s E_a f(a, p) as powers of t (Gaussian integration by parts) against P476's refereed power-sum forms
+    (P_k = sum p^k), at a point of the simplex; at m = 2, R = A T and U = T^2 sample by sample, so their tables agree."""
+    p = np.random.default_rng(0).dirichlet(np.ones(5))
+    P2, P3, P4, P5 = ((p ** k).sum() for k in (2, 3, 4, 5))
+    forms = {"b2": {0: P2, 2: 1 - P2 - 6 * P3 + 6 * P2 ** 2}, "Z": {1: P2 - 4 * P3 + 3 * P2 ** 2},
+             "bA": {1: 1 - 10 * P3 + 9 * P2 ** 2, 3: 78 * P4 - 14 * P3 - P2 + 9 * P2 ** 2 - 132 * P2 * P3 + 60 * P2 ** 3},
+             "Pb2": {0: P2 ** 2, 2: P2 + 4 * P3 + 8 * P4 - 5 * P2 ** 2 - 28 * P2 * P3 + 20 * P2 ** 3},
+             "b4": {0: 3 * P2 ** 2, 2: 6 * P2 + 24 * P3 + 48 * P4 - 30 * P2 ** 2 - 168 * P2 * P3 + 120 * P2 ** 3,
+                    4: (1 + 2 * P2 - 4 * P3 - 114 * P4 - 500 * P5 + 3 * P2 ** 2 + 232 * P2 * P3 + 1280 * P2 * P4
+                        + 540 * P3 ** 2 - 120 * P2 ** 3 - 2160 * P2 ** 2 * P3 + 840 * P2 ** 4)},
+             "P": {0: P2}, "P2": {0: P2 ** 2}}
+    for name, form in forms.items():
+        assert stein(name).keys() == form.keys(), name
+        for k, value in form.items():
+            assert _symmetric(stein(name)[k], p) == pytest.approx(value, rel=1e-12, abs=1e-12), (name, k)
+    pair = np.array([0.3, 0.7])
+    for left, right in (("R", "AT"), ("U", "T2")):
+        for k in stein(left).keys() | stein(right).keys():
+            assert _symmetric(stein(left).get(k, {}), pair) == pytest.approx(_symmetric(stein(right).get(k, {}), pair),
+                                                                              rel=1e-12, abs=1e-12), (left, k)
+
+
+@pytest.mark.parametrize("m,widths", [(2, (4,)), (4, (16, 32)), (16, (64, 8, 4))])
+def test_the_certified_moments_at_vanishing_logits_hold_their_wishart_limits(m, widths):
+    """At sigma = 2^-40 (uniform weights) each enclosure holds P476 (34)-(35): E p^T C p = 1 / m, E_l = w_l / m,
+    E (p^T C p)^2 = prod (1 + 2 / w) / m^2, and E tr(J C J C) over tr(J^2) = (m - 1) / m^2 the pool's zero-logit factor
+    a + b m (`covariance_moments`)."""
+    a, b = covariance_moments(widths)
+    limits = {"V": 1 / m, "W": math.prod(1 + 2 / w for w in widths) / m ** 2, "Q": (a + b * m) * (m - 1) / m ** 2,
+              **{f"E{l}": w / m for l, w in enumerate(widths, 1)}}
+    for name, limit in limits.items():
+        low, high = moment(name, m, widths, 2.0 ** -40)
+        assert low <= limit <= high, name
+        assert high - low <= 1e-8 * low, name
+
+
+@pytest.mark.parametrize("rms", RMS)
+@pytest.mark.parametrize("optimizer", OPTIMIZERS)
+def test_maps_of_one_input_at_random_logits_match_the_executed_first_step(optimizer, rms):
+    """Every parameter's gain within its budget: W_z from E tr(J C J C), W_v and W_out from E p^T C p, W_in from its
+    map energy (`pool._shared_input`)."""
+    sc = predict(_graph(rms), OPTIMIZERS[optimizer], BASE, {}, BATCH, SEQ)
+    assert pool_module.POOLED_SHARED_INPUT in sc.stated
+    assert_gains_within(sc, _measured(optimizer, rms), lambda key: True, lambda key: BUDGETS[optimizer])
+
+
+@pytest.mark.parametrize("rms", RMS)
+def test_the_gain_gate_catches_the_logit_map_energy_factor_read_as_one(monkeypatch, rms):
+    """Mutant: the independent maps' factor 1 (14-32 % low here); SGD's gain is linear in it (Adam's reads its root,
+    within its budget)."""
+    shared_input = pool_module._shared_input
+
+    def mutant(*args):
+        shared = shared_input(*args)
+        return dataclasses.replace(shared, logits=dataclasses.replace(shared.logits, energy=1.0))
+    monkeypatch.setattr(pool_module, "_shared_input", mutant)
+    with pytest.raises(AssertionError, match=r"\('W_z', 0\), 'off'"):
+        assert_gains_within(predict(_graph(rms), SGD, BASE, {}, BATCH, SEQ), _measured("sgd", rms),
+                            lambda key: key == ("W_z", 0), lambda key: BUDGETS["sgd"])
+
+
+@pytest.mark.parametrize("graph,base,refusal", [
+    (lambda: _graph(1.0, overlap=True), BASE, "the overlap pools two channel halves"),
+    (lambda: _graph(1.0), dict(BASE, feats=2), r"chain widths \(2, 32\) outside"),
+    (lambda: _graph(1.0), dict(BASE, d=128), r"chain widths \(16, 128\) outside"),
+    (lambda: _graph(1.0), dict(BASE, block=32), "32 slots, beyond"),
+    (lambda: _graph(5.0), BASE, "logit RMS 5 outside"),
+], ids=["overlap", "narrow_source", "wide_map", "slots", "rms"])
+def test_random_shared_logits_outside_the_certificate_are_refused(graph, base, refusal):
+    with pytest.raises(FirstStepRefused, match=refusal):
+        predict(graph(), SGD, base, {}, BATCH, max(SEQ, base["block"]))

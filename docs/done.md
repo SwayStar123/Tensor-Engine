@@ -2699,3 +2699,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **`NoAtom` takes gradient sites at t < T (2026-12-13, R10).** Instruction sites stay at t ≤ T; `RowCalc.reR_all`,
   `close_sreR`, `svdirQ_c` take the row sites at their step separately, so AdamBatch's `KinkFree` / `NullTop` are back
   to r < T.
+- **Pool's shared-Gram first step at logit RMS > 0 certified (2026-12-13, O17(a)).** `gram_softmax`: P476's reduction
+  (refereed, F1; P471's Q one of its term lists) by P475's certificate: E tr(JCJC) (W_z), E pᵀCp (W_v, the output's
+  power), E (pᵀCp)² (its kurtosis), each chain map's energy E_l / w_l (W_in, passed down by `Coupling.below`), each
+  summed per chi law, its width checked where read. Refused: overlap halves (C4), widths outside 4..64, m > 16, > 3
+  widths, RMS > 4. SGD's W_v / W_out / W_in 0.85-0.87 → 0.92-0.96 at RMS 0.5-2 (2000 seeds),
+  their zero-logit 0.93-0.95 (findings 2026-11-14, open); no listed misses.

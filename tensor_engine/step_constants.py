@@ -127,9 +127,15 @@ def chi_mean(k: float) -> float:
 @dataclass(frozen=True)
 class Coupling:
     """A backward signal correlated with ``input``, the input of the linear map producing its tensor: that map's gradient
-    energy is ``energy`` times the independent reading's."""
+    energy is ``energy`` times the independent reading's. ``below``: the same for ``input``'s whole gradient (every path
+    into it merged) and the map producing it, then down that map's chain, as (input, energy) pairs."""
     input: object
     energy: float
+    below: tuple = ()
+
+    def passed(self) -> "Coupling | None":
+        """The coupling of the gradient this map's transpose passes to ``input``."""
+        return Coupling(*self.below[0], self.below[1:]) if self.below else None
 
 
 @dataclass(frozen=True)
@@ -321,7 +327,7 @@ def mixed_gaussian(sc: "StepContext", to, g: Stat, ms: float, fan_in: float | No
     random Jacobian. ``fan_in``: the map's input size, which it adds to the Jacobian's anisotropy (`inv_width`, the
     recursion of claim `readout_coherence`); ``orthogonal_rows``: the map is an orthogonal init matrix with that fan-out
     (`haar_inv_width`), else Gaussian."""
-    # the map's input gradient: coupling is read at uniform weights only, W_z zero there
+    # the map's input gradient: a coupling it carries is the caller's to pass (`Coupling.passed`)
     out = gaussian_read(sc, to, replace(g, rms=math.sqrt(max(ms, 0.0)), mixed=True, score_rows=None, key_uses=None,
                                         along=INDEPENDENT, profile=None, coupled=None, **UNPROJECTED))
     if fan_in is None:
@@ -1962,9 +1968,10 @@ def _total(parts: list[Stat]) -> Stat:
         return Stat(0.0, positions=positions)
     if len(active) == 1:
         return active[0][0]
-    if any(p.coupled is not None for p, _ in active):
-        raise FirstStepRefused("a gradient correlated with its map's input (`Stat.coupled`) merged with other paths: "
-                               "their joint law with that input is not derived")
+    couplings = {p.coupled for p, _ in active}
+    if len(couplings) > 1:
+        raise FirstStepRefused("a gradient correlated with its map's input (`Stat.coupled`) merged with other paths "
+                               "(not one coupling of their sum): their joint law with that input is not derived")
     active_parts, active_energy = zip(*active)
     w = [e / total for e in active_energy]
     uses = None
@@ -1986,7 +1993,8 @@ def _total(parts: list[Stat]) -> Stat:
                sum(wi * p.inv_width for wi, p in zip(w, active_parts)), positions=positions,
                loss_kernel=loss_kernel, key_uses=key_uses, along=_merged_along(active_parts, w),
                radial=_merged_radial(active_parts, active_energy, total),
-               projected=any(p.projected for p in active_parts), oblique=any(p.oblique for p in active_parts))
+               projected=any(p.projected for p in active_parts), oblique=any(p.oblique for p in active_parts),
+               coupled=next(iter(couplings)))
     profiles = [p.profile for p in active_parts if p.profile is not None]
     if not profiles:
         return out
