@@ -89,11 +89,11 @@ class Recorded(Mapping):
         return storages(self._entries.get(name))
 
 
-def attribute(root, target: str, default=None):
-    """``root``'s attribute at the dotted path ``target`` (``default`` where unset)."""
+def attribute(root, target: str, *default):
+    """``root``'s attribute at the dotted path ``target``: ``default`` where unset, if given."""
     for atom in target.split("."):
-        root = getattr(root, atom, default)
-        if root is default:
+        root = getattr(root, atom, *default)
+        if default and root is default[0]:
             break
     return root
 
@@ -108,7 +108,8 @@ def decided_on(node: fx.Node, record: Recorded):
         if n in seen:
             continue
         seen.add(n)
-        if n.op == "placeholder" or n.op == "get_attr" and isinstance(attribute(gm, n.target), torch.nn.Parameter) \
+        if n.op == "placeholder" \
+                or n.op == "get_attr" and isinstance(attribute(gm, n.target, None), torch.nn.Parameter) \
                 or n.op == "call_module" and next(gm.get_submodule(n.target).parameters(), None) is not None:
             gm.meta.setdefault(VARYING_READS, set()).add(node.name)
             break

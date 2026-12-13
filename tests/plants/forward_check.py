@@ -140,7 +140,6 @@ PLANTS = {
         Plant(lambda: _checked(forward=False), _checked, raises=FrontendError),
         Plant(lambda: _checked(target=Policy(128, "none").to("meta")), _checked, raises=FrontendError)),
     "tensor_engine.frontend:Traced._check_folds": Plant(lambda: _folded("buffer"), _folded, raises=FrontendError),
-    "tensor_engine.frontend:Traced._checked_blocks": Plant(lambda: _checked("buffer"), _checked, raises=FrontendError),
     "tensor_engine.frontend:_Builder.law": (
         Plant(lambda: _folded("buffer"), _folded, raises=FrontendError),
         Plant(lambda: _law(1), lambda: _law(len(_builder("block").models)), raises=RuntimeError)),

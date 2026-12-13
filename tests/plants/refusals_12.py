@@ -98,6 +98,16 @@ def _init_unread(name: str, base_init: dict | None = None):
     return V._init_unread(_zero_readout(), SimpleNamespace(base_init=base_init or {}), name)
 
 
+def _drew(drawn: bool):
+    """`frontend.drew` across a draw (``drawn``) or none."""
+    from tensor_engine.frontend import drew, generator_states, restore_generators
+    states = generator_states()
+    if drawn:
+        torch.rand(1)
+    moved = drew(states)
+    restore_generators(states)
+    return moved
+
 class _Shifted(nn.Module):
     """A map plus a plain tensor constant its graph fetches (not a buffer: a load leaves it)."""
 
@@ -270,6 +280,7 @@ PLANTS = {
     "tensor_engine.validate:verify_traced": Plant(lambda: _verified_traced(True),
                                                   lambda: _verified_traced(False), fired=_unverified,
                                                   silent=_verified_clean),
+    "tensor_engine.frontend:drew": Plant(lambda: _drew(True), lambda: _drew(False)),
     "tensor_engine.validate:_Carrier._loaded": Plant(lambda: _loaded(True), lambda: _loaded(False)),
     "tensor_engine.validate:verify": Plant(lambda: _verified(True), lambda: _verified(False),
                                            fired=_unverified, silent=_verified_clean),

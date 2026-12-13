@@ -74,6 +74,7 @@ from .activations import ACTIVATIONS, member, traced_modules, traced_shifted
 from .assumptions import (IN_BATCH_SCORES, LOADED_COMPARISON_SDS, SPREAD_IDS, WINDOW_IDS, Stated, structural_depth,
                           traced_power_law)
 from .buffers import BufferFamily
+from .checks import Fired
 from .errors import DerivationError, FrontendError
 from .read_log import REGISTRIES, Reads, kind_of
 from .forward_check import (REMEDY, Fold, Law, Rounded, TracedForward, Unscaled, check, entries, links, qualified,
@@ -979,28 +980,29 @@ class Traced:
         with _fixed_rng(0), torch.inference_mode(False), torch.enable_grad():   # grad mode as the probes traced
             inputs = self.forward.example(isolated)
             gm = _symbolic_trace(isolated, inputs, use_export=self.forward.use_export)
-        # the check reads the trace (its literals included), its record's metadata, module settings, grad flags and
-        # sharing (all in ``key``), and the folds' records' values only through `decided_on` or to match a fixed table
-        # (`_rotary_candidates`): an equal trace, record and reads pass alike
+        blocks, folds, placed = self._folded(isolated, inputs, gm, refuse)
+        # the check reads the trace (its literals included), its and its folds' records' metadata, module settings,
+        # grad flags and sharing (all in ``key``), and the folds' records' values only through `decided_on` or to match
+        # a fixed table (`_rotary_candidates`): an equal trace, records and reads pass alike
         trace = (trace_form(gm), recorded_form(gm, isolated, inputs), graph_reads(isolated, fetched([gm])),
-                 input_signature(inputs))
+                 input_signature(inputs), tuple(recorded_form(folded, folded, placed) for _, folded in folds))
         passed = self.passed.setdefault(key, [])
-        blocks = next((held for *seen, held in passed if seen == list(trace)), None)
-        if blocks is None:
-            blocks, decided = self._checked_blocks(isolated, inputs, gm, scale, refuse)
-            try:   # a fold holds one block per stack, and the copy one Parameter per Parameter: checked on the target
+        if trace not in passed:
+            try:   # the folds draw their own selections, outside any caller's chooser (e.g. `validate.HeldSelection`)
+                with _fixed_rng(0), torch.inference_mode(False), torch.enable_grad(), ops.selection_chooser(None):
+                    decided = self._check_folds(folds, placed, scale)
+                # a fold holds one block per stack, and the copy one Parameter per Parameter: checked on the target
                 _check_parameter_sharing({"the base build": self.forward.probes.models[0], "the target": model},
                                          self.forward.probes.outside)
             except FrontendError as error:
                 refuse(str(error))
-            if None not in trace and not decided:
-                passed.append((*trace, blocks))
+            if None not in (*trace[:4], *trace[4]) and not decided:
+                passed.append(trace)
         self.checked[model] = (key, blocks)
 
-    def _checked_blocks(self, isolated: nn.Module, inputs: tuple, gm: fx.GraphModule, scale: Mapping[str, float],
-                        refuse: Callable) -> dict:
-        """`check_forward`'s check of the target's copy ``isolated`` traced as ``gm`` on ``inputs``, and its folds':
-        each stack's executed blocks, or ``refuse``."""
+    def _folded(self, isolated: nn.Module, inputs: tuple, gm: fx.GraphModule, refuse: Callable) -> tuple:
+        """The target's copy ``isolated`` traced as ``gm`` on ``inputs`` checked (`forward_check.check`, else
+        ``refuse``): each stack's executed blocks, its distinct folds (label, graph) and their inputs."""
         def block_of(node):
             return node_block(node, self.stack_outside)
 
@@ -1012,27 +1014,21 @@ class Traced:
                                     if block is not None and name not in self.stack_outside[prefix])
                       for prefix in self.stacks}      # every slot, one block object in two included
         fold = check(self.forward.entries, self.forward.links, target, streams, registered, refuse)
-        try:       # the folds draw their own selections, outside any caller's chooser (e.g. `validate.HeldSelection`)
-            with _fixed_rng(0), torch.inference_mode(False), torch.enable_grad(), ops.selection_chooser(None):
-                decided = self._check_folds(isolated, gm, _placed(inputs, isolated, self.forward.probes.dtype),
-                                            target, fold, scale)
+        try:
+            with torch.inference_mode(False), torch.enable_grad():     # copies of the target's modules, as traced
+                return fold.blocks, self._folds(isolated, gm, target, fold), _placed(inputs, isolated,
+                                                                                     self.forward.probes.dtype)
         except FrontendError as error:
             refuse(str(error))
-        return fold.blocks, decided
 
-    def _check_folds(self, isolated: nn.Module, gm: fx.GraphModule, inputs: tuple, target: list, fold: Fold,
-                     scale: Mapping[str, float]) -> bool:
-        """Build the probes again with each distinct fold of the target appended (`_fold`: fold k runs each stack's
-        k-th block, or its last), so that every reading of the builder is checked at the target's scale
-        (`_Builder.law`); whether a fold's rewrite decided on a value (`fx_ops.decided_on`). A fold whose blocks hold an
-        earlier fold's literals and state (`_forward_state`) is skipped. Parameters are the target's,
-        constant-initialised ones at the trace's constant as setup gives them."""
-        probes = self.forward.probes
+    def _folds(self, isolated: nn.Module, gm: fx.GraphModule, target: list, fold: Fold) -> list:
+        """(label, graph) of each distinct fold of the target (`_fold`: fold k runs each stack's k-th block, or its
+        last), skipping one whose blocks hold an earlier fold's literals and state (`_forward_state`). Parameters are
+        the target's, constant-initialised ones at the trace's constant as setup gives them."""
         nodes = list(gm.graph.nodes)
         digests = {block: (tuple((type(v).__qualname__, v) for k in indices for v in target[k].numbers),
                            _forward_state(isolated.get_submodule(child_path(*block))))
                    for block, indices in fold.members.items()}
-        point = {axis: scale[axis] for axis in (*probes.axes, *self.stacks.values()) if axis in scale}
         memo, folds, seen = {}, [], set()
         for k in range(max(map(len, fold.blocks.values()), default=1)):
             chosen = {stack: blocks[min(k, len(blocks) - 1)] for stack, blocks in fold.blocks.items()}
@@ -1043,10 +1039,7 @@ class Traced:
             later = [f"block {block!r} of stack {stack!r}" for stack, block in chosen.items()
                      if block != fold.blocks[stack][0]]
             label = "the target" + (f" (with {', '.join(later)})" if later else "")
-            folds.append((label, self._fold(nodes, fold, chosen, gm, memo, isolated)))
-        models, gms, records, exact_records = (list(builds) for builds in (probes.models, probes.gms, probes.records,
-                                                                          probes.exact_records))
-        for _, folded in folds:
+            folded = self._fold(nodes, fold, chosen, gm, memo, isolated)
             with torch.no_grad():       # a constant init is the trace's, which init_ restores (`init_plan`)
                 for name, parameter in folded.named_parameters():
                     engine = self.engine_name(name)
@@ -1054,6 +1047,18 @@ class Traced:
                     graph_param = self.graph.params.get(engine)        # None: a frozen zero the graph omits
                     if kind == "const" and not (graph_param is not None and graph_param.pretrained):
                         parameter.fill_(value)
+            folds.append((label, folded))
+        return folds
+
+    def _check_folds(self, folds: list, inputs: tuple, scale: Mapping[str, float]) -> bool:
+        """Build the probes again with each of ``folds`` (`_folds`) appended, so that every reading of the builder is
+        checked at the target's scale (`_Builder.law`); whether a fold's rewrite decided on a value
+        (`fx_ops.decided_on`)."""
+        probes = self.forward.probes
+        point = {axis: scale[axis] for axis in (*probes.axes, *self.stacks.values()) if axis in scale}
+        models, gms, records, exact_records = (list(builds) for builds in (probes.models, probes.gms, probes.records,
+                                                                          probes.exact_records))
+        for _, folded in folds:
             models.append(folded)
             gms.append(folded)
             records.append(_canonical(folded, folded, inputs))
@@ -1093,7 +1098,7 @@ class Traced:
             node = nodes[realized[position]]
             if node.op in ("call_module", "get_attr"):
                 name = probe_targets[position]      # the base build's own name
-                root[name] = _fetch(gm, node.target)
+                root[name] = attribute(gm, node.target)
             else:
                 name = node.target
             new = graph.create_node(node.op, name, fx.map_arg(node.args, read), fx.map_arg(node.kwargs, read),
@@ -1388,7 +1393,8 @@ class Traced:
         trace names a module shared by several paths by one).
         The attribute is the one float setting of the module executing the call that the call reads: confirmed by
         writing it on a copy and tracing again (an inlined literal has none, and is refused). With every write made the
-        whole forward must trace as before (`_trace_form`) but for those constants, each at its value."""
+        whole forward must trace and read as before (`trace_form`, `graph_reads`) but for those constants, each at its
+        value."""
         def traced_at(target: nn.Module) -> tuple[fx.GraphModule, dict[tuple, list]]:
             with _fixed_rng(0), torch.inference_mode(False), torch.enable_grad():
                 gm = _symbolic_trace(target, self.forward.example(target), use_export=self.forward.use_export)
@@ -1432,8 +1438,10 @@ class Traced:
             setattr(probe.get_submodule(path), name, value)
         probe_gm, written = traced_at(probe)
         intended = {base[op_attribute]: value for op_attribute, value in values.items()}
-        targeted = {(node.name, attribute) for key in intended for _, node, attribute, _ in held[key]}
-        if _trace_form(gm, isolated, targeted) != _trace_form(probe_gm, probe, targeted):
+        targeted = frozenset((node.name, attribute) for key in intended for _, node, attribute, _ in held[key])
+        forms = [(trace_form(traced, targeted), graph_reads(root, fetched([traced])))
+                 for traced, root in ((gm, isolated), (probe_gm, probe))]
+        if None in (forms[0][1], forms[1][1]) or forms[0] != forms[1]:
             raise FrontendError(f"writing {sorted({(path, name) for path, name, *_ in writes})} changes the forward "
                                 "beyond the numeric constants it moves (another call, literal or setting reads it): "
                                 "hold each moved constant in a setting nothing else reads")
@@ -1906,15 +1914,16 @@ def owned_inputs(inputs: tuple, module: nn.Module) -> tuple:
     def owned(x):
         if not isinstance(x, torch.Tensor):
             return x
-        if type(x) is not torch.Tensor or x.layout != torch.strided or x.is_conj() or x.is_neg() or x.is_quantized:
-            return x.clone()
+        if type(x) not in (torch.Tensor, nn.Parameter) or x.layout != torch.strided or x.is_conj() or x.is_neg() \
+                or x.is_quantized:
+            return x.detach().clone().requires_grad_(x.requires_grad)
         key = (x.device, x.untyped_storage().data_ptr())
         if key in kept:
             return x
         storage = copies.setdefault(key, x.untyped_storage().clone())
         view = torch.empty(0, dtype=x.dtype, device=x.device).set_(storage, x.storage_offset(), x.shape, x.stride())
-        return view.requires_grad_(x.requires_grad)
-    return torch.utils._pytree.tree_map(owned, inputs)
+        return nn.Parameter(view, x.requires_grad) if type(x) is nn.Parameter else view.requires_grad_(x.requires_grad)
+    return torch.utils._pytree.tree_map(owned, inputs, is_leaf=lambda value: isinstance(value, torch.Size))
 
 
 def _record(gm: fx.GraphModule, inputs: tuple) -> dict[str, Any]:
@@ -2292,11 +2301,11 @@ def _compare_one_projection_gradients(traced: Traced, parameters, engine,
 
 
 def _exact_record(gm: fx.GraphModule, inputs: tuple) -> dict[str, Any]:
-    """Every node's value with the module and floating inputs in float64 (`_FloatDtype`)."""
-    recorder = _Recorder(copy.deepcopy(gm).double())
+    """Every node's value with the module and floating inputs (`owned_inputs`) in float64 (`_FloatDtype`)."""
+    recorder, owned = _Recorder(copy.deepcopy(gm).double()), owned_inputs(inputs, gm)    # copied in their own dtype
     with torch.no_grad(), _FloatDtype():
         recorder.run(*(value.double() if isinstance(value, torch.Tensor) and value.is_floating_point() else value
-                       for value in inputs))
+                       for value in owned))
     return recorder.values
 
 
@@ -2511,13 +2520,11 @@ def _data_dependent_branch(error: Exception) -> str | None:
 
 def _global_generators() -> list[tuple[Callable, Callable]]:
     """The (get, set) state functions of the global generators a forward may draw from: torch's CPU generator, CUDA's
-    once initialised (reading them would initialise it), Python's ``random`` and numpy's if imported; no other
-    device's."""
-    generators = [(torch.get_rng_state, torch.set_rng_state), (random.getstate, random.setstate)]
+    once initialised (reading them would initialise it), Python's ``random`` and numpy's; no other device's."""
+    generators = [(torch.get_rng_state, torch.set_rng_state), (random.getstate, random.setstate),
+                  (np.random.get_state, np.random.set_state)]
     if torch.cuda.is_initialized():
         generators.append((torch.cuda.get_rng_state_all, torch.cuda.set_rng_state_all))
-    if "numpy" in sys.modules:
-        generators.append((sys.modules["numpy"].random.get_state, sys.modules["numpy"].random.set_state))
     return generators
 
 
@@ -2530,19 +2537,21 @@ def _fingerprint(states: list) -> bytes:
     return pickle.dumps([listed(state) for state in states])
 
 
-def generator_states() -> list:
-    """(set, state) of each global generator (`_global_generators`)."""
-    return [(put, get()) for get, put in _global_generators()]
+def generator_states(listed: list | None = None) -> list:
+    """(get, set, state) of each global generator (`_global_generators`), or of those of an earlier ``listed`` (so a
+    generator first initialised since is not compared)."""
+    return [(get, put, get()) for get, put, *_ in (_global_generators() if listed is None else listed)]
 
 
 def restore_generators(states: list) -> None:
-    for put, state in states:
+    """Set each generator of ``states`` (`generator_states`) back to its state there."""
+    for _, put, state in states:
         put(state)
 
 
-def generator_fingerprint(states: list | None = None) -> bytes:
-    """``states`` (`generator_states`; the current ones by default), equal for equal states."""
-    return _fingerprint([state for _, state in (generator_states() if states is None else states)])
+def drew(states: list) -> Fired:
+    """Whether a generator of ``states`` (`generator_states`) has moved since."""
+    return _fingerprint([now for *_, now in generator_states(states)]) != _fingerprint([then for *_, then in states])
 
 
 def _symbolic_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
@@ -2820,17 +2829,26 @@ def _meta_leaf(value):
     return _form_leaf(value)
 
 
-def trace_form(gm: fx.GraphModule) -> tuple:
+def trace_form(gm: fx.GraphModule, masked: frozenset[tuple[str, str]] = frozenset()) -> tuple:
     """``gm``'s nodes as two traces compare (`_form_leaf`): each one's op, name, target, arguments and `FORM_META`
-    (Dynamo's module ids, keys of ``nn_module_stack``, by their order of appearance)."""
+    (Dynamo's module ids, keys of ``nn_module_stack``, by their order of appearance); the numeric constants ``masked``
+    ((node name, attribute): `Primitive.numeric_args`) left out."""
     ids: dict = {}
 
     def meta(key, value):
         if key == "nn_module_stack":
             value = {("module", ids.setdefault(k, len(ids))) if k.isdigit() else k: v for k, v in value.items()}
         return key, fx.node.map_aggregate(value, _meta_leaf)
-    return tuple((n.op, n.name, _form_leaf(n.target), fx.node.map_aggregate(n.args, _form_leaf),
-                  fx.node.map_aggregate(n.kwargs, _form_leaf),
+
+    def arguments(n) -> tuple:
+        args, kwargs = list(n.args), dict(n.kwargs)
+        primitive = traced_functions().get(n.target) if masked and n.op == "call_function" else None
+        for attribute_, (index, key, _) in (primitive.numeric_args if primitive is not None else {}).items():
+            if (n.name, attribute_) in masked:
+                kwargs.pop(key, None)
+                args[index:index + 1] = [None] * (len(args) > index)
+        return fx.node.map_aggregate(tuple(args), _form_leaf), fx.node.map_aggregate(kwargs, _form_leaf)
+    return tuple((n.op, n.name, _form_leaf(n.target), *arguments(n),
                   tuple(meta(key, n.meta[key]) for key in FORM_META if key in n.meta)) for n in gm.graph.nodes)
 
 
@@ -3140,13 +3158,6 @@ def _slots(kind: type) -> list[str]:
     return found
 
 
-def _fetch(root, target: str):
-    value = root
-    for atom in target.split("."):
-        value = getattr(value, atom)
-    return value
-
-
 def _unregistered(graph: fx.Graph) -> fx.Graph:
     """``graph`` without fx's ``is_wrapped`` marks: for each, every recompile's code calls ``fx.wrap``, which adds that
     code's globals to fx's process-wide patch table for good, and every later trace patches them all."""
@@ -3193,7 +3204,7 @@ def _fx_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
         try:
             with _state_restored(m):     # the graph module copies what the graph reads before ``m`` is restored
                 gm = fx.GraphModule(m, _unregistered(tracer.trace(m)))
-            if generator_fingerprint() == generator_fingerprint(states):
+            if not drew(states):
                 return narrows_as_slices(stacks_as_cat(gm))
             symbolic_error = "the forward drew random numbers in Python, which the graph would fix"
         except FX_TRACE_ERRORS as error:
@@ -3232,7 +3243,7 @@ def _fx_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
                 node.name = node.target = next(argument_names)
             if node.op != "get_attr":
                 continue
-            value = _fetch(exported, node.target)
+            value = attribute(exported, node.target)
             pointer = parameter_identity(value) if isinstance(value, torch.Tensor) else None
             if isinstance(value, nn.Parameter) and pointer in parameters:
                 node.target = parameters[pointer]
@@ -4412,7 +4423,7 @@ def _check_stack_connections(base, deeper, outside, concrete):
 
         def target(node):
             if node.op == "get_attr" and node.target not in tensors:      # a constant the trace lifted: fx numbers it
-                return _fx_key(_fetch(gm, node.target), None)
+                return _fx_key(attribute(gm, node.target), None)
             member = node_block(node, outside)
             if member is not None and isinstance(node.target, str) and node.target.startswith(child_path(*member)):
                 return member[0] + ":" + node.target[len(child_path(*member)):]
@@ -4482,7 +4493,7 @@ def _block_graph(gm: fx.GraphModule, path: str, nodes: list, buffers: set[str]) 
         elif node.op == "get_attr":
             # a tensor the trace lifted (a constant) is not the user's attribute: compared by value, named by none
             named = relative(target) if target in buffers else None
-            target = ("tensor", slot(("tensor", target), named), _fx_key(_fetch(gm, target), None))
+            target = ("tensor", slot(("tensor", target), named), _fx_key(attribute(gm, target), None))
         elif node.op == "call_module":
             child = gm.get_submodule(target)
             held = tuple((name, tuple(value.shape), str(value.dtype)) for name, value in child.named_buffers())
@@ -4496,38 +4507,6 @@ def _block_graph(gm: fx.GraphModule, path: str, nodes: list, buffers: set[str]) 
             kwargs = {key: value for key, value in kwargs.items() if key != "message"}
         result.append((node.op, target, *_marked(node, encode(args), encode(kwargs))))
     return tuple(result), tuple(names)
-
-
-def _trace_form(gm: fx.GraphModule, model: nn.Module, masked: set[tuple[str, str]]) -> list:
-    """``gm``'s whole forward as plain data: each node's op, target and arguments (literals as they are, nodes by
-    position), a called module's scalar settings, a fetched tensor's layout and, for the trace's own constants (not
-    ``model``'s parameters and buffers, which no setting reaches; a Dynamo constant `_fx_trace` registered on it is
-    one), its bytes; the numeric constants ``masked`` ((node name, attribute)) left out."""
-    registered = {name for name, _ in itertools.chain(model.named_parameters(remove_duplicate=False),
-                                                      model.named_buffers(remove_duplicate=False))
-                  if not name.rpartition(".")[2].startswith(EXPORT_CONSTANT)}
-    position = {node: k for k, node in enumerate(gm.graph.nodes)}
-    form = []
-    for node in gm.graph.nodes:
-        args, kwargs = list(node.args), dict(node.kwargs)
-        primitive = traced_functions().get(node.target) if node.op == "call_function" else None
-        for attribute, (index, key, _) in (primitive.numeric_args if primitive is not None else {}).items():
-            if (node.name, attribute) in masked:
-                kwargs.pop(key, None)
-                args[index:index + 1] = [None] * (len(args) > index)
-        settings = None if node.op != "call_module" else sorted(
-            (k, v) for k, v in vars(model.get_submodule(node.target)).items()
-            if isinstance(v, (bool, int, float, str, tuple, type(None))))
-        value = functools.reduce(getattr, node.target.split("."), gm) if node.op == "get_attr" else None
-        if isinstance(value, torch.Tensor):
-            constant = node.target not in registered and value.device.type != "meta"
-            value = ("tensor", value.dtype, tuple(value.shape), str(value.device),
-                     value.detach().cpu().contiguous().reshape(-1).view(torch.uint8).numpy().tobytes()
-                     if constant else None)
-        target = node.target if isinstance(node.target, str) else fx.node._get_qualified_name(node.target)
-        form.append((node.op, target, fx.node.map_arg((tuple(args), kwargs), lambda n: ("node", position[n])),
-                     settings, value if isinstance(value, tuple) and value[:1] == ("tensor",) else repr(value)))
-    return form
 
 
 def _numeric_sites(gm: fx.GraphModule, block_of: Callable) -> list[tuple[tuple, fx.Node, str, Any]]:

@@ -20,7 +20,8 @@ import torch.nn.functional as F
 
 from .activations import ACTIVATIONS, resolve, traced_formulas
 from .errors import FrontendError
-from .fx_ops import ARITHMETIC, IN_PLACE_OPERATORS, extent_term, fixed_extent, node_argument, op_key, overwritten
+from .fx_ops import (ARITHMETIC, IN_PLACE_OPERATORS, attribute, extent_term, fixed_extent, node_argument, op_key,
+                     overwritten)
 
 
 class AugmentedProxy(fx.Proxy):
@@ -655,9 +656,7 @@ def parameter_matmuls_as_linear(gm: fx.GraphModule) -> None:
     def parameter(node):
         if not isinstance(node, fx.Node) or node.op != "get_attr":
             return False
-        value = gm
-        for atom in node.target.split("."):
-            value = getattr(value, atom)
+        value = attribute(gm, node.target)
         return isinstance(value, nn.Parameter) and value.ndim == 2
 
     def transposed(node):

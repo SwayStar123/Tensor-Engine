@@ -220,9 +220,9 @@ def test_a_passed_state_serves_another_model_and_a_changed_state_is_checked_afre
     first = Stack(*SCALE.values())
     traced.check_forward(first, SCALE)
     calls = []
-    checked_blocks = frontend.Traced._checked_blocks
-    monkeypatch.setattr(frontend.Traced, "_checked_blocks", lambda self, *args: calls.append(args) or
-                        checked_blocks(self, *args))
+    check_folds = frontend.Traced._check_folds
+    monkeypatch.setattr(frontend.Traced, "_check_folds", lambda self, *args: calls.append(args) or
+                        check_folds(self, *args))
     torch.manual_seed(1)
     redrawn = Stack(*SCALE.values())
     assert _verdict(traced, redrawn) is None and calls == []
@@ -341,9 +341,9 @@ def test_a_passed_state_is_not_served_to_a_build_whose_trace_differs(monkeypatch
     with torch.no_grad():
         planted.inp.weight[0, 0] = -1.0
     calls = []
-    checked_blocks = frontend.Traced._checked_blocks
-    monkeypatch.setattr(frontend.Traced, "_checked_blocks", lambda self, *args: calls.append(args) or
-                        checked_blocks(self, *args))
+    check_folds = frontend.Traced._check_folds
+    monkeypatch.setattr(frontend.Traced, "_check_folds", lambda self, *args: calls.append(args) or
+                        check_folds(self, *args))
     verdicts = [_verdict_at(traced, model, scale) for model in (clean, planted)]
     traced.passed.clear()
     assert verdicts[0] is None and len(calls) == 1

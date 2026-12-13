@@ -228,8 +228,9 @@ def _traced_calls(module: torch.nn.Module, raw: fx.GraphModule, inputs: tuple, p
             if node.name in escaping:
                 calls.mark(out, escaping[node.name])
             return out
+    owned = owned_inputs(inputs, module)      # copied outside the observation
     with torch.no_grad(), _state_restored(module), calls:
-        Run(raw).run(*owned_inputs(inputs, module))
+        Run(raw).run(*owned)
     return calls.made, arguments
 
 

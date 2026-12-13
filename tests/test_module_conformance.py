@@ -899,6 +899,56 @@ def test_a_seed_whose_consulted_module_differs_is_not_carried():
                 carrier.graphs(fresh, inputs, f"seed {seed}")
 
 
+class Sized(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.lin = nn.Linear(16, 16, bias=False)
+
+    def forward(self, x, size):
+        return self.lin(x) * size.numel()
+
+
+def test_a_size_input_reaches_the_forward_as_a_size():
+    """`frontend.owned_inputs` copies tensors only: a ``torch.Size`` input stays one through the trace and records (no
+    carrier is held: it has no input signature), and the graph runs as the forward."""
+    inputs = (torch.randn(3, 16), torch.Size([2, 4]))
+    carrier = _stub(Sized, inputs)
+    fresh = Sized()
+    model, graph, _ = carrier.graphs(fresh, inputs, "seed 0")
+    assert model is fresh and carrier.held is None and torch.equal(graph(*inputs), fresh(*inputs))
+
+
+def test_owned_inputs_keep_the_module_s_tensors_and_copy_the_others_alike():
+    """`frontend.owned_inputs`: the module's own parameter stays itself; another parameter is copied as a parameter
+    with its grad flag (under no_grad too), and two views of one storage stay views of one copy."""
+    from tensor_engine.frontend import owned_inputs
+    module, other, base = nn.Linear(2, 2), nn.Parameter(torch.ones(2)), torch.arange(4.0)
+    with torch.no_grad():
+        own, copied, first, second = owned_inputs((module.weight, other, base[:2], base[1:]), module)
+    assert own is module.weight and type(copied) is nn.Parameter and copied.requires_grad
+    assert copied.data_ptr() != other.data_ptr() and torch.equal(copied, other)
+    first.add_(1.0)
+    assert second[0] == 2.0 and torch.equal(base, torch.arange(4.0))
+
+
+class Clamped(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.table = nn.Embedding(4, 2)
+
+    def forward(self, ids):
+        return self.table(ids.clamp_(max=1))
+
+
+def test_a_float64_record_leaves_an_integer_input_it_writes_as_given():
+    """`frontend._exact_record` runs on owned inputs (copied before its float64 mode, in their own dtype)."""
+    from tensor_engine.frontend import _exact_record
+    ids = torch.tensor([0, 3])
+    gm = torch.fx.symbolic_trace(Clamped())
+    values = _exact_record(gm, (ids,))
+    assert ids.tolist() == [0, 3] and values["clamp_"].tolist() == [0, 1]
+
+
 def test_an_input_sharing_a_parameter_storage_holds_no_carrier():
     """Planted: an input viewing the model's weight (a load into the carrier would part them) holds no carrier; clean:
     a copy of it is carried."""
@@ -1071,7 +1121,7 @@ def test_a_top_k_dispatch_reading_a_value_its_input_computes_notes_it(site, read
 def _evasions(record):
     """Reads of a recorded value past `fx_ops.decided_on`: aliased, by iteration, under another name, by a callee."""
     alias = record
-    yield lambda: alias["k"].item()
+    yield lambda: alias["k"][0, 0].item()
     yield lambda: next(iter(record.values())).sum().item()
     yield lambda: [bool(value.any()) for _, value in record.items()]
     yield lambda: (lambda values: float(values.get("k")[0, 0]))(record)
@@ -1086,7 +1136,7 @@ def test_a_rewrite_reads_a_recorded_value_only_through_decided_on():
     value = torch.arange(6.0).reshape(2, 3).t()
     record = Recorded({"k": value, "x": value})
     for read in _evasions(record):
-        with pytest.raises((NotImplementedError, RuntimeError)):
+        with pytest.raises(RuntimeError, match="cannot be called on meta tensors"):
             read()
     held = record["k"]
     assert (held.shape, held.stride(), held.dtype, held.is_meta) == (value.shape, value.stride(), value.dtype, True)

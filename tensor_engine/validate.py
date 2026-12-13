@@ -106,7 +106,7 @@ from .torch_ops import selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
 from .forward_check import qualified
 from .frontend import (_MULTIPLIERS, _canonical, _symbolic_trace, canonical_graph, child_path, fetched,
-                       generator_fingerprint, generator_states, graph_reads, input_signature, node_block,
+                       drew, generator_states, graph_reads, input_signature, node_block,
                        original_parameter_name, recorded_form, restore_generators, stack_member, stack_stream,
                        stream_inputs, tensor_layout, trace, trace_form)
 from .fused_reference import module_call, module_parameters, reference
@@ -3333,7 +3333,7 @@ class _Carrier:
     def graphs(self, model, inputs: tuple, what: str) -> tuple:
         """(the build to measure, its canonical eval graph, its training graph), each checked (`_corresponds`); the
         held carrier's for a seed whose traces, runs (`recorded_form`), input signature and reads equal its own."""
-        held, signature, drawn = self.held, input_signature(inputs), generator_fingerprint()
+        held, signature, drawn = self.held, input_signature(inputs), generator_states()
         raws, records = [], []
         for training in (False, True):      # a forward reading ``self.training`` traces per mode
             self._mode(model, training)
@@ -3359,7 +3359,7 @@ class _Carrier:
         # storage (a load would part them); rewrites read their records' metadata alone (`fx_ops.Recorded`), and a
         # node a rewrite adds takes its metadata from its operands', so equal raw runs give equal canonical graphs
         self.held = _Carried(model, tuple(raws), forms, records, targets, reads, signature) if (
-            signature is not None and reads is not None and None not in records and drawn == generator_fingerprint()
+            signature is not None and reads is not None and None not in records and not drew(drawn)
             and not any(VARYING_READS in raw.meta for raw in raws)
             and not storages(inputs) & storages([*model.parameters(), *model.buffers()])) else None
         return model, *raws
@@ -3874,7 +3874,7 @@ def _gradient_signal(graph, inputs, traced, roles_at, held, classes, objective: 
             recorder = _ModuleRecorder(copy, traced)
             recorder.run(*(x.to(dtype) if torch.is_tensor(x) and x.is_floating_point() else x for x in inputs))
             values = [recorder.values[node] for node in recorder.returned + recorder.objectives]
-            if generator_fingerprint() != generator_fingerprint(state):
+            if drew(state):
                 restore_generators(state)
                 return None
             if cotangents is None:
