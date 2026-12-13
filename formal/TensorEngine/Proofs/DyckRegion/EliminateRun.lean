@@ -163,6 +163,13 @@ lemma Program.gate_eliminate (hB : ∀ a ∈ B, a < u ∧ P.mat a = P.mat u ∧ 
   · simp [Program.gate, BorelFeedback.Program.input, Program.eliminate, hk, P.mask_substitute hB]
     rfl
 
+end Run
+
+section Padded
+
+variable {C : Type} {M : ℕ} [Fintype C] [DecidableEq C] [Nonempty C] (P : Program C M 0) {u : ℕ}
+  {B : Finset ℕ} {c : ℕ → ℝ}
+
 lemma Program.paddedWith_eliminate (hB : ∀ a ∈ B, a < u ∧ P.mat a = P.mat u ∧ P.tr a = P.tr u)
     (v : Convention) (n : PosProfile C) (seed : Fin 0 → Option ℝ) {m : ℕ} (k : ℕ)
     (G : Fin m → Fin k → ℝ) :
@@ -211,6 +218,6 @@ theorem Program.eliminate_run (hB : ∀ a ∈ B, a < u ∧ P.mat a = P.mat u ∧
     (fun G => P.paddedWith_pivot hB hgate v n _ G)
     (fun k G => P.paddedWith_eliminate hB v n _ k G) k i j
 
-end Run
+end Padded
 
 end TensorEngine.BorelFeedback.VarDim
