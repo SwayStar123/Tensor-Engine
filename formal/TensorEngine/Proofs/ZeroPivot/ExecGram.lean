@@ -1,6 +1,4 @@
-import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Analysis.SpecialFunctions.Pow.Real
-import Mathlib.Data.Fintype.Card
 import Mathlib.Algebra.Order.Chebyshev
 
 open Finset
