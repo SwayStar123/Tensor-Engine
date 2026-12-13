@@ -1197,6 +1197,12 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
       failures of tightness, not of moving-centre tracking. The cosine comparison assumes the phase subsequences.
       `vardim_counterexample_6a`, `vardim_counterexample_6b` and `vardim_counterexample_76` respectively isolate
       moving rank events, growth above quadratic and scalar feedback missed by vector reads.
+      `dyck_refocusing_path_sum`: closing ratio times the path weights of the reads of a return is its refocusing
+      trees' monomial sum, for arbitrary reuse.
+      `dyck_primitive_block`: a primitive balanced block on a read path is a refocusing tree with its matched pairs'
+      monomial.
+      `dyck_structural_pivot`: eliminating a structural zero pivot maps every refocusing tree of the eliminated usage
+      to one of the original with the same monomial, gives `g^u = Σ c_a g^a`, and leaves the run unchanged off `u`.
     - **Width region (P479, paper).** For moment-free Borel programs ∪_R {max_T M_T ≤ R} is exactly the region of
       uniform every-order tracking with tight centres, under arbitrary reuse with structural zero pivots; tracking
       beyond it is iff log(1+M_T) = o(log ν) for polynomial gates and lies between iterated logarithms for Borel gates.
