@@ -123,8 +123,8 @@ theorem gvarsT_eliminate (hB : ∀ a ∈ B, a < u ∧ mat a = mat u ∧ tr a = t
         simp only [funext hsub]
       rw [gvarsT_last, gvarsT_last, hx]
       by_cases hk : k = u
-      · simp only [hk, if_true]
-        exact stepOp_zero mat tr Ws u i
+      · rw [if_pos hk, if_pos (show (Fin.last k).val = u from hk)]
+        exact stepOp_zero mat tr Ws k i
       · simp [hk]
     · rw [gvarsT_castSucc, gvarsT_castSucc, ih]
       simp
