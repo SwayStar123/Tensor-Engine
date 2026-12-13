@@ -56,30 +56,85 @@ lemma gauss_exp_integral (α β m : ℝ) (σ2 : ℝ≥0) :
   congr 1
   ring
 
-/-- The exponential tilt ρ with φ_{m+δ} = φ_m ρ is square integrable with ∫ρ = 1 and ∫ρ² = e^{δ²/σ²}. -/
-lemma tilt_moments (m δ : ℝ) {σ2 : ℝ≥0} (hσ : σ2 ≠ 0) :
-    let ρ : ℝ → ℝ := fun x => Real.exp (δ / σ2 * x + (-(δ / σ2) * m - δ ^ 2 / (2 * σ2)))
-    ∫ x, ρ x ∂gaussianReal m σ2 = 1 ∧
-      ∫ x, ρ x ^ 2 ∂gaussianReal m σ2 = Real.exp (δ ^ 2 / σ2) := by
-  intro ρ
+/-- The exponential tilt with φ_{m+δ} = φ_m · tilt. -/
+def tilt (m δ : ℝ) (σ2 : ℝ≥0) (x : ℝ) : ℝ :=
+  Real.exp (δ / σ2 * x + (-(δ / σ2) * m - δ ^ 2 / (2 * σ2)))
+
+lemma tilt_sq (m δ : ℝ) (σ2 : ℝ≥0) (x : ℝ) :
+    tilt m δ σ2 x ^ 2 =
+      Real.exp (2 * (δ / σ2) * x + 2 * (-(δ / σ2) * m - δ ^ 2 / (2 * σ2))) := by
+  unfold tilt
+  rw [sq, ← Real.exp_add]
+  congr 1
+  ring
+
+lemma measurable_tilt (m δ : ℝ) (σ2 : ℝ≥0) : Measurable (tilt m δ σ2) := by
+  unfold tilt
+  fun_prop
+
+lemma tilt_integral (m δ : ℝ) {σ2 : ℝ≥0} (hσ : σ2 ≠ 0) : ∫ x, tilt m δ σ2 x ∂gaussianReal m σ2 = 1 := by
   have hσ' : (σ2 : ℝ) ≠ 0 := NNReal.coe_ne_zero.2 hσ
-  constructor
-  · simp only [ρ]
-    rw [gauss_exp_integral]
-    rw [← Real.exp_zero]
+  unfold tilt
+  rw [gauss_exp_integral, ← Real.exp_zero]
+  congr 1
+  field_simp
+  ring
+
+lemma tilt_sq_integral (m δ : ℝ) {σ2 : ℝ≥0} (hσ : σ2 ≠ 0) :
+    ∫ x, tilt m δ σ2 x ^ 2 ∂gaussianReal m σ2 = Real.exp (δ ^ 2 / σ2) := by
+  have hσ' : (σ2 : ℝ) ≠ 0 := NNReal.coe_ne_zero.2 hσ
+  simp_rw [tilt_sq]
+  rw [gauss_exp_integral]
+  congr 1
+  field_simp
+  ring
+
+lemma tilt_integrable (m δ : ℝ) (σ2 : ℝ≥0) : Integrable (tilt m δ σ2) (gaussianReal m σ2) :=
+  gauss_exp_integrable _ _ _ _
+
+lemma tilt_sq_integrable (m δ : ℝ) (σ2 : ℝ≥0) : Integrable (fun x => tilt m δ σ2 x ^ 2) (gaussianReal m σ2) := by
+  simp_rw [tilt_sq]
+  exact gauss_exp_integrable _ _ _ _
+
+lemma tilt_memLp (m δ : ℝ) (σ2 : ℝ≥0) : MemLp (tilt m δ σ2) 2 (gaussianReal m σ2) :=
+  (memLp_two_iff_integrable_sq (measurable_tilt m δ σ2).aestronglyMeasurable).2 (tilt_sq_integrable m δ σ2)
+
+lemma tilt_pdf (m δ : ℝ) {σ2 : ℝ≥0} (hσ : σ2 ≠ 0) (x : ℝ) :
+    gaussianPDFReal (m + δ) σ2 x = gaussianPDFReal m σ2 x * tilt m δ σ2 x := by
+  have hσ' : (σ2 : ℝ) ≠ 0 := NNReal.coe_ne_zero.2 hσ
+  unfold gaussianPDFReal tilt
+  rw [mul_assoc, ← Real.exp_add]
+  congr 2
+  field_simp
+  ring
+
+/-- The Gaussian average moves by at most the second moment times √(e^{δ²/σ²} - 1) under a mean shift δ. -/
+lemma psi_mean_shift {v : ℝ → ℝ} {m δ : ℝ} {σ2 : ℝ≥0} (hσ : σ2 ≠ 0)
+    (hv : MemLp v 2 (gaussianReal m σ2)) :
+    |Psi v (m + δ) σ2 - Psi v m σ2| ≤
+      √(∫ x, v x ^ 2 ∂gaussianReal m σ2) * √(Real.exp (δ ^ 2 / σ2) - 1) := by
+  have htr := gaussian_density_transfer hσ hσ (tilt_pdf m δ hσ) v
+  unfold Psi
+  rw [htr]
+  have hρv := (tilt_memLp m δ σ2).integrable_mul hv
+  have hvi : Integrable v (gaussianReal m σ2) := hv.integrable one_le_two
+  have hdiff : ∫ x, tilt m δ σ2 x * v x ∂gaussianReal m σ2 - ∫ x, v x ∂gaussianReal m σ2 =
+      ∫ x, (tilt m δ σ2 x - 1) * v x ∂gaussianReal m σ2 := by
+    rw [← integral_sub hρv hvi]
     congr 1
-    field_simp
+    funext x
     ring
-  · have : ∀ x, ρ x ^ 2 = Real.exp (2 * (δ / σ2) * x + 2 * (-(δ / σ2) * m - δ ^ 2 / (2 * σ2))) := by
-      intro x
-      simp only [ρ]
-      rw [sq, ← Real.exp_add]
-      congr 1
-      ring
-    simp_rw [this]
-    rw [gauss_exp_integral]
-    congr 1
-    field_simp
+  rw [hdiff]
+  refine (integral_mul_le_sqrt ((tilt_memLp m δ σ2).sub (memLp_const 1)) hv).trans ?_
+  have hsq : ∫ x, (tilt m δ σ2 x - 1) ^ 2 ∂gaussianReal m σ2 = Real.exp (δ ^ 2 / σ2) - 1 := by
+    have e : ∀ x, (tilt m δ σ2 x - 1) ^ 2 = tilt m δ σ2 x ^ 2 - 2 * tilt m δ σ2 x + 1 := fun x => by ring
+    simp_rw [e]
+    rw [integral_add ((tilt_sq_integrable m δ σ2).sub ((tilt_integrable m δ σ2).const_mul 2))
+      (integrable_const 1), integral_sub (tilt_sq_integrable m δ σ2)
+      ((tilt_integrable m δ σ2).const_mul 2), integral_const_mul, tilt_sq_integral m δ hσ,
+      tilt_integral m δ hσ]
+    simp
     ring
+  rw [hsq, mul_comm]
 
 end TensorEngine.WidthRegion
