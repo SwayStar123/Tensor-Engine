@@ -26,6 +26,7 @@ from tensor_engine import contract
 from tensor_engine.desiderata import Desideratum
 from tensor_engine.errors import CertificateValidationError, CoherentCopySum, DerivationError, OpenBranchConstants
 from tensor_engine.exponents import ONE
+from tensor_engine.filter_transforms import AdEMAMix
 from tensor_engine.fixpoint import Unsolved, check_monotone
 from tensor_engine.graph import AVERAGED, SUMMED, Reduction
 from tensor_engine.objectives import CROSS_ENTROPY
@@ -635,7 +636,8 @@ CALCULUS = {
     "tensor_engine.calculus:check_betas": guards(
         check_betas, (Elementwise(), (0.9, 0.99), "W"),
         [(t, betas, "W") for betas in ((0.9, 0.0), (0.9, 0.5), (0.75, 0.5625))
-         for t in (Elementwise(), SOAP.transform, SHAMPOO.transform)]),
+         for t in (Elementwise(), SOAP.transform, SHAMPOO.transform, SHAMPOO2.transform)]
+        + [(AdEMAMix(), (0.9, 0.999), "W")]),     # the paper's beta3 = 0.9999: beta3^2 > beta2
     "tensor_engine.calculus:check_rank_one": (
         Plant(lambda: _rank_one(_counted(FEW), "W_in"), lambda: _rank_one(_counted(1), "W"), raises=DerivationError),
         Plant(lambda: _rank_one(_counted(1, Mono.of(batch=1)), "W_in"), lambda: _rank_one(_counted(1), "W"),

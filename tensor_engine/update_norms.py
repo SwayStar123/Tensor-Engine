@@ -243,6 +243,9 @@ class Clipped(Wrapper):
     scalar_reads_step = True
     covariant = False       # RMS(U) is compared with the fixed d
 
+    def step_bounds(self, betas):
+        return ()       # the clip bounds the step's RMS by d at every betas
+
     def __post_init__(self):
         super().__post_init__()
         if self.d <= 0:
@@ -796,6 +799,10 @@ class PostSecondMoment(Wrapper):
 
     def full_rank_rms(self, rows, cols):
         return None         # Q / sqrt(V)'s RMS follows V's history (zero-initialised, uncorrected), not the shape
+
+    def step_bounds(self, betas):
+        # its own division of Q by the root of V's EMA of Q^2: |u| <= (1 - beta)^-1/2 per entry
+        return (*self.inner.step_bounds(betas), (Filter((1.0,)), Filter.ema(self._beta(betas))))
 
     def _beta(self, betas) -> float:
         """The EMA's decay: its own, or the inner filter's geometric ratio (0 for a finite filter)."""

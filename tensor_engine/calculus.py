@@ -43,7 +43,7 @@ from .assumptions import (ATTAINED_STEP_MAGNITUDE, BALANCED_EXPOSURE,
 from .capture import Law
 from .checks import Passed
 from .crossover import BaseCount, Crossover
-from .claims import (ADAM_DAMPING, ADAM_DIRECTION_BOUND, ADAM_FIRST_STEP_PAIRING, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE,
+from .claims import (ADAM_DAMPING, ADAM_FIRST_STEP_PAIRING, ADAM_SDE_CENTRING, ADAM_SDE_CROSS_COVARIANCE,
                      ADAM_SDE_EMA_INTEGRATED_COVARIANCE_EFREE, ADAM_SDE_EMA_LINEAR_RESPONSE,
                      ADAM_SDE_EMA_LINEAR_RESPONSE_EFREE, ADAM_SDE_EMA_NEG_MOMENT, ADAM_SDE_EXECUTED_TIE,
                      ADAM_SDE_INTEGRATED_COVARIANCE, ADAM_SDE_LIMIT_CLASSES, ADAM_SDE_LIMIT_COLUMN_SUMS,
@@ -63,6 +63,7 @@ from .gradient_spectrum import GAUSSIAN_GRADIENT, spread_exponent
 from .intervals import INF, ONE as DECIMAL_ONE, I, exp, ln_bounds
 from .lag_enclosure import LagLift, float_bound, meetings
 from .linear_filter import Filter
+from .symbolic_betas import Gaps
 from .newton_schulz import Orthogonaliser
 from .param_geometry import (UNRECORDED, ParamGeometry, both_fans_grow, fixed_fan_in, is_matrix, is_vector,
                              use_terms)
@@ -864,6 +865,17 @@ class Transform:
         """The executed step's linear filter on the gradient sequence (`linear_filter.Filter`)."""
         raise UnsupportedMeasurementError(f"no torch execution for transform {self}")
 
+    def second_moment_filter(self, betas) -> Filter | None:
+        """The linear filter its running second moment applies to the squares of the sequence its numerator filters;
+        None: no running second moment sizes its step."""
+        return None
+
+    def step_bounds(self, betas) -> tuple[tuple[Filter, Filter], ...]:
+        """(numerator, denominator) pairs, each on one sequence: a step dividing the first's output by the root of the
+        second's on its squares, whose bound over the run the core decides (`check_betas`, claim `step_bound`)."""
+        denominator = self.second_moment_filter(betas)
+        return () if denominator is None else ((self.momentum_filter(betas), denominator),)
+
     def zero_state_term(self, betas) -> Filter | None:
         """e: run from a zero state, the executed filtered gradient is the stationary filter's output minus e_T G_0
         (`capture.MOMENTUM_LEDGER`). None: the two agree."""
@@ -982,6 +994,7 @@ class Wrapper(Transform):
     second_moment_statistics = _inner_hook("second_moment_statistics")
     action_ratio = _inner_hook("action_ratio")
     momentum_filter = _inner_hook("momentum_filter")
+    step_bounds = _inner_hook("step_bounds")
     step_scale_filter = _inner_hook("step_scale_filter")
     zero_state_term = _inner_hook("zero_state_term")
     full_rank_rms = _inner_hook("full_rank_rms")
@@ -1542,9 +1555,8 @@ class Elementwise(Transform):
 
     @property
     def also_reads(self):
-        # a wrapper (`Relative`) scales this step without reading its entry; the certificates and the equal-betas
-        # record rest on the pairing and the direction bound, whose (a) bounds the entry over the run
-        return (ADAM_STEP_BOUND, ADAM_FIRST_STEP_PAIRING, ADAM_DIRECTION_BOUND) if self.damped else ()
+        # a wrapper (`Relative`) scales this step without reading its entry; the certificates rest on the pairing
+        return (ADAM_STEP_BOUND, ADAM_FIRST_STEP_PAIRING) if self.damped else ()
 
     def below_damping_degree(self):
         return 1 if self.damped else None
@@ -1673,6 +1685,11 @@ class Elementwise(Transform):
         if self.damped:
             return Filter.ema(betas[0])
         return Filter.geometric(1 - betas[0], betas[0] * (1 - betas[1]) / betas[1], betas[1])   # Lion's sign argument
+
+    def second_moment_filter(self, betas):
+        # per entry the step bound itself; a factored or block V is the entry EMA on a gradient even over the matrix or
+        # block, so its refusal holds there too (its bound over other gradients is stated: `SecondMoment.assumption`)
+        return Filter.ema(betas[1]) if self.damped else None
 
 FLAT_SPECTRUM = Stated(
     "orthogonal_flat_spectrum",
@@ -2608,11 +2625,7 @@ class Kronecker(Transform):
 
     @property
     def also_reads(self):
-        # its momentum is Adam's: where the statistics keep only the current gradient (b2 = 0) it holds directions
-        # the roots lack; at total exponent 1/2 a diagonal gradient's entry is at most Adam's at eps 0, bounded over the
-        # run by (a) (other totals: todo)
-        total = self.e_left + self.e_right
-        return (SHAMPOO_STEP_BOUND, *((ADAM_DIRECTION_BOUND,) if total == Fraction(1, 2) else ())) if total > 0 else ()
+        return (SHAMPOO_STEP_BOUND,) if self.e_left + self.e_right > 0 else ()
 
     def second_moment_statistics(self, geometry):
         return GRAM_STATISTICS
@@ -2782,6 +2795,11 @@ class Kronecker(Transform):
     def momentum_filter(self, betas):
         return Filter.ema(betas[0])     # a non-executed variant's is declared (`DECLARED_MOMENTUM_FILTER`)
 
+    def second_moment_filter(self, betas):
+        # L and R; on a gradient diagonal in their eigenbases (`EIGENBASIS_DIAGONAL_GRADIENT`) each eigenvalue is one
+        # coordinate's EMA of g^2, the step that coordinate's m / lambda^(e_left + e_right)
+        return Filter.ema(betas[1]) if self.e_left + self.e_right > 0 else None
+
 DEGENERATE_EIGENBASIS = Stated(
     "degenerate eigenbasis",
     "eigh picks any orthonormal basis of a repeated eigenvalue's eigenspace (on rank-deficient statistics, as on every "
@@ -2898,8 +2916,7 @@ class Rotated(Transform):
 
     @property
     def also_reads(self):
-        # its step bound, which the flat model does not read; each slot is Adam's step, bounded over the run by (a)
-        return (ROTATED_DAMPING, ADAM_DIRECTION_BOUND)
+        return (ROTATED_DAMPING,)       # its step bound, which the flat model does not read
 
     @property
     def name(self):
@@ -3068,6 +3085,9 @@ class Rotated(Transform):
 
     def momentum_filter(self, betas):
         return Filter.ema(betas[0])     # a non-executed variant's is declared (`DECLARED_MOMENTUM_FILTER`)
+
+    def second_moment_filter(self, betas):
+        return Filter.ema(betas[1])     # each rotated slot's v (`STABLE_EIGENBASES`: the slot keeps its history)
 
 @dataclass(frozen=True)
 class Grafted(Transform):
@@ -3286,6 +3306,9 @@ class Grafted(Transform):
     def momentum_filter(self, betas):
         return self.direction.momentum_filter(betas)     # each step a positive multiple of the direction's
 
+    def step_bounds(self, betas):
+        return self.norm.step_bounds(betas)      # its size is the norm part's
+
     def zero_state_term(self, betas):
         return self.direction.zero_state_term(betas)
 
@@ -3301,12 +3324,18 @@ class Grafted(Transform):
 # ----- executed transform registry -------------------------------------------------------------------------
 
 def check_betas(transform: Transform, betas: tuple[float, float], name: str) -> None:
-    """Refuse ``betas`` outside any interval of `Transform.beta_domain`, naming the claim and its hypothesis."""
+    """Refuse ``betas`` outside any interval of `Transform.beta_domain`, naming the claim and its hypothesis, and where
+    the core proves the step unbounded over the run (claim `step_bound`), naming the witness."""
     for claim, hypotheses in transform.beta_domain().items():
         for r in hypotheses:
             if not r.holds(betas):
                 raise ValueError(f"param group {name!r}: betas {tuple(betas)} are outside claim {claim}'s hypothesis "
                                  f"{r} (a step reading {transform.name} rests on holds only there)")
+    for numerator, denominator in transform.step_bounds(Gaps.betas()):
+        bound = core.step_bound(tuple(betas), numerator, denominator)
+        if bound.verdict in ("unsupported", "growing"):     # undecided: the step's stated bound carries it
+            raise ValueError(f"param group {name!r}: betas {tuple(betas)}: {transform.name}'s step is not bounded "
+                             f"over the run (claim {STEP_BOUND.name}): {bound.witness}")
 
 
 def executed_transforms() -> tuple[Transform, ...]:
