@@ -157,6 +157,7 @@ lemma perp_fiber_law (hb : 0 < b) (ha : 0 < a) (c : Fin a → ℝ) :
         simp [Finset.sum_ite_eq, ← sq]
         exact hn
       · simp [ite_mul, mul_ite, hjk, Finset.sum_ite_eq]
+        exact fun h => absurd h.symm hjk
     have hfun : (fun (ω : Fin a × Fin b → ℝ) (j : Fin b) => (∑ i, c i * rowPerp b ω (i, j)) / √(a : ℝ)) =
         (fun (z : Fin b → ℝ) (j : Fin b) => √(s / a) * (z j - (∑ k, z k) / b)) ∘
           (colMat a b fun i => c i / √s).mulVecLin := by
