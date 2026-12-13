@@ -94,8 +94,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - Time (`time_calculus/`): exposure, filter orders and the schedule program are in the core (done.md). Open: a graft
     whose direction damps its own first moment refuses eps (per-site filters through the codec); clocks whose order
     crosses 1/K have no uniform exponent (refused with the witness batch); the onset's tier-3 readings (stage 1b).
-- **R0 Certified derivations (owner, 2026-12-09).** Strict: 11 of 355 (`tools/cert_whatif.py --strict`; 15 before rows
-  required their claims' Lean credit, O33).
+- **R0 Certified derivations (owner, 2026-12-09).** Strict: 15 of 355 (`tools/cert_whatif.py --strict`), each
+  claim a certified row reads Lean-credited (O33).
   Remaining gaps in the recipe rebuild: deep_transformer's shared
   delta call reading a parameter `mu` other than its variable; checking `reads` against the rule set's ranking and
   logits reads; split forward reads, `M`/`T` variables, unit tensors, copy deviations, inherited-only and carried
@@ -162,11 +162,10 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - **O33 Credit follows certification (scan 2026-12-13).** LP rows require their claims' Lean credit (done.md).
     Open: gate the claims read outside the rows (rebuilt rows, divisor scales, attainment witnesses, regime reads);
     carry the op a claim is read at in `Read`, so per-op conditions (`<c> at <op>`) can be met (today only exact
-    names); link a claim's own `regime` / `identity_under` into `Rests`, which credits `propagation_split` (the 4
-    coefficients lost), blocked while the gradient path reads `linear_backward_random` under a `random backward
-    independence` the engine decides failed (every update then unattained, strict 0); retire `credit.BRIDGES` /
-    `Rule.verification`'s separate "conditional" kind for the core's verdict; prove the credit targets
-    (`tools/cert_whatif.py`) in their order.
+    names); retire `credit.BRIDGES` / `Rule.verification`'s separate "conditional" kind for the core's verdict. No
+    credit target is left (`tools/cert_whatif.py`). `propagation_split`'s reading rests on two things no row checks:
+    its share (`provenance.derive_propagation`, uncertified) and E ms(z) where Lean bounds it on the operator-norm
+    event plus that event's tail.
   - **O34 Limits from the master theorem.** The TP family (~403k Lean lines, 79% of formal growth since 11-15) reaches
     the engine through three constants in a validation tool, while 43 kinds hand-write `limit`. Traced graphs as `Net`
     instances; kinds' limits derived from `master`. Plan: `docs/research/limits_from_master.md` (on

@@ -55,7 +55,7 @@ with a side that is not itself total, is no exact conclusion. The one allowed hy
 closed lower bound (`0 < N`) on the scale (the first binder of its first telescope) when the conclusions use it only
 as the base of real powers: the engine never supplies it and every large width satisfies it. A total claim is read as
 exact. An exact claim, declared or total, qualifies only when every attainment premise linked through
-``consequence``, ``regime`` or ``identity_under`` is discharged.
+``consequence`` or its own conditions (`lean_credit.own_conditions`) is discharged.
 
 A claim's bridge is its own category (who reads it, upgraded to ``rule model`` by its statement), or, credited *via
 use*, a better engine bridge when its proof lies inside that bridge's roots' proofs: each of its theorems is used by
@@ -97,7 +97,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, n
 from tensor_engine import claim_readers
 from tensor_engine.claims import AREAS, CLAIMS, DEFAULT_LIBRARY, axiom_modules, libraries, proof_module, proof_stem
 from tensor_engine.claims import credit
-from tensor_engine.claims.core import TERMS_BOUNDS, degenerate_witness
+from tensor_engine.claims.core import TERMS_BOUNDS
+from tensor_engine.claims.lean_credit import own_conditions
 from tensor_engine.verification import CREDITED
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -296,6 +297,18 @@ ASSUMPTION_DISPOSITIONS = {
     "product change moments": "conditional modelling assumption, not proved: a product's change terms have ms "
                               "within constant factors of the factors' (no magnitude conspiracy)",
     "degenerate eigenbasis": "conditional modelling assumption — eigh's basis choice within a degenerate eigenspace re-mixes a per-coordinate normalisation by O(1); the mechanism is tested on an exact basis rotation",
+    "dropout read in eval mode": ("conditional modelling assumption, not proved — a read through a dropout map reads "
+                                  "the eval-mode network; a training step's fresh mask zeroes the dropped entries' "
+                                  "gradients"),
+    "Gaussian init draws": ("conditional modelling assumption, not proved — every draw the compiled init program "
+                            "reads at a square ungrouped matrix is i.i.d. Gaussian with a nonzero base constant; a "
+                            "uniform or orthogonal init is an unproved extension"),
+    "grown regroup cells divide": ("conditional modelling assumption, not proved — a growing dim a feature regroup "
+                                   "merges or splits has, at every shape, an extent the traced builds' cells divide"),
+    "reader touches a shown slot": ("conditional modelling assumption, not proved — a read certain through a masked "
+                                    "score rests on its reader touching, in each row, a slot the mask shows"),
+    "input extents at least one": ("conditional modelling assumption, not proved — an input whose position count is "
+                                   "not derived has at least one position (from `index_maps.certified_from` on)"),
     "shared damping tracks the smallest quantity": "conditional modelling assumption — one group eps serves quantities of different scales (a post-moment's and its inner's, a graft's parts') and tracks the smallest (min envelope, on the width and the batch/duration sides); executed homogeneity checked",
     "relative step weight scale": "conditional modelling assumption, not proved: the weight keeps its init scale; zero-init and outgrowing weights are undetermined",
     "second-moment blocks are dense": "conditional modelling assumption, not proved: a block's gradient entries are comparable; lookups use per-index blocks (tested)",
@@ -2112,17 +2125,15 @@ def claim_reads() -> dict[str, tuple[str, ...]]:
 
 
 def _stated_conditions(sites: dict[str, dict], claims) -> dict[str, tuple[str, ...]]:
-    """Claim -> the `Stated`s it rests on: those naming it in ``consequence``, and its own ``regime`` /
-    ``identity_under``. None is discharged: a `Stated`'s evidence (`Stated.rung`) is at best claims it references,
-    whose setting is not checked to cover the use; a check is empirical and an irreducible input a user's fact.
+    """Claim -> the `Stated`s naming it in ``consequence``. None is discharged: a `Stated`'s evidence (`Stated.rung`)
+    is at best claims it references, whose setting is not checked to cover the use; a check is empirical and an
+    irreducible input a user's fact.
     Per claim, not per read: a premise some use states makes the claim conditional, even where other uses decide it
     (`Decided` DERIVED, recorded on the derivation, e.g. vanishing Z-dot on a weight independent of its input)."""
     out: dict[str, list[str]] = {claim.name: [] for claim in claims}
     for name, info in sites.items():
         for claim in info["consequence"]:
             out[claim].append(name)
-    for claim in claims:
-        out[claim.name] += [s.name for s in (claim.regime, claim.identity_under) if s is not None]
     return {name: tuple(dict.fromkeys(found)) for name, found in out.items()}
 
 
@@ -2133,10 +2144,9 @@ def stated_conditions() -> dict[str, tuple[str, ...]]:
 
 
 def conditions(claim) -> tuple[str, ...]:
-    """What a claim's engine reading rests on that no use discharges: its ``conditional_on``, a zero or
-    draw-independent witness history, and `stated_conditions`."""
-    stated = stated_conditions().get(claim.name, ())
-    return tuple(dict.fromkeys(claim.conditional_on + degenerate_witness(claim) + stated))
+    """What a claim's engine reading rests on that no use discharges: its own conditions, as the credit table lists
+    them (`lean_credit.own_conditions`), and `stated_conditions`."""
+    return tuple(dict.fromkeys(own_conditions(claim) + stated_conditions().get(claim.name, ())))
 
 
 def claim_conditions() -> dict[str, tuple[str, ...]]:

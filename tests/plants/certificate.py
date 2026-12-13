@@ -19,7 +19,7 @@ from tests.plants import Plant
 
 CLEAN = "mu[b_h1]"      # certified strictly
 # Claims the what-ifs read uncredited, accepted so each plant reaches the check it plants.
-CREDIT = frozenset({"credit propagation_split", "credit add_bound", "credit gain_delta"})
+CREDIT = frozenset({"credit add_bound", "credit gain_delta"})
 
 
 def _stand_in(reply: str, accept: frozenset = frozenset(), solution: dict | None = None):
