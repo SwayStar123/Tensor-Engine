@@ -210,8 +210,8 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert set(core.FALLBACKS) == {
         "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "at_least", "mask_lag", "_combined",
         "ties", "zero_set", "parities", "separable", "structure", "update_rank", "time_class", "time_round",
-        "half_line_moments", "lineage", "lineage_energy", "exclusion", "lag_ends", "clock_reading", "filter_report", "reads",
-        "box_corner",
+        "half_line_moments", "lineage", "lineage_energy", "lineage_opposed", "exclusion", "lag_ends", "clock_reading",
+        "filter_report", "reads", "box_corner",
     }
     pairs = list(product(_scales()[4:], repeat=2))
     built = [(core.scale_max(x, y), core.scale_add(x, y)) for x, y in pairs]
@@ -223,6 +223,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
         Exposure(Mono.of(experts=-1)).seen(batch)
     assert core.lineage(False, Mono(), core.lineage_source(0, 0, Mono(), False)) == {}
     assert not core.lineage_energy(core.lineage_source(0, 0, Mono(), False), [0])
+    assert core.lineage_opposed(core.lineage_source(0, 0, Mono(), False), core.lineage_source(0, 0, Mono(), False))
     assert core.clock_reading(Mono()) == ("unavailable", core.UNAVAILABLE.name)
     assert core.filter_report((Mono(), Mono()), None, None) == core.UNAVAILABLE.name
     refused = schedule(Identity(), TrainingScale.noise_dominated(duration_exponent=None))

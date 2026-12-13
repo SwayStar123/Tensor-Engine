@@ -51,6 +51,22 @@ def energy (t : Term) (live : List Nat) : Bool :=
   | .mul c _ (.source k _ _ _) => c != 0 && live.contains k.1
   | _ => false
 
+def Term.isOpaque : Term → Bool
+  | .opaque _ => true
+  | _ => false
+
+def Term.uniform : Term → Bool
+  | .source (0,0) .. => true
+  | _ => false
+
+/-- Refuses (true) when an atom may cancel in a sum: an opaque atom, or a non-uniform atom
+    with opposite coefficients at one power in the two collected forms. -/
+def opposed (a b : Term) : Bool :=
+  (collect a ++ collect b).any (·.1.1.isOpaque) ||
+  (collect a).any fun ((x,m),c) =>
+    !x.uniform &&
+      (collect b).any fun ((y,n),d) => x == y && m == n && c * d < 0
+
 /-- A fixed statistic can use a certified centred, pairwise uncorrelated source.
     Two individually certified sources need not be mutually uncorrelated. -/
 def basis : Term → Option Key

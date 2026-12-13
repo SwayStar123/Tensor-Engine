@@ -28,17 +28,23 @@ def term : Nat → Parser Term
       return .bend (slope pw.minus) (slope pw.pos) (← term n)
     | _ => throw "unknown lineage term"
 
+def whole : Parser Term := do
+  let t ← term (← get).length
+  if !(← get).isEmpty then throw "trailing lineage"
+  return t
+
 def run : Parser String := do
-  if (← token) == "lineage.energy" then
+  let verb ← token
+  if verb == "lineage.energy" then
     let live ← ids
-    let t ← term (← get).length
-    if !(← get).isEmpty then throw "trailing lineage"
-    return toString (energy t live)
+    return toString (energy (← whole) live)
+  if verb == "lineage.opposed" then
+    let a ← term (← get).length
+    return toString (opposed a (← whole))
   let write ← flag
   let size ← mono
   let fixed ← nat
-  let t ← term (← get).length
-  if !(← get).isEmpty then throw "trailing lineage"
+  let t ← whole
   let showWitness := fun (v : Witness) =>
     let name := match v.failure with
       | .share => "share"

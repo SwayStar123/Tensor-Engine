@@ -34,6 +34,7 @@ namespace TensorEngine.Core
 
 end TensorEngine.Core
 #print axioms TensorEngine.Core.Lineage.energy_sound
+#print axioms TensorEngine.Core.Lineage.opposed_sound
 #print axioms TensorEngine.Core.Lineage.refute_sound
 #print axioms TensorEngine.Core.Lineage.Example.inhabited
 #print axioms TensorEngine.Core.Lineage.Example.fixed_inhabited
