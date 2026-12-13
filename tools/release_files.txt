@@ -3630,6 +3630,7 @@ formal/TensorEngine/Proofs/UpdateActions/Entries.lean
 formal/TensorEngine/Proofs/UpdateActions/EntriesRule.lean
 formal/TensorEngine/Proofs/UpdateActions/Muon.lean
 formal/TensorEngine/Proofs/UpdateActions/NewtonSchulz.lean
+formal/TensorEngine/Proofs/UpdateActions/Power.lean
 formal/TensorEngine/Proofs/UpdateActions/Sgd.lean
 formal/TensorEngine/Proofs/UpdateActions/SignCoherence.lean
 formal/TensorEngine/Proofs/UpdateActions/SignGaussian.lean
@@ -4568,6 +4569,7 @@ tests/__init__.py
 tests/adam_programs.py
 tests/bands.py
 tests/bert_model.py
+tests/beta_domains.py
 tests/branch_coverage.py
 tests/cached.py
 tests/child_process.py
