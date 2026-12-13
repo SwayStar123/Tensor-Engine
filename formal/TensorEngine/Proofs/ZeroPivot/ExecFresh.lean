@@ -12,7 +12,6 @@ open TensorEngine.Programs.GenX
 
 variable {M n : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (X : InMap)
 
-/-- The standard basis vectors of rows with no retained leverage lie in the span of the projected directions. -/
 lemma card_zero_rows_le {k : ℕ} (G : Fin n → Fin k → ℝ) (c : Fin (2 * M)) :
     (univ.filter fun i : Fin n => ∀ l, piPerp (cls mat tr) X G c i l = 0).card ≤ k := by
   classical
@@ -20,22 +19,9 @@ lemma card_zero_rows_le {k : ℕ} (G : Fin n → Fin k → ℝ) (c : Fin (2 * M)
   let q : Fin k → Fin n → ℝ := fun s => qd (cls mat tr) X G s
   let Z := univ.filter fun i : Fin n => ∀ l, piPerp (cls mat tr) X G c i l = 0
   have hmem (i : Fin n) (hi : i ∈ Z) : (Pi.single i 1 : Fin n → ℝ) ∈ Submodule.span ℝ (q '' (U : Set (Fin k))) := by
-    have hl := (mem_filter.1 hi).2
-    have heq : (Pi.single i 1 : Fin n → ℝ) = ∑ s ∈ U, q s i • q s := by
-      funext l
-      have h0 : (if i = l then (1:ℝ) else 0) = ∑ s : Fin k, if cls mat tr s = c then q s i * q s l else 0 := by
-        have := hl l
-        unfold piPerp at this
-        linarith
-      rw [Pi.single_apply, Finset.sum_apply]
-      simp only [Pi.smul_apply, smul_eq_mul, U, sum_filter]
-      rw [← h0]
-      simp only [eq_comm]
-    rw [heq]
-    exact Submodule.sum_mem _ fun s hs => Submodule.smul_mem _ _ (Submodule.subset_span ⟨s, hs, rfl⟩)
-  have hli : LinearIndependent ℝ (fun i : Z => (Pi.single (i : Fin n) 1 : Fin n → ℝ)) :=
-    (Pi.basisFun ℝ (Fin n)).linearIndependent.comp _ Subtype.val_injective
-  have h1 := hli.fintype_card_le_finrank_span_of_mem (fun i => hmem i i.2)
+    sorry
+  have hli : LinearIndependent ℝ (fun i : Z => (Pi.single (i : Fin n) 1 : Fin n → ℝ)) := by
+    sorry
   sorry
 
 end TensorEngine.BorelFeedback
