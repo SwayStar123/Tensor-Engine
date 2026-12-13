@@ -47,7 +47,7 @@ private lemma rowSumMat_apply (ω : Fin a × Fin b → ℝ) :
   simp only [rowSumMat, Matrix.mulVecLin_apply, Matrix.mulVec, dotProduct, Matrix.of_apply,
     firstUse, Fintype.sum_prod_type]
   rw [Finset.sum_eq_single i]
-  · simp [Finset.sum_div, div_eq_mul_inv, mul_comm]
+  · simp [div_eq_mul_inv, Finset.sum_mul, mul_comm]
   · intro k _ hk
     simp [hk]
   · simp
@@ -56,11 +56,13 @@ private lemma rowPerpMat_apply (ω : Fin a × Fin b → ℝ) :
     (rowPerpMat a b).mulVecLin ω = rowPerp b ω := by
   funext q
   simp only [rowPerpMat, Matrix.mulVecLin_apply, Matrix.mulVec, dotProduct, Matrix.of_apply, rowPerp,
-    sub_mul, Finset.sum_sub_distrib, ite_mul, one_mul, zero_mul, Finset.sum_ite_eq, Finset.mem_univ,
-    ite_true]
+    sub_mul, Finset.sum_sub_distrib, ite_mul, one_mul, zero_mul]
+  rw [Finset.sum_ite_eq' Finset.univ q, if_pos (Finset.mem_univ _)]
   congr 1
-  rw [Fintype.sum_prod_type]
-  simp_rw [apply_ite]
-  sorry
+  rw [Fintype.sum_prod_type, Finset.sum_eq_single q.1]
+  · simp [Finset.sum_div, div_eq_mul_inv, Finset.mul_sum, mul_comm]
+  · intro k _ hk
+    simp [hk]
+  · simp
 
 end TensorEngine.WidthRegion
