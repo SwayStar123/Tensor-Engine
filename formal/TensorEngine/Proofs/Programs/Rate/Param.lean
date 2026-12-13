@@ -24,7 +24,7 @@ theorem lln_param_I {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdea
   lln_param_reg_I hI (Programs.GenX.NonSmooth.LocReg.of_locPL hF) θ hθ
 
 /-- Entrywise `CvI` of parameter arrays gives convergence in norm with bad events in I. -/
-lemma cvI_norm_parGM {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s) {Ω : ℕ → Type*}
+lemma cvI_norm_parGM {ι : Type*} {I : (ι → ℝ≥0∞) → Prop} (hI : RateClosed I) {Ω : ι → Type*}
     [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)} {k : ℕ}
     {θ : ∀ n, Ω n → Programs.GenX.ParG k}
     {θ₀ : Programs.GenX.ParG k} (h : ∀ s t q, CvI I μ (fun n ω => θ n ω s t q) (θ₀ s t q)) :
@@ -48,7 +48,7 @@ variable {M : ℕ} (mat : ℕ → Fin M)
 
 /-- Continuity of `cholRec` with bad events in I, zero pivots allowed: every pivot of the same matrix before
     instruction k is nonzero in the limit or nonzero empirically only on events in I. -/
-theorem cholRec_cvI_deg {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s) {Ω : ℕ → Type*}
+theorem cholRec_cvI_deg {ι : Type*} {I : (ι → ℝ≥0∞) → Prop} (hI : RateClosed I) {Ω : ι → Type*}
     [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)}
     (Γ : ∀ n, Ω n → ℕ → ℕ → ℝ) (Γs : ℕ → ℕ → ℝ) (hΓ : ∀ a b, CvI I μ (fun n ω => Γ n ω a b) (Γs a b))
     (k : ℕ) (hpiv : ∀ u < k, mat u = mat k → cholRec mat Γs u u ≠ 0 ∨
@@ -104,7 +104,7 @@ theorem cholRec_cvI_deg {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : Rate
 
 /-- The inverse pivot converges with bad events in I when the pivot is nonzero in the limit or nonzero
     empirically only on events in I (then both sides are 0⁻¹ = 0). -/
-theorem inv_pivot_cvI_deg {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s) {Ω : ℕ → Type*}
+theorem inv_pivot_cvI_deg {ι : Type*} {I : (ι → ℝ≥0∞) → Prop} (hI : RateClosed I) {Ω : ι → Type*}
     [∀ n, MeasurableSpace (Ω n)] {μ : ∀ n, Measure (Ω n)} {P : ∀ n, Ω n → ℝ} {p : ℝ}
     (hP : CvI I μ P p)
     (h : p ≠ 0 ∨ I fun n => μ n {ω | P n ω ≠ 0}) :
