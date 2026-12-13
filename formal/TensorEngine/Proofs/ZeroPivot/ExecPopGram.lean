@@ -2,6 +2,7 @@ import TensorEngine.Proofs.BorelFeedback.Master
 import TensorEngine.Proofs.GaussMoments
 import TensorEngine.Proofs.ActLower.Gaussian
 import TensorEngine.Proofs.Programs.Resampling.FreshColumn
+import TensorEngine.Proofs.ZeroPivot.ExecEmbed
 
 open Finset MeasureTheory ProbabilityTheory
 
@@ -66,5 +67,20 @@ lemma combo_restr {S : Finset ℕ} {v : ℕ → ℝ} {m K : ℕ} (hmK : m + 1 �
   by_cases hv : v a = 0
   · simp [hv]
   · rw [Programs.Measurable.eg_restrRow hmK (Nat.lt_succ_of_le (hmax a ha hv))]
+
+variable {M L K : ℕ} {P : Program M L}
+
+/-- The population law at the next stage appends the regression mean and the innovation to the previous law. -/
+lemma pop_succ_law (h : Standing P K) {m : ℕ} (hm : m < K) :
+    (P.pop (m + 1)).law = ((P.pop m).law.prod (gaussianReal 0 1)).map
+      (Programs.Measurable.stepRow P.mat P.tr 1 P.freeze 1 (P.pop m).law) := by
+  rw [pop_eq_frozen P (m + 1), pop_eq_frozen P m]
+  rfl
+
+lemma measurable_pop_step (h : Standing P K) {m : ℕ} (hm : m < K) :
+    Measurable (Programs.Measurable.stepRow P.mat P.tr 1 P.freeze 1 (P.pop m).law) := by
+  rw [stepRow_congr_prefix (P.pop m).law P.mat P.tr (g := clipFrozen P K) fun a ha => by
+    simp [clipFrozen, lt_of_le_of_lt ha hm]]
+  exact Programs.Measurable.measurable_stepRow h.measurable_clip _
 
 end TensorEngine.BorelFeedback
