@@ -13,14 +13,20 @@ from . import structure, term
 from .rules import Transfer
 
 
+def slots(outs, ins, groups=()):
+    sides = (("group_dims", groups), ("out_dims", outs), ("in_dims", ins))
+    return tuple((side, i) for side, labels in sides for i in range(len(labels)))
+
+
 def contracts(product):
-    """One complete stored side contracted and the other introduced. Prefix labels must pass through."""
+    """Contract one complete side and introduce the other, possibly empty (one output)."""
     x, w = product.args
-    if structure.matrix(product) is not product or len(w.slots) != len(w.labels) or None in w.slots:
+    read = tuple(l for l in x.labels if l not in product.labels)
+    written = tuple(l for l in product.labels if l not in x.labels)
+    if not read or any(l.sort != term.FEATURE or l.dim is None for l in w.labels):
         return False
-    sides = {(role, slot[0]) for role, slot in zip(structure.roles(product), w.slots)}
-    return (sides in ({("in", "in_dims"), ("out", "out_dims")}, {("in", "out_dims"), ("out", "in_dims")})
-            and len(set(w.labels)) == len(w.labels) and set(x.labels) ^ set(product.labels) == set(w.labels))
+    return (w.labels == written + read and (not w.slots or w.slots == slots(written, read))
+            or w.labels == read + written and w.slots == slots(read, written))
 
 
 def window(x, tap):

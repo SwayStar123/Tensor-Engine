@@ -104,6 +104,31 @@ def _repeated():
     return graph, (x, y), t.Input((t.B, t.P, i, j), 0)
 
 
+def test_a_scalar_contraction_has_one_output_but_must_read_the_entire_input_side():
+    graph, inputs, a = _repeated()
+    w = t.Param(a.labels[2:], (("in_dims", 0), ("in_dims", 1)))
+    score = graph.define(t.Defn(t.ein((t.B, t.P), a, w)), inputs, "score")
+    assert score.dims == () and score.producer.param.in_dims == inputs[0].dims
+    with pytest.raises(DerivationError, match="matrix action"):
+        graph.define(t.Defn(t.ein(a.labels[:-1], a, w)), inputs, "partial")
+
+
+def test_a_row_cannot_swap_two_equal_input_slots(monkeypatch):
+    from dataclasses import replace
+    from tensor_engine.primitives import of
+    graph, (x, _), _ = _repeated()
+    op = graph.linear(x, (), "score").producer
+    primitive = of(op)
+    assert primitive._rules(op) is primitive.rule_set
+    out = primitive.defn(op).out
+    dot, factor = out.args
+    source, w = dot.args
+    wrong = replace(dot, args=(source, replace(w, labels=w.labels[::-1])))
+    monkeypatch.setattr(primitive, "defn", lambda op: t.Defn(replace(out, args=(wrong, factor))))
+    with pytest.raises(DerivationError, match="matrix action"):
+        primitive._rules(op)
+
+
 @pytest.mark.parametrize("op", ["gain", "bias", "lerp", "norm"])
 def test_a_repeated_parameter_axis_cannot_move_to_the_last_occurrence(op):
     graph, inputs, a = _repeated()
