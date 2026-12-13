@@ -2710,3 +2710,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   the limit, avg_limit, eps0 and relu claims are the generic net limit, `norm_mlp_adam_t_steps_executed` is dropped and
   the bespoke Exec/Close/Exist/Limit chain deleted. `norm_mlp_adam_outer_consistent` now assumes act' bounded and
   `e.LipWF` (the net's limit theory reads them); `K T = 5T + 8`.
+- **Sinkhorn first step from copied streams (2026-12-13, O17).** mHC's n identical streams leave the Sinkhorn logits only
+  the column-sum defect; `sinkhorn_defect.gradient_moment` bounds it absolutely (n=4, T≥20, ≈1e-58 at eps 1e-6,
+  σ 0.05), read as a zero step for every optimizer whose sub-damping degree is ≥ 1 (`_check_sub_damping`, from the
+  transform descriptors; Lion, LAMB refuse). The residue propagates and is checked where it meets a signal.

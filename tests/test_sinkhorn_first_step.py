@@ -5,17 +5,17 @@ from fractions import Fraction
 import numpy as np
 import pytest
 
-from tensor_engine import ADAM, Graph, derive_for, parameterize
+from tensor_engine import ADAM, LION, derive_for, parameterize
 from tensor_engine import sinkhorn_moments as moments
+from tensor_engine.relative import LAMB
+from tensor_engine.sinkhorn_defect import gradient_moment
 from tensor_engine.errors import FirstStepRefused
-from tensor_engine.exponents import ONE
-from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.primitives.base import UnsupportedFirstStepError
 from tensor_engine.step_constants import step_constants
 from tensor_engine.torch_model import GraphModel, Shape
 from tensor_engine.torch_optim import DEFAULT_BETAS
 from tensor_engine.validate import _ratios_of
-from tests.first_step_mhc_cases import BASE, BATCH, SEQ, _misses, _predict, _sinkhorn_mix
+from tests.first_step_mhc_cases import BASE, BATCH, SEQ, _copied_streams, _misses, _predict, _sinkhorn_mix
 
 T, EPS, I = 20, 1e-6, np.eye(16)
 
@@ -73,36 +73,37 @@ def test_a_cotangent_direction_the_jacobian_annihilates_leaves_the_roots_enclosu
             assert float(b.rad()) == pytest.approx(float(a.rad()), rel=1e-6)
 
 
-@pytest.mark.parametrize("case, name", [("sinkhorn_mix_edge", "adam"), ("sinkhorn_mix", "sgd")])
+@pytest.mark.parametrize("case, name", [("sinkhorn_mix_edge", "adam"), ("sinkhorn_mix", "sgd"),
+                                        ("sinkhorn_copies", "adam"), ("sinkhorn_copies", "sgd")])
 def test_the_first_step_matches_execution(case, name):
     assert _misses(case, name, _predict(case, name)) == []
 
 
-def _model(build, base):
+def _model(build, base, optimizer=ADAM):
     graph = build()
-    derivation = derive_for(graph, ADAM, init_independent_of=("depth",))
-    return GraphModel(graph, derivation, parameterize(derivation, ADAM), Shape(base, _ratios_of({"width": 1}), {}))
-
-
-def _copied_streams():
-    """The mix of `_sinkhorn_mix` over copies of one embedding: the logits' gradient sees one cotangent per column,
-    which the Jacobian at zero logits annihilates (column sums held by the last normalisation): E[J^T S J] is enclosed
-    only about 0."""
-    g = Graph()
-    vocab, d, n = g.dim("vocab"), g.dim("d", width=1), g.dim("n")
-    tokens = g.input("tokens", vocab)
-    x = g.expand(g.linear(tokens, d, "embed"), (n, d), "copies", new=(0,))
-    logits = g.scale(g.linear(g.norm(g.linear(tokens, d, "E_r"), "xh", gain=False), (n, n), "W_res"), ONE, "alpha",
-                     base_factor=0.03)
-    g.loss(g.linear(g.mix(g.sinkhorn(logits, n, n, "B", iters=20, eps=1e-6), x, n, "mixed"), vocab, "head"),
-           CROSS_ENTROPY)
-    return g
+    derivation = derive_for(graph, optimizer, init_independent_of=("depth",))
+    return GraphModel(graph, derivation, parameterize(derivation, optimizer),
+                      Shape(base, _ratios_of({"width": 1}), {}))
 
 
 @pytest.mark.parametrize("build, base, error, match", [
     (lambda: _sinkhorn_mix(0.25), BASE, FirstStepRefused, "logit RMS 0.25 outside"),
-    (_sinkhorn_mix, {**BASE, "n": 3}, UnsupportedFirstStepError, "3 x 3 logits"),
-    (_copied_streams, BASE, FirstStepRefused, r"E\[J\^T S J\] is only enclosed in")])
+    (_sinkhorn_mix, {**BASE, "n": 3}, UnsupportedFirstStepError, "3 x 3 logits")])
 def test_the_first_step_is_refused_outside_the_certificate(build, base, error, match):
     with pytest.raises(error, match=match):
         step_constants(_model(build, base), ADAM, batch=BATCH, seq_len=SEQ, betas=DEFAULT_BETAS)
+
+
+def test_the_column_defect_bound_matches_its_referee():
+    """E max_j |g_j|^2 at the certificate's corner: the referee's E h^2 <= 1.01e-58 ||Sigma||_2 at n ||Sigma||_2 =
+    ||S||_2 = 1; the fourth moment past Jensen over the second's square; both 0 at eps = 0 (column sums 1)."""
+    assert 4 * gradient_moment(20, 1e-6, 0.05) == pytest.approx(1.0077e-58, rel=1e-3)
+    assert gradient_moment(20, 1e-6, 0.05, 4) >= gradient_moment(20, 1e-6, 0.05) ** 2
+    assert gradient_moment(20, 0.0, 0.05) == gradient_moment(20, 0.0, 0.05, 4) == 0.0
+
+
+@pytest.mark.parametrize("optimizer", [LION, LAMB])
+def test_copied_streams_refuse_a_step_normalising_the_defect(optimizer):
+    with pytest.raises(FirstStepRefused, match="sub-damping gradient residue under"):
+        step_constants(_model(_copied_streams, BASE, optimizer), optimizer, batch=BATCH, seq_len=SEQ,
+                       betas=DEFAULT_BETAS)
