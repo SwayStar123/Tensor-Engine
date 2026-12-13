@@ -1903,30 +1903,33 @@ def _state_restored(model: nn.Module):
 
 
 def owned_inputs(inputs: tuple, module: nn.Module) -> tuple:
-    """``inputs`` on copies of their storages (views of one storage views of its copy, one tensor one copy), but those
-    of ``module``'s tensors: a run writing into its inputs leaves the caller's as they were. A tensor inside a
-    container pytree cannot flatten (a dataclass) is left as it is (no carrier holds such inputs: `input_signature`)."""
+    """``inputs`` on copies of their storages, laid out as they were, but ``module``'s (`_copied_storage`): a run writing
+    into them leaves the caller's as they were. A tensor a pytree does not reach (in a dataclass) is kept."""
     kept = storages([*module.parameters(), *module.buffers()])
-    copies, made = {}, {}
+    copies, memo = {}, {}
 
     def owned(x):
         if not isinstance(x, torch.Tensor):
             return x
-        if id(x) not in made:      # the inputs hold ``x``: its id is not reused meanwhile
-            made[id(x)] = copied(x)
-        return made[id(x)]
-
-    def copied(x):
-        if type(x) not in (torch.Tensor, nn.Parameter) or x.layout != torch.strided or x.is_conj() or x.is_neg() \
-                or x.is_quantized:
-            return x.detach().clone().requires_grad_(x.requires_grad)
-        key = (x.device, x.untyped_storage().data_ptr())
-        if key in kept:
-            return x
-        storage = copies.setdefault(key, x.untyped_storage().clone())
-        view = torch.empty(0, dtype=x.dtype, device=x.device).set_(storage, x.storage_offset(), x.shape, x.stride())
-        return nn.Parameter(view, x.requires_grad) if type(x) is nn.Parameter else view.requires_grad_(x.requires_grad)
+        if id(x) not in memo:      # the inputs hold ``x``: its id is not reused meanwhile
+            memo[id(x)] = _copied_storage(x, copies, kept)
+        return memo[id(x)]
     return torch.utils._pytree.tree_map(owned, inputs, is_leaf=lambda value: isinstance(value, torch.Size))
+
+
+def _copied_storage(x: torch.Tensor, copies: dict, kept: set) -> torch.Tensor:
+    """``x`` on a copy of its storage (one per storage in ``copies``; ``kept`` ones not copied), with its sizes, strides,
+    offset, conjugate and negative bits; a subclass, quantized or non-strided tensor a clone (its strides may differ:
+    no carrier holds it, `input_signature`)."""
+    if type(x) not in (torch.Tensor, nn.Parameter) or x.layout != torch.strided or x.is_quantized:
+        return x.detach().clone().requires_grad_(x.requires_grad)
+    if (key := (x.device, x.untyped_storage().data_ptr())) in kept:
+        return x
+    storage = copies.setdefault(key, x.untyped_storage().clone())
+    view = torch.empty(0, dtype=x.dtype, device=x.device).set_(storage, x.storage_offset(), x.shape, x.stride())
+    view = torch._neg_view(view) if x.is_neg() else view
+    view = view.conj() if x.is_conj() else view
+    return nn.Parameter(view, x.requires_grad) if type(x) is nn.Parameter else view.requires_grad_(x.requires_grad)
 
 
 def _record(gm: fx.GraphModule, inputs: tuple) -> dict[str, Any]:
