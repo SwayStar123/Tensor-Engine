@@ -88,9 +88,9 @@ def readoutOf (g : GOp) (q : String) : Prop :=
 
 /-- A compiled row reading only G-vars below `gb`, vectors below `vb` and the seed if `sd` lowers to a term below the
     stage `a` they precede. -/
-theorem Prog.lower_below (p : Prog) (μ : Model) {gb vb : ℕ} {sd : Bool} {a : ℕ} (hg : ∀ j < gb, p.gStage μ j < a)
+theorem Prog.lower_below (p : Prog) (μ : Model) {gb vb : ℕ} {sd : Bool} {a R : ℕ} (hg : ∀ j < gb, p.gStage μ j < a)
     (hv : vb ≤ a) (hs : sd = true → p.vectors μ + p.forward + μ.dOut ≤ a) :
-    ∀ e : Expr, e.Below gb vb sd → (p.lower μ.dOut e).Below μ.dOut 1 a
+    ∀ e : Expr, e.Below gb vb sd → (p.lower μ.dOut e).Below μ.dOut R a
   | .g j, h => hg j h
   | .v x, h => lt_of_lt_of_le h hv
   | .c _, _ => trivial
@@ -109,6 +109,7 @@ structure Prog.Good (p : Prog) : Prop where
   instr : ∀ k < p.instrs.length, ∃ m sc e, p.instrs[k]? = some (Instr.mk m (decide (p.forward ≤ k)) sc e) ∧
     m < p.mats.length ∧ e.Below k p.vecs.length (decide (p.forward ≤ k))
   readout : p.readout.Below p.forward p.vecs.length false
+  rows : ∀ r ∈ p.rows, r.expr.Below p.instrs.length p.vecs.length true
 
 /-- The row map `e` at coordinate `i` of the executed program. -/
 def Prog.ev (e : Expr) (i : Fin n) : ℝ := p.rowMap μ e (p.moments μ W) (p.exec μ W i)
@@ -251,7 +252,7 @@ theorem good_of {c : Cert} {sF s : State} {r : ℕ} {t0 : String} (hf : InvF c c
     (hro : sF.readout = some (r, t0)) (hB : ∀ {n : ℕ} (W : Wts n), InvB c W sF r t0 0 s) :
     ({ s.prog with rows := rowsOf s } : Prog).Good := by
   have hi := hB (Wts.zero 0)
-  refine ⟨?_, fun k hk => ?_, ?_⟩
+  refine ⟨?_, fun k hk => ?_, ?_, fun r hr => ?_⟩
   · show s.prog.forward ≤ s.prog.instrs.length
     rw [hi.forward]
     exact hi.le.instrs.length_le
@@ -274,6 +275,18 @@ theorem good_of {c : Cert} {sF s : State} {r : ℕ} {t0 : String} (hf : InvF c c
     obtain ⟨-, h2, -⟩ := hi.le.readout _ hro
     rw [h2, h11, hi.forward, hi.vecs]
     exact hf.below _ _ (lookup_mem h8)
+  · show r.expr.Below s.prog.instrs.length s.prog.vecs.length true
+    rw [hi.vecs]
+    simp only [rowsOf, List.mem_append, List.mem_map] at hr
+    rcases hr with ⟨⟨u, e⟩, hm, rfl⟩ | ⟨⟨u, e⟩, hm, rfl⟩
+    · rw [hi.fw] at hm
+      exact (hf.below u e hm).mono hi.le.instrs.length_le le_rfl fun _ => rfl
+    · exact hi.bwBelow u e hm
+
+theorem Prog.good_of_compile {c : Cert} {p : Prog} (hc : compile c = .ok p) : p.Good := by
+  obtain ⟨-, sF, r, t0, s, hf, hro, -, -, hB, hp⟩ := compile_spec hc
+  rw [hp]
+  exact good_of hf hro hB
 
 theorem Prog.moment_y (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (hg : p.Good) {r' : ℕ}
     (hr' : r' < μ.dOut) :
@@ -577,9 +590,7 @@ theorem compile_sound (hc : compile c = .ok p) :
   have hma : p.mats = s.prog.mats := by rw [hp]
   have hvec : p.vecs = s.prog.vecs := by rw [hp]
   have hins' : p.instrs = s.prog.instrs := by rw [hp]
-  have hG : p.Good := by
-    rw [hp]
-    exact good_of hf hro hB
+  have hG := Prog.good_of_compile hc
   have hfwS : ∀ {j g}, Done c j sF g → Done c j s g := fun hd =>
     hd.mono hi0.le fun h => by rw [hi0.fw]; exact h
   obtain ⟨g, hg, hrN, hrd⟩ := hf.readout r t0 hro

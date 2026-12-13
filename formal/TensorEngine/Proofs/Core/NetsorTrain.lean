@@ -1,0 +1,460 @@
+/- T SGD steps of a compiled program as one tape (O34 stage 2). The network a compiled program computes, at parameters
+   θ (the draw: square matrices, and initial vectors as their matrices' row sums over √n), its SGD run (step sizes
+   η_q n^ρ_q, ρ_q the certificate's `sgdRate`; gradients from the program's backward rows, which `compile_sound`
+   proves are the VJPs), `train_sound`: `Prog.train`'s rows at step t are the network's at the t-th iterate, for every
+   width and draw, and `train_converge`: the master theorem for them. -/
+import TensorEngine.Core.NetsorTrain
+import TensorEngine.Proofs.Core.NetsorSound
+
+open MeasureTheory TensorEngine.Programs TensorEngine.Programs.GenX.ParamControlled
+
+noncomputable section
+
+namespace TensorEngine.Core.Netsor
+
+open TensorEngine.Rules Cert
+
+/-! ### The checks' facts -/
+
+theorem lrCheck_rate {c : Cert} {p : Prog} (h : lrCheck c p = .ok ()) {q : ℕ} (hq : q ∈ p.lrScales) :
+    sgdRate c (p.params[q]?.getD "") = .ok 1 := by
+  unfold lrCheck at h
+  cases hs : sgdCheck c with
+  | error e => simp [hs, bind, Except.bind] at h
+  | ok u =>
+    cases hf : p.lrScales.find? fun q => (sgdRate c (p.params[q]?.getD "")).toOption != some 1 with
+    | some q' =>
+      cases he : sgdRate c (p.params[q']?.getD "") <;> simp [hs, hf, he, bind, Except.bind, throw, throwThe,
+        MonadExceptOf.throw] at h
+    | none =>
+      have h1 := List.find?_eq_none.1 hf q hq
+      simp only [bne_iff_ne, ne_eq, Decidable.not_not] at h1
+      cases he : sgdRate c (p.params[q]?.getD "") <;> simp_all [Except.toOption]
+
+theorem trainCheck_lr {c : Cert} {p : Prog} (h : trainCheck c p = .ok ()) : lrCheck c p = .ok () := by
+  unfold trainCheck at h
+  cases hl : lrCheck c p with
+  | error e => simp [hl, bind, Except.bind] at h
+  | ok u => rfl
+
+theorem trainCheck_first {c : Cert} {p : Prog} (h : trainCheck c p = .ok ()) {k : ℕ} (hk : k < p.instrs.length) :
+    p.firstUse k = true := by
+  unfold trainCheck at h
+  rw [trainCheck_lr h] at h
+  simp only [bind, Except.bind] at h
+  split at h
+  · cases h
+  split at h
+  · cases h
+  next hk' =>
+    cases hf : (List.range p.instrs.length).find? (!p.firstUse ·) with
+    | some k' => exact absurd hf (hk' k')
+    | none => simpa using List.find?_eq_none.1 hf k (List.mem_range.2 hk)
+
+/-- A first use is its matrix's use in its orientation. -/
+theorem Prog.useOf_self {p : Prog} {k : ℕ} {i : Instr} (hf : p.firstUse k = true) (hk : p.instrs[k]? = some i) :
+    p.useOf i.mat i.tr = some i := by
+  obtain ⟨hkl, rfl⟩ := List.getElem?_eq_some_iff.1 hk
+  simp only [Prog.firstUse, hk, beq_iff_eq] at hf
+  obtain ⟨h1, h2⟩ := (List.findIdx_eq hkl).1 hf
+  refine List.find?_eq_some_iff_getElem.2 ⟨h1, k, hkl, rfl, fun j hj => ?_⟩
+  simp [h2 j hj]
+
+theorem Prog.useOf_mem {p : Prog} {m : ℕ} {tr : Bool} {o : Instr} (h : p.useOf m tr = some o) :
+    ∃ k : ℕ, p.instrs[k]? = some o := List.mem_iff_getElem?.1 (List.mem_of_find?_eq_some h)
+
+theorem Prog.vecGrad_mem {p : Prog} {j k : ℕ} {g : Expr} (h : p.vecGrad j = some (k, g)) : ∃ r ∈ p.rows, r.expr = g := by
+  simp only [Prog.vecGrad, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
+  obtain ⟨r, -, h⟩ := h
+  split at h
+  · simp only [Option.bind_eq_some_iff] at h
+    obtain ⟨r', hr', -, rfl⟩ := h
+    exact ⟨r', List.mem_of_find?_eq_some hr', rfl⟩
+  · cases h
+
+/-! ### Terms -/
+
+section Terms
+
+variable (μ : Model)
+
+theorem eval_addAll (u m : ℕ → ℝ) (r : ℕ) (b : Term) (l : List Term) :
+    (addAll b l).eval μ u m r = b.eval μ u m r + (l.map fun x => x.eval μ u m r).sum := by
+  induction l generalizing b with
+  | nil => simp [addAll]
+  | cons x l ih =>
+    simp only [addAll, List.foldl_cons] at ih ⊢
+    rw [ih]
+    simp only [Term.eval, List.map_cons, List.sum_cons]
+    ring
+
+theorem eval_addAll_ofFn (u m : ℕ → ℝ) (r : ℕ) (b : Term) {k : ℕ} (f : Fin k → Term) :
+    (addAll b (List.ofFn f)).eval μ u m r = b.eval μ u m r + ∑ s, (f s).eval μ u m r := by
+  rw [eval_addAll, List.map_ofFn, List.sum_ofFn]
+  rfl
+
+theorem below_addAll {d R a : ℕ} {b : Term} {k : ℕ} {f : Fin k → Term} (hb : b.Below d R a)
+    (hf : ∀ s, (f s).Below d R a) : (addAll b (List.ofFn f)).Below d R a := by
+  suffices ∀ (l : List Term) (b : Term), b.Below d R a → (∀ x ∈ l, x.Below d R a) → (addAll b l).Below d R a from
+    this _ b hb fun x hx => by
+      obtain ⟨s, rfl⟩ := List.mem_ofFn.1 hx
+      exact hf s
+  intro l
+  induction l with
+  | nil => exact fun b hb _ => hb
+  | cons x l ih => exact fun b hb hl => ih (b.add x) ⟨hb, hl x (by simp)⟩ fun y hy => hl y (by simp [hy])
+
+theorem Term.Below.mono {d a a' : ℕ} (ha : a ≤ a') : ∀ {e : Term} {R : ℕ}, e.Below d R a → e.Below d R a'
+  | .row _, _, h | .mom _, _, h => lt_of_lt_of_le h ha
+  | .rowR _, _, h | .momR _, _, h => le_trans h ha
+  | .c _, _, _ | .lr _, _, _ => trivial
+  | .act _ e, _, h | .neg e, _, h => Term.Below.mono ha (e := e) h
+  | .vjp _ _ _, _, h | .add _ _, _, h | .mul _ _, _, h => ⟨Term.Below.mono ha h.1, Term.Below.mono ha h.2⟩
+  | .sum e, _, h | .loss e, _, h => Term.Below.mono ha (e := e) h
+
+end Terms
+
+/-! ### The network and its SGD run -/
+
+variable (c : Cert) (p : Prog) (μ : Model) {n : ℕ}
+
+/-- Base constant `q`'s SGD learning-rate exponent at x*: its parameter's `sgdRate`. -/
+def Prog.lrExp (q : ℕ) : ℝ := ((sgdRate c (p.params[q]?.getD "")).toOption.getD 0 : ℚ)
+
+/-- Readout coordinate `r` at θ: y_r = (1/n) Σ_i u_r x̃. -/
+def Prog.out (θ : Idx (p.matrices μ) n → ℝ) (r : Fin μ.dOut) : ℝ :=
+  (∑ j, p.readRows μ θ r j * p.ev μ θ p.readout j) / n
+
+/-- -η_q n^ρ_q κ_q / n^(3/2): the step of a draw entry read at base constant `q`, per unit of its gradient row. -/
+def Prog.stepAt (n q : ℕ) : ℝ := -(μ.η q * (n : ℝ) ^ p.lrExp c q * μ.κ q / (n * Real.sqrt n))
+
+/-- One SGD step's change of draw entry `x` at θ: -η_q n^ρ_q ∂L/∂x, with ∂L read from the program's rows (a gradient
+    row is n times the derivative): a square matrix's from its forward use's input and its transposed use's (the
+    forward output's gradient), an initial vector's (its matrix's row sum over √n) from the backward row of κ_k v, a
+    readout row's from ℓ'_r(κ y) x̃. -/
+def Prog.delta (θ : Idx (p.matrices μ) n → ℝ) (x : Idx (p.matrices μ) n) : ℝ :=
+  if _ : x.1.val < p.mats.length then
+    match p.useOf x.1 false, p.useOf x.1 true with
+    | some f, some b => p.stepAt c μ n f.scale * p.ev μ θ b.input x.2.1 * p.ev μ θ f.input x.2.2
+    | _, _ => 0
+  else if _ : x.1.val < p.mats.length + p.vecs.length then
+    match p.vecGrad (x.1.val - p.mats.length) with
+    | some (k, g) => p.stepAt c μ n k * p.ev μ θ g x.2.1
+    | none => 0
+  else if h : x.1.val < p.mats.length + p.vecs.length + μ.dOut then
+    p.stepAt c μ n p.scale * μ.loss (fun r => μ.κ p.scale * p.out μ θ r) ⟨x.1.val - p.mats.length - p.vecs.length, by omega⟩ *
+      p.ev μ θ p.readout x.2.1
+  else 0
+
+/-- The SGD iterates from the draw `W`. -/
+def Prog.sgd (W : Idx (p.matrices μ) n → ℝ) : ℕ → Idx (p.matrices μ) n → ℝ
+  | 0 => W
+  | t + 1 => fun x => Prog.sgd W t x + p.delta c μ (Prog.sgd W t) x
+
+theorem Prog.sgd_eq (W : Idx (p.matrices μ) n → ℝ) (t : ℕ) (x : Idx (p.matrices μ) n) :
+    p.sgd c μ W t x = W x + ∑ s ∈ Finset.range t, p.delta c μ (p.sgd c μ W s) x := by
+  induction t with
+  | zero => simp [Prog.sgd]
+  | succ t ih => rw [Finset.sum_range_succ, ← add_assoc, ← ih]; rfl
+
+/-! ### Stages -/
+
+variable {p} (d T : ℕ)
+
+theorem Prog.tape_length (hF : p.forward ≤ p.instrs.length) :
+    (p.tape d).stages.length = p.vecs.length + d + p.instrs.length + d := by
+  simp only [Prog.tape, List.length_append, List.length_map, List.length_range, List.length_take, List.length_drop]
+  omega
+
+theorem Prog.stage_vec {a : ℕ} (ha : a < p.vecs.length + d) :
+    (p.tape d).stages[a]? = some (.vec (p.mats.length + a)) := by
+  simp only [Prog.tape, List.append_assoc]
+  rw [List.getElem?_append_left (by simpa using ha)]
+  simp [List.getElem?_range ha]
+
+theorem Prog.train_pre {a : ℕ} (ha : a < (p.tape d).stages.length) :
+    (p.train d T).stages[a]? = (p.tape d).stages[a]? :=
+  List.getElem?_append_left ha
+
+theorem Prog.train_slot {t j : ℕ} (ht : 1 ≤ t) (htT : t < T) (hj : j < p.block d T) :
+    (p.train d T).stages[p.off d T t + j]? = some (p.slot d T t j) := by
+  have hB : 0 < p.block d T := by omega
+  have hlt : (t - 1) * p.block d T + j < (T - 1) * p.block d T := by
+    have : (t - 1) * p.block d T + p.block d T ≤ (T - 1) * p.block d T := by
+      rw [← Nat.succ_mul]
+      exact Nat.mul_le_mul_right _ (by omega)
+    omega
+  simp only [Prog.train, Prog.off, add_assoc]
+  rw [List.getElem?_append_right (by omega), Nat.add_sub_cancel_left, List.getElem?_map,
+    List.getElem?_range hlt]
+  simp only [Option.map_some, Option.some.injEq]
+  rw [show (t - 1) * p.block d T + j = j + (t - 1) * p.block d T by ring, Nat.add_mul_div_right _ _ hB,
+    Nat.add_mul_mod_self_right, Nat.div_eq_of_lt hj, Nat.mod_eq_of_lt hj]
+  congr 1
+  omega
+
+theorem Prog.slot_instr {t k s : ℕ} (hs : s < T) :
+    p.slot d T t (p.islot d T k s) = p.instrStage d T t k s := by
+  have hT : 0 < T := by omega
+  unfold Prog.slot Prog.islot
+  by_cases hkF : k < p.forward
+  · have h1 : k * T + s < p.forward * T := by
+      have := Nat.mul_le_mul_right T (Nat.succ_le_of_lt hkF)
+      rw [Nat.succ_mul] at this
+      omega
+    simp only [hkF, ite_true, h1]
+    rw [show k * T + s = s + k * T by ring, Nat.add_mul_div_right _ _ hT, Nat.add_mul_mod_self_right,
+      Nat.div_eq_of_lt hs, Nat.mod_eq_of_lt hs, zero_add]
+  · simp only [hkF, ite_false]
+    rw [ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega),
+      show p.forward * T + d + T + (k - p.forward) * T + s - p.forward * T - d - T = s + (k - p.forward) * T by omega,
+      Nat.add_mul_div_right _ _ hT, Nat.add_mul_mod_self_right, Nat.div_eq_of_lt hs, Nat.mod_eq_of_lt hs, zero_add]
+    congr 1
+    omega
+
+theorem Prog.slot_y {t r : ℕ} (hr : r < d) :
+    p.slot d T t (p.forward * T + r) =
+      .mom (p.momMat d) (.mul (.row (p.vecs.length + r)) (p.exprAt d T t p.readout)) := by
+  unfold Prog.slot
+  rw [ite_eq_right (by omega), ite_eq_left (by omega), Nat.add_sub_cancel_left]
+
+theorem Prog.slot_x {t s : ℕ} (hs : s < t) (htT : t < T) :
+    p.slot d T t (p.forward * T + d + s) =
+      .mom (p.momMat d) (.mul (p.exprAt d T s p.readout) (p.exprAt d T t p.readout)) := by
+  unfold Prog.slot
+  rw [ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_left (by omega), ite_eq_left (by omega),
+    show p.forward * T + d + s - p.forward * T - d = s by omega]
+
+theorem Prog.islot_lt {k s : ℕ} (hk : k < p.instrs.length) (hs : s < T) (hF : p.forward ≤ p.instrs.length) :
+    p.islot d T k s < p.block d T := by
+  unfold Prog.islot Prog.block
+  have h1 := Nat.mul_le_mul_right T (Nat.succ_le_of_lt hk)
+  rw [Nat.succ_mul] at h1
+  split_ifs with hkF
+  · have h2 := Nat.mul_le_mul_right T hF
+    omega
+  · have h2 : p.forward * T + (k - p.forward) * T = k * T := by
+      rw [← Nat.add_mul]
+      congr 1
+      omega
+    omega
+
+/-! ### What a step's rows read -/
+
+/-- A stage above every stage `exprAt t e` reads, `e` reading G-vars below `k` and the seed if `sd`. -/
+def Prog.bnd (t k : ℕ) (sd : Bool) : ℕ :=
+  if t = 0 then p.vecs.length + d + (if sd then d + k else k)
+  else p.off d T t + (if sd then p.forward * T + d + T + (k - p.forward) * T else k * T)
+
+/-- A stage above every stage the readout's moments at step `t` read. -/
+def Prog.ybnd (t : ℕ) : ℕ := if t = 0 then p.vecs.length + d + p.forward + d else p.off d T t + p.forward * T + d + T
+
+variable {d T}
+
+theorem Prog.off_le (hF : p.forward ≤ p.instrs.length) (t : ℕ) :
+    p.vecs.length + d + p.instrs.length + d ≤ p.off d T t := by
+  unfold Prog.off
+  rw [p.tape_length d hF]
+  omega
+
+theorem Prog.off_step {s t : ℕ} (hs : s ≠ 0) (hst : s < t) : p.off d T s + p.block d T ≤ p.off d T t := by
+  unfold Prog.off
+  have : (s - 1) * p.block d T + p.block d T ≤ (t - 1) * p.block d T := by
+    rw [← Nat.succ_mul]
+    exact Nat.mul_le_mul_right _ (by omega)
+  omega
+
+/-- What a block's instruction slots up to `k` take. -/
+theorem Prog.slots_le {k : ℕ} (hk : k ≤ p.instrs.length) (hF : p.forward ≤ k) :
+    p.forward * T + d + T + (k - p.forward) * T ≤ p.block d T := by
+  have h2 : p.forward * T + (k - p.forward) * T = k * T := by
+    rw [← Nat.add_mul]
+    congr 1
+    omega
+  have := Nat.mul_le_mul_right T hk
+  unfold Prog.block
+  omega
+
+theorem Prog.bnd_le_off (hF : p.forward ≤ p.instrs.length) {s t k : ℕ} {sd : Bool} (hst : s < t)
+    (hk : k ≤ p.instrs.length) (hsd : sd = true → p.forward ≤ k) : p.bnd d T s k sd ≤ p.off d T t := by
+  unfold Prog.bnd
+  split_ifs with h0 h1 h1
+  · have := p.off_le hF (d := d) (T := T) t
+    have := hsd h1
+    omega
+  · have := p.off_le hF (d := d) (T := T) t
+    omega
+  · have := p.off_step h0 hst (d := d) (T := T)
+    have := p.slots_le (d := d) (T := T) hk (hsd h1)
+    omega
+  · have := p.off_step h0 hst (d := d) (T := T)
+    have := Nat.mul_le_mul_right T hk
+    unfold Prog.block at *
+    omega
+
+theorem Prog.ybnd_le_off (hF : p.forward ≤ p.instrs.length) {s t : ℕ} (hst : s < t) : p.ybnd d T s ≤ p.off d T t := by
+  unfold Prog.ybnd
+  split_ifs with h0
+  · have := p.off_le hF (d := d) (T := T) t
+    omega
+  · have := p.off_step h0 hst (d := d) (T := T)
+    have := p.slots_le (d := d) (T := T) le_rfl hF
+    have := Nat.mul_le_mul_right T hF
+    unfold Prog.block at *
+    omega
+
+theorem rate2_below {d R a : ℕ} (q : ℕ) : (rate2 q).Below d R a := by simp [rate2, Term.Below]
+
+theorem rate3_below {d R a : ℕ} (q b : ℕ) : (rate3 q b).Below d R a := by simp [rate3, rate2, Term.Below]
+
+theorem Prog.yv_below (hF : p.forward ≤ p.instrs.length) :
+    ∀ t, t < T → (p.yv d T t).Below d d (p.ybnd d T t) := by
+  intro t
+  induction t using Nat.strong_induction_on with
+  | _ t ih =>
+    intro htT
+    rw [Prog.yv]
+    refine below_addAll ?_ fun s => ⟨rate2_below _, ⟨⟨trivial, (ih s s.2 (by omega)).mono (le_trans
+      (p.ybnd_le_off hF s.2) ?_)⟩, ?_⟩⟩
+    · simp only [Term.Below, Prog.yS, Prog.ybnd]
+      split_ifs <;> omega
+    · unfold Prog.ybnd
+      rw [ite_eq_right (Nat.ne_zero_of_lt s.2)]
+      omega
+    · simp only [Term.Below, Prog.xS, Prog.ybnd]
+      rw [ite_eq_right (Nat.ne_zero_of_lt s.2)]
+      omega
+
+theorem Prog.exprAt_zero (e : Expr) : p.exprAt d T 0 e = p.lower d e := by
+  cases e <;> simp [Prog.exprAt]
+
+theorem Prog.slot_lt_bnd {t k k' s : ℕ} {sd : Bool} (ht : t ≠ 0) (hk' : k' < k) (hsd : sd = true → p.forward ≤ k) (hsd' : sd = false → k ≤ p.forward) (hs : s < T) :
+    p.off d T t + p.islot d T k' s < p.bnd d T t k sd := by
+  unfold Prog.bnd Prog.islot
+  rw [ite_eq_right ht]
+  have h1 := Nat.mul_le_mul_right T (Nat.succ_le_of_lt hk')
+  rw [Nat.succ_mul] at h1
+  by_cases hkF : k' < p.forward
+  · have h2 := Nat.mul_le_mul_right T (Nat.succ_le_of_lt hkF)
+    rw [Nat.succ_mul] at h2
+    cases sd <;> simp only [hkF, ite_true, Bool.false_eq_true, ite_false] <;> omega
+  · have hsd2 : sd = true := by
+      cases sd
+      · have := hsd' rfl
+        omega
+      · rfl
+    subst hsd2
+    have h2 : (k' - p.forward) * T + T ≤ (k - p.forward) * T := by
+      rw [← Nat.succ_mul]
+      exact Nat.mul_le_mul_right T (by omega)
+    simp only [hkF, ite_false, ite_true]
+    omega
+
+theorem Prog.off_le_bnd {t k : ℕ} {sd : Bool} (ht : t ≠ 0) : p.off d T t ≤ p.bnd d T t k sd := by
+  unfold Prog.bnd
+  rw [ite_eq_right ht]
+  omega
+
+/-- `exprAt t e` reads only stages below `bnd t k sd`, at every readout coordinate, for `e` reading G-vars below `k`
+    and the seed if `sd`. -/
+theorem Prog.exprAt_below (hg : p.Good) :
+    ∀ t e, t < T → ∀ {k : ℕ} {sd : Bool}, k ≤ p.instrs.length → (sd = true → p.forward ≤ k) →
+      (sd = false → k ≤ p.forward) → e.Below k p.vecs.length sd →
+      ∀ R, (p.exprAt μ.dOut T t e).Below μ.dOut R (p.bnd μ.dOut T t k sd) := by
+  have hF := hg.fwd
+  have hprev : ∀ {s t k' : ℕ} {sd' : Bool} {k : ℕ} {sd : Bool} {e : Expr}, s < t → k' ≤ p.instrs.length →
+      (sd' = true → p.forward ≤ k') → (∀ R, (p.exprAt μ.dOut T s e).Below μ.dOut R (p.bnd μ.dOut T s k' sd')) →
+      ∀ R, (p.exprAt μ.dOut T s e).Below μ.dOut R (p.bnd μ.dOut T t k sd) := fun hst hk' hsd' h R =>
+    (h R).mono ((p.bnd_le_off hF hst hk' hsd').trans (p.off_le_bnd (by omega)))
+  refine Prog.exprAt.induct p (motive := fun t e => t < T → ∀ {k : ℕ} {sd : Bool}, k ≤ p.instrs.length →
+      (sd = true → p.forward ≤ k) → (sd = false → k ≤ p.forward) → e.Below k p.vecs.length sd →
+      ∀ R, (p.exprAt μ.dOut T t e).Below μ.dOut R (p.bnd μ.dOut T t k sd)) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
+  · intro e _ k sd hk hsd hsd' he R
+    rw [Prog.exprAt_zero]
+    refine Prog.lower_below p μ (fun j hj => ?_) ?_ (fun h => ?_) e he
+    · unfold Prog.gStage Prog.vectors Prog.bnd
+      cases sd
+      · have := hsd' rfl
+        simp only [ite_true, Bool.false_eq_true, ite_false]
+        split_ifs <;> omega
+      · simp only [ite_true]
+        split_ifs <;> omega
+    · unfold Prog.bnd
+      split_ifs <;> omega
+    · have := hsd h
+      unfold Prog.vectors Prog.bnd
+      simp only [h, ite_true]
+      omega
+  · intro t ht k' hi _ k sd hk _ _ he
+    have := (List.getElem?_eq_none_iff.1 hi)
+    simp only [Expr.Below] at he
+    omega
+  · intro t ht k' i hi ho htT k sd hk hsd hsd' he R
+    rw [Prog.exprAt, ite_eq_right ht]
+    simp only [hi, ho, Term.Below, Prog.gS, ht, ite_false]
+    exact p.slot_lt_bnd ht he hsd hsd' (by omega)
+  · intro t ht k' i hi o ho ih htT k sd hk hsd hsd' he R
+    rw [Prog.exprAt, ite_eq_right ht]
+    simp only [hi, ho]
+    obtain ⟨k'', hk''⟩ := Prog.useOf_mem ho
+    have hk''l := (List.getElem?_eq_some_iff.1 hk'').1
+    obtain ⟨m, sc, e, hie, -, hbe⟩ := hg.instr k'' hk''l
+    obtain rfl : o = Instr.mk m (decide (p.forward ≤ k'')) sc e := Option.some.inj (hk''.symm.trans hie)
+    refine below_addAll ?_ fun s => ⟨rate3_below _ _, ?_, ?_⟩
+    · simp only [Term.Below, Prog.gS, ht, ite_false]
+      exact p.slot_lt_bnd ht he hsd hsd' (by omega)
+    · exact p.slot_lt_bnd ht he hsd hsd' (by omega)
+    · refine hprev s.2 hk''l.le (by simp) (ih s (by omega) hk''l.le (by simp) (fun h => ?_) hbe) R
+      simp only [decide_eq_false_iff_not, not_le] at h
+      exact h.le
+  · intro t ht j hj htT k sd hk hsd hsd' he R
+    rw [Prog.exprAt, ite_eq_right ht]
+    simp only [hj, Term.Below]
+    have := p.off_le hF (d := μ.dOut) (T := T) t
+    have := p.off_le_bnd (d := μ.dOut) (T := T) (k := k) (sd := sd) ht
+    simp only [Expr.Below] at he
+    omega
+  · intro t ht j k0 g hj ih htT k sd hk hsd hsd' he R
+    rw [Prog.exprAt, ite_eq_right ht]
+    simp only [hj]
+    obtain ⟨r, hr, rfl⟩ := Prog.vecGrad_mem hj
+    refine below_addAll ?_ fun s => ⟨rate2_below _, hprev s.2 le_rfl (fun _ => hF)
+      (ih s (by omega) le_rfl (fun _ => hF) (by simp) (hg.rows r hr)) R⟩
+    have := p.off_le hF (d := μ.dOut) (T := T) t
+    have := p.off_le_bnd (d := μ.dOut) (T := T) (k := k) (sd := sd) ht
+    simp only [Expr.Below] at he
+    simp only [Term.Below]
+    omega
+  · intro t ht q _ k sd _ _ _ _ R
+    rw [Prog.exprAt, ite_eq_right ht]
+    trivial
+  · intro t ht f x ih htT k sd hk hsd hsd' he R
+    rw [Prog.exprAt, ite_eq_right ht]
+    exact ih htT hk hsd hsd' he R
+  · intro t ht f dy x ihd ihx htT k sd hk hsd hsd' he R
+    rw [Prog.exprAt, ite_eq_right ht]
+    exact ⟨ihd htT hk hsd hsd' he.1 R, ihx htT hk hsd hsd' he.2 R⟩
+  · intro t ht a b iha ihb htT k sd hk hsd hsd' he R
+    rw [Prog.exprAt, ite_eq_right ht]
+    exact ⟨iha htT hk hsd hsd' he.1 R, ihb htT hk hsd hsd' he.2 R⟩
+  · intro t ht a b iha ihb htT k sd hk hsd hsd' he R
+    rw [Prog.exprAt, ite_eq_right ht]
+    exact ⟨iha htT hk hsd hsd' he.1 R, ihb htT hk hsd hsd' he.2 R⟩
+  · intro t ht ih htT k sd hk hsd hsd' he R
+    rw [Prog.exprAt, ite_eq_right ht]
+    simp only [Expr.Below] at he
+    subst he
+    have hfk := hsd rfl
+    have hy : p.ybnd μ.dOut T t ≤ p.bnd μ.dOut T t k true := by
+      unfold Prog.ybnd Prog.bnd
+      simp only [ht, ite_false, ite_true]
+      omega
+    refine ⟨⟨trivial, (p.yv_below hF t htT).mono hy⟩, below_addAll ?_ fun s => ⟨rate2_below _,
+      ⟨trivial, (p.yv_below hF s (by omega)).mono ((p.ybnd_le_off hF s.2).trans (p.off_le_bnd ht))⟩,
+      hprev s.2 hF (fun _ => le_rfl) (ih s (by omega) hF (fun h => by cases h) (fun _ => le_rfl) hg.readout) _⟩⟩
+    have := p.off_le hF (d := μ.dOut) (T := T) t
+    have := p.off_le_bnd (d := μ.dOut) (T := T) (k := k) (sd := true) ht
+    simp only [Term.Below]
+    omega
+
+end TensorEngine.Core.Netsor
