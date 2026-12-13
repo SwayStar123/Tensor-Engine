@@ -102,10 +102,14 @@ lemma tilt_memLp (m δ : ℝ) (σ2 : ℝ≥0) : MemLp (tilt m δ σ2) 2 (gaussia
 lemma tilt_pdf (m δ : ℝ) {σ2 : ℝ≥0} (hσ : σ2 ≠ 0) (x : ℝ) :
     gaussianPDFReal (m + δ) σ2 x = gaussianPDFReal m σ2 x * tilt m δ σ2 x := by
   have hσ' : (σ2 : ℝ) ≠ 0 := NNReal.coe_ne_zero.2 hσ
+  have hexp : Real.exp (-(x - (m + δ)) ^ 2 / (2 * σ2)) = Real.exp (-(x - m) ^ 2 / (2 * σ2)) *
+      Real.exp (δ / σ2 * x + (-(δ / σ2) * m - δ ^ 2 / (2 * σ2))) := by
+    rw [← Real.exp_add]
+    congr 1
+    field_simp
+    ring
   unfold gaussianPDFReal tilt
-  rw [mul_assoc, ← Real.exp_add]
-  congr 2
-  field_simp
+  rw [hexp]
   ring
 
 /-- The Gaussian average moves by at most the second moment times √(e^{δ²/σ²} - 1) under a mean shift δ. -/
@@ -116,7 +120,8 @@ lemma psi_mean_shift {v : ℝ → ℝ} {m δ : ℝ} {σ2 : ℝ≥0} (hσ : σ2 �
   have htr := gaussian_density_transfer hσ hσ (tilt_pdf m δ hσ) v
   unfold Psi
   rw [htr]
-  have hρv := (tilt_memLp m δ σ2).integrable_mul hv
+  have hρv : Integrable (fun x => tilt m δ σ2 x * v x) (gaussianReal m σ2) :=
+    (tilt_memLp m δ σ2).integrable_mul hv
   have hvi : Integrable v (gaussianReal m σ2) := hv.integrable one_le_two
   have hdiff : ∫ x, tilt m δ σ2 x * v x ∂gaussianReal m σ2 - ∫ x, v x ∂gaussianReal m σ2 =
       ∫ x, (tilt m δ σ2 x - 1) * v x ∂gaussianReal m σ2 := by
@@ -125,16 +130,20 @@ lemma psi_mean_shift {v : ℝ → ℝ} {m δ : ℝ} {σ2 : ℝ≥0} (hσ : σ2 �
     funext x
     ring
   rw [hdiff]
-  refine (integral_mul_le_sqrt ((tilt_memLp m δ σ2).sub (memLp_const 1)) hv).trans ?_
   have hsq : ∫ x, (tilt m δ σ2 x - 1) ^ 2 ∂gaussianReal m σ2 = Real.exp (δ ^ 2 / σ2) - 1 := by
     have e : ∀ x, (tilt m δ σ2 x - 1) ^ 2 = tilt m δ σ2 x ^ 2 - 2 * tilt m δ σ2 x + 1 := fun x => by ring
     simp_rw [e]
-    rw [integral_add ((tilt_sq_integrable m δ σ2).sub ((tilt_integrable m δ σ2).const_mul 2))
-      (integrable_const 1), integral_sub (tilt_sq_integrable m δ σ2)
-      ((tilt_integrable m δ σ2).const_mul 2), integral_const_mul, tilt_sq_integral m δ hσ,
-      tilt_integral m δ hσ]
+    have h2 : Integrable (fun x => 2 * tilt m δ σ2 x) (gaussianReal m σ2) :=
+      (tilt_integrable m δ σ2).const_mul 2
+    have h1 : Integrable (fun x => tilt m δ σ2 x ^ 2 - 2 * tilt m δ σ2 x) (gaussianReal m σ2) :=
+      (tilt_sq_integrable m δ σ2).sub h2
+    rw [integral_add h1 (integrable_const 1), integral_sub (tilt_sq_integrable m δ σ2) h2,
+      integral_const_mul, tilt_sq_integral m δ hσ, tilt_integral m δ hσ]
     simp
     ring
-  rw [hsq, mul_comm]
+  have hcs := integral_mul_le_sqrt (f := fun x => tilt m δ σ2 x - 1) (g := v)
+    ((tilt_memLp m δ σ2).sub (memLp_const 1)) hv
+  rw [hsq, mul_comm] at hcs
+  exact hcs
 
 end TensorEngine.WidthRegion
