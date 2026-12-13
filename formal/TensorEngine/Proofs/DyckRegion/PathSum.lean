@@ -28,7 +28,7 @@ def Usage.refocusSum (n : PosProfile C) (k r : ℕ) : ℝ :=
 their partners, `t ∈ in(t(s_1))` and `s_{l-1} ∈ in(t(s_l))`; for `L = 0` the single point `v = t`. -/
 def Usage.pathTerm (n : PosProfile C) (t : ℕ) : ℕ → ℕ → ℝ
   | 0, v => if v = t then 1 else 0
-  | L + 1, v => ∑ r ∈ U.partners v, U.refocusSum n v r * ∑ w ∈ U.reads r, Usage.pathTerm U n t L w
+  | L + 1, v => ∑ r ∈ U.partners v, U.refocusSum n v r * ∑ w ∈ U.reads r, pathTerm n t L w
 
 /-- The path weight `S_t(v)`: the sum over all chains from the first use `t` to `v`. -/
 def Usage.pathWeight (n : PosProfile C) (t v : ℕ) : ℝ :=
@@ -122,7 +122,7 @@ lemma sum_derivation (n : PosProfile C) (t k : ℕ) :
             sum_congr rfl fun D _ => hnode s t' D.1 D.2
         _ = (U.edgeRatio s.1 n * ∑ D₁ : Derivation U s.1 t'.1, D₁.weight U n) *
             ∑ D₂ : Derivation U t'.1 t, D₂.weight U n := by
-            rw [Fintype.sum_prod_type, mul_sum, sum_mul_sum]
+            rw [Fintype.sum_prod_type, Finset.mul_sum _ _ (U.edgeRatio s.1 n), sum_mul_sum]
         _ = _ := by
             rw [← sum_refocusing U ho n, ← ih t'.1 hts]
             rfl
