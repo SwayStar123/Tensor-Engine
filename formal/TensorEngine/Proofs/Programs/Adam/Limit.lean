@@ -1,18 +1,10 @@
-/- The infinite-width limit of T executed μP Adam steps of the MLP with an n × n hidden matrix.
-
-   For the consistent pair of limit outer functions (`Fstar`, `Gstar`), with act and ℓ' Lipschitz, act' bounded and
-   given by a Lipschitz piecewise expression e (`RegA`; act' may jump, e.g. relu' = step(var 0)), 0 < β₂ < 1, ε > 0,
-   and no atom of e along the limit pre-activations (`KinkFree`; no rank or pivot hypothesis: the executed program is
-   compared with the frozen ideal program, whose rows obey the piecewise LLN with no pivot hypothesis, `IdealPW.lean`):
-   * `adam_pw_out_limit`: the executed output on x0 after t ≤ T steps converges in probability to
-     E[v*_t act(h2*_t)] over the limit rows;
-   * `adam_pw_avg_limit`: every degree-1 pseudo-Lipschitz average of the executed rows' trained quantities
-     (h1_t, x1_t, h2_t, v_t, δh2_t, t ≤ T) converges in probability to its expectation over the limit rows
-     (e.g. the first-layer feature change ms(h1_t − h1_0));
-   * `adam_pw_net_avg_limit`: the same for the NETWORK's own fields after t steps (`netQ`: netH1, act(netH1), netH2,
-     v, netDelta2 of `run c (init c T Ws) t`), equal to the program's rows by `run_identity`.
-   A Lipschitz act' is the step-free expression `fnE act' (var 0)`, with no kink: `adam_out_limit`,
-   `adam_net_avg_limit` (act need not be bounded). -/
+/- The infinite-width limit of T executed μP Adam steps of the MLP with an n × n hidden matrix, as the B = d = 1 case
+   of the batch limits `AdamBatch.adam_batch_*`, transferred by the bridge of `BatchRows.lean` / `NetBridge.lean`:
+   * `adam_pw_out_limit`, `adam_pw_net_avg_limit`: the executed output on x0 and the degree-1 pseudo-Lipschitz averages
+     of the network's own fields (`netQ`) converge in probability to the limit rows' expectations (`trainQ`), for act
+     and ℓ' Lipschitz and act' bounded and Lipschitz piecewise (`RegA`, `KinkFree`; relu' = step(var 0));
+   * `adam_out_limit`, `adam_net_avg_limit`: the same for a Lipschitz act' (no kink).
+   `trainQ`, `netQ` and `trained_close` are also read by `StableDegree` and `Eps0`. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.AdamBatch.LimOut
 import TensorEngine.Proofs.NetLaw.AdamBatch

@@ -11,7 +11,6 @@ shipped `EngineOptimizer` Adam (lr eta, eps eps0/n on U and v; lr eta/sqrt(n), e
   * `adam_eps0_one_step_limit`: at eps = 0 and the logistic loss (l'(0) != 0) the shipped optimizer's first step is
     the sign program (`AdamMlp.sgPhi` / `sgPsi`) exactly, and its output f_1 approaches that program's Monte Carlo
     limit (f*_0 = 0), which a program without the W term misses;
-  * the Lean-proved limit claims (`adam_map_bounded_lipschitz`, `adam_mlp_t_steps_limit`, ...) have no Monte Carlo test.
 """
 from __future__ import annotations
 

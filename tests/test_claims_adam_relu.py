@@ -5,15 +5,13 @@ Network x -> <v, relu(W relu(U x)/sqrt(n))>_n (readout multiplier 1/n), logistic
 shipped `EngineOptimizer` Adam (lr eta, eps eps0/n on U and v; lr eta/sqrt(n), eps eps0/(n sqrt(n)) on W), float64.
   * the executed program (`Programs.AdamMlp.Xexec` with `AdamRelu.rcfg`, transcribed: G-vars by the executed op,
     events = exact outer averages over the n rows) equals the shipped optimizer's run at finite width;
-  * the engine's muP Adam rules for mlp(depth=2, relu) are this network in another gauge;
-  * the limit claims are Lean-proved (the relu batch limit at B = d = 1); their Monte Carlo checks are not kept.
+  * the engine's muP Adam rules for mlp(depth=2, relu) are this network in another gauge.
 """
 from __future__ import annotations
 
 import torch
 
-from tensor_engine.claims import (ADAM_RELU_NULL_H2, ADAM_RELU_OUTER_PAIR, ADAM_RELU_T_STEPS_LIMIT,
-                                  ADAM_RELU_T_STEPS_LIMIT_BETA0, ADAM_RELU_LOGISTIC_BETA0, ADAM_RELU_NULL_H1,
+from tensor_engine.claims import (ADAM_RELU_NULL_H2, ADAM_RELU_OUTER_PAIR, ADAM_RELU_NULL_H1,
                                   ADAM_RELU_T_STEPS_LIMIT_MOMENTUM, ADAM_RELU_LOGISTIC, ADAM_RELU_SQUARED)
 
 from .adam_programs import D, SingleInputMlp
@@ -23,8 +21,7 @@ PROGRAM = SingleInputMlp("relu")
 
 
 def test_claims_have_no_exponent_reading():
-    for claim in (ADAM_RELU_OUTER_PAIR, ADAM_RELU_NULL_H2, ADAM_RELU_T_STEPS_LIMIT,
-                  ADAM_RELU_T_STEPS_LIMIT_BETA0, ADAM_RELU_LOGISTIC_BETA0, ADAM_RELU_NULL_H1,
+    for claim in (ADAM_RELU_OUTER_PAIR, ADAM_RELU_NULL_H2, ADAM_RELU_NULL_H1,
                   ADAM_RELU_T_STEPS_LIMIT_MOMENTUM, ADAM_RELU_LOGISTIC, ADAM_RELU_SQUARED):
         assert claim.terms == () and claim.lean_scaling is None
 

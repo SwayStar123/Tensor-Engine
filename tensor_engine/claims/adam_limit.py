@@ -164,7 +164,7 @@ ADAM_MLP_PW_LIMIT = Claim(
     name="adam_mlp_pw_limit",
     used_by=("the act-generic Adam limit: under the engine's μP Adam rules T executed Adam steps of an MLP with an n x n "
              "hidden matrix (act' piecewise) have a width-independent limit; `adam_mlp_t_steps_limit` (Lipschitz act') "
-             "and the relu limits (`adam_relu_t_steps_limit`, act' = relu' = step(var 0)) are its instances"),
+             "while the relu limits (`adam_relu_t_steps_limit_momentum`) come from `AdamBatch.adam_batch_relu_limit_disjoint`"),
     statement=(_NET + " Hypotheses: act and ℓ' Lipschitz, 0 < β₂ < 1, ε > 0 (`AdamMlp.RegA`); act' bounded and equal "
                "to e, a piecewise expression whose function nodes are Lipschitz (`NonSmooth.PExpr.LipWF`: Lipschitz "
                "maps and unit steps 1[κ > 0], relu'(0) = 0 as torch); no atom of e along the limit pre-activations "
