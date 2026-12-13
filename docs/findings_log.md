@@ -8,9 +8,9 @@ The full dated entries, newest first. The summary of current beliefs and the ind
 `attained gate change` listed `act_lipschitz` as its consequence, so the core charged a decay gate's attainment premise
 on every activation's Lipschitz read. That read is a premise-free upper bound; only the gate's attained change needs
 the premise (`claims.recurrence.READINGS`). Review found that link was the only guard: the core's attained-change
-rows never read attainment (`Cert.rowCheck`), so they now must be shown attained (`attainedAt`); a decay-gate mlp's
-change row is refused without the premise (plant). Removed: mlp strict 7 -> 8 of 9, `act_lipschitz` credit
-conditional -> one-sided, no golden moved.
+rows never read attainment (`Cert.rowCheck`), so the upper-only claims a lower replay reads must now be shown attained
+(`attainedAt`); a decay-gate mlp's change row is refused without the premise (plant). Effect: mlp strict 7 -> 8 of 9,
+`act_lipschitz` credit conditional -> one-sided, no golden moved.
 `sigma[W_in]` stays blocked: `W_in` is a lookup of a graph input, where Python states no forward independence (it
 holds by construction), but the core's `rests` charges it on every `linear_init_forward` read; stating it would
 over-state, and a `decided` line (matched across ops) would refuse `W_h1`'s and `W_out`'s reads. Needs a core checker.

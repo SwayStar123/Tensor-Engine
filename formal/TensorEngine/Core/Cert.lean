@@ -133,7 +133,8 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
         (pairedRuns kept).mapError .other
       else pure (ts.map fun t => (t, t))
     let witness := witnesses c g call.fn taken (branchClaims branches ++ used)
-    let upper := (branchClaims branches ++ used).eraseDups.filter fun cl => (Generated.upperClaims.lookup cl).isSome
+    let upper := (branchClaims branches ++ used).eraseDups.filter fun cl =>
+      (Generated.upperClaims.lookup cl).isSome || Generated.unattainedClaims.contains cl
     let regimes ← (runs.zip taken).flatMapM fun ((env, _), e) => regimeReads c.axis env e
     let rp : Replayed :=
       { op := call.op, channel := if call.fn == "forward" then "forward" else ctx.channel, terms,

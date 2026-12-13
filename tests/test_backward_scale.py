@@ -46,9 +46,11 @@ def reason(graph, steps=3, **kwargs) -> str:
 
 def test_a_square_source_within_its_query_budget_is_certified_in_training():
     """Q = 4 uses x (3 + 1) snapshots = 16 queries, d* = 256 >= 4Q - 2 = 62: W's trained backward reads at the CLT
-    exponent, so V rests on its coefficient alone; R is tall (16 / 256), certified at any Q."""
+    exponent, so V rests on its coefficient alone; R is tall (16 / 256), certified at any Q, its own backward row on
+    the coefficient too."""
     d = derive_for(chain(), ADAM, Assumptions(steps=3))
-    assert regimes(d) == {"V": {PRODUCT_SCALE_COEFFICIENT.name}, "W": {PRODUCT_SCALE_COEFFICIENT.name}, "R": set()}
+    assert regimes(d) == {"V": {PRODUCT_SCALE_COEFFICIENT.name}, "W": {PRODUCT_SCALE_COEFFICIENT.name},
+                          "R": {PRODUCT_SCALE_COEFFICIENT.name}}
     assert TRAINED_RANDOM_BACKWARD_INDEPENDENCE not in d.stated
     reasons = decided(d, TRAINED_RANDOM_BACKWARD_INDEPENDENCE)
     assert set(reasons) == {Decision.DERIVED}
@@ -60,11 +62,11 @@ def test_a_square_source_within_its_query_budget_is_certified_in_training():
                                                "= 404: d* = 256 < 4Q - 2 = 1614"),
                                         (None, "W at W: no horizon stated")])
 def test_a_source_past_or_without_its_query_budget_stays_stated(steps, why):
-    """Past the budget (or with no horizon stated) W's trained reading stays stated on V, with its reason; R's tall
-    certificate needs no count, so W still rests on the coefficient alone."""
+    """Past the budget (or with no horizon stated) W's trained reading stays stated on V and on W (its own backward
+    row reads it), with its reason; R's tall certificate needs no count."""
     d = derive_for(chain(), ADAM, Assumptions(steps=steps))
     assert regimes(d)["V"] == {TRAINED_RANDOM_BACKWARD_INDEPENDENCE.name, PRODUCT_SCALE_COEFFICIENT.name}
-    assert regimes(d)["W"] == {PRODUCT_SCALE_COEFFICIENT.name}
+    assert regimes(d)["W"] == {TRAINED_RANDOM_BACKWARD_INDEPENDENCE.name, PRODUCT_SCALE_COEFFICIENT.name}
     reasons = decided(d, TRAINED_RANDOM_BACKWARD_INDEPENDENCE)
     assert reasons[Decision.UNDECIDED].startswith(why)
     assert "R at R: tall" in reasons[Decision.DERIVED]
