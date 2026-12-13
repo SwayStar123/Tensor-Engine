@@ -96,7 +96,8 @@ lemma exactAt_of_good (h : Standing P K) {k : ℕ} (hk : k < K) {n : ℕ} (W : I
       · exact gram_lower_of_entries (P.same k) (fun i a => eg (P.run n K W i) a) _ hn0
           (Nat.pos_of_ne_zero hS) hlam hpd (fun a ha b hb => (hent a ha b hb).trans hεG) v
     · have := mul_lt_mul_of_pos_right (hf.trans_le hεf') hM4
-      rwa [div_mul_cancel₀ _ hM4.ne', mul_comm] at this ⊢ <;> sorry
+      have he : lam ^ 2 / (4 * M₄) * M₄ = lam ^ 2 / 4 := by field_simp
+      rwa [he] at this
   · exfalso
     have h1 := hcount hnrm
     have h2 : (n : ℝ) ≤ k + _ := by exact_mod_cast h1
