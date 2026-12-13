@@ -147,6 +147,7 @@ lemma direct_stein_mean {r k : ℕ} (hr : U.Opp r k) (hread : r ∈ U.reads k) (
   have hmEq (W : Draw M n) :
       chainMean U [r,k] k n W =
         √((d : ℝ) / m) * winAvg d (fun i => (y W i)^2) := by
+    rw [chainMean_apply]
     change winAvg m (fun i => P.mask (P.outputClass k) (P.run .input n (k+1) W i) (Fin.last k)) = _
     have hc : P.outputClass (Fin.last k) = P.outputClass k := rfl
     simp only [Program.mask, hc, ite_true]
@@ -225,6 +226,7 @@ lemma direct_stein_divergence {r k : ℕ} (hr : U.Opp r k) (hread : r ∈ U.read
       · exact measurable_const
     have hrun : Measurable (Q.run .input (n j) (k+1)) :=
       GenX.measurable_gvarsX (mat := Q.mat) (tr := Q.tr) hX _
+    rw [funext (chainMean_apply U [r,k] k (n j))]
     change Measurable (fun W => winAvg ((n j).1 (Q.outputClass k))
       fun i => Q.mask (Q.outputClass k) (Q.run .input (n j) (k+1) W i) (Fin.last k))
     have hc : Q.outputClass (Fin.last k) = Q.outputClass k := rfl

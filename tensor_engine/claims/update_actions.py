@@ -23,11 +23,13 @@ from __future__ import annotations
 
 from fractions import Fraction as F
 
-from .core import ADAM_BETAS, ADAM_UNIFORM_BETAS, BetaRange, BetaUniformStep, Bounds, PROBABILITY, Claim, claim_exports
+from .core import (ADAM_BETAS, ADAM_BOUND_BETAS, ADAM_UNIFORM_BETAS, BetaPowerStep, BetaRange, BetaSlowStep, BetaUniformStep,
+                   Bounds, PROBABILITY, Claim, claim_exports)
 
 AREA = "UpdateActions"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.HasLaw",
                                  "TensorEngine.Proofs.UpdateActions.AdamClock",
+                                 "TensorEngine.Proofs.UpdateActions.Power",
                                  "TensorEngine.Proofs.UpdateActions.Statements")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 EXTRA_THEOREMS: tuple[str, ...] = (
@@ -122,8 +124,8 @@ ADAM_DIRECTION_BOUND = Claim(
     name="adam_direction_bound",
     used_by=("`adam_actions`, `lion_actions`, `sgd_actions` (the optimizers' executed step directions as functions of "
              "an entry's gradient sequence); `adam_clock_bound` sharpens (b) to the exact clock-uniform constants; "
-             "the beta domain (a) of every step whose slots run Adam's moments (`Elementwise`, `Kronecker`, "
-             "`Rotated` also_reads): the engine reads its entry O(1) at every step of the run"),
+             "the beta domain (a) of every step whose slots run Adam's moments (`Elementwise`, `Rotated` "
+             "also_reads; `Kronecker`'s is `power_direction_bound`): the engine reads its entry O(1) at every step of the run"),
     statement=("The executed directions of one matrix entry as functions of its gradient sequence g_0, g_1, ... "
                "(Lean `Rules.Actions.mom1`, `mom2`, `adamDir`, `lionDir`, `sgdBuf`, the recursions of "
                "`calculus.Elementwise.execute`, `_lion` and the SGD momentum buffer, zero-initialised): (a) 0 <= b1, b1^2 < b2 < 1 (or b1 = b2 = 0, where the step is g / (|g| + eps) <= 1 = the bound), "
@@ -151,6 +153,45 @@ ADAM_DIRECTION_BOUND = Claim(
 (∀ (b ε : ℝ), 0 ≤ b → b < 1 → 0 ≤ ε → ∀ (g : ℕ → ℝ) (t : ℕ), 1 ≤ t → |Rules.Actions.adamDir b b ε g t| ≤ 1) ∧
 (∀ (b1 b2 : ℝ) (g : ℕ → ℝ) (s : ℕ), |Rules.Actions.lionDir b1 b2 g s| ≤ 1) ∧
 (∀ (b : ℝ) (g : ℕ → ℝ) (s : ℕ), Rules.Actions.sgdBuf b g s = ∑ k ∈ Finset.range s, b ^ (s - 1 - k) * g k)
+""",
+)
+
+POWER_DIRECTION_BOUND = Claim(
+    name="power_direction_bound",
+    conditional_on=("gradients diagonal in a common basis (the slice on which Shampoo's step is this entrywise one, as "
+                    "for `shampoo_step_bound`)",
+                    "fresh roots (`every` = 1; the default 10 reuses roots, `EIGENBASIS_DIAGONAL_GRADIENT`)"),
+    used_by=("`calculus.Kronecker.also_reads` at every total exponent e = e_left + e_right > 0: its beta domain "
+             "(`BetaPowerStep`, e from the step's gradient degree 1 - 2e)"),
+    statement=("The executed Shampoo step with fresh roots on gradients diagonal in a common basis is, per entry, "
+               "m^ / (v^ + eps)^e with m^, v^ Adam's bias-corrected moments (Lean `Rules.Actions.powerDir`), e = "
+               "e_left + e_right; eps >= 0, 0 <= b1 < 1, 0 <= b2 < 1, b2 > 0 unless b1 = 0, every step count t. Its "
+               "gradient degree is 1 - 2e, so a bound uniform in t is against a scale of the history: (a) 0 < e <= 1/2 "
+               "and b1 < b2^e (or b2 = 0): |step| <= powerBound M^(1 - 2e), M the history's largest |g|, powerBound = "
+               "(1 - b1) / ((1 - b1/b2^e)(1 - b2)^e) (each |g_k| <= M^(1 - 2e) (g_k^2)^e and (g_k^2)^e <= (v / ((1 - "
+               "b2) b2^(t-1-k)))^e: an l1 sum of (b1/b2^e)^j); (b) e >= 1/2 and b1^2 < b2 (or b2 = 0): |step| <= "
+               "adamBound mu^(1 - 2e) when every |g_k| >= mu > 0 (no zeros; Adam's ratio times (v^ + eps)^(1/2 - e) "
+               "with v^ >= mu^2; `adam_direction_bound` (a)); against the largest gradient no bound exists at e > 1/2 "
+               "(a shrinking gradient grows the step); (c) b2^e < b1 (0 < b2 < 1, any e > 0): one unit gradient then "
+               "zeros (largest gradient 1) give a step of at least (1 - b1)(b1/b2^e)^(t-1) at eps = 0, unbounded; (d) "
+               "powerBound at e = 1/2 is adamBound, so the domain b1 < b2^min(e, 1/2) is Adam's (a) at e = 1/2. Not "
+               "proved: the boundary b1 = b2^e at e < 1/2 (bounded on paper: split the sum at the lag where M^2 b2^j "
+               "falls below v^), the general-matrix step, roots reused over `every` > 1 "
+               "steps, and necessity at e > 1/2 (the witness's zero tail is outside (b)), so b2^(1/2) <= b1 is refused there "
+               "conservatively. `powerDir` mirrors `Kronecker.execute` on that slice, checked only in Python "
+               "(tests/test_claims_calculus.py). Lean reads x / 0 as 0 (torch: nan at eps = 0 and a zero state)."),
+    terms=(),
+    betas=(*ADAM_BOUND_BETAS, BetaPowerStep()),
+    lean_identity=f"""
+(∀ (b1 b2 ε e : ℝ), 0 < e → e ≤ 1 / 2 → {ADAM_BETAS} → {BetaPowerStep().lean()} → 0 ≤ ε →
+  ∀ (g : ℕ → ℝ) (M : ℝ), (∀ k, |g k| ≤ M) → ∀ t : ℕ,
+    |Rules.Actions.powerDir b1 b2 ε e g t| ≤ Rules.Actions.powerBound b1 b2 e * M ^ (1 - 2 * e)) ∧
+(∀ (b1 b2 ε e : ℝ), 1 / 2 ≤ e → {ADAM_BETAS} → {BetaPowerStep().lean()} → 0 ≤ ε →
+  ∀ (g : ℕ → ℝ) (μ : ℝ), 0 < μ → (∀ k, μ ≤ |g k|) → ∀ t : ℕ,
+    |Rules.Actions.powerDir b1 b2 ε e g t| ≤ Rules.Actions.adamBound b1 b2 * μ ^ (1 - 2 * e)) ∧
+(∀ (b1 b2 e : ℝ), 0 < e → 0 < b2 → b2 < 1 → b2 ^ e < b1 → b1 < 1 → ∀ M : ℝ,
+  ∃ t : ℕ, M < Rules.Actions.powerDir b1 b2 0 e (fun k => if k = 0 then 1 else 0) t) ∧
+(∀ b1 b2 : ℝ, Rules.Actions.powerBound b1 b2 (1 / 2) = Rules.Actions.adamBound b1 b2)
 """,
 )
 
@@ -248,7 +289,7 @@ ADEMAMIX_SLOW_MOMENT = Claim(
     name="ademamix_slow_moment",
     used_by=("`ADEMAMIX_SLOW_BOUND`'s statement (`filter_transforms.AdEMAMix` at alpha > 0, its degree-0 entries): "
              "(a)-(c) bound the unmultiplied slow term `slowDir`, (d) the step at a given alpha), and "
-             "`AdEMAMix.also_reads` (its beta2 domain)"),
+             "`AdEMAMix.also_reads` at alpha > 0 (its beta domain 0 < beta2 < 1, beta3^2 < beta2: (e), (f))"),
     statement=("AdEMAMix's step past its warmup, (m_hat_1 + alpha m_2)/(sqrt(v_hat) + eps) with the uncorrected slow "
                "EMA m_2 of beta3 = c, one entry normalised by its own second moment (the per-entry estimator, not the "
                "factored or block ones), 0 < beta2 < 1, every gradient sequence, eps >= 0, t >= 1 (pro answer P45, "
@@ -261,10 +302,12 @@ ADEMAMIX_SLOW_MOMENT = Claim(
                "kappa < 2 with h < mu (2 - mu kappa) bounds the slow term by sqrt((1 - kappa h)/(kappa (mu (2 - mu "
                "kappa) - h))); mu kappa >= 2 leaves it unbounded. (c) A history whose latest gradient is the largest "
                "keeps it at most (1 - b)^(-1/2). (d) a^2 < b, c^2 < b: |step| <= sqrt K(a, b) + alpha sqrt K(c, b); at "
-               "the paper's defaults (0.9, 0.999, 0.9999, alpha = 5) it is unbounded at eps = 0. Not covered: the "
+               "the paper's defaults (0.9, 0.999, 0.9999, alpha = 5) it is unbounded at eps = 0. (e) c^2 < b: the slow "
+               "term is at most sqrt K(c, b) at every count; (f) b <= c^2: it is unbounded at eps = 0 (the attained "
+               "constant of (a), at least (1 - c) S_t(c, b)). Not covered: the "
                "alpha / beta3 warmups, eps > 0 with bounded gradients, stochastic gradients."),
     terms=(),
-    betas=(BetaRange(1, F(0), True, F(1), True, "b"),),
+    betas=(BetaRange(1, F(0), True, F(1), True, "b"), BetaSlowStep()),
     lean_identity="""
 (∀ (a c b α ε : ℝ) (g : ℕ → ℝ) (t : ℕ), Rules.Actions.ademamixDir a c b α ε g t
     = Rules.Actions.adamDir a b ε g t + α * Rules.Actions.slowDir c b ε g t) ∧
@@ -283,7 +326,11 @@ ADEMAMIX_SLOW_MOMENT = Claim(
 (∀ (a c b α ε : ℝ), 0 ≤ a → 0 ≤ c → a ^ 2 < b → c ^ 2 < b → b < 1 → 0 ≤ α → 0 ≤ ε → ∀ (g : ℕ → ℝ) (t : ℕ),
   1 ≤ t → |Rules.Actions.ademamixDir a c b α ε g t|
     ≤ Real.sqrt (Rules.Actions.adamK a b) + α * Real.sqrt (Rules.Actions.adamK c b)) ∧
-(∀ M : ℝ, ∃ t g, 1 ≤ t ∧ M < |Rules.Actions.ademamixDir (9 / 10) (9999 / 10000) (999 / 1000) 5 0 g t|)
+(∀ M : ℝ, ∃ t g, 1 ≤ t ∧ M < |Rules.Actions.ademamixDir (9 / 10) (9999 / 10000) (999 / 1000) 5 0 g t|) ∧
+(∀ (c b ε : ℝ), 0 ≤ c → c < 1 → 0 < b → b < 1 → c ^ 2 < b → 0 ≤ ε → ∀ (g : ℕ → ℝ) (t : ℕ), 1 ≤ t →
+  |Rules.Actions.slowDir c b ε g t| ≤ Real.sqrt (Rules.Actions.adamK c b)) ∧
+(∀ (c b : ℝ), 0 ≤ c → c < 1 → 0 < b → b < 1 → b ≤ c ^ 2 → ∀ M : ℝ,
+  ∃ t g, 1 ≤ t ∧ M < |Rules.Actions.slowDir c b 0 g t|)
 """,
 )
 
@@ -448,7 +495,7 @@ SGD_ACTIONS = Claim(
     lean_identity="Rules.Actions.SgdActionsStatement",
 )
 
-CLAIMS = (BOUNDED_MATRIX_ACTION, MUON_OPERATOR_NORM, ADAM_DIRECTION_BOUND, ADAM_CLOCK_BOUND, ADAM_HORIZON_BOUND,
+CLAIMS = (BOUNDED_MATRIX_ACTION, MUON_OPERATOR_NORM, ADAM_DIRECTION_BOUND, POWER_DIRECTION_BOUND, ADAM_CLOCK_BOUND, ADAM_HORIZON_BOUND,
           ADEMAMIX_SLOW_MOMENT,
           SIGN_ROW_ACTION, SIGN_GAUSSIAN_MODEL,
           UPDATE_GAINS_COVER,

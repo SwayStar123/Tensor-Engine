@@ -97,7 +97,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout, n
 from tensor_engine import claim_readers
 from tensor_engine.claims import AREAS, CLAIMS, DEFAULT_LIBRARY, axiom_modules, libraries, proof_module, proof_stem
 from tensor_engine.claims import credit
-from tensor_engine.claims.core import TERMS_BOUNDS, History
+from tensor_engine.claims.core import TERMS_BOUNDS, degenerate_witness
 from tensor_engine.verification import CREDITED
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -1189,6 +1189,9 @@ ASSUMPTION_DISPOSITIONS = {
         "`sinkhorn_moments` arb enclosures) for n = 4, iters >= 20, eps <= 1e-6, sigma <= 0.05 — i.i.d. Gaussian "
         "logits at their predicted RMS with use correlation c, the output's gradient independent of them (Gaussian of "
         "zero mean where its law is read); the read uses the enclosure's midpoint"),
+    "sub-damping Sinkhorn column defect": ("bound, not Lean-proved — the copied-stream defect gradient's moment is an "
+        "arb enclosure (`sinkhorn_defect`, n = 4, iters >= 20) under exact arithmetic, read as a zero step for "
+        "sub-damping degree >= 1; rounding residue not modelled"),
     "pooled first-step law": "conditional modelling assumption, not proved — a pool's output a softmax row with values independent of logits, kurtoses at values independent across slots; unequal-variance slots at their mean law (a sign step's gain high by the Jensen gap)",
     "pooled values and logits of one input": ("conditional modelling assumption — the logit map's gradient energy uses "
         "the conditional Gaussian-chain Gram law against the rounded-RMS score-row baseline, with equal, uncorrelated "
@@ -1227,6 +1230,7 @@ RESEARCH_AREA_REASONS = {
     "Solver": "certificate metatheory; the generated per-name modules are credited via CERTIFICATE_BRIDGES",
     "DepthRay": "joint width-depth research verifying the derived depth exponents (tested against derive_for); no rule reads it",
     "DyckRegion": "combinatorics of the Dyck region on refocusing trees (P479 Lemma 1, A15 fix, Lemma Z); no rule reads it",
+    "DyckTower": "VarDim moving-centre obstructions and pivot floors for the TP calculator, not a shipped rule",
     "Steps": "worked training-step theory, not a shipped rule",
     "Gaussian": "probability infrastructure, not a shipped rule",
     "StepShare": "special cases of the step-one attainment, damping-floor and rank-window assumptions (P40); no rule reads them",
@@ -1319,6 +1323,8 @@ RESEARCH_AREA_REASONS = {
     "ActLower": ("activation moment bounds on the executed ops (`Ops.silu`, `Ops.gelu`, ...) that ATTAINS names; the "
                  "rule model's AbsInt witnesses use the identity theorems, but no engine root uses the exponent-reading "
                  "scaling theorems, so no claim is wholly read"),
+    "DyckConverse": "VarDim transpose reuse: tracking limits under Gaussian init; research, not a shipped rule",
+    "DyckTracking": "Borel variable-width tracking on the Dyck region, not a shipped rule",
 }
 
 
@@ -2120,9 +2126,8 @@ def stated_conditions() -> dict[str, tuple[str, ...]]:
 def conditions(claim) -> tuple[str, ...]:
     """What a claim's engine reading rests on that no use discharges: its ``conditional_on``, a zero or
     draw-independent witness history, and `stated_conditions`."""
-    degenerate = (f"a {claim.witness.value} witness history",) if claim.witness in (
-        History.ZERO, History.DRAW_INDEPENDENT) else ()
-    return tuple(dict.fromkeys(claim.conditional_on + degenerate + stated_conditions().get(claim.name, ())))
+    stated = stated_conditions().get(claim.name, ())
+    return tuple(dict.fromkeys(claim.conditional_on + degenerate_witness(claim) + stated))
 
 
 def claim_conditions() -> dict[str, tuple[str, ...]]:

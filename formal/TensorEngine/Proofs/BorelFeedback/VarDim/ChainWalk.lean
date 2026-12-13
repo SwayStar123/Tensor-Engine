@@ -120,29 +120,30 @@ lemma chain_execution {chain : List ℕ}
     rfl
 
 lemma chain_average {k : ℕ} (s : List ℕ) (ho : (s ++ [k]).Pairwise (· < ·))
-    (hc : (s ++ [k]).IsChain fun a b => a ∈ U.reads b) :
-    chainMean U (s ++ [k]) k n =
+    (hc : (s ++ [k]).IsChain fun a b => a ∈ U.reads b) (p : ℕ) :
+    chainPower U (s ++ [k]) k p n =
       fun W => ((n.1 (U.skeleton.outputClass k):ℝ)⁻¹) *
         ∑ i : Fin (n.1 (U.skeleton.outputClass k)),
-          walk U n (s ++ [k]) (fun _ _ => 1) (Fin.castLE (le_outerWidth n.1 _) i) W := by
+          walk U n (s ++ [k]) (fun _ _ => 1) (Fin.castLE (le_outerWidth n.1 _) i) W ^ p := by
   funext W
   let P := chainProgram U (s ++ [k])
   change winAvg (n.1 (P.outputClass k))
-    (fun i => P.mask (P.outputClass k) (P.run .input n (k+1) W i) (Fin.last k)) = _
+    (fun i => (P.mask (P.outputClass k) (P.run .input n (k+1) W i) (Fin.last k)) ^ p) = _
   have he : P.outputClass (Fin.last k) = P.outputClass k := rfl
   rw [winAvg_eq (le_outerWidth n.1 _)]
   simp only [Program.mask,he,ite_true]
-  exact congrArg (_ * ·) (Finset.sum_congr rfl fun i _ =>
-    chain_execution U n ho hc s k [] rfl W _ i.isLt)
+  exact congrArg (_ * ·) (Finset.sum_congr rfl fun i _ => congrArg (· ^ p)
+    (chain_execution U n ho hc s k [] rfl W _ i.isLt))
 
 lemma chain_mean_poly {k : ℕ} (s : List ℕ) (ho : (s ++ [k]).Pairwise (· < ·))
     (hc : (s ++ [k]).IsChain fun a b => a ∈ U.reads b) :
     PosPoly (s ++ [k]).length (chainMean U (s ++ [k]) k n) := by
-  rw [chain_average U n s ho hc]
+  change PosPoly _ (chainPower U (s ++ [k]) k 1 n)
+  rw [chain_average U n s ho hc 1]
   apply PosPoly.scale (by positivity)
   apply PosPoly.sum
   intro i _
-  simpa only [zero_add] using walk_poly U n (x := fun _ _ => 1) (fun _ => .one) (s ++ [k])
+  simpa only [zero_add, pow_one] using walk_poly U n (x := fun _ _ => 1) (fun _ => .one) (s ++ [k])
     (Fin.castLE (le_outerWidth n.1 (U.skeleton.outputClass k)) i)
 
 end TensorEngine.BorelFeedback.VarDim

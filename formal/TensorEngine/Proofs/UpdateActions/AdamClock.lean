@@ -564,6 +564,27 @@ theorem slowDir_exact {c b ε : ℝ} (hc0 : 0 ≤ c) (hc1 : c < 1) (hb0 : 0 < b)
     exact mul_le_mul_of_nonneg_left (abs_adamDir_le_cs hc0 hc1 hb0 hb1 hε g ht) hct.le
   · rw [slowDir_eq hc0 hc1 _ ht, adamDir_attains hb0 hb1 ht]
 
+/-- **c² < b: the slow term is at most √K(c, b) at every count and history.** -/
+theorem abs_slowDir_le_K {c b ε : ℝ} (hc0 : 0 ≤ c) (hc1 : c < 1) (hcb : c ^ 2 < b) (hb1 : b < 1) (hε : 0 ≤ ε)
+    (g : ℕ → ℝ) {t : ℕ} (ht : 1 ≤ t) : |slowDir c b ε g t| ≤ Real.sqrt (adamK c b) := by
+  have hct : 0 ≤ 1 - c ^ t := sub_nonneg.2 (pow_le_one₀ hc0 hc1.le)
+  rw [slowDir_eq hc0 hc1 g ht, abs_mul, abs_of_nonneg hct]
+  calc (1 - c ^ t) * |adamDir c b ε g t| ≤ 1 * |adamDir c b ε g t| :=
+        mul_le_mul_of_nonneg_right (by linarith [pow_nonneg hc0 t]) (abs_nonneg _)
+    _ ≤ _ := by rw [one_mul]; exact abs_adamDir_le_K hc0 hcb hb1 hε g ht
+
+/-- **b ≤ c²: the slow term is unbounded over counts and histories** (ε = 0). -/
+theorem slowDir_unbounded {c b : ℝ} (hc0 : 0 ≤ c) (hc1 : c < 1) (hb0 : 0 < b) (hb1 : b < 1) (hbc : b ≤ c ^ 2)
+    (M : ℝ) : ∃ t g, 1 ≤ t ∧ M < |slowDir c b 0 g t| := by
+  have hq : 0 < 1 - c := by linarith
+  obtain ⟨t, ht, hM⟩ := adamCS_unbounded hc0 hc1 hb0 hb1 hbc (M / (1 - c))
+  refine ⟨t, fun k => 1 * (adamW c t k / adamW b t k), ht, ?_⟩
+  have hct : 1 - c ≤ 1 - c ^ t := by linarith [pow_le_of_le_one hc0 hc1.le (show t ≠ 0 by omega)]
+  have hS0 : 0 ≤ adamCS c b t := Real.sqrt_nonneg _
+  rw [(slowDir_exact hc0 hc1 hb0 hb1 le_rfl ht).2.2, abs_of_nonneg (mul_nonneg (by linarith) hS0)]
+  rw [div_lt_iff₀ hq] at hM
+  nlinarith [mul_le_mul_of_nonneg_right hct hS0]
+
 /-- **The slow-clock threshold** on 1 - β₃ = h/μ, 1 - β₂ = κh (h ≤ μ, κh < 1): b - c² = (h/μ)(2 - μκ - h/μ). With
     μκ < 2 and h < μ(2 - μκ) the slow term is at most √K(c, b) = √((1 - κh)/(κ(μ(2 - μκ) - h))) at every count; with
     μκ ≥ 2 it is unbounded at every h > 0. -/
