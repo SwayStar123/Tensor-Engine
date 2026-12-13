@@ -1,10 +1,10 @@
-/- `compile`'s soundness: the denoted program's rows are the bound graph's init forward and backward passes as `Ops`
-   executes them at x*, for one example and one width n for every size. Every compiled tensor's row solves its op's
-   equation, each weight scaled by its base constant times n^(its gauge at x*), and every gradient row (scaled by
-   n^-ρ, ρ the readout's gauge) is the sum of its consumers' VJPs, seeded by the loss gradient ℓ' at the readout. The
-   weights are the program's draw: a square matrix its block, an input layer's selected column, a gaussian bias and
-   the readout's rows its initial vectors. The bound graph's `law` and `square` fields are trusted, not checked. -/
+/- `compile`'s soundness for one example and one width n for every size: each compiled tensor's row solves its op's `Ops`
+   equation (weights are the program's draw, scaled by their base constant times n^gauge) and each gradient row is the
+   sum of its consumers' VJPs, seeded by ℓ' at the readout. Every op is plain and is a row, the readout or the readout's
+   zero bias; only the latter two are loss ops. The bound graph's `law` and `square` fields are trusted. -/
 import TensorEngine.Proofs.Core.NetsorCompile
+import TensorEngine.Proofs.Core.NetsorDenote
+import TensorEngine.Proofs.Core.NetsorReg
 
 open TensorEngine.Programs TensorEngine.Programs.GenX.ParamControlled
 
@@ -28,12 +28,12 @@ def Prog.val (t : String) (bw : Bool) (i : Fin n) : ℝ :=
   | some r => p.rowMap μ r.expr (p.moments μ W) (p.exec μ W i)
   | none => 0
 
-/-- Parameter `q`'s square matrix: its block of the draw. -/
+/-- Parameter `q`'s square matrix: its block of the draw, `0` if `q` is not a matrix. -/
 def Prog.square (q : String) (i j : Fin n) : ℝ :=
-  if h : p.mats.idxOf q < p.matrices μ then W (⟨p.mats.idxOf q, h⟩, i, j) else 0
+  if h : q ∈ p.mats ∧ p.mats.idxOf q < p.matrices μ then W (⟨p.mats.idxOf q, h.2⟩, i, j) else 0
 
-/-- Parameter `q`'s initial vector: an input layer's selected column or a drawn bias. -/
-def Prog.vector (q : String) (i : Fin n) : ℝ := coord (p.exec μ W i) (p.vecs.idxOf q)
+/-- Parameter `q`'s initial vector (an input layer's selected column or a drawn bias), `0` if `q` has none. -/
+def Prog.vector (q : String) (i : Fin n) : ℝ := if q ∈ p.vecs then coord (p.exec μ W i) (p.vecs.idxOf q) else 0
 
 /-- The readout's rows. -/
 def Prog.readRows (r : Fin μ.dOut) (i : Fin n) : ℝ := coord (p.exec μ W i) (p.vecs.length + r)
@@ -134,21 +134,6 @@ theorem Expr.eval_congr {g g' v v' c : ℕ → ℝ} {s s' : ℝ} {gb vb : ℕ} {
     rw [Expr.eval_congr a h.1 hg hv hs, Expr.eval_congr b h.2 hg hv hs]
   | .seed, h, _, _, hs => hs h
 
-theorem momF_restrict {ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ} {n a k : ℕ} (h : a ≤ k)
-    (G : Fin n → Fin k → ℝ) :
-    ∀ b ≤ a, GenX.momF ψ (fun i (c : Fin a) => G i (Fin.castLE h c)) b = GenX.momF ψ G b := by
-  intro b
-  induction b using Nat.strong_induction_on with
-  | _ b ih =>
-    intro hb
-    unfold GenX.momF
-    rw [dite_eq_left hb, dite_eq_left (hb.trans h)]
-    congr 1
-    refine Finset.sum_congr rfl fun i _ => ?_
-    congr 1
-    funext c
-    exact ih c c.2 (c.2.le.trans hb)
-
 theorem Prog.coord_rows (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) {a : ℕ}
     (ha : a ≤ (p.denote μ).K) (i : Fin n) {x : ℕ} (hx : x < a) :
     coord ((p.denote μ).rows a n W i) x = coord ((p.denote μ).rows (p.denote μ).K n W i) x := by
@@ -165,7 +150,7 @@ theorem Prog.coord_moment (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices
   unfold coord
   rw [dite_eq_left hx, dite_eq_left (by omega)]
   show GenX.momF _ ((p.denote μ).rows a n W) x = GenX.momF _ ((p.denote μ).rows (p.denote μ).K n W) x
-  rw [← momF_restrict ha _ x hx.le]
+  rw [← GenX.momF_restrict _ _ ha x hx.le]
   congr 1
   exact (GenX.gvarsT_restrictD (p.denote μ).mat (p.denote μ).tr
     (GenX.xM (p.denote μ).σ (p.denote μ).φ (p.denote μ).ψ) ha W).symm
@@ -356,12 +341,6 @@ theorem Prog.rows_any_bw (p : Prog) (s : State) (hr : p.rows = rowsOf s) (t : St
 theorem Prog.ev_add (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (a b : Expr) (i : Fin n) :
     p.ev μ W (.add a b) i = p.ev μ W a i + p.ev μ W b i := rfl
 
-theorem Prog.ev_vjp (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (k : Kernel) (d x : Expr)
-    (i : Fin n) : p.ev μ W (.vjp k d x) i = k.vjp (p.ev μ W d i) (p.ev μ W x i) := rfl
-
-theorem Prog.ev_act (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (k : Kernel) (e : Expr)
-    (i : Fin n) : p.ev μ W (.act k e) i = k.fn (p.ev μ W e i) := rfl
-
 theorem Prog.ev_mulc (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (q : ℕ) (e : Expr)
     (i : Fin n) : p.ev μ W (.mul (.c q) e) i = μ.κ q * p.ev μ W e i := rfl
 
@@ -453,7 +432,7 @@ theorem Prog.moment_y (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ)
       fun c : Fin (p.yStage μ r') => (p.denote μ).moment (p.yStage μ r') c n W := by
     funext c
     show _ = GenX.momF _ ((p.denote μ).rows (p.yStage μ r') n W) c
-    rw [← momF_restrict hb.le _ c c.2.le]
+    rw [← GenX.momF_restrict _ _ hb.le c c.2.le]
     congr 1
     exact GenX.gvarsT_restrictD (p.denote μ).mat (p.denote μ).tr
       (GenX.xM (p.denote μ).σ (p.denote μ).φ (p.denote μ).ψ) hb.le W
@@ -547,7 +526,7 @@ theorem Prog.vjp_eq (c : Cert) (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.mat
   | act h1 h2 h3 h4 h5 h6 =>
     have hk : kindOf g = "act" := h2
     simp only [Prog.vjp, hk, vjpAt, h2, ite_true, hv, hf]
-    try rfl
+    rfl
   | biasOut h1 h2 h3 =>
     have hk : kindOf g = "bias" := h2
     simp only [Prog.vjp, hk, vjpAt, h2, hv, show ("bias" = "act") = False by decide, ite_false, ite_true]
@@ -565,15 +544,20 @@ theorem Prog.vjp_eq (c : Cert) (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.mat
     have hk : kindOf g = "linear" := h3
     have hsz : sizeAt c g "pout" = 1 := sizeAt_ok c g "pout" h5
     have hga := gaugeAt_ok c g _ h6
-    have hsq : ∀ q, p.square μ W q = (p.wts μ W).A (s.prog.mats.idxOf q) := by
-      intro q
+    have hsq : ∀ q ∈ s.prog.mats, p.square μ W q = (p.wts μ W).A (s.prog.mats.idxOf q) := by
+      intro q hq
+      have hlt : s.prog.mats.idxOf q < p.matrices μ := by
+        unfold Prog.matrices
+        rw [hma]
+        have := List.idxOf_lt_length_of_mem hq
+        omega
       funext a b
-      simp only [Prog.square, Prog.wts, hma]
+      simp only [Prog.square, Prog.wts, hma, hq, hlt, true_and, dite_true]
     have hvf : p.val μ W g.out true = fun j => valB s (fun i e => p.ev μ W e i) g.out j := funext (hv _)
     simp only [Prog.vjp, hk, vjpAt, h3, hsz, show ("linear" = "act") = False by decide,
       show ("linear" = "bias") = False by decide, show ((1 : ℚ) = 0) = False by norm_num, ite_false, ite_true,
-      h1, Option.getD_some, Prog.weight, hga, rpow_neg_half, hpar, hsq, hvf]
-    try rfl
+      h1, Option.getD_some, Prog.weight, hga, rpow_neg_half, hpar, hsq _ h10, hvf]
+    rfl
   | readout h => exact absurd h hnr
 
 theorem Done.ins {c : Cert} {j : ℕ} {s : State} {g : GOp} (h : Done c j s g) : ∃ t, g.ins = [t] := by
@@ -630,7 +614,8 @@ theorem Prog.forward_of_done (c : Cert) (p : Prog) (μ : Model) {n : ℕ} (W : I
     have hga := gaugeAt_ok c g _ h5
     simp only [Prog.Forward, hk, h4, ite_true]
     rw [hf, hf]
-    simp only [valF, h9, h10, Ops.biasAdd, Prog.weight, hga, hpar, hvec, Prog.vector, Prog.ev_add, Prog.ev_mulc]
+    simp only [valF, h9, h10, Ops.biasAdd, Prog.weight, hga, hpar, hvec, Prog.vector, h8, ite_true, Prog.ev_add,
+      Prog.ev_mulc]
     simp [Prog.ev, Prog.rowMap, Expr.eval]
   | input h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 =>
     obtain rfl : q = _ := by
@@ -643,7 +628,7 @@ theorem Prog.forward_of_done (c : Cert) (p : Prog) (μ : Model) {n : ℕ} (W : I
     have hsz : sizeAt c g "pin" = 0 := sizeAt_ok c g "pin" h4
     simp only [Prog.Forward, hk, hsz, ite_true]
     rw [hf]
-    simp only [valF, h10, Prog.weight, hga, hpar, hvec, Prog.vector, Prog.ev_mulc]
+    simp only [valF, h10, Prog.weight, hga, hpar, hvec, Prog.vector, h9, ite_true, Prog.ev_mulc]
     simp [Prog.ev, Prog.rowMap, Expr.eval]
   | square h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 =>
     rename_i q' t' e k
@@ -672,7 +657,7 @@ theorem Prog.forward_of_done (c : Cert) (p : Prog) (μ : Model) {n : ℕ} (W : I
       rw [hga, hpar, rpow_neg_half]
     have hsq : p.square μ W q = blk W ⟨s.prog.mats.idxOf q, hm⟩ := by
       funext a b
-      simp [Prog.square, blk, hma, dite_eq_left hm]
+      simp [Prog.square, blk, hma, h10, hm]
     have hvt : p.val μ W t false = fun j => p.ev μ W e j := funext fun j => by
       rw [hf]
       simp [valF, h8]
@@ -691,15 +676,58 @@ theorem mem_drop_idx {α : Type} {l : List α} {k : ℕ} {x : α} (h : x ∈ l.d
   rw [List.getElem?_drop] at hm
   exact ⟨k + m, by omega, hm⟩
 
+/-- A bias of the readout's output with a zero init law: the readout's own bias, which `compile` leaves out. -/
+def ZeroBias (g g₀ : GOp) : Prop :=
+  kindOf g = "bias" ∧ g.ins = [g₀.out] ∧ Protocol.str g.fields "law" "-" = "zero"
+
+/-- Op `g` (index `j`) is a forward row, the readout `g₀` (index `r`) or the readout's zero bias; and only the
+    latter two read the readout's output. -/
+theorem Done.cls {c : Cert} {j r : ℕ} {s : State} {g g₀ : GOp} {t0 : String} (hd : Done c j s g)
+    (hj : c.ops[j]? = some g) (hro : s.readout = some (r, t0)) (hg₀ : c.ops[r]? = some g₀)
+    (hfw0 : s.fw.lookup g₀.out = none) (hp0 : produced c g₀.out = true) :
+    ((s.fw.lookup g.out).isSome = true ∨ g = g₀ ∨ ZeroBias g g₀) ∧
+      (g.ins = [g₀.out] → g = g₀ ∨ ZeroBias g g₀) := by
+  have hin : ∀ {t}, g.ins = [t] → g.ins = [g₀.out] → t = g₀.out := fun h h' =>
+    (List.cons.inj (h.symm.trans h')).1
+  cases hd with
+  | act h1 h2 h3 h4 h5 h6 =>
+    exact ⟨Or.inl (by rw [h6]; rfl), fun h => by rw [hin h1 h, hfw0] at h5; cases h5⟩
+  | biasOut h1 h2 h3 h4 h5 =>
+    obtain ⟨⟨r', t'⟩, hr', hrt⟩ := (Option.any_eq_true _ _).1 h5
+    rw [hro] at hr'
+    obtain ⟨rfl, -⟩ := Prod.mk.inj (Option.some.inj hr')
+    have hrt' : ((c.ops[r]?).any fun x => x.out == _) = true := hrt
+    rw [hg₀] at hrt'
+    have hz : ZeroBias g g₀ := ⟨h2, by rw [h1, (by simpa using hrt' : g₀.out = _)], h4⟩
+    exact ⟨Or.inr (Or.inr hz), fun _ => Or.inr hz⟩
+  | biasZero h1 h2 h3 h4 h5 h6 h7 =>
+    exact ⟨Or.inl (by rw [h7]; rfl), fun h => by rw [hin h2 h, hfw0] at h6; cases h6⟩
+  | biasDrawn h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 =>
+    exact ⟨Or.inl (by rw [h10]; rfl), fun h => by rw [hin h2 h, hfw0] at h9; cases h9⟩
+  | input h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 =>
+    exact ⟨Or.inl (by rw [h10]; rfl), fun h => by rw [hin h2 h] at h6; exact absurd (hp0.symm.trans h6) (by decide)⟩
+  | square h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 =>
+    exact ⟨Or.inl (by rw [h9]; rfl), fun h => by rw [hin h2 h, hfw0] at h8; cases h8⟩
+  | readout h =>
+    obtain ⟨p, t, e, -, -, -, -, -, -, -, -, -, h10, -⟩ := h
+    rw [hro] at h10
+    obtain ⟨rfl, -⟩ := Prod.mk.inj (Option.some.inj h10)
+    have : g = g₀ := Option.some.inj (hj.symm.trans hg₀)
+    exact ⟨Or.inr (Or.inl this), fun _ => Or.inl this⟩
+
 /-- **`compile` is sound**: at every width and draw, each forward row solves its op's `Ops` equation and each
-    gradient row is the sum of its consumers' VJPs, seeded at the readout. -/
+    gradient row is the sum of its consumers' VJPs, seeded at the readout. Every op is plain (no stopped gradient,
+    stream, mapped, split or unit op), and is a forward row, the readout or the readout's zero bias; only the latter
+    two are loss ops. -/
 theorem compile_sound (hc : compile c = .ok p) :
-    (∀ g ∈ c.ops, ∀ t q, g.ins = [t] → (g.param = some q ∨ g.param = none) →
-      (p.rows.any fun r => r.tensor == g.out && !r.backward) → ∀ i, p.Forward c μ W g t q i) ∧
-    ∃ g₀ q₀, readoutOf c g₀ q₀ ∧ ∀ t, (p.rows.any fun r => r.tensor == t && r.backward) → ∀ i,
+    (∀ g ∈ c.ops, ∀ t, g.ins = [t] → (p.rows.any fun r => r.tensor == g.out && !r.backward) →
+      ∀ i, p.Forward c μ W g t (g.param.getD "") i) ∧
+    ∃ g₀ q₀, readoutOf c g₀ q₀ ∧ (∀ g ∈ c.ops, Guarded g) ∧
+      (∀ g ∈ c.ops, g = g₀ ∨ (p.rows.any fun r => r.tensor == g.out && !r.backward) = true ∨ ZeroBias g g₀) ∧
+      (∀ g ∈ c.ops, g.loss = true → g = g₀ ∨ ZeroBias g g₀) ∧ ∀ t, (p.rows.any fun r => r.tensor == t && r.backward) → ∀ i,
       p.val μ W t true i = ((c.ops.filter (·.ins.contains t)).map fun g =>
         p.vjp c μ W (gaugeAt c g₀ q₀) g t (g.param.getD "") i).sum := by
-  obtain ⟨hnd, sF, r, t0, s, hf, hro, hB, hp⟩ := compile_spec hc
+  obtain ⟨hnd, sF, r, t0, s, hf, hro, hgd, hloss, hB, hp⟩ := compile_spec hc
   have hi0 := hB (Wts.zero 0)
   have hr : p.rows = rowsOf s := by rw [hp]
   have hpar : p.params = s.prog.params := by rw [hp]
@@ -713,16 +741,33 @@ theorem compile_sound (hc : compile c = .ok p) :
     hd.mono hi0.le fun h => by rw [hi0.fw]; exact h
   obtain ⟨g, hg, hrN, hrd⟩ := hf.readout r t0 hro
   have hrdS : RdDone c r s g := hrd.mono hi0.le fun h => by rw [hi0.fw]; exact h
-  refine ⟨fun g' hg' t q hins hq hrow i => ?_, ?_⟩
+  refine ⟨fun g' hg' t hins hrow i => ?_, ?_⟩
   · obtain ⟨j, hj⟩ := List.mem_iff_getElem?.1 hg'
     have hd := hfwS (hf.done j g' (List.getElem?_eq_some_iff.1 hj).1 hj)
     rw [Prog.rows_any_fw p s hr] at hrow
-    exact Prog.forward_of_done c p μ W s hr hpar hma hvec hins' hG hd hins hq hrow i
+    exact Prog.forward_of_done c p μ W s hr hpar hma hvec hins' hG hd hins (by cases g'.param <;> simp) hrow i
   · obtain ⟨q₀, t', e', hpg, hgi, hkd, hpin, hpout, hgauge, hmade, hfw, hfwout, hrs, hrdexpr, hparams, hscale⟩ := hrdS
     have hrs' := (hi0.le.readout _ hro).1
+    have hro_s := hrs'
     rw [hrs] at hrs'
     obtain ⟨-, rfl⟩ := Prod.mk.inj (Option.some.inj hrs')
-    refine ⟨g, q₀, ⟨List.mem_of_getElem? hg, hkd, hpg, sizeAt_ok c g "pin" hpin, sizeAt_ok c g "pout" hpout⟩, ?_⟩
+    have hp0 : produced c g.out = true := List.any_eq_true.2 ⟨g, List.mem_of_getElem? hg, by simp⟩
+    have hcls : ∀ j x, c.ops[j]? = some x → ((s.fw.lookup x.out).isSome = true ∨ x = g ∨ ZeroBias x g) ∧
+        (x.ins = [g.out] → x = g ∨ ZeroBias x g) := fun j x hx =>
+      (hfwS (hf.done j x (List.getElem?_eq_some_iff.1 hx).1 hx)).cls hx hro_s hg hfwout hp0
+    refine ⟨g, q₀, ⟨List.mem_of_getElem? hg, hkd, hpg, sizeAt_ok c g "pin" hpin, sizeAt_ok c g "pout" hpout⟩, hgd,
+      fun x hx => ?_, fun x hx hl => ?_, ?_⟩
+    · obtain ⟨j, hj⟩ := List.mem_iff_getElem?.1 hx
+      rcases (hcls j x hj).1 with h | h | h
+      · exact Or.inr (Or.inl (by rw [Prog.rows_any_fw p s hr]; exact h))
+      · exact Or.inl h
+      · exact Or.inr (Or.inr h)
+    · obtain ⟨j, hj⟩ := List.mem_iff_getElem?.1 hx
+      rcases hloss j x hj hl with rfl | ⟨g₁, hg₁, h⟩
+      · have := hg.symm.trans hj
+        exact Or.inl (Option.some.inj this).symm
+      · obtain rfl : g₁ = g := Option.some.inj (hg₁.symm.trans hg)
+        exact (hcls j x hj).2 h
     intro t hrow i
     rw [Prog.rows_any_bw p s hr] at hrow
     obtain ⟨d, hd⟩ := Option.isSome_iff_exists.1 hrow

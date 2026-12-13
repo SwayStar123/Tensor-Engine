@@ -1,10 +1,6 @@
-/- A compiled program (`Core/Netsor.lean`) as a NETSOR⊤+ program (`Programs/Resampling/Spec.lean`), and the master
-   theorem for it: every row's mean square converges to its limit's.
-
-   Stages: the initial vectors first (each a fresh matrix applied to the constant input 1: i.i.d. N(0, 1) entries),
-   then the forward instructions, then one stage per readout coordinate holding its moment y_r = (1/n) Σ_i u_ri x̃_i
-   (its G-var reads input 0), then the backward instructions, which read the moments through the seed
-   Σ_r ℓ'_r(κ y) u_r. Base constants `κ`, the readout width and a continuous loss gradient ℓ' are free (`Model`). -/
+/- A compiled program (`Core/Netsor.lean`) as a NETSOR⊤+ program (`Programs/Resampling/Spec.lean`) and its master theorem:
+   stages are the initial vectors, the forward instructions, one moment per readout coordinate, then the backward
+   instructions seeded by Σ_r ℓ'_r(κ y) u_r. The base constants κ, readout width and a continuous ℓ' are free (`Model`). -/
 import TensorEngine.Proofs.Core.NetsorReg
 import TensorEngine.Proofs.Programs.Resampling.Master
 

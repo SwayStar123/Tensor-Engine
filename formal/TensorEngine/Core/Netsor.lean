@@ -1,10 +1,6 @@
-/- The init forward pass and its backward pass of a certificate's bound graph, compiled at its point x* to a NETSOR⊤+
-   program (O34, `docs/research/limits_from_master.md`): square Gaussian matrices in the 1/√n gauge, Gaussian initial
-   vectors (a selected column, a drawn bias, the readout's rows), entrywise maps from the `Ops` catalogue, and the μP
-   readout as moments whose loss gradient seeds the backward pass. The program's rows are every width tensor in the
-   O(1) gauge (forward at n^0, backward at n^(the readout's gauge)). Refuses whatever is outside. Trusted: the bound
-   graph, its `law` (gaussian or zero) and `square` fields included. Soundness: `Proofs/Core/NetsorSound.lean`, the
-   denotation `Proofs/Core/NetsorDenote.lean`. Lean core only. -/
+/- The init forward and backward passes of a certificate's bound graph, compiled at x* to a NETSOR⊤+ program (O34): square
+   Gaussian matrices, Gaussian initial vectors, entrywise `Ops` maps, the μP readout as moments seeding the backward pass.
+   Refuses whatever is outside; trusts the bound graph's `law` and `square` fields. Proofs: `Proofs/Core/NetsorSound.lean`. -/
 import TensorEngine.Core.CertData
 
 namespace TensorEngine.Core.Netsor
@@ -24,7 +20,7 @@ def Kernel.ofName : String → Option Kernel
 
 /-- One coordinate of a row: of the program's G-vars, initial vectors and base constants (an O(1) init scale per
     parameter, a free choice the derivation leaves open), through the catalogue's maps and VJPs. `seed` is the readout's
-    backward Σ_r ℓ'_r(y) u_r: u_r its rows, y_r = (1/n) Σ_i u_ri x̃_i its moments, ℓ' any continuous loss gradient. -/
+    backward Σ_r ℓ'_r(κ·y) u_r: u_r its rows, y_r = (1/n) Σ_i u_ri x̃_i its moments, κ the readout's base constant, ℓ' any continuous loss gradient. -/
 inductive Expr
   | g (j : Nat)
   | v (i : Nat)
@@ -52,14 +48,14 @@ structure Row where
 deriving BEq, Repr
 
 structure Prog where
-  mats : List String         -- each square matrix's parameter
-  vecs : List String         -- each initial vector's parameter (the readout's rows follow them)
-  params : List String       -- the base constants' parameters, by index
-  instrs : List Instr
-  forward : Nat              -- the forward pass's instructions, ahead of the backward pass's
-  readout : Expr             -- x̃ the readout reads
-  scale : Nat                -- the readout's base constant
-  rows : List Row
+  mats : List String := []         -- each square matrix's parameter
+  vecs : List String := []         -- each initial vector's parameter (the readout's rows follow them)
+  params : List String := []       -- the base constants' parameters, by index
+  instrs : List Instr := []
+  forward : Nat := 0               -- the forward pass's instructions, ahead of the backward pass's
+  readout : Expr := .seed          -- x̃ the readout reads
+  scale : Nat := 0                 -- the readout's base constant
+  rows : List Row := []
 deriving BEq, Repr
 
 abbrev Refusal := String
@@ -86,7 +82,7 @@ def gauge (c : Cert) (g : GOp) (p : String) : Except Refusal Rat := do
 
 /-- The compiler's state: the program so far and each width tensor's forward (and gradient) coordinate map. -/
 structure State where
-  prog : Prog := ⟨[], [], [], [], 0, .seed, 0, []⟩
+  prog : Prog := {}
   fw : List (String × Expr) := []
   bw : List (String × Expr) := []
   readout : Option (Nat × String) := none    -- the readout op and its input
@@ -165,7 +161,7 @@ def forwardInput (c : Cert) (g : GOp) (p : String) : M Unit := do
 
 /-- A square matrix (`square` = 1: its fan-in and fan-out are one width): a G-var of the program. -/
 def forwardSquare (c : Cert) (g : GOp) (p t : String) : M Unit := do
-  if Protocol.str g.fields "square" "0" != "1" then throw s!"{p} is not square"
+  if Protocol.str g.fields "square" "0" != "1" then throw s!"{g.out}: {p} is not square"
   if (← gauge c g p) != -1/2 then throw s!"{g.out}: a square matrix off the 1/√n gauge"
   setFw g.out (← instr (← mat p) false (← const p) (← fwOf t))
 
@@ -235,7 +231,7 @@ def backwardPass (c : Cert) (r : Nat) (input : String) : M Unit := do
 /-- The program of `c`'s init forward and backward passes at its point, or why it is outside the class. -/
 def compile (c : Cert) : Except Refusal Prog := do
   if !c.streams.isEmpty then throw "a repeated block (stream)"
-  if (c.ops.map (·.out)).eraseDups.length != c.ops.length then throw "two ops with one output"
+  if !decide (c.ops.map (·.out)).Nodup then throw "two ops with one output"
   let ((), s) ← (go c).run {}
   pure s.prog
 where

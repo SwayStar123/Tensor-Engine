@@ -4,6 +4,7 @@
    master theorem's class 𝒜 asks (`Programs/Resampling/Spec.lean`). -/
 import TensorEngine.Core.Netsor
 import TensorEngine.OpsReal.Elementwise
+import TensorEngine.Proofs.ActLower.Pointwise
 import TensorEngine.Proofs.Programs.Resampling.Spec
 
 open MeasureTheory
@@ -42,19 +43,11 @@ def Expr.Kinked (g v c : ℕ → ℝ) (s : ℝ) : Expr → Prop
   | .add a b | .mul a b => a.Kinked g v c s ∨ b.Kinked g v c s
   | _ => False
 
-theorem continuous_sigmoid : Continuous Real.sigmoid := by
-  rw [show Real.sigmoid = fun x => (1 + Real.exp (-x))⁻¹ from funext Real.sigmoid_def]
-  exact (continuous_const.add (Real.continuous_exp.comp continuous_neg)).inv₀ fun x => (add_pos one_pos (Real.exp_pos _)).ne'
-
-theorem continuous_tanh : Continuous Real.tanh := by
-  rw [show Real.tanh = fun x => Real.sinh x / Real.cosh x from funext Real.tanh_eq_sinh_div_cosh]
-  exact Real.continuous_sinh.div Real.continuous_cosh fun x => (Real.cosh_pos x).ne'
-
 theorem Kernel.fn_continuous (k : Kernel) : Continuous k.fn := by
   cases k
   · exact continuous_id.max continuous_const
-  · exact continuous_tanh
-  · exact (continuous_id.mul continuous_sigmoid).congr fun x => (Ops.silu_real x).symm
+  · exact ActLower.continuous_tanh
+  · exact (continuous_id.mul _root_.continuous_sigmoid).congr fun x => (Ops.silu_real x).symm
 
 theorem Kernel.fn_abs (k : Kernel) (x : ℝ) : |k.fn x| ≤ 1 + |x| := by
   have hx := abs_nonneg x
@@ -100,10 +93,10 @@ theorem Kernel.vjp_measurable (k : Kernel) : Measurable (fun q : ℝ × ℝ => k
   · simp only [Kernel.vjp, Ops.reluVjp_real]
     exact Measurable.ite (measurableSet_lt measurable_const measurable_snd) measurable_fst measurable_const
   · simp only [Kernel.vjp, Ops.tanhVjp_real]
-    have : Measurable fun q : ℝ × ℝ => Real.tanh q.2 := continuous_tanh.measurable.comp measurable_snd
+    have : Measurable fun q : ℝ × ℝ => Real.tanh q.2 := ActLower.continuous_tanh.measurable.comp measurable_snd
     fun_prop
   · simp only [Kernel.vjp, Ops.siluVjp_real]
-    have : Measurable fun q : ℝ × ℝ => Real.sigmoid q.2 := continuous_sigmoid.measurable.comp measurable_snd
+    have : Measurable fun q : ℝ × ℝ => Real.sigmoid q.2 := _root_.continuous_sigmoid.measurable.comp measurable_snd
     fun_prop
 
 theorem Kernel.vjp_continuousAt (k : Kernel) (dy x : ℝ) (h : k = .relu → x ≠ 0) :
@@ -118,10 +111,10 @@ theorem Kernel.vjp_continuousAt (k : Kernel) (dy x : ℝ) (h : k = .relu → x �
       filter_upwards [continuousAt_snd.eventually (eventually_gt_nhds hx)] with q hq
       simp [hq]
   · simp only [Kernel.vjp, Ops.tanhVjp_real]
-    have : Continuous fun q : ℝ × ℝ => Real.tanh q.2 := continuous_tanh.comp continuous_snd
+    have : Continuous fun q : ℝ × ℝ => Real.tanh q.2 := ActLower.continuous_tanh.comp continuous_snd
     fun_prop
   · simp only [Kernel.vjp, Ops.siluVjp_real]
-    have : Continuous fun q : ℝ × ℝ => Real.sigmoid q.2 := continuous_sigmoid.comp continuous_snd
+    have : Continuous fun q : ℝ × ℝ => Real.sigmoid q.2 := _root_.continuous_sigmoid.comp continuous_snd
     fun_prop
 
 section Growth

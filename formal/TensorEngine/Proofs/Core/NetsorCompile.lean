@@ -1,6 +1,6 @@
 /- What `compile` (`Core/Netsor.lean`) produces: a weakest-precondition calculus for its state monad, and the
    invariants its forward and backward loops keep, from which `compile_sound` is read off. -/
-import TensorEngine.Proofs.Core.NetsorDenote
+import TensorEngine.Proofs.Core.NetsorReg
 
 noncomputable section
 
@@ -311,7 +311,7 @@ inductive FwdOut (c : Cert) (j : ℕ) (g : GOp) (s : State) : State → Prop
       s.fw.lookup t = some e →
       FwdOut c j g s (s.withReadout p j t e)
 
-theorem forward_wp (c : Cert) (j : ℕ) (g : GOp) (s : State) :
+theorem forward_out (c : Cert) (j : ℕ) (g : GOp) (s : State) :
     Wp (forward c j g) (fun _ s' => FwdOut c j g s s') s := by
   unfold forward
   simp only [wp_bind, wp_ite, wp_param, wp_single, wp_liftM, wp_throw_iff]
@@ -408,7 +408,7 @@ theorem backward_wp (c : Cert) (g : GOp) (s : State) : Wp (backward c g) (fun _ 
 
 /-! ### Lists the compiler only appends to -/
 
-theorem lookup_mem {α : Type} [BEq String] [LawfulBEq String] {l : List (String × α)} {t : String} {e : α}
+theorem lookup_mem {α : Type} {l : List (String × α)} {t : String} {e : α}
     (h : l.lookup t = some e) : (t, e) ∈ l := by
   induction l with
   | nil => simp [List.lookup] at h
@@ -436,42 +436,9 @@ theorem lookup_none_iff {α : Type} {l : List (String × α)} {t : String} :
     · have : (t == u) = false := by simpa using hu
       simp [List.lookup, this, ih, hu]
 
-theorem lookup_prefix {α : Type} {l l' : List (String × α)} (h : l <+: l') {t : String} {e : α}
-    (hl : l.lookup t = some e) : l'.lookup t = some e := by
-  obtain ⟨a, rfl⟩ := h
-  induction l with
-  | nil => simp [List.lookup] at hl
-  | cons x l ih =>
-    obtain ⟨u, v⟩ := x
-    by_cases hu : t = u
-    · subst hu
-      simpa [List.lookup] using hl
-    · have : (t == u) = false := by simpa using hu
-      simp only [List.cons_append, List.lookup, this] at hl ⊢
-      exact ih hl
-
-theorem lookup_append_none {α : Type} {l : List (String × α)} {t u : String} {e : α} (h : l.lookup t = none)
-    (hu : t ≠ u) : (l ++ [(u, e)]).lookup t = none := by
-  rw [lookup_none_iff] at h ⊢
-  intro e' he'
-  rcases List.mem_append.1 he' with h1 | h1
-  · exact h e' h1
-  · simp at h1
-    exact hu h1.1
-
 theorem lookup_append_new {α : Type} {l : List (String × α)} {t : String} {e : α} (h : l.lookup t = none) :
     (l ++ [(t, e)]).lookup t = some e := by
-  induction l with
-  | nil => simp
-  | cons x l ih =>
-    obtain ⟨u, v⟩ := x
-    have hu : t ≠ u := by
-      intro hu
-      subst hu
-      simp [List.lookup] at h
-    have : (t == u) = false := by simpa using hu
-    simp only [List.cons_append, List.lookup, this] at h ⊢
-    exact ih h
+  simp [List.lookup_append, h]
 
 theorem idxOf_prefix {l l' : List String} (h : l <+: l') {q : String} (hq : q ∈ l) : l'.idxOf q = l.idxOf q := by
   obtain ⟨a, rfl⟩ := h
@@ -536,7 +503,7 @@ theorem RdDone.mono {c : Cert} {j : ℕ} {s s' : State} {g : GOp} (h : RdDone c 
     (hn : s.fw.lookup g.out = none → s'.fw.lookup g.out = none) : RdDone c j s' g := by
   obtain ⟨p, t, e, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13⟩ := h
   obtain ⟨r1, r2, r3⟩ := hl.readout _ h10
-  refine ⟨p, t, e, h1, h2, h3, h4, h5, h6, h7, lookup_prefix hl.fw h8, hn h9, r1, r2.trans h11,
+  refine ⟨p, t, e, h1, h2, h3, h4, h5, h6, h7, hl.fw.lookup_eq_some h8, hn h9, r1, r2.trans h11,
     hl.params.subset h12, ?_⟩
   rw [r3, h13, idxOf_prefix hl.params h12]
 
@@ -546,7 +513,7 @@ inductive Done (c : Cert) (j : ℕ) (s : State) (g : GOp) : Prop
       Kernel.ofName (Protocol.str g.fields "fn" "") = some k → Made c j t → s.fw.lookup t = some e →
       s.fw.lookup g.out = some (.act k e) → Done c j s g
   | biasOut {t} : g.ins = [t] → Protocol.str g.fields "kind" "" = "bias" → s.fw.lookup g.out = none →
-      Done c j s g
+      Protocol.str g.fields "law" "-" = "zero" → readoutBias c s t = true → Done c j s g
   | biasZero {p t e} : g.param = some p → g.ins = [t] → Protocol.str g.fields "kind" "" = "bias" →
       Protocol.str g.fields "law" "-" = "zero" → Made c j t → s.fw.lookup t = some e → s.fw.lookup g.out = some e →
       Done c j s g
@@ -567,11 +534,14 @@ inductive Done (c : Cert) (j : ℕ) (s : State) (g : GOp) : Prop
 
 theorem Done.mono {c : Cert} {j : ℕ} {s s' : State} {g : GOp} (h : Done c j s g) (hl : Le s s')
     (hn : s.fw.lookup g.out = none → s'.fw.lookup g.out = none) : Done c j s' g := by
-  have hf : ∀ {t e}, s.fw.lookup t = some e → s'.fw.lookup t = some e := fun h => lookup_prefix hl.fw h
+  have hf : ∀ {t e}, s.fw.lookup t = some e → s'.fw.lookup t = some e := fun h => hl.fw.lookup_eq_some h
   have hi : ∀ {l l' : List String} {q}, l <+: l' → q ∈ l → l'.idxOf q = l.idxOf q := fun h hq => idxOf_prefix h hq
   cases h with
   | act h1 h2 h3 h4 h5 h6 => exact .act h1 h2 h3 h4 (hf h5) (hf h6)
-  | biasOut h1 h2 h3 => exact .biasOut h1 h2 (hn h3)
+  | biasOut h1 h2 h3 h4 h5 =>
+    refine .biasOut h1 h2 (hn h3) h4 ?_
+    obtain ⟨⟨r, t'⟩, hr, hrt⟩ := (Option.any_eq_true _ _).1 h5
+    exact (Option.any_eq_true _ _).2 ⟨(r, t'), (hl.readout _ hr).1, hrt⟩
   | biasZero h1 h2 h3 h4 h5 h6 h7 => exact .biasZero h1 h2 h3 h4 h5 (hf h6) (hf h7)
   | biasDrawn h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 =>
     refine .biasDrawn h1 h2 h3 h4 h5 h6 (hl.params.subset h7) (hl.vecs.subset h8) (hf h9) ?_
@@ -611,6 +581,19 @@ theorem Expr.Below.mono {gb gb' vb vb' : ℕ} {sd sd' : Bool} (hg : gb ≤ gb') 
   | add a b iha ihb => exact ⟨iha h.1, ihb h.2⟩
   | mul a b iha ihb => exact ⟨iha h.1, ihb h.2⟩
   | seed => exact hs h
+
+/-- Op `g` is a plain forward op: no stream, mapped, split or unit op and no stopped gradient. -/
+def Guarded (g : GOp) : Prop :=
+  g.stream = none ∧ g.mapped = false ∧ g.split = false ∧ g.unit = false ∧ ∀ b ∈ g.sends, b = true
+
+theorem forward_wp (c : Cert) (j : ℕ) (g : GOp) (s : State) :
+    Wp (forward c j g) (fun _ s' => Guarded g ∧ FwdOut c j g s s') s := by
+  by_cases h : Guarded g
+  · exact (forward_out c j g s).mono fun _ _ ho => ⟨h, ho⟩
+  · unfold forward
+    simp only [wp_bind, wp_ite, wp_throw_iff]
+    refine ⟨fun _ => trivial, fun h1 => ⟨fun _ => trivial, fun h2 => absurd ?_ h⟩⟩
+    simp_all [Guarded]
 
 /-! ### The forward loop's invariant -/
 
@@ -725,17 +708,17 @@ theorem InvF.step {c : Cert} {n : ℕ} {s s' : State} {g : GOp} (hnd : (c.ops.ma
     · intro u e' h
       obtain ⟨rfl, rfl⟩ := Prod.mk.inj (List.mem_singleton.1 h)
       exact ⟨rfl, by simpa [Expr.Below, State.withFw] using hbelow h4⟩
-    · exact .act h1 h2 h3 (hmade h4) (lookup_prefix (List.prefix_append _ _) h4) (lookup_append_new hnone)
-  | biasOut h1 h2 h3 h4 =>
+    · exact .act h1 h2 h3 (hmade h4) ((List.prefix_append _ _).lookup_eq_some h4) (lookup_append_new hnone)
+  | biasOut h1 h2 h3 h4 h5 =>
     refine hi.step_gen hnd hg (Le.refl s) [] (List.append_nil _).symm (by simp) hi.bw ?_ hi.instrs (Or.inl rfl)
-    exact .biasOut h2 h3 hnone
+    exact .biasOut h2 h3 hnone h5 h4
   | biasZero h1 h2 h3 h4 h5 h6 =>
     rename_i p t e
     refine hi.step_gen hnd hg (le_withFw s _ _) [(g.out, e)] rfl ?_ hi.bw ?_ hi.instrs (Or.inl rfl)
     · intro u e' h
       obtain ⟨rfl, rfl⟩ := Prod.mk.inj (List.mem_singleton.1 h)
       exact ⟨rfl, hbelow h6⟩
-    · exact .biasZero h1 h2 h3 h5 (hmade h6) (lookup_prefix (List.prefix_append _ _) h6) (lookup_append_new hnone)
+    · exact .biasZero h1 h2 h3 h5 (hmade h6) ((List.prefix_append _ _).lookup_eq_some h6) (lookup_append_new hnone)
   | biasDrawn h1 h2 h3 h4 h5 h6 h7 h8 =>
     rename_i p t e
     have hv : (s.prog.vecs ++ [p]).idxOf p = s.prog.vecs.length := by
@@ -748,7 +731,7 @@ theorem InvF.step {c : Cert} {n : ℕ} {s s' : State} {g : GOp} (hnd : (c.ops.ma
       · exact (hbelow h8).mono (le_refl _) (by simp [State.withFw, State.withVec]) (fun h => h)
       · simp [Expr.Below, State.withFw, State.withVec]
     · refine .biasDrawn h1 h2 h3 h5 h6 (hmade h8) (mem_ext _ _) (by simp [State.withFw, State.withVec])
-        (lookup_prefix (List.prefix_append _ _) h8) ?_
+        ((List.prefix_append _ _).lookup_eq_some h8) ?_
       have := lookup_append_new (e := Expr.add e (.mul (.c ((ext s.prog.params p).idxOf p)) (.v s.prog.vecs.length)))
         hnone
       simpa [State.withFw, State.withVec, hv] using this
@@ -785,7 +768,7 @@ theorem InvF.step {c : Cert} {n : ℕ} {s s' : State} {g : GOp} (hnd : (c.ops.ma
     · intro u e' h
       obtain ⟨rfl, rfl⟩ := Prod.mk.inj (List.mem_singleton.1 h)
       exact ⟨rfl, by simp [Expr.Below, State.withFw, State.withSquare]⟩
-    · refine .square h1 h2 h3 h4 h5 h6 (hmade h7) (lookup_prefix (List.prefix_append _ _) h7)
+    · refine .square h1 h2 h3 h4 h5 h6 (hmade h7) ((List.prefix_append _ _).lookup_eq_some h7)
         (lookup_append_new hnone) (mem_ext _ _) (mem_ext _ _) ?_
       simp [State.withFw, State.withSquare]
     · intro k hk
@@ -809,15 +792,16 @@ theorem InvF.step {c : Cert} {n : ℕ} {s s' : State} {g : GOp} (hnd : (c.ops.ma
       (.readout hrd) hi.instrs (Or.inr ⟨h7, t, rfl, hrd⟩)
 
 theorem forwardPass_wp (c : Cert) (hnd : (c.ops.map (·.out)).Nodup) :
-    Wp (forwardPass c) (fun _ s' => InvF c c.ops.length s') {} := by
+    Wp (forwardPass c) (fun _ s' => InvF c c.ops.length s' ∧ ∀ g ∈ c.ops, Guarded g) {} := by
   unfold forwardPass
   rw [wp_bind]
-  refine Wp.mono (wp_forIn c.ops.zipIdx _ (fun done s' => InvF c done.length s') {} (InvF.zero c) ?_) ?_
+  refine Wp.mono (wp_forIn c.ops.zipIdx _ (fun done s' => InvF c done.length s' ∧ ∀ g ∈ c.ops.take done.length, Guarded g) {}
+    ⟨InvF.zero c, by simp⟩ ?_) ?_
   swap
   · intro _ s' h
     rw [wp_pure]
     simpa using h
-  intro done x rest s' hl hi
+  intro done x rest s' hl ⟨hi, hgd⟩
   have hx : c.ops.zipIdx[done.length]? = some x := by
     rw [← hl]
     simp
@@ -830,8 +814,14 @@ theorem forwardPass_wp (c : Cert) (hnd : (c.ops.map (·.out)).Nodup) :
       exact ⟨g, rfl, Option.some.inj hx⟩
   subst hgx
   simp only [zero_add, wp_bind, wp_pure]
-  refine (forward_wp c done.length g s').mono fun _ s'' ho => ⟨trivial, ?_⟩
-  simpa using hi.step hnd hg ho
+  refine (forward_wp c done.length g s').mono fun _ s'' ⟨hg', ho⟩ => ⟨trivial, ?_, ?_⟩
+  · simpa using hi.step hnd hg ho
+  · intro g' hg''
+    rw [List.length_append, List.length_singleton, List.take_add_one, hg] at hg''
+    rcases List.mem_append.1 hg'' with h | h
+    · exact hgd g' h
+    · obtain rfl : g' = g := by simpa using h
+      exact hg'
 
 /-! ### Gradient rows, read through any evaluator -/
 
@@ -840,18 +830,9 @@ theorem Kernel.vjp_zero (k : Kernel) (x : ℝ) : k.vjp 0 x = 0 := by
 
 theorem lookup_append_ne {α : Type} {l : List (String × α)} {t u : String} (e : α) (hu : u ≠ t) :
     (l ++ [(t, e)]).lookup u = l.lookup u := by
-  induction l with
-  | nil =>
-    have : (u == t) = false := by simpa using hu
-    simp [List.lookup, this]
-  | cons a l ih =>
-    obtain ⟨b, v⟩ := a
-    by_cases hb : u = b
-    · subst hb
-      simp [List.lookup]
-    · have h1 : (u == b) = false := by simpa using hb
-      simp only [List.cons_append, List.lookup, h1]
-      exact ih
+  have : (u == t) = false := by simpa using hu
+  rw [List.lookup_append]
+  simp [List.lookup, this]
 
 theorem lookup_map_same {l : List (String × Expr)} {t : String} {d : Expr} (y : Expr) (h : l.lookup t = some d) :
     (l.map fun (u, x) => (u, if u == t then y else x)).lookup t = some y := by
@@ -969,7 +950,7 @@ theorem vjpAt_mono (W : Wts n) {s s' : State} (Ev : Fin n → Expr → ℝ) {x :
   · obtain ⟨k, t', e, ht', hk, he⟩ := hp.1 h1
     obtain rfl : t = t' := by simpa [hins] using ht'
     simp only [hk, hB]
-    simp [valF, he, lookup_prefix hl.fw he]
+    simp [valF, he, hl.fw.lookup_eq_some he]
   · exact hB i
   · obtain ⟨q, hq, hm, hpar⟩ := hp.2 h3
     simp only [hq, Option.getD_some, idxOf_prefix hl.params hpar, idxOf_prefix hl.mats hm, hB]
@@ -1332,7 +1313,7 @@ theorem InvB.step_bias {c : Cert} {W : Wts n} {sF s : State} {r : ℕ} {t0 : Str
   have hb : (s.addBw t d).bw.lookup x.out = some d := by
     rw [addBw_lookup_ne _ (out_ne_of_made hnd hmf.1 hx le_rfl), hd]
   unfold vjpAt
-  simp (config := { decide := true }) only [hk, ↓reduceIte]
+  simp +decide only [hk, ↓reduceIte]
   simp only [valB, hb]
 
 theorem InvB.step_transpose {c : Cert} {W : Wts n} {sF s : State} {r : ℕ} {t0 : String} {m N : ℕ}
@@ -1383,7 +1364,7 @@ theorem InvB.step_transpose {c : Cert} {W : Wts n} {sF s : State} {r : ℕ} {t0 
     (by simp [addBw_prog, State.withTranspose]) i
   rw [hg]
   unfold vjpAt
-  simp (config := { decide := true }) only [hkl, ↓reduceIte]
+  simp +decide only [hkl, ↓reduceIte]
   have hB : ∀ j, valB ((s.withTranspose p d).addBw t (.g s.prog.instrs.length)) Ev x.out j = Ev j d :=
     fun j => by simp only [valB, hb]
   simp only [hB, hp, Option.getD_some]
@@ -1423,36 +1404,6 @@ theorem InvB.step {c : Cert} {W : Wts n} {sF s s' : State} {r : ℕ} {t0 : Strin
   | transpose h1 h2 h3 h4 h5 h6 => exact hi.step_transpose hnd hf hro hmr hr hx h1 h2 h3 h4 h5 h6
 
 /-! ### The backward pass and `compile` -/
-
-theorem eraseDups_length_le : ∀ (n : ℕ) (l : List String), l.length ≤ n → l.eraseDups.length ≤ l.length
-  | 0, l, h => by
-    obtain rfl := List.eq_nil_of_length_eq_zero (Nat.le_zero.1 h)
-    simp
-  | n + 1, [], _ => by simp
-  | n + 1, a :: as, h => by
-    rw [List.eraseDups_cons, List.length_cons, List.length_cons]
-    have h1 := List.length_filter_le (fun b => !b == a) as
-    have := eraseDups_length_le n (as.filter fun b => !b == a) (by
-      simp at h
-      omega)
-    omega
-
-theorem nodup_of_eraseDups : ∀ (n : ℕ) (l : List String), l.length ≤ n → l.eraseDups.length = l.length → l.Nodup
-  | 0, l, h, _ => by
-    obtain rfl := List.eq_nil_of_length_eq_zero (Nat.le_zero.1 h)
-    simp
-  | n + 1, [], _, _ => List.nodup_nil
-  | n + 1, a :: as, h, he => by
-    rw [List.eraseDups_cons, List.length_cons, List.length_cons] at he
-    have hh : as.length ≤ n := by simpa using h
-    have h1 := List.length_filter_le (fun b => !b == a) as
-    have h2 := eraseDups_length_le n (as.filter fun b => !b == a) (by omega)
-    have h3 : (as.filter fun b => !b == a).length = as.length := by omega
-    have h4 : as.filter (fun b => !b == a) = as := List.filter_eq_self.2 ((List.length_filter_eq_length_iff.1 h3))
-    rw [h4] at he
-    refine List.nodup_cons.2 ⟨fun hm => ?_, nodup_of_eraseDups n as hh (by omega)⟩
-    have := List.filter_eq_self.1 h4 a hm
-    simp at this
 
 /-- The rows `backwardPass` ends with: the forward rows, then the gradient rows. -/
 def rowsOf (s : State) : List Row :=
@@ -1554,34 +1505,47 @@ theorem backwardPass_wp (c : Cert) (hnd : (c.ops.map (·.out)).Nodup) {r : ℕ} 
   rw [h1] at hi
   exact InvB.step hnd hf hro (hi W) (by omega) hr hx ho
 
+/-- Every loss op is the readout (op `r`) or reads its output. -/
+def LossAt (c : Cert) (r : ℕ) : Prop :=
+  ∀ j x, c.ops[j]? = some x → x.loss = true → j = r ∨ ∃ g₀, c.ops[r]? = some g₀ ∧ x.ins = [g₀.out]
+
 theorem go_wp (c : Cert) (hnd : (c.ops.map (·.out)).Nodup) : Wp (compile.go c) (fun _ s' =>
-    ∃ sF r input s, InvF c c.ops.length sF ∧ sF.readout = some (r, input) ∧
-      (∀ {n : ℕ} (W : Wts n), InvB c W sF r input 0 s) ∧ s' = { s with prog.rows := rowsOf s }) {} := by
+    ∃ sF r input s, InvF c c.ops.length sF ∧ sF.readout = some (r, input) ∧ (∀ g ∈ c.ops, Guarded g) ∧
+      LossAt c r ∧ (∀ {n : ℕ} (W : Wts n), InvB c W sF r input 0 s) ∧ s' = { s with prog.rows := rowsOf s }) {} := by
   unfold compile.go
   rw [wp_bind]
-  refine (forwardPass_wp c hnd).mono fun _ sF hf => ?_
+  refine (forwardPass_wp c hnd).mono fun _ sF ⟨hf, hgd⟩ => ?_
   simp only [wp_bind, wp_get]
   cases hro : sF.readout with
   | none => exact wp_throw _ _ _
   | some ri =>
     obtain ⟨r, input⟩ := ri
     simp only [wp_bind, wp_ite, wp_throw]
-    refine ⟨fun _ => trivial, fun _ => ⟨fun _ => trivial, fun _ => ?_⟩⟩
-    exact (backwardPass_wp c hnd hf hro).mono fun _ s' ⟨s, hs, he⟩ => ⟨sF, r, input, s, hf, hro, hs, he⟩
+    refine ⟨fun _ => trivial, fun _ => ⟨fun _ => trivial, fun hall => ?_⟩⟩
+    have hloss : LossAt c r := by
+      intro j x hx hl
+      obtain ⟨g₀, hg₀, -⟩ := hf.readout r input hro
+      simp only [Bool.not_eq_true', Bool.not_eq_false] at hall
+      have hmem : j ∈ (c.ops.zipIdx.filter (·.1.loss)).map (·.2) :=
+        List.mem_map.2 ⟨(x, j), List.mem_filter.2 ⟨List.mem_zipIdx_iff_getElem?.2 hx, by simpa using hl⟩, rfl⟩
+      have := List.all_eq_true.1 hall j hmem
+      simp only [Bool.or_eq_true, beq_iff_eq, hx, Option.any_some, hg₀, Option.map_some, Option.getD_some,
+        beq_iff_eq] at this
+      exact this.imp id fun h => ⟨g₀, hg₀, h⟩
+    exact (backwardPass_wp c hnd hf hro).mono fun _ s' ⟨s, hs, he⟩ => ⟨sF, r, input, s, hf, hro, hgd, hloss, hs, he⟩
 
 theorem compile_spec {c : Cert} {p : Prog} (hc : compile c = .ok p) :
     (c.ops.map (·.out)).Nodup ∧ ∃ sF r input s, InvF c c.ops.length sF ∧ sF.readout = some (r, input) ∧
-      (∀ {n : ℕ} (W : Wts n), InvB c W sF r input 0 s) ∧ p = { s.prog with rows := rowsOf s } := by
+      (∀ g ∈ c.ops, Guarded g) ∧ LossAt c r ∧ (∀ {n : ℕ} (W : Wts n), InvB c W sF r input 0 s) ∧
+      p = { s.prog with rows := rowsOf s } := by
   unfold compile at hc
   by_cases h1 : (!c.streams.isEmpty) = true
   · simp [h1] at hc
     cases hc
-  by_cases h2 : ((List.map (fun x => x.out) c.ops).eraseDups.length != c.ops.length) = true
+  by_cases h2 : (!decide (c.ops.map (·.out)).Nodup) = true
   · simp [h1, h2] at hc
     cases hc
-  have hnd : (c.ops.map (·.out)).Nodup := by
-    refine nodup_of_eraseDups _ _ le_rfl ?_
-    simpa using h2
+  have hnd : (c.ops.map (·.out)).Nodup := by simpa using h2
   refine ⟨hnd, ?_⟩
   simp only [h1, h2] at hc
   cases hr : (compile.go c).run {} with
@@ -1590,7 +1554,7 @@ theorem compile_spec {c : Cert} {p : Prog} (hc : compile c = .ok p) :
     obtain ⟨⟨⟩, s'⟩ := v
     simp only [hr] at hc
     obtain rfl : s'.prog = p := Except.ok.inj hc
-    obtain ⟨sF, r, input, s, hf, hro, hs, he⟩ := go_wp c hnd _ _ hr
-    exact ⟨sF, r, input, s, hf, hro, hs, by rw [he]⟩
+    obtain ⟨sF, r, input, s, hf, hro, hgd, hloss, hs, he⟩ := go_wp c hnd _ _ hr
+    exact ⟨sF, r, input, s, hf, hro, hgd, hloss, hs, by rw [he]⟩
 
 end TensorEngine.Core.Netsor
