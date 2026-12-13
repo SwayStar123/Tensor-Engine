@@ -1,5 +1,6 @@
 import Mathlib.Analysis.Calculus.ParametricIntegral
 import Mathlib.Analysis.SpecialFunctions.Sigmoid
+import TensorEngine.Proofs.Programs.General.X.MlpTanh
 import TensorEngine.Proofs.TP4bLimits.Dichotomy.Outcomes
 
 open MeasureTheory ProbabilityTheory Filter Topology

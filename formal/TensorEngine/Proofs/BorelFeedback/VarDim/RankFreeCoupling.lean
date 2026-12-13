@@ -16,36 +16,10 @@ variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K k : ℕ}
 abbrev MatrixRate (F : Filter (PosProfile C)) (A : ∀ n : PosProfile C, Set (Draw M n)) :=
   Rate F (fun n => matsLaw M (Width n) (A n))
 
-lemma matrixRate_subset {A B : ∀ n : PosProfile C, Set (Draw M n)}
-    (h : ∀ n, A n ⊆ B n) (hB : MatrixRate F B) : MatrixRate F A := by
-  intro s
-  obtain ⟨A,hA,ht⟩ := hB s
-  exact ⟨A,hA,ht.mono fun n hn => (measure_mono (h n)).trans hn⟩
-
-lemma matrixRate_union {A B : ∀ n : PosProfile C, Set (Draw M n)}
-    (hA : MatrixRate F A) (hB : MatrixRate F B) : MatrixRate F (fun n => A n ∪ B n) := by
-  intro s
-  obtain ⟨a,ha,hA⟩ := hA s
-  obtain ⟨b,hb,hB⟩ := hB s
-  refine ⟨a+b,ENNReal.add_ne_top.2 ⟨ha,hb⟩,?_⟩
-  filter_upwards [hA,hB] with n h₁ h₂
-  exact (measure_union_le _ _).trans ((add_le_add h₁ h₂).trans_eq ENNReal.add_div.symm)
-
-lemma matrixRate_biUnion {ι : Type*} (I : Finset ι)
-    (A : ι → ∀ n : PosProfile C, Set (Draw M n))
-    (h : ∀ i ∈ I, MatrixRate F (A i)) : MatrixRate F (fun n => ⋃ i ∈ I, A i n) := by
-  induction I using Finset.induction_on with
-  | empty => exact fun _ => ⟨0,by simp,Eventually.of_forall fun _ => by simp⟩
-  | @insert i I hi ih =>
-    simpa only [Finset.set_biUnion_insert] using matrixRate_union (h i (mem_insert_self _ _))
-      (ih fun a ha => h a (mem_insert_of_mem ha))
-
 /-- Outside an eventual deterministic profile condition, the event costs zero asymptotically. -/
 lemma matrixRate_profile_exception (S : Set (PosProfile C)) (hS : S ∈ F) :
     MatrixRate (M := M) F (fun n => {W | n ∉ S}) := by
-  intro s
-  have hS' : ∀ᶠ n in F, n ∈ S := hS
-  exact ⟨0,by simp,hS'.mono fun n hn => by simp [hn]⟩
+  exact Rate.FilterRate.of_eventually ((show ∀ᶠ n in F, n ∈ S from hS).mono fun n hn => by simp [hn])
 
 /-- Two width quotients are the complete normalization budget for the RMS comparison. -/
 def RMSProfileBounds (P : Program C M L) (v : Convention) (F : Filter (PosProfile C)) (K : ℕ) : Prop :=
@@ -152,6 +126,7 @@ lemma frozen_coupling_rows_succ {c₀ : C} {f : Row K × Row L → ℝ}
       64*((n.1 (P.inputClass k) : ℝ)+n.1 (P.outputClass k))*∑ j, u j^2}
   let B := 64*(1+R)*Q
   have hB : 0 ≤ B := by dsimp [B]; positivity
+  have hI := rateClosed_profile F
   intro c ε hε
   by_cases hc : P.outputClass k = c
   · let δ := ε/(2*(1+B))
@@ -161,7 +136,7 @@ lemma frozen_coupling_rows_succ {c₀ : C} {f : Row K × Row L → ℝ}
         P.freeze p k ((P.frozen p).run v n k W i)
     have hGate := frozen_gate_error_rate h hSc hl hk hRows hScalars δ hδ
     have hOp : MatrixRate F (fun n => (S n)ᶜ) := activeMatrix_norm_tail (P := P) k
-    apply matrixRate_subset _ (matrixRate_union (matrixRate_union (matrixRate_union
+    apply hI.subset _ (hI.union (hI.union (hI.union
       (hRows c (ε/2) (half_pos hε)) hGate) hOp) (matrixRate_profile_exception T hT))
     intro n W hBig
     by_contra hno
@@ -225,7 +200,7 @@ lemma frozen_coupling_rows_succ {c₀ : C} {f : Row K × Row L → ℝ}
         (P.run v n (k+1) W i (Fin.last k) - (P.frozen p).run v n (k+1) W i (Fin.last k))^2) ≤ ε/2 :=
       hL.trans hU
     linarith
-  · apply matrixRate_subset _ (hRows c ε hε)
+  · apply hI.subset _ (hRows c ε hε)
     intro n W hBig
     have h := coupledRowError_succ (k := k) (P := P) (p := p) (v := v) c n W
     rw [if_neg hc,add_zero] at h

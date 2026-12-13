@@ -268,11 +268,11 @@ theorem vardim_controlled_as_poly_profiles_identity_holds : vardim_controlled_as
 
 theorem vardim_borel_gaussian_forward_rate_identity_holds : vardim_borel_gaussian_forward_rate_identity :=
   ⟨fun I S φ _ _ _ hf hφm hφ => I.forward_limit_of_class S φ
-      (fun _ _ hA hr hf => TPCor.polynomial_comp_of_growth hf hA hr) hf hφm
+      (fun _ _ hA hr hf => TPCor.polynomial_comp_of_growth hf hA hr) hf hφm (Or.inl fun _ _ h => h)
       (Programs.Measurable.polyClass (VardimReal.Forward.measurable_rowGate _ (I.encoded_measProgram S φ hφm)))
       (fun _ => Programs.Measurable.PolyBounded.const 0) (fun _ => Programs.Measurable.PolyBounded.const 1) hφ,
     fun I S φ _ _ _ hf hφm hφ => I.forward_limit_of_class S φ
-      (fun _ _ hA hr hf => TPCor.controlled_comp_of_growth hf hA hr) hf hφm
+      (fun _ _ hA hr hf => Programs.Measurable.Controlled.comp_growth hf hA hr) hf hφm (Or.inr fun _ _ h => h)
       (Programs.Measurable.ctrlClass (fun _ _ _ => rfl)
         (VardimReal.Forward.measurable_rowGate _ (I.encoded_measProgram S φ hφm)))
       (fun _ => Programs.Measurable.controlled_const 0) (fun _ => Programs.Measurable.controlled_const 1) hφ⟩

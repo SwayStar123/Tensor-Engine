@@ -1,6 +1,5 @@
 import Mathlib.Probability.ProductMeasure
 import TensorEngine.Proofs.Blocks.RectangularTranspose
-import TensorEngine.Proofs.BorelFeedback.VarDim.Model
 import TensorEngine.Proofs.VardimRate.BorelBox
 
 open Set Filter MeasureTheory ProbabilityTheory

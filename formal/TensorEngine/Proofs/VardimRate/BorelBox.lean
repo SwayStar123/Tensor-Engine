@@ -7,8 +7,7 @@
    with the profile (`moving_local_rate`). Finitely many such neighbourhoods cover the compact set of normalised ratios
    of `Balanced` profiles (`vardim_borel_balanced_rate`). Corollaries: a.s. tracking on summable box schedules, and
    along n_c / w → ρ_c convergence in probability and, if Σ w⁻ˢ < ∞, almost surely (`vardim_borel_ratio_tendsto`). -/
-import TensorEngine.Proofs.VardimRate.BalancedTracking
-import TensorEngine.Proofs.VardimRate.BorelLocal
+import TensorEngine.Proofs.VardimRate.Borel
 
 open MeasureTheory Filter Finset
 open scoped ENNReal Topology
@@ -21,62 +20,33 @@ open Programs Programs.Measurable VardimRate
 
 variable {C : Type} [Fintype C] [Nonempty C]
 
-/-- Ratios with every coordinate ≥ 1 and one equal to 1 are their own minimum normalisation. -/
-lemma normalise_eq {r : C → ℝ} (h1 : ∀ c, 1 ≤ r c) (h2 : ∃ c, r c = 1) : normalise r = r := by
-  obtain ⟨c, hc⟩ := h2
-  have h : univ.inf' univ_nonempty r = 1 := le_antisymm (hc ▸ inf'_le _ (mem_univ c)) (le_inf' _ _ fun b _ => h1 b)
-  funext b
-  show r b / univ.inf' univ_nonempty r = r b
-  rw [h, div_one]
-
-/-- ρ / min ρ has every coordinate ≥ 1 and one equal to 1. -/
-lemma normalise_normal {ρ : C → ℝ} (hρ : ∀ c, 0 < ρ c) : (∀ c, 1 ≤ normalise ρ c) ∧ ∃ c, normalise ρ c = 1 := by
-  obtain ⟨c, -, hc⟩ := exists_mem_eq_inf' univ_nonempty ρ
-  refine ⟨fun b => (one_le_div (inf'_pos hρ)).2 (inf'_le _ (mem_univ b)), c, ?_⟩
-  show ρ c / univ.inf' univ_nonempty ρ = 1
-  rw [hc, div_self (hρ c).ne']
-
-lemma minimumRatios_eq (n : C → ℕ) : minimumRatios n = normalise fun c => (n c : ℝ) := by
-  funext c
-  show (n c : ℝ) / (minDim n : ℕ) = (n c : ℝ) / univ.inf' univ_nonempty fun c => (n c : ℝ)
-  rw [minDim, apply_inf'_eq_inf'_comp univ_nonempty (Nat.cast : ℕ → ℝ) fun x y => Nat.cast_min x y]
-  rfl
-
-lemma minimumRatios_normal {n : C → ℕ} (hn : ∀ c, 0 < n c) :
-    (∀ c, 1 ≤ minimumRatios n c) ∧ ∃ c, minimumRatios n c = 1 := by
-  rw [minimumRatios_eq]
-  exact normalise_normal fun c => Nat.cast_pos.2 (hn c)
-
-lemma normalise_div {v : C → ℝ} {κ : ℝ} (hκ : 0 < κ) : normalise (fun b => v b / κ) = normalise v := by
-  have h : univ.inf' univ_nonempty (fun b => v b / κ) = univ.inf' univ_nonempty v / κ :=
-    (apply_inf'_eq_inf'_comp univ_nonempty (· / κ) fun x y => (min_div_div_right hκ.le x y).symm).symm
-  funext b
-  show v b / κ / univ.inf' univ_nonempty (fun b => v b / κ) = v b / univ.inf' univ_nonempty v
-  rw [h, div_div_div_cancel_right₀ hκ.ne']
-
-lemma continuousAt_normalise {ρ : C → ℝ} (hρ : ∀ b, 0 < ρ b) : ContinuousAt normalise ρ :=
-  continuousAt_pi.2 fun b => (continuous_apply b).continuousAt.div
-    (ContinuousAt.finset_inf'_apply univ_nonempty fun c _ => (continuous_apply c).continuousAt) (inf'_pos hρ).ne'
-
-/-- The profiles ⌈j r⌉ have minimum j and ratios → r: they reach every neighbourhood of a normalised r at every
-    minimum width. -/
-lemma exists_profile_near {r : C → ℝ} (h1 : ∀ c, 1 ≤ r c) (h2 : ∃ c, r c = 1) {V : Set (C → ℝ)} (hV : V ∈ 𝓝 r)
-    (M : ℕ) : ∃ n : C → ℕ, (∀ c, 0 < n c) ∧ minimumRatios n ∈ V ∧ M ≤ minDim n := by
-  obtain ⟨c₀, hc₀⟩ := h2
-  let n (j : ℕ) (c : C) : ℕ := ⌈r c * j⌉₊
-  have hle (j : ℕ) (c : C) : j ≤ n j c := by
-    have : (j : ℝ) ≤ r c * j := le_mul_of_one_le_left (Nat.cast_nonneg j) (h1 c)
-    exact_mod_cast this.trans (Nat.le_ceil _)
-  have hmin (j : ℕ) : minDim (n j) = j :=
-    le_antisymm ((minDim_le (n j) c₀).trans_eq (by simp [n, hc₀])) ((le_inf'_iff _ _).2 fun c _ => hle j c)
-  have hr : Tendsto (fun j : ℕ => minimumRatios (n j)) atTop (𝓝 r) := tendsto_pi_nhds.2 fun c =>
-    ((tendsto_nat_ceil_mul_div_atTop (zero_le_one.trans (h1 c))).comp tendsto_natCast_atTop_atTop).congr fun j => by
-      rw [Function.comp_apply, minimumRatios, hmin]
-  obtain ⟨j, hjV, hj⟩ := ((hr.eventually hV).and (eventually_ge_atTop (max M 1))).exists
-  have hj1 : 1 ≤ j := (le_max_right M 1).trans hj
-  exact ⟨n j, fun c => hj1.trans (hle j c), hjV, (hmin j).symm ▸ (le_max_left M 1).trans hj⟩
-
 variable [DecidableEq C] (S : Spec C) {T : ℕ}
+
+variable {ρ : C → ℝ} (hρ : ∀ c, 0 < ρ c)
+include hρ in
+/-- **The local VarDim theorem, Borel class 𝒫**: for a moment-free program (gates ignore their moment argument) with
+    Borel polynomially bounded gates and any transposes, a Borel polynomially bounded test ψ, ratios ρ > 0, ε > 0 and
+    every s, there are a neighbourhood U of ρ / min ρ and K ≥ 0 with P(|(1/n_c) Σ_i ψ(Z_i) − realLimit ρ ψ_c| ≥ ε)
+    ≤ K (min n)⁻ˢ at every positive profile n whose minimum-normalised ratios n / min n lie in U. -/
+theorem vardim_borel_local_rate (P : MeasProgram S T)
+    (hφ : ∀ k < T, PolyBounded fun u : Fin k → ℝ => S.σ k * S.φ k 0 u) (c : C) {ψ : (Fin T → ℝ) → ℝ}
+    (hψm : Measurable ψ) (hψ : PolyBounded ψ) {ε : ℝ} (hε : 0 < ε) (s : ℕ) :
+    ∃ U ∈ 𝓝 (normalise ρ), ∃ K : ℝ, 0 ≤ K ∧ ∀ n : C → ℕ, (∀ b, 0 < n b) →
+      minimumRatios n ∈ U → law S n {W | ε ≤ |executedAverage S n c ψ W - S.realLimit ρ c ψ|}
+        ≤ ENNReal.ofReal (K * (minDim n : ℝ) ^ (-(s : ℤ))) := by
+  have hρ' (b : C) : 0 < normalise ρ b := div_pos (hρ b) (inf'_pos hρ)
+  have hg := rowGate_mem S (fun _ => PolyBounded.const 0) (fun hf r hr => hf.comp r hr) hφ
+  have hT := polyClass (mat := S.mat) (tr := S.tr) (σ := fun a => localScale S (normalise ρ) (cls S.mat S.tr a))
+    (θ := localTheta S S.tr (normalise ρ)) (measurable_rowGate S P)
+    hg
+  obtain ⟨K, hK, h⟩ := vardimDesign_rate (fun _ _ => rfl) P (localScale_pos hρ') (localLimits hρ')
+    c hψm (.inl ⟨hg,hψ.comp _ (norm_classTest_arg_le S c)⟩) hε s
+  rw [integral_limLaw_eq_realLimit S (fun _ _ => rfl) P hρ' hT c hψm, realLimit_normalise S hρ] at h
+  obtain ⟨U, hU, hsub⟩ := mem_comap.1 h
+  refine ⟨U, hU, K.toReal, ENNReal.toReal_nonneg, fun n hn hnU => (@hsub ⟨n, hn⟩ hnU).trans_eq ?_⟩
+  have hn0 : (0 : ℝ) < minDim n := Nat.cast_pos.2 (minDim_pos hn)
+  rw [zpow_neg, zpow_natCast, ← div_eq_mul_inv, ENNReal.ofReal_div_of_pos (pow_pos hn0 s),
+    ENNReal.ofReal_toReal hK, ENNReal.ofReal_pow hn0.le, ENNReal.ofReal_natCast]
 
 /-- Two order-one tails, on ratio sets U and U', at profiles of every minimum width with ratios in both: one draw
     tracks both centres, so they are within 2ε. -/
