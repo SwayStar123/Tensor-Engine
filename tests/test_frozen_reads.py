@@ -19,8 +19,8 @@ FIXED_POINT = "previous-solve fixed point"
 
 
 def _statement(d) -> str:
-    """The text of the derivation's one previous-solve fixed point statement."""
-    (statement,) = {s.statement for s in d.stated if s.name == FIXED_POINT}
+    """The line of the derivation's one previous-solve fixed point statement, with its reasons."""
+    (statement,) = {s.line for s in d.stated if s.name == FIXED_POINT}
     return statement
 
 
