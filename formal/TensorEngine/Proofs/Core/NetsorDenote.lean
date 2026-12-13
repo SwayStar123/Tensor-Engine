@@ -171,11 +171,10 @@ theorem Prog.localRegAt_rowMap (hℓ : Continuous fun q : Fin μ.dOut → ℝ =>
 
 theorem Prog.measurable_rowMap (hℓ : Continuous fun q : Fin μ.dOut → ℝ => μ.loss q) (e : Expr) {a k : ℕ} :
     Measurable (Function.uncurry fun (m : Fin a → ℝ) (u : Fin k → ℝ) => p.rowMap μ e m u) := by
-  have h := Expr.measurable_eval μ.κ (g := fun j (x : (Fin a → ℝ) × (Fin k → ℝ)) => coord x.2 (p.gStage μ j))
+  exact Expr.measurable_eval μ.κ (g := fun j (x : (Fin a → ℝ) × (Fin k → ℝ)) => coord x.2 (p.gStage μ j))
     (v := fun i x => coord x.2 i) (s := fun x => p.seedAt μ x.1 x.2)
     (fun _ => (continuous_coord _).measurable.comp measurable_snd)
     (fun _ => (continuous_coord _).measurable.comp measurable_snd) (Prog.continuous_seedAt hℓ).measurable e
-  exact h
 
 variable (p μ)
 
@@ -210,8 +209,8 @@ theorem Prog.classALoc (hℓ : Continuous fun q : Fin μ.dOut → ℝ => μ.loss
       exact h'.elim False.elim hξ
     · exact localRegAt_const _ _ _
 
-/-- **The master theorem for a compiled program**: under the pivot premise, every row's mean square at the horizon
-    converges, at rate ideal `I`, to its limit's. -/
+/-- **The master theorem for a compiled program**: under the pivot premise, `NoKink` and continuity of ℓ' (`μ.loss`),
+    every row's mean square at the horizon converges, at rate ideal `I`, to its limit's. -/
 theorem Prog.rows_converge {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s)
     (hℓ : Continuous fun q : Fin μ.dOut → ℝ => μ.loss q) (hk : p.NoKink μ)
     (hP : (p.denote μ).pivots I (p.denote μ).K) {r : Row} (hr : r ∈ p.rows) :
@@ -219,7 +218,7 @@ theorem Prog.rows_converge {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : R
       (fun n W => (∑ i, p.rowMap μ r.expr (fun b : Fin ((p.denote μ).K + 1) => (p.denote μ).moment (p.denote μ).K b n W)
         ((p.denote μ).rows (p.denote μ).K n W i) ^ 2) / n)
       (∫ ξ, p.rowMap μ r.expr (fun b : Fin ((p.denote μ).K + 1) => (p.denote μ).mstar b)
-        ((p.denote μ).row (p.denote μ).K ξ) ^ 2 ∂        (stdPi (p.denote μ).K)) := by
+        ((p.denote μ).row (p.denote μ).K ξ) ^ 2 ∂(stdPi (p.denote μ).K)) := by
   obtain ⟨_, h⟩ := master hI (p.denote μ) (p.classALoc μ hℓ hk) le_rfl hP
   unfold Prog.NoKink at hk
   have hreg : LocalRegAt (fun (m : Fin ((p.denote μ).K + 1) → ℝ) (u : Fin (p.denote μ).K → ℝ) =>

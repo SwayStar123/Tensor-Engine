@@ -2,8 +2,9 @@
    program (O34, `docs/research/limits_from_master.md`): square Gaussian matrices in the 1/√n gauge, Gaussian initial
    vectors (a selected column, a drawn bias, the readout's rows), entrywise maps from the `Ops` catalogue, and the μP
    readout as moments whose loss gradient seeds the backward pass. The program's rows are every width tensor in the
-   O(1) gauge (forward at n^0, backward at n^(readout's σ)). Refuses whatever is outside. Trusted: the bound graph
-   (its `law` field included). Soundness: `Proofs/Core/Netsor.lean`. Lean core only. -/
+   O(1) gauge (forward at n^0, backward at n^(the readout's gauge)). Refuses whatever is outside. Trusted: the bound
+   graph, its `law` (gaussian or zero) and `square` fields included. Soundness: `Proofs/Core/NetsorSound.lean`, the
+   denotation `Proofs/Core/NetsorDenote.lean`. Lean core only. -/
 import TensorEngine.Core.CertData
 
 namespace TensorEngine.Core.Netsor
@@ -144,11 +145,15 @@ def forwardAct (g : GOp) : M Unit := do
     throw s!"{g.out}: activation {Protocol.str g.fields "fn" ""} outside the catalogue"
   setFw g.out (.act k (← fwOf (← single g)))
 
-/-- A bias op (parameter `p`, input `t`, fan-out exponent `fout`). -/
+/-- A bias op (parameter `p`, input `t`, fan-out exponent `fout`): identity if its law is zero, drawn if Gaussian. -/
 def forwardBias (c : Cert) (g : GOp) (p t : String) (fout : Rat) : M Unit := do
+  let law := Protocol.str g.fields "law" "-"
   if (← get).readout.any fun (r, _) => (c.ops[r]?).any (·.out == t) then
-    return    -- the readout's bias: ℓ' is any continuous function of the shifted readout
-  if !(varOf c "sigma" p).isSome then return ← setFw g.out (← fwOf t)    -- zero at init
+    -- the readout's bias: ℓ' is any continuous function of the shifted readout, none of a random shift
+    if law != "zero" then throw s!"{g.out}: a drawn readout bias"
+    return
+  if law == "zero" then return ← setFw g.out (← fwOf t)
+  if law != "gaussian" then throw s!"{g.out}: {p}'s init law {law} is outside the program"
   if fout != 1 || (← gauge c g p) != 0 then throw s!"{g.out}: a bias off the O(1) gauge"
   setFw g.out (.add (← fwOf t) (.mul (.c (← const p)) (.v (← vec p))))
 
@@ -158,8 +163,9 @@ def forwardInput (c : Cert) (g : GOp) (p : String) : M Unit := do
   if (← gauge c g p) != 0 then throw s!"{g.out}: an input layer off the O(1) gauge"
   setFw g.out (.mul (.c (← const p)) (.v (← vec p)))
 
-/-- A square matrix: a G-var of the program. -/
+/-- A square matrix (`square` = 1: its fan-in and fan-out are one width): a G-var of the program. -/
 def forwardSquare (c : Cert) (g : GOp) (p t : String) : M Unit := do
+  if Protocol.str g.fields "square" "0" != "1" then throw s!"{p} is not square"
   if (← gauge c g p) != -1/2 then throw s!"{g.out}: a square matrix off the 1/√n gauge"
   setFw g.out (← instr (← mat p) false (← const p) (← fwOf t))
 
@@ -182,8 +188,8 @@ def forward (c : Cert) (j : Nat) (g : GOp) : M Unit := do
     if Protocol.str g.fields "transpose" "0" != "0" then throw s!"{g.out}: a transposed (tied) use"
     let fin ← size c g "pin"
     let fout ← size c g "pout"
-    if (varOf c "sigma" p).isSome && Protocol.str g.fields "law" "-" != "gaussian" then
-      throw s!"{g.out}: {p} is not a Gaussian draw"
+    if kind == "linear" && Protocol.str g.fields "law" "-" != "gaussian" then
+      throw s!"{g.out}: {p}'s init law {Protocol.str g.fields "law" "-"} is outside the program"
     let t ← single g
     if kind == "bias" then return ← forwardBias c g p t fout
     if fin == 0 && fout == 1 then forwardInput c g p
@@ -237,6 +243,7 @@ where
     forwardPass c
     let some (r, input) := (← get).readout | throw "no readout"
     let losses := (c.ops.zipIdx.filter (·.1.loss)).map (·.2)
+    if losses.isEmpty then throw "no loss"
     if !losses.all fun l => l == r || (c.ops[l]?).any (·.ins == [((c.ops[r]?).map (·.out)).getD ""]) then
       throw "a loss input other than the readout or its bias"
     backwardPass c r input

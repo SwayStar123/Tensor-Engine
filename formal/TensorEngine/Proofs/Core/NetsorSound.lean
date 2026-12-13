@@ -1,9 +1,9 @@
 /- `compile`'s soundness: the denoted program's rows are the bound graph's init forward and backward passes as `Ops`
-   executes them at x*. Every compiled tensor's row solves its op's equation, each weight scaled by its base constant
-   times n^(its gauge at x*), and every gradient row (scaled by n^-ρ, ρ the readout's gauge) is the sum of its
-   consumers' VJPs, seeded by the loss gradient ℓ' at the readout. The weights are the program's draw: a square matrix
-   its block, an input layer's selected column, a drawn bias and the readout's rows its initial vectors. These
-   equations determine the pass op by op, so the rows are the executed model's. -/
+   executes them at x*, for one example and one width n for every size. Every compiled tensor's row solves its op's
+   equation, each weight scaled by its base constant times n^(its gauge at x*), and every gradient row (scaled by
+   n^-ρ, ρ the readout's gauge) is the sum of its consumers' VJPs, seeded by the loss gradient ℓ' at the readout. The
+   weights are the program's draw: a square matrix its block, an input layer's selected column, a gaussian bias and
+   the readout's rows its initial vectors. The bound graph's `law` and `square` fields are trusted, not checked. -/
 import TensorEngine.Proofs.Core.NetsorCompile
 
 open TensorEngine.Programs TensorEngine.Programs.GenX.ParamControlled
@@ -44,8 +44,10 @@ def gaugeAt (g : GOp) (q : String) : ℚ := (gauge c g q).toOption.getD 0
 /-- Op `g`'s weight scale at width n: its base constant times n^(its gauge). -/
 def Prog.weight (n : ℕ) (g : GOp) (q : String) : ℝ := μ.κ (p.params.idxOf q) * (n : ℝ) ^ ((gaugeAt c g q : ℚ) : ℝ)
 
-/-- The kind of op `g` and its size exponent `key` (`size`), `-1` where it is undefined. -/
+/-- The kind of op `g`. -/
 def kindOf (g : GOp) : String := Protocol.str g.fields "kind" ""
+
+/-- Op `g`'s size exponent `key` (`size`), `-1` where it is undefined. -/
 def sizeAt (g : GOp) (key : String) : ℚ := (size c g key).toOption.getD (-1)
 
 /-- The readout `g` (parameter `q`) reading `t`: its outputs y = `Ops.linear` of its rows. -/
@@ -58,7 +60,7 @@ def Prog.Forward (g : GOp) (t q : String) (i : Fin n) : Prop :=
   | "act" => ∀ k, Kernel.ofName (Protocol.str g.fields "fn" "") = some k →
     p.val μ W g.out false i = k.fn (p.val μ W t false i)
   | "bias" => p.val μ W g.out false i = Ops.biasAdd (p.val μ W t false i)
-      (if (varOf c "sigma" q).isSome then p.weight c μ n g q * p.vector μ W q i else 0)
+      (if Protocol.str g.fields "law" "-" = "gaussian" then p.weight c μ n g q * p.vector μ W q i else 0)
   | "linear" =>
     if sizeAt c g "pin" = 0 then p.val μ W g.out false i = p.weight c μ n g q * p.vector μ W q i
     else p.val μ W g.out false i = Ops.linear (p.weight c μ n g q) (p.square μ W q) (p.val μ W t false) i
@@ -107,7 +109,7 @@ theorem Prog.exec_stage {a : ℕ} (ha : a < (p.denote μ).K) (i : Fin n) :
         ((p.denote μ).rows a n W j) := by
     funext j
     unfold GenX.xin
-    rw [dif_pos le_rfl]
+    rw [dite_eq_left le_rfl]
     rfl
   rw [hx]
   split_ifs <;> rfl
@@ -140,7 +142,7 @@ theorem momF_restrict {ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) �
   | _ b ih =>
     intro hb
     unfold GenX.momF
-    rw [dif_pos hb, dif_pos (hb.trans h)]
+    rw [dite_eq_left hb, dite_eq_left (hb.trans h)]
     congr 1
     refine Finset.sum_congr rfl fun i _ => ?_
     congr 1
@@ -153,7 +155,7 @@ theorem Prog.coord_rows (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices �
   have h := congrFun (congrFun (GenX.gvarsT_restrictD (p.denote μ).mat (p.denote μ).tr
     (GenX.xM (p.denote μ).σ (p.denote μ).φ (p.denote μ).ψ) ha W) i) ⟨x, hx⟩
   unfold coord
-  rw [dif_pos hx, dif_pos (hx.trans_le ha)]
+  rw [dite_eq_left hx, dite_eq_left (hx.trans_le ha)]
   exact h.symm
 
 theorem Prog.coord_moment (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) {a : ℕ}
@@ -161,7 +163,7 @@ theorem Prog.coord_moment (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices
     coord (fun b : Fin a => (p.denote μ).moment a b n W) x =
       coord (fun b : Fin ((p.denote μ).K + 1) => (p.denote μ).moment (p.denote μ).K b n W) x := by
   unfold coord
-  rw [dif_pos hx, dif_pos (by omega)]
+  rw [dite_eq_left hx, dite_eq_left (by omega)]
   show GenX.momF _ ((p.denote μ).rows a n W) x = GenX.momF _ ((p.denote μ).rows (p.denote μ).K n W) x
   rw [← momF_restrict ha _ x hx.le]
   congr 1
@@ -191,7 +193,10 @@ theorem Prog.rowMap_stage (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices
   · exact Prog.coord_rows p μ W ha i (lt_of_lt_of_le hx hv)
   · have := hs hsd
     refine Prog.seedAt_congr p μ _ _ _ _ (fun r hr => ?_) (fun r hr => ?_)
-    · exact Prog.coord_moment p μ W ha (by unfold Prog.yStage Prog.vectors; unfold Prog.vectors at this; omega)
+    · refine Prog.coord_moment p μ W ha ?_
+      unfold Prog.yStage Prog.vectors
+      unfold Prog.vectors at this
+      omega
     · exact Prog.coord_rows p μ W ha i (by unfold Prog.vectors at this; omega)
 
 /-- The compiled program's instructions and readout, as the semantic lemmas read them: the forward ones
@@ -232,11 +237,11 @@ theorem Prog.ev_g (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n �
     by_cases hkF : k < p.forward
     · have hn : ¬ p.forward ≤ k := by omega
       simp only [hkF, ite_true, hn, decide_false] at hk ⊢
-      rw [if_neg (by omega), if_pos (by omega), Nat.add_sub_cancel_left]
+      rw [ite_eq_right (by omega), ite_eq_left (by omega), Nat.add_sub_cancel_left]
       exact hk
     · have hy : p.forward ≤ k := by omega
       simp only [hkF, ite_false, hy, decide_true] at hk ⊢
-      rw [if_neg (by omega), if_neg (by omega), if_neg (by omega),
+      rw [ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega),
         show p.vecs.length + μ.dOut + μ.dOut + k - (p.vecs.length + μ.dOut) - μ.dOut = k by omega]
       exact hk
   have htr : (p.denote μ).tr (p.gStage μ k) = decide (p.forward ≤ k) := by
@@ -258,16 +263,16 @@ theorem Prog.ev_g (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n �
     · intro j' hj'
       unfold Prog.gStage
       by_cases hkF : k < p.forward
-      · rw [if_pos hkF, if_pos (by omega)]
+      · rw [ite_eq_left hkF, ite_eq_left (by omega)]
         omega
-      · rw [if_neg hkF]
+      · rw [ite_eq_right hkF]
         split_ifs <;> unfold Prog.vectors <;> omega
     · unfold Prog.gStage Prog.vectors
       split_ifs <;> omega
     · intro hs
       have : p.forward ≤ k := by simpa using hs
       unfold Prog.gStage Prog.vectors
-      rw [if_neg (by omega)]
+      rw [ite_eq_right (by omega)]
       omega
   rw [hev, Prog.exec_stage p μ W haK i, htr, hmat, hσ]
   simp only [hφ, hrow]
@@ -289,7 +294,7 @@ theorem find_rows (l : List (String × Expr)) (b : Bool) (t : String) :
       simp
     · have h1 : (u == t) = false := by simpa using Ne.symm hu
       have h2 : (t == u) = false := by simpa using hu
-      simp [List.find?_cons, List.lookup, h1, h2, ih]
+      simp [List.lookup, h1, h2, ih]
 
 theorem find_rows_ne (l : List (String × Expr)) {b b' : Bool} (hb : b ≠ b') (t : String) :
     (l.map fun (u, e) => Row.mk u b e).find? (fun r => r.tensor == t && r.backward == b') = none := by
@@ -297,7 +302,7 @@ theorem find_rows_ne (l : List (String × Expr)) {b b' : Bool} (hb : b ≠ b') (
   | nil => simp
   | cons a l ih =>
     obtain ⟨u, e⟩ := a
-    simp [List.find?_cons, hb, ih]
+    simp [hb, ih]
 
 theorem any_rows (l : List (String × Expr)) (b : Bool) (t : String) :
     ((l.map fun (u, e) => Row.mk u b e).any fun r => r.tensor == t && r.backward == b) = (l.lookup t).isSome := by
@@ -379,10 +384,10 @@ theorem Prog.modelB (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n
     unfold Prog.matrices
     omega
   show p.ev μ W (.g k) i = _
-  rw [Prog.ev_g p μ W hg (by simpa [hF] using hk) hm' (by simpa [hF] using hb), if_pos hF]
+  rw [Prog.ev_g p μ W hg (by simpa [hF] using hk) hm' (by simpa [hF] using hb), ite_eq_left hF]
   congr 1
   funext a b
-  simp [Prog.wts, blk, dif_pos hm']
+  simp [Prog.wts, blk, dite_eq_left hm']
 
 /-- Some weights, to read facts that do not depend on them. -/
 def Wts.zero (n : ℕ) : Wts n := ⟨fun _ => 0, 0, fun _ _ _ => 0⟩
@@ -425,10 +430,10 @@ theorem Prog.moment_y (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ)
     unfold Prog.yStage Prog.horizon Prog.vectors
     omega
   unfold coord
-  rw [dif_pos (by omega)]
+  rw [dite_eq_left (by omega)]
   show GenX.momF (p.denote μ).ψ ((p.denote μ).rows (p.denote μ).K n W) (p.yStage μ r') = _
   unfold GenX.momF
-  rw [dif_pos hb.le]
+  rw [dite_eq_left hb.le]
   congr 1
   refine Finset.sum_congr rfl fun j _ => ?_
   have hψ : ∀ (m u : Fin (p.yStage μ r') → ℝ), (p.denote μ).ψ (p.yStage μ r') m u =
@@ -439,7 +444,7 @@ theorem Prog.moment_y (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ)
       omega
     show (if p.vectors μ + p.forward ≤ p.yStage μ r' ∧ p.yStage μ r' < p.vectors μ + p.forward + μ.dOut then
       coord u (p.vecs.length + (p.yStage μ r' - p.vectors μ - p.forward)) * p.rowMap μ p.readout m u else 0) = _
-    rw [if_pos (by unfold Prog.yStage; omega), h1]
+    rw [ite_eq_left (by unfold Prog.yStage; omega), h1]
   have hU : (fun c : Fin (p.yStage μ r') => (p.denote μ).rows (p.denote μ).K n W j (Fin.castLE hb.le c)) =
       (p.denote μ).rows (p.yStage μ r') n W j :=
     congrFun (GenX.gvarsT_restrictD (p.denote μ).mat (p.denote μ).tr
@@ -458,7 +463,7 @@ theorem Prog.moment_y (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ)
     refine Prog.rowMap_stage p μ W hb.le j hg.readout ?_ ?_ (fun h => by cases h)
     · intro j' hj'
       unfold Prog.gStage Prog.yStage Prog.vectors
-      rw [if_pos hj']
+      rw [ite_eq_left hj']
       omega
     · unfold Prog.yStage Prog.vectors
       omega
@@ -496,7 +501,7 @@ theorem Prog.readout_vjp (c : Cert) (p : Prog) (μ : Model) {n : ℕ} (W : Idx (
     unfold Prog.readoutAt
     rw [Ops.linear_apply, hw]
     have : ∀ j, p.val μ W t false j = p.ev μ W p.readout j := fun j => by
-      rw [Prog.val_eq p μ W s hr, if_neg (by decide), hfw]
+      rw [Prog.val_eq p μ W s hr, ite_eq_right (by decide), hfw]
     simp only [this]
     unfold Prog.readRows
     ring
@@ -566,7 +571,7 @@ theorem Prog.vjp_eq (c : Cert) (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.mat
       simp only [Prog.square, Prog.wts, hma]
     have hvf : p.val μ W g.out true = fun j => valB s (fun i e => p.ev μ W e i) g.out j := funext (hv _)
     simp only [Prog.vjp, hk, vjpAt, h3, hsz, show ("linear" = "act") = False by decide,
-      show ("linear" = "bias") = False by decide, show ((1 : ℚ) = 0) = False by norm_num, ite_false, ite_true, hv,
+      show ("linear" = "bias") = False by decide, show ((1 : ℚ) = 0) = False by norm_num, ite_false, ite_true,
       h1, Option.getD_some, Prog.weight, hga, rpow_neg_half, hpar, hsq, hvf]
     try rfl
   | readout h => exact absurd h hnr
@@ -611,7 +616,7 @@ theorem Prog.forward_of_done (c : Cert) (p : Prog) (μ : Model) {n : ℕ} (W : I
       · rw [h1] at hq
         cases hq
     have hk : kindOf g = "bias" := h3
-    simp only [Prog.Forward, hk, h4, Option.isSome_none, Bool.false_eq_true, ite_false]
+    simp only [Prog.Forward, hk, h4, String.reduceEq, ite_false]
     rw [hf, hf]
     simp only [valF, h6, h7, Ops.biasAdd, add_zero]
   | biasDrawn h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 =>
@@ -667,7 +672,7 @@ theorem Prog.forward_of_done (c : Cert) (p : Prog) (μ : Model) {n : ℕ} (W : I
       rw [hga, hpar, rpow_neg_half]
     have hsq : p.square μ W q = blk W ⟨s.prog.mats.idxOf q, hm⟩ := by
       funext a b
-      simp [Prog.square, blk, hma, dif_pos hm]
+      simp [Prog.square, blk, hma, dite_eq_left hm]
     have hvt : p.val μ W t false = fun j => p.ev μ W e j := funext fun j => by
       rw [hf]
       simp [valF, h8]
@@ -675,7 +680,7 @@ theorem Prog.forward_of_done (c : Cert) (p : Prog) (μ : Model) {n : ℕ} (W : I
     rw [hf, hw, hsq, hvt]
     simp only [valF, h9]
     show p.ev μ W (.g k) i = _
-    rw [Prog.ev_g p μ W hG (by rw [hI0, ← hdc]) hm hb', if_neg hF]
+    rw [Prog.ev_g p μ W hG (by rw [hI0, ← hdc]) hm hb', ite_eq_right hF]
   | readout h =>
     obtain ⟨p', t', e, -, -, -, -, -, -, -, -, h9, -⟩ := h
     rw [h9] at hrow
@@ -802,14 +807,14 @@ theorem compile_sound (hc : compile c = .ok p) :
         have hfw' : s.fw.lookup t = some p.readout := by
           rw [hexpr]
           exact hfw
-        rw [if_pos rfl, if_pos hct]
+        rw [ite_eq_left rfl, ite_eq_left hct]
         show p.ev μ W (.mul (.c sF.prog.scale) .seed) i = _
         rw [← hscF]
         exact (Prog.readout_vjp c p μ W hG s hr hpg hkd hpout hgauge hfw' hscale' i).symm
       · have hct : ¬ g.ins.contains t = true := by
           simp [hgi]
-          first | exact htt | exact fun h => htt h.symm
-        rw [if_neg htt, if_neg hct]
+          exact htt
+        rw [ite_eq_right htt, ite_eq_right hct]
     rw [Prog.val_true p μ W s hr]
     simp only [valB, hd]
     have hs := hi.sem (fun i e => p.ev μ W e i) hM t d hd i

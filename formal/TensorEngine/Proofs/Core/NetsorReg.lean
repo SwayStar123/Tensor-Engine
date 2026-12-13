@@ -168,7 +168,7 @@ theorem Growth.mul {F G : P → (Fin k → ℝ) → ℝ} {p₀ : P} (hF : Growth
 
 end Growth
 
-variable {P : Type*} [NormedAddCommGroup P] [MeasurableSpace P] [BorelSpace P] [SecondCountableTopology P] {k : ℕ}
+variable {P : Type*} [NormedAddCommGroup P] [MeasurableSpace P] {k : ℕ}
 
 /-- A leaf of a row map: Borel, continuous, with polynomial growth in the row uniformly near `p₀`. -/
 structure Leaf (f : P → (Fin k → ℝ) → ℝ) (p₀ : P) : Prop where

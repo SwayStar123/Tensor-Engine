@@ -240,18 +240,18 @@ theorem forwardAct_wp (g : GOp) (s : State) : Wp (forwardAct g) (fun _ s' =>
 
 theorem forwardBias_wp (c : Cert) (g : GOp) (p t : String) (fout : Rat) (s : State) :
     Wp (forwardBias c g p t fout) (fun _ s' =>
-      (readoutBias c s t = true ∧ s' = s) ∨
-      (readoutBias c s t = false ∧ varOf c "sigma" p = none ∧ ∃ e, s.fw.lookup t = some e ∧
+      (readoutBias c s t = true ∧ Protocol.str g.fields "law" "-" = "zero" ∧ s' = s) ∨
+      (readoutBias c s t = false ∧ Protocol.str g.fields "law" "-" = "zero" ∧ ∃ e, s.fw.lookup t = some e ∧
         s' = s.withFw g.out e) ∨
-      (readoutBias c s t = false ∧ (varOf c "sigma" p).isSome = true ∧ gauge c g p = .ok 0 ∧
+      (readoutBias c s t = false ∧ Protocol.str g.fields "law" "-" = "gaussian" ∧ gauge c g p = .ok 0 ∧
         p ∉ s.prog.vecs ∧ ∃ e, s.fw.lookup t = some e ∧
         s' = (s.withVec p).withFw g.out (.add e (.mul (.c ((ext s.prog.params p).idxOf p)) (.v s.prog.vecs.length))))) s := by
   unfold forwardBias
   simp only [wp_bind, wp_ite, wp_get, wp_pure, wp_fwOf, wp_setFw, wp_liftM, wp_const, wp_vec, wp_throw_iff]
-  refine ⟨fun h => Or.inl ⟨h, trivial⟩, fun h => ?_⟩
+  refine ⟨fun h => ⟨fun _ => trivial, fun hz => Or.inl ⟨h, by simpa using hz, trivial⟩⟩, fun h => ?_⟩
   have hr : readoutBias c s t = false := by simpa [readoutBias] using h
-  refine ⟨fun hd e he => Or.inr (Or.inl ⟨hr, by simpa using hd, e, he, rfl⟩), fun hd a ha => ?_⟩
-  refine ⟨fun _ => trivial, fun hne e he hv => Or.inr (Or.inr ⟨hr, Option.isSome_iff_ne_none.2 (by simpa using hd), ?_, hv, e, he, rfl⟩)⟩
+  refine ⟨fun hz e he => Or.inr (Or.inl ⟨hr, by simpa using hz, e, he, rfl⟩), fun hz => ⟨fun _ => trivial, fun hg a ha => ?_⟩⟩
+  refine ⟨fun _ => trivial, fun hne e he hv => Or.inr (Or.inr ⟨hr, by simpa using hg, ?_, hv, e, he, rfl⟩)⟩
   simp only [bne_iff_ne, ne_eq, Bool.or_eq_true, not_or, not_not] at hne
   rw [ha, hne.2]
 
@@ -270,7 +270,7 @@ theorem forwardSquare_wp (c : Cert) (g : GOp) (p t : String) (s : State) :
       s' = (s.withSquare p e).withFw g.out (.g s.prog.instrs.length)) s := by
   unfold forwardSquare
   simp only [wp_bind, wp_ite, wp_setFw, wp_liftM, wp_const, wp_mat, wp_fwOf, wp_instr, wp_throw_iff]
-  refine fun a ha => ⟨fun _ => trivial, fun hne e he => ⟨?_, e, he, rfl⟩⟩
+  refine ⟨fun _ => trivial, fun _ a ha => ⟨fun _ => trivial, fun hne e he => ⟨?_, e, he, rfl⟩⟩⟩
   simp only [bne_iff_ne, ne_eq, not_not] at hne
   rw [ha, hne]
 
@@ -290,12 +290,12 @@ inductive FwdOut (c : Cert) (j : ℕ) (g : GOp) (s : State) : State → Prop
       Kernel.ofName (Protocol.str g.fields "fn" "") = some k → s.fw.lookup t = some e →
       FwdOut c j g s (s.withFw g.out (.act k e))
   | biasOut {p t} : g.param = some p → g.ins = [t] → Protocol.str g.fields "kind" "" = "bias" →
-      readoutBias c s t = true → FwdOut c j g s s
+      readoutBias c s t = true → Protocol.str g.fields "law" "-" = "zero" → FwdOut c j g s s
   | biasZero {p t e} : g.param = some p → g.ins = [t] → Protocol.str g.fields "kind" "" = "bias" →
-      readoutBias c s t = false → varOf c "sigma" p = none → s.fw.lookup t = some e →
+      readoutBias c s t = false → Protocol.str g.fields "law" "-" = "zero" → s.fw.lookup t = some e →
       FwdOut c j g s (s.withFw g.out e)
   | biasDrawn {p t e} : g.param = some p → g.ins = [t] → Protocol.str g.fields "kind" "" = "bias" →
-      readoutBias c s t = false → (varOf c "sigma" p).isSome = true → gauge c g p = .ok 0 →
+      readoutBias c s t = false → Protocol.str g.fields "law" "-" = "gaussian" → gauge c g p = .ok 0 →
       p ∉ s.prog.vecs → s.fw.lookup t = some e →
       FwdOut c j g s ((s.withVec p).withFw g.out
         (.add e (.mul (.c ((ext s.prog.params p).idxOf p)) (.v s.prog.vecs.length))))
@@ -322,8 +322,8 @@ theorem forward_wp (c : Cert) (j : ℕ) (g : GOp) (s : State) :
   refine ⟨fun _ => trivial, fun _ a ha a₂ ha₂ => ⟨fun _ => trivial, fun _ t ht => ⟨fun hb => ?_, fun hb => ?_⟩⟩⟩
   · have hb' : Protocol.str g.fields "kind" "" = "bias" := by simpa using hb
     refine (forwardBias_wp c g q t a₂ s).mono fun _ s' h => ?_
-    rcases h with ⟨h1, rfl⟩ | ⟨h1, h2, e, he, rfl⟩ | ⟨h1, h2, h3, h4, e, he, rfl⟩
-    · exact FwdOut.biasOut hq ht hb' h1
+    rcases h with ⟨h1, h2, rfl⟩ | ⟨h1, h2, e, he, rfl⟩ | ⟨h1, h2, h3, h4, e, he, rfl⟩
+    · exact FwdOut.biasOut hq ht hb' h1 h2
     · exact FwdOut.biasZero hq ht hb' h1 h2 he
     · exact FwdOut.biasDrawn hq ht hb' h1 h2 h3 h4 he
   · have hl : Protocol.str g.fields "kind" "" = "linear" := by
@@ -462,7 +462,7 @@ theorem lookup_append_none {α : Type} {l : List (String × α)} {t u : String} 
 theorem lookup_append_new {α : Type} {l : List (String × α)} {t : String} {e : α} (h : l.lookup t = none) :
     (l ++ [(t, e)]).lookup t = some e := by
   induction l with
-  | nil => simp [List.lookup]
+  | nil => simp
   | cons x l ih =>
     obtain ⟨u, v⟩ := x
     have hu : t ≠ u := by
@@ -548,10 +548,10 @@ inductive Done (c : Cert) (j : ℕ) (s : State) (g : GOp) : Prop
   | biasOut {t} : g.ins = [t] → Protocol.str g.fields "kind" "" = "bias" → s.fw.lookup g.out = none →
       Done c j s g
   | biasZero {p t e} : g.param = some p → g.ins = [t] → Protocol.str g.fields "kind" "" = "bias" →
-      varOf c "sigma" p = none → Made c j t → s.fw.lookup t = some e → s.fw.lookup g.out = some e →
+      Protocol.str g.fields "law" "-" = "zero" → Made c j t → s.fw.lookup t = some e → s.fw.lookup g.out = some e →
       Done c j s g
   | biasDrawn {p t e} : g.param = some p → g.ins = [t] → Protocol.str g.fields "kind" "" = "bias" →
-      (varOf c "sigma" p).isSome = true → gauge c g p = .ok 0 → Made c j t → p ∈ s.prog.params →
+      Protocol.str g.fields "law" "-" = "gaussian" → gauge c g p = .ok 0 → Made c j t → p ∈ s.prog.params →
       p ∈ s.prog.vecs → s.fw.lookup t = some e →
       s.fw.lookup g.out = some (.add e (.mul (.c (s.prog.params.idxOf p)) (.v (s.prog.vecs.idxOf p)))) →
       Done c j s g
@@ -625,11 +625,11 @@ structure InvF (c : Cert) (n : ℕ) (s : State) : Prop where
   bw : s.bw = []
 
 theorem InvF.zero (c : Cert) : InvF c 0 {} where
-  names u e h := by simp [show ({} : State).fw = [] from rfl] at h
+  names u e h := by simp at h
   done j g h := absurd h (Nat.not_lt_zero _)
-  instrs k h := by simp [show ({} : State).prog.instrs = [] from rfl] at h
-  below u e h := by simp [show ({} : State).fw = [] from rfl] at h
-  readout r t h := by simp [show ({} : State).readout = none from rfl] at h
+  instrs k h := by simp at h
+  below u e h := by simp at h
+  readout r t h := by simp at h
   bw := rfl
 
 theorem out_inj {c : Cert} (hnd : (c.ops.map (·.out)).Nodup) {j k : ℕ} {u : String}
@@ -1208,7 +1208,8 @@ theorem InvB.step_add {c : Cert} {W : Wts n} {sF s s₁ s' : State} {r : ℕ} {t
             obtain ⟨dd, hdd⟩ := hi.contrib y hy'.1 t' (by simpa using hy'.2) hprod ⟨dy, hb⟩
             rw [hl] at hdd
             cases hdd
-        rw [hz, ite_cond_eq_false _ _ (eq_false hne)]
+        rw [hz]
+        simp only [hne, ↓reduceIte]
         ring
     · have h1 : s'.bw.lookup t' = s.bw.lookup t' := by rw [hs', addBw_lookup_ne _ htt, hbw]
       rw [h1] at hd'
@@ -1301,7 +1302,7 @@ theorem InvB.step_act {c : Cert} {W : Wts n} {sF s : State} {r : ℕ} {t0 : Stri
     rw [addBw_lookup_ne _ (out_ne_of_made hnd hmade hx le_rfl), hd]
   rw [hM.2.1]
   unfold vjpAt
-  rw [if_pos hk, hfn]
+  simp only [hk, ↓reduceIte, hfn]
   simp only [valB, valF, hb, addBw_fw, he]
 
 theorem InvB.step_bias {c : Cert} {W : Wts n} {sF s : State} {r : ℕ} {t0 : String} {m N : ℕ}
@@ -1309,7 +1310,6 @@ theorem InvB.step_bias {c : Cert} {W : Wts n} {sF s : State} {r : ℕ} {t0 : Str
     (hi : InvB c W sF r t0 (m + 1) s) (hmr : m < r) (hr : r < N) {x : GOp} (hx : c.ops[m]? = some x) {t : String}
     {d : Expr} (hd : s.bw.lookup x.out = some d) (hk : Protocol.str x.fields "kind" "" = "bias")
     (hxi : x.ins = [t]) : InvB c W sF r t0 m (s.addBw t d) := by
-  have hkn : Protocol.str x.fields "kind" "" ≠ "act" := by rw [hk]; decide
   have hmf : Made c m t ∧ ∃ e, sF.fw.lookup t = some e := by
     cases hf.done m x (by omega) hx with
     | act h1 h2 h3 h4 h5 h6 => exact absurd (hk.symm.trans h2) (by decide)
@@ -1332,7 +1332,7 @@ theorem InvB.step_bias {c : Cert} {W : Wts n} {sF s : State} {r : ℕ} {t0 : Str
   have hb : (s.addBw t d).bw.lookup x.out = some d := by
     rw [addBw_lookup_ne _ (out_ne_of_made hnd hmf.1 hx le_rfl), hd]
   unfold vjpAt
-  rw [if_neg hkn, if_pos hk]
+  simp (config := { decide := true }) only [hk, ↓reduceIte]
   simp only [valB, hb]
 
 theorem InvB.step_transpose {c : Cert} {W : Wts n} {sF s : State} {r : ℕ} {t0 : String} {m N : ℕ}
@@ -1383,11 +1383,11 @@ theorem InvB.step_transpose {c : Cert} {W : Wts n} {sF s : State} {r : ℕ} {t0 
     (by simp [addBw_prog, State.withTranspose]) i
   rw [hg]
   unfold vjpAt
-  rw [if_neg hka, if_neg hkb, if_pos hkl]
+  simp (config := { decide := true }) only [hkl, ↓reduceIte]
   have hB : ∀ j, valB ((s.withTranspose p d).addBw t (.g s.prog.instrs.length)) Ev x.out j = Ev j d :=
     fun j => by simp only [valB, hb]
   simp only [hB, hp, Option.getD_some]
-  simp only [addBw_prog, State.withTranspose, ext, if_pos hpm', if_pos hpp']
+  simp only [addBw_prog, State.withTranspose, ext, hpm', hpp', ↓reduceIte]
 
 theorem InvB.step {c : Cert} {W : Wts n} {sF s s' : State} {r : ℕ} {t0 : String} {m N : ℕ}
     (hnd : (c.ops.map (·.out)).Nodup) (hf : InvF c N sF) (hro : sF.readout = some (r, t0))
@@ -1432,7 +1432,9 @@ theorem eraseDups_length_le : ∀ (n : ℕ) (l : List String), l.length ≤ n �
   | n + 1, a :: as, h => by
     rw [List.eraseDups_cons, List.length_cons, List.length_cons]
     have h1 := List.length_filter_le (fun b => !b == a) as
-    have := eraseDups_length_le n (as.filter fun b => !b == a) (by simp at h; omega)
+    have := eraseDups_length_le n (as.filter fun b => !b == a) (by
+      simp at h
+      omega)
     omega
 
 theorem nodup_of_eraseDups : ∀ (n : ℕ) (l : List String), l.length ≤ n → l.eraseDups.length = l.length → l.Nodup
@@ -1537,13 +1539,17 @@ theorem backwardPass_wp (c : Cert) (hnd : (c.ops.map (·.out)).Nodup) {r : ℕ} 
     have : ((c.ops.take r).reverse)[done.length]? = some x := by
       rw [← hl]
       simp
-    rw [List.getElem?_reverse (by simp; omega)] at this
+    rw [List.getElem?_reverse (by
+      simp
+      omega)] at this
     rw [List.getElem?_eq_getElem (show r - 1 - done.length < c.ops.length by omega)]
     simpa [List.getElem?_take, hrl, show r - 1 - done.length < r by omega] using this
   simp only [wp_bind, wp_pure]
   refine (backward_wp c x s').mono fun _ s'' ho => ⟨trivial, fun {n} W => ?_⟩
   have h1 : r - done.length = (r - 1 - done.length) + 1 := by omega
-  have h2 : r - (done ++ [x]).length = r - 1 - done.length := by simp; omega
+  have h2 : r - (done ++ [x]).length = r - 1 - done.length := by
+    simp
+    omega
   rw [h2]
   rw [h1] at hi
   exact InvB.step hnd hf hro (hi W) (by omega) hr hx ho
@@ -1560,7 +1566,7 @@ theorem go_wp (c : Cert) (hnd : (c.ops.map (·.out)).Nodup) : Wp (compile.go c) 
   | some ri =>
     obtain ⟨r, input⟩ := ri
     simp only [wp_bind, wp_ite, wp_throw]
-    refine ⟨fun _ => trivial, fun _ => ?_⟩
+    refine ⟨fun _ => trivial, fun _ => ⟨fun _ => trivial, fun _ => ?_⟩⟩
     exact (backwardPass_wp c hnd hf hro).mono fun _ s' ⟨s, hs, he⟩ => ⟨sF, r, input, s, hf, hro, hs, he⟩
 
 theorem compile_spec {c : Cert} {p : Prog} (hc : compile c = .ok p) :
@@ -1577,7 +1583,7 @@ theorem compile_spec {c : Cert} {p : Prog} (hc : compile c = .ok p) :
     refine nodup_of_eraseDups _ _ le_rfl ?_
     simpa using h2
   refine ⟨hnd, ?_⟩
-  simp only [h1, h2, ite_false] at hc
+  simp only [h1, h2] at hc
   cases hr : (compile.go c).run {} with
   | error e => simp [hr] at hc
   | ok v =>
