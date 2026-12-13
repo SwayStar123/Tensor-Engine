@@ -165,12 +165,17 @@ lemma resGen_count_ae (hX : Meas X) {k : ℕ} (β : (Fin n → Fin k → ℝ) �
     simp only [initCol_snocCol] at hne
     exact absurd hs hne
   · have hL : cholRec (cls mat tr) (empGram X (resGen mat tr X k E')) k k ≠ 0 := by
-      rw [← (gs_chol (cls mat tr) (xin X (resGen mat tr X k E')) k).2]
-      exact hs
+      have h2 : gsNrm (cls mat tr) (xin X (resGen mat tr X k E')) k =
+          cholRec (cls mat tr) (empGram X (resGen mat tr X k E')) k k :=
+        (gs_chol (cls mat tr) (xin X (resGen mat tr X k E')) k).2
+      exact h2 ▸ hs
     filter_upwards [fresh_count mat tr X (resGen mat tr X k E') (oppClass mat tr k)
       (newCoord mat tr X (resGen mat tr X k E') (colOf (ansS mat tr X k E')))
       (β (resGen mat tr X k E')) hL] with e he _
-    simp only [resGen_last_eq, initCol_snocCol, hs, if_false, lastCol]
+    have hlast : lastCol (snocCol (E', e)) = e := by
+      funext i
+      simp [lastCol, snocCol]
+    simp only [resGen_last_eq, initCol_snocCol, hs, ite_false, hlast]
     exact he
 
 end TensorEngine.BorelFeedback
