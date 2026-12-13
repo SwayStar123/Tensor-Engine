@@ -170,7 +170,7 @@ def replay (c : Cert) (k : Nat) (call : Call) (exact : Option (List Exp) := Opti
         effects := eff, claims, frag := runs.all (·.2.substFrag),
         attained := witness.isSome, premises := witness.getD [],
         upperOn := if blocked then Except.error "a CLT reading over blocks" else do
-          let direct ← passthroughOn c g call.fn taken
+          let direct ← passthroughOn c rt call.fn taken
           let claims ← upper.flatMapM fun cl => (attainedAt c g call.fn cl Option.none rt.unchanged).elim (Except.error cl) Except.ok
           pure (direct ++ claims).eraseDups,
         regimes,

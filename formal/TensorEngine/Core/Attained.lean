@@ -249,8 +249,9 @@ def directPremises (c : Cert) (rt : Routing) (direction : String) (slot : Option
 
 /-- A lower replay's direct terms, where the op's table classifies them (has passthrough rows): each role matches a
     row, attained, giving its premises; else the first role that does not. Kinds without such rows: docs/todo.md R0. -/
-def passthroughOn (c : Cert) (g : GOp) (direction : String) (taken : List Expr) : Except String (List String) :=
-  let roles := (taken.flatMap (directRoutes g [])).eraseDups
+def passthroughOn (c : Cert) (rt : Routing) (direction : String) (taken : List Expr) : Except String (List String) :=
+  let g := rt.g
+  let roles := (taken.flatMap (directRoutes rt [])).eraseDups
   let table := claimRows g direction "passthrough"
   let rows := (variants g).flatMap fun v => readingRows g table v Option.none
   let missed := roles.find? fun role => !rows.any fun r => r.role == role && readingAttained c g r
