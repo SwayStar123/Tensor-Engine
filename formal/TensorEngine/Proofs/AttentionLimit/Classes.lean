@@ -120,7 +120,7 @@ lemma pMat_idx_none (a : Tag) (h : sp.use a = none) :
 lemma cls_idx_eq_iff (a b : Tag) :
     cls (pMat N sp) (pTr N sp) (N.idx b) = cls (pMat N sp) (pTr N sp) (N.idx a)
     ↔ b = a ∨ (sp.use a ≠ none ∧ sp.use b = sp.use a) := by
-  rw [GenX.cls_eq_iff, Fin.ext_iff]
+  rw [cls_eq_iff, Fin.ext_iff]
   rcases hu : sp.use a with _ | ⟨w, dir⟩ <;> rcases hv : sp.use b with _ | ⟨w', dir'⟩
   · obtain ⟨h1, h2⟩ := pMat_idx_none N sp a hu
     obtain ⟨h3, h4⟩ := pMat_idx_none N sp b hv
@@ -168,7 +168,7 @@ lemma cls_idx_eq_iff (a b : Tag) :
 lemma cls_idx_opp_iff (a b : Tag) :
     cls (pMat N sp) (pTr N sp) (N.idx b) = oppClass (pMat N sp) (pTr N sp) (N.idx a)
     ↔ ∃ w dir, sp.use a = some (w, dir) ∧ sp.use b = some (w, !dir) := by
-  rw [GenX.cls_eq_opp_iff, Fin.ext_iff]
+  rw [cls_eq_opp_iff, Fin.ext_iff]
   rcases hu : sp.use a with _ | ⟨w, dir⟩ <;> rcases hv : sp.use b with _ | ⟨w', dir'⟩
   · obtain ⟨h1, h2⟩ := pMat_idx_none N sp a hu
     obtain ⟨h3, h4⟩ := pMat_idx_none N sp b hv

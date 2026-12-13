@@ -1,4 +1,5 @@
 import Mathlib.Probability.Distributions.Gaussian.Real
+import TensorEngine.Ops
 import TensorEngine.Proofs.Programs.General.Defs
 
 open MeasureTheory ProbabilityTheory

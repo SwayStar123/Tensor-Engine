@@ -13,6 +13,8 @@ import TensorEngine.Proofs.Programs.Initial.PL
 open MeasureTheory ProbabilityTheory Finset Matrix
 open scoped MatrixOrder
 
+open TensorEngine.Programs.GenX (psi0)
+
 noncomputable section
 
 namespace TensorEngine.Programs.IV
@@ -179,9 +181,9 @@ lemma zG_enc_eq (hφ : ∀ k, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (φ k) L 
       = mv (limStage (cls (encMat mat d) (encTr tr d)) (encSig σ d) (encPhiP μ A φ) (d + K)) ξ := by
   have hz := zG_bplike (encMat mat d) (encTr tr d) (encSig σ d) (encPhiP μ A φ) (encRd ro)
     (pl_encPhiP φ μ A hφ) hE ξ
-  rw [zG_eq_genX] at hz
   unfold thetaV
-  rw [encPhi_liftV, encPsi_zeroV, hz]
+  rw [encPhi_liftV, encPsi_zeroV]
+  exact hz
 
 /-- **The limit row is `zBP`**: TP IV's limit row of the program with input G-vars, for a BP-like program. -/
 theorem zV_eq_zBP (hφ : ∀ k, ∃ (L : ℝ) (p : ℕ), PseudoLipschitz (φ k) L p) {K : ℕ}

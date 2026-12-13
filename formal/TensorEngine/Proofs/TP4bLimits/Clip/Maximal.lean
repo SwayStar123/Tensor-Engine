@@ -1422,7 +1422,7 @@ private lemma hidden_noise_energy (k : Fin H) {S : Type*} [MeasurableSpace S] {�
     let C := Var[fun x : ℝ => x ^ 2; ν] / ε ^ 2
     refine ⟨ENNReal.ofReal C, ENNReal.ofReal_ne_top, fun n hn => ?_⟩
     have hn' : 0 < n := hn
-    have h := Programs.lln_pi_gen ν hL (m := n*n) (Nat.mul_pos hn' hn') hε
+    have h := Limits.lln_pi ν hL (m := n*n) (Nat.mul_pos hn' hn') hε
     rw [hmean] at h
     refine h.trans_eq ?_
     calc

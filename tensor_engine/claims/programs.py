@@ -17,14 +17,14 @@ from .core import Claim, claim_exports
 AREA = "Programs"
 # definitions the statements are about
 LEAN_IMPORTS: tuple[str, ...] = (
-                                 "Mathlib.Probability.Distributions.Gaussian.Real",
+                                 "Mathlib.Probability.Distributions.Gaussian.HasGaussianLaw.Basic",
                                  "TensorEngine.Proofs.Gelu.Pointwise", "TensorEngine.Proofs.Programs.Degenerate.Defs",
                                  "TensorEngine.Proofs.Programs.Degenerate.FrozenDefs",
+                                 "TensorEngine.Proofs.Programs.General.Instance",
                                  "TensorEngine.Proofs.Programs.General.X.MMom",
                                  "TensorEngine.Proofs.Programs.General.X.MZdotDefs",
                                  "TensorEngine.Proofs.Programs.General.X.MlpTDefs",
-                                 "TensorEngine.Proofs.Programs.Training.Defs",
-                                 "TensorEngine.Proofs.Programs.Transpose.Defs")
+                                 "TensorEngine.Proofs.Programs.Training.Defs")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 
 _PROGRAM = ("Program (`Programs.gvarsR`): M square n x n matrices W_0, ..., W_(M-1) with iid N(0, 1) entries "
@@ -46,11 +46,8 @@ NETSOR_RESAMPLE_LAW = Claim(
                "matrix ⟨x̃^a, x̃^b⟩_n = (1/n) Σ_j x̃^a_j x̃^b_j of the σ-scaled inputs x̃^a = σ_a x^a "
                "(`Programs.empGram`) restricted to the instructions of one matrix (L_ts = 0 when mat s ≠ mat t), "
                "i.e. the Gram-Schmidt coefficients of the inputs of each matrix (division by 0 read as 0). Proof: "
-               "induction over instructions with the invariant (G-vars, matrices) =d (resampled G-vars, "
-               "Σ_s e^s q_sᵀ + W'' Π) (q_s the Gram-Schmidt directions of the matrix's inputs, Π the projection "
-               "onto their orthogonal complement, W'' an independent copy), conditioning fibre by fibre on the "
-               "past and using rank-one Gaussian conditioning (W v ~ N(0, I) independent of W (I - v vᵀ) for a "
-               "unit v). Gaussian weights are assumed."),
+               "specialise the row-wise GenX law to tr ≡ false. With no opposite uses the projections disappear, "
+               "and a zero pivot contributes zero in every later Cholesky row (`Programs.resGen_false`)."),
     terms=(),
     lean_identity="""
 ∀ {M : ℕ} (mat : ℕ → Fin M) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ), (∀ k, Measurable (φ k)) →
@@ -74,8 +71,7 @@ NETSOR_REUSE_MASTER_THEOREM = Claim(
                "probability, with NO nondegeneracy hypothesis. " + _PROGRAM + " Hypothesis: every φ_k "
                "pseudo-Lipschitz, |φ(u) - φ(u')| <= L (1 + ‖u‖ + ‖u'‖)^p ‖u - u'‖ (sup norm). Degenerate programs "
                "are included: an input repeated, x and -x, a zero input, any linear dependence among the limit "
-               "inputs of the uses of a matrix that is used again afterwards (round 2 assumed `Programs.NonDegenerate`, "
-               "nonzero limit pivots, a hypothesis of that proof only; it is no longer assumed). Then for every k, "
+               "inputs of uses of the same matrix. Then for every k, "
                "every pseudo-Lipschitz test function ψ : R^k -> R and ε > 0: "
                "P(|(1/n) Σ_i ψ(g^0_i, ..., g^(k-1)_i) - E ψ(L* ξ)| >= ε) -> 0 as n -> infinity, where ξ ~ N(0, I_k) "
                "and L* = `Programs.limStage k` is the lower-triangular limit coefficient matrix: row t is "
@@ -164,9 +160,9 @@ NETSOR_TRANSPOSE_RESAMPLE_LAW = Claim(
                "b̂_k = (⟨g^s, x̃^k⟩_n − â_k ⟨x̃^s, e^k⟩_n) / ‖x̃^s‖_n² (0/0 := 0). b̂_k x̃^s is the finite-n "
                "Ż correction: Wᵀ x̃^k / √n = q (Wq)ᵀ x̃^k/√n + (I − q qᵀ) Wᵀ x̃^k/√n with q = x̃^s/‖x̃^s‖, "
                "W q = g^s/‖x̃^s‖_n revealed by the forward pass, and (I − q qᵀ) Wᵀ x̃^k/√n = â_k (f − q ⟨q, f⟩), "
-               "f ~ N(0, I) independent of the past (column splitting, `Programs.col_kill`). Proof: induction over "
-               "instructions with the invariant (G-vars, matrices not yet used transposed) =d (resampled G-vars, "
-               "reconstructed matrices); a matrix is dropped (masked) after its transposed use. Gaussian weights."),
+               "f ~ N(0, I) independent of the past. Proof: apply the general row-wise resampling law. With one "
+               "use per orientation the Cholesky row has only its diagonal, and the two projections give the "
+               "partner coefficient b̂_k (`Programs.resGen_fwdThenBwd`). Gaussian weights."),
     terms=(),
     lean_identity="""
 ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ),
@@ -183,10 +179,8 @@ NETSOR_TRANSPOSE_MASTER_THEOREM = Claim(
              "backward rules rely on: GIA is the limit when every Ż coefficient b*_t vanishes (sufficient "
              "direction only; the converse is not formalised)"),
     statement=("Master theorem for NETSOR⊤ programs of class FwdThenBwd, in probability. " + _PROGRAM_T +
-               " Hypothesis: every φ_k pseudo-Lipschitz; no nondegeneracy (round 2 assumed "
-               "`Programs.NonDegenerateT`, E x̃^s(Z)² > 0 for the forward input of a matrix used transposed later; a "
-               "zero forward input is now included, with b*_t = (…)/0 = 0). Then (1) for every pseudo-Lipschitz ψ "
-               "and ε > 0: "
+               " Hypothesis: every φ_k pseudo-Lipschitz. A zero forward input is allowed, with b*_t = (…)/0 = 0. "
+               "Then (1) for every pseudo-Lipschitz ψ and ε > 0: "
                "P(|(1/n) Σ_i ψ(g^0_i, ..., g^(k-1)_i) − E ψ(Z)| >= ε) -> 0, where Z = `Programs.phiT k θ* ξ`, "
                "ξ ~ N(0, I_k), is the in general nonlinear (not jointly Gaussian) limit Z_t = b*_t x̃^s(Z) + a*_t ξ_t with "
                "a*_t = √(E x̃^t(Z)²) and the Ż coefficient b*_t = E[Z_s x̃^t(Z)] / E[x̃^s(Z)²] for a transposed use "
@@ -206,8 +200,7 @@ NETSOR_TRANSPOSE_MASTER_THEOREM = Claim(
                "checked numerically. Proof of (1): the general NETSOR⊤ theorem without nondegeneracy "
                "(`netsor_general_master_theorem`) and the identity of its limit row map with `phiT k θ*` at every "
                "Gaussian row for programs of class FwdThenBwd (`netsor_general_special_cases` (2), "
-               "`Programs.zG_eq_phiT`). (Round 2 proved (1) directly by exact resampling + LLN with random "
-               "parameters + convergence of the parameters, `Programs.netsorT_master`, which needs NonDegenerateT.) "
+               "`Programs.zG_eq_phiT`). "
                "Gaussian weights; no rate."),
     terms=(),
     lean_identity="""
@@ -305,7 +298,7 @@ NETSOR_USED_ONCE_FROM_REUSE = Claim(
                "are independent, each matrix has iid N(0,1) entries); (2) `Programs.limStage k` is diagonal with "
                "diagonal √(progVar) (the limit G-vars are independent N(0, progVar)); (3) "
                "E ψ(limStage k ξ) = gaussIter k (progVar k) ψ; (4) hence `Limits.netsor_master` follows from "
-               "`Programs.netsor_master_reuse`, whose nondegeneracy hypothesis is vacuous here."),
+               "`Programs.netsor_master_reuse_free` by taking distinct matrix indices."),
     terms=(),
     lean_identity="""
 ∀ (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ),
@@ -345,13 +338,11 @@ NETSOR_GENERAL_RESAMPLE_LAW = Claim(
                "projecting out the directions of the EARLIER uses of the opposite class; the revealed column is "
                "W q_s = a_s + Σ_t ⟨a_t, q_s⟩ q_t (t earlier uses of the opposite class: the finite-n Ż term) and "
                "g^k = Σ_s L_ks (W q_s), L the Cholesky coefficients of the inputs within the class "
-               "(`Programs.Fprog`). The resampled program replaces a_s by Π_opp e^s (0 if the input's residual is 0) "
-               "(`Programs.ansS`). Proof: induction over instructions with the invariant (answers, unrevealed part "
-               "Π_Y W Π_X) =d (resampled answers, unrevealed part of an independent copy); one step is rank-one "
-               "conditioning (W q ~ N(0, I) independent of W (I - q qᵀ), `Programs.rank_one`, for a forward use; "
-               "Wᵀ q independent of (I - q qᵀ) W, `Programs.col_rest`, for a transposed use) and the unrevealed part "
-               "after the step is that of W (I - q qᵀ) or (I - q qᵀ) W (`Programs.Ustep_Umat_fwd`, "
-               "`Programs.Ustep_Umat_bwd`). Gaussian weights are assumed."),
+               "(`Programs.GenX.Fprog`). The resampled answer is Π_opp e^s, or 0 for a zero input residual "
+               "(`Programs.GenX.ansS`). Proof: `Programs.GenX.resampleGen_law` at `Programs.rowX`, using "
+               "`Programs.gvarsT_eq_rowX`. The joint induction keeps the answers and the unrevealed part Π_Y W Π_X "
+               "of each matrix. Rank-one Gaussian conditioning in either orientation replaces the new answer by "
+               "a projected Gaussian while leaving the projected part of an independent matrix copy."),
     terms=(),
     lean_identity="""
 ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ),
@@ -369,9 +360,8 @@ NETSOR_GENERAL_MASTER_THEOREM = Claim(
              "direction), weight tying with transposes. Contains `netsor_reuse_master_theorem` and "
              "`netsor_transpose_master_theorem` (`netsor_general_special_cases`)"),
     statement=("Master theorem for general NETSOR⊤ programs, in probability, with NO nondegeneracy hypothesis. "
-               + _PROGRAM_G + " Hypothesis: every φ_k pseudo-Lipschitz. Degenerate programs are included (round 2 "
-               "assumed `Programs.NonDegenerateG`: every use of a matrix used again has a nonzero limit pivot; a "
-               "hypothesis of that proof only, now dropped): (a) a batch containing the same input twice, or two "
+               + _PROGRAM_G + " Hypothesis: every φ_k pseudo-Lipschitz. Degenerate programs are included: "
+               "(a) a batch containing the same input twice, or two "
                "inputs whose limit features coincide, or x and -x, followed by another use of the matrix; (b) a "
                "backward input with limit 0 (a zero input) followed by another use of the matrix; (c) linear-span "
                "cases such as linear activations or inputs x^b = c x^a. Then for every pseudo-Lipschitz ψ and "
@@ -384,17 +374,15 @@ NETSOR_GENERAL_MASTER_THEOREM = Claim(
                "the Cholesky factor of the limit Gram matrix of the inputs within each class (forward or transposed "
                "uses of one matrix), and the Ż coefficients c*_tk = E[ξ_t res_k(Z)] (res_k = x̃^k − Σ L*_ku dir_u the "
                "limit Gram-Schmidt residual of x̃^k; Stein form `netsor_moment_zdot_stein`). Z is in general not "
-               "jointly Gaussian (a nonzero c*_tk alone does not make it non-Gaussian). Proof: the program is the moment-free case of NETSOR⊤+ "
-               "(`Programs.gvarsT_eq_genX`; the limit row maps agree, `Programs.zG_eq_genX`), whose master theorem "
+               "jointly Gaussian (a nonzero c*_tk alone does not make it non-Gaussian). Proof: the program is the "
+               "moment-free case of NETSOR⊤+ "
+               "(`Programs.gvarsT_eq_genX`; the limit row maps agree by definition), whose master theorem "
                "holds under rank stability (`netsor_moment_master_theorem`), and moment-free programs are rank "
                "stable (`netsor_rank_stability`: a zero limit pivot forces an exact linear relation between the "
-               "inputs at every width). The NETSOR⊤+ proof: exact resampling (`netsor_general_resample_law`); the "
-               "resampled program is the row map applied to the rows of the driving array with empirical "
-               "parameters (every n, no hypothesis); the row map is locally uniformly pseudo-Lipschitz in "
-               "(parameters, row); the empirical parameters converge in probability by induction "
-               "(`Programs.GenX.thetaHatGM_cvp_deg`: at a zero limit pivot the empirical pivot is 0, so both "
-               "quotients are x/0 = 0); the LLN with a random parameter. Gaussian weights, square n x n matrices; "
-               "no rate. (Round 2's direct proof, `Programs.netsorGen_master`, under NonDegenerateG, is kept.)"),
+               "inputs at every width). The NETSOR⊤+ proof uses exact resampling and the shared "
+               "stage theorem (`ParamControlled.master`), with `ProbRate` controlling rank failures. "
+               "Gaussian weights, square n x n matrices; "
+               "no rate."),
     terms=(),
     lean_identity="""
 ∀ {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ),
@@ -422,8 +410,7 @@ NETSOR_GENERAL_SPECIAL_CASES = Claim(
                "Gaussian row (`Programs.zG_eq_phiT`, a direct computation: the Ż term c*_sk λ_s x̃^s of a transposed "
                "use k of the matrix used forward at s equals stage 3's b*_k x̃^s, since c*_sk = E[ξ_s x̃^k], "
                "λ_s = 1/a*_s and Z_s = a*_s ξ_s give b*_k = E[Z_s x̃^k]/E[(x̃^s)²] = c*_sk / a*_s; both are 0 when "
-               "a*_s = 0). Round 2 identified the two limits only for test averages, through the uniqueness of "
-               "limits in probability, which needed both NonDegenerateT and NonDegenerateG."),
+               "a*_s = 0)."),
     terms=(),
     lean_identity="""
 ∀ {M : ℕ} (mat : ℕ → Fin M) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ),
@@ -440,19 +427,14 @@ NETSOR_GENERAL_SPECIAL_CASES = Claim(
 
 NETSOR_HYPOTHESES_SATISFIABLE = Claim(
     name="netsor_hypotheses_satisfiable",
-    used_by=("historical: non-vacuity of round 2's nondegeneracy hypotheses (`NonDegenerateG`, `NonDegenerateT`), "
-             "which the master theorems no longer assume (`netsor_general_master_theorem`, "
-             "`netsor_transpose_master_theorem`); (2) is the witness cited by `netsor_transpose_master_theorem` that "
-             "GIA fails on a program of "
-             "class FwdThenBwd; no engine reader"),
+    used_by=("witnesses for nonzero pivots and failure of gradient independence in the FwdThenBwd class"),
     statement=("(1) `NonDegenerateG` holds for a program OUTSIDE the class FwdThenBwd: one matrix W used forward, then "
                "transposed, then forward again (g0 = W 1, g1 = Wᵀ 1, g2 = W x² with x² = φ_2(g0, g1) any input, e.g. "
                "g2 = W Wᵀ 1), whenever σ_0, σ_1 ≠ 0 (the reused uses have constant inputs, so their limit pivots are "
                "|σ_0|, |σ_1|). (2) GIA fails on a program of class FwdThenBwd whenever σ_2 ≠ 0: "
                "the linear backprop program g0 = W0 1, g1 = W1 g0, g2 = W1ᵀ g1 (loss ½‖g1‖² through W1) is of class "
-               "FwdThenBwd, satisfies `NonDegenerateT` (σ_0, σ_1 ≠ 0; historical: round 2's hypothesis, no longer "
-               "assumed by `netsor_transpose_master_theorem`), and its Ż coefficient is b*_2 = σ_2, which GIA sets "
-               "to 0. "
+               "FwdThenBwd, satisfies `NonDegenerateT` (σ_0, σ_1 ≠ 0), and its Ż coefficient is b*_2 = σ_2, "
+               "which GIA sets to 0. "
                "Witnesses with more reuse need the limit pivots computed (here they are explicit)."),
     terms=(),
     lean_identity="""
@@ -490,7 +472,7 @@ NETSOR_MOMENT_MASTER_THEOREM = Claim(
                "(`cholRec` u u of the stage-u limit Gram matrix within u's class, the moments read from the limit "
                "parameters) is ZERO has a zero empirical pivot (`Programs.GenX.empPivot`: its input lies exactly in "
                "the span of the inputs of the earlier uses of its class) with probability -> 1. Nonzero limit "
-               "pivots are unconstrained, so round 2's `GenX.NonDegenerateG` (no zero limit pivot) implies it; "
+               "pivots are unconstrained, so `GenX.NonDegenerateG` (no zero limit pivot) implies it; "
                "programs whose inputs do not read the moments satisfy it, and so do programs whose zero-pivot uses "
                "and the earlier uses of their classes do not read the moments (`netsor_rank_stability`). Not "
                "covered: a zero limit pivot with a nonzero empirical pivot, which needs the zero-pivot use or an "
@@ -508,17 +490,12 @@ NETSOR_MOMENT_MASTER_THEOREM = Claim(
                "`netsor_general_master_theorem` whose parameters θ* (`Programs.GenX.thetaStarG`) carry a fifth slot "
                "with the limit moments; (2) every moment m_b, b <= K (m_K uses all K G-vars), converges in probability "
                "to m*_b = E ψ_b(m*_0, ..., m*_(b-1); Z^(b)), Z^(b) the stage-b limit row map (the limit moments are "
-               "the Gaussian expectations at the earlier limit moments). Proof: as an input map the moments make "
-               "the program a general NETSOR⊤ program with an abstract measurable input map, so exact resampling "
-               "holds (`Programs.GenX.resampleGen_law`, every n); the resampled program is the row map with the "
-               "empirical parameters AND the stored moments are the empirical moments of the row map's G-vars "
-               "(`Programs.GenX.rowInv_succ`, every n, no hypothesis); every coordinate of the row map is locally "
-               "uniformly pseudo-Lipschitz in (parameters incl. moments, row) (`Programs.GenX.locPL_stGM`); the "
-               "empirical parameters and moments converge by induction (`Programs.GenX.thetaHatGM_cvp_deg`: at a "
-               "zero limit pivot, on the event of probability -> 1 where the empirical pivot vanishes, both the "
-               "empirical and the limit Cholesky quotients and inverse pivots are x/0 = 0, `Programs.cholRec_cvp_deg`; "
-               "the row map's empirical pivot has the law of the executed program's, "
-               "`Programs.GenX.rowPivot_measure`); the LLN with a random parameter. Gaussian weights, square n x n "
+               "the Gaussian expectations at the earlier limit moments). Jointly pseudo-Lipschitz maps satisfy "
+               "class 𝒜, so "
+               "`ParamControlled.master` applies with `ProbRate`. Exact resampling gives the row map with "
+               "the empirical parameters and moments (`Programs.GenX.rowInv_succ`). The stage induction controls "
+               "deviations outside rank failure; the finite union of pivot events has vanishing probability. "
+               "Gaussian weights, square n x n "
                "matrices, fixed number of instructions; no rate."),
     terms=(),
     lean_identity="""
@@ -1773,38 +1750,25 @@ CLAIMS: tuple[Claim, ...] = (NETSOR_RESAMPLE_LAW, NETSOR_REUSE_MASTER_THEOREM, N
 EXTRA_THEOREMS: tuple[str, ...] = (
     "Programs.rank_one", "Programs.map_linear_orthonormal", "Programs.indepFun_linear",
     "Programs.map_prod_congr", "Programs.measurePreserving_snocCol", "Programs.weightLaw_map_initCol",
-    "Programs.lln_pi_gen", "Programs.CvP.comp₂", "Programs.CvP.transport",
+    "Programs.CvP.comp₂", "Programs.CvP.transport",
     "Programs.measurable_cholRec", "Programs.cholRec_cvp",
     "Programs.gs_orth", "Programs.gs_chol", "Programs.gs_congr",
-    "Programs.linear_recon", "Programs.reconWith_eq_split", "Programs.recon_snocCol",
-    "Programs.fibre", "Programs.resample_joint", "Programs.resample_law",
-    "Programs.lln_mv", "Programs.resG_eq_mv", "Programs.gram_cvp", "Programs.Lmat_cvp",
-    "Programs.netsor_master_reuse", "Programs.nonDegenerate_of_used_once",
+    "Programs.gvarsT_eq_rowX", "Programs.resGen_false", "Programs.resample_law",
     "Programs.limGram_stage", "Programs.cholRec_congr", "Programs.limStage_eq_cholRec",
     "Programs.cholRec_inner_offdiag", "Programs.cholRec_inner_diag", "Programs.cholRec_inner_ne",
-    "Programs.gs_radicand", "Programs.limGram_radicand_nonneg", "Programs.integral_mv_mul",
-    "Programs.limit_kernel", "Programs.netsor_reuse_second_moments",
-    "Programs.cholRec_delta", "Programs.nonDegenerate_example",
-    "Programs.col_kill", "Programs.map_colSplit", "Programs.map_rowSplit", "Programs.resT_col_fwd",
-    "Programs.linear_reconWith_fwd", "Programs.linearT_reconWith", "Programs.reconWith_snoc", "Programs.fibreT",
-    "Programs.resampleT_joint", "Programs.resampleT_law", "Programs.LocPL.comp_pl", "Programs.LocPL.mul",
-    "Programs.lln_param", "Programs.resT_eq_phi", "Programs.locPL_phiT", "Programs.integral_init_mul_last",
-    "Programs.thetaHat_cvp", "Programs.netsorT_master", "Programs.phiT_of_b_zero", "Programs.limit_gia",
-    "Programs.fwdThenBwd_example",
+    "Programs.integral_mv_mul", "Programs.map_rowSplit", "Programs.resT_col_fwd",
+    "Programs.resGen_fwdThenBwd", "Programs.resampleT_law", "Programs.LocPL.comp_pl", "Programs.LocPL.mul",
+    "Programs.lln_param", "Programs.locPL_phiT", "Programs.integral_init_mul_last",
+    "Programs.phiT_of_b_zero", "Programs.limit_gia",
     "Programs.stein_gaussianReal", "Programs.stein_stdPi", "Programs.stein_stdPi_pl", "Programs.norm_fderiv_le_of_pl",
     "Programs.phiT_castLE", "Programs.thetaStar_castLE", "Programs.stdPi_map_castLE", "Programs.differentiable_phiT",
     "Programs.phiT_fwd_coord", "Programs.integral_inp_sq", "Programs.zdot_numerator",
     "Programs.zdot_stein", "Programs.zdot_eq_zero_iff", "Programs.zdot_eq_zero_of_indep", "Programs.zdot_of_input_eq_out",
     "Programs.stdG_map_comp", "Programs.matsLaw_map_blk", "Programs.indepFun_toPS_blk", "Programs.matsLaw_map_toPS",
     "Programs.progLaw_map_gvars", "Programs.integral_scaled_eq_gaussIter", "Programs.limStage_used_once",
-    "Programs.integral_limStage_used_once", "Programs.netsor_master_of_reuse",
-    "Programs.col_rest", "Programs.map_colSplitT", "Programs.gvarsT_eq_Fprog", "Programs.ansStep_eq_ansU",
-    "Programs.Umat_snoc", "Programs.Ustep_Umat_fwd", "Programs.Ustep_Umat_bwd", "Programs.fibreG",
-    "Programs.resampleGen_joint", "Programs.resampleGen_law",
-    "Programs.rowInv_succ", "Programs.resGen_eq_rowmap", "Programs.locPL_stG", "Programs.cvp_norm_parG",
-    "Programs.gramG_stage", "Programs.thetaHatG_cvp", "Programs.netsorGen_master", "Programs.limit_unique",
+    "Programs.integral_limStage_used_once",
+    "Programs.col_rest", "Programs.map_colSplitT", "Programs.resampleGen_law",
     "Programs.cholRec_classmap", "Programs.gvarsT_false",
-    "Programs.netsorGen_reduces_to_reuse", "Programs.netsorGen_agrees_fwdThenBwd",
     "Programs.nonDegenerateG_example", "Programs.gia_fails_example",
     "Rate.lln_envelope", "Programs.GenX.NonSmooth.lln_param_reg", "Programs.Training.outLimit_eq_map",
     "Programs.Training.gaussian_ext_fin", "Programs.Training.ntk_out_tight",

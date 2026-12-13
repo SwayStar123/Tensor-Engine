@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.Programs.Plumbing
 import TensorEngine.Proofs.Programs.Rate.MomentLLN
 
 open MeasureTheory Filter Topology

@@ -12,7 +12,6 @@
 import TensorEngine.Proofs.Programs.Degenerate.Exact
 import TensorEngine.Proofs.Programs.Degenerate.FrozenDefs
 import TensorEngine.Proofs.Programs.General.X.MCalc
-import TensorEngine.Proofs.Programs.Rate.Master
 import TensorEngine.Proofs.Programs.Stability.Tail
 import TensorEngine.Proofs.ProgramsAS.StableCalc
 import TensorEngine.Proofs.ProgramsAS.WitnessDefs
@@ -24,11 +23,11 @@ noncomputable section
 
 namespace TensorEngine.ProgramsAS.Witness
 
-open Programs (cls matsLaw stdPi cholRec Idx eg blk cholRec_lt_same cholRec_diag usedLater oppClass)
+open Programs (cls cls_eq_iff matsLaw stdPi cholRec Idx eg blk cholRec_lt_same cholRec_diag usedLater oppClass)
 open Programs.Stab (map_sum_gaussian)
 open Rate (RankStableI SummableRate)
 open Ops (relu)
-open Programs.GenX (Lip lip_relu RankStableG pg thetaStarG zG momStar momF gvarsT xM xin empPivot gramG inpM cls_eq_iff zG_first_use
+open Programs.GenX (Lip lip_relu RankStableG pg thetaStarG zG momStar momF gvarsT xM xin empPivot gramG inpM zG_first_use
   cholRec_first pivotStar_first integral_coord_mul_eq_zero plx_const Plx.pl momStar_eq gvarsT_colD
   pg_star_own_chol pg_star_own_inv zG_rec aRow gamRow stG)
 

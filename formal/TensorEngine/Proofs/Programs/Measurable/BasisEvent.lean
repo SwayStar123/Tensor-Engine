@@ -196,7 +196,7 @@ theorem projOut_eq {G : Fin n → Fin k → ℝ} {SU : Finset ℕ}
     gsDir c x u)]
   refine sum_congr rfl fun t _ => ?_
   split_ifs
-  · rw [GenX.dot_comm, dot_qd_smul_qd, ip_comm]
+  · rw [dotProduct_comm, dot_qd_smul_qd, ip_comm]
   · rw [zero_smul]
 
 /-- **The resampled new G-var on the basis event** (P76 (2.9)–(2.10)): with retained bases S_X, S_U spanning the

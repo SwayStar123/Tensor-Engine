@@ -196,11 +196,11 @@ lemma coded_prefix_replay (code : Row 7 → ℝ) (decode : ℝ → ℝ → ℝ) 
   dsimp only at hAns
   rw [hπ, hmean] at hAns
   refine ⟨?_, hAns.2⟩
-  rw [StableDeg.resGen_succ, hF.1]
+  rw [GenX.resGen_succ, hF.1]
   change (fun i => Fin.snoc (α := fun _ => ℝ) (F i)
     (GenX.newCoord P.mat P.tr P.input F (GenX.colOf (GenX.ansS P.mat P.tr P.input 8 E)) i)) = _
   have hlast := hAns.1
-  rw [StableDeg.resGen_succ, GenX.colOf_snoc_last, hF.1] at hlast
+  rw [GenX.resGen_succ, GenX.colOf_snoc_last, hF.1] at hlast
   rw [hlast]
   rfl
 

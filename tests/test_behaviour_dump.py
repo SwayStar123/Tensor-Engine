@@ -95,7 +95,6 @@ def test_certified_exchange_golden_keeps_the_execution_arithmetic_premise(defaul
 
 @pytest.mark.parametrize("stock", [None, "SGD", "AdamW"])
 def test_frozen_rules_round_trip(monkeypatch, tmp_path, stock):
-    from dataclasses import replace
     from types import SimpleNamespace
     from tensor_engine import Mono
     from tensor_engine.assumptions import Decided, Stated
@@ -112,8 +111,8 @@ def test_frozen_rules_round_trip(monkeypatch, tmp_path, stock):
     limits = (RayLimit("o", Mono.of(width=1, depth=-1), "grows"),)
     rule = Rule("w", "n", Mono(), Mono(), Mono(), None, role=role, stock=stock, status=Status.STEPPED,
                 ray_limits=limits, refused=("why",), decided=(Decided("obligation", "bounded", "a bound", "n"),),
-                memory_class="hybrid", assumes=(Stated("premise", "its statement"),),
-                verification={"lr": Verification(Level.STATED, stated=("unrecorded",))})
+                verification={"lr": Verification(Level.STATED, stated=("unrecorded",))},
+                assumes=(Stated("premise", "what it says"),), memory_class="slow")
     monkeypatch.setattr(behaviour_dump, "GOLDEN", tmp_path)
     monkeypatch.setattr(behaviour_dump, "FROZEN_RULES", tmp_path / "rules.json")
     monkeypatch.setattr(behaviour_dump, "_model_cases", lambda: {"model": (lambda: None, None, None)})
@@ -125,9 +124,8 @@ def test_frozen_rules_round_trip(monkeypatch, tmp_path, stock):
     monkeypatch.setattr(tensor_engine, "parameterize", lambda *args, **kw: {"w": rule})
     behaviour_dump.freeze_rules()
     loaded = behaviour_dump._load_frozen()
-    named = replace(rule, assumes=(Stated("premise", ""),))     # premise names only
-    assert loaded["model/opt/mup"][1]["w"] == named
-    assert loaded["model/opt/unit"][1]["w"] == named
+    assert loaded["model/opt/mup"][1]["w"] == rule
+    assert loaded["model/opt/unit"][1]["w"] == rule
     assert loaded["model/opt/mup"][1]["w"].verification == {"lr": Verification(Level.STATED)}    # levels only
     assert {f: getattr(loaded["model/opt/mup"][0], f) for f in behaviour_dump.DERIVATION_RECORD} == vars(derivation)
 

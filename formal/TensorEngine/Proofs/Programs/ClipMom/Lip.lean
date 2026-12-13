@@ -32,7 +32,7 @@ lemma col_eq (Y : GenX.InMap) {n : ℕ} (W : Seed mat tr n) (k : ℕ) :
 lemma measurable_col {Y : GenX.InMap} (hY : GenX.Meas Y) {n : ℕ} (k : ℕ) (i : Fin n) :
     Measurable fun W : Seed mat tr n => col mat tr Y n W k i :=
   (measurable_pi_apply _).comp ((measurable_pi_apply i).comp
-    ((measurable_gvarsT (mat := mat) (tr := tr) hY (k + 1)).comp
+    ((GenX.measurable_gvarsX mat tr hY (k + 1)).comp
       (toIdx_measurableEmbedding (S0 mat tr) n).measurable))
 
 /-- Relabelling the seed relabels every G-var. -/

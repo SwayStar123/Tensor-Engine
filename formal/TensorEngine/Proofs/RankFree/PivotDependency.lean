@@ -75,8 +75,8 @@ private lemma res_input_eq_of_prefix {k n t j : ℕ} (hjt : j ≤ t) (ht : t < k
   | zero => omega
   | succ k ih =>
     have htk : t ≤ k := Nat.le_of_lt_succ ht
-    rw [StableDeg.xin_resGen_succ P.mat P.tr (hjt.trans htk),
-      StableDeg.xin_resGen_succ P.mat P.tr (hjt.trans htk)]
+    rw [GenX.xin_resGen_succ P.mat P.tr (hjt.trans htk),
+      GenX.xin_resGen_succ P.mat P.tr (hjt.trans htk)]
     by_cases h : t < k
     · exact ih hjt h (initCol E) (initCol E') (fun i a ha => hE i a.castSucc ha)
     · have he : initCol E = initCol E' := by

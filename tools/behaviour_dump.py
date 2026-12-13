@@ -289,14 +289,14 @@ def _decided(raw) -> tuple:
     return tuple(Decided(**d) for d in raw)
 
 
-def _premises(names) -> tuple:
-    from tensor_engine.assumptions import Stated
-    return tuple(Stated(name, "") for name in names)
-
-
 def _verification(raw):
     from tensor_engine.verification import Level, Verification
     return None if raw is None else {c: Verification(Level(level)) for c, level in raw.items()}
+
+
+def _assumes(raw) -> tuple:
+    from tensor_engine.assumptions import Stated
+    return tuple(Stated(**s) for s in raw)
 
 
 def _same(x):
@@ -305,7 +305,7 @@ def _same(x):
 
 # what execution reads of a derivation and of its rules, each field by its (freeze, load) codec: no more, else the
 # frozen run reads a default (`test_the_frozen_record_holds_every_field_the_model_section_reads`); records frozen
-# before verification and premises were recorded hold none
+# before verification was recorded hold none
 DERIVATION_RECORD = {
     "factors": (lambda fs: {n: _mono_json(m) for n, m in fs.items()}, lambda fs: {n: _mono(m) for n, m in fs.items()}),
     "numeric_scales": (lambda scales: [[op, attribute, _mono_json(scale), reason]
@@ -326,10 +326,10 @@ RULE_RECORD = {
     "decided": (lambda found: [{"name": d.name, "outcome": d.outcome.value, "reason": d.reason, "ray": d.ray}
                                for d in found], _decided),
     "past_crossover": (_none_json, tuple),
-    "memory_class": (_same, _same),
-    "assumes": (lambda premises: [s.name for s in premises], _premises),       # names only
     "verification": (lambda found: None if found is None else {c: v.level.value for c, v in found.items()},
                      _verification),
+    "assumes": (lambda found: [{"name": s.name, "statement": s.statement} for s in found], _assumes),    # names read
+    "memory_class": (_same, _same),
 }
 
 

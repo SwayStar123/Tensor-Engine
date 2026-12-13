@@ -1,4 +1,5 @@
-import TensorEngine.Proofs.Limits.Netsor
+import TensorEngine.Proofs.Limits.MLP
+import TensorEngine.Proofs.Limits.ProgramLaw
 import TensorEngine.Proofs.Rates.UsedOnceOrtho
 
 /-! Measurability of the executed root and mean squares the width lemmas (`mse_to_width`, `rms_window`) are applied
