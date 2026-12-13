@@ -2227,6 +2227,7 @@ formal/TensorEngine/Proofs/Programs/Measurable/SeedCont.lean
 formal/TensorEngine/Proofs/Programs/Measurable/SeedGood.lean
 formal/TensorEngine/Proofs/Programs/Measurable/SmoothStar.lean
 formal/TensorEngine/Proofs/Programs/Measurable/Smoothing.lean
+formal/TensorEngine/Proofs/Programs/Measurable/Square.lean
 formal/TensorEngine/Proofs/Programs/Measurable/StructuralEvent.lean
 formal/TensorEngine/Proofs/Programs/Measurable/Subquad.lean
 formal/TensorEngine/Proofs/Programs/Measurable/TestClass.lean
