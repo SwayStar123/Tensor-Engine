@@ -125,14 +125,6 @@ lemma plx_phiRow (k : ℕ) (hk : k ≤ E + 2) : Plx fun v => phiRow c k (U v) (Z
   simp only [ite_eq_right h2]
   exact plx_const 1
 
-lemma plx_psiRow (k : ℕ) (hk : k ≤ E + 2) : Plx fun v => psiRow c k (U v) (Zs v) := by
-  unfold psiRow
-  by_cases h1 : 2 ≤ k ∧ (k - 2) % 3 = 1
-  · simp only [ite_eq_left h1]
-    exact (plx_vv hc hU hZ (by omega)).mul ((plx_h2 hc hU hZ (by omega)).comp hc.act)
-  simp only [ite_eq_right h1]
-  exact plx_const 0
-
 end Plx
 
 /-! ### The ideal events are pseudo-Lipschitz -/
@@ -167,9 +159,6 @@ lemma plx_idealZ : ∀ e, Plx fun v => idealZ c Fs Gs (U v) (M v) e := by
 
 lemma plx_ideal_phiRow (k : ℕ) : Plx fun v => phiRow c k (U v) (idealZ c Fs Gs (U v) (M v)) :=
   plx_phiRow hc hU (E := k) (fun e _ => plx_idealZ hc hF hG hU hM e) k (by omega)
-
-lemma plx_ideal_psiRow (k : ℕ) : Plx fun v => psiRow c k (U v) (idealZ c Fs Gs (U v) (M v)) :=
-  plx_psiRow hc hU (E := k) (fun e _ => plx_idealZ hc hF hG hU hM e) k (by omega)
 
 end Ideal
 

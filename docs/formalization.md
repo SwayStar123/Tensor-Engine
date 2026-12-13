@@ -1740,17 +1740,15 @@ probability, no rate. Source: `docs/papers/nongaussian_tp.md` (Golikov–Yang).
   boundedness of act (`adam_relu_outer_pair`); no atom of h2* at 0 (nonzero pivots) for ℓ'
   Lipschitz and nonzero at the limit outputs (implied by never 0), η ≠ 0, 0 ≤ β1 < 1, 0 < β2 < 1, ε > 0
   (`adam_relu_null_h2`); executed outputs and degree-1
-  averages converge assuming the limit P(h1*_r = 0) = 0 (`adam_relu_t_steps_limit`; proved satisfiable only for
-  β1 = 0); β1 = 0 with that hypothesis proved (`adam_relu_t_steps_limit_beta0`), and with the logistic loss nothing
-  beyond the hyperparameter ranges (`adam_relu_logistic_beta0`). New infrastructure: kink-aware closeness, since
+  averages converge (`adam_relu_t_steps_limit_momentum`, `adam_relu_logistic`). New infrastructure: kink-aware closeness, since
   folded into the act-generic limit `adam_mlp_pw_limit` (no pivot hypothesis, act' any Lipschitz piecewise expression). Caveat: the Lean run uses hand-coded
   gradients and relu'(0) = 0 (torch's convention); the link to autograd at the kink is a numerical test
 - [x] Round 5, Adam with relu WITH MOMENTUM (`claims/adam_relu.py`): the h1* no-atom hypothesis is proved for every 0 ≤
   β1 < 1 (`adam_relu_null_h1`), so `adam_relu_t_steps_limit_momentum` holds with only ℓ' Lipschitz and nonzero at the
   limit outputs, η ≠ 0, 0 ≤ β1 < 1, 0 < β2 < 1, ε > 0, and `adam_relu_logistic` with the logistic loss for any β1 (the
   shipped (0.9, 0.999) included); `adam_relu_squared` is the squared loss with a nonzero target at T = 1 (f*_0 = 0, so
-  ℓ'(f*_0) = −y ≠ 0; for T ≥ 2 the later outputs would have to avoid y). Proof (`Proofs/AdamRelu/MomZero.lean`,
-  `NullMom.lean`, `Momentum.lean`): with r the last active step ≤ s, the first-layer gradient history is FROZEN after r
+  ℓ'(f*_0) = −y ≠ 0; for T ≥ 2 the later outputs would have to avoid y). Proof (now the batch relu limit,
+  `AdamBatch/ReluNull.lean`, at B = 1): with r the last active step ≤ s, the first-layer gradient history is FROZEN after r
   (g_<r, d1_r, 0, ..., 0), so h1_(s+1) = h1_r − η Σ_(k∈[r,s]) (Adam step of the frozen history); moving only the fresh
   coordinate ξ_(bI r) of the transposed use at step r makes d1_r affine with the (nonzero) round-4 pivot; the frozen EMA
   moments have a closed form, each summand is real-analytic in the newest entry (√ written as exp(log/2), ε outside the
@@ -2877,7 +2875,9 @@ forward-only reuse, one forward/backward pair per matrix and fresh matrices foll
   coordinate, so earlier same-step forward inputs move along every candidate coordinate; missing is a no-atom argument
   for h2*_(t,b) that avoids a fresh Cholesky coordinate (cf. the ξ_d-section argument under Adam + ReLU above).
 - **Unify the Adam program forks onto `AdamNet`** (task 44's generic IR, the target; `AdamBatch`, `AttentionAdam` and
-  `NormAdam` ported to the net; still forked: `Programs/Adam`, and the relu/pivot layer of AdamBatch, NormAdam and
+  `NormAdam` ported to the net; `Programs/Adam`'s limit claims routed through `AdamBatch` at B = d = 1 (`Adam/Limit`,
+  `AdamNet/Horizon`; its Exist / Consistent / Pivots / Exec / Close / Eps0 chain stays, read by claims outside the
+  limits); still forked: the relu/pivot layer of AdamBatch, NormAdam and
   `Programs/Adam`: RowPW `KinksBelow` / `pw_idealZ` / `PairHyp` / `zV`, `kinkFree_step_iff` / `NullTop`, `piv_all`;
   `genPW_rowF/G` and the rowF / rowG by-cases in `Programs/Adam`)
   and the `InProb` `ToZero` / `ToConst` / `SCl` against the `CvP` algebra. Pre-existing forks; the relu work added
