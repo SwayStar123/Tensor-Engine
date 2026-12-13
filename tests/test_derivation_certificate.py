@@ -749,6 +749,44 @@ def test_a_sum_of_uncorrelated_addends_has_an_exact_scale(same, edit, certified)
     assert verdicts and (all(v == "certified" for v in verdicts) if certified else refused == verdicts), verdicts
 
 
+def _two_embeddings(second: str) -> Graph:
+    """Two normed embedding sums added and normed again: wte + wpe each, the second pair's addends independent
+    lookups (``"two"``) or one lookup added to itself (``"same"``)."""
+    g = Graph(seq=Mono.of(seq=1))
+    vocab, d, ctx = g.dim("vocab"), g.dim("d_model", width=1), g.dim("ctx")
+
+    def embedding(tag, same):
+        a = g.linear(g.input("tokens" + tag, vocab), d, "wte" + tag)
+        b = a if same else g.linear(g.input("positions" + tag, ctx, encoding=POSITION_INDEX), d, "wpe" + tag)
+        return g.norm(g.add(a, b, "embed" + tag), "ln" + tag, gain=False)
+
+    total = g.add(embedding("1", False), embedding("2", second == "same"), "total")
+    g.loss(g.linear(g.norm(total, "ln_total", gain=False), vocab, "head"), CROSS_ENTROPY)
+    return g
+
+
+@needs_core
+@pytest.mark.parametrize("second, joint, certified", [
+    ("two", True, True),
+    ("two", False, False),      # each embedding's joint fact dropped: the sum of the normed embeddings may cancel
+    ("same", True, False),      # x + x has no joint fact: its addends share a draw
+])
+def test_a_sum_of_independent_lookups_is_sliced_by_their_joint_flip(second, joint, certified):
+    """`Slices.jointFacts`: flipping wte's and wpe's column together negates the embedding's, the norm carries it,
+    so the two normed embeddings are uncorrelated addends with an exact scale (`Cert.uncorrelatedSum`) and the last
+    norm is shown non-lazy; without the joint fact, or with a shared draw, the sum has no exact scale."""
+    emitted = certificate.emit(lambda: derive_for(_two_embeddings(second), ADAM))[1]
+    if not joint:
+        e = emitted[0]
+        lines = [re.sub(r" joint=\S+", " joint=-", line) if line.startswith("op ") else line
+                 for line in e.text.split("\n")]
+        bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
+        emitted = [certificate.Emitted("\n".join(lines), e.variables, bound, e.solution), *emitted[1:]]
+    verdicts = [v for r in certificate.check(emitted) for v in r.verdicts.values()]
+    refused = [v for v in verdicts if "without exact divisor inputs" in v]
+    assert verdicts and (all(v == "certified" for v in verdicts) if certified else refused == verdicts), verdicts
+
+
 @needs_core
 def test_a_coherent_average_rests_on_its_stated_premise():
     """`Cert.averagePremised`: attention_block's attend average, read coherent by the engine, is no decided read while

@@ -121,6 +121,8 @@ def node_fields(graph, op: Op, zero: bool, enc: Along | None = None) -> dict[str
                     ";".join(",".join(f"{i}.{a}" for i, a in c) for c in sums) or "-",
             "blocks": ";".join(f"{k}.{b}" for k, b in measurable.slice_blocks(op)) or "-",
             "regroup": ";".join(map(str, measurable.slice_regroups(op))) or "-",
+            "joint": ";".join(f"{k}." + ",".join(f"{i}.{a}" for i, a in srcs)
+                              for k, srcs in measurable.joint_carries(op)) or "-",
             **overlap.fields(op, enc)}
 
 

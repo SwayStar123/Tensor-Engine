@@ -55,6 +55,7 @@ structure GOp where
   sums : List (List (Nat × Nat))          -- summed coordinates' input slots (`Node.sums`, `rules.summed_slots`)
   blocks : List (Nat × Nat)               -- coordinate class sizes (`Node.blocks`, `measurable.slice_blocks`)
   regroup : List Nat                      -- regrouping carries (`Node.regroup`, `measurable.slice_regroups`)
+  joint : List (Nat × List (Nat × Nat))   -- joint carries of a sum's slots (`Node.joint`, `measurable.joint_carries`)
   addends : Bool                          -- adds its inputs (and parameter) with constant weights
   overlap : Overlap.Data                  -- its overlap carries and sizes (`overlap.fields`, `Core/Overlap.lean`)
   loss : Bool                             -- its output is a loss input (`Graph.loss_inputs`)
@@ -218,6 +219,7 @@ def Cert.coreRank (c : Cert) (n : String) : Bool := (c.xfOf n).any (·.rank != .
 def GOp.node (g : GOp) (c : Cert) : Dependence.Node :=
   { ins := g.ins, out := g.out, draw := g.draw, psum := g.psum, stream := g.stream, param := g.param,
     odd := g.odd, carry := g.carry, sums := g.sums, blocks := g.blocks, regroup := g.regroup,
+    joint := g.joint,
     zero := g.zero || g.param.any fun p => !c.vars.contains ("sigma", p) }
 
 /-- Whether the core decides op `j`'s init coherence: its sums CLT (`Core/Coherence.lean`). -/
@@ -557,6 +559,12 @@ private def carries (s : String) : Except String (List (Nat × Option (Nat × Na
     | [k, i, a] => pure (← nat k, some (← nat i, ← nat a))
     | _ => throw s!"bad carry {c}"
 
+private def jointCarries (s : String) : Except String (List (Nat × List (Nat × Nat))) :=
+  (items s).mapM fun c => do
+    match c.splitOn "." with
+    | k :: rest => pure (← nat k, ← (".".intercalate rest |>.splitOn ",").mapM slotOf)
+    | [] => throw s!"bad joint {c}"
+
 /-- `?`: a summed coordinate no input slot indexes, which nothing covers. -/
 private def summed (s : String) : Except String (List (List (Nat × Nat))) :=
   if s == "?" then pure [[]] else (items s).mapM fun c => (c.splitOn ",").mapM slotOf
@@ -593,7 +601,7 @@ private def oddSlots (s : String) : Except String (List (Option Nat)) :=
 
 /-- An `op` line's tokens: `in=a;b reads=c|- enc=e;_ out=t stream=s|- factor=_|free|<mono> budget=<mono>
     unit=0|1 mapped=0|1 split=0|1 zero=0|1 draw=0|1 unk=0|1 psum=0|1 odd=p;i|- carry=k.p;k.i.a|- sums=i.a,i.a;..|?|-
-    blocks=k.b;..|- regroup=k;..|- addends=0|1 ov=<carry>;..|- ovc=_|<mono> ovf=0;1|- ovs=<mono>;..|- loss=0|1
+    blocks=k.b;..|- regroup=k;..|- joint=k.i.a,i.a;..|- addends=0|1 ov=<carry>;..|- ovc=_|<mono> ovf=0;1|- ovs=<mono>;..|- loss=0|1
     sends=0;1|- csum=0|1 osum=0|1 live=0|1` and its op fields, all free of unknowns; a `selects` field is dropped
     (`fieldsOf` decides it). -/
 def gop (tokens : List String) : Except String GOp := do
@@ -621,12 +629,13 @@ def gop (tokens : List String) : Except String GOp := do
          carry := ← carries (Protocol.str f "carry" "-"), sums := ← summed (Protocol.str f "sums" "-"),
          blocks := ← (items (Protocol.str f "blocks" "-")).mapM slotOf,
          regroup := ← (items (Protocol.str f "regroup" "-")).mapM nat,
+         joint := ← jointCarries (Protocol.str f "joint" "-"),
          addends := Protocol.str f "addends" "0" == "1", overlap := ← overlapData f,
          loss := Protocol.str f "loss" "0" == "1",
          sends := (← names (Protocol.str f "sends" "-")).map (· == "1"), csum := Protocol.str f "csum" "0" == "1",
          osum := Protocol.str f "osum" "0" == "1", live := Protocol.str f "live" "0" == "1",
          fields := f.filter fun (k, _) => !["in", "reads", "enc", "out", "stream", "factor", "budget", "unit", "mapped",
-           "split", "zero", "draw", "unk", "psum", "odd", "carry", "sums", "blocks", "regroup", "addends", "ov", "ovc",
+           "split", "zero", "draw", "unk", "psum", "odd", "carry", "sums", "blocks", "regroup", "joint", "addends", "ov", "ovc",
            "ovf", "ovs", "loss", "sends", "csum", "osum", "live",
            "selects"].contains k }
 
