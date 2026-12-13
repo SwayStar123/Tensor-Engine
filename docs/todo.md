@@ -42,9 +42,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - Limit (`limit_calculus/`): the Master Theorem is one theorem, parametric in kernel class, rank, rate ideal and syntax
     (`Programs/Resampling/Master.lean`, done.md); every new architecture or optimizer limit is a `Net` instance. Done: B1,
     G3 (Transformer), the Transformer on the generated net, X1 (limit theorems under `RegPW` + `NoAtom`). Open: G1
-    (transport, on `cl-lc-g1`, held until a caller), G2, the four Adam copies through AdamNet (stage B, with the
-    relu' `NoAtom` witnesses). One rate calculus (`Rate.RateClosed`, `CvI.of_approx`, `lln_envelope`), one frozen
-    prefix driver (`Rate.frozen_feedback_prefix`) and one Borel induction (`FamilyInvariant`) remain. Families kept apart:
+    (transport, on `cl-lc-g1`, held until a caller), G2, the Adam copies through AdamNet (stage B, with the
+    relu' `NoAtom` witnesses; AdamBatch and AttentionAdam done, `Programs/Adam` and `NormAdam` open). One rate
+    calculus (`Rate.RateClosed`, `CvI.of_approx`, `lln_envelope`), one frozen prefix driver (`Rate.frozen_feedback_prefix`) and one Borel induction (`FamilyInvariant`) remain. Families kept apart:
     - Borel kernels (`BorelFeedback/VarDim`, Theorems A, B): necessary; tests may be discontinuous on limit-null sets,
       and Theorem B's growth is not polynomial.
     - Non-Gaussian entries (`Univ`): necessary; a law comparison (Lindeberg, Haar) on top of the Gaussian theorem.
@@ -54,6 +54,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     - Rectangular forward programs (`VardimRate/Forward.sampleFactor_tendsto_of`): not necessary, not done; needs the
       master theorem on rectangular designs.
     - `NoRank.close_of_momBdd` stays on `frozen_close_upto`: the `RankFree.transfer_prefix` route adds lines.
+  - Adam pivots: migrate the `pTh` / `pPiv` forks in `AdamBatch`, `NormAdam` and `Programs/Adam` Pivots onto
+    `AdamNet/Piv.lean`.
   - Moment (`moment_calculus/`): Gram library and half-line decider landed (done.md). Open: the normal-form copies in
     `Common` (`second_moment_weighted`, `mean_plus_noise_weighted`), `Composition/Lemmas` (`integral_sum_mul_sum`,
     `second_moment_of_cross`) and `Compression` (`sum_sq_integral`); three `uncorrelated_of_iIndepFun` copies; E z^2 in

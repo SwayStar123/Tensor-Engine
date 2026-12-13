@@ -2704,3 +2704,4 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **`NoAtom` takes gradient sites at t < T (2026-12-13, R10).** Instruction sites stay at t ≤ T; `RowCalc.reR_all`,
   `close_sreR`, `svdirQ_c` take the row sites at their step separately, so AdamBatch's `KinkFree` / `NullTop` are back
   to r < T.
+- **AttentionAdam on `AdamNet` (2026-12-13, R10).** The attention network is an `AdamNet.Net` (`AttentionAdam/Net*.lean`); limit, avg_limit, outer_consistent and network_law are its generic limit, the step-1 sign and an order-free step-1 pivot theorem are proved on it over the generic Cholesky-stage API (`AdamNet/Piv.lean`); the bespoke Layout/Rows/.../OutOne chain and `attention_adam_t_steps_executed` are deleted.
