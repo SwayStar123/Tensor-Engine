@@ -559,13 +559,17 @@ def _run(graph, traced, inputs) -> list:
 
 
 def _as_fresh(case, seed, graph, inputs, edit=lambda model, inputs: inputs) -> bool:
-    """Whether ``graph`` on ``inputs`` runs to the bit as seed ``seed``'s fresh build's own trace (``edit`` given)."""
+    """Whether ``graph`` on ``inputs`` runs to the bit as seed ``seed``'s fresh build's own trace (``edit`` given),
+    through a fresh carrier (`validate._Carrier.graphs`), on equal inputs."""
+    from tensor_engine import validate
     alone, own_inputs = _fresh(case, seed)
     own_inputs = edit(alone, own_inputs)
+    own_graph = validate._Carrier(case.carrier.traced, case.carrier.base_structure).graphs(alone, own_inputs, "")[1]
+    if not all(torch.equal(x, y) for x, y in zip(inputs, own_inputs)):
+        return False
     case.carrier.traced.hold_modes(alone.eval())
     found = _run(graph, case.carrier.traced, inputs)
-    expected = _run(canonical_graph(alone, own_inputs, use_export=case.carrier.traced.use_export)[0],
-                    case.carrier.traced, own_inputs)
+    expected = _run(own_graph, case.carrier.traced, own_inputs)
     return [entry[0] for entry in found] == [entry[0] for entry in expected] and all(
         (x is None and y is None) or torch.equal(x, y) for a, b in zip(found, expected) for x, y in zip(a[1:], b[1:]))
 
@@ -823,6 +827,76 @@ class Viewed(nn.Module):
 
     def forward(self, x):
         return self.lin(x)
+
+
+class Writing(nn.Module):
+    """A forward writing into its input before reading it (`frontend.trace` refuses it; a carrier may still run it)."""
+
+    def __init__(self):
+        super().__init__()
+        self.lin = nn.Linear(16, 16, bias=False)
+
+    def forward(self, x):
+        x.add_(1.0)
+        return self.lin(x)
+
+
+def test_a_forward_writing_its_input_leaves_the_given_inputs_as_they_were():
+    """A trace, record or rewrite runs on its own copy of the inputs (`frontend.owned_inputs`): fresh and carried seeds
+    leave them as given, and the carried graph runs as a fresh carrier's."""
+    from tensor_engine import validate
+    carrier = _stub(Writing, (torch.randn(3, 16),))
+    for seed in (0, 1):
+        torch.manual_seed(seed)
+        fresh, given = Writing(), (torch.randn(3, 16),)
+        kept = given[0].clone()
+        model, graph, _ = carrier.graphs(fresh, given, f"seed {seed}")
+        assert (model is fresh) == (seed == 0) and torch.equal(given[0], kept)
+        torch.manual_seed(seed)
+        alone = validate._Carrier(carrier.traced, carrier.base_structure).graphs(Writing(), (kept.clone(),), "")[1]
+        assert torch.equal(graph(kept.clone()), alone(kept.clone()))
+
+
+def test_a_record_form_tells_storages_apart_by_their_first_appearance():
+    """`frontend.record_form` numbers storages as they first appear: planted, a pair of two storages each read again
+    differs from a pair of one read twice; clean, renaming the storages leaves the form as it was."""
+    from tensor_engine.frontend import record_form
+    graph = torch.fx.Graph()
+    for name in ("a", "b", "c"):
+        graph.placeholder(name)
+    graph.output(None)
+    gm = torch.fx.GraphModule(nn.Module(), graph)
+    one, two, three = torch.zeros(2), torch.zeros(2), torch.zeros(2)
+    forms = [record_form(gm, {"a": (a, b), "b": a, "c": b}) for a, b in ((one, two), (one, one), (three, two))]
+    assert forms[0] != forms[1] and forms[0] == forms[2]
+
+
+class Convolved(nn.Module):
+    """A convolution's module weight convolved functionally at a stride: refolded into the module where its stride is
+    the module's."""
+
+    def __init__(self):
+        super().__init__()
+        self.conv = nn.Conv1d(4, 4, 3, bias=False)
+
+    def forward(self, x):
+        return F.conv1d(x, self.conv.weight, None, 2)
+
+
+def test_a_seed_whose_consulted_module_differs_is_not_carried():
+    """`frontend._refold_convolutions` reads the convolution module a functional call's weight belongs to, which the
+    graph does not call (`frontend.CONSULTED`). Planted: a seed whose module's stride makes the call its own is traced
+    afresh (and refolded: another layout); clean: an unedited seed is carried."""
+    carrier = _stub(Convolved, (torch.randn(2, 4, 9),))
+    for seed, stride in ((0, (1,)), (1, (1,)), (2, (2,))):
+        torch.manual_seed(seed)
+        fresh, inputs = Convolved(), (torch.randn(2, 4, 9),)
+        fresh.conv.stride = stride
+        if seed < 2:
+            assert (carrier.graphs(fresh, inputs, f"seed {seed}")[0] is fresh) == (seed == 0)
+        else:
+            with pytest.raises(UnsupportedMeasurementError, match="do not correspond"):
+                carrier.graphs(fresh, inputs, f"seed {seed}")
 
 
 def test_an_input_sharing_a_parameter_storage_holds_no_carrier():

@@ -106,8 +106,9 @@ from .torch_ops import selection_chooser
 from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
 from .forward_check import qualified
 from .frontend import (_MULTIPLIERS, _canonical, _symbolic_trace, canonical_graph, child_path, fetched,
-                       generator_fingerprint, graph_reads, input_signature, node_block, original_parameter_name,
-                       recorded_form, stack_member, stack_stream, stream_inputs, tensor_layout, trace, trace_form)
+                       generator_fingerprint, generator_states, graph_reads, input_signature, node_block,
+                       original_parameter_name, recorded_form, restore_generators, stack_member, stack_stream,
+                       stream_inputs, tensor_layout, trace, trace_form)
 from .fused_reference import module_call, module_parameters, reference
 from .fx_ops import VARYING_READS, storages
 
@@ -1431,7 +1432,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                         # the passes before and after the step reuse one top-k selection; the unmeasured updates do not
                         with HeldSelection() as held:
                             opt.zero_grad()
-                            masks = _rng_state()       # the after-step forward redraws the same random ops (dropout)
+                            masks = generator_states()    # the after-step forward redraws the same random ops (dropout)
                             logits, rec = model(None, record=True, retain_grad=True, inputs=inputs)
                             mean_loss(graph, logits, targets, batch, shape.ratios).backward()
                             if uncounted := _verify_use_counts(
@@ -1471,7 +1472,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                             evidence[update].gather(graph, rec)
                             before = {n: [x.detach().clone() for x in xs] for n, xs in rec.items()}
                             if first[update] is not None:
-                                drawn = _rng_state()      # as the backward leaves it: the class probes rewind it
+                                drawn = generator_states()      # as the backward leaves it: the class probes rewind it
                                 stored = {key: p.detach().clone() for key, p in model.params.items()
                                           if p.grad is not None}
                                 _read_alignment(alignment[update], ratio, d, uses, lambda op: (
@@ -1479,7 +1480,7 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                                     else rec[op.inputs[0].name]), lambda dim: shape.size(graph, dim.name))
 
                                 def probe() -> tuple:    # the measured passes' selections and draws; no loss inputs
-                                    _set_rng_state(masks)
+                                    restore_generators(masks)
                                     held.rewind()
                                     with torch.no_grad():
                                         _, found = model(None, record=True, inputs=inputs)
@@ -1494,11 +1495,11 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                                     acc.setdefault(key, []).append(change)
                                     if key[0] == "own":     # pooled over its uses' recorded copies
                                         pool.setdefault(key, set()).add((ratio, sum(len(rec[t]) for t in uses[key[1]])))
-                                _set_rng_state(drawn)      # the step draws as an unmeasured one does
+                                restore_generators(drawn)      # the step draws as an unmeasured one does
                             opt.step()
                             trained.append(damped_sizes(opt, _layer_name))
                             if update < live[-1]:       # where an unmeasured update leaves the RNG and the parameters
-                                stepped = _rng_state(), {k: v.clone() for k, v in model.state_dict().items()}
+                                stepped = generator_states(), {k: v.clone() for k, v in model.state_dict().items()}
                             # each stepped class's stored displacement, pooled as its gradient; none under a decay (the
                             # displacement then holds the decay beside the step the update row compares)
                             if first[update] is not None and base_weight_decay is None:
@@ -1517,13 +1518,13 @@ def measure(graph, optimizer, axis: str, ratios, base: dict, base_depth: dict, *
                                     value, count = _pooled(("update", name), by_layer, flag, {}, name in chosen)
                                     acc.setdefault(("update", name), []).append(value)
                                     pool.setdefault(("update", name), set()).add((ratio, count))
-                            _set_rng_state(masks)
+                            restore_generators(masks)
                             held.rewind()
                             with torch.no_grad():   # it may change state (a norm ball renormalises in place)
                                 _, rec2 = model(None, record=True, inputs=inputs)
                             evidence[update].gather(graph, rec2)     # the update's other end
                         if update < live[-1]:
-                            _set_rng_state(stepped[0])
+                            restore_generators(stepped[0])
                             model.load_state_dict(stepped[1])
                         measured[update] = trained[:], before, rec2
                 if again:
@@ -3330,12 +3331,8 @@ class _Carrier:
         self.traced, self.base_structure, self.held = traced, base_structure, None
 
     def graphs(self, model, inputs: tuple, what: str) -> tuple:
-        """(the build to measure, its canonical eval graph, its training graph) for ``model`` set up and initialised,
-        each graph's nodes checked to be the traced build's (`_corresponds`). Held only where canonicalising drew no
-        random number nor decided a rewrite on an input's or parameter's value (`fx_ops.decided_on`), and no input
-        shares a storage with the model's tensors (a load would part them). A rewrite reads its record's other values as
-        metadata (`fx_ops.Recorded`), equal to the carrier's where the raw runs' are (`recorded_form`): a node a rewrite
-        adds takes its metadata from its operands'."""
+        """(the build to measure, its canonical eval graph, its training graph), each checked (`_corresponds`); the
+        held carrier's for a seed whose traces, runs (`recorded_form`), input signature and reads equal its own."""
         held, signature, drawn = self.held, input_signature(inputs), generator_fingerprint()
         raws, records = [], []
         for training in (False, True):      # a forward reading ``self.training`` traces per mode
@@ -3358,6 +3355,9 @@ class _Carrier:
         self._mode(model, False)
         targets = tuple(dict.fromkeys(traced_targets + fetched(raws)))
         reads = graph_reads(model, targets)
+        # held unless canonicalising drew, decided on a value (`fx_ops.decided_on`), or an input shares the model's
+        # storage (a load would part them); rewrites read their records' metadata alone (`fx_ops.Recorded`), and a
+        # node a rewrite adds takes its metadata from its operands', so equal raw runs give equal canonical graphs
         self.held = _Carried(model, tuple(raws), forms, records, targets, reads, signature) if (
             signature is not None and reads is not None and None not in records and drawn == generator_fingerprint()
             and not any(VARYING_READS in raw.meta for raw in raws)
@@ -3367,7 +3367,7 @@ class _Carrier:
     def _mode(self, model, training: bool) -> None:
         self.traced.hold_modes(model.train(training))
 
-    def _loaded(self, model) -> bool:
+    def _loaded(self, model) -> Passed:
         """Load ``model``'s tensors into the carrier, in eval mode, gradients cleared, if laid out and shared alike
         (`tensor_layout`): whether its graphs then read of it what they read at its trace."""
         carrier = self.held.model
@@ -3474,7 +3474,7 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
                 model, graph, train_graph = carrier.graphs(model, inputs, f"{axis} at ratio {ratio}, seed {seed}")
                 # every pass of this model reuses the first pass's top-k selections
                 with HeldSelection() as held:
-                    drawn = _rng_state()        # the after pass replays the first pass's random draws (dropout)
+                    drawn = generator_states()        # the after pass replays the first pass's random draws (dropout)
                     objective = _HeldObjective(d.graph, boundary, _seeded(d.graph, boundary, traced.ratios(scale)),
                                                seed, data_law)
                     auxiliary = _auxiliary(d.graph, traced, base_positions, traced.ratios(scale), seed, data_law)
@@ -3633,7 +3633,7 @@ def _module_measured(build: Callable, example: Callable, traced, d: Derivation, 
                                          "out")
                     held.rewind()
                     traced.hold_modes(model.eval())
-                    _set_rng_state(drawn)
+                    restore_generators(drawn)
                     with torch.no_grad():
                         after = _ModuleRecorder(graph, traced, reference_positions)
                         after.run(*inputs)
@@ -3743,11 +3743,11 @@ def _copies_pooled(key, copies: Mapping[str, tuple[int | None, float]], flags, r
 @contextmanager
 def _rng_kept() -> Iterator[None]:
     """Within it the global torch generators draw freely; their states are restored on leaving."""
-    state = _rng_state()
+    state = generator_states()
     try:
         yield
     finally:
-        _set_rng_state(state)
+        restore_generators(state)
 
 
 class _Entries:
@@ -3853,22 +3853,6 @@ def _checked_mode(executed: list[dict], checked: list[dict]) -> None:
                                               f"{'; '.join(differ)} (`Traced.init_`)")
 
 
-def _rng_state() -> tuple:
-    """The global torch generators' states (CPU, CUDA): what a replay restores (not Python's, numpy's or a module's
-    own generator)."""
-    return torch.get_rng_state(), tuple(torch.cuda.get_rng_state_all()) if torch.cuda.is_available() else ()
-
-
-def _set_rng_state(state: tuple) -> None:
-    torch.set_rng_state(state[0])
-    if state[1]:
-        torch.cuda.set_rng_state_all(list(state[1]))
-
-
-def _same_rng_state(a: tuple, b: tuple) -> Passed:
-    return len(a[1]) == len(b[1]) and all(map(torch.equal, (a[0], *a[1]), (b[0], *b[1])))
-
-
 def _gradient_signal(graph, inputs, traced, roles_at, held, classes, objective: _HeldObjective,
                      auxiliary: Mapping) -> dict[str, tuple[float, float]] | None:
     """Per stepped parameter class (engine name), its float64 gradient's RMS over its float32 one's (same parameters,
@@ -3877,12 +3861,12 @@ def _gradient_signal(graph, inputs, traced, roles_at, held, classes, objective: 
     precision (about 1), rounding residue scales with it (about eps64 / eps32): below `SIGNAL_FLOOR` the outputs, or
     that loss, do not depend on the class; zero over zero is residue. None where a pass draws random numbers: the two
     precisions' draws need not agree."""
-    grads, cotangents, state = {}, None, _rng_state()
+    grads, cotangents, state = {}, None, generator_states()
     previous = torch.get_default_dtype()     # tensors the module creates itself take each pass's precision
     try:
         for dtype in (torch.float32, torch.float64):
             torch.set_default_dtype(dtype)
-            _set_rng_state(state)
+            restore_generators(state)
             memo = {}
             copy = deepcopy(graph, memo).to(dtype)
             traced.hold_modes(copy.eval())
@@ -3890,8 +3874,8 @@ def _gradient_signal(graph, inputs, traced, roles_at, held, classes, objective: 
             recorder = _ModuleRecorder(copy, traced)
             recorder.run(*(x.to(dtype) if torch.is_tensor(x) and x.is_floating_point() else x for x in inputs))
             values = [recorder.values[node] for node in recorder.returned + recorder.objectives]
-            if not _same_rng_state(_rng_state(), state):
-                _set_rng_state(state)
+            if generator_fingerprint() != generator_fingerprint(state):
+                restore_generators(state)
                 return None
             if cotangents is None:
                 generator = torch.Generator().manual_seed(0)
@@ -3953,7 +3937,7 @@ def _class_changes(model, engine: Mapping[int, str], rules, groups, decayed, pro
     per torch parameter."""
     params = [(p, p.detach().clone()) for p in model.parameters()]
     buffers = [(b, b.detach().clone()) for b in model.buffers()]
-    state = _rng_state()
+    state = generator_states()
 
     def restore(tensors) -> None:
         with torch.no_grad():
@@ -3961,7 +3945,7 @@ def _class_changes(model, engine: Mapping[int, str], rules, groups, decayed, pro
                 p.copy_(value)
 
     def read() -> tuple:     # the parameters as stepped, the buffers and random state as before; then all restored
-        _set_rng_state(state)
+        restore_generators(state)
         restore(buffers)
         found = probe()
         restore(params + buffers)
@@ -6671,7 +6655,7 @@ def measure_first_step(graph, optimizer, base: dict, ratios: Mapping, *, batch: 
     model, inputs = _model_and_inputs(graph, optimizer, base, ratios, batch=batch, seq=seq, seed=seed,
                                       base_depth=base_depth, data=data, derivation=derivation,
                                       init_independent_of=init_independent_of, init_law=init_law)
-    masks = _rng_state()
+    masks = generator_states()
     logits, rec, t_out = _record_pass(graph, model, inputs, batch=batch, seq=seq, data=data)
     dl = rec[t_out.name][0].grad.detach()
     keys = {key: p for key, p in model.params.items() if p.grad is not None}
@@ -6684,7 +6668,7 @@ def measure_first_step(graph, optimizer, base: dict, ratios: Mapping, *, batch: 
             if g["name"] not in active:
                 g["lr"] = 0.0
         EngineOptimizer(pgroups).step()
-        _set_rng_state(masks)                      # the same dropout masks as the recorded forward
+        restore_generators(masks)                      # the same dropout masks as the recorded forward
         with torch.no_grad():
             (after,), _ = model(None, inputs=inputs)
         moved = {key: saved[key] - p.detach() for key, p in keys.items()}

@@ -75,7 +75,7 @@ class Recorded(Mapping):
 
     def __getitem__(self, name: str):
         if name not in self._metadata:
-            self._metadata[name] = tree_map(_metadata, self._entries[name])
+            self._metadata[name] = tree_map(_metadata, self._entries[name], is_leaf=lambda v: isinstance(v, torch.Size))
         return self._metadata[name]
 
     def __iter__(self):
@@ -89,10 +89,12 @@ class Recorded(Mapping):
         return storages(self._entries.get(name))
 
 
-def _attribute(root, target: str):
-    """``root``'s attribute at the dotted path ``target`` (None where unset)."""
+def attribute(root, target: str, default=None):
+    """``root``'s attribute at the dotted path ``target`` (``default`` where unset)."""
     for atom in target.split("."):
-        root = getattr(root, atom, None)
+        root = getattr(root, atom, default)
+        if root is default:
+            break
     return root
 
 
@@ -106,7 +108,7 @@ def decided_on(node: fx.Node, record: Recorded):
         if n in seen:
             continue
         seen.add(n)
-        if n.op == "placeholder" or n.op == "get_attr" and isinstance(_attribute(gm, n.target), torch.nn.Parameter) \
+        if n.op == "placeholder" or n.op == "get_attr" and isinstance(attribute(gm, n.target), torch.nn.Parameter) \
                 or n.op == "call_module" and next(gm.get_submodule(n.target).parameters(), None) is not None:
             gm.meta.setdefault(VARYING_READS, set()).add(node.name)
             break

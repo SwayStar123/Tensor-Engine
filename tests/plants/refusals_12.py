@@ -98,14 +98,27 @@ def _init_unread(name: str, base_init: dict | None = None):
     return V._init_unread(_zero_readout(), SimpleNamespace(base_init=base_init or {}), name)
 
 
-def _states(drawn: bool) -> bool:
-    """Whether the generators' state is the same before and after a draw (``drawn``) or none; the state restored."""
-    before = V._rng_state()
-    if drawn:
-        torch.rand(1)
-    after = V._rng_state()
-    V._set_rng_state(before)
-    return V._same_rng_state(before, after)
+class _Shifted(nn.Module):
+    """A map plus a plain tensor constant its graph fetches (not a buffer: a load leaves it)."""
+
+    def __init__(self):
+        super().__init__()
+        self.lin, self.shift = nn.Linear(4, 4, bias=False), torch.tensor(0.5)
+
+    def forward(self, x):
+        return self.lin(x) + self.shift
+
+
+def _loaded(changed: bool):
+    """`_Carrier._loaded` of a second build into a carrier holding a first, the carrier's constant ``changed`` since."""
+    from tensor_engine.frontend import canonical_graph
+    inputs = (torch.randn(2, 4),)
+    carrier = V._Carrier(SimpleNamespace(use_export=False, stack_outside={}, hold_modes=lambda model: None),
+                         V._node_layout(canonical_graph(_Shifted(), inputs)[0], {})[1])
+    carrier.graphs(_Shifted(), inputs, "seed 0")
+    if changed:
+        carrier.held.model.shift.fill_(2.0)
+    return carrier._loaded(_Shifted())
 
 
 @cache
@@ -247,7 +260,6 @@ PLANTS = {
         Plant(lambda: _init_unread("ghost"), lambda: _init_unread("W_in")),
         Plant(lambda: _init_unread("W_out"), lambda: _init_unread("W_in")),
         Plant(lambda: _init_unread("W_in", {"W_in": ("const", 1.0)}), lambda: _init_unread("W_in"))),
-    "tensor_engine.validate:_same_rng_state": Plant(lambda: _states(True), lambda: _states(False)),
     "tensor_engine.validate:_eps_checks": tuple(
         Plant(fault, clean, fired=_eps_fired, silent=lambda found: bool(found[0]) and not _eps_fired(found))
         for fault, clean in ((lambda: _eps_run(_closed()), lambda: _eps_run(0)),
@@ -258,6 +270,7 @@ PLANTS = {
     "tensor_engine.validate:verify_traced": Plant(lambda: _verified_traced(True),
                                                   lambda: _verified_traced(False), fired=_unverified,
                                                   silent=_verified_clean),
+    "tensor_engine.validate:_Carrier._loaded": Plant(lambda: _loaded(True), lambda: _loaded(False)),
     "tensor_engine.validate:verify": Plant(lambda: _verified(True), lambda: _verified(False),
                                            fired=_unverified, silent=_verified_clean),
 }

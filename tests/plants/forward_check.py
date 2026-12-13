@@ -34,10 +34,10 @@ def _policy(change: str):
 
 
 def _checked(change: str = "none", target=None, forward: bool = True):
-    """``change``'s trace checked against ``target`` (its own model at width 128 by default); ``forward``: whether the
-    trace keeps its recorded forward."""
+    """``change``'s trace checked afresh (no verdict reused: `Traced.passed`) against ``target`` (its own model at width
+    128 by default); ``forward``: whether the trace keeps its recorded forward."""
     traced = _policy(change)
-    traced = traced if forward else replace(traced, forward=None)
+    traced = replace(traced, forward=traced.forward if forward else None)
     return traced.check_forward(Policy(128, change) if target is None else target, SCALE)
 
 
@@ -140,6 +140,7 @@ PLANTS = {
         Plant(lambda: _checked(forward=False), _checked, raises=FrontendError),
         Plant(lambda: _checked(target=Policy(128, "none").to("meta")), _checked, raises=FrontendError)),
     "tensor_engine.frontend:Traced._check_folds": Plant(lambda: _folded("buffer"), _folded, raises=FrontendError),
+    "tensor_engine.frontend:Traced._checked_blocks": Plant(lambda: _checked("buffer"), _checked, raises=FrontendError),
     "tensor_engine.frontend:_Builder.law": (
         Plant(lambda: _folded("buffer"), _folded, raises=FrontendError),
         Plant(lambda: _law(1), lambda: _law(len(_builder("block").models)), raises=RuntimeError)),

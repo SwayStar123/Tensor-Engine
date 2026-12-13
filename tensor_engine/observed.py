@@ -29,7 +29,7 @@ from torch.utils._python_dispatch import (TorchDispatchMode, _get_current_dispat
 from torch.utils.weak import WeakTensorKeyDictionary
 
 from . import frontend
-from .frontend import _leaf_functions, _state_restored
+from .frontend import _leaf_functions, _state_restored, owned_inputs
 
 # frames of no user call site: torch's own, the tracer's and the observer's
 _SKIPPED = (os.path.dirname(torch.__file__) + os.sep, frontend.__file__, __file__)
@@ -229,7 +229,7 @@ def _traced_calls(module: torch.nn.Module, raw: fx.GraphModule, inputs: tuple, p
                 calls.mark(out, escaping[node.name])
             return out
     with torch.no_grad(), _state_restored(module), calls:
-        Run(raw).run(*inputs)
+        Run(raw).run(*owned_inputs(inputs, module))
     return calls.made, arguments
 
 

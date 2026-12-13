@@ -81,8 +81,8 @@ from .forward_check import (REMEDY, Fold, Law, Rounded, TracedForward, Unscaled,
 from .exponents import ONE, Envelope, Mono, joint, moved
 from .fused_reference import op_roles, operand_role, usable_roles
 from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENTITY_METHODS, SUBTRACTIONS, VALUE_FREE,
-                     VARYING_READS, Recorded, Written, call_key, identity_root, node_argument, op_key, overwritten,
-                     returns_input, size_read, storages)
+                     VARYING_READS, Recorded, Written, attribute, call_key, identity_root, node_argument, op_key,
+                     overwritten, returns_input, size_read, storages)
 from .fx_rewrites import (CLAMPS, AugmentedProxy, canonical_activations, canonical_addmm, canonical_depth_to_space,
                           canonical_functionals, canonical_maps, einsums_as_matmul, inherit_inserted, inherit_meta,
                           narrows_as_slices, out_of_place_augmented, parameter_matmuls_as_linear,
@@ -957,11 +957,9 @@ class Traced:
         return built, ratios
 
     def check_forward(self, model: nn.Module, scale: Mapping[str, float]) -> None:
-        """Raise unless ``model``'s forward is the traced graph at ``scale``, before setup changes it: the same FX
-        operations and wiring, every registered block run once (`forward_check.check`), and every value the trace's
-        builder consumes continuing the probes' power laws on the target folded to one block per stack
-        (`_check_folds`). Traced on a copy (`_isolated`); repeated when the model's state (`_forward_state`) or the
-        scale changes, its trace only (`passed`) for a model whose trace, record and reads equal a passed one's."""
+        """Raise unless ``model``'s forward, before setup, is the traced graph at ``scale`` (`forward_check.check`,
+        `_check_folds`), on a copy (`_isolated`); rechecked when its state (`_forward_state`) or ``scale`` changes,
+        reusing a passed verdict (`passed`) for an equal trace, record and reads."""
         if self.forward is None:
             raise FrontendError("this Traced records no traced forward to check a target against: trace the model")
         self.ratios(scale, set(self.forward.probes.axes) | set(self.stacks.values()))
@@ -1899,11 +1897,32 @@ def _state_restored(model: nn.Module):
                 tensor.data = value
 
 
+def owned_inputs(inputs: tuple, module: nn.Module) -> tuple:
+    """``inputs`` on copies of their storages (views of one storage views of its copy), but those of ``module``'s
+    tensors: a run writing into its inputs leaves the caller's as they were."""
+    kept = storages([*module.parameters(), *module.buffers()])
+    copies: dict = {}
+
+    def owned(x):
+        if not isinstance(x, torch.Tensor):
+            return x
+        if type(x) is not torch.Tensor or x.layout != torch.strided or x.is_conj() or x.is_neg() or x.is_quantized:
+            return x.clone()
+        key = (x.device, x.untyped_storage().data_ptr())
+        if key in kept:
+            return x
+        storage = copies.setdefault(key, x.untyped_storage().clone())
+        view = torch.empty(0, dtype=x.dtype, device=x.device).set_(storage, x.storage_offset(), x.shape, x.stride())
+        return view.requires_grad_(x.requires_grad)
+    return torch.utils._pytree.tree_map(owned, inputs)
+
+
 def _record(gm: fx.GraphModule, inputs: tuple) -> dict[str, Any]:
-    """Every node's value on ``inputs``, the caller's ``max_norm`` tables restored after the run (`_tables_restored`)."""
+    """Every node's value on ``inputs`` (`owned_inputs`), the caller's ``max_norm`` tables restored after the run
+    (`_tables_restored`)."""
     recorder = _Recorder(gm)
     with torch.no_grad(), _tables_restored([recorder]):
-        recorder.run(*inputs)
+        recorder.run(*owned_inputs(inputs, gm))
     return recorder.values
 
 
@@ -2028,14 +2047,9 @@ def _build_check_graph(traced: Traced, model: nn.Module, ratios: Mapping[str, fl
 
 def _run_check_graph(traced: Traced, model: nn.Module, engine, inputs: tuple, gm: fx.GraphModule,
                      recorded: Mapping[str, Any]):
-    cpu_rng = torch.random.get_rng_state()
-    cuda_rng = [torch.cuda.get_rng_state(device) for device in sorted({
-        value.device.index for value in inputs if isinstance(value, torch.Tensor) and value.is_cuda})]
+    states = generator_states()
     engine_outputs = _engine_outputs(traced, engine, inputs, gm, recorded)
-    torch.random.set_rng_state(cpu_rng)
-    for device, state in zip(sorted({value.device.index for value in inputs
-                                     if isinstance(value, torch.Tensor) and value.is_cuda}), cuda_rng):
-        torch.cuda.set_rng_state(state, device)
+    restore_generators(states)
     return _module_outputs(model, inputs, gm, recorded), engine_outputs
 
 
@@ -2516,9 +2530,19 @@ def _fingerprint(states: list) -> bytes:
     return pickle.dumps([listed(state) for state in states])
 
 
-def generator_fingerprint() -> bytes:
-    """The global generators' states (`_global_generators`), equal for equal states."""
-    return _fingerprint([get() for get, _ in _global_generators()])
+def generator_states() -> list:
+    """(set, state) of each global generator (`_global_generators`)."""
+    return [(put, get()) for get, put in _global_generators()]
+
+
+def restore_generators(states: list) -> None:
+    for put, state in states:
+        put(state)
+
+
+def generator_fingerprint(states: list | None = None) -> bytes:
+    """``states`` (`generator_states`; the current ones by default), equal for equal states."""
+    return _fingerprint([state for _, state in (generator_states() if states is None else states)])
 
 
 def _symbolic_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
@@ -2821,16 +2845,15 @@ def _value_leaf(value):
 
 def record_form(gm: fx.GraphModule, values: Mapping) -> tuple:
     """What a rewrite may read of ``gm``'s record ``values`` (`fx_ops.Recorded`): each node's value by `_value_leaf`,
-    and the first nodes holding the storages it holds and writes (``meta["writes"]``)."""
-    owners: dict = {}
+    and the storages its tensors hold and it writes (``meta["writes"]``), numbered by first appearance."""
+    number: dict = {}
     form = []
     for node in gm.graph.nodes:
         value = values.get(node.name)
-        held = storages(value)
-        for key in held:
-            owners.setdefault(key, node.name)
-        form.append((node.name, fx.node.map_aggregate(value, _value_leaf), frozenset(owners[key] for key in held),
-                     frozenset(owners.get(key) for key in node.meta.get("writes", ()))))
+        held = tuple(number.setdefault(key, len(number)) for leaf in torch.utils._pytree.tree_leaves(value)
+                     for key in storages(leaf))
+        form.append((node.name, fx.node.map_aggregate(value, _value_leaf), held,
+                     frozenset(number.get(key) for key in node.meta.get("writes", ()))))
     return tuple(form)
 
 
@@ -2850,10 +2873,12 @@ def recorded_form(gm: fx.GraphModule, model: nn.Module, inputs: tuple) -> tuple 
 
 def fetched(graphs) -> tuple:
     """What ``graphs`` read beyond their nodes, as (op, target) in their order: each attribute fetched, module called
-    and function of the user's called (`_library`)."""
-    return tuple(dict.fromkeys((node.op, node.target) for graph in graphs for node in graph.graph.nodes
-                               if node.op in ("get_attr", "call_module") or node.op == "call_function"
-                               and not _library(node.target)))
+    and function of the user's called (`_library`), and each module a rewrite consulted (`CONSULTED`)."""
+    return tuple(dict.fromkeys([*((node.op, node.target) for graph in graphs for node in graph.graph.nodes
+                                  if node.op in ("get_attr", "call_module") or node.op == "call_function"
+                                  and not _library(node.target)),
+                                *(("call_module", path) for graph in graphs
+                                  for path in sorted(graph.meta.get(CONSULTED, ())))]))
 
 
 def tensor_layout(root: nn.Module) -> tuple:
@@ -2886,7 +2911,7 @@ def graph_reads(root: nn.Module, targets: tuple) -> tuple | None:
             except FrontendError:       # a state hidden from its attributes
                 return None
             continue
-        value = functools.reduce(lambda owner, atom: getattr(owner, atom, _UNSET_SLOT), target.split("."), root)
+        value = attribute(root, target, _UNSET_SLOT)
         if value is _UNSET_SLOT:
             return None
         if op == "call_module":
@@ -2983,10 +3008,11 @@ def _state_of(value) -> tuple:
 
 def _encoded(value, memo: dict | None = None, contents: list | None = None, modules: bool = False):
     """``value`` as nested builtins equal for equal states (`_forward_state`; tensors and arrays by dtype and shape,
-    their entries' digests appended to ``contents``; a module by class, or with ``modules`` by its whole state). An
-    object met again in ``memo`` (one per state) is its index there."""
-    if value is None or isinstance(value, (bool, int, float, complex, str, bytes, enum.Enum, torch.dtype,
-                                           torch.device)):
+    their entries' digests appended to ``contents``; a number by `_form_leaf`; a module by class, or with ``modules``
+    by its whole state). An object met again in ``memo`` (one per state) is its index there."""
+    if isinstance(value, (bool, int, float, complex)) and not isinstance(value, enum.Enum):
+        return _form_leaf(value)
+    if value is None or isinstance(value, (str, bytes, enum.Enum, torch.dtype, torch.device)):
         return type(value).__qualname__, repr(value)
     memo = {} if memo is None else memo
     if id(value) in memo:
@@ -3163,18 +3189,16 @@ def _fx_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
     tracer.record_stack_traces = stack_traces
     symbolic_error = None
     if not use_export:
-        generators = _global_generators()        # not a user torch.Generator
-        states = [get() for get, _ in generators]
+        states = generator_states()        # not a user torch.Generator
         try:
             with _state_restored(m):     # the graph module copies what the graph reads before ``m`` is restored
                 gm = fx.GraphModule(m, _unregistered(tracer.trace(m)))
-            if generator_fingerprint() == _fingerprint(states):
+            if generator_fingerprint() == generator_fingerprint(states):
                 return narrows_as_slices(stacks_as_cat(gm))
             symbolic_error = "the forward drew random numbers in Python, which the graph would fix"
         except FX_TRACE_ERRORS as error:
             symbolic_error = error
-        for (_, restore), state in zip(generators, states):
-            restore(state)
+        restore_generators(states)
     if not hasattr(torch.fx.experimental._config, "use_duck_shape"):
         raise FrontendError("torch.fx.experimental._config.use_duck_shape is missing in this torch: Dynamo export "
                             "would give equal input extents one symbol")
@@ -3227,6 +3251,9 @@ def _fx_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
             from reconstruction_error
 
 
+CONSULTED = "tensor_engine_consulted"     # a graph's ``meta`` key: the modules a rewrite read beyond its graph's calls
+
+
 def _refold_convolutions(gm: fx.GraphModule, model: nn.Module) -> None:
     """Make ``convNd(x, weight, bias, ...)`` a call of the `nn.ConvNd` that owns that weight and bias when its options
     are that module's (Dynamo inlines modules into functional calls), so the module rule applies."""
@@ -3241,6 +3268,7 @@ def _refold_convolutions(gm: fx.GraphModule, model: nn.Module) -> None:
                 or id(parameters.get(weight.target)) not in owners:
             continue
         path, module = owners[id(parameters[weight.target])]
+        gm.meta.setdefault(CONSULTED, set()).add(path)
         rank = len(module.kernel_size)
         if node.target is not getattr(torch, f"conv{rank}d"):
             continue
