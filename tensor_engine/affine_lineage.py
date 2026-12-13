@@ -4,6 +4,7 @@ from __future__ import annotations
 import math
 
 from . import coordinates, core, measurable, provenance
+from .checks import Fired
 from .exponents import ONE
 from .jets import Jet
 
@@ -90,22 +91,30 @@ def _walk(x, leaf, *, zero, rescales, stream=None, bends=False):
                 return core.lineage_bend(branch, term) if term else None
         if p.value_preserving_inputs(op) == (0,) and "forward" in p.exact_quantities(op):
             arg = op.inputs[0]
-            if p.held_coordinates(op, coordinates.source(arg.name, arg.dims)) is not None:
+            if _compose(arg, (op, *path)) is not None:
                 return read(arg, (op, *path), whole)
         return leaf(t, path, False)
 
     return read(x)
 
 
-def _held(t, path, maps):
-    """Index of the tensor's coordinate map after ``path`` (0: unchanged)."""
+def _compose(t, path):
+    """The coordinates ``t`` holds after ``path`` (applied first op first), None if a map is lost."""
     from .primitives import of
-    original = held = coordinates.source(t.name, t.dims)
+    held = coordinates.source(t.name, t.dims)
     for op in path:
         held = of(op).held_coordinates(op, held)
         if held is None:
             break
-    return 0 if held == original else maps.setdefault((held, path if held is None else ()), len(maps) + 1)
+    return held
+
+
+def _held(t, path, maps):
+    """Index of the tensor's coordinate map after ``path`` (0: unchanged)."""
+    held = _compose(t, path)
+    if held == coordinates.source(t.name, t.dims):
+        return 0
+    return maps.setdefault((held, path if held is None else ()), len(maps) + 1)
 
 
 def _term(x, d, *, stream=None, fixed=0, over=(), energy=False):
@@ -136,7 +145,7 @@ def _term(x, d, *, stream=None, fixed=0, over=(), energy=False):
     return term, live
 
 
-def opposed(op) -> bool:
+def opposed(op) -> Fired:
     """A summing op's inputs hold opposite copies of one affine source, ``x + (-x)`` included."""
     ids, maps = {}, {}
 

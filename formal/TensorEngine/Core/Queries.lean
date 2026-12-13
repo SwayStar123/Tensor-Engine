@@ -53,7 +53,7 @@ def proved : List (String × List String) :=
    ("moment", ["TensorEngine.Core.Moment.sound", "TensorEngine.Core.MomentApi.run_ok_iff"]),
    ("lineage", ["TensorEngine.Core.Lineage.refute_sound"]),
    ("lineage.energy", ["TensorEngine.Core.Lineage.energy_sound"]),
-   ("lineage.opposed", ["TensorEngine.Core.Lineage.opposed_iff"]),
+   ("lineage.opposed", ["TensorEngine.Core.Lineage.opposed_sound"]),
    ("lag", ["TensorEngine.Core.Lag.check_sound", "TensorEngine.Core.Lag.energy_eq"]),
    ("time.dominant", time ["Program.dominant_sound"]),
    ("time.schedule", time ["Program.schedule_class", "Program.schedule_guards", "Program.schedule_certified",

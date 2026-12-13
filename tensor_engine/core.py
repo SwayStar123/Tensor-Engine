@@ -424,7 +424,7 @@ def lineage_energy(term: str, live: Collection[int]) -> bool:
 
 @verified(lambda a, b: True)
 def lineage_opposed(a: str, b: str) -> bool:
-    """Some non-uniform atom has opposite-sign collected coefficients at one power in the two terms."""
+    """True refuses: opposite copies may cancel."""
     return _truth(ask(f"lineage.opposed {a} {b}"))
 
 

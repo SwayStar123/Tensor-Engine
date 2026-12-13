@@ -151,13 +151,83 @@ theorem energy_sound (ht : 0 < t) (x : Term) (live : List Nat)
         (smul_ne_zero (Real.rpow_pos_of_pos ht _).ne' (hl i h.2)))
   contradiction
 
-/-- No opposition means every shared non-uniform atom, at one power, has same-sign
-    collected coefficients. -/
-theorem opposed_iff (a b : Term) : opposed a b = false ↔
-    ∀ p ∈ collect a, ∀ q ∈ collect b, p.1.1.uniform = false → p.1 = q.1 → 0 ≤ p.2 * q.2 := by
-  simp only [opposed, List.any_eq_false, Bool.not_eq_true, Prod.forall]
-  refine forall_congr' fun x => forall_congr' fun m => forall_congr' fun c => forall_congr' fun _ => ?_
-  cases hu : x.uniform <;> simp [List.any_eq_false, Prod.forall, Prod.ext_iff, not_lt]
+/-- Total coefficient of an atom in a collected form. -/
+def coeff (xs : List Part) (k : Term × Exp) : Rat := ((xs.filter fun p => decide (p.1 = k)).map (·.2)).sum
+
+private theorem coeff_cons (p : Part) (xs : List Part) (k : Term × Exp) :
+    coeff (p :: xs) k = (if p.1 = k then p.2 else 0) + coeff xs k := by
+  by_cases h : p.1 = k <;> simp [coeff, List.filter_cons, h]
+
+private theorem coeff_insert (k j : Term × Exp) (c : Rat) (xs : List Part) :
+    coeff (insert k c xs) j = (if k = j then c else 0) + coeff xs j := by
+  induction xs with
+  | nil => by_cases h : c = 0 <;> by_cases hj : k = j <;> simp [insert, coeff, h, hj]
+  | cons y ys ih =>
+    obtain ⟨i,d⟩ := y
+    by_cases hk : k = i
+    · subst hk
+      by_cases hz : c + d = 0
+      · have : d = -c := by linarith
+        subst this
+        by_cases hj : k = j <;> simp [insert, coeff_cons, hj]
+      · by_cases hj : k = j <;> simp [insert, coeff_cons, hj, hz] <;> ring
+    · rw [insert, if_neg hk, coeff_cons, ih]
+      simp only [coeff_cons]
+      ring
+
+private theorem coeff_combine (xs ys : List Part) (k : Term × Exp) :
+    coeff (combine xs ys) k = coeff xs k + coeff ys k := by
+  induction xs with
+  | nil => simp [combine, coeff]
+  | cons x xs ih =>
+    simp only [combine, List.foldr_cons, coeff_insert, coeff_cons] at ih ⊢
+    rw [ih]
+    ring
+
+private theorem row_nonneg (k : Term × Exp) (c : Rat) (ys : List Part)
+    (h : ∀ q ∈ ys, q.1 = k → 0 ≤ c * q.2) : 0 ≤ c * coeff ys k := by
+  induction ys with
+  | nil => simp [coeff]
+  | cons q qs ih =>
+    rw [coeff_cons, mul_add]
+    have := ih fun r hr => h r (List.mem_cons_of_mem _ hr)
+    split
+    · exact add_nonneg (h q List.mem_cons_self ‹_›) this
+    · simpa using this
+
+private theorem product_nonneg (k : Term × Exp) (xs ys : List Part)
+    (h : ∀ p ∈ xs, ∀ q ∈ ys, p.1 = k → q.1 = k → 0 ≤ p.2 * q.2) : 0 ≤ coeff xs k * coeff ys k := by
+  induction xs with
+  | nil => simp [coeff]
+  | cons p ps ih =>
+    rw [coeff_cons, add_mul]
+    have := ih fun r hr => h r (List.mem_cons_of_mem _ hr)
+    split
+    · exact add_nonneg (row_nonneg k _ ys fun q hq => h p List.mem_cons_self q hq ‹_›) this
+    · simpa using this
+
+/-- If `opposed` accepts, a non-uniform atom present in either summand survives collecting the sum:
+    same-sign coefficients cannot cancel. -/
+theorem opposed_sound (a b : Term) (h : opposed a b = false) (k : Term × Exp)
+    (hu : k.1.uniform = false) (hk : coeff (collect a) k ≠ 0 ∨ coeff (collect b) k ≠ 0) :
+    coeff (collect (.add a b)) k ≠ 0 := by
+  rw [collect, coeff_combine]
+  have hp := product_nonneg k (collect a) (collect b) fun p hp q hq hpk hqk => by
+    obtain ⟨⟨x,m⟩,c⟩ := p
+    obtain ⟨⟨y,n⟩,d⟩ := q
+    simp only at hpk hqk hu
+    subst hpk
+    obtain ⟨hy, hn⟩ := Prod.mk.inj hqk
+    rw [hy, hn] at hq
+    by_contra hneg
+    have hlt : c * d < 0 := not_le.mp hneg
+    have : opposed a b = true := by
+      simp only [opposed, Bool.or_eq_true, List.any_eq_true, Bool.and_eq_true, Bool.not_eq_true',
+        beq_iff_eq, decide_eq_true_eq]
+      exact Or.inr ⟨((x,m),c), hp, hu, ((x,m),d), hq, ⟨rfl, rfl⟩, hlt⟩
+    simp [h] at this
+  intro h0
+  rcases hk with hk | hk <;> apply hk <;> nlinarith [sq_nonneg (coeff (collect a) k), sq_nonneg (coeff (collect b) k)]
 
 private theorem normalized (w : Ray) (x : Term) (p : Rat) {t : ℝ} (ht : 0 < t) :
     eval a w x p t = (t ^ (p : ℝ))⁻¹ • value a w x t := by
