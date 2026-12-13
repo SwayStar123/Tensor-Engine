@@ -16,6 +16,7 @@ from fractions import Fraction
 from .. import constants
 from ..assumptions import Stated
 from ..init_law import InitLaw
+from .memo import fact
 from ..exponents import ONE
 from ..primitives.base import finite_keys, fresh_use, mapped_parameter, unknown_value, weight_std
 from . import contractions, term as t
@@ -156,6 +157,7 @@ class Radial:
         return self.square.how == "sum"
 
 
+@fact
 def radial(y) -> Radial | None:
     from . import normalise
     parts = normalise.parts(y)

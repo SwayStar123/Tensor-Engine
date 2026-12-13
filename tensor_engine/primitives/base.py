@@ -76,7 +76,8 @@ from ..exponents import ONE, Mono, Scale, is_mono, mono_max, mono_min
 from ..netsor import Outside
 from ..overlap import Carry
 from ..graph import AVERAGED, DENSE, SUMMED, Dim
-from ..defn import contractions, pointwise, term
+from ..defn import contractions, memo, pointwise, term
+from ..defn.memo import term_for
 from ..index_maps import POSITION_WISE, IndexMap, position_map
 from ..defn.keys import keys as derived_keys, propagate as propagate_keys
 from ..defn.scalar import divisor, jet, lower, require_scalar, scalar, uniform
@@ -2152,8 +2153,9 @@ def premised_base(t: Tensor, graph) -> Base | None:
 def _bases(t: Tensor, graph) -> tuple[Base | None, Base | None]:
     """``t``'s `declared_base` and `premised_base`, upstream tensors first."""
     from . import of
-    plain: dict[Tensor, Base | None] = {}
-    under: dict[Tensor, Base | None] = {}
+    plain, under = memo.bases(t) if graph is None else ({}, {})
+    if t in plain:
+        return plain[t], under[t]
     pending = [t]
     while pending:
         out = pending[-1]
@@ -2964,19 +2966,9 @@ def _reads(op, defn):
     return memo[op]
 
 
-def term_for(primitive, op):
-    memo = scoped_memo("primitive terms")
-    if op not in memo:
-        memo[op] = primitive.defn(op)
-    return memo[op]
-
-
 def scoped_memo(name: str, *kept) -> dict:
-    """A memo of per-op values keyed by the op itself (kept alive, so a graph copied and freed inside the scope, e.g.
-    `solve._pretraining`'s, never lends its ids to another), one per derivation scope (`rule_memo.once`: no op changes
-    inside it) and ``kept`` objects; outside a scope, a fresh one per call."""
-    from .. import rule_memo                   # cycle: rule_memo reads the rules, which read the primitives
-    return rule_memo.once((name, *map(id, kept)), kept, dict)
+    """A structural table per reading, invalidated on graph edits; outside a scope, a fresh one per call."""
+    return memo.table((name, *kept) if kept else name)
 
 
 def _upstream(t, known=()) -> list:

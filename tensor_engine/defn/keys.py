@@ -6,6 +6,7 @@ from functools import lru_cache
 
 from .. import core
 from . import term
+from .memo import dependent
 from .scalar import _list, program
 
 
@@ -79,14 +80,25 @@ def _reply(request):
             indices(), indices(), indices(), indices(), indices())
 
 
-def keys(op, defn, own=False, restriction=None):
-    if not core.available():
-        return Keys("unknown" if any(l.sort == term.KEY for l in defn.out.labels) else "_")
+@dependent
+def _program(op, defn):
     counts = []
     nodes, wire, labels = program(op, defn)
     shapes = _shapes(nodes, counts, labels)
+    return counts, wire, shapes, labels
+
+
+def keys(op, defn, own=False, restriction=None):
+    if not core.available():
+        return Keys("unknown" if any(l.sort == term.KEY for l in defn.out.labels) else "_")
     mask = restriction is not None and restriction.hidden == "-inf"
     empty = restriction is not None and (restriction.empty or restriction.pairs is None)
+    return _keys(op, defn, own, mask, empty)
+
+
+@dependent
+def _keys(op, defn, own, mask, empty):
+    counts, wire, shapes, labels = _program(op, defn)
     facts = f"{int(own)} {int(mask)} {int(empty)}"
     reply = _reply(f"scalar.keys {wire} {len(counts)} {shapes} {facts}")
     kind, empty, masked, zero, inputs, cap, read, kept, indices = reply

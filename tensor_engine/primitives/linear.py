@@ -22,6 +22,7 @@ from ..overlap import Carry, Role
 from ..rulelang import semantics
 from ..defn import matrix, term
 from ..defn import rules as exponents
+from .base import term_for
 from .base import (EXACT, MAPS, PARAM, POSITION, SUBGAUSSIAN, Accumulation, Base, BaseValue, Dependence,
                    InitRows, Primitive, Tail, UnsupportedFirstStepError, declared_positions, derived_factor,
                    fresh_use, linked_slots, normalised_over, param_along, passes, rescaled, sign_symmetric_draw,
@@ -176,7 +177,7 @@ class MatrixUse(Primitive):
 
     def vanishing_order(self, op, orders, n):
         from ..defn.laws import matrix
-        return None if op.param is None else matrix(op, self.defn(op)).order(op, orders, n)
+        return None if op.param is None else matrix(op, term_for(self, op)).order(op, orders, n)
 
     def layout_map(self, op, layout):
         """The input's feature dims become the output's where the layout places them: anywhere for a convolution's
@@ -263,7 +264,7 @@ class MatrixUse(Primitive):
 
     def law(self, op, ins, sweep):
         from ..defn.laws import matrix
-        return matrix(op, self.defn(op)).limit(op, ins[0], sweep.out)
+        return matrix(op, term_for(self, op)).limit(op, ins[0], sweep.out)
 
     def coherence_sign(self, op, own):
         # W0 W0^T is PSD; the own update dW (`Transform.keeps_sign`) reads x . x', its input's producer's rule
@@ -386,7 +387,7 @@ class MatrixUse(Primitive):
     # ----- init prediction ------------------------------------------------------------------------------------------
     def channel_law(self, op, inner):
         from ..defn.laws import matrix
-        return matrix(op, self.defn(op)).channel(op, inner)
+        return matrix(op, term_for(self, op)).channel(op, inner)
 
     def base_gain(self, op, ctx):
         """1/sqrt(base fan-in of this use) for dense inputs (CLT), 1 for one-hot graph inputs (token / position ids
@@ -402,7 +403,7 @@ class MatrixUse(Primitive):
 
     def base_counts(self, op, graph):
         from ..defn import structure
-        out = self.defn(op).out
+        out = term_for(self, op).out
         roles = structure.roles(out)
         sides = (tuple(d for d, r in zip(op.param.shape, roles) if r == role) for role in ("in", "out"))
         lookup = any(isinstance(a, term.Input) and a.one_hot for a in term.walk(out))
@@ -412,7 +413,7 @@ class MatrixUse(Primitive):
         from ..defn import accumulate
         from .base import gradient_formed
 
-        definition = self.defn(op)
+        definition = term_for(self, op)
         forward, backward = accumulate.sites(self, op, d, definition, gradient_formed)
         sums = []
         for _, site in forward:

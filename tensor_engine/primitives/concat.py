@@ -16,6 +16,7 @@ from ..exponents import leading
 from ..graph import Dim, Graph, Op, Tensor
 from ..lipschitz import OpBound, const, extent, feature_axes, largest, no_rule, trailing
 from ..rulelang import G, NOTHING, TRAINING, Absent, Cat, Each, If, Item, MaxOf, Sub, Sum, Var, claim, present
+from .base import term_for
 from .base import (first_order, HELD, MAPS, MASKED, MOVES_COORDINATES, SHIFTS, ZERO, ConvexRead, Dependence, KeyRestriction,
                    Primitive, Sums, UnsupportedFirstStepError, attr_axes, contracted_pairs, equal, own_sum,
                    pairwise_contractions, passes, rescaled, union_restrictions, visible_keys)
@@ -67,7 +68,7 @@ def _lead_source(t):
     """Trace a trailing-feature map to the tensor supplying its leading axes."""
     from . import of
     while (op := t.producer) is not None and len(op.inputs) == 1:
-        defn = of(op).defn(op)
+        defn = term_for(of(op), op)
         nodes = term.walk(defn.out)
         inputs = [n for n in nodes if isinstance(n, term.Input)]
         if len(inputs) != 1:

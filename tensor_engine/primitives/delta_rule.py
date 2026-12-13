@@ -41,6 +41,7 @@ from ..objectives import CROSS_ENTROPY
 from ..lipschitz import OpBound, const, extent, least
 from ..defn import rules as exponents
 from ..defn import term
+from .base import term_for
 from .base import (Accumulation, Dependence, Primitive, backward_cuts,
                    forward_accumulation, kept_inputs, read_through, rescaled,
                    upstream_fact)
@@ -446,7 +447,7 @@ class DeltaRule(Primitive):
         from ..crossover import BaseCount
         from ..defn.bases import label_count
         from ..defn.contractions import summed
-        scan = self.defn(op).out
+        scan = term_for(self, op).out
         return (BaseCount("size", "effective memory", self.dependence(op).averaged, None),
                 label_count(graph, "key", summed(scan.out)))
 
@@ -456,7 +457,7 @@ class DeltaRule(Primitive):
         from ..defn.contractions import summed
         from .base import backward_coherence, backward_sum, gradient_formed
 
-        definition = self.defn(op)
+        definition = term_for(self, op)
         scan = definition.out
         memory = self.dependence(op).averaged
         forward, backward = accumulate.sites(self, op, d, definition, gradient_formed)
