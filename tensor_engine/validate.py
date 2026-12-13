@@ -5562,28 +5562,29 @@ def _premised_values(model, check: str, seeds: int, first_seed: int) -> CheckRea
     sources = sorted({p for found in _premised(model.derivation).values() for p in found if p.check == check})
     reads: dict = {p.source: {} for p in sources}     # source -> consumer -> (input index, value, rank, mean axes)
     unmeasured: dict[str, str] = {}
-    for t in graph.tensors.values():
-        base = premised_base(t, graph)
-        for p in set(sources) & introduced_premises(t, graph):
-            consumer = next((op for op in graph.ops if t in op.inputs), None)
-            dims = model.executed_dims(t)
-            along = [] if isinstance(dims, str) else [None if d is None else d.name for d in dims]
-            exponent = model.derivation.forward[t.name]
-            why = (f"{t.name}: no op reads it" if consumer is None else dims if isinstance(dims, str) else
-                   f"{t.name}: no single executed axis is tracked along each of "
-                   f"{', '.join(d.name for d in base.mean_over)}"
-                   if any(along.count(d.name) != 1 for d in base.mean_over) else None)
-            try:
-                value = moved(exponent, {axis: ratios.get(axis, 1) for axis in exponent.axes}, t.name, base.value)
-            except OpenBranchConstants as error:
-                why = why or f"{t.name}: {error}"
-            else:
-                why = why or (None if value > 0 else f"{t.name}: its premised value moves to 0 at the build")
-            if why is not None:
-                unmeasured[p.source] = why
-                continue
-            means = tuple((along.index(d.name), model.dim_size(d)) for d in base.mean_over)
-            reads[p.source].setdefault(consumer, []).append((consumer.inputs.index(t), value, len(along), means))
+    with scoped(zero_set(model.derivation)):     # each tensor's base value read once (`_bases`)
+        for t in graph.tensors.values():
+            base = premised_base(t, graph)
+            for p in set(sources) & introduced_premises(t, graph):
+                consumer = next((op for op in graph.ops if t in op.inputs), None)
+                dims = model.executed_dims(t)
+                along = [] if isinstance(dims, str) else [None if d is None else d.name for d in dims]
+                exponent = model.derivation.forward[t.name]
+                why = (f"{t.name}: no op reads it" if consumer is None else dims if isinstance(dims, str) else
+                       f"{t.name}: no single executed axis is tracked along each of "
+                       f"{', '.join(d.name for d in base.mean_over)}"
+                       if any(along.count(d.name) != 1 for d in base.mean_over) else None)
+                try:
+                    value = moved(exponent, {axis: ratios.get(axis, 1) for axis in exponent.axes}, t.name, base.value)
+                except OpenBranchConstants as error:
+                    why = why or f"{t.name}: {error}"
+                else:
+                    why = why or (None if value > 0 else f"{t.name}: its premised value moves to 0 at the build")
+                if why is not None:
+                    unmeasured[p.source] = why
+                    continue
+                means = tuple((along.index(d.name), model.dim_size(d)) for d in base.mean_over)
+                reads[p.source].setdefault(consumer, []).append((consumer.inputs.index(t), value, len(along), means))
     margins: dict[str, tuple[float, ...]] = {}
     for source, found in reads.items():
         def margin(op, xs, found=found) -> float | str:
