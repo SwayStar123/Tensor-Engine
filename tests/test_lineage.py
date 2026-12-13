@@ -2662,13 +2662,12 @@ def test_a_spatial_transform_spreads_only_a_moved_dim(transform, shape, spreads)
 
 
 def test_an_unknown_spatial_transform_is_refused():
+    """Refused while the graph is built: the next linear reads the transform's index map (68dd2335e0)."""
     from tensor_engine.graph import Graph
     g = Graph()
     h = g.linear(g.input("x", g.dim("in"), encoding="dense"), g.dim("width", width=1), "W")
-    g.loss(g.linear(g.spatial_transform(h, "t", ("shear", 1), input_shape=("batch", 4)), g.dim("out"), "W_out"),
-           CROSS_ENTROPY)
     with pytest.raises(ValueError, match="unknown spatial transform"):
-        provenance.init_provenance(g)
+        g.linear(g.spatial_transform(h, "t", ("shear", 1), input_shape=("batch", 4)), g.dim("out"), "W_out")
 
 
 def _hourglass_skip(skip_branch):
