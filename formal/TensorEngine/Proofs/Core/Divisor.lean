@@ -80,7 +80,7 @@ theorem matches_implied (hs : CappedScales c s) (hy : CappedPoint c y)
   · apply sameRow_implied he
     exact hd.elim (fun h => belowOther_implied hy hb (relax_implied hs h)) (relax_implied hs)
 
-/-- Only calls read by a recipe slot constrain a competing point. -/
+/-- Only calls read by a recipe slot constrain a competing point; `desired` holds of each lazy in the op's list. -/
 structure Satisfies (lower : Lower) (lazyRead : LazyRead) (c : Cert) (rs : List Replay) (s y : ℕ → ℝ) : Prop where
   caps : CappedPoint c y
   calls : ∀ i kind o, c.vars[i]? = some (kind, o) → capped kind = true →
@@ -88,8 +88,8 @@ structure Satisfies (lower : Lower) (lazyRead : LazyRead) (c : Cert) (rs : List 
     ∀ ch ∈ callChannels kind, ∀ k ∈ recipeCalls c kind j ch,
     ∀ d, .ok d ∈ demands lower c rs i kind k → Meets c s y d
   desired : "non_lazy" ∈ (Protocol.str c.assume "ds" "-").splitOn "|" →
-    ∀ j g l, c.ops[j]? = some g → g.stream.isNone = true →
-    lazyRead () j g = .ok l → uncovered c rs g l = none →
+    ∀ j g ls, c.ops[j]? = some g → g.stream.isNone = true →
+    lazyRead () j g = .ok ls → ∀ l ∈ ls, uncovered c rs g l = none →
     ∀ alts, some alts ∈ lazyRows c g l → alts ≠ [] →
       ∃ choice ∈ alts, ∀ t ∈ choice, evalR t.form y ≤ t.bound
 
@@ -168,15 +168,16 @@ theorem rowCheck_implied (hs : CappedScales c s) (hy : Satisfies lower lazyRead 
       · cases h
       rename_i hu
       have hcov := Option.eq_none_iff_forall_ne_some.mpr hu
-      obtain ⟨⟨i, a, b⟩, hm, he⟩ := List.exists_of_findSome?_eq_some found
+      obtain ⟨⟨i, a, ls⟩, hm, he⟩ := List.exists_of_findSome?_eq_some found
       obtain ⟨v, _, hv⟩ := List.mem_filterMap.mp hm
       obtain ⟨g', hg, ha⟩ := Option.map_eq_some_iff.mp hv
       cases ha
       dsimp only at he
       cases hl : lazyRead () i a with
       | error => simp [hl, Except.toOption] at he
-      | ok l' =>
+      | ok ls' =>
         simp only [hl, Except.toOption, Option.bind_some] at he
+        obtain ⟨l', hl', he⟩ := List.exists_of_findSome?_eq_some he
         split at he
         · rename_i ht
           simp only [Option.some.injEq, Prod.mk.injEq] at he
@@ -189,7 +190,7 @@ theorem rowCheck_implied (hs : CappedScales c s) (hy : Satisfies lower lazyRead 
               split at hcov
               · cases hcov
               · simpa using (by assumption : ¬(!a.stream.isNone) = true)
-            obtain ⟨z, hz, hle⟩ := hy.desired (by simpa using enabled) i a l' hg hempty hl hcov
+            obtain ⟨z, hz, hle⟩ := hy.desired (by simpa using enabled) i a ls' hg hempty hl l' hl' hcov
               _ halt (by simp)
             rw [List.mem_singleton.mp hz] at hle
             obtain ⟨r', hr, hs⟩ := List.any_eq_true.mp ha
