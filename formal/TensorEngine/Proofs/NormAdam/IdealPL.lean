@@ -6,7 +6,6 @@
    enters through the program's scale of the RMS event (the network's `NormNet.sN ε`, Lipschitz for ε > 0). -/
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import TensorEngine.Proofs.NormAdam.Congr
-import TensorEngine.Proofs.Programs.Adam.IdealPL
 
 open Finset
 
@@ -16,41 +15,7 @@ namespace TensorEngine.Programs.NormAdamExec
 
 open GenX Limits
 
-/-- Regularity of the program: act, act', ℓ' Lipschitz, act and act' bounded, 0 < β₂ < 1, positive Adam epsilon, a
-    Lipschitz positive norm scale (for the network's program: ε_norm > 0, `reg_ofNet_iff`). -/
-structure Reg (c : Cfg) : Prop where
-  act : Lip c.act
-  dact : Lip c.dact
-  dl : Lip c.dl
-  actB : ∃ B, ∀ x, |c.act x| ≤ B
-  dactB : ∃ B, ∀ x, |c.dact x| ≤ B
-  β₂pos : 0 < c.β₂
-  β₂lt : c.β₂ < 1
-  εAdam : 0 < c.εAdam
-  scale : Lip c.scale
-  scalePos : ∀ m, 0 < c.scale m
-
-/-- Regularity of the act-generic limit: act, ℓ' Lipschitz, 0 < β₂ < 1, positive Adam epsilon, a Lipschitz positive
-    norm scale (act' is a piecewise expression, `PwHyp`). -/
-structure RegA (c : Cfg) : Prop where
-  act : Lip c.act
-  dl : Lip c.dl
-  β₂pos : 0 < c.β₂
-  β₂lt : c.β₂ < 1
-  εAdam : 0 < c.εAdam
-  scale : Lip c.scale
-  scalePos : ∀ m, 0 < c.scale m
-
 variable {c : Cfg}
-
-lemma Reg.regA (hc : Reg c) : RegA c :=
-  ⟨hc.act, hc.dl, hc.β₂pos, hc.β₂lt, hc.εAdam, hc.scale, hc.scalePos⟩
-
-/-- The Adam part of a regular configuration is regular. -/
-lemma Reg.adam (hc : Reg c) : AdamMlp.Reg c.adam :=
-  ⟨hc.act, hc.dact, hc.dl, hc.actB, hc.dactB, hc.β₂pos, hc.β₂lt, hc.εAdam⟩
-
-lemma RegA.adam (hc : RegA c) : AdamMlp.RegA c.adam := ⟨hc.act, hc.dl, hc.β₂pos, hc.β₂lt, hc.εAdam⟩
 
 lemma plx_cube {m : ℕ} {f : (Fin m → ℝ) → ℝ} (hf : Plx f) : Plx fun v => f v ^ 3 :=
   LocPL.congr (fun _ v => by ring) ((hf.mul hf).mul hf)
@@ -126,30 +91,30 @@ lemma plx_vv {t : ℕ} (ht : 5 * t ≤ E) : Plx fun v => vv c (U v) (Zs v) t := 
 lemma plx_dd {t : ℕ} (ht : 5 * t + 2 < E) : Plx fun v => dd c (U v) (Zs v) t :=
   (((hZ _ ht).comp hc.dl).mul (plx_vv hc hU hZ (by omega))).mul ((plx_h2 hU hZ (by omega)).comp hc.dact)
 
-lemma plx_phiRow (k : ℕ) (hk : k ≤ E + 2) : Plx fun v => phiRow c k (U v) (Zs v) := by
+lemma plx_phiRow (k : ℕ) (hk : k ≤ E + 3) : Plx fun v => phiRow c k (U v) (Zs v) := by
   unfold phiRow
-  by_cases h1 : 2 ≤ k ∧ (k - 2) % 5 = 1
+  by_cases h1 : 3 ≤ k ∧ (k - 3) % 5 = 1
   · simp only [ite_eq_left h1]
     exact plx_x1 hc hU hZ (by omega)
   simp only [ite_eq_right h1]
-  by_cases h3 : 2 ≤ k ∧ (k - 2) % 5 = 3
+  by_cases h3 : 3 ≤ k ∧ (k - 3) % 5 = 3
   · simp only [ite_eq_left h3]
     exact plx_dd hc hU hZ (by omega)
   simp only [ite_eq_right h3]
   exact plx_const 1
 
-lemma plx_psiRow (k : ℕ) (hk : k ≤ E + 2) : Plx fun v => psiRow c k (U v) (Zs v) := by
+lemma plx_psiRow (k : ℕ) (hk : k ≤ E + 3) : Plx fun v => psiRow c k (U v) (Zs v) := by
   unfold psiRow
-  by_cases h0 : 2 ≤ k ∧ (k - 2) % 5 = 0
+  by_cases h0 : 3 ≤ k ∧ (k - 3) % 5 = 0
   · simp only [ite_eq_left h0]
-    have h := plx_aa hc hU hZ (t := (k - 2) / 5) (by omega)
+    have h := plx_aa hc hU hZ (t := (k - 3) / 5) (by omega)
     exact LocPL.congr (fun _ v => by ring) (h.mul h)
   simp only [ite_eq_right h0]
-  by_cases h2 : 2 ≤ k ∧ (k - 2) % 5 = 2
+  by_cases h2 : 3 ≤ k ∧ (k - 3) % 5 = 2
   · simp only [ite_eq_left h2]
     exact (plx_vv hc hU hZ (by omega)).mul ((plx_h2 hU hZ (by omega)).comp hc.act)
   simp only [ite_eq_right h2]
-  by_cases h4 : 2 ≤ k ∧ (k - 2) % 5 = 4
+  by_cases h4 : 3 ≤ k ∧ (k - 3) % 5 = 4
   · simp only [ite_eq_left h4]
     exact ((plx_gm hc hU hZ _ (by omega)).mul (plx_dx hU hZ (by omega))).mul (plx_aa hc hU hZ (by omega))
   simp only [ite_eq_right h4]

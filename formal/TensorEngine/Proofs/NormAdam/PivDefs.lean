@@ -1,5 +1,5 @@
 /- The limit pivots of the uses of W in the ideal NormAdam program (`Piv`, `AllPivots`; proved nonzero in
-   `Pivots.lean`), and the layout of the placeholders (`aMat_notW`). The limit (`Limit.lean`) needs no pivots. -/
+   `Pivots.lean`), and the layout of the placeholders (`aMat_notW`). The limit (`NetLimit.lean`) needs no pivots. -/
 import TensorEngine.Proofs.NormAdam.Construction
 
 open MeasureTheory
@@ -15,7 +15,8 @@ abbrev Piv (c : Cfg) (T : ℕ) (Fs Gs : OuterFns) (u : ℕ) : Prop :=
   cholRec (cls (aMat T) aTr) (GenX.gramG (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) u
     (GenX.thetaStarG (aMat T) aTr (fun _ => 1) (idealPhi c Fs Gs) (idealPsi c Fs Gs) (K T) u)) u u ≠ 0
 
-/-- Every use of W in the program has a nonzero limit pivot: fI t (t ≤ T) and bI t (t < T). -/
+/-- Every use of W the run reads has a nonzero limit pivot: fI t (t ≤ T) and bI t (t < T); `bI T`, the step-T
+    backward, is unread. -/
 def AllPivots (c : Cfg) (T : ℕ) (Fs Gs : OuterFns) : Prop :=
   (∀ t ≤ T, Piv c T Fs Gs (fI t)) ∧ (∀ t < T, Piv c T Fs Gs (bI t))
 

@@ -390,8 +390,8 @@ class Contract(Primitive):
                         sc.state(softmax.QUERY_SHARED_INPUT)
                         reason = None
                     if reason is not None:
-                        detail = f"{op.output.name} drops the shared-input Gram term because {reason}."
-                        sc.state(replace(rows.stated, statement=detail))
+                        sc.state(replace(rows.stated, statement="The contraction drops the shared-input Gram term.",
+                                         at=(op.output.name,), reasons=(f"{op.output.name}: {reason}",)))
             q = sc.uses_of(a).within
             return (through_rows(g, 0, b, query, sizes[0]),
                     through_rows(g, 1, a, lambda lam: rows.source(lam * q), sizes[1]))
