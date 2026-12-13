@@ -79,10 +79,10 @@ lemma EnvelopeTracking.fixed (h : EnvelopeTracking A H G k) : FixedTracking A H 
   constructor
   · rintro f hf ⟨L,hl⟩ o ha t ht
     obtain ⟨p,hp,h⟩ := (h.bounded L).cost o ht
-    exact hp.mono fun z => h z f hf ha hl
+    exact (rateClosed_cheap A H).mono (fun z => h z f hf ha hl) hp
   intro f hf hg o ha t ht
   obtain ⟨p,hp,h⟩ := (h.growth f hf hg).cost o ht
-  exact hp.mono fun z => h z f hf ha (fun _ => le_rfl)
+  exact (rateClosed_cheap A H).mono (fun z => h z f hf ha (fun _ => le_rfl)) hp
 
 lemma LocalControl.bounded_test (hI : LocalControl A H G R X k)
     {f : (Fin k → ℝ) → ℝ} (hf : Measurable f) (hb : ∃ L, ∀ u, |f u| ≤ L)

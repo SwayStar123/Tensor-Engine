@@ -57,7 +57,7 @@ lemma prepare_positive_prefix (H : TailScale)
   let bad (z : A.ι) := {e : Fin (A.N z) → Fin k → ℝ | ∃ (i : Fin (A.N z)) (s : Z),
     relRes mat tr σ φ ν s (prefixRows A k z e i) ≠ 0}
   have hrel : Typical A H k fun z e => e ∈ Ω z ∧ e ∉ bad z := by
-    refine hΩ.mono fun z => ?_
+    refine (rateClosed_cheap A H).mono (fun z => ?_) hΩ
     have hzero : Limits.weightLaw (A.N z) k (Ω z ∩ bad z) = 0 :=
       relations_hold_on_event (hac z) (ρ := fun s : Z => relRes mat tr σ φ ν s)
         (fun s => measurable_relRes hφ _) fun s =>
