@@ -681,7 +681,7 @@ class Onset:
                 for op, dim in sorted(self.copied.items())]
             raise DegenerateInit(
                 "; ".join(causes) + ": every position ties (with a selection bias b: while b is equal across members "
-                "at init, e.g. b = 0), so the selection sits on its boundary (margin 0, p22 eq. 38) and is "
+                "at init, e.g. b = 0), so the selection sits on its boundary (margin 0) and is "
                 "discontinuous at lr -> 0 at every width: at lr = 0 the tie-break selects, for lr > 0 the gradient's "
                 "direction does. Change the init, or give each member its own score.")
         return self
@@ -1286,7 +1286,7 @@ def _start(derivation, reading) -> tuple:
             raise Unsettled(evaluated.unsettled)
         read = evaluated.assumptions
         shares = (*(Stated("unsettled built shares", i) for i in evaluated.issues if i.startswith(UNSETTLED_SHARES)),
-                  *(joint_rule(Checked.BOUNDED, note.reason) for note in evaluated.joint_optimality_unchecked
+                  *(joint_rule(Checked.BOUNDED, (), (note.reason,)) for note in evaluated.joint_optimality_unchecked
                     if note.kind is Checked.BOUNDED),
                   *(s for s in evaluated.stated if s.name == NESTED_BUILT_SHARE))
     return read, shares, *state(derivation, scales, replace(a, gradient_scale=GradientScale.TRAINING), layers=False)[:3]
@@ -1414,7 +1414,7 @@ def _lower_corners(derivation, kept: dict[str, Scale], recur: set[str], grown: d
     state(derivation, scales, a, forward, layers=False, attained=attained)
     corners = {t: core.box_corner(t in recur, x, attained[t][0] if t in attained else None) for t, x in kept.items()}
     rests = {t: RAISED_CORNER + (() if attained[t][1] else
-                                 (attained_change_uncancelled([f"{t} (a raised box corner)"]),))
+                                 (attained_change_uncancelled([(t, "a raised box corner")]),))
              for t, x in corners.items() if not x.le(kept[t])}
     return corners, rests
 
@@ -1460,10 +1460,11 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
             except BoxDiverges as error:
                 if low is None or not error.tensors & low.keys():      # not a kept box's divergence
                     raise
+                refused = NORMALISER_ATTAINED.refused_by(error, tuple(sorted(error.tensors)))
                 for t in error.tensors:
                     low.pop(t, None)
                     kept.pop(t, None)
-                    dropped[t] = NORMALISER_ATTAINED.refused_by(error)
+                    dropped[t] = refused
         for t, boxed in (fell or {}).items():
             change = out.delta[-1].get(t) if out.delta else None
             rests = _falls_reads(derivation, t, boxed, init.get(t), change, dropped)

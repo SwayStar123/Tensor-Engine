@@ -1742,17 +1742,15 @@ probability, no rate. Source: `docs/papers/nongaussian_tp.md` (Golikov–Yang).
   boundedness of act (`adam_relu_outer_pair`); no atom of h2* at 0 (nonzero pivots) for ℓ'
   Lipschitz and nonzero at the limit outputs (implied by never 0), η ≠ 0, 0 ≤ β1 < 1, 0 < β2 < 1, ε > 0
   (`adam_relu_null_h2`); executed outputs and degree-1
-  averages converge assuming the limit P(h1*_r = 0) = 0 (`adam_relu_t_steps_limit`; proved satisfiable only for
-  β1 = 0); β1 = 0 with that hypothesis proved (`adam_relu_t_steps_limit_beta0`), and with the logistic loss nothing
-  beyond the hyperparameter ranges (`adam_relu_logistic_beta0`). New infrastructure: kink-aware closeness, since
+  averages converge (`adam_relu_t_steps_limit_momentum`, `adam_relu_logistic`). New infrastructure: kink-aware closeness, since
   folded into the act-generic limit `adam_mlp_pw_limit` (no pivot hypothesis, act' any Lipschitz piecewise expression). Caveat: the Lean run uses hand-coded
   gradients and relu'(0) = 0 (torch's convention); the link to autograd at the kink is a numerical test
 - [x] Round 5, Adam with relu WITH MOMENTUM (`claims/adam_relu.py`): the h1* no-atom hypothesis is proved for every 0 ≤
   β1 < 1 (`adam_relu_null_h1`), so `adam_relu_t_steps_limit_momentum` holds with only ℓ' Lipschitz and nonzero at the
   limit outputs, η ≠ 0, 0 ≤ β1 < 1, 0 < β2 < 1, ε > 0, and `adam_relu_logistic` with the logistic loss for any β1 (the
   shipped (0.9, 0.999) included); `adam_relu_squared` is the squared loss with a nonzero target at T = 1 (f*_0 = 0, so
-  ℓ'(f*_0) = −y ≠ 0; for T ≥ 2 the later outputs would have to avoid y). Proof (`Proofs/AdamRelu/MomZero.lean`,
-  `NullMom.lean`, `Momentum.lean`): with r the last active step ≤ s, the first-layer gradient history is FROZEN after r
+  ℓ'(f*_0) = −y ≠ 0; for T ≥ 2 the later outputs would have to avoid y). Proof (now the batch relu limit,
+  `AdamBatch/ReluNull.lean`, at B = 1): with r the last active step ≤ s, the first-layer gradient history is FROZEN after r
   (g_<r, d1_r, 0, ..., 0), so h1_(s+1) = h1_r − η Σ_(k∈[r,s]) (Adam step of the frozen history); moving only the fresh
   coordinate ξ_(bI r) of the transposed use at step r makes d1_r affine with the (nonzero) round-4 pivot; the frozen EMA
   moments have a closed form, each summand is real-analytic in the newest entry (√ written as exp(log/2), ε outside the
@@ -1974,13 +1972,14 @@ network form is restated for every MLP instance, batch programs included (`*_net
   attained exactly in the limit (also for ε = 0) (`norm_mlp_init_backward_attained`; numerically ~8% slack after a
   step). Not covered: ε = 0 for t ≥ 1, trained gain, relu
 - [x] NormAdam (`claims/norm_adam.py`, `Proofs/NormAdam/`): the same network with a trained RMSNorm gain (init γ, Adam
-  lr η_G, eps ε/n: the engine's gain rule), all trained by shipped μP Adam, is an outer-event GenX program at every width
-  (`norm_mlp_adam_t_steps_executed`; gradients are the derivatives, `norm_mlp_gradient_is_derivative` at gain g); consistent
-  outer functions; output and degree-1 averages (incl. the gain) converge with no pivot hypothesis (frozen ideal
-  program); tanh + logistic for every η, β1, γ, η_G (`norm_mlp_adam_tanh_logistic`). Structure: every W pivot nonzero
-  for γ ≠ 0, any η_G, act injective (`norm_mlp_adam_pivots`; act need not have a zero: sigmoid witness
-  `norm_mlp_adam_sigmoid_logistic`). iid network
-  law: `norm_mlp_adam_t_steps_network_law`; Monte Carlo check of the limit, rejecting the frozen-gain limit (slow test).
+  lr η_G, eps ε/n: the engine's gain rule), all trained by shipped μP Adam, is an `AdamNet.Net`
+  (`NormAdam/Net*.lean`), its executed run the net's at every width (`AsNet.toIR_run`; gradients are the
+  derivatives, `norm_mlp_gradient_is_derivative` at gain g); consistent outer functions; output and degree-1
+  averages (incl. the gain) converge with no pivot hypothesis (frozen ideal program); tanh + logistic for every
+  η, β1, γ, η_G (`norm_mlp_adam_tanh_logistic`). Structure: every use of W the run reads (`bI T`, the step-T
+  backward, is unread) has a nonzero pivot for γ ≠ 0, any η_G, act injective (`norm_mlp_adam_pivots`; act need
+  not have a zero: sigmoid witness `norm_mlp_adam_sigmoid_logistic`). iid network
+  law: `norm_mlp_adam_t_steps_network_law`; executed-run test, rejecting the frozen-gain program.
   ε_norm = 0 (the executed network at eps 0): through clipped programs equal to it where every μ_t ≥ δ, a δ-uniform
   moment floor and P(some μ_t < δ) → 0 (`norm_mlp_adam_eps0_limit`, tanh witness, network law); act bounded away from 0
   on a half-line is a proof device for that floor. Relu (trained or gain-only gain, η ≠ 0 or η_G ≠ 0, ε_norm ≥ 0, ℓ'
@@ -2877,9 +2876,12 @@ forward-only reuse, one forward/backward pair per matrix and fresh matrices foll
   AdamBatch's `run_toIR`). For relu with a trained gain the shared gain g_t moves with every example's backward
   coordinate, so earlier same-step forward inputs move along every candidate coordinate; missing is a no-atom argument
   for h2*_(t,b) that avoids a fresh Cholesky coordinate (cf. the ξ_d-section argument under Adam + ReLU above).
-- **Unify the Adam program forks onto `AdamNet`** (task 44's generic IR, the target; `AdamBatch` and `AttentionAdam` ported; not yet:
-  `Programs/Adam`, `NormAdam`: `Consistent` up to 79% identical; `zV`, `PairHyp`,
-  `pw_idealZ`, `KinksBelow`, `kinkFree_step_iff` / `NullTop`, `genPW_rowF/G`, `piv_all` ×3, the rowF / rowG by-cases)
+- **Unify the Adam program forks onto `AdamNet`** (task 44's generic IR, the target; `AdamBatch`, `AttentionAdam` and
+  `NormAdam` ported to the net; `Programs/Adam`'s limit claims routed through `AdamBatch` at B = d = 1 (`Adam/Limit`,
+  `AdamNet/Horizon`; its Exist / Consistent / Pivots / Exec / Close / Eps0 chain stays, read by claims outside the
+  limits); still forked: the relu/pivot layer of AdamBatch, NormAdam and
+  `Programs/Adam`: RowPW `KinksBelow` / `pw_idealZ` / `PairHyp` / `zV`, `kinkFree_step_iff` / `NullTop`, `piv_all`;
+  `genPW_rowF/G` and the rowF / rowG by-cases in `Programs/Adam`)
   and the `InProb` `ToZero` / `ToConst` / `SCl` against the `CvP` algebra. Pre-existing forks; the relu work added
   `RowPW` to each.
 - **Universality beyond Gaussian init** (done: "L4 — universality"). Open, each with its first missing lemma there:

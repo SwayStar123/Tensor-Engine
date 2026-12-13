@@ -1,5 +1,5 @@
 """The share of a weighted sum of rank-one maps that an isotropic gradient off their sum sees, over independent
-uniform keys: an exact value enclosed with a certified bound (results/pro_answers/P473, refereed).
+uniform keys: an exact value enclosed with a certified bound (on paper, refereed).
 
 Keys u_1..u_n i.i.d. uniform on S^(N-1), weights r_s > 0, A = sum r^2, B = sum r, M = sum r_s u_s u_s^T,
 h = sum r_s u_s:

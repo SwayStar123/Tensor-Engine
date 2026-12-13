@@ -124,6 +124,8 @@ def format_derivation_case(label, d, rules_by_setting) -> str:
             out.append(f"  {name} {t}: {v}")
     out.append(f"  issues={d.issues}")
     out.append(f"  stated={[s.name for s in d.stated]}")
+    if d.conventions:
+        out.append(f"  conventions={[s.name for s in d.conventions]}")
     if d.assumed:
         out.append(f"  assumed={d.assumed}")
     out += [f"  own_fraction {t}: {f}" for t, f in d.own_fractions.items()]

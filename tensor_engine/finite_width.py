@@ -21,7 +21,7 @@ from typing import ClassVar, NamedTuple
 
 from scipy import integrate
 
-from . import primitives, provenance
+from . import crossover, primitives, provenance
 from .assumptions import Stated
 from .claims import SIGN_UPDATE_COHERENCE
 from .crossover import BaseCount, Crossover
@@ -33,10 +33,10 @@ FIRST_STEP_SIGN_LAW = Stated(
     "first-step sign action law",
     "A conditional prediction of step one: a sign or first-step Adam update's action on its own input is its "
     "conditionally Gaussian law at init (`finite_width.SignAction`) at the declared input law's certified P_eff (or "
-    "bracket), fixed along the axis, and the declared damping u = eps / sqrt(Var G), one value for every row. "
-    "Advisory past step one (P_eff not derived past init, P300 T1); no error bound for non-Gaussian inputs. P_eff and "
-    "the meeting fan do not determine the width drift of the loss-optimal lr: they fix step one's action, not the "
-    "optimum (a referee's counterexample: a two-group toy on its plateau whose optimum drifts).")
+    "bracket), fixed along the axis, and the declared damping u = eps / sqrt(Var G), one value for every row. Advisory "
+    "past step one (P_eff not derived past init); no error bound for non-Gaussian inputs. P_eff and the meeting fan do "
+    "not determine the width drift of the loss-optimal lr: they fix step one's action, not the optimum (a referee's "
+    "counterexample: a two-group toy on its plateau whose optimum drifts).")
 
 BEFORE, AFTER, UNDETERMINED_SIDE = "before", "after", "undetermined side"
 UNDECLARED = Stated("P_eff undeclared", "no input law (P_eff) is declared for the read (`declare`): its step-one "
@@ -308,7 +308,7 @@ def _check(d, op, law, fan_in: BaseCount, axis: str) -> None:
         return
     hard = next((b for b in primitives.of(op).base_counts(op, d.graph) if b.input == law.reads), None)
     if hard is not None and hard.base == 1 and hard.size.at(ray) == 0:
-        why = ("its trace records one use per step, where P_eff is 1 under every input law (P300 (8)) and no "
+        why = ("its trace records one use per step, where P_eff is 1 under every input law and no "
                "crossover is recorded")
     elif found:
         why = "; ".join(sorted({_unread(c, law, fan_in) for c in found}))
@@ -451,12 +451,13 @@ def declare(d, optimizer, declared: EffectivePositions | Mapping[str, EffectiveP
             missed[op.output.name] = (law or SignAction, fan_in, why)
     hard = list(dict.fromkeys(c for cs in d.crossovers.values() for c in cs if _hard(c, SignAction)))
     behind = sorted({c.tensor for c in hard if c.tensor in laws and not laws[c.tensor][0].positions.own_row})
-    whys = [f"{name}: {why}" for name, (*_, why) in missed.items()] + list(dict.fromkeys(
-        f"{c.tensor}: {why}" for c in hard if c.tensor in laws and (why := _along(c, *laws[c.tensor])))) + [
-        f"{name}: its own row's crossover is undetermined: its law counts only the rows behind its normaliser"
+    whys = [(name, why) for name, (*_, why) in missed.items()] + list(dict.fromkeys(
+        (c.tensor, why) for c in hard if c.tensor in laws and (why := _along(c, *laws[c.tensor])))) + [
+        (name, "its own row's crossover is undetermined: its law counts only the rows behind its normaliser")
         for name in behind]
-    record = Stated("undetermined finite-width reads", "the declared input's law does not cover these reads, whose "
-                    "step-one crossover is undetermined: " + "; ".join(whys))
+    record = Stated("undetermined finite-width reads", "The declared input's law does not cover these reads, whose "
+                    "step-one crossover is undetermined.", at=tuple(dict.fromkeys(name for name, _ in whys)),
+                    reasons=tuple(f"{name}: {why}" for name, why in whys))
 
     def read(key, c):
         if c in hard and c.tensor in laws:
@@ -469,8 +470,10 @@ def declare(d, optimizer, declared: EffectivePositions | Mapping[str, EffectiveP
         return (c,)
     crossovers = {key: tuple(dict.fromkeys(new for c in found for new in read(key, c)))
                   for key, found in d.crossovers.items()}
-    added = tuple(s for cs in crossovers.values() for c in cs for s in c.stated) + ((record,) if whys else ())
-    return replace(d, crossovers=crossovers, stated=tuple(dict.fromkeys(d.stated + added)), reach={})
+    found = [c for cs in crossovers.values() for c in cs]
+    added = crossover.stated(found) + ((record,) if whys else ())
+    return replace(d, crossovers=crossovers, stated=tuple(dict.fromkeys(d.stated + added)),
+                   conventions=tuple(dict.fromkeys(d.conventions + crossover.conventions(found))), reach={})
 
 
 def report(d, optimizer, declared: EffectivePositions | Mapping[str, EffectivePositions], axis: str,
