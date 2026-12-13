@@ -409,6 +409,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 
 ## Now: the library path and the release
 
+- **Counterfactual premise reach (readout-norm review).** `onset._raise_bears` (a premise reaches p iff p's readings differ without it) is one shadow run for one premise group: make it a shared rule or fold it away. W_out in copy-sum `readout_norm` lists 'attained change not cancelled' twice (the derivation's and the raised corner's): merge same-named statements.
 - **Routed experts' late sqrt(v) along N (findings 2026-11-30).** It falls faster than N^-1/2 late in training
   (eps / sqrt(v) ~ N^0.42 for w_up), with the unrouted embedding drifting too. Separate the N-dependent trajectory
   (per-token sigma) and a within-sequence centred covariance of the selected tokens from the exposure law, e.g.
@@ -685,6 +686,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - The transient referee's H7: mixed coherence states between the brackets (box them or state it).
   - Inputs: ε_norm at width-small staircase inputs (`NORM_EPS_NEGLIGIBLE`'s scope), ε-dominated ones as N2.
   - Boxes: forward rules', one in another stream feeding a divergence; init-order attainment past the rows.
+  - Raised corners (`onset._lower_corners`): the gate is ids-only; a fixed dense input (Model D's h) keeps the init
+    corner, sound but possibly over-read.
   - Readings: non-default `orders` readings' premises, sticky upper marks, the Lean corner read, max-plus form;
     `solve.forward_premises` still states the concat premises the derivation decided (#694's ``decided``).
   - The box read runs in the aligned bracket only (`_recurrence`'s ``low``); the unaligned one, which
