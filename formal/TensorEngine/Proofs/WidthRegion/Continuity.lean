@@ -26,7 +26,7 @@ lemma integral_mul_le_sqrt {μ : Measure ℝ} [IsProbabilityMeasure μ] {f g : �
     (hg : MemLp g 2 μ) : |∫ x, f x * g x ∂μ| ≤ √(∫ x, f x ^ 2 ∂μ) * √(∫ x, g x ^ 2 ∂μ) := by
   have h1 := DepthRay.integral_mul_le_sqrt hf hg
   have h2 := DepthRay.integral_mul_le_sqrt hf.neg hg
-  simp only [neg_mul, integral_neg, neg_sq] at h2
+  simp only [Pi.neg_apply, neg_mul, integral_neg, neg_sq] at h2
   exact abs_le.2 ⟨by linarith, h1⟩
 
 lemma gauss_exp_integrable (α β m : ℝ) (σ2 : ℝ≥0) :
