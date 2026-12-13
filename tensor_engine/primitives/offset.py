@@ -43,7 +43,7 @@ class Offset(ConditionalMean, Primitive):
     sums = Sums.NONE  # adds a fixed table elementwise
 
     def index_map(self, op):
-        return position_wise(op, 1 if "value" in op.attrs else table_rows(op))
+        return position_wise(op, 1 if "value" in op.attrs else table_rows(op), origins=(0,))
 
     @staticmethod
     def offset(graph: Graph, x: Tensor, name: str, value: float | None = None, table: str | None = None,

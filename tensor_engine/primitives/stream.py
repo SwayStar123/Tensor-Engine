@@ -87,7 +87,7 @@ class Stream(InitRows, BaseValue, Primitive):
         return (ForwardSum("depth", op.attrs["depth"], False, None),)      # the stream at a typical layer: its blocks' writes
 
     def index_map(self, op):
-        return position_wise(op)
+        return position_wise(op, origins=(0,))
 
     @staticmethod
     def stream(graph: Graph, x: Tensor, name: str, depth: Mono) -> Tensor:

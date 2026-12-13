@@ -150,7 +150,9 @@ class Pool(BaseValue, Primitive):
     def index_map(self, op):
         # T / r blocks of the values' and logits' T positions; one slot a block: the weights are 1, no logit read
         values = Map(("block", op.attrs["block"]), "all")
-        return IndexMap((values, replace(values, detached=one_slot(op))), None)
+        complete = not op.attrs["overlap"]
+        return IndexMap((values, replace(values, detached=one_slot(op))), None,
+                        uniform=complete, origins=(0,) if complete else ())
 
     def gradient_order(self, op, i):
         # one slot a block: neither the logits nor the bias move the output (a softmax over one entry is 1)
@@ -674,10 +676,10 @@ def _shared_input(op, sc, keys: _SlotKeys, logit_rms: float):
     counts = keys.visible.reshape(keys.rows, keys.halves, keys.positions).sum(axis=-1)
     layouts = collections.Counter(tuple(int(n) for n in row if n) for row in counts)
     if logit_rms != 0:
-        refuse("the joint law of the normalised Gram and the softmax of logits read through it has no closed form or "
-               "certified enclosure derived: its exact reduction to softmax moments under a chi-product scale "
-               "(results/pro_answers/P471, refereed) lacks a certified evaluation at these sizes "
-               "(results/pro_prompts/P475)")
+        refuse("random logits: the logit map's E tr(J C J C) is certifiable (results/pro_answers/P471 "
+               "reduction, P475 certificate, refereed), but the values' gradient and the output's power read "
+               "E p^T C p and the input map's gradient Gram moments at another level of the chain, none derived "
+               "(results/pro_prompts/P476)")
 
     a, b = covariance_moments(widths)
     energy = paired = 0.0
