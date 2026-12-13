@@ -184,9 +184,27 @@ lemma secondUse_eq (ha : 0 < a) (hb : 0 < b) (h : ℝ → ℝ) (ω : Fin a × Fi
   have hsa : (0 : ℝ) < √(a : ℝ) := Real.sqrt_pos.2 (Nat.cast_pos.2 ha)
   have hrow (i : Fin a) : (∑ k, ω (i, k)) / b = firstUse b ω i / √(b : ℝ) := by
     unfold firstUse
-    have : (b : ℝ) = √(b : ℝ) * √(b : ℝ) := (Real.mul_self_sqrt (Nat.cast_nonneg b)).symm
+    rw [div_div, Real.mul_self_sqrt (Nat.cast_nonneg b)]
+  have hw (i : Fin a) : ω (i, j) = rowPerp b ω (i, j) + firstUse b ω i / √(b : ℝ) := by
+    rw [← hrow i]
+    simp [rowPerp]
+  have hD : ∑ i, firstUse b ω i * h (firstUse b ω i) = a * meanProd h (firstUse b ω) := by
+    unfold meanProd
     field_simp
-    sorry
+  have hsum : ∑ i, ω (i, j) * h (firstUse b ω i) =
+      ∑ i, h (firstUse b ω i) * rowPerp b ω (i, j) +
+        (∑ i, firstUse b ω i * h (firstUse b ω i)) / √(b : ℝ) := by
+    rw [Finset.sum_div, ← Finset.sum_add_distrib]
+    refine Finset.sum_congr rfl fun i _ => ?_
+    rw [hw i]
+    ring
+  unfold secondUse
+  rw [hsum, add_div, add_comm]
+  congr 1
+  rw [hD, Real.sqrt_div (Nat.cast_nonneg a)]
+  have hsa2 : √(a : ℝ) * √(a : ℝ) = a := Real.mul_self_sqrt (Nat.cast_nonneg a)
+  field_simp
+  trace_state
   sorry
 
 end TensorEngine.WidthRegion
