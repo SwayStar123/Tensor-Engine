@@ -121,6 +121,7 @@ from . import tp4b_mu
 from . import tp_cor
 from . import tp4b_dich
 from . import vardim_zdot
+from . import dyck_converse
 from . import vardim_stretched
 from . import char_support
 from .act_lower import *         # noqa: F401,F403
@@ -241,6 +242,7 @@ from .tp_rmt import *  # noqa: F401,F403
 from .tp4b_mu import *  # noqa: F401,F403
 from .tp_cor import *  # noqa: F401,F403
 from .tp4b_dich import *  # noqa: F401,F403
+from .dyck_converse import *     # noqa: F401,F403
 from .vardim_zdot import (CLASS_ZDOT_IDENTIFICATION as CLASS_ZDOT_IDENTIFICATION,
                           LOCAL_FEEDBACK_ZDOT_IDENTIFICATION as LOCAL_FEEDBACK_ZDOT_IDENTIFICATION)
 from .vardim_modes import (EVERY_COUPLING_EQUIVALENCE as EVERY_COUPLING_EQUIVALENCE,
@@ -274,7 +276,7 @@ AREAS = {m.AREA: m for m in (sums, linear, norm, attention, elementwise, updates
                              route_flips, filter_kernels, filter_witnesses, filter_states, spread_attention, head_scores,
                              step_share, sign_stein, transpose_bounds,
                              grown_map, gate_level, attention_scale, sign_laws, routed_count, sign_flip, fixpoint_rules,
-                             tp4_class, tp4_class_cert, tp_rmt, tp4b_mu, tp_cor, tp4b_dich, vardim_zdot,
+                             tp4_class, tp4_class_cert, tp_rmt, tp4b_mu, tp_cor, tp4b_dich, dyck_converse, vardim_zdot,
                              vardim_modes, vardim_stretched, char_support)}
 CLAIMS = {c.name: c for m in AREAS.values() for c in m.CLAIMS}
 # an area may classify the terms its primitives' rules return (`positivity.ATTAINS`, the attainment bookkeeping)

@@ -11,41 +11,36 @@ open Programs
 
 variable {ι : Type} [Fintype ι] {d e j k : ℕ} {f g u v : (ι → ℝ) → ℝ}
 
-private lemma wickInduction (hf : PosPoly d f) (P : ((ι → ℝ) → ℝ) → Prop)
-    (hc : ∀ c, P (fun _ => c))
-    (ha : ∀ {d f g}, PosPoly d f → PosPoly d g → P f → P g → P (fun x => f x + g x))
-    (hs : ∀ {d f c}, PosPoly d f → 0 ≤ c → P f → P (fun x => c * f x))
-    (hx : ∀ {d f} i, PosPoly d f → P (entryD i f) → P (fun x => x i * f x)) : P f := by
-  suffices ∀ n : ℕ, ∀ {d f}, PosPoly d f → d ≤ n → P f from this d hf le_rfl
+private lemma wickInduction (P : ∀ {d : ℕ} {f : (ι → ℝ) → ℝ}, PosPoly d f → Prop)
+    (hz : ∀ d, P (.zero d)) (ho : P .one)
+    (ha : ∀ {d f g} (h : PosPoly d f) (k : PosPoly d g), P h → P k → P (.add h k))
+    (hs : ∀ {d f c} (h : PosPoly d f) (hc : 0 ≤ c), P h → P (.scale hc h))
+    (hx : ∀ {d f} i (h : PosPoly d f), P (h.deriv i) → P (.step i h)) (hf : PosPoly d f) : P hf := by
+  suffices ∀ n : ℕ, ∀ {d f} (h : PosPoly d f), d < n → P h from this (d+1) hf (Nat.lt_succ_self _)
   intro n
   induction n with
   | zero =>
-    intro d f h
-    induction h with
-    | zero => exact fun _ => hc _
-    | one => exact fun _ => hc _
-    | step => omega
-    | scale h g ih => exact fun hl => hs g h (ih hl)
-    | add h g ih ik => exact fun hl => ha h g (ih hl) (ik hl)
+    intro d f _
+    omega
   | succ n ih =>
     intro d f h
     induction h with
-    | zero => exact fun _ => hc _
-    | one => exact fun _ => hc _
+    | zero => exact fun _ => hz _
+    | one => exact fun _ => ho
     | step i h => exact fun hl => hx i h (ih (h.deriv i) (by omega))
     | scale h g ih => exact fun hl => hs g h (ih hl)
     | add h g ih ik => exact fun hl => ha h g (ih hl) (ik hl)
 
 lemma cov_nonneg (hf : PosPoly d f) (hg : PosPoly e g) : 0 ≤ cov[f, g; stdG ι] := by
-  apply hf.wickInduction (fun a => 0 ≤ cov[a, g; stdG ι])
-  · simp [covariance_const_left]
-  · intro _ _ _ a b h k
+  induction hf using wickInduction with
+  | hz | ho => simp [covariance_const_left]
+  | ha a b h k =>
     erw [covariance_add_left a.lp b.lp hg.lp]
     exact add_nonneg h k
-  · intro _ _ _ _ hc h
+  | hs _ hc h =>
     rw [covariance_const_mul_left]
     exact mul_nonneg hc h
-  · intro _ _ i h ih
+  | hx i h ih =>
     rw [h.cov_step hg]
     exact add_nonneg ih (h.mul (hg.deriv i)).integral_nonneg
 
@@ -62,20 +57,16 @@ private lemma cov_three (hf : PosPoly d f) (hg : PosPoly e g) (hu : PosPoly j u)
     cov[f, v; stdG ι] * (∫ x, g x * u x ∂stdG ι) ≤
     cov[f, fun x => g x * (u x * v x); stdG ι] := by
   have ht := hg.mul (hu.mul hv)
-  apply hf.wickInduction (fun a =>
-    cov[a, g; stdG ι] * (∫ x, u x * v x ∂stdG ι) +
-    cov[a, u; stdG ι] * (∫ x, g x * v x ∂stdG ι) +
-    cov[a, v; stdG ι] * (∫ x, g x * u x ∂stdG ι) ≤
-    cov[a, fun x => g x * (u x * v x); stdG ι])
-  · simp [covariance_const_left]
-  · intro _ _ _ a b ih ik
+  induction hf using wickInduction with
+  | hz | ho => simp [covariance_const_left]
+  | ha a b ih ik =>
     erw [covariance_add_left a.lp b.lp hg.lp, covariance_add_left a.lp b.lp hu.lp,
       covariance_add_left a.lp b.lp hv.lp, covariance_add_left a.lp b.lp ht.lp]
     linarith only [ih,ik]
-  · intro _ _ _ h hc ih
+  | hs h hc ih =>
     simp only [covariance_const_mul_left, mul_assoc, ← mul_add]
     exact mul_le_mul_of_nonneg_left ih hc
-  · intro d f i h ih
+  | @hx d f i h ih =>
     have h₁ := (h.mul (hg.deriv i)).product_le (hu.mul hv)
     have h₂ := (h.mul (hu.deriv i)).product_le (hg.mul hv)
     have h₃ := (h.mul (hv.deriv i)).product_le (hg.mul hu)

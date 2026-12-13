@@ -1,6 +1,5 @@
 import TensorEngine.Proofs.Blocks.PLx
 import TensorEngine.Proofs.BorelFeedback.VarDim.GaussianFourth
-import TensorEngine.Proofs.Programs.UsedOnce
 
 open MeasureTheory ProbabilityTheory
 open scoped Classical

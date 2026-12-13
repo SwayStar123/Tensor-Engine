@@ -69,10 +69,9 @@ variable {r k : ℕ}
 
 lemma mean_eq (T : Refocusing U k r) :
     chainMean U T.chain k n = moment n (U.skeleton.outputClass k) (output U n T.chain) 1 := by
-  obtain ⟨ho,_,hc⟩ := refocusing_chain_order U T
-  rw [Refocusing.chain, chain_average U n T.derive.chain ho hc]
   funext W
-  simp only [moment, crop, output, pow_one]
+  simpa only [chainPower, pow_one, chainMean, Refocusing.chain] using
+    congrFun (execution U n T.derive.chain k 1 (refocusing_chain_order U T).2.2) W
 
 omit [Fintype C] [DecidableEq C] [Nonempty C] in
 lemma monomial_pos (T : Refocusing U k r) : 0 < T.monomial U n := by

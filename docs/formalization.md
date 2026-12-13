@@ -1189,6 +1189,10 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
       continuous boundary centres, directed tails and a.s. polynomial-lattice tracking.
     - **Obstructions.** `vardim_stein_direct_necessity` and `vardim_stein_monomial_necessity` give moment-free
       failures of tightness, not of moving-centre tracking. The cosine comparison assumes the phase subsequences.
+      `vardim_stein_inner_variance`: cutting before closure gives a 2M²/n variance floor if the root is unused inside.
+      `vardim_stein_downstream_converse`: polynomial gain in downstream width defeats tracking along any read path.
+      `vardim_stein_moving_centre_converse`: polynomial gain in closing width defeats every deterministic centre.
+      `vardim_stein_inner_converse`: the same holds for any inner width if the root matrix is unused inside.
       `vardim_counterexample_6a`, `vardim_counterexample_6b` and `vardim_counterexample_76` respectively isolate
       moving rank events, growth above quadratic and scalar feedback missed by vector reads.
   - **Rank-free feedback (square).** For maps with integrated joint oscillation (H-cont),
