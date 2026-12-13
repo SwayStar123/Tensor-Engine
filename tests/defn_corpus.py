@@ -1,6 +1,7 @@
 """Graphs carrying each kind with a term (`Primitive.defn`) beyond the derivation grid: the zoo's, attribute variants
 (delta rule decays, routing bias and eps, masked attention, traced statistics) and the conformance graphs."""
 import torch
+import torch.nn.functional as F
 from torch import nn
 
 from tensor_engine import trace
@@ -207,3 +208,62 @@ ADVERSARIAL = {"norm_one_of_two_position_axes": _norm_over_one_position_axis,
                "embedding_options": _embedding_with_options}
 """name -> () -> (op, its inputs, its parameter as used): ops whose term has two position axes, a repeated dim, a zero
 divisor or a custom backward, run by `tests/test_defn.py` against their kernels."""
+
+
+class _Reads(nn.Module):
+    """A position-wise map of the input (B, 6, 4) through ``lins`` matrices, then ``body`` of their outputs (kept, in
+    call order, as ``kept``): the graph-level reads of each against the gradient support of its torch tensor."""
+    positions, features, width = 6, 4, 8
+
+    def __init__(self, width, lins=1):
+        super().__init__()
+        self.lins = nn.ModuleList(nn.Linear(self.features, self.width) for _ in range(lins))
+        self.kept = None
+
+    def probing(self):
+        self.kept = []
+        return self
+
+    def forward(self, x):
+        kept = [lin(x) for lin in self.lins]
+        if self.kept is not None:       # a probe run, not a trace: keep each output's gradient
+            self.kept[:] = kept
+            for h in kept:
+                h.retain_grad()
+        return self.body(*kept)
+
+
+def _cat_halves(h, k):
+    return torch.cat([h, k], 1)[:, :6].mean(1) + torch.cat([h, k], 1)[:, 6:8].mean(1)
+
+
+def _regroup(h):
+    return h.reshape(h.shape[0], 3, 2, 8).transpose(1, 2).reshape(h.shape[0], 6, 8)[:, 1].sum(-1, keepdim=True)
+
+
+READS = {"cat_then_a_slice_of_each_half": (2, _cat_halves),
+         "roll_then_one_channel": (1, lambda h: torch.roll(h, 1, 1)[:, 0][..., :1]),
+         "negative_pad_crop": (1, lambda h: F.pad(h, (-2, -1)).sum(-1, keepdim=True)),
+         "adaptive_average_pool": (1, lambda h: nn.functional.adaptive_avg_pool1d(h.transpose(1, 2), 2)[..., 0]),
+         "halves_after_a_reshape": (1, lambda h: h.reshape(h.shape[0], 6, 2, 4)[:, :, 0].sum(-1, keepdim=True)),
+         "opposite_stack_slices": (2, lambda h, k: torch.stack([h, k], 2)[:, :, 0].mean(1)),
+         "patch_regroup_then_one_row": (1, _regroup)}
+"""name -> (matrices, body of their outputs): compositions whose reads are not one kind's term (`test_reads_match_...`)."""
+
+
+def reads_case(name: str):
+    """``(traced graph, a call returning (the module's tensors kept, its input, its loss))`` of a `READS` case."""
+    lins, body = READS[name]
+    module = type("Case", (_Reads,), {"body": staticmethod(body)})
+    traced = trace(lambda width: module(width, lins), lambda m: (torch.randn(2, module.positions, module.features),),
+                   None, {"x": "BTF"}, axes={"width": (16, 32)}, objective=MSE)
+    return traced.graph, lambda: _run_case(module(8, lins).double().probing())
+
+
+def _run_case(model):
+    x = torch.randn(3, model.positions, model.features, dtype=torch.float64, generator=torch.Generator().manual_seed(5),
+                    requires_grad=True)
+    y = model(x)
+    cotangent = torch.randn(y.shape, dtype=torch.float64, generator=torch.Generator().manual_seed(6))
+    (y * cotangent).sum().backward()
+    return [h.grad for h in model.kept]

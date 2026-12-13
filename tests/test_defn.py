@@ -12,7 +12,8 @@ torch = pytest.importorskip("torch")
 
 from tensor_engine.defn.run import interpret
 from tensor_engine.primitives import of
-from tests.defn_corpus import ADVERSARIAL, corpus, graph
+from tensor_engine.index_maps import reads
+from tests.defn_corpus import ADVERSARIAL, READS, corpus, graph, reads_case
 from tests.lipschitz_harness import build
 
 KINDS = ("act", "attend", "delta_rule", "linear", "norm", "route")
@@ -95,3 +96,31 @@ def test_term_runs_as_its_kernel_where_axes_repeat_or_a_divisor_vanishes(name):
         step = SimpleNamespace(ctx=ctx, op=op, constants=xs)
         nonzero = torch.as_tensor(p.divisor_nonzero(op, [False], step))
         assert not (nonzero & ~torch.isfinite(y)).any(), f"{name}: a divisor called nonzero where the kernel gives NaN"
+
+
+def _resolved(index, length: int) -> set[int]:
+    return set(range(length)) if index is None else {i % length for i in index}
+
+
+@pytest.mark.parametrize("name", READS)
+def test_derived_reads_match_the_gradient_support_of_compositions(name):
+    """Through the shipped path (a traced module, `index_maps.reads`): a position a tensor's read says unread has
+    exactly zero gradient, one it must read has some; a feature outside the parts read has none."""
+    graph, run = reads_case(name)
+    found = reads(graph)[0]
+    grads = run()
+    lins = [op.output for op in graph.ops if op.kind == "linear"]
+    for tensor, grad in zip(lins, grads):
+        read = found[tensor]
+        length, width = grad.shape[1], grad.shape[-1]
+        by_position, by_feature = (grad.abs().sum(a) > 0 for a in ((0, 2), (0, 1)))
+        may = _resolved(read.may, length)
+        must = _resolved(read.must, length) - _resolved(read.missing, length) if read.must is None else \
+            _resolved(read.must, length)
+        live = {p for p in range(length) if by_position[p]}
+        assert live <= may, f"{name}: {tensor.name} has a gradient at an unread position"
+        assert must <= live, f"{name}: {tensor.name} reads a position of zero gradient"
+        for _, parts in read.features:
+            kept = {f for f in range(width) if any(lo * width <= f < hi * width for lo, hi in parts)}
+            live_features = {f for f in range(width) if by_feature[f]}
+            assert live_features <= kept, f"{name}: {tensor.name} has a gradient at an unread feature"
