@@ -214,8 +214,12 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     }
     pairs = list(product(_scales()[4:], repeat=2))
     built = [(core.scale_max(x, y), core.scale_add(x, y)) for x, y in pairs]
-    core.clear_cache()
+    # Building the fixtures needs the divisor analysis; the queries below must not.
     attention = transformer()
+    tied = audit.tied_copies()
+    g = Graph()
+    op = g.act(g.input("x", g.dim("d"), encoding=DENSE), "relu", "y").producer
+    core.clear_cache()
     monkeypatch.setattr(core, "_LIB", None)
     batch = Mono.of(batch=1)
     assert Exposure().seen(batch) is batch
@@ -248,7 +252,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert im.join(im.ALL, im.NONE) == im.ALL
     assert not im.at_least(1, 1)
     assert im._combined(im.TOP, im.ALL) == im.TOP
-    assert copies.ties(audit.tied_copies(), "n") is False
+    assert copies.ties(tied, "n") is False
     assert vanish.zero_set(("x",), 0) == vanish.UNDECIDED
     assert gauss_quad.parities(("x",), (0, 0)) == (gauss_quad.UNKNOWN,) * 2
     assert separable.separable(attention, "W_up1") is False
@@ -257,8 +261,6 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert core.half_line_moments("pow relu 2") is None
     assert {core.structure(d) for d in ("elementwise", "spectral _", "balanced 1 1")} == {Structure.ALIGNED}
     assert {core.update_rank(d) for d in ("spectral 1:1", "spectral exact", "balanced 1 2")} == {None}
-    g = Graph()
-    op = g.act(g.input("x", g.dim("d"), encoding=DENSE), "relu", "y").producer
     assert defn_reads.normalizers(op, of(op).defn(op), []) == {}
     assert not defn_reads.covers_members(op, of(op).defn(op), 0, op.inputs[0].dims[0])
     assert of(op).odd_slots(op) == () and not of(op).affine(op)
@@ -272,6 +274,8 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert term_reads.index_map == im.unknown(op) and term_reads.key_consumed == ()
     assert term_reads.local_along(op, op.inputs[0].dims[0], 0) is None
     assert of(op).entry_floor(op, [None]) is None
+    with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
+        audit.tied_copies()
     with pytest.raises(DerivationError, match=core.UNAVAILABLE.name):
         transformer()
     params, readings = _time_params(), {("a", 0): Mono.of(width=1)}
