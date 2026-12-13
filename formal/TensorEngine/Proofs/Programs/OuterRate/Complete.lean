@@ -26,7 +26,8 @@ def poly (s : ℕ) (hs : s ≠ 0) : TailIdeal where
   rate a := ∃ C : ℝ≥0∞, C ≠ ∞ ∧ ∀ n, a n ≤ C / ((n : ℝ≥0∞) + 1) ^ s
   order := s
   ideal :=
-    { null := fun ⟨C, hC, h⟩ => by
+    { zero := ⟨0, ENNReal.zero_ne_top, fun _ => zero_le⟩
+      null := fun ⟨C, hC, h⟩ => by
         have h0 : Tendsto (fun n : ℕ => C / (n : ℝ≥0∞)) atTop (𝓝 0) := by
           simpa only [mul_zero, div_eq_mul_inv] using
             ENNReal.Tendsto.const_mul ENNReal.tendsto_inv_nat_nhds_zero (Or.inr hC)
@@ -35,7 +36,7 @@ def poly (s : ℕ) (hs : s ≠ 0) : TailIdeal where
         exact le_self_add.trans (le_self_pow₀ le_add_self hs)
       mono := fun h ⟨C, hC, hb⟩ => ⟨C, hC, fun n => (h n).trans (hb n)⟩
       add := fun ⟨C, hC, ha⟩ ⟨D, hD, hb⟩ => ⟨C + D, ENNReal.add_ne_top.2 ⟨hC, hD⟩, fun n => by
-        rw [Pi.add_apply, ENNReal.add_div]
+        rw [ENNReal.add_div]
         exact add_le_add (ha n) (hb n)⟩
       inv_pow := fun C hC => ⟨C, hC, fun _ => le_rfl⟩ }
 
@@ -63,7 +64,7 @@ theorem rootRate_zero (I : TailIdeal) (μ : ∀ n, Measure (Ω n)) : RootRate I 
     -- A zero observation lies below the strictly positive threshold at every sample point.
     apply Set.eq_empty_iff_forall_notMem.mpr
     intro ω
-    simpa only [Set.mem_setOf_eq, abs_zero] using (not_le.mpr hp)
+    simpa only [Set.mem_ofPred_eq, abs_zero] using (not_le.mpr hp)
   simp only [empty_tail, measure_empty]
   exact I.ideal.zero
 
