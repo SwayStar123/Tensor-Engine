@@ -1,152 +1,66 @@
 """Solver certificates (claim `lp_certificate`, `tensor_engine/claims/solver_certificates.py`).
 
 The engine's exponents come from float LP solves (HiGHS); each lexicographic stage takes the exact bound of its
-rationalised dual. For the certified derivations, every lexicographic solve of `derive`'s final `_solve` gets an
-exact certificate (point + dual multipliers); Lean's kernel checks them
-(formal/TensorEngine/Proofs/Solver/<Name>.lean, built by `tests/test_claims.py -k Solver`). Here: the files are
-current, every certificate verifies in exact arithmetic, the certified optima are the engine's (per solve, and
-`derive`'s returned rules, envelopes included, along each solved axis or ray), perturbed certificates are rejected,
-and the certifier catches rounding errors. The uniqueness data (order independence, trade-offs, face bounds) is
-checked in tests/test_uniqueness.py."""
+rationalised dual. For the certified derivations (`tests/solver_corpus.py`), `solver_certificates.check` sends every
+solve's certificate, uniqueness data and pruning trace, the retained searches, the envelope samples and the
+fixed point to the verified core's `solver` request, which accepts them (`Core/Solver.lean`, proved sound in
+`Proofs/Core/Solver.lean`). Here: the core accepts the corpus and rejects mangled data, the certified optima are the
+engine's (per solve, and `derive`'s returned rules, envelopes included, along each solved axis or ray), perturbed
+certificates are rejected by the exact verifier, the certifier catches rounding errors, and the data builders read the
+engine's solves faithfully. The uniqueness data is built and checked in tests/test_uniqueness.py."""
 import dataclasses
 from dataclasses import replace
 from collections import Counter
-import re
 from fractions import Fraction
 from types import SimpleNamespace
 
 import pytest
 
-from tensor_engine import Mono, derive
-from tensor_engine import frozen_reads, solve
-from tensor_engine.claims import FORMAL, solver
-from tensor_engine.claims import solver_certificates as sc
+from tensor_engine import Mono, core, derive, frozen_reads, solve
+from tensor_engine.claims import solver_certificates as sc, tp4_fixture
 from tensor_engine.exponents import Affine, Envelope, Var
-from tensor_engine.lp import combination, search_check
+from tensor_engine.lp import SearchCertificate, search_check, verify
 from tensor_engine.model_zoo.models import mlp
-from tests.cached import cache
-from tests.witnessed_rows import witnessed
-from tests.lean_runner import failure, lake, lean_file as check_lean_file, requires_lean
-from tools import solver_certificates as generator
-from tools.solver_certificates import CERTIFIED, certificates, derivations, uniqueness
+from tests.solver_corpus import (CERTIFIED, NEGATIVE_DELTA, certificates, certified_values, derivations, perturbed,
+                                 uniqueness, verdict)
 
 F = Fraction
-lean_modules = cache(generator.lean_modules)
-
-
-def umbrella(name):
-    return lean_modules(name)[f"{name}.lean"]
-
-
-def all_modules(name):
-    return "".join(lean_modules(name).values())
+WITH_FIXED_POINTS = ("TransformerAdam", "AttentionScaledAdam", "AttentionUnitScoresAdam")
 
 
 @pytest.mark.parametrize("name", CERTIFIED)
-def test_certificate_files_are_current(name):
-    for path, text in lean_modules(name).items():
-        path = sc.CERT_DIR / path
-        assert path.exists() and path.read_text(encoding="utf-8") == text, \
-            f"{path.name} is stale: run `python -m tensor_engine.claims.solver_certificates --write`"
+def test_core_accepts_the_certified_derivations(name):
+    """The core accepts every solve, retained search, envelope and fixed point of the derivation, and counts them."""
+    _, derivation, calls, _ = certificates(name)
+    searches = sum(isinstance(c, SearchCertificate) for c in derivation.certificates)
+    envelopes = len(sc.envelope_rules(derivation, calls))
+    fixed = int(bool(calls[0].fixed_point))
+    assert verdict(name) == f"ok solves={len(calls)} searches={searches} envelopes={envelopes} fixed={fixed}"
+    assert calls and all(call.pruning is not None and call.pruning.after == derivation.desiderata for call in calls)
 
 
-def test_no_stale_certificate_files(monkeypatch):
-    monkeypatch.setattr(generator, "lean_modules", lean_modules)
-    expected = {"Check.lean", "Pruning.lean", "FixedPoint.lean"}
-    expected |= {path.relative_to(sc.CERT_DIR).as_posix() for path in generator.files()}
-    assert {path.relative_to(sc.CERT_DIR).as_posix() for path in sc.CERT_DIR.rglob("*.lean")} == expected
+def test_core_rejects_mangled_solver_data():
+    """The core refuses each kind of datum when mangled: pivots, an envelope piece, garbage (the soundness is
+    `Core.SolverData.answer_sound`; this is the boundary the Python serialization crosses)."""
+    _, derivation, calls, _ = certificates("MlpPositionsAdam")
+    request = sc.solver_request(derivation, calls, list(uniqueness("MlpPositionsAdam")))
+    assert core.request(request).startswith("ok")
+    lines = request.split("\n")
+    for prefix in ("pivots ", "piece "):
+        k = next(k for k, line in enumerate(lines) if line.startswith(prefix))
+        mangled = [*lines[:k], f"{prefix}9 9", *lines[k + 1:]]
+        assert core.request("\n".join(mangled)).startswith("error"), prefix
+    assert core.request("solver\nsolve\nrow 1 1").startswith("error")
 
 
-@pytest.mark.parametrize("write", [False, True])
-def test_certificate_cli_removes_only_stale_modules_under_write(tmp_path, monkeypatch, write):
-    protected = [tmp_path / name for name in ("Check.lean", "Pruning.lean", "FixedPoint.lean")]
-    stale = [tmp_path / "Old.lean", *(tmp_path / "Old" / p.name for p in protected)]
-    changed = tmp_path / "Current.lean"
-    unchanged = tmp_path / "Kept.lean"
-    other = tmp_path / "notes.txt"
-    for path in [*protected, *stale, changed, unchanged, other]:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("old", encoding="utf-8")
-    timestamp = unchanged.stat().st_mtime_ns
-    new = tmp_path / "New" / "Solve.lean"
-    monkeypatch.setattr(generator, "CERT_DIR", tmp_path)
-    monkeypatch.setattr(generator, "files", lambda: {changed: "new", unchanged: "old", new: "generated"})
-    monkeypatch.setattr("sys.argv", ["solver_certificates", *(["--write"] if write else [])])
-
-    generator.main()
-
-    assert changed.read_text(encoding="utf-8") == ("new" if write else "old")
-    assert new.exists() == write
-    if write:
-        assert new.read_text(encoding="utf-8") == "generated"
-    assert all(path.exists() == (not write) for path in stale)
-    assert all(path.read_text(encoding="utf-8") == "old" for path in [*protected, unchanged, other])
-    assert unchanged.stat().st_mtime_ns == timestamp
+def _core_rejects(fixed_point):
+    return core.request("solver\n" + "\n".join(sc._fixed_point_lines(fixed_point))).startswith("error")
 
 
-def test_every_certified_derivation_is_proved_in_lean():
-    """Proofs/Solver.lean imports each certificate file and applies the claim to it; the axiom check covers it."""
-    proofs = (FORMAL / "TensorEngine" / "Proofs" / "Solver.lean").read_text(encoding="utf-8")
-    with_envelopes = tuple(name for name in CERTIFIED if "def envelopes :" in umbrella(name))
-    expected = tuple(f"Solver.{name}.{theorem}" for name in CERTIFIED
-                     for theorem in ("lex_max", "unique", "pruning_checks"))
-    expected += tuple(f"Solver.{name}.sampled_envelopes_match" for name in with_envelopes)
-    with_searches = tuple(name for name in CERTIFIED if "def searches :" in umbrella(name))
-    expected += ("Solver.searchCheck_sound",)
-    expected += tuple(f"Solver.{name}.searches_sound" for name in with_searches)
-    expected += tuple(f"Solver.Controls.{name}" for name in (
-        "accepts_pruning_trace", "rejects_pruning_omitted_step", "rejects_pruning_wrong_position",
-        "rejects_pruning_retargeted", "rejects_pruning_foreign_lp", "rejects_pruning_enlarged_base_prefix",
-        "rejects_pruning_wrong_dual", "rejects_pruning_wrong_final_state", "accepts_merged_split",
-        "accepts_form_shifted_split", "unshifted_search_passes_all_but_shiftedOk",
-        "rejects_merged_split_of_unshifted_disjunctions", "repeated_search_passes_all_but_shiftedOk",
-        "rejects_repeated_split_member"))
-    expected += ("Solver.lower_feasible",) + tuple(f"Solver.Controls.{name}" for name in (
-        "accepts_fixed_point", "rejects_shrinking_piece", "rejects_loosening_row"))
-    with_fixed_points = tuple(name for name in CERTIFIED if f"{name}/FixedPoint.lean" in lean_modules(name))
-    expected += tuple(f"Solver.{name}.{theorem}" for name in with_fixed_points
-                      for theorem in ("fixed_point_greatest", "fixed_point_rejects_flipped"))
-    assert solver.EXTRA_THEOREMS == expected
-    for name in CERTIFIED:
-        assert f"import TensorEngine.Proofs.Solver.{name}\n" in proofs
-        assert re.search(rf"theorem Solver\.{name}\.lex_max : ∀ u ∈ Solver\.{name}\.uniqueness,", proofs)
-        assert (re.search(rf"theorem Solver\.{name}\.sampled_envelopes_match : ∀ e ∈ Solver\.{name}\.envelopes,",
-                          proofs) is not None) == (name in with_envelopes)
-        assert re.search(rf"theorem Solver\.{name}\.unique : ∀ u ∈ Solver\.{name}\.uniqueness,", proofs)
-        assert (re.search(rf"theorem Solver\.{name}\.searches_sound : ∀ s ∈ Solver\.{name}\.searches,", proofs)
-                is not None) == (name in with_searches)
-        assert (re.search(rf"theorem Solver\.{name}\.fixed_point_greatest : Solver\.{name}\.fixedPoint\.Sound :=",
-                          proofs) is not None) == (name in with_fixed_points)
-
-
-def test_no_headline_theorem_quantifies_over_an_empty_generated_list():
-    """A universal headline must not become true solely because its generated collection is empty."""
-    proofs = (FORMAL / "TensorEngine" / "Proofs" / "Solver.lean").read_text(encoding="utf-8")
-    for name in CERTIFIED:
-        generated = all_modules(name)
-        empty = re.findall(r"def (\w+) : List \w+ := \[\]", generated)
-        for collection in empty:
-            assert not re.search(rf"theorem Solver\.{name}\.[\w]*(?:exact|forall)[\w]*\s*:\s*∀ \w+ ∈ "
-                                 rf"Solver\.{name}\.{collection}\b", proofs, re.IGNORECASE)
-
-
-def test_retained_runtime_searches_are_kernel_checked():
-    """Runtime searches are retained and rendered with their complete trees, including empty leaves: those of the solves
-    the returned rules come from (`_derive_with`), not of the share iteration's earlier derivations."""
-    _, derivation, _, _ = certificates("PrenormTanhHalfSgd")
-    searches = [certificate for certificate in derivation.certificates
-                if isinstance(certificate, sc.SearchCertificate)]
-    text = all_modules("PrenormTanhHalfSgd")
-    union_text = all_modules("AttentionUnitScoresAdam")
-    for _, corpus, _, _ in map(certificates, CERTIFIED):
-        retained = [c for c in corpus.certificates if isinstance(c, sc.SearchCertificate)]
-        assert len({(repr(c.rows), repr(c.weights)) for c in retained}) == len(retained)
-        assert all(c.samples for c in retained if len(c.weights) > 1)   # a joint ray's gradients, checked at its point
-    assert all(sc.verify(certificate) == [] for certificate in searches)
-    assert "theorem search_checks : searches.all searchCheck = true" in text
-    assert "theorem search0_check : searchCheck search0 = true := by decide +kernel" in text
-    assert "SearchTree.leaf" in text
-    assert "SearchTree.split" in union_text and "infeasible :=" in union_text
+@pytest.mark.parametrize("name", tp4_fixture.CERTIFIED)
+def test_tp4_fixture_is_the_engines(name):
+    """The TP4 claims' MlpSgd width LP certificate (a generated Lean fixture) is what the engine's solve gives now."""
+    assert (tp4_fixture.CERT_DIR / f"{name}.lean").read_text(encoding="utf-8") == tp4_fixture.lean_module()
 
 
 def _assert_search_matches_request(request, certificate):
@@ -190,13 +104,13 @@ def test_retained_searches_correspond_to_the_solve_requests(monkeypatch):
     for name in CERTIFIED:
         derivation = derivations()[name][1]()
         retained.extend(certificate for certificate in derivation.certificates
-                        if isinstance(certificate, sc.SearchCertificate))
+                        if isinstance(certificate, SearchCertificate))
     pairs = [(request, certificate) for request, certificate in captured
              if any(certificate is item for item in retained)]
     assert {id(certificate) for _, certificate in pairs} == {id(certificate) for certificate in retained}
     for request, certificate in pairs:
         _assert_search_matches_request(request, certificate)
-        assert sc.verify(certificate) == []
+        assert verify(certificate) == []
         assert search_check(certificate)
 
     request, certificate = next((request, certificate) for request, certificate in pairs
@@ -220,6 +134,36 @@ def test_retained_searches_correspond_to_the_solve_requests(monkeypatch):
         _assert_search_matches_request(changed, certificate)
 
 
+def test_retained_runtime_searches_are_distinct_and_exactly_checked():
+    """Runtime searches are retained with their complete trees: those of the solves the returned rules come from
+    (`_derive_with`), not of the share iteration's earlier derivations."""
+    for _, corpus, _, _ in map(certificates, CERTIFIED):
+        retained = [c for c in corpus.certificates if isinstance(c, SearchCertificate)]
+        assert len({(repr(c.rows), repr(c.weights)) for c in retained}) == len(retained)
+        assert all(c.samples for c in retained if len(c.weights) > 1)   # a joint ray's gradients, checked at its point
+        assert all(verify(c) == [] and search_check(c) for c in retained)
+
+
+def test_every_search_collection_is_nondegenerate():
+    advertised = {name for name in CERTIFIED
+                  if any(isinstance(certificate, SearchCertificate) for certificate in _derivation(name).certificates)}
+
+    def leaves(node):
+        return [node.leaf] if node.leaf is not None else [leaf for child in node.children for leaf in leaves(child)]
+
+    for name in advertised:
+        searches = [certificate for certificate in _derivation(name).certificates
+                    if isinstance(certificate, SearchCertificate)]
+        assert searches, name
+        assert all(search.objectives for search in searches), name
+        assert any(any(len(alternatives) >= 2 for alternatives in search.disjunctions) for search in searches), name
+        assert all(verify(search) == [] and search_check(search) for search in searches), name
+        # a rejected search is the emptiness case of `SearchSound`: every leaf of its tree is infeasible
+        assert all(leaf.infeasible for search in searches if search.result is None for leaf in leaves(search.tree)), name
+    assert any(search.result is None for name in advertised for search in _derivation(name).certificates
+               if isinstance(search, SearchCertificate))
+
+
 def _derivation(name):
     return certificates(name)[1]
 
@@ -228,176 +172,13 @@ def _calls(name):
     return certificates(name)[2]
 
 
-def test_every_advertised_search_collection_is_nondegenerate():
-    advertised = {match.group(1) for theorem in solver.EXTRA_THEOREMS
-                  if (match := re.fullmatch(r"Solver\.(\w+)\.searches_sound", theorem))}
-    actual = {name for name in CERTIFIED
-              if any(isinstance(certificate, sc.SearchCertificate) for certificate in _derivation(name).certificates)}
-    assert advertised == actual
-
-    def leaves(node):
-        return [node.leaf] if node.leaf is not None else [leaf for child in node.children for leaf in leaves(child)]
-
-    for name in advertised:
-        searches = [certificate for certificate in _derivation(name).certificates
-                    if isinstance(certificate, sc.SearchCertificate)]
-        assert searches, name
-        assert all(search.objectives for search in searches), name
-        assert any(any(len(alternatives) >= 2 for alternatives in search.disjunctions) for search in searches), name
-        assert all(sc.verify(search) == [] and search_check(search) for search in searches), name
-        # a rejected search is the emptiness case of `SearchSound`: every leaf of its tree is infeasible
-        assert all(leaf.infeasible for search in searches if search.result is None for leaf in leaves(search.tree)), name
-    assert any(search.result is None for name in advertised for search in _derivation(name).certificates
-               if isinstance(search, sc.SearchCertificate))
-
-
-@pytest.mark.parametrize("name", CERTIFIED)
-def test_certificates_verify_exactly(name):
-    _, _, calls, certs = certificates(name)
-    assert calls and len(calls) == len(certs)
-    for cert, union in zip(certs, uniqueness(name)):
-        assert sc.verify(cert, union) == [], cert.label
-
-
-def test_every_pruning_step_has_an_independent_certificate():
-    """Every implication has an exact witness and the rendered typed trace replays the complete pruning."""
-    for name in CERTIFIED:
-        for call in certificates(name)[2]:
-            assert call.pruning is not None
-            assert call.pruning.after == certificates(name)[1].desiderata
-            witnesses = sc.pruning_witnesses(call)
-            assert len(witnesses) == sum(len(step.implications) for step in call.pruning.steps
-                                         if step.kind != "duplicate")
-            for witness in witnesses:
-                assumptions = sc._exact_rows(call, {v: i for i, v in enumerate(call.variables)})
-                if witness.source is not None:
-                    assumptions.append(witness.source)
-                combined = {i: value for i, value in combination(assumptions, witness.dual).items() if value}
-                assert combined == witness.target[0]
-                assert all(value >= 0 for value in witness.dual.values())
-                assert sum(value * assumptions[row][1] for row, value in witness.dual.items()) <= witness.target[1]
-        generated = umbrella(name)
-        assert "def prunings : List (List Row × Certificate × PruningTrace)" in generated
-        assert "PruningEquivalent p.1 p.2.2.before p.2.2.after" in generated
-
-
-def test_pruning_checker_has_adversarial_controls():
-    """The axiom-audited typed controls reject each adversarial trace (the claims test builds these theorems)."""
-    checker = (sc.CERT_DIR / "Check.lean").read_text(encoding="utf-8")
-    expected = {
-        "accepts_pruning_trace": "true",
-        "rejects_pruning_omitted_step": "false",
-        "rejects_pruning_retargeted": "false",
-        "rejects_pruning_enlarged_base_prefix": "false",
-        "rejects_pruning_wrong_dual": "false",
-    }
-    for theorem, result in expected.items():
-        assert re.search(rf"theorem {theorem}\b[\s\S]*?pruningCheck[\s\S]*?= {result} := by", checker)
-        assert f"Solver.Controls.{theorem}" in solver.EXTRA_THEOREMS
-    block = checker.split("theorem rejects_pruning_enlarged_base_prefix :", 1)[1].split("\ntheorem ", 1)[0]
-    statement = " ".join(block.split())
-    assert statement == (
-        "selectedRowLp.rows.length = 2 ∧ selectedRowLp.baseRowCount = 2 ∧ pruningBaseRows.length = 1 ∧ "
-        "pruningCheck pruningBaseRows selectedRowLp selectedRowTrace = false := by decide +kernel"
-    )
-
-
-@requires_lean
-def test_pruning_enlarged_prefix_control_is_kernel_checked(tmp_path):
-    build = lake("build", "TensorEngine.Proofs.Solver.Check")
-    assert build.returncode == 0, failure(build)
-    control = tmp_path / "PruningBoundaryControl.lean"
-    control.write_text("""import TensorEngine.Proofs.Solver.Check
-
-open TensorEngine.Solver TensorEngine.Solver.Controls
-
-example : selectedRowLp.rows.length = 2 := by decide
-example : selectedRowLp.baseRowCount = 2 := by decide
-example : pruningBaseRows.length = 1 := by decide
-example : selectedRowLp.rows.take pruningBaseRows.length = pruningBaseRows := by decide
-example : pruningCheck pruningBaseRows selectedRowLp selectedRowTrace = false := by decide +kernel
-""", encoding="utf-8")
-    result = check_lean_file(control)
-    assert result.returncode == 0, failure(result)
-
-
-def test_pruning_renderer_rejects_a_broken_ordered_trace():
-    """Omitted, mispositioned, or genuinely retargeted generated rewrites cannot render a certificate: the first pruned
-    solve of the certified derivations, and an alternative's rewrite in a two-stage stack (the certified ones prune
-    no alternative)."""
-    call = next(call for name in CERTIFIED for call in certificates(name)[2] if call.pruning and call.pruning.steps)
-    pruning = call.pruning
-    assert pruning is not None
-    omitted = dataclasses.replace(pruning, steps=pruning.steps[:-1])
-    with pytest.raises(ValueError, match="final state"):
-        sc._lean_pruning(0, dataclasses.replace(call, pruning=omitted))
-    first = pruning.steps[0]
-    misplaced = dataclasses.replace(first, position=len(pruning.before))
-    with pytest.raises(ValueError, match="current state"):
-        sc._lean_pruning(0, dataclasses.replace(call, pruning=dataclasses.replace(
-            pruning, steps=(misplaced, *pruning.steps[1:]))))
-
-    from tensor_engine import ADAM, derive_for
-    from tests.derivation_grid import GRAPHS
-    call = next(call for call in sc.capture(lambda: derive_for(GRAPHS["moe"](), ADAM))
-                if call.pruning and any(step.kind == "alternative" for step in call.pruning.steps))
-    pruning = call.pruning
-    assert pruning is not None
-    k, alternative = next((k, step) for k, step in enumerate(pruning.steps) if step.kind == "alternative")
-    removed, target = alternative.implications[0]
-    assert removed is not None
-    different_source = next(value for value in alternative.source.alternatives if value not in (removed, target))
-    changed_source = dataclasses.replace(alternative, implications=((different_source, target),))
-    with pytest.raises(ValueError, match="witness"):
-        sc._lean_pruning(0, dataclasses.replace(call, pruning=dataclasses.replace(
-            pruning, steps=pruning.steps[:k] + (changed_source,) + pruning.steps[k + 1:])))
-    changed_target = dataclasses.replace(alternative, implications=((removed, removed),))
-    with pytest.raises(ValueError, match="target the removed row"):
-        sc._lean_pruning(0, dataclasses.replace(call, pruning=dataclasses.replace(
-            pruning, steps=pruning.steps[:k] + (changed_target,) + pruning.steps[k + 1:])))
-
-
-@requires_lean
-def test_equal_desiderata_render_distinct_positions_and_replay(tmp_path):
-    """A value-equal witness is addressed at its other position, and Lean accepts the resulting indexed replay."""
-    variable = Var("mu", "x")
-    first = witnessed("non_lazy", (Affine.var(variable),), "same")
-    second = witnessed("non_lazy", (Affine.var(variable),), "same")
-    pruning = solve._pruned([first, second])
-    assert first is not second and first == second
-    assert pruning.steps[0].target is second
-    assert pruning.after == (second,)
-    call = sc.LexSolve([], [variable], [variable], "width", {}, {variable: F(0)}, pruning=pruning)
-    rendered = sc._lean_pruning(0, call)
-    assert "PruningStep.desideratum 0 1 [0]" in rendered
-
-    build = lake("build", "TensorEngine.Proofs.Solver.Pruning")
-    assert build.returncode == 0, failure(build)
-    control = tmp_path / "EqualDesiderataPruning.lean"
-    control.write_text("""import TensorEngine.Proofs.Solver.Pruning
-
-namespace TensorEngine.Solver
-
-def lp0 : Certificate where
-  names := ["mu[x]"]
-  rows := []
-  baseRowCount := 0
-  pins := []
-  point := [0]
-  steps := []
-
-""" + rendered + "\nend TensorEngine.Solver\n", encoding="utf-8")
-    result = check_lean_file(control)
-    assert result.returncode == 0, failure(result)
-
-
 @pytest.mark.parametrize("name", CERTIFIED)
 def test_certified_optima_are_the_engines(name):
     """Each solve certifies exactly its maximised and pinned variables, at the values of a fresh engine solve and of the
     returned rules."""
     _, d, calls, certs = certificates(name)
     for call, cert in zip(calls, certs):
-        values = sc.certified_values(call, cert)
+        values = certified_values(call, cert)
         engine_solution = solve._solve_axis(
             call.rows, call.variables, call.order, call.axis, call.pinned, call.requested)
         assert set(values) == set(call.order) | set(call.pinned)
@@ -431,14 +212,13 @@ def test_adapter_override_certificate_pins_the_shipped_derivation():
 
 def test_envelope_rules_reproduce_the_certified_solves():
     """MlpPositionsAdam is the coupled case (Adam's coherence law min(n^-1/2, sqrt(P)/n) for mu[W_h], mu[W_out]):
-    its exact regional envelopes match every retained axis solve (also checked by Lean's `envelopes_check`)."""
-    _, d, calls, certs = certificates("MlpPositionsAdam")
+    its regional envelopes are sampled at every retained axis solve (the core checks them against the solves)."""
+    _, d, calls, _ = certificates("MlpPositionsAdam")
     assert isinstance(d.params["W_h"].mu, Envelope)
     envelopes = sc.envelope_rules(d, calls)
     assert {str(e.var) for e in envelopes} == {"mu[W_h]", "mu[W_out]"}
     for env in envelopes:
         assert len(env.samples) == len(calls)       # every solve, single axes and rays
-        assert sc.verify_envelope(env, certs) == []
     with_envelopes = {name: {str(e.var) for e in sc.envelope_rules(_derivation(name), _calls(name))}
                       for name in CERTIFIED}
     assert with_envelopes == {name: {"mu[W_h]", "mu[W_out]"} if name == "MlpPositionsAdam" else set()
@@ -447,11 +227,11 @@ def test_envelope_rules_reproduce_the_certified_solves():
 
 @pytest.mark.parametrize("name", CERTIFIED)
 def test_perturbed_certificates_are_rejected(name):
-    """Negative control (also in Lean: `rejects_raised` / `rejects_lowered`, once for all certificates, in the
-    `Controls` namespace of `Proofs/Solver/Check.lean`)."""
+    """Negative control of the engine's exact verifier (Lean: `rejects_raised` / `rejects_lowered`, in the `Controls`
+    namespace of `Proofs/Solver/Check.lean`)."""
     for cert in certificates(name)[3]:
-        for delta in (sc.NEGATIVE_DELTA, -sc.NEGATIVE_DELTA):
-            assert sc.verify_certificate(sc.perturbed(cert, delta), piece=True), (cert.label, delta)
+        for delta in (NEGATIVE_DELTA, -NEGATIVE_DELTA):
+            assert verify(perturbed(cert, delta), piece=True), (cert.label, delta)
 
 
 def _one_variable_lp(coef: int, const: int):
@@ -467,7 +247,7 @@ def test_a_rounding_error_is_caught():
     1/1000 (denominator <= 1000) is infeasible and the certifier refuses it."""
     call, x = _one_variable_lp(1001, 1)
     assert call.solution[x] == F(1, 1001)
-    assert sc.verify(sc.certify(call, "lp0")) == []
+    assert verify(sc.certify(call, "lp0")) == []
     with pytest.raises(ValueError, match="infeasible"):
         sc.certify(dataclasses.replace(call, solution={x: F(1, 1000)}), "lp0")
 
@@ -479,7 +259,7 @@ def test_dual_multipliers_are_repaired_exactly():
     assert call.solution[x] == 1
     cert = sc.certify(call, "lp0")
     assert cert.steps == [(0, {0: F(1, 1001)})]
-    assert sc.verify(cert) == []
+    assert verify(cert) == []
 
 
 def test_capture_rejects_a_desideratum_with_an_absent_variable(monkeypatch):
@@ -566,22 +346,15 @@ def test_maxima_alone_refuses_to_run_inside_a_logged_solve():
 
 
 def test_selected_piece_is_not_a_union_optimum():
-    """x=0 maximises the x<=0 piece, but the union permits x=2."""
+    """x=0 maximises the x<=0 piece, but the union permits x=2: the verifier refuses it unless asked for the piece."""
     call, x = _one_variable_lp(1, 2)
     call.solution[x] = F(0)
     call.desiderata = (solve.Desideratum("stability",
         (Affine.var(x), -Affine.var(x) + Mono.of(width=1)), "split"),)
     cert = sc.certify(call, "piece")
     assert cert.base_row_count == 1 and cert.rows[1] == ({0: F(1)}, F(0))
-    assert any("piece certificate" in problem for problem in sc.verify(cert))
-    assert any("piece certificate" in problem for problem in sc.verify_certificate(cert))
-    assert sc.verify_certificate(cert, piece=True) == []
-    bogus = sc.UniquenessCertificate("union", cert,
-        [sc.Bnd({0: F(1)}, [], ("leaf", {0: F(1)}))], [],
-        [sc.Bnd({0: F(1)}, [], ("leaf", {0: F(1)}))], [], [], [])
-    assert any("maximality" in problem for problem in sc.verify(cert, bogus))
-    assert sc.verify(dataclasses.replace(cert, label="other"), bogus) == [
-        "union proof is not about the given certificate"]
+    assert any("piece certificate" in problem for problem in verify(cert))
+    assert verify(cert, piece=True) == []
 
 
 def _fixed_point(name):
@@ -617,18 +390,17 @@ def _assert_formal_at_zero(system, built, call):
 @pytest.mark.parametrize("name", CERTIFIED)
 def test_fixed_point_certificates_are_greatests(name):
     """Where `frozen_reads.greatest` certified the final solve's frozen reads (the derivation then states no fixed
-    point; uncertified frozen reads are stated), the emitted data is its formal build and final build, the checker
-    Lean runs accepts it, the data is the certified LP's rows and splits, the lowered minimums are no solve's
+    point; uncertified frozen reads are stated), the emitted data is its formal build and final build, the data is the certified LP's rows and splits, the lowered minimums are no solve's
     variables, and the returned point is in the formal system at t = 0."""
     _, derivation, calls, _ = certificates(name)
     found = _fixed_point(name)
-    assert (found is not None) == (name in solver._WITH_FIXED_POINTS)
+    assert (found is not None) == (name in WITH_FIXED_POINTS)
     stated = any(s.name == "previous-solve fixed point" for s in derivation.stated)
     assert not (stated and found is not None), name
     if found is None:
         return
     cert, system, built = found
-    assert frozen_reads.holds(system, built) and sc.fixed_point_problems(cert) == []
+    assert frozen_reads.holds(system, built)
     owner = {piece for pieces in system.touched.values() for piece in pieces}
     own = {frozenset(-p for p in pieces) for pieces in system.touched.values()}
     assert cert.rows == [_frow(cert, e) for e, _ in system.build.rows if e not in owner]
@@ -651,13 +423,11 @@ def test_fixed_point_certificates_are_greatests(name):
         assert not solved_splits - Counter(frozenset(repr(_frow(cert, a)) for a in d.alternatives)
                                            for d in call.desiderata)
         _assert_formal_at_zero(system, built, call)
-    assert "theorem fixed_point_check : fixedPointCheck fixedPoint = true := by decide +kernel" in lean_modules(name)[
-        f"{name}/FixedPoint.lean"]
 
 
 @pytest.mark.parametrize("name", ["AttentionScaledAdam", "AttentionUnitScoresAdam"])
 def test_a_flipped_read_sign_is_rejected(name):
-    """Negative controls: a piece that shrinks as its read falls fails `greatest`'s sign table and the checker Lean runs
+    """Negative controls: a piece that shrinks as its read falls fails `greatest`'s sign table and the core's fixed-point check
     (Lean: `fixed_point_rejects_flipped`); so does a solved row pointed at the wrong formal row."""
     cert, system, _ = _fixed_point(name)
     formal, axes = system.build, system.axes
@@ -675,8 +445,7 @@ def test_a_flipped_read_sign_is_rejected(name):
     k = next(k for k, (v, _, _) in enumerate(cert.minima) if cert.names[v] == sc._name(m))
     v, qs, s = cert.minima[k]
     bad = (v, [dataclasses.replace(q, reads={i: -e for i, e in q.reads.items()}) for q in qs], s)
-    assert any("shrinks" in problem for problem in sc.fixed_point_problems(
-        dataclasses.replace(cert, minima=cert.minima[:k] + [bad] + cert.minima[k + 1:])))
+    assert _core_rejects(dataclasses.replace(cert, minima=cert.minima[:k] + [bad] + cert.minima[k + 1:]))
     r, index = next((r, i) for r, i in cert.solved_rows if i is not None)
     wrong = [(s, i + 1) if (s, i) == (r, index) else (s, i) for s, i in cert.solved_rows]
-    assert sc.fixed_point_problems(dataclasses.replace(cert, solved_rows=wrong))
+    assert _core_rejects(dataclasses.replace(cert, solved_rows=wrong))

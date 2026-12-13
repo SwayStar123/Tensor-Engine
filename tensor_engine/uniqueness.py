@@ -41,7 +41,7 @@ split) and the rows alone do not.
     reports.
 
 What is certified and what is only computed. `analyse` produces exact data (Fractions) that `claims.solver_certificates`
-renders for Lean's `Solver.uniqueOk` and verifies in Python the same way: the maximality and the other proof trees, the
+sends to the verified core's `solver` request (`Solver.uniqueOk`): the maximality and the other proof trees, the
 gauge directions, the witnesses of the choices, and face bounds. Lean's soundness theorem turns those into statements
 over the reals. Computed but not certified in Lean: the choices' `competitors` / `comoving` summaries (differences of two
 points), the `effects` and `exact` (a re-evaluation by `solve.evaluate`, which is not an LP), and `symmetry_problems`.

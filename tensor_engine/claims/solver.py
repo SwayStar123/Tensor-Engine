@@ -3,13 +3,13 @@
 `solve.derive` maximises the exponents lexicographically, one linear program per step, with scipy's HiGHS
 (floats), and rationalises each optimum (`limit_denominator(1000)`). Its exact rational answers are only as
 trustworthy as that rounding. `solver_certificates.py` re-derives, for given derivations, every
-lexicographic solve of the final `_solve` and emits a certificate (the exact rows, the solved point, and dual
-multipliers per step), verified in exact arithmetic in Python and checked by the Lean kernel
-(formal/TensorEngine/Proofs/Solver/<Name>.lean). This claim is the checker's soundness: a certificate that
-passes `Solver.check` is a lexicographic maximum over the reals.
+lexicographic solve of the final `_solve` and serialises its certificate (the exact rows, the solved point, and
+dual multipliers per step) with the uniqueness, pruning, search, envelope and fixed-point data; the verified core's
+`solver` request checks it all in exact arithmetic (`Core/Solver.lean`). These claims are the checkers' soundness:
+a certificate that passes `Solver.check` is a lexicographic maximum over the reals.
 
 Lean: statements generated into `formal/TensorEngine/Generated/Solver.lean`; proofs in
-`formal/TensorEngine/Proofs/Solver.lean`; the checker in `formal/TensorEngine/Proofs/Solver/Check.lean`."""
+`formal/TensorEngine/Proofs/Solver.lean`; the checkers in `formal/TensorEngine/Core/Solver.lean`."""
 from __future__ import annotations
 
 from .core import Claim, claim_exports
@@ -20,8 +20,8 @@ LEAN_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Solver.FixedPoint",)
 
 LP_CERTIFICATE = Claim(
     name="lp_certificate",
-    used_by=("solve._solve_axis (each lexicographic step of each axis / ray solve), certified per derivation by "
-             "claims.solver_certificates"),
+    used_by=("solve._solve_axis (each lexicographic step of each axis / ray solve), checked per derivation by the "
+             "core's `solver` request (`Core/Solver.lean`)"),
     statement=("Weak LP duality, as an executable check (`Solver.check`, exact `Rat` arithmetic): if a point x* "
                "satisfies every row form_r . x <= b_r, and for each step k (target t_k, fixed set = the pins and "
                "t_0 .. t_{k-1}) there are multipliers y >= 0 such that sum_r y_r form_r - e_{t_k} vanishes off "
@@ -65,7 +65,7 @@ ENVELOPE_CERTIFICATE = Claim(
 UNIQUENESS_CERTIFICATE = Claim(
     name="uniqueness_certificate",
     used_by=("uniqueness.analyse (determined objectives, gauges, trade-offs and face bounds of each lexicographic "
-             "solve), certified per derivation by claims.solver_certificates"),
+             "solve), checked per derivation by the core's `solver` request (`Core/Solver.lean`)"),
     statement=("What `Solver.uniqueOk` (exact `Rat` arithmetic) certifies about one lexicographic solve u.lp, whose "
                "pins are fixed throughout and whose engine point is x*, over the feasible set S: the rows, and the "
                "desiderata (`disjunctions`: at least one alternative of each holds; the single-alternative ones are "
@@ -112,7 +112,7 @@ UNIQUENESS_CERTIFICATE = Claim(
 FIXED_POINT_CERTIFICATE = Claim(
     name="fixed_point_certificate",
     used_by=("solve._check_previous_solve (the previous-solve fixed point is not stated where `frozen_reads.greatest` "
-             "certifies it), certified per derivation by claims.solver_certificates"),
+             "certifies it), checked per derivation by the core's `solver` request (`Core/Solver.lean`)"),
     statement=("What `Solver.fixedPointCheck` (exact `Rat` arithmetic) certifies about `frozen_reads.greatest`'s data: "
                "the formal build (each frozen read on a formal axis t of its own, a read at r^-t, at most 1 for t >= 0; "
                "its rows, case splits, and the exact minimums whose pieces read t, each at most every piece and at "
@@ -138,44 +138,32 @@ FIXED_POINT_CERTIFICATE = Claim(
 
 CLAIMS: tuple[Claim, ...] = (LP_CERTIFICATE, ENVELOPE_CERTIFICATE, UNIQUENESS_CERTIFICATE, FIXED_POINT_CERTIFICATE)
 
-# further Lean theorems whose axioms the tests check: the certified derivations
-# (claims.solver_certificates.CERTIFIED; `Solver.<Name>.lex_max` applies `lp_certificate` to its certificates,
-# `Solver.<Name>.sampled_envelopes_match` applies `envelope_certificate` to its sampled envelope rules, `Solver.<Name>.unique`
-# applies `uniqueness_certificate` to its uniqueness data, `Solver.<Name>.fixed_point_greatest` applies
-# `fixed_point_certificate` to its previous-solve fixed point)
-_CERTIFIED = ("MlpSgd", "MlpAdam", "MlpMuon", "MlpPositionsAdam", "DeepTransformerAdam", "TransformerAdam",
-              "AttentionScaledAdam", "DeepTiedAdam", "NgptAdam", "DeepGqaAdam", "PrenormTanhHalfSgd",
-              "AttentionUnitScoresAdam", "AdapterPinnedAdam")
-_WITH_ENVELOPES = ("MlpPositionsAdam",)
-_WITH_SEARCHES = _CERTIFIED[4:]
-_WITH_FIXED_POINTS = ("TransformerAdam", "AttentionScaledAdam", "AttentionUnitScoresAdam")
-EXTRA_THEOREMS: tuple[str, ...] = tuple(
-    f"Solver.{name}.{theorem}"
-    for name in _CERTIFIED
-    for theorem in ("lex_max", "unique", "pruning_checks")) + tuple(
-        f"Solver.{name}.sampled_envelopes_match" for name in _WITH_ENVELOPES) + (
-        "Solver.searchCheck_sound",
-    ) + tuple(f"Solver.{name}.searches_sound" for name in _WITH_SEARCHES) + (
-        "Solver.Controls.accepts_pruning_trace",
-        "Solver.Controls.rejects_pruning_omitted_step",
-        "Solver.Controls.rejects_pruning_wrong_position",
-        "Solver.Controls.rejects_pruning_retargeted",
-        "Solver.Controls.rejects_pruning_foreign_lp",
-        "Solver.Controls.rejects_pruning_enlarged_base_prefix",
-        "Solver.Controls.rejects_pruning_wrong_dual",
-        "Solver.Controls.rejects_pruning_wrong_final_state",
-        "Solver.Controls.accepts_merged_split",
-        "Solver.Controls.accepts_form_shifted_split",
-        "Solver.Controls.unshifted_search_passes_all_but_shiftedOk",
-        "Solver.Controls.rejects_merged_split_of_unshifted_disjunctions",
-        "Solver.Controls.repeated_search_passes_all_but_shiftedOk",
-        "Solver.Controls.rejects_repeated_split_member",
-        "Solver.lower_feasible",
-        "Solver.Controls.accepts_fixed_point",
-        "Solver.Controls.rejects_shrinking_piece",
-        "Solver.Controls.rejects_loosening_row",
-    ) + tuple(f"Solver.{name}.{theorem}" for name in _WITH_FIXED_POINTS
-              for theorem in ("fixed_point_greatest", "fixed_point_rejects_flipped"))
+# further Lean theorems whose axioms the tests check: the core's soundness over a derivation's data, the pruning and
+# search checkers' soundness and the checkers' controls
+AXIOM_IMPORTS: tuple[str, ...] = ("TensorEngine.Proofs.Core.Solver",)
+EXTRA_THEOREMS: tuple[str, ...] = (
+    "Core.SolverData.answer_sound",
+    "Solver.pruningCheck_sound",
+    "Solver.searchCheck_sound",
+    "Solver.lower_feasible",
+    "Solver.Controls.accepts_pruning_trace",
+    "Solver.Controls.rejects_pruning_omitted_step",
+    "Solver.Controls.rejects_pruning_wrong_position",
+    "Solver.Controls.rejects_pruning_retargeted",
+    "Solver.Controls.rejects_pruning_foreign_lp",
+    "Solver.Controls.rejects_pruning_enlarged_base_prefix",
+    "Solver.Controls.rejects_pruning_wrong_dual",
+    "Solver.Controls.rejects_pruning_wrong_final_state",
+    "Solver.Controls.accepts_merged_split",
+    "Solver.Controls.accepts_form_shifted_split",
+    "Solver.Controls.unshifted_search_passes_all_but_shiftedOk",
+    "Solver.Controls.rejects_merged_split_of_unshifted_disjunctions",
+    "Solver.Controls.repeated_search_passes_all_but_shiftedOk",
+    "Solver.Controls.rejects_repeated_split_member",
+    "Solver.Controls.accepts_fixed_point",
+    "Solver.Controls.rejects_shrinking_piece",
+    "Solver.Controls.rejects_loosening_row",
+)
 
 # the claims, exported by name from `tensor_engine.claims`
 __all__ = claim_exports(globals())

@@ -1,22 +1,16 @@
-"""Render corpus LP, search, envelope, and uniqueness certificates."""
+"""A derivation's solver data: its lexicographic solves, certified exactly, and the verified core's check of all of it."""
 from __future__ import annotations
 
-import dataclasses
-import re
 from dataclasses import dataclass
 from fractions import Fraction
-from pathlib import Path
 
-from .. import frozen_reads, solve
+from .. import core, frozen_reads, solve
 from ..assumptions import DESIDERATA
 from ..exponents import Affine, Envelope, Mono, Var, is_envelope, is_mono
 from ..errors import CertificateValidationError
 from ..lp import TOL, Inexact, combination, infeasibility_witness, rational, rational_point, solve_exact
 from ..lp import exact_dual as lp_exact_dual
-from ..lp import Certificate, Polyhedron, Row, SearchCertificate, SearchNode, verify as verify_certificate
-from .core import lean_q
-
-CERT_DIR = Path(__file__).resolve().parents[2] / "formal" / "TensorEngine" / "Proofs" / "Solver"
+from ..lp import Certificate, Polyhedron, Row, SearchCertificate, SearchNode
 
 
 @dataclass
@@ -338,32 +332,6 @@ def certify(call: LexSolve, label: str) -> Certificate:
                        pin_values={i: fixed[i] for i in pins}, base_row_count=base_row_count)
 
 
-def verify(cert: Certificate | SearchCertificate, union: UniquenessCertificate | None = None) -> list[str]:
-    """Check optimality; a selected piece requires matching, valid union maximality data."""
-    if union is None:
-        return verify_certificate(cert)
-    if union.lp != cert:
-        return ["union proof is not about the given certificate"]
-    return verify_uniqueness(union)
-
-
-def perturbed(cert: Certificate, delta: Fraction) -> Certificate:
-    """Negative control: ``cert`` with its last maximised variable moved by ``delta`` in x*. Raised, x* violates
-    a row (else the original was not maximal); lowered, the step's dual bound exceeds it."""
-    t = cert.order[-1]
-    point = list(cert.point)
-    point[t] += delta
-    return dataclasses.replace(cert, point=point)
-
-
-NEGATIVE_DELTA = Fraction(1, 4)
-
-
-def certified_values(call: LexSolve, cert: Certificate) -> dict[Var, Fraction]:
-    """The certified optimum of every maximised or pinned variable (to compare with the engine's)."""
-    return {call.variables[i]: cert.point[i] for i in cert.pins + cert.order}
-
-
 # ----- uniqueness certificates ------------------------------------------------------------------------
 
 # A bound proof (as Lean's `Solver.Proof`): ("leaf", multipliers over the rows reached so far), ("empty", multipliers
@@ -440,286 +408,6 @@ def _holds(row: Row, x: list[Fraction]) -> bool:
     return sum(c * x[i] for i, c in row[0].items()) <= row[1]
 
 
-def _proof_problems(ds: list[list[Row]], x: list[Fraction], fixed: set[int], form: dict[int, Fraction], rows: list[Row],
-                    proof: Proof, fuel: int, what: str) -> list[str]:
-    """Problems with a bound proof (Lean's `proofOk`)."""
-    if fuel == 0:
-        return [f"{what}: the proof is deeper than the disjunctions allow"]
-    kind = proof[0]
-    if kind == "leaf":
-        return _bound_problems(rows, x, fixed, form, proof[1], what)
-    if kind == "empty":
-        dual = proof[1]
-        combined = {i: c for i, c in combination(rows, dual).items() if c != 0}
-        problems = [f"{what}: negative multiplier"] if any(y < 0 for y in dual.values()) else []
-        if any(i not in fixed for i in combined):
-            problems.append(f"{what}: multipliers leave free coefficients")
-        if not sum(y * rows[r][1] for r, y in dual.items()) - sum(c * x[i] for i, c in combined.items()) < 0:
-            problems.append(f"{what}: the multipliers do not show the case empty")
-        return problems
-    _, d, children = proof
-    if d >= len(ds):
-        return [f"{what}: split on a disjunction that does not exist"]
-    if len(children) != len(ds[d]):
-        return [f"{what}: split on disjunction {d} has {len(children)} cases for {len(ds[d])} alternatives"]
-    return [p for alternative, child in zip(ds[d], children)
-            for p in _proof_problems(ds, x, fixed, form, rows + [alternative], child, fuel - 1, what)]
-
-
-def _in_space(cert: Certificate, point: list[Fraction]) -> bool:
-    rows = cert.rows[:cert.base_row_count] if cert.base_row_count is not None else cert.rows
-    return _feasible(rows, point) and all(any(_holds(r, point) for r in d) for d in cert.disjunctions)
-
-
-def verify_uniqueness(u: UniquenessCertificate) -> list[str]:
-    """Check union maximality and uniqueness in exact arithmetic as Lean's `Solver.uniqueOk`."""
-    cert = u.lp
-    problems = verify_certificate(cert, piece=True)
-    x, names, pins = cert.point, cert.names, set(cert.pins)
-    n, ds = len(names), cert.disjunctions
-    rows = cert.rows[:cert.base_row_count] if cert.base_row_count is not None else cert.rows
-    if not all(any(_holds(r, x) for r in d) for d in ds):
-        problems.append("x* violates a desideratum")
-    # x* is the lexicographic maximum over S in the engine's order: objective k is bounded by x* given the earlier ones
-    if len(u.lex) != len(cert.order):
-        problems.append(f"{len(u.lex)} maximality bounds for {len(cert.order)} objectives")
-    for k, (t, b) in enumerate(zip(cert.order, u.lex)):
-        what = f"maximality of {names[t]}"
-        if b.form != {t: Fraction(1)} or b.extra != cert.order[:k]:
-            problems.append(f"{what}: not the bound of the objective given the earlier ones")
-        problems += _proof_problems(ds, x, pins | set(b.extra), b.form, rows, b.proof, len(ds) + 2, what)
-    for b in u.bounds:
-        what = f"bound on {b.form} given {[names[j] for j in b.extra]}"
-        problems += _proof_problems(ds, x, pins | set(b.extra), b.form, rows, b.proof, len(ds) + 2, what)
-    position = {p: k for k, p in enumerate(u.pivots)}
-    for t in cert.order:
-        earlier = u.pivots[:position.get(t, len(u.pivots))]
-        if not any(b.form == {t: Fraction(1)} and (b.extra == [] or b.extra == earlier) for b in u.bounds):
-            problems.append(f"objective {names[t]} has no bound")
-    for p in u.pivots:
-        earlier = u.pivots[:position[p]]
-        if p not in cert.order:
-            problems.append(f"pivot {names[p]} is not an objective")
-        elif not (any(g.pivot == p for g in u.gauge) or any(w.pivot == p for w in u.tradeoffs)
-                  or any(b.form == {p: Fraction(-1)} and b.extra == earlier for b in u.bounds)):
-            problems.append(f"pivot {names[p]} is neither moved by a symmetry, determined both ways, nor a trade-off")
-    for g in u.gauge:
-        what = f"gauge direction of {names[g.pivot]}"
-        if len(g.dir) != n:
-            problems.append(f"{what}: {len(g.dir)} entries for {n} variables")
-            continue
-        for r, (form, _) in enumerate(rows):
-            value = sum(c * g.dir[i] for i, c in form.items())
-            if value > 0 or (len(form) >= 2 and r not in cert.frozen and value != 0):
-                problems.append(f"{what}: row {r} ({cert.whys[r]}) not kept")
-        if any(g.dir[j] != 0 for j in pins | set(cert.loss) | {q for q in u.pivots if q != g.pivot}):
-            problems.append(f"{what}: moves a pin, another pivot or the tensors the loss reads")
-        if not g.dir[g.pivot] < 0:
-            problems.append(f"{what}: does not lower the pivot")
-        if not any(g.dir[i] > 0 for i in cert.order):
-            problems.append(f"{what}: raises no objective (no compensation)")
-        for k, d in enumerate(ds):          # every alternative that holds at x* is kept (so every orbit point is in S)
-            if not any(_holds(r, x) for r in d) or any(
-                    _holds(r, x) and sum(c * g.dir[i] for i, c in r[0].items()) > 0 for r in d):
-                problems.append(f"{what}: an alternative of disjunction {k} that holds at x* is not kept")
-    for w in u.tradeoffs:
-        what = f"trade-off at {names[w.pivot]}"
-        if len(w.point) != n or not _in_space(cert, w.point):
-            problems.append(f"{what}: the point is not in the feasible set")
-            continue
-        held = pins | {q for q in u.pivots if q != w.pivot}
-        if any(w.point[j] != x[j] for j in held):
-            problems.append(f"{what}: differs from x* on the pins or another pivot")
-        if not x[w.partner] < w.point[w.partner]:
-            problems.append(f"{what}: {names[w.partner]} does not rise")
-        if not w.point[w.pivot] < x[w.pivot]:
-            problems.append(f"{what}: the pivot is not lowered")
-    fixed = pins | set(cert.order)
-    for form, dual in u.face:
-        problems += _bound_problems(cert.rows, x, fixed, form, dual, f"face bound on {form}")
-    return problems
-
-
-# ----- Lean rendering ---------------------------------------------------------------------------------
-
-def _qs(x: Fraction) -> str:
-    """A rational as a list or tuple element (no parentheses needed there)."""
-    return str(x.numerator) if x.denominator == 1 else f"{x.numerator}/{x.denominator}"
-
-
-def _form(form: dict[int, Fraction]) -> str:
-    return "[" + ", ".join(f"({i}, {lean_q(c)})" for i, c in sorted(form.items())) + "]"
-
-
-def _comment(text: str) -> str:
-    return re.sub(r"-/|/-", "_", text)
-
-
-def _lean_cert(cert: Certificate, call: LexSolve | None = None) -> str:
-    axis = cert.label if call is None else (call.axis if isinstance(call.axis, str)
-                                            else ", ".join(f"{a}: {w}" for a, w in call.axis.items()))
-    scope = "Selected piece; union maximality uses unique_checks. " if cert.base_row_count is not None and cert.base_row_count < len(cert.rows) else "LP over these rows. "
-    base_row_count = (cert.base_row_count if cert.base_row_count is not None else len(cert.rows)) if call is None else \
-        len(_exact_rows(call, {v: i for i, v in enumerate(call.variables)}))
-    lines = [f"/-- {scope}Axis {axis}: {len(cert.rows)} rows, "
-             f"{len(cert.names)} variables, {len(cert.steps)} steps. -/",
-             f"def {cert.label} : Certificate where",
-             "  names := [" + ", ".join(f'"{n}"' for n in cert.names) + "]",
-             f"  baseRowCount := {base_row_count}",
-             "  rows := ["]
-    for r, ((form, bound), why) in enumerate(zip(cert.rows, cert.whys)):
-        sep = "," if r < len(cert.rows) - 1 else ""
-        lines.append(f"    ⟨{_form(form)}, {lean_q(bound)}⟩{sep}  -- {r}: {_comment(why)}")
-    lines.append("  ]")
-    lines.append(f"  pins := [{', '.join(str(i) for i in cert.pins)}]")
-    if cert.frozen:
-        lines.append(f"  frozen := {cert.frozen}")
-    if cert.loss:
-        lines.append(f"  loss := {cert.loss}")
-    lines.append("  point := [" + ", ".join(lean_q(v) for v in cert.point) + "]")
-    lines.append("  steps := [")
-    for k, (t, dual) in enumerate(cert.steps):
-        sep = "," if k < len(cert.steps) - 1 else ""
-        lines.append(f"    ⟨{t}, {_form(dual)}⟩{sep}  -- max {cert.names[t]} = {cert.point[t]}")
-    lines.append("  ]")
-    if cert.infeasible:
-        lines.append(f"  infeasible := {_form(cert.infeasible)}")
-    return "\n".join(lines) + "\n\n" + _lean_columns(cert.label, cert.names)
-
-
-def _lean_columns(label: str, names: list[str]) -> str:
-    """Named column constants, so proofs never hard-code an LP index."""
-    if len(set(names)) < len(names) or any("»" in n for n in names):
-        raise ValueError(f"{label}: column names must be distinct and fit «»")
-    return "\n".join([f"namespace {label}.col", "",
-                      *(f"abbrev «{n}» : ℕ := {k}" for k, n in enumerate(names)), "",
-                      f"end {label}.col", "",
-                      "set_option maxRecDepth 100000 in",
-                      f"/-- Each `{label}.col` constant is its name's index in `{label}.names`. -/",
-                      f"theorem {label}.col_idxOf : [" + ", ".join(f"{label}.col.«{n}»" for n in names) + "] = ["
-                      + ", ".join(f'"{n}"' for n in names) + f"].map {label}.names.idxOf := by decide +kernel"]) + "\n"
-
-
-def _lean_pruning(k: int, call: LexSolve) -> str:
-    def row(value: Row) -> str:
-        return f"⟨{_form(value[0])}, {lean_q(value[1])}⟩"
-
-    if call.pruning is None:
-        raise ValueError("solver call has no pruning provenance")
-
-    index = {v: i for i, v in enumerate(call.variables)}
-    weights = _weights(call)
-    base = _exact_rows(call, index)
-    witnesses = iter(pruning_witnesses(call))
-
-    def desideratum(value) -> str:
-        return "[" + ", ".join(row(_row_of(a, index, weights)) for a in value.alternatives) + "]"
-
-    def removed_index(before, after) -> int:
-        for i in range(len(before)):
-            if before[:i] + before[i + 1:] == after:
-                return i
-        raise ValueError("pruning step is not a single indexed removal")
-
-    current = list(call.pruning.before)
-    entries = []
-    for step in call.pruning.steps:
-        if step.position >= len(current) or current[step.position] != step.source:
-            raise ValueError(f"{step.kind} pruning step does not match its current state")
-        if step.kind in ("duplicate", "alternative"):
-            assert step.target is not None
-            before = list(step.source.alternatives)
-            after = list(step.target.alternatives)
-            source = removed_index(before, after)
-            if step.kind == "duplicate":
-                target = next(i for i, value in enumerate(before) if i != source and value == before[source])
-                entries.append(f"PruningStep.duplicate {step.position} {source} {target}")
-            else:
-                witness = next(witnesses)
-                target = before.index(step.implications[0][1])
-                if source == target:
-                    raise ValueError("alternative pruning cannot target the removed row")
-                if witness.source != _row_of(before[source], index, weights) or \
-                        witness.target != _row_of(before[target], index, weights):
-                    raise ValueError("alternative witness does not match its indexed rows")
-                entries.append(f"PruningStep.alternative {step.position} {source} {target} {_form(witness.dual)}")
-            current[step.position] = step.target
-        elif step.kind == "always":
-            witness = next(witnesses)
-            target = step.source.alternatives.index(step.implications[0][1])
-            if witness.source is not None or witness.target != _row_of(step.source.alternatives[target], index, weights):
-                raise ValueError("always witness does not match its indexed row")
-            entries.append(f"PruningStep.always {step.position} {target} {_form(witness.dual)}")
-            current.pop(step.position)
-        elif step.kind == "desideratum":
-            assert step.target is not None
-            source_position = next((i for i, value in enumerate(current)
-                                    if i != step.position and value == step.target), None)
-            if source_position is None:
-                raise ValueError("desideratum pruning witness does not match its current state")
-            targets = [step.source.alternatives.index(target) for _, target in step.implications]
-            owned = [next(witnesses) for _ in step.implications]
-            for alternative, target, witness in zip(step.target.alternatives, targets, owned):
-                if witness.source != _row_of(alternative, index, weights) or \
-                        witness.target != _row_of(step.source.alternatives[target], index, weights):
-                    raise ValueError("desideratum witness does not match its indexed rows")
-            duals = [witness.dual for witness in owned]
-            entries.append(f"PruningStep.desideratum {step.position} {source_position} {targets} "
-                           f"[{', '.join(_form(dual) for dual in duals)}]")
-            current.pop(step.position)
-        else:
-            raise ValueError(f"unknown pruning step kind {step.kind!r}")
-    if tuple(current) != call.pruning.after:
-        raise ValueError("pruning steps do not reconstruct their declared final state")
-    try:
-        next(witnesses)
-    except StopIteration:
-        pass
-    else:
-        raise ValueError("unused pruning witness")
-    before = "[" + ", ".join(desideratum(d) for d in call.pruning.before) + "]"
-    after = "[" + ", ".join(desideratum(d) for d in call.pruning.after) + "]"
-    base_rows = "[" + ", ".join(row(value) for value in base) + "]"
-    return (f"def pruningBase{k} : List Row := {base_rows}\n\n"
-            f"def pruning{k} : PruningTrace where\n"
-            f"  before := {before}\n  after := {after}\n"
-            f"  steps := [{', '.join(entries)}]\n\n"
-            "set_option maxRecDepth 1000000 in\n"
-            f"theorem pruning{k}_check : pruningCheck pruningBase{k} lp{k} pruning{k} = true := by decide +kernel\n")
-
-
-def _lean_search_node(node: SearchNode, prefix: str, base_row_count: int, leaves: list[str],
-                      definitions: list[str]) -> str:
-    if node.leaf is not None:
-        label = f"{prefix}Leaf{len(leaves)}"
-        leaf = dataclasses.replace(node.leaf, label=label, base_row_count=base_row_count)
-        leaves.append(label)
-        definitions.append(_lean_cert(leaf))
-        return f"SearchTree.leaf {label}"
-    return f"SearchTree.split {list(node.split)} [" + ", ".join(
-        _lean_search_node(child, prefix, base_row_count, leaves, definitions) for child in node.children) + "]"
-
-
-def _lean_search(k: int, certificate: SearchCertificate) -> str:
-    problems = verify_certificate(certificate)
-    if problems:
-        raise ValueError(f"invalid retained search certificate {certificate.label}: {problems}")
-    leaves: list[str] = []
-    definitions: list[str] = []
-    tree = _lean_search_node(certificate.tree, f"search{k}", len(certificate.rows), leaves, definitions)
-    rows = "[" + ", ".join(f"⟨{_form(form)}, {lean_q(bound)}⟩" for form, bound in certificate.rows) + "]"
-    disjunctions = "[" + ", ".join(
-        "[" + ", ".join(f"⟨{_form(form)}, {lean_q(bound)}⟩" for form, bound in alternatives) + "]"
-        for alternatives in certificate.disjunctions) + "]"
-    result = "none" if certificate.result is None else "some [" + ", ".join(lean_q(x) for x in certificate.result) + "]"
-    return ("\n".join(definitions) + f"\ndef search{k} : SearchCertificate where\n"
-            f"  rows := {rows}\n  pins := {sorted(certificate.pin_values)}\n"
-            f"  pinValues := {_form(certificate.pin_values)}\n  objectives := {certificate.objectives}\n"
-            f"  disjunctions := {disjunctions}\n  tree := {tree}\n  result := {result}\n\n"
-            "set_option maxRecDepth 100000 in\n"
-            f"theorem search{k}_check : searchCheck search{k} = true := by decide +kernel\n")
-
-
 @dataclass
 class EnvelopeRule:
     """A mu / alpha rule `derive` reported as an `Envelope`, with the solves it must reproduce."""
@@ -748,25 +436,6 @@ def envelope_rules(derivation, calls: list[LexSolve]) -> list[EnvelopeRule]:
                 samples.append((k, call.variables.index(var), [Fraction(weights.get(a, 0)) for a in axes]))
         out.append(EnvelopeRule(var, rule, axes, samples))
     return out
-
-
-def verify_envelope(env: EnvelopeRule, certs: list[Certificate]) -> list[str]:
-    """Samples where the rule differs from the certified optimum (as Lean's `Solver.envelopeOk`)."""
-    problems = []
-    for k, i, w in env.samples:
-        if i not in certs[k].order or env.value(w) != certs[k].point[i]:
-            problems.append(f"{env.var} at {dict(zip(env.axes, w))}: rule {env.value(w)}, solve {certs[k].point[i]}")
-    return problems
-
-
-def _lean_envelope(k: int, env: EnvelopeRule) -> str:
-    pieces = ", ".join("[" + ", ".join(lean_q(t.get(a)) for a in env.axes) + "]" for t in env.rule.terms)
-    samples = ", ".join(f"({c}, {i}, [{', '.join(lean_q(x) for x in w)}])" for c, i, w in env.samples)
-    return (f"/-- {env.var} = {env.rule}; axes [{', '.join(env.axes)}]. -/\n"
-            f"def env{k} : EnvelopeRule where\n"
-            f"  isMin := {'true' if env.rule.kind == 'min' else 'false'}\n"
-            f"  pieces := [{pieces}]\n"
-            f"  samples := [{samples}]\n")
 
 
 # ----- the previous-solve fixed point ------------------------------------------------------------------
@@ -878,308 +547,156 @@ def fixed_point(system: frozen_reads.Formal, built: solve.Build) -> FixedPointCe
     return cert
 
 
-def fixed_point_problems(c: FixedPointCertificate) -> list[str]:
-    """What Lean's `Solver.fixedPointCheck` rejects in ``c``, in exact arithmetic (empty: it accepts)."""
-    vars_ = c.vars
+# ----- the core's `solver` request (`Core/SolverData.lean` gives its lines) ----------------------------
 
-    def tightens(r: FRow) -> bool:
-        return all(e >= 0 for e in r.reads.values()) and all(x >= 0 for i, x in r.form.items() if i in vars_)
-
-    def grows(m: int, q: FRow) -> bool:
-        return (all(e <= 0 for e in q.reads.values()) and all(i == m or i not in vars_ for i in q.form)
-                and q.form.get(m, 0) == 1)
-
-    problems = []
-    if len(set(vars_)) != len(vars_):
-        problems.append("a minimum's variable repeats")
-    problems += [f"row {k} loosens as a read falls" for k, r in enumerate(c.rows) if not tightens(r)]
-    problems += [f"split {k} loosens as a read falls" for k, d in enumerate(c.splits) if not all(map(tightens, d))]
-    problems += [f"minimum {c.names[m]}: a piece shrinks as a read falls or reads another minimum"
-                 for m, pieces, _ in c.minima if not all(grows(m, q) for q in pieces)]
-    problems += [f"bound {c.names[i]} has no row" for i in c.bounds
-                 if not any(_same_at0(r, FRow({i: Fraction(1)}, {}, {}, {})) for r in c.rows)]
-    problems += [f"minimum {c.names[m]}: its first piece is not its least"
-                 for m, pieces, substituted in c.minima if substituted and not (
-                     pieces and all(_nonpositive_at0(c.bounds, p.sub(Fraction(1), pieces[0])) for p in pieces[1:]))]
-    formal = c.formal_rows
-    for r, k in c.solved_rows:
-        if not (_nonpositive_at0(c.bounds, r) if k is None else
-                k < len(formal) and _same_at0(r, c.substitute(formal[k]))):
-            problems.append(f"solved row {r} is not its formal row {k}")
-    for d in c.solved_splits:
-        if not (any(_nonpositive_at0(c.bounds, a) for a in d) or any(
-                all(any(_same_at0(b, c.substitute(a)) for b in d) for a in split) for split in c.formal_splits)):
-            problems.append("a solved split is no formal one")
-    return problems
+def _form(entries: dict[int, Fraction]) -> str:
+    return ",".join(f"{i}:{q}" for i, q in sorted(entries.items()) if q != 0) or "-"
 
 
-def _lean_frow(r: FRow) -> str:
-    return f"⟨{_form(r.form)}, {_form(r.base)}, {_form(r.reads)}, {_form(r.kappa)}⟩"
+def _nats(indices) -> str:
+    return ",".join(map(str, indices)) or "-"
 
 
-def _lean_frows(rows: list[FRow]) -> str:
-    return "[" + ", ".join(map(_lean_frow, rows)) + "]"
+def _rows(rows: list[Row]) -> str:
+    return " ".join(f"{bound} {_form(form)}" for form, bound in rows)
 
 
-def _lean_fixed_point(c: FixedPointCertificate) -> str:
-    problems = fixed_point_problems(c)
-    if problems:
-        raise ValueError(f"invalid fixed-point certificate: {problems}")
-    lines = [f"/-- The previous-solve fixed point (`frozen_reads.greatest`). Axes w: [{', '.join(c.axes)}]; reads t: "
-             f"[{', '.join(c.reads)}]; uninterpreted constants κ: [{_comment(', '.join(c.kappa))}]. -/",
-             "def fixedPoint : FixedPoint where",
-             "  names := [" + ", ".join(f'"{n}"' for n in c.names) + "]",
-             "  rows := [" + ",\n    ".join(map(_lean_frow, c.rows)) + "]",
-             "  splits := [" + ", ".join(map(_lean_frows, c.splits)) + "]",
-             "  minima := [" + "".join(
-                 f"\n    ⟨{m}, {_lean_frows(pieces)}, {'true' if s else 'false'}⟩"
-                 f"{',' if k < len(c.minima) - 1 else ''}  -- {c.names[m]}"
-                 for k, (m, pieces, s) in enumerate(c.minima)) + "\n  ]",
-             f"  bounds := {c.bounds}",
-             "  solvedRows := [" + ",\n    ".join(
-                 f"({_lean_frow(r)}, {'none' if k is None else f'some {k}'})" for r, k in c.solved_rows) + "]",
-             "  solvedSplits := [" + ", ".join(map(_lean_frows, c.solved_splits)) + "]"]
-    return ("\n".join(lines) + "\n\nset_option maxRecDepth 100000 in\n"
-            "/-- Kernel evaluation of the fixed-point checker. -/\n"
-            "theorem fixed_point_check : fixedPointCheck fixedPoint = true := by decide +kernel\n\n"
-            "set_option maxRecDepth 100000 in\n"
-            "/-- Negative control: every piece's read exponents negated (pieces that shrink as reads fall). -/\n"
-            "theorem fixed_point_rejects_flipped : fixedPointCheck { fixedPoint with minima := fixedPoint.minima.map "
-            "fun m => { m with pieces := m.pieces.map fun q => { q with reads := smul (-1) q.reads } } } = false := "
-            "by decide +kernel\n")
+def _proof(proof: Proof) -> str:
+    if proof[0] == "split":
+        return f"S {proof[1]} {len(proof[2])} " + " ".join(_proof(child) for child in proof[2])
+    return f"{'L' if proof[0] == 'leaf' else 'E'} {_form(proof[1])}"
 
 
-def _sparse(point: list[Fraction]) -> str:
-    """A point as Lean's `dense n [(i, v), ...]` (its non-zero entries; the rest read as 0)."""
-    entries = ", ".join(f"({i}, {_qs(v)})" for i, v in enumerate(point) if v != 0)
-    return f"dense {len(point)} [{entries}]"
+def _certificate_lines(cert: Certificate, base: int) -> list[str]:
+    """The certificate's lines; ``base``: how many of its rows the pruning and uniqueness data are about."""
+    lines = [f"row {bound} {_form(form)}" for form, bound in cert.rows]
+    lines += [f"base {base}", *(f"pin {i}" for i in cert.pins)]
+    lines += [f"{key} {_nats(value)}" for key, value in (("frozen", cert.frozen), ("loss", cert.loss)) if value]
+    lines += ["point " + " ".join(map(str, cert.point)), *(f"step {t} {_form(dual)}" for t, dual in cert.steps)]
+    if cert.infeasible:
+        lines.append(f"infeasible {_form(cert.infeasible)}")
+    return lines
 
 
-def _lean_proof(proof: Proof) -> str:
-    if proof[0] in ("leaf", "empty"):
-        return f"Proof.{proof[0]} {_form(proof[1])}"
-    return f"Proof.split {proof[1]} [" + ", ".join(_lean_proof(child) for child in proof[2]) + "]"
+def _pruning_lines(call: LexSolve) -> list[str]:
+    """The pruning trace: each step's rows by position and its exact Farkas witness (`pruning_witnesses`)."""
+    index = {v: i for i, v in enumerate(call.variables)}
+    weights = _weights(call)
+    witnesses = iter(pruning_witnesses(call))
+
+    def desideratum(value) -> str:
+        return _rows([_row_of(a, index, weights) for a in value.alternatives])
+
+    def removed_index(before, after) -> int:
+        for i in range(len(before)):
+            if before[:i] + before[i + 1:] == after:
+                return i
+        raise ValueError("pruning step is not a single indexed removal")
+
+    current = list(call.pruning.before)
+    steps = []
+    for step in call.pruning.steps:
+        if step.position >= len(current) or current[step.position] != step.source:
+            raise ValueError(f"{step.kind} pruning step does not match its current state")
+        if step.kind in ("duplicate", "alternative"):
+            before, after = list(step.source.alternatives), list(step.target.alternatives)
+            source = removed_index(before, after)
+            if step.kind == "duplicate":
+                target = next(i for i, value in enumerate(before) if i != source and value == before[source])
+                steps.append(f"prune duplicate {step.position} {source} {target}")
+            else:
+                witness = next(witnesses)
+                target = before.index(step.implications[0][1])
+                steps.append(f"prune alternative {step.position} {source} {target} {_form(witness.dual)}")
+            current[step.position] = step.target
+        elif step.kind == "always":
+            witness = next(witnesses)
+            target = step.source.alternatives.index(step.implications[0][1])
+            steps.append(f"prune always {step.position} {target} {_form(witness.dual)}")
+            current.pop(step.position)
+        elif step.kind == "desideratum":
+            source_position = next((i for i, value in enumerate(current)
+                                    if i != step.position and value == step.target), None)
+            if source_position is None:
+                raise ValueError("desideratum pruning witness does not match its current state")
+            targets = [step.source.alternatives.index(target) for _, target in step.implications]
+            duals = [_form(next(witnesses).dual) for _ in step.implications]
+            steps.append(f"prune desideratum {step.position} {source_position} {_nats(targets)} {';'.join(duals) or '-'}")
+            current.pop(step.position)
+        else:
+            raise ValueError(f"unknown pruning step kind {step.kind!r}")
+    return [*(f"before {desideratum(d)}" for d in call.pruning.before),
+            *(f"after {desideratum(d)}" for d in call.pruning.after), *steps]
 
 
-def _lean_uniqueness(u: UniquenessCertificate) -> str:
-    """The `Uniqueness` of one solve. Each disjunction list, bound, direction and point is its own `def`: Lean elaborates
-    one term holding many long literal lists super-linearly (minutes for a few dozen), but one `def` per list in
-    seconds."""
+def _solve_lines(call: LexSolve, u: UniquenessCertificate) -> list[str]:
+    """One lexicographic solve: its certificate (the pruning's base: the exact rows), uniqueness data and pruning."""
     cert = u.lp
-    names, x = cert.names, cert.point
-    lp_label = cert.label
-    lines = []
-    if cert.base_row_count is not None and cert.base_row_count < len(cert.rows):
-        lp_label = f"{u.label}_lp"
-        base = ", ".join(f"⟨{_form(form)}, {lean_q(bound)}⟩" for form, bound in cert.rows[:cert.base_row_count])
-        lines += [f"def {lp_label} : Certificate := {{{cert.label} with rows := [{base}]}}", ""]
-    lines += [f"/-- The desiderata with several alternatives (one row each): `x*` satisfies one of each. -/",
-             f"def {u.label}_disj : List (List Row) := ["]
-    for k, (alternatives, why) in enumerate(zip(cert.disjunctions, cert.disjunction_whys)):
-        sep = "," if k < len(cert.disjunctions) - 1 else ""
-        rows = ", ".join(f"⟨{_form(form)}, {lean_q(bound)}⟩" for form, bound in alternatives)
-        lines.append(f"  [{rows}]{sep}  -- {k}: {_comment(why)}")
-    lines += ["]", ""]
-    lex = []
-    for k, b in enumerate(u.lex):
-        lex.append(f"{u.label}_l{k}")
-        lines += [f"/-- Union max {names[next(iter(b.form))]} given the earlier objectives: at most "
-                  f"{sum(c * x[i] for i, c in b.form.items())} ({b.proof[0]}). -/",
-                  f"def {lex[-1]} : Bnd := ⟨{_form(b.form)}, {b.extra}, {_lean_proof(b.proof)}⟩", ""]
-    bounds, gauge, tradeoffs = [], [], []
-    for k, b in enumerate(u.bounds):
-        bounds.append(f"{u.label}_b{k}")
-        sign = "-" if any(c < 0 for c in b.form.values()) else ""
-        target = next(iter(b.form))
-        lines += [f"/-- {sign}{names[target]} given {[names[j] for j in b.extra]}: at most {sum(c * x[i] for i, c in b.form.items())}"
-                  f" ({'split' if b.proof[0] == 'split' else b.proof[0]}). -/",
-                  f"def {bounds[-1]} : Bnd := ⟨{_form(b.form)}, {b.extra}, {_lean_proof(b.proof)}⟩", ""]
-    for k, g in enumerate(u.gauge):
-        gauge.append(f"{u.label}_g{k}")
-        lines += [f"/-- A symmetry that lowers {names[g.pivot]}. -/",
-                  f"def {gauge[-1]} : Gauge := ⟨{g.pivot}, {_sparse(g.dir)}⟩", ""]
-    for k, w in enumerate(u.tradeoffs):
-        tradeoffs.append(f"{u.label}_t{k}")
-        lines += [f"/-- Lowering {names[w.pivot]} lets {names[w.partner]} rise. -/",
-                  f"def {tradeoffs[-1]} : Tradeoff := ⟨{w.pivot}, {w.partner}, {_sparse(w.point)}⟩", ""]
-    lines += [f"/-- Uniqueness data of `{cert.label}`: {len(u.pivots)} pivots ({len(u.gauge)} moved by a symmetry, "
-              f"{len(u.tradeoffs)} trade-offs), {len(u.bounds)} bounds, {len(u.face)} face bounds. -/",
-              f"def {u.label} : Uniqueness where",
-              f"  lp := {lp_label}",
-              f"  disjunctions := {u.label}_disj",
-              f"  pivots := {u.pivots}"]
-
-    def block(field_name: str, entries: list[tuple[str, str]]) -> None:
-        """A list field, one entry per line with its comment (the comma goes before the comment)."""
-        if not entries:
-            lines.append(f"  {field_name} := []")
-            return
-        lines.append(f"  {field_name} := [")
-        for k, (entry, comment) in enumerate(entries):
-            lines.append(f"    {entry}{',' if k < len(entries) - 1 else ''}  -- {comment}")
-        lines.append("  ]")
-
-    block("lex", [(name, names[next(iter(b.form))]) for name, b in zip(lex, u.lex)])
-    block("bounds", [(name, f"{'-' if any(c < 0 for c in b.form.values()) else ''}{names[next(iter(b.form))]}")
-                     for name, b in zip(bounds, u.bounds)])
-    block("gauge", [(name, names[g.pivot]) for name, g in zip(gauge, u.gauge)])
-    block("tradeoffs", [(name, f"{names[w.pivot]} / {names[w.partner]}") for name, w in zip(tradeoffs, u.tradeoffs)])
-    block("face", [(f"⟨{_form(form)}, {_form(dual)}⟩",
-                    " + ".join(f"{lean_q(c)} {names[i]}" for i, c in form.items())
-                    + f" <= {sum(c * x[i] for i, c in form.items())}") for form, dual in u.face])
-    return "\n".join(lines) + "\n"
+    exact = len(_exact_rows(call, {v: i for i, v in enumerate(call.variables)}))
+    lines = ["solve", *_certificate_lines(cert, exact), f"union {cert.base_row_count}"]
+    lines += [f"disj {_rows(alternatives)}" for alternatives in cert.disjunctions]
+    lines += [f"{kind} {_form(b.form)} {_nats(b.extra)} {_proof(b.proof)}"
+              for kind, group in (("lex", u.lex), ("bound", u.bounds)) for b in group]
+    lines.append(f"pivots {_nats(u.pivots)}")
+    lines += [f"gauge {g.pivot} {_form(dict(enumerate(g.dir)))}" for g in u.gauge]
+    lines += [f"tradeoff {w.pivot} {w.partner} {_form(dict(enumerate(w.point)))}" for w in u.tradeoffs]
+    lines += [f"face {_form(form)} {_form(dual)}" for form, dual in u.face]
+    return lines + _pruning_lines(call)
 
 
-def _uniqueness_controls(us: list[UniquenessCertificate]) -> None:
-    """Negative controls of the uniqueness checker, rejected in Python (raises if one is accepted): the data of each
-    kind made wrong. (Check.lean has the checker's own controls.) A bound with its proof replaced by multipliers that
-    prove nothing; a symmetry that does not lower its pivot; a trade-off whose point is x*; a pivot declared that
-    nothing explains; an objective's bound removed."""
-    def rejected(u: UniquenessCertificate, what: str) -> None:
-        if not verify_uniqueness(u):
-            raise ValueError(f"{u.label}: the control '{what}' was not rejected")
+def _search_lines(search: SearchCertificate) -> list[str]:
+    """A retained search: its tree in prefix order, then the certificate of each leaf."""
+    leaves: list[Certificate] = []
 
-    for u in us:
-        if u.lex:
-            b = u.lex[0]
-            rejected(dataclasses.replace(u, lex=[dataclasses.replace(b, proof=("leaf", {}))] + u.lex[1:]),
-                     "empty maximality multipliers")
-            rejected(dataclasses.replace(u, lex=u.lex[1:]), "missing maximality bound")
-        if u.bounds:
-            b = u.bounds[0]
-            rejected(dataclasses.replace(u, bounds=[dataclasses.replace(b, proof=("leaf", {}))] + u.bounds[1:]),
-                     "empty multipliers")
-            rejected(dataclasses.replace(u, bounds=u.bounds[1:]), "missing bound")
-        if u.gauge:
-            g = u.gauge[0]
-            rejected(dataclasses.replace(u, gauge=[Gauge(g.pivot, [Fraction(0)] * len(g.dir))] + u.gauge[1:]),
-                     "a symmetry that moves nothing")
-        if u.tradeoffs:
-            w = u.tradeoffs[0]
-            rejected(dataclasses.replace(u, tradeoffs=[TradeoffData(w.pivot, w.partner, list(u.lp.point))]
-                                         + u.tradeoffs[1:]), "x* as a trade-off point")
-        free = [t for t in u.lp.order if t not in u.pivots]
-        if free:
-            rejected(dataclasses.replace(u, pivots=u.pivots + [free[0]]), "an unexplained pivot")
+    def tree(node: SearchNode) -> list[str]:
+        if node.leaf is not None:
+            leaves.append(node.leaf)
+            return ["L"]
+        return ["S", _nats(node.split), str(len(node.children)), *(t for child in node.children for t in tree(child))]
+
+    lines = ["search", *(f"row {bound} {_form(form)}" for form, bound in search.rows)]
+    lines += [f"pin {i} {q}" for i, q in sorted(search.pin_values.items())]
+    lines += [f"obj {_nats(search.objectives)}", *(f"disj {_rows(alternatives)}" for alternatives in search.disjunctions)]
+    lines.append("result " + ("none" if search.result is None else " ".join(map(str, search.result))))
+    lines.append("tree " + " ".join(tree(search.tree)))
+    for leaf in leaves:
+        lines += ["leaf", *_certificate_lines(leaf, len(search.rows))]
+    return lines
 
 
-def _lean_module(name: str, what: str, imports: list[str], body: str) -> str:
-    return ("/- GENERATED by `python -m tensor_engine.claims.solver_certificates --write` (do not edit): "
-            f"{what}. -/\n" + "".join(f"import {m}\n" for m in imports)
-            + f"\nnamespace TensorEngine.Solver.{name}\n\nopen TensorEngine.Solver\n\n{body}\n"
-            f"end TensorEngine.Solver.{name}\n")
+def _envelope_lines(env: EnvelopeRule) -> list[str]:
+    return [f"envelope {env.rule.kind}",
+            *("piece " + " ".join(str(term.get(a)) for a in env.axes) for term in env.rule.terms),
+            *(f"sample {k} {i} " + " ".join(map(str, w)) for k, i, w in env.samples)]
 
 
-def _list(items: list[str]) -> str:
-    return "[" + ", ".join(items) + "]"
+def _frow(r: FRow) -> str:
+    return " ".join(_form(part) for part in (r.form, r.base, r.reads, r.kappa))
 
 
-def _all_checks(statement: str, lemmas: list[str]) -> str:
-    """``statement`` (a `List.all` equation over a list literal) from the per-module theorems ``lemmas``."""
-    return f"{statement} := by\n  simp [{', '.join(lemmas)}]\n"
+def _fixed_point_lines(c: FixedPointCertificate) -> list[str]:
+    lines = ["fixed", *(f"row {_frow(r)}" for r in c.rows), *(f"split {' '.join(map(_frow, d))}" for d in c.splits)]
+    lines.append(f"bounds {_nats(c.bounds)}")
+    lines += [f"min {m} {int(substituted)} {' '.join(map(_frow, pieces))}" for m, pieces, substituted in c.minima]
+    lines += [f"solved {'-' if k is None else k} {_frow(r)}" for r, k in c.solved_rows]
+    return lines + [f"ssplit {' '.join(map(_frow, d))}" for d in c.solved_splits]
 
 
-def _unique_check(k: int, u: UniquenessCertificate) -> str:
-    """`unique<k>_check`: kernel evaluation of `uniqueOk` with the gauge conjunct from the per-gauge modules."""
-    head = f"theorem unique{k}_check : uniqueOk {u.label} = true := by"
-    if not u.gauge:
-        return f"{head} decide +kernel\n"
-    gauges = [f"{u.label}_g{j}" for j in range(len(u.gauge))]
-    return (f"{head}\n  have h : {u.label}.gauge.all (gaugeOk {u.label}) = true := by\n"
-            f"    show {_list(gauges)}.all (gaugeOk {u.label}) = true\n"
-            f"    simp only [List.all_cons, List.all_nil, {', '.join(g + '_check' for g in gauges)}, Bool.and_true]\n"
-            "  rw [uniqueOk, h]\n  decide +kernel\n")
+def solver_request(derivation, calls: list[LexSolve], uniqueness: list[UniquenessCertificate]) -> str:
+    """The `solver` request for a derivation: ``calls``' solves (``uniqueness``: one per call, `uniqueness.analyse(...)
+    .certificate`), its retained searches, sampled envelope rules and previous-solve fixed point."""
+    if len(uniqueness) != len(calls):
+        raise ValueError("the uniqueness data is not one per solve")
+    lines = [line for call, u in zip(calls, uniqueness) for line in _solve_lines(call, u)]
+    lines += [line for search in derivation.certificates if isinstance(search, SearchCertificate)
+              for line in _search_lines(search)]
+    lines += [line for env in envelope_rules(derivation, calls) for line in _envelope_lines(env)]
+    if calls and calls[0].fixed_point:
+        lines += _fixed_point_lines(fixed_point(*calls[0].fixed_point))
+    return "solver\n" + "\n".join(lines)
 
 
-def render_lean_modules(name: str, description: str, derivation, calls: list[LexSolve],
-                        certs: list[Certificate], uniqueness: list[UniquenessCertificate]) -> dict[str, str]:
-    """The Lean modules of a certified derivation (``description``: how it is called), after verifying its certificates,
-    sampled envelope rules and uniqueness data (``uniqueness``: one per call, `uniqueness.analyse(...).certificate`),
-    as {path under Proofs/Solver: text}. One module per solve (<name>/Solve<k>.lean: its certificate, pruning and
-    uniqueness data, and the pruning theorem), per symmetry of its uniqueness data (<name>/Solve<k>Gauge<j>.lean: its
-    kernel check), one gluing them into `unique<k>_check` (<name>/Unique<k>.lean), per retained search
-    (<name>/Search<k>.lean), and for the final solve's certified previous-solve fixed point (<name>/FixedPoint.lean,
-    read by Proofs/Solver.lean only); <name>.lean holds the lists and the headline theorems, proved from those, and the
-    envelope checks, which read every certificate."""
-    envelopes = envelope_rules(derivation, calls)
-    for env in envelopes:
-        problems = verify_envelope(env, certs)
-        if problems:
-            raise ValueError(f"{name} {env.var}: envelope does not reproduce the solves: {problems}")
-    if len(uniqueness) != len(certs) or any(u.lp != cert for u, cert in zip(uniqueness, certs)):
-        raise ValueError(f"{name}: the uniqueness data is not about the given certificates")
-    for u in uniqueness:
-        problems = verify(u.lp, u)
-        if problems:
-            raise ValueError(f"{name} {u.label}: invalid uniqueness certificate: {problems}")
-    _uniqueness_controls(uniqueness)      # raises if the checker's negative controls are not rejected
-    check, pruning = "TensorEngine.Proofs.Solver.Check", "TensorEngine.Proofs.Solver.Pruning"
-    base = f"TensorEngine.Proofs.Solver.{name}"
-    modules, searches = {}, []
-    for k, (cert, call, u) in enumerate(zip(certs, calls, uniqueness, strict=True)):
-        body = "\n".join([_lean_cert(cert, call), _lean_pruning(k, call), _lean_uniqueness(u)])
-        modules[f"{name}/Solve{k}.lean"] = _lean_module(
-            name, f"the LP certificate, pruning and uniqueness data of solve {k} of {description}", [check], body)
-        solve = f"{base}.Solve{k}"
-        for j in range(len(u.gauge)):
-            modules[f"{name}/Solve{k}Gauge{j}.lean"] = _lean_module(
-                name, f"the kernel check of symmetry {j} of solve {k} of {description}", [solve],
-                f"theorem {u.label}_g{j}_check : gaugeOk {u.label} {u.label}_g{j} = true := by decide +kernel\n")
-        modules[f"{name}/Unique{k}.lean"] = _lean_module(
-            name, f"the kernel check of the uniqueness data of solve {k} of {description}",
-            [f"{solve}Gauge{j}" for j in range(len(u.gauge))] or [solve], _unique_check(k, u))
-    for k, search in enumerate(derivation.certificates):
-        if isinstance(search, SearchCertificate):
-            modules[f"{name}/Search{k}.lean"] = _lean_module(
-                name, f"the retained exhaustive union search {k} of {description}", [check],
-                _lean_search(k, search))
-            searches.append(k)
-    fixed = calls[0].fixed_point if calls else None
-    if fixed:
-        modules[f"{name}/FixedPoint.lean"] = _lean_module(
-            name, f"the previous-solve fixed point (`frozen_reads.greatest`) of the final solve of {description}",
-            ["TensorEngine.Proofs.Solver.FixedPoint"], _lean_fixed_point(fixed_point(*fixed)))
-    uniqueness_labels = [f"{u.label}_lp" if u.lp.base_row_count is not None and u.lp.base_row_count < len(u.lp.rows)
-                         else u.lp.label for u in uniqueness]
-    triples = [f"(pruningBase{k}, lp{k}, pruning{k})" for k in range(len(calls))]
-    body = ""
-    if searches:
-        body += (f"def searches : List SearchCertificate := {_list([f'search{k}' for k in searches])}\n\n"
-                 "/-- Kernel evaluation of every retained exhaustive union search. -/\n"
-                 + _all_checks("theorem search_checks : searches.all searchCheck = true",
-                               ["searches"] + [f"search{k}_check" for k in searches]) + "\n")
-    body += (f"def certificates : List Certificate := {_list([c.label for c in certs])}\n\n"
-             f"def prunings : List (List Row × Certificate × PruningTrace) := {_list(triples)}\n\n"
-             "set_option maxRecDepth 1000000 in\n"
-             "/-- Every dropped alternative/desideratum preserves the feasible union under the authoritative base rows. -/\n"
-             "theorem pruning_checks : ∀ p ∈ prunings, PruningEquivalent p.1 p.2.2.before p.2.2.after := by\n"
-             "  intro p hp\n"
-             "  apply pruningCheck_sound p.1 p.2.1 p.2.2\n"
-             "  have h : prunings.all (fun q => pruningCheck q.1 q.2.1 q.2.2) = true := by\n"
-             f"    simp [prunings, {', '.join(f'pruning{k}_check' for k in range(len(calls)))}]\n"
-             "  exact List.all_eq_true.mp h p hp\n\n")
-    if envelopes:
-        body += ("".join(_lean_envelope(k, env) + "\n" for k, env in enumerate(envelopes))
-                 + f"def envelopes : List EnvelopeRule := {_list([f'env{k}' for k in range(len(envelopes))])}\n\n"
-                 "/-- Every envelope rule reproduces its certified solves. -/\n"
-                 "theorem envelopes_check : envelopes.all (envelopeOk certificates) = true := by decide +kernel\n\n")
-    body += (f"def uniqueness : List Uniqueness := {_list([u.label for u in uniqueness])}\n\n"
-             "/-- Kernel evaluation of the exact uniqueness checker on every solve. -/\n"
-             + _all_checks("theorem unique_checks : uniqueness.all uniqueOk = true",
-                           ["uniqueness"] + [f"unique{k}_check" for k in range(len(uniqueness))]) + "\n"
-             f"def uniquenessCertificates : List Certificate := {_list(uniqueness_labels)}\n\n")
-    if envelopes:
-        body += ("theorem uniqueness_envelopes_check : envelopes.all (envelopeOk uniquenessCertificates) = true := "
-                 "by decide +kernel\n\n")
-    body += ("/-- `uniqueness` holds exactly the union-feasible certificates. -/\n"
-             "theorem certificates_eq : uniqueness.map (·.lp) = uniquenessCertificates := rfl\n")
-    modules[f"{name}.lean"] = _lean_module(
-        name, f"the lists and headline checks of the LP certificates and uniqueness data of {description}",
-        [pruning, *(f"{base}.Unique{k}" for k in range(len(calls))), *(f"{base}.Search{k}" for k in searches)], body)
-    return modules
-
-
-# The certified derivations need the reference models of tests/, so they live in tools/solver_certificates.py.
-if __name__ == "__main__":   # CLI convenience (the command named in the generated files): runs the tool
-    from tools.solver_certificates import main
-    main()
+def check(derivation, calls: list[LexSolve], uniqueness: list[UniquenessCertificate]) -> str:
+    """The verified core's verdict on a derivation's solver data: `ok` and the counts of what it checked, or `error` and
+    the first item it rejects (`Core/SolverData.lean`)."""
+    return core.request(solver_request(derivation, calls, uniqueness))

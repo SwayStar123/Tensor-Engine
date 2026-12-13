@@ -23,8 +23,8 @@ A declaration's lines count for the best bridge among the roots that reach it, i
    the area's name, says what a theorem is about.
 4. ``ops``: the executable ops, tied to `torch_ops.py` by the differential tests (`tests/test_lean_differential*.py`).
 5. ``certificate``: the generated per-name certificate modules (not the hand-written modules they import) of
-   `CERTIFICATE_BRIDGES`, each name tied by a declared, existing test to the engine: Solver against a fresh solve and
-   the derivation's rules; Coefficients as a measured lower bound / band against the executed first step.
+   `CERTIFICATE_BRIDGES`, each name tied by a declared, existing test to the engine: the TP4 fixture's Solver certificate against a
+   fresh solve; Coefficients as a measured lower bound / band against the executed first step.
 6. ``one-sided``: would take a bridge above, but its conclusion is only an upper or lower bound (`Claim.bounds`, or
    Lean's verdict on a root's statement) while its reading is exact; one whose ``terms_kind`` declares that side
    ("bound", "lower": the rules read it as that bound) keeps its bridge.
@@ -111,8 +111,8 @@ ORDER = ("rule", "executor", "rule model", "ops", "certificate", "one-sided", "c
          "serves demoted", "unresolved", "named", "cited", "extra", "research", "unreached")
 CERTIFICATE_BRIDGES = (     # (generator whose CERTIFIED names are bridged, tests parametrized by `name` that compare
     # each name's certificate data with what the engine computes; `uncovered_certificates` checks they exist)
-    ("tools.solver_certificates",
-     ("tests/test_claims_solver.py::test_certified_optima_are_the_engines",)),
+    ("tensor_engine.claims.tp4_fixture",
+     ("tests/test_claims_solver.py::test_tp4_fixture_is_the_engines",)),
     ("tools.coefficient_certificates",
      ("tests/test_coefficient_certificates.py::test_mlp_coefficients_match_the_executed_first_step",
       "tests/test_coefficient_certificates.py::test_transformer_coefficients_lower_bound_the_executed_model")))
@@ -1206,7 +1206,7 @@ RESEARCH_AREA_REASONS = {
     "FilterStates": "finite-step facts for sde.FIXED_MEMORY_RESPONSE / SLOW_MEMORY_RESPONSE (P47); cited, not read by a rule",
     "FilterWitnesses": "counterexamples to universal response readings (P47); cited by assumptions, not read by a rule",
     "GateLevel": "the release gates' levels, cited by experiments/release/coord.py and experiments/verdicts.py (which reads drift_level's split); the map scans no experiments: validation, not a rule; the bounds the levels assume are computed in Python only",
-    "Solver": "certificate metatheory; the generated per-name modules are credited via CERTIFICATE_BRIDGES",
+    "Solver": "certificate metatheory; per-derivation certificates are checked by the verified core's `solver` request (Core/Solver.lean, tests/test_claims_solver.py::test_core_accepts_the_certified_derivations), not generated modules",
     "DepthRay": "joint width-depth research verifying the derived depth exponents (tested against derive_for); no rule reads it",
     "DyckRegion": "combinatorics of the Dyck region on refocusing trees (P479 Lemma 1, A15 fix, Lemma Z); no rule reads it",
     "Steps": "worked training-step theory, not a shipped rule",

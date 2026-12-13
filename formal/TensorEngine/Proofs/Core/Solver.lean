@@ -10,10 +10,10 @@ namespace TensorEngine.Core.SolverData
 open TensorEngine.Solver
 
 /-- What an accepted solve certifies: its certificate is a lexicographic maximum, its uniqueness data is sound (about the
-certificate's base rows), and its pruning keeps the feasible union under them. -/
+union's base rows), and its pruning keeps the feasible union under the LP's base rows. -/
 def Solve.Sound (s : Solve) : Prop :=
   LexMax s.lp.rows s.lp.pins s.lp.order (fun i => ((s.lp.at i : ℚ) : ℝ)) ∧ s.unique.Sound ∧
-    PruningEquivalent s.unique.lp.rows s.before s.after
+    PruningEquivalent s.base s.before s.after
 
 /-- What an accepted bundle certifies: each solve, each retained search, each envelope rule's samples (against the
 solves' uniqueness data) and the fixed point. -/
@@ -28,9 +28,9 @@ theorem accepts_sound (b : Bundle) (h : b.accepts = true) : b.Sound := by
   simp only [Bundle.accepts, Bool.and_eq_true, List.all_eq_true] at h
   obtain ⟨⟨⟨hsolves, hsearches⟩, henvelopes⟩, hfixed⟩ := h
   have hparts : ∀ s ∈ b.solves, check s.lp = true ∧ uniqueOk s.unique = true ∧
-      pruningCheck s.unique.lp.rows s.lp s.trace = true := by
+      pruningCheck s.base s.lp s.trace = true := by
     intro s hs
-    simpa [Solve.accepts, Bool.and_eq_true] using hsolves s hs
+    simpa [Solve.accepts, Bool.and_eq_true, and_assoc] using hsolves s hs
   refine ⟨fun s hs => ?_, fun s hs => searchCheck_sound s (hsearches s hs), fun e he x hx => ?_, fun f hf => ?_⟩
   · obtain ⟨h1, h2, h3⟩ := hparts s hs
     exact ⟨lp_certificate_identity_holds s.lp h1, uniqueness_certificate_identity_holds s.unique h2,

@@ -1,34 +1,21 @@
-"""The certified derivations and the CLI of the solver certificates (`tensor_engine.claims.solver_certificates`).
+"""The solver-certificate corpus: the derivations whose solver data the verified core's `solver` request checks
+(`tensor_engine.claims.solver_certificates`), on the reference models of tensor_engine/model_zoo/models.py and tests/.
 
-The certificate machinery (capture, certify, verify, the Lean rendering) is general and lives in the package;
-which derivations get certified is a choice of reference models (tensor_engine/model_zoo/models.py, tests/test_coherence.py), so it
-lives here, outside the engine.
-
-    python tools/solver_certificates.py [--write]
-    python -m tensor_engine.claims.solver_certificates [--write]     # the same (the command the files name)
-
-prints the certificate modules for every derivation in `CERTIFIED`, or under `--write` updates changed modules
-and removes stale ones, preserving Check.lean, Pruning.lean and FixedPoint.lean at the solver directory root.
-
-The derivations: the MLPs under SGD / Adam / Muon, an MLP with a positions axis, the
-deep transformer on width and depth (also tied, with nGPT's normalised stream, and with grouped-query attention), a
-shallow transformer, and an attention block over a growing sequence; and a pre-norm stack with an imposed alpha < 1, where
-the solver enforced the desiderata on depth (`desiderata.enforce`): the certified point is the one `derive` returns,
-the maximum over the union the desiderata make.
+The derivations: the MLPs under SGD / Adam / Muon, an MLP with a positions axis, the deep transformer on width and depth
+(also tied, with nGPT's normalised stream, and with grouped-query attention), a shallow transformer, and an attention
+block over a growing sequence; and a pre-norm stack with an imposed alpha < 1, where the solver enforced the desiderata on
+depth (`desiderata.enforce`): the certified point is the one `derive` returns, the maximum over the union the desiderata
+make.
 """
 from __future__ import annotations
 
-import argparse
 import dataclasses
-import sys
+from fractions import Fraction
 from functools import lru_cache
-from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(REPO))  # this checkout, not the editable install
-
-from tensor_engine.claims.solver_certificates import CERT_DIR, capture, certify, render_lean_modules  # noqa: E402
-from tensor_engine.uniqueness import analyse  # noqa: E402
+from tensor_engine import core, solve
+from tensor_engine.claims.solver_certificates import _solve_lines, capture, certify, check
+from tensor_engine.uniqueness import analyse
 
 CERTIFIED = ("MlpSgd", "MlpAdam", "MlpMuon", "MlpPositionsAdam", "DeepTransformerAdam", "TransformerAdam",
              "AttentionScaledAdam", "DeepTiedAdam", "NgptAdam", "DeepGqaAdam", "PrenormTanhHalfSgd",
@@ -38,7 +25,6 @@ CERTIFIED = ("MlpSgd", "MlpAdam", "MlpMuon", "MlpPositionsAdam", "DeepTransforme
 def derivations():
     """Name -> (description, call of derive), on the reference models of tensor_engine/model_zoo/models.py."""
     from tensor_engine import ADAM, MUON, SGD, Mono, derive_for
-    from fractions import Fraction
     from tensor_engine.model_zoo.models import (attention_block, deep_transformer, mlp, mlp_with_positions,
                                                 prenorm_tanh_stack, transformer)
     from tests.test_pretrained_pins import stack
@@ -103,34 +89,31 @@ def uniqueness(name: str) -> tuple:
     return tuple(dataclasses.replace(a.certificate, label=f"u{k}") for k, a in enumerate(analyses(name)))
 
 
-def lean_modules(name: str) -> dict[str, str]:
-    """{path under Proofs/Solver: text} of one certified derivation (the umbrella <name>.lean and its modules)."""
-    return render_lean_modules(name, *certificates(name), uniqueness=list(uniqueness(name)))
+def verdict(name: str) -> str:
+    """The verified core's reply to one certified derivation's solver data."""
+    _, derivation, calls, _ = certificates(name)
+    return check(derivation, calls, list(uniqueness(name)))
 
 
-def files() -> dict[Path, str]:
-    return {CERT_DIR / path: text for name in CERTIFIED for path, text in lean_modules(name).items()}
+NEGATIVE_DELTA = Fraction(1, 4)
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--write", action="store_true", help="write changed certificates and remove stale modules")
-    args = ap.parse_args()
-    expected = files()
-    for path, text in expected.items():
-        if not args.write:
-            print(f"-- {path}\n{text}")
-        elif not path.exists() or path.read_text(encoding="utf-8") != text:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(text, encoding="utf-8", newline="\n")
-            print(f"wrote {path}")
-    if args.write:
-        kept = {CERT_DIR / name for name in ("Check.lean", "Pruning.lean", "FixedPoint.lean")}
-        for path in sorted(CERT_DIR.rglob("*.lean")):
-            if path not in expected and path not in kept:
-                path.unlink()
-                print(f"removed {path}")
+def perturbed(cert, delta: Fraction):
+    """Negative control: ``cert`` with its last maximised variable moved by ``delta`` in x*. Raised, x* violates
+    a row (else the original was not maximal); lowered, the step's dual bound exceeds it."""
+    point = list(cert.point)
+    point[cert.order[-1]] += delta
+    return dataclasses.replace(cert, point=point)
 
 
-if __name__ == "__main__":
-    main()
+def certified_values(call, cert) -> dict:
+    """The certified optimum of every maximised or pinned variable (to compare with the engine's)."""
+    return {call.variables[i]: cert.point[i] for i in cert.pins + cert.order}
+
+
+def solve_verdict(analysis) -> str:
+    """The verified core's reply to one analysed solve (certificate, uniqueness data and pruning trace alone)."""
+    call = analysis.call
+    if call.pruning is None:      # a synthetic LP: the trace the engine would log for its desiderata
+        call = dataclasses.replace(call, pruning=solve._pruned(list(call.desiderata)))
+    return core.request("solver\n" + "\n".join(_solve_lines(call, analysis.certificate)))

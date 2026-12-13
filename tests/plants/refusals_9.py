@@ -28,7 +28,6 @@ from tensor_engine.errors import (DerivationError, FirstStepRefused, FrontendErr
 from tensor_engine.exponents import ONE, Affine, Var
 from tensor_engine.frontend import trace
 from tensor_engine.graph import POSITION_INDEX, Graph
-from tensor_engine.lp import SearchCertificate
 from tensor_engine.model_zoo.models import mlp, prenorm_mlp_stack
 from tensor_engine.newton_schulz import spectrum_status
 from tensor_engine.objectives import CROSS_ENTROPY
@@ -72,7 +71,7 @@ from tests.test_seeded import _copied_pair, _curved_pair, _linear_chain, _twice_
 from tests.test_streammix import _positive_eps_stream
 from tests.tp_models import dense_tanh_mlp
 from tests.witnessed_rows import witnessed
-from tools.solver_certificates import certificates, uniqueness
+from tests.solver_corpus import certificates, uniqueness
 
 
 def _against(clean, *faults) -> tuple[Plant, ...]:
@@ -970,17 +969,17 @@ PRUNING_FAULTS = (      # (certified derivation, step kind, change, last), the e
 )
 
 
-def _lean_pruning(*fault):
+def _pruning_lines(*fault):
     call = _pruned(*fault) if fault else certificates("MlpSgd")[2][0]
-    return SC._lean_pruning(0, call)
+    return SC._pruning_lines(call)
 
 
 def _shifted_witnesses(name: str = "conditioned"):
-    """`_lean_pruning` of ``name``'s first desideratum pruning, each witness's target row shifted by one."""
+    """`_pruning_lines` of ``name``'s first desideratum pruning, each witness's target row shifted by one."""
     call = _pruned(name, "desideratum")
     shifted = [dataclasses.replace(w, target=(w.target[0], w.target[1] + 1)) for w in SC.pruning_witnesses(call)]
     with mock.patch.object(SC, "pruning_witnesses", return_value=shifted):
-        return SC._lean_pruning(0, call)
+        return SC._pruning_lines(call)
 
 
 ONE_X = [({0: Fraction(1001)}, Fraction(1)), ({0: Fraction(-1001)}, Fraction(-1))]     # 1001 x = 1
@@ -1006,34 +1005,6 @@ def _fixed_point(row=None):
     return SC.fixed_point(system, built)
 
 
-def _lean_fixed_point(repeat: bool):
-    cert = _fixed_point()
-    return SC._lean_fixed_point(dataclasses.replace(cert, minima=cert.minima + cert.minima[:1]) if repeat else cert)
-
-
-def _lean_search(shifted: bool):
-    """The first retained search with a result of the certified tanh stack, its result shifted by one."""
-    search = next(c for c in certificates("PrenormTanhHalfSgd")[1].certificates
-                  if isinstance(c, SearchCertificate) and c.result is not None)
-    return SC._lean_search(0, dataclasses.replace(search, result=[x + 1 for x in search.result]) if shifted
-                           else search)
-
-
-def _controls(accepting: bool):
-    """The uniqueness checker's negative controls on the MLP's data, the checker accepting everything."""
-    with mock.patch.object(SC, "verify_uniqueness", return_value=[]) if accepting else contextlib.nullcontext():
-        return SC._uniqueness_controls(list(uniqueness("MlpSgd")))
-
-
-def _render(name: str = "MlpSgd", certs=lambda certs: certs, unique=lambda us: us):
-    description, d, calls, found = certificates(name)
-    return SC.render_lean_modules(name, description, d, calls, certs(found), list(unique(uniqueness(name))))
-
-
-def _unbound(us):
-    return [dataclasses.replace(us[0], bounds=us[0].bounds[1:]), *us[1:]]
-
-
 FIRST_CALL = lambda: certificates("MlpSgd")[2][0]      # noqa: E731
 SOLVER_CERTIFICATES = {
     "tensor_engine.claims.solver_certificates:capture": _against(
@@ -1055,28 +1026,23 @@ SOLVER_CERTIFICATES = {
     "tensor_engine.claims.solver_certificates:certify": guards(
         lambda rows: SC.certify(dataclasses.replace(_one_variable_lp(1001, 1)[0], **rows), "lp0"), ({},),
         [({"rows": []},)]),
-    "tensor_engine.claims.solver_certificates:_lean_pruning": (
-        Plant(lambda: SC._lean_pruning(0, dataclasses.replace(FIRST_CALL(), pruning=None)), _lean_pruning,
+    "tensor_engine.claims.solver_certificates:_pruning_lines": (
+        Plant(lambda: SC._pruning_lines(dataclasses.replace(FIRST_CALL(), pruning=None)), _pruning_lines,
               raises=ValueError),
-        *(Plant(lambda fault=fault: _lean_pruning(*fault), _lean_pruning, raises=raises)
+        *(Plant(lambda fault=fault: _pruning_lines(*fault), _pruning_lines, raises=raises)
           for fault, raises in PRUNING_FAULTS),
-        Plant(_shifted_witnesses, lambda: _lean_pruning("conditioned", "desideratum"), raises=ValueError)),
-    "tensor_engine.claims.solver_certificates:_lean_pruning.<locals>.removed_index": Plant(
-        lambda: _lean_pruning("routed", "alternative",
+        Plant(_shifted_witnesses, lambda: _pruning_lines("conditioned", "desideratum"), raises=ValueError)),
+    "tensor_engine.claims.solver_certificates:_pruning_lines.<locals>.removed_index": Plant(
+        lambda: _pruning_lines("routed", "alternative",
                               lambda step, call: dataclasses.replace(step, target=step.source)),
-        lambda: _lean_pruning("routed", "alternative"), raises=ValueError),
+        lambda: _pruning_lines("routed", "alternative"), raises=ValueError),
     "tensor_engine.claims.solver_certificates:fixed_point": guards(_fixed_point, (), [
         (lambda v, read: -Affine.var(v),)]),
     "tensor_engine.claims.solver_certificates:fixed_point.<locals>.row": guards(_fixed_point, (), [
         (lambda v, read: Affine(Mono.of(**{read: 1}).max(WIDE), ((v, Fraction(1)),)),)]),
-    "tensor_engine.claims.solver_certificates:_lean_fixed_point": guards(_lean_fixed_point, (False,), [(True,)]),
-    "tensor_engine.claims.solver_certificates:_lean_search": guards(_lean_search, (False,), [(True,)]),
-    "tensor_engine.claims.solver_certificates:_uniqueness_controls.<locals>.rejected": guards(_controls, (False,),
-                                                                                             [(True,)]),
-    "tensor_engine.claims.solver_certificates:render_lean_modules": _against(
-        _render, (lambda: _render("MlpPositionsAdam", lambda certs: [SC.perturbed(c, SC.NEGATIVE_DELTA)
-                                                                     for c in certs]), ValueError),
-        (lambda: _render(unique=lambda us: us[:-1]), ValueError), (lambda: _render(unique=_unbound), ValueError)),
+    "tensor_engine.claims.solver_certificates:solver_request": guards(
+        lambda calls: SC.solver_request(certificates("MlpSgd")[1], calls, list(uniqueness("MlpSgd"))),
+        (certificates("MlpSgd")[2],), [([],)]),
 }
 
 

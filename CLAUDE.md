@@ -227,7 +227,7 @@ paper's rule from memory.
   `/d/Lean/elan/bin`. Always go through `/d/Lean/locked/lake` (max 2 concurrent builds, `LEAN_NUM_THREADS=6`); never
   call `/d/Lean/elan/bin/lake` directly (parallel builds froze the PC on 2026-10-03).
 - Generators (tests check staleness): `python -m tensor_engine.claims --write`,
-  `python -m tensor_engine.claims.solver_certificates --write`, `python -m tensor_engine.claims.coefficient_certificates
+  `python -m tensor_engine.claims.tp4_fixture --write`, `python -m tensor_engine.claims.coefficient_certificates
   --write`, `python -m tests.gen_rulecheck_claims`, `python -m tensor_engine.rulelang --write`,
   `python -m tools.formalization_map --credit` (the claims' Lean credit, `Rule.verification`); behaviour goldens:
   `python tools/behaviour_dump.py derivation --update [--only SHARD]` (one file per grid graph), `... execution

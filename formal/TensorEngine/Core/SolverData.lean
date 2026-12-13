@@ -3,14 +3,14 @@
 
    Lines (forms `i:q,i:q`, `-` empty; rationals `n` or `n/d`; a row is a bound then a form). A `solve` block holds one
    lexicographic solve: its certificate (`row`, `base`, `pin`, `frozen`, `loss`, `point`, `step <target> <dual>`,
-   `infeasible`), its desiderata (`disj <row>*`), its uniqueness data (`lex` / `bound <form> <extra> <proof>`, a proof
-   in prefix order `L <dual>`, `E <dual>`, `S <disjunction> <cases> <proof>*`; `pivots`, `gauge <pivot> <direction>`,
-   `tradeoff <pivot> <partner> <point>`, `face <form> <dual>`) and its pruning (`before` / `after <row>*` one line per
-   desideratum, `prune duplicate|alternative|always|desideratum ...`). A `search` block: its `row`s, `pin <i> <q>`,
-   `obj`, `disj`, `result none|<q>*`, `tree`, in prefix order `L` or `S <group> <cases>`, then one `leaf` block of
-   certificate lines per `L`. An `envelope min|max` block: `piece <q>*`, `sample <solve> <variable> <q>*`. A `fixed`
-   block: `row`, `split`, `bounds`, `min <variable> <substituted> <row>*`, `solved <row index|-> <row>`, `ssplit`, a row
-   being four forms. -/
+   `infeasible`), `union <rows>`, its desiderata (`disj <row>*`), its uniqueness data (`lex` / `bound <form> <extra>
+   <proof>`, a proof in prefix order `L <dual>`, `E <dual>`, `S <disjunction> <cases> <proof>*`; `pivots`,
+   `gauge <pivot> <direction>`, `tradeoff <pivot> <partner> <point>`, `face <form> <dual>`) and its pruning (`before` /
+   `after <row>*`, one line per desideratum, `prune duplicate|alternative|always|desideratum ...`). A `search` block: its
+   `row`s, `pin <i> <q>`, `obj`, `disj`, `result none|<q>*`, `tree` (prefix order, `L` or `S <group> <cases>`), then a
+   `leaf` block of certificate lines per `L`. An `envelope min|max` block: `piece <q>*`, `sample <solve> <variable> <q>*`.
+   A `fixed` block: `row`, `split`, `bounds`, `min <variable> <substituted> <row>*`, `solved <row index|-> <row>`,
+   `ssplit`, a row being four forms. -/
 import TensorEngine.Core.Solver
 import TensorEngine.Rules.Parse
 
@@ -20,10 +20,12 @@ open TensorEngine.Solver TensorEngine.Rules
 
 /-! ### Data -/
 
-/-- One lexicographic solve of a derivation: its certificate (`lp`, its rows after `baseRowCount` the chosen alternatives
-of the union), the uniqueness data over its base rows, and the desiderata pruning. -/
+/-- One lexicographic solve of a derivation: its certificate (`lp`: its first `baseRowCount` rows the LP's, the pruning's
+base; its first `unionRows` the union's base rows, the uniqueness data's; the rest the chosen alternatives of the union),
+and the desiderata pruning. -/
 structure Solve where
   lp : Certificate
+  unionRows : Nat
   disjunctions : List (List Row)
   lex : List Bnd
   pivots : List Nat
@@ -35,9 +37,9 @@ structure Solve where
   after : List PruningDesideratum
   steps : List PruningStep
 
-/-- Uniqueness is about the base rows of the certificate. -/
+/-- Uniqueness is about the union's base rows of the certificate. -/
 def Solve.unique (s : Solve) : Uniqueness :=
-  { lp := { s.lp with rows := s.lp.rows.take s.lp.baseRowCount }, disjunctions := s.disjunctions, lex := s.lex,
+  { lp := { s.lp with rows := s.lp.rows.take s.unionRows }, disjunctions := s.disjunctions, lex := s.lex,
     pivots := s.pivots, bounds := s.bounds, gauge := s.gauge, tradeoffs := s.tradeoffs, face := s.face }
 
 def Solve.trace (s : Solve) : PruningTrace := ⟨s.before, s.after, s.steps⟩
@@ -50,8 +52,11 @@ structure Bundle where
 
 /-! ### Checking -/
 
+/-- The rows the pruning trace is about. -/
+def Solve.base (s : Solve) : List Row := s.lp.rows.take s.lp.baseRowCount
+
 def Solve.accepts (s : Solve) : Bool :=
-  check s.lp && uniqueOk s.unique && pruningCheck s.unique.lp.rows s.lp s.trace
+  check s.lp && uniqueOk s.unique && pruningCheck s.base s.lp s.trace
 
 def Bundle.accepts (b : Bundle) : Bool :=
   b.solves.all Solve.accepts && b.searches.all searchCheck &&
@@ -62,7 +67,7 @@ def Bundle.diagnosis (b : Bundle) : String :=
   let solve := b.solves.zipIdx.findSome? fun (s, i) =>
     if !check s.lp then some s!"solve {i}: the LP certificate is rejected"
     else if !uniqueOk s.unique then some s!"solve {i}: the uniqueness data is rejected"
-    else if !pruningCheck s.unique.lp.rows s.lp s.trace then some s!"solve {i}: the pruning trace is rejected"
+    else if !pruningCheck s.base s.lp s.trace then some s!"solve {i}: the pruning trace is rejected"
     else none
   let search := b.searches.zipIdx.findSome? fun (s, i) =>
     if !searchCheck s then some s!"search {i} is rejected" else none
@@ -150,7 +155,7 @@ def certLine (c : Certificate) : List String → Except String (Option Certifica
 
 def emptyLp : Certificate := ⟨[], [], 0, [], [], [], [], [], []⟩
 
-def emptySolve : Solve := ⟨emptyLp, [], [], [], [], [], [], [], [], [], []⟩
+def emptySolve : Solve := ⟨emptyLp, 0, [], [], [], [], [], [], [], [], [], []⟩
 
 /-- A pruning step's tokens. -/
 def pruneStep : List String → Except String PruningStep
@@ -164,6 +169,7 @@ def pruneStep : List String → Except String PruningStep
 def solveLine (s : Solve) (l : List String) : Except String Solve := do
   if let some lp ← certLine s.lp l then return { s with lp }
   match l with
+  | ["union", n] => do pure { s with unionRows := ← nat n }
   | "disj" :: ts => do pure { s with disjunctions := s.disjunctions ++ [← rowsOf ts] }
   | "lex" :: ts => do pure { s with lex := s.lex ++ [← bnd ts] }
   | "bound" :: ts => do pure { s with bounds := s.bounds ++ [← bnd ts] }
