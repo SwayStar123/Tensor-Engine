@@ -104,7 +104,7 @@ def mulLo (A B : Grow) : Option Int :=
   A.lo.bind fun i => B.lo.bind fun j =>
     if 0 ≤ i ∧ 0 ≤ j then some (Ival.mul ⟨i, i⟩ ⟨j, j⟩).lo else none
 
-/-- A constant floor for exp, capped at 1 to avoid computing large exponentials. -/
+/-- A constant floor for exp: cap the input lower bound at zero before exponentiating. -/
 def expLo (A : Grow) : Int :=
   match A.lo with
   | none => 0

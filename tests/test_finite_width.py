@@ -105,8 +105,8 @@ def test_a_damped_first_adam_step_reads_p300_10(u):
                               epsabs=0, epsrel=1e-12)[0]
     step = lambda z: z / (abs(z) + u)                                           # noqa: E731
     direct = mean(lambda z: z * step(z)), mean(lambda z: step(z) ** 2), mean(lambda z: (z * step(z)) ** 2)
-    assert a.moments == tuple(float((lo + hi) / 2) for lo, hi in bounds)
-    assert all(lo <= value <= hi for value, (lo, hi) in zip(direct, bounds, strict=True))
+    for (lo, hi), value, read in zip(bounds, direct, a.moments, strict=True):
+        assert lo <= value <= hi and lo <= read <= hi
     zf, f2, z2f2 = a.moments
     c, d = zf ** 2 / p, (1 - 1 / p) * f2 + z2f2 / p
     for n in (4, 300, 5000):
@@ -114,13 +114,27 @@ def test_a_damped_first_adam_step_reads_p300_10(u):
     assert a.meeting == pytest.approx((d - c) / c, rel=1e-10)
 
 
-def test_sign_action_refuses_uncertified_damping_and_has_no_meeting_without_overlap():
-    with pytest.raises(DerivationError, match="wider than"):
-        law(170.5, 1e-9).meeting
-    free = fw.SignAction(declared(math.inf, "no overlap"))
-    assert free.meeting == math.inf and free.deficit(10 ** 9) == 0.5 and secant(free, 4, 64) == pytest.approx(0.5)
+@pytest.mark.parametrize("u", [1e-9, 1e-20])
+def test_small_damping_reaches_the_sign_limit(u):
+    """The damped meeting and the sign limit agree within the certified width of h = ((p-1)m2+m3)/m1² - 1."""
+    p = 170.5
+    m1, m2, m3 = fw._damped_bounds(u)
+    low = ((Fraction(p) - 1) * m2[0] + m3[0]) / m1[1] ** 2 - 1
+    high = ((Fraction(p) - 1) * m2[1] + m3[1]) / m1[0] ** 2 - 1
+    assert low <= law(p, u).meeting <= high
+    assert low <= law(p).meeting <= high
+
+
+def test_sign_action_refuses_invalid_damping():
+    """A negative epsilon cannot define a first-step damping ratio."""
     with pytest.raises(ValueError, match="damping"):
         law(170.5, -1.0)
+
+
+def test_sign_action_has_no_meeting_without_overlap():
+    """With zero coherent energy the action grows as the square root of fan-in at every width."""
+    free = fw.SignAction(declared(math.inf, "no overlap"))
+    assert free.meeting == math.inf and free.deficit(10 ** 9) == 0.5 and secant(free, 4, 64) == pytest.approx(0.5)
 
 
 def head(base_uses=200, **counts):

@@ -44,16 +44,23 @@ UNDECLARED = Stated("P_eff undeclared", "no input law (P_eff) is declared for th
 
 
 def _damped_bounds(u: float) -> tuple[tuple[Fraction, Fraction], ...]:
-    """The core reads Z F, F² and (Z F)² together. Scale F up by a power of two for large damping:
-    the core's precision is absolute, and F is of order 1/u there."""
-    from .gauss_quad import MAX_SHIFT, Program, expectations, rms_range
+    """Read Z F, F² and (Z F)² together. For small u use sign(Z) (1 - u/(|Z| + u)) to keep F
+    bounded on the cells touching zero. For large u use the direct quotient to avoid cancellation."""
+    from .gauss_quad import MAX_SHIFT, MIN_RMS, Program, expectations, rms_range
     box = rms_range(u)
-    unit = 2 ** max(0, floor_log2(box[0]))
+    exponent = floor_log2(box[0])
     b = Program()
-    z = b.var()
-    f = b.mul(z, b.inv(b.add(b.abs(z), b.param(0))))
-    if unit > 1:
-        f = b.scaled(unit, f)
+    z, p = b.var(), b.param(0)
+    if exponent < 0:
+        unit = 1
+        # Scale the ratio only enough to keep u above the core's absolute precision.
+        factor = 2 ** max(0, floor_log2(MIN_RMS) - exponent)
+        box = tuple(x * factor for x in box)
+        ratio = b.mul(p, b.inv(b.add(b.scaled(factor, b.abs(z)), p)))
+        f = b.mul(b.sign(z), b.sub(b.rat(1), ratio))
+    else:
+        unit = 2 ** exponent  # F is of order 1/u; scale it up before squaring.
+        f = b.scaled(unit, b.mul(z, b.inv(b.add(b.abs(z), p))))
     zf = b.mul(z, f)
     slots = (zf, b.sq(f), b.sq(zf))
     scale = min(2 ** MAX_SHIFT, 1 / u)  # resolve the transition at zero as finely as the grid allows
