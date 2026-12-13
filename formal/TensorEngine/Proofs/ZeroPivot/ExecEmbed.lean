@@ -33,15 +33,15 @@ lemma mem_same_iff (h : Standing P K) {k a : ℕ} (hk : k < K) :
   mem_retained_population h hk
 
 /-- A relation among executed same-class inputs is the same relation among their G-var coordinates. -/
-lemma run_coord_of_exec (h : Standing P K) {n : ℕ} (W : Idx M n → ℝ) {k : ℕ} (hk : k < K)
-    (hex : GenX.xin P.X (P.run n K W) k = ∑ a ∈ P.same k, P.coef k a • GenX.xin P.X (P.run n K W) a)
+lemma run_coord_of_comb (h : Standing P K) {n : ℕ} (W : Idx M n → ℝ) {k : ℕ} (hk : k < K) (b : ℕ → ℝ)
+    (hex : GenX.xin P.X (P.run n K W) k = ∑ a ∈ P.same k, b a • GenX.xin P.X (P.run n K W) a)
     (i : Fin n) :
-    eg (P.run n K W i) k = ∑ a ∈ P.same k, P.coef k a * eg (P.run n K W i) a := by
+    eg (P.run n K W i) k = ∑ a ∈ P.same k, b a * eg (P.run n K W i) a := by
   have hmem : ∀ {a : ℕ}, a ∈ P.same k → a < k ∧ cls P.mat P.tr a = cls P.mat P.tr k ∧ 0 < P.pivot a :=
     fun ha => (mem_same_iff h hk).1 ha
-  let β : ℕ → ℝ := fun s => if s ∈ P.same k then P.coef k s else 0
+  let β : ℕ → ℝ := fun s => if s ∈ P.same k then b s else 0
   have hrange (f : ℕ → ℝ) : (∑ s : Fin k, if cls P.mat P.tr s = cls P.mat P.tr k then β s * f s else 0) =
-      ∑ a ∈ P.same k, P.coef k a * f a := by
+      ∑ a ∈ P.same k, b a * f a := by
     rw [Fin.sum_univ_eq_sum_range (fun s => if cls P.mat P.tr s = cls P.mat P.tr k then β s * f s else 0)]
     rw [← Finset.sum_subset (s₁ := P.same k) (s₂ := range k)]
     · refine Finset.sum_congr rfl fun a ha => ?_
@@ -79,7 +79,7 @@ lemma run_row_eq_frozenEmbed (h : Standing P K) {n : ℕ} (W : Idx M n → ℝ)
   · simp [Program.frozenEmbed, Program.embed, rebuildRow, hp, picked_pick_of_mem _ _ c hp, hT]
   · have hz : P.pivot c.val = 0 :=
       pivot_eq_zero_of_not_pos P _ (fun hpos => hp (by simp [Program.pos, positiveSlots, hpos]))
-    have hrel := run_coord_of_exec h W c.isLt (hex c.val c.isLt hz) i
+    have hrel := run_coord_of_comb h W c.isLt (P.coef c.val) (hex c.val c.isLt hz) i
     have hc : eg (P.run n K W i) c.val = P.run n K W i c := eg_of_lt _ c
     simp only [Program.frozenEmbed, Program.embed, rebuildRow, hp, hT, Finset.notMem_empty, if_false]
     rw [← hc, hrel]
