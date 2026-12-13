@@ -96,18 +96,22 @@ def free(axes: Iterable[str]):
         _FREE.reset(token)
 
 
-_FREE_BUDGET: ContextVar[bool] = ContextVar("free_budget", default=False)
+_EQUATIONS: ContextVar[bool] = ContextVar("equations", default=False)
+
+
+# Share the normal-form work limit with built sweeps. Never enlarge an enclosing budget.
+SEARCH_STEPS = 1_000_000
 
 
 @contextmanager
-def free_budget():
-    """Scales formed inside take a `free` block's budget (`MAX_MONOMIALS`): the solve of the map such a block computed
-    (`solve._least_fixed_point`), whose scales are as large."""
-    token = _FREE_BUDGET.set(True)
+def equations():
+    """Limit equation work, not the number of pieces in the result. Concrete replay keeps its size limit."""
+    token = _EQUATIONS.set(True)
     try:
-        yield
+        with search_budget(SEARCH_STEPS):
+            yield
     finally:
-        _FREE_BUDGET.reset(token)
+        _EQUATIONS.reset(token)
 
 
 @dataclass
@@ -201,11 +205,11 @@ _BUDGET: ContextVar[int | None] = ContextVar("budget", default=None)
 
 
 def scale_context_key() -> tuple:
-    """Key `_BUDGET`, `_FREE_BUDGET`, `_SWEPT`, `_FREE`, `_EXACT`, `_MESSAGE`, and `_STEPS`' active budget message.
+    """Key `_BUDGET`, `_EQUATIONS`, `_SWEPT`, `_FREE`, `_EXACT`, `_MESSAGE`, and `_STEPS`' active budget message.
     Replay checks `search_steps_remaining()` and bypasses `_MAX_HOOK` via `maxes_hooked()`."""
     counter = _STEPS.get()
     search = None if counter is None or counter.limit is None else counter.why
-    return (MAX_MONOMIALS, _BUDGET.get(), _FREE_BUDGET.get(), _SWEPT.get(), _FREE.get(), _EXACT.get(), _MESSAGE.get(),
+    return (MAX_MONOMIALS, _BUDGET.get(), _EQUATIONS.get(), _SWEPT.get(), _FREE.get(), _EXACT.get(), _MESSAGE.get(),
             search, tuple(AXIS_SYMBOLS.items()))
 
 
@@ -632,8 +636,12 @@ def mono_min(items: Iterable[Scale]) -> Scale | None:
     items = list(items)
     if not items:
         return None
-    return reduce(lambda x, y: normal([[*g, *h] for g in _groups(x) for h in _groups(y)]), items[1:],
-                  normal([list(g) for g in _groups(items[0])]))
+    def meet(x, y):
+        left, right = _groups(x), _groups(y)
+        if _EQUATIONS.get():
+            _spend(len(left) * sum(map(len, right)) + len(right) * sum(map(len, left)))
+        return normal([*g, *h] for g in left for h in right)
+    return reduce(meet, items[1:], normal(_groups(items[0])))
 
 
 def ray_label(rates: Mapping[str, Fraction]) -> str:
@@ -735,17 +743,21 @@ def representation(x: Scale) -> tuple[tuple[Mono, ...], ...]:
     return _groups(x)
 
 
+def term_key(x):
+    """Match occurrences in a termwise multiset, never branch on the value on a slice.
+    Even representation's monomials guard their hash: use the literal powers here."""
+    if x is None or not _FREE.get():
+        return x
+    return tuple(tuple(m._powers for m in g) for g in representation(x))
+
+
 @_exact
 def _sorted(groups) -> tuple[tuple[Mono, ...], ...]:
     """Each group's distinct monomials sorted, and the distinct groups sorted: a form independent of input order."""
     return tuple(sorted({tuple(sorted(set(g), key=_POWERS)) for g in groups}, key=lambda g: [m._powers for m in g]))
 
 
-# Every derivation of the behaviour dump, routed blocks and frontier replicas needs at most 10 monomials. A `free`
-# block's scale is a map over every state above a floor at once, with more pieces than any one state: it and its solve
-# (`free_budget`) take a tractability budget of four times the cap (DeepSeek's mHC stream sweeps: 36 and 72 in the free
-# pass, 4 and 7 in each state; not derived).
-# Until O14 lands the cap is also the only stop for a built-share iteration that does not terminate.
+# Tractability limit for concrete scales, not for the symbolic fixed-point system.
 MAX_MONOMIALS = 32
 # prefixes of the axes the engine mints itself (`free` slices ":free ...", unattained marks "?..."): no user axis
 RESERVED_AXIS_PREFIXES = (":", "?")
@@ -755,11 +767,13 @@ def normal(groups) -> Scale:
     """The max over ``groups`` of their mins, without redundant monomials or groups, as a `Mono` where it is one.
     Raises `ScaleTooComplex` past the cap (`MAX_MONOMIALS`), read at each call: the cached form carries no cap."""
     groups = _sorted(groups)
+    if _EQUATIONS.get():
+        _spend(sum(map(len, groups)))
     result, size = _reduced(groups)
-    limit = MAX_MONOMIALS * (4 if _FREE.get() or _FREE_BUDGET.get() else 1)
+    limit = MAX_MONOMIALS
     if _BUDGET.get() is not None:
         limit = min(limit, _BUDGET.get())
-    if size > limit:
+    if size > limit and not _EQUATIONS.get():
         raise ScaleTooComplex(f"a reduced scale of {size} monomials (more than {limit})")
     if _SWEPT.get() and isinstance(result, Envelope):
         _unswept(groups)
@@ -835,11 +849,12 @@ def _normal_form(groups: tuple[tuple[Mono, ...], ...]) -> Scale:
         # those below
         monos = list(dict.fromkeys(m for g in kept for m in g))
         above = tuple(m for m in monos if _violation(envelope.groups, ((m,),)) is None)
+        # Stay inside the metered reducer: only the outer normal charges equation work or enforces a size limit.
         if above and _same(envelope.groups, (above,)):
-            return normal([list(above)])
+            return _reduced(_sorted((above,)))[0]
         below = [(m,) for m in monos if _violation(((m,),), envelope.groups) is None]
         if below and _same(envelope.groups, tuple(below)):
-            return normal([list(g) for g in below])
+            return _reduced(_sorted(below))[0]
     return envelope
 
 

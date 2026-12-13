@@ -24,8 +24,7 @@ class CaseSplitLimitError(DerivationError):
 
 
 class ScaleTooComplex(DerivationError):
-    """A scale whose max-of-mins form exceeds `exponents.MAX_MONOMIALS`: no piecewise power law of tractable size
-    (until O14, also the only stop of a non-terminating built-share iteration)."""
+    """A scale whose max-of-mins form exceeds `exponents.MAX_MONOMIALS`: no tractable representation found."""
 
 
 class CoherentCopySum(DerivationError):

@@ -313,7 +313,7 @@ RULE_MODEL_EVALUATE_SOUND = Claim(
         "`evaluateStreams` its loop; equal to solve on every derivation of the differential test): run from the "
         "graph's inputs (scale 1, no change), when the stream iteration converges within the loop's cap (the model's "
         "default Rules.MAX_STREAM_ITERATIONS = 20; any cap: `evaluate_sound_cap`; a larger cap gives the same "
-        "converged run: `evaluateStreams_fuel_mono`; the differential test passes solve.MAX_STREAM_ITERATIONS) and every rule's require_le checks hold, every tensor's computed forward exponent and change "
+        "converged run: `evaluateStreams_fuel_mono`; the differential test passes its own SWEEP_FUEL) and every rule's require_le checks hold, every tensor's computed forward exponent and change "
         "exponent per channel (shared, local, prop, prop_grown; a stream op's change is its stream's accumulated "
         "change S, a prop and a prop_grown value) bound the real quantities (second moment at init, mean-square change per step), given each op's "
         "per-op claims (`NodeHyp`: `FwdHyp`; `DeltaHyp` for an ordinary op; for a stream op `StreamHyp`: its own "

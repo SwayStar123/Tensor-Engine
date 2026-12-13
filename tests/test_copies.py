@@ -398,22 +398,6 @@ def test_positive_epsilon_keeps_the_certified_init_gate_gradients():
                                     "W_pre": Fraction(-1)}
 
 
-def test_copy_deviation_nonconvergence_is_reported(monkeypatch):
-    sweep_changes = solve._sweep_changes
-
-    def converged_changes(*args):
-        monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 100)
-        try:
-            return sweep_changes(*args)
-        finally:
-            monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 1)
-
-    monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 1)
-    monkeypatch.setattr(solve, "_sweep_changes", converged_changes)
-    d = derive_for(conformance_graph(), ADAM, init_independent_of=("depth",))
-    assert any("copy deviations along n" in issue and "fixed point" in issue for issue in d.issues)
-
-
 def test_stream_change_nonconvergence_is_reported(monkeypatch):
     """A stream growing by n each sweep: the exact solve derives that it has no finite fixed point, the reported reason
     (not a sweep count)."""
@@ -447,18 +431,6 @@ def test_backward_sweeps_settle_a_centered_only_stream(monkeypatch):
     ctx = solve._EvalContext(graph, solve.Assumptions(), {})
     assert solve._backward(graph, {}, {}, ctx) == (grad, centered)
     assert ctx.settled and states == [{}, {(stream, "copies"): ONE}]
-
-
-def test_stream_noise_nonconvergence_is_reported(monkeypatch):
-    graph = conformance_graph()
-    fwd = {tensor: ONE for tensor in graph.tensors.values()}
-    change = {tensor: {} for tensor in graph.tensors.values()}
-    monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 1)
-    monkeypatch.setattr(solve, "_noise_channels", lambda graph: ("test-noise",))
-    monkeypatch.setattr(solve, "_noise_terms", lambda *args: [ONE])
-    ctx = solve._EvalContext(graph, solve.Assumptions(), {})
-    solve._propagate_noise(graph, {}, ctx, fwd, change)
-    assert any("test-noise did not reach a fixed point" in issue and "last state" in issue for issue in ctx.issues)
 
 
 def _nonlinear_centered_graph(kind, source):

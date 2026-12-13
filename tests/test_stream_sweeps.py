@@ -1,6 +1,4 @@
-"""`solve.evaluate`'s stream loop: the streams' fixed point is decided exactly with no sweep count (a slow stream
-solved, a diverging one derived to diverge); a copy-deviation growth per round proved constant
-(`solve._constant_growth`) is reported and extrapolated to the round cap exactly."""
+"""Exact stream solves and the free-axis read guards."""
 import ast
 import builtins
 import threading
@@ -21,7 +19,6 @@ from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import (ONE, Affine, Envelope, NotUniform, Var, leading, mono_max, mono_min, swept,
                                    sweeping, witness)
 from tensor_engine.exponents import carries_axis, free, freed, is_envelope, is_mono, without_axes
-from tensor_engine.primitives.hyper_residual import conformance_graph
 from tensor_engine.rules import Channel, ParamScales
 from tests.sweep_context import SweepContext
 from tests.test_stream_fixed_point import _refused, routed_stream
@@ -71,9 +68,9 @@ def test_the_slow_stream_reaches_its_fixed_point(slow_stream_evaluation):
 
 
 def test_the_slow_stream_needs_no_sweep_count(slow_stream_evaluation):
-    """Solved exactly after `solve.SOLVE_AFTER` sweeps, not swept its ~40."""
+    """Solved exactly after seeding and `solve.SOLVE_AFTER` sweeps, not swept its ~40."""
     d, sweeps = slow_stream_evaluation
-    assert d.settled and d.delta["stream"] == n(width="-1/8") and sweeps == solve.SOLVE_AFTER + 1
+    assert d.settled and d.delta["stream"] == n(width="-1/8") and sweeps == 1 + solve.SOLVE_AFTER + 1
 
 
 def diverging_stream() -> tuple[Graph, dict]:
@@ -87,20 +84,6 @@ def diverging_stream() -> tuple[Graph, dict]:
     def scales(sigma, mu):
         return ParamScales(n(width=sigma), n(width=mu), n(width=mu))
     return g, {"embed": scales(0, 0), "W": scales(0, -1), "head": scales(-1, -1)}
-
-
-def _tried(monkeypatch) -> list:
-    """(observed growth, `_constant_growth`'s answer) of each try."""
-    tries = []
-    proof = solve._constant_growth
-
-    def spy(step, before, after):
-        old, new = solve._leaves(before), solve._leaves(after)
-        observed = {k: v - old[k] for k, v in new.items() if v is not None and old.get(k) is not None}
-        tries.append((observed, proof(step, before, after)))
-        return tries[-1][1]
-    monkeypatch.setattr(solve, "_constant_growth", spy)
-    return tries
 
 
 def _sweeps(monkeypatch) -> list:
@@ -119,21 +102,17 @@ def _sweeps(monkeypatch) -> list:
 
 
 def test_a_diverging_stream_is_derived_to_diverge_without_a_sweep_count(monkeypatch):
-    """W's random part multiplies the stream's change by n^(1/2) a sweep: after `solve.SOLVE_AFTER` sweeps the exact
+    """W's random part multiplies the stream's change by n^(1/2) a sweep: after seeding and `solve.SOLVE_AFTER` sweeps the exact
     solve derives that no finite fixed point exists (`fixpoint.Diverges`), naming the piece."""
     states = _sweeps(monkeypatch)
     d = solve.evaluate(*diverging_stream(), WHOLE_CHANGE_BUILT, unsettled=True)
     assert d.unsettled[0].startswith("residual stream changes diverge (derived): s[stream prop] = s[stream prop] "
                                      "n^(1/2) (after substituting 0 for s[stream prop_grown]) has no finite least ")
-    assert len(states) == solve.SOLVE_AFTER
+    assert len(states) == 1 + solve.SOLVE_AFTER
 
 
 CAP = n(width=10)
 GROWTH = n(width=1)
-
-
-def _streams(x):
-    return {"s": {"c": x}}
 
 
 BELOW_ONE = n(width=-9)               # from n^-10, a step growing by n while a read says it is below 1
@@ -171,36 +150,12 @@ def _raises(f) -> bool:
 def test_the_proof_refuses_a_branch_on_a_read_of_the_grown_scale(grows):
     """A step growing by n while a read of its state says so, which ends (or never holds) on the real states: the swept
     state's read can differ between its slices, so the proof refuses it (one case per guarded read)."""
-    def step(state):
-        x = state["s"]["c"]
-        return _streams(x + GROWTH if grows(x) else x)
-    assert solve._constant_growth(step, _streams(GROWTH * -10), _streams(BELOW_ONE)) is None
+    with swept(["s"]), pytest.raises(NotUniform):
+        grows(BELOW_ONE + n(s=1))
     states = [BELOW_ONE]
     for _ in range(20):
-        states.append(step(_streams(states[-1]))["s"]["c"])
+        states.append(states[-1] + GROWTH if grows(states[-1]) else states[-1])
     assert any(y != x + GROWTH for x, y in zip(states, states[1:]))
-
-
-def test_the_proof_sees_a_cap_and_proves_a_free_growth():
-    """min(x + n, n^10) grows by n until its cap: the swept step is capped, not grown. x + n is proved."""
-    assert solve._constant_growth(lambda state: _streams(mono_min([state["s"]["c"] + GROWTH, CAP])), _streams(ONE),
-                                  _streams(GROWTH)) is None
-    assert solve._constant_growth(lambda state: _streams(state["s"]["c"] + GROWTH), _streams(ONE),
-                                  _streams(GROWTH)) == {("s", "c"): GROWTH}
-
-
-def test_within_an_enclosing_proof_only_reads_alike_on_its_slices_pass():
-    """Inside a swept step (`exponents.swept`): reads of swept scales answer where alike on every slice (their
-    difference free of the swept axis) and are refused elsewhere; a nested proof sweeps its own axis."""
-    swept_axis = Mono.of(s=1)
-    with swept(["s"]):
-        assert swept_axis + GROWTH == swept_axis + GROWTH
-        with pytest.raises(NotUniform):
-            swept_axis.le(ONE)
-        assert solve._constant_growth(lambda state: _streams(mono_min([state["s"]["c"] + GROWTH, CAP])),
-                                      _streams(swept_axis), _streams(swept_axis + GROWTH)) is None
-        assert solve._constant_growth(lambda state: _streams(state["s"]["c"] + GROWTH), _streams(swept_axis),
-                                      _streams(swept_axis + GROWTH)) == {("s", "c"): GROWTH}
 
 
 S = n(s=1)                      # a swept axis; its slice t is s = t n (`_slice`)
@@ -268,77 +223,24 @@ def test_a_read_of_a_swept_operand_is_refused_or_alike_on_every_slice(cls, read)
         assert all(answer == run(_slice(x, t), _slice(y, t)) for t in range(3)), (x, y)
 
 
-def _rounds(monkeypatch, grow) -> list:
-    """`solve._sweep` on the multi-stream graph with each round's deviations ``grow`` of the last (of 1 where none; no
-    stream changes); the deviations each round starts from."""
-    starts = []
-
-    def round_changes(graph, scales, assumptions, factors, injected, deviations, *rest):
-        starts.append(deviations)
-        return SweepContext(unsettled=[], issues=[], deviations=deviations), {}, {}, {}
-    monkeypatch.setattr(solve, "_sweep_changes", round_changes)
-    monkeypatch.setattr(solve, "_trained_deviations", lambda graph, flows, fwd, change, scales, ctx, sweeps:
-                        {k: grow(ONE if v is None else v) for k, v in ctx.deviations.items()})
-    return starts
-
-
-def _swept_rounds(monkeypatch, grow, graph=None):
-    """The context `solve._sweep` returns for `_rounds` on ``graph`` (default: a new multi-stream graph), and the
-    rounds' starts."""
-    starts = _rounds(monkeypatch, grow)
-    return solve._sweep(graph or conformance_graph(), {}, Assumptions(), {})[0], starts
-
-
-def test_a_round_growth_that_ends_is_not_proved(monkeypatch):
-    """Deviations growing by n a round up to n^10 grow alike for 9 rounds: the proof fails at each try (the swept round
-    is capped), and the rounds settle at the cap."""
-    tries = _tried(monkeypatch)
-    ctx, _ = _swept_rounds(monkeypatch, lambda v: mono_min([v + GROWTH, CAP]))
-    assert ctx.settled and ctx.issues == []
-    assert set(ctx.deviations.values()) == {CAP}
-    assert len(tries) >= 3 and all(proved is None and set(observed.values()) == {GROWTH} for observed, proved in tries)
-
-
-def test_the_reported_round_growth_is_the_capped_runs(monkeypatch):
-    """The proved growth per round is the full run's last at the cap, and the early stop returns that run's context
-    and state: only the issue naming the growth differs."""
-    tries = _tried(monkeypatch)
-    graph = conformance_graph()
-    proved, early = _swept_rounds(monkeypatch, lambda v: v + GROWTH, graph)
-    growth = next(found for _, found in tries if found is not None)
-    assert set(growth.values()) == {GROWTH}
-    monkeypatch.setattr(solve, "_constant_growth", lambda step, before, after: None)
-    capped, starts = _swept_rounds(monkeypatch, lambda v: v + GROWTH, graph)
-    last = {(k,): v - starts[-2][k] for k, v in starts[-1].items()}
-    assert last == growth and proved.deviations == capped.deviations == starts[-1]
-    (reported,) = proved.issues
-    (unconverged,) = capped.issues
-    assert proved.unsettled == [reported] and capped.unsettled == [unconverged]
-    assert reported.startswith("copy deviations diverge: from round 2 on, each round multiplies ")
-    assert "by n" in reported
-    assert reported.split("state after the 200-round cap: ")[1] == unconverged.split("last state: ")[1]
-    assert len(early) <= 4 < solve.MAX_STREAM_ITERATIONS == len(starts)
-
-
 def test_a_real_graph_s_streams_are_derived_to_diverge(monkeypatch):
     """SP-style scales (init 1/sqrt(fan_in), O(1) Adam update entries, free multipliers 1) on the reduced DeepSeek-V4.1
     replica along width: its decoder stream's grown change multiplies itself by n a sweep, so the exact solve derives
-    divergence (with the encoder's at its least value 0, hence at every value), the same under any round cap."""
+    divergence (with the encoder's at its least value 0, hence at every value), the same at either extraction time."""
     replica = REDUCED["deepseek_v41"]
     torch.manual_seed(0)
     graph = trace(replica.build, lambda m: (torch.randint(0, 256, (2, replica.seq)),), None, {"idx": "BT"},
                   axes=replica.trace_axes, objective=CROSS_ENTROPY).graph.along({"width": 1}, axis="width")
     sp = {name: ParamScales(None if p.zero_init else -p.fan_in / 2, ONE) for name, p in graph.params.items()}
     factors = {op.output.name: ONE for op in graph.free_scales}
-    reasons = []
-    for cap in (8, 2):
-        monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", cap)
+    for passes in (4, 3):
+        monkeypatch.setattr(solve, "SOLVE_AFTER", passes)
         d = solve.evaluate(graph, sp, factors=factors, unsettled=True)
-        reasons.append(d.unsettled[0].split(" (s: ")[0])      # the floor and iterate follow the capped rounds
-    assert reasons[0] == reasons[1]
-    assert reasons[0].startswith("residual stream changes diverge (derived): s[dec.stream prop_grown] = "
-                                 "s[dec.stream prop_grown] n (after substituting ")
-    assert "s[enc.stream prop_grown]) has no finite least solution" in reasons[0]
+        assert d.unsettled[0].startswith("joint changes and copy deviations diverge (derived):")
+        error = d.unsettled[0].error
+        assert error.path == ("changes", "dec.stream", "prop_grown")
+        target = "s[changes dec.stream prop_grown]"
+        assert error.witness.edges == ((target, target, 1),)
 
 
 def test_the_stated_readings_are_those_of_the_returned_sweep(monkeypatch):
@@ -356,7 +258,7 @@ def test_the_stated_readings_are_those_of_the_returned_sweep(monkeypatch):
     g.loss(g.linear(g.residual(h, g.linear(h, d, "W"), "res", scale=Mono()), vocab, "head"), CROSS_ENTROPY)
     settled = derive(g)
     assert settled.settled and settled.delta["score"] is not None and ACTIVATION_ALIGNMENT in settled.stated
-    monkeypatch.setattr(solve, "SOLVE_AFTER", 1)
+    monkeypatch.setattr(solve, "SOLVE_AFTER", 0)
     monkeypatch.setattr(solve, "_least_fixed_point", _refused)
     cut = derive(g)
     assert not cut.settled and cut.delta["score"] is None and ACTIVATION_ALIGNMENT not in cut.stated
@@ -512,3 +414,152 @@ def test_the_engine_tells_mono_from_envelope_only_through_the_guarded_test():
     found = {(path.relative_to(root).as_posix(), read) for path in sorted(root.rglob("*.py"))
              if path != root / "exponents.py" for read in _form_reads(path.read_text(encoding="utf-8"))}
     assert not found
+
+
+def test_a_new_channel_can_cross_more_streams_than_the_plain_pass_count():
+    """Only W makes PROP. It reaches the next stream one pass later, including after SOLVE_AFTER."""
+    graph = Graph()
+    d = graph.dim("d", base_size=4, width=1)
+    x = graph.input("x", d, encoding="dense")
+    for i in range(6):
+        h = graph.stream(x, f"h{i}", depth=ONE)
+        branch = graph.linear(h, d, "W") if not i else graph.scale(h, ONE, f"id{i}")
+        x = graph.residual(h, branch, f"res{i}", scale=ONE)
+    graph.loss(x, CROSS_ENTROPY)
+    scales = {"W": ParamScales(n(width="-1/2"), n(width=-1))}
+    result = solve.evaluate(graph, scales, Assumptions(propagation=Propagation(), grown_starts=()))
+    assert result.settled and result.streams["h5"][Channel.PROP] == ONE
+
+
+@pytest.mark.parametrize("kind", ["noise", "deviation", "joint", "gradient"])
+def test_gain_cycles_are_decided_without_a_sweep_cap(kind):
+    """These hand scales used to reach all four 200-step stops. Each independent noise or copy
+    loop gains n; joint feedback passes through a moving fixed-sum mixing. A shared input gets
+    one gradient per stream, 129 distinct free axes, even though no stream reads that sum."""
+    graph = Graph()
+    d = graph.dim("d", base_size=4, width=1)
+    j, k = graph.dim("j", base_size=2), graph.dim("k", base_size=2)
+    x = graph.input("x", (k, d) if kind == "joint" else d, encoding="dense")
+    scales = {}
+    if kind == "deviation":
+        copies = graph.expand(x, (j, d), "copies", new=(0,))
+        x = graph.add(copies, graph.input("v", (j, d), encoding="dense"), "different")
+    for i in range(129 if kind == "gradient" else 1):
+        h = graph.stream(x, f"h{i}", depth=ONE)
+        if kind == "joint":
+            values = graph.linear(h, (j, d), "V")
+            graph.freeze("V")
+            a = graph.input("a", k, encoding="dense")
+            logits = graph.bias(graph.expand(a, (j, k), "dup", new=(0,)), "logits")
+            p = graph.sinkhorn(logits, j, k, "P", eps=0)
+            branch = graph.mix(p, values, j, "mixed")
+            scales = {"V": ParamScales(n(width="-1/2"), None), "logits": ParamScales(None, GROWTH)}
+        else:
+            branch = graph.dropout(h) if kind == "noise" else graph.scale(h, ONE, f"id{i}")
+        graph.loss(graph.residual(h, branch, f"res{i}", scale=ONE if kind == "joint" else GROWTH), CROSS_ENTROPY)
+    d = solve.evaluate(graph, scales, Assumptions(propagation=Propagation(), grown_starts=()), unsettled=True)
+    label = {"noise": "residual streams' noise", "deviation": "joint changes and copy deviations",
+             "joint": "joint changes and copy deviations", "gradient": "residual stream gradients"}[kind]
+    assert not d.settled and d.unsettled[0].startswith(f"{label} diverge (derived):")
+    assert "width=1" in d.unsettled[0]
+    cycle = d.unsettled[0].error.witness.edges
+    assert cycle[0][0] == cycle[-1][1] and sum(gain for _, _, gain in cycle) == 1
+
+
+def test_deviation_feedback_capped_after_many_equal_increments():
+    def step(state):
+        value = mono_min([state["x"] + GROWTH, CAP])
+        return SweepContext(issues=[], unsettled=[], certified_map=True), {"x": value}
+    ctx, found = solve._feedback(step, {"x": ONE}, "copy deviations")
+    assert ctx.settled and found == {"x": CAP}
+
+
+def test_copy_products_can_be_extracted_from_a_noncopy_mhc_start(monkeypatch):
+    from tensor_engine import copies
+    from tensor_engine.primitives.hyper_residual import conformance_graph
+
+    g = conformance_graph(copied=False, scale=n(depth=-1))
+    # Register a copy axis, keeping the stream's dense, non-copy input (its deviation has an init part).
+    g.expand(g.input("extra", g.dims["d"], encoding="dense"), (g.dims["n"], g.dims["d"]), "expanded", new=(0,))
+    (flow,) = copies.flows(g)
+    a = solve.resolve_assumptions(g, Assumptions(propagation=Propagation(), grown_starts=()))
+    scales = {}
+    for name, p in g.params.items():
+        step = -p.fan_in - n(depth=1)
+        scales[name] = ParamScales(None if p.zero_init else -p.fan_in, step, step)
+    ctx, fwd, change, _ = solve._sweep_changes(g, scales, a, {}, None, {})
+    assert ctx.settled
+    updates = {name: scales[name].mu for name in flow.per_copy}
+    plain = copies.deviations(g, flow, fwd, change, scales, updates, ctx)
+    monkeypatch.setattr(solve, "SOLVE_AFTER", 0)
+    extracted = copies.deviations(g, flow, fwd, change, scales, updates, ctx)
+    assert ctx.settled and extracted == plain
+    assert extracted[g.tensors["res"]] == (ONE, ONE)
+
+
+def test_a_falling_copy_part_cannot_leave_its_earlier_writes_in_the_stream():
+    """The trained norm's divisor lowers the copy part when h grows: h=1 and h=n are successive
+    nested readings, and replay at h=n alone would merely keep a stale write."""
+    graph = Graph()
+    d = graph.dim("d", base_size=4, width=1)
+    j, k = graph.dim("j", base_size=2), graph.dim("k", base_size=2)
+    h = graph.stream(graph.input("x", (k, d), encoding="dense"), "h", depth=ONE)
+    v = graph.linear(h, d, "V")
+    graph.freeze("V")
+    copies = graph.expand(v, (j, d), "expanded", new=(0,))
+    z = graph.add(copies, graph.input("v", (j, d), encoding="dense"), "z")
+    values = graph.norm(z, "norm", over=(d,), gain=False, eps=0)
+    a = graph.input("a", k, encoding="dense")
+    logits = graph.bias(graph.expand(a, (j, k), "dup", new=(0,)), "logits")
+    p = graph.sinkhorn(logits, j, k, "P", eps=0)
+    graph.loss(graph.residual(h, graph.mix(p, values, j, "mixed"), "res", scale=ONE), CROSS_ENTROPY)
+    assumptions = Assumptions(propagation=Propagation(), grown_starts=())
+
+    def at(update):
+        scales = {"V": ParamScales(n(width="-1/2"), None), "logits": ParamScales(None, update, update)}
+        return solve.evaluate(graph, scales, assumptions, unsettled=True)
+
+    assert at(ONE).settled
+    refused = at(GROWTH)
+    assert not refused.settled and isinstance(refused.unsettled[0].error, solve.Unsolved)
+    assert "not certified monotone" in refused.unsettled[0]
+
+
+def test_a_jump_with_deviations_held_is_not_a_joint_refusal(monkeypatch):
+    """y=max(y,min(max(0,y)+w,L),d) jumps at w=0 with d absent; d=L removes the jump."""
+    from types import SimpleNamespace
+    graph = Graph()
+    d = graph.dim("d", width=1)
+    t = graph.scale(graph.input("x", d, encoding="dense"), ONE, "copy")
+    key = t, "axis"
+    flow = SimpleNamespace(axis="axis", tensors={t.name})
+    cap = n(depth=1)
+
+    def write(graph, scales, assumptions, factors, injected, deviations, forward, like, streams, weak, held):
+        prev = streams.get("s", {}).get("y")
+        value = mono_max([ONE] if prev is None else [ONE, prev])
+        updated = mono_max([value, (value + GROWTH).min(cap), deviations[key] or ONE])
+        ctx = SweepContext(unsettled=[], issues=[], certified_map=True, weak_params=set(), unattained=set())
+        return ctx, {}, {}, {"s": {"y": updated}}
+
+    def dev(graph, flows, fwd, change, scales, ctx, **kwargs):
+        ctx.deviation_parts = {key: (cap, None)}
+        return {key: cap}
+
+    monkeypatch.setattr(solve.copies, "flows", lambda graph: [flow])
+    monkeypatch.setattr(solve, "_pass", write)
+    monkeypatch.setattr(solve, "_trained_deviations", dev)
+    ctx, _, _, streams = solve._swept(graph, {}, Assumptions(), {})
+    assert ctx.settled and streams == {"s": {"y": cap}}
+
+
+def test_joint_divergence_keeps_its_box_retry():
+    def step(state):
+        current = state["changes"]["s"]
+        value = ONE if current is None else mono_max([ONE, current + GROWTH])
+        ctx = SweepContext(unsettled=[], issues=[], certified_map=True, box_issues={}, boxed={"s": {"raised"}})
+        return ctx, {"changes": {"s": value}, "copies": {}}
+
+    ctx, _ = solve._feedback(step, {"changes": {"s": None}, "copies": {}}, "joint", joint=True)
+    refused = solve._refused(ctx, ctx.unsettled)
+    assert isinstance(refused, solve.BoxDiverges) and refused.tensors == {"raised"}

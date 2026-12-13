@@ -1011,6 +1011,9 @@ def _pinned(args):
                                     propagation=provenance.derive_propagation(derived)), *args[3:])
 
 
+SWEEP_FUEL = 200     # Lean plain-iteration differential only, not a solver limit
+
+
 def _refused_solve(*unused):
     raise solve.Unsolved("the Lean model's sweep is the plain Kleene iteration")
 
@@ -1018,9 +1021,8 @@ def _refused_solve(*unused):
 def _propagate_calls(args) -> list:
     """Every call of `solve._propagate` in the evaluation ``args``, run as the plain Kleene iteration the Lean model
     runs (the exact solve refused, `solve.SOLVE_AFTER` at the cap; tests/test_stream_fixed_point.py checks the solve
-    against its limit): (scales, ctx, streams in, its output), but those of a proof's swept step
-    (`solve._constant_growth`): a proved early stop then shows as fewer iterations than the Lean model's capped run;
-    and those at a block's earliest layer (`solve.earliest_layer`: other ops held, not the sweep the Lean model runs)."""
+    against its limit): (scales, ctx, streams in, its output), excluding symbolic passes and a block's
+    earliest layer (`solve.earliest_layer`: other ops held, not the sweep the Lean model runs)."""
     captured = []
     real, solve_after, least = solve._propagate, solve.SOLVE_AFTER, solve._least_fixed_point
 
@@ -1030,7 +1032,7 @@ def _propagate_calls(args) -> list:
             captured.append((scales, ctx, dict(streams), out))
         return out
 
-    solve._propagate, solve.SOLVE_AFTER, solve._least_fixed_point = spy, solve.MAX_STREAM_ITERATIONS, _refused_solve
+    solve._propagate, solve.SOLVE_AFTER, solve._least_fixed_point = spy, SWEEP_FUEL, _refused_solve
     try:
         solve._evaluated(*args, unsettled=True)
     finally:
@@ -1048,7 +1050,7 @@ def _sweep_query(args, values_only: bool = False, calls=None) -> tuple[str, tupl
     if calls is None:
         calls = _propagate_calls(args)
     # the last round of `solve._sweep`: the changes' convergence at the copies' final deviations
-    calls = [c for c in calls if c[1].deviations is calls[-1][1].deviations]
+    calls = [c for c in calls if c[1].deviations is calls[-1][1].deviations][:SWEEP_FUEL]
     scales, ctx, streams_in, (fwd, change, updated) = calls[-1]
     inputs = [t for t in graph.tensors.values() if t.producer is None]
     order = inputs + [op.output for op in graph.ops]
@@ -1069,7 +1071,7 @@ def _sweep_query(args, values_only: bool = False, calls=None) -> tuple[str, tupl
         if "copy_axis" in op.attrs:     # solve's copy deviation of each input along it (`Deviation`, `OnCopies`)
             fields.update(deviations=rf.deviations(op, _copies(op, ctx)[1]))
         encoded.append(quote(" ".join(f"{k}={v}" for k, v in fields.items()), safe=""))
-    query = rf.query("sweep", {"n_in": str(len(inputs)), "strict": "0", "cap": str(solve.MAX_STREAM_ITERATIONS),
+    query = rf.query("sweep", {"n_in": str(len(inputs)), "strict": "0", "cap": str(SWEEP_FUEL),
                              "ops": ",".join(encoded) or "-"})
     converged = updated == streams_in
     final = streams_in if converged else updated
@@ -1434,7 +1436,7 @@ def _builtin(queries: dict, name: str, args) -> None:
         _, expected = _sweep_query(args)
     except rf.Piecewise:
         expected = ("sweep_bound", _sweep_query(args, values_only=True))
-    builtin = {"name": name, "strict": "0", "cap": str(solve.MAX_STREAM_ITERATIONS)}
+    builtin = {"name": name, "strict": "0", "cap": str(SWEEP_FUEL)}
     queries[rf.query("sweep_builtin", builtin)] = expected
 
 
@@ -1444,7 +1446,7 @@ def _slow_stream_args():
     the plain sweeps stop at their cap there and the Lean model's componentwise values are checked as a bound."""
     slow = (*M.slow_stream(-5), Assumptions(), None)
     _, expected = _sweep_query(_along_args(slow, {"width": Fraction(1)}))
-    cap = solve.MAX_STREAM_ITERATIONS
+    cap = SWEEP_FUEL
     assert (f" iters={cap} conv=0 " if cap < 40 else " iters=40 conv=1 ") in expected[1]
     return slow
 
@@ -1458,7 +1460,7 @@ _BUILTIN_SWEEPS = {
     # (Rules/AttnHeadDim.lean) the attention block with a fixed number of heads, head_dim growing
     "attn_head_dim_adam": lambda: _final_evaluation(M.attention_block(grow="head_dim"), ADAM, Assumptions()),
     # (Rules/ExamplesMore.lean) mlp2_relu with Muon, plain and rank-capped, nGPT's normalized stream, a normalised
-    # concatenation, and a hand-written stream needing 40 sweeps (above the Lean default cap, within solve's)
+    # concatenation, and a hand-written stream needing 40 sweeps (above the Lean default, within SWEEP_FUEL)
     "mlp2_relu_muon": lambda: _final_evaluation(GRAPHS["mlp2_relu"](), MUON, Assumptions()),
     "mlp2_relu_muon_rank": lambda: _final_evaluation(GRAPHS["mlp2_relu"](), OPTS["muon_rank"], Assumptions()),
     "ngpt_sphere": lambda: _final_evaluation(GRAPHS["deep_normalized_logit"](), OPTS["ngpt"], Assumptions()),
@@ -3999,12 +4001,12 @@ def test_grouped_lookup_uses_one_selected_column_and_dense_uses_member_fan_in():
 
 @requires_lean
 def test_sweep_comparison_sees_a_loop_change(monkeypatch):
-    """The sweep comparison sees a change of evaluate's loop: one sweep only (the stream not yet at its fixed point),
-    while the query keeps the real cap."""
+    """The fuel comparison sees a one-pass prefix paired with a full-fuel query, but accepts that
+    same prefix against a one-pass query."""
     args = _final_evaluation(GRAPHS["deep"](), ADAM, Assumptions())
-    cap = solve.MAX_STREAM_ITERATIONS
+    cap = SWEEP_FUEL
     q, real = _sweep_query(args)
-    monkeypatch.setattr(solve, "MAX_STREAM_ITERATIONS", 1)
+    monkeypatch.setitem(globals(), "SWEEP_FUEL", 1)
     capped, expected = _sweep_query(args)
     assert expected != real
     assert capped == q.replace(f" cap={cap} ", " cap=1 ") != q

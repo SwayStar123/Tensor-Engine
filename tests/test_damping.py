@@ -49,7 +49,7 @@ def test_damping_reuses_exact_stream_solves_without_changing_the_report(monkeypa
 
     def solve_early(*args):
         with monkeypatch.context() as patch:
-            patch.setattr(solve, "SOLVE_AFTER", 1)
+            patch.setattr(solve, "SOLVE_AFTER", 0)
             return evaluate(*args)
 
     monkeypatch.setattr(step_damping, "evaluate_with_shares", solve_early)
@@ -76,7 +76,7 @@ def test_damping_reuses_exact_stream_solves_without_changing_the_report(monkeypa
 
 def _exact_stream(writes):
     """Solve one certified channel from the same iterate with the given write rule."""
-    def sweep(state, checking):
+    def sweep(state):
         x = state["stream"]["prop"]
         return SimpleNamespace(certified_map=True), None, None, {"stream": {"prop": x.max(writes(x))}}
 
@@ -204,7 +204,7 @@ def test_stream_memo_accounts_for_solver_context():
         "exponents._BUDGET": "`scale_context_key` keys the monomial budget.",
         "exponents._EXACT": "`scale_context_key` keys exact arithmetic mode.",
         "exponents._FREE": "`scale_context_key` keys the free axes.",
-        "exponents._FREE_BUDGET": "`scale_context_key` keys the free-axis budget mode.",
+        "exponents._EQUATIONS": "`scale_context_key` keys the symbolic equation scope.",
         "exponents._MAX_HOOK": "`rule_memo.must_run` bypasses an active max hook.",
         "exponents._MESSAGE": "`scale_context_key` keys message mode.",
         "exponents._STEPS": "`scale_context_key` keys the budget message. Replay checks and charges the allowance.",
@@ -667,3 +667,21 @@ def test_a_step_read_at_capped_shares_keeps_its_reason_and_reads_its_changes_as_
     assert {c.status for c in r.change[1].values() if c is not None} == {"upper_bound"}
     step = r.steps["W_q"][2]
     assert not step.built and step.grad == r.retained["W_q"] and r.update("W_q", 3).status == "exact"
+
+
+@pytest.mark.parametrize("symbolic", [False, True])
+def test_stream_work_independent_of_the_mode_that_warmed_normal_form(symbolic):
+    """The two restricted planes give min(a,b). Normalizing them recursively reduces the single
+    group (a,b); its work must not depend on which pass filled either reduction cache."""
+    def measure(label, mode):
+        a, b = (Mono.of(**{f"warm-{symbolic}-{label}-{axis}": 1}) for axis in "ab")
+        with exponents.search_budget(1000), exponents.equations() if mode else nullcontext():
+            start = exponents._steps()
+            value = exponents.normal([[a, 2 * b - a], [b, 2 * a - b]])
+            steps = exponents._steps() - start
+        assert value == a.min(b)
+        return steps
+
+    cold = measure("cold", symbolic)
+    measure("warm", not symbolic)
+    assert measure("warm", symbolic) == cold > 0

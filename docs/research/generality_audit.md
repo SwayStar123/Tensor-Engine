@@ -15,11 +15,8 @@ None open.
 - **O-4** normalise-after-filter forced to fixed memory (`calculus.py:2863`; task 79). xfail calculus. M.
 - **L-9** rule-check links miss the leaky_relu family (`OpInfo` carries no slope) and exp on a sub-Gaussian input.
   Open list `L9_OPEN` in lean tests. M.
-- **S-1** fixed points iterated under caps where no exact solve covers them. `MAX_STREAM_ITERATIONS` caps the
-  rounds and sweeps of `solve._sweep` (the forward / stream sweep: copy-deviation rounds, each round's
-  `_sweep_changes`), stream noise (`_propagate_noise`) and gradients (`_backward`); `INTERIOR_SWEEPS` caps the
-  interior and growing-piece refusals in `_sweep_changes` once `_least_fixed_point` refuses; `PROBE_SWEEPS` the
-  crossover probes. Reported unsettled, never returned as rules. M.
+- **S-1** [O14](stream_fixed_points.md): one stream driver; a map outside extraction may be refused
+  even if further plain iteration would converge. Crossover probes keep a diagnostic horizon.
 - **Q-5** hand MoE and copy-deficit caps (`route.py:631`, `hyper_residual.py:409`; tasks 86, 37). M.
 - **Q-10** Sinkhorn eps outside BOUNDED_LOGITS builds (`sinkhorn.py:101`; task 87). S.
 - **P-5** softmax average restated as four claim families (`base.py:411`). M-L.

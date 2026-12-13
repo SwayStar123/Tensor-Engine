@@ -55,6 +55,17 @@ Llama does not. GQA's ε was wrong at cd51f3cb64's parent and right at it (the c
 moved with the adapter lr (bisected to #484). Mamba-2's B/C sum over heads was read coherent because an einsum's permute
 could not tell its axes apart: it needs which axis is which, never how long (6f4ec5b8d). Checking certified reads
 against executed gradients then found some with an exactly zero gradient on master (todo, P470).
+## 2026-12-12 — Late stream channels can defeat early extraction
+
+Six unit residuals, a square linear then five identities (`test_stream_sweeps`): PROP reaches one more
+stream each pass. After four passes the extracted map gained a slot and was refused, though pass eight
+repeats. A new channel now restarts the plain-pass count. Four hand-scaled gain cycles formerly reached
+200: dropout noise and expanded-copy deviation through an amplifying residual, coupled mixing through a
+moving Sinkhorn, and 129 streams whose free input gradient exceeded 128 pieces. Each now gives a derived
+divergence: solve the feedback including copy parts, omit the input gradient until concrete replay.
+
+Full V4 Adam, one capped run each from c18843591 and with O14: 255 → 224 CPU s, forward and copy sweeps
+113 → 90. Only update outputs feed back: 1939 → 1108 deviation passes. Neither run hit an iteration limit.
 
 ## 2026-12-12 — an asserted duration exponent speaks of the gain the step transmits
 

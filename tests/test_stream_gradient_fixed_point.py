@@ -124,9 +124,9 @@ def test_a_dimension_on_an_engine_axis_is_refused(axis):
         Graph().dim("hidden", **{axis: 1})
 
 
-def test_a_refused_backward_solve_keeps_sweeping_to_a_plain_fixed_point(monkeypatch):
-    """Where the exact solve is refused (not derived), plain sweeps from no gradient run on: one that reaches a fixed
-    point reaches the least one, so the evaluation settles there."""
+def test_a_refused_backward_solve_stops_without_retrying(monkeypatch):
+    """Extraction timing affects coverage: this map settles later in plain passes, but if the
+    earlier extraction refuses, the engine must not report a fixed point or retry to an arbitrary cap."""
     graph, scales = _block(0)
     ctx = solve._EvalContext(graph, Assumptions(), {})
     start = graph.tensors["stream"]
@@ -142,4 +142,10 @@ def test_a_refused_backward_solve_keeps_sweeping_to_a_plain_fixed_point(monkeypa
     monkeypatch.setattr(solve, "_backward_sweep", sweep)
     monkeypatch.setattr(solve, "_least_fixed_point", refuse)
     whole, _ = solve._backward(graph, {}, scales, ctx)
-    assert ctx.settled and whole[start] == cap
+    assert not ctx.settled and ctx.stream_gradients is None
+    assert "test refusal" in ctx.unsettled[0]
+    assert whole[start] == n(width=1 + solve.SOLVE_AFTER) != cap
+    monkeypatch.setattr(solve, "SOLVE_AFTER", 8)
+    later = solve._EvalContext(graph, Assumptions(), {})
+    settled, _ = solve._backward(graph, {}, scales, later)
+    assert later.settled and settled[start] == cap
