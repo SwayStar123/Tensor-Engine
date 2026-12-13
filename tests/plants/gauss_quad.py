@@ -69,6 +69,13 @@ def _without_core():
         return expectations(_tanh_program(), [1])
 
 
+def _slope_of(kind: str):
+    """`Program.derivative` of kind(sign(var)) wrt var: through a jump for "sign"."""
+    b = Program()
+    x = b.var()
+    return b.derivative(b._push(kind, b.sign(x)) if kind != "abs" else b.abs(x), x)
+
+
 def _wide_range():
     with mock.patch.object(gauss_quad, "act_moment_bound", lambda *a, **k: (Fraction(0), Fraction(1))):
         return constants.act_moment_range("tanh", 2, 1.0)
@@ -120,6 +127,8 @@ PLANTS = {
               raises=DerivationError, core=True),
         Plant(lambda: act_abs_bound("silu", 2.0 ** -40), lambda: act_abs_bound("silu", 1.0, 2.0 ** -10),
               raises=DerivationError, core=True)),
+    "tensor_engine.gauss_quad:Program._tangent": Plant(lambda: _slope_of("neg"), lambda: _slope_of("abs"),
+                                                       raises=gauss_quad.NoWeakDerivative),
     "tensor_engine.gauss_quad:_activation": Plant(lambda: gauss_quad._activation("sqrt", Program(), 0),
                                                   lambda: gauss_quad._activation("tanh", Program(), 0),
                                                   raises=DerivationError),
