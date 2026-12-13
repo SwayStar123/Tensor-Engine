@@ -350,6 +350,23 @@ def overlaps(lines: str) -> dict[str, tuple[Mono | None, Mono | None]]:
             for name, value, floor in (row.split(" ") for row in _overlap_reply(lines).splitlines())}
 
 
+@lru_cache(maxsize=256)
+def _product_reply(lines: str) -> str:
+    return ask("product\n" + lines)
+
+
+def _no_products(lines: str) -> frozenset[str]:
+    """The fallback's answer: no product law is decided, so every contraction states it."""
+    return frozenset()
+
+
+@verified(_no_products)
+def product_laws(lines: str) -> frozenset[str]:
+    """The outputs of the contractions whose forward product law the core decides from a bound graph's lines
+    (`certificate.overlap_lines`; `Core/Product.lean`, `Proofs/Core/Product.lean`: `decide_sound`)."""
+    return frozenset(_unname(name) for name in _product_reply(lines).splitlines())
+
+
 @dataclass(frozen=True)
 class TimeStep:
     """One trained copy's step (`Core/TimeStep.lean` `StepDesc`): the inputs of one step's order other than the gradient

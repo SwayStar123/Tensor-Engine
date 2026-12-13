@@ -30,7 +30,7 @@ from .exponents import Mono
 from .graph import Op
 from .lp import Inexact, Polyhedron
 from .onset import gradient_reach, zero_at_init, zero_init_params
-from .primitives.base import PARAM, backward_cuts, sign_symmetric_draw
+from .primitives.base import PARAM, backward_cuts, sign_symmetric_draw, unknown_value
 from .provenance import local_sources
 from .roles import blocks, stream_maps
 from .rulecheck_fields import Along, assumption_fields, deviations, mono, monos, op_fields, param_fields, token, untoken
@@ -106,12 +106,13 @@ def _param_sums(op) -> bool:
 def node_fields(graph, op: Op, zero: bool, enc: Along | None = None) -> dict[str, str]:
     """The fields of ``op`` the core's forward decisions read (`Core/Dependence.lean`'s `Node`, `Core/Overlap.lean`'s
     `Data`; `graph_lines` describes them): inputs, output, stream (`-`: none), whether its output is exactly zero, its
-    parameter a sign-symmetric draw and every coordinate it sums over parameter-indexed, its slice facts and its
-    overlap carries."""
+    parameter a sign-symmetric draw (`draw`) or of unknown value (`unk`: `Core/Product.lean`'s trusted flag) and every
+    coordinate it sums over parameter-indexed, its slice facts and its overlap carries."""
     stream = graph.stream_of(op.output).name if solve._in_stream(op) else None
     return {"in": ";".join(token(t.name) for t in op.inputs) or "-", "out": token(op.output.name),
             "stream": "-" if stream is None else token(stream), "zero": "1" if zero else "0",
             "draw": "1" if op.param is not None and sign_symmetric_draw(op) else "0",
+            "unk": "1" if op.param is not None and unknown_value(op) is not None else "0",
             "psum": "1" if op.param is not None and _param_sums(op) else "0",
             "odd": ";".join("p" if i == PARAM else str(i) for i in measurable.init_odd_slots(op)) or "-",
             "carry": ";".join(f"{k}.p" if src is None else f"{k}.{src[0]}.{src[1]}"

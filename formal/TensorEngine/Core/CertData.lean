@@ -7,6 +7,7 @@ import TensorEngine.Core.Linear
 import TensorEngine.Core.Lookup
 import TensorEngine.Core.Lp
 import TensorEngine.Core.Overlap
+import TensorEngine.Core.Product
 import TensorEngine.Core.Rank
 import TensorEngine.Generated.Rests
 
@@ -47,6 +48,7 @@ structure GOp where
   split : Bool                            -- its forward reads are split (`solve.reads_own_row`, `solve._mean_parts`)
   zero : Bool                             -- its output is exactly zero at init (onset.zero_at_init)
   draw : Bool                             -- its parameter is a sign-symmetric zero-mean draw (`sign_symmetric_draw`)
+  unknown : Bool                          -- its parameter's value is unknown at init (`unknown_value`), absent: yes
   psum : Bool                             -- every coordinate it sums over has a parameter axis (`rules.summed_links`)
   odd : List (Option Nat)                 -- slots odd at init (`Node.odd`, `measurable.init_odd_slots`)
   carry : List (Nat × Option (Nat × Nat)) -- slice carries (`Node.carry`, `measurable.slice_carries`)
@@ -91,6 +93,7 @@ structure Cert where
   exact : List Bool := []                 -- per op, whether that reading also bounds them from below
   uncorr : List Bool := []                -- per op, whether its inputs are pairwise uncorrelated at init
   overlaps : List (Option Overlap.Decision) := []  -- per op, the score-value overlap the core reads (`Overlap.decide`)
+  product : List Bool := []               -- per op, whether the core decides its contraction product law (`Product.decide`)
   updated : List (String × List String) := []  -- parameter and attained gradient path premises
 
 /-- Families no what-if accepts: a refutation, a dual failure, a premise not stated, an unjustified pin,
@@ -220,6 +223,9 @@ def GOp.node (g : GOp) (c : Cert) : Dependence.Node :=
 /-- Whether the core decides op `j`'s init coherence: its sums CLT (`Core/Coherence.lean`). -/
 def Cert.coreCoherent (c : Cert) (j : Nat) : Bool := c.clt.getD j false
 
+/-- The op as read by the product law decision. -/
+def GOp.productOp (g : GOp) (c : Cert) : Product.Op := ⟨g.node c, g.unknown⟩
+
 /-- The op as read by the overlap decision. -/
 def GOp.overlapOp (g : GOp) (c : Cert) : Overlap.Op := ⟨g.node c, g.overlap⟩
 
@@ -341,6 +347,14 @@ def sameRow (r s : Row) : Bool :=
 /-- The premises discharged at a use with a fresh draw and no zero upstream. -/
 def independentPremises : List String := ["random forward independence", "vanishing Z-dot"]
 
+/-- The premise discharged at a contraction whose operands' own draws are fresh and apart (`Core/Product.lean`). -/
+def productPremise : String := "contraction forward product law"
+
+/-- Whether the core shows `premise` at op `op` (`indep`, `product`). -/
+def Cert.discharged (c : Cert) (op : Nat) (premise : String) : Bool :=
+  (c.indep.getD op false && independentPremises.contains premise) ||
+    (c.product.getD op false && premise == productPremise)
+
 /-- The (claim, premise) pairs `claims`, read by a call of op `op`, rest on: the table's (`Generated.rests`), and each
     per-op family's premise at the op (`Generated.restsAt`, and `Generated.readingsAt` for a rule reading no claim
     carries: `<family> at <op's output>`). -/
@@ -350,10 +364,10 @@ def claimRests (c : Cert) (op : Nat) (claims : List String) : List (String × St
     (Generated.restsAt ++ Generated.readingsAt).filterMap fun (claim, family) =>
       if claims.contains claim then some (claim, s!"{family} at {out}") else Option.none
 
-/-- Only the two forward premises can be discharged, and only at a use shown independent. -/
+/-- Only the two forward independence premises and the product law can be discharged, each only where the core shows
+    it. -/
 def restsOn (c : Cert) (op : Nat) (claims : List String) : List (String × String) :=
-  (claimRests c op claims).filter fun (_, premise) =>
-    !(c.indep.getD op false && independentPremises.contains premise)
+  (claimRests c op claims).filter fun (_, premise) => !c.discharged op premise
 
 /-- Why the (claim, premise) pairs a replay of op `op` rests on are not all stated for it (`none`: they are). A
     premise the engine's Python decided is not stated, even if also listed stated, unless discharged at this use. -/
@@ -364,7 +378,8 @@ def unstated (c : Cert) (op : Nat) (rests : List (String × String)) : Option Re
     match c.decided.lookup premise with
     | some how =>
       let also := if c.statedFor out premise then ", and listed stated" else ""
-      let why := if independentPremises.contains premise then "not shown by the core at this use"
+      let why := if independentPremises.contains premise || premise == productPremise then
+          "not shown by the core at this use"
         else "no core fact checker"
       ⟨"decided premise", s!"{claim} rests on {premise}, decided by the engine ({how}){also}: {why}"⟩
     | Option.none =>
@@ -577,7 +592,7 @@ private def oddSlots (s : String) : Except String (List (Option Nat)) :=
   (items s).mapM fun i => if i == "p" then pure none else some <$> nat i
 
 /-- An `op` line's tokens: `in=a;b reads=c|- enc=e;_ out=t stream=s|- factor=_|free|<mono> budget=<mono>
-    unit=0|1 mapped=0|1 split=0|1 zero=0|1 draw=0|1 psum=0|1 odd=p;i|- carry=k.p;k.i.a|- sums=i.a,i.a;..|?|-
+    unit=0|1 mapped=0|1 split=0|1 zero=0|1 draw=0|1 unk=0|1 psum=0|1 odd=p;i|- carry=k.p;k.i.a|- sums=i.a,i.a;..|?|-
     blocks=k.b;..|- regroup=k;..|- addends=0|1 ov=<carry>;..|- ovc=_|<mono> ovf=0;1|- ovs=<mono>;..|- loss=0|1
     sends=0;1|- csum=0|1 osum=0|1 live=0|1` and its op fields, all free of unknowns; a `selects` field is dropped
     (`fieldsOf` decides it). -/
@@ -601,6 +616,7 @@ def gop (tokens : List String) : Except String GOp := do
          factor, budget, unit := Protocol.str f "unit" "0" == "1", mapped := Protocol.str f "mapped" "0" == "1",
          split := Protocol.str f "split" "0" == "1", draw := Protocol.str f "draw" "0" == "1",
          zero := Protocol.str f "zero" "1" != "0",
+         unknown := Protocol.str f "unk" "1" == "1",
          psum := Protocol.str f "psum" "0" == "1", odd := ← oddSlots (Protocol.str f "odd" "-"),
          carry := ← carries (Protocol.str f "carry" "-"), sums := ← summed (Protocol.str f "sums" "-"),
          blocks := ← (items (Protocol.str f "blocks" "-")).mapM slotOf,
@@ -610,8 +626,8 @@ def gop (tokens : List String) : Except String GOp := do
          sends := (← names (Protocol.str f "sends" "-")).map (· == "1"), csum := Protocol.str f "csum" "0" == "1",
          osum := Protocol.str f "osum" "0" == "1", live := Protocol.str f "live" "0" == "1",
          fields := f.filter fun (k, _) => !["in", "reads", "enc", "out", "stream", "factor", "budget", "unit", "mapped",
-           "split", "zero", "draw", "psum", "odd", "carry", "sums", "blocks", "regroup", "addends", "ov", "ovc", "ovf",
-           "ovs", "loss", "sends", "csum", "osum", "live",
+           "split", "zero", "draw", "unk", "psum", "odd", "carry", "sums", "blocks", "regroup", "addends", "ov", "ovc",
+           "ovf", "ovs", "loss", "sends", "csum", "osum", "live",
            "selects"].contains k }
 
 def line (c : Cert) (l : String) : Except String Cert := do
@@ -669,6 +685,7 @@ def parse (text : String) : Except String Cert := do
   let (clt, exact, indep) := Coherence.decide (c.ops.map (·.node c)) c.streams
   let uncorr := Coherence.uncorrelated (c.ops.map (·.node c)) c.streams
   let overlaps := Overlap.decide (c.ops.map (·.overlapOp c)) c.streams
-  pure { c with lp.baseRowCount := c.lp.rows.length, clt, exact, indep, uncorr, overlaps }
+  let product := Product.decide (c.ops.map (·.productOp c)) c.streams
+  pure { c with lp.baseRowCount := c.lp.rows.length, clt, exact, indep, uncorr, overlaps, product }
 
 end TensorEngine.Core.Cert

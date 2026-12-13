@@ -2062,7 +2062,6 @@
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.primitives.concat:Concat.validate_shape]": [0.2, 1],
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.primitives.contract:Contract.first_step.<locals>.backward]": [0.6, 1],
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.primitives.contract:Contract.first_step.<locals>.through_rows]": [0.4, 1],
-  "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.primitives.contract:_distinct_sources]": [0.1, 1],
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.primitives.contract:_require_independent_rows]": [0.1, 1],
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.primitives.delta_rule:DeltaRule.delta_rule]": [0.1, 1],
   "tests/test_plants.py::test_the_plants_fire_and_the_clean_cases_are_silent[tensor_engine.primitives.delta_rule:DeltaRule.predict]": [0.2, 1],

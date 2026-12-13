@@ -43,7 +43,8 @@ replay error, a missing divisor scale, a unit tensor, split forward reads, a var
 outside the recipe, and in the strict check a copy axis; and on `x*` violating a rebuilt row
 (plants `missing`, `Dlocal[W_out]`). Trusted: the rebuild is the checker's own replay, not proved equal to the
 engine's LP; the op lines' `reads` (operands past the inputs, `rules.operands`), `budget`, `unit`, `mapped`,
-`split`, `zero` (exactly zero at init, `onset.zero_at_init`), `draw`, `psum`, `loss`, `sends`, `csum`, `osum` and
+`split`, `zero` (exactly zero at init, `onset.zero_at_init`), `draw`, `unk` (its parameter's value is unknown at init,
+`unknown_value`), `psum`, `loss`, `sends`, `csum`, `osum` and
 `live` are Python analyses.
 
 ## Desiderata
@@ -190,7 +191,9 @@ effects, is no read; the untaken branch's reads and claims stay (`branchesAgree_
 the axis does not grow). An averaged count the engine reads coherent rests on `coherent averages` stated
 (`Cert.averagePremised`, `averagePremised_stated`). `Report.indep` lists uses with a fresh draw where every use of the weight has `draw`, none is
 zero and no zero reaches the inputs, even through carries (`independent_draw`). These calls discharge only
-`random forward independence` and `vanishing Z-dot` (`restsOn_iff`). A zero is an exactly zero output
+`random forward independence` and `vanishing Z-dot` (`restsOn_iff`), and `contraction forward product law` at a
+contraction the core decides (`Core/Product.lean`, `Product.decide_sound`: no grown operand, each side's own unknown
+draws fresh and apart from the other operand). A zero is an exactly zero output
 (`zero`, `onset.zero_at_init`) or a parameter without a sigma variable. Trusted: the lines, including `draw`, `psum`
 and `zero`, and independence of distinct copies, noise and data. CLT requires symmetry under individual slice flips.
 

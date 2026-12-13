@@ -35,8 +35,9 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from functools import cached_property
 
-from . import provenance
+from . import core, provenance
 from .checks import Passed
 from .claims import ROPE_PAIR_ZERO_CROSS_MOMENT, SLICE_FLIP_ZERO_CROSS_MOMENT
 from .errors import UnlinkedAxes
@@ -58,6 +59,14 @@ class Facts:
     draws: frozenset[str] = frozenset()     # the random sign-symmetric draws (parameter names)
     flips: frozenset[str] = frozenset()     # the certified flips: the draws that grow
     grown: set[str] = field(default_factory=set)
+    graph: Graph | None = None              # the executed graph and its parameters zero at init, for `product_laws`
+    zero: frozenset[str] = frozenset()
+
+    @cached_property
+    def product_laws(self) -> frozenset[str]:
+        """The outputs of the contractions whose forward product law the core decides (`Core/Product.lean`)."""
+        from . import certificate               # cycle: the certificate reads measurable
+        return core.product_laws("\n".join(certificate.overlap_lines(self.graph, self.zero)))
 
     def independent(self, t: Tensor, atom: str) -> bool:
         """Whether ``t`` is a function of atoms other than ``atom`` (so independent of it)."""
@@ -167,7 +176,7 @@ def _layers(facts: Facts, block, local: set[str]) -> tuple:
 
 def _sweep(graph: Graph, written: dict, zero: frozenset, zeros: dict, values: dict, flips: frozenset) -> Facts:
     from .primitives import of
-    facts = Facts(draws=_random_draws(values), flips=flips)
+    facts = Facts(draws=_random_draws(values), flips=flips, graph=graph, zero=zero)
     atoms, parity, sliced, uncorrelated = facts.atoms, facts.parity, facts.sliced, facts.uncorrelated
     for t in graph.tensors.values():
         if t.producer is None:
@@ -382,6 +391,13 @@ def independent_where_read(facts: Facts, op: Op) -> Passed:
     """`independent_of_weight`, its input not grown (`Facts.grown`): a grown input is built through the weight's
     transpose where the rules read it."""
     return op.inputs[0].name not in facts.grown and independent_of_weight(facts, op)
+
+
+def product_law(facts: Facts, op: Op) -> bool:
+    """The core decides ``op``'s contraction forward product law: no operand is read at a grown size and each side's
+    own unknown draws are fresh for their inputs and apart from the other operand (`Facts.product_laws`). Without the
+    core nothing is decided, the premise stays stated."""
+    return op.output.name in facts.product_laws
 
 
 def uncorrelated_along(facts: Facts, t: Tensor, axis: int) -> bool:

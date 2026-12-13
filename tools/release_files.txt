@@ -474,6 +474,7 @@ formal/TensorEngine/Core/Overlap.lean
 formal/TensorEngine/Core/Parity.lean
 formal/TensorEngine/Core/ParityApi.lean
 formal/TensorEngine/Core/Pins.lean
+formal/TensorEngine/Core/Product.lean
 formal/TensorEngine/Core/Program.lean
 formal/TensorEngine/Core/Protocol.lean
 formal/TensorEngine/Core/Queries.lean
@@ -1508,6 +1509,7 @@ formal/TensorEngine/Proofs/Core/Orthogonal.lean
 formal/TensorEngine/Proofs/Core/Overlap.lean
 formal/TensorEngine/Proofs/Core/Parity.lean
 formal/TensorEngine/Proofs/Core/Pins.lean
+formal/TensorEngine/Proofs/Core/Product.lean
 formal/TensorEngine/Proofs/Core/Program.lean
 formal/TensorEngine/Proofs/Core/Prune.lean
 formal/TensorEngine/Proofs/Core/Rank.lean
