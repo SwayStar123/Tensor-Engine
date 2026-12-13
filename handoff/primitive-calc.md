@@ -13,6 +13,7 @@ Gate for every merge:
 ## Merged
 - Stage 1, six kinds (norm, linear, act, attend, route, delta_rule): `e32305f` (#753).
 - todo R10 "Cases the derivation must get right": `593e0b8d27`, `86d7debfae`.
+- O38 hook allowlist (`tests/test_primitive_hooks.py`, `tests/primitive_hooks.json`): `c0b6865b25`.
 - WIND-DOWN-MERGES
 
 ## Open branches (origin)
@@ -35,7 +36,7 @@ Two Opus review rounds. Round 2's must-fixes:
 
 Report: `results/lead-primcalc/SF-REPORT.md` (local, gitignored).
 
-### `pc/hook-allowlist` (O38)
+### O38 hook allowlist (merged, `c0b6865b25`)
 `tests/test_primitive_hooks.py` and `tests/primitive_hooks.json`. Both lists only shrink; as groups land, delete their
 entries, so the list counts down.
 - **"hooks":** per registered kind, every name whose MRO resolution isn't `Primitive`'s own. That covers methods,
@@ -88,8 +89,7 @@ The 38 remaining kinds ported, on master `a30fbb6c31` plus stage 1. Frozen as th
 ## Next, in priority order
 1. **Land `pc/stage1-fixes`**, if it isn't merged at wind-down: one more Opus re-review against round 2's list, then the
    gates, then squash-merge. Send the SHA to the orchestrator.
-2. **Land `pc/hook-allowlist`**, if it isn't merged.
-3. **Split wave1 into kind groups and land them one at a time.** The orchestrator wants groups, not one 44-kind merge.
+2. **Split wave1 into kind groups and land them one at a time.** The orchestrator wants groups, not one 44-kind merge.
    - Group 0 is the foundation: defn/*, Lean `Core/Term*.lean` and `Core/Scalar*.lean`, base.py defaults, and the kind
      helpers the shared modules import (softmax, scale, linear, delta_rule, route).
    - Then the families: elementwise, matrices, attention, depth, moves.
@@ -101,10 +101,10 @@ The 38 remaining kinds ported, on master `a30fbb6c31` plus stage 1. Frozen as th
      4. Delete the hooks its Defns replace, their primitive_hooks.json entries, and the tests they make redundant.
      5. Get an Opus review, then run the gates.
    - Message primitive-moments with group 0's SHA when it lands.
-4. **Sliced-weight count:** the linear group must fix it (R10 case below) and explain derived ≠ shipped in its PR.
-5. **Boundary spot checks:** add Lean-vs-torch checks for `key_consumed`, `passes` and `axis_links`, with the kinds that
+3. **Sliced-weight count:** the linear group must fix it (R10 case below) and explain derived ≠ shipped in its PR.
+4. **Boundary spot checks:** add Lean-vs-torch checks for `key_consumed`, `passes` and `axis_links`, with the kinds that
    use them.
-6. **Then the research branches:** integrate the pc/all domain branches, then pc/frontend.
+5. **Then the research branches:** integrate the pc/all domain branches, then pc/frontend.
 
 ## Rules (orchestrator, 2026-12-13)
 - **Don't patch hand-written per-op rules the calculus will replace.** The ported kind gives the right answer; its
