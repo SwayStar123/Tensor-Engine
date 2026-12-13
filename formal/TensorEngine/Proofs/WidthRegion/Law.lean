@@ -67,4 +67,20 @@ private lemma rowPerpMat_apply (ω : Fin a × Fin b → ℝ) :
     simp [hk]
   · simp
 
+
+private lemma measurable_firstUse : Measurable (firstUse (a := a) b) := by
+  unfold firstUse
+  fun_prop
+
+private lemma measurable_rowPerp : Measurable (rowPerp (a := a) b) := by
+  unfold rowPerp
+  fun_prop
+
+/-- The class-a vector g is standard Gaussian. -/
+lemma firstUse_law (hb : 0 < b) : (stdG (Fin a × Fin b)).map (firstUse b) = stdPi a := by
+  have h := map_linear_orthonormal (rowSumMat a b).mulVecLin fun i j => by
+    simp only [coefOf_mulVecLin, rowSumMat, Matrix.of_apply]
+    sorry
+  simpa only [funext rowSumMat_apply] using h
+
 end TensorEngine.WidthRegion
