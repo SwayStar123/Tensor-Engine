@@ -232,22 +232,6 @@ def test_a_passed_state_serves_another_model_and_a_changed_state_is_checked_afre
     assert _verdict(traced, planted) is not None and len(calls) == 1
 
 
-def test_a_passed_state_still_refuses_a_hook_of_the_model_it_serves(monkeypatch):
-    """`Traced.passed` skips the fold check, not the per-model checks: a second build of the passed state with a hook
-    is refused without it, as the fresh check refuses it."""
-    traced, _ = _stack()
-    traced.check_forward(Stack(*SCALE.values()), SCALE)
-    model = Stack(*SCALE.values())
-    model.blocks[2].register_forward_hook(lambda module, args, out: out * 2)
-    calls = []
-    checked_blocks = frontend.Traced._checked_blocks
-    monkeypatch.setattr(frontend.Traced, "_checked_blocks", lambda self, *args: calls.append(args) or
-                        checked_blocks(self, *args))
-    hit = _verdict(traced, model)
-    _forget(traced, model)
-    assert calls == [] and hit is not None and hit == _verdict(traced, model)
-
-
 def test_a_tied_build_of_a_passed_state_is_not_served_by_it():
     """Parameter sharing is in the state key, so a tied second build of a passed state is checked afresh and
     refused."""

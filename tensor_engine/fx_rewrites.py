@@ -20,8 +20,7 @@ import torch.nn.functional as F
 
 from .activations import ACTIVATIONS, resolve, traced_formulas
 from .errors import FrontendError
-from .fx_ops import (ARITHMETIC, IN_PLACE_OPERATORS, extent_term, fixed_extent, node_argument, op_key, overwritten,
-                     storages)
+from .fx_ops import ARITHMETIC, IN_PLACE_OPERATORS, extent_term, fixed_extent, node_argument, op_key, overwritten
 
 
 class AugmentedProxy(fx.Proxy):
@@ -115,7 +114,7 @@ def slice_writes_as_cat(gm: fx.GraphModule, record: Mapping[str, Any]) -> bool:
         if not writes or len(axes) != 1 or any(position[read] < end for read in reads) \
                 or [start for (start, _), _ in spans] != [0, *(stop for (_, stop), _ in spans[:-1])] \
                 or spans[-1][0][1] != shape[min(axes)] or not fixed_extent(fresh, min(axes), record) \
-                or any(later.meta.get("writes", frozenset()) & storages(record[write.args[1].name])
+                or any(later.meta.get("writes", frozenset()) & record.held(write.args[1].name)
                        for _, write in writes for later in order[position[write] + 1:end + 1]):
             if copied:
                 raise FrontendError(f"{fresh.name}: slices of a fresh tensor written by copy_ trace only as copies of "

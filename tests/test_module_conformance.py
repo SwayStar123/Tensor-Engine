@@ -677,11 +677,8 @@ class Stateful(nn.Module):
 def test_a_trace_baking_in_a_parameter_value_is_not_carried(name):
     """Planted: a forward whose trace holds a value its weight computes (`LITERALS`) traces each seed's own; clean: a
     build holding uncopyable state is carried. Each seed runs as its fresh trace."""
-    from tensor_engine import validate
     build = (lambda: ParameterLiteral(LITERALS[name])) if name in LITERALS else Stateful
-    layout = _node_layout(canonical_graph(build(), (torch.randn(3, 16),))[0], {})[1]
-    carrier = validate._Carrier(SimpleNamespace(use_export=False, stack_outside={}, hold_modes=lambda model: None),
-                                layout)
+    carrier = _stub(build, (torch.randn(3, 16),))
     for seed in (0, 1):
         torch.manual_seed(seed)
         fresh, inputs = build(), (torch.randn(3, 16),)
@@ -729,9 +726,7 @@ def test_a_build_shared_laid_out_set_up_or_trained_otherwise_is_not_carried(edit
     grad flag or strides, a literal of the training trace, a setup hook's factor on a called module), or the carrier's
     unused parameter reshaped since, traces and runs its own graphs; clean: an unedited seed is carried. Either way
     each seed's graphs run as its fresh traces."""
-    from tensor_engine import validate
-    carrier = validate._Carrier(SimpleNamespace(use_export=False, stack_outside={}, hold_modes=lambda model: None),
-                                _node_layout(canonical_graph(Direct(), (torch.randn(3, 16),))[0], {})[1])
+    carrier = _stub(Direct, (torch.randn(3, 16),))
     for seed in (0, 1):
         torch.manual_seed(seed)
         fresh, alone, inputs = Direct(), Direct(), (torch.randn(3, 16),)
@@ -751,9 +746,7 @@ def test_a_build_shared_laid_out_set_up_or_trained_otherwise_is_not_carried(edit
 def test_a_non_tensor_input_holds_no_carrier():
     """Planted: inputs without a signature (`frontend.input_signature`: a number, which a trace may bake in) hold no
     carrier; each seed traces its own."""
-    from tensor_engine import validate
-    carrier = validate._Carrier(SimpleNamespace(use_export=False, stack_outside={}, hold_modes=lambda model: None),
-                                _node_layout(canonical_graph(Scaled(), (torch.randn(3, 16), 2.0))[0], {})[1])
+    carrier = _stub(Scaled, (torch.randn(3, 16), 2.0))
     for seed in (0, 1):
         fresh = Scaled()
         assert carrier.graphs(fresh, (torch.randn(3, 16), 2.0), f"seed {seed}")[0] is fresh
@@ -795,6 +788,55 @@ def _stub(build, inputs, stacks=None):
     outside = {prefix: frozenset() for prefix in stacks or ()}
     return validate._Carrier(SimpleNamespace(use_export=False, stack_outside=outside, hold_modes=lambda model: None),
                              _node_layout(canonical_graph(build(), inputs)[0], outside)[1])
+
+
+class Selected(nn.Module):
+    """A map's rows selected by its input's sign, then normalised over them: an extent the input's values set."""
+
+    def __init__(self):
+        super().__init__()
+        self.lin = nn.Linear(16, 16, bias=False)
+
+    def forward(self, x):
+        h = self.lin(x)[x[:, 0] > 0]
+        return h * torch.rsqrt((h ** 2).mean(dim=0, keepdim=True) + 1e-5)
+
+
+def test_a_seed_whose_extents_its_input_values_set_differently_is_not_carried():
+    """The norm's shape is the selected row count (`frontend._canonical_norms`). Planted: a seed selecting another
+    count traces its own; clean: one selecting the carrier's count is carried. Each runs as its fresh trace."""
+    carrier = _stub(Selected, (torch.ones(4, 16),))
+    for seed, rows in ((0, 2), (1, 3), (2, 3)):
+        torch.manual_seed(seed)
+        fresh, inputs = Selected(), (torch.randn(4, 16),)
+        inputs[0][:, 0] = torch.tensor([1.0] * rows + [-1.0] * (4 - rows))
+        model, graph, _ = carrier.graphs(fresh, inputs, f"seed {seed}")
+        torch.manual_seed(seed)
+        assert torch.equal(graph(*inputs), canonical_graph(Selected().eval(), inputs)[0](*inputs))
+        assert (model is fresh) == (seed < 2)
+
+
+class Viewed(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.lin = nn.Linear(16, 16, bias=False)
+
+    def forward(self, x):
+        return self.lin(x)
+
+
+def test_an_input_sharing_a_parameter_storage_holds_no_carrier():
+    """Planted: an input viewing the model's weight (a load into the carrier would part them) holds no carrier; clean:
+    a copy of it is carried."""
+    carrier = _stub(Viewed, (torch.randn(3, 16),))
+    for shared in (True, False):
+        carrier.held = None
+        for seed in (0, 1):
+            torch.manual_seed(seed)
+            fresh = Viewed()
+            x = fresh.lin.weight.detach()[:3]
+            model = carrier.graphs(fresh, (x if shared else x.clone(),), f"seed {seed}")[0]
+        assert (model is fresh) == shared
 
 
 def test_a_seed_whose_operations_run_in_another_module_is_not_carried():
@@ -893,11 +935,11 @@ class _Decided(nn.Module):
 def test_a_rewrite_deciding_on_an_input_or_parameter_value_is_noted():
     """`fx_ops.decided_on` notes a value an input or a module's parameters compute (planted: what a carried graph may
     not rest on), not a shape read or a buffer the graph loads (clean: a carrier's state holds its entries)."""
-    from tensor_engine.fx_ops import VARYING_READS, decided_on
+    from tensor_engine.fx_ops import VARYING_READS, Recorded, decided_on
     gm = torch.fx.symbolic_trace(_Decided())
     nodes = {node.name: node for node in gm.graph.nodes}
     assert nodes["table"].op == "get_attr" and nodes["table"].target in dict(gm.named_buffers())
-    record = dict.fromkeys(nodes)
+    record = Recorded(dict.fromkeys(nodes))
     for name in ("lin", "sum_1", "size", "table"):
         decided_on(nodes[name], record)
     assert gm.meta[VARYING_READS] == {"lin", "sum_1"}
@@ -944,73 +986,39 @@ def test_a_top_k_dispatch_reading_a_value_its_input_computes_notes_it(site, read
     """`topk_dispatch` reads each value it decides on through `fx_ops.decided_on`: one the input computes is noted,
     so no carrier holds the graph rewritten on it."""
     from tensor_engine.frontend import _record
-    from tensor_engine.fx_ops import VARYING_READS
+    from tensor_engine.fx_ops import VARYING_READS, Recorded
     gm = torch.fx.symbolic_trace(_ValueRead(site))
-    record = _record(gm, (torch.ones(2, 4) if site != "slot arange" else torch.ones(4),))
+    record = Recorded(_record(gm, (torch.ones(2, 4) if site != "slot arange" else torch.ones(4),)))
     (node,) = [n for n in gm.graph.nodes if n.target in (torch.topk, torch.where)]
     read(gm, record, node)
     assert gm.meta[VARYING_READS] == {noted}
 
 
-# value reads of a canonical rewrite's record that are not `decided_on`'s: each bound for its type, rank or shape alone
-METADATA_READS = {("fx_ops", "extent_term", "value = record[node.name]"),
-                  ("fx_ops", "extent_term", "record[operand.name] if isinstance(operand, fx.Node) else None"),
-                  ("fx_ops", "fixed_extent", "value = record[source.name]"),
-                  ("fx_rewrites", "parameter_splits_as_indexing", "pieces = record[node.name]"),
-                  ("fx_rewrites", "summed_stacks_promote_nothing", "record.get(a.name) if isinstance(a, fx.Node) else a")}
-METADATA = {"shape", "dtype", "ndim", "device", "layout", "is_floating_point", "is_complex", "dim", "size", "stride",
-            "numel", "storage_offset", "is_contiguous", "element_size"}
+def _evasions(record):
+    """Reads of a recorded value past `fx_ops.decided_on`: aliased, by iteration, under another name, by a callee."""
+    alias = record
+    yield lambda: alias["k"].item()
+    yield lambda: next(iter(record.values())).sum().item()
+    yield lambda: [bool(value.any()) for _, value in record.items()]
+    yield lambda: (lambda values: float(values.get("k")[0, 0]))(record)
 
 
-def _value_reads(source: str):
-    """(function, expression) of each read of a ``record`` (or ``self.record``) in ``source`` but a metadata read."""
-    import ast
-    tree = ast.parse(source)
-    parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
-
-    def is_record(node):
-        return isinstance(node, ast.Name) and node.id == "record" or isinstance(node, ast.Attribute) \
-            and node.attr == "record"
-    for node in ast.walk(tree):
-        if not (isinstance(node, ast.Subscript) and is_record(node.value) or isinstance(node, ast.Call)
-                and isinstance(node.func, ast.Attribute) and node.func.attr == "get" and is_record(node.func.value)):
-            continue
-        parent = parents[node]
-        if isinstance(parent, ast.Attribute) and parent.attr in METADATA or isinstance(parent, ast.Call) \
-                and isinstance(parent.func, ast.Name) and parent.func.id in ("storages", "isinstance", "len"):
-            continue
-        function = node
-        while not isinstance(function, ast.FunctionDef):
-            function = parents[function]
-        yield function.name, ast.unparse(parent if isinstance(parent, (ast.Assign, ast.IfExp)) else node)
-
-
-def _canonical_sources():
-    """(module, source) of each canonical rewrite: the rewrite modules, and frontend's functions `_canonical` reaches."""
-    import ast
-    import inspect
-    from tensor_engine import frontend, fx_ops, fx_rewrites, topk_dispatch
-    yield from ((module.__name__.rsplit(".", 1)[1], inspect.getsource(module))
-                for module in (fx_ops, fx_rewrites, topk_dispatch))
-    defined = {node.name: node for node in ast.parse(inspect.getsource(frontend)).body
-               if isinstance(node, ast.FunctionDef)}
-    reached, pending = set(), ["_canonical"]
-    while pending:
-        name = pending.pop()
-        if name in defined and name not in reached:
-            reached.add(name)
-            pending.extend(node.id for node in ast.walk(defined[name]) if isinstance(node, ast.Name))
-    yield from (("frontend", ast.unparse(defined[name])) for name in sorted(reached))
-
-
-def test_a_canonical_rewrite_reads_a_recorded_value_only_through_decided_on():
-    """A rewrite deciding on a recorded value reads it through `fx_ops.decided_on`, which notes what a carrier may not
-    rest on: every other read of its record is of metadata or listed (`METADATA_READS`). Planted: a value read is
-    found; clean: a shape read is not."""
-    found = {(module, *read) for module, source in _canonical_sources() for read in _value_reads(source)}
-    assert found - {("fx_ops", "decided_on", "record[node.name]")} == METADATA_READS
-    planted = "def rewrite(gm, record):\n    n = record['k'].shape[0]\n    return record['k'].any()\n"
-    assert list(_value_reads(planted)) == [("rewrite", "record['k']")]
+def test_a_rewrite_reads_a_recorded_value_only_through_decided_on():
+    """A rewrite's record (`fx_ops.Recorded`) gives each tensor's metadata and storages, and its entries only through
+    `decided_on`, which notes what a carrier may not rest on. Planted: each evasion reads no entry; clean: the
+    metadata, storages and `decided_on`'s value are the recorded tensor's."""
+    from tensor_engine.fx_ops import Recorded, decided_on, storages
+    gm = torch.fx.symbolic_trace(_Relu())
+    value = torch.arange(6.0).reshape(2, 3).t()
+    record = Recorded({"k": value, "x": value})
+    for read in _evasions(record):
+        with pytest.raises((NotImplementedError, RuntimeError)):
+            read()
+    held = record["k"]
+    assert (held.shape, held.stride(), held.dtype, held.is_meta) == (value.shape, value.stride(), value.dtype, True)
+    assert record.held("k") == storages(value)
+    (x, *_) = gm.graph.nodes
+    assert decided_on(x, record) is value
 
 
 class UnitBiased(nn.Module):

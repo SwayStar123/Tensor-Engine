@@ -107,9 +107,9 @@ from .torch_optim import DEFAULT_BETAS, DEFAULT_EPS, EngineOptimizer
 from .forward_check import qualified
 from .frontend import (_MULTIPLIERS, _canonical, _symbolic_trace, canonical_graph, child_path, fetched,
                        generator_fingerprint, graph_reads, input_signature, node_block, original_parameter_name,
-                       stack_member, stack_stream, stream_inputs, tensor_layout, trace, trace_form)
+                       recorded_form, stack_member, stack_stream, stream_inputs, tensor_layout, trace, trace_form)
 from .fused_reference import module_call, module_parameters, reference
-from .fx_ops import VARYING_READS
+from .fx_ops import VARYING_READS, storages
 
 
 @dataclass(frozen=True)
@@ -3316,7 +3316,8 @@ class _Carried:
     model: torch.nn.Module
     graphs: tuple            # canonical (eval, training)
     forms: tuple             # the raw traces' `trace_form`s
-    targets: frozenset       # `fetched` of the raw and canonical graphs
+    records: tuple           # their runs' `recorded_form`s
+    targets: tuple           # `fetched` of the raw and canonical graphs
     reads: tuple             # `graph_reads` of ``targets``
     signature: tuple         # `input_signature`
 
@@ -3331,16 +3332,21 @@ class _Carrier:
     def graphs(self, model, inputs: tuple, what: str) -> tuple:
         """(the build to measure, its canonical eval graph, its training graph) for ``model`` set up and initialised,
         each graph's nodes checked to be the traced build's (`_corresponds`). Held only where canonicalising drew no
-        random number and decided no rewrite on an input's or parameter's value (`fx_ops.decided_on`)."""
+        random number nor decided a rewrite on an input's or parameter's value (`fx_ops.decided_on`), and no input
+        shares a storage with the model's tensors (a load would part them). A rewrite reads its record's other values as
+        metadata (`fx_ops.Recorded`), equal to the carrier's where the raw runs' are (`recorded_form`): a node a rewrite
+        adds takes its metadata from its operands'."""
         held, signature, drawn = self.held, input_signature(inputs), generator_fingerprint()
-        raws = []
+        raws, records = [], []
         for training in (False, True):      # a forward reading ``self.training`` traces per mode
             self._mode(model, training)
             raws.append(_symbolic_trace(model, inputs, use_export=self.traced.use_export))
-        forms = tuple(map(trace_form, raws))
+            records.append(recorded_form(raws[-1], model, inputs))
+        forms, records = tuple(map(trace_form, raws)), tuple(records)
         self._mode(model, False)            # read in eval mode
-        if held is not None and signature is not None and (signature, forms) == (held.signature, held.forms) \
-                and graph_reads(model, held.targets) == held.reads and self._loaded(model):
+        if held is not None and signature is not None and (signature, forms, records) == (
+                held.signature, held.forms, held.records) and graph_reads(model, held.targets) == held.reads \
+                and self._loaded(model):
             return held.model, *held.graphs
         traced_targets = fetched(raws)
         for training, raw in zip((False, True), raws):     # rewritten in place in its mode, eval first as traced
@@ -3350,11 +3356,12 @@ class _Carrier:
             _corresponds(_node_layout(raw, self.traced.stack_outside)[1], self.base_structure,
                          f"{what}, {'training' if training else 'eval'} mode")
         self._mode(model, False)
-        targets = traced_targets | fetched(raws)
+        targets = tuple(dict.fromkeys(traced_targets + fetched(raws)))
         reads = graph_reads(model, targets)
-        self.held = _Carried(model, tuple(raws), forms, targets, reads, signature) if (
-            signature is not None and reads is not None and drawn == generator_fingerprint()
-            and not any(VARYING_READS in raw.meta for raw in raws)) else None
+        self.held = _Carried(model, tuple(raws), forms, records, targets, reads, signature) if (
+            signature is not None and reads is not None and None not in records and drawn == generator_fingerprint()
+            and not any(VARYING_READS in raw.meta for raw in raws)
+            and not storages(inputs) & storages([*model.parameters(), *model.buffers()])) else None
         return model, *raws
 
     def _mode(self, model, training: bool) -> None:

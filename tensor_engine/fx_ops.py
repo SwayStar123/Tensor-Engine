@@ -2,10 +2,12 @@
 recorded run makes, and the op sets the frontend and the top-k dispatch rewrite share."""
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 import torch
 import torch.fx as fx
 from torch.utils._python_dispatch import TorchDispatchMode
-from torch.utils._pytree import tree_leaves
+from torch.utils._pytree import tree_leaves, tree_map
 
 from .activations import traced_functions, traced_methods
 
@@ -54,24 +56,63 @@ def size_read(node) -> bool:
 VARYING_READS = "tensor_engine_varying_reads"     # a graph's ``meta`` key: the nodes `decided_on` noted
 
 
-def decided_on(node: fx.Node, record):
+def _metadata(value):
+    """A recorded tensor as a stand-in on the meta device (shape, strides, dtype, grad flag; no entries)."""
+    if not isinstance(value, torch.Tensor):
+        return value
+    if value.layout != torch.strided:
+        return torch.empty(value.shape, dtype=value.dtype, layout=value.layout, device="meta")
+    return torch.empty_strided(value.shape, value.stride(), dtype=value.dtype, device="meta",
+                               requires_grad=value.requires_grad)
+
+
+class Recorded(Mapping):
+    """A run's node values as a rewrite reads them: each tensor's metadata (`_metadata`), its storages (`held`), and
+    its entries only through `decided_on`; numbers as they are (`frontend.record_form` compares them)."""
+
+    def __init__(self, values: Mapping):
+        self._entries, self._metadata = values, {}
+
+    def __getitem__(self, name: str):
+        if name not in self._metadata:
+            self._metadata[name] = tree_map(_metadata, self._entries[name])
+        return self._metadata[name]
+
+    def __iter__(self):
+        return iter(self._entries)
+
+    def __len__(self) -> int:
+        return len(self._entries)
+
+    def held(self, name: str) -> set:
+        """The storages of ``name``'s value (`storages`; none for an unrecorded name)."""
+        return storages(self._entries.get(name))
+
+
+def _attribute(root, target: str):
+    """``root``'s attribute at the dotted path ``target`` (None where unset)."""
+    for atom in target.split("."):
+        root = getattr(root, atom, None)
+    return root
+
+
+def decided_on(node: fx.Node, record: Recorded):
     """``node``'s recorded value, read to decide a rewrite. Where an input or a parameter (a module's too) computes it
     beyond a shape read, its name is noted in its graph module's ``meta[VARYING_READS]``: the graph rewritten on it
     holds for these values alone (`validate._Carrier`)."""
     gm, seen, stack = node.graph.owning_module, set(), [node]
-    parameters = dict(gm.named_parameters(remove_duplicate=False))
     while stack:
         n = stack.pop()
         if n in seen:
             continue
         seen.add(n)
-        if n.op == "placeholder" or n.op == "get_attr" and n.target in parameters \
+        if n.op == "placeholder" or n.op == "get_attr" and isinstance(_attribute(gm, n.target), torch.nn.Parameter) \
                 or n.op == "call_module" and next(gm.get_submodule(n.target).parameters(), None) is not None:
             gm.meta.setdefault(VARYING_READS, set()).add(node.name)
             break
         if not size_read(n):
             stack.extend(n.all_input_nodes)
-    return record[node.name]
+    return record._entries[node.name]
 
 
 ALLOCATIONS = {"zeros", "ones", "empty", "full", "new_zeros", "new_ones", "new_empty", "new_full"}
@@ -269,7 +310,7 @@ class Written(TorchDispatchMode):
 def overwritten(nodes, record) -> dict:
     """node -> an in-place write that may change its value while another node reads it (``meta["writes"]`` names the
     storages written); it is unseen only when every holder has one user and the write is made inside the forward."""
-    held = {m: storages(record.get(m.name)) for m in nodes}
+    held = {m: record.held(m.name) for m in nodes}
     changed = {}
     for n in nodes:
         written = n.meta.get("writes")

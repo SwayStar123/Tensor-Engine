@@ -24,7 +24,7 @@ import torch.nn.functional as F
 from .errors import FrontendError
 from .fx_rewrites import inherit_meta
 from .fx_ops import (ACTIVATION_FUNCTIONS, ACTIVATION_METHODS, ARITHMETIC, IDENTITY_METHODS, VALUE_FREE, decided_on,
-                     fixed_extent, identity_root, node_argument, op_key, size_read, storages)
+                     fixed_extent, identity_root, node_argument, op_key, size_read)
 from .primitives.grouped import grouped_linear
 from .primitives.route import route
 
@@ -285,7 +285,7 @@ class _Region:
         if key in IDENTITY_METHODS | SHAPES | {"bool", "expand"}:
             ok = self.full(tensor_input(node))
         elif key in ZEROS:              # every write to its storage, through any view (`frontend._Recorder`)
-            held = storages(self.record[node.name])
+            held = self.record.held(node.name)
             writes = [other for other in self.gm.graph.nodes if other.meta.get("writes", frozenset()) & held]
             ok = len(writes) == 1 and self.scatters_everywhere(writes[0], node)
         else:
@@ -309,7 +309,7 @@ class _Region:
         over, k = node_argument(selector, "dim", 2, -1), node_argument(selector, "k", 1)
         if any(type(number) is not int for number in (dim, over, k)) or over % rank != dim % rank \
                 or k != self.shape(target)[dim] or not fixed_extent(target, dim, self.record) \
-                or any(node.meta.get("writes", frozenset()) & storages(self.record[index.name])
+                or any(node.meta.get("writes", frozenset()) & self.record.held(index.name)
                        for node in self.gm.graph.nodes):
             return False
         self.fresh_target(write, target)
