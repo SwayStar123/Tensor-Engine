@@ -22,7 +22,8 @@ lemma measurable_regressed (P : Program M L) (k K : ℕ) : Measurable (P.regress
   Finset.measurable_sum _ fun a _ => (measurable_eg' K a).const_mul _
 
 lemma measurable_violation (P : Program M L) (k K : ℕ) : Measurable (violation P k (K := K)) :=
-  Measurable.ite (((measurable_eg' K k).eq (measurable_regressed P k K)).not) measurable_const measurable_const
+  Measurable.ite (measurableSet_eq_fun (measurable_eg' K k) (measurable_regressed P k K)).compl
+    measurable_const measurable_const
 
 lemma polyBounded_violation (P : Program M L) (k : ℕ) : PolyBounded (violation P k (K := K)) :=
   ⟨1, 0, fun u => by unfold violation; split_ifs <;> simp⟩
