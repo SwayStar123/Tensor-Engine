@@ -1,7 +1,10 @@
 """A primitive's term (`Primitive.defn`) against its kernel: the term interpreted (`defn.run.interpret`) gives the
 output its `executes_as` kernel does, on every op of a kind with a term in `defn_corpus`'s graphs, at float64
-(rounding of a different summation order only: 1e-12 of the output's scale)."""
+(rounding of a different summation order only: 1e-12 of the output's scale); and, on ops with two position axes, a
+repeated dim, a zero divisor or a custom backward (`ADVERSARIAL`), the same gradients and the facts its hooks read
+from the term (`axis_links`, `divisor_nonzero`) against the executed op."""
 from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 
@@ -9,7 +12,7 @@ torch = pytest.importorskip("torch")
 
 from tensor_engine.defn.run import interpret
 from tensor_engine.primitives import of
-from tests.defn_corpus import corpus, graph
+from tests.defn_corpus import ADVERSARIAL, corpus, graph
 from tests.lipschitz_harness import build
 
 KINDS = ("act", "attend", "delta_rule", "linear", "norm", "route")
@@ -35,3 +38,58 @@ def test_term_runs_as_its_kernel(make, base, inputs):
                                    msg=lambda m, op=op: f"{op.kind} {op.output.name}: {m}")
         checked += 1
     assert checked, "the model ran no op of a kind with a term"
+
+
+def _executed_axes(t) -> list[int]:
+    """The executed axis of each of ``t``'s dims (a repeated dim's occurrences in order)."""
+    layout = t.physical_layout or ("batch", "positions", *t.dims)
+    seen: dict = {}
+    return [[a for a, e in enumerate(layout) if e == d][seen.__setitem__(d, seen.get(d, -1) + 1) or seen[d]]
+            for d in t.dims]
+
+
+def _rolled(op, xs, w, group):
+    """The inputs and parameter with every slot of ``group`` (one coordinate space) shifted by one, and the output axes
+    of the group."""
+    xs, out = list(xs), []
+    for slot in group:
+        if slot[0] == "in":
+            xs[slot[1]] = xs[slot[1]].roll(1, _executed_axes(op.inputs[slot[1]])[slot[2]])
+        elif slot[0] == "param":
+            p = op.param
+            sides = {"group_dims": 0, "out_dims": len(p.group_dims), "in_dims": len(p.group_dims) + len(p.out_dims)}
+            w = w.roll(1, sides[slot[1]] + slot[2])
+        else:
+            out.append(_executed_axes(op.output)[slot[1]])
+    return xs, w, out
+
+
+@pytest.mark.parametrize("name", ADVERSARIAL)
+def test_term_runs_as_its_kernel_where_axes_repeat_or_a_divisor_vanishes(name):
+    op, xs, w = ADVERSARIAL[name]()
+    p = of(op)
+    defn = p.defn(op)
+    ctx = SimpleNamespace(dtype=torch.float64, factor=lambda op: 1.0, size=lambda d: d.base_size, ratios={},
+                          buffer=lambda n: None)
+    y = p.run(op, xs, w, ctx)
+    scale = max(y.nan_to_num().abs().max().item(), 1.0)
+    close = dict(rtol=0, atol=1e-12 * scale, equal_nan=True)
+    torch.testing.assert_close(interpret(defn, op, xs, w, ctx), y, **close)
+    leaves = [t.clone().requires_grad_() for t in (*xs, *([] if w is None else [w]))]
+    seed = torch.randn(y.shape, dtype=torch.float64, generator=torch.Generator().manual_seed(0))
+    got = [torch.autograd.grad(f(leaves[:len(xs)], None if w is None else leaves[-1], ctx), leaves, seed,
+                               allow_unused=True, materialize_grads=True)
+           for f in (lambda a, b, c: interpret(defn, op, a, b, c), lambda a, b, c: p.run(op, a, b, c))]
+    same = all(torch.allclose(a, b, **{k: v for k, v in close.items() if k != "equal_nan"}, equal_nan=True)
+               for a, b in zip(*got))
+    assert same == (defn.gradient is None), f"{name}: the term's gradient {'is' if same else 'is not'} the kernel's"
+    for group in p.axis_links(op):
+        moved, w_moved, out = _rolled(op, xs, w, group)
+        expected = y
+        for axis in out:
+            expected = expected.roll(1, axis)
+        torch.testing.assert_close(p.run(op, moved, w_moved, ctx), expected, **close)
+    if op.kind == "norm":
+        step = SimpleNamespace(ctx=ctx, op=op, constants=xs)
+        nonzero = torch.as_tensor(p.divisor_nonzero(op, [False], step))
+        assert not (nonzero & ~torch.isfinite(y)).any(), f"{name}: a divisor called nonzero where the kernel gives NaN"

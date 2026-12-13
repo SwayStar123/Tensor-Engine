@@ -4,7 +4,8 @@ import torch
 from torch import nn
 
 from tensor_engine import trace
-from tensor_engine.graph import DENSE, Graph
+from tensor_engine.exponents import ONE
+from tensor_engine.graph import DENSE, Count, Graph, Reduction
 from tensor_engine.model_zoo import models
 from tensor_engine.objectives import CROSS_ENTROPY, MSE
 from tensor_engine.primitives import conformance_cases
@@ -118,3 +119,89 @@ def corpus(kinds) -> dict:
         if any(op.kind in kinds for op in graph(case.graph).ops):
             cases[f"conformance_{kind}"] = (case.graph, kwargs.get("base", {}), drawn(kwargs.get("seq", 5)))
     return cases
+
+
+def _draw(*shape):
+    return torch.randn(*shape, dtype=torch.float64, generator=torch.Generator().manual_seed(len(shape)))
+
+
+def _norm_over_one_position_axis():
+    """A norm over axis 2 of (batch, positions, positions, d): the statistic of a row of the second position axis,
+    one row zero (eps 0: its divisor is zero)."""
+    g = Graph()
+    d = g.dim("d", base_size=1)
+    x = g.input("x", d, encoding=DENSE)
+    x.layout = ("batch", g.seq, g.seq, d)
+    over = Reduction.of(g, (Count(ONE, 2),), "row", ((2,), 4))
+    return g.norm(x, "n", gain=False, over=over, eps=0.0).producer, [torch.tensor([[[[0.0], [0.0]], [[3.0], [4.0]]]])], None
+
+
+def _norm_over_repeated_dim():
+    """A gain norm over the last of a repeated dim (eps 0)."""
+    g = Graph()
+    d = g.dim("d", base_size=2)
+    x = g.input("x", (d, d), encoding=DENSE)
+    op = g.norm(x, "n", over=(d,), gain_dims=(d,), eps=0.0).producer
+    return op, [torch.tensor([[[[1.0, 2.0], [3.0, 4.0]]]], dtype=torch.float64)], torch.tensor([1.0, 2.0], dtype=torch.float64)
+
+
+def _attend_repeated_dim():
+    """Values (d, d) read by probabilities over d: one head axis and one value axis of the same dim."""
+    g = Graph()
+    d = g.dim("d", base_size=2, width=1)
+    x = g.input("x", (d, d), encoding=DENSE)
+    op = g.attend(g.softmax(g.contract(x, x, d, "scores"), "p", mask="none"), x, "attend").producer
+    return op, [_draw(1, 2, 2, 2).softmax(2), _draw(1, 2, 2, 2)], None
+
+
+def _route_repeated_dim():
+    """Members (n) with values (n, d, d)."""
+    g = Graph()
+    d, n = g.dim("d", base_size=2, width=1), g.dim("n", base_size=3)
+    op = g.route(g.input("s", n, encoding=DENSE), g.input("v", (n, d, d), encoding=DENSE), n, n, "route",
+                 normalize=False).producer
+    return op, [_draw(1, 1, 3), _draw(1, 1, 3, 2, 2)], None
+
+
+def _delta_rule_repeated_dim():
+    """A read of heads (d, d) with key and value dims d."""
+    g = Graph()
+    d = g.dim("d", base_size=2)
+    q, k, v = (g.input(name, (d, d, d), encoding=DENSE) for name in "qkv")
+    return g.delta_rule(q, k, v, None, None, "delta", erase=False).producer, [_draw(1, 3, 2, 2, 2) for _ in "qkv"], None
+
+
+def _linear_over_repeated_dim():
+    """A matrix over two position axes and a repeated input dim."""
+    g = Graph()
+    d, e = g.dim("d", base_size=2), g.dim("e", base_size=3)
+    x = g.input("x", (d, d), encoding=DENSE)
+    x.layout = ("batch", g.seq, g.seq, d, d)
+    return g.linear(x, e, "W").producer, [_draw(1, 2, 2, 2, 2)], _draw(3, 2, 2)
+
+
+def _act_over_repeated_dim():
+    """An activation over two position axes and a repeated dim."""
+    g = Graph()
+    d = g.dim("d", base_size=2)
+    x = g.input("x", (d, d), encoding=DENSE)
+    x.layout = ("batch", g.seq, g.seq, d, d)
+    return g.act(x, "tanh", "a").producer, [_draw(1, 2, 2, 2, 2)], None
+
+
+def _embedding_with_options():
+    """A lookup with torch's padding row and gradient scaling by token frequency."""
+    g = Graph()
+    vocab, d = g.dim("vocab", base_size=4), g.dim("d", base_size=3)
+    op = g.linear(g.input("tokens", vocab), d, "E").producer
+    op.attrs["embedding"] = {"padding_idx": 1, "scale_grad_by_freq": True}
+    return op, [torch.eye(4, dtype=torch.float64)[[1, 2, 2, 0]][None]], _draw(3, 4)
+
+
+ADVERSARIAL = {"norm_one_of_two_position_axes": _norm_over_one_position_axis,
+               "norm_repeated_dim": _norm_over_repeated_dim, "attend_repeated_dim": _attend_repeated_dim,
+               "route_repeated_dim": _route_repeated_dim, "delta_rule_repeated_dim": _delta_rule_repeated_dim,
+               "linear_repeated_dim": _linear_over_repeated_dim, "act_repeated_dim": _act_over_repeated_dim,
+               "embedding_options": _embedding_with_options}
+"""name -> () -> (op, its inputs, its parameter as used): ops whose term has two position axes, a repeated dim, a zero
+divisor or a custom backward, run by `tests/test_defn.py` against their kernels."""
