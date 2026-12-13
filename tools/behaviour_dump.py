@@ -305,7 +305,7 @@ def _same(x):
 
 # what execution reads of a derivation and of its rules, each field by its (freeze, load) codec: no more, else the
 # frozen run reads a default (`test_the_frozen_record_holds_every_field_the_model_section_reads`); records frozen
-# before verification was recorded hold none
+# before verification and premises were recorded hold none
 DERIVATION_RECORD = {
     "factors": (lambda fs: {n: _mono_json(m) for n, m in fs.items()}, lambda fs: {n: _mono(m) for n, m in fs.items()}),
     "numeric_scales": (lambda scales: [[op, attribute, _mono_json(scale), reason]
