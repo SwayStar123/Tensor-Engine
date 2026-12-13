@@ -185,7 +185,7 @@ def test_an_id_inputs_box_corner_rises_to_its_attained_change(monkeypatch):
     assert not _peaks(e, monkeypatch, rows_recur=lambda g, t: False)["M"].le(gated["M"])
     e.orders_memo.clear()
     assert {UPDATE_INPUT_ALIGNMENT, FIXED_ID_LAW, ROW_MEMORY, NORMALISER_NO_CANCELLATION} <= set(
-        orders(e, SGD).interval_inputs["M"])
+        orders(e, SGD).interval_inputs["M"]) & set(interval_params(e, SGD)["M"])
 
 
 @pytest.mark.parametrize("optimizer", [ADAM, SGD])

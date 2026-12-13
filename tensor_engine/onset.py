@@ -804,6 +804,8 @@ class Orders:
     # by input tensor, the premises of a box read at a raised lower corner (`_lower_corners`): they reach a parameter
     # only where the box's peak does (`interval_params`)
     raised: dict[str, tuple[Stated, ...]] = field(default_factory=dict)
+    # the parameters whose readings a raised corner changes (`_raise_bears`)
+    raise_bears: set[str] = field(default_factory=set)
     # by step and quantity, the names read there as an upper bound only: moved by a step read above what it attains
     # (a falling step's cap, `stepAttained`; an earlier, larger gradient, which a memoryless step does not carry),
     # so nothing is sized at them or attained there (`first`)
@@ -1236,6 +1238,9 @@ def _orders(derivation, optimizer, damping: bool, reading, peak: dict[str, Scale
     def start():
         return rule_memo.once(("orders start", *map(id, read)), read, lambda: _start(derivation, reading))
     out = _recurrence(derivation, optimizer, damping, start, peak, aligned=True)
+    if out.raised:
+        out.raise_bears = _raise_bears(out, lambda: _recurrence(derivation, optimizer, damping, start, peak,
+                                                                aligned=True, raising=False))
     alignment = TRAINED_ALIGNMENT
     try:
         unaligned = _recurrence(derivation, optimizer, damping, start, peak, aligned=False)
@@ -1251,6 +1256,19 @@ def _orders(derivation, optimizer, damping: bool, reading, peak: dict[str, Scale
     if out.trained_alignment:
         out.stated += (alignment,)
     return out
+
+
+def _raise_bears(out: Orders, unraised: Callable[[], Orders]) -> set[str]:
+    """The parameters whose readings in ``out`` differ from those of the run with no corner raised (``unraised``;
+    refused: all), the only ones a raise's premises reach (`interval_params`)."""
+    try:
+        other = unraised()
+    except DerivationError:
+        return set(out.time)
+    if len(other.grad) != len(out.grad):
+        return set(out.time)
+    return {p for p in out.time for q in ("grad", "layer_grad", "update")
+            if any(x.get(p) != y.get(p) for x, y in zip(getattr(out, q), getattr(other, q)))}
 
 
 def _start(derivation, reading) -> tuple:
@@ -1277,8 +1295,9 @@ def interval_params(derivation, optimizer) -> dict[str, tuple[Stated, ...]]:
     """By trained parameter, what its readings rest on: where some step passed a rule falling in an input or a kink
     (`Orders.interval_inputs`), the parameters upstream of each such input, then every parameter whose later gradient
     reads a tensor one of those moves (`_moved_by`). Nothing where the recurrence refuses (`alignment_params` states
-    that). In the staircase class (both brackets, `_staircase`) without `BOX_CORNER_PEAK` and a raised corner's premises
-    (`Orders.raised`) where eps is not sized at a boxed reading (`_sized_off_box`): the box's largest value is an upper
+    that). A raised corner's premises (`Orders.raised`) only where it changes the parameter's readings
+    (`Orders.raise_bears`). In the staircase class (both brackets, `_staircase`) without `BOX_CORNER_PEAK` and those
+    where eps is not sized at a boxed reading (`_sized_off_box`): the box's largest value is an upper
     enclosure, which no other coefficient reads there (every update is `mu` at readings at or above eps); its lower
     edge's premises size eps too and stay. The run still states it (`Orders.stated`)."""
     try:
@@ -1288,10 +1307,11 @@ def interval_params(derivation, optimizer) -> dict[str, tuple[Stated, ...]]:
     staircase = out.bracketed and _staircase(out) and _staircase(out.lower)
     found: dict[str, tuple[Stated, ...]] = {}
     for t, stated in out.interval_inputs.items():
-        peak_only = (BOX_CORNER_PEAK, *out.raised.get(t, ()))
+        raise_only = out.raised.get(t, ())
         for p in _moved_by(derivation.graph, upstream_params([derivation.graph.tensors[t]])) & derivation.stepped:
             drop = staircase and _sized_off_box(derivation, out, p)
-            kept = tuple(s for s in stated if not (drop and s in peak_only))
+            kept = tuple(s for s in stated if not (drop and s is BOX_CORNER_PEAK)
+                         and not ((drop or p not in out.raise_bears) and s in raise_only))
             found[p] = tuple(dict.fromkeys((*found.get(p, ()), *kept)))
     return {p: stated for p, stated in found.items() if stated}
 
@@ -1399,7 +1419,7 @@ def _lower_corners(derivation, kept: dict[str, Scale], recur: set[str], grown: d
 
 
 def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple], peak: dict[str, Scale],
-                aligned: bool) -> Orders:
+                aligned: bool, raising: bool = True) -> Orders:
     """`orders`' recurrence from ``start()`` (`_start`); ``aligned`` false: every step's gradients and changes at the
     init-scale coherence (the alignment training builds never built). A gradient-linear step's lr is sized at the
     larger of its ``peak`` and its training-scale gradient (under `GradientScale.INIT` the over-step that hides is
@@ -1505,7 +1525,7 @@ def _recurrence(derivation, optimizer, damping: bool, start: Callable[[], tuple]
         nonzero = {t for t in graph.tensors if on.nonzero[t] is not None and on.nonzero[t] < k}
         plain = not dormant and all(grown[p] == scales[p].grown for p in zero_init)
         forward = derivation.forward if plain else _forward_at(derivation, now, before, still_zero | dormant, nonzero)
-        if aligned and k > 1 and recur & kept.keys():
+        if aligned and raising and k > 1 and recur & kept.keys():
             attained = {p: None if (p, 0) in prev.inflated else prev.attained.get((p, 0)) for p in trained}
             dead = frozenset(t for t, j in on.grad.items() if j is None or j > k - 1)
             key = (tuple(attained.items()), id(forward), dead, tuple(kept))
