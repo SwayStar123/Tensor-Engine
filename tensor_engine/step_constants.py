@@ -1782,7 +1782,8 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
     loss_ms = raw / rows ** 2
     seed = loss_stat(sc.uses_of(logit_stat))
     sc.loss_energy = classes * raw
-    # the target mean's energy: p - 1/V (E |p|^2 - 1/V of E |p - onehot|^2), 2 y (ms(y)); its slope in the logits: 2, or E[diag p - p p^T] = (1 - E |p|^2) / (V - 1) (I - 11^T / V) (Stein's lemma)
+    # the target mean's energy: p - 1/V (E |p|^2 - 1/V of E |p - onehot|^2), 2 y (ms(y)); its slope in the logits:
+    # 2, or E[diag p - p p^T] = (1 - E |p|^2) / (V - 1) (I - 11^T / V) (Stein's lemma)
     mse = sc.law == "mse"
     follow = logit_stat.rms ** 2 if mse else max(classes * raw - 1 + 1 / classes, 0.0)
     sc.target_mean = follow > 0
