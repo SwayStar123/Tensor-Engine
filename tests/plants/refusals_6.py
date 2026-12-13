@@ -31,7 +31,7 @@ from tensor_engine.errors import DerivationError, FirstStepRefused, FrontendErro
     UnsupportedMeasurementError
 from tensor_engine.exponents import ONE
 from tensor_engine.filter_transforms import AdEMAMix
-from tensor_engine.graph import POSITION_INDEX, IdMap
+from tensor_engine.graph import DENSE, POSITION_INDEX, IdMap
 from tensor_engine.model_zoo.models import dropout_mlp, mlp, prenorm_mlp_stack, transformer
 from tensor_engine.objectives import CROSS_ENTROPY, Objective
 from tensor_engine.primitives import PRIMITIVES, offset as offset_module
@@ -817,6 +817,18 @@ def _own_rows():
     return step_constants(_tied_heads()[0], ADAM, batch=2, seq_len=4, betas=DEFAULT_BETAS)
 
 
+def _pooled_two_losses():
+    """A pool's coupled gradient (`Stat.coupled`) reached by two readouts' losses."""
+    from tests.first_step_graphs import BASE, BATCH, SEQ
+    g = Graph()
+    d = g.dim("d", width=1)
+    h = g.linear(g.input("x", g.dim("feats"), encoding=DENSE), d, "W_in")
+    pooled = g.pool(g.linear(h, d, "W_v"), g.linear(h, d, "W_z", zero_init=True), g.dim("block"), "pooled", out=(d,))
+    for classes in ("classes", "classes_b"):
+        g.loss(g.linear(pooled, g.dim(classes), f"W_{classes}"), CROSS_ENTROPY)
+    return predict(g, ADAM, {**BASE, "classes_b": BASE["classes"]}, {}, BATCH, SEQ)
+
+
 def _coupled_under_muon():
     from tests.first_step_graphs import BASE, BATCH, SEQ, pool_graph
     return predict(pool_graph(zero_logits=True, shared=True), MUON, BASE, {}, BATCH, SEQ)
@@ -956,7 +968,7 @@ STEP = {
         Plant(lambda: _step(*_readout(1)), _clean_step, raises=FirstStepRefused)),
     "tensor_engine.step_constants:_compose": tuple(Plant(fault, _clean_step, raises=FirstStepRefused) for fault in (
         _own_rows, _correlated_product, lambda: _step(*_series()),
-        lambda: _step(*_readout(), optimizer=TANGENT_MUON), _coupled_under_muon, _sliced_second)),
+        lambda: _step(*_readout(), optimizer=TANGENT_MUON), _coupled_under_muon, _sliced_second, _pooled_two_losses)),
     "tensor_engine.step_constants:StepConstants.loss": guards(lambda names: _two_losses_once().loss(names), ({"head_a"},),
                                                               [(None,)], FirstStepRefused),
     "tensor_engine.step_constants:ParamStep._one_loss": guards(
