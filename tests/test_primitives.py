@@ -17,7 +17,7 @@ from tensor_engine.rulelang import DIRECTIONS
 from tensor_engine.model_zoo import models as M
 from tests.models_pretrained import pretrained_mlp
 
-REQUIRED = ("forward", "delta", "backward", "carried", "forward_zero", "backward_zero", "changes", "init_parity", "run",
+REQUIRED = ("forward", "delta", "backward", "carried", "forward_zero", "backward_zero", "changes", "init_parity",
             "predict")
 
 
@@ -25,6 +25,9 @@ REQUIRED = ("forward", "delta", "backward", "carried", "forward_zero", "backward
 def test_every_primitive_defines_the_required_rules(kind):
     primitive = primitives.PRIMITIVES[kind]
     assert primitive.kind == kind
+    direct = type(primitive).run is not Primitive.run
+    defined = type(primitive).defn is not Primitive.defn
+    assert direct != defined, f"{kind} must supply exactly one kernel: run or the term's executes_as"
     for name in REQUIRED:
         assert primitive.defines(name) if name in DIRECTIONS else getattr(type(primitive), name) is not \
             getattr(Primitive, name), f"{kind} does not define {name}"

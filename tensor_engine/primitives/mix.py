@@ -274,9 +274,12 @@ class Mix(BaseValue, Primitive):
 
     def index_map(self, op):
         if op.attrs.get("keys") is None:
-            return position_wise(op)
+            from .base import POSITIVE, entry_floor
+            positive = entry_floor(op.inputs[0]) == POSITIVE
+            return position_wise(op, origins=(1,) if positive else ())
         # Weights broadcast over keys; values keep their query, key and unsummed feature coordinates.
-        return IndexMap((Map(), Map(passes=True)), None)
+        return IndexMap((Map(), Map(passes=True)), None, pairs=op.attrs["preserves_value_pairs"],
+                        origins=(0, 1))
 
     def pair_inputs(self, op):
         if op.attrs.get("keys") is None:
