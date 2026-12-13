@@ -584,7 +584,8 @@ class Primitive:
 
     def regroups(self, op: Op) -> tuple:
         """(output axis, input slot, input axis): output axes whose coordinate is a function of that one input axis's
-        alone, one input entry per output entry (a row-major split of one axis); none by default."""
+        alone, one input entry per output entry (a row-major split of one axis).
+        Top: no axis, the hook carries no slice fact."""
         return ()
 
     def sign_equivariant(self, op: Op) -> frozenset:
