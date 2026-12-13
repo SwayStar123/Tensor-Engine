@@ -141,13 +141,17 @@ lemma tail_real {K c ρ ν a : ℝ} (t pv : ℕ) (hK : 0 ≤ K) (hc : 0 < c) (h�
 
 lemma fib_real {Kf Q ρ ν b : ℝ} (t Nf : ℕ) (hKf : 0 ≤ Kf) (hQ : 0 ≤ Q) (hρ1 : 1 ≤ ρ) (hν1 : 1 ≤ ν)
     (hρν : ρ ^ Nf ≤ ν) (hνb : ν ≤ b) (ht : 1 ≤ t) :
-    Kf * (Q * ρ) ^ Nf / b ^ (2 * (2 * (2 * t))) ≤ Kf * Q ^ Nf / ν ^ t := by
+    Kf * (Q * ρ) ^ Nf / b ^ (2 * (2 * t)) ≤ Kf * Q ^ Nf / ν ^ t := by
   have hν0 : 0 < ν := by linarith
-  have hb0 : 0 < b := by linarith
-  have h1 : b ^ (4 * t) ≥ ν ^ (4 * t) := pow_le_pow_left₀ hν0.le hνb _
-  have h2 : ν ^ (t + 1) ≤ ν ^ (4 * t) := pow_le_pow_right₀ hν1 (by omega)
-  have e : 2 * (2 * (2 * t)) = 8 * t := by ring
-  rw [e]
-  sorry
+  have hρ0 : 0 < ρ := by linarith
+  have h1 : ν ^ (2 * (2 * t)) ≤ b ^ (2 * (2 * t)) := pow_le_pow_left₀ hν0.le hνb _
+  have h2 : ν ^ (t + 1) ≤ ν ^ (2 * (2 * t)) := pow_le_pow_right₀ hν1 (by omega)
+  have hA : 0 ≤ Kf * Q ^ Nf := by positivity
+  rw [mul_pow, ← mul_assoc, div_le_div_iff₀ (by positivity) (by positivity)]
+  calc Kf * Q ^ Nf * ρ ^ Nf * ν ^ t ≤ Kf * Q ^ Nf * ν * ν ^ t :=
+        mul_le_mul_of_nonneg_right (mul_le_mul_of_nonneg_left hρν hA) (by positivity)
+    _ = Kf * Q ^ Nf * ν ^ (t + 1) := by ring
+    _ ≤ Kf * Q ^ Nf * ν ^ (2 * (2 * t)) := mul_le_mul_of_nonneg_left h2 hA
+    _ ≤ Kf * Q ^ Nf * b ^ (2 * (2 * t)) := mul_le_mul_of_nonneg_left h1 hA
 
 end TensorEngine.WidthRegion
