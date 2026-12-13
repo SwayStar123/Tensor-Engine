@@ -139,11 +139,6 @@ def Design.Adm {k : ℕ} (o : D.O) (f : (Fin k → ℝ) → ℝ) : Prop :=
   ∀ u v : Fin k → ℝ, (∀ j : Fin k, D.oOut j = o → u j = v j) → f u = f v
 
 
-/-- Failure probabilities O(m_z⁻ˢ) for every s, eventually along F. -/
-def Design.Rate := Rate.FilterRate D.F D.m
-
-lemma Design.rateClosed : Rate.RateClosed D.Rate := Rate.rateClosed_filterRate D.F D.m
-
 lemma Design.N_pos (z : D.ι) : 0 < D.N z :=
   ((D.m_pos z).trans_le (D.m_le z (D.oIn 0))).trans_le (D.r_le z _)
 

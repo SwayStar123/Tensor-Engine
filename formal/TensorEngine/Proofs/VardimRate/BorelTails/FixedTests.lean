@@ -35,7 +35,7 @@ lemma JointTests.fixed (h : JointTests A β d B k Z) (hβ : (TailScale.power β)
       Limits.weightLaw (A.N z) k (movingEvent A k Z z o f t)) := by
     simpa only [Typical,not_lt,movingEvent] using hq
   have hpoly := hcal k f hf (hw.poly hd) o ha t ht
-  obtain ⟨L,hL⟩ := Design.Rate.small (A := A) hpoly
+  obtain ⟨L,hL⟩ := Design.rate_small (A := A) hpoly
   obtain ⟨N,hN⟩ := hq'.small hβ.1
   have hc : Typical A (.power β) k fun z _ =>
       |Z (A.factors z) f - ∫ u, f u ∂limLaw mat tr σ φ θ k| < 2*t := by

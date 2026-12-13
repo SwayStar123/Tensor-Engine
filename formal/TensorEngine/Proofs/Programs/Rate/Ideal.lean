@@ -1,5 +1,5 @@
-/- The rate ideals `ProbRate`, `SummableRate`, `InvSqRate`, `InvRate` and the closure lemmas the
-   rate-ideal version of the in-probability proof uses (zero, domination, finite sums, C/n^k bounds). -/
+/- The rate ideals `ProbRate`, `SummableRate`, `InvSqRate`, `InvRate`, the closed class `FilterRate`, and the closure
+   lemmas of closed classes (zero, domination, finite sums and unions) and of rate ideals (C/n^k bounds). -/
 import Mathlib.Analysis.PSeries
 import Mathlib.MeasureTheory.Measure.Typeclasses.Probability
 import TensorEngine.Proofs.Programs.Rate.Defs

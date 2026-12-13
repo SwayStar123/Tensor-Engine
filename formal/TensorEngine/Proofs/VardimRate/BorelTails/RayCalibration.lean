@@ -56,7 +56,7 @@ lemma calibrate_ray (hp : MeasProgram P.spec P.D) (hr : ∀ c, 0 < r c)
     have hpoly := vardim_poly_rates (tr := P.spec.tr) (fun _ _ => rfl) hp
       (localScale_pos (positive_minimum_ratios z.2)) (localLimits (positive_minimum_ratios z.2)) hφ
       k f hf hg o ha t ht
-    obtain ⟨N,hN⟩ := Design.Rate.small (A := A') hpoly
+    obtain ⟨N,hN⟩ := Design.rate_small (A := A') hpoly
     obtain ⟨w,hw,hsize⟩ := large_on_ray z (max L N)
     have h₁ := on_ray (z := z) hL rfl hw ((le_max_left _ _).trans hsize)
     have h₂ := on_ray (z := z) hN rfl hw ((le_max_right _ _).trans hsize)

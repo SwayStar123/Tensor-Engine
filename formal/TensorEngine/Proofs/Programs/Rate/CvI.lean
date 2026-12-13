@@ -116,12 +116,6 @@ lemma CvI.div_of_den_zero (hI : RateClosed I) {X Y : ∀ n, Ω n → ℝ} (hY : 
   rw [h0, div_zero, abs_zero] at hω
   exact absurd hω (not_le.mpr hε)
 
-lemma CvI.inv_of_zero (hI : RateClosed I) {Y : ∀ n, Ω n → ℝ} (hY : I fun n => μ n {ω | Y n ω ≠ 0}) :
-    CvI I μ (fun n ω => (Y n ω)⁻¹) (0 : ℝ)⁻¹ := by
-  have h := CvI.div_of_den_zero (μ := μ) hI (X := fun _ _ => (1 : ℝ)) hY 1
-  simp only [one_div] at h
-  exact h
-
 /-- **Approximation.** A family within every tolerance of c, up to an error converging to a smaller limit and off
     an event in I, converges to c with rate I. -/
 theorem CvI.of_approx (hI : RateClosed I) {X : ∀ n, Ω n → ℝ} {c : ℝ}
