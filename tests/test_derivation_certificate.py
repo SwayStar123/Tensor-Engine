@@ -450,6 +450,31 @@ def test_the_cores_forward_independence_premises_are_the_engines():
         assumptions.RANDOM_FORWARD_INDEPENDENCE.name, assumptions.VANISHING_Z_DOT.name}
 
 
+def test_the_cores_product_premise_is_the_engines():
+    source = (Path(__file__).parents[1] / "formal/TensorEngine/Core/CertData.lean").read_text(encoding="utf-8")
+    listed = re.search(r'def productPremise : String := "([^"]+)"', source).group(1)
+    assert listed == assumptions.CONTRACT_FORWARD_PRODUCT_LAW.name
+
+
+@needs_core
+@pytest.mark.parametrize("fault", [lambda line: re.sub(r"pname=W_k\b", "pname=W_q", line),
+                                   lambda line: line.replace(" draw=1 ", " draw=0 ") if " out=W_k " in line else line],
+                         ids=["shared draw", "no draw"])
+def test_the_core_decides_the_contraction_product_law_from_the_graph(fault):
+    """`Product.decide`: attention_block's scores contract two maps of one norm's output by distinct draws, so its read
+    certifies past `CONTRACT_FORWARD_PRODUCT_LAW`; W_k sharing W_q's draw, or not a sign-symmetric draw, puts the
+    refusal back, though the certificate still lists the premise decided."""
+    law = assumptions.CONTRACT_FORWARD_PRODUCT_LAW.name
+
+    def refused(lines):
+        report = plants._checked(lines, certificate.DECIDED, rebound=True, of=plants._attention)
+        return any(law in why for why in report.rejected.values())
+    lines = plants._attention().text.split("\n")
+    assert not refused(lines)
+    faulty = [fault(line) if line.startswith("op ") else line for line in lines]
+    assert faulty != lines and refused(faulty)
+
+
 def test_the_cores_lookup_encodings_are_the_engines():
     """`Core/Lookup.lean`'s `encodings` are `param_geometry.LOOKUP_ENCODINGS`."""
     source = (Path(__file__).parents[1] / "formal/TensorEngine/Core/Lookup.lean").read_text(encoding="utf-8")

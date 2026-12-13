@@ -41,4 +41,10 @@ def overlapAnswer (text : String) : Except String String := do
     e.map fun e => row g (some e) none
   pure ("\n".intercalate (averages ++ pairs))
 
+/-- The product law decision (`Core/Product.lean`) of the same lines: the output of each op whose law the core decides,
+    one per line. -/
+def productAnswer (text : String) : Except String String := do
+  let c ← parse text
+  pure ("\n".intercalate ((c.ops.zip c.product).filterMap fun (g, d) => if d then some (Protocol.pctEncode g.out) else none))
+
 end TensorEngine.Core.Cert

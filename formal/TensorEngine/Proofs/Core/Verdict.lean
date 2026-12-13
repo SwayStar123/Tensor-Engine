@@ -8,12 +8,15 @@ namespace TensorEngine.Core.Cert
 
 open TensorEngine.Solver
 
-/-- A call keeps every claim premise except the two forward premises at a use shown independent. -/
+/-- A call keeps every claim premise except the two forward premises at a use shown independent and the product law
+    at a contraction whose product law the core decides. -/
 theorem restsOn_iff (c : Cert) (op : Nat) (claims : List String) (claim premise : String) :
     (claim, premise) ∈ restsOn c op claims ↔ (claim, premise) ∈ claimRests c op claims ∧
-      ¬(c.indep.getD op false = true ∧ (premise = "random forward independence" ∨ premise = "vanishing Z-dot")) := by
-  simp only [restsOn, List.mem_filter, Bool.not_eq_true', ← Bool.not_eq_true, Bool.and_eq_true,
-    List.contains_iff_mem, independentPremises, List.mem_cons, List.not_mem_nil, or_false]
+      ¬((c.indep.getD op false = true ∧ (premise = "random forward independence" ∨ premise = "vanishing Z-dot")) ∨
+        (c.product.getD op false = true ∧ premise = "contraction forward product law")) := by
+  simp only [restsOn, Cert.discharged, productPremise, List.mem_filter, Bool.not_eq_true', ← Bool.not_eq_true,
+    Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, List.contains_iff_mem, independentPremises, List.mem_cons,
+    List.not_mem_nil, or_false]
 
 /-- Each row of a masked LP is `0 ≤ 0` or the row at its index, whose rejection is `none`. -/
 theorem masked_row (rows : List Row) (errs : List (Option Rejection)) (i : Nat) (r : Row)

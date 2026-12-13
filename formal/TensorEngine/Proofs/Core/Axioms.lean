@@ -10,6 +10,7 @@ import TensorEngine.Proofs.Core.MomentActs
 import TensorEngine.Proofs.Core.Orthogonal
 import TensorEngine.Proofs.Core.Overlap
 import TensorEngine.Proofs.Core.Parity
+import TensorEngine.Proofs.Core.Product
 import TensorEngine.Proofs.Core.Prune
 import TensorEngine.Proofs.Core.ReadsPull
 import TensorEngine.Proofs.Core.Separable
@@ -182,6 +183,13 @@ namespace TensorEngine.Core.Dependence
 #print axioms independent_draw
 
 end TensorEngine.Core.Dependence
+
+namespace TensorEngine.Core.Product
+
+#print axioms producers_iff
+#print axioms decide_sound
+
+end TensorEngine.Core.Product
 
 namespace TensorEngine.Core.Coherence
 

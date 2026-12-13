@@ -15,8 +15,8 @@ import torch
 from scipy.integrate import quad
 
 from tensor_engine import (ADAM, MUON, CoreUnavailableWarning, copies, core, derive_for, gauss_quad, index_maps, lint,
-                           rule_memo, separable, solve, vanish)
-from tensor_engine.assumptions import ExactRank, Structure
+                           measurable, rule_memo, separable, solve, vanish)
+from tensor_engine.assumptions import CONTRACT_FORWARD_PRODUCT_LAW, ExactRank, Structure
 from tensor_engine.calculus import SHAMPOO, SOAP, Chain, Identity
 from tensor_engine.claims import BALANCED_RANK_ONE_SIGN
 from tensor_engine.defn import reads as defn_reads
@@ -208,7 +208,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert set(core.FALLBACKS) == {
         "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "at_least", "_combined", "ties",
         "zero_set", "parities", "separable", "structure", "update_rank", "time_class", "time_round",
-        "half_line_moments", "clock_reading", "filter_report", "reads", "overlaps",
+        "half_line_moments", "clock_reading", "filter_report", "reads", "overlaps", "product_laws",
     }
     pairs = list(product(_scales()[4:], repeat=2))
     built = [(core.scale_max(x, y), core.scale_add(x, y)) for x, y in pairs]
@@ -251,6 +251,14 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert separable.separable(transformer(), "W_up1") is False
     assert core.half_line_moments("pow relu 2") is None
     assert core.overlaps("op 0") == {}
+    assert core.product_laws("op 0") == frozenset()
+    scores_graph = Graph()
+    d, hd = scores_graph.dim("d", width=1), scores_graph.dim("hd", width=1)
+    x = scores_graph.input("x", d, encoding=DENSE)
+    q, k = scores_graph.linear(x, hd, "Wq"), scores_graph.linear(x, hd, "Wk")
+    scores = scores_graph.contract(q, k, over=hd, name="scores", scale=None)
+    scores_graph.loss(scores)
+    assert CONTRACT_FORWARD_PRODUCT_LAW in measurable.stated(scores.producer, measurable.analyse(scores_graph))
     with pytest.raises(DerivationError, match=f"{core.UNAVAILABLE.name}: the score-value overlap"):
         derive_for(transformer(), ADAM)
     assert {core.structure(d) for d in ("elementwise", "spectral _", "balanced 1 1")} == {Structure.ALIGNED}
