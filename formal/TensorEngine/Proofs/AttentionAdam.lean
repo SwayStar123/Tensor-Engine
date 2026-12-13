@@ -1,6 +1,5 @@
 /- Proofs of the generated AttentionAdam claim statements. -/
 import TensorEngine.Generated.AttentionAdam
-import TensorEngine.Proofs.AttentionAdam.OutOne
 
 namespace TensorEngine
 
@@ -28,28 +27,23 @@ theorem attention_adam_weights_rank_s_identity_holds : attention_adam_weights_ra
   funext i j
   simpa [Programs.AttentionAdam.State.weights, Fin.eq_zero j] using congrFun (congrFun hv i) j
 
-theorem attention_adam_t_steps_executed_identity_holds : attention_adam_t_steps_executed_identity := by
-  intro S d c T n Ws
-  exact Programs.AttentionAdam.Prog.t_steps_executed c T Ws
-
 theorem attention_adam_outer_consistent_identity_holds : attention_adam_outer_consistent_identity := by
   intro S d c T hc
-  exact ⟨Programs.AttentionAdam.Prog.outerPL_star T hc, Programs.AttentionAdam.Prog.consistent_star c T⟩
+  exact Programs.AttentionAdam.AsNet.outer_consistent hc
 
 theorem attention_adam_limit_identity_holds : attention_adam_limit_identity := by
   intro S d c T hc t ht
-  exact Programs.AttentionAdam.Prog.limits hc t ht
+  exact Programs.AttentionAdam.AsNet.limits hc ht
 
 theorem attention_adam_avg_limit_identity_holds : attention_adam_avg_limit_identity := by
   intro S d c T hc D sel hsel f L hf
-  exact Programs.AttentionAdam.Prog.net_avg_limit hc sel hsel hf
+  exact Programs.AttentionAdam.AsNet.avg_limit hc sel hsel hf
 
 theorem attention_adam_step1_output_sign_identity_holds : attention_adam_step1_output_sign_identity :=
-  ⟨Programs.AttentionAdam.Prog.out10_witness,
-    fun _ _ hc hx hβ0 hβ1 hT h => Programs.AttentionAdam.Prog.out10_sign hc hx hβ0 hβ1 hT h⟩
+  Programs.AttentionAdam.AsNet.attention_adam_step1_output_sign
 
 theorem attention_adam_step1_pivot_vanishes_identity_holds : attention_adam_step1_pivot_vanishes_identity := by
-  intro S d c T hS hc
-  exact Programs.AttentionAdam.Prog.step1_pivot_vanishes hc hS
+  intro S d c T hT hc p p' hpp
+  exact Programs.AttentionAdam.AsNet.step1_pivot_vanishes c T hT hc p p' hpp
 
 end TensorEngine
