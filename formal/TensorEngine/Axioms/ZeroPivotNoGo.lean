@@ -7,5 +7,6 @@ import TensorEngine.Proofs.ZeroPivotNoGo
 namespace TensorEngine
 
 #print axioms zero_pivot_no_program_iff_identity_holds
+#print axioms borel_feedback_support_identity_holds
 
 end TensorEngine
