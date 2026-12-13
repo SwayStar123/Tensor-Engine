@@ -52,7 +52,7 @@ lemma testsMeas : Measurable (W.tests n) := by
   have hz : Measurable (fun z : (W.trial n).Ω => W.block.run n W.source z.1) :=
     (W.block.runMeas n W.source).comp measurable_fst
   have hd := (measurable_ip hz.fst hz.snd).const_mul
-    (ratioN (n.1 W.source) (n.1 (W.program.outputClass k)))
+    (U.edgeRatio k n)
   have hs := (measurable_ip hz.snd hz.snd).sqrt.mul_const (√(1 - (n.1 (W.program.outputClass k):ℝ)⁻¹))
   exact hd.prodMk (readMeas (W.terminal n) (W.widths n) true hd hs measurable_snd)
 

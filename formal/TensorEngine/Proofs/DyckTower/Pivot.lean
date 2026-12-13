@@ -60,7 +60,7 @@ lemma sqInt (hm : ∀ i, Measurable (φ i)) (hp : ∀ i, PolyBounded (φ i)) {j 
 
 open Polynomial
 
-/-- Recursive top-coefficient form of a nonzero polynomial after deleting zero coordinates. -/
+/-- Recursive top-coefficient condition for nonzero polynomials. Zero gates are excluded. -/
 inductive Leading : {j : ℕ} → (Row j → ℝ) → Prop
   | base {f : Row 0 → ℝ} (h : f Fin.elim0 ≠ 0) : Leading f
   | step {j : ℕ} {f : Row (j+1) → ℝ} (m : ℕ) (p : Row j → ℝ[X])

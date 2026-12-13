@@ -67,18 +67,18 @@ abbrev block := forest W.tree.derive
 abbrev source (W : Witness U k r) := W.program.inputClass k
 
 /-- The root's innovation variance (not its uncentred second moment). -/
-def qStar (n : PosProfile C) := W.block.power n W.source
+def qStar (n : PosProfile C) := power n W.tree.derive
 
 def shiftStar (n : PosProfile C) :=
-  ratioN (n.1 W.source) (n.1 (W.program.outputClass k)) * W.block.gain n W.source
+  U.edgeRatio k n * W.tree.derive.weight U n
 
 /-- The two test centres in the simple-use population recursion. -/
 def targets (n : PosProfile C) :=
   (W.shiftStar n, centre (W.widths n) true (W.shiftStar n) (√(W.qStar n)))
 
 lemma targets_eq (n : PosProfile C) : W.targets n = (W.tree.monomial U n, 1) :=
-  Prod.ext (rootGain W.tree n)
-    (centre_one _ _ _ (sqrt_pos.mpr (zero_lt_one.trans_le (W.block.onePower n W.source))))
+  Prod.ext ((W.tree.monomial_eq U n).symm)
+    (centre_one _ _ _ (sqrt_pos.mpr (zero_lt_one.trans_le (onePower n W.tree.derive))))
 
 /-- All independent draws in the Lemma 0 execution. -/
 def trial (n : PosProfile C) :=
@@ -88,7 +88,7 @@ def trial (n : PosProfile C) :=
 def tests (n : PosProfile C) (e : (W.trial n).Ω) : ℝ × ℝ :=
   let z := W.block.run n W.source e.1
   let m := n.1 (W.program.outputClass k)
-  let d := ratioN (n.1 W.source) m * ip z.1 z.2
+  let d := U.edgeRatio k n * ip z.1 z.2
   let s := √(ip z.2 z.2) * √(1 - (m:ℝ)⁻¹)
   (d, readout (W.terminal n) (W.widths n) true d s e.2)
 
@@ -102,9 +102,9 @@ private lemma scale {x Q : ℝ} (h : x ≤ Q) (m : ℕ) :
   exact (mul_le_of_le_one_right (sqrt_nonneg _)
     (sqrt_le_one.mpr (sub_le_self _ (by positivity)))).trans (sqrt_le_sqrt h)
 
-lemma conditional (n : PosProfile C) {t K : ℝ} (ht : 1 < t) (hE : ∀ i ∈ W.widths n, 2 ≤ i)
+lemma conditional (n : PosProfile C) {t : ℝ} (ht : 1 < t) (hE : ∀ i ∈ W.widths n, 2 ≤ i)
     (hM : 2 < W.tree.monomial U n)
-    (hr : rare K (W.widths n) (exp (-(W.tree.monomial U n-2)^2 / (2*(W.qStar n*t)))))
+    (hr : rare (W.widths n) (exp (-(W.tree.monomial U n-2)^2 / (2*(W.qStar n*t)))))
     (e : (W.block.draws n W.source).Ω)
     (hq : let z := W.block.run n W.source e
           ip z.2 z.2 ≤ t * W.qStar n) :
@@ -112,11 +112,11 @@ lemma conditional (n : PosProfile C) {t K : ℝ} (ht : 1 < t) (hE : ∀ i ∈ W.
       {x | (e,x) ∈ W.failure n} := by
   let z := W.block.run n W.source e
   let m := n.1 (W.program.outputClass k)
-  let d := ratioN (n.1 W.source) m * ip z.1 z.2
+  let d := U.edgeRatio k n * ip z.1 z.2
   let s := √(ip z.2 z.2) * √(1 - (m:ℝ)⁻¹)
   by_cases hd : |d - W.tree.monomial U n| ≤ 1
   · have hpos : 0 < W.qStar n * t :=
-      mul_pos (zero_lt_one.trans_le (W.block.onePower n _)) (by linarith)
+      mul_pos (zero_lt_one.trans_le (onePower n W.tree.derive)) (by linarith)
     have hs : |s| ≤ √(W.qStar n * t) := scale (hq.trans_eq (mul_comm ..)) _
     have h := miss (W.terminal n) hE (windowBound hM hd hs hpos) (exp_pos _) hr
     refine h.trans (measure_mono fun x hx => ?_)

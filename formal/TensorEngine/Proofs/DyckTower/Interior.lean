@@ -61,11 +61,6 @@ private lemma edgeFeed (h : [i,j] <:+: W.tree.chain) :
   rfl
 
 omit [Fintype C] [DecidableEq C] [Nonempty C] in
-lemma swapClass (ho : U.Opp i j) : U.skeleton.inputClass i = U.skeleton.outputClass j := by
-  obtain ⟨hm,htr⟩ := (cls_eq_opp_iff ..).mp ho.2
-  cases h₁ : U.skeleton.tr i <;> cases h₂ : U.skeleton.tr j <;> simp_all [inputClass_eq,outputClass_eq]
-
-omit [Fintype C] [DecidableEq C] [Nonempty C] in
 lemma parts {s t : ℕ} {hs : s ∈ U.reads j} {ht : U.Opp t s}
     {l : Derivation U s t} {p : Derivation U t i}
     (h : (Derivation.node hs ht l p).chain ++ [j] <:+: W.tree.chain) :

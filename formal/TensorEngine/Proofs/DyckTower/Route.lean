@@ -112,7 +112,7 @@ lemma feedEq (hj : j ∈ W.route) {o : C} (ho : U.skeleton.inputClass j = o) (x 
   funext l
   unfold feed xin
   rw [dite_eq_left (W.before hj).le]
-  change (if l.val < n.1 (U.skeleton.inputClass j) then ratioN (Width n) (n.1 (U.skeleton.inputClass j)) *
+  change (if l.val < n.1 (U.skeleton.inputClass j) then √((Width n:ℝ) / n.1 (U.skeleton.inputClass j)) *
     W.input j (U.skeleton.mask _ (restrRow (W.before hj).le (W.rows n E l))) else 0) = _
   unfold pad
   split_ifs with hl

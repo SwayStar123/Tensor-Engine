@@ -13,7 +13,7 @@ open Real
 
 private lemma logStep {r : ℝ} (hr : 1 < r) (j : ℕ) :
     ∀ᶠ n : ℕ in atTop, ∀ E : List ℕ, E.length = j+1 → E.getLastD 0 = n →
-      ∀ p : ℝ, 0 < p → p ≤ exp (-(r * log^[j+1] (n:ℝ))) → rare 0 E p := by
+      ∀ p : ℝ, 0 < p → p ≤ exp (-(r * log^[j+1] (n:ℝ))) → rare E p := by
   have ht := (tendsto_log_atTop.iterate (j+1)).comp (tendsto_natCast_atTop_atTop (R := ℝ))
   have hg := tendsto_exp_atTop.comp (ht.const_mul_atTop (sub_pos.mpr hr))
   induction j with
@@ -48,8 +48,7 @@ private lemma logStep {r : ℝ} (hr : 1 < r) (j : ℕ) :
       change 0 < y at hn
       change 2*r*exp 2 ≤ exp ((r-1) * log^[j+1+1] (n:ℝ)) at he
       rw [Function.iterate_succ_apply'] at he hp
-      have hc : cap 0 a p = exp 2 * p := by simp [cap, (mul_pos (exp_pos 2) h₀).le]
-      rw [tailP, hc, exp_le_exp, neg_div, neg_le_neg_iff, le_div_iff₀ (by positivity)]
+      rw [tailP, exp_le_exp, neg_div, neg_le_neg_iff, le_div_iff₀ (by positivity)]
       change r * y * (2 * (exp 2 * p)) ≤ 1
       calc
         _ = (2*r*exp 2) * y * p := by ring
@@ -63,7 +62,7 @@ private lemma logStep {r : ℝ} (hr : 1 < r) (j : ℕ) :
 lemma logMargin {δ : ℝ} (hδ : 0 < δ) (j : ℕ) :
     ∃ r : ℝ, 1 < r ∧ ∀ᶠ n : ℕ in atTop, ∀ E : List ℕ, E.length = j+1 → E.getLastD 0 = n →
       ∀ M q : ℝ, 0 ≤ M → 1 ≤ q → 2*q*(1+δ)*log^[j+1] (n:ℝ) ≤ M^2 →
-      2 < M ∧ rare 0 E (exp (-(M-2)^2 / (2*(q*r)))) := by
+      2 < M ∧ rare E (exp (-(M-2)^2 / (2*(q*r)))) := by
   obtain ⟨r,h₀,hr,hδ'⟩ := exists_pow_btwn (n := 4) (by decide)
     (show (1:ℝ) < 1+δ by linarith) (by positivity)
   have hr' : 1 < r := lt_of_not_ge fun h => hr.not_ge (pow_le_one₀ h₀.le h)

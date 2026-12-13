@@ -16,8 +16,8 @@ variable {n m : ℕ}
 
 private lemma closePower (x : Row n) (f y : Row m) (w : Row n) :
     ip (close x f y w) (close x f y w) ≤
-      ((ratioN m n * ip f y)^2 + ip y y * ip w w) * ip x x := by
-  let a := ratioN m n * ip f y
+      ((√((m:ℝ)/n) * ip f y)^2 + ip y y * ip w w) * ip x x := by
+  let a := √((m:ℝ)/n) * ip f y
   let b := √(ip x x * ip y y)
   let v := perp x w
   have he : b^2 = ip x x * ip y y := sq_sqrt (mul_nonneg (ip_self_nonneg x) (ip_self_nonneg y))
@@ -33,9 +33,9 @@ private lemma closePower (x : Row n) (f y : Row m) (w : Row n) :
 
 private lemma closeGain (e x : Row n) (f y : Row m) (w : Row n) :
     √(n:ℝ) * |ip e (close x f y w)| ≤
-      |ratioN m n * ip f y| * (√(n:ℝ) * |ip e x|) +
+      |√((m:ℝ)/n) * ip f y| * (√(n:ℝ) * |ip e x|) +
       √(ip x x * ip y y) * (√(n:ℝ) * |ip (perp x e) w|) := by
-  let a := ratioN m n * ip f y
+  let a := √((m:ℝ)/n) * ip f y
   let b := √(ip x x * ip y y)
   change √(n:ℝ) * |ip e (fun i => (a • x) i + (b • perp x w) i)| ≤ _
   rw [ip_add_right, ip_smul_right, ip_smul_right, ← perp_swap]
@@ -95,20 +95,20 @@ private lemma energyStep (ht : 1 < t) (ha : t^4 ≤ α)
 lemma propagate (hn : 0 < n) (ht : 1 < t) (ha : t^4 ≤ α)
     (hB : 0 ≤ B) (hD : 0 ≤ D)
     (hQ : 1 ≤ Q) (hS : 1 ≤ S) (hQ' : Q ≤ B) (hS' : S ≤ D)
-    (hH : 0 ≤ H) (hH' : H ≤ D) (hM : 0 ≤ M) (hR : ratioN m n * M ≤ R)
+    (hH : 0 ≤ H) (hH' : H ≤ D) (hM : 0 ≤ M) (hR : √((m:ℝ)/n) * M ≤ R)
     (hsize : B ≤ √(n:ℝ)) (hsmall : B * (2*t*R+1) ≤ √(n:ℝ) * (t-1))
     {x : Row n × Row n} {y : Row m × Row m} {w : Row n}
     (hx : Good t D H S x) (hy : Good t B M Q y)
     (hw : ip w w ≤ t ∧ √(n:ℝ) * |ip (perp x.2 x.1) w| ≤ L) :
-    Good α ((t*R+1)*D + B*(t*D) + √(t*D*(t*B))*L) (ratioN m n * M * H)
-      (((ratioN m n * M)^2 + Q)*S) (x.1, close x.2 y.1 y.2 w) := by
-  let G := ratioN m n * M
-  let a := ratioN m n * ip y.1 y.2
+    Good α ((t*R+1)*D + B*(t*D) + √(t*D*(t*B))*L) (√((m:ℝ)/n) * M * H)
+      (((√((m:ℝ)/n) * M)^2 + Q)*S) (x.1, close x.2 y.1 y.2 w) := by
+  let G := √((m:ℝ)/n) * M
+  let a := √((m:ℝ)/n) * ip y.1 y.2
   have ht' : 0 ≤ t := by linarith
-  have hρ : 0 ≤ ratioN m n := sqrt_nonneg _
+  have hρ : 0 ≤ √((m:ℝ)/n) := sqrt_nonneg _
   have hg : 0 ≤ G := mul_nonneg hρ hM
-  have he : √(n:ℝ) * ratioN m n = √(m:ℝ) := by
-    rw [ratioN, sqrt_div (Nat.cast_nonneg _), mul_div_cancel₀ _ (by positivity)]
+  have he : √(n:ℝ) * √((m:ℝ)/n) = √(m:ℝ) := by
+    rw [sqrt_div (Nat.cast_nonneg _), mul_div_cancel₀ _ (by positivity)]
   have hd : √(n:ℝ) * |a| ≤ √(n:ℝ) * (t*G) + B := by
     unfold a G
     rw [abs_mul, abs_of_nonneg hρ, ← mul_assoc, he, mul_left_comm t, ← mul_assoc, he]

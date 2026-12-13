@@ -1204,10 +1204,12 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
       `dyck_structural_pivot`: eliminating a structural zero pivot maps every refocusing tree of the eliminated usage
       to one of the original with the same monomial, gives `g^u = Σ c_a g^a`, and leaves the run unchanged off `u`.
       `vardim_borel_tower` proves failure past the iterated-log margin at the gate evaluation width.
-      `vardim_tower_window` gives the recursive window criterion with optional Chernoff floors.
+      `vardim_borel_slice` exhibits the failure on widths (m, m²) with one fresh window after a two-use slice.
+      `vardim_tower_window` gives the recursive window criterion using e²p caps and a last-hit bound of 1/2.
       `vardim_shifted_variance` bounds shifted polynomial variance by its top Hermite term.
       `vardim_polynomial_pivot_floor` gives a uniform floor for live polynomial gates on simple graphs.
-      `vardim_borel_pivot_floor` bounds inverse live pivots by a height-K tower under polynomial prefix Stein bounds.
+      `vardim_borel_pivot_floor`: P479 Lemma 2(1)'s Stein estimate is assumed, not proved. Λ is free, not
+      1 + max_T M_T, so the program bound 1/π ≤ T_K(Λ_n) is not yet established.
     - **Width region (P479, paper).** For moment-free Borel programs ∪_R {max_T M_T ≤ R} is exactly the region of
       uniform every-order tracking with tight centres, under arbitrary reuse with structural zero pivots; tracking
       beyond it is iff log(1+M_T) = o(log ν) for polynomial gates and lies between iterated logarithms for Borel gates.

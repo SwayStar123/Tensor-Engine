@@ -7,10 +7,10 @@ import TensorEngine.Proofs.DyckTower.Claims
 namespace TensorEngine
 
 #print axioms vardim_borel_tower_identity_holds
+#print axioms vardim_borel_slice_identity_holds
 #print axioms vardim_tower_window_identity_holds
 #print axioms vardim_shifted_variance_identity_holds
 #print axioms vardim_polynomial_pivot_floor_identity_holds
 #print axioms vardim_borel_pivot_floor_identity_holds
-#print axioms BorelFeedback.VarDim.Tower.cap_chernoff
 
 end TensorEngine

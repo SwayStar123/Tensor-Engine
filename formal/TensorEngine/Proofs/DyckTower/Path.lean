@@ -70,28 +70,16 @@ lemma centre_one (E : List ℕ) (b : Bool) (d : ℝ) {s : ℝ} (hs : 0 < s) : ce
     simp [measureReal_def]
   | cons n ns ih => exact ih false 0 (sqrt_pos.mpr (gatePos b d hs))
 
-/-- The paper's upper cap. K=0 suffices for failure with probability bounded away from zero. -/
-def cap (K : ℝ) (n : ℕ) (p : ℝ) := max (exp 2 * p) (K * log n / n)
-
-def tailP (Q : ℝ) := exp (-1 / (2*Q))
+/-- Tail probability bound using the previous count cap e²p, with threshold ρ = 1. -/
+def tailP (p : ℝ) := exp (-1 / (2*(exp 2*p)))
 
 /-- Window criterion on the prefix ending at the chosen test. -/
-def rare (K : ℝ) : List ℕ → ℝ → Prop
+def rare : List ℕ → ℝ → Prop
   | [], _ => False
   | [n], p => n * p ≤ (1:ℝ)/2
-  | n :: m :: ns, p => rare K (m :: ns) (tailP (cap K n p))
+  | _ :: m :: ns, p => rare (m :: ns) (tailP p)
 
-variable {n : ℕ} {p K : ℝ} {A : Set ℝ} {b : Bool}
-
-lemma cap_chernoff (hn : 2 ≤ n) (hA : MeasurableSet A) (hp : (gaussianReal 0 1).real A ≤ p)
-    {s : ℝ} (hs : s ≤ 0.56*K) :
-    (noise b n).real {x | cap K n p * n ≤ hits A x} ≤ (n:ℝ)^(-s) := by
-  have hn' : 1 ≤ (n:ℝ) := by exact_mod_cast (by omega : 1 ≤ n)
-  apply (chernoff hn hA hp (mul_le_mul_of_nonneg_right (le_max_left ..) (Nat.cast_nonneg n))).trans
-  rw [rpow_def_of_pos (by linarith), exp_le_exp]
-  have h : K * log n ≤ cap K n p * n := (div_le_iff₀ (by linarith : 0 < (n:ℝ))).mp (le_max_right ..)
-  unfold cap at h
-  linarith [mul_le_mul_of_nonneg_right hs (log_nonneg hn')]
+variable {n : ℕ} {p : ℝ} {A : Set ℝ} {b : Bool}
 
 private lemma goodMass {t : ℝ} (hA : MeasurableSet A)
     (h : (noise b n).real {x | t ≤ hits A x} ≤ 1/2) :
@@ -105,23 +93,22 @@ private lemma goodMass {t : ℝ} (hA : MeasurableSet A)
 
 private lemma capMass (hn : 2 ≤ n) (hA : MeasurableSet A) (hp : (gaussianReal 0 1).real A ≤ p)
     (hp' : 0 < p) :
-    (1/2 : ℝ≥0∞) ≤ (noise b n) {x | hits A x < cap K n p * n} := by
+    (1/2 : ℝ≥0∞) ≤ (noise b n) {x | hits A x < (exp 2 * p) * n} := by
   apply goodMass hA
-  have h : exp 2 * p * n ≤ cap K n p * n := mul_le_mul_of_nonneg_right (le_max_left ..) (by positivity)
   have he : 4 ≤ exp 2 := by
     rw [show (2:ℝ) = 1+1 by norm_num, exp_add]
     nlinarith [exp_one_gt_two]
-  by_cases ht : 2 ≤ cap K n p * n
-  · apply (chernoff hn hA hp h).trans
+  by_cases ht : 2 ≤ (exp 2 * p) * n
+  · apply (chernoff hn hA hp (t := exp 2 * p * n) le_rfl).trans
     rw [neg_mul, exp_neg, ← one_div]
-    exact one_div_le_one_div_of_le (by norm_num) (by linarith [add_one_le_exp (0.56 * (cap K n p * n))])
-  apply le_of_mul_le_mul_left _ (lt_of_lt_of_le (by positivity) h)
+    exact one_div_le_one_div_of_le (by norm_num) (by linarith [add_one_le_exp (0.56 * ((exp 2 * p) * n))])
+  apply le_of_mul_le_mul_left _ (by positivity : 0 < exp 2 * p * (n:ℝ))
   apply (markov hn hA hp _).trans
   linarith [mul_le_mul_of_nonneg_right he (by positivity : 0 ≤ p*n), show 0 ≤ p*n by positivity]
 
 /-- Uniform failure probability along a clean path, including when a cap is below one hit. -/
 lemma miss (N : ℕ) {E : List ℕ} (hE : ∀ i ∈ E, 2 ≤ i)
-    {d s : ℝ} (hp : (gaussianReal 0 1).real (gate b d s) ≤ p) (hp' : 0 < p) (hr : rare K E p) :
+    {d s : ℝ} (hp : (gaussianReal 0 1).real (gate b d s) ≤ p) (hp' : 0 < p) (hr : rare E p) :
     (1/2 : ℝ≥0∞)^E.length ≤ (pathDraw N E b).μ {x | readout N E b d s x = 0} := by
   induction E generalizing p b d s with
   | nil => exact False.elim hr
@@ -149,14 +136,14 @@ lemma miss (N : ℕ) {E : List ℕ} (hE : ∀ i ∈ E, 2 ≤ i)
     | cons m ns =>
       rw [List.length_cons, pow_succ']
       refine fibre (a := draw b n) (b := pathDraw N (m :: ns) false)
-        (measurableSet_lt (hitsMeas hA) measurable_const) (capMass (K := K) hn hA hp hp') ?_
+        (measurableSet_lt (hitsMeas hA) measurable_const) (capMass hn hA hp hp') ?_
       intro x hx
-      have hc : 0 < cap K n p := lt_of_lt_of_le (by positivity) (le_max_left ..)
-      have hs : |√(hits (gate b d s) x / n)| ≤ √(cap K n p) := by
+      have hc : 0 < exp 2 * p := by positivity
+      have hs : |√(hits (gate b d s) x / n)| ≤ √(exp 2 * p) := by
         rw [abs_of_nonneg (sqrt_nonneg _)]
         exact sqrt_le_sqrt ((div_le_iff₀ hn').mpr (le_of_lt hx))
       rw [rare] at hr
-      have h := ih (p := tailP (cap K n p)) (b := false) (d := 0) (s := √(hits (gate b d s) x / n))
+      have h := ih (p := tailP p) (b := false) (d := 0) (s := √(hits (gate b d s) x / n))
         (fun i hi => hE i (List.mem_cons_of_mem _ hi)) (tailBound hs hc) (exp_pos _) hr
       exact h
 

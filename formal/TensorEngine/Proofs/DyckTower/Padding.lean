@@ -14,35 +14,37 @@ open GenX
 
 variable {n m N : ℕ}
 
+/-- Active row window in the padded GenX array (not a class-indexed Vec). -/
 def crop (h : n ≤ N) (v : Row N) : Row n := fun i => v (Fin.castLE h i)
 
+/-- Embed a row with the normalization needed to preserve its mean square. -/
 def pad (N : ℕ) (u : Row n) : Row N := fun i =>
-  if h : i.val < n then ratioN N n * u ⟨i.val,h⟩ else 0
+  if h : i.val < n then √((N:ℝ)/n) * u ⟨i.val,h⟩ else 0
 
-lemma cropPad (h : n ≤ N) (u : Row n) : crop h (pad N u) = ratioN N n • u := by
+lemma cropPad (h : n ≤ N) (u : Row n) : crop h (pad N u) = √((N:ℝ)/n) • u := by
   funext i
   simp [crop, pad]
 
 private lemma cross (hn : 0 < n) (h : n ≤ N) (u : Row n) (v : Row N) :
-    ip v (pad N u) = ratioN n N * ip (crop h v) u := by
+    ip v (pad N u) = √((n:ℝ)/N) * ip (crop h v) u := by
   have hn' : 0 < (n:ℝ) := by positivity
   have hN : 0 < (N:ℝ) := Nat.cast_pos.mpr (hn.trans_le h)
   let a := fun i : Fin N => v i * pad N u i
-  have hsum : ∑ i, a i = ratioN N n * ∑ i, crop h v i * u i := by
+  have hsum : ∑ i, a i = √((N:ℝ)/n) * ∑ i, crop h v i * u i := by
     rw [← sum_filter_of_ne (p := fun i : Fin N => i.val < n) (by
       intro i _ hi
       by_contra he
       simp [a,pad,he] at hi), filter_val_lt h, sum_map, mul_sum]
     refine sum_congr rfl fun i _ => ?_
     simp [a,pad,crop,mul_left_comm]
-  change (∑ i, a i) / N = ratioN n N * ((∑ i, crop h v i * u i) / n)
-  rw [hsum, ratioN, ratioN, sqrt_div hn'.le, sqrt_div hN.le]
+  change (∑ i, a i) / N = √((n:ℝ)/N) * ((∑ i, crop h v i * u i) / n)
+  rw [hsum, sqrt_div hn'.le, sqrt_div hN.le]
   field_simp
   simp [sq_sqrt hn'.le, sq_sqrt hN.le]
   ring
 
-lemma cancelRatio (hn : 0 < n) (hN : 0 < N) : ratioN n N * ratioN N n = 1 := by
-  rw [ratioN, ratioN, ← sqrt_mul (by positivity), div_mul_div_cancel₀ (by positivity),
+lemma cancelRatio (hn : 0 < n) (hN : 0 < N) : √((n:ℝ)/N) * √((N:ℝ)/n) = 1 := by
+  rw [ ← sqrt_mul (by positivity), div_mul_div_cancel₀ (by positivity),
     div_self (by positivity), sqrt_one]
 
 lemma padIp (hn : 0 < n) (h : n ≤ N) (x : Row n) :
@@ -108,12 +110,12 @@ lemma unpad (hn : 0 < n) (h : n ≤ N) (hm : 0 < m) (g : m ≤ N)
     unfold v
     rw [padRms hm g, rmsScale hpos, hu, mul_assoc, sqrt_mul (ip_self_nonneg x)]
     rfl
-  have he : ip f v / rms u = ratioN m N * ip (crop g f) y := by
+  have he : ip f v / rms u = √((m:ℝ)/N) * ip (crop g f) y := by
     unfold v
     rw [cross hm g, ip_smul_right, mul_left_comm, mul_div_cancel_left₀ _
       (hu.symm ▸ mul_ne_zero hz.1 hz.2)]
-  have he' : ratioN m N * ratioN N n = ratioN m n := by
-    rw [ratioN,ratioN,ratioN,← sqrt_mul (by positivity),div_mul_div_cancel₀
+  have he' : √((m:ℝ)/N) * √((N:ℝ)/n) = √((m:ℝ)/n) := by
+    rw [← sqrt_mul (by positivity),div_mul_div_cancel₀
       (Nat.cast_ne_zero.mpr (hn.trans_le h).ne')]
   rw [hv, he]
   funext i

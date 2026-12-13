@@ -28,10 +28,10 @@ private lemma edgeX (h : [i,j] <:+: W.tree.chain) (u : Row W.stop) :
 /-- Joint population induction for the transported angle and second moment. -/
 lemma populationBlock (D : Derivation U j i)
     (hf : ∀ u, W.mean n i u = 0) (hq : 0 < W.Q n i)
-    (h : D.chain ++ [j] <:+: W.tree.chain) (o : C) (he : U.skeleton.inputClass j = o) :
-    W.Q n j = (forest D).power n o * W.Q n i ∧
-      W.angle n i j = (forest D).gain n o * W.Q n i := by
-  induction D generalizing o with
+    (h : D.chain ++ [j] <:+: W.tree.chain) :
+    W.Q n j = power n D * W.Q n i ∧
+      W.angle n i j = D.weight U n * W.Q n i := by
+  induction D with
   | @leaf j i _ =>
     have hj := W.treeTime (h.subset (by simp : j ∈ [i,j]))
     have hi := W.treeTime (h.subset (by simp : i ∈ [i,j]))
@@ -39,10 +39,9 @@ lemma populationBlock (D : Derivation U j i)
     have hm := W.secondMoment n hi le_rfl h₀
     simp only [zero_pow two_ne_zero,zero_mul,zero_add] at hm
     change [i,j] <:+: W.tree.chain at h
-    simp only [W.energy n hj, angle, W.edgeX n h, ← sq, hm, forest, Forest.gain, Forest.power,one_mul,and_self]
+    simp only [W.energy n hj, angle, W.edgeX n h, ← sq, hm, Derivation.weight_leaf, power,one_mul,and_self]
   | @node j i s t hs ht l p ihl ihp =>
     obtain ⟨hl,hp,hsj⟩ := W.parts h
-    have hc := (U.causal _ _ hs).2.trans he
     have hj := W.treeTime (hsj.subset (by simp : j ∈ [s,j]))
     have hs' := W.treeTime (hsj.subset (by simp : s ∈ [s,j]))
     have hit : i < t := by
@@ -50,19 +49,17 @@ lemma populationBlock (D : Derivation U j i)
       obtain ⟨u,hu⟩ := headD p
       rw [hu,List.cons_append] at hh
       exact (List.pairwise_cons.mp hh).1 t (by simp)
-    obtain ⟨hQ,hG⟩ := ihp hf hq hp o ((swapClass ht).trans hc)
-    have hq' : 0 < W.Q n t := hQ.symm ▸ mul_pos (zero_lt_one.trans_le ((forest p).onePower n o)) hq
-    obtain ⟨hqL,hgL⟩ := ihl (W.openMean n ht hs') hq' hl _ rfl
+    obtain ⟨hQ,hG⟩ := ihp hf hq hp
+    have hq' : 0 < W.Q n t := hQ.symm ▸ mul_pos (zero_lt_one.trans_le (onePower n p)) hq
+    obtain ⟨hqL,hgL⟩ := ihl (W.openMean n ht hs') hq' hl
     have hm := W.closeMean n ht hs' hq' hgL
-    have hγ : (W.scales n).γ s = ratioN (n.1 (U.skeleton.inputClass s)) (n.1 o) := by
-      rw [← hc]
-      rfl
+    have hγ : (W.scales n).γ s = U.edgeRatio s n := rfl
     constructor
     · simp only [W.energy n hj, W.edgeX n hsj,W.secondMoment n hs' ht.1.le hm,
-        hγ,hqL,hQ,forest,Forest.power]
+        hqL,hQ,power]
       ring
     simp only [angle, W.edgeX n hsj]
-    rw [W.crossMoment n hs' ht.1.le (hit.trans ht.1) hm,hγ,hG,forest,Forest.gain]
+    rw [W.crossMoment n hs' ht.1.le (hit.trans ht.1) hm,hγ,hG,Derivation.weight_node]
     ring
 
 lemma rootPop : W.Q n k = W.qStar n ∧ ∀ u, W.mean n k u = W.tree.monomial U n := by
@@ -74,10 +71,10 @@ lemma rootPop : W.Q n k = W.qStar n ∧ ∀ u, W.mean n k u = W.tree.monomial U 
     simp [W.unit n hr.le]
   have hp := zero_lt_one.trans_eq hq.symm
   obtain ⟨he,hg⟩ := W.populationBlock n W.tree.derive (W.openMean n W.tree.root hk) hp
-    (List.infix_refl _) W.source rfl
-  refine ⟨by simpa only [qStar,block,hq,mul_one] using he, fun u => ?_⟩
+    (List.infix_refl _)
+  refine ⟨by simpa only [qStar,hq,mul_one] using he, fun u => ?_⟩
   rw [W.closeMean n W.tree.root hk hp hg, W.unit n W.tree.root.1.le, mul_one]
-  exact rootGain W.tree n
+  exact (W.tree.monomial_eq U n).symm
 
 private lemma gateLive {d : ℝ} (hj : [i,j] <:+: W.route) (hp : j ∈ W.path) (hi : 0 < W.Q n i)
     (hm : ∀ u, W.mean n i u = d) : 0 < W.Q n j := by
@@ -110,7 +107,7 @@ lemma lastLive : W.last ∈ W.path ∧ 0 < W.Q n W.last := by
   have h₁ := (show [k,W.first] <:+: k::W.path from ⟨[],W.rest,rfl⟩).trans he
   have hq : 0 < W.Q n k := by
     rw [(W.rootPop n).1]
-    exact zero_lt_one.trans_le (W.block.onePower n W.source)
+    exact zero_lt_one.trans_le (onePower n W.tree.derive)
   exact h W.rest W.first ⟨W.tree.chain,[],by simp [route,path]⟩ (List.infix_refl _)
     (W.gateLive n h₁ (by simp [path]) hq (W.rootPop n).2)
 

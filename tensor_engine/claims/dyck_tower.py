@@ -5,12 +5,13 @@ AREA = "DyckTower"
 LEAN_PROOF = "DyckTower.Claims"
 LEAN_IMPORTS = (
     "TensorEngine.Proofs.DyckTower.Matrix",
+    "TensorEngine.Proofs.DyckTower.Slice",
     "TensorEngine.Proofs.DyckTower.Floors",
     "TensorEngine.Proofs.DyckTower.Population",
 )
-LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory", "scoped ENNReal")
-EXTRA_THEOREMS = ("BorelFeedback.VarDim.Tower.cap_chernoff",)
-_USE = "VarDim tracking research, not a coefficient rule"
+LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory", "Filter", "scoped ENNReal")
+EXTRA_THEOREMS = ()
+_USE = "Limits of the TP calculator’s moving-centre prediction for transposes, not a shipped rule"
 
 _TREE = """
 open BorelFeedback.VarDim BorelFeedback.VarDim.Tower Programs VardimReal VardimReal.Forward VardimRate in
@@ -25,18 +26,31 @@ open BorelFeedback.VarDim BorelFeedback.VarDim.Tower Programs Programs.Measurabl
 VARDIM_BOREL_TOWER = Claim(
     name="vardim_borel_tower",
     used_by=_USE,
-    statement="Bounded inner trees and an iterated-log margin force moving-centre failure on a clean path.",
+    statement="At ρ = 1, the iterated-log margin forces failure with probability ≥ c > 0 on a clean path.",
     bounds=Bounds.LOWER,
     terms=(),
     lean_identity=_TREE + """ {R δ : ℝ}, 0 ≤ R → 0 < δ →
   ∃ c : ℝ≥0∞, 0 < c ∧ ∃ N : ℕ, ∀ n : PosProfile C, N ≤ minDim n.1 →
-    W.block.bounded n R W.source →
+    bounded n R W.tree.derive →
     2 * W.qStar n * (1+δ) * Real.log^[(W.widths n).length] ((W.widths n).getLastD 0 : ℝ) ≤
       (W.tree.monomial U n)^2 →
     W.program.pivot (W.scales n) k = W.qStar n ∧
     W.program.realLimit (W.scales n) (U.skeleton.outputClass k) W.linearTest = W.tree.monomial U n ∧
     W.program.realLimit (W.scales n) W.out W.nonzeroTest = 1 ∧
     c ≤ matsLaw M (Width n) (W.bad n)
+""",
+)
+
+VARDIM_BOREL_SLICE = Claim(
+    name="vardim_borel_slice",
+    used_by=_USE,
+    statement="The two-use slice followed by one fresh window has nonvanishing failure on widths (m, m²).",
+    bounds=Bounds.LOWER,
+    terms=(),
+    lean_identity="""
+open BorelFeedback.VarDim BorelFeedback.VarDim.Tower Programs in
+∃ c : ℝ≥0∞, 0 < c ∧ ∀ᶠ j : ℕ in atTop,
+  c ≤ matsLaw 2 (Width (wideClass (1 : Fin 2) j)) (sliceWitness.bad (wideClass 1 j))
 """,
 )
 
@@ -48,8 +62,8 @@ VARDIM_TOWER_WINDOW = Claim(
     terms=(),
     lean_identity=_TREE + """ {R t : ℝ}, 0 ≤ R → 1 < t →
   ∃ c : ℝ≥0∞, 0 < c ∧ ∃ N : ℕ, ∀ n : PosProfile C, N ≤ minDim n.1 →
-    W.block.bounded n R W.source → 2 < W.tree.monomial U n →
-    ∀ K, rare K (W.widths n) (Real.exp (-(W.tree.monomial U n-2)^2 / (2*(W.qStar n*t)))) →
+    bounded n R W.tree.derive → 2 < W.tree.monomial U n →
+    rare (W.widths n) (Real.exp (-(W.tree.monomial U n-2)^2 / (2*(W.qStar n*t)))) →
     c ≤ matsLaw M (Width n) (W.bad n)
 """,
 )
@@ -82,7 +96,9 @@ VARDIM_POLYNOMIAL_PIVOT_FLOOR = Claim(
 VARDIM_BOREL_PIVOT_FLOOR = Claim(
     name="vardim_borel_pivot_floor",
     used_by=_USE,
-    statement="For live Borel gates, a polynomial prefix Stein bound gives a height-K bound on inverse pivots.",
+    statement=("P479 Lemma 2(1): Stein bound assumed, not proved here. Λ free, not 1+max_T M_T: "
+               "no program bound 1/π ≤ T_K(Λ_n)."),
+    conditional_on=("P479 Lemma 2(1) prefix Stein estimate for the chosen Λ",),
     bounds=Bounds.UPPER,
     terms=(),
     lean_identity=_PROGRAM + """
@@ -93,7 +109,7 @@ VARDIM_BOREL_PIVOT_FLOOR = Claim(
 """,
 )
 
-CLAIMS = (VARDIM_BOREL_TOWER, VARDIM_TOWER_WINDOW, VARDIM_SHIFTED_VARIANCE,
+CLAIMS = (VARDIM_BOREL_TOWER, VARDIM_BOREL_SLICE, VARDIM_TOWER_WINDOW, VARDIM_SHIFTED_VARIANCE,
           VARDIM_POLYNOMIAL_PIVOT_FLOOR, VARDIM_BOREL_PIVOT_FLOOR)
 
 __all__ = claim_exports(globals())

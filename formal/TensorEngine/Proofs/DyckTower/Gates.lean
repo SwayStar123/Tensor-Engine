@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.ActLower.Gaussian
 import TensorEngine.Proofs.Programs.Measurable.GaussShift
 
 open MeasureTheory ProbabilityTheory Finset Filter
@@ -11,8 +12,7 @@ open Programs Programs.Measurable Real Set
 
 private lemma half (t : ℝ) :
     (gaussianReal 0 1).real (Ici t) = (gaussianReal 0 1).real (Iic (-t)) := by
-  have he := gaussianReal_map_neg (μ := 0) (v := 1)
-  rw [neg_zero] at he
+  have he := ActLower.gaussianReal_symm 1
   conv_lhs => rw [← he, map_measureReal_apply (by fun_prop) measurableSet_Ici]
   congr 1
   ext

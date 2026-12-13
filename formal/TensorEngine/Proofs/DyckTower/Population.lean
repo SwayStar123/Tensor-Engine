@@ -17,10 +17,7 @@ variable {C : Type} {M k r : ℕ} {U : Usage C M} (W : Witness U k r)
 variable [Fintype C] [DecidableEq C] [Nonempty C] (n : PosProfile C) {i j : ℕ}
 
 /-- Exact Convention II ratios, without a limiting aspect-ratio assumption. -/
-def params (P : Program C M 0) (n : PosProfile C) : Scales :=
-  ⟨1, fun j => ratioN (n.1 (P.inputClass j)) (n.1 (P.outputClass j))⟩
-
-abbrev scales := params W.program n
+abbrev scales (_W : Witness U k r) (n : PosProfile C) : Scales := ⟨1, fun j => U.edgeRatio j n⟩
 abbrev lawAt (j : ℕ) := (W.program.pop (W.scales n) j).law
 abbrev φ := W.program.freeze (W.scales n)
 abbrev X (j i : ℕ) := inp (W.scales n).σ (W.φ n) j i

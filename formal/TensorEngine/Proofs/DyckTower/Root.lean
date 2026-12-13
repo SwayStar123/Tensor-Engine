@@ -62,7 +62,7 @@ def collect : (W.trial n).Ω :=
 
 def dHat :=
   let z := W.block.run n W.source (pack n Z W.tree.derive W.source)
-  ratioN (n.1 W.source) (n.1 (U.skeleton.outputClass k)) * ip z.1 z.2
+  U.edgeRatio k n * ip z.1 z.2
 
 def qHat :=
   let z := W.block.run n W.source (pack n Z W.tree.derive W.source)
@@ -91,9 +91,9 @@ lemma rootRows {o : C} (ho : U.skeleton.outputClass k = o) :
   simp only [one_smul] at he
   rw [takeCol, hc, hy, hu, he]
   unfold dHat qHat
-  simp only [block, packFirst, ho, Forest.close, unitIp (n.2 o), one_mul]
+  simp only [block, packFirst, Usage.edgeRatio, ho, Forest.close, unitIp (n.2 o), one_mul]
   funext i
-  simp [y,block,takeCol]
+  simp [y,block,takeCol,show W.source = U.skeleton.inputClass k from rfl]
 
 lemma actualMean :
     (∑ i, takeCol n (W.rows n Z) (U.skeleton.outputClass k) k i) /
