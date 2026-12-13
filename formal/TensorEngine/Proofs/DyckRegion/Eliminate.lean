@@ -51,41 +51,42 @@ variable {U : Usage C M} {u : ℕ} {B : Finset ℕ}
 /-- An instruction and the pivot standing in for a block-mate of it. -/
 def Usage.Pivot.Sim (_ : U.Pivot u B) (a b : ℕ) : Prop := a = b ∨ (a ∈ B ∧ b = u)
 
-lemma Usage.Pivot.Sim.refl (h : U.Pivot u B) (a : ℕ) : h.Sim a a := Or.inl rfl
+lemma Usage.Pivot.sim_refl (h : U.Pivot u B) (a : ℕ) : h.Sim a a := Or.inl rfl
 
-lemma Usage.Pivot.Sim.matTr {h : U.Pivot u B} {a b : ℕ} (hs : h.Sim a b) :
+lemma Usage.Pivot.sim_matTr {h : U.Pivot u B} {a b : ℕ} (hs : h.Sim a b) :
     U.skeleton.mat a = U.skeleton.mat b ∧ U.skeleton.tr a = U.skeleton.tr b := by
   rcases hs with rfl | ⟨ha, rfl⟩
   · exact ⟨rfl, rfl⟩
   · exact ⟨h.mat_eq a ha, h.tr_eq a ha⟩
 
-lemma Usage.Pivot.Sim.edgeRatio {h : U.Pivot u B} {a b : ℕ} (hs : h.Sim a b) (n : PosProfile C) :
+lemma Usage.Pivot.sim_edgeRatio {h : U.Pivot u B} {a b : ℕ} (hs : h.Sim a b) (n : PosProfile C) :
     U.edgeRatio b n = U.edgeRatio a n := by
-  obtain ⟨hm, ht⟩ := hs.matTr
+  obtain ⟨hm, ht⟩ := hs.sim_matTr
   simp only [Usage.edgeRatio, inputClass_eq, outputClass_eq, hm, ht]
 
-lemma Usage.Pivot.Sim.opp {h : U.Pivot u B} {t s t₁ s₀ : ℕ} (ho : U.Opp t s) (ht : h.Sim t t₁)
+lemma Usage.Pivot.sim_opp (h : U.Pivot u B) {t s t₁ s₀ : ℕ} (ho : U.Opp t s) (ht : h.Sim t t₁)
     (hs : h.Sim s s₀) (hlt : t₁ < s₀) : U.Opp t₁ s₀ := by
   refine ⟨hlt, ?_⟩
   have hc : cls U.skeleton.mat U.skeleton.tr t₁ = cls U.skeleton.mat U.skeleton.tr t :=
-    (cls_eq_iff U.skeleton.mat U.skeleton.tr).2 ⟨ht.matTr.1.symm, ht.matTr.2.symm⟩
+    (cls_eq_iff U.skeleton.mat U.skeleton.tr).2 ⟨ht.sim_matTr.1.symm, ht.sim_matTr.2.symm⟩
   rw [hc, ho.2]
-  simp only [oppClass, hs.matTr.1, hs.matTr.2]
+  simp only [oppClass, hs.sim_matTr.1, hs.sim_matTr.2]
 
 lemma Usage.Pivot.reads_sim (h : U.Pivot u B) (c : ℕ → ℝ) {k k₀ s : ℕ}
     (hs : s ∈ (U.eliminate u B c h).reads k) (hk : h.Sim k k₀) :
     ∃ s₀, h.Sim s s₀ ∧ s₀ ∈ U.reads k₀ := by
   by_cases hku : k = u
   · simp [Usage.eliminate, hku] at hs
-  simp only [Usage.eliminate, hku, if_false, mem_union, mem_erase] at hs
-  rcases hk with rfl | ⟨hkB, rfl⟩
+  simp only [Usage.eliminate, hku, ↓reduceIte, mem_union, mem_erase] at hs
+  rcases hk with rfl | ⟨hkB, hk₀⟩
   · rcases hs with ⟨_, hm⟩ | hs
-    · exact ⟨s, h.Sim.refl s, hm⟩
+    · exact ⟨s, h.sim_refl s, hm⟩
     · split_ifs at hs with hu
       · exact ⟨u, Or.inr ⟨hs, rfl⟩, hu⟩
       · simp at hs
-  · rcases hs with ⟨_, hm⟩ | hs
-    · exact ⟨s, h.Sim.refl s, h.reads_le k hkB hm⟩
+  · rw [hk₀]
+    rcases hs with ⟨_, hm⟩ | hs
+    · exact ⟨s, h.sim_refl s, h.reads_le k hkB hm⟩
     · split_ifs at hs with hu
       · exact absurd (h.earlier k hkB) (by have := (U.causal k u hu).1; omega)
       · simp at hs
@@ -107,8 +108,8 @@ theorem Usage.Pivot.derivation (h : U.Pivot u B) (c : ℕ → ℝ) {k r : ℕ}
     obtain ⟨s₀, hss, hs₀⟩ := h.reads_sim c hs hk
     obtain ⟨t₁, htt, D₁, hw₁⟩ := ih₁ s₀ hss
     obtain ⟨r₀, hrr, D₂, hw₂⟩ := ih₂ t₁ htt
-    refine ⟨r₀, hrr, .node hs₀ (hss.opp ho htt D₁.lt) D₁ D₂, fun n => ?_⟩
-    rw [Derivation.weight_node, Derivation.weight_node, hw₁, hw₂, hss.edgeRatio]
+    refine ⟨r₀, hrr, .node hs₀ (h.sim_opp ho htt hss D₁.lt) D₁ D₂, fun n => ?_⟩
+    rw [Derivation.weight_node, Derivation.weight_node, hw₁, hw₂, hss.sim_edgeRatio]
     rfl
 
 /-- Every refocusing tree of the eliminated usage is matched by a refocusing tree of the original
@@ -117,8 +118,8 @@ theorem Usage.Pivot.refocusing (h : U.Pivot u B) (c : ℕ → ℝ) {k r : ℕ}
     (T' : Refocusing (U.eliminate u B c h) k r) :
     ∃ r₀, h.Sim r r₀ ∧ ∃ T : Refocusing U k r₀,
       ∀ n, T.monomial U n = T'.monomial (U.eliminate u B c h) n := by
-  obtain ⟨r₀, hr, D, hw⟩ := h.derivation c T'.derive k (h.Sim.refl k)
-  refine ⟨r₀, hr, ⟨hr.opp T'.root (h.Sim.refl k) D.lt, D⟩, fun n => ?_⟩
+  obtain ⟨r₀, hr, D, hw⟩ := h.derivation c T'.derive k (h.sim_refl k)
+  refine ⟨r₀, hr, ⟨h.sim_opp T'.root hr (h.sim_refl k) D.lt, D⟩, fun n => ?_⟩
   rw [Refocusing.monomial_eq, Refocusing.monomial_eq]
   exact congrArg₂ _ rfl (hw n)
 
