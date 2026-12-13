@@ -1138,11 +1138,11 @@ def test_a_floor_bounded_from_a_fitted_ones_rests_on_its_block(read):
 class _Reads(nn.Module):
     """A position-wise map of the input (B, 6, 4) through ``lins`` matrices, then ``body`` of their outputs (kept, in
     call order, as ``kept``): the graph-level reads of each against the gradient support of its torch tensor."""
-    positions, features, width = 6, 4, 8
+    positions, features = 6, 4
 
     def __init__(self, width, lins=1):
         super().__init__()
-        self.lins = nn.ModuleList(nn.Linear(self.features, self.width) for _ in range(lins))
+        self.lins = nn.ModuleList(nn.Linear(self.features, width) for _ in range(lins))
         self.kept = None
 
     def probing(self):
@@ -1163,23 +1163,23 @@ def _cat_halves(h, k):
 
 
 def _regroup(h):
-    return h.reshape(h.shape[0], 3, 2, 8).transpose(1, 2).reshape(h.shape[0], 6, 8)[:, 1].sum(-1, keepdim=True)
+    return h.reshape(h.shape[0], 3, 2, h.shape[-1]).transpose(1, 2).reshape(h.shape[0], 6, h.shape[-1])[:, 1].sum(-1, keepdim=True)
 
 
 READS = {"cat_then_a_slice_of_each_half": (2, _cat_halves),
          "roll_then_one_channel": (1, lambda h: torch.roll(h, 1, 1)[:, 0][..., :1]),
          "negative_pad_crop": (1, lambda h: F.pad(h, (-2, -1)).sum(-1, keepdim=True)),
          "adaptive_average_pool": (1, lambda h: nn.functional.adaptive_avg_pool1d(h.transpose(1, 2), 2)[..., 0]),
-         "halves_after_a_reshape": (1, lambda h: h.reshape(h.shape[0], 6, 2, 4)[:, :, 0].sum(-1, keepdim=True)),
+         "halves_after_a_reshape": (1, lambda h: h.reshape(h.shape[0], 6, 2, h.shape[-1] // 2)[:, :, 0].sum(-1, keepdim=True)),
          "opposite_stack_slices": (2, lambda h, k: torch.stack([h, k], 2)[:, :, 0].mean(1)),
          "patch_regroup_then_one_row": (1, _regroup)}
 REFUSED = ("negative_pad_crop", "adaptive_average_pool", "opposite_stack_slices", "patch_regroup_then_one_row")
 """name -> (matrices, body of their outputs): compositions whose reads are not one kind's term, and those of them the
-frontend refuses to trace (`test_defn.py`'s checks)."""
+frontend refuses to trace."""
 
 
 def reads_case(name: str):
-    """``(traced graph, a call returning (the module's tensors kept, its input, its loss))`` of a `READS` case."""
+    """``(traced graph, a call returning the gradients of the module's kept tensors)`` of a `READS` case."""
     lins, body = READS[name]
     module = type("Case", (_Reads,), {"body": staticmethod(body)})
     traced = trace(lambda width: module(width, lins), lambda m: (torch.randn(2, module.positions, module.features),),

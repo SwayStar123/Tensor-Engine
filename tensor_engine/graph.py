@@ -140,6 +140,10 @@ class Reduction:
     groups: int = 1
     rank: int | None = None         # the executed tensor's rank, where ``axes`` name its axes
 
+    def __post_init__(self):
+        if self.axes is not None and self.rank is None:
+            raise ValueError(f"reduction axes {self.axes} name the axes of a tensor of no recorded rank")
+
     @staticmethod
     def of(graph: "Graph", extents: tuple[Dim | Count, ...], name: str,
            executed: tuple[tuple[int, ...], int] | None = None, groups: int = 1) -> "Reduction":

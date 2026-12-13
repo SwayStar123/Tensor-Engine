@@ -40,27 +40,25 @@ def _linear(rank: int):
     return of(op).defn(op)
 
 
-def _norm(dims: str = "ee", layout: bool = True, over: str = "e", axes: tuple = (3,), rank: int = 4, gain: str = "e",
-          ranked: bool = True):
-    """`Norm.defn` of a norm over dims ``over`` (letters of e, f) at executed ``axes`` of rank ``rank`` (recorded
-    unless ``ranked`` is false) of an input of ``dims`` (laid out (batch, positions, *dims) if ``layout``), its gain
-    over ``gain`` ("o": a dim of the input's not)."""
+def _norm(dims: str = "ee", layout: bool = True, over: str = "e", axes: tuple = (3,), rank: int = 4, gain: str = "e"):
+    """`Norm.defn` of a norm over dims ``over`` (letters of e, f) at executed ``axes`` of rank ``rank`` of an input of
+    ``dims`` (laid out (batch, positions, *dims) if ``layout``), its gain over ``gain`` ("o": a dim of the input's
+    not)."""
     g = Graph()
     named = {c: g.dim(name) for c, name in zip("efo", ("e", "f", "other"))}
     x = g.input("x", tuple(named[c] for c in dims), encoding=DENSE)
     x.layout = ("batch", g.seq, *x.dims) if layout else None
     extents = tuple(named[c] for c in over)
-    reduction = Reduction.of(g, extents, "n", (axes, rank)) if ranked else Reduction(extents, axes)
-    op = g.norm(x, "n", over=reduction, gain_dims=(x.dims[-1],)).producer
+    op = g.norm(x, "n", over=Reduction.of(g, extents, "n", (axes, rank)), gain_dims=(x.dims[-1],)).producer
     op.param.out_dims = (named[gain],)
     return of(op).defn(op)
 
 
-def _spread(axes: int):
-    """`_spread` of a tensor of ``axes`` axes read with the labels (batch, d)."""
+def _spread(axes: int, runs: int = 0):
+    """`_spread` of a tensor of ``axes`` axes read with the labels (batch, ``runs`` runs of positions, d)."""
     from tensor_engine.defn.run import _spread as spread
-    g = Graph()
-    return spread(torch.zeros((2,) * axes), (term.B, term.feature(g.dim("d"))))
+    labels = (term.B, *(term.Label(f"p{k}", term.POSITION) for k in range(runs)), term.feature(Graph().dim("d")))
+    return spread(torch.zeros((2,) * axes), labels)
 
 
 # a layout placing a dim twice or not at all has no labelling (an unplaced feature would go unread)
@@ -69,15 +67,14 @@ PLANTS = {"tensor_engine.defn.term:laid_out": guards(_laid_out, ("dg",), [("dd",
           "tensor_engine.defn.counts:forward_sums.<locals>.total": guards(_forward_sums, ("d",), [("g",)]),
           # a reduction naming axes of no recorded rank, or an axis that does not hold the extent it names (the
           # kernel reduces exactly the named axes), has no labelling
-          "tensor_engine.primitives.norm:_labels": guards(_norm, (), [("ef", True, "e"), ("ee", True, "e", (3,), 4, "e",
-                                                                                     False)]),
+          "tensor_engine.primitives.norm:_labels": guards(_norm, (), [("ef", True, "e")]),
           # a layout of another rank than the executed one, or axes placing a dim after the one it follows or too many
           # dims, place no features
           "tensor_engine.primitives.norm:_entries": guards(_norm, (), [("e", True), ("e", False, "ee", (2, 3)),
                                                                        ("ef", False, "f", (2,))]),
           # a gain over dims the trailing executed axes do not hold has no labelling
           "tensor_engine.primitives.norm:_gain_labels": guards(_norm, (), [("ee", True, "e", (3,), 4, "o")]),
-          # a tensor with more or fewer axes than the labels it is read with (no run among them) has no reading
-          "tensor_engine.defn.run:_spread": guards(_spread, (2,), [(3,), (1,)]),
+          # a tensor with more or fewer axes than the labels it is read with (no run among them, or two) has no reading
+          "tensor_engine.defn.run:_spread": guards(_spread, (2,), [(3,), (1,), (4, 2)]),
           # an input with fewer dims than the parameter side it reads has no labelling of that side
           "tensor_engine.primitives.linear:Linear.defn": guards(_linear, (2,), [(1,)])}

@@ -11,7 +11,7 @@ import pytest
 torch = pytest.importorskip("torch")
 
 from tensor_engine.defn.run import interpret
-from tensor_engine.defn.term import FEATURE, POSITION, Label, features, laid_out
+from tensor_engine.graph import Dim
 from tensor_engine.primitives import of
 from tests.defn_corpus import ADVERSARIAL, REFUSING, corpus, graph
 from tests.lipschitz_harness import build
@@ -42,11 +42,20 @@ def test_term_runs_as_its_kernel(make, base, inputs):
 
 
 def _executed_axes(t, rank: int) -> list[int]:
-    """The executed axis of each of ``t``'s dims in a tensor of ``rank`` axes: its layout's, else the trailing ones."""
+    """The executed axis of each of ``t``'s dims in a tensor of ``rank`` axes: its layout's (a repeated dim's
+    occurrences in order), else the trailing ones."""
     if t.physical_layout is None:
         return list(range(rank - len(t.dims), rank))
-    labels = laid_out(t, features(t.dims), axis=lambda k: Label(f"p{k}", POSITION, width=1))
-    return [k for k, lab in enumerate(labels) if lab.sort == FEATURE]
+    homes: dict = {}
+    for axis, entry in enumerate(t.physical_layout):
+        if isinstance(entry, Dim):
+            homes.setdefault(entry, []).append(axis)
+    taken: dict = {}
+    axes = []
+    for d in t.dims:
+        axes.append(homes[d][taken.get(d, 0)])
+        taken[d] = taken.get(d, 0) + 1
+    return axes
 
 
 def _param_axis(p, side: str, j: int) -> int:
@@ -89,6 +98,7 @@ def test_term_runs_as_its_kernel_where_axes_repeat_or_a_divisor_vanishes(name):
 
 @pytest.mark.parametrize("name", REFUSING)
 def test_a_norm_whose_named_axes_do_not_hold_its_extents_or_gain_is_refused(name):
-    op = REFUSING[name]()
-    with pytest.raises(ValueError):
+    build_norm, message = REFUSING[name]
+    with pytest.raises(ValueError, match=message):
+        op = build_norm()
         of(op).defn(op)

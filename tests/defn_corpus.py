@@ -150,6 +150,16 @@ def _unlaid_norm(shape: tuple, axes: tuple, counts: int, gain: bool = False):
     return op, [_draw(*shape)], _draw(c.base_size) if gain else None
 
 
+def _norm_with_a_trailing_position_axis():
+    """A norm over d at executed axis 2 of (batch, positions, d, positions): the last axis is a position axis that
+    stays."""
+    g = Graph()
+    d = g.dim("d", base_size=3)
+    x = g.input("x", d, encoding=DENSE)
+    x.layout = ("batch", g.seq, d, g.seq)
+    return g.norm(x, "n", gain=False, over=Reduction.of(g, (d,), "n", ((2,), 4))).producer, [_draw(1, 2, 3, 2)], None
+
+
 def _norm_over_repeated_dim():
     """A gain norm over the last of a repeated dim (eps 0)."""
     g = Graph()
@@ -225,16 +235,7 @@ def _contradicted_layout():
     e, f = g.dim("e"), g.dim("f")
     x = g.input("x", (e, f), encoding=DENSE)
     x.layout = ("batch", g.seq, e, f)
-    return g.norm(x, "n", gain=False, over=Reduction.of(g, (e,), "n", ((3,), 4))).producer
-
-
-def _channel_first_layer_norm():
-    """The default reduction over c on a channel-first layout (batch, c, positions): the kernel reduces the last axis."""
-    g = Graph()
-    c = g.dim("c")
-    x = g.input("x", c, encoding=DENSE)
-    x.layout = ("batch", c, 4)
-    return g.norm(x, "n").producer
+    return g.norm(x, "n", gain=False, over=Reduction.of(g, (e,), "n", ((3,), 4)))
 
 
 def _gain_off_the_trailing_axis():
@@ -243,7 +244,8 @@ def _gain_off_the_trailing_axis():
     return _unlaid_norm((2, 3, 2, 2), (1, 2, 3), 2, gain=True)[0]
 
 
-ADVERSARIAL = {"norm_one_of_two_position_axes": _norm_over_one_position_axis, "norm_zero_row_without_a_layout":
+ADVERSARIAL = {"norm_one_of_two_position_axes": _norm_over_one_position_axis, "norm_before_a_position_axis":
+               _norm_with_a_trailing_position_axis, "norm_zero_row_without_a_layout":
                _unlaid_zero_row, "norm_first_of_two_position_axes_without_a_layout":
                lambda: _unlaid_norm((2, 3, 2, 4), (1,), 1), "norm_middle_position_axes_of_five_without_a_layout":
                lambda: _unlaid_norm((1, 2, 3, 2, 4), (2, 3), 2),
@@ -255,6 +257,17 @@ ADVERSARIAL = {"norm_one_of_two_position_axes": _norm_over_one_position_axis, "n
 divisor or a custom backward, run by `tests/test_defn.py` against their kernels."""
 
 
-REFUSING = {"layout_contradicts_the_reduction": _contradicted_layout, "channel_first_layer_norm":
-            _channel_first_layer_norm, "gain_off_the_trailing_axis": _gain_off_the_trailing_axis}
-"""name -> () -> a norm op whose term is refused (its reduction's or gain's named axes do not hold what they name)."""
+def _features_out_of_order():
+    """No layout: a reduction over the first of two dims naming the last axis, where the engine's order puts it."""
+    g = Graph()
+    c, d = g.dim("c"), g.dim("d")
+    x = g.input("x", (c, d), encoding=DENSE)
+    x.layout = None
+    return g.norm(x, "n", gain=False, over=Reduction.of(g, (c,), "n", ((2,), 3)))
+
+
+REFUSING = {"layout_contradicts_the_reduction": (_contradicted_layout, "does not hold"),
+            "features_out_of_order": (_features_out_of_order, "do not hold the dims"),
+            "gain_off_the_trailing_axis": (_gain_off_the_trailing_axis, "gain broadcasts")}
+"""name -> (a builder of a norm, the message of its refusal): norms whose named axes do not hold what they name
+(refused at build) or whose gain the kernel multiplies along other axes (at its term)."""
