@@ -239,8 +239,8 @@ lemma fibre_bound_raw (hvm : Measurable v) (hv : ∀ t, |v t| ≤ C * (1 + |t| ^
       rw [abs_mul, abs_of_nonneg (by positivity)]
       exact mul_le_of_le_one_left (abs_nonneg _) hfrac
     have h2 : |(w - Ψ) / ((n : ℝ) + 1)| ≤ (T + T) / ((n : ℝ) + 1) := by
-      rw [abs_div, abs_of_pos (by positivity)]
-      refine div_le_div_of_nonneg_right ?_ (by positivity)
+      rw [abs_div, abs_of_pos (show (0 : ℝ) < (n : ℝ) + 1 by positivity)]
+      refine div_le_div_of_nonneg_right ?_ (show (0 : ℝ) ≤ (n : ℝ) + 1 by positivity)
       calc |w - Ψ| ≤ |w| + |Ψ| := abs_sub _ _
         _ ≤ T + T := add_le_add (by linarith) hΨle
     have h3 : (T + T) / ((n : ℝ) + 1) = ε / 2 := by
@@ -260,7 +260,7 @@ lemma fibre_bound_raw (hvm : Measurable v) (hv : ∀ t, |v t| ≤ C * (1 + |t| ^
     rw [← Measure.map_apply hch hE'm]
     refine (centredHead_dominated hn E').trans ?_
     rw [Measure.smul_apply, smul_eq_mul]
-    exact ENNReal.mul_le_mul le_rfl (iid_fibre_tail hvm hv hC hs (half_pos hε) hn M V R hV hR)
+    exact mul_le_mul' le_rfl (iid_fibre_tail hvm hv hC hs (half_pos hε) hn M V R hV hR)
   have hL := lastCoord_tail n (K₀ := 2 * C * R ^ p) (by positivity) p k hT0
   refine (measure_mono hsub).trans ((measure_union_le _ _).trans (add_le_add hmapA hL))
 
