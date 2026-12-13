@@ -676,10 +676,9 @@ def _shared_input(op, sc, keys: _SlotKeys, logit_rms: float):
     counts = keys.visible.reshape(keys.rows, keys.halves, keys.positions).sum(axis=-1)
     layouts = collections.Counter(tuple(int(n) for n in row if n) for row in counts)
     if logit_rms != 0:
-        refuse("random logits: the logit map's E tr(J C J C) is certifiable (results/pro_answers/P471 "
-               "reduction, P475 certificate, refereed), but the values' gradient and the output's power read "
-               "E p^T C p and the input map's gradient Gram moments at another level of the chain, none derived "
-               "(results/pro_prompts/P476)")
+        refuse("random logits: the logit map's E tr(J C J C) is certifiable (an exact reduction and a certificate, "
+               "refereed, on paper), but the values' gradient and the output's power read "
+               "E p^T C p and the input map's gradient Gram moments at another level of the chain, none derived")
 
     a, b = covariance_moments(widths)
     energy = paired = 0.0

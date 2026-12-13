@@ -183,7 +183,7 @@ PROBES = {
 def _item(name="planted", irreducible=None) -> dict:
     """A serialised stated premise (`rules_data._stated`)."""
     return {"name": name, "statement": "s", "check": "", "consequence": [], "special_cases": [], "references": [],
-            "irreducible": irreducible}
+            "at": [], "reasons": [], "family": None, "convention": False, "irreducible": irreducible}
 
 
 def _declared_law(tokens=(0.5, 0.5)):
@@ -273,7 +273,7 @@ RULES_DATA = {
         (({"name": "n", "outcome": "derived"}, "d"),)),
     "tensor_engine.rules_data:_load_stated": guards(rules_data._load_stated, (_declared_law(), "s"), (
         ({**_item(), "check": None}, "s"), (_item(irreducible={"owner": "Nobody"}), "s"),
-        (_declared_law(None), "s"))),
+        (_declared_law(None), "s"), ({k: v for k, v in _item().items() if k != "family"}, "s"))),
     "tensor_engine.rules_data:_load_premises": guards(
         rules_data._load_premises, (json.loads(premised_json())["parameters"]["fc1.weight"], "p"),
         (({"premises": None}, "p"), ({"premises": [_item()]}, "p"))),

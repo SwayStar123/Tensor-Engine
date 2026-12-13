@@ -12,8 +12,8 @@ import torch
 from tensor_engine import (ADAM, SGD, DerivationError, Envelope, Mono, derive, derive_for, export_rules, load_rules,
                            parameterize)
 from tensor_engine.assumptions import DECAY_EQUILIBRIUM
-from tensor_engine.decay_reading import (DECAY_BOX, DECAY_FIXED_POINT, DECAY_HORIZON, DecayReading, DecayRun,
-                                         holds_at, readings, step_shares)
+from tensor_engine.decay_reading import (DECAY_BOX, DECAY_EDGE, DECAY_FIXED_POINT, DECAY_HORIZON, DecayReading,
+                                         DecayRun, holds_at, readings, step_shares)
 from tensor_engine.exponents import ONE, mono_min
 from tensor_engine.model_zoo.models import deep_transformer
 from tensor_engine.sde import Undetermined
@@ -171,6 +171,19 @@ def test_readings_round_trip_the_rules_data(run):
     raw = json.loads(json.dumps(export_rules(d, rules, optimizer=ADAM, base_sizes={"width": 16, "depth": 2},
                                              run=run)))
     assert load_rules(raw).rules == rules
+
+
+@pytest.mark.parametrize("run", RUNS)
+def test_a_reading_chosen_at_the_edge_rests_on_its_unit_sizes(run):
+    """`readings` places the edge between the horizon and fixed-point readings with ||W_0|| / U at 1 (`DECAY_EDGE`):
+    every decaying group's reading states it, and its rule rests on it, exported as such."""
+    assert DECAY_EDGE in readings("g", ONE, HALF, run, False)[3]
+    d = _derived("deep_alpha_half")
+    rules = parameterize(d, ADAM, run=run)
+    lazy = [name for name, r in rules.items() if r.step_share is not None and r.step_share != ONE]
+    assert lazy and all(DECAY_EDGE in rules[name].assumes for name in lazy)
+    raw = export_rules(d, rules, optimizer=ADAM, base_sizes={"width": 16, "depth": 2}, run=run)
+    assert all(DECAY_EDGE.name in [s["name"] for s in raw["parameters"][name]["rests_on"]] for name in lazy)
 
 
 def test_run_is_refused_beside_the_init_radius():
