@@ -50,4 +50,32 @@ lemma tendsto_of_fastRate {ν : ℕ → ℕ} {m : ℕ → ℝ≥0∞} (hν : Ten
     simpa [div_eq_mul_inv] using h3
   exact tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds hlim (fun _ => bot_le) hb
 
+
+/-- Under the width-region condition, every fixed power of 1 + γ is eventually at most ν. -/
+lemma region_subpoly {a b : ℕ → ℕ} (hν : Tendsto (fun j => min (a j) (b j)) atTop atTop)
+    (hr : Tendsto (fun j => regionRatio (a j) (b j)) atTop (𝓝 0)) (m : ℕ) :
+    ∀ᶠ j in atTop, (1 + √((a j : ℝ) / b j)) ^ m ≤ ((min (a j) (b j) : ℕ) : ℝ) := by
+  have h1 := hν.eventually_ge_atTop 2
+  have h2 := (tendsto_order.1 hr).2 (1 / ((m : ℝ) + 1)) (by positivity)
+  filter_upwards [h1, h2] with j hj1 hj2
+  have hν2 : (2 : ℝ) ≤ ((min (a j) (b j) : ℕ) : ℝ) := by exact_mod_cast hj1
+  have hlogν : 0 < Real.log ((min (a j) (b j) : ℕ) : ℝ) := Real.log_pos (by linarith)
+  set γ := √((a j : ℝ) / b j) with hγ
+  have hγ0 : 0 ≤ γ := Real.sqrt_nonneg _
+  have hpos : 0 < 1 + γ := by linarith
+  unfold regionRatio at hj2
+  rw [div_lt_iff₀ hlogν] at hj2
+  have hlog : (m : ℝ) * Real.log (1 + γ) ≤ Real.log ((min (a j) (b j) : ℕ) : ℝ) := by
+    have hl0 : 0 ≤ Real.log (1 + γ) := Real.log_nonneg (by linarith)
+    have : ((m : ℝ) + 1) * Real.log (1 + γ) < Real.log ((min (a j) (b j) : ℕ) : ℝ) := by
+      have h3 : Real.log (1 + γ) < 1 / ((m : ℝ) + 1) * Real.log ((min (a j) (b j) : ℕ) : ℝ) := hj2
+      calc ((m : ℝ) + 1) * Real.log (1 + γ) < ((m : ℝ) + 1) * (1 / ((m : ℝ) + 1) *
+            Real.log ((min (a j) (b j) : ℕ) : ℝ)) := mul_lt_mul_of_pos_left h3 (by positivity)
+        _ = _ := by field_simp
+    nlinarith
+  calc (1 + γ) ^ m = Real.exp ((m : ℝ) * Real.log (1 + γ)) := by
+        rw [Real.exp_nat_mul, Real.exp_log hpos]
+    _ ≤ Real.exp (Real.log ((min (a j) (b j) : ℕ) : ℝ)) := Real.exp_le_exp.2 hlog
+    _ = _ := Real.exp_log (by linarith)
+
 end TensorEngine.WidthRegion
