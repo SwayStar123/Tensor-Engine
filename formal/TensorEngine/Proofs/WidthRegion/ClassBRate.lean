@@ -146,6 +146,7 @@ lemma fib_real {Kf Q ρ ν b : ℝ} (t Nf : ℕ) (hKf : 0 ≤ Kf) (hQ : 0 ≤ Q)
   have hρ0 : 0 < ρ := by linarith
   have h1 : ν ^ (2 * (2 * t)) ≤ b ^ (2 * (2 * t)) := pow_le_pow_left₀ hν0.le hνb _
   have h2 : ν ^ (t + 1) ≤ ν ^ (2 * (2 * t)) := pow_le_pow_right₀ hν1 (by omega)
+  have hb0 : 0 < b := by linarith
   have hA : 0 ≤ Kf * Q ^ Nf := by positivity
   rw [mul_pow, ← mul_assoc, div_le_div_iff₀ (by positivity) (by positivity)]
   calc Kf * Q ^ Nf * ρ ^ Nf * ν ^ t ≤ Kf * Q ^ Nf * ν * ν ^ t :=
