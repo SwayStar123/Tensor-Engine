@@ -27,10 +27,14 @@ lemma card_zero_rows_le {k : ℕ} (G : Fin n → Fin k → ℝ) (c : Fin (2 * M)
     exact (Pi.basisFun ℝ (Fin n)).linearIndependent
   have hli : LinearIndependent ℝ (fun i : Z => (Pi.single (i : Fin n) 1 : Fin n → ℝ)) :=
     hb.comp _ Subtype.val_injective
-  have h1 : Fintype.card Z ≤ Module.finrank ℝ (Submodule.span ℝ (q '' (U : Set (Fin k)))) :=
-    sorry
+  have hli' : LinearIndependent ℝ (fun i : Z =>
+      (⟨Pi.single (i : Fin n) 1, hmem i i.2⟩ : Submodule.span ℝ (q '' (U : Set (Fin k))))) :=
+    LinearIndependent.of_comp (Submodule.span ℝ (q '' (U : Set (Fin k)))).subtype hli
+  have h1 := hli'.fintype_card_le_finrank
   have h2 : Module.finrank ℝ (Submodule.span ℝ (q '' (U : Set (Fin k)))) ≤ k := by
-    sorry
+    rw [← Finset.coe_image]
+    exact (finrank_span_finset_le_card _).trans
+      (card_image_le.trans ((card_le_univ U).trans (by simp)))
   simpa using h1.trans h2
 
 end TensorEngine.BorelFeedback
