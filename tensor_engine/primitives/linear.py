@@ -890,7 +890,7 @@ class Linear(BaseValue, InitRows, MatrixUse):
                                not selects, 0.0 if selects else sc.pair_correlation(x),
                                sc.coherence(op, x, g, None if selects else fan_in),
                                mean_sd=self._population(op, g, x, sc, k * factor * sigma, uses, fan_in, fresh),
-                               low_rank=True)
+                               low_rank=not selects)
         # independent zero-mean rows: entries independent along the output axes, whatever the input's; input axes it
         # carries (not summed) keep their correlation, not derived here
         carried = len(op.inputs[0].dims) > len(summed_side(op))

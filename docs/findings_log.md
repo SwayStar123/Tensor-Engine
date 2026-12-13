@@ -19,13 +19,15 @@ the rest, measured 0.481 and 0.390. Shipped: the chain's SGD 0.66 / 0.69 -> 0.99
 Adam 0.83 / 0.87 -> 1.03-1.06. The coherent part has rank below V, so a spectral or drawn step refuses it
 (`coherent_mean`: Muon read it as i.i.d. entries, 2.06 / 2.02). Through activations and the pool it is not derived:
 `TARGET_MEAN_INDEPENDENCE` is stated. Measured cross-use share there (SGD gradients, 80 / 40 seeds): relu `mlp(2)`
-17-51 % (one-hot inputs repeat across the 64 uses), zoo `gpt(2)` 0.3-7 % on weights, 5-18 % on biases and 51 % on
+17-51 % (one-hot inputs repeat across the 64 uses; its SGD gains read 0.65-1.09 of the measurement, 20 seeds), zoo `gpt(2)` 0.3-7 % on weights, 5-18 % on biases and 51 % on
 `ln_f` (whose SGD gain reads 0.47). A gradient coupled to its input (the pool's) refuses where the bound
 (K - 1) c E|z|^2 sqrt(kurt_z kurt_x) / E|g|^2 exceeds 5 % (softmax 1/2-Lipschitz, c = 1/4; `coupled_population`):
 0.33-0.70 at readout 0.05, under 5 % at 0.01. The same bound is 60-150 on the MLP and ~1500 on the GPT, so a uniform
-refusal would refuse both. Adam's W_z at 1.09-1.14 (readout 0.01) is its sign gain's E ||G||_1: W_z's coupled entries have
-kurtosis 6.0-6.7, and the law's scale mixture over-reads E|G| / sqrt(E G^2) by 9.5-10.6 % (SGD's E ||G||^2 within
-2 %). This answers findings 2026-11-14's open "0.92-0.96 on every variant".
+refusal would refuse both. The bound reads the engine's predicted kurtoses (the pool's logits 3, measured 4.98) and
+its Jacobian independence: conditional on both, not certified. Of Adam's W_z at 1.09-1.14 (readout 0.01) the sign
+gain's E ||G||_1 accounts for about 10 points: W_z's coupled entries have kurtosis 6.0-6.7, and the law's scale mixture
+over-reads E|G| / sqrt(E G^2) by 9.5-10.6 % (SGD's E ||G||^2 within 2 %). The rest is open; K = 3's 1.14 passes only
+on the inherited 12 % allowance plus k SE. This answers findings 2026-11-14's open "0.92-0.96 on every variant".
 
 ## 2026-12-12 — The interval box's lower corner rises to the attained change where the rows recur
 

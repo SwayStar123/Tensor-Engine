@@ -1006,7 +1006,8 @@ STEP = {
         sc_module.coupled_population, ("W", 0.0003, 9.0, 50.0),
         [("W", 0.0004, 9.0, 50.0), ("W", 0.0003, 16.0, 50.0), ("W", 0.0003, 9.0, 60.0)], FirstStepRefused),
     "tensor_engine.step_constants:coherent_mean": guards(               # a low-rank mean under a step not entrywise
-        sc_module.coherent_mean, ("W", 0.1, True, True), [("W", 0.1, True, False)], FirstStepRefused),
+        sc_module.coherent_mean, ("W", 0.1, True, True), [("W", 0.1, True, False)], FirstStepRefused)
+    + guards(sc_module.coherent_mean, ("W", 0.1, False, False), [("W", 0.1, True, False)], FirstStepRefused),
     "tensor_engine.step_constants:_total.<locals>.merged": guards(
         sc_module._total, ([Stat(1.0), Stat(1.0)],), [([Stat(1.0, loss_kernel=KERNEL), Stat(1.0)],)]),
     "tensor_engine.step_constants:_merged_along": guards(

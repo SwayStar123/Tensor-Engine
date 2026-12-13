@@ -298,7 +298,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     the overlap's two channel halves (C4); the loss gradient's target mean through activations and the pool (needs
     the input covariance's second moment there; lerp's and sink_softmax's `population_gradient` still read the
     isotropic sigma_J^2 linearisation, not `Population`; findings 2026-12-13); W_z's coupled gradient's entry kurtosis
-    (6.0-6.7: Adam over-reads its E ||G||_1 by ~10 %, inside an inherited 12 % allowance). Sinkhorn's first step is certified (`sinkhorn_moments`, P474) only at n = 4,
+    (6.0-6.7: about 10 points of Adam's W_z 1.09-1.14; the rest open, inside an inherited 12 % allowance). Sinkhorn's first step is certified (`sinkhorn_moments`, P474) only at n = 4,
     T ≥ 20, eps ≤ 1e-6, logit RMS ≤ 0.05; copied streams' column defect is an absolute bound read as a zero step under
     sub-damping degree ≥ 1 (`sinkhorn_defect`, refereed). Open: other n, larger RMS, both procedures' accept decisions
     in the verified core (`sinkhorn_defect` is Python arb). Open: score RMS > 48

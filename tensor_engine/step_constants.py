@@ -795,7 +795,8 @@ def coupled_population(name: str, ceiling: float, kurtosis: float, uses: float) 
     per unit loss gradient read as the engine reads it; with |m|^2 <= c |z|^2 (c = 1/4: the softmax is 1/2-Lipschitz;
     4 for 2 y) and a row's E|.|^4 / (E|.|^2)^2 at most its entries' kurtosis (Cauchy-Schwarz), E|m|^2|x|^2 <= c E|z|^2
     E|x|^2 sqrt(kurt_z kurt_x): ``ceiling`` is c E|z|^2 / E|g|^2, ``kurtosis`` kurt_z kurt_x. Refused where the bound
-    exceeds `ENCLOSURE_TOLERANCE`."""
+    exceeds `ENCLOSURE_TOLERANCE`. The kurtoses are the engine's predicted ones (the pool's logits read 3, measured
+    4.98) and the Jacobian's independence is the engine's reading: a bound conditional on both, not certified."""
     bound = (uses - 1) * ceiling * math.sqrt(kurtosis)
     if bound > ENCLOSURE_TOLERANCE:
         raise FirstStepRefused(f"{name}: a gradient coupled to its input whose loss gradient's target mean, summed "
@@ -809,7 +810,7 @@ def coherent_mean(name: str, spread: float, low_rank: bool, entrywise: bool) -> 
     refused there."""
     if spread and low_rank and not entrywise:
         raise FirstStepRefused(f"{name}: the loss gradient's target mean sums coherently over the uses into a matrix "
-                               "of rank below the classes', which a step that is not entrywise does not read")
+                               "of rank at most the classes', which a step that is not entrywise does not read")
 
 
 # the widest enclosure (relative: (high - low) / (high + low)) a first-step constant is read at the midpoint of: its
@@ -952,7 +953,7 @@ class StepContext:
     bounded: Mapping[str, Stated] = field(default_factory=dict)  # of those, sums over copies not identical: a bound
     token_probs: Sequence[float] | None = None          # unigram probabilities of a one-hot token input (None: uniform)
     loss_energy: float = 0.0                            # E |p - onehot|^2 of one use (`_loss_stat`'s energy)
-    population_share: float = 0.0                       # its target mean's share of it
+    target_mean: bool = False                           # its target mean is non-zero
     population_ceiling: float = 0.0                     # c E|z|^2 / E|g|^2 at the logits z (`coupled_population`)
     population_slope: float = 0.0                       # its target mean's slope in the logits (`Population`)
     loss_rows: int = 1                                  # the loss's rows, batch x its positions: the mean loss's divisor
@@ -1781,11 +1782,10 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
     loss_ms = raw / rows ** 2
     seed = loss_stat(sc.uses_of(logit_stat))
     sc.loss_energy = classes * raw
-    # the target mean's share: p - 1/V (E |p|^2 - 1/V of E |p - onehot|^2), 2 y (ms(y) of ms(y) + ms(t)); its slope in
-    # the logits: 2, or E[diag p - p p^T] = (1 - E |p|^2) / (V - 1) (I - 11^T / V) (Stein's lemma)
+    # the target mean's energy: p - 1/V (E |p|^2 - 1/V of E |p - onehot|^2), 2 y (ms(y)); its slope in the logits: 2, or E[diag p - p p^T] = (1 - E |p|^2) / (V - 1) (I - 11^T / V) (Stein's lemma)
     mse = sc.law == "mse"
     follow = logit_stat.rms ** 2 if mse else max(classes * raw - 1 + 1 / classes, 0.0)
-    sc.population_share = follow / (raw / 4 if mse else classes * raw) if raw else 0.0
+    sc.target_mean = follow > 0
     sc.population_ceiling = logit_stat.rms ** 2 / (raw / 4 if mse else 4 * raw) if raw else 0.0
     sc.population_slope = 2.0 if mse else (1 - follow - 1 / classes) / (classes - 1) if classes > 1 else 0.0
     centred = classes - (0 if mse else 1)
@@ -1843,7 +1843,7 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
                                           "(`Transform.first_step`)")
             transform = group["transform"]
             coherent_mean(op.param.name, law.mean_sd, law.low_rank, transform.entrywise)
-            if sc.population_share > 0 and not (law.mean or law.mean_sd):
+            if sc.target_mean and not (law.mean or law.mean_sd):
                 sc.state(TARGET_MEAN_INDEPENDENCE)
             jacobian = g.rms ** 2 * model.op_scale.get((op, layer), 1.0) ** 2 / loss_unit if loss_unit else 0.0
             if law.delta.coupled is not None:

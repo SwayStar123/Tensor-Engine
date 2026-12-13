@@ -827,22 +827,17 @@ BACKWARD_CLT_CONSTANT = Stated(
 
 TARGET_MEAN_INDEPENDENCE = Stated(
     "target mean independence",
-    "At random logits the loss gradient's target mean (p - 1/V; 2 y for a squared error) follows each use's input; "
-    "where its part coherent across the uses is not derived (`step_constants.Population`: Gaussian maps of a dense "
-    "input) a first-step gain reads the gradient as independent of its input (`step_constants`, assumption 2) and "
-    "drops it: measured 3.5-8% of a pool's maps' gradient energy at the default readout, 17-51% on a relu MLP, "
-    "0.3-51% on a small GPT (docs/findings_log.md 2026-12-13). A gradient coupled to its input refuses where a Cauchy-Schwarz bound on that "
-    "part exceeds 5% (`step_constants.coupled_population`).",
+    "Where the coherent sum over the uses of the loss gradient's target mean is not derived, a first-step gain drops "
+    "it, which reads 0.65-1.09 of the measured SGD gain on the relu MLP preset and 0.47 on a small GPT's final norm "
+    "gain, and a gradient coupled to its input refuses where a bound on it, conditional on the engine's predicted "
+    "kurtoses and its Jacobian-independence reading, exceeds 5%.",
 )
 
 TARGET_MEAN_COHERENCE = Stated(
     "target mean coherence",
-    "The loss gradient's target mean summed coherently over a map's uses (`step_constants.Population`): linear in the "
-    "logits through a Jacobian no input moves, of a Gaussian input given the weights (Stein's lemma), the softmax "
-    "Jacobian's mean given the weights read at its init average (1 - E|p|^2) / (V - 1) on the centred logits, and the "
-    "input covariance's and the Jacobian's second moments over independent Gaussian maps (Wick); a sign step reads "
-    "each entry as a Gaussian of the noise's and that part's variance (`step_constants.expected_l1`), not as the "
-    "uses' scale mixture.",
+    "The loss gradient's target mean summed over a map's uses is linear in the logits through a Jacobian no input "
+    "moves, with a Gaussian input, the softmax Jacobian's mean at its init average and Gaussian maps' second moments, "
+    "and a sign step reads each entry as a Gaussian of the noise's and that sum's variance.",
 )
 
 GAUSSIAN_BACKWARD_LAW = Stated(
