@@ -95,4 +95,45 @@ private lemma headMat_apply (n : ℕ) (z : Fin (n + 1) → ℝ) (j : Fin n) :
     exact Finset.sum_congr rfl fun x _ => mul_comm _ _
   rw [hA, hB]
 
+
+private lemma mHead_law (hn : 0 < n) :
+    (stdPi (n + 1)).map (mHead n) = gaussianReal 0 (1 / (n : ℝ)).toNNReal := by
+  have hn' : (n : ℝ) ≠ 0 := Nat.cast_ne_zero.2 hn.ne'
+  have h := TensorEngine.Programs.Stab.map_sum_gaussian (ι := Fin (n + 1))
+    (fun p => if p.val < n then 1 / (n : ℝ) else 0)
+  have hf : (fun z : Fin (n + 1) → ℝ => ∑ k, z k * (if k.val < n then 1 / (n : ℝ) else 0)) = mHead n := by
+    funext z
+    rw [Fin.sum_univ_castSucc]
+    simp only [mHead, Fin.coe_castSucc, Fin.is_lt, if_true, Fin.val_last, lt_self_iff_false, if_false,
+      mul_zero, add_zero, Finset.sum_div, one_div]
+    exact Finset.sum_congr rfl fun x _ => mul_comm _ _
+  have hs : ∑ k : Fin (n + 1), (if k.val < n then 1 / (n : ℝ) else 0) ^ 2 = 1 / (n : ℝ) := by
+    rw [Fin.sum_univ_castSucc]
+    simp
+    field_simp
+  rw [hf, hs] at h
+  exact h
+
+private lemma tauHead_law (hn : 0 < n) :
+    (stdPi (n + 1)).map (tauHead n) = gaussianReal 0 (1 / ((n : ℝ) * (n + 1))).toNNReal := by
+  have hn' : (n : ℝ) ≠ 0 := Nat.cast_ne_zero.2 hn.ne'
+  have h := TensorEngine.Programs.Stab.map_sum_gaussian (ι := Fin (n + 1))
+    (fun p => if p.val < n then 1 / ((n : ℝ) * (n + 1)) else -(1 / ((n : ℝ) + 1)))
+  have hf : (fun z : Fin (n + 1) → ℝ => ∑ k, z k *
+      (if k.val < n then 1 / ((n : ℝ) * (n + 1)) else -(1 / ((n : ℝ) + 1)))) = tauHead n := by
+    funext z
+    rw [Fin.sum_univ_castSucc]
+    simp only [tauHead, mHead, Fin.coe_castSucc, Fin.is_lt, if_true, Fin.val_last, lt_self_iff_false,
+      if_false, Nat.cast_add, Nat.cast_one]
+    rw [← Finset.sum_mul]
+    field_simp
+  have hs : ∑ k : Fin (n + 1), (if k.val < n then 1 / ((n : ℝ) * (n + 1)) else -(1 / ((n : ℝ) + 1))) ^ 2 =
+      1 / ((n : ℝ) * (n + 1)) := by
+    rw [Fin.sum_univ_castSucc]
+    simp
+    field_simp
+    ring
+  rw [hf, hs] at h
+  exact h
+
 end TensorEngine.WidthRegion
