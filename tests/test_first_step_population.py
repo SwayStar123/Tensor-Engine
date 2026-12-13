@@ -64,5 +64,5 @@ def test_the_gain_gate_catches_the_target_mean_read_independent(monkeypatch, opt
 
 def test_a_spectral_step_on_the_coherent_target_mean_is_refused():
     """Muon reads its draw's i.i.d. entries, not the coherent part's low rank (`coherent_mean`)."""
-    with pytest.raises(FirstStepRefused, match="rank below the classes'"):
+    with pytest.raises(FirstStepRefused, match="rank at most the classes'"):
         predict(_chain(2), MUON, BASE, {}, BATCH, SEQ)

@@ -698,7 +698,7 @@ class GradientLaw:
     # value); 0: none modelled
     mean: float = 0.0
     mean_sd: float = 0.0
-    # mean_sd is the target mean's coherent sum over the uses (`Population`), a matrix of rank below the classes', not
+    # mean_sd is the target mean's coherent sum over the uses (`Population`), a matrix of rank at most the classes', not
     # i.i.d. entries: read entrywise only (`coherent_mean`)
     low_rank: bool = False
     # the step context a first step read on the law's draw states `DRAWN_STEP` in (`_gradient_draw`; None: none)
