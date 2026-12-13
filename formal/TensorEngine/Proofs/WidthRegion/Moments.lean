@@ -64,11 +64,11 @@ lemma Qstar_sub_ge {d : ℕ} {x y : ℝ} (hy : 0 ≤ y) (hxy : y ≤ x) :
 lemma Qstar_abs_ge {d : ℕ} {x y : ℝ} (hx : 0 ≤ x) (hy : 0 ≤ y) :
     |x ^ d - y ^ d| ≤ |Qstar d x - Qstar d y| := by
   rcases le_total y x with h | h
-  · have := Qstar_sub_ge hy h
+  · have := Qstar_sub_ge (d := d) hy h
     have h0 : 0 ≤ x ^ d - y ^ d := sub_nonneg.2 (pow_le_pow_left₀ hy h d)
     rw [abs_of_nonneg h0, abs_of_nonneg (h0.trans this)]
     exact this
-  · have := Qstar_sub_ge hx h
+  · have := Qstar_sub_ge (d := d) hx h
     have h0 : 0 ≤ y ^ d - x ^ d := sub_nonneg.2 (pow_le_pow_left₀ hx h d)
     rw [abs_sub_comm, abs_sub_comm (Qstar d x), abs_of_nonneg h0, abs_of_nonneg (h0.trans this)]
     exact this
