@@ -1,6 +1,5 @@
 /- A rectangular transpose-reuse witness with arbitrary dimension sequences, including irrational limiting ratios. -/
 import TensorEngine.Proofs.Blocks.Witness
-import TensorEngine.Proofs.Programs.Univ.Markov
 
 open MeasureTheory ProbabilityTheory Filter Topology
 

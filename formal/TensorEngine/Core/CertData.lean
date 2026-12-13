@@ -13,25 +13,38 @@ namespace TensorEngine.Core.Cert
 
 open TensorEngine.Rules TensorEngine.Solver
 
+/-- The family controls what-if acceptance. Neither names nor prose determine it. -/
+structure Rejection where
+  family : String
+  text : String
+
+def Rejection.other (text : String) : Rejection := ⟨"other", text⟩
+def Rejection.prefixed (e : Rejection) (context : String) : Rejection := { e with text := context ++ e.text }
+instance : ToString Rejection := ⟨Rejection.text⟩
+
+abbrev Checked := Except Rejection
+
 /-- How the certificate justifies one row. -/
 inductive Why
   | rule (var : Nat) (calls : List Nat)   -- a term of a call's replay minus the variable `var` bounding it
   | require (calls : List Nat)            -- a call's `require_le(e, b)`: `e - b ≤ 0`
   | bound (var : Nat)                     -- the recipe's Θ(1) bound `var ≤ 0`
   | desideratum (family : String)        -- a recipe desideratum, rebuilt from one op's calls
-  | none (reason : String)                -- the certificate holds no justification (the reason the emitter gives)
+  | none (reason : Rejection)                -- the certificate holds no justification (the reason the emitter gives)
 
 /-- One op of the graph IR. -/
 structure GOp where
   ins : List String                       -- the tensors its rules read: its inputs, then its `reads` (`rules.operands`)
   encs : List String                      -- each input's declared encoding (`_`: none)
   out : String
-  stream : String                         -- the residual stream the op is part of ("": none)
+  stream : Option String                  -- the residual stream the op starts or updates
+  param : Option String                   -- decoded parameter name (the rule fields keep its token)
   factor : Option (Option Exp)            -- none: no factor; `some none`: a free one; `some (some e)`: fixed `e`
   budget : Exp                            -- how far below its natural scale its own change may be (`solve._own_budget`)
   unit : Bool                             -- its output is exactly unit at init (`Graph.unit_tensors`)
   mapped : Bool                           -- its parameter is read through a value-changing map (`Graph.fixed_inits`)
   split : Bool                            -- its forward reads are split (`solve.reads_own_row`, `solve._mean_parts`)
+  zero : Bool                             -- its output is exactly zero at init (onset.zero_at_init)
   draw : Bool                             -- its parameter is a sign-symmetric zero-mean draw (`sign_symmetric_draw`)
   psum : Bool                             -- every coordinate it sums over has a parameter axis (`rules.summed_links`)
   loss : Bool                             -- its output is a loss input (`Graph.loss_inputs`)
@@ -40,6 +53,7 @@ structure GOp where
   osum : Bool                             -- a bounded copy sum cuts its parameter's own gradient (likewise)
   live : Bool                             -- it passes its parameter a gradient (`gradient_reach`'s live uses)
   fields : Protocol.Fields
+deriving BEq
 
 structure Call where
   op : Nat
@@ -53,6 +67,7 @@ structure Cert where
   axis : String
   weights : Exp := []                     -- the ray's rate per scaling axis (`axis`; a named axis: itself at rate 1)
   order : List Nat                        -- the lex order of the unpinned solved variables (bound)
+  given : List (Nat × Rat) := []          -- exponents given to the derivation, not solved
   lp : Certificate
   calls : List Call
   whys : List Why
@@ -61,44 +76,23 @@ structure Cert where
   decided : List (String × String)        -- (premise, how): decided by the engine's Python, not stated
   xfs : List (String × Structure.Desc) := []  -- each parameter's transform descriptor (`xf`), by its `st` token
   whatIf : List String := []              -- the blocker families a what-if accepts (`accepts`, `acceptsDecided`)
+  streams : List Dependence.Carry := []    -- the repeated blocks and their local parameters
+  indep : List Bool := []                 -- per op, whether the core discharges the forward independence premises
   clt : List Bool := []                   -- per op, whether the core reads its sums CLT (`Coherence.decide`, `parse`)
-  updated : List String := []             -- the parameters whose update the core shows attained (`attainedUpdates`)
+  updated : List (String × List String) := []  -- parameter and attained gradient path premises
 
-/-- Families no what-if accepts: a refutation, a dual failure, a premise not stated, a pin (no chained certificate),
+/-- Families no what-if accepts: a refutation, a dual failure, a premise not stated, an unjustified pin,
     or an unclassified refusal. -/
 def refusedFamilies : List String := ["recipe row", "infeasible", "LP", "other", "unstated premise", "pinned"]
 
-/-- Whether a what-if (`cert-whatif`) names blocker `family` (`familyOf`); none does in the strict check. A refusal
-    family accepts the rows it refuses unchecked (a row no rule justifies: `frozen`, `unemitted`, `union piece`,
+/-- Whether a what-if (`cert-whatif`) names blocker `family`; none does in the strict check. A refusal
+    family accepts the rows it refuses unchecked (a row no rule justifies: `unemitted`, `union piece`,
     `relaxed desideratum`; a call that never replays: `noise channel`, `symbolic branch`), not just a premise. -/
 def Cert.accepts (c : Cert) (family : String) : Bool := !refusedFamilies.contains family && c.whatIf.contains family
 
 /-- `accepts`, or a what-if naming `decided`: every decision of the engine's Python (decided reads and call fields,
     attained updates, copy deviations). -/
 def Cert.acceptsDecided (c : Cert) (family : String) : Bool := c.accepts family || c.whatIf.contains "decided"
-
-/-- Whether `s` contains `part`. -/
-def has (s part : String) : Bool := (s.splitOn part).length > 1
-
-/-- The text of `s` after its first `pre`, up to the next `post`. -/
-def between (s pre post : String) : Option String :=
-  ((s.splitOn pre)[1]?).bind fun rest => (rest.splitOn post).head?
-
-/-- The blocker family of a rejection, as a what-if names it: a decided read or call field by its decider label or
-    key, a kind the rebuild refuses by its kind, else by what the checker refuses. -/
-def familyOf (why : String) : String :=
-  let table := [("frozen_reads", "frozen"), ("union piece", "union piece"), ("no rule emitted", "unemitted"),
-    ("desideratum relaxed", "relaxed desideratum"), ("pinned", "pinned"), ("compares an unknown", "symbolic branch"),
-    ("update as attained", "update attained"),
-    ("desideratum covers", "desideratum coverage"), ("copy deviations are decided", "copy deviations"),
-    ("exactly unit", "unit tensor"), ("forward reads are split", "split reads"),
-    ("negatively (the engine", "negative read"), ("noise channel", "noise channel"), ("not stated", "unstated premise"),
-    ("decided by the engine (", "decided premise"),
-    ("a row the recipe imposes", "recipe row"), ("x* violates", "infeasible"), ("LP certificate", "LP")]
-  if has why "decided by the engine: no core fact checker" then
-    ((between why " reads " " (").orElse fun _ => between why " sets " " (").getD "decided"
-  else if has why "whose rows the checker does not rebuild" then s!"kind {(between why "of kind " ",").getD "?"}"
-  else ((table.find? fun (part, _) => has why part).map (·.2)).getD "other"
 
 /-! ### Calls -/
 
@@ -158,7 +152,7 @@ def forwardRead (c : Cert) (x : Exp) (t : String) : Bool :=
 
 /-- The stream `t` is a view of, if any. -/
 def streamOf (c : Cert) (t : String) : Option String :=
-  (c.ops.find? (·.out == t)).bind fun g => if g.stream.isEmpty then Option.none else some g.stream
+  (c.ops.find? (·.out == t)).bind (·.stream)
 
 /-- Why the call's unknowns are not the graph's (`none`: each is a variable of the tensor or parameter it stands
     for). -/
@@ -173,12 +167,12 @@ def unboundKey (c : Cert) (g : GOp) (fn : String) (f : Protocol.Fields) : Except
       let ok := fun i => isVar c i (changeIn channel) t || (streamOf c t).any (isVar c i (streamChange channel))
       if !(single e).any ok then
         return some s!"the change of {t} is not its change variable in channel {channel}"
-  let pname := Protocol.str f "pname" "_"
   let keys := ["sigma", "mu", "grown"]
-  if pname == "_" then
+  match g.param with
+  | none =>
     if Protocol.str f "p" "0" != "0" || f.any (keys.contains ·.1) then
       return some "parameter scales on an op without one"
-  else
+  | some pname =>
     let own := fn == "forward" || channel == "shared"
     let expected := [("p", some "1"), ("sigma", slot c "sigma" pname),
       ("mu", if own then slot c "mu" pname else Option.none),
@@ -205,12 +199,10 @@ def Cert.xfOf (c : Cert) (n : String) : Option Structure.Desc := (c.xfs.reverse.
     value is the `ur` entry's). -/
 def Cert.coreRank (c : Cert) (n : String) : Bool := (c.xfOf n).any (·.rank != .exact)
 
-/-- What the init-coherence decision reads of op `g` (`Coherence.Node`). -/
-def GOp.node (g : GOp) : Coherence.Node :=
-  { ins := g.ins, out := g.out, draw := g.draw, psum := g.psum,
-    param := match Protocol.str g.fields "pname" "_" with
-      | "_" => none
-      | n => (Protocol.pctDecode n).toOption }
+/-- The op as read by both forward decisions. A zero-init parameter can grow even at a nonzero output. -/
+def GOp.node (g : GOp) (c : Cert) : Dependence.Node :=
+  { ins := g.ins, out := g.out, draw := g.draw, psum := g.psum, stream := g.stream, param := g.param,
+    zero := g.zero || g.param.any fun p => !c.vars.contains ("sigma", p) }
 
 /-- Whether the core decides op `j`'s init coherence: its sums CLT (`Core/Coherence.lean`). -/
 def Cert.coreCoherent (c : Cert) (j : Nat) : Bool := c.clt.getD j false
@@ -226,49 +218,57 @@ def Cert.floorPremised (c : Cert) (g : GOp) (f : Protocol.Fields) : Bool :=
 /-- The call's op and fields (`callFields`: its factor the graph's, its activation alignment the op's own entry, else
     the global setting); and whether the op has an own entry, its parameter an `xf` line and a rank the core decides,
     and its floored-divisor branch a stated premise. -/
-def fieldsOf (c : Cert) (k : Nat) (call : Call) : Except String (GOp × Protocol.Fields × Own) := do
-  let g ← (c.ops[call.op]?).elim (throw s!"no op {call.op}") pure
+def fieldsOf (c : Cert) (k : Nat) (call : Call) : Checked (GOp × Protocol.Fields × Own) := do
+  let g ← (c.ops[call.op]?).elim (throw (Rejection.other s!"no op {call.op}")) pure
   if let some (key, _) := call.fields.find? fun (key, _) => !callKeys.contains key then
-    throw s!"call {k} sets {key}, a field of its op"
+    throw (Rejection.other s!"call {k} sets {key}, a field of its op")
   if let some (key, _) := call.fields.find? fun (key, v) => !dollar.contains key && hasDollar v then
-    throw s!"call {k}: an unknown in {key}, which the linearity guard reads as known"
-  let some channel := call.fields.lookup "channel" | throw s!"call {k} names no channel"
+    throw (Rejection.other s!"call {k}: an unknown in {key}, which the linearity guard reads as known")
+  let some channel := call.fields.lookup "channel" | throw (Rejection.other s!"call {k} names no channel")
   if noiseChannels.contains channel then
-    throw s!"call {k} is in a noise channel: its assumptions (rules.noise_assumptions) are not rebuilt by the checker"
+    throw (Rejection.mk "noise channel"
+      s!"call {k} is in a noise channel: its assumptions (rules.noise_assumptions) are not rebuilt by the checker")
   let factor ← match g.factor with
     | Option.none => pure "_"
     | some (some e) => pure e.toStr
     | some Option.none => match (List.range c.vars.length).find? (isVar c · (· == "alpha") g.out) with
       | some i => pure s!"${i}:1"
-      | Option.none => throw s!"no multiplier variable of {g.out}"
+      | Option.none => throw (Rejection.other s!"no multiplier variable of {g.out}")
   let entries := (Protocol.str c.assume "aas" "-").splitOn "|"
   let own := entries.findSome? fun e => match e.splitOn ">" with
-    | [n, v] => if n == g.out then some v else Option.none
+    | [n, v] => if n == Protocol.str g.fields "oname" then some v else Option.none
     | _ => Option.none
-  let some global := c.assume.lookup "aa" | throw "the assumptions name no activation alignment (aa)"
+  let some global := c.assume.lookup "aa" | throw (Rejection.other "the assumptions name no activation alignment (aa)")
   let f := callFields c g call factor (own.getD global)
   let n := Protocol.str f "pname" "_"
   pure (g, f, { aa := own.isSome, xf := c.xfs.any (·.1 == n), rank := c.coreRank n,
                 coherent := c.coreCoherent call.op, floorPremised := c.floorPremised g f })
 
+/-- A regime read at an ordinary operand (none: the op's parameter). -/
+structure RegimeRead where
+  input : Option Nat
+  gain : Rat
+  what : String
+
 /-- A replayed call: its op, the channel of its terms (`forward` for a forward call), its terms and effects, the
     claims its taken branches read, whether every replay it ran stays in `Expr.substFrag`, whether every claim its
-    results rest on (`usedExpr`) is shown attained (`attainedAt`), whether it reads a regime, and the decided reads it
+    results rest on (`usedExpr`) is shown attained (`attainedAt`), the regime reads, and the decided reads it
     over-states (`over`, `Expr.overstated`). -/
 structure Replayed where
   op : Nat
   channel : String
-  terms : List Exp
+  terms : List (Exp × Exp)               -- the minimum of each pair (equal operands for an ordinary term)
   effects : Effects
   claims : List String
   frag : Bool
   attained : Bool
-  regimes : Bool
+  premises : List String                 -- premises of the selected attainment witnesses
+  regimes : List RegimeRead
   over : List String
   /-- An over-stated part was dropped (`Expr.dropOver`): its terms are a lower bound, not the change. -/
   dropped : Bool := false
 
-abbrev Replay := Except String Replayed
+abbrev Replay := Checked Replayed
 
 /-- The assumptions with each `xf` line's parameter at the core's structure, read over its `st` entry (`structureOf`:
     the last entry wins). -/
@@ -299,25 +299,35 @@ def termRow (axis : String) (t : Exp) (sub : Form) : Option Row :=
 def sameRow (r s : Row) : Bool :=
   r.bound == s.bound && (clean (r.form ++ s.form.map fun e => (e.1, -e.2))).isEmpty
 
+/-- The premises discharged at a use with a fresh draw and no zero upstream. -/
+def independentPremises : List String := ["random forward independence", "vanishing Z-dot"]
+
 /-- The (claim, premise) pairs `claims`, read by a call of op `op`, rest on: the table's (`Generated.rests`), and each
     per-op family's premise at the op (`Generated.restsAt`, and `Generated.readingsAt` for a rule reading no claim
     carries: `<family> at <op's output>`). -/
-def restsOn (c : Cert) (op : Nat) (claims : List String) : List (String × String) :=
+def claimRests (c : Cert) (op : Nat) (claims : List String) : List (String × String) :=
   let out := ((c.ops[op]?).map (·.out)).getD ""
   (Generated.rests.filter (claims.contains ·.1)) ++
     (Generated.restsAt ++ Generated.readingsAt).filterMap fun (claim, family) =>
       if claims.contains claim then some (claim, s!"{family} at {out}") else Option.none
 
+/-- Only the two forward premises can be discharged, and only at a use shown independent. -/
+def restsOn (c : Cert) (op : Nat) (claims : List String) : List (String × String) :=
+  (claimRests c op claims).filter fun (_, premise) =>
+    !(c.indep.getD op false && independentPremises.contains premise)
+
 /-- Why the (claim, premise) pairs a replay rests on are not all stated (`none`: they are). A premise the engine's
-    Python decided is not stated, even if also listed stated: the core has no checker for that decision yet. -/
-def unstated (c : Cert) (rests : List (String × String)) : Option String :=
+    Python decided is not stated, even if also listed stated, unless discharged at this use. -/
+def unstated (c : Cert) (rests : List (String × String)) : Option Rejection :=
   let missing := rests.find? fun (_, premise) => !c.stated.contains premise || (c.decided.lookup premise).isSome
   missing.map fun (claim, premise) =>
     match c.decided.lookup premise with
     | some how =>
       let also := if c.stated.contains premise then ", and listed stated" else ""
-      s!"{claim} rests on {premise}, decided by the engine ({how}){also}: no core fact checker"
-    | Option.none => s!"{claim} rests on {premise}, not stated"
+      let why := if independentPremises.contains premise then "not shown by the core at this use"
+        else "no core fact checker"
+      ⟨"decided premise", s!"{claim} rests on {premise}, decided by the engine ({how}){also}: {why}"⟩
+    | Option.none => ⟨"unstated premise", s!"{claim} rests on {premise}, not stated"⟩
 
 /-- The channels whose terms a variable of this kind bounds: `F` a forward scale, `D<c>` / `A<c>` a change in `c`, a
     stream's `Sprop` its init-map change, `S` its grown-map and own changes (`solve`'s stream rows). -/
@@ -333,12 +343,13 @@ def capped (kind : String) : Bool := !(channelsOf kind).isEmpty
 /-- The variable bounds a term of op `g`: of its output, or for a stream kind of its stream. -/
 def ownedBy (c : Cert) (g : GOp) (var : Nat) : Bool :=
   match c.vars[var]? with
-  | some (k, o) => if k == "Sprop" || k == "S" then !g.stream.isEmpty && o == g.stream else o == g.out
+  | some (k, o) => if k == "Sprop" || k == "S" then some o == g.stream else o == g.out
   | Option.none => false
 
 /-- The terms a replay puts in `channels`: its own when its channel is one, and what it emits to one. -/
-def inChannels (channels : List String) (r : Replayed) : List Exp :=
-  (if channels.contains r.channel then r.terms else []) ++ (r.effects.emits.filter (channels.contains ·.1)).map (·.2)
+def inChannels (channels : List String) (r : Replayed) : List (Exp × Exp) :=
+  (if channels.contains r.channel then r.terms else []) ++
+    (r.effects.emits.filter (channels.contains ·.1)).map fun (_, t) => (t, t)
 
 /-- Call `k`'s input changes, each `none` or a variable index. -/
 def changeVars (c : Cert) (k : Nat) : List (Option Nat) :=
@@ -366,23 +377,12 @@ def incomplete (c : Cert) (k : Nat) : Option String := do
   let left := ((changeVars c k).zip g.ins).find? fun (d, t) => d.isNone && (varOf c ("D" ++ channel) t).isSome
   left.map fun (_, t) => s!"call {k} leaves out the change of {t} in channel {channel}"
 
-/-- Call `k` reads each input's change as `solve._attained_change` does: at its attained part (`A<channel>`) where it
-    has one, else at its change bound (`D<channel>`, `_` where none). -/
-def attainedInputs (c : Cert) (channel : String) (k : Nat) : Bool :=
-  match c.calls[k]? with
-  | some call => match c.ops[call.op]? with
-    | some g => Protocol.str call.fields "channel" "shared" == channel && (changeVars c k).length == g.ins.length &&
-      ((changeVars c k).zip g.ins).all fun (d, t) =>
-        d == (varOf c ("A" ++ channel) t).orElse fun _ => varOf c ("D" ++ channel) t
-    | Option.none => false
-  | Option.none => false
-
-/-- Call `k` runs its parameter's update live (`mu` set) where the core does not show it attained (`updated`): in an
-    attained-change row, it reads the update as attained, which `solve.unattained_gradients` decides. -/
-def liveUpdate (c : Cert) (k : Nat) : Bool :=
-  (c.calls[k]?).any fun call => Protocol.str call.fields "mu" "_" != "_" &&
-    (c.ops[call.op]?).all fun g => (Protocol.pctDecode (Protocol.str g.fields "pname" "_")).toOption.all
-      (!c.updated.contains ·)
+/-- The selected gradient path for a live update, empty if the call reads none. -/
+def updatePath (c : Cert) (k : Nat) : Option (List String) := do
+  let call ← c.calls[k]?
+  if Protocol.str call.fields "mu" "_" == "_" then return []
+  let g ← c.ops[call.op]?
+  c.updated.lookup (← g.param)
 
 /-- Why a live update the core does not show attained is refused in an attained-change row in the strict check. -/
 def attainedUpdate : String :=
@@ -444,17 +444,54 @@ def why : List String → Except String Why
   | ["require", ks] => do pure (.require (← nats ks))
   | ["bound", v] => do pure (.bound (← nat v))
   | ["desideratum", family] => pure (.desideratum family)
-  | ["none", n] => do pure (.none (← Protocol.pctDecode n))
+  | ["none", tag, n] => do
+    let family ← match tag with
+      | "unemitted" => pure "unemitted"
+      | "union" => pure "union piece"
+      | "relaxed" => pure "relaxed desideratum"
+      | _ => throw s!"unknown rejection {tag}"
+    pure (.none ⟨family, ← Protocol.pctDecode n⟩)
   | ts => throw s!"bad justification {ts}"
 
+def names (s : String) : Except String (List String) :=
+  if s == "-" then pure [] else (s.splitOn ";").mapM Protocol.pctDecode
+
+/-- Compare the monomial slots of `Protocol.opInfo` and `Protocol.assumptions` modulo projection onto an axis.
+    Names, flags, exact-rank markers and the structure of lists must still match. -/
+def sameField (k v w : String) : Bool :=
+  let mono := fun (x y : String) => x == y ||
+    ((Protocol.parseMono x).toOption.isSome && (Protocol.parseMono y).toOption.isSome)
+  let parts := fun (sep : String) (cmp : String → String → Bool) (x y : String) =>
+    let xs := x.splitOn sep
+    let ys := y.splitOn sep
+    xs.length == ys.length && (xs.zip ys).all fun (a, b) => cmp a b
+  let dim := fun (x y : String) => match x.splitOn "~", y.splitOn "~" with
+    | [a, u], [b, t] => a == b && mono u t
+    | _, _ => false
+  let entry := fun (x y : String) => match x.splitOn ">", y.splitOn ">" with
+    | [a, u, s], [b, t, r] => k == "bm" && a == b && s == r && mono u t
+    | [a, u], [b, t] => a == b && match k with
+      | "ic" => parts ";" dim u t
+      | "ur" => u.startsWith "=" == t.startsWith "=" &&
+        mono (u.dropPrefix "=").toString (t.dropPrefix "=").toString
+      | "pr" | "ao" => mono u t
+      | _ => false
+    | _, _ => false
+  v == w || match k with
+    | "pr" | "ao" | "bm" | "ur" | "ic" => parts "|" entry v w
+    | "insizes" | "infeat" => parts ";" mono v w
+    | "pin" | "pout" | "over" | "outsize" | "positions" | "action_positions" | "backward_action_positions"
+    | "keys" | "queries" | "depth" | "size" | "top" | "rows" | "block" | "stack_depth" | "read_share"
+    | "mean_collision" | "hidden_diagonal" | "targets" | "kernel" | "group" | "support" | "support_over"
+    | "memory" | "defect" | "copy_axis_size" | "routed_output" | "prd" => mono v w
+    | _ => false
+
 /-- An `op` line's tokens: `in=a;b reads=c|- enc=e;_ out=t stream=s|- factor=_|free|<mono> budget=<mono>
-    unit=0|1 mapped=0|1 split=0|1 draw=0|1 psum=0|1 loss=0|1 sends=0;1|- csum=0|1 osum=0|1 live=0|1` and its op
+    unit=0|1 mapped=0|1 split=0|1 zero=0|1 draw=0|1 psum=0|1 loss=0|1 sends=0;1|- csum=0|1 osum=0|1 live=0|1` and its op
     fields, all free of unknowns; a `selects` field is dropped (`fieldsOf` decides it). -/
 def gop (tokens : List String) : Except String GOp := do
   let f := Protocol.parseFields tokens
   if let some (key, _) := f.find? (hasDollar ·.2) then throw s!"an unknown in the graph's field {key}"
-  let names (s : String) : Except String (List String) :=
-    if s == "-" then pure [] else (s.splitOn ";").mapM Protocol.pctDecode
   let budget ← Protocol.parseMono (Protocol.str f "budget" "1")
   let factor ← match Protocol.str f "factor" "_" with
     | "_" => pure Option.none
@@ -464,15 +501,19 @@ def gop (tokens : List String) : Except String GOp := do
          encs := ← names (Protocol.str f "enc" "-"),
          out := ← Protocol.pctDecode (Protocol.str f "out"),
          stream := ← match Protocol.str f "stream" "-" with
-           | "-" => pure ""
-           | s => Protocol.pctDecode s,
+           | "-" => pure none
+           | s => some <$> Protocol.pctDecode s,
+         param := ← match Protocol.str f "pname" "_" with
+           | "_" => pure none
+           | s => some <$> Protocol.pctDecode s,
          factor, budget, unit := Protocol.str f "unit" "0" == "1", mapped := Protocol.str f "mapped" "0" == "1",
          split := Protocol.str f "split" "0" == "1", draw := Protocol.str f "draw" "0" == "1",
+         zero := Protocol.str f "zero" "1" != "0",
          psum := Protocol.str f "psum" "0" == "1", loss := Protocol.str f "loss" "0" == "1",
          sends := (← names (Protocol.str f "sends" "-")).map (· == "1"), csum := Protocol.str f "csum" "0" == "1",
          osum := Protocol.str f "osum" "0" == "1", live := Protocol.str f "live" "0" == "1",
          fields := f.filter fun (k, _) => !["in", "reads", "enc", "out", "stream", "factor", "budget", "unit", "mapped",
-           "split", "draw", "psum", "loss", "sends", "csum", "osum", "live", "selects"].contains k }
+           "split", "zero", "draw", "psum", "loss", "sends", "csum", "osum", "live", "selects"].contains k }
 
 def line (c : Cert) (l : String) : Except String Cert := do
   match (l.splitOn " ").filter (!·.isEmpty) with
@@ -480,6 +521,10 @@ def line (c : Cert) (l : String) : Except String Cert := do
   | "op" :: i :: fs => do
     if (← nat i) != c.ops.length then throw s!"op {i} out of order"
     pure { c with graph := c.graph ++ [l], ops := c.ops ++ [← gop fs] }
+  | ["stream", start, output, own, block] => do
+    let carry : Dependence.Carry :=
+      ⟨← Protocol.pctDecode start, ← Protocol.pctDecode output, ← names own, ← names block⟩
+    pure { c with graph := c.graph ++ [l], streams := c.streams ++ [carry] }
   | ["var", i, k, o] => do
     if (← nat i) != c.vars.length then throw s!"variable {i} out of order"
     pure { c with graph := c.graph ++ [l], vars := c.vars ++ [(k, ← Protocol.pctDecode o)] }
@@ -487,6 +532,7 @@ def line (c : Cert) (l : String) : Except String Cert := do
   | ["axis", a, w] => pure { c with graph := c.graph ++ [l], axis := a, weights := ← Protocol.parseMono w }
   | ["order", ts] => pure { c with graph := c.graph ++ [l], order := ← nats ts }
   | ["row", b, f] => pure { c with lp.rows := c.lp.rows ++ [⟨← pairs f, ← rat b⟩] }
+  | ["given", i, q] => pure { c with graph := c.graph ++ [l], given := c.given ++ [(← nat i, ← rat q)] }
   | ["pin", i] => pure { c with graph := c.graph ++ [l], lp.pins := c.lp.pins ++ [← nat i] }
   | "point" :: qs => pure { c with lp.point := ← qs.mapM rat }
   | ["step", t, d] => pure { c with lp.steps := c.lp.steps ++ [⟨← nat t, ← pairs d⟩] }
@@ -509,13 +555,15 @@ def line (c : Cert) (l : String) : Except String Cert := do
   | ts => throw s!"bad certificate line {ts.take 3}"
 
 def parse (text : String) : Except String Cert := do
-  let empty : Cert := { graph := [], ops := [], vars := [], axis := "", order := [], lp := ⟨[], [], 0, [], [], [], [], [], []⟩,
+  let empty : Cert := { graph := [], ops := [], vars := [], axis := "", order := [],
+                        lp := ⟨[], [], 0, [], [], [], [], [], []⟩,
                         calls := [], whys := [], assume := [], stated := [], decided := [] }
   let c ← (text.splitOn "\n").foldlM line empty
   if c.whys.length != c.lp.rows.length then throw s!"{c.whys.length} justifications for {c.lp.rows.length} rows"
   let targets := c.lp.steps.map (·.target)
   if targets != c.order then throw "the steps are not the bound lex order"
   if let some t := (targets ++ c.lp.pins).find? (· ≥ c.vars.length) then throw s!"no variable {t}"
-  pure { c with lp.baseRowCount := c.lp.rows.length, clt := Coherence.decide (c.ops.map GOp.node) }
+  let (clt, indep) := Coherence.decide (c.ops.map (·.node c)) c.streams
+  pure { c with lp.baseRowCount := c.lp.rows.length, clt, indep }
 
 end TensorEngine.Core.Cert

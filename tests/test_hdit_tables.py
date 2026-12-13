@@ -5,6 +5,7 @@ import torch
 from tensor_engine.model_zoo.hdit import float32_linspace
 
 
+
 def scalar_linspace(start, end, steps):
     """torch's scalar float32 linspace kernel, element by element."""
     first, last = np.float32(start), np.float32(end)

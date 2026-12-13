@@ -51,9 +51,7 @@ section Inst
 variable {B d T : ℕ}
 
 lemma isW_fI (t b : ℕ) : IsW d (fI B d t b) := by unfold IsW fI; omega
-lemma isW_bI (t b : ℕ) : IsW d (bI B d t b) := by unfold IsW bI; omega
 lemma aMat_fI (t b : ℕ) : aMat B d T (fI B d t b) = 0 := by unfold aMat; rw [if_pos (isW_fI t b)]
-lemma aMat_bI (t b : ℕ) : aMat B d T (bI B d t b) = 0 := by unfold aMat; rw [if_pos (isW_bI t b)]
 /-- The first d + 1 instructions have their own matrices k + 1. -/
 lemma aMat_val_init {k : ℕ} (hk : k < d + 1) : (aMat B d T k : ℕ) = k + 1 := by
   unfold aMat
@@ -92,11 +90,6 @@ lemma sI_le_fI (t b : ℕ) : sI B d t ≤ fI B d t b := by unfold sI fI; omega
 lemma sI_mono {s t : ℕ} (h : s ≤ t) : sI B d s ≤ sI B d t := by
   unfold sI
   have := slot_mono (B := B) h
-  omega
-
-lemma fI_succ_le {r s b : ℕ} (hr : r ≤ s) (hb : b < B) : fI B d r b + 1 ≤ sI B d (s + 1) := by
-  unfold fI sI
-  have := slot_lt (B := B) (r := r) (t := s + 1) (b := b) (by omega) hb
   omega
 
 lemma bI_lt_sI {r s b : ℕ} (hr : r < s) (hb : b < B) : bI B d r b < sI B d s := by

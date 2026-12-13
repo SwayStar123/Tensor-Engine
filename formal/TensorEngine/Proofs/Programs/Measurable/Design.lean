@@ -162,13 +162,13 @@ lemma Design.oIn_eq {a b : ℕ} (h : cls mat tr a = cls mat tr b) : D.oIn a = D.
   rw [Design.oIn, Design.oIn, h]
 
 lemma Design.oOut_eq {a b : ℕ} (h : cls mat tr a = cls mat tr b) : D.oOut a = D.oOut b := by
-  rw [Design.oOut, Design.oOut, GenX.oppClass_eq_of_cls mat tr h]
+  rw [Design.oOut, Design.oOut, oppClass_eq_of_cls mat tr h]
 
 lemma Design.oIn_opp {t k : ℕ} (h : cls mat tr t = oppClass mat tr k) : D.oIn t = D.oOut k := by
   rw [Design.oIn, Design.oOut, h]
 
 lemma Design.oOut_opp {t k : ℕ} (h : cls mat tr t = oppClass mat tr k) : D.oOut t = D.oIn k := by
-  rw [Design.oOut, Design.oIn, ← GenX.opp_of_opp mat tr h]
+  rw [Design.oOut, Design.oIn, ← opp_of_opp mat tr h]
 
 variable {D}
 

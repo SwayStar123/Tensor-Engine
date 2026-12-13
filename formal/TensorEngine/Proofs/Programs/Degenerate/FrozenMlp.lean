@@ -5,7 +5,6 @@
    test functions of degree 1 and every moment (the outputs along training). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.Degenerate.FrozenStab
-import TensorEngine.Proofs.Programs.General.RowBasic
 import TensorEngine.Proofs.Programs.General.X.MlpTDefs
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology

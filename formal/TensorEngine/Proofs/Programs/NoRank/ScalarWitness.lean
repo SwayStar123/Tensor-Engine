@@ -1,7 +1,9 @@
 /- Witness for random initial scalars: one scalar used multiplicatively, x̃^k = θ (1 + g^0), m_k = θ (g^0)², read at
    θ_n = 1 + W_e₀ / log(n + 2) for the matrix entry e₀ = (0, 0, 0): unbounded, → 1 in probability only, and not
    almost surely constant at any width n ≥ 1. -/
-import TensorEngine.Proofs.Programs.Kernel
+import Mathlib.MeasureTheory.Order.Group.Lattice
+import TensorEngine.Proofs.Programs.PL
+import TensorEngine.Proofs.Programs.Plumbing
 import TensorEngine.Proofs.ProgramsAS.ScalarDefs
 
 open MeasureTheory ProbabilityTheory Filter Topology

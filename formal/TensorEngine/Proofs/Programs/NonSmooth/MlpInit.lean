@@ -10,6 +10,7 @@ import TensorEngine.Proofs.Core.MomentActs
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.ActLower.Gaussian
 import TensorEngine.Proofs.ElementwiseBasic
+import TensorEngine.Proofs.Programs.Gauss
 import TensorEngine.Proofs.Programs.NonSmooth.MlpDefs
 import TensorEngine.Proofs.Programs.NonSmooth.Reg
 

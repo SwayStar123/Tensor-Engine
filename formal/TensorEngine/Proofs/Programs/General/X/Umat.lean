@@ -1,4 +1,3 @@
-/- (copy for the abstract input map X, namespace `GenX`) -/
 /- General NETSOR⊤: one use of a matrix, seen on its unrevealed part U = Π_Y W Π_X. The answer is U q_k
    (forward) or Uᵀ q_k (transposed) (`ansStep_eq_ansU`), and afterwards the unrevealed part is U (I − q qᵀ) or
    (I − q qᵀ) U (`Umat_snoc`), which as a function of W is the unrevealed part of W (I − q qᵀ) or (I − q qᵀ) W

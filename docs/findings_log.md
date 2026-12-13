@@ -3,6 +3,94 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-12 — Attainment in derivation certificates
+
+The checker certified six steps on a graph whose only gradient path crossed a `spatial_transform`: it treated a
+claim-free backward return as attained, though cropping or padding can lose the gradient. It also omitted backward
+claims' premises and took exact claims as lower witnesses even where the attainment table ruled them out.
+All three cases are now refused. The same nine steps on the model zoo and dense Llama remain certified.
+
+## 2026-12-12 — Adam-moment steps are refused at beta2 at or below beta1 squared
+
+todo B1 C4 (transient_irrelevance): Adam at (0.9, 0.5) was observed to over-step by n^0.35 for ~ln n steps inside the staircase class. At a
+fixed step k the step is at most `adam_step_bound`'s B(b1, b2, k), free of width, so the class (fixed steps) is right
+and excluding the regime in `core.time_class` would be the wrong layer. The engine reads the entry O(1) at every step
+of a run. Uniformly in the step count that needs b1^2 < b2 (`adam_direction_bound` (a)) or b2 = 0 (then b1 = 0,
+|u| <= 1); at 0 < b2 <= b1^2 the bound grows like (b1/sqrt b2)^k (~k at equality). Bounds that do derive the regime
+(B(b1, b2, T) for T steps; `adam_horizon_bound` on the step clock, worst case e^((c2 - 2 c1)/2)) are width-free but
+exponential in the run's steps, above n^theta (the bound's exponent theta = ln(b1/sqrt b2) / ln(1/sqrt b2), 0.70 at (0.9, 0.5)) at every
+practical width: an O(1) whose constant hides the width dependence. So `check_betas` refuses it on rendered betas
+(the Adam family, Shampoo at total exponent 1/2, SOAP; stock groups by their class's transform) and the horizon route decides
+only at b1^2 < b2. Release models (default betas) unchanged.
+
+## 2026-12-12 — In the staircase class the box's peak is read by the run's upper readers, not by its coefficients
+
+Break-it of time-calculus stage 1b (drop #670's box inside `core.time_class`). Model C (u -> M -> RMSNorm -> V ->
+frozen w, hand scales) under Adam is in the class; the box-free aligned run reads M's step-2 gradient 1, the boxed one
+n^1/2, measured n^0.417 ± 0.049 (8 seeds, widths 2^6..2^11, shipped `EngineOptimizer`). Dropping the box removes the
+range rows' PEAK gradient and second moment and changes `gradient_rests` and `Orders.first`; mu and eps are
+unchanged. So the box stays and only `BOX_CORNER_PEAK` leaves the coefficients (`onset.interval_params`). Its
+lower edge's premises do not: on `h - h + n^-1/2 Z u` into a norm under Adam (in the class) Z's eps is sized at the
+read n^-1 that `NORMALISER_INIT_ROWS`' failing row premise puts at n^-1/2 (review).
+`INIT_KINK_DENSITY` (an under-read change, either direction) and `EPS_DAMPED_ONSET`'s attainment sources (earliest
+layer, placed reads, seeds, structure) are not transient and stay; its upper-mark source is already empty in the class.
+The collapse is about the engine's arithmetic: B1 C4's Adam beta2 < beta1^2 over-step is accepted and unstated (todo).
+## 2026-12-12 — Frozen reads, pins and forward independence need no Python in the certificates; still 9 of 355
+
+Every frozen row of the zoo and llama-dense is a norm reading its input's scale at 1, its cap: dropping a divisor read
+at its cap relaxes the true row at any true scale (`relax_implied`, `certified_maximal`), so it needs no chained
+certificate. A joint ray's pins are the per-axis solves' values (`chain_sound`); forward independence is a graph
+closure over the stream's layers (`Core/Dependence.lean`). Strict first blockers: frozen 44, pinned 36 and decided
+premise 54 all gone; certified 9, given inputs 2 (a multiplier fixed off its axes, counted apart); init coherence 200,
+unstated premise 81 (mostly `unbuilt change independence`, E1), desideratum coverage 56. Reviews found two holes in
+the earlier checker: a depth-tied weight's sum was read CLT (the one-layer closure missed the stream's feedback; only
+the split-read refusal hid it), and a listed row did not check a gain helper's premise (`equicorrelated_sum`).
+## 2026-12-12 — Blind wave P470's losses: one double count, one unlinked permute, and false gradient certificates
+
+Routed ε: the static gradient's sqrt(k/E) was cancelled by reading the schedule's noise at the member's own batch
+(#519). P180's referees (E^0) answered E -> infinity at a fixed batch, under one token per expert and step; P470's
+(E^-1/2) the dense regime its grid is in: both right. In the replica goldens 208 coefficient rows move, all experts
+powers of DeepSeek-V4.1's and Kimi K3's routed and router parameters (their stated lists were stale besides); the demos'
+Llama does not. GQA's ε was wrong at cd51f3cb64's parent and right at it (the case derived at both). The LoRA A rows' ε
+moved with the adapter lr (bisected to #484). Mamba-2's B/C sum over heads was read coherent because an einsum's permute
+could not tell its axes apart: it needs which axis is which, never how long (6f4ec5b8d). Checking certified reads
+against executed gradients then found some with an exactly zero gradient on master (todo, P470).
+
+## 2026-12-12 — an asserted duration exponent speaks of the gain the step transmits
+
+`TrainingScale.duration_exponent` fixes the tokens power of lr · gain / Δ. The engine used the filter's raw gain
+wherever the output or its damping read the first moment, also where the step does not transmit it: a step of grade p
+in the filtered first moment carries gain^p (sign, an exact polar factor, or a normalised momentum under a co-scaled
+eps: p = 0, nothing). On a heavy-ball polar step the two readings of one run disagreed by the gain (exact polar
+against Newton-Schulz with eps, same executed moments: matched powers -1 and 0). Now the emitted lr uses p · gain
+(`schedule_lr`); grade-1 steps (SGD, Adam, AdamW, hybrid Adam) are unchanged. In the same change: a damped first
+moment is sized at the step-scale filter's RMS, as the step is (declared responses on H^(1/4), H^(1/2) clocks and
+hybrid transforms damping their momentum; before, the mean was read); a run-long tail that may carry the filter's sum
+at some batch refuses (it passed where its order only tied in K); eps = 0 cannot be a dominant eps. Differential:
+723,912 schedules over 30 transforms against the previous code, every changed group derived by hand.
+## 2026-12-12 — The fixed-grid attention test's moved eps reading matches execution
+
+`test_fixed_grid_queries_attend_fixed_gathered_keys` executed with the engine's Adam parameterization (widths 16-256,
+3 seeds, 99.7% t bands over seeds). Every gradient carries the cross-entropy seed's width^-0.49 (2026-11-08; output
+gradient -0.490 +- 0.001, k likewise), so slopes are read relative to it. q init -1.09 +- 0.35 (claim -1), q step 20
+-0.57 +- 0.13 (claim -1/2); conv init -0.54 +- 0.48, step 30 -0.29 +- 0.22 (claim -1/2 at both; its eps n^-1 is the
+run's smallest reading, stated). Raw q init is -1.58 +- 0.36: the seed, not the reading.
+
+## 2026-12-12 — Channels-first index maps fixed at the root: positions are the layout's grid, row-major
+
+Cause: `spatial_pool` and `spatial_transform` read physical axis 1 (the channels) as positions; counts and the oracle
+read every axis neither an example axis nor a feature (`counts.position_axes`, now shared). Pool, crop, roll, nearest
+resize and spatial unfold relate grid positions; a window covers only where `spatial_pool.covers` proves it at every
+shape, never through a max (its backward reaches the argmax only). Only `reads` consumed them (extents and liveness
+unaffected). Pool conformance graph: the average's covering window floors its output (`_floors`), its reads become
+proven and W_in, W_avg, W_max drop `eps-damped onset`. Transform graph: `nearest`, read at every position under the
+old map though the crop drops its first row and column, now reads TOP. Traced frontend graphs (68 with these ops):
+max pools, non-covering pools, pads and strided unfolds lose proven reads, average pools and resizes gain them. One
+coefficient move: `test_fixed_grid_queries_attend_fixed_gathered_keys` (conv, AdaptiveAvgPool2d(7), attention), Adam
+eps of conv and q n^(-1/2) -> n^-1. The proven reads let the onset recurrence reach the init gradient below the
+trained one, and `solve.size_eps` sizes eps there (stated: `eps below the trained gradient`). Before, the step was
+undetermined and eps stayed at the trained reading. No derivation-grid graph has these ops.
+
 ## 2026-12-12 — Floor bound and norm's saturate are the core's; the next blocker is init coherence at attention scores
 
 A floored divisor's branch and an inexact `saturate` are over-statements: covered in monotone positions, never in a
@@ -622,6 +710,23 @@ misses by 2.6-8.9 SE, and the count that fits is a post-hoc approximation. The l
   c_norm's end), enc.0 kv_norm at 4.2e6x; with every premise confirmed no rule refuses at x8, x16, x32. The release
   harness confirms none, so `build` still refuses a width target there.
 
+## 2026-12-02 — A batch sum's global B was read at an expert's exposed batch
+
+The original schedule read a batch sum's global B at B E on the mean alone, losing the matched family.
+`seen_scale` (#737) applies the global B after exposure on both mean and noise, shared by the schedule and
+step moment. #519 converts both to the static gradient's units before matching. The global B still shifts
+SGD lr by B^-1 and Adam eps by B for dense and exposed parameters alike.
+
+## 2026-12-02 — DeepSeek-V4.1's router eps slopes sit below the experts' -1/2 (open)
+
+The experts-axis release rerun at #519's code clears the 16 routed eps / damped misses with no new failure (each
+measured slope unchanged; engine 0 -> -1/2). The 6 expert eps rows read -0.499 to -0.510 (se 0.004-0.005). The two
+router rows read -0.589 (dec) and -0.607 (enc) against -1/2 (se 0.010), and the enc router's damped row -0.581
+(se 0.014). All three pass inside the existing finite-size band (`SMALL_SIZES` = 0.25). No band was widened.
+- The MoE toy's router step-1 slope agrees: -0.536 [-0.583, -0.490]; its experts' read -0.52.
+- The exposure law is not the cause: it moves experts and routers alike, and the experts' rows match.
+- The cause of the finite-range offset remains open. These passing rows need no `known_misses` entry.
+
 ## 2026-12-01 — A depth read's P_eff lies between 1 and uses x (sources - 1), behind its normaliser
 
 Two blind derivations and an external one (Codex) agree (todo O31). The rows behind a read's normaliser see
@@ -906,6 +1011,33 @@ premises. An optimizer reading the same (another name, Lion) still renders, with
 - **Rules loaded from JSON** (`load_rules`) carry no descriptor, so `param_groups` cannot check them; `derive()` without
   an optimizer records none and `parameterize` sizes it for its own (by design).
 - **A builder that ignores its first argument** (the same model at every width) is not detected.
+
+## 2026-11-30 — A routed parameter's schedule double-counted its exposure in gradient units
+
+`sde.schedule` derives a routed parameter per selected token (batch B E, tokens D E: per-step RMS sigma (B E)^-1/2), but
+the static rule's gradient already sums its B E terms over B, independently (`weight_gradient`: sigma E^1/2 B^-1/2).
+Composing the two counted E^-1/2 twice: the emitted Adam eps came out flat in N (E = k/N) while sqrt(v) falls as
+N^-1/2, and SGD lr and decay were off by the dual E^1/2. Release check (#513): 16 eps / damped misses on DeepSeek-V4.1's
+routed w_gate / w_up / w_down / router along experts (engine 0, measured -0.48 to -0.61).
+- Theory: step 1 and steady noise-dominated training both give sqrt(v) ~ E^1/2 B^-1/2, as does the iso-horizon mean
+  E A(D E). For fixed displacement and token noise, the matched schedule in the rule's units is dense at (B, D).
+- `seen_scale` converts A and sigma before deriving the response and matching duration. Declared responses already
+  have global rule units. `precision.range` and `compounding` use the same conversion (`step_root_moment`).
+- An unmatched duration power or a varying displacement or noise can still move lr. For example, Delta ~ D^-1/2
+  contributes E^-1/2 even at matched duration.
+- The conversion is gated on the trained weight gradient (`exposure_unit_errors`). A coherent sum of selected
+  terms (P_eff below uses k/N, E[g^2] ~ sigma^2 (E + P E^2) / B) blocks a derived response. A declared response
+  still determines lr, decay and diffusion. Co-scaled eps and step RMS need the conversion when their gradient
+  degree is nonzero. DeepSeek-V4.1's 8 routed uses read the routed P_eff (uses = positions), the
+  independent branch at every count.
+- Open evidence against late-training transfer (MoE toy, 10 seeds): late in a 2000-step run sqrt(v) falls faster
+  than N^-1/2 (w_up -0.92, w_down -0.74; step 1 -0.52), so eps / sqrt(v) still grows as about N^0.42 and N^0.24.
+  - Not learned imbalance: a frozen router gives the same slopes.
+  - Not a coherent mean: the gate reads independent, and the late mean / RMS (0.09) is flat in N. A centred
+    covariance between a sequence's selected tokens is untested as the cause.
+  - Likely an N-dependent trajectory: the unrouted embedding's sqrt(v) also falls late, N^-0.29 (frozen: -0.33).
+  - The schedule states sigma fixed along the scaled axes.
+- Supersedes the 2026-10-22 reading "only the moments and hence lr, eps and weight decay move".
 
 ## 2026-11-29 — The n-gram gate derives: its copy deviation is the init CLT scale, as #509 reads it
 

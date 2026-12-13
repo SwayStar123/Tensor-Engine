@@ -480,13 +480,11 @@ class BroadcastMean:
     carried: bool = field(default=False, compare=False)
 
 
-def attained_divisors(names) -> Stated:
-    """Forward scales read negatively whose claimed upper bound is not known to be attained (`solve.build`); ``names``
-    in graph order."""
-    return Stated("attained divisors",
-                  "Rules divide by these forward scales, which rest on a claim whose bound is not shown attained: they "
-                  "are read as attained; where one is below its bound, the quotient is larger than derived.",
-                  at=tuple(names))
+def attained_divisors(name: str) -> Stated:
+    """The forward scale of one divisor whose upper bound is not known to be attained (`solve.build`)."""
+    return per_op("attained divisors", name,
+                  "Rules divide by these forward scales, read as attained. Their bound is not shown attained; below "
+                  "it, the quotient is larger than derived.", ())
 
 
 def _sites(pairs) -> dict:
@@ -802,16 +800,16 @@ RANDOM_BACKWARD_INDEPENDENCE = Stated(
     "random backward independence",
     "The backward product W0^T g of a random init matrix at init is read at its CLT size over fan-out "
     "(claims.LINEAR_BACKWARD_RANDOM): the Z-dot term from g's dependence on W0 neither cancels the CLT term nor "
-    "exceeds it by more than a constant (their sums: `summed backward noncancellation`). Lean bounds each transposed "
-    "vector, with probability >= 1 - delta, within [1 - eps, 1 + rho + eps] of the CLT size (rho = fan_out / fan_in of "
-    "the certified block, d_w its input width) only under claims.TRANSPOSE_EVENT_PROGRAM's ordering (one pass: not "
-    "across steps, a tied embedding or checkpointing) and width condition d_w >= 64 (1 + rho) (cap ln 9 + ln(4 |Wc| / "
-    "delta)) / eps^2 (|Wc| certified matrices; cap: W0's matrix-vector uses per direction, batch x seq at least), so "
-    "at least 64 ln 9 (1 + rho) cap / eps^2, unsatisfiable at realistic widths; reading the engine's pass as such a "
-    "program is not formalised. A fan ratio growing with width has only the operator-norm upper bound "
-    "(claims.PROPAGATION_SPLIT). Out of order a square W0 can cancel it or exceed 1 + rho (on paper; measured: "
-    "tests/test_transpose_bounds.py, tests/test_backward_chronology.py). Stated where `backward_scale` does not "
-    "certify its source at one snapshot (Q = its per-step uses), in any order; where it does, only the coefficient "
+    "exceeds it by more than a constant (their sums: `summed backward noncancellation`). Lean bounds each "
+    "transposed vector, with probability >= 1 - delta, within [1 - eps, 1 + rho + eps] of the CLT size (rho = "
+    "fan_out / fan_in of the certified block, d_w its input width) only under claims.TRANSPOSE_EVENT_PROGRAM's "
+    "ordering (one pass: not across steps, a tied embedding or checkpointing) and width condition d_w >= 64 (1 + rho) "
+    "(cap ln 9 + ln(4 |Wc| / delta)) / eps^2 (|Wc| certified matrices; cap: W0's matrix-vector uses per direction, "
+    "batch x seq at least), so at least 64 ln 9 (1 + rho) cap / eps^2, unsatisfiable at realistic widths; reading the "
+    "engine's pass as such a program is not formalised. A fan ratio growing with width has only the operator-norm "
+    "upper bound (claims.PROPAGATION_SPLIT). Out of order a square W0 can cancel it or exceed 1 + rho (on paper; "
+    "measured: tests/test_transpose_bounds.py, docs/findings_log.md 2026-11-10). Stated where `backward_scale` does "
+    "not certify its source at one snapshot (Q = its per-step uses), in any order; where it does, only the coefficient "
     "(`product scale coefficient`). At training gradient scale: `trained random backward independence`.",
     special_cases=("netsor_transpose_master_theorem", "netsor_transpose_zdot", "propagation_zdot",
                    "transpose_sandwich_limit", "transpose_event_program"),
@@ -821,10 +819,10 @@ RANDOM_BACKWARD_INDEPENDENCE = Stated(
 
 BACKWARD_CLT_CONSTANT = Stated(
     "backward CLT constant",
-    "At init a random linear map's transposed read has mean square exactly k^2 sigma^2 fan-out ms(g), not merely "
-    "within a constant (`Linear.first_step`). Measured, not proved (`tests/test_backward_chronology.py`): the ratio to "
-    "this CLT value exceeds 1 for the ordered tanh head, and the identity head's chi^2_{m + n - 1} law puts it at 1 + "
-    "rho in the width limit; the exponent-level init reading does not imply equality.",
+    "At init a random linear map's transposed read has mean square exactly k^2 sigma^2 fan-out ms(g), "
+    "not merely within a constant (`Linear.first_step`). Measured, not proved (docs/findings_log.md 2026-11-10): "
+    "the ratio to this CLT value exceeds 1 for the ordered tanh head, and the identity head's chi^2_{m + n - 1} law "
+    "puts it at 1 + rho in the width limit; the exponent-level init reading does not imply equality.",
 )
 
 GAUSSIAN_BACKWARD_LAW = Stated(
@@ -867,6 +865,7 @@ UNCORRELATED_COPY_GRADIENTS = Stated(
     "outputs), which this premise takes to hold. Identical copies are derived coherent, K^2 s^2 (the Cauchy-Schwarz "
     "bound, attained), and do not rest on it; separated ones no readout reads are read coherent, a stated upper bound "
     "(an expand's), or with their mean (a broadcast parameter's).",
+    # These gradient readings need the premise only for a growing sum (Under.over, claims.core.read_under).
     consequence=("broadcast_backward_sum", "gain_param_gradient", "convex_mean_plus_noise",
                  "grouped_member_sum"),
 )
@@ -2538,31 +2537,20 @@ class SpectralProbe:
 # parameterization unique?"). This order does not define a priority or minimize violations.
 DESIDERATA = ("non_lazy", "nondegenerate")
 
-def desideratum_members(open_members, failed) -> dict[str, tuple[str, ...]]:
-    """`Stated.at` and `Stated.reasons` of a desideratum: its members, (name, how it is read or None) pairs, not shown
-    to hold (open, `solve._decide_desiderata`), then those the derived point violates (failed), each labelled."""
-    labelled = [(member, status) for members, status in ((open_members, "open"), (failed, "failed"))
-                for member in sorted(members, key=lambda m: (m[0], m[1] or ""))]
-    return {"at": tuple(dict.fromkeys(name for (name, _), _ in labelled)),
-            "reasons": tuple(f"{name}: {status}" + (f" ({why})" if why else "") for (name, why), status in labelled)}
+def nondegenerate_read(tensor: str, op: str, index: int | None, what: str) -> Stated:
+    """One enforced read (`solve._decide_desiderata`), named by its slot and role, not just its tensor (the core's
+    member premise, `Core/Cert.lean`'s `regimePremise`)."""
+    from .rulecheck_fields import token
+    slot = "parameter" if index is None else f"input {index}"
+    premise = per_op("nondegenerate read", f"{token(tensor)} ({slot}, {token(what)}) at {op}",
+                     "Each listed read has trained scale Theta(1) after the gain at its op; not derived here.", ())
+    return replace(premise, at=(tensor,), reasons=(f"{tensor}: {slot} ({what}) at {op}",))
 
 
-def nondegenerate_reads(open_reads, failed) -> Stated:
-    """Enforced reads not shown nondegenerate (open: `solve._decide_desiderata`) or found vanishing (failed); an op's
-    own O(1) scale: `rules._regime`. Not derived."""
-    return Stated(
-        "nondegenerate reads",
-        "Each input an op reads against an order-1 scale of its own (an activation's knee, a softmax's temperature, a "
-        "norm's eps) has trained scale of order 1, so the op is not linearised in training; not derived here.",
-        **desideratum_members(open_reads, failed))
-
-
-def non_lazy_tensors(open_names, failed) -> Stated:
-    """Tensors not shown non-lazy (open: `solve._decide_desiderata`) or `Derivation.lazy` (failed). Not derived."""
-    return Stated(
-        "non-lazy tensors",
-        "Each tensor changes under its own parameters' updates at least as much as its init scale (the layer is not "
-        "linear in its parameters); not derived here.", **desideratum_members(open_names, failed))
+def non_lazy_tensor(tensor: str) -> Stated:
+    return per_op("non-lazy tensor", tensor,
+                  "Each listed tensor changes under its own parameters' updates at least as much as its budget "
+                  "requires; not derived here.", ())
 
 
 @dataclass(frozen=True)

@@ -53,6 +53,7 @@ from tests.cached import cache
 from tests.vardim_stats import (D, DISCRIMINATION, INVERTED, PARTICLES, SEEDS, SQUARE, Statistic, bonferroni_quantile,
                                 covariance)
 
+
 NODES, DELTA_NODES = 24, 48
 QUADRATURE_ERROR = 1e-6
 RHO = {False: math.sqrt(2), True: 1.0}

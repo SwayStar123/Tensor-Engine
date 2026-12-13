@@ -3,8 +3,8 @@
    empirical moment (1/n) Σ_i ‖g_i‖^(8D) is at most n (so every row is at most n^δ, δ = 1/(4D), (21)), the moments
    are within 1 of their limits, and the statistic within ε/2 of its limit; its complement has probability → 0
    (`NoRank.master_of_momBdd`, `opNormBoundC_eight`). Off it, `ExecStable` moves the statistic by at most
-   C n^(δD) / √n = C n^(−1/4) on the Euclidean n^δ-neighbourhood, and `cvI_invSq_of_typical` concludes (24), (4)–(5):
-   bad events O(n⁻²), hence a.s. under every coupling of the widths. -/
+   C n^(δD) / √n = C n^(−1/4) on the Euclidean n^δ-neighbourhood, and `cvI_of_typical` concludes (24), (4)–(5):
+   bad events in every rate ideal, hence a.s. under every coupling of the widths. -/
 import Mathlib.Probability.ProductMeasure
 import TensorEngine.Proofs.Programs.NoRank.Master
 import TensorEngine.Proofs.ProgramsAS.Concentrate
@@ -63,18 +63,19 @@ variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) 
 local notation "G" => gvarsT mat tr (xM σ φ ψ)
 
 /-- **From convergence in probability to complete convergence** (P68 (20)–(24)): a statistic of the executed
-program that is stable in the sense of `ExecStable` and converges in probability has bad events O(n⁻²), given
+program that is stable in the sense of `ExecStable` and converges in probability has bad events in every rate ideal, given
 bounded empirical moments. -/
-theorem cvI_of_stable (hφ : JointPL φ) (hψ : JointPL ψ) (K : ℕ)
+theorem cvI_of_stable {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s)
+    (hφ : JointPL φ) (hψ : JointPL ψ) (K : ℕ)
     (hB : Programs.NoRank.MomBdd (fun n Ws => G n K Ws)) {T : ∀ n, (Idx M n → ℝ) → ℝ} {t : ℝ}
     (hst : ∃ (C : ℝ) (D : ℕ), 1 ≤ C ∧ 1 ≤ D ∧ ∀ (n : ℕ) (R : ℝ) (W V : Idx M n → ℝ), 1 ≤ R → R ≤ √n →
       √(∑ e, (V e - W e) ^ 2) ≤ R → RefBdd mat tr σ φ ψ n K W R → |T n V - T n W| ≤ C * R ^ D / √n)
-    (hT : CvP (fun n => matsLaw M n) T t) : CvI InvSqRate (fun n => matsLaw M n) T t := by
+    (hT : CvP (fun n => matsLaw M n) T t) : CvI I (fun n => matsLaw M n) T t := by
   obtain ⟨C, D, hC, hD, hs⟩ := hst
   have hmom := (Programs.NoRank.master_of_momBdd mat tr σ φ ψ hφ hψ K hB).2
   set δ : ℝ := 1 / (4 * D)
   have hδ : 0 < δ := by positivity
-  refine cvI_invSq_of_typical hδ fun ε hε => ?_
+  refine cvI_of_typical hI hδ fun ε hε => ?_
   set q := 8 * D
   set Y : ∀ n, (Idx M n → ℝ) → ℝ := fun n W => (∑ i, ‖G n K W i‖ ^ q) / n
   set B : ∀ n, Set (Idx M n → ℝ) := fun n =>
@@ -171,24 +172,25 @@ theorem jointAvg_cvp (hφ : JointPL φ) (hψ : JointPL ψ) (K : ℕ)
 
 /-- **NETSOR⊤+ master theorem, complete convergence, no rank hypothesis** (P68 (4)–(5), (24)): given bounded empirical
 moments, every pseudo-Lipschitz average of the executed rows, every average of a jointly pseudo-Lipschitz function
-of (moments m_<K, row) and every moment m_b, b ≤ K, has bad events O(n⁻²). -/
-theorem master_complete_of_momBdd (hφ : JointPL φ) (hψ : JointPL ψ) (K : ℕ)
+of (moments m_<K, row) and every moment m_b, b ≤ K, has bad events in every rate ideal. -/
+theorem master_complete_of_momBdd {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s)
+    (hφ : JointPL φ) (hψ : JointPL ψ) (K : ℕ)
     (hB : Programs.NoRank.MomBdd (fun n Ws => G n K Ws)) :
     (∀ (f : (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ), PseudoLipschitz f L p →
-      CvI InvSqRate (fun n => matsLaw M n) (fun n Ws => (∑ i, f (G n K Ws i)) / n)
+      CvI I (fun n => matsLaw M n) (fun n Ws => (∑ i, f (G n K Ws i)) / n)
         (∫ ξ, f (zG mat tr σ φ K (thetaStarG mat tr σ φ ψ K K) ξ) ∂(stdPi K))) ∧
     (∀ (h : (Fin K → ℝ) → (Fin K → ℝ) → ℝ) (L : ℝ) (p : ℕ),
       PseudoLipschitz (fun v : Fin (K + K) → ℝ => h (fun b => v (Fin.castAdd K b)) (fun c => v (Fin.natAdd K c))) L p →
-      CvI InvSqRate (fun n => matsLaw M n) (fun n Ws => (∑ i, h (momV ψ (G n K Ws)) (G n K Ws i)) / n)
+      CvI I (fun n => matsLaw M n) (fun n Ws => (∑ i, h (momV ψ (G n K Ws)) (G n K Ws i)) / n)
         (∫ ξ, h (fun c => momStar mat tr σ φ ψ K c) (zG mat tr σ φ K (thetaStarG mat tr σ φ ψ K K) ξ) ∂(stdPi K))) ∧
-    ∀ b ≤ K, CvI InvSqRate (fun n => matsLaw M n) (fun n Ws => momF ψ (G n K Ws) b) (momStar mat tr σ φ ψ K b) := by
+    ∀ b ≤ K, CvI I (fun n => matsLaw M n) (fun n Ws => momF ψ (G n K Ws) b) (momStar mat tr σ φ ψ K b) := by
   have hm := Programs.NoRank.master_of_momBdd mat tr σ φ ψ hφ hψ K hB
   refine ⟨fun f L p hf => ?_, fun h L p hh => ?_, fun b hb => ?_⟩
-  · exact cvI_of_stable mat tr σ φ ψ hφ hψ K hB (avg_stable mat tr σ φ ψ hφ hψ K hf) (hm.1 p f L hf)
-  · exact cvI_of_stable mat tr σ φ ψ hφ hψ K hB
+  · exact cvI_of_stable mat tr σ φ ψ hI hφ hψ K hB (avg_stable mat tr σ φ ψ hφ hψ K hf) (hm.1 p f L hf)
+  · exact cvI_of_stable mat tr σ φ ψ hI hφ hψ K hB
       (avgJ_stable mat tr σ φ ψ hφ hψ K (abs_nonneg L) (Programs.NoRank.jointPL_bound hh))
       (jointAvg_cvp mat tr σ φ ψ hφ hψ K hB hh)
-  · exact cvI_of_stable mat tr σ φ ψ hφ hψ K hB (mom_stable mat tr σ φ ψ hφ hψ hb) (hm.2 b hb)
+  · exact cvI_of_stable mat tr σ φ ψ hI hφ hψ K hB (mom_stable mat tr σ φ ψ hφ hψ hb) (hm.2 b hb)
 
 /-- **The same almost surely, under every coupling of the widths.** -/
 theorem master_as_of_momBdd (hφ : JointPL φ) (hψ : JointPL ψ) (K : ℕ)
@@ -204,7 +206,7 @@ theorem master_as_of_momBdd (hφ : JointPL φ) (hψ : JointPL ψ) (K : ℕ)
         (𝓝 (∫ ξ, h (fun c => momStar mat tr σ φ ψ K c)
           (zG mat tr σ φ K (thetaStarG mat tr σ φ ψ K K) ξ) ∂(stdPi K)))) ∧
     ∀ᵐ ω ∂P, ∀ b ≤ K, Tendsto (fun n => momF ψ (G n K (W n ω)) b) atTop (𝓝 (momStar mat tr σ φ ψ K b)) := by
-  have h := master_complete_of_momBdd mat tr σ φ ψ hφ hψ K hB
+  have h := master_complete_of_momBdd mat tr σ φ ψ rateIdeal_invSqRate hφ hψ K hB
   exact ⟨fun f L p hf => ae_tendsto_of_invSq (h.1 f L p hf) P W hW hlaw,
     fun g L p hg => ae_tendsto_of_invSq (h.2.1 g L p hg) P W hW hlaw,
     ae_all_tendsto_of_invSq (X := fun b n Ws => momF ψ (G n K Ws) b) h.2.2 P W hW hlaw⟩

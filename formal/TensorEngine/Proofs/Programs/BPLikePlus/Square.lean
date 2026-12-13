@@ -263,7 +263,7 @@ theorem opposite_output_input_zero (ro : Fin d → Bool) (hμ : ∀ i, ro i = tr
     (∑ j, gvarsV mat tr σ φ ψ n q.1 K q.2 j i *
       inpV σ φ ψ q.1 (gvarsV mat tr σ φ ψ n q.1 k q.2) j) / n
   -- The full joint test computes the executed mixed statistic at every width.
-  have hrate := (ProgramsAS.iv_master_complete mat tr σ μ S K hφ hψ).2.1 f Lf pf hfpl
+  have hrate := (ProgramsAS.iv_master_complete mat tr σ μ S K Rate.rateIdeal_invSqRate hφ hψ).2.1 f Lf pf hfpl
   have hcv : CvP (fun n => ivLaw M n μ S) avg c := by
     refine CvP.congr (fun n q => ?_) (hrate.of_subset Rate.rateIdeal_invSqRate.null)
     refine congrArg (fun s : ℝ => s / n) (Finset.sum_congr rfl fun j _ => ?_)
@@ -338,7 +338,7 @@ theorem output_eq_hat_of_orthogonal (hφ : JointPLV φ)
     have hout := fit (fun _ => 0) (by
       intro t ht hclass
       simp only [zero_mul, ite_self, Finset.sum_const_zero]
-      obtain ⟨hm, htr⟩ := (GenX.cls_eq_opp_iff _ _).1 hclass
+      obtain ⟨hm, htr⟩ := (cls_eq_opp_iff _ _).1 hclass
       -- An encoded input seed uses a matrix label disjoint from every program label.
       have hdt : d ≤ t := by
         by_contra! hseed

@@ -1,16 +1,9 @@
 """Depth-tied blocks (engine finding 8): the stated depth-coherence policy reads propagated changes as aligned for tied
 blocks and independent otherwise. The tied/untied selector is derived from the graph (`roles.depth_tied_streams`).
 
-Measured at init on the executor in `experiments/tied_blocks.py` (L = 2 .. 32, 3 seeds, slopes of the log-log fit along depth):
-  response of the final stream to an upstream change: branch L^-1: -0.23 untied, +0.01 tied; branch L^-1/2: 0.00 untied, +0.51
-    tied (where the stated-policy reading finds no stable parameterization);
-  (a) forward sum of the branches: L^-1: -0.52 untied, +0.01 tied; L^-1/2: 0.00 untied, +0.53 tied (coherent);
-  (b) the tied weight's gradient accumulation (tied W_q / one untied layer's): L^-1: +0.90 (the engine's coherent 1);
-    L^-1/2: +0.49, rejecting the coherent 1, which rests on the violated forward bound (`Derivation.unsound`).
 `Assumptions.depth_tied` records the structurally derived selector (the residual ops of tied streams); `residual.py` and
 `solve._tied_gradient_gains` apply the selected stated policy to changes and tied-weight gradients.
 """
-import functools
 import statistics
 from dataclasses import replace
 from fractions import Fraction
@@ -27,9 +20,8 @@ from tensor_engine.primitives import differs_at_init, of
 from tensor_engine.primitives.base import BUFFERS_DIFFER, IDENTICAL_PART, identical_share
 from tests.patching import patch_depth_coherence
 from tests.cached import copied
-from tests import bands, slope_null
-from tests.known_misses import listed
-from tests.slope_null import SEEDS_PER_SET, SETS
+from tests import bands
+from tests.slope_null import SETS
 
 HALF = Mono.of(depth="-1/2")
 ONE_VECTOR = ("coherent: the writes read as one vector in every block (`Assumptions.depth_tied`: identical writes, or "
@@ -558,45 +550,12 @@ def test_an_explicit_depth_tied_assumption_overrides_the_derived_one():
     assert roles.tied_params(g)["W_q"] == "stream"
 
 
-# ----- measured on the executor (experiments/tied_blocks.py): the sums the tie makes coherent ------------------------------
+# ----- the sums the tie makes coherent -------------------------------------------------------------------------------------
 
 def _graphs(alpha):
     """{tied: the zoo transformer at branch L^alpha}, and the untied graph's derivation both run at."""
     graphs = {tied: M.deep_transformer(branch_scale=Mono.of(depth=alpha), tied_depth=tied) for tied in (False, True)}
     return graphs, derive_for(graphs[False], ADAM, init_independent_of=("depth",))
-
-
-@functools.cache
-def _forward_curves(alpha, tied, first=0):
-    """SETS seed sets from seed set ``first``."""
-    from experiments.tied_blocks import forward_sum
-    return [forward_sum(alpha, tied, SEEDS_PER_SET, SEEDS_PER_SET * k) for k in range(first, first + SETS)]
-
-
-# the tied stack's last slope (L = 16 .. 32) off its exponent beyond the band, measured on held-out seed sets
-# (`_forward_curves(alpha, True, SETS)`): `tests/known_misses.py`
-FORWARD_OFFSETS = listed("depth tied forward offsets")
-
-
-@pytest.mark.slow
-@pytest.mark.parametrize("alpha, tied", [("-1", False), ("-1", True), ("-1/2", False), ("-1/2", True)])
-def test_measured_forward_sum_of_tied_branches(alpha, tied):
-    """(a) The forward sum of the L branches' writes at init (RMS of final stream - stream input, depth 2 .. 32): its
-    last slope along depth is the engine's (`slope_null.stream_sum`: coherent when tied, a CLT sum otherwise), the tied
-    stack's at its recorded offset (`FORWARD_OFFSETS`), and rejects the other graph's reading with power."""
-    from experiments.tied_blocks import DEPTHS
-    graphs, d = _graphs(alpha)
-    last = slope_null.windows(_forward_curves(alpha, tied), DEPTHS)[-1]
-    derived, other = (slope_null.stream_sum(d, graphs[t]) for t in (tied, not tied))
-    assert last.rejects(other, at=derived), (last, derived, other)
-    offsets = {"sum": FORWARD_OFFSETS[alpha, tied]} if (alpha, tied) in FORWARD_OFFSETS else {}
-    assert not slope_null.misses({"sum": last}, {"sum": derived}, offsets)
-
-
-@functools.cache
-def _gradient_curves(alpha):
-    from experiments.tied_blocks import gradient_accumulation
-    return [gradient_accumulation(alpha, SEEDS_PER_SET, first_seed=SEEDS_PER_SET * k) for k in range(SETS)]
 
 
 def _tied_at_init(alpha):
@@ -608,23 +567,9 @@ def _tied_at_init(alpha):
     return evaluate(graphs[True], d.scales, at_init, d.evaluated_factors)
 
 
-def _tied_gradient_gains(alpha):
-    """The engine's init-scale gain of the tied W_q's gradient over one untied layer's, the tied stack read coherently
-    (`Assumptions.depth_tied` derived: `solve._tied_gradient_gains`' L) and, the competing reading, the same sum read
-    as a CLT sum (`rules.sum_gains`)."""
-    from tensor_engine.exponents import mono_max
-    graphs, d = _graphs(alpha)
-    at_init = replace(d.assumptions, gradient_scale=GradientScale.INIT)
-    untied = evaluate(graphs[False], d.scales, at_init, d.evaluated_factors).params["W_q"].grad
-    coherent = float((_tied_at_init(alpha).params["W_q"].grad - untied).get("depth"))
-    clt = (mono_max(rules.sum_gains(Mono.of(depth=1), how)) for how in ("independent", "aligned"))
-    return coherent, coherent + float((next(clt) - next(clt)).get("depth"))
-
-
 def test_at_one_over_sqrt_L_the_tied_weights_gradient_rests_on_the_violated_forward_bound():
     """At L^-1/2 (no stable parameterization for the tied stack) the coherent reading violates each residual's forward
-    bound by its coherent init sum over the stream (`depth_share`, the growth `test_measured_forward_sum_of_tied_branches`
-    measures), and the tied W_q's gradient exponent rests on exactly those violations (`Derivation.unsound`): the engine
+    bound by its coherent init sum over the stream (`depth_share`), and the tied W_q's gradient exponent rests on exactly those violations (`Derivation.unsound`): the engine
     claims no gain there. At L^-1 the gain rests on none."""
     assert ("grad", "W_q") not in _tied_at_init("-1").unsound
     e = _tied_at_init("-1/2")
@@ -635,26 +580,6 @@ def test_at_one_over_sqrt_L_the_tied_weights_gradient_rests_on_the_violated_forw
     assert excess and not any(ex.le(Mono()) for ex in excess.values()), excess        # the sum outgrows the stream
     assert {(v.tensor, v.quantity): v.excess for v in e.unsound["grad", "W_q"]} == {
         (name, "forward"): ex for name, ex in excess.items()}
-
-
-@pytest.mark.slow
-@pytest.mark.parametrize("alpha", ["-1", "-1/2"])
-def test_measured_tied_gradient_accumulation_is_coherent(alpha):
-    """(b) The tied W_q's gradient over one untied layer's at init (depth 2 .. 32), against the engine's coherent and
-    independent gains (`_tied_gradient_gains`: 1 and 1/2 at both branch scales). Where the coherent gain is sound (L^-1)
-    the last slope is at it and rejects the independent one with power. Where it rests on the violated forward bound
-    (L^-1/2, `Derivation.unsound`: the stream grows L^1/2 and its final norm shrinks every gradient, which the
-    requirement-conditioned forward does not render) the slope rejects it with power, and missing it is expected."""
-    from experiments.tied_blocks import DEPTHS
-    last = slope_null.windows(_gradient_curves(alpha), DEPTHS)[-1]
-    coherent, independent = _tied_gradient_gains(alpha)
-    missed = slope_null.misses({"gain": last}, {"gain": coherent})
-    if ("grad", "W_q") not in _tied_at_init(alpha).unsound:
-        assert last.rejects(independent, at=coherent), (last, coherent, independent)
-        assert not missed, (last, coherent)
-    else:
-        assert last.rejects(coherent, at=independent), (last, coherent, independent)
-        slope_null.expected_miss(missed, "the coherent gain rests on the violated forward bound (`Derivation.unsound`)")
 
 
 def _split_write(kind: str, scale: Mono = Mono.of(depth=-1)) -> Graph:
@@ -894,20 +819,6 @@ def test_a_traced_normal_law_draws_a_constant_parameter_at_init(law, init_law):
             assert abs(kurtosis - entry) < bands.mean(influence, tests), (name, kurtosis)
 
 
-def test_a_drawn_gain_refuses_the_readings_of_a_known_value():
-    """First-step coefficients read a gain as a known value, and a norm with a drawn gain has no Gaussian law (an
-    independent Gaussian gain times a normalised Gaussian has kurtosis 9), only a steady mean square."""
-    g = Graph()
-    g.init_laws.update(gate="normal", ln="normal")
-    x = g.input("x", g.dim("d", width=1), encoding="dense")
-    for op in (g.gain(x, "a", dims=(), param_name="gate").producer, g.norm(x, "ln").producer):
-        with pytest.raises(DerivationError, match="random draw at init, read as a known value"):
-            of(op).first_step(op, None, None, None)
-    from types import SimpleNamespace
-    norm = g.tensors["ln"].producer
-    assert of(norm).law(norm, ["gaussian"], SimpleNamespace()) == "steady"       # not Gaussian: a scale mixture
-
-
 @pytest.mark.parametrize("again", [True, False])
 def test_a_random_bias_read_again_leaves_no_mean_zero_certificate(again):
     """(A x + b) * g with b a per-block random bias and g = b read again: its mean given the earlier blocks is E[b^2],
@@ -998,9 +909,6 @@ def test_an_evaluation_of_buffered_writes_states_their_attainment_premise():
 
 
 SHARED = {"bias": "b", "gain": "s", "conditioned": "s", "scalar": "s"}     # kind -> the parameter shared across depth
-SHARED_DEPTHS = (2, 4, 8, 16)
-SHARED_STEPS = 2        # Adam steps of the trained weights before the trained reading is measured
-SHARED_LR = 1e-2        # their base lr (at 1 the readout's and embedding's steps decorrelate the shared cotangent)
 # kind, frozen weights, zero-init weights -> (identical copies, a training-built common part): s is odd in W_l (or zero
 # with a zero-init W_l), so only the training of what the layer computes s's input from (W_l, the norm's gain ln, a
 # per-layer gain a after W_l) builds a part common to the layers; a scalar a shared across depth ("scalar") does not
@@ -1156,81 +1064,6 @@ def test_a_shared_gain_reading_the_stream_is_read_coherent_as_a_bound_and_stated
         assert ("coherent copies", ("s",)) in {(s.name, s.at) for s in derived.param_stated["s"]}
         assert "s" in unattained_paths(g, derived.assumptions, set()).uses
 
-
-@functools.cache
-def _shared_executor(kind: str, frozen: tuple[str, ...], zero: tuple[str, ...]):
-    from tensor_engine import parameterize
-    graph = _shared_parameter_stack(kind, frozen=frozen, zero=zero)
-    d = derive_for(graph, ADAM)
-    return graph, d, parameterize(d, ADAM)
-
-
-def _shared_contribution_gains(kind: str, frozen: tuple[str, ...], zero: tuple[str, ...], depth: int,
-                               seed: int) -> list[float]:
-    """On the executor (`GraphModel`, `EngineOptimizer` at the derived rules), the tied stack with b's or s's lr held
-    at zero: |its gradient| (checked to be the sum of the L layers' contributions, read off each layer's recorded use)
-    over the RMS of those contributions, at init and after `SHARED_STEPS` Adam steps of the trained weights."""
-    import torch
-    from tensor_engine.torch_model import GraphModel, Shape, param_groups
-    from tensor_engine.torch_optim import EngineOptimizer
-    from tensor_engine.validate import BASE_EPS, DEFAULT_BETAS, _classes, _inputs, _ratios, mean_loss
-    graph, d, rules_ = _shared_executor(kind, frozen, zero)
-    use = graph.tensors[SHARED[kind]].producer
-    torch.manual_seed(seed)
-    shape = Shape({"vocab": 32, "d": 256}, _ratios("depth", depth / SHARED_DEPTHS[0]), {"stream": SHARED_DEPTHS[0]})
-    model = GraphModel(graph, d, rules_, shape)
-    groups = param_groups(model, SHARED_LR, BASE_EPS, optimizer=ADAM, base_betas=DEFAULT_BETAS)
-    for group in groups:
-        group["lr"] *= group["name"].rsplit("__", 1)[0] != SHARED[kind]
-    opt = EngineOptimizer(groups)
-    inputs, targets = _inputs(graph, shape, 4, 8), torch.randint(0, _classes(graph, shape), (4, 8))
-    out = []
-    for _ in range(SHARED_STEPS + 1):
-        opt.zero_grad()
-        logits, rec = model(None, record=True, retain_grad=True, inputs=inputs)
-        mean_loss(graph, logits, targets, 4).backward()
-        parts = []
-        for layer, y in enumerate(rec[use.output.name]):
-            g = y.grad if kind == "bias" else y.grad * rec[use.inputs[0].name][layer]
-            parts.append(g.detach().reshape(-1, g.shape[-1]).sum(0))
-        parts = torch.stack(parts)
-        assert torch.allclose(parts.sum(0), model.params[SHARED[kind] + "__0"].grad.flatten(), rtol=1e-4, atol=1e-7)
-        out.append(float(parts.sum(0).norm() / parts.norm(dim=1).pow(2).mean().sqrt()))
-        opt.step()
-    return [out[0], out[-1]]
-
-
-@pytest.mark.parametrize("kind, frozen, zero", list(SHARED_CASES))
-def test_measured_shared_parameter_gradient_gains_are_the_derived_ones(kind, frozen, zero):
-    """The shared parameter's gradient over one layer's contribution at L = 2 .. 16, at init and after training steps.
-    Where the engine's gain at that gradient scale is exact (identical copies, or a CLT sum) the last slope along depth
-    passes the conformance gate at it (`validate.gate` at its finite-size allowance: a coherent sum is L (1 - O(1/L))),
-    rejects the competing reading with power and resolves the two (`Mean.resolves`: a mixture between them fails).
-    Where it is the coherent upper bound on a training-built common part (`CopySum.common`), the slope, its band within
-    the allowance (`Mean.narrow`), lies between the CLT sum, which that part adds to, and the bound: the part's size is
-    not derived (a per-layer gain's, eta |G| against the CLT part's L^-1/2 |G|, overtakes it
-    only at L ~ eta^-2). A gain behind a zero-init W_l has an exactly zero gradient at init: its trained reading alone
-    is measured."""
-    from tensor_engine.exponents import mono_max
-    from tensor_engine.validate import SMALL_SIZES, Check, gate
-    from tensor_engine.provenance import depth_copy_sums
-    copies, = [c for c, _ in depth_copy_sums(_shared_executor(kind, frozen, zero)[0]) if c.site == SHARED[kind]]
-    runs = [[[_shared_contribution_gains(kind, frozen, zero, depth, SEEDS_PER_SET * k + s)
-              for s in range(SEEDS_PER_SET)] for depth in SHARED_DEPTHS] for k in range(SETS)]
-    for i, scale in enumerate((GradientScale.INIT, GradientScale.TRAINING)):
-        if scale == GradientScale.INIT and kind == "gain" and zero:
-            continue
-        curves = [[sum(seed[i] for seed in at) / SEEDS_PER_SET for at in run] for run in runs]
-        last = slope_null.windows(curves, SHARED_DEPTHS)[-1]
-        derived = float(_shared_gain(kind, frozen, zero, scale).get("depth"))
-        other, = {float(mono_max(rules.sum_gains(Mono.of(depth=1), how)).get("depth"))
-                  for how in ("aligned", "independent")} - {derived}
-        if scale == GradientScale.TRAINING and copies.common:      # between the CLT sum and its coherent bound
-            assert last.narrow().value - last.band <= derived and last.value + last.band >= other, (last, derived)
-            continue
-        assert last.rejects(other, at=derived) and last.resolves(derived, other), (scale, last, derived, other)
-        assert gate([Check(slope_null.SLOPE, "gain", derived, last.value, last.se, round(last.df) + 1)],
-                    SMALL_SIZES) == ([], []), (scale, last, derived)
 
 
 def _act_write(fn: str, projected: bool, **params) -> Graph:

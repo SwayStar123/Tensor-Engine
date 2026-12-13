@@ -45,13 +45,26 @@ FROZEN_RULES = GOLDEN / "execution_rules.json"
 # derivation
 # ======================================================================================================
 
+# The release replicas (`tests.known_misses.RELEASE_MODELS`) at the reduced forms the release gates measure
+# (`experiments.models.frontier.REDUCED`: every sublayer kind of a block once), with the optimizers
+# (`experiments.frontier_rules.OPTIMIZERS`) their rules are shipped for; the head-wise V4.1 carries V4.1's own.
+REPLICA_GOLDENS = (("deepseek_v41", "adam"), ("deepseek_v41", "muon"), ("deepseek_v41", "dual"),
+                   ("deepseek_v41_headwise", "deepseek_v41"),
+                   ("kimi_k3", "adam"), ("kimi_k3", "muon"), ("kimi_k3", "dual"), ("kimi_k3", "hyperp"),
+                   ("kimi_k3", "moonlight"))
+
+
 def derivation_shards() -> dict:
-    """Shard name -> its dump: one per derivation-grid graph, the optimizer calculus on its own, the rank cases."""
+    """Shard name -> its dump: one per derivation-grid graph and per release replica x optimizer, the optimizer
+    calculus on its own, the rank cases."""
     from functools import partial
     from tests.derivation_grid import GRAPHS
     shards = {name: partial(_graph_dump, name) for name in GRAPHS}
-    assert not shards.keys() & {"calculus", "rank_auto"}, "a grid graph shadows a model-free shard"
-    return {**shards, "calculus": _calculus_dump, "rank_auto": _rank_auto_dump}
+    replicas = {f"replica_{model}_{optimizer}": partial(_replica_dump, model, optimizer)
+                for model, optimizer in REPLICA_GOLDENS}
+    assert not (shards.keys() | replicas.keys()) & {"calculus", "rank_auto"} and not shards.keys() & replicas.keys(), (
+        "a grid graph or replica shadows another shard")
+    return {**shards, **replicas, "calculus": _calculus_dump, "rank_auto": _rank_auto_dump}
 
 
 def _graph_dump(graph: str, default_case=None) -> str:
@@ -70,6 +83,27 @@ def _graph_dump(graph: str, default_case=None) -> str:
         d = derive_for(make(), opt, a)
         buf.append(format_derivation_case(label, d, (parameterize(d, opt, gauge, ts) for gauge, ts in RULE_SETTINGS)))
     return "\n".join(buf) + "\n"
+
+
+def _replica_dump(model: str, optimizer: str) -> str:
+    """The replica traced under its language-model loss, derived under default assumptions: the grid's case text plus
+    the exposure each parameter's clocks read (`Rule.exposure`), which the rule table does not show."""
+    import torch
+
+    from experiments.frontier_rules import OPTIMIZERS
+    from experiments.models.frontier import REDUCED
+    from tensor_engine import Exposure, derive_for, parameterize, trace
+    from tensor_engine.objectives import CROSS_ENTROPY
+    from tests.derivation_grid import RULE_SETTINGS, format_derivation_case
+    replica, opt = REDUCED[model], OPTIMIZERS[optimizer]
+    torch.manual_seed(0)
+    traced = trace(replica.build, lambda m: (torch.randint(0, 256, (2, replica.seq)),), None, {"idx": "BT"},
+                   axes=replica.trace_axes, objective=CROSS_ENTROPY)
+    d = derive_for(traced.graph, opt)
+    rules = [parameterize(d, opt, gauge, ts) for gauge, ts in RULE_SETTINGS]
+    exposures = [f"  exposure {name}: scale={rule.exposure.scale} constant={rule.exposure.constant}"
+                 for name, rule in rules[0].items() if rule.exposure != Exposure()]
+    return "\n".join([format_derivation_case(f"{model} / {optimizer} / default", d, rules), *exposures]) + "\n"
 
 
 def _calculus_dump() -> str:
@@ -107,14 +141,14 @@ def _calculus_dump() -> str:
         buf.append(f"sde fixed force {label}: {sde.schedule(transforms[label], fixed_force).lr}")
     # the weak force, where the readout's filter sets alpha: fixed and intermediate certificates, hybrid readouts
     from tensor_engine import ADAMUON, NORMUON
-    from tensor_engine.calculus import MemoryClocks, transform_rule_data
+    from tensor_engine.calculus import H, MemoryClocks, transform_rule_data
     from tensor_engine.dual import Dual
     from tensor_engine.filter_transforms import Corrected
     weak_transforms = {
         "lion": Elementwise(damped=False), "mars_lion": Corrected(Elementwise(damped=False)),
         "muon_polar": Orthogonal(orthogonaliser="exact_polar"), "muon": Orthogonal(), "dual_rows": Dual(kind="rows"),
         "sign_ema_half": transform_rule_data(Elementwise(damped=False, memory_class="slow"),
-                                             memory_clocks=MemoryClocks(sde.H / 2, sde.H / 2)),
+                                             memory_clocks=MemoryClocks(H / 2, H / 2)),
         "normuon_hybrid": transform_rule_data(NORMUON.transform, memory_class="hybrid"),
         "adamuon_hybrid": transform_rule_data(ADAMUON.transform, memory_class="hybrid")}
     weak = TrainingScale.noise_dominated(duration_exponent=Fraction(-1, 2))
@@ -260,6 +294,11 @@ def _verification(raw):
     return None if raw is None else {c: Verification(Level(level)) for c, level in raw.items()}
 
 
+def _assumes(raw) -> tuple:
+    from tensor_engine.assumptions import Stated
+    return tuple(Stated(**s) for s in raw)
+
+
 def _same(x):
     return x
 
@@ -289,6 +328,8 @@ RULE_RECORD = {
     "past_crossover": (_none_json, tuple),
     "verification": (lambda found: None if found is None else {c: v.level.value for c, v in found.items()},
                      _verification),
+    "assumes": (lambda found: [{"name": s.name, "statement": s.statement} for s in found], _assumes),    # names read
+    "memory_class": (_same, _same),
 }
 
 

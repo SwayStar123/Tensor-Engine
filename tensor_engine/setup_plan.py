@@ -9,7 +9,7 @@ from typing import Callable, Mapping
 
 import torch.nn as nn
 
-from . import certified
+from . import core
 from .assumptions import Stated
 from .calculus import Optimizer
 from .errors import DerivationError, FrontendError
@@ -100,7 +100,7 @@ def setup_plan(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mappi
             constants[key] = MappingProxyType({
                 "value": moved(factor, ratios, key, op.attrs[attribute]), "traced": op.attrs[attribute],
                 "scale": str(factor), "law": str(forward), "reason": reason})
-            if certified.product_is_one([(Fraction(ratios[a]), e) for a, e in (forward + -factor).powers]):
+            if core.sign_of_product([(Fraction(ratios[a]), e) for a, e in (forward + -factor).powers]) == 0:
                 continue            # the forward holds the derived value here (exactly)
             if law:
                 raise FrontendError(f"{key}: the forward computes it as {Mono.from_dict(law)} of the scale, where the "
@@ -137,8 +137,8 @@ def setup_plan(traced, model: nn.Module, rules: Mapping[str, Rule], scale: Mappi
 
 def _unapplied(traced, rules, ratios, writes, confirmed) -> list[str]:
     """What `apply_multipliers` may set that a model without it lacks: numeric writes, free modules' factors, each
-    parameter's non-unit multiplier (taken as non-unit where unresolvable here: off its branch, or under a unit gauge,
-    whose factors need the derivation); rules with `refused` set are skipped."""
+    parameter's non-unit multiplier (taken as non-unit where unresolvable here, or under a unit gauge, whose factors need
+    the derivation; a build off its branch is refused); rules with `refused` set are skipped."""
     found = []
     if writes:
         found.append(f"numeric constants {sorted(path for path, *_ in writes)}")
@@ -153,10 +153,10 @@ def _unapplied(traced, rules, ratios, writes, confirmed) -> list[str]:
 
 
 def _may_move(rule, ratios, confirmed) -> bool:
-    """Whether ``rule``'s multiplier may differ from 1 at ``ratios``: it does, or it cannot be told (a refusal, which
-    `apply_multipliers` raises)."""
+    """Whether ``rule``'s multiplier may differ from 1 at ``ratios``: it does, or its value cannot be told here (which
+    `apply_multipliers` resolves or refuses). A build off the branch it rests on is refused here, with its reason."""
+    require_branch(rule, ratios, ("multiplier",), confirmed)
     try:
-        require_branch(rule, ratios, ("multiplier",), confirmed)
         return moved(rule.multiplier, ratios, f"{rule.param}.multiplier") != 1
     except DerivationError:
         return True

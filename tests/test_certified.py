@@ -1,21 +1,10 @@
-"""`certified` on the depth law's queries x y^g: equality with 1 decided exactly (over a coprime base), and the
-value's comparison with 1 and its float by interval arithmetic, against exact rational evaluation where it is cheap.
-`tests/test_certified_differential.py` checks the rounding against an independent reference."""
+"""Rounding against exact rational evaluation. Product comparisons are proved by `signLog_sound`."""
 import random
 from fractions import Fraction
 
 import pytest
 
-from tensor_engine.certified import product, product_is_one, sign_of_log
-
-
-def equals_one(x, y, g):
-    return product_is_one([(x, Fraction(1)), (y, g)])
-
-
-def at_most_one(x, y, g):
-    terms = [(x, Fraction(1)), (y, g)]
-    return None if sign_of_log(terms) > 0 else product(terms)
+from tensor_engine.certified import product
 
 
 def product_of(x, g):
@@ -33,26 +22,15 @@ def endpoints(seed, count=300):
             yield b ** -p, b ** q, Fraction(p, q)
 
 
-def test_equality_is_exact():
-    """Every constructed endpoint is equal; moving x, y or g by a 1e-50 part is not."""
-    small = Fraction(1, 10 ** 50)
-    for x, y, g in endpoints(0):
-        assert equals_one(x, y, g)
-        assert not any(equals_one(*case) for case in ((x * (1 + small), y, g), (x, y * (1 + small), g),
-                                                      (x, y, g + small)))
-
-
-def test_the_value_and_its_side_of_one_match_exact_evaluation():
-    """Integer g, x reset to the endpoint y^-g (exact powers are cheap): above 1 is None, else exactly the correctly
-    rounded float of the exact value, at points 1e-40 from the endpoint on either side and at random scales."""
+def test_rounding_matches_exact_evaluation():
+    """Rational powers around one and at random scales."""
     rng = random.Random(1)
     for _, y, g in endpoints(2):
         g = Fraction(g.numerator)
         x = y ** -g
         for factor in (1 - Fraction(1, 10 ** 40), 1 + Fraction(1, 10 ** 40), Fraction(rng.randint(1, 99), 100)):
             exact = x * factor * y ** g
-            value = at_most_one(x * factor, y, g)
-            assert value is None if exact > 1 else value == float(exact)
+            assert product([(x * factor, Fraction(1)), (y, g)]) == float(exact)
 
 
 def test_a_float_is_returned_only_when_certified():
@@ -63,19 +41,10 @@ def test_a_float_is_returned_only_when_certified():
     for midpoint, y in ((Fraction(1, 2), tiny), ((1 - Fraction(1, 2 ** 54)) / 2, Fraction(2))):
         for side in (1, -1):
             x = midpoint * (1 + side * Fraction(1, 10 ** 120))
-            assert at_most_one(x, y, Fraction(1)) == float(x * y)
-        assert at_most_one(midpoint, y, Fraction(1)) == float(midpoint * y)
-    assert [at_most_one(Fraction(1, 2), tiny, Fraction(1)),
-            at_most_one((1 - Fraction(1, 2 ** 54)) / 2, Fraction(2), Fraction(1))] == [0.0, 1.0]
-
-
-def test_equality_needs_no_root():
-    """Review 6: 3^-1 (3^2001)^(1/2001) = 1; review 7: 2^1000 is no 10000th power, False; equality where both roots
-    would cost past ROOT_BUDGET is decided too (a coprime base takes no root)."""
-    assert equals_one(Fraction(1, 3), Fraction(3 ** 2001), Fraction(1, 2001))
-    assert equals_one(Fraction(3 ** 2001), Fraction(1, 3), Fraction(2001))
-    assert equals_one(Fraction(1, 2 ** 1000), Fraction(2 ** 3500), Fraction(10000, 2001)) is False     # review 7
-    assert equals_one(Fraction(1, 3 ** 2001), Fraction(3 ** 2003), Fraction(2001, 2003)) is True
+            assert product([(x, Fraction(1)), (y, Fraction(1))]) == float(x * y)
+        assert product([(midpoint, Fraction(1)), (y, Fraction(1))]) == float(midpoint * y)
+    assert [product([(Fraction(1, 2), Fraction(1)), (tiny, Fraction(1))]),
+            product([((1 - Fraction(1, 2 ** 54)) / 2, Fraction(1)), (Fraction(2), Fraction(1))])] == [0.0, 1.0]
 
 
 def test_a_power_is_the_correctly_rounded_float():

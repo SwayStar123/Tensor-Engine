@@ -1,6 +1,5 @@
 /- Freezing a CDC program at its deterministic limit moments commutes with the square embedding. -/
 import TensorEngine.Proofs.Blocks.CDCRegularity
-import TensorEngine.Proofs.Programs.Degenerate.FrozenLimit
 
 open MeasureTheory ProbabilityTheory Finset
 

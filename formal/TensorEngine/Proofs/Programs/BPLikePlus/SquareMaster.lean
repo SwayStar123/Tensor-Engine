@@ -60,7 +60,7 @@ theorem netsor_bplike_plus_master_as (ro : Fin d → Bool) (hS : S.PosSemidef)
   have hInt (f : (Fin (d + K) → ℝ) → ℝ) (hf : Measurable f) :
       (∫ ξ, f (IV.zV mat tr σ φ ψ μ (CFC.sqrt S) K ξ) ∂(stdPi (d + K))) =
         ∫ u, f u ∂(IV.ivRow (Fin.append μ 0) cov) := hlaw.integral_comp hf.aestronglyMeasurable
-  have hC := iv_master_complete mat tr σ μ S K hφ hψ
+  have hC := iv_master_complete mat tr σ μ S K Rate.rateIdeal_invSqRate hφ hψ
   have hJoint (f : (Fin K → ℝ) → (Fin (d + K) → ℝ) → ℝ) {L : ℝ} {p : ℕ}
       (hf : PseudoLipschitz (fun w : Fin (K + (d + K)) → ℝ =>
         f (fun b => w (Fin.castAdd (d + K) b)) (fun i => w (Fin.natAdd K i))) L p) :

@@ -1,224 +1,29 @@
-"""Area Schedules: `sde.py` computes its batch / duration rules from the claims in
-tensor_engine/claims/schedules.py.
-
-Each claim's reading equals what `sde.schedule` computes; patching a claim in the `tensor_engine.sde` namespace
-changes the rule's output."""
-from dataclasses import replace
-from fractions import Fraction
-from unittest.mock import Mock
-
+"""Schedule boundary checks. TimeForms compiles the claim terms; TimeProgram proves the row algebra."""
 import pytest
 
-from tensor_engine import Mono, sde
-from tensor_engine.calculus import Elementwise, Identity, MemoryClass, TransformRuleData
-from tensor_engine.claims import (SDE_DECAY_DISPLACEMENT, SDE_FILTER_PARTIAL_SUM, SDE_FILTERED_NOISE, SDE_FIXED_INTEGRATED_COVARIANCE,
-                                  SDE_FIXED_MATCHING,
-                                  SDE_FIXED_MEAN_RESPONSE, SDE_HORIZON_RESPONSE,
-                                  SDE_MOMENT_CANDIDATE, SDE_STEPS, SDE_TRANSFORM_RESPONSE)
-from tensor_engine.claims.core import claim_reads
-from tensor_engine.grades import Grade, State
+from tensor_engine import Mono
+from tensor_engine.calculus import Elementwise, Identity
 from tensor_engine.sde import TrainingScale, schedule
-from tests import references as ref
-from tests.patching import patch_claim
-
-F = Fraction
-B = Mono.of(batch=1)
-D = Mono.of(tokens=1)
 
 
-def test_steps_come_from_the_claim(monkeypatch):
-    from tensor_engine.calculus import Elementwise
-    scale = TrainingScale(Mono.of(tokens=-1), axis_ranges=(("batch", 16, 64), ("tokens", 4096, 16384)),
-                          mean_noise_ratio=1)
-    assert schedule(Elementwise(), scale).steps == D - B
-    patch_claim(monkeypatch, sde, "SDE_STEPS", _with_terms(SDE_STEPS, ((("tokens", F(2)), ("batch", F(-1))),)))
-    assert schedule(Elementwise(), scale).steps == D * 2 - B
+def test_schedules_charge_the_forms_the_core_reads():
+    import re
+    from tensor_engine import claim_readers, claims
+    from tensor_engine.claims.core import claims_computed
+
+    program = claims.FORMAL / "TensorEngine" / "Core" / "TimeProgram.lean"
+    called = {"sde_" + name for name in re.findall(r"Forms\.(\w+)", program.read_text(encoding="utf-8"))}
+    with claims_computed() as used:
+        schedule(Elementwise(), TrainingScale.noise_dominated(duration_exponent=0))
+    assert used == called == {n for n, sites in claim_readers.readers().items() if "core.schedule" in sites}
 
 
-def _with_terms(claim, terms):
-    return replace(claim, terms=terms)
-
-
-@pytest.mark.parametrize("name, claim, field", [
-    ("SDE_TRANSFORM_RESPONSE", SDE_TRANSFORM_RESPONSE, "lr"),
-    ("SDE_HORIZON_RESPONSE", SDE_HORIZON_RESPONSE, "lr"),
-    ("SDE_FILTER_PARTIAL_SUM", SDE_FILTER_PARTIAL_SUM, "lr"),      # heavy ball's gain
-])
-def test_slow_schedule_arithmetic_comes_from_claims(monkeypatch, name, claim, field):
-    from tensor_engine.calculus import Identity
-    scale = TrainingScale.noise_dominated(duration_exponent=None)
-    before = getattr(ref.at_matched_horizon(Identity(), scale), field)
-    terms = tuple(tuple((axis, coefficient * 2) for axis, coefficient in term) for term in claim.terms)
-    patch_claim(monkeypatch, sde, name, _with_terms(claim, terms))
-    assert getattr(ref.at_matched_horizon(Identity(), scale), field) != before
-
-
-FIXED_OUTPUTS = ("lr", "eps", "weight_decay", "weight_decay_decoupled",
-                 "one_minus_beta1", "one_minus_beta2", "response_source")
-
-
-def _fixed_data():
-    transform = Elementwise(memory_class="fixed")
-    damped = State("d", Grade(first=1, second=1))     # a damped quantity of grade (1, 1), over r of (0, 1): (1, 0)
-    return TransformRuleData(transform, MemoryClass.FIXED, damped / State("r", Grade(second=1)), (damped,), True, True,
-                             True, True)
-
-
-def _assert_fixed_outputs(actual, expected):
-    for field, value in zip(FIXED_OUTPUTS, expected):
-        assert getattr(actual, field) == value, field
-
-
-FIXED_CLAIM_COORDINATES = [
-    (name, claim, coordinate)
-    for name, claim in (("SDE_TRANSFORM_RESPONSE", SDE_TRANSFORM_RESPONSE),
-                        ("SDE_FILTERED_NOISE", SDE_FILTERED_NOISE),
-                        ("SDE_FIXED_MEAN_RESPONSE", SDE_FIXED_MEAN_RESPONSE),
-                        ("SDE_FIXED_INTEGRATED_COVARIANCE", SDE_FIXED_INTEGRATED_COVARIANCE),
-                        ("SDE_FIXED_MATCHING", SDE_FIXED_MATCHING),
-                        ("SDE_HORIZON_RESPONSE", SDE_HORIZON_RESPONSE),
-                        ("SDE_DECAY_DISPLACEMENT", SDE_DECAY_DISPLACEMENT))
-    for coordinate, _ in claim.terms[0]
-]
-
-
-def _mutate_coordinate(claim, coordinate):
-    terms = (tuple((axis, coefficient + (axis == coordinate))
-                   for axis, coefficient in claim.terms[0]),)
-    return _with_terms(claim, terms)
-
-
-def _expected_fixed(claims, source, duration):
-    b = Mono.of(batch="-1/2", tokens="-1/2")
-    grade = _fixed_data().output.grade
-    # the family (A against the step's noise, through the same matching claim) refuses first where it fails
-    off_family = source != "stated" and claims["SDE_FIXED_MATCHING"].exponent(
-        mean_response=-D, integrated_covariance=b * 2)[0] != B - D
-    if source == "underived":
-        unknown = sde.Undetermined(sde.NO_ISO_HORIZON_FAMILY if off_family
-                                   else "root second moment b: A/sigma at the base point is not stated")
-        return (unknown, unknown, unknown, unknown, Mono(), Mono(), "moment dominance")
-    if source == "derived":
-        # the weak force (A = sigma D^-1/2): the joint law reads the fixed EMA, whose DC gain is Theta(1) (gain 0) and
-        # whose squared weights sum to Theta(1) (v = 0)
-        gain = v = Mono()
-        first = claims["SDE_FILTERED_NOISE"].exponent(noise=b, averaging=v)[0] + gain
-        readout = claims["SDE_TRANSFORM_RESPONSE"].exponent(first_contribution=first * grade.first,
-                                                            second_contribution=b * grade.second)[0]
-        m = claims["SDE_FIXED_MEAN_RESPONSE"].exponent(mean_gradient=-D, gain=gain, filtered=first,
-                                                        readout=readout)[0]
-        gamma = claims["SDE_FIXED_INTEGRATED_COVARIANCE"].exponent(readout=readout, averaging=v)[0]
-        response_source = "transform_declared"
-    else:
-        first = b
-        m = Mono.of(batch="1/2", tokens="-1/2")
-        gamma = Mono()
-        response_source = "stated"
-    eps = claims["SDE_TRANSFORM_RESPONSE"].exponent(first_contribution=first, second_contribution=b)[0]
-    matching = claims["SDE_FIXED_MATCHING"].exponent(
-        mean_response=m, integrated_covariance=gamma)[0]
-    if matching != B - D:
-        unknown = sde.Undetermined(sde.NO_ISO_HORIZON_FAMILY if off_family else sde.NO_JOINT_DRIFT_DIFFUSION_SCALING)
-        return (unknown, unknown, unknown, unknown, Mono(), Mono(), response_source)
-    claim = claims["SDE_HORIZON_RESPONSE"]
-    inputs = dict(horizon=B - D, response=m, displacement=DISPLACEMENT)
-    lr = claim.exponent(**inputs, duration_shift=Mono())[0]
-    if source == "derived":
-        matched = (lr + gain - DISPLACEMENT).get("tokens")
-        lr = claim.exponent(**inputs, duration_shift=D * (duration - matched))[0]
-    # a zero init: the weight's trained scale is the displacement
-    decoupled = claims["SDE_DECAY_DISPLACEMENT"].exponent(horizon=B - D, displacement=DISPLACEMENT,
-                                                          trained=DISPLACEMENT)[0]
-    decay = decoupled - lr
-    return (lr, eps, decay, decoupled, Mono(), Mono(), response_source)
-
-
-DISPLACEMENT = Mono.of(batch="1/4", tokens="-1/2")    # nonzero, so the claim's displacement coordinate is read
-
-
-def test_joint_schedule_reads_the_emitted_lr_with_asserted_duration():
-    duration = F(-1, 3)
-    scale = TrainingScale.noise_dominated(duration_exponent=duration)
-    with claim_reads() as reads:
-        result = schedule(_fixed_data(), scale, zero_init=True)
-    baseline, emitted = (dict(inputs) for claim, inputs in reads if claim is SDE_HORIZON_RESPONSE)
-    assert baseline["duration_shift"] == Mono()
-    assert SDE_HORIZON_RESPONSE.exponent(**baseline)[0] == B - D / 2
-    assert result.lr == SDE_HORIZON_RESPONSE.exponent(**emitted)[0] == B + D * duration
-
-
-def test_matched_power_reads_the_filter_gain_and_removes_displacement():
-    duration = F(-1, 3)
-    scale = replace(TrainingScale.noise_dominated(duration_exponent=duration), displacement=DISPLACEMENT)
-    with claim_reads() as reads:
-        result = schedule(Identity(), scale, zero_init=True)
-    baseline, emitted = (dict(inputs) for claim, inputs in reads if claim is SDE_HORIZON_RESPONSE)
-    baseline_lr = SDE_HORIZON_RESPONSE.exponent(**baseline)[0]
-    assert result.gain == D - B
-    matched = (baseline_lr + result.gain - DISPLACEMENT).get("tokens")
-    assert emitted["duration_shift"] == D * (duration - matched)
-    assert result.lr == SDE_HORIZON_RESPONSE.exponent(**emitted)[0]
-    assert (result.lr + result.gain - DISPLACEMENT).get("tokens") == duration
-
-
-def test_unasserted_joint_schedule_reads_only_the_baseline_horizon_response():
-    scale = TrainingScale.noise_dominated(duration_exponent=None)
-    with claim_reads() as reads:
-        result = schedule(_fixed_data(), scale, zero_init=True)
-    assert sde.matched_horizon(result.lr) == F(-1, 2)
-    (baseline,) = (dict(inputs) for claim, inputs in reads if claim is SDE_HORIZON_RESPONSE)
-    assert baseline["duration_shift"] == Mono()
-    assert SDE_HORIZON_RESPONSE.exponent(**baseline)[0] == B - D / 2
-
-
-@pytest.mark.parametrize("mean, duration, reason", [
-    (B - D, None, sde.NO_JOINT_DRIFT_DIFFUSION_SCALING),
-    (None, None, "fixed-memory stationary response and integrated covariance are underived"),
-    ((B - D) / 2, F(0), sde.UNREAD_DURATION_EXPONENT),
-])
-def test_refused_declared_schedule_skips_horizon_response(monkeypatch, mean, duration, reason):
-    claim = Mock(wraps=SDE_HORIZON_RESPONSE)
-    monkeypatch.setattr(sde, "SDE_HORIZON_RESPONSE", claim)
-    scale = TrainingScale(Mono.of(tokens=-1), Mono.of(tokens="-1/2"), displacement=DISPLACEMENT,
-                          axis_ranges=(("batch", 4, 4), ("tokens", 16, 16)), mean_noise_ratio=1,
-                          stationary_mean_response=mean, integrated_covariance=Mono(), duration_exponent=duration)
-    assert schedule(_fixed_data(), scale, zero_init=True).lr == sde.Undetermined(reason)
-    claim.exponent.assert_not_called()
-
-
-@pytest.mark.parametrize("name,claim,coordinate", FIXED_CLAIM_COORDINATES)
-@pytest.mark.parametrize("source", ["derived", "stated", "underived"])
-def test_fixed_schedule_claim_coordinates_are_composed_independently(monkeypatch, name, claim, coordinate, source):
-    duration = F(-1, 3) if source == "derived" else None
-    scale = TrainingScale(Mono.of(tokens=-1), Mono.of(tokens="-1/2"), displacement=DISPLACEMENT,
-                          axis_ranges=(("batch", 4, 4), ("tokens", 16, 16)),
-                          mean_noise_ratio=None if source == "underived" else 1,
-                          stationary_mean_response=(Mono.of(batch="1/2", tokens="-1/2")
-                                                    if source == "stated" else None),
-                          integrated_covariance=Mono() if source == "stated" else None, duration_exponent=duration)
-    mutated = _mutate_coordinate(claim, coordinate)
-    patch_claim(monkeypatch, sde, name, mutated)
-    claims = {claim_name: getattr(sde, claim_name)
-              for claim_name, _, _ in FIXED_CLAIM_COORDINATES}
-    _assert_fixed_outputs(schedule(_fixed_data(), scale, zero_init=True), _expected_fixed(claims, source, duration))
-
-
-@pytest.mark.parametrize("p_b", [0, 1])
-def test_linear_readout_covariance_is_the_dc_gain_squared(p_b):
-    """At p_a = 1 the engine's Gamma is 2 (1 + p_b) b + 2 gamma whatever the averaging v (the claim's Lean part (b))."""
-    mean, b, gain = Mono.of(batch=-1), Mono.of(batch="-1/2"), Mono.of(tokens="1/3")
-    expected = (b * (1 + p_b) + gain) * 2
-    for v in (Mono(), sde.H * F(1, 2), sde.H):
-        assert sde._readout_response(mean, b, gain, v, Grade(first=1, second=p_b))[1] == expected
-
-
-def test_moment_candidates_come_from_the_claim(monkeypatch):
-    scale = TrainingScale(Mono.of(tokens=-10), axis_ranges=(("batch", 4, 4), ("tokens", 16, 16)),
-                          mean_noise_ratio=1)
-    before = scale.moments()[:2]
-    patch_claim(monkeypatch, sde, "SDE_MOMENT_CANDIDATE",
-                _with_terms(SDE_MOMENT_CANDIDATE, ((('source', F(1)), ('axis', F(-1))),)))
-    assert scale.moments()[:2] != before
+def test_training_rules_charge_the_compiled_schedule_claims():
+    from tensor_engine import ADAM, derive_for, parameterize
+    from tensor_engine.model_zoo.models import mlp
+    d = derive_for(mlp(), ADAM)
+    rules = parameterize(d, ADAM, training=TrainingScale.noise_dominated(duration_exponent=0))
+    assert "sde_filtered_noise" in rules["W_h1"].verification["lr"].uncredited
 
 
 def test_moving_beta_step_bound_is_stated_when_beta2_moves_and_differs_from_beta1():

@@ -21,19 +21,19 @@ from ..errors import DerivationError, FirstStepRefused, LimitRefusal
 from ..exponents import ONE, Mono, mono_max
 from ..graph import SUMMED, Count, Dim, Graph, Reduction, Tensor, count_value
 from ..tp import MOVED_TOL
-from ..lipschitz import UNIT_BOUND, OpBound, const, extent, feature_axes, layout_of, no_rule, normaliser, trailing
+from ..lipschitz import UNIT_BOUND, OpBound, const, extent, feature_axes, no_rule, normaliser, trailing
 from ..overlap import Carry, Role
 from ..rulelang import (COPIES, DX, G, NOTHING, ONE_, UPDATE, Absent, Cat, Flag, If, Input, Let, Need, Ref, Saturate,
                         Str, Sub, Sum, Term, Var, broadcast_pick, claim, str_eq)
 from ..rulelang import semantics
-from ..index_maps import IndexMap, Map, position_wise
+from ..defn import term
 from .base import (first_order, ANY, AT_LEAST, AT_MOST, EXACT, FEATURES, MAPS, NORMALISED, PARAM, POSITION, SCALE,
                    UNIT, Base, BaseValue, Dependence, FloorRows, InitRows, OwnGains, Premise,
                    Primitive, RowMultiple, Sums, Tail, UnsupportedFirstStepError, backward_sum, bounding,
-                   constant_start, couples_slots, feature_sum_axis, floor_bound, floor_ratio, floor_read, gradient_formed,
-                   mapped_parameter, param_axes, passes, per_entry_support, refuse_unknown_gain, rescaled, same_axes,
-                   suffix_axes, undeclared, unit_start, unknown_value, use_positions, weight_gradient)
-from .base import ForwardSum, forward_accumulation
+                   constant_start, couples_slots, floor_bound, floor_ratio, floor_read, gradient_formed,
+                   mapped_parameter, passes, per_entry_support, refuse_unknown_gain, rescaled, undeclared,
+                   unit_start, unknown_value, use_positions, weight_gradient)
+from .base import forward_accumulation
 
 NORM_PROFILE_FLOOR = Stated(
     "normalisation's profile floor",
@@ -161,12 +161,12 @@ def _centred_share_failure(op, d) -> Annotated[tuple[str, str | None] | None, Re
     rows = measurable.rows(d)
     with provenance.scoped(rows.init):
         terms = affine_lineage.terms(x, lambda t: rows.zeros[t.name])
-    for term in (t for t in terms if t.source is None):
-        rest = terms.keys() - {term}
+    for constant in (t for t in terms if t.source is None):
+        rest = terms.keys() - {constant}
         why = f"{x.name}: centring removes its nonzero constant at init"
         if not rest:
             return why, None
-        if ray := affine_lineage.smaller_ray(rest, d.forward, term.power):
+        if ray := affine_lineage.smaller_ray(rest, d.forward, constant.power):
             return why + " and leaves only a smaller RMS", ray
     axes = _copy_statistic_axes(x, op.attrs["over"])
     if axes and rows.exact(x):
@@ -222,6 +222,57 @@ Kind = Literal["rms", "l2", "layer"]
 KINDS = get_args(Kind)
 
 
+def _labels(op) -> tuple[tuple, tuple]:
+    """A norm's input labels in executed axis order and those its statistic reduces: a reduced batch or position
+    count's label counts it (positions one label); the order is the recorded layout's, else, where the reduction
+    names executed axes that place every label, theirs with the unreduced dims on the others in order, else the
+    engine's (batch, positions, *dims) (a module's axes, an image's, name its own layout, not the executed one;
+    `tests/test_defn.py` runs each against its kernel)."""
+    x, reduction = op.inputs[0], op.attrs["over"]
+    labels = term.features(x.dims)
+    counts = {}
+    for e in reduction.extents:
+        if isinstance(e, Count):
+            name = "b" if e.expr == "batch" else "p"
+            counts[name] = counts.get(name, ONE) + e.scale
+    b, p = term.Label("b", term.BATCH, count=counts.get("b")), term.Label("p", term.POSITION, count=counts.get("p"))
+    reduced = [_reduced(x, labels, k, reduction) if isinstance(e, Dim) else
+               (b if e.expr == "batch" else p, None) for k, e in enumerate(reduction.extents)]
+    named: dict = {}
+    for lab, a in reduced:
+        named.setdefault(lab, a)
+    over, axes = tuple(named), tuple(named.values())
+    reduced = [lab for lab, _ in reduced]
+    default = term.laid_out(x, labels, b, p)
+    if x.physical_layout is not None or reduction.axes is None:
+        return default, over, axes
+    at = dict(zip(reduction.axes, reduced))
+    unreduced = [lab for lab in labels if lab not in over]
+    if b not in over:
+        at.setdefault(0, b)
+    if op.attrs.get("channel_axis") is not None and len(unreduced) == 1:
+        at[op.attrs["channel_axis"]] = unreduced[0]
+    if set(at) != set(range(len(at))) or not {b, *labels} <= set(at.values()):
+        return default, over, axes
+    order = [at[k] for k in range(len(at))]
+    return tuple(lab for k, lab in enumerate(order) if k == 0 or lab != order[k - 1]), over, axes
+
+
+def _reduced(x, labels, k: int, reduction) -> tuple:
+    """The label of the reduction's ``k``-th extent (a dim) and the executed axis naming it: the occurrence of it at
+    its named axis of the executed layout, where that axis holds it; else by its occurrence among the extents (None)."""
+    d, layout = reduction.extents[k], x.physical_layout or ("batch", "positions", *x.dims)
+    a = None if reduction.axes is None else reduction.axes[k] % len(layout)
+    if a is None or layout[a] != d:
+        return _occurrence(labels, d, k, reduction.extents), None
+    return [lab for lab in labels if lab.dim == d][layout[:a].count(d)], a
+
+
+def _occurrence(labels, d, k: int, dims) -> "term.Label":
+    """The label of ``dims[k]`` (a dim), by its occurrence among ``dims``."""
+    return [lab for lab in labels if lab.dim == d][dims[:k].count(d)]
+
+
 class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
     kind = "norm"
     sums_operands = False
@@ -243,11 +294,30 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
         whole = n >= reduction_count(op, orders.ctx) and _against(op, _eps(op, orders.ctx)) == 0
         return math.inf if whole else orders.of(op.inputs[0], n)
 
-    def axis_links(self, op):
-        links = same_axes(op, [0])
-        if op.param is None:
-            return links
-        return links + suffix_axes(len(op.inputs[0].dims), param_axes(op, "out_dims"))
+    def defn(self, op):
+        """x (centred: x - mean x) over its root mean square (an l2 norm's root sum of squares, clamped below at eps
+        or eps added to the square), over the reduction's entries (one statistic per group), times the gain."""
+        reduction, kind = op.attrs["over"], op.attrs["norm_kind"]
+        labels, over, axes = _labels(op)
+        y = xs = term.Input(labels, 0)
+        if kind == "layer":
+            mean = term.red("mean", over, xs, "mean", reduction.groups, axes)
+            y = term.co("sub", xs, mean, grads=(None, "mean gradient"))
+        eps = term.Const((), lambda ctx: _eps(op, ctx))
+        square = term.red("sum" if kind == "l2" else "mean", over, term.co("sq", y), "mean square",
+                          reduction.groups, axes)
+        if op.attrs.get("clamp"):
+            y = term.co("div", y, term.co("clamp", term.co("sqrt", square), attr=_eps(op)),
+                        grads=(None, "radial gradient"))
+        else:
+            y = term.co("mul", y, term.co("rsqrt", term.co("add", square, eps)), grads=(None, "radial gradient"))
+        if op.param is not None:
+            gain = tuple(_occurrence(labels, d, k, op.param.out_dims) for k, d in enumerate(op.param.out_dims))
+            y = term.co("mul", y, term.Param(gain, tuple(("out_dims", j) for j in range(len(gain)))),
+                        grads=(None, "weight gradient"))
+        if "constant_gain" in op.attrs:
+            y = term.co("mul", y, term.Const((), lambda ctx: op.attrs["constant_gain"]))
+        return term.Defn(y, lambda xs_, w, ctx: _normalise(op, xs_[0], w, ctx))
 
     rule_set = rulelang.RuleSet(
         "norm",
@@ -279,13 +349,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
     claims = rule_set.claims() + ("CENTRED_MEAN_SQUARE", "NORM_SIGN_EQUIVARIANT")
 
     builders = ("norm",)
-
-    def index_map(self, op):
-        # BatchNorm / GroupNorm statistics sum over the batch (other examples' entries) or positions
-        counts = [e.expr for e in op.attrs["over"].extents if isinstance(e, Count)]
-        if not counts:
-            return position_wise(op)
-        return IndexMap((Map("across", "all") if set(counts) - {"batch"} else Map(),), None)
 
     def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
         """Centre ``J(x)g`` to first order: ``J(x) dg + dJ(x)[dx] g`` (and ``dgain * J(x)g``)."""
@@ -377,11 +440,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
             return Law.UNKNOWN
         return laws[0]
 
-    def local_along(self, op, dim, index):
-        if couples_slots(op):
-            return None             # the statistics' gradient adds a small dense part at every position: not derived
-        return dim not in op.attrs["over"].extents
-
     def permutes(self, op, axis):
         """Not along a feature dim split into contiguous groups (GroupNorm): a permutation moves entries across them."""
         reduction = op.attrs["over"]
@@ -433,20 +491,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
             return rescaled(op, {PARAM: 1})
         return rescaled(op, {0: 0, PARAM: 1},
                         stated=None if self.exactly_scale_free(op) else {0: (NORM_EPS_NEGLIGIBLE,)})
-
-    def forward_sums(self, op):
-        # the statistics: normalisers that can raise one entry to the count's root (unbounded)
-        size = semantics.quantity(Var("over_size"), op)
-        x, over = op.inputs[0], op.attrs["over"]
-        if over.axes is None:
-            axes = tuple(("in", 0, k) for k in range(len(x.dims) - len(over.extents), len(x.dims)))
-        else:
-            layout = layout_of(x) or ("batch", "positions", *x.dims)
-            axes = tuple(feature_sum_axis(0, layout, x.dims, a, d)
-                         for a, d in zip(over.axes, over.extents) if isinstance(d, Dim))
-        axes = axes or None
-        mean = (ForwardSum("mean", size, False, axes),) if op.attrs["norm_kind"] == "layer" else ()
-        return mean + (ForwardSum("mean square", size, False, axes),)
 
     def count_dims(self, op):
         counts = tuple(e.scale for e in op.attrs["over"].extents if isinstance(e, Count))
@@ -729,9 +773,6 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
             return t.mean(axes, keepdim=True)
         x = xs[0] - _per_statistic(op, xs[0], mean) if op.attrs["norm_kind"] == "layer" else xs[0]
         return _per_statistic(op, x.pow(2), mean).sqrt()
-
-    def run(self, op, xs, w, ctx):
-        return _normalise(op, xs[0], w, ctx)
 
     def channel_law(self, op, inner):
         """A statistic over trailing feature dims, its gain absent or ones at init, passes a widened chain's law through
@@ -1200,8 +1241,8 @@ def _clamped_l2(op, model, x, axes, dims, name, coef, power):
     tape, out = model.tape, None
     # A threshold decision depends on the joint input law, even when the selected branch is linear.
     parity, dependencies = par_even(x.value.parity), Families()     # (its unknown part's included)
-    for term in x.value.terms.values():
-        dependencies |= term.dependencies
+    for part in x.value.terms.values():
+        dependencies |= part.dependencies
 
     def masked(mask):
         if bool(mask.all()) and not decision:

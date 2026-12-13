@@ -18,7 +18,9 @@
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.Programs.Transpose.MasterT
+import TensorEngine.Proofs.Programs.Kernel
+import TensorEngine.Proofs.Programs.Transpose.AlgebraT
+import TensorEngine.Proofs.Programs.Transpose.Limit
 
 open MeasureTheory ProbabilityTheory Finset Filter Topology
 
@@ -135,20 +137,6 @@ lemma norm_insertNth_le {m : ℕ} (j : Fin (m + 1)) (t : ℝ) (y : Fin m → ℝ
     linarith [norm_nonneg y]
   · simp only [Fin.insertNth_apply_succAbove]
     linarith [norm_le_pi_norm y i', abs_nonneg t]
-
-lemma integrable_one_add_norm_pow_stdPi (k r : ℕ) :
-    Integrable (fun ξ : Fin k → ℝ => (1 + ‖ξ‖) ^ r) (stdPi k) := by
-  refine Integrable.mono' (Integrable.fintype_prod (f := fun _ (x : ℝ) => (1 + |x|) ^ r)
-    (μ := fun _ => gaussianReal 0 1) fun _ => Limits.integrable_one_add_abs_pow r 1)
-    (by fun_prop) (Eventually.of_forall fun u => ?_)
-  rw [Real.norm_eq_abs, abs_of_nonneg (by positivity)]
-  exact Limits.one_add_norm_pow_le_prod u r
-
-/-- A polynomially bounded function is integrable under N(0, I_k). -/
-lemma integrable_stdPi_of_growth {k : ℕ} {g : (Fin k → ℝ) → ℝ} (hg : AEStronglyMeasurable g (stdPi k))
-    {C : ℝ} {r : ℕ} (hb : ∀ x, |g x| ≤ C * (1 + ‖x‖) ^ r) : Integrable g (stdPi k) :=
-  Integrable.mono' ((integrable_one_add_norm_pow_stdPi k r).const_mul C) hg
-    (Eventually.of_forall fun x => by rw [Real.norm_eq_abs]; exact hb x)
 
 /-- Integrating out coordinate j of N(0, I_(m+1)) (Fubini; the coordinate is innermost). -/
 lemma integral_stdPi_insertNth {m : ℕ} (j : Fin (m + 1)) {g : (Fin (m + 1) → ℝ) → ℝ}

@@ -1,4 +1,4 @@
-/- Õ(n^a) in every Lᵖ: the moment calculus of the staged vector rate. Õ holds from some
+/- Õ(n^a) in every Lᵖ: the moment calculus of the non-Gaussian vector rate. Õ holds from some
    width on: an Lᵖ root rate gives no bound at small widths, and on one probability space it is exactly
    Õ(n^-1/2) (`lpRootRate_iff`). -/
 import TensorEngine.Proofs.Programs.OuterNG.Wasserstein
@@ -231,27 +231,7 @@ end OTilde
 
 namespace UnifMoments
 
-variable {ι : ℕ → Type*} {Y Z : ∀ n, ι n → Ω n → ℝ}
-
-theorem mono (h : UnifMoments ν Z) (hY : ∀ n i, AEStronglyMeasurable (Y n i) (ν n))
-    (hYZ : ∀ n i ω, |Y n i ω| ≤ Z n i ω) : UnifMoments ν Y := fun p hp => by
-  obtain ⟨C, hC⟩ := h p hp
-  exact ⟨C, fun n i => (eLpNorm_mono_real (hY n i) fun ω => by
-    simpa only [Real.norm_eq_abs] using hYZ n i ω).trans (hC n i)⟩
-
-theorem add (hY : UnifMoments ν Y) (hZ : UnifMoments ν Z) : UnifMoments ν fun n i ω => Y n i ω + Z n i ω :=
-  fun p hp => by
-  obtain ⟨C, hC⟩ := hY p hp
-  obtain ⟨D, hD⟩ := hZ p hp
-  refine ⟨max C 0 + max D 0, fun n i => (eLpNorm_add_le (ENNReal.one_le_ofReal.2 hp)).trans ?_⟩
-  rw [ENNReal.ofReal_add (le_max_right C 0) (le_max_right D 0)]
-  exact add_le_add ((hC n i).trans (ENNReal.ofReal_le_ofReal (le_max_left C 0)))
-    ((hD n i).trans (ENNReal.ofReal_le_ofReal (le_max_left D 0)))
-
-theorem norm (h : UnifMoments ν Y) (hY : ∀ n i, AEStronglyMeasurable (Y n i) (ν n)) :
-    UnifMoments ν fun n i ω => ‖Y n i ω‖ := fun p hp => by
-  obtain ⟨C, hC⟩ := h p hp
-  exact ⟨C, fun n i => (eLpNorm_norm (Y n i) (hY n i)).trans_le (hC n i)⟩
+variable {ι : ℕ → Type*} {Y : ∀ n, ι n → Ω n → ℝ}
 
 /-- Natural exponents suffice on probability spaces. -/
 theorem of_nat [∀ n, IsProbabilityMeasure (ν n)]
@@ -295,37 +275,5 @@ theorem lpRootRate_iff {S : Type*} [MeasurableSpace S] {μ : Measure S} {Y : ℕ
   rw [show -(1 / 2 : ℝ) + ε = -((1 / 2 : ℝ) - ε) by ring, Real.rpow_neg hn₀.le,
     ENNReal.ofReal_inv_of_pos hpos, ENNReal.le_inv_iff_mul_le, mul_comm]
   exact hn.le
-
-open Function in
-/-- Conditioning on every coordinate but i: a section bound in Lᵖ that does not read coordinate i bounds the Lᵖ
-    norm. -/
-lemma eLpNorm_prod_pi_le {Θ ι : Type*} [MeasurableSpace Θ] [Fintype ι] [DecidableEq ι] {X : ι → Type*}
-    [∀ i, MeasurableSpace (X i)] (ν : Measure Θ) [SFinite ν] {μ : ∀ i, Measure (X i)}
-    [∀ i, IsProbabilityMeasure (μ i)] {p : ℝ} (hp : 0 < p) (i : ι) {G B : Θ × (∀ j, X j) → ℝ} (hG : Measurable G)
-    (hB : Measurable B) (hB₀ : ∀ y, 0 ≤ B y) (hBi : ∀ θ ω a, B (θ, update ω i a) = B (θ, ω))
-    (h : ∀ θ ω, eLpNorm (fun a => G (θ, update ω i a)) (ENNReal.ofReal p) (μ i) ≤ ENNReal.ofReal (B (θ, ω))) :
-    eLpNorm G (ENNReal.ofReal p) (ν.prod (Measure.pi μ)) ≤ eLpNorm B (ENNReal.ofReal p) (ν.prod (Measure.pi μ)) := by
-  have hp' : ENNReal.ofReal p ≠ 0 := (ENNReal.ofReal_pos.2 hp).ne'
-  rw [eLpNorm_eq_lintegral_rpow_enorm_toReal hp' ENNReal.ofReal_ne_top hG.aestronglyMeasurable,
-    eLpNorm_eq_lintegral_rpow_enorm_toReal hp' ENNReal.ofReal_ne_top hB.aestronglyMeasurable,
-    ENNReal.toReal_ofReal hp.le]
-  refine ENNReal.rpow_le_rpow ?_ (by positivity)
-  rw [lintegral_prod _ (hG.enorm.pow_const _).aemeasurable, lintegral_prod _ (hB.enorm.pow_const _).aemeasurable]
-  refine lintegral_mono fun θ => ?_
-  obtain ⟨ω₀⟩ : Nonempty (∀ j, X j) := ⟨fun j => (nonempty_of_isProbabilityMeasure (μ j)).some⟩
-  have hGθ : Measurable fun ω => ‖G (θ, ω)‖ₑ ^ p := (hG.comp measurable_prodMk_left).enorm.pow_const _
-  have hBθ : Measurable fun ω => ‖B (θ, ω)‖ₑ ^ p := (hB.comp measurable_prodMk_left).enorm.pow_const _
-  rw [lintegral_eq_lmarginal_univ ω₀, lintegral_eq_lmarginal_univ ω₀, lmarginal_erase' _ hGθ (Finset.mem_univ i),
-    lmarginal_erase' _ hBθ (Finset.mem_univ i)]
-  refine lmarginal_mono (fun ω => ?_) ω₀
-  have hsec := h θ ω
-  rw [eLpNorm_eq_lintegral_rpow_enorm_toReal (f := fun a => G (θ, update ω i a)) hp' ENNReal.ofReal_ne_top
-    (hG.comp (measurable_const.prodMk (measurable_update ω))).aestronglyMeasurable, ENNReal.toReal_ofReal hp.le]
-    at hsec
-  simp only [hBi, lintegral_const, measure_univ, mul_one]
-  rw [Real.enorm_of_nonneg (hB₀ _)]
-  calc ∫⁻ a, ‖G (θ, update ω i a)‖ₑ ^ p ∂μ i = ((∫⁻ a, ‖G (θ, update ω i a)‖ₑ ^ p ∂μ i) ^ (1 / p)) ^ p := by
-        rw [← ENNReal.rpow_mul, one_div_mul_cancel hp.ne', ENNReal.rpow_one]
-    _ ≤ _ := ENNReal.rpow_le_rpow hsec hp.le
 
 end TensorEngine.Programs.OuterNG

@@ -1,13 +1,12 @@
 """Shared inputs and helpers for the release coordinate checks."""
+
 import argparse
 from fractions import Fraction
 from functools import cache
 import json
 import math
-
 import numpy as np
 import pytest
-
 from experiments.release import coord
 from experiments.release.arms import predicted
 from tensor_engine import crossover
@@ -43,26 +42,6 @@ def _run_coord(tmp_path, widths, steps, seeds=1, selector=False, gate=False, ski
     seeding += ["--skip-conformance"] * skip_conformance
     code, out = _invoke_coord(tmp_path, widths, steps, seeding, **patches)
     return code, json.loads(out.read_text(encoding="utf-8"))
-
-
-def _sample_cache(key):
-    """Reuse identical measurements, returning a private RMS dict to each run."""
-    run_sample = coord.run_sample
-    samples = {}
-
-    def sample(args, cfg, traced, positions):
-        entry = key(args, cfg, traced, positions)
-        if entry not in samples:
-            samples[entry] = run_sample(args, cfg, traced, positions)
-        return samples[entry].copy()
-
-    return sample
-
-
-def _row(result, arm, quantity, tensor):
-    (row,) = [row for row in result["criteria"]
-              if (row["arm"], row["quantity"], row["tensor"]) == (arm, quantity, tensor)]
-    return row
 
 
 def _fresh_derivation(arm):

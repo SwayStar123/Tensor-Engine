@@ -22,7 +22,6 @@ import TensorEngine.Proofs.Programs.Degenerate.FrozenRows
 import TensorEngine.Proofs.Programs.InProb.Outer
 import TensorEngine.Proofs.Programs.InProb.Scalar
 import TensorEngine.Proofs.Programs.InProb.Trunc
-import TensorEngine.Proofs.Programs.NonSmooth.PB
 import TensorEngine.Proofs.Programs.NonSmooth.Tent
 import TensorEngine.Proofs.Programs.Outer.Basic
 

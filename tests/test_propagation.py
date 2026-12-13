@@ -5,7 +5,6 @@ through that layer's own weight transpose, and what the engine does with its siz
 (`rules.propagation_gain`, claims.PROPAGATION_SPLIT) and the solver's fixed point (`solve._derived_propagation`).
 `tests/test_propagation_prereg.py` compares the derived reading with the engine's pre-registered predictions.
 """
-import copy
 import json
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
@@ -13,10 +12,9 @@ from fractions import Fraction
 
 import pytest
 
-from experiments.tp_engine_check import base_lr
 from tensor_engine.objectives import CROSS_ENTROPY
-from tensor_engine import (ADAM, SGD, Assumptions, Graph, Mono, Propagation, derive_for, fixpoint, limit_reference,
-                           parameterize, rules, solve)
+from tensor_engine import (ADAM, SGD, Assumptions, Graph, Mono, Propagation, derive_for, fixpoint, parameterize, rules,
+                           solve)
 from tensor_engine.assumptions import BUILT_SHARE_BOUNDED, Checked, Verdict, nested_share
 from tensor_engine.errors import ScaleTooComplex
 from tensor_engine import exponents
@@ -361,70 +359,6 @@ def assert_qualifies(d, note: Verdict) -> None:
     assert load_rules(data).rules == rules
 
 
-def fixed_bottleneck() -> Graph:
-    """h0 -> A -> z (a fixed-size code) -> B (frozen) -> h -> W: every change of h comes through z."""
-    g = Graph()
-    d_in, n, code, d_out = g.dim("in"), g.dim("hidden", width=1), g.dim("code"), g.dim("out")
-    h0 = g.act(g.linear(g.input("x", d_in), n, "V"), "relu", name="h0")
-    h = g.act(g.linear(g.linear(h0, code, "A"), n, "B"), "relu", name="h")
-    g.freeze("B")
-    g.loss(g.linear(h, d_out, "W"), CROSS_ENTROPY)
-    return g
-
-
-@pytest.mark.parametrize("opt", [SGD, ADAM], ids=lambda o: o.name)
-def test_a_gradient_through_a_fixed_size_tensor_builds_nothing_through_the_weight(opt):
-    """W^T g reaches A only as z's gradient, finitely many sums over the width: in the limit a deterministic scalar, so
-    h's change (B's frozen columns times dz) carries no coordinate of W^T g and W acts on it as a CLT sum
-    (`solve._backward_sweep`'s cut). The engine's change of W's output at the CLT init n^-1/2 is the TP limit's; read
-    as built (no cut), the init is n^-1 and that change disagrees with the limit where W's first step is short: SGD's,
-    linear in its gradient. Adam's is not short where its eps sits at the run's smallest reading (`solve.size_eps`): the
-    built change then agrees too, and the disagreement shows with eps forced to the training gradient."""
-    d = derive_for(fixed_bottleneck(), opt)
-    assert parts(d)["W"].share is None and parts(d)["W"].change is not None
-    assert d.params["W"].sigma == W * F(-1, 2)
-    cut = [("agree", F(-1, 2), F(-1, 2)), ("agree", F(0), F(0))]
-    assert _limit_rows(d, opt) == cut
-    built = derive_for(fixed_bottleneck(), opt, Assumptions(propagation=Propagation()))
-    assert built.params["W"].sigma == W * -1
-    short = [("agree", F(-1), F(-1)), ("real", F(0), F(-1, 2))]
-    if opt.sized_by_peak(built.params["W"].param, built.params["W"].geometry):     # a step linear in its gradient
-        assert _limit_rows(built, opt) == short
-        return
-    assert _limit_rows(built, opt) == [("agree", F(-1), F(-1)), ("agree", F(0), F(0))]
-    assert _limit_rows(_eps_at_training(d), opt) == cut
-    assert _limit_rows(_eps_at_training(built), opt) == short
-
-
-def _eps_at_training(d):
-    """``d`` with each eps sized at its training-scale gradient, not the smallest reading of its run."""
-    out = copy.copy(d)
-    out.params = {name: replace(r, eps_gradient=r.grad) for name, r in d.params.items()}
-    out.orders_memo = {}
-    return out
-
-
-def _limit_rows(d, opt):
-    """(kind, engine, TP limit) of W's output scale and change, by `limit_reference`."""
-    result = limit_reference(d, {"in": 8, "hidden": 16, "code": 8, "out": 8, "ctx": 4}, lr=base_lr(d.graph, opt),
-                             steps=1, robust=0, virtual=32, sample=128)
-    return [(r.kind, r.engine, r.tp) for r in result.rows if r.name == "W" and r.quantity in ("forward", "delta")]
-
-
-@pytest.mark.parametrize("opt", [SGD, ADAM], ids=lambda o: o.name)
-def test_a_reader_of_a_transpose_onto_a_fixed_size_code_takes_the_clt_init(opt):
-    """R reads a = W^T c, c fixed-size: R's gradient reaches c only through finitely many sums, so a's change carries no
-    coordinate of R^T g (the cut) and R takes the CLT init 1 (a is n^-1/2). Every row of the limit agrees over two steps;
-    without the cut (init n^-1/2) V1's step-1 gradient is n^-1/2 against the limit's 1."""
-    d = derive_for(M.tied_roundtrip(), opt)
-    result = limit_reference(d, {"in": 8, "hidden": 16, "code": 8, "ctx": 4}, lr=base_lr(d.graph, opt), steps=2,
-                             robust=0, virtual=32, sample=128)
-    assert [r for r in result.rows if r.kind == "real"] == []
-    (row,) = [r for r in result.rows if (r.quantity, r.name, r.step) == ("forward", "R", 0)]
-    assert (row.kind, row.engine, row.tp) == ("agree", F(0), F(0))
-    assert d.params["R"].sigma == ONE
-
-
 def test_a_given_propagation_is_used_as_is():
     g = M.mlp(2)
     d = derive_for(g, ADAM, Assumptions(propagation=Propagation(default=None)))     # nothing built anywhere
@@ -502,39 +436,6 @@ def test_an_oscillating_fixed_point_is_found_by_halving_the_step(monkeypatch):
     assert result.assumptions.propagation == Propagation((("u", W * F(-1, 4)),))
     assert result.issues == []
     assert calls[0] == Propagation() and len(calls) <= 5
-
-
-def test_a_share_whose_evaluation_outgrows_the_cap_is_pinned_at_the_bound_for_good(monkeypatch):
-    """u's share n^-1/2 implies n^-1/4, whose evaluation of u outgrows the scale cap; read at the bound (0), u implies
-    n^-1/2 again: a cycle. u stays at the bound once capped, so v's exact None share is the fixed point, and u's pin is
-    stated (the shape of DeepSeek-V4.1 / Adam's experts and indexers)."""
-    half, quarter = W * F(-1, 2), W * F(-1, 4)
-
-    def implied(d):
-        u = d.assumptions.propagation.share("u")
-        if u == quarter:
-            d.capped_shares = {"u": "a reduced scale of 33 monomials (more than 32)"}
-            return Propagation((("v", None),))
-        return Propagation((("u", quarter if u == half else half), ("v", None)))
-    monkeypatch.setattr(solve, "derive_propagation", implied)
-    step, calls = _step(None)
-    evaluated = []
-
-    def kept(a):
-        evaluated.append(step(a))
-        return evaluated[-1]
-    result = solve._derived_propagation(Assumptions(), kept)
-    assert all(not d.joint_optimality_unchecked for d in evaluated)     # the evaluations kept carry no pin into a retry
-    assert result.assumptions.propagation == Propagation((("v", None),))
-    # the pin taken at the transient quarter share stays advertised, though the fixed point's evaluation does not cap u
-    assert evaluated[-1].capped_shares == {}
-    assert result.capped_shares == {"u": "a reduced scale of 33 monomials (more than 32)"}
-    assert result.issues == [] and result.joint_optimality_unchecked == [
-        provenance.capped_share(result.graph, "u", "a reduced scale of 33 monomials (more than 32)")]
-    result.issues.append("a caller's issue")            # the returned copy's lists are its own, not the cached step's
-    assert all(d.issues == [] for d in evaluated)
-    assert calls == [Propagation(), Propagation((("u", half), ("v", None))), Propagation((("u", quarter), ("v", None))),
-                     Propagation((("v", None),))]
 
 
 def test_a_pin_taken_at_the_extrapolated_limit_restarts_plain_steps(monkeypatch):

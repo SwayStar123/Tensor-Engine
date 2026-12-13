@@ -16,16 +16,16 @@ open Rate
 variable {D : ℕ} (S : Blocks.Spec D) {I : (ℕ → ENNReal) → Prop}
 
 /-- Block programs that do not read the moments, or are rank stable with rate I, are rank stable with rate I. -/
-lemma rankStableI_block (hI : RateIdeal I 2) (hPL : Blocks.BlockPL S) (K : ℕ)
+lemma rankStableI_block {s : ℕ} (hI : RateIdeal I s) (hPL : Blocks.BlockPL S) (K : ℕ)
     (h : Blocks.BlockMomentFree S ∨
       RankStableI I (Blocks.eMat S) (Blocks.eTr S) (Blocks.eσ S) (Blocks.eφ S) (Blocks.eψ S) (K * (D * D))) :
     RankStableI I (Blocks.eMat S) (Blocks.eTr S) (Blocks.eσ S) (Blocks.eφ S) (Blocks.eψ S) (K * (D * D)) :=
-  h.elim (fun hMF => rankStableI_of_degMomentFree _ _ _ hI (Blocks.jointPL_eφ S hPL) (Blocks.jointPL_eψ S hPL)
+  h.elim (fun hMF => rankStableI_of_degMomentFree _ _ _ hI.zero (Blocks.jointPL_eφ S hPL) (Blocks.jointPL_eψ S hPL)
     (Programs.GenX.degMomentFree_of_momentFree _ _ _ _ _ (Blocks.momentFree_eφ S hMF) _)) id
 
 /-- The block test averages and block moments have bad events in I (the first and second conjunct of
     `block_master_rate_identity` part (1)). -/
-theorem block_events_I (hI : RateIdeal I 2) (hPL : Blocks.BlockPL S) (K : ℕ)
+theorem block_events_I {s : ℕ} (hI : RateIdeal I s) (hPL : Blocks.BlockPL S) (K : ℕ)
     (hRS : RankStableI I (Blocks.eMat S) (Blocks.eTr S) (Blocks.eσ S) (Blocks.eφ S) (Blocks.eψ S) (K * (D * D))) :
     (∀ (f : (Fin K → Fin D → ℝ) → ℝ), (∃ (L : ℝ) (p : ℕ), Limits.PseudoLipschitz (Blocks.blockFlat f) L p) →
       ∀ (ε : ℝ), 0 < ε →
@@ -72,7 +72,7 @@ theorem block_events_I (hI : RateIdeal I 2) (hPL : Blocks.BlockPL S) (K : ℕ)
       rw [hmom, Blocks.restrictW_extW]
     rw [e]
     exact (Programs.GenX.measurable_momF hψ (b * (D * D))).comp
-      ((Programs.GenX.measurable_gvarsTM (Blocks.eMat S) (Blocks.eTr S) (Blocks.eσ S) hX (n := m)
+      ((Programs.GenX.measurable_gvarsX (Blocks.eMat S) (Blocks.eTr S) hX (n := m)
         (K * (D * D))).comp (Blocks.measurable_extW S))
 
 /-- Block programs with bad events in a rate ideal, and a.s. under any coupling. -/
