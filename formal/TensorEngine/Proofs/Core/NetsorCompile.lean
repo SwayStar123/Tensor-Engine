@@ -1,7 +1,5 @@
 /- What `compile` (`Core/Netsor.lean`) produces: a weakest-precondition calculus for its state monad, and the
    invariants its forward and backward loops keep, from which `compile_sound` is read off. -/
-import TensorEngine.Ops.Elementwise
-import TensorEngine.OpsReal
 import TensorEngine.Proofs.Core.NetsorReg
 
 noncomputable section
