@@ -326,4 +326,4 @@ def test_a_compact_block_diagonal_shares_the_channel_digit_in_both_directions():
     gradients = torch.autograd.grad(actual, (x, w), seed)
     adjoint = diff.adjoint(definition)
     for slot, gradient in zip((0, None), gradients):
-        torch.testing.assert_close(interpret(adjoint[slot], op, [x], w, ctx, seed=seed), gradient)
+        torch.testing.assert_close(interpret(t.Defn(adjoint[slot]), op, [x], w, ctx, seed=seed), gradient)
