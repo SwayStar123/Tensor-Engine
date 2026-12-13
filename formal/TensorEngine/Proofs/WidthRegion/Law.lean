@@ -121,7 +121,7 @@ private lemma perp_sum (c : Fin a → ℝ) (ω : Fin a × Fin b → ℝ) (j : Fi
   congr 1
   rw [Finset.sum_comm, Finset.sum_div]
   refine Finset.sum_congr rfl fun k _ => ?_
-  rw [Finset.sum_div, Finset.mul_sum]
+  rw [Finset.sum_div, Finset.mul_sum, Finset.sum_div]
   exact Finset.sum_congr rfl fun x _ => by ring
 
 
@@ -133,8 +133,15 @@ lemma perp_fiber_law (hb : 0 < b) (ha : 0 < a) (c : Fin a → ℝ) :
   · have hc0 : ∀ i, c i = 0 := fun i => by
       have := (Finset.sum_eq_zero_iff_of_nonneg (fun i _ => sq_nonneg (c i))).1 hc i (Finset.mem_univ i)
       exact pow_eq_zero_iff (two_ne_zero) |>.1 this
-    simp only [hc0, hc, zero_mul, Finset.sum_const_zero, zero_div, Real.sqrt_zero]
-    rw [Measure.map_const, Measure.map_const]
+    have hR : (fun (z : Fin b → ℝ) (j : Fin b) =>
+        √((∑ i, c i ^ 2) / a) * (z j - (∑ k, z k) / b)) = fun _ _ => 0 := by
+      funext z j
+      simp [hc]
+    have hLf : (fun (ω : Fin a × Fin b → ℝ) (j : Fin b) =>
+        (∑ i, c i * rowPerp b ω (i, j)) / √(a : ℝ)) = fun _ _ => 0 := by
+      funext ω j
+      simp [hc0]
+    rw [hR, hLf, Measure.map_const, Measure.map_const]
     simp
   · have hpos : 0 < ∑ i, c i ^ 2 := lt_of_le_of_ne (Finset.sum_nonneg fun i _ => sq_nonneg (c i)) (Ne.symm hc)
     set s := ∑ i, c i ^ 2 with hs
@@ -144,7 +151,27 @@ lemma perp_fiber_law (hb : 0 < b) (ha : 0 < a) (c : Fin a → ℝ) :
       exact div_self hpos.ne'
     have hL := map_linear_orthonormal (colMat a b fun i => c i / √s).mulVecLin fun j k => by
       simp only [coefOf_mulVecLin, colMat, Matrix.of_apply]
-      sorry
-    sorry
+      rw [Fintype.sum_prod_type]
+      by_cases hjk : j = k
+      · subst hjk
+        simp [Finset.sum_ite_eq, ← sq]
+        exact hn
+      · simp [ite_mul, mul_ite, hjk, Finset.sum_ite_eq]
+    have hfun : (fun (ω : Fin a × Fin b → ℝ) (j : Fin b) => (∑ i, c i * rowPerp b ω (i, j)) / √(a : ℝ)) =
+        (fun (z : Fin b → ℝ) (j : Fin b) => √(s / a) * (z j - (∑ k, z k) / b)) ∘
+          (colMat a b fun i => c i / √s).mulVecLin := by
+      funext ω j
+      simp only [Function.comp, colMat_apply, perp_sum]
+      have hz (j : Fin b) : ∑ i, c i / √s * ω (i, j) = (∑ i, c i * ω (i, j)) / √s := by
+        simp [div_mul_eq_mul_div, Finset.sum_div]
+      simp_rw [hz]
+      rw [← Finset.sum_div, Real.sqrt_div hpos.le]
+      field_simp
+    have hmeas1 : Measurable (colMat a b fun i => c i / √s).mulVecLin :=
+      (LinearMap.continuous_of_finiteDimensional _).measurable
+    have hmeas2 : Measurable (fun (z : Fin b → ℝ) (j : Fin b) => √(s / a) * (z j - (∑ k, z k) / b)) := by
+      fun_prop
+    rw [hfun, ← Measure.map_map hmeas2 hmeas1, hL]
+    rfl
 
 end TensorEngine.WidthRegion
