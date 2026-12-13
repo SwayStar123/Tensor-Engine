@@ -21,8 +21,9 @@ variable {φ' : (k : ℕ) → Row k × ({j : Fin L // P.time j ≤ k} → ℝ) �
 lemma popScalars_withInput {k : ℕ} (μ : Measure (Row k)) (t : Row L) :
     (P.withInput φ').popScalars μ t = P.popScalars μ t := by
   simp only [Program.popScalars, Program.lawFold, Program.withInput]
-  congr!
-  rcases P.scalar _ with Φ | ψ <;> rfl
+  congr 1
+  funext t j
+  rcases P.scalar j with Φ | ψ <;> dsimp only <;> congr!
 
 /-- Inputs agreeing on the frozen population scalars give the same population. -/
 lemma pop_withInput (h : ∀ k < K, ∀ u, (P.withInput φ').input k u (P.pop k).θ = P.input k u (P.pop k).θ) :
