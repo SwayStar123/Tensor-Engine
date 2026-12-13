@@ -133,7 +133,7 @@ def _norm_over_one_position_axis():
     x = g.input("x", d, encoding=DENSE)
     x.layout = ("batch", g.seq, g.seq, d)
     over = Reduction.of(g, (Count(ONE, 2),), "row", ((2,), 4))
-    return g.norm(x, "n", gain=False, over=over, eps=0.0).producer, [torch.tensor([[[[0.0], [0.0]], [[3.0], [4.0]]]])], None
+    return g.norm(x, "n", gain=False, over=over, eps=0.0).producer, [torch.tensor([[[[0.0], [0.0]], [[3.0], [4.0]]]], dtype=torch.float64)], None
 
 
 def _norm_over_repeated_dim():

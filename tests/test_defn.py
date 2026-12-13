@@ -40,27 +40,29 @@ def test_term_runs_as_its_kernel(make, base, inputs):
     assert checked, "the model ran no op of a kind with a term"
 
 
-def _executed_axes(t) -> list[int]:
-    """The executed axis of each of ``t``'s dims (a repeated dim's occurrences in order)."""
-    layout = t.physical_layout or ("batch", "positions", *t.dims)
+def _executed_axes(t, rank: int) -> list[int]:
+    """The executed axis of each of ``t``'s dims at a tensor of ``rank`` axes (its recorded layout's, else the
+    trailing ones; a repeated dim's occurrences in order)."""
+    if t.physical_layout is None:
+        return list(range(rank - len(t.dims), rank))
     seen: dict = {}
-    return [[a for a, e in enumerate(layout) if e == d][seen.__setitem__(d, seen.get(d, -1) + 1) or seen[d]]
+    return [[a for a, e in enumerate(t.physical_layout) if e == d][seen.__setitem__(d, seen.get(d, -1) + 1) or seen[d]]
             for d in t.dims]
 
 
-def _rolled(op, xs, w, group):
+def _rolled(op, xs, w, y, group):
     """The inputs and parameter with every slot of ``group`` (one coordinate space) shifted by one, and the output axes
     of the group."""
     xs, out = list(xs), []
     for slot in group:
         if slot[0] == "in":
-            xs[slot[1]] = xs[slot[1]].roll(1, _executed_axes(op.inputs[slot[1]])[slot[2]])
+            xs[slot[1]] = xs[slot[1]].roll(1, _executed_axes(op.inputs[slot[1]], xs[slot[1]].dim())[slot[2]])
         elif slot[0] == "param":
             p = op.param
             sides = {"group_dims": 0, "out_dims": len(p.group_dims), "in_dims": len(p.group_dims) + len(p.out_dims)}
             w = w.roll(1, sides[slot[1]] + slot[2])
         else:
-            out.append(_executed_axes(op.output)[slot[1]])
+            out.append(_executed_axes(op.output, y.dim())[slot[1]])
     return xs, w, out
 
 
@@ -84,7 +86,7 @@ def test_term_runs_as_its_kernel_where_axes_repeat_or_a_divisor_vanishes(name):
                for a, b in zip(*got))
     assert same == (defn.gradient is None), f"{name}: the term's gradient {'is' if same else 'is not'} the kernel's"
     for group in p.axis_links(op):
-        moved, w_moved, out = _rolled(op, xs, w, group)
+        moved, w_moved, out = _rolled(op, xs, w, y, group)
         expected = y
         for axis in out:
             expected = expected.roll(1, axis)
