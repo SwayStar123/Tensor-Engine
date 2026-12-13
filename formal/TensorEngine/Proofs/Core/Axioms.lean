@@ -190,7 +190,6 @@ namespace TensorEngine.Core.Netsor
 #print axioms Prog.rows_converge
 #print axioms Prog.pivots
 #print axioms Prog.noKink
-#print axioms Expr.eval_homog
 #print axioms limitOps_sound
 
 end TensorEngine.Core.Netsor

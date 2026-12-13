@@ -13,27 +13,6 @@ namespace TensorEngine.Core.Netsor
 
 open TensorEngine.Programs TensorEngine.Programs.GenX.ParamControlled TensorEngine.Rate TensorEngine.Core.Cert
 
-/-- A homogeneous map scales with its G-vars and initial vectors. -/
-theorem Expr.eval_homog {b : ℕ} {e : Expr} (h : e.homog b = true) {t : ℝ} (ht : 0 < t) (g v c : ℕ → ℝ)
-    (s : ℝ) :
-    e.eval (fun j => t * g j) (fun i => t * v i) c s = t * e.eval g v c s := by
-  induction e with
-  | g j => rfl
-  | v i => simp [Expr.homog] at h
-  | c p => simp [Expr.homog] at h
-  | seed => simp [Expr.homog] at h
-  | vjp k dy x _ _ => simp [Expr.homog] at h
-  | add x y _ _ => simp [Expr.homog] at h
-  | mul x y _ _ =>
-    cases x <;> cases y <;> simp [Expr.homog] at h
-    simp only [Expr.eval]
-    ring
-  | act k e ih =>
-    cases k <;> simp [Expr.homog] at h
-    simp only [Expr.eval, Kernel.fn, Ops.relu_real, ih h]
-    rw [← mul_zero t, ← mul_max_of_nonneg _ _ ht.le]
-    simp
-
 /-- A forward G-var's limit mean square is positive: its pivot times its own Gaussian coordinate. -/
 theorem Prog.forward_ms_pos {p : Prog} {μ : Model} (hU : p.unshared = true) (hG : p.gaussFwd = true)
     (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) {j : ℕ} (hj : j < p.forward) :
@@ -87,7 +66,7 @@ theorem limitOps_sound {c : Cert} {p : Prog} (hc : compile c = .ok p) {i : ℕ} 
     revert hx
     rcases hrx : r.expr with _ | _ | _ | _ | _ | _ | _ | _ <;> simp only [Bool.false_eq_true, false_implies]
     intro hx
-    have hj : _ < p.forward := of_decide_eq_true (Bool.and_eq_true_iff.1 hx).1
+    have hj : _ < p.forward := of_decide_eq_true hx
     have hℓ : Continuous fun q : Fin μ.dOut → ℝ => μ.loss q := by
       rw [hμ]
       exact continuous_const
