@@ -4,6 +4,8 @@
    linear in the Gaussian row, the transposed row v̂_0 = L ξ_(bO 0), and the step-1 W_O row at position 0 adds one
    Onsager term through the step-0 transposed use. Pivots: the W_V and step-0 W_O uses from the independence of the
    tokens, the transposed use from its input v_0 = ξ_rd. -/
+import TensorEngine.Proofs.AdamNet.SupportTr
+import TensorEngine.Proofs.AttentionAdam.NetLimit
 import TensorEngine.Proofs.AttentionAdam.NetPivot
 import TensorEngine.Proofs.Programs.General.X.YLogistic
 
@@ -229,5 +231,170 @@ lemma lam_bO0 (hc : Reg c) (hT : 1 ≤ T) (p : Fin S) :
   rw [Net.pg_lam (jpl hc) (slot_lt_K0 .bO),
     ite_eq_left ⟨(net c).slot (.Y p) 1, mem_Ioo.2 ⟨slot_bO_lt_Y1 p, Net.slot_lt_K hT _⟩,
       by rw [Net.pMat_fwd T (ins_Y p), Net.pMat_bwd T ins_bO]⟩]
+
+/-! ### The token Gram of the W_V rows -/
+
+lemma kTok_ne (hx : LinearIndependent ℝ c.x) (w : Fin S → ℝ) {i : Fin S} (hi : w i ≠ 0) : ∃ b, kTok c w b ≠ 0 := by
+  by_contra h
+  push Not at h
+  have h0 : ∑ p, w p • c.x p = 0 := funext fun b => by simpa [kTok, Finset.sum_apply] using h b
+  exact hi (Fintype.linearIndependent_iff.1 hx w h0 i)
+
+/-- E[(Σ_p κ_p H_p)²] = ‖Σ_p κ_p x_p‖². -/
+lemma integral_cLim_sq (κ : Fin S → ℝ) :
+    ∫ ζ, cLim c T κ ζ * cLim c T κ ζ ∂(stdPi ((net c).K T)) = ∑ b, kTok c κ b * kTok c κ b :=
+  integral_lin_mul_lin (emb_inj (c := c) (T := T)) _ _
+
+lemma sum_Hs_lim {Of : (net c).OuterFns} (w : Fin S → ℝ) (ξ : Fin ((net c).K T) → ℝ) :
+    ∑ j, w j * (net c).reR ((net c).uStar T Of ξ) ((net c).zStar T Of ξ) 0 (Hs c j) = cLim c T w ξ := by
+  have := sum_tokLim (c := c) (T := T) w 1 ξ
+  simpa [reR_Hs_lim] using this
+
+/-- The combination Σ_q α_q V_0q of the step-0 W_V rows, as a coefficient vector on the Gaussian row. -/
+def cV (c : Cfg S d) (T : ℕ) (α : Fin S → ℝ) (j : ℕ) : ℝ := ∑ q, α q * (net c).pL T ((net c).slot (.v q) 0) j
+
+lemma row_V_comb (hc : Reg c) (α : Fin S → ℝ) (ξ : Fin ((net c).K T) → ℝ) :
+    ∑ q, α q * (net c).pRow T ((net c).K T) ξ ((net c).slot (.v q) 0) =
+      ∑ j : Fin ((net c).K T), cV c T α j * ξ j := by
+  simp only [row_V hc, cV, mul_sum, sum_mul]
+  rw [sum_comm]
+  exact sum_congr rfl fun _ _ => sum_congr rfl fun _ _ => by ring
+
+lemma pL_V_ne (hc : Reg c) (hx : LinearIndependent ℝ c.x) (q : Fin S) :
+    (net c).pL T ((net c).slot (.v q) 0) ((net c).slot (.v q) 0) ≠ 0 := by
+  rw [Net.pL_diag (jpl hc) (slot_lt_K0 _)]
+  refine Net.pivot_use0_ne (T := T) (net_reg hc) (Net.outerPL_star T (net_reg hc).pw) net_wf (k := 2) (F := Tg.v)
+    (G := Hs c) (fun i => ins_v i) (fun b e hb => fwd2_tag hb) (fun i w hw => ?_) q
+  simp_rw [sum_Hs_lim, sq]
+  rw [integral_cLim_sq]
+  obtain ⟨b, hb⟩ := kTok_ne hx w (i := i) (by rw [hw]; exact one_ne_zero)
+  exact sum_pos' (fun b _ => mul_self_nonneg _) ⟨b, mem_univ _, mul_self_pos.2 hb⟩
+
+/-- **The W_V rows have the token Gram matrix**: Σ_j L_(V_a) j L_(V_b) j = ⟨x_a, x_b⟩. -/
+lemma inner_V (hc : Reg c) (hx : LinearIndependent ℝ c.x) (a b : Fin S) :
+    ∑ j : Fin ((net c).K T), (net c).pL T ((net c).slot (.v a) 0) j * (net c).pL T ((net c).slot (.v b) 0) j =
+      ∑ e, c.x a e * c.x b e := by
+  rw [Net.pL_inner (slot_lt_K0 _) (slot_lt_K0 _)
+    ((cls_eq_iff _ _).2 ⟨by rw [Net.pMat_fwd T (ins_v a), Net.pMat_fwd T (ins_v b)],
+      by rw [Net.pTr_fwd (ins_v a), Net.pTr_fwd (ins_v b)]⟩)
+    (by rcases min_choice ((net c).slot (.v a) 0) ((net c).slot (.v b) 0) with h | h <;> rw [h] <;>
+      exact pL_V_ne hc hx _)]
+  change ∫ ξ, (net c).pInp T ((net c).K T) ((net c).slot (.v a) 0) ξ *
+    (net c).pInp T ((net c).K T) ((net c).slot (.v b) 0) ξ ∂(stdPi ((net c).K T)) = _
+  simp_rw [inp_V]
+  exact integral_lin_mul_lin (emb_inj (c := c) (T := T)) _ _
+
+lemma inner_cV (hc : Reg c) (hx : LinearIndependent ℝ c.x) (α β : Fin S → ℝ) :
+    ∑ j : Fin ((net c).K T), cV c T α j * cV c T β j = ∑ e, kTok c α e * kTok c β e := by
+  have e1 : ∑ j : Fin ((net c).K T), cV c T α j * cV c T β j = ∑ q, ∑ q', α q * β q' *
+      ∑ j : Fin ((net c).K T), (net c).pL T ((net c).slot (.v q) 0) j * (net c).pL T ((net c).slot (.v q') 0) j := by
+    simp only [cV, sum_mul_sum]
+    rw [sum_comm]
+    refine sum_congr rfl fun q _ => ?_
+    rw [sum_comm]
+    refine sum_congr rfl fun q' _ => ?_
+    rw [mul_sum]
+    exact sum_congr rfl fun j _ => by ring
+  have e2 : ∑ e, kTok c α e * kTok c β e = ∑ q, ∑ q', α q * β q' * ∑ e, c.x q e * c.x q' e := by
+    simp_rw [kTok, sum_mul_sum, mul_sum]
+    rw [sum_comm]
+    refine sum_congr rfl fun _ _ => ?_
+    rw [sum_comm]
+    exact sum_congr rfl fun _ _ => sum_congr rfl fun _ _ => by ring
+  rw [e1, e2]
+  simp_rw [inner_V hc hx]
+
+lemma inner_cV_V (hc : Reg c) (hx : LinearIndependent ℝ c.x) (α : Fin S → ℝ) (b : Fin S) :
+    ∑ j : Fin ((net c).K T), cV c T α j * (net c).pL T ((net c).slot (.v b) 0) j = ∑ e, kTok c α e * c.x b e := by
+  have h1 : ∀ j : ℕ, (net c).pL T ((net c).slot (.v b) 0) j = cV c T (Pi.single b 1) j := fun j => by
+    simp [cV, Pi.single_apply]
+  have h2 : ∀ e, c.x b e = kTok c (Pi.single b 1) e := fun e => by simp [kTok, Pi.single_apply]
+  simp_rw [h1, h2]
+  exact inner_cV hc hx α _
+
+/-- **The second moment of a combination of the W_V rows**: E[(Σ_q α_q V_0q)²] = ‖Σ_q α_q x_q‖². -/
+lemma integral_V_comb (hc : Reg c) (hx : LinearIndependent ℝ c.x) (α : Fin S → ℝ) :
+    ∫ ξ, (∑ q, α q * (net c).pRow T ((net c).K T) ξ ((net c).slot (.v q) 0)) ^ 2 ∂(stdPi ((net c).K T)) =
+      ∑ e, kTok c α e * kTok c α e := by
+  simp_rw [row_V_comb hc, sq]
+  refine (integral_lin_mul_lin (e := id) Function.injective_id _ _).trans ?_
+  exact inner_cV hc hx α α
+
+/-! ### The pivots of the step-0 W_O uses and of the transposed use -/
+
+lemma exists_comb_ne (P : Fin S → Fin S → ℝ) (hlow : ∀ q r, ¬ r ≤ q → P q r = 0) (hdiag : ∀ q, P q q ≠ 0)
+    (w : Fin S → ℝ) {i : Fin S} (hi : w i ≠ 0) : ∃ r, ∑ j, w j * P j r ≠ 0 := by
+  obtain ⟨m, hm, hmax⟩ := Finset.exists_max_image (univ.filter fun j => w j ≠ 0) id ⟨i, by simp [hi]⟩
+  refine ⟨m, ?_⟩
+  rw [sum_eq_single m (fun j _ hj => ?_) (by simp)]
+  · exact mul_ne_zero (mem_filter.1 hm).2 (hdiag m)
+  · by_cases hw : w j = 0
+    · rw [hw, zero_mul]
+    · have : j ≤ m := hmax j (mem_filter.2 ⟨mem_univ _, hw⟩)
+      rw [hlow j m (not_le.2 (lt_of_le_of_ne this hj)), mul_zero]
+
+variable (c T) in
+/-- The step-0 attention weights P_jr at the net's limit scores. -/
+abbrev P0 (j r : Fin S) : ℝ := causalSoftmaxRow j (fun k => momLim c T 0 (.s j k)) r
+
+lemma zStar_use0 {b : Tg S} {k : Mt} {e : RE (Tg S) (Vc d)}
+    (h : (net c).ins b = .fwd k e ∨ (net c).ins b = .bwd k e) (ξ : Fin ((net c).K T) → ℝ) :
+    (net c).zStar T ((net c).Ostar T) ξ ((net c).slot b 0) = 0 :=
+  Net.idealZ_use_zero net_wf _ _ h
+
+lemma reR_row_V0 (q : Fin S) (ξ : Fin ((net c).K T) → ℝ) :
+    (net c).reR ((net c).uStar T ((net c).Ostar T) ξ) ((net c).zStar T ((net c).Ostar T) ξ) 0 (.row (.v q)) =
+      (net c).pRow T ((net c).K T) ξ ((net c).slot (.v q) 0) := by
+  rw [Net.reR_row_fwd _ _ 0 (ins_v q), zStar_use0 (Or.inl (ins_v q)), mul_zero, sub_zero]
+  rfl
+
+lemma reR_row_Y0 (p : Fin S) (ξ : Fin ((net c).K T) → ℝ) :
+    (net c).reR ((net c).uStar T ((net c).Ostar T) ξ) ((net c).zStar T ((net c).Ostar T) ξ) 0 (.row (.Y p)) =
+      (net c).pRow T ((net c).K T) ξ ((net c).slot (.Y p) 0) := by
+  rw [Net.reR_row_fwd _ _ 0 (ins_Y p), zStar_use0 (Or.inl (ins_Y p)), mul_zero, sub_zero]
+  rfl
+
+/-- The step-0 attention output A_0j = Σ_r P_0,jr V_0r on the limit row. -/
+lemma reR_A0 (j : Fin S) (ξ : Fin ((net c).K T) → ℝ) :
+    (net c).reR ((net c).uStar T ((net c).Ostar T) ξ) ((net c).zStar T ((net c).Ostar T) ξ) 0 (.row (.A j)) =
+      ∑ r, P0 c T j r * (net c).pRow T ((net c).K T) ξ ((net c).slot (.v r) 0) := by
+  rw [reR_A]
+  refine sum_congr rfl fun r _ => ?_
+  rw [reR_row_V0]
+  unfold Net.zStar
+  simp only [Net.momR_idealZ]
+  rfl
+
+lemma pL_Y0_ne (hc : Reg c) (hx : LinearIndependent ℝ c.x) (p : Fin S) :
+    (net c).pL T ((net c).slot (.Y p) 0) ((net c).slot (.Y p) 0) ≠ 0 := by
+  rw [Net.pL_diag (jpl hc) (slot_lt_K0 _)]
+  refine Net.pivot_use0_ne (T := T) (net_reg hc) (Net.outerPL_star T (net_reg hc).pw) net_wf (k := 3) (F := Tg.Y)
+    (G := fun p => .row (.A p)) (fun i => ins_Y i) (fun b e hb => fwd3_tag hb) (fun i w hw => ?_) p
+  have hcomb : ∀ ξ : Fin ((net c).K T) → ℝ, ∑ j, w j * (net c).reR ((net c).uStar T ((net c).Ostar T) ξ)
+      ((net c).zStar T ((net c).Ostar T) ξ) 0 (.row (.A j)) =
+        ∑ r, (∑ j, w j * P0 c T j r) * (net c).pRow T ((net c).K T) ξ ((net c).slot (.v r) 0) := fun ξ => by
+    simp only [reR_A0, mul_sum, sum_mul]
+    rw [sum_comm]
+    exact sum_congr rfl fun _ _ => sum_congr rfl fun _ _ => by ring
+  simp_rw [hcomb]
+  rw [integral_V_comb hc hx]
+  obtain ⟨r, hr⟩ := exists_comb_ne (P0 c T) (fun q r h => causalSoftmaxRow_masked q _ r h)
+    (fun q => (softmax_diag_pos q _).ne') w (i := i) (by rw [hw]; exact one_ne_zero)
+  obtain ⟨b, hb⟩ := kTok_ne hx (fun r => ∑ j, w j * P0 c T j r) hr
+  exact sum_pos' (fun b _ => mul_self_nonneg _) ⟨b, mem_univ _, mul_self_pos.2 hb⟩
+
+lemma pL_bO0_ne (hc : Reg c) : (net c).pL T ((net c).slot .bO 0) ((net c).slot .bO 0) ≠ 0 := by
+  rw [Net.pL_diag (jpl hc) (slot_lt_K0 _)]
+  have hpos : 0 < ∫ ζ, ((net c).reR ((net c).uStar T ((net c).Ostar T) ζ) ((net c).zStar T ((net c).Ostar T) ζ) 0
+      (.vpar rdV)) ^ 2 ∂(stdPi ((net c).K T)) := by
+    simp_rw [Net.reR_vpar, Net.vparR_zero, sq]
+    change 0 < ∫ ζ, ((net c).pRow T ((net c).K T) ζ ((net c).vslot rdV)) *
+      ((net c).pRow T ((net c).K T) ζ ((net c).vslot rdV)) ∂(stdPi ((net c).K T))
+    simp_rw [pRow_vslot, integral_coord_mul]
+    simp
+  obtain ⟨a, e', ha, -, hne⟩ := Net.exists_pg_ne_bwd (T := T) (net_reg hc) (Net.outerPL_star T (net_reg hc).pw) net_wf
+    ins_bO hpos
+  obtain ⟨rfl, -⟩ := bwd_tag ha
+  exact hne
 
 end TensorEngine.Programs.AttentionAdam.AsNet
