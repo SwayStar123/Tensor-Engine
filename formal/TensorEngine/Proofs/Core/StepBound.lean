@@ -4,6 +4,7 @@ import Mathlib.Analysis.SpecificLimits.Normed
 import Mathlib.Algebra.Order.Field.GeomSum
 import Mathlib.Data.Rat.BigOperators
 import TensorEngine.Core.StepBound
+import TensorEngine.Proofs.UpdateActions.AdamClock
 import TensorEngine.Proofs.UpdateActions.StepBound
 
 namespace TensorEngine.Core.Time
@@ -649,28 +650,115 @@ theorem stepBound_growing_diverges {a b : RFilter} {r ρ : Rat} (h : stepBound a
     (sum_ge_of_tail (fun k => div_nonneg (sq_nonneg _) (hb' k)) hN n))⟩
   rwa [div_lt_iff₀ hδ] at hn
 
-/-- A growing verdict makes the step unbounded for per-weight numerators and denominators (`step_unbounded`). -/
+/-- A growing verdict makes the step unbounded for per-weight premises at a cofinal set of steps (`step_unbounded`). -/
 theorem stepBound_growing_unbounded {a b : RFilter} {r ρ : Rat} (h : stepBound a b = .growing r ρ)
-    {a' b' : ℕ → ℕ → ℝ} {m M ε₁ ε₂ e : ℝ} {K : ℕ} (hm : 0 < m) (hM : 0 < M) (hε₁ : 0 ≤ ε₁) (hε₂ : 0 ≤ ε₂) (he : 0 < e)
-    (ha : ∀ t k, K ≤ k → k < t → m * (a.weight k : ℝ) ^ 2 ≤ a' t k * (a.weight k : ℝ))
-    (hb' : ∀ t k, k < t → 0 ≤ b' t k ∧ b' t k ≤ M * (b.weight k : ℝ))
-    (hpos : ∀ t k, k < t → 0 < (b.weight k : ℝ) → 0 < b' t k) (B : ℝ) :
-    ∃ (t : ℕ) (x : ℕ → ℝ),
-      B < |(∑ k ∈ range t, a' t k * x k) / ((∑ k ∈ range t, b' t k * x k ^ 2 + ε₁) ^ e + ε₂)| := by
+    {a' b' : ℕ → ℕ → ℝ} {φ : ℕ → ℝ → ℝ} {T : Set ℕ} {m mb M Φ : ℝ} (hm : 0 < m) (hmb : 0 < mb) (hM : 0 < M)
+    (hT : ∀ n, ∃ t ∈ T, n ≤ t)
+    (ha : ∀ t ∈ T, ∀ k < t, m * (a.weight k : ℝ) ^ 2 ≤ a' t k * (a.weight k : ℝ))
+    (hb' : ∀ t ∈ T, ∀ k < t, mb * (b.weight k : ℝ) ≤ b' t k ∧ b' t k ≤ M * (b.weight k : ℝ))
+    (hφ : ∀ t ∈ T, ∀ v, mb / M ≤ v → v ≤ 1 → 0 < φ t v ∧ φ t v ≤ Φ) (B : ℝ) :
+    ∃ t ∈ T, ∃ x : ℕ → ℝ, mb / M ≤ ∑ k ∈ range t, b' t k * x k ^ 2 ∧ ∑ k ∈ range t, b' t k * x k ^ 2 ≤ 1 ∧
+      B < |∑ k ∈ range t, a' t k * x k| / φ t (∑ k ∈ range t, b' t k * x k ^ 2) := by
   obtain ⟨hb, hS⟩ := stepBound_growing_diverges h
-  exact Rules.Actions.step_unbounded hm hM hε₁ hε₂ he hb ha hb' hpos (Or.inl hS) B
+  exact Rules.Actions.step_unbounded_diverging hm hmb hM hb hT ha hb' hφ hS B
 
-/-- An unsupported verdict at a lag from `K` on, with a supported lag `j`, makes it unbounded (`step_unbounded`). -/
+/-- An unsupported verdict makes it unbounded, the denominator's first weight positive (`step_unbounded`). -/
 theorem stepBound_unsupported_unbounded {a b : RFilter} {k : Nat} (h : stepBound a b = .unsupported k)
-    {a' b' : ℕ → ℕ → ℝ} {m M ε₁ ε₂ e : ℝ} {K j : ℕ} (hm : 0 < m) (hM : 0 < M) (hε₁ : 0 ≤ ε₁) (hε₂ : 0 ≤ ε₂) (he : 0 < e)
-    (hK : K ≤ k) (hj : 0 < (b.weight j : ℝ))
-    (ha : ∀ t k, K ≤ k → k < t → m * (a.weight k : ℝ) ^ 2 ≤ a' t k * (a.weight k : ℝ))
-    (hb' : ∀ t k, k < t → 0 ≤ b' t k ∧ b' t k ≤ M * (b.weight k : ℝ))
-    (hpos : ∀ t k, k < t → 0 < (b.weight k : ℝ) → 0 < b' t k) (B : ℝ) :
-    ∃ (t : ℕ) (x : ℕ → ℝ),
-      B < |(∑ k ∈ range t, a' t k * x k) / ((∑ k ∈ range t, b' t k * x k ^ 2 + ε₁) ^ e + ε₂)| := by
-  obtain ⟨hb, hak, hbk⟩ := stepBound_unsupported h
-  exact Rules.Actions.step_unbounded hm hM hε₁ hε₂ he hb ha hb' hpos
-    (Or.inr ⟨k, j, hK, by exact_mod_cast hak, by exact_mod_cast hbk, hj⟩) B
+    {a' b' : ℕ → ℕ → ℝ} {φ : ℕ → ℝ → ℝ} {T : Set ℕ} {m mb M Φ : ℝ} (hm : 0 < m) (hmb : 0 < mb) (hM : 0 < M)
+    (hb0 : 0 < (b.weight 0 : ℝ)) (hT : ∀ n, ∃ t ∈ T, n ≤ t)
+    (ha : ∀ t ∈ T, ∀ k < t, m * (a.weight k : ℝ) ^ 2 ≤ a' t k * (a.weight k : ℝ))
+    (hb' : ∀ t ∈ T, ∀ k < t, mb * (b.weight k : ℝ) ≤ b' t k ∧ b' t k ≤ M * (b.weight k : ℝ))
+    (hφ : ∀ t ∈ T, ∀ v, mb / M ≤ v → v ≤ 1 → 0 < φ t v ∧ φ t v ≤ Φ) (B : ℝ) :
+    ∃ t ∈ T, ∃ x : ℕ → ℝ, mb / M ≤ ∑ k ∈ range t, b' t k * x k ^ 2 ∧ ∑ k ∈ range t, b' t k * x k ^ 2 ≤ 1 ∧
+      B < |∑ k ∈ range t, a' t k * x k| / φ t (∑ k ∈ range t, b' t k * x k ^ 2) := by
+  obtain ⟨-, hak, hbk⟩ := stepBound_unsupported h
+  exact Rules.Actions.step_unbounded_support hm hmb hM hb0 hT ha hb' hφ (by exact_mod_cast hak) (by exact_mod_cast hbk) B
+
+/-! ### Adam's instance -/
+
+/-- The EMA `Filter.ema β` at a rational `β`: heads `[1 - β]`, tails `[(1 - β, β)]`. -/
+def emaR (β : Rat) : RFilter := ⟨[1 - β], [(1 - β, β)]⟩
+
+theorem emaR_weight (β : Rat) (k : ℕ) : ((emaR β).weight k : ℝ) = (1 - (β : ℝ)) * (β : ℝ) ^ k := by
+  rcases k with _ | k
+  · simp [emaR, RFilter.weight]
+  · simp [emaR, RFilter.weight, tailSum]
+
+/-- Bias-corrected Adam at constant betas, on `Rules.Actions.adamDir` (the object part (h) proves equal to
+    `Ops.adamUpdate`): a growing or unsupported core verdict for its pair `(ema β₁, ema β₂)` makes the step unbounded
+    over counts and gradient histories, at every `ε ≥ 0` (`step_unbounded` with `m = m_b = 1`, `M = 1/(1 - β₂)`,
+    `φ = √· + ε`). -/
+theorem stepBound_adam_unbounded {β₁ β₂ : Rat} (h1 : 0 ≤ β₁) (h1' : β₁ < 1) (h2 : 0 < β₂) (h2' : β₂ < 1) {ε : ℝ}
+    (hε : 0 ≤ ε)
+    (h : (∃ r ρ, stepBound (emaR β₁) (emaR β₂) = .growing r ρ) ∨ ∃ k, stepBound (emaR β₁) (emaR β₂) = .unsupported k)
+    (B : ℝ) : ∃ (t : ℕ) (g : ℕ → ℝ), B < |Rules.Actions.adamDir β₁ β₂ ε g t| := by
+  have hb1 : (0 : ℝ) ≤ β₁ := by exact_mod_cast h1
+  have hb1' : (β₁ : ℝ) < 1 := by exact_mod_cast h1'
+  have hb2 : (0 : ℝ) < β₂ := by exact_mod_cast h2
+  have hb2' : (β₂ : ℝ) < 1 := by exact_mod_cast h2'
+  have hw1 : ∀ k, 0 ≤ ((emaR β₁).weight k : ℝ) := fun k => by
+    rw [emaR_weight]
+    exact mul_nonneg (by linarith) (pow_nonneg hb1 k)
+  have hw2 : ∀ k, 0 < ((emaR β₂).weight k : ℝ) := fun k => by
+    rw [emaR_weight]
+    exact mul_pos (by linarith) (pow_pos hb2 k)
+  -- the weights of adamDir at count t, by age (lag k is position t - 1 - k)
+  set a' : ℕ → ℕ → ℝ := fun t k => ((emaR β₁).weight k : ℝ) / (1 - (β₁ : ℝ) ^ t)
+  set b' : ℕ → ℕ → ℝ := fun t k => ((emaR β₂).weight k : ℝ) / (1 - (β₂ : ℝ) ^ t)
+  have hden : ∀ (c : ℝ), 0 ≤ c → c < 1 → ∀ t, 1 ≤ t → 0 < 1 - c ^ t ∧ 1 - c ^ t ≤ 1 := fun c hc hc1 t ht =>
+    ⟨sub_pos.2 (pow_lt_one₀ hc hc1 (by omega)), by linarith [pow_nonneg hc t]⟩
+  have hbM : ∀ t, 1 ≤ t → ∀ k, 1 * ((emaR β₂).weight k : ℝ) ≤ b' t k ∧
+      b' t k ≤ (1 - (β₂ : ℝ))⁻¹ * ((emaR β₂).weight k : ℝ) := by
+    intro t ht k
+    obtain ⟨hp, hle⟩ := hden _ hb2.le hb2' t ht
+    have hw := hw2 k
+    have hlow : 1 - (β₂ : ℝ) ≤ 1 - (β₂ : ℝ) ^ t := by
+      have := pow_le_of_le_one hb2.le hb2'.le (show t ≠ 0 by omega)
+      linarith
+    refine ⟨(le_div_iff₀ hp).2 (by nlinarith), ?_⟩
+    show _ / _ ≤ _
+    rw [div_le_iff₀ hp, inv_mul_eq_div, div_mul_eq_mul_div, le_div_iff₀ (by linarith)]
+    nlinarith
+  have haM : ∀ t, 1 ≤ t → ∀ k, 1 * ((emaR β₁).weight k : ℝ) ^ 2 ≤ a' t k * ((emaR β₁).weight k : ℝ) := by
+    intro t ht k
+    obtain ⟨hp, hle⟩ := hden _ hb1 hb1' t ht
+    have e : a' t k * ((emaR β₁).weight k : ℝ) = ((emaR β₁).weight k : ℝ) ^ 2 / (1 - (β₁ : ℝ) ^ t) := by
+      show _ / _ * _ = _
+      ring
+    rw [e, one_mul, le_div_iff₀ hp]
+    nlinarith [mul_nonneg (sq_nonneg ((emaR β₁).weight k : ℝ)) (sub_nonneg.2 hle)]
+  have hM : 0 < (1 - (β₂ : ℝ))⁻¹ := inv_pos.2 (by linarith)
+  have hT : ∀ n : ℕ, ∃ t ∈ {t : ℕ | 1 ≤ t}, n ≤ t := fun n => ⟨n + 1, by simp, by omega⟩
+  have hφ : ∀ t ∈ {t : ℕ | 1 ≤ t}, ∀ v : ℝ, 1 / (1 - (β₂ : ℝ))⁻¹ ≤ v → v ≤ 1 →
+      0 < (fun (_ : ℕ) (v : ℝ) => Real.sqrt v + ε) t v ∧ (fun (_ : ℕ) (v : ℝ) => Real.sqrt v + ε) t v ≤ 1 + ε := by
+    intro t _ v hv hv1
+    have hv0 : 0 < v := lt_of_lt_of_le (one_div_pos.2 hM) hv
+    have := Real.sqrt_pos.2 hv0
+    have := Real.sqrt_le_one.2 hv1
+    constructor <;> dsimp only <;> linarith
+  have hfin : (∃ t ∈ {t : ℕ | 1 ≤ t}, ∃ x : ℕ → ℝ, 1 / (1 - (β₂ : ℝ))⁻¹ ≤ ∑ k ∈ range t, b' t k * x k ^ 2 ∧
+      B < |∑ k ∈ range t, a' t k * x k| / (Real.sqrt (∑ k ∈ range t, b' t k * x k ^ 2) + ε)) →
+      ∃ (t : ℕ) (g : ℕ → ℝ), B < |Rules.Actions.adamDir β₁ β₂ ε g t| := by
+    rintro ⟨t, -, x, hlo, hlt⟩
+    refine ⟨t, fun p => x (t - 1 - p), ?_⟩
+    have hD : 0 < Real.sqrt (∑ k ∈ range t, b' t k * x k ^ 2) + ε :=
+      add_pos_of_pos_of_nonneg (Real.sqrt_pos.2 (lt_of_lt_of_le (one_div_pos.2 hM) hlo)) hε
+    have e1 : ∑ p ∈ range t, Rules.Actions.adamW β₁ t p * x (t - 1 - p) = ∑ k ∈ range t, a' t k * x k := by
+      rw [← sum_range_reflect (fun k => a' t k * x k) t]
+      refine sum_congr rfl fun p hp => ?_
+      simp [a', Rules.Actions.adamW, emaR_weight]
+    have e2 : ∑ p ∈ range t, Rules.Actions.adamW β₂ t p * x (t - 1 - p) ^ 2 = ∑ k ∈ range t, b' t k * x k ^ 2 := by
+      rw [← sum_range_reflect (fun k => b' t k * x k ^ 2) t]
+      refine sum_congr rfl fun p hp => ?_
+      simp [b', Rules.Actions.adamW, emaR_weight]
+    rw [Rules.Actions.adamDir_eq_sum, e1, e2, abs_div, abs_of_pos hD]
+    exact hlt
+  rcases h with ⟨r, ρ, hg⟩ | ⟨k, hu⟩
+  · obtain ⟨t, ht, x, hlo, -, hlt⟩ := stepBound_growing_unbounded hg (a' := a') (b' := b') one_pos one_pos hM hT
+      (fun t ht k _ => haM t ht k) (fun t ht k _ => hbM t ht k) hφ B
+    exact hfin ⟨t, ht, x, hlo, hlt⟩
+  · obtain ⟨t, ht, x, hlo, -, hlt⟩ := stepBound_unsupported_unbounded hu (a' := a') (b' := b') one_pos one_pos hM
+      (hw2 0) hT (fun t ht k _ => haM t ht k) (fun t ht k _ => hbM t ht k) hφ B
+    exact hfin ⟨t, ht, x, hlo, hlt⟩
 
 end TensorEngine.Core.Time

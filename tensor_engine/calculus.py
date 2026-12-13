@@ -580,6 +580,7 @@ class Transform:
     input_law: Law | None = None  # the input law its rule needs, checked by `capture.require_input_laws` (None: any)
     uses = ()               # (ParamNorm, ...): the uses' norms a step in their max is taken in (`dual.Dual`)
     entrywise = False       # each entry's update depends on its own gradient history only (the duration rule)
+    second_moment_entrywise = False     # its running second moment is one entry's EMA of squares (`check_betas`' reading)
     bias_corrected = False  # the executed first moment is divided by its filter's partial sum (`momentum_filter`)
     second_moment_bias_corrected = False    # every running second moment it keeps is divided by 1 - beta^t
     # the param group's lr, eps, betas and weight decay fix the step (SGD, Adam, Lion: `stock_class`); not one with
@@ -965,6 +966,7 @@ class Wrapper(Transform):
     executable = _inner("executable")
     also_reads = _inner("also_reads")
     entrywise = _inner("entrywise")
+    second_moment_entrywise = _inner("second_moment_entrywise")
     bias_corrected = _inner("bias_corrected")
     second_moment_bias_corrected = _inner("second_moment_bias_corrected")
     normalises_after_filter = _inner("normalises_after_filter")
@@ -1402,6 +1404,8 @@ class Elementwise(Transform):
     @property
     def entrywise(self):
         return self.moment.entrywise
+
+    second_moment_entrywise = entrywise
 
     def sign_type(self, eps_vanishing):
         # sign / Lion at every eps; m / (sqrt(V) + eps) once eps vanishes against sqrt(V) (P450 R2-A §7)
@@ -3332,7 +3336,8 @@ class Grafted(Transform):
 
 def check_betas(transform: Transform, betas: tuple[float, float], name: str) -> None:
     """Refuse ``betas`` outside any interval of `Transform.beta_domain`, naming the claim and its hypothesis, and where
-    the core proves the step unbounded over the run (claim `step_bound`), naming the witness."""
+    the core proves the step unbounded over the run (claim `step_bound` (e); for bias-corrected Adam on its executed step,
+    `Core.Time.stepBound_adam_unbounded`), naming the witness."""
     for claim, hypotheses in transform.beta_domain().items():
         for r in hypotheses:
             if not r.holds(betas):
@@ -3348,16 +3353,19 @@ def check_betas(transform: Transform, betas: tuple[float, float], name: str) -> 
             raise DerivationError(f"param group {name!r}: {core.UNAVAILABLE.name}: {transform.name}'s step bound "
                                   f"(claim {STEP_BOUND.name}) is decided {core.NOT_BUILT}")
         if bound.verdict == "unsupported":
-            witness = f"its numerator weighs lag {bound.lag}, which its second moment does not (one gradient there)"
+            witness = f"its numerator weighs lag {bound.lag}, which its second moment does not (a large gradient there, a unit one at a supported lag)"
         elif bound.verdict == "growing":
             r, rho = bound.ratios
             witness = (f"a numerator ratio {float(r):.6g} with r^2 >= the second moment's {float(rho):.6g} (the "  # boundary: float — witness message text
                        "gradient a_k / b_k at lag k)")
         else:
             continue        # bounded, or undecided: the step's stated bound carries it
-        reading = "" if transform.entrywise else ", on a one-entry gradient, where its second moment is the entry's"
+        reading = "" if transform.second_moment_entrywise else ", on a one-entry gradient, where its second moment is the entry's"
+        factor = (f", times a positive factor (stated: {', '.join(a.name for a in transform.own_assumptions)})"
+                  if isinstance(transform, Wrapper) and transform.scalar_multiple and transform.own_assumptions else "")
+        proof = ", proved on its executed step by `Core.Time.stepBound_adam_unbounded`" if transform.stock == "AdamW" else ""
         raise ValueError(f"param group {name!r}: betas {tuple(betas)}: {transform.name}'s step is unbounded over the "
-                         f"run (claim {STEP_BOUND.name} (e){reading}): {witness}")
+                         f"run (claim {STEP_BOUND.name} (e){reading}{factor}{proof}): {witness}")
 
 
 def executed_transforms() -> tuple[Transform, ...]:

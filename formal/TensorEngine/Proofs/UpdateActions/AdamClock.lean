@@ -251,6 +251,18 @@ theorem adamCS_sq {b1 b2 : ℝ} (hb2 : 0 < b2) (hb2' : b2 < 1) {t : ℕ} (ht : 1
     adamCS b1 b2 t ^ 2 = ∑ k ∈ Finset.range t, adamW b1 t k ^ 2 / adamW b2 t k :=
   Real.sq_sqrt (Finset.sum_nonneg fun k _ => div_nonneg (sq_nonneg _) (adamW_pos hb2 hb2' ht k).le)
 
+theorem adamDir_eq_sum (a b ε : ℝ) (g : ℕ → ℝ) (t : ℕ) :
+    adamDir a b ε g t = (∑ k ∈ Finset.range t, adamW a t k * g k) /
+      (Real.sqrt (∑ k ∈ Finset.range t, adamW b t k * g k ^ 2) + ε) := by
+  have hm : mom1 a g t / (1 - a ^ t) = ∑ k ∈ Finset.range t, adamW a t k * g k := by
+    rw [mom1_eq, Finset.sum_div]
+    exact Finset.sum_congr rfl fun k _ => by unfold adamW; ring
+  have hv : mom2 b g t / (1 - b ^ t) = ∑ k ∈ Finset.range t, adamW b t k * g k ^ 2 := by
+    rw [mom2_eq, Finset.sum_div]
+    exact Finset.sum_congr rfl fun k _ => by unfold adamW; ring
+  unfold adamDir
+  rw [hm, hv]
+
 /-- **The extremal history** g_k = λ w_k/u_k: the step is λ S_t² / (λ S_t + ε). At ε = 0, λ = 1 it is S_t, so
     `adamCS` is the exact supremum; for ε > 0 it tends to S_t as λ → ∞. -/
 theorem adamDir_extremal {a b ε lam : ℝ} (hb0 : 0 < b) (hb1 : b < 1) (hlam : 0 ≤ lam)
@@ -258,12 +270,6 @@ theorem adamDir_extremal {a b ε lam : ℝ} (hb0 : 0 < b) (hb1 : b < 1) (hlam : 
     adamDir a b ε (fun k => lam * (adamW a t k / adamW b t k)) t
       = lam * adamCS a b t ^ 2 / (lam * adamCS a b t + ε) := by
   have hu := adamW_pos hb0 hb1 ht
-  have hm : ∀ g : ℕ → ℝ, mom1 a g t / (1 - a ^ t) = ∑ k ∈ Finset.range t, adamW a t k * g k := fun g => by
-    rw [mom1_eq, Finset.sum_div]
-    exact Finset.sum_congr rfl fun k _ => by unfold adamW; ring
-  have hv : ∀ g : ℕ → ℝ, mom2 b g t / (1 - b ^ t) = ∑ k ∈ Finset.range t, adamW b t k * g k ^ 2 := fun g => by
-    rw [mom2_eq, Finset.sum_div]
-    exact Finset.sum_congr rfl fun k _ => by unfold adamW; ring
   have hS := adamCS_sq (b1 := a) hb0 hb1 ht
   set S2 := ∑ k ∈ Finset.range t, adamW a t k ^ 2 / adamW b t k with hS2
   have hS0 : 0 ≤ S2 := Finset.sum_nonneg fun k _ => div_nonneg (sq_nonneg _) (hu k).le
@@ -273,9 +279,7 @@ theorem adamDir_extremal {a b ε lam : ℝ} (hb0 : 0 < b) (hb1 : b < 1) (hlam : 
   have e2 : ∑ k ∈ Finset.range t, adamW b t k * (lam * (adamW a t k / adamW b t k)) ^ 2 = lam ^ 2 * S2 := by
     rw [hS2, Finset.mul_sum]
     exact Finset.sum_congr rfl fun k _ => by have := (hu k).ne'; field_simp
-  unfold adamDir
-  simp only [hm, hv]
-  rw [e1, e2, Real.sqrt_mul (sq_nonneg lam), Real.sqrt_sq hlam, hS]
+  rw [adamDir_eq_sum, e1, e2, Real.sqrt_mul (sq_nonneg lam), Real.sqrt_sq hlam, hS]
   unfold adamCS
   rw [← hS2]
 

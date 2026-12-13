@@ -113,27 +113,31 @@ theorem abs_stepSum_holder {t : ℕ} {a b x : ℕ → ℝ} {p q : ℝ} (hpq : p.
     _ ≤ _ := Real.inner_le_Lp_mul_Lq _ _ _ hpq
     _ = _ := by rw [sum_congr rfl hF, sum_congr rfl hG, mul_comm]
 
-/-- (e) diverging `S = Σ aₖ²/bₖ`, numerators `a'ₜₖ aₖ ≥ m aₖ²` and denominators `0 ≤ b'ₜₖ ≤ M bₖ` (positive where `bₖ`
-    is) at every lag: unbounded, on `x = l a/b` with `M l² S = 1`, which fixes the denominator and grows the numerator. -/
-theorem step_unbounded_diverging {a b : ℕ → ℝ} {a' b' : ℕ → ℕ → ℝ} {m M ε₁ ε₂ e : ℝ} (hm : 0 < m) (hM : 0 < M)
-    (hε₁ : 0 ≤ ε₁) (hε₂ : 0 ≤ ε₂) (he : 0 < e) (hb : ∀ k, 0 ≤ b k)
-    (ha : ∀ t k, k < t → m * a k ^ 2 ≤ a' t k * a k)
-    (hb' : ∀ t k, k < t → 0 ≤ b' t k ∧ b' t k ≤ M * b k) (hpos : ∀ t k, k < t → 0 < b k → 0 < b' t k)
+/-- (e) diverging `S = Σ aₖ²/bₖ`, per-weight numerators `a'ₜₖ aₖ ≥ m aₖ²` and denominator weights
+    `m_b bₖ ≤ b'ₜₖ ≤ M bₖ` at the steps `t ∈ T` (cofinal), a denominator `φₜ(V')` positive and at most `Φ` on
+    `[m_b/M, 1]`: on `x = l a/b` with `M l² S = 1` the second moment `V'` stays in `[m_b/M, 1]` while the numerator grows,
+    so `|N'|/φₜ(V')` passes every bound, the negation of (c)'s `|N|/D ≤ C V^(1/2 - e)`. -/
+theorem step_unbounded_diverging {a b : ℕ → ℝ} {a' b' : ℕ → ℕ → ℝ} {φ : ℕ → ℝ → ℝ} {T : Set ℕ} {m mb M Φ : ℝ}
+    (hm : 0 < m) (hmb : 0 < mb) (hM : 0 < M) (hb : ∀ k, 0 ≤ b k) (hT : ∀ n, ∃ t ∈ T, n ≤ t)
+    (ha : ∀ t ∈ T, ∀ k < t, m * a k ^ 2 ≤ a' t k * a k)
+    (hb' : ∀ t ∈ T, ∀ k < t, mb * b k ≤ b' t k ∧ b' t k ≤ M * b k)
+    (hφ : ∀ t ∈ T, ∀ v, mb / M ≤ v → v ≤ 1 → 0 < φ t v ∧ φ t v ≤ Φ)
     (hS : ∀ B : ℝ, ∃ t, B < ∑ k ∈ range t, a k ^ 2 / b k) (B : ℝ) :
-    ∃ (t : ℕ) (x : ℕ → ℝ),
-      B < |(∑ k ∈ range t, a' t k * x k) / ((∑ k ∈ range t, b' t k * x k ^ 2 + ε₁) ^ e + ε₂)| := by
+    ∃ t ∈ T, ∃ x : ℕ → ℝ, mb / M ≤ ∑ k ∈ range t, b' t k * x k ^ 2 ∧ ∑ k ∈ range t, b' t k * x k ^ 2 ≤ 1 ∧
+      B < |∑ k ∈ range t, a' t k * x k| / φ t (∑ k ∈ range t, b' t k * x k ^ 2) := by
   have hr : 0 < Real.sqrt M := Real.sqrt_pos.2 hM
-  have hD1 : 0 < (1 + ε₁) ^ e + ε₂ :=
-    add_pos_of_pos_of_nonneg (Real.rpow_pos_of_pos (by linarith) e) hε₂
-  obtain ⟨t, ht⟩ := hS ((((|B| + 1) * ((1 + ε₁) ^ e + ε₂) * Real.sqrt M) / m) ^ 2)
-  have hw : 0 < ((|B| + 1) * ((1 + ε₁) ^ e + ε₂) * Real.sqrt M) / m := by positivity
+  have hw : 0 < ((|B| + 1) * (|Φ| + 1) * Real.sqrt M) / m := by positivity
+  obtain ⟨t₀, ht₀⟩ := hS ((((|B| + 1) * (|Φ| + 1) * Real.sqrt M) / m) ^ 2)
+  obtain ⟨t, hTt, htt⟩ := hT t₀
+  have ht : (((|B| + 1) * (|Φ| + 1) * Real.sqrt M) / m) ^ 2 < ∑ k ∈ range t, a k ^ 2 / b k :=
+    lt_of_lt_of_le ht₀ (sum_le_sum_of_subset_of_nonneg (range_mono htt) fun k _ _ => div_nonneg (sq_nonneg _) (hb k))
   have hS0 : 0 < ∑ k ∈ range t, a k ^ 2 / b k := lt_of_le_of_lt (sq_nonneg _) ht
   have hs := (Real.lt_sqrt hw.le).2 ht
   have hsS : Real.sqrt (∑ k ∈ range t, a k ^ 2 / b k) ^ 2 = ∑ k ∈ range t, a k ^ 2 / b k := Real.sq_sqrt hS0.le
   set S := ∑ k ∈ range t, a k ^ 2 / b k with hSdef
   set s := Real.sqrt S
   have hs0 : 0 < s := hw.trans hs
-  have hms : (|B| + 1) * ((1 + ε₁) ^ e + ε₂) * Real.sqrt M < m * s := by
+  have hms : (|B| + 1) * (|Φ| + 1) * Real.sqrt M < m * s := by
     rw [div_lt_iff₀ hm] at hs
     linarith
   obtain ⟨l, hl0, hl⟩ : ∃ l, 0 < l ∧ l = (s * Real.sqrt M)⁻¹ := ⟨_, by positivity, rfl⟩
@@ -142,135 +146,121 @@ theorem step_unbounded_diverging {a b : ℕ → ℝ} {a' b' : ℕ → ℕ → �
     have := Real.sq_sqrt hM.le
     field_simp
     nlinarith
-  refine ⟨t, fun k => l * (a k / b k), ?_⟩
+  have hvar : ∑ k ∈ range t, b k * (l * (a k / b k)) ^ 2 = l ^ 2 * S := by
+    rw [hSdef, mul_sum]
+    refine sum_congr rfl fun k _ => ?_
+    by_cases hbk : b k = 0
+    · simp [hbk]
+    · field_simp
+  have hlo : mb / M ≤ ∑ k ∈ range t, b' t k * (l * (a k / b k)) ^ 2 := by
+    calc mb / M = mb * (l ^ 2 * S) := by
+          rw [div_eq_iff hM.ne']
+          linear_combination (-mb) * hlS
+      _ = ∑ k ∈ range t, mb * (b k * (l * (a k / b k)) ^ 2) := by rw [← hvar, mul_sum]
+      _ ≤ _ := sum_le_sum fun k hk => by
+          have := mul_le_mul_of_nonneg_right (hb' t hTt k (mem_range.1 hk)).1 (sq_nonneg (l * (a k / b k)))
+          linarith
+  have hhi : ∑ k ∈ range t, b' t k * (l * (a k / b k)) ^ 2 ≤ 1 := by
+    calc _ ≤ ∑ k ∈ range t, M * (b k * (l * (a k / b k)) ^ 2) := sum_le_sum fun k hk => by
+          have := mul_le_mul_of_nonneg_right (hb' t hTt k (mem_range.1 hk)).2 (sq_nonneg (l * (a k / b k)))
+          linarith
+      _ = 1 := by rw [← mul_sum, hvar, ← hlS]; ring
   have hN : l * m * S ≤ ∑ k ∈ range t, a' t k * (l * (a k / b k)) := by
     rw [hSdef, mul_sum]
     refine sum_le_sum fun k hk => ?_
     by_cases hbk : b k = 0
     · simp [hbk]
     · have hbp : 0 < b k := lt_of_le_of_ne (hb k) (Ne.symm hbk)
-      have h := ha t k (mem_range.1 hk)
+      have h := ha t hTt k (mem_range.1 hk)
       have e1 : l * m * (a k ^ 2 / b k) = l * (m * a k ^ 2) / b k := by ring
       have e2 : a' t k * (l * (a k / b k)) = l * (a' t k * a k) / b k := by ring
       rw [e1, e2]
       gcongr
-  have hV : ∑ k ∈ range t, b' t k * (l * (a k / b k)) ^ 2 ≤ 1 := by
-    rw [← hlS, hSdef, mul_sum]
-    refine sum_le_sum fun k hk => ?_
-    by_cases hbk : b k = 0
-    · simp [hbk]
-    · calc b' t k * (l * (a k / b k)) ^ 2 ≤ M * b k * (l * (a k / b k)) ^ 2 :=
-            mul_le_mul_of_nonneg_right (hb' t k (mem_range.1 hk)).2 (sq_nonneg _)
-        _ = M * l ^ 2 * (a k ^ 2 / b k) := by field_simp
-  have hVpos : 0 < ∑ k ∈ range t, b' t k * (l * (a k / b k)) ^ 2 := by
-    obtain ⟨k, hk, hpk⟩ : ∃ k ∈ range t, 0 < a k ^ 2 / b k := by
-      by_contra hn
-      push Not at hn
-      exact absurd (sum_nonpos hn) (not_le.2 hS0)
-    have hbk : 0 < b k := by
-      by_contra hn
-      have : b k = 0 := le_antisymm (not_lt.1 hn) (hb k)
-      simp [this] at hpk
-    have hak : a k ≠ 0 := by
-      intro h
-      simp [h] at hpk
-    have hx : l * (a k / b k) ≠ 0 := mul_ne_zero hl0.ne' (div_ne_zero hak hbk.ne')
-    calc 0 < b' t k * (l * (a k / b k)) ^ 2 := mul_pos (hpos t k (mem_range.1 hk) hbk) (by positivity)
-      _ ≤ _ := single_le_sum (f := fun k => b' t k * (l * (a k / b k)) ^ 2)
-          (fun j hj => mul_nonneg (hb' t j (mem_range.1 hj)).1 (sq_nonneg _)) hk
   set N := ∑ k ∈ range t, a' t k * (l * (a k / b k))
-  set V := ∑ k ∈ range t, b' t k * (l * (a k / b k)) ^ 2
-  have hD : 0 < (V + ε₁) ^ e + ε₂ :=
-    add_pos_of_pos_of_nonneg (Real.rpow_pos_of_pos (by linarith) e) hε₂
-  have hDle : (V + ε₁) ^ e + ε₂ ≤ (1 + ε₁) ^ e + ε₂ := by
-    have := Real.rpow_le_rpow (by linarith) (show V + ε₁ ≤ 1 + ε₁ by linarith) he.le
-    linarith
+  obtain ⟨hp, hle⟩ := hφ t hTt _ hlo hhi
   have hNm : m * s / Real.sqrt M ≤ N := by
     refine le_trans (le_of_eq ?_) hN
     rw [hl, ← hsS]
     field_simp
   have hNpos : 0 < N := lt_of_lt_of_le (by positivity) hNm
-  rw [abs_of_pos (div_pos hNpos hD), lt_div_iff₀ hD]
-  have h1 : |B| * ((1 + ε₁) ^ e + ε₂) < m * s / Real.sqrt M := by
+  refine ⟨t, hTt, fun k => l * (a k / b k), hlo, hhi, ?_⟩
+  rw [abs_of_pos hNpos, lt_div_iff₀ hp]
+  have h1 : |B| * |Φ| < m * s / Real.sqrt M := by
     rw [lt_div_iff₀ hr]
-    nlinarith [mul_pos hD1 hr, abs_nonneg B]
-  calc B * ((V + ε₁) ^ e + ε₂) ≤ |B| * ((V + ε₁) ^ e + ε₂) := mul_le_mul_of_nonneg_right (le_abs_self B) hD.le
-    _ ≤ |B| * ((1 + ε₁) ^ e + ε₂) := mul_le_mul_of_nonneg_left hDle (abs_nonneg B)
+    nlinarith [mul_pos hr (show 0 < |B| + |Φ| + 1 by positivity)]
+  calc B * φ t _ ≤ |B| * φ t _ := mul_le_mul_of_nonneg_right (le_abs_self B) hp.le
+    _ ≤ |B| * |Φ| := mul_le_mul_of_nonneg_left (hle.trans (le_abs_self Φ)) (abs_nonneg B)
     _ < N := h1.trans_le hNm
 
-/-- (e) a support failure `aₖ ≠ 0 = bₖ` (`bⱼ > 0` somewhere): unbounded, on a large `x` at the unsupported lag `k` and
-    `x = 1` at the supported lag `j`, whose denominator stays fixed and positive even at `ε = 0`. -/
-theorem step_unbounded_support {a b : ℕ → ℝ} {a' b' : ℕ → ℕ → ℝ} {m M ε₁ ε₂ e : ℝ} {K k j : ℕ} (hm : 0 < m)
-    (hε₁ : 0 ≤ ε₁) (hε₂ : 0 ≤ ε₂) (ha : ∀ t k, K ≤ k → k < t → m * a k ^ 2 ≤ a' t k * a k)
-    (hb' : ∀ t k, k < t → 0 ≤ b' t k ∧ b' t k ≤ M * b k) (hpos : ∀ t k, k < t → 0 < b k → 0 < b' t k)
-    (hK : K ≤ k) (hak : a k ≠ 0) (hbk : b k = 0) (hj : 0 < b j) (B : ℝ) :
-    ∃ (t : ℕ) (x : ℕ → ℝ),
-      B < |(∑ i ∈ range t, a' t i * x i) / ((∑ i ∈ range t, b' t i * x i ^ 2 + ε₁) ^ e + ε₂)| := by
-  have hkj : k ≠ j := by
+/-- (e) a support failure `aₖ ≠ 0 = bₖ` (`b₀ > 0`): a large `x` at the unsupported lag `k` and the unit-scaled `x₀` at
+    lag 0 keep `V' = b'ₜ₀ x₀²` in `[m_b/M, 1]` (`b'ₜₖ = 0`) while the numerator grows, at `ε = 0` too. -/
+theorem step_unbounded_support {a b : ℕ → ℝ} {a' b' : ℕ → ℕ → ℝ} {φ : ℕ → ℝ → ℝ} {T : Set ℕ} {m mb M Φ : ℝ} {k : ℕ}
+    (hm : 0 < m) (hmb : 0 < mb) (hM : 0 < M) (hb0 : 0 < b 0) (hT : ∀ n, ∃ t ∈ T, n ≤ t)
+    (ha : ∀ t ∈ T, ∀ k < t, m * a k ^ 2 ≤ a' t k * a k)
+    (hb' : ∀ t ∈ T, ∀ k < t, mb * b k ≤ b' t k ∧ b' t k ≤ M * b k)
+    (hφ : ∀ t ∈ T, ∀ v, mb / M ≤ v → v ≤ 1 → 0 < φ t v ∧ φ t v ≤ Φ)
+    (hak : a k ≠ 0) (hbk : b k = 0) (B : ℝ) :
+    ∃ t ∈ T, ∃ x : ℕ → ℝ, mb / M ≤ ∑ i ∈ range t, b' t i * x i ^ 2 ∧ ∑ i ∈ range t, b' t i * x i ^ 2 ≤ 1 ∧
+      B < |∑ i ∈ range t, a' t i * x i| / φ t (∑ i ∈ range t, b' t i * x i ^ 2) := by
+  have hk0 : k ≠ 0 := by
     rintro rfl
     linarith
-  have hkt : k < max k j + 1 := by omega
-  have hjt : j < max k j + 1 := by omega
-  set t := max k j + 1
-  have hb'k : b' t k = 0 := le_antisymm (by simpa [hbk] using (hb' t k hkt).2) (hb' t k hkt).1
-  have hβ : 0 < b' t j := hpos t j hjt hj
-  have hD : 0 < (b' t j + ε₁) ^ e + ε₂ :=
-    add_pos_of_pos_of_nonneg (Real.rpow_pos_of_pos (by linarith) e) hε₂
+  obtain ⟨t, hTt, hkt'⟩ := hT (k + 1)
+  have hkt : k < t := by omega
+  have h0t : 0 < t := by omega
+  have hb'k : b' t k = 0 := le_antisymm (by simpa [hbk] using (hb' t hTt k hkt).2) (by simpa [hbk] using (hb' t hTt k hkt).1)
+  have hMb : 0 < M * b 0 := mul_pos hM hb0
+  obtain ⟨s, hs0, hs2⟩ : ∃ s : ℝ, 0 < s ∧ s ^ 2 = (M * b 0)⁻¹ :=
+    ⟨(Real.sqrt (M * b 0))⁻¹, by positivity, by rw [inv_pow, Real.sq_sqrt hMb.le]⟩
   have hak2 : 0 < m * a k ^ 2 := mul_pos hm (by positivity)
-  set c := (|B| * ((b' t j + ε₁) ^ e + ε₂) + |a' t j| + 1) / (m * a k ^ 2) with hc
+  set c := (|B| * |Φ| + |a' t 0| * s + 1) / (m * a k ^ 2) with hc
   have hc0 : 0 < c := by positivity
-  refine ⟨t, fun i => if i = k then c * a k else if i = j then 1 else 0, ?_⟩
-  have hN : ∑ i ∈ range t, a' t i * (if i = k then c * a k else if i = j then 1 else 0)
-      = a' t k * (c * a k) + a' t j := by
-    rw [sum_eq_add_of_mem k j (mem_range.2 hkt) (mem_range.2 hjt) hkj]
-    · simp [hkj.symm]
+  have hN : ∑ i ∈ range t, a' t i * (if i = k then c * a k else if i = 0 then s else 0)
+      = a' t k * (c * a k) + a' t 0 * s := by
+    rw [sum_eq_add_of_mem k 0 (mem_range.2 hkt) (mem_range.2 h0t) hk0]
+    · simp [hk0.symm]
     · intro i _ hi
       simp [hi.1, hi.2]
-  have hV : ∑ i ∈ range t, b' t i * (if i = k then c * a k else if i = j then 1 else 0) ^ 2 = b' t j := by
-    rw [sum_eq_add_of_mem k j (mem_range.2 hkt) (mem_range.2 hjt) hkj]
-    · simp [hkj.symm, hb'k]
+  have hV : ∑ i ∈ range t, b' t i * (if i = k then c * a k else if i = 0 then s else 0) ^ 2 = b' t 0 * s ^ 2 := by
+    rw [sum_eq_add_of_mem k 0 (mem_range.2 hkt) (mem_range.2 h0t) hk0]
+    · simp [hk0.symm, hb'k]
     · intro i _ hi
       simp [hi.1, hi.2]
+  have h00 := hb' t hTt 0 h0t
+  have hlo : mb / M ≤ b' t 0 * s ^ 2 := by
+    rw [hs2, ← div_eq_mul_inv, le_div_iff₀ hMb, div_mul_eq_mul_div, div_le_iff₀ hM]
+    nlinarith [h00.1]
+  have hhi : b' t 0 * s ^ 2 ≤ 1 := by
+    rw [hs2, ← div_eq_mul_inv, div_le_one hMb]
+    exact h00.2
+  obtain ⟨hp, hle⟩ := hφ t hTt _ hlo hhi
+  refine ⟨t, hTt, fun i => if i = k then c * a k else if i = 0 then s else 0, by rwa [hV], by rwa [hV], ?_⟩
   rw [hN, hV]
-  have hge : |B| * ((b' t j + ε₁) ^ e + ε₂) + 1 ≤ a' t k * (c * a k) + a' t j := by
-    have h1 : c * (m * a k ^ 2) ≤ c * (a' t k * a k) := mul_le_mul_of_nonneg_left (ha t k hK hkt) hc0.le
-    have h2 : c * (m * a k ^ 2) = |B| * ((b' t j + ε₁) ^ e + ε₂) + |a' t j| + 1 := by
+  have hge : |B| * |Φ| + 1 ≤ a' t k * (c * a k) + a' t 0 * s := by
+    have h1 : c * (m * a k ^ 2) ≤ c * (a' t k * a k) := mul_le_mul_of_nonneg_left (ha t hTt k hkt) hc0.le
+    have h2 : c * (m * a k ^ 2) = |B| * |Φ| + |a' t 0| * s + 1 := by
       rw [hc]
       field_simp
-    nlinarith [neg_abs_le (a' t j)]
-  have hpos' : 0 < a' t k * (c * a k) + a' t j := lt_of_lt_of_le (by positivity) hge
-  rw [abs_of_pos (div_pos hpos' hD), lt_div_iff₀ hD]
-  nlinarith [le_abs_self B, mul_le_mul_of_nonneg_right (le_abs_self B) hD.le]
+    nlinarith [neg_abs_le (a' t 0), mul_le_mul_of_nonneg_right (neg_abs_le (a' t 0)) hs0.le,
+      mul_le_mul_of_nonneg_right (le_abs_self (a' t 0)) hs0.le]
+  have hpos' : 0 < a' t k * (c * a k) + a' t 0 * s := lt_of_lt_of_le (by positivity) hge
+  rw [abs_of_pos hpos', lt_div_iff₀ hp]
+  calc B * φ t _ ≤ |B| * φ t _ := mul_le_mul_of_nonneg_right (le_abs_self B) hp.le
+    _ ≤ |B| * |Φ| := mul_le_mul_of_nonneg_left (hle.trans (le_abs_self Φ)) (abs_nonneg B)
+    _ < _ := by linarith
 
-/-- (e) the lags below `K` set aside: a diverging tail or a support failure past `K` makes the step unbounded. -/
-theorem step_unbounded {a b : ℕ → ℝ} {a' b' : ℕ → ℕ → ℝ} {m M ε₁ ε₂ e : ℝ} {K : ℕ} (hm : 0 < m) (hM : 0 < M)
-    (hε₁ : 0 ≤ ε₁) (hε₂ : 0 ≤ ε₂) (he : 0 < e) (hb : ∀ k, 0 ≤ b k) (ha : ∀ t k, K ≤ k → k < t → m * a k ^ 2 ≤ a' t k * a k)
-    (hb' : ∀ t k, k < t → 0 ≤ b' t k ∧ b' t k ≤ M * b k) (hpos : ∀ t k, k < t → 0 < b k → 0 < b' t k)
-    (hS : (∀ B : ℝ, ∃ t, B < ∑ k ∈ range t, a k ^ 2 / b k) ∨ ∃ k j, K ≤ k ∧ a k ≠ 0 ∧ b k = 0 ∧ 0 < b j) (B : ℝ) :
-    ∃ (t : ℕ) (x : ℕ → ℝ),
-      B < |(∑ k ∈ range t, a' t k * x k) / ((∑ k ∈ range t, b' t k * x k ^ 2 + ε₁) ^ e + ε₂)| := by
-  rcases hS with hS | ⟨k, j, hK, hak, hbk, hj⟩
-  · have hnn : ∀ k, 0 ≤ a k ^ 2 / b k := fun k => div_nonneg (sq_nonneg _) (hb k)
-    refine step_unbounded_diverging (a := fun k => if K ≤ k then a k else 0) hm hM hε₁ hε₂ he hb
-      (fun t k hk => ?_) hb' hpos (fun B' => ?_) B
-    · by_cases h : K ≤ k
-      · simpa [h] using ha t k h hk
-      · simp [h]
-    · obtain ⟨t, ht⟩ := hS (B' + ∑ k ∈ range K, a k ^ 2 / b k)
-      refine ⟨t, ?_⟩
-      have hsplit : ∑ k ∈ range t, a k ^ 2 / b k
-          = ∑ k ∈ range t, (if K ≤ k then a k else 0) ^ 2 / b k
-            + ∑ k ∈ (range t).filter (· < K), a k ^ 2 / b k := by
-        rw [sum_filter, ← sum_add_distrib]
-        refine sum_congr rfl fun k _ => ?_
-        by_cases h : K ≤ k
-        · simp [h, not_lt.2 h]
-        · simp [h, lt_of_not_ge h]
-      have hle : ∑ k ∈ (range t).filter (· < K), a k ^ 2 / b k ≤ ∑ k ∈ range K, a k ^ 2 / b k :=
-        sum_le_sum_of_subset_of_nonneg (fun k hk => mem_range.2 (by simpa using (mem_filter.1 hk).2))
-          fun k _ _ => hnn k
-      linarith
-  · exact step_unbounded_support hm hε₁ hε₂ ha hb' hpos hK hak hbk hj B
+/-- (e) a diverging `S` or a support failure makes the step unbounded (the two cases above). -/
+theorem step_unbounded {a b : ℕ → ℝ} {a' b' : ℕ → ℕ → ℝ} {φ : ℕ → ℝ → ℝ} {T : Set ℕ} {m mb M Φ : ℝ}
+    (hm : 0 < m) (hmb : 0 < mb) (hM : 0 < M) (hb : ∀ k, 0 ≤ b k) (hb0 : 0 < b 0) (hT : ∀ n, ∃ t ∈ T, n ≤ t)
+    (ha : ∀ t ∈ T, ∀ k < t, m * a k ^ 2 ≤ a' t k * a k)
+    (hb' : ∀ t ∈ T, ∀ k < t, mb * b k ≤ b' t k ∧ b' t k ≤ M * b k)
+    (hφ : ∀ t ∈ T, ∀ v, mb / M ≤ v → v ≤ 1 → 0 < φ t v ∧ φ t v ≤ Φ)
+    (hS : (∀ B : ℝ, ∃ t, B < ∑ k ∈ range t, a k ^ 2 / b k) ∨ ∃ k, a k ≠ 0 ∧ b k = 0) (B : ℝ) :
+    ∃ t ∈ T, ∃ x : ℕ → ℝ, mb / M ≤ ∑ k ∈ range t, b' t k * x k ^ 2 ∧ ∑ k ∈ range t, b' t k * x k ^ 2 ≤ 1 ∧
+      B < |∑ k ∈ range t, a' t k * x k| / φ t (∑ k ∈ range t, b' t k * x k ^ 2) := by
+  rcases hS with hS | ⟨k, hak, hbk⟩
+  · exact step_unbounded_diverging hm hmb hM hb hT ha hb' hφ hS B
+  · exact step_unbounded_support hm hmb hM hb0 hT ha hb' hφ hak hbk B
 
 /-- (f) monotone in the weights. -/
 theorem stepSum_mono {t : ℕ} {a a' b b' : ℕ → ℝ} (ha : ∀ k < t, |a k| ≤ a' k) (hb' : ∀ k < t, 0 < b' k)
