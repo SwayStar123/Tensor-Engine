@@ -2635,6 +2635,12 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Floor bound and saturate in the core (2026-12-12, R0).** Over-stated reads (share at bound 1, a floored divisor's
   branch, an inexact saturation) bound no lower-bound row; per-op floor premises (`Generated.readingsAt`);
   `Proofs/Core/Floor.lean`. Strict 9 of 355; floor bound 205 → 0.
+- **Interval r in the core's quadrature, a generated table, M_0..M_3 Mehler tails (2026-12-12, O17(h)).** `quad`
+  takes a box of rational parameter ranges (`expectRat_sound`); r is parameter 0 over `gauss_quad.rms_range`, so
+  float-noise r shares one request. `quad_table.json`: the core's replies at the gate set's cells, read by request
+  digest under a stamp naming the library and the quad sources' digest; a slow test regenerates it. `mehler_tail`
+  bounds the tail by interpolant test functions on the Parseval totals M_0..M_3: tanh (r = 1) and silu, gelu_tanh,
+  sigmoid (r = 2) derivative maps certify at rho = 0.9, 0.99. Gate quad 7.0 ks (50.8 %) → 70 s (1.0 %).
 - **AdamBatch routed through AdamNet (2026-12-12).** The batch MLP is an `AdamNet.Net` with the same slot layout
   (`AdamBatch/NetBridge`, `NetRun`, `NetLimit`); `Fstar`/`Gstar` are its `Ostar`, the run is its `exRun` (`run_toIR`),
   and the pointwise limits come from `Net.mom_limit` / `avg_limit_sites` through `toConst_reindex`. The closeness
