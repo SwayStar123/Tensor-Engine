@@ -6,7 +6,7 @@ from __future__ import annotations
 from ..graph import Dim, Graph, Tensor
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import (Dependence, Primitive, own_sum, weight_gradient, use_positions)
+from .base import Dependence, Primitive, own_sum
 
 
 def _expression(a, b, w):
@@ -22,10 +22,6 @@ class Lerp(Primitive):
     def defn(self, op):
         out = _expression(*pointwise.inputs(op), pointwise.weight(op))
         return term.Defn(out, lambda xs, w, ctx: xs[0] + w * (xs[1] - xs[0]))
-
-    def sum_rule(self, op, d):
-        """Two operands (no growing sum); the weight gradient over its uses, P_eff the graph's positions."""
-        return (weight_gradient(op, d, use_positions(op, d.graph)),) if op.param.trainable else ()
 
     @staticmethod
     def lerp(graph: Graph, a: Tensor, b: Tensor, name: str, param_name: str, dims: tuple[Dim, ...] = ()) -> Tensor:

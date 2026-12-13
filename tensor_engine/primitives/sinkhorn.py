@@ -95,7 +95,8 @@ class Sinkhorn(Primitive):
     # backward, each normalisation sums g x over a row or column; from the second-to-last back the cotangent tends to
     # one the diagonal scalings annihilate: those sums tend to zero, cancelling beyond independent terms,
     # by a per-sweep factor no rule derives (not `BOUNDED_PARTIAL_SUMS`)
-    sums = "its backward normalisation sums (no gain from structure)"
+    def sums(self, op):
+        return "its backward normalisation sums (no gain from structure)"
 
     def forward_sums(self, op):
         # its rows' and columns' normalisations: every entry in (0, 1], its last step normalising the columns (bounded)

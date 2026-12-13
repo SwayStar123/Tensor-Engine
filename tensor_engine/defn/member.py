@@ -36,24 +36,37 @@ def _packed(node, axes, packed, positions):
             and packed[0].extent == ("mul", *(l.dim for l in axes)))
 
 
+def sides(dot):
+    """The member axis, written side (possibly scalar) and contracted side, in storage order."""
+    match dot:
+        case term.Ein(args=(a, term.Param(labels=(group, *rest)) as w)):
+            outs = tuple(l for l in rest if l in dot.labels)
+            ins = tuple(l for l in rest if l not in dot.labels)
+            read = (group, *ins) if group in a.labels else ins
+            free = tuple(l for l in a.labels if l not in w.labels)
+            if (ins and w.slots == matrix.slots(outs, ins, (group,)) and w.labels == (group, *outs, *ins)
+                    and all(l.sort == term.FEATURE and l.dim is not None for l in w.labels)
+                    and len(set(w.labels)) == len(w.labels)
+                    and tuple(l for l in a.labels if l in w.labels) == read
+                    and tuple(l for l in dot.labels if l in w.labels) == (group, *outs)
+                    and free == tuple(l for l in dot.labels if l not in w.labels)):
+                return group, outs, ins
+    return None
+
+
 def read(t, dot, visit, packed=None):
     a, w = dot.args
-    group = w.labels[0]
-    outs = tuple(l for l in w.labels[1:] if l in dot.labels)
-    ins = tuple(l for l in w.labels[1:] if l not in dot.labels)
-    slots = (("group_dims", 0),) + tuple((side, i) for side, labels in (("out_dims", outs), ("in_dims", ins))
-                                           for i in range(len(labels)))
-    require(outs and ins and w.slots == slots and w.labels == (group, *outs, *ins)
-            and all(l.sort == term.FEATURE and l.dim is not None for l in w.labels)
-            and len(set(w.labels)) == len(w.labels), t, "one group and two complete stored sides")
+    parts = sides(dot)
+    require(parts is not None, t, "one group and one complete contracted side")
+    group, outs, ins = parts
     batched = group in a.labels
     operand = a
     frames = ()
     if packed is None:
         tail = (group, *ins) if batched else ins
         prefix = a.labels[:-len(tail)]
-        require(a.labels == prefix + tail and dot.labels == (*prefix, group, *outs)
-                and not set(prefix).intersection(w.labels), t, "one matrix per group on trailing axes")
+        require(a.labels == prefix + tail and dot.labels == (*prefix, group, *outs), t,
+                "one matrix per group on trailing axes")
     else:
         source, frames = matrix.window(a, ins[-1])
         positions = tuple(ix.axis for ix in frames)

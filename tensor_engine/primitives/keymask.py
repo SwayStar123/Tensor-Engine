@@ -42,7 +42,7 @@ from ..defn import row_rules, rules as exponents, term
 from ..graph import DENSE, Dim, Graph, Op, Tensor
 from ..objectives import CROSS_ENTROPY, Objective
 from ..overlap import Role, contracted, gram, positions, producer, through
-from .base import (MASKED, Dependence, PairCounts, Primitive, Sums, contracted_pairs,
+from .base import (MASKED, Dependence, PairCounts, Primitive, contracted_pairs,
                    own_first, visible_counts)
 from ..errors import DerivationError
 
@@ -115,8 +115,6 @@ class Keymask(Primitive):
         return term.Defn(out, execute)
 
     builders = ("keymask",)
-
-    sums = Sums.NONE  # masks scores
 
     @staticmethod
     def keymask(graph: Graph, scores: Tensor, name: str, mode: Mode, keys: Mono | None = None,

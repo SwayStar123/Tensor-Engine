@@ -10,8 +10,7 @@ from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor
 from ..defn import rules as exponents
 from ..defn import pointwise, term
-from .base import (Dependence, Primitive, own_first, sign_symmetric_draw, stored_std, weight_gradient,
-                   weight_std, use_positions)
+from .base import Dependence, Primitive, own_first, sign_symmetric_draw, stored_std, weight_std
 from ..param_geometry import slice_bounds
 
 
@@ -22,10 +21,6 @@ def shifted_parameter(x, b):
 class AddedParameter(Primitive):
     """x + b, b read at each output entry (broadcast or gathered): the rules `Bias` and `ScoreBias` share."""
     adds_param = True
-
-    def sum_rule(self, op, d):
-        """The weight gradient over its uses (`weight_gradient`), P_eff the graph's positions."""
-        return (weight_gradient(op, d, use_positions(op, d.graph)),) if op.param.trainable else ()
 
     rule_set, assumes = exponents.declare("bias", exponents.shift())
 

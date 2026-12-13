@@ -12,7 +12,7 @@ from ..assumptions import Stated
 from ..errors import DerivationError
 from ..exponents import leading
 from ..graph import Dim, Graph, Op, Tensor
-from .base import MOVES_COORDINATES, Dependence, Primitive, Sums, attr_axes, own_sum, pairwise_contractions
+from .base import MOVES_COORDINATES, Dependence, Primitive, attr_axes, own_sum, pairwise_contractions
 from .dependence import Gather
 
 
@@ -105,8 +105,6 @@ class Concat(Gather, Primitive):
     claims = rule_set.claims()
 
     builders = ("concat",)
-
-    sums = Sums.NONE  # joins operands
 
     @staticmethod
     def concat(graph: Graph, xs: list[Tensor], dims: tuple[Dim, ...], name: str, along: Along = "features",

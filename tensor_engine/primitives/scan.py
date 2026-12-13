@@ -8,8 +8,7 @@ from ..exponents import ONE, is_mono
 from ..graph import Dim
 from ..defn import term
 from ..defn.movement import physical_labels
-from .base import (Dependence, Primitive, Sums,
-                   own_first)
+from .base import (Dependence, Primitive, own_first)
 from ..errors import DerivationError
 
 PREFIX_PRODUCT_ROWS = Stated(
@@ -32,8 +31,6 @@ class Scan(Primitive):
     builders = ("scan",)
 
     rule_set, assumes = exponents.declare(kind, exponents.summary(row_rules.prefix, 1))
-
-    sums = Sums.NONE    # a fixed extent: its sums are over no scaling axis
 
     @staticmethod
     def scan(graph, x, name, fn, axis):

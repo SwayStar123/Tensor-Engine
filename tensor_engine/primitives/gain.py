@@ -4,8 +4,7 @@ from __future__ import annotations
 from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import (BaseValue, Dependence, OwnGains, Primitive, constant_start, use_positions,
-                   weight_gradient)
+from .base import BaseValue, Dependence, OwnGains, Primitive, constant_start
 
 
 def aligned(op, w):
@@ -57,10 +56,6 @@ class Gain(BaseValue, Primitive):
         p = graph._param(param_name or name, dims, shared=param_name is not None)
         return graph._op(Gain.kind, (x,), x.dims, name, param=p,
                          uses=graph._parameter_uses(x, dims, name=name), **attrs)
-
-    def sum_rule(self, op, d):
-        """The weight gradient over its uses (`weight_gradient`), P_eff the graph's positions."""
-        return (weight_gradient(op, d, use_positions(op, d.graph)),) if op.param.trainable else ()
 
     def dependence(self, op):
         return Dependence()     # its input times a parameter independent of it at init

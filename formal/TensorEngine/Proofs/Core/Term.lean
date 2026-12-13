@@ -1303,4 +1303,37 @@ theorem aligned_sound {nodes : List Origin} (h : aligned nodes = true) :
     simp [and_assoc] at hn ⊢
     exact hn
 
+/-- If all sibling outputs have the same size, a certified tile has exact endpoints even
+    when `edge` rounds: the adjacent lengths force every endpoint to a multiple of that size. -/
+theorem tiled_sound {parts : List (Rat × Rat)} {lo hi : Rat} (h : tiled parts lo hi)
+    (edge : Rat → Nat) (m : Nat) (hz : edge 0 = 0)
+    (lengths : ∀ a b, (a,b) ∈ parts → edge b = edge a + m) :
+    edge 1 = parts.length * m ∧ ∃ i < parts.length,
+      lo = (i : Rat) / parts.length ∧ hi = ((i : Rat) + 1) / parts.length ∧
+      edge lo = i * m ∧ edge hi = (i + 1) * m := by
+  obtain ⟨hl, ha⟩ := Bool.and_eq_true_iff.mp h
+  obtain ⟨i, hi', he⟩ := List.getElem_of_mem (List.contains_iff_mem.mp hl)
+  have row : ∀ j, j < parts.length →
+      parts[j]? = some ((j : Rat) / parts.length, ((j : Rat) + 1) / parts.length) := by
+    intro j hj
+    exact beq_iff_eq.mp (List.all_eq_true.mp ha j (List.mem_range.mpr hj))
+  have exactAt : ∀ k, k ≤ parts.length → edge ((k : Rat) / parts.length) = k * m := by
+    intro k hk
+    induction k with
+    | zero => simp [Rat.div_def, hz]
+    | succ k ih =>
+      have lt : k < parts.length := hk
+      have step := lengths _ _ (List.mem_of_getElem? (row k lt))
+      simpa only [Rat.natCast_add, Rat.natCast_ofNat, Nat.succ_eq_add_one, Nat.add_mul, Nat.one_mul,
+        ih (Nat.le_of_lt lt)] using step
+  have hn : (parts.length : Rat) ≠ 0 := fun h =>
+    Nat.ne_of_gt (by omega : 0 < parts.length) (Rat.natCast_eq_zero_iff.mp h)
+  have full := exactAt parts.length (by omega)
+  rw [Rat.div_def, Rat.mul_inv_cancel _ hn] at full
+  have atI := row i hi'
+  rw [List.getElem?_eq_getElem hi', he] at atI
+  obtain ⟨rfl,rfl⟩ := Prod.mk.inj (Option.some.inj atI)
+  refine ⟨full, i, hi', rfl, rfl, exactAt i (by omega), ?_⟩
+  simpa using exactAt (i + 1) hi'
+
 end TensorEngine.Core.Term

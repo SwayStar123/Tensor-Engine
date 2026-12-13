@@ -82,12 +82,19 @@ def parts(t):
     return None
 
 
-def bounded(op, source, count):
+def mixing_bound(mixing, axis, depth):
     from ..primitives import of
-    mixing = op.inputs[1].producer
-    if source.dim != op.attrs["copy_axis"] or mixing is None:
+    op = mixing.producer
+    return None if op is None else of(op).mixing_bound(op, axis.name, depth)
+
+
+def bounded(op, source, count):
+    from ..claims.core import attributing, shifted, unlogged
+    if source.dim != op.attrs["copy_axis"]:
         return False
-    bound = of(mixing).mixing_bound(mixing, source.dim.name, count)
+    # Replay the producer's certificate, not a term of the consumer's exponent or its perturbation.
+    with unlogged(), attributing(None), shifted(None):
+        bound = mixing_bound(op.inputs[1], source.dim, count)
     return (bound is not None and bound.defect == op.attrs["defect"]
             and bound.stated == op.attrs["mixing_bound"] and bound.doubly_stochastic == op.attrs["doubly_stochastic"])
 

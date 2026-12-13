@@ -12,7 +12,7 @@ from ..overlap import Carry, Role
 from ..defn import rules as exponents
 from ..defn import term
 from .base import (POSITIVE, BaseValue,
-                   ConditionalMean, Dependence, Primitive, Sums, bounded, data_premises, entry_floor, entry_tail, subgaussian, NONPOSITIVE, entry_ceiling)
+                   ConditionalMean, Dependence, Primitive, bounded, data_premises, entry_floor, entry_tail, subgaussian, NONPOSITIVE, entry_ceiling)
 
 BOUNDED_RANGE, NONPOSITIVE_RANGE, SUBGAUSSIAN_LAW = "bounded", "nonpositive", "subgaussian"    # `input_regime`
 FLOORED = "floored"         # a floored activation's input (`Activation.floored`)
@@ -194,7 +194,6 @@ class Act(BaseValue, ConditionalMean, Primitive):
 
     builders = ("act",)
 
-    sums = Sums.NONE  # elementwise
 
     @staticmethod
     def act(graph: Graph, x: Tensor, fn: str, name: str | None = None, **params) -> Tensor:
