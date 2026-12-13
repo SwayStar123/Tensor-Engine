@@ -572,7 +572,7 @@ def test_the_norm_takes_the_largest_part_along_each_axis():
 def test_a_frozen_or_grown_only_table_is_read_from_its_remaining_parts():
     assert _ball_outcome(2.0, _w(-1), mu=None, grown=None) == ([], ["norm ball inactive"])
     assert _ball_outcome(2.0, None, grown=_w(Fraction(-1, 2))) == ([], ["norm ball clips at most O(1)"])
-    assert _ball_outcome(2.0, None) == ([], ["norm ball inactive"])      # identically zero
+    assert _ball_outcome(2.0, None) == ([], ["norm ball inactive on a zero table"])
 
 
 @pytest.mark.parametrize("sigma, grown", [(_w(-1), _w(0)), (_w(0), _w(-1))], ids=["update-led", "init-led"])
