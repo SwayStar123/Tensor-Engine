@@ -65,8 +65,9 @@ lemma h1_rate_transfer {α : ℕ → Type*} [∀ n, MeasurableSpace (α n)] (μ 
   refine (measure_mono ?_).trans (measure_union_le _ _ |>.trans
     (add_le_add ((measure_union_le _ _).trans (add_le_add (measure_union_le _ _) le_rfl)) le_rfl))
   intro a ha
+  change ε ≤ _ at ha
   by_contra hcon
-  simp only [Set.mem_union, Set.mem_setOf_eq, not_or, not_le] at hcon
+  simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_le] at hcon
   obtain ⟨⟨⟨hc0, hc1⟩, hc2⟩, hc3⟩ := hcon
   have hpt (i : Fin n) : |F (y n a i, t n a) - F (y n a i, θ)| ≤ D r (y n a i) + gN (y n a i) := by
     have hDnn : 0 ≤ D r (y n a i) := ((hD.bound.choose_spec.choose_spec r hr (hrr.trans (min_le_left _ _))).2 _).1
