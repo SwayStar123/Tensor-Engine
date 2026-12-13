@@ -35,10 +35,10 @@ EXPERT_PARAM = ("routed_linear changes the expert intermediate width from n to n
                 "adds granularity^-1/2 to gate/up sigma and granularity^1/2 to down sigma; the optimizer transform "
                 "then derives mu")
 EXPERT_STEP = ("an expert's change is read on the stacked rows its gradient reaches (k x n/granularity = n, "
-               "`grouped.PROPAGATION_FAN_OUT`): no contraction, so its init is n^-1/2; Muon's step reads the member's "
+               "`member.PROPAGATION_FAN_OUT`): no contraction, so its init is n^-1/2; Muon's step reads the member's "
                "n x n/granularity fans, granularity^-1/2 n^-1/2")
 HEAD_STACK = ("a per-head stack's change is read on its stacked rows (heads x head_dim = n, "
-              "`grouped.PROPAGATION_FAN_OUT`): no contraction, so LINEAR_INIT_FORWARD's n^-1/2 and no use row")
+              "`member.PROPAGATION_FAN_OUT`): no contraction, so LINEAR_INIT_FORWARD's n^-1/2 and no use row")
 ROUTER_VANISHES = ("under orthogonalised updates the router's joint rule is not returned (the residual streams do not "
                    "settle; findings 2026-10-12): it keeps its per-axis product, at which its output change vanishes "
                    "where width and the experts grow together, a degenerate read the derivation reports")
@@ -311,7 +311,7 @@ def test_the_old_noise_label_remains_only_in_rows_not_re_run():
 
 POSTHOC_OLD, POSTHOC_DERIVED = DATA["old_posthoc"], DATA["derived_posthoc"]
 NARROW_EXPERTS = ("gate / up narrow along granularity, but their change is read on the stacked rows the gradient "
-                  "reaches (k x ff = n, `grouped.PROPAGATION_FAN_OUT`): no contraction, so they take the CLT init "
+                  "reaches (k x ff = n, `member.PROPAGATION_FAN_OUT`): no contraction, so they take the CLT init "
                   "n^-1/2, not the old reading's granularity^-1/2 n^-1/2")
 
 
