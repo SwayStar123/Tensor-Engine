@@ -4,6 +4,7 @@ family (`Cert.Rejection`) and re-checking until it is certified or its blocker i
 smallest family sets (over those stacks; greedy, and marked so, past `SEARCH` candidates) whose stacks certify at least
 each target count, each pruned by joint re-checks (the core's `cert-whatif`, duals re-solved over the rows it accepts:
 `certificate.redual`): a stack is one coefficient's path, and a joint set's re-solved duals can need fewer families.
+Last, the credit targets: the claims whose Lean credit the stacks need, ranked by the coefficients they unblock.
 
     python -m tools.cert_whatif [--models m ...] [--targets 1 10 50] [--strict]"""
 from __future__ import annotations
@@ -19,6 +20,7 @@ from tools.derivation_certificate import ZOO, checked, plain
 
 MODELS = ("llama-dense", *ZOO)
 SEARCH = 200_000        # family sets tried per size before the search falls back to greedy
+CREDIT = "credit "       # a claim's credit blocker family (`Core/Credit.lean`)
 
 
 def stacks(emitted: dict) -> dict:
@@ -78,6 +80,19 @@ def prune(chosen: frozenset, target: int, joint) -> frozenset:
     return chosen
 
 
+def credit_targets(done: dict) -> list[tuple[str, tuple[int, int, int]]]:
+    """Per claim whose credit (`Core/Credit.lean`: family ``credit <claim>``) some stack needs: (stacks that certify,
+    of which it is the only family, stacks ending in a refused family), most unblocked first."""
+    counts = {}
+    for accept, family in done.values():
+        for f in accept:
+            if f.startswith(CREDIT):
+                row = counts.setdefault(f.removeprefix(CREDIT), [0, 0, 0])
+                row[0 if family is None else 2] += 1
+                row[1] += family is None and accept == {f}
+    return sorted(((c, tuple(r)) for c, r in counts.items()), key=lambda cr: (-cr[1][0], -cr[1][2], cr[0]))
+
+
 def emit(model: str) -> list[certificate.Emitted]:
     g = plain(model).graph
     return certificate.emit(lambda: derive_for(g, ADAM))[1]
@@ -118,6 +133,10 @@ def main() -> None:
     print(f"reachable by accepting families: {len(reachable)}")
     for family, n in Counter(f for s in reachable for f in s).most_common():
         print(f"  {n:4d}  {family}")
+    print("credit targets: coefficients whose stack needs the claim's credit, certified with every family accepted, "
+          "of which it is the only family; on stacks ending in a refused family")
+    for claim, row in credit_targets(done):
+        print(f"  {row[0]:4d} {row[1]:4d} {row[2]:4d}  {claim}")
 
     @cache
     def joint(accept: frozenset) -> int:
