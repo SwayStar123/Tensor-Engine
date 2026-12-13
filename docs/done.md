@@ -2778,3 +2778,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   0 now). EVERY / SOMEWHERE reads, `whole`, `moves`, `covers`, fixed and scaled `regroups`; soundness proved against
   a support model (`Proofs/Core/ReadsLevels.lean`, `ReadsTransfer.lean`, `ReadsRegroup.lean`), Allowed / Covers
   deleted. Release coefficients unchanged; three premises newly cited.
+- **Verification scales with the change** (2026-12-13, O37): `tests/disk_cache.py` entries stamp the files their build
+  read (`tests/read_stamp.py`), so an unrelated merge keeps them; `tools/affected.py` maps a diff to the tests whose
+  recorded reads or module-level imports it touches, plus the behaviour dump; `tools/land.py` squashes a branch onto
+  master, runs that set on the combined tree and pushes only if master did not move. The scheduler shuts down a
+  worker whose leftover memory blocks the next unit (projection 9,337 -> 8,605 s); `_bases` and `resolve_assumptions`
+  read their graph once per scope; `test_grown_map.py` restored (the grown-operator decisions nothing else checked).
