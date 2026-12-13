@@ -8,6 +8,7 @@ from ..activations import ACTIVATIONS
 from ..exponents import ONE
 from ..primitives import base
 from . import diff
+from .memo import fact
 from .term import (FEATURE, Co, Const, Ein, Fold, Input, Move, Param, Rec, Red, Stop, walk)
 
 
@@ -22,6 +23,7 @@ def activation(out):
     return None
 
 
+@fact
 def scalar(out):
     if act := activation(out):
         return act.breakpoints
@@ -82,16 +84,19 @@ def _degree(out, env):
     return env[out]
 
 
+@fact
 def linear_inputs(out):
     leaves = {t: t.index if isinstance(t, Input) else base.PARAM for t in walk(out) if isinstance(t, (Input, Param))}
     return tuple(i for i in sorted(set(leaves.values()), key=lambda i: (i == base.PARAM, i))
                  if _degree(out, {t: int(j == i) for t, j in leaves.items()}) == 1)
 
 
+@fact
 def _inputs(out):
     return sorted({x.index for x in walk(out) if isinstance(x, Input)})
 
 
+@fact
 def multiplicative_inputs(out):
     """A weighted sum carries the values' features. In a scan they are written into the state before readout."""
     for t in reversed(walk(out)):
@@ -109,21 +114,25 @@ def multiplicative_inputs(out):
     return ()
 
 
+@fact
 def multiplied(out):
     return tuple(dict.fromkeys(i for t in walk(out) if _is(t, "mul") for a, b in (t.args, t.args[::-1])
                                if isinstance(b, Param) for i in _inputs(a)))
 
 
+@fact
 def _parameter_contraction(out):
     return next((t for t in walk(out) if isinstance(t, Ein) and any(isinstance(a, Param) for a in walk(t))), None)
 
 
+@fact
 def matrix(out):
     """A diagonal filter can contract a tap without writing a new axis."""
     mat = _parameter_contraction(out)
     return mat if mat and {"in", "out"} <= set(roles(out)) else None
 
 
+@fact
 def outer_product(defn):
     """Each factor of a per-use adjoint product holds a disjoint side of the stored matrix."""
     grad = diff.adjoint(defn).get(None)
@@ -133,6 +142,7 @@ def outer_product(defn):
     return bool(a and b and a.isdisjoint(b) and a | b == set(grad.labels))
 
 
+@fact
 def roles(out):
     mat = _parameter_contraction(out)
     w = next(t for t in walk(out) if isinstance(t, Param))
@@ -157,11 +167,13 @@ def support(op, out):
     return None
 
 
+@fact
 def transposed(out):
     w = next(t for t in walk(out) if isinstance(t, Param))
     return any(slot and slot[0] == "out_dims" and role == "in" for role, slot in zip(roles(out), w.slots))
 
 
+@fact
 def projection(out):
     """Identify the radial subtraction: a value divided by the root of its own reduced square."""
     while _is(out, "mul") and isinstance(out.args[1], (Param, Const)):

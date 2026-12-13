@@ -3,6 +3,7 @@
 The numerator reappears in the derivative: the input VJP subtracts the radial component and, for
 centring, the constant. Treating the two factors as independent would lose the projection.
 """
+from .memo import fact
 from ..assumptions import BOUNDED_CENTRED_SHARE, BOUNDED_RADIAL_SHARE, LAYER_NORM_UNCORRELATED
 from ..exponents import ONE
 from ..primitives.base import Primitive
@@ -13,6 +14,7 @@ from .rules import Transfer, broadcast
 from .structure import projection
 
 
+@fact
 def parts(t):
     """Cut the projection at its numerator, not at the leaves of the surrounding program."""
     constant = gain = None

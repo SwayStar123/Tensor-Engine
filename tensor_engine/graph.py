@@ -24,6 +24,7 @@ from fractions import Fraction
 from collections.abc import Callable
 from typing import Any, Union
 
+from .attributes import Editable
 from .assumptions import Stated
 from .errors import DerivationError
 from .exponents import ONE, RESERVED_AXIS_PREFIXES, Mono, Number, is_mono
@@ -217,7 +218,7 @@ def parameter_axes(x_dims: tuple[Dim, ...], dims: tuple[Dim, ...], name: str) ->
 
 
 @dataclass(eq=False)
-class Param:
+class Param(Editable):
     name: str
     out_dims: tuple[Dim, ...]
     in_dims: tuple[Dim, ...] = ()   # empty for vector parameters (bias, gain)
@@ -294,7 +295,7 @@ class IdMap:
 
 
 @dataclass(eq=False)
-class Tensor:
+class Tensor(Editable):
     name: str
     dims: tuple[Dim, ...]
     producer: "Op | None" = None
@@ -327,14 +328,14 @@ class Tensor:
 
 
 @dataclass
-class CountContext:
+class CountContext(Editable):
     """The graph's extent leaves, shared by its ops without keeping the whole graph alive."""
     seq: Mono
     position_extents: dict[tuple[str, int], tuple[int, Mono | None]] = field(default_factory=dict)
 
 
 @dataclass(eq=False)
-class Op:
+class Op(Editable):
     kind: str
     inputs: tuple[Tensor, ...]
     output: Tensor
@@ -677,7 +678,7 @@ class Graph:
     def _op(self, kind: str, inputs: tuple[Tensor, ...], dims: tuple[Dim, ...], name: str,
             param: Param | None = None, **attrs) -> Tensor:
         from .primitives import of
-        from .primitives.base import read_by
+        from .primitives.base import read_by, term_for
 
         reductions = self._untracked_position_reductions(inputs) if param is not None and param.trainable else ()
         if reductions:
@@ -697,7 +698,7 @@ class Graph:
         op.output.layout = of(op).output_layout(op)
         if op.output.layout is None or any(x.placement is not None for x in inputs):
             from .defn.layout import result_placement
-            op.output.placement = result_placement(op, of(op).defn(op))
+            op.output.placement = result_placement(op, term_for(of(op), op))
         self.ops.append(op)
         read_by(op)
         return op.output

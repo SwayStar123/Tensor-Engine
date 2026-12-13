@@ -849,3 +849,44 @@ def test_a_typed_replay_equals_a_fresh_run_on_a_key_differing_in_one_component(c
         else:
             with requiring():
                 assert call(L) == typed(L)
+
+
+def test_a_changed_binding_is_visible_inside_a_rule_scope():
+    """Neither an edited operation nor an edited upstream placement can leave its old term in the next reading."""
+    from tensor_engine.defn import term
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.base import term_for
+    g = Graph()
+    d = g.dim("d", base_size=4)
+    x = g.input("x", d, encoding="dense")
+    op = g.act(x, "relu", "a").producer
+    act = of(op)
+    with rule_memo.scope():
+        first = term_for(act, op)
+        assert first.out.fn == "relu"
+        assert term_for(act, op) is first
+        op.attrs["fn"] = "tanh"
+        assert term_for(act, op).out.fn == "tanh"
+        x.layout = ("batch", d, 7)
+        placed = term_for(act, op)
+        assert placed.out.labels == (term.B, term.feature(d), term.P)
+        assert term_for(act, op) is placed
+    assert term_for(act, op) is not placed
+
+
+def test_a_changed_index_table_changes_the_executed_term():
+    from tensor_engine.defn import term
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.base import term_for
+    g = Graph()
+    d = g.dim("d")
+    op = g.slice(g.input("x", d, encoding="dense"), (d,), "part", position_index=(1, [1, 0])).producer
+
+    def indices():
+        return next(t.ix.ids for t in term.walk(term_for(of(op), op).out)
+                    if isinstance(t, term.Move) and isinstance(t.ix, term.Gat))
+
+    with rule_memo.scope():
+        assert indices() == (1, 0)
+        op.attrs["position_index"][1].append(2)
+        assert indices() == (1, 0, 2)

@@ -13,6 +13,7 @@ from ..errors import DerivationError
 from ..graph import Dim, Op, exact_count
 from ..index_maps import IndexMap, Map, ask, unknown
 from . import term
+from .memo import dependent
 
 SORTS = {term.BATCH: "b", term.POSITION: "p", term.KEY: "k", term.FEATURE: "f", term.ENTRIES: "e"}
 RELATIONS = {"identity": "identity", "pfx": "prefix", "across": "across", "all": "all", "top": "top"}
@@ -41,6 +42,7 @@ def feature_labels(t, labels: tuple) -> list:
     return [lab for _, lab in sorted(zip(slots, physical, strict=True))]
 
 
+@dependent
 def _inputs(defn: term.Defn) -> dict[int, term.Input]:
     return {t.index: t for t in term.walk(defn.out) if isinstance(t, term.Input)}
 
@@ -50,6 +52,7 @@ def _unplaced(defn):
     return any(l.sort == term.STORAGE or l == term.UNPLACED for t in _inputs(defn).values() for l in t.labels)
 
 
+@dependent
 def _encode(op: Op, defn: term.Defn, query="reads.term") -> str:
     labels: dict[term.Label, int] = {}
     nodes = term.walk(defn.out)
@@ -331,6 +334,7 @@ def reads(op: Op, defn: term.Defn) -> Reads:
     return Reads(IndexMap(tuple(maps), None if rows == "_" else int(rows)), tuple(local), tuple(consumed))
 
 
+@dependent
 def slots(op: Op, defn: term.Defn) -> dict[term.Label, list]:
     """The slots each label names: the output's and inputs' feature axes, the parameter's."""
     if any(l.sort == term.STORAGE for t in _inputs(defn).values() for l in t.labels):
@@ -360,6 +364,7 @@ def slots(op: Op, defn: term.Defn) -> dict[term.Label, list]:
     return groups
 
 
+@dependent
 def axis_links(op: Op, defn: term.Defn) -> list[list]:
     """The slots one label names, where it names more than one."""
     return [g for g in slots(op, defn).values() if len(g) > 1]
