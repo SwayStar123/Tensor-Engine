@@ -16,7 +16,6 @@ import torch
 from ..errors import LimitRefusal
 from ..param_geometry import param_geometry
 from ..parameterization import parameterize, rule_for
-from ..primitives import PRIMITIVES, Primitive
 from ..solve import derive_for
 from ..torch_ops import ENCODINGS, shared_range, token_range
 from ..validate import at_measurement
@@ -69,16 +68,6 @@ class Reference:
     def open(self) -> list[Row]:
         """Rows neither confirmed nor refuted (`compare.OPEN_KINDS`)."""
         return [r for r in self.rows if r.kind in OPEN_KINDS]
-
-
-def has_limit_rule(kind: str) -> bool:
-    return type(PRIMITIVES[kind]).limit is not Primitive.limit
-
-
-def op_gaps(graph) -> list[OutOfReach]:
-    """Every op without a limit rule."""
-    return [OutOfReach(op.output.name, "op", op.kind, f"op kind {op.kind!r} has no limit rule")
-            for op in graph.ops if not has_limit_rule(op.kind)]
 
 
 def transform_gaps(graph, optimizer, rules) -> list[OutOfReach]:
@@ -149,12 +138,12 @@ def limit_reference(derivation, base: dict, *, lr: float, base_depth: dict | Non
     check_robust(robust, {"virtual": virtual, "sample": sample})     # a caller's error, not a limit refusal
     optimizer, graph = derivation.row_steps[0], derivation.graph
     check_regroups(graph, base)
-    gaps = op_gaps(graph) + rank_gaps(derivation, compare_kwargs.get("ratios"))
-    if rules is None and not derivation.settled:    # `parameterize` refuses it: no rules to run (the op gaps stand)
+    gaps = rank_gaps(derivation, compare_kwargs.get("ratios"))
+    if rules is None and not derivation.settled:    # `parameterize` refuses it: no rules to run (the rank gaps stand)
         unsettled = OutOfReach("run", "run refusal", "unsettled", "; ".join(derivation.unsettled))
         return Reference(out_of_reach=gaps or [unsettled])
     rules = parameterize(derivation, optimizer) if rules is None else rules
-    if not gaps or graph.params.keys() <= rules.keys():    # planted rules missing a parameter: the op gaps stand
+    if not gaps or graph.params.keys() <= rules.keys():    # planted rules missing a parameter: the rank gaps stand
         gaps += transform_gaps(graph, optimizer, rules)
     if gaps:
         return Reference(out_of_reach=gaps)
