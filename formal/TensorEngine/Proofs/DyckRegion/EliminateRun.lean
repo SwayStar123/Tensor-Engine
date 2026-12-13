@@ -138,8 +138,8 @@ section Run
 
 variable {C : Type} {M : ℕ} [DecidableEq C] (P : Program C M 0) {u : ℕ} {B : Finset ℕ} {c : ℕ → ℝ}
 
-/-- The classes of the block-mates of `u` are its own. -/
 omit [DecidableEq C] in
+/-- The classes of the block-mates of `u` are its own. -/
 lemma Program.class_of_mate (hB : ∀ a ∈ B, a < u ∧ P.mat a = P.mat u ∧ P.tr a = P.tr u) {a : ℕ}
     (ha : a ∈ B) : P.inputClass a = P.inputClass u ∧ P.outputClass a = P.outputClass u := by
   simp only [inputClass_eq, outputClass_eq, (hB a ha).2.1, (hB a ha).2.2, and_self]
@@ -213,6 +213,7 @@ lemma Program.paddedWith_pivot (hB : ∀ a ∈ B, a < u ∧ P.mat a = P.mat u �
     have hia : ¬ i.val < n.1 (P.inputClass a) := by rwa [(P.class_of_mate hB ha).1]
     simp [hia]
 
+omit [Nonempty C] in
 /-- Lemma Z, execution: eliminating a structural pivot (its gate the combination of the
 block-mates' gates) leaves every other G-var of the run unchanged, at every width and matrix draw,
 and zeroes the deleted one. -/
