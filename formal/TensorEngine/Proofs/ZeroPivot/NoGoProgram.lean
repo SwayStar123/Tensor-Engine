@@ -82,7 +82,9 @@ private lemma nogo_qStar (ν : Measure (Row 1)) [IsProbabilityMeasure ν] :
   simp [qStar, Programs.Measurable.resStar, h1, Programs.inp]
 
 private lemma eg_snoc_last {k : ℕ} (u : Row k) (y : ℝ) : eg (Fin.snoc (α := fun _ => ℝ) u y : Row (k + 1)) k = y := by
-  simp [eg]
+  unfold eg
+  rw [dif_pos (Nat.lt_succ_self k)]
+  exact Fin.snoc_last _ _
 
 private lemma eg_snoc_lt {k s : ℕ} (hs : s < k) (u : Row k) (y : ℝ) :
     eg (Fin.snoc (α := fun _ => ℝ) u y : Row (k + 1)) s = eg u s := by
@@ -91,7 +93,7 @@ private lemma eg_snoc_lt {k s : ℕ} (hs : s < k) (u : Row k) (y : ℝ) :
 /-- The first two population coordinates are centred. -/
 lemma nogo_pop_two_mean (hc : c < 2) : ∫ u, eg u c ∂((nogo c g).pop 2).law = 0 := by
   let ν := limLaw (nogo c g).mat (nogo c g).tr 1 (fun _ _ => 1) 1 1
-  haveI : IsProbabilityMeasure ν := Programs.Measurable.isProbabilityMeasure_limLaw (fun _ => measurable_const) 1
+  have : IsProbabilityMeasure ν := Programs.Measurable.isProbabilityMeasure_limLaw (fun _ => measurable_const) 1
   have hf : Measurable (stepRow (nogo c g).mat (nogo c g).tr 1 (fun _ _ => 1) 1 ν) :=
     Programs.Measurable.measurable_stepRow (fun _ => measurable_const) ν
   rw [nogo_pop_two, integral_map (hf.aemeasurable) ((measurable_eg 2 c).aestronglyMeasurable)]
@@ -101,12 +103,14 @@ lemma nogo_pop_two_mean (hc : c < 2) : ∫ u, eg u c ∂((nogo c g).pop 2).law =
   simp only [hstep]
   interval_cases c
   · simp only [eg_snoc_lt (Nat.zero_lt_one)]
-    rw [integral_fun_fst]
+    rw [integral_fun_fst (fun v : Row 1 => eg v 0)]
+    simp only [probReal_univ, one_smul]
     have h := first_pop_mean (nogo c g) (nogo_freeze_early (by omega) _)
     rw [nogo_pop_one] at h
     simpa [eg] using h
   · simp only [eg_snoc_last]
-    rw [integral_fun_snd]
+    rw [integral_fun_snd (fun y : ℝ => y)]
+    simp only [probReal_univ, one_smul]
     exact integral_id_gaussianReal
 
 end TensorEngine.BorelFeedback
