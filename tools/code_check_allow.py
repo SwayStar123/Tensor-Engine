@@ -189,8 +189,6 @@ BENIGN: tuple[Site, ...] = (
     Site('numeric-in-derivation', 'tensor_engine/validate.py', 'measure.batch_and_targets', 'torch.randint', 1,
          CLASS_EDGE),
     Site('role-from-name', 'tensor_engine/claims/positivity.py', '<module>', "key[0] == 'bias'", 1, RULE_KEY),
-    Site('ruff-F401', 'tensor_engine/__init__.py', '<module>',
-         '`.graph` imported but unused; consider removing, adding to `__all__`, or using a', 1, NOQA_REEXPORT),
     Site('ruff-F401', 'tensor_engine/calculus.py', '<module>', '`.dual` imported but unused', 1, NOQA_REEXPORT),
     Site('ruff-F401', 'tensor_engine/calculus.py', '<module>', '`.filter_transforms` imported but unused', 1,
          NOQA_REEXPORT),
