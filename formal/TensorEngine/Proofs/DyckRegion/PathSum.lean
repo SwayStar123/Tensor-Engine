@@ -28,7 +28,7 @@ def Usage.refocusSum (n : PosProfile C) (k r : ℕ) : ℝ :=
 their partners, `t ∈ in(t(s_1))` and `s_{l-1} ∈ in(t(s_l))`; for `L = 0` the single point `v = t`. -/
 def Usage.pathTerm (n : PosProfile C) (t : ℕ) : ℕ → ℕ → ℝ
   | 0, v => if v = t then 1 else 0
-  | L + 1, v => ∑ r ∈ U.partners v, U.refocusSum n v r * ∑ w ∈ U.reads r, U.pathTerm n t L w
+  | L + 1, v => ∑ r ∈ U.partners v, U.refocusSum n v r * ∑ w ∈ U.reads r, Usage.pathTerm U n t L w
 
 /-- The path weight `S_t(v)`: the sum over all chains from the first use `t` to `v`. -/
 def Usage.pathWeight (n : PosProfile C) (t v : ℕ) : ℝ :=
@@ -115,10 +115,27 @@ lemma sum_derivation (n : PosProfile C) (t k : ℕ) :
       intro s t'
       have ho := (U.mem_partners).1 t'.2
       have hts := ho.1.trans (U.causal k s.1 s.2).1
-      rw [← ih t'.1 (ho.1.trans (U.causal k s.1 s.2).1), Usage.refocusSum, sum_refocusing U ho,
-        mul_assoc, ← Finset.sum_mul_sum]
-      sorry
-    sorry
+      calc ∑ D : Derivation U s.1 t'.1 × Derivation U t'.1 t,
+            ((Derivation.unfoldEquiv U k t).symm (Sum.inr ⟨s, t', D⟩)).weight U n
+          = ∑ D : Derivation U s.1 t'.1 × Derivation U t'.1 t,
+            U.edgeRatio s.1 n * D.1.weight U n * D.2.weight U n :=
+            sum_congr rfl fun D _ => hnode s t' D.1 D.2
+        _ = (U.edgeRatio s.1 n * ∑ D₁ : Derivation U s.1 t'.1, D₁.weight U n) *
+            ∑ D₂ : Derivation U t'.1 t, D₂.weight U n := by
+            rw [Fintype.sum_prod_type, mul_sum, sum_mul_sum]
+        _ = _ := by
+            rw [← sum_refocusing U ho n, ← ih t'.1 hts]
+            rfl
+    have hin : ∀ s : U.reads k,
+        ∑ t' : U.partners s.1, U.refocusSum n s.1 t'.1 * ∑ w ∈ U.reads t'.1, U.pathWeight n t w =
+          ∑ r ∈ U.partners s.1, U.refocusSum n s.1 r * ∑ w ∈ U.reads r, U.pathWeight n t w :=
+      fun s => Finset.sum_coe_sort (U.partners s.1)
+        (fun r => U.refocusSum n s.1 r * ∑ w ∈ U.reads r, U.pathWeight n t w)
+    rw [hleaf]
+    simp only [Fintype.sum_sigma, hpair, hin]
+    rw [Finset.sum_coe_sort (U.reads k) (fun s =>
+      ∑ r ∈ U.partners s, U.refocusSum n s r * ∑ w ∈ U.reads r, U.pathWeight n t w),
+      sum_congr rfl fun v _ => U.pathWeight_rec n t v, sum_add_distrib, sum_ite_eq']
 
 /-- Lemma 1 (tree identity): the path weights from the first use `t` of a return `k` sum, with the
 closing ratio of `k`, to the tree sum `M̄_k`. -/
