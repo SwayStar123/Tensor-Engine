@@ -12,6 +12,8 @@ import math
 from fractions import Fraction
 from functools import lru_cache
 
+import numpy as np
+
 from . import core, quad_table
 from .activations import ACTIVATIONS
 from .constants import exact_second_moment
@@ -330,6 +332,10 @@ def _hermite(fn: str, rms: Range, degree: int, derivative: bool) -> tuple:
     r = b.param(0)
     x = b.mul(r, z)
     g = b.derivative(_activation(fn, b, x), x) if derivative else b.scaled(1 / unit, _activation(fn, b, x))
+    # read g - a, a ~ g(0): the core refines to a tolerance of its own size, not the offset's
+    a = _centre(fn, derivative) / unit
+    if a:
+        g = b.sub(g, b.rat(a))
     products, previous, current = [g], b.rat(1), z
     for k in range(1, degree + 1):
         if k > 1:       # He_k = z He_(k-1) - (k - 1) He_(k-2)
@@ -354,8 +360,20 @@ def _hermite(fn: str, rms: Range, degree: int, derivative: bool) -> tuple:
             if count == 1:      # a refusal not due to the derivatives' instructions
                 raise
     coefficients = dict(zip(orders, found[count:]))
-    return (tuple((lo * unit ** 2, hi * unit ** 2) for lo, hi in found[:count]) + (None,) * (ORDERS - count),
+    c0 = coefficients.get(0, (0, 0))
+    coefficients[0] = (a + c0[0], a + c0[1])
+    # E g^2 = a^2 + 2 a E(g - a) + E (g - a)^2; the derivatives' totals do not see a
+    cross = sorted((2 * a * c0[0], 2 * a * c0[1]))
+    totals = [(max(0, a * a + cross[0] + found[0][0]), a * a + cross[1] + found[0][1]), *found[1:count]]
+    return (tuple((lo * unit ** 2, hi * unit ** 2) for lo, hi in totals) + (None,) * (ORDERS - count),
             tuple((lo * unit, hi * unit) for lo, hi in (coefficients.get(k, (0, 0)) for k in range(degree + 1))))
+
+
+def _centre(fn: str, derivative: bool) -> Fraction:
+    """A rational near fn(0) (``derivative``: fn'(0)); any value is exact (`_hermite` adds it back), this one tight."""
+    act = ACTIVATIONS[fn]
+    value = act.derivative_at_zero if derivative else float(act.numpy(np.float64(0.0)))
+    return Fraction(value) if math.isfinite(value) else Fraction(0)
 
 
 def act_corr_bound(fn: str, input_rms, rho, degree: int = DEGREE,
