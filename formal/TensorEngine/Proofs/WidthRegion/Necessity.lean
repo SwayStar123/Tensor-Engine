@@ -29,6 +29,29 @@ theorem width_necessity {a b : ℕ → ℕ} (ha : ∀ j, 0 < a j) (hb : ∀ j, 0
   rw [Metric.tendsto_nhds] at hnot
   push_neg at hnot
   obtain ⟨δ, hδ, hfreq⟩ := hnot
-  sorry
+  let νr : ℕ → ℝ := fun j => ((min (a j) (b j) : ℕ) : ℝ)
+  have hν' : Tendsto νr atTop atTop := tendsto_natCast_atTop_atTop.comp hν
+  obtain ⟨c₀, κ, γ₀, B, hc₀, hκ, hcore⟩ := nec_core ⌈1 / δ⌉₊
+  set n := ⌈1 / δ⌉₊ with hn
+  have hnδ : 1 ≤ δ * ((n : ℝ) + 1) := by
+    have : 1 / δ ≤ (n : ℝ) := Nat.le_ceil _
+    rw [div_le_iff₀ hδ] at this
+    nlinarith
+  have hev : ∀ᶠ j in atTop, (B : ℝ) ≤ νr j ∧ max 4 (2 * γ₀) ≤ νr j ^ δ ∧
+      2 ^ (n + 1) / κ ≤ √(νr j) ∧ 1 ≤ νr j := by
+    have h1 := hν'.eventually_ge_atTop (B : ℝ)
+    have h2 := ((tendsto_rpow_atTop hδ).comp hν').eventually_ge_atTop (max 4 (2 * γ₀))
+    have h3 := (Real.tendsto_sqrt_atTop.comp hν').eventually_ge_atTop (2 ^ (n + 1) / κ)
+    have h4 := hν'.eventually_ge_atTop (1 : ℝ)
+    exact (h1.and (h2.and (h3.and h4)))
+  have hbad : ∃ᶠ j in atTop, c₀ ≤ (missB (a j) (b j) hSign (fun x => x ^ (n + 2)) 1).toReal := by
+    refine (hfreq.and_eventually hev).mono ?_
+    rintro j ⟨hj, hB, h4, hsq, h1⟩
+    sorry
+  have hlim := (ENNReal.tendsto_toReal ENNReal.zero_ne_top).comp (h n)
+  have hev2 := (tendsto_order.1 hlim).2 c₀ (by simpa using hc₀)
+  obtain ⟨j, hj1, hj2⟩ := (hbad.and_eventually hev2).exists
+  simp only [Function.comp_apply] at hj2
+  linarith
 
 end TensorEngine.WidthRegion
