@@ -582,7 +582,8 @@ def _key_floors(op: Op, spans: dict, floors: dict, at):
 
 def _pull(op: Op, out: Reads, spans: dict, floors: dict, at) -> tuple[list[Reads], tuple]:
     from .primitives import of
-    maps = of(op).index_map(op).inputs
+    from .defn.reads import with_siblings
+    maps = with_siblings(op, spans, of(op).index_map(op).inputs)
     thresholds = ()
     # No key means no weight entry and no query gradient. This guard applies to every operand.
     for least in dict.fromkeys(_key_floors(op, spans, floors, at)) if not out.unread else ():

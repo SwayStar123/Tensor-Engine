@@ -50,6 +50,7 @@ structure Label where
   nonempty : Bool := false
   many : Bool := false
   cap : Option Nat := none
+  tiles : List (Rat × Rat) := []
   deriving Repr, Inhabited, BEq
 
 inductive Test where
@@ -552,6 +553,13 @@ def place (t : Term) (out i : Nat) (axes : List Nat) : Option (Rat × Rat) := do
   let offset : Nat := ((parts.take i).map (·.base)).sum
   return ((offset : Rat) / d.base, ((offset + own.base : Nat) : Rat) / d.base)
 
+/-- Equal-width sibling crops tile the whole source. At any shape where all those crops
+    execute, their rounded boundaries telescope to the input length. -/
+def tiled (parts : List (Rat × Rat)) (lo hi : Rat) : Bool :=
+  let n := parts.length
+  parts.contains (lo, hi) && (List.range n).all fun i =>
+    parts[i]? == some ((i : Rat) / n, ((i : Rat) + 1) / n)
+
 def feature (t : Term) (r : Reach) (y : Dims) (d : String) (l : Nat) : Option Feature := do
   let (kind, out, a, b) ← match lookup r.indices l with
     | [.apply _ (.earlier w) (.output v)] =>
@@ -560,8 +568,8 @@ def feature (t : Term) (r : Reach) (y : Dims) (d : String) (l : Nat) : Option Fe
       guard (w == v)
       let (a,b) ← cut l f
       let axis := labelOf t l
-      guard (axis.scale == 1 && axis.base > 0)
-      guard ((a * axis.base).den == 1 && (b * axis.base).den == 1)
+      guard ((axis.scale == 1 && axis.base > 0 &&
+              (a * axis.base).den == 1 && (b * axis.base).den == 1) || tiled axis.tiles a b)
       pure ("take", w, a, b)
     | [.apply _ (.part w i axes) (.output v)] => do
       guard (w == v)
