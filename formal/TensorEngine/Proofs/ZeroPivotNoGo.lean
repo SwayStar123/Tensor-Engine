@@ -2,8 +2,8 @@
    `Support.lean` and `SupportStrict.lean`. -/
 import TensorEngine.Generated.ZeroPivotNoGo
 import TensorEngine.Proofs.ZeroPivot.NoGo
-import TensorEngine.Proofs.ZeroPivot.SupportStrict
 import TensorEngine.Proofs.ZeroPivot.Support
+import TensorEngine.Proofs.ZeroPivot.SupportStrict
 
 namespace TensorEngine
 

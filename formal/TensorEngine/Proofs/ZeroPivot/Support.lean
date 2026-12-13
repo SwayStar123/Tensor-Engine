@@ -1,6 +1,5 @@
 import TensorEngine.Proofs.BorelFeedback.Master
 import TensorEngine.Proofs.ZeroPivot.SupportConstant
-import TensorEngine.Proofs.ZeroPivot.WithInput
 
 open Finset Filter MeasureTheory
 open scoped Topology ENNReal Classical

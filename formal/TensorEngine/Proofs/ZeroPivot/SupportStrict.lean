@@ -1,6 +1,6 @@
 import TensorEngine.Proofs.ZeroPivot.NoGoColumns
 import TensorEngine.Proofs.ZeroPivot.NoGoProgram
-import TensorEngine.Proofs.ZeroPivot.Support
+import TensorEngine.Proofs.ZeroPivot.SupportPatch
 
 open Finset Filter MeasureTheory ProbabilityTheory
 open scoped Topology ENNReal Classical
