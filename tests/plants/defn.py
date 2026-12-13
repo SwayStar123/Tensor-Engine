@@ -1,6 +1,8 @@
 """Plants of the term IR's refusals (`tensor_engine.defn`)."""
 from __future__ import annotations
 
+import torch
+
 from tensor_engine.defn import counts, term
 from tensor_engine.graph import DENSE, Graph, Reduction
 from tensor_engine.primitives import of
@@ -46,13 +48,19 @@ def _norm(dims: str = "ee", layout: bool = True, over: str = "e", axes: tuple = 
     g = Graph()
     named = {c: g.dim(name) for c, name in zip("efo", ("e", "f", "other"))}
     x = g.input("x", tuple(named[c] for c in dims), encoding=DENSE)
-    if layout:
-        x.layout = ("batch", g.seq, *x.dims)
+    x.layout = ("batch", g.seq, *x.dims) if layout else None
     extents = tuple(named[c] for c in over)
     reduction = Reduction.of(g, extents, "n", (axes, rank)) if ranked else Reduction(extents, axes)
     op = g.norm(x, "n", over=reduction, gain_dims=(x.dims[-1],)).producer
     op.param.out_dims = (named[gain],)
     return of(op).defn(op)
+
+
+def _spread(axes: int):
+    """`_spread` of a tensor of ``axes`` axes read with the labels (batch, d)."""
+    from tensor_engine.defn.run import _spread as spread
+    g = Graph()
+    return spread(torch.zeros((2,) * axes), (term.B, term.feature(g.dim("d"))))
 
 
 # a layout placing a dim twice or not at all has no labelling (an unplaced feature would go unread)
@@ -69,5 +77,7 @@ PLANTS = {"tensor_engine.defn.term:laid_out": guards(_laid_out, ("dg",), [("dd",
                                                                        ("ef", False, "f", (2,))]),
           # a gain over dims the trailing executed axes do not hold has no labelling
           "tensor_engine.primitives.norm:_gain_labels": guards(_norm, (), [("ee", True, "e", (3,), 4, "o")]),
+          # a tensor with more or fewer axes than the labels it is read with (no run among them) has no reading
+          "tensor_engine.defn.run:_spread": guards(_spread, (2,), [(3,), (1,)]),
           # an input with fewer dims than the parameter side it reads has no labelling of that side
           "tensor_engine.primitives.linear:Linear.defn": guards(_linear, (2,), [(1,)])}

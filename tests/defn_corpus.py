@@ -144,6 +144,7 @@ def _unlaid_norm(shape: tuple, axes: tuple, counts: int, gain: bool = False):
     channel = len(axes) > counts
     c = g.dim("c", base_size=shape[axes[0]] if channel else shape[-1])
     x = g.input("x", c, encoding=DENSE)
+    x.layout = None
     over = Reduction.of(g, (*([c] if channel else []), *[Count(ONE, 2)] * counts), "n", (axes, len(shape)))
     op = g.norm(x, "n", gain=gain, over=over, eps=0.0, **({"gain_dims": (c,)} if gain else {})).producer
     return op, [_draw(*shape)], _draw(c.base_size) if gain else None
