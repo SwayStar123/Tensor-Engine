@@ -41,6 +41,26 @@ lemma growth_sq_h (hh : ∀ t, |h t| ≤ Ch * (1 + |t| ^ ph)) :
         nlinarith [sq_nonneg (|t| ^ ph - 1)]
     _ = _ := by ring
 
+
+lemma measurable_meanProd (hhm : Measurable h) (a : ℕ) : Measurable (meanProd h : (Fin a → ℝ) → ℝ) := by
+  unfold meanProd
+  have := hhm
+  fun_prop
+
+lemma measurable_meanSq (hhm : Measurable h) (a : ℕ) : Measurable (meanSq h : (Fin a → ℝ) → ℝ) := by
+  unfold meanSq
+  have := hhm
+  fun_prop
+
+lemma measurableSet_badProd (hhm : Measurable h) (hvm : Measurable v) (a b : ℕ) (ε : ℝ) :
+    MeasurableSet {p : (Fin a → ℝ) × (Fin b → ℝ) |
+      ε ≤ |(∑ j, v (mixture h p.1 p.2 j)) / b - centre h v (√((a : ℝ) / b))|} := by
+  refine measurableSet_le measurable_const (continuous_abs.measurable.comp ?_)
+  unfold mixture meanProd meanSq
+  have := hhm
+  have := hvm
+  fun_prop
+
 end
 
 end TensorEngine.WidthRegion
