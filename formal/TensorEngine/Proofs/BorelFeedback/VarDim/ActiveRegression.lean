@@ -327,7 +327,7 @@ lemma family_frame_regression_cutoff (hD : Rate.RateClosed D.rate) (hLift : Prof
         ((h.moments _ hk.le).integrable (hm.pow_const 2).aestronglyMeasurable
           (by simpa only [sq] using (polyBounded_eg (k := k) a).mul (polyBounded_eg (k := k) a)))
     exact hE.integrable_mul (hL b)
-  have hc := scaled_coefF_population (mat := P.mat) (tr := P.tr) (γ := p.γ) hI
+  have hc := (regCoef_star_eq_coefF (mat := P.mat) (tr := P.tr) (θ := p.γ) hI).symm
   obtain ⟨δ₁,hδ₁,h₁⟩ := scaled_coefficient_tol (mat := P.mat) (tr := P.tr) hL Ξ₀ hε
   obtain ⟨δ₂,hδ₂,h₂⟩ := scaled_sqrt_q_tol (P := P) (p := p) hL hε
   obtain ⟨S,hS,hSR,hCut⟩ := family_regression_seed_cutoff_on hD hLift h hl hk hb T.event T.measurable T.subset

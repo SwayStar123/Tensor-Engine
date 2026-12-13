@@ -11,7 +11,7 @@ namespace TensorEngine.BorelFeedback.VarDim
 open Programs Programs.Measurable
 
 variable {M k : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool}
-  {σ γ : ℕ → ℝ} {φ : (a : ℕ) → Row a → ℝ} {μ : Measure (Row k)}
+  {σ : ℕ → ℝ} {φ : (a : ℕ) → Row a → ℝ} {μ : Measure (Row k)}
 
 /-- The empirical regression reads only the two retained Gram blocks and their actual cross block. -/
 lemma coefF_selected_congr {Γ Γ' Ξ Ξ' : ℕ → ℕ → ℝ}
@@ -81,44 +81,6 @@ lemma scaled_coefficient_tol (hL : ∀ j, MemLp (inp σ φ k j) 2 μ)
   · by_cases hab : T a b
     · simpa [D,hab] using hΞ a hab.1 b hab.2
     · simpa [D,hab] using hδ
-
-/-- Normalize only the cross seed by the directed Stein factor, not the retained Gram seeds. -/
-lemma scaled_coefF_population
-    (hi : ∀ a b, Integrable (fun u => eg u a * inp σ φ k b u) μ) :
-    coefF mat tr σ φ μ (popGram σ φ μ) (fun a b => γ k * crossGram σ φ μ a b) =
-      regCoef mat tr σ φ μ (cStar mat tr σ φ μ) (dStar mat tr σ φ γ μ) := by
-  let S := retained mat tr σ φ μ (cls mat tr k)
-  let U := retained mat tr σ φ μ (oppClass mat tr k)
-  let Γ := popGram σ φ μ
-  let Ξ := crossGram σ φ μ
-  let c := cStar mat tr σ φ μ
-  have he (a : ℕ) : Ξ a k - (∑ j ∈ Finset.range k, c j * Ξ a j) =
-      ∫ u, eg u a * resStar mat tr σ φ μ u ∂μ := by
-    have hS : S ⊆ Finset.range k := fun j hj => mem_range.2 (mem_retained_iff.1 hj).1
-    rw [← Finset.sum_subset hS (fun j _ hj => by
-      change solveMat Γ S (fun a => Γ a k) j * Ξ a j = 0
-      rw [solveMat_of_not_mem hj,zero_mul])]
-    dsimp only [Ξ,crossGram]
-    simp_rw [← integral_const_mul]
-    rw [← integral_finset_sum _ (fun j _ => (hi a j).const_mul _),
-      ← integral_sub (hi a k) (integrable_finset_sum _ fun j _ => (hi a j).const_mul _)]
-    apply integral_congr_ae
-    refine ae_of_all _ fun u => ?_
-    unfold resStar
-    dsimp only
-    rw [mul_sub,Finset.mul_sum]
-    exact congrArg _ (Finset.sum_congr rfl fun j _ => by ring)
-  change regCoef mat tr σ φ μ c (dF S U k Γ (fun a b => γ k * Ξ a b)) =
-    regCoef mat tr σ φ μ c (dStar mat tr σ φ γ μ)
-  congr 1
-  unfold dF dStar
-  apply congrArg (solveMat Γ U)
-  funext a
-  change γ k * Ξ a k - (∑ j ∈ Finset.range k, c j * (γ k * Ξ a j)) =
-    γ k * ∫ u, eg u a * resStar mat tr σ φ μ u ∂μ
-  rw [← he a, mul_sub, Finset.mul_sum]
-  congr 1
-  exact Finset.sum_congr rfl fun j _ => by ring
 
 /-- Invertibility and inverse-norm tolerances do not require a positive next pivot. -/
 lemma scaled_retained_basis_tol (hL2 : ∀ a, MemLp (inp σ φ k a) 2 μ) :

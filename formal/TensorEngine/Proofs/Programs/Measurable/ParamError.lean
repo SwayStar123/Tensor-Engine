@@ -133,18 +133,12 @@ lemma continuousAt_coefF {Γ₀ Ξ₀ : ℕ → ℕ → ℝ} (hX : detF (retaine
 
 variable {θ : ℕ → ℝ} {T : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop} (hφm : ∀ a, Measurable (φ a))
   (hT : TestClass mat tr σ φ θ T)
-include hφm hT
 
-/-- a_* = coefF(Γ_*, θ_k Ξ_*). -/
-lemma regCoef_star_eq_coefF (k : ℕ) :
-    regCoef mat tr σ φ (limLaw mat tr σ φ θ k) (cStar mat tr σ φ (limLaw mat tr σ φ θ k))
-      (dStar mat tr σ φ θ (limLaw mat tr σ φ θ k)) =
-      coefF mat tr σ φ (limLaw mat tr σ φ θ k) (popGram σ φ (limLaw mat tr σ φ θ k))
-        (fun t a => θ k * crossGram σ φ (limLaw mat tr σ φ θ k) t a) := by
-  set ν := limLaw mat tr σ φ θ k
+/-- Population coefficients use the Stein multiplier on the cross block only. -/
+lemma regCoef_star_eq_coefF (hint : ∀ t a, Integrable (fun u => eg u t * inp σ φ k a u) ν) :
+    regCoef mat tr σ φ ν (cStar mat tr σ φ ν) (dStar mat tr σ φ θ ν) =
+      coefF mat tr σ φ ν (popGram σ φ ν) (fun t a => θ k * crossGram σ φ ν t a) := by
   set SX := retained mat tr σ φ ν (cls mat tr k)
-  have hint : ∀ t a, Integrable (fun u => eg u t * inp σ φ k a u) ν := fun t a =>
-    hT.integrable ((measurable_eg k t).mul (measurable_inp hφm k a)) (hT.mul_mem (hT.eg_mem t) (hT.inp_mem a))
   have hb : (fun t => ∫ u, eg u t * resStar mat tr σ φ ν u ∂ν) = fun t =>
       crossGram σ φ ν t k - ∑ j ∈ range k, cStar mat tr σ φ ν j * crossGram σ φ ν t j := funext fun t => by
     have hsum : ∑ j ∈ range k, cStar mat tr σ φ ν j * crossGram σ φ ν t j
@@ -165,8 +159,6 @@ lemma regCoef_star_eq_coefF (k : ℕ) :
   exact congrArg _ (sum_congr rfl fun i _ => by
     unfold cStar
     ring)
-
-omit hφm hT
 
 /-- a_n = coefF(Γ_n, w Ξ_n) with the empirical Gram and cross Gram of the prefix. -/
 lemma regCoefN_eq_coefF {n : ℕ} {X : GenX.InMap} (w : ℝ) (f : Fin n → Fin k → ℝ) :
@@ -250,7 +242,9 @@ theorem exists_param_tol (k : ℕ) {ε' : ℝ} (hε' : 0 < ε') :
       · simpa only [blockCross, hc, and_self, ite_true] using hΞ a ha b hb hc.1 hc.2
       · simpa only [blockCross, hc, ite_false, sub_self, abs_zero] using lt_min hδ₁ hδ₂
   refine ⟨?_, ?_⟩
-  · rw [regCoef_star_eq_coefF hφm hT k, ← dist_eq_norm, ← coefF_block Γ Ξ Ξ₀]
+  · have hi (t a : ℕ) : Integrable (fun u => eg u t * inp σ φ k a u) ν :=
+      hT.integrable ((measurable_eg k t).mul (measurable_inp hφm k a)) (hT.mul_mem (hT.eg_mem t) (hT.inp_mem a))
+    rw [regCoef_star_eq_coefF hi, ← dist_eq_norm, ← coefF_block Γ Ξ Ξ₀]
     exact h₁ _ _ fun a ha b hb => ⟨(hblk a ha b hb).1.trans_le (min_le_left _ _),
       (hblk a ha b hb).2.trans_le (min_le_left _ _)⟩
   · rw [qStar_eq_qF hL2, ← qF_blockGram Γ]
