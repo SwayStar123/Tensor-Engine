@@ -4,6 +4,8 @@ noncomputable section
 
 namespace TensorEngine.BorelFeedback.VarDim.Tower
 
+open VardimReal.Forward
+
 /-- A and its transpose, then a fresh B. The first and third steps output in class 1. -/
 def slice : Usage (Fin 2) 2 where
   skeleton := {
@@ -29,6 +31,13 @@ def slice : Usage (Fin 2) 2 where
       subst i
       exact ⟨by decide,rfl⟩
     simp at hi
+
+/-- Widths (m, m·k(m)) with k(m) = 3(⌊log₂ m⌋+1) ≍ log m, so the slice's M² = k ≍ log ν. -/
+def sliceProfile (j : ℕ) : PosProfile (Fin 2) :=
+  ⟨fun x => if x = 1 then (j+1) * (3 * (Nat.log 2 (j+1) + 1)) else j+1,
+    fun x => by
+      change 0 < (if x = 1 then (j+1) * (3 * (Nat.log 2 (j+1) + 1)) else j+1)
+      split_ifs <;> positivity⟩
 
 /-- The window step reads the output of the two-use slice. -/
 def sliceWitness : Witness slice 1 0 where

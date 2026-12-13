@@ -42,7 +42,7 @@ private lemma liveBox {i : ℕ} {f : Row i → ℝ} (hf : Measurable f) (hl : ¬
   · exact (h₂ (h₁.trans hB)).elim
   all_goals exact bot_le
 
-/-- Uniform pivot floor for polynomial gates in the VarDim program, at arbitrary ratios. -/
+/-- Uniform pivot floor at arbitrary ratios for nonzero polynomial gates (no zero pivots; weaker than P479 Lemma 2(2′)(a)). -/
 theorem polynomial_floor {C : Type} [Fintype C] [DecidableEq C] [Nonempty C]
     (P : Program C M 0) (hs : Once P.mat P.tr K)
     (hm : ∀ i, Measurable fun u => P.gate i u 0) (hp : ∀ i, PolyBounded fun u => P.gate i u 0)
@@ -149,7 +149,7 @@ private lemma previous_le {q : ℕ → ℝ} {T : ℝ} (ht : 1 ≤ T) {k : ℕ} (
   | zero => exact ht
   | succ k ih => exact max_le (ih fun i hi => h i (by omega)) (h k (by omega))
 
-/-- P479 Lemma 2(1): Stein bound assumed, not proved here. Λ free, not 1+max_T M_T: no program bound 1/π ≤ T_K(Λ_n). -/
+/-- P479 Lemma 2(2′)(b), conditional: live Borel gates, no zero pivots (weaker than Lemma 2(2′)(b)); Lemma 2(1)'s Stein bound is assumed, Λ is free, so 1/π ≤ T_K(Λ_n) is not established. -/
 theorem borel_floor {C : Type} [Fintype C] [DecidableEq C] [Nonempty C]
     (P : Program C M 0) (hs : Once P.mat P.tr K)
     (hm : ∀ i, Measurable fun u => P.gate i u 0) (hp : ∀ i, PolyBounded fun u => P.gate i u 0)

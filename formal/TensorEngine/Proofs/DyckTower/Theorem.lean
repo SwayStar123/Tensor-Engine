@@ -78,30 +78,45 @@ theorem vardim_borel_tower {R δ : ℝ} (hR : 0 ≤ R) (hδ : 0 < δ) :
 
 end Witness
 
-/-- On widths (m, m²), the one-window margin 4 log m ≤ m holds eventually. -/
+private lemma log_le_floor (m : ℕ) (hm : 0 < m) : 4 * log (m : ℝ) ≤ 3 * ((Nat.log 2 m : ℝ) + 1) := by
+  have h : (m : ℝ) < 2 ^ (Nat.log 2 m + 1) := by exact_mod_cast Nat.lt_pow_succ_log_self (by norm_num) m
+  have hl := log_lt_log (by exact_mod_cast hm) h
+  rw [log_pow] at hl
+  push_cast at hl
+  nlinarith [log_two_lt_d9, (by positivity : (0:ℝ) ≤ (Nat.log 2 m : ℝ) + 1)]
+
+/-- On widths (m, m·3(⌊log₂ m⌋+1)), M² = 3(⌊log₂ m⌋+1) ≍ log ν clears the one-window margin, and the tests miss. -/
 theorem slice_failure :
     ∃ c : ℝ≥0∞, 0 < c ∧ ∀ᶠ j : ℕ in atTop,
-      c ≤ matsLaw 2 (Width (wideClass (1 : Fin 2) j)) (sliceWitness.bad (wideClass 1 j)) := by
+      sliceWitness.program.pivot (sliceWitness.scales (sliceProfile j)) 1 = sliceWitness.qStar (sliceProfile j) ∧
+      sliceWitness.tree.monomial slice (sliceProfile j) ^ 2 = 3 * ((Nat.log 2 (j+1) : ℝ) + 1) ∧
+      sliceWitness.program.realLimit (sliceWitness.scales (sliceProfile j))
+        (slice.skeleton.outputClass 1) sliceWitness.linearTest = sliceWitness.tree.monomial slice (sliceProfile j) ∧
+      sliceWitness.program.realLimit (sliceWitness.scales (sliceProfile j)) sliceWitness.out
+        sliceWitness.nonzeroTest = 1 ∧
+      c ≤ matsLaw 2 (Width (sliceProfile j)) (sliceWitness.bad (sliceProfile j)) := by
   obtain ⟨c,hc,N,h⟩ := sliceWitness.vardim_borel_tower (R := 0) le_rfl (δ := 1) one_pos
   refine ⟨c,hc,?_⟩
-  filter_upwards [eventually_ge_atTop N, eventually_ge_atTop 64] with j hj hj'
-  let n := wideClass (1 : Fin 2) j
+  filter_upwards [eventually_ge_atTop N] with j hj
+  let n := sliceProfile j
   have hn : N ≤ minDim n.1 := by
     apply Finset.le_inf'
     intro i _
-    change N ≤ if i = (1:Fin 2) then (j+1)^2 else j+1
+    change N ≤ if i = (1:Fin 2) then (j+1) * (3 * (Nat.log 2 (j+1) + 1)) else j+1
     split
-    · exact (hj.trans (Nat.le_succ j)).trans (Nat.le_self_pow (by decide) _)
+    · exact (hj.trans (Nat.le_succ j)).trans (Nat.le_mul_of_pos_right _ (by positivity))
     omega
   have hb : bounded n 0 sliceWitness.tree.derive := trivial
-  apply (h n hn hb ?_).2.2.2
-  rw [Refocusing.monomial_eq]
-  change 2 * 1 * (1+1) * log ((j+1:ℕ):ℝ) ≤ (√((((j+1)^2:ℕ):ℝ)/(j+1:ℕ))*1)^2
-  push_cast
-  rw [mul_one, mul_one, sq_sqrt (by positivity), sq, mul_div_cancel_right₀ _ (by positivity)]
-  have he : 8 ≤ √((j:ℝ)+1) := le_sqrt_of_sq_le (by linarith [show (64:ℝ) ≤ j by exact_mod_cast hj'])
-  have hl := log_le_sub_one_of_pos (sqrt_pos.mpr (by positivity : 0 < (j:ℝ)+1))
-  rw [log_sqrt (by positivity)] at hl
-  nlinarith [sq_sqrt (by positivity : 0 ≤ (j:ℝ)+1)]
+  have hM : sliceWitness.tree.monomial slice n ^ 2 = 3 * ((Nat.log 2 (j+1) : ℝ) + 1) := by
+    rw [Refocusing.monomial_eq]
+    change (√((((j+1) * (3 * (Nat.log 2 (j+1) + 1)) : ℕ) : ℝ) / ((j+1 : ℕ) : ℝ)) * 1)^2 = _
+    push_cast
+    rw [mul_one, sq_sqrt (by positivity), mul_div_cancel_left₀ _ (by positivity)]
+  have hm := h n hn hb (by
+    rw [hM]
+    change 2 * 1 * (1+1) * log ((j+1:ℕ):ℝ) ≤ _
+    have := log_le_floor (j+1) (Nat.succ_pos j)
+    linarith)
+  exact ⟨hm.1,hM,hm.2.1,hm.2.2.1,hm.2.2.2⟩
 
 end TensorEngine.BorelFeedback.VarDim.Tower

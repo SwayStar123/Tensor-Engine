@@ -51,7 +51,7 @@ lemma capped {R t : ℝ} (hR : 0 ≤ R) (ht : 1 < t) :
     (W.block.runMeas n W.source (Forest.goodMeas ..)) hz fun e he => ?_
   exact W.conditional n ht hE hM hr e he.2.1
 
-/-- P479 Theorem 4 (ρ = 1): failure with probability ≥ c > 0 at the sharp iterated-log margin. -/
+/-- P479 Theorem 4 (ρ = 1): failure with probability ≥ c > 0 at the iterated-log margin. -/
 theorem borel_tower_converse {R δ : ℝ} (hR : 0 ≤ R) (hδ : 0 < δ) :
     ∃ c : ℝ≥0∞, 0 < c ∧ ∀ᶠ N : ℕ in atTop, ∀ n : PosProfile C, (∀ i, N ≤ n.1 i) →
       bounded n R W.tree.derive →

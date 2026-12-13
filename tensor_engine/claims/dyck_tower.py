@@ -26,7 +26,9 @@ open BorelFeedback.VarDim BorelFeedback.VarDim.Tower Programs Programs.Measurabl
 VARDIM_BOREL_TOWER = Claim(
     name="vardim_borel_tower",
     used_by=_USE,
-    statement="At ρ = 1, the iterated-log margin forces failure with probability ≥ c > 0 on a clean path.",
+    statement=("At ρ = 1, the iterated-log margin forces failure with probability ≥ c > 0 on a clean path: the linear "
+               "or 1{u≠0} test misses its population centre (`realLimit`) by ≥ 1 on the executed program at iid "
+               "Gaussian init. The constant c comes from crude ½ caps; the paper gives P(bad) → 1."),
     bounds=Bounds.LOWER,
     terms=(),
     lean_identity=_TREE + """ {R δ : ℝ}, 0 ≤ R → 0 < δ →
@@ -44,20 +46,28 @@ VARDIM_BOREL_TOWER = Claim(
 VARDIM_BOREL_SLICE = Claim(
     name="vardim_borel_slice",
     used_by=_USE,
-    statement="The two-use slice followed by one fresh window has nonvanishing failure on widths (m, m²).",
+    statement=("Widths (m, m·3(⌊log₂ m⌋+1)): M_T² ≍ log ν, so log(1+M_T) = o(log ν) and polynomial gates track "
+               "(Corollary (i)), yet the Borel window after the two-use slice fails with probability ≥ c."),
     bounds=Bounds.LOWER,
     terms=(),
     lean_identity="""
 open BorelFeedback.VarDim BorelFeedback.VarDim.Tower Programs in
 ∃ c : ℝ≥0∞, 0 < c ∧ ∀ᶠ j : ℕ in atTop,
-  c ≤ matsLaw 2 (Width (wideClass (1 : Fin 2) j)) (sliceWitness.bad (wideClass 1 j))
+  sliceWitness.program.pivot (sliceWitness.scales (sliceProfile j)) 1 = sliceWitness.qStar (sliceProfile j) ∧
+  sliceWitness.tree.monomial slice (sliceProfile j) ^ 2 = 3 * ((Nat.log 2 (j+1) : ℝ) + 1) ∧
+  sliceWitness.program.realLimit (sliceWitness.scales (sliceProfile j))
+    (slice.skeleton.outputClass 1) sliceWitness.linearTest = sliceWitness.tree.monomial slice (sliceProfile j) ∧
+  sliceWitness.program.realLimit (sliceWitness.scales (sliceProfile j)) sliceWitness.out
+    sliceWitness.nonzeroTest = 1 ∧
+  c ≤ matsLaw 2 (Width (sliceProfile j)) (sliceWitness.bad (sliceProfile j))
 """,
 )
 
 VARDIM_TOWER_WINDOW = Claim(
     name="vardim_tower_window",
     used_by=_USE,
-    statement="Recursive evaluation-width caps suffice once the last expected-hit bound is at most 1/2.",
+    statement=("Recursive evaluation-width caps suffice once the last expected-hit bound is at most 1/2, which "
+               "forces failure with probability ≥ c > 0."),
     bounds=Bounds.LOWER,
     terms=(),
     lean_identity=_TREE + """ {R t : ℝ}, 0 ≤ R → 1 < t →
@@ -84,7 +94,8 @@ open Polynomial in
 VARDIM_POLYNOMIAL_PIVOT_FLOOR = Claim(
     name="vardim_polynomial_pivot_floor",
     used_by=_USE,
-    statement="Nonzero polynomial gates on a simple graph have a common pivot floor at all ratios.",
+    statement=("Polynomial gates before K, all nonzero (no zero pivots; weaker than P479 Lemma 2(2′)(a), which allows "
+               "them), on a simple graph have a common pivot floor at all ratios."),
     bounds=Bounds.LOWER,
     terms=(),
     lean_identity=_PROGRAM + """
@@ -96,8 +107,11 @@ VARDIM_POLYNOMIAL_PIVOT_FLOOR = Claim(
 VARDIM_BOREL_PIVOT_FLOOR = Claim(
     name="vardim_borel_pivot_floor",
     used_by=_USE,
-    statement=("P479 Lemma 2(1): Stein bound assumed, not proved here. Λ free, not 1+max_T M_T: "
-               "no program bound 1/π ≤ T_K(Λ_n)."),
+    statement=("P479 Lemma 2(2′)(b), conditional: on a simple graph whose gates before K are all live Borel gates "
+               "(no zero pivots; weaker than Lemma 2(2′)(b), which allows them), if every Stein coefficient is "
+               "≤ (2Λ·max(1, earlier 1/π))^a then every pivot is positive with 1/π ≤ a height-K tower in Λ. "
+               "Lemma 2(1)'s Stein bound is assumed, not proved; Λ is free, not 1+max_T M_T, so "
+               "1/π_n ≤ T_K(Λ_n) is not established."),
     conditional_on=("P479 Lemma 2(1) prefix Stein estimate for the chosen Λ",),
     bounds=Bounds.UPPER,
     terms=(),
