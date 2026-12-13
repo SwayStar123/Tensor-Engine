@@ -13,7 +13,8 @@ theorem dyck_primitive_block_identity_holds : dyck_primitive_block_identity :=
   fun hpath hint hopp => primitive_block_refocusing hpath hint hopp
 
 theorem dyck_structural_pivot_identity_holds : dyck_structural_pivot_identity :=
-  fun _ _ _ c h => ⟨fun T' => h.refocusing c T', fun R n hn _ _ T' => h.dyck_region c R n hn T',
-    fun hgate => h.run hgate⟩
+  fun _ _ _ c h => ⟨fun T' => h.refocusing c T',
+    fun hgate v n W i => ⟨fun hu => h.run_pivot hgate v n hu W i, fun k j => h.run hgate v n k W i j⟩,
+    h.gate_reads⟩
 
 end TensorEngine

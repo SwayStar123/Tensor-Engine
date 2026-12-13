@@ -12,25 +12,12 @@ open Programs
 variable {C : Type} {M : ℕ}
 variable (U : Usage C M)
 
-/-- Every matrix is used at most once in each orientation. -/
-def Usage.Simple : Prop :=
-  ∀ j k, U.skeleton.mat j = U.skeleton.mat k → U.skeleton.tr j = U.skeleton.tr k → j = k
-
 /-- The earlier opposite uses of an instruction. -/
 def Usage.partners (s : ℕ) : Finset ℕ := (range s).filter (U.Opp · s)
 
 lemma Usage.mem_partners {s t : ℕ} : t ∈ U.partners s ↔ U.Opp t s := by
   simp only [Usage.partners, mem_filter, mem_range]
   exact ⟨fun h => h.2, fun h => ⟨h.1, h⟩⟩
-
-/-- On a simple usage an instruction has at most one earlier opposite use: its first use. -/
-lemma Usage.Simple.opp_unique (hU : U.Simple) {t t' k : ℕ} (h : U.Opp t k) (h' : U.Opp t' k) :
-    t = t' := by
-  obtain ⟨hm, ht⟩ := (cls_eq_opp_iff U.skeleton.mat U.skeleton.tr).1 h.2
-  obtain ⟨hm', ht'⟩ := (cls_eq_opp_iff U.skeleton.mat U.skeleton.tr).1 h'.2
-  refine hU t t' (hm.trans hm'.symm) ?_
-  cases h₁ : U.skeleton.tr t <;> cases h₂ : U.skeleton.tr t' <;> cases h₃ : U.skeleton.tr k <;>
-    simp_all
 
 /-- The one-step unfolding of a derivation tree: a leaf, or its last node with both subtrees. -/
 abbrev Derivation.Unfold (k r : ℕ) : Type :=

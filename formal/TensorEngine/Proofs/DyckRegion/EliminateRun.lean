@@ -1,4 +1,5 @@
 import TensorEngine.Proofs.DyckRegion.Eliminate
+import TensorEngine.Proofs.Programs.ClipMom.Seed
 
 open Finset
 open scoped Classical
@@ -14,15 +15,10 @@ section Exec
 variable {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) {n : ℕ} (Ws : Idx M n → ℝ)
   {u : ℕ} {B : Finset ℕ} {c : ℕ → ℝ}
 
-/-- The executed operation of instruction `k` on its input vector. -/
-abbrev stepOp (k : ℕ) (x : Fin n → ℝ) (i : Fin n) : ℝ :=
-  (if tr k then Ops.linearT (1 / √(n : ℝ)) (blk Ws (mat k)) x
-    else Ops.linear (1 / √(n : ℝ)) (blk Ws (mat k)) x) i
-
-lemma stepOp_comb (k : ℕ) (y : ℕ → Fin n → ℝ) (i : Fin n) :
-    stepOp mat tr Ws k (fun j => ∑ a ∈ B, c a * y a j) i =
-      ∑ a ∈ B, c a * stepOp mat tr Ws k (y a) i := by
-  unfold stepOp
+lemma act_comb (k : ℕ) (y : ℕ → Fin n → ℝ) (i : Fin n) :
+    ClipMom.act mat tr Ws k (fun j => ∑ a ∈ B, c a * y a j) i =
+      ∑ a ∈ B, c a * ClipMom.act mat tr Ws k (y a) i := by
+  unfold ClipMom.act
   split_ifs
   · simp only [Ops.linearT_apply, Finset.sum_mul, Finset.mul_sum]
     rw [Finset.sum_comm]
@@ -31,26 +27,16 @@ lemma stepOp_comb (k : ℕ) (y : ℕ → Fin n → ℝ) (i : Fin n) :
     rw [Finset.sum_comm]
     exact sum_congr rfl fun _ _ => sum_congr rfl fun _ _ => by ring
 
-lemma stepOp_zero (k : ℕ) (i : Fin n) : stepOp mat tr Ws k (fun _ => 0) i = 0 := by
-  unfold stepOp
+lemma act_zero (k : ℕ) (i : Fin n) : ClipMom.act mat tr Ws k (fun _ => 0) i = 0 := by
+  unfold ClipMom.act
   split_ifs <;> simp
 
 variable (X : GenX.InMap)
-
-lemma xin_self {k : ℕ} (G : Fin n → Fin k → ℝ) : GenX.xin X G k = X k G := by
-  simp only [GenX.xin, le_refl, dite_true]
-  rfl
 
 lemma gvarsT_castSucc {k : ℕ} (i : Fin n) (j : Fin k) :
     GenX.gvarsT mat tr X n (k + 1) Ws i j.castSucc = GenX.gvarsT mat tr X n k Ws i j := by
   show Fin.snoc (α := fun _ => ℝ) _ _ _ = _
   rw [Fin.snoc_castSucc]
-
-lemma gvarsT_last (k : ℕ) (i : Fin n) :
-    GenX.gvarsT mat tr X n (k + 1) Ws i (Fin.last k) =
-      stepOp mat tr Ws k (X k (GenX.gvarsT mat tr X n k Ws)) i := by
-  show Fin.snoc (α := fun _ => ℝ) _ _ _ = _
-  rw [Fin.snoc_last, xin_self]
 
 /-- Column `u` of the run is the combination of the block-mates' columns when its input is. -/
 lemma gvarsT_pivot_col (hB : ∀ a ∈ B, a < u ∧ mat a = mat u ∧ tr a = tr u)
@@ -68,18 +54,18 @@ lemma gvarsT_pivot_col (hB : ∀ a ∈ B, a < u ∧ mat a = mat u ∧ tr a = tr 
   have hx : GenX.xin X (GenX.gvarsT mat tr X n u Ws) u =
       fun j => ∑ a ∈ B, c a * GenX.xin X (GenX.gvarsT mat tr X n a Ws) a j := by
     funext j
-    rw [xin_self, hXu]
+    rw [ClipMom.xin_self, hXu]
     refine sum_congr rfl fun a ha => ?_
-    rw [xin_self, hrest a ha]
+    rw [ClipMom.xin_self, hrest a ha]
   rw [GenX.gvarsT_col mat tr X Ws hu i]
-  change stepOp mat tr Ws u _ i = _
-  rw [hx, stepOp_comb]
+  change ClipMom.act mat tr Ws u _ i = _
+  rw [hx, act_comb]
   refine sum_congr rfl fun a ha => ?_
   have hak : a < k := (hB a ha).1.trans hu
   rw [show eg (GenX.gvarsT mat tr X n k Ws i) a = GenX.gvarsT mat tr X n k Ws i ⟨a, hak⟩ by
     simp [eg, hak], GenX.gvarsT_col mat tr X Ws hak i]
-  change _ = c a * stepOp mat tr Ws a _ i
-  simp only [stepOp, (hB a ha).2.1, (hB a ha).2.2]
+  change _ = c a * ClipMom.act mat tr Ws a _ i
+  simp only [ClipMom.act, (hB a ha).2.1, (hB a ha).2.2]
 
 variable (X' : GenX.InMap)
 
@@ -121,11 +107,12 @@ theorem gvarsT_eliminate (hB : ∀ a ∈ B, a < u ∧ mat a = mat u ∧ tr a = t
           if k = u then 0 else X k (GenX.gvarsT mat tr X n k Ws) := by
         rw [hX']
         simp only [funext hsub]
-      rw [gvarsT_last, gvarsT_last, hx]
+      rw [congrFun (ClipMom.gvarsT_last (mat := mat) (tr := tr) X' Ws) i,
+        congrFun (ClipMom.gvarsT_last (mat := mat) (tr := tr) X Ws) i, hx]
       by_cases hk : k = u
       · subst hk
         simp only [Fin.val_last, ↓reduceIte]
-        exact stepOp_zero mat tr Ws k i
+        exact act_zero mat tr Ws k i
       · simp [hk]
     · rw [gvarsT_castSucc, gvarsT_castSucc, ih]
       simp
@@ -164,6 +151,33 @@ lemma Program.gate_eliminate (hB : ∀ a ∈ B, a < u ∧ P.mat a = P.mat u ∧ 
   · simp [Program.gate, Program.eliminate, BorelFeedback.Program.input, hk]
   · simp [Program.gate, BorelFeedback.Program.input, Program.eliminate, hk, P.mask_substitute hB]
     rfl
+
+/-- If the gates of `U` depend only on its reads, those of the eliminated usage depend only on its reads. -/
+theorem Usage.Pivot.gate_reads {U : Usage C M} (h : U.Pivot u B)
+    (hr : ∀ (j : ℕ) (x y : Row j) (t : Row 0), (∀ i : Fin j, i.val ∈ U.reads j → x i = y i) →
+      U.skeleton.gate j x t = U.skeleton.gate j y t) :
+    ∀ (j : ℕ) (x y : Row j) (t : Row 0),
+      (∀ i : Fin j, i.val ∈ (U.eliminate u B c h).reads j → x i = y i) →
+      (U.eliminate u B c h).skeleton.gate j x t = (U.eliminate u B c h).skeleton.gate j y t := by
+  intro j x y t hxy
+  have hB := fun a ha => (⟨h.earlier a ha, h.mat_eq a ha, h.tr_eq a ha⟩ :
+    a < u ∧ U.skeleton.mat a = U.skeleton.mat u ∧ U.skeleton.tr a = U.skeleton.tr u)
+  change (U.skeleton.eliminate u B c).gate j x t = (U.skeleton.eliminate u B c).gate j y t
+  rw [U.skeleton.gate_eliminate hB, U.skeleton.gate_eliminate hB]
+  by_cases hj : j = u
+  · simp [hj]
+  simp only [hj, ↓reduceIte]
+  refine hr j _ _ t fun i hi => ?_
+  by_cases hiu : i.val = u
+  · have hmem : ∀ a ∈ B, a ∈ (U.eliminate u B c h).reads j := fun a ha => by
+      simp [Usage.eliminate, hj, hiu ▸ hi, ha]
+    simp only [Row.substitute, hiu, ↓reduceIte]
+    refine sum_congr rfl fun a ha => ?_
+    have haj : a < j := (h.earlier a ha).trans (hiu ▸ i.isLt)
+    simp only [eg, haj, ↓reduceDIte]
+    rw [hxy ⟨a, haj⟩ (hmem a ha)]
+  · simp only [Row.substitute, hiu, ↓reduceIte]
+    exact hxy i (by simp [Usage.eliminate, hj, hiu, hi])
 
 end Run
 
@@ -234,6 +248,18 @@ theorem Usage.Pivot.run {U : Usage C M} (h : U.Pivot u B)
     (U.eliminate u B c h).skeleton.run v n k W i j =
       if j.val = u then 0 else U.skeleton.run v n k W i j :=
   U.skeleton.eliminate_run (fun a ha => ⟨h.earlier a ha, h.mat_eq a ha, h.tr_eq a ha⟩) hgate v n k W i j
+
+omit [Nonempty C] in
+/-- Lemma Z, column `u`: `g^u = Σ c_a g^a` in the original run, at every width and matrix draw. -/
+theorem Usage.Pivot.run_pivot {U : Usage C M} (h : U.Pivot u B)
+    (hgate : ∀ (r : Row u) (t : Row 0), U.skeleton.gate u r t =
+      ∑ a ∈ B, c a * U.skeleton.gate a (fun j : Fin a => eg r j.val) t)
+    (v : Convention) (n : PosProfile C) {k : ℕ} (hu : u < k) (W : Draw M n) (i : Fin (Width n)) :
+    U.skeleton.run v n k W i ⟨u, hu⟩ = ∑ a ∈ B, c a * eg (U.skeleton.run v n k W i) a :=
+  gvarsT_pivot_col U.skeleton.mat U.skeleton.tr W (U.skeleton.paddedWith v n fun _ => none)
+    (fun a ha => ⟨h.earlier a ha, h.mat_eq a ha, h.tr_eq a ha⟩)
+    (fun G => U.skeleton.paddedWith_pivot (fun a ha => ⟨h.earlier a ha, h.mat_eq a ha, h.tr_eq a ha⟩)
+      hgate v n _ G) hu i
 
 end Padded
 
