@@ -376,6 +376,43 @@ def g0 (T : ℕ) (Ws : Idx (net.nMat T) n → ℝ) : Vec → Fin n → ℝ := fu
 
 def exRun (T : ℕ) (Ws : Idx (net.nMat T) n → ℝ) (t : ℕ) : State Mat Vec n := net.run (net.W0 T Ws) (net.g0 T Ws) t
 
+variable {net} {T K' : ℕ}
+
+/-- Matrix w of a program with K' instructions is the net's matrix w when `net.K T = K'`. -/
+def embedMat (hK : net.K T = K') (w : Fin (K' + 1)) : Fin (net.nMat T) :=
+  ⟨w, by
+    have := w.isLt
+    unfold nMat
+    omega⟩
+
+lemma embedMat_injective (hK : net.K T = K') : Function.Injective (embedMat hK) :=
+  fun _ _ h => Fin.ext (by
+    have := congrArg Fin.val h
+    exact this)
+
+/-- The program's array read from the net's. -/
+def embedArr (hK : net.K T = K') (Ws : Idx (net.nMat T) n → ℝ) : Idx (K' + 1) n → ℝ :=
+  fun x => Ws (embedMat hK x.1, x.2.1, x.2.2)
+
+lemma exists_embedArr (hK : net.K T = K') (Ws' : Idx (K' + 1) n → ℝ) : ∃ Ws, embedArr hK Ws = Ws' := by
+  classical
+  have hinj : Function.Injective fun x : Idx (K' + 1) n => (embedMat hK x.1, x.2.1, x.2.2) := fun x y h => by
+    simp only [Prod.mk.injEq] at h
+    exact Prod.ext (embedMat_injective hK h.1) (Prod.ext h.2.1 h.2.2)
+  exact ⟨Function.extend (fun x : Idx (K' + 1) n => (embedMat hK x.1, x.2.1, x.2.2)) Ws' 0,
+    funext fun x => hinj.extend_apply Ws' 0 x⟩
+
+/-- For a net with one matrix, matrix 0 is the initial matrix and matrix k + 1 the fresh slot k. -/
+lemma embedMat_zero {N : Net Tag Unit Vec} (hK : N.K T = K') : embedMat hK 0 = N.matIdx T () :=
+  Fin.ext (by simp [embedMat, matIdx])
+
+lemma embedMat_succ {N : Net Tag Unit Vec} (hK : N.K T = K') {k : ℕ} (hk : k + 1 < K' + 1) :
+    embedMat hK ⟨k + 1, hk⟩ = N.freshIdx T k :=
+  Fin.ext (by
+    simp only [embedMat, freshIdx, Fintype.card_unit]
+    rw [min_eq_left (by omega)]
+    omega)
+
 end Arrays
 
 end Net

@@ -915,7 +915,8 @@ NORMALISER_NO_CANCELLATION = Stated(
     "where training's change of an input a rule falls in is not shown strictly below its init order (a tie, above it "
     "or not comparable), the change cancels the init part only at isolated constants, as a critical lr multiplier "
     "does (P448 Model D): the interval read's lower bound holds for generic constants. Below it strictly, with the "
-    "init order attained, Cor 3b (N1) certifies the bound")
+    "init order attained, Cor 3b (N1) certifies the bound. A corner raised to the change attained at a state "
+    "(`onset._lower_corners`) also reads no later step as cancelling the change the earlier ones built")
 
 NORMALISER_ATTAINED = Stated(
     "normaliser input attained",
