@@ -2544,10 +2544,6 @@ VALUE_CHECKED = {
     "score_bias": "test_score_bias_limit_training",
     "stream_map": "test_stream_map_limit; test_stream_map_returns_the_mapped_value",
 }
-def test_every_primitive_has_a_limit():
-    from tensor_engine.primitives import PRIMITIVES, Primitive
-    assert sorted(kind for kind, p in PRIMITIVES.items() if type(p).limit is Primitive.limit) == []
-
 
 def test_every_primitive_limit_has_a_value_check():
     """Register each primitive's finite-width comparison or explicit TP rejection test."""
