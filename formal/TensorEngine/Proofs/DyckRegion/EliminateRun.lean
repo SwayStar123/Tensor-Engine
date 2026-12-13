@@ -39,6 +39,21 @@ lemma stepOp_zero (k : ℕ) (i : Fin n) : stepOp mat tr Ws k (fun _ => 0) i = 0 
 
 variable (X : GenX.InMap)
 
+lemma xin_self {k : ℕ} (G : Fin n → Fin k → ℝ) : GenX.xin X G k = X k G := by
+  simp only [GenX.xin, le_refl, dite_true]
+  rfl
+
+lemma gvarsT_castSucc {k : ℕ} (i : Fin n) (j : Fin k) :
+    GenX.gvarsT mat tr X n (k + 1) Ws i j.castSucc = GenX.gvarsT mat tr X n k Ws i j := by
+  show Fin.snoc (α := fun _ => ℝ) _ _ _ = _
+  rw [Fin.snoc_castSucc]
+
+lemma gvarsT_last (k : ℕ) (i : Fin n) :
+    GenX.gvarsT mat tr X n (k + 1) Ws i (Fin.last k) =
+      stepOp mat tr Ws k (X k (GenX.gvarsT mat tr X n k Ws)) i := by
+  show Fin.snoc (α := fun _ => ℝ) _ _ _ = _
+  rw [Fin.snoc_last, xin_self]
+
 /-- Column `u` of the run is the combination of the block-mates' columns when its input is. -/
 lemma gvarsT_pivot_col (hB : ∀ a ∈ B, a < u ∧ mat a = mat u ∧ tr a = tr u)
     (hXu : ∀ {m : ℕ} (G : Fin m → Fin u → ℝ),
@@ -50,15 +65,14 @@ lemma gvarsT_pivot_col (hB : ∀ a ∈ B, a < u ∧ mat a = mat u ∧ tr a = tr 
     funext i' b
     have hau := (hB a ha).1
     rw [← congrFun (congrFun (GenX.gvarsT_restrict mat tr X Ws hau.le) i') b]
-    simp [eg, b.isLt.trans hau]
+    simp only [eg, dif_pos (b.isLt.trans hau)]
+    rfl
   have hx : GenX.xin X (GenX.gvarsT mat tr X n u Ws) u =
       fun j => ∑ a ∈ B, c a * GenX.xin X (GenX.gvarsT mat tr X n a Ws) a j := by
     funext j
-    simp only [GenX.xin, dif_pos le_rfl]
-    rw [hXu]
+    rw [xin_self, hXu]
     refine sum_congr rfl fun a ha => ?_
-    rw [dif_pos le_rfl, hrest a ha]
-    rfl
+    rw [xin_self, hrest a ha]
   rw [GenX.gvarsT_col mat tr X Ws hu i]
   change stepOp mat tr Ws u _ i = _
   rw [hx, stepOp_comb]
@@ -103,18 +117,17 @@ theorem gvarsT_eliminate (hB : ∀ a ∈ B, a < u ∧ mat a = mat u ∧ tr a = t
           exact sum_congr rfl fun a ha => by rw [hsum a ha]
         · simp only [Row.substitute, hj, if_false]
           rw [ih i' j, if_neg hj]
-      have hx : GenX.xin X' (GenX.gvarsT mat tr X' n k Ws) k =
-          if k = u then 0 else GenX.xin X (GenX.gvarsT mat tr X n k Ws) k := by
-        simp only [GenX.xin, dif_pos le_rfl]
+      have hx : X' k (GenX.gvarsT mat tr X' n k Ws) =
+          if k = u then 0 else X k (GenX.gvarsT mat tr X n k Ws) := by
         rw [hX']
-        have : (fun i' => Row.substitute u B c (GenX.gvarsT mat tr X' n k Ws i')) =
-            GenX.gvarsT mat tr X n k Ws := funext hsub
-        split_ifs <;> simp [Fin.castLE, this]
-      show Fin.snoc (α := fun _ => ℝ) (GenX.gvarsT mat tr X' n k Ws i) _ (Fin.last k) = _
-      rw [Fin.snoc_last]
-      show Fin.snoc (α := fun _ => ℝ) _ _ (Fin.last k) = _ at *
-      sorry
-    · sorry
+        simp only [funext hsub]
+      rw [gvarsT_last, gvarsT_last, hx]
+      by_cases hk : k = u
+      · simp only [hk, if_true]
+        exact stepOp_zero mat tr Ws u i
+      · simp [hk]
+    · rw [gvarsT_castSucc, gvarsT_castSucc, ih]
+      simp
 
 end Exec
 
