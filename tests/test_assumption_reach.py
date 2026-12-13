@@ -416,7 +416,7 @@ def test_compare_counts_removed_instances_by_the_record_that_replaces_them():
         a: {"removed": 2, "removed, bounded record": 1, "removed, no record": 1},
         b: {"removed": 1, "removed, no record": 1, "added": 1}}
     text = reach.compare(before, after)
-    assert f"| {a} | 2 | 0 | 1 | 0 | 1 | 0 |" in text and "| total | 3 | 0 | 1 | 0 | 2 | 1 |" in text
+    assert f"| {a} | 2 | 0 | 1 | 0 | 0 | 1 | 0 |" in text and "| total | 3 | 0 | 1 | 0 | 0 | 2 | 1 |" in text
 
 
 def test_capture_premises_are_attributed_to_their_parameters():
