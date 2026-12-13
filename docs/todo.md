@@ -169,7 +169,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     chains; readout n^-1/2 and `gs=training` backward reads stay out), proof cleanups the review left (`Std.Do`, one
     forward outcome relation, W-free `InvB`).
   - **O35 One certified expectation evaluator.** 11 per-op moment modules (~3.3k lines, own tolerances), 137
-    first-step / limit refusals: folded into stage 2's law object and evaluator (primitive-moments).
+    first-step / limit refusals: folded into stage 2's law object and evaluator (primitive-moments). Softmax rows and
+    chi^2 read the core's nested integral; open: feature_softmax roots (4,2) and (8,3) refuse, Gamma/Laplace and
+    chi^2 log-coordinate identities uncredited, mehler_tail, sinkhorn, key_share, lag_enclosure.
   - **O36 Premises derived (assumption calculus stage 1).** 469 `Stated(`, 821 distinct golden premise names (four
     "floored divisor" names ~3.6k uses): `Claim.rests` derives each coefficient's premises; premise lint.
   - **O37 Verification scales with the change.** Suite 17.6k -> 96.3k test-seconds in six weeks (+11% tests); ~720
