@@ -809,6 +809,7 @@ def _lean_hypotheses_hold(claim, b1, b2, settings):
     if "min e" in base:
         texts = [base.replace("b1 < b2 ^ min e (1 / 2)", f"b1 ^ {m.denominator} < b2 ^ {m.numerator}")
                  for m in (min(e, Fraction(1, 2)) for e in settings["e"])]
+        assert texts, f"{claim} reads e but no setting gives one"
     names = {"b1": Fraction(b1), "b2": Fraction(b2), "b": Fraction(b2)}     # exact, as the core compares
     cs = [Fraction(1 - (1 - b1) / memory) for memory in settings["memory"]] if " c " in f" {base} " else [None]
     for text in texts:

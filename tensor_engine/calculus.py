@@ -720,7 +720,7 @@ class Transform:
     def beta_domain(self) -> dict[str, tuple[BetaHypothesis, ...]]:
         """The beta hypotheses (`Claim.betas`) of every claim its entry and eps read at a unit gradient and unit fans,
         and of the `also_reads` of it and of every transform it holds, each bound (`at`) at the transform declaring
-        it, by claim name."""
+        it, by claim name. A claim its own entry or eps reads is bound at this transform."""
         probe = Mono.of(gradient=1)
         with claims_used() as read:
             self.entry(probe, ONE, ONE)
