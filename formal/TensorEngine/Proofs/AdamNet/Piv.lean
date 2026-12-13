@@ -131,6 +131,27 @@ lemma eg_castLE {k K : ℕ} (h : k ≤ K) (w : Fin K → ℝ) {i : ℕ} (hi : i 
   simp only [eg, hi, lt_of_lt_of_le hi h, ↓reduceDIte]
   rfl
 
+/-- **The Cholesky identity**: Σ_j L_aj L_bj = Γ_ab within a class when the pivot of the earlier use is nonzero. -/
+lemma cholRec_inner_gram {K u a b : ℕ} (ha : a < u) (hb : b < u) (hcl : cls mat tr a = cls mat tr b)
+    (hp : cholRec (cls mat tr) (gramG mat tr σ φ u (thetaStarG mat tr σ φ ψ K u)) (min a b) (min a b) ≠ 0) :
+    ∑ j : Fin u, cholRec (cls mat tr) (gramG mat tr σ φ u (thetaStarG mat tr σ φ ψ K u)) a j
+      * cholRec (cls mat tr) (gramG mat tr σ φ u (thetaStarG mat tr σ φ ψ K u)) b j
+      = gramG mat tr σ φ u (thetaStarG mat tr σ φ ψ K u) a b := by
+  set Γ := gramG mat tr σ φ u (thetaStarG mat tr σ φ ψ K u) with hΓ
+  have hsym : Γ b a = Γ a b := by
+    simp only [hΓ, gramG]
+    simp_rw [mul_comm]
+  rcases lt_trichotomy a b with h | rfl | h
+  · rw [min_eq_left h.le] at hp
+    rw [← hsym, ← cholRec_inner_offdiag (cls mat tr) Γ h hb hcl hp]
+    exact sum_congr rfl fun _ _ => mul_comm _ _
+  · refine cholRec_inner_diag (cls mat tr) Γ ha ?_
+    by_contra hr
+    refine (min_self a ▸ hp) ?_
+    rw [cholRec_diag, Real.sqrt_eq_zero'.2 (not_le.1 hr).le]
+  · rw [min_eq_right h.le] at hp
+    exact cholRec_inner_offdiag (cls mat tr) Γ h ha hcl.symm hp
+
 end TensorEngine.Programs.GenX
 
 namespace TensorEngine.Programs.AdamNet
@@ -164,7 +185,95 @@ abbrev pInp (u s : ℕ) (ξ : Fin u → ℝ) : ℝ :=
   GenX.inpM (fun _ => 1) (net.idealPhi (net.Ostar T)) (net.pTh T u) u s
     (GenX.zG (net.pMat T) net.pTr (fun _ => 1) (net.idealPhi (net.Ostar T)) u (net.pTh T u) ξ)
 
+/-- The Cholesky factor of the limit Gram matrix of the inputs at the top stage. -/
+abbrev pL (a j : ℕ) : ℝ :=
+  cholRec (cls (net.pMat T) net.pTr) (GenX.gramG (net.pMat T) net.pTr (fun _ => 1) (net.idealPhi (net.Ostar T))
+    (net.K T) (net.pTh T (net.K T))) a j
+
+/-- The covariance of the Gaussian coordinate t with the limit input of slot k at the top stage. -/
+abbrev pCov (k t : ℕ) : ℝ :=
+  GenX.cxU (net.pMat T) net.pTr (fun _ => 1) (net.idealPhi (net.Ostar T)) (net.idealPsi (net.Ostar T)) (net.K T)
+    (net.K T) k t
+
+/-- The Gram-Schmidt direction of slot t of the limit row at the top stage. -/
+abbrev pDir (ξ : Fin (net.K T) → ℝ) (t : ℕ) : ℝ :=
+  sg (GenX.stG (net.pMat T) net.pTr (fun _ => 1) (net.idealPhi (net.Ostar T)) (net.K T) (net.pTh T (net.K T)) ξ) 1 t
+
 variable {net T}
+
+/-- The limit rows of the whole program are those of its top stage. -/
+lemma uStar_eq_pRow (ξ : Fin (net.K T) → ℝ) : net.uStar T (net.Ostar T) ξ = net.pRow T (net.K T) ξ := rfl
+
+/-- The stored limit moments of the whole program are those of its top stage. -/
+lemma mStar_eq_pMom : net.mStar T (net.Ostar T) = net.pMom T (net.K T) := funext fun b => by
+  by_cases hb : b < net.K T
+  · simp only [mStar, pMom, thStar, eg, hb, ↓reduceDIte]
+  · simp [mStar, pMom, eg, hb, GenX.pg]
+
+lemma zStar_eq (ξ : Fin (net.K T) → ℝ) :
+    net.zStar T (net.Ostar T) ξ = net.idealZ (net.Ostar T) (net.pRow T (net.K T) ξ) (net.pMom T (net.K T)) := by
+  rw [zStar, mStar_eq_pMom]
+  rfl
+
+/-- **The limit G-var row**: Z_k = Σ_j L_kj ξ_j + Σ_(t, opposite class) E[ξ_t x̃^k] dir_t. -/
+lemma pRow_chol (hφ : JointPL (net.idealPhi (net.Ostar T))) {k : ℕ} (hk : k < net.K T) (ξ : Fin (net.K T) → ℝ) :
+    net.pRow T (net.K T) ξ k = ∑ j : Fin (net.K T), net.pL T k j * ξ j +
+      ∑ t : Fin (net.K T), if cls (net.pMat T) net.pTr t = oppClass (net.pMat T) net.pTr k then
+        net.pCov T k t * net.pDir T ξ t else 0 := by
+  simp only [pRow, eg, hk, ↓reduceDIte]
+  exact zG_row (net.pMat T) net.pTr (fun _ => 1) (net.idealPsi (net.Ostar T)) hφ le_rfl hk ξ
+
+/-- The Cholesky pivot at the top stage is the stored slope. -/
+lemma pL_diag (hφ : JointPL (net.idealPhi (net.Ostar T))) {a : ℕ} (ha : a < net.K T) :
+    net.pL T a a = GenX.pg (net.thStar T (net.Ostar T)) 0 a a :=
+  (GenX.pg_star_chol _ _ _ _ hφ ha le_rfl).symm
+
+/-- **The Cholesky identity at the top stage**: Σ_j L_aj L_bj = Γ_ab within a class, the earlier pivot nonzero. -/
+lemma pL_inner {a b : ℕ} (ha : a < net.K T) (hb : b < net.K T)
+    (hcl : cls (net.pMat T) net.pTr a = cls (net.pMat T) net.pTr b) (hp : net.pL T (min a b) (min a b) ≠ 0) :
+    ∑ j : Fin (net.K T), net.pL T a j * net.pL T b j =
+      GenX.gramG (net.pMat T) net.pTr (fun _ => 1) (net.idealPhi (net.Ostar T)) (net.K T) (net.pTh T (net.K T)) a b :=
+  GenX.cholRec_inner_gram _ _ _ _ ha hb hcl hp
+
+/-- The Gaussian coordinates at or after k do not enter the covariance term of a row with no opposite-class use
+    below k. -/
+lemma pRow_chol_none (hφ : JointPL (net.idealPhi (net.Ostar T))) {k : ℕ} (hk : k < net.K T)
+    (hno : ∀ t < k, cls (net.pMat T) net.pTr t ≠ oppClass (net.pMat T) net.pTr k) (ξ : Fin (net.K T) → ℝ) :
+    net.pRow T (net.K T) ξ k = ∑ j : Fin (net.K T), net.pL T k j * ξ j := by
+  rw [pRow_chol hφ hk, add_eq_left]
+  refine sum_eq_zero fun t _ => ?_
+  split_ifs with h
+  · by_cases htk : (t : ℕ) < k
+    · exact absurd h (hno t htk)
+    · rw [pCov, GenX.cxU_ge _ _ _ _ hφ hk (not_lt.1 htk) t.isLt, zero_mul]
+  · rfl
+
+/-- **A row with exactly one opposite-class use s below it**: its Onsager term is the covariance with s times
+    dir_s. -/
+lemma pRow_chol_one (hφ : JointPL (net.idealPhi (net.Ostar T))) {k s : ℕ} (hk : k < net.K T) (hsk : s < k)
+    (hs : cls (net.pMat T) net.pTr s = oppClass (net.pMat T) net.pTr k)
+    (hone : ∀ t < k, cls (net.pMat T) net.pTr t = oppClass (net.pMat T) net.pTr k → t = s)
+    (ξ : Fin (net.K T) → ℝ) :
+    net.pRow T (net.K T) ξ k = ∑ j : Fin (net.K T), net.pL T k j * ξ j + net.pCov T k s * net.pDir T ξ s := by
+  rw [pRow_chol hφ hk]
+  congr 1
+  rw [sum_eq_single (⟨s, hsk.trans hk⟩ : Fin (net.K T)) (fun t _ ht => ?_) (by simp)]
+  · simp only [hs, ↓reduceIte]
+  · split_ifs with h
+    · by_cases htk : (t : ℕ) < k
+      · exact absurd (Fin.ext (hone t htk h)) ht
+      · rw [pCov, GenX.cxU_ge _ _ _ _ hφ hk (not_lt.1 htk) t.isLt, zero_mul]
+    · rfl
+
+/-- A slot of matrix k is a use of k, forward or transposed according to its orientation. -/
+lemma use_of_mat {s : ℕ} {k : Mat} (hm : net.pMat T s = net.matIdx T k) :
+    ∃ a t e, s = net.slot a t ∧
+      (net.ins a = .fwd k e ∧ net.pTr s = false ∨ net.ins a = .bwd k e ∧ net.pTr s = true) := by
+  by_cases hu : net.useAt s
+  · obtain ⟨a, t, k', e, hs, hk', hi⟩ := pMat_use (T := T) hu
+    obtain rfl := matIdx_inj (hk'.symm.trans hm)
+    exact ⟨a, t, e, hs.symm, hi⟩
+  · exact absurd (hm.symm.trans (pMat_not_use hu)) (matIdx_ne_freshIdx _ _)
 
 /-- The limit input of a slot at a later stage is the net's input on the stage's row. -/
 lemma inpM_stage (hwf : net.WF) {u s : ℕ} (hs : s ≤ u) (ξ : Fin u → ℝ) :
