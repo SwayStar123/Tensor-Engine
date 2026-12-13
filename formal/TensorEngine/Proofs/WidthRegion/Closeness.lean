@@ -31,6 +31,7 @@ lemma closeConst_nonneg (C : ℝ) (p : ℕ) (d : ℝ) {v₀ : ℝ} (hv₀ : 0 < 
   positivity
 
 /-- Gaussian averages at the empirical mean and variance are close to those at the limit. -/
+set_option maxHeartbeats 800000 in
 lemma psi_close_empirical (hvm : Measurable v) (hv : ∀ t, |v t| ≤ C * (1 + |t| ^ p)) {d v₀ : ℝ}
     (hv₀ : 0 < v₀) {γ θ D V : ℝ} (hγ : 0 ≤ γ) (hθ0 : 0 < θ) (hθ1 : θ ≤ 1) (hθv : θ ≤ v₀ / 2)
     (hγθ : γ * θ ≤ √v₀ / 2) (hD : |D - d| < θ) (hV : |V - v₀| < θ) :
@@ -80,7 +81,7 @@ lemma psi_close_empirical (hvm : Measurable v) (hv : ∀ t, |v t| ≤ C * (1 + |
         pow_le_pow_left₀ (by positivity) hbase _
       calc (2 * C) ^ 2 * (1 + |γ * d| + (NNReal.sqrt (max V.toNNReal v₀.toNNReal) : ℝ)) ^ (p * 2) * kap (p * 2)
           ≤ (2 * C) ^ 2 * ((2 + |d| + v₀) * (1 + γ)) ^ (p * 2) * kap (p * 2) := by gcongr
-        _ = _ := by rw [mul_pow, pow_mul (1 + γ) p 2]; ring
+        _ = _ := by rw [mul_pow (2 + |d| + v₀) (1 + γ) (p * 2), pow_mul (1 + γ) p 2]; ring
     calc √(secEnv C p (γ * d) (max V.toNNReal v₀.toNNReal))
         ≤ √((2 * C) ^ 2 * (2 + |d| + v₀) ^ (p * 2) * kap (p * 2) * ((1 + γ) ^ p) ^ 2) :=
           Real.sqrt_le_sqrt h2
@@ -133,26 +134,33 @@ lemma psi_close_empirical (hvm : Measurable v) (hv : ∀ t, |v t| ≤ C * (1 + |
     exact min_le_max
   have hsq0 : 0 ≤ √(3 / 2 : ℝ) := Real.sqrt_nonneg _
   have hγθ' : γ * θ ≤ (1 + γ) * θ := by nlinarith
-  calc √(secEnv C p (γ * d) (max V.toNNReal v₀.toNNReal)) * (√(Real.exp ((γ * D - γ * d) ^ 2 /
+  have hsv : 0 < √v₀ := Real.sqrt_pos.2 hv₀
+  have hBnn : 0 ≤ √((2 * C) ^ 2 * (2 + |d| + v₀) ^ (p * 2) * kap (p * 2)) * (1 + γ) ^ p := by
+    have := kap_nonneg (p * 2)
+    positivity
+  have hstep1 : √(secEnv C p (γ * d) (max V.toNNReal v₀.toNNReal)) * (√(Real.exp ((γ * D - γ * d) ^ 2 /
         ((V.toNNReal : ℝ≥0) : ℝ)) - 1) + √(3 / 2) * (((max V.toNNReal v₀.toNNReal : ℝ≥0) : ℝ) /
-        ((min V.toNNReal v₀.toNNReal : ℝ≥0) : ℝ) - 1))
+        ((min V.toNNReal v₀.toNNReal : ℝ≥0) : ℝ) - 1)) ≤
+      (√((2 * C) ^ 2 * (2 + |d| + v₀) ^ (p * 2) * kap (p * 2)) * (1 + γ) ^ p) *
+        (2 * (γ * θ) / √v₀ + √(3 / 2) * (2 * θ / v₀)) :=
+    mul_le_mul hsec (add_le_add hexp (mul_le_mul_of_nonneg_left hratio hsq0))
+      (add_nonneg (Real.sqrt_nonneg _) (mul_nonneg hsq0 hratio0)) hBnn
+  have hinner : 2 * (γ * θ) / √v₀ + √(3 / 2) * (2 * θ / v₀) ≤
+      (2 / √v₀ + 2 * √(3 / 2) / v₀) * ((1 + γ) * θ) := by
+    have e : 2 * (γ * θ) / √v₀ + √(3 / 2) * (2 * θ / v₀) =
+        (2 / √v₀) * (γ * θ) + (2 * √(3 / 2) / v₀) * θ := by ring
+    have e2 : (2 / √v₀ + 2 * √(3 / 2) / v₀) * ((1 + γ) * θ) =
+        (2 / √v₀) * ((1 + γ) * θ) + (2 * √(3 / 2) / v₀) * ((1 + γ) * θ) := by ring
+    rw [e, e2]
+    have h3 : θ ≤ (1 + γ) * θ := by nlinarith
+    have h4 : 0 ≤ 2 / √v₀ := by positivity
+    have h5 : 0 ≤ 2 * √(3 / 2) / v₀ := by positivity
+    exact add_le_add (mul_le_mul_of_nonneg_left hγθ' h4) (mul_le_mul_of_nonneg_left h3 h5)
+  refine hstep1.trans ?_
+  calc (√((2 * C) ^ 2 * (2 + |d| + v₀) ^ (p * 2) * kap (p * 2)) * (1 + γ) ^ p) *
+        (2 * (γ * θ) / √v₀ + √(3 / 2) * (2 * θ / v₀))
       ≤ (√((2 * C) ^ 2 * (2 + |d| + v₀) ^ (p * 2) * kap (p * 2)) * (1 + γ) ^ p) *
-        (2 * (γ * θ) / √v₀ + √(3 / 2) * (2 * θ / v₀)) := by
-        gcongr
-    _ ≤ (√((2 * C) ^ 2 * (2 + |d| + v₀) ^ (p * 2) * kap (p * 2)) * (1 + γ) ^ p) *
-        ((2 / √v₀ + 2 * √(3 / 2) / v₀) * ((1 + γ) * θ)) := by
-        have hsv : 0 < √v₀ := Real.sqrt_pos.2 hv₀
-        gcongr
-        have e : 2 * (γ * θ) / √v₀ + √(3 / 2) * (2 * θ / v₀) =
-            (2 / √v₀) * (γ * θ) + (2 * √(3 / 2) / v₀) * θ := by ring
-        rw [e]
-        have e2 : (2 / √v₀ + 2 * √(3 / 2) / v₀) * ((1 + γ) * θ) =
-            (2 / √v₀) * ((1 + γ) * θ) + (2 * √(3 / 2) / v₀) * ((1 + γ) * θ) := by ring
-        rw [e2]
-        have h3 : θ ≤ (1 + γ) * θ := by nlinarith
-        have h4 : 0 ≤ 2 / √v₀ := by positivity
-        have h5 : 0 ≤ 2 * √(3 / 2) / v₀ := by positivity
-        exact add_le_add (mul_le_mul_of_nonneg_left hγθ' h4) (mul_le_mul_of_nonneg_left h3 h5)
+        ((2 / √v₀ + 2 * √(3 / 2) / v₀) * ((1 + γ) * θ)) := mul_le_mul_of_nonneg_left hinner hBnn
     _ = closeConst C p d v₀ * ((1 + γ) ^ (p + 1) * θ) := by
         unfold closeConst
         ring
