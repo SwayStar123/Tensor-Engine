@@ -109,16 +109,18 @@ def lazyCheck (lazyRead : LazyRead) (c : Cert) (replays : List Replay) (r : Row)
   -- one own term: an alternative of several (a union piece) is not implied by the desideratum
   -- every choice of the inputs' forms is imposed, so a row of any one is implied
   let found := lazy.findSome? fun (j, g, ls) => ls.toOption.bind fun ls => ls.findSome? fun l =>
-    if (lazyRows c g l).any (fun | some [ts] => ts.any (sameRow r) | _ => false) then some (j, g, l) else Option.none
+    if (lazyRows c g l).any (fun | some [ts] => ts.any (sameRow r) | _ => false) then some (j, g, l, ls)
+    else Option.none
   let unbuilt := lazy.findSome? fun (_, g, l) => match l with
     | .error e => some (g.out, e)
     | .ok _ => Option.none
-  let some (j, g, l) := found |
+  let some (j, g, l, ls) := found |
     let msg := "no op's forward term and single own-change term (from its recipe calls) make the row"
     throw (match unbuilt with
       | some (out, e) => { e with text := s!"{msg} ({out}'s is not rebuilt: {e})" }
       | Option.none => Rejection.other msg)
-  if let some why := uncovered c replays g l then throw why
+  -- the op's rows are imposed only when every choice is covered (`lazyAssessment`)
+  if let some why := ls.findSome? (uncovered c replays g) then throw why
   let premise := nonLazyPremise g
   if !statedMember c premise then
     throw (Rejection.mk "unstated premise" s!"the desideratum rests on {premise}, not stated or decided")
