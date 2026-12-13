@@ -1966,13 +1966,14 @@ network form is restated for every MLP instance, batch programs included (`*_net
   attained exactly in the limit (also for ε = 0) (`norm_mlp_init_backward_attained`; numerically ~8% slack after a
   step). Not covered: ε = 0 for t ≥ 1, trained gain, relu
 - [x] NormAdam (`claims/norm_adam.py`, `Proofs/NormAdam/`): the same network with a trained RMSNorm gain (init γ, Adam
-  lr η_G, eps ε/n: the engine's gain rule), all trained by shipped μP Adam, is an `AdamNet.Net` (`NormAdam/Net*.lean`), its executed run the net's at every width
-  (`AsNet.toIR_run`; gradients are the derivatives, `norm_mlp_gradient_is_derivative` at gain g); consistent
-  outer functions; output and degree-1 averages (incl. the gain) converge with no pivot hypothesis (frozen ideal
-  program); tanh + logistic for every η, β1, γ, η_G (`norm_mlp_adam_tanh_logistic`). Structure: every W pivot nonzero
-  for γ ≠ 0, any η_G, act injective (`norm_mlp_adam_pivots`; act need not have a zero: sigmoid witness
-  `norm_mlp_adam_sigmoid_logistic`). iid network
-  law: `norm_mlp_adam_t_steps_network_law`; Monte Carlo check of the limit, rejecting the frozen-gain limit (slow test).
+  lr η_G, eps ε/n: the engine's gain rule), all trained by shipped μP Adam, is an `AdamNet.Net`
+  (`NormAdam/Net*.lean`), its executed run the net's at every width (`AsNet.toIR_run`; gradients are the
+  derivatives, `norm_mlp_gradient_is_derivative` at gain g); consistent outer functions; output and degree-1
+  averages (incl. the gain) converge with no pivot hypothesis (frozen ideal program); tanh + logistic for every
+  η, β1, γ, η_G (`norm_mlp_adam_tanh_logistic`). Structure: every use of W the run reads (`bI T`, the step-T
+  backward, is unread) has a nonzero pivot for γ ≠ 0, any η_G, act injective (`norm_mlp_adam_pivots`; act need
+  not have a zero: sigmoid witness `norm_mlp_adam_sigmoid_logistic`). iid network
+  law: `norm_mlp_adam_t_steps_network_law`; executed-run test, rejecting the frozen-gain program.
   ε_norm = 0 (the executed network at eps 0): through clipped programs equal to it where every μ_t ≥ δ, a δ-uniform
   moment floor and P(some μ_t < δ) → 0 (`norm_mlp_adam_eps0_limit`, tanh witness, network law); act bounded away from 0
   on a half-line is a proof device for that floor. Relu (trained or gain-only gain, η ≠ 0 or η_G ≠ 0, ε_norm ≥ 0, ℓ'

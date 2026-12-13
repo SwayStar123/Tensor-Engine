@@ -42,30 +42,21 @@ namespace AsNet
 variable {c : Cfg} {e : NonSmooth.PExpr 1} {T : ℕ} {n : ℕ}
 
 /-- Matrix w of the program is the net's matrix w. -/
-def ι (c : Cfg) (e : NonSmooth.PExpr 1) (T : ℕ) (w : Fin (K T + 1)) : Fin ((net c e).nMat T) :=
-  ⟨w, by
-    have := K_eq (c := c) (e := e) T
-    have := w.isLt
-    simp only [AdamNet.Net.nMat, Fintype.card_unit]
-    omega⟩
+abbrev ι (c : Cfg) (e : NonSmooth.PExpr 1) (T : ℕ) : Fin (K T + 1) → Fin ((net c e).nMat T) :=
+  AdamNet.Net.embedMat (K_eq (c := c) (e := e) T)
 
 /-- The program's array read from the net's. -/
-def res (c : Cfg) (e : NonSmooth.PExpr 1) (T : ℕ) (Ws : Idx ((net c e).nMat T) n → ℝ) : Idx (K T + 1) n → ℝ :=
-  fun x => Ws (ι c e T x.1, x.2.1, x.2.2)
-
-lemma ι_injective (c : Cfg) (e : NonSmooth.PExpr 1) (T : ℕ) : Function.Injective (ι c e T) :=
-  fun _ _ h => Fin.ext (by
-    have := congrArg Fin.val h
-    exact this)
+abbrev res (c : Cfg) (e : NonSmooth.PExpr 1) (T : ℕ) (Ws : Idx ((net c e).nMat T) n → ℝ) : Idx (K T + 1) n → ℝ :=
+  AdamNet.Net.embedArr (K_eq (c := c) (e := e) T) Ws
 
 lemma ι_zero : ι c e T ⟨0, by omega⟩ = (net c e).matIdx T () :=
-  Fin.ext (by simp [ι, AdamNet.Net.matIdx])
+  Fin.ext (by simp [ι, AdamNet.Net.embedMat, AdamNet.Net.matIdx])
 
 lemma ι_fresh {k : ℕ} (_hk : k < 3) (hK : k + 1 < K T + 1) :
     ι c e T ⟨k + 1, hK⟩ = (net c e).freshIdx T k :=
   Fin.ext (by
     have := K_eq (c := c) (e := e) T
-    simp only [ι, AdamNet.Net.freshIdx, Fintype.card_unit]
+    simp only [ι, AdamNet.Net.embedMat, AdamNet.Net.freshIdx, Fintype.card_unit]
     rw [min_eq_left (by omega)]
     omega)
 
@@ -151,14 +142,6 @@ lemma reW_sel (he : ∀ x, e.eval ![x] = c.dact x) (S : NormAdam.Net n) (hs : Sc
   · exact w_v S i
   · exact reW_dd S hs he i
   · exact w_g S i
-
-lemma exists_res (Ws' : Idx (K T + 1) n → ℝ) : ∃ Ws : Idx ((net c e).nMat T) n → ℝ, res c e T Ws = Ws' := by
-  classical
-  have hinj : Function.Injective fun x : Idx (K T + 1) n => (ι c e T x.1, x.2.1, x.2.2) := fun x y h => by
-    simp only [Prod.mk.injEq] at h
-    exact Prod.ext (ι_injective c e T h.1) (Prod.ext h.2.1 h.2.2)
-  exact ⟨Function.extend (fun x : Idx (K T + 1) n => (ι c e T x.1, x.2.1, x.2.2)) Ws' 0,
-    funext fun x => hinj.extend_apply Ws' 0 x⟩
 
 /-- The program's trained quantity of the net's run is the trained quantity of the program row of its executed
     arrays. -/
@@ -266,8 +249,8 @@ theorem prog_mom_limit {t : ℕ} (ht : t ≤ T) (b : Tg) :
       ((net c e).momR ((net c e).mStar T ((net c e).Ostar T)) t b) := by
   have hreg := reg_net hc hdb hl hde
   have hno := noAtom_star hde hk
-  refine toConst_reindex (ι_injective c e T) (fun n Ws => ?_) (fun n => AdamNet.Net.measurable_exMom hreg T t b)
-    (AdamNet.Net.mom_limit hreg net_wf hno ht b)
+  refine toConst_reindex (AdamNet.Net.embedMat_injective (K_eq (e := e) T)) (fun n Ws => ?_)
+    (fun n => AdamNet.Net.measurable_exMom hreg T t b) (AdamNet.Net.mom_limit hreg net_wf hno ht b)
   show (net c e).momW (progRun c e T (res c e T Ws) t).W (progRun c e T (res c e T Ws) t).w b = _
   rw [progRun_res]
 
@@ -310,7 +293,8 @@ theorem prog_pw_avg_limit {D : ℕ} (sel : Fin D → Fin 6 × ℕ) (hsel : ∀ d
     (fun d => sitesSel hde hk (hsel d) _) hf
   rw [integral_stdPi_cast (K_eq (e := e) T) _ (fun ξ' => f fun d => trainQ c (sel d).1 (sel d).2
       (uStar c T (Fstar c T) (Gstar c T) ξ') (zStar c T (Fstar c T) (Gstar c T) ξ')) (fun ξ ξ' hξ => ?_)] at hlim
-  · refine toConst_reindex (ι_injective c e T) (fun n Ws => ?_) (fun n => ?_) hlim
+  · refine toConst_reindex (AdamNet.Net.embedMat_injective (K_eq (e := e) T)) (fun n Ws => ?_)
+      (fun n => ?_) hlim
     · refine congrArg (· / (n : ℝ)) (sum_congr rfl fun i _ => congrArg f (funext fun d => ?_))
       show (net c e).reW (progRun c e T (res c e T Ws) (sel d).2).W (progRun c e T (res c e T Ws) (sel d).2).w
         (selRE c e (sel d).1) i = (net c e).reW ((net c e).exRun T Ws (sel d).2).W ((net c e).exRun T Ws (sel d).2).w
@@ -325,8 +309,8 @@ theorem prog_pw_avg_limit {D : ℕ} (sel : Fin D → Fin 6 × ℕ) (hsel : ∀ d
 omit hc hdb hl hde hk in
 lemma norm_ext {t : ℕ} (a : Fin t → ℝ) : ‖ext (c := c) (e := e) a‖ = ‖a‖ :=
   le_antisymm ((pi_norm_le_iff_of_nonneg (norm_nonneg a)).2 fun i => norm_le_pi_norm a _)
-    ((pi_norm_le_iff_of_nonneg (norm_nonneg _)).2 fun r => norm_le_pi_norm (ext (c := c) (e := e) a) ⟨r, lt_of_lt_of_eq r.isLt
-      (by rw [oP_eq, Nat.mul_one])⟩)
+    ((pi_norm_le_iff_of_nonneg (norm_nonneg _)).2 fun r =>
+      norm_le_pi_norm (ext (c := c) (e := e) a) ⟨r, lt_of_lt_of_eq r.isLt (by rw [oP_eq, Nat.mul_one])⟩)
 
 omit hc hdb hl hde hk in
 lemma pl_ext {t : ℕ} {f : (Fin (t * (net c e).oP ()) → ℝ) → ℝ} {L : ℝ} (h : PseudoLipschitz f L 0) :
@@ -395,7 +379,8 @@ theorem norm_adam_pw_out_limit {t : ℕ} (ht : t ≤ T) :
           ∂(stdPi (K T))) := by
   have h := AsNet.prog_pw_out_limit (regA_ofNet hc hεN) hb he hde hk ht
   have hf : (fun (n : ℕ) (Ws : Idx (K T + 1) n → ℝ) => NormAdam.outN c (run c (init c T Ws) t)) =
-      fun _ Ws => AsNet.progOut (c : Cfg) e T Ws t := funext fun n => funext fun Ws => outN_prog (p := (c : Cfg)) hde Ws t fun s _ => scaleOK_ofNet c _
+      fun _ Ws => AsNet.progOut (c : Cfg) e T Ws t :=
+    funext fun n => funext fun Ws => outN_prog (p := (c : Cfg)) hde Ws t fun s _ => scaleOK_ofNet c _
   rw [hf]
   exact h
 
@@ -407,8 +392,10 @@ theorem norm_adam_pw_net_avg_limit {D : ℕ} (sel : Fin D → Fin 6 × ℕ) (hse
       (∫ ξ, f (fun d => trainQ c (sel d).1 (sel d).2 (uStar c T (Fstar c T) (Gstar c T) ξ)
         (zStar c T (Fstar c T) (Gstar c T) ξ)) ∂(stdPi (K T))) := by
   have h := AsNet.prog_pw_avg_limit (regA_ofNet hc hεN) hb he hde hk sel hsel hf
-  have hf' : (fun (n : ℕ) (Ws : Idx (K T + 1) n → ℝ) => (∑ i, f fun d => netQ c T Ws (sel d).1 (sel d).2 i) / n) =
-      fun (n : ℕ) (Ws : Idx (K T + 1) n → ℝ) => (∑ i, f fun d => AsNet.progQ (c : Cfg) e T Ws (sel d).1 (sel d).2 i) / n :=
+  have hf' : (fun (n : ℕ) (Ws : Idx (K T + 1) n → ℝ) =>
+        (∑ i, f fun d => netQ c T Ws (sel d).1 (sel d).2 i) / n) =
+      fun (n : ℕ) (Ws : Idx (K T + 1) n → ℝ) =>
+        (∑ i, f fun d => AsNet.progQ (c : Cfg) e T Ws (sel d).1 (sel d).2 i) / n :=
     funext fun n => funext fun Ws => congrArg (· / (n : ℝ)) (sum_congr rfl fun i _ => congrArg f (funext fun d =>
       netQ_prog (p := (c : Cfg)) hde Ws _ _ i fun s _ => scaleOK_ofNet c _))
   rw [hf']

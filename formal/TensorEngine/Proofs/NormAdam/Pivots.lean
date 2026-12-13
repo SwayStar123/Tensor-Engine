@@ -166,7 +166,8 @@ lemma piv_gram_one {k : ℕ} (hk : k < 3) :
   simp only [dite_eq_left le_rfl, piv_phi_lt_three c Fs Gs hk, mul_one]
   simp
 
-/-- The first G-vars (h1_0, v_0 and the gain's unused input) are the Gaussian coordinates ξ_0, ξ_1, ξ_2 at every later stage. -/
+/-- The first G-vars (h1_0, v_0 and the gain's unused input) are the Gaussian coordinates ξ_0, ξ_1, ξ_2 at every
+    later stage. -/
 lemma piv_row_first {u k : ℕ} (hk : k < 3) (hu : k < u) (ξ : Fin u → ℝ) :
     pRow c T Fs Gs u ξ k = ξ ⟨k, hu⟩ := by
   simp only [eg, dite_eq_left hu]
@@ -632,14 +633,15 @@ theorem piv_all : ∀ t ≤ T, Piv c T Fs Gs (fI t) ∧ (t < T → Piv c T Fs Gs
 
 end Piv
 
-/-- **The pivots of every use of W for the consistent pair (Fstar, Gstar)** are nonzero. Hypotheses: Reg c; η ≠ 0; γ ≠ 0; act injective; act' never 0 and not constant;
-    ℓ' ≠ 0 at the limit outputs; 0 ≤ β₁ < 1. -/
+/-- **The pivots of every use of W the run reads for the consistent pair (Fstar, Gstar)** are nonzero (`AllPivots`).
+    Hypotheses: Reg c; η ≠ 0; γ ≠ 0; act injective; act' never 0 and not constant; ℓ' ≠ 0 at the limit outputs;
+    0 ≤ β₁ < 1. -/
 theorem allPivots_star {c : Cfg} (hc : Reg c) (T : ℕ) (hη : c.η ≠ 0) (hγ : c.γ ≠ 0)
     (hinj : Function.Injective c.act) (hdact : ∀ x, c.dact x ≠ 0) (hdact2 : ∃ y1 y2, c.dact y1 ≠ c.dact y2)
     (hdl : ∀ t < T, c.dl (fLim c T (Fstar c T) (Gstar c T) t) ≠ 0) (hβ0 : 0 ≤ c.β₁) (hβ1 : c.β₁ < 1) :
     AllPivots c T (Fstar c T) (Gstar c T) :=
-  have hF := AsNet.outerPL_star (e := NonSmooth.fnE c.dact (.var 0)) (T := T) hc.regA hc.dactB (AdamMlp.lipWF_fnE hc.dact)
-    (fun _ => rfl)
+  have hF := AsNet.outerPL_star (e := NonSmooth.fnE c.dact (.var 0)) (T := T) hc.regA hc.dactB
+    (AdamMlp.lipWF_fnE hc.dact) (fun _ => rfl)
   have h := piv_all hc hF.1 hF.2 hη hγ hinj hdact hdact2 hdl hβ0 hβ1
   ⟨fun t ht => (h t ht).1, fun t ht => (h t ht.le).2 ht⟩
 

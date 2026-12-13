@@ -5,8 +5,8 @@
    Labels per layer l, head h, positions p, r and output o: the stream `x l p` and its mean square `msx`; per layer the
    norm output `a`, the uses `q` `k` `v`, the score moments `s`, the head output `A`, the use `o`, the mid stream `y`
    (`msy`), the norm output `b`, the uses `hid` `dn`; then `z` and the output moments `f`. Ranks: block l at
-   12 l + (0..11), top at 12 L + (2, 3); the numbering is `AdamNet.numbering`. -/
-import TensorEngine.Proofs.AdamNet.Numbering
+   12 l + (0..11), top at 12 L + (2, 3); the numbering is `AttnNet.Numbering.ofRank`. -/
+import TensorEngine.Proofs.AttentionLimit.Classes
 
 open Finset
 
@@ -102,7 +102,7 @@ end FTag
 
 /-- The numbering of the forward instructions by rank. -/
 def fnumbering (L H S O : ℕ) : AttnNet.Numbering (FTag L H S O) :=
-  AdamNet.numbering FTag.rk
+  AttnNet.Numbering.ofRank FTag.rk
 
 @[simp] lemma fnumbering_rk (L H S O : ℕ) : (fnumbering L H S O).rk = FTag.rk := rfl
 

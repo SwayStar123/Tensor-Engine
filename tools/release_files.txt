@@ -739,7 +739,6 @@ formal/TensorEngine/Proofs/AdamNet/IdealProg.lean
 formal/TensorEngine/Proofs/AdamNet/Limit.lean
 formal/TensorEngine/Proofs/AdamNet/MatVal.lean
 formal/TensorEngine/Proofs/AdamNet/Meas.lean
-formal/TensorEngine/Proofs/AdamNet/Numbering.lean
 formal/TensorEngine/Proofs/AdamNet/Own.lean
 formal/TensorEngine/Proofs/AdamNet/Parity.lean
 formal/TensorEngine/Proofs/AdamNet/Piv.lean

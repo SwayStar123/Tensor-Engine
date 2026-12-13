@@ -3,7 +3,8 @@
    At ε_norm = 0 the norm's scale 1/sqrt(μ) is not Lipschitz at μ = 0, so the network's own program is not a valid
    NETSOR⊤+ program. The clipped program `clip c δ` (scale 1/sqrt(max μ δ + ε_norm), Lipschitz for δ > 0,
    `reg_clip`) has the executed scale wherever its moments μ_t are ≥ δ (`scaleOK_clip`), and there the network is
-   its program (`run_identity`). What the transfer needs is a lower bound on the moments uniform in δ; a sufficient
+   its program (`toIR_run`, with `ScaleOK` at the states of the run). What the transfer needs is a lower bound on the
+   moments uniform in δ; a sufficient
    proof device is act bounded away from 0 on a half-line: Adam moves h1_t at most R from the Gaussian h1_0
    (`h1_sub_le`: Adam's updates are bounded), so every moment is at least the average of a ramp φ(±h1_0) ≤
    act(h1_t)² (`ramp_le_aa`), which converges to I = E φ(±ξ₀) > 0 for every clip. For every δ ≤ I/2,
@@ -124,7 +125,7 @@ lemma ramp_le_progQ {p : Cfg} {e : NonSmooth.PExpr 1} {y₀ R m s : ℝ} {T t n 
     (hde : ∀ x, e.eval ![x] = p.dact x) (hs : |s| = 1) (hy : ∀ y, y₀ ≤ s * y → m ≤ |p.act y|) (hm : 0 ≤ m)
     (hR : ∀ u z, |h1 p u z t - u 0| ≤ R) (ht : t ≤ T) (Ws : Idx (K T + 1) n → ℝ) (i : Fin n) :
     ramp m (y₀ + R) (s * AsNet.progQ p e T Ws 0 0 i) ≤ p.act (AsNet.progQ p e T Ws 0 t i) ^ 2 := by
-  obtain ⟨Ws, rfl⟩ := AsNet.exists_res (c := p) (e := e) (T := T) Ws
+  obtain ⟨Ws, rfl⟩ := AdamNet.Net.exists_embedArr (AsNet.K_eq (c := p) (e := e) T) Ws
   rw [AsNet.progQ_res hde (Nat.zero_le T), AsNet.progQ_res hde ht, trainQ_h1_zero]
   exact ramp_le_aa hs hy hm (hR _ _)
 
@@ -197,8 +198,8 @@ theorem norm_adam_pw_eps0_limit {e : NonSmooth.PExpr 1} (hc : AdamMlp.RegA c.ada
   have hge : ∀ t ≤ T, ∀ n (Ws : Idx (K T + 1) n → ℝ),
       (∑ i, ramp m (y₀ + R) (s * AsNet.progQ p e T Ws 0 0 i)) / n
         ≤ (∑ i, p.act (AsNet.progQ p e T Ws 0 t i) ^ 2) / n := fun t ht n Ws =>
-    div_le_div_of_nonneg_right (sum_le_sum fun i _ => ramp_le_progQ hde hs hy hm.le (fun u z => hR p rfl t ht u z) ht Ws i)
-      (Nat.cast_nonneg n)
+    div_le_div_of_nonneg_right
+      (sum_le_sum fun i _ => ramp_le_progQ hde hs hy hm.le (fun u z => hR p rfl t ht u z) ht Ws i) (Nat.cast_nonneg n)
   -- the first executed moment below δ is the program's, hence above the ramp average
   have hsub : ∀ n (Ws : Idx (K T + 1) n → ℝ),
       (∃ t ≤ T, Ops.meanSquare n (NormAdam.actN c (run c (init c T Ws) t)) < δ) →

@@ -171,34 +171,25 @@ theorem toIR_step (t : ℕ) : toIR (AdamBatch.step c S t) = (net c e).step t (to
 
 /-! ### The initial state -/
 
-/-- Matrix k of the program is the net's matrix k. -/
-def ι (c : Cfg d) (e : NonSmooth.PExpr 1) (T : ℕ) (w : Fin (K c.B d T + 1)) : Fin ((net c e).nMat T) :=
-  ⟨w, by
-    have := K_eq (c := c) (e := e) T
-    have := w.isLt
-    simp only [AdamNet.Net.nMat]
-    omega⟩
+/-- Matrix w of the program is the net's matrix w. -/
+abbrev ι (c : Cfg d) (e : NonSmooth.PExpr 1) (T : ℕ) : Fin (K c.B d T + 1) → Fin ((net c e).nMat T) :=
+  AdamNet.Net.embedMat (K_eq (c := c) (e := e) T)
 
 /-- The program's array read from the net's. -/
-def res (c : Cfg d) (e : NonSmooth.PExpr 1) (T : ℕ) (Ws : Idx ((net c e).nMat T) n → ℝ) : Idx (K c.B d T + 1) n → ℝ :=
-  fun x => Ws (ι c e T x.1, x.2.1, x.2.2)
-
-omit he in
-lemma ι_injective (c : Cfg d) (e : NonSmooth.PExpr 1) (T : ℕ) : Function.Injective (ι c e T) :=
-  fun _ _ h => Fin.ext (by
-    have := congrArg Fin.val h
-    exact this)
+abbrev res (c : Cfg d) (e : NonSmooth.PExpr 1) (T : ℕ) (Ws : Idx ((net c e).nMat T) n → ℝ) :
+    Idx (K c.B d T + 1) n → ℝ :=
+  AdamNet.Net.embedArr (K_eq (c := c) (e := e) T) Ws
 
 omit he in
 lemma ι_zero : ι c e T ⟨0, by omega⟩ = (net c e).matIdx T () :=
-  Fin.ext (by simp [ι, AdamNet.Net.matIdx])
+  Fin.ext (by simp [ι, AdamNet.Net.embedMat, AdamNet.Net.matIdx])
 
 omit he in
 lemma ι_fresh {k : ℕ} (hk : k ≤ d) (hK : k + 1 < K c.B d T + 1) :
     ι c e T ⟨k + 1, hK⟩ = (net c e).freshIdx T k :=
   Fin.ext (by
     have := K_eq (c := c) (e := e) T
-    simp only [ι, AdamNet.Net.freshIdx, Fintype.card_unit]
+    simp only [ι, AdamNet.Net.embedMat, AdamNet.Net.freshIdx, Fintype.card_unit]
     rw [min_eq_left (by omega)]
     omega)
 

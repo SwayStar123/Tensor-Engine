@@ -57,7 +57,6 @@ lemma slot_tau (t : ℕ) : (net c e).slot .tau t = tauI t := by
 
 lemma vslot_u : (net c e).vslot uP = 0 := by simp [AdamNet.Net.vslot, uP]
 lemma vslot_v : (net c e).vslot vP = 1 := by simp [AdamNet.Net.vslot, vP]
-lemma vslot_g : (net c e).vslot gP = 2 := by simp [AdamNet.Net.vslot, gP]
 
 lemma ins_mu : (net c e).ins .mu = .mom (A1 c) (A1 c) := rfl
 lemma ins_h2 : (net c e).ins .h2 = .fwd () (X1 c) := rfl
@@ -97,8 +96,6 @@ lemma initR_v : (net c e).initR u vP = u 1 := by
   simp [AdamNet.Net.initR, this, vslot_v]
 
 lemma initR_g : (net c e).initR u gP = c.γ := by simp [AdamNet.Net.initR, net]
-
-lemma adS_acfg {m : ℕ} (g : Fin m → ℝ) : AdamMlp.adS ((net c e).acfg c.εAdam) g = adS c g := rfl
 
 lemma accUpd_eq (w : Vc) (g : ℕ → ℝ) :
     accUpd ((net c e).acfg ((net c e).veps w)) t g = AdamMlp.Uf c.adam t (fun r => g r) := rfl
@@ -272,9 +269,6 @@ def own {t : ℕ} (x : Fin (t * (net c e).oP ()) → ℝ) : Fin t → ℝ := fun
 def ext {t : ℕ} (a : Fin t → ℝ) : Fin (t * (net c e).oP ()) → ℝ := fun i => a ⟨i, lt_of_lt_of_eq i.isLt (by
   rw [oP_eq, Nat.mul_one])⟩
 
-omit he in
-lemma own_ext {t : ℕ} (a : Fin t → ℝ) : own (ext (c := c) (e := e) a) = a := rfl
-
 /-- The net's outer functions of a pair: Fs on h2, Gs on d1. -/
 def ofPair (Fs Gs : OuterFns) : (net c e).OuterFns := fun a _ t x =>
   match a with
@@ -397,7 +391,8 @@ lemma limit_ab (T : ℕ) (Fs Gs : OuterFns) (ξ : Fin ((net c e).K T) → ℝ) (
   have hφ : (net c e).idealPhi (ofPair Fs Gs) = idealPhi c Fs Gs := funext (idealPhi_ab he Fs Gs)
   have hψ : (net c e).idealPsi (ofPair Fs Gs) = idealPsi c Fs Gs := funext (idealPsi_ab he Fs Gs)
   have hm : MatAgree ((net c e).pMat T) (aMat T) (K T) := fun s hs => pMat_val T hs
-  have := limit_val (tr := aTr) (σ := fun _ => 1) (φ := idealPhi c Fs Gs) (ψ := idealPsi c Fs Gs) (K_eq (e := e) T) hm ξ ξ' hξ
+  have := limit_val (tr := aTr) (σ := fun _ => 1) (φ := idealPhi c Fs Gs) (ψ := idealPsi c Fs Gs)
+    (K_eq (e := e) T) hm ξ ξ' hξ
   refine ⟨?_, funext fun b => ?_⟩
   · simpa only [AdamNet.Net.uStar, AdamNet.Net.thStar, uStar, thStar, hφ, hψ, pTr_eq] using this.1
   · simpa only [AdamNet.Net.mStar, AdamNet.Net.thStar, mStar, thStar, hφ, hψ, pTr_eq] using this.2 b

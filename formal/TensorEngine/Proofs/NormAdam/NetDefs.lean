@@ -3,10 +3,11 @@
 
    One matrix W. Vector parameters: U's column 0 (h1 = U x0; column 1 is multiplied by x0's zero and never read), the
    readout v and the gain g (constant init γ: `vinit`, so `vmul` may multiply by it). Tags: μ (moment ⟨a, a⟩_n = ms(a),
-   a = act(h1)), h2 (W use on x1 = g s(μ) a), f (output moment ⟨v, act(h2)⟩_n), d1 (Wᵀ use on δh2), τ (moment ⟨g δx1, a⟩_n).
+   a = act(h1)), h2 (W use on x1 = g s(μ) a), f (output moment ⟨v, act(h2)⟩_n), d1 (Wᵀ use on δh2), τ (moment
+   ⟨g δx1, a⟩_n).
    dA = s(μ) g δx1 − s(μ)³ τ a is the executed norm backward, so every row is the executed one (no factor n). -/
 import TensorEngine.Proofs.AdamNet.Defs
-import TensorEngine.Proofs.AdamNet.Numbering
+import TensorEngine.Proofs.AttentionLimit.Classes
 import TensorEngine.Proofs.NormAdam.Construction
 
 noncomputable section
@@ -86,13 +87,14 @@ def ins : Tg → Ins Tg Unit Vc
 /-- The gradient pairs: W's δh2 ⊗ x1, U's act'(h1) dA, the readout's ℓ'(f) act(h2), the gain's δx1 s(μ) a. -/
 def vgrad (w : Vc) : Outer Tg Vc :=
   if w = uP then ⟨1, fun _ => .bmul e (.vpar uP) (DA c), fun _ => .cst 1⟩
-  else if w = vP then ⟨1, fun _ => .scl (fun u : Fin 1 → ℝ => c.dl (u 0)) (fun _ => .f) (.cst 1), fun _ => .lip c.act (.row .h2)⟩
+  else if w = vP then
+    ⟨1, fun _ => .scl (fun u : Fin 1 → ℝ => c.dl (u 0)) (fun _ => .f) (.cst 1), fun _ => .lip c.act (.row .h2)⟩
   else ⟨1, fun _ => .row .d1, fun _ => SC c (A1 c)⟩
 
 /-- The normalised MLP (activation derivative the kernel `e`) as an AdamNet network: matrix lr η/√n, eps ε/(n√n);
     vectors lr η (the gain ηG), eps ε/n. -/
 def net : AdamNet.Net Tg Unit Vc where
-  N := numbering Tg.rk
+  N := AttnNet.Numbering.ofRank Tg.rk
   ins := ins c e
   mgrad := fun _ => ⟨1, fun _ => DD c e, fun _ => X1 c⟩
   vgrad := vgrad c e
@@ -106,20 +108,7 @@ def net : AdamNet.Net Tg Unit Vc where
 
 variable {c} {e}
 
-lemma vgrad_u : (net c e).vgrad uP = ⟨1, fun _ => .bmul e (.vpar uP) (DA c), fun _ => .cst 1⟩ := by
-  simp [net, vgrad]
-
-lemma vgrad_v : (net c e).vgrad vP =
-    ⟨1, fun _ => .scl (fun u : Fin 1 → ℝ => c.dl (u 0)) (fun _ => .f) (.cst 1), fun _ => .lip c.act (.row .h2)⟩ := by
-  simp [net, vgrad, uP_ne_vP.symm]
-
-lemma vgrad_g : (net c e).vgrad gP = ⟨1, fun _ => .row .d1, fun _ => SC c (A1 c)⟩ := by
-  simp [net, vgrad, uP_ne_gP.symm, vP_ne_gP.symm]
-
-theorem net_wf : (net c e).WF := by
-  intro a
-  cases a <;> simp [net, ins, Ins.Reads, RE.Reads, A1, X1, SC, DD, GD, Tg.rk]
-
+/-- The numbering of the tags is their rank. -/
 lemma idx_eq (a : Tg) : (net c e).N.idx a = Tg.rk a := by
   show AttnNet.keyIdx Tg.rk _ a = _
   unfold AttnNet.keyIdx
@@ -135,6 +124,20 @@ lemma idx_eq (a : Tg) : (net c e).N.idx a = Tg.rk a := by
       omega
   rw [Finset.filter_congr (fun b _ => h b)]
   cases a <;> decide
+
+lemma vgrad_u : (net c e).vgrad uP = ⟨1, fun _ => .bmul e (.vpar uP) (DA c), fun _ => .cst 1⟩ := by
+  simp [net, vgrad]
+
+lemma vgrad_v : (net c e).vgrad vP =
+    ⟨1, fun _ => .scl (fun u : Fin 1 → ℝ => c.dl (u 0)) (fun _ => .f) (.cst 1), fun _ => .lip c.act (.row .h2)⟩ := by
+  simp [net, vgrad, uP_ne_vP.symm]
+
+lemma vgrad_g : (net c e).vgrad gP = ⟨1, fun _ => .row .d1, fun _ => SC c (A1 c)⟩ := by
+  simp [net, vgrad, uP_ne_gP.symm, vP_ne_gP.symm]
+
+theorem net_wf : (net c e).WF := by
+  intro a
+  cases a <;> simp [net, ins, Ins.Reads, RE.Reads, A1, X1, SC, DD, GD, Tg.rk]
 
 /-! ### Regularity -/
 

@@ -7,7 +7,7 @@
    (ℓ_p'(f_p) bO), dp (attendBackP moment), bV, bQ, bK. The backward rows are n times the executed backward maps
    (`AttnNet.bY` ...), so every row is Θ(1). -/
 import TensorEngine.Proofs.AdamNet.Defs
-import TensorEngine.Proofs.AdamNet.Numbering
+import TensorEngine.Proofs.AttentionLimit.Classes
 import TensorEngine.Proofs.AttentionLimit.SoftmaxPlx
 
 open Finset
@@ -125,7 +125,7 @@ def vgrad : Vc d → Outer (Tg S) (Vc d)
 
 /-- The attention network as an AdamNet network: matrices lr η/√n, eps ε/(n√n), the readout lr η, eps ε/n. -/
 def net : AdamNet.Net (Tg S) Mt (Vc d) where
-  N := numbering Tg.rk
+  N := AttnNet.Numbering.ofRank Tg.rk
   ins := ins c
   mgrad := mgrad c
   vgrad := vgrad c
@@ -150,7 +150,8 @@ lemma rk_append_lt (p : Fin S) (j : Fin (S + S)) :
 
 theorem net_wf : (net c).WF := by
   intro a
-  cases a <;> simp [net, ins, Ins.Reads, RE.Reads, Hs, wP, wB, RE.smul, Tg.rk, numbering, AttnNet.Numbering.ofKey] <;>
+  cases a <;> simp [net, ins, Ins.Reads, RE.Reads, Hs, wP, wB, RE.smul, Tg.rk,
+    AttnNet.Numbering.ofRank, AttnNet.Numbering.ofKey] <;>
     first
     | omega
     | exact fun _ j => rk_append_lt _ j

@@ -68,7 +68,8 @@ lemma reW_h2 : ℛ (.row .h2) = h2N c.toCfg S := by
 lemma momW_f : ℳ .f = outN c.toCfg S := by
   rw [AdamNet.Net.momW_mom _ _ net_wf (a := .f) (e := .vpar vP) (e' := .lip c.act (.row .h2)) rfl]
   simp only [outN, NormNet.netOutN, Ops.linear_apply]
-  have h2 : ∀ i, ℛ (.lip c.act (.row .h2)) i = c.act (h2N c.toCfg S i) := fun i => congrArg c.act (congrFun (reW_h2 S hs) i)
+  have h2 : ∀ i, ℛ (.lip c.act (.row .h2)) i = c.act (h2N c.toCfg S i) := fun i =>
+    congrArg c.act (congrFun (reW_h2 S hs) i)
   show (∑ i, (toIR S).w vP i * ℛ (.lip c.act (.row .h2)) i) / n = _
   simp only [h2, w_v]
   rw [div_eq_mul_inv, one_div]

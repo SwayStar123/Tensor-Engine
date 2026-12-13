@@ -23,7 +23,6 @@ lemma muI_lt_K {t : ℕ} (h : t ≤ T) : muI t < K T := by unfold muI K; omega
 lemma fI_lt_K {t : ℕ} (h : t ≤ T) : fI t < K T := by unfold fI K; omega
 lemma oI_lt_K {t : ℕ} (h : t ≤ T) : oI t < K T := by unfold oI K; omega
 lemma bI_lt_K {t : ℕ} (h : t < T) : bI t < K T := by unfold bI K; omega
-lemma tauI_lt_K {t : ℕ} (h : t < T) : tauI t < K T := by unfold tauI K; omega
 
 variable (c : Cfg) (t : ℕ) (u z : ℕ → ℝ)
 
@@ -46,9 +45,5 @@ lemma psiRow_muI : psiRow c (muI t) u z = aa c u z t ^ 2 := by
 lemma psiRow_oI : psiRow c (oI t) u z = vv c u z t * c.act (h2 c u z t) := by
   unfold psiRow oI
   rw [ite_eq_right (by omega), ite_eq_left (by omega), show (5 + 5 * t - 3) / 5 = t by omega]
-
-lemma psiRow_tauI : psiRow c (tauI t) u z = gm c u z t * dx c u z t * aa c u z t := by
-  unfold psiRow tauI
-  rw [ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_left (by omega), show (7 + 5 * t - 3) / 5 = t by omega]
 
 end TensorEngine.Programs.NormAdamExec

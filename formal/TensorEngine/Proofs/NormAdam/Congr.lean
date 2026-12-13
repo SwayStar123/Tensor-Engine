@@ -1,6 +1,6 @@
 /- Causality of the NormAdam programs (`Construction.lean`): every row function at step t reads only earlier
-   G-vars and events, every event e reads the columns below e + 2 and the events below e (ideal: the moments below
-   e + 3), and instruction k reads the columns below k and the events e with e + 2 < k.
+   G-vars and events, every event e reads the columns below e + 3 and the events below e (ideal: the moments below
+   e + 4), and instruction k reads the columns below k and the events e with e + 3 < k.
 
    Reading bounds: h1_t, the gain g_t, act(h1_t), v_t read u below `muI t` and z below 5t; x1_t also z (5t); h2_t,
    f_t read u below `oI t` and z below 5t + 2; δh2_t z below 5t + 3; δx1_t, dA_t read u below `tauI t` and z below
