@@ -355,7 +355,7 @@ theorem ngpt_sphere_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
           · rfl)
         (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hW_up rfl
     | 16, _ =>
-      exact nodeHyp_actBounded (op := (Ngpt.ops[16]'(by decide)).op) (ctx := (Ngpt.ops[16]'(by decide)).ctx)
+      exact nodeHyp_actBounded hr (op := (Ngpt.ops[16]'(by decide)).op) (ctx := (Ngpt.ops[16]'(by decide)).ctx)
         (p := none) rfl (Or.inr (Or.inr (Or.inl rfl))) hact
     | 17, _ =>
       exact nodeHyp_linearInit (op := (Ngpt.ops[17]'(by decide)).op) (ctx := (Ngpt.ops[17]'(by decide)).ctx)

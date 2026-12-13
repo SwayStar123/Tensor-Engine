@@ -208,9 +208,23 @@ RULE_MODEL_FORWARD_GRAPH_FROM_CLAIMS = Claim(
         "for the exponent e the model's forward propagation computes, whenever propagation succeeds (every rule "
         "applies and records no violated require_le). Upper bounds only; the graph is one forward pass over a "
         "list (no residual-stream fixed point, see rule_model_graph_sound). "
-        "`FwdHyp` has two constructors. `prim`: the per-op hypotheses for the primitive's own forward rule "
+        "`FwdHyp` has three constructors. `prim`: the per-op hypotheses for the primitive's own forward rule "
         "(`FwdHypPrim`, one constructor per covered op kind and case) at a parameter without a grown part acting at "
         "init (`pretrainedShape p = false`: a trainable weight, a fresh frozen one, or a zero-initialised one). "
+        "`gen`: at such a parameter, an op whose forward rule is generated (Gen.forwardRules) and read by it through "
+        "the rule language (rule_language_sound): `GenFwdHyp`, for any input scales its inputs' quantities have, the "
+        "output's quantity is `Reads` from the rule, whose leaves are the claims' real inequalities on the real "
+        "quantities. Instances: genFwdHyp_act reads every activation of the generated act rule (exp on a sub-Gaussian "
+        "input included: its flagged arm cites ACT_EXP_SUBGAUSSIAN_FORWARD) from the real reading `hid` of the claim "
+        "that rule selects for it (under the input-law branches, only the arm the op's flags take), a hypothesis (no "
+        "activation is named, so one added to the registry needs no new theorem here, only that reading), which the "
+        "Link3, LinkExpSubgaussian and LinkExpNonpositive theorems derive from the claims for every activation but "
+        "leaky_relu (its slope is not in `OpInfo`): exp from ACT_EXP_FORWARD (entries in [-R, R]) or "
+        "ACT_EXP_SUBGAUSSIAN_FORWARD (per entry E e^(2x) <= e^(2v)); a constant claim (sigmoid, softplus, ...) is read "
+        "on the input the rule checks bounded; genFwdHyp_identity covers a rule that is its input (stream, "
+        "stop_gradient, spatial_pool, depth_stack); genFwdHyp_linear_init the linear op at init; "
+        "genFwdHyp_contract_coherent a coherent contraction; exGraph_bounds runs the theorem on a linear, relu, linear "
+        "chain with explicit positive quantities. The other ported rules are covered by their `FwdHypPrim` theorems. "
         "`grown`: for a pretrained weight with a random part (p = (sigma, none, grown)), where rules.forward adds the "
         "primitive's delta terms for a live update of the grown size with no input changing, read in the shared "
         "channel (a parameter update's, whichever channel the context was left in): the primitive's "
@@ -257,8 +271,8 @@ RULE_LANGUAGE_SOUND = Claim(
         "successful evaluation whose require_le checks hold gives terms that bound q: q(N) <= C sum_t N^(2 val t) for "
         "all N >= 1 (upper bounds along every ray). The soundness is generic; a rule's own obligation is a `Reads` "
         "derivation, whose leaves are its claims' real inequalities on the real quantities (hypotheses, as in the "
-        "per-op theorems, not derived here from the claims' probabilistic identities). Instances: "
-        "rule_language_forward_graph_sound. Preconditions of the `claim` constructor: an argument is one term or "
+        "per-op theorems, not derived here from the claims' probabilistic identities). Instance: the forward "
+        "rules (`FwdHyp.gen`, rule_model_forward_graph_from_claims). Preconditions of the `claim` constructor: an argument is one term or "
         "absent (an absent one has a zero quantity), and a present-style claim reads only its named arguments. Not "
         "covered: subtraction, a negative scale and multi-term claim arguments other than through a leaf (e.g. a "
         "zero-initialised linear's update gains), and the solver's symbolic pass."),
@@ -266,42 +280,6 @@ RULE_LANGUAGE_SOUND = Claim(
     lean_identity="""∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
   ∀ (env : Rules.Env) (e : Rules.Expr) (q : ℝ → ℝ), Rules.Reads A r env e q →
   ∀ s ts s', (Rules.eval env e).run s = .ok (ts, s') → Rules.ChecksHold s' → Rules.UpperSum A r q ts""",
-)
-
-RULE_LANGUAGE_FORWARD_GRAPH_SOUND = Claim(
-    name="rule_language_forward_graph_sound",
-    bounds=Bounds.UPPER,
-    used_by="solve.evaluate (the forward scales of ops whose primitive runs a generated rule set)",
-    statement=(
-        "Graph soundness of the generated forward rules: in a graph each of whose ops either has its per-op hypotheses "
-        "(`FwdHyp`; the per-op theorems run the generated rules of the kinds whose primitive has a rule set) or runs a "
-        "generated forward rule (Gen.forwardRules), has no pretrained grown part, and is read by its rule "
-        "(`GenFwdHyp`: for any input scales its inputs' quantities have, its output's quantity is `Reads` from the "
-        "rule, whose leaves are the claims' real inequalities on the real quantities, hypotheses as in `FwdHyp`), with "
-        "the graph inputs at their scales, every tensor's second moment is at most a constant times N^(2 val(e)) for "
-        "the exponent e the forward propagation computes, whenever propagation succeeds (every rule applies and every "
-        "require_le check holds). One forward pass over a list (no residual-stream fixed point). Instances: "
-        "genFwdHyp_act reads every activation of the generated act rule (exp on a sub-Gaussian input included: its "
-        "flagged arm cites ACT_EXP_SUBGAUSSIAN_FORWARD) from the real reading `hid` of the claim that rule selects "
-        "for it (under the sub-Gaussian branch, only the arm the op's flag takes), a hypothesis (no activation is "
-        "named, so one added to the registry needs no new theorem here, only that reading); `FwdHyp`'s act "
-        "constructors derive it from the claims (Link3, LinkExpSubgaussian, LinkExpNonpositive) for every activation but "
-        "leaky_relu (its "
-        "slope is not in `OpInfo`), exp from ACT_EXP_FORWARD (entries in [-R, R]) or ACT_EXP_SUBGAUSSIAN_FORWARD (per "
-        "entry E e^(2x) <= e^(2v)); a constant claim (sigmoid, softplus, ...) is read on the input the "
-        "rule checks bounded; genFwdHyp_identity covers a rule that is its input (stream, stop_gradient, "
-        "spatial_pool, depth_stack; `FwdHyp` lacks the last three); genFwdHyp_linear_init the linear op at init; "
-        "exGraph_bounds runs the theorem on a linear, relu, linear chain with explicit positive quantities. The other "
-        "ported rules are covered by their per-op theorems (`FwdHyp`)."),
-    terms=(),
-    lean_identity="""∀ (A : Finset String) (r : String → ℝ), (∀ a, 0 ≤ r a) →
-  ∀ (q : Nat → ℝ → ℝ) (ops : List Rules.FOp) (env final : List Rules.Exp),
-  Rules.propagate env (ops.map fun o => Rules.forwardNode o.op o.inputs o.p o.ctx) = some final →
-  (∀ i (hi : i < env.length), Rules.Upper A r (q i) env[i]) →
-  (∀ k (hk : k < ops.length),
-    Rules.FwdHyp A r ops[k].op ops[k].p ops[k].ctx (ops[k].inputs.map q) (q (env.length + k)) ∨
-      Rules.GenFwdHyp A r ops[k] (ops[k].inputs.map q) (q (env.length + k))) →
-  ∀ i (hi : i < final.length), Rules.Upper A r (q i) final[i]""",
 )
 
 RULE_MODEL_EVALUATE_SOUND = Claim(
@@ -496,15 +474,13 @@ RULE_MODEL_PRETRAINED_HEAD_NONVACUOUS = Claim(
 
 CLAIMS: tuple[Claim, ...] = (RULE_MODEL_GRAPH_SOUND, RULE_MODEL_FORWARD_GRAPH_FROM_CLAIMS, RULE_MODEL_EVALUATE_SOUND,
                              RULE_MODEL_MLP2_REAL, RULE_MODEL_MLP2_REAL_NONVACUOUS,
-                             RULE_MODEL_PRETRAINED_HEAD_NONVACUOUS, RULE_LANGUAGE_SOUND,
-                             RULE_LANGUAGE_FORWARD_GRAPH_SOUND)
+                             RULE_MODEL_PRETRAINED_HEAD_NONVACUOUS, RULE_LANGUAGE_SOUND)
 
 # further Lean theorems (namespace TensorEngine) whose axioms the tests check: the semantics of the model's exponent
 # arithmetic, the generic soundness of a claim's reading, and the per-op soundness of the model's rules
 EXTRA_THEOREMS: tuple[str, ...] = ("rule_model_certified_forward_homogeneity",) + tuple(f"Rules.{name}" for name in (
-    # the rule language's instances (LangSound.lean): every activation of the generated act rule from its claim's
-    # reading, and a
-    # linear op at init from the per-op theorem's hypotheses
+    # the rule language's instances (LangAct.lean, LangSound.lean): every activation of the generated act rule from its
+    # claim's reading, and a linear op at init from the per-op theorem's hypotheses
     "act_forward_reads", "linear_init_forward_reads",
     # exponent vectors
     "Exp.get_build", "Exp.get_add", "Exp.get_sub", "Exp.get_max", "Exp.get_min", "Exp.get_smul", "Exp.le_true_iff",
@@ -516,9 +492,8 @@ EXTRA_THEOREMS: tuple[str, ...] = ("rule_model_certified_forward_homogeneity",) 
     # forward, per op
     "forward_linear_init_sound", "forward_linear_coherent_sound", "forward_linear_zero_init_aligned_sound",
     "forward_bias_sound", "forward_bias_zero_sound", "forward_add_sound", "forward_offset_sound", "forward_gain_sound",
-    "forward_scale_sound", "forward_mul_sound", "forward_act_relu_sound", "forward_act_bounded_sound",
-    "forward_act_const_sound", "forward_norm_rms_sound", "forward_norm_rms_nogain_sound", "forward_norm_l2_sound",
-    "forward_reshape_sound", "forward_expand_sound", "forward_rope_sound", "forward_stream_sound",
+    "forward_scale_sound", "forward_mul_sound", "forward_norm_rms_sound", "forward_norm_rms_nogain_sound",
+    "forward_norm_l2_sound", "forward_reshape_sound", "forward_expand_sound", "forward_rope_sound",
     "forward_residual_sound", "forward_residual_tied_sound", "forward_residual_normalized_sound",
     "forward_contract_init_sound",
     "forward_contract_self_sound", "forward_softmax_sound", "forward_attend_sound", "forward_lerp_sound",
@@ -526,7 +501,7 @@ EXTRA_THEOREMS: tuple[str, ...] = ("rule_model_certified_forward_homogeneity",) 
     "concat_backward_init_eq", "concat_backward_training_eq", "forwardPrim_concat_run", "backward_concat",
     "delta_concat_eval",
     # forward, from the proven claim identities themselves
-    "forward_linear_init_of_claim", "forward_linear_coherent_of_claim",
+    "forward_linear_coherent_of_claim",
     # delta, per op
     "delta_add_sound", "delta_act_sound", "delta_bias_sound", "delta_mul_sound", "delta_norm_rms_sound",
     "drop_of_absent", "scaled_of_inputs", "delta_gain_sound", "delta_lerp_sound", "productDelta_sound",
@@ -556,13 +531,11 @@ EXTRA_THEOREMS: tuple[str, ...] = ("rule_model_certified_forward_homogeneity",) 
     "forwardNode_localSound",
     "forward_graph_sound_of_claims", "backward_graph_sound_gen", "bwdHyp_slots", "backward_graph_sound_of_claims",
     "graph_soundV", "changeNode_localSound", "change_graph_sound", "deltaChannels_linear_sound",
-    "forward_norm_rms_of_claim", "forward_act_relu_of_claim", "forward_gain_of_claim", "forward_add_of_claim",
-    "forward_mul_of_claim", "forward_residual_of_claim",
+    "forward_residual_of_claim",
     # graph level
     "graph_sound", "localSound_linear_init", "backward_graph_sound",
     # round 5: uncovered forward / backward cases, which ops emit, channel bridges, the stream sweep
-    "forward_act_pass_sound", "forward_act_affine_sound", "upper_one_of_affine", "forward_act_abs_sound",
-    "forward_act_range_sound", "forward_norm_l2_nogain_sound",
+    "forward_norm_l2_nogain_sound",
     "forward_linear_zero_init_sound",
     "concat_slot_upper", "concat_training_slots", "ke_delta", "deltaChannels_split", "deltaChannelsSound_of_channels",
     "deltaHyp_gain_sound", "deltaHyp_lerp_sound", "deltaHyp_linear_sound", "delta_concat_run", "deltaHyp_sound",

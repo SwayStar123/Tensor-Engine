@@ -73,17 +73,12 @@ def test_link8_uniform_backward_bound_covers_every_constant():
     assert max(value for _, value in ACT_BACKWARD.constants) <= Fraction(int(num), int(den))
 
 
-@pytest.mark.parametrize("path, anchor, claim", [
-    ("TensorEngine/Proofs/RuleCheck/BridgeRule.lean", "| actBounded ", "ACT_BOUNDED_FORWARD"),
-    ("TensorEngine/Proofs/RuleCheck/Forward2.lean", "theorem forward_act_bounded_sound ", "ACT_BOUNDED_FORWARD"),
-    ("TensorEngine/Proofs/RuleCheck/ConcreteDeep.lean", "theorem nodeHyp_actBounded ", "ACT_BOUNDED_FORWARD"),
-    ("TensorEngine/Proofs/RuleCheck/BridgeRule.lean", "| actAffine ", "ACT_SOFTPLUS_FORWARD"),
-    ("TensorEngine/Proofs/RuleCheck/PerOp7.lean", "theorem forward_act_affine_sound ", "ACT_SOFTPLUS_FORWARD")])
-def test_lean_act_forward_case_names_are_the_routed_set(path, anchor, claim):
-    """The activations a rule-check forward case for one claim admits (`hf : op.fn = ... ∨ ...`) are the ones the act
-    rule routes to that claim."""
-    hf = re.search(r"\(hf : (op\.fn = .+?)\)", _lean_source(path).split(anchor, 1)[1], re.S).group(1)
-    assert sorted(re.findall(r'op\.fn = "(\w+)"', hf)) == sorted(_routed("forward", claim))
+def test_lean_act_forward_case_names_are_the_routed_set():
+    """The activations the deep node hypothesis for a bounded activation admits (`hf : op.fn = ... ∨ ...`) are the ones
+    the act rule routes to ACT_BOUNDED_FORWARD (the generated rule's reading, `genFwdHyp_act`, names none)."""
+    text = _lean_source("TensorEngine/Proofs/RuleCheck/ConcreteDeep.lean")
+    hf = re.search(r"\(hf : (op\.fn = .+?)\)", text.split("theorem nodeHyp_actBounded ", 1)[1], re.S).group(1)
+    assert sorted(re.findall(r'op\.fn = "(\w+)"', hf)) == sorted(_routed("forward", "ACT_BOUNDED_FORWARD"))
 
 
 def _hf(text: str, anchor: str) -> list[str]:

@@ -15,12 +15,12 @@ variable {Ω : ℝ → Type} [∀ N, MeasureSpace (Ω N)] [∀ N, IsProbabilityM
 
 /-- exp on a nonpositive input, from claims.ACT_EXP_NONPOSITIVE_FORWARD's upper bound: exp z ≤ 1 on z ≤ 0, so every
     entry has E exp(x)² ≤ 1 and ms(exp x) ≤ 1 ≤ ms x + 1 in expectation. -/
-theorem fwdHyp_act_exp_nonpositive_of_claim {op : OpInfo} (hk : op.kind = "act") (hf : op.fn = "exp")
+theorem fwdHyp_act_exp_nonpositive_of_claim (hr : ∀ a, 0 ≤ r a) {op : OpInfo} (hk : op.kind = "act") (hf : op.fn = "exp")
     {p : Option ParamScales} {ctx : Ctx} {rest : List (ℝ → ℝ)} (n : ℝ → ℕ) (X : ∀ N, Ω N → Fin (n N) → ℝ)
     (hm : ∀ N : ℝ, 1 ≤ N → ∀ i, AEMeasurable fun ω => X N ω i)
     (hx : ∀ N : ℝ, 1 ≤ N → ∀ i ω, X N ω i ≤ 0) :
-    FwdHypPrim A r op p ctx (EQ Ω n X :: rest) (EQ Ω n fun N ω i => actFn op.fn (X N ω i)) :=
-  FwdHypPrim.actRange hk (Or.inl hf) (EQ_nonneg n X) 1 (fun N hN => by
+    GenFwdHyp A r op p ctx (EQ Ω n X :: rest) (EQ Ω n fun N ω i => actFn op.fn (X N ω i)) :=
+  genFwdHyp_act_exp hr hk hf (EQ_nonneg n X) 1 (fun N hN => by
     simp only [hf, actFn, actOp, Option.getD_some]
     have hb : ∀ i ω, Ops.Scalar.exp (X N ω i) ^ 2 ≤ 1 := fun i ω => by
       rw [Ops.exp_real]
@@ -41,7 +41,7 @@ theorem fwdHyp_act_exp_nonpositive_of_claim {op : OpInfo} (hk : op.kind = "act")
         calc ∑ i, ∫ ω, Ops.Scalar.exp (X N ω i) ^ 2 ≤ ∑ _i : Fin (n N), (1 : ℝ) :=
               Finset.sum_le_sum fun i _ => (integral_mono (hsq i) (integrable_const 1) (hb i)).trans (by simp)
           _ = 1 * n N := by simp
-    linarith [EQ_nonneg n X N hN])
+    exact hle)
 
 /-- exp on a nonpositive input, from claims.ACT_EXP_NONPOSITIVE_CHANGE's upper bound: exp is 1-Lipschitz on
     (-inf, 0], so in each channel, every entry and its changed value nonpositive: E (exp(x + d) - exp x)² ≤ E d². -/

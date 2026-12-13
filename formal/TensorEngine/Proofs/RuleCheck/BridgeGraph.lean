@@ -1,4 +1,5 @@
-/- Forward soundness of a whole graph from the per-op theorems (`forward_graph_sound_of_claims`). -/
+/- Forward soundness of a whole graph from the per-op theorems and the generated forward rules' reading
+   (`forward_graph_sound_of_claims`). -/
 import Mathlib.Probability.Independence.Basic
 import TensorEngine.Proofs.RuleCheck.Bridge
 import TensorEngine.Proofs.RuleCheck.BridgeHyp
@@ -26,6 +27,10 @@ theorem forwardNode_localSound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option
   | prim h hng =>
     rw [forward_of_noGrown hng] at hrun
     exact (fwdHypPrim_sound hr h hes hrun hreq).1 e hmax
+  | gen h hng =>
+    obtain ⟨rs, hrs, hread⟩ := h
+    rw [forward_of_noGrown hng, forwardPrim_gen hrs] at hrun
+    exact upper_of_upperSum hr (reads_sound hr (hread es hes) {} _ eff hrun hreq) hmax
   | @grown σ g ctx qIn qy qb qg hnc hb hd h0 K hid =>
     simp only [forward, grownRun] at hrun
     obtain ⟨ts1, s1, h1, hrun2⟩ := run_bind_ok' _ _ _ _ _ hrun
@@ -56,7 +61,8 @@ theorem forwardNode_localSound (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {p : Option
     exact upper_of_le_add hb1 hb2 h0.1 h0.2 K hid
 
 /-- **Forward graph soundness from the claims.** In a graph whose every op has its per-op hypotheses (`FwdHyp`: its
-    claim on the actual quantities, its parameters' and sizes' scales), and whose inputs have their scales, every
+    claim on the actual quantities, its parameters' and sizes' scales, or its generated forward rule read from them,
+    `FwdHyp.gen`), and whose inputs have their scales, every
     tensor's second moment has the scale the forward propagation computes, whenever propagation succeeds (every
     rule applies and records no violated `require_le`). -/
 theorem forward_graph_sound_of_claims (hr : ∀ a, 0 ≤ r a) (q : Nat → ℝ → ℝ) (ops : List FOp) (env final : List Exp)

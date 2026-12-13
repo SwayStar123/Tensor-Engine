@@ -1,5 +1,6 @@
 /- The part of `Proofs/RuleCheck/Concrete.lean` with the results that evaluate the rule model (`forwardPrim`,
    `delta`, `backward`). -/
+import TensorEngine.Proofs.RuleCheck.LangAct
 import TensorEngine.Proofs.RuleCheck.SweepConv
 
 set_option linter.unusedSimpArgs false
@@ -42,11 +43,12 @@ theorem nodeHyp_biasZero {op : OpInfo} {i : Nat} {μ gr : Exp} {ctx : Ctx} {q : 
   | 2 => simpa [muQ] using hrest 2 (by decide) N hN
   | 3 => simpa [muQ] using hrest 3 (by decide) N hN
 
-theorem nodeHyp_relu {op : OpInfo} {i : Nat} {p : Option ParamScales} {ctx : Ctx} {q : Nat → ChangeQ}
+theorem nodeHyp_relu (hr : ∀ a, 0 ≤ r a) {op : OpInfo} {i : Nat} {p : Option ParamScales} {ctx : Ctx} {q : Nat → ChangeQ}
     {qy : ChangeQ} (hk : op.kind = "act") (hf : op.fn = "relu") (hc : ReluClaims A r (q i) qy) (hng : pretrainedShape p = false := by rfl) :
     NodeHyp A r ⟨op, [i], p, ctx, none⟩ [q i] qy := by
   obtain ⟨K, ⟨nx, nxc⟩, nyc, hF, hD⟩ := hc
-  refine ⟨FwdHyp.prim (FwdHypPrim.actRelu hk hf nx K hF) hng, ?_, nyc 0, nyc 1, nyc 2, nyc 3⟩
+  refine ⟨FwdHyp.gen (genFwdHyp_act_linear hr hk (c := ACT_RELU_FORWARD) rfl (by rw [hf]; rfl) nx K hF) hng, ?_,
+    nyc 0, nyc 1, nyc 2, nyc 3⟩
   exact DeltaHyp.act hk nxc K hD
 
 /-! ### the 2-hidden-layer ReLU MLP -/
@@ -90,7 +92,7 @@ theorem mlp2_relu_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
         · rfl)
       (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hW_in rfl
   | 1, _ => exact nodeHyp_biasZero (op := (Mlp2.ops[1]'(by decide)).op) (ctx := (Mlp2.ops[1]'(by decide)).ctx) rfl hb_in
-  | 2, _ => exact nodeHyp_relu (op := (Mlp2.ops[2]'(by decide)).op) (p := none) (ctx := (Mlp2.ops[2]'(by decide)).ctx) rfl rfl hh0
+  | 2, _ => exact nodeHyp_relu hr (op := (Mlp2.ops[2]'(by decide)).op) (p := none) (ctx := (Mlp2.ops[2]'(by decide)).ctx) rfl rfl hh0
   | 3, _ =>
     exact nodeHyp_linearInit (op := (Mlp2.ops[3]'(by decide)).op) (ctx := (Mlp2.ops[3]'(by decide)).ctx) rfl rfl rfl rfl rfl
       (by
@@ -99,7 +101,7 @@ theorem mlp2_relu_adam_bounds (hr : ∀ a, 0 ≤ r a) (q : Nat → ChangeQ)
         · rfl)
       (eq_pure_of_run (pureLike_propagationGain _ _ _) (by decide +kernel)) hW_h1 rfl
   | 4, _ => exact nodeHyp_biasZero (op := (Mlp2.ops[4]'(by decide)).op) (ctx := (Mlp2.ops[4]'(by decide)).ctx) rfl hb_h1
-  | 5, _ => exact nodeHyp_relu (op := (Mlp2.ops[5]'(by decide)).op) (p := none) (ctx := (Mlp2.ops[5]'(by decide)).ctx) rfl rfl hh1
+  | 5, _ => exact nodeHyp_relu hr (op := (Mlp2.ops[5]'(by decide)).op) (p := none) (ctx := (Mlp2.ops[5]'(by decide)).ctx) rfl rfl hh1
   | 6, _ =>
     exact nodeHyp_linearInit (op := (Mlp2.ops[6]'(by decide)).op) (ctx := (Mlp2.ops[6]'(by decide)).ctx) rfl rfl rfl rfl rfl
       (by

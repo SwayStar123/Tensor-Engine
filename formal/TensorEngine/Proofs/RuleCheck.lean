@@ -76,9 +76,6 @@ theorem rule_model_forward_graph_from_claims_identity_holds : rule_model_forward
 theorem rule_language_sound_identity_holds : rule_language_sound_identity :=
   fun _ _ hr _ _ _ h s ts s' hrun hchk => Rules.reads_sound hr h s ts s' hrun hchk
 
-theorem rule_language_forward_graph_sound_identity_holds : rule_language_forward_graph_sound_identity :=
-  fun _ _ hr q ops env final h henv hyp => Rules.generated_forward_graph_sound hr q ops env final h henv hyp
-
 theorem rule_model_evaluate_sound_identity_holds : rule_model_evaluate_sound_identity :=
   fun _ _ hr q ops nIn vals S k h hin hnode => Rules.evaluate_sound hr q ops nIn vals S k h hin hnode
 
