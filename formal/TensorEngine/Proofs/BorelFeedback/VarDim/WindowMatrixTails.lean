@@ -92,7 +92,7 @@ def FamilyMatrixTails (D : WindowFamily C L) (q : StagePolicy L) (c : C) (f : Ro
 
 /-- Resampling-to-matrix assembly is uniform whenever the two input rates are;
     it never needs a second prefix induction or a compactness hypothesis. -/
-lemma family_matrix_terminal_rate {D : WindowFamily C L} (hD : WindowRateAlgebra D)
+lemma family_matrix_terminal_rate {D : WindowFamily C L} (hD : Rate.RateClosed D.rate)
     (hB : P.jointBorel K) (c : C) {f : Row K × Row L → ℝ}
     (hf : Measurable (P.classTest c f))
     (hR : FamilyTerminalRows (P := P) (v := v) (p := p) D q c f)

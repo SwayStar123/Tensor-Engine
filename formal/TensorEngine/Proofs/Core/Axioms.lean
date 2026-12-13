@@ -1,5 +1,6 @@
 /- Axiom checks of the verified core's soundness (`tests/test_core.py` reads them: only `propext`,
    `Classical.choice`, `Quot.sound`). -/
+import TensorEngine.Proofs.Core.Box
 import TensorEngine.Proofs.Core.Coherence
 import TensorEngine.Proofs.Core.Gradient
 import TensorEngine.Proofs.Core.Lookup
@@ -7,6 +8,7 @@ import TensorEngine.Proofs.Core.Meaning
 import TensorEngine.Proofs.Core.MomentActs
 import TensorEngine.Proofs.Core.Parity
 import TensorEngine.Proofs.Core.Prune
+import TensorEngine.Proofs.Core.ReadsMask
 import TensorEngine.Proofs.Core.ReadsPull
 import TensorEngine.Proofs.Core.Separable
 import TensorEngine.Proofs.Core.Share
@@ -24,6 +26,13 @@ namespace TensorEngine.Core
 #print axioms signLog_sound
 
 end TensorEngine.Core
+
+namespace TensorEngine.Core.Box
+
+#print axioms corner_sound
+#print axioms corner_init
+
+end TensorEngine.Core.Box
 
 namespace TensorEngine.Core.Scale
 
@@ -244,6 +253,10 @@ namespace TensorEngine.Core.Reads
 #print axioms floorCmp_atLeast
 #print axioms floorCmp_values
 #print axioms atLeastAt_sound
+#print axioms maskLag_sound
+#print axioms flow_sound
+#print axioms demand_sound
+#print axioms weights_sound
 #print axioms join_sound
 #print axioms combine_sound
 #print axioms seedAt_sound

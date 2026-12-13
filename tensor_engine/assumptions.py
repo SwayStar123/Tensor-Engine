@@ -933,7 +933,8 @@ NORMALISER_NO_CANCELLATION = Stated(
     "where training's change of an input a rule falls in is not shown strictly below its init order (a tie, above it "
     "or not comparable), the change cancels the init part only at isolated constants, as a critical lr multiplier "
     "does (P448 Model D): the interval read's lower bound holds for generic constants. Below it strictly, with the "
-    "init order attained, Cor 3b (N1) certifies the bound")
+    "init order attained, Cor 3b (N1) certifies the bound. A corner raised to the change attained at a state "
+    "(`onset._lower_corners`) also reads no later step as cancelling the change the earlier ones built")
 
 NORMALISER_ATTAINED = Stated(
     "normaliser input attained",
@@ -984,12 +985,10 @@ EPS_DAMPED_ONSET = Stated(
 
 EPS_BELOW_TRAINED_GRADIENT = Stated(
     "eps below the trained gradient",
-    "an eps sized at an onset reading below the trained gradient (`solve.size_eps`) falls relative to it along width: "
-    "once the gradient grows to its trained order e_trained, eps's share of the damped quantity falls as "
-    "n^(e_min - e_trained) (e_min: the smallest reading's), so a base eps tuned where it matters (in training) does "
-    "not transfer, a stated departure from eps tracking the quantity it is added to; and a premise reading eps "
-    "against the gradient (above the arithmetic's roundoff, below a cancellation residue) holds only up to a width "
-    "ratio, which is not derived")
+    "along rays with a strict gap between the onset reading sizing eps (`solve.size_eps`) and the trained "
+    "gradient, eps's trained share falls as the scale ratio to the power e_min - e_trained. A base eps tuned "
+    "where it matters in training need not transfer. A premise comparing it to roundoff or a cancellation "
+    "residue may hold only up to a scale ratio that is not derived.")
 
 RANK_STABLE_LIMIT = Stated(
     "rank-stable limit",
@@ -1021,11 +1020,11 @@ UNIT_LOSS_GRADIENT = Stated(
 
 AUXILIARY_SELECTOR_OBJECTIVE = Stated(
     "auxiliary selector objective",
-    "Every loss input gets a unit seed per entry before averaging. A selector gets its gradient from its own "
-    "objective. Cross-entropy with a visibility-conditioned, parameter-independent target reads at that scale "
-    "for fixed visible counts with nonzero gradient. FAILED flags a singleton, growing or unknown visible count. "
-    "KL to detached attention weights has the same order at fixed counts for nondegenerate error, with different "
-    "first-step constants.")
+    "The auxiliary objective sends a unit-order seed before averaging on a nonvanishing share of rows with "
+    "at least two visible competing classes, live selector branches and nondegenerate error. Cross-entropy "
+    "reads a visibility-conditioned, parameter-independent target at fixed counts. KL to detached attention "
+    "weights has the same order with different first-step constants. FAILED flags a singleton, growing or "
+    "unknown visible count.")
 
 VALUES_GRADIENT_INDEPENDENCE = Stated(
     "values-gradient independence",
@@ -2394,6 +2393,13 @@ TRAINED_GAIN_READING = Stated(
     "a sum's gain |result| / |term| is read at the derivation's trained scales or training gradients, where training "
     "has made it as coherent as it gets: an upper bound at init, so its round-to-nearest stagnation size (`breaks`) "
     "is early there")
+
+VISIBLE_TOKEN_VARIATION = Stated(
+    "visible token variation",
+    "Where a masked score read needs competition, the visible token IDs (or token blocks for pooled keys) "
+    "are not all equal on the rows used to place the gradient. Repeated IDs can make distinct slots give "
+    "identical keys and cancel the query gradient.")
+
 
 FIXED_ID_LAW = Stated(
     "fixed id law",

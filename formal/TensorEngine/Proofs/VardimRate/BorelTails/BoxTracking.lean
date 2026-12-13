@@ -24,7 +24,8 @@ theorem box_prefix (hp : MeasProgram P.spec P.D)
       ProfileEstimate P hp β d B L k K a z := by
   refine joint_cover hp hφ hβ plan.row hL (fun r hr => ?_) R
   exact (joint_prefix (localDesign P hp r hr) hβ hB hbudget plan
-    (measurable_rowGate P.spec hp) hφ k hk).tests
+    (measurable_rowGate P.spec hp) hφ
+    (vardim_poly_rates (tr := P.spec.tr) (fun _ _ => rfl) hp (localScale_pos hr) (localLimits hr) hφ) k hk).tests
 
 lemma weighted_readout (hp : MeasProgram P.spec P.D)
     (hφ : ∀ j, PolyBounded (rowGate P.spec P.D j)) (hf : Measurable P.test)

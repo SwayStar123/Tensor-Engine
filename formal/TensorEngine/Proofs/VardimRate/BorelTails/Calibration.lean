@@ -26,7 +26,7 @@ lemma Cheap.small (hβ : 0 < β) (h : Cheap A (.power β) p) :
   exact ⟨L,he.mono fun z hz hL => hz.trans_lt ((ENNReal.ofReal_lt_ofReal_iff
     (by norm_num : (0:ℝ) < 1/2)).2 (hl _ hL))⟩
 
-lemma Design.Rate.small (h : A.Rate p) :
+lemma Design.rate_small (h : Rate.FilterRate A.F A.m p) :
     ∃ L : ℝ, ∀ᶠ z in A.F, L ≤ (A.m z : ℝ) → p z < ENNReal.ofReal (1/2) := by
   obtain ⟨K,hK,he⟩ := h 1
   refine ⟨2*K.toReal+1,he.mono fun z hz hL => hz.trans_lt ?_⟩

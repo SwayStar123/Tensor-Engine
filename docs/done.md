@@ -1,4 +1,7 @@
 # Done
+- **Raised box corner (2026-12-12).** The interval read's lower corner is max(init, the attained change) where the
+  input passes `onset.rows_recur`, decided in the core (`Core/Box.lean`, `corner_sound`); copy-sum
+  `readout_norm` derives, Model C keeps its n^1/2.
 - **Master reds after #750 (2026-12-12).** `setup_plan` raises a rule's own branch refusal instead of asking for
   `apply_multipliers` on a build past an underived crossover (from #733; fixes `test_depthmix`). A change's
   verification short of the whole suite now includes `tests/test_behaviour_dump.py` (the release replicas' goldens).
@@ -2696,6 +2699,11 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   difference reading no unknown (`pruneBelow`), as `rules._prune`; the replay of a prune over unknowns keeps exactly its
   terms (`pruneKept_terms`). Route's aligned product and feature reduction's init mean and trained coherence rest no
   claim: their rows are upper-only.
+- **DeepSeek-V4.1's Adam eps all sized, its derivation in the staircase class (2026-12-12).** A key mask's visible keys
+  are a proved lag (`maskLag_sound`) and a masked score places its operands only through whole-row readers with live,
+  separate operands (`flow_sound`, `demand_sound`): 83 of 83 eps sized (was 68), eight of them smaller (findings
+  2026-12-12, orders derived twice and measured), `core.time_class` true on both brackets. No eps master sized is lost
+  (1,472 parameter readings over the zoo, grid, community and release models).
 - **`NoAtom` takes gradient sites at t < T (2026-12-13, R10).** Instruction sites stay at t ≤ T; `RowCalc.reR_all`,
   `close_sreR`, `svdirQ_c` take the row sites at their step separately, so AdamBatch's `KinkFree` / `NullTop` are back
   to r < T.
@@ -2706,3 +2714,8 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   widths, RMS > 4. SGD's gains are within 1 % at a small readout. At the default readout the remaining gap is the
   loss gradient's target mean, coherent over the uses (findings 2026-12-13). It is derived on a linear chain
   (`Population`: SGD 0.66 → 0.99), stated elsewhere, and refused on coupled gradients (`coupled_population`).
+- **AttentionAdam on `AdamNet` (2026-12-13, R10).** The attention network is an `AdamNet.Net` (`AttentionAdam/Net*.lean`); limit, avg_limit, outer_consistent and network_law are its generic limit, the step-1 sign and an order-free step-1 pivot theorem are proved on it over the generic Cholesky-stage API (`AdamNet/Piv.lean`); the bespoke Layout/Rows/.../OutOne chain and `attention_adam_t_steps_executed` are deleted.
+- **Sinkhorn first step from copied streams (2026-12-13, O17).** mHC's n identical streams leave the Sinkhorn logits only
+  the column-sum defect; `sinkhorn_defect.gradient_moment` bounds it absolutely (n=4, T≥20, ≈1e-58 at eps 1e-6,
+  σ 0.05), read as a zero step for every optimizer whose sub-damping degree is ≥ 1 (`_check_sub_damping`, from the
+  transform descriptors; Lion, LAMB refuse). The residue propagates and is checked where it meets a signal.

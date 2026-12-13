@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.Programs.Measurable.WitnessLimit
-import TensorEngine.Proofs.BorelFeedback.FrozenPopulation
 
 open Finset Filter MeasureTheory ProbabilityTheory
 open scoped Topology Classical

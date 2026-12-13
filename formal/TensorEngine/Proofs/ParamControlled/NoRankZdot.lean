@@ -22,7 +22,7 @@ lemma zdot_input_tight (hA : ClassALoc p) {a : ℕ} (ha : a < p.K)
   let m (n : ℕ) (W : Idx M n → ℝ) (b : Fin a) := p.moment a b n W
   let c (b : Fin a) := p.mstar b
   obtain ⟨δ, hδ, C, r, hC, hbound⟩ := (hA.input a ha).growth
-  have hm := CvI.norm_pi rateIdeal_probRate (fun b : Fin a => hs.1 b b.isLt.le)
+  have hm := CvI.norm_pi rateClosed_probRate (fun b : Fin a => hs.1 b b.isLt.le)
   have hdev : Tendsto (fun n => matsLaw M n {W | δ ≤ ‖m n W - c‖}) atTop (𝓝 0) := by
     simpa only [ProbRate, sub_zero, abs_of_nonneg (norm_nonneg _)] using hm δ hδ
   let A : ℝ := (|p.σ a| * C)^2 * 2^(r*2)

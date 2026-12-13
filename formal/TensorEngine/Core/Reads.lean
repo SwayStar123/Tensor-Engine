@@ -748,6 +748,35 @@ def seedEventually (least : Option CExpr) : Flat × List Threshold :=
 /-- Whether `e` is at least `c` with every free count at least `F` (`_broadcast`'s comparisons). -/
 def atLeastAt (F : Nat) (e : CExpr) (c : Int) : Bool := Id.run ((floorCmp false fun _ => F).atLeast e c)
 
+/-- On a row at or past the lag, a query-count leaf is at least lag + 1. This also covers a key
+    extent of queries // ratio, which can be zero on a shorter sequence. -/
+def rowFloors (queries : Span) (lag : Nat) : Floors :=
+  match queries with
+  | .expr (.leaf i) => fun j => if i = j then lag + 1 else 1
+  | _ => fun _ => 1
+
+/-- A proved upper bound, including a slice with a fixed stop. -/
+def short (e : CExpr) (need : Nat) : Bool :=
+  e.inClass && e.limit.le ((need : Int) - 1)
+
+/-- Earlier blocks or an own-position window. The caps are the key, top-k and window counts
+    in groups (a missing cap is the key count). Returns the first row with c visible members,
+    or no placement. The second answer rules out such a row altogether. -/
+def maskLag (queries : Span) (keys count width : CExpr) (ratio : Option Int) (b c : Nat) :
+    Option Nat × Bool :=
+  let need := (c - 1) / b + 1
+  let lag := match ratio with
+    | some r => need * r.toNat
+    | none => need - 1
+  let enough := fun e => (floorCmp false (rowFloors queries lag)).atLeast e need
+  if b > 0 && c > 0 && ratio.all (0 < ·) then
+    (if enough keys && enough count && enough width then some lag else none,
+     short keys need || short count need || short width need ||
+       match queries with
+       | .expr e => short e (lag + 1)
+       | _ => false)
+  else (none, false)
+
 /-- Whether every point of `p`'s parts lies in `c`'s, dim by dim. -/
 def within (p c : Flat) : Bool :=
   ((featDict p.features).map (·.1) ++ (featDict c.features).map (·.1)).eraseDups.all fun d =>

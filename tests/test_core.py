@@ -203,12 +203,13 @@ def test_replay_reruns_a_log_and_flags_a_tampered_reply(tmp_path, monkeypatch):
 
 def test_every_core_function_falls_back_conservatively(monkeypatch):
     """Without the core an order is `UNKNOWN`, which no caller can read as proven or refuted (it has no truth value),
-    a max or sum is exact, read operations make no new certainty claims, a zero set is undecided, a parity unknown, no
-    use is token-separable and an update structure is the largest-gain `ALIGNED`, which reads no rank."""
+    a max or sum is exact, a box's lower corner its init order, read operations make no new certainty claims, a zero
+    set is undecided, a parity unknown, no use is token-separable and an update structure is the largest-gain
+    `ALIGNED`, which reads no rank."""
     assert set(core.FALLBACKS) == {
-        "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "at_least", "_combined", "ties",
-        "zero_set", "parities", "separable", "structure", "update_rank", "time_class", "time_round",
-        "half_line_moments", "clock_reading", "filter_report", "reads",
+        "le", "witness", "scale_max", "scale_add", "transfer", "join", "_seed", "at_least", "mask_lag", "_combined",
+        "ties", "zero_set", "parities", "separable", "structure", "update_rank", "time_class", "time_round",
+        "half_line_moments", "clock_reading", "filter_report", "reads", "box_corner",
     }
     pairs = list(product(_scales()[4:], repeat=2))
     built = [(core.scale_max(x, y), core.scale_add(x, y)) for x, y in pairs]
@@ -228,6 +229,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
                              "unit"))
     for x, y in pairs:
         assert core.le(x, y) is core.UNKNOWN and core.witness(x, y) is core.UNKNOWN
+        assert core.box_corner(True, x, y) is x
         with pytest.raises(TypeError):
             bool(core.le(x, y))
     for (x, y), answers in zip(pairs, built):
@@ -244,6 +246,7 @@ def test_every_core_function_falls_back_conservatively(monkeypatch):
     assert im.join(im.NONE, im.ALL) == im.ALL
     assert im.join(im.ALL, im.NONE) == im.ALL
     assert not im.at_least(1, 1)
+    assert im.mask_lag(4, 2, 1, 2, 2, 1, 1) == (None, False)
     assert im._combined(im.TOP, im.ALL) == im.TOP
     assert copies.ties(audit.tied_copies(), "n") is False
     assert vanish.zero_set(("x",), 0) == vanish.UNDECIDED

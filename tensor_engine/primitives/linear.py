@@ -698,7 +698,8 @@ class Linear(BaseValue, InitRows, MatrixUse):
         xs_ = term.Input(ins, 0, lookup)
         y = term.ein(outs, xs_, w, name="forward",
                      grads=(None, "row gradient") if lookup else ("input gradient", "weight gradient"))
-        return term.Defn(term.co("mul", y, term.Fac()), lambda xs, w_, ctx: _matmul(op, xs[0], w_, ctx))
+        return term.Defn(term.co("mul", y, term.Fac()), lambda xs, w_, ctx: _matmul(op, xs[0], w_, ctx),
+                         origins=() if p.zero_init else (0,))
 
     builders = ("linear", "conv")
 

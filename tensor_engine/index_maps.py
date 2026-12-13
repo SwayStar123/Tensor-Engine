@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import functools
 import weakref
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from fractions import Fraction
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -105,6 +105,8 @@ class Map:
     detached: bool = False
     lag: int = 0
     unsure: bool = False
+    row_use: str = ""          # whole, normalize, sink or partition: the positive whole-key read paths
+    unlocated: bool = False    # a visible key, not which key
     through: bool = False       # read through other ops of the graph (a marker's: its `run` takes only their result)
     key_support: tuple[int, Stated] | None = None    # a MUST read conditional on this minimum visible key count
 
@@ -118,12 +120,25 @@ class Map:
         return self.kind in KEEPS and self.keys in KEY_KEEPS
 
 
+class RowSupport(NamedTuple):
+    """First queries with at least one and two finite keys; None where not proved."""
+    one: int | None = None
+    two: int | None = None
+    singleton: bool = False    # proved at most one everywhere
+
+
 @dataclass(frozen=True)
 class IndexMap:
     """`Primitive.index_map`: per input its `Map`; ``rows``: with every input read at its own position, the distinct
     rows of a fixed table it also reads by position (1: none; None: uncounted, or fresh randomness)."""
     inputs: tuple[Map, ...]
     rows: int | None = 1
+    mask: RowSupport | None = None
+    uniform: bool = False      # can pull an unlocated key through every position alike
+    pairs: bool = False        # preserves unrestricted pairs without a key-dependent use
+    origins: tuple[int, ...] = ()  # value operands whose live position sources the output retains
+    indexed: bool = False      # parameter reached only at particular pairs
+    centres: frozenset[int] | None = None    # axes of the first input along which a common shift cancels
 
 
 def lead_axes(t: Tensor, layout) -> tuple[tuple[int, ...], tuple[int, ...]]:
@@ -140,10 +155,16 @@ def unknown(op: Op) -> IndexMap:
     return IndexMap((Map("top", "top"),) * len(op.inputs), None)
 
 
-def position_wise(op: Op, rows: int | None = 1) -> IndexMap:
+def position_wise(op: Op, rows: int | None = 1, *, origins=None, pairs=False) -> IndexMap:
     """Every input read at the output's position, each entry its own coordinate where the op is elementwise."""
     from .primitives import of
-    return IndexMap((Map(passes=of(op).elementwise),) * len(op.inputs), rows)
+    prim = of(op)
+    if origins is None:
+        point = rows == 1 and prim.elementwise and not prim.sums_operands
+        killed = op.param is not None and op.param.zero_init and prim.parameter_multiplied_inputs(op)
+        origins = tuple(range(len(op.inputs))) if point and not killed else ()
+    return IndexMap((Map(passes=prim.elementwise),) * len(op.inputs), rows, uniform=rows == 1,
+                    origins=origins, pairs=pairs)
 
 
 @dataclass(frozen=True)
@@ -177,6 +198,9 @@ def position_map(op: Op) -> PositionMap:
 # ----- each tensor's positions (forward) ------------------------------------------------------------------------------
 class _Free:
     """No position axis (a position-free tensor broadcast over every position)."""
+
+    def __deepcopy__(self, memo):
+        return self
 
     def __repr__(self):
         return "FREE"
@@ -523,9 +547,8 @@ def transfer(inputs: list[Input], out_span, out_dims: tuple, out: Reads, at) -> 
     return found, d.thresholds() if at is EVENTUALLY else ()
 
 
-def _pull(op: Op, out: Reads, spans: dict, floors: dict, at) -> tuple[list[Reads], tuple]:
-    from .primitives import of
-    inputs = [Input(m, spans[x], floors[x][0], x.dims) for x, m in zip(op.inputs, of(op).index_map(op).inputs)]
+def _pull(op: Op, out: Reads, spans: dict, floors: dict, at, maps) -> tuple[list[Reads], tuple]:
+    inputs = [Input(m, spans[x], floors[x][0], x.dims) for x, m in zip(op.inputs, maps)]
     return transfer(inputs, spans[op.output], op.output.dims, out, at)
 
 
@@ -565,11 +588,160 @@ def at_least(extent, c: int) -> bool:
     return ask(f"reads.atleast 1 {_Encoder().expr(extent)} {c}") == "true"
 
 
+@core.verified(lambda queries, keys, count, width, ratio, group, need: (None, False))
+def mask_lag(queries, keys, count, width, ratio, group, need) -> tuple[int | None, bool]:
+    """First row with `need` visible members, and whether no row can have that many (`maskLag_sound`)."""
+    e = _Encoder()
+    axes = f"{e.span(queries)} {e.expr(keys)} {e.expr(count)} {e.expr(width)}"
+    lag, short = ask(f"reads.mask {axes} {_token(ratio)} {group} {need}").split()
+    return (None if lag == "_" else int(lag)), short == "1"
+
+
+class _Rows(NamedTuple):
+    zone: str = "clear"
+    life: str = "unknown"
+    one: str = "_"
+    two: str = "_"
+    short: str = "0"
+
+    def text(self):
+        return " ".join(self)
+
+
+def _list(items):
+    return " ".join([str(len(items)), *items])
+
+
+def entry(op, decl):
+    """The primitive's entrywise key-axis and hidden-value contracts, separately for logits and weights."""
+    from .primitives import of
+    from .primitives.base import KEPT, MASKED, NARROWED, ZERO
+    if len(decl.inputs) != 1 or decl.inputs[0].kind != "identity" or decl.inputs[0].keys != "identity":
+        return False, False
+    prim = of(op)
+    zeros = prim.hidden_after(op, ZERO)
+    weights = zeros == KEPT or zeros == NARROWED and prim.noise_channel(op) is not None
+    return prim.hidden_after(op, MASKED) == KEPT, weights
+
+
+def _unopposed(op):
+    """Exclude sums with opposite copies of one affine source (including x + (-x))."""
+    from .affine_lineage import terms
+    a, b = (terms(t, lambda _: False) for t in op.inputs)
+    return not any(t.source is not None and c * b.get(t, 0) < 0 for t, c in a.items())
+
+
+def _form(op, decl, spans):
+    from .primitives import of
+    if decl.mask is not None:
+        return "mask", decl.mask
+    if decl.rows == 1 and of(op).sums_operands and _unopposed(op):
+        return "sum", RowSupport()
+    if of(op).contracts_pairs:
+        keys = spans[op.inputs[1]]
+        known = keys not in (None, FREE)
+        return "scores", RowSupport(0 if known and at_least(keys, 1) else None,
+                                   0 if known and at_least(keys, 2) else None)
+    if decl.inputs:
+        kind = {"partition": "join", "whole": "consume", "sink": "normalize", "normalize": "normalize"}
+        if form := kind.get(decl.inputs[0].row_use):
+            return form, RowSupport()
+    logits, weights = entry(op, decl)
+    if logits or weights or decl.pairs and len(op.inputs) == 1:
+        return f"entry {int(logits)} {int(weights)}", RowSupport()
+    return "other", RowSupport()
+
+
+def _flows(graph, declarations, spans, varied):
+    from .copies import exact_axes
+    from .graph import DENSE, ONE_HOT, POSITION_INDEX
+    copies = exact_axes(graph) if any(d.centres is not None for d in declarations.values()) else {}
+    rows, uses = {}, {}
+    for t in graph.tensors.values():
+        if t.producer is None:
+            tokens = "distinct" if varied and any(d.extent != 1 for d in t.dims) else "live"
+            life = {DENSE: "distinct", POSITION_INDEX: "distinct", ONE_HOT: tokens}.get(t.encoding, "unknown")
+            rows[t] = _Rows(life=life)
+    for op in graph.ops:
+        decl = declarations[op.output]
+        form, caps = _form(op, decl, spans)
+        inputs = [rows[t].text() for t in op.inputs]
+        origins = [rows[op.inputs[i]].life for i in decl.origins]
+        if decl.centres is not None and decl.centres <= copies.get(op.inputs[0].name, frozenset()):
+            origins = []       # centring exact copies gives zero
+        limits = _Rows(one=_token(caps.one), two=_token(caps.two), short=str(int(caps.singleton)))
+        result = ask(f"reads.flow {form} {_list(inputs)} {_list(origins)} {limits.text()}")
+        rows[op.output] = _Rows(*result.split())
+        uses[op] = "pass" if form.startswith("entry") else "mask" if decl.mask is not None else "stop"
+    return rows, uses
+
+
+def _value_lives(t, declarations, rows):
+    """A join of live values is live everywhere, not necessarily different across its parts."""
+    while t in declarations:
+        decl = declarations[t]
+        if decl.inputs and all(m.kind == "part" for m in decl.inputs):
+            return [rows[x].life for x in t.producer.inputs]
+        if decl.origins != (0,) or not decl.uniform or decl.centres is not None:
+            break
+        t = t.producer.inputs[0]
+    return [rows[t].life]
+
+
+def _score_sources(t, declarations):
+    """A mask can change support, not the underlying score. Tied projections name the same source."""
+    from .primitives.base import pairwise_contractions
+    sources = set()
+    for dot in pairwise_contractions(t):
+        for x in dot.inputs:
+            while (op := x.producer) is not None:
+                decl = declarations[x]
+                if len(decl.origins) != 1:
+                    return None
+                if op.param is not None and op.param.is_matrix:
+                    sources.add(op.param.name)
+                    break
+                i, = decl.origins
+                if decl.inputs[i].kind == "block":
+                    block = decl.inputs[i].positions[1]
+                    if block.extent is not None and block.extent > 1:
+                        sources.add(block.extent)
+                x = op.inputs[i]
+            else:
+                sources.add(x)
+    return frozenset(sources) or None
+
+
+def _siblings(op, i, declarations, rows):
+    sources = [_score_sources(t, declarations) for t in op.inputs]
+    for j, t in enumerate(op.inputs):
+        if j != i:
+            apart = sources[i] is not None and sources[j] is not None and sources[i] != sources[j]
+            yield f"{rows[t].one} {int(apart and rows[t].life != 'unknown')}"
+
+
+def _demand(m, use, x, y, needs, others=(), inherited=False, full=False, uniform=True):
+    flags = " ".join(str(int(b)) for b in (m.unlocated, inherited, full, uniform))
+    req = f"{use} {x.text()} {y.text()} {_list(needs)} {_list(others)} {flags}"
+    need, key, lag = ask(f"reads.demand {req}").split()
+    if lag == "_":
+        m = replace(m, unsure=True)
+    elif use == "mask" or lag != "0":
+        m = replace(m, unsure=False, lag=int(lag))
+    return m, need, key == "1"
+
+
 # ----- what the loss reads (backward) ---------------------------------------------------------------------------------
-def pulled(graph: Graph, op: Op, out: Reads) -> list[Reads]:
-    """Per input of ``op``, what its `Primitive.index_map` reads of it for the output's ``out``, at every length."""
+def pulled(graph: Graph, op: Op, out: Reads, *, whole_row: bool = False) -> list[Reads]:
+    """One local pull at every length. A masked row needs an explicit whole-key cotangent."""
+    from .primitives import of
     spans = _spans(graph)
-    return _pull(op, out, spans, _floors(graph, spans), 1)[0]
+    decl = of(op).index_map(op)
+    maps = list(decl.inputs)
+    if decl.mask is not None and whole_row and core.available():
+        # Local VJP with respect to the scores themselves, not either operand.
+        maps[0] = replace(maps[0], lag=decl.mask.one or 0, unsure=decl.mask.one is None)
+    return _pull(op, out, spans, _floors(graph, spans), 1, maps)[0]
 
 
 def _spans(graph: Graph) -> dict:
@@ -689,16 +861,61 @@ def _reads_at(graph: Graph, cut, floor: int) -> tuple[dict, dict]:
     return _backward(graph, cut, spans, _floors(graph, spans), floor, [])
 
 
-def _backward(graph: Graph, cut, spans: dict, floors: dict, at, thresholds: list) -> tuple[dict, dict]:
+def token_reads(graph: Graph, cut, edges: dict) -> frozenset:
+    """Edges whose placement is lost without the visible-token variation premise."""
+    from .graph import ONE_HOT
+    from .primitives import of
+    if not core.available() or not any(t.encoding == ONE_HOT for t in graph.tensors.values()):
+        return frozenset()
+    if not any(of(op).index_map(op).mask is not None for op in graph.ops):
+        return frozenset()
+    spans = _spans(graph)
+    _, without = _backward(graph, cut, spans, _floors(graph, spans), EVENTUALLY, [], varied=False)
+    return frozenset(k for k, r in edges.items() if r.some and not without[k].some)
+
+
+def _backward(graph: Graph, cut, spans: dict, floors: dict, at, thresholds: list, varied=True) -> tuple[dict, dict]:
+    from .primitives import of
+    declarations = {op.output: of(op).index_map(op) for op in graph.ops}
+    track = core.available() and any(d.mask is not None for d in declarations.values())
+    if track:
+        rows, uses = _flows(graph, declarations, spans, varied)
+    # Need.compete for key cross-entropy, Need.unknown for an unspecified cotangent.
+    demands = {t: {"3" if graph.objectives[t].law == "cross_entropy" else "0"} for t in graph.loss_inputs}
+    unlocated = set()
+
     def seed(t):
-        found, recorded = _seed(floors[t][0], at)
+        floor = floors[t][0]
+        if track:
+            m, _, _ = _demand(Map(), "seed", rows[t], _Rows(), demands[t])
+            x = Input(m, spans[t], floor, t.dims)
+            (found,), recorded = transfer([x], spans[t], t.dims, ALL, at)
+        else:
+            found, recorded = _seed(floor, at)
         thresholds.extend(recorded)
         return found
 
     def pull(op, out):
-        found, recorded = _pull(op, out, spans, floors, at)
+        y = op.output
+        maps = list(declarations[y].inputs)
+        if track and not out.unread:
+            full = out.some and out.must is None and not out.missing and not out.blocks
+            for i, (x, m) in enumerate(zip(op.inputs, maps)):
+                if m.detached or (id(op), i) in cut:
+                    continue
+                use = m.row_use or uses[op]
+                others = tuple(_siblings(op, i, declarations, rows)) if use == "partition" else ()
+                if use == "whole":
+                    use += " " + _list(_value_lives(op.inputs[1], declarations, rows))
+                uniform = x not in declarations or declarations[x].uniform
+                maps[i], need, key = _demand(m, use, rows[x], rows[y], demands.get(y, ()),
+                                              others, y in unlocated, full, uniform)
+                demands.setdefault(x, set()).add(need)
+                if key:
+                    unlocated.add(x)
+        found, recorded = _pull(op, out, spans, floors, at, maps)
         thresholds.extend(recorded)
         return found
     seeds = {t: seed(t) for t in graph.loss_inputs}
-    return dataflow.backward(graph, f"index reads {'eventually' if at is EVENTUALLY else f'from {at}'}", seeds, pull,
-                             join, NONE, cut)
+    name = "eventually" if at is EVENTUALLY else f"from {at}"
+    return dataflow.backward(graph, f"index reads {name} varied={varied}", seeds, pull, join, NONE, cut)

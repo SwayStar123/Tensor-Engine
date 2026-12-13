@@ -234,6 +234,8 @@ class Stat:
     radial: float | None = 1.0
     projected: bool = False
     oblique: bool = False
+    # a signal read as 0 whose RMS is certified at most ``below`` (`_sub_damping`), stripped where the sweep collects it
+    below: float = 0.0
     # its rows' per-use mean square carries per-use random factors (`varies`) shared along its growing axes or weighing
     # a fixed number of streams: over any group the statistic's relative variance is not small at the shape, so a
     # normalisation refuses it
@@ -1765,7 +1767,9 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
     centred = classes - (0 if mse else 1)
     seed = replace(seed, population=Population(instances[logits][0].output, centred ** 2, centred))
 
-    def sweep(seed_stat: Stat) -> list[Stat]:
+    residues: list[tuple[int, Stat]] = []      # `Stat.below` signals: (instance, the bound as its RMS)
+
+    def sweep(seed_stat: Stat, collect: bool = False) -> list[Stat]:
         """The gradient statistics of every op instance's output, from the loss backwards."""
         grads: list[list[Stat]] = [[] for _ in instances]
         grads[logits].append(seed_stat)
@@ -1777,11 +1781,16 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
             if g.rms == 0.0:
                 continue
             for i, gi in zip(ins, rules_[iid].backward(g) if g.profile is None else _profiled(op, g, rules_[iid], sc)):
-                if i is not None:
-                    grads[i].append(gi if rules_[iid].structured else
-                                    replace(gi, along=None if structured(g.along) else INDEPENDENT, **UNPROJECTED))
+                if i is None:
+                    continue
+                if gi.below:
+                    if collect:
+                        residues.append((i, replace(gi, rms=gi.below, below=gi.below / g.rms)))
+                    gi = replace(gi, below=0.0)
+                grads[i].append(gi if rules_[iid].structured else
+                                replace(gi, along=None if structured(g.along) else INDEPENDENT, **UNPROJECTED))
         return totals[::-1]
-    totals = sweep(seed)
+    totals = sweep(seed, collect=True)
     # the Jacobian's Gram matrix across uses is the backward structure of an i.i.d. loss gradient; it differs from the signals'
     # when the targets' law is skewed (the signals then share a part)
     iid_seed = loss_stat(None)
@@ -1821,7 +1830,67 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
             entries[key] = _Entry(op, law, transform, group["betas"], group["lr"] / base_lr,
                                   bool(group["sphere"]) and group["step"] == "normalized", jacobian, g.mixed, g.share,
                                   logit_moment(g, classes) if g.mixed else 1.0, g.mixed and g.inv_width > 0.0)
+    for start, bound in residues:
+        _sub_damping(model, instances, rules_, totals, groups, start, bound, sc)
     return _Composition(sc, inputs, forward, backward, entries, loss_ms, classes)
+
+
+SUB_DAMPING_RESOLUTION = float(np.finfo(float).eps)     # a step part below it is below a float64 step's resolution
+
+
+def _sub_damping(model, instances, rules_, totals, groups, start: int, bound: Stat, sc: StepContext) -> None:
+    """Refuse a sub-damping residue (`Stat.below`: its bound ``bound`` at instance ``start``, ``bound.below`` that
+    bound over the cotangent that produced it) a parameter's step could make visible. It is carried back through the
+    ops whose signal is 0, checking each parameter it reaches (`_check_sub_damping`), to where it meets a nonzero
+    signal: there it must be below `SUB_DAMPING_RESOLUTION` of it, and the ops beyond, linear in the cotangent, carry
+    the two alike."""
+    signals: dict[int, list[Stat]] = {start: [bound]}
+    for iid in range(start, -1, -1):
+        if iid not in signals:
+            continue
+        op, layer, ins = instances[iid]
+        g = replace(_total(signals.pop(iid)), below=bound.below)    # every part of one residue: one relative bound
+        rule = rules_[iid]
+        if op.param is not None and rule.gradient is not None:
+            group = groups.get(model.key(op.param.name, layer))
+            if group is not None:
+                _check_sub_damping(op.param.name, rule.gradient(g), g.below, group)
+        if totals[iid].rms > 0.0:
+            _check_meeting(op.output.name, g.rms, totals[iid].rms)
+            continue
+        for i, gi in zip(ins, rule.backward(g) if g.profile is None else _profiled(op, g, rule, sc)):
+            if i is not None:
+                signals.setdefault(i, []).append(gi)
+
+
+def _check_meeting(name: str, residue: float, signal: float) -> None:
+    if not residue <= SUB_DAMPING_RESOLUTION * signal:
+        raise FirstStepRefused(f"{name}: a sub-damping gradient residue of RMS up to {residue:.3g} meets a signal of "
+                               f"RMS {signal:.3g}: not below its resolution")
+
+
+def _check_sub_damping(name: str, law: "GradientLaw", relative: float, group: dict) -> None:
+    """A parameter a residue reaches steps by at most r^k of a step, k its transform's gradient degree below its
+    damping (`Transform.below_damping_degree`; undamped: its step degree), r the gradient entry's bound over eps
+    (undamped: ``relative``, the residue over the cotangent it came from); refused at k < 1 (a normalisation amplifying
+    it), on a normalised sphere, or above `SUB_DAMPING_RESOLUTION`."""
+    from .calculus import step_degree
+    from .exponents import ONE, Mono
+    transform = group["transform"]
+    if group["sphere"] and group["step"] == "normalized":
+        raise FirstStepRefused(f"{name}: a sub-damping gradient residue on a normalised sphere, whose step rescales it "
+                               "to lr times the radius")
+    eps = group.get("eps")          # the group's eps; None: executed undamped
+    damped = eps is not None and transform.eps(Mono.of(gradient=1), ONE, ONE) is not None    # and the transform reads it
+    degree = transform.below_damping_degree() if damped else step_degree(transform, None)
+    if degree is None or degree < 1:
+        raise FirstStepRefused(f"{name}: a sub-damping gradient residue under {transform.name}, whose step has "
+                               f"gradient degree {degree} below its damping: it normalises the residue to a full step")
+    entry = law.multiplier * law.delta.rms * math.sqrt(law.uses * max(c.energy for c in law.columns))
+    ratio = (entry / eps if damped else relative) ** degree
+    if not ratio <= SUB_DAMPING_RESOLUTION:
+        raise FirstStepRefused(f"{name}: a sub-damping gradient residue of entry RMS up to {entry:.3g} moves it by up "
+                               f"to {ratio:.3g} of a step under {transform.name} (eps {eps})")
 
 
 def _rule(op, xs: Sequence[Stat], factor: float, sc: StepContext, ctx1, probe, layer) -> tuple[StepRule, Stat]:

@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.Programs.Measurable.ControlledSmoothing
-import TensorEngine.Proofs.Programs.Measurable.Controlled
 import TensorEngine.Proofs.VardimRate.BorelTails.Model
 
 noncomputable section

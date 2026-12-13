@@ -132,13 +132,11 @@ lemma bad_fraction_le {k n : ℕ} {δ : ℝ} (hδ : 0 < δ) (W : Draw M n) :
 
 lemma bad_fraction_rate (mode : Mode) {k : ℕ} {δ : ℝ} (hδ : 0 < δ) (h : P.frozenCv mode.rate k) :
     Conv mode.rate (fun n W => P.badRowFraction (k := k) δ W) 0 := by
-  intro ε hε
-  refine mode.rate_mono (fun n => measure_mono (fun W hW => ?_))
-    (h (ε * δ ^ 2) (by positivity))
-  change ε ≤ |P.badRowFraction (k := k) δ W - 0| at hW
-  rw [sub_zero, abs_of_nonneg (bad_fraction_nonneg P δ W)] at hW
-  have he := (le_div_iff₀ (sq_pos_of_pos hδ)).1 (hW.trans (bad_fraction_le P hδ W))
-  exact he.trans (by simp only [sub_zero]; exact le_abs_self _)
+  have hc := (h.comp mode.rateClosed (fun x => x / δ ^ 2)
+    (continuous_id.div_const _).continuousAt).congr_lim (zero_div _)
+  refine Rate.CvI.zero_of_abs_le mode.rateClosed hc fun n W => ?_
+  rw [abs_of_nonneg (bad_fraction_nonneg P δ W)]
+  exact bad_fraction_le P hδ W
 
 /-- Truncating the integrand, rather than the underlying rows, keeps the power
 average on the exceptional rows small. -/
@@ -213,14 +211,14 @@ lemma restricted_pow_rate {M p : ℕ} (mode : Mode)
   exact (avg_restrict_pow_le (s n W) (u n W) (hu n W) hR).trans_lt (by linarith)
 
 /-- Polynomial growth on the good coordinates and the square-error bound control the bad rows. -/
-lemma bad_rows_small_of_fraction (mode : Mode) (S : Set ℕ) {k q d : ℕ}
+lemma bad_rows_small (mode : Mode) (S : Set ℕ) {k q d : ℕ}
     (hq : q = 1 ∨ q = 2) (hstats : P.FrozenStats k)
     (hrow : P.frozenCv mode.rate k) (hmom : P.momBdd mode S k)
     (θ : ∀ n, Draw M n → Row d) (θ₀ : Row d)
     (hθ : ∀ j, Conv mode.rate (fun n W => θ n W j) (θ₀ j))
-    (f : Kernel k d) (hg : MixedGrowth S q f θ₀) {δ : ℝ} (hδ : 0 < δ)
-    (hfrac : Conv mode.rate (fun n W => P.badRowFraction (k := k) δ W) 0) :
+    (f : Kernel k d) (hg : MixedGrowth S q f θ₀) {δ : ℝ} (hδ : 0 < δ) :
     Conv mode.rate (fun n W => P.badRowError q δ W (θ n W) θ₀ f) 0 := by
+  have hfrac := bad_fraction_rate P mode hδ hrow
   have hq' : 0 < q := by rcases hq with h | h <;> omega
   obtain ⟨ρ, hρ, B, hB, p, hg⟩ := mixed_power_growth hq' hg
   let s (n : ℕ) (W : Draw M n) (i : Fin n) :=
@@ -243,9 +241,8 @@ lemma bad_rows_small_of_fraction (mode : Mode) (S : Set ℕ) {k q d : ℕ}
   have hAv (p : ℕ) : Conv mode.rate (Av p) 0 :=
     restricted_pow_rate mode s v (fun _ _ _ => by dsimp [v]; positivity) (hv (p + 1)) hfrac
   have hsum : Conv mode.rate (fun n W => Au n W + Av p n W + Av 2 n W + D n W) 0 := by
-    simpa only [add_zero] using mode.cv_add (mode.cv_add (mode.cv_add hAu (hAv p)) (hAv 2)) hrow
-  have hnorm : Conv mode.rate (fun n W => ‖θ n W - θ₀‖) ‖θ₀ - θ₀‖ :=
-    mode.cv_map_tuple θ θ₀ hθ _ ((continuous_id.sub continuous_const).norm.continuousAt)
+    simpa only [add_zero] using
+      ((hAu.add mode.rateClosed (hAv p)).add mode.rateClosed (hAv 2)).add mode.rateClosed hrow
   let C := (2 : ℝ) ^ (q - 1) * B * 3
   have hC : 0 ≤ C := by dsimp [C]; positivity
   have hpoint (n : ℕ) (W : Draw M n) (hθW : ‖θ n W - θ₀‖ ≤ ρ) :
@@ -307,40 +304,14 @@ lemma bad_rows_small_of_fraction (mode : Mode) (S : Set ℕ) {k q d : ℕ}
       (Finset.sum_le_sum (s := (Finset.univ : Finset (Fin n))) fun i _ => hh i) (Nat.cast_nonneg n)
     simpa only [Program.badRowError, s, Au, Av, D, z, avg, ← Finset.mul_sum,
       Finset.sum_add_distrib, mul_div_assoc, add_div] using he
-  intro ε hε
-  let η := ε / (C + 1)
-  have hη : 0 < η := by dsimp [η]; positivity
-  refine mode.rate_mono (fun n => ?_) (mode.rate_add (hnorm ρ hρ) (hsum η hη))
-  refine (measure_mono (t := {W | ρ ≤ |‖θ n W - θ₀‖ - ‖θ₀ - θ₀‖|} ∪
-      {W | η ≤ |Au n W + Av p n W + Av 2 n W + D n W - 0|}) ?_).trans (measure_union_le _ _)
-  intro W hW
-  by_contra hn
-  simp only [Set.mem_union, Set.mem_ofPred_eq, not_or, not_le, sub_self, norm_zero, sub_zero,
-    abs_of_nonneg (norm_nonneg _)] at hn
-  have hle := hpoint n W hn.1.le
-  have h0 : 0 ≤ P.badRowError q δ W (θ n W) θ₀ f := by
-    unfold Program.badRowError avg
-    exact div_nonneg (Finset.sum_nonneg fun i _ => by split_ifs <;> positivity) (Nat.cast_nonneg _)
-  change ε ≤ |P.badRowError q δ W (θ n W) θ₀ f - 0| at hW
-  rw [sub_zero, abs_of_nonneg h0] at hW
-  have he : (C + 1) * η = ε := by dsimp [η]; field_simp
-  have hh := (le_abs_self _).trans_lt hn.2
-  have hlt := mul_lt_mul_of_pos_left hh (show 0 < C + 1 by positivity)
-  have hZ : 0 ≤ Au n W + Av p n W + Av 2 n W + D n W := by
-    by_contra! hz
-    exact (not_le_of_gt (hε.trans_le hW))
-      (hle.trans (mul_nonpos_of_nonneg_of_nonpos hC hz.le))
-  exact (not_lt_of_ge (hW.trans (hle.trans (mul_le_mul_of_nonneg_right (by linarith) hZ))))
-    (hlt.trans_eq he)
-
-lemma bad_rows_small (mode : Mode) (S : Set ℕ) {k q d : ℕ}
-    (hq : q = 1 ∨ q = 2) (hstats : P.FrozenStats k)
-    (hrow : P.frozenCv mode.rate k) (hmom : P.momBdd mode S k)
-    (θ : ∀ n, Draw M n → Row d) (θ₀ : Row d)
-    (hθ : ∀ j, Conv mode.rate (fun n W => θ n W j) (θ₀ j))
-    (f : Kernel k d) (hg : MixedGrowth S q f θ₀) {δ : ℝ} (hδ : 0 < δ) :
-    Conv mode.rate (fun n W => P.badRowError q δ W (θ n W) θ₀ f) 0 := by
-  exact bad_rows_small_of_fraction P mode S hq hstats hrow hmom θ θ₀ hθ f hg hδ
-    (bad_fraction_rate P mode hδ hrow)
+  have hnorm := Rate.CvI.norm_pi mode.rateClosed hθ ρ hρ
+  have hc := (hsum.comp mode.rateClosed (fun t => C * t)
+    (continuous_const.mul continuous_id).continuousAt).congr_lim (mul_zero _)
+  refine Rate.CvI.of_dom mode.rateClosed hnorm hc fun n W hW => ?_
+  simp only [Set.mem_ofPred_eq, sub_zero, abs_of_nonneg (norm_nonneg _), not_le] at hW
+  have h0 : 0 ≤ P.badRowError q δ W (θ n W) θ₀ f :=
+    avg_nonneg fun _ => by split_ifs <;> positivity
+  rw [abs_of_nonneg h0]
+  exact hpoint n W hW.le
 
 end TensorEngine.Programs.RankFree

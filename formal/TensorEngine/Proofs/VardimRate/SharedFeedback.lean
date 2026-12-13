@@ -4,8 +4,6 @@
    is a class average of a jointly pseudo-Lipschitz test at the converging parameter μ
    (`TypicalAlong.tendsto_mv`), and the limits are those of the program frozen at α = `Spec.alpha 1`
    (`alpha_eq_integral`), so the centre is the ratio-free class-row limit (`vardim_shared_feedback_as`). -/
-import TensorEngine.Proofs.Programs.BPLikePlus.Yang
-import TensorEngine.Proofs.VardimPL.FeedbackContinuity
 import TensorEngine.Proofs.VardimPL.FeedbackWitness
 import TensorEngine.Proofs.VardimRate.Shared
 
