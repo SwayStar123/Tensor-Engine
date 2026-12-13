@@ -63,11 +63,13 @@ lemma sumAbs_second_moment (a : ℕ) :
 
 private def StdSpace (a : ℕ) := Fin a → ℝ
 
-private instance (a : ℕ) : MeasureSpace (StdSpace a) :=
-  { (inferInstanceAs (MeasurableSpace (Fin a → ℝ))) with volume := stdPi a }
+private instance (a : ℕ) : MeasureSpace (StdSpace a) where
+  toMeasurableSpace := (inferInstance : MeasurableSpace (Fin a → ℝ))
+  volume := stdPi a
 
-private instance (a : ℕ) : IsProbabilityMeasure (volume : Measure (StdSpace a)) :=
-  inferInstanceAs (IsProbabilityMeasure (stdPi a))
+private instance (a : ℕ) : IsProbabilityMeasure (volume : Measure (StdSpace a)) := by
+  change IsProbabilityMeasure (stdPi a)
+  infer_instance
 
 /-- The empirical mean of |g_i| deviates from E|G| by a constant multiple of 1/√a with probability bounded
     below, uniformly in a (Paley-Zygmund on the squared normalised deviation). -/
@@ -97,6 +99,51 @@ lemma meanAbs_anticonc : ∃ p c : ℝ, 0 < p ∧ 0 < c ∧ ∀ a : ℕ, 0 < a �
     simp_rw [this]
     rw [integral_const_mul, h]
     field_simp
+    exact hσ.symm
+  have hYfour : ∀ g : Fin a → ℝ, Y g ^ 2 = (a : ℝ) ^ 2 * |avg g - absMean| ^ (2 * 2) := fun g => by
+    simp only [Y]
+    rw [mul_pow, ← pow_mul, show 2 * 2 = 2 * 2 from rfl, pow_mul, sq_abs]
+  have hYint : Integrable (fun g => Y g ^ 2) (stdPi a) := by
+    simp_rw [hYfour]
+    exact hint4.const_mul _
+  have hY2 : MemLp Y 2 (stdPi a) := (memLp_two_iff_integrable_sq hYm.aestronglyMeasurable).2 hYint
+  have hY4 : ∫ g, Y g ^ 2 ∂(stdPi a) ≤ 256 * M := by
+    simp_rw [hYfour]
+    rw [integral_const_mul]
+    calc (a : ℝ) ^ 2 * ∫ g, |avg g - absMean| ^ (2 * 2) ∂(stdPi a)
+        ≤ (a : ℝ) ^ 2 * (((2 * (2 : ℕ) : ℝ) ^ (2 * 2) * M) / (a : ℝ) ^ 2) := by
+          gcongr
+          exact hbound4
+      _ = 256 * M := by
+          push_cast
+          field_simp
+          norm_num
+  have hYsq : σ2 ^ 2 ≤ ∫ g, Y g ^ 2 ∂(stdPi a) := by
+    have h1 := variance_eq_sub (μ := stdPi a) hY2
+    have h2 := variance_nonneg Y (stdPi a)
+    rw [h1] at h2
+    have h3 : ∫ g, Y g ∂(stdPi a) = σ2 := hYmean
+    simp only [Pi.pow_apply] at h2
+    rw [h3] at h2
+    linarith
+  have hpz := paley_zygmund_identity_holds (Y : StdSpace a → ℝ) (1 / 2) hYm.stronglyMeasurable hY2
+    (fun g => by positivity) (by change 0 < ∫ g, Y g ∂(stdPi a); rw [hYmean]; exact hσ0)
+    (by norm_num) (by norm_num)
+  change (1 - 1 / 2) ^ 2 * (∫ g, Y g ∂(stdPi a)) ^ 2 / (∫ g, Y g ^ 2 ∂(stdPi a)) ≤
+    (stdPi a {g | 1 / 2 * ∫ g, Y g ∂(stdPi a) ≤ Y g}).toReal at hpz
+  rw [hYmean] at hpz
+  have hν : 0 < ∫ g, Y g ^ 2 ∂(stdPi a) := lt_of_lt_of_le (by positivity) hYsq
+  have hlow : σ2 ^ 2 / (4 * (256 * M + 1)) ≤ (1 - 1 / 2) ^ 2 * σ2 ^ 2 / (∫ g, Y g ^ 2 ∂(stdPi a)) := by
+    rw [show (1 - 1 / 2 : ℝ) ^ 2 * σ2 ^ 2 = σ2 ^ 2 / 4 by ring, div_div]
+    exact div_le_div_of_nonneg_left (by positivity) hν (by nlinarith)
+  refine hlow.trans (hpz.trans (ENNReal.toReal_mono (measure_ne_top _ _) (measure_mono ?_)))
+  intro g hg
+  simp only [Set.mem_setOf_eq] at hg ⊢
+  have hle : σ2 / 2 / a ≤ (avg g - absMean) ^ 2 := by
+    rw [div_le_iff₀ ha']
+    simp only [Y] at hg
+    nlinarith
+  rw [← Real.sqrt_div' _ ha'.le |>.symm ▸ rfl]
   sorry
 
 end TensorEngine.WidthRegion
