@@ -8,6 +8,8 @@
    (`prefixInvariant_zero`). -/
 import TensorEngine.Proofs.Programs.Measurable.ACZero
 import TensorEngine.Proofs.Programs.Measurable.Design
+import TensorEngine.Proofs.Programs.Measurable.Moments
+import TensorEngine.Proofs.Programs.Rate.Defs
 
 open MeasureTheory ProbabilityTheory
 open scoped ENNReal
@@ -24,6 +26,11 @@ variable {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {σ : ℕ → ℝ} 
 /-- The deviation event {|winAvg_(r_z(o)) f(g_i) − E_μ_k f| ≥ ε} of the resampled program's rows at z. -/
 def devEvent (k : ℕ) (z : D.ι) (o : D.O) (f : (Fin k → ℝ) → ℝ) (ε : ℝ) : Set (Fin (D.N z) → Fin k → ℝ) :=
   {E | ε ≤ |winAvg (D.r z o) (fun i => f (GenX.resGen mat tr (D.X z) k E i)) - ∫ u, f u ∂(limLaw mat tr σ φ θ k)|}
+
+/-- Fixed-test calibration of every prefix on the original resampling space. -/
+def Design.polyRates : Prop :=
+  ∀ k (f : (Fin k → ℝ) → ℝ), Measurable f → PolyBounded f → ∀ o : D.O, D.Adm o f → ∀ ε : ℝ, 0 < ε →
+    Rate.FilterRate D.F D.m fun z => Limits.weightLaw (D.N z) k (devEvent D k z o f ε)
 
 /-- (5.1)–(5.2) at prefix length k: prefix events Ω_z, with P(Ω_zᶜ) = O(m_z⁻ˢ) for every s, on which the rows are
     restrictedly absolutely continuous w.r.t. μ_k. -/

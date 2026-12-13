@@ -5,13 +5,12 @@
    (class 𝒞, |f(u)| ≤ A e^{B‖u‖^β}, β < 2), and a Borel test ψ of the same class, P(|(1/n_c) Σ_i ψ(Z_i) − ℓ| ≥ ε)
    ≤ K (min n)⁻ˢ on every positive profile n, with ℓ = E ψ(Z_c), Z ~ N(0, Σ) the ratio-free Gaussian limit of TP1
    [L:3771] (`forward_rate_of_class`, instantiated by `vardim_borel_forward_rate` and
-   `vardim_controlled_forward_rate`); order s uses moments of order 4s + 4. Proof: the design of
-   `borel_class_rate` with P76 Theorems A/B's test classes (masked gates and tests stay in the class), centred by
+   `vardim_controlled_forward_rate`); order s uses moments of order 4s + 4. The active window rate is centred by
    `integral_limLaw_one_eq_realLimit`. Almost sure convergence follows on every coupling of a schedule with
    Σ_m (min n_m)⁻ˢ < ∞ for some s (`ae_tendsto_of_profileBound`); it is not claimed otherwise. -/
 import TensorEngine.Proofs.Programs.Measurable.CtrlClass
 import TensorEngine.Proofs.Programs.Measurable.PolyClass
-import TensorEngine.Proofs.VardimRate.BorelLimit
+import TensorEngine.Proofs.VardimRate.BorelWindow
 import TensorEngine.Proofs.VardimRate.Summability
 
 open MeasureTheory Filter
@@ -53,10 +52,15 @@ lemma rowGate_mem {Tc : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop} (h0 : 
 
 variable [Fintype C] [Nonempty C]
 
+/-- The two row-growth classes supported by the active-window induction. -/
+def ForwardGrowth (Tc : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop) : Prop :=
+  (∀ k f, Tc k f → PolyBounded f) ∨ (∀ k f, Tc k f → Controlled f)
+
 /-- **TP1's VarDim master theorem for a test class** closed under constants and coordinate selections, made a
     P76 test class by containing the gates: the class-c average of a Borel test in the class is within ε of TP1's
     ratio-free limit except with probability ≤ K (min n)⁻ˢ, every s, on every positive profile. -/
 theorem forward_rate_of_class (P : MeasProgram S T) (hf : S.Forward T) {Tc : (k : ℕ) → ((Fin k → ℝ) → ℝ) → Prop}
+    (hclass : ForwardGrowth Tc)
     (hT : (∀ k, Tc k (rowGate S T k)) → TestClass S.mat (fun _ => false) (fun _ => 1) (rowGate S T) 1 Tc)
     (h0 : ∀ k, Tc k fun _ => 0)
     (hc : ∀ {k m : ℕ} {f : (Fin m → ℝ) → ℝ}, Tc m f → ∀ r : (Fin k → ℝ) → Fin m → ℝ, (∀ u, ‖r u‖ ≤ ‖u‖) →
@@ -65,9 +69,16 @@ theorem forward_rate_of_class (P : MeasProgram S T) (hf : S.Forward T) {Tc : (k 
     (hψ : Tc T ψ) {ε : ℝ} (hε : 0 < ε) (s : ℕ) :
     ProfileBound s fun n => law S n {W | ε ≤ |empiricalAverage S n (execute S n W T) c ψ -
       S.realLimit (fun _ => 1) c ψ|} := by
-  have hT := hT (rowGate_mem S h0 hc hφ)
-  rw [← integral_limLaw_one_eq_realLimit S (fun k hk => (hf k hk).symm) P hT c hψm]
-  exact borel_class_rate S P hf hT c hψm (hc hψ _ (norm_classTest_arg_le S c)) hε s
+  have hG := rowGate_mem S h0 hc hφ
+  have ht := hc hψ _ (norm_classTest_arg_le S c)
+  rw [← integral_limLaw_one_eq_realLimit S (fun k hk => (hf k hk).symm) P (hT hG) c hψm]
+  obtain ⟨K, hK, h⟩ := vardimDesign_rate (tr := fun _ => false) (fun k hk => (hf k hk).symm) P
+    (σc := 1) (fun _ => one_pos) (allPositiveLimits S) c hψm
+    (Or.imp (fun h => ⟨fun a => h _ _ (hG a),h _ _ ht⟩)
+      (fun h => ⟨rfl,rfl,rfl,fun a => h _ _ (hG a),h _ _ ht⟩) hclass) hε s
+  refine ⟨K.toNNReal, fun n hn => ?_⟩
+  rw [ENNReal.coe_toNNReal hK, ← ENNReal.inv_pow, ← div_eq_mul_inv]
+  exact eventually_top.1 h ⟨n, hn⟩
 
 /-- **TP1's VarDim master theorem, Borel class 𝒫**: `forward_rate_of_class` for polynomially bounded gates and
     test. -/
@@ -76,7 +87,7 @@ theorem vardim_borel_forward_rate (P : MeasProgram S T) (hf : S.Forward T)
     (hψm : Measurable ψ) (hψ : PolyBounded ψ) {ε : ℝ} (hε : 0 < ε) (s : ℕ) :
     ProfileBound s fun n => law S n {W | ε ≤ |empiricalAverage S n (execute S n W T) c ψ -
       S.realLimit (fun _ => 1) c ψ|} :=
-  forward_rate_of_class S P hf (polyClass (measurable_rowGate S P)) (fun _ => PolyBounded.const 0)
+  forward_rate_of_class S P hf (Or.inl fun _ _ h => h) (polyClass (measurable_rowGate S P)) (fun _ => PolyBounded.const 0)
     (fun hf r hr => hf.comp r hr) hφ c hψm hψ hε s
 
 /-- **TP1's VarDim master theorem, Borel class 𝒞**: `forward_rate_of_class` for controlled gates and test
@@ -86,7 +97,7 @@ theorem vardim_controlled_forward_rate (P : MeasProgram S T) (hf : S.Forward T)
     (hψm : Measurable ψ) (hψ : Controlled ψ) {ε : ℝ} (hε : 0 < ε) (s : ℕ) :
     ProfileBound s fun n => law S n {W | ε ≤ |empiricalAverage S n (execute S n W T) c ψ -
       S.realLimit (fun _ => 1) c ψ|} :=
-  forward_rate_of_class S P hf (ctrlClass (fun _ _ _ => rfl) (measurable_rowGate S P))
+  forward_rate_of_class S P hf (Or.inr fun _ _ h => h) (ctrlClass (fun _ _ _ => rfl) (measurable_rowGate S P))
     (fun _ => controlled_const 0) (fun hf r hr => hf.comp r hr) hφ c hψm hψ hε s
 
 /-- **Borel class 𝒞 on a polynomial-ratio sub-lattice**: with one draw per profile with max n ≤ (min n)^D, under every

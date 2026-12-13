@@ -3873,6 +3873,7 @@ formal/TensorEngine/Proofs/VardimRate/BorelTails/Typical.lean
 formal/TensorEngine/Proofs/VardimRate/BorelTails/WeightedBudget.lean
 formal/TensorEngine/Proofs/VardimRate/BorelTails/WeightedTests.lean
 formal/TensorEngine/Proofs/VardimRate/BorelTails/WindowError.lean
+formal/TensorEngine/Proofs/VardimRate/BorelWindow.lean
 formal/TensorEngine/Proofs/VardimRate/BorelWitness.lean
 formal/TensorEngine/Proofs/VardimRate/Defs.lean
 formal/TensorEngine/Proofs/VardimRate/Empirical.lean

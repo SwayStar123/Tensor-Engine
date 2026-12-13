@@ -37,11 +37,12 @@ theorem vardim_borel_local_rate (P : MeasProgram S T)
       minimumRatios n ∈ U → law S n {W | ε ≤ |executedAverage S n c ψ W - S.realLimit ρ c ψ|}
         ≤ ENNReal.ofReal (K * (minDim n : ℝ) ^ (-(s : ℤ))) := by
   have hρ' (b : C) : 0 < normalise ρ b := div_pos (hρ b) (inf'_pos hρ)
+  have hg := rowGate_mem S (fun _ => PolyBounded.const 0) (fun hf r hr => hf.comp r hr) hφ
   have hT := polyClass (mat := S.mat) (tr := S.tr) (σ := fun a => localScale S (normalise ρ) (cls S.mat S.tr a))
     (θ := localTheta S S.tr (normalise ρ)) (measurable_rowGate S P)
-    (rowGate_mem S (fun _ => PolyBounded.const 0) (fun hf r hr => hf.comp r hr) hφ)
-  obtain ⟨K, hK, h⟩ := vardimDesign_rate (fun _ _ => rfl) P (fun c => (localScale_pos hρ' c).ne') (localLimits hρ')
-    hT c hψm (hψ.comp _ (norm_classTest_arg_le S c)) hε s
+    hg
+  obtain ⟨K, hK, h⟩ := vardimDesign_rate (fun _ _ => rfl) P (localScale_pos hρ') (localLimits hρ')
+    c hψm (.inl ⟨hg,hψ.comp _ (norm_classTest_arg_le S c)⟩) hε s
   rw [integral_limLaw_eq_realLimit S (fun _ _ => rfl) P hρ' hT c hψm, realLimit_normalise S hρ] at h
   obtain ⟨U, hU, hsub⟩ := mem_comap.1 h
   refine ⟨U, hU, K.toReal, ENNReal.toReal_nonneg, fun n hn hnU => (@hsub ⟨n, hn⟩ hnU).trans_eq ?_⟩
