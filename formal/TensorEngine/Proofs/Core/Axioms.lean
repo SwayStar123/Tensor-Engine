@@ -5,6 +5,7 @@ import TensorEngine.Proofs.Core.Coherence
 import TensorEngine.Proofs.Core.Gradient
 import TensorEngine.Proofs.Core.Lookup
 import TensorEngine.Proofs.Core.MomentActs
+import TensorEngine.Proofs.Core.NetsorSound
 import TensorEngine.Proofs.Core.Parity
 import TensorEngine.Proofs.Core.Prune
 import TensorEngine.Proofs.Core.ReadsMask
@@ -180,6 +181,13 @@ namespace TensorEngine.Core.Dependence
 #print axioms independent_draw
 
 end TensorEngine.Core.Dependence
+
+namespace TensorEngine.Core.Netsor
+
+#print axioms compile_sound
+#print axioms Prog.rows_converge
+
+end TensorEngine.Core.Netsor
 
 namespace TensorEngine.Core.Coherence
 

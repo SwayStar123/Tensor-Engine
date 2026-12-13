@@ -904,27 +904,26 @@ GIVEN_INPUT = Stated(
 
 GRAM_ACROSS_POSITIONS = Stated(
     "a shared input's Gram across positions",
-    "averages whose operands meet across positions through one graph input (`Dependence.across`) are read coherent, "
+    "Averages whose operands meet across positions through one graph input (`Dependence.across`) are read coherent, "
     "attained while that input's Gram across positions is Theta(1) in mean square: exact in rank through linear and "
     "per-position-scaled maps of a fixed-size input (one-hot ids: E[C_sr^2] = sum_v p_v^2, a constant; the delta "
-    "rule's bound, claims.DELTA_RULE_SHARED_PROJECTION), and through a nonlinear map an assumption on the data and "
-    "the kernel, E[K(x_s, x_r)^2] = Theta(1); a vanishing kernel leaves an upper bound. A score-value covariance "
-    "read (`Assumptions.across_overlaps`; p36, claims.attention_score_scale_moment) needs one normed input of fresh "
-    "i.i.d. Gaussian q, k, v maps, every op from it declared (`overlap`; P its Gram's inverse effective rank: through a "
-    "lookup max(pi, 1 / width), pi the ids' collision chance, 1 / vocab for uniform ids, any fixed law a constant at "
-    "a fixed vocab), "
-    "score variance lambda <= s_0, head_dim > 32 s_0 eventually (stated, not checked from exponents), and a stated "
-    "value_independence beta; it holds along a ray, exponents only (at Theta(1) scores, zeta = 0, no unit-scaling "
-    "constant comes from m + lambda P: it needs p36's integral (6)), the crossover (the values' common part against "
-    "var(scores) P) at a constant the theory leaves undetermined. An average whose init moment carries the meeting "
-    "or its terms' shared position mean (`Dependence.across_moment`: attend, pool; a mean only from inputs whose law "
-    "gives rho, ids and position indices) reads E|o|^2 = |v|^2 ((1 - rho) E sum_s p_s^2 + rho E M^2), rho the "
-    "values' mean correlation across positions and M the row mass: exact for exchangeable positions and weights "
+    "rule's bound, claims.DELTA_RULE_SHARED_PROJECTION), and through a nonlinear map an assumption on the data and the "
+    "kernel, E[K(x_s, x_r)^2] = Theta(1); a vanishing kernel leaves an upper bound. A score-value covariance read "
+    "(`Assumptions.across_overlaps`; claims.attention_score_scale_moment) needs one normed input of fresh i.i.d. "
+    "Gaussian q, k, v maps, every op from it declared (`overlap`; P its Gram's inverse effective rank: through a "
+    "lookup max(pi, 1 / width), pi the ids' collision chance, 1 / vocab for uniform ids, any fixed law a constant at a "
+    "fixed vocab), score variance lambda <= s_0, head_dim > 32 s_0 eventually (stated, not checked from exponents), "
+    "and a stated value_independence beta; it holds along a ray, exponents only (at Theta(1) scores, zeta = 0, no "
+    "unit-scaling constant comes from m + lambda P: it needs a further integral), the crossover (the values' common "
+    "part against var(scores) P) at a constant the theory leaves undetermined. An average whose init moment carries "
+    "the meeting or its terms' shared position mean (`Dependence.across_moment`: attend, pool; a mean only from inputs "
+    "whose law gives rho, ids and position indices) reads E|o|^2 = |v|^2 ((1 - rho) E sum_s p_s^2 + rho E M^2), rho "
+    "the values' mean correlation across positions and M the row mass: exact for exchangeable positions and weights "
     "independent of the values' Gram (`softmax.SCORE_ROWS`); repeated ids repeat their scores, which that law drops, "
     "and it omits the score-value covariance. A keymask hiding a self-contraction's diagonal "
-    "(`keymask.hidden_diagonal`) reads its P from the maps' input (Theta(1) for a dense Gram, max(pi, 1 / width) "
-    "for ids), resting on fresh maps (`linear.overlap_carry`) whose entries are zero-mean, uncorrelated and of equal "
-    "variance, a lookup's i.i.d. of fixed kurtosis (not an orthogonal table)",
+    "(`keymask.hidden_diagonal`) reads its P from the maps' input (Theta(1) for a dense Gram, max(pi, 1 / width) for "
+    "ids), resting on fresh maps (`linear.overlap_carry`) whose entries are zero-mean, uncorrelated and of equal "
+    "variance, a lookup's i.i.d. of fixed kurtosis (not an orthogonal table).",
     consequence=("keymask_hidden_diagonal",))
 
 UNCORRELATED_COORDINATES = Stated(
@@ -938,8 +937,8 @@ UNCORRELATED_COORDINATES = Stated(
 
 def noncancelling(found: list[Correlated]) -> Stated:
     """NONCANCELLING for the ops ``found`` whose exponents it covers."""
-    ops = ", ".join(dict.fromkeys(c.op for c in found if not c.derived or c.growing))
-    return replace(NONCANCELLING, statement=f"{ops}: {NONCANCELLING.statement}")
+    ops = tuple(dict.fromkeys(c.op for c in found if not c.derived or c.growing))
+    return replace(NONCANCELLING, at=ops)
 
 
 @dataclass(frozen=True)
@@ -1039,7 +1038,7 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
             met = met_sources(a, b, la, lb)
             through_norm = sorted(set(met_sources(a, b, lineages[a.name], lineages[b.name])) - set(met))
             if through_norm:
-                given.append(f"{op.output.name} ({_names(through_norm)})")
+                given.append((op.output.name, _names(through_norm)))
             coupled = sorted(name for name in la.keys() & lb.keys() if any(p.coupled for p in la[name] | lb[name]))
             unknown = sorted(prov.undetermined)
             if met or coupled or unknown:
@@ -1090,7 +1089,7 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                 record(f"reads {a.name} and {b.name} as uncorrelated across positions at init, but both read "
                        f"{_names(shared)}: the products of their covariances across positions do not cancel", shared,
                        across=True, overlap=overlap(op), **across)
-            gram.append(op.output.name)
+            gram.append((op.output.name, None))
         means = tuple(op.inputs[i] for i in dependence.means)
         read_coherent = any(c.op == op.output.name and c.growing for c in found)   # one coherent record per average
         if (growing and means and not read_coherent and op.output.name not in prov.zeros     # 0 shares no mean
@@ -1102,7 +1101,7 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
             carried = dependence.across_moment and bool(fed) and all(t.encoding in LAW_RHO for t in fed)
             record(f"reads its averaged terms ({', '.join(t.name for t in means)}) as uncorrelated across positions at "
                    f"init, but {shares}", mean[1], law_mean=carried)
-            gram += [op.output.name] * carried
+            gram += [(op.output.name, None)] * carried
         for i, axis in dependence.along:   # a deterministic input has no lineage: only an unsettled sweep records it
             t = op.inputs[i]
             dim = t.dims[axis]
@@ -1130,7 +1129,7 @@ def _correlated_operands(graph: Graph, init: dict) -> tuple[list[Correlated], tu
                 stated.append(FINITE_PRODUCT_MOMENTS)
             else:
                 shared = _names(repeated or mean[1]) or "a shared mean"
-                rotated.append(f"{op.output.name} ({t.name} along {dim.name}: {shared})")
+                rotated.append((op.output.name, f"{t.name} along {dim.name}: {shared}"))
         for i in dependence.layers:
             t = op.inputs[i]
             repeated = sorted(prov.writes.get(graph.stream_of(t).name, {}).keys() | prov.undetermined)
@@ -1179,9 +1178,9 @@ def coherent_averages(graph: Graph) -> tuple[str, ...]:
 
 UNDECIDED_SUMS = Stated(
     "undecided init sums",
-    "a growing sum whose init coherence an op's rules read and nothing decides (`provenance.undecided_sums`) is read "
+    "A growing sum whose init coherence an op's rules read and nothing decides (`provenance.undecided_sums`) is read "
     "coherent (LLN), the Cauchy-Schwarz upper bound: a CLT reading needs its terms pairwise orthogonal, which nothing "
-    "derived. Attained only while its terms share a mean of their own size")
+    "derived. Attained only while its terms share a mean of their own size.")
 
 
 def undecided_sums(graph: Graph) -> dict[str, tuple[str, ...]]:
@@ -1246,17 +1245,23 @@ def coherent_reads(graph: Graph) -> tuple[tuple[Tensor, tuple[str, ...]], ...]:
     return tuple((graph.tensors[name], dims) for name, dims in named.items())
 
 
-def stated_for(stated: Stated, labels) -> Stated:
-    """``stated`` for the ops (and what they read) ``labels`` name, each once."""
-    return replace(stated, statement=f"{', '.join(dict.fromkeys(labels))}: {stated.statement}")
+def stated_for(stated: Stated, sites) -> Stated:
+    """``stated`` at the ops ``sites`` name, each a (name, reason or None) pair, each once."""
+    sites = tuple(dict.fromkeys(sites))
+    return replace(stated, at=tuple(dict.fromkeys(name for name, _ in sites)),
+                   reasons=tuple(f"{name}: {why}" for name, why in sites if why is not None))
 
 
 def coherence_disagreements(graph: Graph, init_coherent: tuple[tuple[Tensor, tuple[str, ...]], ...] | None = None
                              ) -> list[Contraction]:
     """Growing contractions whose derived init coherence differs from the engine's per-dim override."""
     from .assumptions import Assumptions
-    from .rules import coherent_dims
+    from .rules import canonical_coherence_dims, coherent_dims
 
+    if init_coherent is not None:       # as `solve.resolve_assumptions` would canonicalise them
+        init_coherent = tuple((output, canonical_coherence_dims(graph.tensors[output.name].producer, dims))
+                              for output, dims in init_coherent if output.name in graph.tensors
+                              and graph.tensors[output.name].producer is not None)
     assumptions = Assumptions(init_coherent=init_coherent)
     out = []
     for c in init_coherence(graph):
@@ -2336,8 +2341,9 @@ def coherent_copies_stated(c: CopySum) -> Stated:
     """A coherent reading of a sum over copies not derived identical (an expand's, `Assumptions.init_coherent`; a use's
     members'): an upper bound on it, derived so (``bound``) or given."""
     why = c.bound or "given; derived a sum of mean-zero copies at init (each odd in its own draw)"
-    return Stated(f"coherent copies at {c.site}", f"the sum over the copies at {c.site} is read coherent at either "
-                  f"gradient scale, an upper bound ({why}): where it is smaller, {BOUND_ERRS}")
+    return Stated("coherent copies", "The sum over the copies is read coherent at either gradient "
+                  f"scale, an upper bound: where it is smaller, {BOUND_ERRS}.", at=(c.site,),
+                  reasons=(f"{c.site}: {why}",))
 
 
 def _reach(graph: Graph, t: Tensor) -> set[str]:

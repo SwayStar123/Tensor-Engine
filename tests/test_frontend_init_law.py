@@ -66,8 +66,8 @@ def test_init_keeps_the_module_tensor_at_base_scale(setup):
     assert not torch.equal(model.lin.weight, base.lin.weight)       # redrawn
     kept = next(s for s in stated if s.name == "module init kept")
     redrawn = next(s for s in stated if s.name == "module init redrawn")
-    assert kept.statement.startswith("log_bias, shift, slopes: ")
-    assert redrawn.statement.startswith("lin.bias, lin.weight: ")
+    assert kept.at == ("log_bias", "shift", "slopes")
+    assert redrawn.at == ("lin.bias", "lin.weight")
 
 
 def test_init_rescales_the_module_tensor_to_the_rules_rms(setup):

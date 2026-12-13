@@ -1846,7 +1846,7 @@ def product_sum(what: str, term: Scale, op: Op, d: Derivation, assumes: tuple[St
 
 
 # how an `eps_moment`'s base value bounds the quantity's: it is the value, the quantity is at most it, at least it;
-# `UNIT`: not derived, read at 1 (a crossover's magnitude, `crossover.UNIT_CROSSOVER_CONSTANT`: it proves no side)
+# `UNIT`: not derived, read at 1 (a crossover's magnitude, `crossover.Crossover.unit_constant`: it proves no side)
 EXACT, AT_MOST, AT_LEAST, UNIT = "exact", "at most", "at least", "unit"
 PREMISED = "premised"       # a lower bound under its premises only (`Base.lower`): no unconditional side
 
