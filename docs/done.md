@@ -2721,3 +2721,9 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   bound graph at x* into a NETSOR program (square Gaussian/zero-init layers, relu/tanh/silu, μP gauges; refuses the
   rest). `compile_sound` ties every op, the loss inputs and every gradient row to `Ops/`; `rows_converge` gives each
   row's limit under `pivots` and no relu kink. Not yet read by the checker.
+- **Activation moments certified by the core (2026-12-13, R10 stage 2).** `constants.act_moment`, `act_abs`, the
+  derivative moments and kurtosis now read the verified `quad` enclosure (relative check at 1e-4; kurtosis from inputs
+  at 1e-4/4) instead of uncertified float Gauss-Legendre, which is deleted with its accuracy tests. `Core/Gauss` grows
+  through exp(−u²), 1/√·, abs and sign, so gelu′, sqrt_softplus′ and bounded_decay′ certify; a derivative through the
+  sign of a varying slot raises `NoWeakDerivative` (it had read as zero) and Hermite totals stop there. The quad table,
+  stale since #754 so every request ran live, is regenerated. Derivation goldens byte-identical.

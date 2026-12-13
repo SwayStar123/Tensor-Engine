@@ -276,7 +276,8 @@ class Check:
     bound: Bound | None = None      # the side on which the engine's exponent is only a bound (`bounds`)
     floor: float | None = None      # an upper bound's attained part's slope (`Bound.floor`): gated from below
     expected: Deviation | None = None
-    stated: tuple[Stated, ...] = ()     # the assumptions of the derivation compared (`Derivation.stated`)
+    # the premises of the derivation compared (`Derivation.stated`); its conventions are no premise and not listed
+    stated: tuple[Stated, ...] = ()
     undetermined: str | None = None     # why the derivation has no exponent over the range (engine NaN); never passes
     unresolved: frozenset[Unresolved] = frozenset()     # an undetermined row's coverage lost (measured, not read)
     refuted: str | None = None      # a stated premise its executed run refutes (`aligned_rows`): it fails
@@ -2192,7 +2193,7 @@ def held_reading(d: Derivation, scales: Mapping | None = None) -> Derivation:
         held = (evaluate_resolved(d.graph, d.scales, assumptions, d.evaluated_factors) if scales is None else
                 reading(d, scales))
         free = evaluate_resolved(d.graph, d.scales, d.assumptions, d.evaluated_factors)
-    dropped = set(free.stated) - set(held.stated)
+    dropped = set(free.stated + free.conventions) - set(held.stated + held.conventions)
 
     def changes(field: str) -> dict:
         """``d``'s rows of ``field``, its change rows' evaluated part replaced by the held evaluation's (what derive
@@ -2206,7 +2207,9 @@ def held_reading(d: Derivation, scales: Mapping | None = None) -> Derivation:
                    unattained_delta=held.unattained_delta, own=held.own,
                    streams=held.streams, unsound=changes("unsound"), crossovers=changes("crossovers"),
                    stated=tuple(s for s in d.stated if s not in dropped)
-                   + tuple(s for s in held.stated if s not in d.stated), reach={},
+                   + tuple(s for s in held.stated if s not in d.stated),
+                   conventions=tuple(s for s in d.conventions if s not in dropped)
+                   + tuple(s for s in held.conventions if s not in d.conventions), reach={},
                    scales=d.scales if scales is None else scales)
 
 

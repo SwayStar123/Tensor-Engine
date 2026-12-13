@@ -919,7 +919,7 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
             raise UnsupportedFirstStepError(
                 self.kind, op, f"{name}: its rows' mean square carries per-use factors (`Stat.gated`) and varies per "
                 "use, so the step is an expectation over the per-use latent, with no closed form or certified "
-                "enclosure derived (todo O17(f))")
+                "enclosure derived")
         def floor(atom):
             return 0.0 if kind == "layer" else atom.floor       # centring removes a constant row
 
