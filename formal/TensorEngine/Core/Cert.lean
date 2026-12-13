@@ -500,13 +500,21 @@ def solvePremises (c : Cert) (rs : List Replay) : List String :=
   (members.flatMap (·.assumed) ++ scalePremises c rs (members.flatMap (·.roots)) ++
     divisorPremises (lowerCall c) c rs).eraseDups
 
-/-- The claims coefficient `k`'s rows read (those its steps' duals weigh) and the stated premises they rest on. -/
+/-- The disjunctions a proof may split on (`splits`). -/
+def splitsOf (c : Cert) (rs : List Replay) : List (List Row) := splits (fun _ => lazyOf c rs (exacts c)) c rs
+
+/-- The claims coefficient `k`'s rows read (those its steps' duals weigh and the disjunctions its proofs split on) and
+the stated premises they rest on. -/
 def readsOf (c : Cert) (rs : List Replay) (solve : List String) (k : Nat) : List String × List String × Bool :=
-  let rows := (closure c.lp k).flatMap fun j => ((c.lp.steps[j]?).map fun s => s.dual.filterMap fun (i, y) =>
-    if y != 0 then some i else Option.none).getD []
+  let ds := splitsOf c rs
+  let steps := closure c ds k
+  let rows := steps.flatMap (c.stepRows ds)
   let read := rows.filterMap fun i => match c.lp.rows[i]?, c.whys[i]? with
     | some r, some w => (checkRow c rs r w).toOption
     | _, _ => Option.none
+  let unions := (steps.flatMap fun j => (c.proofAt j).elim [] (·.used (ds.length + 2))).eraseDups.filterMap
+    fun d => ((matched (fun _ => lazyOf c rs (exacts c)) c rs).getD d Option.none).map (·.2)
+  let read := read ++ unions
   ((read.flatMap (·.1)).eraseDups, (solve ++ read.flatMap (·.2.1)).eraseDups, read.all (·.2.2))
 
 end TensorEngine.Core.Cert

@@ -505,12 +505,13 @@ theorem accepts_strict {c : Cert} (h : c.whatIf = []) (family : String) :
 
 /-- What the two LP checks establish with `pins` held at the reported point. -/
 def Certified (c : Cert) (k : Nat) (pins : List Nat) : Prop :=
-    let lp := sub c (masked c.lp.rows (errors c)) k
+    let ds := splitsOf c (replays c)
+    let lp := sub c ds (masked c.lp.rows (errors c)) k
     (∃ t, c.lp.steps[k]? = some t ∧ t.target ∈ lp.order) ∧
     ∃ rows : List (String × Row), required c (replays c) = .ok rows ∧ Imposed c (replays c) (rows.map (·.2)) ∧
       Desired c (replays c) (rows.map (·.2)) ∧ Rebuilt c (replays c) (rows.map (·.2)) ∧
-      LexMax (c.lp.rows ++ rows.map (·.2)) pins lp.order (fun i => ((c.lp.at i : ℚ) : ℝ)) ∧
-      LexMax lp.rows pins lp.order (fun i => ((c.lp.at i : ℚ) : ℝ)) ∧
+      LexMaxU ds (c.lp.rows ++ rows.map (·.2)) pins lp.order (fun i => ((c.lp.at i : ℚ) : ℝ)) ∧
+      LexMaxU ds lp.rows pins lp.order (fun i => ((c.lp.at i : ℚ) : ℝ)) ∧
       ∀ (i : Nat) (r : Row), lp.rows[i]? = some r → r = ⟨[], 0⟩ ∨
         (c.lp.rows[i]? = some r ∧ ∃ w, c.whys[i]? = some w ∧ rowError c (replays c) r w = none)
 
@@ -522,15 +523,16 @@ def Certified (c : Cert) (k : Nat) (pins : List Nat) : Prop :=
     refusals, decided reads and call fields of the families it accepts are taken as given unchecked: a what-if, never
     a verdict. -/
 theorem certified (c : Cert) (k : Nat) {why : Nat → Option Rejection}
-    (h : verdict c (errors c) (unmet c) why k = none) :
-    (∀ p ∈ pinReads c k, why p = none) ∧ Certified c k (pinReads c k) := by
-  obtain ⟨hall, hmask, hunmet, hp, ht⟩ := verdict_none_lexMax c (errors c) (unmet c) k h
+    (h : verdict c (splitsOf c (replays c)) (errors c) (unmet c) why k = none) :
+    (∀ p ∈ pinReads c (splitsOf c (replays c)) k, why p = none) ∧
+      Certified c k (pinReads c (splitsOf c (replays c)) k) := by
+  obtain ⟨hall, hmask, hunmet, hp, ht⟩ := verdict_none_lexMax c (splitsOf c (replays c)) (errors c) (unmet c) k h
   refine ⟨hp, ?_⟩
   unfold Certified
   intro lp
   obtain ⟨rows, hreq, hfeas⟩ := unmet_none c hunmet
   obtain ⟨himp, hdes, hreb⟩ := imposed c (replays c) rows (required_ok c (replays c) rows hreq)
-  refine ⟨ht, rows, hreq, himp, hdes, hreb, lexMax_append _ _ _ _ _ hall hfeas, hmask, fun i r hr => ?_⟩
+  refine ⟨ht, rows, hreq, himp, hdes, hreb, lexMaxU_append _ _ _ _ _ _ hall hfeas, hmask, fun i r hr => ?_⟩
   rcases masked_row c.lp.rows (errors c) i r hr with h0 | ⟨hr', he⟩
   · exact Or.inl h0
   · obtain ⟨r', w, hr'', hw, hok⟩ := errors_none c i he
@@ -573,13 +575,78 @@ theorem imposed_holds {c : Cert} {rs : List Replay} {rows : List Row} (hstrict :
   · obtain ⟨r, hr, hr'⟩ := (hd hn j g hg hs).2 ls hl hu l hmem alts ha hne
     exact ⟨r, hr, fun t ht => hf t (hr' t ht)⟩
 
+/-- A covered op's every choice is covered. -/
+theorem lazyCovers_covered {c : Cert} {rs : List Replay} {j : Nat} {g : GOp} {l : Lazy} {ls : List Lazy}
+    {read : Read} (h : lazyCovers c rs j g l ls = .ok read) : ∀ l ∈ ls, uncovered c rs g l = none := by
+  simp only [lazyCovers, bind, Except.bind] at h
+  split at h
+  · cases h
+  · rename_i hu
+    exact List.findSome?_eq_none_iff.mp (Option.eq_none_iff_forall_ne_some.mpr hu)
+
+/-- In the strict check, a point meeting the recipe meets some alternative of every disjunction a proof may split on:
+    the valid row, or a rebuilt non-laziness disjunction (the first row of the alternative the recipe's choice
+    holds). -/
+theorem splits_disjOk {c : Cert} {rs : List Replay} {s y : ℕ → ℝ} (hstrict : c.whatIf = [])
+    (hy : Holds c rs s y) : DisjOk (splitsOf c rs) y := by
+  intro d hd
+  obtain ⟨m, hm, rfl⟩ := List.mem_map.mp hd
+  cases m with
+  | none => exact ⟨⟨[], 0⟩, by simp, by simp [evalR]⟩
+  | some m =>
+    obtain ⟨e, read⟩ := m
+    obtain ⟨d', -, hfind⟩ := List.mem_map.mp hm
+    have hmem := List.mem_of_find?_eq_some hfind
+    simp only [Option.elim]
+    unfold unions at hmem
+    split at hmem
+    · simp at hmem
+    · rename_i hn
+      have hn' : "non_lazy" ∈ (Protocol.str c.assume "ds" "-").splitOn "|" := by
+        simpa using hn
+      obtain ⟨j, -, hj⟩ := List.mem_flatMap.mp hmem
+      cases hg : c.ops[j]? with
+      | none => simp [hg] at hj
+      | some g =>
+        simp only [hg] at hj
+        by_cases hs : g.stream.isNone = true
+        · simp only [hs, if_true] at hj
+          cases hls : lazyOf c rs (exacts c) j g with
+          | error _ => simp [hls] at hj
+          | ok ls =>
+            simp only [hls] at hj
+            obtain ⟨l, hl, hl2⟩ := List.mem_flatMap.mp hj
+            cases hcov : lazyCovers c rs j g l ls with
+            | error err =>
+              simp only [hcov, (accepts_strict hstrict err.family).1] at hl2
+              simp at hl2
+            | ok rd =>
+              simp only [hcov] at hl2
+              obtain ⟨o, ho, hoe⟩ := List.mem_filterMap.mp hl2
+              cases o with
+              | none => simp at hoe
+              | some alts =>
+                by_cases hemp : alts.isEmpty = true
+                · simp [hemp] at hoe
+                · simp only [hemp, Bool.false_eq_true, if_false, Option.some.injEq, Prod.mk.injEq] at hoe
+                  obtain ⟨rfl, -⟩ := hoe
+                  have hne : alts ≠ [] := by simpa using hemp
+                  obtain ⟨choice, hc, hall'⟩ := (show Satisfies (lowerCall c) (fun _ => lazyOf c rs (exacts c)) c rs s y
+                    from hy).desired hn' j g ls hg hs hls (lazyCovers_covered hcov) l hl alts ho hne
+                  refine ⟨choice.headD ⟨[], 0⟩, List.mem_map.mpr ⟨choice, hc, rfl⟩, ?_⟩
+                  cases choice with
+                  | nil => simp [evalR]
+                  | cons t ts => exact hall' t (by simp)
+        · simp [hs] at hj
+
 /-- Strict check only. No competitor at any capped divisor scales improves the target while preserving
     its closure's earlier targets and pins. The solved point meets the recipe at its own scales. `exactPoint` defaults
     unavailable scales to 0; `entry_scales` shows every divisor read by a checked entry is available. -/
 theorem certified_maximal (c : Cert) (k : ℕ) {step : Step} (hk : c.lp.steps[k]? = some step)
-    {why : Nat → Option Rejection} (h : verdict c (errors c) (unmet c) why k = none) (hstrict : c.whatIf = []) :
+    {why : Nat → Option Rejection} (h : verdict c (splitsOf c (replays c)) (errors c) (unmet c) why k = none)
+    (hstrict : c.whatIf = []) :
     let rs := replays c
-    let lp := sub c (masked c.lp.rows (errors c)) k
+    let lp := sub c (splitsOf c rs) (masked c.lp.rows (errors c)) k
     Holds c rs (exactPoint c (scales c rs)) (solved c) ∧ CappedScales c (exactPoint c (scales c rs)) ∧
       ∀ s y, CappedScales c s → Holds c rs s y →
         (∀ j ∈ lp.pins ++ lp.order.take (lp.order.idxOf step.target), y j = solved c j) →
@@ -597,7 +664,7 @@ theorem certified_maximal (c : Cert) (k : ℕ) {step : Step} (hk : c.lp.steps[k]
     · exact justified_holds hs hy hw hstrict
   have eq := Option.some.inj (ht.symm.trans hk)
   subst t
-  have hb := hmax.2 _ (List.idxOf_lt_length_of_mem hm) y feasible hfix
+  have hb := hmax.2 _ (List.idxOf_lt_length_of_mem hm) y feasible (splits_disjOk hstrict hy) hfix
   simpa only [List.getElem_idxOf] using! hb
 
 end TensorEngine.Core.Cert

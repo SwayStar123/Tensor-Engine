@@ -9,8 +9,9 @@ open TensorEngine.Rules
 def settle (prior : List Solved) (c : Cert) : Solved :=
   let errs := errors c
   let recipe := unmet c
-  let steps := c.lp.steps.zipIdx.map fun (s, n) => (s.target, verdict c errs recipe (pinWhy prior c) n)
-  ⟨c, errs, steps, c.lp.pins.map fun i => (i, justify prior c i)⟩
+  let ds := splitsOf c (replays c)
+  let steps := c.lp.steps.zipIdx.map fun (s, n) => (s.target, verdict c ds errs recipe (pinWhy prior c) n)
+  ⟨c, ds, errs, steps, c.lp.pins.map fun i => (i, justify prior c i)⟩
 
 def chain (cs : List Cert) : List Solved :=
   cs.foldl (fun prior c => prior ++ [settle prior c]) []

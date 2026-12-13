@@ -34,6 +34,7 @@ from .primitives.base import PARAM, backward_cuts, sign_symmetric_draw, unknown_
 from .provenance import local_sources
 from .roles import blocks, stream_maps
 from .rulecheck_fields import Along, assumption_fields, deviations, mono, monos, op_fields, param_fields, token, untoken
+from .uniqueness import Space
 
 UNAVAILABLE = "uncertified (core unavailable)"
 BOUND = ("op ", "stream ", "var ", "axis ", "assume ", "xf ", "order ", "pin ", "given ", "stated ", "decided ")
@@ -238,10 +239,8 @@ def _whys(lex: sc.LexSolve, cert, build, calls: dict[Call, int]) -> list[str]:
         else:
             whys.append("none unemitted " + token(f"no rule emitted it: {reason}"))
     plain = [(d, level) for d, level in zip(lex.desiderata, cert.levels) if len(d.alternatives) == 1]
-    for k, reason in enumerate(cert.whys[len(rows):]):
-        if k >= len(plain):
-            whys.append("none union " + token(f"{reason}: a union piece, its uniqueness not in the certificate"))
-        elif plain[k][1] != 0:
+    for k, reason in enumerate(cert.whys[len(rows):cert.base_row_count]):
+        if plain[k][1] != 0:
             whys.append("none relaxed " + token(f"desideratum relaxed by {plain[k][1]}: {reason}"))
         else:
             whys.append(f"desideratum {plain[k][0].family}")
@@ -338,16 +337,47 @@ def emit(run: Callable) -> tuple[object, list[Emitted]]:
         premises = list(stated)
         premises += [f"decided {token(name)} {token(why)}" for name, why in decided]
         bound = digest(lines + pins + premises)
-        lines += [f"row {b} {_form(form)}" for form, b in cert.rows]
+        lines += [f"row {b} {_form(form)}" for form, b in cert.rows[:cert.base_row_count]]
         lines += pins
         lines.append("point " + " ".join(str(q) for q in cert.point))
         tail = [f"call {ops[id(call.op)]} {call.direction} {_fields(call, enc)}" for call in calls]
         tail += [f"why {w}" for w in _whys(lex, cert, build, calls)]
         solution = {i: lex.solution[lex.variables[i]] for i in cert.pins + cert.order}
 
-        text = "\n".join(lines + [f"step {t} {_form(y)}" for t, y in cert.steps] + tail + premises)
+        steps, proofs = _bounds(cert)
+        disjunctions = [f"disj {'|'.join(f'{b}@{_form(form)}' for form, b in alternatives)}"
+                        for alternatives in cert.disjunctions]
+        text = "\n".join(lines + [f"step {t} {_form(y)}" for t, y in steps] + disjunctions + proofs + tail + premises)
         out.append(Emitted(text, list(lex.variables), bound, solution))
     return derivation, redual(out)
+
+
+def _proof_tokens(proof) -> list[str]:
+    """A bound proof (`solver_certificates.Proof`) in prefix order, as `Core/CertData.lean`'s `proofP` reads it."""
+    if proof[0] != "split":
+        return ["L" if proof[0] == "leaf" else "E", _form(proof[1])]
+    return ["S", str(proof[1]), str(len(proof[2])), *(t for child in proof[2] for t in _proof_tokens(child))]
+
+
+def _bounds(cert) -> tuple[list, list[str]]:
+    """Each step's duals over the base rows, else (where its dual weighs a selected alternative's row) its bound over
+    the union the desiderata make (`uniqueness.Space`): a leaf is its duals, a case split is the step with no duals and
+    its proof's line."""
+    base = cert.base_row_count
+    space = None
+    steps, proofs = [], []
+    for k, (target, dual) in enumerate(cert.steps):
+        if all(r < base for r in dual):
+            steps.append((target, dual))
+            continue
+        space = space or Space(cert)
+        proof = space.prove({target: Fraction(1)}, tuple(cert.order[:k]))
+        if proof[0] == "leaf":
+            steps.append((target, proof[1]))
+        else:
+            steps.append((target, {}))
+            proofs.append(f"proof {k} " + " ".join(_proof_tokens(proof)))
+    return steps, proofs
 
 
 def entries(text: str) -> dict[int, Fraction]:
@@ -383,13 +413,19 @@ def _redual(emitted: Emitted, report: Report) -> Emitted:
     kept = [rows[r] for r in keep]
     poly = Polyhedron(kept, len(emitted.variables))
     accepted = {i: q for i, q in emitted.solution.items() if emitted.variables[i] in report.justified}
+    proved = {int(line.split()[1]) for line in lines if line.startswith("proof ")}
     out = []
+    step = -1
     for line in lines:
         if not line.startswith("step "):
             out.append(line)
             continue
+        step += 1
         _, target, form = line.split()
         t = int(target)
+        if step in proved:
+            out.append(line)
+            continue
         try:
             z = sc.exact_dual(poly, accepted, {t: Fraction(1)})
         except Inexact:

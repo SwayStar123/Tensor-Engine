@@ -39,8 +39,8 @@ theorem chain_sound {cs : List Cert} {k i : Nat} {s : Solved}
     (hs : (chain cs)[k]? = some s) (hi : i ∈ s.settled) :
     cs[k]? = some s.cert ∧ (Given s.cert i ∨ Product ((chain cs).take k) s.cert i ∨
       ∃ n pins, (∃ t, s.cert.lp.steps[n]? = some t ∧ t.target = i ∧
-        i ∈ (sub s.cert (masked s.cert.lp.rows (errors s.cert)) n).order) ∧
-        pins = pinReads s.cert n ∧ pins ⊆ s.cert.lp.pins ∧
+        i ∈ (sub s.cert (splitsOf s.cert (replays s.cert)) (masked s.cert.lp.rows (errors s.cert)) n).order) ∧
+        pins = pinReads s.cert (splitsOf s.cert (replays s.cert)) n ∧ pins ⊆ s.cert.lp.pins ∧
         (∀ p ∈ pins, Given s.cert p ∨ Product ((chain cs).take k) s.cert p) ∧ Certified s.cert n pins) := by
   obtain ⟨c, hc, rfl⟩ := chain_at hs
   refine ⟨hc, ?_⟩
@@ -48,12 +48,12 @@ theorem chain_sound {cs : List Cert} {k i : Nat} {s : Solved}
   · obtain ⟨_, hm, rfl⟩ := List.mem_map.mp step
     obtain ⟨hm, hok⟩ := List.mem_filter.mp hm
     obtain ⟨⟨t, n⟩, ht, rfl⟩ := List.mem_map.mp hm
-    have hv : verdict c (errors c) (unmet c) (pinWhy ((chain cs).take k) c) n = none := by simpa using hok
+    have hv : verdict c (splitsOf c (replays c)) (errors c) (unmet c) (pinWhy ((chain cs).take k) c) n = none := by simpa using hok
     obtain ⟨hp, hcert⟩ := certified c n hv
     have hn : c.lp.steps[n]? = some t := List.mem_zipIdx_iff_getElem?.mp ht
     obtain ⟨u, hu, hm⟩ := hcert.1
     have hu' : u = t := Option.some.inj (hu.symm.trans hn)
-    refine Or.inr (Or.inr ⟨n, pinReads c n, ⟨t, hn, rfl, hu' ▸ hm⟩, rfl,
+    refine Or.inr (Or.inr ⟨n, pinReads c (splitsOf c (replays c)) n, ⟨t, hn, rfl, hu' ▸ hm⟩, rfl,
       fun p h => (List.mem_filter.mp h).1, fun p h => pinWhy_none (hp p h), hcert⟩)
   · obtain ⟨_, hm, rfl⟩ := List.mem_map.mp pin
     obtain ⟨hm, hok⟩ := List.mem_filter.mp hm

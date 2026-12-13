@@ -25,6 +25,7 @@ def sameGraph (c d : Cert) : Bool :=
 
 structure Solved where
   cert : Cert
+  splits : List (List Solver.Row)           -- the disjunctions its proofs may split on (`splitsOf`)
   rejected : List (Option Rejection)
   steps : List (Nat × Option Rejection)     -- target and first rejection, in step order
   pins : List (Nat × Checked String)   -- index and justification or first rejection
@@ -95,7 +96,7 @@ def Solved.lines (s : Solved) (covered : List String)
     | Option.none =>
       let (claims, premises, frag) := read k
       let fragment := if frag then "fragment" else "syntactic"
-      let pins := encode ((pinReads c k).map toString)
+      let pins := encode ((pinReads c s.splits k).map toString)
       [s!"{k} {target} certified {c.lp.at target} {fragment} {encode claims} {encode premises} {pins}"]
     | some why => [s!"{k} {target} uncertified: {Protocol.pctEncode why.text}", blocker target why.family]
   let pins := s.pins.flatMap fun (i, result) =>
