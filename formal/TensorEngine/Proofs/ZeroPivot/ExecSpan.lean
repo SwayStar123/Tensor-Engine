@@ -57,4 +57,27 @@ lemma exists_comb_of_gsNrm_zero {k : ℕ} {S : Finset ℕ} (hnrm : gsNrm c x k =
   refine Finset.sum_congr rfl fun a _ => ?_
   simp [a.2]
 
+variable {M L K : ℕ} {P : Program M L}
+
+/-- Earlier exact zero pivots reduce every earlier same-class input to the retained inputs. -/
+lemma earlier_input_mem_span (h : Standing P K) {k : ℕ} (hk : k < K) (G : Fin n → Row K)
+    (hex : ∀ r < k, P.pivot r = 0 →
+      GenX.xin P.X G r = ∑ a ∈ P.same r, P.coef r a • GenX.xin P.X G a)
+    {r : ℕ} (hr : r < k) (hc : cls P.mat P.tr r = cls P.mat P.tr k) :
+    GenX.xin P.X G r ∈ Submodule.span ℝ (GenX.xin P.X G '' (P.same k : Set ℕ)) := by
+  by_cases hp : 0 < P.pivot r
+  · exact Submodule.subset_span ⟨r, (mem_same_iff h hk).2 ⟨hr, hc, hp⟩, rfl⟩
+  · rw [hex r hr (pivot_eq_zero_of_not_pos P r hp)]
+    refine Submodule.sum_mem _ fun a ha => Submodule.smul_mem _ _ (Submodule.subset_span ⟨a, ?_, rfl⟩)
+    obtain ⟨ha1, ha2, ha3⟩ := (mem_same_iff h (hr.trans hk)).1 ha
+    exact (mem_same_iff h hk).2 ⟨ha1.trans hr, ha2.trans hc, ha3⟩
+
+/-- A vanishing fresh scale writes the executed input as a combination of the retained inputs. -/
+lemma exists_exec_comb (h : Standing P K) {k : ℕ} (hk : k < K) (G : Fin n → Row K)
+    (hex : ∀ r < k, P.pivot r = 0 →
+      GenX.xin P.X G r = ∑ a ∈ P.same r, P.coef r a • GenX.xin P.X G a)
+    (hnrm : gsNrm (cls P.mat P.tr) (GenX.xin P.X G) k = 0) :
+    ∃ b : ℕ → ℝ, GenX.xin P.X G k = ∑ a ∈ P.same k, b a • GenX.xin P.X G a :=
+  exists_comb_of_gsNrm_zero hnrm fun _ hr hc => earlier_input_mem_span h hk G hex hr hc
+
 end TensorEngine.BorelFeedback
