@@ -124,13 +124,4 @@ theorem Usage.Pivot.refocusing (h : U.Pivot u B) (c : ℕ → ℝ) {k r : ℕ}
   rw [Refocusing.monomial_eq, Refocusing.monomial_eq]
   exact congrArg₂ _ rfl (hw n)
 
-/-- Lemma Z, region form: the Dyck region of the original usage lies in that of the eliminated one. -/
-theorem Usage.Pivot.dyck_region (h : U.Pivot u B) (c : ℕ → ℝ) (R : ℝ) (n : PosProfile C)
-    (hn : ∀ {k r : ℕ} (T : Refocusing U k r), T.monomial U n ≤ R) :
-    ∀ {k r : ℕ} (T' : Refocusing (U.eliminate u B c h) k r),
-      T'.monomial (U.eliminate u B c h) n ≤ R := by
-  intro k r T'
-  obtain ⟨_, _, T, hT⟩ := h.refocusing c T'
-  exact (hT n).symm ▸ hn T
-
 end TensorEngine.BorelFeedback.VarDim

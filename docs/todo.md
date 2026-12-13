@@ -77,10 +77,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   `CAPPED_RANK_GRADIENT`: state and require them before such rows count as certified. Union pieces; the replay lemma
   beyond `Expr.substFrag`; credit following certification; then DeepSeek-V4.1 and K3 on the same emitter.
   → `research/derivation_certificates.md`
-- **R3 The complete Tensor Programs Master Theorems in Lean (task 136).** Remaining G5 questions: general necessity
-  with zero pivots and transposes, and the sharp width region beyond bounded Stein ratios. For G9 the sharp
-  joint-PL exponent does not resolve the tolerance dependence of the tail constant. The refereed targets do
-  not settle these general questions. For precise scope and paper-only counterexamples see
+- **R3 The complete Tensor Programs Master Theorems in Lean (task 136).** G5 necessity with zero pivots and transposes
+  is settled (P478): an execution-level iff, no program-level iff, a program-level iff on determining classes (Lean:
+  the first two and support sufficiency). The sharp width region is settled on paper (P479): ∪_R {max_T M_T ≤ R} is
+  exactly the region of uniform tracking with tight centres, under arbitrary reuse (two-step SGD included). Lean has
+  the two-use slice; P479's converses, Theorem 4 and the refocusing combinatorics are in progress, Theorem 1 next.
+  Open: program-level necessity outside determining classes, Borel thresholds between iterated logarithms, PL gates
+  with PL tests, non-structural zero pivots failing (U); for G9 the tolerance dependence of the tail constant. Scope:
   `formalization.md` "Master Theorem coverage" and `cloud_leads/136.md`.
 - **R4 Release readiness (task 135).** Open: the export's 474 blockers (`python tools/release_tree.py <empty dir>`): shipped
   references to todo, done and `docs/research/`, process mentions (pro answers, gpt-*-pro, CTO, `cl-` branches) in

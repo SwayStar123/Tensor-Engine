@@ -11,13 +11,6 @@ namespace TensorEngine.DyckTracking
 
 open BorelFeedback.VarDim Programs Programs.Measurable VardimReal VardimReal.Forward VardimRate
 
-/-- Injectivity on the infinite padding, unlike finite-prefix simplicity, would make any rate vacuous. -/
-theorem no_global_simple {C : Type} {M : ℕ} (U : Usage C M) : ¬ U.Simple := by
-  intro h
-  apply not_injective_infinite_finite (cls U.skeleton.mat U.skeleton.tr)
-  intro i j hij
-  exact (cls_eq_iff _ _).mp hij |>.elim (h i j)
-
 /-- Single transpose of a rectangular matrix applied to the all-ones vector. -/
 abbrev oneTranspose : Spec Bool := { transposeSpec with
   M := 1, source := fun _ => false, target := fun _ => true, tr := fun _ => true }

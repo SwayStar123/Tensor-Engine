@@ -18,6 +18,6 @@ theorem dyck_population_identity_holds : dyck_population_identity :=
   fun h hR _ hk => ⟨DyckTracking.dyck_population h hR hk, fun _ ht => DyckTracking.dyck_backward h hR hk ht⟩
 
 theorem dyck_source_obstruction_identity_holds : dyck_source_obstruction_identity :=
-  ⟨DyckTracking.no_global_simple, DyckTracking.source_obstruction⟩
+  DyckTracking.source_obstruction
 
 end TensorEngine

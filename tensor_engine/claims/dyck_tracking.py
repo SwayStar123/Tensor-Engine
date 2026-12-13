@@ -104,15 +104,13 @@ DYCK_SOURCE_OBSTRUCTION = Claim(
     name="dyck_source_obstruction",
     used_by="No rule reads it: distinguishes the source-normalized evaluator from P479 Convention II",
     statement=(
-        "Simplicity must be restricted to the executed prefix: Usage.Simple would inject the infinite instruction "
-        "stream into a finite set. Even for a simple one-step prefix the source-normalized executedAverage cannot "
+        "For a simple one-step prefix the source-normalized executedAverage cannot "
         "satisfy the Dyck rate. For one transpose applied to ones at widths m and m squared, there is no return "
         "but the output average is standard normal for every m. The order-one bound fails at threshold one, "
         "even with the exact moving realLimit. This is not a counterexample to input normalization."),
     terms=(),
     lean_identity="""
-(∀ {C : Type} {M : ℕ} (U : Usage C M), ¬ U.Simple) ∧
-  Admissible oneUsage 1 ∧ MeasProgram oneTranspose 1 ∧
+Admissible oneUsage 1 ∧ MeasProgram oneTranspose 1 ∧
   (∀ k < 1, PolyBounded fun u => oneTranspose.σ k * oneTranspose.φ k 0 u) ∧
   Measurable firstRead ∧ PolyBounded firstRead ∧
   (∀ j, wideTarget j ∈ DyckRegion oneUsage 1 1 ∧ minDim (stepProfile j) = j+1 ∧
