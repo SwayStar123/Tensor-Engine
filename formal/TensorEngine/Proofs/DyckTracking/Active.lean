@@ -1,7 +1,6 @@
 /- Exact simple-use regression on active rows, including a zero input in either orientation. -/
 import TensorEngine.Proofs.BorelFeedback.Envelope
 import TensorEngine.Proofs.Programs.Measurable.Design
-import TensorEngine.Proofs.VardimReal.Coupling
 
 open MeasureTheory ProbabilityTheory Finset Filter Real
 open scoped ENNReal Topology Classical
