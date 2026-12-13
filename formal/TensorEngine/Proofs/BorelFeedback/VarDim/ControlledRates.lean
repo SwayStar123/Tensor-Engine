@@ -13,14 +13,14 @@ open Programs Programs.Measurable VardimReal VardimReal.Forward
 variable {C : Type} [Fintype C] [DecidableEq C] [Nonempty C] {M L K k : ℕ}
     {P : Program C M L} {b : Coefficients L} {v : Convention} {D : WindowFamily C L}
 
-lemma terminal (h : CtrlData P b K) (hD : WindowRateAlgebra D) (hk : k ≤ K)
+lemma terminal (h : CtrlData P b K) (hD : Rate.RateClosed D.rate) (hk : k ≤ K)
     (hs : FamilyInvariant (D := D) P v unitScales ctrlGrowth (ctrlPolicy b) k)
     (c : C) {f : Row k × Row L → ℝ} (hf : CtrlTest P b (P.classTest c f)) :
     FamilyTerminalRows (P := P) (p := unitScales) (v := v) D (ctrlPolicy b) c f := by
   obtain ⟨⟨S,hS⟩,hr,ht⟩ := hs
   exact family_terminal_of_local hD ht (h.local_rows hD hk S hS hr c hf id (fun _ _ => rfl))
 
-lemma seeds (h : CtrlData P b K) (hD : WindowRateAlgebra D) (hk : k < K)
+lemma seeds (h : CtrlData P b K) (hD : Rate.RateClosed D.rate) (hk : k < K)
     (hs : FamilyInvariant (D := D) P v unitScales ctrlGrowth (ctrlPolicy b) k) :
     FamilySeedRates P v unitScales D (ctrlPolicy b) k := by
   intro t ht ε hε
@@ -29,7 +29,7 @@ lemma seeds (h : CtrlData P b K) (hD : WindowRateAlgebra D) (hk : k < K)
     congrFun (seed_class_mask t ht) (u,θ)
   simpa only [FamilyTerminalRows,Program.realLimit,he] using ht' ε hε
 
-lemma moments_transfer (h : CtrlData P b K) (hD : WindowRateAlgebra D) (hk : k < K)
+lemma moments_transfer (h : CtrlData P b K) (hD : Rate.RateClosed D.rate) (hk : k < K)
     (S : WindowSupportFor (D := D) P v unitScales (ctrlPolicy b) (k+1))
     (hr : ReconstructionFor (D := D) P v unitScales (ctrlPolicy b) S)
     (ht : FamilyReducedRates (D := D) P v unitScales ctrlGrowth (ctrlPolicy b) (k+1)) :

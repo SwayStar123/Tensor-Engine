@@ -31,7 +31,7 @@ def WindowBias (T : FamilyPositiveWindow D P v p q k)
           ∫ u, g u ∂classPosLaw P p (k+1) (P.outputClass k)|}
 
 /-- The conditional fluctuation calculation only consumes a moment bound and a bias bound. -/
-lemma positive_window_reduced_output (hD : WindowRateAlgebra D)
+lemma positive_window_reduced_output (hD : Rate.RateClosed D.rate)
     (hClose : WindowOrderClosure D) (hBorel : P.jointBorel K) (hk : k < K)
     (T : FamilyPositiveWindow D P v p q k)
     (g : Row (Fintype.card ↑(classPos P p (k+1) (P.outputClass k))) → ℝ)
@@ -63,7 +63,7 @@ lemma positive_window_reduced_output (hD : WindowRateAlgebra D)
   have h₂ := family_resRate_init hD (hBias (ε/2) hhalf)
   let A₃ := ENNReal.ofReal (concG s H (ε/2))
   refine ⟨fun n => Limits.weightLaw (Width (D.profile n)) (k+1) ((E₀ n ∪ E₁ n) ∪ E₂ n),
-    family_resRate_union hD (family_resRate_union hD h₀ h₁) h₂,A₃,ENNReal.ofReal_ne_top,?_⟩
+    hD.union (hD.union h₀ h₁) h₂,A₃,ENNReal.ofReal_ne_top,?_⟩
   intro n
   have L₃n := positive_window_fluctuation_bound hBorel hk T n (B n)
     (hB n).1 (hB n).2 g hm s (ε/2) hhalf H (hM n)
@@ -88,7 +88,7 @@ lemma positive_window_reduced_output (hD : WindowRateAlgebra D)
   exact (measure_mono hsub).trans ((measure_union_le _ _).trans (add_le_add le_rfl L₃n))
 
 /-- Combine conditional concentration in the output class with inherited rates in every other class. -/
-lemma positive_window_reduced (hD : WindowRateAlgebra D) (hLift : ProfileRatesLift F D)
+lemma positive_window_reduced (hD : Rate.RateClosed D.rate) (hLift : ProfileRatesLift F D)
     (hClose : WindowOrderClosure D) (h : Valid P p q K) (hl : ActiveLimits P v p F K)
     (hk : k < K) (hp : 0 < P.pivot p k) (hs : FamilyInvariant (D := D) P v p (fun _ =>
         PolyBounded) q k) (hb : FamilySeedRates P v p D q k)

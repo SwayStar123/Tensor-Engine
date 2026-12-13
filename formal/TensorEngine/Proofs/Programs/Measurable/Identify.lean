@@ -1,7 +1,6 @@
 /- TP3's Z for Borel polynomially bounded φ, any transposes (gap G5a): Theorem A's limit is Ẑ + Ż read through
    eq:ExpectationPartialDer [N:222-231] (`zdot_identification`, `netsor_measurable_master_zRow`); ZDot read with
    a.e. derivatives is false (`zdot_ae_derivative_counterexample`). -/
-import TensorEngine.Proofs.Programs.Measurable.IdentifyAdjoint
 import TensorEngine.Proofs.Programs.Measurable.WitnessLimit
 
 open Finset MeasureTheory ProbabilityTheory Filter Topology

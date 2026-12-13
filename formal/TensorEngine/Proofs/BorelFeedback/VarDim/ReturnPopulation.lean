@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.BorelFeedback.VarDim.FirstColumn
-import TensorEngine.Proofs.BorelFeedback.VarDim.FrozenMoments
 
 open Set Filter MeasureTheory ProbabilityTheory
 open scoped ENNReal Topology Classical

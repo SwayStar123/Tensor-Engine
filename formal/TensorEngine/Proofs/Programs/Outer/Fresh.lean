@@ -136,7 +136,7 @@ theorem LawConv.transfer {A A' : ∀ n, Ω n → Fin n → Fin k → ℝ} {Φ : 
       ((CvP.const (μ := μ) |L|).mul ((((CvP.const (μ := μ) ((4 : ℝ) ^ (2 * p + 2))).mul
         ((hA.momA (2 * p + 1)).add (hD p))).sqrt).mul (hD 0).sqrt)).congr_lim (by simp)
     have hdiff : CvP μ (fun n ω => (∑ i, f (A n ω i)) / n - (∑ i, f (A' n ω i)) / n) 0 := by
-      refine Rate.CvI.zero_of_abs_le Rate.rateIdeal_probRate hZ fun n ω => ?_
+      refine Rate.CvI.zero_of_abs_le Rate.rateClosed_probRate hZ fun n ω => ?_
       refine (avg_sub_le_mul _ _ (fun i => (1 + ‖A n ω i‖ + ‖A' n ω i‖) ^ p * ‖A n ω i - A' n ω i‖)
         fun i => (hf.abs_const _ _).trans_eq (mul_assoc _ _ _)).trans ?_
       refine mul_le_mul_of_nonneg_left ((avg_mul_le_sqrt _ _).trans ?_) (abs_nonneg L)
@@ -341,7 +341,7 @@ theorem lawConv_fresh (Φ : (Fin j → ℝ) → Fin k → ℝ) (hΦ : CoordPL Φ
   have hZ := (CvP.const (μ := fun n => (P n).prod (stdG (Fin n))) ((4 : ℝ) ^ (2 * r + 2))).mul
     ((cvp_fst P (cvp_even_moment hdrift hmom r)).add (((hγ.mul (cvp_snd P hζ))).add
       ((cvp_fst P (hβ.comp (fun x => x ^ (2 * r + 2)) (by fun_prop))).mul (cvp_proj P hdm hdir r))))
-  refine Rate.CvI.zero_of_abs_le Rate.rateIdeal_probRate (hZ.congr_lim (by simp)) fun n q => ?_
+  refine Rate.CvI.zero_of_abs_le Rate.rateClosed_probRate (hZ.congr_lim (by simp)) fun n q => ?_
   rw [abs_of_nonneg (by positivity)]
   have he : ∀ i, |dir n q.1 i| ≤ 1 := fun i => (sq_le_one_iff_abs_le_one _).1
     ((single_le_sum (f := fun i => dir n q.1 i ^ 2) (fun _ _ => sq_nonneg _) (mem_univ i)).trans (hdir n q.1))

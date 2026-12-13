@@ -1,4 +1,5 @@
-import TensorEngine.Proofs.Programs.Measurable.EventSucc
+import TensorEngine.Proofs.Programs.Measurable.Invariant
+import TensorEngine.Proofs.Programs.Measurable.SeedGood
 
 open Matrix MeasureTheory Finset
 open scoped Ring

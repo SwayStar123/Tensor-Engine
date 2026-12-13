@@ -20,7 +20,7 @@ variable {P : Program C M L} {F : Filter (PosProfile C)} {v : Convention} {p : S
 set_option maxHeartbeats 3200000 in
 /-- On the next rank event the empirical retained normal equations give the
     missing row. The appended linear map stays close in the same operator norm. -/
-lemma family_restricted_zero_reconstruction (hD : WindowRateAlgebra D) (hLift : ProfileRatesLift F D)
+lemma family_restricted_zero_reconstruction (hD : Rate.RateClosed D.rate) (hLift : ProfileRatesLift F D)
     (h : Valid P p .restricted K) (hl : ActiveLimits P v p F K) (hk : k < K)
     (hz : P.pivot p k = 0)
     (hs : FamilyInvariant (D := D) P v p (fun _ => PolyBounded) .restricted k)
@@ -129,9 +129,9 @@ lemma family_restricted_zero_reconstruction (hD : WindowRateAlgebra D) (hLift : 
     exact (embed_all_picks _ _ _).symm
   · intro ε hε
     obtain ⟨T,hT,hTr,hCut'⟩ := family_zero_coefficient_cutoff hD hLift h hl hk hb S (ε/2) (half_pos hε)
-    have hRare := family_resRate_init hD (family_resRate_union hD
-      (family_resRate_union hD S.rare hTr) (hAr (ε/2) (half_pos hε)))
-    apply family_resRate_mono hD _ hRare
+    have hRare := family_resRate_init hD (hD.union
+      (hD.union S.rare hTr) (hAr (ε/2) (half_pos hε)))
+    apply hD.subset _ hRare
     intro z E hE
     have hR₀ := family_restrict_init D z hE.1
     by_cases he : initCol E ∈ S.good z
@@ -155,7 +155,7 @@ lemma family_restricted_zero_reconstruction (hD : WindowRateAlgebra D) (hLift : 
 /-- A designated dead coordinate is kept free. Its moment error is the sum
     of the already controlled old free-slot errors and the appended Gaussian error. -/
 lemma family_dead_zero_reconstruction {dead : Set ℕ} {b : Coefficients L}
-    (hD : WindowRateAlgebra D) (hLift : ProfileRatesLift F D) (hClose : WindowOrderClosure D)
+    (hD : Rate.RateClosed D.rate) (hLift : ProfileRatesLift F D) (hClose : WindowOrderClosure D)
     (h : Valid P p (.hybrid dead b) K) (hl : ActiveLimits P v p F K) (hk : k < K)
     (hz : P.pivot p k = 0) (hd : k ∈ dead)
     (hs : FamilyInvariant (D := D) P v p (fun _ => PolyBounded) (.hybrid dead b) k)
@@ -216,7 +216,7 @@ lemma family_dead_zero_reconstruction {dead : Set ℕ} {b : Coefficients L}
   · intro c m hm ε hε
     have hOld := family_resRate_init hD (hS.2 c m hm (ε/2) (half_pos hε))
     have hNew := family_dead_last_rate hD hLift hClose h hl hk hz hs hb T (2*m) (by omega) (ε/2) (half_pos hε)
-    apply family_resRate_mono hD _ (family_resRate_union hD hOld hNew)
+    apply hD.subset _ (hD.union hOld hNew)
     intro z E hE
     let n := D.profile z
     let G := familyResampled (P := P) (v := v) D z E
@@ -254,7 +254,7 @@ lemma family_dead_zero_reconstruction {dead : Set ℕ} {b : Coefficients L}
 
 /-- At a zero pivot only the support and reconstruction certificate needs a new argument.
     The index supplies the actual seed; the null laws and surrogate refer to the one reference program. -/
-lemma active_zero_support (hD : WindowRateAlgebra D) (hLift : ProfileRatesLift F D)
+lemma active_zero_support (hD : Rate.RateClosed D.rate) (hLift : ProfileRatesLift F D)
     (hClose : WindowOrderClosure D)
     (h : Valid P p q K) (hl : ActiveLimits P v p F K)
     (hk : k < K) (hz : P.pivot p k = 0)

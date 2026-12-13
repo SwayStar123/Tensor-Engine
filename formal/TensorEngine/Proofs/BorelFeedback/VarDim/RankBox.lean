@@ -69,38 +69,23 @@ lemma feedback_tube_transfer {R : ℝ} (_hR : 1 ≤ R)
     (h : ∀ r ∈ ratioBox R, ConstantHyp P (P.balanced r) K)
     (hz : ZeroStable P .source c K (Filter.principal (widthBox R)) (P.classLaw (P.balanced 1) K c)) :
     TubeRelations P c (R := R) K := by
-  intro d y Y b _ _ _ δ hδ H s
+  intro d y Y b _ _ _ δ hδ H
   obtain ⟨N,hN,hnull,hrel⟩ := H
   let y₀ : Row K → ℝ := fun _ => 0
   have hbox := (feedback_box_bounded_tests P c h y₀ measurable_const
     ⟨0,fun _ => by simp [y₀]⟩).2
-  obtain ⟨A,hA,ha⟩ := hz s
-  obtain ⟨B,hB,hb⟩ := hbox δ hδ s
-  refine ⟨A+B,ENNReal.add_ne_top.2 ⟨hA,hB⟩,?_⟩
-  refine Filter.eventually_principal.2 fun n hn => ?_
-  let r := minimumRatios n.1
-  let Bad₁ : Set (Draw M n) := {W | ∃ i : Fin (Width n), i.val < n.1 c ∧
-      (Program.observe P .source c (k := K) n W i).1 ∈ N}
-  let Bad₂ : Set (Draw M n) := {W | δ ≤ ‖P.parameters .source n K W - (P.pop (P.balanced r) K).θ‖}
-  have h₁ : matsLaw M (Width n) Bad₁ ≤ A / (minDim n.1 : ℝ≥0∞)^s :=
-    (Filter.eventually_principal.1 ha n hn) N hN hnull
-  have h₂ : matsLaw M (Width n) Bad₂ ≤ B / (minDim n.1 : ℝ≥0∞)^s := by
-    apply le_trans (measure_mono ?_) (Filter.eventually_principal.1 hb n hn)
-    exact fun W hW => ⟨Set.mem_univ _,Or.inr hW⟩
-  have hsub : {W | ∃ i : Fin (Width n), i.val < n.1 c ∧
-      let x := Program.observe P .source c n W i
-      y x ≠ ∑ j, b x.2 j * Y x j} ⊆ Bad₁ ∪ Bad₂ := by
-    rintro W ⟨i,hi,hne⟩
-    by_cases hw : W ∈ Bad₁
-    · exact Or.inl hw
-    right
-    by_contra hbad
-    let x := Program.observe P .source c (k := K) n W i
-    have hnot : x.1 ∉ N := fun he => hw ⟨i,hi,he⟩
-    have ht : ‖x.2 - (P.pop (P.balanced r) K).θ‖ ≤ δ := (lt_of_not_ge hbad).le
-    exact hne (hrel x.1 hnot x.2 ⟨r, (balanced_geometry R).2.1 n hn, ht⟩)
-  exact (measure_mono hsub).trans ((measure_union_le _ _).trans
-    ((add_le_add h₁ h₂).trans_eq ENNReal.add_div.symm))
+  have hI := rateClosed_profile (C := C) (Filter.principal (widthBox R))
+  have hN' : Rate (Filter.principal (widthBox R)) fun n => matsLaw M (Width n)
+      {W | ∃ i : Fin (Width n), i.val < n.1 c ∧ (Program.observe P .source c (k := K) n W i).1 ∈ N} :=
+    fun s => (hz s).imp fun _ ⟨hA,ha⟩ => ⟨hA,ha.mono fun _ hn => hn N hN hnull⟩
+  refine Rate.FilterRate.subset_eventually (Filter.eventually_principal.2 fun n hn => ?_)
+    (hI.union hN' (hbox δ hδ))
+  rintro W ⟨i,hi,hne⟩
+  by_cases hw : (Program.observe P .source c (k := K) n W i).1 ∈ N
+  · exact Or.inl ⟨i,hi,hw⟩
+  have ht : δ ≤ ‖P.parameters .source n K W - (P.pop (P.balanced (minimumRatios n.1)) K).θ‖ :=
+    le_of_not_gt fun hlt => hne (hrel _ hw _ ⟨_, (balanced_geometry R).2.1 n hn, hlt.le⟩)
+  exact Or.inr ⟨Set.mem_univ _, Or.inr ht⟩
 
 /-- Limit Gram at a ratio, including the frozen scalar parameters. -/
 def popGramOf {k d : ℕ} (p : Scales) (Y : Row k × Row L → Row d) :
@@ -167,41 +152,29 @@ lemma lifted_kernel_of_rates {α : Type*} [TopologicalSpace α] {G : Set α}
   obtain ⟨τ,hτ,hRank⟩ := compact_matrix_rank_tolerance hG hAcont (d-q)
     (fun a ha => by rw [gram_rank_of_kernel_eq (A a) _ rfl,(h a ha).1])
   obtain ⟨η,hη,hIndep⟩ := compact_basis_parameter_tolerance hG hΘ.1.1 b hb (fun a ha => (h a ha).2)
-  let D := WindowFamily.fixed (C := C) (L := L) filt
-  have hD : WindowRateAlgebra D := fixed_window_rate_algebra
+  have hD := rateClosed_profile filt
   let badRel (i : Fin q) (n : PosProfile C) : Set (Draw M n) :=
     {W | ∃ j : Fin (Width n), j.val < n.1 c ∧
       let x := Program.observe P v c (k := K) n W j
       (∑ j, b i x.2 j * Y x j) ≠ 0}
-  have hRelAll := family_rate_biUnion hD (fun n => matsLaw M (Width n))
-    (Finset.univ : Finset (Fin q)) badRel (fun i _ => hRel i)
-  have hSmall : D.rate (fun n => matsLaw M (Width n) {W | τ ≤ ‖Emp n W - A (R n)‖}) := by
-    have hE (i j : Fin d) : D.rate (fun n =>
+  have hRelAll := hD.biUnion (μ := fun n => matsLaw M (Width n)) Finset.univ (A := badRel)
+    (fun i _ => hRel i)
+  have hSmall : Rate filt (fun n => matsLaw M (Width n) {W | τ ≤ ‖Emp n W - A (R n)‖}) := by
+    have hE (i j : Fin d) : Rate filt (fun n =>
         matsLaw M (Width n) {W | τ ≤ |Emp n W i j - A (R n) i j|}) := by
-      apply hD.mono _ ((hTail i j).2 τ hτ)
-      intro n
-      apply measure_mono
-      intro W hW
+      apply hD.subset _ ((hTail i j).2 τ hτ)
+      intro n W hW
       refine ⟨Set.mem_univ _,Or.inl ?_⟩
       change τ ≤ |P.average v n c (F i j) W - P.realLimit (scl (R n)) c (F i j)|
       rw [hLim]
       exact hW
     exact matrix_rate_of_entries (F := filt) hτ Emp (A ∘ R) hE
-  have hClose : D.rate (fun n => matsLaw M (Width n)
+  have hClose : Rate filt (fun n => matsLaw M (Width n)
       {W | η ≤ ‖P.parameters v n K W - θ (R n)‖}) := by
-    apply hD.mono _ (hΘ.2 η hη)
-    intro n
-    apply measure_mono
-    exact fun W hW => ⟨Set.mem_univ _,Or.inr hW⟩
-  intro s
-  obtain ⟨B₁,hB₁,hR₁⟩ := hRelAll s
-  obtain ⟨B₂,hB₂,hR₂⟩ := hSmall s
-  obtain ⟨B₃,hB₃,hR₃⟩ := hClose s
-  refine ⟨B₁+B₂+B₃, ENNReal.add_ne_top.2 ⟨ENNReal.add_ne_top.2 ⟨hB₁,hB₂⟩,hB₃⟩,?_⟩
-  filter_upwards [hR₁,hR₂,hR₃,hR] with n h₁ h₂ h₃ hn
-  rw [ENNReal.add_div,ENNReal.add_div]
-  refine (measure_mono ?_).trans ((measure_union_le _ _).trans
-    (add_le_add ((measure_union_le _ _).trans (add_le_add h₁ h₂)) h₃))
+    apply hD.subset _ (hΘ.2 η hη)
+    exact fun n W hW => ⟨Set.mem_univ _,Or.inr hW⟩
+  refine Rate.FilterRate.subset_eventually (hR.mono fun n hn => ?_)
+    (hD.union (hD.union hRelAll hSmall) hClose)
   intro W hW
   by_contra H
   have hnorm : ‖Emp n W - A (R n)‖ < τ := lt_of_not_ge fun hno => H (Or.inl (Or.inr hno))
@@ -268,7 +241,7 @@ lemma feedback_tube_gram {R₀ : ℝ} (hR : 1 ≤ R₀)
   have hu := hl d (fun _ => 0) Y (b i) measurable_const hY (hb.1 i) δ hδ (by
     obtain ⟨N,hNm,hN,hEq⟩ := hLift
     exact ⟨N,hNm,hN,fun u hu t ht => (hEq u hu t ht i).symm⟩)
-  apply (fixed_window_rate_algebra (L := L) (F := Filter.principal B)).mono _ hu
+  apply (rateClosed_profile (Filter.principal B)).mono _ hu
   intro n
   apply measure_mono
   rintro W ⟨j,hj,hn⟩

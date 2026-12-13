@@ -32,6 +32,23 @@ lemma constant_frozen_growth (h : ConstantHyp P p K) (hk : k < K) :
   obtain ⟨_,r,hr,A,d,hA⟩ := (h.2.2.1.1 k hk).1
   exact ⟨A,d,fun u => hA u _ (by simpa using hr.le)⟩
 
+/-- Pull full-row identities back to the exact reconstruction at any rank. -/
+lemma constant_core (hσ : PrefixScales P p K) (hs : P.scalarRegular p K) (hB : P.jointBorel K)
+    (hL : ∀ j < K, ∀ a, MemLp (inp p.σ (P.freeze p) j a) 2 (P.pop p j).law)
+    (hx : P.constantRelations p K) :
+    ExactCore P p K ∅ (fun j _ => P.coef p j) := by
+  refine ⟨hs,fun _ _ _ _ _ => rfl,fun _ _ _ => measurable_const,fun _ h => h.elim,
+    fun _ h => h.elim,?_⟩
+  intro j hj hz _
+  obtain ⟨r,hr,N,hmN,hN,hExact⟩ := hx j hj hz
+  let G := P.frozenEmbed p j
+  have hm : Measurable G := measurable_frozenEmbed
+  refine ⟨r,hr,G ⁻¹' N,hmN.preimage hm,?_,hσ.mono hj,?_⟩
+  · rw [← Measure.map_apply hm hmN, scaled_reduced_frozen_pushforward_of_memLp hB hL hj.le, hN]
+  · intro u hu v t ht
+    rw [empty_dead_eq P p j v]
+    exact hExact (G u) hu t ht
+
 /-- The constant branch's common full-row null set pulls back to the retained reference law. -/
 lemma constant_exact_at_frozen {c : C} {f : Row K × Row L → ℝ} (h : ConstantHyp P p K)
     (hf : H1 (P.pop p K).law (P.pop p K).θ (P.classTest c f)) :
@@ -50,22 +67,8 @@ lemma constant_exact_at_frozen {c : C} {f : Row K × Row L → ℝ} (h : Constan
     exact ⟨hF.1.1,hφ.symm ▸ h1_measurable_pullback measurable_frozenEmbed hA hbound
       (scaled_reduced_frozen_pushforward hB hg hj) hF⟩
   obtain ⟨hσ,hs,hi,hx⟩ := h
-  refine ⟨⟨hs,fun _ _ _ _ _ => rfl,fun _ _ _ => measurable_const,fun _ h => h.elim,
-    fun _ h => h.elim,?_⟩,⟨fun j hj => hcomp j hj.le _ (hi.1 j hj),?_⟩,hcomp K le_rfl _ hf⟩
-  · intro j hj hz _
-    obtain ⟨r,hr,N,hmN,hN,hExact⟩ := hx j hj hz
-    let G := P.frozenEmbed p j
-    have hm : Measurable G := measurable_frozenEmbed
-    refine ⟨r,hr,G ⁻¹' N,hmN.preimage hm,?_,hσ.mono hj,?_⟩
-    · rw [← Measure.map_apply hm hmN, scaled_reduced_frozen_pushforward hB hg hj.le, hN]
-    · intro u hu v t ht
-      have hempty : P.deadAt p (∅ : Set ℕ) j = ∅ := by simp [Program.deadAt, zeroSlots]
-      have hc : Fintype.card ↑(P.deadAt p (∅ : Set ℕ) j) = 0 := by simp [hempty]
-      letI : Subsingleton (Row (Fintype.card ↑(P.deadAt p (∅ : Set ℕ) j))) := by
-        rw [hc]
-        infer_instance
-      rw [show v = 0 from Subsingleton.elim _ _]
-      exact hExact (G u) hu t ht
+  refine ⟨constant_core hσ hs hB (fun _ hj => population_inp_memLp hB hg hj) hx,
+    ⟨fun j hj => hcomp j hj.le _ (hi.1 j hj),?_⟩,hcomp K le_rfl _ hf⟩
   · intro j
     have hh := hi.2 j
     generalize P.scalar j = s at hh ⊢

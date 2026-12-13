@@ -1,6 +1,5 @@
 import TensorEngine.Proofs.BorelFeedback.VarDim.DecoderDrift
 import TensorEngine.Proofs.BorelFeedback.VarDim.DirectCore
-import TensorEngine.Proofs.BorelFeedback.VarDim.FrozenReconstruction
 
 open Set Filter MeasureTheory ProbabilityTheory
 open scoped ENNReal Topology Classical
