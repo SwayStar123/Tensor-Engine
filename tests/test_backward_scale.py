@@ -46,9 +46,11 @@ def reason(graph, steps=3, **kwargs) -> str:
 
 def test_a_square_source_within_its_query_budget_is_certified_in_training():
     """Q = 4 uses x (3 + 1) snapshots = 16 queries, d* = 256 >= 4Q - 2 = 62: W's trained backward reads at the CLT
-    exponent, so V rests on its coefficient alone; R is tall (16 / 256), certified at any Q."""
+    exponent, so V rests on its coefficient alone; R is tall (16 / 256), certified at any Q, its own backward row on
+    the coefficient too."""
     d = derive_for(chain(), ADAM, Assumptions(steps=3))
-    assert regimes(d) == {"V": {PRODUCT_SCALE_COEFFICIENT.name}, "W": {PRODUCT_SCALE_COEFFICIENT.name}, "R": set()}
+    assert regimes(d) == {"V": {PRODUCT_SCALE_COEFFICIENT.name}, "W": {PRODUCT_SCALE_COEFFICIENT.name},
+                          "R": {PRODUCT_SCALE_COEFFICIENT.name}}
     assert TRAINED_RANDOM_BACKWARD_INDEPENDENCE not in d.stated
     reasons = decided(d, TRAINED_RANDOM_BACKWARD_INDEPENDENCE)
     assert set(reasons) == {Decision.DERIVED}
@@ -60,13 +62,13 @@ def test_a_square_source_within_its_query_budget_is_certified_in_training():
                                                "= 404: d* = 256 < 4Q - 2 = 1614"),
                                         (None, "W at W: no horizon stated")])
 def test_a_source_past_or_without_its_query_budget_stays_stated(steps, why):
-    """Past the budget (or with no horizon stated) W's trained reading stays stated on V, with its reason; R's tall
-    certificate needs no count, so W still rests on the coefficient alone."""
+    """Past the budget (or with no horizon stated) W's trained reading stays stated on V and on W (its own backward
+    row reads it), with its reason; R's tall certificate needs no count."""
     d = derive_for(chain(), ADAM, Assumptions(steps=steps))
     assert regimes(d)["V"] == {TRAINED_RANDOM_BACKWARD_INDEPENDENCE.name, PRODUCT_SCALE_COEFFICIENT.name}
-    assert regimes(d)["W"] == {PRODUCT_SCALE_COEFFICIENT.name}
+    assert regimes(d)["W"] == {TRAINED_RANDOM_BACKWARD_INDEPENDENCE.name, PRODUCT_SCALE_COEFFICIENT.name}
     reasons = decided(d, TRAINED_RANDOM_BACKWARD_INDEPENDENCE)
-    assert reasons[Decision.FAILED].startswith(why)
+    assert reasons[Decision.UNDECIDED].startswith(why)
     assert "R at R: tall" in reasons[Decision.DERIVED]
 
 
@@ -79,7 +81,7 @@ def test_the_init_reading_is_certified_at_one_snapshot_without_a_horizon():
         d, RANDOM_BACKWARD_INDEPENDENCE)[Decision.DERIVED]
     narrow = derive_for(chain(width=8, out=4), ADAM, Assumptions(gradient_scale="init"))
     assert ("query budget exceeded, Q = 4 uses per step x 1 snapshot(s) = 4: d* = 8 < 4Q - 2 = 14; per token: loss R's "
-            "objective law is undeclared") in decided(narrow, RANDOM_BACKWARD_INDEPENDENCE)[Decision.FAILED]
+            "objective law is undeclared") in decided(narrow, RANDOM_BACKWARD_INDEPENDENCE)[Decision.UNDECIDED]
     assert RANDOM_BACKWARD_INDEPENDENCE in narrow.param_stated["V"]
 
 
@@ -93,7 +95,7 @@ def test_a_step_reading_the_weight_other_than_through_products_is_not_certified(
     is not c W0 + Delta): the tall R is not certified either."""
     d = derive_for(chain(), optimizer, Assumptions(steps=3))
     reasons = decided(d, TRAINED_RANDOM_BACKWARD_INDEPENDENCE)
-    assert why in reasons[Decision.FAILED] and why.replace("W at W", "R at R") in reasons[Decision.FAILED]
+    assert why in reasons[Decision.UNDECIDED] and why.replace("W at W", "R at R") in reasons[Decision.UNDECIDED]
     assert Decision.DERIVED not in reasons
     assert TRAINED_RANDOM_BACKWARD_INDEPENDENCE in d.param_stated["V"]
 
@@ -120,7 +122,7 @@ def test_the_certified_records_name_the_gaussian_draw_the_init_law_restates():
 def test_l2_coupled_into_a_linear_step_keeps_product_access():
     """SGD on g + lambda W is (1 - lr lambda) W - lr g: W_t = c_t W0 + Delta_t, inside the query class."""
     d = derive_for(chain(), Chain(Identity(), "sgd_l2", gradient_coupled_l2=True), Assumptions(steps=3))
-    assert Decision.FAILED not in decided(d, TRAINED_RANDOM_BACKWARD_INDEPENDENCE)
+    assert Decision.UNDECIDED not in decided(d, TRAINED_RANDOM_BACKWARD_INDEPENDENCE)
 
 
 def test_no_optimizer_leaves_a_trained_source_uncertified():
@@ -128,7 +130,7 @@ def test_no_optimizer_leaves_a_trained_source_uncertified():
     c W0 + Delta: not even the tall R is certified; `derive_for` is the positive control."""
     for d in (derive(chain(), Assumptions(steps=3)), derive(chain(), Assumptions(steps=3), optimizer=Sphere(ADAM))):
         reasons = decided(d, TRAINED_RANDOM_BACKWARD_INDEPENDENCE)
-        assert "W at W: no optimizer" in reasons[Decision.FAILED] and "R at R: no optimizer" in reasons[Decision.FAILED]
+        assert "W at W: no optimizer" in reasons[Decision.UNDECIDED] and "R at R: no optimizer" in reasons[Decision.UNDECIDED]
         assert Decision.DERIVED not in reasons
     assert "R at R: tall" in decided(derive_for(chain(), ADAM, Assumptions(steps=3)),
                                      TRAINED_RANDOM_BACKWARD_INDEPENDENCE)[Decision.DERIVED]

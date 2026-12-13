@@ -50,8 +50,8 @@ def matchesDemand (c : Cert) (r : Row) (d : Demand) : Bool :=
 def operandRows (c : Cert) (sub : Form) (p : Exp × Exp) : Option (Row × Row) := do
   pure (← termRow c.axis p.1 sub, ← termRow c.axis p.2 sub)
 
-/-- Terms of a recipe call, and its requires. An attained change takes its terms from the lower replay,
-    its requires from the ordinary one. -/
+/-- Terms of a recipe call, and its requires. An attained change takes its terms from the lower replay, its upper
+    claims shown attained (their witnesses' premises then read), its requires from the ordinary one. -/
 def demands (c : Cert) (rs : List Replay) (i : Nat) (kind : String) (k : Nat) : List (Checked Demand) :=
   let upper := rs.getD k (.error (.other s!"no call {k}"))
   let lower := kind.startsWith "A"
@@ -60,13 +60,17 @@ def demands (c : Cert) (rs : List Replay) (i : Nat) (kind : String) (k : Nat) : 
     [.error ⟨"update attained", s!"call {k} {attainedUpdate}"⟩]
   else
     let terms := if lower then (c.calls[k]?).elim (.error (.other s!"no call {k}")) (lowerCall k) else upper
-    let make := fun what rp own sub p => match operandRows c sub p with
-      | some (l, g) => Except.ok (Demand.mk what rp own l g (path.getD []))
+    let make := fun what (rp : Replayed) own sub p => match operandRows c sub p with
+      | some (l, g) =>
+        Except.ok (Demand.mk what rp own l g (path.getD [] ++ if lower then rp.upperOn.toOption.getD [] else []))
       | Option.none => .error (.other s!"{what} is not along {c.axis}")
     let bounds := match terms with
       | .error e => [.error (e.prefixed s!"call {k}: ")]
-      | .ok rp => (inChannels (channelsOf kind) rp).map
-        (make s!"a term of call {k} bounding variable {i}" rp (some i) [(i, -1)])
+      -- a lower replay bounds an attained change only where the upper claims it reads are shown attained
+      | .ok rp => match lower, rp.upperOn with
+        | true, .error claim => [.error (.other s!"call {k}: {claim}'s reading is not shown attained")]
+        | _, _ => (inChannels (channelsOf kind) rp).map
+          (make s!"a term of call {k} bounding variable {i}" rp (some i) [(i, -1)])
     let requires := match upper with
       | .error e => [.error (e.prefixed s!"call {k}: ")]
       | .ok rp => rp.effects.requires.map fun (e, b) =>
@@ -100,7 +104,7 @@ def matching (c : Cert) (rs : List Replay) (r : Row) (own : Option Nat) (calls :
   | some (k, .ok d) =>
     let rp := d.rp
     let rests := restsOn c rp.op rp.claims
-    match unstated c rests with
+    match unstated c rp.op rests with
     | some e => .error (e.prefixed s!"call {k}: ")
     | Option.none => .ok (rp.claims, rests.map (·.2) ++ d.path, rp.frag)
   | _ =>
@@ -152,7 +156,7 @@ def forwardTerms (c : Cert) (rs : List Replay) (j : Nat) (g : GOp) : Checked (Li
   ks.flatMapM fun k => do
     let rp ← rs.getD k (.error (.other s!"no call {k}"))
     if let some why := boundRead c rp then throw (why.prefixed s!"call {k} ")
-    if let some why := unstated c (forwardRests c g rp) then throw (why.prefixed s!"call {k}: ")
+    if let some why := unstated c j (forwardRests c g rp) then throw (why.prefixed s!"call {k}: ")
     (inChannels ["forward"] rp).mapM fun p =>
       (operandRows c [] p).elim (throw (Rejection.other s!"a term of call {k} is not along {c.axis}")) pure
 
@@ -166,7 +170,7 @@ def scalePremises (c : Cert) (rs : List Replay) (roots : List String) : List Str
         let rests := calls.flatMap (forwardRests c g)
         (g.ins ++ needed, (rests.map (·.2)) ++ used)
     | Option.none => (needed, used)
-  (used.filter c.stated.contains).eraseDups
+  (used.filter fun p => c.stated.contains p || c.statedAt.any (·.1 == p)).eraseDups
 
 /-- The solve depends on the forward calls behind every divisor, even when its dual does not. -/
 def divisorPremises (c : Cert) (rs : List Replay) : List String :=

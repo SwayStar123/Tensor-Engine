@@ -20,12 +20,15 @@ from tensor_engine.along import ALONG_ENTRIES, checked_entries
 from tensor_engine.assumptions import EPS_DAMPED_ONSET, Checked, Verdict
 from tensor_engine.backward_scale import _outgrown, _refusal, _tall, _uncounted, weight_read
 from tensor_engine.bounds import _damping_change
-from tensor_engine.calculus import (SHAMPOO, SHAMPOO2, SOAP, Chain, Elementwise, Identity, Orthogonal, Orthogonaliser, Sphere,
+from tensor_engine.calculus import (SHAMPOO, SHAMPOO2, SOAP, Chain, Elementwise, Grafted, Identity, Kronecker, Orthogonal,
+                                    Orthogonaliser, Sphere,
                                     _check_spectral_cap, _checked_rank, check_betas, check_rank_one, clip_binds)
 from tensor_engine import contract
 from tensor_engine.desiderata import Desideratum
 from tensor_engine.errors import CertificateValidationError, CoherentCopySum, DerivationError, OpenBranchConstants
+from tensor_engine.claims.core import BetaPowerStep, BetaSlowStep
 from tensor_engine.exponents import ONE
+from tensor_engine.filter_transforms import AdEMAMix
 from tensor_engine.fixpoint import Unsolved, check_monotone
 from tensor_engine.graph import AVERAGED, SUMMED, Reduction
 from tensor_engine.objectives import CROSS_ENTROPY
@@ -43,7 +46,7 @@ from tensor_engine.provenance import _routed_members, broadcast_parameter_means
 from tensor_engine.relative import LAMB
 from tensor_engine.sde import Undetermined
 from tensor_engine.tangent import _checked
-from tensor_engine.update_norms import NORMUON, Clipped, PostSecondMoment, SecondMoment
+from tensor_engine.update_norms import NORMUON, Clipped, PostSecondMoment, SecondMoment, UnitRMS
 from tests.plants import Plant, guards
 from tests.plants.engine_rest import V, alternative
 from tests.test_backward_scale import _square, chain
@@ -632,10 +635,22 @@ def _hidden(optimizer):
 
 
 CALCULUS = {
-    "tensor_engine.calculus:check_betas": guards(
-        check_betas, (Elementwise(), (0.9, 0.99), "W"),
-        [(t, betas, "W") for betas in ((0.9, 0.0), (0.9, 0.5), (0.75, 0.5625))
-         for t in (Elementwise(), SOAP.transform, SHAMPOO.transform)]),
+    "tensor_engine.calculus:check_betas": (
+        *guards(check_betas, (Elementwise(), (0.9, 0.99), "W"),
+                [(t, betas, "W") for betas in ((0.9, 0.0), (0.9, 0.5), (0.75, 0.5625))
+                 for t in (Elementwise(), SOAP.transform, SHAMPOO.transform)]),
+        # total exponent 1/4: b1 < b2^(1/4) admits (0.5, 0.1), outside Adam's b1^2 < b2; (0.9, 0.5) grows
+        *guards(check_betas, (Kronecker("1/8", "1/8"), (0.5, 0.1), "W"), [(Kronecker("1/8", "1/8"), (0.9, 0.5), "W")]),
+        # memory 1000 at b1 = 0.9: beta3 = 0.9999, so the paper's b2 = 0.999 lets the slow term grow
+        *guards(check_betas, (AdEMAMix(), (0.9, 0.9999), "W"), [(AdEMAMix(), (0.9, 0.999), "W")]),
+        # a held transform's claims read its own settings, not the outer one's (Identity's e = 0 would admit these)
+        *guards(check_betas, (Grafted(Identity(), Kronecker("1/2", "1/2")), (0.9, 0.99), "W"),
+                [(Grafted(Identity(), Kronecker("1/2", "1/2")), (0.99, 0.9), "W"),
+                 (UnitRMS(AdEMAMix()), (0.9, 0.999), "W")])),
+    "tensor_engine.claims.core:BetaPowerStep._exponent": guards(
+        lambda h: h.holds((0.9, 0.99)), (BetaPowerStep(Fraction(1, 2)),), [(BetaPowerStep(),)]),
+    "tensor_engine.claims.core:BetaSlowStep._beta3": guards(
+        lambda h: h.holds((0.9, 0.99)), (BetaSlowStep(lambda b1: b1),), [(BetaSlowStep(),)]),
     "tensor_engine.calculus:check_rank_one": (
         Plant(lambda: _rank_one(_counted(FEW), "W_in"), lambda: _rank_one(_counted(1), "W"), raises=DerivationError),
         Plant(lambda: _rank_one(_counted(1, Mono.of(batch=1)), "W_in"), lambda: _rank_one(_counted(1), "W"),
