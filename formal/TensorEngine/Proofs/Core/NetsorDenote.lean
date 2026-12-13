@@ -341,6 +341,23 @@ theorem Prog.stage_y {r : ℕ} (hr : r < μ.dOut) (hF : p.forward ≤ p.instrs.l
     omega, List.getElem?_range hr]
   rfl
 
+section Layout
+
+variable {p} (d : ℕ)
+
+theorem Prog.tape_length (hF : p.forward ≤ p.instrs.length) :
+    (p.tape d).stages.length = p.vecs.length + d + p.instrs.length + d := by
+  simp only [Prog.tape, List.length_append, List.length_map, List.length_range, List.length_take, List.length_drop]
+  omega
+
+theorem Prog.stage_vec {a : ℕ} (ha : a < p.vecs.length + d) :
+    (p.tape d).stages[a]? = some (.vec (p.mats.length + a)) := by
+  simp only [Prog.tape, List.append_assoc]
+  rw [List.getElem?_append_left (by simpa using ha)]
+  simp [List.getElem?_range ha]
+
+end Layout
+
 variable {p μ}
 
 /-- The denoted program is in the master theorem's class. -/

@@ -127,17 +127,6 @@ theorem Prog.sgd_eq (W : Idx (p.matrices μ) n → ℝ) (t : ℕ) (x : Idx (p.ma
 
 variable {p} (d T : ℕ)
 
-theorem Prog.tape_length (hF : p.forward ≤ p.instrs.length) :
-    (p.tape d).stages.length = p.vecs.length + d + p.instrs.length + d := by
-  simp only [Prog.tape, List.length_append, List.length_map, List.length_range, List.length_take, List.length_drop]
-  omega
-
-theorem Prog.stage_vec {a : ℕ} (ha : a < p.vecs.length + d) :
-    (p.tape d).stages[a]? = some (.vec (p.mats.length + a)) := by
-  simp only [Prog.tape, List.append_assoc]
-  rw [List.getElem?_append_left (by simpa using ha)]
-  simp [List.getElem?_range ha]
-
 theorem Prog.train_pre {a : ℕ} (ha : a < (p.tape d).stages.length) :
     (p.train d T).stages[a]? = (p.tape d).stages[a]? :=
   List.getElem?_append_left ha

@@ -43,33 +43,74 @@ theorem Prog.unshared_sep (h : p.unshared = true) {i j : ℕ} (hi : i < p.instrs
   have := h.2 ⟨i, hi⟩ ⟨j, hj⟩
   simpa [hij, hm] using this
 
-theorem Prog.denote_none {a : ℕ} (h : p.instrAt μ a = none) :
-    (p.denote μ).σ a = 1 ∧
-    (∀ m u : Fin a → ℝ, (p.denote μ).φ a m u = if a < p.vectors μ then 1 else 0) ∧
-    ((p.denote μ).mat a : ℕ) = if a < p.vectors μ then p.mats.length + a else p.mats.length + p.vectors μ := by
-  simp [Prog.denote, h]
+theorem Tape.denote_gvar {t : Tape} {a m sc : ℕ} {tr : Bool} {e : Term} (h : t.stages[a]? = some (.gvar m tr sc e)) :
+    (t.denote μ).σ a = μ.κ sc ∧ (∀ mm u : Fin a → ℝ, (t.denote μ).φ a mm u = e.eval μ (coord u) (coord mm) 0) ∧
+      ((t.denote μ).mat a : ℕ) = m % (t.mats + 1) := by
+  simp [Tape.denote, h, Stage.mat]
 
-theorem Prog.denote_some {a : ℕ} {i : Instr} (h : p.instrAt μ a = some i) :
-    (p.denote μ).σ a = μ.κ i.scale ∧
-    (∀ m u : Fin a → ℝ, (p.denote μ).φ a m u = p.rowMap μ i.input m u) ∧
-    ((p.denote μ).mat a : ℕ) = i.mat % p.matrices μ := by
-  simp [Prog.denote, h]
+theorem Tape.denote_vec {t : Tape} {a m : ℕ} (h : t.stages[a]? = some (.vec m)) :
+    (t.denote μ).σ a = 1 ∧ (∀ mm u : Fin a → ℝ, (t.denote μ).φ a mm u = 1) ∧
+      ((t.denote μ).mat a : ℕ) = m % (t.mats + 1) := by
+  simp [Tape.denote, h, Stage.mat]
 
-theorem Prog.instrAt_vec {a : ℕ} (h : a < p.vectors μ) : p.instrAt μ a = none := by
-  simp [Prog.instrAt, h]
+theorem Tape.denote_mom {t : Tape} {a m : ℕ} {e : Term} (h : t.stages[a]? = some (.mom m e)) :
+    ∀ mm u : Fin a → ℝ, (t.denote μ).φ a mm u = 0 := by
+  intro mm u
+  simp [Tape.denote, h]
 
-theorem Prog.instrAt_fwd {a : ℕ} (h1 : p.vectors μ ≤ a) (h2 : a < p.vectors μ + p.forward) :
-    p.instrAt μ a = p.instrs[a - p.vectors μ]? := by
-  simp [Prog.instrAt, show ¬ a < p.vectors μ by omega, h2]
+theorem Prog.denote_gvar {a m sc : ℕ} {tr : Bool} {e : Term} (h : (p.tape μ.dOut).stages[a]? = some (.gvar m tr sc e)) :
+    (p.denote μ).σ a = μ.κ sc ∧ (∀ mm u : Fin a → ℝ, (p.denote μ).φ a mm u = e.eval μ (coord u) (coord mm) 0) ∧
+      ((p.denote μ).mat a : ℕ) = m % p.matrices μ :=
+  Tape.denote_gvar h
 
-theorem Prog.instrAt_mom {a : ℕ} (h1 : p.vectors μ + p.forward ≤ a) (h2 : a < p.vectors μ + p.forward + μ.dOut) :
-    p.instrAt μ a = none := by
-  simp [Prog.instrAt, show ¬ a < p.vectors μ by omega, show ¬ a < p.vectors μ + p.forward by omega, h2]
+theorem Prog.denote_vec {a m : ℕ} (h : (p.tape μ.dOut).stages[a]? = some (.vec m)) :
+    (p.denote μ).σ a = 1 ∧ (∀ mm u : Fin a → ℝ, (p.denote μ).φ a mm u = 1) ∧
+      ((p.denote μ).mat a : ℕ) = m % p.matrices μ :=
+  Tape.denote_vec h
 
-theorem Prog.instrAt_bwd {a : ℕ} (h : p.vectors μ + p.forward + μ.dOut ≤ a) :
-    p.instrAt μ a = p.instrs[a - p.vectors μ - μ.dOut]? := by
-  simp [Prog.instrAt, show ¬ a < p.vectors μ by omega, show ¬ a < p.vectors μ + p.forward by omega,
-    show ¬ a < p.vectors μ + p.forward + μ.dOut by omega]
+theorem Prog.matrices_gt : p.mats.length < p.matrices μ := by
+  simp [Prog.matrices, Prog.tape]
+
+theorem Prog.fwd_stage (hU : p.unshared = true) {k : ℕ} (hk : k < p.forward) :
+    ∃ hl : k < p.instrs.length, (p.tape μ.dOut).stages[p.vectors μ + k]? =
+        some (.gvar p.instrs[k].mat p.instrs[k].tr p.instrs[k].scale (p.lower μ.dOut p.instrs[k].input)) ∧
+      ((p.denote μ).mat (p.vectors μ + k) : ℕ) = p.instrs[k].mat := by
+  have hl : k < p.instrs.length := hk.trans_le (Prog.unshared_forward hU)
+  have hst := p.stage_gvar μ (Prog.unshared_forward hU) (List.getElem?_eq_getElem hl)
+  rw [show p.gStage μ.dOut k = p.vectors μ + k by simp [Prog.gStage, Prog.vectors, hk]] at hst
+  refine ⟨hl, hst, ?_⟩
+  rw [(Prog.denote_gvar hst).2.2]
+  exact Nat.mod_eq_of_lt ((Prog.unshared_mat hU k hl).trans Prog.matrices_gt)
+
+theorem Prog.vec_stage {a : ℕ} (ha : a < p.vectors μ) :
+    (p.denote μ).σ a = 1 ∧ (∀ m u : Fin a → ℝ, (p.denote μ).φ a m u = 1) ∧
+      ((p.denote μ).mat a : ℕ) = p.mats.length + a := by
+  obtain ⟨h1, h2, h3⟩ := Prog.denote_vec (μ := μ) (p.stage_vec μ.dOut ha)
+  refine ⟨h1, h2, ?_⟩
+  rw [h3]
+  have hm : p.matrices μ = p.mats.length + (p.vecs.length + μ.dOut) + 1 := rfl
+  exact Nat.mod_eq_of_lt (by unfold Prog.vectors at ha; omega)
+
+/-- No earlier stage shares the matrix of a vector or forward stage. -/
+theorem Prog.fresh (hU : p.unshared = true) {s : ℕ} (hs : s < p.vectors μ + p.forward) :
+    ∀ t < s, (p.denote μ).mat t ≠ (p.denote μ).mat s := by
+  intro t ht h
+  have h' := congrArg Fin.val h
+  by_cases hsv : s < p.vectors μ
+  · rw [(Prog.vec_stage hsv).2.2, (Prog.vec_stage (ht.trans hsv)).2.2] at h'
+    omega
+  · obtain ⟨k, rfl⟩ : ∃ k, s = p.vectors μ + k := ⟨s - p.vectors μ, by omega⟩
+    obtain ⟨hl, -, hm⟩ := Prog.fwd_stage (μ := μ) hU (show k < p.forward by omega)
+    rw [hm] at h'
+    have hlt := Prog.unshared_mat hU k hl
+    by_cases htv : t < p.vectors μ
+    · rw [(Prog.vec_stage htv).2.2] at h'
+      omega
+    · obtain ⟨k', rfl⟩ : ∃ k', t = p.vectors μ + k' := ⟨t - p.vectors μ, by omega⟩
+      obtain ⟨hl', -, hm'⟩ := Prog.fwd_stage (μ := μ) hU (show k' < p.forward by omega)
+      rw [hm'] at h'
+      have := Prog.unshared_sep hU hl' hl (by omega) h'
+      omega
 
 theorem Expr.leaves_valid {np nv b : ℕ} {e : Expr} {l : List Expr} (h : e.leaves np nv b = some l) :
     l ≠ [] ∧ ∀ x ∈ l, (∃ j < b, x = .g j) ∨ ∃ q < np, ∃ i < nv, x = .mul (.c q) (.v i) := by
@@ -90,18 +131,19 @@ theorem Expr.leaves_valid {np nv b : ℕ} {e : Expr} {l : List Expr} (h : e.leav
     exacts [v1 z hz, v2 z hz]
   | _ => simp at h
 
-theorem Expr.leaves_eval {np nv b : ℕ} {G V C : ℕ → ℝ} {s : ℝ} {e : Expr} {l : List Expr}
-    (h : e.leaves np nv b = some l) : e.eval G V C s = (l.map fun x => x.eval G V C s).sum := by
+theorem Prog.leaves_eval (d : ℕ) {np nv b : ℕ} {e : Expr} {l : List Expr} (h : e.leaves np nv b = some l)
+    (u m : ℕ → ℝ) (r : ℕ) :
+    (p.lower d e).eval μ u m r = (l.map fun x => (p.lower d x).eval μ u m r).sum := by
   fun_induction Expr.leaves np nv b e generalizing l with
   | case1 j hj =>
     cases h
-    simp [Expr.eval]
+    simp [Prog.lower, Term.eval]
   | case3 q i hq =>
     cases h
-    simp [Expr.eval]
+    simp [Prog.lower, Term.eval]
   | case5 x y l1 l2 h1 h2 ih1 ih2 =>
     cases h
-    simp [Expr.eval, ih1 h2, ih2 h1]
+    simp [Prog.lower, Term.eval, ih1 h2, ih2 h1]
   | _ => simp at h
 
 /-- The coordinate a leaf reads. -/
@@ -133,23 +175,24 @@ theorem sum_coord_mul {a : ℕ} (ξ : Fin a → ℝ) {α : Type*} (l : List α) 
       simp [Ne.symm (Fin.val_ne_of_ne hk)]
     · simp
 
-theorem Expr.gauss_lin {a np nv b : ℕ} {e : Expr} (he : e.gauss np nv b = true) (g : ℕ → ℕ) (ℓ κ : ℕ → ℝ)
-    (hκ : ∀ q < np, κ q ≠ 0) (hj : ∀ j < b, g j < a ∧ ℓ (g j) ≠ 0) (hi : ∀ i < nv, i < a ∧ ℓ i ≠ 0)
-    (hgg : ∀ j < b, ∀ j' < b, g j = g j' → j = j') (hgi : ∀ j < b, ∀ i < nv, g j ≠ i)
-    (U : (Fin a → ℝ) → ℕ → ℝ) (hU : ∀ ξ c, (c < nv ∨ ∃ j < b, g j = c) → U ξ c = ℓ c * coord ξ c) :
+theorem Prog.gauss_lin (d : ℕ) {a np nv b : ℕ} {e : Expr} (he : e.gauss np nv b = true) (ℓ : ℕ → ℝ)
+    (hκ : ∀ q < np, μ.κ q ≠ 0) (hj : ∀ j < b, p.gStage d j < a ∧ ℓ (p.gStage d j) ≠ 0)
+    (hi : ∀ i < nv, i < a ∧ ℓ i ≠ 0) (hgg : ∀ j < b, ∀ j' < b, p.gStage d j = p.gStage d j' → j = j')
+    (hgi : ∀ j < b, ∀ i < nv, p.gStage d j ≠ i) (U : (Fin a → ℝ) → ℕ → ℝ)
+    (hU : ∀ ξ c, (c < nv ∨ ∃ j < b, p.gStage d j = c) → U ξ c = ℓ c * coord ξ c) :
     ∃ w : Fin a → ℝ, (∃ k, w k ≠ 0) ∧
-      ∀ (ξ : Fin a → ℝ) (s : ℝ), e.eval (fun j => U ξ (g j)) (U ξ) κ s = ∑ k, w k * ξ k := by
+      ∀ (ξ : Fin a → ℝ) (m : ℕ → ℝ) (s : ℕ), (p.lower d e).eval μ (U ξ) m s = ∑ k, w k * ξ k := by
   unfold Expr.gauss at he
   split at he
   · rename_i l hl
     obtain ⟨hne, hv⟩ := Expr.leaves_valid hl
     have hkey := of_decide_eq_true he
-    have hcrd : ∀ x ∈ l, Expr.crd g x < a ∧ Expr.coef g ℓ κ x ≠ 0 := by
+    have hcrd : ∀ x ∈ l, Expr.crd (p.gStage d) x < a ∧ Expr.coef (p.gStage d) ℓ μ.κ x ≠ 0 := by
       intro x hx
       rcases hv x hx with ⟨j, hjb, rfl⟩ | ⟨q, hq, i, hiv, rfl⟩
       · exact hj j hjb
       · exact ⟨(hi i hiv).1, mul_ne_zero (hκ q hq) (hi i hiv).2⟩
-    have hinj : (l.map (Expr.crd g)).Nodup := by
+    have hinj : (l.map (Expr.crd (p.gStage d))).Nodup := by
       rw [List.Nodup, List.pairwise_map] at hkey ⊢
       refine hkey.imp_of_mem fun {x y} hx hy hxy h => hxy ?_
       rcases hv x hx with ⟨j, hjb, rfl⟩ | ⟨q, hq, i, hiv, rfl⟩
@@ -161,53 +204,68 @@ theorem Expr.gauss_lin {a np nv b : ℕ} {e : Expr} (he : e.gauss np nv b = true
         · exact absurd h.symm (hgi j' hjb' i hiv)
         · simp [Expr.crd] at h
           simp [Expr.key, h]
-    have hev : ∀ ξ s, ∀ x ∈ l, x.eval (fun j => U ξ (g j)) (U ξ) κ s = Expr.coef g ℓ κ x * coord ξ (Expr.crd g x) := by
-      intro ξ s x hx
+    have hev : ∀ ξ m s, ∀ x ∈ l, (p.lower d x).eval μ (U ξ) m s =
+        Expr.coef (p.gStage d) ℓ μ.κ x * coord ξ (Expr.crd (p.gStage d) x) := by
+      intro ξ m s x hx
       rcases hv x hx with ⟨j, hjb, rfl⟩ | ⟨q, hq, i, hiv, rfl⟩
-      · simp [Expr.eval, Expr.crd, Expr.coef, hU ξ (g j) (Or.inr ⟨j, hjb, rfl⟩)]
-      · simp [Expr.eval, Expr.crd, Expr.coef, hU ξ i (Or.inl hiv), mul_assoc]
-    refine ⟨fun k => (l.map fun x => if Expr.crd g x = k.val then Expr.coef g ℓ κ x else 0).sum, ?_, fun ξ s => ?_⟩
+      · simp [Prog.lower, Term.eval, Expr.crd, Expr.coef, hU ξ (p.gStage d j) (Or.inr ⟨j, hjb, rfl⟩)]
+      · simp [Prog.lower, Term.eval, Expr.crd, Expr.coef, hU ξ i (Or.inl hiv), mul_assoc]
+    refine ⟨fun k => (l.map fun x =>
+      if Expr.crd (p.gStage d) x = k.val then Expr.coef (p.gStage d) ℓ μ.κ x else 0).sum, ?_, fun ξ m s => ?_⟩
     · obtain ⟨x0, t, rfl⟩ := List.exists_cons_of_ne_nil hne
       obtain ⟨hlt, hc0⟩ := hcrd x0 (by simp)
-      refine ⟨⟨Expr.crd g x0, hlt⟩, ?_⟩
-      have ht : ∀ y ∈ t, Expr.crd g y ≠ Expr.crd g x0 := fun y hy =>
+      refine ⟨⟨Expr.crd (p.gStage d) x0, hlt⟩, ?_⟩
+      have ht : ∀ y ∈ t, Expr.crd (p.gStage d) y ≠ Expr.crd (p.gStage d) x0 := fun y hy =>
         fun h => (List.nodup_cons.1 hinj).1 (List.mem_map.2 ⟨y, hy, h⟩)
       simp only [List.map_cons, List.sum_cons, ite_true]
       rw [List.sum_eq_zero fun z hz => ?_, add_zero]
       · exact hc0
       · obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hz
         simp [ht y hy]
-    · rw [Expr.leaves_eval hl, sum_coord_mul ξ l (Expr.crd g) (Expr.coef g ℓ κ) fun x hx => (hcrd x hx).1]
-      exact congrArg List.sum (List.map_congr_left fun x hx => hev ξ s x hx)
+    · rw [Prog.leaves_eval d hl, sum_coord_mul ξ l (Expr.crd (p.gStage d)) (Expr.coef (p.gStage d) ℓ μ.κ)
+        fun x hx => (hcrd x hx).1]
+      exact congrArg List.sum (List.map_congr_left fun x hx => hev ξ m s x hx)
   · exact absurd he (by simp)
 
+theorem Prog.lower_not_kinked_of_vjpFree (d : ℕ) {u m : ℕ → ℝ} {r : ℕ} :
+    ∀ {e : Expr}, e.vjpFree = true → ¬ (p.lower d e).Kinked μ u m r
+  | .g _, _ => id
+  | .v _, _ => id
+  | .c _, _ => id
+  | .seed, _ => by simp [Prog.lower, Term.Kinked]
+  | .act _ e, h => Prog.lower_not_kinked_of_vjpFree d (e := e) (by simpa [Expr.vjpFree] using h)
+  | .add x y, h => by
+    simp only [Expr.vjpFree, Bool.and_eq_true] at h
+    simp [Prog.lower, Term.Kinked, Prog.lower_not_kinked_of_vjpFree d h.1, Prog.lower_not_kinked_of_vjpFree d h.2]
+  | .mul x y, h => by
+    simp only [Expr.vjpFree, Bool.and_eq_true] at h
+    simp [Prog.lower, Term.Kinked, Prog.lower_not_kinked_of_vjpFree d h.1, Prog.lower_not_kinked_of_vjpFree d h.2]
+  | .vjp .., h => by simp [Expr.vjpFree] at h
+
 /-- An expression whose relu VJPs read nonzero Gaussian linear forms reads no kink at almost every row. -/
-theorem Expr.ae_not_kinked {a np nv b : ℕ} (κ : ℕ → ℝ) (G V : (Fin a → ℝ) → ℕ → ℝ) (s : (Fin a → ℝ) → ℝ)
+theorem Prog.ae_not_kinked_expr (d : ℕ) {a np nv b : ℕ} (U M : (Fin a → ℝ) → ℕ → ℝ) (r : ℕ)
     (hlin : ∀ x : Expr, x.gauss np nv b = true → ∃ w : Fin a → ℝ, (∃ k, w k ≠ 0) ∧
-      ∀ ξ, x.eval (G ξ) (V ξ) κ (s ξ) = ∑ k, w k * ξ k) :
-    ∀ e : Expr, e.kinkFree np nv b = true → ∀ᵐ ξ ∂(stdPi a), ¬ e.Kinked (G ξ) (V ξ) κ (s ξ) := by
+      ∀ ξ, (p.lower d x).eval μ (U ξ) (M ξ) r = ∑ k, w k * ξ k) :
+    ∀ e : Expr, e.kinkFree np nv b = true → ∀ᵐ ξ ∂(stdPi a), ¬ (p.lower d e).Kinked μ (U ξ) (M ξ) r := by
   intro e
   induction e with
-  | g j => exact fun _ => ae_of_all _ fun ξ h => h
-  | v i => exact fun _ => ae_of_all _ fun ξ h => h
-  | c q => exact fun _ => ae_of_all _ fun ξ h => h
-  | seed => exact fun _ => ae_of_all _ fun ξ h => h
+  | g j | v i | c q | seed => exact fun _ => ae_of_all _ fun ξ => Prog.lower_not_kinked_of_vjpFree d rfl
   | act k e ih => exact fun h => ih (by simpa [Expr.kinkFree] using h)
   | add x y ihx ihy =>
     intro h
     simp only [Expr.kinkFree, Bool.and_eq_true] at h
     filter_upwards [ihx h.1, ihy h.2] with ξ h1 h2
-    simp [Expr.Kinked, h1, h2]
+    simp [Prog.lower, Term.Kinked, h1, h2]
   | mul x y ihx ihy =>
     intro h
     simp only [Expr.kinkFree, Bool.and_eq_true] at h
     filter_upwards [ihx h.1, ihy h.2] with ξ h1 h2
-    simp [Expr.Kinked, h1, h2]
+    simp [Prog.lower, Term.Kinked, h1, h2]
   | vjp k dy x ihd ihx =>
     intro h
     simp only [Expr.kinkFree, Bool.and_eq_true] at h
     obtain ⟨⟨hd, hx⟩, hk⟩ := h
-    have h3 : ∀ᵐ ξ ∂(stdPi a), k = .relu → x.eval (G ξ) (V ξ) κ (s ξ) ≠ 0 := by
+    have h3 : ∀ᵐ ξ ∂(stdPi a), k = .relu → (p.lower d x).eval μ (U ξ) (M ξ) r ≠ 0 := by
       cases k with
       | relu =>
         obtain ⟨w, hw, hev⟩ := hlin x hk
@@ -219,7 +277,7 @@ theorem Expr.ae_not_kinked {a np nv b : ℕ} (κ : ℕ → ℝ) (G V : (Fin a �
       | tanh => exact ae_of_all _ fun ξ h => absurd h (by simp)
       | silu => exact ae_of_all _ fun ξ h => absurd h (by simp)
     filter_upwards [ihd hd, ihx hx, h3] with ξ h1 h2 h4
-    simp only [Expr.Kinked, not_or]
+    simp only [Prog.lower, Term.Kinked, not_or]
     exact ⟨h1, h2, fun h5 => h4 h5.1 h5.2⟩
 
 /-- A Gaussian linear form through a map with linear growth has a positive second moment. -/
@@ -270,67 +328,26 @@ theorem Spec.coord_row {M : ℕ} (S : Spec M) {s : ℕ} (hf : ∀ t < s, S.mat t
       pg_star_own_chol S.mat S.tr S.σ S.ψ hs le_rfl]
   · simp [coord, hs]
 
-theorem Prog.matrices_gt : p.mats.length < p.matrices μ := by
-  simp [Prog.matrices]
-
-theorem Prog.fwd_stage (hU : p.unshared = true) {k : ℕ} (hk : k < p.forward) :
-    ∃ h : k < p.instrs.length, p.instrAt μ (p.vectors μ + k) = some p.instrs[k] ∧
-      ((p.denote μ).mat (p.vectors μ + k) : ℕ) = p.instrs[k].mat := by
-  have hl : k < p.instrs.length := hk.trans_le (Prog.unshared_forward hU)
-  have hi : p.instrAt μ (p.vectors μ + k) = some p.instrs[k] := by
-    rw [Prog.instrAt_fwd (by omega) (by omega), Nat.add_sub_cancel_left, List.getElem?_eq_getElem hl]
-  refine ⟨hl, hi, ?_⟩
-  rw [(Prog.denote_some hi).2.2]
-  exact Nat.mod_eq_of_lt ((Prog.unshared_mat hU k hl).trans Prog.matrices_gt)
-
-theorem Prog.vec_stage {a : ℕ} (ha : a < p.vectors μ) :
-    (p.denote μ).σ a = 1 ∧ (∀ m u : Fin a → ℝ, (p.denote μ).φ a m u = 1) ∧
-      ((p.denote μ).mat a : ℕ) = p.mats.length + a := by
-  obtain ⟨h1, h3, h4⟩ := Prog.denote_none (Prog.instrAt_vec (p := p) (μ := μ) ha)
-  exact ⟨h1, fun m u => by simp [h3, ha], by simp [h4, ha]⟩
-
-/-- No earlier stage shares the matrix of a vector or forward stage. -/
-theorem Prog.fresh (hU : p.unshared = true) {s : ℕ} (hs : s < p.vectors μ + p.forward) :
-    ∀ t < s, (p.denote μ).mat t ≠ (p.denote μ).mat s := by
-  intro t ht h
-  have h' := congrArg Fin.val h
-  by_cases hsv : s < p.vectors μ
-  · rw [(Prog.vec_stage hsv).2.2, (Prog.vec_stage (ht.trans hsv)).2.2] at h'
-    omega
-  · obtain ⟨k, rfl⟩ : ∃ k, s = p.vectors μ + k := ⟨s - p.vectors μ, by omega⟩
-    obtain ⟨hl, -, hm⟩ := Prog.fwd_stage (μ := μ) hU (show k < p.forward by omega)
-    rw [hm] at h'
-    have hlt := Prog.unshared_mat hU k hl
-    by_cases htv : t < p.vectors μ
-    · rw [(Prog.vec_stage htv).2.2] at h'
-      omega
-    · obtain ⟨k', rfl⟩ : ∃ k', t = p.vectors μ + k' := ⟨t - p.vectors μ, by omega⟩
-      obtain ⟨hl', -, hm'⟩ := Prog.fwd_stage (μ := μ) hU (show k' < p.forward by omega)
-      rw [hm'] at h'
-      have := Prog.unshared_sep hU hl' hl (by omega) h'
-      omega
-
-theorem Expr.pre_cases {np nv b : ℕ} {e : Expr} (h : e.pre np nv b = true) :
+theorem Prog.pre_cases (d : ℕ) {np nv b : ℕ} {e : Expr} (h : e.pre np nv b = true) :
     ∃ (F : ℝ → ℝ) (x : Expr), Continuous F ∧ (∀ y, |F y| ≤ 1 + |y|) ∧ F 1 ≠ 0 ∧
-      (∀ G V C s, e.eval G V C s = F (x.eval G V C s)) ∧ x.gauss np nv b = true := by
+      (∀ u m r, (p.lower d e).eval μ u m r = F ((p.lower d x).eval μ u m r)) ∧ x.gauss np nv b = true := by
   unfold Expr.pre at h
   split at h
   · rename_i k x
-    exact ⟨k.fn, x, k.fn_continuous, k.fn_abs, k.fn_one_ne, fun _ _ _ _ => rfl, h⟩
-  · exact ⟨id, e, continuous_id, fun y => by simp, one_ne_zero, fun _ _ _ _ => rfl, h⟩
+    exact ⟨k.fn, x, k.fn_continuous, k.fn_abs, k.fn_one_ne, fun _ _ _ => rfl, h⟩
+  · exact ⟨id, e, continuous_id, fun y => by simp, one_ne_zero, fun _ _ _ => rfl, h⟩
 
 /-- A Gaussian pre-activation's value at the row is a nonzero linear form of ξ, given positive pivots below. -/
 theorem Prog.lin (hU : p.unshared = true) (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) {a b : ℕ}
-    (hb : b ≤ p.forward) (hba : ∀ j < b, p.gStage μ j < a) (hva : p.vecs.length ≤ a)
+    (hb : b ≤ p.forward) (hba : ∀ j < b, p.gStage μ.dOut j < a) (hva : p.vecs.length ≤ a)
     (hpos : ∀ t < p.vectors μ + b, 0 < (p.denote μ).pivotStar t) {e : Expr}
     (he : e.gauss p.params.length p.vecs.length b = true) :
-    ∃ w : Fin a → ℝ, (∃ j, w j ≠ 0) ∧ ∀ (ξ : Fin a → ℝ) (s0 : ℝ),
-      e.eval (fun j => coord ((p.denote μ).row a ξ) (p.gStage μ j)) (coord ((p.denote μ).row a ξ)) μ.κ s0 =
-        ∑ j, w j * ξ j := by
+    ∃ w : Fin a → ℝ, (∃ j, w j ≠ 0) ∧ ∀ (ξ : Fin a → ℝ) (m : ℕ → ℝ) (s : ℕ),
+      (p.lower μ.dOut e).eval μ (coord ((p.denote μ).row a ξ)) m s = ∑ j, w j * ξ j := by
   have hV : p.vecs.length ≤ p.vectors μ := by simp [Prog.vectors]
-  have hg : ∀ j < b, p.gStage μ j = p.vectors μ + j := fun j hj => by
-    simp [Prog.gStage, show j < p.forward by omega]
-  refine Expr.gauss_lin he (p.gStage μ) (p.denote μ).pivotStar μ.κ hκ
+  have hg : ∀ j < b, p.gStage μ.dOut j = p.vectors μ + j := fun j hj => by
+    simp [Prog.gStage, Prog.vectors, show j < p.forward by omega]
+  refine Prog.gauss_lin μ.dOut he (p.denote μ).pivotStar hκ
     (fun j hj => ⟨hba j hj, (hpos _ (by rw [hg j hj]; omega)).ne'⟩) (fun i hi => ⟨by omega, (hpos i (by omega)).ne'⟩)
     (fun j hj j' hj' h => by
       rw [hg j hj, hg j' hj'] at h
@@ -369,105 +386,124 @@ theorem Prog.pivot_pos (hU : p.unshared = true) (hG : p.gaussFwd = true) (hκ : 
     simp [this]
   · obtain ⟨k, rfl⟩ : ∃ k, s = p.vectors μ + k := ⟨s - p.vectors μ, by omega⟩
     have hk : k < p.forward := by omega
-    obtain ⟨hl, hi, -⟩ := Prog.fwd_stage (μ := μ) hU hk
-    obtain ⟨hσ, hφ, -⟩ := Prog.denote_some hi
+    obtain ⟨hl, hst, -⟩ := Prog.fwd_stage (μ := μ) hU hk
+    obtain ⟨hσ, hφ, -⟩ := Prog.denote_gvar hst
     have hpre : p.instrs[k].scale < p.params.length ∧ (p.instrs[k]).input.pre p.params.length p.vecs.length k = true := by
       simp only [Prog.gaussFwd, List.all_eq_true, List.mem_finRange, true_implies] at hG
       simpa [show ¬ p.forward ≤ k by omega] using hG ⟨k, hl⟩
     have hc : μ.κ p.instrs[k].scale ≠ 0 := hκ _ hpre.1
-    have hba : ∀ j < k, p.gStage μ j < p.vectors μ + k := fun j hj => by
-      simp [Prog.gStage, show j < p.forward by omega]
+    have hba : ∀ j < k, p.gStage μ.dOut j < p.vectors μ + k := fun j hj => by
+      simp [Prog.gStage, Prog.vectors, show j < p.forward by omega]
       omega
-    obtain ⟨F, x, hFc, hFa, hF1, hFe, hxg⟩ := Expr.pre_cases hpre.2
-    obtain ⟨w, hw, hev⟩ := Prog.lin (a := p.vectors μ + k) hU hκ hk.le hba (Nat.le_add_right_of_le (Nat.le_add_right _ _)) (fun t ht => ih t ht (by omega)) hxg
+    obtain ⟨F, x, hFc, hFa, hF1, hFe, hxg⟩ := Prog.pre_cases (p := p) (μ := μ) μ.dOut hpre.2
+    obtain ⟨w, hw, hev⟩ := Prog.lin (a := p.vectors μ + k) hU hκ hk.le hba
+      (Nat.le_add_right_of_le (Nat.le_add_right _ _)) (fun t ht => ih t ht (by omega)) hxg
     refine lt_of_lt_of_eq (integral_sq_lin_pos hFc hFa hF1 hc hw)
       (integral_congr_ae (ae_of_all _ fun ξ => ?_))
-    simp only [inpM, le_refl, ↓reduceDIte, hσ, hφ, Prog.rowMap, hFe]
+    simp only [inpM, le_refl, ↓reduceDIte, hσ, hφ, hFe]
     erw [hev]
 
-theorem Expr.not_kinked_of_vjpFree {g v c : ℕ → ℝ} {s : ℝ} : ∀ {e : Expr}, e.vjpFree = true → ¬ e.Kinked g v c s
-  | .g _, _ => id
-  | .v _, _ => id
-  | .c _, _ => id
-  | .seed, _ => id
-  | .act _ e, h => Expr.not_kinked_of_vjpFree (e := e) (by simpa [Expr.vjpFree] using h)
-  | .add x y, h => by
-    simp only [Expr.vjpFree, Bool.and_eq_true] at h
-    simp [Expr.Kinked, Expr.not_kinked_of_vjpFree h.1, Expr.not_kinked_of_vjpFree h.2]
-  | .mul x y, h => by
-    simp only [Expr.vjpFree, Bool.and_eq_true] at h
-    simp [Expr.Kinked, Expr.not_kinked_of_vjpFree h.1, Expr.not_kinked_of_vjpFree h.2]
-  | .vjp .., h => by simp [Expr.vjpFree] at h
-
 /-- The kink-free expressions read no kink at almost every row of a stage that has all the stages they read. -/
-theorem Prog.ae_not_kinked (hU : p.unshared = true) (hG : p.gaussFwd = true) (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) {a b : ℕ}
-    (hb : b ≤ p.forward) (hba : ∀ j < b, p.gStage μ j < a) (hva : p.vecs.length ≤ a) {e : Expr}
-    (he : e.kinkFree p.params.length p.vecs.length b = true) (s : (Fin a → ℝ) → ℝ) :
-    ∀ᵐ ξ ∂(stdPi a), ¬ e.Kinked (fun j => coord ((p.denote μ).row a ξ) (p.gStage μ j))
-      (coord ((p.denote μ).row a ξ)) μ.κ (s ξ) := by
-  refine Expr.ae_not_kinked μ.κ _ _ s (fun x hx => ?_) e he
+theorem Prog.ae_not_kinked (hU : p.unshared = true) (hG : p.gaussFwd = true) (hκ : ∀ q < p.params.length, μ.κ q ≠ 0)
+    {a b : ℕ} (hb : b ≤ p.forward) (hba : ∀ j < b, p.gStage μ.dOut j < a) (hva : p.vecs.length ≤ a) {e : Expr}
+    (he : e.kinkFree p.params.length p.vecs.length b = true) (M : (Fin a → ℝ) → ℕ → ℝ) (r : ℕ) :
+    ∀ᵐ ξ ∂(stdPi a), ¬ (p.lower μ.dOut e).Kinked μ (coord ((p.denote μ).row a ξ)) (M ξ) r := by
+  refine Prog.ae_not_kinked_expr μ.dOut (fun ξ => coord ((p.denote μ).row a ξ)) M r (fun x hx => ?_) e he
   obtain ⟨w, hw, hev⟩ := Prog.lin hU hκ hb hba hva (fun t ht => Prog.pivot_pos hU hG hκ t (by omega)) hx
-  exact ⟨w, hw, fun ξ => hev ξ (s ξ)⟩
+  exact ⟨w, hw, fun ξ => hev ξ (M ξ) r⟩
+
+/-- A backward stage is its instruction's G-var. -/
+theorem Prog.bwd_stage (hU : p.unshared = true) {a : ℕ} (h1 : p.vectors μ + p.forward + μ.dOut ≤ a)
+    (h2 : a < (p.denote μ).K) :
+    ∃ hl : a - p.vectors μ - μ.dOut < p.instrs.length,
+      (p.tape μ.dOut).stages[a]? = some (.gvar p.instrs[a - p.vectors μ - μ.dOut].mat
+        p.instrs[a - p.vectors μ - μ.dOut].tr p.instrs[a - p.vectors μ - μ.dOut].scale
+        (p.lower μ.dOut p.instrs[a - p.vectors μ - μ.dOut].input)) ∧
+      ((p.denote μ).mat a : ℕ) = p.instrs[a - p.vectors μ - μ.dOut].mat := by
+  have hfl := Prog.unshared_forward hU
+  have hKl : (p.denote μ).K = p.vecs.length + μ.dOut + p.instrs.length + μ.dOut := p.tape_length μ.dOut hfl
+  have hl : a - p.vectors μ - μ.dOut < p.instrs.length := by
+    simp only [Prog.vectors] at h1 ⊢
+    omega
+  have hst := p.stage_gvar μ hfl (List.getElem?_eq_getElem hl)
+  have hk : ¬ a - p.vectors μ - μ.dOut < p.forward := by
+    unfold Prog.vectors at *
+    omega
+  rw [show p.gStage μ.dOut (a - p.vectors μ - μ.dOut) = a by
+    rw [Prog.gStage, if_neg hk]
+    unfold Prog.vectors at *
+    omega] at hst
+  refine ⟨hl, hst, ?_⟩
+  rw [(Prog.denote_gvar hst).2.2]
+  exact Nat.mod_eq_of_lt ((Prog.unshared_mat hU _ hl).trans Prog.matrices_gt)
+
+/-- A readout moment stage. -/
+theorem Prog.mom_stage_eq (hF : p.forward ≤ p.instrs.length) {a : ℕ} (h1 : p.vectors μ + p.forward ≤ a)
+    (h2 : a < p.vectors μ + p.forward + μ.dOut) :
+    (p.tape μ.dOut).stages[a]? = some (.mom (p.mats.length + p.vectors μ)
+      (.mul (.row (p.vecs.length + (a - p.vectors μ - p.forward))) (p.lower μ.dOut p.readout))) := by
+  have hy := p.stage_y μ (r := a - p.vectors μ - p.forward) (by omega) hF
+  rwa [show p.yStage μ.dOut (a - p.vectors μ - p.forward) = a by
+    simp only [Prog.yStage, Prog.vectors] at h1 ⊢
+    omega] at hy
 
 /-- A compiled program with every relu VJP at a Gaussian pre-activation reads no kink in the limit. -/
-theorem Prog.noKink (hU : p.unshared = true) (hK : p.kinkFree = true) (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) : p.NoKink μ := by
+theorem Prog.noKink (hU : p.unshared = true) (hK : p.kinkFree = true) (hκ : ∀ q < p.params.length, μ.κ q ≠ 0) :
+    p.NoKink μ := by
   simp only [Prog.kinkFree, Bool.and_eq_true, List.all_eq_true, List.mem_finRange, true_implies] at hK
   obtain ⟨⟨⟨hG, hro⟩, hins⟩, hrows⟩ := hK
   have hfl := Prog.unshared_forward hU
+  have hKl : (p.denote μ).K = p.vecs.length + μ.dOut + p.instrs.length + μ.dOut := p.tape_length μ.dOut hfl
   have hV : p.vecs.length ≤ p.vectors μ := by simp [Prog.vectors]
-  refine ⟨fun a ha i hi => ?_, fun b _ => ae_of_all _ fun ξ => Expr.not_kinked_of_vjpFree hro, fun r hr => ?_⟩
+  refine ⟨fun a ha s hs e he => ?_, fun r hr => ?_⟩
   · by_cases hav : a < p.vectors μ
-    · rw [Prog.instrAt_vec hav] at hi
-      cases hi
+    · rw [p.stage_vec μ.dOut hav] at hs
+      cases hs
+      simp [Stage.terms] at he
     by_cases haf : a < p.vectors μ + p.forward
-    · rw [Prog.instrAt_fwd (by omega) haf, List.getElem?_eq_some_iff] at hi
-      obtain ⟨hl, rfl⟩ := hi
-      have h1 := hins ⟨a - p.vectors μ, hl⟩
+    · obtain ⟨k, rfl⟩ : ∃ k, a = p.vectors μ + k := ⟨a - p.vectors μ, by omega⟩
+      obtain ⟨hl, hst, -⟩ := Prog.fwd_stage (μ := μ) hU (show k < p.forward by omega)
+      rw [hst] at hs
+      cases hs
+      simp only [Stage.terms, List.mem_singleton] at he
+      subst he
+      have h1 := hins ⟨k, hl⟩
       simp only at h1
       rw [Nat.min_eq_left (by omega)] at h1
-      refine Prog.ae_not_kinked hU hG hκ (b := a - p.vectors μ) (by omega) (fun j hj => ?_) (by omega) h1 _
-      simp [Prog.gStage, show j < p.forward by omega]
-      omega
+      exact Prog.ae_not_kinked hU hG hκ (b := k) (by omega) (fun j hj => by
+        simp [Prog.gStage, Prog.vectors, show j < p.forward by omega]
+        omega) (by omega) h1 (fun _ => coord fun b : Fin (p.vectors μ + k) => (p.denote μ).mstar b) 0
     by_cases ham : a < p.vectors μ + p.forward + μ.dOut
-    · rw [Prog.instrAt_mom (by omega) ham] at hi
-      cases hi
-    · rw [Prog.instrAt_bwd (by omega), List.getElem?_eq_some_iff] at hi
-      obtain ⟨hl, rfl⟩ := hi
+    · rw [Prog.mom_stage_eq hfl (by omega) ham] at hs
+      cases hs
+      simp only [Stage.terms, List.mem_singleton] at he
+      subst he
+      exact ae_of_all _ fun ξ h => h.elim id (Prog.lower_not_kinked_of_vjpFree μ.dOut hro)
+    · obtain ⟨hl, hst, -⟩ := Prog.bwd_stage (μ := μ) hU (by omega) ha
+      rw [hst] at hs
+      cases hs
+      simp only [Stage.terms, List.mem_singleton] at he
+      subst he
       have h1 := hins ⟨a - p.vectors μ - μ.dOut, hl⟩
       simp only at h1
       rw [Nat.min_eq_right (by omega)] at h1
-      refine Prog.ae_not_kinked hU hG hκ (b := p.forward) le_rfl (fun j hj => ?_) (by omega) h1 _
-      simp [Prog.gStage, hj]
-      omega
-  · have hK : p.vecs.length ≤ (p.denote μ).K := by
-      simp only [Prog.denote, Prog.horizon, Prog.vectors]
-      omega
-    refine Prog.ae_not_kinked hU hG hκ le_rfl (fun j hj => ?_) hK (hrows r hr) _
-    simp [Prog.gStage, Prog.denote, Prog.horizon, hj]
+      exact Prog.ae_not_kinked hU hG hκ (b := p.forward) le_rfl (fun j hj => by
+        simp [Prog.gStage, Prog.vectors, hj]
+        omega) (by omega) h1 (fun _ => coord fun b : Fin a => (p.denote μ).mstar b) 0
+  · refine Prog.ae_not_kinked hU hG hκ le_rfl (fun j hj => ?_) (by omega) (hrows r hr)
+      (fun _ => coord fun b : Fin ((p.denote μ).K + 1) => (p.denote μ).mstar b) 0
+    simp [Prog.gStage, hj]
     omega
 
-theorem Prog.mom_stage {a : ℕ} (h1 : p.vectors μ + p.forward ≤ a) (h2 : a < p.vectors μ + p.forward + μ.dOut) :
-    ∀ m u : Fin a → ℝ, (p.denote μ).φ a m u = 0 := by
-  obtain ⟨-, h3, -⟩ := Prog.denote_none (Prog.instrAt_mom (p := p) (μ := μ) h1 h2)
-  exact fun m u => by simp [h3, show ¬ a < p.vectors μ by omega]
-
-theorem Prog.bwd_stage (hU : p.unshared = true) {a : ℕ} (h1 : p.vectors μ + p.forward + μ.dOut ≤ a)
-    (h2 : a < (p.denote μ).K) :
-    ∃ h : a - p.vectors μ - μ.dOut < p.instrs.length,
-      ((p.denote μ).mat a : ℕ) = p.instrs[a - p.vectors μ - μ.dOut].mat := by
-  have hl : a - p.vectors μ - μ.dOut < p.instrs.length := by
-    simp only [Prog.denote, Prog.horizon] at h2
-    omega
-  have hi : p.instrAt μ a = some p.instrs[a - p.vectors μ - μ.dOut] := by
-    rw [Prog.instrAt_bwd h1, List.getElem?_eq_getElem hl]
-  refine ⟨hl, ?_⟩
-  rw [(Prog.denote_some hi).2.2]
-  exact Nat.mod_eq_of_lt ((Prog.unshared_mat hU _ hl).trans Prog.matrices_gt)
+theorem Prog.mom_stage (hF : p.forward ≤ p.instrs.length) {a : ℕ} (h1 : p.vectors μ + p.forward ≤ a)
+    (h2 : a < p.vectors μ + p.forward + μ.dOut) : ∀ m u : Fin a → ℝ, (p.denote μ).φ a m u = 0 :=
+  Tape.denote_mom (Prog.mom_stage_eq hF h1 h2)
 
 /-- A readout moment stage's input is zero, so its empirical pivot is. -/
-theorem Prog.empPivot_mom {a : ℕ} (h1 : p.vectors μ + p.forward ≤ a) (h2 : a < p.vectors μ + p.forward + μ.dOut)
-    (n : ℕ) (Ws : Idx (p.matrices μ) n → ℝ) : (p.denote μ).pivot n a Ws = 0 := by
-  have hφ := Prog.mom_stage (μ := μ) h1 h2
+theorem Prog.empPivot_mom (hF : p.forward ≤ p.instrs.length) {a : ℕ} (h1 : p.vectors μ + p.forward ≤ a)
+    (h2 : a < p.vectors μ + p.forward + μ.dOut) (n : ℕ) (Ws : Idx (p.matrices μ) n → ℝ) :
+    (p.denote μ).pivot n a Ws = 0 := by
+  have hφ := Prog.mom_stage (μ := μ) hF h1 h2
   refine cholRec_row_zero _ _ a fun t => ?_
   have hx : xin (xM (p.denote μ).σ (p.denote μ).φ (p.denote μ).ψ) (gvarsT (p.denote μ).mat (p.denote μ).tr
       (xM (p.denote μ).σ (p.denote μ).φ (p.denote μ).ψ) n a Ws) a = 0 := by
@@ -488,13 +524,13 @@ theorem Prog.pivots (hU : p.unshared = true) (hG : p.gaussFwd = true) (hκ : ∀
   · right
     have : (fun n => matsLaw (p.matrices μ) n {Ws | (p.denote μ).pivot n u Ws ≠ 0}) = fun _ => 0 := by
       funext n
-      simp [Prog.empPivot_mom (by omega) hum]
+      simp [Prog.empPivot_mom (Prog.unshared_forward hU) (by omega) hum]
     rw [this]
     exact hI.zero
   · exfalso
     have h' := congrArg Fin.val hmat
-    obtain ⟨hl, hm⟩ := Prog.bwd_stage (μ := μ) hU (by omega) hu
-    obtain ⟨hl', hm'⟩ := Prog.bwd_stage (μ := μ) hU (by omega) hjK
+    obtain ⟨hl, -, hm⟩ := Prog.bwd_stage (μ := μ) hU (by omega) hu
+    obtain ⟨hl', -, hm'⟩ := Prog.bwd_stage (μ := μ) hU (by omega) hjK
     rw [hm, hm'] at h'
     have := Prog.unshared_sep hU hl hl' (by omega) h'
     omega
