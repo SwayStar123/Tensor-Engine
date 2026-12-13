@@ -242,23 +242,48 @@ variable {M' : ℕ} {mat' : ℕ → Fin M'}
 /-- **A program with one more (unread) instruction has the same limit below it.** The limit G-vars of the first K
     instructions and their moments, from the horizon-K program on `mat` and the horizon-(K+1) program on `mat'`
     (the same matrices below K), agree when only k0's flag changes and k0's direction is unread. -/
-theorem limit_horizon {K : ℕ} (hm : MatAgree mat mat' K) (hQ : Quiet mat' tr k0 K)
-    (hf : ∀ j < K, j ≠ k0 → (usedLater mat' K j ↔ usedLater mat' (K + 1) j)) (ξ : Fin (K + 1) → ℝ) :
-    (∀ c < K, eg (zG mat tr σ φ K (thetaStarG mat tr σ φ ψ K K) (Fin.init ξ)) c
-      = eg (zG mat' tr σ φ (K + 1) (thetaStarG mat' tr σ φ ψ (K + 1) (K + 1)) ξ) c) ∧
-    ∀ b < K, pg (thetaStarG mat tr σ φ ψ K K) 4 b b = pg (thetaStarG mat' tr σ φ ψ (K + 1) (K + 1)) 4 b b := by
+theorem limit_horizon {K K' : ℕ} (hK : K' = K + 1) (hle : K ≤ K') (hm : MatAgree mat mat' K)
+    (hQ : Quiet mat' tr k0 K) (hf : ∀ j < K, j ≠ k0 → (usedLater mat' K j ↔ usedLater mat' K' j))
+    (ξ : Fin K' → ℝ) :
+    (∀ c < K, eg (zG mat tr σ φ K (thetaStarG mat tr σ φ ψ K K) fun i => ξ (Fin.castLE hle i)) c
+      = eg (zG mat' tr σ φ K' (thetaStarG mat' tr σ φ ψ K' K') ξ) c) ∧
+    ∀ b < K, pg (thetaStarG mat tr σ φ ψ K K) 4 b b = pg (thetaStarG mat' tr σ φ ψ K' K') 4 b b := by
+  subst hK
   have hA := thetaStarG_horizon σ φ ψ (Kh := K) (K' := K + 1) K hQ hf
   have hv : thetaStarG mat tr σ φ ψ K K = thetaStarG mat' tr σ φ ψ K K := thetaStarG_val tr σ φ ψ hm K le_rfl
   refine ⟨fun c hc => ?_, fun b hb => ?_⟩
-  · have hz := stG_quiet σ φ K hA hQ (Fin.init ξ) ⟨c, hc⟩ 0 (Or.inr rfl)
-    have h2 := zG_stage mat' tr σ φ ψ (K := K + 1) (Nat.le_succ K) ξ ⟨c, hc⟩
-    have h3 := zG_val tr σ φ (thetaStarG mat tr σ φ ψ K K) (Fin.init ξ) hm
+  · have hz := stG_quiet σ φ K hA hQ (fun i => ξ (Fin.castLE hle i)) ⟨c, hc⟩ 0 (Or.inr rfl)
+    have h2 := zG_stage mat' tr σ φ ψ (K := K + 1) hle ξ ⟨c, hc⟩
+    have h3 := zG_val tr σ φ (thetaStarG mat tr σ φ ψ K K) (fun i => ξ (Fin.castLE hle i)) hm
     simp only [eg, hc, hc.trans (Nat.lt_succ_self K), dite_true]
-    rw [show zG mat tr σ φ K (thetaStarG mat tr σ φ ψ K K) (Fin.init ξ) ⟨c, hc⟩ = _ from congrFun h3 ⟨c, hc⟩, hv]
+    rw [show zG mat tr σ φ K (thetaStarG mat tr σ φ ψ K K) (fun i => ξ (Fin.castLE hle i)) ⟨c, hc⟩ = _ from
+      congrFun h3 ⟨c, hc⟩, hv]
     exact hz.trans h2.symm
   · have h1 := hA 4 b b (by simp)
-    have h2 := pg_thetaStarGM_stage mat' tr σ φ ψ (K := K + 1) (Nat.le_succ K) 4 (s := b) (t := b) (hb) (hb)
+    have h2 := pg_thetaStarGM_stage mat' tr σ φ ψ (K := K + 1) hle 4 (s := b) (t := b) (hb) (hb)
     rw [hv, h1, h2]
+
+/-- The first K coordinates of N(0, I_K') integrate as under N(0, I_K), K' = K + 1 (no measurability needed). -/
+lemma integral_stdPi_restrict {K K' : ℕ} (hK : K' = K + 1) (hle : K ≤ K') (f : (Fin K → ℝ) → ℝ) :
+    ∫ ξ, f (fun i => ξ (Fin.castLE hle i)) ∂(stdPi K') = ∫ u, f u ∂(stdPi K) := by
+  subst hK
+  exact integral_stdPi_init f
+
+/-- Null sets of the first K coordinates (no measurability needed). -/
+lemma stdPi_restrict_preimage {K K' : ℕ} (hK : K' = K + 1) (hle : K ≤ K') (S : Set (Fin K → ℝ)) :
+    stdPi K' ((fun ξ i => ξ (Fin.castLE hle i)) ⁻¹' S) = stdPi K S := by
+  subst hK
+  have h := measurePreserving_piFinSuccAbove (fun _ : Fin (K + 1) => ProbabilityTheory.gaussianReal 0 1) (Fin.last K)
+  have e : (fun ξ : Fin (K + 1) → ℝ => fun i : Fin K => ξ (Fin.castLE hle i)) ⁻¹' S
+      = (MeasurableEquiv.piFinSuccAbove (fun _ => ℝ) (Fin.last K)) ⁻¹' (Set.univ ×ˢ S) := by
+    ext ξ
+    simp only [Set.mem_preimage, Set.mem_prod, Set.mem_univ, true_and, MeasurableEquiv.piFinSuccAbove_apply]
+    simp [Fin.insertNthEquiv, Fin.castLE]
+    exact Iff.rfl
+  rw [e]
+  show (Measure.pi fun _ : Fin (K + 1) => ProbabilityTheory.gaussianReal 0 1) _ = _
+  rw [h.measure_preimage_equiv, Measure.prod_prod]
+  simp [stdPi]
 
 end Limit
 
