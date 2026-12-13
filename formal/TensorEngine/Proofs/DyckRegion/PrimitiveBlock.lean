@@ -35,10 +35,9 @@ lemma Usage.Balanced.derivation {U : Usage C M} {v : ℕ → ℕ} {a e : ℕ} {y
     obtain ⟨D₁, h₁⟩ := ih₂ fun j hj hjc => hp j (by omega) (by omega)
     refine ⟨.node (hp c (by omega) (Nat.lt_succ_self c)) hopp D₁ D₂, ?_⟩
     simp only [Derivation.right, List.map_append, List.map_cons]
-    exact ((h₂.append h₁).append (List.Perm.refl [v c])).trans
-      ((List.Perm.refl _).append_left _ |>.trans <| by
-        rw [List.append_assoc]
-        exact (List.Perm.append_left _ (List.perm_append_singleton _ _)))
+    refine ((h₂.append h₁).append (List.Perm.refl [v c])).trans ?_
+    rw [List.append_assoc]
+    exact (List.perm_append_singleton _ _).append_left _
 
 /-- Lemma A15-fix: a primitive balanced block on a read path is a valid refocusing tree, with weight
 the product of the closing ratios of its matched pairs; no simplicity of the usage is used. -/
