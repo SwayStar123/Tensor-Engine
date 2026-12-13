@@ -44,7 +44,7 @@ private theorem expansionFree : BlockMomentFree (expansion d hd).blocks :=
 
 private lemma expansion_opposite :
     cls (expansion d hd).mat (expansion d hd).tr 0 = oppClass (expansion d hd).mat (expansion d hd).tr 1 := by
-  apply (GenX.cls_eq_opp_iff _ _).mpr
+  apply (cls_eq_opp_iff _ _).mpr
   constructor <;> simp [expansion]
 
 private lemma expansion_input_zero (ξ : Fin (2 * (d * d)) → ℝ) :

@@ -172,7 +172,7 @@ def _expected_rung(s: Stated) -> Rung:
         return Rung.REFERENCED
     if s.check:
         from tensor_engine import validate
-        assert s.name in getattr(validate, s.check).checks, s.name
+        assert (s.family or s.name) in getattr(validate, s.check).checks, s.name    # a per-op premise: its family
         return Rung.CHECKABLE
     return Rung.IRREDUCIBLE if s.irreducible else Rung.STATED
 

@@ -188,7 +188,7 @@ lemma exact_opposite_rate_instance :
   have hk₂ : k = 2 := by
     by_contra hh
     have ht₂ : t ≠ 2 := by have := ht.1; omega
-    have hh' := ((GenX.cls_eq_opp_iff P.mat P.tr).1 ht.2).2
+    have hh' := ((cls_eq_opp_iff P.mat P.tr).1 ht.2).2
     exact hh' (by simp [P, feedbackWitness, hh, ht₂])
   subst k
   have ht' := ht.1

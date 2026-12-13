@@ -1,5 +1,6 @@
+import Mathlib.MeasureTheory.Order.Group.Lattice
 import TensorEngine.Proofs.GaussPi
-import TensorEngine.Proofs.Limits.Netsor
+import TensorEngine.Proofs.Limits.GaussianRows
 
 open MeasureTheory ProbabilityTheory Filter Topology
 open scoped ENNReal

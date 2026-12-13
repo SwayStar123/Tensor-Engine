@@ -15,7 +15,7 @@ def chain (cs : List Cert) : List Solved :=
 
 def report (s : Solved) : List String :=
   let rs := replays s.cert
-  let solve := divisorPremises (lowerCall s.cert) s.cert rs
+  let solve := if s.steps.any (·.2.isNone) then solvePremises s.cert rs else []
   s.lines (covered s.cert rs) (readsOf s.cert rs solve)
 
 /-- One request for a derivation. Both directions separate consecutive solves with a `solve` line. -/
@@ -23,8 +23,8 @@ def answer (text : String) (whatIf : List String := []) : Except String String :
   if let some f := whatIf.find? fun f => f.isEmpty || refusedFamilies.contains f then
     throw s!"cert-whatif: no what-if accepts family '{f}'"
   let cs ← (text.splitOn "\nsolve\n").mapM fun block => do
-    let c ← parse block
-    pure { c with whatIf, updated := attainedUpdates c }
+    let c := { (← parse block) with whatIf }
+    pure { c with updated := attainedUpdates c }
   return "\nsolve\n".intercalate ((chain cs).map fun s => "\n".intercalate (report s))
 
 end TensorEngine.Core.Cert

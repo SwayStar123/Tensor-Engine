@@ -13,6 +13,12 @@ core-attained grown order, gated on update-input alignment decided from structur
 parameters and id inputs over fixed dims upstream; `FIXED_ID_LAW`, `ROW_MEMORY`, `NORMALISER_NO_CANCELLATION`) and
 computed in the core (`Core/Box.lean`, `corner_sound`). Model C's fresh dense input fails the gate and keeps its
 n^1/2 (measured n^0.417 ± 0.049); raising it anyway hides it (`test_an_ungated_raise_hides_model_cs_step_two_gradient`).
+## 2026-12-12 — Attainment in derivation certificates
+
+The checker certified six steps on a graph whose only gradient path crossed a `spatial_transform`: it treated a
+claim-free backward return as attained, though cropping or padding can lose the gradient. It also omitted backward
+claims' premises and took exact claims as lower witnesses even where the attainment table ruled them out.
+All three cases are now refused. The same nine steps on the model zoo and dense Llama remain certified.
 
 ## 2026-12-12 — Adam-moment steps are refused at beta2 at or below beta1 squared
 

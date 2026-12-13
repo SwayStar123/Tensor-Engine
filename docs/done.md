@@ -2,6 +2,13 @@
 - **Raised box corner (2026-12-12).** The interval read's lower corner is max(init, the attained change) where the
   input's rows recur (`onset.rows_recur`), decided in the core (`Core/Box.lean`, `corner_sound`); copy-sum
   `readout_norm` derives, Model C keeps its n^1/2.
+- **Master reds after #750 (2026-12-12).** `setup_plan` raises a rule's own branch refusal instead of asking for
+  `apply_multipliers` on a build past an underived crossover (from #733; fixes `test_depthmix`). A change's
+  verification short of the whole suite now includes `tests/test_behaviour_dump.py` (the release replicas' goldens).
+  Demos predictions regenerated: no prediction moves; the dense Engine arm states 19 more premises (#670, O1, R0
+  floor bound). The frozen execution record holds `Rule.assumes` and `memory_class` (#749 reads them) and is
+  re-frozen; the root import no longer loads scipy.optimize (#692). The schedule program's explicit fixed-memory
+  statements (stationary undetermined, skew below sqrt(D)) again win over its reading-derived refusals (lost in #749).
 - **G5 VarDim Borel feedback (2026-12-12).** Balanced and directed width limits, rank stability, controlled and
   linear/quadratic rank-free forms, and the square case via one class (`Proofs/BorelFeedback/VarDim/`).
 - **G9 Borel VarDim rates (2026-12-12).** Moment-free polynomial tails with transposes, forward controlled tails,
@@ -1779,6 +1786,10 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 
 ## Verification and theory
 
+- **Tensor Programs master theorem (2026-12-12).** One Gaussian resampling law, off-rank stage induction and
+  envelope LLN cover local class 𝒜, jointly PL and piecewise programs under rate-ideal pivot control.
+  Moment-free, reuse, transpose and fresh-matrix limits are specializations; see P0.4 in `formalization.md`.
+
 - **All-orders gauge-cone implication refuted in general** (P0.7.5, 2026-10-22).  An exact three-variable LP has a
   finite lexicographic maximum outside the engine solution's certified one-sided gauge cone.  Shipped solves remain open.
 
@@ -2634,6 +2645,12 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **Floor bound and saturate in the core (2026-12-12, R0).** Over-stated reads (share at bound 1, a floored divisor's
   branch, an inexact saturation) bound no lower-bound row; per-op floor premises (`Generated.readingsAt`);
   `Proofs/Core/Floor.lean`. Strict 9 of 355; floor bound 205 → 0.
+- **Interval r in the core's quadrature, a generated table, M_0..M_3 Mehler tails (2026-12-12, O17(h)).** `quad`
+  takes a box of rational parameter ranges (`expectRat_sound`); r is parameter 0 over `gauss_quad.rms_range`, so
+  float-noise r shares one request. `quad_table.json`: the core's replies at the gate set's cells, read by request
+  digest under a stamp naming the library and the quad sources' digest; a slow test regenerates it. `mehler_tail`
+  bounds the tail by interpolant test functions on the Parseval totals M_0..M_3: tanh (r = 1) and silu, gelu_tanh,
+  sigmoid (r = 2) derivative maps certify at rho = 0.9, 0.99. Gate quad 7.0 ks (50.8 %) → 70 s (1.0 %).
 - **AdamBatch routed through AdamNet (2026-12-12).** The batch MLP is an `AdamNet.Net` with the same slot layout
   (`AdamBatch/NetBridge`, `NetRun`, `NetLimit`); `Fstar`/`Gstar` are its `Ostar`, the run is its `exRun` (`run_toIR`),
   and the pointwise limits come from `Net.mom_limit` / `avg_limit_sites` through `toConst_reindex`. The closeness
@@ -2669,3 +2686,6 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
   difference reading no unknown (`pruneBelow`), as `rules._prune`; the replay of a prune over unknowns keeps exactly its
   terms (`pruneKept_terms`). Route's aligned product and feature reduction's init mean and trained coherence rest no
   claim: their rows are upper-only.
+- **`NoAtom` takes gradient sites at t < T (2026-12-13, R10).** Instruction sites stay at t ≤ T; `RowCalc.reR_all`,
+  `close_sreR`, `svdirQ_c` take the row sites at their step separately, so AdamBatch's `KinkFree` / `NullTop` are back
+  to r < T.

@@ -10,7 +10,6 @@
 import Mathlib.Analysis.Real.Sqrt
 import TensorEngine.Proofs.AdamBatch.IdealPL
 import TensorEngine.Proofs.Programs.Adam.OuterDefs
-import TensorEngine.Proofs.Programs.General.Algebra
 import TensorEngine.Proofs.Programs.General.X.MPivot
 
 open MeasureTheory Finset

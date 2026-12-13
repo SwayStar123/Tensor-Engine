@@ -301,6 +301,7 @@ end TensorEngine.Core.Separable
 namespace TensorEngine.Core.Interval
 
 #print axioms expectMany_sound
+#print axioms expectRat_sound
 #print axioms parity_sound
 #print axioms parity_odd_expectation
 #print axioms vanish_none

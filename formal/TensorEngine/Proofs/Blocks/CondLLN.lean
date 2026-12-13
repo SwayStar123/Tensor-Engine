@@ -3,10 +3,11 @@
    multi-query attention layer), then for a bounded measurable F, (1/m) Σ_j F(κ, E_j) − G(κ) → 0 in probability
    with the explicit Chebyshev rate B² / (m ε²), where G(κ) = E F(κ, ξ): the limit is the RANDOM variable G(κ), not
    a constant. -/
+import Mathlib.MeasureTheory.Order.Group.Lattice
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
-import TensorEngine.Proofs.Programs.Master
+import TensorEngine.Proofs.Programs.PLRows
 
 open MeasureTheory ProbabilityTheory Filter Topology
 
@@ -44,7 +45,7 @@ theorem cond_lln {X : Type*} [MeasurableSpace X] (ν : Measure X) [IsProbability
       refine MemLp.of_bound hFκ.aestronglyMeasurable B (Eventually.of_forall fun ξ => ?_)
       rw [Real.norm_eq_abs]
       exact hB κ ξ
-    have h := lln_pi_gen (stdPi b) hmem hm hε
+    have h := Limits.lln_pi (stdPi b) hmem hm hε
     rw [← weightLaw_eq_pi] at h
     refine h.trans (ENNReal.ofReal_le_ofReal ?_)
     have hv : Var[F κ; stdPi b] ≤ B ^ 2 := by
