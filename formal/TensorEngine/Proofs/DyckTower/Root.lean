@@ -19,14 +19,7 @@ def standardize (b : Bool) (x : Row m) : Row m :=
 lemma standardLaw (m : ℕ) (b : Bool) : MeasurePreserving (standardize (m := m) b) (stdPi m) (noise b m) := by
   cases b
   · exact MeasurePreserving.id _
-  have hs : (ones m).transpose = ones m := by
-    ext
-    rfl
-  have hp : ones m * ones m = ones m := by
-    ext i j
-    have h : (m:ℝ) ≠ 0 := Nat.cast_ne_zero.mpr i.pos.ne'
-    simp [ones, Matrix.mul_apply]
-    field_simp
+  obtain ⟨hs,hp⟩ := ones_idem m
   have he : standardize (m := m) true =
       WithLp.ofLp ∘ (Matrix.toEuclideanCLM (𝕜 := ℝ) (projStd (ones m))) ∘ WithLp.toLp 2 := by
     funext x
@@ -79,9 +72,7 @@ def qHat :=
 lemma rootRows {o : C} (ho : U.skeleton.outputClass k = o) :
     takeCol n (W.rows n Z) o k =
       fun i => W.dHat n Z + √(W.qHat n Z) * perp 1 (takeCol n Z o k) i := by
-  have hri : U.skeleton.inputClass r = o := by
-    obtain ⟨hm,htr⟩ := (cls_eq_opp_iff ..).mp W.tree.root.2
-    cases h₁ : U.skeleton.tr r <;> cases h₂ : U.skeleton.tr k <;> simp_all [inputClass_eq,outputClass_eq]
+  have hri := (swapClass W.tree.root).trans ho
   have hk : k ∈ W.route := by simp [route,Refocusing.chain]
   have hr : r ∈ W.route := by
     obtain ⟨s,h⟩ := W.routeHead

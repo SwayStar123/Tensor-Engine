@@ -33,27 +33,35 @@ namespace Witness
 variable [DecidableEq C] [Nonempty C] (W : Witness U k r)
 variable (Z : W.Array n) {i j : ℕ}
 
+omit [Fintype C] [DecidableEq C] [Nonempty C] in
+lemma noPrevious (ho : U.Opp i j) (hj : j < W.stop) (t : ℕ) (ht : t < i)
+    (hm : U.skeleton.mat t = U.skeleton.mat i) : False := by
+  obtain ⟨hm',ht'⟩ := (cls_eq_opp_iff ..).mp ho.2
+  have hne : U.skeleton.tr t ≠ U.skeleton.tr i :=
+    fun h => W.simple i (ho.1.trans hj) t ht ((cls_eq_iff ..).mpr ⟨hm,h⟩)
+  apply W.simple j hj t (ht.trans ho.1)
+  apply (cls_eq_iff ..).mpr
+  exact ⟨hm.trans hm',by cases h : U.skeleton.tr i <;> simp [h] at hne ht' <;> simp [hne,ht']⟩
+
+omit [Fintype C] [DecidableEq C] [Nonempty C] in
+lemma cleanStep (hi : i ∈ W.path) (t : ℕ) (ht : t < i) (hm : U.skeleton.mat t = U.skeleton.mat i) :
+    t ∉ W.route := by
+  intro h
+  rcases List.mem_append.mp h with h | h
+  · exact W.clean i hi t h hm.symm
+  exact ht.ne ((List.nodup_map_iff_inj_on (W.fresh.of_map _)).mp W.fresh t h i hi hm)
+
 lemma opening (ho : U.Opp i j) (hj : j ∈ W.route) (hi : i ∈ W.route) :
     colOf (W.rows n Z) i = rms (W.feed n Z i) • colOf Z i := by
   apply freshColumn W.simple Z (W.before hi)
   intro t ht he
-  obtain ⟨hm,htr⟩ := (cls_eq_opp_iff ..).mp ho.2
-  obtain ⟨hm',htr'⟩ := (cls_eq_opp_iff ..).mp he
-  apply False.elim
-  apply W.simple j (W.before hj) t (ht.trans ho.1)
-  exact (cls_eq_iff ..).mpr ⟨hm'.trans hm, by cases h : U.skeleton.tr i <;>
-    simp [h] at htr htr' <;> simp [htr,htr']⟩
+  exact (W.noPrevious ho (W.before hj) t ht ((cls_eq_opp_iff ..).mp he).1).elim
 
 lemma freshStep (hi : i ∈ W.path) :
     colOf (W.rows n Z) i = rms (W.feed n Z i) • colOf Z i := by
   apply freshColumn W.simple Z (W.before (List.mem_append_right _ hi))
   intro t ht he
-  apply W.feedZero
-  have hm := ((cls_eq_opp_iff ..).mp he).1
-  intro h
-  rcases List.mem_append.mp h with h | h
-  · exact W.clean i hi t h hm.symm
-  exact ht.ne ((List.nodup_map_iff_inj_on (W.fresh.of_map _)).mp W.fresh t h i hi hm)
+  exact W.feedZero n Z (W.cleanStep hi t ht ((cls_eq_opp_iff ..).mp he).1)
 
 private lemma edgeFeed (h : [i,j] <:+: W.tree.chain) :
     W.feed n Z j = pad (Width n) (takeCol n (W.rows n Z) (U.skeleton.inputClass j) i) := by
@@ -61,6 +69,21 @@ private lemma edgeFeed (h : [i,j] <:+: W.tree.chain) :
   rw [W.read n Z (h.trans (List.prefix_append _ W.path).isInfix)]
   simp only [hj, ite_true]
   rfl
+
+omit [Fintype C] [DecidableEq C] [Nonempty C] in
+lemma swapClass (ho : U.Opp i j) : U.skeleton.inputClass i = U.skeleton.outputClass j := by
+  obtain ⟨hm,htr⟩ := (cls_eq_opp_iff ..).mp ho.2
+  cases h₁ : U.skeleton.tr i <;> cases h₂ : U.skeleton.tr j <;> simp_all [inputClass_eq,outputClass_eq]
+
+omit [Fintype C] [DecidableEq C] [Nonempty C] in
+lemma parts {s t : ℕ} {hs : s ∈ U.reads j} {ht : U.Opp t s}
+    {l : Derivation U s t} {p : Derivation U t i}
+    (h : (Derivation.node hs ht l p).chain ++ [j] <:+: W.tree.chain) :
+    l.chain ++ [s] <:+: W.tree.chain ∧ p.chain ++ [t] <:+: W.tree.chain ∧ [s,j] <:+: W.tree.chain := by
+  obtain ⟨u,hu⟩ := headD l
+  exact ⟨List.IsInfix.trans ⟨p.chain,[j],by simp [Derivation.chain]⟩ h,
+    List.IsInfix.trans ⟨[],u ++ [s,j],by simp [Derivation.chain,hu]⟩ h,
+    List.IsInfix.trans ⟨p.chain ++ l.chain,[],by simp [Derivation.chain]⟩ h⟩
 
 lemma interior (D : Derivation U j i)
     (hf : colOf (W.rows n Z) i = rms (W.feed n Z i) • colOf Z i)
@@ -74,20 +97,8 @@ lemma interior (D : Derivation U j i)
     rw [takeCol, hf]
     rfl
   | @node j i s t hs ht l p ihl ihp =>
-    have he' : U.skeleton.inputClass t = o := by
-      obtain ⟨hm,htr⟩ := (cls_eq_opp_iff ..).mp ht.2
-      have hh := (U.causal _ _ hs).2.trans he
-      cases h₁ : U.skeleton.tr t <;> cases h₂ : U.skeleton.tr s <;>
-        simp_all [inputClass_eq, outputClass_eq]
-    have hl : l.chain ++ [s] <:+: W.tree.chain := by
-      apply List.IsInfix.trans _ h
-      exact ⟨p.chain,[j],by simp [Derivation.chain]⟩
-    have hp : p.chain ++ [t] <:+: W.tree.chain := by
-      apply List.IsInfix.trans _ h
-      obtain ⟨u,hu⟩ := headD l
-      exact ⟨[],u ++ [s,j],by simp [Derivation.chain,hu]⟩
-    have hsj : [s,j] <:+: W.tree.chain :=
-      List.IsInfix.trans ⟨p.chain ++ l.chain,[],by simp [Derivation.chain]⟩ h
+    have he' := (swapClass ht).trans ((U.causal _ _ hs).2.trans he)
+    obtain ⟨hl,hp,hsj⟩ := W.parts h
     have hj := W.before (j := s) (List.mem_append_left _ (hsj.subset (by simp)))
     let x := ((forest p).run n o (pack n Z p o)).2
     let a := U.skeleton.inputClass s

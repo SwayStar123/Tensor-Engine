@@ -77,25 +77,29 @@ abbrev Array (W : Witness U k r) (n : PosProfile C) := Fin (Width n) → Row W.s
 abbrev rows := GenX.resGen U.skeleton.mat U.skeleton.tr (W.inputs n) W.stop (n := Width n)
 abbrev feed (E : W.Array n) := xin (W.inputs n) (W.rows n E)
 
-omit [Nonempty C] in
-lemma inputsMeas : GenX.Meas (W.inputs n) := by
-  intro N j
-  refine measurable_pi_iff.mpr fun l => ?_
-  have h : Measurable fun u => eg (W.program.mask (W.program.inputClass j) (k := j) u) (W.prev j) :=
+omit [Fintype C] [Nonempty C] in
+lemma gateMeasurable (j : ℕ) : Measurable (fun u => W.program.gate j u 0) := by
+  have hp : Measurable fun u => eg (U.skeleton.mask (U.skeleton.inputClass j) (k := j) u) (W.prev j) :=
     (measurable_eg j _).comp (measurable_pi_iff.mpr fun i => by
       unfold Program.mask
       split_ifs
       · exact measurable_pi_apply _
       exact measurable_const)
+  change Measurable fun u => W.input j (U.skeleton.mask _ u)
+  unfold input bit
+  split_ifs
+  all_goals first | exact measurable_const | exact hp | exact (measurable_const.indicator (gateMeas ..)).comp hp
+
+omit [Nonempty C] in
+lemma inputsMeas : GenX.Meas (W.inputs n) := by
+  intro N j
+  refine measurable_pi_iff.mpr fun l => ?_
   unfold inputs Program.paddedWith Program.gate BorelFeedback.Program.input
   dsimp only
   split_ifs
   · apply Measurable.const_mul
     change Measurable fun G : Fin N → Row j => W.input j (W.program.mask (W.program.inputClass j) (G l))
-    unfold input bit
-    split_ifs
-    all_goals first | exact measurable_const | exact h.comp (measurable_pi_apply _) |
-      exact (measurable_const.indicator (gateMeas ..)).comp (h.comp (measurable_pi_apply _))
+    exact (W.gateMeasurable j).comp (measurable_pi_apply l)
   exact measurable_const
 
 variable (E : W.Array n)
@@ -115,10 +119,10 @@ lemma feedEq (hj : j ∈ W.route) {o : C} (ho : U.skeleton.inputClass j = o) (x 
   · exact congrArg (_ * ·) (h ⟨_,hl⟩)
   rfl
 
-lemma read (h : [i,j] <:+: W.route) :
-    W.feed n E j = pad (Width n) (n := n.1 (U.skeleton.inputClass j)) (fun l =>
-      let y := crop (le_outerWidth n.1 (U.skeleton.inputClass j)) (colOf (W.rows n E) i) l
-      if j ≤ k then y else bit (j == W.first) y) := by
+lemma gateRead (h : [i,j] <:+: W.route) (u : Row W.stop) :
+    W.input j (U.skeleton.mask (U.skeleton.inputClass j)
+      (restrRow (W.before (h.subset (by simp : j ∈ [i,j]))).le u)) =
+      if j ≤ k then eg u i else bit (j == W.first) (eg u i) := by
   have hj := h.subset (by simp : j ∈ [i,j])
   have hi := h.subset (by simp : i ∈ [i,j])
   obtain ⟨hij,hc⟩ := U.causal j i (List.isChain_pair.mp (W.links.infix h))
@@ -129,10 +133,16 @@ lemma read (h : [i,j] <:+: W.route) :
     rcases List.mem_cons.mp hi with rfl | hi
     · exact hij.ne'
     exact (lt_trans (this _ hi) hij).ne'
+  simp [input,hj,hne,W.predecessor h,eg,hij,Program.mask,hc,W.before hi,restrRow]
+
+lemma read (h : [i,j] <:+: W.route) :
+    W.feed n E j = pad (Width n) (n := n.1 (U.skeleton.inputClass j)) (fun l =>
+      let y := crop (le_outerWidth n.1 (U.skeleton.inputClass j)) (colOf (W.rows n E) i) l
+      if j ≤ k then y else bit (j == W.first) y) := by
+  have hj := h.subset (by simp : j ∈ [i,j])
   apply W.feedEq n E hj rfl
   intro l
-  simp [input, hj, hne, W.predecessor h, eg, hij, Program.mask, hc, crop, colOf,
-    W.before hi, restrRow]
+  exact W.gateRead h _
 
 omit [Nonempty C] in
 lemma feedZero (hj : j ∉ W.route) : W.feed n E j = 0 := by

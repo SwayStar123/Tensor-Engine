@@ -27,17 +27,21 @@ instance (first : Bool) : IsProbabilityMeasure (noise first n) := by
   · exact (Measure.isProbabilityMeasure_map_iff (WithLp.measurable_ofLp _ _).aemeasurable).mpr inferInstance
   infer_instance
 
+lemma ones_idem (m : ℕ) : (ones m).transpose = ones m ∧ ones m * ones m = ones m := by
+  have hs : (ones m).transpose = ones m := by
+    ext
+    rfl
+  have hp : ones m * ones m = ones m := by
+    ext i j
+    have h : (m:ℝ) ≠ 0 := Nat.cast_ne_zero.mpr i.pos.ne'
+    simp [ones, Matrix.mul_apply]
+    field_simp
+  exact ⟨hs,hp⟩
+
 private lemma projection (hn : 2 ≤ n) :
     ProdIneq (multivariateGaussian 0 (projCorr (ones n))) ∧
     ∀ i, (multivariateGaussian 0 (projCorr (ones n))).map (fun x => x i) = gaussianReal 0 1 := by
-  have hs : (ones n).transpose = ones n := by
-    ext
-    rfl
-  have hp : ones n * ones n = ones n := by
-    ext i j
-    have h : (n : ℝ) ≠ 0 := by positivity
-    simp [ones, Matrix.mul_apply]
-    field_simp
+  obtain ⟨hs,hp⟩ := ones_idem n
   have hl (i : Fin n) : ones n i i ≤ 1/2 := by
     change (n : ℝ)⁻¹ ≤ _
     rw [← one_div]
