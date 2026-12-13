@@ -40,4 +40,45 @@ lemma integral_mul_le_sqrt {μ : Measure ℝ} {f g : ℝ → ℝ} (hf : MemLp f 
       rw [Real.sqrt_eq_rpow, Real.sqrt_eq_rpow]
       simp [one_div]
 
+
+lemma gauss_exp_integrable (α β m : ℝ) (σ2 : ℝ≥0) :
+    Integrable (fun x => Real.exp (α * x + β)) (gaussianReal m σ2) := by
+  have := (integrable_exp_mul_gaussianReal (μ := m) (v := σ2) α).mul_const (Real.exp β)
+  simpa [Real.exp_add] using this
+
+lemma gauss_exp_integral (α β m : ℝ) (σ2 : ℝ≥0) :
+    ∫ x, Real.exp (α * x + β) ∂gaussianReal m σ2 = Real.exp (β + α * m + σ2 * α ^ 2 / 2) := by
+  have h := congrFun (mgf_fun_id_gaussianReal (μ := m) (v := σ2)) α
+  simp only [mgf] at h
+  simp_rw [Real.exp_add]
+  rw [integral_mul_const, h, ← Real.exp_add, ← Real.exp_add]
+  congr 1
+  ring
+
+/-- The exponential tilt ρ with φ_{m+δ} = φ_m ρ is square integrable with ∫ρ = 1 and ∫ρ² = e^{δ²/σ²}. -/
+lemma tilt_moments (m δ : ℝ) {σ2 : ℝ≥0} (hσ : σ2 ≠ 0) :
+    let ρ : ℝ → ℝ := fun x => Real.exp (δ / σ2 * x + (-(δ / σ2) * m - δ ^ 2 / (2 * σ2)))
+    ∫ x, ρ x ∂gaussianReal m σ2 = 1 ∧
+      ∫ x, ρ x ^ 2 ∂gaussianReal m σ2 = Real.exp (δ ^ 2 / σ2) := by
+  intro ρ
+  have hσ' : (σ2 : ℝ) ≠ 0 := NNReal.coe_ne_zero.2 hσ
+  constructor
+  · simp only [ρ]
+    rw [gauss_exp_integral]
+    rw [← Real.exp_zero]
+    congr 1
+    field_simp
+    ring
+  · have : ∀ x, ρ x ^ 2 = Real.exp (2 * (δ / σ2) * x + 2 * (-(δ / σ2) * m - δ ^ 2 / (2 * σ2))) := by
+      intro x
+      simp only [ρ]
+      rw [sq, ← Real.exp_add]
+      congr 1
+      ring
+    simp_rw [this]
+    rw [gauss_exp_integral]
+    congr 1
+    field_simp
+    ring
+
 end TensorEngine.WidthRegion
