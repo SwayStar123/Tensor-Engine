@@ -1,8 +1,7 @@
 /- The moment-free padded program as a family with no scalar registers. -/
 import TensorEngine.Proofs.BorelFeedback.VarDim.ControlledStep
-import TensorEngine.Proofs.Programs.Measurable.Square
 import TensorEngine.Proofs.Programs.Measurable.Invariant
-import TensorEngine.Proofs.VardimRate.BorelLimit
+import TensorEngine.Proofs.Programs.Measurable.Square
 
 open MeasureTheory Filter
 open scoped ENNReal Topology

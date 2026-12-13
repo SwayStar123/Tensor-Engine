@@ -1,5 +1,5 @@
 /- Conditional regression on an active window and its leverage correction. -/
-import TensorEngine.Proofs.Programs.Measurable.CondFluct
+import TensorEngine.Proofs.Programs.Measurable.ACStep
 import TensorEngine.Proofs.Programs.Measurable.SmoothStar
 
 open Finset MeasureTheory ProbabilityTheory

@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.BorelFeedback.ExactReduction
 import TensorEngine.Proofs.BorelFeedback.FirstColumn
 
 open Filter MeasureTheory ProbabilityTheory

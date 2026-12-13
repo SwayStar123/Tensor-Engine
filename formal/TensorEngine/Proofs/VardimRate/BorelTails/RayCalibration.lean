@@ -1,6 +1,7 @@
 import TensorEngine.Proofs.VardimRate.BorelTails.Calibration
 import TensorEngine.Proofs.VardimRate.BorelTails.RatioRays
 import TensorEngine.Proofs.VardimRate.BorelTails.WeightedTests
+import TensorEngine.Proofs.VardimRate.BorelWindow
 
 open Filter MeasureTheory
 open scoped ENNReal Topology

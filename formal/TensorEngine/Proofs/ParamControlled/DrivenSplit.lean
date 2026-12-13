@@ -1,9 +1,6 @@
 import TensorEngine.Proofs.ParamControlled.DrivenDefs
 import TensorEngine.Proofs.ParamControlled.Mixed
-import TensorEngine.Proofs.Programs.Resampling.ClampLimit
-import TensorEngine.Proofs.Programs.Resampling.ClassInclusions
 import TensorEngine.Proofs.Programs.Resampling.External
-import TensorEngine.Proofs.Programs.Resampling.JointRow
 
 open MeasureTheory
 

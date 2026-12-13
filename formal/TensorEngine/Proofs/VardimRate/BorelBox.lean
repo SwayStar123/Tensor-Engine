@@ -7,9 +7,7 @@
    with the profile (`moving_local_rate`). Finitely many such neighbourhoods cover the compact set of normalised ratios
    of `Balanced` profiles (`vardim_borel_balanced_rate`). Corollaries: a.s. tracking on summable box schedules, and
    along n_c / w → ρ_c convergence in probability and, if Σ w⁻ˢ < ∞, almost surely (`vardim_borel_ratio_tendsto`). -/
-import TensorEngine.Proofs.VardimRate.BalancedTracking
 import TensorEngine.Proofs.VardimRate.Borel
-import TensorEngine.Proofs.VardimRate.BorelLocal
 
 open MeasureTheory Filter Finset
 open scoped ENNReal Topology

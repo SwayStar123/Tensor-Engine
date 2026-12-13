@@ -1,7 +1,6 @@
 /- Gram stability of Borel features on the square, moment-free instance. -/
 import TensorEngine.Proofs.BorelFeedback.VarDim.SquareRank
-import TensorEngine.Proofs.Programs.Measurable.PolyClass
-import TensorEngine.Proofs.Programs.Measurable.RankStability
+import TensorEngine.Proofs.Programs.Measurable.Square
 
 open MeasureTheory Matrix
 

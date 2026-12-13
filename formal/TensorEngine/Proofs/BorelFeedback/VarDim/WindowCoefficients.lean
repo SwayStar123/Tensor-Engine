@@ -1,5 +1,6 @@
 import TensorEngine.Proofs.BorelFeedback.Envelope
 import TensorEngine.Proofs.Programs.Measurable.ParamError
+import TensorEngine.Proofs.Programs.Measurable.RowConcentration
 
 open Set Filter Finset MeasureTheory
 open scoped ENNReal Topology Classical Ring Matrix

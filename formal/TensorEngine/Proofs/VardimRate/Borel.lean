@@ -8,10 +8,7 @@
    `vardim_controlled_forward_rate`); order s uses moments of order 4s + 4. The active window rate is centred by
    `integral_limLaw_one_eq_realLimit`. Almost sure convergence follows on every coupling of a schedule with
    Σ_m (min n_m)⁻ˢ < ∞ for some s (`ae_tendsto_of_profileBound`); it is not claimed otherwise. -/
-import TensorEngine.Proofs.Programs.Measurable.CtrlClass
-import TensorEngine.Proofs.Programs.Measurable.PolyClass
 import TensorEngine.Proofs.VardimRate.BorelWindow
-import TensorEngine.Proofs.VardimRate.Summability
 
 open MeasureTheory Filter
 open scoped ENNReal Topology

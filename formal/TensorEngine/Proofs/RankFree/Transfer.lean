@@ -1,6 +1,5 @@
-import TensorEngine.Proofs.Programs.Rate.Prefix
-import TensorEngine.Proofs.RankFree.ScalarTransfer
 import TensorEngine.Proofs.RankFree.RowTransfer
+import TensorEngine.Proofs.RankFree.ScalarTransfer
 
 open MeasureTheory Finset
 

@@ -1,4 +1,5 @@
 import TensorEngine.Proofs.BorelFeedback.VarDim.ActiveRegression
+import TensorEngine.Proofs.Programs.Measurable.CondFluct
 import TensorEngine.Proofs.Programs.Measurable.PolyClass
 
 open Set Finset MeasureTheory ProbabilityTheory

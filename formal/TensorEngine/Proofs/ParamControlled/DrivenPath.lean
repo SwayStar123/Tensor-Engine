@@ -1,6 +1,4 @@
 import TensorEngine.Proofs.ParamControlled.DrivenSplit
-import TensorEngine.Proofs.Programs.Stability.OpNorm
-import TensorEngine.Proofs.Programs.Stability.Perturb
 
 open MeasureTheory ProbabilityTheory Filter Topology
 open scoped ENNReal

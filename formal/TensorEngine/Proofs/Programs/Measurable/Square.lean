@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.BorelFeedback.VarDim.MomentFreeBasic
-import TensorEngine.Proofs.BorelFeedback.VarDim.SquareInstance
 
 open MeasureTheory
 

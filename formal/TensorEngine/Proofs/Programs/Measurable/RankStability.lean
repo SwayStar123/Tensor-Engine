@@ -1,7 +1,7 @@
 /- Uniform null-set avoidance and eventual exact relations for row-wise square programs. -/
 import TensorEngine.Proofs.BorelFeedback.VarDim.ClassSupport
+import TensorEngine.Proofs.BorelFeedback.VarDim.SquareInstance
 import TensorEngine.Proofs.Programs.Measurable.Square
-import TensorEngine.Proofs.ProgramsAS.Coupling
 
 open MeasureTheory
 

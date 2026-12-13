@@ -5,6 +5,7 @@
 
    Both are moment-free specializations of the active-window feedback theorem. -/
 import TensorEngine.Proofs.BorelFeedback.VarDim.ControlledStep
+import TensorEngine.Proofs.BorelFeedback.VarDim.SquareInstance
 import TensorEngine.Proofs.Programs.Measurable.Square
 
 open MeasureTheory

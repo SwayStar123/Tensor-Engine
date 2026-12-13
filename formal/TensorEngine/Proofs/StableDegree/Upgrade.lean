@@ -12,9 +12,11 @@
 import Mathlib.MeasureTheory.Integral.Bochner.Basic
 import Mathlib.Probability.Moments.Basic
 import Mathlib.Algebra.BigOperators.Ring.Finset
+import TensorEngine.Proofs.Average
 import TensorEngine.Proofs.Limits.GaussianRows
+import TensorEngine.Proofs.Programs.Stability.Basic
 import TensorEngine.Proofs.Programs.Transpose.LocPL
-import TensorEngine.Proofs.StableDegree.Transfer
+import TensorEngine.Proofs.StableDegree.Clip
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset
 

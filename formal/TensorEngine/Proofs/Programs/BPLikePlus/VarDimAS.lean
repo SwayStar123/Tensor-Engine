@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.Average
 import TensorEngine.Proofs.Programs.BPLikePlus.VarDimMaster
 import TensorEngine.Proofs.ProgramsAS.InvSq
 import TensorEngine.Proofs.ProgramsModes.VarDimModes

@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.Programs.Univ.Layered.Split
 import TensorEngine.Proofs.RankFree.SpikeMoment
 import TensorEngine.Proofs.RankFree.SpikeReadout
 

@@ -1,5 +1,6 @@
-import TensorEngine.Proofs.VardimRate.BorelTails.MaxLeverage
+import TensorEngine.Proofs.VardimRate.BorelTails.ClipTail
 import TensorEngine.Proofs.VardimRate.BorelTails.LinearTest
+import TensorEngine.Proofs.VardimRate.BorelTails.MaxLeverage
 import TensorEngine.Proofs.VardimRate.BorelTails.Typical
 
 open MeasureTheory Finset Filter Matrix

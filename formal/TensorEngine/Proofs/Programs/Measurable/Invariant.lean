@@ -2,7 +2,6 @@
 import TensorEngine.Proofs.Programs.Measurable.ACZero
 import TensorEngine.Proofs.Programs.Measurable.Design
 import TensorEngine.Proofs.Programs.Measurable.SmoothStar
-import TensorEngine.Proofs.Programs.Rate.Defs
 
 open Finset MeasureTheory ProbabilityTheory
 open scoped ENNReal

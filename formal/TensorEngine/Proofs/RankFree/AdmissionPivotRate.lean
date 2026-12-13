@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.Blocks.RectZdot.ClassGauss
-import TensorEngine.Proofs.Programs.Measurable.IdentifyChol
 import TensorEngine.Proofs.RankFree.AdmissionDefs
 import TensorEngine.Proofs.RankFree.FrozenStats
 import TensorEngine.Proofs.RankFree.ModeRate
