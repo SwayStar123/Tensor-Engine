@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.BorelFeedback.ExactReduction
 import TensorEngine.Proofs.BorelFeedback.FirstColumn
 import TensorEngine.Proofs.ZeroPivot.NoGoDecode
 
