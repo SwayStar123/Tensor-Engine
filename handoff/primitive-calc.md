@@ -14,7 +14,6 @@ Gate for every merge:
 - Stage 1, six kinds (norm, linear, act, attend, route, delta_rule): `e32305f` (#753).
 - todo R10 "Cases the derivation must get right": `593e0b8d27`, `86d7debfae`.
 - O38 hook allowlist (`tests/test_primitive_hooks.py`, `tests/primitive_hooks.json`): `c0b6865b25`.
-- WIND-DOWN-MERGES
 
 ## Open branches (origin)
 
@@ -33,6 +32,29 @@ Also on the branch:
 Two Opus review rounds. Round 2's must-fixes:
 - Untouched tests built rankless or contradicting reductions.
 - A recorded layout with no reduced position still got run labels.
+
+Third Opus round: one must-fix (the `test_primitives` (d, d) carry case), fixed at `f4be7e137f`. Head `f4be7e137f`,
+with master `b08b5fa511` merged in at `16bb0c4022`.
+
+Gate on `16bb0c4022` (box verify, touched tests plus norm/frontend/conformance files and the golden):
+`33 failed, 6488 passed, 10 skipped, 12 xfailed, 5 errors in 3425.66s`. The derivation golden is byte-identical. All
+failures but one are already on master or come from master's Lean:
+- test_claims x12, test_formalization_map x5 + 5 errors, test_core: the Lean build printed "`ring` failed" on master
+  modules. The PR touches no Lean.
+- test_frontend x7 (base_std), test_backward_scale `test_without_the_core_a_use_keeps_its_query_budget`, and the
+  master list under Rules.
+
+**Not merged, because of one open failure:**
+`test_conformance::test_frontend_l2_conformance_detects_wrong_reduction_count[batch-0-...]`.
+- The test swaps a traced L2 norm's reduction count for the other axis's count and expects conformance to measure the
+  error.
+- Norm's labelling now refuses it first (`ValueError: the executed axis 0 the reduction names does not hold
+  Count(scale=position)`, norm.py:260, raised lazily inside `derive_for`).
+- The `[position-1-...]` case (a batch Count at the position axis) is not refused and still passes through
+  conformance. Find out why `held` accepts a batch Count at a position axis: that may be a labelling gap.
+- Then decide the test: expect the refusal for both directions, or keep it as conformance's power check through a
+  corruption the term can't see.
+- Also rerun `test_primitives` and `test_primitive_hooks` (now on master) on the final merged head before merging.
 
 Report: `results/lead-primcalc/SF-REPORT.md` (local, gitignored).
 
@@ -87,8 +109,8 @@ The 38 remaining kinds ported, on master `a30fbb6c31` plus stage 1. Frozen as th
 `pc/derivative` and all `fix/w1-*` branches.
 
 ## Next, in priority order
-1. **Land `pc/stage1-fixes`**, if it isn't merged at wind-down: one more Opus re-review against round 2's list, then the
-   gates, then squash-merge. Send the SHA to the orchestrator.
+1. **Land `pc/stage1-fixes`:** settle the one open failure (see its section), rerun the touched tests on the final
+   merged head, then squash-merge. Send the SHA to the orchestrator.
 2. **Split wave1 into kind groups and land them one at a time.** The orchestrator wants groups, not one 44-kind merge.
    - Group 0 is the foundation: defn/*, Lean `Core/Term*.lean` and `Core/Scalar*.lean`, base.py defaults, and the kind
      helpers the shared modules import (softmax, scale, linear, delta_rule, route).
