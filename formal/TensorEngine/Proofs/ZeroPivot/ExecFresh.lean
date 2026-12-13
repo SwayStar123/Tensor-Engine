@@ -132,4 +132,34 @@ lemma resGen_last_eq {k : ℕ} (E : Fin n → Fin (k + 1) → ℝ) (i : Fin n) :
   rw [Fin.snoc_last, newCoord_answer_split, hupd, answer_at mat tr X le_rfl, hcol]
   split_ifs <;> simp
 
+/-- The number of agreeing coordinates of two measurable vector maps is measurable. -/
+lemma measurable_card_agree {Ω : Type*} [MeasurableSpace Ω] {f g : Ω → Fin n → ℝ}
+    (hf : ∀ i, Measurable fun ω => f ω i) (hg : ∀ i, Measurable fun ω => g ω i) :
+    Measurable fun ω => (univ.filter fun i : Fin n => f ω i = g ω i).card := by
+  simp only [Finset.card_filter]
+  exact Finset.measurable_sum _ fun i _ =>
+    Measurable.ite (measurableSet_eq_fun (hf i) (hg i)) measurable_const measurable_const
+
+/-- Resampled program: a nonzero fresh scale gives at most k rows equal to any past-measurable target. -/
+lemma resGen_count_ae (hX : Meas X) {k : ℕ} (β : (Fin n → Fin k → ℝ) → Fin n → ℝ)
+    (hβ : ∀ i, Measurable fun G => β G i) :
+    ∀ᵐ E ∂Limits.weightLaw n (k + 1),
+      gsNrm (cls mat tr) (xin X (resGen mat tr X k (initCol E))) k ≠ 0 →
+        (univ.filter fun i : Fin n =>
+          resGen mat tr X (k + 1) E i (Fin.last k) = β (resGen mat tr X k (initCol E)) i).card ≤ k := by
+  have hG : Measurable fun E : Fin n → Fin (k + 1) → ℝ => resGen mat tr X k (initCol E) :=
+    (measurable_resGen mat tr X hX k).comp (measurable_initCol n k)
+  have hR : ∀ i, Measurable fun E : Fin n → Fin (k + 1) → ℝ => resGen mat tr X (k + 1) E i (Fin.last k) :=
+    fun i => (measurable_pi_apply _).comp ((measurable_pi_apply i).comp (measurable_resGen mat tr X hX (k + 1)))
+  have hset : MeasurableSet {E : Fin n → Fin (k + 1) → ℝ | gsNrm (cls mat tr) (xin X (resGen mat tr X k (initCol E))) k ≠ 0 →
+        (univ.filter fun i : Fin n =>
+          resGen mat tr X (k + 1) E i (Fin.last k) = β (resGen mat tr X k (initCol E)) i).card ≤ k} := by
+    refine MeasurableSet.imp ?_ ?_
+    · exact (measurableSet_singleton (0 : ℝ)).compl.preimage (measurable_gsNrm_of mat tr X hX hG)
+    · exact measurableSet_le (measurable_card_agree hR fun i => (hβ i).comp hG) measurable_const
+  rw [weightLaw_eq_snocCol, ae_map_iff (measurable_snocCol n k).aemeasurable hset,
+    Measure.ae_prod_iff_ae_ae (hset.preimage (measurable_snocCol n k))]
+  refine Filter.Eventually.of_forall fun E' => ?_
+  sorry
+
 end TensorEngine.BorelFeedback
