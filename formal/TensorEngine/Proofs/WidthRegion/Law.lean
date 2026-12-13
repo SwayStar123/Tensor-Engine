@@ -121,8 +121,30 @@ private lemma perp_sum (c : Fin a → ℝ) (ω : Fin a × Fin b → ℝ) (j : Fi
   congr 1
   rw [Finset.sum_comm, Finset.sum_div]
   refine Finset.sum_congr rfl fun k _ => ?_
-  rw [Finset.sum_div]
-  trace_state
-  sorry
+  rw [Finset.sum_div, Finset.mul_sum]
+  exact Finset.sum_congr rfl fun x _ => by ring
+
+
+/-- Given g, the fibre of the class-b vector: √(|c|²/a) · (z - mean z) with z iid standard. -/
+lemma perp_fiber_law (hb : 0 < b) (ha : 0 < a) (c : Fin a → ℝ) :
+    (stdG (Fin a × Fin b)).map (fun ω j => (∑ i, c i * rowPerp b ω (i, j)) / √(a : ℝ)) =
+      (stdPi b).map (fun z j => √((∑ i, c i ^ 2) / a) * (z j - (∑ k, z k) / b)) := by
+  by_cases hc : ∑ i, c i ^ 2 = 0
+  · have hc0 : ∀ i, c i = 0 := fun i => by
+      have := (Finset.sum_eq_zero_iff_of_nonneg (fun i _ => sq_nonneg (c i))).1 hc i (Finset.mem_univ i)
+      exact pow_eq_zero_iff (two_ne_zero) |>.1 this
+    simp only [hc0, hc, zero_mul, Finset.sum_const_zero, zero_div, Real.sqrt_zero]
+    rw [Measure.map_const, Measure.map_const]
+    simp
+  · have hpos : 0 < ∑ i, c i ^ 2 := lt_of_le_of_ne (Finset.sum_nonneg fun i _ => sq_nonneg (c i)) (Ne.symm hc)
+    set s := ∑ i, c i ^ 2 with hs
+    have hsq : 0 < √s := Real.sqrt_pos.2 hpos
+    have hn : ∑ i, (c i / √s) ^ 2 = 1 := by
+      simp_rw [div_pow, Real.sq_sqrt hpos.le, ← Finset.sum_div]
+      exact div_self hpos.ne'
+    have hL := map_linear_orthonormal (colMat a b fun i => c i / √s).mulVecLin fun j k => by
+      simp only [coefOf_mulVecLin, colMat, Matrix.of_apply]
+      sorry
+    sorry
 
 end TensorEngine.WidthRegion
