@@ -37,7 +37,8 @@ lemma run_coord_of_exec (h : Standing P K) {n : ℕ} (W : Idx M n → ℝ) {k : 
     (hex : GenX.xin P.X (P.run n K W) k = ∑ a ∈ P.same k, P.coef k a • GenX.xin P.X (P.run n K W) a)
     (i : Fin n) :
     eg (P.run n K W i) k = ∑ a ∈ P.same k, P.coef k a * eg (P.run n K W i) a := by
-  have hmem := (mem_same_iff h hk).1
+  have hmem : ∀ {a : ℕ}, a ∈ P.same k → a < k ∧ cls P.mat P.tr a = cls P.mat P.tr k ∧ 0 < P.pivot a :=
+    fun ha => (mem_same_iff h hk).1 ha
   let β : ℕ → ℝ := fun s => if s ∈ P.same k then P.coef k s else 0
   have hrange (f : ℕ → ℝ) : (∑ s : Fin k, if cls P.mat P.tr s = cls P.mat P.tr k then β s * f s else 0) =
       ∑ a ∈ P.same k, P.coef k a * f a := by
