@@ -58,12 +58,14 @@ def applies(op, parts_):
     x, _, square, gain, constant, floor, clamp = parts_
     reduction = op.attrs["over"]
     axes = tuple(x.labels.index(l) for l in square.over if l in x.labels)
+    recorded = machine_epsilon if op.attrs.get("default_eps") else op.attrs["eps"]
+    actual = floor if clamp else floor.value
     return (matches(op.attrs["norm_kind"], parts_) and (gain is not None) == (op.param is not None)
             and square.groups == reduction.groups and axes == reduction.executed(len(x.labels))
             and len(axes) == len(square.over) and sum((l.terms for l in square.over), ONE) == reduction.size
             and bool(op.attrs.get("clamp")) == clamp
-            and (floor if clamp else floor.value) == (
-                machine_epsilon if op.attrs.get("default_eps") else op.attrs["eps"])
+            # Identity keeps the original NaN available to the non-finite floor diagnostic.
+            and (actual is recorded or actual == recorded)
             and (None if constant is None else constant.value) == op.attrs.get("constant_gain"))
 
 

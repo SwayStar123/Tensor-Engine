@@ -18,14 +18,15 @@ from tensor_engine.codegen import generate
 from tensor_engine.parameterization import coefficient_premises, factor_branches
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine import ADAM, derive, derive_for, parameterize, roles, torch_ops
-from tensor_engine.assumptions import CHECKS, FLOOR_SIDES, PREMISE_CHECKS, Rung, floor_attained
+from tensor_engine.assumptions import CHECKS, FLOOR_SIDES, PREMISE_CHECKS, RANK_STABLE_LIMIT, Rung, floor_attained
 from tensor_engine.errors import UnsupportedMeasurementError
 from tensor_engine.exponents import ONE, Mono
 from tensor_engine.frontend import canonical_graph, trace
 from tensor_engine.graph import Graph
+from tensor_engine.kernel_regularity import two_sided_hidden
 from tensor_engine.model_zoo.models import deep_transformer, tied_roundtrip
-from tensor_engine.primitives import PRIMITIVES, depth_read, of
-from tensor_engine.primitives.base import Primitive
+from tensor_engine.param_geometry import param_geometry
+from tensor_engine.primitives import KINDS, depth_read, of
 from tensor_engine.primitives.depth_read import ATTNRES_BASE, attnres_graph
 from tensor_engine.primitives.base import (AT_LEAST, AT_MOST, EXACT, UNIT, Base, above_floor, declared_base,
                                           floor_bound, fresh_use)
@@ -52,10 +53,19 @@ def test_the_diagnostic_checks_no_assumption_and_the_lower_side_is_stated_with_i
 
 
 def test_every_primitive_with_an_eps_moment_executes_its_statistic():
-    with_moment = [p for p in PRIMITIVES.values() if type(p).eps_moment is not Primitive.eps_moment]
-    assert with_moment
-    for p in with_moment:
-        assert type(p).eps_statistic is not Primitive.eps_statistic, p.kind
+    """Every kind with a declared moment has a measured row on an executed model."""
+    from tests.defn_corpus import corpus, graph
+
+    declaring = {op.kind for make, _, _ in corpus(KINDS).values() for op in graph(make).ops
+                 if of(op).eps_moment(op, [ONE] * len(op.inputs), [None] * len(op.inputs)) is not None}
+    measured = set()
+    for build, base, depth in ((deep_transformer(stream="normalized"), TRANSFORMER, {"stream": 2}),
+                               (attnres_graph(branch_scale=None), dict(ATTNRES_BASE), {"stack": 2})):
+        model = _shipped(build, base, depth, batch=2, seq=8, inputs_are_data=True)
+        found = norm_eps_dominance(model, seeds=1)
+        assert found.margins and not found.unmeasured
+        measured.update(op.kind for op in model.derivation.graph.ops if op.output.name in found.margins)
+    assert measured == declaring
 
 
 def _shipped(graph, base, depth=None, **kwargs):
@@ -1330,13 +1340,17 @@ def test_a_relu_of_a_fresh_draw_keeps_its_declared_base_value_and_the_branch_it_
     """Break-it A2. A ReLU of a sign-symmetric draw has E relu(y)^2 = E y^2 / 2 (claims.ACT_RELU_FORWARD): the base
     value passes through it (7.07e-5, the executed RMS), so the norm reads the floor-bound branch its moment (~5e-9)
     is on, as without the ReLU, and the measured slopes are the derived ones (not the eps-free reading's -1). The rules
-    are those without the ReLU but for its own premises their rows read (`assert_only_inserted_premises_added`)."""
+    are those without the ReLU but for its own premises and rank stability on the kinked program's hidden matrices."""
     d = derive_for(_relu_feed(True), ADAM)
     op = _norm(d, "norm")
     base = declared_base(op.inputs[0])
     assert base[:2] == (pytest.approx(1e-4 * 0.5 ** 0.5), EXACT) and floor_bound(op)
-    assert_only_inserted_premises_added(d, "act", parameterize(d, ADAM),
-                                        parameterize(derive_for(_relu_feed(False), ADAM), ADAM))
+    rules = parameterize(d, ADAM)
+    before = parameterize(derive_for(_relu_feed(False), ADAM), ADAM)
+    added = {name for name, rule in rules.items()
+             if RANK_STABLE_LIMIT in rule.assumes and RANK_STABLE_LIMIT not in before[name].assumes}
+    assert added == two_sided_hidden(d.graph, param_geometry(d.graph))
+    assert_only_inserted_premises_added(d, "act", rules, before, also=(RANK_STABLE_LIMIT.name,))
     assert _within(base, _executed_squares(d, op.inputs[0].name))
     assert not _slope_failures(op, _passes(d, op, batch=4, seq=4), _derived(d, op))
 

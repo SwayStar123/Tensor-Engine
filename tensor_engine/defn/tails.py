@@ -57,7 +57,7 @@ def entry(y, op, tails, rule):
             return Tail(BOUNDED, frozenset() if x is None else x.along)
         return x if a.on_range is None or bounded(x) else None
     if r := radial(y):
-        if r.known_gain(op) and all(l.sort == t.FEATURE for l in r.square.over):
+        if r.finite_floor(op) and r.known_gain(op) and all(l.sort == t.FEATURE for l in r.square.over):
             return Tail(NORMALISED, over=frozenset(r.dims))
         return None
     if projection := projected(op, y):

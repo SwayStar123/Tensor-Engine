@@ -11,7 +11,7 @@ from . import contractions, fold, laws, movement, pointwise, queries, term as t
 def multiple(y, op, over):
     """Preserve each row up to one nonzero scalar, not up to a diagonal gain."""
     if r := laws.radial(y):
-        return (not r.centred and not r.square.axes and r.square.groups == 1 and r.dims == over
+        return (r.finite_floor(op) and not r.centred and not r.square.axes and r.square.groups == 1 and r.dims == over
                 and r.known_gain(op) and all(g.value != 0 for g in r.gains if isinstance(g, t.Const)))
     match y:
         case t.Co(fn="mul", args=(t.Input(), t.Fac())):
@@ -94,6 +94,9 @@ def epsilon(y, op, ins, bases, floored):
     elif isinstance(y, t.Ein):
         least = mono_min([ins[x.index] for x in t.walk(r.source) if isinstance(x, t.Input)])
     else:
+        # An invalid literal has no rational floor witness, but the diagnostic must see it without a bound.
+        if not r.finite_floor(op):
+            return queries.eps_moment(r, op, ins, [None] * len(ins))
         return queries.eps_moment(r, op, ins, bases) if floored(op) else None
     return least * 2, r.against(op), UNIT
 

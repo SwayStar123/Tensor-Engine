@@ -863,7 +863,7 @@ class Primitive(TapeLowering):
         Probed: `soundness.check_unit_l2_over` refutes the default's claim wherever it is false."""
         from ..defn import laws, term
         r = laws.radial(term_for(self, op).out)
-        if (r and r.summed and r.square.groups == 1 and not r.square.axes
+        if (r and r.summed and r.finite_floor(op) and r.square.groups == 1 and not r.square.axes
                 and all(isinstance(g, term.Const) and g.value == 1 for g in r.gains)
                 and not floor_bound(op)):
             return r.extents, self.rescaling(op).stated.get(0, ())

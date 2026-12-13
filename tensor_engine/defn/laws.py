@@ -164,6 +164,9 @@ class Radial:
     def eps(self, ctx):
         return self.floor if self.clamp else self.floor.resolve(ctx)
 
+    def finite_floor(self, op):
+        return math.isfinite(self.against(op))
+
     @property
     def dims(self):
         return tuple(lab.dim for lab in self.square.over)

@@ -35,7 +35,7 @@ def channel(y, op, inner, keeps):
         from ..primitives.norm import not_feature_statistics
         p = op.param
         ones = p is None or not p.zero_init and p.init_law is None and unknown_value(op) is None
-        if ones and None not in r.dims and not not_feature_statistics(op):
+        if ones and r.finite_floor(op) and None not in r.dims and not not_feature_statistics(op):
             law = inner()
             return None if law is None else law.normed(r.dims)
     return None
@@ -43,7 +43,7 @@ def channel(y, op, inner, keeps):
 
 def limit(r, op, ins):
     """Over a growing feature group the denominator concentrates; an unknown gain can mix scales."""
-    if None in r.dims:
+    if None in r.dims or not r.finite_floor(op):
         return None
     if r.size == ONE:
         return "steady"
@@ -279,7 +279,10 @@ def base_value(y, op, bases, graph, rule):
     if entries is None:
         return None
     gain = abs(math.prod(g.resolve(None) for g in r.gains if isinstance(g, t.Const))) / math.sqrt(entries)
-    if not rule.floored(op):
+    floor = rule.floored(op)
+    if floor is None:
+        return None
+    if not floor:
         return Base(gain, EXACT)
     x = bases[r.source.index]
     if not provenance.count_grows(r.size) or x is None or x.side == UNIT:
