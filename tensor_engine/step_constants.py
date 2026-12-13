@@ -127,15 +127,16 @@ def chi_mean(k: float) -> float:
 @dataclass(frozen=True)
 class Coupling:
     """A backward signal correlated with ``input``, the input of the linear map producing its tensor: that map's gradient
-    energy is ``energy`` times the independent reading's. ``below``: the same for ``input``'s whole gradient (every path
-    into it merged) and the map producing it, then down that map's chain, as (input, energy) pairs."""
+    energy is ``energy`` times the independent reading's, for the sum of ``paths`` gradient paths carrying it.
+    ``below``: (input, energy, paths) of ``input``'s gradient and the map producing it, then down its chain."""
     input: object
     energy: float
     below: tuple = ()
+    paths: int = 1
 
     def passed(self) -> "Coupling | None":
         """The coupling of the gradient this map's transpose passes to ``input``."""
-        return Coupling(*self.below[0], self.below[1:]) if self.below else None
+        return Coupling(*self.below[0][:2], self.below[1:], self.below[0][2]) if self.below else None
 
 
 @dataclass(frozen=True)
@@ -1954,7 +1955,7 @@ def _total(parts: list[Stat]) -> Stat:
     average out)."""
     if not parts:
         return Stat(0.0)
-    if len(parts) == 1:
+    if len(parts) == 1 and (parts[0].coupled is None or parts[0].coupled.paths == 1):
         return parts[0]
     energy = [p.rms ** 2 for p in parts]
     total = sum(energy)
@@ -1966,12 +1967,13 @@ def _total(parts: list[Stat]) -> Stat:
     positions = next(iter(extents), None)
     if total == 0:
         return Stat(0.0, positions=positions)
+    couplings = {p.coupled for p, _ in active}
+    if len(couplings) > 1 or None not in couplings and next(iter(couplings)).paths != len(active):
+        raise FirstStepRefused("a gradient correlated with its map's input (`Stat.coupled`) merged with other paths "
+                               "(not exactly the paths its coupling sums): their joint law with that input is not "
+                               "derived")
     if len(active) == 1:
         return active[0][0]
-    couplings = {p.coupled for p, _ in active}
-    if len(couplings) > 1:
-        raise FirstStepRefused("a gradient correlated with its map's input (`Stat.coupled`) merged with other paths "
-                               "(not one coupling of their sum): their joint law with that input is not derived")
     active_parts, active_energy = zip(*active)
     w = [e / total for e in active_energy]
     uses = None

@@ -1,22 +1,12 @@
-"""Moments of a softmax over m slots whose values and logits are read through a Gaussian chain of their shared input,
-as certified enclosures: P476's exact reduction (results/pro_answers/P476, refereed: F1) evaluated by P475's
-certificate (results/pro_answers/P475, refereed with corrections C1-C4).
+"""Certified enclosures of the moments of a softmax pool whose values and logits are fresh Gaussian maps of one Gaussian
+chain: P476's reduction (refereed, F1) evaluated by P475's certificate (refereed, C1-C4).
 
-Setting (P471, P476): C = L L^T, the slots' normalised Gram through K fresh Gaussian maps of widths w_1..w_K (the source
-first); logits z = sigma L u, values v = L nu (u, nu ~ N(0, I) fresh), p = softmax(z), J = diag(p) - p p^T.
-Reduction (P476 (6), (22), (31); Q = P471's): rotating onto the logit direction and integrating the Wishart residuals
-leaves x-polynomial coefficients (x_j ~ chi^2_(w_j)) times softmax statistics of p = softmax(t a), a ~ N(0, I_m),
-t = sigma prod sqrt(x_j / w_j); Gaussian integration by parts in a (P476 (25)) turns each into powers of t times
-symmetric polynomials of p of degree <= 8, and size-biasing absorbs t^(2q) into chi degrees d_j = w_j + 2 b_j + 2q
-(shifts <= 8). Each moment is summed into one polynomial per chi law before its enclosure (F1).
-Certificate (P475 2.2-2.4): each G_d as degree-8 symmetric Bernstein coefficients b (exact, rounded once: C1), E_t G_d =
-sum_lam b_lam Pbar_lam over the 22 multinomial patterns, Pbar the pattern probabilities under the chi law: a lattice law
-of log t (2.3) mixing conditional probabilities P(T) at its nodes (2.4), one grid per (sigma, K, m) shared by the laws
-(C3). Error per law (P475 (1) with C1): 7e-12 B + 2^-52 B + 2^-500, B = max |b|; absolute, so a reader checks the
-width it can use (F1).
-Hypotheses (P475 2.1 with C2), refused outside: m <= 16, K <= 3, 4 <= w_j <= 64, 0 < sigma <= 4; binary64
-round-to-nearest with gradual underflow, the exp kernel (33) and the binary-tree sums (5.2) as written here. Plain
-binary64 throughout; directed rounding only at the radius and endpoints.
+Setting: C = L L^T the slots' normalised Gram through widths w_1..w_K (source first), logits sigma L u, values L nu,
+p = softmax, J = diag(p) - p p^T. Each moment is x-polynomials (x_j ~ chi^2_(w_j)) times Stein sums of softmax
+statistics (degree <= 8, chi shifts <= 8), summed into one polynomial per chi law (F1), each law enclosed by Bernstein
+coefficients over a lattice law of log t (P475 2.2-2.4; error 7e-12 B + 2^-52 B + 2^-500 per law, absolute).
+Refused outside P475 2.1 (C2): m <= 16, K <= 3, 4 <= w_j <= 64, 0 < sigma <= 4. Binary64 round-to-nearest, the exp
+kernel (33) and pairwise sums (5.2) as written here.
 """
 from __future__ import annotations
 
@@ -57,9 +47,10 @@ HORNER = (1 / 720, 1 / 120, 1 / 24, 1 / 6, 1 / 2, 1.0, 1.0)
 
 
 def _exp(x):
-    """exp within 4u on [-128, 8] (P475 (33)); every caller's argument lies there by construction."""
+    """exp within 4u on [-128, 8] (P475 (33)), refused outside it."""
     x = np.asarray(x, dtype=float)
-    assert x.size == 0 or (x.min() >= -128 and x.max() <= 8)
+    if x.size and not (x.min() >= -128 and x.max() <= 8):
+        raise FirstStepRefused(f"the certified exp kernel's argument {x.min():g}..{x.max():g} is outside [-128, 8]")
     k = np.rint(x * INV_C)
     r = (x - k * C_H) - k * C_L
     p = np.full_like(r, HORNER[0])
@@ -197,7 +188,7 @@ F = ("A2", "R", "AT", "U", "T2")                    # P476 (14)'s statistics, in
 def quantities(widths: tuple[int, ...]) -> dict:
     """P476's moments of one channel as terms (x-polynomial coefficient, explicit power of t, explicit power of
     sigma^2, statistic): ``V`` = E p^T C p (6), ``W`` = E (p^T C p)^2 (31), ``Q`` = E tr(J C J C) (15), ``E<l>`` =
-    E tr(Delta_l^T C_(l-1) Delta_l) (22), l = 1..K."""
+    E tr(Delta_l^T C_(l-1) Delta_l) (22) for the maps, l = 2..K."""
     K = len(widths)
 
     def const(c):
@@ -215,7 +206,7 @@ def quantities(widths: tuple[int, ...]) -> dict:
     s = _row_vector(widths, 4, K)
     out = {"V": [(beta[K], 0, 0, "P"), (alpha[K], 0, 0, "b2")], "Q": list(zip(q[K], (0,) * 5, (0,) * 5, F)),
            "W": [(s[0], 0, 0, "b4"), (_add(s[1], s[2]), 0, 0, "Pb2"), (_add(s[3], s[4]), 0, 0, "P2")]}
-    for l in range(1, K + 1):
+    for l in range(2, K + 1):
         e = const((widths[l - 1] - 1) * math.prod(lam[l:]))
         d = _add(const(math.prod(lam[l:])), *(_mul(const(Fraction(widths[l - 1], widths[j - 1]) * math.prod(lam[j:])),
                                                     rho(*range(l, j))) for j in range(l + 1, K + 1)))
@@ -435,9 +426,7 @@ def _inner(m: int, K: int, sigma: float) -> tuple[np.ndarray, dict]:
 
 @lru_cache(maxsize=256)
 def moment(name: str, m: int, widths: tuple[int, ...], sigma: float) -> tuple[float, float]:
-    """[low, high] holding `quantities`' moment ``name`` for m slots, chain ``widths`` and logit scale ``sigma``: each
-    chi law's collected polynomial (F1) enclosed (P475 (1)), the laws' midpoints and radii summed exactly, the
-    endpoints rounded outward. Absolute: the caller checks the width it can use."""
+    """[low, high] holding `quantities`' moment ``name``, rounded outward; the caller checks the width it can use."""
     if reason := scope_failure(m, widths, sigma):
         raise FirstStepRefused(f"the pool's shared-Gram softmax moments: {reason}")
     inner, row = _inner(m, len(widths), sigma)

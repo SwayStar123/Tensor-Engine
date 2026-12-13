@@ -1171,10 +1171,8 @@ ASSUMPTION_DISPOSITIONS = {
         "logits at their predicted RMS with use correlation c, the output's gradient independent of them (Gaussian of "
         "zero mean where its law is read); the read uses the enclosure's midpoint"),
     "pooled first-step law": "conditional modelling assumption, not proved — a pool's output a softmax row with values independent of logits, kurtoses at values independent across slots; unequal-variance slots at their mean law (a sign step's gain high by the Jensen gap)",
-    "pooled values and logits of one input": ("conditional modelling assumption, the moments certified (P476 reduction, "
-        "P475 certificate, refereed; `gram_softmax` enclosures) for m <= 16 slots, chain widths 4..64, <= 3 widths, "
-        "logit RMS <= 4, one block per output — fresh Gaussian maps of one Gaussian chain, equal uncorrelated output "
-        "cotangents independent of the forward draw; Isserlis at zero logits; the reads use the enclosures' midpoints"),
+    "pooled values and logits of one input": ("conditional modelling assumption, the moments certified (P476, P475; "
+        "`gram_softmax`) — see the statement"),
     "auxiliary selector objective": ("conditional modelling assumption — the unit seed is checked under the "
         "cross-entropy reading. Singleton and growing counts fail that check, as do unknown counts or layouts"),
     "uniform query realised Gram": ("conditional modelling assumption — Isserlis at uniform weights with independent "

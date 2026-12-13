@@ -3,6 +3,15 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-13 — The pool's SGD gain gap is the cross-entropy gradient's dependence on the logits' scale
+
+The shared pool's first step at random logits (P476's certified moments, `gram_softmax`): SGD's W_v / W_out / W_in
+read 0.92-0.95 at logit RMS 0.5-2 (2000 seeds), as at zero logits (0.93-0.95), and 0.88-0.92 on a three-width chain
+(0.905-0.92 at zero logits). At readout scale 0.05 every gain is within 1 % (widths (16, 32), RMS 2: 0.995-1.004;
+(16, 16, 32), RMS 1: 0.990-1.006; 1000 seeds): the cross-entropy gradient grows with the logits' random scale, which
+the slots' Gram sets, so the stated "output gradients independent of the forward draw" fails at O(1) readout. This is
+findings 2026-11-14's open "0.92-0.96 on every variant". Not derived (the loss composition's).
+
 ## 2026-12-12 — Attainment in derivation certificates
 
 The checker certified six steps on a graph whose only gradient path crossed a `spatial_transform`: it treated a
