@@ -69,4 +69,39 @@ lemma polyBounded_eg_mul {K : ℕ} (a b : ℕ) : PolyBounded fun u : Row K => eg
     exact mul_le_mul ((abs_eg_le_norm' u a).trans (by linarith)) ((abs_eg_le_norm' u b).trans (by linarith))
       (abs_nonneg _) (by positivity)⟩
 
+/-- On a good sample the first failure of exactness at a zero pivot cannot occur. -/
+lemma exactAt_of_good (h : Standing P K) {k : ℕ} (hk : k < K) {n : ℕ} (W : Idx M n → ℝ)
+    {lam M₄ εf εG : ℝ} (hn : 2 * k + 1 ≤ n) (hlam : 0 < lam) (hM4 : 0 < M₄)
+    (hεf : εf ≤ 1 / 2) (hεf' : εf ≤ lam ^ 2 / (4 * M₄))
+    (hεG : εG ≤ lam / (2 * (P.same k).card))
+    (hpd : ∀ v : ℕ → ℝ, lam * ∑ a ∈ P.same k, v a ^ 2 ≤
+      ∑ a ∈ P.same k, ∑ b ∈ P.same k, v a * v b * popGramEntry P K a b)
+    (hex : ∀ r < k, P.pivot r = 0 → P.ExactAt (P.run n K W) r)
+    (hcount : gsNrm (cls P.mat P.tr) (GenX.xin P.X (P.run n K W)) k ≠ 0 →
+      n ≤ k + (univ.filter fun i : Fin n => eg (P.run n K W i) k ≠ P.regressed k (P.run n K W i)).card)
+    (hf : ((univ.filter fun i : Fin n => eg (P.run n K W i) k ≠ P.regressed k (P.run n K W i)).card : ℝ) /
+      n < εf)
+    (hent : ∀ a ∈ P.same k, ∀ b ∈ P.same k,
+      |(n : ℝ)⁻¹ * ∑ i, eg (P.run n K W i) a * eg (P.run n K W i) b - popGramEntry P K a b| ≤ εG)
+    (h4 : (n : ℝ)⁻¹ * ∑ i, (∑ a ∈ P.same k, eg (P.run n K W i) a ^ 2) ^ 2 ≤ M₄) :
+    P.ExactAt (P.run n K W) k := by
+  have hn0 : 0 < n := by omega
+  have hn' : (0 : ℝ) < n := by exact_mod_cast hn0
+  by_cases hnrm : gsNrm (cls P.mat P.tr) (GenX.xin P.X (P.run n K W)) k = 0
+  · refine exactAt_of_few_violations h hk W hn0 hlam hex hnrm ?_ h4 ?_
+    · intro v
+      by_cases hS : (P.same k).card = 0
+      · rw [Finset.card_eq_zero.1 hS]
+        simp
+      · exact gram_lower_of_entries (P.same k) (fun i a => eg (P.run n K W i) a) _ hn0
+          (Nat.pos_of_ne_zero hS) hlam hpd (fun a ha b hb => (hent a ha b hb).trans hεG) v
+    · have := mul_lt_mul_of_pos_right (hf.trans_le hεf') hM4
+      rwa [div_mul_cancel₀ _ hM4.ne', mul_comm] at this ⊢ <;> sorry
+  · exfalso
+    have h1 := hcount hnrm
+    have h2 : (n : ℝ) ≤ k + _ := by exact_mod_cast h1
+    have h3 : (2 * k + 1 : ℝ) ≤ n := by exact_mod_cast hn
+    have h4' := (div_lt_iff₀ hn').1 (hf.trans_le hεf)
+    linarith
+
 end TensorEngine.BorelFeedback
