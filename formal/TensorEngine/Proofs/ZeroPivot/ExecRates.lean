@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.ZeroPivot.ExecTransfer
 import TensorEngine.Proofs.BorelFeedback.ExactReduction
 import TensorEngine.Proofs.ZeroPivot.ExecCount
 import TensorEngine.Proofs.ZeroPivot.ExecNecessity
