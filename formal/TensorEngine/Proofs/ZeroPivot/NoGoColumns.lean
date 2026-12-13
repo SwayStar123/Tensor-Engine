@@ -20,7 +20,7 @@ private lemma column_update_self {n : ℕ} (hn : 0 < n) (w : Fin 3) (i : Fin n) 
     · have hne : (w, i, l) ≠ (w, i, (⟨0, hn⟩ : Fin n)) := fun h => hl (by simpa using h)
       simp [hne, hl]
   unfold gaussianColumn
-  simp only [hterm, Finset.sum_add_distrib, Finset.sum_ite_eq', Finset.mem_univ]
+  simp only [hterm, Finset.sum_add_distrib, Finset.sum_ite_eq', Finset.mem_univ, ite_true]
   ring
 
 private lemma column_update_other {n : ℕ} (hn : 0 < n) {w w' : Fin 3} (hw : w' ≠ w) (i j : Fin n)
