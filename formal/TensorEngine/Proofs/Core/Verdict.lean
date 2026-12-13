@@ -10,16 +10,16 @@ open TensorEngine.Solver
 
 /-- A call keeps every claim premise except the two forward premises at a use shown independent, the product law
     at a contraction whose product law the core decides and the position premise at an average the core decides
-    width-free. -/
+    whose counts are all width-free. -/
 theorem restsOn_iff (c : Cert) (op : Nat) (claims : List String) (claim premise : String) :
     (claim, premise) ∈ restsOn c op claims ↔ (claim, premise) ∈ claimRests c op claims ∧
       ¬(c.indep.getD op false = true ∧ (premise = "random forward independence" ∨ premise = "vanishing Z-dot") ∨
         c.product.getD op false = true ∧ premise = "contraction forward product law" ∨
-        ((c.coreAverage op).isSome = true ∧
+        ((c.coreAverage op).isSome = true ∧ c.freeCounts.getD op false = true ∧
           premise = "position-reduction initialization independence and trained-change coherence")) := by
   simp only [restsOn, Cert.discharged, productPremise, positionPremise, List.mem_filter, Bool.not_eq_true', ← Bool.not_eq_true,
     Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, List.contains_iff_mem, independentPremises, List.mem_cons,
-    List.not_mem_nil, or_false, or_assoc]
+    List.not_mem_nil, or_false, or_assoc, and_assoc]
 
 /-- Each row of a masked LP is `0 ≤ 0` or the row at its index, whose rejection is `none`. -/
 theorem masked_row (rows : List Row) (errs : List (Option Rejection)) (i : Nat) (r : Row)

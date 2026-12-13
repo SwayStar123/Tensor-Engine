@@ -848,12 +848,14 @@ def test_an_attends_overlap_is_decided_by_the_core_from_its_carries_and_draws():
     assert decided(masked, frozenset())["scores"][0] == Mono() and "scores" not in decided(masked, {"W_in"})
 
 
-def _summed_attention(growing: bool = False, dense_values: bool = False) -> Graph:
+def _summed_attention(growing: bool = False, dense_values: bool = False, growing_head_dim: bool = False) -> Graph:
     """One pre-norm attention block over the normed sum of a token and a position lookup; ``growing``: over a growing
-    number of positions; ``dense_values``: its values a map of a normed dense input of their own."""
+    number of positions; ``growing_head_dim``: its head size growing; ``dense_values``: its values a map of a normed dense
+    input of their own."""
     g = Graph(seq=Mono.of(seq=1)) if growing else Graph()
     vocab, ctx, d = g.dim("vocab"), g.dim("ctx", **({"seq": 1} if growing else {})), g.dim("d_model", width=1)
-    heads, head_dim = g.dim("heads", width=1), g.dim("head_dim")
+    heads, head_dim = (g.dim("heads", **({} if growing_head_dim else {"width": 1})),
+                       g.dim("head_dim", **({"width": 1} if growing_head_dim else {})))
     h = g.add(g.linear(g.input("tokens", vocab), d, "wte"),
               g.linear(g.input("positions", ctx, encoding=POSITION_INDEX), d, "wpe"), "embed")
     a = g.norm(h, "ln")
@@ -908,18 +910,22 @@ def _attend_rejections(graph=None, edit=None) -> str:
 
 
 @needs_core
-def test_an_average_of_softmax_rows_over_width_free_counts_is_decided_by_the_core():
+def test_an_average_of_softmax_rows_over_width_free_keys_is_decided_by_the_core():
     """`Overlap.averageAt`: gpt's attend (values a map of the normed lookups' sum) reads neither init coherence nor the
-    position premise (`Cert.discharged`). A values map sharing its draw with the keys', a growing count and values
-    of a dense input each leave a read: across overlap, the premise, and (a lookup-free input has the upper side only,
-    `Cert.coreUpperOnly`) a CLT reading over blocks that no witness rests on."""
+    position premise (`Cert.discharged`, all three counts width-free). A values map sharing its draw with the keys',
+    growing keys and values of a dense input each leave a read: across overlap, the premise, and (a lookup-free input
+    has the upper side only, `Cert.coreUpperOnly`) a CLT reading over blocks that no witness rests on. Growing value
+    coordinates keep the decision (no init coherence read) but read the premise; growing keys lose both."""
     premise = "position-reduction initialization"
     exact = _attend_rejections()
     assert "init coherence" not in exact and premise not in exact and "over blocks" not in exact
     shared = _attend_rejections(edit=lambda line: line.replace(" pname=W_v ", " pname=W_k ") if " pname=W_v " in line
                                 else line)
     assert "across overlap" in shared
-    assert premise in _attend_rejections(_summed_attention(growing=True))
+    keys = _attend_rejections(_summed_attention(growing=True))
+    assert premise in keys
+    coordinates = _attend_rejections(_summed_attention(growing_head_dim=True))
+    assert premise in coordinates and "init coherence" not in coordinates
     upper = _attend_rejections(_summed_attention(dense_values=True))
     assert "over blocks" in upper and "init coherence" not in upper and premise not in upper
 

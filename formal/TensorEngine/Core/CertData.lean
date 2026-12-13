@@ -95,7 +95,8 @@ structure Cert where
   exact : List Bool := []                 -- per op, whether that reading also bounds them from below
   uncorr : List Bool := []                -- per op, whether its inputs are pairwise uncorrelated at init
   overlaps : List (Option Overlap.Decision) := []  -- per op, the score-value overlap the core reads (`Overlap.decide`)
-  averages : List (Option Bool) := []    -- per op, an average's values' scale over a width-free count (`Overlap.averages`)
+  averages : List (Option Bool) := []    -- per op, an average's values' scale over width-free keys per query (`Overlap.averages`)
+  freeCounts : List Bool := []            -- per op, whether all of an average's counts are width-free (`Overlap.freeCounts`)
   product : List Bool := []               -- per op, whether the core decides its contraction product law (`Product.decide`)
   updated : List (String × List String) := []  -- parameter and attained gradient path premises
 
@@ -236,7 +237,7 @@ def GOp.overlapOp (g : GOp) (c : Cert) : Overlap.Op := ⟨g.node c, { g.overlap 
 /-- Op `j`'s score-value overlap, where the core decides it (`Core/Overlap.lean`). -/
 def Cert.coreOverlap (c : Cert) (j : Nat) : Option Overlap.Decision := (c.overlaps.getD j none)
 
-/-- Op `j`'s average over a width-free count, where the core decides its values' scale: both sides (`some true`) or
+/-- Op `j`'s average over width-free keys per query, where the core decides its values' scale: both sides (`some true`) or
     from above only. -/
 def Cert.coreAverage (c : Cert) (j : Nat) : Option Bool := c.averages.getD j none
 
@@ -362,14 +363,14 @@ def independentPremises : List String := ["random forward independence", "vanish
 def productPremise : String := "contraction forward product law"
 
 /-- The premise about reductions over a growing count of positions (`position_reduce.INDEPENDENT_POSITIONS`): vacuous
-    where the core decides an average's counts width-free (`averages`). -/
+    where the core decides an average whose counts are all width-free (`averages`, `freeCounts`). -/
 def positionPremise : String := "position-reduction initialization independence and trained-change coherence"
 
-/-- Whether the core shows `premise` at op `op` (`indep`, `product`, `averages`). -/
+/-- Whether the core shows `premise` at op `op` (`indep`, `product`, `averages`, `freeCounts`). -/
 def Cert.discharged (c : Cert) (op : Nat) (premise : String) : Bool :=
   (c.indep.getD op false && independentPremises.contains premise) ||
     (c.product.getD op false && premise == productPremise) ||
-    ((c.coreAverage op).isSome && premise == positionPremise)
+    ((c.coreAverage op).isSome && c.freeCounts.getD op false && premise == positionPremise)
 
 /-- The (claim, premise) pairs `claims`, read by a call of op `op`, rest on: the table's (`Generated.rests`), and each
     per-op family's premise at the op (`Generated.restsAt`, and `Generated.readingsAt` for a rule reading no claim
@@ -713,7 +714,8 @@ def parse (text : String) : Except String Cert := do
   let uncorr := Coherence.uncorrelated (c.ops.map (·.node c)) c.streams
   let overlaps := Overlap.decide (c.ops.map (·.overlapOp c)) c.streams
   let averages := Overlap.averages (c.ops.map (·.overlapOp c)) c.streams
+  let freeCounts := Overlap.freeCounts (c.ops.map (·.overlapOp c))
   let product := Product.decide (c.ops.map (·.productOp c)) c.streams
-  pure { c with lp.baseRowCount := c.lp.rows.length, clt, exact, indep, uncorr, overlaps, averages, product }
+  pure { c with lp.baseRowCount := c.lp.rows.length, clt, exact, indep, uncorr, overlaps, averages, freeCounts, product }
 
 end TensorEngine.Core.Cert
