@@ -10,8 +10,6 @@ noncomputable section
 
 namespace TensorEngine.Programs.GenX.ParamControlled
 
-variable {order : ℕ}
-
 open Rate NonSmooth
 
 /-- A stage input or moment map; its parameter can carry an external covariate. -/
@@ -41,7 +39,7 @@ structure Regular (ψ : V → StageMap) (v₀ : V) : Prop where
     (zG mat tr σ (φ v) k (get v) ξ)) v₀
 
 variable {I : (ℕ → ℝ≥0∞) → Prop} {μ : ∀ n, Measure (Fin n → Fin (k+1) → ℝ)}
-  (hI : RateIdeal I order) (ψ : V → StageMap) (v₀ : V)
+  (hI : RateClosed I) (ψ : V → StageMap) (v₀ : V)
   (vhat : ∀ n, (Fin n → Fin (k+1) → ℝ) → V)
 
 /-- The boundary supplies concentration of regular Gaussian averages. -/

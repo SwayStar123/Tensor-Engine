@@ -40,7 +40,7 @@ theorem gramChange_vanishes (N : Network k d) (hφ : Smooth N.act) (hp : N.param
   have gram_small {v w : Rows k d} (hv : CvP (drawLaw k d) (rms v) 0)
       (hw : Tight (drawLaw k d) (fun n z => |rms w n z|)) :
       CvP (drawLaw k d) (gram v w) 0 := by
-    exact Rate.CvI.zero_of_abs_le Rate.rateIdeal_probRate (cvp_zero_mul_tight hv hw)
+    exact Rate.CvI.zero_of_abs_le Rate.rateClosed_probRate (cvp_zero_mul_tight hv hw)
       (fun n z => abs_gram_le_rms (v n z) (w n z))
   have left := gram_small (small ξ) (tight ζ)
   have right := gram_small (small ζ) (tight ξ)
