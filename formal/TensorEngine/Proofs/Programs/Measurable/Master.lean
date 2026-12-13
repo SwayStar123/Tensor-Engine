@@ -36,7 +36,7 @@ theorem netsor_measurable_master_rate (hφm : ∀ a, Measurable (φ a)) (hφ : �
     {ψ : (Fin K → ℝ) → ℝ} (hψm : Measurable ψ) (hψ : PolyBounded ψ) {ε : ℝ} (hε : 0 < ε) :
     Rate.FastRate fun n => matsLaw M n
       {Ws | ε ≤ |(∑ i, ψ (gvarsT mat tr σ φ n K Ws i)) / n - ∫ u, ψ u ∂(limLaw mat tr σ φ 1 K)|} :=
-  rowProgram_rate (square_constant_from_active (rowProgram_constant hφm hφ K)
+  rowProgram_rate (square_constant_from_active.{0} _ (rowProgram_constant hφm hφ K)
     (fun x => ψ x.1) (BorelFeedback.h1_parameterFree hψm hψ _ _)).1 hε
 
 /-- **P76 Theorem B**: for Borel controlled nonlinearities, each matrix used in one orientation, and a Borel controlled

@@ -68,6 +68,7 @@ lemma square_rate (b : ℕ → ℝ≥0∞) :
   · intro h s
     obtain ⟨B,hB,h⟩ := h s
     refine ⟨B,hB,Filter.Eventually.of_forall fun n => ?_⟩
+    dsimp only
     rw [square_minDim]
     exact h (Width n) ((square_minDim n) ▸ minDim_pos n.2)
 

@@ -30,9 +30,12 @@ theorem netsor_measurable_zero_stability (hφm : ∀ a, Measurable (φ a)) (hφ 
       show (squareInstance (rowProgram mat tr σ φ)).mask (k := K) () = id from funext (square_mask _),
       Measure.map_id]
     exact (measure_toMeasurable _).trans (ae_iff.1 hf)
-  have he := Filter.eventually_top.1 h (squareProfile ⟨n,hn⟩) B hm h0
-  simp only [Program.observe, square_mask, square_run_same, rowProgram_run, square_active_width,
-    square_minDim, square_width, Fin.isLt, true_and] at he
+  let b (m : ℕ) := matsLaw M m {W | ∃ i, gvarsT mat tr σ φ m K W i ∈ B}
+  have bound (z : VardimReal.Forward.PosProfile Unit) : b (Width z) ≤ C / (Width z : ENNReal) ^ s := by
+    simpa only [Program.observe, square_mask, square_run_same, rowProgram_run, square_active_width,
+      square_minDim, Fin.isLt, true_and] using Filter.eventually_top.1 h z B hm h0
+  have he := bound (squareProfile ⟨n,hn⟩)
+  rw [square_width] at he
   refine (measure_mono ?_).trans he
   rintro W ⟨i,hi⟩
   exact ⟨i,subset_toMeasurable μ _ hi⟩

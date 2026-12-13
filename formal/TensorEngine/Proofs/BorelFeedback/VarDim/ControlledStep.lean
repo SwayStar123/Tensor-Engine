@@ -61,7 +61,7 @@ lemma tails (h : CtrlData P b K) (hfan : ∀ j < K, P.normalizer v j = P.inputCl
   have hl : ActiveLimits P v unitScales F K := h.limits hfan
   have hs : InvariantFor P v unitScales F ctrlGrowth (ctrlPolicy b) K :=
     active_prefix_of_steps active_empty (fun _ hk => h.step hl hk) K le_rfl
-  exact family_matrix_terminal_rate (q := ctrlPolicy b) (p := unitScales) (v := v)
+  exact family_matrix_terminal_rate (D := WindowFamily.fixed F) (q := ctrlPolicy b) (p := unitScales) (v := v)
     (rateClosed_profile F) h.borel c hf.1
     (h.terminal (rateClosed_profile F) le_rfl hs c hf) hs.2.2
 

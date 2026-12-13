@@ -1,6 +1,6 @@
 import TensorEngine.Proofs.BorelFeedback.VarDim.ControlledEnvelope
 import TensorEngine.Proofs.BorelFeedback.VarDim.ForwardGaussian
-import TensorEngine.Proofs.BorelFeedback.VarDim.FrozenReconstruction
+import TensorEngine.Proofs.Programs.Measurable.ControlledSmoothing
 import TensorEngine.Proofs.BorelFeedback.VarDim.Generalizations
 
 open MeasureTheory ProbabilityTheory Finset
@@ -139,7 +139,7 @@ lemma moment_free_controlled (P : Program C M 0) (ho : OneOrientation P K)
     exact htr (ho j (hj.trans ha) a ha hmat))
   have hl (a : ℕ) (ha : a < K) : MemLp (P.freeze unitScales a) 2 (P.pop unitScales a).law := by
     letI := (hG a ha.le).1
-    simp only [Program.freeze, Subsingleton.elim (P.pop unitScales a).θ 0]
+    rw [moment_free_freeze]
     apply (memLp_two_iff_integrable_sq (hm a ha).aestronglyMeasurable).2
     exact gaussian_ctrl_moments _ _ ((hm a ha).pow_const 2) (by simpa only [sq] using (hg a ha).mul (hg a ha))
   have hL (k : ℕ) (hk : k < K) :=

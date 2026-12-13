@@ -21,6 +21,11 @@ lemma moment_free_gate (P : Program C M 0) (k : ℕ) :
     (fun x : Row k × Row 0 => P.gate k x.1 x.2) = fun x => P.gate k x.1 0 :=
   funext fun x => by rw [Subsingleton.elim x.2 0]
 
+lemma moment_free_freeze (P : Program C M 0) (p : Scales) (k : ℕ) :
+    P.freeze p k = fun u => P.gate k u 0 := by
+  funext u
+  rw [Program.freeze, Subsingleton.elim (P.pop p k).θ 0]
+
 lemma moment_free_borel {P : Program C M 0}
     (hm : ∀ k < K, Measurable (fun u => P.gate k u 0)) : P.jointBorel K := by
   refine ⟨⟨fun k hk => ?_,fun j => Fin.elim0 j⟩,fun j => Fin.elim0 j⟩
@@ -61,7 +66,7 @@ lemma moment_free_constant (P₀ : Program C M 0) (p : Scales)
     ConstantHyp P₀ p K := by
   have hB := moment_free_borel hm
   have hG (a : ℕ) (ha : a < K) : PolyBounded (P₀.freeze p a) := by
-    simp only [Program.freeze, Subsingleton.elim (P₀.pop p a).θ 0]
+    rw [moment_free_freeze]
     exact hg a ha
   refine ⟨hs.prefix K, ⟨fun j => Fin.elim0 j, fun j => Fin.elim0 j⟩, ⟨?_, fun j => Fin.elim0 j⟩,
     moment_free_relations hs (fun _ hk => population_inp_memLp hB hG hk)⟩
