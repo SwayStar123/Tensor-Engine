@@ -324,6 +324,11 @@ def _same(x):
     return x
 
 
+def _status(value):
+    from tensor_engine.parameterization import Status
+    return Status(value)
+
+
 # what execution reads of a derivation and of its rules, each field by its (freeze, load) codec: no more, else the
 # frozen run reads a default (`test_the_frozen_record_holds_every_field_the_model_section_reads`); records frozen
 # before verification was recorded hold none
@@ -353,11 +358,6 @@ RULE_RECORD = {
     "memory_class": (_same, _same),
     "status": (lambda status: status.value, _status),     # execution skips unreached rules
 }
-
-
-def _status(value):
-    from tensor_engine.parameterization import Status
-    return Status(value)
 
 
 def _write_frozen_rules(frozen) -> None:
