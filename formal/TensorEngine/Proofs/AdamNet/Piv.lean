@@ -382,6 +382,13 @@ lemma momR_ideal (Of : net.OuterFns) (u m : ℕ → ℝ) (t : ℕ) {b : Tag} {e 
   simp only [momR, h]
   exact idealZ_mom h t u m
 
+/-- A row does not read the Gaussian coordinates after its own index. -/
+lemma pRow_update_lt {u : ℕ} (ξ : Fin u → ℝ) (j : Fin u) (x : ℝ) {i : ℕ} (hi : i < j) :
+    net.pRow T u (Function.update ξ j x) i = net.pRow T u ξ i := by
+  have hiu : i < u := hi.trans j.isLt
+  simp only [pRow, eg, hiu, ↓reduceDIte]
+  exact GenX.stG_update_lt _ _ _ _ _ ξ j x ⟨i, hiu⟩ hi 0
+
 end Net
 
 end TensorEngine.Programs.AdamNet

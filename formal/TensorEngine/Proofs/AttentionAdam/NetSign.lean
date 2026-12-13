@@ -648,4 +648,110 @@ lemma evO_eq [NeZero S] (hc : Reg c) (hx : LinearIndependent ℝ c.x) (hT : 1 �
     ← sum_mul_sub_smul]
   exact kTok_perp (kap0 c T) 0
 
+/-! ### The Onsager coefficient -/
+
+/-- **The Onsager coefficient**: E[ξ_(bO 0) A_10] = −η λ_0 E[ξ_(bO 0) g(L ξ_(bO 0))]. -/
+lemma pCov_Y10 [NeZero S] (hc : Reg c) (hT : 1 ≤ T) :
+    (net c).pCov T ((net c).slot (.Y 0) 1) ((net c).slot .bO 0) = -(c.adam.η * lam c (kap0 c T) 0 *
+      ∫ ξ, ξ (boK c T) * gStep c T (kap0 c T) ((net c).pL T ((net c).slot .bO 0) ((net c).slot .bO 0) * ξ (boK c T))
+        ∂(stdPi ((net c).K T))) := by
+  set A : (Fin ((net c).K T) → ℝ) → ℝ := fun ξ => (net c).pInp T ((net c).K T) ((net c).slot (.Y 0) 1) ξ
+  set V : (Fin ((net c).K T) → ℝ) → ℝ := fun ξ => (net c).pRow T ((net c).K T) ξ ((net c).slot (.v 0) 0)
+  have hA : Plx A := plx_pInp hc _
+  have hV : Plx V := plx_pRow hc _ _
+  have hb : Plx fun ξ : Fin ((net c).K T) → ℝ => ξ (boK c T) := plx_coord _
+  have h0 : ∫ ξ, ξ (boK c T) * V ξ ∂(stdPi ((net c).K T)) = 0 := by
+    obtain ⟨_, _, hpl⟩ := hV.pl
+    exact integral_coord_mul_eq_zero _ hpl fun ξ x => Net.pRow_update_lt ξ _ x (slot_v0_lt_bO 0)
+  have hs : ∀ ξ, ξ (boK c T) * A ξ = ξ (boK c T) * V ξ - ξ (boK c T) * (V ξ - A ξ) := fun ξ => by ring
+  have hd : ∀ ξ, ξ (boK c T) * (V ξ - A ξ) = c.adam.η * lam c (kap0 c T) 0 * (ξ (boK c T) *
+      gStep c T (kap0 c T) ((net c).pL T ((net c).slot .bO 0) ((net c).slot .bO 0) * ξ (boK c T))) := fun ξ => by
+    simp only [A, V, inp_Y10 hc hT, row_bO0 hc]
+    ring
+  change ∫ ξ, eg ξ ((net c).slot .bO 0) * A ξ ∂(stdPi ((net c).K T)) = _
+  simp_rw [GenX.eg_fin _ (slot_lt_K0 .bO), hs]
+  rw [integral_sub (integrable_mul_plx hb hV) (integrable_mul_plx hb (hV.sub hA)), h0, zero_sub]
+  simp_rw [hd]
+  rw [integral_const_mul]
+
+/-! ### The step-1 readout and W_O rows -/
+
+lemma momR_zStar_t (t : ℕ) (ξ : Fin ((net c).K T) → ℝ) :
+    (net c).momR ((net c).zStar T ((net c).Ostar T) ξ) t = (net c).momR ((net c).mStar T ((net c).Ostar T)) t := by
+  unfold Net.zStar
+  exact Net.momR_idealZ _ _ _
+
+/-- **The readout at step 1**: v_1 = v_0 − η ψ(Σ_p ℓ_p'(f_0p) Ŷ_0p), the sum linear in the Gaussian row. -/
+lemma reR_rd1 (hc : Reg c) (ξ : Fin ((net c).K T) → ℝ) :
+    (net c).reR ((net c).uStar T ((net c).Ostar T) ξ) ((net c).zStar T ((net c).Ostar T) ξ) 1 (.vpar rdV) =
+      ξ (rdK c T) - c.adam.η * AdamMlp.adS c.adam (fun _ : Fin 1 => ∑ j : Fin ((net c).K T), cG c T j * ξ j) := by
+  set u := (net c).uStar T ((net c).Ostar T) ξ
+  set z := (net c).zStar T ((net c).Ostar T) ξ
+  have hl : ∀ p : Fin S, (net c).reR u z 0 (((net c).vgrad rdV).l p) = dl0 c T p := fun p => by
+    show (net c).reR u z 0 (.scl (fun u : Fin 1 → ℝ => c.dl p (u 0)) (fun _ => .f p) (.cst 1)) = _
+    rw [Net.reR_scl, Net.reR_cst, mul_one, momR_zStar_t]
+    rfl
+  have hr : ∀ p : Fin S, (net c).reR u z 0 (((net c).vgrad rdV).r p) = (net c).pRow T ((net c).K T) ξ ((net c).slot (.Y p) 0) :=
+    fun p => reR_row_Y0 p ξ
+  have hg : (net c).vOuterR u z rdV 0 = ∑ j : Fin ((net c).K T), cG c T j * ξ j := by
+    have h1 : (net c).vOuterR u z rdV 0 = ∑ p : Fin S, dl0 c T p *
+        (net c).pRow T ((net c).K T) ξ ((net c).slot (.Y p) 0) :=
+      sum_congr rfl fun p _ => congrArg₂ (· * ·) (hl p) (hr p)
+    rw [h1]
+    simp only [row_Y0 hc, cG, mul_sum, sum_mul]
+    rw [sum_comm]
+    exact sum_congr rfl fun _ _ => sum_congr rfl fun _ _ => by ring
+  have hacc : accUpd ((net c).acfg ((net c).veps rdV)) 1 ((net c).vOuterR u z rdV) =
+      AdamMlp.adS c.adam (fun _ : Fin 1 => ∑ j : Fin ((net c).K T), cG c T j * ξ j) := by
+    unfold accUpd
+    rw [Fin.sum_univ_one]
+    refine congrArg (AdamMlp.adS c.adam) (funext fun r => ?_)
+    have hr0 : (r : ℕ) = 0 := by
+      have := r.2
+      simp at this
+      omega
+    show (net c).vOuterR u z rdV r = _
+    rw [hr0]
+    exact hg
+  rw [Net.reR_vpar, Net.vparR_eq, hacc]
+  exact congrArg (· - c.adam.η * _) (pRow_vslot rdV ξ)
+
+/-- The own factors of the step-1 W_O use are ℓ_p'(f_0p) times the readout coordinate. -/
+lemma ownRow_Y1 [NeZero S] (ξ : Fin ((net c).K T) → ℝ) :
+    (net c).ownRow 3 false (.row (.A 0)) 1 ((net c).uStar T ((net c).Ostar T) ξ)
+      ((net c).idealZ ((net c).Ostar T) ((net c).uStar T ((net c).Ostar T) ξ) ((net c).mStar T ((net c).Ostar T))) =
+      fun cc => dl0 c T (finProdFinEquiv.symm cc).2 * ξ (rdK c T) := funext fun cc => by
+  have hb : ∀ p : Fin S, (net c).reR ((net c).uStar T ((net c).Ostar T) ξ)
+      ((net c).idealZ ((net c).Ostar T) ((net c).uStar T ((net c).Ostar T) ξ) ((net c).mStar T ((net c).Ostar T))) 0
+      (.row (.bY p)) = dl0 c T p * ξ (rdK c T) := fun p => by
+    rw [Net.reR_row_row _ _ 0 net_wf (b := .bY p) rfl, Net.reR_scl, Net.reR_vpar, Net.vparR_zero, Net.momR_idealZ]
+    exact congrArg₂ (· * ·) rfl (pRow_vslot rdV ξ)
+  rw [Net.ownRow_apply, Fin.fin_one_eq_zero (finProdFinEquiv.symm cc).1]
+  exact hb _
+
+/-- **The step-1 W_O row at position 0**: Ŷ_10 − η G_0 (the Onsager term of the row plus the event). -/
+lemma reR_Y10 [NeZero S] (ξ : Fin ((net c).K T) → ℝ) :
+    (net c).reR ((net c).uStar T ((net c).Ostar T) ξ) ((net c).zStar T ((net c).Ostar T) ξ) 1 (.row (.Y 0)) =
+      (net c).pRow T ((net c).K T) ξ ((net c).slot (.Y 0) 1) - c.adam.η * evO c T (ξ (rdK c T)) := by
+  rw [Net.reR_row_fwd _ _ 1 (ins_Y 0), Net.zStar, Net.idealZ_fwd _ _ _ 1 (ins_Y 0), ownRow_Y1]
+  rfl
+
+/-- **The integrand of f*_10**: v_1 Y_10 = (v_0 − η ψ(G)) (Ŷ_10 − η G_0(v_0)), with v_0 = ξ_rd, G = Σ_j cG_j ξ_j and
+    Ŷ_10 = Σ_j L_j ξ_j + C v_0. -/
+lemma momLim_f10 [NeZero S] (hc : Reg c) (hT : 1 ≤ T) :
+    momLim c T 1 (.f 0) = ∫ ξ, (ξ (rdK c T) - c.adam.η * AdamMlp.adS c.adam
+        (fun _ : Fin 1 => ∑ j : Fin ((net c).K T), cG c T j * ξ j)) *
+      (∑ j : Fin ((net c).K T), (net c).pL T ((net c).slot (.Y 0) 1) j * ξ j +
+        (net c).pCov T ((net c).slot (.Y 0) 1) ((net c).slot .bO 0) *
+          GenX.pg ((net c).thStar T ((net c).Ostar T)) 3 ((net c).slot .bO 0) ((net c).slot .bO 0) * ξ (rdK c T) -
+        c.adam.η * evO c T (ξ (rdK c T))) ∂(stdPi ((net c).K T)) := by
+  have h := Net.mStar_int net_wf (net_reg hc).pw (Net.outerPL_star T (net_reg hc).pw) (Net.slot_lt_K hT (.f 0))
+  unfold momLim
+  rw [show (net c).momR ((net c).mStar T ((net c).Ostar T)) 1 (.f 0) = (net c).mStar T ((net c).Ostar T)
+    ((net c).slot (.f 0) 1) from rfl, h]
+  refine integral_congr_ae (Filter.Eventually.of_forall fun ξ => ?_)
+  dsimp only
+  rw [Net.psiR_mom (show (net c).ins (.f 0) = .mom (.vpar rdV) (.row (.Y 0)) from rfl), reR_rd1 hc, reR_Y10, row_Y1 hc hT, dir_bO0 hc]
+  ring
+
 end TensorEngine.Programs.AttentionAdam.AsNet
