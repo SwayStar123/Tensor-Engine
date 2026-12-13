@@ -31,6 +31,7 @@ class Label:
     dim: Dim | None = None
     count: Mono | None = None
     shows: tuple | None = None      # a key: ("all",) every key, or ("window", unsure) those its pairs show
+    width: int | None = None        # a position label's executed axes (None: the run the other labels leave)
 
     @property
     def terms(self) -> Mono:
@@ -54,13 +55,15 @@ def position(count: Mono | None = None) -> Label:
     return Label("p", POSITION, count=count)
 
 
-def laid_out(t, features: tuple[Label, ...], b: Label = B, p: Label = P) -> tuple[Label, ...]:
+def laid_out(t, features: tuple[Label, ...], b: Label = B, p: Label = P,
+             axis: Callable | None = None) -> tuple[Label, ...]:
     """``t``'s labels (``features`` its dims') in its executed axis order: (batch, positions, *dims) unless its
     recorded layout places them otherwise (a run of position entries one position label, a later run another; a lead
-    dim the op is applied across, not among ``t``'s dims, a position label of its own)."""
+    dim the op is applied across, not among ``t``'s dims, a position label of its own). ``axis``: a label per executed
+    position axis, ``axis(k)`` that of axis ``k`` (``p`` is axis 1's)."""
     layout = t.physical_layout
     if layout is None or len(layout) < 2 or list(layout[2:]) == list(t.dims) and layout[0] == "batch":
-        return (b, p, *features)
+        return (b, p if axis is None else axis(1), *features)
     spare = iter([p, *(Label(f"p{k}", POSITION) for k in range(1, len(layout)))])
     by_dim: dict[Dim, list[Label]] = {}
     for d, lab in zip(t.dims, features):
@@ -74,7 +77,9 @@ def laid_out(t, features: tuple[Label, ...], b: Label = B, p: Label = P) -> tupl
                 raise ValueError(f"{t.name}'s layout places {entry.name} more often than its dims")
             labels.append(by_dim[entry].pop(0))
         elif isinstance(entry, Dim):
-            labels.append(Label(f"lead {entry.name}", POSITION, entry))
+            labels.append(Label(f"lead {entry.name}@{len(labels)}", POSITION, entry))
+        elif axis is not None:
+            labels.append(axis(len(labels)))
         elif not labels or labels[-1].sort != POSITION or labels[-1].dim is not None:
             labels.append(next(spare))
     if any(by_dim.values()):
@@ -209,6 +214,8 @@ class Rec(Term):
 class Defn:
     out: Term
     executes_as: Callable       # (xs, w, ctx) -> the output
+    gradient: str | None = None     # why the kernel's gradient is not the term's (a custom backward the term does not
+    #                                 express): anything derived from the term's gradient refuses
     # Value contracts, used only when the term derives a position-wise map.
     origins: tuple[int, ...] = ()
     centres: frozenset[int] | None = None

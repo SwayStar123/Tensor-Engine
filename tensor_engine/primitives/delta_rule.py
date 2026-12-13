@@ -539,7 +539,7 @@ class DeltaRule(Primitive):
         minus, erasing, beta k (k . S), plus beta k v; the output q . S."""
         slots = op.attrs["slots"]
         ins = dict(zip(slots, op.inputs))
-        lead = tuple(map(term.feature, ins["q"].dims[:-1]))
+        lead = term.features(ins["q"].dims[:-1])
         dk, dv = term.feature(ins["q"].dims[-1], "/k"), term.feature(ins["v"].dims[-1], "/v")
         shapes = {"q": (*lead, dk), "k": (*lead, dk), "v": (*lead, dv), "beta": lead}
         if "decay" in ins:      # per channel or per head
