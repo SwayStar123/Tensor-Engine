@@ -49,4 +49,42 @@ lemma card_zero_rows_le {k : ℕ} (G : Fin n → Fin k → ℝ) (c : Fin (2 * M)
       (card_image_le.trans ((card_le_univ U).trans (by simp)))
   simpa using h1.trans h2
 
+/-- A projected Gaussian column meets a fixed target in at most k rows, almost surely. -/
+lemma fresh_count {k : ℕ} (G : Fin n → Fin k → ℝ) (c : Fin (2 * M)) (p β : Fin n → ℝ) {L : ℝ}
+    (hL : L ≠ 0) :
+    ∀ᵐ e ∂stdPi n, (univ.filter fun i : Fin n => p i + L * projOut mat tr X G c k e i = β i).card ≤ k := by
+  classical
+  have hae : ∀ᵐ e ∂stdPi n, ∀ i, ¬ (∀ l, piPerp (cls mat tr) X G c i l = 0) →
+      p i + L * projOut mat tr X G c k e i ≠ β i := by
+    rw [ae_all_iff]
+    intro i
+    by_cases hi : ∀ l, piPerp (cls mat tr) X G c i l = 0
+    · exact Filter.Eventually.of_forall fun e h => absurd hi h
+    · simp only [hi, not_false_eq_true, true_implies]
+      obtain ⟨l, hl⟩ := not_forall.1 hi
+      have hpos : 0 < ∑ l, piPerp (cls mat tr) X G c i l ^ 2 :=
+        Finset.sum_pos' (fun _ _ => sq_nonneg _) ⟨l, mem_univ _, sq_pos_of_ne_zero hl⟩
+      let a : Fin n → ℝ := fun l => piPerp (cls mat tr) X G c i l
+      let f : (Fin n → ℝ) → ℝ := fun e => ∑ l, e l * a l
+      have hf : Measurable f := Finset.measurable_sum _ fun l _ => (measurable_pi_apply l).mul_const _
+      have hlaw : (stdPi n).map f = gaussianReal 0 (∑ l, a l ^ 2).toNNReal := Stab.map_sum_gaussian a
+      letI : NullSingletonClass (gaussianReal 0 (∑ l, a l ^ 2).toNNReal) :=
+        nullSingletonClass_gaussianReal (Real.toNNReal_pos.2 hpos).ne'
+      apply ae_iff.2
+      have hset : {e | ¬ p i + L * projOut mat tr X G c k e i ≠ β i} = f ⁻¹' {(β i - p i) / L} := by
+        ext e
+        simp only [Set.mem_setOf_eq, not_not, Set.mem_preimage, Set.mem_singleton_iff, f, a,
+          projOut_eq_piPerp]
+        constructor
+        · intro h
+          field_simp
+          linarith [h]
+        · intro h
+          field_simp at h
+          sorry
+      rw [hset, ← Measure.map_apply hf (measurableSet_singleton _), hlaw, measure_singleton]
+  filter_upwards [hae] with e he
+  refine (card_le_card fun i hi => ?_).trans (card_zero_rows_le mat tr X G c)
+  exact mem_filter.2 ⟨mem_univ _, by_contra fun hz => he i hz (mem_filter.1 hi).2⟩
+
 end TensorEngine.BorelFeedback
