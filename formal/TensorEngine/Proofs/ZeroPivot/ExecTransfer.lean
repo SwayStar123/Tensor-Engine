@@ -83,7 +83,17 @@ lemma h1_rate_transfer {α : ℕ → Type*} [∀ n, MeasurableSpace (α n)] (μ 
     unfold avg
     rw [← Programs.Measurable.winAvg_sub]
     refine (Programs.Measurable.abs_winAvg_le _ _).trans ?_
-    sorry
-  sorry
+    rw [Programs.Measurable.winAvg_self, Programs.Measurable.winAvg_self, Programs.Measurable.winAvg_self,
+      ← mul_add, ← Finset.sum_add_distrib]
+    refine mul_le_mul_of_nonneg_left (Finset.sum_le_sum fun i _ => hpt i) (by positivity)
+  have hD' : avg (fun i => D r (y n a i)) < ε / 4 := by
+    have := (abs_lt.1 hc1).2
+    linarith
+  have hg' : avg (fun i => gN (y n a i)) < ε / 4 := by
+    have := (abs_lt.1 hc2).2
+    linarith
+  have hfin := (abs_sub_le (avg fun i => F (y n a i, t n a)) (avg fun i => F (y n a i, θ))
+    (∫ u, F (u, θ) ∂ν))
+  linarith [ha, hc3]
 
 end TensorEngine.BorelFeedback
