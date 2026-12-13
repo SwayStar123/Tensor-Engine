@@ -21,7 +21,7 @@ lemma Envelope.mono {d : ℕ} {ν : Measure (Row d)} {r₀ r : ℝ} {D : ℝ →
     fun s hs hsr => h.integrable s hs (hsr.trans hle), h.vanishes⟩
 
 /-- An (H1) test transfers from parameter-free rates on the sample and a rate for the parameter. -/
-lemma h1_rate_transfer {α : ℕ → Type*} (μ : ∀ n, Measure (α n)) {d l : ℕ} {ν : Measure (Row d)}
+lemma h1_rate_transfer {α : ℕ → Type*} [∀ n, MeasurableSpace (α n)] (μ : ∀ n, Measure (α n)) {d l : ℕ} {ν : Measure (Row d)}
     {θ : Row l} (y : ∀ n, α n → Fin n → Row d) (t : ∀ n, α n → Row l)
     (hy : ∀ g : Row d → ℝ, Measurable g → PolyBounded g → ∀ η > 0,
       FastRate fun n => μ n {a | η ≤ |avg (fun i => g (y n a i)) - ∫ u, g u ∂ν|})
