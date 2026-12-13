@@ -833,11 +833,15 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   accepting an envelope whose one piece moves would be. The V4 damping case (one 3-core cloud thread, profiled): its
   Adam derivation ~2,600 s, now shared with the replica's own tests; `step_damping.damping` 586 s (98 exact solves
   over 33 distinct states: a memo would cut them).
-- **P0.12 Engine and test speed.** The full suite at `-n 14` on one xlarge projects 9,337 s, 6,761 s without the
-  memory budget (9,583 s before the grouped-softmax carrier; 8,987 s one master merge earlier: the memory-bound tail swings on small row changes; the 2026-12-12
-  run stopped at 1 h with 13 % of items done). Most of the gap: workers keep their units' retained memory, so the
-  high-increase units (formalization_map 11.3 GiB, typed_refusals, tp_primitives, core) only fit once others shut down
-  and run last on one worker; a memory-first order helps only at a hand-picked threshold. Units whose item count
+- **P0.12 Engine and test speed.** The full suite at `-n 14` on one xlarge projects 8,605 s, 6,761 s without the
+  memory budget (9,337 s before; the memory-bound tail swings by a few hundred s on small row changes; the 2026-12-12
+  run stopped at 1 h with 13 % of items done). The gap was retained memory: a worker keeps its units' leftovers (~1 GiB
+  each by the end), so the high-increase units (formalization_map 11.3 GiB, typed_refusals, tp_primitives, core) only
+  fit once others shut down. `Budgeted` now shuts down a worker whose leftover alone blocks the head of the queue
+  (never the last one). Replacing it by a fresh worker ran no unit on the clones (the room went to the others during
+  their collection) and cost 295 s; backfilling behind a blocked unit was inside the row noise; an order by increase,
+  by increase x seconds or above a fair share only moved the tail. The rest is the wide units' memory-time at the end.
+  Units whose item count
   changed in the 2026-12-12 merges keep their earlier seconds. Interim time rows until a complete reference run:
   unfinished units are their old row times that run's measured 2.76x; the corpus shards split the readers' 3 x 2,704 s setup by cold-run
   share, plus their old compare rows scaled the same way (that setup held the witness build and waits too, which the
