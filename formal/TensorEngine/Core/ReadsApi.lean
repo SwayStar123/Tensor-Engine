@@ -3,12 +3,14 @@
    Tokens: an int is decimal; a rational `<num> <den>`; an optional int `_` or an int; ids (leaves, dims) are tokens
    without whitespace. A count expression is `c <n>`, `d <id> <extent>`, `l <id>`, `+ <k> e…`, `* <k> e…`, `/ e e`,
    `s e <start> <stop> <step>`, `M <k> e…` (max), `m <k> e…` (min), `o <kind> <exact> <k> e…`, and in a floor
-   `B e` for `bound e`. A span is `F` (free), `N` (not derived) or `E e`; a floor `_` or a count expression. A flat
-   read is `<must> <may> <anyRead 0|1> <k> (<dim> <j> (<lo> <hi>)…)… <missing>`, a position set `_` (every one) or
-   `<k> <int>…`; a read is a flat read then `<k>` blocks. A map is its relation (`identity`, `pfx`, `across`, `all`,
-   `permute`, `gather`, `regroup`, `top`, `reduce`, `block`, `pick <k>`, `slice <b> <b> <b>` with a bound `_`, `i <n>`
-   or `?`, `part <i>`, `table <k> (<j> <int>…)…`, `window 0|1`), `<k>` features `<kind> <out> <in> <lo> <hi>`, then
-   `<passes> <detached> <lag> <unsure>`. An input is `<map> <span> <floor> <k> <dim>…`.
+   `B e` for `bound e`. A span is `F` (free), `N` (not derived) or `E e`. A floor is `_` or a count expression.
+   A flat read is `<must> <may> <anyRead 0|1> <every 0|1> <k>
+   (<dim> <j> (<lo> <hi>)…)… <missing>`, a position set `_` (every one) or `<k> <int>…`; a read is a flat read then
+   `<k>` blocks. A map is its relation (`identity`, `pfx`, `across`, `all`, `permute`, `gather`, `regroup`, `top`,
+   `reduce`, `block`, `pick <k>`, `slice <b> <b> <b>` with a bound `_`, `i <n>` or `?`, `part <i>`, `table <k>
+   (<j> <int>…)…`, `window 0|1`), `<k>` features `<kind> <out> <in> <lo> <hi>`, `<k>` whole dims, then `<passes>
+   <detached> <lag> <unsure> <moves> <covers 0|1>`, then `<k>` regroups `<joint> <major> <minor> <cells> <split 0|1> <scaled
+   0|1>`. An input is `<map> <span> <floor> <k> <dim>…`.
 
    Ops: `reads.pull <ev> <F> <k> <input>… <span> <k> <dim>… <read>` answers `<k> <read>…` (`pullAt`);
    `reads.pullev <k> <input>… <span> <k> <dim>… <read>` answers the reads and the thresholds `<k> (<k> <id>… <F>)…`
@@ -24,7 +26,7 @@
    `slot <ls>`, `ein <ls> <ns>`, `co <ls> <mul> <ns>`, `red <ls> <ls> <n>`, `sel <ls> <l> <n>`, `win <ls> <covers> <n>`
    or `rec <ls> <ns> <n> <ns> <n> <n>`, lists `<k> <nat>…`; dims `<k> (<dim> <label>)…`, the inputs'
    then the output's. It answers `<k>` readings `<map> <keys> <consumed> <absent> <k> <local>…` (a verdict `0`, `1`
-   or `_`) and the rows (`_` or an int), a map as an input's above. -/
+   or `_`) and the rows (`_` or an int), a map as above through `<covers>` (no regroup list). -/
 import TensorEngine.Core.ReadsDemand
 import TensorEngine.Core.Protocol
 import TensorEngine.Core.Term
@@ -80,9 +82,10 @@ def flat : Parser Flat := do
   let must ← positions
   let may ← positions
   let anyRead ← bit
+  let every ← bit
   let features ← repeatP (do let d ← token; pure (d, ← repeatP (do let lo ← rat; pure (lo, ← rat)) (← nat))) (← nat)
   let missing ← repeatP nat (← nat)
-  pure ⟨must, may, anyRead, features, normNat missing⟩
+  pure ⟨must, may, anyRead, features, normNat missing, every⟩
 
 def reads : Parser Reads := do
   let f ← flat
@@ -122,10 +125,21 @@ def map : Parser Map := do
     let inn ← token
     let lo ← rat
     pure (⟨kind, out, inn, lo, ← rat⟩ : Feature)) (← nat)
+  let whole ← repeatP token (← nat)
   let passes ← bit
   let detached ← bit
   let lag ← nat
-  pure ⟨r, features, passes, detached, lag, ← bit⟩
+  let unsure ← bit
+  let moves ← bit
+  let covers ← bit
+  let regroups ← repeatP (do
+    let joint ← token
+    let major ← token
+    let minor ← token
+    let cells ← nat
+    let split ← bit
+    pure (⟨joint, major, minor, cells, split, ← bit⟩ : Regroup)) (← nat)
+  pure ⟨r, features, passes, detached, lag, unsure, whole, moves, covers, regroups⟩
 
 def input : Parser Input := do
   let m ← map
@@ -141,8 +155,10 @@ def showPositions : Option (List Int) → String
 
 def showRat (q : Rat) : String := s!"{q.num} {q.den}"
 
+def showBit (b : Bool) : String := if b then "1" else "0"
+
 def showFlat (f : Flat) : String :=
-  " ".intercalate [showPositions f.must, showPositions f.may, if f.anyRead then "1" else "0",
+  " ".intercalate [showPositions f.must, showPositions f.may, showBit f.anyRead, showBit f.every,
     " ".intercalate (toString f.features.length :: f.features.map fun (d, ps) =>
       " ".intercalate (d :: toString ps.length :: ps.map fun (lo, hi) => showRat lo ++ " " ++ showRat hi)),
     " ".intercalate (toString f.missing.length :: f.missing.map toString)]
@@ -262,8 +278,6 @@ def node : Parser Node := do
 
 def dims : Parser Dims := do repeatP (do let d ← token; pure (d, ← nat)) (← nat)
 
-def showBit (b : Bool) : String := if b then "1" else "0"
-
 def showBound : Bound → String | .none => "_" | .lit n => s!"i {n}" | .other => "?"
 
 /-- A relation as `rel` parses it. -/
@@ -279,8 +293,9 @@ def showRel : Rel → String
 def showVerdict : Option Bool → String | none => "_" | some b => showBit b
 
 def showReading (r : Reading) : String :=
-  " ".intercalate [showRel r.map.rel, "0", showBit r.map.passes, showBit r.map.detached, toString r.map.lag,
-    showBit r.map.unsure, r.keys, showBit r.keyConsumed, showVerdict r.absent, showList showVerdict r.local_]
+  " ".intercalate [showRel r.map.rel, "0", showList id r.map.whole, showBit r.map.passes, showBit r.map.detached,
+    toString r.map.lag, showBit r.map.unsure, showBit r.map.moves, showBit r.map.covers, r.keys, showBit r.keyConsumed,
+    showVerdict r.absent, showList showVerdict r.local_]
 
 def op : Parser String := do
   match ← token with

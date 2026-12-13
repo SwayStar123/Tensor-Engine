@@ -1513,8 +1513,11 @@ formal/TensorEngine/Proofs/Core/Rank.lean
 formal/TensorEngine/Proofs/Core/Reads.lean
 formal/TensorEngine/Proofs/Core/ReadsCount.lean
 formal/TensorEngine/Proofs/Core/ReadsJoin.lean
+formal/TensorEngine/Proofs/Core/ReadsLevels.lean
 formal/TensorEngine/Proofs/Core/ReadsMask.lean
 formal/TensorEngine/Proofs/Core/ReadsPull.lean
+formal/TensorEngine/Proofs/Core/ReadsRegroup.lean
+formal/TensorEngine/Proofs/Core/ReadsTransfer.lean
 formal/TensorEngine/Proofs/Core/Replay.lean
 formal/TensorEngine/Proofs/Core/Scale.lean
 formal/TensorEngine/Proofs/Core/Separable.lean
@@ -3625,6 +3628,7 @@ formal/TensorEngine/Proofs/UpdateActions/Entries.lean
 formal/TensorEngine/Proofs/UpdateActions/EntriesRule.lean
 formal/TensorEngine/Proofs/UpdateActions/Muon.lean
 formal/TensorEngine/Proofs/UpdateActions/NewtonSchulz.lean
+formal/TensorEngine/Proofs/UpdateActions/Power.lean
 formal/TensorEngine/Proofs/UpdateActions/Sgd.lean
 formal/TensorEngine/Proofs/UpdateActions/SignCoherence.lean
 formal/TensorEngine/Proofs/UpdateActions/SignGaussian.lean
@@ -4564,6 +4568,7 @@ tests/__init__.py
 tests/adam_programs.py
 tests/bands.py
 tests/bert_model.py
+tests/beta_domains.py
 tests/branch_coverage.py
 tests/cached.py
 tests/child_process.py
@@ -4709,6 +4714,7 @@ tests/propagation_cases.py
 tests/propagation_prereg_shared.py
 tests/quadrature.py
 tests/rank_counts.py
+tests/read_levels_grid.py
 tests/references.py
 tests/release_coord.py
 tests/release_fixtures.py
@@ -5075,6 +5081,7 @@ tests/test_quickstart_errors.py
 tests/test_qwen_flash_next.py
 tests/test_rank_reading.py
 tests/test_read_capture.py
+tests/test_read_levels.py
 tests/test_readout_coherence.py
 tests/test_recurrence.py
 tests/test_references_completep.py
@@ -5229,7 +5236,6 @@ tools/code_check.py
 tools/code_check_allow.py
 tools/coefficient_certificates.py
 tools/core_differential.py
-tools/core_reads_differential.py
 tools/derivation_certificate.py
 tools/desiderata_scan.py
 tools/formalization_map.py

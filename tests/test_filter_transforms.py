@@ -446,6 +446,7 @@ def test_ademamix_slow_bound_is_not_claimed_at_beta2_zero():
     leaves A / 4 over a divisor 1, unbounded in A. The assumption names the domain."""
     from tensor_engine.filter_transforms import ADEMAMIX_SLOW_BOUND
     transform, betas = AdEMAMix(alpha=1.0, memory=1.0), (0.0, 0.0)
+    assert "iff beta3^2 < beta2" in ADEMAMIX_SLOW_BOUND.statement and ADEMAMIX_SLOW_BOUND in transform.own_assumptions
     assert 1 - (1 - betas[0]) / transform.memory == 0.0 and not 0.0 ** 2 < betas[1]
     for scale in (1.0, 1e3, 1e9):
         g = torch.tensor([[scale]], dtype=torch.float64)
