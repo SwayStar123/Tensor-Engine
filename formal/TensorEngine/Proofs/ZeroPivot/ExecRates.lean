@@ -193,8 +193,8 @@ theorem failRate (h : Standing P K)
             change avg (fun i => normFour S (P.run n K W i)) ≤ M₄
             linarith
       _ ≤ matsLaw M n Z + matsLaw M n E1 + matsLaw M n (⋃ p ∈ S ×ˢ S, E2 p) + matsLaw M n E3 :=
-          (measure_union_le _ _).trans (add_le_add_right ((measure_union_le _ _).trans
-            (add_le_add_right (measure_union_le _ _) _)) _)
+          (measure_union_le _ _).trans (add_le_add ((measure_union_le _ _).trans
+            (add_le_add (measure_union_le _ _) le_rfl)) le_rfl)
       _ ≤ _ := by
           rw [hZ, zero_add]
           gcongr
