@@ -5,7 +5,8 @@ from __future__ import annotations
 from unittest import mock
 
 from tensor_engine import Graph, index_maps
-from tensor_engine.index_maps import ALL, NONE
+from tensor_engine.index_maps import _Count
+from tensor_engine.index_maps import ALL, NONE, Map
 from tests.plants import Plant
 
 
@@ -21,7 +22,24 @@ def _gate(read):
         return index_maps.rests_on_fitted(g, frozenset())
 
 
+def _counted(read):
+    """`rests_on_counts` on a one-tensor graph whose floor is an underived input's free count, the loss reading it by
+    ``read``."""
+    g = Graph()
+    x = g.input("x", g.dim("d"))
+    floors = {x: (_Count("x"), frozenset({_Count("x")}))}
+    with mock.patch.object(index_maps, "_spans", lambda graph: {}), \
+            mock.patch.object(index_maps, "_floors", lambda graph, spans: floors), \
+            mock.patch.object(index_maps, "reads", lambda graph, cut: ({x: read}, {})):
+        return index_maps.rests_on_counts(g, frozenset())
+
+
 PLANTS = {
+    # a lag has a position to start from only on an identity or prefix map
+    "tensor_engine.index_maps:lagged": Plant(lambda: index_maps.lagged(Map("across", lag=1)),
+                                             lambda: index_maps.lagged(Map("identity", lag=1)), raises=ValueError),
+    # fires where a read certain to reach some position rests on a free count; silent where it is unread
+    "tensor_engine.index_maps:rests_on_counts": Plant(lambda: _counted(ALL), lambda: _counted(NONE)),
     # fires where the loss reads a tensor whose floor rests on a fitted block; silent where that tensor is unread
     "tensor_engine.index_maps:rests_on_fitted": Plant(lambda: _gate(ALL), lambda: _gate(NONE)),
 }

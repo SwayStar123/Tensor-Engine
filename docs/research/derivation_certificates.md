@@ -46,6 +46,23 @@ engine's LP; the op lines' `reads` (operands past the inputs, `rules.operands`),
 `split`, `zero` (exactly zero at init, `onset.zero_at_init`), `draw`, `psum`, `loss`, `sends`, `csum`, `osum` and
 `live` are Python analyses.
 
+## Credit
+
+A justified row counts only if every claim it reads is Lean-credited for it (`Core/Credit.lean`; `certified_credited`).
+The credit table (`Generated/Credit.lean`, from `claims/lean_credit.py`) lists each claim whose conclusion has a side,
+the conditions it carries itself (`conditional_on`, a degenerate witness history, `regime`, `identity_under`) and its
+`_holds` theorems. The package root's build (`#check_credits`) fails unless each theorem exists, states exactly its
+generated statement and uses only the standard axioms. A claim the table lacks is undeclared. A one-sided claim backs
+rows of its side only (`rowSide`: an attained change's and a desideratum's rows bound below, the rest above). Each own
+condition must be, by its exact name, a premise of the row, stated and undecided; a per-op condition (`<c> at <op>`)
+is not matched, since a row's premises span ops. A rule reading no claim carries rests on its stated premise
+(`restsOn`, `floorPremised`). The family is `credit <claim>`: `cert-whatif` accepts it per claim, and
+`tools/cert_whatif.py` ranks the claims by the coefficients their credit unblocks.
+
+Trusted, not checked by Lean: each claim's side (`Claim.bounds`, or the totality verdicts `credit.TOTAL`) and own
+conditions, `rowSide`, and that a row's claims list holds every claim its check relies on. Claims read outside the
+LP's rows (divisor scales, attainment witnesses, regime reads) are not gated.
+
 ## Desiderata
 
 The engine states each open member separately. A failure is a `FAILED` decision, not a premise.
@@ -193,7 +210,7 @@ its output gradient back to the input. A decided choice needs all possible branc
 A sum's premise (`Under.over`, `Generated.gradientCounts`) is unnecessary only where its count evaluates to
 exponent zero on this projection. Other decided facts have no core checker yet
 (a contraction's share in an upper-bound row);
-`parameterize` is not certified; credit does not follow certification yet.
+`parameterize` is not certified.
 
 Duals: `certificate.redual` re-solves over accepted rows with justified pins and earlier optima fixed, repeating as
 new pins are justified. The duals are untrusted, checked like any.

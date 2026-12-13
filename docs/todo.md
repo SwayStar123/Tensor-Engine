@@ -41,6 +41,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
       - Sliced weight, fan-in 16, the contraction sums 8 of its rows; the unit-scaling constant reads fan-in 16
         (1/√16); the sum's 8 terms (1/√8, √2 larger), unless the derivation shows the other 8 enter. A count:
         the linear port's projection law reads the summed labels' extent in the term, not the parameter's slots.
+      - Mamba-2 (blind case g-mamba, Adam): `in_bc.weight`, `conv_bc.bias` ε ship L^-1, correct L^-1 n^-1/2;
+        `conv_bc.weight` ships L^-1, correct L^-1 n^-1 (blind referees; the copy sum is decided CLT at init,
+        6f4ec5b8d). The causal conv's `[..., :T]` crop must be derived to pass a gradient at every length.
+      - Reference Mamba-2: one projection split into blocks of different growth (per-slice init, storage, optimizer
+        rules); `masked_fill(mask, -inf).exp()` (fixed support through forward, change and backward); exp of a causal
+        prefix-sum difference (for x_i <= 0, S_t = sum_{i<=t} x_i, M_ts >= 0 zero for s > t: M_ts (S_t - S_s) <= 0).
   - Assumption (`assumption_calculus/`): stage 0 premise fixes E1-E10 done; then stage 1 (`Claim.rests`, premise lint).
     Open from stage 0: `decided` premises are matched across ops (not scoped like `stated`); the core's `rests`
     charges `random forward independence` on every `linear_init_forward` read, lookups of a graph input included,
@@ -88,7 +94,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - Time (`time_calculus/`): exposure, filter orders and the schedule program are in the core (done.md). Open: a graft
     whose direction damps its own first moment refuses eps (per-site filters through the codec); clocks whose order
     crosses 1/K have no uniform exponent (refused with the witness batch); the onset's tier-3 readings (stage 1b).
-- **R0 Certified derivations (owner, 2026-12-09).** Strict: 9 of 355 (`tools/cert_whatif.py --strict`).
+- **R0 Certified derivations (owner, 2026-12-09).** Strict: 11 of 355 (`tools/cert_whatif.py --strict`; 15 before rows
+  required their claims' Lean credit, O33).
   Remaining gaps in the recipe rebuild: deep_transformer's shared
   delta call reading a parameter `mu` other than its variable; checking `reads` against the rule set's ranking and
   logits reads; split forward reads, `M`/`T` variables, unit tensors, copy deviations, inherited-only and carried
@@ -98,7 +105,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   (attention scores' `contract`), a contraction's share in an upper-bound row, update attainment's witnesses (`bound_types.typed_run`) and per-input claim reading. A flat row
   reading the core's rank cap requires no rank premise in `Rests`, polar Muon states none and a declared cap states no
   `CAPPED_RANK_GRADIENT`: state and require them before such rows count as certified. Union pieces; the replay lemma
-  beyond `Expr.substFrag`; credit following certification; then DeepSeek-V4.1 and K3 on the same emitter.
+  beyond `Expr.substFrag`; then DeepSeek-V4.1 and K3 on the same emitter.
   Attend's attained change is refused (its lower replay reads `mul_delta`'s two upper-only first-order terms): rest it
   only on the attained `dx0·dx1` term, the other two dropped (`dropOver`) and `change terms not anticorrelated`
   stated (739046c6). Likewise a norm's attained change through its gain's own change (`norm` delta passthrough `mu`,
@@ -152,9 +159,14 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   a run at `TENSOR_ENGINE_RUNNER_MEMORY_GB=64` (the 16 GB default caps the second sweep at ratio 16).
 - **Opportunities (owner, 2026-11-15): refusals, caps and stated limits are research targets, not endpoints.**
   Re-scan with the `find-opportunities` skill. Each item is owned by a lead; drop it only when done.
-  - **O33 Credit follows certification (scan 2026-12-13).** No Lean proof feeds `Core/Cert`: rows check premises are
-    stated, never that the claim is proved; 187 claims read, 50 credited. A row requires its claim's Lean credit;
-    the 137 demoted read claims become targets.
+  - **O33 Credit follows certification (scan 2026-12-13).** LP rows require their claims' Lean credit (done.md).
+    Open: gate the claims read outside the rows (rebuilt rows, divisor scales, attainment witnesses, regime reads);
+    carry the op a claim is read at in `Read`, so per-op conditions (`<c> at <op>`) can be met (today only exact
+    names); link a claim's own `regime` / `identity_under` into `Rests`, which credits `propagation_split` (the 4
+    coefficients lost), blocked while the gradient path reads `linear_backward_random` under a `random backward
+    independence` the engine decides failed (every update then unattained, strict 0); retire `credit.BRIDGES` /
+    `Rule.verification`'s separate "conditional" kind for the core's verdict; prove the credit targets
+    (`tools/cert_whatif.py`) in their order.
   - **O34 Limits from the master theorem.** The TP family (~403k Lean lines, 79% of formal growth since 11-15) reaches
     the engine through three constants in a validation tool, while 43 kinds hand-write `limit`. Traced graphs as `Net`
     instances; kinds' limits derived from `master`. Plan: `docs/research/limits_from_master.md` (on
@@ -906,21 +918,12 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
 - **Blind wave P470: open after the fix pass (2026-12-12).** Evidence: `results/blind/P470_*`, `results/blind/astra63/`
   (a newer model's blind runs on all 14 cases flip no verdict). Fixed: GQA and routed MoE ε;
   the LoRA and Gated DeltaNet cells were no engine error (findings 2026-12-12).
-  - **A certain read loses its feature restriction (soundness, on master).** `cat([p(x), q(x)], -1)[:, 1:][:, 0, :w].sum()`
-    certifies that q gets a gradient, executed exactly zero; also rolls, negative pads, adaptive average pools,
-    regroups. `cl-p470-reads-core` (unmerged) is incomplete: stacks, position folds and crops of concats still pass.
-    Needs a second certainty level in `Core/Reads.lean`, "some entry is read", which no concat, stack or split hands to
-    one branch, proved against executed dependencies (700-1,200 lines; after `tc-v41fix`, which edits the same files).
-  - Mamba-2 `in_bc`, `conv_bc` ε (L^-1 for n^-1/2 L^-1; taps n^-1 L^-1): the copy sum is decided CLT at init (6f4ec5b8d);
-    ε waits for the causal conv's `[..., :T]` crop to be certified to pass a gradient, on the branch above.
+  - Read levels (EVERY / SOMEWHERE) landed; open: grid cases for a key-axis stack slot, `stack(..., -1)[..., 0]`,
+    masks and `where`; a theorem for Term's `wholeDims` / `cut` (primitive-calc owns `Core/Term.lean`).
   - Routed ε in the sparse regime (under one routed token per member and step): E^0 B^-1, stated as a crossover, not
     emitted. `sde.schedule` refuses a co-scaled ε of gradient degree zero where only the exposure unit is missing.
   - Kimi K3: terminal-projection σ / η / λ, router σ / η, `f_down` / `wkv_a` σ, `f_up` / `wkv_a` ε lose to the local
     order-one init reading; the engine's hold in its coherent small-branch regime (referee: joint rates undetermined).
-  - Reach, reference Mamba-2: one projection split into blocks of different growth (needs per-slice init, storage and
-    optimizer rules); `masked_fill(mask, -inf).exp()` (needs a primitive carrying the fixed support through its forward,
-    change and backward rules); exp of a causal prefix-sum difference (needs a core decision: for x_i <= 0,
-    S_t = sum_{i<=t} x_i and fixed M_ts >= 0 zero for s > t, M_ts (S_t - S_s) <= 0).
   - Frontend, wrong on a replay at other lengths: `x + y` of two inputs whose traced lengths coincide; samples coupled
     through `cat([x[:1], x[:1]], 0)`; a lerp weight of higher rank; an unknown layout's class axis read as trailing; a
     reduced singleton through a reshape.

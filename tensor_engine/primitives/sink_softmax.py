@@ -64,7 +64,8 @@ class SinkSoftmax(Primitive):
 
     def index_map(self, op):
         # over the keys of each query, those at or before it under a causal mask
-        scores = Map(keys="prefix") if op.attrs["mask"] == "causal" else Map(keys="all", row_use="sink")
+        scores = Map(keys="prefix", passes=True) if op.attrs["mask"] == "causal" else Map(
+            keys="all", passes=True, row_use="sink")
         return IndexMap((scores,), None)
 
     def axis_links(self, op):

@@ -593,164 +593,218 @@ private theorem good_joined {a b f : Flat} {dims : List String}
       have hnil : ps = [] := List.isEmpty_iff.mp hempty
       simp [hnil, inParts] at h
 
-private theorem upper_joined {a b f : Flat} {dims : List String} {n : Nat} {Ea Eb : Set Entry}
-    (hm : f.may = unionPos a.may b.may) (hf : f.features = featuresJoined a b)
-    (ha : a.Upper dims n Ea) (hb : b.Upper dims n Eb) : f.Upper dims n (Ea ∪ Eb) := by
-  intro e he
-  rcases he with he | he
-  · exact ⟨possible_joined hm (Or.inl (ha e he).1), box_joined hf (Or.inl (ha e he).2)⟩
-  · exact ⟨possible_joined hm (Or.inr (hb e he).1), box_joined hf (Or.inr (hb e he).2)⟩
+private theorem meets_joined {a b f : Flat} {α : Type} {dims : List String} {n : Nat} {v : View α dims n}
+    {A B : Set α} (hm : f.may = unionPos a.may b.may) (hf : f.features = featuresJoined a b)
+    (ha : a.Meets v A) (hb : b.Meets v B) : f.Meets v (A ∪ B) := by
+  rintro x (hx | hx)
+  · obtain ⟨e, he, hp, hbx⟩ := ha x hx
+    exact ⟨e, he, possible_joined hm (Or.inl hp), box_joined hf (Or.inl hbx)⟩
+  · obtain ⟨e, he, hp, hbx⟩ := hb x hx
+    exact ⟨e, he, possible_joined hm (Or.inr hp), box_joined hf (Or.inr hbx)⟩
 
-private theorem readAt_mono {dims : List String} {Ea Eb : Set Entry} {q : Nat} {y : String → Rat}
-    (h : ReadAt dims Ea q y) (hle : Ea ⊆ Eb) : ReadAt dims Eb q y :=
-  let ⟨z, hz, he⟩ := h
-  ⟨z, hz, hle he⟩
+private theorem readAt_mono {α : Type} {dims : List String} {n : Nat} {v : View α dims n} {A B : Set α}
+    {q : Nat} {y : String → Rat} (h : v.ReadAt A q y) (hle : A ⊆ B) : v.ReadAt B q y :=
+  let ⟨a, ha, y', hy, hV⟩ := h
+  ⟨a, hle ha, y', hy, hV⟩
 
-private theorem product_flat {a b : Flat} {dims : List String} {n : Nat} {Ea Eb : Set Entry}
-    (ga : Good dims a) (gb : Good dims b) (ha : a.Covers dims n Ea) (hb : b.Covers dims n Eb)
+private theorem product_every (a b : Flat) : (product a b).every = (a.every && b.every) := by
+  unfold product
+  split <;> rfl
+
+private theorem common_every (a b : Flat) : (common a b).every = (a.every && b.every) := by
+  unfold common
+  split
+  · rfl
+  · split <;> rfl
+
+/-- A read in a box with a point, EVERY or not, reads each certain position somewhere. -/
+private theorem holds_somewhere {f : Flat} {α : Type} {dims : List String} {n : Nat} {v : View α dims n}
+    {A : Set α} (g : Good dims f) (h : f.Holds v A) : f.Somewhere v A := by
+  by_cases hev : f.every = true
+  · have hl := h.2
+    simp only [hev, ite_true] at hl
+    obtain ⟨y, hy⟩ := g.2.2
+    refine ⟨fun q hq => ?_, fun hr hu => ?_⟩
+    · obtain ⟨a, ha, y', _, hV⟩ := hl.1 q hq y hy
+      exact ⟨a, ha, (v.at_pos a _ hV).symm⟩
+    · obtain ⟨q, a, ha, _⟩ := hl.2 hr hu y hy
+      exact ⟨a, ha⟩
+  · have hl := h.2
+    have hev' : f.every = false := by simpa using hev
+    simp only [hev', Bool.false_eq_true, ↓reduceIte] at hl
+    exact hl
+
+private theorem product_holds {a b : Flat} {α : Type} {dims : List String} {n : Nat} {v : View α dims n}
+    {A B : Set α} (ga : Good dims a) (gb : Good dims b) (ha : a.Holds v A) (hb : b.Holds v B)
     (hm : featEq a.features b.features ||
       (a.certain == b.certain && differing a b ≤ 1)) :
-    (product a b).Covers dims n (Ea ∪ Eb) := by
-  have hcert (q : Nat) (hq : (product a b).Certain n q) (y : String → Rat)
-      (hy : (product a b).InBox dims y) :
-      (a.Certain n q ∧ a.InBox dims y) ∨ (b.Certain n q ∧ b.InBox dims y) := by
-    rcases Bool.or_eq_true_iff.mp hm with he | he
-    · have hbox := box_featEq ga.1 gb.1 he (product_box a b) hy
-      exact (product_certain hq).imp (fun h => ⟨h, hbox.1⟩) (fun h => ⟨h, hbox.2⟩)
-    · obtain ⟨heq, hd⟩ := Bool.and_eq_true_iff.mp he
-      have hi := (certain_eq (n := n) (q := q) (beq_iff_eq.mp heq)).1
-      have hq' := (product_certain hq).elim id hi.mpr
-      exact (box_differing ga.1 gb.1 (of_decide_eq_true hd) (product_box a b) hy).imp
-        (fun h => ⟨hq', h⟩) (fun h => ⟨hi.mp hq', h⟩)
-  have hany (hr : (product a b).anyRead = true) (y : String → Rat)
-      (hy : (product a b).InBox dims y) :
-      (a.anyRead = true ∧ a.InBox dims y) ∨ (b.anyRead = true ∧ b.InBox dims y) := by
-    rw [product_any] at hr
-    rcases Bool.or_eq_true_iff.mp hm with he | he
-    · have hbox := box_featEq ga.1 gb.1 he (product_box a b) hy
-      exact (Bool.or_eq_true_iff.mp hr).imp (fun h => ⟨h, hbox.1⟩) (fun h => ⟨h, hbox.2⟩)
-    · obtain ⟨heq, hd⟩ := Bool.and_eq_true_iff.mp he
-      have heq' := (certain_eq (n := n) (q := 0) (beq_iff_eq.mp heq)).2
-      have h : a.anyRead = true := (Bool.or_eq_true_iff.mp hr).elim id (fun h => heq'.trans h)
-      exact (box_differing ga.1 gb.1 (of_decide_eq_true hd) (product_box a b) hy).imp
-        (fun hbox => ⟨h, hbox⟩) (fun hbox => ⟨heq'.symm.trans h, hbox⟩)
-  refine ⟨upper_joined (product_may a b) (product_box a b) ha.1 hb.1, ?_, ?_⟩
-  · intro q hq y hy
-    rcases hcert q hq y hy with ⟨h, hbox⟩ | ⟨h, hbox⟩
-    · exact readAt_mono (ha.2.1 q h y hbox) Set.subset_union_left
-    · exact readAt_mono (hb.2.1 q h y hbox) Set.subset_union_right
-  · intro hr _ y hy
-    rcases hany hr y hy with ⟨h, hbox⟩ | ⟨h, hbox⟩
-    · obtain ⟨q, hq⟩ := ha.2.2 h ga.2.1 y hbox
-      exact ⟨q, readAt_mono hq Set.subset_union_left⟩
-    · obtain ⟨q, hq⟩ := hb.2.2 h gb.2.1 y hbox
-      exact ⟨q, readAt_mono hq Set.subset_union_right⟩
+    (product a b).Holds v (A ∪ B) := by
+  refine ⟨meets_joined (product_may a b) (product_box a b) ha.1 hb.1, ?_⟩
+  by_cases hE : (product a b).every = true
+  · obtain ⟨hea, heb⟩ := Bool.and_eq_true_iff.mp ((product_every a b).symm.trans hE)
+    have hla := ha.2
+    have hlb := hb.2
+    simp only [hea, ite_true] at hla
+    simp only [heb, ite_true] at hlb
+    simp only [hE, ite_true]
+    have hcert (q : Nat) (hq : (product a b).Certain n q) (y : String → Rat)
+        (hy : (product a b).InBox dims y) :
+        (a.Certain n q ∧ a.InBox dims y) ∨ (b.Certain n q ∧ b.InBox dims y) := by
+      rcases Bool.or_eq_true_iff.mp hm with he | he
+      · have hbox := box_featEq ga.1 gb.1 he (product_box a b) hy
+        exact (product_certain hq).imp (fun h => ⟨h, hbox.1⟩) (fun h => ⟨h, hbox.2⟩)
+      · obtain ⟨heq, hd⟩ := Bool.and_eq_true_iff.mp he
+        have hi := (certain_eq (n := n) (q := q) (beq_iff_eq.mp heq)).1
+        have hq' := (product_certain hq).elim id hi.mpr
+        exact (box_differing ga.1 gb.1 (of_decide_eq_true hd) (product_box a b) hy).imp
+          (fun h => ⟨hq', h⟩) (fun h => ⟨hi.mp hq', h⟩)
+    have hany (hr : (product a b).anyRead = true) (y : String → Rat)
+        (hy : (product a b).InBox dims y) :
+        (a.anyRead = true ∧ a.InBox dims y) ∨ (b.anyRead = true ∧ b.InBox dims y) := by
+      rw [product_any] at hr
+      rcases Bool.or_eq_true_iff.mp hm with he | he
+      · have hbox := box_featEq ga.1 gb.1 he (product_box a b) hy
+        exact (Bool.or_eq_true_iff.mp hr).imp (fun h => ⟨h, hbox.1⟩) (fun h => ⟨h, hbox.2⟩)
+      · obtain ⟨heq, hd⟩ := Bool.and_eq_true_iff.mp he
+        have heq' := (certain_eq (n := n) (q := 0) (beq_iff_eq.mp heq)).2
+        have h : a.anyRead = true := (Bool.or_eq_true_iff.mp hr).elim id (fun h => heq'.trans h)
+        exact (box_differing ga.1 gb.1 (of_decide_eq_true hd) (product_box a b) hy).imp
+          (fun hbox => ⟨h, hbox⟩) (fun hbox => ⟨heq'.symm.trans h, hbox⟩)
+    refine ⟨fun q hq y hy => ?_, fun hr _ y hy => ?_⟩
+    · rcases hcert q hq y hy with ⟨h, hbox⟩ | ⟨h, hbox⟩
+      · exact readAt_mono (hla.1 q h y hbox) Set.subset_union_left
+      · exact readAt_mono (hlb.1 q h y hbox) Set.subset_union_right
+    · rcases hany hr y hy with ⟨h, hbox⟩ | ⟨h, hbox⟩
+      · obtain ⟨q, hq⟩ := hla.2 h ga.2.1 y hbox
+        exact ⟨q, readAt_mono hq Set.subset_union_left⟩
+      · obtain ⟨q, hq⟩ := hlb.2 h gb.2.1 y hbox
+        exact ⟨q, readAt_mono hq Set.subset_union_right⟩
+  · simp only [hE]
+    have sa := holds_somewhere ga ha
+    have sb := holds_somewhere gb hb
+    refine ⟨fun q hq => ?_, fun hr _ => ?_⟩
+    · rcases product_certain hq with h | h
+      · obtain ⟨x, hx, hp⟩ := sa.1 q h
+        exact ⟨x, Or.inl hx, hp⟩
+      · obtain ⟨x, hx, hp⟩ := sb.1 q h
+        exact ⟨x, Or.inr hx, hp⟩
+    · rw [product_any] at hr
+      rcases Bool.or_eq_true_iff.mp hr with hr | hr
+      · exact (sa.2 hr ga.2.1).mono Set.subset_union_left
+      · exact (sb.2 hr gb.2.1).mono Set.subset_union_right
 
-private theorem common_flat {a b : Flat} {dims : List String} {n : Nat} {Ea Eb : Set Entry}
-    (ga : Good dims a) (gb : Good dims b) (ha : a.Covers dims n Ea) (hb : b.Covers dims n Eb) :
-    (common a b).Covers dims n (Ea ∪ Eb) := by
-  refine ⟨upper_joined (common_may a b) (common_box a b) ha.1 hb.1, ?_, ?_⟩
-  · intro q hq y hy
-    obtain ⟨hd, hqa, hqb⟩ := common_certain hq
-    rcases box_differing ga.1 gb.1 hd (common_box a b) hy with hbox | hbox
-    · exact readAt_mono (ha.2.1 q hqa y hbox) Set.subset_union_left
-    · exact readAt_mono (hb.2.1 q hqb y hbox) Set.subset_union_right
-  · intro hr _ y hy
-    obtain ⟨hd, hra, hrb⟩ := common_any hr
-    rcases box_differing ga.1 gb.1 hd (common_box a b) hy with hbox | hbox
-    · obtain ⟨q, hq⟩ := ha.2.2 hra ga.2.1 y hbox
-      exact ⟨q, readAt_mono hq Set.subset_union_left⟩
-    · obtain ⟨q, hq⟩ := hb.2.2 hrb gb.2.1 y hbox
-      exact ⟨q, readAt_mono hq Set.subset_union_right⟩
+private theorem common_holds {a b : Flat} {α : Type} {dims : List String} {n : Nat} {v : View α dims n}
+    {A B : Set α} (ga : Good dims a) (gb : Good dims b) (ha : a.Holds v A) (hb : b.Holds v B) :
+    (common a b).Holds v (A ∪ B) := by
+  refine ⟨meets_joined (common_may a b) (common_box a b) ha.1 hb.1, ?_⟩
+  by_cases hE : (common a b).every = true
+  · obtain ⟨hea, heb⟩ := Bool.and_eq_true_iff.mp ((common_every a b).symm.trans hE)
+    have hla := ha.2
+    have hlb := hb.2
+    simp only [hea, ite_true] at hla
+    simp only [heb, ite_true] at hlb
+    simp only [hE, ite_true]
+    refine ⟨fun q hq y hy => ?_, fun hr _ y hy => ?_⟩
+    · obtain ⟨hd, hqa, hqb⟩ := common_certain hq
+      rcases box_differing ga.1 gb.1 hd (common_box a b) hy with hbox | hbox
+      · exact readAt_mono (hla.1 q hqa y hbox) Set.subset_union_left
+      · exact readAt_mono (hlb.1 q hqb y hbox) Set.subset_union_right
+    · obtain ⟨hd, hra, hrb⟩ := common_any hr
+      rcases box_differing ga.1 gb.1 hd (common_box a b) hy with hbox | hbox
+      · obtain ⟨q, hq⟩ := hla.2 hra ga.2.1 y hbox
+        exact ⟨q, readAt_mono hq Set.subset_union_left⟩
+      · obtain ⟨q, hq⟩ := hlb.2 hrb gb.2.1 y hbox
+        exact ⟨q, readAt_mono hq Set.subset_union_right⟩
+  · simp only [hE]
+    have sa := holds_somewhere ga ha
+    have sb := holds_somewhere gb hb
+    refine ⟨fun q hq => ?_, fun hr _ => ?_⟩
+    · obtain ⟨_, hqa, hqb⟩ := common_certain hq
+      obtain ⟨x, hx, hp⟩ := sa.1 q hqa
+      exact ⟨x, Or.inl hx, hp⟩
+    · obtain ⟨_, hra, hrb⟩ := common_any hr
+      exact (sa.2 hra ga.2.1).mono Set.subset_union_left
 
-private theorem lowerSome_of_good {f : Flat} {dims : List String} {n : Nat} {E : Set Entry}
-    (hg : Good dims f) (hl : f.Lower dims n E) : f.LowerSome n E := by
-  obtain ⟨y, hy⟩ := hg.2.2
-  constructor
-  · intro q hq
-    obtain ⟨z, _, hz⟩ := hl.1 q hq y hy
-    exact ⟨z, hz⟩
-  · intro hr hu
-    obtain ⟨q, z, _, hz⟩ := hl.2 hr hu y hy
-    exact ⟨(q, z), hz⟩
+/-- A read's own fields as the projections of its blocks. -/
+private abbrev Projection {α : Type} {dims : List String} {n : Nat} (v : View α dims n) (f : Flat) (A : Set α) :=
+  f.Meets v A ∧ f.Somewhere v A
 
-private abbrev Projection (dims : List String) (n : Nat) (f : Flat) (E : Set Entry) :=
-  f.Upper dims n E ∧ f.LowerSome n E
-
-private theorem product_projection {a b : Flat} {dims : List String} {n : Nat} {Ea Eb : Set Entry}
-    (ga : Good dims a) (gb : Good dims b) (ha : Projection dims n a Ea) (hb : Projection dims n b Eb) :
-    Projection dims n (product a b) (Ea ∪ Eb) := by
-  refine ⟨upper_joined (product_may a b) (product_box a b) ha.1 hb.1, ?_, ?_⟩
+private theorem product_projection {a b : Flat} {α : Type} {dims : List String} {n : Nat} {v : View α dims n}
+    {A B : Set α} (ga : Good dims a) (gb : Good dims b) (ha : Projection v a A) (hb : Projection v b B) :
+    Projection v (product a b) (A ∪ B) := by
+  refine ⟨meets_joined (product_may a b) (product_box a b) ha.1 hb.1, ?_, ?_⟩
   · intro q hq
     rcases product_certain hq with h | h
-    · obtain ⟨y, hy⟩ := ha.2.1 q h
-      exact ⟨y, Or.inl hy⟩
-    · obtain ⟨y, hy⟩ := hb.2.1 q h
-      exact ⟨y, Or.inr hy⟩
+    · obtain ⟨x, hx, hp⟩ := ha.2.1 q h
+      exact ⟨x, Or.inl hx, hp⟩
+    · obtain ⟨x, hx, hp⟩ := hb.2.1 q h
+      exact ⟨x, Or.inr hx, hp⟩
   · intro hr _
     rw [product_any] at hr
     rcases Bool.or_eq_true_iff.mp hr with hr | hr
     · exact (ha.2.2 hr ga.2.1).mono Set.subset_union_left
     · exact (hb.2.2 hr gb.2.1).mono Set.subset_union_right
 
-private theorem upper_unread_empty {f : Flat} {dims : List String} {n : Nat} {E : Set Entry}
-    (hu : f.unread = true) (h : f.Upper dims n E) : E = ∅ := by
+private theorem meets_unread_empty {f : Flat} {α : Type} {dims : List String} {n : Nat} {v : View α dims n}
+    {A : Set α} (hu : f.unread = true) (h : f.Meets v A) : A = ∅ := by
   apply Set.eq_empty_iff_forall_notMem.mpr
-  intro e he
+  intro x hx
+  obtain ⟨e, _, hp, hb⟩ := h x hx
   rcases Bool.or_eq_true_iff.mp hu with hm | hf
-  · have ⟨k, hk, _⟩ := (h e he).1.2 [] (beq_iff_eq.mp hm)
+  · have ⟨k, hk, _⟩ := hp.2 [] (beq_iff_eq.mp hm)
     exact List.not_mem_nil hk
   · obtain ⟨⟨d, ps⟩, hdp, hps⟩ := List.any_eq_true.mp hf
-    obtain ⟨p, hp, _⟩ := ((h e he).2.2 _ hdp).1
+    obtain ⟨p, hp, _⟩ := (hb.2 _ hdp).1
     exact List.not_mem_nil (List.isEmpty_iff.mp hps ▸ hp)
 
-private theorem covers_upper {r : Reads} {dims : List String} {n : Nat} {E : Set Entry}
-    (h : r.Covers dims n E) : r.toFlat.Upper dims n E := by
-  unfold Reads.Covers at h
+private theorem holds_meets {r : Reads} {α : Type} {dims : List String} {n : Nat} {v : View α dims n}
+    {A : Set α} (h : r.Holds v A) : r.toFlat.Meets v A := by
+  unfold Reads.Holds at h
   split at h
   · exact h.1
-  · exact h.1
+  · exact h.1.1
 
-private theorem covers_top {dims : List String} {n : Nat} {E : Set Entry}
-    (h : ∀ e ∈ E, e.1 < n ∧ ∀ d ∈ dims, 0 ≤ e.2 d ∧ e.2 d < 1) :
-    (Reads.ofFlat TOP).Covers dims n E := by
-  change TOP.Covers dims n E
-  refine ⟨?_, ?_, by simp [TOP]⟩
-  · intro e he
-    exact ⟨⟨(h e he).1, by simp [TOP]⟩, ⟨(h e he).2, by simp [TOP]⟩⟩
-  · simp [Flat.Certain, TOP]
+private theorem holds_top {α : Type} {dims : List String} {n : Nat} {v : View α dims n} {A : Set α}
+    (h : ∀ a ∈ A, ∃ e, v.V a e ∧ e.1 < n ∧ ∀ d ∈ dims, 0 ≤ e.2 d ∧ e.2 d < 1) :
+    (Reads.ofFlat TOP).Holds v A := by
+  change TOP.Holds v A
+  refine ⟨fun a ha => ?_, by simp [TOP, Flat.Certain]⟩
+  obtain ⟨e, he, h1, h2⟩ := h a ha
+  exact ⟨e, he, ⟨h1, by simp [TOP]⟩, ⟨h2, by simp [TOP]⟩⟩
 
-private theorem covers_none {dims : List String} {n : Nat} :
-    (Reads.ofFlat NONE).Covers dims n ∅ := by
-  change NONE.Covers dims n ∅
-  refine ⟨by simp [Flat.Upper], ?_, by simp [NONE]⟩
-  simp [Flat.Certain, NONE]
+private theorem holds_none {α : Type} {dims : List String} {n : Nat} {v : View α dims n} :
+    (Reads.ofFlat NONE).Holds v ∅ := by
+  change NONE.Holds v ∅
+  refine ⟨by simp, ?_⟩
+  simp [NONE, Flat.Certain]
 
 /-! ### Joining and summarizing lists of blocks -/
 
-private abbrev BlockPair := Flat × Set Entry
+private abbrev BlockPair (α : Type) := Flat × Set α
 
-private def gather (ps : List BlockPair) : Set Entry := {e | ∃ p ∈ ps, e ∈ p.2}
+private def gather {α : Type} (ps : List (BlockPair α)) : Set α := {e | ∃ p ∈ ps, e ∈ p.2}
 
-private theorem gather_nil : gather [] = ∅ := by simp [gather]
-private theorem gather_cons (p : BlockPair) (ps : List BlockPair) :
+private theorem gather_nil {α : Type} : gather ([] : List (BlockPair α)) = ∅ := by simp [gather]
+
+private theorem gather_cons {α : Type} (p : BlockPair α) (ps : List (BlockPair α)) :
     gather (p :: ps) = p.2 ∪ gather ps := by
   ext e
   simp only [gather, Set.mem_ofPred_eq, List.mem_cons, Set.mem_union]
   aesop
 
-private theorem gather_append (ps qs : List BlockPair) : gather (ps ++ qs) = gather ps ∪ gather qs := by
+private theorem gather_append {α : Type} (ps qs : List (BlockPair α)) :
+    gather (ps ++ qs) = gather ps ∪ gather qs := by
   ext e
   simp only [gather, Set.mem_ofPred_eq, List.mem_append, Set.mem_union]
   aesop
 
-private theorem gather_perm {ps qs : List BlockPair} (h : ps.Perm qs) : gather ps = gather qs := by
+private theorem gather_perm {α : Type} {ps qs : List (BlockPair α)} (h : ps.Perm qs) : gather ps = gather qs := by
   ext e
   simp only [gather, Set.mem_ofPred_eq, h.mem_iff]
 
-private theorem list_from_forall₂ {fs : List Flat} {Es : List (Set Entry)}
-    {R : Flat → Set Entry → Prop} (h : List.Forall₂ R fs Es) :
-    ∃ ps : List BlockPair, ps.map Prod.fst = fs ∧ ps.map Prod.snd = Es ∧ ∀ p ∈ ps, R p.1 p.2 := by
+private theorem list_from_forall₂ {α : Type} {fs : List Flat} {Es : List (Set α)}
+    {R : Flat → Set α → Prop} (h : List.Forall₂ R fs Es) :
+    ∃ ps : List (BlockPair α), ps.map Prod.fst = fs ∧ ps.map Prod.snd = Es ∧ ∀ p ∈ ps, R p.1 p.2 := by
   induction h with
   | nil => exact ⟨[], rfl, rfl, by simp⟩
   | @cons f E fs Es hr _ ih =>
@@ -761,21 +815,21 @@ private theorem list_from_forall₂ {fs : List Flat} {Es : List (Set Entry)}
     · exact hr
     · exact hp p hm
 
-private theorem list_forall₂ (ps : List BlockPair) {R : Flat → Set Entry → Prop}
+private theorem list_forall₂ {α : Type} (ps : List (BlockPair α)) {R : Flat → Set α → Prop}
     (h : ∀ p ∈ ps, R p.1 p.2) : List.Forall₂ R (ps.map Prod.fst) (ps.map Prod.snd) := by
   induction ps with
   | nil => exact .nil
   | cons p ps ih =>
     exact .cons (h _ List.mem_cons_self) (ih (fun q hq => h q (List.mem_cons_of_mem _ hq)))
 
-private theorem parts_pairs {r : Reads} {dims : List String} {n : Nat} {E : Set Entry}
-    (h : r.Covers dims n E) : ∃ ps : List BlockPair, ps.map Prod.fst = r.parts ∧
-      gather ps = E ∧ ∀ p ∈ ps, p.1.Covers dims n p.2 := by
+private theorem parts_pairs {r : Reads} {α : Type} {dims : List String} {n : Nat} {v : View α dims n}
+    {A : Set α} (h : r.Holds v A) : ∃ ps : List (BlockPair α), ps.map Prod.fst = r.parts ∧
+      gather ps = A ∧ ∀ p ∈ ps, p.1.Holds v p.2 := by
   by_cases hb : r.blocks = []
-  · refine ⟨[(r.toFlat, E)], by simp [Reads.parts, hb], by simp [gather_cons, gather_nil], ?_⟩
-    simpa [Reads.Covers, hb] using h
-  · simp only [Reads.Covers, hb, ite_false] at h
-    obtain ⟨Es, he, hEs⟩ := h.2.2
+  · refine ⟨[(r.toFlat, A)], by simp [Reads.parts, hb], by simp [gather_cons, gather_nil], ?_⟩
+    simpa [Reads.Holds, hb] using h
+  · simp only [Reads.Holds, hb, ite_false] at h
+    obtain ⟨Es, he, hEs⟩ := h.2
     obtain ⟨ps, hfs, hss, hp⟩ := list_from_forall₂ hEs
     refine ⟨ps, by simpa [Reads.parts, List.isEmpty_iff, hb] using hfs, ?_, hp⟩
     rw [he, ← hss]
@@ -783,7 +837,7 @@ private theorem parts_pairs {r : Reads} {dims : List String} {n : Nat} {E : Set 
     simp [gather]
     aesop
 
-private theorem gather_filter {ps : List BlockPair} {p : BlockPair → Bool}
+private theorem gather_filter {α : Type} {ps : List (BlockPair α)} {p : BlockPair α → Bool}
     (h : ∀ x ∈ ps, p x = false → x.2 = ∅) : gather (ps.filter p) = gather ps := by
   ext e
   constructor
@@ -795,15 +849,15 @@ private theorem gather_filter {ps : List BlockPair} {p : BlockPair → Bool}
       exact he.elim
     · exact ⟨x, List.mem_filter.mpr ⟨hx, hp⟩, he⟩
 
-private abbrev SoundBlock (dims : List String) (n : Nat) (p : BlockPair) :=
-  Good dims p.1 ∧ p.1.Covers dims n p.2
+private abbrev SoundBlock {α : Type} {dims : List String} {n : Nat} (v : View α dims n) (p : BlockPair α) :=
+  Good dims p.1 ∧ p.1.Holds v p.2
 
-private theorem filter_pairs {r : Reads} {dims : List String} {n : Nat} {E : Set Entry}
-    (h : r.Covers dims n E) (hv : ∀ f ∈ r.parts, (f.repeats || (f.void && !f.unread)) = false) :
-    ∃ ps : List BlockPair, ps.map Prod.fst = r.parts.filter (!·.void) ∧ gather ps = E ∧
-      ∀ p ∈ ps, SoundBlock dims n p := by
+private theorem filter_pairs {r : Reads} {α : Type} {dims : List String} {n : Nat} {v : View α dims n}
+    {A : Set α} (h : r.Holds v A) (hv : ∀ f ∈ r.parts, (f.repeats || (f.void && !f.unread)) = false) :
+    ∃ ps : List (BlockPair α), ps.map Prod.fst = r.parts.filter (!·.void) ∧ gather ps = A ∧
+      ∀ p ∈ ps, SoundBlock v p := by
   obtain ⟨ps, hf, hE, hs⟩ := parts_pairs h
-  let keep (p : BlockPair) := !p.1.void
+  let keep (p : BlockPair α) := !p.1.void
   refine ⟨ps.filter keep, ?_, ?_, ?_⟩
   · rw [← hf, List.filter_map]
     rfl
@@ -813,26 +867,26 @@ private theorem filter_pairs {r : Reads} {dims : List String} {n : Nat} {E : Set
     have hvoid : x.1.void = true := by simpa [keep] using hcut
     have hu : x.1.unread = true := by
       simpa [hvoid] using (Bool.or_eq_false_iff.mp hg).2
-    exact upper_unread_empty hu (hs x hx).1
+    exact meets_unread_empty hu (hs x hx).1
   · intro x hx
     obtain ⟨hm, hk⟩ := List.mem_filter.mp hx
     have hr := (Bool.or_eq_false_iff.mp (hv x.1 (hf ▸ List.mem_map_of_mem hm))).1
     exact ⟨good_of_guards hr (by simpa [keep] using hk), hs x hm⟩
 
-private theorem map_fst_erase (ps : List BlockPair) (i : Nat) :
+private theorem map_fst_erase {α : Type} (ps : List (BlockPair α)) (i : Nat) :
     (ps.eraseIdx i).map Prod.fst = (ps.map Prod.fst).eraseIdx i := by
   induction i generalizing ps with
   | zero => cases ps <;> rfl
   | succ i ih => cases ps <;> simp [List.eraseIdx, ih]
 
-private theorem absorb_pairs {dims : List String} {n : Nat} (fuel : Nat)
-    (ps : List BlockPair) (p : BlockPair) (hs : ∀ x ∈ ps, SoundBlock dims n x)
-    (hp : SoundBlock dims n p) :
-    ∃ qs : List BlockPair, qs.map Prod.fst = absorb fuel (ps.map Prod.fst) p.1 ∧
-      gather qs = gather ps ∪ p.2 ∧ ∀ x ∈ qs, SoundBlock dims n x := by
-  have append_ok (ps : List BlockPair) (p : BlockPair)
-      (hs : ∀ x ∈ ps, SoundBlock dims n x) (hp : SoundBlock dims n p)
-      (x : BlockPair) (hx : x ∈ ps ++ [p]) : SoundBlock dims n x := by
+private theorem absorb_pairs {α : Type} {dims : List String} {n : Nat} {v : View α dims n} (fuel : Nat)
+    (ps : List (BlockPair α)) (p : BlockPair α) (hs : ∀ x ∈ ps, SoundBlock v x)
+    (hp : SoundBlock v p) :
+    ∃ qs : List (BlockPair α), qs.map Prod.fst = absorb fuel (ps.map Prod.fst) p.1 ∧
+      gather qs = gather ps ∪ p.2 ∧ ∀ x ∈ qs, SoundBlock v x := by
+  have append_ok (ps : List (BlockPair α)) (p : BlockPair α)
+      (hs : ∀ x ∈ ps, SoundBlock v x) (hp : SoundBlock v p)
+      (x : BlockPair α) (hx : x ∈ ps ++ [p]) : SoundBlock v x := by
     rcases List.mem_append.mp hx with hx | hx
     · exact hs x hx
     · cases List.eq_of_mem_singleton hx
@@ -845,13 +899,13 @@ private theorem absorb_pairs {dims : List String} {n : Nat} (fuel : Nat)
     · rename_i i hfind
       obtain ⟨hi, hmerge, _⟩ := List.findIdx?_eq_some_iff_getElem.mp hfind
       have hi' : i < ps.length := by simpa using hi
-      let x : BlockPair := ps[i]
+      let x : BlockPair α := ps[i]
       have hix : (ps.map Prod.fst)[i]! = x.1 := by rw [getElem!_pos (ps.map Prod.fst) i hi, List.getElem_map]
       rw [List.getElem_map] at hmerge
       have hx := hs x (List.getElem_mem hi')
-      let m : BlockPair := (product x.1 p.1, x.2 ∪ p.2)
-      have hm : SoundBlock dims n m :=
-        ⟨good_joined (product_may _ _) (product_box _ _) hx.1, product_flat hx.1 hp.1 hx.2 hp.2 hmerge⟩
+      let m : BlockPair α := (product x.1 p.1, x.2 ∪ p.2)
+      have hm : SoundBlock v m :=
+        ⟨good_joined (product_may _ _) (product_box _ _) hx.1, product_holds hx.1 hp.1 hx.2 hp.2 hmerge⟩
       obtain ⟨qs, hf, he, hqs⟩ := ih (ps.eraseIdx i) m
         (fun z hz => hs z ((List.eraseIdx_sublist _ _).mem hz)) hm
       refine ⟨qs, ?_, ?_, hqs⟩
@@ -863,11 +917,11 @@ private theorem absorb_pairs {dims : List String} {n : Nat} (fuel : Nat)
         rw [Set.union_assoc, Set.union_left_comm (gather (ps.eraseIdx i)) x.2 p.2]
     · exact ⟨ps ++ [p], by simp, by simp [gather_append, gather_cons, gather_nil], append_ok ps p hs hp⟩
 
-private theorem absorb_fold_pairs {dims : List String} {n : Nat} (ps rs : List BlockPair)
-    (hs : ∀ x ∈ ps, SoundBlock dims n x) (hr : ∀ x ∈ rs, SoundBlock dims n x) :
-    ∃ qs : List BlockPair,
+private theorem absorb_fold_pairs {α : Type} {dims : List String} {n : Nat} {v : View α dims n}
+    (ps rs : List (BlockPair α)) (hs : ∀ x ∈ ps, SoundBlock v x) (hr : ∀ x ∈ rs, SoundBlock v x) :
+    ∃ qs : List (BlockPair α),
       qs.map Prod.fst = (rs.map Prod.fst).foldl (fun bs b => absorb (bs.length + 1) bs b) (ps.map Prod.fst) ∧
-      gather qs = gather ps ∪ gather rs ∧ ∀ x ∈ qs, SoundBlock dims n x := by
+      gather qs = gather ps ∪ gather rs ∧ ∀ x ∈ qs, SoundBlock v x := by
   induction rs generalizing ps with
   | nil => exact ⟨ps, rfl, by simp [gather_nil], hs⟩
   | cons r rs ih =>
@@ -877,9 +931,9 @@ private theorem absorb_fold_pairs {dims : List String} {n : Nat} (ps rs : List B
     · simpa only [List.map_cons, List.foldl_cons, ht] using hf
     · rw [hq, he, gather_cons, Set.union_assoc]
 
-private theorem fold_pairs {R : Flat → Set Entry → Prop} (op : Flat → Flat → Flat)
+private theorem fold_pairs {α : Type} {R : Flat → Set α → Prop} (op : Flat → Flat → Flat)
     (hstep : ∀ a b Ea Eb, R a Ea → R b Eb → R (op a b) (Ea ∪ Eb))
-    (p : BlockPair) (ps : List BlockPair) (hp : R p.1 p.2) (hs : ∀ q ∈ ps, R q.1 q.2) :
+    (p : BlockPair α) (ps : List (BlockPair α)) (hp : R p.1 p.2) (hs : ∀ q ∈ ps, R q.1 q.2) :
     R ((ps.map Prod.fst).foldl op p.1) (gather (p :: ps)) := by
   induction ps generalizing p with
   | nil => simpa [gather_cons, gather_nil] using hp
@@ -888,52 +942,54 @@ private theorem fold_pairs {R : Flat → Set Entry → Prop} (op : Flat → Flat
       (fun r hr => hs r (List.mem_cons_of_mem _ hr))
     simpa [gather_cons, Set.union_assoc] using h
 
-private theorem summarize_pairs {dims : List String} {n : Nat} (p q : BlockPair) (ps : List BlockPair)
-    (hs : ∀ x ∈ p :: q :: ps, SoundBlock dims n x) :
+private theorem summarize_pairs {α : Type} {dims : List String} {n : Nat} {v : View α dims n}
+    (p q : BlockPair α) (ps : List (BlockPair α)) (hs : ∀ x ∈ p :: q :: ps, SoundBlock v x) :
     (if (p :: q :: ps).length > maxBlocks
       then Reads.ofFlat (((q :: ps).map Prod.fst).foldl common p.1)
       else { ((q :: ps).map Prod.fst).foldl product p.1 with blocks := (p :: q :: ps).map Prod.fst }
-    ).Covers dims n (gather (p :: q :: ps)) := by
+    ).Holds v (gather (p :: q :: ps)) := by
   split
-  · have step (a b : Flat) (Ea Eb : Set Entry)
-        (ha : Good dims a ∧ a.Covers dims n Ea) (hb : Good dims b ∧ b.Covers dims n Eb) :
-        Good dims (common a b) ∧ (common a b).Covers dims n (Ea ∪ Eb) :=
-      ⟨good_joined (common_may a b) (common_box a b) ha.1, common_flat ha.1 hb.1 ha.2 hb.2⟩
-    exact (fold_pairs common step p (q :: ps) (hs _ List.mem_cons_self)
+  · have step (a b : Flat) (Ea Eb : Set α)
+        (ha : Good dims a ∧ a.Holds v Ea) (hb : Good dims b ∧ b.Holds v Eb) :
+        Good dims (common a b) ∧ (common a b).Holds v (Ea ∪ Eb) :=
+      ⟨good_joined (common_may a b) (common_box a b) ha.1, common_holds ha.1 hb.1 ha.2 hb.2⟩
+    exact (fold_pairs (R := fun f E => Good dims f ∧ f.Holds v E) common step p (q :: ps) (hs _ List.mem_cons_self)
       (fun r hr => hs r (List.mem_cons_of_mem _ hr))).2
-  · have step (a b : Flat) (Ea Eb : Set Entry)
-        (ha : Good dims a ∧ Projection dims n a Ea) (hb : Good dims b ∧ Projection dims n b Eb) :
-        Good dims (product a b) ∧ Projection dims n (product a b) (Ea ∪ Eb) :=
+  · have step (a b : Flat) (Ea Eb : Set α)
+        (ha : Good dims a ∧ Projection v a Ea) (hb : Good dims b ∧ Projection v b Eb) :
+        Good dims (product a b) ∧ Projection v (product a b) (Ea ∪ Eb) :=
       ⟨good_joined (product_may a b) (product_box a b) ha.1, product_projection ha.1 hb.1 ha.2 hb.2⟩
-    have project (r : BlockPair) (hr : r ∈ p :: q :: ps) :
-        Good dims r.1 ∧ Projection dims n r.1 r.2 :=
-      ⟨(hs r hr).1, (hs r hr).2.1, lowerSome_of_good (hs r hr).1 (hs r hr).2.2⟩
-    have hproj := (fold_pairs product step p (q :: ps) (project _ List.mem_cons_self)
-      (fun r hr => project r (List.mem_cons_of_mem _ hr))).2
-    refine ⟨hproj.1, hproj.2, (p :: q :: ps).map Prod.snd, ?_, ?_⟩
+    have project (r : BlockPair α) (hr : r ∈ p :: q :: ps) :
+        Good dims r.1 ∧ Projection v r.1 r.2 :=
+      ⟨(hs r hr).1, (hs r hr).2.1, holds_somewhere (hs r hr).1 (hs r hr).2⟩
+    have hproj := (fold_pairs (R := fun f E => Good dims f ∧ Projection v f E) product step p (q :: ps)
+      (project _ List.mem_cons_self) (fun r hr => project r (List.mem_cons_of_mem _ hr))).2
+    refine ⟨?_, (p :: q :: ps).map Prod.snd, ?_, ?_⟩
+    · exact ⟨hproj.1, hproj.2⟩
     · ext e
       simp [gather]
       aesop
     · exact list_forall₂ (p :: q :: ps) fun r hr => (hs r hr).2
 
 /-- Two readers' reads of one tensor: the join describes their union. -/
-theorem join_sound {a b : Reads} {dims : List String} {n : Nat} {Ea Eb : Set Entry} (ha : a.Covers dims n Ea)
-    (hb : b.Covers dims n Eb) : (join a b).Covers dims n (Ea ∪ Eb) := by
+theorem join_holds {a b : Reads} {α : Type} {dims : List String} {n : Nat} {v : View α dims n} {A B : Set α}
+    (ha : a.Holds v A) (hb : b.Holds v B) : (join a b).Holds v (A ∪ B) := by
   unfold join
   split
   · rename_i hu
-    rw [upper_unread_empty hu (covers_upper ha), Set.empty_union]
+    rw [meets_unread_empty hu (holds_meets ha), Set.empty_union]
     exact hb
   · split
     · rename_i hu
-      rw [upper_unread_empty hu (covers_upper hb), Set.union_empty]
+      rw [meets_unread_empty hu (holds_meets hb), Set.union_empty]
       exact ha
     · split
-      · apply covers_top
-        intro e he
-        rcases he with he | he
-        · exact ⟨(covers_upper ha e he).1.1, (covers_upper ha e he).2.1⟩
-        · exact ⟨(covers_upper hb e he).1.1, (covers_upper hb e he).2.1⟩
+      · apply holds_top
+        rintro x (hx | hx)
+        · obtain ⟨e, he, hp, hb⟩ := holds_meets ha x hx
+          exact ⟨e, he, hp.1, hb.1⟩
+        · obtain ⟨e, he, hp, hb⟩ := holds_meets hb x hx
+          exact ⟨e, he, hp.1, hb.1⟩
       · rename_i hn
         have hguards (f : Flat) (hf : f ∈ a.parts ++ b.parts) :
             (f.repeats || (f.void && !f.unread)) = false := by
@@ -951,10 +1007,10 @@ theorem join_sound {a b : Reads} {dims : List String} {n : Nat} {Ea Eb : Set Ent
         cases qs with
         | nil =>
           rw [gather_nil]
-          exact covers_none
+          exact holds_none
         | cons p ps =>
           cases ps with
-          | nil => simpa [gather_cons, gather_nil, Reads.ofFlat, Reads.Covers] using (hsound p List.mem_cons_self).2
+          | nil => simpa [gather_cons, gather_nil, Reads.ofFlat, Reads.Holds] using (hsound p List.mem_cons_self).2
           | cons q ps => simpa only [List.map_cons, List.length_cons, List.length_map] using summarize_pairs p q ps hsound
 
 /-! ### Combining runs and seeds -/
@@ -997,33 +1053,28 @@ private theorem within_inBox {p c : Flat} {dims : List String} {y : String → R
   exact ⟨by simpa [partsOf, hl, inParts_merged] using hcpart, hpart.2⟩
 
 
-/-- `index_maps.reads`'s record: the run at every length and the eventual run, both describing the read at a shape
-    both hold at, combine into a record describing it. -/
-theorem combine_sound {p c : Reads} {dims : List String} {n : Nat} {E : Set Entry} (hp : p.Covers dims n E)
-    (hc : c.Covers dims n E) : (combine p c).Covers dims n E := by
-  unfold combine
-  split
-  · rename_i h
-    simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq, List.isEmpty_iff] at h
-    obtain ⟨⟨⟨⟨hp0, hc0⟩, hcu⟩, hcn⟩, hw⟩ := h
-    have hp' : p.toFlat.Covers dims n E := by simpa [Reads.Covers, hp0] using hp
-    have hc' : c.toFlat.Covers dims n E := by simpa [Reads.Covers, hc0] using hc
-    change Flat.Covers _ dims n E
-    refine ⟨hp'.1, ?_, ?_⟩
-    · intro q hq y hy
-      obtain ⟨z, hz, hzbox⟩ := within_inBox hcn hw hy
-      obtain ⟨r, hr, hmem⟩ := hc'.2.1 q hq z hzbox
-      exact ⟨r, fun d hd => (hr d hd).trans (hz d hd), hmem⟩
-    · intro hany _ y hy
-      obtain ⟨z, hz, hzbox⟩ := within_inBox hcn hw hy
-      obtain ⟨q, r, hr, hmem⟩ := hc'.2.2 hany hcu z hzbox
-      exact ⟨q, r, fun d hd => (hr d hd).trans (hz d hd), hmem⟩
-  · exact hp
+/-! ### Holds -/
+
+/-- A record that reads everything. -/
+private theorem holds_all {α : Type} {dims : List String} {n : Nat} (v : View α dims n) (r : Flat)
+    (hm : r.may = none) (hf : r.features = [])
+    (hev : r.every = true) (hany : r.anyRead = true → 1 ≤ n) : r.Holds v Set.univ := by
+  refine ⟨fun a _ => ?_, ?_⟩
+  · obtain ⟨e, he⟩ := v.some_point a
+    obtain ⟨h1, h2⟩ := v.in_range a e he
+    exact ⟨e, he, ⟨h1, fun ks hks => by simp [hm] at hks⟩, ⟨h2, by simp [hf]⟩⟩
+  · simp only [hev, ite_true]
+    refine ⟨fun q hq y hy => ?_, fun ha _ y hy => ?_⟩
+    · obtain ⟨a, ha⟩ := v.total (q, y) hq.1 hy.1
+      exact ⟨a, trivial, y, fun _ _ => rfl, ha⟩
+    · obtain ⟨a, ha⟩ := v.total (0, y) (by have := hany ha; omega) hy.1
+      exact ⟨0, a, trivial, y, fun _ _ => rfl, ha⟩
 
 /-- A loss input, every entry of which the loss reads. -/
-theorem seedAt_sound {fl : Floors} {least : Option CExpr} {sh : Shape} (hF : AtLeast fl sh.ρ) {dims : List String}
-    {n : Nat} (hl : match least with | some l => (lower l).valueWith sh.ρ ≤ n | none => n = 1) :
-    (Reads.ofFlat (seedAt fl least)).Covers dims n {e | e.1 < n ∧ ∀ d ∈ dims, 0 ≤ e.2 d ∧ e.2 d < 1} := by
+theorem seedAt_holds {fl : Floors} {least : Option CExpr} {sh : Shape} (hF : AtLeast fl sh.ρ) {α : Type}
+    {dims : List String} {n : Nat} (v : View α dims n)
+    (hl : match least with | some l => (lower l).valueWith sh.ρ ≤ n | none => n = 1) :
+    (Reads.ofFlat (seedAt fl least)).Holds v Set.univ := by
   have hleast : (lower (least.getD (.const 1))).valueWith sh.ρ ≤ (n : Int) := by
     cases least with
     | none =>
@@ -1031,31 +1082,47 @@ theorem seedAt_sound {fl : Floors} {least : Option CExpr} {sh : Shape} (hF : AtL
       subst n
       simp [lower, bound, CExpr.inClass, CExpr.valueWith]
     | some l => exact hl
-  change (if Id.run ((floorCmp false fl).atLeast (least.getD (.const 1)) 1) = true then ALL
-    else { ALL with anyRead := false }).Covers dims n _
+  change Flat.Holds (if Id.run ((floorCmp false fl).atLeast (least.getD (.const 1)) 1) = true then ALL
+    else { ALL with anyRead := false }) v Set.univ
   split
   · rename_i h
     have hn : 1 ≤ (n : Int) := (floorCmp_atLeast h hF).trans hleast
-    refine ⟨?_, ?_, ?_⟩
-    · intro e he
-      exact ⟨⟨he.1, by simp [ALL]⟩, ⟨he.2, by simp [ALL]⟩⟩
-    · intro q hq y hy
-      exact ⟨y, fun _ _ => rfl, hq.1, hy.1⟩
-    · intro _ _ y hy
-      exact ⟨0, y, fun _ _ => rfl, by omega, hy.1⟩
-  · refine ⟨?_, ?_, ?_⟩
-    · intro e he
-      exact ⟨⟨he.1, by simp [ALL]⟩, ⟨he.2, by simp [ALL]⟩⟩
-    · intro q hq y hy
-      exact ⟨y, fun _ _ => rfl, hq.1, hy.1⟩
-    · intro h
-      cases h
+    exact holds_all v ALL rfl rfl rfl (fun _ => by omega)
+  · exact holds_all v _ rfl rfl rfl (fun h => by cases h)
 
-/-- Proof for the eventual seed, whose public statement is in `ReadsPull`. -/
-theorem seedEventually_sound_of_seedAt {least : Option CExpr} {sh : Shape}
-    (hF : AtLeast (floorsOf (seedEventually least).2) sh.ρ) {dims : List String} {n : Nat}
-    (hl : match least with | some l => (lower l).valueWith sh.ρ ≤ n | none => n = 1) :
-    (Reads.ofFlat (seedEventually least).1).Covers dims n {e | e.1 < n ∧ ∀ d ∈ dims, 0 ≤ e.2 d ∧ e.2 d < 1} := by
-  cases least <;> exact seedAt_sound hF hl
+theorem seedEventually_holds {least : Option CExpr} {sh : Shape}
+    (hF : AtLeast (floorsOf (seedEventually least).2) sh.ρ) {α : Type} {dims : List String} {n : Nat}
+    (v : View α dims n) (hl : match least with | some l => (lower l).valueWith sh.ρ ≤ n | none => n = 1) :
+    (Reads.ofFlat (seedEventually least).1).Holds v Set.univ := by
+  cases least <;> exact seedAt_holds hF v hl
+
+/-- The run at every length and the eventual run, both describing the read at a shape both hold at, combine into a
+    record describing it. -/
+theorem combine_holds {p c : Reads} {α : Type} {dims : List String} {n : Nat} {v : View α dims n} {A : Set α}
+    (hp : p.Holds v A) (hc : c.Holds v A) : (combine p c).Holds v A := by
+  unfold combine
+  split
+  · rename_i h
+    simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq, List.isEmpty_iff] at h
+    obtain ⟨⟨⟨⟨hp0, hc0⟩, hcu⟩, hcn⟩, hw⟩ := h
+    have hp' : p.toFlat.Holds v A := by simpa [Reads.Holds, hp0] using hp
+    have hc' : c.toFlat.Holds v A := by simpa [Reads.Holds, hc0] using hc
+    change Flat.Holds ⟨c.must, p.may, c.anyRead, p.features, c.missing, c.every⟩ v A
+    refine ⟨fun a ha => ?_, ?_⟩
+    · exact hp'.1 a ha
+    · cases hev : c.every
+      · have hl := hc'.2
+        simp only [hev, Bool.false_eq_true, ↓reduceIte] at hl ⊢
+        exact ⟨hl.1, fun hany _ => hl.2 hany hcu⟩
+      · have hl := hc'.2
+        simp only [hev, ite_true] at hl ⊢
+        refine ⟨fun q hq y hy => ?_, fun hany _ y hy => ?_⟩
+        · obtain ⟨z, hz, hzbox⟩ := within_inBox hcn hw hy
+          obtain ⟨a, ha, r, hr, hmem⟩ := hl.1 q hq z hzbox
+          exact ⟨a, ha, r, fun d hd => (hr d hd).trans (hz d hd), hmem⟩
+        · obtain ⟨z, hz, hzbox⟩ := within_inBox hcn hw hy
+          obtain ⟨q, a, ha, r, hr, hmem⟩ := hl.2 hany hcu z hzbox
+          exact ⟨q, a, ha, r, fun d hd => (hr d hd).trans (hz d hd), hmem⟩
+  · exact hp
 
 end TensorEngine.Core.Reads

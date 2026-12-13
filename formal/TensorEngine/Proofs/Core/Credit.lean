@@ -1,0 +1,57 @@
+/- Soundness of the credit decision (`Core/Credit.lean`): in the strict check, every claim a row of a certified
+   coefficient's LP reads is credited by the table for the row's side, each of its own conditions a stated, undecided
+   premise of the row. Relative to the table's declared sides and conditions, `rowSide`, and the row's claims list
+   (`checkRow`'s `read.1`) holding every claim its check relies on; a row reading no claim is vacuously credited. -/
+import TensorEngine.Proofs.Core.Cert
+
+namespace TensorEngine.Core.Cert
+
+open TensorEngine.Generated
+
+/-- Row `r`, justified by `w`, checks and every claim it reads (a reading no claim carries aside) has a credit table
+    entry, exact or of the row's side, whose own conditions are stated, undecided premises of the row. -/
+def Credited (c : Cert) (rs : List Replay) (r : Solver.Row) (w : Why) : Prop :=
+  ∃ read, checkRow c rs r w = .ok read ∧ ∀ name ∈ read.1, readingsAt.any (·.1 == name) = false →
+    ∃ cr ∈ credits, cr.claim = name ∧ (cr.side = .exact ∨ cr.side = rowSide c w) ∧
+      ∀ cond ∈ cr.conditions, cond ∈ read.2.1 ∧ statedMember c cond = true
+
+theorem uncredited_sound {c : Cert} (h : c.whatIf = []) {w : Why} {read : Read} (hu : uncredited c w read = none)
+    {name : String} (hn : name ∈ read.1) (hr : readingsAt.any (·.1 == name) = false) :
+    ∃ cr ∈ credits, cr.claim = name ∧ (cr.side = .exact ∨ cr.side = rowSide c w) ∧
+      ∀ cond ∈ cr.conditions, cond ∈ read.2.1 ∧ statedMember c cond = true := by
+  have hf := List.findSome?_eq_none_iff.mp hu name hn
+  have ha : c.accepts s!"credit {name}" = false := (accepts_strict h _).1
+  simp only [hr, ha, Bool.or_false, Bool.false_eq_true, ite_false, Option.map_eq_none_iff] at hf
+  unfold creditFault at hf
+  split at hf
+  · simp at hf
+  · rename_i cr hcr
+    by_cases hs : (cr.side != .exact && cr.side != rowSide c w) = true
+    · simp [hs] at hf
+    · simp only [hs, Bool.false_eq_true, ite_false, Option.map_eq_none_iff, List.find?_eq_none] at hf
+      refine ⟨cr, List.mem_of_find?_eq_some hcr, by simpa using List.find?_some hcr, ?_, fun cond hc => ?_⟩
+      · simp only [Bool.and_eq_true, bne_iff_ne, ne_eq, not_and, Decidable.not_not] at hs
+        exact if he : cr.side = .exact then .inl he else .inr (hs he)
+      · simpa using hf cond hc
+
+/-- In the strict check a row `rowError` passes is `Credited`. -/
+theorem rowError_credited {c : Cert} (h : c.whatIf = []) {rs : List Replay} {r : Solver.Row} {w : Why}
+    (he : rowError c rs r w = none) : Credited c rs r w := by
+  unfold rowError at he
+  split at he
+  · rename_i read hread
+    exact ⟨read, hread, fun name hn hr => uncredited_sound h he hn hr⟩
+  · simp [(accepts_strict h _).1] at he
+
+/-- The credit half of the headline (`certified`): in the strict check, every row of the LP a certified coefficient's
+    bound rests on is `0 ≤ 0` or a listed row that is `Credited`. -/
+theorem certified_credited (c : Cert) (h : c.whatIf = []) (k : Nat) {why : Nat → Option Rejection}
+    (hv : verdict c (errors c) (unmet c) why k = none) (i : Nat) (r : Solver.Row)
+    (hr : (sub c (masked c.lp.rows (errors c)) k).rows[i]? = some r) :
+    r = ⟨[], 0⟩ ∨ ∃ w, c.whys[i]? = some w ∧ Credited c (replays c) r w := by
+  obtain ⟨_, _, _, _, _, _, _, _, hrows⟩ := (certified c k hv).2
+  rcases hrows i r hr with h0 | ⟨_, w, hw, he⟩
+  · exact .inl h0
+  · exact .inr ⟨w, hw, rowError_credited h he⟩
+
+end TensorEngine.Core.Cert

@@ -7,6 +7,8 @@ stream / block structure would need a stream norm op.
 """
 from __future__ import annotations
 
+from dataclasses import replace
+
 import weakref
 from typing import Annotated
 
@@ -221,7 +223,8 @@ class Residual(BaseValue, KeepsStreamMoment, FloorRows, InitRows, Primitive):
     builders = ("residual",)
 
     def index_map(self, op):
-        return position_wise(op, origins=(0,))
+        decl = position_wise(op, origins=(0,))       # a plain sum: each entry its own coordinate of both operands
+        return replace(decl, inputs=tuple(replace(m, passes=not _normalized(op)) for m in decl.inputs))
 
     def sum_rule(self, op, d):
         """Over the depth (`stream_depth_sums`). A normalised stream h = (1 - c) x + c b (c = factor x step): with
