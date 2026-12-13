@@ -2679,3 +2679,7 @@ Item numbers are the todo's (P0.1, ...), which are kept stable. Details are in `
 - **`NoAtom` takes gradient sites at t < T (2026-12-13, R10).** Instruction sites stay at t ≤ T; `RowCalc.reR_all`,
   `close_sreR`, `svdirQ_c` take the row sites at their step separately, so AdamBatch's `KinkFree` / `NullTop` are back
   to r < T.
+- **Slices in classes and through a head split (2026-12-13, R0).** A slice flips a fixed-size class of coordinates
+  (rope's pairs: 2), so a sum over pairs reads CLT from above only (a pair may cancel inside: no lower witness); a head
+  split carries one-coordinate slices (`Primitive.regroups`). Init coherence first-blocks no row (was 70, llama's
+  scores); those rows now stop at desideratum coverage.

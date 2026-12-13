@@ -271,9 +271,10 @@ def init_odd_slots(op: Op) -> tuple:
 def _pairs(op: Op, prim, slot: int, axis: int) -> bool:
     """Whether the op rotates fixed pairs of input ``slot``'s ``axis`` into the same output dim (`index_maps` "rotate"):
     each pair's entries reach that pair's alone."""
-    d = op.inputs[slot].dims[axis]
-    return any(kind == "rotate" and (lo, hi) == (0, 1) and d_in == d and op.output.dims.count(d_out) == 1
-               and op.inputs[slot].dims.count(d) == 1 for kind, d_out, d_in, lo, hi in prim.index_map(op).inputs[slot].features)
+    x = op.inputs[slot].dims
+    return any(kind == "rotate" and (lo, hi) == (0, 1) and d_in == x[axis] and x.count(d_in) == 1
+               and op.output.dims.count(d_out) == 1
+               for kind, d_out, d_in, lo, hi in prim.index_map(op).inputs[slot].features)
 
 
 def slice_blocks(op: Op) -> tuple[tuple[int, int], ...]:

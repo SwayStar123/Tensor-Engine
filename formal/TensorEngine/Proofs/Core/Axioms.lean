@@ -173,6 +173,7 @@ end TensorEngine.Core.Dependence
 namespace TensorEngine.Core.Coherence
 
 #print axioms decide_sound
+#print axioms exact_sound
 #print axioms initCoherent_decided
 
 end TensorEngine.Core.Coherence
@@ -180,7 +181,7 @@ end TensorEngine.Core.Coherence
 namespace TensorEngine.Core.Slices
 
 #print axioms facts_sound
-#print axioms sumAt_sound
+#print axioms slicedSum_sound
 
 end TensorEngine.Core.Slices
 

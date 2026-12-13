@@ -178,9 +178,11 @@ overlapping blocks) disable both decisions for the entire graph.
 An op read CLT sums only over parameter-paired coordinates of a fresh draw, or over coordinates an input is sliced
 along by a draw its other inputs do not read (`Proofs/Core/Coherence.lean`, `decide_sound`; `Proofs/Core/Slices.lean`:
 a slice fact is a parameter use's own axis or an odd input slot's carried one, `facts_sound`, `sumAt_sound`; the odd
-slots, carries and summed coordinates are trusted). llama's scores stay refused: a reshape's index map carries no
-slice, and a rope pair keeps its entries uncorrelated only at equal second moments (`rope_pair_zero_cross_moment`),
-a law of the draw, not invariance to it. A decided choice between branches that evaluate to the same terms, with no
+slots, carries and summed coordinates are trusted). A fact flips a class of coordinates of fixed size: rope's pairs
+(2) flip together, so the scores are a sum of orthogonal pairs, each at most twice its terms' second moments; such a
+sum is read CLT from above only (`exactAt`: a pair may cancel inside, so no lower witness rests on it,
+`Cert.coreUpperOnly`). A head split (a regroup: a row-major split of one axis) carries one-coordinate slices only,
+and two nontrivial class partitions never compose, so a class never outgrows the largest op's. A decided choice between branches that evaluate to the same terms, with no
 effects, is no read; the untaken branch's reads and claims stay (`branchesAgree_eval`: transformer's attend, a count
 the axis does not grow). An averaged count the engine reads coherent rests on `coherent averages` stated
 (`Cert.averagePremised`, `averagePremised_stated`). `Report.indep` lists uses with a fresh draw where every use of the weight has `draw`, none is

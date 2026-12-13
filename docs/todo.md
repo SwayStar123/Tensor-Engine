@@ -73,8 +73,9 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   logits reads; split forward reads, `M`/`T` variables, unit tensors, copy deviations, inherited-only and carried
   desideratum terms, and partial inputs' attained changes (`mul`'s `Ashared`). Use attained changes as witnesses for
   nondegenerate reads when the forward scale falls short. A member premise is stated, not derived.
-  Remaining decisions: init coherence through a reshape's index map and rope's pairs (llama's scores: equal second
-  moments within a pair, a law of the draw), across overlaps (attend's coherent branch), the premise bugs E1/E2
+  Remaining decisions: exact scales through an add (gpt's `ln1_0` reads `wte + wpe`, llama's `mlp_norm` a residual:
+  the non-lazy member the engine reads attained is not rebuilt), across overlaps (attend's forward reads
+  `overlap.mean_collision`: port the exact carries), the premise bugs E1/E2
   holding mlp's sigmas, a contraction's share in an
   upper-bound row, update attainment's witnesses (`bound_types.typed_run`) and per-input claim reading. A flat row
   reading the core's rank cap requires no rank premise in `Rests`, polar Muon states none and a declared cap states no
