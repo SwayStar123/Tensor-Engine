@@ -2,7 +2,7 @@ import Mathlib.Probability.ProductMeasure
 import TensorEngine.Proofs.BorelFeedback.Envelope
 import TensorEngine.Proofs.DepthRay.Flip
 import TensorEngine.Proofs.Elementwise
-import TensorEngine.Proofs.Programs.K4
+import TensorEngine.Proofs.Programs.UsedOnce
 import TensorEngine.Proofs.Programs.Measurable.Design
 import TensorEngine.Proofs.Programs.Stability.Tail
 

@@ -43,7 +43,7 @@ lemma dirMom_of_rankStableOpp (hφ : GenX.JointPL φ) (hψ : GenX.JointPL ψ) {K
       cholRec (cls mat tr) (GenX.gramG mat tr σ φ v (GenX.thetaStarG mat tr σ φ ψ K v)) v v ≠ 0 ∨
         Tendsto (fun n => matsLaw M n {Ws | GenX.empPivot mat tr σ φ ψ n v Ws ≠ 0}) atTop (𝓝 0) := by
     intro v hv hcv
-    obtain ⟨hm, htr⟩ := (GenX.cls_eq_opp_iff mat tr).1 hcv
+    obtain ⟨hm, htr⟩ := (cls_eq_opp_iff mat tr).1 hcv
     by_cases h0 : cholRec (cls mat tr) (GenX.gramG mat tr σ φ v (GenX.thetaStarG mat tr σ φ ψ K v)) v v = 0
     · exact Or.inr (hRS v c hv hc hm htr h0)
     · exact Or.inl h0

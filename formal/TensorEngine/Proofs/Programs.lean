@@ -1,56 +1,17 @@
-/- Proofs of the generated claim statements of area Programs (`TensorEngine/Generated/Programs.lean`, generated
-   from `tensor_engine/claims/programs.py`). One `<claim>_identity_holds` per claim;
-   `TensorEngine/Axioms/Programs.lean` checks they use no `sorry`.
-
-   The lemmas (`Proofs/Programs/`): `Defs` (the program with reused matrices, `cholRec`, the resampled program,
-   the limit), `Gauss` (iid Gaussian families: independence of orthogonal linear maps, rank-one conditioning),
-   `Plumbing` (fibrewise equality of push-forwards, columns of an iid array, the LLN in any space,
-   convergence in probability and continuous mapping), `Chol` (the Cholesky map: equations, measurability,
-   continuity in probability), `GS` (Gram-Schmidt of vectors = Cholesky of their Gram matrix), `Resample` and
-   `ResampleLaw` (part I: exact resampling), `Master` and `MasterThm` (part II: LLN with a random coefficient
-   matrix, convergence of the coefficients, the master theorem), `Kernel` (the limit covariance is Yang's
-   kernel), `Examples` (a heavily reused program satisfying `NonDegenerate` at every horizon); `Transpose/` (stage 3,
-   one forward and one transposed use per matrix: `Defs`, `ResampleT` (column splitting, masks), `AlgebraT`,
-   `ResampleTLaw` (exact resampling), `LocPL` (LLN with a random parameter), `MasterT`); `Stein` (Gaussian integration
-   by parts; Yang's Ż formula b*_t = E[∂x̃^t/∂Ẑ_s]), `K4` (the used-once theorem `Limits.netsor_master` as a special
-   case); `General/` (general NETSOR⊤, any number of forward and transposed uses per matrix in any order: `Defs`,
-   `Algebra`, `Split` (column splitting with a projection), `Answers` (the program is a function of its answers),
-   `Umat` (the unrevealed part Π_Y W Π_X), `LawG` (exact resampling), `RowBasic` / `RowAlg` (the resampled
-   program is the row map with empirical parameters), `RowLoc` (the row map is locally uniformly
-   pseudo-Lipschitz), `RowCvp` (convergence of the parameters, the master theorem), `Special` (stages 2 and 3
-   as special cases), `Example` (the hypotheses are satisfiable; GIA fails under them); `General/X/` (NETSOR⊤+,
-   scalar moments as coefficients: `Base`..`LawG` (exact resampling for an abstract measurable input map),
-   `MDefs`, `MMom` (moments), `MRowBasic` / `MRowAlg` (row map with stored moments), `MRowLoc`, `MRowCvp` (the
-   NETSOR⊤+ master theorem and moment convergence), `MlpDefs` / `MlpStep` (first-of-class pivots; one μP SGD step
-   of an MLP with an n x n hidden matrix; the hypotheses are weakened to act' ≢ 0, ℓ'(0) ≠ 0), `MlpNet` (the program IS
-   the executed SGD step: gradients by HasDerivAt, forward and backward through `Ops.linear` / `Ops.linearT`),
-   `MlpTanh` (tanh with the logistic or squared loss discharges every hypothesis; the executed output converges),
-   `MStein` (Stein form of the Ż coefficients, any number of uses), `MPivot` (causality of the row map, Gram-Schmidt
-   in L², the later-use pivot lemma), `MlpTDefs` / `MlpT` (T SGD steps of the MLP, U, W and v trained: nondegeneracy by
-   first- and later-use pivots, the limit), `MYang` (Yang's form of the Ż coefficients), `MZdotDefs` / `MZdotId`
-   (Lean's limit satisfies Yang's definition of Z at every program, zero pivots included), `MlpTExec` (the T-step
-   program is T executed SGD steps));
-   `Degenerate/` (round 3: no nondegeneracy hypotheses: `Defs` (`empPivot`, `RankStableG`, `MomentFree`), `Chol`
-   (continuity of `cholRec` with zero pivots), `Cvp` (convergence of the parameters and the NETSOR⊤+ master theorem
-   under rank stability), `GS` (Gram-Schmidt for a positive semidefinite form, zero pivots allowed), `Exact` /
-   `Rank` (moment-free programs: a zero limit pivot is an exact linear relation at every width), `RankAny` (rank
-   and zero stability for any continuous vectors: every executed row is a limit row), `Bridge` (general NETSOR⊤ is
-   the moment-free case of NETSOR⊤+), `Special` (no transposes), `Transpose` (class FwdThenBwd),
-   `Kernel` (Yang's kernel with zero pivots), `FrozenDefs` / `FrozenStab` / `Frozen` (NETSOR⊤+ with mean-square stable
-   nonlinearities, no rank hypothesis, via the frozen-moment program), `FrozenRows` / `FrozenClose` (row functionals
-   of a frozen program: LLN, and closeness of an executed program to it), `FrozenMlp` / `FrozenMlpLimit` (the MLP
-   training programs without pivot hypotheses))). -/
-import Mathlib.MeasureTheory.Integral.Bochner.Basic
+/- Tensor Programs claims. General/X proves exact resampling for measurable input maps;
+   RowWise, Reuse and FwdThenBwd identify the finite-width laws. Resampling/Master gives the
+   NETSOR⊤+ limit. Degenerate handles moment-free programs, UsedOnceMaster fresh matrices.
+   Kernel and Stein identify covariances and Ż coefficients. Training applies the limits to updates. -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Generated.Programs
 import TensorEngine.Proofs.Programs.Degenerate.FrozenMlpLimit
 import TensorEngine.Proofs.Programs.Degenerate.RankAny
 import TensorEngine.Proofs.Programs.Degenerate.Transpose
-import TensorEngine.Proofs.Programs.Examples
 import TensorEngine.Proofs.Programs.General.Example
 import TensorEngine.Proofs.Programs.General.X.MYang
 import TensorEngine.Proofs.Programs.General.X.MZdotId
-import TensorEngine.Proofs.Programs.K4
+import TensorEngine.Proofs.Programs.UsedOnceMaster
+import TensorEngine.Proofs.Programs.General.X.FwdThenBwd
 import TensorEngine.Proofs.Programs.Training.AdamMoveLimit
 import TensorEngine.Proofs.Programs.Training.AdamStep
 import TensorEngine.Proofs.Programs.Training.Claims
@@ -102,7 +63,7 @@ theorem netsor_used_once_from_reuse_identity_holds : netsor_used_once_from_reuse
   refine ⟨fun mat k hinj => ⟨fun n => Programs.progLaw_map_gvars mat σ hφc n k hinj,
     Programs.limStage_used_once mat σ φ hφ k hinj,
     fun ψ L p hψ => Programs.integral_limStage_used_once mat σ φ hφ k hinj hψ⟩,
-    fun k ψ L p hψ ε hε => Programs.netsor_master_of_reuse σ φ hφ k ψ L p hψ ε hε⟩
+    fun k ψ L p hψ ε hε => Limits.netsor_master σ φ hφ k ψ L p hψ ε hε⟩
 
 theorem netsor_general_resample_law_identity_holds : netsor_general_resample_law_identity := by
   intro M mat tr σ φ hφ n k
@@ -115,8 +76,7 @@ theorem netsor_general_master_theorem_identity_holds : netsor_general_master_the
 theorem netsor_general_special_cases_identity_holds : netsor_general_special_cases_identity := by
   intro M mat σ φ hφ
   exact ⟨fun K => ⟨fun n => Programs.gvarsT_false mat σ φ n K, fun ξ => Programs.zG_false_free mat σ φ hφ K le_rfl ξ⟩,
-    fun tr K hFB ξ => (congrFun (Programs.zG_eq_genX mat tr σ φ K) ξ).trans
-      (congrFun (Programs.zG_eq_phiT mat tr σ φ hφ hFB K le_rfl) ξ)⟩
+    fun tr K hFB ξ => congrFun (Programs.zG_eq_phiT mat tr σ φ hφ hFB K le_rfl) ξ⟩
 
 theorem netsor_hypotheses_satisfiable_identity_holds : netsor_hypotheses_satisfiable_identity :=
   ⟨fun σ φ h0 h1 hσ0 hσ1 => Programs.nonDegenerateG_example σ φ h0 h1 hσ0 hσ1,

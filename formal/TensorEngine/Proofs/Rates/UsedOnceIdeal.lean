@@ -1,4 +1,5 @@
-import TensorEngine.Proofs.Programs.K4
+import TensorEngine.Proofs.Programs.Plumbing
+import TensorEngine.Proofs.Programs.UsedOnce
 import TensorEngine.Proofs.Rates.Gaussian
 import TensorEngine.Proofs.Rates.UsedOnceDefs
 

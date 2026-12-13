@@ -1,7 +1,6 @@
 /- NETSOR⊤+ (programs with scalar moments), part (II): every coordinate of the row map is pseudo-Lipschitz in
    (parameters, row), uniformly for parameters near any θ₀ (`locPL_stGM`); the moments enter the inputs through the
-   parameters, so the nonlinearities must be jointly pseudo-Lipschitz in (moments, row) (`JointPL`). (Copy of
-   `General/RowLoc.lean` for parameter arrays with a moment slot.) -/
+   parameters, so the nonlinearities must be jointly pseudo-Lipschitz in (moments, row) (`JointPL`). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.General.RowLoc
 import TensorEngine.Proofs.Programs.General.X.MMom

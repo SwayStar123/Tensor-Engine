@@ -85,10 +85,10 @@ theorem netsor_general_modes.{u} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ :
     measurable_gvarsT (mat := mat) (tr := tr) (σ := σ) (measurable_phi hφ) (n := n) K
   refine D.modes_of_estimates (plTests_testClass _) tendsto_id ?_
     (integrable_row (mat := mat) (tr := tr) (σ := σ) hφ) ?_ ?_
-  · refine ⟨hrow, (continuous_zG mat tr σ φ hφ (thetaStarG mat tr σ φ K K)).measurable, ?_,
+  · refine ⟨hrow, (GenX.continuous_zGM mat tr σ (jointPL_phiMF φ hφ) (thetaStarG mat tr σ φ K K)).measurable, ?_,
       fun n => gvarsT_exchangeable mat tr σ φ (measurable_phi hφ) n K⟩
     rintro f ⟨L, p, hf⟩
-    obtain ⟨_, _, hz⟩ := (locPL_comp_zG mat tr σ φ hφ (thetaStarG mat tr σ φ K K) hf).pl_at
+    obtain ⟨_, _, hz⟩ := (GenX.locPL_comp_zGM mat tr σ (phiMF φ) (jointPL_phiMF φ hφ) (thetaStarG mat tr σ φ K K) hf).pl_at
     exact integrable_stdPi_of_growth hz.continuous.aestronglyMeasurable hz.growth
   · rintro f ⟨L, p, hf⟩
     exact (master_lr (mat := mat) (tr := tr) (σ := σ) hφ hf).2
