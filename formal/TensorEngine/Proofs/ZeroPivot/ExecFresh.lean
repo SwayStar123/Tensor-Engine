@@ -157,9 +157,20 @@ lemma resGen_count_ae (hX : Meas X) {k : ℕ} (β : (Fin n → Fin k → ℝ) �
     refine MeasurableSet.imp ?_ ?_
     · exact (measurableSet_singleton (0 : ℝ)).compl.preimage (measurable_gsNrm_of mat tr X hX hG)
     · exact measurableSet_le (measurable_card_agree hR fun i => (hβ i).comp hG) measurable_const
-  rw [weightLaw_eq_snocCol, ae_map_iff (measurable_snocCol n k).aemeasurable hset,
-    Measure.ae_prod_iff_ae_ae (hset.preimage (measurable_snocCol n k))]
-  refine Filter.Eventually.of_forall fun E' => ?_
-  sorry
+  rw [weightLaw_eq_snocCol, ae_map_iff (measurable_snocCol n k).aemeasurable hset]
+  refine (Measure.ae_prod_iff_ae_ae (hset.preimage (measurable_snocCol n k))).2
+    (Filter.Eventually.of_forall fun E' => ?_)
+  by_cases hs : gsNrm (cls mat tr) (xin X (resGen mat tr X k E')) k = 0
+  · refine Filter.Eventually.of_forall fun e hne => ?_
+    simp only [initCol_snocCol] at hne
+    exact absurd hs hne
+  · have hL : cholRec (cls mat tr) (empGram X (resGen mat tr X k E')) k k ≠ 0 := by
+      rw [← (gs_chol (cls mat tr) (xin X (resGen mat tr X k E')) k).2]
+      exact hs
+    filter_upwards [fresh_count mat tr X (resGen mat tr X k E') (oppClass mat tr k)
+      (newCoord mat tr X (resGen mat tr X k E') (colOf (ansS mat tr X k E')))
+      (β (resGen mat tr X k E')) hL] with e he _
+    simp only [resGen_last_eq, initCol_snocCol, hs, if_false, lastCol]
+    exact he
 
 end TensorEngine.BorelFeedback
