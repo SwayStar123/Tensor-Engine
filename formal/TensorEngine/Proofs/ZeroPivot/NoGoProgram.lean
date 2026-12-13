@@ -174,12 +174,51 @@ lemma nogo_pivot (hc : c < 2) (hg0 : ∀ u t₁, g u 0 t₁ = 0) :
       exact Programs.Measurable.isProbabilityMeasure_limLaw (fun _ => measurable_const) 1
     obtain ⟨h1, -⟩ := nogo_retained_empty (c := c) (g := g) (b := 1) (by omega) rfl 1 (nogo c g).freeze
       ((nogo c g).pop 1).law
-    simp [Program.pivot, qStar, Programs.Measurable.resStar, Program.same, h1, Programs.inp,
+    simp [Program.pivot, qStar, Programs.Measurable.resStar, h1, Programs.inp,
       nogo_freeze_early (c := c) (g := g) (show 1 < 2 by omega)]
   · obtain ⟨h1, -⟩ := nogo_retained_empty (c := c) (g := g) (b := 2) le_rfl rfl 1 (nogo c g).freeze
       ((nogo c g).pop 2).law
     simp [Program.pivot, qStar, Programs.Measurable.resStar, h1, Programs.inp,
       nogo_freeze_two hc hg0]
+
+lemma nogo_integrands (hc : c < 2)
+    (hH : H1 ((nogo c g).pop 2).law ((nogo c g).pop 2).θ ((nogo c g).inputTest 2)) :
+    (nogo c g).integrands 3 fun k F => H1 ((nogo c g).pop k).law ((nogo c g).pop k).θ F := by
+  refine ⟨fun k hk => ?_, fun j => ?_⟩
+  · by_cases h2 : 2 ≤ k
+    · obtain rfl : k = 2 := by omega
+      exact hH
+    · rw [show (nogo c g).inputTest k = fun _ => 1 from
+        funext fun x => nogo_input_early (by omega) _ _]
+      exact h1_const _ _ _
+  · fin_cases j
+    · change H1 ((nogo c g).pop 2).law ((nogo c g).pop 2).θ (fun x : Row 2 × Row 2 => eg x.1 c)
+      exact h1_parameterFree (measurable_eg 2 c) (polyBounded_eg c) _ _
+    · change H1 ((nogo c g).pop 2).law ((nogo c g).pop 2).θ
+        (fun x : Row 2 × Row 2 => independentMoment (eg x.1 c))
+      exact h1_parameterFree (code_borel.comp (measurable_eg 2 c)) ⟨1, 0, fun u => by
+        have h := code_bounded (eg u c)
+        simpa only [pow_zero, mul_one, abs_of_nonneg h.1] using h.2⟩ _ _
+
+/-- The program whose third input is identically zero: the frozen comparison program. -/
+abbrev nogoZero : Program 3 2 := nogo 0 fun _ _ _ => 0
+
+lemma nogoZero_constantHyp : ConstantHyp nogoZero 3 := by
+  have hs := nogo_standing (c := 0) (g := fun _ _ _ => 0) (by omega) measurable_const fun _ _ => rfl
+  refine ⟨hs, nogo_integrands (by omega) ?_, fun k hk hz => ?_⟩
+  · rw [show nogoZero.inputTest 2 = fun _ => 0 from
+      funext fun x => nogo_input le_rfl _ _]
+    exact h1_const _ _ _
+  · obtain ⟨h0, h1, h2⟩ := nogo_pivot (c := 0) (g := fun _ _ _ => 0) (by omega) fun _ _ => rfl
+    have hk2 : k = 2 := by
+      interval_cases k
+      · exact absurd (h0.symm.trans hz) one_ne_zero
+      · exact absurd (h1.symm.trans hz) one_ne_zero
+      · rfl
+    subst hk2
+    refine ⟨1, one_pos, ∅, MeasurableSet.empty, measure_empty, fun u _ t _ => ?_⟩
+    rw [nogo_same_two, Finset.sum_empty]
+    exact nogo_input le_rfl _ _
 
 /-- A parameter-dominated Borel function is `H1` at a parameter where the dominating coordinate vanishes. -/
 lemma h1_of_bound_coord {d l : ℕ} (ν : Measure (Row d)) [IsProbabilityMeasure ν] (θ : Row l) (i : Fin l)
