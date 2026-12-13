@@ -118,4 +118,38 @@ lemma rate_of_testRate (hT : ∀ F : Row K × Row L → ℝ, H1 (P.pop K).law (P
   intro W hW
   exact ⟨trivial, by simpa [Program.stat, Program.center] using hW⟩
 
+/-- The first failure of exactness at a zero pivot is a superpolynomially rare event. -/
+theorem failRate (h : Standing P K)
+    (hT : ∀ F : Row K × Row L → ℝ, H1 (P.pop K).law (P.pop K).θ F → TestRate P (fun _ => Set.univ) F)
+    {k : ℕ} (hk : k < K) (hz : P.pivot k = 0) :
+    FastRate fun n => matsLaw M n (P.run n K ⁻¹'
+      {G | ¬ P.ExactAt G k ∧ ∀ r < k, P.pivot r = 0 → P.ExactAt G r}) := by
+  classical
+  set S := P.same k with hSdef
+  have hSK : ∀ a ∈ S, a < K ∧ 0 < P.pivot a := fun a ha =>
+    ⟨((mem_same_iff h hk).1 ha).1.trans hk, ((mem_same_iff h hk).1 ha).2.2⟩
+  obtain ⟨lam, hlam, hpd'⟩ := pop_gram_lower h hSK
+  have hpd : ∀ v : ℕ → ℝ, lam * ∑ a ∈ S, v a ^ 2 ≤ ∑ a ∈ S, ∑ b ∈ S, v a * v b * popGramEntry P K a b :=
+    fun v => by rw [← integral_combo_sq h]; exact hpd' v
+  set M₄ : ℝ := (∫ u, normFour S u ∂(P.pop K).law) + 1 with hM₄
+  have hM4 : 0 < M₄ := by
+    have := integral_nonneg (μ := (P.pop K).law) fun u => (sq_nonneg _ : 0 ≤ normFour S u)
+    linarith
+  set εf : ℝ := min (1 / 2) (lam ^ 2 / (4 * M₄)) with hεf
+  have hεf0 : 0 < εf := lt_min (by norm_num) (by positivity)
+  set εG : ℝ := lam / (2 * ((S.card : ℝ) + 1)) with hεG
+  have hεG0 : 0 < εG := by positivity
+  have hεG' : S.card ≠ 0 → εG ≤ lam / (2 * S.card) := fun hc => by
+    have : (0 : ℝ) < S.card := by exact_mod_cast Nat.pos_of_ne_zero hc
+    exact div_le_div_of_nonneg_left hlam.le (by positivity) (by linarith)
+  have r1 := rate_of_testRate hT (measurable_violation P k K) (polyBounded_violation P k) hεf0
+  have r2 : ∀ p ∈ S ×ˢ S, FastRate fun n => matsLaw M n
+      {W | εG ≤ |avg (fun i => eg (P.run n K W i) p.1 * eg (P.run n K W i) p.2) - popGramEntry P K p.1 p.2|} :=
+    fun p _ => rate_of_testRate hT (measurable_eg_mul K p.1 p.2) (polyBounded_eg_mul p.1 p.2) hεG0
+  have r3 := rate_of_testRate hT (measurable_normFour S K) (polyBounded_normFour S) one_pos
+  have hbelow := FastRate.below (2 * k + 1)
+  refine FastRate.mono (fun n hn1 => ?_)
+    (((r1.add (FastRate.finset_sum (S ×ˢ S) r2)).add r3).add hbelow)
+  sorry
+
 end TensorEngine.BorelFeedback
