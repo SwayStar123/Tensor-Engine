@@ -600,11 +600,13 @@ theorem certified_maximal (c : Cert) (k : ℕ) {step : Step} (hk : c.lp.steps[k]
   have hb := hmax.2 _ (List.idxOf_lt_length_of_mem hm) y feasible hfix
   simpa only [List.getElem_idxOf] using! hb
 
-/-- An average the core decides from both sides has its values' exact scale (`Overlap.averageAt`: its values' scale from
-    above and below), whatever its replay attains: the exact scale of its values' operand. -/
+/-- An average read from both sides (`Overlap.averageAt`: its values' scale from above and below, an anchored one with
+    its lookup part carrying the sum's scale at x*) has its values' exact scale, whatever its replay attains: the exact
+    scale of its values' operand, with the premises the anchor adds. -/
 theorem exactOf_average (c : Cert) (known : List (String × Exact)) (j : Nat) (g : GOp) (hp : g.passes = none)
-    (ha : c.coreAverage j = some true) (hs : g.split = false) (hz : (g.node c).zero = false) :
-    exactOf c known j g = (g.ins[1]?).elim (pure Option.none) (exactInput known) := by
-  simp [exactOf, hp, ha, hs, hz]
+    {ps : List String} (ha : c.averageBoth known j = some ps) (hs : g.split = false) (hz : (g.node c).zero = false)
+    {v : String} (hv : g.ins[1]? = some v) :
+    exactOf c known j g = (do let o ← exactInput known v; pure (o.map fun (fs, q) => (fs, (q ++ ps).eraseDups))) := by
+  simp [exactOf, hp, ha, hs, hz, hv]
 
 end TensorEngine.Core.Cert

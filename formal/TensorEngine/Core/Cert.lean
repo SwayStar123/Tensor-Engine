@@ -210,13 +210,35 @@ def choices : List (List Exp) → List (List Exp)
   | [] => [[]]
   | xs :: rest => xs.flatMap fun x => (choices rest).map (x :: ·)
 
+/-- The width exponent of form `x` at x*. -/
+def Cert.formAt (c : Cert) (x : Exp) : Rat := ((termRow c.axis x []).map fun r => Solver.eval r.form c.lp.at - r.bound).getD 0
+
+/-- The largest exponent among forms `xs` at x*: the scale they bound. -/
+def Cert.scaleAt (c : Cert) (xs : List Exp) : Option Rat :=
+  match xs.map c.formAt with
+  | [] => Option.none
+  | y :: ys => some (ys.foldl (fun m x => if x > m then x else m) y)
+
+/-- Op `j`'s average read from both sides (`some`: with the premises it rests on): the core decides it so
+    (`Overlap.averageAt`), and an anchored one only where its lookup-built addend carries its sum's exact scale at x*,
+    so the lookup part's share of the sum's variance is Theta(1). -/
+def Cert.averageBoth (c : Cert) (known : List (String × Exact)) (j : Nat) : Option (List String) :=
+  match c.averages.getD j none with
+  | some ⟨true, none⟩ => some []
+  | some ⟨true, some (e, s)⟩ => match exactInput known e, exactInput known s with
+    | .ok (some (fe, pe)), .ok (some (fs, ps)) => match c.scaleAt fs, c.scaleAt fe with
+      | some x, some y => if x ≤ y then some (pe ++ ps) else none
+      | _, _ => none
+    | _, _ => none
+  | _ => none
+
 /-- When all operands have exact scales, each choice of their forms and the evidence needed to substitute them. -/
 def inputExacts (known : List (String × Exact)) (g : GOp) : Checked (Option (List (List Exp) × List String)) := do
   let some inputs := (← g.ins.mapM (exactInput known)).mapM id | return Option.none
   pure (some (choices (inputs.map (·.1)), (inputs.flatMap (·.2)).eraseDups))
 
 /-- The exact-input reruns must themselves be attained, never just a divisor assumption. One form at every choice
-    of an op that adds nothing; an average the core decides from both sides (`Cert.coreAverage`), its values' scale; or
+    of an op that adds nothing; an average read from both sides (`Cert.averageBoth`), its values' scale; or
     a sum of uncorrelated addends (`Cert.uncorrelatedSum`), whose square is its terms' squares summed, so its scale is
     their largest (each term grows with its input, so a choice below the true one adds no larger term). -/
 def exactOf (c : Cert) (known : List (String × Exact)) (j : Nat) (g : GOp) : Exact := do
@@ -225,8 +247,10 @@ def exactOf (c : Cert) (known : List (String × Exact)) (j : Nat) (g : GOp) : Ex
     if !g.zero && !g.split then
       return ← (g.ins[i]?).elim (pure Option.none) (exactInput known)
   -- an average decided from both sides has its values' scale (`Overlap.averageAt`): the values' exact scale, no replay
-  if c.coreAverage j == some true && !g.split && !(g.node c).zero then
-    return ← (g.ins[1]?).elim (pure Option.none) (exactInput known)
+  if let some ps := c.averageBoth known j then
+    if !g.split && !(g.node c).zero then
+      let some v := g.ins[1]? | return Option.none
+      return (← exactInput known v).map fun (fs, q) => (fs, (q ++ ps).eraseDups)
   let some (choices, ps) ← inputExacts known g | return Option.none
   if g.split || (g.node c).zero then return Option.none
   let some k := (recipeCalls c "F" j "forward").head? |
@@ -400,8 +424,7 @@ def regimeAssessment (c : Cert) (ex : List (String × Exact)) (ss : Scales) (g :
     | .ok (some ([], _)) => { rows := [.error (.other s!"{what}: no exact form")] }
     -- a lower bound on the scale: its largest form at x* (each form is one; the checker's point picks the row)
     | .ok (some (xs, ps)) =>
-      let valueAt := fun (x : Exp) => ((termRow c.axis x []).map fun r => Solver.eval r.form c.lp.at - r.bound).getD 0
-      let x := xs.foldl (fun m x => if valueAt x > valueAt m then x else m) (xs.headD Exp.one)
+      let x := xs.foldl (fun m x => if c.formAt x > c.formAt m then x else m) (xs.headD Exp.one)
       match nondegenerateRow c r x with
       | some row => { rows := [.ok (what, row)], assumed := ps }
       | none => { rows := [.error (.other s!"{what} is not along {c.axis}")] }

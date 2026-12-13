@@ -12,12 +12,17 @@
 
    An average of softmax rows over m = Theta(1) keys per query (`averages`): the structural shape is proved
    (`averages_sound`, `lookupBuilt_sound`): softmax-row weights, three counts the first of size one, values a map of a fresh draw that neither the
-   weights nor the map's input read, and for both sides a lookup or sum of lookups behind that input. Not proved: the
-   Gram law, E_{W_v}|out|^2 = sigma_v^2 p^T G p with G = sum_k s_k B_k + O(n^-1/2), and the upper side's convex bound
-   |out_e| <= max_j |v_je|; the Gram bound p^T G p >= 1/m for p >= 0, sum p = 1 is `Orthogonal.convex_gram_lower`. -/
+   weights nor the map's input read, and for both sides a lookup-built input: a lookup or sum of lookups, or a sum of
+   one (`SumsTo`) and other addends, each of which flips alone under draws the lookup part does not read (`Sliced`,
+   `Independent`), behind a norm over the map's coordinates or not. Not proved: the Gram law, E_{W_v}|out|^2 =
+   sigma_v^2 p^T G p with G = sum_k s_k B_k + R + O(n^-1/2), R PSD, the vanishing cross moments' concentration, the
+   norm's rescale being Theta(1), the anchor's scale tie (`Cert.averageBoth`) and the upper side's convex bound
+   |out_e| <= max_j |v_je|; the Gram bound p^T G p >= (sum s_k) c^2 / m for p >= 0, sum p >= c is
+   `Orthogonal.convex_gram_lower`. -/
 import Mathlib.Logic.Relation
 import TensorEngine.Core.Overlap
 import TensorEngine.Proofs.Core.Dependence
+import TensorEngine.Proofs.Core.Slices
 
 namespace TensorEngine.Core.Overlap
 
@@ -263,45 +268,114 @@ theorem decide_sound {j : Nat} {d : Decision} (h : (decide ops cs)[j]? = some (s
   cases he
   exact ⟨o, s, ho, hs, rfl, rfl, rfl⟩
 
-/-- A lookup-built input is a lookup or sum of lookups (`lookupsAt_sound`), behind a norm over the map's coordinates
-    or not. -/
-theorem lookupBuilt_sound {a : Analysis} {m : MapAt} {h : String} (hb : lookupBuilt a ops cs m h = true) :
-    (∃ ls, lookupsAt a ops cs h = some ls) ∨
-    ∃ n x ls, normBehind ops cs h = some n ∧ sameAxes n.axes m.axes = true ∧ n.op.node.ins[0]? = some x ∧
-      lookupsAt a ops cs x = some ls := by
+/-- `t` is the sum `e + os`: `e` an addend of the sum tree `t`, `os` the leaves of the other branches. -/
+inductive SumsTo (ops : List Op) (cs : List Carry) : String → String → List String → Prop
+  | self {t : String} : SumsTo ops cs t t []
+  | add {t x e : String} {o : Op} {rs : List Role} {i k : Nat} {os : List String} :
+      behind ops cs t = some (o, rs) → rs ≠ [] → (∀ r ∈ rs, r = Role.sum) → o.node.ins[i]? = some x →
+      SumsTo ops cs x e os →
+      SumsTo ops cs t e (os ++ (o.node.ins.eraseIdx i).flatMap (addends ops cs k))
+
+/-- A tensor accepted as built from a lookup is a lookup-built addend `e` of it, and the sum `e` joins `os` to. -/
+theorem builtParts_sound {a : Analysis} : ∀ (n : Nat) {t e : String} {os : List String},
+    builtParts a ops cs n t = some (e, os) → (∃ ls, lookupsAt a ops cs e = some ls) ∧ SumsTo ops cs t e os
+  | 0, t, e, os, h => by simp [builtParts] at h
+  | n + 1, t, e, os, h => by
+    unfold builtParts at h
+    split at h
+    · rename_i hl
+      cases h
+      exact ⟨Option.isSome_iff_exists.mp hl, .self⟩
+    · split at h
+      · rename_i o rs hb
+        split at h
+        · cases h
+        · rename_i hc
+          have hc : rs.isEmpty = false ∧ (rs.all (· == Role.sum)) = true := by
+            revert hc
+            cases rs.isEmpty <;> cases rs.all (· == Role.sum) <;> simp
+          obtain ⟨i, -, hi⟩ := List.exists_of_findSome?_eq_some h
+          obtain ⟨x, hx, hm⟩ := Option.bind_eq_some_iff.mp hi
+          obtain ⟨⟨e', os'⟩, hp, he⟩ := Option.map_eq_some_iff.mp hm
+          simp only [Prod.mk.injEq] at he
+          obtain ⟨rfl, rfl⟩ := he
+          obtain ⟨hl, hs⟩ := builtParts_sound n hp
+          exact ⟨hl, .add hb (by simpa using hc.1) (fun r hr => by simpa using List.all_eq_true.mp hc.2 r hr) hx hs⟩
+      · cases h
+
+/-- A lookup-built input (`lookupBuilt`): a lookup-built addend `e` of the sum `s` that is the input, or the input of the
+    norm over the map's coordinates; `none` where `s` is `e` alone, else every other addend of `s` is a slice of draws
+    `e` is independent of (`apart`), and the decision names `e` and `s`. -/
+theorem lookupBuilt_sound {a : Analysis} {fs : Slices.Facts} {m : MapAt} {h : String} {anc : Option (String × String)}
+    (hb : lookupBuilt a fs ops cs m h = some anc) :
+    ∃ s e os, ((normBehind ops cs h = none ∧ s = h) ∨
+        ∃ n, normBehind ops cs h = some n ∧ sameAxes n.axes m.axes = true ∧ n.op.node.ins[0]? = some s) ∧
+      (∃ ls, lookupsAt a ops cs e = some ls) ∧ SumsTo ops cs s e os ∧
+      ((os = [] ∧ anc = none) ∨ (anc = some (e, s) ∧ os ≠ [] ∧ ∀ r ∈ os, apart a fs e r = true)) := by
   unfold lookupBuilt at hb
+  dsimp only at hb
+  obtain ⟨s, hs, hb⟩ := Option.bind_eq_some_iff.mp hb
+  obtain ⟨⟨e, os⟩, hp, hb⟩ := Option.bind_eq_some_iff.mp hb
+  obtain ⟨hl, hsum⟩ := builtParts_sound _ hp
+  have hsrc : (normBehind ops cs h = none ∧ s = h) ∨
+      ∃ n, normBehind ops cs h = some n ∧ sameAxes n.axes m.axes = true ∧ n.op.node.ins[0]? = some s := by
+    revert hs
+    cases hn : normBehind ops cs h with
+    | none => intro hs; exact .inl ⟨rfl, (Option.some.inj hs).symm⟩
+    | some n =>
+      intro hs
+      dsimp only at hs
+      split at hs
+      · rename_i hax
+        exact .inr ⟨n, rfl, hax, hs⟩
+      · cases hs
+  refine ⟨s, e, os, hsrc, hl, hsum, ?_⟩
   split at hb
-  · rename_i n hn
-    simp only [Bool.and_eq_true, Option.isSome_iff_exists] at hb
-    obtain ⟨hs, ls, hls⟩ := hb
-    obtain ⟨x, hx, hl⟩ := Option.bind_eq_some_iff.mp hls
-    exact .inr ⟨n, x, ls, hn, hs, hx, hl⟩
-  · exact .inl (Option.isSome_iff_exists.mp hb)
+  · rename_i he
+    cases hb
+    exact .inl ⟨by simpa using he, rfl⟩
+  · split at hb
+    · rename_i he hall
+      cases hb
+      exact .inr ⟨rfl, by simpa using he, fun r hr => by simpa using List.all_eq_true.mp hall r hr⟩
+    · cases hb
+
+/-- An addend `apart` accepts is a slice of draws that `e` is independent of: flipping them negates it and fixes `e`. -/
+theorem apart_sound {ns : List Node} {e r : String}
+    (h : apart (analyse ns cs) (Slices.facts ns cs (analyse ns cs)) e r = true) :
+    ∃ k ps b, Slices.Sliced.{u, v} ns cs r k ps b ∧ ps ≠ [] ∧ ∀ p ∈ ps, Independent.{u, v} ns cs
+      { ins := [e], out := e, param := none, draw := false, zero := false, psum := false, stream := none } p := by
+  unfold apart at h
+  obtain ⟨⟨k, ps, b⟩, hm, hq⟩ := List.any_eq_true.mp h
+  simp only [Bool.and_eq_true, Bool.not_eq_true'] at hq
+  exact ⟨k, ps, b, Slices.facts_sound hm, by simpa using hq.1, fun p hp => fresh_independent (List.all_eq_true.mp hq.2 p hp)⟩
 
 /-- An average's values' scale is decided at a softmax-row average over a width-free keys-per-query count whose values are a map
-    of a draw that neither the weights nor the map's input read; `true` (both sides) at a lookup-built input. -/
-theorem averageAt_sound {a : Analysis} {e : Bool} (ha : a = analyse (ops.map (·.node)) cs)
-    (h : averageAt a ops cs o = some e) :
+    of a draw that neither the weights nor the map's input read; `both` at a lookup-built input. -/
+theorem averageAt_sound {a : Analysis} {fs : Slices.Facts} {r : Average} (ha : a = analyse (ops.map (·.node)) cs)
+    (h : averageAt a fs ops cs o = some r) :
     o.data.roles = [some Role.weights, some Role.values] ∧ o.data.sizes.length = 3 ∧ o.data.sizes[0]? = some Exp.one ∧
-    ∃ (w r v : String) (m : MapAt) (p h0 : String), o.node.ins[0]? = some w ∧ rowsBehind ops cs w = some r ∧ o.node.ins[1]? = some v ∧
+    ∃ (w rw v : String) (m : MapAt) (p h0 : String), o.node.ins[0]? = some w ∧ rowsBehind ops cs w = some rw ∧ o.node.ins[1]? = some v ∧
       mapBehind ops cs v = some m ∧ m.op.node.param = some p ∧ m.op.node.ins[0]? = some h0 ∧
       Independent.{u, v} (ops.map (·.node)) cs m.op.node p ∧
       Independent.{u, v} (ops.map (·.node)) cs { o.node with ins := [w] } p ∧
-      lookupBuilt a ops cs m h0 = e := by
-  subst ha
+      (lookupBuilt a fs ops cs m h0).isSome = r.both ∧ (lookupBuilt a fs ops cs m h0).bind id = r.anchor := by
   simp only [averageAt, bind, Option.bind_eq_some_iff] at h
-  obtain ⟨w, hw, v, hv, r, hr, m, hm, p, hp, h0, hh, hc⟩ := h
+  obtain ⟨w, hw, v, hv, rw, hr, m, hm, p, hp, h0, hh, hc⟩ := h
   split at hc
   · rename_i hcond
-    cases hc
-    simp only [Bool.and_eq_true, beq_iff_eq, List.all_eq_true, Bool.not_eq_true'] at hcond
+    simp only [Bool.and_eq_true, beq_iff_eq] at hcond
     obtain ⟨⟨⟨⟨hroles, hlen⟩, hsz⟩, hf1⟩, hf2⟩ := hcond
-    exact ⟨hroles, hlen, hsz, w, r, v, m, p, h0, hw, hr, hv, hm, hp, hh, fresh_independent hf1, fresh_independent hf2, rfl⟩
+    refine ⟨hroles, hlen, hsz, w, rw, v, m, p, h0, hw, hr, hv, hm, hp, hh,
+      by rw [ha] at hf1; exact fresh_independent hf1, by rw [ha] at hf2; exact fresh_independent hf2, ?_⟩
+    cases hc
+    cases lookupBuilt a fs ops cs m h0 <;> simp
   · cases hc
 
 /-- A decided op is an average `averageAt_sound` describes. -/
-theorem averages_sound {j : Nat} {e : Bool} (h : (averages ops cs)[j]? = some (some e)) :
-    ∃ o, ops[j]? = some o ∧ averageAt (analyse (ops.map (·.node)) cs) ops cs o = some e := by
+theorem averages_sound {j : Nat} {r : Average} (h : (averages ops cs)[j]? = some (some r)) :
+    ∃ o, ops[j]? = some o ∧ averageAt (analyse (ops.map (·.node)) cs)
+      (Slices.facts (ops.map (·.node)) cs (analyse (ops.map (·.node)) cs)) ops cs o = some r := by
   simp only [averages, List.getElem?_map] at h
   obtain ⟨o, ho, h⟩ := Option.map_eq_some_iff.mp h
   exact ⟨o, ho, h⟩

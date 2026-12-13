@@ -95,7 +95,8 @@ structure Cert where
   exact : List Bool := []                 -- per op, whether that reading also bounds them from below
   uncorr : List Bool := []                -- per op, whether its inputs are pairwise uncorrelated at init
   overlaps : List (Option Overlap.Decision) := []  -- per op, the score-value overlap the core reads (`Overlap.decide`)
-  averages : List (Option Bool) := []    -- per op, an average's values' scale over width-free keys per query (`Overlap.averages`)
+  averages : List (Option Overlap.Average) := []  -- per op, an average's values' scale over width-free keys per query (`Overlap.averages`)
+  scaled : List Bool := []               -- per op, whether its average's anchored addend carries its sum's scale at x* (`Cert.averageBoth`)
   freeCounts : List Bool := []            -- per op, whether all of an average's counts are width-free (`Overlap.freeCounts`)
   product : List Bool := []               -- per op, whether the core decides its contraction product law (`Product.decide`)
   updated : List (String × List String) := []  -- parameter and attained gradient path premises
@@ -237,9 +238,10 @@ def GOp.overlapOp (g : GOp) (c : Cert) : Overlap.Op := ⟨g.node c, { g.overlap 
 /-- Op `j`'s score-value overlap, where the core decides it (`Core/Overlap.lean`). -/
 def Cert.coreOverlap (c : Cert) (j : Nat) : Option Overlap.Decision := (c.overlaps.getD j none)
 
-/-- Op `j`'s average over width-free keys per query, where the core decides its values' scale: both sides (`some true`) or
-    from above only. -/
-def Cert.coreAverage (c : Cert) (j : Nat) : Option Bool := c.averages.getD j none
+/-- Op `j`'s average over width-free keys per query, where the core decides its values' scale: both sides (`some true`;
+    an anchored one only where `scaled`) or from above only. -/
+def Cert.coreAverage (c : Cert) (j : Nat) : Option Bool :=
+  (c.averages.getD j none).map fun a => a.both && (a.anchor.isNone || c.scaled.getD j false)
 
 /-- Op `j`'s CLT reading bounds its sums from above only: a block of terms may cancel inside. So does a fixed-count
     average whose values are not a lookup's map. -/

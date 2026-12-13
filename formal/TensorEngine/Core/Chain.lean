@@ -20,12 +20,19 @@ def report (s : Solved) : List String :=
   let solve := if s.steps.any (·.2.isNone) then solvePremises s.cert rs else []
   s.lines (covered s.cert rs) (readsOf s.cert rs solve)
 
+/-- Per op, whether its average is read from both sides given the exact scales (`Cert.averageBoth`), the ones an anchored
+    average rests on found before any replay reads it. -/
+def scaledAverages (c : Cert) : List Bool :=
+  let ex := exacts c
+  (List.range c.ops.length).map fun j => (c.averageBoth ex j).isSome
+
 /-- One request for a derivation. Both directions separate consecutive solves with a `solve` line. -/
 def answer (text : String) (whatIf : List String := []) : Except String String := do
   if let some f := whatIf.find? fun f => f.isEmpty || refusedFamilies.contains f then
     throw s!"cert-whatif: no what-if accepts family '{f}'"
   let cs ← (text.splitOn "\nsolve\n").mapM fun block => do
     let c := { (← parse block) with whatIf }
+    let c := { c with scaled := scaledAverages c }
     pure { c with updated := attainedUpdates c }
   return "\nsolve\n".intercalate ((chain cs).map fun s => "\n".intercalate (report s))
 

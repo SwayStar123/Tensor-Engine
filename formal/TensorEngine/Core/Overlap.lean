@@ -25,8 +25,10 @@
    (normed over the map's coordinates), has G = sum_k s_k B_k + O(n^-1/2), B_k the indicator of equal ids, s_k >= 0,
    sum s_k = 1, so p^T G p >= sum_k s_k / m = 1/m (the lower side, `Proofs/Core/Overlap.lean`'s `convex_gram_lower`
    for the inequality). The Gram law is trusted like the others. Any other h gives the upper side only. The position
-   premise is discharged only where all three counts are width-free (`freeCounts`). -/
-import TensorEngine.Core.Dependence
+   premise is discharged only where all three counts are width-free (`freeCounts`).
+   An h that is (normed) a lookup-built addend plus addends flipping alone under draws it does not read is also read from
+   below (G = G_e + G_r + C + C^T, G_r PSD, E C = 0); trusted: C's concentration, the norm's rescale, the anchor's scale tie (`Cert.averageBoth`). -/
+import TensorEngine.Core.Slices
 import TensorEngine.Rules.Exp
 
 namespace TensorEngine.Core.Overlap
@@ -226,17 +228,54 @@ def decide (ops : List Op) (cs : List Carry) : List (Option Decision) :=
   let a := analyse (ops.map (·.node)) cs
   ops.map fun o => (shared a ops cs o).map fun s => ⟨gram a ops cs s, collision a ops cs s, tied a ops cs s⟩
 
-/-- `h` is a lookup or a sum of them, or such a sum normed over the coordinates `m` contracts: its Gram across
-    positions is a nonnegative combination, shares summing to one, of the ids' equality indicators. -/
-def lookupBuilt (a : Analysis) (ops : List Op) (cs : List Carry) (m : MapAt) (h : String) : Bool :=
-  match normBehind ops cs h with
-  | some n => sameAxes n.axes m.axes && ((n.op.node.ins[0]?).bind (lookupsAt a ops cs)).isSome
-  | none => (lookupsAt a ops cs h).isSome
+/-- The addends of a sum tree: `t` unless it is an op declared a sum on every input, else its inputs' addends. -/
+def addends (ops : List Op) (cs : List Carry) : Nat → String → List String
+  | 0, t => [t]
+  | n + 1, t => match behind ops cs t with
+    | some (o, rs) => if rs.isEmpty || !rs.all (· == Role.sum) then [t] else o.node.ins.flatMap (addends ops cs n)
+    | none => [t]
+
+/-- `t` is a lookup-built tensor (`lookupsAt`), or a sum one of whose inputs is: that tensor and the other addends. -/
+def builtParts (a : Analysis) (ops : List Op) (cs : List Carry) : Nat → String → Option (String × List String)
+  | 0, _ => none
+  | n + 1, t =>
+    if (lookupsAt a ops cs t).isSome then some (t, []) else
+    match behind ops cs t with
+    | some (o, rs) =>
+      if rs.isEmpty || !rs.all (· == Role.sum) then none else
+      (List.range o.node.ins.length).findSome? fun i => (o.node.ins[i]?).bind fun x =>
+        (builtParts a ops cs n x).map fun (e, os) =>
+          (e, os ++ (o.node.ins.eraseIdx i).flatMap (addends ops cs n))
+    | none => none
+
+/-- Addend `r` flips alone under draws that tensor `e` does not read: some slice fact of `r` whose draws are fresh
+    against `e`, so the flip negates `r`'s entries and fixes `e`. -/
+def apart (a : Analysis) (fs : Slices.Facts) (e r : String) : Bool :=
+  (fs.at r).any fun (_, ps, _) => !ps.isEmpty && ps.all fun p =>
+    a.fresh { ins := [e], out := e, param := none, draw := false, zero := false, psum := false, stream := none } p
+
+/-- `h` is lookup-built (some): a lookup or a sum of them, or such a sum normed over the coordinates `m` contracts; or
+    a sum (normed so) of a lookup-built addend and others, each flipping alone apart from it. In the second case the
+    inner option names that addend and the sum, whose scales must tie. -/
+def lookupBuilt (a : Analysis) (fs : Slices.Facts) (ops : List Op) (cs : List Carry) (m : MapAt) (h : String) :
+    Option (Option (String × String)) :=
+  let sum := match normBehind ops cs h with
+    | some n => if sameAxes n.axes m.axes then n.op.node.ins[0]? else none
+    | none => some h
+  sum.bind fun s => (builtParts a ops cs ops.length s).bind fun (e, os) =>
+    if os.isEmpty then some none else if os.all (apart a fs e) then some (some (e, s)) else none
+
+/-- An average's values' scale: from both sides (`both`), or above only; where both, `anchor` names the lookup-built
+    addend and the sum it joins, whose exact scales the certificate must find equal. -/
+structure Average where
+  both : Bool
+  anchor : Option (String × String) := none
+deriving BEq
 
 /-- An attention average over m = Theta(1) keys per query (the first of its three counts) of softmax rows whose values
     are a map of a fresh draw that neither the weights nor the map's input read: it has its values' scale from above
-    (none: not that shape), and from below (`some true`) where the map's input is `lookupBuilt`. -/
-def averageAt (a : Analysis) (ops : List Op) (cs : List Carry) (o : Op) : Option Bool := do
+    (none: not that shape), and from below (`both`) where the map's input is `lookupBuilt`. -/
+def averageAt (a : Analysis) (fs : Slices.Facts) (ops : List Op) (cs : List Carry) (o : Op) : Option Average := do
   let w ← o.node.ins[0]?
   let v ← o.node.ins[1]?
   let _ ← rowsBehind ops cs w
@@ -245,13 +284,14 @@ def averageAt (a : Analysis) (ops : List Op) (cs : List Carry) (o : Op) : Option
   let h ← m.op.node.ins[0]?
   if o.data.roles == [some Role.weights, some Role.values] && o.data.sizes.length == 3 &&
       o.data.sizes[0]? == some Exp.one && a.fresh m.op.node p && a.fresh { o.node with ins := [w] } p then
-    some (lookupBuilt a ops cs m h)
+    some ((lookupBuilt a fs ops cs m h).elim ⟨false, none⟩ fun anchor => ⟨true, anchor⟩)
   else none
 
-/-- Per op: whether its average has its values' scale from both sides (`some true`) or above only, none: undecided. -/
-def averages (ops : List Op) (cs : List Carry) : List (Option Bool) :=
-  let a := analyse (ops.map (·.node)) cs
-  ops.map (averageAt a ops cs)
+/-- Per op: its average's values' scale, none: undecided. -/
+def averages (ops : List Op) (cs : List Carry) : List (Option Average) :=
+  let ns := ops.map (·.node)
+  let a := analyse ns cs
+  ops.map (averageAt a (Slices.facts ns cs a) ops cs)
 
 /-- Per op: whether all three of an average's counts are width-free (its reductions over positions are then vacuous). -/
 def freeCounts (ops : List Op) : List Bool :=

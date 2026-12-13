@@ -882,6 +882,28 @@ def _summed_attention(growing: bool = False, dense_values: bool = False, growing
     return g
 
 
+def _stacked_attention(addend: str) -> Graph:
+    """Two pre-norm attention blocks over the normed sum of a token and a position lookup. The first block's residual sum
+    also adds ``addend``: ``"none"``, or ``"act"`` (a gelu of the lookups' sum, which reads their draws and is odd under
+    no flip)."""
+    g = Graph()
+    vocab, ctx, d = g.dim("vocab"), g.dim("ctx"), g.dim("d_model", width=1)
+    heads, head_dim = g.dim("heads", width=1), g.dim("head_dim")
+    x = g.add(g.linear(g.input("tokens", vocab), d, "wte"),
+              g.linear(g.input("positions", ctx, encoding=POSITION_INDEX), d, "wpe"), "embed")
+    embed = x
+    for layer in range(2):
+        a = g.norm(x, f"ln{layer}")
+        q, k, v = (g.linear(a, (heads, head_dim), f"W_{c}{layer}") for c in "qkv")
+        scores = g.contract(q, k, over=head_dim, name=f"scores{layer}", scale=None, free_axes=("width",))
+        o = g.reshape(g.attend(g.softmax(scores, f"probs{layer}"), v, f"attn{layer}"), (d,), f"merge{layer}")
+        x = g.add(x, g.linear(o, d, f"W_o{layer}"), f"res{layer}")
+        if layer == 0 and addend == "act":
+            x = g.add(x, g.act(embed, "gelu", "gelu_embed"), "res_act")
+    g.loss(g.linear(g.norm(x, "ln_f"), vocab, "head"), CROSS_ENTROPY)
+    return g
+
+
 @cache
 def _summed():
     return certificate.emit(lambda: derive_for(_summed_attention(), ADAM))[1][0]
@@ -954,6 +976,21 @@ def test_an_average_decided_from_both_sides_has_its_values_exact_scale(dense_val
     verdicts = [v for r in certificate.check(emitted) for v in r.verdicts.values()]
     refused = [v for v in verdicts if "covers ln_f through" in v and "without exact divisor inputs" in v]
     assert bool(refused) == dense_values, verdicts
+
+
+@needs_core
+@pytest.mark.parametrize("addend", ["none", "act"])
+def test_an_average_over_a_residual_sum_with_a_lookup_part_is_decided_from_both_sides_where_the_rest_flips_apart(addend):
+    """`Overlap.lookupBuilt`: the second block's average reads the normed residual sum of the lookups and the first
+    block's output, each of whose addends flips alone under a draw the lookups do not read, from both sides: no upper-only
+    reading, and the norms after it are shown non-lazy. An addend that reads the lookups' draws and is odd under no flip
+    leaves it above only, and the norm after the sum has no exact scale."""
+    graph = _stacked_attention(addend)
+    emitted = certificate.emit(lambda: derive_for(graph, ADAM))[1]
+    verdicts = [v for r in certificate.check(emitted) for v in r.verdicts.values()]
+    refused = [v for v in verdicts if "without exact divisor inputs" in v]
+    assert ("over blocks" in _attend_rejections(graph)) == (addend == "act")
+    assert bool(refused) == (addend == "act"), verdicts
 
 
 @needs_core
