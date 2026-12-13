@@ -2,30 +2,24 @@
    `tensor_engine/claims/norm_adam.py`). One `<claim>_identity_holds` per claim.
 
    The lemmas (`Proofs/NormAdam/`): `Defs` / `Run` / `Moments` / `Observables` (the executed Adam run of the
-   normalised network with a trained gain; its gradients are `NormNet`'s), `Construction` (the executed and ideal
-   programs), `Congr` (causality), `Backward` / `Exec` (the run IS the executed program), `IdealPL` /
-   `Outer` / `Consistent` (the limit outer functions), `IdealProg` / `CloseBase` / `CloseInd` (executed vs ideal),
-   `RowPW` / `IdealPW` (act' a piecewise expression: the frozen ideal program is piecewise and its rows obey the LLN
-   with no pivot hypothesis), `Exist` (the constructed pair is Lipschitz), `Limit` (the limit theorems), `PivDefs` /
-   `Pivots` (the limit pivots are nonzero), `Tanh` / `Sigmoid` (tanh, sigmoid with the logistic loss), `Eps0`
-   (ε_norm ≥ 0 through clipped programs), `AdamLimit` / `ReluPos` / `ReluPiv` / `ReluNull` / `ReluLimit` (relu: the
-   no-atom hypothesis is a theorem, for every program scale, so the relu limits hold at ε_norm > 0 and ε_norm ≥ 0). -/
+   normalised network with a trained gain; its gradients are `NormNet`'s), `Construction` (the ideal programs),
+   `NetDefs` / `NetRun` (the network as an `AdamNet.Net`; its executed run IS the net's run, `AsNet.toIR_run`),
+   `Layout` / `NetBridge` (the net's rows, ideal events and limit rows are the program's), `Congr` / `IdealPL` /
+   `Outer` / `Consistent` (the limit outer functions), `RowPW` (act' a piecewise expression: the rows obey the LLN
+   with no pivot hypothesis), `NetLimit` (the limit theorems, from the generic net limit), `PivDefs` / `Pivots`
+   (the limit pivots are nonzero), `Tanh` / `Sigmoid` (tanh, sigmoid with the logistic loss), `Eps0` (ε_norm ≥ 0
+   through clipped programs), `AdamLimit` / `ReluPos` / `ReluPiv` / `ReluNull` / `ReluLimit` (relu: the no-atom
+   hypothesis is a theorem, for every program scale, so the relu limits hold at ε_norm > 0 and ε_norm ≥ 0). -/
 import TensorEngine.Generated.NormAdam
 
 namespace TensorEngine
 
 open Programs.NormAdamExec in
-theorem norm_mlp_adam_t_steps_executed_identity_holds : norm_mlp_adam_t_steps_executed_identity := by
-  intro c T n Ws
-  refine ⟨fun k hk i => aA_col c T Ws hk i, fun i t _ => ⟨aZ_mu c T Ws i t, aZ_fwd c T Ws i t, aZ_out c T Ws i t,
-    fun _ => ⟨aZ_bwd c T Ws i t, aZ_tau c T Ws i t⟩⟩, fun t ht => ?_⟩
-  exact run_identity (scaleOK_ofNet T Ws c) ht
-
-open Programs.NormAdamExec in
 theorem norm_mlp_adam_outer_consistent_identity_holds : norm_mlp_adam_outer_consistent_identity := by
-  intro c T e ha hε he hde
+  intro c T e ha hb hε he hde
   have hc : RegA c := regA_ofNet ha hε
-  exact ⟨(outerPL_star hc he hde T).1, (outerPL_star hc he hde T).2, consistent_star c T⟩
+  exact ⟨(AsNet.outerPL_star (T := T) hc hb he hde).1, (AsNet.outerPL_star (T := T) hc hb he hde).2,
+    AsNet.consistent_star (c := (c : Cfg)) T⟩
 
 open Programs.NormAdamExec in
 theorem norm_mlp_adam_pw_limit_identity_holds : norm_mlp_adam_pw_limit_identity := by

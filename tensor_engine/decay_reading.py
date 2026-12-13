@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from fractions import Fraction
 
 from .assumptions import Choice, Decided, Decision, Stated
-from .crossover import UNIT_CROSSOVER_CONSTANT, Crossover
+from .crossover import Crossover
 from .exponents import ONE, Envelope, Mono, mono_max
 from . import rules
 from .rules import Channel, ParamScales
@@ -23,12 +23,18 @@ DECAY_BOX = Stated(
     "falling as X^-rho against the init under the horizon reading; (2) remnant dominance: which of the init's remnant "
     "a^t W_0 and the learned part is larger, which the box decides only as a bound (an admissible history can have no "
     "learned part at all); (3) loss-optimal transfer, which neither establishes. The engine's reading choice is a "
-    "conditional policy on (2) with ||W_0|| and U read at 1 in base units: the general base edge is "
-    "(1 - q) / q <= wd ||W_0|| / U, q = (1 - lr wd)^steps, with U a uniform step bound (an equilibrium step RMS is "
-    "not one). Past the remnant the weight's mean is the stationary displacement lr E u / (lr wd), carrying lr's "
-    "X^-rho only for a stationary gradient above eps; a zero-mean step adds an RMS fluctuation instead.",
+    "conditional policy on (2) with ||W_0|| and U read at 1 in base units: the general base edge is (1 - q) / q <= wd "
+    "||W_0|| / U, q = (1 - lr wd)^steps, with U a uniform step bound (an equilibrium step RMS is not one). Past the "
+    "remnant the weight's mean is the stationary displacement lr E u / (lr wd), carrying lr's X^-rho only for a "
+    "stationary gradient above eps; a zero-mean step adds an RMS fluctuation instead.",
     consequence=("decay_box",),
 )
+
+DECAY_EDGE = Stated(
+    "decay edge at unit sizes",
+    "Each decayed weight's init norm ||W_0|| over its uniform step bound U (an equilibrium step RMS is not one) is 1 "
+    "in base units, so the decay box's general edge between the horizon and fixed-point readings is (1 - q) / q <= "
+    "wd.")
 
 DECAY_HORIZON = Stated(
     "decay horizon",
@@ -186,7 +192,7 @@ def readings(name: str, horizon_wd: Mono | Envelope, share, run: DecayRun, invar
         return horizon_wd, DecayReading.HORIZON, (), ()
     decayed = -run.steps * math.log1p(-d)                    # -ln q
     edge = decayed + math.log(-math.expm1(-decayed)) - math.log(run.weight_decay)     # ln((1 - q) / (q wd))
-    stated = (DECAY_BOX, UNIT_CROSSOVER_CONSTANT)
+    stated = (DECAY_BOX, DECAY_EDGE)
     if isinstance(share, Undetermined):
         if edge <= 0:       # the base edge reads no share; at other sizes `holds_at` has none to read (refused)
             return horizon_wd, DecayReading.HORIZON, (), (*stated, DECAY_HORIZON)

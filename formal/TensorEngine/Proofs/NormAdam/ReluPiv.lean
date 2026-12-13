@@ -237,10 +237,10 @@ theorem piv_bwd {t u : ℕ} (hdl : c.dl (fLim c T Fs Gs t) ≠ 0) (hu : u = bI t
   have hprev : ∀ s < u, cls (aMat T) aTr s = cls (aMat T) aTr u → Piv c T Fs Gs s := by
     intro s hs hcl
     have hcs := piv_cls_bI T (hs.trans hBK) (hu ▸ hcl)
-    have hst : s = bI ((s - 2) / 5) := by
+    have hst : s = bI ((s - 3) / 5) := by
       unfold bI
       omega
-    have ht' : (s - 2) / 5 < t := by
+    have ht' : (s - 3) / 5 < t := by
       rw [hu] at hs
       unfold bI at hs
       omega
@@ -332,10 +332,10 @@ theorem piv_fwd {t u : ℕ} (hu : u = fI t) (htT : t ≤ T)
   have hprev : ∀ s < u, cls (aMat T) aTr s = cls (aMat T) aTr u → Piv c T Fs Gs s := by
     intro s hs hcl
     have hcs := piv_cls_fI T (hs.trans hFK) (hu ▸ hcl)
-    have hst : s = fI ((s - 2) / 5) := by
+    have hst : s = fI ((s - 3) / 5) := by
       unfold fI
       omega
-    have ht' : (s - 2) / 5 < t := by
+    have ht' : (s - 3) / 5 < t := by
       rw [hu] at hs
       unfold fI at hs
       omega

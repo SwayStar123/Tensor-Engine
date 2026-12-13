@@ -48,7 +48,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (`Programs/Resampling/Master.lean`, done.md); every new architecture or optimizer limit is a `Net` instance. Done: B1,
     G3 (Transformer), the Transformer on the generated net, X1 (limit theorems under `RegPW` + `NoAtom`). Open: G1
     (transport, on `cl-lc-g1`, held until a caller), G2, the Adam copies through AdamNet (stage B, with the
-    relu' `NoAtom` witnesses; AdamBatch and AttentionAdam done, `Programs/Adam` and `NormAdam` open). One rate
+    relu' `NoAtom` witnesses; AdamBatch, AttentionAdam and NormAdam done, `Programs/Adam` open). One rate
     calculus (`Rate.RateClosed`, `CvI.of_approx`, `lln_envelope`), one frozen prefix driver (`Rate.frozen_feedback_prefix`) and one Borel induction (`FamilyInvariant`) remain. Families kept apart:
     - Borel kernels (`BorelFeedback/VarDim`, Theorems A, B): necessary; tests may be discontinuous on limit-null sets,
       and Theorem B's growth is not polynomial.
@@ -65,7 +65,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     `Common` (`second_moment_weighted`, `mean_plus_noise_weighted`), `Composition/Lemmas` (`integral_sum_mul_sum`,
     `second_moment_of_cross`) and `Compression` (`sum_sq_integral`); three `uncorrelated_of_iIndepFun` copies; E z^2 in
     `UniformInTime`, `AttnBall/Query/Assembly`, `Soundness/Blocks`; `Moment.run` (the parser) has only differential
-    tests, no `run_agrees`; an `abs` instruction in `Core/Gauss` would make silu / gelu E|act| exact again.
+    tests, no `run_agrees`.
+  - Moment evaluator (stage 2): activation moments, |act|, fn' moments and kurtoses come from `Core/Gauss`
+    enclosures (`abs` / `sign`, growth bounds for exp(-u^2) and 1/sqrt(softplus)). Uncertified reads left: scalar
+    maps (`scalar_moments`: float quadrature, after wave1 compiled from Defn `Co` trees), softmax rows (scipy / libm
+    premise; an iterated-integral core op), `step_constants.chi2_mean` and `gamma_root`, `channel_law.sphere_moment`,
+    `softmax_mehler`, feature_softmax `_root`; act_lower's brackets duplicate `quad` (a `denote program = Ops` lemma);
+    `mehler_tail` is Python; credit as certificate facts.
   - Time (`time_calculus/`): exposure, filter orders and the schedule program are in the core (done.md). Open: a graft
     whose direction damps its own first moment refuses eps (per-site filters through the codec); clocks whose order
     crosses 1/K have no uniform exponent (refused with the witness batch); the onset's tier-3 readings (stage 1b).
@@ -126,6 +132,24 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   a run at `TENSOR_ENGINE_RUNNER_MEMORY_GB=64` (the 16 GB default caps the second sweep at ratio 16).
 - **Opportunities (owner, 2026-11-15): refusals, caps and stated limits are research targets, not endpoints.**
   Re-scan with the `find-opportunities` skill. Each item is owned by a lead; drop it only when done.
+  - **O33 Credit follows certification (scan 2026-12-13).** No Lean proof feeds `Core/Cert`: rows check premises are
+    stated, never that the claim is proved; 187 claims read, 50 credited. A row requires its claim's Lean credit;
+    the 137 demoted read claims become targets.
+  - **O34 Limits from the master theorem.** The TP family (~403k Lean lines, 79% of formal growth since 11-15) reaches
+    the engine through three constants in a validation tool, while 43 kinds hand-write `limit`. Traced graphs as `Net`
+    instances; kinds' limits derived from `master`. Research plan first.
+  - **O35 One certified expectation evaluator.** 11 per-op moment modules (~3.3k lines, own tolerances), 137
+    first-step / limit refusals: folded into stage 2's law object and evaluator (primitive-moments).
+  - **O36 Premises derived (assumption calculus stage 1).** 469 `Stated(`, 821 distinct golden premise names (four
+    "floored divisor" names ~3.6k uses): `Claim.rests` derives each coefficient's premises; premise lint.
+  - **O37 Verification scales with the change.** Suite 17.6k -> 96.3k test-seconds in six weeks (+11% tests); ~720
+    master re-merges vs 174 landed in 3.5 days; whole-engine stamps (seed designs, quad table, derive cache) stale on
+    every merge; `Generated/` rewritten in 68 commits since 12-01. Change-based test selection, per-input stamps, a
+    serialised landing tool.
+  - **O38 No new per-kind hooks.** 42 kinds override 30+ hooks; `primitives/` +42% (16.6k -> 23.6k). A check refusing
+    new hook names; per-kind logic goes into the Defn.
+  - **O39 Per-case Lean copies.** 13 per-model solver certificates (32.7k lines) superseded by `Core/Cert` over any
+    derivation; 55 numbered RuleCheck batch files (8.1k) by one rulelang soundness proof.
   - **O1 Under-statement fuzzer** (built). Open: route findings 2026-11-16 (1)–(5); `contract_of_copies`' and
     `first_matching_axis`' triggers never arose; the shrink predicate is the screen; SGD uncalibrated, depth and more
     arch seeds not hunted; no null on random graphs; the top-k softmax's n^-1/2 logit term (a derived
@@ -276,7 +300,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (b) `DRAWN_STEP` (one seeded gradient and its SVD for Muon, polar, Shampoo, SOAP, row / column steps, sign
     agreement; also #235's routed draw): free-probability deterministic equivalents (Marchenko–Pastur, Silverstein).
     (c) Scalar constants: the derivative maps of activations without a closed kernel read `act_corr_bound` through
-    `Program.derivative` (certified; a kink in a derivative program refuses); `gamma_root` 7 % high (exact via the
+    `Program.derivative` (certified; a jump in a derivative program refuses); `gamma_root` 7 % high (exact via the
     Laplace transform); `block_fractions` (powers of Φ).
     (d) Lag lift: unresolved tangencies refuse; a tied exponent can leave the meeting's constant undetermined; the
     lifted-crossing rank decision (`lag_enclosure`, read by `RankReading.crossovers_at`) is Python: port to the core.
@@ -423,8 +447,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   0.001 on the few-entry law, 1.65x (1.9x at 1.25e-4) under a shared seed scale of log-sd 1 at 48 seeds; measure that
   spread on the depth rows. `seeds_needed` holds Kish's share fixed in n, though it falls with n under a seed scale.
 - **Float decisions not yet certified (findings 2026-11-24 'Float edge cases decided coefficients, crossovers and LP
-  verdicts on master').** Enclose `constants.act_rms` / `act_moment` (unit constants by quadrature); certify
-  `calculus._lifted_crossings` and `precision.rounding.crossings`; build use structures exactly so
+  verdicts on master').** Certify `calculus._lifted_crossings` and `precision.rounding.crossings`; build use structures exactly so
   `USE_TRACE_ROUNDING` goes; round unit-gauge factors once; an exact simplex for the LP's undecided cases.
 - **Totality classifier, latent holes (#243 review; no shipped claim hits them).** An alias in an equation's codomain
   is not unfolded; `indexBinder` runs before the proof-carrying tests (a function into `Fin m` skips them); library
