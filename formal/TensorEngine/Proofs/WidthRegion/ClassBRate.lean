@@ -114,4 +114,40 @@ lemma classB_raw (hhm : Measurable h) (hvm : Measurable v) (hh : ∀ t, |h t| �
 
 end
 
+lemma tail_real {K c ρ ν a : ℝ} (t pv : ℕ) (hK : 0 ≤ K) (hc : 0 < c) (hρ1 : 1 ≤ ρ) (hν1 : 1 ≤ ν)
+    (hρν : ρ ^ (4 * (pv + 1)) ≤ ν) (hνa : ν ≤ a) :
+    K / ((c / ρ ^ (pv + 1)) ^ (2 * (2 * t)) * a ^ (2 * t)) ≤ (K / c ^ (2 * (2 * t))) / ν ^ t := by
+  have hρ0 : 0 < ρ := by linarith
+  have ha0 : 0 < a := by linarith
+  have hν0 : 0 < ν := by linarith
+  have h1 : (ρ ^ (pv + 1)) ^ (2 * (2 * t)) ≤ ν ^ t := by
+    rw [← pow_mul]
+    calc ρ ^ ((pv + 1) * (2 * (2 * t))) = (ρ ^ (4 * (pv + 1))) ^ t := by rw [← pow_mul]; congr 1; ring
+      _ ≤ ν ^ t := pow_le_pow_left₀ (by positivity) hρν t
+  have h2 : ν ^ (2 * t) ≤ a ^ (2 * t) := pow_le_pow_left₀ hν0.le hνa _
+  have e : K / ((c / ρ ^ (pv + 1)) ^ (2 * (2 * t)) * a ^ (2 * t)) =
+      (K / c ^ (2 * (2 * t))) * ((ρ ^ (pv + 1)) ^ (2 * (2 * t)) / a ^ (2 * t)) := by
+    rw [div_pow]
+    field_simp
+  rw [e]
+  have h3 : (ρ ^ (pv + 1)) ^ (2 * (2 * t)) / a ^ (2 * t) ≤ 1 / ν ^ t := by
+    rw [div_le_div_iff₀ (by positivity) (by positivity)]
+    calc (ρ ^ (pv + 1)) ^ (2 * (2 * t)) * ν ^ t ≤ ν ^ t * ν ^ t := mul_le_mul_of_nonneg_right h1 (by positivity)
+      _ = ν ^ (2 * t) := by rw [← pow_add]; congr 1; ring
+      _ ≤ 1 * a ^ (2 * t) := by rw [one_mul]; exact h2
+  calc (K / c ^ (2 * (2 * t))) * ((ρ ^ (pv + 1)) ^ (2 * (2 * t)) / a ^ (2 * t))
+      ≤ (K / c ^ (2 * (2 * t))) * (1 / ν ^ t) := mul_le_mul_of_nonneg_left h3 (by positivity)
+    _ = _ := by ring
+
+lemma fib_real {Kf Q ρ ν b : ℝ} (t Nf : ℕ) (hKf : 0 ≤ Kf) (hQ : 0 ≤ Q) (hρ1 : 1 ≤ ρ) (hν1 : 1 ≤ ν)
+    (hρν : ρ ^ Nf ≤ ν) (hνb : ν ≤ b) (ht : 1 ≤ t) :
+    Kf * (Q * ρ) ^ Nf / b ^ (2 * (2 * (2 * t))) ≤ Kf * Q ^ Nf / ν ^ t := by
+  have hν0 : 0 < ν := by linarith
+  have hb0 : 0 < b := by linarith
+  have h1 : b ^ (4 * t) ≥ ν ^ (4 * t) := pow_le_pow_left₀ hν0.le hνb _
+  have h2 : ν ^ (t + 1) ≤ ν ^ (4 * t) := pow_le_pow_right₀ hν1 (by omega)
+  have e : 2 * (2 * (2 * t)) = 8 * t := by ring
+  rw [e]
+  sorry
+
 end TensorEngine.WidthRegion
