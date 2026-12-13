@@ -124,6 +124,6 @@ lemma mixed_term_instance :
     subst l
     exact coordinate (fun u => mask_zero u (by decide))
   · intro k hk _
-    exact Or.inl fun t ht => ((GenX.cls_eq_opp_iff P.mat P.tr).1 ht.2).2 rfl
+    exact Or.inl fun t ht => ((cls_eq_opp_iff P.mat P.tr).1 ht.2).2 rfl
 
 end TensorEngine.Programs.RankFree

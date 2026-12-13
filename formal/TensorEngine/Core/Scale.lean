@@ -144,6 +144,9 @@ def firstSome {α : Type} (k : α → Except String (Option Ray)) : List α → 
     | .ok none => firstSome k as
     | r => r
 
+/-- A term above any member of F is never strictly below min F. -/
+def searchOptions (F H : List Exp) := H.filter fun h => !F.any (Exp.le · h)
+
 /-- A ray, if any, positive on `rows` and on `m - h` for every `m` of `F` and a choice of `h` in each group: where
     `min F` exceeds every group's min. `none` only with a checked certificate for every case. -/
 def search (F : List Exp) : List (List Exp) → List Exp → Except String (Option Ray)
@@ -155,9 +158,8 @@ def search (F : List Exp) : List (List Exp) → List Exp → Except String (Opti
     let pruned := match propose rows with
       | some (.cert y) => certifies rows y
       | _ => false
-    -- an `h` that some `m` of F lies below on every ray is never below `min F`
     if pruned then .ok none else
-      firstSome (fun h => search F Hs (rows ++ F.map fun m => Exp.sub m h)) (H.filter fun h => !F.any (Exp.le · h))
+      firstSome (fun h => search F Hs (rows ++ F.map fun m => Exp.sub m h)) (searchOptions F H)
 
 /-- A ray where `f > g` (`exponents.witness`), checked on the axes of both, or `none`, certified. -/
 def violation (f g : Scale) : Except String (Option Ray) := do

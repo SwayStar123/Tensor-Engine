@@ -646,7 +646,7 @@ lemma siteNA_h2 {T : ℕ} {Fs Gs : OuterFns c.B} (hk : KinkFree c T e Fs Gs) {t 
   refine (noKinkAtom_cast (K_eq (e := e) T) _ _ (fun ξ ξ' hξ => ?_) e).2 ((hk b b.isLt).2 t ht)
   rw [reR_row_h2, (limit_ab he T Fs Gs ξ ξ' hξ).1, zStar_ab he T Fs Gs ξ ξ' hξ]
 
-lemma siteNA_h1 {T : ℕ} {Fs Gs : OuterFns c.B} (hk : KinkFree c T e Fs Gs) {t : ℕ} (ht : t ≤ T) (b : Fin c.B) :
+lemma siteNA_h1 {T : ℕ} {Fs Gs : OuterFns c.B} (hk : KinkFree c T e Fs Gs) {t : ℕ} (ht : t < T) (b : Fin c.B) :
     (net c e).SiteNA T (ofPair Fs Gs) t e (H1 c b) := by
   refine (noKinkAtom_cast (K_eq (e := e) T) _ _ (fun ξ ξ' hξ => ?_) e).2 ((hk b b.isLt).1 t ht)
   rw [reR_h1]
@@ -657,10 +657,9 @@ lemma siteNA_h1 {T : ℕ} {Fs Gs : OuterFns c.B} (hk : KinkFree c T e Fs Gs) {t 
 theorem noAtom_ab (T : ℕ) (Fs Gs : OuterFns c.B) (hk : KinkFree c T e Fs Gs) :
     (net c e).NoAtom T (ofPair Fs Gs) := by
   have h2s (t : ℕ) (ht : t ≤ T) (b : Fin c.B) := siteNA_h2 he hk ht b
-  have h1s (t : ℕ) (ht : t ≤ T) (b : Fin c.B) := siteNA_h1 he hk ht b
+  have h1s (t : ℕ) (ht : t < T) (b : Fin c.B) := siteNA_h1 he hk ht b
   have triv {S : NonSmooth.PExpr 1 → RE (Tg c) (Vc d) → Prop} (b : Fin c.B) : (H1 (d := d) c b).Sites S := fun _ => trivial
-  intro t ht
-  refine ⟨fun a => ?_, fun k p => ?_, fun v => ?_⟩
+  refine ⟨fun t ht a => ?_, fun t ht => ⟨fun k p => ?_, fun v => ?_⟩⟩
   · rcases tg_cases (c := c) a with ⟨b, rfl⟩ | ⟨b, rfl⟩ | ⟨b, rfl⟩
     · rw [ins_h2]
       exact triv b
@@ -668,7 +667,7 @@ theorem noAtom_ab (T : ℕ) (Fs Gs : OuterFns c.B) (hk : KinkFree c T e Fs Gs) :
       exact ⟨trivial, trivial⟩
     · rw [ins_d1]
       exact ⟨h2s t ht b, trivial, trivial⟩
-  · exact ⟨⟨h2s t ht p, trivial, trivial⟩, triv p⟩
+  · exact ⟨⟨h2s t ht.le p, trivial, trivial⟩, triv p⟩
   · show (vgrad c e v).Sites _
     unfold vgrad
     split_ifs

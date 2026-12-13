@@ -73,21 +73,21 @@ lemma independent_part_tail {k t r n : ℕ} (ht : t < k) (hr : 0 < r) (hn : 0 < 
   let x := P.checkInput (n := n) ht
   let F (E : Fin n → Row k) := GenX.projOut P.mat P.tr P.input
     (P.resRows k n E) (oppClass P.mat P.tr t) t
-  let d (E : Fin n → Row k) := √(dot (x E) (x E))
+  let d (E : Fin n → Row k) := √(dotProduct (x E) (x E))
   let u (E : Fin n → Row k) := (d E)⁻¹ • F E (x E)
   have hn' : (0 : ℝ) < n := by exact_mod_cast hn
-  have hd0 (E : Fin n → Row k) : 0 ≤ dot (x E) (x E) :=
+  have hd0 (E : Fin n → Row k) : 0 ≤ dotProduct (x E) (x E) :=
     Finset.sum_nonneg fun i _ => mul_self_nonneg _
-  have hd (E : Fin n → Row k) : d E ^ 2 = dot (x E) (x E) := Real.sq_sqrt (hd0 E)
+  have hd (E : Fin n → Row k) : d E ^ 2 = dotProduct (x E) (x E) := Real.sq_sqrt (hd0 E)
   have hu : OmitsColumn t u := by
     refine ⟨?_, ?_⟩
     · have hm : Measurable (fun E => F E (x E)) := by
         apply measurable_pi_iff.2
         intro i
         let e : Row n := Pi.single i 1
-        have he (E : Fin n → Row k) : F E (x E) i = dot (x E) (F E e) := by
+        have he (E : Fin n → Row k) : F E (x E) i = dotProduct (x E) (F E e) := by
           rw [← projOut_dot_comm P.mat P.tr P.input]
-          simp [dot, e, Pi.single_apply, mul_ite, F]
+          simp [dotProduct, e, Pi.single_apply, mul_ite, F]
         simp only [he]
         exact GenX.measurable_dot_of hcheck.1 ((measurable_pi_apply e).comp hproj.1)
       exact (GenX.measurable_dot_of hcheck.1 hcheck.1).sqrt.inv.smul hm
@@ -97,14 +97,14 @@ lemma independent_part_tail {k t r n : ℕ} (ht : t < k) (hr : 0 < r) (hn : 0 < 
       change x E = x E' at hx
       change F E = F E' at hF
       simp only [u, d, hx, hF]
-  have hun (E : Fin n → Row k) : dot (u E) (u E) ≤ 1 := by
+  have hun (E : Fin n → Row k) : dotProduct (u E) (u E) ≤ 1 := by
     by_cases he : d E = 0
-    · simp [u, he, dot]
+    · simp [u, he, dotProduct]
     · have hq := projOut_dot_self_le P.mat P.tr P.input (P.resRows k n E)
         (oppClass P.mat P.tr t) t (x E)
-      change dot (F E (x E)) (F E (x E)) ≤ _ at hq
+      change dotProduct (F E (x E)) (F E (x E)) ≤ _ at hq
       dsimp only [u]
-      rw [GenX.dot_smul_left, GenX.dot_comm (F E (x E)), GenX.dot_smul_left, ← mul_assoc, ← sq, inv_pow]
+      rw [smul_dotProduct, smul_eq_mul, dotProduct_comm (F E (x E)), smul_dotProduct, smul_eq_mul, ← mul_assoc, ← sq, inv_pow]
       exact (mul_le_mul_of_nonneg_left (hq.trans_eq (hd E).symm) (by positivity)).trans_eq
         (inv_mul_cancel₀ (pow_ne_zero _ he))
   let R : ℝ := (n : ℝ) ^ (((2 * r : ℕ) : ℝ)⁻¹)
@@ -117,11 +117,11 @@ lemma independent_part_tail {k t r n : ℕ} (ht : t < k) (hr : 0 < r) (hn : 0 < 
     norm_num <;> field_simp
   rw [← hR2, ENNReal.ofReal_mul (by norm_num : (0 : ℝ) ≤ 2)]
   rw [show ENNReal.ofReal 2 = 2 by norm_num]
-  refine (measure_mono (t := {E | R ≤ |dot (u E) (GenX.colOf E t)|}) ?_).trans
+  refine (measure_mono (t := {E | R ≤ |dotProduct (u E) (GenX.colOf E t)|}) ?_).trans
     (omitted_column_dot_tail ht u hu hun hR0.le)
   intro E hE
   change (Stab.ms (x E)) ^ r < mom (2 * r) (ip (P.resAnswer E t) (x E) • P.resDir E t) at hE
-  change R ≤ |dot (u E) (GenX.colOf E t)|
+  change R ≤ |dotProduct (u E) (GenX.colOf E t)|
   by_contra! hsmall
   have hm0 : 0 ≤ (Stab.ms (x E)) ^ r := pow_nonneg (Stab.ms_nonneg _) _
   rw [resAnswer_eq_maskedColumn P ht] at hE
@@ -135,26 +135,26 @@ lemma independent_part_tail {k t r n : ℕ} (ht : t < k) (hr : 0 < r) (hn : 0 < 
     have h0 : d E = 0 := le_antisymm hle hdn
     have hz (i : Fin n) : (x E i) ^ 2 = 0 := by
       have hs : (∑ j, (x E j) ^ 2) = 0 := by
-        simpa only [dot, sq, h0, zero_pow (by decide : (2 : ℕ) ≠ 0)] using (hd E).symm
+        simpa only [dotProduct, sq, h0, zero_pow (by decide : (2 : ℕ) ≠ 0)] using (hd E).symm
       exact le_antisymm ((Finset.single_le_sum (fun j _ => sq_nonneg (x E j))
         (Finset.mem_univ i)).trans_eq hs) (sq_nonneg _)
     have hx0 : x E = 0 := funext (fun i => by simpa using hz i)
     rw [hx0, ip_comm, ip_zero_left, zero_smul, StableDeg.mom_zero_of_ne (by omega)] at hE
     exact (not_lt_of_ge (pow_nonneg (Stab.ms_nonneg _) _)) hE
-  have hi : ip (F E (GenX.colOf E t)) (x E) = d E * dot (u E) (GenX.colOf E t) / n := by
-    change dot (F E (GenX.colOf E t)) (x E) / n = _
-    change dot (GenX.projOut P.mat P.tr P.input _ _ t (GenX.colOf E t)) (x E) / n = _
-    rw [projOut_dot_comm P.mat P.tr P.input, GenX.dot_comm (GenX.colOf E t)]
-    simp only [u, GenX.dot_smul_left, ← mul_assoc, mul_inv_cancel₀ hdpos.ne', one_mul] <;> rfl
+  have hi : ip (F E (GenX.colOf E t)) (x E) = d E * dotProduct (u E) (GenX.colOf E t) / n := by
+    change dotProduct (F E (GenX.colOf E t)) (x E) / n = _
+    change dotProduct (GenX.projOut P.mat P.tr P.input _ _ t (GenX.colOf E t)) (x E) / n = _
+    rw [projOut_dot_comm P.mat P.tr P.input, dotProduct_comm (GenX.colOf E t)]
+    simp only [u, smul_dotProduct, smul_eq_mul, ← mul_assoc, mul_inv_cancel₀ hdpos.ne', one_mul] <;> rfl
   have hms : Stab.ms (x E) = d E ^ 2 / n := by
     rw [hd]
-    simp only [Stab.ms, dot, sq]
+    simp only [Stab.ms, dotProduct, sq]
   have hdir' : ip (P.resDir E t) (P.resDir E t) ≤ 1 := by
     unfold Program.resDir
     rw [ip_dir_self]
     split_ifs <;> norm_num
   have hp := (unit_direction_spike hdir' hn hr).2.1
-  have hb : |dot (u E) (GenX.colOf E t)| ^ (2 * r) ≤ n :=
+  have hb : |dotProduct (u E) (GenX.colOf E t)| ^ (2 * r) ≤ n :=
     (pow_le_pow_left₀ (abs_nonneg _) hsmall.le _).trans_eq hRp
   apply (not_lt_of_ge ?_) hE
   change mom (2 * r) (ip (F E (GenX.colOf E t)) (x E) • P.resDir E t) ≤ _
@@ -195,7 +195,7 @@ lemma independent_part_bdd {k t : ℕ} (ht : t < k) {r : ℕ} (hr : 0 < r)
     dsimp only [tail]
     rw [← hR2, ENNReal.ofReal_mul (by norm_num : (0 : ℝ) ≤ 2)]
     simpa using projection_exp_bound hr hn p hR hRp
-  refine ⟨|B| ^ r, (hB.add hfast).mono (fun n hn => ?_)⟩
+  refine ⟨|B| ^ r, (Rate.rateClosed_fastRate.add hB hfast).mono (fun n hn => ?_)⟩
   refine le_trans ((measure_mono
     (t := {E | B < Stab.ms (P.checkInput ht E)} ∪
       {E | (Stab.ms (P.checkInput ht E)) ^ r <

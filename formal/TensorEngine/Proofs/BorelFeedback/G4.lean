@@ -1,5 +1,3 @@
-import TensorEngine.Proofs.BorelFeedback.ExactReduction
-import TensorEngine.Proofs.BorelFeedback.ScalarInstructions
 import TensorEngine.Proofs.BorelFeedback.FirstColumn
 
 open Filter MeasureTheory ProbabilityTheory
@@ -129,11 +127,11 @@ lemma g4_strict : HybridHyp g4 2 ∅ g4Coef ∧ ¬ ConstantHyp g4 2 := by
       change g4.deadOsc ∅ g4Coef (fun x : Row 1 × Row 1 => x.1 0)
       apply (deadOsc_empty_iff g4 g4Coef _).2
       have hp : (0 : Fin 1) ∈ g4.pos 1 := by
-        simp [Program.pos, g4_pivot_zero]
+        simp [Program.pos, positiveSlots, g4_pivot_zero]
       have he : g4.comp g4Coef (fun x : Row 1 × Row 1 => x.1 0) =
           fun x => picked (g4.pos 1) x.1 0 := by
         funext x
-        simp only [Program.comp, Program.embed, hp, ite_true, Fin.val_zero]
+        simp only [Program.comp, Program.embed, rebuildRow, hp, ite_true, Fin.val_zero]
       rw [he]
       refine h1_parameterFree (F := fun u => picked (g4.pos 1) u 0) ?_ ?_ _ _
       · unfold picked

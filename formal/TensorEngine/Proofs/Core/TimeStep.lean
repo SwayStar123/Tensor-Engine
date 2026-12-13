@@ -7,8 +7,7 @@
    the engine's model only: H3 (static onsets sound), H4 (Adam β₂ ≥ β₁² or β₁ = 0) and H5 (ε ≤ λ|W| for stepping
    parameters) are about real training and stay stated by the engine. Covers claims 1, 2 and 4 of Thm A, not 3 (eps
    attained at the smallest reading). `Witness` shows the class is not empty. -/
-import TensorEngine.Core.TimeStep
-import TensorEngine.Proofs.Core.Scale
+import TensorEngine.Proofs.Core.TimeRound
 
 namespace TensorEngine.Core.Time
 
@@ -25,17 +24,6 @@ instance (s : Scale) : Decidable (Normal s) := by
   infer_instance
 
 theorem Normal.canonical {s : Scale} (h : Normal s) : Canonical s := fun G hG m hm => ⟨m, h G hG m hm⟩
-
-theorem mem_copies {names : List String} {q : Key} : q ∈ copies names ↔ q.1 ∈ names := by
-  unfold copies
-  simp only [List.mem_flatMap, List.mem_cons, List.not_mem_nil, or_false]
-  constructor
-  · rintro ⟨n, hn, h⟩
-    rcases h with rfl | rfl <;> exact hn
-  · intro h
-    refine ⟨q.1, h, ?_⟩
-    obtain ⟨a, b⟩ := q
-    rcases (by decide : ∀ b : Fin 2, b = 0 ∨ b = 1) b with rfl | rfl <;> simp
 
 /-- `allM` in `Except` answers true exactly when every element does. -/
 theorem allM_ok {α : Type} (p : α → Except String Bool) :
@@ -72,7 +60,7 @@ theorem stepOrder_mu {d : StepDesc} {g : Scale} (h : Option Scale) (hdeg : d.deg
   have h0 : ¬ d.degree < 0 := by rw [hdeg]; decide
   have hc : (decide ((0 : Rat) ≥ 0) && d.damped.all (0 ≤ ·)) = true := by simpa [hdeg] using hdamp
   unfold stepOrder
-  simp only [hdeg, lt_irrefl, ite_false, hc, ite_true, add_smul_zero hmu]
+  simp only [hdeg, lt_irrefl, ite_false, hc, ite_true, steadyUpdate, add_smul_zero hmu]
   cases he : d.eps with
   | none => simp [pure, Except.pure]
   | some e =>
@@ -82,7 +70,7 @@ theorem stepOrder_mu {d : StepDesc} {g : Scale} (h : Option Scale) (hdeg : d.deg
       simp [heps e he, leMax, bind, Except.bind, pure, Except.pure]
 
 /-- The reading `g` is an upper one in the class, where a step reads `mu` with or without its history: marked by the
-    caller, or the history exceeds `g` and was read upper itself. -/
+    caller, or the history exceeds `g` and an earlier reading was upper. -/
 def classUpper (x : State) (up : Bool) (q : Key) (g : Scale) : Bool :=
   up || (x.history q).any fun s => !holds (Scale.le s g) && x.historyUpper q
 
@@ -225,7 +213,7 @@ theorem moved_mono {p : Param} {k : Nat} (h : p.moved.any (· ≤ k) = true) : p
   | some j => simp only [ho, Option.any_some, decide_eq_true_eq] at h ⊢; omega
 
 theorem join_self (a : Scale) : join (some a) (some a) = some a := by
-  simp [join]
+  simp [join, merge]
 
 theorem join_staircase (ps : String → Param) (names : List String) (k : Nat) (q : Key) :
     join (staircase ps names k q) (staircase ps names (k + 1) q) = staircase ps names (k + 1) q := by
@@ -287,18 +275,6 @@ theorem round_eq {ps : String → Param} {names : List String} {k : Nat} {r : Ke
     simp only [mem_copies]
   · funext q
     simp only [mem_copies, Bool.not_not]
-
-theorem join_idem (h g : Option Scale) : join (join h g) g = join h g := by
-  rcases h with _ | a <;> rcases g with _ | b
-  · rfl
-  · exact join_self b
-  · rfl
-  · by_cases hb : b.all (· ∈ a) = true
-    · simp [join, hb]
-    · simp only [join, hb, Scale.max]
-      simp
-      intro x hx _ h
-      exact (h hx).elim
 
 theorem any_stable {o : Option Nat} {K k : Nat} (hj : ∀ j, o = some j → j ≤ K) (hk : K ≤ k) :
     o.any (· ≤ k) = o.any (· ≤ K) := by
@@ -468,71 +444,102 @@ theorem staircase_collapse (ps : String → Param) (names : List String)
   obtain ⟨y, h1, h2, h3, h4⟩ := key k hk
   exact ⟨y, _, h1, hy, h2, h3, h4⟩
 
+/-- The trajectory with the rule evaluator in the loop: `F k` reads off the states before step `k`, newest first,
+    `U k` marks upper readings off them. Each round leaves the core's text for the next round to parse. -/
+def runF (ps : String → Param) (names : List String) (F : Nat → List State → Key → Option Scale)
+    (U : Nat → List State → String → Bool) : Nat → Except String (List State)
+  | 0 => pure [State.zero]
+  | k + 1 => do
+    let xs ← runF ps names F U k
+    let x ← round ps names (k + 1) (F (k + 1) xs) (U (k + 1) xs) (xs.headD State.zero)
+    return (← TimeApi.roundTrip names x) :: xs
+
+/-- The readings `runF` feeds step `k` (none where an earlier step failed). -/
+def fed (ps : String → Param) (names : List String) (F : Nat → List State → Key → Option Scale)
+    (U : Nat → List State → String → Bool) (k : Nat) : Key → Option Scale :=
+  match runF ps names F U (k - 1) with
+  | .ok xs => F k xs
+  | .error _ => fun _ => none
+
 theorem runF_succ {ps : String → Param} {names : List String}
-    {F : Nat → List State → Key → Option Scale} {U : Nat → List State → String → Bool} {N : State → State}
-    {k : Nat} {xs : List State} {y : State} (hxs : runF ps names F U N k = .ok xs)
-    (hr : round ps names (k + 1) (F (k + 1) xs) (U (k + 1) xs) (xs.headD State.zero) = .ok y) :
-    runF ps names F U N (k + 1) = .ok (N y :: xs) := by
+    {F : Nat → List State → Key → Option Scale} {U : Nat → List State → String → Bool}
+    {k : Nat} {xs : List State} {y : State} (hxs : runF ps names F U k = .ok xs)
+    (hr : round ps names (k + 1) (F (k + 1) xs) (U (k + 1) xs) (xs.headD State.zero) = .ok y)
+    (hn : ValidNames names) (hy : Valid names y) : runF ps names F U (k + 1) =
+      if TimeApi.fits names y then .ok (y :: xs) else .error Protocol.countError := by
   simp only [runF, hxs, bind, Except.bind]
-  rw [hr]
-  rfl
+  simp only [hr, roundTrip_eq hn hy]
+  cases TimeApi.fits names y <;> rfl
+
+/-- A concrete overflow in the first k steps: a computed scale would not fit the next request. -/
+def overflow (ps : String → Param) (names : List String) (F : Nat → List State → Key → Option Scale)
+    (U : Nat → List State → String → Bool) (k : Nat) : Prop :=
+  ∃ j < k, ∃ xs y, runF ps names F U j = .ok xs ∧
+    round ps names (j + 1) (F (j + 1) xs) (U (j + 1) xs) (xs.headD State.zero) = .ok y ∧
+    TimeApi.fits names y = false
 
 /-- Staircase collapse with the rule evaluator in the loop (`F k` and `U k` read off the whole states before step
     `k`, newest first, so a reading may depend on any earlier update), the class checked at the readings the undamped
-    run is fed: the damped and undamped runs coincide through step K+1, and the grown state after step `j` is the
-    staircase. `N` is the engine's decode and re-encode of a state between rounds; `hN`, that it leaves each state the
-    recurrence produces unchanged, is a stated hypothesis, not proved (todo). -/
+    run is fed: both runs coincide through step K+1, including any refusal at the protocol count limit.
+    Every admitted prefix has the staircase grown state. The parameter and reading parsers guarantee `hnames`,
+    `hp` and `hr` (`Post.params_valid`, `Post.orders_valid`). The state passes through the core codec. -/
 theorem staircase_feedback (ps : String → Param) (names : List String)
-    (F : Nat → List State → Key → Option Scale) (U : Nat → List State → String → Bool) (N : State → State) (K : Nat)
-    (hmu : ∀ n ∈ names, Canonical (ps n).desc.mu)
-    (hN : ∀ k xs, N (stepState ps names k (F k xs) (U k xs) (xs.headD State.zero)) =
-      stepState ps names k (F k xs) (U k xs) (xs.headD State.zero))
-    (hclass : staircaseClass ps names K (fed (undampedPs ps) names F U N) = .ok true) :
-    ∀ k ≤ K + 1, runF ps names F U N k = runF (undampedPs ps) names F U N k ∧
-      ∃ xs, runF ps names F U N k = .ok xs ∧
-        ∀ j ≤ k, (xs.getD (k - j) State.zero).grown = staircase ps names j := by
+    (F : Nat → List State → Key → Option Scale) (U : Nat → List State → String → Bool) (K : Nat)
+    (hnames : ValidNames names) (hp : ∀ n ∈ names, ValidDesc (ps n).desc)
+    (hr : ∀ k, 1 ≤ k → k ≤ K + 1 → ValidOrders names (fed (undampedPs ps) names F U k))
+    (hclass : staircaseClass ps names K (fed (undampedPs ps) names F U) = .ok true) :
+    ∀ k ≤ K + 1, runF ps names F U k = runF (undampedPs ps) names F U k ∧
+      ((runF ps names F U k = .error Protocol.countError ∧ overflow ps names F U k) ∨
+       ∃ xs, runF ps names F U k = .ok xs ∧
+         Valid names (xs.headD State.zero) ∧ ∀ j ≤ k, (xs.getD (k - j) State.zero).grown = staircase ps names j) := by
+  have hmu : ∀ n ∈ names, Canonical (ps n).desc.mu := fun n hn g hg m hm =>
+    ⟨m, ((hp n hn).mu.2 g hg m hm).1⟩
   obtain ⟨hd, honset, hmoved, h2⟩ := class_facts hclass
   have hK : InK ps names K := fun n hn => ⟨honset n hn, hmoved n hn⟩
   have hgood : Good ps names := fun n hn => ⟨(hd n hn).1, (hd n hn).2, hmu n hn⟩
   have hgoodU := good_undamped hgood
-  have main : ∀ k ≤ K + 1, ∃ xs, runF ps names F U N k = .ok xs ∧ runF (undampedPs ps) names F U N k = .ok xs ∧
-      ∀ j ≤ k, (xs.getD (k - j) State.zero).grown = staircase ps names j := by
-    intro k
-    induction k with
-    | zero =>
-      intro _
-      refine ⟨[State.zero], rfl, rfl, fun j hj => ?_⟩
-      obtain rfl : j = 0 := by omega
-      exact (staircase_zero hK).symm
-    | succ k ih =>
-      intro hk
-      obtain ⟨xs, hxs, hxsU, hgr⟩ := ih (by omega)
-      have hx : (xs.headD State.zero).grown = staircase ps names k := by
-        have := hgr k le_rfl
-        cases xs <;> simpa using this
-      have hfed : fed (undampedPs ps) names F U N (k + 1) = F (k + 1) xs := by
-        simp [fed, hxsU]
-      have hH : H2 ps names (k + 1) (F (k + 1) xs) := by
-        rw [← hfed]
-        exact h2At_H2 (h2 (k + 1) (by omega) hk)
-      have hNy := hN (k + 1) xs
-      have h1 := runF_succ (N := N) hxs (round_eq hgood hH hx (by omega))
-      have h2 := runF_succ (N := N) (y := stepState ps names (k + 1) (F (k + 1) xs) (U (k + 1) xs) (xs.headD State.zero)) hxsU (by
+  intro k
+  induction k with
+  | zero =>
+    intro _
+    refine ⟨rfl, .inr ⟨[State.zero], rfl, valid_zero names, fun j hj => ?_⟩⟩
+    obtain rfl : j = 0 := by omega
+    exact (staircase_zero hK).symm
+  | succ k ih =>
+    intro hk
+    obtain ⟨heq, hres⟩ := ih (by omega)
+    rcases hres with ⟨herr, j, hj, hj'⟩ | ⟨xs, hxs, hv, hgr⟩
+    · simp only [runF, ← heq, herr, bind, Except.bind]
+      exact ⟨trivial, .inl ⟨trivial, j, by omega, hj'⟩⟩
+    have hxsU := heq.symm.trans hxs
+    have hx : (xs.headD State.zero).grown = staircase ps names k := by
+      have := hgr k le_rfl
+      cases xs <;> simpa using this
+    have hfed : fed (undampedPs ps) names F U (k + 1) = F (k + 1) xs := by
+      simp [fed, hxsU]
+    have hH : H2 ps names (k + 1) (F (k + 1) xs) := by
+      rw [← hfed]
+      exact h2At_H2 (h2 (k + 1) (by omega) hk)
+    have hr' : ValidOrders names (F (k + 1) xs) := hfed ▸ hr (k + 1) (by omega) hk
+    have step := round_eq (up := U (k + 1) xs) hgood hH hx (by omega)
+    have hy := valid_round hp hr' hv step
+    have h1 := runF_succ hxs step hnames hy
+    have h2 := runF_succ hxsU (y := stepState ps names (k + 1) (F (k + 1) xs) (U (k + 1) xs)
+      (xs.headD State.zero)) (by
         rw [← stepState_undamped]
-        exact round_eq hgoodU (H2_undamped hgood hH) (by simpa [staircase_undamped] using hx) (by omega))
-      rw [hNy] at h2
-      rw [hNy] at h1
-      refine ⟨_, h1, h2, fun j hj => ?_⟩
-      by_cases hjk : j = k + 1
-      · subst hjk
-        rw [Nat.sub_self]
-        rfl
-      · have : k + 1 - j = (k - j) + 1 := by omega
-        rw [this]
-        simpa using hgr j (by omega)
-  intro k hk
-  obtain ⟨xs, h1, h2', h3⟩ := main k hk
-  exact ⟨h1.trans h2'.symm, xs, h1, h3⟩
+        exact round_eq hgoodU (H2_undamped hgood hH) (by simpa [staircase_undamped] using hx) (by omega)) hnames hy
+    refine ⟨h1.trans h2.symm, ?_⟩
+    split at h1
+    case isFalse hcap =>
+      exact .inl ⟨h1, k, by omega, xs, _, hxs, step, by simpa using hcap⟩
+    refine .inr ⟨_, h1, hy, fun j hj => ?_⟩
+    by_cases hjk : j = k + 1
+    · subst hjk
+      rw [Nat.sub_self]
+      rfl
+    · have : k + 1 - j = (k - j) + 1 := by omega
+      rw [this]
+      simpa using hgr j (by omega)
 
 /-! The class is not empty: two parameters, a stepping one moved at step 1 before its onset 2 and a zero-init one,
     both damped by an eps, sized at an envelope, with readings that differ from step to step (so the history is a real
@@ -541,7 +548,7 @@ namespace Witness
 
 def lo : Scale := [[[("width", 1 / 2)]]]
 def g2 : Scale := [[[("width", 1)]]]
-def g3 : Scale := [[[("width", 1)]], [[("width", 2)]]]
+def g3 : Scale := [[[("depth", 1), ("width", 1 / 2)]]]
 
 def stepping : Param :=
   { desc := { degree := 0, damped := some 1, matched := false, mu := [[[("depth", -1)]]],
@@ -562,9 +569,11 @@ theorem inClass : staircaseClass ps ["a", "b"] 2 readings = .ok true := by decid
 /-- The run is the staircase, with the history the max of the two different readings. -/
 theorem collapses : ∃ x, run ps ["a", "b"] readings (fun _ _ => false) 3 = .ok x ∧ x.grown = staircase ps ["a", "b"] 3 ∧
     x.history ("a", 0) = some (g2 ++ g3) := by
-  have hmu : ∀ n ∈ ["a", "b"], Canonical (ps n).desc.mu := fun n hn => (by revert n; decide +kernel : ∀ n ∈ ["a", "b"], Normal (ps n).desc.mu) n hn |>.canonical
+  have hmu : ∀ n ∈ ["a", "b"], Canonical (ps n).desc.mu :=
+    fun n hn => ((by decide +kernel : ∀ n ∈ ["a", "b"], Normal (ps n).desc.mu) n hn).canonical
   obtain ⟨x, hx, hg, _⟩ := (staircase_collapse ps ["a", "b"] readings (fun _ _ => false) 2 hmu inClass).1 3 (by omega)
-  have h : (run ps ["a", "b"] readings (fun _ _ => false) 3).map (·.history ("a", 0)) = .ok (some (g2 ++ g3)) := by decide +kernel
+  have h : (run ps ["a", "b"] readings (fun _ _ => false) 3).map (·.history ("a", 0)) =
+      .ok (some (g2 ++ g3)) := by decide +kernel
   rw [hx] at h
   exact ⟨x, hx, hg, Except.ok.inj h⟩
 

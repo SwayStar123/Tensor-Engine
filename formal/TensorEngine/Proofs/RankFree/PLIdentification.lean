@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.Programs.Outer.Vstat
 import TensorEngine.Proofs.Programs.Measurable.PLLimit
 import TensorEngine.Proofs.RankFree.PLClamp
 
@@ -117,7 +116,7 @@ private lemma yangStage_agrees (p : ℕ) (hg : P.globalPL p) (k : ℕ) (hk : k �
       rw [hgate]
       exact frozen_pl P p hg hk
     have hm : Measurable (P.yangStage (k + 1)).row :=
-      (Programs.continuous_zG P.mat P.tr 1 gate hPL
+      (GenX.continuous_zGM P.mat P.tr 1 (jointPL_phiMF gate hPL)
         (Programs.thetaStarG P.mat P.tr 1 gate (k + 1) (k + 1))).measurable
     have hμ : (stdPi (k + 1)).map (P.yangStage (k + 1)).row = P.law (k + 1) := by
       change (stdPi (k + 1)).map (Programs.zG P.mat P.tr 1 gate (k + 1)

@@ -184,13 +184,13 @@ lemma zdot_of_resampled_parts {k t r : ℕ} (hk : k < K) (ht : t < k) (hr : 0 < 
       GenX.xin_gvarsT_stage P.mat P.tr P.input le_rfl hk.le W]
   have hS (n : ℕ) (E : Fin n → Row k) : F n (GenX.ansS P.mat P.tr P.input k E) =
       mom (2 * r) (ip (P.resAnswer E t) (GenX.xin P.input (P.resRows k n E) k) • P.resDir E t) := rfl
-  refine ⟨(2 : ℝ) ^ (2 * r) * (B + C), (hB.add hC).mono (fun n _ => ?_)⟩
+  refine ⟨(2 : ℝ) ^ (2 * r) * (B + C), (Rate.rateClosed_fastRate.add hB hC).mono (fun n _ => ?_)⟩
   let S : Set (Fin n → Row k) := {A | (2 : ℝ) ^ (2 * r) * (B + C) < F n A}
   have hSm : MeasurableSet S := measurableSet_lt measurable_const (hFM n)
   simp only [hR]
   change matsLaw M n (GenX.ansR P.mat P.tr P.input k ⁻¹' S) ≤ _
   rw [← Measure.map_apply (GenX.measurable_ansR P.mat P.tr P.input hX k) hSm,
-    answer_law_eq P.mat P.tr P.input hX, Measure.map_apply (GenX.measurable_ansS P.mat P.tr P.input hX k) hSm]
+    GenX.ansR_law P.mat P.tr P.input hX k, Measure.map_apply (GenX.measurable_ansS P.mat P.tr P.input hX k) hSm]
   refine (measure_mono (t := {E | B <
       mom (2 * r) (ip (P.resAnswer E t) (P.checkInput ht E) • P.resDir E t)} ∪
     {E | C < mom (2 * r)

@@ -14,7 +14,7 @@ The helpers `sum_gains`, `init_gain`, `update_gains`, `propagation_gain`, `_effe
 
 Equality is exact, in every channel (shared, local, prop, prop_grown and the noise and deviation channels): the same
 list of monomials in the same order (rational exponents), the same checks, the same emitted terms. Each corpus shard's
-queries go through one executable call. Protocol: formal/TensorEngine/Rules/Protocol.lean.
+queries go through one executable call. Protocol: formal/TensorEngine/Rules/Query.lean.
 
 The whole propagation is compared too (`sweep`, formal/TensorEngine/Rules/Sweep.lean): for every derivation, the
 Lean model of `solve._propagate` iterated to the residual streams' fixed point (`evaluate`'s loop) must give every
@@ -593,7 +593,7 @@ RANK_OPTS = ("muon_rank", "balanced", "muon_rms")
 SHARDS = 12    # the corpus' shards: each is built, and compared with the Lean model, as its own test
 
 
-# ----- serialisation (protocol: formal/TensorEngine/Rules/Protocol.lean) -------------------------------------------
+# ----- serialisation (protocol: formal/TensorEngine/Rules/Query.lean) -------------------------------------------
 
 def _parse_mono(s: str) -> Mono:
     if s == "1":
@@ -720,7 +720,8 @@ def _call_fields(fn: str, op, xs, dxs, g, p, factor, exact, a, channel, deviatio
     if fn in ("forward", "delta"):
         fields.update(rf.param_fields(p), channel=channel,
                       factor=rf.opt(factor if "factor" in op.attrs else None), exact=rf.opt(exact),
-                      deviation_axis=deviation_axis or "-", deviations=rf.deviations(op, deviations))
+                      deviation_axis=rf.token(deviation_axis) if deviation_axis else "-",
+                      deviations=rf.deviations(op, deviations))
         if fn == "delta":
             fields.update(dxs=rf.monos(dxs))
     elif fn == "backward":
@@ -1211,6 +1212,9 @@ def test_copy_axis_name_is_encoded():
     other = next(op for op in GRAPHS["mlp2_relu"]().ops if op.kind == "linear")
     assert rf.op_fields(op, Assumptions())["copy_axis"] == op.attrs["copy_axis"].name != "-"
     assert rf.op_fields(other, Assumptions())["copy_axis"] == "-"
+    op.attrs["copy_axis"] = replace(op.attrs["copy_axis"], name="-")
+    fields = _call_fields("delta", op, [], [], None, None, None, None, Assumptions(), "deviation", "-")
+    assert fields["copy_axis"] == fields["deviation_axis"] == rf.token("-") != "-"
 
 
 def _final_evaluation(graph: Graph, optimizer, assumptions: Assumptions, init_independent_of: tuple = ()):

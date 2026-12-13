@@ -86,7 +86,7 @@ theorem gs_horizon {u : ℕ} (hu : u < nIns N) :
           cholRec (cls (pMat N sp) (pTr N sp)) (gramB (GenX.l2Form (nIns N)) X) s t • D t else 0) := by
     intro s hs hc
     have hU : usedLater (pMat N sp) (nIns N) s :=
-      ⟨u, Finset.mem_Ioo.2 ⟨hs, hu⟩, ((GenX.cls_eq_iff _ _).1 hc).1.symm⟩
+      ⟨u, Finset.mem_Ioo.2 ⟨hs, hu⟩, ((cls_eq_iff _ _).1 hc).1.symm⟩
     rw [hΓ]
     apply Subtype.ext
     funext ζ
@@ -160,12 +160,12 @@ theorem inp_recon (hW : WellOrdered N sp) (b : Tag) (hc : sp.cst b (mstar N sp) 
 /-- A later use of the same class makes b used later. -/
 lemma usedLater_same {a b : Tag} (hb : b ∈ sameBefore N sp a) : usedLater (pMat N sp) (nIns N) (N.idx b) := by
   have hb' := (Finset.mem_filter.1 hb).2
-  exact ⟨N.idx a, Finset.mem_Ioo.2 ⟨hb'.1, N.lt_card a⟩, ((GenX.cls_eq_iff _ _).1 hb'.2).1.symm⟩
+  exact ⟨N.idx a, Finset.mem_Ioo.2 ⟨hb'.1, N.lt_card a⟩, ((cls_eq_iff _ _).1 hb'.2).1.symm⟩
 
 /-- A later use of the opposite class makes b used later. -/
 lemma usedLater_opp {a b : Tag} (hb : b ∈ oppBefore N sp a) : usedLater (pMat N sp) (nIns N) (N.idx b) := by
   have hb' := (Finset.mem_filter.1 hb).2
-  exact ⟨N.idx a, Finset.mem_Ioo.2 ⟨hb'.1, N.lt_card a⟩, ((GenX.cls_eq_opp_iff _ _).1 hb'.2).1.symm⟩
+  exact ⟨N.idx a, Finset.mem_Ioo.2 ⟨hb'.1, N.lt_card a⟩, ((cls_eq_opp_iff _ _).1 hb'.2).1.symm⟩
 
 /-- **The limit Gram of two inputs of one class is the Cholesky product** (zero pivots allowed). -/
 theorem gam_chol (a b : Tag) (hb : b ∈ sameBefore N sp a) :

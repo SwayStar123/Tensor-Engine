@@ -23,7 +23,7 @@ noncomputable section
 
 namespace TensorEngine.BatchLimit
 
-open TensorEngine.Programs
+open TensorEngine.Programs hiding pg
 open TensorEngine.Programs.GenX
 open TensorEngine.Programs.GenX.NonSmooth
 
@@ -526,7 +526,7 @@ lemma bwd_pivot_coord {s : ℕ} (hs : s < c.N) (hex : c.ex s < c.B) (hdl : ∀ b
   · simp only [Set.mem_ofPred_eq, add_smul_single, hv]
   · rw [add_smul_single]
     congr 1
-    rw [GenX.sg_of_lt _ _ ⟨c.bIdx r, (c.bIdx_lt_fIdx hr).trans hjlt⟩, GenX.sg_of_lt _ _ ⟨c.bIdx r, (c.bIdx_lt_fIdx hr).trans hjlt⟩]
+    rw [sg_of_lt _ _ ⟨c.bIdx r, (c.bIdx_lt_fIdx hr).trans hjlt⟩, sg_of_lt _ _ ⟨c.bIdx r, (c.bIdx_lt_fIdx hr).trans hjlt⟩]
     exact stG_update_lt c.tMat c.tTr (fun _ => 1) (pwFun c.tPhiE) _ ξ j _
       ⟨c.bIdx r, (c.bIdx_lt_fIdx hr).trans hjlt⟩ (show c.bIdx r < c.fIdx s from c.bIdx_lt_fIdx hr) 1
   · have hL : pg (c.thE (c.bIdx s)) 0 (c.fIdx s) (c.fIdx s) = c.cholL (c.fIdx s) (c.fIdx s) :=
@@ -588,7 +588,7 @@ end TensorEngine.BatchLimit
 
 namespace TensorEngine.BatchLimit
 
-open TensorEngine.Programs
+open TensorEngine.Programs hiding pg
 open TensorEngine.Programs.GenX
 open TensorEngine.Programs.GenX.NonSmooth
 

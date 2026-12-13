@@ -1,5 +1,5 @@
-import TensorEngine.Proofs.ParamControlled.Defs
 import TensorEngine.Proofs.Programs.NonSmooth.PB
+import TensorEngine.Proofs.Programs.Resampling.Spec
 import TensorEngine.Proofs.Programs.Stability.Transfer
 
 open Filter MeasureTheory Topology
@@ -77,7 +77,7 @@ private lemma frozen_limit_aemeasurable (hF : FrozenReadout μ F z) : AEMeasurab
       exact hm.congr (Eventually.of_forall fun ξ => by
         change z ξ j + 1 - 1 = z ξ j
         ring))
-  have h := ((hF _ ((PB.coord j).add (PB.const 1))).congr_lim h₁).sub rateIdeal_probRate
+  have h := ((hF _ ((PB.coord j).add (PB.const 1))).congr_lim h₁).sub rateClosed_probRate
     ((hF _ (PB.coord j)).congr_lim h₀)
   rw [sub_self] at h
   have ht := h (1/2) (by norm_num)
@@ -207,7 +207,7 @@ lemma good_rows_mixed (hf : Admissible S q f m₀ z)
   have hPB : PB (U j) := ⟨hUm j, D, d*q, by positivity, fun u => by
     rw [abs_of_nonneg (hU0 j u)]
     exact hUB j u⟩
-  refine ⟨r j, hr j, rateIdeal_probRate.mono (fun n => ?_) (rateIdeal_probRate.add
+  refine ⟨r j, hr j, rateClosed_probRate.mono (fun n => ?_) (rateClosed_probRate.add
     (hm (r j) (hr j)) (hF (U j) hPB (ε/2) (by positivity)))⟩
   refine (measure_mono (t := {ω | r j ≤ ‖m n ω - m₀‖} ∪ {ω | ε/2 ≤
     |(∑ i, U j (F n ω i)) / n - ∫ ξ, U j (z ξ) ∂(stdPi k)|}) ?_).trans (measure_union_le _ _)

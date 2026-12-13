@@ -17,7 +17,7 @@ lemma prefix_restrict (mode : Mode) (S : Set ℕ) {j k : ℕ} (hk : k ≤ j) (hj
         P.frozenRows k n W := GenX.gvarsT_restrictD P.mat P.tr _ hk W
   refine ⟨?_, P.scalarCv_prefix_of_mixed hm hk hj h.2.1, moments_restrict P mode S hk h.2.2⟩
   · intro ε hε
-    refine mode.rate_mono (fun n => measure_mono fun W hW => ?_) (h.1 ε hε)
+    refine mode.rateClosed.mono (fun n => measure_mono fun W hW => ?_) (h.1 ε hε)
     have hnonneg {a : ℕ} (G H : Fin n → Row a) :
         0 ≤ avg (fun i => ∑ j, (G i j - H i j) ^ 2) := by
       unfold avg

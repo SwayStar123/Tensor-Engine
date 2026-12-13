@@ -1,4 +1,3 @@
-import TensorEngine.Proofs.Programs.Measurable.ParamEvent
 import TensorEngine.Proofs.VardimRate.BorelTails.BoundedSmoothing
 import TensorEngine.Proofs.VardimRate.BorelTails.ParameterStops
 import TensorEngine.Proofs.VardimRate.BorelTails.StageBudget
@@ -79,10 +78,10 @@ lemma EnvelopeTracking.fixed (h : EnvelopeTracking A H G k) : FixedTracking A H 
   constructor
   · rintro f hf ⟨L,hl⟩ o ha t ht
     obtain ⟨p,hp,h⟩ := (h.bounded L).cost o ht
-    exact hp.mono fun z => h z f hf ha hl
+    exact (rateClosed_cheap A H).mono (fun z => h z f hf ha hl) hp
   intro f hf hg o ha t ht
   obtain ⟨p,hp,h⟩ := (h.growth f hf hg).cost o ht
-  exact hp.mono fun z => h z f hf ha (fun _ => le_rfl)
+  exact (rateClosed_cheap A H).mono (fun z => h z f hf ha (fun _ => le_rfl)) hp
 
 lemma LocalControl.bounded_test (hI : LocalControl A H G R X k)
     {f : (Fin k → ℝ) → ℝ} (hf : Measurable f) (hb : ∃ L, ∀ u, |f u| ≤ L)
@@ -211,7 +210,9 @@ lemma bounded_center (hφ : ∀ a, Measurable (φ a))
     (Real.sqrt_pos.2 hq) hη v (measurable_regVec hφ)
   have had : A.Adm (A.oOut k) g := fun u w h => hgc u w (regVec_congr A ν h)
   have ht' := hI.bounded_test hg hgL had hη
-  have he := (regCoef_star_eq_coefF hφ hT k).symm
+  have hi (t a : ℕ) : Integrable (fun u => eg u t * inp σ φ k a u) ν :=
+    hT.integrable ((measurable_eg k t).mul (measurable_inp hφ k a)) (hT.mul_mem (hT.eg_mem t) (hT.inp_mem a))
+  have he := (regCoef_star_eq_coefF (mat := mat) (tr := tr) (θ := θ) hi).symm
   refine (ht'.and (hI.parameters hφ hT hB.gramTests hB.cross hd)).mono ?_
   intro z e h hp f hf hb hF
   let F := smoothStar mat tr σ φ θ ν f

@@ -1,7 +1,8 @@
 """The verified core: the scale order and arithmetic computed by Lean code (`formal/TensorEngine/Core`), compiled
 into a shared library (`tools/build_core.py`) and called through ctypes. `proved` lists theorems for properties of
 typed replies. They do not cover the text protocol, parser or decoding here. The certificate checker's LP layer
-is also proved, but not its rule replay.
+is also proved, but not its rule replay. The onset recurrence's state is echoed as the core wrote it, and that round
+trip is proved down to the tokens (`round_roundTrip`).
 
 ctypes, not an extension module: the library has no Python ABI, so one build serves every Python version on its
 platform. A request is text (`Core/Api.lean` dispatches it; scales as `Core/ScaleApi.lean` encodes them); replies are
@@ -118,7 +119,7 @@ def ask(text: str) -> str:
 
 @lru_cache(maxsize=None)
 def proved() -> dict[str, tuple[str, ...]]:
-    """Only the listed theorems' conclusions are guaranteed, not every property of an op. Empty without the core."""
+    """Only the conclusions listed in `Core/Queries.lean` are guaranteed. Empty without the core."""
     if _LIB is None:
         return {}
     return {op: tuple(theorems) for op, *theorems in (line.split() for line in ask("proved").split("\n"))}
@@ -357,14 +358,24 @@ Keys = frozenset[tuple[str, int]]
 
 @dataclass(frozen=True)
 class TimeState:
-    """The recurrence's state after a step (`Core/TimeStep.lean` `State`; the zero state before the first)."""
-    grown: Orders = field(default_factory=dict)
-    history: Orders = field(default_factory=dict)
-    update: Orders = field(default_factory=dict)
-    attained: Orders = field(default_factory=dict)
-    history_upper: Keys = frozenset()       # keys whose history rests on an upper reading
-    bounded: Keys = frozenset()             # keys whose update this step is an upper reading only
-    inflated: Keys = frozenset()            # keys with a grown order above every attained one (`inflatedKeys`)
+    """The core reads its own text back. Only the decoded copy is used for rule evaluation and convergence."""
+    text: str = field(default="0 0 0 0 0 0 0", compare=False, repr=False)
+    grown: Orders = field(init=False)
+    history: Orders = field(init=False)
+    update: Orders = field(init=False)
+    attained: Orders = field(init=False)
+    history_upper: Keys = field(init=False)    # any upper reading so far, even one since dominated
+    bounded: Keys = field(init=False)          # this update is an upper reading only
+    inflated: Keys = field(init=False)         # grown above every attained order
+
+    def __post_init__(self):
+        tokens = iter(self.text.split())
+        for name in ("grown", "history", "update", "attained"):
+            object.__setattr__(self, name, _read_orders(tokens))
+        for name in ("history_upper", "bounded", "inflated"):
+            object.__setattr__(self, name, _read_keys(tokens))
+        if next(tokens, None) is not None:
+            raise CoreError(f"time.round: trailing reply {self.text!r}")
 
 
 class TimeOverstep(CoreError):
@@ -585,13 +596,8 @@ def _read_orders(tokens) -> dict[tuple[str, int], Scale]:
 @verified(lambda params, K, readings: UNKNOWN)
 def time_class(params: Mapping[str, TimeParam], K: int, readings: Sequence[Orders]) -> bool | Unknown:
     """Whether the recurrence is in the staircase class (`Core/TimeStep.lean` `staircaseClass`; `staircase_collapse`,
-    `staircase_feedback`, which states unproved that decoding and re-encoding a state between rounds leaves it
-    unchanged): ``readings`` are steps 1 .. K+1's, K bounding every finite onset."""
+    `staircase_feedback`): ``readings`` are steps 1 .. K+1's, K bounding every finite onset."""
     return _truth(ask(f"time.class {K} {_params(params)} {' '.join(map(_orders, readings))}"))
-
-
-def _keys(keys: Keys) -> str:
-    return " ".join([str(len(keys)), *(f"{_name(n)} {copy}" for n, copy in sorted(keys))])
 
 
 def _read_keys(tokens) -> Keys:
@@ -605,17 +611,13 @@ def time_round(params: Mapping[str, TimeParam], k: int, readings: Orders, upper:
     ones (`Core/TimeStep.lean` `round`; its refusal, an update above `mu`, raises `TimeOverstep`)."""
     status, _, answer = request(
         f"time.round {k} {_params(params)} {_orders(readings)} {len(upper)} {' '.join(map(_name, upper))} "
-        f"{_orders(state.grown)} {_orders(state.history)} {_keys(state.history_upper)} "
-        f"{_orders(state.attained)}").partition(" ")
-    tokens = iter(answer.split())
+        f"{state.text}").partition(" ")
     if status != "ok":
+        tokens = iter(answer.split())
         if next(tokens, None) == "overstep":
             raise TimeOverstep(_read_orders(tokens))
         raise CoreError(f"time.round: {answer}")
-    state = TimeState(*(_read_orders(tokens) for _ in range(4)), *(_read_keys(tokens) for _ in range(3)))
-    if next(tokens, None) is not None:
-        raise CoreError(f"time.round: trailing reply {answer!r}")
-    return state
+    return TimeState(answer)
 
 
 def _no_moments(term: str) -> None:

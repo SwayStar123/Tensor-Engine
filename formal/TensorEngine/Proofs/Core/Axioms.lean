@@ -7,6 +7,7 @@ import TensorEngine.Proofs.Core.Meaning
 import TensorEngine.Proofs.Core.MomentActs
 import TensorEngine.Proofs.Core.Parity
 import TensorEngine.Proofs.Core.Prune
+import TensorEngine.Proofs.Core.ReadsMask
 import TensorEngine.Proofs.Core.ReadsPull
 import TensorEngine.Proofs.Core.Separable
 import TensorEngine.Proofs.Core.Share
@@ -59,6 +60,10 @@ end TensorEngine.Core.Scale
 
 namespace TensorEngine.Core.Time
 
+#print axioms sval_stepOrder
+#print axioms sval_compact
+#print axioms sval_merge
+#print axioms round_roundTrip
 #print axioms sval_unitShift
 #print axioms wf_unitShift
 #print axioms unitShift_ops
@@ -138,6 +143,7 @@ end TensorEngine.Core.Time
 
 namespace TensorEngine.Core.Cert
 
+#print axioms restsOn_iff
 #print axioms verdict_none_lexMax
 #print axioms masked_row
 #print axioms feasible_masked
@@ -159,6 +165,14 @@ namespace TensorEngine.Core.Cert
 #print axioms floorPremised_stated
 
 end TensorEngine.Core.Cert
+
+namespace TensorEngine.Core.Dependence
+
+#print axioms independent_own
+#print axioms independent_shared
+#print axioms independent_draw
+
+end TensorEngine.Core.Dependence
 
 namespace TensorEngine.Core.Coherence
 
@@ -214,6 +228,10 @@ namespace TensorEngine.Rules
 #print axioms Exp.subst_plain
 #print axioms Exp.eq_of_canon
 #print axioms eval_subst
+#print axioms projectMin_eval
+#print axioms projectMin_map
+#print axioms pairedTerms_min
+#print axioms eval_min_iff
 
 end TensorEngine.Rules
 
@@ -227,6 +245,10 @@ namespace TensorEngine.Core.Reads
 #print axioms floorCmp_atLeast
 #print axioms floorCmp_values
 #print axioms atLeastAt_sound
+#print axioms maskLag_sound
+#print axioms flow_sound
+#print axioms demand_sound
+#print axioms weights_sound
 #print axioms join_sound
 #print axioms combine_sound
 #print axioms seedAt_sound
@@ -280,6 +302,7 @@ end TensorEngine.Core.Separable
 namespace TensorEngine.Core.Interval
 
 #print axioms expectMany_sound
+#print axioms expectRat_sound
 #print axioms parity_sound
 #print axioms parity_odd_expectation
 #print axioms vanish_none

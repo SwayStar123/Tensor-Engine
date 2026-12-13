@@ -1,5 +1,3 @@
-import TensorEngine.Proofs.Programs.Degenerate.Frozen
-import TensorEngine.Proofs.Programs.NoRank.JointStab
 import TensorEngine.Proofs.Programs.Measurable.PLLimit
 import TensorEngine.Proofs.RankFree.Embedding
 import TensorEngine.Proofs.RankFree.PLClamp

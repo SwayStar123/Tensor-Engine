@@ -128,8 +128,9 @@ PLANTS = {
         Plant(lambda: _rounded("error overstep 1 w 0 1 1 1 width 1 1"), lambda: _rounded("ok 0 0 0 0 0 0 0"),
               raises=core.TimeOverstep),
         Plant(lambda: _rounded("error a malformed scale"), lambda: _rounded("ok 0 0 0 0 0 0 0"),
-              raises=core.CoreError),
-        Plant(lambda: _rounded("ok 0 0 0 0 0 0 0 1"), lambda: _rounded("ok 0 0 0 0 0 0 0"), raises=core.CoreError)),
+              raises=core.CoreError)),
+    "tensor_engine.core:TimeState.__post_init__": Plant(
+        lambda: core.TimeState("0 0 0 0 0 0 0 1"), core.TimeState, raises=core.CoreError),
     "tensor_engine.core:half_line_moments": Plant(
         lambda: _moments("1 3 0 1 0 1 1"), lambda: _moments("1 3 0 1 0 1 1 2"), raises=core.CoreError, core=True),
     "tensor_engine.core:replay": Plant(lambda: _replayed(False), lambda: _replayed(True), raises=core.CoreError),

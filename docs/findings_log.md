@@ -3,6 +3,62 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-12 — Eight smaller Adam eps in V4.1
+
+In reduced DeepSeek-V4.1 the unknown reads of earlier-block scores left 15 of 83 Adam eps unsized.
+Query q sees min(keys, floor(q/r)) slots. A positive top-k preserves a survivor, not its location.
+A whole-row read through a sink needs one survivor; the selector loss needs two competing classes
+(q ≥ 2r here), live branches and nondegenerate error. All 15 now size at init. The six selector
+weights keep their old orders under visible token variation: the competing tokens or token blocks
+are not all identical. This data premise cannot rescue structural copies. The encoder pooled value
+projection also keeps its order. The aligned and lower staircase checks pass on these gradient
+readings; they do not prove attainment. All 15 state dense gradient support: the row witnesses
+do not establish a nonzero gradient at every parameter coordinate.
+
+The other eight eps, before the common batch factor. Old: trained-gradient fallback. Powers are
+(width n, depth L). Measured init per-entry gradient RMS: next-byte CE plus summed layer indexer KL,
+batch 8 × 64, four experts, granularity one. Log-log slopes on n = 64,128,256,512 × L = 2,4,8;
+means and marginal 95% Student intervals over 16 seeds. E = enc.0.attn.body, W = weight.
+
+|parameter|old|new|n slope [95%]|L slope [95%]|
+|---|---|---|---|---|
+|E.wgate_c.W|0,−1|−½,−1|−.470 [−.508,−.431]|−.997 [−1.029,−.965]|
+|E.c_norm.W|0,−1|−½,−1|−.469 [−.516,−.422]|−.974 [−1.022,−.926]|
+|enc_collapse.fn.W|0,−1|−1,−1.5|−1.058 [−1.131,−.985]|−1.222 [−1.388,−1.056]|
+|enc_collapse.alpha|0,−1|−1.5,−1.5|−1.686 [−1.873,−1.499]|−1.104 [−1.444,−.764]|
+|enc_collapse.base|0,−1|−1,−1.5|−1.062 [−1.197,−.927]|−1.204 [−1.431,−.978]|
+|enc_norm.W|−1,0|−1,−½|−1.055 [−1.112,−.999]|−.414 [−.483,−.345]|
+|wkv_global.W|0,0|0,−½|−.059 [−.112,−.007]|−.418 [−.480,−.356]|
+|kv_global_norm.W|0,0|−½,−½|−.522 [−.580,−.464]|−.462 [−.529,−.395]|
+
+The init sums over heads and decoder reuses gain √n and √L, not n and L. Collapse sees the transverse
+stream difference 1/(L√n), not the common radial direction. The global projection's width miss did not
+repeat (64 seeds, L = 2, batch 2: +.005 [−.033,.043]). Five depth intervals miss. A matched 64-seed CE
+probe at n = 128 found the reuse gain (+.503) but a falling encoder collapse RMS (2.23 → 2.06).
+Residual variance of order 1/L on top of the initial stream makes inverse RMS gains vary at small L.
+Scaling residual outputs by 0.1 flattened that RMS (2.01 → 2.00) and brought all five intervals over the
+predictions. This supports a finite-depth effect, not a change of power. The readings assume negligible
+norm floors.
+## 2026-12-12 — Attainment in derivation certificates
+
+The checker certified six steps on a graph whose only gradient path crossed a `spatial_transform`: it treated a
+claim-free backward return as attained, though cropping or padding can lose the gradient. It also omitted backward
+claims' premises and took exact claims as lower witnesses even where the attainment table ruled them out.
+All three cases are now refused. The same nine steps on the model zoo and dense Llama remain certified.
+
+## 2026-12-12 — Adam-moment steps are refused at beta2 at or below beta1 squared
+
+todo B1 C4 (transient_irrelevance): Adam at (0.9, 0.5) was observed to over-step by n^0.35 for ~ln n steps inside the staircase class. At a
+fixed step k the step is at most `adam_step_bound`'s B(b1, b2, k), free of width, so the class (fixed steps) is right
+and excluding the regime in `core.time_class` would be the wrong layer. The engine reads the entry O(1) at every step
+of a run. Uniformly in the step count that needs b1^2 < b2 (`adam_direction_bound` (a)) or b2 = 0 (then b1 = 0,
+|u| <= 1); at 0 < b2 <= b1^2 the bound grows like (b1/sqrt b2)^k (~k at equality). Bounds that do derive the regime
+(B(b1, b2, T) for T steps; `adam_horizon_bound` on the step clock, worst case e^((c2 - 2 c1)/2)) are width-free but
+exponential in the run's steps, above n^theta (the bound's exponent theta = ln(b1/sqrt b2) / ln(1/sqrt b2), 0.70 at (0.9, 0.5)) at every
+practical width: an O(1) whose constant hides the width dependence. So `check_betas` refuses it on rendered betas
+(the Adam family, Shampoo at total exponent 1/2, SOAP; stock groups by their class's transform) and the horizon route decides
+only at b1^2 < b2. Release models (default betas) unchanged.
+
 ## 2026-12-12 — In the staircase class the box's peak is read by the run's upper readers, not by its coefficients
 
 Break-it of time-calculus stage 1b (drop #670's box inside `core.time_class`). Model C (u -> M -> RMSNorm -> V ->
@@ -15,6 +71,16 @@ read n^-1 that `NORMALISER_INIT_ROWS`' failing row premise puts at n^-1/2 (revie
 `INIT_KINK_DENSITY` (an under-read change, either direction) and `EPS_DAMPED_ONSET`'s attainment sources (earliest
 layer, placed reads, seeds, structure) are not transient and stay; its upper-mark source is already empty in the class.
 The collapse is about the engine's arithmetic: B1 C4's Adam beta2 < beta1^2 over-step is accepted and unstated (todo).
+## 2026-12-12 — Frozen reads, pins and forward independence need no Python in the certificates; still 9 of 355
+
+Every frozen row of the zoo and llama-dense is a norm reading its input's scale at 1, its cap: dropping a divisor read
+at its cap relaxes the true row at any true scale (`relax_implied`, `certified_maximal`), so it needs no chained
+certificate. A joint ray's pins are the per-axis solves' values (`chain_sound`); forward independence is a graph
+closure over the stream's layers (`Core/Dependence.lean`). Strict first blockers: frozen 44, pinned 36 and decided
+premise 54 all gone; certified 9, given inputs 2 (a multiplier fixed off its axes, counted apart); init coherence 200,
+unstated premise 81 (mostly `unbuilt change independence`, E1), desideratum coverage 56. Reviews found two holes in
+the earlier checker: a depth-tied weight's sum was read CLT (the one-layer closure missed the stream's feedback; only
+the split-read refusal hid it), and a listed row did not check a gain helper's premise (`equicorrelated_sum`).
 ## 2026-12-12 — Blind wave P470's losses: one double count, one unlinked permute, and false gradient certificates
 
 Routed ε: the static gradient's sqrt(k/E) was cancelled by reading the schedule's noise at the member's own batch

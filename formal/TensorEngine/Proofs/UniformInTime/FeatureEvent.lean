@@ -139,7 +139,7 @@ private lemma matrix_defect_bad_le (hn : 0 < n) :
 
 private lemma gaussian_fourth_sum_bad_le (hn : 0 < n) :
     stdPi n {v | ¬ (∑ j, v j ^ 4) ≤ 4 * n} ≤ ENNReal.ofReal (96 / n) := by
-  have hb := lln_pi_gen (gaussianReal 0 1) (gaussian_pow_memLp 1 4) hn (by norm_num : (0 : ℝ) < 1)
+  have hb := Limits.lln_pi (gaussianReal 0 1) (gaussian_pow_memLp 1 4) hn (by norm_num : (0 : ℝ) < 1)
   have hv : Var[fun x : ℝ => x ^ 4; gaussianReal 0 1] = 96 := by
     rw [variance_eq_sub (gaussian_pow_memLp 1 4)]
     simp only [Pi.pow_apply, ← pow_mul, (gaussian_moments 1).1, (gaussian_moments 1).2]

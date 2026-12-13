@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.Programs.Plumbing
 import TensorEngine.Proofs.Programs.Rate.MomentLLN
 
 open MeasureTheory Filter Topology
@@ -17,7 +18,7 @@ lemma tendsto_norm_of_cvP {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n)] {
     (hθ : ∀ a, CvP μ (fun n ω => θ n ω a) (θs a)) {δ : ℝ} (hδ : 0 < δ) :
     Tendsto (fun n => μ n {ω | δ ≤ ‖θ n ω - θs‖}) atTop (𝓝 0) := by
   have h : CvP μ (fun n ω => ‖θ n ω - θs‖) 0 :=
-    Rate.CvI.norm_pi Rate.rateIdeal_probRate (Z := fun a n ω => θ n ω a) hθ
+    Rate.CvI.norm_pi Rate.rateClosed_probRate (Z := fun a n ω => θ n ω a) hθ
   simpa only [sub_zero, abs_norm] using h δ hδ
 
 lemma LocReg.growth {K : ℕ} {F : Θ → (Fin K → ℝ) → ℝ} {θ₀ : Θ} (hF : LocReg F θ₀) :
@@ -41,7 +42,7 @@ theorem lln_param_reg_of_rows {Ω : ℕ → Type*} [∀ n, MeasurableSpace (Ω n
     CvP μ (fun n E => (∑ i, F (θ n E) (R n E i)) / n) (∫ ξ, F θ₀ ξ ∂(stdPi K)) := by
   have hbase := hR hF.memLp
   obtain ⟨_, C, p, D, _, _, hDm, hDb, hD, hlim⟩ := hF
-  exact Rate.lln_envelope Rate.rateIdeal_probRate (μ := μ) hD
+  exact Rate.lln_envelope Rate.rateClosed_probRate (μ := μ) hD
     (tendsto_integral_stdPi_of_growth hDm hDb hlim) R θ hbase
     (fun j => hR (memLp_two_of_bound (hDm j) (hDb j))) hθ
 

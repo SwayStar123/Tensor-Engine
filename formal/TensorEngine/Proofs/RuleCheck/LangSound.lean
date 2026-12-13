@@ -574,7 +574,8 @@ theorem actTree_reads {op : OpInfo} {xs : List Exp} {p : Option ParamScales} {ct
         exact (Prod.mk.inj (ok_pure_inj h)).1.symm
 
 theorem act_forward_shape : Gen.act.forward
-    = .seq (.ite (.strIn (.var .fn) actBoundedFns) (.regime (.input 0) .unit true) .none) (.case (.var .fn) actForwardCases) :=
+    = .seq (.ite (.strIn (.var .fn) actBoundedFns) (.regime (.input 0) .unit true "input") .none)
+      (.case (.var .fn) actForwardCases) :=
   rfl
 
 /-- **Every activation at once.** For an act op and an input of scale `x`, the generated forward rule is read from the

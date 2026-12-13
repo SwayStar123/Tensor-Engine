@@ -1,8 +1,8 @@
-import TensorEngine.Proofs.ParamControlled.Defs
-import TensorEngine.Proofs.Programs.Degenerate.Bridge
 import TensorEngine.Proofs.Programs.Degenerate.FrozenLimit
+import TensorEngine.Proofs.Programs.General.X.MomentFree
 import TensorEngine.Proofs.Programs.Measurable.IdentifyAdjoint
-import TensorEngine.Proofs.Programs.NonSmooth.Master
+import TensorEngine.Proofs.Programs.Resampling.Spec
+import TensorEngine.Proofs.Programs.Resampling.StageLaws
 
 open Filter MeasureTheory
 
@@ -12,54 +12,25 @@ namespace TensorEngine.Programs.GenX.ParamControlled
 
 variable {M : ℕ} (p : Spec M)
 
-/-- Frozen nonlinearity in the four-slot syntax. -/
+/-- Frozen inputs read the population moments, not the empirical registers. -/
 def Spec.frozen (a : ℕ) (u : Fin a → ℝ) : ℝ :=
   phiFrozen p.mat p.tr p.σ p.φ p.ψ p.K a 0 u
 
-/-- Four-slot star row of the frozen program. -/
+/-- Frozen limit row with no empirical moment feedback. -/
 abbrev Spec.frozenRow (k : ℕ) :=
   Programs.zG p.mat p.tr p.σ p.frozen k (Programs.thetaStarG p.mat p.tr p.σ p.frozen p.K k)
 
-/-- Adjoining an arbitrary moment slot does not change the first four slots of moment-free inputs. -/
-lemma rel_thetaStarG_gen (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ)
-    {φ : (k : ℕ) → (Fin k → ℝ) → ℝ}
-    (ψ : (k : ℕ) → (Fin k → ℝ) → (Fin k → ℝ) → ℝ) (K k : ℕ) :
-    RelP (Programs.thetaStarG mat tr σ φ K k)
-      (thetaStarG mat tr σ (phiMF φ) ψ K k) := by
-  induction k with
-  | zero => exact fun s => s.elim0
-  | succ k ih =>
-    refine RelP.growP ih _ _ fun t q => ?_
-    fin_cases q
-    · change cholRec (cls mat tr) (Programs.gramG mat tr σ φ k (Programs.thetaStarG mat tr σ φ K k)) k t =
-        cholRec (cls mat tr) (gramG mat tr σ (phiMF φ) k (thetaStarG mat tr σ (phiMF φ) ψ K k)) k t
-      rw [gramG_rel ih]
-    · rfl
-    · change Programs.newRowStar mat tr σ φ K k (Programs.thetaStarG mat tr σ φ K k) t 2 =
-        newRowStar mat tr σ (phiMF φ) ψ K k (thetaStarG mat tr σ (phiMF φ) ψ K k) t 2
-      simp only [Programs.newRowStar, newRowStar]
-      simp only [aRow_rel ih, stG_rel k ih, zG_rel ih, gramG_rel ih, inp_eq_inpM σ φ
-        (thetaStarG mat tr σ (phiMF φ) ψ K k)]
-      rfl
-    · change (if (t : ℕ) = k ∧ usedLater mat K k then
-        (cholRec (cls mat tr) (Programs.gramG mat tr σ φ k (Programs.thetaStarG mat tr σ φ K k)) k k)⁻¹ else 0) = _
-      rw [gramG_rel ih]
-      rfl
-
-lemma phiMF_frozen : phiMF p.frozen = phiFrozen p.mat p.tr p.σ p.φ p.ψ p.K := by
-  funext a m u
-  rfl
-
-/-- The starred parameter and pointwise row comparisons for frozen moments. -/
 theorem frozen_star_bridge {k : ℕ} (hk : k ≤ p.K) :
     RelP (Programs.thetaStarG p.mat p.tr p.σ p.frozen p.K k) (p.star k) ∧
     p.frozenRow k = p.row k := by
-  have hr := rel_thetaStarG_gen p.mat p.tr p.σ (φ := p.frozen) p.ψ p.K k
-  have hz := fun e => zG_rel (mat := p.mat) (tr := p.tr) (σ := p.σ) (φ := p.frozen) hr e
-  rw [phiMF_frozen p, thetaStar_frozen p.mat p.tr p.σ p.φ p.ψ (K := p.K) k hk] at hr hz
-  exact ⟨hr, funext fun e => (hz e).trans
-    (congrFun (zG_frozen p.mat p.tr p.σ p.φ p.ψ hk (p.star k)
-      (fun b hb => pg_star4_eq p.mat p.tr p.σ p.φ p.ψ hb)) e)⟩
+  have hr := rel_thetaStarG_gen p.mat p.tr p.σ p.frozen p.ψ p.K k
+  have hf : phiMF p.frozen = phiFrozen p.mat p.tr p.σ p.φ p.ψ p.K := rfl
+  rw [hf, thetaStar_frozen p.mat p.tr p.σ p.φ p.ψ (K := p.K) k hk] at hr
+  refine ⟨hr, ?_⟩
+  refine Eq.trans ?_ (zG_frozen p.mat p.tr p.σ p.φ p.ψ hk (p.star k)
+    (fun b hb => pg_star4_eq p.mat p.tr p.σ p.φ p.ψ hb))
+  exact funext fun ξ => funext fun i =>
+    congrFun (congrFun (stG_phiMF_congr p.mat p.tr p.σ p.frozen hr ξ) i) 0
 
 /-- The residual covariance formula needs integrability, not pseudo-Lipschitz inputs. -/
 private lemma frozen_slot_covariance {q : Spec M} {k t : ℕ} (ht : t < k)

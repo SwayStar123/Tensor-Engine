@@ -1,7 +1,6 @@
-import TensorEngine.Proofs.ParamControlled.Clamp
 import TensorEngine.Proofs.ParamControlled.DrivenDefs
 import TensorEngine.Proofs.ParamControlled.Mixed
-import TensorEngine.Proofs.ParamControlled.Regularity
+import TensorEngine.Proofs.Programs.Resampling.External
 
 open MeasureTheory
 
@@ -53,16 +52,16 @@ lemma coupled_frozen_readout {a : ℕ} (hA : ClassALoc e.limit)
     (hf : FrozenReadout (matsLaw M) (e.limit.frozenRows a) (e.limit.row a)) :
     FrozenReadout (fun _ => P) (drivenFrozen e W a) (e.limit.row a) := by
   intro f h
-  exact (hf f h).transport rateIdeal_probRate W.measurable W.marginal
+  exact (hf f h).transport rateClosed_probRate W.measurable W.marginal
 
 /-- Finite-dimensional parameter convergence follows from the moment and external tails. -/
 lemma driven_params_close (hΘ : ParamCvI ProbRate P Θ e.center) {S : Set ℕ} {a : ℕ}
     (h : DrivenStage e W Θ S a) :
     ParamClose (fun _ => P) (drivenParams e W Θ a) ((fun b => e.limit.mstar b), e.center) := by
-  have hm := CvI.norm_pi rateIdeal_probRate fun b : Fin a => h.1 b b.isLt.le
+  have hm := CvI.norm_pi rateClosed_probRate fun b : Fin a => h.1 b b.isLt.le
   intro ε hε
-  refine rateIdeal_probRate.mono (fun n => (measure_mono fun ω hω => ?_).trans (measure_union_le _ _))
-    (rateIdeal_probRate.add (hm ε hε) (hΘ ε hε))
+  refine rateClosed_probRate.mono (fun n => (measure_mono fun ω hω => ?_).trans (measure_union_le _ _))
+    (rateClosed_probRate.add (hm ε hε) (hΘ ε hε))
   have heω : ε ≤ ‖drivenParams e W Θ a n ω - ((fun b : Fin a => e.limit.mstar b), e.center)‖ := hω
   rw [Prod.norm_def, le_max_iff] at heω
   simpa only [drivenParams, Prod.fst_sub, Prod.snd_sub, Set.mem_union, Set.mem_ofPred_eq, sub_zero,

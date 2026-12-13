@@ -433,13 +433,11 @@ class BroadcastMean:
     carried: bool = field(default=False, compare=False)
 
 
-def attained_divisors(names) -> Stated:
-    """Forward scales read negatively whose claimed upper bound is not known to be attained (`solve.build`); ``names``
-    in graph order."""
-    return Stated("attained divisors",
-                  f"Rules divide by the forward scales of {', '.join(names)}, which rest on a claim whose bound "
-                  "is not attained: they are read as attained; where one is below its bound, the quotient is larger "
-                  "than derived.")
+def attained_divisors(name: str) -> Stated:
+    """The forward scale of one divisor whose upper bound is not known to be attained (`solve.build`)."""
+    return per_op("attained divisors", name,
+                  f"Rules divide by the forward scale of {name}, read as attained. Its bound is not shown attained; "
+                  "below that bound, the quotient is larger than derived.", ())
 
 
 def attained_change_uncancelled(uses) -> Stated:
@@ -815,6 +813,7 @@ UNCORRELATED_COPY_GRADIENTS = Stated(
     "outputs), which this premise takes to hold. Identical copies are derived coherent, K^2 s^2 (the Cauchy-Schwarz "
     "bound, attained), and do not rest on it; separated ones no readout reads are read coherent, a stated upper bound "
     "(an expand's), or with their mean (a broadcast parameter's).",
+    # These gradient readings need the premise only for a growing sum (Under.over, claims.core.read_under).
     consequence=("broadcast_backward_sum", "gain_param_gradient", "convex_mean_plus_noise",
                  "grouped_member_sum"),
 )
@@ -967,12 +966,10 @@ EPS_DAMPED_ONSET = Stated(
 
 EPS_BELOW_TRAINED_GRADIENT = Stated(
     "eps below the trained gradient",
-    "an eps sized at an onset reading below the trained gradient (`solve.size_eps`) falls relative to it along width: "
-    "once the gradient grows to its trained order e_trained, eps's share of the damped quantity falls as "
-    "n^(e_min - e_trained) (e_min: the smallest reading's), so a base eps tuned where it matters (in training) does "
-    "not transfer, a stated departure from eps tracking the quantity it is added to; and a premise reading eps "
-    "against the gradient (above the arithmetic's roundoff, below a cancellation residue) holds only up to a width "
-    "ratio, which is not derived")
+    "along rays with a strict gap between the onset reading sizing eps (`solve.size_eps`) and the trained "
+    "gradient, eps's trained share falls as the scale ratio to the power e_min - e_trained. A base eps tuned "
+    "where it matters in training need not transfer. A premise comparing it to roundoff or a cancellation "
+    "residue may hold only up to a scale ratio that is not derived.")
 
 RANK_STABLE_LIMIT = Stated(
     "rank-stable limit",
@@ -1004,11 +1001,11 @@ UNIT_LOSS_GRADIENT = Stated(
 
 AUXILIARY_SELECTOR_OBJECTIVE = Stated(
     "auxiliary selector objective",
-    "Every loss input gets a unit seed per entry before averaging. A selector gets its gradient from its own "
-    "objective. Cross-entropy with a visibility-conditioned, parameter-independent target reads at that scale "
-    "for fixed visible counts with nonzero gradient. FAILED flags a singleton, growing or unknown visible count. "
-    "KL to detached attention weights has the same order at fixed counts for nondegenerate error, with different "
-    "first-step constants.")
+    "The auxiliary objective sends a unit-order seed before averaging on a nonvanishing share of rows with "
+    "at least two visible competing classes, live selector branches and nondegenerate error. Cross-entropy "
+    "reads a visibility-conditioned, parameter-independent target at fixed counts. KL to detached attention "
+    "weights has the same order with different first-step constants. FAILED flags a singleton, growing or "
+    "unknown visible count.")
 
 VALUES_GRADIENT_INDEPENDENCE = Stated(
     "values-gradient independence",
@@ -2378,6 +2375,13 @@ TRAINED_GAIN_READING = Stated(
     "has made it as coherent as it gets: an upper bound at init, so its round-to-nearest stagnation size (`breaks`) "
     "is early there")
 
+VISIBLE_TOKEN_VARIATION = Stated(
+    "visible token variation",
+    "Where a masked score read needs competition, the visible token IDs (or token blocks for pooled keys) "
+    "are not all equal on the rows used to place the gradient. Repeated IDs can make distinct slots give "
+    "identical keys and cancel the query gradient.")
+
+
 FIXED_ID_LAW = Stated(
     "fixed id law",
     "Every size in the sweep trains on the same tokenizer and data mix, so each lookup row's token frequency is the "
@@ -2505,28 +2509,19 @@ class SpectralProbe:
 # parameterization unique?"). This order does not define a priority or minimize violations.
 DESIDERATA = ("non_lazy", "nondegenerate")
 
-def desideratum_outcomes(open_members, failed) -> str:
-    """"open: ...; failed: ...": members not shown to hold (`solve._decide_desiderata`), and members the derived point
-    violates."""
-    return " ".join(f"{label}: {'; '.join(sorted(members))}." for label, members in
-                    (("open", open_members), ("failed", failed)) if members)
+
+def nondegenerate_read(tensor: str, op: str, index: int | None, what: str) -> Stated:
+    """A read is identified by its slot and role, not just its tensor's name."""
+    from .rulecheck_fields import token
+    slot = "parameter" if index is None else f"input {index}"
+    return per_op("nondegenerate read", f"{token(tensor)} ({slot}, {token(what)}) at {op}",
+                  f"{tensor} ({slot}, {what}) has trained scale Theta(1) after the gain at {op}; not derived here.", ())
 
 
-def nondegenerate_reads(open_reads, failed) -> Stated:
-    """Enforced reads not shown nondegenerate (open: `solve._decide_desiderata`) or found vanishing (failed)."""
-    return Stated(
-        "nondegenerate reads",
-        f"{desideratum_outcomes(open_reads, failed)} Each input an op reads against an O(1) scale of its own "
-        "(`rules._regime`: an activation's knee, a softmax's temperature, a norm's eps) has trained scale Theta(1), "
-        "so the op is not linearised in training; not derived here.")
-
-
-def non_lazy_tensors(open_names, failed) -> Stated:
-    """Tensors not shown non-lazy (open: `solve._decide_desiderata`) or `Derivation.lazy` (failed)."""
-    return Stated(
-        "non-lazy tensors",
-        f"{desideratum_outcomes(open_names, failed)} Each changes under its own parameters' updates at least as much "
-        "as its init scale (the layer is not linear in its parameters); not derived here.")
+def non_lazy_tensor(tensor: str) -> Stated:
+    return per_op("non-lazy tensor", tensor,
+                  f"{tensor} changes under its own parameters' updates at least as much as its budget requires; "
+                  "not derived here.", ())
 
 
 @dataclass(frozen=True)

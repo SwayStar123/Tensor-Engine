@@ -703,10 +703,10 @@ ASSUMPTION_DISPOSITIONS = {
                                "the built shares; where they do not settle it reads the whole change as built and "
                                "says so on the reference's row (`tp.compare._nondegeneracy`)"),
     "mixing independent of the writes": "conditional modelling assumption — learned mixing can correlate with the values it combines",
-    "non-lazy tensors": ("solver obligation, checked on the derived point (`solve.Derivation.lazy`; unmet: "
-                         "`desiderata.DesiderataReport.unmet`)"),
-    "nondegenerate reads": ("solver obligation, checked on the derived point (`desiderata.DesiderataReport.regimes`; "
-                            "unmet: `desiderata.DesiderataReport.unmet`)"),
+    "non-lazy tensor at " + PREFIX_MARK: "solver obligation checked by `solve.Derivation.lazy`; "
+                                         "open members are stated separately",
+    "nondegenerate read at " + PREFIX_MARK: "solver obligation checked by `desiderata.DesiderataReport.regimes`; "
+                                            "open members are stated separately",
     "normalised-stream transport": ("conditional pathwise hypothesis — the engine's clause is stated, not proved. "
                                     "For the additive pre-norm stream the MLP and attention sublayer bounds and the "
                                     "stream recursion are proved (`claims.MLP_SUBLAYER_BOUNDS`, "
@@ -871,6 +871,7 @@ ASSUMPTION_DISPOSITIONS = {
                                     "not checked from exponents or base constants, and not proved by the "
                                     "bounded-score Lean theorem",
     "at least two visible keys": "conditional read premise — used for epsilon sizing when a softmax row's nonzero logit read is not proved by its declared key extent",
+    "visible token variation": "data premise — visible IDs or blocks differ where a masked read needs competition",
     "spread attention": "checked at init on the base build (`validate.spread_attention`) — the scores' within-row variance need not stay at the derived score mean square",
     "spread attention beyond the sample": "conditional modelling assumption — sharp heads and attention sinks violate effective-key growth; `claims.SOFTMAX_DERIVATIVE`'s two-sided bound needs every weight Theta(1/keys), more than K_eff = Theta(keys), at every size and through training, and a noncancelling output gradient (`claims.SOFTMAX_DERIVATIVE_NONCANCELLATION`)",
     "key-count score rate": "conditional modelling assumption — the logit lr along a growing count depends on the input Gram and the loss (P42)",
@@ -916,8 +917,8 @@ ASSUMPTION_DISPOSITIONS = {
     "vanishing Z-dot": "conditional modelling assumption — the relevant Tensor Programs derivative coefficient need not vanish",
     "undrawn init read as a draw": ("conditional modelling approximation — a constant or kept init is read with the "
                                     "random-matrix readings of an i.i.d. zero-mean draw, which it does not satisfy"),
-    "attained divisors": ("conditional modelling assumption — a rule dividing by a forward scale whose claim is an "
-                          "unattained upper bound reads it as attained (`solve._unattained_divisors`)"),
+    "attained divisors at " + PREFIX_MARK: ("conditional modelling assumption — a divisor's upper bound is read as "
+                                             "attained (`solve._unattained_divisors`)"),
     "attained change not cancelled": ("conditional modelling assumption — a read met through the attained part of a "
                                       "change reads it as a lower bound of the whole, whose unattained part is not "
                                       "shown strictly below it, assuming it does not cancel it "
@@ -1166,6 +1167,10 @@ ASSUMPTION_DISPOSITIONS = {
     "feature softmax logit law": "conditional modelling assumption, the gradient's second moment proved (claims sink_softmax_backward_second_moment, softmax_backward_second_moment) — i.i.d. Gaussian logits at their predicted RMS and a Gaussian weight gradient; moments by fixed-seed quadrature, its error not bounded",
     "normalisation statistic at its mean": "approximation, not proved — m's Jensen gap derived, the backward factors' covariance with the entries' squares not (see the statement)",
     "normalisation's profile floor": "approximation, not proved — a profiled gradient's backward floor p_i (1 - a) + b is exact to O(1/n^2) and its product-of-Gaussians entries are read with the gradient's own shape law",
+    "small gaussian sinkhorn logits": ("conditional modelling assumption, the moments certified (P474, refereed; "
+        "`sinkhorn_moments` arb enclosures) for n = 4, iters >= 20, eps <= 1e-6, sigma <= 0.05 — i.i.d. Gaussian "
+        "logits at their predicted RMS with use correlation c, the output's gradient independent of them (Gaussian of "
+        "zero mean where its law is read); the read uses the enclosure's midpoint"),
     "pooled first-step law": "conditional modelling assumption, not proved — a pool's output a softmax row with values independent of logits, kurtoses at values independent across slots; unequal-variance slots at their mean law (a sign step's gain high by the Jensen gap)",
     "pooled values and logits of one input": ("conditional modelling assumption — the logit map's gradient energy uses "
         "the conditional Gaussian-chain Gram law against the rounded-RMS score-row baseline, with equal, uncorrelated "
@@ -1181,7 +1186,8 @@ ASSUMPTION_DISPOSITIONS = {
 # Group (d) of the stated assumptions: not an assumption a derivation rule rests on (review decisions).
 OUTSIDE_THE_DERIVATION = frozenset({
     "loss reads every output entry",
-    "validation-only spectra", "non-lazy tensors", "nondegenerate reads", "independent summed coordinates",
+    "validation-only spectra", "non-lazy tensor at " + PREFIX_MARK, "nondegenerate read at " + PREFIX_MARK,
+    "independent summed coordinates",
     "joint buffer law", "normaliser input tail", "fixed-eps particles", "clamp branch particles",
     "delta-rule output rows",
     "unsettled built shares", "constant-key rows unconfirmed", "masked-row effects unconfirmed",

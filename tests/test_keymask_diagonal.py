@@ -35,19 +35,20 @@ def _mask(mode: str, count=None):
 
 
 def test_a_window_is_read_to_show_every_row_a_key_only_when_it_shows_the_diagonal():
-    """An empty window (count 0) shows its rows no key, so `shows_every_row` must not claim them shown."""
+    """A window shows its diagonal; empty windows are refused."""
     assert shows_every_row(_mask("window", 1)) and visible("window", 4, 4, 1).any(1).all()
-    assert not shows_every_row(_mask("window", 0)) and not visible("window", 4, 4, 0).any()
+    with pytest.raises(ValueError, match="positive integer"):
+        _mask("window", 0)
+    assert not visible("window", 4, 4, 0).any()
 
 
 @pytest.mark.parametrize("T", (1, 5, 12))
 def test_own_position_is_what_the_mask_executes(T):
-    """A window (fixed or Dim count) shows every query its own position, an empty one none, block causality hides it
+    """A window (fixed or Dim count) shows every query its own position, block causality hides it
     from every query, a top-k selection's diagonal depends on the selector's values (undeclared)."""
     for count in (1, 3):
         assert Keymask.own_position(_mask("window", count)) is True and visible("window", T, T, count).diagonal().all()
     assert Keymask.own_position(_mask("window", "dim")) is True
-    assert Keymask.own_position(_mask("window", 0)) is None and not visible("window", T, T, 0).diagonal().any()
     assert Keymask.own_position(_mask("blocks")) is False
     assert not any(visible("blocks", T, T, block=r).diagonal().any() for r in (1, 2, 3))
     assert Keymask.own_position(_mask("topk", 1)) is None

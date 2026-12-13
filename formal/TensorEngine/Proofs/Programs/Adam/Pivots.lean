@@ -4,7 +4,6 @@
 import Mathlib.Analysis.Real.Sqrt
 import TensorEngine.Proofs.Programs.Adam.Exist
 import TensorEngine.Proofs.Programs.Adam.Exec
-import TensorEngine.Proofs.Programs.General.Algebra
 
 open MeasureTheory Finset
 

@@ -10,8 +10,9 @@
    Covered: input, change, var, item, each, attr, unit, none, sum, sub, scale, times, cat, orElse, claim, term, ite,
    case, need, letE, ref, require, fail, regime, emit, deviation, acting, actingClaim, seq; conditions absent, flag,
    strIn, deviatingAlong, onCopies, fixedSums, not, and, or.
-   Unproved (rows through them are certified as they replay syntactically): maxOf, prune, effectiveCount, saturate,
-   updateGains, sumGains, propagationGain; condition le. -/
+   Outside the fragment: maxOf, prune, effectiveCount, saturate, updateGains, sumGains, propagationGain; condition le.
+   For result-position saturations `pairedTerms_min` proves the separate pointwise comparison law; `eval_min_iff`
+   characterizes when substituting into the symbolic comparison would give the same result. -/
 import TensorEngine.Core.Linear
 import TensorEngine.Proofs.RuleCheck.Exp
 
@@ -691,7 +692,7 @@ theorem eval_commutes (env : Env) (hf : env.Fixed) : ∀ e : Expr, e.substFrag �
   | .fail what, _ => by
     simp only [eval]
     exact Commutes.throw _
-  | .regime operand gain saturates, h => by
+  | .regime operand gain saturates _, h => by
     simp only [Expr.substFrag, Bool.and_eq_true] at h
     simp only [eval]
     refine Commutes.bind (eval_commutes env hf operand h.1) fun os => Commutes.bind (Commutes.oneTerm os) fun o => ?_
@@ -827,11 +828,120 @@ end Main
     plant reaches it): a first operand comparing an unknown is refused, an untainted one specialises. -/
 private def orElseRefused (a : Expr) : Bool :=
   let env : Env := { op := { kind := "" }, xs := [], p := Option.none, ctx := {} }
-  match ((Expr.orElse a .unit |>.specialize env {} []).run ([], [])).run {} with
-  | .error m => m == "an orElse's first operand compares an unknown"
-  | .ok _ => false
+  match ((Expr.orElse a .unit |>.specialize env {} []).run ([], [])).run.run' {} with
+  | .ok (.error m) => m == "an orElse's first operand compares an unknown"
+  | _ => false
 
 #guard orElseRefused (.maxOf (.var .sigma))
 #guard !orElseRefused (.var .sigma)
+
+-- Replaying effects under a prune is a model error, even if an empty alternative hides them.
+private def effectRefused (e : Expr) (why : String) : Bool :=
+  let env : Env := { op := { kind := "" }, xs := [[("$0", 1)]], p := Option.none, ctx := {} }
+  match ((e.specialize env {} []).run ([], [])).run.run' {} with
+  | .error m => m == why
+  | .ok _ => false
+
+#guard effectRefused (.prune (.seq (.require .unit .unit) (.var .sigma))) "a prune over effects"
+#guard effectRefused (.prune (.cat (.orElse (.require .unit (.input 0)) .unit) (.input 0))) "a prune over effects"
+#guard
+  let env : Env := { op := { kind := "" }, xs := [[("$0", 1)]], p := Option.none, ctx := { channel := "prop" } }
+  let c : Claim := { name := "copy", terms := [[("x", 1)]] }
+  let e := Expr.prune (.actingClaim c (.cons "x" (.input 0) .nil) [] [0] false)
+  match (eval env e).run {}, ((e.specialize env {} []).run ([], [])).run.run' {} with
+  | .ok ([], eff), .error m => eff.emits == [("prop_grown", [("$0", 1)])] && m == "a prune over effects"
+  | _, _ => false
+#guard effectRefused (.orElse (.require .unit (.input 0)) (.prune (.cat .unit (.input 0))))
+    "an effect in an empty orElse arm"
+#guard effectRefused (.ite (.absent (.emit "shared" .unit)) (.prune (.cat .unit (.input 0))) .none)
+    "an effect in a branch condition"
+
+/-! ### Minima at the result -/
+
+/-- The model's own comparison is one instance of projection. -/
+theorem projectMin_eval (env : Env) (e : Expr) :
+    projectMin (fun a b => if a.le b then a else b) env e = eval env e := by
+  cases e with
+  | letE n a b =>
+    simp only [projectMin, eval]
+    congr 1
+    funext xs
+    exact projectMin_eval _ b
+  | cat a b | ite _ a b => simp only [projectMin, eval, projectMin_eval env a, projectMin_eval env b]
+  | saturate => simp only [projectMin, eval]
+  | _ => simp [projectMin]
+termination_by structural e
+
+/-- Fusing both projections preserves the terms and effects, including those of the unselected arm. -/
+theorem projectMin_map {α : Type} (pick : Exp → Exp → α) (env : Env) (e : Expr) :
+    projectMin pick env e = (do
+      let pairs ← pairedTerms env e
+      pure (pairs.map fun p => pick p.1 p.2)) := by
+  unfold pairedTerms
+  cases e with
+  | letE n a b =>
+    simp only [projectMin, bind_assoc]
+    congr 1
+    funext xs
+    exact projectMin_map pick _ b
+  | cat a b =>
+    simp only [projectMin, projectMin_map pick env a, projectMin_map pick env b, pairedTerms, bind_assoc,
+      pure_bind, List.map_append]
+  | ite _ a b =>
+    simp only [projectMin, bind_assoc]
+    congr 1
+    funext choice
+    split
+    · exact projectMin_map pick env a
+    · exact projectMin_map pick env b
+  | saturate => simp only [projectMin, bind_assoc, pure_bind, List.map_cons, List.map_nil]
+  | _ => simp [projectMin, List.map_map, Function.comp_def]
+termination_by structural e
+
+/-- At every real valuation, compare the operands at that point, not their symbolic coefficients.
+    The two projections align exactly and the value of every result is their pointwise minimum. -/
+theorem pairedTerms_min (env : Env) (e : Expr) {s s' : Effects} {ps : List (Exp × Exp)}
+    (h : (pairedTerms env e).run s = .ok (ps, s')) (v : Exp → ℝ) :
+    ∃ left right, (projectMin (fun a _ => a) env e).run s = .ok (left, s') ∧
+      (projectMin (fun _ b => b) env e).run s = .ok (right, s') ∧
+      left.length = right.length ∧ left.zip right = ps ∧
+      (projectMin (fun a b => if v a ≤ v b then v a else v b) env e).run s =
+        .ok ((left.zip right).map (fun p => min (v p.1) (v p.2)), s') := by
+  have hz : (ps.map Prod.fst).zip (ps.map Prod.snd) = ps := by
+    clear h
+    induction ps with
+    | nil => rfl
+    | cons p ps ih => simp [ih]
+  refine ⟨ps.map Prod.fst, ps.map Prod.snd, ?_, ?_, by simp, ?_, ?_⟩
+  · rw [projectMin_map, StateT.run_bind, h]
+    rfl
+  · rw [projectMin_map, StateT.run_bind, h]
+    rfl
+  · exact hz
+  · rw [projectMin_map, StateT.run_bind, h, hz]
+    simp only [min_def]
+    rfl
+
+/-- Exactly when reading the symbolic model at `v` also gives the pointwise minimum.
+    In particular a tie never needs agreement on the choice. -/
+theorem eval_min_iff (env : Env) (e : Expr) {s s' : Effects} {ps : List (Exp × Exp)}
+    (h : (pairedTerms env e).run s = .ok (ps, s')) (v : Exp → ℝ) :
+    ((eval env e).run' s).map (List.map v) = .ok (ps.map fun p => min (v p.1) (v p.2)) ↔
+      ∀ p ∈ ps, if p.1.le p.2 then v p.1 ≤ v p.2 else v p.2 ≤ v p.1 := by
+  have hm : (eval env e).run s = .ok
+      (ps.map (fun p => if p.1.le p.2 then p.1 else p.2), s') := by
+    rw [← projectMin_eval, projectMin_map, StateT.run_bind, h]
+    rfl
+  change Except.map (List.map v) (Prod.fst <$> (eval env e).run s) = _ ↔ _
+  rw [hm]
+  change Except.ok (ε := String)
+    ((ps.map fun p => if p.1.le p.2 then p.1 else p.2).map v) = _ ↔ _
+  rw [Except.ok.injEq, List.map_map, List.map_inj_left]
+  apply forall_congr'
+  intro p
+  apply forall_congr'
+  intro _
+  dsimp only [Function.comp_apply]
+  split <;> simp
 
 end TensorEngine.Rules

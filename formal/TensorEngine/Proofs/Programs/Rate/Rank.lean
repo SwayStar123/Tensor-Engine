@@ -37,9 +37,9 @@ theorem netsor_general_master_fast {φ : (k : ℕ) → (Fin k → ℝ) → ℝ}
       - ∫ ξ, ψ (Programs.zG mat tr σ φ K (Programs.thetaStarG mat tr σ φ K K) ξ) ∂(stdPi K)|} := by
   have hφ' := jointPL_phiMF φ hφ
   have hOK := pivotsOKI_of_rankStableI mat tr σ
-    (rankStableI_of_degMomentFree (I := FastRate) mat tr σ FastRate.zero hφ' jointPL_psi0
+    (rankStableI_of_degMomentFree (I := FastRate) mat tr σ rateClosed_fastRate.zero hφ' jointPL_psi0
       (degMomentFree_of_momentFree mat tr σ _ _ (momentFree_phiMF φ) K)) K
-  simp_rw [gvarsT_eq_genX mat tr σ φ, zG_eq_genX mat tr σ φ K]
+  simp_rw [gvarsT_eq_genX mat tr σ φ]
   exact netsorGenM_master_fast mat tr σ hφ' jointPL_psi0 le_rfl hOK ψ L p hψ ε hε
 
 /-- **General NETSOR⊤ master theorem at rate n⁻²** for pseudo-Lipschitz φ and ψ. -/

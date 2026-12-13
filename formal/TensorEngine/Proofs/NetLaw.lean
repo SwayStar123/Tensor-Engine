@@ -170,7 +170,7 @@ theorem muon_eps0_network_law_identity_holds : muon_eps0_network_law_identity :=
 
 theorem attention_adam_network_law_identity_holds : attention_adam_network_law_identity := by
   intro S d c T hc
-  exact ⟨fun t ht => Programs.AttentionAdam.Prog.limits_netLaw hc t ht,
-    fun sel hsel f L hf => Programs.AttentionAdam.Prog.avg_netLaw hc sel hsel hf⟩
+  exact ⟨fun t ht => Programs.AttentionAdam.AsNet.limits_netLaw hc t ht,
+    fun sel hsel f L hf => Programs.AttentionAdam.AsNet.avg_netLaw hc sel hsel hf⟩
 
 end TensorEngine

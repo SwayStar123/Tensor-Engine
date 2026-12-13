@@ -12,7 +12,7 @@ import math
 from fractions import Fraction
 from functools import lru_cache
 
-from . import core
+from . import core, quad_table
 from .activations import ACTIVATIONS
 from .constants import exact_second_moment
 from .errors import DerivationError
@@ -24,6 +24,7 @@ MAX_SHIFT = 12          # features at most 2^-MAX_SHIFT wide (the core's exact e
 TOLERANCE = 1e-7        # relative width an expectation is refined to reach (past it the wider enclosure stands)
 MIN_RMS = Fraction(1, 2 ** 32)  # below it the core's 2^-64 absolute precision leaves the moments no relative accuracy
 DEGREE = 20             # Hermite coefficients in Mehler's series (`act_corr_bound`); past ~24 the core's widths win
+ORDERS = 4              # Parseval totals M_0..M_3 bounding its tail (`mehler_tail`)
 
 
 class Program:
@@ -46,6 +47,10 @@ class Program:
 
     def pi(self) -> int:
         return self._push("pi")
+
+    def param(self, i: int) -> int:
+        """Parameter i: a request gives its range (`expectations`' ``box``)."""
+        return self._push("p", i)
 
     def add(self, i: int, j: int) -> int:
         return self._push("+", i, j)
@@ -103,7 +108,7 @@ class Program:
     def _tangent(self, k: int, tangent) -> int | None:
         """The slot of d(slot k)/d(wrt), given the memoised ``tangent`` of earlier slots; None where it is 0."""
         op, *args = self.instructions[k].split()
-        if op in ("r", "pi", "x"):
+        if op in ("r", "pi", "p", "x"):
             return None
         i, *rest = map(int, args)
         ti = tangent(i)
@@ -157,13 +162,34 @@ def _points(width: float, level: int, shift: int) -> tuple[int, ...]:
     return tuple(-m for m in reversed(right[1:])) + tuple(right)
 
 
+Range = tuple[Fraction, Fraction]
+RMS_BITS = 36           # an input RMS is read as a range 2^(1 - RMS_BITS) wide relative (`rms_range`)
+
+
+def rms_range(input_rms) -> Range:
+    """A rational range holding |input_rms| that its float-noise variants share: r0 -+ 2^(e0 - RMS_BITS), r0 the input
+    RMS rounded to a multiple of 2^(e - 1 - RMS_BITS), 2^e <= r < 2^(e+1), 2^e0 <= r0 < 2^(e0+1) (so 1 - ulp and
+    1 + ulp share 1 -+ 2^-RMS_BITS); 0 at 0."""
+    r = Fraction(abs(input_rms))
+    if r == 0:
+        return r, r
+    unit = Fraction(2) ** (math.frexp(float(r))[1] - 2 - RMS_BITS)
+    r0 = round(r / unit) * unit
+    half = Fraction(2) ** (math.frexp(float(r0))[1] - 1 - RMS_BITS)
+    return r0 - half, r0 + half
+
+
+def _box(box: tuple[Range, ...]) -> list[str]:
+    return [str(len(box)), *(f"{lo.numerator} {lo.denominator} {hi.numerator} {hi.denominator}" for lo, hi in box)]
+
+
 @lru_cache(maxsize=4096)
 def _request(instructions: tuple[str, ...], slots: tuple[int, ...], level: int, shift: int,
-             width: float) -> tuple[tuple[Fraction, Fraction], ...]:
+             width: float, box: tuple[Range, ...] = ()) -> tuple[tuple[Fraction, Fraction], ...]:
     points = _points(width, level, shift)
-    text = " ".join(["quad", str(len(instructions)), *instructions, str(len(slots)), *map(str, slots),
+    text = " ".join(["quad", *_box(box), str(len(instructions)), *instructions, str(len(slots)), *map(str, slots),
                      str(level + shift), str(len(points)), *map(str, points)])
-    numbers = core.ask(text).split()
+    numbers = quad_table.ask(text).split()
     if len(numbers) != 4 * len(slots):
         raise core.CoreError(f"quad: {len(numbers)} numbers for {len(slots)} slots")
     ends = [Fraction(int(num), int(den)) for num, den in zip(*[iter(numbers)] * 2)]
@@ -176,8 +202,10 @@ ODD, EVEN, UNKNOWN = "odd", "even", "unknown"
 @core.verified(lambda instructions, slots: (UNKNOWN,) * len(slots))
 @lru_cache(maxsize=256)
 def parities(instructions: tuple[str, ...], slots: tuple[int, ...]) -> tuple[str, ...]:
-    """Each slot's certified parity in var (`Core/Parity.lean`): `ODD`, `EVEN` or `UNKNOWN`."""
-    text = " ".join(["parity", str(len(instructions)), *instructions, str(len(slots)), *map(str, slots)])
+    """Each slot's certified parity in var for every parameter value (`Core/Parity.lean`): `ODD`, `EVEN` or
+    `UNKNOWN`."""
+    params = 1 + max((int(op.split()[1]) for op in instructions if op.startswith("p ")), default=-1)
+    text = " ".join(["parity", str(params), str(len(instructions)), *instructions, str(len(slots)), *map(str, slots)])
     answer = core.ask(text)
     verdicts = tuple(answer.split())
     if len(verdicts) != len(slots) or not set(verdicts) <= {ODD, EVEN, UNKNOWN}:
@@ -185,15 +213,16 @@ def parities(instructions: tuple[str, ...], slots: tuple[int, ...]) -> tuple[str
     return verdicts
 
 
-def expectations(program: Program, slots, scale: float = 1.0, sizes=None,
-                 tolerance: float = TOLERANCE) -> tuple[tuple[Fraction, Fraction], ...]:
-    """Certified enclosures of E g_k(Z), g_k = slot k of ``program`` at var = Z, for each of ``slots``, in one core
-    request per refinement (the program runs once per cell), its features ~1/``scale`` wide in z: refined until each
-    width is at most ``tolerance`` times the larger of its endpoints' magnitudes and its size (``sizes`` of the
-    enclosures, one per slot; 0 without), or the finest grid, `GRID` + `REFINEMENTS` - 1, is reached (the last
-    enclosures, still certified). A looser tolerance starts on a coarser grid (the width falls 4-fold per level).
-    Refused without the compiled core (its conservative path has no enclosure to give), beyond `MAX_SHIFT`, and where
-    the core refuses the program (no growth bound, a cell without an enclosure)."""
+def expectations(program: Program, slots, scale: float = 1.0, sizes=None, tolerance: float = TOLERANCE,
+                 box: tuple[Range, ...] = ()) -> tuple[tuple[Fraction, Fraction], ...]:
+    """Certified enclosures of E g_k(Z), g_k = slot k of ``program`` at var = Z, for each of ``slots``, valid for every
+    parameter i in its range ``box[i]`` (`expectRat_sound`), in one core request per refinement (the program runs once
+    per cell), its features ~1/``scale`` wide in z: refined until each width is at most ``tolerance`` times the larger
+    of its endpoints' magnitudes and its size (``sizes`` of the enclosures, one per slot; 0 without), or the finest grid,
+    `GRID` + `REFINEMENTS` - 1, is reached (the last enclosures, still certified). A looser tolerance starts on a
+    coarser grid (the width falls 4-fold per level). Refused without the compiled core (its conservative path has no
+    enclosure to give), beyond `MAX_SHIFT`, and where the core refuses the program (no growth bound, a cell without an
+    enclosure)."""
     if not core.available():
         raise DerivationError(f"no certified Gaussian expectation: {core.UNAVAILABLE.name}")
     shift = max(0, math.ceil(math.log2(max(scale, 1.0))))
@@ -203,7 +232,7 @@ def expectations(program: Program, slots, scale: float = 1.0, sizes=None,
     instructions, slots = tuple(program.instructions), tuple(slots)
     for level in range(max(0, GRID - max(0, int(math.log(tolerance / TOLERANCE, 4)))), GRID + REFINEMENTS):
         try:
-            bounds = _request(instructions, slots, level, shift, 12.0 + 4 * max(0, level - GRID))
+            bounds = _request(instructions, slots, level, shift, 12.0 + 4 * max(0, level - GRID), tuple(box))
         except core.CoreError as error:
             raise DerivationError(f"no certified Gaussian expectation: {error}") from error
         floors = [0] * len(slots) if sizes is None else sizes(bounds)
@@ -221,107 +250,128 @@ def _activation(fn: str, b: Program, x: int) -> int:
     return program(b, x)
 
 
+def _mid(rms: Range) -> Fraction:
+    return (rms[0] + rms[1]) / 2
+
+
 def moment_unit(fn: str, input_rms) -> Fraction:
-    """The scale `act_moment_bound` normalises fn(x) by: the input RMS r below 1 where fn(0) = 0, else 1."""
-    r = Fraction(abs(input_rms))
-    return r if 0 < r < 1 and ACTIVATIONS[fn].zero_at_zero else Fraction(1)
+    """The scale `act_moment_bound` normalises fn(x) by: the midpoint of the input RMS's range (`rms_range`) below 1
+    where fn(0) = 0, else 1."""
+    return _unit(fn, rms_range(input_rms))
+
+
+def _unit(fn: str, rms: Range) -> Fraction:
+    return _mid(rms) if 0 < _mid(rms) < 1 and ACTIVATIONS[fn].zero_at_zero else Fraction(1)
+
+
+def _scaled(fn: str, b: Program, unit: Fraction) -> int:
+    """The slot of fn(r Z) / ``unit``, r parameter 0 (the input RMS, read over its range)."""
+    return b.scaled(1 / unit, _activation(fn, b, b.mul(b.param(0), b.var())))
 
 
 def act_moment_bound(fn: str, p: int, input_rms, tolerance: float = TOLERANCE,
                      size: float = 0.0) -> tuple[Fraction, Fraction]:
-    """A certified enclosure of E fn(x)^p, x ~ N(0, input_rms^2) (``input_rms`` taken exactly as a rational), refined to
-    ``tolerance`` (`expectations`; ``size`` in units of `moment_unit`^p): exact where p = 2 and the core decides the
-    activation's second moment (`constants.exact_second_moment`). Below input RMS 1 the program of an fn with fn(0) = 0 is
-    (fn(rZ) / r)^p and the enclosure is scaled by r^p, so the core's absolute precision stays relative."""
+    """A certified enclosure of E fn(x)^p, x ~ N(0, r^2), for every r in the range of ``input_rms`` (`rms_range`),
+    refined to ``tolerance`` (`expectations`; ``size`` in units of `moment_unit`^p): exact where p = 2 and the core
+    decides the activation's second moment (`constants.exact_second_moment`). Below input RMS 1 the program of an fn
+    with fn(0) = 0 is (fn(rZ) / u)^p, u = `moment_unit`, and the enclosure is scaled by u^p, so the core's absolute
+    precision stays relative."""
     r = Fraction(abs(input_rms))
     if p == 2 and (c := exact_second_moment(fn)) is not None:
         second = r * r * c
         return second, second
-    unit = moment_unit(fn, r)
+    rms = rms_range(r)
+    unit = _unit(fn, rms)
     if unit < MIN_RMS:
         raise DerivationError(f"{fn}: no certified moment at input RMS {float(r):g} < 2^-32: the core's precision is "
                               "absolute (2^-64)")
     b = Program()
-    out = b.power(b.scaled(1 / unit, _activation(fn, b, b.scaled(r, b.var()))), p)
-    (low, high), = expectations(b, [out], float(r), lambda bounds: [size], tolerance)
+    out = b.power(_scaled(fn, b, unit), p)
+    (low, high), = expectations(b, [out], float(_mid(rms)), lambda bounds: [size], tolerance, (rms,))
     return low * unit ** p, high * unit ** p
 
 
-@lru_cache(maxsize=None)
 def act_abs_bound(fn: str, input_rms, tolerance: float = TOLERANCE) -> tuple[Fraction, Fraction]:
-    """A certified enclosure of E |fn(x)|, x ~ N(0, input_rms^2) (``input_rms`` taken exactly as a rational), of
-    |fn| = sqrt(fn^2) refined to ``tolerance`` (`expectation`); scaled like `act_moment_bound` below input RMS 1."""
-    r = Fraction(abs(input_rms))
-    unit = moment_unit(fn, r)
+    """A certified enclosure of E |fn(x)|, x ~ N(0, r^2), for every r in the range of ``input_rms`` (`rms_range`), of
+    |fn| = sqrt(fn^2) refined to ``tolerance`` (`expectations`); scaled like `act_moment_bound` below input RMS 1."""
+    return _abs_bound(fn, rms_range(input_rms), tolerance)
+
+
+@lru_cache(maxsize=None)
+def _abs_bound(fn: str, rms: Range, tolerance: float) -> tuple[Fraction, Fraction]:
+    unit = _unit(fn, rms)
     if unit < MIN_RMS:
-        raise DerivationError(f"{fn}: no certified mean absolute value at input RMS {float(r):g} < 2^-32: the core's "
-                              "precision is absolute (2^-64)")
+        raise DerivationError(f"{fn}: no certified mean absolute value at input RMS {float(_mid(rms)):g} < 2^-32: the "
+                              "core's precision is absolute (2^-64)")
     b = Program()
-    out = b.sqrt(b.sq(b.scaled(1 / unit, _activation(fn, b, b.scaled(r, b.var())))))
-    (low, high), = expectations(b, [out], float(r), lambda bounds: [0.0], tolerance)
+    out = b.sqrt(b.sq(_scaled(fn, b, unit)))
+    (low, high), = expectations(b, [out], float(_mid(rms)), lambda bounds: [0.0], tolerance, (rms,))
     return low * unit, high * unit
 
 
+def hermite_coefficients(fn: str, input_rms, degree: int = DEGREE, derivative: bool = False) -> tuple:
+    """Certified enclosures (totals, coefficients), for every r in the range of ``input_rms`` (`rms_range`), of
+    M_j = E (r^j g^(j)(rZ))^2, j < `ORDERS` (the Parseval totals `mehler_tail` reads; from the first the core refuses,
+    e.g. inv of a vanishing sqrt, None: the rest stands) and of c_k = E g(rZ) He_k(Z), k = 0..degree (probabilists'
+    Hermite polynomials), g = fn (``derivative``: fn', `Program.derivative`), one core request per refinement, each c_k
+    refined to `TOLERANCE` of sqrt(k! E g(rZ)^2); c_k = 0 exactly where the core certifies g(rZ) He_k(Z) odd
+    (`parities`). fn(rZ) is read as fn(rZ) / `moment_unit`, scaled back exactly (fn' is not scaled)."""
+    return _hermite(fn, rms_range(input_rms), degree, derivative)
+
+
 @lru_cache(maxsize=256)
-def hermite_coefficients(fn: str, input_rms: Fraction, degree: int = DEGREE, derivative: bool = False) -> tuple:
-    """Certified enclosures (energy, slope, coefficients) of E g(rZ)^2, of E (r g'(rZ))^2 (None where the core refuses
-    the slope's program, e.g. inv of a vanishing sqrt: the rest stands, the lower tail is then unused) and of
-    c_k = E g(rZ) He_k(Z), k = 0..degree (probabilists' Hermite polynomials), g = fn (``derivative``: fn', `Program.derivative`), one core request per
-    refinement, each c_k refined to `TOLERANCE` of sqrt(k! E g(rZ)^2); c_k = 0 exactly where the core certifies
-    g(rZ) He_k(Z) odd (`parities`). fn(rZ) is read as fn(rZ) / `moment_unit`, scaled back exactly (fn' is not scaled)."""
-    r = Fraction(abs(input_rms))
-    unit = Fraction(1) if derivative else moment_unit(fn, r)
+def _hermite(fn: str, rms: Range, degree: int, derivative: bool) -> tuple:
+    unit = Fraction(1) if derivative else _unit(fn, rms)
     if unit < MIN_RMS:
-        raise DerivationError(f"{fn}: no certified Hermite coefficients at input RMS {float(r):g} < 2^-32: the core's "
-                              "precision is absolute (2^-64)")
+        raise DerivationError(f"{fn}: no certified Hermite coefficients at input RMS {float(_mid(rms)):g} < 2^-32: the "
+                              "core's precision is absolute (2^-64)")
     b = Program()
     z = b.var()
-    x = b.scaled(r, z)
+    r = b.param(0)
+    x = b.mul(r, z)
     g = b.derivative(_activation(fn, b, x), x) if derivative else b.scaled(1 / unit, _activation(fn, b, x))
     products, previous, current = [g], b.rat(1), z
     for k in range(1, degree + 1):
         if k > 1:       # He_k = z He_(k-1) - (k - 1) He_(k-2)
             previous, current = current, b.sub(b.mul(z, current), b.scaled(k - 1, previous))
         products.append(b.mul(g, current))
-    energy_slot = b.sq(g)
     orders = [k for k, parity in enumerate(parities(tuple(b.instructions), tuple(products))) if parity != ODD]
     wanted = [products[k] for k in orders]
-    plain = Program()                       # the request without the slope's instructions, which the core would run too
-    plain.instructions = list(b.instructions)
-    slope_slot = b.scaled(r * r, b.sq(b.derivative(g, x)))
-    try:
-        energy, slope, found = _energies(b, energy_slot, slope_slot, wanted, orders, r)
-    except DerivationError:                 # any refusal not due to the slope's instructions recurs here
-        energy, slope, found = _energies(plain, energy_slot, None, wanted, orders, r)
-    coefficients = dict(zip(orders, found))
-    return ((energy[0] * unit ** 2, energy[1] * unit ** 2),
-            None if slope is None else (slope[0] * unit ** 2, slope[1] * unit ** 2),
+    totals, lengths, slope, power = [b.sq(g)], [len(b.instructions)], g, b.rat(1)
+    for _ in range(1, ORDERS):
+        slope, power = b.derivative(slope, x), b.mul(power, r)
+        totals.append(b.sq(b.mul(power, slope)))
+        lengths.append(len(b.instructions))
+    # the request less the instructions of the totals the core refuses, which it would run too
+    for count in range(ORDERS, 0, -1):
+        program = Program()
+        program.instructions = b.instructions[:lengths[count - 1]]
+        try:
+            found = expectations(program, [*totals[:count], *wanted], float(max(_mid(rms), 1)), lambda bounds: [
+                *[0] * count, *(math.sqrt(math.factorial(k) * bounds[0][1]) for k in orders)], box=(rms,))
+            break
+        except DerivationError:
+            if count == 1:      # a refusal not due to the derivatives' instructions
+                raise
+    coefficients = dict(zip(orders, found[count:]))
+    return (tuple((lo * unit ** 2, hi * unit ** 2) for lo, hi in found[:count]) + (None,) * (ORDERS - count),
             tuple((lo * unit, hi * unit) for lo, hi in (coefficients.get(k, (0, 0)) for k in range(degree + 1))))
-
-
-def _energies(b: Program, energy_slot: int, slope_slot: int | None, products, orders, r: Fraction):
-    """`expectations` of the energy, the slope (None without its slot) and the Hermite ``products`` of ``orders``."""
-    lead = [energy_slot] if slope_slot is None else [energy_slot, slope_slot]
-    energy, *rest = expectations(b, [*lead, *products], float(max(r, 1)), lambda bounds: [
-        *[0] * len(lead), *(math.sqrt(math.factorial(k) * bounds[0][1]) for k in orders)])
-    slope = None if slope_slot is None else rest.pop(0)
-    return energy, slope, rest
 
 
 def act_corr_bound(fn: str, input_rms, rho, degree: int = DEGREE,
                    derivative: bool = False) -> tuple[Fraction, Fraction]:
     """A certified enclosure of E g(x) g(y) / E g(x)^2, g = fn (``derivative``: fn'), for x, y ~ N(0, input_rms^2)
     with correlation ``rho``: Mehler's formula E g(x) g(y) = sum_k c_k^2 rho^k / k! over `hermite_coefficients`, its tail
-    bounded by Parseval (`mehler_tail`; R1 = E (r g'(x))^2 - sum_(k <= d) k c_k^2 / k!, from the Hermite coefficients
-    of g' being c_(k+1) / r by Stein, absent where the core refuses the slope's program). Those classical facts are cited,
-    not formalised: certified only given them. Exactly 1 at rho = 1, within [-1, 1]."""
+    bounded by Parseval (`mehler_tail`; sum_k k^(j) a_k = E (r^j g^(j)(x))^2, the Hermite coefficients of g^(j) being
+    c_(k+j) / r^j by Stein, absent where the core refuses their programs). Those classical facts are cited, not
+    formalised: certified only given them. Exactly 1 at rho = 1, within [-1, 1]."""
     rho = Fraction(rho)
     if not -1 <= rho <= 1:
         raise ValueError(f"{fn}: rho must be in [-1, 1], got {rho}")
-    unit, slope, coefficients = hermite_coefficients(fn, Fraction(abs(input_rms)), degree, derivative)
-    if unit[0] <= 0:
+    totals, coefficients = hermite_coefficients(fn, input_rms, degree, derivative)
+    if totals[0][0] <= 0:
         name = fn + "'" * derivative
         raise DerivationError(f"{name}: E g(x)^2 is not certified positive at input RMS {input_rms}")
     weights = [square(c) for c in coefficients]
     return correlation([(lo / math.factorial(k), hi / math.factorial(k)) for k, (lo, hi) in enumerate(weights)],
-                       unit, slope, rho)
+                       totals, rho)

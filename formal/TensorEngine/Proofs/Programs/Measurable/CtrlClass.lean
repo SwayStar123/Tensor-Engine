@@ -5,9 +5,8 @@
    (`integrable_exp_limLaw`, by (6.10) along the recursion (6.6)), so Borel controlled tests are μ_k-integrable;
    F_* is controlled by (6.16); and a controlled f at k + 1 has the controlled envelopes H_f = A^r e^{rD‖u‖^β}M₀(rE, β)
    and L_f = A e^{D‖u‖^β}(V‖u‖M₁ + M₀ + M₂)/s₀ of (6.11)–(6.14) (`ctrlClass`). -/
-import TensorEngine.Proofs.Programs.Measurable.TestClass
-import TensorEngine.Proofs.Programs.Measurable.Controlled
 import TensorEngine.Proofs.Programs.Measurable.ControlledSmoothing
+import TensorEngine.Proofs.Programs.Measurable.TestClass
 
 open Finset MeasureTheory ProbabilityTheory Filter Real
 open scoped ENNReal
@@ -44,7 +43,7 @@ lemma abs_snoc_ctrl_le {k : ℕ} {f : (Fin (k + 1) → ℝ) → ℝ} {A B β : �
     |f (Fin.snoc (α := fun _ => ℝ) u y)| ≤ A * exp (B * (‖u‖ + |y|) ^ β) :=
   (h _).trans (by
     gcongr
-    exact norm_snoc_le u y)
+    exact Limits.norm_snoc_le u y)
 
 variable {M : ℕ} {mat : ℕ → Fin M} {tr : ℕ → Bool} {σ : ℕ → ℝ} {φ : (k : ℕ) → (Fin k → ℝ) → ℝ} {θ : ℕ → ℝ}
   (h1 : OneOrientation mat tr)

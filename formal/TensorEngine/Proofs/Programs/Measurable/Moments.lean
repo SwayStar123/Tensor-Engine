@@ -6,7 +6,7 @@
    1 + ‖(u, m_*(u) + √q_* z)‖ ≤ (1 + A + √q_*)(1 + ‖u‖)^(d+1)(1 + |z|).
    So every Borel polynomially bounded function is μ_k-integrable. -/
 import TensorEngine.Proofs.Programs.Measurable.Limit
-import TensorEngine.Proofs.Limits.Netsor
+import TensorEngine.Proofs.Limits.GaussianRows
 
 open Finset MeasureTheory ProbabilityTheory Filter
 
@@ -110,13 +110,6 @@ lemma polyBounded_meanStar {k : ℕ} (ν : Measure (Fin k → ℝ)) : PolyBounde
   (PolyBounded.sum _ fun j _ => (PolyBounded.const _).mul (polyBounded_eg j)).add
     (PolyBounded.sum _ fun t _ => (PolyBounded.const _).mul (polyBounded_inp hφ t))
 
-/-- ‖(u, y)‖ ≤ ‖u‖ + |y|. -/
-lemma norm_snoc_le {k : ℕ} (u : Fin k → ℝ) (y : ℝ) : ‖Fin.snoc (α := fun _ => ℝ) u y‖ ≤ ‖u‖ + |y| := by
-  refine (pi_norm_le_iff_of_nonneg (by positivity)).2 fun i => ?_
-  refine Fin.lastCases ?_ (fun j => ?_) i
-  · simp [norm_nonneg]
-  · simpa using (norm_le_pi_norm u j).trans (le_add_of_nonneg_right (abs_nonneg y))
-
 /-- 1 + ‖(u, m(u) + sz)‖ ≤ (1 + A + s)(1 + ‖u‖)^(d+1)(1 + |z|) for |m(u)| ≤ A(1 + ‖u‖)^d. -/
 lemma one_add_norm_snoc_le {k d : ℕ} {m : (Fin k → ℝ) → ℝ} {A s : ℝ} (hA : 0 ≤ A) (hs : 0 ≤ s)
     (hm : ∀ u, |m u| ≤ A * (1 + ‖u‖) ^ d) (u : Fin k → ℝ) (z : ℝ) :
@@ -130,7 +123,7 @@ lemma one_add_norm_snoc_le {k d : ℕ} {m : (Fin k → ℝ) → ℝ} {A s : ℝ}
   have hmz : |m u + s * z| ≤ A * T ^ d + s * |z| := by
     refine (abs_add_le _ _).trans (add_le_add (hm u) ?_)
     rw [abs_mul, abs_of_nonneg hs]
-  have hn := norm_snoc_le u (m u + s * z)
+  have hn := Limits.norm_snoc_le u (m u + s * z)
   nlinarith [mul_le_mul_of_nonneg_left hTd hA, mul_nonneg hA (mul_nonneg (sub_nonneg.2 hT0) hz),
     mul_nonneg (sub_nonneg.2 hT1) hz, mul_nonneg hs (mul_nonneg (sub_nonneg.2 hT0) hz),
     mul_nonneg hA (mul_nonneg (by positivity : (0 : ℝ) ≤ T ^ (d + 1)) hz), mul_nonneg hs (sub_nonneg.2 hT0),

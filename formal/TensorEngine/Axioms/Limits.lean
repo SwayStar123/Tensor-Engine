@@ -27,10 +27,8 @@ namespace TensorEngine
 #print axioms Limits.PseudoLipschitz.sq
 #print axioms Limits.pseudoLipschitz_one_add_norm_pow
 #print axioms Limits.pseudoLipschitz_condAvg
-#print axioms Limits.condAvg_sub_le
 #print axioms Limits.condSq_le
 #print axioms Limits.cheb_pi
-#print axioms Limits.netsor_step
 #print axioms Limits.netsor_master
 #print axioms Limits.integral_pi_snoc
 #print axioms Limits.gaussIter_eq_integral
