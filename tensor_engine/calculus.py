@@ -3337,7 +3337,7 @@ def check_betas(transform: Transform, betas: tuple[float, float], name: str) -> 
             witness = f"its numerator weighs lag {bound.lag}, which its second moment does not (one gradient there)"
         elif bound.verdict == "growing":
             r, rho = bound.ratios
-            witness = (f"a numerator ratio {float(r):.6g} with r^2 >= the second moment's {float(rho):.6g} (the "
+            witness = (f"a numerator ratio {float(r):.6g} with r^2 >= the second moment's {float(rho):.6g} (the "  # boundary: float — witness text
                        "gradient a_k / b_k at lag k)")
         else:
             continue

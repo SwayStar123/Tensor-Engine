@@ -22,6 +22,9 @@ from tensor_engine.exponents import ONE
 from tensor_engine.solve import BROADCAST_MEAN_PREFIX
 from tensor_engine.param_geometry import ParamGeometry, param_geometry
 from tensor_engine.claims.core import beta_hypotheses
+from tensor_engine import core
+from tensor_engine.filter_transforms import AdEMAMix
+from tensor_engine.symbolic_betas import Gaps
 from tensor_engine.relative import Relative
 from tensor_engine.update_norms import ADAFACTOR, Clipped, SignOrthogonal
 
@@ -769,14 +772,25 @@ def _lean_hypotheses_hold(claim, b1, b2):
 BETA_GRID = [-1e-3, 0.0, 1e-3, 0.5, 0.5625, 0.75, 0.81, 0.9, 0.99, 0.999, 1.0]
 
 
+def _unbounded_step(transform, betas):
+    """Whether the core proves one of the transform's step-bound pairs unbounded over the run at ``betas``."""
+    return any(core.step_bound(betas, *pair).verdict in ("growing", "unsupported")
+               for pair in transform.step_bounds(Gaps.betas()))
+
+
 def test_a_group_is_refused_exactly_where_the_lean_hypotheses_fail():
+    """Outside a claim's beta domain the group names the hypothesis; inside, it is refused only where the core proves
+    the step unbounded over the run (claim `step_bound`)."""
     seen = 0
     for transform in executed_transforms():
         domain = transform.beta_domain()
         for betas in itertools.product(BETA_GRID, repeat=2):
             inside = all(_lean_hypotheses_hold(claim, *betas) for claim in domain)
             seen += 1
-            if inside:
+            if inside and _unbounded_step(transform, betas):
+                with pytest.raises(ValueError, match="claim step_bound"):
+                    check_betas(transform, betas, "W")
+            elif inside:
                 check_betas(transform, betas, "W")
             else:
                 with pytest.raises(ValueError, match="hypothesis"):
@@ -801,8 +815,15 @@ def test_every_transform_running_a_damped_adam_step_refuses_b2_zero_with_momentu
 
 
 def test_default_betas_pass_every_transform():
+    """(0.9, 0.99) passes every executed transform but AdEMAMix, whose slow EMA (beta3 = 0.9999 at memory 1000) needs
+    beta2 > beta3^2 (claim `step_bound` (e)); it passes at beta2 = 0.9999."""
     for transform in executed_transforms():
-        check_betas(transform, (0.9, 0.99), "W")
+        if isinstance(transform, AdEMAMix):
+            with pytest.raises(ValueError, match="claim step_bound"):
+                check_betas(transform, (0.9, 0.99), "W")
+            check_betas(transform, (0.9, 0.9999), "W")
+        else:
+            check_betas(transform, (0.9, 0.99), "W")
 
 
 def test_param_groups_refuse_betas_outside_the_claims_naming_the_claim():

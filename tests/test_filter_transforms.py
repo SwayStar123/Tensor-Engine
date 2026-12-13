@@ -243,13 +243,14 @@ def test_rules_are_the_inner_transforms(chain, graph):
     assert any(chain.transform.assumes[-1] in rule.assumes for rule in rules.values())
 
 
-@pytest.mark.parametrize("chain,betas", [(ADEMAMIX, (0.9, 0.99)), (MARS, (0.95, 0.99)), (MARS_LION, (0.95, 0.95)),
+@pytest.mark.parametrize("chain,betas", [(ADEMAMIX, (0.9, 0.9999)), (MARS, (0.95, 0.99)), (MARS_LION, (0.95, 0.95)),
                                          (MARS_SHAMPOO, (0.95, 0.99))], ids=lambda v: getattr(v, "name", ""))
 @pytest.mark.parametrize("model", ["mlp", "transformer"])
 def test_derived_groups_execute_the_papers_step(chain, betas, model):
     """Derive, build the engine's groups and train through `EngineOptimizer`; each parameter's change is the paper's
     algorithm run on the gradients it saw (per stored matrix), at its group's derived lr, eps and betas. MARS-Shampoo's
-    vectors run MARS-AdamW (`Orthogonal.vectors`)."""
+    vectors run MARS-AdamW (`Orthogonal.vectors`). AdEMAMix runs at beta2 = 0.9999 > beta3^2, where its step is
+    bounded (`check_betas`)."""
     from tensor_engine.torch_model import GraphModel, Shape, loss_fn, param_groups
     from tensor_engine.torch_optim import EngineOptimizer
     from tests.test_calculus import _tiny_model, _tiny_setup
