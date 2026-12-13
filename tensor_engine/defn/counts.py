@@ -139,6 +139,9 @@ def length(t):
 
 def has_sums(op, defn):
     """Accumulations in the forward, or in a transpose: shared weights, copies and repeated stream reads."""
+    from .pointwise import broadcasts
+    if len(op.inputs) > 1 and broadcasts(defn):
+        return True
     nodes = term.walk(defn.out)
     for t in nodes:
         if isinstance(t, (term.Param, term.Rec)):
@@ -146,7 +149,7 @@ def has_sums(op, defn):
         if isinstance(t, term.Fold) and t.step is not t.stream and t.stream in term.walk(t.step):
             return True
         if isinstance(t, term.Move) and isinstance(t.ix, term.Bc):
-            if t.ix.axis.sort == term.FEATURE and t.ix.extent != 1 or t.ix.axis == t.ix.extent:
+            if t.ix.axis.sort == term.FEATURE and t.ix.extent != 1:
                 return True
         if axes := additive_axes(op, nodes, t):
             # A fixed-length prefix: the target enumerates exactly the source coordinates.
