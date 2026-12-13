@@ -85,8 +85,10 @@ lemma classB_raw (hhm : Measurable h) (hvm : Measurable v) (hh : ∀ t, |h t| �
   let G : Set (Fin a → ℝ) := {g | |meanProd h g - d| < θ ∧ |meanSq h g - v₀| < θ}
   have hG : MeasurableSet G := by
     refine MeasurableSet.inter ?_ ?_
-    · exact measurableSet_lt ((measurable_meanProd hhm a).sub_const _).abs measurable_const
-    · exact measurableSet_lt ((measurable_meanSq hhm a).sub_const _).abs measurable_const
+    · exact measurableSet_lt (continuous_abs.measurable.comp ((measurable_meanProd hhm a).sub_const _))
+        measurable_const
+    · exact measurableSet_lt (continuous_abs.measurable.comp ((measurable_meanSq hhm a).sub_const _))
+        measurable_const
   have hfibre : ∀ g ∈ G, stdPi (n + 1) (Prod.mk g ⁻¹' {p : (Fin a → ℝ) × (Fin (n + 1) → ℝ) |
       ε ≤ |(∑ j, v (mixture h p.1 p.2 j)) / (n + 1 : ℕ) - centre h v (√((a : ℝ) / (n + 1 : ℕ)))|}) ≤
       ENNReal.ofReal (Kf * R ^ (pv * (2 * (2 * s + 1))) / ((n : ℝ) + 1) ^ (2 * s)) := by
@@ -108,8 +110,7 @@ lemma classB_raw (hhm : Measurable h) (hvm : Measurable v) (hh : ∀ t, |h t| �
     refine (measure_mono hsub).trans ((measure_union_le _ _).trans (add_le_add ?_ ?_))
     · exact class_tail (v := fun x => x * h x) (by have := hhm; fun_prop) (growth_mean hh) hs hθ ha
     · exact class_tail (v := fun x => h x ^ 2) (hhm.pow_const 2) (growth_sq_h hh) hs hθ ha
-  calc stdPi a Gᶜ + _ ≤ _ := add_le_add_right hGc _
-    _ = _ := by rw [add_assoc]
+  exact add_le_add_right hGc _
 
 end
 
