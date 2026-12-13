@@ -53,18 +53,18 @@ def _number(x):
     return core._fraction(Fraction(x))
 
 
-def program(op, defn, floors=None, ceilings=None, precision="exact"):
+def program(op, defn, floors=None, ceilings=None, precision="exact", shapes=()):
     """Reuse the wire DAG while the graph is immutable, never across derivations."""
     from ..primitives.base import scoped_memo
     memo = scoped_memo("scalar programs")
-    key = op, defn.out, tuple(floors or ()), tuple(ceilings or ()), precision
+    key = op, defn.out, tuple(floors or ()), tuple(ceilings or ()), precision, shapes
     if key not in memo:
         nodes = term.walk(defn.out)
-        memo[key] = _encode(op, nodes, floors, ceilings, precision)
+        memo[key] = _encode(op, nodes, floors, ceilings, precision, shapes)
     return memo[key]
 
 
-def _encode(op, nodes, floors, ceilings, precision):
+def _encode(op, nodes, floors, ceilings, precision, shapes):
     from ..primitives import of
     from ..primitives.base import every_entry, unknown_value
     from .mask import Inverted
@@ -234,6 +234,12 @@ def _encode(op, nodes, floors, ceilings, precision):
             return "co " + _function(t)
         if isinstance(t, term.Red):
             sizes = [extent(lab) for lab in t.over]
+            # A tape supplies a count even where a symbolic position extent can vanish.
+            if shapes and isinstance(t.arg, term.Input):
+                shape = shapes[t.arg.index]
+                axes = _row_axes(t.arg.labels, t.over, len(shape), bool(t.axes))
+                if axes is not None:
+                    sizes = [shape[i] for i in axes]
             nonempty = (prefix_source(t) is not None
                         or all(positive_extent(lab, n) for lab, n in zip(t.over, sizes)))
             local = all(lab.sort == term.FEATURE for lab in t.over)
@@ -526,11 +532,13 @@ def divisor(op, defn, z, step):
             return _window_guard(op, scores, axis, step)
     ctx = step.ctx if step else None
     precision = str(getattr(ctx, "dtype", "exact")).split(".")[-1]
-    nodes, wire, _ = program(op, defn, precision=precision)
+    shapes = tuple(map(tuple, step.shapes)) if step is not None else ()
+    nodes, wire, _ = program(op, defn, precision=precision, shapes=shapes)
     signs = any(isinstance(t, term.Sel) or isinstance(t, term.Co) and t.fn == "sqrt" and
                 isinstance(t.args[0], term.Input) for t in nodes)
     if signs:
-        _, wire, _ = program(op, defn, [entry_floor(t, precision) for t in op.inputs], precision=precision)
+        _, wire, _ = program(op, defn, [entry_floor(t, precision) for t in op.inputs],
+                             precision=precision, shapes=shapes)
     request = f"scalar {precision} {_list(map(lambda v: int(bool(v)), z))} {wire} "
     request += _visibility(op, nodes) + " "
     global_facts = _reply(request + "0 0")
