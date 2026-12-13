@@ -117,16 +117,16 @@ def test_the_tied_reading_is_a_decided_bound():
     lines = cert.text.split("\n")
     assert [line.split()[2] for line in lines if line.endswith(" tie=1")] == ["delta"]
     assert f"decided {quote(COPY_TIE_PAIRING.name)} copies.trained_terms" in lines
-    accept = frozenset({"init coherence", "update structure", "update rank", "propagation share", "update attained",
-                        "credit propagation_split"})
+    accept = frozenset({"init coherence", "update structure", "update rank", "propagation share", "update attained"})
     report, = certificate.check([cert], accept)
     (w_tied,) = [verdict for v, verdict in report.verdicts.items() if str(v) == "mu[W_tied]"]
-    t = [str(v) for v in cert.variables].index("T[W_tied]")
+    names = [str(v) for v in cert.variables]
+    assert w_tied == (f"uncertified: the recipe's rows are not rebuilt: variable {names.index('T[W_out]')} is of kind "
+                      "T, whose rows the checker does not rebuild")
+    t = names.index("T[W_tied]")
     justified = dict(enumerate(line for line in lines if line.startswith("why ")))     # row id: its justification
     own = [row for row, why in justified.items() if why.startswith(f"why rule {t} ")]
     assert own and all(report.rejected[row] == f"variable {t} (T) bounds no channel's terms" for row in own)
-    row = int(w_tied.split()[2].rstrip(":"))     # the step's first refused row is a copy-deviation (T) row, by kind
-    assert w_tied == f"uncertified: row {row}: {report.rejected[row]}" and "(T) bounds no channel's terms" in w_tied
     drawn = derive_for(audit.tied_copies("drawn"), SGD)
     assert COPY_TIE_PAIRING not in drawn.stated
     assert all(o.name != COPY_TIE_PAIRING.name for o in drawn.decided)

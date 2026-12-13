@@ -18,8 +18,7 @@ from tensor_engine.objectives import MSE
 from tests.plants import Plant
 
 CLEAN = "mu[b_h1]"      # certified strictly
-# The credit the solve-duals certificate's rows lack, accepted so each plant reaches the check it plants (credit has
-# its own: `uncredited_sound`, `tests/test_claim_credit.py`).
+# Claims the what-ifs read uncredited, accepted so each plant reaches the check it plants.
 CREDIT = frozenset({"credit propagation_split", "credit add_bound", "credit gain_delta"})
 
 
@@ -81,8 +80,8 @@ def _lines() -> list[str]:
 
 
 def _checked(lines: list[str], accept: frozenset = certificate.DECIDED, rebound: bool = False, of=_emitted):
-    """``lines`` checked as ``of()``'s, a what-if also accepting `CREDIT` (the strict check stays strict);
-    ``rebound``: as a derivation whose bound lines they are (their digest recomputed)."""
+    """``lines`` checked as ``of()``'s; ``rebound``: as a derivation whose bound lines they are (their digest
+    recomputed)."""
     e = of()
     bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)]) if rebound \
         else e.bound_digest
@@ -334,7 +333,8 @@ def _gate_checked(stated: bool):
     e, token = _gate_emitted(), quote(GATE, safe="")
     lines = [line for line in e.text.split("\n") if stated or line != f"stated {token}"]
     bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
-    return certificate.check([certificate.Emitted("\n".join(lines), e.variables, bound, e.solution)], certificate.DECIDED)[0]
+    emitted = certificate.Emitted("\n".join(lines), e.variables, bound, e.solution)
+    return certificate.check([emitted], certificate.DECIDED)[0]
 
 
 def _gate_change_refused(report) -> bool:
@@ -351,7 +351,8 @@ def _cropped_change(crop: bool) -> certificate.Report:
     a = g.linear(g.input("x", g.dim("d", base_size=4), encoding="dense"), g.dim("w", width=1), "a")
     b = g.linear(a, g.dim("o", base_size=4), "b")
     g.loss(g.spatial_transform(b, "z", ("pad", (-1, 0), 0)) if crop else b)
-    return certificate.check([certificate.emit(lambda: derive_for(g, ADAM))[1][0]], certificate.DECIDED)[0]
+    emitted, = certificate.emit(lambda: derive_for(g, ADAM))[1]
+    return certificate.check([emitted], certificate.DECIDED | CREDIT)[0]
 
 
 def _crop_refused(report) -> bool:
@@ -747,8 +748,8 @@ PLANTS = {
               silent=lambda r: _certified("mu[a]")(r) and all(
                   {"attained divisors at z", "unbuilt change independence"} <= set(ps) and
                   "attained divisors at b" not in ps for _, ps in r.reads.values()), core=True),
-        # the update-attainment decision reads the bound loss inputs: none, no update is shown attained (decided reads
-        # refused, as in the strict check)
+        # the update-attainment decision reads the bound loss inputs: none, no update is shown attained (a what-if,
+        # the strict clean case being credit-blocked)
         Plant(lambda: _op("loss", "0", CREDIT, op=7), lambda: _op("loss", "1", CREDIT, op=7),
               fired=_uncertified(CLEAN, "update as attained, decided by the engine"), silent=_certified(CLEAN),
               core=True),

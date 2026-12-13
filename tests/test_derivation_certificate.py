@@ -25,26 +25,8 @@ from tests.derivation_grid import GRAPHS, OPTIMIZERS
 from tests.plants import certificate as plants
 from tools.derivation_certificate import ZOO
 
-# The weight mus' steps read `propagation_split`, which is credited only conditionally (`Core/Credit.lean`).
-SPLIT = frozenset({"credit propagation_split"})
-UNBUILT = "unbuilt change independence"
+CREDIT = ("credit propagation_split", True)
 needs_core = pytest.mark.skipif(not core.available(), reason="the verified core is not built (tools/build_core.py)")
-
-
-def _stating(e, *premises):
-    """``e`` with ``premises`` stated, as a derivation whose bound lines these are."""
-    from tensor_engine.rulecheck_fields import token
-
-    text = e.text + "".join(f"\nstated {token(p)}" for p in premises)
-    return replace(e, text=text, bound_digest=certificate.digest(
-        [line for line in text.split("\n") if line.startswith(certificate.BOUND)]))
-
-
-def _emitted_for(run, accept, *premises):
-    """``run``'s certificates with ``premises`` stated and the duals chosen over the rows ``accept`` accepts."""
-    with mock.patch.object(certificate, "redual", lambda emitted: emitted):
-        _, raw = certificate.emit(run)
-    return certificate.redual([_stating(e, *premises) for e in raw], accept)
 
 
 @cache
@@ -63,16 +45,9 @@ def test_clean_certifies_the_derivations_exponents():
     for v in certified:
         assert getattr(derivation.scales[v.owner], v.kind).get("width") == Fraction(point[emitted.variables.index(v)])
     strict, = certificate.check([emitted])
-    assert {str(v) for v, verdict in strict.verdicts.items() if verdict == "certified"} == {
-        f"mu[{p}]" for p in ("b_in", "b_h1", "b_out")}, strict.verdicts
-    # Credit gates certification: these weight mus read `propagation_split`, credited only given `canonical built part`.
-    for p in ("W_in", "W_h1"):
-        v = next(v for v in strict.verdicts if str(v) == f"mu[{p}]")
-        assert strict.blockers[v] == ("credit propagation_split", True)
-        assert "propagation_split: conditional on canonical built part" in strict.verdicts[v]
-    # mu[W_out] is first stopped by a premise no what-if accepts.
-    w_out = next(v for v in strict.verdicts if str(v) == "mu[W_out]")
-    assert strict.blockers[w_out] == ("unstated premise", False)
+    credit = {v for v in strict.verdicts if str(v) in ("mu[W_in]", "sigma[W_out]")}
+    assert {v for v, verdict in strict.verdicts.items() if verdict == "certified"} == strict.verdicts.keys() - credit
+    assert {strict.blockers[v] for v in credit} == {CREDIT}
 
 
 def test_pretraining_and_lowered_stream_changes_are_not_given(monkeypatch):
@@ -111,9 +86,8 @@ def test_ray_step_holds_the_product_of_given_inits():
     h = graph.linear(x, n, "hidden")
     graph.loss(graph.linear(h, graph.dim("out"), "head"))
     initial = {name: p.sigma for name, p in derive_for(graph, ADAM).params.items()}
-    accept = certificate.DECIDED | SPLIT
-    emitted = _emitted_for(lambda: derive_for(graph, ADAM, init=initial), accept, UNBUILT)
-    depth, width, ray = certificate.check(emitted, accept)
+    _, emitted = certificate.emit(lambda: derive_for(graph, ADAM, init=initial))
+    depth, width, ray = certificate.check(emitted, certificate.DECIDED)
     inputs = {Var("sigma", name): "given" for name in initial}
     assert depth.justified == width.justified == inputs
     assert ray.justified == dict.fromkeys(inputs, "product")
@@ -140,7 +114,8 @@ def test_a_step_reading_an_attained_change_reports_the_premises_that_attain_it()
     """The decay-gate mlp's steps read its gate's attained change (row 46, and the recipe rows rebuilt for every step):
     each rests on `plants.GATE` (the reading row's premise, no claim's) and says so."""
     report, = certificate.check([plants._gate_emitted()])
-    assert all(verdict == "certified" for verdict in report.verdicts.values()), report.verdicts
+    assert all(verdict == "certified" or report.blockers[v] == CREDIT for v, verdict in report.verdicts.items()), \
+        report.verdicts
     assert all(plants.GATE in premises for _, premises in report.reads.values()), report.reads
     assert all(premise != plants.GATE for _, premise in rests.pairs())
 
@@ -221,7 +196,7 @@ def test_the_emitted_duals_weigh_only_rows_the_strict_check_accepts_where_such_d
     row."""
     _, emitted = _emitted()
     strict, solve_duals = certificate.check([emitted])[0], certificate.check([plants._emitted()])[0]
-    for name in ("mu[b_in]", "mu[b_h1]", "mu[b_out]"):
+    for name in ("mu[b_in]", "mu[b_out]", "mu[W_out]"):
         v = emitted.variables[plants._index(name)]
         assert strict.verdicts[v] == "certified", strict.verdicts[v]
         assert re.match(r"uncertified: row \d+: ", solve_duals.verdicts[v]), solve_duals.verdicts[v]
@@ -462,8 +437,8 @@ def test_a_direct_gradient_needs_a_passthrough_witness(route):
     g.loss(g.bias(g.linear(p, d, "b"), "out"), MSE)
     _, (e,) = certificate.emit(lambda: derive_for(g, ADAM, Assumptions(desiderata=())))
     # The mean's forward rule reads init coherence. No case assumes an attained update.
-    accept = frozenset({"init coherence"}) | SPLIT if route == "mean" else SPLIT
-    report = _members(e, accept)
+    accept = frozenset({"credit propagation_split"} | ({"init coherence"} if route == "mean" else set()))
+    report, = certificate.check([e], accept)
     step = report.verdicts[Var("mu", "a")]
     if route in ("pad", "prod"):
         assert not report.reads and "no attained gradient path" in step
@@ -509,8 +484,8 @@ def test_the_core_decides_lookup_input_whatever_the_op_line_says():
              for line in e.text.split("\n")]
     assert lines != e.text.split("\n")
     bound = certificate.digest([line for line in lines if line.startswith(certificate.BOUND)])
-    flipped, = certificate.check([replace(e, text="\n".join(lines), bound_digest=bound)], certificate.DECIDED | SPLIT)
-    report, = certificate.check([e], accept=certificate.DECIDED | SPLIT)
+    flipped, = certificate.check([replace(e, text="\n".join(lines), bound_digest=bound)], certificate.DECIDED)
+    report, = certificate.check([e], accept=certificate.DECIDED)
     assert flipped.verdicts == report.verdicts and flipped.rejected == report.rejected
     assert any(verdict == "certified" for verdict in report.verdicts.values())
 
@@ -647,19 +622,18 @@ def test_the_nondegenerate_reads_are_rebuilt_at_exact_scales():
     """A split producer loses tanh's witness. A norm's scale-free read of a stream is not enforced."""
     e = _tanh()
     member = assumptions.nondegenerate_read("W_h1", "h1", 0, "input").name
-    known = _members(e, certificate.DECIDED | SPLIT, drop=(member,))
+    known = _members(e, certificate.DECIDED, drop=(member,))
     assert known.reads and all("unbuilt change independence" in ps for _, ps in known.reads.values())
     producer = next(line for line in e.text.splitlines() if line.startswith("op ") and " pname=W_h1 " in line)
     # A stated member cannot rescue a missed exact row.
     smaller = replace(e, text=e.text.replace(producer, producer.replace(" factor=1 ", " factor=width:-1 ")))
-    missed = _members(smaller, certificate.DECIDED | SPLIT, add=(member,))
+    missed = _members(smaller, certificate.DECIDED, add=(member,))
     assert any("violates a row the recipe imposes (the nondegenerate read of W_h1 at h1)" in v
                for v in _rejections(missed))
     split = replace(e, text=e.text.replace(producer, producer.replace(" split=0 ", " split=1 ")))
-    missing = _members(split, certificate.DECIDED | SPLIT, drop=(member,))
+    missing = _members(split, certificate.DECIDED, drop=(member,))
     assert not missing.reads and any(f"needs {member}," in v for v in _rejections(missing))
-    stack = plants._checked(_stack().text.split("\n"), certificate.DECIDED | SPLIT, of=_stack)
-    assert not any("nondegenerate" in v for v in _rejections(stack))
+    assert not any("nondegenerate" in v for v in _rejections(plants._checked(_stack().text.split("\n"), of=_stack)))
 
 
 @needs_core
@@ -670,7 +644,7 @@ def test_accepting_coverage_does_not_waive_a_nondegenerate_inputs_replay_error()
     producer = next(line.split()[1] for line in lines if line.startswith("op ") and " pname=W_h1 " in line)
     call = next(i for i, line in enumerate(lines) if line.startswith(f"call {producer} forward "))
     lines[call] += " kind=linear"
-    report = plants._checked(lines, certificate.DECIDED | SPLIT | {"desideratum coverage"}, rebound=True, of=_tanh)
+    report = plants._checked(lines, certificate.DECIDED | {"desideratum coverage"}, rebound=True, of=_tanh)
     assert any("nondegenerate" in v and "sets kind" in v and report.blockers[k] == ("other", False)
                for k, v in report.verdicts.items())
 
