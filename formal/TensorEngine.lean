@@ -126,3 +126,6 @@ import TensorEngine.Axioms.VardimModes
 import TensorEngine.Axioms.VardimStretched
 import TensorEngine.Axioms.CharSupport
 import TensorEngine.Axioms.DyckRegion
+import TensorEngine.Axioms.WidthRegion
+import TensorEngine.Axioms.ZeroPivotExec
+import TensorEngine.Axioms.ZeroPivotNoGo
