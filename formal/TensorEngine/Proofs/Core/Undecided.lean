@@ -52,13 +52,13 @@ namespace TensorEngine.Core.Cert
 open TensorEngine.Rules
 
 theorem averagePremised_stated {c : Cert} {g : GOp} {a : Assumptions} (h : c.averagePremised g a = true) :
-    averagedPremised a g.out !g.sums.isEmpty = true ∧ ∃ premise, (averagedReading, premise) ∈ Generated.rests ∧
+    averagedPremised a g.out (!g.sums.isEmpty) = true ∧ ∃ premise, (averagedReading, premise) ∈ Generated.rests ∧
       premise ∈ c.stated ∧ (c.decided.lookup premise).isNone = true := by
   unfold Cert.averagePremised at h
   rw [Bool.and_eq_true, List.any_eq_true] at h
   obtain ⟨hp, ⟨key, premise⟩, hm, hq⟩ := h
   rw [Bool.and_eq_true, Bool.and_eq_true, beq_iff_eq, List.contains_iff_mem] at hq
-  rw [← hq.1.1] at hm
+  rw [hq.1.1] at hm
   exact ⟨hp, premise, hm, hq.1.2, hq.2⟩
 
 end TensorEngine.Core.Cert
