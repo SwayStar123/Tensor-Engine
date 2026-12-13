@@ -22,8 +22,9 @@ def toIR (S : NormAdam.Net n) : AdamNet.State Unit Vc n where
     else if w = vP then ⟨fun i _ => S.v i, fun i _ => S.mv i, fun i _ => S.wv i⟩
     else ⟨fun i _ => S.g i, fun i _ => S.mg i, fun i _ => S.wg i⟩
 
-/-- The program's norm scale is the executed `1 / sqrt (· + ε_norm)` on the moments it is applied to. -/
-def ScaleOK (c : Cfg) : Prop := ∀ m, 0 ≤ m → c.scale m = 1 / Real.sqrt (m + c.εNorm)
+/-- The program's norm scale is the executed `1 / sqrt (· + ε_norm)` at the state's moment ms(act(h1)). -/
+def ScaleOK (c : Cfg) {n : ℕ} (S : NormAdam.Net n) : Prop :=
+  c.scale (Ops.meanSquare n (actN c.toCfg S)) = 1 / Real.sqrt (Ops.meanSquare n (actN c.toCfg S) + c.εNorm)
 
 variable (S : NormAdam.Net n)
 
@@ -51,16 +52,12 @@ lemma momW_mu : ℳ .mu = Ops.meanSquare n (actN c.toCfg S) := by
   rw [AdamNet.Net.momW_mom _ _ net_wf (a := .mu) (e := A1 c) (e' := A1 c) rfl, Ops.meanSquare_eq]
   simp only [reW_act, sq]
 
-variable (hs : ScaleOK c)
+variable (hs : ScaleOK c S)
 include hs
-
-lemma sN_ms (a : Fin n → ℝ) :
-    c.scale (Ops.meanSquare n a) = 1 / Real.sqrt (Ops.meanSquare n a + c.εNorm) :=
-  hs _ (Ops.meanSquare_nonneg n a)
 
 lemma reW_x1 (i : Fin n) : ℛ (X1 c) i = x1N c.toCfg S i := by
   show (toIR S).w gP i * (c.scale (ℳ .mu) * ℛ (A1 c) i) = _
-  rw [w_g, momW_mu, reW_act, sN_ms hs]
+  rw [w_g, momW_mu, reW_act, hs]
   simp only [x1N, NormNet.netX1, Ops.rmsnormGain_apply]
   ring
 
@@ -100,7 +97,7 @@ lemma momW_tau : ℳ .tau = (∑ j, S.g j * dx1N c.toCfg S j * actN c.toCfg S j)
 lemma reW_dA (i : Fin n) : ℛ (DA c) i = dAN c.toCfg S i := by
   rw [DA, AdamNet.Net.reW_sum2]
   show c.scale (ℳ .mu) * ℛ GD i + -(c.scale (ℳ .mu) ^ 3 * ℳ .tau) * ℛ (A1 c) i = _
-  rw [momW_mu, momW_tau S hs he, reW_gd S hs he, reW_act, sN_ms hs]
+  rw [momW_mu, momW_tau S hs he, reW_gd S hs he, reW_act, hs]
   simp only [dAN, NormNet.netDAN, Ops.rmsnormGainVjp, Ops.rmsnormVjp_apply, div_eq_mul_inv, mul_inv]
   rw [show (∑ j, dx1N c.toCfg S j * S.g j * actN c.toCfg S j) = ∑ j, S.g j * dx1N c.toCfg S j * actN c.toCfg S j from
     Finset.sum_congr rfl fun j _ => by ring]
@@ -145,7 +142,7 @@ lemma grad_g (i : Fin n) : (net c e).vOuterW (toIR S).W (toIR S).w gP i / n = gr
   have hn : (n : ℝ) ≠ 0 := Nat.cast_ne_zero.2 (Fin.pos i).ne'
   rw [vOuterW_eq S vgrad_g, Fin.sum_univ_one]
   show ℛ (.row .d1) i * (c.scale (ℳ .mu) * ℛ (A1 c) i) / n = _
-  rw [reW_d1 S hs he, momW_mu, reW_act, sN_ms hs]
+  rw [reW_d1 S hs he, momW_mu, reW_act, hs]
   simp only [gradG, NormNet.netGradGN, Ops.rmsnorm_apply]
   field_simp
 
@@ -180,13 +177,14 @@ theorem toIR_step (t : ℕ) : toIR (NormAdam.step c.toCfg S t) = (net c e).step 
 def initV (U : Fin n → Fin 2 → ℝ) (v : Fin n → ℝ) : Vc → Fin n → ℝ := fun w =>
   if w = uP then fun i => U i 0 else if w = vP then v else fun _ => c.γ
 
-omit he in
-/-- **The executed run is the net's run** from any weights (U, W, v) (gain γ, zero moments), at every step and
-    width. -/
+omit hs he in
+/-- **The executed run is the net's run** from any weights (U, W, v) (gain γ, zero moments), at every width, as long
+    as the program's scale is the executed one at the states of the run. -/
 theorem toIR_run (he : ∀ x, e.eval ![x] = c.dact x) (U : Fin n → Fin 2 → ℝ) (W : Fin n → Fin n → ℝ)
-    (v : Fin n → ℝ) : ∀ t, toIR (NormAdam.run c.toCfg (netState c.toCfg (U, W, v)) t) =
-      (net c e).run (fun _ => W) (initV (c := c) U v) t
-  | 0 => by
+    (v : Fin n → ℝ) : ∀ t, (∀ s < t, ScaleOK c (NormAdam.run c.toCfg (netState c.toCfg (U, W, v)) s)) →
+      toIR (NormAdam.run c.toCfg (netState c.toCfg (U, W, v)) t) =
+        (net c e).run (fun _ => W) (initV (c := c) U v) t
+  | 0, _ => by
       refine congrArg₂ AdamNet.State.mk (funext fun k => ?_) (funext fun w => ?_)
       · rfl
       · have hv : ∀ w, (net c e).vinit w = if w = gP then some c.γ else none := fun _ => rfl
@@ -197,8 +195,9 @@ theorem toIR_run (he : ∀ x, e.eval ![x] = c.dact x) (U : Fin n → Fin 2 → �
           rfl
         · simp [NormAdam.run, AdamNet.Net.initVec, hv, netState, matrixInit, uP_ne_gP.symm, vP_ne_gP.symm]
           rfl
-  | t + 1 => by
-      rw [NormAdam.run, toIR_step _ hs he, toIR_run he U W v t]
+  | t + 1, hs => by
+      rw [NormAdam.run, toIR_step _ (hs t (Nat.lt_succ_self t)) he,
+        toIR_run he U W v t fun s hs' => hs s (Nat.lt_succ_of_lt hs')]
       rfl
 
 end TensorEngine.Programs.NormAdamExec.AsNet
