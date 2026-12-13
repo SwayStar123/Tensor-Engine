@@ -92,10 +92,14 @@ lemma evIdeal_toBatch (m : ℕ → ℝ) (e : ℕ) :
     toBatch_B, Nat.div_one, Nat.mod_one]
   split_ifs
   · rw [Nat.div_one]
-    exact congrArg (Fs (e / 3) 0) (funext fun r => by simp only [AdamBatch.histD, toBatch_B, Nat.div_one, Nat.mod_one]; exact dd_toBatch c u z r)
+    refine congrArg (Fs (e / 3) 0) (funext fun r => ?_)
+    simp only [AdamBatch.histD, toBatch_B, Nat.div_one, Nat.mod_one]
+    exact dd_toBatch c u z r
   · simp
   · rw [Nat.div_one]
-    exact congrArg (Gs (e / 3) 0) (funext fun r => by simp only [AdamBatch.histX, toBatch_B, Nat.div_one, Nat.mod_one]; exact x1_toBatch c u z r)
+    refine congrArg (Gs (e / 3) 0) (funext fun r => ?_)
+    simp only [AdamBatch.histX, toBatch_B, Nat.div_one, Nat.mod_one]
+    exact x1_toBatch c u z r
 
 lemma idealZ_toBatch (m : ℕ → ℝ) (e : ℕ) :
     AdamBatch.idealZ (toBatch c) Fs Gs u m e = idealZ c (ofB Fs) (ofB Gs) u m e := by

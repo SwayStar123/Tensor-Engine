@@ -16,19 +16,6 @@ theorem adam_relu_null_h2_identity_holds : adam_relu_null_h2_identity :=
   fun _ _ _ _ _ T hdl hne hη hβ0 hβ1 hβ₂ hβ₂' hε _ ht =>
     Programs.AdamRelu.relu_null_h2 hdl T hne hη hβ0 hβ1 hβ₂ hβ₂' hε ht
 
-theorem adam_relu_t_steps_limit_identity_holds : adam_relu_t_steps_limit_identity :=
-  fun _ _ _ _ _ T hdl hne hη hβ0 hβ1 hβ₂ hβ₂' hε _ =>
-    Programs.AdamRelu.relu_adam_limit hdl T hne hη hβ0 hβ1 hβ₂ hβ₂' hε
-
-theorem adam_relu_t_steps_limit_beta0_identity_holds : adam_relu_t_steps_limit_beta0_identity :=
-  fun _ _ β₁ _ _ T hdl hne hη hβ hβ₂ hβ₂' hε =>
-    Programs.AdamRelu.relu_adam_limit hdl T hne hη (by simp [hβ]) (by simp [hβ]) hβ₂ hβ₂' hε
-
-theorem adam_relu_logistic_beta0_identity_holds : adam_relu_logistic_beta0_identity :=
-  fun η β₂ ε T hη hβ₂ hβ₂' hε =>
-    adam_relu_t_steps_limit_beta0_identity_holds Programs.GenX.dlogistic η 0 β₂ ε T
-      Programs.GenX.lip_dlogistic (fun _ _ => Programs.GenX.dlogistic_ne_zero _) hη rfl hβ₂ hβ₂' hε
-
 theorem adam_relu_null_h1_identity_holds : adam_relu_null_h1_identity :=
   fun _ _ _ _ _ T hdl hne hη hβ0 hβ1 hβ₂ hβ₂' hε _ hr =>
     Programs.AdamRelu.relu_null_h1 hdl T hne hη hβ0 hβ1 hβ₂ hβ₂' hε hr
