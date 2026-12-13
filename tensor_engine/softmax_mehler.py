@@ -84,13 +84,24 @@ def _patterns(n: int, letters: int, order: int):
 
 
 def _expectation(poly: dict, moments) -> Interval:
-    """E of a polynomial in the weights of distinct keys, as an interval from the row moments' bounds."""
+    """Homogenise by sum p = 1 before reading; unraised pure powers can nearly cancel."""
     terms = {}
     for exponents, c in poly.items():
-        key = (tuple(sorted((e for e in exponents if e), reverse=True)), 0)
+        key = tuple(sorted((e for e in exponents if e), reverse=True))
         terms[key] = terms.get(key, 0) + c
-    # Factorial derivative coefficients amplify interval widths at high order.
-    return moments.bounds(terms, 1)
+    degree = max(map(sum, terms), default=0)
+    for d in range(min(map(sum, terms), default=0), degree):
+        for parts in [p for p in terms if sum(p) == d]:
+            coefficient = terms.pop(parts)
+            if not coefficient:
+                continue
+            for i, power in enumerate(parts):
+                raised = tuple(sorted(parts[:i] + (power + 1,) + parts[i + 1:], reverse=True))
+                terms[raised] = terms.get(raised, 0) + coefficient
+            if len(parts) < moments.gaussian:
+                raised = parts + (1,)
+                terms[raised] = terms.get(raised, 0) + (moments.gaussian - len(parts)) * coefficient
+    return moments.bounds({(k, 0): c for k, c in terms.items()}, 1)
 
 
 def _energy(n: int, components, order: int, moments, squared: bool) -> Interval:

@@ -470,49 +470,71 @@ def act_corr_bound(fn: str, input_rms, rho, degree: int = DEGREE,
                        totals, rho)
 
 
+def exp_slopes(rate, scale):
+    """Minorants for exp(rate*y - exp(y)): constant cap and opposite slopes tilted by ≤7 Gaussian widths."""
+    delta = min(rate, Fraction(1, math.ceil(scale / 7)) if scale > 7 else int(7 / scale))
+    return rate, rate - delta, rate + delta
+
+
 @lru_cache(maxsize=64)
-def _mesh(scale: float, left: int, right: int, level: int):
-    """Translated blocks for a feature in scale*(z+v); resolve both the Gaussian and a nested exponential.
-    Steps keep the exponent changes small on the bulk of each, grading out into the tails."""
+def translated_grid(scale, level, peak=None):
+    """Blocks in v for kernels of scale*(Z+v). Integrate a series on each block, or for steep products use
+    the line rule with subdivisions near the predicted peak (centre, spread)."""
+    if scale < 1 / 64:
+        raise DerivationError(f"translated grid for scale {scale} too large")
     unit = 1 << 24
-    step = (0.25, 0.13, 0.065)[level]
-    radius = 10 if level == 0 else 16
+    if peak:
+        centre, spread = peak
+        left = math.ceil(12 + (34 + 4 * level) / scale)
+        right = math.ceil(12 + (17 + 4 * level) / scale)
+        radius, step = 13, 0.15 / 1.5 ** level
+    else:
+        left = math.ceil(8 + (19 + 6 * level) / scale)
+        right = math.ceil(7 + (7 + 14 * level) / scale)
+        radius, step = (10 if level == 0 else 16), (0.25, 0.13, 0.065)[level]
     blocks = []
     a = -left * unit
     while a < right * unit:
         v = a / unit
-        far = v < -6 - 10 / scale or v > 5 + 3 / scale
-        h = 5 / radius if far else min(5 / radius, step * max(1, (abs(v) - 2 / scale) / 4))
+        if peak:
+            dist = abs(v - centre) / spread
+            h = min(5.8 / radius, step * max(1, dist / 3))
+            far = v < centre - 13 * spread or v > centre + 10 * spread
+        else:
+            far = v < -6 - 10 / scale or v > 5 + 3 / scale
+            h = 5 / radius if far else min(5 / radius, step * max(1, (abs(v) - 2 / scale) / 4))
         b = min(right * unit, a + round(unit * h))
-        z = -radius
+        stops = (b,)
+        if peak:
+            if right * unit - b == 1:
+                b += 1
+            stride = max(1, round(unit * 0.001 * spread * max(1, (dist / 4) ** 2) / 2 ** level))
+            stops = (*range(a + min(stride, (b - a) // 2), b, stride), b)
+        # Resolve the normal density and the two exponentials. Grade out into their flat tails.
         points = [-radius * unit]
+        z = -radius
         while z < radius:
             x = scale * (v + z)
-            dz = min(2 * step, 3.5 * step / (abs(z) + 0.5))
-            if abs(z) >= 7 + level:
-                dz = 0.8
-            if level and abs(z) >= 9:
+            if peak:
+                dz = 0.5 if abs(z) > 8 else min(0.45, 0.8 / (abs(z) + 0.5))
+            else:
+                dz = 0.8 if abs(z) >= 7 + level else min(2 * step, 3.5 * step / (abs(z) + 0.5))
+            edge = -27 if peak else -16 - 4 * level
+            if not peak and level and abs(z) >= 9:
                 dz = 1.
-            elif x < -16 - 4 * level:
-                dz = min(2., (-15 - 4 * level - x) / scale)
-            elif x < 4.3:
-                dz = min(dz, 1.65 * step / (scale * max(1., math.exp(x) / 5)))
+            elif x < edge:
+                dz = min(1. if peak else 2., (edge + 1 - x) / scale)
+            elif x < (4.5 if peak else 4.3):
+                dz = min(dz, (2 if peak else 1.65) * step / (scale * max(1., math.exp(x) / 5)))
+            elif peak and x < 9:
+                dz = min(dz, 0.7 / scale)
             if far:
-                dz = max(dz, min(0.5, 0.6 / scale))
+                dz = max(dz, min(0.3, 0.5 / scale) if peak else min(0.5, 0.6 / scale))
             z = min(radius, z + dz)
             points.append(round(z * unit))
-        blocks.append((tuple(dict.fromkeys(points)), (b,)))
+        blocks.append((tuple(dict.fromkeys(points)), stops))
         a = b
-    return blocks
-
-
-def translated_grid(scale, level):
-    """Search geometry for a kernel in scale*(Z+v), with tail slopes supplied by the program."""
-    if scale < 1 / 64:
-        raise DerivationError(f"translated grid for scale {scale} too large")
-    left = math.ceil(8 + (19 + 6 * level) / scale)
-    stop = math.ceil(7 + (7 + 14 * level) / scale)
-    return dict(left=0, grid=24, z_grid=24, start=-left << 24, blocks=_mesh(scale, left, stop, level), shift=True)
+    return dict(left=0, grid=24, z_grid=24, start=-left << 24, blocks=blocks, shift=True)
 
 
 def integral(b: Program, slot: int, centre, spread, right, level: int, slope=0) -> Range:

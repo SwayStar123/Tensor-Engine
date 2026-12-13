@@ -62,16 +62,17 @@ def ask(text: str) -> str:
 def _shift_replies(sigma, level, requests):
     """Batch equal-grid headers in the core; replies are keyed by the individual requests, as at runtime."""
     from . import gauss_quad, softmax_moments
-    grid = gauss_quad.translated_grid(sigma, level)
-    headers, keys = [], []
+    groups = {}
     for g, c, sink, parts, e in requests:
+        grid = softmax_moments._grid(g, c, sigma, sink, parts, e, level)
         request = gauss_quad._nest_request(**softmax_moments._program(g, c, sigma, sink, parts, e), **grid)
         op, header, blocks = request.split("\n", 2)
-        keys.append(_digest(request))
-        headers.append(header)
-    answers = core.ask("\n".join((op, "|".join(headers), blocks))).splitlines()
-    return {key: "ok " + answer for key, answer in zip(keys, answers, strict=True)}
-
+        groups.setdefault((op, grid["start"], blocks), {})[_digest(request)] = header
+    replies = {}
+    for (op, _, blocks), headers in groups.items():
+        answers = core.ask("\n".join((op, "|".join(headers.values()), blocks))).splitlines()
+        replies.update((key, "ok " + answer) for key, answer in zip(headers, answers, strict=True))
+    return replies
 
 def _run(cell: list) -> dict[str, str]:
     """The replies of every request a cell makes, from the core (the table unread, the caches cleared). A cell is

@@ -5,7 +5,7 @@ logit b whose weight is dropped, so Z = sum_i e^(s_i) + K with K = C + e^b. For 
 L = sum_j l_j + e >= 1, Z^-L = Gamma(L)^-1 int_0^inf t^(L-1) e^(-tZ) dt and independence give
     E[q_1^l_1 ... q_k^l_k c^e] = Gamma(L)^-1 int_0^inf t^(L-1) prod_j phi_l_j(t) phi_0(t)^(G-k) e^(-tK) dt,
     phi_l(t) = E exp(l s - t e^s),
-a 1-D integral of 1-D Gaussian integrals independent in number of G.
+a 1-D integral with one Gaussian mean per distinct power, independent of G in number.
 
 The program substitutes t = exp(sigma v), absorbing one factor t per power into each key's kernel.
 The Laplace identity is external to the core; both quadrature levels are certified by Nest.translated_sound.
@@ -17,6 +17,7 @@ import math
 from dataclasses import dataclass
 from fractions import Fraction
 from functools import lru_cache
+from statistics import NormalDist
 
 import numpy as np
 
@@ -97,37 +98,44 @@ def _fixed_weight(n, sink):
     return 1 / (n + mass[1]), 1 / (n + mass[0])
 
 
-def _boost(g, c, sink, parts, e):
+def _boost(g, c, s, sink, parts, e):
     """Bits to move a tiny product up from the core's 2^-64 floor (uniform-weight scale)."""
     mass = max(math.log2(g + c), (sink or 0) / math.log(2))
-    bits = math.ceil((mass - 4) * (sum(parts) + e))
+    bits = math.ceil((mass - 4) * (sum(parts) + e) - sum(j * (j - 1) for j in parts) * s ** 2 / (2 * math.log(2)))
     return 0 if bits <= 24 else min(128, 2 ** (bits - 24).bit_length())
 
 
 def _kernel(j, s, boost):
-    from .gauss_quad import Program
+    from .gauss_quad import Program, exp_slopes
     b = Program()
     y = b.scaled(s, b.add(b.var(), b.param(0)))
     w = b.exp(y)
     if not j:
         return b, b.sub(b.rat(1), b.power(b.exp(b.scaled(Fraction(-1, 4), w)), 4)), 0, 0, 0
-    delta = min(j, Fraction(1, math.ceil(s / 7)) if s > 7 else int(7 / s))
     # Split the outer exp to keep its argument variation within the series rule's radius.
     power = boost or 2 ** max(2, (j - 1).bit_length())
     root = b.exp(b.scaled(Fraction(1, power), b.sub(b.scaled(j, y), w)))
-    return b, b.power(b.scaled(2, root) if boost else root, power), j, j - delta, j + delta
+    return b, b.power(b.scaled(2, root) if boost else root, power), *exp_slopes(j, s)
 
 
 def _program(g, c, s, sink, parts, e):
     from .gauss_quad import Program
     b = Program()
-    boost = _boost(g, c, sink, parts, e)
+    boost = _boost(g, c, s, sink, parts, e)
     inner = []
     slot = None
     others = g - len(parts)
     for j in sorted(set(parts)) + ([0] if others else []):
         x = b.param(len(inner))
         inner.append(_kernel(j, s, boost if parts and j == parts[0] else 0))
+        if not j and others >= 256:
+            # Nest.complement_power. Split the product to avoid rounding a tiny power before rescaling.
+            base = b.sub(b.rat(1), b.sq(x))
+            log = b.log1p(x)
+            for n in (others // 2, others - others // 2):
+                factor = b.exp(b.scaled(-n, log))
+                slot = b.mul(factor if slot is None else b.mul(slot, factor), b.power(base, n))
+            continue
         factor = b.power(x, parts.count(j)) if j else b.power(b.sub(b.rat(1), x), others)
         slot = factor if slot is None else b.mul(slot, factor)
     if c or sink is not None:
@@ -143,11 +151,27 @@ def _program(g, c, s, sink, parts, e):
     return dict(inner=inner, outer=b, slot=slot, right=e + 2 if c else 0)
 
 
+def _grid(g, c, s, sink, parts, e, level):
+    from .gauss_quad import translated_grid
+    if s < 1 / 64 or (g - len(parts) < 256 and s < 6):
+        return translated_grid(s, level)
+    # Centre log t near minus the typical log normalizer (sum or maximum regime).
+    if s < 1:
+        centre = math.log((sum(parts) + e) / (g + c)) / s - s / 2
+        spread = 1 / s
+    else:
+        centre = NormalDist().inv_cdf(1 / max(2, g))
+        if s < abs(centre):
+            centre -= 0.8
+        spread = 1 / max(1, abs(centre))
+    return translated_grid(s, level, (centre, spread))
+
+
 def _laplace(g, c, s, sink, parts, e, level):
-    from .gauss_quad import nested, translated_grid
-    bits = _boost(g, c, sink, parts, e) * (parts.count(parts[0]) if parts else 1)
+    from .gauss_quad import nested
+    bits = _boost(g, c, s, sink, parts, e) * (parts.count(parts[0]) if parts else 1)
     scale = Fraction(s) / (math.factorial(sum(parts) + e - 1) << bits)
-    lo, hi = nested(**_program(g, c, s, sink, parts, e), **translated_grid(s, level))
+    lo, hi = nested(**_program(g, c, s, sink, parts, e), **_grid(g, c, s, sink, parts, e, level))
     return lo * scale, hi * scale
 
 
