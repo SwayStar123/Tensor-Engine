@@ -11,7 +11,8 @@ LEAN_IMPORTS: tuple[str, ...] = (
     "TensorEngine.Proofs.DyckRegion.PrimitiveBlock",
     "TensorEngine.Proofs.DyckRegion.EliminateRun",
 )
-LEAN_OPENS: tuple[str, ...] = ("BorelFeedback.VarDim", "Programs", "VardimReal", "VardimReal.Forward", "Finset")
+LEAN_OPENS: tuple[str, ...] = ("TensorEngine.BorelFeedback.VarDim", "TensorEngine.Programs", "TensorEngine.VardimReal",
+                               "TensorEngine.VardimReal.Forward", "Finset")
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 DYCK_REFOCUSING_PATH_SUM = Claim(

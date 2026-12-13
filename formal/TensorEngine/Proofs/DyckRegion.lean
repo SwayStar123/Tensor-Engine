@@ -3,7 +3,7 @@ import TensorEngine.Generated.DyckRegion
 
 namespace TensorEngine
 
-open BorelFeedback.VarDim
+open TensorEngine.BorelFeedback.VarDim
 
 theorem dyck_refocusing_path_sum_identity_holds : dyck_refocusing_path_sum_identity :=
   fun U _ _ h n => refocusing_path_sum U h n
