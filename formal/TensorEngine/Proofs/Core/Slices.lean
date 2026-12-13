@@ -117,4 +117,75 @@ theorem slicedSum_sound (h : slicedSum single (analyse ns cs) (facts ns cs (anal
   obtain ⟨hp, hind, hdr⟩ := through_sound hth rfl
   exact ⟨i, ax', t, p, b, hia, hi, facts_sound hm, fun hsg => by simpa [hsg] using hs, hp, hind, hdr⟩
 
+/-- Addend `x` of `n`, an input slot (`some i`) or the parameter (`none`), flips alone: some draw's flip negates it
+    and fixes every other addend. -/
+def FlipsAlone.{u', v'} (ns : List Node) (cs : List Carry) (n : Node) : Option Nat → Prop
+  | some i => ∃ t k p b, n.ins[i]? = some t ∧ Sliced.{u', v'} ns cs t k p b ∧ n.param ≠ some p ∧
+      Independent.{u', v'} ns cs (without n i) p ∧ Drawn ns p
+  | none => ∃ p, n.param = some p ∧ n.draw = true ∧ Independent.{u', v'} ns cs n p ∧ Drawn ns p
+
+/-- `x` is one of `n`'s addends. -/
+def Addend (n : Node) : Option Nat → Prop
+  | some i => i < n.ins.length
+  | none => n.param.isSome = true
+
+/-- Of any two distinct addends of an uncorrelated `n`, one flips alone, so their cross moment vanishes. -/
+theorem uncorrelated_sound (h : uncorrelated (analyse ns cs) (facts ns cs (analyse ns cs)) n = true)
+    {x y : Option Nat} (hx : Addend n x) (hy : Addend n y) (hne : x ≠ y) :
+    FlipsAlone.{u, v} ns cs n x ∨ FlipsAlone.{u, v} ns cs n y := by
+  unfold uncorrelated at h
+  dsimp only at h
+  have h' := of_decide_eq_true h
+  generalize hI : (List.range n.ins.length).filter (fun i => !(n.ins[i]?).any fun t =>
+    ((facts ns cs (analyse ns cs)).at t).any fun (_, p, _) => through (analyse ns cs) n i p) = I at h'
+  generalize hpm : (n.param.isSome && !(n.draw && !(own (analyse ns cs) n).isEmpty)) = pm at h'
+  have hin : ∀ i, i < n.ins.length → i ∉ I → FlipsAlone.{u, v} ns cs n (some i) := by
+    intro i hi hn
+    have hnf : ((n.ins[i]?).any fun t => ((facts ns cs (analyse ns cs)).at t).any fun (_, p, _) =>
+        through (analyse ns cs) n i p) = true :=
+      Classical.byContradiction fun hf =>
+        hn (hI ▸ List.mem_filter.mpr ⟨List.mem_range.mpr hi, by simp [Bool.eq_false_iff.mpr hf]⟩)
+    simp only [Option.any_eq_true] at hnf
+    obtain ⟨t, ht, hany⟩ := hnf
+    obtain ⟨⟨k, p, b⟩, hm, hth⟩ := List.any_eq_true.mp hany
+    obtain ⟨hp, hind, hdr⟩ := through_sound hth rfl
+    exact ⟨t, k, p, b, ht, facts_sound hm, hp, hind, hdr⟩
+  have hpa : n.param.isSome = true → pm = false → FlipsAlone.{u, v} ns cs n none := by
+    intro hs hf
+    rw [← hpm, hs, Bool.true_and, Bool.not_eq_false', Bool.and_eq_true, Bool.not_eq_true'] at hf
+    obtain ⟨hd, hemp⟩ := hf
+    obtain ⟨q, hq⟩ := List.exists_mem_of_ne_nil _ (by simpa using hemp)
+    obtain ⟨hqp, hfr⟩ := List.mem_filter.mp hq
+    exact ⟨q, by simpa using hqp, hd, fresh_independent hfr, fresh_drawn hfr⟩
+  refine Classical.byContradiction fun hc => ?_
+  rw [not_or] at hc
+  have hlen : ∀ i, i < n.ins.length → i ∈ I ∨ FlipsAlone.{u, v} ns cs n (some i) := fun i hi =>
+    (Classical.em (i ∈ I)).imp_right (hin i hi)
+  cases x with
+  | none =>
+    cases y with
+    | none => exact hne rfl
+    | some j =>
+      have hj := (hlen j hy).resolve_right hc.2
+      have hp : pm = true := Classical.byContradiction fun hf =>
+        hc.1 (hpa hx (by simpa using hf))
+      have := List.length_pos_of_mem hj
+      have h2 : (if pm = true then 1 else 0) = 1 := by simp [hp]
+      omega
+  | some i =>
+    have hi := (hlen i hx).resolve_right hc.1
+    cases y with
+    | none =>
+      have hp : pm = true := Classical.byContradiction fun hf =>
+        hc.2 (hpa hy (by simpa using hf))
+      have := List.length_pos_of_mem hi
+      have h2 : (if pm = true then 1 else 0) = 1 := by simp [hp]
+      omega
+    | some j =>
+      have hj := (hlen j hy).resolve_right hc.2
+      have hjne : j ≠ i := fun e => hne (by rw [e])
+      have := List.length_pos_of_mem (List.mem_erase_of_ne hjne |>.mpr hj)
+      rw [List.length_erase_of_mem hi] at this
+      split at h' <;> omega
+
 end TensorEngine.Core.Slices

@@ -3,6 +3,7 @@
    (`branchesAgree_eval`); the other branch's own reads and claims stay. An averaged count the engine reads coherent
    on its stated premise (`Cert.averagePremised`) is named nowhere (`averaged_read`): its entry is that count alone
    (`averagedPremised_entry`), its premise stated and not decided (`averagePremised_stated`). -/
+import TensorEngine.Core.Cert
 import TensorEngine.Core.CertData
 
 namespace TensorEngine.Rules
@@ -60,5 +61,16 @@ theorem averagePremised_stated {c : Cert} {g : GOp} {a : Assumptions} (h : c.ave
   rw [Bool.and_eq_true, Bool.and_eq_true, beq_iff_eq, List.contains_iff_mem] at hq
   rw [hq.1.1] at hm
   exact ⟨hp, premise, hm, hq.1.2, hq.2⟩
+
+/-- The inputs' true scales are one of the choices, so imposing every choice's rows imposes the true one's. -/
+theorem choices_complete : ∀ (xss : List (List Exp)) (ys : List Exp), ys.length = xss.length →
+    (∀ (i : Nat) (y : Exp) (xs : List Exp), ys[i]? = some y → xss[i]? = some xs → y ∈ xs) → ys ∈ choices xss
+  | [], [], _, _ => by simp [choices]
+  | [], _ :: _, h, _ => by simp at h
+  | _ :: _, [], h, _ => by simp at h
+  | xs :: rest, y :: ys, h, hm => by
+    simp only [choices, List.mem_flatMap, List.mem_map]
+    exact ⟨y, hm 0 y xs rfl rfl, ys,
+      choices_complete rest ys (by simpa using h) fun i y' xs' h1 h2 => hm (i + 1) y' xs' h1 h2, rfl⟩
 
 end TensorEngine.Core.Cert

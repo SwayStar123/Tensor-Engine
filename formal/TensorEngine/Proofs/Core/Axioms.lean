@@ -182,6 +182,7 @@ namespace TensorEngine.Core.Slices
 
 #print axioms facts_sound
 #print axioms slicedSum_sound
+#print axioms uncorrelated_sound
 
 end TensorEngine.Core.Slices
 
@@ -350,5 +351,6 @@ end TensorEngine.Rules
 namespace TensorEngine.Core.Cert
 
 #print axioms averagePremised_stated
+#print axioms choices_complete
 
 end TensorEngine.Core.Cert
