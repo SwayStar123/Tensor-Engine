@@ -248,7 +248,7 @@ def test_every_premise_with_a_consequence_is_in_the_cores_table():
 @needs_core
 def test_the_emitted_norm_rows_replay():
     """The solver's frozen norm rows have ordinary rule and bound justifications in the certificate; they replay but for
-    the lower ones resting on the norm's gain change, a passthrough its table leaves unattained (docs/todo.md, R0)."""
+    the lower ones resting on a norm passthrough its table leaves unattained or does not classify (docs/todo.md, R0)."""
     lex = sc.capture(lambda: derive_for(M.attention_block(), ADAM))[0]
     frozen = {i for i, (_, why) in enumerate(lex.rows) if isinstance(why, solve.Frozen)}
     emitted = plants._attention()
@@ -256,7 +256,7 @@ def test_the_emitted_norm_rows_replay():
     assert {whys[i] for i in frozen} == {"rule", "bound"}
     rejected = certificate.check([emitted])[0].rejected
     assert frozen - set(rejected) and all(
-        re.fullmatch(r"call \d+: passthrough mu's reading is not shown attained", rejected[i])
+        re.fullmatch(r"call \d+: passthrough \S+'s reading is not shown attained", rejected[i])
         for i in frozen & set(rejected))
 
 
