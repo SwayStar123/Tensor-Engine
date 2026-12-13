@@ -63,8 +63,8 @@ import numpy as np
 from scipy.special import gammaln
 
 from . import constants
-from .assumptions import (FIRST_STEP_COHERENCE_RATIOS, GAUSSIAN_BACKWARD_LAW, SUMMED_LOSS_COTANGENTS,
-                          USE_TRACE_ROUNDING, DataLaw, SpectralProbe, Stated)
+from .assumptions import (FIRST_STEP_COHERENCE_RATIOS, GAUSSIAN_BACKWARD_LAW, ONEHOT_ROW_COUNT,
+                          SUMMED_LOSS_COTANGENTS, USE_TRACE_ROUNDING, DataLaw, SpectralProbe, Stated)
 from . import init_law, measurable
 from .along import INDEPENDENT, Along, structured
 from .exponents import ONE, Mono
@@ -181,6 +181,9 @@ class Stat:
     gram: Uses | None = field(default=None, compare=False, repr=False)
     # a parameter's gradient only, as ``gram``: the loss inputs whose cotangents reach it (`LossRead`)
     losses: tuple = field(default=(), compare=False, repr=False)
+    # a parameter's gradient only, where it is a cross-entropy's cotangent itself: each row's (class's) target
+    # probability, its entry p - 1 at a use whose target it is and p elsewhere (`onehot_root`); None: not one
+    onehot: tuple | None = field(default=None, compare=False, repr=False)
     # the eigenvalues of the second-moment matrix of its feature vectors, descending (`assumptions.SpectralProbe`); None: flat
     spectrum: object = field(default=None, compare=False, repr=False)
     # Number of positions represented by ``uses``. This is distinct from the loss/query length for tensors on a
@@ -678,6 +681,9 @@ class GradientLaw:
                                       "coordinates: its rows are not the signal's features")
         if p is not None and (self.mean or self.mean_sd):
             raise FirstStepRefused("a population gradient with a signal profile: its mean per row is not derived")
+        if self.delta.onehot is not None and len(self.delta.onehot) != self.rows:
+            raise FirstStepRefused(f"a gradient law of {self.rows} rows on a cross-entropy cotangent over "
+                                   f"{len(self.delta.onehot)} classes: its rows are not the classes")
 
     @property
     def effective_uses(self) -> float:
@@ -812,8 +818,29 @@ def expected_l1(law: GradientLaw) -> float:
         return rows * k * c * d.rms * columns
     if law.uses == 1:
         return rows * k * d.abs * columns
+    if d.onehot is not None:
+        return law.cols * k * c * d.rms * x.rms * onehot_root(d.onehot, law.uses, x, law.corr)
     root = gamma_root_var(law.effective_uses, max(d.kurt * x.kurt / 3.0 - 1.0, 0.0))
     return rows * law.cols * k * c * d.rms * x.rms * root
+
+
+def onehot_root(probs: Sequence[float], uses: float, x: Stat, corr: float) -> float:
+    """Sum over the rows of E|G_vj| / (sqrt(2/pi) rms(delta) rms(x)) for a cross-entropy's cotangent delta_uv = p_v -
+    [y_u = v] over K ``uses`` of a dense input x of pair correlation ``corr`` (`ONEHOT_ROW_COUNT`): given row v's target
+    count n ~ Binomial(K, pi_v), G_vj sums n input entries at 1/V - 1 and K - n at 1/V, of variance ms(x) S_n,
+    S_n = ((1 - corr) (n (1 - 1/V)^2 + (K - n) / V^2) + corr (K/V - n)^2) / m2 (m2 = E delta^2 at a uniform p, the
+    claim `cross_entropy_uniform_gradient`'s), so E|G_vj| is sqrt(2/pi) rms(x) sqrt(S_n) times the independent input
+    sum's shape factor (`sum_root`; at n = 0 over all K)."""
+    v, k = len(probs), int(round(uses))
+    if k != uses:
+        raise FirstStepRefused(f"a cross-entropy readout's row counts over {uses:g} uses: not a count")
+    high, low = (1 - 1 / v) ** 2, 1 / v ** 2
+    m2 = high / v + low * (1 - 1 / v)
+    shape = [sum_root(n or k, x) / math.sqrt(n or k) for n in range(k + 1)]
+    root = {n: math.sqrt(((1 - corr) * (n * high + (k - n) * low) + corr * (k / v - n) ** 2) / m2) * shape[n]
+            for n in range(k + 1)}
+    return sum(count * float(np.exp(_log_binom_pmf(k, p)) @ np.array([root[n] for n in range(k + 1)]))
+               for p, count in collections.Counter(float(p) for p in probs).items())
 
 
 def expected_f2(law: GradientLaw) -> float:
@@ -1350,7 +1377,7 @@ class ParamStep:
     share: float = 1.0                  # correlation between two uses' Jacobians to the logits (`Stat.share`)
     coherence: Coherence | None = None
     spectral: bool = False              # the transform is U f(S) V^T (`Transform.spectral`)
-    moment: float | None = 1.0          # V tr(H^2) / tr(H)^2 of the Gram matrix H of its Jacobian to the logits (`logit_moment`)
+    moment: float | None = 1.0          # V tr(H^2) / tr(H)^2 of the Gram H of its Jacobian to the logits (`logit_moment`)
     anisotropic: bool = False           # that Jacobian passed a random map (`Stat.inv_width` > 0): moment reads a ratio
     losses: tuple[str, ...] = ()        # the loss inputs whose cotangents reach it
 
@@ -1789,7 +1816,12 @@ def _compose(model, instances, logits, sc: StepContext, input_stats, data: DataL
             if group is None:                    # frozen
                 continue
             losses = tuple(reads[i] for i in sorted(reach[iid]))
+            onehot = None
+            if iid in seeds and g is seeds[iid] and losses[0].law == "cross_entropy":     # the cotangent itself
+                onehot = tuple(data.targets) if data.targets is not None else (1 / losses[0].classes,) * losses[0].classes
+                sc.state(ONEHOT_ROW_COUNT)
             law = rule.gradient(replace(g, gram=grams[iid].uses if grams is not totals else None, losses=losses,
+                                        onehot=onehot,
                                         spectrum=None if probe is None else probe.backward.get((op.output.name, layer))))
             if group["step"] == "tangent":
                 raise FirstStepRefused(f"{op.param.name}: a tangent step's first step is not its transform's "

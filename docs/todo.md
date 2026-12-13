@@ -338,11 +338,7 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     (r = 2) certify their derivative maps at rho = 0.9, 0.99; tanh at r = 10, rho = 0.9 still refuses (4.5e-3 wide:
     degree 20 is the core's limit).
     (i) Two loss inputs' population parts overlap on a shared trunk (both ~ sigma_J^2 h / R along the same h), read as
-    0 (`SUMMED_LOSS_COTANGENTS`): derive the overlap once Linear applies its population part (cl-pool-p476).
-    (j) The readout's sign gain reads a summed one-hot cotangent's row scale from moments; exactly it is the binomial
-    mixture E sqrt(n (1 - 1/V)^2 + (K - n) / V^2), n ~ Bin(K, 1/V): 1.32-1.42x high at V = 64, K = 8 (findings
-    2026-12-13 'The readout's sign gain misreads a one-hot cotangent summed over few uses'; a strict xfail in
-    `tests/test_first_step_losses.py`).
+    negligible (`SUMMED_LOSS_COTANGENTS`): derive the overlap once Linear applies its population part (cl-pool-p476).
     Cost (2026-12-12): the core's `quad` takes an interval of r (`expectRat_sound`), so float-noise r shares one
     request (`rms_range`); `quad_table.json` holds the core's replies at the gate set's cells, read under the quad
     sources' digest. Gate set (36 files): quad 70 s of 6.9 ks test-seconds, 1.0 % (was 7.0 ks of 13.8 ks), the rest planted faults' fresh r.

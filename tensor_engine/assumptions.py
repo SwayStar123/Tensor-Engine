@@ -2005,13 +2005,18 @@ FIRST_STEP_COHERENCE_RATIOS = Stated(
     "not proved, not exact at a fixed number of uses.",
     consequence=("step_function_space_coherent", "readout_coherence"))
 
+ONEHOT_ROW_COUNT = Stated(
+    "one-hot row count",
+    "A cross-entropy readout's gradient entry, given its class's target count n over the uses, is the sum of those n "
+    "input entries (the other uses' cotangents added in mean square) at a uniform softmax's cotangent values; its mean "
+    "absolute value reads that sum's shape off the input's moments (`step_constants.sum_root`).")
+
+# the dropped cross term is E[(p_a - E y_a)^T M (p_b - E y_b)] (M the two Jacobians' product), the overlap of the
+# population parts: positive at O(1) logits, of their order; related targets (multi-token heads) break independence
 SUMMED_LOSS_COTANGENTS = Stated(
     "summed loss cotangents",
-    "Two loss inputs' cotangents meet at a tensor (the loss is their sum) and add in mean square. With targets drawn "
-    "independently across the loss inputs (related targets, e.g. multi-token heads, break this) their cross term is "
-    "E[(p_a - E y_a)^T M (p_b - E y_b)] (M the two Jacobians' product), the overlap of their population parts, read "
-    "as negligible: exact only as the logits vanish; at O(1) logits it is positive, of the population parts' order "
-    "(todo O17 (i)).")
+    "Two loss inputs' cotangents meeting at a tensor add in mean square: targets are drawn independently across the "
+    "losses and the overlap of their population parts is negligible (exact only as the logits vanish).")
 
 
 # stated by the concat primitive (its training backward)

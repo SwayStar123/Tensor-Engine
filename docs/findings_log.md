@@ -3,6 +3,14 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-13 — The readout's sign gain reads its rows' target counts
+
+The readout miss below is fixed by `step_constants.onehot_root` (`ONEHOT_ROW_COUNT`): where a parameter's gradient is a
+cross-entropy's cotangent itself, each row's entry given its target count n ~ Binomial(K, pi_v) is the sum of n input
+entries (the other uses' 1/V cotangents in mean square), its mean absolute value read by `sum_root`. Monte Carlo at
+V = 64, K = 8 (4e5 rows): E|G| / rms 1.0116 Gaussian input, 1.1001 tanh input; the reading 1.0182, 1.0994 (a Gaussian
+per class given n: 1.018 both). The lookup readout: predicted / measured 0.970 (SE 0.009), was 1.323.
+
 ## 2026-12-13 — The readout's sign gain misreads a one-hot cotangent summed over few uses
 
 Adam's first-step gain of a cross-entropy readout is predicted high when the classes outnumber the uses: tokens or a

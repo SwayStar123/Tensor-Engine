@@ -11,6 +11,7 @@ from tensor_engine import (ADAM, CROSS_ENTROPY, MSE, SGD, EngineOptimizer, Graph
                            format_table, parameterize, trace, validate)
 from tensor_engine.assumptions import UNIT_LOSS_GRADIENT, DataLaw
 from tensor_engine.errors import DerivationError, FirstStepRefused, FrontendError
+from tensor_engine import objectives
 from tensor_engine.objectives import seed_attained
 from tensor_engine.sde import TrainingScale, parameter_schedules
 from tensor_engine.step_constants import step_constants
@@ -187,6 +188,20 @@ def test_an_undeclared_batch_reduction_is_refused_by_batch_rules():
         parameter_schedules(derive_for(graph, SGD), SGD, MATCHED)
 
 
+def test_an_undeclared_reduction_over_one_entry_is_read_as_one():
+    """A traced squared error's positions reduction is undeclared, and at seq 1 it reduces one entry (sum = mean): the
+    executor's absolute seed (`objectives.at_shape`) reads it as 1, where a count of more than one refuses."""
+    traced, derivation, _ = _derived(_SquaredError, _SquaredError)
+    (t,) = traced.graph.loss_inputs
+    assert traced.graph.objectives[t].positions is None
+    base = {dim.name: dim.base_size for dim in traced.graph.dims.values()}
+    signals = validate.measure_signals(traced.graph, SGD, base, {}, batch=2, seq=1, data=TARGETS,
+                                       derivation=derivation)
+    assert any(map(len, signals.values()))
+    with pytest.raises(ValueError, match="positions reduction over 2 entries is undeclared"):
+        objectives.at_shape(traced.graph, t, 8, 2, 2)
+
+
 def test_a_boundary_without_feature_entries_takes_no_feature_mean():
     """A dimless boundary (a per-example loss, or a scalar prediction) has no feature entries to mean over; only a
     reduction over the batch tells a traced loss (law "value") from a prediction, so a dimless return's law is the
@@ -360,7 +375,7 @@ def test_first_step_constants_bind_the_mse_law_in_absolute_counts():
     derivation = derive_for(fixed, SGD)
     model = GraphModel(fixed, derivation, parameterize(derivation, SGD),
                        Shape({**BASE_SIZES, "out": 4}, AxisRatios({"width": 4.0}), {}))
-    with pytest.raises(ValueError, match="features reduction is undeclared: a count at a shape reads it"):
+    with pytest.raises(ValueError, match="features reduction over 4 entries is undeclared: a count at a shape reads it"):
         step_constants(model, SGD, betas=(0.9, 0.99), data=TARGETS)
 
 
