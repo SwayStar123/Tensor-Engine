@@ -132,14 +132,16 @@ lemma nogo_freeze_two (hc : c < 2) (hg0 : ∀ u t₁, g u 0 t₁ = 0) (u : Row 2
 
 lemma nogo_standing (hc : c < 2) (hgm : Measurable fun p : ℝ × ℝ × ℝ => g p.1 p.2.1 p.2.2)
     (hg0 : ∀ u t₁, g u 0 t₁ = 0) : Standing (nogo c g) 3 := by
-  refine ⟨?_, ?_, fun _ => by decide, ?_⟩
+  refine ⟨?_, ?_, fun j => (nogo_time j).le.trans (by norm_num), ?_⟩
   · intro k hk
     by_cases h2 : 2 ≤ k
     · have hk2 : k = 2 := by omega
       subst hk2
-      refine hgm.comp (((measurable_eg 2 0).comp measurable_fst).prodMk
-        ((measurable_pi_apply (⟨0, le_rfl⟩ : {j : Fin 2 // (nogo c g).time j ≤ 2})).comp measurable_snd |>.prodMk
-          ((measurable_pi_apply (⟨1, le_rfl⟩ : {j : Fin 2 // (nogo c g).time j ≤ 2})).comp measurable_snd)))
+      have h₀ : Measurable fun x : Row 2 × ({j : Fin 2 // (nogo c g).time j ≤ 2} → ℝ) => x.2 ⟨0, le_rfl⟩ :=
+        (measurable_pi_apply _).comp measurable_snd
+      have h₁ : Measurable fun x : Row 2 × ({j : Fin 2 // (nogo c g).time j ≤ 2} → ℝ) => x.2 ⟨1, le_rfl⟩ :=
+        (measurable_pi_apply _).comp measurable_snd
+      exact hgm.comp (((measurable_eg 2 0).comp measurable_fst).prodMk (h₀.prodMk h₁))
     · simp only [nogo, h2, dite_false]
       exact measurable_const
   · intro k hk
