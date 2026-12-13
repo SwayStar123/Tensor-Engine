@@ -60,21 +60,17 @@ structure WindowFamily (C : Type) (L : ℕ) [Fintype C] [Nonempty C] where
   seed : Index → Fin L → Option ℝ
   rate : (Index → ℝ≥0∞) → Prop
 
-/-- Events in either rate calculus may be dominated and combined without changing the order. -/
-structure WindowRateAlgebra (D : WindowFamily C L) : Prop where
-  mono : ∀ {a b : D.Index → ℝ≥0∞}, (∀ z, a z ≤ b z) → D.rate b → D.rate a
-  add : ∀ {a b : D.Index → ℝ≥0∞}, D.rate a → D.rate b → D.rate (fun z => a z + b z)
-  zero : D.rate (fun _ => 0)
-
 /-- Fixed-program execution is the family with no injected seeds. -/
 abbrev WindowFamily.fixed : WindowFamily C L :=
   ⟨PosProfile C, id, fun _ _ => none, Rate F⟩
 
 /-- The same constant works for every seed in the compact set within the tolerance radius. -/
-def UniformSeedRate (F : Filter (PosProfile C)) (B : Set (Row L)) (x₀ : Row L)
-    (b : PosProfile C × Row L → ℝ≥0∞) : Prop :=
-  ∀ s : ℕ, ∃ r > (0 : ℝ), ∃ A : ℝ≥0∞, A ≠ ⊤ ∧ ∀ᶠ n in F,
-    ∀ x ∈ B, ‖x - x₀‖ ≤ r → b (n,x) ≤ A / (minDim n.1 : ℝ≥0∞) ^ s
+def UniformSeedRate (F : Filter (PosProfile C)) (B : Set (Row L)) (x₀ : Row L) :=
+  Rate.FilterRate (F ×ˢ 𝓝[B] x₀) (fun z => minDim z.1.1)
+
+lemma rateClosed_uniformSeed (F : Filter (PosProfile C)) (B : Set (Row L)) (x₀ : Row L) :
+    Rate.RateClosed (UniformSeedRate F B x₀) :=
+  Rate.rateClosed_filterRate (F ×ˢ 𝓝[B] x₀) _
 
 /-- The varying seed runs the same instruction stream; the population always uses the reference program. -/
 def WindowFamily.seeded (F : Filter (PosProfile C)) (J : Finset (Fin L))
@@ -108,7 +104,7 @@ def familyRestrict (q : StagePolicy L) (z : D.Index) (k : ℕ) : Set (Fin (Width
   | .restricted => {E | familyRankRows (P := P) (p := p) (v := v) D z (familyResampled (P := P) (v := v) D z E)}
   | .hybrid _ _ => Set.univ
 
-def familyResRate {k : ℕ} (A : ∀ z : D.Index, Set (Fin (Width (D.profile z)) → Row k)) : Prop :=
+abbrev familyResRate {k : ℕ} (A : ∀ z : D.Index, Set (Fin (Width (D.profile z)) → Row k)) : Prop :=
   D.rate fun z => Limits.weightLaw (Width (D.profile z)) k (A z)
 
 variable (P v p)

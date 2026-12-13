@@ -15,7 +15,7 @@ variable {P : Program C M L} {v : Convention} {p : Scales} {F : Filter (PosProfi
 variable {q : StagePolicy L} {D : WindowFamily C L}
 
 /-- Seed-regression cutoffs and reconstructed class growth bound every empirical magnitude power. -/
-lemma positive_window_magnitude_cutoff (hD : WindowRateAlgebra D) (hLift : ProfileRatesLift F D)
+lemma positive_window_magnitude_cutoff (hD : Rate.RateClosed D.rate) (hLift : ProfileRatesLift F D)
     (h : Valid P p q K) (hl : ActiveLimits P v p F K)
     (hk : k < K) (hp : 0 < P.pivot p k) (hs : FamilyInvariant (D := D) P v p (fun _ =>
         PolyBounded) q k) (hb : FamilySeedRates P v p D q k)
@@ -36,7 +36,7 @@ lemma positive_window_magnitude_cutoff (hD : WindowRateAlgebra D) (hLift : Profi
   obtain ⟨S,hS,hSr,hCoef⟩ := family_regression_cutoff hD hLift h.facts hl hk hb T 1 one_pos
   refine ⟨H*C₀^d,fun z => S z ∩ Q z,
     fun z => ⟨(hS z).1.inter (hQ z).1,Set.inter_subset_left.trans (hS z).2⟩,?_,?_⟩
-  · apply family_resRate_mono hD _ (family_resRate_union hD hSr hQr)
+  · apply hD.subset _ (hD.union hSr hQr)
     intro z E hE
     by_cases he : E ∈ S z
     · exact Or.inr ⟨hE.1,fun hq => hE.2 ⟨he,hq⟩⟩
@@ -90,7 +90,7 @@ lemma positive_window_magnitude_cutoff (hD : WindowRateAlgebra D) (hLift : Profi
 
 
 /-- Moment cutoff under active normalization; mere nondegeneracy leaves the innovation variance unbounded. -/
-lemma positive_window_moments (hD : WindowRateAlgebra D) (hLift : ProfileRatesLift F D)
+lemma positive_window_moments (hD : Rate.RateClosed D.rate) (hLift : ProfileRatesLift F D)
     (h : Valid P p q K) (hl : ActiveLimits P v p F K)
     (hk : k < K) (hp : 0 < P.pivot p k)
     (hs : FamilyInvariant (D := D) P v p (fun _ => PolyBounded) q k) (hb : FamilySeedRates P v p D q k)

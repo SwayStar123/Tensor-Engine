@@ -1,5 +1,4 @@
 import TensorEngine.Proofs.BorelFeedback.VarDim.ReturnProjection
-import TensorEngine.Proofs.BorelFeedback.VarDim.ScalarEvaluation
 import TensorEngine.Proofs.BorelFeedback.VarDim.SineDecoder
 import TensorEngine.Proofs.BorelFeedback.VarDim.SpikeMoments
 
