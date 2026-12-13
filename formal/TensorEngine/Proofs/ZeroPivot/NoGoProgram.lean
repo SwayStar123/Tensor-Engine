@@ -92,17 +92,20 @@ private lemma eg_snoc_lt {k s : ℕ} (hs : s < k) (u : Row k) (y : ℝ) :
 
 private lemma nogo_pop_two_mean_aux (hc : c < 2) :
     ∫ u, eg u c ∂((nogo c g).pop 2).law = 0 := by
-  let ν := limLaw (nogo c g).mat (nogo c g).tr 1 (fun _ _ => 1) 1 1
-  have : IsProbabilityMeasure ν := Programs.Measurable.isProbabilityMeasure_limLaw (fun _ => measurable_const) 1
-  have hf : Measurable (stepRow (nogo c g).mat (nogo c g).tr 1 (fun _ _ => 1) 1 ν) :=
-    Programs.Measurable.measurable_stepRow (fun _ => measurable_const) ν
+  have hν : IsProbabilityMeasure (limLaw (nogo c g).mat (nogo c g).tr 1 (fun _ _ => 1) 1 1) :=
+    Programs.Measurable.isProbabilityMeasure_limLaw (fun _ => measurable_const) 1
+  have hf : Measurable (stepRow (nogo c g).mat (nogo c g).tr 1 (fun _ _ => 1) 1
+      (limLaw (nogo c g).mat (nogo c g).tr 1 (fun _ _ => 1) 1 1)) :=
+    Programs.Measurable.measurable_stepRow (fun _ => measurable_const) _
   rw [nogo_pop_two, integral_map (hf.aemeasurable) ((measurable_eg 2 c).aestronglyMeasurable)]
-  have hstep (p : Row 1 × ℝ) : stepRow (nogo c g).mat (nogo c g).tr 1 (fun _ _ => 1) 1 ν p =
+  have hstep (p : Row 1 × ℝ) : stepRow (nogo c g).mat (nogo c g).tr 1 (fun _ _ => 1) 1
+      (limLaw (nogo c g).mat (nogo c g).tr 1 (fun _ _ => 1) 1 1) p =
       Fin.snoc (α := fun _ => ℝ) p.1 p.2 := by
     simp only [stepRow, nogo_meanStar, nogo_qStar, zero_add, Real.sqrt_one, one_mul]
   simp only [hstep]
   have h0 := first_pop_mean (nogo c g) (nogo_freeze_early (by omega) _)
   rw [nogo_pop_one] at h0
+  clear hf hstep
   interval_cases c
   · simp only [eg_snoc_lt (Nat.zero_lt_one)]
     rw [integral_fun_fst (fun v : Row 1 => eg v 0)]
