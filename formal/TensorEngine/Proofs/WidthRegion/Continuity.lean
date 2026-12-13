@@ -1,5 +1,6 @@
 import TensorEngine.Proofs.WidthRegion.Statement
 import TensorEngine.Proofs.Limits.Gaussian
+import TensorEngine.Proofs.GaussMoments
 
 open MeasureTheory ProbabilityTheory
 open scoped ENNReal NNReal
@@ -204,5 +205,32 @@ lemma stilt_abs_sub_one (m : ℝ) {σ2 σ2' : ℝ≥0} (hσ' : σ2' ≠ 0) (hle 
   constructor
   · nlinarith [mul_nonneg hsq0 he0.le]
   · nlinarith [mul_nonneg hsq0 (sub_nonneg.2 he)]
+
+
+lemma integral_centred_poly (m : ℝ) (σ2 : ℝ≥0) :
+    ∫ x, (1 + (x - m) ^ 2 / σ2) ^ 2 ∂gaussianReal m σ2 = if σ2 = 0 then 1 else 6 := by
+  split_ifs with h0
+  · subst h0
+    simp [gaussianReal_zero_var]
+  have hσ' : (σ2 : ℝ) ≠ 0 := NNReal.coe_ne_zero.2 h0
+  have hmap : gaussianReal m σ2 = (gaussianReal 0 σ2).map (fun y => y + m) := by
+    rw [gaussianReal_map_add_const, zero_add]
+  rw [hmap, integral_map (by fun_prop) (by fun_prop)]
+  simp only [add_sub_cancel_right]
+  have i2 : Integrable (fun y : ℝ => y ^ 2) (gaussianReal 0 σ2) :=
+    Limits.integrable_of_growth (by fun_prop) (C := 1) (p := 2) (fun y => by simp [abs_pow]) σ2
+  have i4 : Integrable (fun y : ℝ => y ^ 4) (gaussianReal 0 σ2) :=
+    Limits.integrable_of_growth (by fun_prop) (C := 1) (p := 4) (fun y => by simp [abs_pow]) σ2
+  have e : ∀ y : ℝ, (1 + y ^ 2 / σ2) ^ 2 = 1 + (2 / σ2) * y ^ 2 + (1 / (σ2 : ℝ) ^ 2) * y ^ 4 := by
+    intro y
+    field_simp
+    ring
+  simp_rw [e]
+  rw [integral_add ((integrable_const 1).add (i2.const_mul _)) (i4.const_mul _),
+    integral_add (integrable_const 1) (i2.const_mul _), integral_const_mul, integral_const_mul,
+    TensorEngine.integral_sq_gaussianReal_zero, Limits.integral_pow_four_gaussianReal]
+  simp
+  field_simp
+  norm_num
 
 end TensorEngine.WidthRegion
