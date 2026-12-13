@@ -376,6 +376,9 @@ class MatrixUse(Primitive):
                 xs = term.Input(labels, 0)
             patches = term.patches(xs, read[-1], spatial_attrs)
             y = term.ein((term.B, *group, *other, *space), patches, w, name="forward")
+            if not group and spatial_attrs and spatial_attrs.get("groups", 1) != 1:
+                high = term.Label("block", term.FEATURE, extent=spatial_attrs["groups"])
+                y = replace(y, partition=(read[0], other[0], high))
             if group:
                 packed = term.Label("channels_out", term.FEATURE, extent=("mul", *op.output.dims),
                                     packed=group + other)

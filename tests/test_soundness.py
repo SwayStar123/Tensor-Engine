@@ -721,7 +721,7 @@ PLANTED = [
     ("elementwise", "softmax", "elementwise", _plant(True)),
     ("extents", "attend", "index_map", _plant(lambda op: IndexMap((Map(), Map())))),            # position-wise
     ("extents", "pool", "index_map", _plant(lambda op: IndexMap((Map(), Map()), None))),         # a changed count
-    ("extents", "contract", "index_map", _plant(lambda op: IndexMap((Map("gather"), Map("gather")), None))),
+    ("extents", "contract", "index_map", _plant(lambda op: IndexMap((Map(("part", 0)), Map(("part", 1))), None))),
     ("extents", "pool", "index_map", _plant(lambda op: IndexMap((Map(("block", op.output.dims[-1])),) * 2, None))),
     ("extents", "reshape", "index_map", _plant(lambda op: IndexMap((Map(("slice", slice(3, None))),), None))),
     ("extents", "position_reduce", "index_map", _plant(lambda op: IndexMap((Map(),), None))),    # a dropped axis
@@ -769,7 +769,7 @@ PLANTED = [
     ("normalises", "sink_softmax", "normalises", None),                                      # a hidden sink's mass
     ("contracts_pairs", "contract", "contracts_pairs", False),
     ("copy_axes", "expand", "copy_axes", _plant(())),    # hides the executed broadcast
-    ("unit_l2_over", "norm", "unit_l2_over", Primitive.unit_l2_over),                        # the default's claim
+    ("unit_l2_over", "norm", "unit_l2_over", _plant(None)),                                  # hide unit rows
     ("noise_channel", "dropout", "noise_channel", Primitive.noise_channel),                  # the default's claim
     ("eps_moment", "norm", "eps_moment", _plant(None)),    # hiding the normalizer floor
     ("added_table", "offset", "added_table", Primitive.added_table),                          # a real fixed table

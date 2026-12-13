@@ -307,3 +307,23 @@ def test_grouped_constants_follow_the_target_axis_and_the_dense_divisor(axis):
     known = of(op).constants(op, step)
     assert actual.movedim(axis, 1)[1, :, 0].isnan().all()
     torch.testing.assert_close(known, actual, equal_nan=True)
+
+
+def test_a_compact_block_diagonal_shares_the_channel_digit_in_both_directions():
+    from types import SimpleNamespace
+    from tensor_engine.defn import diff
+    from tensor_engine.defn.run import interpret
+    from tests.test_liveness import conv_graph
+
+    op = next(o for o in conv_graph(groups=2, rank=1).ops if o.output.name == "conv")
+    definition = of(op).defn(op)
+    ctx = SimpleNamespace(dtype=torch.float64, factor=lambda _: 1.)
+    x = torch.arange(36, dtype=ctx.dtype).reshape(1, 4, 9).requires_grad_()
+    w = torch.arange(16, dtype=ctx.dtype).reshape(4, 2, 2).requires_grad_()
+    actual = of(op).run(op, [x], w, ctx)
+    torch.testing.assert_close(interpret(definition, op, [x], w, ctx), actual)
+    seed = torch.arange(actual.numel(), dtype=ctx.dtype).reshape_as(actual)
+    gradients = torch.autograd.grad(actual, (x, w), seed)
+    adjoint = diff.adjoint(definition)
+    for slot, gradient in zip((0, None), gradients):
+        torch.testing.assert_close(interpret(adjoint[slot], op, [x], w, ctx, seed=seed), gradient)

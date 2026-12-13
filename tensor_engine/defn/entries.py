@@ -180,6 +180,8 @@ def constants(op, definition, step):
         return torch.as_tensor(of(op).divisor_nonzero(op, [False] * len(xs), evidence))
 
     interp._guard = guard
+    if not guard().any():
+        return torch.full(step.out_shape, _HOLE, dtype=torch.float64)
     for t in nodes:
         if isinstance(t, term.Param):
             if w is None:

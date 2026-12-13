@@ -200,6 +200,8 @@ class Buf(Term):
 class Ein(Term):
     args: tuple[Term, ...] = ()
     name: str | None = None
+    # Block diagonal: the source and target axes share a high digit; their matrix stores only the source low digit.
+    partition: tuple[Label, Label, Label] | None = field(default=None, kw_only=True)
 
     @property
     def operands(self):

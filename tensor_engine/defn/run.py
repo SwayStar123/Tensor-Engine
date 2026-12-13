@@ -129,12 +129,36 @@ class _Interpreter:
     def _ein(self, t: Ein) -> _Value:
         import torch
         args = [self.value(a) for a in t.args]
+        labels = t.labels
+        if t.partition:
+            source, target, high = t.partition
+            count = self._count(high.extent)
+
+            def split(ls):
+                # The compact matrix and the target split the target; the other operand splits the source.
+                low = target if target in ls else source
+                i = ls.index(low)
+                return (*ls[:i], high, *ls[i:])
+
+            def unpack(x):
+                before = _flat(x)
+                axis = split(before).index(high)
+                axes = split([l for l, _ in x.axes])
+                widths = dict(x.axes)
+                return _Value(x.tensor.unflatten(axis, (count, -1)), [(l, widths.get(l, 1)) for l in axes])
+
+            args = [unpack(x) for x in args]
+            labels = split(labels)
         arity = {lab: n for a in args for lab, n in a.axes}
         letters = iter(string.ascii_letters)
         names = {lab: "".join(next(letters) for _ in range(n)) for lab, n in arity.items()}
-        out = [(lab, arity[lab]) for lab in t.labels]
+        out = [(lab, arity[lab]) for lab in labels]
         spec = ",".join(a.letters(names) for a in args) + "->" + _Value(None, out).letters(names)
         value = self._contract(spec, [a.tensor for a in args])
+        if t.partition:
+            axis = _flat(_Value(value, out)).index(high)
+            value = value.flatten(axis, axis + 1)
+            out = [(l, n) for l, n in out if l != high]
         if isinstance(t, Differential):
             shape = self.value(t.like).tensor.shape
             # A common label may have been broadcast from a singleton on either side.

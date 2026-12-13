@@ -129,7 +129,8 @@ def _push(t, ds):
         if d is None:
             continue
         if isinstance(t, Ein):
-            out = _plus(out, Differential(t.labels, (*t.args[:i], d, *t.args[i + 1:]), like=t))
+            out = _plus(out, Differential(t.labels, (*t.args[:i], d, *t.args[i + 1:]),
+                                         like=t, partition=t.partition))
         elif isinstance(t, Co) and (p := _partial(t, i)) is not None:
             args = (d, p) if set(t.labels) <= set(d.labels + p.labels) else (d, p, co("ones_like", t))
             out = _plus(out, Differential(t.labels, args, like=t))
@@ -175,7 +176,7 @@ def _pull(t, g):
                 if p is None:
                     continue
                 args = (g, p)
-            yield a, Differential(a.labels, args, like=a)
+            yield a, Differential(a.labels, args, like=a, partition=t.partition if isinstance(t, Ein) else None)
     elif t.operands:
         raise NotImplementedError(type(t))
 
