@@ -18,10 +18,7 @@ LEAN_IMPORTS = ("TensorEngine.Proofs.NormAdam.Moments",
 EXTRA_THEOREMS: tuple[str, ...] = ()
 
 P = "Programs.NormAdamExec"
-_A = f"{P}.aA c T Ws"
-_Z = f"{P}.aZ c T Ws"
 _S = f"(Programs.NormAdam.run c ({P}.init c T Ws) t)"
-_X0 = "Programs.NormAdam.x0"
 _CLIP = f"({P}.clip c δ)"
 
 
@@ -38,10 +35,6 @@ def _zs(q: str, x: str = "ξ") -> str:
 
 
 _FG = _fg("c")
-
-
-def _row(f: str, i: str, t: str = "t") -> str:
-    return f"{P}.{f} c ({_A} {i}) ({_Z} {i}) {t}"
 
 
 _PIVOTS = f"{P}.AllPivots c T {_FG}"
@@ -93,15 +86,15 @@ _NET = ("Network (`Programs.NormAdam`, `Cfg` = (act, act', ℓ', η, β₁, β�
         "`NormAdam.gradU/W/V/G` are `NormNet`'s, i.e. the derivatives through the executed `Ops.rmsnormGainVjp` when "
         "act', ℓ' are derivatives (`norm_mlp_gradient_is_derivative`).")
 
-_PROG = ("The executed program `NormAdamExec.Xexec` (`K T = 5T + 5` instructions; matrix 0 = W_0, used forward on "
-         "x1_t at `fI t` (t ≤ T) and transposed on δh2_t at `bI t` (t < T); every other instruction hosts a moment) has "
-         "per step t the events μ_t = (1/n) Σ_j act(h1_t,j)² (5t), yF_t,i = (1/n) Σ_j (Σ_(s<t) qW_ij(s)) x1_t,j "
-         "(5t + 1), f_t (5t + 2), yB_t,j (5t + 3) and τ_t = (1/n) Σ_j g_t,j δx1_t,j act(h1_t,j) (5t + 4), with "
-         "qW_ij(s) = adS((δh2_r,i x1_r,j)_(r≤s)); its row functions are x1_t = g_t act(h1_t) s(μ_t) (s the norm scale "
-         "`NormAdamExec.Cfg.scale`; the network's program `Cfg.ofNet c` has s = `NormNet.sN ε_norm` = "
-         "1/sqrt(max μ 0 + ε_norm), equal to the executed 1/sqrt(μ + ε_norm) at every μ ≥ 0), h2_t, δh2_t, δx1_t, "
-         "dA_t = g_t δx1_t s(μ_t) − act(h1_t) τ_t s(μ_t)³, h1_(t+1), and the gain g_(t+1) = g_t − η_G "
-         "adS((δx1_r act(h1_r) s(μ_r))_(r≤t)) (`NormAdamExec.gm`).")
+_NETPROG = ("The network is the AdamNet net `NormAdamExec.net` over K T + 1 independent n × n arrays (`K T = 5T + 8`: three "
+            "initial slots for the rows of U, the readout v and the gain, then five slots per step t ≤ T: the events "
+            "μ_t = (1/n) Σ_j act(h1_t,j)², yF_t, f_t, yB_t and τ_t = (1/n) Σ_j g_t,j δx1_t,j act(h1_t,j); matrix 0 = W_0, "
+            "used forward on x1_t and transposed on δh2_t), with the norm scale s of the program `NormAdamExec.Cfg.scale` "
+            "(the network's program `Cfg.ofNet c` has s = `NormNet.sN ε_norm` = 1/sqrt(max μ 0 + ε_norm), equal to the "
+            "executed 1/sqrt(μ + ε_norm) at every μ ≥ 0). From the arrays as weights (`NormAdamExec.init`: U = [g0, 0], "
+            "W = W_0, v = g1, gain γ, Adam moments 0), at every width the executed run is the net's run "
+            "(`NormAdamExec.AsNet.toIR_run`: no analytic hypothesis, only that the program's scale is the executed one at "
+            "the states of the run, `ScaleOK`, which holds for the network's program at every state).")
 
 _HYP = ("act, act', ℓ' Lipschitz, act and act' bounded, 0 < β₂ < 1, ε_Adam > 0 (`AdamMlp.Reg c.adam`) and "
         "ε_norm > 0 (together `NormAdamExec.Reg` of the network's program, `reg_ofNet_iff`)")
@@ -113,62 +106,19 @@ _HYP_A = ("act and ℓ' Lipschitz, 0 < β₂ < 1, ε_Adam > 0 (`AdamMlp.RegA c.a
 _PWE = ("act' bounded and equal to e, a piecewise expression whose function nodes are Lipschitz "
         "(`NonSmooth.PExpr.LipWF`: Lipschitz maps and unit steps 1[κ > 0], relu'(0) = 0 as torch)")
 
-NORM_MLP_ADAM_T_STEPS_EXECUTED = Claim(
-    name="norm_mlp_adam_t_steps_executed",
-    used_by=("makes `norm_mlp_adam_t_steps_limit` a statement about T executed Adam steps of the normalised "
-             "network with a trained gain, computed with `Ops.linear`, `Ops.linearT`, `Ops.rmsnormGain` and "
-             "`Ops.rmsnormGainVjp`"),
-    statement=("Exact, every width n, every weight value, no analytic hypothesis. " + _NET + " " + _PROG +
-               " Every G-var of `Xexec` is the executed op on its input (`Ops.linear (1/√n)`, `Ops.linearT` for the "
-               "transposed uses, on phiRow) and its events are the exact finite-n averages above. From the program's "
-               "arrays as weights (`NormAdamExec.init`: U = [g0, 0], W = W_0, v = g1, gain γ, Adam moments 0), after "
-               "t ≤ T executed Adam steps (`run_identity`) the output on x0 is f_t, the first layer h1_t, the RMS "
-               "statistic ms(act(h1_t)) the event μ_t, the gain g_t, the executed RMSNorm output x1_t, h2_t, v_t and δh2_t; "
-               "for t < T the signal at x1 is δx1_t and the executed norm backward `Ops.rmsnormGainVjp` is dA_t; all "
-               "are row functions of the program's rows and events (events: μ_t, yF_t, f_t for t ≤ T; yB_t, τ_t for "
-               "t < T). `run_identity` holds for any program whose scale is the executed one at its moments "
-               "(`ScaleOK`); here it is applied to the network's program. Not covered: the iid N(0, 1) network "
-               "initialization (`norm_mlp_adam_t_steps_network_law`)."),
-    terms=(),
-    lean_identity=f"""
-∀ (c : Programs.NormAdam.Cfg) (T : ℕ) {{n : ℕ}} (Ws : Programs.Idx ({P}.K T + 1) n → ℝ),
-  (∀ (k : ℕ), k < {P}.K T → ∀ i : Fin n,
-    {_A} i k = (if {P}.aTr k then
-        Ops.linearT (1 / Real.sqrt n) (Programs.blk Ws ({P}.aMat T k)) (fun j => {P}.phiRow c k ({_A} j) ({_Z} j))
-      else Ops.linear (1 / Real.sqrt n) (Programs.blk Ws ({P}.aMat T k))
-        (fun j => {P}.phiRow c k ({_A} j) ({_Z} j))) i) ∧
-  (∀ (i : Fin n) (t : ℕ), t ≤ T →
-    {_Z} i (5 * t) = (∑ j, {_row("aa", "j")} ^ 2) / n ∧
-    {_Z} i (5 * t + 1) = (∑ j, (∑ s : Fin t, {P}.qW c ({_A}) ({_Z}) i j s) * {_row("x1", "j")}) / n ∧
-    {_Z} i (5 * t + 2) = (∑ l, {_row("vv", "l")} * c.act ({_row("h2", "l")})) / n ∧
-    (t < T → {_Z} i (5 * t + 3) = (∑ l, (∑ s : Fin t, {P}.qW c ({_A}) ({_Z}) l i s) * {_row("dd", "l")}) / n ∧
-      {_Z} i (5 * t + 4) = (∑ j, {_row("gm", "j")} * {_row("dx", "j")} * {_row("aa", "j")}) / n)) ∧
-  (∀ t : ℕ, t ≤ T →
-    Programs.NormAdam.outN c {_S} = (∑ l, {_row("vv", "l")} * c.act ({_row("h2", "l")})) / n ∧
-      (∀ i, Programs.GenX.netH1 {_S}.U {_X0} i = {_row("h1", "i")}) ∧
-      (∀ i, Ops.meanSquare n (Programs.NormAdam.actN c {_S}) = {_Z} i (5 * t)) ∧
-      (∀ i, {_S}.g i = {_row("gm", "i")}) ∧
-      (∀ i, Programs.NormAdam.x1N c {_S} i = {_row("x1", "i")}) ∧
-      (∀ i, Programs.NormAdam.h2N c {_S} i = {_row("h2", "i")}) ∧
-      (∀ i, {_S}.v i = {_row("vv", "i")}) ∧
-      (∀ i, Programs.NormAdam.delta2N c {_S} i = {_row("dd", "i")}) ∧
-      (t < T → ∀ i, Programs.NormAdam.dx1N c {_S} i = {_row("dx", "i")} ∧
-        Programs.NormAdam.dAN c {_S} i = {_row("dA", "i")}))
-""",
-)
-
 NORM_MLP_ADAM_OUTER_CONSISTENT = Claim(
     name="norm_mlp_adam_outer_consistent",
     used_by=("the limit outer functions of `norm_mlp_adam_t_steps_limit` exist (its ideal program is well defined)"),
-    statement=("For every configuration with " + _HYP_A + " and act' a well-formed piecewise expression e "
-               "(`NonSmooth.PExpr`: pseudo-Lipschitz functions and unit steps, so act' may jump, e.g. relu' = step(var 0); "
-               "a Lipschitz act' is `fnE act' (var 0)`), and every T, the pair of limit outer functions "
+    statement=("For every configuration with " + _HYP_A + ", act' bounded and equal to e, a Lipschitz-well-formed "
+               "piecewise expression (`NonSmooth.PExpr.LipWF`: Lipschitz maps and unit steps, so act' may jump, e.g. "
+               "relu' = step(var 0); a Lipschitz act' is `fnE act' (var 0)`; the net's limit theory reads boundedness "
+               "and Lipschitz nodes, which the former bespoke proof, needing only `e.WF`, did not), and every T, the pair of limit outer functions "
                "(`NormAdamExec.Fstar`, `Gstar`, by recursion over the events, `AdamMlp.recPair`) is Lipschitz "
                "(`AdamMlp.OuterPL`) and CONSISTENT (`NormAdamExec.Consistent`): Fs_t(a) = E[Uf_t(a ⊙ X1_(<t)) X1_t] "
                "and Gs_t(b) = E[Uf_t(Δ_(<t) ⊙ b) Δ_t] (`Outer.outerLim` of the Adam outer forms `AdamMlp.QF`, `QG`, "
                "Uf_t(p) = Σ_(s<t) adS(p_0..p_s)), where (X1_r, Δ_r) = (x1_r, δh2_r) of the limit row (`uStar`, "
                "`zStar`) of the ideal NETSOR⊤+ program built from the same pair (`idealPhi`, `idealPsi`: each outer "
-               "average of `norm_mlp_adam_t_steps_executed` replaced by Fs_t / Gs_t of the row, each average μ_t, f_t, "
+               "average of the net's program replaced by Fs_t / Gs_t of the row, each average μ_t, f_t, "
                "τ_t by the program's moment); x1_r is the NORMALISED limit activation g_r act(h1_r) s(μ*_r) with the "
                "limit row's trained gain g_r and s = `NormNet.sN ε_norm`, Lipschitz for ε_norm > 0. act and act' need "
                "not be bounded or continuous (no atom condition: the rows are piecewise expressions of the limit row "
@@ -176,7 +126,7 @@ NORM_MLP_ADAM_OUTER_CONSISTENT = Claim(
     terms=(),
     lean_identity=f"""
 ∀ (c : Programs.NormAdam.Cfg) (T : ℕ) (e : Programs.GenX.NonSmooth.PExpr 1), Programs.AdamMlp.RegA c.adam →
-  0 < c.εNorm → e.WF → (∀ x, e.eval ![x] = c.dact x) →
+  (∃ B, ∀ x, |c.dact x| ≤ B) → 0 < c.εNorm → e.LipWF → (∀ x, e.eval ![x] = c.dact x) →
   Programs.AdamMlp.OuterPL ({P}.Fstar c T) ∧ Programs.AdamMlp.OuterPL ({P}.Gstar c T) ∧
     {P}.Consistent c T ({P}.Fstar c T) ({P}.Gstar c T)
 """,
@@ -195,7 +145,7 @@ NORM_MLP_ADAM_PW_LIMIT = Claim(
     used_by=("the act-generic limit of T executed μP Adam steps of a network with an RMS normalisation and a "
              "trained gain: `norm_mlp_adam_t_steps_limit` (Lipschitz act') is its instance, and relu' = step(var 0) "
              "is covered when its no-atom hypothesis holds (it does for relu: `norm_mlp_adam_relu_limit`)"),
-    statement=("For the network and programs of `norm_mlp_adam_t_steps_executed`. Hypotheses: " + _HYP_A + "; "
+    statement=("For " + _NET + " " + _NETPROG + " Hypotheses: " + _HYP_A + "; "
                + _PWE + "; NO ATOM of e along the limit pre-activations it is applied to (`NormAdamExec.KinkFree`: "
                "every step of e has P(κ(h1*_r) = 0) = 0 for r < T and P(κ(h2*_t) = 0) = 0 for t ≤ T under the limit "
                "law of the constructed pair). act need not be bounded. NO pivot or rank condition. The no-atom "
@@ -294,7 +244,7 @@ NORM_MLP_ADAM_PW_EPS0_LIMIT = Claim(
     used_by=("the act-generic limit of `norm_mlp_adam_pw_limit` without the norm epsilon: the engine's μP Adam rules "
              "keep the training of a network with an exact RMS normalisation (ε_norm = 0) finite and "
              "width-independent for act' a piecewise expression; `norm_mlp_adam_eps0_limit` is its instance"),
-    statement=("Hypotheses: the network of `norm_mlp_adam_t_steps_executed` with ε_norm ≥ 0 (ε_norm = 0 included), "
+    statement=("Hypotheses: the network of `norm_mlp_adam_pw_limit` with ε_norm ≥ 0 (ε_norm = 0 included), "
                "act and ℓ' Lipschitz, 0 < β₂ < 1, ε_Adam > 0 (`AdamMlp.RegA c.adam`); " + _PWE + "; act bounded "
                "away from 0 on a half-line (|act| ≥ m > 0 on [y₀, ∞) or on (−∞, y₀]; a sufficient proof device: what "
                "is needed is a lower bound on the limit moments uniform in δ); and a no-atom hypothesis for the "
@@ -382,7 +332,7 @@ NORM_MLP_ADAM_RELU_NULL_TOP = Claim(
     used_by=("discharges the no-atom hypothesis (`KinkFree` of e = step(var 0), `kinkFree_step_iff`) of "
              "`norm_mlp_adam_pw_limit` for relu, for every program scale and so for `clip c δ` at every δ > 0 "
              "(`norm_mlp_adam_relu_eps0_limit`)"),
-    statement=("For a program p of `norm_mlp_adam_t_steps_executed` with ANY norm scale (every hypothesis is on p, "
+    statement=("For a program p of `norm_mlp_adam_pw_limit` with ANY norm scale (every hypothesis is on p, "
                "`NormAdamExec.Cfg` with its scale: the network's program or `clip c δ`): `NormAdamExec.RegA p` (the "
                "scale Lipschitz and positive), " + _RELU_HYP + ". Then for the constructed pair the limit "
                "pre-activations h1*_r (r < T) and h2*_t (t ≤ T) have no atom at 0 (`NormAdamExec.NullTop`). " +
@@ -403,7 +353,7 @@ NORM_MLP_ADAM_RELU_LIMIT = Claim(
              "(validation: tests/test_claims_norm_adam.py)"),
     statement=("The instance of `norm_mlp_adam_pw_limit` with e = step(var 0) whose no-atom hypothesis is "
                "`norm_mlp_adam_relu_null_top` (for the network's program, ε_norm > 0): the network of "
-               "`norm_mlp_adam_t_steps_executed` with " + _RELU_HYP + " and ε_norm > 0. Conclusions and proof as "
+               "`norm_mlp_adam_pw_limit` with " + _RELU_HYP + " and ε_norm > 0. Conclusions and proof as "
                "`norm_mlp_adam_pw_limit`. " + _RELU_DEVICES + "ε_norm = 0: `norm_mlp_adam_relu_eps0_limit`. "
                "Trained on the single input x0 = (1, 0), batch 1."),
     terms=(),
@@ -419,7 +369,7 @@ NORM_MLP_ADAM_RELU_EPS0_LIMIT = Claim(
              "the training of a relu network with an exact RMS normalisation (ε_norm = 0) finite and "
              "width-independent"),
     statement=("The instance of `norm_mlp_adam_pw_eps0_limit` with e = step(var 0): the network of "
-               "`norm_mlp_adam_t_steps_executed` with " + _RELU_HYP + " and ε_norm ≥ 0 (ε_norm = 0 included). relu "
+               "`norm_mlp_adam_pw_limit` with " + _RELU_HYP + " and ε_norm ≥ 0 (ε_norm = 0 included). relu "
                "meets the half-line bound (|relu y| ≥ 1 for y ≥ 1, y₀ = m = 1) and the no-atom hypothesis holds for "
                "every clipped program `clip c δ` (`norm_mlp_adam_relu_null_top` at p = `clip c δ`), "
                "so here ℓ' ≠ 0 is asked at the limit outputs of `clip c δ` for all small floors 0 < δ ≤ δ₁ (the "
@@ -449,7 +399,7 @@ NORM_MLP_ADAM_RELU_LOGISTIC = Claim(
 
 NORM_MLP_ADAM_MOMENTS_EXECUTED = Claim(
     name="norm_mlp_adam_moments_executed",
-    used_by=("the moment clauses of the invariant of `norm_mlp_adam_t_steps_executed`, for an arbitrary start "
+    used_by=("the moment clauses of the executed run that `NormAdamExec.AsNet.toIR_run` identifies with the net's, for an arbitrary start "
              "with zero Adam moments"),
     statement=("Exact at every width and every parameter value. For the norm network "
                "x1 = g act(Ux)/sqrt(ms(act(Ux)) + ε_norm), with trained gain g, `NormAdam.run` applies the "
@@ -492,7 +442,7 @@ NORM_MLP_ADAM_PARAMETERS_EXECUTED = Claim(
                "of the shipped, bias-corrected Adam updates computed from the stored first and second moments "
                "after each step, with precisely the executed μP learning rates and epsilons. Combined with the "
                "eight-EMA theorem, these are the complete gradient histories. An algebraic identity about the executed "
-               "run; the program identity is `norm_mlp_adam_t_steps_executed`."),
+               "run; the net identity is `NormAdamExec.AsNet.toIR_run`."),
     terms=(),
     lean_identity="""
 ∀ (c : Programs.NormAdam.Cfg) {n : ℕ} (S₀ : Programs.NormAdam.Net n) (t : ℕ),
@@ -509,12 +459,12 @@ NORM_MLP_ADAM_PARAMETERS_EXECUTED = Claim(
 
 NORM_MLP_ADAM_GRADIENT_FACTORIZATION = Claim(
     name="norm_mlp_adam_gradient_factorization",
-    used_by=("the row functions and outer-average events of the program of `norm_mlp_adam_t_steps_executed`"),
+    used_by=("the row functions and outer-average events of the net of `norm_mlp_adam_pw_limit`"),
     statement=("Exact at every finite width and every parameter value, without distributional or analytic "
                "hypotheses. The RMS statistic in the executed normalised MLP is the empirical second moment "
                "of its activation rows. Its U, v and gain gradients are width-scaled row functions, and its W "
                "gradient is a width-scaled outer product of a left backprop row and a right normalised-activation "
-               "row: the moments and outer events of the program of `norm_mlp_adam_t_steps_executed`."),
+               "row: the moments and outer events of the net of `norm_mlp_adam_pw_limit`."),
     terms=(),
     lean_identity="""
 ∀ (c : Programs.NormAdam.Cfg) {n : ℕ} (S : Programs.NormAdam.Net n),
@@ -530,7 +480,6 @@ NORM_MLP_ADAM_GRADIENT_FACTORIZATION = Claim(
 )
 
 CLAIMS: tuple[Claim, ...] = (
-    NORM_MLP_ADAM_T_STEPS_EXECUTED,
     NORM_MLP_ADAM_OUTER_CONSISTENT,
     NORM_MLP_ADAM_PW_LIMIT,
     NORM_MLP_ADAM_T_STEPS_LIMIT,

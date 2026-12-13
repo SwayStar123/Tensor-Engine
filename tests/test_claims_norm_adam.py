@@ -4,9 +4,9 @@ trained gain.
 Network x -> <v, tanh(W x1/sqrt(n))>_n, x1 = g * RMSNorm(tanh(U x)) (`torch_ops.norm`, eps inside the root, the gain g a
 parameter starting at GAMMA), logistic loss, trained on x0 = (1, 0) by the shipped `EngineOptimizer` Adam with the muP
 groups of `adam_programs.groups` and, for g, lr ETA_G and eps EPS0/n (the engine's gain rule), float64. Numerically
-tested: `norm_mlp_adam_t_steps_executed`, `norm_mlp_adam_t_steps_limit` and, at eps 0, the clipped program of
+tested: `norm_mlp_adam_t_steps_limit` and, at eps 0, the clipped program of
 `norm_mlp_adam_eps0_limit`. The executed program
-(`Programs.NormAdamExec.Xexec`, formal/TensorEngine/Proofs/NormAdam/Construction.lean, transcribed as the spec `_prog`:
+(the program of the net `Programs.NormAdamExec.net`, formal/TensorEngine/Proofs/NormAdam/Construction.lean, transcribed as the spec `_prog`:
 G-vars of W_0 by the executed op, the events mu_t, yF_t, f_t, yB_t, tau_t as exact averages over the n rows, the norm
 scale `NormNet.sN`, the gain row `gm`) is the shipped optimizer's run with torch autograd: f_t, h1_t, mu_t, g_t, x1_t,
 h2_t, v_t and the backward rows, which the program carries times n (delta h2_t = n dL/dh2, delta x1_t = n dL/dx1,
@@ -178,27 +178,8 @@ def _assert_same(steps, run):
             assert torch.allclose(r[key], s[key], rtol=1e-9, atol=1e-11), (t, key)
 
 
-def test_executed_program_is_the_shipped_adam_run():
-    """`norm_mlp_adam_t_steps_executed`: the program's rows and events are the shipped optimizer's run (t ≤ T), and its
-    backward rows δx1_t, dA_t (t < T) are autograd's; the program with a frozen gain is not. The operating point
-    (ηG = ETA_G = 0.5, γ = GAMMA = 1.3, tanh) satisfies the hypotheses of `norm_mlp_adam_pivots` (γ ≠ 0, tanh
-    injective)."""
-    n = 64
-    g, m, (W0,) = run_program(_prog(), n, torch.Generator().manual_seed(3))
-    steps = _steps(g, m, torch, {})
-    U = torch.stack([g[0], torch.zeros(n, dtype=D)], dim=1)
-    run = _train(U, W0, g[1], n)
-    _assert_same(steps, run)
-    assert abs(run[T]["f"] - run[0]["f"]) > 0.05                    # the run moves the output by Theta(1)
-    assert (run[T]["h1"] - run[0]["h1"]).abs().mean() > 0.05        # and the first layer (features) by Theta(1)
-    assert (run[T]["g"] - GAMMA).abs().mean() > 0.05                # and the gain by Theta(1)
-    gf, mf, _ = run_program(_prog(eta_g=0.0), n, torch.Generator().manual_seed(3))
-    frozen = _steps(gf, mf, torch, {}, eta_g=0.0)
-    assert abs(frozen[T]["f"] - run[T]["f"]) > 1e-3                 # a frozen-gain program is not the shipped run
-
-
 def test_eps0_run_is_the_clipped_program():
-    """`norm_mlp_adam_eps0_limit` (`scaleOK_clip`, `run_identity`): at ε_norm = 0 the shipped run (torch's RMS norm
+    """`norm_mlp_adam_eps0_limit` (`scaleOK_clip`, `AsNet.toIR_run`): at ε_norm = 0 the shipped run (torch's RMS norm
     with eps 0) is the clipped program `clip c δ` (scale 1/sqrt(max(μ, δ))) when δ is below every moment μ_t. That
     half is the floor-0 program (the shipped eps-0 norm); the clip-specific content is the mutation: with δ above
     the moments the clip changes the run."""
