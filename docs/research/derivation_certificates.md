@@ -46,6 +46,21 @@ engine's LP; the op lines' `reads` (operands past the inputs, `rules.operands`),
 `split`, `zero` (exactly zero at init, `onset.zero_at_init`), `draw`, `psum`, `loss`, `sends`, `csum`, `osum` and
 `live` are Python analyses.
 
+## Credit
+
+A justified row counts only if every claim it reads is Lean-credited for it (`Core/Credit.lean`, `uncredited_sound`).
+The credit table (`Generated/Credit.lean`, from `tensor_engine/claims/lean_credit.py`) lists each claim whose
+conclusion has a side (`Claim.bounds`, or Lean's totality verdict: exact), the conditions it carries itself
+(`conditional_on`, a degenerate witness history, `regime`, `identity_under`) and its `_holds` theorems; the build of
+`Axioms/Credit.lean` fails unless each exists, states exactly its generated statement and uses only the standard axioms
+(`Proofs/Core/CreditCheck.lean`). A claim the table lacks is undeclared. A one-sided claim backs rows of its side only:
+an attained change's and a desideratum's rows bound below, the rest above. A claim's own conditions must be premises of
+the row (its `Generated.rests` premises are). A rule reading no claim carries rests on its stated premise instead.
+The family is `credit <claim>`: `cert-whatif` accepts it per claim, and `tools/cert_whatif.py` ranks the claims by the
+coefficients their credit unblocks. Trusted: the side a claim declares (reviewed against its statement, not inferred)
+and the totality verdicts (`credit.TOTAL`, a train's Lean run). Claims read outside the LP's rows (divisor scales,
+attainment witnesses, regime reads) are not yet gated.
+
 ## Desiderata
 
 The engine states each open member separately. A failure is a `FAILED` decision, not a premise.
@@ -193,7 +208,7 @@ its output gradient back to the input. A decided choice needs all possible branc
 A sum's premise (`Under.over`, `Generated.gradientCounts`) is unnecessary only where its count evaluates to
 exponent zero on this projection. Other decided facts have no core checker yet
 (a contraction's share in an upper-bound row);
-`parameterize` is not certified; credit does not follow certification yet.
+`parameterize` is not certified.
 
 Duals: `certificate.redual` re-solves over accepted rows with justified pins and earlier optima fixed, repeating as
 new pins are justified. The duals are untrusted, checked like any.

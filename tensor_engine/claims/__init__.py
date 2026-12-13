@@ -371,7 +371,7 @@ def root_lean() -> str:
              "import TensorEngine.Ops", "import TensorEngine.OpsReal",
              "import TensorEngine.Proofs.Common", "import TensorEngine.Proofs.Core.Axioms",
              "import TensorEngine.Proofs.Core.CertAxioms"]
-    lines += [f"import TensorEngine.Axioms.{area}" for area in AREAS]
+    lines += [f"import TensorEngine.Axioms.{area}" for area in AREAS] + ["import TensorEngine.Axioms.Credit"]
     return "\n".join(lines) + "\n"
 
 
@@ -391,6 +391,9 @@ def generated_files(areas: list[str] | None = None) -> dict[Path, str]:
     files[GENERATED_DIR / "Readings.lean"] = readings_lean()
     from ..rulelang.lean import desiderata_lean
     files[GENERATED_DIR / "Desiderata.lean"] = desiderata_lean()
+    from .lean_credit import credit_axioms_lean, credit_lean
+    files[GENERATED_DIR / "Credit.lean"] = credit_lean()
+    files[AXIOMS_DIR / "Credit.lean"] = credit_axioms_lean()
     return files
 
 

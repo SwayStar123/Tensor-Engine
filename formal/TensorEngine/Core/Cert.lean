@@ -6,6 +6,7 @@
    rebuilds the recipe rows and checks feasibility. `Proofs/Core/Cert.lean` proves maximality holding justified pins;
    the replay link to substitution (`Proofs/Core/Replay.lean`) is not proved. Lean core only. -/
 import TensorEngine.Core.Attained
+import TensorEngine.Core.Credit
 import TensorEngine.Core.Divisor
 import TensorEngine.Core.Verdict
 import TensorEngine.Generated.Desiderata
@@ -383,10 +384,10 @@ def lowerCall (c : Cert) : Lower := fun k call => replay c k call Option.none tr
 def checkRow (c : Cert) (rs : List Replay) : Row → Why → Checked Read :=
   rowCheck (lowerCall c) (fun _ => lazyOf c rs (exacts c)) c rs
 
-/-- Row `r`'s rejection (`none`: justified, or of a family the what-if accepts). -/
+/-- Row `r`'s rejection (`none`: justified with Lean-credited claims, or of a family the what-if accepts). -/
 def rowError (c : Cert) (replays : List Replay) (r : Row) (w : Why) : Option Rejection :=
   match checkRow c replays r w with
-  | .ok _ => Option.none
+  | .ok read => uncredited c w read
   | .error e => if c.accepts e.family then Option.none else some e
 
 /-! ### The recipe's rows
