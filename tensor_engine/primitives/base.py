@@ -561,7 +561,7 @@ class Primitive:
     def defn(self, op: Op) -> "Defn | None":
         """The op as one term (`defn.term`), from which its execution and reads derive (`run`, `index_map`,
         `local_along`, `key_consumed`, `axis_links`, `forward_sums`).
-        Top: no term, so no derived facts; each undeclared reading stays at its own top."""
+        Top: none, each of those at its own top."""
         return None
 
     def index_map(self, op: Op) -> IndexMap:

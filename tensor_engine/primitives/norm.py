@@ -319,8 +319,9 @@ class Norm(BaseValue, FloorRows, InitRows, RowMultiple, Primitive):
             gain = tuple(_occurrence(labels, d, k, op.param.out_dims) for k, d in enumerate(op.param.out_dims))
             y = term.co("mul", y, term.Param(gain, tuple(("out_dims", j) for j in range(len(gain)))),
                         grads=(None, "weight gradient"))
-        if (constant := op.attrs.get("constant_gain")) is not None:
-            y = term.co("mul", y, term.Const((), lambda ctx: constant))
+        constant_gain = op.attrs.get("constant_gain")         # absent for a unit gain
+        if constant_gain is not None:
+            y = term.co("mul", y, term.Const((), lambda ctx: constant_gain))
         return term.Defn(y, lambda xs_, w, ctx: _normalise(op, xs_[0], w, ctx),
                          origins=() if _centred_single(op) else (0,), centres=centres)
 
