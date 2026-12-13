@@ -11,12 +11,14 @@ SINK_BASE = {"feats": 16, "vocab": 16, "d": 32, "heads": 8, "head_dim": 2, "clas
 RADIAL_WIDTH = 32
 
 
-def pool_graph(overlap=False, bias=False, zero_logits=False, shared=False, random_bias=False):
+def pool_graph(overlap=False, bias=False, zero_logits=False, shared=False, random_bias=False, chain=False):
     """x -> W_in -> W_v (values) and x_z -> W_z (logits) pooled over blocks of r, read out by W_out at the pooled
-    positions; ``shared``: both maps read W_in's output h ("norm": both read its RMS norm)."""
+    positions; ``shared``: both maps read W_in's output h ("norm": both read its RMS norm); ``chain``: x -> W_a (d1)
+    -> W_in."""
     g = Graph()
     d = g.dim("d", width=1)
-    h = g.linear(g.input("x", g.dim("feats"), encoding=DENSE), d, "W_in")
+    x = g.input("x", g.dim("feats"), encoding=DENSE)
+    h = g.linear(g.linear(x, g.dim("d1", width=1), "W_a") if chain else x, d, "W_in")
     if shared == "norm":
         h = g.norm(h, "t", gain=False)
     source = h if shared else g.input("x_z", d, encoding=DENSE)
