@@ -212,7 +212,7 @@ lemma gaussian_preimages_off_rate (hI : RateIdeal I order) (hA : p.Global) {u : 
   exact (measure_mono (μ := μ) hsub).trans ((measure_union_le _ _).trans_eq (by rw [hQ, add_zero]))
 
 /-- On a row admitting a nonexceptional Gaussian preimage, moment independence transfers the limit input relation. -/
-lemma exact_from_preimages (hI : RateIdeal I order) (hA : p.Global) {u : ℕ} (hu : u < p.K)
+lemma exact_from_preimages (hI : RateClosed I) (hA : p.Global) {u : ℕ} (hu : u < p.K)
     (hMF : DegMomentFree p.mat p.tr p.σ p.φ p.ψ p.K) (hz : p.pivotStar u = 0)
     (β : ℕ → ℝ)
     (hpre : ∀ (N : Set (Fin u → ℝ)), MeasurableSet N → stdPi u N = 0 →

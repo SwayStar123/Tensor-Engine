@@ -27,13 +27,8 @@ def poly (s : ℕ) (hs : s ≠ 0) : TailIdeal where
   order := s
   ideal :=
     { zero := ⟨0, ENNReal.zero_ne_top, fun _ => zero_le⟩
-      null := fun ⟨C, hC, h⟩ => by
-        have h0 : Tendsto (fun n : ℕ => C / (n : ℝ≥0∞)) atTop (𝓝 0) := by
-          simpa only [mul_zero, div_eq_mul_inv] using
-            ENNReal.Tendsto.const_mul ENNReal.tendsto_inv_nat_nhds_zero (Or.inr hC)
-        refine tendsto_of_tendsto_of_tendsto_of_le_of_le tendsto_const_nhds h0 (fun _ => zero_le) fun n =>
-          (h n).trans (ENNReal.div_le_div_left ?_ C)
-        exact le_self_add.trans (le_self_pow₀ le_add_self hs)
+      null := fun ⟨C, hC, h⟩ => (Rate.rateIdeal_invPow (Nat.pos_of_ne_zero hs)).null
+        ⟨C, hC, fun n _ => (h n).trans (ENNReal.div_le_div_left (pow_le_pow_left₀ zero_le le_self_add s) C)⟩
       mono := fun h ⟨C, hC, hb⟩ => ⟨C, hC, fun n => (h n).trans (hb n)⟩
       add := fun ⟨C, hC, ha⟩ ⟨D, hD, hb⟩ => ⟨C + D, ENNReal.add_ne_top.2 ⟨hC, hD⟩, fun n => by
         rw [ENNReal.add_div]
