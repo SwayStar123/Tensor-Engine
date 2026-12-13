@@ -47,13 +47,13 @@ lemma run_count_ae (h : Standing P K) {k : ℕ} (hk : k < K) (n : ℕ) :
     simp [clippedInput, lt_of_le_of_lt ha hk]
   have hnrm : gsNrm (cls P.mat P.tr) (xin P.X (P.run n K W)) k =
       gsNrm (cls P.mat P.tr) (xin (clippedInput P K) (gvarsT P.mat P.tr (clippedInput P K) n k W)) k :=
-    (gs_congr (cls P.mat P.tr) k fun a ha => (hx a ha).symm).2.2.1
+    (gs_congr (cls P.mat P.tr) _ k fun a ha => (hx a ha).symm).2.2.1
   have hcard := hW (hnrm ▸ hne)
   have hlast (i : Fin n) : P.run n K W i ⟨k, hk⟩ = P.run n (k + 1) W i (Fin.last k) :=
-    (congrFun (congrFun (gvarsT_restrictD P.mat P.tr P.X hkk W) i) (Fin.last k)).symm
+    congrFun (congrFun (gvarsT_restrictD P.mat P.tr P.X hkk W) i) (Fin.last k)
   have hearly (i : Fin n) {a : ℕ} (ha : a < k) : eg (P.run n K W i) a = eg (P.run n k W i) a := by
     rw [eg_of_lt _ ⟨a, ha.trans hk⟩, eg_of_lt _ ⟨a, ha⟩]
-    exact (congrFun (congrFun (gvarsT_restrictD P.mat P.tr P.X hk.le W) i) ⟨a, ha⟩).symm
+    exact congrFun (congrFun (gvarsT_restrictD P.mat P.tr P.X hk.le W) i) ⟨a, ha⟩
   have hreg (i : Fin n) : P.regressed k (P.run n K W i) = P.regressed k (P.run n k W i) := by
     unfold Program.regressed
     refine Finset.sum_congr rfl fun a ha => ?_
@@ -69,6 +69,7 @@ lemma run_count_ae (h : Standing P K) {k : ℕ} (hk : k < K) (n : ℕ) :
   have := Finset.card_filter_add_card_filter_not (s := (univ : Finset (Fin n)))
     (fun i : Fin n => eg (P.run n K W i) k = P.regressed k (P.run n K W i))
   simp only [card_univ, Fintype.card_fin] at this
+  simp only [ne_eq]
   omega
 
 end TensorEngine.BorelFeedback
