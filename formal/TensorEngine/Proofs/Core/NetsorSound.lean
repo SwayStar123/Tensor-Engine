@@ -87,7 +87,7 @@ def readoutOf (g : GOp) (q : String) : Prop :=
 
 /-- A compiled row reading only G-vars below `gb`, vectors below `vb` and the seed if `sd` lowers to a term below the
     stage `a` they precede. -/
-theorem Prog.lower_below (p : Prog) (μ : Model) {gb vb : ℕ} {sd : Bool} {a R : ℕ} (hg : ∀ j < gb, p.gStage μ j < a)
+theorem Prog.lower_below (p : Prog) (μ : Model) {gb vb : ℕ} {sd : Bool} {a R : ℕ} (hg : ∀ j < gb, p.gStage μ.dOut j < a)
     (hv : vb ≤ a) (hs : sd = true → p.vectors μ + p.forward + μ.dOut ≤ a) :
     ∀ e : Expr, e.Below gb vb sd → (p.lower μ.dOut e).Below μ.dOut R a
   | .g j, h => hg j h
@@ -98,7 +98,7 @@ theorem Prog.lower_below (p : Prog) (μ : Model) {gb vb : ℕ} {sd : Bool} {a R 
   | .add x y, h | .mul x y, h => ⟨Prog.lower_below p μ hg hv hs x h.1, Prog.lower_below p μ hg hv hs y h.2⟩
   | .seed, h => by
     have := hs h
-    simp only [Prog.lower, Term.Below, Prog.vectors] at this ⊢
+    simp only [Prog.lower, Term.Below, Prog.vectors, Prog.yStage] at this ⊢
     exact ⟨⟨trivial, by omega⟩, by omega⟩
 
 /-- The compiled program's instructions and readout, as the semantic lemmas read them: the forward ones
@@ -119,7 +119,7 @@ theorem Prog.ev_g (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n �
     p.ev μ W (.g k) i =
       if p.forward ≤ k then Ops.linearT (μ.κ sc * (1 / Real.sqrt n)) (blk W ⟨m, hm⟩) (fun j => p.ev μ W e j) i
       else Ops.linear (μ.κ sc * (1 / Real.sqrt n)) (blk W ⟨m, hm⟩) (fun j => p.ev μ W e j) i := by
-  have hb' : (p.lower μ.dOut e).Below μ.dOut 1 (p.gStage μ k) := by
+  have hb' : (p.lower μ.dOut e).Below μ.dOut 1 (p.gStage μ.dOut k) := by
     refine Prog.lower_below p μ ?_ ?_ ?_ e hb
     · intro j' hj'
       unfold Prog.gStage
@@ -127,8 +127,8 @@ theorem Prog.ev_g (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n �
       · rw [ite_eq_left hkF, ite_eq_left (by omega)]
         omega
       · rw [ite_eq_right hkF]
-        split_ifs <;> unfold Prog.vectors <;> omega
-    · unfold Prog.gStage Prog.vectors
+        split_ifs <;> omega
+    · unfold Prog.gStage
       split_ifs <;> omega
     · intro hs
       have : p.forward ≤ k := by simpa using hs
@@ -289,18 +289,18 @@ theorem Prog.good_of_compile {c : Cert} {p : Prog} (hc : compile c = .ok p) : p.
 
 theorem Prog.moment_y (p : Prog) (μ : Model) {n : ℕ} (W : Idx (p.matrices μ) n → ℝ) (hg : p.Good) {r' : ℕ}
     (hr' : r' < μ.dOut) :
-    coord (fun b : Fin ((p.denote μ).K + 1) => (p.denote μ).moment (p.denote μ).K b n W) (p.yStage μ r') =
+    coord (fun b : Fin ((p.denote μ).K + 1) => (p.denote μ).moment (p.denote μ).K b n W) (p.yStage μ.dOut r') =
       (∑ j, p.readRows μ W ⟨r', hr'⟩ j * p.ev μ W p.readout j) / n := by
-  have hb : (Term.mul (.row (p.vecs.length + r')) (p.lower μ.dOut p.readout)).Below μ.dOut 1 (p.yStage μ r') := by
+  have hb : (Term.mul (.row (p.vecs.length + r')) (p.lower μ.dOut p.readout)).Below μ.dOut 1 (p.yStage μ.dOut r') := by
     refine ⟨?_, Prog.lower_below p μ ?_ ?_ (fun h => by cases h) _ hg.readout⟩
-    · show p.vecs.length + r' < p.yStage μ r'
-      unfold Prog.yStage Prog.vectors
+    · show p.vecs.length + r' < p.yStage μ.dOut r'
+      unfold Prog.yStage
       omega
     · intro j' hj'
-      unfold Prog.gStage Prog.yStage Prog.vectors
+      unfold Prog.gStage Prog.yStage
       rw [ite_eq_left hj']
       omega
-    · unfold Prog.yStage Prog.vectors
+    · unfold Prog.yStage
       omega
   exact (p.tape μ.dOut).mom_at μ W (p.stage_y μ hr' hg.fwd) hb
 
@@ -328,9 +328,9 @@ theorem Prog.readout_vjp (c : Cert) (p : Prog) (μ : Model) {n : ℕ} (W : Idx (
     rw [hga, hsc]
     norm_num [Real.rpow_neg_one]
   have hro : p.readoutAt c μ W g q t =
-      fun r' : Fin μ.dOut => μ.κ p.scale * coord (p.moments μ W) (p.yStage μ r') := by
+      fun r' : Fin μ.dOut => μ.κ p.scale * coord (p.moments μ W) (p.yStage μ.dOut r') := by
     funext r'
-    have hmy : coord (p.moments μ W) (p.yStage μ r') = _ := Prog.moment_y p μ W hg r'.2
+    have hmy : coord (p.moments μ W) (p.yStage μ.dOut r') = _ := Prog.moment_y p μ W hg r'.2
     rw [hmy]
     unfold Prog.readoutAt
     rw [Ops.linear_apply, hw]

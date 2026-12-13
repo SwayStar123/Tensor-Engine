@@ -38,16 +38,23 @@ structure Tape where
   stages : List Stage
 deriving BEq, Repr
 
+/-- The init tape's stage of G-var `j` (`d` readout coordinates). -/
+def Prog.gStage (p : Prog) (d j : Nat) : Nat :=
+  if j < p.forward then p.vecs.length + d + j else p.vecs.length + d + d + j
+
+/-- The init tape's stage whose moment is readout coordinate `r`. -/
+def Prog.yStage (p : Prog) (d r : Nat) : Nat := p.vecs.length + d + p.forward + r
+
 /-- A compiled row as a term of the init tape with `d` readout coordinates. -/
 def Prog.lower (p : Prog) (d : Nat) : Expr → Term
-  | .g j => .row (if j < p.forward then p.vecs.length + d + j else p.vecs.length + d + d + j)
+  | .g j => .row (p.gStage d j)
   | .v i => .row i
   | .c q => .c q
   | .act k e => .act k (p.lower d e)
   | .vjp k dy x => .vjp k (p.lower d dy) (p.lower d x)
   | .add a b => .add (p.lower d a) (p.lower d b)
   | .mul a b => .mul (p.lower d a) (p.lower d b)
-  | .seed => .sum (.mul (.loss (.mul (.c p.scale) (.momR (p.vecs.length + d + p.forward)))) (.rowR p.vecs.length))
+  | .seed => .sum (.mul (.loss (.mul (.c p.scale) (.momR (p.yStage d 0)))) (.rowR p.vecs.length))
 
 /-- The init tape with `d` readout coordinates: initial vectors (the program's, then the readout's rows), the forward
     instructions, one moment per readout coordinate, the backward instructions. -/

@@ -92,29 +92,30 @@ theorem Tape.classALoc (hℓ : Continuous fun q : Fin μ.dOut → ℝ => μ.loss
       case mom m e => exact Term.localRegAt μ hℓ e 0 _ (hk b hbK _ h e (by simp [Stage.terms]))
       all_goals exact localRegAt_const _ _ _
 
-/-- **The master theorem for a tape**: under the pivot premise, `NoKink` and continuity of ℓ', the mean square of any
-    term read at the horizon with no kink converges, at rate ideal `I`, to its limit's. -/
+/-- **The master theorem for a tape**: under the pivot premise, `NoKink` and continuity of ℓ', the cross-moment of two
+    terms read at the horizon, each with no kink, converges, at rate ideal `I`, to its limit's. -/
 theorem Tape.converge {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s)
     (hℓ : Continuous fun q : Fin μ.dOut → ℝ => μ.loss q) (hk : t.NoKink μ)
-    (hP : (t.denote μ).pivots I (t.denote μ).K) (e : Term)
-    (he : ∀ᵐ ξ ∂(stdPi (t.denote μ).K), ¬ e.Kinked μ (coord ((t.denote μ).row (t.denote μ).K ξ))
+    (hP : (t.denote μ).pivots I (t.denote μ).K) (e₁ e₂ : Term)
+    (h₁ : ∀ᵐ ξ ∂(stdPi (t.denote μ).K), ¬ e₁.Kinked μ (coord ((t.denote μ).row (t.denote μ).K ξ))
+      (coord fun b : Fin ((t.denote μ).K + 1) => (t.denote μ).mstar b) 0)
+    (h₂ : ∀ᵐ ξ ∂(stdPi (t.denote μ).K), ¬ e₂.Kinked μ (coord ((t.denote μ).row (t.denote μ).K ξ))
       (coord fun b : Fin ((t.denote μ).K + 1) => (t.denote μ).mstar b) 0) :
     CvI I (matsLaw (t.mats + 1))
-      (fun n W => (∑ i, e.eval μ (coord ((t.denote μ).rows (t.denote μ).K n W i))
-        (coord fun b : Fin ((t.denote μ).K + 1) => (t.denote μ).moment (t.denote μ).K b n W) 0 ^ 2) / n)
-      (∫ ξ, e.eval μ (coord ((t.denote μ).row (t.denote μ).K ξ))
-        (coord fun b : Fin ((t.denote μ).K + 1) => (t.denote μ).mstar b) 0 ^ 2 ∂(stdPi (t.denote μ).K)) := by
+      (fun n W => (∑ i, e₁.eval μ (coord ((t.denote μ).rows (t.denote μ).K n W i))
+        (coord fun b : Fin ((t.denote μ).K + 1) => (t.denote μ).moment (t.denote μ).K b n W) 0 *
+        e₂.eval μ (coord ((t.denote μ).rows (t.denote μ).K n W i))
+        (coord fun b : Fin ((t.denote μ).K + 1) => (t.denote μ).moment (t.denote μ).K b n W) 0) / n)
+      (∫ ξ, e₁.eval μ (coord ((t.denote μ).row (t.denote μ).K ξ))
+        (coord fun b : Fin ((t.denote μ).K + 1) => (t.denote μ).mstar b) 0 *
+        e₂.eval μ (coord ((t.denote μ).row (t.denote μ).K ξ))
+        (coord fun b : Fin ((t.denote μ).K + 1) => (t.denote μ).mstar b) 0 ∂(stdPi (t.denote μ).K)) := by
   obtain ⟨_, h⟩ := master hI (t.denote μ) (t.classALoc hℓ hk) le_rfl hP
-  have hreg := Term.localRegAt μ hℓ (.mul e e) 0 (fun b : Fin ((t.denote μ).K + 1) => (t.denote μ).mstar b)
-    (z := (t.denote μ).row (t.denote μ).K) (by
-      filter_upwards [he] with ξ hξ h'
-      exact h'.elim hξ hξ)
-  have hf : (fun (m : Fin ((t.denote μ).K + 1) → ℝ) (u : Fin (t.denote μ).K → ℝ) => (Term.mul e e).eval μ (coord u)
-      (coord m) 0) = fun m u => e.eval μ (coord u) (coord m) 0 ^ 2 := by
-    funext m u
-    exact (sq _).symm
-  rw [hf] at hreg
-  exact h (fun m u => e.eval μ (coord u) (coord m) 0 ^ 2) hreg
+  exact h (fun m u => e₁.eval μ (coord u) (coord m) 0 * e₂.eval μ (coord u) (coord m) 0)
+    (Term.localRegAt μ hℓ (.mul e₁ e₂) 0 (fun b : Fin ((t.denote μ).K + 1) => (t.denote μ).mstar b)
+      (z := (t.denote μ).row (t.denote μ).K) (by
+        filter_upwards [h₁, h₂] with ξ h₁ h₂ h'
+        exact h'.elim h₁ h₂))
 
 /-! ### Reading a term at an earlier stage -/
 
@@ -127,35 +128,26 @@ def Term.Below (d R a : ℕ) : Term → Prop
   | .vjp _ x y | .add x y | .mul x y => x.Below d R a ∧ y.Below d R a
   | .sum e | .loss e => e.Below d d a
 
-theorem Term.eval_congr {a : ℕ} {u u' m m' : ℕ → ℝ} (hu : ∀ j < a, u j = u' j) (hm : ∀ j < a, m j = m' j) :
-    ∀ (e : Term) {R : ℕ}, e.Below μ.dOut R a → ∀ r < R, e.eval μ u m r = e.eval μ u' m' r := by
-  have hm' : ∀ (e : Term) {R : ℕ}, e.Below μ.dOut R a → ∀ r < R,
-      e.eval μ (fun _ => 0) m r = e.eval μ (fun _ => 0) m' r := by
-    intro e
-    induction e with
-    | row j | rowR j => exact fun _ _ _ => rfl
-    | mom j => exact fun h _ _ => hm j h
-    | momR j => exact fun h r hr => hm _ (by simp only [Term.Below] at h; omega)
-    | c _ | lr _ => exact fun _ _ _ => rfl
-    | act k e ih | neg e ih => exact fun h r hr => by simp only [Term.eval, ih h r hr]
-    | vjp k x y ihx ihy | add x y ihx ihy | mul x y ihx ihy =>
-      exact fun h r hr => by simp only [Term.eval, ihx h.1 r hr, ihy h.2 r hr]
-    | sum e ih => exact fun h _ _ => by simp only [Term.eval]; exact Finset.sum_congr rfl fun r' _ => ih h r' r'.2
-    | loss y ih =>
-      exact fun h r _ => by simp only [Term.eval]; split_ifs <;> simp only [fun r' : Fin μ.dOut => ih h r' r'.2]
+theorem Term.eval_congr {a : ℕ} {m m' : ℕ → ℝ} (hm : ∀ j < a, m j = m' j) :
+    ∀ (e : Term) {u u' : ℕ → ℝ} {R : ℕ}, (∀ j < a, u j = u' j) → e.Below μ.dOut R a →
+      ∀ r < R, e.eval μ u m r = e.eval μ u' m' r := by
   intro e
   induction e with
-  | row j => exact fun h _ _ => hu j h
-  | rowR j => exact fun h r hr => hu _ (by simp only [Term.Below] at h; omega)
-  | mom j => exact fun h _ _ => hm j h
-  | momR j => exact fun h r hr => hm _ (by simp only [Term.Below] at h; omega)
-  | c _ | lr _ => exact fun _ _ _ => rfl
-  | act k e ih | neg e ih => exact fun h r hr => by simp only [Term.eval, ih h r hr]
+  | row j => exact fun hu h _ _ => hu j h
+  | rowR j => exact fun hu h r hr => hu _ (by simp only [Term.Below] at h; omega)
+  | mom j => exact fun _ h _ _ => hm j h
+  | momR j => exact fun _ h r hr => hm _ (by simp only [Term.Below] at h; omega)
+  | c _ | lr _ => exact fun _ _ _ _ => rfl
+  | act k e ih | neg e ih => exact fun hu h r hr => by simp only [Term.eval, ih hu h r hr]
   | vjp k x y ihx ihy | add x y ihx ihy | mul x y ihx ihy =>
-    exact fun h r hr => by simp only [Term.eval, ihx h.1 r hr, ihy h.2 r hr]
-  | sum e ih => exact fun h _ _ => by simp only [Term.eval]; exact Finset.sum_congr rfl fun r' _ => ih h r' r'.2
-  | loss y _ =>
-    exact fun h r _ => by simp only [Term.eval]; split_ifs <;> simp only [fun r' : Fin μ.dOut => hm' y h r' r'.2]
+    exact fun hu h r hr => by simp only [Term.eval, ihx hu h.1 r hr, ihy hu h.2 r hr]
+  | sum e ih =>
+    exact fun hu h _ _ => by simp only [Term.eval]; exact Finset.sum_congr rfl fun r' _ => ih hu h r' r'.2
+  | loss y ih =>
+    intro _ _ _ _ h r _
+    have hy : (fun r' : Fin μ.dOut => y.eval μ (fun _ => 0) m r') = fun r' : Fin μ.dOut => y.eval μ (fun _ => 0) m' r' :=
+      funext fun r' => ih (fun _ _ => rfl) h r' r'.2
+    simp only [Term.eval, hy]
 
 /-! ### A tape's rows at the horizon -/
 
@@ -250,7 +242,7 @@ theorem Tape.eval_stage {a R r : ℕ} (ha : a ≤ (t.denote μ).K) {e : Term} (h
     (i : Fin n) :
     e.eval μ (coord ((t.denote μ).rows a n W i)) (coord fun b : Fin a => (t.denote μ).moment a b n W) r =
       t.ev μ W e i r :=
-  Term.eval_congr (fun _ hj => Spec.coord_rows _ W ha i hj) (fun _ hj => Spec.coord_moment _ W ha hj) e hb r hr
+  Term.eval_congr (fun _ hj => Spec.coord_moment _ W ha hj) e (fun _ hj => Spec.coord_rows _ W ha i hj) hb r hr
 
 /-- A G-var stage's row at the horizon. -/
 theorem Tape.row_gvar {a m sc : ℕ} {tr : Bool} {e : Term} (h : t.stages[a]? = some (.gvar m tr sc e))
@@ -300,17 +292,8 @@ variable (p : Prog) (μ)
 /-- Initial vectors: the program's, then the readout's rows. -/
 def Prog.vectors : ℕ := p.vecs.length + μ.dOut
 
-/-- The horizon: vectors, instructions and the readout's moment stages. -/
-def Prog.horizon : ℕ := p.vectors μ + p.instrs.length + μ.dOut
-
 /-- Matrices: the program's square ones, one per initial vector, and the moment stages' one. -/
 def Prog.matrices : ℕ := (p.tape μ.dOut).mats + 1
-
-/-- The stage of the program's G-var `j`. -/
-def Prog.gStage (j : ℕ) : ℕ := if j < p.forward then p.vectors μ + j else p.vectors μ + μ.dOut + j
-
-/-- The stage whose moment is readout coordinate `r`. -/
-def Prog.yStage (r : ℕ) : ℕ := p.vectors μ + p.forward + r
 
 /-- The program as a NETSOR⊤+ layout. -/
 def Prog.denote : Spec (p.matrices μ) := (p.tape μ.dOut).denote μ
@@ -321,10 +304,10 @@ def Prog.rowMap (e : Expr) {k a : ℕ} (m : Fin a → ℝ) (u : Fin k → ℝ) :
 
 /-- The seed Σ_r ℓ'_r(κ y) u_r at moments `m` and row `u`. -/
 def Prog.seedAt {k a : ℕ} (m : Fin a → ℝ) (u : Fin k → ℝ) : ℝ :=
-  ∑ r : Fin μ.dOut, μ.loss (fun r' => μ.κ p.scale * coord m (p.yStage μ r')) r * coord u (p.vecs.length + r)
+  ∑ r : Fin μ.dOut, μ.loss (fun r' => μ.κ p.scale * coord m (p.yStage μ.dOut r')) r * coord u (p.vecs.length + r)
 
 theorem Prog.rowMap_seed {k a : ℕ} (m : Fin a → ℝ) (u : Fin k → ℝ) : p.rowMap μ .seed m u = p.seedAt μ m u := by
-  simp only [Prog.rowMap, Prog.lower, Term.eval, Prog.seedAt, Prog.yStage, Prog.vectors]
+  simp only [Prog.rowMap, Prog.lower, Term.eval, Prog.seedAt, Prog.yStage, Nat.add_zero]
   refine Finset.sum_congr rfl fun r _ => ?_
   rw [dite_cond_eq_true (eq_true r.2)]
 
@@ -333,15 +316,10 @@ def Prog.NoKink : Prop :=
   (p.tape μ.dOut).NoKink μ ∧ ∀ r ∈ p.rows, ∀ᵐ ξ ∂(stdPi (p.denote μ).K), ¬ (p.lower μ.dOut r.expr).Kinked μ
     (coord ((p.denote μ).row (p.denote μ).K ξ)) (coord fun b : Fin ((p.denote μ).K + 1) => (p.denote μ).mstar b) 0
 
-theorem Prog.K_eq (hF : p.forward ≤ p.instrs.length) : (p.denote μ).K = p.horizon μ := by
-  simp only [Prog.denote, Tape.denote, Prog.tape, Prog.horizon, Prog.vectors, List.length_append, List.length_map,
-    List.length_range, List.length_take, List.length_drop]
-  omega
-
 theorem Prog.stage_gvar (hF : p.forward ≤ p.instrs.length) {k : ℕ} {i : Instr} (hk : p.instrs[k]? = some i) :
-    (p.tape μ.dOut).stages[p.gStage μ k]? = some (.gvar i.mat i.tr i.scale (p.lower μ.dOut i.input)) := by
+    (p.tape μ.dOut).stages[p.gStage μ.dOut k]? = some (.gvar i.mat i.tr i.scale (p.lower μ.dOut i.input)) := by
   have hkl := (List.getElem?_eq_some_iff.1 hk).1
-  simp only [Prog.tape, Prog.gStage, Prog.vectors]
+  simp only [Prog.tape, Prog.gStage]
   by_cases hkF : k < p.forward
   · rw [ite_eq_left hkF, List.append_assoc, List.append_assoc, List.getElem?_append_right (by simp),
       List.getElem?_append_left (by simp; omega)]
@@ -354,7 +332,7 @@ theorem Prog.stage_gvar (hF : p.forward ≤ p.instrs.length) {k : ℕ} {i : Inst
     rfl
 
 theorem Prog.stage_y {r : ℕ} (hr : r < μ.dOut) (hF : p.forward ≤ p.instrs.length) :
-    (p.tape μ.dOut).stages[p.yStage μ r]? = some (.mom (p.mats.length + p.vectors μ)
+    (p.tape μ.dOut).stages[p.yStage μ.dOut r]? = some (.mom (p.mats.length + p.vectors μ)
       (.mul (.row (p.vecs.length + r)) (p.lower μ.dOut p.readout))) := by
   simp only [Prog.tape, Prog.yStage, Prog.vectors]
   rw [List.getElem?_append_left (by simp; omega), List.getElem?_append_right (by simp; omega)]
@@ -371,15 +349,19 @@ theorem Prog.classALoc (hℓ : Continuous fun q : Fin μ.dOut → ℝ => μ.loss
   Tape.classALoc hℓ hk.1
 
 /-- **The master theorem for a compiled program**: under the pivot premise, `NoKink` and continuity of ℓ' (`μ.loss`),
-    every row's mean square at the horizon converges, at rate ideal `I`, to its limit's. -/
+    the cross-moment of any two compiled rows at the horizon converges, at rate ideal `I`, to its limit's. -/
 theorem Prog.rows_converge {I : (ℕ → ℝ≥0∞) → Prop} {s : ℕ} (hI : RateIdeal I s)
     (hℓ : Continuous fun q : Fin μ.dOut → ℝ => μ.loss q) (hk : p.NoKink μ)
-    (hP : (p.denote μ).pivots I (p.denote μ).K) {r : Row} (hr : r ∈ p.rows) :
+    (hP : (p.denote μ).pivots I (p.denote μ).K) {r₁ r₂ : Row} (h₁ : r₁ ∈ p.rows) (h₂ : r₂ ∈ p.rows) :
     CvI I (matsLaw (p.matrices μ))
-      (fun n W => (∑ i, p.rowMap μ r.expr (fun b : Fin ((p.denote μ).K + 1) => (p.denote μ).moment (p.denote μ).K b n W)
-        ((p.denote μ).rows (p.denote μ).K n W i) ^ 2) / n)
-      (∫ ξ, p.rowMap μ r.expr (fun b : Fin ((p.denote μ).K + 1) => (p.denote μ).mstar b)
-        ((p.denote μ).row (p.denote μ).K ξ) ^ 2 ∂(stdPi (p.denote μ).K)) :=
-  Tape.converge hI hℓ hk.1 hP _ (hk.2 r hr)
+      (fun n W => (∑ i, p.rowMap μ r₁.expr (fun b : Fin ((p.denote μ).K + 1) => (p.denote μ).moment (p.denote μ).K b n W)
+        ((p.denote μ).rows (p.denote μ).K n W i) *
+        p.rowMap μ r₂.expr (fun b : Fin ((p.denote μ).K + 1) => (p.denote μ).moment (p.denote μ).K b n W)
+        ((p.denote μ).rows (p.denote μ).K n W i)) / n)
+      (∫ ξ, p.rowMap μ r₁.expr (fun b : Fin ((p.denote μ).K + 1) => (p.denote μ).mstar b)
+        ((p.denote μ).row (p.denote μ).K ξ) *
+        p.rowMap μ r₂.expr (fun b : Fin ((p.denote μ).K + 1) => (p.denote μ).mstar b)
+        ((p.denote μ).row (p.denote μ).K ξ) ∂(stdPi (p.denote μ).K)) :=
+  Tape.converge hI hℓ hk.1 hP _ _ (hk.2 r₁ h₁) (hk.2 r₂ h₂)
 
 end TensorEngine.Core.Netsor

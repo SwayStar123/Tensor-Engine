@@ -1,7 +1,6 @@
-/- The init forward and backward passes of a certificate's bound graph, compiled at x* to a NETSOR⊤+ program (O34): square
-   Gaussian matrices, Gaussian initial vectors, entrywise `Ops` maps, the μP readout as moments seeding the backward pass.
-   Refuses whatever is outside; trusts the bound graph's `law` and `square` fields. Proofs: `Proofs/Core/NetsorSound.lean`, and `NetsorPivots.lean` for the
-   master theorem's premises. -/
+/- A certificate's init forward and backward passes compiled at x* to a NETSOR⊤+ program (O34): square Gaussian
+   matrices, Gaussian initial vectors, entrywise `Ops` maps, the μP readout as moments seeding the backward pass.
+   Refuses the rest; trusts the bound graph's `law` and `square`. Proofs: `Proofs/Core/Netsor{Sound,Pivots}.lean`. -/
 import TensorEngine.Core.CertData
 
 namespace TensorEngine.Core.Netsor
@@ -19,9 +18,8 @@ def Kernel.ofName : String → Option Kernel
   | "silu" => some .silu
   | _ => none
 
-/-- One coordinate of a row: of the program's G-vars, initial vectors and base constants (an O(1) init scale per
-    parameter, a free choice the derivation leaves open), through the catalogue's maps and VJPs. `seed` is the readout's
-    backward Σ_r ℓ'_r(κ·y) u_r: u_r its rows, y_r = (1/n) Σ_i u_ri x̃_i its moments, κ the readout's base constant, ℓ' any continuous loss gradient. -/
+/-- A row's coordinate map over G-vars, initial vectors and base constants (an O(1) scale per parameter), through the
+    catalogue's maps and VJPs. `seed` is the readout's backward Σ_r ℓ'_r(κy) u_r (y_r the moments of its rows u_r). -/
 inductive Expr
   | g (j : Nat)
   | v (i : Nat)
@@ -51,6 +49,7 @@ deriving BEq, Repr
 structure Prog where
   mats : List String := []         -- each square matrix's parameter
   vecs : List String := []         -- each initial vector's parameter (the readout's rows follow them)
+  vecOut : List (String × String) := []   -- each initial vector's parameter and the tensor its op writes
   params : List String := []       -- the base constants' parameters, by index
   instrs : List Instr := []
   forward : Nat := 0               -- the forward pass's instructions, ahead of the backward pass's
@@ -100,10 +99,10 @@ def const (p : String) : M Nat := do
     set { s with prog.params := s.prog.params ++ [p] }
     pure s.prog.params.length
 
-def vec (p : String) : M Nat := do
+def vec (p out : String) : M Nat := do
   let s ← get
   if s.prog.vecs.contains p then throw s!"{p} read twice as an initial vector"
-  set { s with prog.vecs := s.prog.vecs ++ [p] }
+  set { s with prog.vecs := s.prog.vecs ++ [p], prog.vecOut := s.prog.vecOut ++ [(p, out)] }
   pure s.prog.vecs.length
 
 def mat (p : String) : M Nat := do
@@ -154,13 +153,13 @@ def forwardBias (c : Cert) (g : GOp) (p t : String) (fout : Rat) : M Unit := do
   if law == "zero" then return ← setFw g.out (← fwOf t)
   if law != "gaussian" then throw s!"{g.out}: {p}'s init law {law} is outside the program"
   if fout != 1 || (← gauge c g p) != 0 then throw s!"{g.out}: a bias off the O(1) gauge"
-  setFw g.out (.add (← fwOf t) (.mul (.c (← const p)) (.v (← vec p))))
+  setFw g.out (.add (← fwOf t) (.mul (.c (← const p)) (.v (← vec p g.out))))
 
 /-- An input layer: a selected column of the parameter. -/
 def forwardInput (c : Cert) (g : GOp) (p : String) : M Unit := do
   if !Lookup.selects (produced c) g.ins g.encs then throw s!"{g.out}: a dense fixed fan-in input"
   if (← gauge c g p) != 0 then throw s!"{g.out}: an input layer off the O(1) gauge"
-  setFw g.out (.mul (.c (← const p)) (.v (← vec p)))
+  setFw g.out (.mul (.c (← const p)) (.v (← vec p g.out)))
 
 /-- A square matrix (`square` = 1: its fan-in and fan-out are one width): a G-var of the program. -/
 def forwardSquare (c : Cert) (g : GOp) (p t : String) : M Unit := do
