@@ -1,3 +1,4 @@
+import TensorEngine.Proofs.WidthRegion.PsiClose
 import TensorEngine.Proofs.WidthRegion.ClassTail
 
 open MeasureTheory ProbabilityTheory Finset
