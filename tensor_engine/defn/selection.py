@@ -50,7 +50,9 @@ def applies(op, parts_):
     return (matches(op.attrs["normalize"], parts_) and sel.labels == scores.labels
             and sel.along.dim == op.inputs[0].dims[0]
             and sel.executed_k == selection_count(op) and sel.k == op.attrs["top"]
-            and sel.every == op.attrs["selects_all"]
+            and sel.k - sel.along.dim.size == op.attrs["exposure_scale"]
+            # A global no-flip certificate must still hold on a ray. A ray alone cannot certify the whole family.
+            and (not op.attrs["selects_all"] or sel.every)
             and (sel.arg is not scores) == op.attrs["selection_bias"]
             and (not normalized or floor.value == op.attrs["eps"]) and scale.value == op.attrs["base_scale"])
 
@@ -122,6 +124,25 @@ def _stated(self, op, assumptions=None):
             + (() if assumptions is None else update_stated(op, assumptions, split)))
 
 
+def _upstream(self, op, d, optimizer):
+    """Where untouched rows vanish against trained scores, ordering their ties needs a second scale."""
+    from ..assumptions import Decided, Decision, TWO_SCALE_SELECTION
+    from ..exponents import ONE
+    from ..primitives.route import row_keeping_use
+    shrinking = self.eps_refused(op, d)
+    reader = row_keeping_use(op, d.graph) if rules.reselects(op) else None
+    r = None if reader is None else d.params.get(reader.param.name)
+    if r is None or optimizer.gradient_coupled_l2_for(r.param, r.geometry):
+        return shrinking
+    t, x = reader.output.name, reader.inputs[0].name
+    if ONE.le(d.forward[t] - d.trained(t) + d.trained(x) - d.forward[x]):
+        return shrinking
+    replaced = () if op.attrs["selection_bias"] else (Decided(
+        BOUNDARY_AVOIDANCE.name, Decision.FAILED, f"{op.output.name}: two-scale selection would order its "
+        "vanishing margin's ties (p34 Theorem 8, not formalised)"),)
+    return shrinking + (BOUNDARY_AVOIDANCE, TWO_SCALE_SELECTION) + replaced
+
+
 def selected(s, v):
     from ..primitives.route import UNCORRELATED_MEMBERS
 
@@ -129,4 +150,4 @@ def selected(s, v):
         yield from s.pull(D_SCORES)
         yield from v.pull(D_VALUES)
     return Transfer(FORWARD, DELTA, pull, (UNCORRELATED_MEMBERS, BALANCED_EXPOSURE, PRODUCT_CHANGE_MOMENTS),
-                   stated=_stated, ranks=s.value.index)
+                   stated=_stated, ranks=s.value.index, upstream=_upstream)

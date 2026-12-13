@@ -16,7 +16,7 @@ from ..graph import DENSE, Graph, Tensor
 from ..overlap import Carry, Role
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import KEPT, BaseValue, Dependence, Primitive, Sums, own_first
+from .base import BaseValue, Dependence, Primitive, own_first
 
 
 def _expression(x):
@@ -25,7 +25,7 @@ def _expression(x):
 
 class StopGradient(BaseValue, Primitive):
     kind = "stop_gradient"
-    rule_set, assumes, own_stated = exponents.declare(kind, exponents.stopped(),
+    rule_set, assumes = exponents.declare(kind, exponents.stopped(),
                                             forward_homogeneity="forwardPrim_stopGradient_homogeneous")
     builders = ("stop_gradient",)
 
@@ -34,15 +34,10 @@ class StopGradient(BaseValue, Primitive):
         out = _expression(x)
         return term.Defn(out, lambda xs, w, ctx: xs[0].detach())
 
-    sums = Sums.NONE  # the identity forward, no backward
-
     @staticmethod
     def stop_gradient(graph: Graph, x: Tensor, name: str | None = None) -> Tensor:
         """``x`` itself, through which no gradient flows (torch's ``x.detach()``)."""
         return graph._op(StopGradient.kind, (x,), x.dims, name or f"stop_gradient({x.name})")
-
-    def hidden_after(self, op, hidden):
-        return KEPT                         # the identity forward
 
     def overlap_carry(self, op, i):
         return Carry(Role.SAME)
@@ -53,15 +48,8 @@ class StopGradient(BaseValue, Primitive):
     def own_gains(self, op):
         return own_first()
 
-    def constants(self, op, step):
-        return step.constants[0]
-
     def scalar_function(self, op):
         return ()
-
-    def predict(self, op, xs, ctx):
-        return xs[0]
-
 
     # ----- validation ------------------------------------------------------------------------------------------------
     def conformance_case(self):

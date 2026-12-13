@@ -40,12 +40,33 @@ def reduce (f : String) : Shift → Shift
   | .scaled => if ["mean","max","min","sum"].contains f then .scaled else .unknown
   | _ => .unknown
 
-def step (p : Program) (slot : Nat) (axis : Axis) (vs : Array Shift) (i : Nat) : Shift := Id.run do
+def equalTotals (d : Detail) : Bool := Id.run do
+  let rows :: rest := d.extents | return false
+  let cols := rest.prod
+  if rows == 0 || cols == 0 || rows * cols != d.values.size then return false
+  let total := fun j => ((List.range cols).map fun k => d.values.getD (j * cols + k) 0).sum
+  return (List.range rows).all fun j => total j == total 0
+
+def constantFactors (p : Program) (axis : Axis) : Array Bool := Id.run do
+  let held := fun l => axis.holds (labelOf p.t l).sort
+  let mut vs : Array Bool := #[]
+  for i in [:p.t.nodes.size] do
+    let x := node p.t i
+    let fixed := !(x.labels.any held) || match x with
+      | .co .. => x.operands.all (vs.getD · false)
+      | .table ls rows .. =>
+        (axis == .positions && rows == some 1) || ls.all (fun l => !held l || !varies p i l)
+      | .leaf ls => p.tag i != "param" && ls.all (fun l => !held l || !varies p i l)
+      | _ => false
+    vs := vs.push fixed
+  return vs
+
+def step (p : Program) (slot : Nat) (axis : Axis) (constants : Array Bool) (vs : Array Shift) (i : Nat) : Shift := Id.run do
   let x := node p.t i
   if let some j := p.slot i then return if slot == j then .same else .fixed
   let read := fun j => vs.getD j .unknown
   let held := fun l => axis.holds (labelOf p.t l).sort
-  let independent := fun j => !(node p.t j).labels.any held
+  let independent := fun j => constants.getD j false
   let args := x.operands
   let active := args.filter fun j => read j != .fixed
   if active.isEmpty then return .fixed
@@ -63,27 +84,36 @@ def step (p : Program) (slot : Nat) (axis : Axis) (vs : Array Shift) (i : Nat) :
     if over.all held then return reduce (p.tag i) (read a)
   | .co _ "mul" _ | .ein .. =>
     if let [j] := active then
-      if [.same,.translated].contains (read j) && args.all fun a => a == j || independent a then
-        return .translated
+      if [.same,.translated].contains (read j) then
+        if args.all (fun a => a == j || independent a) then return .translated
+        if let .ein ls [a,b] := x then
+          let d := p.detail.getD a {}
+          if axis == .positions && b == j && d.tag == "literal" && d.extents.length == 2 &&
+              (p.labels a).length == 2 && (p.labels a).all held && equalTotals d then
+            if let [r,k] := p.labels a then
+              if ls.contains r && !ls.contains k && (p.labels b).contains k then return .translated
   | .move _ edges =>
     if let [j] := active then
       if [.same,.translated].contains (read j) then
         for (_,axes,action) in edges do
           match action with
           | .copy => pure ()
-          | .radix _ ys => if (axes ++ ys).any held then return .unknown
+          | .radix _ ys =>
+            if (axes ++ ys).any held && !(axes ++ ys).all held then return .unknown
           | .part l .. => if held l then return .unknown
-          | .roll l .. => if held l && !axes.all held then return .unknown
-          | .affine w _ frames =>
-            if held w && !(axes.all held && frames.all fun f => f.lo == .lit 0 && f.hi == .lit 0) then
-              return .unknown
+          | .roll l .. | .slice l .. | .gather l .. => if held l && !axes.all held then return .unknown
+          | .pick .. => pure ()
+          | .affine w tap frames =>
+            if (held w || tap.any held) && !(axes.all held && frames.all fun f => f.lo == .lit 0 && f.hi == .lit 0)
+            then return .unknown
           | _ => return .unknown
         return .translated
   | _ => pure ()
   return .unknown
 
 def infer (p : Program) (slot : Nat) (axis : Axis) : Shift :=
-  let vs := (List.range p.t.nodes.size).foldl (fun vs i => vs.push (step p slot axis vs i)) #[]
+  let constants := constantFactors p axis
+  let vs := (List.range p.t.nodes.size).foldl (fun vs i => vs.push (step p slot axis constants vs i)) #[]
   vs.getD p.t.root .unknown
 
 end Shift

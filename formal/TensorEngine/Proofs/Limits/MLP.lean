@@ -1,5 +1,6 @@
 /- The infinite-width (Gaussian-process) limit of an MLP at init: one layer step (conditioning on the
    previous layers through the product structure of the weight law) and the induction over depth. -/
+import TensorEngine.Proofs.Limits.EmpiricalMean
 import TensorEngine.Proofs.GaussMoments
 import Mathlib.Analysis.Real.Sqrt
 import Mathlib.MeasureTheory.Integral.Bochner.Basic

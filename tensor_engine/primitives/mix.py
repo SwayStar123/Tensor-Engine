@@ -17,26 +17,18 @@ scale w g.
 """
 from __future__ import annotations
 
-import math
 
 
-from ..defn import term
+from ..defn import rules as exponents, term, weighted
 from ..objectives import CROSS_ENTROPY
-from .. import lineage, provenance, rulelang, rules
+from .. import provenance, rules
 from ..errors import DerivationError
-from ..assumptions import (COEFFICIENT_GRADIENT_INDEPENDENCE, PRODUCT_CHANGE_MOMENTS, VALUES_GRADIENT_INDEPENDENCE,
-                           Coherence, Stated)
-from ..claims import COEFFICIENT_GRADIENT
-from ..exponents import ONE, Mono, mono_max
+from ..assumptions import Coherence, Stated
+from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims, exact_count
-from ..rulelang import (COHERENT_SIZE, DX, G, INIT_COHERENT, K, NOTHING, X, Absent, Attr, Cat, Change, DeviatingAlong,
-                        Deviation, FixedSums, If, Input, Item, Let, OnCopies, Ref, Str, Sub, Sum, SumGains, Under, Var,
-                        activation_gain, aligned_gain, claim, common_part, present, semantics, str_eq)
-from ..rulelang.vocabulary import fixes_sums
 from ..index_maps import FREE, at_least, broadcast_extent, extents
-from .base import (ALL, SCALE, BaseValue, Dependence, OwnGains, Primitive,
-                   attr_axes, backward_sum, derived_factor, gradient_formed, grown_attr_axes,
-                   passes, product_sum)
+from .base import (BaseValue, Dependence, OwnGains, Primitive,
+                   attr_axes, derived_factor, gradient_formed, product_sum)
 from .base import coherent_sum
 
 ORTHOGONAL_TERMS = Stated(
@@ -47,34 +39,6 @@ ORTHOGONAL_TERMS = Stated(
     "rows of one random matrix are orthogonal, others need not be")
 
 
-VALUES, OVER = Input(1), Var("over_size")
-AXIS = "copy_axis"                  # the summed dim, when it is one (`Mix.mix`)
-# the coordinates the weights' gradient sums over: the values' other dims, and the keys for pair values
-REST = Sub(Item("size", "values"), OVER)
-SUMMED = If(Absent(Attr("keys")), REST, Sum(REST, Attr("keys")))
-# a sum of n terms, changes aligned with what they mix (activation_alignment), times the multiplier
-GAIN = Sum(activation_gain(OVER), K)
-# the product's change (claims.MUL_DELTA), summed; its part through the values' change alone
-CHANGE = Sum(present("MUL_DELTA", a=X, da=DX, b=VALUES, db=Change(1)), Ref("gain"))
-VALUES_CHANGE = Sum(present("MUL_DELTA", a=X, b=VALUES, db=Change(1)), Ref("gain"))
-
-
-def annihilated(seen):
-    """The change when the weights' sums over the summed dim stay fixed and the values are copies along it: the weights'
-    change acts on the values' deviation ``seen`` only (claims.FIXED_SUM_ANNIHILATION)."""
-    return Cat(VALUES_CHANGE, Sum(present("FIXED_SUM_ANNIHILATION", change=DX, deviation=seen), Ref("gain")))
-
-
-def _laid_out(op, step):
-    """The weights' and values' nonzero masks laid out as `mix_values` multiplies them, and the summed axes."""
-    pairs, order = op.attrs.get("keys") is not None, op.attrs.get("values_order")
-    n_over, n_targets = len(op.attrs["over"]), len(op.attrs["targets"])
-    w = step.nonzero(0).unsqueeze(2) if pairs else step.nonzero(0)
-    x = step.nonzero(1) if order is None else step.nonzero(1).permute(order)
-    lead = w.dim() - n_targets - n_over
-    laid_w = w.reshape(*w.shape, *[1] * (x.dim() - lead - n_over))
-    laid_x = x.reshape(*x.shape[:lead + n_over], *[1] * n_targets, *x.shape[lead + n_over:])
-    return laid_w, laid_x, tuple(range(lead, lead + n_over))
 
 
 def mix_values(w, x, n_over: int, factor: float = 1.0, pairs: bool = False, n_targets: int = 0):
@@ -100,48 +64,12 @@ def mix(weights, values):
 
 class Mix(BaseValue, Primitive):
     kind = "mix"
-    assumes = (PRODUCT_CHANGE_MOMENTS,)
     output_factor = True
 
-    def own_stated(self, op, assumptions=None):
-        return super().own_stated(op, assumptions) + ((ORTHOGONAL_TERMS,) * (not coherent_sum(op, assumptions, OVER)))
-
-    rule_set = rulelang.RuleSet(
-        "mix",
-        # coherent at init along some summed dims (weights and values share a random source or correlate along them,
-        # `provenance`): a law-of-large-numbers sum over those (claims.WEIGHTED_SUM_COHERENT) of CLT sums over the rest;
-        # otherwise orthogonal terms, CLT (claims.WEIGHTED_SUM_ORTHOGONAL)
-        forward=If(INIT_COHERENT,
-                   Sum(claim("WEIGHTED_SUM_COHERENT", size=COHERENT_SIZE, weight=X, x=VALUES, factor=K),
-                       SumGains(Sub(OVER, COHERENT_SIZE), "independent")),
-                   claim("WEIGHTED_SUM_ORTHOGONAL", size=OVER, weight=X, x=VALUES, factor=K)),
-        # weights whose sums over the summed dim stay fixed (`Primitive.fixed_sums`) change the read of values that are
-        # copies along it through their deviation only: the one propagated along that axis in its deviation channel,
-        # the context's in the others (another axis' deviation channel, or values off the copy flow: the values)
-        delta=Let("gain", GAIN, If(FixedSums(0, AXIS),
-                                   If(str_eq(Str("channel"), "deviation"),
-                                      If(DeviatingAlong(AXIS), annihilated(Change(1)), CHANGE),
-                                      If(OnCopies(1, AXIS), annihilated(Deviation(1, AXIS, NOTHING)), CHANGE)),
-                                   CHANGE)),
-        # weights: dw_i = s sum_r g_r x_ir over the values' other coordinates (and the keys for pair values):
-        # claims.COEFFICIENT_GRADIENT, aligned in training, CLT at init (formula: claims.WEIGHTED_SUM_VJP); values:
-        # dx_ir = s w_ik g_kr, exactly (claims.WEIGHTED_SUM_VJP), summed over the targets k: aligned in training,
-        # independent terms at init
-        backward=(Under((COEFFICIENT_GRADIENT_INDEPENDENCE,),
-                        claim("COEFFICIENT_GRADIENT", grad=G, count=SUMMED,
-                              mean=Sum(VALUES, common_part(SUMMED, Str("gradient_coherence"))), noise=VALUES, factor=K),
-                        SUMMED),
-                  Under((VALUES_GRADIENT_INDEPENDENCE,), Sum(claim("WEIGHTED_SUM_VJP", grad=G, weight=X, factor=K),
-                                                             aligned_gain(Var("targets_size"), Str("gradient_coherence"))),
-                        Var("targets_size"))))
+    rule_set, assumes = exponents.declare(kind, exponents.summary(weighted.mixture, 2))
     claims = rule_set.claims()
 
     builders = ("mix",)
-
-    def pair_inputs(self, op):
-        if op.attrs.get("keys") is None:
-            return super().pair_inputs(op)
-        return (1,)
 
     def pair_pullback_inputs(self, op):
         if op.attrs.get("keys") is None:
@@ -153,15 +81,16 @@ class Mix(BaseValue, Primitive):
         """sum_i w_i x_i over the summed dims (`product_sum`; orthogonal terms at init unless provenance finds them
         coherent); backward, the weights' sum_r g_r x_r over the values' other coordinates (and the keys) and the
         values' sum_k w_ik g_k over the targets, if any (`backward_sum`)."""
-        w, x = op.inputs
-        term = derived_factor(op, d) + d.trained(w.name) + d.trained(x.name)
-        assumes = () if coherent_sum(op, d.assumptions, OVER) else (ORTHOGONAL_TERMS,)
-        sums = (product_sum("forward", term, op, d, assumes),)
-        if gradient_formed(op, d, 0):
-            sums += (backward_sum("weights gradient", semantics.quantity(SUMMED, op), d),)
-        if op.attrs["targets"] and gradient_formed(op, d, 1):
-            sums += (backward_sum("values gradient", semantics.quantity(Var("targets_size"), op), d),)
-        return sums
+        from ..defn import accumulate, structure
+        from .base import backward_sums
+        defn = self.defn(op)
+        forward, backward = accumulate.sites(self, op, d, defn, gradient_formed)
+        (_, site), = forward
+        edge, = structure.coefficients(self, op, defn)
+        scale = derived_factor(op, d) + sum((d.trained(x.name) for x in op.inputs), ONE)
+        assumes = () if coherent_sum(op, d.assumptions, weighted.OVER) else (ORTHOGONAL_TERMS,)
+        roles = {i: edge.role(i, False) for i in (edge.value, edge.weight)}
+        return (product_sum(site, scale, op, d, assumes), *backward_sums(op, d, backward, roles))
 
     @staticmethod
     def mix(graph: Graph, weights: Tensor, values: Tensor, over: Dim | tuple[Dim, ...], name: str,
@@ -198,62 +127,7 @@ class Mix(BaseValue, Primitive):
                          targets=targets, factor=scale, free_axes=free_axes, keys=keys, slots=("weights", "values"),
                          **copies, **pair_map)
 
-    def invariance(self, op, out, copies):
-        """sum_i w_ik x_i of values that are identical along the summed dims is (sum_i w_ik) x: a change of the weights
-        rescales the output (one sum, without targets), so read up to a rescaling the weights do not matter; with
-        weights whose sums over the summed dim stay fixed (`Primitive.fixed_sums`) the output does not depend on them."""
-        identical = set(range(len(op.attrs["over"]))) <= copies[1]          # the values: (*over, *rest)
-        null = identical and (fixes_sums(op, 0, AXIS) or (SCALE in out and not op.attrs["targets"]))
-        return [ALL if null else passes(out), passes(out)]
-
-    def unattained_inputs(self, op, claim, graph):
-        """None for claims.COEFFICIENT_GRADIENT: for values that are not copies, the weights' gradient's mean term is
-        the aligned (LLN) training reading that `COEFFICIENT_GRADIENT_INDEPENDENCE` states (independent terms at init),
-        a stated assumption, not an unattained bound."""
-        return frozenset() if claim.name == COEFFICIENT_GRADIENT.name else super().unattained_inputs(op, claim, graph)
-
     # ----- theory --------------------------------------------------------------------------------------------------
-    def copy_backward(self, op, xs, g, p, factor, a, numeric_scales, sym):
-        """The weights' gradient <g_k, x_i> centered along a copy axis: where the axis is summed (i) its source-centered
-        part <g_k, x_i - mean x> is first order in the values' deviation; where it is only a target (k) it is the output
-        gradient's centered part (claims.COEFFICIENT_GRADIENT on them). Values that are copies along the summed dims
-        make a read sum_i w_i x_mean + sum_i w_i dev_i: a change of its weights moves it along itself (a rescaling) and
-        through the deviation, so a read the loss sees only up to a rescaling (`SCALE` among the output's invariances, a
-        normalisation's input) gives the weights only that centered part (zero for exact copies). The values' gradient
-        s sum_k w_ik g_k deviates as the weights do (no producer fixes the sums over the targets) and passes the
-        gradient's centered part."""
-        from .. import copies
-        grads = rules.backward(op, xs, g, p, factor, a)
-        cen = copies.centered(self, op, xs, grads, p, factor, a, sym)
-        over = {d.name for d in op.attrs["over"]}
-        targets = {d.name for d in op.attrs["targets"]}
-        count = semantics.quantity(SUMMED, op)
-        common = rules.gradient_common(count, a)       # backward's reading of the same gradient, under its regime
-        for axis in sym.axes[0]:
-            grad, dev = (g, sym.devs[1].get(axis)) if axis in over else (sym.centered.get(axis), xs[1])
-            cen[0][axis] = None if grad is None or dev is None else mono_max(
-                COEFFICIENT_GRADIENT.exponent(grad=grad, count=count, mean=dev + common, noise=dev, factor=factor))
-        if not targets and over <= sym.axes[1] and SCALE in sym.invariance:
-            found = [cen[0][axis] for axis in over if cen[0][axis] is not None]
-            grads[0] = mono_max(found) if found else None
-        for axis in over & sym.axes[1]:
-            # sum_k w_ik g_k: the weights' deviation on the gradient's mean and the gradient's centered part
-            dev = sym.devs[0].get(axis)
-            part = sym.centered.get(axis) if axis in targets else None
-            terms = ([] if dev is None else [grads[1] + dev - xs[0]]) + (
-                [] if part is None else [rules.backward(op, xs, part, p, factor, a)[1]])
-            cen[1][axis] = mono_max(terms) if terms else None
-        return grads, cen
-
-    def upstream_stated(self, op, d, optimizer):
-        # what `copy_backward`'s read "seen only up to a rescaling" rests on (a floored norm's)
-        from ..onset import invariances
-        found = provenance.cached(("invariances",), d.graph, lambda: invariances(d.graph))
-        scaled = not op.attrs.get("targets") and SCALE in found.kinds[op.output.name]
-        return tuple(found.relies[op.output.name]) if scaled else ()
-
-    def carried(self, op):
-        return op.inputs[1:]                # the values' other coordinates
 
     def dependence(self, op):
         # `predict`'s orthogonal terms, each of independent weight and value
@@ -265,47 +139,6 @@ class Mix(BaseValue, Primitive):
                         "its weights' sum is not derived")
 
     # ----- parities and coherence --------------------------------------------------------------------------------
-    def init_parity(self, op, xs, sweep):
-        out = super().init_parity(op, xs, sweep)                  # each term's parity
-        axes = [grown_attr_axes(self, op, i, "over") for i in (0, 1)]     # linked pairwise (`axis_links`)
-        if axes[0]:
-            w, v = op.inputs
-            grown = tuple(w.dims[k] for k in axes[0])
-            pw, pv = (provenance.summed_parity(x, sweep.out) for x in xs)
-            # per axis, CLT where the product is odd under a source each term shares with boundedly few others
-            # (`provenance.product_coherence`), the sides laid out together as (*over, *targets, *rest)
-            n_over, n_targets = len(op.attrs["over"]), len(op.attrs["targets"])
-            n_rest = len(v.dims) - n_over
-            laid = [lineage.copied(sweep.out.lineage[w.name], (*range(n_over + n_targets), *(None,) * n_rest)),
-                    lineage.copied(sweep.out.lineage[v.name],
-                                   (*range(n_over), *(None,) * n_targets, *range(n_over, n_over + n_rest)))]
-            along, shared, _, thin = provenance.product_coherence(op.inputs, laid, (pw, pv),
-                                                                  list(zip(grown, axes[0])), sweep.out)
-            # sides sharing no source but through a norm are independent given it: terms differing along an axis have
-            # E[w_i w_j] E[x_i x_j], zero unless each side reads one entry at both or may have a mean
-            reads = [lineage.unnormed(sweep.out.lineage[t.name]).keys() for t in op.inputs]
-            if provenance.odd_product(pw, pv) and not reads[0] & reads[1]:
-                repeated = [provenance.repeated_axes(sweep.out.lineage[t.name], t, ks)
-                            for t, ks in zip(op.inputs, axes)]
-                mean = [not provenance.zero_mean(t.name, sweep.out) for t in op.inputs]
-                meets = [all(r[j] or m for r, m in zip(repeated, mean)) for j in range(len(grown))]
-                along, thin = (tuple(on and ok for on, ok in zip(flags, meets)) for flags in (along, thin))
-                shared = tuple(frozenset().union(*parts) for parts in zip(*repeated))
-            coherent, diluted = (tuple(d for d, on in zip(grown, flags) if on) for flags in (along, thin))
-            read = sorted(set().union(*(s for s, on in zip(shared, along) if on)))
-            if read:
-                names = ", ".join(dict.fromkeys(d.name for d in coherent))
-                reason = f"terms read {', '.join(read)} at several coordinates" + f" along {names}" * (
-                    coherent != grown)
-            elif coherent:
-                reason = provenance.coherent_reason("weights and values", *xs, sweep.out.pretrained)
-            else:
-                reason = "odd under " + ", ".join(provenance.odd_sources(pw, pv))
-            sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, grown, coherent, coherent,
-                                                                 reason, diluted=diluted))
-            out = provenance.own_mixed(out)
-        return out
-
     def change_coherence(self, op, trained, assumptions, zero):
         if not provenance.grows(op.attrs["over"]):
             return None
@@ -314,11 +147,6 @@ class Mix(BaseValue, Primitive):
         reason = "dw ~ sum_r g_r x_r, dx ~ w g" if derived == Coherence.ALIGNED else "operands not trained"
         return provenance.ChangeCoherence(op.output.name, "activation_alignment", derived,
                                           rules.activation_alignment(op, assumptions), reason)
-
-    def constants(self, op, step):
-        from .dependence import zero_unless
-        w, x, axes = _laid_out(op, step)
-        return zero_unless((w & x).any(axes), step.out_shape)
 
     def defn(self, op):
         """Per query, contract weights and values over their shared features, keeping targets or pairs."""
@@ -345,13 +173,6 @@ class Mix(BaseValue, Primitive):
             x = xs[1] if order is None else xs[1].permute(order)
             return mix_values(xs[0], x, len(over), ctx.factor(op), pairs=bool(key), n_targets=len(targets))
         return term.Defn(term.co("mul", y, term.Fac()), execute)
-
-    def predict(self, op, xs, ctx):
-        """Orthogonal terms (CLT): sqrt(n) w x; correlations across positions multiply. Terms that share a source
-        (streams that are copies) add coherently, up to sqrt(n) more."""
-        (rw, pw), (rx, px) = xs
-        return rw * rx * math.sqrt(ctx.numel(op.attrs["over"])) * ctx.factor(op), pw * px
-
 
     # ----- the torch frontend --------------------------------------------------------------------------------------
     def traced(self):

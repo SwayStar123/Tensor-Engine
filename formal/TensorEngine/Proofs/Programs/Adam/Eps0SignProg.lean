@@ -7,7 +7,6 @@
    hence absolutely continuous (`GenX.NonSmooth.zG_noAtom`); f*_0 = E[v*_0 act(h2*_0)] = 0 (odd in v*_0), so
    ℓ'(f*_0) = ℓ'(0) ≠ 0. -/
 import TensorEngine.Proofs.Programs.Adam.Eps0SignDefs
-import TensorEngine.Proofs.Programs.OddGauss
 
 open MeasureTheory Finset
 

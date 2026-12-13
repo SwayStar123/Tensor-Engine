@@ -32,6 +32,7 @@ from tensor_engine.primitives.score_bias import conformance_graph as score_bias_
 from tensor_engine.primitives.route import BALANCED_EXPOSURE, SPREAD_ROUTING, UNCORRELATED_MEMBERS, moe_block
 from tensor_engine.primitives.shortconv import TAP_INDEPENDENCE, conformance_graph as shortconv_graph
 from tests import bands
+from tests.defn_corpus import copied_sum
 from tests.cached import cache, copied
 
 pytestmark = pytest.mark.torch_threads(1)    # small matrices: intra-op threads only add contention
@@ -553,18 +554,32 @@ def declared(setup: str, name: str, what: str) -> Accumulation:
 
 # label -> the offset of a slope off its exponent beyond the seed-set band, measured on held-out seed sets SETS ..
 # 2 SETS - 1 (`_gated(case, SETS)`): `tests/known_misses.py`
+@cache
+def _sum_kinds():
+    from tests.defn_corpus import corpus, graph
+    found = {}
+    for make, _, _ in corpus(PRIMITIVES).values():
+        for op in graph(make).ops:
+            status = of(op).sums(op)
+            assert isinstance(status, (Sums, str)), op.output.name
+            found.setdefault(status, {})[op.kind] = op
+    return found
+
+
 def test_every_primitive_states_its_sums():
-    """Every primitive states its sums: the ones not declared yet (a str: it raises), ``Sums.NONE`` (the base rule
-    returns none), or ``Sums.DECLARED`` (its own `sum_rule`, with numerical conformance cases or hand-derived
-    declarations, `HAND`). Every sum the setups' graphs declare is one of those."""
-    undeclared = {kind for kind, p in PRIMITIVES.items() if isinstance(p.sums, str)}
-    sum_free = {kind for kind, p in PRIMITIVES.items() if p.sums is Sums.NONE}
-    declaring = {kind for kind, p in PRIMITIVES.items() if p.sums is Sums.DECLARED}
+    """Cover every kind with actual terms, including the transposes of forward sum-free operations."""
+    found = _sum_kinds()
+    undeclared = {k for s, ops in found.items() if isinstance(s, str) for k in ops}
+    sum_free = set(found[Sums.NONE])
+    declaring = set(found[Sums.DECLARED])
     assert undeclared | sum_free | declaring == set(PRIMITIVES)
-    for kind in undeclared:
-        with pytest.raises(UndeclaredSums, match="not declared"):
-            PRIMITIVES[kind].accumulations(None, None)
-    assert all(PRIMITIVES[kind].accumulations(None, None) == () for kind in sum_free)
+    for status, ops in found.items():
+        for op in ops.values():
+            if isinstance(status, str):
+                with pytest.raises(UndeclaredSums, match="not declared"):
+                    of(op).accumulations(op, None)
+            if status is Sums.NONE:
+                assert of(op).accumulations(op, None) == ()
     assert all(type(PRIMITIVES[kind]).sum_rule is not Primitive.sum_rule
                or type(PRIMITIVES[kind]).defn is not Primitive.defn for kind in declaring)
     assert declaring == {kind for kind, *_ in CASES} | {kind for kind, *_ in HAND.values()}
@@ -578,10 +593,13 @@ def test_every_primitive_states_its_sums():
     assert undeclared == {"sinkhorn"}
     assert {"spatial_pool", "unfold"} <= sum_free         # a fixed window, no scaling axis
     with pytest.raises(TypeError, match="states no `Sums`"):       # an engine bug, not undeclared sums
-        type("Bare", (Primitive,), {"kind": "bare", "sums": None})().accumulations(None, None)
+        type("Bare", (Primitive,), {"kind": "bare"})().accumulations(None, None)
 
     class Declaring(Primitive):
-        kind, sums = "declaring", Sums.DECLARED
+        kind = "declaring"
+
+        def sums(self, op):
+            return Sums.DECLARED
     with pytest.raises(TypeError, match="no sum rule"):
         Declaring().accumulations(None, None)
 
@@ -614,22 +632,22 @@ def test_every_forward_accumulation_is_a_declared_forward_sum():
     transition is certified). Stream markers execute no sum;
     Sinkhorn, its precision sums undeclared, declares its normalisations; the scan declares its fixed prefix sum.
     Undeclared sums raise."""
-    declaring = {kind for kind, p in PRIMITIVES.items() if p.sums is Sums.DECLARED}
+    declaring = set(_sum_kinds()[Sums.DECLARED])
     overriding = {kind for kind, p in PRIMITIVES.items() if type(p).forward_sums is not Primitive.forward_sums}
     termed = {kind for kind, p in PRIMITIVES.items() if type(p).defn is not Primitive.defn}
     assert termed == PRIMITIVES.keys() and not declaring & overriding
-    assert overriding == {kind for kind, p in PRIMITIVES.items() if isinstance(p.sums, str)}
+    assert overriding == {k for s, ops in _sum_kinds().items() if isinstance(s, str) for k in ops}
     graphs = [_setup(name)[:2] for name in SETUPS] + [
         (g, _derived(g, scale)) for g, scale in ((graph(), scale) for _, graph, _, scale, _ in HAND.values())]
     checked, horizons = set(), set()
     for graph, d in graphs:
         for op in graph.ops:
-            if isinstance(of(op).sums, str):
+            if isinstance(of(op).sums(op), str):
                 continue
             declared, forward = of(op).forward_sums(op), [s for s in of(op).accumulations(op, d) if s.forward]
             names = [s.what for s in declared]
             assert len(names) == len(set(names)) and len(forward) == len({s.what for s in forward}), op.output.name
-            if of(op).sums is Sums.NONE:
+            if of(op).sums(op) is Sums.NONE:
                 assert forward == [] and all((s.what, s.length) == ("prefix", ONE) for s in declared), (op.output.name, names)
                 continue
             lengths = {s.what: s.length for s in declared}
@@ -658,6 +676,8 @@ N = Mono.of(experts=1, granularity=1)
 TR, STRUCTURAL = (TRAINED_GAIN_READING,), ()
 NORMALISED = (UNCORRELATED_WRITES, NORMALIZED_STREAM_TRANSPORT)
 HAND = {
+    "peer sum": ("add", lambda: copied_sum(T, uses=T), "sum", "training", [
+        ("broadcast gradient of input 1", T, T, TR)]),
     "mix": ("mix", mixed, "mix", "training", [
         ("forward", W, W, (ORTHOGONAL_TERMS,) + TR), ("weights gradient", ONE, ONE, TR),
         ("values gradient", ONE, ONE, TR)]),
@@ -722,6 +742,7 @@ def test_declared_sums_by_hand(case):
     """Each declared sum's K, gain and the assumptions it rests on, derived by hand (exponents; `rules.sum_gains`:
     K / 2 independent, K aligned; a forward product sum's gain is the output's trained scale over a term's):
 
+    * peer sum: the alias contributes to every position; its pullback adds all T cotangents, aligned in training.
     * mix: sum_i w_i x_i over n (grows): the trained output n^(1/2) w x over a term w x gives n (its init reading,
       orthogonal terms from different random maps, is K / 2); the weights' gradient sums g x over the values' rest m
       (fixed), the values' gradient sum_k w_ik g_k over the k targets (fixed).
@@ -733,9 +754,9 @@ def test_declared_sums_by_hand(case):
       (claims.ROUTE_WEIGHTS_SPLIT, D^-1/2 with D fixed) are each k x k^-1, so over a term of 1/k the gain is k; the
       score gradient's sum over the fixed d_model is 1.
     * feature_softmax (the router's softmax over the N experts): the denominator, N positive exponentials (K); its
-      backward sum_e p_e g_e over them (K in training, K / 2 at init), as softmax's (`softmax_sums`).
+      backward sum_e p_e g_e over them (K in training, K / 2 at init), as for a softmax over keys.
     * score_bias (a fixed (bucket, head) table read at fixed (query, key) pairs): its rows' gradient sums the batch
-      and a fixed count of pairs, independent: B^(1/2), as `Bias.sum_rule`.
+      and a fixed count of pairs, independent: B^(1/2), as for an additive bias.
     * sink_softmax: the denominator, positive exponentials over T causal keys (K); sum_k p_k g_k over them (K in
       training); the sink's gradient over its B T uses, every position independent (P_eff = T): (B T)^(1/2).
     * shortconv: 4 fixed taps, so the window and its transpose are fixed sums (K = gain = 1); the taps' gradient over

@@ -1,4 +1,5 @@
 /- The normalized squared norm of a Gaussian readout column converges to one. -/
+import TensorEngine.Proofs.Limits.MLP
 import TensorEngine.Proofs.NetLaw.Lemmas
 
 open MeasureTheory ProbabilityTheory Filter Topology

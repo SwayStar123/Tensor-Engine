@@ -72,7 +72,7 @@ _custom: dict[Callable, Binding] = {}
 
 
 def register_definition(target: Callable, factory: Callable) -> Callable:
-    """Trace a Python function or exact, stateless nn.Module class as a labelled definition.
+    """Trace a module-level Python function or exact, stateless nn.Module class as a labelled definition.
 
     The factory takes the function's arguments (forward arguments without self for a module), with
     tensor operands replaced by Input terms. Return a Defn without a kernel. The registration is
@@ -97,6 +97,10 @@ def register_definition(target: Callable, factory: Callable) -> Callable:
         if _custom.get(target) is row:
             del _custom[target]
     return remove
+
+
+def registered_functions():
+    return tuple(fn for fn in _custom if inspect.isfunction(fn))
 
 
 def leaves():

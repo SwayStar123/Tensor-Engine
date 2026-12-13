@@ -12,7 +12,7 @@ from ..overlap import Carry, Role
 from ..defn import rules as exponents
 from ..defn import term
 from .base import (POSITIVE, BaseValue,
-                   ConditionalMean, Dependence, Primitive, Sums, bounded, data_premises, entry_floor, entry_tail, subgaussian, NONPOSITIVE, entry_ceiling)
+                   ConditionalMean, Dependence, Primitive, bounded, data_premises, entry_floor, entry_tail, subgaussian, NONPOSITIVE, entry_ceiling)
 
 BOUNDED_RANGE, NONPOSITIVE_RANGE, SUBGAUSSIAN_LAW = "bounded", "nonpositive", "subgaussian"    # `input_regime`
 FLOORED = "floored"         # a floored activation's input (`Activation.floored`)
@@ -176,7 +176,7 @@ def _registered() -> tuple:
 
 class Act(BaseValue, ConditionalMean, Primitive):
     kind = "act"
-    _, assumes, own_stated = _registered()
+    _, assumes = _registered()
     def defn(self, op):
         def execute(xs, w, ctx):
             from .. import torch_ops
@@ -194,7 +194,6 @@ class Act(BaseValue, ConditionalMean, Primitive):
 
     builders = ("act",)
 
-    sums = Sums.NONE  # elementwise
 
     @staticmethod
     def act(graph: Graph, x: Tensor, fn: str, name: str | None = None, **params) -> Tensor:
@@ -236,12 +235,4 @@ class Act(BaseValue, ConditionalMean, Primitive):
         # a function of its one input at each coordinate (the input's law: the activation rules' Gaussian reading)
         return Dependence()
 
-    def flat_at(self, op, values, graph):
-        # phi'(c) == 0 exactly and as executed in every dtype
-        c, act = values[0], ACTIVATIONS[executed(op)]
-        return [c is not None and all(act.derivative_vanishes(x, dtype) for x, dtype in c.points())], False
-
     # ----- execution -----------------------------------------------------------------------------------------------
-    def constants(self, op, step):
-        c = step.constants[0]
-        return self.run(op, [c.nan_to_num(0.0)], None, step.ctx).where(c.isfinite(), float("nan"))

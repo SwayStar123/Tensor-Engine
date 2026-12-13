@@ -100,7 +100,7 @@ relative scaling laws; tune the remaining O(1) base constants on a small model, 
 
 Only names in `tensor_engine.__all__` are public API; every other module is internal (importable by path for the
 repository's tests, tools and experiments, with no stability promise). Every python block of this section runs
-as a test (`tests/test_library_api.py`, fast tier).
+as a test (`tests/test_library_api.py`).
 
 ### Quickstart
 
@@ -144,7 +144,7 @@ for _ in range(100):
     optimizer.step()
 ```
 
-For a pure Python function or a stateless module class, register a labelled definition before tracing.
+For a pure module-level Python function or a stateless module class, register a labelled definition before tracing.
 For example, with `from tensor_engine import register_definition, term as t`, use
 `remove = register_definition(MyGate, lambda x: t.Defn(t.co("sigmoid", x)))` for a sigmoid gate.
 The factory takes the forward arguments without `self`, with tensors replaced by labelled inputs.

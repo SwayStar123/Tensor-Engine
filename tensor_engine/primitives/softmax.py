@@ -9,24 +9,22 @@ from typing import Literal, get_args
 
 import numpy as np
 
-from .. import rules, softmax_moments
-from ..assumptions import Coherence, Stated
-from ..claims import KEY_POSITION_NULL
+from .. import softmax_moments
+from ..assumptions import Stated
 from ..errors import DerivationError
-from ..exponents import ONE, Mono, is_mono, mono_min
+from ..exponents import Mono, is_mono, mono_min
 from ..defn import rules as exponents, term
 from ..graph import Graph, Tensor, exact_count
 from ..overlap import Carry, Role
 from ..rulelang import Attr, Need
-from .base import (KEPT, MASKED, ZERO, Accumulation, Dependence, PairCounts,
-                   Primitive, UnsupportedFirstStepError, backward_sum, contracted_pairs, count_attrs, forward_accumulation, key_position_count,
-                   gradient_formed, passes, visible_counts, visible_keys)
+from .base import (KEPT, MASKED, ZERO, Dependence, PairCounts,
+                   Primitive, UnsupportedFirstStepError, contracted_pairs, count_attrs, key_position_count,
+                   visible_counts, visible_keys)
 from ..softmax_moments import KEY, expect, mobius, set_partitions
 from .keymask import Visibility
 
 Mask = Literal["causal", "none"]      # which keys a query sees (`Graph.softmax`)
 MASKS = get_args(Mask)
-_SHIFT_FACTS = {"causal": "causal_softmax_shift_invariant", "none": "softmax_shift_invariant"}  # KEY_POSITION_NULL's
 VISIBLE = Need(Attr("keys"), "attrs[keys]")              # the keys each query sees
 ATTENDING = Need(Attr("queries"), "attrs[queries]")      # the queries that see each key
 
@@ -101,11 +99,8 @@ class Softmax(Primitive):
     def overlap_carry(self, op, i):
         return Carry(Role.ROWS) if plain_rows(op.inputs[0]) else None     # its own mask's rows, not masked upstream
 
-    rule_set, assumes, own_stated = exponents.declare(kind, exponents.probabilities(term.KEY))
+    rule_set, assumes = exponents.declare(kind, exponents.probabilities(term.KEY))
     claims = rule_set.claims() + ("KEY_POSITION_NULL",)       # its invariance reads the shift facts
-
-    def sum_rule(self, op, d):
-        return softmax_sums(op, d, gradient_formed(op, d, 0))
 
     def dependence(self, op):
         return Dependence()     # scores' rows read as independent: covered by its stated assumption
@@ -113,24 +108,6 @@ class Softmax(Primitive):
     def logits(self, op):
         return op.inputs[0]
 
-    def invariance(self, op, out, copies):
-        # softmax(s + c) = softmax(s) for any c constant along the keys (claims.KEY_POSITION_NULL, per mask; a mask
-        # without a proved fact gets none)
-        shifts = _SHIFT_FACTS.get(_mask(op)) in KEY_POSITION_NULL.facts
-        return super().invariance(op, out, copies) if shifts else [passes(out)]
-
-    def constants(self, op, step):
-        import torch
-
-        from .dependence import softmax_constants
-        out = softmax_constants(readable(_mask(op), step.constants[0]), 2)
-        return out.where(torch.as_tensor(self.divisor_nonzero(op, [False], step)), float("nan"))
-
-    def predict(self, op, xs, ctx):
-        # the score RMS and the visibility (the key restriction its input's producer noted, else its mask), for the attend
-        # that reads these probabilities
-        ctx.notes[op.output] = (xs[0][0], row_visibility(op, ctx))
-        return float("nan"), 0.0            # probabilities: not a unit-scale tensor
 
 
 def row_weights(op, sink=None):
@@ -147,13 +124,6 @@ def row_weights(op, sink=None):
 def _mask(op) -> str:
     return op.attrs["mask"]
 
-
-def softmax_sums(op, d, backward: bool) -> tuple[Accumulation, ...]:
-    """A softmax's normaliser, a sum of positive exponentials over its declared entries (aligned), and, when its
-    backward runs, sum_k p_k g_k over them (`backward_sum`)."""
-    keys = forward_accumulation(op, "denominator", ONE).length
-    sums = (forward_accumulation(op, "denominator", rules.aligned_gain(keys, Coherence.ALIGNED)),)
-    return sums + ((backward_sum("weighted gradient", keys, d),) if backward else ())
 
 
 def _declared_key_extent(op):
@@ -212,7 +182,7 @@ def row_visibility(op, ctx) -> Visibility:
 
 
 def noted_visibility(t: Tensor, ctx) -> Visibility | None:
-    """The key visibility noted (`Keymask.predict`, `Concat.predict`) where ``t``'s masked logits come from, through
+    """The key visibility noted where ``t``'s masked logits come from, through
     ops that keep them (`Primitive.hidden_after`); None for plain rows, where none was noted, or where the restriction
     is underived."""
     from . import of
@@ -597,17 +567,3 @@ def visible_rows(mask: Visibility, queries: int, keys: int) -> np.ndarray:
 
 def _empty_rows(visible: np.ndarray) -> np.ndarray:
     return np.flatnonzero(~visible.any(axis=1))
-
-
-def readable(mask: str, constants):
-    """The scores (batch, queries, keys, *lead) a softmax row reads (not -inf), from the scores' structural
-    ``constants``, under the causal mask (key <= query) or none."""
-    import torch
-    if mask not in MASKS:
-        raise ValueError(f"unknown softmax mask {mask!r}")
-    finite = constants != float("-inf")
-    if mask == "none":
-        return finite
-    queries, keys = constants.shape[1:3]
-    causal = torch.ones(queries, keys, dtype=torch.bool).tril()
-    return finite & causal.reshape(1, queries, keys, *[1] * (finite.dim() - 3))

@@ -4,21 +4,19 @@ from __future__ import annotations
 import math
 from dataclasses import replace
 from fractions import Fraction
-from functools import reduce
 
 
 from .. import certified, lineage, measurable, provenance, rules
 from ..assumptions import (ALIGNED_MEMBERS, RANDOM_FORWARD_INDEPENDENCE,
                            TRAINED_GAIN_READING, VANISHING_Z_DOT)
-from ..crossover import BaseCount
 from ..exponents import ONE, Mono, mono_max
 from ..graph import Dim, Graph, Tensor, as_dims, total_size
-from ..param_geometry import (LOOKUP_ENCODINGS, UNRECORDED, LookupLaw, is_lookup_input, lookup_ids, member_share,
-                              op_share, routed_share, sequence_uses, use_terms)
+from ..param_geometry import (LOOKUP_ENCODINGS, LookupLaw, is_lookup_input, lookup_ids, sequence_uses)
 from ..overlap import Carry, Role
 from ..rulelang import semantics
 from ..defn import matrix, term
 from ..defn import rules as exponents
+from .base import term_for
 from .base import (Accumulation, BaseValue, Dependence,
                    InitRows, Primitive, declared_positions, derived_factor,
                    linked_slots, use_positions, weight_gradient)
@@ -29,42 +27,6 @@ from ..errors import DerivationError, UnlinkedAxes, UnsupportedMeasurementError
 def read_fans(op) -> tuple:
     """(fan_in, fan_out) a use reads: `FAN_IN`, `FAN_OUT`."""
     return semantics.quantity(matrix.FAN_IN, op), semantics.quantity(matrix.FAN_OUT, op)
-
-
-def _names(dims) -> str:
-    return " x ".join(d.name for d in dims)
-
-
-def _base_size(dims) -> int | None:
-    sizes = [d.base_size for d in dims]
-    return None if None in sizes else math.prod(sizes)
-
-
-def fan_counts(op, graph, summed, other, selects):
-    """Update fans and rank caps for a matrix read, per member of a stack."""
-    fan_in = ONE if selects else total_size(summed)
-    fan_out = total_size(other)
-    fans = (1 if selects else _base_size(summed), _base_size(other))
-    over = op.attrs.get("support_over")
-    uses = (op.attrs.get("uses", ONE), graph.base_uses.get(op.output.name))
-    # a routed member's terms are its k / N share of the uses (the rank reading's, `calculus.read_rank`); an
-    # unrecorded share leaves its base unknown
-    terms, expected = use_terms(*uses, member_share(op)) or (uses[0], None)
-    counts = [BaseCount("fan_in", "a one-hot lookup's fan-in" if selects else f"fan-in {_names(summed)}", fan_in,
-                        fans[0]),
-              BaseCount("fan_out", f"fan-out {_names(other)}", fan_out, fans[1]),
-              # P_eff, at most the uses per step (a routed member's claim takes all of them as its argument and
-              # applies the share itself), and the cap on a flat update's rank, at most the use's terms per step
-              BaseCount("positions", f"{op.output.name}'s uses per step (batch x positions)", *uses, bound=True),
-              BaseCount("cap", f"{op.output.name}'s outer-product terms per step", terms, expected, bound=True),
-              BaseCount("rank", f"min(fan-in, fan-out) of {op.output.name}", fan_in.min(fan_out),
-                        None if None in fans else min(fans))]
-    if over is not None:        # a routed member: k of the N members of its group (`route.refresh_routed_support`)
-        top = None if over.base_size is None or op_share(op) == UNRECORDED else routed_share(
-            over.base_size, op.attrs["exposure_constant"], f"members selected of {over.name}")
-        counts += [BaseCount("members", f"members of {over.name}", over.size, over.base_size),
-                   BaseCount("top", f"members selected of {over.name}", op.attrs["support"], top)]
-    return tuple(counts)
 
 
 def fan_dims(op) -> tuple[tuple, tuple]:
@@ -168,9 +130,6 @@ class MatrixUse(Primitive):
     """y = k W x per matrix or member: the rules `Linear` and `Grouped` share."""
     output_factor = True
 
-    def vanishing_order(self, op, orders, n):
-        from ..defn.laws import matrix
-        return None if op.param is None else matrix(op, self.defn(op)).order(op, orders, n)
 
     def certificates(self, op):
         return {s: measurable.independent_where_read for s in (VANISHING_Z_DOT, RANDOM_FORWARD_INDEPENDENCE)}
@@ -180,9 +139,6 @@ class MatrixUse(Primitive):
         return semantics.quantity(matrix.FAN_IN, op), semantics.quantity(self.propagation_fan_out, op)
 
     # ----- structure -----------------------------------------------------------------------------------------------
-    def carried(self, op):
-        return ()                           # a new coordinate space
-
     def dependence(self, op):
         # a random matrix on its input, its rows independent of it (a moment of its input: `init_parity`)
         return Dependence()
@@ -225,69 +181,6 @@ class MatrixUse(Primitive):
         return None
 
     # ----- parities ------------------------------------------------------------------------------------------------
-    def init_parity(self, op, xs, sweep):
-        p, x = op.param, xs[0]
-        src = provenance.source(p.name)
-        if p.name in sweep.out.zero:
-            return {}
-        transpose = bool(op.attrs.get("transpose"))
-        after = (p.name, not transpose) in sweep.hist          # x passed through the other side
-        key = (p.name, transpose)
-        sweep.fed.setdefault(key, []).append(op.inputs[0])     # every use: `lineage` reads what fed the other side
-        sweep.hist = sweep.hist | {key}
-        if provenance.kind_of(p) == "nn":
-            # Flipping a source flips W x with x (exact). In the limit Z-hat^{Wx} is a leaf of W's Gaussian family,
-            # whose law depends on its inputs only through deterministic Gram entries: the own-values flip (key~)
-            # of another source fixes every W-leaf and W's own negates them all, so x's ~ keys are reset (`source`)
-            y = self.flip_parity(op, [provenance.without_own(x)], src)
-            if after:                                          # the Z-dot term, a combination of the vectors fed
-                sweep.out.zdot.append(op.output.name)          # to the other side
-                fed = reduce(provenance.par_merge,
-                             (sweep.out.parity[t.name] for t in sweep.fed[(p.name, not transpose)]))
-                leaf = provenance.par_mul(provenance.without_own(fed), src)
-                y = provenance.par_merge(y, provenance.zdot_parity(fed, x, leaf))
-                # its mean (W^T W h ∋ f s^2 h) is a coherent sum over the summed side, beside the CLT rest: it leads
-                # where the summed side outgrows the other (fan ratios growing along different axes)
-                self._contraction(op, src, x, sweep)
-            return y
-        if provenance.grows(summed_side(op)):                  # a moment of the weight's vectors with x
-            self._contraction(op, src, x, sweep)
-            # its input's parity kept (a sum keeps its terms', `own_mixed`); W's flip, exact but read mixed: parities
-            # see a shared mean, not the diagonal W W^T leaves, so a later read through W^T must not see W odd
-            y = provenance.own_mixed(self.flip_parity(op, xs, provenance.par_generic(src)))
-        else:
-            y = self.flip_parity(op, xs, src)                     # columns times fixed-size inputs
-        if not after:
-            return y
-        # after the other side: correlated with the vectors fed there (W^T tanh(W h) with h, at O(fixed side / n)^1/2),
-        # through a fixed-size sum whose sign the parities do not follow: mixed
-        return provenance.par_generic(y, *(sweep.out.parity[t.name] for t in sweep.fed[(p.name, not transpose)]))
-
-    def _contraction(self, op, src, x, sweep):
-        """Records the sum over the growing summed side, coherent along a summed axis where the input is not odd in the
-        weight and the sources each term reads apart along it (`lineage.bounded_along`), the rest (and pretrained
-        sources, which have no sign symmetry) conditioned on: x = W h has the mean f s^2 h, x = (W h)(V h) a CLT sum
-        over V's rows."""
-        t = op.inputs[0]
-        read = sweep.out.lineage[t.name]
-        x = provenance.without_sources(x, sweep.out.pretrained - {op.param.name})
-        grown, coherent, odd = [], [], set()
-        for k in (end[2] for link in rules.summed_links(op) for end in link if end[0] == "in"):
-            if not provenance.grows((t.dims[k],)):
-                continue
-            kept = {op.param.name} | lineage.bounded_along(read, k)
-            names = provenance.odd_sources(src, {key: v for key, v in x.items()
-                                                 if key.removesuffix(provenance.OWN) in kept})
-            grown.append(t.dims[k])
-            coherent += [t.dims[k]] * (not names)
-            odd.update(name.removesuffix(provenance.OWN) for name in names)
-        if not grown:
-            return
-        reason = "; ".join([f"input odd under {', '.join(sorted(odd))} apart"] * bool(odd)
-                           + [f"input shares source {op.param.name}"] * bool(coherent))
-        sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, tuple(grown), tuple(coherent),
-                                                             tuple(coherent), reason))
-
     def change_coherence(self, op, trained, assumptions, zero):
         if provenance.kind_of(op.param) == "nn" or not provenance.grows(summed_side(op)) or op.param.name in zero:
             return None
@@ -306,19 +199,11 @@ class MatrixUse(Primitive):
             return 1.0
         return certified.product([(Fraction(math.prod(ctx.base_size(d) for d in summed_side(op))), Fraction(-1, 2))])
 
-    def base_counts(self, op, graph):
-        from ..defn import structure
-        out = self.defn(op).out
-        roles = structure.roles(out)
-        sides = (tuple(d for d, r in zip(op.param.shape, roles) if r == role) for role in ("in", "out"))
-        lookup = any(isinstance(a, term.Input) and a.one_hot for a in term.walk(out))
-        return fan_counts(op, graph, *sides, lookup) + super().base_counts(op, graph)
-
     def sum_rule(self, op, d):
         from ..defn import accumulate
         from .base import gradient_formed
 
-        definition = self.defn(op)
+        definition = term_for(self, op)
         forward, backward = accumulate.sites(self, op, d, definition, gradient_formed)
         sums = []
         for _, site in forward:
@@ -376,7 +261,8 @@ class MatrixUse(Primitive):
 
             def execute(xs, w, ctx):
                 from .. import torch_ops
-                return torch_ops.convolution(xs[0], w, ctx.factor(op), **spatial(op, ctx))
+                window = spatial(op, ctx)
+                return torch_ops.convolution(xs[0], w, ctx.factor(op), **window)
             return term.Defn(term.co("mul", y, term.Fac()), execute)
         operands = group + read if op.attrs.get("batched") else read
         prefix = tuple(term.feature(d, f"@{k}") for k, d in enumerate(x.dims[:len(x.dims) - len(operands)]))
@@ -480,7 +366,7 @@ class Linear(BaseValue, InitRows, MatrixUse):
 
     propagation_fan_out = matrix.FAN_OUT       # the rows of the matrix whose init action on a change `DELTA` reads
 
-    rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(matrix.contraction, 1))
+    rule_set, assumes = exponents.declare(kind, exponents.summary(matrix.contraction, 1))
     claims = rule_set.claims()
 
     def overlap_carry(self, op, i):
@@ -497,16 +383,6 @@ class Linear(BaseValue, InitRows, MatrixUse):
             return Carry(Role.LOOKUP) if x.dims == p.in_dims else None
         prefix = len(x.dims) - len(p.in_dims)
         return Carry(Role.MAP, tuple(range(prefix, len(x.dims))), tuple(range(prefix)) + (None,) * len(p.out_dims))
-
-    def constants(self, op, step):
-        if op.attrs.get("kernel") is not None:
-            from .dependence import convolution_constants
-            return convolution_constants(step, **spatial(op, step.ctx))
-        import torch
-        cols = len(op.param.out_dims) if op.attrs.get("transpose") else len(op.param.in_dims)
-        silent = (step.constants[0] == 0).flatten(-cols).all(-1)       # every input feature an exact zero
-        silent = silent.reshape(*silent.shape, *[1] * (len(step.out_shape) - silent.dim()))
-        return torch.where(silent, 0.0, float("nan")).expand(step.out_shape).to(torch.float64)
 
     def reads_rows(self, op):
         """A plain, unbatched linear map of a one-hot input over one summed dim: `torch_ops.lookup`'s gather."""

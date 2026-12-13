@@ -40,14 +40,25 @@ def prior (j : Fin L) (t : Row L) : Row j.val :=
 /-- Square empirical averaging uses the entire row sample. -/
 abbrev avg {n : ℕ} (f : Fin n → ℝ) : ℝ := Programs.Measurable.winAvg n f
 
-/-- Run the scalar instructions in order on an already executed row prefix. -/
-def Program.evalScalars (P : Program M L) {n k : ℕ} (G : Fin n → Row k) : Row L :=
+/-- A bounded observable is bounded everywhere, not just almost surely. -/
+def BoundedTest {α : Type*} (F : α → ℝ) : Prop := ∃ B : ℝ, ∀ x, |F x| ≤ B
+
+/-- Average each moment over its own window, with optional deterministic scalar overrides. -/
+def Program.sampleFold (P : Program M L) {k N : ℕ} (active : Fin L → ℕ)
+    (mask : Fin L → Row k → Row k) (seed : Fin L → Option ℝ) (G : Fin N → Row k) : Row L :=
   Fin.foldl L (fun t j =>
     if h : P.time j ≤ k then
-      Function.update t j (match P.scalar j with
-        | .map Φ => Φ (prior j t)
-        | .moment ψ => avg fun i => ψ (GenX.restrRow h (G i), prior j t))
+      Function.update t j (match seed j with
+        | some a => a
+        | none => match P.scalar j with
+          | .map Φ => Φ (prior j t)
+          | .moment ψ => Programs.Measurable.winAvg (active j)
+              (fun i => ψ (GenX.restrRow h (mask j (G i)), prior j t)))
     else t) 0
+
+/-- The square empirical scalar program has full windows and no overrides. -/
+def Program.evalScalars (P : Program M L) {n k : ℕ} (G : Fin n → Row k) : Row L :=
+  P.sampleFold (fun _ => n) (fun _ => id) (fun _ => none) G
 
 /-- A feedback instruction is an input map of the entire G-prefix, not a row-weighted frozen input. -/
 def Program.X (P : Program M L) : GenX.InMap := fun k G i =>
@@ -56,14 +67,21 @@ def Program.X (P : Program M L) : GenX.InMap := fun k G i =>
 /-- Matrix-space execution with normalized Gaussian weights. -/
 def Program.run (P : Program M L) (n k : ℕ) := GenX.gvarsT P.mat P.tr P.X n k
 
-/-- Integrate moments in one scalar block against the current population row law. -/
-def Program.popScalars (P : Program M L) {k : ℕ} (μ : Measure (Row k)) (initial : Row L) : Row L :=
+/-- Law-level scalar block with class-specific row masks and optional seed values. -/
+def Program.lawFold (P : Program M L) {k : ℕ} (mask : Fin L → Row k → Row k)
+    (seed : Fin L → Option ℝ) (μ : Measure (Row k)) (initial : Row L) : Row L :=
   Fin.foldl L (fun t j =>
     if h : P.time j = k then
-      Function.update t j (match P.scalar j with
-        | .map Φ => Φ (prior j t)
-        | .moment ψ => ∫ u, ψ (GenX.restrRow h.le u, prior j t) ∂μ)
+      Function.update t j (match seed j with
+        | some a => a
+        | none => match P.scalar j with
+          | .map Φ => Φ (prior j t)
+          | .moment ψ => ∫ u, ψ (GenX.restrRow h.le (mask j u), prior j t) ∂μ)
     else t) initial
+
+/-- The square population block uses every row coordinate. -/
+def Program.popScalars (P : Program M L) {k : ℕ} (μ : Measure (Row k)) (initial : Row L) : Row L :=
+  P.lawFold (fun _ => id) (fun _ => none) μ initial
 
 /-- Population state: the current law, computed scalars, and previously frozen inputs. -/
 structure Population (L k : ℕ) where
@@ -72,16 +90,21 @@ structure Population (L k : ℕ) where
   frozen : (j : ℕ) → Row j → ℝ
 
 /-- Population recursion by Gaussian regression at the current scalar vector. -/
-def Program.pop (P : Program M L) : (k : ℕ) → Population L k
+def Program.evolve (P : Program M L) (σ γ : ℕ → ℝ)
+    (gate : (k : ℕ) → Row k → Row L → ℝ)
+    (block : ∀ {k : ℕ}, Measure (Row k) → Row L → Row L) : (k : ℕ) → Population L k
   | 0 =>
     let μ : Measure (Row 0) := Measure.dirac Fin.elim0
-    ⟨μ, P.popScalars μ 0, fun _ _ => 0⟩
+    ⟨μ, block μ 0, fun _ _ => 0⟩
   | k + 1 =>
-    let old := P.pop k
+    let old := P.evolve σ γ gate block k
     let φ : (j : ℕ) → Row j → ℝ := fun j =>
-      if h : j = k then fun u => P.input k (cast (congrArg Row h) u) old.θ else old.frozen j
-    let μ := (old.law.prod (gaussianReal 0 1)).map (stepRow P.mat P.tr 1 φ 1 old.law)
-    ⟨μ, P.popScalars μ old.θ, φ⟩
+      if h : j = k then fun u => gate k (cast (congrArg Row h) u) old.θ else old.frozen j
+    let μ := (old.law.prod (gaussianReal 0 1)).map (stepRow P.mat P.tr σ φ γ old.law)
+    ⟨μ, block μ old.θ, φ⟩
+
+/-- Square population at unit scales. -/
+def Program.pop (P : Program M L) := P.evolve 1 1 P.input (fun μ t => P.popScalars μ t)
 
 /-- Freeze each input at the scalar vector available to that input. -/
 def Program.freeze (P : Program M L) (k : ℕ) (u : Row k) : ℝ := P.input k u (P.pop k).θ
@@ -109,6 +132,12 @@ def Program.coef (P : Program M L) (k : ℕ) : ℕ → ℝ := cStar P.mat P.tr 1
 /-- Interpret an earlier input at a longer row and a full scalar vector. -/
 def Program.inputAt (P : Program M L) {k : ℕ} (a : ℕ) (u : Row k) (t : Row L) : ℝ :=
   if h : a ≤ k then P.input a (GenX.restrRow h u) t else 0
+
+/-- Population rank condition on the data rows before taking the preimage under execution. -/
+def rowRank {n k : ℕ} (X : GenX.InMap) (pivot : ℕ → ℝ) (keep : ℕ → Finset ℕ)
+    (G : Fin n → Row k) : Prop :=
+  ∀ j < k, pivot j = 0 →
+    ∃ b : ℕ → ℝ, GenX.xin X G j = ∑ a ∈ keep j, b a • GenX.xin X G a
 
 /-- The empirical terminal average as a function of executed rows. -/
 def Program.stat (P : Program M L) {n k : ℕ} (F : Row k × Row L → ℝ) (G : Fin n → Row k) : ℝ :=

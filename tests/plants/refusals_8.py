@@ -978,7 +978,4 @@ PRIMITIVE = {
     "tensor_engine.primitives.bias:Bias._slice_bounds": guards(_slice_bounds, (4,), [(3,)]),
 }
 
-NOT_CHECKS = {f"tensor_engine.primitives.{key}": "unplantable: it refuses unconditionally, so no clean case returns"
-              for key in ("scan:Scan.predict", "spatial_transform:SpatialTransform.predict")}
-
 PLANTS = GRAPH | NUMERICS | LIMIT | ROUTE | PARAMETRIC | PRIMITIVE

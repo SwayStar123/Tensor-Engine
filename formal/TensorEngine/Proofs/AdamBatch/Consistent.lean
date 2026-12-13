@@ -86,11 +86,11 @@ lemma embB_iB (t : ℕ) (a : Fin (t * c.B) → ℝ) (s : Fin t) (b' : Fin c.B) :
 
 end Emb
 
-/-- **The no-atom hypothesis**: e has no atom along the limit pre-activations h1*_(r,b) (r ≤ T) and
+/-- **The no-atom hypothesis**: e has no atom along the limit pre-activations h1*_(r,b) (r < T) and
     h2*_(t,b) (t ≤ T, read by δh2_(t,b)) of the ideal program of (Fs, Gs). -/
 def KinkFree (c : Cfg d) (T : ℕ) (e : NonSmooth.PExpr 1) (Fs Gs : OuterFns c.B) : Prop :=
   ∀ b < c.B,
-    (∀ r ≤ T, e.NoKinkAtom (stdPi (K c.B d T)) fun ξ => ![h1 c (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) r b]) ∧
+    (∀ r < T, e.NoKinkAtom (stdPi (K c.B d T)) fun ξ => ![h1 c (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) r b]) ∧
     ∀ t ≤ T, e.NoKinkAtom (stdPi (K c.B d T)) fun ξ => ![h2 c (uStar c T Fs Gs ξ) (zStar c T Fs Gs ξ) t b]
 
 end TensorEngine.Programs.AdamBatch

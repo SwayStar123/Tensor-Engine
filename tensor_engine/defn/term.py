@@ -22,6 +22,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from ..errors import DerivationError
+from .memo import fact
 from ..exponents import ONE, Mono, is_mono
 from ..graph import Dim
 
@@ -353,10 +354,10 @@ class Cat:
 
 @dataclass(frozen=True)
 class Radix:
-    """Unflatten the row-major index of outs into axes. One extent may be "infer"."""
+    """Unflatten the row-major index of outs into axes. None: unrecorded selection, only a full view can run."""
     axes: tuple[Label, ...]
     outs: tuple[Label, ...]
-    extents: tuple = ()
+    extents: tuple | None = ()
 
 
 @dataclass(frozen=True)
@@ -505,6 +506,11 @@ def red(how: str, over: tuple[Label, ...], arg: Term, name: str | None = None, g
 
 def walk(t: Term, *, bodies: bool = True):
     """Every term below ``t`` (itself included, a `Rec`'s body unless excluded), each once, operands first."""
+    return _walk(t, bodies)
+
+
+@fact
+def _walk(t, bodies):
     seen: dict[int, Term] = {}
 
     active = set()
@@ -528,7 +534,7 @@ def walk(t: Term, *, bodies: bool = True):
         if isinstance(x, Fold):
             stack.append((x.stream, False))
         stack.extend((a, False) for a in reversed(x.operands))
-    return list(seen.values())
+    return tuple(seen.values())
 
 
 def softmax(x: Term, along: Label, name="denominator", sink=None) -> Co:

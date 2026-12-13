@@ -6,7 +6,7 @@ from ..defn.probe import width_probe
 from ..graph import Graph, Tensor
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import Dependence, OwnGains, Primitive, Sums
+from .base import Dependence, OwnGains, Primitive
 
 
 def _expression(x):
@@ -15,15 +15,13 @@ def _expression(x):
 
 class Zero(Primitive):
     kind = "zero"
-    rule_set, assumes, own_stated = exponents.declare(kind, exponents.zero())
+    rule_set, assumes = exponents.declare(kind, exponents.zero())
     builders = ("zero",)
 
     def defn(self, op):
         x, = pointwise.inputs(op)
         out = _expression(x)
         return term.Defn(out, lambda xs, w, ctx: xs[0].new_zeros(xs[0].shape))
-
-    sums = Sums.NONE  # a constant
 
     @staticmethod
     def zero(graph: Graph, x: Tensor, name: str | None = None) -> Tensor:
@@ -37,14 +35,6 @@ class Zero(Primitive):
 
     def own_gains(self, op):
         return OwnGains(lambda xs, y, a: (None,) * len(xs))
-
-    def constants(self, op, step):
-        import torch
-        return torch.zeros(step.out_shape, dtype=torch.float64)
-
-    def predict(self, op, xs, ctx):
-        return 0.0, 0.0
-
 
     def conformance_case(self):
         from ..validate import SMALL_SIZES, ConformanceCase

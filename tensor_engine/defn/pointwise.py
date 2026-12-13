@@ -12,7 +12,7 @@ def _unit_slice(start, stop, step):
     return step in (None, 1) and isinstance(start, int) and start >= 0 and stop == start + 1
 
 
-def _singleton(tensor, axis):
+def singleton(tensor, axis):
     """A recorded singleton or a unit slice along this physical axis, checked by Drop at execution."""
     layout = tensor.physical_layout
     if layout is not None and axis < len(layout):
@@ -39,10 +39,10 @@ def _singleton(tensor, axis):
     return isinstance(index, (tuple, list)) and len(index) == 1
 
 
-def _peer(op, axis, graph=None):
+def _peer(op, axis, graph):
     """A proved scale of the executed broadcast axis, not the singleton that is copied onto it."""
-    from ..counts import count_scale
-    peers = [x.physical_layout for x in op.inputs if not _singleton(x, axis)]
+    from ..counts import count_scale, largest_scale
+    peers = [x.physical_layout for x in op.inputs if not singleton(x, axis)]
     sizes = set()
     for layout in peers:
         if layout is None or axis >= len(layout):
@@ -54,8 +54,8 @@ def _peer(op, axis, graph=None):
             sizes.add(extent.size)
         elif exact_count(extent) is not None:
             sizes.add(ONE)
-        elif graph is not None and (scales := count_scale(graph, extent)):
-            sizes.update(scales)
+        elif graph is not None and extent is not None:
+            sizes.add(largest_scale(count_scale(graph, extent)))
         else:
             return None
     return next(iter(sizes)) if len(sizes) == 1 else None
@@ -74,10 +74,10 @@ def inputs(op) -> tuple[term.Term, ...]:
     if len(op.inputs) == 1:
         return (term.Input(labels, 0),)
     singles = [{k for k, lab in enumerate(labels) if lab.sort in (term.BATCH, term.POSITION)
-                and _singleton(tensor, k)} for tensor in op.inputs]
+                and singleton(tensor, k)} for tensor in op.inputs]
     common = set.intersection(*singles)
     copies = set.union(*singles) - common
-    labels = tuple(replace(l, count=_peer(op, k)) if k in copies else l for k, l in enumerate(labels))
+    labels = tuple(replace(l, count=_peer(op, k, op.counts)) if k in copies else l for k, l in enumerate(labels))
     args = []
     for i, axes in enumerate(singles):
         copy = axes - common
@@ -97,15 +97,21 @@ def broadcasts(defn):
     """The axes expanded to a peer's extent, per input."""
     axes = {}
     for value in term.walk(defn.out):
-        if not isinstance(value, term.Move) or not isinstance(value.ix, term.Bc):
+        if not isinstance(value, term.Move):
             continue
-        if value.ix.axis != value.ix.extent:
-            continue
+        match value.ix:
+            case term.Bc(axis=target, extent=bound) if target == bound:
+                pass
+            case term.Mod(axis=src, out=target, extent=("broadcast", *parts)) if (
+                    src.extent == 1 and any(p.extent != 1 for p in parts)):
+                pass
+            case _:
+                continue
         source = value
-        while isinstance(source, term.Move) and isinstance(source.ix, (term.Drop, term.Bc)):
+        while isinstance(source, term.Move) and isinstance(source.ix, (term.Drop, term.Bc, term.Mod)):
             source, = source.args
         if isinstance(source, term.Input):
-            axes.setdefault(source.index, set()).add(value.labels.index(value.ix.axis))
+            axes.setdefault(source.index, set()).add(value.labels.index(target))
     return axes
 
 
@@ -114,7 +120,44 @@ def copies(op, graph, axes):
     return None if None in sizes else sum(sizes, ONE)
 
 
-def parameter_labels(x, dims, channel_axis=None):
+def pullback(op, defn, gradients, assumptions):
+    """Sum a pointwise cotangent over the same copies its arithmetic accumulation counts."""
+    from .. import claims
+    from ..assumptions import GradientScale, TRAINED_GAIN_READING, UNCORRELATED_COPY_GRADIENTS
+    from ..claims.core import gradient_of, read_under
+    from .program import require
+    axes = broadcasts(defn)
+    if not axes:
+        return gradients
+
+    def summed(i, g):
+        length = copies(op, op.counts, axes[i])
+        require(length is not None, defn.out, "a bound extent for the peer broadcast")
+        if g is None or length == ONE:
+            return g
+        with gradient_of(i):
+            common, noise = claims.BROADCAST_BACKWARD_SUM.exponent(copies=length, mean=g, noise=g)
+            trained = assumptions.gradient_scale == GradientScale.TRAINING
+            read_under(TRAINED_GAIN_READING if trained else UNCORRELATED_COPY_GRADIENTS, over=length)
+            return common if trained else noise
+    return [summed(i, g) if i in axes else g for i, g in enumerate(gradients)]
+
+
+def broadcast_layout(defn, layouts):
+    """Keep the non-singleton peer's extent through successive pointwise broadcasts."""
+    axes = broadcasts(defn)
+    if not axes or any(layout is None or len(layout) != len(defn.out.labels) for layout in layouts):
+        return None
+    result = []
+    for k, entries in enumerate(zip(*layouts, strict=True)):
+        held = {entry for i, entry in enumerate(entries) if i not in axes or k not in axes[i]}
+        if len(held) != 1:
+            return None
+        result.append(held.pop())
+    return tuple(result)
+
+
+def parameter_labels(x, dims, channel_axis=None, *, name):
     """Match logical occurrences to the axes the executor will broadcast against, not just to equal sizes."""
     features = term.features(x.dims)
     labels = _labels(x, channel_axis)
@@ -124,18 +167,18 @@ def parameter_labels(x, dims, channel_axis=None):
             before = labels[:channel_axis] if channel_axis >= 0 else labels[channel_axis:]
             if term.UNPLACED not in before and channel.sort == term.FEATURE and channel.dim == dims[0]:
                 return (channel,)
-        raise DerivationError(f"{x.name}: channel axis {channel_axis} does not bind the parameter's feature")
+        raise DerivationError(f"{name}: channel axis {channel_axis} does not bind the parameter's feature")
     # Gain inserts singleton axes among the logical features; bias and lerp only allow a suffix.
-    axes = parameter_axes(x.dims, dims, x.name)
+    axes = parameter_axes(x.dims, dims, name)
     start = len(labels) - len(features)
     if any(start + k < 0 or labels[start + k] != features[k] for k in axes):
-        raise DerivationError(f"{x.name}: parameter broadcast would not read the declared feature axes "
+        raise DerivationError(f"{name}: parameter broadcast would not read the declared feature axes "
                               "in the executed layout")
     return tuple(features[k] for k in axes)
 
 
 def weight(op) -> term.Param:
-    labels = parameter_labels(op.inputs[0], op.param.out_dims, op.attrs.get("channel_axis"))
+    labels = parameter_labels(op.inputs[0], op.param.out_dims, op.attrs.get("channel_axis"), name=op.param.name)
     return term.Param(labels, tuple(("out_dims", j) for j in range(len(labels))))
 
 
@@ -186,3 +229,15 @@ def implicit(out):
             case term.Fold() if t.step in rewritten or t.stream in rewritten:
                 rewritten[t] = replace(t, step=rewritten.get(t.step, t.step), stream=rewritten.get(t.stream, t.stream))
     return rewritten.get(out, out)
+
+
+def binary_inputs(out):
+    """Two operands aligned coordinatewise, including a peer's repetitions of a singleton slot."""
+    if (isinstance(out, term.Co) and out.fn in ("add", "mul") and len(out.args) == 2
+            and all(a.labels == out.labels for a in out.args)):
+        if all(isinstance(a, term.Input) for a in out.args):
+            return out.args
+        args = implicit(out).args
+        if all(isinstance(a, term.Input) for a in args):
+            return args
+    return None

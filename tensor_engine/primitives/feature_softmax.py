@@ -28,12 +28,11 @@ from ..exponents import ONE, is_mono
 from ..defn import rules as exponents, term
 from ..graph import Dim, Graph, Tensor
 from ..rulelang import Var
-from .base import (ANY, SCALE, Dependence, Primitive,
-                   attr_axes, gradient_formed, own_first)
+from .base import (SCALE, Dependence, Primitive,
+                   attr_axes, own_first)
 from ..constants import correlation_midpoint
 from ..softmax_mehler import BACKWARD, FORWARD, MehlerSeries
 from ..softmax_moments import KEY, expect
-from .softmax import mean_sum_p2, softmax_sums
 
 OVER = Var("over_size")
 PAIR_DEGREES = (4, 8, 12, 16)       # Mehler truncation degrees tried, in order (`pair_correlation`)
@@ -113,12 +112,6 @@ class FeatureSoftmax(Primitive):
                          groups=tuple(groups))
 
     # ----- theory --------------------------------------------------------------------------------------------------
-    def invariance(self, op, out, copies):
-        result = super().invariance(op, out, copies)
-        if "groups" not in op.attrs and op.attrs["over"].extent == 1:
-            result[0] |= {ANY}
-        return result
-
     def local_along(self, op, dim, index):
         # dx_e = p_e (g_e - <p, g>): <p, g> is the loss's derivative along a common scale of the row's weights, which
         # is a `SCALE` (one factor along every feature dim) only when ``over`` is the output's one feature dim
@@ -128,10 +121,7 @@ class FeatureSoftmax(Primitive):
             return SCALE
         return super().local_along(op, dim, index)
 
-    def sum_rule(self, op, d):
-        return softmax_sums(op, d, gradient_formed(op, d, 0))
-
-    rule_set, assumes, own_stated = exponents.declare(kind, exponents.probabilities(term.FEATURE))
+    rule_set, assumes = exponents.declare(kind, exponents.probabilities(term.FEATURE))
     claims = rule_set.claims()
 
     def dependence(self, op):
@@ -141,25 +131,6 @@ class FeatureSoftmax(Primitive):
         return Dependence(along=tuple((0, a) for a in attr_axes(self, op, 0, "over")))
 
     # ----- execution -----------------------------------------------------------------------------------------------
-    def constants(self, op, step):
-        import torch
-
-        from .dependence import softmax_constants
-        finite = step.constants[0] != float("-inf")
-        if "groups" in op.attrs:
-            out = torch.where(finite, float("nan"), 0.0).to(torch.float64)
-            out[finite & (_in_groups(op, finite) == 1)] = 1.0       # a group's lone finite logit
-        else:
-            out = softmax_constants(finite, -1)
-        return out.where(torch.as_tensor(self.divisor_nonzero(op, [False], step)), float("nan"))
-
-    def predict(self, op, xs, ctx):
-        if "groups" in op.attrs:
-            raise FirstStepRefused(f"{op.output.name}: grouped softmax moments require position covariance "
-                                   "statistics")
-        (x, rho), n = xs[0], ctx.size(op.attrs["over"])
-        return math.sqrt(mean_sum_p2(n, x) / n), float(correlation_map(n, x)(rho))
-
 
     # ----- validation ----------------------------------------------------------------------------------------------
     def conformance_case(self):

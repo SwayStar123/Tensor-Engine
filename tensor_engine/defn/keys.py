@@ -6,6 +6,7 @@ from functools import lru_cache
 
 from .. import core
 from . import term
+from .memo import dependent
 from .scalar import _list, program
 
 
@@ -21,6 +22,7 @@ class Keys:
     count: object = None
     queries: object = None
     retained: tuple = ()
+    flow: str = "_"
 
 
 def _shapes(nodes, counts, labels):
@@ -74,28 +76,39 @@ def _reply(request):
     def indices():
         return tuple(int(next(fields)) for _ in range(int(next(fields))))
 
-    kind, empty, mask, zero = next(fields), next(fields), next(fields), next(fields)
+    kind, flow, empty, mask, zero = (next(fields) for _ in range(5))
     return (kind, empty == "1", None if mask == "_" else mask, None if zero == "_" else zero,
-            indices(), indices(), indices(), indices(), indices())
+            indices(), indices(), indices(), indices(), indices(), flow)
+
+
+@dependent
+def _program(op, defn):
+    counts = []
+    nodes, wire, labels = program(op, defn)
+    shapes = _shapes(nodes, counts, labels)
+    return counts, wire, shapes, labels
 
 
 def keys(op, defn, own=False, restriction=None):
     if not core.available():
         return Keys("unknown" if any(l.sort == term.KEY for l in defn.out.labels) else "_")
-    counts = []
-    nodes, wire, labels = program(op, defn)
-    shapes = _shapes(nodes, counts, labels)
     mask = restriction is not None and restriction.hidden == "-inf"
     empty = restriction is not None and (restriction.empty or restriction.pairs is None)
+    return _keys(op, defn, own, mask, empty)
+
+
+@dependent
+def _keys(op, defn, own, mask, empty):
+    counts, wire, shapes, labels = _program(op, defn)
     facts = f"{int(own)} {int(mask)} {int(empty)}"
     reply = _reply(f"scalar.keys {wire} {len(counts)} {shapes} {facts}")
-    kind, empty, masked, zero, inputs, cap, read, kept, indices = reply
+    kind, empty, masked, zero, inputs, cap, read, kept, indices, flow = reply
     extent = tuple(counts[i] for i in cap)
     limit = ("mul", *extent) if len(extent) == 2 else extent[0] if extent else None
     ordered = list(labels)
     axes = {ordered[i].sort: ordered[i].count for i in indices}
     return Keys(kind, empty, masked, zero, inputs, limit, read, axes.get(term.KEY), axes.get(term.POSITION),
-                tuple(ordered[i] for i in kept))
+                tuple(ordered[i] for i in kept), flow)
 
 
 @lru_cache(maxsize=1024)

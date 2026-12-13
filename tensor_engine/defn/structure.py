@@ -1,6 +1,7 @@
 """Structural properties of a term and its linearisation."""
 from __future__ import annotations
 
+from dataclasses import dataclass
 from fractions import Fraction
 
 from .. import provenance
@@ -9,6 +10,7 @@ from ..exponents import ONE, mono_max
 from ..primitives import base
 from ..graph import exact_count
 from . import contractions, diff
+from .memo import dependent, fact
 from .term import (ENTRIES, FEATURE, KEY, Co, Const, Ein, Fac, Fold, Input, Mod, Move, Param, Rec, Red, Sel, Slot, Stop, walk)
 
 
@@ -16,11 +18,15 @@ def _is(t, *fns):
     return isinstance(t, Co) and t.fn in fns
 
 
-def activation(out):
-    if isinstance(out, Co) and len(out.args) == 1 and isinstance(out.args[0], Input):
-        if out.fn.partition("@")[0] in ACTIVATIONS:
-            return ACTIVATIONS[out.fn]
+def function(out):
+    if isinstance(out, Co) and len(out.args) == 1 and out.fn.partition("@")[0] in ACTIVATIONS:
+        return ACTIVATIONS[out.fn]
     return None
+
+
+def activation(out):
+    fn = function(out)
+    return fn if fn is not None and isinstance(out.args[0], Input) else None
 
 
 def shift(out):
@@ -37,6 +43,15 @@ def shift(out):
     return None
 
 
+def interpolation(out):
+    """The same left endpoint enters the residual and the difference."""
+    match out:
+        case Co(fn="add", args=(x, Co(fn="mul", args=(Param() as w, Co(fn="sub", args=(y, old)))))) if old is x:
+            return x, y, w
+    return None
+
+
+@fact
 def scalar(out):
     if act := activation(out):
         return act.breakpoints
@@ -105,6 +120,7 @@ def _degree(out, env):
     return env[out]
 
 
+@dependent
 def linear_inputs(op, out):
     leaves = {t: t.index if isinstance(t, Input) else base.PARAM for t in walk(out) if isinstance(t, (Input, Param))}
     return tuple(i for i in sorted(set(leaves.values()), key=lambda i: (i == base.PARAM, i))
@@ -112,11 +128,12 @@ def linear_inputs(op, out):
                  and _degree(out, {t: int(j == i) for t, j in leaves.items()}) == 1)
 
 
+@fact
 def _inputs(out):
     return sorted({x.index for x in walk(out) if isinstance(x, Input)})
 
 
-def _value_ports(out):
+def _value_ports(out, single=None):
     """Finite changes, not executed pullbacks: Stop passes a change, and Fold also reads its incoming stream."""
     ports = {}
     for t in walk(out, bodies=False):
@@ -126,7 +143,8 @@ def _value_ports(out):
             value = {base.PARAM}
         elif isinstance(t, Fold):
             value = ports[t.step] | ports[t.stream]
-        elif (weights := contractions.normalized(t)) and weights[2] is None and _singleton(weights[1]):
+        elif (weights := contractions.normalized(t)) and weights[2] is None and (
+                _singleton(weights[1]) or weights[1] == single):
             value = set()
         else:
             value = set().union(*(ports[x] for x in t.operands))
@@ -136,6 +154,39 @@ def _value_ports(out):
 
 def _singleton(lab):
     return exact_count(lab.dim if lab.dim is not None else lab.extent) == 1
+
+
+def flat_ports(out, op, graph, values):
+    """Port cuts from an activation's constant pieces or a normalization with only one entry."""
+    if act := activation(out):
+        i = out.args[0].index
+        c = values[i]
+        return (i,) if c is not None and all(act.derivative_vanishes(x, d) for x, d in c.points()) else ()
+    axis = contractions.mixture_axis(out)
+    if axis is None:
+        return ()
+    if not _singleton(axis):
+        from ..primitives import of
+        from ..primitives.stream import stream_updates
+        from .term import Bc
+        # A stream with no updates consists of the singleton axis inserted at its start.
+        for node in walk(out):
+            if not isinstance(node, Input) or axis not in node.labels:
+                continue
+            x = op.inputs[node.index]
+            if x.producer is None or of(x.producer).stream_role != "start":
+                return ()
+            start = base.term_for(of(x.producer), x.producer).out
+            if (not isinstance(start, Fold) or not isinstance(start.step, Move)
+                    or not isinstance(start.step.ix, Bc) or start.step.ix.extent != 1
+                    or start.labels.index(start.step.ix.axis) != node.labels.index(axis)
+                    or stream_updates(x, graph)):
+                return ()
+            break
+        else:
+            return ()
+    slots = set(range(len(values))) | ({base.PARAM} if op.param is not None else set())
+    return slots - _value_ports(out, axis)[out]
 
 
 def gradient_order(out, i):
@@ -205,6 +256,7 @@ def multiplicative_inputs(out, carried):
     return tuple(pairs)
 
 
+@fact
 def multiplied(out):
     """An entrywise parameter gate on the varying branch, excluding the stream it updates."""
     ports = _value_ports(out)
@@ -218,26 +270,43 @@ def multiplied(out):
     return tuple(sorted(result))
 
 
+@fact
 def _parameter_contraction(out):
     return next((t for t in walk(out) if isinstance(t, Ein) and _inputs(t)
                  and any(isinstance(a, Param) for a in walk(t))), None)
 
 
+@fact
 def matrix(out):
     """A diagonal filter can contract a tap without writing a new axis."""
+    from .matrix import contracts
+    from .member import sides
     mat = _parameter_contraction(out)
-    return mat if mat and {"in", "out"} <= set(roles(out)) else None
+    if mat and len(mat.args) == 2 and isinstance(mat.args[1], Param):
+        if contracts(mat) or sides(mat):
+            return mat
+    return None
 
 
+def query(out):
+    """A stored vector contracted against the same features in every entry of a stack."""
+    mat = _parameter_contraction(out)
+    if mat and any(l.sort == ENTRIES for l in mat.labels) and set(roles(out)) == {"in"}:
+        return mat
+    return None
+
+
+@fact
 def outer_product(defn):
     """Each factor of a per-use adjoint product holds a disjoint side of the stored matrix."""
     grad = diff.adjoint(defn).get(None)
     if not isinstance(grad, Ein) or len(grad.args) != 2:
         return False
     a, b = (set(t.labels).intersection(grad.labels) for t in grad.args)
-    return bool(a and b and a.isdisjoint(b) and a | b == set(grad.labels))
+    return bool(grad.labels and a.isdisjoint(b) and a | b == set(grad.labels))
 
 
+@fact
 def roles(out):
     mat = _parameter_contraction(out)
     w = next(t for t in walk(out) if isinstance(t, Param))
@@ -247,6 +316,11 @@ def roles(out):
         # A logit shift indexes separate maps on the kept axes; a pure shift only writes.
         normalized = any(contractions.normalized(t) for t in ports)
         return tuple("out" if added and (not normalized or l.sort == ENTRIES) else "diag" for l in w.labels)
+    return contraction_roles(mat, w)
+
+
+def contraction_roles(mat, w):
+    """Use the immediate operand labels; a producer can have its own, unrelated parameter."""
     read = {l for a in mat.args if w not in walk(a) for l in a.labels}
     return tuple("in" if l not in mat.labels else "diag" if l in read or slot and slot[0] == "group_dims"
                  else "out" for l, slot in zip(w.labels, w.slots))
@@ -277,11 +351,13 @@ def support(op, out):
     return base.per_entry_support(op, known)
 
 
+@fact
 def transposed(out):
     w = next(t for t in walk(out) if isinstance(t, Param))
     return any(slot and slot[0] == "out_dims" and role == "in" for role, slot in zip(roles(out), w.slots))
 
 
+@fact
 def projection(out):
     """Identify the radial subtraction: a value divided by the root of its own reduced square."""
     while _is(out, "mul") and isinstance(out.args[1], (Param, Const)):
@@ -346,7 +422,9 @@ def _affine(primitive, op, defn, xs, grads, g, p, factor, a, sym):
             reduced = {l.dim.name for l in adj.source.over if l.sort == FEATURE and l.dim is not None}
             for axis in (sym.axes[i] - sym.out_axes) & reduced:
                 parts[i][axis] = None
-        # A rotated coordinate of the cotangent is not a copy of the original coordinate.
+        # A shift alone preserves constants. Coordinate-dependent coefficients in a rotation need not.
+        if not any(isinstance(x, diff.Differential) for x in walk(adj)):
+            continue
         for t in walk(adj):
             if isinstance(t, diff.Transpose) and isinstance(t.source, Move):
                 ix = t.source.ix
@@ -355,10 +433,80 @@ def _affine(primitive, op, defn, xs, grads, g, p, factor, a, sym):
     return parts
 
 
+@dataclass(frozen=True)
+class Coefficient:
+    value: int
+    weight: int
+    over: frozenset[str]
+    targets: frozenset[str]
+    stream: bool
+    gradient: diff.Differential
+
+    def role(self, index, repeated):
+        if not repeated:
+            return "weights" if index == self.weight else "values"
+        if self.stream:
+            return "mixing" if index == self.weight else "stream"
+        return "write" if index == self.weight else "branch"
+
+
+def coefficients(primitive, op, defn):
+    """Orient the two factors by which carries the value. Read the coefficient gradient's count from its VJP."""
+    if "COEFFICIENT_GRADIENT" not in primitive.claims:
+        return
+    out = defn.out
+    adjoints = diff.adjoint(defn)
+    for v, w in primitive.multiplicative_inputs(op):
+        adj = adjoints.get(w)
+        if not isinstance(adj, diff.Differential) or not isinstance(adj.like, Input):
+            continue
+        product = adj.source
+        if not (isinstance(product, Ein) or _is(product, "mul")):
+            continue
+        for value in product.args:
+            if isinstance(value, Input) and value.index == v:
+                over = frozenset(l.dim.name for l in value.labels if l not in product.labels and l.dim)
+                targets = frozenset(l.dim.name for l in product.labels if l not in value.labels and l.dim)
+                yield Coefficient(v, w, over, targets, isinstance(out, Fold) and value is out.stream, adj)
+
+
+def _coefficients(edges, primitive, op, xs, grads, g, p, factor, a, sym):
+    from .. import copies, rules
+    from ..claims import COEFFICIENT_GRADIENT
+    cen = copies.centered(primitive, op, xs, grads, p, factor, a, sym)
+    streams = {axis for edge in edges if edge.stream for axis in edge.over}
+    for edge in edges:
+        v, w = edge.value, edge.weight
+        count = sum((l.terms for l in contractions.summed(edge.gradient)), ONE)
+        common = rules.gradient_common(count, a)
+        scale = factor if any(isinstance(t, Fac) for t in walk(edge.gradient)) else ONE
+        axes = sym.axes[w] & streams & sym.out_axes if streams else sym.axes[w]
+        for axis in axes:
+            grad, dev = (g, sym.devs[v].get(axis)) if axis in edge.over else (sym.centered.get(axis), xs[v])
+            cen[w][axis] = None if grad is None or dev is None else mono_max(
+                COEFFICIENT_GRADIENT.exponent(grad=grad, count=count, mean=dev + common, noise=dev, factor=scale))
+        if edge.stream:
+            for axis in edge.over & sym.out_axes:
+                cen[v][axis] = grads[v]
+            continue
+        if edge.over and not edge.targets and edge.over <= sym.axes[v] and base.SCALE in sym.invariance:
+            found = [cen[w][axis] for axis in edge.over if cen[w].get(axis) is not None]
+            grads[w] = mono_max(found) if found else None
+        for axis in edge.over & sym.axes[v]:
+            dev = sym.devs[w].get(axis)
+            part = sym.centered.get(axis) if axis in edge.targets else None
+            terms = ([] if dev is None else [grads[v] + dev - xs[w]]) + (
+                [] if part is None else [rules.backward(op, xs, part, p, factor, a)[v]])
+            cen[v][axis] = mono_max(terms) if terms else None
+    return cen
+
+
 def centered(primitive, op, defn, xs, grads, g, p, factor, a, sym):
     """J dg + dJ[dx] g. Relative changes of a smooth slope are first order, kink crossings cost a square root."""
     if primitive.affine(op):
         return _affine(primitive, op, defn, xs, grads, g, p, factor, a, sym)
+    if edges := tuple(coefficients(primitive, op, defn)):
+        return _coefficients(edges, primitive, op, xs, grads, g, p, factor, a, sym)
     out = defn.out
     act, radial = activation(out), projection(out)
     weights = contractions.normalized(out)

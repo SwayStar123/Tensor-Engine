@@ -57,3 +57,20 @@ def test_a_second_average_uses_the_causal_gram_not_the_mean_cosine():
     laws = model.predicted_rms(2, with_laws=True)
     mass = mean_sum_p2(2, laws["s1"][0].rms)
     assert laws["a1"][0].rms ** 2 == pytest.approx(mass * laws["a0"][0].rms ** 2 + (1 - mass) / 2)
+
+
+@pytest.mark.parametrize("per, rho", [("example", .5), ("coordinate", .25)])
+def test_masked_moments_follow_the_executed_noise_ratio(per, rho):
+    """Doubling the noise ratio at p=1/5 doubles power; only a shared mask doubles covariance."""
+    from types import SimpleNamespace
+    from tensor_engine import Mono
+    from tensor_engine.primitives import of
+
+    g = Graph()
+    x = g.input("x", g.dim("d"), encoding="dense")
+    op = g.dropout(x, .2, "mask", ratio=Mono.of(width=-1), per=per).producer
+    ctx = SimpleNamespace(training=True, factor=lambda op: 2., notes={})
+    rms, predicted = of(op).predict(op, [(1., .5)], ctx)
+    assert rms ** 2 == pytest.approx(2.) and predicted == rho
+    ctx.training = False
+    assert of(op).predict(op, [(1., .5)], ctx) == (1., .5)

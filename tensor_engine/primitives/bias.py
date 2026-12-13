@@ -4,14 +4,13 @@ from __future__ import annotations
 from fractions import Fraction
 
 
-from .. import lineage, provenance
+from .. import lineage
 from ..errors import DerivationError
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor
 from ..defn import rules as exponents
 from ..defn import pointwise, term
-from .base import (ALL, KEYS, POSITION, SHIFTS, Dependence,
-                   Primitive, mix, own_first, pairwise_contractions, passes, released_zeros_stated, sign_symmetric_draw, stored_std, weight_gradient, weight_std, use_positions)
+from .base import Dependence, Primitive, own_first, sign_symmetric_draw, stored_std, weight_std
 from ..param_geometry import slice_bounds
 
 
@@ -23,14 +22,7 @@ class AddedParameter(Primitive):
     """x + b, b read at each output entry (broadcast or gathered): the rules `Bias` and `ScoreBias` share."""
     adds_param = True
 
-    def sum_rule(self, op, d):
-        """The weight gradient over its uses (`weight_gradient`), P_eff the graph's positions."""
-        return (weight_gradient(op, d, use_positions(op, d.graph)),) if op.param.trainable else ()
-
-    rule_set, assumes, own_stated = exponents.declare("bias", exponents.shift())
-
-    def stated(self, op, assumptions=None):
-        return released_zeros_stated(self, op, assumptions)
+    rule_set, assumes = exponents.declare("bias", exponents.shift())
 
     def dependence(self, op):
         # its input plus its own parameter: no operand pair (todo 10.1: a random bias is no lineage source)
@@ -39,29 +31,12 @@ class AddedParameter(Primitive):
     def own_gains(self, op):
         return own_first()                  # a bias independent of the rows
 
-    def init_parity(self, op, xs, sweep):
-        # x's parity where b is zero or a sign-symmetric draw read once (mean zero over it); a draw others also read
-        # is a source of its own (`lineage` keeps its entries); any other b breaks x's oddness, and x's law. Under the
-        # data's flips alone (`Sweep.data`) a draw is one value every position shares: a shift
-        if sweep.data and _draw(op, sweep):
-            return provenance.par_generic(xs[0])
-        if _reread_draw(op, sweep):
-            return provenance.par_merge(xs[0], provenance.source(op.param.name))
-        if _shifts(op, sweep):
-            return provenance.par_generic(xs[0])
-        # a draw broadcast along an output axis no stored axis is added along (`_stored_axes`) adds one entry at several
-        # coordinates: no one coordinate's own values flip it
-        if not _draw(op, sweep):
-            return xs[0]
-        broadcast = set(range(len(op.output.dims))) - set(self._stored_axes(op)[1])
-        return provenance.own_mixed(xs[0]) if broadcast else xs[0]
-
     def lineage(self, op, ins, sweep):
         # a draw is read as its own entries (a later copy or reread of them correlates them): each stored axis on the
         # output axis it is added along (`axis_links`), copies along the others, leading ones none indexes gathered (a
         # table read at fixed rows), a sliced one in its block of the stored parameter
         read = super().lineage(op, ins, sweep)
-        if not _draw(op, sweep):
+        if op.param.name in sweep.out.zero or not sign_symmetric_draw(op):
             return read
         stored, to = self._stored_axes(op)
         gathered = next((k for k, t in enumerate(to) if t is not None), len(to))
@@ -103,7 +78,8 @@ class Bias(AddedParameter):
             stored = term.feature(op.param.out_dims[0], "/stored")
             w = term.Param((stored,), (("out_dims", 0),))
             target = term.feature(op.attrs["bias_dims"][0], attr=("bias_dims", 0))
-            axis, = pointwise.parameter_labels(op.inputs[0], op.attrs["bias_dims"], op.attrs.get("channel_axis"))
+            axis, = pointwise.parameter_labels(op.inputs[0], op.attrs["bias_dims"],
+                                                op.attrs.get("channel_axis"), name=op.param.name)
             labels = tuple(target if lab == axis else lab for lab in x.labels)
             x = term.Input(labels, 0)
             lo, hi = part
@@ -130,7 +106,7 @@ class Bias(AddedParameter):
         ``x`` outside the broadcast feature dims (a trace's batch x positions; `Graph._parameter_uses` adds those).
         ``channel_axis`` places a vector on an explicit physical axis instead of broadcasting from the right."""
         expected = graph._suffix(x, dims)
-        pointwise.parameter_labels(x, expected, channel_axis)
+        pointwise.parameter_labels(x, expected, channel_axis, name=param_name or name)
         stored = expected if param_dims is None else param_dims
         if (param_dims is None) != (param_slice is None):
             raise ValueError(f"bias {name}: param_dims and param_slice must be specified together")
@@ -162,41 +138,8 @@ class Bias(AddedParameter):
         # db adds its own update (`Transform.keeps_sign`); a shifted x fed to a trained matrix: no sign rule for x . x'
         return f"{op.output.name} feeds a trained matrix and has no sign rule" if own else None
 
-    # ----- structural zeros: x + b ---------------------------------------------------------------------------------
-    def invariance(self, op, out, copies):
-        # a shift of x is a shift of x + b of the same kind; a change of b is a shift the same at every position
-        implicit_keys = bool(pairwise_contractions(op.inputs[0]))  # seen through pair-keeping ops
-        # an implicit-keys producer has no key axis to index; an explicit one is the output's last axis, which a
-        # bias (indexed by a suffix of the output's dims) covers exactly when it has dims
-        key_constant = implicit_keys or not op.attrs.get("bias_dims", op.param.out_dims)
-        invisible = POSITION in out or (KEYS in out and key_constant)
-        return [passes(out, SHIFTS), ALL if invisible else passes(out)]
-
-    def predict(self, op, xs, ctx):
-        """x + m b, b drawn once (entry std sigma): independent of x and the same at every position (`mix`)."""
-        std = _init_std(op, ctx)[1]
-        return xs[0] if std == 0.0 else mix(xs[0], (std, 1.0))
-
 
 def _init_std(op, ctx) -> tuple[float, float]:
     """(stored, effective) entry std of the bias at init (`stored_std`, `weight_std`); 0 for a zero-init one
     (`Bias.init`)."""
     return (0.0, 0.0) if op.param.zero_init else (stored_std(op, ctx), weight_std(op, ctx))
-
-
-def _shifts(op, sweep) -> bool:
-    """Whether the bias is neither zero nor a sign-symmetric draw at init (a traced "const" or "rescaled" law, a
-    pretrained value)."""
-    p = op.param
-    return p.name not in sweep.out.zero and not sign_symmetric_draw(op)
-
-
-def _draw(op, sweep) -> bool:
-    """Whether the bias is a sign-symmetric draw at init (neither zero nor `_shifts`)."""
-    return op.param.name not in sweep.out.zero and not _shifts(op, sweep)
-
-
-def _reread_draw(op, sweep) -> bool:
-    """Whether the bias is a `_draw` whose entries another read also sees (`provenance.reread_params`): a flip of x and
-    of b together is then no symmetry ((A x + b) b keeps b^2 under A's flip), so b is a source."""
-    return _draw(op, sweep) and op.param.name in sweep.out.reread

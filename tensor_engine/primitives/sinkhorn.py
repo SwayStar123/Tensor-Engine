@@ -6,13 +6,14 @@ import math
 
 from ..defn import term
 from ..objectives import CROSS_ENTROPY
-from .. import rulelang, rules
+from .. import rules
+from ..defn import row_rules, rules as exponents
 from ..assumptions import Stated
 from ..claims import SINKHORN_COLUMN_SENSITIVITY, SINKHORN_EXECUTED
 from ..errors import DerivationError
-from ..exponents import ONE, Mono, mono_max
+from ..exponents import ONE, mono_max
 from ..graph import Dim, Graph, Tensor
-from ..rulelang import BOUNDED_CHANGE, DX, G, NOTHING, Absent, Do, If, Regime, Require, Var, claim, present
+from ..rulelang import Var
 from .base import Dependence, ForwardSum, MixingBound, Primitive
 
 ROWS = Var("rows_size")
@@ -87,7 +88,6 @@ def mean_retention(n: int, eps: float, iters: int, h: float) -> float | None:
 
 class Sinkhorn(Primitive):
     kind = "sinkhorn"
-    assumes = (BOUNDED_LOGITS,)
     normalises = (ROWS, (0,))           # alternating row and column normalisations of exp(logits), rows = cols
 
     builders = ("sinkhorn",)
@@ -95,27 +95,13 @@ class Sinkhorn(Primitive):
     # backward, each normalisation sums g x over a row or column; from the second-to-last back the cotangent tends to
     # one the diagonal scalings annihilate: those sums tend to zero, cancelling beyond independent terms,
     # by a per-sweep factor no rule derives (not `BOUNDED_PARTIAL_SUMS`)
-    sums = "its backward normalisation sums (no gain from structure)"
+    def sums(self, op):
+        return "its backward normalisation sums (no gain from structure)"
 
     def forward_sums(self, op):
         # its rows' and columns' normalisations: every entry in (0, 1], its last step normalising the columns (bounded)
         return (ForwardSum("rows", op.attrs["rows"].size, True, (("attr", "rows", 0),)),
                 ForwardSum("columns", op.attrs["cols"].size, True, (("attr", "cols", 0),)))
-
-    def equivariant_at(self, op, axis):
-        """A square matrix is equivariant only to the same permutation on both axes."""
-        return op.attrs["rows"] == op.attrs["cols"]
-
-    def copy_flow(self, op, copies, shared):
-        """Each normalisation treats identical slices alike, so the leading axes and the rows stay copies. Logits
-        constant along the column axis are the matrix 1/n after the first softmax, whatever they are, and each later
-        step maps a constant c to c/(n c + eps): one matrix at every index of every axis. Logits constant along the row
-        axis are that too at eps = 0 (every column normalises to 1/n); eps > 0 leaves each column its own value."""
-        c, = copies
-        rank = len(op.output.dims)
-        if rank - 1 in c or (rank - 2 in c and op.attrs["eps"] == 0):
-            return frozenset(range(rank))
-        return frozenset(c)
 
     @staticmethod
     def sinkhorn(graph: Graph, logits: Tensor, rows: Dim, cols: Dim, name: str, iters: int = 20,
@@ -131,13 +117,6 @@ class Sinkhorn(Primitive):
         if eps < 0:
             raise ValueError(f"sinkhorn {name}: eps must be >= 0")
         return graph._op(Sinkhorn.kind, (logits,), logits.dims, name, rows=rows, cols=cols, iters=iters, eps=eps)
-
-    def own_stated(self, op, assumptions=None):
-        own = super().own_stated(op, assumptions)
-        if op.attrs["eps"] == 0:
-            return own
-        decay = Mono() if assumptions is None else assumptions.sinkhorn_defect_decay
-        return own + (POSITIVE_EPS_TRANSFER, *_copy_defect(op, decay))
 
     def numeric_scales(self, op, graph):
         if op.attrs["eps"] == 0:
@@ -168,22 +147,8 @@ class Sinkhorn(Primitive):
         return -composition_depth
 
     # ----- theory --------------------------------------------------------------------------------------------------
-    rule_set = rulelang.RuleSet(
-        "sinkhorn",
-        # the iteration-uniform executed entry bound, valid for every eps >= 0
-        forward=Do(Regime(0, "input"), present("SINKHORN_EXECUTED", size=ROWS)),
-        # each step subtracts the relative change's weighted mean (claims.SINKHORN_STEP_DERIVATIVE): ~ v/n; for eps > 0
-        # the constant is 4^iters-type (iters fixed): relative change at most doubles per step, entries Theta(1/n)
-        delta=If(Absent(DX), NOTHING,
-                 Do(Require(DX, BOUNDED_CHANGE), claim("SINKHORN_STEP_DERIVATIVE", v=DX, size=ROWS))),
-        # the adjoint of the change map: the same bound
-        backward=(claim("SINKHORN_STEP_DERIVATIVE", v=G, size=ROWS),))
+    rule_set, assumes = exponents.declare(kind, exponents.summary(row_rules.balanced, 1))
     claims = rule_set.claims() + ("SINKHORN_COLUMN_SENSITIVITY",)     # the copy rule reads its fact
-
-    def fixed_sums(self, op):
-        # the final column step makes the sums over the row axis s / (s + eps): exactly one only for eps = 0
-        exact = "eps_zero_column_sums_one" in SINKHORN_EXECUTED.facts
-        return super().fixed_sums(op) if exact else frozenset()
 
     def mixing_bound(self, op, source, composition_depth=None):
         if source != op.attrs["rows"].name:
@@ -265,9 +230,6 @@ class Sinkhorn(Primitive):
     def dependence(self, op):
         return Dependence()     # a fixed doubly stochastic value at init (1 / rows), whatever its logits
 
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
-
     # ----- first-step coefficients (`step_constants`) ------------------------------------------------------------
 
     def noncancelling(self, op):
@@ -295,9 +257,6 @@ class Sinkhorn(Primitive):
             from .. import torch_ops
             return torch_ops.sinkhorn(xs[0], iters, ctx.numeric(op, "eps"))
         return term.Defn(x, execute)
-
-    def predict(self, op, xs, ctx):
-        return 1.0 / ctx.size(op.attrs["rows"]), 1.0
 
     # ----- the torch frontend --------------------------------------------------------------------------------------
     numeric_args = {"eps": (2, "eps", 1e-6)}

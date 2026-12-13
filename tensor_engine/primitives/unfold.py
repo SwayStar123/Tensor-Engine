@@ -3,11 +3,11 @@ from __future__ import annotations
 
 from ..defn.probe import width_probe
 from ..defn import movement, term
-from .. import rulelang
-from ..errors import DerivationError, FirstStepRefused, UnlinkedAxes
+from ..defn import rules as exponents
+from ..errors import DerivationError, UnlinkedAxes
 from ..graph import Dim
 from ..index_maps import IndexMap, Map
-from .base import MOVES_COORDINATES, Dependence, Primitive, Sums, own_first, passes
+from .base import MOVES_COORDINATES, Dependence, Primitive, own_first
 from .dependence import Gather
 from .spatial_pool import _pair, covers
 
@@ -19,11 +19,8 @@ def _require_layouts(op, *layouts, refusal=UnlinkedAxes):
 
 class Unfold(Gather, Primitive):
     kind = "unfold"
-    assumes = ()
     builders = ("unfold",)
-    rule_set = rulelang.identity("unfold")        # each output entry is an input entry
-
-    sums = Sums.NONE  # a gather: its backward adds a fixed window of overlapping copies, not a scaling axis
+    rule_set, assumes = exponents.declare(kind, exponents.identity())
 
     def own_gains(self, op):
         return own_first(MOVES_COORDINATES)
@@ -52,9 +49,6 @@ class Unfold(Gather, Primitive):
     def dependence(self, op):
         # its input's entries gathered into windows; its moments are not predicted (`predict` raises)
         return Dependence()
-
-    def invariance(self, op, out, copies):
-        return [passes(out)]
 
     def defn(self, op):
         def execute(xs, w, ctx):
@@ -109,9 +103,6 @@ class Unfold(Gather, Primitive):
                 packed = term.Label("packed", term.FEATURE, packed=(channel, tap))
                 out = term.move((term.B, packed, flat), term.Radix((channel, tap), (packed,), ("infer",)), out)
         return term.Defn(out, execute)
-
-    def predict(self, op, xs, ctx):
-        raise FirstStepRefused(f"{op.output.name}: unfold moment statistics are not implemented")
 
     def conformance_case(self):
         from ..validate import SMALL_SIZES, ConformanceCase

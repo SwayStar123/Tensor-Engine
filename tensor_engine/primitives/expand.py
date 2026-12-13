@@ -7,31 +7,16 @@ read from the dims, which may coincide (e.g. as many kv heads as copies of each)
 from __future__ import annotations
 
 
-from ..defn import term
-from .. import lineage, rulelang
-from ..assumptions import UNCORRELATED_COPY_GRADIENTS
+from ..defn import index_rules, rules as exponents, term
+from .. import lineage
 from ..graph import Dim, Graph, Tensor
-from ..rulelang import DX, G, X, Flag, Sub, Var, claim, pick, present
-from .base import (ANY, FEATURES, KEPT, MOVES_COORDINATES, SHIFTS, Accumulation, BaseValue, Dependence,
-                   Primitive, backward_coherence, own_first, passes)
+from .base import MOVES_COORDINATES, BaseValue, Dependence, Primitive, own_first
 from .dependence import Gather
 
 
 class Expand(BaseValue, Gather, Primitive):
     kind = "expand"
-    assumes = ()
     builders = ("expand",)
-
-    def sum_rule(self, op, d):
-        """The gradient's sum over the copies, as the backward rule reads it."""
-        g = d.grad.get(op.output.name)
-        if g is None:
-            return ()
-        x = op.inputs[0]
-        copies = op.output.size - x.size        # exponents: the output's size over the input's
-        summed, = self.backward(op, [d.trained(x.name)], g, None, None, d.assumptions)
-        _, stated = backward_coherence(d)
-        return (Accumulation("copies gradient", copies, summed - g, stated, forward=False),)
 
     @staticmethod
     def expand(graph: Graph, x: Tensor, dims: tuple[Dim, ...], name: str, *, new: tuple[int, ...]) -> Tensor:
@@ -50,25 +35,9 @@ class Expand(BaseValue, Gather, Primitive):
         sources = op.attrs["sources"]
         return lineage.copied(ins[0], sources, frozenset(j for j, i in enumerate(sources) if i is not None) - linked)
 
-    # ----- theory --------------------------------------------------------------------------------------------------
-    # the gradient of a repeated feature sums over its copies (claims.BROADCAST_BACKWARD_SUM): coherently where it is
-    # read so at init (`Assumptions.init_coherent`: identical copies, or an upper bound, `provenance.CopySum.bound`) or
-    # their gradients have a common part at training scale, else a CLT sum of uncorrelated copies
-    rule_set = rulelang.RuleSet(
-        "expand", forward=claim("EXPAND_FORWARD", x=X), delta=present("EXPAND_FORWARD", x=DX),
-        backward=(pick(claim("BROADCAST_BACKWARD_SUM", copies=Sub(Var("output_size"), Var("input_size")), mean=G,
-                             noise=G), Flag("copy_common"), (UNCORRELATED_COPY_GRADIENTS,),
-                       Sub(Var("output_size"), Var("input_size"))),))
+    rule_set, assumes = exponents.declare(kind, exponents.summary(index_rules.repeat, 1))
     claims = rule_set.claims()
 
-    def invariance(self, op, out, copies):
-        # copies within a position: a shift the same at every feature, or at every position (along the keys), stays
-        # one; with one input entry per position every change is one
-        single = FEATURES in out and all(d.extent == 1 for d in op.inputs[0].dims)
-        return [passes(out, SHIFTS | {FEATURES}) | ({ANY} if single else set())]
-
-    def hidden_after(self, op, hidden):
-        return KEPT                         # copies feature entries only: each (query, key) keeps its entries
 
     def dependence(self, op):
         return Dependence()     # its input's entries copied
@@ -101,9 +70,6 @@ class Expand(BaseValue, Gather, Primitive):
                 out = term.move((*left, source, copy, *right[1:]), copies, out)
                 out = term.move((*left, axis, *right[1:]), term.Radix((source, copy), (axis,)), out)
         return term.Defn(out, execute)
-
-    def predict(self, op, xs, ctx):
-        return xs[0]
 
 
 def placed_sources(n_in: int, n_out: int, new: tuple[int, ...]) -> list:

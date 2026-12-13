@@ -39,16 +39,21 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - Assumption (`assumption_calculus/`): stage 0 premise fixes E1-E10 running; then stage 1 (`Claim.rests`, premise lint).
   - Axis (`axis_calculus/`): stage 0 frontend fixes A1-A10 running; prototypes `Ext.lean`, `Axes.lean`, shadow gate
     (< 5% unproved traced extents) before stages 2-4; stage 2's core-less refusals need an owner decision.
-  - Limit (`limit_calculus/`): one Master Theorem parametric in kernel class, rank, ideal, entry law and syntax replaces
-    its ~10 re-proofs (stage F); every new architecture or optimizer limit is a `Net` instance. Done: B1, G3
-    (Transformer), the Transformer on the generated net, X1 (limit theorems under `RegPW` + `NoAtom`). Open: G1
+  - Limit (`limit_calculus/`): the Master Theorem is one theorem, parametric in kernel class, rank, rate ideal and syntax
+    (`Programs/Resampling/Master.lean`, done.md); every new architecture or optimizer limit is a `Net` instance. Done: B1,
+    G3 (Transformer), the Transformer on the generated net, X1 (limit theorems under `RegPW` + `NoAtom`). Open: G1
     (transport, on `cl-lc-g1`, held until a caller), G2, the four Adam copies through AdamNet (stage B, with the
-    relu' `NoAtom` witnesses). Then split `RowCalc.PrevSites` and `NoAtom` (gradient sites at t < T) to drop r = T
-    from AdamBatch's `KinkFree` / `NullTop`.
-    - Consolidate the `BorelFeedback.StagePolicy.Invariant` and `Programs.Measurable.PrefixInvariant` inductions, deriving
-      `netsor_measurable_master_rate` and `netsor_measurable_gram_rank_stability` as its corollaries.
+    relu' `NoAtom` witnesses), and the two families with their own proof route:
+    - Consolidate `BorelFeedback.VarDim.active_prefix_of_steps` (the `FamilyInvariant` induction) with
+      `Programs.Measurable.PrefixInvariant`; derive `netsor_measurable_master_rate` and
+      `netsor_measurable_gram_rank_stability` as corollaries. The square `linear_rank_free_rate` and VarDim
+      `vardim_rankfree_box` prove the same frozen coupling twice; share the prefix recursion for linear gates
+      and quadratic moments and tests.
     - Derive `Programs.NoRank.close_of_momBdd` and `Programs.Degenerate` frozen transfer from the RankFree prefix driver
       (`Rate.frozen_feedback_prefix`).
+    - Reuse `Rate.lln_envelope` and `Rate.rateIdeal_invPow` where a stronger copy remains: `BorelFeedback/Transfer`
+      (exceptional null sets), `RankFree/{RateAdapter, ModeRate, PivotRates, OscTransfer}` (weighted rates),
+      `BetaStar/{UniformAverage, UniformRoot}`.
   - Moment (`moment_calculus/`): Gram library and half-line decider landed (done.md). Open: the normal-form copies in
     `Common` (`second_moment_weighted`, `mean_plus_noise_weighted`), `Composition/Lemmas` (`integral_sum_mul_sum`,
     `second_moment_of_cross`) and `Compression` (`sum_sq_integral`); three `uncorrelated_of_iIndepFun` copies; E z^2 in
@@ -57,37 +62,24 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - Time (`time_calculus/`): exposure, filter orders and the schedule program are in the core (done.md). Open: a graft
     whose direction damps its own first moment refuses eps (per-site filters through the codec); clocks whose order
     crosses 1/K have no uniform exponent (refused with the witness batch); the onset's tier-3 readings (stage 1b).
-- **R0 Certified derivations (owner, 2026-12-09).** Phase 1 audit (`cl-verified-coverage`): 0% of DeepSeek-V4.1 / Kimi
-  K3 coefficients are free of unverified Python and the verified core has no caller. Route: a per-derivation certificate
-  checked by verified Lean (CLAUDE.md "Certified derivations"). Phase 2b: graph-bound, strict checker (findings
-  2026-12-09, 0 of 355); the recipe's rows are rebuilt in the core (findings 2026-12-09, what-ifs 0 beyond mlp and
-  lookup_mlp). Checker order from the per-family what-if (findings 2026-12-10, `tools/cert_whatif.py`): init coherence,
-  desideratum coverage (in the core), update attained / rank / structure and propagation share together (9), then
-  floor bound and norm's saturate replay (53); frozen reads, `M`, depth tying past that (`familyOf` classifies rejections by text: give
-  each a structured family). Next, in order: the rebuild's gaps (norm's delta rule saturating a term that reads
-  unknowns, deep_transformer's shared delta call reading a parameter `mu` other than its variable, `reads` checked
-  against the rule set's ranking and logits reads, negative forward reads' held and exact forms, split forward reads,
-  `M`/`T` variables, unit tensors, copy deviations, inherited-only and carried desideratum terms); core fact checkers
-  for the decided reads (2026-12-11: share off contractions and in lower-bound rows, parameter-side init coherence and
-  update attained are the core's, 9 of 355 strict; 2026-12-12: floor bound and norm's saturate are the core's
-  (over-stated reads, per-op floor premises), still 9; later: the nondegenerate desideratum at exact scales and attend's
-  prune over unknowns; the rule model's prune is the engine's; route's and feature reduction's upper-only readings rest
-  on no premise; next: init coherence on `Core/Dependence.lean` (178), a partial input's attained change (`mul`'s
-  `Ashared`), a contraction's share in an upper-bound row; cert-chains: decided premises, frozen reads and pins);
-  update attained's witnesses (`bound_types.typed_run`) and per-input claim reading are not yet in the core; a flat row reading
-  the core's rank cap requires no rank premise in `Rests`, polar Muon states none and a declared cap states no
-  `CAPPED_RANK_GRADIENT`: state and require them before such rows count as certified; chained certificates
-  for frozen reads and pins; union pieces; the replay lemma beyond `Expr.substFrag`; credit following certification;
-  then DeepSeek-V4.1 and K3 on the same emitter (per-coefficient attribution by `closure`, each row replayed from its
-  call). → `research/derivation_certificates.md`
-- **R3 The complete Tensor Programs Master Theorems in Lean (task 136), queued after O6's credit order.** Contract and done items: `formalization.md`
-  "Master Theorem coverage". State 2026-12-12 (lead notes: side-session `R3-lead-136-HANDOVER.md`): every open item is
-  proved on paper and refereed (P445–P454); G10, G5b, G9 (β* and Borel rates), and G5's square
-  forms (Borel feedback, rank-free) are in Lean. In progress:
-  - G5 `cl-136-g5-vardim` (P446 §§2–4, P449 T6/T7; 149 sorry): one Scales-parameterised definition set with the square
-    library as its unit instance, one uniform prefix induction.
-  - G5 needs the parametric master (R10 limit calculus) to absorb its stage induction before or at merge.
-  → `cloud_leads/136.md`
+- **R0 Certified derivations (owner, 2026-12-09).** Strict: 9 of 355 (`tools/cert_whatif.py --strict`).
+  Remaining gaps in the recipe rebuild: deep_transformer's shared
+  delta call reading a parameter `mu` other than its variable; checking `reads` against the rule set's ranking and
+  logits reads; split forward reads, `M`/`T` variables, unit tensors, copy deviations, inherited-only and carried
+  desideratum terms, and partial inputs' attained changes (`mul`'s `Ashared`). Use attained changes as witnesses for
+  nondegenerate reads when the forward scale falls short. A member premise is stated, not derived.
+  Remaining decisions: init coherence beyond parameter-side sums
+  (attention scores' `contract`), the premise bugs E1/E2 holding mlp's sigmas, a contraction's share in an
+  upper-bound row, update attainment's witnesses (`bound_types.typed_run`) and per-input claim reading. A flat row
+  reading the core's rank cap requires no rank premise in `Rests`, polar Muon states none and a declared cap states no
+  `CAPPED_RANK_GRADIENT`: state and require them before such rows count as certified. Union pieces; the replay lemma
+  beyond `Expr.substFrag`; credit following certification; then DeepSeek-V4.1 and K3 on the same emitter.
+  → `research/derivation_certificates.md`
+- **R3 The complete Tensor Programs Master Theorems in Lean (task 136).** Remaining G5 questions: general necessity
+  with zero pivots and transposes, and the sharp width region beyond bounded Stein ratios. For G9 the sharp
+  joint-PL exponent does not resolve the tolerance dependence of the tail constant. The refereed targets do
+  not settle these general questions. For precise scope and paper-only counterexamples see
+  `formalization.md` "Master Theorem coverage" and `cloud_leads/136.md`.
 - **R4 Release readiness (task 135).** Open: the export's 474 blockers (`python tools/release_tree.py <empty dir>`): shipped
   references to todo, done and `docs/research/`, process mentions (pro answers, gpt-*-pro, CTO, `cl-` branches) in
   code and logs, `references/` paths, the release model's known misses; bare pro-answer ids (`p8`) are not scanned;
@@ -277,14 +269,13 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
     conditional expectation given the common draw is derived. (h) Certified activation
     moments (`gauss_quad`, `Core/Gauss.lean`) cover activations with an `Activation.program`; open: programs for sin,
     softplus, sqrt, bounded_decay, exp (exp(affine) needs a growth bound the core lacks); Mehler / Parseval cited, not
-    formalised; `act_corr` refuses where `act_corr_bound` is wider than `MOMENT_TOLERANCE` of h or 1 - h (tanh at
-    r = 1, rho = 0.99: 8e-6; r = 10, rho = 0.9: 6e-3; degree 20 is the core's limit); the derivative-Parseval lower
-    tail is in, the upper tail rho^(d+1) R0 now binds near rho = 1 (next: R2 = Σ k(k-1) a_k from the second
-    derivative program).
-    Cost (2026-12-12): the derivation grid makes no core quadrature request; tests pay ~35 s per (fn, r) Hermite
-    request (`_energies`, degree 20), ~9.5 s per `act_abs_bound`, per process, and float-noise r (1 ± ulps) repeats
-    them (gate set: 3.1 ks of 16.3 ks). Next: certified enclosures on a fixed r grid, generated once and checked by
-    the core at build, with an enclosure over an r interval (the core taking an interval scale) for r off the grid.
+    formalised; `act_corr` refuses where `act_corr_bound` is wider than `MOMENT_TOLERANCE` of h or 1 - h; the
+    Mehler tails read the Parseval totals M_0..M_3 (`mehler_tail`), so tanh (r = 1) and silu, gelu_tanh, sigmoid
+    (r = 2) certify their derivative maps at rho = 0.9, 0.99; tanh at r = 10, rho = 0.9 still refuses (4.5e-3 wide:
+    degree 20 is the core's limit).
+    Cost (2026-12-12): the core's `quad` takes an interval of r (`expectRat_sound`), so float-noise r shares one
+    request (`rms_range`); `quad_table.json` holds the core's replies at the gate set's cells, read under the quad
+    sources' digest. Gate set (36 files): quad 70 s of 6.9 ks test-seconds, 1.0 % (was 7.0 ks of 13.8 ks), the rest planted faults' fresh r.
   - **O19 Duration law off the matched horizon.** √B holds inside its regime; the lr's D power is an asserted γ_D
     (P135, findings 2026-11-19), undetermined without it. Measured local γ_D drifts (−0.37 → −0.11), so an assertion
     holds over a short range only. Next: B's §6 measurable (G^T H G / |G|² along tuned runs) to separate the two
@@ -689,8 +680,8 @@ The goal is a few paths fully working, not breadth. Everything below this sectio
   - Staircase class (stage 1b): `BOX_CORNER_PEAK` reaches no coefficient (`onset.interval_params`), resting on
     `staircase_feedback`'s `hN` (Verification, onset recurrence in the core).
     DeepSeek-V4.1 is outside the class (H2: 10 eps unsized, e.g. `wgate_c`, `c_norm`, `enc_collapse.fn`): size them.
-    The class reads the engine's arithmetic only: Adam at beta2 < beta1^2 (accepted by `check_betas`, e.g. (0.9, 0.5))
-    over-steps by n^0.35 for ~ln n steps (transient_irrelevance B1 C4), unstated: refuse or state it.
+    B1 C4 analogues of the refused 0 < b2 <= b1^2 (`BetaUniformStep`): Kronecker at total exponent e != 1/2 grows
+    at b2^e <= b1; AdEMAMix's slow term at beta3^2 >= beta2 is stated (`ADEMAMIX_SLOW_BOUND`), not refused. Decide each.
   Next (P450
   §2, §5, refining P448 §8.4 / §8.5): (4) K_S, the set of good steps, in place of "aligned from step 2": the structural-zero pass on each
   sum's support per step and region. Width / position / batch mean sums under sign / Lion / Adam: k_S ≥ 3, never 2;

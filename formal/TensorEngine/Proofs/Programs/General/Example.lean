@@ -4,9 +4,8 @@
    * `gia_fails_example`: a program of class FwdThenBwd satisfying `NonDegenerateT` whose limit has a nonzero Ż
      coefficient b*_2 = σ_2 (g0 = W0 1, g1 = W1 g0, g2 = W1ᵀ g1). -/
 import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.Programs.General.Algebra
+import TensorEngine.Proofs.Programs.General.Instance
 import TensorEngine.Proofs.Programs.Kernel
-import TensorEngine.Proofs.Programs.Transpose.Defs
 
 open MeasureTheory ProbabilityTheory Finset
 
@@ -15,12 +14,12 @@ noncomputable section
 namespace TensorEngine.Programs
 
 lemma gramG_const {M : ℕ} (mat : ℕ → Fin M) (tr : ℕ → Bool) (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ)
-    {u : ℕ} (θ : ParG u) (hφ : ∀ v, φ u v = 1) : gramG mat tr σ φ u θ u u = σ u * σ u := by
-  unfold gramG
+    {u : ℕ} (θ : ParG u) (hφ : ∀ v, φ u v = 1) : GenX.gramG mat tr σ (phiMF φ) u θ u u = σ u * σ u := by
+  unfold GenX.gramG
   have h : ∀ v : Fin u → ℝ, inp σ φ u u v = σ u := by
     intro v
     simp only [inp, dif_pos le_rfl, hφ, mul_one]
-  simp_rw [h]
+  simp_rw [← inp_eq_inpM σ φ θ, h]
   rw [integral_const]
   simp
 
@@ -61,7 +60,7 @@ lemma integral_sq_coord {k : ℕ} (c : ℝ) (i : Fin k) : ∫ ξ, (c * ξ i) ^ 2
     ring
   rw [this, integral_const_mul, integral_coord_mul, if_pos rfl, mul_one]
 
-/-- **GIA fails, with the hypotheses of `netsorT_master` satisfied** (a linear witness of class FwdThenBwd):
+/-- GIA fails for a linear program in class FwdThenBwd:
     g0 = W0 1, g1 = W1 g0, g2 = W1ᵀ g1 (backprop of the loss ½‖g1‖² through W1). The Ż coefficient of the
     transposed use is b*_2 = σ_2, so for σ_2 ≠ 0 the limit is not the gradient-independence prediction. -/
 theorem gia_fails_example (σ : ℕ → ℝ) (φ : (k : ℕ) → (Fin k → ℝ) → ℝ) (h0 : ∀ v, φ 0 v = 1) (h1 : ∀ v, φ 1 v = v 0)

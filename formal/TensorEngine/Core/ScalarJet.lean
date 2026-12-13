@@ -50,13 +50,14 @@ def propagate (s : Step) (state : Jet) (st : Tape) (node : Node) : Nat × Jet :=
   let (j, y) := get (node.args.getD 1 st.size)
   let here := fun z => (st.size, z)
   match node.op with
-  | .input k _ | .param k _ => here (s.input k)
+  | .input k _ | .param k _ _ => here (s.input k)
   | .const q => here (if q == 0 then nilJet else { same := true })
-  | .leaf | .mask | .epsilon | .relation .. => here { same := true }
+  | .leaf _ | .mask | .epsilon | .relation .. => here { same := true }
   | .sel _ | .partialSel _ => here { same := x.same }
   | .co "where" =>
     let z := (get (node.args.getD 2 st.size)).2
     here { y.join z with same := x.same && y.same && z.same }
+  | .co "pow" => here ((x.join y).map false)
   | .co "max" | .co "min" => here (x.join y)
   | .co "sub" => here (if i == j then nilJet else x.join y)
   | .co "add" => here (x.join y)
@@ -72,7 +73,8 @@ def propagate (s : Step) (state : Jet) (st : Tape) (node : Node) : Nat × Jet :=
     here (node.args.foldl (fun a b => a.bilinear (get b).2) { same := true })
   | .stop => here { x with live := [] }
   | .cat => here (node.args.foldl (fun a b => a.join (get b).2) nilJet)
-  | .fold | .radix | .patch | .alias => here x
+  | .row | .fill => here (x.map false)
+  | .fold | .radix | .copy | .patch | .alias => here x
   | .state => here state
   | .loop => here (if state.covers x then y else unknownJet s)
   | .unsupported => here (unknownJet s)

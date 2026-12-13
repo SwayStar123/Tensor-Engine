@@ -107,11 +107,12 @@ def Equation (s : Step) (slot : Nat) (state : Sample A) (v : Nat → Sample A) (
   let y := v (n.args.getD 1 k)
   let z := v k
   match n.op with
-  | .input i _ | .param i _ => leaf s slot i z
+  | .input i _ | .param i _ _ => leaf s slot i z
   | .const q => if q == 0 then z.nil else z.fixed
-  | .leaf | .mask | .epsilon | .relation .. => z.fixed
+  | .leaf _ | .mask | .epsilon | .relation .. => z.fixed
   | .sel _ | .partialSel _ => (x.x = x.y → z.x = z.y) ∧ z.d = 0
   | .co "where" => choose x y (v (n.args.getD 2 k)) z
+  | .co "pow" => (x.x = x.y → y.x = y.y → z.x = z.y) ∧ (x.d = 0 → y.d = 0 → z.d = 0)
   | .co "sub" => binary x y z ∧ (x = y → z.nil)
   | .co "add" | .co "min" | .co "max" => binary x y z
   | .co "mul" | .sharedMul => bilinear x y z
@@ -123,7 +124,8 @@ def Equation (s : Step) (slot : Nat) (state : Sample A) (v : Nat → Sample A) (
   | .ein => Chain v fixed bilinear n.args z
   | .cat => Chain v nil binary n.args z
   | .stop => z.x = x.x ∧ z.y = x.y ∧ z.d = 0
-  | .patch | .alias | .fold | .radix => unary x z true
+  | .row | .fill => unary x z false
+  | .patch | .copy | .alias | .fold | .radix => unary x z true
   | .state => z = state
   | .loop => False
   | .unsupported => True
@@ -144,7 +146,7 @@ theorem propagate_good (valid : slot < s.start.length) (st : Tape) (v : Nat → 
   have hy := ok j
   rcases n with ⟨op,args⟩
   cases op with
-  | input k _ | param k _ =>
+  | input k _ | param k _ _ =>
     simp only [Equation, leaf] at h
     exact ⟨h.1,h.2.1,fun p => h.2.2.1 (by simpa [propagate, Step.input] using p), fun p => h.2.2.2 (by simpa [propagate, Step.input] using p)⟩
   | const q =>
@@ -170,7 +172,8 @@ theorem propagate_good (valid : slot < s.start.length) (st : Tape) (v : Nat → 
     simp only [Equation] at h
     exact ⟨fun p => h.1.trans (Sound.now hx p), fun p => h.2.1.trans (Sound.later hx p),
       fun p => h.1.trans ((Sound.same hx p).trans h.2.1.symm), fun _ => h.2.2⟩
-  | patch | «alias» | fold | radix => exact mapped hx h
+  | row | fill => exact unary_good hx h
+  | patch | copy | «alias» | fold | radix => exact mapped hx h
   | state =>
     simp only [Equation] at h
     rw [h]
@@ -185,6 +188,13 @@ theorem propagate_good (valid : slot < s.start.length) (st : Tape) (v : Nat → 
       injection eq with name
       subst fn
     · exact choose_good hx hy (ok _) h
+    · refine ⟨by simp [propagate,Jet.map], by simp [propagate,Jet.map], ?_, ?_⟩
+      · intro p
+        obtain ⟨px,py⟩ := Bool.and_eq_true_iff.mp p
+        exact h.1 (Sound.same hx px) (Sound.same hy py)
+      · intro p
+        simp [propagate,Jet.map,Jet.join] at p
+        exact h.2 (Sound.dead hx p.1) (Sound.dead hy p.2)
     · simp only [propagate]
       split
       · rename_i eq

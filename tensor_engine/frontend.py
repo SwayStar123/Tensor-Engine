@@ -2903,6 +2903,29 @@ class _UntracedForward(torch.fx.proxy.TraceError):
     """FX could not trace the forward of a torch.nn module without a module rule (named innermost)."""
 
 
+def _registered_call(fn):
+    @functools.wraps(fn)
+    def call(*args, **kwargs):
+        proxies = []
+        fx.node.map_aggregate((args, kwargs), lambda x: proxies.append(x) if isinstance(x, fx.Proxy) else None)
+        if proxies:
+            return proxies[0].tracer.create_proxy("call_function", fn, args, kwargs)
+        return fn(*args, **kwargs)
+    return call
+
+
+@contextlib.contextmanager
+def _registered_globals():
+    """FX's autowrap search omits private names and calls qualified by another Python module."""
+    with contextlib.ExitStack() as stack:
+        for fn in binding.registered_functions():
+            namespace, name = fn.__globals__, fn.__name__
+            if namespace.get(name) is fn:
+                stack.callback(namespace.__setitem__, name, fn)
+                namespace[name] = _registered_call(fn)
+        yield
+
+
 def _fx_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
               leaf_modules: tuple[str, ...] = (), stack_traces: bool = False) -> fx.GraphModule:
     """FX trace, using Dynamo's Python-level graph when symbolic shape control flow prevents it; ``m``'s state as it
@@ -2934,7 +2957,7 @@ def _fx_trace(m: nn.Module, inputs: tuple = (), *, use_export: bool = False,
         generators = _global_generators()        # not a user torch.Generator or CUDA's
         states = [get() for get, _ in generators]
         try:
-            with _state_restored(m):     # the graph module copies what the graph reads before ``m`` is restored
+            with _state_restored(m), _registered_globals():
                 gm = fx.GraphModule(m, _unregistered(tracer.trace(m)))
             if _fingerprint([get() for get, _ in generators]) == _fingerprint(states):
                 return narrows_as_slices(stacks_as_cat(gm))
@@ -6366,13 +6389,13 @@ class _Builder:
         if not values or any(not isinstance(x, Value) or x.kind != "float" for x in values):
             raise FrontendError(f"{where}: expected computed floating tensor operands")
         tensors = [x.tensor for x in values]
-        ports = binding.inputs(tensors)
-        leaves = dict(zip(sources, ports))
-        args, kwargs = fx.map_arg((n.args, n.kwargs), leaves.__getitem__)
         try:
+            ports = binding.inputs(tensors)
+            leaves = dict(zip(sources, ports))
+            args, kwargs = fx.map_arg((n.args, n.kwargs), leaves.__getitem__)
             definition = row.bind(*args, **kwargs)
             result = binding.expand(self.g, n.name, tensors, ports, definition)
-        except (TypeError, ValueError, FrontendError, DerivationError) as error:
+        except (TypeError, ValueError, LookupError, FrontendError, DerivationError) as error:
             raise FrontendError(f"{where}: {error}") from error
         labels = definition.out.labels
         # Only a unary call can reuse its layout without checking shared coordinates against a peer.
@@ -7969,15 +7992,18 @@ class _Builder:
                                                            reads=(read,) * len(self.records)))
         if any(v and a.role == "pos" for a, v in variation):
             return Value(self.g.add(x.tensor, self.param_tensor(n, p, p_node, x).tensor, n.name), x.axes)
-        dims = tuple(a.dim for a, v in variation if v and a.role == "feat")
-        if not dims or self.feat_dims(x.axes)[len(self.feat_dims(x.axes)) - len(dims):] != dims:
+        feature_axes = tuple(i for i, axis in enumerate(x.axes) if axis.role == "feat")
+        varied = tuple(i for i, (a, v) in enumerate(variation, len(x.axes) - len(variation)) if v and a.role == "feat")
+        if not varied or feature_axes[-len(varied):] != varied:
             raise FrontendError(f"{n.name}: parameter {p.param} added as a bias must vary along trailing features")
         self.record_param(p.param, self.params[0][p.param])
         if self.dropped(p.param):
             return x                                    # identically zero: adds nothing
-        feature_axes = tuple(i for i, axis in enumerate(x.axes) if axis.role == "feat")
+        dims = tuple(x.axes[i].dim for i in varied)
+        channel = self.executed_axes(n, x)[varied[0]] if x.physical_axes is not None and len(varied) == 1 else None
         output = self.g.bias(x.tensor, self.use_name(p.param, n.name), dims, zero_init=self.is_zero(p.param),
-                             param_name=p.param, uses=self.parameter_uses(n.name, feature_axis=feature_axes))
+                             param_name=p.param, uses=self.parameter_uses(n.name, feature_axis=feature_axes),
+                             channel_axis=channel)
         return replace(x, tensor=self.parameter_use(output, p))
 
     def gathered_lookup(self, n, ids_node, name: str, padding_idx, max_norm, scale_grad_by_freq) -> Value:
@@ -9126,14 +9152,18 @@ class _Builder:
             tensor = self.g.reshape(tensor, tensor.dims, n.name + "_tokens", order=order)
         return Value(self.g.reshape(tensor, self.feat_dims(axes), n.name), axes)
 
-    def kept_fraction(self, n, src, k: int, starts: tuple, stops: tuple) -> tuple[Fraction, Fraction]:
+    def kept_fraction(self, n, src, k: int, dim: Dim, starts: tuple, stops: tuple) -> tuple[Fraction, Fraction]:
         """Require identical fractional slice bounds across builds."""
         sizes = self.sizes(src, k)
         fractions = {(Fraction(a, s), Fraction(b, s)) for a, b, s in zip(starts, stops, sizes)}
         if len(fractions) != 1:
             raise FrontendError(f"{n.name}: the slice keeps a different part of its axis in different builds "
                                 f"({sorted(fractions)}); only a fixed fraction of the axis is supported")
-        return fractions.pop()
+        lo, hi = fractions.pop()
+        if dim is not None and dim.size.powers:
+            units = self.g.counts.multiples
+            units[dim.name] = math.lcm(units.get(dim.name, 1), lo.denominator, hi.denominator)
+        return lo, hi
 
     def standard_layout(self, x: Value) -> bool:
         """Whether x is laid out as the executor's arrays: (batch, positions, *features)."""
@@ -9746,7 +9776,7 @@ class _Builder:
                         raise FrontendError(f"{n.name}: a strided slice of a feature axis is not supported")
                     executor_axis = sum(axis.role == "feat" for axis in x.axes[:i])
                     select[executor_axis] = self.kept_fraction(
-                        n, n.args[0], i, tuple(a for a, _, _ in bounds), tuple(b for _, b, _ in bounds))
+                        n, n.args[0], i, x.axes[i].dim, tuple(a for a, _, _ in bounds), tuple(b for _, b, _ in bounds))
                 i += 1
             else:
                 if x.axes[i].role == "feat":
@@ -10152,7 +10182,7 @@ class _Builder:
             nonsingleton_positions = sum(
                 axis.role == "pos" and any(size != 1 for size in self.sizes(source, k))
                 for k, axis in enumerate(src.axes))
-            kept = {executor_axis: self.kept_fraction(n, source, dim, starts, stops)}
+            kept = {executor_axis: self.kept_fraction(n, source, dim, src.axes[dim].dim, starts, stops)}
             if nonsingleton_positions <= 1:
                 select = kept
             elif src.physical_axes is not None and src.physical_axes[-1] != "feat":

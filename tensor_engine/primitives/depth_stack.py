@@ -20,12 +20,11 @@ zero query is exactly that sum over n, claims.DEPTHMIX_UNIFORM_WEIGHTS):
 """
 from __future__ import annotations
 
-from .. import rulelang
+from ..defn import rules as exponents
 from ..exponents import ONE, Mono
 from ..graph import Graph, Tensor
-from ..rulelang import DX, G, X
 from ..defn import term
-from .base import MOVES_COORDINATES, Dependence, Primitive, Sums, own_first
+from .base import MOVES_COORDINATES, Dependence, Primitive, own_first
 from .dependence import Gather
 
 
@@ -59,12 +58,9 @@ def appended(op):
 
 class DepthStack(Gather, Primitive):
     kind = "depth_stack"
-    assumes = ()
     stream_role = "start"
 
     builders = ("depth_stack",)
-
-    sums = Sums.NONE  # starts a depth stack; its reads are summed by depth_read
 
     @staticmethod
     def depth_stack(graph: Graph, x: Tensor, name: str, depth: Mono = ONE) -> Tensor:
@@ -75,12 +71,8 @@ class DepthStack(Gather, Primitive):
         return graph._op(DepthStack.kind, (x,), x.dims, name, depth=depth)
 
     # ----- theory: the state's start; what it is read as is `depth_read`'s -------------------------------------------
-    rule_set = rulelang.RuleSet(
-        "depth_stack",
-        forward=X,
-        delta=DX,
-        backward=(G,),                      # the first entry's gradient: the stack's
-        forward_homogeneity="forwardPrim_depthStack_homogeneous")
+    rule_set, assumes = exponents.declare(kind, exponents.identity(),
+                                         forward_homogeneity="forwardPrim_depthStack_homogeneous")
     claims = rule_set.claims()
 
     def stream_depth(self, op):
@@ -97,10 +89,6 @@ class DepthStack(Gather, Primitive):
         first = _entry(x)
         start = term.Fold(first.labels, first, first, op.attrs["depth"], None)
         return term.Defn(start, lambda xs, w, ctx: depth_stack(xs[0]))
-
-    def predict(self, op, xs, ctx):
-        ctx.notes[_count_key(op.output)] = 1          # entries written so far, for the reads (one prediction pass)
-        return xs[0]
 
     # ----- the torch frontend ----------------------------------------------------------------------------------------
     def traced(self):
@@ -119,12 +107,6 @@ class DepthStack(Gather, Primitive):
     def conformance_case(self):
         from .depth_read import attnres_case
         return attnres_case(axes=("depth",), optimizers=("muon",))      # the shared graph, measured once per setting
-
-
-def _count_key(t: Tensor) -> tuple:
-    """`Context.notes` key of the number of entries a depth stack holds during one prediction pass."""
-    start = stack_start(t)
-    return ("depth_stack entries", start.output.name)
 
 
 def depth_stack(x):

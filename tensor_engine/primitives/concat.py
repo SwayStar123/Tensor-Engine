@@ -6,34 +6,15 @@ from typing import Literal, get_args
 
 import numpy as np
 
-from ..defn import movement, term
-from .. import lineage, rulelang
-from ..assumptions import INPUT_PROPORTIONAL_UPDATE, GradientScale, Stated, CONTRACTED_CONCAT_AXIS
+from ..defn import index_rules, movement, pointwise, rules as exponents, term
+from .. import lineage
+from ..assumptions import Stated
 from ..errors import DerivationError
 from ..exponents import leading
 from ..graph import Dim, Graph, Op, Tensor
-from ..rulelang import G, NOTHING, TRAINING, Absent, Cat, Each, If, Item, MaxOf, Sub, Sum, Var, claim, present
-from .base import (HELD, MASKED, MOVES_COORDINATES, ZERO, ConvexRead, Dependence, KeyRestriction,
-                   Primitive, Sums, attr_axes, contracted_pairs, own_sum,
-                   pairwise_contractions, union_restrictions, visible_keys)
+from .base import term_for
+from .base import MOVES_COORDINATES, Dependence, Primitive, attr_axes, own_sum, pairwise_contractions
 from .dependence import Gather
-from .keymask import Visibility
-from .softmax import noted_visibility
-
-
-def _share(part: str):
-    """A part's scale + (size - total) / 2 (claims.CONCAT_FORWARD: the size-weighted mean square), the total being the
-    largest part's size."""
-    return present("CONCAT_FORWARD", a=Item(part), size_a=Item("size"), total=Var("dominant_input_size"))
-
-
-FORWARD = Each(_share("input"))
-# Each input gets its slice of g (a gather, claims.RESHAPE_FORWARD): g's scale if g's entries are alike over the parts
-# (at init: g = W^T delta with W random). The size-weighted identity ms(g) = sum size_i ms(g_i) / total fixes only the
-# slices' weighted mean. In training a downstream grown weight adds a part of g proportional to the forward activation
-# cat(xs), whose slice i has relative scale x_i - x_cat, if the consumer's update is proportional to its input (an upper
-# bound where its columns are alike; `solve._concat_built` decides which, or states it).
-SLICE = MaxOf(claim("RESHAPE_FORWARD", x=G))
 
 
 CONCAT_PARTS = Stated(
@@ -64,7 +45,7 @@ def _lead_source(t):
     """Trace a trailing-feature map to the tensor supplying its leading axes."""
     from . import of
     while (op := t.producer) is not None and len(op.inputs) == 1:
-        defn = of(op).defn(op)
+        defn = term_for(of(op), op)
         nodes = term.walk(defn.out)
         inputs = [n for n in nodes if isinstance(n, term.Input)]
         if len(inputs) != 1:
@@ -86,7 +67,9 @@ def _broadcast(inputs, lead, args):
         return args
     if len(inputs) < 2 or len({_lead_source(x) for x in inputs}) == 1:
         return args
-    parts = [tuple(term.Label(f"{lab.name}:part{i}", lab.sort) for lab in lead) for i in range(len(inputs))]
+    parts = [tuple(term.Label(f"{lab.name}:part{i}", lab.sort,
+                              extent=1 if pointwise.singleton(x, j) else "infer")
+                   for j, lab in enumerate(lead)) for i, x in enumerate(inputs)]
     for i, source in enumerate(parts):
         value = term.Input((*source, *args[i].labels[len(lead):]), i)
         for j, lab in enumerate(lead):
@@ -119,25 +102,10 @@ class Concat(Gather, Primitive):
     kind = "concat"
     joins_operands = True
 
-    rule_set = rulelang.RuleSet(
-        "concat", forward=FORWARD,
-        delta=Each(If(Absent(Item("change")), NOTHING, _share("change"))),      # no change adds nothing, and must not read the total (it can raise)
-        backward=Each(If(TRAINING,
-                         MaxOf(Cat(SLICE, Sub(Sum(SLICE, Item("input")), MaxOf(FORWARD)))), SLICE)))
+    rule_set, assumes = exponents.declare(kind, exponents.summary(index_rules.join, 0))
     claims = rule_set.claims()
-    assumes = (INPUT_PROPORTIONAL_UPDATE,)
-
-    def upstream_stated(self, op, d, optimizer):
-        """`CONTRACTED_CONCAT_AXIS` where a reader does not contract the joined axis (`contracts_joined_axis`); a concat
-        only on the loss has unit, alike slices (`UNIT_LOSS_GRADIENT`)."""
-        if INPUT_PROPORTIONAL_UPDATE not in self.stated(op):        # a positions concat has no joined feature axis
-            return ()
-        readers = [r for r in d.graph.ops if op.output in r.inputs]
-        return () if contracts_joined_axis(op, readers) else (CONTRACTED_CONCAT_AXIS,)
 
     builders = ("concat",)
-
-    sums = Sums.NONE  # joins operands
 
     @staticmethod
     def concat(graph: Graph, xs: list[Tensor], dims: tuple[Dim, ...], name: str, along: Along = "features",
@@ -165,43 +133,6 @@ class Concat(Gather, Primitive):
                              f"({', '.join(map(str, parts))}) as {lead}")
         return graph._op(Concat.kind, tuple(xs), dims, name, along="features", axis=axis, joined=axes[0])
 
-    def own_stated(self, op, assumptions=None):
-        # the training backward's feature-slice term (`backward`); an init reading or a positions concat has none
-        if op.attrs["along"] != "features" or (assumptions is not None
-                                               and assumptions.gradient_scale != GradientScale.TRAINING):
-            return ()
-        return self.assumes
-
-    def pair_inputs(self, op):
-        return tuple(range(len(op.inputs))) if op.attrs.get("along") == "positions" else ()
-
-    def convex_read(self, op, t, weights):
-        if not weights and op.attrs["along"] == "positions" and _joined_axis(op, _rank(op.output)) == 2:
-            return ConvexRead(weights=False)
-        return None
-
-    def visible_keys(self, op):
-        """Along positions, parts restricted to fewer keys alike (`Primitive.visible_keys`) show a query the sum of
-        their visible keys (an unrestricted part joined with masked logits: its contractions', `base.contracted_pairs`)
-        and a key its own part's queries: the largest part's counts to leading order, rows empty as `union_restrictions`
-        joins them; zero weights joined with an
-        unrestricted part show every key. Anything else joined with a restricted part: not derived."""
-        parts = [visible_keys(x) for x in op.inputs]
-        restricted = [r for r in parts if r is not None]
-        along = op.attrs.get("along")
-        if not restricted:
-            return None
-        hidden = restricted[0].hidden
-        if along == "positions" and all(r.hidden == hidden for r in restricted):
-            plain = [contracted_pairs(x) for x, r in zip(op.inputs, parts) if r is None]
-            if not plain or hidden == MASKED and None not in plain:
-                return union_restrictions(restricted + [KeyRestriction(pairs, MASKED) for pairs in plain], hidden,
-                                          _joined_axis(op, _rank(op.output)) == 2)
-            if hidden == ZERO:
-                return None
-        hidden = min((r.hidden for r in restricted), key=lambda held: held != MASKED)
-        return KeyRestriction(None, hidden, f"concat {op.output.name} joins {HELD[hidden]} with other parts along "
-                                            f"{along}")
 
     def dependence(self, op):
         return Dependence()     # its inputs side by side: the mean of their second moments
@@ -220,12 +151,6 @@ class Concat(Gather, Primitive):
 
     def own_gains(self, op):
         return own_sum(MOVES_COORDINATES)
-
-    def forward_zero(self, op, z, pz):
-        return all(z)
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
 
     def defn(self, op):
         def execute(xs, w, ctx):
@@ -268,16 +193,6 @@ class Concat(Gather, Primitive):
             args = _broadcast(op.inputs, lead, args)
         out = term.move(labels, term.Cat(joined, parts), *args)
         return term.Defn(out, execute)
-
-    def predict(self, op, xs, ctx):
-        # key restrictions of pairwise parts join (`keymask.Visibility.join`), for the softmax over the whole
-        notes = [noted_visibility(x, ctx) for x in op.inputs]
-        if notes and None not in notes:
-            ctx.notes[op.output] = Visibility.join(notes)
-        # parts weighted alike (the executed position counts are not in the moments)
-        power = sum(r * r for r, _ in xs) / len(xs)
-        rho = sum(r * r * c for r, c in xs) / len(xs) / power if power > 0 else 0.0
-        return power ** 0.5, rho
 
 
 def _joined_axis(op, rank: int) -> int:

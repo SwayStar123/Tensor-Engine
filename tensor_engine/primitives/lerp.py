@@ -2,13 +2,11 @@
 parameter of dims ``dims`` (a suffix of the operands' dims, or one scalar)."""
 from __future__ import annotations
 
-import math
 
 from ..graph import Dim, Graph, Tensor
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import (Dependence, Primitive, own_sum, weight_gradient, weight_std,
-                   use_positions)
+from .base import Dependence, Primitive, own_sum
 
 
 def _expression(a, b, w):
@@ -17,7 +15,7 @@ def _expression(a, b, w):
 
 class Lerp(Primitive):
     kind = "lerp"
-    rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(exponents.interpolate, 2))
+    rule_set, assumes = exponents.declare(kind, exponents.summary(exponents.interpolate, 2))
     claims = rule_set.claims()
     builders = ("lerp",)
 
@@ -25,21 +23,16 @@ class Lerp(Primitive):
         out = _expression(*pointwise.inputs(op), pointwise.weight(op))
         return term.Defn(out, lambda xs, w, ctx: xs[0] + w * (xs[1] - xs[0]))
 
-    def sum_rule(self, op, d):
-        """Two operands (no growing sum); the weight gradient over its uses, P_eff the graph's positions."""
-        return (weight_gradient(op, d, use_positions(op, d.graph)),) if op.param.trainable else ()
-
     @staticmethod
     def lerp(graph: Graph, a: Tensor, b: Tensor, name: str, param_name: str, dims: tuple[Dim, ...] = ()) -> Tensor:
         """``a + w * (b - a)`` with a learned (O(1)) interpolation weight w, e.g. hourglass skips."""
         graph._same(a, b)
         dims = graph._suffix(a, dims) if dims else ()        # broadcast against a's trailing axes when executed
         for operand in (a, b):
-            pointwise.parameter_labels(operand, dims)
+            pointwise.parameter_labels(operand, dims, name=param_name)
         p = graph._param(param_name, dims, shared=True)
         return graph._op(Lerp.kind, (a, b), a.dims, name, param=p,
                          uses=graph._parameter_uses(a, dims, name=param_name))
-
 
     def dependence(self, op):
         # claims.LERP_FORWARD's orthogonal ends, `predict`, the first step's sum_kurtosis
@@ -47,15 +40,3 @@ class Lerp(Primitive):
 
     def own_gains(self, op):
         return own_sum("its interpolation weights' coefficients are not derived")
-
-    def constants(self, op, step):
-        a, b = step.constants
-        return a.where((a == 0) & (b == 0), float("nan"))
-
-    def predict(self, op, xs, ctx):
-        """(1 - w) a + w b with a random weight of std s independent of a and b, and a and b uncorrelated at a position
-        (an approximation): E[out^2] = (1 + s^2) a^2 + s^2 b^2."""
-        (ra, pa), (rb, pb) = xs
-        s2 = weight_std(op, ctx) ** 2
-        power = (1 + s2) * ra * ra + s2 * rb * rb
-        return math.sqrt(power), ((1 + s2) * ra * ra * pa + s2 * rb * rb * pb) / power

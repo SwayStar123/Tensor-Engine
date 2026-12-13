@@ -1,6 +1,5 @@
 /- Common Gram-Schmidt directions of square blocks with the same scalar input channel. -/
 import TensorEngine.Proofs.Blocks.CDCZdotChol
-import TensorEngine.Proofs.Programs.General.X.MCalc
 
 open MeasureTheory ProbabilityTheory Finset
 

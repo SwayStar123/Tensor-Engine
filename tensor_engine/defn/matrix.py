@@ -13,14 +13,20 @@ from . import structure, term
 from .rules import Transfer
 
 
+def slots(outs, ins, groups=()):
+    sides = (("group_dims", groups), ("out_dims", outs), ("in_dims", ins))
+    return tuple((side, i) for side, labels in sides for i in range(len(labels)))
+
+
 def contracts(product):
-    """One complete stored side contracted and the other introduced. Prefix labels must pass through."""
+    """Contract one complete side and introduce the other, possibly empty (one output)."""
     x, w = product.args
-    if structure.matrix(product) is not product or len(w.slots) != len(w.labels) or None in w.slots:
+    read = tuple(l for l in x.labels if l not in product.labels)
+    written = tuple(l for l in product.labels if l not in x.labels)
+    if not read or any(l.sort != term.FEATURE or l.dim is None for l in w.labels):
         return False
-    sides = {(role, slot[0]) for role, slot in zip(structure.roles(product), w.slots)}
-    return (sides in ({("in", "in_dims"), ("out", "out_dims")}, {("in", "out_dims"), ("out", "in_dims")})
-            and len(set(w.labels)) == len(w.labels) and set(x.labels) ^ set(product.labels) == set(w.labels))
+    return (w.labels == written + read and (not w.slots or w.slots == slots(written, read))
+            or w.labels == read + written and w.slots == slots(read, written))
 
 
 def window(x, tap):
@@ -40,17 +46,35 @@ def window(x, tap):
     return node, tuple(reversed(frames))
 
 
-def applies(op, product, source):
+def matches_lookup(op, source, windowed):
+    """A window is not one id. With fixed fan the lookup and dense fan exponents coincide."""
     from ..param_geometry import is_lookup_input
+    ids = is_lookup_input(op.inputs[0])
+    if not windowed:
+        return source.one_hot == ids
+    return not source.one_hot and (not ids or not op.param.fan_in.powers)
+
+
+def applies(op, product, source):
     x, w = product.args
-    slots = tuple((side, i) for side in ("out_dims", "in_dims") for i in range(len(getattr(op.param, side))))
-    if (w.slots != slots or structure.transposed(product) != bool(op.attrs.get("transpose"))
-            or source.one_hot != is_lookup_input(op.inputs[0])):
+    if (w.slots != slots(op.param.out_dims, op.param.in_dims)
+            or structure.transposed(product) != bool(op.attrs.get("transpose"))
+            or not matches_lookup(op, source, x is not source)):
         return False
-    if "kernel" not in op.attrs:
-        return x is source
-    expected = term.patches(source, w.labels[-1], op.attrs.get("spatial"))
-    while isinstance(expected, term.Move):
+    read = tuple(l for l in w.labels if l not in product.labels)
+    written = tuple(l for l in w.labels if l in product.labels)
+    ins, outs = tuple(l.dim for l in read), tuple(l.dim for l in written)
+    if "kernel" in op.attrs:
+        return (ins == (*op.inputs[0].dims, op.attrs["kernel"]) and outs == op.output.dims
+                and patches_match(x, source, read[-1], op))
+    prefix = op.inputs[0].dims[:-len(ins)]
+    return (x is source and op.inputs[0].dims == prefix + ins and op.output.dims == prefix + outs
+            and x.labels[-len(read):] == read and product.labels == x.labels[:-len(read)] + written)
+
+
+def patches_match(x, source, tap, op):
+    expected = term.patches(source, tap, op.attrs.get("spatial"))
+    while expected is not source and isinstance(expected, term.Move):
         if not isinstance(x, term.Move) or expected.ix != x.ix or expected.labels != x.labels:
             return False
         expected, x = expected.args[0], x.args[0]
@@ -148,7 +172,7 @@ def _into(channel: str, e: Expr) -> Expr:
 
 def delta(fan_out: Expr) -> tuple[Expr, Expr, Expr, Expr]:
     """(BUILT, CLT, SPLIT_DELTA, DELTA) with W's init action on dx read on a matrix of ``fan_out`` rows
-    (claims.PROPAGATION_SPLIT): the use's own fan-out, or a broadcast stack's (`grouped.PROPAGATION_FAN_OUT`)."""
+    (claims.PROPAGATION_SPLIT): the use's own fan-out, or a broadcast stack's (`member.PROPAGATION_FAN_OUT`)."""
     built = If(present_(SHARE), Sum(SIGMA, PropagationGain(FAN_IN, fan_out, SHARE, "built"), DX, K), NOTHING)
     clt = Sum(SIGMA, PropagationGain(FAN_IN, fan_out, SHARE, "clt"), DX, K)
     # a use carrying a route's selection (``support_over``, every such use: values, gates, router): its change splits

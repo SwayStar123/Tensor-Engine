@@ -13,7 +13,7 @@ from ..primitives.base import (AT_LEAST, AT_MOST, EXACT, PREMISED, UNIT, Base, K
                                centred_write, conditional_mean, floor_ratio, fresh_use, sign_symmetric_draw, term_for,
                                unit_start, unknown_value, zero_write)
 from ..vanish import NONE, UNDECIDED, act_zero_set
-from . import contractions, movement, structure, term as t
+from . import contractions, movement, pointwise, structure, term as t
 from .laws import projected, radial
 from .structure import activation
 
@@ -55,6 +55,26 @@ def limit(r, op, ins):
 
 def order(y, op, orders, n):
     """Small-ball order: the certified zero set on [-8,8] for an image; a whole unfloored row has fixed length."""
+    from . import scan, step_moves
+    if isinstance(y, t.Rec) and scan.rank_one(y):
+        return 1
+    if op.param is not None and (projection := projected(op, y)):
+        return projection.order(op, orders, n)
+    if isinstance(y, t.Ein) and op.param is not None and not op.param.zero_init:
+        # A channelwise causal tap contraction reads just its current tap on the first row.
+        for a in y.args:
+            frame = movement.window(a)
+            if (frame and frame.reverse and frame.lo == ("add", frame.kernel, -1)
+                    and contractions.summed(y) == (frame.tap,) and isinstance(a.args[0], t.Input)
+                    and y.labels == a.args[0].labels and len(y.args) == 2
+                    and any(isinstance(w, t.Param) and frame.tap in w.labels for w in y.args)):
+                return orders.of(op.inputs[a.args[0].index], n)
+    if isinstance(y, t.Input):
+        return orders.of(op.inputs[y.index], n)
+    regroup = isinstance(y, t.Move) and all(isinstance(a, t.Input) or isinstance(a, t.Move)
+                                             and isinstance(a.ix, t.Radix) for a in t.walk(y))
+    if step_moves.rotated_axis(y) or regroup and movement.keeps_positions(y):
+        return orders.of(op.inputs[0], n)
     if activation(y):
         verdict = act_zero_set(y.fn)
         if verdict == UNDECIDED:
@@ -70,12 +90,29 @@ def order(y, op, orders, n):
     return None
 
 
+def radial_inputs(y, orders, threshold):
+    """Below both ranks the written value columns are injective. Varying their scale, a scalar decay
+    or a write strength moves the read by O(its norm), unlike varying its query or channelwise decay."""
+    from . import scan
+    if not isinstance(y, t.Rec) or not (transition := scan.rank_one(y)):
+        return ()
+    operands = dict(zip(transition.slots, y.args))
+    ranks = (orders.numel([operands[s].labels[-1].dim]) for s in ("q", "v"))
+    if threshold >= min(ranks):
+        return ()
+    slots = {"v", "beta"}
+    if transition.per == "head":
+        slots.add("decay")
+    return tuple(a.index for s, a in operands.items() if s in slots and isinstance(a, t.Input))
+
+
 def _symmetric(x):
     """A fresh sign-symmetric parameter enters linearly, so its output is sign-symmetric."""
     from ..primitives import of
     if x is None or x.param is None or not sign_symmetric_draw(x) or not fresh_use(x):
         return False
-    definition = of(x).defn(x)
+    from ..primitives.base import term_for
+    definition = term_for(of(x), x)
     match definition.out:
         case t.Co(fn="mul", args=(t.Ein(args=(t.Input() | t.Move(), t.Param())), t.Fac())):
             return True
@@ -214,8 +251,8 @@ def base_value(y, op, bases, graph, rule):
             return bases[x.index]
         case t.Move() | t.Input():
             return _move(y, op, bases[0])
-        case t.Co(fn="add", args=(t.Input(), t.Input())):
-            return _sum(op, bases, y.args)
+        case t.Co(fn="add") if args := pointwise.binary_inputs(y):
+            return _sum(op, bases, args)
         case t.Co(fn="mul", args=(t.Input() as x, t.Fac())):
             return bases[x.index] if rows.multiple(y, op, ()) else None
         case t.Co(fn="mul", args=(t.Input() as x, t.Param() as weight)):

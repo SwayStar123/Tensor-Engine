@@ -1,5 +1,4 @@
 """Physical output layouts of labelled terms."""
-from ..graph import conv_extent
 from ..physical_layout import factors, fixed_extent
 from . import contractions, pointwise, term
 
@@ -26,6 +25,10 @@ def output_layout(op, defn):
             return layouts[0]
     nodes = term.walk(defn.out)
     if any(isinstance(t, term.Move) for t in nodes):
+        if len(layouts) > 1 and not (isinstance(defn.out, term.Move) and isinstance(defn.out.ix, term.Cat)):
+            peer = pointwise.broadcast_layout(defn, layouts)
+            if peer is not None:
+                return peer
         layout = _move(op, defn)
         if layout is not None:
             return layout
@@ -134,7 +137,9 @@ def _join(op, t):
         layouts = [x.physical_layout for x in op.inputs]
         if any(shape is None or shape[n:] != x.dims for x, shape in zip(op.inputs, layouts)):
             return None
-        lead = tuple(_common_size(sizes) for sizes in zip(*(shape[:n] for shape in layouts)))
+        expanded = pointwise.broadcasts(term.Defn(t))
+        lead = tuple(_common_size(tuple(s for i, s in enumerate(sizes) if k not in expanded.get(i, ())))
+                     for k, sizes in enumerate(zip(*(shape[:n] for shape in layouts))))
         return None if None in lead else (*lead, *op.output.dims)
     parts = ix.axes or (ix.out,) * len(t.args)
     axes = {}
@@ -174,8 +179,6 @@ def _windows(ix, source):
             result.append(fixed_extent(_extent(ix.window.extent, {ix.axis: (n,)})))
         elif lo != hi:
             return None
-        elif len(frames) == 1:
-            result.append(conv_extent(n, k, s, lo, d))
         else:
             result.append(("conv", n, k, s, lo, d))
     return tuple(result)
@@ -208,7 +211,7 @@ def _move(op, defn):
             else:
                 axes[ix.out] = (len(ix.ids),)
         if isinstance(ix, term.Radix):
-            for lab, size in zip(ix.outs, ix.extents):
+            for lab, size in zip(ix.outs, ix.extents or ()):
                 if lab.sort == term.POSITION:
                     if size == "infer" and len(ix.axes) == 1 and len(ix.outs) == 1 and ix.axes[0] in axes:
                         size = ("mul", *axes[ix.axes[0]])

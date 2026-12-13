@@ -118,34 +118,6 @@ lemma gvarsT_last (X : GenX.InMap) {n k : ℕ} (Ws : Idx M n → ℝ) :
   funext i
   simp only [GenX.gvarsT, Fin.snoc_last, xin_self, act]
 
-lemma measurable_gvarsT {X : GenX.InMap} (hX : GenX.Meas X) {n : ℕ} :
-    ∀ k, Measurable (GenX.gvarsT mat tr X n k (M := M))
-  | 0 => measurable_pi_iff.2 fun _ => measurable_pi_iff.2 fun t => t.elim0
-  | k + 1 => by
-    have ih := measurable_gvarsT hX (n := n) k
-    have hx : Measurable fun Ws : Idx M n → ℝ => X k (GenX.gvarsT mat tr X n k Ws) := (hX n k).comp ih
-    have hxj : ∀ j, Measurable fun Ws : Idx M n → ℝ => X k (GenX.gvarsT mat tr X n k Ws) j :=
-      fun j => (measurable_pi_apply j).comp hx
-    have hl : ∀ i, Measurable fun Ws : Idx M n → ℝ => act mat tr Ws k (X k (GenX.gvarsT mat tr X n k Ws)) i := by
-      intro i
-      unfold act
-      split_ifs
-      · simp only [Ops.linearT_apply, blk]
-        refine Measurable.mul_const (Finset.measurable_sum _ fun j _ => ?_) _
-        exact (hxj j).mul (measurable_pi_apply _)
-      · simp only [Ops.linear_apply, blk]
-        refine Measurable.mul_const (Finset.measurable_sum _ fun j _ => ?_) _
-        exact (measurable_pi_apply _).mul (hxj j)
-    refine measurable_pi_iff.2 fun i => measurable_pi_iff.2 fun t => ?_
-    refine Fin.lastCases ?_ (fun s => ?_) t
-    · have e : (fun Ws => GenX.gvarsT mat tr X n (k + 1) Ws i (Fin.last k)) =
-          fun Ws => act mat tr Ws k (X k (GenX.gvarsT mat tr X n k Ws)) i :=
-        funext fun Ws => congrFun (gvarsT_last X Ws) i
-      rw [e]
-      exact hl i
-    · simp only [GenX.gvarsT, Fin.snoc_castSucc]
-      exact (measurable_pi_apply s).comp ((measurable_pi_apply i).comp ih)
-
 /-- An input map is row-equivariant. -/
 def Equivariant (X : GenX.InMap) : Prop :=
   ∀ (n a : ℕ) (π : Equiv.Perm (Fin n)) (G : Fin n → Fin a → ℝ), X a (fun i => G (π i)) = fun i => X a G (π i)

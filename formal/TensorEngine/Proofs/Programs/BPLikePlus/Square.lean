@@ -338,7 +338,7 @@ theorem output_eq_hat_of_orthogonal (hφ : JointPLV φ)
     have hout := fit (fun _ => 0) (by
       intro t ht hclass
       simp only [zero_mul, ite_self, Finset.sum_const_zero]
-      obtain ⟨hm, htr⟩ := (GenX.cls_eq_opp_iff _ _).1 hclass
+      obtain ⟨hm, htr⟩ := (cls_eq_opp_iff _ _).1 hclass
       -- An encoded input seed uses a matrix label disjoint from every program label.
       have hdt : d ≤ t := by
         by_contra! hseed

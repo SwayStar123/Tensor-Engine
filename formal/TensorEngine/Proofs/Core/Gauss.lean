@@ -4,7 +4,8 @@ import TensorEngine.Proofs.Core.Program
 
 /-! Soundness of the Gaussian expectation checker (`Core/Gauss.lean`): `expectMany_sound`. Measurability comes from the
 program's structure, integrability and the tails from the growth bound (`growOps`, a Chernoff bound through the
-Gaussian mgf), each cell from the midpoint rule (`midpoint_rule`) or the flat rule. -/
+Gaussian mgf), each cell from the midpoint rule (`midpoint_rule`) or the flat rule; with rational parameter ranges
+(the `quad` protocol's) `expectRat_sound`. -/
 
 open MeasureTheory ProbabilityTheory Set
 
@@ -730,5 +731,34 @@ theorem expectMany_sound {p : List Instr} {ks : List ℕ} {box : List Ival} {G :
         rw [List.getLastD_cons, zero_add] at hSm
         exact expect_slot (measurable_denote p ks[i] ρ) hG' hb hl hr ht hSm
   · exact absurd h (by simp)
+
+/-- Parameters in their rational ranges lie in the outward box; past it `InBox` reads `nth`'s default `Ival.zero`, so
+    they must be 0 there (the `quad` parser refuses `p i` past the box, so a request's program never reads them). -/
+lemma inBox_ratBox {bs : List (ℚ × ℚ)} {θ : ℕ → ℝ}
+    (hθ : ∀ i (hi : i < bs.length), (bs[i].1 : ℝ) ≤ θ i ∧ θ i ≤ bs[i].2) (h0 : ∀ i, bs.length ≤ i → θ i = 0) :
+    InBox (ratBox bs) θ := by
+  induction bs generalizing θ with
+  | nil =>
+    intro i
+    simpa [ratBox, nth, h0 i (Nat.zero_le i)] using Ival.mem_zero
+  | cons b bs ih =>
+    intro i
+    cases i with
+    | zero =>
+      obtain ⟨hl, hh⟩ := hθ 0 (by simp)
+      exact Ival.mem_ofRat (by simpa using hl) (by simpa using hh)
+    | succ i =>
+      refine ih (θ := fun j => θ (j + 1)) (fun j hj => ?_) (fun j hj => h0 (j + 1) (by simpa using hj)) i
+      exact hθ (j + 1) (by simpa using hj)
+
+/-- **The `quad` op is sound over parameter ranges**: for every θ with each parameter θ i in its rational range
+[bs[i].1, bs[i].2] (and 0 past them), each `ok` enclosure holds E g(Z) of its slot at θ, and that slot is
+integrable. -/
+theorem expectRat_sound {p : List Instr} {ks : List ℕ} {bs : List (ℚ × ℚ)} {G : ℕ} {pts : List ℤ} {Is : List Ival}
+    (h : expectMany p ks (ratBox bs) G pts = .ok Is) {θ : ℕ → ℝ}
+    (hθ : ∀ i (hi : i < bs.length), (bs[i].1 : ℝ) ≤ θ i ∧ θ i ≤ bs[i].2) (h0 : ∀ i, bs.length ≤ i → θ i = 0) :
+    Is.length = ks.length ∧ ∀ i (hi : i < ks.length) (hI : i < Is.length),
+      Integrable (denote p ks[i] θ) (gaussianReal 0 1) ∧ Is[i].Mem (∫ z, denote p ks[i] θ z ∂(gaussianReal 0 1)) :=
+  expectMany_sound h (inBox_ratBox hθ h0)
 
 end TensorEngine.Core.Interval

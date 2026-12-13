@@ -1,5 +1,7 @@
 /- Scalar transfer obligations, for arbitrary entries. Kernel arithmetic is real except
    for literal conversion, possible underflow to zero, and the centring residue below. -/
+import Mathlib.Data.Nat.Find
+import Mathlib.Algebra.Order.BigOperators.Group.List
 import Mathlib.Basic.Real.Basic
 import Mathlib.Tactic.Linarith
 import TensorEngine.Core.Scalar
@@ -104,5 +106,88 @@ theorem rsqrt_sound {u : Fact} {b : Bool} {x : ℝ}
   unfold reciprocalRoot at ok
   simp only [Bool.and_eq_true] at ok
   exact ok.2
+
+/-- Python groups leaves by tensor identity only across pure products with
+    matching physical coordinates. Rounding can annihilate the product but not
+    reverse its sign. The same multiplicities drive the repeated-factor test. -/
+theorem multiplicities_sound (ns : List Nat) :
+    ((multiplicities ns).1 ↔ ∃ n ∈ ns, 1 < n) ∧
+    ((multiplicities ns).2 ↔ ∀ n ∈ ns, n % 2 = 0) ∧
+    ((multiplicities ns).2 → ∀ values : List (ℝ × Nat), values.map Prod.snd = ns →
+      0 ≤ (values.map fun p => p.1 ^ p.2).prod) := by
+  simp only [multiplicities, List.any_eq_true, List.all_eq_true, decide_eq_true_eq, beq_iff_eq]
+  refine ⟨trivial, trivial, ?_⟩
+  rintro h values rfl
+  induction values with
+  | nil => simp
+  | cons p rest ih =>
+    simp only [List.map_cons, List.forall_mem_cons] at h
+    rw [List.map_cons, List.prod_cons]
+    obtain ⟨m, hm⟩ := Nat.even_iff.mpr h.1
+    rw [hm, pow_add]
+    exact mul_nonneg (mul_self_nonneg _) (ih h.2)
+
+/-- The wrapper binds the row, the fixed coefficient's sign, and the certified
+    exponent comparison: along all rays the gain times the count stays above c.
+    The input's positive lower bound m therefore yields one common bound c*m. -/
+theorem scaledFloor_sound {s : Sign} {fixed positiveGain stable : Bool}
+    (xs : List ℝ) (gain m c : ℝ)
+    (inputs : ∀ x ∈ xs, Holds s x)
+    (lower : s.pos → 0 < m ∧ ∀ x ∈ xs, m ≤ x)
+    (sign : fixed → positiveGain → 0 < gain)
+    (covers : stable → 0 < c ∧ c ≤ gain * (xs.length : ℝ)) :
+    let r := scaledFloor s fixed positiveGain stable
+    (r.nn → 0 ≤ gain * xs.sum) ∧ (r.pos → 0 < c*m ∧ c*m ≤ gain * xs.sum) := by
+  simp only [scaledFloor, Bool.and_eq_true]
+  constructor
+  · rintro ⟨⟨hf,hg⟩,nn⟩
+    exact mul_nonneg (sign hf hg).le (List.sum_nonneg fun x hx => (inputs x hx).nn nn)
+  · rintro ⟨⟨⟨hf,hg⟩,hs⟩,pos⟩
+    obtain ⟨hm,hx⟩ := lower pos
+    obtain ⟨hc,le⟩ := covers hs
+    have row : (xs.length : ℝ) * m ≤ xs.sum := by
+      clear inputs lower le covers
+      induction xs with
+      | nil => simp
+      | cons x tail ih =>
+        rw [List.length_cons, Nat.cast_add, Nat.cast_one, add_mul, one_mul, List.sum_cons, add_comm]
+        exact add_le_add (hx _ (by simp)) (ih fun y hy => hx _ (List.mem_cons_of_mem _ hy))
+    refine ⟨mul_pos hc hm, ?_⟩
+    apply le_trans (mul_le_mul_of_nonneg_right le hm.le)
+    rw [mul_assoc]
+    exact mul_le_mul_of_nonneg_left row (sign hf hg).le
+
+/-- Python binds the tap geometry from the affine index and an extent lower bound.
+    The window stops before its start would be wholly in the right padding. -/
+theorem taps_sound {p d k bound : Nat} (ok : taps p d k bound) {n start : Nat}
+    (size : bound ≤ n) (last : start < p + n) :
+    ∃ j < k, p ≤ start + j*d ∧ start + j*d < p + n := by
+  simp only [taps, decide_eq_true_eq] at ok
+  obtain ⟨_,hk,right,step⟩ := ok
+  have someTap : ∃ j : Nat, p ≤ start + j*d := ⟨k-1, by omega⟩
+  let j := Nat.find someTap
+  have limit : j ≤ k - 1 := Nat.find_min' someTap (by omega)
+  refine ⟨j, by omega, Nat.find_spec someTap, ?_⟩
+  by_cases zero : j = 0
+  · simpa [zero] using last
+  have before : ¬ p ≤ start + (j-1)*d := Nat.find_min someTap (show j-1 < j by omega)
+  have succ : j*d = (j-1)*d + d := by
+    conv =>
+      lhs
+      lhs
+      rw [show j = (j-1)+1 by omega]
+    rw [Nat.add_mul, Nat.one_mul]
+  omega
+
+/-- Adaptive bins are half-open intervals in units of 1/m. -/
+theorem bin_witness {i m n : Nat} (hi : i < m) (positive : 0 < n) :
+    ∃ j < n, i*n < (j+1)*m ∧ j*m < (i+1)*n := by
+  have hm : 0 < m := by omega
+  refine ⟨i*n/m, (Nat.div_lt_iff_lt_mul hm).mpr ?_, (Nat.div_lt_iff_lt_mul hm).mp (by omega), ?_⟩
+  · rw [Nat.mul_comm n]
+    exact Nat.mul_lt_mul_of_pos_right hi positive
+  · apply lt_of_le_of_lt (Nat.div_mul_le_self _ _)
+    rw [Nat.add_mul, Nat.one_mul]
+    omega
 
 end TensorEngine.Core.Scalar

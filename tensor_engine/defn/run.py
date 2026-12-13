@@ -8,7 +8,7 @@ import string
 from dataclasses import replace
 from functools import reduce
 
-from ..graph import Dim, count_value
+from ..graph import Dim, Op, count_value
 from .diff import Differential, Transpose
 from .term import (POSITION, Aff, Bc, Buf, Cat, Co, Const, Defn, Draw, Drop, Ein, Fac, Fold, Gat, Input, Label,
                    Mod, Move, Param, Pred, Radix, Rec, Red, Sel, Slot, Stop, Term, walk)
@@ -121,6 +121,11 @@ class _Interpreter:
             return self._rec(t)
         raise NotImplementedError(f"{self.op.kind} {self.op.output.name}: {type(t).__name__} is not interpreted")
 
+    @staticmethod
+    def _contract(spec, args):
+        import torch
+        return torch.einsum(spec, *args)
+
     def _ein(self, t: Ein) -> _Value:
         import torch
         args = [self.value(a) for a in t.args]
@@ -129,7 +134,7 @@ class _Interpreter:
         names = {lab: "".join(next(letters) for _ in range(n)) for lab, n in arity.items()}
         out = [(lab, arity[lab]) for lab in t.labels]
         spec = ",".join(a.letters(names) for a in args) + "->" + _Value(None, out).letters(names)
-        value = torch.einsum(spec, *(a.tensor for a in args))
+        value = self._contract(spec, [a.tensor for a in args])
         if isinstance(t, Differential):
             shape = self.value(t.like).tensor.shape
             # A common label may have been broadcast from a singleton on either side.
@@ -217,7 +222,10 @@ class _Interpreter:
                 import torch
                 return torch.broadcast_shapes(*[(self._count(a),) for a in e[1:]])[0]
             if e[0] == "round":
-                return round(self._count(e[1]) * e[2])
+                n = self._count(e[1])
+                if isinstance(e[1], Label) and e[1].dim is not None and isinstance(self.op, Op) and self.op.counts is not None:
+                    self.op.counts.check_multiple(e[1].dim, n)
+                return round(n * e[2])
             return (e[0], *map(resolve, e[1:]))
         return count_value(resolve(expr), leaf)
 
@@ -369,7 +377,7 @@ class _Interpreter:
                                                                       if lab in slot.labels])
                    for slot, a, v in zip(t.at, t.args, args)}
             env[id(t.state)] = _Value(state, [(lab, 1) for lab in t.state.labels])
-            body = _Interpreter(self.op, self.xs, self.w, self.ctx, env, self.seed)
+            body = type(self)(self.op, self.xs, self.w, self.ctx, env, self.seed)
             state = _aligned(body.value(t.next), [(lab, 1) for lab in t.state.labels])
             outs.append(body.value(t.out))
         if t.reverse:

@@ -38,8 +38,9 @@ from ..graph import AVERAGED, DENSE, Dim, Graph, Tensor
 from ..objectives import CROSS_ENTROPY
 from ..defn import rules as exponents
 from ..defn import term
+from .base import term_for
 from .base import (Accumulation, Dependence, Primitive, backward_cuts,
-                   forward_accumulation, kept_inputs, read_through, upstream_fact)
+                   kept_inputs, read_through, upstream_fact)
 from ..errors import DerivationError
 
 UNCORRELATED_SCORES = Stated(
@@ -347,17 +348,6 @@ def _contraction_certificate(tensor: Tensor):
     return upstream_fact(tensor, lambda primitive, op: primitive.contraction_certificate(op))
 
 
-def _state(op, step):
-    """The inputs' nonzero masks by slot, which state columns hold a write by t (batch, positions, *lead, dv), and
-    which held one before t."""
-    import torch
-    nonzero = {slot: step.nonzero(i) for i, slot in enumerate(op.attrs["slots"])}
-    written = nonzero["v"] & nonzero["k"].any(-1, keepdim=True)
-    if "beta" in nonzero:
-        written = written & nonzero["beta"][..., None]
-    held = written.to(torch.uint8).cummax(1).values.bool()
-    return nonzero, held, torch.cat([torch.zeros_like(held[:, :1]), held[:, :-1]], 1)
-
 
 def _scan(op, xs, ctx):
     """`torch_ops.delta_rule`, refused where a short memory's unit keys do not round to unit in the executed dtype."""
@@ -398,26 +388,6 @@ def _expression(slots, erase, channel, lead=(), dk=term.Label("k", term.FEATURE)
 
 class DeltaRule(Primitive):
     kind = "delta_rule"
-    def vanishing_order(self, op, orders, n):
-        return 1    # o_0 = beta_0 (q_0 . k_0) v_0 from the zero state: zero on the hyperplane q_0 . k_0 = 0
-
-    def radial_inputs(self, op, orders, threshold):
-        """o_t = V_t w, w_s = beta_s q_t . P(t, s) k_s (P the decay-and-erase products from s to t): at position t of
-        order min(t + 1, dk, dv) (`DELTA_RULE_ROWS`), so the positions t < threshold may be degenerate when threshold
-        < min(dk, dv) (else every one). There V_t (t + 1 <= dv values) is injective, |w| <= |o| / sigma_min(V_t): a
-        change of v moves o by dV w and of a per-head decay by V diag(c) w, both O(|o|); beta's at s too, erasing or
-        not: it scales the solve's row s by d beta_s / beta_s through a unit lower-triangular map of entries at most 1
-        (P141). A per-channel decay enters P, and q, k move w itself: not radial."""
-        slots = op.attrs["slots"]
-        dk, dv = (orders.numel(op.inputs[slots.index(s)].dims[-1:]) for s in ("q", "v"))
-        if threshold >= min(dk, dv):
-            return ()
-        lead = len(op.inputs[slots.index("q")].dims) - 1
-        radial = {"v", "beta"}
-        if "decay" in slots and len(op.inputs[slots.index("decay")].dims) == lead:
-            radial.add("decay")
-        return tuple(i for i, s in enumerate(slots) if s in radial)
-
     def defn(self, op):
         """A recurrence along the positions from a zero state S (lead x dk x dv): S <- decay S (per channel or head),
         minus, erasing, beta k (k . S), plus beta k v; the output q . S."""
@@ -430,22 +400,13 @@ class DeltaRule(Primitive):
         out = _expression(slots, op.attrs["erase"], channel, lead, dk, dv, memory, term.position(op.attrs["span"]))
         return term.Defn(out, lambda xs, w, ctx: _scan(op, xs, ctx))
 
-    def base_counts(self, op, graph):
-        # The effective horizon of the readout claim is not the span of a structural scan.
-        from ..crossover import BaseCount
-        from ..defn.bases import label_count
-        from ..defn.contractions import summed
-        scan = self.defn(op).out
-        return (BaseCount("size", "effective memory", self.dependence(op).averaged, None),
-                label_count(graph, "key", summed(scan.out)))
-
     def sum_rule(self, op, d):
         from dataclasses import replace
         from ..defn import accumulate
         from ..defn.contractions import summed
         from .base import backward_coherence, backward_sum, gradient_formed
 
-        definition = self.defn(op)
+        definition = term_for(self, op)
         scan = definition.out
         memory = self.dependence(op).averaged
         forward, backward = accumulate.sites(self, op, d, definition, gradient_formed)
@@ -527,7 +488,7 @@ class DeltaRule(Primitive):
 
     # ----- theory --------------------------------------------------------------------------------------------------
     from ..defn import scan
-    rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(scan.unroll, 0))
+    rule_set, assumes = exponents.declare(kind, exponents.summary(scan.unroll, 0))
     claims = rule_set.claims()
 
     def issues(self, op, assumptions):
@@ -585,25 +546,6 @@ class DeltaRule(Primitive):
                           across=((1, 2),) + (((0, 1),) if op.inputs[0] is op.inputs[1] else ()), means=(1, 2))
 
     # ----- parities ------------------------------------------------------------------------------------------------
-    def init_parity(self, op, xs, sweep):
-        s = dict(zip(op.attrs["slots"], xs))
-        q, k = op.inputs[0], op.inputs[1]
-        out = super().init_parity(op, xs, sweep)
-        if not provenance.grows(q.dims[-1:]):
-            return out
-        pq, pk = (provenance.summed_parity(s[slot], sweep.out) for slot in ("q", "k"))
-        coherent = q is k or not provenance.odd_product(pq, pk)
-        if q is k:
-            reason = "an operand with itself"
-        elif coherent:
-            reason = provenance.coherent_reason("q and k", s["q"], s["k"], sweep.out.pretrained)
-        else:
-            reason = "odd under " + ", ".join(provenance.odd_sources(pq, pk))
-        over = q.dims[-1:]
-        sweep.out.contractions.append(provenance.Contraction(op.output.name, self.kind, over, over * coherent,
-                                                             over * coherent, reason, q is k, of_output=False))
-        return provenance.own_mixed(out)
-
     def change_coherence(self, op, trained, assumptions, zero):
         q, k = op.inputs[0], op.inputs[1]
         if not provenance.grows(q.dims[-1:]):
@@ -613,12 +555,6 @@ class DeltaRule(Primitive):
             else "q and k not trained"
         return provenance.ChangeCoherence(op.output.name, "activation_alignment", derived,
                                           rules.activation_alignment(op, assumptions), reason)
-
-    def constants(self, op, step):
-        # o_t[v] is an exact zero when q_t is, or when no write s <= t has reached the state's column v
-        from .dependence import zero_unless
-        nonzero, held, _ = _state(op, step)
-        return zero_unless(held & nonzero["q"].any(-1, keepdim=True), step.out_shape)
 
     # ----- execution -----------------------------------------------------------------------------------------------
 
@@ -684,12 +620,10 @@ def conformance_graph() -> Graph:
     return g
 
 
-def _read_sum(what: str, length: Mono | None, init: Coherence, op, d, trained: tuple = ()) -> Accumulation:
-    """One of the read's sums (over ``length``, the memory the rules read; None: its declared length,
-    `DeltaRule.forward_sums`) at the forward rule's init coherence (`UNCORRELATED_SCORES`) and, once the output
+def _read_sum(what: str, length: Mono, init: Coherence, op, d, trained: tuple = ()) -> Accumulation:
+    """One of the read's sums at the forward rule's init coherence (`UNCORRELATED_SCORES`) and, once the output
     changes, the delta rule's (`activation_alignment`, `TRAINED_GAIN_READING`, ``trained`` where ``length`` grows):
     the output's scale difference gives only their product (key x memory), not each sum's gain."""
-    length = forward_accumulation(op, what, ONE).length if length is None else length
     gain = rules.aligned_gain(length, init)
     if d.delta.get(op.output.name) is None:
         return Accumulation(what, length, gain, (UNCORRELATED_SCORES,), forward=True)

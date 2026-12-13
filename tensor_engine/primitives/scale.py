@@ -3,23 +3,13 @@ from __future__ import annotations
 
 import math
 
-from ..errors import FirstStepRefused
 from ..assumptions import MULTIPLIER_SCALE_BOUNDS, Decided, Decision
 from ..exponents import Mono
 from ..graph import Graph, Tensor
 from ..defn import rules as exponents
-from ..index_maps import position_map
 from ..defn import pointwise, term
-from .base import (KEPT, KEYS, MASKED, NARROWED, NONNEGATIVE, POSITION, BaseValue, Dependence,
-                   InitRows, OwnGains, Primitive, RowMultiple, Sums, every_entry, fixed_alike,
-                   multiplied_ceiling, passes)
+from .base import (BaseValue, Dependence, InitRows, OwnGains, Primitive, RowMultiple, every_entry)
 from .offset import _constant, fixed_table
-
-
-def _multiplier(primitive, op, step):
-    """The fixed multiplier of every input entry (the factor times a recorded table's entry), broadcast to the output."""
-    import torch
-    return primitive.run(op, [torch.ones(step.shapes[0], dtype=torch.float64)], None, step.ctx).expand(step.out_shape)
 
 
 def _nonzero_finite(c: float) -> bool:
@@ -35,18 +25,6 @@ def known_scale(op) -> bool:
                                             for key in ("base_factor", "table_value"))
 
 
-def _one_signed(table) -> int | None:
-    """+1 / -1 when every entry of a recorded constant is >= 0 / <= 0, else None."""
-    return next((sign for sign in (1, -1) if every_entry(table, lambda c: c * sign >= 0)), None)
-
-
-def _multiplier_sign(op) -> int | None:
-    """The sign of every multiplier entry (the base factor times a recorded table's entry; a derived factor is
-    positive), None for a loaded buffer or entries of both signs."""
-    signs = [_one_signed(op.attrs.get(key, 1.0)) for key in ("base_factor", "table_value")]
-    return None if "buffer" in op.attrs or None in signs else signs[0] * signs[1]
-
-
 def _expression(x, table=None, divide=False):
     if table is not None:
         x = term.co("div" if divide else "mul", x, table)
@@ -55,7 +33,7 @@ def _expression(x, table=None, divide=False):
 
 class Scale(BaseValue, InitRows, RowMultiple, Primitive):
     kind = "scale"
-    rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(exponents.fixed, 1))
+    rule_set, assumes = exponents.declare(kind, exponents.summary(exponents.fixed, 1))
     claims = rule_set.claims()
     output_factor = True
 
@@ -86,11 +64,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
 
         return term.Defn(out, execute)
 
-    sums = Sums.NONE  # a multiplier
-
-    def equivariant_at(self, op, axis):
-        return fixed_alike(op, axis)
-
     @staticmethod
     def scale(graph: Graph, x: Tensor, factor: Mono | None = None, name: str | None = None,
               free_axes: tuple[str, ...] | None = None, base_factor: float | None = None) -> Tensor:
@@ -107,23 +80,6 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
         return (Decided(MULTIPLIER_SCALE_BOUNDS.name, Decision.DERIVED,
                         f"{op.output.name}: a fixed nonzero finite multiplier per entry"),)
 
-    def entry_floor(self, op, floors):
-        # c x >= 0 for a nonnegative multiplier of a nonnegative x (a positive floor may shrink with a derived c)
-        return NONNEGATIVE if _multiplier_sign(op) == 1 and floors[0] is not None else None
-
-    def entry_ceiling(self, op, floors, ceilings):
-        return multiplied_ceiling(_multiplier_sign(op), floors[0], ceilings[0])
-
-    def hidden_after(self, op, hidden):
-        # a finite recorded multiplier keeps 0 (a derived factor is positive), a zero one narrows it; -inf only a
-        # positive one (a negative or zero one makes +inf or NaN); a buffer's entries are not recorded
-        def every(test):
-            return "buffer" not in op.attrs and all(every_entry(op.attrs.get(a, 1.0), test)
-                                                     for a in ("base_factor", "table_value"))
-        if hidden == MASKED:
-            return KEPT if every(lambda c: c > 0) else None
-        return KEPT if every(lambda c: math.isfinite(c) and c != 0) else NARROWED if every(math.isfinite) else None
-
     def noncancelling(self, op):
         from . import of
         producer = op.inputs[0].producer
@@ -136,30 +92,9 @@ class Scale(BaseValue, InitRows, RowMultiple, Primitive):
         return OwnGains(lambda xs, y, a: (a.factor(op),),
                         "a fixed table's entries scale it" if "table_value" in op.attrs else None)
 
-    def invariance(self, op, out, copies):
-        # a shift s becomes s * c: the same at every position where c is, constant along the keys where c is one scalar
-        kinds = {POSITION} if position_map(op).rows == 1 else set()
-        kinds |= {KEYS} if self.scalar_function(op) == () else set()
-        return [passes(out, kinds)] + [passes(out)] * (op.param is not None)
-
-    def forward_zero(self, op, z, pz):
-        return z[0]
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
-
-    def constants(self, op, step):
-        c = step.constants[0]
-        out = self.run(op, [c.nan_to_num(0.0)], None, step.ctx).where(c.isfinite(), float("nan"))
-        return out.where(_multiplier(self, op, step) != 0, 0.0)
 
     def scalar_function(self, op):
         return None if "buffer" in op.attrs or "table_value" in op.attrs else ()
-
-    def predict(self, op, xs, ctx):
-        if "table_value" in op.attrs:
-            raise FirstStepRefused(f"scale {op.output.name}: fixed table statistics are not implemented")
-        return xs[0][0] * ctx.factor(op), xs[0][1]
 
 
 def _table(op, like, ctx, whole=False):

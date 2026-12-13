@@ -12,7 +12,6 @@ from tensor_engine.assumptions import (COPY_TIE_PAIRING, TESTED_USE_NONCANCELLAT
 from tensor_engine.exponents import ONE
 from tensor_engine.graph import Reduction
 from tensor_engine.primitives import of
-from tensor_engine.primitives.base import fixed_alike
 from tensor_engine.model_zoo import models as M
 from tensor_engine.claims.core import captured_regimes, log_regimes
 from tests import copy_deviation_audit as audit
@@ -55,9 +54,9 @@ def test_a_table_on_a_packed_axis_is_alike_only_if_constant_along_it():
     op.inputs[0].layout = ("batch", ("mul", n, d))
     count = audit.TIE_BASE["n"] * audit.TIE_BASE["d"]
     op.attrs["table_value"] = [[1.0 + k // audit.TIE_BASE["d"] for k in range(count)]]
-    assert not fixed_alike(op, "n")
+    assert not of(op).equivariant_at(op, "n")
     op.attrs["table_value"] = [[3.0] * count]
-    assert fixed_alike(op, "n")
+    assert of(op).equivariant_at(op, "n")
 
 
 def test_rotation_within_each_copy_commutes_with_permuting_the_copies():
@@ -123,8 +122,8 @@ def test_the_tied_reading_is_a_decided_bound():
     lines = cert.text.split("\n")
     assert [line.split()[2] for line in lines if line.endswith(" tie=1")] == ["delta"]
     assert f"decided {quote(COPY_TIE_PAIRING.name)} copies.trained_terms" in lines
-    report = certificate.check(cert, accept=frozenset({"init coherence", "update structure", "update rank",
-                                                       "propagation share", "update attained"}))
+    accept = frozenset({"init coherence", "update structure", "update rank", "propagation share", "update attained"})
+    report, = certificate.check([cert], accept)
     (w_tied,) = [verdict for v, verdict in report.verdicts.items() if str(v) == "mu[W_tied]"]
     names = [str(v) for v in cert.variables]
     assert w_tied == (f"uncertified: the recipe's rows are not rebuilt: variable {names.index('T[W_out]')} is of kind "
@@ -144,7 +143,7 @@ def test_the_checker_refuses_a_tied_call():
     lines = cert.text.split("\n")
     first = next(i for i, line in enumerate(lines) if line.startswith("call 0 "))
     lines[first] += " tie=1"
-    report = certificate.check(replace(cert, text="\n".join(lines)), accept=frozenset({"init coherence"}))
+    report, = certificate.check([replace(cert, text="\n".join(lines))], accept=frozenset({"init coherence"}))
     refused = ("uncertified: row 0: call 0: call 0 sets tie (an exact tie, its update read whole: copies.ties), decided "
                "by the engine: no core fact checker")
     assert report.verdicts[next(iter(report.verdicts))] == refused

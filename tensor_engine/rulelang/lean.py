@@ -127,7 +127,7 @@ def expr(n, names: dict | None = None) -> str:
         operand = ("(.orElse (.var .sigma) (.var .grown))" if n.input_index is None
                    else expr(Item("input", n.input_index)) if isinstance(n.input_index, str)
                    else f"(.input {n.input_index})")
-        return f"(.regime {operand} {expr(n.gain, names)} {'true' if n.saturates else 'false'})"
+        return f"(.regime {operand} {expr(n.gain, names)} {'true' if n.saturates else 'false'} {_string(n.what)})"
     if isinstance(n, Emit):
         return f"(.emit {_string(n.channel)} {expr(n.e, names)})"
     if isinstance(n, Acting):

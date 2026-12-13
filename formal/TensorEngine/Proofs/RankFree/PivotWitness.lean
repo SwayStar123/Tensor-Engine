@@ -246,7 +246,7 @@ lemma diagonal_spike_law (n : ℕ) :
     apply StableDeg.measurable_mom 4
     exact measurable_pi_iff.2 fun i =>
       (Measurable.measurable_eg 4 3).comp ((measurable_pi_apply i).comp
-        (ClipMom.measurable_gvarsT (mat := P.mat) (tr := P.tr) hX 4))
+        (GenX.measurable_gvarsX (mat := P.mat) (tr := P.tr) hX 4))
   rw [← htake, Measure.map_map hmP (measurable_pi_iff.2 fun _ => measurable_pi_apply _)]
   apply Measure.map_congr
   filter_upwards [hm, hz] with W hmw hzw
@@ -325,14 +325,14 @@ lemma diagonal_diverges (h : ∀ n, (matsLaw 1 n).map
   have hd (n : ℕ) : Measurable fun W : Draw 1 n => mom 4 (GenX.colOf (diagonalWitness.rows 4 n W) 3) :=
     StableDeg.measurable_mom 4 (measurable_pi_iff.2 fun i =>
       (Measurable.measurable_eg 4 3).comp ((measurable_pi_apply i).comp
-        (ClipMom.measurable_gvarsT (mat := diagonalWitness.mat) (tr := diagonalWitness.tr) hXd 4)))
+        (GenX.measurable_gvarsX (mat := diagonalWitness.mat) (tr := diagonalWitness.tr) hXd 4)))
   have hs (n : ℕ) : Measurable fun W : Draw 2 n =>
       avg fun i => |(spikeProgram false (1 / 4)).rows 3 n W i 2| ^ (4 : ℝ) := by
     have hp (x : ℝ) : x ^ (4 : ℝ) = x ^ (4 : ℕ) := Real.rpow_natCast x 4
     simp_rw [hp]
     let Q := spikeProgram false (1 / 4)
     have hG : Measurable (fun W : Draw 2 n => Q.rows 3 n W) :=
-      ClipMom.measurable_gvarsT (mat := Q.mat) (tr := Q.tr) hXs 3
+      GenX.measurable_gvarsX (mat := Q.mat) (tr := Q.tr) hXs 3
     unfold avg
     exact (Finset.measurable_sum _ fun i _ =>
       (((measurable_pi_apply (2 : Fin 3)).comp ((measurable_pi_apply i).comp hG)).abs.pow_const 4)).div_const _

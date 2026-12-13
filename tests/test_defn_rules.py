@@ -104,6 +104,43 @@ def _repeated():
     return graph, (x, y), t.Input((t.B, t.P, i, j), 0)
 
 
+def test_a_scalar_contraction_has_one_output_but_must_read_the_entire_input_side():
+    graph, inputs, a = _repeated()
+    w = t.Param(a.labels[2:], (("in_dims", 0), ("in_dims", 1)))
+    score = graph.define(t.Defn(t.ein((t.B, t.P), a, w)), inputs, "score")
+    assert score.dims == () and score.producer.param.in_dims == inputs[0].dims
+    with pytest.raises(DerivationError, match="matrix action"):
+        graph.define(t.Defn(t.ein(a.labels[:-1], a, w)), inputs, "partial")
+
+
+def test_one_scalar_projection_per_member():
+    from tensor_engine.primitives import of
+    graph, inputs, a = _repeated()
+    member = t.feature(graph.dim("members", base_size=3))
+    w = t.Param((member, *a.labels[2:]), (("group_dims", 0), ("in_dims", 0), ("in_dims", 1)))
+    scores = graph.define(t.Defn(t.ein((t.B, t.P, member), a, w)), inputs, "scores")
+    assert scores.dims == (member.dim,) and scores.producer.param.out_dims == ()
+    op = scores.producer
+    fans = {c.input: c.base for c in of(op).base_counts(op, graph) if c.input.startswith("fan_")}
+    assert fans == {"fan_in": 4, "fan_out": 1}
+
+
+def test_a_row_cannot_swap_two_equal_input_slots(monkeypatch):
+    from dataclasses import replace
+    from tensor_engine.primitives import of
+    graph, (x, _), _ = _repeated()
+    op = graph.linear(x, (), "score").producer
+    primitive = of(op)
+    assert primitive._rules(op) is primitive.rule_set
+    out = primitive.defn(op).out
+    dot, factor = out.args
+    source, w = dot.args
+    wrong = replace(dot, args=(source, replace(w, labels=w.labels[::-1])))
+    monkeypatch.setattr(primitive, "defn", lambda op: t.Defn(replace(out, args=(wrong, factor))))
+    with pytest.raises(DerivationError, match="matrix action"):
+        primitive._rules(op)
+
+
 @pytest.mark.parametrize("op", ["gain", "bias", "lerp", "norm"])
 def test_a_repeated_parameter_axis_cannot_move_to_the_last_occurrence(op):
     graph, inputs, a = _repeated()
@@ -312,3 +349,124 @@ def test_a_reduction_factor_is_not_an_arbitrary_count_callback(monkeypatch):
     monkeypatch.setattr(primitive, "defn", lambda op: t.Defn(changed))
     with pytest.raises(DerivationError):
         primitive._rules(op)
+
+
+def test_a_scaled_reduction_binds_the_requested_factor(monkeypatch):
+    graph = Graph()
+    d = graph.dim("n", width=1, base_size=3)
+    x = graph.input("x", d, encoding="dense")
+    i = t.feature(d)
+    a = t.Input((t.B, t.P, i), 0)
+    total = t.red("sum", (i,), t.co("relu", a))
+    ratio = t.Const((), t.CountRatio(d.size, (d,)))
+    out = t.Defn(t.co("mul", t.co("mul", total, t.Fac()), ratio))
+    assert graph.define(out, [x], "mean", factor=-d.size).producer.factor == -d.size
+
+    scale = graph.scale
+    monkeypatch.setattr(graph, "scale", lambda x, k, name: scale(x, Mono(), name))
+    with pytest.raises(DerivationError, match="labelled axes"):
+        graph.define(t.Defn(t.co("mul", a, t.Fac())), [x], "fixed", factor=-d.size)
+
+
+def test_premises_are_instantiated_on_the_same_checked_axes_as_the_rule(monkeypatch):
+    from dataclasses import replace
+    from tensor_engine.primitives import of
+    graph, (x, y), _ = _repeated()
+    z = graph.mix(x, y, x.dims[0], "mix")
+    p, op = of(z.producer), z.producer
+    assert p.own_stated(op)
+    out = p.defn(op).out
+    contraction, factor = out.args
+    w, v = contraction.args
+    swapped = replace(v, labels=(*v.labels[:-2], v.labels[-1], v.labels[-2]))
+    wrong = replace(out, args=(replace(contraction, args=(w, swapped)), factor))
+    monkeypatch.setattr(p, "defn", lambda op: t.Defn(wrong))
+    with pytest.raises(DerivationError):
+        p.own_stated(op)
+    with pytest.raises(DerivationError):
+        p.post_solve_premises(op, None, {})
+
+
+def test_an_extra_slot_must_share_the_normalizing_shift(monkeypatch):
+    from dataclasses import replace
+    from tensor_engine.primitives import of
+    graph = Graph()
+    d = graph.dim("h", base_size=3)
+    x = graph.input("scores", d, encoding="dense")
+    op = graph.sink_softmax(x, "weights").producer
+    p = of(op)
+    assert p.own_stated(op)
+    out = p.defn(op).out
+    numerator, total = out.args
+    denominator, extra = total.args
+    wrong = replace(out, args=(numerator, replace(total, args=(denominator, replace(extra, args=(numerator,))))))
+    monkeypatch.setattr(p, "defn", lambda op: t.Defn(wrong))
+    with pytest.raises(DerivationError):
+        p.own_stated(op)
+
+
+def test_a_ray_does_not_discharge_the_global_selection_boundary():
+    from fractions import Fraction
+    from tensor_engine.primitives import of
+    graph = Graph()
+    d = graph.dim("d", width=1)
+    n = graph.dim("n", base_size=2, members=1)
+    s = graph.input("scores", n, encoding="dense")
+    v = graph.input("values", (n, d), encoding="dense")
+    graph.route(s, v, n, Mono(), "mix", top_base_size=2)
+    op = graph.along({"width": Fraction(1)}).tensors["mix"].producer
+    assert "route margin" in {item.name for item in of(op).stated(op)}
+    op = graph.tensors["mix"].producer
+    op.attrs["selects_all"] = True
+    with pytest.raises(DerivationError, match="theorem's actual labelled arguments"):
+        of(op)._rules(op)
+
+
+def test_an_id_window_must_not_erase_a_growing_fan():
+    from tensor_engine.primitives import of
+    graph = Graph()
+    x = graph.input("tokens", graph.dim("vocab", base_size=4))
+    hidden = graph.dim("hidden", width=1)
+    fixed = graph.conv(x, hidden, graph.dim("k", base_size=3), "fixed").producer
+    assert of(fixed)._rules(fixed) is of(fixed).rule_set
+    growing = graph.conv(x, hidden, graph.dim("taps", length=1), "growing").producer
+    with pytest.raises(DerivationError, match="theorem's actual labelled arguments"):
+        of(growing)._rules(growing)
+
+
+def test_a_join_preserves_its_new_feature_and_sums_the_peers_cotangent():
+    from tensor_engine import derive
+    from tensor_engine.primitives import of
+    length = Mono.of(seq=1)
+    g = Graph(seq=length, positions=length)
+    d, both = g.dim("d", width=1), g.dim("both", width=1)
+    x = g.linear(g.input("data", g.dim("in"), encoding="dense"), d, "x")
+    first = g.slice(x, (d,), "first", position_index=(1, slice(0, 1)))
+    joined = g.concat([x, first], (both,), "joined")
+    assert joined.physical_layout == ("batch", length, both)
+    g.loss(g.linear(joined, g.dim("out"), "read"), MSE)
+    scales = derive(g)
+    assert scales.grad["first"] == scales.grad["joined"] + length
+    total, = of(joined.producer).accumulations(joined.producer, scales)
+    assert not total.forward and total.length == total.gain == length
+
+
+def test_transport_rechecks_the_producer_without_claiming_its_forward_bound_in_the_adjoint():
+    from tensor_engine import Assumptions
+    from tensor_engine.claims import COLUMN_SUBSTOCHASTIC_TRANSPORT, SINKHORN_EXECUTED
+    from tensor_engine.claims.core import claims_computed, claims_used
+    from tensor_engine.primitives import of
+    from tensor_engine.primitives.hyper_residual import conformance_graph
+
+    op = conformance_graph(eps=0.1).along({"depth": 1}).tensors["res"].producer
+    with claims_computed() as checked, claims_used() as used:
+        of(op).backward(op, [Mono()] * len(op.inputs), Mono(), None, Mono(), Assumptions())
+    assert SINKHORN_EXECUTED.name in checked
+    names = {claim.name for claim in used}
+    assert COLUMN_SUBSTOCHASTIC_TRANSPORT.name in names and SINKHORN_EXECUTED.name not in names
+    mixing = op.inputs[1].producer
+    bound = of(mixing).mixing_bound(mixing, op.attrs["copy_axis"].name, op.attrs["depth"])
+    assert set(bound.stated) <= set(of(op).own_stated(op))
+    op.attrs["defect"] = None
+    with pytest.raises(DerivationError, match="theorem's actual labelled arguments"):
+        of(op)._rules(op)

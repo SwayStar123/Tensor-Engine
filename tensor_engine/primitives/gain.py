@@ -4,9 +4,7 @@ from __future__ import annotations
 from ..graph import Dim, Graph, Tensor, parameter_axes
 from ..defn import pointwise, term
 from ..defn import rules as exponents
-from .base import (NARROWED, ZERO, BaseValue, Dependence, OwnGains,
-                   Primitive, constant_start, init_value, use_positions, weight_gradient, NONNEGATIVE,
-                   multiplied_ceiling)
+from .base import BaseValue, Dependence, OwnGains, Primitive, constant_start
 
 
 def aligned(op, w):
@@ -22,19 +20,13 @@ def aligned(op, w):
     return w.reshape([next(sizes) if axis in indexed else 1 for axis in range(len(dims))])
 
 
-def _map_sign(op) -> int | None:
-    """The sign of the gain's parameter map at every parameter value (`frontend.ParameterMap.sign`; none: unsigned)."""
-    parameter_map = op.attrs.get("parameter_map")
-    return None if parameter_map is None else parameter_map.sign
-
-
 def _expression(a, w):
     return term.co("mul", a, w)
 
 
 class Gain(BaseValue, Primitive):
     kind = "gain"
-    rule_set, assumes, own_stated = exponents.declare(kind, exponents.summary(exponents.diagonal, 1))
+    rule_set, assumes = exponents.declare(kind, exponents.summary(exponents.diagonal, 1))
     claims = rule_set.claims()
     constant_param = True                   # starts at ones
 
@@ -59,39 +51,17 @@ class Gain(BaseValue, Primitive):
         """Multiply by a learned parameter broadcast over x (e.g. a per-head temperature); ``dims``
         are the dims of x the parameter varies along (any subset, possibly empty for a scalar).
         ``channel_axis`` places a vector on an explicit physical axis instead of broadcasting from the right."""
-        pointwise.parameter_labels(x, dims, channel_axis)
+        pointwise.parameter_labels(x, dims, channel_axis, name=param_name or name)
         attrs = {} if channel_axis is None else {"channel_axis": channel_axis}
         p = graph._param(param_name or name, dims, shared=param_name is not None)
         return graph._op(Gain.kind, (x,), x.dims, name, param=p,
                          uses=graph._parameter_uses(x, dims, name=name), **attrs)
-
-    def sum_rule(self, op, d):
-        """The weight gradient over its uses (`weight_gradient`), P_eff the graph's positions."""
-        return (weight_gradient(op, d, use_positions(op, d.graph)),) if op.param.trainable else ()
-
-    def entry_floor(self, op, floors):
-        # x f(w) >= 0 for x >= 0 through a parameter map f >= 0 at every parameter value (exp(w), `ParameterMap.sign`)
-        return NONNEGATIVE if _map_sign(op) == 1 and floors[0] is not None else None
-
-    def entry_ceiling(self, op, floors, ceilings):
-        # x f(w) <= 0 through a parameter map of one sign at every parameter value (-exp(w) <= 0)
-        return multiplied_ceiling(_map_sign(op), floors[0], ceilings[0])
-
-    def hidden_after(self, op, hidden):
-        return NARROWED if hidden == ZERO else None     # 0 g = 0 for a finite gain, as is w 0; -inf g has g's sign
 
     def dependence(self, op):
         return Dependence()     # its input times a parameter independent of it at init
 
     def own_gains(self, op):
         return OwnGains(lambda xs, y, a: (a.param(op),))
-
-    # ----- structural zeros: x * w ---------------------------------------------------------------------------------
-    def constants(self, op, step):
-        return step.constants[0].where(step.constants[0] == 0, float("nan"))
-
-    def predict(self, op, xs, ctx):
-        return xs[0][0] * abs(init_value(op, ctx)), xs[0][1]
 
     def init(self, op, shape, scale, ctx):
         return constant_start(op, shape, scale, ctx)

@@ -13,7 +13,6 @@ from ..objectives import CROSS_ENTROPY
 from ..errors import DerivationError
 from ..defn import term
 from ..graph import DENSE, Dim, Graph, Tensor
-from .base import (ALL, KEYS, POSITION, SHIFTS, mix, passes, weight_std)
 from .bias import AddedParameter, shifted_parameter
 
 
@@ -71,19 +70,6 @@ class ScoreBias(AddedParameter):
                          index_table=tuple(tuple(int(row) for row in keys) for keys in index),
                          uses=graph._parameter_uses(x, dims, name=name))
 
-    def predict(self, op, xs, ctx):
-        """x plus the table entry its pair reads (independent of x): two queries share it at a key where they read one
-        row (`shared_row`)."""
-        std = weight_std(op, ctx)
-        return xs[0] if std == 0.0 else mix(xs[0], (std, shared_row(op.attrs["index_table"])))
-
-    def invariance(self, op, out, copies):
-        # a change of b is a shift constant along the keys where each query reads one row, the same everywhere where
-        # the whole table reads one
-        index = op.attrs["index_table"]
-        invisible = (POSITION in out and len({row for keys in index for row in keys}) == 1
-                     or KEYS in out and all(len(set(keys)) == 1 for keys in index))
-        return [passes(out, SHIFTS), ALL if invisible else passes(out)]
 
     # `capture_law`, `coherence_sign`: not derived for a table row shared by several pairs (Primitive's top)
 

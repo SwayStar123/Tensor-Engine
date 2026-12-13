@@ -4,7 +4,7 @@ from ..graph import total_size
 from ..primitives.base import (BOUNDED, NORMALISED, SUBGAUSSIAN, Tail, bounded, derived_scale_tail,
                                heavier, independent_along, normalised_over, param_along, restricted,
                                scaled_tail, sign_symmetric_draw, subgaussian)
-from . import contractions, movement, structure, term as t
+from . import contractions, movement, pointwise, structure, term as t
 from .laws import projected, radial
 
 
@@ -49,9 +49,11 @@ def entry(y, op, tails, rule):
     if movement.view(op, y) and not movement.physical(op, y):
         return _view(y, op, tails[0], rule)
     if a := structure.activation(y):
-        from ..primitives.act import nonpositive_read
-        x = tails[y.args[0].index]
-        if a.magnitude is not None and a.magnitude[2] is not None or nonpositive_read(op):
+        from ..primitives.act import NONPOSITIVE_RANGE, input_regime
+        i = y.args[0].index
+        x = tails[i]
+        if (a.magnitude is not None and a.magnitude[2] is not None
+                or a.on_range is not None and input_regime(y.fn, op.inputs[i]) == NONPOSITIVE_RANGE):
             return Tail(BOUNDED, frozenset() if x is None else x.along)
         return x if a.on_range is None or bounded(x) else None
     if r := radial(y):
@@ -83,8 +85,8 @@ def entry(y, op, tails, rule):
             if sign_symmetric_draw(op):
                 return Tail(SUBGAUSSIAN, _slices(op, weight.labels)) if bounded(tails[x.index]) else None
             return derived_scale_tail(tails[x.index])
-        case t.Co(fn="add" | "mul", args=(t.Input() as a, t.Input() as b)):
-            xs = tails[a.index], tails[b.index]
+        case t.Co() if args := pointwise.binary_inputs(y):
+            xs = [tails[a.index] for a in args]
             if y.fn == "mul" and all(map(subgaussian, xs)):
                 return None
             return scaled_tail(op, heavier(op, *xs))
@@ -96,7 +98,7 @@ def entry(y, op, tails, rule):
             return restricted(tail, frozenset(op.output.dims) - {axis.dim})
         case t.Fold(step=t.Input() as step) if step is not y.stream:
             return tails[step.index]
-    # A loaded table's RMS controls no entrywise maximum.
+    # Neither a loaded table nor a draw shared across slots is a fixed bounded coefficient.
     if "buffer" in op.attrs or not rule.keeps_entries(op):
         return None
     return scaled_tail(op, heavier(op, *tails))

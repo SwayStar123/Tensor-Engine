@@ -9,7 +9,7 @@ from tensor_engine.assumptions import (RANDOM_BACKWARD_INDEPENDENCE, ROUTED_SIGN
                                        SUMMED_BACKWARD_NONCANCELLATION, TESTED_USE_NONCANCELLATION,
                                        TRAINED_RANDOM_BACKWARD_INDEPENDENCE, VANISHING_Z_DOT, GradientScale,
                                        declared_positions)
-from tensor_engine.errors import DerivationError
+from tensor_engine.errors import DerivationError, FirstStepRefused
 from tensor_engine.exponents import ONE, Envelope
 from tensor_engine.primitives.base import Primitive
 from tensor_engine.rulelang import DIRECTIONS
@@ -33,7 +33,7 @@ def sample_ops():
     return samples
 
 
-def _prediction(op):
+def _check_prediction(op):
     """One position and unit input moments, including the notes passed by a normalizer."""
     from tensor_engine.torch_ops import Context
 
@@ -49,7 +49,27 @@ def _prediction(op):
     for x in op.inputs:
         if x.producer and primitives.of(x.producer).normalises:
             predict(x.producer)
-    return predict(op)
+    # The first corpus samples include a repeated axis, a grouped row and a fixed table.
+    refusal = {
+        "feature_reduce": "no logical slots",
+        "feature_softmax": "grouped softmax moments",
+        "position_reduce": "position covariance",
+        "scale": "fixed table",
+        "scan": "covariance statistics",
+        "spatial_pool": "spatial pooling moment",
+        "spatial_transform": "spatial-transform moment",
+        "unfold": "unfold moment",
+    }.get(op.kind)
+    if refusal:
+        with pytest.raises(FirstStepRefused, match=refusal):
+            predict(op)
+        return
+    rms, rho = predict(op)
+    if op.kind in ("softmax", "sink_softmax"):
+        score, _ = ctx.notes[op.output]
+        assert score == 1.0 and math.isnan(rms) and rho == 0.
+    else:
+        assert math.isfinite(rms) and math.isfinite(rho)
 
 
 @pytest.mark.parametrize("kind", sorted(primitives.PRIMITIVES))
@@ -70,8 +90,7 @@ def test_every_primitive_defines_the_required_rules(kind, sample_ops):
                 from tensor_engine.provenance import InitProvenance, Parity, Sweep
                 assert isinstance(primitive.init_parity(op, [Parity() for _ in op.inputs], Sweep(InitProvenance())), Parity)
             elif name == "predict":
-                rms, rho = _prediction(op)
-                assert math.isfinite(rms) and math.isfinite(rho)
+                _check_prediction(op)
             elif name == "forward_zero":
                 assert isinstance(primitive.forward_zero(op, z, pz), bool)
             elif name == "backward_zero":
@@ -713,7 +732,7 @@ def test_backward_regimes_do_not_depend_on_the_tensor_scales(monkeypatch, graph)
 
 def test_random_backward_independence_follows_a_grouped_broadcast_backward():
     """A broadcast group's input gradient sums its members' W_g^T dy_g: one stacked random backward
-    (`grouped.BROADCAST_BACKWARD`), whatever the group's axis."""
+    (`member.BROADCAST_BACKWARD`), whatever the group's axis."""
     from tensor_engine import Graph
     g = Graph()
     d_in, n, experts, out = g.dim("in"), g.dim("hidden", width=1), g.dim("experts", experts=1), g.dim("out")

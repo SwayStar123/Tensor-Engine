@@ -74,6 +74,43 @@ def lookup_ids(t) -> Mono:
     return t.size if t.ids is None else t.ids.count
 
 
+def _names(dims) -> str:
+    return " x ".join(d.name for d in dims) or "1"
+
+
+def _base_size(dims) -> int | None:
+    sizes = [d.base_size for d in dims]
+    return None if None in sizes else math.prod(sizes)
+
+
+def fan_counts(op, graph, summed, other, selects):
+    """Update fans and rank caps for a matrix read, per member of a stack."""
+    from .crossover import BaseCount
+    fan_in = ONE if selects else total_size(summed)
+    fan_out = total_size(other)
+    fans = (1 if selects else _base_size(summed), _base_size(other))
+    over = op.attrs.get("support_over")
+    uses = (op.attrs.get("uses", ONE), graph.base_uses.get(op.output.name))
+    # a routed member's terms are its k / N share of the uses (the rank reading's, `calculus.read_rank`); an
+    # unrecorded share leaves its base unknown
+    terms, expected = use_terms(*uses, member_share(op)) or (uses[0], None)
+    counts = [BaseCount("fan_in", "a one-hot lookup's fan-in" if selects else f"fan-in {_names(summed)}", fan_in,
+                        fans[0]),
+              BaseCount("fan_out", f"fan-out {_names(other)}", fan_out, fans[1]),
+              # P_eff, at most the uses per step (a routed member's claim takes all of them as its argument and
+              # applies the share itself), and the cap on a flat update's rank, at most the use's terms per step
+              BaseCount("positions", f"{op.output.name}'s uses per step (batch x positions)", *uses, bound=True),
+              BaseCount("cap", f"{op.output.name}'s outer-product terms per step", terms, expected, bound=True),
+              BaseCount("rank", f"min(fan-in, fan-out) of {op.output.name}", fan_in.min(fan_out),
+                        None if None in fans else min(fans))]
+    if over is not None:        # a routed member: k of the N members of its group (`route.refresh_routed_support`)
+        top = None if over.base_size is None or op_share(op) == UNRECORDED else routed_share(
+            over.base_size, op.attrs["exposure_constant"], f"members selected of {over.name}")
+        counts += [BaseCount("members", f"members of {over.name}", over.size, over.base_size),
+                   BaseCount("top", f"members selected of {over.name}", op.attrs["support"], top)]
+    return tuple(counts)
+
+
 def step_uses(op, graph) -> tuple[Mono, int | None]:
     """A use's hard per-step count, the batch times `sequence_uses` (`base.weight_gradient`'s), and its base value: the
     traced count at the step's batch (`Graph.step_batch`); None where the graph records no base count."""

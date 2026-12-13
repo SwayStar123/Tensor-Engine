@@ -5,13 +5,13 @@ from ..defn.probe import width_probe
 from ..defn import movement, term
 from ..defn.layout import source_layout
 from .. import lineage, rulelang
-from ..errors import FirstStepRefused, UnsupportedMeasurementError
+from ..errors import UnsupportedMeasurementError
 from ..exponents import ONE
 from ..graph import Dim, count_value
 from ..physical_layout import factors
 from ..rulelang import DX, G, ONE_, Cat, Flag, If, Input, NOTHING
 from ..index_maps import IndexMap, Map, lead_axes, position_wise, unknown
-from .base import MOVES_COORDINATES, Dependence, Primitive, Sums, own_first, passes
+from .base import MOVES_COORDINATES, Dependence, Primitive, own_first
 from .dependence import Gather
 from .offset import runtime_leaf
 
@@ -71,8 +71,6 @@ class SpatialTransform(Gather, Primitive):
     assumes = ()
     builders = ("spatial_transform",)
 
-    sums = Sums.NONE  # padding, resizing, a roll: its backward adds a fixed window of copies, not a scaling axis
-
     @staticmethod
     def spatial_transform(graph, x, name, transform, input_shape=None, input_sizes=None):
         if transform[0] == "roll" and (not input_shape or any(input_shape[d] == "batch" for d in transform[2])):
@@ -112,14 +110,6 @@ class SpatialTransform(Gather, Primitive):
     def own_gains(self, op):
         return own_first(MOVES_COORDINATES)
 
-    def forward_zero(self, op, z, pz):
-        return z[0] and not inserts_constant(op.attrs["transform"])
-
-    def changes(self, op, d, z0, z1, dp, pz0):
-        return any(d)
-
-    def invariance(self, op, out, copies):
-        return [passes(out)]
 
     def defn(self, op):
         def execute(xs, w, ctx):
@@ -167,9 +157,6 @@ class SpatialTransform(Gather, Primitive):
         else:
             raise ValueError(f"{op.output.name}: unknown spatial transform {transform[0]!r}")
         return term.Defn(out, execute)
-
-    def predict(self, op, xs, ctx):
-        raise FirstStepRefused(f"{op.output.name}: spatial-transform moment statistics are not implemented")
 
     def conformance_case(self):
         from ..validate import SMALL_SIZES, ConformanceCase
