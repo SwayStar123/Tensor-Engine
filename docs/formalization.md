@@ -1123,11 +1123,14 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
     (`borel_feedback_constant`). Also `borel_feedback_prefix_rank` (on the rank event), `borel_feedback_rank_stability`,
     `borel_feedback_modes`, `borel_feedback_identification` (the limit); counterexamples C1, C1b, C1c, C3 in
     `Proofs/BorelFeedback/`. The square master, modes and rank results specialize the one-class VarDim program.
-    `borel_feedback_exec_iff` (`Proofs/ZeroPivot/Exec.lean`): every (H1) test of the full row converges at rate iff executed
-    zero-pivot inputs equal the limit-coefficient combination of the retained inputs except on an O(n⁻ˢ) event, positive-pivot
-    functions concentrate and scalars converge.
-    On paper only: counterexamples C2a, C2b, C4, C6, C7. Open: general necessity with zero pivots and transposes;
-    the sharp width region for transposes beyond bounded Stein ratios.
+    Necessity (P478, `Proofs/ZeroPivot/`): `borel_feedback_exec_iff` gives every full-row (H1) test at rate iff
+    executed zero-pivot inputs equal the limit-coefficient combination of the retained inputs off an O(n⁻ˢ) event,
+    positive-pivot functions concentrate and the scalars converge. No program-level iff exists
+    (`zero_pivot_no_program_iff`: same matrices, inputs and scalar laws, opposite outcomes). Exactness is needed only
+    on a set the scalars leave at a fast rate (`borel_feedback_support`, strictly beyond `borel_feedback_constant`).
+    On paper only: the program-level iff on determining (e.g. analytic) classes and its first-failing-pivot converse
+    (P478); counterexamples C2a, C2b, C4, C6, C7. Open: an informative program-level necessary condition outside
+    determining classes. The width region with transposes: VarDim "Obstructions" below.
   - **VarDim Borel feedback, any transposes** (`Proofs/BorelFeedback/VarDim/`). Write m for the minimum width.
     Tails below are O(m⁻ˢ) for every s at fixed positive tolerance, jointly for the class average and scalars
     unless restricted to another event. Balanced widths lie in [m, Rm]. Source normalization uses the matrix's
@@ -1194,6 +1197,10 @@ pivots included (`netsor_zdot_identification`; Yang's θ̊ for PL ψ).
       failures of tightness, not of moving-centre tracking. The cosine comparison assumes the phase subsequences.
       `vardim_counterexample_6a`, `vardim_counterexample_6b` and `vardim_counterexample_76` respectively isolate
       moving rank events, growth above quadratic and scalar feedback missed by vector reads.
+    - **Width region (P479, paper).** For moment-free Borel programs ∪_R {max_T M_T ≤ R} is exactly the region of
+      uniform every-order tracking with tight centres, under arbitrary reuse with structural zero pivots; tracking
+      beyond it is iff log(1+M_T) = o(log ν) for polynomial gates and lies between iterated logarithms for Borel gates.
+      Lean: the two-use slice `two_use_width_region` (iff log(1+γ) = o(log ν), every order ⇔ in probability).
   - **Rank-free feedback (square).** For maps with integrated joint oscillation (H-cont),
     `linear_rank_free_rate`: inputs of at most linear growth, moments and tests of at most quadratic growth, O(n⁻ˢ) for
     every s without a rank hypothesis. Every degree holds iff the total opposite-class correction has bounded moments (`all_degree_reduction`); sufficient: gates jointly Lipschitz near the
