@@ -67,18 +67,18 @@ private lemma column_update_row {n : ℕ} (hn : 0 < n) (w : Fin 3) (i : Fin n) (
       fun h => hi (by simpa using congrArg (fun p => p.2.1) h)
     simp only [gaussianColumn, hi, if_false, add_zero]
     congr 1
-    exact Finset.sum_congr rfl fun l _ => Function.update_of_ne (hne l) _ _
+    exact Finset.sum_congr rfl fun l _ => by
+      rw [Function.update_of_ne (hne l), Function.update_of_ne (hne l)]
 
 /-- The empirical mean of a constant-input column avoids every fixed real, almost surely. -/
 lemma ae_mean_column_ne {n : ℕ} (hn : 0 < n) (w : Fin 3) (q : ℝ) :
     ∀ᵐ W ∂matsLaw 3 n, avg (gaussianColumn w W) ≠ q := by
   have hmeas : Measurable fun W : Idx 3 n → ℝ => avg (gaussianColumn w W) - q := by
-    have : (fun W : Idx 3 n → ℝ => avg (gaussianColumn w W)) =
-        fun W => (n : ℝ)⁻¹ * ∑ i, gaussianColumn w W i := by
+    have hform : (fun W : Idx 3 n → ℝ => avg (gaussianColumn w W) - q) =
+        fun W => (n : ℝ)⁻¹ * ∑ i, gaussianColumn w W i - q := by
       funext W
       simp [avg, Programs.Measurable.winAvg]
-    rw [show (fun W : Idx 3 n → ℝ => avg (gaussianColumn w W) - q) =
-      fun W => (n : ℝ)⁻¹ * ∑ i, gaussianColumn w W i - q from by rw [← this]]
+    rw [hform]
     exact (measurable_const.mul (Finset.measurable_sum _ fun i _ =>
       (measurable_pi_apply i).comp (measurable_gaussianColumn w))).sub_const _
   have : NullSingletonClass (gaussianReal 0 1) := nullSingletonClass_gaussianReal one_ne_zero
@@ -99,8 +99,10 @@ lemma ae_mean_column_ne {n : ℕ} (hn : 0 < n) (w : Fin 3) (q : ℝ) :
         have hsum : avg (gaussianColumn w (Function.update W' (w, ⟨0, hn⟩, ⟨0, hn⟩) x)) =
             avg (gaussianColumn w (Function.update W' (w, ⟨0, hn⟩, ⟨0, hn⟩) 0)) +
               (n : ℝ)⁻¹ * (x / Real.sqrt n) := by
-          simp only [avg, Programs.Measurable.winAvg, Fin.is_lt, if_true, column_update_row hn,
-            Finset.sum_add_distrib, Finset.sum_ite_eq', Finset.mem_univ, ite_true]
+          simp only [avg, Programs.Measurable.winAvg, Fin.is_lt, ite_true]
+          rw [Finset.sum_congr rfl fun i _ => column_update_row hn w i W' x, Finset.sum_add_distrib,
+            Finset.sum_ite_eq']
+          simp only [Finset.mem_univ, ite_true]
           ring
         rw [hsum]
         ring)
