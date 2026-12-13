@@ -143,4 +143,36 @@ lemma lastCoord_tail (n : ℕ) {K₀ : ℝ} (hK₀ : 0 ≤ K₀) (p k : ℕ) {T 
   rw [le_div_iff₀ (pow_pos hT k), mul_comm]
   exact hmk.trans hmean
 
+
+/-- Average of v over the b coordinates of the exact conditional vector M + √V (z - mean z). -/
+def Yavg (v : ℝ → ℝ) (b : ℕ) (M V : ℝ) (z : Fin b → ℝ) : ℝ :=
+  (∑ j, v (M + √V * (z j - (∑ k, z k) / b))) / b
+
+section
+variable {v : ℝ → ℝ} {C : ℝ} {p : ℕ}
+
+lemma abs_psi_le (hvm : Measurable v) (hv : ∀ t, |v t| ≤ C * (1 + |t| ^ p)) (hC : 0 ≤ C) (M V R : ℝ)
+    (hV : 0 ≤ V) (hR : 1 + |M| + √V ≤ R) :
+    |Psi v M V.toNNReal| ≤ 2 * C * R ^ p * kap p := by
+  have hsq : ((NNReal.sqrt V.toNNReal : ℝ≥0) : ℝ) = √V := by
+    rw [Real.coe_sqrt, Real.coe_toNNReal _ hV]
+  rw [psi_eq v M V.toNNReal hvm, hsq]
+  have hint : Integrable (fun t : ℝ => 2 * C * R ^ p * (1 + |t|) ^ p) (gaussianReal 0 1) :=
+    (Limits.integrable_one_add_abs_pow p 1).const_mul _
+  have hfm : Measurable fun t : ℝ => v (M + √V * t) :=
+    hvm.comp (measurable_const.add (measurable_const.mul measurable_id))
+  calc |∫ t, v (M + √V * t) ∂gaussianReal 0 1| ≤ ∫ t, |v (M + √V * t)| ∂gaussianReal 0 1 :=
+        abs_integral_le_integral_abs
+    _ ≤ ∫ t, 2 * C * R ^ p * (1 + |t|) ^ p ∂gaussianReal 0 1 := by
+        refine integral_mono_of_nonneg (Filter.Eventually.of_forall fun t => abs_nonneg _) hint
+          (Filter.Eventually.of_forall fun t => ?_)
+        refine (poly_pointwise hv hC M (√V) t (Real.sqrt_nonneg _)).trans ?_
+        have : (1 + |M| + √V) ^ p ≤ R ^ p := pow_le_pow_left₀ (by positivity) hR p
+        have h2 : 0 ≤ (1 + |t|) ^ p := by positivity
+        have h3 : 0 ≤ 2 * C := by positivity
+        calc 2 * C * (1 + |M| + √V) ^ p * (1 + |t|) ^ p ≤ 2 * C * R ^ p * (1 + |t|) ^ p := by gcongr
+    _ = _ := by rw [integral_const_mul]; rfl
+
+end
+
 end TensorEngine.WidthRegion
