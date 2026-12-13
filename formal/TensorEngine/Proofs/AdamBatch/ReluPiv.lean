@@ -1,7 +1,7 @@
 /- Nonzero limit pivots of the relu batch Adam program under disjoint input supports (every use of W of every slot):
    the slopes of the no-atom proofs (`ReluNull.lean`).
 
-   As for one input (`AdamRelu/PivRelu.lean`) a pivot is the L² norm of the Gram-Schmidt residual
+   A pivot is the L² norm of the Gram-Schmidt residual
    (`NonSmooth.piv_of_resid_pos`), nonzero as soon as the residual is nonzero on a set of positive Gaussian measure,
    which Fubini reduces to sections along one coordinate of the driving row:
    * forward use of slot (0, b): along a coordinate j0 of the support of x_b; x1_(0,b) = relu(⟨x_b, ξ_<d⟩) is the only

@@ -8,9 +8,6 @@ namespace TensorEngine
 
 #print axioms adam_relu_outer_pair_identity_holds
 #print axioms adam_relu_null_h2_identity_holds
-#print axioms adam_relu_t_steps_limit_identity_holds
-#print axioms adam_relu_t_steps_limit_beta0_identity_holds
-#print axioms adam_relu_logistic_beta0_identity_holds
 #print axioms adam_relu_null_h1_identity_holds
 #print axioms adam_relu_t_steps_limit_momentum_identity_holds
 #print axioms adam_relu_logistic_identity_holds

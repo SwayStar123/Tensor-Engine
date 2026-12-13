@@ -3,7 +3,6 @@
    (`Expr.Kinked`). So a row map is `LocalRegAt` at the limit wherever the limit law puts no mass on a kink, as the
    master theorem's class 𝒜 asks (`Programs/Resampling/Spec.lean`). -/
 import TensorEngine.Core.Netsor
-import TensorEngine.OpsReal.Elementwise
 import TensorEngine.Proofs.ActLower.Pointwise
 import TensorEngine.Proofs.Programs.Resampling.Spec
 

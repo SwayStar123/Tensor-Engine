@@ -10,7 +10,6 @@
    treats h2_t: its rows involve W_0 applied to vectors that depend on W_0). -/
 import Mathlib.Probability.Moments.Basic
 import TensorEngine.Proofs.Programs.Adam.Limit
-import TensorEngine.Proofs.StableDegree.Domination
 import TensorEngine.Proofs.StableDegree.Stable
 
 open MeasureTheory ProbabilityTheory Filter Topology Finset
