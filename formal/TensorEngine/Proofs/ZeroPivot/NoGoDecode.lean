@@ -108,6 +108,8 @@ lemma decoded_sampleCode {n : ℕ} (hn : 0 < n) {y : Row n} (hy : Function.Injec
     obtain ⟨i, hi⟩ := hax
     exact ⟨i, squash_injective hi⟩
   · rintro ⟨i, rfl⟩
-    exact ⟨n, hn, u, hu, by rw [hur]; exact ⟨i, rfl⟩⟩
+    refine ⟨n, hn, u, hu, ?_⟩
+    rw [hur]
+    exact ⟨i, rfl⟩
 
 end TensorEngine.BorelFeedback

@@ -18,9 +18,9 @@ private lemma column_update_self {n : ℕ} (hn : 0 < n) (w : Fin 3) (i : Fin n) 
     · subst hl
       simp
     · have hne : (w, i, l) ≠ (w, i, (⟨0, hn⟩ : Fin n)) := fun h => hl (by simpa using h)
-      simp [Function.update_of_ne hne, hl]
+      simp [hne, hl]
   unfold gaussianColumn
-  simp only [hterm, Finset.sum_add_distrib, Finset.sum_ite_eq', Finset.mem_univ, if_true]
+  simp only [hterm, Finset.sum_add_distrib, Finset.sum_ite_eq', Finset.mem_univ]
   ring
 
 private lemma column_update_other {n : ℕ} (hn : 0 < n) {w w' : Fin 3} (hw : w' ≠ w) (i j : Fin n)
@@ -37,7 +37,7 @@ lemma ae_column_ne {n : ℕ} (hn : 0 < n) {w w' : Fin 3} (hw : w ≠ w') (i j : 
   have hf : Measurable fun W : Idx 3 n → ℝ => gaussianColumn w W i - gaussianColumn w' W j :=
     ((measurable_pi_apply i).comp (measurable_gaussianColumn w)).sub
       ((measurable_pi_apply j).comp (measurable_gaussianColumn w'))
-  haveI : NullSingletonClass (gaussianReal 0 1) := nullSingletonClass_gaussianReal one_ne_zero
+  have : NullSingletonClass (gaussianReal 0 1) := nullSingletonClass_gaussianReal one_ne_zero
   have hs : (Real.sqrt n)⁻¹ ≠ 0 := inv_ne_zero (Real.sqrt_pos.2 (by exact_mod_cast hn)).ne'
   have h := ae_ne_zero_of_polynomial_fibre (w, i, (⟨0, hn⟩ : Fin n)) (gaussianReal 0 1) hf (fun W' => by
     refine ⟨Polynomial.C (Real.sqrt n)⁻¹ * Polynomial.X + Polynomial.C
@@ -50,7 +50,6 @@ lemma ae_column_ne {n : ℕ} (hn : 0 < n) {w w' : Fin 3} (hw : w ≠ w') (i j : 
         Polynomial.eval_zero, mul_one, mul_zero, zero_add] at h1 h2
       exact hs (by linarith)
     · simp only [Polynomial.eval_add, Polynomial.eval_mul, Polynomial.eval_C, Polynomial.eval_X]
-      beta_reduce
       rw [column_update_self hn, column_update_other hn hw.symm, column_update_other hn hw.symm]
       rw [div_eq_inv_mul]
       ring)
@@ -60,7 +59,7 @@ lemma ae_column_ne {n : ℕ} (hn : 0 < n) {w w' : Fin 3} (hw : w ≠ w') (i j : 
 /-- Every entry of a constant-input column is nonzero, almost surely. -/
 lemma ae_column_entry_ne_zero {n : ℕ} (w : Fin 3) (i : Fin n) :
     ∀ᵐ W ∂matsLaw 3 n, gaussianColumn w W i ≠ 0 := by
-  haveI : NullSingletonClass (gaussianReal 0 1) := nullSingletonClass_gaussianReal one_ne_zero
+  have : NullSingletonClass (gaussianReal 0 1) := nullSingletonClass_gaussianReal one_ne_zero
   have h : ∀ᵐ y ∂gaussianReal 0 1, y ≠ 0 := by
     apply ae_iff.2
     rw [show {y : ℝ | ¬ y ≠ 0} = {0} by ext y; simp, measure_singleton]
