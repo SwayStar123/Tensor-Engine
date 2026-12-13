@@ -86,6 +86,23 @@ def test_rests_on_raises_on_a_conflicting_duplicate_name():
         reach.rests_on(clash, rules_list)
 
 
+def test_rests_on_merges_a_joint_rule_stated_with_different_owners():
+    """A joint rule (`assumptions.joint_rule`) names every owner and its reason on the derivation, only its own on each
+    rule; those copies are one assumption."""
+    from tensor_engine import SGD
+    from tensor_engine.assumptions import PER_AXIS_PRODUCT_KEPT
+    from tensor_engine.model_zoo.models import readout_into_stack
+    d = derive_for(readout_into_stack(), SGD)
+    rules = parameterize(d, SGD)
+    stated = (*d.stated, *(item for rule in rules.values() for item in rule.assumes))
+    copies = {s for s in stated if s.name == PER_AXIS_PRODUCT_KEPT.name}
+    assert len({s.reasons for s in copies}) > 1, copies
+    found = reach.rests_on(d, [rules])
+    owners = {name for s in d.stated if s.name == PER_AXIS_PRODUCT_KEPT.name for name in s.at}
+    carriers = {name for name, rule in rules.items() if any(s.name == PER_AXIS_PRODUCT_KEPT.name for s in rule.assumes)}
+    assert found[PER_AXIS_PRODUCT_KEPT.name][1] == sorted(carriers) and owners <= carriers and owners
+
+
 def test_main_writes_json_and_report_for_the_models_it_is_given(monkeypatch, tmp_path, capsys):
     monkeypatch.setattr(reach, "models", lambda golden_only: [f"grid:{label}" for label in LABELS[:2]])
     path = tmp_path / "reach.json"
@@ -416,7 +433,7 @@ def test_compare_counts_removed_instances_by_the_record_that_replaces_them():
         a: {"removed": 2, "removed, bounded record": 1, "removed, no record": 1},
         b: {"removed": 1, "removed, no record": 1, "added": 1}}
     text = reach.compare(before, after)
-    assert f"| {a} | 2 | 0 | 1 | 0 | 1 | 0 |" in text and "| total | 3 | 0 | 1 | 0 | 2 | 1 |" in text
+    assert f"| {a} | 2 | 0 | 1 | 0 | 0 | 1 | 0 |" in text and "| total | 3 | 0 | 1 | 0 | 0 | 2 | 1 |" in text
 
 
 def test_capture_premises_are_attributed_to_their_parameters():

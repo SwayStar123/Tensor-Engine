@@ -1,110 +1,86 @@
-/- The infinite-width limit of T executed μP Adam steps of the relu MLP: assembly.
-
-   For the relu configuration `rcfg dl η β₁ β₂ ε` (act = relu, act' = 1[· > 0] = step(var 0), ℓ' = dl), the
-   constructed pair of limit outer functions (`Fstar`, `Gstar`) is Lipschitz and consistent (`relu_pair`); the limit
-   pivots of W are nonzero (`relu_piv_all`, ℓ'(f*_t) ≠ 0, η ≠ 0, 0 ≤ β₁ < 1), so the limit pre-activations h2*_t have
-   no atom at 0 (`relu_null_h2`); h1*_s have none either when β₁ = 0
-   (`relu_null_h1_beta0`), and for β₁ > 0 this is a hypothesis of `relu_adam_limit` here (discharged for every
-   0 ≤ β₁ < 1 in `Momentum.lean`, `relu_adam_limit_momentum`); then the executed outputs and trained averages converge
-   (`relu_adam_limit`, `relu_adam_limit_beta0`: the act-generic limit `AdamMlp.adam_pw_out_limit` with
-   e = step(var 0), whose no-atom hypothesis `AdamMlp.KinkFree` is exactly these null sets, `noKink_step_var`). -/
-import Mathlib.Probability.Moments.Basic
-import TensorEngine.Proofs.AdamRelu.NullRelu
-import TensorEngine.Proofs.AdamRelu.PivRelu
-import TensorEngine.Proofs.Programs.Adam.LimOut
+/- The relu Adam limit claims, from the batch relu limit (`AdamBatch.adam_batch_relu_limit_disjoint`) at B = d = 1
+   through the MLP-batch bridge (`Programs/Adam/Limit.lean`): at B = 1 the disjoint-support hypothesis is vacuous, the
+   no-atom sets of h1*_r (r ≤ T) and h2*_t (t ≤ T) are the batch ones read on the first K coordinates, and the limit
+   of the executed output and of the trained averages transfers. -/
+import TensorEngine.Proofs.AdamBatch.ReluLimit
+import TensorEngine.Proofs.AdamRelu.Cfg
 import TensorEngine.Proofs.Programs.Adam.Limit
 
-open MeasureTheory ProbabilityTheory Filter Finset Topology
+open MeasureTheory
 
 noncomputable section
 
 namespace TensorEngine.Programs.AdamRelu
 
-open AdamMlp GenX.NonSmooth InProb
+open AdamMlp GenX GenX.NonSmooth InProb
 open Limits (PseudoLipschitz)
 
-section Assembly
+variable {dl : ℝ → ℝ} {η β₁ β₂ ε : ℝ} (hdl : GenX.Lip dl) (T : ℕ)
+  (hne : ∀ t < T, dl (outStar (rcfg dl η β₁ β₂ ε) T (Fstar (rcfg dl η β₁ β₂ ε) T)
+    (Gstar (rcfg dl η β₁ β₂ ε) T) t) ≠ 0) (hη : η ≠ 0) (hβ0 : 0 ≤ β₁) (hβ1 : β₁ < 1)
+  (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (hε : 0 < ε)
 
-variable {dl : ℝ → ℝ} {η β₁ β₂ ε : ℝ}
+include hdl hβ₂ hβ₂' hε in
+lemma regA_rcfg : RegA (rcfg dl η β₁ β₂ ε) := ⟨lip_relu, hdl, hβ₂, hβ₂', hε⟩
 
-lemma relu_H0 (hdl : GenX.Lip dl) (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (hε : 0 < ε) (T : ℕ) :
-    Hyp0 (rcfg dl η β₁ β₂ ε) (Fstar (rcfg dl η β₁ β₂ ε) T) (Gstar (rcfg dl η β₁ β₂ ε) T) :=
-  have hc := regR_rcfg (η := η) (β₁ := β₁) hdl hβ₂ hβ₂' hε
-  have hO := outerPL_star (e := .step (.var 0)) hc.regA trivial (eval_step_var hc.dact) T
-  ⟨hc, hO.1, hO.2⟩
-
+include hdl hβ₂ hβ₂' hε in
 /-- **A consistent pair of Lipschitz limit outer functions exists** (relu). -/
-theorem relu_pair (hdl : GenX.Lip dl) (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (hε : 0 < ε) (T : ℕ) :
-    OuterPL (Fstar (rcfg dl η β₁ β₂ ε) T) ∧ OuterPL (Gstar (rcfg dl η β₁ β₂ ε) T) ∧
+theorem relu_pair : OuterPL (Fstar (rcfg dl η β₁ β₂ ε) T) ∧ OuterPL (Gstar (rcfg dl η β₁ β₂ ε) T) ∧
       Consistent (rcfg dl η β₁ β₂ ε) T (Fstar (rcfg dl η β₁ β₂ ε) T) (Gstar (rcfg dl η β₁ β₂ ε) T) :=
-  ⟨(relu_H0 hdl hβ₂ hβ₂' hε T).hF, (relu_H0 hdl hβ₂ hβ₂' hε T).hG, consistent_star _ T⟩
+  ⟨(outerPL_star (e := .step (.var 0)) (regA_rcfg hdl hβ₂ hβ₂' hε) trivial (eval_step_var rfl) T).1,
+    (outerPL_star (e := .step (.var 0)) (regA_rcfg hdl hβ₂ hβ₂' hε) trivial (eval_step_var rfl) T).2, consistent_star _ T⟩
 
 /-- The conclusion: the executed output after t ≤ T steps, and every degree-1 pseudo-Lipschitz average of the
     network's trained quantities, converge in probability to their limits over the limit rows. -/
-def ReluConcl (dl : ℝ → ℝ) (η β₁ β₂ ε : ℝ) (T : ℕ) : Prop :=
-    (∀ t ≤ T, ToConst (M := K T + 1) (fun n Ws => GenX.netOut (rcfg dl η β₁ β₂ ε).act
-      (run (rcfg dl η β₁ β₂ ε) (init (rcfg dl η β₁ β₂ ε) T Ws) t).W
-      (run (rcfg dl η β₁ β₂ ε) (init (rcfg dl η β₁ β₂ ε) T Ws) t).U
-      (run (rcfg dl η β₁ β₂ ε) (init (rcfg dl η β₁ β₂ ε) T Ws) t).v x0)
-    (∫ ξ, vv (rcfg dl η β₁ β₂ ε) (uStar (rcfg dl η β₁ β₂ ε) T (Fstar (rcfg dl η β₁ β₂ ε) T)
-        (Gstar (rcfg dl η β₁ β₂ ε) T) ξ) (zStar (rcfg dl η β₁ β₂ ε) T (Fstar (rcfg dl η β₁ β₂ ε) T)
-        (Gstar (rcfg dl η β₁ β₂ ε) T) ξ) t
-      * (rcfg dl η β₁ β₂ ε).act (h2 (rcfg dl η β₁ β₂ ε) (uStar (rcfg dl η β₁ β₂ ε) T
-        (Fstar (rcfg dl η β₁ β₂ ε) T) (Gstar (rcfg dl η β₁ β₂ ε) T) ξ) (zStar (rcfg dl η β₁ β₂ ε) T
-        (Fstar (rcfg dl η β₁ β₂ ε) T) (Gstar (rcfg dl η β₁ β₂ ε) T) ξ) t) ∂(stdPi (K T)))) ∧
+def ReluConcl (c : Cfg) (T : ℕ) : Prop :=
+  (∀ t ≤ T, ToConst (M := K T + 1) (fun _ Ws => netOut c.act (run c (init c T Ws) t).W (run c (init c T Ws) t).U
+      (run c (init c T Ws) t).v x0) (outStar c T (Fstar c T) (Gstar c T) t)) ∧
   (∀ {D : ℕ} (sel : Fin D → Fin 5 × ℕ), (∀ d, (sel d).2 ≤ T) → ∀ (f : (Fin D → ℝ) → ℝ) (L : ℝ),
     PseudoLipschitz f L 1 →
-    ToConst (M := K T + 1) (fun n Ws => (∑ i, f fun d => netQ (rcfg dl η β₁ β₂ ε) T Ws (sel d).1 (sel d).2 i) / n)
-      (∫ ξ, f (fun d => trainQ (rcfg dl η β₁ β₂ ε) (sel d).1 (sel d).2
-        (uStar (rcfg dl η β₁ β₂ ε) T (Fstar (rcfg dl η β₁ β₂ ε) T) (Gstar (rcfg dl η β₁ β₂ ε) T) ξ)
-        (zStar (rcfg dl η β₁ β₂ ε) T (Fstar (rcfg dl η β₁ β₂ ε) T) (Gstar (rcfg dl η β₁ β₂ ε) T) ξ))
-        ∂(stdPi (K T)))) 
-
-variable (hdl : GenX.Lip dl) (T : ℕ) (hne : ∀ t < T, dl (outStar (rcfg dl η β₁ β₂ ε) T
-    (Fstar (rcfg dl η β₁ β₂ ε) T) (Gstar (rcfg dl η β₁ β₂ ε) T) t) ≠ 0) (hη : η ≠ 0) (hβ0 : 0 ≤ β₁) (hβ1 : β₁ < 1)
-  (hβ₂ : 0 < β₂) (hβ₂' : β₂ < 1) (hε : 0 < ε)
+    ToConst (M := K T + 1) (fun n Ws => (∑ i, f fun d => netQ c T Ws (sel d).1 (sel d).2 i) / n)
+      (∫ ξ, f (fun d => trainQ c (sel d).1 (sel d).2 (uStar c T (Fstar c T) (Gstar c T) ξ)
+        (zStar c T (Fstar c T) (Gstar c T) ξ)) ∂(stdPi (K T))))
 
 include hdl hne hη hβ0 hβ1 hβ₂ hβ₂' hε
+
+omit hne in
+lemma relu_disj : AdamBatch.ReluDisj (toBatch (rcfg dl η β₁ β₂ ε)) :=
+  ⟨rfl, rfl, fun _ _ => hdl, hη, hβ0, hβ1, hβ₂, hβ₂', hε, fun _ _ h => by simpa using congrFun h 0,
+    fun _ hb _ hb' hbb => absurd ((Nat.lt_one_iff.1 hb).trans (Nat.lt_one_iff.1 hb').symm) hbb⟩
+
+omit hdl hη hβ0 hβ1 hβ₂ hβ₂' hε in
+lemma relu_hne : ∀ t < T, ∀ b < (toBatch (rcfg dl η β₁ β₂ ε)).B, (toBatch (rcfg dl η β₁ β₂ ε)).dl b
+    (AdamBatch.outStar (toBatch (rcfg dl η β₁ β₂ ε)) T (AdamBatch.Fstar (toBatch (rcfg dl η β₁ β₂ ε)) T)
+      (AdamBatch.Gstar (toBatch (rcfg dl η β₁ β₂ ε)) T) t b) ≠ 0 := fun t ht b hb => by
+  obtain rfl : b = 0 := Nat.lt_one_iff.1 hb
+  rw [outStar_b _ T ht.le]
+  exact hne t ht
 
 /-- **No atom at 0 for the limit pre-activation h2*_t** (t ≤ T). -/
 theorem relu_null_h2 {t : ℕ} (ht : t ≤ T) :
     stdPi (K T) {ξ | h2 (rcfg dl η β₁ β₂ ε) (uStar (rcfg dl η β₁ β₂ ε) T (Fstar (rcfg dl η β₁ β₂ ε) T)
         (Gstar (rcfg dl η β₁ β₂ ε) T) ξ) (zStar (rcfg dl η β₁ β₂ ε) T (Fstar (rcfg dl η β₁ β₂ ε) T)
-        (Gstar (rcfg dl η β₁ β₂ ε) T) ξ) t = 0} = 0 := by
-  have H0 := relu_H0 (η := η) (β₁ := β₁) hdl hβ₂ hβ₂' hε T
-  refine null_h2 H0 ht ?_
-  rcases ht.lt_or_eq with h | rfl
-  · exact (relu_piv_all H0 hη hβ0 hβ1 (dl_fLim H0.pair hne) t h).1
-  · exact relu_piv_last H0 hη hβ0 hβ1 (dl_fLim H0.pair hne)
+        (Gstar (rcfg dl η β₁ β₂ ε) T) ξ) t = 0} = 0 :=
+  null_h2_b _ T ht ((AdamBatch.adam_batch_relu_null (relu_disj hdl hη hβ0 hβ1 hβ₂ hβ₂' hε)
+    (relu_hne T hne) one_pos).2 t ht)
 
-/-- **No atom at 0 for the limit pre-activation h1*_s without momentum** (β₁ = 0). -/
-theorem relu_null_h1_beta0 (hβ : β₁ = 0) {s : ℕ} (hs : s ≤ T) :
+/-- **No atom at 0 for the limit pre-activation h1*_s** (s ≤ T). -/
+theorem relu_null_h1 {s : ℕ} (hs : s ≤ T) :
     stdPi (K T) {ξ | h1 (rcfg dl η β₁ β₂ ε) (uStar (rcfg dl η β₁ β₂ ε) T (Fstar (rcfg dl η β₁ β₂ ε) T)
         (Gstar (rcfg dl η β₁ β₂ ε) T) ξ) (zStar (rcfg dl η β₁ β₂ ε) T (Fstar (rcfg dl η β₁ β₂ ε) T)
-        (Gstar (rcfg dl η β₁ β₂ ε) T) ξ) s = 0} = 0 := by
-  have H0 := relu_H0 (η := η) (β₁ := β₁) hdl hβ₂ hβ₂' hε T
-  exact null_h1_beta0 H0 hβ hη (fun t ht => (relu_piv_all H0 hη hβ0 hβ1 (dl_fLim H0.pair hne) t ht).2) s hs
+        (Gstar (rcfg dl η β₁ β₂ ε) T) ξ) s = 0} = 0 :=
+  null_h1_b _ T hs ((AdamBatch.adam_batch_relu_null (relu_disj hdl hη hβ0 hβ1 hβ₂ hβ₂' hε)
+    (relu_hne T hne) one_pos).1 s hs)
 
-/-- **The infinite-width limit of T executed μP Adam steps of the relu MLP**, under the no-atom hypothesis on
-    the limit h1* (a theorem for β₁ = 0, `relu_adam_limit_beta0`). -/
-theorem relu_adam_limit
-    (hN1 : ∀ r < T, stdPi (K T) {ξ | h1 (rcfg dl η β₁ β₂ ε) (uStar (rcfg dl η β₁ β₂ ε) T
-        (Fstar (rcfg dl η β₁ β₂ ε) T) (Gstar (rcfg dl η β₁ β₂ ε) T) ξ) (zStar (rcfg dl η β₁ β₂ ε) T
-        (Fstar (rcfg dl η β₁ β₂ ε) T) (Gstar (rcfg dl η β₁ β₂ ε) T) ξ) r = 0} = 0) :
-    ReluConcl dl η β₁ β₂ ε T := by
-  have hc := regR_rcfg (η := η) (β₁ := β₁) hdl hβ₂ hβ₂' hε
-  have hk : KinkFree (rcfg dl η β₁ β₂ ε) T (.step (.var 0)) (Fstar (rcfg dl η β₁ β₂ ε) T)
-      (Gstar (rcfg dl η β₁ β₂ ε) T) :=
-    ⟨fun r hr => noKink_step_var.2 (hN1 r hr),
-      fun t ht => noKink_step_var.2 (relu_null_h2 hdl T hne hη hβ0 hβ1 hβ₂ hβ₂' hε ht)⟩
-  exact ⟨fun t ht => adam_pw_out_limit (e := .step (.var 0)) hc.regA hc.dactB trivial (eval_step_var hc.dact) hk ht,
-    fun sel hsel f L hf => adam_pw_net_avg_limit (e := .step (.var 0)) hc.regA hc.dactB trivial (eval_step_var hc.dact) hk sel hsel hf⟩
-
-/-- **The same without momentum** (β₁ = 0): no atom hypothesis on the limit h1*. -/
-theorem relu_adam_limit_beta0 (hβ : β₁ = 0) : ReluConcl dl η β₁ β₂ ε T :=
-  relu_adam_limit hdl T hne hη hβ0 hβ1 hβ₂ hβ₂' hε fun _ hr =>
-    relu_null_h1_beta0 hdl T hne hη hβ0 hβ1 hβ₂ hβ₂' hε hβ hr.le
-
-end Assembly
+/-- **The infinite-width limit of T executed μP Adam steps of the relu MLP**, any 0 ≤ β₁ < 1 (ℓ'(f*_t) ≠ 0,
+    t < T, is its only condition on the limit rows). -/
+theorem relu_adam_limit : ReluConcl (rcfg dl η β₁ β₂ ε) T := by
+  have L := AdamBatch.adam_batch_relu_limit_disjoint (relu_disj hdl hη hβ0 hβ1 hβ₂ hβ₂' hε)
+    (relu_hne T hne)
+  have hd : Measurable (rcfg dl η β₁ β₂ ε).dact := measurable_dact (e := .step (.var 0)) trivial (eval_step_var rfl)
+  have ha : Measurable (rcfg dl η β₁ β₂ ε).act := (Lip.continuous lip_relu).measurable
+  have hl : Measurable (rcfg dl η β₁ β₂ ε).dl := (Lip.continuous hdl).measurable
+  exact ⟨fun t ht => out_of_batch ha hd hl ht (L.1 t ht 0 one_pos), fun sel hsel f L' hf =>
+    avg_of_batch ha hd hl sel hsel hf (L.2 (fun d => ((sel d).1, (sel d).2, 0)) hsel (fun _ => one_pos) f L' hf)⟩
 
 end TensorEngine.Programs.AdamRelu

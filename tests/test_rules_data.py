@@ -18,7 +18,7 @@ from tensor_engine.assumptions import (DECAY_EQUILIBRIUM, DECAY_STEP_STATIONARIT
                                        GROWN_MAP_NEAR_IDENTITY, Beta, Checked, Coherence, DataLaw, Decided, Decision,
                                        GradientScale, UNIT_BASE_RATIOS, Verdict)
 from tensor_engine.calculus import Chain, Elementwise
-from tensor_engine.crossover import FLOORED_DIVISOR
+from tensor_engine.crossover import DIAGNOSTIC_CROSSOVER_CONSTANT, FLOORED_DIVISOR
 from tensor_engine.param_geometry import is_matrix, is_vector
 from tensor_engine.rules_data import SCHEMA_VERSION, _ablations, _load_stated, _stated
 from tensor_engine.roles import ParamRole, blocks, parameter_roles
@@ -167,6 +167,14 @@ def test_crossovers_reach_the_export_and_load_back():
     assert split["crossover"] == pytest.approx(50 / 64)
     assert [a["name"] for a in split["under"]] == ["canonical built part"]
     assert load_rules(data).crossovers == derivation.crossovers
+
+
+def test_derivation_conventions_reach_the_export_and_load_back_as_conventions():
+    derivation, _ = _head_crossover_case()
+    loaded = load_rules(_head_crossover_export()).derivation_conventions
+    assert [(s.name, s.statement, s.convention) for s in loaded] == [
+        (DIAGNOSTIC_CROSSOVER_CONSTANT.name, DIAGNOSTIC_CROSSOVER_CONSTANT.statement, True)]
+    assert [s.name for s in derivation.conventions] == [s.name for s in loaded]
 
 
 def test_derivation_diagnostics_reach_the_export():
@@ -500,7 +508,7 @@ def test_rules_json_round_trip_frontend_models(build, example, layouts):
     derivation = derive(traced.graph)
     rules = parameterize(derivation, ADAM)
     data = export_rules(derivation, rules, optimizer=ADAM, base_sizes=traced.bases)
-    assert data["schema_version"] == SCHEMA_VERSION == 36     # pinned: a format change bumps both
+    assert data["schema_version"] == SCHEMA_VERSION == 37     # pinned: a format change bumps both
     assert data["provenance"]["computed"] is False
     assert "derivation_rests_on" in data
     loaded = load_rules(json.loads(json.dumps(data)))
@@ -575,7 +583,8 @@ def test_stated_evidence_and_decided_obligations_round_trip(monkeypatch):
     assert checked.rung.value == "checkable"
     decided = DataLaw(tokens=(0.5, 0.5), targets=(0.25, 0.75)).statements()[0]
     assert _stated(decided) == {"name": decided.name, "statement": decided.statement, "consequence": [],
-                                "special_cases": [], "references": [], "check": "",
+                                "special_cases": [], "references": [], "check": "", "at": [], "reasons": [],
+                                "family": None, "convention": False,
                                 "irreducible": {"owner": "DataLaw", "values": {"tokens": (0.5, 0.5),
                                                                                "targets": (0.25, 0.75)}}}
     for item in (replace(DECAY_EQUILIBRIUM, references=("a", "b")), checked, decided, DECAY_EQUILIBRIUM):

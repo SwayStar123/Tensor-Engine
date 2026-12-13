@@ -329,6 +329,12 @@ class History(Enum):
     GRADIENT = "gradient"                   # backpropagated: it depends on the init draw
 
 
+def degenerate_witness(claim) -> tuple[str, ...]:
+    """The condition a zero or draw-independent witness history leaves on the claim's reading, if any."""
+    degenerate = claim.witness in (History.ZERO, History.DRAW_INDEPENDENT)
+    return (f"a {claim.witness.value} witness history",) if degenerate else ()
+
+
 # hypotheses of a claim that its use does not discharge (`Claim.conditional_on`): a `Stated`'s name where one exists
 GRADIENT_INDEPENDENCE = "gradient independence: the init weights independent of the changes reaching them (GIA)"
 DRAW_INDEPENDENT_HISTORY = "a training history independent of the init draw (not a gradient-based one)"
@@ -350,8 +356,19 @@ class Enclosure:
             raise ValueError(f"an enclosure needs rational 0 < lo < hi, not {self.lo}, {self.hi}")
 
 
+class BetaHypothesis:
+    """A claim's hypothesis on the optimizer betas; `at` binds what it reads of the transform declaring the claim."""
+
+    def at(self, transform) -> BetaHypothesis:
+        return self
+
+    def describe(self, betas: tuple[float, float]) -> str:
+        """The hypothesis as a refusal of ``betas`` names it."""
+        return str(self)
+
+
 @dataclass(frozen=True)
-class BetaRange:
+class BetaRange(BetaHypothesis):
     """The interval of one optimizer beta (``index`` 0: b1, 1: b2) a claim's Lean hypotheses state; ``high`` None:
     unbounded above."""
     index: int
@@ -390,7 +407,7 @@ class BetaRange:
 
 
 @dataclass(frozen=True)
-class BetaEither:
+class BetaEither(BetaHypothesis):
     """A hypothesis on both betas holding when any of its ``alternatives`` does (b2 > 0 unless b1 = 0)."""
     alternatives: tuple[BetaRange, ...]
 
@@ -404,7 +421,30 @@ class BetaEither:
         return " ∨ ".join(f"({a})" for a in self.alternatives)
 
 
-BetaHypothesis = BetaRange | BetaEither
+@dataclass(frozen=True)
+class BetaPowerStep(BetaHypothesis):
+    """b1 < b2^min(e, 1/2) or b2 = 0, at the step m^ / (v^ + eps)^e of gradient degree 1 - 2e (`power_direction_bound`):
+    bounded against the history's largest (e <= 1/2) or smallest (e >= 1/2) gradient uniformly in the step count."""
+    power: Fraction | None = None       # e, read from the transform (`at`); None: the claim's own variable
+
+    def at(self, transform) -> BetaPowerStep:
+        return replace(self, power=(1 - transform.entry(Mono.of(gradient=1), ONE, ONE).get("gradient")) / 2)
+
+    @property
+    def _exponent(self) -> Fraction:
+        if self.power is None:
+            raise ValueError("BetaPowerStep reads e from the transform declaring its claim: bind it with `at`")
+        return min(self.power, Fraction(1, 2))
+
+    def holds(self, betas: tuple[float, float]) -> bool:
+        b1, b2, e = Fraction(betas[0]), Fraction(betas[1]), self._exponent     # exact: b1 < b2^(p/q) iff b1^q < b2^p
+        return b2 == 0 or (b2 > 0 and (b1 < 0 or b1 ** e.denominator < b2 ** e.numerator))
+
+    def lean(self) -> str:
+        return "(b1 < b2 ^ min e (1 / 2) ∨ b2 = 0)"
+
+    def __str__(self) -> str:
+        return f"(b1 < b2^({self._exponent})) ∨ (b2 = 0)"
 
 
 def beta_hypotheses(hypotheses: tuple[BetaHypothesis, ...]) -> str:

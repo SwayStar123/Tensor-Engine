@@ -23,6 +23,37 @@ theorem muon_operator_norm_identity_holds : muon_operator_norm_identity := by
   intro m n steps eps heps g u
   exact Rules.Actions.orthogonalise_opBound steps eps heps g u
 
+/-- The step at β₁ = β₂ = 0 (the one point of the domain `0 < β₂ ∨ β₁ = 0` where β₂ is not positive). -/
+private theorem zero_zero {b1 b2 : ℝ} (hK : 0 < b2 ∨ b1 = 0) (h : b2 = 0) : b1 = 0 ∧ b2 = 0 :=
+  ⟨hK.resolve_left (by rw [h]; exact lt_irrefl 0), h⟩
+
+/-- (b1 < b2 ^ e ∨ b2 = 0) at e ≤ 1/2 and (b1² < b2 ∨ b2 = 0) at e ≥ 1/2, from `b2 ^ min e (1 / 2)`. -/
+private theorem power_cases {b1 b2 e : ℝ} (hb1 : 0 ≤ b1) (h : b1 < b2 ^ min e (1 / 2) ∨ b2 = 0) :
+    (e ≤ 1 / 2 → b1 < b2 ^ e ∨ b2 = 0) ∧ (1 / 2 ≤ e → b1 ^ 2 < b2 ∨ b2 = 0) := by
+  refine ⟨fun he => by rwa [min_eq_left he] at h, fun he => ?_⟩
+  rw [min_eq_right he, ← Real.sqrt_eq_rpow] at h
+  exact h.imp_left (Real.lt_sqrt hb1).1
+
+theorem power_direction_bound_identity_holds : power_direction_bound_identity :=
+  ⟨fun b1 b2 ε e he0 he hb1 _ hb20 hb2 hK hr hε g M hg t => by
+      rcases (power_cases hb1 hr).1 he with h | h
+      · rcases hb20.eq_or_lt with h0 | h0
+        · subst h0
+          exact absurd h (not_lt.2 (by rw [Real.zero_rpow he0.ne']; exact hb1))
+        · exact Rules.Actions.abs_powerDir_le_peak he0 he hb1 h0 hb2 h hε hg t
+      · obtain ⟨rfl, rfl⟩ := zero_zero hK h
+        exact Rules.Actions.abs_powerDir_zero_le_peak he0 he hε hg t,
+    fun b1 b2 ε e he hb1 hb1' hb20 hb2 hK hr hε g μ hμ hg t => by
+      have hA : |Rules.Actions.adamDir b1 b2 0 g t| ≤ Rules.Actions.adamBound b1 b2 := by
+        rcases (power_cases hb1 hr).2 he with h | h
+        · exact Rules.Actions.abs_adamDir_le hb1 h hb2 le_rfl g t
+        · obtain ⟨rfl, rfl⟩ := zero_zero hK h
+          refine (Rules.Actions.abs_adamDir_zero_le_one le_rfl g t).trans (le_of_eq ?_)
+          simp [Rules.Actions.adamBound]
+      exact Rules.Actions.abs_powerDir_le_floor he hb20 hb2 hε hμ hg ((abs_nonneg _).trans hA) t hA,
+    fun _ _ _ he0 hb20 hb2 hr hb1 M => Rules.Actions.powerDir_unbounded he0 hb20 hb2 hr hb1 M,
+    fun b1 b2 => by simp only [Rules.Actions.powerBound, Rules.Actions.adamBound, ← Real.sqrt_eq_rpow]⟩
+
 theorem adam_clock_bound_identity_holds : adam_clock_bound_identity :=
   ⟨Rules.Actions.adamDir_eq_adamUpdate, Rules.Actions.adamDirS_const, fun _ _ _ _ hC hε _ ht ha0 ha1 hb0 hb1 hC' g => Rules.Actions.abs_adamDirS_le hC hε ht ha0 ha1 hb0 hb1 hC' g,
     fun _ _ _ _ hb0 hb1 hlam _ ht => Rules.Actions.adamDir_extremal hb0 hb1 hlam ht,

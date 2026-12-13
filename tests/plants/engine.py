@@ -21,18 +21,20 @@ from tensor_engine.along import ALONG_ENTRIES, checked_entries
 from tensor_engine.assumptions import EPS_DAMPED_ONSET, Checked, Verdict
 from tensor_engine.backward_scale import _outgrown, _refusal, _tall, _uncounted, weight_read
 from tensor_engine.bounds import _damping_change
-from tensor_engine.calculus import (SHAMPOO, SHAMPOO2, SOAP, Chain, Elementwise, Identity, Orthogonal, Orthogonaliser, Sphere,
+from tensor_engine.calculus import (SHAMPOO, SHAMPOO2, SOAP, Chain, Elementwise, Grafted, Identity, Kronecker, Orthogonal,
+                                    Orthogonaliser, Sphere,
                                     _check_spectral_cap, _checked_rank, check_betas, check_rank_one, clip_binds)
 from tensor_engine import contract, core
 from tensor_engine.desiderata import Desideratum
 from tensor_engine.errors import CertificateValidationError, CoherentCopySum, DerivationError, OpenBranchConstants
+from tensor_engine.claims.core import BetaPowerStep
 from tensor_engine.exponents import ONE
 from tensor_engine.filter_transforms import AdEMAMix
 from tensor_engine.fixpoint import Unsolved, check_monotone
 from tensor_engine.graph import AVERAGED, SUMMED, Reduction
 from tensor_engine.objectives import CROSS_ENTROPY
 from tensor_engine.model_zoo.models import mlp, transformer
-from tensor_engine.onset import DegenerateInit, onset
+from tensor_engine.onset import DegenerateInit, onset, rows_recur
 from tensor_engine.param_geometry import Share, param_geometry
 from tensor_engine.primitives import (PRIMITIVES, check_forward_homogeneity, check_rule_sets, of,
                                       forward_homogeneity_theorem)
@@ -45,7 +47,7 @@ from tensor_engine.provenance import _routed_members, broadcast_parameter_means
 from tensor_engine.relative import LAMB
 from tensor_engine.sde import Undetermined
 from tensor_engine.tangent import _checked
-from tensor_engine.update_norms import NORMUON, Clipped, PostSecondMoment, SecondMoment
+from tensor_engine.update_norms import NORMUON, Clipped, PostSecondMoment, SecondMoment, UnitRMS
 from tests.plants import Plant, guards
 from tests.plants.engine_rest import V, alternative
 from tests.test_backward_scale import _square, chain
@@ -640,13 +642,22 @@ def _unbuilt(check, *args):
 
 
 CALCULUS = {
-    "tensor_engine.calculus:check_betas": guards(
-        check_betas, (Elementwise(), (0.9, 0.99), "W"),
-        [(t, betas, "W") for betas in ((0.9, 0.0), (0.9, 0.5), (0.75, 0.5625))
-         for t in (Elementwise(), SOAP.transform, SHAMPOO.transform, SHAMPOO2.transform)]
-        + [(AdEMAMix(), (0.9, 0.999), "W")]) + (      # the paper's beta3 = 0.9999: beta3^2 > beta2
+    "tensor_engine.calculus:check_betas": (
+        *guards(check_betas, (Elementwise(), (0.9, 0.99), "W"),
+                [(t, betas, "W") for betas in ((0.9, 0.0), (0.9, 0.5), (0.75, 0.5625))
+                 for t in (Elementwise(), SOAP.transform, SHAMPOO.transform, SHAMPOO2.transform)]),
+        # total exponent 1/4: b1 < b2^(1/4) admits (0.5, 0.1), outside Adam's b1^2 < b2; (0.9, 0.5) grows
+        *guards(check_betas, (Kronecker("1/8", "1/8"), (0.5, 0.1), "W"), [(Kronecker("1/8", "1/8"), (0.9, 0.5), "W")]),
+        # memory 1000 at b1 = 0.9: beta3 = 0.9999, so the paper's b2 = 0.999 lets the slow term grow
+        *guards(check_betas, (AdEMAMix(), (0.9, 0.9999), "W"), [(AdEMAMix(), (0.9, 0.999), "W")]),
+        # a held transform's claims read its own settings, not the outer one's (Identity's e = 0 would admit these)
+        *guards(check_betas, (Grafted(Identity(), Kronecker("1/2", "1/2")), (0.9, 0.99), "W"),
+                [(Grafted(Identity(), Kronecker("1/2", "1/2")), (0.99, 0.9), "W"),
+                 (UnitRMS(AdEMAMix()), (0.9, 0.999), "W")]),
         Plant(lambda: _unbuilt(check_betas, Elementwise(), (0.9, 0.99), "W"),
-              lambda: check_betas(Elementwise(), (0.9, 0.99), "W"), raises=DerivationError, core=True),),
+              lambda: check_betas(Elementwise(), (0.9, 0.99), "W"), raises=DerivationError, core=True)),
+    "tensor_engine.claims.core:BetaPowerStep._exponent": guards(
+        lambda h: h.holds((0.9, 0.99)), (BetaPowerStep(Fraction(1, 2)),), [(BetaPowerStep(),)]),
     "tensor_engine.calculus:check_rank_one": (
         Plant(lambda: _rank_one(_counted(FEW), "W_in"), lambda: _rank_one(_counted(1), "W"), raises=DerivationError),
         Plant(lambda: _rank_one(_counted(1, Mono.of(batch=1)), "W_in"), lambda: _rank_one(_counted(1), "W"),
@@ -874,7 +885,17 @@ def _copied_ranking(copied: bool, zero: bool = False) -> Graph:
     return g
 
 
+def _normed_rows(encoding: str = "one_hot", growing: bool = False) -> bool:
+    """`rows_recur` at M of u -> M -> norm -> loss (Model C's norm input; u over a growing dim where ``growing``)."""
+    g = Graph()
+    u = g.input("u", g.dim("u", width=int(growing)), encoding=encoding)
+    g.loss(g.norm(g.linear(u, g.dim("d", width=1), "M"), "norm", gain=False), CROSS_ENTROPY)
+    return rows_recur(g, "M")
+
+
 STRUCTURE = {
+    "tensor_engine.onset:rows_recur": (Plant(lambda: _normed_rows("dense"), _normed_rows),
+                                       Plant(lambda: _normed_rows(growing=True), _normed_rows)),
     "tensor_engine.onset:Onset.check": (
         Plant(lambda: onset(_saddle()), lambda: onset(_saddle(False)), raises=DegenerateInit),
         Plant(lambda: onset(_copied_ranking(True)), lambda: onset(_copied_ranking(False)), raises=DegenerateInit),

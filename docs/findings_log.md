@@ -3,6 +3,63 @@
 The full dated entries, newest first. The summary of current beliefs and the index are in
 [`findings.md`](findings.md). Add new entries at the top.
 
+## 2026-12-13 — Shampoo's and AdEMAMix's beta domains
+
+todo B1 C4's analogues. Shampoo at total exponent e, fresh roots, gradients diagonal in a common basis: each entry is
+m^ / (v^ + eps)^e, of gradient degree 1 - 2e, so a count-uniform bound is against a scale of the history
+(`power_direction_bound`). e <= 1/2, against its largest gradient M: |step| <= (1 - b1)/((1 - b1/b2^e)(1 - b2)^e)
+M^(1-2e) for b1 < b2^e; one unit gradient then zeros gives (1 - b1)(b1/b2^e)^(t-1), unbounded for b1 > b2^e. e > 1/2:
+no bound against the largest gradient (a shrinking gradient grows the step); against the smallest, mu, Adam's bound
+times mu^(1-2e) for b1^2 < b2. So the domain is b1 < b2^min(e, 1/2): Adam's at e = 1/2 (the special case is folded),
+wider below it ((0.5, 0.1) passes at e = 1/4). The boundary b1 = b2^e at e < 1/2 is bounded on paper, unproved,
+refused. The bound transfers to Kronecker factors only on the diagonal slice (L, R both diag(v)) with fresh roots.
+The witness is on that slice, so the refusal of b1 > b2^e is sound for every gradient; at e > 1/2 the refusal of
+b2^(1/2) <= b1 is conservative (unboundedness against the smallest gradient is not proved there).
+
+AdEMAMix: the slow term |m2| / (sqrt(v^) + eps) is bounded iff beta3^2 < beta2 (`ademamix_slow_moment` (e), (f),
+unbounded proved at eps = 0), now refused at alpha > 0 on the executed beta3 = 1 - (1 - beta1)/memory. The paper's
+betas (0.9, 0.999), beta3 = 0.9999 (docs/papers/ademamix.md, TeX L:304, code defaults L:533-539) are outside:
+beta3^2 = 0.99980001; at memory 1000, beta1 = 0.9 only beta2 > 0.9998 passes. The paper's beta3 scheduler starts at
+beta1 (L:312) and grows t_half linearly over T_{alpha,beta3} = T (L:310, L:312): at beta2 = 0.999 beta3_t leaves the
+domain (sqrt 0.999, t_half ~ 1385) about 20% into the warmup. The engine checks the final beta3 on the rendered betas
+(beta3_t <= beta3) and has no per-step rule for a scheduled beta3 (stated, `ADEMAMIX_SLOW_BOUND`).
+
+## 2026-12-12 — mlp's sigma[W_out] certifies: the gate change premise was charged on every activation
+
+`attained gate change` listed `act_lipschitz` as its consequence, so the core charged a decay gate's attainment premise
+on every activation's Lipschitz read. That read is a premise-free upper bound; only the gate's attained change needs
+the premise (`claims.recurrence.READINGS`). Review found that link was the only guard: the core's attained-change
+rows never read attainment (`Cert.rowCheck`), so the upper-only claims a lower replay reads must now be shown attained
+(`attainedAt`); a decay-gate mlp's change row is refused without the premise (plant). Effect: mlp strict 7 -> 8 of 9,
+`act_lipschitz` credit conditional -> one-sided, no golden moved.
+`sigma[W_in]` stays blocked: `W_in` is a lookup of a graph input, where Python states no forward independence (it
+holds by construction), but the core's `rests` charges it on every `linear_init_forward` read; stating it would
+over-state, and a `decided` line (matched across ops) would refuse `W_h1`'s and `W_out`'s reads. Needs a core checker.
+## 2026-12-11 — Certificate premises: helper claims and op-scoped premises were unchecked; the over-statement is in broad export
+
+Verified the assumption-calculus swarm's findings. Real: the core skipped gain helpers' claims (E1:
+`propagation_split`'s draw law, `equicorrelated_sum`'s init mean went uncited) and matched premises by name
+across ops (E2: mlp's `W_in` forward premises were covered only by `W_h1`'s); E5, E7, E8 and the backward links of E3
+lacked a Rests link (E7, E8 and E3 latent: the core replays no backward row); review found `propagation_split`'s
+`e` independent of W unlinked too. Not real: `sparse_aligned_sum` (an attainment premise). Removals: `_stated`'s op
+seed is removed (it held a break-it hunt). Kept: tied `FIXED_MIXING` (held the hunt, fell to review: noise channels
+still sum independently), the forward/unbuilt independence link, hardsigmoid symmetry and the tested-use pairing (a
+live row needs each). Dropping the seed shrinks no grid stated set: `BROAD_PREMISE_EXPORT` re-adds them, so that
+export is where over-statement lives. A rule's logged regimes reached no parameter's set (only `Derivation.stated`):
+each row now carries them. Dropout's mask-independent gradient link holds but is kept for the backward replay.
+Zoo what-if against master: mlp 6 -> 7 of 9, gpt 34 -> 41 of 57 (master stopped them at linear_init_forward's unstated
+unbuilt change independence, now stated where `propagation_gain` reads it); strict verdicts unchanged.
+## 2026-12-12 — The interval box's lower corner rises to the attained change where the rows recur
+
+Copy-sum `readout_norm` (tok -> E -> copies -> W_c -> tanh -> W_out -> norm): step 1 moves the norm's input to Θ(1),
+attained, but the box kept its lower corner at the init order n^-1/2, so step 2 read the norm's Jacobian at n^1/2 and
+E's step over-stepped by n^1/2; one executed run (one seed, an observation) showed E's step-2 update relative to a
+steady step falling with width (2.36 -> 1.18 over width ratios 1..16). The corner is now max(init, the change attained
+at the state, none where its unattained part is not shown below it), computed in the core (`Core/Box.lean`,
+`corner_sound`), behind a structural filter (`onset.rows_recur`: no dense input or ids over a growing dim upstream)
+and the stated `UPDATE_INPUT_ALIGNMENT`, `FIXED_ID_LAW`, `ROW_MEMORY`. Model C's fresh dense input fails the filter
+and keeps its n^1/2 (measured n^0.417 ± 0.049). The raise's premises reach only parameters whose readings differ from the run with no raise (`onset._raise_bears`), less the staircase drop.
+
 ## 2026-12-12 — Eight smaller Adam eps in V4.1
 
 In reduced DeepSeek-V4.1 the unknown reads of earlier-block scores left 15 of 83 Adam eps unsized.

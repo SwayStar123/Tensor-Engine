@@ -21,11 +21,12 @@ No rule computes from these claims (terms = ()): they validate the engine's `upd
 """
 from __future__ import annotations
 
-from .core import Bounds, PROBABILITY, Claim, claim_exports
+from .core import ADAM_BETAS, ADAM_BOUND_BETAS, BetaPowerStep, Bounds, PROBABILITY, Claim, claim_exports
 
 AREA = "UpdateActions"
 LEAN_IMPORTS: tuple[str, ...] = ("Mathlib.Probability.HasLaw",
                                  "TensorEngine.Proofs.UpdateActions.AdamClock",
+                                 "TensorEngine.Proofs.UpdateActions.Power",
                                  "TensorEngine.Proofs.UpdateActions.Statements")
 LEAN_OPENS = ("MeasureTheory", "ProbabilityTheory")
 EXTRA_THEOREMS: tuple[str, ...] = (
@@ -116,6 +117,46 @@ MUON_OPERATOR_NORM = Claim(
 """,
 )
 
+POWER_DIRECTION_BOUND = Claim(
+    name="power_direction_bound",
+    conditional_on=("gradients diagonal in a common basis (the slice on which Shampoo's step is this entrywise one, as "
+                    "for `shampoo_step_bound`)",
+                    "fresh roots (`every` = 1; the default 10 reuses roots, `EIGENBASIS_DIAGONAL_GRADIENT`)"),
+    used_by=("`calculus.Kronecker.also_reads` at total exponent e = e_left + e_right > 0, e != 1/2: its beta domain "
+             "(`BetaPowerStep`, e from the step's gradient degree 1 - 2e != 0; the degree-0 step at e = 1/2 is "
+             "`step_bound`'s, decided by `check_betas`)"),
+    statement=("The executed Shampoo step with fresh roots on gradients diagonal in a common basis is, per entry, "
+               "m^ / (v^ + eps)^e with m^, v^ Adam's bias-corrected moments (Lean `Rules.Actions.powerDir`), e = "
+               "e_left + e_right; eps >= 0, 0 <= b1 < 1, 0 <= b2 < 1, b2 > 0 unless b1 = 0, every step count t. Its "
+               "gradient degree is 1 - 2e, so a bound uniform in t is against a scale of the history: (a) 0 < e <= 1/2 "
+               "and b1 < b2^e (or b2 = 0): |step| <= powerBound M^(1 - 2e), M the history's largest |g|, powerBound = "
+               "(1 - b1) / ((1 - b1/b2^e)(1 - b2)^e) (each |g_k| <= M^(1 - 2e) (g_k^2)^e and (g_k^2)^e <= (v / ((1 - "
+               "b2) b2^(t-1-k)))^e: an l1 sum of (b1/b2^e)^j); (b) e >= 1/2 and b1^2 < b2 (or b2 = 0): |step| <= "
+               "adamBound mu^(1 - 2e) when every |g_k| >= mu > 0 (no zeros; Adam's ratio times (v^ + eps)^(1/2 - e) "
+               "with v^ >= mu^2; Adam's uniform bound `Rules.Actions.abs_adamDir_le`); against the largest gradient no bound exists at e > 1/2 "
+               "(a shrinking gradient grows the step); (c) b2^e < b1 (0 < b2 < 1, any e > 0): one unit gradient then "
+               "zeros (largest gradient 1) give a step of at least (1 - b1)(b1/b2^e)^(t-1) at eps = 0, unbounded; (d) "
+               "powerBound at e = 1/2 is adamBound, so at e = 1/2 the domain is Adam's b1^2 < b2. Not "
+               "proved: the boundary b1 = b2^e at e < 1/2 (bounded on paper: split the sum at the lag where M^2 b2^j "
+               "falls below v^), the general-matrix step, roots reused over `every` > 1 "
+               "steps, and necessity at e > 1/2 (the witness's zero tail is outside (b)), so b2^(1/2) <= b1 is refused there "
+               "conservatively. `powerDir` mirrors `Kronecker.execute` on that slice, checked only in Python "
+               "(tests/test_claims_calculus.py). Lean reads x / 0 as 0 (torch: nan at eps = 0 and a zero state)."),
+    terms=(),
+    betas=(*ADAM_BOUND_BETAS, BetaPowerStep()),
+    lean_identity=f"""
+(∀ (b1 b2 ε e : ℝ), 0 < e → e ≤ 1 / 2 → {ADAM_BETAS} → {BetaPowerStep().lean()} → 0 ≤ ε →
+  ∀ (g : ℕ → ℝ) (M : ℝ), (∀ k, |g k| ≤ M) → ∀ t : ℕ,
+    |Rules.Actions.powerDir b1 b2 ε e g t| ≤ Rules.Actions.powerBound b1 b2 e * M ^ (1 - 2 * e)) ∧
+(∀ (b1 b2 ε e : ℝ), 1 / 2 ≤ e → {ADAM_BETAS} → {BetaPowerStep().lean()} → 0 ≤ ε →
+  ∀ (g : ℕ → ℝ) (μ : ℝ), 0 < μ → (∀ k, μ ≤ |g k|) → ∀ t : ℕ,
+    |Rules.Actions.powerDir b1 b2 ε e g t| ≤ Rules.Actions.adamBound b1 b2 * μ ^ (1 - 2 * e)) ∧
+(∀ (b1 b2 e : ℝ), 0 < e → 0 < b2 → b2 < 1 → b2 ^ e < b1 → b1 < 1 → ∀ M : ℝ,
+  ∃ t : ℕ, M < Rules.Actions.powerDir b1 b2 0 e (fun k => if k = 0 then 1 else 0) t) ∧
+(∀ b1 b2 : ℝ, Rules.Actions.powerBound b1 b2 (1 / 2) = Rules.Actions.adamBound b1 b2)
+""",
+)
+
 ADAM_CLOCK_BOUND = Claim(
     name="adam_clock_bound",
     discharges=("moving-beta step bound",),
@@ -179,7 +220,8 @@ STEP_BOUND = Claim(
     name="step_bound",
     bounds=Bounds.UPPER,
     used_by=("the executed step bounds (`adam_clock_bound`) and the "
-             "refusals of unbounded steps: one Cauchy-Schwarz constant for any step dividing a linear filter of the "
+             "refusals of unbounded steps of gradient degree 0 (`check_betas`; Kronecker at e != 1/2 is "
+             "`power_direction_bound`'s): one Cauchy-Schwarz constant for any step dividing a linear filter of the "
              "gradient history by a power of a running second moment"),
     statement=("A step N / D with N = Sum_k a_k x_k (a linear filter of the gradient history x, weights a : N -> R) and "
                "V = Sum_k b_k x_k^2 (a running second moment, b_k >= 0, a_k != 0 => b_k > 0), S = Sum_k a_k^2 / b_k. "
@@ -203,7 +245,9 @@ STEP_BOUND = Claim(
                "and histories, m = m_b = 1, M = 1/(1 - beta2), phi = sqrt + eps, at every eps >= 0). The refusal reads a "
                "matrix transform's step as this one-entry step where its second moment is the entry's (an entry "
                "EMA), on fresh roots (T) and, for Kronecker, eps > 0 (an executed 0 x inf on a rank-deficient L is NaN); "
-               "that reading is the refusal's, not proved here. Plain weights are a' = a, b' = b; (f) S is monotone in "
+               "that reading is the refusal's, not proved here. The refusal reads (e) only for a step of gradient "
+               "degree 0 (e = 1/2): at other e a step bounded against the history's scale M^(1 - 2e) is O(1), though "
+               "(e)'s witness holds there too. Plain weights are a' = a, b' = b; (f) S is monotone in "
                "the weights (|a| <= a', 0 < b' <= b): bias correction's majorant is uniform in t; (g) two numerator "
                "filters a1 + alpha a2 (alpha >= 0) have sqrt S <= sqrt S(a1) + alpha sqrt S(a2), the triangle "
                "inequality's constant (Minkowski); (h) Adam's instance: `Rules.Actions.adamDir` is the executed "
@@ -410,7 +454,7 @@ SGD_ACTIONS = Claim(
     lean_identity="Rules.Actions.SgdActionsStatement",
 )
 
-CLAIMS = (BOUNDED_MATRIX_ACTION, MUON_OPERATOR_NORM, ADAM_CLOCK_BOUND, STEP_BOUND,
+CLAIMS = (BOUNDED_MATRIX_ACTION, MUON_OPERATOR_NORM, POWER_DIRECTION_BOUND, ADAM_CLOCK_BOUND, STEP_BOUND,
           SIGN_ROW_ACTION, SIGN_GAUSSIAN_MODEL,
           UPDATE_GAINS_COVER,
           ADAM_ACTIONS, SIGN_COHERENT_ACTIONS, MUON_ACTIONS, SGD_ACTIONS)

@@ -1758,8 +1758,8 @@ def test_an_attained_change_with_an_unattained_part_is_read_uncancelled_unless_t
     assert {(r.op, r.tensor) for r in uncancelled} == {("hidden0", "view0"), ("hidden1", "view1"),
                                                        ("scores0", "router0"), ("scores1", "router1")}
     (stated,) = [s for s in d.stated if s.name == "attained change not cancelled"]
-    assert stated == attained_change_uncancelled([f"{r.tensor} (read by {r.op})" for r in uncancelled]
-                                                 + [f"{name} (non-lazy)" for name in d.uncancelled_non_lazy()])
+    assert stated == attained_change_uncancelled([(r.tensor, f"read by {r.op}") for r in uncancelled]
+                                                 + [(name, "non-lazy") for name in d.uncancelled_non_lazy()])
     assert all(stated in d.param_stated[name] for name in ("up0", "up1"))
     _exempt(monkeypatch, SILU_CHANGE)
     assert not derive_for(_stacked_moe(squashed=True), ADAM).desiderata_conflicts
@@ -1823,15 +1823,15 @@ def test_a_margin_kept_at_its_trained_scale_or_no_selection_is_not_reported(grap
 
 
 def _replaced(d):
-    """The derivation's failed replacements of boundary avoidance by two-scale selection (`Route.upstream_stated`)."""
-    return [o for o in d.decided if o.name == BOUNDARY_AVOIDANCE.name and o.outcome is Decision.FAILED]
+    """The derivation's undecided replacements of boundary avoidance by two-scale selection (`Route.upstream_stated`)."""
+    return [o for o in d.decided if o.name == BOUNDARY_AVOIDANCE.name and o.outcome is Decision.UNDECIDED]
 
 
 @pytest.mark.parametrize("pinned", [False, True], ids=["engine router", "pinned gap"])
 def test_a_vanishing_init_margin_states_the_two_scale_selection(pinned):
     """`route_flips`' MoE under the engine's router (init n^-1): its logits' init vanishes against their change, so a
     member never selected keeps coarse score 0 and the derivation states p34 Theorem 8's lexicographic selection beside
-    boundary avoidance, which stays (Theorem 8 is not formalised: its replacement is recorded failed); pinned to a
+    boundary avoidance, which stays (Theorem 8 is not formalised: its replacement is recorded undecided); pinned to a
     Theta(1) gap the init does not vanish and the router's rule carries boundary avoidance alone (the route states it,
     by dependency: todo O32). The trigger is the derivation's own forward and change at the ranking tensor."""
     _, d, rendered = route_flips.traced_rules(pinned=pinned)
@@ -1844,7 +1844,7 @@ def test_a_vanishing_init_margin_states_the_two_scale_selection(pinned):
         assert ({BOUNDARY_AVOIDANCE, TWO_SCALE_SELECTION} & set(statements)) == (
             {BOUNDARY_AVOIDANCE, TWO_SCALE_SELECTION} if vanishing else {BOUNDARY_AVOIDANCE})
     assert [o.reason for o in _replaced(d)] == ([f"route: two-scale selection would order its vanishing margin's ties "
-                                                 "(p34 Theorem 8, not formalised)"] if vanishing else [])
+                                                 "(not formalised)"] if vanishing else [])
 
 
 class _AbsRouterMoE(route_flips.MoE):
@@ -2002,7 +2002,7 @@ def test_selection_premises_follow_each_ranking_read_to_its_parameters():
                            ("independent", set())):
         assert premises & set(d.param_stated.get(name, ())) == expected, name
     assert [o.reason for o in _replaced(d)] == ["excluded_route: two-scale selection would order its vanishing "
-                                                "margin's ties (p34 Theorem 8, not formalised)"]
+                                                "margin's ties (not formalised)"]
 
 
 def test_a_schedule_keeps_both_selection_premises():

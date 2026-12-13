@@ -16,7 +16,7 @@ from tensor_engine.calculus import Elementwise
 from tensor_engine.defn import reads
 from tensor_engine.errors import DerivationError
 from tensor_engine.exponents import Mono
-from tensor_engine.graph import DENSE, Graph
+from tensor_engine.graph import DENSE, Dim, Graph
 from tensor_engine.linear_filter import Filter
 from tensor_engine.model_zoo.models import deep_transformer, transformer
 from tensor_engine.primitives import of
@@ -71,7 +71,7 @@ def _term_reads(features: str):
     """`defn.reads.reads` of an act op on a stand-in reply whose map relates ``features`` features."""
     g = Graph()
     op = g.act(g.input("x", g.dim("d"), encoding=DENSE), "relu", "y").producer
-    with mock.patch.object(reads, "ask", return_value=f"1 identity {features} 1 0 0 0 identity 0 1 1 1 1"):
+    with mock.patch.object(reads, "ask", return_value=f"1 identity {features} 0 1 0 0 0 0 0 identity 0 1 1 1 1"):
         return reads.reads(op, of(op).defn(op))
 
 
@@ -115,6 +115,16 @@ def _session_check(built: bool):
     """The suite's session check with a stand-in library loaded or none."""
     with mock.patch.object(core, "_LIB", object() if built else None):
         return check_core_built()
+
+
+def _regrouped(*features, cells=4, scaled=False, fixed=False):
+    """A map merging dims a and b into d, with ``features`` (kind, out, in, lo, hi) naming dims by their names; a is
+    a growing dim of 4 at the base build (``fixed``: a fixed dim of 4)."""
+    dims = {name: Dim(name, Mono.of(width=1), 4) for name in "abdk"}
+    if fixed:
+        dims["a"] = Dim("a", Mono.of(), 4)
+    return index_maps.Map(features=tuple((kind, dims[out], dims[inn], lo, hi) for kind, out, inn, lo, hi in features),
+                          regroups=(index_maps.Regroup(dims["d"], dims["a"], dims["b"], cells, False, scaled),))
 
 
 PLANTS = {
@@ -169,6 +179,21 @@ PLANTS = {
     "tensor_engine.index_maps:_Encoder.flat": Plant(
         lambda: index_maps._Encoder().flat(replace(index_maps.ALL, missing=frozenset({-1}))),
         lambda: index_maps._Encoder().flat(index_maps.ALL), raises=ValueError),
+    "tensor_engine.index_maps:_Encoder.map": (
+        Plant(lambda: index_maps._Encoder().map(_regrouped(("place", "d", "k", 0, 1), scaled=True)),
+              lambda: index_maps._Encoder().map(_regrouped(scaled=True)), raises=ValueError),
+        # a scaled cells that does not divide the base build's extent
+        Plant(lambda: index_maps._Encoder().map(_regrouped(cells=3, scaled=True)),
+              lambda: index_maps._Encoder().map(_regrouped(cells=2, scaled=True)), raises=ValueError),
+        # the fixed pull (not scaled) applied to a growing major
+        Plant(lambda: index_maps._Encoder().map(_regrouped()),
+              lambda: index_maps._Encoder().map(_regrouped(scaled=True)), raises=ValueError),
+        # a map that covers its input through a part key relation
+        Plant(lambda: index_maps._Encoder().map(replace(_regrouped(scaled=True), covers=True, keys="part")),
+              lambda: index_maps._Encoder().map(replace(_regrouped(scaled=True), covers=True)), raises=ValueError),
+        # a fixed major scaled
+        Plant(lambda: index_maps._Encoder().map(_regrouped(scaled=True, fixed=True)),
+              lambda: index_maps._Encoder().map(_regrouped(fixed=True)), raises=ValueError)),
     "tensor_engine.index_maps:_Encoder.rel": Plant(lambda: index_maps._Encoder().rel(("unknown", 0)),
                                                   lambda: index_maps._Encoder().rel(("pick", 0)), raises=ValueError),
 }

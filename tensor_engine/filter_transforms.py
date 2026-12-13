@@ -77,12 +77,16 @@ class AdEMAMix(Wrapper):
     def variants(cls):
         return (cls(),)
 
+    def slow_beta(self, beta1: float) -> float:
+        """beta3 past the warmup, as executed: 1 - (1 - beta1) / memory."""
+        return 1 - (1 - beta1) / self.memory
+
     def mixture(self, t: int, beta1: float) -> tuple[float, float]:
         """(alpha_t, beta3_t) at step t: the paper's schedulers over ``warmup`` steps, alpha_t = alpha min(t / T, 1)
         and beta3_t = min(exp(ln b1 ln b3 / ((1 - t/T) ln b3 + (t/T) ln b1)), b3) (its half-life linear in t from
         beta1's); past the warmup, alpha and beta3 = 1 - (1 - beta1) / memory. At alpha = 0 the slow term is unused
         and there is no warmup to run."""
-        beta3 = 1 - (1 - beta1) / self.memory
+        beta3 = self.slow_beta(beta1)
         if t >= self.warmup or self.alpha == 0:
             return self.alpha, beta3
         if beta1 <= 0:

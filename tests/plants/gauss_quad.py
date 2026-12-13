@@ -1,12 +1,11 @@
 """Planted faults of the certified Gaussian expectations' refusals (`tensor_engine.gauss_quad`, `quad_table`) and of
-the engine's activation moments and correlations checked against them (`constants.act_moment_range`,
-`constants.act_moment`, `constants.correlation_midpoint`)."""
+the engine's activation moments and correlations read from them (`constants._checked`, `constants._kurtosis`,
+`constants.correlation_midpoint`)."""
 from __future__ import annotations
 
 from fractions import Fraction
+from types import SimpleNamespace
 from unittest import mock
-
-import numpy as np
 
 from tensor_engine import constants, gauss_quad, quad_table
 from tensor_engine.errors import DerivationError
@@ -70,21 +69,38 @@ def _without_core():
         return expectations(_tanh_program(), [1])
 
 
+def _sign_slope(varying: bool):
+    """`Program.derivative` wrt var of sign(var), or of sign(1)."""
+    b = Program()
+    x = b.var()
+    return b.derivative(b.sign(x if varying else b.rat(1)), x)
+
+
 def _wide_range():
     with mock.patch.object(gauss_quad, "act_moment_bound", lambda *a, **k: (Fraction(0), Fraction(1))):
         return constants.act_moment_range("tanh", 2, 1.0)
 
 
-def _doubled_quadrature():
-    with mock.patch.dict(constants.ACTIVATIONS, {"tanh": lambda x: 2 * np.tanh(x)}):
-        return constants.act_moment("tanh", 2, 1.0)
+def _kurtosis(m2, enclosure=None):
+    """`constants._kurtosis` of tanh with its closed-form second moment ``m2`` (fourth 1), or, without, with the core's
+    second-moment enclosure replaced by ``enclosure``."""
+    if enclosure is None:
+        forms = SimpleNamespace(moment=lambda p, v: m2 if p == 2 else 1.0)
+        with mock.patch.object(constants, "_forms", return_value=forms):
+            return constants._kurtosis("tanh", 1.0, False)
+    real = constants._moment_bound
+    with mock.patch.object(constants, "_moment_bound", lambda fn, p, *rest: (
+            tuple(map(Fraction, enclosure)) if p == 2 else real(fn, p, *rest))):
+        return constants._kurtosis("tanh", 1.0, False)
 
 
 PLANTS = {
-    "tensor_engine.constants:act_moment_range": Plant(_wide_range, lambda: constants.act_moment_range("tanh", 2, 1.0),
-                                                      raises=DerivationError, core=True),
-    "tensor_engine.constants:act_moment": Plant(_doubled_quadrature, lambda: constants.act_moment("tanh", 2, 1.0),
-                                                raises=DerivationError, core=True),
+    "tensor_engine.constants:_checked": Plant(_wide_range, lambda: constants.act_moment_range("tanh", 2, 1.0),
+                                              raises=DerivationError, core=True),
+    "tensor_engine.constants:_kurtosis": (
+        Plant(lambda: _kurtosis(0.0), lambda: _kurtosis(0.5), raises=DerivationError),
+        Plant(lambda: _kurtosis(None, ("-1/10", "1/2")), lambda: _kurtosis(None, ("197/500", "197/500")),
+              raises=DerivationError, core=True)),
     "tensor_engine.gauss_quad:_request": (
         Plant(lambda: _fresh_request(5), lambda: _fresh_request(0), raises=gauss_quad.core.CoreError, core=True),
         Plant(lambda: _answered("ok 1 1 1 1 1 1", lambda: _fresh_request(0)),
@@ -106,12 +122,13 @@ PLANTS = {
               raises=DerivationError, core=True),
         Plant(lambda: expectations(_tanh_program(), [1], 2.0 ** 13),
               lambda: expectations(_tanh_program(), [1], 2.0 ** 12), raises=DerivationError, core=True)),
-    "tensor_engine.gauss_quad:act_moment_bound": Plant(lambda: act_moment_bound("tanh", 2, 2.0 ** -40),
-                                                       lambda: act_moment_bound("tanh", 2, 2.0 ** -20),
-                                                       raises=DerivationError, core=True),
-    "tensor_engine.gauss_quad:_abs_bound": Plant(lambda: act_abs_bound("silu", 2.0 ** -40),
-                                                 lambda: act_abs_bound("silu", 1.0, 2.0 ** -10),
-                                                 raises=DerivationError, core=True),
+    "tensor_engine.gauss_quad:_function": (
+        Plant(lambda: act_moment_bound("tanh", 2, 2.0 ** -40), lambda: act_moment_bound("tanh", 2, 2.0 ** -20),
+              raises=DerivationError, core=True),
+        Plant(lambda: act_abs_bound("silu", 2.0 ** -40), lambda: act_abs_bound("silu", 1.0, 2.0 ** -10),
+              raises=DerivationError, core=True)),
+    "tensor_engine.gauss_quad:Program._tangent": Plant(lambda: _sign_slope(True), lambda: _sign_slope(False),
+                                                       raises=gauss_quad.NoWeakDerivative),
     "tensor_engine.gauss_quad:_activation": Plant(lambda: gauss_quad._activation("sqrt", Program(), 0),
                                                   lambda: gauss_quad._activation("tanh", Program(), 0),
                                                   raises=DerivationError),

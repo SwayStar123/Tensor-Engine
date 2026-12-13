@@ -21,12 +21,13 @@ the linear map's rule.
 from __future__ import annotations
 
 import functools
+from dataclasses import replace
 
 from .. import rulelang
 from ..assumptions import UNCORRELATED_COPY_GRADIENTS
 from ..exponents import ONE, Mono
 from ..graph import Dim, Graph, Tensor, as_dims
-from ..index_maps import IndexMap, Map, position_wise
+from ..index_maps import IndexMap, Map, keys_of, position_wise
 from ..objectives import CROSS_ENTROPY
 from ..rulelang import NOTHING, G, K, Absent, Cat, Do, Flag, If, Need, Sum, Term, Under, Var, claim
 from . import linear
@@ -63,8 +64,13 @@ class Grouped(MatrixUse):
         # a convolution reads windows (covering its input at stride 1), some of an image's further position axes;
         # contracted dims are features (positions are not in `Tensor.dims`)
         if "kernel" in op.attrs:
-            return IndexMap((Map(("window", covers(op)), "top"),), None)
-        return position_wise(op, origins=() if op.param.zero_init else (0,))
+            return IndexMap((Map(("window", covers(op)), keys_of(op)),), None)
+        # each member's matrix sums its input dims (read in full); the others pass by coordinate unless a summed dim
+        # is also an output's
+        decl = position_wise(op, origins=() if op.param.zero_init else (0,))
+        read = tuple(d for d in op.inputs[0].dims if d in summed_side(op))
+        passes = not set(read) & set(op.output.dims)
+        return replace(decl, inputs=tuple(replace(m, passes=passes, whole=read) for m in decl.inputs))
 
     def local_along(self, op, dim, index):
         return dim not in summed_side(op)

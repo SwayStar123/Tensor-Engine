@@ -17,14 +17,14 @@ from tensor_engine.assumptions import (ATTAINED_STEP_MAGNITUDE, BACKWARD_ALIGNME
                                        RANK_STABLE_LIMIT, declared_positions)
 from tensor_engine.claims import CLAIMS
 from tensor_engine.calculus import (check_betas, executed_transforms, Elementwise, ADAM, ADAM_MINI, LION, MUON, SGD, SHAMPOO, SHAMPOO2, SOAP, Chain, Identity,
-                                   Grafted, Kronecker, Momentum, Orthogonal, Rotated, Transform)
+                                   Grafted, Kronecker, Momentum, Orthogonal, Rotated, Transform, step_degree)
 from tensor_engine.exponents import ONE
 from tensor_engine.solve import BROADCAST_MEAN_PREFIX
 from tensor_engine.param_geometry import ParamGeometry, param_geometry
 from tensor_engine.claims.core import beta_hypotheses
-from tensor_engine.filter_transforms import AdEMAMix
 from tensor_engine.relative import Relative
 from tensor_engine.update_norms import ADAFACTOR, Clipped, SignOrthogonal, UnitRMS
+from tensor_engine.filter_transforms import AdEMAMix
 
 from tensor_engine.model_zoo.models import deep_transformer, mlp
 from tests import references as ref
@@ -128,7 +128,6 @@ def test_keeps_sign_settings_that_would_flip_a_sign_are_refused():
     """`Transform.keeps_sign` rests on positive factors: UnitRMS's gamma and AdEMAMix's alpha (its first numerator is
     (1 + alpha (1 - beta3)) g) cannot be negative, nor Balanced's relative threshold tau (`keeps_sign` is tau == 0)
     (the executed declarations: `tests/step_constants_cases.py`)."""
-    from tensor_engine.filter_transforms import AdEMAMix
     from tensor_engine.update_norms import Balanced, UnitRMS
     for bad in (lambda: UnitRMS(gamma=0.0), lambda: UnitRMS(gamma=-0.2), lambda: AdEMAMix(alpha=-1.0),
                 lambda: Balanced(tau=-0.1)):
@@ -757,27 +756,88 @@ def test_the_step_bound_refusal_reads_the_betas_exactly():
         check_betas(transform, (0.9, 0.81), "W")
 
 
-def _lean_hypotheses_hold(claim, b1, b2):
-    """The claim's Lean beta hypotheses (the text its proof assumes), evaluated at (b1, b2): an oracle independent of
-    `BetaRange.holds`, which `check_betas` calls. A claim's own variable (`b`) is read as b2."""
-    text = (beta_hypotheses(CLAIMS[claim].betas).replace("≤", "<=").replace("∨", " or ").replace("∧", " and ")
-            .replace("^", "**"))
-    text = re.sub(r"(?<![<>=])=(?!=)", "==", text)
-    b1, b2 = Fraction(b1), Fraction(b2)     # exact, as the core compares
-    return all(eval(part, {"b1": b1, "b2": b2, "b": b2}) for part in text.split(" → "))
+BETAS_GROWING = [(0.9, 0.5), (0.75, 0.5625), (0.5, 0.2)]     # b2 <= b1^2: the step's bound grows over the run
 
 
-BETA_GRID = [-1e-3, 0.0, 1e-3, 0.5, 0.5625, 0.75, 0.81, 0.9, 0.99, 0.999, 1.0]
+@pytest.mark.parametrize("total, growing, inside", [
+    (Fraction(1, 4), [(0.9, 0.5), (0.5, 0.0625)], [(0.5, 0.1), (0.9, 0.81)]),       # 0.0625^(1/4) = 0.5 exactly
+    (Fraction(1), BETAS_GROWING, [(0.9, 0.81)])])        # e > 1/2: Adam's domain (against the smallest gradient)
+def test_kronecker_off_degree_zero_refuses_b1_at_or_above_b2_to_its_capped_total_exponent(total, growing, inside):
+    transform = Kronecker(total / 2, total / 2)
+    for betas in growing:
+        with pytest.raises(ValueError, match=r"claim power_direction_bound's hypothesis \(b1 < b2\^\("
+                           + f"{min(total, Fraction(1, 2))}" + r"\)\) ∨ \(b2 = 0\)"):
+            check_betas(transform, betas, "W")
+    for betas in inside:
+        check_betas(transform, betas, "W")
+
+
+def test_kronecker_at_degree_zero_is_refused_by_the_step_bound_alone():
+    """Total exponent 1/2: one owner, `step_bound`, where `power_direction_bound` would refuse the same region."""
+    transform = Kronecker("1/4", "1/4")
+    assert "power_direction_bound" not in transform.beta_domain()
+    for betas in BETAS_GROWING:
+        with pytest.raises(ValueError, match="claim step_bound"):
+            check_betas(transform, betas, "W")
+    check_betas(transform, (0.9, 0.81), "W")
+
+
+def test_ademamix_refuses_beta3_squared_at_or_above_beta2_only_with_a_slow_term():
+    for betas in ((0.9, 0.999), (0.9, 0.99)):       # beta3 = 0.9999 at memory 1000: the paper's betas included
+        with pytest.raises(ValueError, match=r"claim step_bound \(e\).*numerator ratio 0\.9999 "):
+            check_betas(AdEMAMix(), betas, "W")
+    check_betas(AdEMAMix(), (0.9, 0.9999), "W")
+    check_betas(AdEMAMix(memory=10.0), (0.9, 0.99), "W")       # beta3 = 0.99
+    check_betas(AdEMAMix(alpha=0.0), (0.9, 0.99), "W")         # no slow term
+
+
+def _settings(transform) -> list:
+    """The total exponents e of each Kronecker it holds (the claims' own variable), read from the fields, not from
+    `beta_domain`."""
+    found = [transform.e_left + transform.e_right] if isinstance(transform, Kronecker) else []
+    for f in dataclasses.fields(transform):
+        if isinstance(part := getattr(transform, f.name), Transform):
+            found += _settings(part)
+    return [e for e in found if e > 0]
+
+
+def _lean_hypotheses_hold(claim, b1, b2, settings):
+    """The claim's Lean beta hypotheses (the text its proof assumes), evaluated at (b1, b2) and at each total exponent
+    e of ``settings`` it reads: an oracle independent of the hypotheses' `holds`, which `check_betas` calls. A claim's
+    own variable (`b`) is read as b2; b1 < b2 ^ e is compared exactly as b1^q < b2^p (e = p/q, b1 >= 0)."""
+    base = beta_hypotheses(CLAIMS[claim].betas)
+    texts = [base]
+    if "min e" in base:
+        texts = [base.replace("b1 < b2 ^ min e (1 / 2)", f"b1 ^ {m.denominator} < b2 ^ {m.numerator}")
+                 for m in (min(e, Fraction(1, 2)) for e in settings)]
+        assert texts, f"{claim} reads e but no setting gives one"
+    names = {"b1": Fraction(b1), "b2": Fraction(b2), "b": Fraction(b2)}     # exact, as the core compares
+    for text in texts:
+        text = text.replace("≤", "<=").replace("∨", " or ").replace("∧", " and ").replace("^", "**")
+        text = re.sub(r"(?<![<>=])=(?!=)", "==", text)
+        if not all(eval(part, names) for part in text.split(" → ")):
+            return False
+    return True
+
+
+BETA_GRID = [-1e-3, 0.0, 1e-3, 0.0625, 0.1, 0.5, 0.5625, 0.75, 0.81, 0.9, 0.99, 0.999, 0.9999, 1.0]
+
+
+WRAPPED = [Grafted(Identity(), Kronecker("1/2", "1/2")), Grafted(Elementwise(), Kronecker("1/8", "1/8")),
+           UnitRMS(Kronecker("1/8", "1/8")), Grafted(Kronecker("1/8", "1/8"), Kronecker("1/2", "1/2")),
+           Grafted(AdEMAMix(), Elementwise()), Grafted(Elementwise(), AdEMAMix()), UnitRMS(AdEMAMix())]
 
 
 def test_inside_the_beta_domains_only_step_bound_refuses_and_never_a_fixed_step_size():
-    """Outside a claim's beta domain the group is refused naming the hypothesis; inside it passes or is refused naming
-    claim `step_bound` (whose verdicts `tests/test_step_bound.py` checks), never for a transform fixing its step's size."""
+    """Every executed transform and wrapped or grafted Kronecker / AdEMAMix steps, each claim a held transform declares
+    read at that transform's settings: outside a claim's beta domain the group is refused naming the hypothesis; inside
+    it passes or is refused naming claim `step_bound` (whose verdicts `tests/test_step_bound.py` checks), only for a step
+    of gradient degree 0 that does not fix its own size."""
     seen = 0
-    for transform in executed_transforms():
-        domain = transform.beta_domain()
+    for transform in (*executed_transforms(), *WRAPPED):
+        domain, settings = transform.beta_domain(), _settings(transform)
         for betas in itertools.product(BETA_GRID, repeat=2):
-            inside = all(_lean_hypotheses_hold(claim, *betas) for claim in domain)
+            inside = all(_lean_hypotheses_hold(claim, *betas, settings) for claim in domain)
             seen += 1
             if not inside:
                 with pytest.raises(ValueError, match="hypothesis"):
@@ -787,6 +847,7 @@ def test_inside_the_beta_domains_only_step_bound_refuses_and_never_a_fixed_step_
                 check_betas(transform, betas, "W")
             except ValueError as refusal:
                 assert "claim step_bound" in str(refusal) and not transform.step_size_fixed
+                assert step_degree(transform, None) == 0
     assert seen
 
 
@@ -819,15 +880,10 @@ def test_every_transform_running_a_damped_adam_step_refuses_b2_zero_with_momentu
             check_betas(transform, (0.9, 0.0), "W")
 
 
-def test_default_betas_pass_every_transform():
-    """(0.9, 0.99) passes every executed transform but AdEMAMix, whose slow EMA (beta3 = 0.9999 at memory 1000) needs
-    beta2 > beta3^2 (claim `step_bound` (e)); it passes at beta2 = 0.9999."""
+def test_default_betas_pass_every_transform_but_ademamix():
+    """(0.9, 0.99) passes every executed transform but AdEMAMix (beta3 = 0.9999 at memory 1000: refused above)."""
     for transform in executed_transforms():
-        if isinstance(transform, AdEMAMix):
-            with pytest.raises(ValueError, match="claim step_bound"):
-                check_betas(transform, (0.9, 0.99), "W")
-            check_betas(transform, (0.9, 0.9999), "W")
-        else:
+        if not isinstance(transform, AdEMAMix):
             check_betas(transform, (0.9, 0.99), "W")
 
 

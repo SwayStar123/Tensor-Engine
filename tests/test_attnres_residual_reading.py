@@ -216,7 +216,7 @@ def test_a_pseudo_querys_meeting_is_placed_behind_its_normaliser_and_never_befor
         assert behind.span == pytest.approx(((math.pi / 2 - 1) / features,
                                              (math.pi * uses * (sources - 1) / 2 - 1) / features), rel=1e-12)
     (record,) = (s for s in declared.stated if s.name == "undetermined finite-width reads")
-    assert all(f"{op.output.name}: its own row's crossover is undetermined" in record.statement
+    assert all(f"{op.output.name}: its own row's crossover is undetermined" in "; ".join(record.reasons)
                for op in (inside, final))
     ratios = (1, 2, 4, 8)
     found = {read.tensor: read for read in finite_width.report(d, ADAM, counted, "width", ratios, damping=0.0)}

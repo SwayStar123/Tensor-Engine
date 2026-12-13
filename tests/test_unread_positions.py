@@ -485,7 +485,7 @@ def test_a_repeated_dim_is_read_whole_not_by_one_axis():
     y = g.slice(x, (quarter, n), "taken", select={0: (0, 0.25)})
     take = Map(features=(("take", quarter, n, 0, 0.25),))
     out = Reads(None, None, True, ((quarter, ((0, 0.5),)),))
-    assert transfer([_input(take, FREE, x.dims)], FREE, y.dims, out, 1) == ([ALL], ())
+    assert transfer([_input(take, FREE, x.dims)], FREE, y.dims, out, 1) == ([replace(ALL, every=False)], ())
 
 
 def test_a_blocks_mask_of_unknown_ratio_keeps_the_scores_positions_and_places_no_read():

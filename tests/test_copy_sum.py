@@ -178,14 +178,14 @@ def test_identical_copies_sum_coherently_and_separated_ones_as_clt_executed(sepa
     engine = derive_for(g, SGD, at)
     expected = float(engine.grad["E"].get("width"))
     if separated is None:
-        assert "coherent copies at x_c" in {s.name for s in engine.stated}
+        assert ("coherent copies", ("x_c",)) in {(s.name, s.at) for s in engine.stated}
         with pytest.raises(CoherentCopySum):
             derive_for(g, SGD, replace(at, init_coherent=()))
     else:
         other = derive_for(g, SGD, replace(at, init_coherent=(
             (g.tensors["x_c"], provenance.coherent_at_init(g, every=True)["x_c"]),)))
         assert abs(expected - float(other.grad["E"].get("width"))) == 0.5
-        assert "coherent copies at x_c" in {s.name for s in other.stated}
+        assert ("coherent copies", ("x_c",)) in {(s.name, s.at) for s in other.stated}
     shape = Shape({"vocab": 8, "n": 16, "copies": 2, "h": 16, "out": 8}, {"width": 4}, {})
     rules = parameterize(engine, SGD)
     assert GraphModel(g, None, rules, shape).coherent_copies == GraphModel(g, engine, rules, shape).coherent_copies
@@ -250,7 +250,7 @@ def test_a_readout_mixed_with_a_separating_weights_other_use_is_read_coherent():
     g.loss(g.act(g.add(*reads, "y"), "tanh"))
     d = derive_for(g, SGD)
     assert "E_c" in {t.name for t, _ in d.assumptions.init_coherent}
-    assert "an upper bound" in {s.name: s.statement for s in d.stated}["coherent copies at E_c"]
+    assert any(s.name == "coherent copies" and s.at == ("E_c",) and "an upper bound" in s.statement for s in d.stated)
     with pytest.raises(DerivationError, match="E_c: its copies' gradients are neither identical nor of mean zero"):
         derive_for(g, SGD, Assumptions(init_coherent=()))
 
@@ -274,7 +274,7 @@ def test_copies_apart_only_by_data_are_mean_zero_only_through_a_readout_executed
     -0.01 with a Gaussian target)."""
     g, at = _data_separated(readout), Assumptions(gradient_scale="init")
     d = derive_for(g, SGD, at)
-    assert ("coherent copies at x_c" in {s.name for s in d.stated}) is not readout
+    assert (("coherent copies", ("x_c",)) in {(s.name, s.at) for s in d.stated}) is not readout
     assert (UNCORRELATED_COPY_GRADIENTS in d.param_stated["E"]) is readout
     expected = float(d.grad["E"].get("width"))
     assert expected == (0 if readout else 1)
@@ -308,7 +308,7 @@ def test_copy_gradients_through_a_stop_gradient_or_a_positive_mix_executed(stopp
     (`solve.unattained_gradients`)."""
     g, at = _gated_copies(stopped), Assumptions(gradient_scale="init")
     d = derive_for(g, SGD, at)
-    assert ("coherent copies at x_c" in {s.name for s in d.param_stated["E"]}) is not stopped
+    assert (("coherent copies", ("x_c",)) in {(s.name, s.at) for s in d.param_stated["E"]}) is not stopped
     assert ("E" in d.unattained_grads[0]) is not stopped
     expected, growth = float(d.grad["E"].get("width")), _executed_growth(g, at)
     _at_slope(growth, expected)
@@ -387,8 +387,8 @@ def test_a_parameter_reaching_the_copies_through_a_stop_gradient_does_not_read_t
     g.loss(g.act(g.linear(x, g.dim("h", width=1, base_size=16), "W_c"), "tanh"), CROSS_ENTROPY)
     assert provenance.copy_sum_readers(g, "x_c") == {"F"}
     d = derive_for(g, SGD)
-    assert "coherent copies at x_c" in {s.name for s in d.param_stated["F"]}
-    assert "coherent copies at x_c" not in {s.name for s in d.param_stated.get("E", ())}
+    assert ("coherent copies", ("x_c",)) in {(s.name, s.at) for s in d.param_stated["F"]}
+    assert ("coherent copies", ("x_c",)) not in {(s.name, s.at) for s in d.param_stated.get("E", ())}
 
 
 def test_copies_partly_separated_read_coherent_as_a_bound():
@@ -402,7 +402,7 @@ def test_copies_partly_separated_read_coherent_as_a_bound():
     d = derive_for(g, SGD)
     assert "x_c" in {t.name for t, _ in d.assumptions.init_coherent}
     assert UNCORRELATED_COPY_GRADIENTS not in d.param_stated["E"]
-    assert "an upper bound" in {s.name: s.statement for s in d.stated}["coherent copies at x_c"]
+    assert any(s.name == "coherent copies" and s.at == ("x_c",) and "an upper bound" in s.statement for s in d.stated)
 
 
 def test_a_per_copy_weight_the_loss_reads_through_does_not_separate_the_copies_executed():
@@ -416,7 +416,7 @@ def test_a_per_copy_weight_the_loss_reads_through_does_not_separate_the_copies_e
     rules = parameterize(control, SGD)
     graph = _identical_copies(separated="direct")
     d = derive_for(graph, SGD, Assumptions(gradient_scale="init"))
-    assert "coherent copies at x_c" in {s.name for s in d.stated} and d.grad["E"] == Mono.of(width=1)
+    assert ("coherent copies", ("x_c",)) in {(s.name, s.at) for s in d.stated} and d.grad["E"] == Mono.of(width=1)
     _coherent(_executed_growth(graph, None, {name: rules[name] for name in ("E", "W_c")}, target=False,
                                ratios=(4, 16, 64)), (4, 16, 64))
 
