@@ -69,9 +69,9 @@ lemma psi_close (hvm : Measurable v) (hv : ∀ t, |v t| ≤ C * (1 + |t| ^ p)) (
         (√(3 / 2) * (((max V V' : ℝ≥0) : ℝ) / (min V V' : ℝ≥0) - 1)) := by
     rcases le_total V V' with h | h
     · rw [max_eq_right h, min_eq_left h] at *
-      have := psi_scale (v := v) (m := M') hV h (memLp_two_poly hvm hv hC M' V')
-      rwa [abs_sub_comm] at this
+      exact psi_scale (v := v) (m := M') hV h (memLp_two_poly hvm hv hC M' V')
     · rw [max_eq_left h, min_eq_right h] at *
+      rw [abs_sub_comm]
       exact psi_scale (v := v) (m := M') hV' h (memLp_two_poly hvm hv hC M' V)
   calc |Psi v M V - Psi v M' V'| = |(Psi v M V - Psi v M' V) + (Psi v M' V - Psi v M' V')| := by ring_nf
     _ ≤ |Psi v M V - Psi v M' V| + |Psi v M' V - Psi v M' V'| := abs_add_le _ _
