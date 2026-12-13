@@ -58,9 +58,9 @@ lemma centre_hSign (d : ℕ) (γ : ℝ) :
 /-- x^d - y^d ≥ (x - y) y^(d-1) in absolute value on the nonnegative reals. -/
 lemma abs_pow_sub_pow_ge {d : ℕ} (hd : 1 ≤ d) {x y : ℝ} (hx : 0 ≤ x) (hy : 0 ≤ y) :
     |x - y| * y ^ (d - 1) ≤ |x ^ d - y ^ d| := by
-  rw [← geom_sum₂_mul, abs_mul, mul_comm]
+  have hs : 0 ≤ ∑ i ∈ range d, x ^ i * y ^ (d - 1 - i) := Finset.sum_nonneg fun i _ => by positivity
+  rw [← geom_sum₂_mul, abs_mul, abs_of_nonneg hs, mul_comm]
   refine mul_le_mul_of_nonneg_left ?_ (abs_nonneg _)
-  rw [abs_of_nonneg (Finset.sum_nonneg fun i _ => by positivity)]
   obtain ⟨n, rfl⟩ : ∃ n, d = n + 1 := ⟨d - 1, by omega⟩
   rw [Finset.sum_range_succ']
   simp only [pow_zero, one_mul, Nat.add_sub_cancel, Nat.sub_zero]
