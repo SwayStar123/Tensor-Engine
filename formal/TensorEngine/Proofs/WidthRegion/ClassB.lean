@@ -166,9 +166,12 @@ lemma missB_zero_var {a b : ℕ} (ha : 0 < a) (hb : 0 < b) (hhm : Measurable h) 
   have hN : stdPi a N = 0 := by
     have hNi (i : Fin a) : stdPi a {g : Fin a → ℝ | h (g i) ≠ 0} = 0 := by
       have hmp := measurePreserving_eval (fun _ : Fin a => gaussianReal 0 1) i
-      have : {g : Fin a → ℝ | h (g i) ≠ 0} = (fun g : Fin a → ℝ => g i) ⁻¹' {x | h x ≠ 0} := rfl
-      rw [this, hmp.measure_preimage (hhm (measurableSet_singleton 0).compl).nullMeasurableSet]
-      exact ae_iff.1 hae
+      have hset : MeasurableSet {x : ℝ | h x ≠ 0} := hhm (measurableSet_singleton 0).compl
+      have h1 := hmp.measure_preimage hset.nullMeasurableSet
+      have h2 : gaussianReal 0 1 {x : ℝ | h x ≠ 0} = 0 := by
+        have := ae_iff.1 hae
+        simpa using this
+      exact h1.trans h2
     have : N = ⋃ i, {g : Fin a → ℝ | h (g i) ≠ 0} := by
       ext g
       simp [N]
