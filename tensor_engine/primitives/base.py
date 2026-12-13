@@ -2326,11 +2326,17 @@ def own_sum(inexact: str | None = None) -> OwnGains:
 MOVES_COORDINATES = "its output's coordinates are not its input's, which the own rows' are read at"
 
 
+def init_gain(op: Op, ctx) -> float | None:
+    """A constant-init parameter's stored entries at init before its parameter map: the rule's scale times its traced
+    base value (`base_std`'s override, else 1) times its multiplier; None at a zero init."""
+    value = ctx.init_scale(op)
+    return None if value is None else value * ctx.base_std.get(op.param.name, 1.0) * ctx.multiplier(op)
+
+
 def init_value(op: Op, ctx) -> float:
     """The effective value of a constant-init parameter's entries at init (gains start at their scale; 0 at a zero
     init), through its parameter map."""
-    value = ctx.init_scale(op)
-    value = None if value is None else value * ctx.multiplier(op)
+    value = init_gain(op, ctx)
     if "parameter_map" in op.attrs:
         value, _ = mapped_parameter(op.attrs["parameter_map"], value)
     return 0.0 if value is None else value
@@ -2494,9 +2500,10 @@ def refuse_unknown_gain(op: Op) -> None:
 
 
 def constant_start(op: Op, shape, scale, ctx):
-    """A constant-param primitive's start: ones times ``scale``, or, under a traced "normal" law, `draw`n at that
-    RMS."""
+    """A constant-param primitive's start: ones times ``scale`` times its base value (`base_std`'s override, else 1),
+    or, under a traced "normal" law, `draw`n at that RMS."""
     import torch
+    scale *= ctx.base_std.get(op.param.name, 1.0)
     return draw(op, shape, scale, ctx) if op.param.init_law == "normal" else torch.ones(shape) * scale
 
 
