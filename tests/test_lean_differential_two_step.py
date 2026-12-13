@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from tests.lean_runner import failure, lake, lean_file, requires_lean
-from tests.test_lean_differential_order_one import BLOCK, assert_equal, fmt_list, rand_ival, typed
+from tests.test_lean_differential_order_one import BLOCK, SHOW_INSTR, assert_equal, fmt_list, rand_ival, typed
 from tools.order_one_cert import dyadic as dy
 from tools.order_one_cert import quad4 as q4
 from tools.order_one_cert.dyadic import Ival
@@ -29,21 +29,7 @@ def fmt (I : Ival) : String := s!"{{I.lo}} {{I.hi}}"
 
 def fmtL (l : List Ival) : String := " ".intercalate (l.map fmt)
 
-def showInstr : Instr → String
-  | .rat q => s!"rat {{q.num}} {{q.den}}"
-  | .pi => "pi"
-  | .param i => s!"param {{i}}"
-  | .var => "var"
-  | .add i j => s!"add {{i}} {{j}}"
-  | .sub i j => s!"sub {{i}} {{j}}"
-  | .mul i j => s!"mul {{i}} {{j}}"
-  | .neg i => s!"neg {{i}}"
-  | .sq i => s!"sq {{i}}"
-  | .inv i => s!"inv {{i}}"
-  | .sqrt i => s!"sqrt {{i}}"
-  | .exp i => s!"exp {{i}}"
-  | .tanh i => s!"tanh {{i}}"
-  | .erf i => s!"erf {{i}}"
+{SHOW_INSTR}
 
 def showSplit (sp : Split) : String :=
   "; ".intercalate (sp.pre.map showInstr) ++ " | " ++ toString sp.preOuts ++ " | " ++

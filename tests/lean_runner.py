@@ -52,8 +52,10 @@ def lake(*args: str, timeout: float | None = None) -> subprocess.CompletedProces
         lock = filelock.FileLock(FORMAL / ".lake" / "build.lock", timeout=-1 if timeout is None else timeout)
     else:
         lock = contextlib.nullcontext()
+    # A subsequent lake env lean needs cached dependencies in the checkout too, not just in Lake's cache.
+    env = {**os.environ, "LAKE_RESTORE_ARTIFACTS": "true"} if args[0] == "build" else None
     with lock:
-        return subprocess.run([LAKE, *args], cwd=FORMAL, stdin=subprocess.DEVNULL, capture_output=True, text=True,
+        return subprocess.run([LAKE, *args], cwd=FORMAL, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
                               encoding="utf-8", timeout=timeout)
 
 

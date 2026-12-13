@@ -19,30 +19,32 @@ from tools.order_one_cert.program import PROGRAMS, eval_ival, eval_jet, outs_nam
 pytestmark = requires_lean
 
 MODULE = "TensorEngine.Proofs.LearningRateTransfer.Instance.Window.Check.Integrands"
+SHOW_INSTR = """def showInstr : Instr → String
+  | .rat q => s!"rat {q.num} {q.den}"
+  | .pi => "pi"
+  | .param i => s!"param {i}"
+  | .var => "var"
+  | .add i j => s!"add {i} {j}"
+  | .sub i j => s!"sub {i} {j}"
+  | .mul i j => s!"mul {i} {j}"
+  | .neg i => s!"neg {i}"
+  | .abs i => s!"abs {i}"
+  | .sq i => s!"sq {i}"
+  | .inv i => s!"inv {i}"
+  | .sqrt i => s!"sqrt {i}"
+  | .exp i => s!"exp {i}"
+  | .tanh i => s!"tanh {i}"
+  | .erf i => s!"erf {i}"
+  | .sin i => s!"sin {i}"
+  | .softplus i => s!"softplus {i}"
+"""
 HEADER = f"""import {MODULE}
 open TensorEngine.LearningRateTransfer.Instance.Window.Check
 open TensorEngine.Core.Interval TensorEngine.Core.Interval.Ival
 
 def fmt (I : Ival) : String := s!"{{I.lo}} {{I.hi}}"
 
-def showInstr : Instr → String
-  | .rat q => s!"rat {{q.num}} {{q.den}}"
-  | .pi => "pi"
-  | .param i => s!"param {{i}}"
-  | .var => "var"
-  | .add i j => s!"add {{i}} {{j}}"
-  | .sub i j => s!"sub {{i}} {{j}}"
-  | .mul i j => s!"mul {{i}} {{j}}"
-  | .neg i => s!"neg {{i}}"
-  | .abs i => s!"abs {{i}}"
-  | .sq i => s!"sq {{i}}"
-  | .inv i => s!"inv {{i}}"
-  | .sqrt i => s!"sqrt {{i}}"
-  | .exp i => s!"exp {{i}}"
-  | .tanh i => s!"tanh {{i}}"
-  | .erf i => s!"erf {{i}}"
-  | .sin i => s!"sin {{i}}"
-  | .softplus i => s!"softplus {{i}}"
+{SHOW_INSTR}
 
 def fmtL (l : List Ival) : String := " ".intercalate (l.map fmt)
 
