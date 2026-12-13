@@ -11,6 +11,16 @@ open TensorEngine.Programs
 open TensorEngine.Programs.Measurable (PolyBounded)
 open TensorEngine.Rate (FastRate)
 
+/-- Finite sums of fast rates are fast. -/
+lemma fastRate_finset_sum {ι : Type*} (S : Finset ι) {a : ι → ℕ → ℝ≥0∞} (h : ∀ i ∈ S, FastRate (a i)) :
+    FastRate fun n => ∑ i ∈ S, a i n := by
+  classical
+  induction S using Finset.induction_on with
+  | empty => simpa using rateClosed_fastRate.zero
+  | insert j S hj ih =>
+    simp only [Finset.sum_insert hj]
+    exact rateClosed_fastRate.add (h j (Finset.mem_insert_self j S)) (ih fun i hi => h i (Finset.mem_insert_of_mem hi))
+
 /-- Shrinking the radius keeps an envelope. -/
 lemma Envelope.mono {d : ℕ} {ν : Measure (Row d)} {r₀ r : ℝ} {D : ℝ → Row d → ℝ}
     (h : Envelope ν r₀ D) (hr : 0 < r) (hle : r ≤ r₀) : Envelope ν r D := by
@@ -59,7 +69,7 @@ lemma h1_rate_transfer {α : ℕ → Type*} [∀ n, MeasurableSpace (α n)] (μ 
   have h2 := hy _ hgNm hgNp (ε / 4) (by positivity)
   have h3 := hy _ hFθm hFθp (ε / 2) (by positivity)
   have h0 := ht r hr
-  refine FastRate.mono (fun n _ => ?_) (((h0.add h1).add h2).add h3)
+  refine FastRate.mono (fun n _ => ?_) (rateClosed_fastRate.add (rateClosed_fastRate.add (rateClosed_fastRate.add h0 h1) h2) h3)
   refine (measure_mono ?_).trans (measure_union_le _ _ |>.trans
     (add_le_add ((measure_union_le _ _).trans (add_le_add (measure_union_le _ _) le_rfl)) le_rfl))
   intro a ha

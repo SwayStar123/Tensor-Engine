@@ -24,10 +24,10 @@ lemma badRate_execExact (h : Standing P K)
     by_cases hz : P.pivot k = 0
     · refine FastRate.mono (fun n _ => measure_mono ?_) (failRate h hT hk hz)
       exact fun W hW => ⟨hW.2.1, hW.2.2⟩
-    · refine FastRate.mono (fun n _ => ?_) FastRate.zero
+    · refine FastRate.mono (fun n _ => ?_) rateClosed_fastRate.zero
       rw [show P.run n K ⁻¹' F k n = ∅ from Set.eq_empty_of_forall_notMem fun W hW => hz hW.1]
       simp
-  refine FastRate.mono (fun n _ => ?_) (FastRate.finset_sum (range K) fun k hk => hF k (mem_range.1 hk))
+  refine FastRate.mono (fun n _ => ?_) (fastRate_finset_sum (range K) fun k hk => hF k (mem_range.1 hk))
   refine (measure_mono ?_).trans (measure_biUnion_finset_le (range K) fun k => P.run n K ⁻¹' F k n)
   intro W hW
   have hex : ∃ k, k < K ∧ P.pivot k = 0 ∧ ¬ P.ExactAt (P.run n K W) k := by

@@ -164,7 +164,7 @@ theorem failRate (h : Standing P K)
   have r3 := rate_of_testRate hT (measurable_normFour S K) (polyBounded_normFour S) one_pos
   have hbelow := FastRate.below (2 * k + 1)
   refine FastRate.mono (fun n hn1 => ?_)
-    (((r1.add (FastRate.finset_sum (S ×ˢ S) r2)).add r3).add hbelow)
+    (rateClosed_fastRate.add (rateClosed_fastRate.add (rateClosed_fastRate.add r1 (fastRate_finset_sum (S ×ˢ S) r2)) r3) hbelow)
   by_cases hn : 2 * k + 1 ≤ n
   · simp only [not_lt.2 hn, ↓reduceIte, add_zero]
     let Z : Set (Idx M n → ℝ) := {W | ¬ (gsNrm (cls P.mat P.tr) (GenX.xin P.X (P.run n K W)) k ≠ 0 →
