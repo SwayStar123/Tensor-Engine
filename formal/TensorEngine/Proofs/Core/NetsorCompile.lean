@@ -861,9 +861,9 @@ theorem lookup_map_same {l : List (String × Expr)} {t : String} {d : Expr} (y :
     obtain ⟨u, v⟩ := a
     by_cases hu : t = u
     · subst hu
-      simp [List.lookup]
+      simp only [List.map_cons, List.lookup, beq_self_eq_true, ite_true]
     · have : (t == u) = false := by simpa using hu
-      have hu' : (u == t) = false := by simpa [eq_comm] using hu
+      have hu' : (u == t) = false := by simpa using Ne.symm hu
       simp only [List.lookup, this] at h
       simp only [List.map_cons, List.lookup, this, hu']
       exact ih h
@@ -877,7 +877,7 @@ theorem lookup_map_ne {l : List (String × Expr)} {t u : String} (y : Expr) (hu 
     by_cases hb : u = b
     · subst hb
       have : (u == t) = false := by simpa using hu
-      simp [List.lookup, this]
+      simp only [List.map_cons, List.lookup, beq_self_eq_true, this, Bool.false_eq_true, ite_false]
     · have h1 : (u == b) = false := by simpa using hb
       simp only [List.map_cons, List.lookup, h1]
       exact ih
@@ -900,5 +900,691 @@ theorem addBw_lookup_ne {s : State} {t u : String} (e : Expr) (hu : u ≠ t) :
   cases h : s.bw.lookup t with
   | none => exact lookup_append_ne _ hu
   | some d => exact lookup_map_ne _ hu
+
+/-- The weights a gradient row is read with: base constants, the 1/√n factor and the square matrices. -/
+structure Wts (n : ℕ) where
+  κ : ℕ → ℝ
+  Cn : ℝ
+  A : ℕ → Fin n → Fin n → ℝ
+
+variable {n : ℕ}
+
+/-- The value at coordinate `i` of the row of `t` in `s`, read through the evaluator `Ev` (0 without a row). -/
+def valF (s : State) (Ev : Fin n → Expr → ℝ) (t : String) (i : Fin n) : ℝ :=
+  match s.fw.lookup t with
+  | some e => Ev i e
+  | none => 0
+
+def valB (s : State) (Ev : Fin n → Expr → ℝ) (t : String) (i : Fin n) : ℝ :=
+  match s.bw.lookup t with
+  | some e => Ev i e
+  | none => 0
+
+/-- `Ev` evaluates sums and VJPs entrywise and the backward instructions of `s` as `Ops` applies them. -/
+def ModelB (W : Wts n) (s : State) (Ev : Fin n → Expr → ℝ) : Prop :=
+  (∀ i a b, Ev i (.add a b) = Ev i a + Ev i b) ∧ (∀ i k d x, Ev i (.vjp k d x) = k.vjp (Ev i d) (Ev i x)) ∧
+  ∀ k m sc e, s.prog.instrs[k]? = some (Instr.mk m true sc e) → ∀ i,
+    Ev i (.g k) = Ops.linearT (W.κ sc * W.Cn) (W.A m) (fun j => Ev j e) i
+
+theorem ModelB.mono {W : Wts n} {s s' : State} {Ev : Fin n → Expr → ℝ} (h : ModelB W s' Ev) (hl : Le s s') :
+    ModelB W s Ev :=
+  ⟨h.1, h.2.1, fun k m sc e hk => h.2.2 k m sc e (getElem?_prefix hl.instrs hk)⟩
+
+/-- Op `x`'s VJP into its input `t`'s gradient, as `Ops` computes it from the gradient of `x`'s output. -/
+def vjpAt (W : Wts n) (s : State) (Ev : Fin n → Expr → ℝ) (x : GOp) (t : String) (i : Fin n) : ℝ :=
+  if Protocol.str x.fields "kind" "" = "act" then
+    match Kernel.ofName (Protocol.str x.fields "fn" "") with
+    | some k => k.vjp (valB s Ev x.out i) (valF s Ev t i)
+    | none => 0
+  else if Protocol.str x.fields "kind" "" = "bias" then valB s Ev x.out i
+  else if Protocol.str x.fields "kind" "" = "linear" then
+    Ops.linearT (W.κ (s.prog.params.idxOf (x.param.getD "")) * W.Cn) (W.A (s.prog.mats.idxOf (x.param.getD "")))
+      (fun j => valB s Ev x.out j) i
+  else 0
+
+theorem vjpAt_zero (W : Wts n) (s : State) (Ev : Fin n → Expr → ℝ) (x : GOp) (t : String) (i : Fin n)
+    (h : s.bw.lookup x.out = none) : vjpAt W s Ev x t i = 0 := by
+  have hb : ∀ j, valB s Ev x.out j = 0 := fun j => by simp [valB, h]
+  unfold vjpAt
+  split_ifs
+  · cases Kernel.ofName (Protocol.str x.fields "fn" "") with
+    | none => rfl
+    | some k => simp [hb, Kernel.vjp_zero]
+  · exact hb i
+  · simp [hb]
+  · rfl
+
+/-- What `vjpAt` reads of the compiler's lists for op `x`. -/
+def Plain (s : State) (x : GOp) : Prop :=
+  (Protocol.str x.fields "kind" "" = "act" → ∃ k t e, x.ins = [t] ∧
+    Kernel.ofName (Protocol.str x.fields "fn" "") = some k ∧ s.fw.lookup t = some e) ∧
+  (Protocol.str x.fields "kind" "" = "linear" → ∃ p, x.param = some p ∧ p ∈ s.prog.mats ∧ p ∈ s.prog.params)
+
+theorem vjpAt_mono (W : Wts n) {s s' : State} (Ev : Fin n → Expr → ℝ) {x : GOp} {t : String} (i : Fin n)
+    (hp : Plain s x) (hins : x.ins = [t]) (hl : Le s s') (hb : s'.bw.lookup x.out = s.bw.lookup x.out) :
+    vjpAt W s' Ev x t i = vjpAt W s Ev x t i := by
+  have hB : ∀ j, valB s' Ev x.out j = valB s Ev x.out j := fun j => by simp [valB, hb]
+  unfold vjpAt
+  split_ifs with h1 h2 h3
+  · obtain ⟨k, t', e, ht', hk, he⟩ := hp.1 h1
+    obtain rfl : t = t' := by simpa [hins] using ht'
+    simp only [hk, hB]
+    simp [valF, he, lookup_prefix hl.fw he]
+  · exact hB i
+  · obtain ⟨q, hq, hm, hpar⟩ := hp.2 h3
+    simp only [hq, Option.getD_some, idxOf_prefix hl.params hpar, idxOf_prefix hl.mats hm, hB]
+  · rfl
+
+theorem Done.plain {c : Cert} {j r : ℕ} {s : State} {x : GOp} {t0 : String} (hd : Done c j s x)
+    (hr : s.readout = some (r, t0)) (hj : j ≠ r) (hni : ∀ t, x.ins = [t] → produced c t = true) : Plain s x := by
+  cases hd with
+  | act h1 h2 h3 h4 h5 h6 =>
+    exact ⟨fun _ => ⟨_, _, _, h1, h3, h5⟩, fun h => by simp [h2] at h⟩
+  | biasOut h1 h2 h3 => exact ⟨fun h => by simp [h2] at h, fun h => by simp [h2] at h⟩
+  | biasZero h1 h2 h3 h4 h5 h6 h7 => exact ⟨fun h => by simp [h3] at h, fun h => by simp [h3] at h⟩
+  | biasDrawn h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 => exact ⟨fun h => by simp [h3] at h, fun h => by simp [h3] at h⟩
+  | input h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 =>
+    have := hni _ h2
+    rw [h6] at this
+    cases this
+  | square h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 =>
+    exact ⟨fun h => by simp [h3] at h, fun _ => ⟨_, h1, h10, h11⟩⟩
+  | readout h =>
+    obtain ⟨p, t, e, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13⟩ := h
+    rw [hr] at h10
+    obtain ⟨rfl, -⟩ := Prod.mk.inj (Option.some.inj h10)
+    exact absurd rfl hj
+
+/-! ### The backward loop's invariant -/
+
+theorem produced_of_made {c : Cert} {j : ℕ} {t : String} (h : ∃ j' < j, (c.ops[j']?).map (·.out) = some t) :
+    produced c t = true := by
+  obtain ⟨j', -, hj⟩ := h
+  obtain ⟨x, hx, rfl⟩ : ∃ x, c.ops[j']? = some x ∧ x.out = t := by
+    cases hc : c.ops[j']? with
+    | none => simp [hc] at hj
+    | some x =>
+      simp only [hc, Option.map_some] at hj
+      exact ⟨x, rfl, Option.some.inj hj⟩
+  simp only [produced, List.any_eq_true, beq_iff_eq]
+  exact ⟨x, List.mem_of_getElem? hx, rfl⟩
+
+theorem mem_proc {α : Type} {l : List α} {r m : ℕ} {x : α} (h : x ∈ (l.take r).drop m) :
+    ∃ i, m ≤ i ∧ i < r ∧ l[i]? = some x := by
+  obtain ⟨k, hk⟩ := List.mem_iff_getElem?.1 h
+  rw [List.getElem?_drop, List.getElem?_take] at hk
+  split_ifs at hk with hlt
+  · exact ⟨m + k, by omega, hlt, hk⟩
+
+theorem proc_cons {α : Type} {l : List α} {r m : ℕ} {h : α} (hm : m < r) (hh : l[m]? = some h) :
+    (l.take r).drop m = h :: (l.take r).drop (m + 1) := by
+  have hl : m < l.length := (List.getElem?_eq_some_iff.1 hh).1
+  have hlen : m < (l.take r).length := by
+    rw [List.length_take]
+    omega
+  rw [List.drop_eq_getElem_cons hlen]
+  congr 1
+  rw [List.getElem_take]
+  exact (List.getElem?_eq_some_iff.1 hh).2
+
+theorem addBw_mem {s : State} {t : String} {e x : Expr} {u : String} (h : (u, x) ∈ (s.addBw t e).bw) :
+    (u, x) ∈ s.bw ∨ (u = t ∧ ∃ d, (t, d) ∈ s.bw ∧ x = .add d e) ∨ (u = t ∧ x = e) := by
+  unfold State.addBw at h
+  cases hl : s.bw.lookup t with
+  | none =>
+    rw [hl] at h
+    simp only [List.mem_append, List.mem_singleton, Prod.mk.injEq] at h
+    rcases h with h | h
+    · exact Or.inl h
+    · exact Or.inr (Or.inr h)
+  | some d =>
+    rw [hl] at h
+    simp only [List.mem_map, Prod.mk.injEq] at h
+    obtain ⟨⟨u', y⟩, hy, hu, hx⟩ := h
+    simp only at hu hx
+    subst hu
+    by_cases hut : u' = t
+    · subst hut
+      simp only [beq_self_eq_true, ite_true] at hx
+      exact Or.inr (Or.inl ⟨rfl, d, lookup_mem hl, hx.symm⟩)
+    · have : (u' == t) = false := by simpa using hut
+      simp only [this, Bool.false_eq_true, ite_false] at hx
+      subst hx
+      exact Or.inl hy
+
+theorem addBw_fw (s : State) (t : String) (e : Expr) : (s.addBw t e).fw = s.fw := by
+  unfold State.addBw
+  split <;> rfl
+
+theorem addBw_prog (s : State) (t : String) (e : Expr) : (s.addBw t e).prog = s.prog := by
+  unfold State.addBw
+  split <;> rfl
+
+theorem addBw_readout (s : State) (t : String) (e : Expr) : (s.addBw t e).readout = s.readout := by
+  unfold State.addBw
+  split <;> rfl
+
+theorem le_addBw (s : State) (t : String) (e : Expr) : Le s (s.addBw t e) :=
+  ⟨by rw [addBw_fw], by rw [addBw_prog], by rw [addBw_prog], by rw [addBw_prog], by rw [addBw_prog],
+    fun x h => ⟨by rw [addBw_readout, h], by rw [addBw_prog], by rw [addBw_prog]⟩⟩
+
+theorem le_withTranspose (s : State) (p : String) (d : Expr) : Le s (s.withTranspose p d) :=
+  ⟨List.prefix_refl _, prefix_ext _ _, List.prefix_refl _, prefix_ext _ _, List.prefix_append _ _,
+    fun _ h => ⟨h, rfl, rfl⟩⟩
+
+theorem addBw_some (s : State) (t : String) (e : Expr) {u : String} {d : Expr} (h : s.bw.lookup u = some d) :
+    ∃ d', (s.addBw t e).bw.lookup u = some d' := by
+  by_cases hu : u = t
+  · subst hu
+    exact ⟨_, addBw_lookup_same_some e h⟩
+  · exact ⟨d, by rw [addBw_lookup_ne e hu, h]⟩
+
+/-- `t` is the output of an op before `m`, so no op from `m` on outputs it. -/
+theorem out_ne_of_made {c : Cert} (hnd : (c.ops.map (·.out)).Nodup) {m k : ℕ} {t : String} {y : GOp}
+    (hm : Made c m t) (hk : c.ops[k]? = some y) (hmk : m ≤ k) : y.out ≠ t := by
+  rintro rfl
+  obtain ⟨j, hj, hjo⟩ := hm
+  have := out_inj hnd hjo (k := k) (by simp [hk])
+  omega
+
+theorem InvF.produced {c : Cert} {n : ℕ} {s : State} (hi : InvF c n s) {t : String} {e : Expr}
+    (h : s.fw.lookup t = some e) : produced c t = true := by
+  obtain ⟨j, hj, hjo⟩ := hi.names _ _ (lookup_mem h)
+  exact produced_of_made ⟨j, hj, hjo⟩
+
+/-- After the backward pass has processed the ops `[m, r)` before the readout `r` (input `t0`), from the forward
+    pass's final state `sF`. -/
+structure InvB (c : Cert) (W : Wts n) (sF : State) (r : ℕ) (t0 : String) (m : ℕ) (s : State) : Prop where
+  le : Le sF s
+  fw : s.fw = sF.fw
+  keys : ∀ u e, (u, e) ∈ s.bw → ∃ e', sF.fw.lookup u = some e'
+  key0 : ∃ d, s.bw.lookup t0 = some d
+  contrib : ∀ x ∈ (c.ops.take r).drop m, ∀ t, x.ins = [t] → produced c t = true →
+    (∃ d, s.bw.lookup x.out = some d) → ∃ d, s.bw.lookup t = some d
+  sem : ∀ Ev, ModelB W s Ev → ∀ t d, s.bw.lookup t = some d → ∀ i,
+    Ev i d = (if t = t0 then Ev i (.mul (.c sF.prog.scale) .seed) else 0) +
+      ((((c.ops.take r).drop m).filter (·.ins == [t])).map fun x => vjpAt W s Ev x t i).sum
+  forward : s.prog.forward = sF.prog.instrs.length
+  vecs : s.prog.vecs = sF.prog.vecs
+  keys2 : ∀ u e, (u, e) ∈ s.bw → ∃ j < r, (c.ops[j]?).map (·.out) = some u
+  bwBelow : ∀ u e, (u, e) ∈ s.bw → e.Below s.prog.instrs.length sF.prog.vecs.length true
+  binstrs : ∀ k, sF.prog.instrs.length ≤ k → k < s.prog.instrs.length → ∃ m sc e,
+    s.prog.instrs[k]? = some (Instr.mk m true sc e) ∧ e.Below k sF.prog.vecs.length true ∧ m < s.prog.mats.length
+
+theorem InvB.plain {c : Cert} {W : Wts n} {sF s : State} {r : ℕ} {t0 : String} {m : ℕ} {N : ℕ}
+    (hf : InvF c N sF) (hro : sF.readout = some (r, t0)) (hi : InvB c W sF r t0 m s) {j : ℕ} {x : GOp} {t : String}
+    (hj : j < r) (hr : r < N) (hx : c.ops[j]? = some x) (hxi : x.ins = [t]) (ht : produced c t = true) :
+    Plain s x := by
+  have hd : Done c j sF x := hf.done j x (by omega) hx
+  have hd' : Done c j s x := hd.mono hi.le fun hn => by rw [hi.fw]; exact hn
+  exact hd'.plain ((hi.le.readout _ hro).1) (by omega) fun t' h => by
+    rw [hxi] at h
+    obtain rfl := List.cons.inj h |>.1
+    exact ht
+
+/-- One step that adds `e'` into the gradient of `x`'s input `t`, read as `x`'s VJP. -/
+theorem InvB.step_add {c : Cert} {W : Wts n} {sF s s₁ s' : State} {r : ℕ} {t0 : String} {m N : ℕ}
+    (hnd : (c.ops.map (·.out)).Nodup) (hf : InvF c N sF) (hro : sF.readout = some (r, t0))
+    (hi : InvB c W sF r t0 (m + 1) s) (hmr : m < r) (hr : r < N) {x : GOp} (hx : c.ops[m]? = some x) {t : String}
+    {d e' : Expr} (hxi : x.ins = [t]) (hmade : Made c m t) (hft : ∃ e, sF.fw.lookup t = some e)
+    (hd : s.bw.lookup x.out = some d) (hle : Le s s₁) (hfw : s₁.fw = s.fw) (hbw : s₁.bw = s.bw)
+    (hs' : s' = s₁.addBw t e') (hval : ∀ Ev, ModelB W s' Ev → ∀ i, Ev i e' = vjpAt W s' Ev x t i)
+    (hv : s₁.prog.vecs = s.prog.vecs) (hfo : s₁.prog.forward = s.prog.forward)
+    (hins : ∀ k, sF.prog.instrs.length ≤ k → k < s₁.prog.instrs.length → ∃ m sc e,
+      s₁.prog.instrs[k]? = some (Instr.mk m true sc e) ∧ e.Below k sF.prog.vecs.length true ∧ m < s₁.prog.mats.length)
+    (he' : e'.Below s₁.prog.instrs.length sF.prog.vecs.length true) :
+    InvB c W sF r t0 m s' := by
+  have hle' : Le s s' := hle.trans (hs' ▸ le_addBw _ _ _)
+  have hbwx : ∀ {y : GOp} {k : ℕ}, c.ops[k]? = some y → m ≤ k → s'.bw.lookup y.out = s.bw.lookup y.out :=
+    fun hk hmk => by
+      rw [hs', addBw_lookup_ne _ (out_ne_of_made hnd hmade hk hmk), ← hbw]
+  have hprod := produced_of_made hmade
+  have hproc : (c.ops.take r).drop m = x :: (c.ops.take r).drop (m + 1) := proc_cons hmr hx
+  have hmono : ∀ Ev t', ∀ y ∈ (c.ops.take r).drop (m + 1), y.ins = [t'] → produced c t' = true → ∀ i,
+      vjpAt W s' Ev y t' i = vjpAt W s Ev y t' i := by
+    intro Ev t' y hy hyi hp i
+    obtain ⟨k, hk1, hk2, hk⟩ := mem_proc hy
+    exact vjpAt_mono W Ev i (hi.plain hf hro hk2 hr hk hyi hp) hyi hle' (hbwx hk (by omega))
+  have hnew : ∀ u, (∃ d, s.bw.lookup u = some d) → ∃ d, s'.bw.lookup u = some d := fun _ ⟨d, h⟩ =>
+    hs' ▸ addBw_some s₁ t e' (hbw ▸ h)
+  have hlen : s₁.prog.instrs.length ≤ s'.prog.instrs.length := by rw [hs', addBw_prog]
+  refine ⟨hi.le.trans hle', by rw [hs', addBw_fw, hfw, hi.fw], ?_, hnew _ hi.key0, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · intro u e h
+    rcases addBw_mem (hs' ▸ h) with h | ⟨rfl, -⟩ | ⟨rfl, -⟩
+    · exact hi.keys u e (hbw ▸ h)
+    · exact hft
+    · exact hft
+  · intro y hy t' hyi hp ⟨dy, hdy⟩
+    rw [hproc, List.mem_cons] at hy
+    rcases hy with rfl | hy
+    · obtain rfl : t = t' := by simpa [hxi] using hyi
+      rw [hs']
+      cases hl : s₁.bw.lookup t with
+      | some dd => exact ⟨_, addBw_lookup_same_some e' hl⟩
+      | none => exact ⟨_, addBw_lookup_same_none e' hl⟩
+    · obtain ⟨k, hk1, hk2, hk⟩ := mem_proc hy
+      rw [hbwx hk (by omega)] at hdy
+      exact hnew _ (hi.contrib y hy t' hyi hp ⟨dy, hdy⟩)
+  · intro Ev hM t' d' hd' i
+    have hMs : ModelB W s Ev := hM.mono hle'
+    by_cases htt : t' = t
+    · subst htt
+      have hL : (((((c.ops.take r).drop (m + 1)).filter (·.ins == [t'])).map fun y => vjpAt W s' Ev y t' i)) =
+          ((((c.ops.take r).drop (m + 1)).filter (·.ins == [t'])).map fun y => vjpAt W s Ev y t' i) := by
+        apply List.map_congr_left
+        intro y hy
+        have := List.mem_filter.1 hy
+        exact hmono Ev t' y this.1 (by simpa using this.2) hprod i
+      rw [hproc, List.filter_cons_of_pos (by simp [hxi]), List.map_cons, List.sum_cons, hL, ← hval Ev hM i]
+      cases hl : s.bw.lookup t' with
+      | some dd =>
+        have h1 : s'.bw.lookup t' = some (.add dd e') := by
+          rw [hs']
+          exact addBw_lookup_same_some e' (by rw [hbw]; exact hl)
+        rw [h1] at hd'
+        obtain rfl := Option.some.inj hd'
+        rw [hM.1, hi.sem Ev hMs t' dd hl i]
+        ring
+      | none =>
+        have h1 : s'.bw.lookup t' = some e' := by
+          rw [hs']
+          exact addBw_lookup_same_none e' (by rw [hbw]; exact hl)
+        rw [h1] at hd'
+        obtain rfl := Option.some.inj hd'
+        have hne : t' ≠ t0 := by
+          rintro rfl
+          obtain ⟨d0, h0⟩ := hi.key0
+          rw [hl] at h0
+          cases h0
+        have hz : ((((c.ops.take r).drop (m + 1)).filter (·.ins == [t'])).map fun y => vjpAt W s Ev y t' i).sum = 0 := by
+          apply List.sum_eq_zero
+          intro v hv
+          obtain ⟨y, hy, rfl⟩ := List.mem_map.1 hv
+          have hy' := List.mem_filter.1 hy
+          apply vjpAt_zero
+          cases hb : s.bw.lookup y.out with
+          | none => rfl
+          | some dy =>
+            obtain ⟨dd, hdd⟩ := hi.contrib y hy'.1 t' (by simpa using hy'.2) hprod ⟨dy, hb⟩
+            rw [hl] at hdd
+            cases hdd
+        rw [hz, ite_cond_eq_false _ _ (eq_false hne)]
+        ring
+    · have h1 : s'.bw.lookup t' = s.bw.lookup t' := by rw [hs', addBw_lookup_ne _ htt, hbw]
+      rw [h1] at hd'
+      have hpr : produced c t' = true := by
+        obtain ⟨e, he⟩ := hi.keys t' d' (lookup_mem hd')
+        exact hf.produced he
+      have hL : (((((c.ops.take r).drop (m + 1)).filter (·.ins == [t'])).map fun y => vjpAt W s' Ev y t' i)) =
+          ((((c.ops.take r).drop (m + 1)).filter (·.ins == [t'])).map fun y => vjpAt W s Ev y t' i) := by
+        apply List.map_congr_left
+        intro y hy
+        have := List.mem_filter.1 hy
+        exact hmono Ev t' y this.1 (by simpa using this.2) hpr i
+      have hxn : ¬ (x.ins == [t']) = true := by
+        simp only [hxi, beq_iff_eq, List.cons.injEq, and_true]
+        exact fun h => htt h.symm
+      rw [hproc, List.filter_cons_of_neg (p := fun y : GOp => y.ins == [t']) hxn, hL]
+      exact hi.sem Ev hMs t' d' hd' i
+  · rw [hs', addBw_prog, hfo, hi.forward]
+  · rw [hs', addBw_prog, hv, hi.vecs]
+  · intro u e h
+    rcases addBw_mem (hs' ▸ h) with h | ⟨rfl, -⟩ | ⟨rfl, -⟩
+    · exact hi.keys2 u e (hbw ▸ h)
+    · obtain ⟨j', hj', hjo⟩ := hmade
+      exact ⟨j', by omega, hjo⟩
+    · obtain ⟨j', hj', hjo⟩ := hmade
+      exact ⟨j', by omega, hjo⟩
+  · intro u e h
+    rcases addBw_mem (hs' ▸ h) with h | ⟨-, dd, h, hx⟩ | ⟨-, hx⟩
+    · exact (hi.bwBelow u e (hbw ▸ h)).mono hle'.instrs.length_le le_rfl fun h => h
+    · rw [hx]
+      exact ⟨(hi.bwBelow t dd (hbw ▸ h)).mono hle'.instrs.length_le le_rfl fun h => h,
+        he'.mono hlen le_rfl fun h => h⟩
+    · rw [hx]
+      exact he'.mono hlen le_rfl fun h => h
+  · intro k h1 h2
+    simpa [hs', addBw_prog] using hins k h1 (by simpa [hs', addBw_prog] using h2)
+
+theorem RdDone.absurd {c : Cert} {j r : ℕ} {sF : State} {x : GOp} {t0 : String} (h : RdDone c j sF x)
+    (hro : sF.readout = some (r, t0)) (hj : j < r) : False := by
+  obtain ⟨p, t, e, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, -⟩ := h
+  rw [hro] at h10
+  have := (Prod.mk.inj (Option.some.inj h10)).1
+  omega
+
+/-- A step that leaves the state: `x` contributes nothing to any gradient row. -/
+theorem InvB.step_same {c : Cert} {W : Wts n} {sF s : State} {r : ℕ} {t0 : String} {m : ℕ}
+    (hi : InvB c W sF r t0 (m + 1) s) (hmr : m < r) {x : GOp} (hx : c.ops[m]? = some x)
+    (hskip : ∀ t, (∃ d, s.bw.lookup t = some d) → x.ins = [t] → s.bw.lookup x.out = none)
+    (hcon : ∀ t, x.ins = [t] → produced c t = true → (∃ d, s.bw.lookup x.out = some d) →
+      ∃ d, s.bw.lookup t = some d) : InvB c W sF r t0 m s := by
+  have hproc : (c.ops.take r).drop m = x :: (c.ops.take r).drop (m + 1) := proc_cons hmr hx
+  refine ⟨hi.le, hi.fw, hi.keys, hi.key0, ?_, ?_, hi.forward, hi.vecs, hi.keys2, hi.bwBelow, hi.binstrs⟩
+  · intro y hy t' hyi hp hd
+    rw [hproc, List.mem_cons] at hy
+    rcases hy with rfl | hy
+    · exact hcon t' hyi hp hd
+    · exact hi.contrib y hy t' hyi hp hd
+  · intro Ev hM t' d' hd' i
+    rw [hproc]
+    by_cases hxt : (x.ins == [t']) = true
+    · rw [List.filter_cons_of_pos (p := fun y : GOp => y.ins == [t']) hxt, List.map_cons, List.sum_cons,
+        vjpAt_zero W s Ev x t' i (hskip t' ⟨d', hd'⟩ (by simpa using hxt)), zero_add]
+      exact hi.sem Ev hM t' d' hd' i
+    · rw [List.filter_cons_of_neg (p := fun y : GOp => y.ins == [t']) hxt]
+      exact hi.sem Ev hM t' d' hd' i
+
+theorem InvB.step_act {c : Cert} {W : Wts n} {sF s : State} {r : ℕ} {t0 : String} {m N : ℕ}
+    (hnd : (c.ops.map (·.out)).Nodup) (hf : InvF c N sF) (hro : sF.readout = some (r, t0))
+    (hi : InvB c W sF r t0 (m + 1) s) (hmr : m < r) (hr : r < N) {x : GOp} (hx : c.ops[m]? = some x) {t : String}
+    {k : Kernel} {d e : Expr} (hd : s.bw.lookup x.out = some d) (hk : Protocol.str x.fields "kind" "" = "act")
+    (hxi : x.ins = [t]) (hfn : Kernel.ofName (Protocol.str x.fields "fn" "") = some k) (he : s.fw.lookup t = some e) :
+    InvB c W sF r t0 m (s.addBw t (.vjp k d e)) := by
+  have hmade : Made c m t := by
+    cases hf.done m x (by omega) hx with
+    | act h1 h2 h3 h4 h5 h6 =>
+      obtain rfl : t = _ := (List.cons.inj (hxi.symm.trans h1)).1
+      exact h4
+    | biasOut h1 h2 h3 => exact absurd (hk.symm.trans h2) (by decide)
+    | biasZero h1 h2 h3 h4 h5 h6 h7 => exact absurd (hk.symm.trans h3) (by decide)
+    | biasDrawn h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 => exact absurd (hk.symm.trans h3) (by decide)
+    | input h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 => exact absurd (hk.symm.trans h3) (by decide)
+    | square h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 => exact absurd (hk.symm.trans h3) (by decide)
+    | readout h => exact (h.absurd hro hmr).elim
+  have hbd := hi.bwBelow x.out d (lookup_mem hd)
+  have hbe := hf.below t e (lookup_mem (hi.fw ▸ he))
+  refine hi.step_add hnd hf hro hmr hr hx hxi hmade ⟨e, hi.fw ▸ he⟩ hd (Le.refl s) rfl rfl rfl ?_ rfl rfl
+    hi.binstrs ⟨hbd, hbe.mono hi.le.instrs.length_le (hi.vecs ▸ le_rfl) fun h => by cases h⟩
+  intro Ev hM i
+  have hb : (s.addBw t (.vjp k d e)).bw.lookup x.out = some d := by
+    rw [addBw_lookup_ne _ (out_ne_of_made hnd hmade hx le_rfl), hd]
+  rw [hM.2.1]
+  unfold vjpAt
+  rw [if_pos hk, hfn]
+  simp only [valB, valF, hb, addBw_fw, he]
+
+theorem InvB.step_bias {c : Cert} {W : Wts n} {sF s : State} {r : ℕ} {t0 : String} {m N : ℕ}
+    (hnd : (c.ops.map (·.out)).Nodup) (hf : InvF c N sF) (hro : sF.readout = some (r, t0))
+    (hi : InvB c W sF r t0 (m + 1) s) (hmr : m < r) (hr : r < N) {x : GOp} (hx : c.ops[m]? = some x) {t : String}
+    {d : Expr} (hd : s.bw.lookup x.out = some d) (hk : Protocol.str x.fields "kind" "" = "bias")
+    (hxi : x.ins = [t]) : InvB c W sF r t0 m (s.addBw t d) := by
+  have hkn : Protocol.str x.fields "kind" "" ≠ "act" := by rw [hk]; decide
+  have hmf : Made c m t ∧ ∃ e, sF.fw.lookup t = some e := by
+    cases hf.done m x (by omega) hx with
+    | act h1 h2 h3 h4 h5 h6 => exact absurd (hk.symm.trans h2) (by decide)
+    | biasOut h1 h2 h3 =>
+      obtain ⟨e, he⟩ := hi.keys _ _ (lookup_mem hd)
+      rw [h3] at he
+      cases he
+    | biasZero h1 h2 h3 h4 h5 h6 h7 =>
+      obtain rfl : t = _ := (List.cons.inj (hxi.symm.trans h2)).1
+      exact ⟨h5, _, h6⟩
+    | biasDrawn h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 =>
+      obtain rfl : t = _ := (List.cons.inj (hxi.symm.trans h2)).1
+      exact ⟨h6, _, h9⟩
+    | input h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 => exact absurd (hk.symm.trans h3) (by decide)
+    | square h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 => exact absurd (hk.symm.trans h3) (by decide)
+    | readout h => exact (h.absurd hro hmr).elim
+  refine hi.step_add hnd hf hro hmr hr hx hxi hmf.1 hmf.2 hd (Le.refl s) rfl rfl rfl ?_ rfl rfl hi.binstrs
+    (hi.bwBelow x.out d (lookup_mem hd))
+  intro Ev hM i
+  have hb : (s.addBw t d).bw.lookup x.out = some d := by
+    rw [addBw_lookup_ne _ (out_ne_of_made hnd hmf.1 hx le_rfl), hd]
+  unfold vjpAt
+  rw [if_neg hkn, if_pos hk]
+  simp only [valB, hb]
+
+theorem InvB.step_transpose {c : Cert} {W : Wts n} {sF s : State} {r : ℕ} {t0 : String} {m N : ℕ}
+    (hnd : (c.ops.map (·.out)).Nodup) (hf : InvF c N sF) (hro : sF.readout = some (r, t0))
+    (hi : InvB c W sF r t0 (m + 1) s) (hmr : m < r) (hr : r < N) {x : GOp} (hx : c.ops[m]? = some x) {t : String}
+    {d : Expr} {p : String} (hd : s.bw.lookup x.out = some d) (hka : Protocol.str x.fields "kind" "" ≠ "act")
+    (hkb : Protocol.str x.fields "kind" "" ≠ "bias") (hp : x.param = some p) (hpin : size c x "pin" = .ok 1)
+    (hxi : x.ins = [t]) :
+    InvB c W sF r t0 m ((s.withTranspose p d).addBw t (.g s.prog.instrs.length)) := by
+  obtain ⟨hmade, hft, hkl, hpm, hpp⟩ : Made c m t ∧ (∃ e, sF.fw.lookup t = some e) ∧
+      Protocol.str x.fields "kind" "" = "linear" ∧ p ∈ sF.prog.mats ∧ p ∈ sF.prog.params := by
+    cases hf.done m x (by omega) hx with
+    | act h1 h2 h3 h4 h5 h6 => exact absurd h2 hka
+    | biasOut h1 h2 h3 => exact absurd h2 hkb
+    | biasZero h1 h2 h3 h4 h5 h6 h7 => exact absurd h3 hkb
+    | biasDrawn h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 => exact absurd h3 hkb
+    | input h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 =>
+      rw [hpin] at h4
+      have := Except.ok.inj h4
+      norm_num at this
+    | square h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 =>
+      obtain rfl : t = _ := (List.cons.inj (hxi.symm.trans h2)).1
+      obtain rfl : p = _ := (Option.some.inj (hp.symm.trans h1))
+      exact ⟨h7, ⟨_, h8⟩, h3, h10, h11⟩
+    | readout h => exact (h.absurd hro hmr).elim
+  have hpm' : p ∈ s.prog.mats := hi.le.mats.subset hpm
+  have hpp' : p ∈ s.prog.params := hi.le.params.subset hpp
+  have hbd := hi.bwBelow x.out d (lookup_mem hd)
+  refine hi.step_add hnd hf hro hmr hr hx hxi hmade hft hd (le_withTranspose s p d) rfl rfl rfl ?_ rfl rfl ?_
+    (by simp [State.withTranspose, Expr.Below])
+  swap
+  · intro k h1 h2
+    by_cases hk : k < s.prog.instrs.length
+    · obtain ⟨m', sc, e, h, hb, hm⟩ := hi.binstrs k h1 hk
+      refine ⟨m', sc, e, ?_, hb, lt_of_lt_of_le hm (prefix_ext _ _).length_le⟩
+      simpa [State.withTranspose, List.getElem?_append_left hk] using h
+    · have hk' : k = s.prog.instrs.length := by
+        simp only [State.withTranspose, List.length_append, List.length_singleton] at h2
+        omega
+      subst hk'
+      exact ⟨(ext s.prog.mats p).idxOf p, (ext s.prog.params p).idxOf p, d, by simp [State.withTranspose], hbd,
+        idxOf_ext_lt _ _⟩
+  intro Ev hM i
+  have hb : ((s.withTranspose p d).addBw t (.g s.prog.instrs.length)).bw.lookup x.out = some d := by
+    rw [addBw_lookup_ne _ (out_ne_of_made hnd hmade hx le_rfl)]
+    exact hd
+  have hg := hM.2.2 s.prog.instrs.length ((ext s.prog.mats p).idxOf p) ((ext s.prog.params p).idxOf p) d
+    (by simp [addBw_prog, State.withTranspose]) i
+  rw [hg]
+  unfold vjpAt
+  rw [if_neg hka, if_neg hkb, if_pos hkl]
+  have hB : ∀ j, valB ((s.withTranspose p d).addBw t (.g s.prog.instrs.length)) Ev x.out j = Ev j d :=
+    fun j => by simp only [valB, hb]
+  simp only [hB, hp, Option.getD_some]
+  simp only [addBw_prog, State.withTranspose, ext, if_pos hpm', if_pos hpp']
+
+theorem InvB.step {c : Cert} {W : Wts n} {sF s s' : State} {r : ℕ} {t0 : String} {m N : ℕ}
+    (hnd : (c.ops.map (·.out)).Nodup) (hf : InvF c N sF) (hro : sF.readout = some (r, t0))
+    (hi : InvB c W sF r t0 (m + 1) s) (hmr : m < r) (hr : r < N) {x : GOp} (hx : c.ops[m]? = some x)
+    (ho : BwdOut c x s s') : InvB c W sF r t0 m s' := by
+  cases ho with
+  | none h => exact hi.step_same hmr hx (fun _ _ _ => h) fun _ _ _ ⟨d, hd⟩ => by simp [h] at hd
+  | act h1 h2 h3 h4 h5 => exact hi.step_act hnd hf hro hmr hr hx h1 h2 h3 h4 h5
+  | bias h1 h2 h3 => exact hi.step_bias hnd hf hro hmr hr hx h1 h2 h3
+  | skip h1 h2 h3 h4 h5 h6 =>
+    have hunp : ∀ t, x.ins = [t] → produced c t = false := by
+      intro t ht
+      cases hf.done m x (by omega) hx with
+      | act k1 k2 k3 k4 k5 k6 => exact absurd k2 h2
+      | biasOut k1 k2 k3 => exact absurd k2 h3
+      | biasZero k1 k2 k3 k4 k5 k6 k7 => exact absurd k3 h3
+      | biasDrawn k1 k2 k3 k4 k5 k6 k7 k8 k9 k10 => exact absurd k3 h3
+      | input k1 k2 k3 k4 k5 k6 k7 k8 k9 k10 =>
+        obtain rfl : t = _ := (List.cons.inj (ht.symm.trans k2)).1
+        exact k6
+      | square k1 k2 k3 k4 k5 k6 k7 k8 k9 k10 k11 k12 =>
+        rw [h5] at k4
+        have := Except.ok.inj k4
+        simp [this] at h6
+      | readout h => exact (h.absurd hro hmr).elim
+    refine hi.step_same hmr hx (fun t ⟨e, he⟩ hxi => ?_) fun t hxi hp _ => ?_
+    · obtain ⟨e', he'⟩ := hi.keys t e (lookup_mem he)
+      have := hf.produced he'
+      rw [hunp t hxi] at this
+      cases this
+    · rw [hunp t hxi] at hp
+      cases hp
+  | transpose h1 h2 h3 h4 h5 h6 => exact hi.step_transpose hnd hf hro hmr hr hx h1 h2 h3 h4 h5 h6
+
+/-! ### The backward pass and `compile` -/
+
+theorem eraseDups_length_le : ∀ (n : ℕ) (l : List String), l.length ≤ n → l.eraseDups.length ≤ l.length
+  | 0, l, h => by
+    obtain rfl := List.eq_nil_of_length_eq_zero (Nat.le_zero.1 h)
+    simp
+  | n + 1, [], _ => by simp
+  | n + 1, a :: as, h => by
+    rw [List.eraseDups_cons, List.length_cons, List.length_cons]
+    have h1 := List.length_filter_le (fun b => !b == a) as
+    have := eraseDups_length_le n (as.filter fun b => !b == a) (by simp at h; omega)
+    omega
+
+theorem nodup_of_eraseDups : ∀ (n : ℕ) (l : List String), l.length ≤ n → l.eraseDups.length = l.length → l.Nodup
+  | 0, l, h, _ => by
+    obtain rfl := List.eq_nil_of_length_eq_zero (Nat.le_zero.1 h)
+    simp
+  | n + 1, [], _, _ => List.nodup_nil
+  | n + 1, a :: as, h, he => by
+    rw [List.eraseDups_cons, List.length_cons, List.length_cons] at he
+    have hh : as.length ≤ n := by simpa using h
+    have h1 := List.length_filter_le (fun b => !b == a) as
+    have h2 := eraseDups_length_le n (as.filter fun b => !b == a) (by omega)
+    have h3 : (as.filter fun b => !b == a).length = as.length := by omega
+    have h4 : as.filter (fun b => !b == a) = as := List.filter_eq_self.2 ((List.length_filter_eq_length_iff.1 h3))
+    rw [h4] at he
+    refine List.nodup_cons.2 ⟨fun hm => ?_, nodup_of_eraseDups n as hh (by omega)⟩
+    have := List.filter_eq_self.1 h4 a hm
+    simp at this
+
+/-- The rows `backwardPass` ends with: the forward rows, then the gradient rows. -/
+def rowsOf (s : State) : List Row :=
+  s.fw.map (fun (t, e) => Row.mk t false e) ++ s.bw.map fun (t, e) => Row.mk t true e
+
+theorem backwardPass_wp (c : Cert) (hnd : (c.ops.map (·.out)).Nodup) {r : ℕ} {input : String} {sF : State}
+    (hf : InvF c c.ops.length sF) (hro : sF.readout = some (r, input)) :
+    Wp (backwardPass c r input) (fun _ s' => ∃ s, (∀ {n : ℕ} (W : Wts n), InvB c W sF r input 0 s) ∧
+      s' = { s with prog.rows := rowsOf s }) sF := by
+  obtain ⟨g, hg, hr, hrd⟩ := hf.readout r input hro
+  have hfwin : Made c r input ∧ ∃ e, sF.fw.lookup input = some e := by
+    obtain ⟨p, t, e, -, -, -, -, -, -, h7, h8, -, h10, -⟩ := hrd
+    rw [hro] at h10
+    obtain ⟨-, rfl⟩ := Prod.mk.inj (Option.some.inj h10)
+    exact ⟨h7, e, h8⟩
+  have hrl : r ≤ c.ops.length := hr.le
+  unfold backwardPass
+  simp only [wp_bind, wp_modify, wp_get]
+  set s1 : State := { sF with prog.forward := sF.prog.instrs.length } with hs1
+  have hle1 : Le sF s1 := ⟨List.prefix_refl _, List.prefix_refl _, List.prefix_refl _, List.prefix_refl _,
+    List.prefix_refl _, fun _ h => ⟨h, rfl, rfl⟩⟩
+  have hbw1 : s1.bw = [] := hf.bw
+  rw [wp_addBw]
+  have h0 : ∀ {n : ℕ} (W : Wts n), InvB c W sF r input r (s1.addBw input (.mul (.c sF.prog.scale) .seed)) := by
+    intro n W
+    refine ⟨hle1.trans (le_addBw _ _ _), by rw [addBw_fw], ?_, ?_, ?_, ?_, by rw [addBw_prog], by rw [addBw_prog],
+      ?_, ?_, ?_⟩
+    · intro u e h
+      rcases addBw_mem h with h | ⟨-, d, h, -⟩ | ⟨hu, -⟩
+      · rw [hbw1] at h
+        cases h
+      · rw [hbw1] at h
+        cases h
+      · rw [hu]
+        exact hfwin.2
+    · exact ⟨_, addBw_lookup_same_none _ (by rw [hbw1]; rfl)⟩
+    · intro x hx
+      rw [List.drop_eq_nil_of_le (by simp)] at hx
+      cases hx
+    · intro Ev hM t d hd i
+      obtain ⟨ht, hd'⟩ : t = input ∧ d = .mul (.c sF.prog.scale) .seed := by
+        rcases addBw_mem (lookup_mem hd) with h | ⟨-, d, h, -⟩ | ⟨ht, hd'⟩
+        · rw [hbw1] at h
+          cases h
+        · rw [hbw1] at h
+          cases h
+        · exact ⟨ht, hd'⟩
+      rw [ht, hd']
+      simp [List.drop_eq_nil_of_le]
+    · intro u e h
+      rcases addBw_mem h with h | ⟨-, d, h, -⟩ | ⟨hu, -⟩
+      · rw [hbw1] at h
+        cases h
+      · rw [hbw1] at h
+        cases h
+      · rw [hu]
+        exact hfwin.1
+    · intro u e h
+      rcases addBw_mem h with h | ⟨-, d, h, -⟩ | ⟨-, hx⟩
+      · rw [hbw1] at h
+        cases h
+      · rw [hbw1] at h
+        cases h
+      · rw [hx]
+        exact ⟨trivial, rfl⟩
+    · intro k h1 h2
+      simp [addBw_prog, hs1] at h2
+      omega
+  refine Wp.mono (wp_forIn ((c.ops.take r).reverse) _
+    (fun done s' => ∀ {n : ℕ} (W : Wts n), InvB c W sF r input (r - done.length) s') _
+    (fun W => by simpa using h0 W) ?_) ?_
+  swap
+  · intro _ s' h
+    simp only [wp_set]
+    refine ⟨s', fun W => ?_, rfl⟩
+    have := h W
+    simpa [hrl] using this
+  intro done x rest s' hl hi
+  have hlen : done.length < r := by
+    have := congrArg List.length hl
+    simp [hrl] at this
+    omega
+  have hx : c.ops[r - 1 - done.length]? = some x := by
+    have : ((c.ops.take r).reverse)[done.length]? = some x := by
+      rw [← hl]
+      simp
+    rw [List.getElem?_reverse (by simp; omega)] at this
+    rw [List.getElem?_eq_getElem (show r - 1 - done.length < c.ops.length by omega)]
+    simpa [List.getElem?_take, hrl, show r - 1 - done.length < r by omega] using this
+  simp only [wp_bind, wp_pure]
+  refine (backward_wp c x s').mono fun _ s'' ho => ⟨trivial, fun {n} W => ?_⟩
+  have h1 : r - done.length = (r - 1 - done.length) + 1 := by omega
+  have h2 : r - (done ++ [x]).length = r - 1 - done.length := by simp; omega
+  rw [h2]
+  rw [h1] at hi
+  exact InvB.step hnd hf hro (hi W) (by omega) hr hx ho
+
+theorem go_wp (c : Cert) (hnd : (c.ops.map (·.out)).Nodup) : Wp (compile.go c) (fun _ s' =>
+    ∃ sF r input s, InvF c c.ops.length sF ∧ sF.readout = some (r, input) ∧
+      (∀ {n : ℕ} (W : Wts n), InvB c W sF r input 0 s) ∧ s' = { s with prog.rows := rowsOf s }) {} := by
+  unfold compile.go
+  rw [wp_bind]
+  refine (forwardPass_wp c hnd).mono fun _ sF hf => ?_
+  simp only [wp_bind, wp_get]
+  cases hro : sF.readout with
+  | none => exact wp_throw _ _ _
+  | some ri =>
+    obtain ⟨r, input⟩ := ri
+    simp only [wp_bind, wp_ite, wp_throw]
+    refine ⟨fun _ => trivial, fun _ => ?_⟩
+    exact (backwardPass_wp c hnd hf hro).mono fun _ s' ⟨s, hs, he⟩ => ⟨sF, r, input, s, hf, hro, hs, he⟩
+
+theorem compile_spec {c : Cert} {p : Prog} (hc : compile c = .ok p) :
+    (c.ops.map (·.out)).Nodup ∧ ∃ sF r input s, InvF c c.ops.length sF ∧ sF.readout = some (r, input) ∧
+      (∀ {n : ℕ} (W : Wts n), InvB c W sF r input 0 s) ∧ p = { s.prog with rows := rowsOf s } := by
+  unfold compile at hc
+  by_cases h1 : (!c.streams.isEmpty) = true
+  · simp [h1] at hc
+    cases hc
+  by_cases h2 : ((List.map (fun x => x.out) c.ops).eraseDups.length != c.ops.length) = true
+  · simp [h1, h2] at hc
+    cases hc
+  have hnd : (c.ops.map (·.out)).Nodup := by
+    refine nodup_of_eraseDups _ _ le_rfl ?_
+    simpa using h2
+  refine ⟨hnd, ?_⟩
+  simp only [h1, h2, ite_false] at hc
+  cases hr : (compile.go c).run {} with
+  | error e => simp [hr] at hc
+  | ok v =>
+    obtain ⟨⟨⟩, s'⟩ := v
+    simp only [hr] at hc
+    obtain rfl : s'.prog = p := Except.ok.inj hc
+    obtain ⟨sF, r, input, s, hf, hro, hs, he⟩ := go_wp c hnd _ _ hr
+    exact ⟨sF, r, input, s, hf, hro, hs, by rw [he]⟩
 
 end TensorEngine.Core.Netsor
