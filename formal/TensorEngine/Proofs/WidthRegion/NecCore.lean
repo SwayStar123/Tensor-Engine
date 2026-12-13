@@ -58,14 +58,18 @@ lemma centre_hSign (d : ℕ) (γ : ℝ) :
 /-- x^d - y^d ≥ (x - y) y^(d-1) in absolute value on the nonnegative reals. -/
 lemma abs_pow_sub_pow_ge {d : ℕ} (hd : 1 ≤ d) {x y : ℝ} (hx : 0 ≤ x) (hy : 0 ≤ y) :
     |x - y| * y ^ (d - 1) ≤ |x ^ d - y ^ d| := by
-  have hs : 0 ≤ ∑ i ∈ range d, x ^ i * y ^ (d - 1 - i) := Finset.sum_nonneg fun i _ => mul_nonneg (pow_nonneg hx i) (pow_nonneg hy _)
-  rw [← geom_sum₂_mul, abs_mul, abs_of_nonneg hs, mul_comm]
-  refine mul_le_mul_of_nonneg_left ?_ (abs_nonneg _)
-  obtain ⟨n, rfl⟩ : ∃ n, d = n + 1 := ⟨d - 1, by omega⟩
-  rw [Finset.sum_range_succ']
-  simp only [pow_zero, one_mul, Nat.add_sub_cancel, Nat.sub_zero]
-  have : 0 ≤ ∑ i ∈ range n, x ^ (i + 1) * y ^ (n + 1 - 1 - (i + 1)) :=
-    Finset.sum_nonneg fun i _ => mul_nonneg (pow_nonneg hx _) (pow_nonneg hy _)
-  linarith
+  have hs : 0 ≤ ∑ i ∈ range d, x ^ i * y ^ (d - 1 - i) :=
+    Finset.sum_nonneg fun i _ => mul_nonneg (pow_nonneg hx i) (pow_nonneg hy _)
+  have hge : y ^ (d - 1) ≤ ∑ i ∈ range d, x ^ i * y ^ (d - 1 - i) := by
+    obtain ⟨n, rfl⟩ : ∃ n, d = n + 1 := ⟨d - 1, by omega⟩
+    rw [Finset.sum_range_succ']
+    simp only [pow_zero, one_mul, Nat.add_sub_cancel, Nat.sub_zero]
+    have : 0 ≤ ∑ i ∈ range n, x ^ (i + 1) * y ^ (n + 1 - 1 - (i + 1)) :=
+      Finset.sum_nonneg fun i _ => mul_nonneg (pow_nonneg hx _) (pow_nonneg hy _)
+    linarith
+  rw [← geom_sum₂_mul, abs_mul, abs_of_nonneg hs]
+  calc |x - y| * y ^ (d - 1) ≤ |x - y| * ∑ i ∈ range d, x ^ i * y ^ (d - 1 - i) :=
+        mul_le_mul_of_nonneg_left hge (abs_nonneg _)
+    _ = _ := mul_comm _ _
 
 end TensorEngine.WidthRegion
