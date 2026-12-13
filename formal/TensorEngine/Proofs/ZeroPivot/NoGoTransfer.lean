@@ -117,10 +117,14 @@ lemma asLimit_withInput {k : ℕ}
   simp only [ASLimit, hc, hs, hpop, evalScalars_withInput]
   constructor
   · intro h Ω _ μ W hW
-    filter_upwards [h μ W hW, ae_run_withInput hrun μ W hW] with w hw hk
+    have h1 := h μ W hW
+    have h2 := ae_run_withInput hrun μ W hW
+    filter_upwards [h1, h2] with w hw hk
     simpa only [hk] using hw
   · intro h Ω _ μ W hW
-    filter_upwards [h μ W hW, ae_run_withInput hrun μ W hW] with w hw hk
+    have h1 := h μ W hW
+    have h2 := ae_run_withInput hrun μ W hW
+    filter_upwards [h1, h2] with w hw hk
     simpa only [hk] using hw
 
 end TensorEngine.BorelFeedback
